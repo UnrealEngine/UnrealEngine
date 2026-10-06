@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Callout, CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, IconButton, IContextualMenuProps, IDetailsHeaderProps, IDetailsRowProps, IPage, IPickerItemProps, IPlainCardProps, IRenderFunction, ITag, Label, Link, List, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollToMode, SearchBox, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, TagPicker, Text, TextField, TooltipHost } from "@fluentui/react";
+import { Callout, CommandBarButton, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, DirectionalHint, FontIcon, HoverCard, HoverCardType, IColumn, IButtonStyles, IconButton, IContextualMenuProps, IDetailsHeaderProps, IDetailsRowProps, IPage, IPickerItemProps, IPlainCardProps, IRenderFunction, ITag, Label, Link, List, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollToMode, SearchBox, Selection, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, TagPicker, Text, TextField, TooltipHost } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MetadataRef, TestDataHandler, TestMetaStatus } from "./testData";
@@ -8,7 +8,7 @@ import { MapSet, TestIssue, TestIssueProxy, TestIssueType, testIssueHandler } fr
 import { TestPhaseOutcome } from "./api";
 import backend from "horde/backend";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { getPhaseOutcomeColor, getStatusColors, userNavData, getPhaseOutcomeRate } from "./testAutomationCommon";
+import { getPhaseOutcomeColor, getStatusColors, userNavData, TestPhaseOutcomeResult } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { CreateExternalIssueResponse, GetExternalIssueProjectResponse, StreamData } from "horde/backend/Api";
 import { Markdown } from "horde/base/components/Markdown";
@@ -203,6 +203,12 @@ const isInsideNestedFluentPopup = (ev: Event): boolean => {
     return !!target?.closest('.ms-Callout, .ms-Suggestions-container');
 };
 
+// the 1px border keeps buttons aligned with the filter indicator, disabled state must not recolor it
+const actionButtonStyles = {
+    root: { height: 36, border: "1px solid transparent", padding: "10px 8px 10px 8px" },
+    rootDisabled: { borderColor: "transparent" }
+} satisfies IButtonStyles;
+
 const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer(({ statusContext }) => {
     statusContext.subscribeUpdate();
 
@@ -226,7 +232,8 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
     }, [statusContext, statusContext.updated, loading, sidebarMetaKey, externalUpdated]);
 
     // some filter has selections but none are available
-    const hasNoMatch = !statusContext.outcomesPending && issueFilterDefs.some(def => {
+    const hasNoMatch = issueFilterDefs.some(def => {
+        if (def.needsOutcomes && statusContext.outcomesPending) return false;
         const selected = statusContext.getFilterValues(def.id);
         const values = valuesByDef.get(def.id);
         return !!values && selected.size > 0 && !Array.from(selected).some(v => values.includes(v));
@@ -237,11 +244,11 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
 
     return <>
         <TooltipHost content={hasNoMatch ? "some filter value(s) missing in this test" : undefined} directionalHint={DirectionalHint.bottomCenter}>
-        <div ref={buttonRef} style={{ display: 'inline-block', border: `1px solid ${borderColor}` }}>
+        <div ref={buttonRef} style={{ display: 'inline-block' }}>
             <CommandBarButton
                 className={getCustomClasses().actionBar}
                 iconProps={{ iconName: "PageListFilter" }}
-                styles={{ root: { height: 40, padding: "10px 8px 10px 8px" } }}
+                styles={{ ...actionButtonStyles, root: { ...actionButtonStyles.root, border: `1px solid ${borderColor}` } }}
                 onClick={() => setIsOpen(v => !v)}
                 text="Filter Issues"
             />
@@ -650,7 +657,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                 }
                 <CommandBarButton
                     className={customClasses.actionBar}
-                    styles={{ root: { padding: "10px 8px 10px 8px" } }}
+                    styles={actionButtonStyles}
                     iconProps={{ iconName: "Link" }}
                     disabled={selectionCount < 1 || state.submitting || statusContext.refreshing}
                     onClick={() => {
@@ -666,7 +673,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                 />
                 <CommandBarButton
                     className={customClasses.actionBar}
-                    styles={{ root: { padding: "10px 8px 10px 8px" } }}
+                    styles={actionButtonStyles}
                     iconProps={{ iconName: "RecycleBin" }}
                     disabled={disbandableCount < 1 || state.submitting || statusContext.refreshing}
                     onClick={() => setDisbandTargets(selection.getSelection().filter(i => i.isProxy))}
@@ -675,7 +682,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                 {statusContext.hasOnFilterChangeCallback &&
                     <CommandBarButton
                         className={customClasses.actionBar}
-                        styles={{ root: { padding: "10px 8px 10px 8px" } }}
+                        styles={actionButtonStyles}
                         iconProps={{ iconName: "Filter" }}
                         disabled={!selectionCount || state.submitting}
                         onClick={() => onFilterPhases()}
@@ -844,39 +851,13 @@ export const KnownTestIssueHoverCard: React.FC<{ issue: TestIssueType, streamId?
 }
 
 export const TestIssueDisplayName: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, isAlt?: boolean }> = observer(({ issue, statusContext, isAlt }) => {
-    const [outcome, setOutcome] = useState<TestPhaseOutcome | undefined>();
+    const [result, setResult] = useState<TestPhaseOutcomeResult | undefined>();
+    const outcome = result?.outcome;
 
     useEffect(() => {
         let cancelled = false;
         if (!testIssueHandler.queryPhaseOutcomesLoading) {
-            const fingerprints = issue.errorFingerprints;
-            const outcomeFound = statusContext.findFromLatestPhaseOutcomes((_, entry) => {
-                return !!entry.errorFingerprint && fingerprints.some(f => f === entry.errorFingerprint)
-            }, issue.phases?.map(p => p.phaseId) ?? [])?.outcome;
-            setOutcome(outcomeFound ?? TestPhaseOutcome.Unknown);
-            const count = statusContext.getPhaseCount(issue);
-            if (!count && !!issue.phases?.length) {
-                const streams = [statusContext.stream!, ...statusContext.getAllOtherMainStreams()];
-                const phases = statusContext.getExpectedPhaseRefs(issue);
-                // fetch none failing outcomes
-                testIssueHandler.queryLatestOutcomes(streams, phases)
-                    .then(() => {
-                        if (cancelled) return;
-                        // scan all the latest results from related phases. And look for fingerprints or skipped outcome
-                        let possiblyReproduced = false;
-                        let sumOutcome = TestPhaseOutcome.Unknown;
-                        statusContext.walkAllLatestPhaseOutcomes((_, entry) => {
-                            if (possiblyReproduced) return;
-                            if (!entry.isCurrent) return;
-                            if (!!entry.errorFingerprint || entry.outcome === TestPhaseOutcome.NotRun) {
-                                possiblyReproduced = true;
-                            } else if (entry.outcome === TestPhaseOutcome.Skipped || entry.outcome === TestPhaseOutcome.Success) {
-                                sumOutcome = getPhaseOutcomeRate(entry.outcome) > getPhaseOutcomeRate(sumOutcome) ? entry.outcome : sumOutcome
-                            }
-                        }, phases.map(p => p.id));
-                        if (!possiblyReproduced && sumOutcome !== TestPhaseOutcome.Unknown) setOutcome(sumOutcome);
-                    });
-            }
+            statusContext.resolveIssueOutcome(issue, () => cancelled, r => { if (!cancelled) setResult(r) });
         }
         return () => { cancelled = true };
     }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
@@ -1094,9 +1075,16 @@ export const TestIssuePlatforms: React.FC<{ issue: TestIssueType, statusContext:
     const [metas, setMetas] = useState<MetadataRef[] | undefined>();
 
     useEffect(() => {
+        let cancelled = false;
         if (!testIssueHandler.queryPhaseOutcomesLoading) {
-            setMetas(statusContext.getIssueMetadata(issue));
+            const reproduced = statusContext.getIssueMetadata(issue);
+            setMetas(reproduced);
+            // not reproduced: show the worst outcome's metadata
+            if (!reproduced.length) {
+                statusContext.resolveIssueOutcome(issue, () => cancelled, r => { if (!cancelled && r.metadata.length) setMetas(r.metadata) });
+            }
         }
+        return () => { cancelled = true };
     }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
 
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();

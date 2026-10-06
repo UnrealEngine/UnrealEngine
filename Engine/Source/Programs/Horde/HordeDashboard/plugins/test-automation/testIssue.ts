@@ -441,37 +441,47 @@ class TestIssueHandler implements ITestIssueData {
         let began = false;
         try {
             for(const streamId of streamIds) {
-                const phasesToFetched = phases.filter(phase => !this._fetchedPhaseOutcomes.get(phase.id)?.some(o => o.streamId === streamId) );
+                const key = (phase: TestPhaseRef) => `${streamId}|${phase.id}`;
+                const phasesPending = phases.filter(phase => !this._fetchedPhaseOutcomes.get(phase.id)?.some(o => o.streamId === streamId) );
+                // phases already being fetched by another caller are awaited, not refetched
+                const waits = phasesPending.map(p => this._outcomeFetchesPending.get(key(p))).filter((p): p is Promise<void> => !!p);
+                const phasesToFetched = phasesPending.filter(phase => !this._outcomeFetchesPending.has(key(phase)));
                 if (phasesToFetched.length > 0) {
                     if (!began) {
                         this.beginOutcomeFetch();
                         began = true;
                     }
-                    const results = await executeInChunks(
-                        phasesToFetched,
-                        (phase: TestPhaseRef) => fetcher.fetchPhaseLatestOutcomes(streamId, phase, queryWeeks),
-                        10
-                    );
+                    const fetchPromise = (async () => {
+                        const results = await executeInChunks(
+                            phasesToFetched,
+                            (phase: TestPhaseRef) => fetcher.fetchPhaseLatestOutcomes(streamId, phase, queryWeeks),
+                            10
+                        );
 
-                    results.forEach(outcomes => {
-                        if (outcomes.length > 0) {
-                            const phase = outcomes[0].phase;
-                            const cachedOutcomes = (this._fetchedPhaseOutcomes.get(phase.id) ?? []).filter(o => o.streamId !== streamId);
-                            this._fetchedPhaseOutcomes.set(phase.id, cachedOutcomes.concat(outcomes));
-                        }
-                    });
+                        results.forEach(outcomes => {
+                            if (outcomes.length > 0) {
+                                const phase = outcomes[0].phase;
+                                const cachedOutcomes = (this._fetchedPhaseOutcomes.get(phase.id) ?? []).filter(o => o.streamId !== streamId);
+                                this._fetchedPhaseOutcomes.set(phase.id, cachedOutcomes.concat(outcomes));
+                            }
+                        });
 
-                    // Phases with no results for this stream (e.g. not run in latest) get an
-                    // Unknown-outcome chain so they are not re-queried forever.
-                    phasesToFetched.forEach(phase => {
-                        const cached = this._fetchedPhaseOutcomes.get(phase.id);
-                        if (!cached?.some(o => o.streamId === streamId)) {
-                            const chain = new TestPhaseOutcomeChain(streamId, phase);
-                            chain.addEntry(streamId, TestPhaseOutcome.Unknown);
-                            this._fetchedPhaseOutcomes.set(phase.id, (cached ?? []).concat(chain));
-                        }
-                    });
+                        // Phases with no results for this stream (e.g. not run in latest) get an
+                        // Unknown-outcome chain so they are not re-queried forever.
+                        phasesToFetched.forEach(phase => {
+                            const cached = this._fetchedPhaseOutcomes.get(phase.id);
+                            if (!cached?.some(o => o.streamId === streamId)) {
+                                const chain = new TestPhaseOutcomeChain(streamId, phase);
+                                chain.addEntry(streamId, TestPhaseOutcome.Unknown);
+                                this._fetchedPhaseOutcomes.set(phase.id, (cached ?? []).concat(chain));
+                            }
+                        });
+                    })().finally(() => phasesToFetched.forEach(p => this._outcomeFetchesPending.delete(key(p))));
+                    phasesToFetched.forEach(p => this._outcomeFetchesPending.set(key(p), fetchPromise));
+                    await fetchPromise;
                 }
+                // waiters swallow errors, the owner's call still rejects
+                if (waits.length) await Promise.all(waits.map(w => w.catch(() => {})));
             }
         } finally {
             if (began) this.endOutcomeFetch();
@@ -654,6 +664,7 @@ class TestIssueHandler implements ITestIssueData {
     private _fetchedTests: Set<TestNameRef> = new Set();
     private _fetchedPhases: Set<TestPhaseRef> = new Set();
     private _outcomeFetchesInFlight = 0;
+    private _outcomeFetchesPending: Map<string, Promise<void>> = new Map();
     private _fetchedPhaseOutcomes: Map<PhaseId, TestPhaseOutcomeChain[]> = new Map();
     // observable so a status read in render tracks its own key, without relying on the update counter
     private _externalIssues = observable.map<string, GetExternalIssueResponse>({}, { deep: false });

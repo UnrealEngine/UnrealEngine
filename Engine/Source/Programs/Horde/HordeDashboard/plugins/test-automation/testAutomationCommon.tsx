@@ -582,8 +582,11 @@ export const getPhaseOutcomeRate = (outcome: TestPhaseOutcome) => {
         case TestPhaseOutcome.Skipped:
             rate = 3;
             break;
-        case TestPhaseOutcome.Failed:
+        case TestPhaseOutcome.NotRun:
             rate = 4;
+            break;
+        case TestPhaseOutcome.Failed:
+            rate = 5;
             break;
         case TestPhaseOutcome.Success:
             rate = 1;
@@ -592,11 +595,36 @@ export const getPhaseOutcomeRate = (outcome: TestPhaseOutcome) => {
             rate = 2;
             break;
         case TestPhaseOutcome.Interrupted:
-            rate = 5;
+            rate = 6;
             break;
     }
 
     return rate;
+}
+
+// tracks the highest ranked outcome and every metadata that produced it
+export class TestPhaseOutcomeResult {
+    outcome: TestPhaseOutcome = TestPhaseOutcome.Unknown;
+    metadata: MetadataRef[] = [];
+
+    add(outcome: TestPhaseOutcome, meta?: MetadataRef) {
+        // Unknown is ignored, NotRun is a real outcome
+        if (outcome === TestPhaseOutcome.Unknown) return;
+        const rate = getPhaseOutcomeRate(outcome);
+        const best = this.outcome === TestPhaseOutcome.Unknown ? -1 : getPhaseOutcomeRate(this.outcome);
+        if (rate > best) {
+            this.outcome = outcome;
+            this.metadata = meta ? [meta] : [];
+        } else if (rate === best && outcome === this.outcome && meta && !this.metadata.includes(meta)) {
+            this.metadata.push(meta);
+        }
+    }
+}
+
+export const PlatformTags: React.FC<{ metadata?: MetadataRef[] }> = ({ metadata }) => {
+    const platforms = useMemo(() => Array.from(new Set((metadata ?? []).map(m => m.getValue('Platform') || m.getValues().at(0)).filter((p): p is string => !!p))), [metadata]);
+    if (!platforms.length) return null;
+    return <Text style={{ userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: 200 }} title={platforms.join(', ')}>{platforms.join(', ')}</Text>;
 }
 
 export const getPhaseOutcomeOptions = (): ICheckListOption[] => {

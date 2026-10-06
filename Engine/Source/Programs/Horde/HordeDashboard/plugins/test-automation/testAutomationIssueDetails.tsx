@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { MetadataRef, TestPhaseRef, TestPhaseStatus } from "./testData";
 import { TestIssue, TestIssueProxy, TestIssueType, testIssueHandler } from "./testIssue";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { DomainNameColors, EditableTextField, getPhaseOutcomeColor, getStatusColors, getPhaseOutcomeRate } from "./testAutomationCommon";
+import { DomainNameColors, EditableTextField, getPhaseOutcomeColor, getStatusColors, TestPhaseOutcomeResult, PlatformTags } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { getHordeStyling } from "horde/styles/Styles";
 import { TestPhaseOutcome } from "./api";
@@ -542,20 +542,13 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
 });
 
 const MissingPhaseDetails: React.FC<{phase: TestPhaseRef, issue: TestIssueType, context: TestIssueContext, onIssueSelect?: NavigateToIssueFn}> = observer(({phase, issue, context, onIssueSelect}) => {
-    const [worstState, setWorstState] = useState<TestPhaseOutcome>(TestPhaseOutcome.Unknown);
+    const [worst, setWorst] = useState<TestPhaseOutcomeResult>(new TestPhaseOutcomeResult());
+    const worstState = worst.outcome;
 
     testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
 
     useEffect(() => {
-        const allPhaseOutcomes: Set<TestPhaseOutcome> = new Set();
-        context.walkAllLatestPhaseOutcomes((_, entry) => {
-            if (entry.isCurrent) allPhaseOutcomes.add(entry.outcome);
-        }, [phase.id], context.stream);
-        if (allPhaseOutcomes.size > 0) {
-            setWorstState(Array.from(allPhaseOutcomes).reduce(
-                (prev, current) => getPhaseOutcomeRate(current) > getPhaseOutcomeRate(prev)? current : prev
-            , TestPhaseOutcome.Unknown));
-        }
+        setWorst(context.getWorstPhaseOutcome([phase.id], context.stream));
     }, [context, phase, testIssueHandler.queryPhaseOutcomesLoading]);
 
     const name = phase.name;
@@ -574,6 +567,7 @@ const MissingPhaseDetails: React.FC<{phase: TestPhaseRef, issue: TestIssueType, 
                 style={{maxWidth: 'calc(100vw - 500px)', fontSize: 12, fontWeight: 800, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
                 title={name}>{name}</Text>
             <Stack grow horizontal horizontalAlign="end" verticalAlign="center">
+                { !testIssueHandler.queryPhaseOutcomesLoading && <PlatformTags metadata={worst.metadata} /> }
                 { (worstState === TestPhaseOutcome.Failed || worstState === TestPhaseOutcome.Interrupted) &&
                     <TestIssueRelatedHint issue={issue} statusContext={context} onSelect={onIssueSelect} />
                 }

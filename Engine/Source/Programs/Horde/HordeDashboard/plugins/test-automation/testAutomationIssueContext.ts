@@ -5,7 +5,8 @@ import { action, makeObservable, observable } from "mobx";
 import { defaultQueryWeeks, MetadataRef, TestDataHandler, TestMetaStatus, TestPhaseRef, TestPhaseStatus, TestSessionResult } from "./testData";
 import { MapSet, TestIssue, TestIssueProxy, TestIssueType, TestPhaseOutcomeChain, TestPhaseOutcomeEntry, isTestIssueProxy, testIssueHandler } from "./testIssue";
 import dashboard from "horde/backend/Dashboard";
-import { DomainNameColors, userNavData } from "./testAutomationCommon";
+import { DomainNameColors, TestPhaseOutcomeResult, userNavData } from "./testAutomationCommon";
+import { TestPhaseOutcome } from "./api";
 import { projectStore } from "horde/backend/ProjectStore";
 import { EventLevel } from "./testEventsModel";
 import { PollBase } from "horde/backend/PollBase";
@@ -318,6 +319,52 @@ export class TestIssueContext extends PollBase {
             outcomeChains.forEach(chain => {
                 chain.chain.forEach(entry => callback(chain, entry));
             })
+        });
+    }
+
+    getWorstPhaseOutcome(phaseIds: string[], streamId?: string) {
+        const result = new TestPhaseOutcomeResult();
+        this.walkAllLatestPhaseOutcomes((chain, entry) => {
+            if (entry.isCurrent) result.add(entry.outcome, chain.meta);
+        }, phaseIds, streamId);
+        return result;
+    }
+
+    // reports the reproduced outcome first, then refines it for stale issues
+    resolveIssueOutcome(issue: TestIssueType, isCancelled: () => boolean, onResult: (result: TestPhaseOutcomeResult) => void) {
+        const fingerprints = issue.errorFingerprints;
+        const isMatch = (entry: TestPhaseOutcomeEntry) => !!entry.errorFingerprint && fingerprints.some(f => f === entry.errorFingerprint);
+        const phaseIds = issue.phases?.map(p => p.phaseId) ?? [];
+        const matched = new TestPhaseOutcomeResult();
+        // first match sets the outcome, metadata is every chain sharing it
+        const firstOutcome = this.findFromLatestPhaseOutcomes((_, entry) => isMatch(entry), phaseIds)?.outcome;
+        matched.outcome = firstOutcome ?? TestPhaseOutcome.Unknown;
+        if (firstOutcome) {
+            this.walkAllLatestPhaseOutcomes((chain, entry) => {
+                if (isMatch(entry) && entry.outcome === firstOutcome && chain.meta && !matched.metadata.includes(chain.meta)) matched.metadata.push(chain.meta);
+            }, phaseIds);
+        }
+        onResult(matched);
+        if (this.getPhaseCount(issue) || !issue.phases?.length) return;
+
+        const streams = [this.stream!, ...this.getAllOtherMainStreams()];
+        const phases = this.getExpectedPhaseRefs(issue);
+        // fetch none failing outcomes
+        testIssueHandler.queryLatestOutcomes(streams, phases).then(() => {
+            if (isCancelled()) return;
+            // scan all the latest results from related phases. And look for fingerprints or skipped outcome
+            let possiblyReproduced = false;
+            const sum = new TestPhaseOutcomeResult();
+            this.walkAllLatestPhaseOutcomes((chain, entry) => {
+                if (possiblyReproduced) return;
+                if (!entry.isCurrent) return;
+                if (!!entry.errorFingerprint || entry.outcome === TestPhaseOutcome.NotRun) {
+                    possiblyReproduced = true;
+                } else if (entry.outcome === TestPhaseOutcome.Skipped || entry.outcome === TestPhaseOutcome.Success) {
+                    sum.add(entry.outcome, chain.meta);
+                }
+            }, phases.map(p => p.id));
+            if (!possiblyReproduced && sum.outcome !== TestPhaseOutcome.Unknown) onResult(sum);
         });
     }
 
