@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "TestHarness.h"
 
+#include "StructUtils/InstancedStruct.h"
 #include "Tasks/AnimNextStateTreeGraphInstanceTask.h"
 #include "Tasks/UAFAnimationTask.h"
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
@@ -36,9 +37,9 @@ TEST_CASE("FUAFAnimationTask.DefaultTransitionBlendForbidsNone", "[UAF][UAFState
 
 	CHECK(IsNoClear(FUAFAnimationTask::StaticStruct(), GET_MEMBER_NAME_CHECKED(FUAFAnimationTask, DefaultTransitionBlend)));
 
-	// The task sets this default in its constructor, because its header only declares FUAFTransitionDesc
-	const FUAFAnimationTask Task;
-	CheckIsDefaultTransition(Task.DefaultTransitionBlend);
+	// The task sets this default in its constructor
+	const TInstancedStruct<FUAFAnimationTask> Task = TInstancedStruct<FUAFAnimationTask>::Make();
+	CheckIsDefaultTransition(Task.Get().DefaultTransitionBlend);
 }
 
 TEST_CASE("FAnimNextStateTreeGraphInstanceTask.TransitionDescForbidsNone", "[UAF][UAFStateTree][unit][MustPass]")
@@ -48,6 +49,7 @@ TEST_CASE("FAnimNextStateTreeGraphInstanceTask.TransitionDescForbidsNone", "[UAF
 
 	CHECK(IsNoClear(FAnimNextStateTreeGraphInstanceTask::StaticStruct(), GET_MEMBER_NAME_CHECKED(FAnimNextStateTreeGraphInstanceTask, TransitionDesc)));
 
-	const FAnimNextStateTreeGraphInstanceTask Task;
-	CheckIsDefaultTransition(Task.TransitionDesc);
+	// The task sets this default in its constructor
+	const TInstancedStruct<FAnimNextStateTreeGraphInstanceTask> Task = TInstancedStruct<FAnimNextStateTreeGraphInstanceTask>::Make();
+	CheckIsDefaultTransition(Task.Get().TransitionDesc);
 }
