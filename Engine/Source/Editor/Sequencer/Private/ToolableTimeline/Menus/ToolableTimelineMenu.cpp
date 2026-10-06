@@ -365,14 +365,14 @@ void FToolableTimelineMenu::AddParentChainSection(UToolMenu* const InMenu)
 	}
 }
 
-void FToolableTimelineMenu::AddMarkedFramesSection(UToolMenu* const InMenu)
+bool FToolableTimelineMenu::AddMarkedFramesSection(UToolMenu* const InMenu)
 {
 	using namespace MarkedFrameContextMenu;
 
 	const TOptional<FResolvedTimelineMenuContext> Resolved = FResolvedTimelineMenuContext::Make(InMenu);
 	if (!Resolved.IsSet())
 	{
-		return;
+		return false;
 	}
 
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Resolved->Timeline->GetTimeSliderController();
@@ -403,8 +403,9 @@ void FToolableTimelineMenu::AddMarkedFramesSection(UToolMenu* const InMenu)
 
 	FToolMenuSection& Section = InMenu->FindOrAddSection(TEXT("Marks"), LOCTEXT("MarksHeader", "Marks"));
 
-	if (MarkedIndex != INDEX_NONE
-		&& FSequencerMarkedFrameHelper::SelectMarkedFrame(*Resolved->Sequencer, MarkedIndex))
+	const bool bSelectedSingleMark = MarkedIndex != INDEX_NONE
+		&& FSequencerMarkedFrameHelper::SelectMarkedFrame(*Resolved->Sequencer, MarkedIndex);
+	if (bSelectedSingleMark)
 	{
 		const TSharedRef<SMarkedFrameDetails> Widget = SNew(SMarkedFrameDetails, MarkedIndex, Resolved->Sequencer.ToWeakPtr());
 		Section.AddEntry(FToolMenuEntry::InitWidget(NAME_None, Widget, FText::GetEmpty(), false));
@@ -412,9 +413,11 @@ void FToolableTimelineMenu::AddMarkedFramesSection(UToolMenu* const InMenu)
 
 	FSequencerMarkedFrameContextMenu::AddAddMarkAtPlayheadEntry(Section, Resolved->Sequencer);
 	FSequencerMarkedFrameContextMenu::AddDeleteMarkEntries(Section, Resolved->Sequencer);
+
+	return bSelectedSingleMark;
 }
 
-void FToolableTimelineMenu::AddMarkedFrameRangesSection(UToolMenu* const InMenu)
+void FToolableTimelineMenu::AddMarkedFrameRangesSection(UToolMenu* const InMenu, const bool bInSelectMarkRangeUnderMouse)
 {
 	using namespace MarkedFrameContextMenu;
 
@@ -445,7 +448,7 @@ void FToolableTimelineMenu::AddMarkedFrameRangesSection(UToolMenu* const InMenu)
 			return TOptional<TRange<FFrameNumber>>();
 		};
 
-	FSequencerMarkedFrameContextMenu::AddMarkedFrameRangesSection(InMenu, MarkedFrameArgs);
+	FSequencerMarkedFrameContextMenu::AddMarkedFrameRangesSection(InMenu, MarkedFrameArgs, bInSelectMarkRangeUnderMouse);
 }
 
 void FToolableTimelineMenu::AddMarkedFramesAndRangesSection(UToolMenu* const InMenu)
@@ -476,8 +479,8 @@ void FToolableTimelineMenu::AddMarkedFramesAndRangesSection(UToolMenu* const InM
 		}
 	}
 
-	AddMarkedFramesSection(InMenu);
-	AddMarkedFrameRangesSection(InMenu);
+	const bool bSelectedSingleMark = AddMarkedFramesSection(InMenu);
+	AddMarkedFrameRangesSection(InMenu, /*bInSelectMarkRangeUnderMouse=*/!bSelectedSingleMark);
 
 	if (bAddDisplayModeSection)
 	{
