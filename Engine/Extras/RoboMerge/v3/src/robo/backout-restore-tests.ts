@@ -64,26 +64,26 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	;(() => {
 		testName = 'detectBackout: [Backout] of CL N'
-		const r = detectBackout('[Backout] of CL 53474600\nsome description')
-		assert(r.isBackout && r.sourceCl === 53474600, 'mismatch', [JSON.stringify(r)])
+		const r = detectBackout('[Backout] of CL 12345\nsome description')
+		assert(r.isBackout && r.sourceCl === 12345, 'mismatch', [JSON.stringify(r)])
 	})()
 
 	;(() => {
 		testName = 'detectBackout: [Backout] CL#N'
-		const r = detectBackout('[Backout] CL#53474600 something')
-		assert(r.isBackout && r.sourceCl === 53474600, 'mismatch', [JSON.stringify(r)])
+		const r = detectBackout('[Backout] CL#12345 something')
+		assert(r.isBackout && r.sourceCl === 12345, 'mismatch', [JSON.stringify(r)])
 	})()
 
 	;(() => {
 		testName = 'detectBackout: [Backout]: changelist N'
-		const r = detectBackout('[Backout]: changelist 53474600')
-		assert(r.isBackout && r.sourceCl === 53474600, 'mismatch', [JSON.stringify(r)])
+		const r = detectBackout('[Backout]: changelist 12345')
+		assert(r.isBackout && r.sourceCl === 12345, 'mismatch', [JSON.stringify(r)])
 	})()
 
 	;(() => {
 		testName = 'detectBackout: [Backout] with CL on second line'
-		const r = detectBackout('[Backout] reverting bad change\nCL: 53474600 was wrong')
-		assert(r.isBackout && r.sourceCl === 53474600, 'mismatch', [JSON.stringify(r)])
+		const r = detectBackout('[Backout] reverting bad change\nCL: 12345 was wrong')
+		assert(r.isBackout && r.sourceCl === 12345, 'mismatch', [JSON.stringify(r)])
 	})()
 
 	;(() => {
@@ -341,8 +341,8 @@ export async function runTests(parentLogger: ContextualLogger) {
 		'edit', pres('v1', 'text'), pres('X', 'text'), pres('Y', 'text'), pres('X', 'binary'), 'restore-blocked-by-edits')
 
 	// ---------------- multi-hop upstream-root resolution ----------------
-	// Regression for the live Fortnite failure: a backout that only touches files
-	// deep in one subtree (a GameFeatures plugin), whose original is upstream so
+	// Regression for a production failure: a backout that only touches files
+	// deep in one subtree (a plugin), whose original is upstream so
 	// multi-hop translation runs. The upstream stream must be looked up from the
 	// bot's known stream roots, NOT inferred from the common-dir prefix of the
 	// files (which is the plugin subtree, not the stream). The functional tests
@@ -350,19 +350,19 @@ export async function runTests(parentLogger: ContextualLogger) {
 	// prefix happens to equal the stream. The lookup uses real depot paths, so it
 	// behaves the same in incognito mode (no stream name in the description).
 	{
-		const knownStreams = ['//Fortnite/Main/...', '//Fortnite/Release-41.20/...', '//Fortnite/Release-41.30/...']
-		const stwPaths = [
-			'//Fortnite/Release-41.20/FortniteGame/Plugins/GameFeatures/SaveTheWorld/Source/Foo.cpp',
-			'//Fortnite/Release-41.20/FortniteGame/Plugins/GameFeatures/SaveTheWorld/Source/Bar.cpp',
+		const knownStreams = ['//d/Main/...', '//d/Rel-1/...', '//d/Rel-2/...']
+		const pluginPaths = [
+			'//d/Rel-1/Game/Plugins/SomePlugin/Source/Foo.cpp',
+			'//d/Rel-1/Game/Plugins/SomePlugin/Source/Bar.cpp',
 		]
 		// Inferring from file geometry gives the plugin subtree (the bug we hit).
 		testName = 'pickUpstreamRoot: geometry alone returns the subtree, not the stream'
-		assert(computeCommonDirPrefix(stwPaths) !== '//Fortnite/Release-41.20',
-			`expected common-dir prefix to be the subtree, got ${computeCommonDirPrefix(stwPaths)}`)
+		assert(computeCommonDirPrefix(pluginPaths) !== '//d/Rel-1',
+			`expected common-dir prefix to be the subtree, got ${computeCommonDirPrefix(pluginPaths)}`)
 		// The fix: look the stream up from the bot's known roots.
 		testName = 'pickUpstreamRoot: deep-subtree backout resolves to its known stream'
-		assert(pickUpstreamRoot(stwPaths, knownStreams) === '//Fortnite/Release-41.20',
-			`expected known-stream lookup, got ${pickUpstreamRoot(stwPaths, knownStreams)}`)
+		assert(pickUpstreamRoot(pluginPaths, knownStreams) === '//d/Rel-1',
+			`expected known-stream lookup, got ${pickUpstreamRoot(pluginPaths, knownStreams)}`)
 		// Longest matching stream wins when roots are nested.
 		testName = 'pickUpstreamRoot: longest matching stream root wins'
 		assert(pickUpstreamRoot(['//d/A/B/file'], ['//d/A/...', '//d/A/B/...']) === '//d/A/B',
@@ -370,25 +370,25 @@ export async function runTests(parentLogger: ContextualLogger) {
 		// No stream root contains the files -> '' (NOT the geometry subtree). The
 		// caller then tries a broader stream list, or blocks.
 		testName = 'pickUpstreamRoot: no matching stream -> empty (no geometry fallback)'
-		assert(pickUpstreamRoot(stwPaths, ['//Other/Stream/...']) === '',
-			`expected '' for no matching stream, got '${pickUpstreamRoot(stwPaths, ['//Other/Stream/...'])}'`)
+		assert(pickUpstreamRoot(pluginPaths, ['//Other/Stream/...']) === '',
+			`expected '' for no matching stream, got '${pickUpstreamRoot(pluginPaths, ['//Other/Stream/...'])}'`)
 	}
 
 	// ---------------- multi-hop across bots: stream resolved via p4 streams ----
-	// Regression for the BULLDOG cross-bot block. The original lives on a stream
-	// (Release-41.30) that the processing bot (Main -> Dev-Bulldog-Staging) does
+	// Regression for a cross-bot block. The original lives on a stream
+	// (//up/R30) that the processing bot (Main -> Staging) does
 	// NOT manage, so it isn't in knownStreamRoots. analyzeBackout must fall back to
 	// the server's full stream registry (p4 streams) to resolve the stream, rather
-	// than collapsing the multi-plugin paths to a '.../GameFeatures' subtree and
+	// than collapsing the multi-plugin paths to a '.../Plugins' subtree and
 	// blocking with 'no upstream stream root'.
 	{
 		const XO = 100, XB = 300
-		// X_orig touches two different plugins under .../GameFeatures, so geometry
+		// X_orig touches two different plugins under .../Plugins, so geometry
 		// collapses to that subtree. Its stream //up/R30 is NOT in knownStreamRoots.
-		const f1 = '//up/R30/Game/Plugins/GameFeatures/Hera/a.uasset'
-		const f2 = '//up/R30/Game/Plugins/GameFeatures/Hera_Map/b.uasset'
-		const mainF1 = '//d/Main/Game/Plugins/GameFeatures/Hera/a.uasset'
-		const mainF2 = '//d/Main/Game/Plugins/GameFeatures/Hera_Map/b.uasset'
+		const f1 = '//up/R30/Game/Plugins/PluginA/a.uasset'
+		const f2 = '//up/R30/Game/Plugins/PluginB/b.uasset'
+		const mainF1 = '//d/Main/Game/Plugins/PluginA/a.uasset'
+		const mainF2 = '//d/Main/Game/Plugins/PluginB/b.uasset'
 		const M_ORIG = 150   // the Main CL that integrated X_orig from R30
 		const mock = {
 			async streams() {
@@ -421,7 +421,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/Main/...', tgtRoot: '//d/Tgt/...', xOrig: XO, xBack: XB, maxFiles: 100000, logger, knownStreamRoots: ['//d/Main/...', '//d/Tgt/...'] })
 		// The streams() fallback resolves //up/R30 and translates xOrig to M_ORIG on
 		// Main, so the multi-hop step must NOT abort. (Pre-fix it fell back to the
-		// '.../GameFeatures' subtree, rebased to the wrong paths, and aborted with a
+		// '.../Plugins' subtree, rebased to the wrong paths, and aborted with a
 		// 'multi-hop: no ... CL found' reason.)
 		assert(!a.abortReason || !a.abortReason.startsWith('multi-hop:'),
 			`multi-hop root resolution should succeed, got abort: ${a.abortReason}`)
@@ -492,7 +492,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	// must swallow it and fall through to deriving the original from the backout CL, same as the
 	// empty case.
 	{
-		const HEADER = 55561321   // header CL from another server: describing it here throws
+		const HEADER = 987654   // header CL from another server: describing it here throws
 		const DERIVED = 100
 		const XB = 200
 		const Y = 150

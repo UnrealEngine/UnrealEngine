@@ -28,8 +28,8 @@ const MAX_CL = 2147483647
 const MAX_TEXT = 1024
 
 const clArg = {type: 'integer', minimum: MIN_CL, maximum: MAX_CL, description: 'Changelist number.'}
-const botArg = {type: 'string', description: "Bot name (e.g. 'UE5', 'FORTNITE')."}
-const nodeArg = {type: 'string', description: "Branch/node name within the bot (e.g. 'Main')."}
+const botArg = {type: 'string', description: "Bot name."}
+const nodeArg = {type: 'string', description: "Branch/node name within the bot."}
 const targetArg = {
 	type: 'string',
 	description: 'Target branch the merge is blocked on, as named in the conflict. This is the edge target, not a depot path.'

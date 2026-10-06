@@ -220,20 +220,12 @@ export class IPC {
 	}
 
 	private sendTestDirectMessage(user: string): OperationReturnType {
-		let msgGraphBot : GraphBot | undefined
-		for (let [graphBotKey, graphBot] of this.robo.graphBots) {
-			if (graphBotKey === "FORTNITE" || graphBotKey === "TEST" || graphBotKey === "ROBOMERGEQA1") {
-				msgGraphBot = graphBot
-				break
-			}
-			
-		}
+		const msgGraphBot: GraphBot | undefined = this.robo.graphBots.values().next().value
 
 		if (!msgGraphBot) {
 			return {
 				statusCode: 500,
-				message: "Unable to find appropriate GraphBot for sending test messages." +
-					" Check that you're performing this operation on the correct Robomerge instance."
+				message: "No bots are loaded on this Robomerge instance to send a test message with."
 				}
 		}
 		
