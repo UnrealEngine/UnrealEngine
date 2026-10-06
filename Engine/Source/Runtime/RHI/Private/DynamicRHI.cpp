@@ -584,6 +584,9 @@ void RHIExit()
 		// If we are using NullRHI flush the command list here in case somethings has been added to the command list during exit calls
 		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+
+		// Reset the RHI initialized flag.
+		GIsRHIInitialized = false;
 	}
 
 	GRHICommandList.CleanupGraphEvents();
