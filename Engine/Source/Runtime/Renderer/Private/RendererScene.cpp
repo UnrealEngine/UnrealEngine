@@ -3718,24 +3718,29 @@ void FScene::GetRelevantLights( UPrimitiveComponent* Primitive, TArray<const ULi
 {
 	if( Primitive && RelevantLights && Primitive->GetSceneProxy() != nullptr)
 	{
-		// Add interacting lights to the array.
+		TSet<FLightComponentId> RelevantLightIds;
 		ENQUEUE_RENDER_COMMAND(FGetRelevantLightsCommand)(
-			[this, PrimitiveSceneProxy = Primitive->GetSceneProxy(), RelevantLights] (FRHICommandListBase&)
+			[this, PrimitiveSceneProxy = Primitive->GetSceneProxy(), &RelevantLightIds] (FRHICommandListBase&)
 			{
 				TArray<const FLightSceneProxy*> RelevantLightProxies;
 				GetRelevantLights_RenderThread( PrimitiveSceneProxy, RelevantLightProxies );
 				for (const FLightSceneProxy* LightSceneProxy : RelevantLightProxies)
 				{
 					check(LightSceneProxy);
-					if (const ULightComponent* LightComponent = LightSceneProxy->LightComponent)
-					{
-						RelevantLights->Add(LightComponent);
-					}
+					RelevantLightIds.Add(LightSceneProxy->GetLightComponentId());
 				}
 			});
 
-		// We need to block the main thread as the rendering thread needs to finish modifying the array before we can continue.
+		// We need to block the main thread as the rendering thread needs to finish modifying the set before we can continue.
 		FlushRenderingCommands();
+
+		for (TObjectIterator<ULightComponent> LightComponentIt; LightComponentIt; ++LightComponentIt)
+		{
+			if (RelevantLightIds.Contains(LightComponentIt->GetLightComponentId()))
+			{
+				RelevantLights->Add(*LightComponentIt);
+			}
+		}
 	}
 }
 

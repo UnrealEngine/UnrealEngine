@@ -193,13 +193,6 @@ public:
 	float GetUserShadowBias() const { return ShadowBias; }
 	float GetUserShadowSlopeBias() const { return ShadowSlopeBias; }
 
-	/**
-	 * Note: The Rendering thread must not dereference UObjects!
-	 * The game thread owns UObject state and may be writing to them at any time.
-	 * Mirror the data in the scene proxy and access that instead.
-	 */
-	UE_DEPRECATED(5.8, "Use GetLightComponentId instead.")
-	inline const ULightComponent* GetLightComponent() const { return LightComponent; }
 	inline const FLightComponentId& GetLightComponentId() const { return LightComponentId; }
 	inline FSceneInterface* GetSceneInterface() const { return SceneInterface; }
 	inline FLightSceneInfo* GetLightSceneInfo() const { return LightSceneInfo; }
@@ -347,9 +340,6 @@ protected:
 	friend class FScene;
 	friend class FSceneRenderer;
 	friend class FLightSceneInfo;
-
-	/** The light component. (Only necessary for FScene::GetRelevantLights) */
-	const ULightComponent* LightComponent;
 
 	/** The runtime unique id used to identify a light component. */
 	const FLightComponentId LightComponentId;

@@ -24,8 +24,7 @@ FLightSceneProxy::FLightSceneProxy(const ULightComponent* InLightComponent)
 }
 
 FLightSceneProxy::FLightSceneProxy(const FLightSceneProxyDesc& InLightDesc)
-	: LightComponent(InLightDesc.LightComponent)
-	, LightComponentId(InLightDesc.LightComponentId)
+	: LightComponentId(InLightDesc.LightComponentId)
 	, SceneInterface(InLightDesc.SceneInterface)
 	, Color(InLightDesc.Color)
 	, IndirectLightingScale(InLightDesc.IndirectLightingScale)
