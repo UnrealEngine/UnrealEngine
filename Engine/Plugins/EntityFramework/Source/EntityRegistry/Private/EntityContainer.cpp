@@ -12,7 +12,12 @@
 
 namespace EntityContainer
 {
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// TODO(SOL-10182): Consider whether the new VM would benefit from re-enabling this.
+	static bool bCacheOnReceiveState = false;
+#else
 	static bool bCacheOnReceiveState = true;
+#endif
 	static FAutoConsoleVariableRef CVarCacheOnReceiveState(
 		TEXT("EntityContainer.CacheOnReceiveState"), bCacheOnReceiveState,
 		TEXT("Whether to cache component/entity OnReceive status."));
