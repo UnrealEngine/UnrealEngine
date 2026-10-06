@@ -2811,7 +2811,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 		NumShaders++;
 	}
 
-	if (RHISupportsShaderPipelines(ShaderPlatform))
+	if (ShouldCompileShaderPipelines(ShaderPlatform))
 	{
 		for (FShaderPipelineType* Pipeline : Layout.ShaderPipelines)
 		{
@@ -3375,7 +3375,7 @@ private:
 			}
 		}
 
-		if (RHISupportsShaderPipelines(Platform))
+		if (ShouldCompileShaderPipelines(Platform))
 		{
 			// Iterate over all pipeline types
 			for (FShaderPipelineType* ShaderPipelineType : SortedMaterialPipelineTypes)
@@ -3433,7 +3433,7 @@ private:
 				}
 			}
 
-			if (RHISupportsShaderPipelines(Platform))
+			if (ShouldCompileShaderPipelines(Platform))
 			{
 				for (FShaderPipelineType* ShaderPipelineType : SortedMeshMaterialPipelineTypes)
 				{

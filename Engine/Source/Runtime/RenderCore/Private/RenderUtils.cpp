@@ -1217,6 +1217,11 @@ RENDERCORE_API bool UseShaderPipelines(EShaderPlatform ShaderPlatform)
 	return bUseShaderPipelines;
 }
 
+RENDERCORE_API bool ShouldCompileShaderPipelines(EShaderPlatform ShaderPlatform)
+{
+	return RHISupportsShaderPipelines(ShaderPlatform) && UseShaderPipelines(ShaderPlatform);
+}
+
 RENDERCORE_API bool UseRemoveUnsedInterpolators(EShaderPlatform ShaderPlatform)
 {
 	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Shaders.RemoveUnusedInterpolators"));

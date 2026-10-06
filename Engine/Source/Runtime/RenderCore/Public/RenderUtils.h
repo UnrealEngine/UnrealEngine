@@ -538,6 +538,11 @@ RENDERCORE_API bool IsHairComplexTransmittanceEnabled(EShaderPlatform Platform);
 RENDERCORE_API bool UseShaderPipelines(EShaderPlatform ShaderPlatform);
 
 /**
+ *  Checks if shader pipelines should be compiled for a specific platform.
+ */
+RENDERCORE_API bool ShouldCompileShaderPipelines(EShaderPlatform ShaderPlatform);
+
+/**
  *  Checks if we can strip unused interpolators for a specific platform.
  */
 RENDERCORE_API bool UseRemoveUnsedInterpolators(EShaderPlatform ShaderPlatform);

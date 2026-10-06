@@ -89,7 +89,8 @@ IMPLEMENT_EXPORTED_INTRINSIC_TYPE_LAYOUT(TIndexedPtr<FVertexFactoryType>);
 static TAutoConsoleVariable<int32> CVarUsePipelines(
 	TEXT("r.ShaderPipelines"),
 	1,
-	TEXT("Enable using Shader pipelines."));
+	TEXT("Enables compiling and using Shader pipelines."),
+	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarRemoveUnusedInterpolators(
 	TEXT("r.Shaders.RemoveUnusedInterpolators"),
