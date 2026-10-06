@@ -551,6 +551,7 @@ export class Conflicts {
 			conflictObj.author = conflict.author
 			conflictObj.owner = conflict.owner
 			conflictObj.ops = computeBlockageOps({ kind: conflict.kind, hasAction: !!conflict.targetBranchName, approverConfigured: conflict.approverConfigured })
+			conflictObj.nagCount = conflict.nagCount
 
 			if (slackMessages) {
 				const messages = await slackMessages.findAll(conflict.cl, conflict.targetBranchName || conflict.kind)
