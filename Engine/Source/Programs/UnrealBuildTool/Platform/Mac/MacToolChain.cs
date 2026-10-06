@@ -892,8 +892,8 @@ namespace UnrealBuildTool
 			ArgumentString += String.Format("if [ ! -f \\\"{1}\\\" ] || [ \\\"{0}\\\" -nt \\\"{1}\\\" ] ; ", MachOBinary.AbsolutePath, OutputFile.AbsolutePath);
 			ArgumentString += String.Format("then ");
 			ArgumentString += String.Format("rm -rf \\\"{0}\\\"; ", OutputFile.AbsolutePath);
-			// use the new script for monolthic (ie large) targets
-			if (LinkEnvironment.LinkType == TargetLinkType.Monolithic)
+			// Single-architecture builds need flat dSYMs for BuildGraph storage and timestamp checks.
+			if (LinkEnvironment.LinkType == TargetLinkType.Monolithic && LinkEnvironment.Architectures.bIsMultiArch)
 			{
 				ArgumentString += String.Format(" \\\"{0}\\\" \\\"{1}\\\" \\\"{2}\\\"; ",
 					UniversalDsymutilScriptPath,
