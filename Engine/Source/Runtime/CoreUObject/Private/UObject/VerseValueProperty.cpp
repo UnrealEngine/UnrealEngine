@@ -516,7 +516,7 @@ static EConvertFromTypeResult SerializeWithConversion(FProperty* Property, const
 			if (FName PropID = Property->GetID(); Tag.Type != PropID)
 			{
 				UE_LOGF(LogClass, Warning, "Type mismatch in %ls of %ls - Previous (%ls) Current(%ls) in package: %ls",
-					*WriteToString<32>(Tag.Name), *WriteToString<32>(Property->GetOwnerClass()->GetFName()),
+					*WriteToString<32>(Tag.Name), *WriteToString<32>(Property->GetOwnerStruct()->GetFName()),
 					*WriteToString<32>(Tag.Type), *WriteToString<32>(PropID),
 					*Slot.GetUnderlyingArchive().GetArchiveName());
 				return EConvertFromTypeResult::CannotConvert;
