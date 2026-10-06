@@ -28,6 +28,11 @@ FRewindDebuggerAnimation::FRewindDebuggerAnimation()
 {
 }
 
+FRewindDebuggerAnimation::~FRewindDebuggerAnimation()
+{
+	ReleaseAssetLoads();
+}
+
 void FRewindDebuggerAnimation::ClearSpawnedComponents()
 {
 	for(auto& MeshComponentInfo : SpawnedMeshComponents)
@@ -52,6 +57,8 @@ void FRewindDebuggerAnimation::ClearSpawnedComponents()
 void FRewindDebuggerAnimation::Clear(IRewindDebugger* RewindDebugger)
 {
 	ClearSpawnedComponents();
+	ReleaseAssetLoads();
+	MissingAssets.Empty();
 	LastScrubTime = -1;
 }
 
@@ -70,7 +77,79 @@ void FRewindDebuggerAnimation::Shutdown()
 	FEditorDelegates::EndPIE.RemoveAll(this);
 	FEditorDelegates::SingleStepPIE.RemoveAll(this);
 
+	ReleaseAssetLoads();
 	Instance = nullptr;
+}
+
+UObject* FRewindDebuggerAnimation::FindOrRequestAsset(const FSoftObjectPath& AssetPath, bool& bOutPending)
+{
+	bOutPending = false;
+	if (AssetPath.IsNull())
+	{
+		return nullptr;
+	}
+
+	if (UObject* Asset = AssetPath.ResolveObject())
+	{
+		return Asset;
+	}
+
+	if (MissingAssets.Contains(AssetPath))
+	{
+		return nullptr;
+	}
+
+	// The asset is loaded asynchronously because a synchronous load flushes async loading on the game thread.
+	TSharedPtr<FStreamableHandle>* Handle = AssetLoadHandles.Find(AssetPath);
+	if (Handle == nullptr)
+	{
+		constexpr bool bManageActiveHandle = false;
+		constexpr bool bStartStalled = false;
+		TSharedPtr<FStreamableHandle> NewHandle = StreamableManager.RequestAsyncLoad(
+			AssetPath,
+			FStreamableDelegate::CreateRaw(this, &FRewindDebuggerAnimation::OnAssetLoadCompleted, AssetPath),
+			FStreamableManager::DefaultAsyncLoadPriority,
+			bManageActiveHandle,
+			bStartStalled,
+			TEXT("RewindDebuggerAnimation"));
+		if (!NewHandle.IsValid())
+		{
+			MissingAssets.Add(AssetPath);
+			return nullptr;
+		}
+		Handle = &AssetLoadHandles.Add(AssetPath, MoveTemp(NewHandle));
+	}
+
+	if ((*Handle)->IsLoadingInProgress())
+	{
+		bOutPending = true;
+		return nullptr;
+	}
+
+	// The load already completed, either inside RequestAsyncLoad when completion delegates are not delayed,
+	// or as a failure whose delayed callback has not run yet.
+	return AssetPath.ResolveObject();
+}
+
+void FRewindDebuggerAnimation::OnAssetLoadCompleted(const FSoftObjectPath AssetPath)
+{
+	if (AssetPath.ResolveObject() == nullptr)
+	{
+		MissingAssets.Add(AssetPath);
+	}
+
+	// Reapply the poses so the components that waited on this asset pick it up.
+	LastScrubTime = -1;
+}
+
+void FRewindDebuggerAnimation::ReleaseAssetLoads()
+{
+	// The handles are cancelled rather than released so no completion callback bound to this runs after it.
+	for (TPair<FSoftObjectPath, TSharedPtr<FStreamableHandle>>& AssetLoad : AssetLoadHandles)
+	{
+		AssetLoad.Value->CancelHandle();
+	}
+	AssetLoadHandles.Empty();
 }
 
 void FRewindDebuggerAnimation::OnPIEResumed(bool bSimulating)
@@ -113,11 +192,12 @@ void FRewindDebuggerAnimation::OnPIEStopped(bool bSimulating)
 }
 
 
-void FRewindDebuggerAnimation::ApplyPoseToMesh(const IAnimationProvider* AnimationProvider, const IGameplayProvider* GameplayProvider, const TraceServices::FFrame& Frame,
+bool FRewindDebuggerAnimation::ApplyPoseToMesh(const IAnimationProvider* AnimationProvider, const IGameplayProvider* GameplayProvider, const TraceServices::FFrame& Frame,
 	const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData, USkeletalMeshComponent* MeshComponent, uint64 ObjectId, bool bQueueForReset, bool bApplyMesh)
 {
 	const FSkeletalMeshPoseMessage * PoseMessage = nullptr;
-	
+	bool bMeshResolved = false;
+
 	// Get last pose in frame
 	TimelineData.EnumerateEvents(Frame.StartTime, Frame.EndTime,
 		[&PoseMessage](double InStartTime, double InEndTime, uint32 InDepth, const FSkeletalMeshPoseMessage& InPoseMessage)
@@ -135,27 +215,37 @@ void FRewindDebuggerAnimation::ApplyPoseToMesh(const IAnimationProvider* Animati
 			{
 				if (const FObjectInfo* SkeletalMeshObjectInfo = GameplayProvider->FindObjectInfo(PoseMessage->MeshId))
 				{
-					USkeletalMesh* SkeletalMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(SkeletalMeshObjectInfo->PathName)).LoadSynchronous();
-										
+					bool bLoadPending = false;
+					USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(FindOrRequestAsset(FSoftObjectPath(SkeletalMeshObjectInfo->PathName), bLoadPending));
+					if (bLoadPending)
+					{
+						return false;
+					}
+
 					if (SkeletalMesh == nullptr)
 					{
 						// if the skeletal mesh asset was not found, try the skeleton asset preview mesh as a fallback
 						if (SkeletalMeshInfo->SkeletonId != 0)
 						{
 							const FObjectInfo& SkeletonInfo = GameplayProvider->GetObjectInfo(SkeletalMeshInfo->SkeletonId);
-						
-							USkeleton* Skeleton = TSoftObjectPtr<USkeleton>(FSoftObjectPath(SkeletonInfo.PathName)).LoadSynchronous();
+
+							USkeleton* Skeleton = Cast<USkeleton>(FindOrRequestAsset(FSoftObjectPath(SkeletonInfo.PathName), bLoadPending));
+							if (bLoadPending)
+							{
+								return false;
+							}
 							if (Skeleton)
 							{
 								SkeletalMesh = Skeleton->GetPreviewMesh(true);
 							}
 						}
 					}
-				
+
 					if(SkeletalMesh)
 					{
 						MeshComponent->SetSkeletalMesh(SkeletalMesh);
 					}
+					bMeshResolved = true;
 				}
 			}
 			
@@ -187,6 +277,7 @@ void FRewindDebuggerAnimation::ApplyPoseToMesh(const IAnimationProvider* Animati
 			MeshComponent->MarkRenderStateDirty();
 		}
 	}
+	return bMeshResolved;
 }
 
 FRewindDebuggerAnimation::FSpawnedMeshComponentInfo* FRewindDebuggerAnimation::SpawnMesh(uint64 ObjectId, const IGameplayProvider* GameplayProvider)
@@ -247,12 +338,14 @@ UAnimInstance* FRewindDebuggerAnimation::SpawnAnimInstance(uint64 ObjectId, cons
 	{
 		if (const FClassInfo* ClassInfo = GameplayProvider->FindClassInfo(ObjectInfo->ClassId))
 		{
-			TSoftObjectPtr<UAnimBlueprintGeneratedClass> ClassPtr =	TSoftObjectPtr<UAnimBlueprintGeneratedClass>(FSoftObjectPath(FStringView(ClassInfo->PathName)));
-			if(ClassPtr.LoadSynchronous())
+			// A class that is still loading spawns nothing now, and its completion callback triggers the update that retries.
+			bool bLoadPending = false;
+			UObject* InstanceClassAsset = FindOrRequestAsset(FSoftObjectPath(FStringView(ClassInfo->PathName)), bLoadPending);
+			if (UAnimBlueprintGeneratedClass* InstanceClass = Cast<UAnimBlueprintGeneratedClass>(InstanceClassAsset))
 			{
 				if (const FSpawnedMeshComponentInfo* MeshInfo = SpawnedMeshComponents.Find(ObjectInfo->GetOuterUObjectId()))
 				{
-					AnimInstanceInfo->AnimInstance = NewObject<UAnimInstance>(MeshInfo->Component, ClassPtr.Get());
+					AnimInstanceInfo->AnimInstance = NewObject<UAnimInstance>(MeshInfo->Component, InstanceClass);
 					return AnimInstanceInfo->AnimInstance.Get();
 				}
 			}
@@ -350,8 +443,8 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 							}
 
 							USkeletalMeshComponent* MeshComponent = nullptr;
+							FSpawnedMeshComponentInfo* SpawnedMeshComponentInfo = nullptr;
 							bool bQueueForReset = false;
-							bool bLoadMesh = false;
 #if OBJECT_TRACE_ENABLED
 							if (ResetOrSpawnMeshes)
 							{
@@ -391,19 +484,32 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 											}
 										}
 									}
-									bLoadMesh = true;
 									LastScrubTime = -1;
 								}
 
 								if (MeshComponentInfo)
 								{
 									MeshComponent = MeshComponentInfo->Component;
+									SpawnedMeshComponentInfo = MeshComponentInfo;
 								}
 							}
 
 							if (MeshComponent)
 							{
-								ApplyPoseToMesh(AnimationProvider, GameplayProvider, Frame, TimelineData, MeshComponent, ObjectId, bQueueForReset, bLoadMesh);
+								const bool bApplyMesh = SpawnedMeshComponentInfo && !SpawnedMeshComponentInfo->bMeshApplied;
+								const bool bMeshResolved = ApplyPoseToMesh(
+									AnimationProvider,
+									GameplayProvider,
+									Frame,
+									TimelineData,
+									MeshComponent,
+									ObjectId,
+									bQueueForReset,
+									bApplyMesh);
+								if (bMeshResolved)
+								{
+									SpawnedMeshComponentInfo->bMeshApplied = true;
+								}
 							}
 						}
 						);
@@ -508,7 +614,7 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 
 											DebugData.DisableAllPoseWatches();
 				
-											AnimGraphTimeline.EnumerateEvents(Frame.StartTime, Frame.EndTime, [ObjectId, AnimationProvider, GameplayProvider, &DebugData, NodeCount](double InGraphStartTime, double InGraphEndTime, uint32 InDepth, const FAnimGraphMessage& InMessage)
+											AnimGraphTimeline.EnumerateEvents(Frame.StartTime, Frame.EndTime, [this, ObjectId, AnimationProvider, GameplayProvider, &DebugData, NodeCount](double InGraphStartTime, double InGraphEndTime, uint32 InDepth, const FAnimGraphMessage& InMessage)
 											{
 												TRACE_CPUPROFILER_EVENT_SCOPE(AnimGraphTimelineEvent);
 														
@@ -549,16 +655,20 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 															});
 														});
 				
-														AnimationProvider->ReadAnimBlendSpacePlayersTimeline(ObjectId, [InGraphStartTime, InGraphEndTime, GameplayProvider, &DebugData](const IAnimationProvider::BlendSpacePlayersTimeline& InBlendSpacePlayersTimeline)
+														AnimationProvider->ReadAnimBlendSpacePlayersTimeline(ObjectId, [this, InGraphStartTime, InGraphEndTime, GameplayProvider, &DebugData](const IAnimationProvider::BlendSpacePlayersTimeline& InBlendSpacePlayersTimeline)
 														{
 															TRACE_CPUPROFILER_EVENT_SCOPE(AnimGraphBlendSpaces);
-															InBlendSpacePlayersTimeline.EnumerateEvents(InGraphStartTime, InGraphEndTime, [GameplayProvider, &DebugData](double InStartTime, double InEndTime, uint32 InDepth, const FBlendSpacePlayerMessage& InMessage)
+															InBlendSpacePlayersTimeline.EnumerateEvents(InGraphStartTime, InGraphEndTime, [this, GameplayProvider, &DebugData](double InStartTime, double InEndTime, uint32 InDepth, const FBlendSpacePlayerMessage& InMessage)
 															{
 																UBlendSpace* BlendSpace = nullptr;
 																const FObjectInfo* BlendSpaceInfo = GameplayProvider->FindObjectInfo(InMessage.BlendSpaceId);
 																if(BlendSpaceInfo)
 																{
-																	BlendSpace = TSoftObjectPtr<UBlendSpace>(FSoftObjectPath(BlendSpaceInfo->PathName)).LoadSynchronous();
+																	// A blend space that is still loading is recorded as null.
+																	// Its completion callback triggers the update that records it.
+																	bool bLoadPending = false;
+																	UObject* BlendSpaceAsset = FindOrRequestAsset(FSoftObjectPath(BlendSpaceInfo->PathName), bLoadPending);
+																	BlendSpace = Cast<UBlendSpace>(BlendSpaceAsset);
 																}
 				
 																DebugData.RecordBlendSpacePlayer(InMessage.NodeId, BlendSpace, FVector(InMessage.PositionX, InMessage.PositionY, InMessage.PositionZ), FVector(InMessage.FilteredPositionX, InMessage.FilteredPositionY, InMessage.FilteredPositionZ));
