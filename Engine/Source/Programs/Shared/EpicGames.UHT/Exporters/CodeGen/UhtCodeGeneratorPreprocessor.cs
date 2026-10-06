@@ -33,7 +33,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		Implementation,
 
 		/// <summary>
-		/// Macros to be included in the output of the CommonGenratedBody method
+		/// Macros to be included in the output of the CommonGeneratedBody method
 		/// </summary>
 		CommonGeneratedBody,
 	}

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 using EpicGames.Core;
@@ -78,6 +79,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			return (inFlags & testFlags) == matchFlags;
 		}
+	}
+
+	/// <summary>
+	/// Type of constructor on the class regardless of explicit or generated.
+	/// </summary>
+	internal enum UhtConstructorType
+	{
+		ObjectInitializer,
+		Default,
+		ForbiddenDefault,
 	}
 
 	/// <summary>
@@ -202,7 +213,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		protected virtual void ExportEnum(StringBuilder builder, UhtEnum enumObj)
+		private void ExportEnum(StringBuilder builder, UhtEnum enumObj)
 		{
 			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Declarations))
 			{
@@ -218,7 +229,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 		}
 
-		protected virtual void ExportScriptStruct(StringBuilder builder, UhtScriptStruct scriptStructObj)
+		private void ExportScriptStruct(StringBuilder builder, UhtScriptStruct scriptStructObj)
 		{
 			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Declarations))
 			{
@@ -238,7 +249,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 		}
 
-		protected virtual void ExportPartial(StringBuilder builder, UhtPartial partialObj)
+		private void ExportPartial(StringBuilder builder, UhtPartial partialObj)
 		{
 			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Declarations))
 			{
@@ -266,12 +277,38 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 		}
 
-		protected virtual void ExportClass(StringBuilder builder, UhtClass classObj)
+		private void ExportClass(StringBuilder builder, UhtClass classObj)
 		{
-			throw new NotImplementedException("The code generator doesn't support exporting classes");
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Declarations))
+			{
+				using UhtCodeBlockComment blockComment = new(builder, classObj);
+				using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+				builder.AppendClassDecl(DefineFactory, classObj);
+			}
+			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Definitions))
+			{
+				// Collect the functions to be exported
+				List<UhtFunction> sortedFunctions = [.. classObj.Functions];
+				sortedFunctions.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
+				UhtUsedDefineScopes<UhtFunction> functions = new(sortedFunctions);
+				using UhtDefineScopeAutoNexts<UhtFunction> functionNexts = new(Session, functions.Instances);
+
+				// Output any functions
+				for (int index = 0; index < functions.Instances.Count; index++)
+				{
+					builder.AppendClassFunction(Linker, classObj, functions.Instances[index], functionNexts.GetNexts(index));
+				}
+
+				{
+					using UhtCodeBlockComment blockComment = new(builder, classObj);
+					using UhtPreprocessorConditionalBlock macroBlockEmitter = new(builder, classObj.DefineScope);
+					builder.AppendClassDef(Linker, classObj, functions, functionNexts.GetNexts(-1));
+					Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Source);
+				}
+			}
 		}
 
-		protected virtual void ExportVerseInterfaceProxy(StringBuilder builder, UhtClass classObj)
+		private void ExportVerseInterfaceProxy(StringBuilder builder, UhtClass classObj)
 		{
 			if (ExportTypeMode.HasAnyFlags(UhtExportTypeMode.Declarations))
 			{
@@ -291,7 +328,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// <summary>
 	/// Helper formatting methods
 	/// </summary>
-	static class UhtPackageCodeGeneratorExtensions
+	static class UhtCodeGeneratorStringBuilderExtensions
 	{
 		extension(StringBuilder builder)
 		{
@@ -348,14 +385,290 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				return field.Namespace.AppendSingleLine(builder, (builder) => builder.AppendForwardDeclaration(field));
 			}
+
+			/// <summary>
+			/// Appends a structure initialization expression for a constant-initialized UObject, followed
+			/// by a comma and newline for use in a larger aggregate initialization expression
+			/// </summary>
+			/// <param name="field"></param>
+			/// <param name="linker"></param>
+			/// <param name="tabs"></param>
+			/// <param name="additionalObjectFlags"></param>
+			/// <returns></returns>
+			public StringBuilder AppendConstInitObjectParams(UhtField field, IUhtObjectLinker linker, int tabs, string? additionalObjectFlags = null)
+			{
+				if (field == field.Session.UClass)
+				{
+					builder.AppendLine($"{tabs.Tabs}UE::CodeGen::ConstInit::EClass::Class, ");
+				}
+				else if (field == field.Session.UObject)
+				{
+					builder.AppendLine($"{tabs.Tabs}UE::CodeGen::ConstInit::EObject::Object, ");
+				}
+				builder.Append($"{tabs.Tabs}UE::CodeGen::ConstInit::FObjectParams{{\r\n");
+				builder.Append($"{(tabs + 1).Tabs}.Flags = {field.ObjectFlags}{additionalObjectFlags},\r\n");
+				// Can't take a pointer to Class to initialize itself because of TNoDestroy, null class signals to take the address of Class in the constructor 
+				if (field != field.EngineClass)
+				{
+					builder.AppendLine($"{(tabs + 1).Tabs}.Class = {linker.ConstInitSingletonRef(field.EngineClass)}, ");
+				}
+				UhtObject? outer = field.Outer as UhtObject;
+				if (outer is UhtPartial partial)
+				{
+					outer = partial.OwnerClass;
+				}
+				builder.Append($"{(tabs + 1).Tabs}.NameUTF8 = UTF8TEXT({field.EngineName.Utf8Literal}),\r\n");
+				builder.AppendLine($"{(tabs + 1).Tabs}.Outer = {linker.ConstInitSingletonRef(outer)},");
+				builder.Append($"{tabs.Tabs}}},\r\n");
+				return builder;
+			}
+
+			/// <summary>
+			/// Append the parameter names for a function
+			/// </summary>
+			/// <param name="function">Function in question</param>
+			/// <returns>Destination builder</returns>
+			public StringBuilder AppendFunctionThunkParameterNames(UhtFunction function)
+			{
+				UhtFirstAppend firstAppend = new(builder);
+				foreach (UhtProperty property in function.ParameterProperties.Span)
+				{
+					firstAppend.AppendNotFirst(",");
+					bool needsGCBarrier = property.NeedsGCBarrierWhenPassedToFunction();
+					if (needsGCBarrier)
+					{
+						builder.Append("P_ARG_GC_BARRIER(");
+					}
+					builder.AppendFunctionThunkParameterArg(property);
+					if (needsGCBarrier)
+					{
+						builder.Append(')');
+					}
+				}
+				return builder;
+			}
 		}
 	}
 
-	/// <summary>
-	/// Extension methods for UhtModule
-	/// </summary>
-	internal static class UhtModuleExtensions
+	static class UhtCodeGeneratorTypeExtensions
 	{
+		extension(UhtType typeObj)
+		{
+			internal string NotifyTypeName => typeObj switch
+			{
+				UhtProperty property => property.SourceName,
+				UhtFunction function => function.CppImplName,
+				_ => throw new UhtIceException("Unexpected type in notification code generation"),
+			};
+		}
+
+		extension(UhtEnum enumObj)
+		{
+
+			/// <summary>
+			/// Return the name of the enum params
+			/// </summary>
+			internal string ParamsType => enumObj.IsVerseField ? "FVerseEnumParams" : "FEnumParams";
+		}
+
+		extension(UhtField fieldObj)
+		{
+
+			/// <summary>
+			/// Returns the UE object flags used to create the field
+			/// </summary>
+			internal string ObjectFlags => fieldObj.IsVerseField && fieldObj is UhtEnum ? "RF_Public|RF_MarkAsNative" : "RF_Public|RF_Transient|RF_MarkAsNative";
+		}
+
+		extension(UhtStruct structObj)
+		{
+
+			/// <summary>
+			/// Return the name of the struct params
+			/// </summary>
+			internal string ParamsType => structObj.IsVerseField ? "FVerseStructParams" : "FStructParams";
+		}
+
+		extension(UhtFunction functionObj)
+		{
+			/// <summary>
+			/// Return the name of the function params type
+			/// </summary>
+			internal string ParamsType
+			{
+				get
+				{
+					switch (functionObj.FunctionType)
+					{
+						case UhtFunctionType.Function:
+							return functionObj.IsVerseField ? "FVerseFunctionParams" : "FFunctionParams";
+						case UhtFunctionType.Delegate:
+							return "FDelegateFunctionParams";
+						case UhtFunctionType.SparseDelegate:
+							return "FSparseDelegateFunctionParams";
+						default:
+							throw new NotImplementedException();
+					}
+				}
+			}
+
+			/// <summary>
+			/// Return the name of the function constructor
+			/// </summary>
+			internal string ConstructorName
+			{
+				get
+				{
+					switch (functionObj.FunctionType)
+					{
+						case UhtFunctionType.Function:
+							return functionObj.IsVerseField ? "Verse::CodeGen::Private::ConstructUVerseFunction" : "UECodeGen_Private::ConstructUFunction";
+						case UhtFunctionType.Delegate:
+							return "UECodeGen_Private::ConstructUDelegateFunction";
+						case UhtFunctionType.SparseDelegate:
+							return "UECodeGen_Private::ConstructUSparseDelegateFunction";
+						default:
+							throw new NotImplementedException();
+					}
+				}
+			}
+		}
+
+		extension(UhtClass classObj)
+		{
+			internal bool NeedFieldNotifyCodeGen =>
+				!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasCustomFieldNotify) &&
+				classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasFieldNotify);
+
+			/// <summary>
+			/// Return the name of the class params
+			/// </summary>
+			internal string ParamsType => classObj.IsVerseField ? "FVerseClassParams" : "FClassParams";
+
+			/// <summary>
+			/// Return the type of constructor the class will have regardless of if one has been explicitly 
+			/// declared or will be generated.
+			/// </summary>
+			internal UhtConstructorType ConstructorType
+			{
+				get
+				{
+					if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasConstructor))
+					{
+
+						// Assume super class has OI constructor, this may not always be true but we should always be able to check this.
+						// In any case, it will default to old behavior before we even checked this.
+						bool superClassObjectInitializerConstructorDeclared = true;
+						UhtClass? superClass = classObj.SuperClass;
+						if (superClass != null)
+						{
+							if (!superClass.HeaderFile.IsNoExportTypes)
+							{
+								superClassObjectInitializerConstructorDeclared = superClass.ConstructorType == UhtConstructorType.ObjectInitializer;
+							}
+						}
+
+						if (superClassObjectInitializerConstructorDeclared)
+						{
+							return UhtConstructorType.ObjectInitializer;
+						}
+						else
+						{
+							return UhtConstructorType.Default;
+						}
+					}
+					else
+					{
+						if (classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasObjectInitializerConstructor))
+						{
+							return UhtConstructorType.ObjectInitializer;
+						}
+						else if (classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasDefaultConstructor))
+						{
+							return UhtConstructorType.Default;
+						}
+						else
+						{
+							return UhtConstructorType.ForbiddenDefault;
+						}
+					}
+				}
+			}
+
+			internal UhtUsedDefineScopes<UhtType> GetFieldNotifyTypes()
+			{
+				List<UhtType> notifyTypes = [..classObj.Children.Where(x =>
+				{
+					if (x is UhtProperty property)
+					{
+						return property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.FieldNotify);
+					}
+					else if (x is UhtFunction function)
+					{
+						return function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.FieldNotify);
+					}
+					else
+					{
+						return false;
+					}
+				})];
+
+				// We want properties followed by functions
+				notifyTypes.SortBy(x => (x is UhtProperty ? 0 : 1) * (int)UhtDefineScope.ScopeCount + x.DefineScope);
+				return new(notifyTypes);
+			}
+
+			internal UhtUsedDefineScopes<UhtProperty> GetAutoGetterSetterProperties()
+			{
+				UhtUsedDefineScopes<UhtProperty> properties = new(classObj.Properties.Where(
+					x => x.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto | UhtPropertyExportFlags.SetterSpecifiedAuto
+					)));
+				return properties;
+			}
+
+			/// <summary>
+			/// A list of sparse data structs that should export accessors for this class.
+			/// This list excludes anything that has already been exported by the super class.
+			/// </summary>
+			/// <returns>Enumeration of structs</returns>
+			internal IEnumerable<UhtScriptStruct> GetSparseDataStructsToExport()
+			{
+				string[]? sparseDataTypes = classObj.MetaData.GetStringArray(UhtNames.SparseClassDataTypes);
+				if (sparseDataTypes != null)
+				{
+					HashSet<string> baseSparseDataTypes = new(classObj.SuperClass?.MetaData.GetStringArray(UhtNames.SparseClassDataTypes) ?? [], StringComparer.OrdinalIgnoreCase);
+					foreach (string sparseDataType in sparseDataTypes)
+					{
+						UhtScriptStruct? sparseScriptStruct = classObj.FindEngineType(UhtFindOptions.ScriptStruct | UhtFindOptions.NoSelf, sparseDataType) as UhtScriptStruct;
+						while (sparseScriptStruct != null && !baseSparseDataTypes.Contains(sparseScriptStruct.EngineName))
+						{
+							yield return sparseScriptStruct;
+							sparseScriptStruct = sparseScriptStruct.SuperScriptStruct;
+						}
+					}
+				}
+			}
+
+			internal IEnumerable<UhtProperty> EnumerateReplicatedProperties(bool includeSuper)
+			{
+				if (includeSuper && classObj.SuperClass != null)
+				{
+					foreach (UhtProperty property in classObj.SuperClass.EnumerateReplicatedProperties(true))
+					{
+						yield return property;
+					}
+				}
+
+				foreach (UhtProperty property in classObj.Properties)
+				{
+					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.Net))
+					{
+						yield return property;
+					}
+				}
+			}
+		}
+
 		extension(UhtModule module)
 		{
 			internal UhtCppIdentifier VniModuleStatics => new("Z_VerseRegistration_", module.Module.Name, "_Statics");
