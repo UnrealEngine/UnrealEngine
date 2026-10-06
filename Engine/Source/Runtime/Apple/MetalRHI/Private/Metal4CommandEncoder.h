@@ -50,6 +50,12 @@ public:
 
 	void WriteTimestamp(EMetal4TimestampStage Stage, uint64* Target);
 
+	/** Call after every draw encoded on the render encoder, including draws issued directly on GetRenderCommandEncoder(). */
+	void MarkRenderEncoderDrawn()
+	{
+		bRenderEncoderHasDraws = true;
+	}
+
 	bool IsParallelRenderCommandEncoderActive(void) const
 	{
 		// Metal 4 implements parallel render passes via suspend/resume chains, not a distinct
@@ -350,6 +356,10 @@ private:
 	// Render encoder ended from the RHI's point of view (hidden from IsRenderCommandEncoderActive);
 	// only endEncoding() is outstanding. See EndEncoding(bParkRenderEncoder).
 	bool bRenderEncoderParked = false;
+
+	// Picks the render-stage timestamp: a Fragment write on an encoder with no draws is never
+	// written (reads back 0), and a Vertex write after draws lands before earlier Fragment writes.
+	bool bRenderEncoderHasDraws = false;
 	void CloseParkedRenderEncoder();
 	MTL4ComputeCommandEncoderPtr ComputeCommandEncoder = nullptr;
 

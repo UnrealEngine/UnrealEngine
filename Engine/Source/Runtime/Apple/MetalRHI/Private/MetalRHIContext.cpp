@@ -153,6 +153,13 @@ void TMetalRHICommandContext<TEnc>::SetupParallelContext(const FRHIParallelRende
 		}
 
 		Encoder.BeginRenderCommandEncoding(InParallelInfo->RenderPassDesc.GetMetal4(), ChainPosition);
+
+#if WITH_RHI_BREADCRUMBS
+		if (ChainPosition == EMetal4RenderEncoderChainPosition::ResumingAndSuspending)
+		{
+			Encoder.WriteTimestamp(EMetal4TimestampStage::Top, Encoder.GetCommandBuffer()->BeginWorkTimestamp);
+		}
+#endif
 	}
 	else
 	{
@@ -890,7 +897,11 @@ void TMetalRHICommandContext<TEnc>::StartCommandBuffer()
 	if constexpr (TEnc::bIsMetal4)
 	{
 #if WITH_RHI_BREADCRUMBS
-		Encoder.WriteTimestamp(EMetal4TimestampStage::Top, &Event.GPUTimestampTOP);
+		// A CB-level write ahead of a resuming chain encoder reads back 0; SetupParallelContext writes it on the encoder instead.
+		if (ChainPosition != EMetal4RenderEncoderChainPosition::ResumingAndSuspending)
+		{
+			Encoder.WriteTimestamp(EMetal4TimestampStage::Top, &Event.GPUTimestampTOP);
+		}
 #endif
 	}
 

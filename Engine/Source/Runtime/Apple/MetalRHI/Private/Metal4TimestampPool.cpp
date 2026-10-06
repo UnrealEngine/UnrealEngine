@@ -119,6 +119,13 @@ void FMetal4TimestampPool::ResolveQueries(TArray<FMetal4TimestampQuery>& Queries
 	int32 RunStart = 0;
 	while (RunStart < Queries.Num())
 	{
+		if (!Queries[RunStart].Heap)
+		{
+			*Queries[RunStart].Target = 0;
+			++RunStart;
+			continue;
+		}
+
 		int32 RunEnd = RunStart + 1;
 		while (RunEnd < Queries.Num()
 			&& Queries[RunEnd].Heap == Queries[RunStart].Heap
@@ -144,9 +151,42 @@ void FMetal4TimestampPool::ResolveQueries(TArray<FMetal4TimestampQuery>& Queries
 		RunStart = RunEnd;
 	}
 
+	// The GPU profiler drops a 0 timestamp, which leaves the matching breadcrumb scope open forever.
+	// Borrow the nearest written timestamp in this command buffer for skipped or unwritten slots.
+	uint64 LastWritten = 0;
+	int32 NumLeadingUnwritten = 0;
+	for (const FMetal4TimestampQuery& Query : Queries)
+	{
+		if (*Query.Target != 0)
+		{
+			LastWritten = *Query.Target;
+		}
+		else if (LastWritten != 0)
+		{
+			*Query.Target = LastWritten;
+		}
+		else
+		{
+			++NumLeadingUnwritten;
+		}
+	}
+	if (NumLeadingUnwritten > 0 && NumLeadingUnwritten < Queries.Num())
+	{
+		const uint64 FirstWritten = *Queries[NumLeadingUnwritten].Target;
+		for (int32 QueryIdx = 0; QueryIdx < NumLeadingUnwritten; ++QueryIdx)
+		{
+			*Queries[QueryIdx].Target = FirstWritten;
+		}
+	}
+
 	// Recycle pages whose queries have all resolved.
 	for (const FMetal4TimestampQuery& Query : Queries)
 	{
+		if (!Query.Heap)
+		{
+			continue;
+		}
+
 		FHeapPage** PagePtr = PageLookup.Find(Query.Heap);
 		check(PagePtr);
 		FHeapPage* Page = *PagePtr;

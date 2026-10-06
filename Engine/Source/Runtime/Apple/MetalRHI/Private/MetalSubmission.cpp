@@ -749,7 +749,12 @@ void FMetalDynamicRHI::ProcessPendingCommandBuffers(TArrayView<FMetalCommandBuff
 			if (Device->IsMetal4Device())
 			{
 				// Filled by ResolveQueries above; relaxed-granularity TBDR timestamps can be coarse.
-				if (*Start > *End)
+				// 0 is an unwritten slot, so a lone valid side stands in for both rather than being clamped to 0.
+				if (*Start == 0 || *End == 0)
+				{
+					*Start = *End = FMath::Max(*Start, *End);
+				}
+				else if (*Start > *End)
 				{
 					*Start = *End;
 				}

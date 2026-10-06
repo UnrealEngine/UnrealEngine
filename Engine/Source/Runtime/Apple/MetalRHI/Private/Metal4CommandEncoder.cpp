@@ -192,6 +192,7 @@ void FMetal4CommandEncoder::WriteTimestamp(EMetal4TimestampStage Stage, uint64* 
 
 	if (!RenderCommandEncoder && !ComputeCommandEncoder && bEndedSuspendedChainEncoder)
 	{
+		CommandBuffer->AddTimestampQuery({nullptr, 0, Target});
 		return;
 	}
 
@@ -199,6 +200,7 @@ void FMetal4CommandEncoder::WriteTimestamp(EMetal4TimestampStage Stage, uint64* 
 	uint32 Index = 0;
 	if (!Pool->ReserveTimestamp(Heap, Index))
 	{
+		CommandBuffer->AddTimestampQuery({nullptr, 0, Target});
 		return;
 	}
 
@@ -210,7 +212,8 @@ void FMetal4CommandEncoder::WriteTimestamp(EMetal4TimestampStage Stage, uint64* 
 	// A parked render encoder is still open, so it takes the write (CB-level writes are illegal while it is).
 	if (RenderCommandEncoder)
 	{
-		const MTL::RenderStages RenderStage = (Stage == EMetal4TimestampStage::Top) ? MTL::RenderStageVertex : MTL::RenderStageFragment;
+		// Stage-agnostic on render encoders; see bRenderEncoderHasDraws.
+		const MTL::RenderStages RenderStage = bRenderEncoderHasDraws ? MTL::RenderStageFragment : MTL::RenderStageVertex;
 		RenderCommandEncoder->writeTimestamp(Granularity, RenderStage, Heap, Index);
 	}
 	else if (ComputeCommandEncoder)
@@ -259,6 +262,7 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding()
 	check(!ComputeCommandEncoder);
 
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4));
+	bRenderEncoderHasDraws = false;
 	check(IsRenderCommandEncoderActive());
 
 	for (NS::String* Group : DebugGroups)
@@ -291,6 +295,7 @@ MTLParallelRenderCommandEncoderPtr FMetal4CommandEncoder::BeginParallelRenderCom
 	check(!ComputeCommandEncoder);
 
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4));
+	bRenderEncoderHasDraws = false;
 	check(IsRenderCommandEncoderActive());
 
 	for (NS::String* Group : DebugGroups)
@@ -327,6 +332,7 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 	check(!ComputeCommandEncoder);
 
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4));
+	bRenderEncoderHasDraws = false;
 	check(IsRenderCommandEncoderActive());
 
 	for (NS::String* Group : DebugGroups)
@@ -432,6 +438,7 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 
 	const MTL4::RenderEncoderOptions Options = ToMTL4Options(ChainPos);
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4, Options));
+	bRenderEncoderHasDraws = false;
 	check(IsRenderCommandEncoderActive());
 
 	for (NS::String* Group : DebugGroups)
@@ -1666,6 +1673,7 @@ void FMetal4CommandEncoder::DrawPrimitives(MTL::PrimitiveType PrimitiveType, uin
 	CommitArgumentTables();
 	
 	METAL_TRACE_DRAW(GetCommandBuffer(), DrawPrimitives, PrimitiveType, VertexCount, InstanceCount, BaseInstance, 0);
+	bRenderEncoderHasDraws = true;
 	RenderCommandEncoder->drawPrimitives(PrimitiveType, VertexStart, VertexCount, InstanceCount, BaseInstance);
 }
 
@@ -1691,6 +1699,7 @@ void FMetal4CommandEncoder::DrawPrimitivesIndirect(MTL::PrimitiveType PrimitiveT
 	
 	// Metal 4 uses GPU address for indirect draws
 	METAL_TRACE_CMD_SIMPLE(GetCommandBuffer(), DrawPrimitivesIndirect);
+	bRenderEncoderHasDraws = true;
 	RenderCommandEncoder->drawPrimitives(PrimitiveType, IndirectBuffer->GetGPUAddress() + IndirectBufferOffset);
 }
 
@@ -1724,6 +1733,7 @@ void FMetal4CommandEncoder::DrawIndexedPrimitives(MTL::PrimitiveType PrimitiveTy
 	CommitArgumentTables();
 	
 	METAL_TRACE_DRAW(GetCommandBuffer(), DrawIndexedPrimitives, PrimitiveType, (uint32)IndexCount, InstanceCount, BaseVertex, BaseInstance);
+	bRenderEncoderHasDraws = true;
 	
 	// Metal 4 uses GPU address for index buffer
 	RenderCommandEncoder->drawIndexedPrimitives(PrimitiveType, IndexCount, IndexType,
@@ -1754,6 +1764,7 @@ void FMetal4CommandEncoder::DrawIndexedPrimitivesIndirect(MTL::PrimitiveType Pri
 	CommitArgumentTables();
 	
 	METAL_TRACE_CMD_SIMPLE(GetCommandBuffer(), DrawIndexedPrimitivesIndirect);
+	bRenderEncoderHasDraws = true;
 	
 	// Metal 4 uses GPU addresses for both index and indirect buffers
 	RenderCommandEncoder->drawIndexedPrimitives(PrimitiveType, IndexType,

@@ -1084,6 +1084,10 @@ void TMetalRHICommandContext<TEnc>::RHIDrawPrimitive(uint32 BaseVertexIndex, uin
 		StateCache.IRMapVertexBuffers(&Encoder, true);
 
 		Encoder.CommitArgumentTables();
+		if constexpr (TEnc::bIsMetal4)
+		{
+			Encoder.MarkRenderEncoderDrawn();
+		}
 		Encoder.GetRenderCommandEncoder()->drawMeshThreadgroups(objectThreadgroupCount,
 																	MTL::Size::Make(ObjectThreadgroupSize, 1, 1),
 																	MTL::Size::Make(MeshThreadgroupSize, 1, 1));
@@ -1187,6 +1191,10 @@ void TMetalRHICommandContext<TEnc>::RHIDispatchIndirectMeshShader(FRHIBuffer* Ar
 	const uint32 MSThreadGroupSize = FDataDrivenShaderPlatformInfo::GetMaxMeshShaderThreadGroupSize(GMaxRHIShaderPlatform);
 	METAL_TRACE_CMD_SIMPLE(Encoder.GetCommandBuffer(), DrawMeshThreadgroupsIndirect);
 	
+	if constexpr (TEnc::bIsMetal4)
+	{
+		Encoder.MarkRenderEncoderDrawn();
+	}
 	Encoder.GetRenderCommandEncoder()->drawMeshThreadgroups(TheBackingBuffer->GetMTLBuffer(),
 																ArgumentOffset,
 																MTL::Size::Make(MSThreadGroupSize, 1, 1),

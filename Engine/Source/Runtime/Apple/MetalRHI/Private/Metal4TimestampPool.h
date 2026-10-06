@@ -14,6 +14,7 @@ class FMetalDevice;
 
 struct FMetal4TimestampQuery
 {
+	// Null for a write that was skipped; ResolveQueries fills its target from a neighbouring query.
 	MTL4::CounterHeap* Heap = nullptr;
 	uint32 Index = 0;
 	uint64* Target = nullptr;
@@ -31,6 +32,7 @@ public:
 
 	// Resolve all queries of a completed command buffer and write converted values
 	// into their targets. Must only be called after GPU completion (interrupt thread).
+	// Targets never resolve to 0 unless every query in the command buffer is unwritten.
 	void ResolveQueries(TArray<FMetal4TimestampQuery>& Queries);
 
 private:
