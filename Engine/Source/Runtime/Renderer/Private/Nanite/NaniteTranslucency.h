@@ -12,6 +12,7 @@
 #include "BasePassRendering.h"
 #include "MeshPassProcessor.h"
 #include "OIT/AVBOITExtinctionPass.h"
+#include "FrontLayerTranslucency.h"
 
 // Vertex factory that performs Nanite translucent material shading.
 class FNaniteTranslucencyFactory final : public FVertexFactory
@@ -86,6 +87,27 @@ void RenderTranslucencyExtinctionSW(
 // True when r.AVBOIT.NaniteSWExtinction selects the software extinction rasterizer over the hardware bin replay.
 bool UseNaniteSWExtinction();
 
+// Per-pass resources a translucency bin replay needs outside the main translucency pass.
+struct FTranslucencyBinReplay
+{
+	bool IsValid() const { return IndirectArgs != nullptr; }
+
+	FRDGBufferRef IndirectArgs = nullptr;
+	TRDGUniformBufferRef<FNaniteRasterUniformParameters> NaniteRaster = nullptr;
+	TRDGUniformBufferRef<FNaniteShadingUniformParameters> NaniteShading = nullptr;
+};
+
+// Indirect args in the vertex shader layout (transcoded when the main raster used another) plus the raster and
+// shading uniform buffers the factory's cluster fetch needs. Shared by the extinction splat and front layer replays.
+FTranslucencyBinReplay PrepareTranslucencyBinReplay(
+	FRDGBuilder& GraphBuilder,
+	const FSceneRenderer& SceneRenderer,
+	const FViewInfo& View,
+	const FNaniteTranslucencyContext& TranslucencyContext,
+	const FRasterResults& RasterResults,
+	const TCHAR* TranscodeDebugName
+);
+
 // On-screen SW/HW cluster split of the translucent extinction population, via ShaderPrint. Scoped to the raster
 // groups backing the cull's translucent bins (opaque clusters share the group meta), so it stays consistent with
 // the extinction overlay and works in every mode - pass the extinction cull's results in the SW/hybrid modes, or
@@ -134,4 +156,10 @@ struct FNaniteTranslucencyPassData
 	TShaderRef<FAVBOITExtinctionVS> AVBOITExtinctionVertexShader;
 	TShaderRef<FAVBOITExtinctionPS> AVBOITExtinctionPixelShader;
 	FMeshDrawShaderBindings ShaderBindingsAVBOITExtinctionVSPS;
+
+	// Front layer GBuffer shaders, for the Lumen reflection / MegaLights front layer.
+	// Invalid when Lumen is unsupported for the platform.
+	TShaderRef<FFrontLayerTranslucencyGBufferVS> FrontLayerVertexShader;
+	TShaderRef<FFrontLayerTranslucencyGBufferPS> FrontLayerPixelShader;
+	FMeshDrawShaderBindings ShaderBindingsFrontLayerVSPS;
 };

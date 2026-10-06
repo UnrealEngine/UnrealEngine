@@ -354,7 +354,7 @@ class FAVBOITWarpBuildCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FAVBOITWarpBuildCS, "/Engine/Private/AVBOIT/AVBOITOccupancy.usf", "WarpBuildCS", SF_Compute);
 
-void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo& View)
+void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo& View, const Nanite::FRasterResults* NaniteRasterResults)
 {
 	View.AVBOIT = FAVBOITViewResources();
 
@@ -374,6 +374,15 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 	const float MaxDistance = FMath::Max(CVarAVBOITMaxDistance.GetValueOnRenderThread(), NearPlane * 4.0f);
 	const bool bGPUOccupancyRequested = CVarAVBOITGPUOccupancy.GetValueOnRenderThread() != 0;
 
+	// Only geometry that will actually splat should drive occupancy - otherwise a view whose translucency cannot
+	// splat still builds and integrates a froxel volume nothing ever writes to. Both tests mirror their splat side:
+	// the Nanite replays need translucent bins in this view's raster results, the mesh pass needs draws.
+	const bool bNaniteEnabled = IsNaniteTranslucencyEnabled()
+		&& NaniteTranslucencySupported()
+		&& NaniteRasterResults != nullptr
+		&& NaniteRasterResults->TranslucencyContext.TranslucencyBins.Num() > 0;
+	const bool bNonNaniteEnabled = IsNonNaniteTranslucencyEnabled() && HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AVBOITExtinction]);
+
 	TArray<FVector2f, SceneRenderingAllocator> DepthRanges;
 	TArray<uint32, SceneRenderingAllocator> PrimitiveIDs;
 	float FarthestZ = 0.0f;
@@ -387,6 +396,16 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 		// non-additive blend mode) cannot apply here because one primitive can
 		// mix materials, so those primitives stay conservatively occupied.
 		if (!Relevance.HasTranslucency() || !Relevance.bDrawRelevance || !Relevance.bRenderInMainPass || Relevance.bEditorPrimitiveRelevance)
+		{
+			continue;
+		}
+
+		// A Nanite proxy can splat through either path - its translucency falls back to mesh draw commands whenever
+		// Nanite translucency is off for the material or at runtime - so it only needs one of the two. A non-Nanite
+		// proxy never produces translucent raster bins, so the mesh pass is its only way in.
+		const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
+		const bool bIsNanite = PrimitiveSceneInfo && PrimitiveSceneInfo->Proxy && PrimitiveSceneInfo->Proxy->IsNaniteMesh();
+		if (!(bIsNanite ? (bNaniteEnabled || bNonNaniteEnabled) : bNonNaniteEnabled))
 		{
 			continue;
 		}
@@ -907,9 +926,17 @@ void RenderExtinctionPrepass(
 	//  - HW replay (default): replays the main cull's translucent raster bins at grid resolution.
 	if (IsNaniteTranslucencyEnabled())
 	{
+		// The main cull's translucent bins tell us whether this view has any translucent Nanite geometry at all.
+		// Without them the SW path would still pay a full instance and cluster cull to splat nothing.
+		const bool bViewHasTranslucentBins = NaniteRasterResults.IsValidIndex(ViewIndex)
+			&& NaniteRasterResults[ViewIndex].TranslucencyContext.TranslucencyBins.Num() > 0;
+
 		if (Nanite::UseNaniteSWExtinction())
 		{
-			Nanite::RenderTranslucencyExtinctionSW(GraphBuilder, SceneRenderer, View, ExtinctionPassUniformBuffer);
+			if (bViewHasTranslucentBins)
+			{
+				Nanite::RenderTranslucencyExtinctionSW(GraphBuilder, SceneRenderer, View, ExtinctionPassUniformBuffer);
+			}
 		}
 		else if (NaniteRasterResults.IsValidIndex(ViewIndex))
 		{

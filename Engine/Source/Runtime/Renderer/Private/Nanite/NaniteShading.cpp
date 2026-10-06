@@ -1192,6 +1192,64 @@ bool LoadTranslucencyPassPipeline(
 				ShaderBindings.Finalize(&MeshProcessorShaders);
 			}
 		}
+
+		// Front layer GBuffer shaders, for the Lumen reflection / MegaLights front layer (vertex shader cluster path only).
+		// Most translucency never reaches the front layer (smoke and anything opting out), so filter it here rather
+		// than carrying shaders and bindings per bin and skipping at draw time.
+		if (DoesPlatformSupportLumenGI(GetFeatureLevelShaderPlatform(FeatureLevel))
+			&& ShouldRenderInFrontLayerTranslucencyGBufferPass(true /*bShouldRenderInMainPass*/, *Pipeline.TranslucencyPassData->Material))
+		{
+			TShaderRef<FFrontLayerTranslucencyGBufferVS> FrontLayerVertexShader;
+			TShaderRef<FFrontLayerTranslucencyGBufferPS> FrontLayerPixelShader;
+			if (GetFrontLayerTranslucencyGBufferShaders(
+					*Pipeline.TranslucencyPassData->Material,
+					NaniteTranslucencyFactoryType,
+					FrontLayerVertexShader,
+					FrontLayerPixelShader))
+			{
+				Pipeline.TranslucencyPassData->FrontLayerVertexShader = FrontLayerVertexShader;
+				Pipeline.TranslucencyPassData->FrontLayerPixelShader = FrontLayerPixelShader;
+
+				FMeshProcessorShaders MeshProcessorShaders;
+				MeshProcessorShaders.VertexShader = FrontLayerVertexShader;
+				MeshProcessorShaders.PixelShader = FrontLayerPixelShader;
+
+				FMeshDrawShaderBindings& ShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsFrontLayerVSPS;
+				ShaderBindings.Initialize(MeshProcessorShaders);
+
+				int32 BindingDataOffset = 0;
+
+				FMeshMaterialShaderElementData FrontLayerShaderElementData;
+
+				{
+					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Vertex, BindingDataOffset);
+					FrontLayerVertexShader->GetShaderBindings(
+						&Scene,
+						FeatureLevel,
+						SceneProxy,
+						*Pipeline.TranslucencyPassData->MaterialProxy,
+						*Pipeline.TranslucencyPassData->Material,
+						FrontLayerShaderElementData,
+						SingleShaderBindings
+					);
+				}
+
+				{
+					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Pixel, BindingDataOffset);
+					FrontLayerPixelShader->GetShaderBindings(
+						&Scene,
+						FeatureLevel,
+						SceneProxy,
+						*Pipeline.TranslucencyPassData->MaterialProxy,
+						*Pipeline.TranslucencyPassData->Material,
+						FrontLayerShaderElementData,
+						SingleShaderBindings
+					);
+				}
+
+				ShaderBindings.Finalize(&MeshProcessorShaders);
+			}
+		}
 	}
 
 	return bLoaded;
@@ -2970,6 +3028,11 @@ uint32 FNaniteRasterPipelines::GetBinCount() const
 	return GetRegularBinCount() + PerPixelEvalPipelineBins.FindLast(true) + 1;
 }
 
+static bool HasFrontLayerShaders(const FNaniteRasterPipeline& RasterPipeline)
+{
+	return RasterPipeline.TranslucencyPassData.IsValid() && RasterPipeline.TranslucencyPassData->FrontLayerVertexShader.IsValid();
+}
+
 FNaniteRasterBin FNaniteRasterPipelines::Register(const FNaniteRasterPipeline& InRasterPipeline)
 {
 	FNaniteRasterBin RasterBin;
@@ -2979,11 +3042,24 @@ FNaniteRasterBin FNaniteRasterPipelines::Register(const FNaniteRasterPipeline& I
 	RasterBin.BinId = RasterBinId.GetIndex();
 
 	FNaniteRasterEntry& RasterEntry = PipelineMap.GetByElementId(RasterBinId).Value;
+	const bool bHadFrontLayerShaders = RasterEntry.ReferenceCount > 0 && HasFrontLayerShaders(RasterEntry.RasterPipeline);
+
 	if (RasterEntry.ReferenceCount == 0)
 	{
 		// First reference
 		RasterEntry.RasterPipeline = InRasterPipeline;
 		RasterEntry.BinIndex = AllocateBin(InRasterPipeline.bPerPixelEval);
+	}
+	else if (!bHadFrontLayerShaders && HasFrontLayerShaders(InRasterPipeline))
+	{
+		// Entry identity ignores TranslucencyPassData, so without this the first registration's snapshot pins the
+		// entry for its lifetime - including one that landed while the front layer permutations were still compiling.
+		RasterEntry.RasterPipeline.TranslucencyPassData = InRasterPipeline.TranslucencyPassData;
+	}
+
+	if (!bHadFrontLayerShaders && HasFrontLayerShaders(RasterEntry.RasterPipeline))
+	{
+		++FrontLayerBinCount;
 	}
 
 	++RasterEntry.ReferenceCount;
@@ -3018,6 +3094,13 @@ void FNaniteRasterPipelines::Unregister(const FNaniteRasterBin& InRasterBin)
 		}
 
 		checkf(!ShouldBinRenderInCustomPass(InRasterBin.BinIndex), TEXT("A raster bin has dangling references to Custom Pass on final release."));
+
+		if (HasFrontLayerShaders(RasterEntry.RasterPipeline))
+		{
+			check(FrontLayerBinCount > 0);
+			--FrontLayerBinCount;
+		}
+
 		ReleaseBin(RasterEntry.BinIndex);
 		PipelineMap.RemoveByElementId(RasterBinId);
 	}

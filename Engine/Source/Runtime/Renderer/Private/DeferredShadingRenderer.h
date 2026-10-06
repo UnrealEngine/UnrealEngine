@@ -789,7 +789,8 @@ private:
 		TArray<FViewInfo>& Views,
 		const FSceneTextures& SceneTextures,
 		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
-		bool bRenderOnlyForVSMPageMarking);
+		bool bRenderOnlyForVSMPageMarking,
+		TArrayView<Nanite::FRasterResults> NaniteRasterResults);
 
 	bool IsLumenFrontLayerTranslucencyEnabled(const FViewInfo& View) const;
 	bool IsMegaLightsFrontLayerTranslucencyEnabled(const FViewInfo& View) const;

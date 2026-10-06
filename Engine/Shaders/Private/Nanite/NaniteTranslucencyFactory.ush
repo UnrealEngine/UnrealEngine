@@ -15,6 +15,12 @@
 #define RasterGroupMeta AVBOITExtinctionPass.NaniteTranslucency.RasterGroupMeta
 #define RasterBinMeta AVBOITExtinctionPass.NaniteTranslucency.RasterBinMeta
 #define RasterBinData AVBOITExtinctionPass.NaniteTranslucency.RasterBinData
+#elif FRONT_LAYER_TRANSLUCENCY_PASS
+// The front layer GBuffer pass binds its own uniform buffer (see FFrontLayerTranslucencyGBufferPassUniformParameters).
+#define InViews FrontLayerTranslucencyGBufferPass.NaniteTranslucency.InViews
+#define RasterGroupMeta FrontLayerTranslucencyGBufferPass.NaniteTranslucency.RasterGroupMeta
+#define RasterBinMeta FrontLayerTranslucencyGBufferPass.NaniteTranslucency.RasterBinMeta
+#define RasterBinData FrontLayerTranslucencyGBufferPass.NaniteTranslucency.RasterBinData
 #else
 #define InViews TranslucentBasePass.NaniteTranslucency.InViews
 #define RasterGroupMeta TranslucentBasePass.NaniteTranslucency.RasterGroupMeta

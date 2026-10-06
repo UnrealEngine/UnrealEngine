@@ -3287,7 +3287,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			if (!bShadowMapsRenderedEarly && ShadowSceneRenderer.GetVirtualShadowMapArray().IsEnabled())
 			{
-				FFrontLayerTranslucencyData FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, MegaLightsContext, true /*VSM page marking*/);
+				FFrontLayerTranslucencyData FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, MegaLightsContext, true /*VSM page marking*/, NaniteRasterResults);
 				ShadowSceneRenderer.BeginMarkVirtualShadowMapPages(GraphBuilder, SingleLayerWaterPrePassResult, FrontLayerTranslucencyData, FroxelRenderer);
 			}
 
@@ -3441,8 +3441,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			{
 				FViewInfo& View = Views[ViewIndex];
 				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-				AVBOIT::InitViewResources(GraphBuilder, Scene, View);
-				AVBOIT::RenderExtinctionPrepass(GraphBuilder, *this, View, ViewIndex, NaniteRasterResults);
+				// Instanced stereo draws every view in one Nanite pass, so only the primary view's results are filled.
+				// Both calls below index NaniteRasterResults with this, not with the view index.
+				const int32 ResultsIndex = Nanite::ShouldDrawSceneViewsInOneNanitePass(View) ? View.PrimaryViewIndex : ViewIndex;
+				const Nanite::FRasterResults* ViewNaniteRasterResults = NaniteRasterResults.IsValidIndex(ResultsIndex) ? &NaniteRasterResults[ResultsIndex] : nullptr;
+				AVBOIT::InitViewResources(GraphBuilder, Scene, View, ViewNaniteRasterResults);
+				AVBOIT::RenderExtinctionPrepass(GraphBuilder, *this, View, ResultsIndex, NaniteRasterResults);
 			}
 		}
 
@@ -3527,7 +3531,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RDG_EVENT_SCOPE(GraphBuilder, "FrontLayerTranslucency");
 
 			// Lumen / MegaLights / VSM translucency front layer
-			FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, MegaLightsContext, false /*VSM page marking*/);
+			FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, MegaLightsContext, false /*VSM page marking*/, NaniteRasterResults);
 
 			if (FrontLayerTranslucencyData.IsValid())
 			{

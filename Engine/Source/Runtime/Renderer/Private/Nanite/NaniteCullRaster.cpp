@@ -5322,6 +5322,7 @@ void FRenderer::PrepareRasterizerPasses(
 	const bool bHasVirtualShadowMap	= IsUsingVirtualShadowMap();
 	const bool bIsMaterialCache		= IsMaterialCache();
 	const bool bExtinctionSplat		= IsExtinctionSplat();
+	const bool bRasterTranslucency	= Configuration.bRasterTranslucency;
 	const bool bBundleEmulation		= CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
 
 	Context.FixedMaterialProxy	= UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
@@ -5432,6 +5433,7 @@ void FRenderer::PrepareRasterizerPasses(
 		bHasVirtualShadowMap,
 		bIsMaterialCache,
 		bExtinctionSplat,
+		bRasterTranslucency,
 		bTranslucentShadows,
 		bBindless,
 		Scene = &Scene
@@ -5903,6 +5905,11 @@ void FRenderer::PrepareRasterizerPasses(
 			{
 				RasterizerPass.bHidden = true;
 			}
+			else if (bExtinctionSplat && !RasterizerPass.bTranslucent)
+			{
+				// Only translucent clusters splat extinction.
+				RasterizerPass.bHidden = true;
+			}
 			else if (bFixedFunctionBin)
 			{
 				const bool bCastShadowBin = (RasterizerPass.RasterBin & NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW) != 0;
@@ -5912,7 +5919,7 @@ void FRenderer::PrepareRasterizerPasses(
 					RasterizerPass.bHidden = true;
 				}
 			}
-			else if (bDisableProgrammable || (RasterizerPass.bTranslucent && !bExtinctionSplat && !RasterizerPass.bTranslucentShadow))
+			else if (bDisableProgrammable || (RasterizerPass.bTranslucent && !bExtinctionSplat && !bRasterTranslucency && !RasterizerPass.bTranslucentShadow))
 			{
 				// If programmable is disabled, hide all programmable bins
 				// Raster binning will remap from these bins to appropriate fixed function bins.
@@ -6110,7 +6117,12 @@ void FRenderer::PrepareRasterizerPasses(
 						// Build dispatch list indirections
 						if (RasterizerPass.bTranslucent)
 						{
-							if (bExtinctionSplat && RasterizerPass.bExtinctionSplatShader)
+							// A hidden pass never resolved its shaders or materials. Translucent bins still build a
+							// group when hidden, so neither path below may dispatch one - with programmable raster
+							// off the binning shader remaps them to fixed function bins instead.
+							const bool bCanDispatch = !RasterizerPass.bHidden;
+
+							if (bCanDispatch && bExtinctionSplat && RasterizerPass.bExtinctionSplatShader)
 							{
 								// AVBOIT: SW-classified translucent clusters splat via the EXTINCTION_SPLAT compute
 								// permutation here. HW-classified (large) clusters get no dispatch - they carry no
@@ -6121,9 +6133,9 @@ void FRenderer::PrepareRasterizerPasses(
 								// must not be dispatched here - this bin simply does not accumulate this frame.
 								Context.Dispatches_SW_Triangles.Indirections.Emplace(GroupIndex);
 							}
-							else if (RasterizerPass.bTranslucentShadow)
+							else if (bCanDispatch && (RasterizerPass.bTranslucentShadow || bRasterTranslucency))
 							{
-								// Shadow depth: the binning shader keeps translucent clusters on the HW path.
+								// Shadow depth and editor coverage: the binning shader keeps translucent clusters on the HW path.
 								Context.Dispatches_HW_Triangles.Indirections.Emplace(GroupIndex);
 							}
 							// else: Intentionally skip indirections if translucent (deferred to the mesh translucency pass)
