@@ -88,15 +88,23 @@ namespace UnrealBuildTool
 						Arguments = ""
 					};
 
+					// The platform reruns a failed install action on every launch, and the MSI fails when a newer GameInput is
+					// already installed, so suppress its UI rather than show the downgrade error each time
+					InstallCommand SilentMSICommand = new()
+					{
+						Command = GameInputRedist,
+						Arguments = "/qn /norestart"
+					};
+
 					CustomInstallAction GameInputAction = new();
 					GameInputAction.Name = "GameInput";
 					GameInputAction.SourceFolder = GameInputRedistDir;
 					GameInputAction.TargetFolder = "GameInput";
 					GameInputAction.Commands = new()
 					{
-						{ CustomInstallActionType.Install, MSICommand },
+						{ CustomInstallActionType.Install, SilentMSICommand },
 						{ CustomInstallActionType.Uninstall, MSICommand },
-						{ CustomInstallActionType.Repair, MSICommand }
+						{ CustomInstallActionType.Repair, SilentMSICommand }
 					};
 
 					CustomInstallActions.Add(GameInputAction);
