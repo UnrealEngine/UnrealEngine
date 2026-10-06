@@ -24,9 +24,10 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FMetasoundAutomatedNodeTest_ValidOutputs, "Aud
 void FMetasoundAutomatedNodeTest_ValidOutputs::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
 {
 	using namespace Metasound::EngineTest;
-	constexpr bool bIncludeDeprecatedNodes = false;
-	GetAllRegisteredNativeNodes(OutBeautifiedNames, OutTestCommands, bIncludeDeprecatedNodes);
+	GetRegisteredNativeNodeTestBatches(OutBeautifiedNames, OutTestCommands);
 
+	// Tags are keyed on the beautified name, so batching moves these from per node to per batch.
+	// Every case stays tagged, which is what [MustPass] is asserting.
 	FAutomationTestFramework& TestFramework = FAutomationTestFramework::Get();
 	for (const FString& ComplexTestName : OutBeautifiedNames)
 	{
@@ -36,11 +37,9 @@ void FMetasoundAutomatedNodeTest_ValidOutputs::GetTests(TArray<FString>& OutBeau
 			UE_LOGF(LogMetaSound, Warning, "Failed to register automation test tags for test %ls", *ComplexTestName);
 		}
 	}
-
-	UE_LOGF(LogMetaSound, Verbose, "Found %d metasound nodes to test", OutTestCommands.Num());
 }
 
-bool FMetasoundAutomatedNodeTest_ValidOutputs::RunTest(const FString& InRegistryKeyString)
+bool FMetasoundAutomatedNodeTest_ValidOutputs::RunTest(const FString& InBatchTestCommand)
 {
 	using namespace Metasound;
 	using namespace Metasound::EngineTest;
@@ -49,18 +48,11 @@ bool FMetasoundAutomatedNodeTest_ValidOutputs::RunTest(const FString& InRegistry
 	static const FOperatorSettings DefaultOperatorSettings{48000  /* samplerate */, 100.f /* block rate */};
 	static const FMetasoundEnvironment SourceEnvironment = GetSourceEnvironmentForTest();
 
-	FNodeRegistryKey RegistryKey;
-	if (!FNodeRegistryKey::Parse(InRegistryKeyString, RegistryKey))
-	{
-		AddError(FString::Printf(TEXT("Failed to parse registry key string %s"), *InRegistryKeyString));
-		return false;
-	}
-
 	// Output-validity checks across an operator's lifecycle for a single concrete node
-	// instantiation. Run once for a node with a single default instantiation, or once per
-	// declared node configuration. DefaultOperatorSettings and SourceEnvironment are static locals;
-	// usable without capture.
-	auto RunValidOutputsChecks = [this, &RegistryKey, &InRegistryKeyString](const INode& InNode)
+	// instantiation. Run once per node in the batch, and for each of those once for a node with a
+	// single default instantiation or once per declared node configuration. DefaultOperatorSettings
+	// and SourceEnvironment are static locals; usable without capture.
+	auto RunValidOutputsChecks = [this](const FNodeRegistryKey& RegistryKey, const INode& InNode)
 	{
 		// CAT can't write without a table. FAudioBuffer ignores it unless the lever is on.
 		// Recycle before writing inputs, like the generator, or a forwarded row clones on the next write.
@@ -100,7 +92,8 @@ bool FMetasoundAutomatedNodeTest_ValidOutputs::RunTest(const FString& InRegistry
 
 			if (!Operator.IsValid())
 			{
-				AddError(FString::Printf(TEXT("Failed to create operator from node %s - %s."), *InRegistryKeyString, *GetPrettyName(RegistryKey)));
+				AddError(FString::Printf(TEXT("Failed to create operator from node %s - %s."), *RegistryKey.ToString(), *GetPrettyName(RegistryKey)));
+
 				return;
 			}
 
@@ -121,7 +114,7 @@ bool FMetasoundAutomatedNodeTest_ValidOutputs::RunTest(const FString& InRegistry
 			{
 				if (!OutputTester.AreAllAnalyzableOutputsValid())
 				{
-					AddError(FString::Printf(TEXT("Invalid output value encountered from node %s - %s."), *InRegistryKeyString, *GetPrettyName(RegistryKey)));
+					AddError(FString::Printf(TEXT("Invalid output value encountered from node %s - %s."), *RegistryKey.ToString(), *GetPrettyName(RegistryKey)));
 				}
 			};
 			// Initial values should all be valid.
@@ -194,14 +187,8 @@ bool FMetasoundAutomatedNodeTest_ValidOutputs::RunTest(const FString& InRegistry
 		}
 	};
 
-	TUniquePtr<INode> Node = CreateNodeFromRegistry(RegistryKey);
-	if (!Node.IsValid())
-	{
-		AddError(FString::Printf(TEXT("Failed to create node %s from registry"), *InRegistryKeyString));
-		return false;
-	}
+	RunNodeTestBatch(*this, InBatchTestCommand, RunValidOutputsChecks);
 
-	RunConfiguredNodeChecks(*this, RegistryKey, *Node, RunValidOutputsChecks);
 	return true;
 }
 

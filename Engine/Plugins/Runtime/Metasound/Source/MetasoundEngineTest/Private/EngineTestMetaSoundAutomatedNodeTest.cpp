@@ -7,6 +7,7 @@
 #include "AudioDeviceManager.h"
 #include "AudioMixerDevice.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Math/NumericLimits.h"
@@ -818,14 +819,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return false;
 	}
 
-	void GetAllRegisteredNodes(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands, bool bInIncludeDeprecatedNodes)
+	// Narrow the node class registry down to the classes the automated sweeps can actually
+	// instantiate. Sole definition of what those sweeps consider testable.
+	static TArray<Frontend::FMetaSoundClassInfo> GetTestableClasses(bool bInIncludeDeprecatedNodes, bool bInIncludeAssetClasses)
 	{
 		using namespace Frontend;
 
 		// Get all the classes that have been registered
 		constexpr bool bIncludeUnloadedAssets = false;
 		ISearchEngine& NodeSearchEngine = ISearchEngine::Get();
-		TArray<FMetaSoundClassInfo> AllClasses = NodeSearchEngine.FindAllClasses(ISearchEngine::EResultVersion::All, bIncludeUnloadedAssets);
+		const TArray<FMetaSoundClassInfo> AllClasses = NodeSearchEngine.FindAllClasses(ISearchEngine::EResultVersion::All, bIncludeUnloadedAssets);
+
+		IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get();
+
+		TArray<FMetaSoundClassInfo> TestableClasses;
+		TestableClasses.Reserve(AllClasses.Num());
 
 		for (const FMetaSoundClassInfo& NodeClass : AllClasses)
 		{
@@ -844,12 +852,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// Auto-generated conversion nodes that cannot create an operator.
 				continue;
 			}
+			else if (!bInIncludeAssetClasses && AssetManager && AssetManager->ContainsKey(NodeClass.ToRegistryKey()))
+			{
+				// Exclude asset-defined node classes
+				continue;
+			}
 
-			OutBeautifiedNames.Add(FString::Printf(TEXT("%s %s"), *NodeClass.ClassName.ToString(), *NodeClass.Version.ToString()));
-
-			// Test commands are node registry keys
-			OutTestCommands.Add(NodeClass.ToRegistryKey().ToString());
+			TestableClasses.Add(NodeClass);
 		}
+
+		return TestableClasses;
 	}
 
 	void RunConfiguredNodeChecks(FAutomationTestBase& InTest, const Frontend::FNodeRegistryKey& InRegistryKey, const INode& InNode, TFunctionRef<void(const INode&)> InRunChecks)
@@ -903,48 +915,144 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		InRunChecks(InNode);
 	}
 
-	void GetAllRegisteredNativeNodes(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands, bool bInIncludeDeprecatedNodes)
+	// Caps what a single process-killing node can take down with it: the nightly runs with -ResumeOnCriticalFailure,
+	// which fails whichever case was in flight and never retries it, so a crash costs the rest of its batch's coverage for that run.
+	static constexpr int32 NodeTestBatchSize = 16;
+
+	static constexpr bool bNodeTestIncludeDeprecatedNodes = false;
+
+	// Enumerate and order every testable registry key. Call GetSortedTestableRegistryKeys rather than
+	// this, so that discovery and execution are guaranteed to see one list.
+	static TArray<Frontend::FNodeRegistryKey> BuildSortedTestableRegistryKeys()
 	{
 		using namespace Frontend;
 
-		// Get all the classes that have been registered
-		constexpr bool bIncludeUnloadedAssets = false;
-		ISearchEngine& NodeSearchEngine = Frontend::ISearchEngine::Get();
-		TArray<FMetaSoundClassInfo> AllClasses = NodeSearchEngine.FindAllClasses(Frontend::ISearchEngine::EResultVersion::All, bIncludeUnloadedAssets);
+		constexpr bool bIncludeAssetClasses = false;
+		const TArray<FMetaSoundClassInfo> TestableClasses = GetTestableClasses(bNodeTestIncludeDeprecatedNodes, bIncludeAssetClasses);
 
-		FMetasoundFrontendRegistryContainer* NodeRegistry = FMetasoundFrontendRegistryContainer::Get();
-		check(nullptr != NodeRegistry);
-
-		IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get();
-		for (const FMetaSoundClassInfo& NodeClass : AllClasses)
+		// Order on the key's string form rather than with FNodeRegistryKey::operator<, which compares
+		// class names with FName::FastLess and so orders by name table index, varying with registration
+		// order. Case sensitive, so two distinct keys never compare equal: Sort is not stable, and the
+		// elements reach it in registry order.
+		TArray<TPair<FString, FNodeRegistryKey>> SortedKeys;
+		SortedKeys.Reserve(TestableClasses.Num());
+		for (const FMetaSoundClassInfo& NodeClass : TestableClasses)
 		{
-			// Exclude template classes because they cannot be created directly from the node registry
-			if (NodeClass.ClassType == EMetasoundFrontendClassType::Template)
+			const FNodeRegistryKey RegistryKey = NodeClass.ToRegistryKey();
+			SortedKeys.Emplace(RegistryKey.ToString(), RegistryKey);
+		}
+
+		SortedKeys.Sort([](const TPair<FString, FNodeRegistryKey>& InLHS, const TPair<FString, FNodeRegistryKey>& InRHS)
+		{
+			return InLHS.Key.Compare(InRHS.Key, ESearchCase::CaseSensitive) < 0;
+		});
+
+		TArray<FNodeRegistryKey> RegistryKeys;
+		RegistryKeys.Reserve(SortedKeys.Num());
+		for (TPair<FString, FNodeRegistryKey>& SortedKey : SortedKeys)
+		{
+			RegistryKeys.Add(MoveTemp(SortedKey.Value));
+		}
+
+		return RegistryKeys;
+	}
+
+	// Every testable registry key, ordered independently of node registration order, resolved once per process.
+	// Both the case list and each case's execution slice their batch out of this one list, which is what lets a test
+	// command be nothing more than a batch index. Re-deriving it per call would let a lazily registered node class shift every later index.
+	static const TArray<Frontend::FNodeRegistryKey>& GetSortedTestableRegistryKeys()
+	{
+		static const TArray<Frontend::FNodeRegistryKey> RegistryKeys = BuildSortedTestableRegistryKeys();
+
+		return RegistryKeys;
+	}
+
+	void GetRegisteredNativeNodeTestBatches(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutBatchTestCommands)
+	{
+		const int32 NumTestableClasses = GetSortedTestableRegistryKeys().Num();
+		const int32 NumBatches = FMath::DivideAndRoundUp(NumTestableClasses, NodeTestBatchSize);
+
+		// Log rather than Verbose, which is suppressed by default and would never reach a nightly run.
+		// This is the only record of the count that RunNodeTestBatch reports a mismatch against.
+		UE_LOGF(LogMetaSound, Log, "Found %d MetaSound node classes in %d automated node test batches", NumTestableClasses, NumBatches);
+
+		OutBeautifiedNames.Reserve(OutBeautifiedNames.Num() + NumBatches);
+		OutBatchTestCommands.Reserve(OutBatchTestCommands.Num() + NumBatches);
+
+		for (int32 BatchIndex = 0; BatchIndex < NumBatches; ++BatchIndex)
+		{
+			// Named by index, not after a class in the batch. Report paths split on the first dot and
+			// parent nodes never execute, so a dotted class name would stop a sibling batch running.
+			OutBeautifiedNames.Add(FString::Printf(TEXT("Batch %04d"), BatchIndex));
+
+			// The class count travels with the index so execution can confirm it re-derived the same list
+			// this index was computed against. A bare index cannot tell a correct batch from a stale one.
+			OutBatchTestCommands.Add(FString::Printf(TEXT("%d/%d"), BatchIndex, NumTestableClasses));
+		}
+	}
+
+	void RunNodeTestBatch(FAutomationTestBase& InTest, const FString& InBatchTestCommand, TFunctionRef<void(const Frontend::FNodeRegistryKey&, const INode&)> InRunChecks)
+	{
+		using namespace Frontend;
+
+		FString BatchIndexString;
+		FString DiscoveredClassCountString;
+		int32 BatchIndex = 0;
+		int32 DiscoveredClassCount = 0;
+		if (!InBatchTestCommand.Split(TEXT("/"), &BatchIndexString, &DiscoveredClassCountString)
+			|| !LexTryParseString(BatchIndex, *BatchIndexString)
+			|| !LexTryParseString(DiscoveredClassCount, *DiscoveredClassCountString))
+		{
+			InTest.AddError(FString::Printf(TEXT("Failed to parse '%s' as an automated node test batch command, expected '<BatchIndex>/<NumTestableClasses>'"), *InBatchTestCommand));
+
+			return;
+		}
+
+		// Re-derive the batch from its index instead of carrying its keys in the command.
+		const TArray<FNodeRegistryKey>& RegistryKeys = GetSortedTestableRegistryKeys();
+		if (RegistryKeys.Num() != DiscoveredClassCount)
+		{
+			// The list this index was computed against is gone, so the index no longer names a known set
+			// of node classes. Running it anyway would silently test the wrong nodes.
+			InTest.AddError(FString::Printf(TEXT("Automated node test batch %d was discovered against %d testable MetaSound node classes but %d are registered now"), BatchIndex, DiscoveredClassCount, RegistryKeys.Num()));
+
+			return;
+		}
+
+		const int32 NumBatches = FMath::DivideAndRoundUp(RegistryKeys.Num(), NodeTestBatchSize);
+		if (BatchIndex < 0 || BatchIndex >= NumBatches)
+		{
+			// An out of range batch would otherwise run no checks at all and report a pass.
+			InTest.AddError(FString::Printf(TEXT("Automated node test batch %d is outside the %d batch(es) holding the %d testable MetaSound node classes"), BatchIndex, NumBatches, RegistryKeys.Num()));
+
+			return;
+		}
+
+		const int32 FirstKeyIndex = BatchIndex * NodeTestBatchSize;
+		const int32 NumKeysInBatch = FMath::Min(NodeTestBatchSize, RegistryKeys.Num() - FirstKeyIndex);
+
+		for (const FNodeRegistryKey& RegistryKey : MakeArrayView(RegistryKeys).Slice(FirstKeyIndex, NumKeysInBatch))
+		{
+			const FString RegistryKeyString = RegistryKey.ToString();
+
+			// A batch reports under one case and events only flush when it completes, so a node that
+			// takes the process down names itself here. Not Display, which would capture
+			// every node as a report event.
+			UE_LOGF(LogMetaSound, Log, "Testing MetaSound node %ls", *RegistryKeyString);
+
+			// Scoped to this key. FBuildOperatorParams holds the node by reference, so it has to
+			// outlive the checks below, and no two nodes' operators may coexist.
+			TUniquePtr<INode> Node = CreateNodeFromRegistry(RegistryKey);
+			if (!Node.IsValid())
 			{
-				continue;
-			}
-			else if (!bInIncludeDeprecatedNodes && EnumHasAnyFlags(NodeClass.AccessFlags, EMetasoundFrontendClassAccessFlags::Deprecated))
-			{
-				// Optionally skip deprecated classes.
-				continue;
-			}
-			else if (ShouldSkipDataTypeNode(NodeClass))
-			{
-				// Auto-generated conversion nodes that cannot create an operator.
+				InTest.AddError(FString::Printf(TEXT("Failed to create node %s from registry"), *RegistryKeyString));
 				continue;
 			}
 
-			// Exclude asset-defined node classes
-			const FNodeRegistryKey NodeRegistryKey = NodeClass.ToRegistryKey();
-			if (AssetManager && AssetManager->ContainsKey(NodeRegistryKey))
+			RunConfiguredNodeChecks(InTest, RegistryKey, *Node, [&InRunChecks, &RegistryKey](const INode& InNode)
 			{
-				continue;
-			}
-
-			OutBeautifiedNames.Add(FString::Printf(TEXT("%s %s"), *NodeClass.ClassName.ToString(), *NodeClass.Version.ToString()));
-
-			// Test commands are node registry keys
-			OutTestCommands.Add(NodeRegistryKey.ToString());
+				InRunChecks(RegistryKey, InNode);
+			});
 		}
 	}
 

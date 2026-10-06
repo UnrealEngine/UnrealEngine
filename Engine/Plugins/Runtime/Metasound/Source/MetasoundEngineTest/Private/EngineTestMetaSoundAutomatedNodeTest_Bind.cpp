@@ -24,13 +24,10 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FMetasoundAutomatedNodeTest_Bind, "Audio.Metas
 void FMetasoundAutomatedNodeTest_Bind::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
 {
 	using namespace Metasound::EngineTest;
-	constexpr bool bIncludeDeprecatedNodes = false;
-	GetAllRegisteredNativeNodes(OutBeautifiedNames, OutTestCommands, bIncludeDeprecatedNodes);
-
-	UE_LOGF(LogMetaSound, Verbose, "Found %d metasound nodes to test", OutTestCommands.Num());
+	GetRegisteredNativeNodeTestBatches(OutBeautifiedNames, OutTestCommands);
 }
 
-bool FMetasoundAutomatedNodeTest_Bind::RunTest(const FString& InRegistryKeyString)
+bool FMetasoundAutomatedNodeTest_Bind::RunTest(const FString& InBatchTestCommand)
 {
 	using namespace Metasound;
 	using namespace Metasound::EngineTest;
@@ -39,17 +36,11 @@ bool FMetasoundAutomatedNodeTest_Bind::RunTest(const FString& InRegistryKeyStrin
 	static const FOperatorSettings DefaultOperatorSettings{48000  /* samplerate */, 100.f /* block rate */};
 	static const FMetasoundEnvironment SourceEnvironment = GetSourceEnvironmentForTest();
 
-	FNodeRegistryKey RegistryKey;
-	if (!FNodeRegistryKey::Parse(InRegistryKeyString, RegistryKey))
-	{
-		AddError(FString::Printf(TEXT("Failed to parse registry key string %s"), *InRegistryKeyString));
-		return false;
-	}
-
-	// Build+bind round-trip checks for a single concrete node instantiation. Run once for
-	// a node with a single default instantiation, or once per declared node configuration.
-	// DefaultOperatorSettings and SourceEnvironment are static locals; usable without capture.
-	auto RunBindChecks = [this, &RegistryKey, &InRegistryKeyString](const INode& InNode)
+	// Build+bind round-trip checks for a single concrete node instantiation. Run once per node in
+	// the batch, and for each of those once for a node with a single default instantiation or once
+	// per declared node configuration. DefaultOperatorSettings and SourceEnvironment are static
+	// locals; usable without capture.
+	auto RunBindChecks = [this](const FNodeRegistryKey& RegistryKey, const INode& InNode)
 	{
 		// CAT can't write without a table. FAudioBuffer ignores it unless the lever is on.
 		const Audio::FAudioBufferTableRef BufferTable = Audio::FAudioBufferTableRef::Acquire(64, DefaultOperatorSettings.GetNumFramesPerBlock());
@@ -78,7 +69,8 @@ bool FMetasoundAutomatedNodeTest_Bind::RunTest(const FString& InRegistryKeyStrin
 		TUniquePtr<IOperator> Operator = InNode.GetDefaultOperatorFactory()->CreateOperator(BuildParams, BuildResults);
 		if (!Operator.IsValid())
 		{
-			AddError(FString::Printf(TEXT("Failed to create operator from node %s - %s."), *InRegistryKeyString, *GetPrettyName(RegistryKey)));
+			AddError(FString::Printf(TEXT("Failed to create operator from node %s - %s."), *RegistryKey.ToString(), *GetPrettyName(RegistryKey)));
+
 			return;
 		}
 
@@ -189,14 +181,8 @@ bool FMetasoundAutomatedNodeTest_Bind::RunTest(const FString& InRegistryKeyStrin
 		}
 	};
 
-	TUniquePtr<INode> Node = CreateNodeFromRegistry(RegistryKey);
-	if (!Node.IsValid())
-	{
-		AddError(FString::Printf(TEXT("Failed to create node %s from registry"), *InRegistryKeyString));
-		return false;
-	}
+	RunNodeTestBatch(*this, InBatchTestCommand, RunBindChecks);
 
-	RunConfiguredNodeChecks(*this, RegistryKey, *Node, RunBindChecks);
 	return true;
 }
 

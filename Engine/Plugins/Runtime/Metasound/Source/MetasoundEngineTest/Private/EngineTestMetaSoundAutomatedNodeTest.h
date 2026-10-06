@@ -148,11 +148,16 @@ namespace Metasound::EngineTest
 	// dispatch for the per-node Bind/Reset/ValidOutputs automation tests.
 	void RunConfiguredNodeChecks(FAutomationTestBase& InTest, const Frontend::FNodeRegistryKey& InRegistryKey, const INode& InNode, TFunctionRef<void(const INode&)> InRunChecks);
 
-	// Return an array of all currently registered MetaSound nodes. 
-	void GetAllRegisteredNodes(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutNodeRegistryKeys, bool bInIncludeDeprecatedNodes);
+	// Return the automated node sweep's test cases: one case per fixed-size batch of registered native
+	// node classes rather than one per class, so the automation framework's fixed per-case cost is paid
+	// once for a batch instead of once for every type variant and version. Each test command is its
+	// batch's index and class count, and is only meaningful to RunNodeTestBatch.
+	void GetRegisteredNativeNodeTestBatches(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutBatchTestCommands);
 
-	// Return an array of all currently registered native MetaSound nodes. 
-	void GetAllRegisteredNativeNodes(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutNodeRegistryKeys, bool bInIncludeDeprecatedNodes);
+	// Run InRunChecks against every concrete instantiation of every node in the batch named by a test
+	// command produced by GetRegisteredNativeNodeTestBatches. A node that cannot be created is reported
+	// through InTest without abandoning the rest of the batch.
+	void RunNodeTestBatch(FAutomationTestBase& InTest, const FString& InBatchTestCommand, TFunctionRef<void(const Frontend::FNodeRegistryKey&, const INode&)> InRunChecks);
 
 	// Create any variables that exist on the vertex interface.
 	void CreateVariables(const FOperatorSettings& InOperatorSettings, FInputVertexInterfaceData& OutVertexData);
