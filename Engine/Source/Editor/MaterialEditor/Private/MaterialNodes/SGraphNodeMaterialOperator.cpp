@@ -145,25 +145,33 @@ TSharedPtr<SGraphPin> SGraphNodeMaterialOperator::CreatePinWidget(UEdGraphPin* I
 }
 
 /**
-* Create Operator DropDown Menu Button on the material expression node
+* Create Operator DropDown Menu Button next to the preview buttons in the title bar
 */
-void SGraphNodeMaterialOperator::SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget)
+TSharedRef<SWidget> SGraphNodeMaterialOperator::CreateTitleRightWidget()
 {
-	DefaultTitleAreaWidget->AddSlot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Top)
-		.Padding(FMargin(5, 5, 40, 5))
+	// Lay out the dropdown in the same row as the preview buttons so they never overlap.
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(0, 0, 8, 0))
 		[
 			SAssignNew(OperatorButton, SButton)
 				.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 				.OnClicked(this, &SGraphNodeMaterialOperator::OnOperatorMenuClicked)
+				.Cursor(EMouseCursor::Default)
 				.ContentPadding(FMargin(4, 2))
 				[
 					SNew(SImage)
 						.Image(FAppStyle::GetBrush(TEXT("Icons.Dropdown")))
 				]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SGraphNodeMaterialBase::CreateTitleRightWidget()
 		];
-	SGraphNodeMaterialBase::SetDefaultTitleAreaWidget(DefaultTitleAreaWidget);
 }
 
 FReply SGraphNodeMaterialOperator::OnAddPinClicked()

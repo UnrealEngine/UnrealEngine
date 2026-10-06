@@ -45,7 +45,7 @@ protected:
 	// SGraphNode interface
 	UE_API virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
 	UE_API virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* InPin) const override;
-	UE_API virtual void SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget) override;
+	UE_API virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
 	// End of SGraphNode interface
 
 private:
