@@ -139,7 +139,8 @@ TArray<FXrCompositionLayerUnion> FOpenXRLayer::CreateOpenXRLayer(FTransform InvT
 		{
 			if (Plugin)
 			{
-				Layer.Header.next = Plugin->OnPostCreateCompositionLayer(Desc, CreationFlags, &Layer.Header, Layer.Header.next);
+				XrCompositionLayerBaseHeader* Header = Layer.GetHeader();
+				Header->next = Plugin->OnPostCreateCompositionLayer(Desc, CreationFlags, Header, Header->next);
 			}
 		}
 	}
@@ -155,15 +156,16 @@ void FOpenXRLayer::ApplyCompositionDepthTestLayer(TArray<FXrCompositionLayerUnio
 
 	if (bUseDepthTest)
 	{
-		for (FXrCompositionLayerUnion& Header : Headers)
+		for (FXrCompositionLayerUnion& Layer : Headers)
 		{
 			InCompositionDepthTestLayers.AddUninitialized();
 			XrCompositionLayerDepthTestFB& LayerDepthTest = InCompositionDepthTestLayers.Last();
+			XrCompositionLayerBaseHeader* Header = Layer.GetHeader();
 			LayerDepthTest.type = XR_TYPE_COMPOSITION_LAYER_DEPTH_TEST_FB;
-			LayerDepthTest.next = Header.Header.next;
+			LayerDepthTest.next = Header->next;
 			LayerDepthTest.depthMask = true;
 			LayerDepthTest.compareOp = XR_COMPARE_OP_LESS_FB;
-			Header.Header.next = &LayerDepthTest;
+			Header->next = &LayerDepthTest;
 		}
 	}
 }

@@ -3352,10 +3352,17 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 					} // OpenXR compliant layer support (16 layers).
 					else
 					{
-						if (Desc.HasShape<FQuadLayer>() || 
-							(Desc.HasShape<FCylinderLayer>() && bCylinderLayersSupported) ||
-							(Desc.HasShape<FEquirectLayer>() && bEquirectLayersSupported) ||
-							(Desc.HasShape<FCubemapLayer>() && bCubemapLayersSupported))
+						const bool bCustomLayerSupported = ExtensionPlugins.ContainsByPredicate(
+							[&Desc](IOpenXRExtensionPlugin* Plugin)
+							{
+								return Plugin && Plugin->IsCustomCompositionLayerSupported(Desc);
+							});
+
+						if (Desc.HasShape<FQuadLayer>()
+							|| (Desc.HasShape<FCylinderLayer>() && bCylinderLayersSupported)
+							|| (Desc.HasShape<FEquirectLayer>() && bEquirectLayersSupported)
+							|| (Desc.HasShape<FCubemapLayer>() && bCubemapLayersSupported)
+							|| bCustomLayerSupported)
 						{
 							SwapchainUpdates.Emplace(Desc);
 						}
@@ -4585,7 +4592,7 @@ void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 		// So we add underlays, then projection layers, then overlays. Underlays will appear below the projection layers, and overlays will appear above.
 		for (FXrCompositionLayerUnion& NativeUnderlay : PipelinedLayerStateRHI.NativeUnderlays)
 		{
-			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&NativeUnderlay.Header));
+			Headers.Add(NativeUnderlay.GetHeader());
 		}
 
 		XrCompositionLayerProjection BackgroundLayer = {};
@@ -4664,7 +4671,7 @@ void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 
 		for (FXrCompositionLayerUnion& NativeOverlay : PipelinedLayerStateRHI.NativeOverlays)
 		{
-			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&NativeOverlay.Header));
+			Headers.Add(NativeOverlay.GetHeader());
 		}
 
 		for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)

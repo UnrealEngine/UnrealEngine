@@ -559,6 +559,7 @@ public:
 	/**
 	 * Called before UE's default layer creation. Return true to use OutCustomLayers and skip UE's creation. This will also skip OnPostCreateCompositionLayer.
 	 * Swapchains are pre-created - reuse them. Stereo: create 2 layers (left/right). Mono: create 1 layer (BOTH).
+	 * Custom OpenXR layer structs that are not native FXrCompositionLayerUnion members should be stored with FXrCompositionLayerUnion::SetExtensionLayer().
 	 */
 	virtual bool OnCreateCompositionLayer(
 		const IStereoLayers::FLayerDesc& LayerDesc,
@@ -589,5 +590,14 @@ public:
 		const void* InNext)
 	{
 		return InNext;
+	}
+
+	/**
+	 * Called on the game thread before native layer swapchains are created.
+	 * Return true when this plugin can create a composition layer for LayerDesc through OnCreateCompositionLayer.
+	 */
+	virtual bool IsCustomCompositionLayerSupported(const IStereoLayers::FLayerDesc& LayerDesc)
+	{
+		return false;
 	}
 };
