@@ -230,7 +230,7 @@ bool FControlRigIOMapping::IsAvailableToMapToCurve(const FName& PropertyName, bo
 	const FRigVMExternalVariable* Variable = (bInput) ? InputVariables.Find(PropertyName) : OutputVariables.Find(PropertyName);
 	if (Variable)
 	{
-		return Variable->GetExtendedCPPType() == TEXT("float");
+		return Variable->GetExtendedCPPType() == TEXT("float") || Variable->GetExtendedCPPType() == TEXT("double");
 	}
 
 	if (const FControlsInfo* ControlInfo = FindControlElement(PropertyName))
