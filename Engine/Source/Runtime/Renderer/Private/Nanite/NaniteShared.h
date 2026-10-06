@@ -879,6 +879,13 @@ public:
 		return FNaniteRasterBinIndexTranslator(GetRegularBinCount());
 	}
 
+	// Nanite translucency produces no mesh draw commands, so the front layer pass, which keys off its mesh pass
+	// being present, needs this to tell whether the scene has any Nanite geometry that reaches the front layer.
+	inline bool HasFrontLayerTranslucentBins() const
+	{
+		return FrontLayerBinCount > 0;
+	}
+
 	/**
 	 * These "Custom Pass" methods allow for a rasterization pass that renders a subset of the objects in the mesh pass that
 	 * registered these pipelines, and aims to exclude rasterizing unused bins for performance (e.g. Custom Depth pass).
@@ -893,6 +900,7 @@ private:
 	TArray<uint32> CustomPassRefCounts;
 	TArray<uint32> PerPixelEvalCustomPassRefCounts;
 	FNaniteRasterPipelineMap PipelineMap;
+	uint32 FrontLayerBinCount = 0;
 
 	struct FFixedFunctionBin
 	{

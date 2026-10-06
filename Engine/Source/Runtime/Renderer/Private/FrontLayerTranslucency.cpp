@@ -12,6 +12,8 @@
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenTracingUtils.h"
 #include "Lumen/RayTracedTranslucency.h"
+#include "Nanite/NaniteTranslucency.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "TextureFallbacksRDG.h"
 #include "SceneViewState.h"
 #include "Substrate/Substrate.h"
@@ -76,16 +78,16 @@ namespace Lumen
 	}
 }
 
+bool ShouldRenderInFrontLayerTranslucencyGBufferPass(bool bShouldRenderInMainPass, const FMaterial& Material)
+{
+	return bShouldRenderInMainPass
+		&& ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain())
+		&& Material.IsTranslucencyWritingFrontLayerTransparency()
+		&& !Material.IsTranslucencyAfterMotionBlurEnabled(); // see MTP_AfterMotionBlur
+}
+
 namespace
 {
-	bool ShouldRenderInFrontLayerTranslucencyGBufferPass(bool bShouldRenderInMainPass, const FMaterial& Material)
-	{
-		return bShouldRenderInMainPass
-			&& ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain())
-			&& Material.IsTranslucencyWritingFrontLayerTransparency()
-			&& !Material.IsTranslucencyAfterMotionBlurEnabled(); // see MTP_AfterMotionBlur
-	}
-
 	EPixelFormat GetFrontLayerTranslucencyGBufferAFormat()
 	{
 		return PF_A16B16G16R16; // Need more precision than PF_A2B10G10R10 for mirror reflections
@@ -149,65 +151,52 @@ IMPLEMENT_GLOBAL_SHADER(FFrontLayerTranslucencyClearGBufferPS, "/Engine/Private/
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FFrontLayerTranslucencyGBufferPassUniformParameters, )
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
+	// Feeds the Nanite vertex factory's cluster fetch during the bin replay.
+	SHADER_PARAMETER_STRUCT(FNaniteTranslucencyParameters, NaniteTranslucency)
 	SHADER_PARAMETER(uint32, OutputExtendedGBuffer)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWMegaLightsTileMask)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FFrontLayerTranslucencyGBufferPassUniformParameters, "FrontLayerTranslucencyGBufferPass", SceneTextures);
 
-class FFrontLayerTranslucencyGBufferVS : public FMeshMaterialShader
+bool FFrontLayerTranslucencyGBufferVS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	DECLARE_SHADER_TYPE(FFrontLayerTranslucencyGBufferVS, MeshMaterial);
+	return DoesPlatformSupportLumenGI(Parameters.Platform) && IsTranslucentBlendMode(Parameters.MaterialParameters) && Parameters.MaterialParameters.bIsTranslucencySurface;
+}
 
-protected:
+void FFrontLayerTranslucencyGBufferVS::ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform) && IsTranslucentBlendMode(Parameters.MaterialParameters) && Parameters.MaterialParameters.bIsTranslucencySurface;
-	}
-
-	FFrontLayerTranslucencyGBufferVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FMeshMaterialShader(Initializer)
-	{}
-
-	FFrontLayerTranslucencyGBufferVS() = default;
-};
-
+	// Selects this pass's uniform buffer in FNaniteTranslucencyFactory.
+	OutEnvironment.SetDefine(TEXT("FRONT_LAYER_TRANSLUCENCY_PASS"), 1);
+}
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FFrontLayerTranslucencyGBufferVS, TEXT("/Engine/Private/FrontLayerTranslucency.usf"), TEXT("MainVS"), SF_Vertex);
 
-class FFrontLayerTranslucencyGBufferPS : public FMeshMaterialShader
+bool FFrontLayerTranslucencyGBufferPS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	DECLARE_SHADER_TYPE(FFrontLayerTranslucencyGBufferPS, MeshMaterial);
+	return DoesPlatformSupportLumenGI(Parameters.Platform) && IsTranslucentBlendMode(Parameters.MaterialParameters) && Parameters.MaterialParameters.bIsTranslucencySurface;
+}
 
-public:
-	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+void FFrontLayerTranslucencyGBufferPS::ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+	const bool bMegaLightsSupported = ShouldCompileMegaLightsShaders(Parameters.Platform);
+
+	OutEnvironment.SetRenderTargetOutputFormat(0, GetFrontLayerTranslucencyGBufferAFormat());
+	if (bMegaLightsSupported)
 	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform) && IsTranslucentBlendMode(Parameters.MaterialParameters) && Parameters.MaterialParameters.bIsTranslucencySurface;
+		OutEnvironment.SetRenderTargetOutputFormat(1, GetFrontLayerTranslucencyGBufferBFormat());
+		OutEnvironment.SetRenderTargetOutputFormat(2, GetFrontLayerTranslucencyGBufferCFormat());
 	}
 
-	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	OutEnvironment.SetDefine(TEXT("FRONT_LAYER_TILE_SIZE"), FRONT_LAYER_TILE_SIZE);
 
-		const bool bMegaLightsSupported = ShouldCompileMegaLightsShaders(Parameters.Platform);
-
-		OutEnvironment.SetRenderTargetOutputFormat(0, GetFrontLayerTranslucencyGBufferAFormat());
-		if (bMegaLightsSupported)
-		{
-			OutEnvironment.SetRenderTargetOutputFormat(1, GetFrontLayerTranslucencyGBufferBFormat());
-			OutEnvironment.SetRenderTargetOutputFormat(2, GetFrontLayerTranslucencyGBufferCFormat());
-		}
-
-		OutEnvironment.SetDefine(TEXT("FRONT_LAYER_TILE_SIZE"), FRONT_LAYER_TILE_SIZE);
-	}
-
-	FFrontLayerTranslucencyGBufferPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FMeshMaterialShader(Initializer)
-	{}
-
-	FFrontLayerTranslucencyGBufferPS() = default;
-};
+	// Selects this pass's uniform buffer in FNaniteTranslucencyFactory.
+	OutEnvironment.SetDefine(TEXT("FRONT_LAYER_TRANSLUCENCY_PASS"), 1);
+}
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FFrontLayerTranslucencyGBufferPS, TEXT("/Engine/Private/FrontLayerTranslucency.usf"), TEXT("MainPS"), SF_Pixel);
 
@@ -406,6 +395,159 @@ BEGIN_SHADER_PARAMETER_STRUCT(FFrontLayerTranslucencyGBufferPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+BEGIN_SHADER_PARAMETER_STRUCT(FNaniteFrontLayerGBufferPassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFrontLayerTranslucencyGBufferPassUniformParameters, GBufferPass)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRasterUniformParameters, NaniteRaster)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteShadingUniformParameters, NaniteShading)
+	RDG_BUFFER_ACCESS(NaniteIndirectArgs, ERHIAccess::IndirectArgs)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+// Replays the Nanite translucency raster bins into the front layer GBuffer, after the conventional mesh pass.
+static void RenderNaniteFrontLayerTranslucencyGBuffer(
+	FRDGBuilder& GraphBuilder,
+	const FSceneRenderer& SceneRenderer,
+	FViewInfo& View,
+	float ViewportScale,
+	TRDGUniformBufferRef<FFrontLayerTranslucencyGBufferPassUniformParameters> PassUniformBuffer,
+	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
+	bool bMegaLightsSupported,
+	const Nanite::FRasterResults& RasterResults)
+{
+	const FNaniteTranslucencyContext& TranslucencyContext = RasterResults.TranslucencyContext;
+	if (!NaniteTranslucencySupported() || TranslucencyContext.TranslucencyBins.Num() == 0 || RasterResults.RasterBinArgs == nullptr)
+	{
+		return;
+	}
+
+	// Copy what the draw reads into GraphBuilder owned storage: the bins live in an FRasterResults that is a stack
+	// local of Render() and is gone before the pass executes. Copying the whole FNaniteTranslucencyContext instead
+	// would deep copy every bin's raster pipeline, five sets of shader bindings each, once per view per frame.
+	struct FBinDraw
+	{
+		TShaderRef<FFrontLayerTranslucencyGBufferVS> VertexShader;
+		TShaderRef<FFrontLayerTranslucencyGBufferPS> PixelShader;
+		FMeshDrawShaderBindings ShaderBindings;
+		const FMaterialRenderProxy* MaterialProxy = nullptr;
+		const FMaterial* Material = nullptr;
+		uint32 RasterGroup = 0;
+		uint32 IndirectOffset = 0;
+		bool bIsTwoSided = false;
+	};
+
+	TArray<FBinDraw, SceneRenderingAllocator>& BinDraws = *GraphBuilder.AllocObject<TArray<FBinDraw, SceneRenderingAllocator>>();
+	BinDraws.Reserve(TranslucencyContext.TranslucencyBins.Num());
+
+	for (const FNaniteTranslucencyBin& TranslucencyBin : TranslucencyContext.TranslucencyBins)
+	{
+		const FNaniteTranslucencyPassData* PassData = TranslucencyBin.RasterPipeline.TranslucencyPassData.Get();
+		if (PassData == nullptr || !PassData->FrontLayerVertexShader.IsValid() || !PassData->FrontLayerPixelShader.IsValid())
+		{
+			// Material does not reach the front layer, or its shaders were unavailable when the pipeline loaded.
+			continue;
+		}
+
+		FBinDraw& BinDraw = BinDraws.AddDefaulted_GetRef();
+		BinDraw.VertexShader = PassData->FrontLayerVertexShader;
+		BinDraw.PixelShader = PassData->FrontLayerPixelShader;
+		BinDraw.ShaderBindings = PassData->ShaderBindingsFrontLayerVSPS;
+		BinDraw.MaterialProxy = PassData->MaterialProxy;
+		BinDraw.Material = PassData->Material;
+		BinDraw.RasterGroup = TranslucencyBin.RasterGroup;
+		BinDraw.IndirectOffset = TranslucencyBin.IndirectOffset;
+		BinDraw.bIsTwoSided = TranslucencyBin.RasterPipeline.bIsTwoSided != 0;
+	}
+
+	if (BinDraws.IsEmpty())
+	{
+		return;
+	}
+
+	const Nanite::FTranslucencyBinReplay Replay = Nanite::PrepareTranslucencyBinReplay(
+		GraphBuilder, SceneRenderer, View, TranslucencyContext, RasterResults, TEXT("Nanite.FrontLayerTranscodedIndirectArgs"));
+
+	FNaniteFrontLayerGBufferPassParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteFrontLayerGBufferPassParameters>();
+	PassParameters->View = View.GetShaderParameters();
+	PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
+	PassParameters->GBufferPass = PassUniformBuffer;
+	PassParameters->NaniteRaster = Replay.NaniteRaster;
+	PassParameters->NaniteShading = Replay.NaniteShading;
+	PassParameters->NaniteIndirectArgs = Replay.IndirectArgs;
+
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(FrontLayerTranslucencyData.GBufferA, ERenderTargetLoadAction::ELoad, 0);
+	if (bMegaLightsSupported)
+	{
+		PassParameters->RenderTargets[1] = FRenderTargetBinding(FrontLayerTranslucencyData.GBufferB, ERenderTargetLoadAction::ELoad, 0);
+		PassParameters->RenderTargets[2] = FRenderTargetBinding(FrontLayerTranslucencyData.GBufferC, ERenderTargetLoadAction::ELoad, 0);
+	}
+	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(FrontLayerTranslucencyData.SceneDepth, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
+
+	const bool bShowDrawEvents = GShowMaterialDrawEvents != 0;
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("TranslucencyGBuffer(Nanite)"),
+		PassParameters,
+		ERDGPassFlags::Raster,
+		[&View, &BinDraws, PassParameters, ViewportScale, bShowDrawEvents](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			PassParameters->NaniteIndirectArgs->MarkResourceAsUsed();
+
+			// Instanced stereo covers both eyes from the primary view, as in the conventional pass.
+			FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
+			RHICmdList.SetStreamSource(0, nullptr, 0);
+
+			FGraphicsPipelineStateInitializer GraphicsPSOInit;
+			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+
+			// Matches the conventional pass state (see CreateFrontLayerTranslucencyGBufferPassProcessor).
+			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
+			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI();
+
+			for (const FBinDraw& BinDraw : BinDraws)
+			{
+			#if WANTS_DRAW_MESH_EVENTS
+				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, FrontLayerTranslucency, bShowDrawEvents != 0, TEXT("%s"), BinDraw.Material->GetFriendlyName());
+			#endif
+
+				struct FStateCache
+				{
+					FShaderBindingState ShaderBindings[SF_NumStandardFrequencies];
+				} StateCache;
+
+				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = BinDraw.VertexShader.GetVertexShader();
+				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = BinDraw.PixelShader.GetPixelShader();
+				GraphicsPSOInit.RasterizerState = GetStaticRasterizerState<true>(FM_Solid, BinDraw.bIsTwoSided ? CM_None : CM_CW);
+
+				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+				BinDraw.ShaderBindings.SetOnCommandList(RHICmdList, GraphicsPSOInit.BoundShaderState, StateCache.ShaderBindings);
+
+				{
+					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
+					BinDraw.VertexShader->SetParameters(ShaderParameters, BinDraw.MaterialProxy, *BinDraw.Material, View);
+					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.VertexShaderRHI, ShaderParameters);
+				}
+				{
+					FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
+					BinDraw.PixelShader->SetParameters(ShaderParameters, BinDraw.MaterialProxy, *BinDraw.Material, View);
+					RHICmdList.SetBatchedShaderParameters(GraphicsPSOInit.BoundShaderState.PixelShaderRHI, ShaderParameters);
+				}
+
+				const FUintVector4 RootConstants(BinDraw.RasterGroup, 0, 0, 0);
+				if (GRHISupportsShaderRootConstants)
+				{
+					RHICmdList.SetShaderRootConstants(RootConstants);
+				}
+
+				RHICmdList.DrawPrimitiveIndirect(PassParameters->NaniteIndirectArgs->GetIndirectRHICallBuffer(), BinDraw.IndirectOffset + 16);
+			}
+		});
+}
+
 class FBuildFrontLayerTileListCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FBuildFrontLayerTileListCS)
@@ -523,19 +665,17 @@ void RenderFrontLayerTranslucencyGBuffer(
 	FViewInfo& View,
 	const FSceneTextures& SceneTextures,
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
-	bool bOutputExtendedGBuffer)
+	bool bOutputExtendedGBuffer,
+	const Nanite::FRasterResults* NaniteRasterResults)
 {
-	// TODO: Implement Nanite support
-
 	const EMeshPass::Type MeshPass = EMeshPass::FrontLayerTranslucencyGBuffer;
 	const float ViewportScale = 1.0f;
 	FIntRect GBufferViewRect = GetScaledRect(View.ViewRect, ViewportScale);
 	auto* Pass = View.ParallelMeshDrawCommandPasses[MeshPass];
 
-	if (!Pass)
-	{
-		return;
-	}
+	const bool bHasNaniteDraws = NaniteRasterResults != nullptr
+		&& NaniteTranslucencySupported()
+		&& NaniteRasterResults->TranslucencyContext.TranslucencyBins.Num() > 0;
 
 	checkf((GBufferViewRect.Min.X % FRONT_LAYER_TILE_SIZE) == 0 && (GBufferViewRect.Min.Y % FRONT_LAYER_TILE_SIZE) == 0, TEXT("Viewport rect must be %d-pixel aligned."), FRONT_LAYER_TILE_SIZE);
 
@@ -544,6 +684,7 @@ void RenderFrontLayerTranslucencyGBuffer(
 	View.BeginRenderView();
 
 	FFrontLayerTranslucencyGBufferPassParameters* PassParameters = GraphBuilder.AllocParameters<FFrontLayerTranslucencyGBufferPassParameters>();
+	TRDGUniformBufferRef<FFrontLayerTranslucencyGBufferPassUniformParameters> GBufferPassUniformBuffer = nullptr;
 
 	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 
@@ -599,6 +740,8 @@ void RenderFrontLayerTranslucencyGBuffer(
 		SetupSceneTextureUniformParameters(GraphBuilder, &SceneTextures, View.FeatureLevel, ESceneTextureSetupMode::All, GBufferPassParameters.SceneTextures);
 		GBufferPassParameters.OutputExtendedGBuffer = bOutputExtendedGBuffer ? 1 : 0;
 
+		Nanite::SetTranslucencyParameters(GraphBuilder, SceneRenderer.Scene, View, NaniteRasterResults, GBufferPassParameters.NaniteTranslucency);
+
 		// Bind the tile mask UAV through the uniform buffer (matching the LumenTranslucencyRadianceCacheMark pattern).
 		// The shader only writes to it under #if PROJECT_SUPPORTS_MEGALIGHTS, so a placeholder suffices otherwise.
 		FRDGTextureUAVRef TileMaskUAV = (bOutputExtendedGBuffer && FrontLayerTranslucencyData.MegaLightsTileMask)
@@ -613,25 +756,62 @@ void RenderFrontLayerTranslucencyGBuffer(
 		}
 		GBufferPassParameters.RWMegaLightsTileMask = TileMaskUAV;
 
-		PassParameters->GBufferPass = GraphBuilder.CreateUniformBuffer(&GBufferPassParameters);
+		GBufferPassUniformBuffer = GraphBuilder.CreateUniformBuffer(&GBufferPassParameters);
+		PassParameters->GBufferPass = GBufferPassUniformBuffer;
 	}
 
-	Pass->BuildRenderingCommands(GraphBuilder, SceneRenderer.Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+	if (Pass)
+	{
+		Pass->BuildRenderingCommands(GraphBuilder, SceneRenderer.Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+	}
 
+	// Always added, even with nothing to draw: the GBuffer textures are allocated for this view and GBufferC is not
+	// cleared, so binding them here is their only producer for the translucency pass that samples them.
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("TranslucencyGBuffer"),
 		PassParameters,
 		ERDGPassFlags::Raster,
 		[&View, Pass, &SceneRenderer, MeshPass, PassParameters, ViewportScale, GBufferViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
-			Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+			if (Pass)
+			{
+				FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
+				Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+			}
 		});
+
+	if (bHasNaniteDraws)
+	{
+		RenderNaniteFrontLayerTranslucencyGBuffer(
+			GraphBuilder,
+			SceneRenderer,
+			View,
+			ViewportScale,
+			GBufferPassUniformBuffer,
+			FrontLayerTranslucencyData,
+			bMegaLightsSupported,
+			*NaniteRasterResults);
+	}
+}
+
+bool HasFrontLayerTranslucencyDraws(const FScene* Scene, const FViewInfo& View)
+{
+	if (View.ParallelMeshDrawCommandPasses[EMeshPass::FrontLayerTranslucencyGBuffer] != nullptr)
+	{
+		return true;
+	}
+
+	// Nanite translucency draws from raster bins rather than mesh draw commands, so the mesh pass is null for a
+	// scene whose translucency is exclusively Nanite. Counts only bins whose material reaches the front layer,
+	// but is scene wide: the bins are not culled here.
+	return Scene != nullptr
+		&& NaniteTranslucencySupported()
+		&& Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass).HasFrontLayerTranslucentBins();
 }
 
 bool FDeferredShadingSceneRenderer::IsLumenFrontLayerTranslucencyEnabled(const FViewInfo& View) const
-{ 
-	return View.ParallelMeshDrawCommandPasses[EMeshPass::FrontLayerTranslucencyGBuffer] != nullptr
+{
+	return HasFrontLayerTranslucencyDraws(Scene, View)
 		&& ((GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen
 		&& Lumen::UseFrontLayerTranslucencyReflections(View))
 		|| RayTracedTranslucency::IsEnabled(View));
@@ -639,7 +819,7 @@ bool FDeferredShadingSceneRenderer::IsLumenFrontLayerTranslucencyEnabled(const F
 
 bool FDeferredShadingSceneRenderer::IsMegaLightsFrontLayerTranslucencyEnabled(const FViewInfo& View) const
 {
-	return View.ParallelMeshDrawCommandPasses[EMeshPass::FrontLayerTranslucencyGBuffer] != nullptr
+	return HasFrontLayerTranslucencyDraws(Scene, View)
 		&& MegaLights::UseFrontLayerTranslucencyDirectLighting(View);
 }
 
@@ -656,10 +836,9 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 	TArray<FViewInfo>& InViews,
 	const FSceneTextures& SceneTextures,
 	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
-	bool bRenderOnlyForVSMPageMarking)
+	bool bRenderOnlyForVSMPageMarking,
+	TArrayView<Nanite::FRasterResults> NaniteRasterResults)
 {
-	// TODO: Implement Nanite support
-
 	// bNeedFrontLayerData:
 	// 0 : No front layer
 	// 1 : Front layer data requested by Lumen reflection
@@ -680,7 +859,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 			{
 				bValidHistory = bValidHistory || IsFrontLayerHistoryValid(View);
 				bWillLumenOrMegaLightsRenderFrontLayer |= IsLumenFrontLayerTranslucencyEnabled(View) || IsMegaLightsFrontLayerTranslucencyEnabled(View);
-				bAnyViewHasFrontLayerDraws |= View.ParallelMeshDrawCommandPasses[EMeshPass::FrontLayerTranslucencyGBuffer] != nullptr;
+				bAnyViewHasFrontLayerDraws |= HasFrontLayerTranslucencyDraws(Scene, View);
 			}
 
 			if (bAnyViewHasFrontLayerDraws && !bValidHistory && !bWillLumenOrMegaLightsRenderFrontLayer)
@@ -711,7 +890,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 		bool bAnyViewRendersPass = false;
 		for (const FViewInfo& View : InViews)
 		{
-			if (View.ParallelMeshDrawCommandPasses[EMeshPass::FrontLayerTranslucencyGBuffer] != nullptr)
+			if (HasFrontLayerTranslucencyDraws(Scene, View))
 			{
 				bAnyViewRendersPass = true;
 				break;
@@ -815,8 +994,9 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 		}
 
 		// Render front layer data for each view
-		for (FViewInfo& View : InViews)
+		for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
 		{
+			FViewInfo& View = InViews[ViewIndex];
 			const bool bIsLumenFrontLayerTranslucencyEnabled = IsLumenFrontLayerTranslucencyEnabled(View);
 			const bool bIsMegaLightsFrontLayerTranslucencyEnabled = IsMegaLightsFrontLayerTranslucencyEnabled(View);
 			const bool bViewNeedFrontLayer = bNeedFrontLayerData > 1 || bIsLumenFrontLayerTranslucencyEnabled || bIsMegaLightsFrontLayerTranslucencyEnabled;
@@ -824,7 +1004,12 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 			if (bViewNeedFrontLayer)
 			{
 				const bool bOutputExtendedGBuffer = bIsMegaLightsFrontLayerTranslucencyEnabled;
-				RenderFrontLayerTranslucencyGBuffer(GraphBuilder, *this, View, SceneTextures, Out, bOutputExtendedGBuffer);
+
+				// Instanced stereo renders both eyes from the primary view, which is also the only view Nanite fills
+				// raster results for. The secondary view has no mesh pass of its own and must not replay its bins.
+				const bool bHasViewRasterResults = View.ShouldRenderView() && NaniteRasterResults.IsValidIndex(ViewIndex);
+				const Nanite::FRasterResults* ViewNaniteRasterResults = bHasViewRasterResults ? &NaniteRasterResults[ViewIndex] : nullptr;
+				RenderFrontLayerTranslucencyGBuffer(GraphBuilder, *this, View, SceneTextures, Out, bOutputExtendedGBuffer, ViewNaniteRasterResults);
 			}
 
 			View.FrontLayerTranslucency.GBufferA = Out.GBufferA;

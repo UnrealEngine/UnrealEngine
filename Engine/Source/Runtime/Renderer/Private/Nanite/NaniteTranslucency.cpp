@@ -99,7 +99,8 @@ bool FNaniteTranslucencyFactory::ShouldCompilePermutation(const FVertexFactorySh
 	const TCHAR* ShaderFilename = Parameters.ShaderType->GetShaderFilename();
 	const bool bSupportedPass =
 		FCString::Stristr(ShaderFilename, TEXT("BasePass")) != nullptr ||
-		FCString::Stristr(ShaderFilename, TEXT("AVBOITExtinctionPass")) != nullptr;
+		FCString::Stristr(ShaderFilename, TEXT("AVBOITExtinctionPass")) != nullptr ||
+		FCString::Stristr(ShaderFilename, TEXT("FrontLayerTranslucency")) != nullptr;
 
 	bool bShouldCompile =
 		bSupportedPass &&
@@ -566,6 +567,102 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNaniteExtinctionPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+FTranslucencyBinReplay PrepareTranslucencyBinReplay(
+	FRDGBuilder& GraphBuilder,
+	const FSceneRenderer& SceneRenderer,
+	const FViewInfo& View,
+	const FNaniteTranslucencyContext& TranslucencyContext,
+	const FRasterResults& RasterResults,
+	const TCHAR* TranscodeDebugName
+)
+{
+	FTranslucencyBinReplay Replay;
+
+	// The replay shaders only use the vertex shader cluster path, so transcode the indirect arguments
+	// whenever the main raster used another layout.
+	Replay.IndirectArgs = RasterResults.RasterBinArgs;
+
+	const ERasterHardwarePath RasterHardwarePath = GetRasterHardwarePath(SceneRenderer.ShaderPlatform, ERasterPipeline::Primary);
+	if (RasterHardwarePath != ERasterHardwarePath::VertexShader)
+	{
+		FTranscodeRasterizerArgs_CS::FParameters* TranscodeParameters = GraphBuilder.AllocParameters<FTranscodeRasterizerArgs_CS::FParameters>();
+
+		TranscodeParameters->RasterBinCount = 0;
+		for (const FNaniteTranslucencyBin& TranslucencyBin : TranslucencyContext.TranslucencyBins)
+		{
+			TranscodeParameters->RasterBinCount = FMath::Max<uint32>(TranscodeParameters->RasterBinCount, TranslucencyBin.RasterBin + 1u);
+		}
+
+		switch (RasterHardwarePath)
+		{
+		case ERasterHardwarePath::PrimitiveShader:
+			TranscodeParameters->InputFormat = NANITE_RENDER_FLAG_PRIMITIVE_SHADER;
+			break;
+		case ERasterHardwarePath::MeshShader:
+		case ERasterHardwarePath::MeshShaderWrapped:
+		case ERasterHardwarePath::MeshShaderNV:
+			TranscodeParameters->InputFormat = NANITE_RENDER_FLAG_MESH_SHADER;
+			break;
+		default:
+			check(false); // Not implemented
+			TranscodeParameters->InputFormat = 0;
+			break;
+		}
+		TranscodeParameters->OutputFormat = 0; // vertex shader layout
+
+		TranscodeParameters->InRasterizerArgsSWHW = GraphBuilder.CreateSRV(RasterResults.RasterBinArgs);
+		FRDGBufferRef TranscodedArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(TranscodeParameters->RasterBinCount * NANITE_RASTERIZER_ARG_COUNT), TranscodeDebugName);
+		TranscodeParameters->OutRasterizerArgsSWHW = GraphBuilder.CreateUAV(TranscodedArgs);
+
+		auto ComputeShader = View.ShaderMap->GetShader<FTranscodeRasterizerArgs_CS>();
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("Nanite::TranscodeRasterizerArgs"),
+			ComputeShader,
+			TranscodeParameters,
+			FComputeShaderUtils::GetGroupCount(TranscodeParameters->RasterBinCount, 64));
+
+		Replay.IndirectArgs = TranscodedArgs;
+	}
+
+	// Dummy visibility buffer inputs; the factory only fetches cluster data.
+	{
+		FNaniteRasterUniformParameters* RasterParameters = GraphBuilder.AllocParameters<FNaniteRasterUniformParameters>();
+		RasterParameters->PageConstants = RasterResults.PageConstants;
+		RasterParameters->MaxNodes = RasterResults.MaxNodes;
+		RasterParameters->MaxVisibleClusters = RasterResults.MaxVisibleClusters;
+		RasterParameters->MaxCandidatePatches = RasterResults.MaxCandidatePatches;
+		RasterParameters->MaxPatchesPerGroup = RasterResults.MaxPatchesPerGroup;
+		RasterParameters->MeshPass = RasterResults.MeshPass;
+		RasterParameters->InvDiceRate = RasterResults.InvDiceRate;
+		RasterParameters->RenderFlags = RasterResults.RenderFlags;
+		RasterParameters->DebugFlags = RasterResults.DebugFlags;
+		Replay.NaniteRaster = GraphBuilder.CreateUniformBuffer(RasterParameters);
+
+		FNaniteShadingUniformParameters* ShadingParameters = GraphBuilder.AllocParameters<FNaniteShadingUniformParameters>();
+		ShadingParameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
+		ShadingParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
+		ShadingParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(RasterResults.VisibleClustersSWHW);
+		ShadingParameters->AssemblyTransforms = GraphBuilder.CreateSRV(RasterResults.AssemblyTransforms);
+		// TODO: ShadingParameters->AssemblyModifierHeaders = GraphBuilder.CreateSRV(RasterResults.AssemblyModifierHeaders);
+		ShadingParameters->InViews = GraphBuilder.CreateSRV(RasterResults.ViewsBuffer);
+
+		const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
+		ShadingParameters->VisBuffer64 = SystemTextures.Black;
+		ShadingParameters->DbgBuffer64 = SystemTextures.Black;
+		ShadingParameters->DbgBuffer32 = SystemTextures.Black;
+		ShadingParameters->ShadingMask = SystemTextures.Black;
+		ShadingParameters->MultiViewEnabled = 0;
+		ShadingParameters->MultiViewIndices = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
+		ShadingParameters->MultiViewRectScaleOffsets = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<FVector4>(GraphBuilder));
+		ShadingParameters->ThreadGroupData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
+		ShadingParameters->ShadingBinData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder), PF_R32_UINT);
+		Replay.NaniteShading = GraphBuilder.CreateUniformBuffer(ShadingParameters);
+	}
+
+	return Replay;
+}
+
 void RenderTranslucencyExtinction(
 	FRDGBuilder& GraphBuilder,
 	const FSceneRenderer& SceneRenderer,
@@ -593,87 +690,14 @@ void RenderTranslucencyExtinction(
 	PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 	PassParameters->ExtinctionPass = ExtinctionPassUniformBuffer;
 
-	// The splat shaders only use the vertex shader cluster path, so transcode
-	// the indirect arguments whenever the main raster used another layout.
-	FRDGBufferRef IndirectArgs = RasterResults.RasterBinArgs;
-	if (RasterHardwarePath != ERasterHardwarePath::VertexShader)
-	{
-		FTranscodeRasterizerArgs_CS::FParameters* TranscodeParameters = GraphBuilder.AllocParameters<FTranscodeRasterizerArgs_CS::FParameters>();
+	// Shared with the front layer replay: indirect args in the vertex shader layout plus the raster and shading
+	// uniform buffers the factory's cluster fetch needs.
+	const FTranslucencyBinReplay Replay = PrepareTranslucencyBinReplay(
+		GraphBuilder, SceneRenderer, View, Context, RasterResults, TEXT("Nanite.AVBOITTranscodedIndirectArgs"));
 
-		TranscodeParameters->RasterBinCount = 0;
-		for (const FNaniteTranslucencyBin& TranslucencyBin : Context.TranslucencyBins)
-		{
-			TranscodeParameters->RasterBinCount = FMath::Max<uint32>(TranscodeParameters->RasterBinCount, TranslucencyBin.RasterBin + 1u);
-		}
-
-		switch (RasterHardwarePath)
-		{
-		case ERasterHardwarePath::PrimitiveShader:
-			TranscodeParameters->InputFormat = NANITE_RENDER_FLAG_PRIMITIVE_SHADER;
-			break;
-		case ERasterHardwarePath::MeshShader:
-		case ERasterHardwarePath::MeshShaderWrapped:
-		case ERasterHardwarePath::MeshShaderNV:
-			TranscodeParameters->InputFormat = NANITE_RENDER_FLAG_MESH_SHADER;
-			break;
-		default:
-			check(false); // Not implemented
-			TranscodeParameters->InputFormat = 0;
-			break;
-		}
-		TranscodeParameters->OutputFormat = 0; // vertex shader layout
-
-		TranscodeParameters->InRasterizerArgsSWHW = GraphBuilder.CreateSRV(RasterResults.RasterBinArgs);
-		FRDGBufferRef TranscodedArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(TranscodeParameters->RasterBinCount * NANITE_RASTERIZER_ARG_COUNT), TEXT("Nanite.AVBOITTranscodedIndirectArgs"));
-		TranscodeParameters->OutRasterizerArgsSWHW = GraphBuilder.CreateUAV(TranscodedArgs);
-
-		auto ComputeShader = View.ShaderMap->GetShader<FTranscodeRasterizerArgs_CS>();
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("AVBOIT::TranscodeRasterizerArgs"),
-			ComputeShader,
-			TranscodeParameters,
-			FComputeShaderUtils::GetGroupCount(TranscodeParameters->RasterBinCount, 64));
-
-		IndirectArgs = TranscodedArgs;
-	}
-	PassParameters->NaniteIndirectArgs = IndirectArgs;
-
-	// Same Nanite raster/shading uniform buffers as the main translucency pass
-	// (dummy visibility buffer inputs; the factory only fetches cluster data).
-	{
-		FNaniteRasterUniformParameters* RasterParameters = GraphBuilder.AllocParameters<FNaniteRasterUniformParameters>();
-		RasterParameters->PageConstants = RasterResults.PageConstants;
-		RasterParameters->MaxNodes = RasterResults.MaxNodes;
-		RasterParameters->MaxVisibleClusters = RasterResults.MaxVisibleClusters;
-		RasterParameters->MaxCandidatePatches = RasterResults.MaxCandidatePatches;
-		RasterParameters->MaxPatchesPerGroup = RasterResults.MaxPatchesPerGroup;
-		RasterParameters->MeshPass = RasterResults.MeshPass;
-		RasterParameters->InvDiceRate = RasterResults.InvDiceRate;
-		RasterParameters->RenderFlags = RasterResults.RenderFlags;
-		RasterParameters->DebugFlags = RasterResults.DebugFlags;
-		PassParameters->NaniteRaster = GraphBuilder.CreateUniformBuffer(RasterParameters);
-
-		FNaniteShadingUniformParameters* ShadingParameters = GraphBuilder.AllocParameters<FNaniteShadingUniformParameters>();
-		ShadingParameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
-		ShadingParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
-		ShadingParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(RasterResults.VisibleClustersSWHW);
-		ShadingParameters->AssemblyTransforms = GraphBuilder.CreateSRV(RasterResults.AssemblyTransforms);
-		// TODO: ShadingParameters->AssemblyModifierHeaders = GraphBuilder.CreateSRV(RasterResults.AssemblyModifierHeaders);
-		ShadingParameters->InViews = GraphBuilder.CreateSRV(RasterResults.ViewsBuffer);
-
-		const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
-		ShadingParameters->VisBuffer64 = SystemTextures.Black;
-		ShadingParameters->DbgBuffer64 = SystemTextures.Black;
-		ShadingParameters->DbgBuffer32 = SystemTextures.Black;
-		ShadingParameters->ShadingMask = SystemTextures.Black;
-		ShadingParameters->MultiViewEnabled = 0;
-		ShadingParameters->MultiViewIndices = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
-		ShadingParameters->MultiViewRectScaleOffsets = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<FVector4>(GraphBuilder));
-		ShadingParameters->ThreadGroupData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
-		ShadingParameters->ShadingBinData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder), PF_R32_UINT);
-		PassParameters->NaniteShading = GraphBuilder.CreateUniformBuffer(ShadingParameters);
-	}
+	PassParameters->NaniteIndirectArgs = Replay.IndirectArgs;
+	PassParameters->NaniteRaster = Replay.NaniteRaster;
+	PassParameters->NaniteShading = Replay.NaniteShading;
 
 	// View uniform buffer remapped to the froxel grid so SvPosition.xy is the
 	// grid coordinate directly (matches RenderAVBOITExtinctionMeshPass).

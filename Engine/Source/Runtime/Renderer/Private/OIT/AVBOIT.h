@@ -132,9 +132,9 @@ namespace AVBOIT
 	FRHIBlendState* GetAccumulationBlendState();
 
 	// Builds the adaptive depth curve + warp LUT from visible translucent primitive
-	// bounds and allocates/clears the froxel volumes. No-op if disabled or nothing
-	// translucent is visible.
-	void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo& View);
+	// bounds and allocates/clears the froxel volumes. No-op if disabled or if nothing
+	// visible will splat, so the raster results gate the Nanite side exactly as the splat does.
+	void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo& View, const Nanite::FRasterResults* NaniteRasterResults);
 
 	// Low resolution extinction splat (non-Nanite mesh pass + Nanite bin replay)
 	// and transmittance integration. Runs before deferred lighting: the volume

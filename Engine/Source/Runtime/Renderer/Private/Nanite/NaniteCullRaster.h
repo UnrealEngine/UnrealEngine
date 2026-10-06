@@ -168,6 +168,11 @@ struct FConfiguration
 	uint32 bIsMaterialCache : 1;
 	uint32 bExtinctionSplat : 1;
 	uint32 bExtinctionForceSoftware : 1;
+	// Rasterize translucent bins as plain coverage, for culls that only need visbuffer IDs and depth
+	// (editor hit proxies, selection outline). Translucency is otherwise deferred to its own pass.
+	// HW only: outside the extinction splat the binning shader forces translucent clusters off the SW
+	// path, so sub-pixel geometry can produce no coverage.
+	uint32 bRasterTranslucency : 1;
 	uint32 bIsGameView : 1;
 	uint32 bEditorShowFlag : 1;
 	uint32 bGameShowFlag : 1;

@@ -799,6 +799,10 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 			const FViewInfo& View = Views[ViewIndex];
 			CullingConfig.SetViewFlags(View);
 
+			// Translucent geometry has to reach the hit proxy visbuffer to be pickable, under the same view
+			// condition the non-Nanite pass selection uses.
+			CullingConfig.bRasterTranslucency = View.bAllowTranslucentPrimitivesInHitProxy;
+
 			auto NaniteRenderer = Nanite::IRenderer::Create(
 				GraphBuilder,
 				*Scene,
