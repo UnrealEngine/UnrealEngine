@@ -7919,177 +7919,120 @@ struct FKeyAndValuesAtFrame
 	float FinalValue;
 };
 
-bool CollapseAllLayersPerKey(TSharedPtr<ISequencer>& SequencerPtr, UMovieSceneTrack* OwnerTrack, const FBakingAnimationKeySettings& InSettings)
-{
-	if (SequencerPtr.IsValid() && OwnerTrack)
-	{
-		TArray<UMovieSceneSection*> Sections = OwnerTrack->GetAllSections();
-		return MovieSceneToolHelpers::CollapseSection(SequencerPtr, OwnerTrack, Sections, InSettings);
-	}
-	return false;
-}
-
 bool FControlRigParameterTrackEditor::CollapseAllLayers(TSharedPtr<ISequencer>&SequencerPtr, UMovieSceneTrack * OwnerTrack, const FBakingAnimationKeySettings &InSettings)
 {
-	if (InSettings.BakingKeySettings == EBakingKeySettings::KeysOnly)
+	if (!SequencerPtr.IsValid() || !OwnerTrack)
 	{
-		return CollapseAllLayersPerKey(SequencerPtr, OwnerTrack, InSettings);
+		UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections:: Sequencer or track is invalid");
+		return false;
 	}
-	else
+	TArray<UMovieSceneSection*> Sections = OwnerTrack->GetAllSections();
+	if (Sections.Num() < 1)
 	{
-		if (SequencerPtr.IsValid() && OwnerTrack)
+		UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections::No sections on track");
+		return false;
+	}
+	UMovieSceneControlRigParameterSection* BaseSection = Cast<UMovieSceneControlRigParameterSection>(Sections[0]);
+	if (BaseSection == nullptr)
+	{
+		UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections:: No Control Rig section");
+		return false;
+	}
+	if (BaseSection->GetBlendType().Get() != EMovieSceneBlendType::Absolute)
+	{
+		UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections:: First section is not absolute");
+		return false;
+	}
+
+	// Sections to merge, base first; muted and deactivated sections stay on the track and out of the merge
+	TArray<UMovieSceneControlRigParameterSection*> MergeSections;
+	MergeSections.Add(BaseSection);
+	TArray<UMovieSceneSection*> RowMutedSections;
+	for (int32 Index = 1; Index < Sections.Num(); ++Index)
+	{
+		UMovieSceneSection* Section = Sections[Index];
+		const bool bRowMuted = OwnerTrack->IsRowEvalDisabled(Section->GetRowIndex());
+		if (bRowMuted || !Section->IsActive())
 		{
-			TArray<UMovieSceneSection*> Sections = OwnerTrack->GetAllSections();
-			//make sure right type
-			if (Sections.Num() < 1)
+			if (bRowMuted && Section->IsActive())
 			{
-				UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections::No sections on track");
-				return false;
+				RowMutedSections.Add(Section);
 			}
-			if (UMovieSceneControlRigParameterSection* ParameterSection = Cast<UMovieSceneControlRigParameterSection>(Sections[0]))
+			continue;
+		}
+		UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section);
+		if (CRSection == nullptr)
+		{
+			UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections:: Section %ls is not a Control Rig section", *Section->GetName());
+			return false;
+		}
+		MergeSections.Add(CRSection);
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("CollapseAllSections", "Collapse All Sections"));
+	OwnerTrack->Modify();
+
+	// Deactivate row-muted sections during the merge so they aren't evaluated as part of the layer stack
+	for (UMovieSceneSection* Section : RowMutedSections)
+	{
+		Section->Modify();
+		Section->SetIsActive(false);
+	}
+
+	const TRange<FFrameNumber> Range = TRange<FFrameNumber>::Inclusive(InSettings.StartFrame, InSettings.EndFrame);
+	const int32* Increment = (InSettings.BakingKeySettings == EBakingKeySettings::AllFrames) ? &InSettings.FrameIncrement : nullptr;
+
+	// Merge each section into the one below it, top down, ending on the base section
+	for (int32 Index = MergeSections.Num() - 1; Index > 0; --Index)
+	{
+		UMovieSceneControlRigParameterSection* TopSection = MergeSections[Index];
+		UMovieSceneControlRigParameterSection* LowerSection = MergeSections[Index - 1];
+		UAnimLayers::MergeControlRigSections(LowerSection, TopSection, Range, Increment);
+		if (LowerSection != BaseSection)
+		{
+			// Enable any controls the top section animated in the lower section's mask
+			bool bMaskChanged = false;
+			for (const TPair<FName, FChannelMapInfo>& ControlChannel : TopSection->ControlChannelMap)
 			{
-				if (ParameterSection->GetBlendType().Get() == EMovieSceneBlendType::Absolute)
+				const FName& ControlName = ControlChannel.Key;
+				if (TopSection->GetControlNameMask(ControlName) && !LowerSection->GetControlNameMask(ControlName))
 				{
-					FScopedTransaction Transaction(LOCTEXT("CollapseAllSections", "Collapse All Sections"));
-					ParameterSection->Modify();
-					UControlRig* ControlRig = ParameterSection->GetControlRig();
-					FMovieSceneSequenceTransform RootToLocalTransform = SequencerPtr->GetFocusedMovieSceneSequenceTransformUnwarped();
-
-					FFrameNumber StartFrame = InSettings.StartFrame;
-					FFrameNumber EndFrame = InSettings.EndFrame;
-					TRange<FFrameNumber> Range(StartFrame, EndFrame);
-					const FFrameRate& FrameRate = SequencerPtr->GetFocusedDisplayRate();
-					const FFrameRate& TickResolution = SequencerPtr->GetFocusedTickResolution();
-
-					//frames and (optional) tangents
-					TArray<TPair<FFrameNumber, TArray<FMovieSceneTangentData>>> StoredTangents; //store tangents so we can reset them
-					TArray<FFrameNumber> Frames;
-					FFrameNumber FrameRateInFrameNumber = TickResolution.AsFrameNumber(FrameRate.AsInterval());
-					FrameRateInFrameNumber.Value *= InSettings.FrameIncrement;
-					for (FFrameNumber& Frame = StartFrame; Frame <= EndFrame; Frame += FrameRateInFrameNumber)
-					{
-						Frames.Add(Frame);
-					}
-
-					//Store transforms
-					TArray<TPair<FName, TArray<FEulerTransform>>> ControlLocalTransforms;
-					TArray<FRigControlElement*> Controls;
-					ControlRig->GetControlsInOrder(Controls);
-
-					for (FRigControlElement* ControlElement : Controls)
-					{
-						if (!ControlRig->GetHierarchy()->IsAnimatable(ControlElement))
-						{
-							continue;
-						}
-						TPair<FName, TArray<FEulerTransform>> NameTransforms;
-						NameTransforms.Key = ControlElement->GetFName();
-						NameTransforms.Value.SetNum(Frames.Num());
-						ControlLocalTransforms.Add(NameTransforms);
-					}
-
-					FMovieSceneInverseSequenceTransform LocalToRootTransform = RootToLocalTransform.Inverse();
-
-					//get all of the local 
-					int32 Index = 0;
-					for (Index = 0; Index < Frames.Num(); ++Index)
-					{
-						const FFrameNumber& FrameNumber = Frames[Index];
-						FFrameTime GlobalTime = LocalToRootTransform.TryTransformTime(FrameNumber).Get(FrameNumber);
-
-						FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), SequencerPtr->GetPlaybackStatus()).SetHasJumped(true);
-
-						SequencerPtr->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
-						ControlRig->Evaluate_AnyThread();
-						for (TPair<FName, TArray<FEulerTransform>>& TrailControlTransform : ControlLocalTransforms)
-						{
-							FEulerTransform EulerTransform(ControlRig->GetControlLocalTransform(TrailControlTransform.Key));
-							FRigElementKey ControlKey(TrailControlTransform.Key, ERigElementType::Control);
-							EulerTransform.Rotation = ControlRig->GetHierarchy()->GetControlPreferredRotator(ControlKey);
-							TrailControlTransform.Value[Index] = EulerTransform;
-						}
-					}
-					//delete other sections
-					OwnerTrack->Modify();
-					for (Index = Sections.Num() - 1; Index >= 0; --Index)
-					{
-						if (Sections[Index] != ParameterSection)
-						{
-							OwnerTrack->RemoveSectionAt(Index);
-						}
-					}
-
-					//remove all keys, except Space Channels, from the Section.
-					ParameterSection->RemoveAllKeys(false /*bIncludedSpaceKeys*/);
-
-					FRigControlModifiedContext Context;
-					Context.SetKey = EControlRigSetKey::Always;
-
-					FScopedSlowTask Feedback(Frames.Num(), LOCTEXT("CollapsingSections", "Collapsing Sections"));
-					Feedback.MakeDialog(true);
-
-					const EMovieSceneKeyInterpolation InterpMode = SequencerPtr->GetSequencerSettings()->GetKeyInterpolation();
-					Index = 0;
-					for (Index = 0; Index < Frames.Num(); ++Index)
-					{
-						Feedback.EnterProgressFrame(1, LOCTEXT("CollapsingSections", "Collapsing Sections"));
-						const FFrameNumber& FrameNumber = Frames[Index];
-						Context.LocalTime = TickResolution.AsSeconds(FFrameTime(FrameNumber));
-						//need to do the twice hack since controls aren't really in order
-						for (int32 TwiceHack = 0; TwiceHack < 2; ++TwiceHack)
-						{
-							for (TPair<FName, TArray<FEulerTransform>>& TrailControlTransform : ControlLocalTransforms)
-							{
-								FRigElementKey ControlKey(TrailControlTransform.Key, ERigElementType::Control);
-								ControlRig->GetHierarchy()->SetControlPreferredRotator(ControlKey, TrailControlTransform.Value[Index].Rotation);
-								FTransform Transform(TrailControlTransform.Value[Index].ToFTransform());
-								ControlRig->SetControlLocalTransform(TrailControlTransform.Key, Transform, false, Context, false /*undo*/, true/* bFixEulerFlips*/);
-								ControlRig->GetHierarchy()->SetControlPreferredRotator(ControlKey, TrailControlTransform.Value[Index].Rotation);
-
-							}
-						}
-						ControlRig->Evaluate_AnyThread();
-						ParameterSection->RecordControlRigKey(FrameNumber, true, InterpMode);
-
-						if (Feedback.ShouldCancel())
-						{
-							Transaction.Cancel();
-							SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
-							return false;
-						}
-					}
-					if (InSettings.bReduceKeys)
-					{
-						FKeyDataOptimizationParams Params;
-						Params.bAutoSetInterpolation = true;
-						Params.Tolerance = InSettings.Tolerance;
-						FMovieSceneChannelProxy& ChannelProxy = ParameterSection->GetChannelProxy();
-						TArrayView<FMovieSceneFloatChannel*> FloatChannels = ChannelProxy.GetChannels<FMovieSceneFloatChannel>();
-
-						for (FMovieSceneFloatChannel* Channel : FloatChannels)
-						{
-							Channel->Optimize(Params); //should also auto tangent
-						}
-					}
-					//reset everything back
-					SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
-					return true;
-				}
-				else
-				{
-					UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections:: First section is not additive");
-					return false;
+					LowerSection->SetControlNameMask(ControlName, true, false /*bReconstructChannelProxy*/);
+					bMaskChanged = true;
 				}
 			}
-			else
+			if (bMaskChanged)
 			{
-				UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections:: No Control Rig section");
-				return false;
+				LowerSection->CacheChannelProxy();
+			}
+			if (TopSection->GetBlendType().Get() == EMovieSceneBlendType::Override &&
+				LowerSection->GetBlendType().Get() == EMovieSceneBlendType::Additive)
+			{
+				LowerSection->SetBlendType(EMovieSceneBlendType::Override);
 			}
 		}
-		UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections:: Sequencer or track is invalid");
+		OwnerTrack->RemoveSection(*TopSection);
 	}
-	return false;
+	for (UMovieSceneSection* Section : RowMutedSections)
+	{
+		Section->SetIsActive(true);
+	}
+
+	if (InSettings.bReduceKeys)
+	{
+		FKeyDataOptimizationParams Params;
+		Params.bAutoSetInterpolation = true;
+		Params.Tolerance = InSettings.Tolerance;
+		FMovieSceneChannelProxy& ChannelProxy = BaseSection->GetChannelProxy();
+		TArrayView<FMovieSceneFloatChannel*> FloatChannels = ChannelProxy.GetChannels<FMovieSceneFloatChannel>();
+
+		for (FMovieSceneFloatChannel* Channel : FloatChannels)
+		{
+			Channel->Optimize(Params); //should also auto tangent
+		}
+	}
+	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+	return true;
 }
 
 void FControlRigParameterSection::CollapseAllLayers()

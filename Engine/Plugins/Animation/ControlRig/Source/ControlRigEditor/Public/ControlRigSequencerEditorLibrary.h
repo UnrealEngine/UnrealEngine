@@ -1511,6 +1511,14 @@ public:
 	static UE_API int32 AddAnimLayerFromSelection();
 
 	/**
+	* Create anim layers from the rows of the tracks selected in Sequencer, same-named rows share a layer
+	* @param bAddToExistingLayers If a layer with the same name exists, add to it if true, otherwise create a new layer with a number added to the name
+	* @return Returns true if anim layers were created, errors are logged
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Animation Layers")
+	static UE_API bool CreateAnimLayersFromSelectedTracks(bool bAddToExistingLayers = false);
+
+	/**
 	* Move Anim Layer to new index, this will also change evaluation order
 	* @param OldIndex The old index where the anim layer exists, can not be zero, can not move the base layer
 	* @param NewIndex The new where the anim layer exists, can not be zero, can not move into the base layer.

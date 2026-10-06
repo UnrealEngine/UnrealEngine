@@ -548,6 +548,7 @@ private:
 	void SetPassthroughKey();
 	void DeleteAnimLayer();
 	void Rename();
+	void CreateAnimLayersFromSelectedTracks();
 
 	mutable bool bWaitingToUpdateSourceList = false;
 
@@ -1663,15 +1664,24 @@ void FAnimLayerSourcesView::Rename()
 	}
 }
 
+void FAnimLayerSourcesView::CreateAnimLayersFromSelectedTracks()
+{
+	TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset();
+	if (UAnimLayers::CreateAnimLayersFromSelectedTracks(SequencerPtr.Get()) && Controller)
+	{
+		Controller->RefreshSourceData(true);
+	}
+}
+
 TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 {
 	if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
 	{
+		const bool bShouldCloseWindowAfterMenuSelection = true;
+		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
+
 		if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 		{
-			const bool bShouldCloseWindowAfterMenuSelection = true;
-			FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
-
 			TArray<FAnimLayerSourceUIEntryPtr> Selected;
 			SourcesListView->GetSelectedItems(Selected);
 			int32 BaseLayerIndex = Algo::IndexOfByPredicate(Selected, [AnimLayers](const FAnimLayerSourceUIEntryPtr& Key)
@@ -1696,8 +1706,6 @@ TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
 				}
 				MenuBuilder.EndSection();
-				return MenuBuilder.MakeWidget();
-
 			}
 			else if (Selected.Num() > 0)
 			{
@@ -1776,10 +1784,19 @@ TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 				}
 
 				MenuBuilder.EndSection();
-
-				return MenuBuilder.MakeWidget();
 			}
 		}
+
+		MenuBuilder.BeginSection("AnimLayerContextMenuTracks", LOCTEXT("AnimLayerContextMenuTracks", "Tracks"));
+		{
+			FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::CreateAnimLayersFromSelectedTracks));
+			const FText Label = LOCTEXT("CreateAnimLayersFromSelectedTracks", "Create Layers From Selected Tracks");
+			const FText ToolTipText = LOCTEXT("CreateAnimLayersFromSelectedTracksTooltip", "Create anim layers from the track rows of the tracks selected in Sequencer. The first Absolute section goes into the Base Layer and rows with the same name share a layer");
+			MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
+		}
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
 	}
 	return nullptr;
 }

@@ -362,6 +362,11 @@ public:
 	//the items are duplicated into a new Override layer and only their keys are removed from the Base Layer.
 	int32 ExtractSelectedObjects(ISequencer* InSequencer, int32 Index);
 	int32 AddAnimLayerFromSelection(ISequencer* InSequencer);
+
+	//Create anim layers from the rows of the selected tracks; first Absolute section goes to the Base Layer and same-named rows share a layer.
+	//If bAddToExistingLayers is unset, shows dialogs for errors and name conflicts; if set, uses it for conflicts and logs errors instead.
+	static bool CreateAnimLayersFromSelectedTracks(ISequencer* InSequencer, TOptional<bool> bAddToExistingLayers = TOptional<bool>());
+
 	void GetAnimLayerStates(TArray<FAnimLayerState>& OutStates);
 	bool MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const TArray<int32>& Indices, const FMergeAnimLayerSettings* InSettings);
 	bool SetPassthroughKey(ISequencer* InSequencer, int32 Index);
@@ -409,6 +414,13 @@ public:
 
 	static void SetUpSectionDefaults(ISequencer* SequencerPtr, UAnimLayer* Layer, UMovieSceneTrack* InTrack, UMovieSceneSection* InSection, FMovieSceneFloatChannel* FloatChannel);
 	static void SetUpControlRigSection(UMovieSceneControlRigParameterSection* InSection, TArray<FName>& ControlNames);
+
+	/**
+	 * Merge the per-control values of Section into BaseSection over Range, respecting control and transform masks.
+	 * @param Increment Frame step to bake every N frames; nullptr merges on keys only.
+	 */
+	static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseSection, UMovieSceneControlRigParameterSection* Section,
+		const TRange<FFrameNumber>& Range, const int32* Increment);
 };
 
 /** A scope in which selection can occur in anim layers. Raises OnSelectionChanged when destructed. */
