@@ -27,6 +27,12 @@ const IPCGGraphExecutionState& UPCGComponentLite::GetExecutionState() const
 	return ExecutionState;
 }
 
+bool UPCGComponentLite::IsPartitioned() const
+{
+	const UPCGGraph* Graph = GetGraph();
+	return Graph && Graph->IsHierarchicalGenerationEnabled() && CanPartition();
+}
+
 bool UPCGComponentLite::IsGenerationSupported() const
 {
 #if WITH_EDITOR
@@ -45,13 +51,6 @@ FPCGTaskId UPCGComponentLite::RequestGeneration(const IPCGGraphExecutionState::F
 		return InvalidPCGTaskId;
 	}
 
-	const UPCGGraph* Graph = GetGraph();
-	if (Graph && Graph->IsHierarchicalGenerationEnabled())
-	{
-		UE_LOGF(LogPCG, Warning, "[%ls] Graph '%ls' uses hierarchical generation, which requires partitioned execution. A Lite PCG component does not support partitioned execution yet: generation refused.", *ExecutionState.GetDebugName(), *Graph->GetName());
-		return InvalidPCGTaskId;
-	}
-
 	return Super::RequestGeneration(InGenerateParams);
 }
 
@@ -59,7 +58,7 @@ void UPCGComponentLite::ExecutePreGraph(FPCGContext* InContext)
 {
 	Super::ExecutePreGraph(InContext);
 
-	// Elements query these from worker threads; prime the per-execution cache while on the game thread.
-	GetExecutionState().GetLocalSpaceBounds();
+	// Elements query the self data from worker threads; prime the per-execution cache while on the game thread.
 	GetExecutionState().GetSelfData();
+	GetOriginalSelfData();
 }

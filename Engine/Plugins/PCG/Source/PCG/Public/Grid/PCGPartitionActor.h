@@ -14,10 +14,11 @@
 namespace EEndPlayReason { enum Type : int; }
 
 class UPCGComponent;
+class UPCGComponentBase;
 class UPCGSubsystem;
 class UBoxComponent;
 
-/** 
+/**
 * The APCGPartitionActor actor is used to store grid cell data
 * and its size will be a multiple of the grid size.
 */
@@ -86,18 +87,19 @@ public:
 	/** Unregister with the PCG Subsystem. */
 	UE_API void UnregisterPCG();
 
-	UE_API void AddGraphInstance(UPCGComponent* OriginalComponent);
-	UE_API void RemapGraphInstance(const UPCGComponent* OldOriginalComponent, UPCGComponent* NewOriginalComponent);
-	UE_API bool RemoveGraphInstance(UPCGComponent* OriginalComponent);
+	/** Hosts a local component for the original on this cell, of the class the original designates; synchronizes the existing one otherwise. */
+	UE_API void AddGraphInstance(UPCGComponentBase* OriginalComponent);
+	UE_API void RemapGraphInstance(const UPCGComponentBase* OldOriginalComponent, UPCGComponentBase* NewOriginalComponent);
+	UE_API bool RemoveGraphInstance(UPCGComponentBase* OriginalComponent);
 
 	// Repoint the local-component mappings when a local component is reinstanced (e.g. OnObjectsReplaced).
-	UE_API void RemapLocalComponent(UPCGComponent* OldLocalComponent, UPCGComponent* NewLocalComponent);
+	UE_API void RemapLocalComponent(UPCGComponentBase* OldLocalComponent, UPCGComponentBase* NewLocalComponent);
 
 	UE_DEPRECATED(5.6, "This function will be removed")
 	UE_API void CleanupDeadGraphInstances(bool bRemoveNonNullOnly = false);
 
 	// When a local component is destroyed. It calls this function. We make sure we don't keep mappings that are dead.
-	UE_API void RemoveLocalComponent(UPCGComponent* LocalComponent);
+	UE_API void RemoveLocalComponent(UPCGComponentBase* LocalComponent);
 
 	/** To be called after the creation of a new actor to set the grid guid and size. */
 	UE_DEPRECATED(5.5, "Use FPCGGridDescriptor version")
@@ -111,30 +113,49 @@ public:
 	/** Whether there are any local PCGCompnents on this actor. */
 	UE_API bool HasLocalPCGComponents() const;
 
-	/** Return an array of all the PCGComponents on this actor */
+	/** All the local components hosted by this actor. */
+	UE_API TSet<TObjectPtr<UPCGComponentBase>> GetAllLocalComponentBases() const;
+
+	/** All the original components with a local component on this actor. */
+	UE_API TSet<TObjectPtr<UPCGComponentBase>> GetAllOriginalComponentBases() const;
+
+	UE_DEPRECATED(6.0, "Use GetAllLocalComponentBases instead; this only returns the legacy UPCGComponent locals.")
 	UE_API TSet<TObjectPtr<UPCGComponent>> GetAllLocalPCGComponents() const;
 
-	/** Return a set of all the PCGComponents linked to this actor */
+	UE_DEPRECATED(6.0, "Use GetAllOriginalComponentBases instead; this only returns the legacy UPCGComponent originals.")
 	UE_API TSet<TObjectPtr<UPCGComponent>> GetAllOriginalPCGComponents() const;
 
 	/** Return true if this PA has any graph instances. */
-	bool HasGraphInstances() const { return LocalToOriginal.Num() > 0; }
+	bool HasGraphInstances() const
+	{
+		return !LocalToOriginalBase.IsEmpty();
+	}
 
 	/** Returns whether no graph instances or saved preview components remain on this partition. */
 	bool IsEmpty() const
 	{
-		return OriginalToLocal.IsEmpty() && LocalToOriginal.IsEmpty() && LoadedPreviewComponents.IsEmpty();
+		return OriginalToLocal.IsEmpty() && LocalToOriginalBase.IsEmpty() && LoadedPreviewComponents.IsEmpty();
 	}
 
 	/** Changes transient state for the local component matching the given original component. Returns true if PA becomes empty */
-	UE_API bool ChangeTransientState(UPCGComponent* OriginalComponent, EPCGEditorDirtyMode EditingMode);
+	UE_API bool ChangeTransientState(UPCGComponentBase* OriginalComponent, EPCGEditorDirtyMode EditingMode);
 
 	// TODO: Make this in-editor only; during runtime, we should keep a map of component to bounds/volume only
 	// and preferably precompute the intersection, so this would make it easier/possible to not have the original actor in game version.
+	/** The local component hosting the original's generation on this cell, whatever its class. */
 	UFUNCTION(BlueprintCallable, Category = "PCG|PartitionActor")
+	UE_API UPCGComponentBase* GetLocalComponentBase(const UPCGComponentBase* OriginalComponent) const;
+
+	/** The original of a local component hosted by this actor. */
+	UFUNCTION(BlueprintCallable, Category = "PCG|PartitionActor")
+	UE_API UPCGComponentBase* GetOriginalComponentBase(const UPCGComponentBase* LocalComponent) const;
+
+	UE_DEPRECATED(6.0, "Use GetLocalComponentBase instead.")
+	UFUNCTION(BlueprintCallable, Category = "PCG|PartitionActor", meta = (DeprecatedFunction, DeprecationMessage = "Use Get Local Component Base instead."))
 	UE_API UPCGComponent* GetLocalComponent(const UPCGComponent* OriginalComponent) const;
 
-	UFUNCTION(BlueprintCallable, Category = "PCG|PartitionActor")
+	UE_DEPRECATED(6.0, "Use GetOriginalComponentBase instead.")
+	UFUNCTION(BlueprintCallable, Category = "PCG|PartitionActor", meta = (DeprecatedFunction, DeprecationMessage = "Use Get Original Component Base instead."))
 	UE_API UPCGComponent* GetOriginalComponent(const UPCGComponent* LocalComponent) const;
 
 	UE_DEPRECATED(5.5, "PCGGuid is deprecated")
@@ -142,14 +163,14 @@ public:
 	FGuid PCGGuid;
 
 private:
-	/** 
+	/**
 	 * Cleanup graph instances if Original or Local components are invalid. *
-	 * 
+	 *
 	 * @param bCleanupTest					If true, we only test that there are some components to cleanup.
 	 * @param OutRemovedLocalComponents		Returns the local components to cleanup if non-null and bCleanupTest is true.
 	 * @return True if there are some components to cleanup (when bCleanupTest is true) or if actual cleanup happened (when bCleanupTest is false)
 	 */
-	UE_API bool CleanupDeadGraphInstancesInternal(bool bCleanupTest = false, TArray<UPCGComponent*>* OutRemovedLocalComponents = nullptr);
+	UE_API bool CleanupDeadGraphInstancesInternal(bool bCleanupTest = false, TArray<UPCGComponentBase*>* OutRemovedLocalComponents = nullptr);
 
 	UE_API UPCGSubsystem* GetSubsystem() const;
 
@@ -163,17 +184,20 @@ private:
 #endif // WITH_EDITOR
 
 	UE_API void RebuildOriginalToLocal();
-	UE_API UPCGComponent* GetLocalComponent(const UPCGComponent* OriginalComponent, bool bRebuildMappingOnNullEntries) const;
+	UE_API UPCGComponentBase* GetLocalComponentBase(const UPCGComponentBase* OriginalComponent, bool bRebuildMappingOnNullEntries) const;
 
-	// Note: this map is not a property and not serialized since we will rebuild it from the LocalToOriginal
-	mutable TMap<TObjectKey<UPCGComponent>, TObjectPtr<UPCGComponent>> OriginalToLocal;
+	UE_API void RemoveNullRecords();
 
+	// Note: this map is not a property and not serialized since we will rebuild it from the local-to-original records
+	mutable TMap<TObjectKey<UPCGComponentBase>, TObjectPtr<UPCGComponentBase>> OriginalToLocal;
+
+	/** Local-to-original records for every component class hosted by this actor. */
 	UPROPERTY(NonTransactional)
-	TMap<TObjectPtr<UPCGComponent>, TSoftObjectPtr<UPCGComponent>> LocalToOriginal;
+	TMap<TObjectPtr<UPCGComponentBase>, TSoftObjectPtr<UPCGComponentBase>> LocalToOriginalBase;
 
 	// PCG components that are cleared when in preview-on-load mode are kept aside and put back when serializing to prevent changes
 	UPROPERTY(Transient)
-	TMap<TObjectPtr<UPCGComponent>, TSoftObjectPtr<UPCGComponent>> LoadedPreviewComponents;
+	TMap<TObjectPtr<UPCGComponentBase>, TSoftObjectPtr<UPCGComponentBase>> LoadedPreviewComponents;
 
 	UPROPERTY(VisibleAnywhere, Category = WorldPartition)
 	uint32 PCGGridSize;
@@ -188,6 +212,11 @@ private:
 	uint32 RuntimeGridDescriptorHash = 0;
 
 #if WITH_EDITORONLY_DATA
+	/** Loaded from older assets and migrated to LocalToOriginalBase in PostLoad. */
+	UE_DEPRECATED(6.0, "Use LocalToOriginalBase instead")
+	UPROPERTY(NonTransactional)
+	TMap<TObjectPtr<UPCGComponent>, TSoftObjectPtr<UPCGComponent>> LocalToOriginal_DEPRECATED;
+	
 	/** Box component to draw the Partition actor bounds in the Editor viewport */
 	UPROPERTY(Transient)
 	TObjectPtr<UBoxComponent> BoundsComponent;
@@ -210,7 +239,7 @@ private:
 	bool bWasPostCreatedLoaded = false;
 
 public:
-	/** 
+	/**
 	 * Gets the name this partition actor should have.
 	 * This does not respect traditional PA name contents like GridGuid, ShouldIncludeGridSizeInName, or ContextHash.
 	 */

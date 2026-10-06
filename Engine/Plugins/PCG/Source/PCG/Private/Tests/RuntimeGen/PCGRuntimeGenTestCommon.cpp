@@ -207,9 +207,12 @@ TArray<UPCGComponent*> FRuntimeGenTestWorld::GetLocalComponents() const
 	TArray<UPCGComponent*> Result;
 	for (TActorIterator<APCGPartitionActor> It(World.Get()); It; ++It)
 	{
-		if (UPCGComponent* LocalComponent = It->GetLocalComponent(Component.Get()))
+		if (UPCGComponentBase* LocalComponentBase = It->GetLocalComponentBase(Component.Get()))
 		{
-			Result.Add(LocalComponent);
+			if (UPCGComponent* LocalComponent = Cast<UPCGComponent>(LocalComponentBase))
+			{
+				Result.Add(LocalComponent);
+			}
 		}
 	}
 	return Result;

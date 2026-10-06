@@ -147,6 +147,10 @@ public:
 #endif
 
 protected:
+	/** The fixture executes without a world subsystem or partition actors. */
+	virtual FPCGTaskId ScheduleGenerationTasks(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies) override;
+	virtual FPCGTaskId ScheduleCleanupTasks(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies) override;
+
 	virtual FPCGElementPtr CreateInputElement() const override
 	{
 		return InputElementOverride ? InputElementOverride : Super::CreateInputElement();

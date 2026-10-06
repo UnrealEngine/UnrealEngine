@@ -1197,9 +1197,9 @@ TArray<FName> FPCGSpawnActorElement::GetNewActorTags(FPCGContext* Context, AActo
 		if (APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(TargetActor))
 		{
 			// @todo_pcg review for execution source
-			if (UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get()))
+			if (const UPCGComponentBase* SourceComponent = Cast<UPCGComponentBase>(Context->ExecutionSource.Get()))
 			{
-				if (UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(SourceComponent))
+				if (const UPCGComponentBase* OriginalComponent = PartitionActor->GetOriginalComponentBase(SourceComponent))
 				{
 					check(OriginalComponent->GetOwner());
 					NewActorTags = OriginalComponent->GetOwner()->Tags;

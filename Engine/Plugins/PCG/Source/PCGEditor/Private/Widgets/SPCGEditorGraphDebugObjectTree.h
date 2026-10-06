@@ -256,6 +256,8 @@ private:
 
 class SPCGEditorGraphDebugObjectTree : public SCompoundWidget
 {
+	friend class FPCGPartitionDebugSelectionTest;
+
 public:
 	SLATE_BEGIN_ARGS(SPCGEditorGraphDebugObjectTree) {}
 	SLATE_END_ARGS()

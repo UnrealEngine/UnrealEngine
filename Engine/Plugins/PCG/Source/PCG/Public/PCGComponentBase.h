@@ -10,6 +10,7 @@
 #include "ChangeTracking/PCGChangeTracker.h"
 #include "Elements/PCGActorSelector.h"
 #include "Graph/PCGSourceDataContainer.h"
+#include "Grid/PCGGridDescriptor.h"
 #include "Utils/PCGExtraCapture.h"
 
 #include "ComponentInstanceDataCache.h"
@@ -17,12 +18,14 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Templates/SubclassOf.h"
 #include "UObject/ObjectKey.h"
 
 #include "PCGComponentBase.generated.h"
 
 namespace EEndPlayReason { enum Type : int; }
 
+class APCGPartitionActor;
 class FObjectInitializer;
 class UPCGGraph;
 class UPCGGraphInstance;
@@ -158,6 +161,67 @@ public:
 	/** Whether a source about to read this component's retained output should schedule its generation first. By default missing content is intentionally absent. */
 	virtual bool ShouldGenerateForDependentSource() const { return false; }
 
+	// Partitioned execution: an original component dispatches its generation to local components hosted by partition actors, one per grid cell.
+
+	/** Whether this component dispatches its generation to local components. Leaves decide the policy; a component on a partition actor never is. */
+	virtual bool IsPartitioned() const { return false; }
+
+	/** Whether this component could be partitioned at all: components hosted by a partition actor cannot. */
+	PCG_API bool CanPartition() const;
+
+	/** Whether the partition policy no longer matches the path, partitioned or not, this component is registered on; a graph owning the policy can change it. */
+	PCG_API bool HasPartitionStateChanged() const;
+
+	/**
+	 * Moves this component to the path its partition policy now requires, the way a change of the partition flag does on the legacy component:
+	 * the content generated on this component is released, the re-registration creates or removes the local components, and what was
+	 * generated regenerates. Independent of the refresh, as the flag change is.
+	 */
+	PCG_API void ApplyPartitionStateChange();
+
+	/** Whether this component is the local component of a partition actor. */
+	UFUNCTION()
+	bool IsLocalComponent() const { return bIsComponentLocal; }
+
+	/** Called by the partition actor hosting this component. */
+	void MarkAsLocalComponent() { bIsComponentLocal = true; }
+
+	/** The original component of a local component; this component otherwise. */
+	PCG_API UPCGComponentBase* GetOriginalComponentBase() const;
+
+	/** Self data of the original component, cached for the duration of this component's execution; the own self data when not local. */
+	PCG_API UPCGData* GetOriginalSelfData() const;
+
+	/** Visits the local components this component dispatches to; none unless partitioned. */
+	PCG_API void ForEachLocalComponent(TFunctionRef<void(UPCGComponentBase*)> InFunc);
+
+	/**
+	 * Copies the state a local component shares with its original and dirties changed content. Leaf policy is copied before assigning the
+	 * graph, whose notifications can synchronously request a refresh; leaf finalization runs after the parameter overrides are copied.
+	 */
+	PCG_API void SynchronizeFromOriginal(const UPCGComponentBase* InOriginalComponent);
+
+	uint32 GetGenerationGridSize() const { return GenerationGridSize; }
+	void SetGenerationGridSize(uint32 InGenerationGridSize) { GenerationGridSize = InGenerationGridSize; }
+
+	/** Whether the graph partitions on a 2D grid. */
+	PCG_API bool Use2DGrid() const;
+
+	/** Grid descriptor of the partition actors this component maps to for the given grid size. A local component serves its partition actor's. */
+	PCG_API FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const;
+
+	/** Store data with a resource key that identifies the pin, for the edges crossing execution grids. */
+	PCG_API void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData);
+
+	/** Lookup data using a resource key that identifies the pin. */
+	PCG_API const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey);
+
+	/** Clear any data stored for any pins. */
+	PCG_API void ClearPerPinGeneratedOutput();
+	
+	/** To be overridden on the child class for World-space grid translation for aligning partitioned generation with other grids, such as landscape components.*/
+	PCG_API virtual FVector GetGridCellOffset() const;
+
 	/**
 	 * Moves the generated resources that meet the params to the target actor, spawned from the template class when the params name none,
 	 * clearing their link to this component. Returns the actor that received the resources, null when nothing moved.
@@ -200,7 +264,7 @@ public:
 
 	bool IsRefreshInProgress() const { return CurrentRefreshTask != InvalidPCGTaskId; }
 
-	/** Marks the generated content stale. Leaves invalidate their own caches and forward to their local sources. */
+	/** Marks the generated content stale, invalidates leaf caches, then optionally forwards to local sources. */
 	PCG_API virtual void DirtyGenerated(EPCGComponentDirtyFlag DirtyFlag = EPCGComponentDirtyFlag::None, bool bDispatchToLocalSources = true);
 
 	/** Marks the current generation as executing rather than scheduled: a refresh then has to cancel it. */
@@ -290,13 +354,26 @@ protected:
 	PCG_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 	//~End UActorComponent interface
 
-	/** Runs after resource teardown and before subsystem unregister, including when teardown is skipped. */
-	virtual void OnComponentDestroyedBeforeUnregister()
+	/** Runs after resource teardown and before subsystem unregister. The base removes the local component's original relationship. */
+	PCG_API virtual void OnComponentDestroyedBeforeUnregister();
+
+	/**
+	 * Copies leaf policy before graph assignment can notify observers. Returns whether the generated content changed and widens
+	 * InOutDirtyFlag accordingly. Graph-dependent leaf state belongs in FinalizeSynchronizationFromOriginal.
+	 */
+	virtual bool SynchronizeLeafStateFromOriginal(const UPCGComponentBase* InOriginalComponent, EPCGComponentDirtyFlag& InOutDirtyFlag) { return false; }
+
+	/** Finalizes graph-dependent leaf state after graph and parameter synchronization. Returns whether the generated content changed. */
+	virtual bool FinalizeSynchronizationFromOriginal(const UPCGComponentBase* InOriginalComponent)
 	{
+		return false;
 	}
 
-	/** Visits the local components this component dispatches to. Only a partitioned legacy component has any. */
-	virtual void ForEachLocalComponent(TFunctionRef<void(UPCGComponentBase*)> InFunc) {}
+	/** Hash a game world matches partition actors with, in place of the data layer and HLOD assignments the editor compares. */
+	virtual uint32 GetRuntimeGridDescriptorHash() const { return 0; }
+
+	/** Builds the grid descriptor; bIgnoreRuntimeHash describes the editor assignments even in a game world, to compute the hash they serialize to. */
+	PCG_API FPCGGridDescriptor MakeGridDescriptor(uint32 InGridSize, bool bIgnoreRuntimeHash) const;
 
 	/** Called once Clear PCG Link is done, with the actor that received the resources. */
 	virtual void OnPCGLinkCleared(AActor* InNewActor) {}
@@ -322,8 +399,16 @@ protected:
 	/** Editing mode to run with after a load. The serialized one unless a leaf policy forces another. */
 	virtual EPCGEditorDirtyMode ResolveEditingModeOnLoad() const { return SerializedEditingMode; }
 
-	/** Leaf reaction once the generated content took the new editing mode. The default dirties the package when the content changed. */
+	/**
+	 * Leaf reaction once the generated content took the new editing mode. The default dirties the package when the content changed and makes a
+	 * preview local component transient, so that its partition actor does not save it. Local propagation follows this callback's return.
+	 */
 	PCG_API virtual void OnTransientStateChanged(EPCGEditorDirtyMode NewEditingMode, bool bGeneratedContentChanged);
+
+	/** Invalidates leaf caches after this component is marked dirty and before any local component is notified. */
+	virtual void InvalidateCachedData(EPCGComponentDirtyFlag DirtyFlag)
+	{
+	}
 
 	/** Warns when the graph reads input-node pins that the default input element leaves empty. */
 	PCG_API void LogImplicitInputUsage() const;
@@ -357,6 +442,14 @@ protected:
 
 	/** Schedules OnRefresh on the executor. */
 	PCG_API FPCGTaskId ScheduleRefreshTask(bool bForceRefresh);
+
+	/**
+	 * Bounds the tracking treats as changed by the generation that just completed: this component's total bounds, which a local also adds to
+	 * its original's. Unset when the whole bounds have to be used.
+	 */
+	PCG_API TOptional<FBox> UpdateLocalChangedBounds();
+
+	PCG_API void ResetLocalChangedBounds();
 #endif
 
 	/** Reacts to a change of the assigned graph: in editor, updates the tracking, dirties and refreshes (or cleans up when the graph is gone). */
@@ -417,8 +510,8 @@ protected:
 	/** Records the task returned by ScheduleCleanupTasks when there is something to clean up. */
 	PCG_API FPCGTaskId ScheduleCleanup(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies);
 
-	/** Cancels generation immediately and releases the resources without scheduling anything. */
-	PCG_API void CleanupImmediate(bool bReleaseManagedResources);
+	/** Cancels generation immediately and releases the resources without scheduling anything, forwarding to the local components when asked. */
+	PCG_API void CleanupImmediate(bool bReleaseManagedResources, bool bCleanupLocalSources = false);
 
 	/** Schedules this component's graph. Returns InvalidTask when nothing was scheduled. */
 	PCG_API FPCGTaskId CreateGenerateTask(const TArray<FPCGTaskId>& InDependencies);
@@ -454,12 +547,12 @@ protected:
 	PCG_API virtual FPCGTaskId RequestGeneration(const IPCGGraphExecutionState::FGenerateParams& InGenerateParams);
 	PCG_API virtual FPCGTaskId RequestCleanup(const IPCGGraphExecutionState::FCleanupParams& InCleanupParams);
 
-	/** Schedules the tasks of an accepted request. The defaults execute this component alone; dispatching to local sources is a leaf policy. */
+	/** Schedules accepted requests through the subsystem, which includes local components when partitioned. */
 	PCG_API virtual FPCGTaskId ScheduleGenerationTasks(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies);
 	PCG_API virtual FPCGTaskId ScheduleCleanupTasks(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies);
 
-	/** Whether a cleanup must be scheduled even when this component holds nothing, typically to reach its local sources. */
-	virtual bool HasLocalSourcesToCleanup() { return false; }
+	/** Whether a cleanup must be scheduled even when this component holds nothing, to reach the local components it maps to. */
+	PCG_API bool HasLocalSourcesToCleanup() const;
 
 	/** Element feeding the graph's input node. The default provides no input and warns when the graph reads those pins; graph parameters come from the pre-graph task regardless. */
 	PCG_API virtual FPCGElementPtr CreateInputElement() const;
@@ -503,6 +596,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Editing Settings", meta = (NoResetToDefault, DisplayPriority = 300))
 	EPCGEditorDirtyMode SerializedEditingMode = EPCGEditorDirtyMode::Normal;
 
+	/** Grid the component executes on: the partition actor's for a local component, unbounded otherwise. */
+	UPROPERTY(Transient, VisibleAnywhere, Category = Debug, meta = (DisplayPriority=300))
+	uint32 GenerationGridSize = PCGHiGenGrid::UnboundedGridSize();
+
 #if PCG_PROFILING_ENABLED
 	FPCGGraphExecutionInspection ExecutionInspection;
 #endif // PCG_PROFILING_ENABLED
@@ -524,12 +621,30 @@ protected:
 	FPCGTaskId CurrentRefreshTask = InvalidPCGTaskId;
 
 	bool bWasGeneratedThisSession = false;
+	bool bPendingGenerationGridChange = false;
 #endif // WITH_EDITOR
 
 private:
 	/** Whether procedural ISM components were used/generated in the last execution. */
 	UPROPERTY()
 	bool bProceduralInstancesInUse = false;
+
+	UPROPERTY(VisibleAnywhere, Transient, Category = Debug, meta = (EditCondition = false, EditConditionHides))
+	bool bIsComponentLocal = false;
+
+	/** If any graph edges cross execution grid sizes, data on the edge is stored / retrieved from this map. */
+	UPROPERTY(Transient, NonTransactional, VisibleAnywhere, Category = Debug, meta = (DisplayPriority=700))
+	TMap<FString, FPCGDataCollection> PerPinGeneratedOutput;
+
+	mutable FTransactionallySafeRWLock PerPinGeneratedOutputLock;
+
+#if WITH_EDITORONLY_DATA
+	/** Accumulated bounds of the local generations, so that a partitioned component depending on this one only refreshes what changed. */
+	UPROPERTY(Transient)
+	FBox LocalChangedBounds = FBox(EForceInit::ForceInit);
+
+	mutable PCG::FLock LocalChangedBoundsLock;
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 	FBox LastGeneratedBoundsPriorToUndo = FBox(EForceInit::ForceInit);

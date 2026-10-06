@@ -106,7 +106,7 @@ namespace PCGDataFromActorHelpers
 
 		if (bGetLocalComponents)
 		{
-			auto AddComponent = [&LocalComponents, bGetAllGrids, AllowedGrids](UPCGComponent* LocalComponent)
+			auto AddComponent = [&LocalComponents, bGetAllGrids, AllowedGrids](UPCGComponentBase* LocalComponent)
 			{
 				const EPCGHiGenGrid UnscaledGrid = GetUnscaledGenerationGrid(LocalComponent);
 				if (bGetAllGrids || (AllowedGrids & (int32)UnscaledGrid))
@@ -115,19 +115,18 @@ namespace PCGDataFromActorHelpers
 				}
 			};
 
-			// Collect the local components for each actor PCG component. Only the legacy component supports partitioned execution for now.
+			// Collect the local components for each partitioned actor PCG component.
 			for (UPCGComponentBase* Component : PCGComponents)
 			{
-				UPCGComponent* PartitionedComponent = (Component && Component->GetExecutionState().IsPartitioned()) ? Cast<UPCGComponent>(Component) : nullptr;
-				if (PartitionedComponent)
+				if (Component && Component->GetExecutionState().IsPartitioned())
 				{
 					if (bMustOverlap)
 					{
-						Subsystem->ForAllRegisteredIntersectingLocalComponents(PartitionedComponent, OverlappingBounds, AddComponent);
+						Subsystem->ForAllRegisteredIntersectingLocalComponentBases(Component, OverlappingBounds, AddComponent);
 					}
 					else
 					{
-						Subsystem->ForAllRegisteredLocalComponents(PartitionedComponent, AddComponent);
+						Subsystem->ForAllRegisteredLocalComponentBases(Component, AddComponent);
 					}
 				}
 			}

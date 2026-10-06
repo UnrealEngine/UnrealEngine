@@ -159,14 +159,14 @@ public:
 
 	PCG_API UPCGLandscapeCache* GetLandscapeCache();
 
-	/** Schedule graph(owner->graph) */
-	PCG_API FPCGTaskId ScheduleComponent(UPCGComponent* PCGComponent, uint32 Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies);
+	/** Schedules the component's graph, and the local components a partitioned component maps to. */
+	PCG_API FPCGTaskId ScheduleComponent(UPCGComponentBase* PCGComponent, uint32 Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies);
 
 	UE_DEPRECATED(5.8, "Use the version that takes a uint32 Grid")
-	PCG_API FPCGTaskId ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiGenGrid Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies);
+	PCG_API FPCGTaskId ScheduleComponent(UPCGComponentBase* PCGComponent, EPCGHiGenGrid Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies);
 
-	/** Schedule cleanup(owner->graph). */
-	PCG_API FPCGTaskId ScheduleCleanup(UPCGComponent* PCGComponent, bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies);
+	/** Schedules the component's cleanup, and the local components' a partitioned component maps to. */
+	PCG_API FPCGTaskId ScheduleCleanup(UPCGComponentBase* PCGComponent, bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies);
 
 	using IPCGBaseSubsystem::ScheduleGraph;
 	
@@ -249,6 +249,12 @@ public:
 	/** Unregister a execution source, will be removed from the octree. Can force it, if we have a delayed unregister. Thread safe */
 	PCG_API void UnregisterExecutionSource(IPCGGraphExecutionSource* InExecutionSource, bool bForce = false);
 
+	/** Whether the execution source is registered, on either the partitioned or the non-partitioned path. */
+	PCG_API bool IsExecutionSourceRegistered(const IPCGGraphExecutionSource* InExecutionSource) const;
+
+	/** Whether the execution source is registered on the partitioned path. */
+	PCG_API bool IsPartitionedExecutionSourceRegistered(const IPCGGraphExecutionSource* InExecutionSource) const;
+
 	/** Register a new Partition actor, will be added to a map and will query all intersecting volume to bind to them if asked. Thread safe */
 	PCG_API void RegisterPartitionActor(APCGPartitionActor* InActor);
 
@@ -259,16 +265,22 @@ public:
 	PCG_API TSet<IPCGGraphExecutionSource*> GetAllRegisteredExecutionSources() const;
 
 	/** Call the InFunc function to all local components registered to the original component. Thread safe*/
-	PCG_API void ForAllRegisteredLocalComponents(UPCGComponent* InOriginalComponent, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
+	PCG_API void ForAllRegisteredLocalComponentBases(UPCGComponentBase* InOriginalComponent, const TFunctionRef<void(UPCGComponentBase*)>& InFunc) const;
 
 	/** Call the InFunc function to all local component registered to the original component within some bounds. Thread safe*/
+	PCG_API void ForAllRegisteredIntersectingLocalComponentBases(UPCGComponentBase* InOriginalComponent, const FBoxCenterAndExtent& InBounds, const TFunctionRef<void(UPCGComponentBase*)>& InFunc) const;
+
+	UE_DEPRECATED(6.0, "Use ForAllRegisteredLocalComponentBases with a UPCGComponentBase callback instead.")
+	PCG_API void ForAllRegisteredLocalComponents(UPCGComponent* InOriginalComponent, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
+
+	UE_DEPRECATED(6.0, "Use ForAllRegisteredIntersectingLocalComponentBases with a UPCGComponentBase callback instead.")
 	PCG_API void ForAllRegisteredIntersectingLocalComponents(UPCGComponent* InOriginalComponent, const FBoxCenterAndExtent& InBounds, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
 
 	/** Gather all the Execution sources within some bounds. */
 	PCG_API TArray<IPCGGraphExecutionSource*> GetAllIntersectingExecutionSources(const FBoxCenterAndExtent& InBounds) const;
 
 	/** Traverses the hierarchy associated with the given component and calls InFunc for each overlapping component. */
-	PCG_API void ForAllOverlappingComponentsInHierarchy(UPCGComponent* InComponent, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
+	PCG_API void ForAllOverlappingComponentsInHierarchy(UPCGComponentBase* InComponent, const TFunctionRef<void(UPCGComponentBase*)>& InFunc) const;
 
 	/** Call the InFunc on all partitioned execution source in specified bounds. */
 	PCG_API void ForAllIntersectingPartitionedExecutionSources(const FBoxCenterAndExtent& InBounds, TFunctionRef<void(IPCGGraphExecutionSource*)> InFunc) const;
@@ -311,18 +323,21 @@ public:
 	 * 'InGridSizes' should be sorted in descending order. If 'bCanCreateActor' is true, it will create the partition actor at that cell if necessary.
 	 */
 	PCG_API FPCGTaskId ForAllOverlappingCells(
-		UPCGComponent* InPCGComponent,
+		UPCGComponentBase* InPCGComponent,
 		const FBox& InBounds,
 		const PCGHiGenGrid::FSizeArray& InGridSizes,
 		bool bCanCreateActor,
 		const TArray<FPCGTaskId>& Dependencies,
 		TFunctionRef<FPCGTaskId(APCGPartitionActor*, const FBox&)> InFunc,
 		TFunctionRef<FPCGTaskId(const FPCGGridDescriptor&, const FIntVector&, const FBox&)> InUnloadedFunc = [](const FPCGGridDescriptor&, const FIntVector&, const FBox&) { return InvalidPCGTaskId; }) const;
-		
+
 	/** Immediately cleanup the local components associated with an original component. */
-	PCG_API void CleanupLocalComponentsImmediate(UPCGComponent* InOriginalComponent, bool bRemoveComponents);
+	PCG_API void CleanupLocalComponentsImmediate(UPCGComponentBase* InOriginalComponent, bool bRemoveComponents);
 
 	/** Retrieves a local component using grid descriptor and grid coordinates, returns nullptr if no such component is found. */
+	PCG_API UPCGComponentBase* GetLocalComponentBase(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords, const UPCGComponentBase* InOriginalComponent) const;
+
+	UE_DEPRECATED(6.0, "Use GetLocalComponentBase instead.")
 	PCG_API UPCGComponent* GetLocalComponent(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords, const UPCGComponent* InOriginalComponent) const;
 
 	/** Retrieves a registered partition actor using grid size and grid coordinates, returns nullptr if no such partition actor is found. */
@@ -330,9 +345,9 @@ public:
 
 	/** Creates a new partition actor if one does not already exist with the same grid size, coords, and generation mode. */
 	PCG_API APCGPartitionActor* FindOrCreatePCGPartitionActor(const FPCGGridDescriptor& GridDescriptor, const FIntVector& GridCoords, bool bCanCreateActor = true, bool bHideFromOutliner = false) const;
-	
+
 	/** Retrieves partition actors for this original component */
-	PCG_API TSet<TObjectPtr<APCGPartitionActor>> GetPCGComponentPartitionActorMappings(UPCGComponent* InComponent) const;
+	PCG_API TSet<TObjectPtr<APCGPartitionActor>> GetPCGComponentPartitionActorMappings(const UPCGComponentBase* InComponent) const;
 
 	PCG_API FPCGGenSourceManager* GetGenSourceManager() const;
 
@@ -347,10 +362,10 @@ public:
 	PCG_API FPCGTaskId ScheduleRefresh(UPCGComponentBase* SourceComponent, bool bForceRefresh);
 
 	/** Immediately dirties the partition actors in the given bounds */
-	PCG_API void DirtyGraph(UPCGComponent* Component, const FBox& InBounds, EPCGComponentDirtyFlag DirtyFlag);
+	PCG_API void DirtyGraph(UPCGComponentBase* Component, const FBox& InBounds, EPCGComponentDirtyFlag DirtyFlag);
 
 	/** Loads obsolete grids within the previous generated bounds, removing this component and deleting partitions that become unused. */
-	void CleanupObsoletePartitionActors(UPCGComponent* Component, const FBox& PreviousBounds);
+	void CleanupObsoletePartitionActors(UPCGComponentBase* Component, const FBox& PreviousBounds);
 
 	/** Delete serialized partition actors in the level. If 'bOnlyDeleteUnused' is true, only PAs with no graph instances will be deleted. */
 	PCG_API void DeleteSerializedPartitionActors(bool bOnlyDeleteUnused, bool bOnlyChildren = false);
@@ -362,7 +377,7 @@ public:
 	void UpdateComponentTracking(IPCGGraphExecutionSource* InExecutionSource, bool bShouldDirtyActors, const TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr) { UpdateTracking(InExecutionSource, OptionalChangedKeys); }
 
 	/** Propagates transient state change from an original component to the relevant partition actors */
-	PCG_API void PropagateEditingModeToLocalComponents(UPCGComponent* InOriginalComponent, EPCGEditorDirtyMode EditingMode);
+	PCG_API void PropagateEditingModeToLocalComponents(UPCGComponentBase* InOriginalComponent, EPCGEditorDirtyMode EditingMode);
 
 	/** Move all resources from sub actors to a new actor */
 	PCG_API void ClearPCGLink(IPCGGraphExecutionSource* InExecutionSource, const FBox& InBounds, const FPCGMoveResourceParams& InParams);
@@ -416,8 +431,8 @@ private:
 	void OnPCGGraphGenerated(IPCGGraphExecutionSource* InExecutionSource, TOptional<FBox> OptionalExecutionBounds = {});
 	void OnPCGGraphCleaned(IPCGGraphExecutionSource* InExecutionSource);
 
-	PCG_API void CreatePartitionActorsWithinBounds(UPCGComponent* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes);
-	PCG_API void UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent);
+	PCG_API void CreatePartitionActorsWithinBounds(UPCGComponentBase* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes);
+	PCG_API void UpdateMappingPCGComponentPartitionActor(UPCGComponentBase* InComponent);
 
 	PCG_API void SetChainedDispatchToLocalComponents(bool bInChainedDispatch);
 

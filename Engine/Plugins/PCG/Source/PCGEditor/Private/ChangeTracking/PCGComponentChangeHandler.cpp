@@ -141,9 +141,7 @@ void FPCGComponentChangeHandler::HandleBoundedChange(IPCGGraphExecutionSource* I
 		return;
 	}
 
-	// Dispatching to local components remains a legacy capability until the base supports partitioning.
-	UPCGComponent* PartitionedComponent = Cast<UPCGComponent>(PCGComponent);
-	if (PartitionedComponent && PartitionedComponent->IsPartitioned())
+	if (PCGComponent->IsPartitioned())
 	{
 		// Don't dirty if the component is not tracked, the origin of the change or its owner is the changed actor and we should not refresh.
 				// We can "re-dirty" it because changes can impact different local components, from the same
@@ -155,16 +153,16 @@ void FPCGComponentChangeHandler::HandleBoundedChange(IPCGGraphExecutionSource* I
 		}
 
 		const FBox Overlap = InChangeBounds.Overlap(InExecutionSourceBounds);
-		bool bShouldDirty = PCGComponentChangeHandler::ShouldDirtyGenerated(PartitionedComponent, Change->ChangedObject);
-		bShouldDirty |= Owner->ClearCacheForKeys(Change->MatchedKeys, PartitionedComponent, /*bIntersect=*/true, Change->OriginatingChangeObject);
+		bool bShouldDirty = PCGComponentChangeHandler::ShouldDirtyGenerated(PCGComponent, Change->ChangedObject);
+		bShouldDirty |= Owner->ClearCacheForKeys(Change->MatchedKeys, PCGComponent, /*bIntersect=*/true, Change->OriginatingChangeObject);
 		bool bWasDirtied = false;
 
 		// Since when we clear the cache for a settings, we clear it all, it's only necessary to do it once on the original component, then only dirty the local that intersects.
 		if (bShouldDirty)
 		{
-			Owner->ForAllIntersectingPartitionActors(Overlap, [PartitionedComponent, &bWasDirtied, this](APCGPartitionActor* InPartitionActor) -> void
+			Owner->ForAllIntersectingPartitionActors(Overlap, [PCGComponent, &bWasDirtied, this](APCGPartitionActor* InPartitionActor) -> void
 			{
-				if (UPCGComponent* LocalComponent = InPartitionActor->GetLocalComponent(PartitionedComponent))
+				if (UPCGComponentBase* LocalComponent = InPartitionActor->GetLocalComponentBase(PCGComponent))
 				{
 					bWasDirtied = true;
 					LocalComponent->DirtyGenerated(CurrentChange->DirtyFlag);
@@ -175,8 +173,8 @@ void FPCGComponentChangeHandler::HandleBoundedChange(IPCGGraphExecutionSource* I
 		if (bWasDirtied)
 		{
 			// Don't dispatch
-			PartitionedComponent->DirtyGenerated(CurrentChange->DirtyFlag, /*bDispatchToLocalComponents=*/false);
-			CurrentChange->DirtyComponents.Add(PartitionedComponent);
+			PCGComponent->DirtyGenerated(CurrentChange->DirtyFlag, /*bDispatchToLocalSources=*/false);
+			CurrentChange->DirtyComponents.Add(PCGComponent);
 		}
 	}
 	else

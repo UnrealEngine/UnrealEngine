@@ -311,7 +311,7 @@ bool FPCGPartitionActorEmptyTest::RunTest(const FString&)
 	TestTrue("Partition is empty after removing its last graph instance", Partition->IsEmpty());
 
 	Partition->AddGraphInstance(Fixture.Component.Get());
-	UPCGComponent* Local = Partition->GetLocalComponent(Fixture.Component.Get());
+	UPCGComponentBase* Local = Partition->GetLocalComponentBase(Fixture.Component.Get());
 	TestNotNull("Preview local component", Local);
 
 	if (Local == nullptr)
@@ -573,7 +573,7 @@ bool FPCGSerializedPartitionSharedOffsetCleanupTest::RunTest(const FString&)
 
 					for (APCGPartitionActor* Partition : Partitions)
 					{
-						const UPCGComponent* Local = Partition->GetLocalComponent(Component);
+						const UPCGComponentBase* Local = Partition->GetLocalComponentBase(Component);
 
 						if (!Local || !Local->bGenerated || Local->IsGenerating() || Partition->GetGridDescriptor() != Component->GetGridDescriptor(400))
 						{
@@ -597,8 +597,8 @@ bool FPCGSerializedPartitionSharedOffsetCleanupTest::RunTest(const FString&)
 
 			if (Step == 1 && It->GetGridDescriptor() == OriginalDescriptor)
 			{
-				TestNotNull("The other component retains its original partition", It->GetLocalComponent(OtherComponent));
-				TestNull("The moved component no longer uses the original partition", It->GetLocalComponent(Fixture.Component.Get()));
+				TestNotNull("The other component retains its original partition", It->GetLocalComponentBase(OtherComponent));
+				TestNull("The moved component no longer uses the original partition", It->GetLocalComponentBase(Fixture.Component.Get()));
 			}
 		}
 

@@ -178,8 +178,8 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 	}
 	else if (PartitionActor)
 	{
-		// If we have a Partition Actor, the execution source must be a PCG Component.
-		const UPCGComponent* Component = Cast<UPCGComponent>(Source);
+		// If we have a Partition Actor, the execution source must be one of its local PCG components.
+		const UPCGComponentBase* Component = Cast<UPCGComponentBase>(Source);
 
 		// Invalid processing otherwise because of the this usage
 		if (!Component || Component->GetOwner() != Actor)
@@ -198,11 +198,11 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromActor(FPCGContext* InContext, co
 		{
 			VolumeData->Initialize(PartitionActor->GetFixedBounds());
 
-			if (Component && PartitionActor->GetOriginalComponent(Component))
+			if (PartitionActor->GetOriginalComponentBase(Component))
 			{
-				PCG_EXECUTION_CACHE_VALIDATION_CREATE_ORIGINAL_SCOPE(const_cast<UPCGComponent*>(Component));
+				PCG_EXECUTION_CACHE_VALIDATION_CREATE_ORIGINAL_SCOPE(Component);
 				// Important note: we do NOT call the collection version here, as we want to have a union if that's the case
-				const UPCGSpatialData* OriginalComponentSpatialData = Cast<const UPCGSpatialData>(Component->GetOriginalActorPCGData());
+				const UPCGSpatialData* OriginalComponentSpatialData = Cast<const UPCGSpatialData>(Component->GetOriginalSelfData());
 
 				if (OriginalComponentSpatialData)
 				{

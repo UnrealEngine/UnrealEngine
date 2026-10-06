@@ -78,13 +78,6 @@ namespace PCGComponent
 		false,
 		TEXT("At the end of execution, generated output data will be converted from UPCGPointArrayData to UPCGPointData."));
 
-#if WITH_EDITOR
-	static TAutoConsoleVariable<bool> CVarEnableLocalRefreshForPCGComponentDependencies(
-		TEXT("pcg.EnableLocalRefreshForPCGComponentDependencies"),
-		true,
-		TEXT("When a partitioned component depends on another partitioned component, only react to local changes. Can be disabled if it has unwanted side effects."));
-#endif // WITH_EDITOR
-
 	EPCGHiGenGrid GetUnscaledGenerationGrid(uint32 ScaledGridSize, const UPCGGraph* Graph)
 	{
 		const double GridScale = Graph ? Graph->GetGridSizeMultiplier() : 1.0;
@@ -108,25 +101,6 @@ UPCGComponent::UPCGComponent(const FObjectInitializer& InObjectInitializer)
 #endif // WITH_EDITOR
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-void UPCGComponent::OnRegister()
-{
-	Super::OnRegister();
-
-#if WITH_EDITOR
-	// Editing the owning actor can cancel a grid refresh while re-registering its components.
-	// Retry only when automatic regeneration is enabled or deactivation requires cleanup; otherwise explicit generation handles the pending change.
-	if (bPendingGenerationGridChange && (bRegenerateInEditor || !bActivated) && GetWorld() && GetWorld()->WorldType == EWorldType::Editor)
-	{
-		Refresh(EPCGChangeType::GenerationGrid);
-	}
-#endif // WITH_EDITOR
-}
-
-bool UPCGComponent::CanPartition() const
-{
-	return Cast<APCGPartitionActor>(GetOwner()) == nullptr;
-}
 
 bool UPCGComponent::IsPartitioned() const
 {
@@ -164,62 +138,6 @@ void UPCGComponent::SetIsPartitioned(bool bIsNowPartitioned)
 	{
 		bIsComponentPartitioned = false;
 	}
-}
-
-bool UPCGComponent::Use2DGrid() const
-{
-	if (UPCGGraph* PCGGraph = GetGraph())
-	{
-		return PCGGraph->Use2DGrid();
-	}
-
-	return GetDefault<UPCGGraph>()->Use2DGrid();
-}
-
-FPCGGridDescriptor UPCGComponent::GetGridDescriptor(uint32 GridSize) const
-{
-	return GetGridDescriptorInternal(GridSize, /*bRuntimeHashUpdate=*/false);
-}
-
-FPCGGridDescriptor UPCGComponent::GetGridDescriptorInternal(uint32 GridSize, bool bRuntimeHashUpdate) const
-{
-	// Return owner descriptor in case of Partition Actors
-	if (APCGPartitionActor* PartitionActorOwner = Cast<APCGPartitionActor>(GetOwner()))
-	{
-		const FPCGGridDescriptor GridDescriptor = PartitionActorOwner->GetGridDescriptor();
-		// If this is a local component, we only serve grid descriptors of the same grid size.
-		check(GridSize == GridDescriptor.GetGridSize());
-
-		return GridDescriptor;
-	}
-
-	FPCGGridDescriptor PCGGridDescriptor = FPCGGridDescriptor()
-		.SetGridSize(GridSize)
-		.SetIs2DGrid(Use2DGrid())
-		.SetIsRuntime(IsManagedByRuntimeGenSystem())
-		.SetGridOffset(GridCellOffset);
-
-	// Avoid setting this for runtime components. They do not support being assigned a DataLayers and/or HLOD Layer
-	// They also do not need a RuntimeGridDescriptorHash which exists only because of DataLayers/HLODLayers
-	if (!IsManagedByRuntimeGenSystem())
-	{
-#if WITH_EDITORONLY_DATA
-		// Only return the RuntimeGridDescriptorHash for PIE Worlds and not when we are updating the Runtime Hash
-		if (GetWorld() && GetWorld()->IsPlayInEditor() && !bRuntimeHashUpdate)
-		{
-			PCGGridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
-		}
-		else
-		{
-			PCGGridDescriptor.SetDataLayerAssets(GetOwner()->GetDataLayerAssets());
-			PCGGridDescriptor.SetHLODLayer(GetOwner()->GetHLODLayer());
-		}
-#else
-		PCGGridDescriptor.SetRuntimeHash(RuntimeGridDescriptorHash);
-#endif
-	}
-
-	return PCGGridDescriptor;
 }
 
 void UPCGComponent::SetGraph_Implementation(UPCGGraphInterface* InGraph)
@@ -301,7 +219,13 @@ bool UPCGComponent::ShouldGenerate(bool bForce, EPCGComponentGenerationTrigger R
 
 void UPCGComponent::SetPropertiesFromOriginal(const UPCGComponent* Original)
 {
-	check(Original);
+	SynchronizeFromOriginal(Original);
+}
+
+bool UPCGComponent::SynchronizeLeafStateFromOriginal(const UPCGComponentBase* InOriginalComponent, EPCGComponentDirtyFlag& InOutDirtyFlag)
+{
+	// Local components of a legacy original are legacy components.
+	const UPCGComponent* Original = CastChecked<UPCGComponent>(InOriginalComponent);
 
 	EPCGComponentInput NewInputType = Original->InputType;
 
@@ -309,67 +233,41 @@ void UPCGComponent::SetPropertiesFromOriginal(const UPCGComponent* Original)
 	// then we must make sure we update the InputType appropriately
 	if (NewInputType == EPCGComponentInput::Actor)
 	{
-		if(Cast<ALandscapeProxy>(Original->GetOwner()) != nullptr && Cast<ALandscapeProxy>(GetOwner()) == nullptr)
+		if (Cast<ALandscapeProxy>(Original->GetOwner()) != nullptr && Cast<ALandscapeProxy>(GetOwner()) == nullptr)
 		{
 			NewInputType = EPCGComponentInput::Landscape;
 		}
 	}
 
-	if (!ensure(GraphInstance))
+	const bool bHasDirtyInput = InputType != NewInputType;
+	if (bHasDirtyInput)
 	{
-		return;
+		InOutDirtyFlag |= EPCGComponentDirtyFlag::Input;
 	}
 
-	// Make sure the tags match
-	ComponentTags = Original->ComponentTags;
-
-	const bool bGraphInstanceIsDifferent = !GraphInstance->IsEquivalent(Original->GraphInstance);
-
-#if WITH_EDITOR
-	const bool bHasDirtyInput = InputType != NewInputType;
-	bool bIsDirty = bHasDirtyInput || bGraphInstanceIsDifferent;
-#endif // WITH_EDITOR
-
 	InputType = NewInputType;
-	Seed = Original->Seed;
 	GenerationTrigger = Original->GenerationTrigger;
 	bOverrideGenerationRadii = Original->bOverrideGenerationRadii;
 	GenerationRadii = Original->GenerationRadii;
 	bActivated = Original->bActivated;
+	return bHasDirtyInput;
+}
 
-	// Make sure the Graph instance on the local component is the same than the graph instance on the original component
-	// (Same graph and same parameter overrides)
-	UPCGGraphInterface* OriginalGraph = Original->GraphInstance ? Original->GraphInstance->Graph : nullptr;
-	if (OriginalGraph != GraphInstance->Graph)
-	{
-		GraphInstance->SetGraph(OriginalGraph);
-	}
-
-	if (bGraphInstanceIsDifferent && OriginalGraph)
-	{
-		GraphInstance->CopyParameterOverrides(Original->GraphInstance);
-	}
+bool UPCGComponent::FinalizeSynchronizationFromOriginal(const UPCGComponentBase* InOriginalComponent)
+{
+	const UPCGComponent* Original = CastChecked<UPCGComponent>(InOriginalComponent);
 
 	SchedulingPolicyClass = Original->SchedulingPolicyClass;
 	RefreshSchedulingPolicy();
 
+	bool bIsDirty = false;
 	if (SchedulingPolicy && ensure(Original->SchedulingPolicy) && !SchedulingPolicy->IsEquivalent(Original->SchedulingPolicy))
 	{
 		UEngine::CopyPropertiesForUnrelatedObjects(Original->SchedulingPolicy, SchedulingPolicy);
-
-#if WITH_EDITOR
 		bIsDirty = true;
-#endif
 	}
 
-#if WITH_EDITOR
-	// Note that while we dirty here, we won't trigger a refresh since we don't have the required context
-	if (bIsDirty)
-	{
-		Modify(!IsInPreviewMode());
-		DirtyGenerated(bHasDirtyInput ? EPCGComponentDirtyFlag::Input : EPCGComponentDirtyFlag::None);
-	}
-#endif
+	return bIsDirty;
 }
 
 void UPCGComponent::Generate()
@@ -429,35 +327,6 @@ FPCGTaskId UPCGComponent::RequestGeneration(const IPCGGraphExecutionState::FGene
 	return GenerateLocalGetTaskId(GenTrigger, InGenerateParams.bEvenIfAlreadyGenerated, Grid, InGenerateParams.Dependencies);
 }
 
-FPCGTaskId UPCGComponent::ScheduleGenerationTasks(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies)
-{
-#if WITH_EDITOR
-	// Explicit generation bypasses OnRefresh when automatic regeneration is disabled.
-	if (bPendingGenerationGridChange && !IsManagedByRuntimeGenSystem() && GetWorld()->WorldType == EWorldType::Editor)
-	{
-		bPendingGenerationGridChange = false;
-
-		if (IsPartitioned())
-		{
-			GetSubsystem()->CleanupObsoletePartitionActors(this, LastGeneratedBounds);
-		}
-	}
-
-	LocalChangedBounds = FBox(EForceInit::ForceInit);
-#endif // WITH_EDITOR
-
-	ClearProceduralInstancesInUse();
-
-	const FPCGTaskId GenerationTask = GetSubsystem()->ScheduleComponent(this, Grid, bForce, InDependencies);
-
-	if (GenerationTask != InvalidPCGTaskId)
-	{
-		ClearPerPinGeneratedOutput();
-	}
-
-	return GenerationTask;
-}
-
 void UPCGComponent::OnGenerationStarted()
 {
 	OnPCGGraphStartGeneratingDelegate.Broadcast(this);
@@ -505,39 +374,12 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, FPCGContext* Conte
 
 	bDirtyGenerated = false;
 
-	bool bEnableLocalRefreshForPCGComponentDependencies = PCGComponent::CVarEnableLocalRefreshForPCGComponentDependencies.GetValueOnAnyThread();
-
-	if (bEnableLocalRefreshForPCGComponentDependencies)
-	{
-		// We want to use only the local bounds if the original component was not executed.
-		const UPCGGraph* Graph = GraphInstance ? GraphInstance->GetGraph() : nullptr;
-
-		if (!Graph)
-		{
-			// Should not happen normally, but because this is run after the generation, the graph could have been GC-ed (by an Undo for example).
-			// Previous behavior if we were in this state would be to go through with the total bounds.
-			bEnableLocalRefreshForPCGComponentDependencies = false;
-		}
-		else
-		{
-			const bool bOriginalExecuted = !IsPartitioned() || !Graph || (Graph->IsHierarchicalGenerationEnabled() && Graph->GetDefaultGridSize() == PCGHiGenGrid::UnboundedGridSize());
-			if (IsLocalComponent() || bOriginalExecuted)
-			{
-				LocalChangedBounds = GetTotalBounds();
-			}
-
-			if (UPCGComponent* OriginalComponent = GetOriginalComponent(); OriginalComponent != this)
-			{
-				PCG::TScopeLock Lock(OriginalComponent->LocalChangedBoundsLock);
-				OriginalComponent->LocalChangedBounds += LocalChangedBounds;
-			}
-		}
-	}
+	const TOptional<FBox> ChangedBounds = UpdateLocalChangedBounds();
 
 	// Notify Subsystem first, if it exists
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
 	{
-		Subsystem->OnPCGGraphGenerated(this, bEnableLocalRefreshForPCGComponentDependencies ? LocalChangedBounds : TOptional<FBox>{});
+		Subsystem->OnPCGGraphGenerated(this, ChangedBounds);
 	}
 #endif
 
@@ -571,7 +413,7 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, FPCGContext* Conte
 	NotifyGenerationDone(EPCGGenerationStatus::Completed);
 
 #if WITH_EDITOR
-	LocalChangedBounds = FBox(EForceInit::ForceInit);
+	ResetLocalChangedBounds();
 #endif // WITH_EDITOR
 }
 
@@ -677,8 +519,7 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 {
 #if WITH_EDITOR
 	ResetIgnoredChangeOrigins(/*bLogIfAnyPresent=*/false);
-
-	LocalChangedBounds = FBox(EForceInit::ForceInit);
+	ResetLocalChangedBounds();
 #endif
 
 	AbortExecution(bQuiet, bCleanupUnusedResources);
@@ -724,15 +565,6 @@ void UPCGComponent::CleanupLocalDeleteAllGeneratedObjects(const TArray<FPCGTaskI
 	CleanupAndPurgeUnlinkedResources(Dependencies);
 }
 
-void UPCGComponent::ForEachLocalComponent(TFunctionRef<void(UPCGComponentBase*)> InFunc)
-{
-	UPCGSubsystem* Subsystem = GetSubsystem();
-	if (Subsystem && IsPartitioned())
-	{
-		Subsystem->ForAllRegisteredLocalComponents(this, [&InFunc](UPCGComponent* LocalComponent) { InFunc(LocalComponent); });
-	}
-}
-
 void UPCGComponent::OnPCGLinkCleared(AActor* InNewActor)
 {
 	PCGComponent::BroadcastDynamicDelegate(OnPCGLinkClearedExternal, this, InNewActor);
@@ -746,34 +578,6 @@ void UPCGComponent::CleanupLocal(bool bRemoveComponents)
 FPCGTaskId UPCGComponent::CleanupLocal(bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies)
 {
 	return ScheduleCleanup(bRemoveComponents, Dependencies);
-}
-
-FPCGTaskId UPCGComponent::RequestCleanup(const IPCGGraphExecutionState::FCleanupParams& InCleanupParams)
-{
-	if (InCleanupParams.bImmediate)
-	{
-		CleanupLocalImmediate(InCleanupParams.bReleaseManagedResources, InCleanupParams.bCleanupLocalSources);
-		return InvalidPCGTaskId;
-	}
-
-	// Partitioned components will always cleanup their LCs, so warn if that option is toggled off
-	if (!InCleanupParams.bCleanupLocalSources && IsPartitioned())
-	{
-		UE_LOGF(LogPCG, Warning, "Tried to schedule cleanup on a partitioned original execution source with bCleanupLocalSources=false, but that is not supported. Local components will be cleaned up.");
-	}
-
-	return CleanupLocal(InCleanupParams.bReleaseManagedResources, InCleanupParams.Dependencies);
-}
-
-FPCGTaskId UPCGComponent::ScheduleCleanupTasks(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies)
-{
-	return GetSubsystem()->ScheduleCleanup(this, bReleaseManagedResources, InDependencies);
-}
-
-bool UPCGComponent::HasLocalSourcesToCleanup()
-{
-	UPCGSubsystem* Subsystem = GetSubsystem();
-	return Subsystem && !Subsystem->GetPCGComponentPartitionActorMappings(this).IsEmpty();
 }
 
 void UPCGComponent::NotifyPropertiesChangedFromBlueprint()
@@ -799,52 +603,7 @@ EPCGHiGenGrid UPCGComponent::GetUnscaledGenerationGrid() const
 	return PCGComponent::GetUnscaledGenerationGrid(GetGenerationGridSize(), GetGraph());
 }
 
-void UPCGComponent::StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData)
-{
-	UE::TWriteScopeLock ScopedWriteLock(PerPinGeneratedOutputLock);
-
-	InData.MarkUsage(EPCGDataUsage::ComponentPerPinOutputData);
-
-	FPCGDataCollection* FoundExistingData = PerPinGeneratedOutput.Find(InResourceKey);
-
-	// For all existing data items, clear their usage which may release transient resources if the data is not present in the new data collection.
-	if (FoundExistingData)
-	{
-		for (const FPCGTaggedData& ExistingData : FoundExistingData->TaggedData)
-		{
-			if (ExistingData.Data && !InData.TaggedData.FindByPredicate([&ExistingData](const FPCGTaggedData& NewData) { return ExistingData.Data == NewData.Data; }))
-			{
-				ExistingData.Data->ClearUsage(EPCGDataUsage::ComponentPerPinOutputData);
-			}
-		}
-
-		*FoundExistingData = InData;
-	}
-	else
-	{
-		PerPinGeneratedOutput.Add(InResourceKey, InData);
-	}
-}
-
-const FPCGDataCollection* UPCGComponent::RetrieveOutputDataForPin(const FString& InResourceKey)
-{
-	UE::TReadScopeLock ScopedReadLock(PerPinGeneratedOutputLock);
-	return PerPinGeneratedOutput.Find(InResourceKey);
-}
-
-void UPCGComponent::ClearPerPinGeneratedOutput()
-{
-	UE::TWriteScopeLock ScopedWriteLock(PerPinGeneratedOutputLock);
-
-	for (TPair<FString, FPCGDataCollection>& Entry : PerPinGeneratedOutput)
-	{
-		Entry.Value.ClearUsage(EPCGDataUsage::ComponentPerPinOutputData);
-	}
-
-	PerPinGeneratedOutput.Reset();
-}
-
-void UPCGComponent::SetSchedulingPolicyClass(TSubclassOf<UPCGSchedulingPolicyBase> InSchedulingPolicyClass) 
+void UPCGComponent::SetSchedulingPolicyClass(TSubclassOf<UPCGSchedulingPolicyBase> InSchedulingPolicyClass)
 {
 	SchedulingPolicyClass = InSchedulingPolicyClass;
 	RefreshSchedulingPolicy();
@@ -915,6 +674,11 @@ bool UPCGComponent::UseActorComponentlessGeneration() const
 	return GetGraph() && GetGraph()->UseActorComponentlessGeneration();
 }
 
+FVector UPCGComponent::GetGridCellOffset() const
+{
+	return GridCellOffset;
+}
+
 void UPCGComponent::CleanupLocalImmediate(bool bRemoveComponents, bool bCleanupLocalComponents)
 {
 	UPCGSubsystem* Subsystem = GetSubsystem();
@@ -929,13 +693,7 @@ void UPCGComponent::CleanupLocalImmediate(bool bRemoveComponents, bool bCleanupL
 		ensure(PCGHelpers::GetGenerationGridSizes(GetGraph(), Subsystem->GetPCGWorldActor(), GridSizes, bHasUnbounded));
 	}
 
-	CleanupImmediate(bRemoveComponents);
-
-	// If the component is partitioned, we will forward the calls to its local components.
-	if (Subsystem && bCleanupLocalComponents && IsPartitioned())
-	{
-		Subsystem->CleanupLocalComponentsImmediate(this, bRemoveComponents);
-	}
+	CleanupImmediate(bRemoveComponents, bCleanupLocalComponents);
 }
 
 void UPCGComponent::BeginPlay()
@@ -954,19 +712,11 @@ void UPCGComponent::BeginPlay()
 	const bool bAlreadyGenerated = bGenerated && !AreProceduralInstancesInUse();
 
 	// Either this is the original component and it is non-null or this is a local component and we need the original component to be loaded to trigger a generation
-	UPCGComponent* OriginalComponent = GetOriginalComponent();
+	const UPCGComponentBase* OriginalComponent = GetOriginalComponentBase();
 
 	if (OriginalComponent && bActivated && !bAlreadyGenerated && GenerationTrigger == EPCGComponentGenerationTrigger::GenerateOnLoad)
 	{
 		GenerateInternal(/*bForce=*/false, PCGHiGenGrid::UninitializedGridSize(), EPCGComponentGenerationTrigger::GenerateOnLoad, {});
-	}
-}
-
-void UPCGComponent::OnComponentDestroyedBeforeUnregister()
-{
-	if (APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(GetOwner()))
-	{
-		PartitionActor->RemoveLocalComponent(this);
 	}
 }
 
@@ -1106,16 +856,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 bool UPCGComponent::CanEditChange(const FProperty* InProperty) const
 {
 	// Can't change anything if the component is local
-	return !bIsComponentLocal && Super::CanEditChange(InProperty);
+	return !IsLocalComponent() && Super::CanEditChange(InProperty);
 }
 #endif
-
-void UPCGComponent::BeginDestroy()
-{
-	PerPinGeneratedOutput.Reset();
-
-	Super::BeginDestroy();
-}
 
 bool UPCGComponent::IsEditorOnly() const
 {
@@ -1341,8 +1084,7 @@ void UPCGComponent::UpdateRuntimeGridDescriptorHash()
 	// No need to maintain RuntimeGridDescriptorHash for PCGComponents owned by Partition Actors
 	if (!IsTemplate() && GetOwner() && !GetOwner()->IsA<APCGPartitionActor>())
 	{
-		FPCGGridDescriptor GridDescriptor = GetGridDescriptorInternal(0, /*bRuntimeHashUpdate=*/true);
-		RuntimeGridDescriptorHash = GridDescriptor.GetRuntimeHash();
+		RuntimeGridDescriptorHash = MakeGridDescriptor(0, /*bIgnoreRuntimeHash=*/true).GetRuntimeHash();
 	}
 }
 
@@ -1381,10 +1123,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-void UPCGComponent::DirtyGenerated(EPCGComponentDirtyFlag DirtyFlag, bool bDispatchToLocalComponents)
+void UPCGComponent::InvalidateCachedData(EPCGComponentDirtyFlag DirtyFlag)
 {
-	Super::DirtyGenerated(DirtyFlag, bDispatchToLocalComponents);
-
 	// Dirty data as a waterfall from basic values
 	if (!!(DirtyFlag & EPCGComponentDirtyFlag::Actor))
 	{
@@ -1417,16 +1157,6 @@ void UPCGComponent::DirtyGenerated(EPCGComponentDirtyFlag DirtyFlag, bool bDispa
 	{
 		CachedPCGData = nullptr;
 	}
-	
-	// For partitioned graph, we must forward the call to the partition actor, if we need to
-	// TODO: Don't forward for None for now, as it could break some stuff
-	if (bActivated && IsPartitioned() && bDispatchToLocalComponents)
-	{
-		if (GetSubsystem())
-		{
-			GetSubsystem()->DirtyGraph(this, LastGeneratedBounds, DirtyFlag);
-		}
-	}
 }
 
 EPCGRefreshRequestResult UPCGComponent::ProcessRefreshRequest(EPCGChangeType ChangeType)
@@ -1441,9 +1171,6 @@ EPCGRefreshRequestResult UPCGComponent::ProcessRefreshRequest(EPCGChangeType Cha
 
 		return EPCGRefreshRequestResult::Handled;
 	}
-
-	// Remember grid changes while refresh is disabled so the next refresh or explicit generation can retire obsolete partitions.
-	bPendingGenerationGridChange |= !!(ChangeType & EPCGChangeType::GenerationGrid);
 
 	// If the component is tagged as not to regenerate in the editor, only exceptional cases should trigger a refresh
 	// namely: the component is deactivated.
@@ -1460,24 +1187,11 @@ EPCGRefreshRequestResult UPCGComponent::ProcessRefreshRequest(EPCGChangeType Cha
 
 		return EPCGRefreshRequestResult::Rejected;
 	}
+	
+	// Remember grid changes while refresh is disabled so the next refresh or explicit generation can retire obsolete partitions.
+	bPendingGenerationGridChange |= !!(ChangeType & EPCGChangeType::GenerationGrid);
 
 	return EPCGRefreshRequestResult::Continue;
-}
-
-void UPCGComponent::StartGenerationInProgress()
-{
-	Super::StartGenerationInProgress();
-
-	// Implementation detail:
-	// Since the original component is not guaranteed to run the FetchInput element, local components are "allowed" to mark generation in progress on their original component.
-	// However, the PostProcessGraph on the original component will be guaranteed to be called at the end of the execution so we do not need this mechanism in that case.
-	if (IsLocalComponent())
-	{
-		if (UPCGComponent* OriginalComponent = CastChecked<APCGPartitionActor>(GetOwner())->GetOriginalComponent(this))
-		{
-			OriginalComponent->bGenerationInProgress = true;
-		}
-	}
 }
 
 bool UPCGComponent::ShouldGenerateBPPCGAddedToWorld() const
@@ -1638,50 +1352,17 @@ UPCGData* UPCGComponent::GetLandscapeHeightPCGData() const
 
 UPCGData* UPCGComponent::GetOriginalActorPCGData() const
 {
-	APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(GetOwner());
-	if (!PartitionActor)
-	{
-		return GetActorPCGData();
-	}
-
-	// Special case where we forward to original so do our own writable validation
-	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::OriginalSelfData,
-		[this, PartitionActor]()
-		{
-			UPCGData* Data = nullptr;
-			if (UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(this))
-			{
-				Data = OriginalComponent->GetActorPCGData();
-				if (!Data)
-				{
-					PCG_EXECUTION_CACHE_VALIDATION_CHECK(this);
-					Data = OriginalComponent->CreateActorPCGData();
-				}
-			}
-			return Data;
-		}, /*bValidateWritable=*/false);
+	return GetOriginalSelfData();
 }
 
 UPCGComponent* UPCGComponent::GetOriginalComponent() const
 {
-	if (!IsLocalComponent())
-	{
-		return const_cast<UPCGComponent*>(this);
-	}
-
-	const APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(GetOwner());
-	return ensure(PartitionActor) ? PartitionActor->GetOriginalComponent(this) : const_cast<UPCGComponent*>(this);
+	return Cast<UPCGComponent>(GetOriginalComponentBase());
 }
 
 const UPCGComponent* UPCGComponent::GetConstOriginalComponent() const
 {
-	if (!IsLocalComponent())
-	{
-		return this;
-	}
-
-	const APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(GetOwner());
-	return ensure(PartitionActor) ? PartitionActor->GetOriginalComponent(this) : this;
+	return Cast<UPCGComponent>(GetOriginalComponentBase());
 }
 
 bool UPCGComponent::DoesGridDependOnWorldStreaming(uint32 InGridSize) const
@@ -1779,11 +1460,6 @@ void UPCGComponent::ExecutePreGraph(FPCGContext* InContext)
 	// Call getters which will create the data and cache it
 	GetActorPCGData();
 	GetOriginalActorPCGData();
-	GetGridBounds();
-	GetOriginalGridBounds();
-	GetLocalSpaceBounds();
-	GetOriginalLocalSpaceBounds();
-	GetTotalBounds();
 }
 
 UPCGData* UPCGComponent::CreatePCGData() const
@@ -1928,64 +1604,27 @@ bool UPCGComponent::IsLandscapeCachedDataDirty(const UPCGData* Data) const
 
 FBox UPCGComponent::GetGridBounds() const
 {
-	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::Bounds,
-		[this]()
-		{
-			return PCGHelpers::GetGridBounds(GetOwner(), this);
-		});
+	return GetExecutionState().GetBounds();
 }
 
 FBox UPCGComponent::GetOriginalGridBounds() const
 {
-	const APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(GetOwner());
-	if (!PartitionActor)
-	{
-		return GetGridBounds();
-	}
-
-	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::OriginalBounds,
-		[this, PartitionActor]()
-		{
-			const UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(this);
-			const UPCGComponent* ValidComponent = OriginalComponent ? OriginalComponent : this;
-			return PCGHelpers::GetGridBounds(ValidComponent->GetOwner(), ValidComponent);
-		});
+	return GetExecutionState().GetOriginalBounds();
 }
 
 FBox UPCGComponent::GetLocalSpaceBounds() const
 {
-	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::LocalSpaceBounds,
-		[this]()
-		{
-			return PCGHelpers::GetActorLocalBounds(GetOwner());
-		});
+	return GetExecutionState().GetLocalSpaceBounds();
 }
 
 FBox UPCGComponent::GetOriginalLocalSpaceBounds() const
 {
-	const APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(GetOwner());
-	if (!PartitionActor)
-	{
-		return GetLocalSpaceBounds();
-	}
-
-	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::OriginalLocalSpaceBounds,
-		[this, PartitionActor]()
-		{
-			const UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(this);
-			const UPCGComponent* ValidComponent = OriginalComponent ? OriginalComponent : this;
-			return PCGHelpers::GetActorLocalBounds(ValidComponent->GetOwner());
-		});
+	return GetExecutionState().GetOriginalLocalSpaceBounds();
 }
 
 FBox UPCGComponent::GetTotalBounds() const
 {
-	/* Total bounds are cached at the beginning of execution through UPCGComponent::ExecutePreGraph for tracking purposes of the previously generated resources. */
-	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::TotalBounds,
-		[this]()
-		{
-			return PCGHelpers::GetActorBounds(GetOwner(), /*bIgnorePCGCreatedComponents=*/false);
-		});
+	return GetExecutionState().GetTotalBounds();
 }
 
 FBox UPCGComponent::GetGridBounds(const AActor* Actor) const
@@ -2030,60 +1669,13 @@ bool UPCGComponent::IsChangeOriginIgnoredByPolicy(const TArrayView<const UObject
 bool UPCGComponent::CanEditEditingMode() const
 {
 	// Runtime generation imposes the Preview editing mode.
-	return !bIsComponentLocal && !IsManagedByRuntimeGenSystem();
+	return !IsLocalComponent() && !IsManagedByRuntimeGenSystem();
 }
 
 EPCGEditorDirtyMode UPCGComponent::ResolveEditingModeOnLoad() const
 {
 	// Runtime generation always runs as Preview.
 	return IsManagedByRuntimeGenSystem() ? EPCGEditorDirtyMode::Preview : SerializedEditingMode;
-}
-
-void UPCGComponent::OnTransientStateChanged(EPCGEditorDirtyMode NewEditingMode, bool bGeneratedContentChanged)
-{
-	if (IsLocalComponent())
-	{
-		// The package is dirtied before the component turns transient, as a transient object cannot dirty it anymore.
-		if (NewEditingMode == EPCGEditorDirtyMode::Preview)
-		{
-			MarkPackageDirty();
-			SetFlags(RF_Transient);
-		}
-		else
-		{
-			ClearFlags(RF_Transient);
-		}
-
-		ForEachObjectWithOuter(this, [NewEditingMode](UObject* Object)
-		{
-			if (NewEditingMode == EPCGEditorDirtyMode::Preview)
-			{
-				Object->SetFlags(RF_Transient);
-			}
-			else
-			{
-				Object->ClearFlags(RF_Transient);
-			}
-		});
-
-		if (NewEditingMode != EPCGEditorDirtyMode::Preview)
-		{
-			MarkPackageDirty();
-		}
-	}
-	else
-	{
-		Super::OnTransientStateChanged(NewEditingMode, bGeneratedContentChanged);
-	}
-
-	// Un-transient PAs if needed and propagate the call
-	if (IsPartitioned())
-	{
-		if (UPCGSubsystem* Subsystem = GetSubsystem())
-		{
-			Subsystem->PropagateEditingModeToLocalComponents(this, NewEditingMode);
-		}
-	}
 }
 
 TArray<TSoftObjectPtr<AActor>> UPCGComponent::GetManagedActorPaths(AActor* InActor)

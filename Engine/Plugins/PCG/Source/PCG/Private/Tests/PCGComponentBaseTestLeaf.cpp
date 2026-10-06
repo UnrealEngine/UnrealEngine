@@ -2,6 +2,8 @@
 
 #include "Tests/PCGComponentBaseTestLeaf.h"
 
+#include "PCGCommon.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComponentBaseTestLeaf)
 
 void UPCGComponentBaseTestSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
@@ -56,6 +58,35 @@ UPCGComponentBaseTestLeaf::UPCGComponentBaseTestLeaf(const FObjectInitializer& I
 	: Super(InObjectInitializer)
 	, ExecutionState(this)
 {
+}
+
+FPCGTaskId UPCGComponentBaseTestLeaf::ScheduleGenerationTasks(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies)
+{
+#if WITH_EDITOR
+	ResetLocalChangedBounds();
+#endif // WITH_EDITOR
+
+	ClearProceduralInstancesInUse();
+
+	const bool bGenerateThisComponent = (Grid == PCGHiGenGrid::UninitializedGridSize()) || (Grid == GetGenerationGridSize());
+	const FPCGTaskId GenerationTask = ScheduleGenerationCompletion(bGenerateThisComponent ? CreateGenerateTask(InDependencies) : InvalidPCGTaskId, /*InLocalSourceTasks=*/{});
+	if (GenerationTask != InvalidPCGTaskId)
+	{
+		ClearPerPinGeneratedOutput();
+	}
+
+	return GenerationTask;
+}
+
+FPCGTaskId UPCGComponentBaseTestLeaf::ScheduleCleanupTasks(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies)
+{
+	TArray<FPCGTaskId> CleanupTasks;
+	if (const FPCGTaskId CleanupTask = CreateCleanupTask(bReleaseManagedResources, InDependencies); CleanupTask != InvalidPCGTaskId)
+	{
+		CleanupTasks.Add(CleanupTask);
+	}
+
+	return ScheduleCleanupCompletion(bReleaseManagedResources, CleanupTasks);
 }
 
 #if WITH_EDITOR

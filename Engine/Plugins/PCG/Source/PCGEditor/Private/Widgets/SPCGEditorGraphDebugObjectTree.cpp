@@ -1535,18 +1535,16 @@ void SPCGEditorGraphDebugObjectTree::RestoreTreeState()
 				const UPCGComponentBase* RootComponent = Cast<UPCGComponentBase>(RootSource);
 				const AActor* RootOwner = RootComponent ? RootComponent->GetOwner() : nullptr;
 				const APCGPartitionActor* RootPartitionActor = Cast<APCGPartitionActor>(RootOwner);
-				// Local components are legacy components.
-				const UPCGComponent* RootLocalComponent = RootPartitionActor ? Cast<UPCGComponent>(RootComponent) : nullptr;
 
-				if (RootLocalComponent)
+				if (RootPartitionActor && RootComponent)
 				{
-					const UPCGComponent* SelectedOriginalComponent = Cast<UPCGComponent>(SelectedOriginalSource.Get());
+					const UPCGComponentBase* SelectedOriginalComponent = Cast<UPCGComponentBase>(SelectedOriginalSource.Get());
 					// For local components, we can fuzzy match as long as the GridSize, GridCoord, OriginalComponent, and ExecutionDomain are the same.
 					// This is equivalent to saying they are on the same partition actor and come from the same original component.
-					bFuzzyMatch = SelectedGridSize == RootLocalComponent->GetGenerationGridSize()
+					bFuzzyMatch = SelectedGridSize == RootComponent->GetGenerationGridSize()
 						&& SelectedGridCoord == RootPartitionActor->GetGridCoord()
-						&& SelectedOriginalComponent == RootPartitionActor->GetOriginalComponent(RootLocalComponent)
-						&& (IsValid(SelectedOriginalComponent) && SelectedOriginalComponent->IsManagedByRuntimeGenSystem() == RootLocalComponent->IsManagedByRuntimeGenSystem());
+						&& SelectedOriginalComponent == RootPartitionActor->GetOriginalComponentBase(RootComponent)
+						&& (IsValid(SelectedOriginalComponent) && SelectedOriginalComponent->GetExecutionState().IsManagedByRuntimeGenSystem() == RootComponent->GetExecutionState().IsManagedByRuntimeGenSystem());
 				}
 				else
 				{
@@ -1677,11 +1675,10 @@ void SPCGEditorGraphDebugObjectTree::OnSelectionChanged(FPCGEditorGraphDebugObje
 
 			if (const APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(SelectedOwner.Get()))
 			{
-				// Local components are legacy components.
-				const UPCGComponent* RootLocalComponent = CastChecked<UPCGComponent>(RootComponent);
-				SelectedGridSize = RootLocalComponent->GetGenerationGridSize();
+				check(RootComponent);
+				SelectedGridSize = RootComponent->GetGenerationGridSize();
 				SelectedGridCoord = PartitionActor->GetGridCoord();
-				SelectedOriginalSource = PartitionActor->GetOriginalComponent(RootLocalComponent);
+				SelectedOriginalSource = PartitionActor->GetOriginalComponentBase(RootComponent);
 			}
 			else
 			{

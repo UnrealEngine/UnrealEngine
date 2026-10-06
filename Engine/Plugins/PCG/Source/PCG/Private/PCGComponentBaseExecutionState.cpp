@@ -5,6 +5,7 @@
 #include "PCGComponentBase.h"
 #include "PCGSubsystem.h"
 #include "Graph/PCGGraphPerExecutionCache.h"
+#include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGHelpers.h"
 
 #include "GameFramework/Actor.h"
@@ -32,6 +33,12 @@ FTransform FPCGComponentBaseExecutionState::GetTransform() const
 	return Owner ? Owner->GetTransform() : FTransform::Identity;
 }
 
+FTransform FPCGComponentBaseExecutionState::GetOriginalTransform() const
+{
+	const IPCGGraphExecutionSource* OriginalSource = GetOriginalSource();
+	return (OriginalSource && OriginalSource != Component) ? OriginalSource->GetExecutionState().GetTransform() : GetTransform();
+}
+
 UWorld* FPCGComponentBaseExecutionState::GetWorld() const
 {
 	return Component->GetWorld();
@@ -56,11 +63,50 @@ FBox FPCGComponentBaseExecutionState::GetBounds() const
 	});
 }
 
+FBox FPCGComponentBaseExecutionState::GetOriginalBounds() const
+{
+	if (!Component->IsLocalComponent())
+	{
+		return GetBounds();
+	}
+
+	return IPCGBaseSubsystem::GetOrCreateExecutionCacheValue(Component, PCGPerExecutionCacheGuids::OriginalBounds, [this]()
+	{
+		const UPCGComponentBase* OriginalComponent = Component->GetOriginalComponentBase();
+		const UPCGComponentBase* ValidComponent = OriginalComponent ? OriginalComponent : Component;
+		return PCGHelpers::GetGridBounds(ValidComponent->GetOwner(), ValidComponent);
+	});
+}
+
 FBox FPCGComponentBaseExecutionState::GetLocalSpaceBounds() const
 {
 	return IPCGBaseSubsystem::GetOrCreateExecutionCacheValue(Component, PCGPerExecutionCacheGuids::LocalSpaceBounds, [this]()
 	{
 		return PCGHelpers::GetActorLocalBounds(Component->GetOwner());
+	});
+}
+
+FBox FPCGComponentBaseExecutionState::GetOriginalLocalSpaceBounds() const
+{
+	if (!Component->IsLocalComponent())
+	{
+		return GetLocalSpaceBounds();
+	}
+
+	return IPCGBaseSubsystem::GetOrCreateExecutionCacheValue(Component, PCGPerExecutionCacheGuids::OriginalLocalSpaceBounds, [this]()
+	{
+		const UPCGComponentBase* OriginalComponent = Component->GetOriginalComponentBase();
+		const UPCGComponentBase* ValidComponent = OriginalComponent ? OriginalComponent : Component;
+		return PCGHelpers::GetActorLocalBounds(ValidComponent->GetOwner());
+	});
+}
+
+FBox FPCGComponentBaseExecutionState::GetTotalBounds() const
+{
+	// Includes the generated components, so that the tracking knows what the previous generation covered.
+	return IPCGBaseSubsystem::GetOrCreateExecutionCacheValue(Component, PCGPerExecutionCacheGuids::TotalBounds, [this]()
+	{
+		return PCGHelpers::GetActorBounds(Component->GetOwner(), /*bIgnorePCGCreatedComponents=*/false);
 	});
 }
 
@@ -137,7 +183,55 @@ void FPCGComponentBaseExecutionState::ExecutePreGraph(FPCGContext* InContext)
 
 IPCGGraphExecutionSource* FPCGComponentBaseExecutionState::GetOriginalSource() const
 {
-	return Component;
+	return Component->GetOriginalComponentBase();
+}
+
+IPCGGraphExecutionSource* FPCGComponentBaseExecutionState::GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const
+{
+	UPCGSubsystem* Subsystem = Component->GetSubsystem();
+	const UPCGComponentBase* OriginalComponent = Component->GetOriginalComponentBase();
+	return (Subsystem && OriginalComponent) ? Subsystem->GetLocalComponentBase(GridDescriptor, CellCoords, OriginalComponent) : nullptr;
+}
+
+bool FPCGComponentBaseExecutionState::IsPartitioned() const
+{
+	return Component->IsPartitioned();
+}
+
+bool FPCGComponentBaseExecutionState::IsLocalSource() const
+{
+	return Component->IsLocalComponent();
+}
+
+bool FPCGComponentBaseExecutionState::Use2DGrid() const
+{
+	return Component->Use2DGrid();
+}
+
+FPCGGridDescriptor FPCGComponentBaseExecutionState::GetGridDescriptor(uint32 InGridSize) const
+{
+	return Component->GetGridDescriptor(InGridSize);
+}
+
+uint32 FPCGComponentBaseExecutionState::GetGenerationGridSize() const
+{
+	return (IsPartitioned() || IsLocalSource()) ? Component->GetGenerationGridSize() : PCGHiGenGrid::UninitializedGridSize();
+}
+
+FIntVector FPCGComponentBaseExecutionState::GetGenerationGridCoords() const
+{
+	const APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(Component->GetOwner());
+	return PartitionActor ? PartitionActor->GetGridCoord() : FIntVector::ZeroValue;
+}
+
+void FPCGComponentBaseExecutionState::StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const
+{
+	Component->StoreOutputDataForPin(InResourceKey, InData);
+}
+
+const FPCGDataCollection* FPCGComponentBaseExecutionState::RetrieveOutputDataForPin(const FString& InResourceKey) const
+{
+	return Component->RetrieveOutputDataForPin(InResourceKey);
 }
 
 bool FPCGComponentBaseExecutionState::IsInPreviewMode() const

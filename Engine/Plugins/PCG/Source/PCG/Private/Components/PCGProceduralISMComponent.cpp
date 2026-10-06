@@ -530,22 +530,16 @@ void UPCGProceduralISMComponent::OnRenderStateDirty(UActorComponent& InComponent
 				return true;
 			}
 
-			// A local component of the original component might manage this, so check those. Only the legacy component has local components.
+			// A local component of the original component might manage this, so check those.
 			bool bManagesThis = false;
 
-			UPCGComponent* LegacyComponent = Cast<UPCGComponent>(InComponent);
-			if (LegacyComponent && LegacyComponent->bIsComponentPartitioned)
+			InComponent->ForEachLocalComponent([this, &bManagesThis, &PCGComponentManagesThisPISMC](UPCGComponentBase* InLocalComponent)
 			{
-				Subsystem->ForAllRegisteredLocalComponents(
-					LegacyComponent,
-					[this, &bManagesThis, &PCGComponentManagesThisPISMC](UPCGComponent* InComponent)
-					{
-						if (!bManagesThis)
-						{
-							bManagesThis = PCGComponentManagesThisPISMC(InComponent);
-						}
-					});
-			}
+				if (!bManagesThis)
+				{
+					bManagesThis = PCGComponentManagesThisPISMC(InLocalComponent);
+				}
+			});
 
 			return bManagesThis;
 		},

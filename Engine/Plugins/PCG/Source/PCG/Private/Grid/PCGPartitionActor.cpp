@@ -3,6 +3,7 @@
 #include "Grid/PCGPartitionActor.h"
 
 #include "PCGComponent.h"
+#include "PCGComponentBase.h"
 #include "PCGModule.h"
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
@@ -22,6 +23,18 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPartitionActor)
 
 constexpr uint32 InvalidPCGGridSizeValue = 0u;
+
+namespace PCGPartitionActor
+{
+	void CleanupLocalComponentImmediate(UPCGComponentBase* InLocalComponent)
+	{
+		IPCGGraphExecutionState::FCleanupParams CleanupParams;
+		CleanupParams.bImmediate = true;
+		CleanupParams.bReleaseManagedResources = true;
+		CleanupParams.bCleanupLocalSources = false;
+		InLocalComponent->GetExecutionState().Cleanup(CleanupParams);
+	}
+}
 
 APCGPartitionActor::APCGPartitionActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -51,6 +64,20 @@ void APCGPartitionActor::PostLoad()
 {
 	Super::PostLoad();
 
+#if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Local PostLoad can query its original, so migrate before initializing any local components.
+	for (const TPair<TObjectPtr<UPCGComponent>, TSoftObjectPtr<UPCGComponent>>& Record : LocalToOriginal_DEPRECATED)
+	{
+		if (Record.Key && !LocalToOriginalBase.Contains(Record.Key))
+		{
+			LocalToOriginalBase.Emplace(Record.Key, TSoftObjectPtr<UPCGComponentBase>(Record.Value));
+		}
+	}
+	LocalToOriginal_DEPRECATED.Empty();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
+
 	// If the grid size is not set, set it to the default value.
 	if (PCGGridSize == InvalidPCGGridSizeValue)
 	{
@@ -73,14 +100,13 @@ void APCGPartitionActor::PostLoad()
 #endif
 
 	// Safe guard if we ever load a local that was deleted but not removed (like if the user deleted themselves the component)
-	// We can have multiple nullptr entries (if multiple components were removed), hence the while.
-	while (LocalToOriginal.Contains(nullptr))
-	{
-		LocalToOriginal.Remove(nullptr);
-	}
+	RemoveNullRecords();
 
 	// Mark all our local components as local
-	for (UPCGComponent* LocalComponent : GetAllLocalPCGComponents())
+	TArray<TObjectPtr<UPCGComponentBase>> LocalComponents;
+	LocalToOriginalBase.GetKeys(LocalComponents);
+
+	for (UPCGComponentBase* LocalComponent : LocalComponents)
 	{
 		LocalComponent->MarkAsLocalComponent();
 		LocalComponent->SetGenerationGridSize(PCGGridSize);
@@ -102,17 +128,16 @@ void APCGPartitionActor::Serialize(FArchive& Ar)
 	LLM_SCOPE_BYTAG(PCG);
 
 #if WITH_EDITOR
-	TMap<TObjectPtr<UPCGComponent>, TSoftObjectPtr<UPCGComponent>> LocalToOriginalCopy;
-	TMap<TObjectPtr<UPCGComponent>, TSoftObjectPtr<UPCGComponent>> Transients;
-	TSet<TObjectPtr<UPCGComponent>> AddedLoadedPreviewKeys;
+	TMap<TObjectPtr<UPCGComponentBase>, TSoftObjectPtr<UPCGComponentBase>> TransientBaseRecords;
+	TArray<TObjectPtr<UPCGComponentBase>> AddedLoadedPreviewKeys;
 
 	if (Ar.IsSaving())
 	{
-		// Split out the map into persistent and transient components. Keep the persistent ones in LocalToOriginal
+		// Split out the map into persistent and transient components. Keep the persistent ones in LocalToOriginalBase
 		// for serialization purposes (saving, linker fixup of SOPs).
-		LocalToOriginalCopy = MoveTemp(LocalToOriginal);
+		TMap<TObjectPtr<UPCGComponentBase>, TSoftObjectPtr<UPCGComponentBase>> LocalToOriginalCopy = MoveTemp(LocalToOriginalBase);
 
-		LocalToOriginal.Reset();
+		LocalToOriginalBase.Reset();
 		for (const auto& It : LocalToOriginalCopy)
 		{
 			if (!ensure(It.Key))
@@ -122,11 +147,11 @@ void APCGPartitionActor::Serialize(FArchive& Ar)
 
 			if (!It.Key->HasAnyFlags(RF_Transient))
 			{
-				LocalToOriginal.Add(It);
+				LocalToOriginalBase.Add(It);
 			}
 			else
 			{
-				Transients.Add(It);
+				TransientBaseRecords.Add(It);
 			}
 		}
 
@@ -135,13 +160,13 @@ void APCGPartitionActor::Serialize(FArchive& Ar)
 		// i.e. the serialization mode is load on preview and the current mode is preview.
 		for (const auto& It : LoadedPreviewComponents)
 		{
-			if (UPCGComponent* OriginalComponent = It.Value.Get())
+			if (UPCGComponentBase* OriginalComponent = It.Value.Get())
 			{
 				if (OriginalComponent->GetSerializedEditingMode() == EPCGEditorDirtyMode::LoadAsPreview && OriginalComponent->GetEditingMode() == EPCGEditorDirtyMode::Preview)
 				{
-					if (ensure(!LocalToOriginal.Contains(It.Key)))
+					if (ensure(!LocalToOriginalBase.Contains(It.Key)))
 					{
-						LocalToOriginal.Add(It);
+						LocalToOriginalBase.Add(It);
 						AddedLoadedPreviewKeys.Add(It.Key);
 					}
 				}
@@ -156,15 +181,15 @@ void APCGPartitionActor::Serialize(FArchive& Ar)
 	if (Ar.IsSaving())
 	{
 		// Remove added loaded preview components.
-		for (const TObjectPtr<UPCGComponent>& Key : AddedLoadedPreviewKeys)
+		for (const TObjectPtr<UPCGComponentBase>& Key : AddedLoadedPreviewKeys)
 		{
-			LocalToOriginal.Remove(Key);
+			LocalToOriginalBase.Remove(Key);
 		}
 
 		// Restore removed transient components.
-		for (const auto& It : Transients)
+		for (const auto& It : TransientBaseRecords)
 		{
-			LocalToOriginal.Add(It);
+			LocalToOriginalBase.Add(It);
 		}
 	}
 #endif
@@ -189,14 +214,14 @@ void APCGPartitionActor::PostRegisterAllComponents()
 
 void APCGPartitionActor::RebuildOriginalToLocal()
 {
-	// Reset the OriginalToLocal and build it from the local map
+	// Reset the OriginalToLocal and build it from the local records
 	OriginalToLocal.Reset();
-	OriginalToLocal.Reserve(LocalToOriginal.Num());
-	for (const auto& It : LocalToOriginal)
+	OriginalToLocal.Reserve(LocalToOriginalBase.Num());
+	for (const TPair<TObjectPtr<UPCGComponentBase>, TSoftObjectPtr<UPCGComponentBase>>& Record : LocalToOriginalBase)
 	{
-		if (UPCGComponent* OriginalComponent = It.Value.Get())
+		if (UPCGComponentBase* OriginalComponent = Record.Value.Get())
 		{
-			OriginalToLocal.Add(OriginalComponent, It.Key);
+			OriginalToLocal.Add(OriginalComponent, Record.Key);
 		}
 	}
 }
@@ -213,11 +238,11 @@ void APCGPartitionActor::BeginPlay()
 	// bIsRuntimeGenerated is not set yet, so we also need to check if the PA is transient.
 	if (!IsRuntimeGenerated() && !HasAnyFlags(RF_Transient))
 	{
-		// Pass through all the pcg components, to verify if we need to generate them.
+		// Pass through all the pcg components, to verify if we need to generate them. Generation triggers exist on the legacy component only.
 		for (auto& It : OriginalToLocal)
 		{
-			UPCGComponent* OriginalComponent = It.Key.ResolveObjectPtr();
-			UPCGComponent* LocalComponent = It.Value;
+			UPCGComponent* OriginalComponent = Cast<UPCGComponent>(It.Key.ResolveObjectPtr());
+			UPCGComponent* LocalComponent = Cast<UPCGComponent>(It.Value.Get());
 			if (OriginalComponent && LocalComponent)
 			{
 				// If OriginalComponent was already generated when loading then our LocalComponent should be in the same situation, we want to avoid generating and instead warn.
@@ -228,7 +253,7 @@ void APCGPartitionActor::BeginPlay()
 				}
 				// If we have an original component that is generated (or generating), this one is automatically generated => GenerateOnLoad.
 				// But if its runtime generated then it's handled by the runtime generation scheduler.
-				else if ((OriginalComponent->bGenerated || OriginalComponent->IsGenerating()) && ensure(!OriginalComponent->IsManagedByRuntimeGenSystem())) 
+				else if ((OriginalComponent->bGenerated || OriginalComponent->IsGenerating()) && ensure(!OriginalComponent->IsManagedByRuntimeGenSystem()))
 				{
 					LocalComponent->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnLoad;
 				}
@@ -249,8 +274,8 @@ void APCGPartitionActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	// It is possible for a PA to get called EndPlay before its original volume actor so make sure to cleanup properly here
 	if (IsRuntimeGenerated())
 	{
-		TMap<TObjectKey<UPCGComponent>, TObjectPtr<UPCGComponent>> OriginalToLocalCopy(OriginalToLocal);
-		for (const TTuple<TObjectKey<UPCGComponent>, TObjectPtr<UPCGComponent>>& OriginalToLocalItem : OriginalToLocalCopy)
+		TMap<TObjectKey<UPCGComponentBase>, TObjectPtr<UPCGComponentBase>> OriginalToLocalCopy(OriginalToLocal);
+		for (const TTuple<TObjectKey<UPCGComponentBase>, TObjectPtr<UPCGComponentBase>>& OriginalToLocalItem : OriginalToLocalCopy)
 		{
 			RemoveGraphInstance(OriginalToLocalItem.Key.ResolveObjectPtrEvenIfGarbage());
 		}
@@ -309,8 +334,8 @@ void APCGPartitionActor::SetInvalidForPCG()
 
 TSoftObjectPtr<UPCGComponent> APCGPartitionActor::GetOriginalComponentSoftObjectPtr(UPCGComponent* LocalComponent) const
 {
-	const TSoftObjectPtr<UPCGComponent>* OriginalComponent = LocalToOriginal.Find(LocalComponent);
-	return OriginalComponent ? *OriginalComponent : TSoftObjectPtr<UPCGComponent>();
+	const TSoftObjectPtr<UPCGComponentBase>* OriginalComponent = LocalToOriginalBase.Find(LocalComponent);
+	return OriginalComponent ? TSoftObjectPtr<UPCGComponent>(OriginalComponent->ToSoftObjectPath()) : TSoftObjectPtr<UPCGComponent>();
 }
 #endif
 
@@ -370,7 +395,7 @@ bool APCGPartitionActor::Teleport(const FVector& NewLocation)
 {
 	// We should not be teleporting a PA that is in use. We only teleport empty RuntimeGen PAs to their grid cell before initialization.
 	ensureMsgf(bIsRuntimeGenerated, TEXT("Teleporting a non-RuntimeGenerated partition actor '%s'."), *GetActorNameOrLabel());
-	ensureMsgf(LocalToOriginal.IsEmpty(), TEXT("Teleporting partition actor '%s' with %d entries in LocalToOriginal."), *GetActorNameOrLabel(), LocalToOriginal.Num());
+	ensureMsgf(LocalToOriginalBase.Num() == 0, TEXT("Teleporting partition actor '%s' with %d local components."), *GetActorNameOrLabel(), LocalToOriginalBase.Num());
 	ensureMsgf(OriginalToLocal.IsEmpty(), TEXT("Teleporting partition actor '%s' with %d entries in OriginalToLocal (stale derived map)."), *GetActorNameOrLabel(), OriginalToLocal.Num());
 
 	RootComponent->SetMobility(EComponentMobility::Movable);
@@ -416,18 +441,23 @@ void APCGPartitionActor::GetActorBounds(bool bOnlyCollidingComponents, FVector& 
 
 UPCGComponent* APCGPartitionActor::GetLocalComponent(const UPCGComponent* OriginalComponent) const
 {
-	return GetLocalComponent(OriginalComponent, /*bRebuildMappingOnNullEntries=*/true);
+	return Cast<UPCGComponent>(GetLocalComponentBase(OriginalComponent));
 }
 
-UPCGComponent* APCGPartitionActor::GetLocalComponent(const UPCGComponent* OriginalComponent, bool bRebuildMappingOnNullEntries) const
+UPCGComponentBase* APCGPartitionActor::GetLocalComponentBase(const UPCGComponentBase* OriginalComponent) const
 {
-	if (const TObjectPtr<UPCGComponent>* LocalComponent = OriginalToLocal.Find(OriginalComponent))
+	return GetLocalComponentBase(OriginalComponent, /*bRebuildMappingOnNullEntries=*/true);
+}
+
+UPCGComponentBase* APCGPartitionActor::GetLocalComponentBase(const UPCGComponentBase* OriginalComponent, bool bRebuildMappingOnNullEntries) const
+{
+	if (const TObjectPtr<UPCGComponentBase>* LocalComponent = OriginalToLocal.Find(OriginalComponent))
 	{
 		return *LocalComponent;
 	}
 	else if (bRebuildMappingOnNullEntries)
 	{
-		bool bNeedsRebuild = OriginalToLocal.Num() != LocalToOriginal.Num();
+		bool bNeedsRebuild = OriginalToLocal.Num() != LocalToOriginalBase.Num();
 		if (!bNeedsRebuild)
 		{
 			for (const auto& OriginalToLocalItem : OriginalToLocal)
@@ -439,11 +469,11 @@ UPCGComponent* APCGPartitionActor::GetLocalComponent(const UPCGComponent* Origin
 				}
 			}
 		}
-		
+
 		if(bNeedsRebuild)
 		{
 			const_cast<APCGPartitionActor*>(this)->RebuildOriginalToLocal();
-			return GetLocalComponent(OriginalComponent, /*bRebuildMappingOnNullEntries=*/false);
+			return GetLocalComponentBase(OriginalComponent, /*bRebuildMappingOnNullEntries=*/false);
 		}
 	}
 
@@ -452,8 +482,22 @@ UPCGComponent* APCGPartitionActor::GetLocalComponent(const UPCGComponent* Origin
 
 UPCGComponent* APCGPartitionActor::GetOriginalComponent(const UPCGComponent* LocalComponent) const
 {
-	const TSoftObjectPtr<UPCGComponent>* OriginalComponent = LocalToOriginal.Find(LocalComponent);
-	return OriginalComponent ? (*OriginalComponent).Get() : nullptr;
+	return Cast<UPCGComponent>(GetOriginalComponentBase(LocalComponent));
+}
+
+UPCGComponentBase* APCGPartitionActor::GetOriginalComponentBase(const UPCGComponentBase* LocalComponent) const
+{
+	const TSoftObjectPtr<UPCGComponentBase>* OriginalComponent = LocalToOriginalBase.Find(LocalComponent);
+	return OriginalComponent ? OriginalComponent->Get() : nullptr;
+}
+
+void APCGPartitionActor::RemoveNullRecords()
+{
+	// We can have multiple nullptr entries (if multiple components were removed), hence the while.
+	while (LocalToOriginalBase.Contains(nullptr))
+	{
+		LocalToOriginalBase.Remove(nullptr);
+	}
 }
 
 // deprecated
@@ -462,12 +506,12 @@ void APCGPartitionActor::CleanupDeadGraphInstances(bool bRemoveNonNullOnly)
 	CleanupDeadGraphInstancesInternal();
 }
 
-bool APCGPartitionActor::CleanupDeadGraphInstancesInternal(bool bCleanupTest, TArray<UPCGComponent*>* OutRemovedLocalComponents)
+bool APCGPartitionActor::CleanupDeadGraphInstancesInternal(bool bCleanupTest, TArray<UPCGComponentBase*>* OutRemovedLocalComponents)
 {
 	bool bModified = false;
 
 	// First find if we have any local dead instance (= nullptr) hooked to an original component.
-	TSet<TObjectKey<UPCGComponent>> DeadOriginalInstances;
+	TSet<TObjectKey<UPCGComponentBase>> DeadOriginalInstances;
 	for (const auto& OriginalToLocalItem : OriginalToLocal)
 	{
 		if (!OriginalToLocalItem.Value)
@@ -479,27 +523,27 @@ bool APCGPartitionActor::CleanupDeadGraphInstancesInternal(bool bCleanupTest, TA
 	if (!DeadOriginalInstances.IsEmpty())
 	{
 		bModified = true;
-		
+
 		if (!bCleanupTest)
 		{
 			Modify();
 
-			for (const TObjectKey<UPCGComponent>& DeadInstance : DeadOriginalInstances)
+			for (const TObjectKey<UPCGComponentBase>& DeadInstance : DeadOriginalInstances)
 			{
 				OriginalToLocal.Remove(DeadInstance);
 			}
 
-			LocalToOriginal.Remove(nullptr);
+			RemoveNullRecords();
 		}
 	}
 
 	// And do the same with dead original ones.
-	TSet<TObjectPtr<UPCGComponent>> DeadLocalInstances;
-	for (const auto& LocalToOriginalItem : LocalToOriginal)
+	TSet<TObjectPtr<UPCGComponentBase>> DeadLocalInstances;
+	for (const TPair<TObjectPtr<UPCGComponentBase>, TSoftObjectPtr<UPCGComponentBase>>& Record : LocalToOriginalBase)
 	{
-		if(IsValid(LocalToOriginalItem.Key) && !LocalToOriginalItem.Value.IsLoaded())
+		if (IsValid(Record.Key) && !Record.Value.IsLoaded())
 		{
-			DeadLocalInstances.Add(LocalToOriginalItem.Key);
+			DeadLocalInstances.Add(Record.Key);
 		}
 	}
 
@@ -519,13 +563,13 @@ bool APCGPartitionActor::CleanupDeadGraphInstancesInternal(bool bCleanupTest, TA
 
 		Modify();
 
-		for (const TObjectPtr<UPCGComponent>& DeadInstance : DeadLocalInstances)
+		for (const TObjectPtr<UPCGComponentBase>& DeadInstance : DeadLocalInstances)
 		{
-			LocalToOriginal.Remove(DeadInstance);
+			LocalToOriginalBase.Remove(DeadInstance);
 
 			if (DeadInstance)
 			{
-				DeadInstance->CleanupLocalImmediate(/*bRemoveComponents=*/true);
+				PCGPartitionActor::CleanupLocalComponentImmediate(DeadInstance);
 				DeadInstance->DestroyComponent();
 			}
 		}
@@ -533,7 +577,7 @@ bool APCGPartitionActor::CleanupDeadGraphInstancesInternal(bool bCleanupTest, TA
 		// Remove all dead entries.
 		for (auto It = OriginalToLocal.CreateIterator(); It; ++It)
 		{
-			UPCGComponent* ResolvedKey = It.Key().ResolveObjectPtr();
+			UPCGComponentBase* ResolvedKey = It.Key().ResolveObjectPtr();
 			if (!ResolvedKey || !IsValid(ResolvedKey))
 			{
 				It.RemoveCurrent();
@@ -544,7 +588,7 @@ bool APCGPartitionActor::CleanupDeadGraphInstancesInternal(bool bCleanupTest, TA
 	return bModified;
 }
 
-void APCGPartitionActor::AddGraphInstance(UPCGComponent* OriginalComponent)
+void APCGPartitionActor::AddGraphInstance(UPCGComponentBase* OriginalComponent)
 {
 	if (!OriginalComponent)
 	{
@@ -553,32 +597,38 @@ void APCGPartitionActor::AddGraphInstance(UPCGComponent* OriginalComponent)
 
 	// Make sure we don't have that graph twice;
 	// Here we'll check if there has been some changes worth propagating or not
-	UPCGComponent* LocalComponent = GetLocalComponent(OriginalComponent);
+	UPCGComponentBase* LocalComponent = GetLocalComponentBase(OriginalComponent);
 
 	if (LocalComponent)
 	{
 		// Update properties as needed and early out
 		LocalComponent->SetEditingMode(OriginalComponent->GetEditingMode(), OriginalComponent->GetSerializedEditingMode());
-		LocalComponent->SetPropertiesFromOriginal(OriginalComponent);
+		LocalComponent->SynchronizeFromOriginal(OriginalComponent);
 		LocalComponent->MarkAsLocalComponent();
 		LocalComponent->SetGenerationGridSize(PCGGridSize);
+		return;
+	}
+
+	const TSubclassOf<UPCGComponentBase> LocalComponentClass = OriginalComponent->GetClass();
+	if (!ensureMsgf(LocalComponentClass, TEXT("Partitioned component '%s' designates no local component class."), *OriginalComponent->GetPathName()))
+	{
 		return;
 	}
 
 	Modify(!OriginalComponent->IsInPreviewMode());
 
 	// Create a new local component
-	LocalComponent = NewObject<UPCGComponent>(this, NAME_None, OriginalComponent->IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
+	LocalComponent = NewObject<UPCGComponentBase>(this, LocalComponentClass, NAME_None, OriginalComponent->IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
 	LocalComponent->MarkAsLocalComponent();
 	LocalComponent->SetGenerationGridSize(PCGGridSize);
 
-	// Note: we'll place the local component prior to the SetPropertiesFromOriginal so that any code that relies on the parent-child relationship works here
+	// Note: we'll place the local component prior to the synchronization so that any code that relies on the parent-child relationship works here
 	OriginalToLocal.Emplace(OriginalComponent, LocalComponent);
-	LocalToOriginal.Emplace(LocalComponent, OriginalComponent);
+	LocalToOriginalBase.Emplace(LocalComponent, TSoftObjectPtr<UPCGComponentBase>(OriginalComponent));
 
 	// Implementation note: since this is a new component, we need to use the current editing mode only for both the current & serialized editing modes
 	LocalComponent->SetEditingMode(/*InEditingMode=*/OriginalComponent->GetEditingMode(), /*InSerializedEditingMode=*/OriginalComponent->GetEditingMode());
-	LocalComponent->SetPropertiesFromOriginal(OriginalComponent);
+	LocalComponent->SynchronizeFromOriginal(OriginalComponent);
 
 	LocalComponent->RegisterComponent();
 
@@ -586,11 +636,11 @@ void APCGPartitionActor::AddGraphInstance(UPCGComponent* OriginalComponent)
 	AddInstanceComponent(LocalComponent);
 }
 
-void APCGPartitionActor::RemapGraphInstance(const UPCGComponent* OldOriginalComponent, UPCGComponent* NewOriginalComponent)
+void APCGPartitionActor::RemapGraphInstance(const UPCGComponentBase* OldOriginalComponent, UPCGComponentBase* NewOriginalComponent)
 {
 	check(OldOriginalComponent && NewOriginalComponent);
 
-	UPCGComponent* LocalComponent = GetLocalComponent(OldOriginalComponent);
+	UPCGComponentBase* LocalComponent = GetLocalComponentBase(OldOriginalComponent);
 
 	if (!LocalComponent)
 	{
@@ -607,12 +657,12 @@ void APCGPartitionActor::RemapGraphInstance(const UPCGComponent* OldOriginalComp
 	}
 
 	OriginalToLocal.Remove(OldOriginalComponent);
-	LocalToOriginal.Remove(LocalComponent);
+	LocalToOriginalBase.Remove(LocalComponent);
 
 	LocalComponent->SetEditingMode(NewOriginalComponent->GetEditingMode(), NewOriginalComponent->GetSerializedEditingMode());
-	LocalComponent->SetPropertiesFromOriginal(NewOriginalComponent);
+	LocalComponent->SynchronizeFromOriginal(NewOriginalComponent);
 	OriginalToLocal.Emplace(NewOriginalComponent, LocalComponent);
-	LocalToOriginal.Emplace(LocalComponent, NewOriginalComponent);
+	LocalToOriginalBase.Emplace(LocalComponent, TSoftObjectPtr<UPCGComponentBase>(NewOriginalComponent));
 
 #if WITH_EDITOR
 	// When changing original data, it means that the data we have might point to newly stale data, hence we need to force dirty here
@@ -623,25 +673,25 @@ void APCGPartitionActor::RemapGraphInstance(const UPCGComponent* OldOriginalComp
 #endif
 }
 
-void APCGPartitionActor::RemapLocalComponent(UPCGComponent* OldLocalComponent, UPCGComponent* NewLocalComponent)
+void APCGPartitionActor::RemapLocalComponent(UPCGComponentBase* OldLocalComponent, UPCGComponentBase* NewLocalComponent)
 {
 	check(OldLocalComponent && NewLocalComponent);
 
-	// LocalToOriginal is keyed by the local component, so a reinstanced local leaves a stale key.
+	// The records are keyed by the local component, so a reinstanced local leaves a stale key.
 	// Repoint it to the new local and rebuild the derived OriginalToLocal map.
-	TSoftObjectPtr<UPCGComponent> OriginalComponent;
-	if (!LocalToOriginal.RemoveAndCopyValue(OldLocalComponent, OriginalComponent))
+	TSoftObjectPtr<UPCGComponentBase> OriginalComponent;
+	if (!LocalToOriginalBase.RemoveAndCopyValue(OldLocalComponent, OriginalComponent))
 	{
 		return;
 	}
 
-	LocalToOriginal.Emplace(NewLocalComponent, OriginalComponent);
+	LocalToOriginalBase.Emplace(NewLocalComponent, OriginalComponent);
 	RebuildOriginalToLocal();
 }
 
-bool APCGPartitionActor::RemoveGraphInstance(UPCGComponent* OriginalComponent)
+bool APCGPartitionActor::RemoveGraphInstance(UPCGComponentBase* OriginalComponent)
 {
-	UPCGComponent* LocalComponent = GetLocalComponent(OriginalComponent);
+	UPCGComponentBase* LocalComponent = GetLocalComponentBase(OriginalComponent);
 
 	if (!LocalComponent)
 	{
@@ -661,7 +711,7 @@ bool APCGPartitionActor::RemoveGraphInstance(UPCGComponent* OriginalComponent)
 	// make the difference between "generated in editor and immutable" and "generated in editor but can change".
 	// There is also another check when unregistering PCG Component to know if it is an unload unregister, that happens only in Editor, which should
 	// cover the exact case of the PCG Component being streamed out. But deleting the original PCG Component will cleanup the PAs.
-	if (OriginalComponent && !OriginalComponent->IsManagedByRuntimeGenSystem() && OriginalComponent->IsGeneratedOffline())
+	if (OriginalComponent && !OriginalComponent->GetExecutionState().IsManagedByRuntimeGenSystem() && OriginalComponent->IsGeneratedOffline())
 	{
 		const AActor* OriginalActor = OriginalComponent->GetOwner();
 		UE_LOGF(LogPCG, Log, "Original component on actor '%ls' got unloaded but Partition actor '%ls' will not cleanup since it was generated offline. "
@@ -676,14 +726,14 @@ bool APCGPartitionActor::RemoveGraphInstance(UPCGComponent* OriginalComponent)
 	// CancelGeneration runs on the game thread and synchronously waits on active worker tasks, so once it returns
 	// no worker thread can be mid-execution resolving this local's Original. Removing the mapping below is then safe.
 	// Without this, a worker-thread task (e.g. a grid linkage retrieve) can resolve a null Original in the window
-	// between the mapping removal and the cancel that CleanupLocalImmediate performs later.
+	// between the mapping removal and the cancel that the immediate cleanup performs later.
 	LocalComponent->CancelGeneration();
 
 	OriginalToLocal.Remove(OriginalComponent);
-	LocalToOriginal.Remove(LocalComponent);
+	LocalToOriginalBase.Remove(LocalComponent);
 
 	// TODO Add option to not cleanup?
-	LocalComponent->CleanupLocalImmediate(/*bRemoveComponents=*/true);
+	PCGPartitionActor::CleanupLocalComponentImmediate(LocalComponent);
 
 	// If the component is tagged as "preview-on-load" we shouldn't actually remove it, otherwise we'll cause a change on the actor.
 	if (LocalComponent->GetEditingMode() == EPCGEditorDirtyMode::Preview && LocalComponent->GetSerializedEditingMode() == EPCGEditorDirtyMode::LoadAsPreview)
@@ -699,16 +749,16 @@ bool APCGPartitionActor::RemoveGraphInstance(UPCGComponent* OriginalComponent)
 	return OriginalToLocal.IsEmpty() && LoadedPreviewComponents.IsEmpty();
 }
 
-void APCGPartitionActor::RemoveLocalComponent(UPCGComponent* LocalComponent)
+void APCGPartitionActor::RemoveLocalComponent(UPCGComponentBase* LocalComponent)
 {
 	if (!LocalComponent)
 	{
 		return;
 	}
 
-	UPCGComponent* OriginalComponent = GetOriginalComponent(LocalComponent);
+	UPCGComponentBase* OriginalComponent = GetOriginalComponentBase(LocalComponent);
 
-	LocalToOriginal.Remove(LocalComponent);
+	LocalToOriginalBase.Remove(LocalComponent);
 	OriginalToLocal.Remove(OriginalComponent);
 }
 
@@ -717,7 +767,7 @@ AActor* APCGPartitionActor::GetSceneOutlinerParent() const
 {
 	APCGWorldActor* PCGWorldActor = PCGHelpers::FindPCGWorldActor(GetWorld());
 	ULevel* Level = GetLevel();
-	
+
 	if (Level && Level->IsPersistentLevel() && PCGWorldActor)
 	{
 		return PCGWorldActor;
@@ -725,7 +775,7 @@ AActor* APCGPartitionActor::GetSceneOutlinerParent() const
 	else
 	{
 		return Super::GetSceneOutlinerParent();
-	}	
+	}
 }
 
 bool APCGPartitionActor::CanEditChange(const FProperty* InProperty) const
@@ -787,9 +837,9 @@ void APCGPartitionActor::PostCreation(const FPCGGridDescriptor& GridDescriptor)
 bool APCGPartitionActor::IsSafeForDeletion() const
 {
 	ensure(IsInGameThread());
-	for (const TObjectPtr<UPCGComponent>& PCGComponent : GetAllOriginalPCGComponents())
+	for (const TObjectPtr<UPCGComponentBase>& OriginalComponent : GetAllOriginalComponentBases())
 	{
-		if (PCGComponent && (PCGComponent->IsGenerating() || PCGComponent->IsCleaningUp()))
+		if (OriginalComponent && (OriginalComponent->IsGenerating() || OriginalComponent->IsCleaningUp()))
 		{
 			return false;
 		}
@@ -800,23 +850,23 @@ bool APCGPartitionActor::IsSafeForDeletion() const
 
 bool APCGPartitionActor::HasLocalPCGComponents() const
 {
-	return !LocalToOriginal.IsEmpty();
+	return LocalToOriginalBase.Num() > 0;
 }
 
-TSet<TObjectPtr<UPCGComponent>> APCGPartitionActor::GetAllLocalPCGComponents() const
+TSet<TObjectPtr<UPCGComponentBase>> APCGPartitionActor::GetAllLocalComponentBases() const
 {
-	TSet<TObjectPtr<UPCGComponent>> ResultComponents;
-	LocalToOriginal.GetKeys(ResultComponents);
+	TSet<TObjectPtr<UPCGComponentBase>> ResultComponents;
+	LocalToOriginalBase.GetKeys(ResultComponents);
 
 	return ResultComponents;
 }
 
-TSet<TObjectPtr<UPCGComponent>> APCGPartitionActor::GetAllOriginalPCGComponents() const
+TSet<TObjectPtr<UPCGComponentBase>> APCGPartitionActor::GetAllOriginalComponentBases() const
 {
-	TSet<TObjectPtr<UPCGComponent>> ResultComponents;
-	for(const TPair<TObjectKey<UPCGComponent>, TObjectPtr<UPCGComponent>>& OriginalPair : OriginalToLocal)
+	TSet<TObjectPtr<UPCGComponentBase>> ResultComponents;
+	for (const TPair<TObjectKey<UPCGComponentBase>, TObjectPtr<UPCGComponentBase>>& OriginalPair : OriginalToLocal)
 	{
-		if (UPCGComponent* OriginalComponent = OriginalPair.Key.ResolveObjectPtr())
+		if (UPCGComponentBase* OriginalComponent = OriginalPair.Key.ResolveObjectPtr())
 		{
 			ResultComponents.Add(OriginalComponent);
 		}
@@ -825,18 +875,46 @@ TSet<TObjectPtr<UPCGComponent>> APCGPartitionActor::GetAllOriginalPCGComponents(
 	return ResultComponents;
 }
 
-UPCGSubsystem* APCGPartitionActor::GetSubsystem() const 
+TSet<TObjectPtr<UPCGComponent>> APCGPartitionActor::GetAllLocalPCGComponents() const
+{
+	TSet<TObjectPtr<UPCGComponent>> ResultComponents;
+	for (const TPair<TObjectPtr<UPCGComponentBase>, TSoftObjectPtr<UPCGComponentBase>>& Record : LocalToOriginalBase)
+	{
+		if (UPCGComponent* LocalComponent = Cast<UPCGComponent>(Record.Key))
+		{
+			ResultComponents.Add(LocalComponent);
+		}
+	}
+
+	return ResultComponents;
+}
+
+TSet<TObjectPtr<UPCGComponent>> APCGPartitionActor::GetAllOriginalPCGComponents() const
+{
+	TSet<TObjectPtr<UPCGComponent>> ResultComponents;
+	for (const TPair<TObjectKey<UPCGComponentBase>, TObjectPtr<UPCGComponentBase>>& OriginalPair : OriginalToLocal)
+	{
+		if (UPCGComponent* OriginalComponent = Cast<UPCGComponent>(OriginalPair.Key.ResolveObjectPtr()))
+		{
+			ResultComponents.Add(OriginalComponent);
+		}
+	}
+
+	return ResultComponents;
+}
+
+UPCGSubsystem* APCGPartitionActor::GetSubsystem() const
 {
 	return UPCGSubsystem::GetInstance(GetWorld());
 }
 
 #if WITH_EDITOR
-bool APCGPartitionActor::ChangeTransientState(UPCGComponent* OriginalComponent, EPCGEditorDirtyMode EditingMode)
+bool APCGPartitionActor::ChangeTransientState(UPCGComponentBase* OriginalComponent, EPCGEditorDirtyMode EditingMode)
 {
 	check(OriginalComponent);
 
 	// First, propagate the transient state to the matching local component if any
-	if (UPCGComponent* LocalComponent = GetLocalComponent(OriginalComponent))
+	if (UPCGComponentBase* LocalComponent = GetLocalComponentBase(OriginalComponent))
 	{
 		LocalComponent->SetEditingMode(/*CurrentEditingMode=*/EditingMode, /*SerializedEditingMode=*/EditingMode);
 		LocalComponent->ChangeTransientState(EditingMode);
@@ -845,7 +923,7 @@ bool APCGPartitionActor::ChangeTransientState(UPCGComponent* OriginalComponent, 
 	// Then, when switching to anything but preview, we must get rid of any still-loaded components that would have been removed otherwise
 	if (EditingMode != EPCGEditorDirtyMode::Preview)
 	{
-		TArray<UPCGComponent*> LocalComponentsToDelete;
+		TArray<UPCGComponentBase*> LocalComponentsToDelete;
 
 		for (const auto& LoadedPreviewLocalToOriginal : LoadedPreviewComponents)
 		{
@@ -858,11 +936,11 @@ bool APCGPartitionActor::ChangeTransientState(UPCGComponent* OriginalComponent, 
 		// Streamlined version of RemoveGraphInstance
 		Modify(!LocalComponentsToDelete.IsEmpty());
 
-		for (UPCGComponent* LocalComponent : LocalComponentsToDelete)
+		for (UPCGComponentBase* LocalComponent : LocalComponentsToDelete)
 		{
 			LoadedPreviewComponents.Remove(LocalComponent);
 			LocalComponent->ChangeTransientState(EditingMode);
-			LocalComponent->CleanupLocalImmediate(/*bRemoveComponents=*/true);
+			PCGPartitionActor::CleanupLocalComponentImmediate(LocalComponent);
 			LocalComponent->DestroyComponent();
 		}
 	}

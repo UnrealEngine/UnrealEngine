@@ -1077,9 +1077,9 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 			bool bFoundInspectedChild = false;
 
 			// @todo_pcg: support execution source
-			if(UPCGComponent* OriginalComponent = Cast<UPCGComponent>(ExecutionSource))
+			if (UPCGComponentBase* OriginalComponent = Cast<UPCGComponentBase>(ExecutionSource))
 			{
-				Subsystem->ForAllOverlappingComponentsInHierarchy(OriginalComponent, [ThisGenerationGridSize, &bFoundInspectedChild](UPCGComponent* InLocalComponent)
+				Subsystem->ForAllOverlappingComponentsInHierarchy(OriginalComponent, [ThisGenerationGridSize, &bFoundInspectedChild](UPCGComponentBase* InLocalComponent)
 				{
 					if (InLocalComponent->GetExecutionState().GetGenerationGridSize() < ThisGenerationGridSize && InLocalComponent->GetExecutionState().GetInspection().IsInspecting())
 					{

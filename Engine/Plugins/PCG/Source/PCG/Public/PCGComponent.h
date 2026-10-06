@@ -87,8 +87,6 @@ namespace PCGTestsCommon
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), meta = (BlueprintSpawnableComponent, PrioritizeCategories = "PCG"))
 class UPCGComponent : public UPCGComponentBase
 {
-	UE_API UPCGComponent(const FObjectInitializer& InObjectInitializer);
-
 	GENERATED_BODY()
 
 	friend class FPCGComponentExecutionState;
@@ -100,6 +98,8 @@ class UPCGComponent : public UPCGComponentBase
 	friend struct FPCGWorldPartitionBuilder;
 
 public:
+	UE_API UPCGComponent(const FObjectInitializer& InObjectInitializer);
+
 	/** ~Begin IPCGGraphExecutionSource interface */
 	virtual IPCGGraphExecutionState& GetExecutionState() override { return ExecutionState; }
 	virtual const IPCGGraphExecutionState& GetExecutionState() const override { return ExecutionState; }
@@ -108,7 +108,6 @@ public:
 	/** ~Begin UObject interface */
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
-	UE_API virtual void BeginDestroy() override;
 	UE_API virtual bool IsEditorOnly() const override;
 	UE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
 
@@ -120,7 +119,6 @@ public:
 
 	//~Begin UActorComponent Interface
 	UE_API virtual void BeginPlay() override;
-	UE_API virtual void OnRegister() override;
 
 protected:
 	friend struct FPCGComponentInstanceData;
@@ -128,8 +126,6 @@ protected:
 
 	UE_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 	//~End UActorComponent Interface
-
-	UE_API virtual void OnComponentDestroyedBeforeUnregister() override;
 
 public:
 	UE_API UPCGData* GetPCGData() const;
@@ -139,15 +135,15 @@ public:
 	UE_API UPCGData* GetLandscapeHeightPCGData() const;
 	UE_API UPCGData* GetOriginalActorPCGData() const;
 
-	/** If this is a local component returns the original component, otherwise returns self. */
+	UE_DEPRECATED(6.0, "Use GetOriginalComponentBase or GetExecutionState().GetOriginalSource() instead.")
 	UE_API UPCGComponent* GetOriginalComponent() const;
+
+	UE_DEPRECATED(6.0, "Use GetOriginalComponentBase or GetExecutionState().GetOriginalSource() instead.")
 	UE_API const UPCGComponent* GetConstOriginalComponent() const;
 
 	UPCGSchedulingPolicyBase* GetRuntimeGenSchedulingPolicy() const { return SchedulingPolicy; }
 
 	UE_API bool DoesGridDependOnWorldStreaming(uint32 InGridSize) const;
-
-	UE_API bool CanPartition() const;
 
 	/**
 	 * Returns the underlying PCG Graph for this component.
@@ -224,20 +220,8 @@ public:
 	UE_API AActor* ClearPCGLink(UClass* TemplateActor = nullptr);
 	using UPCGComponentBase::ClearPCGLink;
 
-	uint32 GetGenerationGridSize() const { return GenerationGridSize; }
-	void SetGenerationGridSize(uint32 InGenerationGridSize) { GenerationGridSize = InGenerationGridSize; }
-
 	/** Get the grid that this component is executing on without grid scaling applied. */
 	EPCGHiGenGrid GetUnscaledGenerationGrid() const;
-
-	/** Store data with a resource key that identifies the pin. */
-	UE_API void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData);
-
-	/** Lookup data using a resource key that identifies the pin. */
-	UE_API const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey);
-
-	/** Clear any data stored for any pins. */
-	UE_API void ClearPerPinGeneratedOutput();
 
 	/** Set the runtime generation scheduling policy type. */
 	UE_API void SetSchedulingPolicyClass(TSubclassOf<UPCGSchedulingPolicyBase> InSchedulingPolicyClass);
@@ -253,6 +237,8 @@ public:
 
 	/** Allows executing runtime PCG graphs without partition actors and local PCG components. */
 	UE_API bool UseActorComponentlessGeneration() const;
+	
+	UE_API virtual FVector GetGridCellOffset() const override;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (DisplayPriority = 100))
 	bool bActivated = true;
@@ -261,14 +247,14 @@ public:
 	 * Will partition the component in a grid, dispatching the generation to multiple local components. Grid size is determined by the
 	 * PCGWorldActor unless the graph has Hierarchical Generation enabled, in which case grid sizes are determined by the graph.
 	 */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "!bIsComponentLocal", DisplayName = "Is Partitioned", DisplayPriority = 500))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "!IsLocalComponent()", DisplayName = "Is Partitioned", DisplayPriority = 500))
 	bool bIsComponentPartitioned = false;
 
 	/** World-space grid translation for aligning partitioned generation with other grids, such as landscape components. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Settings, meta = (EditCondition = "bIsComponentPartitioned && !bIsComponentLocal", EditConditionHides))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Settings, meta = (EditCondition = "bIsComponentPartitioned && !IsLocalComponent()", EditConditionHides))
 	FVector GridCellOffset = FVector::ZeroVector;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (EditCondition = "!bIsComponentLocal", EditConditionHides, DisplayPriority = 200))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (EditCondition = "!IsLocalComponent()", EditConditionHides, DisplayPriority = 200))
 	EPCGComponentGenerationTrigger GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnLoad;
 
 	/** When Generation Trigger is OnDemand, we can still force the component to generate on drop. */
@@ -347,14 +333,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 	UE_API virtual void OnRefresh(bool bForceRefresh) override;
 
-	UE_API virtual void StartGenerationInProgress() override;
-
 	bool WasGeneratedThisSession() const { return bWasGeneratedThisSession; }
-
-	/** Dirty generated data depending on the flag. By default the call is forwarded to the local components.
-	    We don't forward if the local component has callbacks that would dirty them too.
-		For example: When a tracked actor move, we only want to dirty the impacted local components.*/
-	UE_API virtual void DirtyGenerated(EPCGComponentDirtyFlag DataToDirtyFlag = EPCGComponentDirtyFlag::None, bool bDispatchToLocalComponents = true) override;
 
 	/** Know if we need to force a generation, in case of BP added to the world in editor */
 	UE_API bool ShouldGenerateBPPCGAddedToWorld() const;
@@ -366,22 +345,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	*/
 	UE_API void SetIsPartitioned(bool bIsNowPartitioned);
 
-	UE_API bool IsPartitioned() const;
-	bool IsLocalComponent() const { return bIsComponentLocal; }
+	/** Partitioned when the component asks for it, through bIsComponentPartitioned. */
+	UE_API virtual bool IsPartitioned() const override;
 
 	/** Returns true if the component is managed by the runtime generation system. Nothing else should generate or cleanup this component. */
 	bool IsManagedByRuntimeGenSystem() const { return GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime; }
 
-	/** Returns true if component should output on a 2D Grid */
-	UE_API bool Use2DGrid() const;
-
-	/** Returns a GridDescriptor based on this component for the specified grid size */
-	UE_API FPCGGridDescriptor GetGridDescriptor(uint32 GridSize) const;
-
-	/* Responsibility of the PCG Partition Actor to mark is local */
-	void MarkAsLocalComponent() { bIsComponentLocal = true; }
-
-	/** Updates internal properties from other component, dirties as required but does not trigger Refresh */
+	UE_DEPRECATED(6.0, "Use SynchronizeFromOriginal instead.")
 	UE_API void SetPropertiesFromOriginal(const UPCGComponent* Original);
 
 	UFUNCTION(BlueprintCallable, Category="PCG|Advanced")
@@ -416,14 +386,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
 protected:
-	FPCGGridDescriptor GetGridDescriptorInternal(uint32 GridSize, bool bRuntimeHashUpdate) const;
-	
 	UE_API void RefreshSchedulingPolicy();
 
 protected:
-	UPROPERTY(Transient, VisibleAnywhere, Category = Debug, meta = (DisplayPriority=300))
-	uint32 GenerationGridSize = PCGHiGenGrid::UnboundedGridSize();
-
 	/** Used to store the CurrentEditingMode when it is forcefully changed by another system, such as runtime generation. */
 	EPCGEditorDirtyMode PreviousEditingMode = EPCGEditorDirtyMode::Normal;
 
@@ -462,10 +427,6 @@ private:
 
 	/** ~Begin UPCGComponentBase interface */
 	virtual FPCGTaskId RequestGeneration(const IPCGGraphExecutionState::FGenerateParams& InGenerateParams) override;
-	virtual FPCGTaskId RequestCleanup(const IPCGGraphExecutionState::FCleanupParams& InCleanupParams) override;
-	virtual FPCGTaskId ScheduleGenerationTasks(bool bForce, uint32 Grid, const TArray<FPCGTaskId>& InDependencies) override;
-	virtual FPCGTaskId ScheduleCleanupTasks(bool bReleaseManagedResources, const TArray<FPCGTaskId>& InDependencies) override;
-	virtual bool HasLocalSourcesToCleanup() override;
 	virtual FPCGElementPtr CreateInputElement() const override;
 	virtual void ExecutePreGraph(FPCGContext* InContext) override;
 	virtual void OnGenerationStarted() override;
@@ -474,8 +435,10 @@ private:
 	virtual void PostCleanupGraph(bool bRemoveComponents) override;
 	virtual void OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResources) override;
 	virtual void OnGraphChangedAtRuntime(bool bHasGraph, EPCGChangeType ChangeType) override;
-	virtual void ForEachLocalComponent(TFunctionRef<void(UPCGComponentBase*)> InFunc) override;
 	virtual void OnPCGLinkCleared(AActor* InNewActor) override;
+	virtual bool SynchronizeLeafStateFromOriginal(const UPCGComponentBase* InOriginalComponent, EPCGComponentDirtyFlag& InOutDirtyFlag) override;
+	virtual bool FinalizeSynchronizationFromOriginal(const UPCGComponentBase* InOriginalComponent) override;
+	virtual uint32 GetRuntimeGridDescriptorHash() const override { return RuntimeGridDescriptorHash; }
 	/** ~End UPCGComponentBase interface */
 
 	UE_API void CallPostGenerateFunctions(FPCGContext* Context) const;
@@ -489,7 +452,7 @@ protected:
 	UE_API virtual void MigrateDeprecatedManagedResources() override;
 	UE_API virtual bool CanEditEditingMode() const override;
 	UE_API virtual EPCGEditorDirtyMode ResolveEditingModeOnLoad() const override;
-	UE_API virtual void OnTransientStateChanged(EPCGEditorDirtyMode NewEditingMode, bool bGeneratedContentChanged) override;
+	UE_API virtual void InvalidateCachedData(EPCGComponentDirtyFlag DirtyFlag) override;
 	UE_API virtual EPCGRefreshRequestResult ProcessRefreshRequest(EPCGChangeType ChangeType) override;
 	UE_API virtual void OnEditorPropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void AppendTrackedKeys(FPCGSelectionKeyToSettingsMap& InOutKeysToSettings) const override;
@@ -529,28 +492,6 @@ private:
 	UE_DEPRECATED(5.8, "Moved to ManagedResourceContainer")
 	UPROPERTY()
 	TArray<TObjectPtr<UPCGManagedResource>> GeneratedResources_DEPRECATED;
-
-#if WITH_EDITORONLY_DATA
-	// In order to be more efficient for tracking when a partitioned PCG Component depends on another partitioned PCG component, keep the accumulated
-	// bounds of all the local changes.
-	UPROPERTY(Transient)
-	FBox LocalChangedBounds = FBox(EForceInit::ForceInit);
-
-	mutable PCG::FLock LocalChangedBoundsLock;
-#endif // WITH_EDITORONLY_DATA
-
-	/** If any graph edges cross execution grid sizes, data on the edge is stored / retrieved from this map. */
-	UPROPERTY(Transient, NonTransactional, VisibleAnywhere, Category = Debug, meta = (DisplayPriority=700))
-	TMap<FString, FPCGDataCollection> PerPinGeneratedOutput;
-
-	mutable FTransactionallySafeRWLock PerPinGeneratedOutputLock;
-
-#if WITH_EDITOR
-	bool bPendingGenerationGridChange = false;
-#endif // WITH_EDITOR
-
-	UPROPERTY(VisibleAnywhere, Transient, Category = Debug, meta = (EditCondition = false, EditConditionHides))
-	bool bIsComponentLocal = false;
 
 	/** Manual override for the enabling actor componentless generation. */
 	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Advanced", meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))

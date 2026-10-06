@@ -939,7 +939,7 @@ bool UPCGWorldPartitionBuilder::RunPerCell(UWorld* InWorld, const FCellInfo& InC
 		// When processing a PA make sure to only collect the top level grid actors, we are then going to find all child grid actors in a next step
 		if (APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(InComponent->GetOwner()))
 		{
-			UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(InComponent);
+			UPCGComponent* OriginalComponent = Cast<UPCGComponent>(PartitionActor->GetOriginalComponentBase(InComponent));
 			check(OriginalComponent);
 			
 			// Avoid calling this multiple times
@@ -1965,9 +1965,10 @@ void FPCGWorldPartitionBuilder::LoadPartitionedActorDependencies(UWorld* InWorld
 		{
 			bool bRebuildOriginalToLocal = false;
 
-			for (TObjectPtr<UPCGComponent> PCGComponent : PartitionActor->GetAllLocalPCGComponents())
+			for (const TObjectPtr<UPCGComponentBase>& LocalComponent : PartitionActor->GetAllLocalComponentBases())
 			{
-				if (PCGComponent)
+				// The builder handles the legacy components only.
+				if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(LocalComponent))
 				{
 					// If the Original Component for this Local Component isn't loaded, try and load it (this is to avoid removing a dead instance because original isn't loaded yet)
 					TSoftObjectPtr<UPCGComponent> OriginalPCGComponentPtr = PartitionActor->GetOriginalComponentSoftObjectPtr(PCGComponent);
@@ -2121,15 +2122,18 @@ bool FPCGWorldPartitionBuilder::UpdatePartitionedActors(UWorld* InWorld, const T
 		if (PartitionActor->GetLevel() == InWorld->PersistentLevel)
 		{
 			// Here we cleanup dead graphs since we tried to load the Original components before, if they can't resolve it means they don't exist anymore.
-			TArray<UPCGComponent*> DeadLocalComponents;
+			TArray<UPCGComponentBase*> DeadLocalComponents;
 
 			// Test first so we can update editing mode before doing the clean up
 			if (PartitionActor->CleanupDeadGraphInstancesInternal(/*bCleanupTest=*/true, &DeadLocalComponents))
 			{
-				for (UPCGComponent* DeadLocalComponent : DeadLocalComponents)
+				for (UPCGComponentBase* DeadLocalComponent : DeadLocalComponents)
 				{
-					// Update editing mode before cleaning up to make sure cleanup gets persisted
-					FPCGWorldPartitionBuilder::UpdateEditingMode(DeadLocalComponent);
+					// Update editing mode before cleaning up to make sure cleanup gets persisted. The builder handles the legacy components only.
+					if (UPCGComponent* DeadLegacyLocalComponent = Cast<UPCGComponent>(DeadLocalComponent))
+					{
+						FPCGWorldPartitionBuilder::UpdateEditingMode(DeadLegacyLocalComponent);
+					}
 				}
 
 				PartitionActor->CleanupDeadGraphInstancesInternal(/*bCleanupTest=*/false);
@@ -2140,7 +2144,7 @@ bool FPCGWorldPartitionBuilder::UpdatePartitionedActors(UWorld* InWorld, const T
 			{
 				if (!Mapping.Value.Contains(PartitionActor))
 				{
-					if (UPCGComponent* LocalComponent = PartitionActor->GetLocalComponent(Mapping.Key))
+					if (UPCGComponent* LocalComponent = Cast<UPCGComponent>(PartitionActor->GetLocalComponentBase(Mapping.Key)))
 					{
 						// Update editing mode before removing graph instance to make sure cleanup gets persisted
 						FPCGWorldPartitionBuilder::UpdateEditingMode(LocalComponent);
@@ -2166,7 +2170,7 @@ void FPCGWorldPartitionBuilder::CollectSubGridComponentsToGenerate(UWorld* InWor
 		{
 			if (APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(ComponentToGenerate->GetOwner()))
 			{
-				if (UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(ComponentToGenerate))
+				if (UPCGComponent* OriginalComponent = Cast<UPCGComponent>(PartitionActor->GetOriginalComponentBase(ComponentToGenerate)))
 				{
 					// Add dependency on Unbounded generation if it is part of the components to generate
 					if (InComponentsToGenerate.Contains(OriginalComponent))
@@ -2208,10 +2212,10 @@ void FPCGWorldPartitionBuilder::CollectSubGridComponentsToGenerateInternal(UPCGS
 			check(SubPartitionActor->GetPCGGridSize() == InGridSizes[InGridSizeIndex]);
 			if (InPartitionActor->GetFixedBounds().IsInsideXY(SubPartitionActor->GetFixedBounds().GetCenter()))
 			{
-				if (UPCGComponent* LocalComponent = SubPartitionActor->GetLocalComponent(InOriginalComponent))
+				if (UPCGComponent* LocalComponent = Cast<UPCGComponent>(SubPartitionActor->GetLocalComponentBase(InOriginalComponent)))
 				{
 					LocalAdditionalComponentsToGenerate.Add(LocalComponent);
-					OutDependencies.Add(LocalComponent, InPartitionActor->GetLocalComponent(InOriginalComponent));
+					OutDependencies.Add(LocalComponent, Cast<UPCGComponent>(InPartitionActor->GetLocalComponentBase(InOriginalComponent)));
 				}
 			}
 			return InvalidPCGTaskId;

@@ -7,7 +7,8 @@
 class UPCGComponentBase;
 
 /**
- * Execution-state adapter shared by the PCG actor components: the owner actor is the target and provides the bounds and the self data.
+ * Execution-state adapter shared by the PCG actor components: the owner actor is the target and provides the bounds and the self data,
+ * and the partition actors hosting the local components provide the grid relationships.
  */
 class FPCGComponentBaseExecutionState : public IPCGGraphExecutionState
 {
@@ -21,11 +22,15 @@ public:
 	PCG_API virtual int32 GetSeed() const override;
 	PCG_API virtual FString GetDebugName() const override;
 	PCG_API virtual FTransform GetTransform() const override;
+	PCG_API virtual FTransform GetOriginalTransform() const override;
 	PCG_API virtual UWorld* GetWorld() const override;
 	PCG_API virtual UObject* GetTarget() const override;
 	PCG_API virtual bool HasAuthority() const override;
 	PCG_API virtual FBox GetBounds() const override;
+	PCG_API virtual FBox GetOriginalBounds() const override;
 	PCG_API virtual FBox GetLocalSpaceBounds() const override;
+	PCG_API virtual FBox GetOriginalLocalSpaceBounds() const override;
+	PCG_API virtual FBox GetTotalBounds() const override;
 	PCG_API virtual UPCGGraph* GetGraph() const override;
 	PCG_API virtual UPCGGraphInstance* GetGraphInstance() const override;
 	PCG_API virtual void Cancel() override;
@@ -38,6 +43,15 @@ public:
 	PCG_API virtual FPCGTaskId Cleanup(const FCleanupParams& InCleanupParams) override;
 	PCG_API virtual void ExecutePreGraph(FPCGContext* InContext) override;
 	PCG_API virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
+	PCG_API virtual IPCGGraphExecutionSource* GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const override;
+	PCG_API virtual bool IsPartitioned() const override;
+	PCG_API virtual bool IsLocalSource() const override;
+	PCG_API virtual bool Use2DGrid() const override;
+	PCG_API virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const override;
+	PCG_API virtual uint32 GetGenerationGridSize() const override;
+	PCG_API virtual FIntVector GetGenerationGridCoords() const override;
+	PCG_API virtual void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData) const override;
+	PCG_API virtual const FPCGDataCollection* RetrieveOutputDataForPin(const FString& InResourceKey) const override;
 	PCG_API virtual bool IsInPreviewMode() const override;
 	PCG_API virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override;
 	PCG_API virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override;

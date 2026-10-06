@@ -199,32 +199,6 @@ bool FPCGComponentLiteImplicitInputsDiagnosedTest::RunTest(const FString& Parame
 	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGComponentLiteHierarchicalGenerationRefusedTest, FPCGComponentLiteEditorTest, "Plugins.PCG.ComponentLite.HierarchicalGenerationRefused", PCGTestsCommon::TestFlags)
-
-bool FPCGComponentLiteHierarchicalGenerationRefusedTest::RunTest(const FString& Parameters)
-{
-	using namespace PCGComponentLiteEditorTest;
-	FHarness Harness;
-	UPCGComponentLite* Lite = Harness.Lite;
-
-	// Hierarchical generation has no public setter: flip the reflected property, as the details panel does.
-	UPCGGraph* Graph = MakePointsGraph(1);
-	FBoolProperty* HierarchicalGenerationProperty = CastField<FBoolProperty>(UPCGGraph::StaticClass()->FindPropertyByName(TEXT("bUseHierarchicalGeneration")));
-	UTEST_NOT_NULL("Hierarchical generation property", HierarchicalGenerationProperty);
-	HierarchicalGenerationProperty->SetPropertyValue_InContainer(Graph, true);
-	UTEST_TRUE("Hierarchical generation enabled", Graph->IsHierarchicalGenerationEnabled());
-	Harness.AssignGraph(Graph);
-
-	AddExpectedMessage(TEXT("uses hierarchical generation"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/1, /*IsRegex=*/false);
-
-	UTEST_TRUE("Request refused", Harness.Generate(/*bForce=*/true) == InvalidPCGTaskId);
-	UTEST_FALSE("Not generating", Lite->IsGenerating());
-	UTEST_TRUE("Idle", Harness.TickUntilIdle());
-	UTEST_TRUE("Nothing ran", Harness.GenerationStatuses.IsEmpty());
-
-	return true;
-}
-
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGComponentLiteReconstructionTest, FPCGComponentLiteEditorTest, "Plugins.PCG.ComponentLite.Reconstruction", PCGTestsCommon::TestFlags)
 
 bool FPCGComponentLiteReconstructionTest::RunTest(const FString& Parameters)

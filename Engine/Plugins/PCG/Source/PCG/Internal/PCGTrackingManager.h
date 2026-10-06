@@ -118,7 +118,7 @@ public:
 	TSet<IPCGGraphExecutionSource*> GetAllRegisteredExecutionSources() const;
 
 	/** Retrieves a local component using grid descriptor and grid coordinates, returns nullptr if no such component is found. */
-	UPCGComponent* GetLocalComponent(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords, const UPCGComponent* InOriginalComponent) const;
+	UPCGComponentBase* GetLocalComponent(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords, const UPCGComponentBase* InOriginalComponent) const;
 
 	APCGPartitionActor* GetPartitionActor(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const;
 
@@ -153,10 +153,10 @@ private:
 	void UnregisterNonPartitionedExecutionSource(IPCGGraphExecutionSource* InExecutionSource);
 
 	/* Call the InFunc function to all local component registered to the original component. Return the list of all the tasks scheduled. Thread safe*/
-	TArray<FPCGTaskId> DispatchToRegisteredLocalComponents(UPCGComponent* OriginalComponent, const TFunctionRef<FPCGTaskId(UPCGComponent*, const TArray<FPCGTaskId>&)>& InFunc) const;
+	TArray<FPCGTaskId> DispatchToRegisteredLocalComponents(UPCGComponentBase* OriginalComponent, const TFunctionRef<FPCGTaskId(UPCGComponentBase*, const TArray<FPCGTaskId>&)>& InFunc) const;
 
 	/* Call the InFunc function to all local component from the set of partition actors. Return the list of all the tasks scheduled. */
-	TArray<FPCGTaskId> DispatchToLocalComponents(UPCGComponent* OriginalComponent, const TSet<TObjectPtr<APCGPartitionActor>>& PartitionActors, const TFunctionRef<FPCGTaskId(UPCGComponent*, const TArray<FPCGTaskId>&)>& InFunc) const;
+	TArray<FPCGTaskId> DispatchToLocalComponents(UPCGComponentBase* OriginalComponent, const TSet<TObjectPtr<APCGPartitionActor>>& PartitionActors, const TFunctionRef<FPCGTaskId(UPCGComponentBase*, const TArray<FPCGTaskId>&)>& InFunc) const;
 
 	/** Call the InFunc function to all partitioned execution sources which bounds intersect 'InBounds'. */
 	void ForAllIntersectingPartitionedExecutionSources(const FBoxCenterAndExtent& InBounds, TFunctionRef<void(IPCGGraphExecutionSource*)> InFunc) const;
@@ -168,16 +168,19 @@ private:
 	TArray<IPCGGraphExecutionSource*> GetAllIntersectingExecutionSources(const FBoxCenterAndExtent& InBounds) const;
 
 	/** Update the current mapping between a PCG component and its PCG Partition actors */
-	void UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent, bool bInChangeGraphInstances = true);
+	void UpdateMappingPCGComponentPartitionActor(UPCGComponentBase* InComponent, bool bInChangeGraphInstances = true);
 
 	/** Returns the current mapping between a PCG component and its PCG Partition actors */
-	TSet<TObjectPtr<APCGPartitionActor>> GetPCGComponentPartitionActorMappings(UPCGComponent* InComponent) const;
-	
+	TSet<TObjectPtr<APCGPartitionActor>> GetPCGComponentPartitionActorMappings(const UPCGComponentBase* InComponent) const;
+
 	/** Delete the current mapping between a PCG component and its PCG Partition actors */
-	void DeleteMappingPCGComponentPartitionActor(UPCGComponent* InComponent);
+	void DeleteMappingPCGComponentPartitionActor(UPCGComponentBase* InComponent);
 
 	/** Returns true if an executon source is registered */
 	bool IsExecutionSourceRegistered(const IPCGGraphExecutionSource* InExecutionSource) const;
+
+	/** Returns true if an execution source is registered on the partitioned path */
+	bool IsPartitionedExecutionSourceRegistered(const IPCGGraphExecutionSource* InExecutionSource) const;
 
 	/** Return true if there are any Original or Non-Partitioned execution sources set to GenerateAtRuntime. */
 	bool AnyRuntimeGenExecutionSourcesExist() const;
@@ -222,7 +225,7 @@ private:
 	mutable PCG::FSharedLock PartitionActorsMapLock;
 
 	/** Mapping between original components and its overlapping partition actors. */
-	TMap<const UPCGComponent*, TSet<TObjectPtr<APCGPartitionActor>>> ComponentToPartitionActorsMap;
+	TMap<const UPCGComponentBase*, TSet<TObjectPtr<APCGPartitionActor>>> ComponentToPartitionActorsMap;
 	mutable PCG::FSharedLock ComponentToPartitionActorsMapLock;
 
 	/** Will hold all the components that are not partitioned (and not local) and are tracking something. Will be use to dispatch actor tracking updates. */

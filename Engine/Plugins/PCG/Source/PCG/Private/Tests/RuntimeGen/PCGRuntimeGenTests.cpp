@@ -267,7 +267,7 @@ bool FPCGRuntimeGenMultipleComponentsTest::RunTest(const FString&)
 
 				for (TActorIterator<APCGPartitionActor> It(Fixture.World.Get()); It; ++It)
 				{
-					if (const UPCGComponent* Local = It->GetLocalComponent(ShiftedComponent))
+					if (const UPCGComponentBase* Local = It->GetLocalComponentBase(ShiftedComponent))
 					{
 						if (!Local->bGenerated || Local->IsGenerating())
 						{
@@ -300,11 +300,11 @@ bool FPCGRuntimeGenMultipleComponentsTest::RunTest(const FString&)
 
 			TestNotEqual("Different offsets have distinct partition actors", UnshiftedPartition, ShiftedPartition);
 			TestEqual("Unshifted descriptor resolves its own actor", Subsystem->GetRegisteredPCGPartitionActor(UnshiftedDescriptor, Coord), UnshiftedPartition);
-			TestNull("Unshifted actor has no shifted component mapping", UnshiftedPartition->GetLocalComponent(ShiftedComponent));
-			TestNull("Shifted actor has no unshifted component mapping", ShiftedPartition->GetLocalComponent(Fixture.Component.Get()));
+			TestNull("Unshifted actor has no shifted component mapping", UnshiftedPartition->GetLocalComponentBase(ShiftedComponent));
+			TestNull("Shifted actor has no unshifted component mapping", ShiftedPartition->GetLocalComponentBase(Fixture.Component.Get()));
 			TestTrue("Shifted actor location includes offset", ShiftedPartition->GetActorLocation().Equals(UnshiftedPartition->GetActorLocation() + ShiftedComponent->GridCellOffset));
 
-			UPCGComponent* ShiftedLocal = ShiftedPartition->GetLocalComponent(ShiftedComponent);
+			UPCGComponentBase* ShiftedLocal = ShiftedPartition->GetLocalComponentBase(ShiftedComponent);
 			TestNotNull("Shifted actor maps to its original component", ShiftedLocal);
 
 			if (ShiftedLocal == nullptr)
@@ -342,7 +342,7 @@ bool FPCGRuntimeGenMultipleComponentsTest::RunTest(const FString&)
 			{
 				for (TActorIterator<APCGPartitionActor> It(Fixture.World.Get()); It; ++It)
 				{
-					if (It->GetLocalComponent(Fixture.Component.Get()) || It->GetLocalComponent(ShiftedComponent))
+					if (It->GetLocalComponentBase(Fixture.Component.Get()) || It->GetLocalComponentBase(ShiftedComponent))
 					{
 						return false;
 					}
@@ -371,9 +371,9 @@ bool FPCGRuntimeGenMultipleComponentsTest::RunTest(const FString&)
 
 			for (TActorIterator<APCGPartitionActor> It(Fixture.World.Get()); It; ++It)
 			{
-				if (const UPCGComponent* Local = It->GetLocalComponent(ShiftedComponent))
+				if (const UPCGComponentBase* Local = It->GetLocalComponentBase(ShiftedComponent))
 				{
-					if (!Local->bGenerated || Local->IsGenerating() || !It->GetLocalComponent(Fixture.Component.Get()))
+					if (!Local->bGenerated || Local->IsGenerating() || !It->GetLocalComponentBase(Fixture.Component.Get()))
 					{
 						return false;
 					}

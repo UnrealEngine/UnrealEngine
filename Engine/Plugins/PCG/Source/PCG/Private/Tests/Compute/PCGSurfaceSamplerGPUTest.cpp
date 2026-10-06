@@ -101,7 +101,7 @@ namespace PCGSurfaceSamplerGPUTest
 			Partition->PostCreation(Descriptor);
 			Partition->AddGraphInstance(Volume->PCGComponent);
 			Runner.TestActor = Partition;
-			Runner.TestPCGComponent = Partition->GetLocalComponent(Volume->PCGComponent);
+			Runner.TestPCGComponent = Cast<UPCGComponent>(Partition->GetLocalComponentBase(Volume->PCGComponent));
 			check(Runner.TestPCGComponent);
 		}
 

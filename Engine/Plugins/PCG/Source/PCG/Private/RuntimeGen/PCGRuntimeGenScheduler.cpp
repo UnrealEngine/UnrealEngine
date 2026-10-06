@@ -1590,7 +1590,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 						}
 
 						// Create local component.
-						LocalSource = PartitionActor->GetLocalComponent(OriginalComponent);
+						LocalSource = PartitionActor->GetLocalComponentBase(OriginalComponent);
 					}
 				}
 			}
@@ -2015,7 +2015,7 @@ void FPCGRuntimeGenScheduler::CleanupRemainingSources(IPCGGraphExecutionSource* 
 		TSet<TObjectPtr<APCGPartitionActor>> PartitionActors = TrackingManager->GetPCGComponentPartitionActorMappings(OriginalComponent);
 		for (TObjectPtr<APCGPartitionActor> PartitionActor : PartitionActors)
 		{
-			if (IPCGGraphExecutionSource* ComponentToCleanup = PartitionActor->GetLocalComponent(OriginalComponent))
+			if (IPCGGraphExecutionSource* ComponentToCleanup = PartitionActor->GetLocalComponentBase(OriginalComponent))
 			{
 				CleanupLocalSource(PartitionActor, ComponentToCleanup);
 			}
@@ -2424,9 +2424,9 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 						LocalExecutionState.Cleanup(CleanupParams);
 
 						// We need to make sure that the next time this is generated that it matches the original
-						if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(LocalSource))
+						if (UPCGComponentBase* LocalComponent = Cast<UPCGComponentBase>(LocalSource))
 						{
-							PCGComponent->SetPropertiesFromOriginal(OriginalComponent);
+							LocalComponent->SynchronizeFromOriginal(OriginalComponent);
 						}
 					}
 

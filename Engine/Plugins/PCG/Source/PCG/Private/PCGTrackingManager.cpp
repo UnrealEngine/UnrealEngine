@@ -175,7 +175,7 @@ UWorld* FPCGTrackingManager::GetWorld() const
 	return PCGSubsystem->GetWorld();
 }
 
-TArray<FPCGTaskId> FPCGTrackingManager::DispatchToRegisteredLocalComponents(UPCGComponent* OriginalComponent, const TFunctionRef<FPCGTaskId(UPCGComponent*, const TArray<FPCGTaskId>&)>& InFunc) const
+TArray<FPCGTaskId> FPCGTrackingManager::DispatchToRegisteredLocalComponents(UPCGComponentBase* OriginalComponent, const TFunctionRef<FPCGTaskId(UPCGComponentBase*, const TArray<FPCGTaskId>&)>& InFunc) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::DispatchToRegisteredLocalComponents);
 	if (!ensure(OriginalComponent))
@@ -195,7 +195,7 @@ TArray<FPCGTaskId> FPCGTrackingManager::DispatchToRegisteredLocalComponents(UPCG
 	return DispatchToLocalComponents(OriginalComponent, *PartitionActorsPtr, InFunc);
 }
 
-TArray<FPCGTaskId> FPCGTrackingManager::DispatchToLocalComponents(UPCGComponent* OriginalComponent, const TSet<TObjectPtr<APCGPartitionActor>>& PartitionActors, const TFunctionRef<FPCGTaskId(UPCGComponent*, const TArray<FPCGTaskId>&)>& InFunc) const
+TArray<FPCGTaskId> FPCGTrackingManager::DispatchToLocalComponents(UPCGComponentBase* OriginalComponent, const TSet<TObjectPtr<APCGPartitionActor>>& PartitionActors, const TFunctionRef<FPCGTaskId(UPCGComponentBase*, const TArray<FPCGTaskId>&)>& InFunc) const
 {
 	TArray<FPCGTaskId> TaskIds;
 
@@ -203,7 +203,7 @@ TArray<FPCGTaskId> FPCGTrackingManager::DispatchToLocalComponents(UPCGComponent*
 	{
 		if (PartitionActor)
 		{
-			if (UPCGComponent* LocalComponent = PartitionActor->GetLocalComponent(OriginalComponent))
+			if (UPCGComponentBase* LocalComponent = PartitionActor->GetLocalComponentBase(OriginalComponent))
 			{
 				// Add check to avoid infinite loop
 				if (ensure(!LocalComponent->IsPartitioned()))
@@ -336,7 +336,7 @@ bool FPCGTrackingManager::RegisterOrUpdatePartitionedExecutionSource(IPCGGraphEx
 	PartitionedOctree.AddOrUpdateExecutionSource(InExecutionSource, Bounds, bExecutionSourceHasChanged, bExecutionSourceWasAdded);
 
 	// @todo_pcg: support execution source
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
+	UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(InExecutionSource);
 	if (!PCGComponent)
 	{
 		return bExecutionSourceHasChanged;
@@ -421,14 +421,14 @@ bool FPCGTrackingManager::RemapExecutionSource(const IPCGGraphExecutionSource* I
 	}
 #endif
 
-	// @todo_pcg: support execution source and base component when the partitioning is handled there.
-	const UPCGComponent* OldComponent = Cast<UPCGComponent>(InOldExecutionSource);
-	UPCGComponent* NewComponent = Cast<UPCGComponent>(InNewExecutionSource);
+	// @todo_pcg: support execution source
+	const UPCGComponentBase* OldComponent = Cast<UPCGComponentBase>(InOldExecutionSource);
+	UPCGComponentBase* NewComponent = Cast<UPCGComponentBase>(InNewExecutionSource);
 
 	if (OldComponent && NewComponent)
 	{
 		// Remap all previous instances
-		auto RemapPreviousInstances = [OldComponent, NewComponent](TMap<const UPCGComponent*, TSet<TObjectPtr<APCGPartitionActor>>>& Map, PCG::FSharedLock& Lock)
+		auto RemapPreviousInstances = [OldComponent, NewComponent](TMap<const UPCGComponentBase*, TSet<TObjectPtr<APCGPartitionActor>>>& Map, PCG::FSharedLock& Lock)
 		{
 			PCG::TUniqueScopeLock WriteLock(Lock);
 
@@ -513,7 +513,7 @@ void FPCGTrackingManager::UnregisterPartitionedExecutionSource(IPCGGraphExecutio
 	}
 
 	// @todo_pcg: support execution source
-	if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
+	if (UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(InExecutionSource))
 	{
 		// Because of recursive component deletes actors that has components, we cannot do RemoveGraphInstance
 		// inside a lock. So copy the actors to clean up and release the lock before doing RemoveGraphInstance.
@@ -661,12 +661,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// For each component, do the mapping if the component is generated or if the Partition Actor already has a local component
 			// Partition Actors could have a local component while the original doesn't have a mapping if for instance a cleanup/save on the original component happened
 			// while not saving the Partition Actors
-			if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSource))
+			if (UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(ExecutionSource))
 			{
 				FPCGGridDescriptor ComponentGridDescriptor = PCGComponent->GetGridDescriptor(InActor->GetPCGGridSize());
 				if (ComponentGridDescriptor == PartitionActorDescriptor)
 				{
-					if (PCGComponent->bGenerated || (InActor->GetLocalComponent(PCGComponent) != nullptr))
+					if (PCGComponent->bGenerated || (InActor->GetLocalComponentBase(PCGComponent) != nullptr))
 					{
 						bool bHasUnbounded = false;
 						PCGHiGenGrid::FSizeArray GridSizes;
@@ -684,7 +684,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							}
 							
 							// Either we already had a local component or one was just added
-							if (InActor->GetLocalComponent(PCGComponent))
+							if (InActor->GetLocalComponentBase(PCGComponent))
 							{
 								// Add mapping
 								ComponentToPartitionActorsMap.FindOrAdd(PCGComponent).Add(InActor);
@@ -736,7 +736,7 @@ void FPCGTrackingManager::UnregisterPartitionActor(APCGPartitionActor* Actor)
 		PCG::TUniqueScopeLock WriteLock(ComponentToPartitionActorsMapLock);
 		ForAllIntersectingPartitionedExecutionSources(FBoxCenterAndExtent(Actor->GetFixedBounds()), [this, Actor](IPCGGraphExecutionSource* ExecutionSource)
 		{
-			if(UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSource))
+			if (UPCGComponentBase* PCGComponent = Cast<UPCGComponentBase>(ExecutionSource))
 			{
 				TSet<TObjectPtr<APCGPartitionActor>>* PartitionActorsPtr = ComponentToPartitionActorsMap.Find(PCGComponent);
 				if (PartitionActorsPtr)
@@ -813,7 +813,7 @@ void FPCGTrackingManager::ForAllIntersectingPartitionActors(const FBox& InBounds
 	}
 }
 
-void FPCGTrackingManager::UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent, bool bInChangeGraphInstances)
+void FPCGTrackingManager::UpdateMappingPCGComponentPartitionActor(UPCGComponentBase* InComponent, bool bInChangeGraphInstances)
 {
 	if (!PCGSubsystem->IsInitialized())
 	{
@@ -880,7 +880,7 @@ void FPCGTrackingManager::UpdateMappingPCGComponentPartitionActor(UPCGComponent*
 						}
 
 						// Either we already had a local component or one was just added
-						if (Actor->GetLocalComponent(InComponent))
+						if (Actor->GetLocalComponentBase(InComponent))
 						{
 							NewMapping.Add(Actor);
 						}
@@ -928,7 +928,7 @@ void FPCGTrackingManager::UpdateMappingPCGComponentPartitionActor(UPCGComponent*
 	}
 }
 
-TSet<TObjectPtr<APCGPartitionActor>> FPCGTrackingManager::GetPCGComponentPartitionActorMappings(UPCGComponent* InComponent) const
+TSet<TObjectPtr<APCGPartitionActor>> FPCGTrackingManager::GetPCGComponentPartitionActorMappings(const UPCGComponentBase* InComponent) const
 {
 	if (const TSet<TObjectPtr<APCGPartitionActor>>* PartitionActorsPtr = ComponentToPartitionActorsMap.Find(InComponent))
 	{
@@ -938,7 +938,7 @@ TSet<TObjectPtr<APCGPartitionActor>> FPCGTrackingManager::GetPCGComponentPartiti
 	return TSet<TObjectPtr<APCGPartitionActor>>();
 }
 
-void FPCGTrackingManager::DeleteMappingPCGComponentPartitionActor(UPCGComponent* InComponent)
+void FPCGTrackingManager::DeleteMappingPCGComponentPartitionActor(UPCGComponentBase* InComponent)
 {
 	check(InComponent);
 
@@ -947,7 +947,7 @@ void FPCGTrackingManager::DeleteMappingPCGComponentPartitionActor(UPCGComponent*
 		return;
 	}
 
-	auto DeleteMapping = [this, InComponent](TMap<const UPCGComponent*, TSet<TObjectPtr<APCGPartitionActor>>>& Map, PCG::FSharedLock& Lock)
+	auto DeleteMapping = [this, InComponent](TMap<const UPCGComponentBase*, TSet<TObjectPtr<APCGPartitionActor>>>& Map, PCG::FSharedLock& Lock)
 	{
 		PCG::TUniqueScopeLock WriteLock(Lock);
 
@@ -968,6 +968,11 @@ void FPCGTrackingManager::DeleteMappingPCGComponentPartitionActor(UPCGComponent*
 bool FPCGTrackingManager::IsExecutionSourceRegistered(const IPCGGraphExecutionSource* InExecutionSource) const
 {
 	return PartitionedOctree.Contains(InExecutionSource) || NonPartitionedOctree.Contains(InExecutionSource);
+}
+
+bool FPCGTrackingManager::IsPartitionedExecutionSourceRegistered(const IPCGGraphExecutionSource* InExecutionSource) const
+{
+	return PartitionedOctree.Contains(InExecutionSource);
 }
 
 bool FPCGTrackingManager::AnyRuntimeGenExecutionSourcesExist() const
@@ -1008,8 +1013,8 @@ TSet<IPCGGraphExecutionSource*> FPCGTrackingManager::GetAllRegisteredExecutionSo
 	return Res;
 }
 
-UPCGComponent* FPCGTrackingManager::GetLocalComponent(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords, const UPCGComponent* InOriginalComponent) const
-{	
+UPCGComponentBase* FPCGTrackingManager::GetLocalComponent(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords, const UPCGComponentBase* InOriginalComponent) const
+{
 	PCG::TSharedScopeLock ReadLock(PartitionActorsMapLock);
 
 	if (const TMap<FIntVector, TObjectPtr<APCGPartitionActor>>* PartitionActorsOnGrid = PartitionActorsMap.Find(GridDescriptor))
@@ -1017,7 +1022,7 @@ UPCGComponent* FPCGTrackingManager::GetLocalComponent(const FPCGGridDescriptor& 
 		const TObjectPtr<APCGPartitionActor>* PartitionActor = PartitionActorsOnGrid->Find(CellCoords);
 		if (PartitionActor && *PartitionActor)
 		{
-			return (*PartitionActor)->GetLocalComponent(InOriginalComponent);
+			return (*PartitionActor)->GetLocalComponentBase(InOriginalComponent);
 		}
 	}
 
