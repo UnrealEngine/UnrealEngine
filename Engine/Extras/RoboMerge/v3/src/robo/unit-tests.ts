@@ -14,6 +14,7 @@ import { runTests as mcp_runTests } from './mcp-tests';
 import { runTests as nodeRename_runTests } from './node-rename-tests';
 import { runTests as sharedArgs_runTests } from './shared-args-tests';
 import { runTests as notifications_runTests } from './notifications';
+import { runTests as macro_runTests } from './macro-tests';
 import { runTests as sourceTags_runTests } from './source-tags-tests';
 import { runTests as targets_runTests } from './targets';
 import { runTests as trackChange_runTests } from './trackchange-tests';
@@ -31,6 +32,7 @@ const tests = [
 	sharedArgs_runTests,
 	notifications_runTests,
 	targets_runTests,
+	macro_runTests,
 	backout_restore_runTests,
 	backout_runTests,
 	blockage_ops_runTests,

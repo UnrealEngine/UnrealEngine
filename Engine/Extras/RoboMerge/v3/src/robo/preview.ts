@@ -3,6 +3,7 @@ import { BranchGraph } from './branchgraph';
 import { ContextualLogger } from '../common/logger';
 import { PerforceContext } from '../common/perforce';
 import { Status } from './status';
+import { botMacrosFromBranchmaps, findCrossBotMacroCycles } from './targets';
 
 const logger = new ContextualLogger('preview')
 
@@ -23,13 +24,15 @@ export async function getPreview(cl: number, singleBot?: string) {
 	}
 
 	const errors = []
+	const previewed = new Map<string, string>()
 	for (const [bot, path] of bots) {
 		if (singleBot && bot.toLowerCase() !== singleBot.toLowerCase()) {	
 			continue
 		}
 		const fileText = await p4.print(`${path}@=${cl}`)
+		previewed.set(`${bot}.branchmap.json`, fileText)
 
-		const result = await BranchDefs.parseAndValidate(logger, fileText, true)
+		const result = await BranchDefs.parseAndValidate(logger, fileText, true, bot)
 
 		const errorPrefix = `\n\t${bot} validation failed: `
 		if (result.validationWarnings.length == 1) {
@@ -60,6 +63,13 @@ export async function getPreview(cl: number, singleBot?: string) {
 		}
 
 		await Promise.all(graph.branches.map(branch => status.addBranch(branch)))
+	}
+
+	// Macro loops between bots, among the branchmaps in this change only: preview is open to
+	// anyone, so it must not read other bots' branchmaps. Loops reaching beyond the change are
+	// caught when the branchmap is reloaded.
+	for (const cycle of findCrossBotMacroCycles(botMacrosFromBranchmaps(previewed))) {
+		errors.push(`\n\t${cycle}`)
 	}
 
 	if (errors.length > 0) {

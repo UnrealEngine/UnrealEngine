@@ -3,7 +3,7 @@
 import { setDifference, setIntersection } from '../common/helper'
 import { PerforceContext } from '../common/perforce'
 import { ContextualLogger } from '../common/logger'
-import { changelistFilters, validateMacros } from './targets'
+import { changelistFilters, findMacroLoops, validateMacros } from './targets'
 
 const jsonlint: any = require('jsonlint-mod')
 
@@ -340,7 +340,7 @@ export class BranchDefs {
 		}
 	}
 
-	static async parseAndValidate(logger: ContextualLogger, branchSpecsText: string, isPreviewing: boolean = false): Promise<ParseResult> {
+	static async parseAndValidate(logger: ContextualLogger, branchSpecsText: string, isPreviewing: boolean = false, botname?: string): Promise<ParseResult> {
 		const defaultConfigForWholeBot: BotConfig = {
 			defaultStreamDepot: null,
 			isDefaultBot: false,
@@ -398,22 +398,21 @@ export class BranchDefs {
 			let value = branchGraphRaw[key]
 			if (value !== undefined) {
 				if (key === 'macros') {
-					let macrosLower: {[name:string]: string[]} | null = {}
-					if (value === null && typeof value !== 'object') {
-						macrosLower = null
-					}
-					else {
+					// no inherited keys, so a macro can be called 'constructor'
+					const macrosLower: {[name:string]: string[]} = Object.create(null)
+					let valid = !!value && typeof value === 'object' && !Array.isArray(value)
+					if (valid) {
 						const macrosObj = value as any
 						for (const name of Object.keys(macrosObj)) {
 							const lines = macrosObj[name]
-							if (!Array.isArray(lines)) {
-								macrosLower = null
+							if (!Array.isArray(lines) || lines.some((line: any) => typeof line !== 'string')) {
+								valid = false
 								break
 							}
 							macrosLower[name.toLowerCase()] = lines
 						}
 					}
-					if (!macrosLower) {
+					if (!valid) {
 						validationErrors.push(`Invalid macro property: '${value}'`)
 						return {branchGraphDef: null, config: defaultConfigForWholeBot, validationErrors, validationWarnings}
 					}
@@ -838,6 +837,27 @@ export class BranchDefs {
 				}
 			}))
 		}
+
+		// node macros get the same checks as the bot's
+		const nodesWithMacros: {name: string, macros: {[name: string]: string[]}}[] = []
+		for (const def of branchGraph.branches) {
+			const macros = def.macros as any
+			if (macros === undefined) {
+				continue
+			}
+			if (!macros || typeof macros !== 'object' || Array.isArray(macros) || Object.keys(macros).some(name =>
+					!Array.isArray(macros[name]) || macros[name].some((line: any) => typeof line !== 'string'))) {
+				validationErrors.push(`'${def.name}'.macros must map each macro name to a list of lines`)
+				continue
+			}
+			validationErrors.push(...validateMacros(macros).map(error => `'${def.name}': ${error}`))
+			nodesWithMacros.push({name: def.name!, macros})
+		}
+
+		// lines naming the bot itself only count as its own when the caller says who it is
+		const ownBotNames = ['', 'ALL', ...defaultConfigForWholeBot.aliases.map(s => s.toUpperCase()),
+			...(botname ? [botname.toUpperCase()] : [])]
+		validationErrors.push(...findMacroLoops(defaultConfigForWholeBot.macros, nodesWithMacros, ownBotNames))
 
 		if (validationErrors.length > 0) {
 			console.log(validationErrors)

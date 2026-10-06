@@ -25,6 +25,7 @@ import { DEFAULT_SOURCE_TAGS } from './source-tags';
 import { RoboServer } from './roboserver';
 import { SHARED_ARGS } from './shared-args';
 import { SlackSocket } from './slack-socket';
+import { botMacrosOf, findCrossBotMacroCycles } from './targets';
 import { notificationsInit, postToRobomergeAlerts } from './notifications'
 import { setProcessAlertCallback } from '../common/helper'
 import { RoboArgs } from './roboargs'
@@ -537,6 +538,19 @@ async function init(logger: ContextualLogger) {
 
 	_initMailer(logger)
 	await _initGraphBots(logger)
+
+	// Macro loops between bots need every bot's macros, so validation can't see them. Halts
+	// startup like a branchmap validation error.
+	const macroCycles = findCrossBotMacroCycles([...robo.graphBots.values()].map(graphBot => {
+		const branchGraph = graphBot.branchGraph
+		return botMacrosOf(branchGraph.botname, branchGraph.config.aliases, branchGraph.config.macros, branchGraph.branches)
+	}))
+	if (macroCycles.length > 0) {
+		const details = macroCycles.join('\n')
+		await postToRobomergeAlerts('@here Bots\' macros pass changes back and forth for ever.\nHalting service startup.',
+			[{content: details, channels: RoboArgs.slackAlertChannel, filename: 'branchspecerrors.txt'}])
+		throw new Error(details)
+	}
 
 	// Cross-bot state moves, declared by previousBot. Has to run after every bot's
 	// settings are loaded and before initBots creates any NodeBot (so no live Context is

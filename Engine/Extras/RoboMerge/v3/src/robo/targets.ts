@@ -181,6 +181,232 @@ type Token_Other = {
 	isRobo: boolean
 }
 
+// Own keys only: a plain object also answers 'constructor', 'toString', '__proto__' and so on.
+function getMacro(macros: {[name: string]: string[]}, name: string): string[] | undefined {
+	const key = name.toLowerCase()
+	return Object.prototype.hasOwnProperty.call(macros, key) ? macros[key] : undefined
+}
+
+type MacroExpansion = {
+	commands: Token_Command[]
+	error?: string
+}
+
+/** `command` expanded with the bot's own macros, or undefined if it is not one of them. Lines
+ *  for the same bot that name another of its macros are expanded too; another bot's line names
+ *  that bot's macro and is left alone. */
+function expandMacro(command: Token_Command, macros: {[name: string]: string[]}, ownBotNames: string[]): MacroExpansion | undefined {
+	const isOwnMacro = (cmd: Token_Command) => ownBotNames.indexOf(cmd.bot) >= 0 && getMacro(macros, cmd.param)
+	if (!isOwnMacro(command)) {
+		return undefined
+	}
+
+	const result: MacroExpansion = {commands: []}
+	const expand = (cmd: Token_Command, chain: string[]): boolean => {
+		const lines = isOwnMacro(cmd)
+		if (!lines) {
+			result.commands.push(cmd)
+			return true
+		}
+		const loopStart = chain.findIndex(name => name.toLowerCase() === cmd.param.toLowerCase())
+		if (loopStart >= 0) {
+			result.error = `Macro '${cmd.param}' expands into itself: ${[...chain.slice(loopStart), cmd.param].join(' -> ')}`
+			return false
+		}
+		for (const line of lines) {
+			const tokens = tokenizeLine(line)
+			if (!Array.isArray(tokens)) {
+				result.error = `Invalid macro '${cmd.param}': line '${line}' is not a valid robomerge directive`
+				return false
+			}
+			for (const token of tokens) {
+				if (token.bot === undefined) {
+					result.error = `Invalid macro '${cmd.param}'`
+					return false
+				}
+				if (!expand(token, [...chain, cmd.param])) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	expand(command, [])
+	return result
+}
+
+/** A node's macros as nodebot uses them: the node's own, then the bot's for names it doesn't
+ *  define. Own keys only, so names like 'constructor' are ordinary macro names. */
+export function combineMacros(nodeMacros: {[name: string]: string[]} | undefined, botMacros: {[name: string]: string[]}) {
+	const combined: {[name: string]: string[]} = Object.create(null)
+	for (const name of Object.keys(nodeMacros || {})) {
+		combined[name.toLowerCase()] = nodeMacros![name]
+	}
+	for (const name of Object.keys(botMacros)) {
+		if (!Object.prototype.hasOwnProperty.call(combined, name)) {
+			combined[name] = botMacros[name]
+		}
+	}
+	return combined
+}
+
+/** Macro loops within one bot, for each node's combined macros. Walks macro names, each once per
+ *  node, rather than expanding: a loop-free macro can expand to an exponential number of lines. */
+export function findMacroLoops(botMacros: {[name: string]: string[]},
+		nodes: {name: string, macros?: {[name: string]: string[]}}[], ownBotNames: string[]) {
+	const loopsIn = (macros: {[name: string]: string[]}) => {
+		const loops = new Set<string>()
+		const done = new Set<string>()
+		const visit = (name: string, path: string[]) => {
+			const loopStart = path.indexOf(name)
+			if (loopStart >= 0) {
+				// start at the alphabetically first name, so each loop reads the same way
+				const loop = path.slice(loopStart)
+				const first = loop.indexOf([...loop].sort()[0])
+				const rotated = [...loop.slice(first), ...loop.slice(0, first)]
+				loops.add(`Macro loop: ${[...rotated, rotated[0]].join(' -> ')}`)
+				return
+			}
+			if (done.has(name)) {
+				return
+			}
+			for (const line of getMacro(macros, name) || []) {
+				const tokens = tokenizeLine(line)
+				for (const token of Array.isArray(tokens) ? tokens : []) {
+					if (ownBotNames.indexOf(token.bot) >= 0 && getMacro(macros, token.param)) {
+						visit(token.param.toLowerCase(), [...path, name])
+					}
+				}
+			}
+			done.add(name)
+		}
+		for (const name of Object.keys(macros)) {
+			visit(name, [])
+		}
+		return loops
+	}
+
+	const botWide = loopsIn(combineMacros(undefined, botMacros))
+	const result = [...botWide]
+	for (const node of nodes) {
+		// a node with no macros of its own uses the bot's, already checked
+		if (node.macros && Object.keys(node.macros).length > 0) {
+			for (const loop of loopsIn(combineMacros(node.macros, botMacros))) {
+				if (!botWide.has(loop)) {
+					result.push(`${loop} (on node ${node.name})`)
+				}
+			}
+		}
+	}
+	return result
+}
+
+/** One bot's macros for the cross-bot cycle check: its names and every macro table it has. */
+export type BotMacros = {
+	botname: string
+	aliases: string[]
+	tables: {[name: string]: string[]}[] // bot-wide, then each node's
+}
+
+export function botMacrosOf(botname: string, aliases: string[], botMacros: {[name: string]: string[]},
+		nodes: {macros?: {[name: string]: string[]}}[]): BotMacros {
+	// node macros are not lowercased at load
+	const lowered = (table: {[name: string]: string[]}) => {
+		const result: {[name: string]: string[]} = Object.create(null)
+		for (const name of Object.keys(table)) {
+			result[name.toLowerCase()] = table[name]
+		}
+		return result
+	}
+	return {botname, aliases, tables: [botMacros, ...nodes.map(node => node.macros || {})].map(lowered)}
+}
+
+/** Macros from other bots' branchmap texts, keyed by file name. A file that doesn't parse is
+ *  left out: its own bot reports that. */
+export function botMacrosFromBranchmaps(texts: Map<string, string>): BotMacros[] {
+	const result: BotMacros[] = []
+	for (const [file, text] of texts) {
+		let raw: any
+		try {
+			raw = JSON.parse(text.replace(/^\uFEFF/, ''))
+		}
+		catch {
+			continue
+		}
+		const aliases = [raw.alias, ...(Array.isArray(raw.aliases) ? raw.aliases : [])].filter(a => typeof a === 'string')
+		const branches = Array.isArray(raw.branches) ? raw.branches : []
+		result.push(botMacrosOf(file.replace(/\.branchmap\.json$/i, '').toUpperCase(), aliases,
+			raw.macros && typeof raw.macros === 'object' ? raw.macros : {}, branches))
+	}
+	return result
+}
+
+/** Macro loops that pass through more than one bot (X's macro names Y's, which leads back to it).
+ *  A bot passes another bot's macro on through real merges, so such a loop can go round for ever
+ *  where the merges don't stop it (cross-server transfers submit even unchanged files). Each bot's
+ *  validation only sees its own macros, so this needs all of them. */
+export function findCrossBotMacroCycles(bots: BotMacros[]): string[] {
+	const byName = new Map<string, BotMacros>()
+	for (const bot of bots) {
+		for (const name of [bot.botname, ...bot.aliases]) {
+			byName.set(name.toUpperCase(), bot)
+		}
+	}
+	const definitions = (bot: BotMacros, name: string) =>
+		bot.tables.map(table => getMacro(table, name)).filter(lines => lines) as string[][]
+
+	// a macro is a (bot, name) pair; it names another wherever any of its definitions does
+	const key = (bot: BotMacros, name: string) => `${bot.botname.toUpperCase()}:${name.toLowerCase()}`
+	const named = (bot: BotMacros, name: string) => {
+		const result: [BotMacros, string][] = []
+		for (const lines of definitions(bot, name)) {
+			for (const line of lines) {
+				const tokens = tokenizeLine(line)
+				if (!Array.isArray(tokens)) {
+					continue
+				}
+				for (const token of tokens) {
+					const target = !token.bot || token.bot === 'ALL' ? bot : byName.get(token.bot)
+					if (target && definitions(target, token.param).length > 0) {
+						result.push([target, token.param])
+					}
+				}
+			}
+		}
+		return result
+	}
+
+	const cycles = new Set<string>()
+	const done = new Set<string>()
+	const visit = (bot: BotMacros, name: string, path: [BotMacros, string][]) => {
+		const here = key(bot, name)
+		const onPath = path.findIndex(([b, n]) => key(b, n) === here)
+		if (onPath >= 0) {
+			const loop = [...path.slice(onPath), [bot, name] as [BotMacros, string]]
+			if (loop.some(([b]) => b !== bot)) {
+				cycles.add('Macros pass changes between bots in a loop: ' +
+					loop.map(([b, n]) => `${b.botname.toUpperCase()}:${n.toLowerCase()}`).join(' -> '))
+			}
+			return
+		}
+		if (done.has(here)) {
+			return
+		}
+		for (const [nextBot, nextName] of named(bot, name)) {
+			visit(nextBot, nextName, [...path, [bot, name]])
+		}
+		done.add(here)
+	}
+	for (const bot of bots) {
+		for (const table of bot.tables) {
+			for (const name of Object.keys(table)) {
+				visit(bot, name, [])
+			}
+		}
+	}
+	return [...cycles]
+}
+
 // don't think this supports bare robomerge command with no args to disable
 //   default flow
 
@@ -393,26 +619,13 @@ export class DescriptionParser {
 			const thisBotNames = ['', this.graphBotName, ...this.aliasesUpper, 'ALL']
 			const commands: Token_Command[] = []
 			for (const tokenCommand of (result as Token_Command[])) {
-				const macroLines = this.macros[tokenCommand.param.toLowerCase()]
-				if (macroLines) {
-
-					// @todo: expand macros when loading config (with limited validation for preview),
-					// can be recursive
-					// for now, run parse line
-					for (const macro of macroLines) {
-						const macroResult = tokenizeLine(macro)
-						if (!Array.isArray(macroResult)) {
-							this.errors.push(`Invalid macro '${tokenCommand.param}': line '${macro}' is not a valid robomerge directive`)
-							return
-						}
-						for (const expanded of macroResult) {
-							if (expanded.bot === undefined) {
-								this.errors.push(`Invalid macro '${tokenCommand.param}'`)
-								return
-							}
-							commands.push(expanded)
-						}
+				const expansion = expandMacro(tokenCommand, this.macros, thisBotNames)
+				if (expansion) {
+					if (expansion.error) {
+						this.errors.push(expansion.error)
+						return
 					}
+					commands.push(...expansion.commands)
 					this.expandedMacros.push(tokenCommand.param)
 				}
 				else {
@@ -604,6 +817,30 @@ type OtherBotInfo = {
 	aliasOrName: string
 }
 
+/** Whether `name` is a macro anywhere in the bot: bot-wide or on any of its nodes. */
+function isMacroInBot(branchGraph: BranchGraphInterface, name: string) {
+	return !!getMacro(branchGraph.config.macros, name) || branchGraph.branches.some(branch =>
+		!!branch.macros && Object.keys(branch.macros).some(key => key.toLowerCase() === name.toLowerCase()))
+}
+
+/** Whether any route out of `firstHop` uses one of `bot`'s edges, avoiding `excluded`. */
+function leadsIntoBot(ubergraph: GraphAPI, firstHop: Node, bot: BotName, excluded: Node[]) {
+	const seen = new Set<Node>([...excluded, firstHop])
+	const pending = [firstHop]
+	while (pending.length > 0) {
+		for (const edge of ubergraph.graph.getEdgesBySource(pending.pop()!)) {
+			if (edge.bot === bot) {
+				return true
+			}
+			if (!seen.has(edge.target)) {
+				seen.add(edge.target)
+				pending.push(edge.target)
+			}
+		}
+	}
+	return false
+}
+
 export function processOtherBotTargets(
 	parsedLines: DescriptionParser,
 	sourceBranch: Branch,
@@ -640,6 +877,15 @@ export function processOtherBotTargets(
 
 	// calculate skip set first time we need it
 	let skipNodes: Node[] | null = null
+	const getSkipNodes = () => {
+		if (!skipNodes) {
+			// would ideally add all non-forced edges that aren't explicit targets
+			skipNodes = actions
+				.filter(action => action.mergeMode === 'skip')
+				.map(action => ensureNode(sourceBotName, action.branch))
+		}
+		return skipNodes
+	}
 
 	for (const token of parsedLines.otherBotArguments) {
 		const targetBranchGraph = ubergraph.getBranchGraph(token.bot.toUpperCase() as BotName)
@@ -661,9 +907,24 @@ export function processOtherBotTargets(
 
 		const target = '!-~'.indexOf(arg[0]) < 0 ? arg : arg.substring(1)
 		const branch = targetBranchGraph.getBranch(target)
+		// the whole name, as the target bot looks it up: '-X' is not macro X, but can be a macro itself
+		if (!branch && isMacroInBot(targetBranchGraph, arg)) {
+			// A macro is the target bot's to expand: pass it on, as written, along every merge that
+			// leads into that bot. Checking it, including whether it is defined on the node it
+			// reaches, is left to that bot.
+			const excluded = [ensureNode(sourceBotName, sourceBranch), ...getSkipNodes()]
+			for (const action of actions) {
+				if (action.mergeMode !== 'skip' &&
+				    leadsIntoBot(ubergraph, ensureNode(sourceBotName, action.branch), targetBotName, excluded)) {
+					botInfo(targetBranchGraph).firstHopBranches.add(action.branch)
+				}
+			}
+			botInfo(targetBranchGraph).commands.push(arg)
+			continue
+		}
+
 		if (!branch) {
 			if (!ignoreUnknownTargetsFor(sourceBranch) &&
-			    !targetBranchGraph.config.macros[target.toLowerCase()] &&
 			    targetBranchGraph.config.branchNamesToIgnore.indexOf(target.toUpperCase()) < 0 &&
 			    nodeBranchNamesToIgnore(sourceBranch).indexOf(target.toUpperCase()) < 0) {
 				errors.push(`Branch '${target}' not found in ${token.bot}`)
@@ -679,14 +940,7 @@ export function processOtherBotTargets(
 			continue
 		}
 
-		if (!skipNodes) {
-			// would ideally add all non-forced edges that aren't explicit targets
-			skipNodes = actions
-				.filter(action => action.mergeMode === 'skip')
-				.map(action => ensureNode(sourceBotName, action.branch))
-		}
-
-		const routes = ubergraph.findAllRoutesBetween(sourceNode, targetNode, [], new Set(skipNodes))
+		const routes = ubergraph.findAllRoutesBetween(sourceNode, targetNode, [], new Set(getSkipNodes()))
 		if (routes.length === 0)
 		{
 			//errors.push(`No route between '${sourceNode.debugName}' and '${targetNode.debugName}'`)
@@ -789,7 +1043,9 @@ class RequestedIntegrations {
 			case '$':
 			case '#':
 				// set the flag and continue the loop
-				const flagname = FLAGMAP[argLower.substring(1)]
+				// own keys only, as for macros
+				const flagname = Object.prototype.hasOwnProperty.call(FLAGMAP, argLower.substring(1))
+					? FLAGMAP[argLower.substring(1)] : undefined
 				if (flagname) {
 					this.flags.add(flagname)
 				}
