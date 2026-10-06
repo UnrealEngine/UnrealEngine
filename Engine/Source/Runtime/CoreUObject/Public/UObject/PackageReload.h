@@ -134,7 +134,12 @@ public:
 	 */
 	UE_FORCEINLINE_HINT void AddObjectReferencer(UObject* InObject)
 	{
-		ObjectReferencers.AddUnique(InObject);
+		bool bIsAlreadyInSet = false;
+		ObjectReferencerSet.Add(InObject, &bIsAlreadyInSet);
+		if (!bIsAlreadyInSet)
+		{
+			ObjectReferencers.Add(InObject);
+		}
 	}
 
 	void AddReferencedObjects(FReferenceCollector& Collector)
@@ -157,6 +162,7 @@ private:
 	const UPackage* NewPackage;
 	TMap<TObjectPtr<UObject>, TObjectPtr<UObject>> RepointedObjects;
 	TArray<TWeakObjectPtr<UObject>> ObjectReferencers;
+	TSet<TWeakObjectPtr<UObject>> ObjectReferencerSet;
 };
 
 /**
