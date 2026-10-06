@@ -101,9 +101,7 @@ namespace Metasound::CatWavePlayer::Tests
 		return true;
 	}
 
-	// The whole point of validating in the operator factory: TryCreateWriteReference must
-	// reject an abstract or unregistered name so the node can fall back with a build error,
-	// where CreateNew would assert. If this invariant ever changes, the node needs revisiting.
+	// The wave player relies on FindConcreteFormat rejecting these rather than asserting.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FCatWavePlayerFormatValidation,
 		"Audio.Metasound.CatWavePlayer.FormatValidation",
@@ -120,25 +118,23 @@ namespace Metasound::CatWavePlayer::Tests
 		// behaviour under test, so expect the messages rather than failing on them.
 		AddExpectedErrorPlain(TEXT("Data type is not registered"), EAutomationExpectedErrorFlags::Contains, 0);
 
-		const FOperatorSettings Settings(48000, 100.0f);
-
-		TestTrue(TEXT("A concrete registered format produces an output buffer"),
-			FChannelAgnosticType::TryCreateWriteReference(StereoFormat, Settings).IsSet());
+		TestTrue(TEXT("A concrete registered format resolves"),
+			(FChannelAgnosticType::FindConcreteFormat(StereoFormat) != nullptr));
 
 		TestFalse(TEXT("An unregistered format is rejected rather than asserting"),
-			FChannelAgnosticType::TryCreateWriteReference("Cat:NotARealFormat", Settings).IsSet());
+			(FChannelAgnosticType::FindConcreteFormat("Cat:NotARealFormat") != nullptr));
 
 		// The failure the review called out: a Source publishing an abstract name such as
 		// Cat:Stereo instead of the concrete Cat:Stereo2Dot0.
 		TestFalse(TEXT("An abstract format is rejected rather than asserting"),
-			FChannelAgnosticType::TryCreateWriteReference("Cat:Stereo", Settings).IsSet());
+			(FChannelAgnosticType::FindConcreteFormat("Cat:Stereo") != nullptr));
 
 		TestFalse(TEXT("None is rejected rather than asserting"),
-			FChannelAgnosticType::TryCreateWriteReference(NAME_None, Settings).IsSet());
+			(FChannelAgnosticType::FindConcreteFormat(NAME_None) != nullptr));
 
 		// The fallback the node uses must itself be usable, or the fallback is no fallback.
-		TestTrue(TEXT("The default format is usable"),
-			FChannelAgnosticType::TryCreateWriteReference(FChannelAgnosticType::GetCatDefaultCatFormat(), Settings).IsSet());
+		TestTrue(TEXT("The default format resolves"),
+			(FChannelAgnosticType::FindConcreteFormat(FChannelAgnosticType::GetCatDefaultCatFormat()) != nullptr));
 		return true;
 	}
 

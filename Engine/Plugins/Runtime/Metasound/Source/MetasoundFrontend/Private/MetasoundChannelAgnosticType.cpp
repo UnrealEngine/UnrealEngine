@@ -80,51 +80,36 @@ namespace Metasound
 		return DefaultFormat;
 	}
 
-	// Factory helper.	
-	TOptional<TDataWriteReference<FChannelAgnosticType>> FChannelAgnosticType::TryCreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings)
+	const Audio::FChannelTypeFamily* FChannelAgnosticType::FindConcreteFormat(const FName InDerivedType)
 	{
 		using namespace Frontend;
-		const FLiteral Literal(InDerivedType.ToString());
+
+		if (InDerivedType.IsNone())
+		{
+			return nullptr;
+		}
+
+		// An abstract polymorphic type names a family, not a format, so there is nothing to build.
 		if (FDataTypeRegistryInfo Info; IDataTypeRegistry::Get().GetDataTypeInfo(InDerivedType, Info) && Info.bIsAbstract && Info.bIsPolymorphic)
 		{
-			// Error: Trying to create an abstract type!
-			return {};
+			return nullptr;
 		}
-		const TOptional<FAnyDataReference> Ref = IDataTypeRegistry::Get().CreateDataReference(InDerivedType, EDataReferenceAccessType::Write, Literal, InOpSettings);
-		if (Ref.IsSet())
-		{
-			return Ref->GetAs<TDataWriteReference<FChannelAgnosticType>>();
-		}
-		return {};
+
+		return Audio::GetChannelRegistry().FindConcreteChannel(InDerivedType);
 	}
-
-	
-
 
 	FChannelAgnosticType::FChannelAgnosticType(const FOperatorSettings& InSettings, const FName& InChannelTypeName)
-		: FChannelAgnosticType(InSettings.GetNumFramesPerBlock(), InChannelTypeName)
+		: FChannelAgnosticType(InSettings.GetNumFramesPerBlock(), InChannelTypeName, InSettings.GetAudioBufferTable())
 	{}
 
-	TOptional<TDataWriteReference<FDiscreteChannelAgnosticType>> FDiscreteChannelAgnosticType::TryCreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings)
+	FChannelAgnosticType::FChannelAgnosticType(const int32 InNumFramesPerBlock, const FName& InChannelTypeName, Audio::FAudioBufferTable* InTable)
+		: Super(Audio::GetChannelRegistry().FindConcreteChannelChecked(InChannelTypeName), InNumFramesPerBlock, InTable)
+	{}
+
+	void FChannelAgnosticType::SetAudioBufferTable(Audio::FAudioBufferTable* InTable)
 	{
-		using namespace Frontend;
-		const FLiteral Literal(InDerivedType.ToString());
-		if (FDataTypeRegistryInfo Info; IDataTypeRegistry::Get().GetDataTypeInfo(InDerivedType, Info) && Info.bIsAbstract && Info.bIsPolymorphic)
-		{
-			// Error: Trying to create an abstract type!
-			return {};
-		}
-		const TOptional<FAnyDataReference> Ref = IDataTypeRegistry::Get().CreateDataReference(InDerivedType, EDataReferenceAccessType::Write, Literal, InOpSettings);
-		if (Ref.IsSet())
-		{
-			return Ref->GetAs<TDataWriteReference<FDiscreteChannelAgnosticType>>();
-		}
-		return {};
+		Super::SetAudioBufferTable(InTable);
 	}
-
-	FChannelAgnosticType::FChannelAgnosticType(const int32 InNumFramesPerBlock, const FName& InChannelTypeName)
-		: Super(Audio::GetChannelRegistry().FindConcreteChannelChecked(InChannelTypeName), InNumFramesPerBlock)
-	{}
 	
 	static_assert(CHasPolymorphicTypeGetter<FChannelAgnosticType> && TPolymorphicTraits<FChannelAgnosticType>::bIsPolymorphic);
 	static_assert(CHasFactoryFunction<FChannelAgnosticType, const FOperatorSettings&, const FName>);
@@ -248,9 +233,4 @@ namespace Metasound
 		return Plugin.IsValid();
 	}
 }
-
-
-
-
-
 

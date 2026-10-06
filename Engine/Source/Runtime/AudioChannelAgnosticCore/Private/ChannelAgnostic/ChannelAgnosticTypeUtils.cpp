@@ -5,6 +5,7 @@
 
 #include "Algo/Transform.h"
 #include "ChannelAgnostic/ChannelAgnosticType.h"
+#include "DSP/FloatArrayMath.h"
 #include "DSP/WavFormatUtils.h"
 
 namespace Audio
@@ -53,7 +54,36 @@ namespace Audio
 
 	void FChannelAgnosticUtils::Interleave(const FChannelAgnosticType& In, const TArrayView<float> Out)
 	{
-		Audio::Interleave(In.Buffer.GetView(), In.NumChannels(), Out);
+		TArray<TArrayView<const float>, TInlineAllocator<MaxStackMultiMonoChannels>> Channels;
+		In.GatherChannelViews(Channels);
+
+		ArraySparseInterleave(Channels, In.NumFrames(), Out);
+	}
+
+	void FChannelAgnosticUtils::Transcode(const ChannelAgnosticTranscoder::FTranscoder& InTranscoder, const FChannelAgnosticType& InSource, FChannelAgnosticType& InOutDestination)
+	{
+		if (InOutDestination.Table == nullptr)
+		{
+			return;
+		}
+
+		ensureMsgf(InSource.Table == nullptr || InSource.Table == InOutDestination.Table,
+			TEXT("Transcoding between CAT values on two different buffer tables."));
+
+		TStackAudioBufferHandles<> SourceHandles;
+		TStackAudioBufferWriteHandles<> DestinationHandles;
+		InSource.GatherHandlesForRead(SourceHandles);
+		InOutDestination.GatherHandlesForWrite(DestinationHandles);
+
+		const ChannelAgnosticTranscoder::FTranscodeParams Params
+		{
+			SourceHandles,
+			DestinationHandles,
+			*InOutDestination.Table,
+			InOutDestination.NumFrames()
+		};
+
+		InTranscoder(Params);
 	}
 
 	TSharedPtr<const FDiscreteChannelTypeFamily> FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(const int32 InNumChannels)

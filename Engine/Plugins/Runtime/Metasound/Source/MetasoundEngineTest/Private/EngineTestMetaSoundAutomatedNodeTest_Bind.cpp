@@ -3,6 +3,7 @@
 #include "Algo/AllOf.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "DSP/AudioBufferLifetime.h"
 #include "EngineTestMetaSoundAutomatedNodeTest.h"
 #include "Misc/AutomationTest.h"
 #include "MetasoundBuilderInterface.h"
@@ -35,7 +36,7 @@ bool FMetasoundAutomatedNodeTest_Bind::RunTest(const FString& InRegistryKeyStrin
 	using namespace Metasound::EngineTest;
 	using namespace Metasound::Frontend;
 
-	static const FOperatorSettings OperatorSettings{48000  /* samplerate */, 100.f /* block rate */};
+	static const FOperatorSettings DefaultOperatorSettings{48000  /* samplerate */, 100.f /* block rate */};
 	static const FMetasoundEnvironment SourceEnvironment = GetSourceEnvironmentForTest();
 
 	FNodeRegistryKey RegistryKey;
@@ -47,9 +48,14 @@ bool FMetasoundAutomatedNodeTest_Bind::RunTest(const FString& InRegistryKeyStrin
 
 	// Build+bind round-trip checks for a single concrete node instantiation. Run once for
 	// a node with a single default instantiation, or once per declared node configuration.
-	// OperatorSettings and SourceEnvironment are static locals; usable without capture.
+	// DefaultOperatorSettings and SourceEnvironment are static locals; usable without capture.
 	auto RunBindChecks = [this, &RegistryKey, &InRegistryKeyString](const INode& InNode)
 	{
+		// CAT can't write without a table. FAudioBuffer ignores it unless the lever is on.
+		const Audio::FAudioBufferTableRef BufferTable = Audio::FAudioBufferTableRef::Acquire(64, DefaultOperatorSettings.GetNumFramesPerBlock());
+		FOperatorSettings OperatorSettings = DefaultOperatorSettings;
+		OperatorSettings.SetAudioBufferTable(BufferTable.Get());
+
 		// Populate inputs to node.
 		const FInputVertexInterface InputInterface = InNode.GetVertexInterface().GetInputInterface();
 		FInputVertexInterfaceData BuildInputVertexData(InputInterface);

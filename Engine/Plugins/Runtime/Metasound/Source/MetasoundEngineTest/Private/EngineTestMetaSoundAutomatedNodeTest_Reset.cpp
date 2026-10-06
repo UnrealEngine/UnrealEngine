@@ -3,6 +3,7 @@
 #include "Algo/AllOf.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "DSP/AudioBufferLifetime.h"
 #include "EngineTestMetaSoundAutomatedNodeTest.h"
 #include "Misc/AutomationTest.h"
 #include "MetasoundBuilderInterface.h"
@@ -35,7 +36,7 @@ bool FMetasoundAutomatedNodeTest_Reset::RunTest(const FString& InRegistryKeyStri
 	using namespace Metasound::EngineTest;
 	using namespace Metasound::Frontend;
 
-	static const FOperatorSettings OperatorSettings{48000  /* samplerate */, 100.f /* block rate */};
+	static const FOperatorSettings DefaultOperatorSettings{48000  /* samplerate */, 100.f /* block rate */};
 	static const FMetasoundEnvironment SourceEnvironment = GetSourceEnvironmentForTest();
 
 	FNodeRegistryKey RegistryKey;
@@ -47,9 +48,15 @@ bool FMetasoundAutomatedNodeTest_Reset::RunTest(const FString& InRegistryKeyStri
 
 	// Operator-lifecycle reset checks for a single concrete node instantiation. Run once for a
 	// node with a single default instantiation, or once per declared node configuration.
-	// OperatorSettings and SourceEnvironment are static locals; usable without capture.
+	// DefaultOperatorSettings and SourceEnvironment are static locals; usable without capture.
 	auto RunResetChecks = [this, &RegistryKey, &InRegistryKeyString](const INode& InNode)
 	{
+		// CAT can't write without a table. FAudioBuffer ignores it unless the lever is on.
+		// Recycle before writing inputs, like the generator, or a forwarded row clones on the next write.
+		const Audio::FAudioBufferTableRef BufferTable = Audio::FAudioBufferTableRef::Acquire(64, DefaultOperatorSettings.GetNumFramesPerBlock());
+		FOperatorSettings OperatorSettings = DefaultOperatorSettings;
+		OperatorSettings.SetAudioBufferTable(BufferTable.Get());
+
 		// Populate inputs to node.
 		FInputVertexInterface InputInterface = InNode.GetVertexInterface().GetInputInterface();
 		FInputVertexInterfaceData InputVertexData(InputInterface);
@@ -129,15 +136,19 @@ bool FMetasoundAutomatedNodeTest_Reset::RunTest(const FString& InRegistryKeyStri
 
 				if (InputTester.GetNumMutableInputs() > 0)
 				{
+					BufferTable.Get()->RecycleAllRows();
 					InputTester.SetMutableInputsToDefault();
 					ConditionallyCallExecFunc(Operator.Get());
 					ConditionallyCallPostExecFunc(Operator.Get());
+					BufferTable.Get()->RecycleAllRows();
 					InputTester.SetMutableInputsToMin();
 					ConditionallyCallExecFunc(Operator.Get());
 					ConditionallyCallPostExecFunc(Operator.Get());
+					BufferTable.Get()->RecycleAllRows();
 					InputTester.SetMutableInputsToMax();
 					ConditionallyCallExecFunc(Operator.Get());
 					ConditionallyCallPostExecFunc(Operator.Get());
+					BufferTable.Get()->RecycleAllRows();
 					InputTester.SetMutableInputsToRandom();
 					ConditionallyCallExecFunc(Operator.Get());
 					ConditionallyCallPostExecFunc(Operator.Get());
@@ -145,6 +156,7 @@ bool FMetasoundAutomatedNodeTest_Reset::RunTest(const FString& InRegistryKeyStri
 			}
 
 			// Return inputs to initial state.
+			BufferTable.Get()->RecycleAllRows();
 			InputTester.SetMutableInputsToState(InitialInputState);
 
 			if (OpResetFunc)
@@ -166,15 +178,19 @@ bool FMetasoundAutomatedNodeTest_Reset::RunTest(const FString& InRegistryKeyStri
 
 		// Test entire operator lifecycle with different starting conditions if
 		// any of the inputs are mutable
+		BufferTable.Get()->RecycleAllRows();
 		InputTester.SetMutableInputsToDefault();
 		RunTestIteration();
 
 		if (InputTester.GetNumMutableInputs() > 0)
 		{
+			BufferTable.Get()->RecycleAllRows();
 			InputTester.SetMutableInputsToMin();
 			RunTestIteration();
+			BufferTable.Get()->RecycleAllRows();
 			InputTester.SetMutableInputsToMax();
 			RunTestIteration();
+			BufferTable.Get()->RecycleAllRows();
 			InputTester.SetMutableInputsToRandom();
 			RunTestIteration();
 		}

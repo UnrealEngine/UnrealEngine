@@ -189,28 +189,33 @@ namespace Metasound
 		{
 			const FDiscreteChannelTypeFamily& Discrete = *OutputPannedAudio->GetType().Cast<FDiscreteChannelTypeFamily>();
 
-			auto ApplyGain = [](float& Prev, const float Current, TArrayView<const float> Src, TArrayView<float> Dst)
+			auto ApplyGain = [&Out = *OutputPannedAudio](float& Prev, const float Current, TArrayView<const float> Src, const int32 InDstChannel)
 				{
-					// ArrayFade asserts Src <= Dst internally; the memcpy path needs it too, and needs it
-					// tighter: a short source would copy less than a full block and leave the tail of Dst
-					// holding the previous one.
-					check(Src.Num() == Dst.Num());
+					if (Src.IsEmpty())
+					{
+						Prev = Current;
+						return;
+					}
 
 					if (FMath::IsNearlyZero(Current))
 					{
 						// Nothing so far and zero gain. No nothing.
-						if (Prev < 0.f) 
+						if (Prev < 0.f)
 						{
 							return;
 						}
 
-						// Zero start+end. (we can zero).
-						if ( FMath::IsNearlyZero(Prev)) 
+						// Silent start and end, so leave the channel absent.
+						if ( FMath::IsNearlyZero(Prev))
 						{
-							FMemory::Memzero(Dst.GetData(), Dst.NumBytes());
+							Prev = Current;
 							return;
 						}
 					}
+
+					const TArrayView<float> Dst = Out.GetOrCreateChannel(InDstChannel);
+
+					check(Src.Num() == Dst.Num());
 
 					// Special case if prev is 100% and current is 100%, just copy source out.
 					if (FMath::IsNearlyEqual(Prev,1.0f) && FMath::IsNearlyEqual(Current,1.0f))
@@ -244,7 +249,7 @@ namespace Metasound
 						});
 
 				const float TargetGain = ActiveSpeaker ? ActiveSpeaker->Gain : 0.f;
-				ApplyGain(LastUpdateGainsPerChannel[i], TargetGain, InputBuffer, OutputPannedAudio->GetChannel(i));
+				ApplyGain(LastUpdateGainsPerChannel[i], TargetGain, InputBuffer, i);
 			}
 		}
 	

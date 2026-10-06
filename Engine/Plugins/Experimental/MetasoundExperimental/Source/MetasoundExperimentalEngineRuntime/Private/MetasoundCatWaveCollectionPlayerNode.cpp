@@ -9,7 +9,6 @@
 #include "DSP/AlignedBuffer.h"
 #include "DSP/FloatArrayMath.h"
 #include "DSP/MultichannelBuffer.h"
-#include "DSP/MultiMono.h"
 #include "Internationalization/Text.h"
 #include "Logging/LogMacros.h"
 #include "Math/RandomStream.h"
@@ -32,6 +31,7 @@
 #include "Sound/SoundWaveProxyPlayer.h"
 #include "CatSoundWaveContainer.h"
 #include "CatSoundWaveContainerAsset.h"
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "TypeFamily/ChannelTypeFamily.h"
@@ -186,8 +186,8 @@ namespace Metasound::WaveCollectionPlayer
 	{
 		TUniquePtr<FSoundWaveProxyPlayer> ProxyPlayer;
 
-		/** Planar (per-channel) output of the proxy player's native resolution. */
-		Audio::FMultichannelBuffer MultiChannelBuffers;
+		// The voice's audio in its own layout, decoded straight into the graph's rows.
+		TOptional<FChannelAgnosticType> SourceRows;
 		Audio::FMultichannelBufferView MultiChannelView;
 
 		float PitchShiftSemitones = 0.0f;
@@ -205,9 +205,8 @@ namespace Metasound::WaveCollectionPlayer
 			ProxyPlayer = FSoundWaveProxyPlayer::Create(Settings);
 			check(ProxyPlayer.IsValid());
 
-			MultiChannelBuffers.Reset();
+			SourceRows.Reset();
 			MultiChannelView.Reset();
-			MultiChannelView.SetNum(0);
 			SourceNumChannels = 0;
 			bIsPlaying = false;
 			bIsFinished = true;
@@ -215,7 +214,7 @@ namespace Metasound::WaveCollectionPlayer
 			ActivationOrder = 0;
 		}
 
-		void StartPlaying(const TSharedPtr<FSoundWaveProxy>& WaveProxy, float InPitchShiftSemitones, float InSampleRate, int32 InNumFramesPerBlock, uint32 InActivationOrder)
+		void StartPlaying(const TSharedPtr<FSoundWaveProxy>& WaveProxy, float InPitchShiftSemitones, const FOperatorSettings& InSettings, uint32 InActivationOrder)
 		{
 			check(ProxyPlayer.IsValid());
 			if (!WaveProxy.IsValid())
@@ -231,7 +230,7 @@ namespace Metasound::WaveCollectionPlayer
 			// (Re)configure the player at the wave's native channel count. Every active
 			// voice renders its source into its source channel count; transcode happens
 			// when we mix into the CAT output.
-			FSoundWaveProxyPlayer::FSettings Settings(InSampleRate, FMath::Clamp(WaveNumChannels, 1, 8));
+			FSoundWaveProxyPlayer::FSettings Settings(static_cast<float>(InSettings.GetSampleRate()), FMath::Clamp(WaveNumChannels, 1, 8));
 			ProxyPlayer->Reset(Settings);
 			const bool bWavOk = ProxyPlayer->SetSoundWave(WaveProxy->GetSoundWaveDataRef());
 			if (!bWavOk)
@@ -241,15 +240,14 @@ namespace Metasound::WaveCollectionPlayer
 				return;
 			}
 
-			// Build per-channel aligned buffers + matching views. Buffers own memory;
-			// the FMultichannelBufferView is rebuilt to reference them for passing into
-			// RenderMultiChannelAudio.
-			MultiChannelBuffers.SetNum(WaveNumChannels);
-			MultiChannelView.SetNum(WaveNumChannels);
-			for (int32 Ch = 0; Ch < WaveNumChannels; ++Ch)
+			// Rebuilt only when the layout changes, so a voice restarting on a same-width wave allocates nothing.
+			if (!SourceRows.IsSet() || SourceRows->NumChannels() != WaveNumChannels)
 			{
-				MultiChannelBuffers[Ch].SetNumZeroed(InNumFramesPerBlock);
-				MultiChannelView[Ch] = MakeArrayView(MultiChannelBuffers[Ch].GetData(), InNumFramesPerBlock);
+				SourceRows.Emplace(InSettings, NumChannelsToCatFormat(WaveNumChannels));
+			}
+			else
+			{
+				SourceRows->SetAudioBufferTable(InSettings.GetAudioBufferTable());
 			}
 
 			ProxyPlayer->SetLoop(false);
@@ -270,26 +268,21 @@ namespace Metasound::WaveCollectionPlayer
 			bIsFinished = true;
 		}
 
-		void RenderAudio(int32 InNumFramesPerBlock)
+		void RenderAudio()
 		{
 			check(bIsPlaying);
 			check(ProxyPlayer.IsValid());
 
-			// Ensure views still cover the block — block count can change across resets.
-			if (!MultiChannelBuffers.IsEmpty() && MultiChannelBuffers[0].Num() != InNumFramesPerBlock)
+			if (!SourceRows.IsSet())
 			{
-				for (int32 Ch = 0; Ch < MultiChannelBuffers.Num(); ++Ch)
-				{
-					MultiChannelBuffers[Ch].SetNumZeroed(InNumFramesPerBlock);
-					MultiChannelView[Ch] = MakeArrayView(MultiChannelBuffers[Ch].GetData(), InNumFramesPerBlock);
-				}
+				return;
 			}
-			else
+
+			// Rows start each block zeroed, so the player only has to write what it renders.
+			MultiChannelView.Reset();
+			for (int32 Ch = 0; Ch < SourceRows->NumChannels(); ++Ch)
 			{
-				for (Audio::FAlignedFloatBuffer& Buf : MultiChannelBuffers)
-				{
-					FMemory::Memzero(Buf.GetData(), Buf.Num() * sizeof(float));
-				}
+				MultiChannelView.Add(SourceRows->GetOrCreateChannel(Ch));
 			}
 
 			ProxyPlayer->RenderMultiChannelAudio(MultiChannelView);
@@ -303,16 +296,16 @@ namespace Metasound::WaveCollectionPlayer
 		 * Mix this voice's rendered audio into the CAT output, transcoding through the
 		 * transcoder keyed by the source's channel count.
 		 */
-		void MixIntoOutput(Metasound::FChannelAgnosticType& Dst, TMap<int32, Audio::ChannelAgnosticTranscoder::FTranscoder>& Transcoders, Audio::FChannelAgnosticType& TranscodeScratch, int32 InNumFramesPerBlock) const
+		void MixIntoOutput(Metasound::FChannelAgnosticType& Dst, TMap<int32, Audio::ChannelAgnosticTranscoder::FTranscoder>& Transcoders, Audio::FChannelAgnosticType& TranscodeScratch) const
 		{
 			check(bIsPlaying);
 
-			if (MultiChannelBuffers.IsEmpty())
+			if (!SourceRows.IsSet())
 			{
 				return;
 			}
 
-			const int32 NumSrcChannels = MultiChannelBuffers.Num();
+			const int32 NumSrcChannels = SourceRows->NumChannels();
 			Audio::ChannelAgnosticTranscoder::FTranscoder* Transcoder = Transcoders.Find(NumSrcChannels);
 			if (!Transcoder)
 			{
@@ -323,24 +316,19 @@ namespace Metasound::WaveCollectionPlayer
 			}
 
 			TranscodeScratch.Zero();
-
-			Audio::TStackArrayOfPointers<const float> Src;
-			Src.SetNum(NumSrcChannels);
-			for (int32 Ch = 0; Ch < NumSrcChannels; ++Ch)
-			{
-				Src[Ch] = MultiChannelBuffers[Ch].GetData();
-			}
-
-			TArrayView<float> ScratchView = TranscodeScratch.GetRawMultiMono();
-			Audio::TStackArrayOfPointers<float> DstPtrs = Audio::MakeMultiMonoPointersFromView(ScratchView, InNumFramesPerBlock, TranscodeScratch.NumChannels());
-			(*Transcoder)(Src, DstPtrs, InNumFramesPerBlock);
+			Audio::FChannelAgnosticUtils::Transcode(*Transcoder, *SourceRows, TranscodeScratch);
 
 			const int32 NumDstChannels = Dst.NumChannels();
 			check(NumDstChannels == TranscodeScratch.NumChannels());
 			for (int32 Ch = 0; Ch < NumDstChannels; ++Ch)
 			{
 				TArrayView<const float> ScratchChannel = TranscodeScratch.GetChannel(Ch);
-				TArrayView<float> DstChannel = Dst.GetChannel(Ch);
+				if (ScratchChannel.IsEmpty())
+				{
+					continue;
+				}
+
+				TArrayView<float> DstChannel = Dst.GetOrCreateChannel(Ch);
 				Audio::ArrayMixIn(ScratchChannel, DstChannel);
 			}
 		}
@@ -485,7 +473,7 @@ namespace Metasound::WaveCollectionPlayer
 			, OnSequenceLastSound      (FTriggerWriteRef::CreateNew(InParams.OperatorSettings))
 			, OnSequenceLooped         (FTriggerWriteRef::CreateNew(InParams.OperatorSettings))
 			, OnSequenceFinished       (FTriggerWriteRef::CreateNew(InParams.OperatorSettings))
-			, TranscodeScratch(Audio::GetChannelRegistry().FindConcreteChannelChecked(InResolvedOutputFormat), InParams.OperatorSettings.GetNumFramesPerBlock())
+			, TranscodeScratch(InPlace, InParams.OperatorSettings, InResolvedOutputFormat)
 		{
 			Voices.SetNum(FMath::Max(1, Config.MaxVoices));
 			for (FInternalVoice& Voice : Voices)
@@ -629,6 +617,8 @@ namespace Metasound::WaveCollectionPlayer
 		void Reset(const IOperator::FResetParams& InResetParams)
 		{
 			Settings = InResetParams.OperatorSettings;
+
+			TranscodeScratch->SetAudioBufferTable(Settings.GetAudioBufferTable());
 			OutputAudio->Zero();
 			OnVoicesStarted->Reset();
 			OnVoicesFinished->Reset();
@@ -642,6 +632,10 @@ namespace Metasound::WaveCollectionPlayer
 			for (FInternalVoice& Voice : Voices)
 			{
 				Voice.StopPlaying();
+				if (Voice.SourceRows.IsSet())
+				{
+					Voice.SourceRows->SetAudioBufferTable(Settings.GetAudioBufferTable());
+				}
 			}
 			PrevActiveVoiceCount = 0;
 			NextActivationOrder = 0;
@@ -720,8 +714,8 @@ namespace Metasound::WaveCollectionPlayer
 			{
 				if (Voice.bIsPlaying)
 				{
-					Voice.RenderAudio(NumFrames);
-					Voice.MixIntoOutput(*OutputAudio, Transcoders, TranscodeScratch, NumFrames);
+					Voice.RenderAudio();
+					Voice.MixIntoOutput(*OutputAudio, Transcoders, *TranscodeScratch);
 				}
 			}
 
@@ -877,8 +871,7 @@ namespace Metasound::WaveCollectionPlayer
 			Voice->StartPlaying(
 				Entry.SoundWave,
 				TotalPitch,
-				static_cast<float>(Settings.GetSampleRate()),
-				Settings.GetNumFramesPerBlock(),
+				Settings,
 				++NextActivationOrder);
 		}
 
@@ -1007,7 +1000,7 @@ namespace Metasound::WaveCollectionPlayer
 				UE_LOGF(LogWaveCollectionPlayer, Verbose, "Output format '%ls' -> '%ls'; rebuilding pipeline", *ResolvedOutputFormat.ToString(), *NewFormat.ToString());
 				ResolvedOutputFormat = NewFormat;
 				OutputAudio = FChannelAgnosticTypeWriteRef::CreateNew(Settings, ResolvedOutputFormat);
-				TranscodeScratch = Audio::FChannelAgnosticType(Audio::GetChannelRegistry().FindConcreteChannelChecked(ResolvedOutputFormat), Settings.GetNumFramesPerBlock());
+				TranscodeScratch.Emplace(Settings, ResolvedOutputFormat);
 				RebuildTranscodersFromContainer();
 			}
 		}
@@ -1092,7 +1085,7 @@ namespace Metasound::WaveCollectionPlayer
 
 		/** Transcoder keyed by source channel count. Rebuilt on container swap */
 		TMap<int32, Audio::ChannelAgnosticTranscoder::FTranscoder> Transcoders;
-		Audio::FChannelAgnosticType TranscodeScratch;
+		TOptional<FChannelAgnosticType> TranscodeScratch;
 
 		// Sequence state.
 		int32 SequencePosition = 0;

@@ -27,7 +27,6 @@
 #include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
 #include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 #include "MetasoundAudioBufferLifetime.h"
-#include "DSP/MultiMono.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 
 #ifndef ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING 
@@ -479,6 +478,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return;
 		}
 
+		// Usually a no-op, since Init made the table. Covers a path that skipped Init, before the CAT mixer output uses it.
+		OperatorSettings.SetAudioBufferTable(GetOrCreateBufferTable(InData->OperatorSettings, AssetPath.GetAssetName()));
+
 		// Copy off all vertex interface data
 		VertexInterfaceData = MoveTemp(InData->VertexInterfaceData);
 
@@ -528,7 +530,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				else
 				{
 					// Non-identity: allocate mixer buffer and resolve transcoder.
-					Audio::FChannelAgnosticType MixOut(*MixerChannel, NumFramesPerExecute);
+					// CAT has no inline storage, so without the table the transcode writes nothing.
+					Audio::FChannelAgnosticType MixOut(*MixerChannel, NumFramesPerExecute, OperatorSettings.GetAudioBufferTable());
 					Audio::ChannelAgnosticTranscoder::FTranscoder Transcoder = Audio::FTranscoderResolver::Resolve(
 						GraphOutputType,
 						{
@@ -582,9 +585,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// The graph operator and graph audio output contain all the values needed
 		// by the sound generator.
-		// Usually a no-op - Init already made the table. Catches paths reaching SetGraph without Init.
-		GetOrCreateBufferTable(InData->OperatorSettings, AssetPath.GetAssetName());
-
 		RootExecuter.SetOperator(MoveTemp(InData->GraphOperator));
 
 
@@ -964,10 +964,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return;
 		}
 
-		// Gather per-channel source pointers from whichever output the graph produced.
-		TArray<const float*, TInlineAllocator<16>> ChannelPtrs;
-		ChannelPtrs.Reserve(NumChannels);
-
+		TStackAudioBufferViews<> ChannelViews;
 		if (GraphCatOutput.IsSet())
 		{
 			// Pointer to the multi-mono data we'll interleave from.
@@ -984,39 +981,36 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// Transcode path: graph output format differs from mixer format.
 				// Convert into the pre-allocated MixerOutput buffer, then interleave from that.
 				check(GraphCatOutput->MixerOutput.IsSet());
-				Audio::TStackArrayOfPointers<const float> Src = Audio::MakeMultiMonoPointersFromView(GraphCatOutput->GraphOutput->GetRawMultiMono(), NumFramesPerExecute, GraphCatOutput->GraphOutput->NumChannels());
-				Audio::TStackArrayOfPointers<float> Dst = Audio::MakeMultiMonoPointersFromView(GraphCatOutput->MixerOutput->GetRawMultiMono(), NumFramesPerExecute, GraphCatOutput->MixerOutput->NumChannels());
-				GraphCatOutput->Transcoder(Src, Dst, NumFramesPerExecute);
+				Audio::FChannelAgnosticUtils::Transcode(GraphCatOutput->Transcoder, *GraphCatOutput->GraphOutput, GraphCatOutput->MixerOutput.GetValue());
 				SourceData = &GraphCatOutput->MixerOutput.GetValue();
 			}
 
-			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
-			{
-				ChannelPtrs.Add(SourceData->GetChannel(ChannelIndex).GetData());
-			}
+			SourceData->GatherChannelViews(ChannelViews);
 		}
 		else
 		{
 			// Build stack array of these buffers as they can change in between calls.
-			TStackAudioBufferViews<16> ChannelViews = MakeAudioBufferViews<16>(GraphOutputAudio);
+			ChannelViews = MakeAudioBufferViews(GraphOutputAudio);
+		}
 
-			// Sized to the channel count the mixer asked for. The graph can produce fewer than that - a CAT
-			// output whose transcoder failed to resolve leaves none at all - and the fast paths below index
-			// by NumChannels, so pad the shortfall with empty views rather than read off the end.
-			ChannelViews.SetNum(NumChannels);
+		// Sized to the channel count the mixer asked for. The graph can produce fewer than that - a CAT
+		// output whose transcoder failed to resolve leaves none at all - and the fast paths below index
+		// by NumChannels, so pad the shortfall with empty views rather than read off the end.
+		ChannelViews.SetNum(NumChannels);
 
-			// The fast paths below read a whole block from every channel, so anything the graph did not produce
-			// goes the sparse route instead, where it expands to silence. The mixer cannot take an absence.
-			if (Audio::ArrayCountEmptyChannels(ChannelViews) > 0)
-			{
-				Audio::ArraySparseInterleave(ChannelViews, NumFramesPerExecute, MakeArrayView(OutInterleaved, NumFramesPerExecute * NumChannels));
-				return;
-			}
+		// The fast paths below read a whole block from every channel, so anything the graph did not produce
+		// goes the sparse route instead, where it expands to silence. The mixer cannot take an absence.
+		if (Audio::ArrayCountEmptyChannels(ChannelViews) > 0)
+		{
+			Audio::ArraySparseInterleave(ChannelViews, NumFramesPerExecute, MakeArrayView(OutInterleaved, NumFramesPerExecute * NumChannels));
+			return;
+		}
 
-			for (const TArrayView<const float>& ChannelView : ChannelViews)
-			{
-				ChannelPtrs.Add(ChannelView.GetData());
-			}
+		TArray<const float*, TInlineAllocator<Audio::MaxStackAudioBufferChannels>> ChannelPtrs;
+		ChannelPtrs.Reserve(NumChannels);
+		for (const TArrayView<const float>& ChannelView : ChannelViews)
+		{
+			ChannelPtrs.Add(ChannelView.GetData());
 		}
 
 		// Mono fast path: interleaving a single channel is a straight copy.

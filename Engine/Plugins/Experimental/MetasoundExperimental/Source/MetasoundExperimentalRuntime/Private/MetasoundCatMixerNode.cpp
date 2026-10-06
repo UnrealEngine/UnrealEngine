@@ -4,7 +4,6 @@
 
 #include "Algo/MaxElement.h"
 #include "DSP/FloatArrayMath.h"
-#include "DSP/MultiMono.h"
 #include "MetasoundCatBreakNode.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
@@ -219,24 +218,15 @@ namespace Metasound
 				return MakeUnique<FNoOpOperator>();
 			}
 
-			TOptional<TDataWriteReference<FChannelAgnosticType>> CatOut = FChannelAgnosticType::TryCreateWriteReference(Resolved->GetName(), InParams.OperatorSettings);
-			if (!CatOut.IsSet())
-			{
-				return MakeUnique<FNoOpOperator>();
-			}
-
-			TOptional<TDataWriteReference<FChannelAgnosticType>> TranscodeScratch = FChannelAgnosticType::TryCreateWriteReference(Resolved->GetName(), InParams.OperatorSettings);
-			if (!TranscodeScratch.IsSet())
-			{
-				return MakeUnique<FNoOpOperator>();
-			}
+			TDataWriteReference<FChannelAgnosticType> CatOut = FChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings, Resolved->GetName());
+			TDataWriteReference<FChannelAgnosticType> TranscodeScratch = FChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings, Resolved->GetName());
 
 			// Make the node.
 			return MakeUnique<FCatMixerOperator>(
 				MoveTemp(Gains),
 				MoveTemp(Inputs),
-				MoveTemp(*CatOut),
-				MoveTemp(*TranscodeScratch),
+				MoveTemp(CatOut),
+				MoveTemp(TranscodeScratch),
 				InParams.OperatorSettings,
 				*OperatorData
 			);
@@ -258,8 +248,10 @@ namespace Metasound
 			InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(OutputCat), Outputs);
 		}
 
-		void Reset(const FResetParams&)
+		void Reset(const FResetParams& InParams)
 		{
+			TranscodeScratch->SetAudioBufferTable(InParams.OperatorSettings.GetAudioBufferTable());
+
 			Outputs->Zero();
 			for (int32 i = 0; i < Inputs.Num(); i++)
 			{
@@ -276,8 +268,13 @@ namespace Metasound
 			const int32 NumChannels = InSrc.NumChannels();
 			for (int32 i = 0; i < NumChannels; ++i)
 			{
-				TArrayView<float> Dst = InDst.GetChannel(i);
-				TArrayView<const float> Src = InSrc.GetChannel(i);
+				const TArrayView<const float> Src = InSrc.GetChannel(i);
+				if (Src.IsEmpty())
+				{
+					continue;
+				}
+
+				const TArrayView<float> Dst = InDst.GetOrCreateChannel(i);
 				Audio::ArrayMixIn(Src, Dst, InStartGain, InEndGain);
 			}
 		}
@@ -289,7 +286,6 @@ namespace Metasound
 			// Always zero the output to start.
 			Outputs->Zero();
 
-			const int32 NumFrames = Settings.GetNumFramesPerBlock();
 			for (int32 i = 0; i < Inputs.Num(); i++)
 			{
 				if (!Transcoders[i])
@@ -300,11 +296,14 @@ namespace Metasound
 				const FChannelAgnosticTypeReadRef& Input = Inputs[i];
 				const float PrevGainValue = PrevGains[i];
 				const float GainValue = *Gains[i];
+
+				// Silent now and last block, so nothing to transcode or mix.
+				if (PrevGainValue == 0.0f && GainValue == 0.0f)
 				{
-					// Transcode channel into scratch buffer.
-					TStackArrayOfPointers<const float> Src = MakeMultiMonoPointersFromView(Input->GetRawMultiMono(), NumFrames, Input->NumChannels());
-					TStackArrayOfPointers<float> Dst = MakeMultiMonoPointersFromView(TranscodeScratch->GetRawMultiMono(), NumFrames, Outputs->NumChannels());
-					Transcoders[i](Src, Dst, NumFrames);
+					continue;
+				}
+				{
+					FChannelAgnosticUtils::Transcode(Transcoders[i], *Input, *TranscodeScratch);
 				}
 
 				// Mix scratch buffer into results. (lerp previous gain and current to avoid zippering).
@@ -392,6 +391,5 @@ TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundCatMixin
 	return Configurations;
 }
 #endif // WITH_DEV_AUTOMATION_TESTS
-
 
 #undef LOCTEXT_NAMESPACE // "MetasoundStandardNodes_CatMixerNode"

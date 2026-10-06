@@ -2,16 +2,20 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "DSP/AlignedBuffer.h"
+#include "DSP/AudioBufferLifetime.h"
+#include "DSP/MultiMono.h"
 #include "HAL/Platform.h"
-#include "ScratchBuffer.h"
 #include "Templates/RetainedRef.h"
 #include "TypeFamily/ChannelTypeFamily.h"
+
+#define UE_API AUDIOCHANNELAGNOSTICCORE_API
 
 namespace Audio
 {
 	class FChannelTypeFamily;
-	class FSimpleAllocBase;
 
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	
@@ -19,10 +23,7 @@ namespace Audio
 	{
 	public:
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		AUDIOCHANNELAGNOSTICCORE_API static FSimpleAllocBase& GetDefaultAllocator();
-	
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		AUDIOCHANNELAGNOSTICCORE_API explicit FChannelAgnosticType(const TRetainedRef<const FChannelTypeFamily> InType, const int32 InNumFrames, FSimpleAllocBase* InAllocator = &GetDefaultAllocator());
+		UE_API explicit FChannelAgnosticType(const TRetainedRef<const FChannelTypeFamily> InType, const int32 InNumFrames, FAudioBufferTable* InTable = nullptr);
 
 		/**
 		 * 
@@ -32,12 +33,13 @@ namespace Audio
 		 * @param InAllocator 
 		 */
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		AUDIOCHANNELAGNOSTICCORE_API explicit FChannelAgnosticType(const TRetainedRef<const FChannelTypeFamily> InType, const int32 InNumFrames, const int32 InNumChannels, FSimpleAllocBase* InAllocator = &GetDefaultAllocator());
+		UE_API explicit FChannelAgnosticType(const TRetainedRef<const FChannelTypeFamily> InType, const int32 InNumFrames, const int32 InNumChannels, FAudioBufferTable* InTable = nullptr);
 	
-		FChannelAgnosticType(const FChannelAgnosticType& Other) = default;
+		FChannelAgnosticType(const FChannelAgnosticType& Other) = delete;
+		FChannelAgnosticType& operator=(const FChannelAgnosticType& Other) = delete;
+
 		FChannelAgnosticType(FChannelAgnosticType&& Other) = default;
 		FChannelAgnosticType& operator=(FChannelAgnosticType&& Other) = default;
-		FChannelAgnosticType& operator=(const FChannelAgnosticType& Other) = default;
 
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		[[nodiscard]]
@@ -49,60 +51,80 @@ namespace Audio
 		
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		[[nodiscard]]
-		TArrayView<const float> GetChannel(const int32 InChannelIndex) const
-		{
-			check(InChannelIndex >= 0 && InChannelIndex < NumChannelsPrivate);
-			const TArrayView<const float> AllChannels = Buffer.GetView();
-			return MakeArrayView(AllChannels.GetData() + (NumFramesPrivate * InChannelIndex), NumFramesPrivate);
-		}
-		
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		[[nodiscard]]
-		TArrayView<float> GetChannel(const int32 InChannelIndex)
-		{
-			const TArrayView<const float> ConstView = std::as_const(*this).GetChannel(InChannelIndex);
-			return MakeArrayView<float>(const_cast<float*>(ConstView.GetData()), ConstView.Num());
-		}
+		UE_API TArrayView<const float> GetChannel(const int32 InChannelIndex) const;
 
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		AUDIOCHANNELAGNOSTICCORE_API bool IsA(const FChannelAgnosticType& InOther) const;
+		[[nodiscard]]
+		UE_API TArrayView<float> GetOrCreateChannel(const int32 InChannelIndex);
+
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		AUDIOCHANNELAGNOSTICCORE_API bool IsA(const FName& InTypeName) const;
+		UE_API bool IsA(const FChannelAgnosticType& InOther) const;
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		AUDIOCHANNELAGNOSTICCORE_API const FName& GetTypeName() const;
+		UE_API bool IsA(const FName& InTypeName) const;
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_API const FName& GetTypeName() const;
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		const FChannelTypeFamily& GetType() const { return *Type; }
 
-		/*
-		 * Zero the contents of the buffer.
-		 */
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		AUDIOCHANNELAGNOSTICCORE_API void Zero();
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_API bool ForwardChannelFrom(const FChannelAgnosticType& InSource, const int32 InSourceChannelIndex, const int32 InDestChannelIndex);
 
-		/**
-		 * For fast raw DSP access to the buffer.
-		 * @return View of entire multi-mono buffer.
-		 */
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		[[nodiscard]]
-		TArrayView<float> GetRawMultiMono()
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_API void SetAudioBufferTable(FAudioBufferTable* InTable);
+
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_API void GatherHandlesForRead(TStackAudioBufferHandles<>& OutHandles) const;
+
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_API void GatherHandlesForWrite(TStackAudioBufferWriteHandles<>& OutHandles);
+
+		// Empty for an absent channel. Templated on the allocator since clang won't deduce TInlineAllocator's uint32 count.
+		template<typename AllocatorType>
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		void GatherChannelViews(TArray<TArrayView<const float>, AllocatorType>& OutViews) const
 		{
-			return Buffer.GetView();
+			OutViews.Reset(NumChannelsPrivate);
+			for (int32 Index = 0; Index < NumChannelsPrivate; ++Index)
+			{
+				const bool bHasRow = Table != nullptr && ChannelHandles.IsValidIndex(Index);
+				OutViews.Add(bHasRow ? Table->GetView(ChannelHandles[Index]) : TArrayView<const float>());
+			}
 		}
-		/**
-		 * For fast raw DSP access to the buffer.  
-		 * @return View of entire multi-mono buffer.
-		 */
+
+		// Releases every channel's row, so a view taken before this no longer points at this value's samples.
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
-		[[nodiscard]]
-		TArrayView<const float> GetRawMultiMono() const
-		{
-			return Buffer.GetView();	
-		}
+		UE_API void Zero();
+
 		
+	protected:
+		[[nodiscard]] const FAudioBufferHandle& GetChannelHandle(const int32 InChannelIndex) const
+		{
+			check(Table != nullptr);
+			check(InChannelIndex >= 0 && InChannelIndex < NumChannelsPrivate);
+			return ChannelHandles[InChannelIndex];
+		}
+
+		[[nodiscard]] FAudioBufferHandle& GetMutableChannelHandle(const int32 InChannelIndex)
+		{
+			check(Table != nullptr);
+			check(InChannelIndex >= 0 && InChannelIndex < NumChannelsPrivate);
+			return ChannelHandles[InChannelIndex];
+		}
+
+		[[nodiscard]] FAudioBufferTable* GetTable() const
+		{
+			return Table;
+		}
+
 	private:
 		friend class FChannelAgnosticUtils;
-		TScratchBuffer<float> Buffer;
+
+		void BindChannelHandles();
+
+		TArray<FAudioBufferHandle> ChannelHandles;
+
+		FAudioBufferTable* Table = nullptr;
+
 		const FChannelTypeFamily* Type = nullptr;	// Keep this as pointer internally for easy of copying.
 		int32 NumFramesPrivate = 0;
 		int32 NumChannelsPrivate = 0;
@@ -110,3 +132,5 @@ namespace Audio
 
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 }
+
+#undef UE_API

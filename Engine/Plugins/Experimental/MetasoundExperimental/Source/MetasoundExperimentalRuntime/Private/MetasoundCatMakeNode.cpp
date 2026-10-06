@@ -115,15 +115,6 @@ namespace Metasound
 		}
 		virtual ~FCatMakeOperator() override = default;
 
-		static TDataWriteReference<FChannelAgnosticType>
-		MakePolyCat(const FName InDerivedType, const FOperatorSettings& InOpSettings)
-		{
-			using namespace Frontend;
-			const FLiteral Literal(InDerivedType.ToString());
-			TOptional<FAnyDataReference> Ref = IDataTypeRegistry::Get().CreateDataReference(InDerivedType, EDataReferenceAccessType::Write, Literal, InOpSettings);
-			return Ref->GetAs<TDataWriteReference<FChannelAgnosticType>>();
-		}
-
 		static FName GetPinName(const int32 InIndex, const Audio::FChannelTypeFamily& InFormat)
 		{
 			if (auto Names = InFormat.GetChannelName(InIndex))
@@ -160,7 +151,7 @@ namespace Metasound
 			}
 						
 			// Make output CAT to match our configs settings. (use concrete form).
-			FChannelAgnosticTypeWriteRef OutputPin = MakePolyCat(ConcreteToType->GetName(), InParams.OperatorSettings);
+			FChannelAgnosticTypeWriteRef OutputPin = FChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings, ConcreteToType->GetName());
 			
 			return MakeUnique<FCatMakeOperator>(
 				InParams,
@@ -190,17 +181,20 @@ namespace Metasound
 
 		void Execute()
 		{
-			// Copy each input channel into the CAT.
 			for (int32 Index = 0; Index < InputAudioVertices.Num(); Index++)
 			{
+				if (OutputCat->ForwardChannelFrom(*InputAudioVertices[Index], Index))
+				{
+					continue;
+				}
+
+				// Nothing to forward, so copy into a row of our own.
 				const TArrayView<const float> Src = InputAudioVertices[Index]->GetView();
-				TArrayView<float> Dst = OutputCat->GetChannel(Index);
+				TArrayView<float> Dst = OutputCat->GetOrCreateChannel(Index);
 				// Length comes from the source so an absent source can never over-read. Equality rather than
 				// <= on purpose: a short source would leave the tail of Dst holding the previous block.
 				check(Src.Num() == Dst.Num());
 				FMemory::Memcpy(Dst.GetData(), Src.GetData(), Src.Num() * sizeof(float));
-
-				// REWRITE ME TO BE REFERENCE FORWARD.
 			}
 		}
 		static FNodeClassMetadata GetNodeInfo()

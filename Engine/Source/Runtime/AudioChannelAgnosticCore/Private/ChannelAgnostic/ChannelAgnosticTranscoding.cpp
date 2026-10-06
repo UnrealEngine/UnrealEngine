@@ -15,6 +15,50 @@ namespace Audio
 	
 	namespace ChannelAgnosticTranscoder
 	{
+		using FSourceViews = TArray<TArrayView<const float>, TInlineAllocator<MaxStackMultiMonoChannels>>;
+
+		static FSourceViews GatherSourceViews(const FTranscodeParams& InTranscode)
+		{
+			FSourceViews Views;
+			Views.Reserve(InTranscode.SourceChannels.Num());
+			for (const FAudioBufferHandle* Handle : InTranscode.SourceChannels)
+			{
+				// A source still on its old table mid re-delivery reads as absent.
+				if (Handle->IsBound() && !InTranscode.Table.OwnsHandle(*Handle))
+				{
+					Views.Add(TArrayView<const float>());
+					continue;
+				}
+
+				Views.Add(InTranscode.Table.GetView(*Handle));
+			}
+			return Views;
+		}
+
+		static void PassThroughChannel(const FTranscodeParams& InTranscode, const int32 InSourceIndex, const int32 InDestinationIndex)
+		{
+			const FAudioBufferHandle& SourceHandle = *InTranscode.SourceChannels[InSourceIndex];
+			if ((SourceHandle.IsBound() && !InTranscode.Table.OwnsHandle(SourceHandle)) || InTranscode.Table.GetView(SourceHandle).IsEmpty())
+			{
+				InTranscode.Table.Release(*InTranscode.DestinationChannels[InDestinationIndex]);
+				return;
+			}
+
+			InTranscode.Table.Forward(SourceHandle, *InTranscode.DestinationChannels[InDestinationIndex]);
+		}
+
+		// Uninitialized, since every caller clears the destination before mixing into it.
+		static TStackArrayOfPointers<float> GatherDestination(const FTranscodeParams& InTranscode)
+		{
+			TStackArrayOfPointers<float> Pointers;
+			Pointers.Reserve(InTranscode.DestinationChannels.Num());
+			for (FAudioBufferHandle* Handle : InTranscode.DestinationChannels)
+			{
+				Pointers.Add(InTranscode.Table.GetOrCreateView(*Handle, EAudioBufferInit::Uninitialized).GetData());
+			}
+			return Pointers;
+		}
+
 		// Discrete to Discrete
 		FTranscoder GetTranscoder(const FDiscrete& InSrcType, const FDiscrete& InDstType, const FParams& InParams)
 		{
@@ -23,11 +67,11 @@ namespace Audio
 			if (&InDstType == &InSrcType)
 			{
 				const int32 NumChannels = InDstType.NumChannels();
-				return [NumChannels](TArrayView<const float*> Src, TArrayView<float*> Dst, const int32 NumFrames)
+				return [NumChannels](const FTranscodeParams& InTranscode)
 					{
 						for (int32 i = 0; i < NumChannels; ++i)
 						{
-							FMemory::Memcpy(Dst[i], Src[i], NumFrames * sizeof(float));
+							PassThroughChannel(InTranscode, i, i);
 						}
 					};
 			}
@@ -40,22 +84,22 @@ namespace Audio
 					const TArray<FDiscreteChannelTypeFamily::FSpeaker> DstOrder = InDstType.GetSpeakerOrder();
 					const int32 NumSrcChannels = InSrcType.NumChannels();
 					const int32 NumDstChannels = InDstType.NumChannels();
-					return [SrcOrder, DstOrder, NumSrcChannels, NumDstChannels](TArrayView<const float*> SrcChannels, TArrayView<float*> DstChannels, const int32 NumFrames)
+					return [SrcOrder, DstOrder, NumSrcChannels, NumDstChannels](const FTranscodeParams& InTranscode)
 						{
-							checkSlow(SrcChannels.Num() == NumSrcChannels);
-							checkSlow(DstChannels.Num() == NumDstChannels);
-							// Copy everything destination wants, and nothing else.	
+							checkSlow(InTranscode.SourceChannels.Num() == NumSrcChannels);
+							checkSlow(InTranscode.DestinationChannels.Num() == NumDstChannels);
+							// Forward everything the destination wants, and nothing else.
 							for (int32 i = 0; i < NumDstChannels; ++i)
 							{
 								const FName DstSpeaker = DstOrder[i].ID;
-								if (const int32 SrcChannelIndex = SrcOrder.IndexOfByPredicate([&](const FDiscreteChannelTypeFamily::FSpeaker& j) { return j.ID == DstSpeaker; });
+								if (const int32 SrcChannelIndex = SrcOrder.IndexOfByPredicate([DstSpeaker](const FDiscreteChannelTypeFamily::FSpeaker& InSpeaker) { return InSpeaker.ID == DstSpeaker; });
 									SrcChannelIndex != INDEX_NONE)
 								{
-									FMemory::Memcpy(DstChannels[i], SrcChannels[SrcChannelIndex], NumFrames * sizeof(float));
+									PassThroughChannel(InTranscode, SrcChannelIndex, i);
 								}
 								else
 								{
-									FMemory::Memzero(DstChannels[i], NumFrames * sizeof(float));	
+									InTranscode.Table.Release(*InTranscode.DestinationChannels[i]);
 								}
 							}
 						};
@@ -65,10 +109,12 @@ namespace Audio
 				{
 					if (TArray<float> Gains; MakeGainMatrixFrom(InSrcType, InDstType, Gains))
 					{
-						return [MixGains = MoveTemp(Gains)](TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames)
+						return [MixGains = MoveTemp(Gains)](const FTranscodeParams& InTranscode)
 							{
-								MultiMonoMixUpOrDown(InSrc, InDst, NumFrames, MixGains);
-							};					
+								const FSourceViews Source = GatherSourceViews(InTranscode);
+								TStackArrayOfPointers<float> Destination = GatherDestination(InTranscode);
+								MultiMonoSparseMixUpOrDown(Source, Destination, InTranscode.NumFrames, MixGains);
+							};
 					}
 				}
 			}
@@ -102,16 +148,20 @@ namespace Audio
 				FSphericalHarmonicCalculator::NormalizeGains(GainArray);
 			}
 	
-			return [Gains = MoveTemp(AllChannelGainArrays)](TArrayView<const float*> Src, TArrayView<float*> Dst, const int32 NumFrames)
+			return [Gains = MoveTemp(AllChannelGainArrays)](const FTranscodeParams& InTranscode)
 				{
-					const int32 NumSrcChannels = Src.Num();
-					for( int32 i = 0; i < Dst.Num(); ++i)
+					const FSourceViews Source = GatherSourceViews(InTranscode);
+					TStackArrayOfPointers<float> Destination = GatherDestination(InTranscode);
+
+					for (float* DestinationChannel : Destination)
 					{
-						FMemory::Memzero(Dst[i], sizeof(float) * NumFrames);
+						FMemory::Memzero(DestinationChannel, sizeof(float) * InTranscode.NumFrames);
 					}
-					for (int32 SourceChannelIndex = 0; SourceChannelIndex < NumSrcChannels; ++SourceChannelIndex)
+
+					// An absent speaker encodes to nothing, which EncodeMonoAmbisonicMixIn early-outs on.
+					for (int32 SourceChannelIndex = 0; SourceChannelIndex < Source.Num(); ++SourceChannelIndex)
 					{
-						EncodeMonoAmbisonicMixIn(MakeArrayView(Src[SourceChannelIndex], NumFrames), Dst, Gains[SourceChannelIndex]);
+						EncodeMonoAmbisonicMixIn(Source[SourceChannelIndex], Destination, Gains[SourceChannelIndex]);
 					}
 				};
 		}
@@ -148,13 +198,16 @@ namespace Audio
 				FSphericalHarmonicCalculator::NormalizeGains(GainArray);
 			}
 	
-			return [NumSpeakers = InToType.NumChannels(), Gains = MoveTemp(AllChannelGainArrays)](TArrayView<const float*> Src, TArrayView<float*> Dst, const int32 NumFrames)
+			return [NumSpeakers = InToType.NumChannels(), Gains = MoveTemp(AllChannelGainArrays)](const FTranscodeParams& InTranscode)
 				{
+					// Every speaker decodes from every ambisonic channel, so nothing passes through.
+					const FSourceViews Source = GatherSourceViews(InTranscode);
+
 					for (int32 i = 0; i < NumSpeakers; ++i)
 					{
-						TArrayView<float> DstChannel = MakeArrayView(Dst[i],NumFrames);
+						const TArrayView<float> DstChannel = InTranscode.Table.GetOrCreateView(*InTranscode.DestinationChannels[i], EAudioBufferInit::Uninitialized);
 						FMemory::Memzero(DstChannel.GetData(), DstChannel.NumBytes()); // Decoder is MixIn.
-						DecodeMonoAmbisonicMixIn(Src, DstChannel, Gains[i]);
+						DecodeMonoAmbisonicSparseMixIn(Source, DstChannel, Gains[i]);
 					}
 				};
 		}
@@ -165,31 +218,30 @@ namespace Audio
 			// Ambisonics to Ambisonics
 			if (&InToType == &InFromType)
 			{
-				// Same, so memcpy.
-				return [](TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames)
+				// Same, so forward.
+				return [](const FTranscodeParams& InTranscode)
 					{
-						for (int32 i = 0; i < InSrc.Num(); ++i)
+						for (int32 i = 0; i < InTranscode.SourceChannels.Num(); ++i)
 						{
-							FMemory::Memcpy(InDst[i], InSrc[i], sizeof(float) * NumFrames);
+							PassThroughChannel(InTranscode, i, i);
 						}
 					};
 			}
 
 			const int32 NumChannelsToCopy = FMath::Min(InToType.NumChannels(), InFromType.NumChannels());
-			return [NumChannelsToCopy](TArrayView<const float*> InSrc, TArrayView<float*> InDst, const int32 NumFrames)
+			return [NumChannelsToCopy](const FTranscodeParams& InTranscode)
 				{
-					checkSlow(InSrc.Num() >= NumChannelsToCopy);
-					checkSlow(InDst.Num() >= NumChannelsToCopy);
-					// Copy as many channels as destination will hold.
+					checkSlow(InTranscode.SourceChannels.Num() >= NumChannelsToCopy);
+					checkSlow(InTranscode.DestinationChannels.Num() >= NumChannelsToCopy);
 					for (int32 i = 0; i < NumChannelsToCopy; ++i)
 					{
-						FMemory::Memcpy(InDst[i], InSrc[i], sizeof(float) * NumFrames);
+						PassThroughChannel(InTranscode, i, i);
 					}
 
-					// Zero unwritten channels.
-					for (int32 i = NumChannelsToCopy; i < InDst.Num(); ++i)
+					// Channels the lower order does not carry read absent rather than as zeros.
+					for (int32 i = NumChannelsToCopy; i < InTranscode.DestinationChannels.Num(); ++i)
 					{
-						FMemory::Memzero(InDst[i], sizeof(float) * NumFrames);					
+						InTranscode.Table.Release(*InTranscode.DestinationChannels[i]);
 					}
 				};
 		}
@@ -218,20 +270,24 @@ namespace Audio
 				}
 			}
 			
-			return [Coders](TArrayView<const float*> Src, TArrayView<float*> Dst, const int32 NumFrames)
-				{	
+			return [Coders](const FTranscodeParams& InTranscode)
+				{
 					for (const FCoderInfo& i : Coders)
 					{
-						// Pull out stuff from tuple. 
+						// Pull out stuff from tuple.
 						const int32 CompositeChannelOffset = i.Get<0>().Offset;
 						const int32 CompositeNumChannels = i.Get<0>().Count;
 						const FTranscoder& Coder = i.Get<1>();
-						
-						// Slice SRC info just what this composite item should see
-						const TArrayView<const float*> SrcSlice = Src.Slice(CompositeChannelOffset, CompositeNumChannels); 
-						
-						// Execute.
-						Coder(SrcSlice, Dst, NumFrames);
+
+						const FTranscodeParams Contained
+						{
+							InTranscode.SourceChannels.Slice(CompositeChannelOffset, CompositeNumChannels),
+							InTranscode.DestinationChannels,
+							InTranscode.Table,
+							InTranscode.NumFrames
+						};
+
+						Coder(Contained);
 					}
 				};
 		}	

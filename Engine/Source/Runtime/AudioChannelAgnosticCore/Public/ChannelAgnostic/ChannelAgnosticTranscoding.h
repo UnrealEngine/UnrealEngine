@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "DSP/AudioBufferLifetime.h"
 #include "TypeFamily/ChannelTypeFamily.h"
+
+#define UE_API AUDIOCHANNELAGNOSTICCORE_API
 
 namespace Audio
 {   
@@ -22,7 +25,15 @@ namespace Audio
 			EChannelMapMonoUpmixMethod MixMethod = EChannelMapMonoUpmixMethod::EqualPower;
 		};
 				
-		using FTranscoder = TFunction<void(TArrayView<const float*>, TArrayView<float*>, const int32 NumFrames)>;
+		struct FTranscodeParams
+		{
+			TArrayView<const FAudioBufferHandle*> SourceChannels;
+			TArrayView<FAudioBufferHandle*> DestinationChannels;
+			FAudioBufferTable& Table;
+			int32 NumFrames = 0;
+		};
+
+		using FTranscoder = TFunction<void(const FTranscodeParams&)>;
 		
 		using FDiscrete = FDiscreteChannelTypeFamily;
 		using FSoundfield = FSoundfieldChannelTypeFamily;
@@ -30,19 +41,19 @@ namespace Audio
 		using FParams = FGetTranscoderParams;
 		
 		// Discrete-to-X
-		AUDIOCHANNELAGNOSTICCORE_API FTranscoder GetTranscoder(const FDiscrete&		InFrom,	const FDiscrete&	InTo,	const FParams&); // d->d
-		AUDIOCHANNELAGNOSTICCORE_API FTranscoder GetTranscoder(const FDiscrete&		InFrom,	const FSoundfield&	InTo,	const FParams&); // d->s
-		AUDIOCHANNELAGNOSTICCORE_API FTranscoder GetTranscoder(const FDiscrete&		InFrom,	const FComposite&	InTo,	const FParams&); // d->c
+		UE_API FTranscoder GetTranscoder(const FDiscrete&		InFrom,	const FDiscrete&	InTo,	const FParams&); // d->d
+		UE_API FTranscoder GetTranscoder(const FDiscrete&		InFrom,	const FSoundfield&	InTo,	const FParams&); // d->s
+		UE_API FTranscoder GetTranscoder(const FDiscrete&		InFrom,	const FComposite&	InTo,	const FParams&); // d->c
 		
 		// Soundfield-to-X
-		AUDIOCHANNELAGNOSTICCORE_API FTranscoder GetTranscoder(const FSoundfield&	InFrom,	const FSoundfield&	InTo,	const FParams&); // s->s
-		AUDIOCHANNELAGNOSTICCORE_API FTranscoder GetTranscoder(const FSoundfield&	InFrom,	const FDiscrete&	InTo,	const FParams&); // s->d
-		AUDIOCHANNELAGNOSTICCORE_API FTranscoder GetTranscoder(const FSoundfield&	InFrom,	const FComposite&	InTo,	const FParams&); // s->c
+		UE_API FTranscoder GetTranscoder(const FSoundfield&	InFrom,	const FSoundfield&	InTo,	const FParams&); // s->s
+		UE_API FTranscoder GetTranscoder(const FSoundfield&	InFrom,	const FDiscrete&	InTo,	const FParams&); // s->d
+		UE_API FTranscoder GetTranscoder(const FSoundfield&	InFrom,	const FComposite&	InTo,	const FParams&); // s->c
 				
 		// Composite-to-X
-		AUDIOCHANNELAGNOSTICCORE_API FTranscoder GetTranscoder(const FComposite&	InFrom,	const FComposite&	InTo,	const FParams&); // c->c
-		AUDIOCHANNELAGNOSTICCORE_API FTranscoder GetTranscoder(const FComposite&	InFrom,	const FDiscrete&	InTo,	const FParams&); // c->d
-		AUDIOCHANNELAGNOSTICCORE_API FTranscoder GetTranscoder(const FComposite&	InFrom,	const FSoundfield&	InTo,	const FParams&); // c->s
+		UE_API FTranscoder GetTranscoder(const FComposite&	InFrom,	const FComposite&	InTo,	const FParams&); // c->c
+		UE_API FTranscoder GetTranscoder(const FComposite&	InFrom,	const FDiscrete&	InTo,	const FParams&); // c->d
+		UE_API FTranscoder GetTranscoder(const FComposite&	InFrom,	const FSoundfield&	InTo,	const FParams&); // c->s
 	}
 		
 	template<typename TFromType>
@@ -105,3 +116,5 @@ namespace Audio
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS		
 	};
 }
+
+#undef UE_API

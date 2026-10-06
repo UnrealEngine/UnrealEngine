@@ -101,15 +101,12 @@ namespace Metasound
 				return MakeUnique<FNoOpOperator>();
 			}
 
-			TOptional<TDataWriteReference<FChannelAgnosticType>> Outputs = FChannelAgnosticType::TryCreateWriteReference(Concrete->GetName(), InParams.OperatorSettings);
-			if (!Outputs.IsSet())
-			{
-				return MakeUnique<FNoOpOperator>();
-			}
+			// Already resolved above, so this cannot fail.
+			TDataWriteReference<FChannelAgnosticType> Outputs = FChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings, Concrete->GetName());
 
 			return MakeUnique<FCatTestingOperator>(
 				InParams,
-				MoveTemp(*Outputs)
+				MoveTemp(Outputs)
 			);
 		}
 
@@ -149,7 +146,7 @@ namespace Metasound
 			const int32 NumChannels = Outputs->NumChannels();;
 			for (int32 i = 0, Freq = 110; i < NumChannels; ++i, Freq *=2)
 			{
-				MakeTone(Outputs->GetChannel(i),Freq);
+				MakeTone(Outputs->GetOrCreateChannel(i),Freq);
 			}
 		}
 

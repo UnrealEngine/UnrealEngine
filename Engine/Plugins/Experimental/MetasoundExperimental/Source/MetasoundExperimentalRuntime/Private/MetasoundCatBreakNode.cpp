@@ -2,12 +2,13 @@
 
 #include "MetasoundCatBreakNode.h"
 
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundVertex.h"
-#include "DSP/MultiMono.h"
+#include "Misc/Optional.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundStandardNodes_CatBreakNode"
@@ -119,17 +120,6 @@ namespace Metasound
 		// Linkage.
 		const FLazyName FCatBreakOperatorData::OperatorDataTypeName = TEXT("FCatBreakOperatorData");
 
-		// Helper to create array of multi-mono channel pointers from a CAT.
-		Audio::TStackArrayOfPointers<float> MakeMultiMonoPointersFromBufferArray(const TArray<TDataWriteReference<FAudioBuffer>>& InArrayOfCat)
-		{
-			Audio::TStackArrayOfPointers<float> Result;
-			Result.SetNum(InArrayOfCat.Num());
-			for (int32 i = 0; i < InArrayOfCat.Num(); ++i)
-			{
-				Result[i] = InArrayOfCat[i]->GetOrCreateView().GetData();
-			}
-			return Result;
-		}
 	}
 	
 	class FCatBreakOperator final : public TExecutableOperator<FCatBreakOperator>
@@ -143,6 +133,7 @@ namespace Metasound
 			, Settings(InParams.OperatorSettings)
 			, Transcoder(InTranscoder)
 			, Format(InFormat)
+			, Scratch(InPlace, Settings, Format)
 		{}
 		virtual ~FCatBreakOperator() override = default;
 		
@@ -211,6 +202,10 @@ namespace Metasound
 
 		void Reset(const FResetParams& InParams)
 		{
+			// The scratch is on no vertex, so the graph's delivery does not reach it.
+			Settings.SetAudioBufferTable(InParams.OperatorSettings.GetAudioBufferTable());
+			Scratch->SetAudioBufferTable(Settings.GetAudioBufferTable());
+
 			Execute();
 		}
 
@@ -220,9 +215,37 @@ namespace Metasound
 			using namespace CatBreakNodePrivate;
 			if (Transcoder)
 			{
-				TStackArrayOfPointers<const float> Src = MakeMultiMonoPointersFromView(InputCat->GetRawMultiMono(), Settings.GetNumFramesPerBlock(), InputCat->NumChannels());
-				TStackArrayOfPointers<float> Dst = MakeMultiMonoPointersFromBufferArray(OutputAudioVertices);
-				Transcoder(Src, Dst, Settings.GetNumFramesPerBlock() );
+				TArray<FAudioBuffer*, TInlineAllocator<Audio::MaxStackAudioBufferChannels>> Destinations;
+				Destinations.Reserve(OutputAudioVertices.Num());
+				for (const FAudioBufferWriteRef& Output : OutputAudioVertices)
+				{
+					Destinations.Add(&*Output);
+				}
+
+				if (!InputCat->TranscodeTo(Transcoder, Destinations))
+				{
+					TranscodeThroughScratch();
+				}
+			}
+		}
+
+		// Outputs are inline while the lever is off, so the transcoder can't write them directly.
+		void TranscodeThroughScratch()
+		{
+			Audio::FChannelAgnosticUtils::Transcode(Transcoder, *InputCat, *Scratch);
+
+			for (int32 Index = 0; Index < OutputAudioVertices.Num(); ++Index)
+			{
+				const TArrayView<const float> Source = Scratch->GetChannel(Index);
+				const TArrayView<float> Destination = OutputAudioVertices[Index]->GetOrCreateView();
+				if (Source.Num() == Destination.Num())
+				{
+					FMemory::Memcpy(Destination.GetData(), Source.GetData(), Destination.NumBytes());
+				}
+				else
+				{
+					FMemory::Memzero(Destination.GetData(), Destination.NumBytes());
+				}
 			}
 		}
 		
@@ -248,6 +271,7 @@ namespace Metasound
 		FOperatorSettings Settings;
 		FTranscoder Transcoder;
 		FName Format;
+		TOptional<FChannelAgnosticType> Scratch;
 	}; // class FCatCastingOperator
 		
 	using FCatBreakNode = TNodeFacade<FCatBreakOperator>;

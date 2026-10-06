@@ -193,7 +193,21 @@ namespace Metasound::EngineTest
 
 		static bool IsEqual(const FAudioBuffer& InLHS, const FAudioBuffer& InRHS)
 		{
-			return TTestTypeAnalysis<TArray<float>>::IsEqual(InLHS.GetView(), InRHS.GetView());
+			const TArrayView<const float> LHSView = InLHS.GetView();
+			const TArrayView<const float> RHSView = InRHS.GetView();
+
+			// A table-backed buffer with no row is silence. An empty inline buffer is still a failure.
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			const bool bSameLength = InLHS.Num() == InRHS.Num();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			if (LHSView.IsEmpty() != RHSView.IsEmpty() && bSameLength)
+			{
+				const FAudioBuffer& Absent = LHSView.IsEmpty() ? InLHS : InRHS;
+				const TArrayView<const float> Present = LHSView.IsEmpty() ? RHSView : LHSView;
+				return Absent.IsTableBacked() && Algo::AllOf(Present, [](float InSample) { return InSample == 0.f; });
+			}
+
+			return TTestTypeAnalysis<TArray<float>>::IsEqual(LHSView, RHSView);
 		}
 	};
 

@@ -9,7 +9,6 @@
 #include "MetasoundNodeConfigurationTestOptions.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundVertex.h"
-#include "DSP/MultiMono.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 #include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 
@@ -57,15 +56,16 @@ namespace Metasound
 	static TDataWriteReference<FChannelAgnosticType>
 	MakePolyCat(const FName InDerivedType, const FOperatorSettings& InOpSettings)
 	{
-		using namespace Frontend;
-		const FLiteral Literal(InDerivedType.ToString());
-		TOptional<FAnyDataReference> Ref = IDataTypeRegistry::Get().CreateDataReference(InDerivedType, EDataReferenceAccessType::Write, Literal, InOpSettings);
-		if (!Ref.IsSet())
+		if (const Audio::FChannelTypeFamily* Format = FChannelAgnosticType::FindConcreteFormat(InDerivedType))
 		{
-			UE_LOGF(LogMetaSound, Error, "No channel agnostic data type registered for %ls; falling back to the default format.", *InDerivedType.ToString());
-			return TDataWriteReferenceFactory<FChannelAgnosticType>::CreateExplicitArgs(InOpSettings, FChannelAgnosticType::GetCatDefaultCatFormat());
+			return FChannelAgnosticTypeWriteRef::CreateNew(InOpSettings, Format->GetName());
 		}
-		return Ref->GetAs<TDataWriteReference<FChannelAgnosticType>>();
+
+		UE_LOGF(LogMetaSound, Error, "No channel agnostic data type registered for %ls; falling back to the default format.", *InDerivedType.ToString());
+
+		const Audio::FChannelTypeFamily* DefaultFormat = FChannelAgnosticType::FindConcreteFormat(FChannelAgnosticType::GetCatDefaultCatFormat());
+		checkf(DefaultFormat, TEXT("The default CAT format is unregistered; there is nothing left to fall back to."));
+		return FChannelAgnosticTypeWriteRef::CreateNew(InOpSettings, DefaultFormat->GetName());
 	}
 
 	FCatCastingOperator::FCatCastingOperator(const FBuildOperatorParams& InParams, FChannelAgnosticTypeReadRef&& InInputCat,
@@ -168,11 +168,7 @@ namespace Metasound
 		{
 			using namespace CatCastingPrivate;
 			using namespace Audio;
-			TStackArrayOfPointers<const float> Src = MakeMultiMonoPointersFromView(InputFrom->GetRawMultiMono(), Settings.GetNumFramesPerBlock(),
-			                                                                       InputFrom->NumChannels());
-			TStackArrayOfPointers<float> Dst = MakeMultiMonoPointersFromView(OutputCastResult->GetRawMultiMono(), Settings.GetNumFramesPerBlock(),
-			                                                                 OutputCastResult->NumChannels());
-			Transcoder(Src, Dst, Settings.GetNumFramesPerBlock());
+			FChannelAgnosticUtils::Transcode(Transcoder, *InputFrom, *OutputCastResult);
 		}
 	}
 

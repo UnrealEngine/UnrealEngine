@@ -224,11 +224,8 @@ namespace Metasound
 			// Make Discrete CAT output. The concrete format name is passed through
 			// to the FDiscreteChannelAgnosticType ctor, which looks it up in the
 			// audio channel registry.
-			FDiscreteChannelAgnosticTypeWriteRef CatPin = FDiscreteChannelAgnosticTypeWriteRef::CreateNew(
-					InParams.OperatorSettings,
-					ConcretePanToType->GetName()
-				);
-			
+			FDiscreteChannelAgnosticTypeWriteRef CatPin = FDiscreteChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings, ConcretePanToType->GetName());
+
 			return MakeUnique<FGranulatorOperator>(
 				OperatorDataSharedPtr,
 				InParams,
@@ -487,8 +484,8 @@ namespace Metasound
 			const int32 NextSpeakerIndex = DiscreteFamily.FindSpeakerIndex(NextData.ChannelID);
 			check(NextSpeakerIndex != INDEX_NONE);
 
-			TArrayView<float> PrevChannelOutAudioBufferView = OutputAudio->GetChannel(PrevSpeakerIndex);
-			TArrayView<float> NextChannelOutAudioBufferView = OutputAudio->GetChannel(NextSpeakerIndex);
+			TArrayView<float> PrevChannelOutAudioBufferView = OutputAudio->GetOrCreateChannel(PrevSpeakerIndex);
+			TArrayView<float> NextChannelOutAudioBufferView = OutputAudio->GetOrCreateChannel(NextSpeakerIndex);
 
 			// We use optimized panning algorithm that interpolates the panning amount through the block
 			float StartingPanningFraction = InGrain.LastUpdatePanningFraction < 0.0f ? PanningFraction : InGrain.LastUpdatePanningFraction;
@@ -982,7 +979,6 @@ FMetaSoundGranulatorNodeConfiguration::FMetaSoundGranulatorNodeConfiguration()
 	: OperatorData(MakeShared<Metasound::GranulatorPrivate::FGranulatorOperatorData>(OutputAudioTypeName, GranularEnvelope))
 {
 }
-
 
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundGranulatorNodeConfiguration::GetOperatorData() const
 {

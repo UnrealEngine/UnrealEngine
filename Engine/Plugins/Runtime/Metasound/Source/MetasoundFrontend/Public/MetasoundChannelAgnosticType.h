@@ -4,6 +4,8 @@
 
 #include "MetasoundPolymorphic.h"
 #include "ChannelAgnostic/ChannelAgnosticType.h"
+#include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
+#include "MetasoundAudioBuffer.h"
 #include "MetasoundDataTypeRegistrationMacro.h"
 
 #define UE_API METASOUNDFRONTEND_API
@@ -27,15 +29,67 @@ namespace Metasound
 		// Metasound Polymorphic Type Id+Name. (required for intrusive references to work).
 		const FName& GetDataTypeName() const { return GetType().GetName(); }
 		const void* GetDataTypeId() const { return &GetType(); }
+
+		bool TranscodeTo(const Audio::ChannelAgnosticTranscoder::FTranscoder& InTranscoder, TArrayView<FAudioBuffer* const> InOutDestinations) const
+		{
+			Audio::FAudioBufferTable* ChannelTable = GetTable();
+			if (ChannelTable == nullptr)
+			{
+				return false;
+			}
+
+			Audio::TStackAudioBufferWriteHandles<> DestinationHandles;
+			if (!FAudioBuffer::GatherHandlesForWrite(InOutDestinations, *ChannelTable, DestinationHandles))
+			{
+				return false;
+			}
+
+			Audio::TStackAudioBufferHandles<> SourceHandles;
+			GatherHandlesForRead(SourceHandles);
+
+			const Audio::ChannelAgnosticTranscoder::FTranscodeParams Params
+			{
+				SourceHandles,
+				DestinationHandles,
+				*ChannelTable,
+				NumFrames()
+			};
+
+			InTranscoder(Params);
+			return true;
+		}
+
+		// Re-exported so central delivery links via MetasoundFrontend, not CAT's own module.
+		UE_API void SetAudioBufferTable(Audio::FAudioBufferTable* InTable);
+
+		using Super::ForwardChannelFrom;
+
+		// False when there's no row to share, and the caller copies instead.
+		bool ForwardChannelFrom(const FAudioBuffer& InSource, const int32 InChannelIndex)
+		{
+			Audio::FAudioBufferTable* ChannelTable = GetTable();
+			if (ChannelTable != nullptr && InSource.IsTableBacked())
+			{
+				FAudioBuffer::ForwardTo(InSource, *ChannelTable, GetMutableChannelHandle(InChannelIndex));
+				return true;
+			}
+
+			return false;
+		}
+
+		bool ForwardChannelTo(const int32 InChannelIndex, FAudioBuffer& InOutDestination) const
+		{
+			if (Audio::FAudioBufferTable* ChannelTable = GetTable())
+			{
+				FAudioBuffer::ForwardFrom(*ChannelTable, GetChannelHandle(InChannelIndex), InOutDestination);
+				return true;
+			}
+
+			return false;
+		}
 		
-		// Failure-signaling factory: routes through IDataTypeRegistry (frontend
-		// data type registry, schema-driven) and returns an empty TOptional when
-		// the derived type is abstract+polymorphic or is not registered. Use this
-		// from operator factories where the type may not be registered yet (e.g.
-		// data-driven Cat formats loaded from JSON). Prefer the throwing CreateNew
-		// path below only when the caller has already validated registration.
-		UE_EXPERIMENTAL(5.8, "Channel Agnostic Types are Experimental")
-		UE_API static TOptional<TDataWriteReference<FChannelAgnosticType>> TryCreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings);
+		UE_EXPERIMENTAL(6.0, "Channel Agnostic Types are Experimental")
+		UE_API static const Audio::FChannelTypeFamily* FindConcreteFormat(const FName InDerivedType);
 
 		UE_API static FName GetCatDefaultCatFormat();
 
@@ -46,7 +100,8 @@ public:
 		template <typename ObjectType, ESPMode Mode>
 		friend class SharedPointerInternals::TIntrusiveReferenceController;
 		
-		UE_API FChannelAgnosticType(const int32 InNumFramesPerBlock, const FName& InChannelTypeName);
+		// No FOperatorSettings here to read the table from.
+		UE_API FChannelAgnosticType(const int32 InNumFramesPerBlock, const FName& InChannelTypeName, Audio::FAudioBufferTable* InTable = nullptr);
 		UE_API FChannelAgnosticType(const FOperatorSettings& InSettings, const FName& InChannelTypeName);
 	private:
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
@@ -64,11 +119,6 @@ public:
 		}				
 		using Super = FChannelAgnosticType;
 			
-		// See FChannelAgnosticType::TryCreateWriteReference for failure semantics
-		// and the distinction between this path and CreateNew below.
-		UE_EXPERIMENTAL(5.8, "Channel Agnostic Types are Experimental")
-		UE_API static TOptional<TDataWriteReference<FDiscreteChannelAgnosticType>> TryCreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings);
-		
 		UE_API static FName GetDefaultCatFormat();
 		
 		// Factory function for the default case.

@@ -4,6 +4,7 @@
 
 #include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
 #include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
+#include "DSP/FloatArrayMath.h"
 #include "DSP/MultichannelBuffer.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Internationalization/Text.h"
@@ -215,10 +216,7 @@ namespace Metasound::CatWavePlayer
 		}
 	}
 
-	/**
-	 * TryCreateWriteReference rather than CreateNew: it returns unset for an abstract or unregistered
-	 * name where CreateNew would assert, so a bad format degrades to the default and a build error.
-	 */
+	// CreateNew asserts on an abstract or unknown format; this falls back with a build error.
 	static TOptional<FChannelAgnosticTypeWriteRef> CreateOutputCatOrLogFailure(
 		const FName InRequestedFormat,
 		const FOperatorSettings& InSettings,
@@ -227,10 +225,9 @@ namespace Metasound::CatWavePlayer
 		// No clamp on output format channel counts. MaxDecoderChannels bounds what can be DECODED;
 		// CAT is built to express formats far wider than the current mixer can play, and this node
 		// should be able to output anything CAT defines.
-		if (TOptional<FChannelAgnosticTypeWriteRef> Output =
-			FChannelAgnosticType::TryCreateWriteReference(InRequestedFormat, InSettings))
+		if (const Audio::FChannelTypeFamily* Format = FChannelAgnosticType::FindConcreteFormat(InRequestedFormat))
 		{
-			return Output;
+			return FChannelAgnosticTypeWriteRef::CreateNew(InSettings, Format->GetName());
 		}
 
 		const FName DefaultFormat = FChannelAgnosticType::GetCatDefaultCatFormat();
@@ -250,7 +247,12 @@ namespace Metasound::CatWavePlayer
 		}
 
 		// Unreachable while the plugin is enabled, since it registers the default format.
-		return FChannelAgnosticType::TryCreateWriteReference(DefaultFormat, InSettings);
+		if (const Audio::FChannelTypeFamily* Format = FChannelAgnosticType::FindConcreteFormat(DefaultFormat))
+		{
+			return FChannelAgnosticTypeWriteRef::CreateNew(InSettings, Format->GetName());
+		}
+
+		return {};
 	}
 
 	struct FCatWavePlayerOpArgs
@@ -298,6 +300,7 @@ namespace Metasound::CatWavePlayer
 			, PlaybackLocation(FFloatWriteRef::CreateNew(0.0f))
 			, PlaybackTime(FTimeWriteRef::CreateNew(0.0))
 			, IsPlayingAudio(FBoolWriteRef::CreateNew(false))
+			, SwitchScratch(InPlace, InArgs.Settings, OutputAudio->GetTypeName())
 		{
 			CreatePlaceholderPlayer();
 		}
@@ -457,11 +460,25 @@ namespace Metasound::CatWavePlayer
 
 			// A missing transcoder is a failure state, not a slow path: render silence rather than
 			// audio in the wrong layout.
-			if (ProxyPlayer.IsValid() && Transcoder)
+			if (ProxyPlayer.IsValid() && Transcoder && SourceScratch.IsSet())
 			{
 				ProxyPlayer->SetSpeed(CalculateSpeedFromPitchShift());
 				ProxyPlayer->SetLoop(*bLoop, LoopStartTime->GetSeconds(), LoopDuration->GetSeconds());
+				bInSubblocks = true;
 				ExecuteSubblocks();
+				bInSubblocks = false;
+
+				// A rebuild partway through can leave no transcoder; what was flushed before it stands.
+				if (Transcoder && SourceScratch.IsSet())
+				{
+					TranscodeScratchIntoOutput();
+				}
+				else if (!bFlushedThisBlock)
+				{
+					OutputAudio->Zero();
+				}
+				bFlushedThisBlock = false;
+
 				*LoopPercent = ProxyPlayer->GetLoopProgress();
 				*PlaybackLocation = ProxyPlayer->GetPlaybackProgress();
 				*PlaybackTime = FTime::FromSeconds(ProxyPlayer->GetCurrentPlaybackTimeSeconds());
@@ -473,7 +490,8 @@ namespace Metasound::CatWavePlayer
 				*PlaybackLocation = 0.0f;
 				*PlaybackTime = FTime::FromSeconds(0.0f);
 				*IsPlayingAudio = false;
-				ZeroFrameRange(0, OperatorSettings.GetNumFramesPerBlock());
+
+				OutputAudio->Zero();
 			}
 
 			if (bDidWaveRenderThisBlock)
@@ -489,6 +507,10 @@ namespace Metasound::CatWavePlayer
 			// render past the end of it.
 			ensure(OperatorSettings.GetNumFramesPerBlock() == InResetParams.OperatorSettings.GetNumFramesPerBlock());
 			OperatorSettings = InResetParams.OperatorSettings;
+
+			SourceScratch.Reset();
+			SwitchScratch->SetAudioBufferTable(OperatorSettings.GetAudioBufferTable());
+			bFlushedThisBlock = false;
 
 			TriggerOnDone->Reset();
 			TriggerOnNearlyDone->Reset();
@@ -514,12 +536,6 @@ namespace Metasound::CatWavePlayer
 		}
 
 	private:
-
-		/** The source channel count, or zero when CAT cannot name the layout - the render-silence state. */
-		int32 GetSourceNumChannels() const
-		{
-			return SourceLayout.IsValid() ? SourceLayout->NumChannels() : 0;
-		}
 
 		FSoundWaveProxyPlayer::FSettings MakePlayerSettings(const int32 InSourceNumChannels) const
 		{
@@ -577,6 +593,14 @@ namespace Metasound::CatWavePlayer
 
 		void RebuildTranscoder()
 		{
+			// Partway through a block, send what the old layout already rendered before its scratch is replaced.
+			if (bInSubblocks && Transcoder && SourceScratch.IsSet())
+			{
+				TranscodeScratchIntoOutput();
+				SourceScratch->Zero();
+				bFlushedThisBlock = true;
+			}
+
 			// SourceLayout is whatever ConfigurePlayerFor last pointed the player at. The output format is
 			// fixed for the operator lifetime; only the source moves here, as the bound wave changes.
 			const FName OutputFormatName = OutputAudio->GetType().GetName();
@@ -611,6 +635,8 @@ namespace Metasound::CatWavePlayer
 
 			Transcoder = MoveTemp(Resolved);
 
+			SourceScratch.Emplace(*SourceLayout, OperatorSettings.GetNumFramesPerBlock(), OperatorSettings.GetAudioBufferTable());
+
 			UE_LOGF(LogCatWavePlayer, Verbose, "Transcoding '%ls' to '%ls'",
 				*SourceLayout->GetName().ToString(), *OutputFormatName.ToString());
 		}
@@ -622,35 +648,46 @@ namespace Metasound::CatWavePlayer
 		void ClearTranscodeState()
 		{
 			Transcoder = nullptr;
+			// The player may already be configured for a different count, so it must not render into the old layout.
+			SourceScratch.Reset();
 		}
 
-		/** The output's channels are not speakers - only the transcoder knows the mapping, so hand them over whole. */
-		void RenderThroughTranscoder(const int32 StartFrame, const int32 NumFrames, TArray<FSoundWaveProxyPlayer::FSourceEvent>& OutSourceEvents)
+		// After a flush the output already holds the first part of the block. Transcodes are linear and the
+		// scratch is silent before the switch, so adding the rest gives the whole block.
+		void TranscodeScratchIntoOutput()
 		{
-			check(Transcoder);
-
-			// Sized to the subblock, so the player needs no slicing: RenderMultiChannelAudio takes its
-			// frame count from the view it is given and uses StartFrame only to offset event frames.
-			Audio::FMultichannelBuffer SourceBuffer;
-			Audio::SetMultichannelBufferSize(GetSourceNumChannels(), NumFrames, SourceBuffer);
-			Audio::FMultichannelBufferView SourceView = Audio::MakeMultichannelBufferView(SourceBuffer);
-			ProxyPlayer->RenderMultiChannelAudio(StartFrame, SourceView, OutSourceEvents);
-
-			TArray<const float*, TInlineAllocator<MaxDecoderChannels>> SourcePointers;
-			SourcePointers.Reserve(SourceView.Num());
-			for (const TArrayView<float>& SourceChannel : SourceView)
+			if (!bFlushedThisBlock)
 			{
-				SourcePointers.Add(SourceChannel.GetData());
+				Audio::FChannelAgnosticUtils::Transcode(Transcoder, *SourceScratch, *OutputAudio);
+				return;
 			}
 
-			TArray<float*, TInlineAllocator<MaxDecoderChannels>> DestPointers;
-			DestPointers.Reserve(OutputAudio->NumChannels());
-			for (int32 Channel = 0; Channel < OutputAudio->NumChannels(); ++Channel)
+			Audio::FChannelAgnosticUtils::Transcode(Transcoder, *SourceScratch, *SwitchScratch);
+			for (int32 Channel = 0; Channel < SwitchScratch->NumChannels(); ++Channel)
 			{
-				DestPointers.Add(OutputAudio->GetChannel(Channel).GetData() + StartFrame);
+				const TArrayView<const float> Rest = SwitchScratch->GetChannel(Channel);
+				if (!Rest.IsEmpty())
+				{
+					Audio::ArrayMixIn(Rest, OutputAudio->GetOrCreateChannel(Channel));
+				}
+			}
+		}
+
+		void RenderSegmentIntoScratch(const int32 StartFrame, const int32 NumFrames, TArray<FSoundWaveProxyPlayer::FSourceEvent>& OutSourceEvents)
+		{
+			if (!SourceScratch.IsSet())
+			{
+				return;
 			}
 
-			Transcoder(SourcePointers, DestPointers, NumFrames);
+			Audio::FMultichannelBufferView SegmentView;
+			SegmentView.Reserve(SourceScratch->NumChannels());
+			for (int32 Channel = 0; Channel < SourceScratch->NumChannels(); ++Channel)
+			{
+				SegmentView.Add(SourceScratch->GetOrCreateChannel(Channel).Slice(StartFrame, NumFrames));
+			}
+
+			ProxyPlayer->RenderMultiChannelAudio(StartFrame, SegmentView, OutSourceEvents);
 		}
 
 		void ExecuteSubblocks()
@@ -727,9 +764,7 @@ namespace Metasound::CatWavePlayer
 			TArray<FSoundWaveProxyPlayer::FSourceEvent> SourceEvents;
 			if (NumFramesToGenerate > 0)
 			{
-				// Always through the transcoder: it handles the identity case internally and will get cheaper
-				// there without this node changing. Execute guarantees one exists before rendering.
-				RenderThroughTranscoder(StartFrame, NumFramesToGenerate, SourceEvents);
+				RenderSegmentIntoScratch(StartFrame, NumFramesToGenerate, SourceEvents);
 				bIsPlaying = !ProxyPlayer->IsFinished();
 			}
 
@@ -762,12 +797,19 @@ namespace Metasound::CatWavePlayer
 		void ZeroFrameRange(const int32 StartFrame, const int32 EndFrame)
 		{
 			const int32 NumFramesToZero = EndFrame - StartFrame;
-			if (NumFramesToZero > 0)
+
+			// A whole idle block leaves the scratch absent, so the transcode writes no rows either.
+			if (NumFramesToZero == OperatorSettings.GetNumFramesPerBlock())
+			{
+				return;
+			}
+
+			if (NumFramesToZero > 0 && SourceScratch.IsSet())
 			{
 				// Every channel, whatever they mean in this format - silence is silence.
-				for (int32 Channel = 0; Channel < OutputAudio->NumChannels(); ++Channel)
+				for (int32 Channel = 0; Channel < SourceScratch->NumChannels(); ++Channel)
 				{
-					const TArrayView<float> ChannelView = OutputAudio->GetChannel(Channel);
+					const TArrayView<float> ChannelView = SourceScratch->GetOrCreateChannel(Channel);
 					FMemory::Memset(ChannelView.GetData() + StartFrame, 0, NumFramesToZero * ChannelView.GetTypeSize());
 				}
 			}
@@ -853,6 +895,13 @@ namespace Metasound::CatWavePlayer
 
 		/** Resolved for the current source layout, and the only transcode state worth keeping. */
 		Audio::ChannelAgnosticTranscoder::FTranscoder Transcoder;
+
+		TOptional<Audio::FChannelAgnosticType> SourceScratch;
+
+		// The part of a block rendered after a mid-block layout change, mixed onto what was flushed before it.
+		TOptional<FChannelAgnosticType> SwitchScratch;
+		bool bInSubblocks = false;
+		bool bFlushedThisBlock = false;
 	};
 } // namespace Metasound::CatWavePlayer
 

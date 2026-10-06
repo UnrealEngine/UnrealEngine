@@ -56,15 +56,23 @@ namespace Metasound
 			return FChannelAgnosticTypeWriteRef::CreateNew(InSettings, InPrimary.GetTypeName());
 		}
 
-		static void CopyChannels(const FChannelAgnosticType& InSrc, FChannelAgnosticType& InDst)
+		static void ForwardChannels(const FChannelAgnosticType& InSrc, FChannelAgnosticType& InDst)
 		{
 			const int32 NumChannels = FMath::Min(InSrc.NumChannels(), InDst.NumChannels());
 			for (int32 ChIdx = 0; ChIdx < NumChannels; ++ChIdx)
 			{
-				TArrayView<const float> Src = InSrc.GetChannel(ChIdx);
-				TArrayView<float> Dst = InDst.GetChannel(ChIdx);
-				const int32 NumSamples = FMath::Min(Src.Num(), Dst.Num());
-				FMemory::Memcpy(Dst.GetData(), Src.GetData(), NumSamples * sizeof(float));
+				if (InDst.ForwardChannelFrom(InSrc, ChIdx, ChIdx))
+				{
+					continue;
+				}
+
+				// No shared table, so copy.
+				const TArrayView<const float> Src = InSrc.GetChannel(ChIdx);
+				const TArrayView<float> Dst = InDst.GetOrCreateChannel(ChIdx);
+				if (!Src.IsEmpty() && Src.Num() == Dst.Num())
+				{
+					FMemory::Memcpy(Dst.GetData(), Src.GetData(), Src.NumBytes());
+				}
 			}
 		}
 
@@ -98,7 +106,7 @@ namespace Metasound
 			// graph rebound to a different concrete CAT format).
 			if (Output->GetTypeName() != InputOperand->GetTypeName())
 			{
-				Output = TDataWriteReferenceFactory<FChannelAgnosticType>::CreateAny(Settings, InputOperand->GetTypeName());
+				Output = CatMathPrivate::CreateOutputForInput(*InputOperand, Settings);
 			}
 		}
 
@@ -183,8 +191,11 @@ namespace Metasound
 			InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(OutCat), Output);
 		}
 
-		void Reset(const FResetParams&)
+		void Reset(const FResetParams& InParams)
 		{
+			// UpdateCatFormat rebuilds Output from Settings.
+			Settings.SetAudioBufferTable(InParams.OperatorSettings.GetAudioBufferTable());
+
 			Output->Zero();
 			PrevGain = 1.0f;
 			bInitialized = false;
@@ -211,10 +222,18 @@ namespace Metasound
 			const float TargetGain = FMath::IsFinite(RawGain) ? FMath::Clamp(RawGain, MinGain, MaxGain) : PrevGain;
 			const float PrevGainValue = PrevGain;
 
+			// Silent now and last block, so every channel stays absent rather than taking a row of zeros.
+			const bool bSilent = TargetGain == 0.0f && PrevGainValue == 0.0f;
+
 			for (int32 ChIdx = 0; ChIdx < NumChannels; ++ChIdx)
 			{
 				TArrayView<const float> Src = InputOperand->GetChannel(ChIdx);
-				TArrayView<float> Dst = Output->GetChannel(ChIdx);
+				if (Src.IsEmpty() || bSilent)
+				{
+					continue;
+				}
+
+				TArrayView<float> Dst = Output->GetOrCreateChannel(ChIdx);
 				const int32 NumSamples = FMath::Min(Src.Num(), Dst.Num());
 				Audio::ArrayFade(
 					TArrayView<const float>(Src.GetData(), NumSamples),
@@ -270,7 +289,7 @@ namespace Metasound
 
 			if (Output->GetTypeName() != FormatBasis.GetTypeName())
 			{
-				Output = TDataWriteReferenceFactory<FChannelAgnosticType>::CreateAny(Settings, FormatBasis.GetTypeName());
+				Output = CatMathPrivate::CreateOutputForInput(FormatBasis, Settings);
 			}
 
 			// Re-evaluate broadcast strategy and channel-mismatch state against the
@@ -382,8 +401,11 @@ namespace Metasound
 			InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(OutCat), Output);
 		}
 
-		void Reset(const FResetParams&)
+		void Reset(const FResetParams& InParams)
 		{
+			// UpdateCatFormat rebuilds Output from Settings.
+			Settings.SetAudioBufferTable(InParams.OperatorSettings.GetAudioBufferTable());
+
 			Output->Zero();
 		}
 
@@ -392,7 +414,7 @@ namespace Metasound
 			if (bBindError)
 			{
 				// Fail-safe NOP: pass primary through unchanged.
-				CatMathPrivate::CopyChannels(*PrimaryOperand, *Output);
+				CatMathPrivate::ForwardChannels(*PrimaryOperand, *Output);
 				return;
 			}
 
@@ -400,8 +422,14 @@ namespace Metasound
 			const FChannelAgnosticType& Second  = *SecondOperand;
 			const int32 NumOutputChannels = Output->NumChannels();
 
-			auto MultiplyInto = [](TArrayView<const float> A, TArrayView<const float> B, TArrayView<float> Dst)
+			auto MultiplyInto = [&Output = *Output](TArrayView<const float> A, TArrayView<const float> B, const int32 InDstChannel)
 			{
+				if (A.IsEmpty() || B.IsEmpty())
+				{
+					return;
+				}
+
+				const TArrayView<float> Dst = Output.GetOrCreateChannel(InDstChannel);
 				const int32 NumSamples = FMath::Min3(A.Num(), B.Num(), Dst.Num());
 				Audio::ArrayMultiply(
 					TArrayView<const float>(A.GetData(), NumSamples),
@@ -417,7 +445,7 @@ namespace Metasound
 				TArrayView<const float> SecondMono = Second.GetChannel(0);
 				for (int32 ChIdx = 0; ChIdx < NumOutputChannels; ++ChIdx)
 				{
-					MultiplyInto(Primary.GetChannel(ChIdx), SecondMono, Output->GetChannel(ChIdx));
+					MultiplyInto(Primary.GetChannel(ChIdx), SecondMono, ChIdx);
 				}
 				break;
 			}
@@ -427,7 +455,7 @@ namespace Metasound
 				TArrayView<const float> PrimaryMono = Primary.GetChannel(0);
 				for (int32 ChIdx = 0; ChIdx < NumOutputChannels; ++ChIdx)
 				{
-					MultiplyInto(PrimaryMono, Second.GetChannel(ChIdx), Output->GetChannel(ChIdx));
+					MultiplyInto(PrimaryMono, Second.GetChannel(ChIdx), ChIdx);
 				}
 				break;
 			}
@@ -436,7 +464,7 @@ namespace Metasound
 			{
 				for (int32 ChIdx = 0; ChIdx < NumOutputChannels; ++ChIdx)
 				{
-					MultiplyInto(Primary.GetChannel(ChIdx), Second.GetChannel(ChIdx), Output->GetChannel(ChIdx));
+					MultiplyInto(Primary.GetChannel(ChIdx), Second.GetChannel(ChIdx), ChIdx);
 				}
 				break;
 			}

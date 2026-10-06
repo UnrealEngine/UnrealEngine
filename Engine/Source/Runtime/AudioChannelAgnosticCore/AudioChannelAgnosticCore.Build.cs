@@ -15,6 +15,7 @@ public class AudioChannelAgnosticCore : ModuleRules
 			new string[]
 			{
 				"Core",
+				"SignalProcessing",
 			}
 		);
 		

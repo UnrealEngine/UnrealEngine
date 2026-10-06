@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "DSP/Filter.h"
+#include "DSP/FloatArrayMath.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
@@ -68,7 +69,7 @@ namespace Metasound
 
 			if (AudioOutput->GetTypeName() != AudioInput->GetTypeName())
 			{
-				AudioOutput = TDataWriteReferenceFactory<FChannelAgnosticType>::CreateAny(OperatorSettings, AudioInput->GetTypeName());
+				AudioOutput = FChannelAgnosticTypeWriteRef::CreateNew(OperatorSettings, AudioInput->GetTypeName());
 			}
 			check(AudioInput->NumChannels() == AudioOutput->NumChannels());
 		}
@@ -96,6 +97,7 @@ namespace Metasound
 			// be revived after an audio-device change), so refresh cached settings
 			// from the incoming params before re-initializing filters.
 			OperatorSettings = InParams.OperatorSettings;
+
 
 			PreviousFrequency = InvalidValue;
 			PreviousResonance = InvalidValue;
@@ -138,13 +140,27 @@ namespace Metasound
 			// Planar per-channel processing. Each channel view into the CAT is a
 			// contiguous mono buffer, so we can invoke the single-buffer
 			// ProcessAudio form on each per-channel filter with zero copies.
+			const int32 NumFramesPerBlock = OperatorSettings.GetNumFramesPerBlock();
 			for (int32 ChannelIdx = 0; ChannelIdx < NumChannels; ++ChannelIdx)
 			{
 				const TArrayView<const float> InChannel = AudioInput->GetChannel(ChannelIdx);
-				const TArrayView<float> OutChannel = AudioOutput->GetChannel(ChannelIdx);
-				check(InChannel.Num() == OperatorSettings.GetNumFramesPerBlock());
-				check(OutChannel.Num() == OperatorSettings.GetNumFramesPerBlock());
-				PerChannelFilters[ChannelIdx].ProcessAudio(InChannel.GetData(), OperatorSettings.GetNumFramesPerBlock(), OutChannel.GetData());
+
+				if (InChannel.IsEmpty())
+				{
+					PerChannelFilters[ChannelIdx].ProcessAudio(SilentInput.GetData(), NumFramesPerBlock, RingOutScratch.GetData());
+
+					const TArrayView<const float> RingOut(RingOutScratch.GetData(), NumFramesPerBlock);
+					if (Audio::ArrayMaxAbsValue(RingOut) > RingOutSilenceThreshold)
+					{
+						FMemory::Memcpy(AudioOutput->GetOrCreateChannel(ChannelIdx).GetData(), RingOutScratch.GetData(), NumFramesPerBlock * sizeof(float));
+					}
+					continue;
+				}
+
+				const TArrayView<float> OutChannel = AudioOutput->GetOrCreateChannel(ChannelIdx);
+				check(InChannel.Num() == NumFramesPerBlock);
+				check(OutChannel.Num() == NumFramesPerBlock);
+				PerChannelFilters[ChannelIdx].ProcessAudio(InChannel.GetData(), NumFramesPerBlock, OutChannel.GetData());
 			}
 		}
 
@@ -214,8 +230,7 @@ namespace Metasound
 			FFloatReadRef ResonanceIn = InputData.GetOrCreateDefaultDataReadReference<float>(
 				METASOUND_GET_PARAM_NAME(ParamResonance), Settings);
 
-			FChannelAgnosticTypeWriteRef AudioOut = TDataWriteReferenceFactory<FChannelAgnosticType>::CreateAny(
-				Settings, AudioIn->GetTypeName());
+			FChannelAgnosticTypeWriteRef AudioOut = FChannelAgnosticTypeWriteRef::CreateNew(Settings, AudioIn->GetTypeName());
 
 			return MakeUnique<FCatLadderFilterOperator>(
 				Settings,
@@ -244,6 +259,11 @@ namespace Metasound
 		// One mono filter instance per input channel.
 		TArray<Audio::FLadderFilter> PerChannelFilters;
 
+		TArray<float> SilentInput;
+		TArray<float> RingOutScratch;
+
+		static constexpr float RingOutSilenceThreshold = 1.e-5f;
+
 		void InitChannelState()
 		{
 			PerChannelFilters.Reset();
@@ -255,6 +275,12 @@ namespace Metasound
 					Filter.Init(OperatorSettings.GetSampleRate(), /*NumChannels=*/1);
 				}
 			}
+
+			const int32 NumFramesPerBlock = OperatorSettings.GetNumFramesPerBlock();
+			SilentInput.Reset();
+			SilentInput.AddZeroed(NumFramesPerBlock);
+			RingOutScratch.Reset();
+			RingOutScratch.AddZeroed(NumFramesPerBlock);
 		}
 	};
 
