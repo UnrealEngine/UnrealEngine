@@ -3944,6 +3944,11 @@ void UTexture::BeginCacheForCookedPlatformData( const ITargetPlatform *TargetPla
 
 void UTexture::ClearCachedCookedPlatformData( const ITargetPlatform* TargetPlatform )
 {
+	if ( ! CanBuildPlatformData(TargetPlatform) )
+	{
+		return;
+	}
+
 	TMap<FString, FTexturePlatformData*> *CookedPlatformDataPtr = GetCookedPlatformData();
 
 	if ( CookedPlatformDataPtr )
