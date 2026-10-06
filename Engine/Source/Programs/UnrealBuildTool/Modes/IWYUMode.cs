@@ -496,6 +496,15 @@ namespace UnrealBuildTool
 						systemPaths.Add(env.ClangResourceDir.FullName.Replace('\\', '/'));
 					}
 				}
+				else if (TargetDescriptors[0].Platform == UnrealTargetPlatform.Linux)
+				{
+					// The sysroot holds libc, libc++ and clang's resource directory
+					DirectoryReference? BaseLinuxPath = new LinuxPlatformSDK(Logger).GetBaseLinuxPathForArchitecture(Target.Architectures.SingleArchitecture);
+					if (BaseLinuxPath != null)
+					{
+						systemPaths.Add(BaseLinuxPath.FullName.Replace('\\', '/'));
+					}
+				}
 
 				Logger.LogInformation($"Calculating file filter for IWYU...");
 
@@ -2515,7 +2524,7 @@ namespace UnrealBuildTool
 				Process Process = new Process();
 				Process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
 				Process.StartInfo.CreateNoWindow = true;
-				Process.StartInfo.FileName = "p4.exe";
+				Process.StartInfo.FileName = OperatingSystem.IsWindows() ? "p4.exe" : "p4";
 				Process.StartInfo.Arguments = Arguments;
 				Process.Start();
 				P4Processes.Add(Process);

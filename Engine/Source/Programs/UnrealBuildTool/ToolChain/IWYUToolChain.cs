@@ -11,8 +11,8 @@ namespace UnrealBuildTool
 		private readonly List<string> CrossCompilingArguments = new();
 		private readonly string IWYUMappingFile;
 		private readonly FileItem IWYUMappingFileItem;
-		private readonly string RelativePathToIWYUDirectory = @"Binaries\ThirdParty\IWYU";
 		private readonly UnrealTargetPlatform TargetPlatform;
+		private static readonly DirectoryReference IWYUDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "ThirdParty", "IWYU");
 		private readonly ISPCToolChain InnerToolChain;
 
 		public static void ValidateTarget(TargetRules Target)
@@ -27,20 +27,24 @@ namespace UnrealBuildTool
 
 		public IWYUToolChain(ReadOnlyTargetRules target, ISPCToolChain internalToolChain, ILogger InLogger) : base(ClangToolChainOptions.None, InLogger)
 		{
-			if (!OperatingSystem.IsWindows())
+			if (target.Platform == UnrealTargetPlatform.Win64)
 			{
-				throw new BuildException("IWYU only works on win64 x64 platform");
+				// Win64 compile arguments come from VCToolChain, which needs a Windows host
+				if (!OperatingSystem.IsWindows())
+				{
+					throw new BuildException("IWYU for win64 targets only works on a win64 host");
+				}
 			}
-			if (target.Platform != UnrealTargetPlatform.Win64)
+			else if (target.Platform != UnrealTargetPlatform.Linux)
 			{
-				throw new BuildException("IWYU only works on win64 targets. Epic is using UnrealEditor win64 development when running iwyu");
+				throw new BuildException($"IWYU does not support {target.Platform} targets. Supported targets are Win64 and Linux");
 			}
 
 			TargetPlatform = target.Platform;
 			InnerToolChain = internalToolChain;
 
 			// set up the path to our toolchains
-			FileReference IWYUMappingFileLocation = FileReference.Combine(Unreal.EngineDirectory, RelativePathToIWYUDirectory, "ue_mapping.imp");
+			FileReference IWYUMappingFileLocation = FileReference.Combine(IWYUDirectory, "ue_mapping.imp");
 			IWYUMappingFileItem = FileItem.GetItemByFileReference(IWYUMappingFileLocation);
 			IWYUMappingFile = IWYUMappingFileLocation.ToNormalizedPath();
 			if (IWYUMappingFile == null)
@@ -57,24 +61,42 @@ namespace UnrealBuildTool
 			{
 				LinuxPlatformSDK PlatformSDK = new LinuxPlatformSDK(Logger);
 				DirectoryReference? BaseLinuxPath = PlatformSDK.GetBaseLinuxPathForArchitecture(LinuxPlatform.DefaultHostArchitecture);
+				if (BaseLinuxPath == null)
+				{
+					// iwyu needs the toolchain's sysroot and clang resource headers, so the system compiler is not enough
+					throw new BuildException("IWYU for Linux targets needs the engine Linux toolchain. Set LINUX_MULTIARCH_ROOT or install the Linux SDK");
+				}
 
 				SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
 				CppCompileEnvironment CrossCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Linux, CppConfiguration.Development, new(LinuxPlatform.DefaultHostArchitecture), MetadataCache);
 
-				CrossCompilingArguments.Add($"--sysroot=\"{NormalizeCommandLinePath(BaseLinuxPath!, CrossCompileEnvironment.RootPaths)}\"");
+				CrossCompilingArguments.Add($"--sysroot=\"{NormalizeCommandLinePath(BaseLinuxPath, CrossCompileEnvironment.RootPaths)}\"");
 
-				FileReference ClangPath = FileReference.Combine(BaseLinuxPath!, "bin", $"clang++{BuildHostPlatform.Current.BinarySuffix}");
+				FileReference ClangPath = FileReference.Combine(BaseLinuxPath, "bin", $"clang++{BuildHostPlatform.Current.BinarySuffix}");
 				ClangToolChainInfo CompilerToolChainInfo = new ClangToolChainInfo(BaseLinuxPath, ClangPath, null!, Logger);
 
 				// starting with clang 16.x the directory naming changed to include major version only
 				string ClangVersionString = (CompilerToolChainInfo.ClangVersion.Major >= 16) ? CompilerToolChainInfo.ClangVersion.Major.ToString() : CompilerToolChainInfo.ClangVersion.ToString();
-				DirectoryReference SystemPath = DirectoryReference.Combine(BaseLinuxPath!, "lib", "clang", ClangVersionString, "include");
+				DirectoryReference SystemPath = DirectoryReference.Combine(BaseLinuxPath, "lib", "clang", ClangVersionString, "include");
 				CrossCompilingArguments.Add(GetSystemIncludePathArgument(SystemPath, CrossCompileEnvironment));
 			}
 
-			FileReference IWYUPath = FileReference.Combine(Unreal.EngineDirectory, RelativePathToIWYUDirectory, @"include-what-you-use.exe");
-			//FileReference IWYUPath = FileReference.FromString(@"e:\dev\fn\Engine\Restricted\NotForLicensees\Source\ThirdParty\IWYU\iwyu-0.23\vs_projects\bin\RelWithDebInfo\include-what-you-use.exe");
+			FileReference IWYUPath = GetIWYUPath();
+			if (!FileReference.Exists(IWYUPath))
+			{
+				throw new BuildException($"Can't find include-what-you-use at {IWYUPath}. See Engine/Restricted/NotForLicensees/Source/ThirdParty/IWYU/Instructions.txt for how to build it");
+			}
 			return new ClangToolChainInfo(IWYUPath.Directory, IWYUPath, IWYUPath, Logger);
+		}
+
+		private static FileReference GetIWYUPath()
+		{
+			// The win64 binary predates the other hosts and lives directly in the IWYU directory, other hosts use a <HostPlatform> subdirectory
+			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
+			{
+				return FileReference.Combine(IWYUDirectory, "include-what-you-use.exe");
+			}
+			return FileReference.Combine(IWYUDirectory, BuildHostPlatform.Current.Platform.ToString(), $"include-what-you-use{BuildHostPlatform.Current.BinarySuffix}");
 		}
 
 		protected override bool TrackCompilerAsPrerequisite(CppCompileEnvironment CompileEnvironment)
@@ -167,6 +189,19 @@ namespace UnrealBuildTool
 
 				if (TargetPlatform == UnrealTargetPlatform.Linux)
 				{
+					Arguments.Add("-DUSE_EVENT_LOGGING=0");
+
+					// The driver picks its mode from the executable name, which include-what-you-use doesn't map to one
+					Arguments.Add("--driver-mode=g++");
+
+					// iwyu stops after analysis, so -c and friends would warn on every action
+					Arguments.Add("-Qunused-arguments");
+
+					if (CompileEnvironment.Architecture == UnrealArch.X64)
+					{
+						Arguments.Add("-mssse3");
+					}
+
 					if (ShouldUseLibcxx())
 					{
 						Arguments.Add("-nostdinc++");
