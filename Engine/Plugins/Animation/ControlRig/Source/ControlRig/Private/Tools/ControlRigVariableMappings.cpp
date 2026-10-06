@@ -235,6 +235,10 @@ void FControlRigVariableMappings::UpdateCurveInputs(UControlRig* InControlRig, c
 				{
 					Variable.SetValue<float>(InValue);
 				}
+				else if (!Variable.IsReadOnly() && Variable.GetExtendedCPPType() == TEXT("double"))
+				{
+					Variable.SetValue<double>(InValue);
+				}
 				else
 				{
 					UE_LOGF(LogAnimation, Warning, "[%ls] Missing Input Variable [%ls]", *GetNameSafe(InControlRig->GetClass()), *InBulkElement.SourceName.ToString());
@@ -256,6 +260,10 @@ void FControlRigVariableMappings::UpdateCurveOutputs(UControlRig* InControlRig, 
 				if (Variable.GetExtendedCPPType() == TEXT("float"))
 				{
 					return Variable.GetValue<float>();
+				}
+				else if (Variable.GetExtendedCPPType() == TEXT("double"))
+				{
+					return static_cast<float>(Variable.GetValue<double>());
 				}
 				else
 				{
