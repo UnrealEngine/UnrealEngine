@@ -2208,7 +2208,7 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 		View.PathTracingVolumetricCloudCallableShaderIndex = -1;
 	}
 
-	if (!ShouldCompileRayTracingCallableShadersForProject(Scene->GetShaderPlatform()))
+	if (!GRHISupportsRayTracingShaders || !ShouldCompileRayTracingCallableShadersForProject(Scene->GetShaderPlatform()))
 	{
 		return;
 	}
@@ -2504,7 +2504,7 @@ void PreparePathTracingHeterogeneousVolumes(
 	const TArrayView<FViewInfo>& Views
 )
 {
-	if (!ShouldCompileRayTracingCallableShadersForProject(Scene->GetShaderPlatform()))
+	if (!GRHISupportsRayTracingShaders || !ShouldCompileRayTracingCallableShadersForProject(Scene->GetShaderPlatform()))
 	{
 		return;
 	}
@@ -3931,7 +3931,7 @@ void FDeferredShadingSceneRenderer::PreparePathTracing(const FViewInfo& View, co
 
 void PreparePathTracingRTPSO()
 {
-	if (!IsRayTracingEnabled())
+	if (!IsRayTracingEnabled() || !GRHISupportsRayTracingShaders)
 	{
 		return;
 	}
@@ -4097,7 +4097,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	// a scope for the whole path tracer (which would create the same problem).
 	RDG_GPU_MASK_SCOPE(GraphBuilder, AllViewsGPUMask);
 
-	if (!PathTracing::ShouldCompilePathTracingShadersForProject(View.GetShaderPlatform()))
+	if (!GRHISupportsRayTracingShaders || !PathTracing::ShouldCompilePathTracingShadersForProject(View.GetShaderPlatform()))
 	{
 		AddClearRenderTargetPass(GraphBuilder, SceneColorOutputTexture);
 		OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter)->void

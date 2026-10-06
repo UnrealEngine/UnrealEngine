@@ -912,14 +912,12 @@ RENDERCORE_API void RenderUtilsInit()
 		GDBufferPlatformMask.Fill(MobileDBufferCVar && MobileDBufferCVar->GetInt());
 	}
 
-	if (RayTracingCVar && RayTracingCVar->GetInt() && GRHISupportsRayTracing)
+	// Static platform capability is applied by RHISupportsRayTracing*(ShaderPlatform) in the accessors in IsRayTracingEnabledForProject(...) and ShouldCompileRayTracingShadersForProject(...).
+	if (RayTracingCVar && RayTracingCVar->GetInt())
 	{
+		// This can be overridden below based on project platform settings.
 		GRayTracingPlatformMask.Fill(true);
-
-		if (GRHISupportsRayTracingShaders)
-		{
-			GRayTracingShadersPlatformMask.Fill(true);
-		}
+		GRayTracingShadersPlatformMask.Fill(true);
 	}
 
 	// Load runtime values from and *.ini file used by a current platform
@@ -1840,38 +1838,15 @@ bool PlatformRequires128bitRT(EPixelFormat PixelFormat)
 
 bool IsRayTracingEnabledForProject(EShaderPlatform ShaderPlatform)
 {
-	if (RHISupportsRayTracing(ShaderPlatform))
-	{
-		return (GRayTracingPlatformMask[(int)ShaderPlatform]);
-	}
-	else
-	{
-		return false;
-	}
-}
-
-bool AreRayTracingShadersEnabledForProject(EShaderPlatform ShaderPlatform)
-{
-	if (RHISupportsRayTracing(ShaderPlatform) && RHISupportsRayTracingShaders(ShaderPlatform))
-	{
-		return GRayTracingShadersPlatformMask[(int)ShaderPlatform];
-	}
-	else
-	{
-		return false;
-	}
+	return RHISupportsRayTracing(ShaderPlatform) && GRayTracingPlatformMask[(int)ShaderPlatform];
 }
 
 bool ShouldCompileRayTracingShadersForProject(EShaderPlatform ShaderPlatform)
 {
-	if (RHISupportsRayTracingShaders(ShaderPlatform))
-	{
-		return IsRayTracingEnabledForProject(ShaderPlatform) && AreRayTracingShadersEnabledForProject(ShaderPlatform) && IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6);
-	}
-	else
-	{
-		return false;
-	}
+	return RHISupportsRayTracingShaders(ShaderPlatform)
+		&& GRayTracingShadersPlatformMask[(int)ShaderPlatform]
+		&& IsRayTracingEnabledForProject(ShaderPlatform)
+		&& IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6);
 }
 
 bool ShouldCompileRayTracingCallableShadersForProject(EShaderPlatform ShaderPlatform)

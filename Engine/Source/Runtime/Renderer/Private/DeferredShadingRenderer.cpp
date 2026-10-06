@@ -2186,6 +2186,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		if (IsRayTracingEnabled(ViewFamily.GetShaderPlatform()) 
+			&& GRHISupportsRayTracingShaders
 			&& ShouldCompileRayTracingShadersForProject(ViewFamily.GetShaderPlatform())
 			&& ViewFamily.EngineShowFlags.LightFunctions
 			&& ViewFamily.EngineShowFlags.PathTracing)
