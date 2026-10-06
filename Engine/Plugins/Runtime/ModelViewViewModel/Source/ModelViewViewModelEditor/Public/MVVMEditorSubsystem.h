@@ -99,11 +99,14 @@ public:
 	UE_API FMVVMBlueprintPropertyPath ResolvePropertyPath(UWidgetBlueprint* WidgetBlueprint, UObject* Context, const FString& PropertyPath, FString& OutError) const;
 
 	/**
-	 * If Binding's source and destination types are incompatible, finds and assigns a conversion function
-	 * that bridges them. Prefers ConversionName if given and valid, otherwise picks the first matching
-	 * conversion function for the source type. No-op if the types are already compatible or none matches.
+	 * Assigns a source-to-destination conversion function to Binding.
+	 * If ConversionName is given, that conversion function is used if it is valid for the binding's types, even if
+	 * the source and destination types are already compatible (e.g. a FText -> FText formatting function).
+	 * Otherwise, if the types are incompatible, the first conversion function that bridges them is picked.
+	 * No-op if the types are compatible and no ConversionName is given, or if no matching conversion function exists.
+	 * @return true if a conversion function was assigned.
 	 */
-	UE_API void TryAutoConvertBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FName ConversionName);
+	UE_API bool TryAutoConvertBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FName ConversionName);
 
 	UE_API void SetDestinationPathForBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FMVVMBlueprintPropertyPath Field, bool bAllowEventConversion);
 	UE_API void SetSourcePathForBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FMVVMBlueprintPropertyPath Field);

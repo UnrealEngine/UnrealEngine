@@ -469,7 +469,8 @@ public:
 
 	/*
 	Creates a View Binding from the SourceProperty to the Destination property.
-	If there is a type mismatch, an existing conversion function will try to be used.
+	If ConversionName is given, that conversion function is used, even if the property types already match (e.g. to format a FText).
+	Otherwise, if there is a type mismatch, an existing conversion function will try to be used.
 
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@param SourceContext - Source object that contains the source property.
@@ -484,7 +485,8 @@ public:
 		- UClass: destination property is from a widget blueprint's ViewModel
 		- Null: destination property is from the widget blueprint
 	@param DestinationPropertyPath - Property to write data to. Contains a dot '.' separated path to the field (path.subfield)
-	@param ConversionName - Optional parameter, name of a conversion function to use if needed. If none is provided, this will be inferred. See ListConversionFunctions
+	@param ConversionName - Optional parameter, name of a conversion function to use. If none is provided, one will be inferred if the types don't match. See ListConversionFunctions.
+		If the given conversion function doesn't exist or can't convert between the two properties, no binding is created.
 	@return Valid FGuid if the binding was created, otherwise returns an invalid zero-guid
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")

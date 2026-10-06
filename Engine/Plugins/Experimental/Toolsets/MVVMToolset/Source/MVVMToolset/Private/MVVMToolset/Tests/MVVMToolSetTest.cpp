@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "GameFramework/Actor.h"
 #include "MVVMBlueprintViewBinding.h"
+#include "MVVMEditorSubsystem.h"
 #include "MVVMTestFlags.h"
 #include "MVVMTestFixtures.h"
 #include "MVVMToolset/MVVMToolset.h"
@@ -315,6 +316,105 @@ void FMVVMTest_WorkingPath::Define()
 		if (Bindings.Num() > 0)
 		{
 			TestEqual(TEXT("Binding IDs match"), Bindings[0].BindingId, CreatedId);
+		}
+	});
+
+	It("CreateViewBinding without ConversionName keeps a direct binding between matching types", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_BindTextDirect_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("Label"), TEXT("text"), TEXT(""));
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Label"), TEXT("text"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			ViewModel->SkeletonGeneratedClass,  TEXT("Label"),
+			ViewModel2->SkeletonGeneratedClass, TEXT("Label"),
+			NAME_None);
+		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
+
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TestEqual(TEXT("One binding"), Bindings.Num(), 1);
+		if (Bindings.Num() > 0)
+		{
+			TestTrue(TEXT("No conversion function inferred"), Bindings[0].SourceToDestinationConversion.FunctionName.IsEmpty());
+			TestFalse(TEXT("Direct source path"), Bindings[0].SourcePath.IsEmpty());
+		}
+	});
+
+	It("CreateViewBinding applies an explicit ConversionName between matching types", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->SkeletonGeneratedClass) || !IsValid(MVVMEditorSubsystem))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_BindTextConv_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("Label"), TEXT("text"), TEXT(""));
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Label"), TEXT("text"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->SkeletonGeneratedClass);
+
+		// The available conversion functions depend on the project settings, so pick any FText -> FText one
+		const FProperty* SourceProperty = ViewModel->SkeletonGeneratedClass->FindPropertyByName(TEXT("Label"));
+		const FProperty* DestinationProperty = ViewModel2->SkeletonGeneratedClass->FindPropertyByName(TEXT("Label"));
+		TestNotNull(TEXT("Source text property exists"), SourceProperty);
+		TestNotNull(TEXT("Destination text property exists"), DestinationProperty);
+		if (SourceProperty == nullptr || DestinationProperty == nullptr)
+		{
+			return;
+		}
+
+		FName ConversionName;
+		for (const UE::MVVM::FConversionFunctionValue& ConversionFunction : MVVMEditorSubsystem->GetConversionFunctions(WidgetBlueprint, SourceProperty, DestinationProperty))
+		{
+			if (ConversionFunction.IsFunction())
+			{
+				ConversionName = ConversionFunction.GetFName();
+				break;
+			}
+		}
+		if (ConversionName.IsNone())
+		{
+			AddInfo(TEXT("Skipped: [No FText -> FText conversion function available in this project]"));
+			return;
+		}
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			ViewModel->SkeletonGeneratedClass,  TEXT("Label"),
+			ViewModel2->SkeletonGeneratedClass, TEXT("Label"),
+			ConversionName);
+		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
+
+		TArray<FMVVMViewBindingDescription> Bindings = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint);
+		TestEqual(TEXT("One binding"), Bindings.Num(), 1);
+		if (Bindings.Num() > 0)
+		{
+			TestEqual(TEXT("Requested conversion function applied"), Bindings[0].SourceToDestinationConversion.FunctionName, ConversionName.ToString());
 		}
 	});
 
@@ -1498,6 +1598,42 @@ void FMVVMTest_Errors::Define()
 			nullptr, TEXT("__NoSuchProperty"),
 			NAME_None);
 		TestFalse(TEXT("Invalid GUID on unresolvable path"), BindingId.IsValid());
+	});
+
+	It("CreateViewBinding with unknown ConversionName returns invalid GUID and adds no binding", [this]()
+	{
+		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_BadConversion_%d"), TestCounter);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		UBlueprint* SourceViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_BadConversionSrc_%d"), TestCounter), MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* DestinationViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_BadConversionDst_%d"), TestCounter++), MVVMToolSetTest::TestMountPoint, nullptr);
+		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
+		if (!IsValid(LocalWidgetBlueprint) || !IsValid(SourceViewModel) || !IsValid(DestinationViewModel))
+		{
+			return;
+		}
+
+		// Matching FText types, so a fallback to any of the available FText -> FText conversions would be caught
+		UMVVMToolset::AddViewModelProperty(SourceViewModel, TEXT("Label"), TEXT("text"), TEXT(""));
+		UMVVMToolset::AddViewModelProperty(DestinationViewModel, TEXT("Label"), TEXT("text"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(LocalWidgetBlueprint, SourceViewModel->SkeletonGeneratedClass);
+		UMVVMToolset::AddViewModelToWidget(LocalWidgetBlueprint, DestinationViewModel->SkeletonGeneratedClass);
+
+		FGuid BindingId;
+		Handler->CaptureErrorsIn([&]()
+		{
+			BindingId = UMVVMToolset::CreateViewBinding(
+				LocalWidgetBlueprint,
+				SourceViewModel->SkeletonGeneratedClass,      TEXT("Label"),
+				DestinationViewModel->SkeletonGeneratedClass, TEXT("Label"),
+				TEXT("__NoSuchConversion"));
+		});
+		TestFalse(TEXT("Invalid GUID on unknown conversion"), BindingId.IsValid());
+		TestFalse(TEXT("Error raised"), Handler->GetException().IsEmpty());
+		TestEqual(TEXT("No binding left behind"), UMVVMToolset::ListWidgetViewBindings(LocalWidgetBlueprint).Num(), 0);
+
+		// The add and the rollback are a single undo step, so undoing it must not bring the rejected binding back
+		GEditor->UndoTransaction();
+		TestEqual(TEXT("No binding after undo"), UMVVMToolset::ListWidgetViewBindings(LocalWidgetBlueprint).Num(), 0);
 	});
 
 	// ---- RemoveWidgetViewBinding errors ----

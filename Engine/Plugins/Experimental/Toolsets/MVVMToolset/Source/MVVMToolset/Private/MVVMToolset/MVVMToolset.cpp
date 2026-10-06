@@ -23,6 +23,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "Templates/ValueOrError.h"
+#include "ScopedTransaction.h"
 #include "MVVMBlueprintViewEvent.h"
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMBlueprintViewEvent.h"
@@ -842,11 +843,22 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject
 		return FGuid();
 	}
 
+	// The subsystem calls below each open their own transaction. Group them so the binding is created with a single
+	// undo step, and so a rejected binding (added, then removed again) doesn't leave an undo step that restores it.
+	FScopedTransaction Transaction(NSLOCTEXT("MVVMToolset", "CreateViewBinding", "MVVM Create Binding"));
+
 	FMVVMBlueprintViewBinding& NewBinding = MVVMEditorSubsystem->AddBinding(WidgetBlueprint);
 	MVVMEditorSubsystem->SetSourcePathForBinding(WidgetBlueprint, NewBinding, SourcePath);
 	MVVMEditorSubsystem->SetDestinationPathForBinding(WidgetBlueprint, NewBinding, DestinationPath, true);
 
-	MVVMEditorSubsystem->TryAutoConvertBinding(WidgetBlueprint, NewBinding, ConversionName);
+	if (!MVVMEditorSubsystem->TryAutoConvertBinding(WidgetBlueprint, NewBinding, ConversionName) && !ConversionName.IsNone())
+	{
+		// Don't leave a binding behind that silently ignores the requested conversion
+		MVVMEditorSubsystem->RemoveBinding(WidgetBlueprint, NewBinding);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. Conversion function '%s' does not exist or can't convert from '%s' to '%s'. See ListConversionFunctions."),
+			*ConversionName.ToString(), *SourcePropertyPath, *DestinationPropertyPath));
+		return FGuid();
+	}
 	return NewBinding.BindingId;
 }
 

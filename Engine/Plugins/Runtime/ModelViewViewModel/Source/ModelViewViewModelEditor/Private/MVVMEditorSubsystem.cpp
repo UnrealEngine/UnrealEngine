@@ -1705,14 +1705,14 @@ void UMVVMEditorSubsystem::SetPathForConversionFunctionArgument(UWidgetBlueprint
 	}
 }
 
-void UMVVMEditorSubsystem::TryAutoConvertBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FName ConversionName)
+bool UMVVMEditorSubsystem::TryAutoConvertBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FName ConversionName)
 {
 	const FMVVMBlueprintPropertyPath SourcePath = Binding.SourcePath;
 	const FMVVMBlueprintPropertyPath DestinationPath = Binding.DestinationPath;
 
 	if (!SourcePath.IsValid() || !DestinationPath.IsValid())
 	{
-		return;
+		return false;
 	}
 
 	const FProperty* SourceProperty = nullptr;
@@ -1733,13 +1733,13 @@ void UMVVMEditorSubsystem::TryAutoConvertBinding(UWidgetBlueprint* WidgetBluepri
 	if (SourceProperty == nullptr || DestinationProperty == nullptr)
 	{
 		// One binding is null, can not convert
-		return;
+		return false;
 	}
 
-	if (UE::MVVM::BindingHelper::ArePropertiesCompatible(SourceProperty, DestinationProperty))
+	if (ConversionName.IsNone() && UE::MVVM::BindingHelper::ArePropertiesCompatible(SourceProperty, DestinationProperty))
 	{
-		// if properties are compatible, no work to do
-		return;
+		// if properties are compatible and no conversion was explicitly requested, no work to do
+		return false;
 	}
 
 	UE::MVVM::FConversionFunctionValue SourceConversionFunction;
@@ -1780,7 +1780,7 @@ void UMVVMEditorSubsystem::TryAutoConvertBinding(UWidgetBlueprint* WidgetBluepri
 	if (!SourceConversionFunction.IsValid())
 	{
 		// No usable conversion function found; leave the binding untouched.
-		return;
+		return false;
 	}
 
 	// Bind conversion function argument to the source path
@@ -1789,7 +1789,17 @@ void UMVVMEditorSubsystem::TryAutoConvertBinding(UWidgetBlueprint* WidgetBluepri
 		: FMVVMBlueprintFunctionReference(SourceConversionFunction.GetNode());
 
 	SetSourceToDestinationConversionFunction(WidgetBlueprint, Binding, FunctionReference);
+
+	// SetSourceToDestinationConversionFunction validates the function against the destination path again and silently
+	// assigns nothing if it is rejected, so check what was actually assigned.
+	const UMVVMBlueprintViewConversionFunction* AssignedConversionFunction = Binding.Conversion.GetConversionFunction(true);
+	if (AssignedConversionFunction == nullptr || AssignedConversionFunction->GetConversionFunction() != FunctionReference)
+	{
+		return false;
+	}
+
 	SetPathForConversionFunctionArgument(WidgetBlueprint, Binding, SourceArgumentPin, SourcePath, true);
+	return true;
 }
 
 namespace Private
