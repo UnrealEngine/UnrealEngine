@@ -184,7 +184,7 @@ FMTFWireSession* FMTFMultiProcessBackend::GetActiveWireSession() const
 
 void FMTFMultiProcessBackend::KickoffFindClaim(UE::MTF::E2E::FMTFE2EWarmPool* Pool, int32 GapServers)
 {
-	// External-session roles are never adopted: a co-session worker was launched with framework args (boot URL, -nomcp, the controller's binary), and adopting it would stamp the claim identity onto spawn args that were never checked.
+	// External-session and rendering roles are never adopted: a co-session worker was launched with framework args (boot URL, -nomcp, the controller's binary, -NullRHI), and adopting it would stamp the claim identity onto spawn args that were never checked.
 	FindClaimGapRoles.Reset();
 	if (GapServers > 0 && !IsServerSessionExternal())
 	{
@@ -195,7 +195,7 @@ void FMTFMultiProcessBackend::KickoffFindClaim(UE::MTF::E2E::FMTFE2EWarmPool* Po
 	{
 		const bool bUnclaimed = !ClaimedClientIndices.IsValidIndex(ClientIndex) || !ClaimedClientIndices[ClientIndex];
 
-		if (bUnclaimed && !IsClientSessionExternal(ClientIndex))
+		if (bUnclaimed && !IsClientSessionExternal(ClientIndex) && !IsClientRendering(ClientIndex))
 		{
 			FindClaimGapRoles.Add(UE::MTF::E2E::ClientRoleName(ClientIndex));
 		}
@@ -1321,7 +1321,7 @@ bool FMTFMultiProcessBackend::RequestAdditionalClient(int32 ReservedIdx, const F
 	// The pool's additional-client spawn runs the default launch path, so a topology declaring role launch state would get a worker with the wrong args.
 	if (HasRoleLaunchOverrides())
 	{
-		UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: topology declares role launch state (external session, online services, or a standalone binary), which additional-client spawns do not honor");
+		UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: topology declares role launch state (external session, online services, rendering, or a standalone binary), which additional-client spawns do not honor");
 		return false;
 	}
 
@@ -1730,9 +1730,14 @@ bool FMTFMultiProcessBackend::IsClientSessionExternal(int32 ClientIndex) const
 	return DeferredInit.ResolvedClients.IsValidIndex(ClientIndex) && DeferredInit.ResolvedClients[ClientIndex].IsSet() && DeferredInit.ResolvedClients[ClientIndex]->SessionAuthority == EMTFSessionAuthority::External;
 }
 
+bool FMTFMultiProcessBackend::IsClientRendering(int32 ClientIndex) const
+{
+	return DeferredInit.ResolvedClients.IsValidIndex(ClientIndex) && DeferredInit.ResolvedClients[ClientIndex].IsSet() && DeferredInit.ResolvedClients[ClientIndex]->bRendering;
+}
+
 static bool DeclaresLaunchState(const FMTFResolvedRoleConfig& Resolved)
 {
-	return Resolved.SessionAuthority == EMTFSessionAuthority::External || Resolved.bOnlineServices || !Resolved.WorkerExecutable.IsEmpty() || !Resolved.WorkerBaseDir.IsEmpty();
+	return Resolved.SessionAuthority == EMTFSessionAuthority::External || Resolved.bOnlineServices || Resolved.bRendering || !Resolved.WorkerExecutable.IsEmpty() || !Resolved.WorkerBaseDir.IsEmpty();
 }
 
 bool FMTFMultiProcessBackend::HasRoleLaunchOverrides() const

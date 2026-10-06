@@ -66,6 +66,13 @@ FMTFRoleSpec& FMTFRoleSpec::WithOnlineServices()
 	return *this;
 }
 
+FMTFRoleSpec& FMTFRoleSpec::WithRendering()
+{
+	checkf(!bIsServer, TEXT("FMTFRoleSpec::WithRendering: a dedicated server worker never renders; call only on RequireClient()"));
+	bRendering = true;
+	return *this;
+}
+
 FMTFRoleSpec& FMTFRoleSpec::WithWorkerExecutable(const FString& ExePath, const FString& BaseDir)
 {
 	checkf(!ExePath.IsEmpty(), TEXT("FMTFRoleSpec::WithWorkerExecutable: ExePath must be non-empty; omit the call to use the controller's own executable"));
@@ -1031,6 +1038,7 @@ namespace UE::MTF::E2E
 		FMTFResolvedRoleConfig Resolved;
 		Resolved.SessionAuthority = Spec.GetSessionAuthority();
 		Resolved.bOnlineServices = Spec.UsesOnlineServices();
+		Resolved.bRendering = Spec.UsesRendering();
 		Resolved.WorkerExecutable = Spec.GetWorkerExecutable();
 		Resolved.WorkerBaseDir = Spec.GetWorkerBaseDir();
 

@@ -91,12 +91,12 @@ namespace UE::MTF::E2E
 	{
 		const bool bExternalSession = Resolved.SessionAuthority == EMTFSessionAuthority::External;
 
-		if (!bExternalSession && !Resolved.bOnlineServices && Resolved.WorkerExecutable.IsEmpty() && Resolved.WorkerBaseDir.IsEmpty())
+		if (!bExternalSession && !Resolved.bOnlineServices && !Resolved.bRendering && Resolved.WorkerExecutable.IsEmpty() && Resolved.WorkerBaseDir.IsEmpty())
 		{
 			return FString();
 		}
 
-		return FString::Printf(TEXT("|ext=%d,online=%d,exe=%ls,basedir=%ls"), bExternalSession ? 1 : 0, Resolved.bOnlineServices ? 1 : 0, *Resolved.WorkerExecutable, *Resolved.WorkerBaseDir);
+		return FString::Printf(TEXT("|ext=%d,online=%d,render=%d,exe=%ls,basedir=%ls"), bExternalSession ? 1 : 0, Resolved.bOnlineServices ? 1 : 0, Resolved.bRendering ? 1 : 0, *Resolved.WorkerExecutable, *Resolved.WorkerBaseDir);
 	}
 
 	FGuid FoldRoleLaunchStateIntoConfigGuid(const FGuid& ConfigGuid, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients)
@@ -273,7 +273,13 @@ namespace UE::MTF::E2E
 		return Args;
 	}
 
-	static FString CommonWorkerArgs(const FGuid& SessionGuid, const FString& RoleName, bool bOnlineServices)
+	// A rendering worker still runs headless: -RenderOffScreen keeps a real RHI but draws to a window the OS never shows.
+	static const TCHAR* WorkerRHIArg(bool bRendering)
+	{
+		return bRendering ? TEXT("-RenderOffScreen") : TEXT("-NullRHI");
+	}
+
+	static FString CommonWorkerArgs(const FGuid& SessionGuid, const FString& RoleName, bool bOnlineServices, bool bRendering)
 	{
 		// -nomcp: the online stack can disconnect mid-connect.
 		const TCHAR* const OnlineStackArg = bOnlineServices ? TEXT("") : TEXT("-nomcp ");
@@ -298,7 +304,7 @@ namespace UE::MTF::E2E
 
 		const FString AbsLogArg = WorkerAbsLogArg(RoleName);
 
-		return FString::Printf(TEXT("%ls-NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls%ls%ls -NullRHI -NoSound -NOSPLASH -Unattended"), OnlineStackArg, *GuidStr, ParentPid, *CompanionsArg, *ResolutionPreferenceArg, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs());
+		return FString::Printf(TEXT("%ls-NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls%ls%ls %ls -NoSound -NOSPLASH -Unattended"), OnlineStackArg, *GuidStr, ParentPid, *CompanionsArg, *ResolutionPreferenceArg, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs(), WorkerRHIArg(bRendering));
 	}
 
 	static FString ServerWorkerProjectArgs()
@@ -310,7 +316,7 @@ namespace UE::MTF::E2E
 
 	FString BuildServerCmdline(const FGuid& SessionGuid, const FMTFResolvedRoleConfig& Resolved, const FString& ExtraServerArgs)
 	{
-		const FString CommonArgs = CommonWorkerArgs(SessionGuid, NAME_Server.ToString(), Resolved.bOnlineServices);
+		const FString CommonArgs = CommonWorkerArgs(SessionGuid, NAME_Server.ToString(), Resolved.bOnlineServices, Resolved.bRendering);
 		const FString ServerURL = BuildServerURL(Resolved);
 		const FString URLSegment = ServerURL.IsEmpty() ? FString() : FString::Printf(TEXT("%ls "), *ServerURL);
 
@@ -347,7 +353,7 @@ namespace UE::MTF::E2E
 		checkf(bExternalSession || !Resolved.Map.IsEmpty(), TEXT("ResolveMTFRoleConfig must never return empty Map for framework-owned sessions"));
 		checkf(bExternalSession || Resolved.GameMode != nullptr, TEXT("ResolveMTFRoleConfig must never return null GameMode for framework-owned sessions"));
 
-		const FString CommonArgs = CommonWorkerArgs(SessionGuid, ClientRoleName(ClientIndex).ToString(), Resolved.bOnlineServices);
+		const FString CommonArgs = CommonWorkerArgs(SessionGuid, ClientRoleName(ClientIndex).ToString(), Resolved.bOnlineServices, Resolved.bRendering);
 
 		// External sessions boot the binary's default flow (frontend for a client); the session owner drives the join.
 		const FString URLSegment = bExternalSession ? FString() : FString::Printf(TEXT("%ls?Game=%ls "), *Resolved.Map, *Resolved.GameMode->GetPathName());

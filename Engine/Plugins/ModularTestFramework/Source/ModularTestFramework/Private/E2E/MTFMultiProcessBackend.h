@@ -105,6 +105,7 @@ private:
 
 	bool IsServerSessionExternal() const;
 	bool IsClientSessionExternal(int32 ClientIndex) const;
+	bool IsClientRendering(int32 ClientIndex) const;
 
 	// Any role declaring launch state (session authority, online services, standalone binary); the pool's additional-client spawn path honors none of it.
 	bool HasRoleLaunchOverrides() const;

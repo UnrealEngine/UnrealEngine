@@ -93,6 +93,9 @@ struct FMTFResolvedRoleConfig
 	bool bOnlineServices = false;
 
 	UPROPERTY()
+	bool bRendering = false;
+
+	UPROPERTY()
 	FString WorkerExecutable;
 
 	UPROPERTY()
@@ -269,6 +272,9 @@ public:
 	// Keep the platform online stack up in the worker; suppresses the default -nomcp.
 	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithOnlineServices();
 
+	// Spawn this role's worker with a real RHI drawing off-screen instead of the default -NullRHI. Required for anything that reads the viewport.
+	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithRendering();
+
 	// Spawn this role from a standalone binary instead of the controller's own executable. BaseDir is optional staged content for it to mount.
 	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithWorkerExecutable(const FString& ExePath, const FString& BaseDir = FString());
 
@@ -294,6 +300,7 @@ public:
 	const FMTFRoleSetupOp& GetCleanupOp() const { return CleanupOp; }
 	EMTFSessionAuthority GetSessionAuthority() const { return SessionAuthority; }
 	bool UsesOnlineServices() const { return bOnlineServices; }
+	bool UsesRendering() const { return bRendering; }
 	const FString& GetWorkerExecutable() const { return WorkerExecutable; }
 	const FString& GetWorkerBaseDir() const { return WorkerBaseDir; }
 
@@ -303,6 +310,7 @@ private:
 	bool bIsServer = false;
 	EMTFSessionAuthority SessionAuthority = EMTFSessionAuthority::Framework;
 	bool bOnlineServices = false;
+	bool bRendering = false;
 	FString WorkerExecutable;
 	FString WorkerBaseDir;
 	TSubclassOf<AGameModeBase> GameModeClass;

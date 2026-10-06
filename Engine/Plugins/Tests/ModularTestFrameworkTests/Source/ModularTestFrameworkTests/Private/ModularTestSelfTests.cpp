@@ -572,6 +572,9 @@ void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Su
 	FMTFResolvedRoleConfig OnlineClient;
 	OnlineClient.bOnlineServices = true;
 
+	FMTFResolvedRoleConfig RenderingClient;
+	RenderingClient.bRendering = true;
+
 	TArray<const FMTFResolvedRoleConfig*> DefaultPair;
 	DefaultPair.Add(&DefaultClient);
 	DefaultPair.Add(&DefaultClient);
@@ -588,6 +591,10 @@ void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Su
 	OnlineAtZero.Add(&OnlineClient);
 	OnlineAtZero.Add(&DefaultClient);
 
+	TArray<const FMTFResolvedRoleConfig*> RenderingAtZero;
+	RenderingAtZero.Add(&RenderingClient);
+	RenderingAtZero.Add(&DefaultClient);
+
 	const FGuid DefaultGuid = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, DefaultPair);
 	const FGuid ExternalAtZeroGuid = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, ExternalAtZero);
 
@@ -598,6 +605,10 @@ void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Su
 	AssertTrue(TEXT("An external-session client changes the claim identity"), ExternalAtZeroGuid != DefaultGuid);
 	AssertTrue(TEXT("Moving the external role to another slot changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, ExternalAtOne) != ExternalAtZeroGuid);
 	AssertTrue(TEXT("Online services alone change the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, OnlineAtZero) != DefaultGuid);
+
+	// A prewarmed slot spawned under -NullRHI stamps the default identity, so a rendering role must not fold to it.
+	AssertTrue(TEXT("A rendering client alone changes the claim identity"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, RenderingAtZero) != DefaultGuid);
+	AssertTrue(TEXT("A rendering client is distinct from an online-services client"), UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, RenderingAtZero) != UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(BaseGuid, DefaultServer, OnlineAtZero));
 
 	FMTFResolvedRoleConfig ExternalServer;
 	ExternalServer.SessionAuthority = EMTFSessionAuthority::External;
