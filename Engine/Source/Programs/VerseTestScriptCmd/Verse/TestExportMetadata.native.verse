@@ -2,7 +2,7 @@
 
 # Compile-smoke for @export_metadata. Exercises every allowed attribute scope
 # (class, struct, data, function, interface) and both payload forms (V1 empty,
-# V2 with args). If VerseFrameworkTestScriptCmd builds with this file included,
+# V2 with args). If VerseTestScriptCmd builds with this file included,
 # the attribute syntax, brace-init field set, and allowed-scope set are all
 # wired up correctly. Does not regression-test FVerseExportMetadataInjection
 # diagnostics emission -- the injection visits PublicUser/InternalUser scope

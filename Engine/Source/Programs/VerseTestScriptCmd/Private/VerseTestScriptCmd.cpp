@@ -85,9 +85,7 @@
 #endif // WITH_VERSE_BPVM
 #include "VerseVM/VVMCVars.h"
 
-#ifdef VK_FRAMEWORK
 #include "IVersePrintModule.h"
-#endif
 
 #include <errno.h>  // for errno
 #include <stdio.h>  // for vsprintf(), FILENAME_MAX
@@ -250,6 +248,9 @@ struct SState
     bool bAmalgamateDigests;
     bool bStopAfterSemanticAnalysis;
 
+    // Whether the framework packages should be part of the test environment.
+    bool bIncludeFramework{false};
+
     // Whether or not to auto-qualify all possible identifiers in the source project before running the tests.
     bool bQualifyIdentifiers;
     // Whether or not to print the auto qualified code.
@@ -293,6 +294,10 @@ constexpr const char* DefaultVersePath = "/Verse.org/VerseTests";
 constexpr uLang::EVerseScope DefaultVerseScope = uLang::EVerseScope::InternalAPI;
 constexpr bool bDefaultAllowExperimental = true;
 
+// The framework (vk) modules linked into this program, whose Verse packages are only part of the
+// test environment with --framework. VerseTestScriptCmd.Build.cs owns the list.
+constexpr const char* FrameworkModules[] = {VERSE_TEST_FRAMEWORK_MODULES};
+
 template <typename... ArgsType> void AlwaysLog(uLang::ELogVerbosity Verbosity, ArgsType&&... Args)
 {
     ULANG_LOGF(Verbosity, uLang::ForwardArg<ArgsType>(Args)...);
@@ -319,7 +324,6 @@ template <typename... ArgsType> void TraceLog(ArgsType&&... Args)
     }
 }
 
-#ifdef VK_FRAMEWORK
 struct FTestPrintHandler : IVersePrintHandler
 {
     void Print(verse::string const& Message, TOptional<double> const&, TOptional<verse::color> const&) override
@@ -336,7 +340,6 @@ struct FTestPrintHandler : IVersePrintHandler
     }
 };
 static FTestPrintHandler GTestPrintHandler;
-#endif
 
 } // namespace
 
@@ -351,6 +354,11 @@ FSolIdeConfig GetDefaultIdeConfig(ESolIdeFlags AdditionalFlags = ESolIdeFlags::N
 }
 
 namespace uLang {
+AUTORTFM_DISABLE ::TOptional<TSharedRef<ISolIdeSourceProject>>
+CreateSourceProject(const TCHAR* ProjectName,
+                    ISolarisModule::EBuildMode BuildMode,
+                    const FVerseProjectContainer* AdditionalPackages = nullptr);
+
 // Filter to convert the Verse dialect of VerseTestScriptCmd to Verse that can be compiled
 class AUTORTFM_DISABLE CTestScriptVstFilter : public IPostVstFilter
 {
@@ -3083,11 +3091,8 @@ AUTORTFM_DISABLE bool CompileAssertProject(FVerseProjectContainer& ProjectContai
     };
 
     TSharedRef<ISolarisIde> SolarisIde = SolarisModule.MakeDevEnvironment(GetDefaultIdeConfig(Feature));
-    TSharedRef<ISolIdeSourceProject> NewSourceProject = *ISolarisModule::Get().CreateProjectSource(
-        ProjectName,
-        ISolarisModule::EBuildMode::Incremental,
-        MakeIdeDiagnostics([](const FSolDiagnostic& Diagnostic) { uLang::ReportSolDiagnostic(Diagnostic); }),
-        &ProjectContainer);
+    TSharedRef<ISolIdeSourceProject> NewSourceProject =
+        *CreateSourceProject(ProjectName, ISolarisModule::EBuildMode::Incremental, &ProjectContainer);
     SolarisIde->SetSourceProject(NewSourceProject);
     FSolIdeBuildSettings Settings;
     Settings.bQualifyIdentifiers = GState.bQualifyIdentifiers;
@@ -3309,11 +3314,8 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
 
     ::TMap<FName, ISolarisModule::EPackageIncrementalOutcome> IncrementalizeOutcomes;
 
-    TSharedRef<ISolIdeSourceProject> SourceProject = *SolarisModule.CreateProjectSource(
-        TEXT("IncrementalCompilationProject"),
-        ISolarisModule::EBuildMode::Incremental,
-        MakeIdeDiagnostics([](const FSolDiagnostic& D) { uLang::ReportSolDiagnostic(D); }),
-        &ProjectContainer);
+    TSharedRef<ISolIdeSourceProject> SourceProject = *CreateSourceProject(
+        TEXT("IncrementalCompilationProject"), ISolarisModule::EBuildMode::Incremental, &ProjectContainer);
     Scope.Ide->SetSourceProject(SourceProject);
 
     // Record what this phase reports, so a test can assert that a skipped package still surfaces its warnings.
@@ -6156,11 +6158,10 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 {
                     TSharedRef<ISolarisIde> SolarisIde =
                         SolarisModule.MakeDevEnvironment(GetDefaultIdeConfig(ESolIdeFlags::WithAssetUsage));
-                    TSharedRef<ISolIdeSourceProject> NewSourceProject = *SolarisModule.CreateProjectSource(
-                        TEXT("AssertFingerprintDeterminismProject"),
-                        ISolarisModule::EBuildMode::Incremental,
-                        MakeIdeDiagnostics([](const FSolDiagnostic& D) { uLang::ReportSolDiagnostic(D); }),
-                        &ProjectContainer);
+                    TSharedRef<ISolIdeSourceProject> NewSourceProject =
+                        *CreateSourceProject(TEXT("AssertFingerprintDeterminismProject"),
+                                             ISolarisModule::EBuildMode::Incremental,
+                                             &ProjectContainer);
                     SolarisIde->SetSourceProject(NewSourceProject);
 
                     FSolIdeBuildSettings Settings;
@@ -7006,6 +7007,62 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
     return true;
 }
 
+// Creates the source project for a test run, adjusted to the configuration of the current run;
+// returns null if project creation fails. Currently the adjustment is: without --framework, the
+// framework (vk) packages are stripped so the base suite compiles against the same package set as
+// before the VerseFrameworkTestScriptCmd merge. The modules stay linked (their VNI bindings are
+// inert), but their Verse sources would otherwise be recompiled by BuildAll in every test process
+// and per-file dev environment. Dependency edges onto the removed packages are stripped too: the
+// harness's own VNI package lists them as dependencies because they are link-time module
+// dependencies, not because any base Verse code uses them.
+AUTORTFM_DISABLE ::TOptional<TSharedRef<ISolIdeSourceProject>> CreateSourceProject(
+    const TCHAR* ProjectName, ISolarisModule::EBuildMode BuildMode, const FVerseProjectContainer* AdditionalPackages)
+{
+    ::TOptional<TSharedRef<ISolIdeSourceProject>> MaybeSourceProject = ISolarisModule::Get().CreateProjectSource(
+        ProjectName,
+        BuildMode,
+        MakeIdeDiagnostics([](const FSolDiagnostic& Diagnostic) { uLang::ReportSolDiagnostic(Diagnostic); }),
+        AdditionalPackages);
+    if (!MaybeSourceProject || GState.bIncludeFramework)
+    {
+        return MaybeSourceProject;
+    }
+    const uLang::TSRef<uLang::CSourceProject>& SourceProject = (*MaybeSourceProject)->GetProject();
+
+    // Package names are "MountPointName/CppModuleName"; match on the trailing module component.
+    const auto IsFrameworkPackageName = [](const uLang::CUTF8StringView& Name) {
+        for (const char* Module : FrameworkModules)
+        {
+            const uLang::CUTF8String Suffix("/%s", Module);
+            if (Name.EndsWith(Suffix.ToStringView()))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    SourceProject->_Packages.RemoveAll([&](const uLang::CSourceProject::SPackage& Package) {
+        return Package._Package && IsFrameworkPackageName(Package._Package->GetName().ToStringView());
+    });
+    for (uLang::CSourceProject::SPackage& Package : SourceProject->_Packages)
+    {
+        if (!Package._Package)
+        {
+            continue;
+        }
+        uLang::TArray<uLang::CUTF8String> Dependencies = Package._Package->GetSettings()._DependencyPackages;
+        const int32_t NumRemoved = Dependencies.RemoveAll(
+            [&](const uLang::CUTF8String& Dependency) { return IsFrameworkPackageName(Dependency.ToStringView()); });
+        if (NumRemoved > 0)
+        {
+            Package._Package->SetDependencyPackages(Move(Dependencies));
+        }
+    }
+
+    return MaybeSourceProject;
+}
+
 AUTORTFM_DISABLE uLang::TSRef<uLang::CSourceProject>
 CreateAmalgamatedDigestPackages(const uLang::TSRef<uLang::CSourceProject>& SourceProject)
 {
@@ -7021,13 +7078,13 @@ CreateAmalgamatedDigestPackages(const uLang::TSRef<uLang::CSourceProject>& Sourc
         uLang::CUTF8String DigestBaseName;
     };
     // NOTE: (yiliang.siew) These VRIs are hardcoded and based off the available current public APIs.
-    static const VRIToAmalgamate VRIsToAmalgamate[] = {
-        {"/Verse.org", "Verse"},
-#ifdef VK_FRAMEWORK
-        {"/UnrealEngine.com", "UnrealEngine"},
-#endif
-    };
-    static const int32_t VRIsToAmalgamateNum = sizeof(VRIsToAmalgamate) / sizeof(VRIsToAmalgamate[0]);
+    uLang::TArray<VRIToAmalgamate> VRIsToAmalgamate;
+    VRIsToAmalgamate.Add({"/Verse.org", "Verse"});
+    if (GState.bIncludeFramework)
+    {
+        VRIsToAmalgamate.Add({"/UnrealEngine.com", "UnrealEngine"});
+    }
+    const int32_t VRIsToAmalgamateNum = VRIsToAmalgamate.Num();
     uLang::TArray<uLang::TSRef<uLang::CSourcePackage>> PackagesAmalgamated;
     PackagesAmalgamated.Reserve(VRIsToAmalgamateNum);
     uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> ObsoletePackageNames;
@@ -7688,23 +7745,24 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
         // Loading the Solaris module initializes the uLang system params for UE integration.
         ISolarisModule& SolarisModule = ISolarisModule::Get();
 
-#ifdef VK_FRAMEWORK
-        IVersePrintModule::Get().RegisterPrintHandler(&GTestPrintHandler);
-#endif
-
-        // This is a bit of a hack, but necessary to register the attribute handlers in
-#ifdef VK_FRAMEWORK
-        FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VerseSimulationMetadata")));
-        FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("EpicGamesEngineRestricted")));
-        FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VerseJSON")));
-        FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VersePersonaMetadata")));
-#endif
-
         uLang::CUTF8String WorkingDirectory(StringCast<char>(FPlatformMisc::LaunchDir()).Get());
 
         uLang::CommandLine::Init(argc, argv);
 
         const uLang::SCommandLine& CmdLine = uLang::CommandLine::Get();
+
+        GState.bIncludeFramework = CmdLine._Switches.Contains("-framework");
+        if (GState.bIncludeFramework)
+        {
+            IVersePrintModule::Get().RegisterPrintHandler(&GTestPrintHandler);
+
+            // Nothing in this program requests the framework modules, so they must be started explicitly:
+            // several register their attribute handlers from StartupModule.
+            for (const char* Module : FrameworkModules)
+            {
+                FModuleManager::LoadModuleChecked<IModuleInterface>(FName(Module));
+            }
+        }
 
 #if WITH_VERSE_VM
         Verse::CVarEnableVerseUnions->Set(true, ECVF_SetByCommandline);
@@ -8189,6 +8247,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 #endif
                       " [--trace-tests]"
                       " [--autortfm-runtime=(disabled|failure|everywhere)]"
+                      " [--framework]"
                       " [--amalgamate-digests]"
 
                       " [--qualify-identifiers]"
@@ -8218,6 +8277,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                       "bytecode being generated is possibly malformed.\n\n"
                       "--print-disassembly: Same as `test-disassembly`, but also outputs the disassembly information "
                       "to `stdout`. Implies `--test-disassembly`. WARNING: This can result in really long output!\n\n"
+                      "--framework : Makes the framework packages visible to the tests.\n\n"
                       "--amalgamate-digests : Enables amalgamation of digests generated and tries to compile it, along "
                       "with writing the output to `stdout`. Implies `--incremental`.\n\n"
                       "--test-fingerprints : Drives `incremental_compilation` and "
@@ -8319,12 +8379,10 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                 if (SourceFilePaths.IsFilled())
                 {
                     // Generate the source project
-                    GState.MaybeSourceProject = ISolarisModule::Get().CreateProjectSource(
-                        TEXT("VerseTestScriptCmd"),
-                        bUseIncrementalCompilation ? ISolarisModule::EBuildMode::Incremental
-                                                   : ISolarisModule::EBuildMode::All,
-                        MakeIdeDiagnostics(
-                            [](const FSolDiagnostic& Diagnostic) { uLang::ReportSolDiagnostic(Diagnostic); }));
+                    GState.MaybeSourceProject =
+                        uLang::CreateSourceProject(TEXT("VerseTestScriptCmd"),
+                                                   bUseIncrementalCompilation ? ISolarisModule::EBuildMode::Incremental
+                                                                              : ISolarisModule::EBuildMode::All);
 
                     if (GState.MaybeSourceProject)
                     {
