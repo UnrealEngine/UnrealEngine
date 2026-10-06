@@ -51,14 +51,6 @@ FD3D12ResidencySet* FD3D12CommandList::FinalizeResidencySet()
 		return ResidencySet;
 	}
 
-	{
-		for (const FD3D12Resource* Resource : State.DeferredResidencyUpdateSet)
-		{
-			AddToResidencySet(Resource->GetResidencyHandles());
-		}
-		return ResidencySet;
-	}
-
 	// Add the DeferredResidencyUpdateSet handles to the residency set now that they are known.
 	// The residency set should be closed at this point, so we have to insert them through a custom function.
 	// Note: DeferredResidencyUpdateSet resources each have their own heap, so we don't need to deduplicate their residency handles.
