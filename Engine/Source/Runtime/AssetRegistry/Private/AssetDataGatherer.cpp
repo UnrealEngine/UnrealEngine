@@ -4065,6 +4065,7 @@ public:
 	TArray<FCachePayload> Consume()
 	{
 		check(bInitialized);
+		FScopeLock ConsumeScope(&ConsumeLock);
 		if (bConsumedGatherCache)
 		{
 			return {};
@@ -4078,6 +4079,7 @@ public:
 	TUniquePtr<FAssetDataDiscovery> ConsumeDiscovery()
 	{
 		check(bInitialized);
+		FScopeLock ConsumeScope(&ConsumeLock);
 		if (bConsumedDiscoveryCache)
 		{
 			return nullptr;
@@ -4115,7 +4117,35 @@ private:
 				PreloadReady = Async(EAsyncExecution::TaskGraph, [this, CachePaths=MoveTemp(CachePaths)]() { LoadAsync(CachePaths); });
 			}
 		}
+		if (Discovery || PreloadReady.IsValid())
+		{
+			FCoreDelegates::OnPreExit.AddRaw(this, &FPreloader::ReleaseUnconsumed);
+		}
 		bInitialized = true;
+	}
+
+	// A host that never runs a full asset search never consumes the preload. Release it while the task
+	// graph and the event pool behind PreloadReady still exist; the destructor runs after main, too late.
+	// Runs on the game thread while the gatherer thread may be consuming, so it takes the same lock.
+	void ReleaseUnconsumed()
+	{
+		FCoreDelegates::OnPreExit.RemoveAll(this);
+
+		FScopeLock ConsumeScope(&ConsumeLock);
+		// Only the future goes: a search may have started without reaching Consume yet, and it needs the payloads.
+		// Handing it an empty result would read as "no cache" and its next save would replace the whole on-disk
+		// cache with a partial one. A later Consume's Wait on the reset future returns at once.
+		if (PreloadReady.IsValid())
+		{
+			PreloadReady.Wait();
+			PreloadReady.Reset();
+		}
+		// A late ConsumeDiscovery getting nothing just makes the gatherer create its own discovery
+		if (!bConsumedDiscoveryCache)
+		{
+			bConsumedDiscoveryCache = true;
+			Discovery.Reset();
+		}
 	}
 
 	void LoadAsync(const TArray<FString>& Paths)
@@ -4128,6 +4158,7 @@ private:
 	TFuture<void> PreloadReady;
 	TArray<FCachePayload> GatherCachePayloads;
 	TUniquePtr<UE::AssetDataGather::Private::FAssetDataDiscovery> Discovery;
+	FCriticalSection ConsumeLock;
 	bool bInitialized = false;
 	bool bConsumedGatherCache = false;
 	bool bConsumedDiscoveryCache = false;
