@@ -515,7 +515,10 @@ struct FEntryPointCodeGen
 		Printer << TEXTVIEW("return ") << LowerValue(Arg) << EndOfStatement;
 	}
 
-	ENoOp LowerBlock(const MIR::FBlock& Block)
+	// Lowers each instruction in the block to HLSL, declaring a local for each result that needs one.
+	// If DirectAssignmentInstruction is set, its result is assigned to the existing local TargetLocal
+	// (e.g. a branch arm writing straight into the branch's phi local) instead of declaring a new one.
+	ENoOp LowerBlock(const MIR::FBlock& Block, const MIR::FInstruction* DirectAssignmentInstruction = nullptr, int32 TargetLocal = INDEX_NONE)
 	{
 		int32 OldNumLocals = NumLocals;
 		ON_SCOPE_EXIT
@@ -560,9 +563,15 @@ struct FEntryPointCodeGen
 				bLastInstructionWasSetMaterialOutput = false;
 			}
 
-			// Declare a local to hold this instruction's result, e.g. "float _4 = <expression>;"
-			// Not all instructions need a local (e.g. Call, SetMaterialOutput, void-typed ones are excluded — see InstructionNeedsLocal).
-			if (InstructionNeedsLocal(Instr) && !InstrToLocalIndex.Find(Instr))
+			if (Instr == DirectAssignmentInstruction)
+			{
+				InstrToLocalIndex.Add(Instr, TargetLocal);
+				if (!InstructionUsesPhiValue(Instr))
+				{
+					Printer << TEXTVIEW("_") << TargetLocal << TEXTVIEW(" = ");
+				}
+			}
+			else if (InstructionNeedsLocal(Instr) && !InstrToLocalIndex.Find(Instr))
 			{
 				// Allocate a new local index for this instruction
 				uint32 LocalIndex = NumLocals++;
@@ -1731,20 +1740,26 @@ struct FEntryPointCodeGen
 		const int32 Local = InstrToLocalIndex[Branch];
 
 		// Lowers a branch arm's block.
-		auto LowerBranchArm = [this, Local](MIR::FBlock& Block, const MIR::FValue* Arg)
+		auto LowerBranchArm = [this, Branch, Local](MIR::FBlock& Block, const MIR::FValue* Arg)
 		{
-			// If the arg is a composite inside the block, have it write directly to the branch's phi local instead of declaring an intermediate.
+			const MIR::FInstruction* ArgInstruction = MIR::AsInstruction(Arg);
 			const MIR::FComposite* ArgComposite = Arg->As<MIR::FComposite>();
-			bool bAggregateComposite = ArgComposite && Arg->Type.AsAggregate();
-			bool bOptimized = bAggregateComposite && ArgComposite->Linkage[CurrentEntryPointIndex].Block == &Block;
-			if (bOptimized)
-			{
-				InstrToLocalIndex.Add(ArgComposite, Local);
-			}
+			const bool bAggregateComposite = ArgComposite && Arg->Type.AsAggregate();
 
-			Printer << LowerBlock(Block);
+			// Keep precision-changing and shared results in their own locals.
+			const bool bSamePrecision = !Arg->Type.IsPrimitive() || Arg->HasFlags(MIR::EValueFlags::Analysis_Half) == Branch->HasFlags(MIR::EValueFlags::Analysis_Half);
+			const bool bDirectAssignment = ArgInstruction
+				&& (Arg->Type.IsPrimitive() || bAggregateComposite)
+				&& ArgInstruction->GetBlock(CurrentEntryPointIndex) == &Block
+				&& ArgInstruction->GetNumUsers(CurrentEntryPointIndex) == 1
+				&& InstructionNeedsLocal(ArgInstruction)
+				&& !InstructionShouldBeInlined(ArgInstruction)
+				&& !Arg->HasFlags(MIR::EValueFlags::Preshader)
+				&& bSamePrecision;
 
-			if (!bOptimized)
+			Printer << LowerBlock(Block, bDirectAssignment ? ArgInstruction : nullptr, Local);
+
+			if (!bDirectAssignment)
 			{
 				if (bAggregateComposite)
 				{
