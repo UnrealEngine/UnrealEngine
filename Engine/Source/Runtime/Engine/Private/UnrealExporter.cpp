@@ -330,7 +330,7 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 			{
 				UE_LOGF(LogExporter, Warning, "Failed to create file output device... defaulting to string buffer");
 			}
-			TextBuffer = MakeShareable(new FArray64OutputDevice());
+			TextBuffer = MakeShared<UE::FArray64OutputDevice>();
 		}
 		const FExportObjectInnerContext Context(Task->IgnoreObjectList);
 		ExportToOutputDevice(&Context, Task->Object, Exporter, *TextBuffer, *Extension, 0, PPF_ExportsNotFullyQualified, Task->bSelected);
@@ -341,7 +341,7 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 		}
 		else
 		{
-			FArray64OutputDevice& Array64Buffer = *((FArray64OutputDevice*)TextBuffer.Get());
+			UE::FArray64OutputDevice& Array64Buffer = *((UE::FArray64OutputDevice*)TextBuffer.Get());
 			FString StringBuffer = Array64Buffer.MoveToStringIfPossible();
 			if ( StringBuffer.IsEmpty() )
 			{	
@@ -1411,7 +1411,7 @@ FString DumpObjectToString(UObject* Object)
 {
 	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
 
-	FArray64OutputDevice Archive;
+	UE::FArray64OutputDevice Archive;
 	const FExportObjectInnerContext Context;
 	UExporter::ExportToOutputDevice(&Context, Object, NULL, Archive, TEXT("copy"), 0, PPF_Copy | PPF_DebugDump, false);
 

@@ -206,7 +206,7 @@ bool UDiffAssetsCommandlet::LoadFile(const FString& Filename, TArray<UObject *>&
 bool UDiffAssetsCommandlet::ExportFile(const FString& Filename, const TArray<UObject *>& LoadedObjects)
 {
 	FString Extension = TEXT("t3d");
-	FArray64OutputDevice Buffer;
+	UE::FArray64OutputDevice Buffer;
 	const FExportObjectInnerContext Context;
 	for (int32 Index = 0; Index < LoadedObjects.Num(); Index++)
 	{

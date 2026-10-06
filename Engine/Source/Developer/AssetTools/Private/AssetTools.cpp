@@ -3606,7 +3606,7 @@ FString UAssetToolsImpl::DumpAssetToTempFile(UObject* Asset) const
 	// Clear the mark state for saving.
 	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
 
-	FArray64OutputDevice Archive;
+	UE::FArray64OutputDevice Archive;
 	const FExportObjectInnerContext Context;
 
 	// Export asset to archive

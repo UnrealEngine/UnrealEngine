@@ -429,7 +429,7 @@ void UUnrealEdEngine::CopyActors(const TArray<AActor*>& InActorsToCopy, UWorld* 
 	OnFilterCopiedActors().Broadcast(ActorsToCopy);
 
 	// Export the actors.
-	FArray64OutputDevice Ar;
+	UE::FArray64OutputDevice Ar;
 	const FSelectedActorExportObjectInnerContext Context(ActorsToCopy);
 	const bool bExportSucceeded = UExporter::ExportToOutputDevice(&Context, InWorld, NULL, Ar, TEXT("copy"), 0, PPF_DeepCompareInstances | PPF_ExportsNotFullyQualified);
 

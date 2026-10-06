@@ -465,7 +465,7 @@ void FEdGraphUtilities::ExportNodesToText(TSet<UObject*> NodesToExport, /*out*/ 
 	// Clear the mark state for saving.
 	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
 
-	FArray64OutputDevice Archive;
+	UE::FArray64OutputDevice Archive;
 	const FExportObjectInnerContext Context;
 
 	// Export each of the selected nodes
