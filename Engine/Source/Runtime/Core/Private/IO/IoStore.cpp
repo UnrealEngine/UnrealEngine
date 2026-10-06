@@ -4,6 +4,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "Algo/IsSorted.h"
+#include "Algo/Sort.h"
 #include "Async/MappedFileHandle.h"
 #include "Containers/Map.h"
 #include "Features/IModularFeatures.h"
@@ -13,6 +14,7 @@
 #include "Misc/AESCTR.h"
 #include "Misc/Compression.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -1944,3 +1946,152 @@ void FIoStoreReader::GetFilenamesByBlockIndex(const TArray<int32>& InBlockIndexL
 			return true;
 		});
 }
+
+namespace UE::IoStore
+{
+
+TIoStatusOr<FHashContainerChunksResult> HashIoContainerChunks(const TCHAR* UTocPath)
+{
+	struct FChunkEntryInfo
+	{
+		int32	ChunkIndex = INDEX_NONE;
+		int32	PartitionIndex = 0;
+		uint64	Offset = 0;
+		uint64	Size = 0;
+		FIoHash	Hash = FIoHash::Zero;
+	};
+
+	struct FPartition
+	{
+		TUniquePtr<IFileHandle>	FileHandle;
+		FString					Path;
+	};
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(HashIoContainerChunks);
+
+	FIoStoreTocResource Toc;
+	if (FIoStatus Status = FIoStoreTocResource::Read(UTocPath, EIoStoreTocReadOptions::Default, Toc); !Status.IsOk())
+	{
+		return Status;
+	}
+
+	const uint64 CompressionBlockSize	= Toc.Header.CompressionBlockSize;
+	const uint64 PartitionSize			= Toc.Header.PartitionSize;
+	if (CompressionBlockSize == 0 || PartitionSize == 0)
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+			<< TEXT("Invalid compression block size or partition size in '") << UTocPath << TEXT("'");
+	}
+
+	TArray<FChunkEntryInfo> Entries;
+	Entries.Reserve(Toc.ChunkIds.Num());
+	for (int32 ChunkIndex = 0; ChunkIndex < Toc.ChunkIds.Num(); ++ChunkIndex)
+	{
+		const FIoOffsetAndLength& OffsetLength	= Toc.ChunkOffsetLengths[ChunkIndex];
+		const uint64 Offset						= OffsetLength.GetOffset();
+		const uint64 Size						= OffsetLength.GetLength();
+
+		const uint64 FirstBlockIndex			= Offset / CompressionBlockSize;
+		const uint64 EndBlockIndex				= Align(Offset + Size, CompressionBlockSize) / CompressionBlockSize;
+
+		if (EndBlockIndex > uint64(Toc.CompressionBlocks.Num()))
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+				<< TEXT("Invalid compression block range for chunk '") << LexToString(Toc.ChunkIds[ChunkIndex])
+				<< TEXT("' in '") << UTocPath << TEXT("'");
+		}
+
+		FChunkEntryInfo& Entry = Entries.AddDefaulted_GetRef();
+		Entry.ChunkIndex = ChunkIndex;
+		if (FirstBlockIndex < EndBlockIndex)
+		{
+			const uint64 FirstBlockOffset	= Toc.CompressionBlocks[int32(FirstBlockIndex)].GetOffset();
+			Entry.PartitionIndex			= int32(FirstBlockOffset / PartitionSize);
+			Entry.Offset					= FirstBlockOffset % PartitionSize;
+
+			for (int32 BlockIndex = int32(FirstBlockIndex); BlockIndex < int32(EndBlockIndex); ++BlockIndex)
+			{
+				const FIoStoreTocCompressedBlockEntry& Block = Toc.CompressionBlocks[BlockIndex];
+				const uint64 BlockOffset = Block.GetOffset();
+				if (BlockOffset != FirstBlockOffset + Entry.Size || int32(BlockOffset / PartitionSize) != Entry.PartitionIndex)
+				{
+					return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+						<< TEXT("Non-contiguous compression blocks for chunk '") << LexToString(Toc.ChunkIds[ChunkIndex])
+						<< TEXT("' in '") << UTocPath << TEXT("'");
+				}
+				Entry.Size += Align(Block.GetCompressedSize(), FAES::AESBlockSize);
+			}
+		}
+	}
+
+	Algo::Sort(Entries, [](const FChunkEntryInfo& Lhs, const FChunkEntryInfo& Rhs)
+	{
+		return Lhs.PartitionIndex != Rhs.PartitionIndex ? Lhs.PartitionIndex < Rhs.PartitionIndex : Lhs.Offset < Rhs.Offset;
+	});
+
+	const FStringView	ContainerPath = FPathViews::GetBaseFilenameWithPath(UTocPath);
+	IPlatformFile&		Ipf = FPlatformFileManager::Get().GetPlatformFile();
+	TArray<FPartition>	Partitions;
+
+	Partitions.Reserve(Toc.Header.PartitionCount);
+	for (uint32 PartitionIndex = 0; PartitionIndex < Toc.Header.PartitionCount; ++PartitionIndex)
+	{
+		TStringBuilder<256> PartitionPath;
+		PartitionPath << ContainerPath;
+		if (PartitionIndex > 0)
+		{
+			PartitionPath << TEXT("_s") << PartitionIndex;
+		}
+		PartitionPath << TEXT(".ucas");
+
+		FFileOpenResult OpenResult = Ipf.OpenRead(*PartitionPath, IPlatformFile::EOpenReadFlags::None);
+		if (OpenResult.HasError())
+		{
+			return FIoStatusBuilder(EIoErrorCode::FileOpenFailed)
+				<< TEXT("Failed to open '") << *PartitionPath << TEXT("' reason: ")
+				<< OpenResult.GetError().GetMessage();
+		}
+		FPartition& Partition	= Partitions.AddDefaulted_GetRef();
+		Partition.FileHandle	= OpenResult.StealValue();
+		Partition.Path			= PartitionPath.ToView();
+	}
+
+	TArray64<uint8> ReadBuffer;
+	for (FChunkEntryInfo& Entry : Entries)
+	{
+		if (Entry.Size == 0)
+		{
+			continue;
+		}
+
+		if (!Partitions.IsValidIndex(Entry.PartitionIndex))
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+				<< TEXT("Invalid partition index for chunk '") << LexToString(Toc.ChunkIds[Entry.ChunkIndex])
+				<< TEXT("' in '") << UTocPath << TEXT("'");
+		}
+
+		ReadBuffer.SetNumUninitialized(int64(Entry.Size), EAllowShrinking::No);
+
+		const FPartition& Partition = Partitions[Entry.PartitionIndex];
+		if (!Partition.FileHandle->Seek(int64(Entry.Offset)) || !Partition.FileHandle->Read(ReadBuffer.GetData(), int64(Entry.Size)))
+		{
+			return FIoStatusBuilder(EIoErrorCode::ReadError)
+				<< WriteToString<128>(TEXT("Failed to read "), Entry.Size, TEXT(" bytes at offset "), Entry.Offset)
+				<< TEXT(" from '") << Partition.Path << TEXT("'");
+		}
+
+		Entry.Hash = FIoHash::HashBuffer(ReadBuffer.GetData(), Entry.Size);
+	}
+
+	FHashContainerChunksResult Result;
+	Result.HashByChunkId.Reserve(Entries.Num());
+	for (const FChunkEntryInfo& Entry : Entries)
+	{
+		Result.HashByChunkId.Add(Toc.ChunkIds[Entry.ChunkIndex], Entry.Hash);
+	}
+
+	return Result;
+}
+
+} // namespace UE::IoStore

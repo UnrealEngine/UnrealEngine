@@ -394,3 +394,21 @@ public:
 	// .utoc file (not the ucas or undecorated). 
 	CORE_API static TIoStatusOr<TUniquePtr<IIoStoreTocReader>> ReadFromDisk(const TCHAR* TocFilePath, const TMap<FGuid, FAES::FAESKey>& DecryptionKeys);
 };
+
+namespace UE::IoStore
+{
+
+/** Holds the result of hashing the chunk(s) in a container. */
+struct FHashContainerChunksResult
+{
+	/** Hash of the encoded (compressed and encrypted) chunk, by chunk ID. */
+	TMap<FIoChunkId, FIoHash> HashByChunkId;
+};
+
+/**
+ * Hash the encoded chunk(s) in a container, i.e. the chunk(s) as they are stored in the .ucas.
+ * @param	UTocPath	Path to the container TOC (.utoc).
+ */
+[[nodiscard]] CORE_API TIoStatusOr<FHashContainerChunksResult> HashIoContainerChunks(const TCHAR* UTocPath);
+
+} // namespace UE::IoStore
