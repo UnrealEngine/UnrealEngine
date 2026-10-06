@@ -9,8 +9,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Net.NetworkInformation;
 using UnrealBuildTool;
 using static Gauntlet.RpcExecutor;
@@ -80,9 +78,7 @@ namespace Gauntlet
 			HttpRequestMessage ListRpcRequest = new HttpRequestMessage(HttpMethod.Get, StatusUrl);
 			try
 			{
-				TimeSpan ListRpcsTimeout = TimeSpan.FromMilliseconds(Globals.Params.ParseValue("ListRpcsTimeoutInMilliseconds", 15 * 1000));
-				using (CancellationTokenSource ListRpcsCts = Globals.Params.ParseParam("NoRPCHttpTimeout") ? new() : new(ListRpcsTimeout))
-				using (HttpResponseMessage RpcResponse = RpcExecutor.ExecutorClient.Send(ListRpcRequest, ListRpcsCts.Token))
+				using (HttpResponseMessage RpcResponse = RpcExecutor.ExecutorClient.Send(ListRpcRequest))
 				{
 					string ResponseString = "";
 					using (StreamReader ResponseReader = new StreamReader(RpcResponse.Content.ReadAsStream()))
@@ -118,42 +114,6 @@ namespace Gauntlet
 				return false;
 			}
 			return AvailableRPCs.Count > 0;
-		}
-
-		private int RpcRefreshInFlight = 0;
-		private volatile bool RpcRefreshRequested = false;
-
-		/// <summary>
-		/// Schedules a /listrpcs pull on a background thread and returns immediately. Concurrent calls
-		/// for the same target coalesce to at most one in-flight pull plus one pending retry.
-		/// </summary>
-		public void QueueAvailableRpcsRefresh()
-		{
-			RpcRefreshRequested = true;
-			if (Interlocked.CompareExchange(ref RpcRefreshInFlight, 1, 0) != 0)
-			{
-				return;
-			}
-
-			Task.Run(() =>
-			{
-				try
-				{
-					while (RpcRefreshRequested)
-					{
-						RpcRefreshRequested = false;
-						HasSentMessage = UpdateAvailableRpcs();
-					}
-				}
-				finally
-				{
-					Interlocked.Exchange(ref RpcRefreshInFlight, 0);
-					if (RpcRefreshRequested)
-					{
-						QueueAvailableRpcsRefresh();
-					}
-				}
-			});
 		}
 
 		// Logging Helper extensions that prepends the TargetName to the log message to help identify which process it came from
@@ -368,7 +328,7 @@ namespace Gauntlet
 			RpcTarget InTarget = GetTarget(InMessage.SenderId);
 			if (InTarget != null)
 			{
-				InTarget.QueueAvailableRpcsRefresh();
+				InTarget.HasSentMessage = InTarget.UpdateAvailableRpcs();
 			}
 		}
 
