@@ -13,6 +13,17 @@
 
 class UObject;
 
+/*
+ * Enables the Ness save/load helpers and the Ness pass of the prefab tests.
+ * NOTE: For now, before enabling this you have to add the following Ness dependencies:
+ * NessEngine in:
+ * Engine/Plugins/EntityFrameworkTests/EntityFrameworkTests.uplugin
+ * and NessUObject in:
+ * Engine/Plugins/EntityFrameworkTests/Source/EntityTestSuite/EntityTestSuite.Build.cs
+ * Running the Ness tests requires the '-ness' command line argument.
+ */
+#define ENTITY_SERIALIZATION_TEST_ENABLE_NESS 0
+
 #if WITH_AUTOMATION_WORKER && WITH_EDITOR
 
 struct FEntitySerializationTestHelpers
@@ -29,6 +40,11 @@ struct FEntitySerializationTestHelpers
 
 	static FString SaveObjectWithNormalDuplication(UObject& ObjectToSave);
 	static UObject* LoadObjectFromNormalDuplication(const FString& Filename, const FString& NewObjectName);
+
+#if ENTITY_SERIALIZATION_TEST_ENABLE_NESS
+	static FString SaveObjectToNessPackage(UObject& ObjectToSave);
+	static UObject* LoadObjectFromNessPackage(const FString& Filename, const FString& NewObjectName);
+#endif
 };
 
 #endif // WITH_AUTOMATION_WORKER && WITH_EDITOR

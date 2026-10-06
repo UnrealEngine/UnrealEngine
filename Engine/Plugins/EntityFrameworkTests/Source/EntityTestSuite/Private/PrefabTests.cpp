@@ -11,12 +11,12 @@
 #if WITH_AUTOMATION_WORKER && WITH_EDITOR
 
 // Single shared bitmask CVar for all prefab test suites.
-// Bit 0 = Package, Bit 1 = Cut&Paste, Bit 2 = PIEDuplicate, Bit 3 = DuplicateAndSave.
+// Bit 0 = Package, Bit 1 = Cut&Paste, Bit 2 = PIEDuplicate, Bit 3 = DuplicateAndSave, Bit 4 = Ness.
 static int32 GDisabledPrefabTestSerializationTests = 0;
 static FAutoConsoleVariableRef CVarDisabledPrefabTestSerializationMethods(
 	TEXT("EntityTest.PrefabTests.DisabledSerializationMethods"),
 	GDisabledPrefabTestSerializationTests,
-	TEXT("Bitmask of save/load iterations to skip in all prefab tests. Bit 0 = Package  Bit 1 = Cut&Paste  Bit 2 = PIEDuplicate  Bit 3 = DuplicateAndSave"),
+	TEXT("Bitmask of save/load iterations to skip in all prefab tests. Bit 0 = Package  Bit 1 = Cut&Paste  Bit 2 = PIEDuplicate  Bit 3 = DuplicateAndSave  Bit 4 = Ness"),
 	ECVF_Default
 );
 // Backward-compatible alias — setting this also controls all prefab tests.
@@ -127,6 +127,9 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 					"Cut&Paste",
 					"PIEDuplicate",
 					"DuplicateAndSave",
+#if ENTITY_SERIALIZATION_TEST_ENABLE_NESS
+					"Ness",
+#endif
 				}, [this, InnerTests](int32 Iteration)
 			{
 				if (GDisabledPrefabTestSerializationTests & (1 << Iteration))
@@ -160,6 +163,12 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 							SaveFunc = &FEntitySerializationTestHelpers::SaveObjectWithNormalDuplication;
 							LoadFunc = &FEntitySerializationTestHelpers::LoadObjectFromNormalDuplication;
 							break;
+#if ENTITY_SERIALIZATION_TEST_ENABLE_NESS
+						case 4:
+							SaveFunc = &FEntitySerializationTestHelpers::SaveObjectToNessPackage;
+							LoadFunc = &FEntitySerializationTestHelpers::LoadObjectFromNessPackage;
+							break;
+#endif
 					}
 				});
 

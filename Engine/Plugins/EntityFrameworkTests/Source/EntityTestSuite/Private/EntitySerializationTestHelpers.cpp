@@ -18,6 +18,10 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 
+#if ENTITY_SERIALIZATION_TEST_ENABLE_NESS
+#include "NessRoundtripTest.h"
+#endif
+
 #include <atomic>
 
 namespace EntitySerializationTestHelpers
@@ -53,59 +57,78 @@ namespace EntitySerializationTestHelpers
 		}
 		UObject* RootObject = nullptr;
 	};
+
+	struct FPackageToSave
+	{
+		UPackage* Package = nullptr;
+		UObject* Root = nullptr;
+		FString Filename;
+		FSavePackageArgs SaveArgs;
+	};
+
+	static FPackageToSave PreparePackageToSave(UObject& ObjectToSave)
+	{
+		FPackageToSave Out;
+
+		const FString PackageName = GetUniquePackageName(ObjectToSave.GetName());
+		Out.Package = CreatePackage(*PackageName);
+		checkf(Out.Package, TEXT("Expected the package to be created"));
+
+		// Duplicate directly into the target package instead of Rename, because verse::entity::Rename
+		// asserts that the entity must not be in a parent entity's owned-entity list — which is always
+		// true for live world entities (outer = LevelEntity) and for duplicates whose sub-entities
+		// were registered during PostDuplicate.
+		Out.Root = StaticDuplicateObject(&ObjectToSave, Out.Package, ObjectToSave.GetFName(), RF_AllFlags, nullptr, EDuplicateMode::Normal);
+
+		// Use RF_NoFlags so that the explicit Asset parameter (Root) is used as the save
+		// root, rather than scanning the package for RF_Public objects. verse::entity cannot have
+		// RF_Public (the constructor ensureMsgfs against it), so RF_Public here would harvest nothing.
+		Out.SaveArgs.TopLevelFlags = RF_NoFlags;
+		Out.SaveArgs.bWarnOfLongFilename = false;
+		Out.SaveArgs.bSlowTask = false;
+
+		// PackageName starts with '/' (e.g. "/Temp/EntitySerializationTest/Foo0").
+		// FPaths::Combine strips the leading slash correctly when combining with ProjectSavedDir().
+		Out.Filename = FPaths::Combine(FPaths::ProjectSavedDir(), PackageName.Mid(1)) + TEXT(".uasset");
+
+		// Ensure the output directory exists before saving.
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Out.Filename), true);
+
+		// The package name counter restarts with every run, so a previous run may have left a file at this path.
+		// A package whose loaded path points at an existing file counts as partially loaded and fails to save.
+		IFileManager::Get().Delete(*Out.Filename, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
+
+		return Out;
+	}
+
+	static UObject* RenameSingleRootObject(UPackage& LoadedPackage, const FString& NewObjectName)
+	{
+		TArray<UObject*> RootObjects;
+		GetObjectsWithOuter(&LoadedPackage, RootObjects, EGetObjectsFlags::None);
+		RootObjects.RemoveAllSwap([](UObject* Obj) { return !Obj; });
+
+		if (UObject* LoadedObject = RootObjects.Num() == 1 ? RootObjects[0] : nullptr)
+		{
+			LoadedObject->Rename(*NewObjectName, nullptr, REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+			return LoadedObject;
+		}
+		return nullptr;
+	}
 } // EntitySerializationTestHelpers
 
 TObjectPtr<UObject> FEntitySerializationTestHelpers::PIEDuplicatedObject;
 
 FString FEntitySerializationTestHelpers::SaveObjectToPackage(UObject& ObjectToSave)
 {
-	const FString PackageName = EntitySerializationTestHelpers::GetUniquePackageName(ObjectToSave.GetName());
-	UPackage* Package = CreatePackage(*PackageName);
-	checkf(Package, TEXT("Expected the package to be created"));
-
-	// Duplicate directly into the target package instead of Rename, because verse::entity::Rename
-	// asserts that the entity must not be in a parent entity's owned-entity list — which is always
-	// true for live world entities (outer = LevelEntity) and for duplicates whose sub-entities
-	// were registered during PostDuplicate.
-	UObject* DuplicatedObject = StaticDuplicateObject(&ObjectToSave, Package, ObjectToSave.GetFName(), RF_AllFlags, nullptr, EDuplicateMode::Normal);
-
-	FSavePackageArgs SaveArgs;
-	// Use RF_NoFlags so that the explicit Asset parameter (DuplicatedObject) is used as the save
-	// root, rather than scanning the package for RF_Public objects. verse::entity cannot have
-	// RF_Public (the constructor ensureMsgfs against it), so RF_Public here would harvest nothing.
-	SaveArgs.TopLevelFlags = RF_NoFlags;
-	SaveArgs.bWarnOfLongFilename = false;
-	SaveArgs.bSlowTask = false;
-
-	// PackageName starts with '/' (e.g. "/Temp/EntitySerializationTest/Foo0").
-	// FPaths::Combine strips the leading slash correctly when combining with ProjectSavedDir().
-	const FString PackageFilename = FPaths::Combine(FPaths::ProjectSavedDir(), PackageName.Mid(1)) + TEXT(".uasset");
-
-	// Ensure the output directory exists before saving.
-	IFileManager::Get().MakeDirectory(*FPaths::GetPath(PackageFilename), true);
-
-	const FSavePackageResultStruct Result = UPackage::Save(Package, DuplicatedObject, *PackageFilename, SaveArgs);
-	return Result.IsSuccessful() && IFileManager::Get().FileExists(*PackageFilename) ? PackageFilename : FString();
+	const EntitySerializationTestHelpers::FPackageToSave ToSave = EntitySerializationTestHelpers::PreparePackageToSave(ObjectToSave);
+	const FSavePackageResultStruct Result = UPackage::Save(ToSave.Package, ToSave.Root, *ToSave.Filename, ToSave.SaveArgs);
+	return Result.IsSuccessful() && IFileManager::Get().FileExists(*ToSave.Filename) ? ToSave.Filename : FString();
 }
 
 UObject* FEntitySerializationTestHelpers::LoadObjectFromPackage(const FString& Filename, const FString& NewObjectName)
 {
 	UPackage* LoadedPackage = LoadPackage(nullptr, *Filename, LOAD_Quiet);
-	if (!LoadedPackage)
-	{
-		return nullptr;
-	}
-
-	TArray<UObject*> RootObjects;
-	GetObjectsWithOuter(LoadedPackage, RootObjects, EGetObjectsFlags::None);
-	RootObjects.RemoveAllSwap([](UObject* Obj) { return !Obj; });
-
-	if (UObject* LoadedObject = RootObjects.Num() == 1 ? RootObjects[0] : nullptr)
-	{
-		LoadedObject->Rename(*NewObjectName, nullptr, REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
-		return LoadedObject;
-	}
-	return nullptr;
+	return LoadedPackage ? EntitySerializationTestHelpers::RenameSingleRootObject(*LoadedPackage, NewObjectName) : nullptr;
 }
 
 FString FEntitySerializationTestHelpers::SaveObjectToT3DString(UObject& ObjectToSave)
@@ -175,5 +198,28 @@ UObject* FEntitySerializationTestHelpers::LoadObjectFromNormalDuplication(const 
 {
 	return LoadObjectFromPackage(Filename, NewObjectName);
 }
+
+#if ENTITY_SERIALIZATION_TEST_ENABLE_NESS
+// Same as SaveObjectToPackage but saves through UE::Ness::SaveTestPackage
+FString FEntitySerializationTestHelpers::SaveObjectToNessPackage(UObject& ObjectToSave)
+{
+	const EntitySerializationTestHelpers::FPackageToSave ToSave = EntitySerializationTestHelpers::PreparePackageToSave(ObjectToSave);
+	const bool bIsSuccessful = UE::Ness::SaveTestPackage(ToSave.Package, ToSave.Root, ToSave.Filename, ToSave.SaveArgs);
+	return bIsSuccessful && IFileManager::Get().FileExists(*ToSave.Filename) ? ToSave.Filename : FString();
+}
+
+// Loads through UE::Ness::LoadTestPackage into a new package, like FCommonTestHelpers::LoadObjectFromNessPackage
+UObject* FEntitySerializationTestHelpers::LoadObjectFromNessPackage(const FString& Filename, const FString& NewObjectName)
+{
+	UPackage* ReloadedPackage = CreatePackage(*EntitySerializationTestHelpers::GetUniquePackageName(NewObjectName));
+	checkf(ReloadedPackage, TEXT("Expected the package to be created"));
+
+	if (UE::Ness::LoadTestPackage(ReloadedPackage, Filename, LOAD_Quiet) != ReloadedPackage)
+	{
+		return nullptr;
+	}
+	return EntitySerializationTestHelpers::RenameSingleRootObject(*ReloadedPackage, NewObjectName);
+}
+#endif // ENTITY_SERIALIZATION_TEST_ENABLE_NESS
 
 #endif // WITH_AUTOMATION_WORKER && WITH_EDITOR
