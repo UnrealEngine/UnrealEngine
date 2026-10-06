@@ -34,9 +34,17 @@ void FMovieSceneTimeController::Reset(const FQualifiedFrameTime& InStartTime)
 {
 	if (PlaybackStartTime.IsSet())
 	{
-		StopPlaying(InStartTime);
-		StartPlaying(InStartTime);
+		UE_LOGF(LogMovieScene, VeryVerbose, "TimeController Reset: frame %d, subframe %f. Frame rate: %f fps.", InStartTime.Time.FrameNumber.Value, InStartTime.Time.GetSubFrame(), InStartTime.Rate.AsDecimal());
+
+		PlaybackStartTime = InStartTime;
+		OnReset(InStartTime);
 	}
+}
+
+void FMovieSceneTimeController::OnReset(const FQualifiedFrameTime& InNewStartTime)
+{
+	OnStopPlaying(InNewStartTime);
+	OnStartPlaying(InNewStartTime);
 }
 
 void FMovieSceneTimeController::PlayerStatusChanged(EMovieScenePlayerStatus::Type InStatus, const FQualifiedFrameTime& InCurrentTime)

@@ -72,6 +72,12 @@ protected:
 	virtual void OnStopPlaying(const FQualifiedFrameTime& InStopTime){}
 	virtual FFrameTime OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate) = 0;
 
+	/**
+	 * Called by Reset() while playing. The default stops and restarts; override to move a running
+	 * clock to the new time instead, e.g. to seek audio rather than restart it.
+	 */
+	MOVIESCENE_API virtual void OnReset(const FQualifiedFrameTime& InNewStartTime);
+
 protected:
 
 	TOptional<FQualifiedFrameTime> GetPlaybackStartTime() const
