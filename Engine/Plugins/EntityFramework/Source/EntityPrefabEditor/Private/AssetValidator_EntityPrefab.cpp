@@ -8,6 +8,7 @@
 #include "EntityPrefab.h"
 #include "IAssetTools.h"
 #include "Logging/TokenizedMessage.h"
+#include "Misc/PackageName.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetValidator_EntityPrefab)
 
@@ -20,6 +21,12 @@ namespace AssetValidator_EntityPrefab
 		TEXT("Entity.ValidatePrefabAccess"),
 		bValidatePrefabAccess,
 		TEXT("Whether to validate access specifier of referenced entity prefabs"));
+
+	static bool bValidateStrayPackageObjects = true;
+	static FAutoConsoleVariableRef ValidateStrayPackageObjectsCVar(
+		TEXT("EntityPrefab.ValidateStrayPackageObjects"),
+		bValidateStrayPackageObjects,
+		TEXT("Whether to flag entity prefab packages containing other prefabs or generated classes other than their own"));
 
 	TSharedRef<UE::DataValidation::IFixer> CreateAccessFixer(FAssetData InAssetData, EAssetAccessSpecifier NewAccess)
 	{
@@ -108,6 +115,26 @@ EDataValidationResult UAssetValidator_EntityPrefab::ValidateLoadedAsset_Implemen
 						Error->AddToken(AssetValidator_EntityPrefab::CreateAccessFixer(MoveTemp(DepAsset), NewAccess)->CreateToken(FixMsg));
 					}
 				}
+			}
+		}
+	}
+
+	// The registry lists an embedded prefab as an asset of its own, so the validator runs on it as well as on the package's main prefab
+	if (AssetValidator_EntityPrefab::bValidateStrayPackageObjects)
+	{
+		if (!UEntityPrefab::IsPackageMainAsset(InAssetData.AssetName, InAssetData.PackageName))
+		{
+			AssetMessage(InAssetData, EMessageSeverity::Error, FText::Format(
+				LOCTEXT("EmbeddedPrefabError", "Prefab is embedded in the package of prefab '{0}', which can break cooking and loading of the project. To fix it, duplicate prefab '{0}', delete the original, then rename the duplicate back to the original name."),
+				FText::AsCultureInvariant(FPackageName::GetShortName(InAssetData.PackageName))));
+		}
+		else
+		{
+			for (const UObject* StrayObject : CastChecked<UEntityPrefab>(InAsset)->FindStrayPackageObjects())
+			{
+				AssetMessage(InAssetData, EMessageSeverity::Error, FText::Format(
+					LOCTEXT("StrayPackageObjectError", "Prefab package contains stray object '{0}' of class '{1}', which can break cooking and loading of the project. To fix it, duplicate this prefab, delete the original, then rename the duplicate back to the original name."),
+					FText::AsCultureInvariant(StrayObject->GetName()), FText::AsCultureInvariant(StrayObject->GetClass()->GetName())));
 			}
 		}
 	}

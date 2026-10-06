@@ -89,6 +89,15 @@ public:
 	/** The concreteness captured at the last save, or the generated class's current concreteness for a prefab that has never been saved. */
 	ENTITY_API bool IsConcrete() const;
 
+	/** Whether the asset is the one its package is named after. A package holding more than one prefab only legitimately owns that one. */
+	ENTITY_API static bool IsPackageMainAsset(FName AssetName, FName PackageName);
+
+	/**
+	 * Objects saved in this prefab's package that belong to another prefab: other blueprint assets, and generated classes
+	 * that are neither this prefab's generated nor its skeleton class.
+	 */
+	ENTITY_API TArray<UObject*> FindStrayPackageObjects() const;
+
 	// Add extra required flags for prefabs
 	ENTITY_API virtual EBlueprintCompileOptions GetDefaultCompileOptions() const override;
 	ENTITY_API virtual void PostLoad() override;

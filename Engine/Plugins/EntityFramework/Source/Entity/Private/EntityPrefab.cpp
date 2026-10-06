@@ -293,6 +293,26 @@ namespace EntityPrefabInternal
 		FEntityPrefabMetaData MetaData;
 		return FEntityPrefabMetaData::TryReadFromAssetData(AssetData, MetaData) && MetaData.bIsConcrete;
 	}
+
+	static bool bDetectStrayPackageObjectsOnLoad = true;
+	static FAutoConsoleVariableRef CVarDetectStrayPackageObjectsOnLoad(
+		TEXT("EntityPrefab.DetectStrayPackageObjectsOnLoad"),
+		bDetectStrayPackageObjectsOnLoad,
+		TEXT("Whether a loading entity prefab looks for other prefabs and generated classes embedded in its package and warns about them."));
+
+	static void WarnAboutStrayPackageObjects(const UEntityPrefab& Prefab)
+	{
+		if (!bDetectStrayPackageObjectsOnLoad)
+		{
+			return;
+		}
+
+		for (const UObject* StrayObject : Prefab.FindStrayPackageObjects())
+		{
+			UE_LOGF(LogEntity, Warning, "Prefab '%ls' package contains stray object '%ls' of class '%ls', which can break cooking and loading of the project. To fix it, duplicate this prefab, delete the original, then rename the duplicate back to the original name.",
+				*Prefab.GetPathName(), *StrayObject->GetName(), *StrayObject->GetClass()->GetName());
+		}
+	}
 }
 
 void UEntityPrefab::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -313,6 +333,42 @@ void UEntityPrefab::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 	}
 }
 
+bool UEntityPrefab::IsPackageMainAsset(FName AssetName, FName PackageName)
+{
+	return AssetName == FPackageName::GetShortFName(PackageName);
+}
+
+TArray<UObject*> UEntityPrefab::FindStrayPackageObjects() const
+{
+	TArray<UObject*> StrayObjects;
+
+	const UPackage* Package = GetPackage();
+	if (Package == nullptr || Package == GetTransientPackage() || GeneratedClass == nullptr)
+	{
+		return StrayObjects;
+	}
+
+	// Only the prefab the package is named after owns it: an embedded prefab would otherwise see the owner's class as stray
+	if (!IsPackageMainAsset(GetFName(), Package->GetFName()))
+	{
+		return StrayObjects;
+	}
+
+	TArray<UObject*> PackageObjects;
+	GetObjectsWithPackage(Package, PackageObjects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
+	for (UObject* Object : PackageObjects)
+	{
+		const bool bIsOtherBlueprint = Object != this && Object->IsA<UBlueprint>();
+		const bool bIsOtherGeneratedClass = Object != GeneratedClass.Get() && Object != SkeletonGeneratedClass.Get() && Object->IsA<UBlueprintGeneratedClass>();
+		if (bIsOtherBlueprint || bIsOtherGeneratedClass)
+		{
+			StrayObjects.Add(Object);
+		}
+	}
+	return StrayObjects;
+}
+
+
 bool UEntityPrefab::IsConcrete() const
 {
 	return bIsConcreteAtLastSave.IsSet() ? bIsConcreteAtLastSave.GetValue() : EntityPrefabInternal::IsGeneratedClassConcrete(*this);
@@ -326,6 +382,8 @@ EBlueprintCompileOptions UEntityPrefab::GetDefaultCompileOptions() const
 void UEntityPrefab::PostLoad()
 {
 	Super::PostLoad();
+
+	EntityPrefabInternal::WarnAboutStrayPackageObjects(*this);
 
 	if (!bIsConcreteAtLastSave.IsSet())
 	{
