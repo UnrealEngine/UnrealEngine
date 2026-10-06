@@ -757,6 +757,18 @@ const FDataDrivenPlatformInfo& FDataDrivenPlatformInfoRegistry::GetPlatformInfo(
 	return GetPlatformInfo(FName(PlatformName));
 }
 
+const FDataDrivenPlatformInfo& FDataDrivenPlatformInfoRegistry::GetPlatformInfo(const FGuid& PlatformGlobalIdentifier)
+{
+	for (const auto& Info : GetAllPlatformInfos())
+	{
+		if (Info.Value.GlobalIdentifier == PlatformGlobalIdentifier)
+		{
+			return Info.Value;
+		}
+	}
+	static FDataDrivenPlatformInfo Empty;
+	return Empty;
+}
 
 const TArray<FName>& FDataDrivenPlatformInfoRegistry::GetConfidentialPlatforms()
 {

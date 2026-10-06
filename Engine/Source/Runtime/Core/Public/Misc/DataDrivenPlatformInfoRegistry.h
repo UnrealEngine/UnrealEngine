@@ -290,11 +290,12 @@ struct FDataDrivenPlatformInfoRegistry
 
 	/**
 	 * Get the data driven platform info for a given platform. If the platform doesn't have any on disk,
-	 * this will return a default constructed FConfigDataDrivenPlatformInfo
+	 * this will return a default constructed FDataDrivenPlatformInfo
 	 */
 	static CORE_API const FDataDrivenPlatformInfo& GetPlatformInfo(const FString& PlatformName);
 	static CORE_API const FDataDrivenPlatformInfo& GetPlatformInfo(FName PlatformName);
 	static CORE_API const FDataDrivenPlatformInfo& GetPlatformInfo(const char* PlatformName);
+	static CORE_API const FDataDrivenPlatformInfo& GetPlatformInfo(const FGuid& PlatformGlobalIdentifier);
 
 
 	/**
