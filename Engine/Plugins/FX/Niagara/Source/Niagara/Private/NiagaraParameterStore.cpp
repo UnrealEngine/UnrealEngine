@@ -1174,7 +1174,7 @@ void FNiagaraParameterStore::CopyParametersTo(FNiagaraParameterStore& DestStore,
 				StoreName = StoreDebugName;
 			}
 
-			UE_LOGF(LogNiagara, Error, "Invalid parameter found while attempting to copy parameters from one parameter store to another.  Parameter Store: %ls Parameter Name: %ls Parameter Type: %ls", 
+			UE_LOGF(LogNiagara, Warning, "Invalid parameter found while attempting to copy parameters from one parameter store to another.  Parameter Store: %ls Parameter Name: %ls Parameter Type: %ls", 
 				*StoreName, *Parameter.GetName().ToString(), Parameter.GetType().IsValid() ? *Parameter.GetType().GetName() : TEXT("Unknown"));
 			continue;
 		}
