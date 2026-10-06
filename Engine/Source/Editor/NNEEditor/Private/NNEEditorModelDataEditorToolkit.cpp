@@ -10,87 +10,205 @@
 #include "PropertyEditorModule.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
 
 
 namespace UE::NNEEditor::Private
 {
-	class SRuntimeExpandableArea : public SExpandableArea
+	template<class ElementT>
+	static void AppendUnique(TArray<ElementT>& InOutDest, const TArrayView<const ElementT>& InSource)
 	{
-
-	public:
-
-		TAttribute<bool> IsExpandable;
-
-		void Construct(const SExpandableArea::FArguments& InArgs)
+		for (const ElementT& Element : InSource)
 		{
-			SExpandableArea::Construct(InArgs);
-			const FSlateColor TintColor(FLinearColor(FVector4f(0, 0, 0, 0)));
-			EmptyImage = *ExpandedImage;
-			EmptyImage.TintColor = TintColor;
+			InOutDest.AddUnique(Element);
 		}
+	}
 
-	protected:
-
-		const FSlateBrush* OnGetCollapseImage() const override
-		{
-			if (IsExpandable.Get())
-			{
-				return bAreaCollapsed ? CollapsedImage : ExpandedImage;
-			}
-			return &EmptyImage;
-		}
-
-		void OnToggleContentVisibility() override
-		{
-			if (IsExpandable.Get())
-			{
-				SExpandableArea::OnToggleContentVisibility();
-			}
-		}
-
-	private:
-
-		FSlateBrush EmptyImage;
-
-	};
-
-	static void AppendUniqueRuntimes(TArray<FString>& InOutDest, const TArrayView<const FString>& InSource)
+	static TSharedRef<SHorizontalBox> MakePlatformRow(
+		TSharedPtr<FMultiCheckBoxPlatforms> CheckBoxes,
+		const FText& DisplayName,
+		int ButtonIndex,
+		const FSlateBrush* Icon)
 	{
-		for (const FString& RuntimeName : InSource)
-		{
-			InOutDest.AddUnique(RuntimeName);
-		}
+		return SNew(SHorizontalBox)
+			+ 
+			SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(5.0f, 0.0f))
+			[
+				SNew(SCheckBox)
+					.IsChecked(CheckBoxes.ToSharedRef(), &FMultiCheckBoxPlatforms::GetCheckBoxState, ButtonIndex)
+					.OnCheckStateChanged(CheckBoxes.ToSharedRef(), &FMultiCheckBoxPlatforms::SetCheckBoxState, ButtonIndex)
+					.ToolTipText(FText::FromString(TEXT("Enables cooking and usage for this platform.")))
+			]
+			+ 
+			SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(5.0f, 2.0f))
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+					.WidthOverride(20.f)
+					.HeightOverride(20.f)
+					[
+						SNew(SImage)
+							.Image(Icon)
+					]
+			]
+			+ 
+			SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(5.0f, 0.0f))
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+					.Text(DisplayName)
+			];
 	}
 
 	void FModelDataEditorToolkit::InitEditor(const TArray<UNNEModelData*>& InModels)
 	{
+#define LOCTEXT_NAMESPACE "SProjectTargetPlatformSettings"
+			static const FText AllPlatformsText = LOCTEXT("AllPlatforms", "All Platforms");
+#undef LOCTEXT_NAMESPACE
+
 		checkf(InModels.Num() > 0, TEXT("FModelDataEditorToolkit require at least one item in InModels"))
 		Models = InModels;
-		AllRuntimeNames = UE::NNE::GetAllRuntimeNames();
+		TArray<FString> AllRuntimeNames = UE::NNE::GetAllRuntimeNames();
 		//A runtime could possibly be in the target list in any of the models but not be registered to the editor
 		for (UNNEModelData* Model : Models)
 		{
-			AppendUniqueRuntimes(AllRuntimeNames, Model->GetTargetRuntimes());
+			AppendUnique(AllRuntimeNames, Model->GetTargetRuntimes());
 		}
-		EmptySelectionModels = NewObject<UNNEEditorEmptySelectionModels>();
-		EmptySelectionModels->AddToRoot();
-		EmptySelectionModels->SetFlags(RF_Transient | RF_Transactional);
+		AllRuntimeNames.Sort();
+		RuntimeCheckBoxes = MakeShared<FMultiCheckBoxRuntimes>(Models, AllRuntimeNames);
 		FDetailsViewArgs DetailsViewArgs{};
 		DetailsViewArgs.bAllowSearch = false;
 		DetailsViewArgs.bHideSelectionTip = true;
 		DetailsViewArgs.bShowObjectLabel = true;
 		DetailsViewArgs.bShowSectionSelector = false;
 		DetailsViewArgs.bCustomNameAreaLocation = true;
+		DetailsViewArgs.bShowHeaders = false;
 		Runtimes.Reset(AllRuntimeNames.Num());
+		TArray<FString> AllPlatformNames;
+		for (const FName& PlatformName : FDataDrivenPlatformInfoRegistry::GetSortedPlatformNames(EPlatformInfoType::TruePlatformsOnly))
+		{
+			AllPlatformNames.Add(PlatformName.ToString());
+		}
+
 		for(const FString& RuntimeName : AllRuntimeNames)
 		{
+			TWeakInterfacePtr<INNERuntime> Runtime = NNE::GetRuntime(RuntimeName);
+			TConstArrayView<FString> SupportedPlatforms;
+			if (Runtime.IsValid())
+			{
+				SupportedPlatforms = Runtime->GetSupportedPlatforms();
+				if (SupportedPlatforms.IsEmpty())
+				{
+					SupportedPlatforms = AllPlatformNames;
+				}
+			}
+			TArray<FGuid> AllPlatformGuids;
+			for (const FString& PlatformName : SupportedPlatforms)
+			{
+				const FDataDrivenPlatformInfo& PlatformInfo = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(PlatformName);
+				if (PlatformInfo.GlobalIdentifier.IsValid())
+				{
+					AllPlatformGuids.Add(PlatformInfo.GlobalIdentifier);
+				}
+			}
+			// A platform could potentially be in the target list in any of the models but be no longer supported.
+			// In that case we still want to display this to the user
+			for (UNNEModelData* Model : Models)
+			{
+				AppendUnique(AllPlatformGuids, Model->GetTargetPlatforms(RuntimeName));
+			}
+			AllPlatformGuids.Sort([](const FGuid& A, const FGuid& B)
+				{
+					FString AName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(A).IniPlatformName.ToString();
+					FString BName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(B).IniPlatformName.ToString();
+					if (!AName.IsEmpty() && !BName.IsEmpty())
+					{
+						return AName < BName;
+					}
+					if (AName.IsEmpty() && BName.IsEmpty())
+					{
+						return A < B;
+					}
+					return !AName.IsEmpty();
+				});
+
+			TSharedPtr<FMultiCheckBoxPlatforms> CurrentPlatformCheckBoxes = MakeShared<FMultiCheckBoxPlatforms>(Models, AllPlatformGuids, RuntimeName);
+			PlatformCheckBoxes.Add(CurrentPlatformCheckBoxes);
+
+			TSharedRef<SUniformWrapPanel> PlatformsListBox = SNew(SUniformWrapPanel);
+			for (int32 PlatformIndex = 0; PlatformIndex < AllPlatformGuids.Num(); PlatformIndex++)
+			{
+				const FGuid& PlatformGuid = AllPlatformGuids[PlatformIndex];
+				const FDataDrivenPlatformInfo& PlatformInfo = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(PlatformGuid);
+				FString PlatformName = PlatformInfo.IniPlatformName.ToString();
+				if (PlatformName.IsEmpty())
+				{
+					PlatformName = PlatformGuid.ToString();
+				}
+				const FText DisplayName = FText::FromString(PlatformName);
+				const FSlateBrush* Icon = FAppStyle::GetBrush(PlatformInfo.GetIconStyleName(EPlatformIconSize::Normal));
+				PlatformsListBox->AddSlot()[ MakePlatformRow(CurrentPlatformCheckBoxes, DisplayName, PlatformIndex, Icon) ];
+			}
+
+			TSharedRef<SHorizontalBox> AllPlatformsRow = MakePlatformRow(CurrentPlatformCheckBoxes, AllPlatformsText, FMultiCheckBoxPlatforms::AllCheckBoxIndex, FAppStyle::GetBrush("Launcher.Platform.AllPlatforms"));
+			AllPlatformsRow->AddSlot()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(FText::FromString("No platform selected. Please select at least one platform for each model."))
+						.ColorAndOpacity(FSlateColor(EStyleColor::AccentRed))
+						.Visibility(CurrentPlatformCheckBoxes.ToSharedRef(), &FMultiCheckBoxPlatforms::GetEmptyErrorMessageVisibility)
+						.Font(FAppStyle::GetFontStyle("PropertyWindow.BoldFont"))
+				];
+
+			TSharedRef<SVerticalBox> TargetPlatformView =
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+						.Padding(5.0f)
+						[
+							SNew(SVerticalBox)
+
+								+ SVerticalBox::Slot()
+								.AutoHeight()
+								[
+									AllPlatformsRow
+								]
+								+ SVerticalBox::Slot()
+								.AutoHeight()
+								.Padding(FMargin(0.0f, 1.0f))
+								[
+									SNew(SSeparator)
+								]
+
+								+ SVerticalBox::Slot()
+								.AutoHeight()
+								[
+									PlatformsListBox
+								]
+						]
+				];
+
 			TSharedRef<IDetailsView> View = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
 			View->OnFinishedChangingProperties().AddRaw(this, &FModelDataEditorToolkit::OnRuntimePropertyChanged);
-			Runtimes.Emplace(RuntimeName, View);
+			View->SetVisibility(TAttribute<EVisibility>::CreateRaw(this, &FModelDataEditorToolkit::GetDetailsVisibility, Runtimes.Num()));
+
+			Runtimes.Emplace(RuntimeName, TargetPlatformView, View);
 		}
 		ReloadSettings();
 		PostUndoRedoHandle = FEditorDelegates::PostUndoRedo.AddRaw(this, &FModelDataEditorToolkit::ReloadSettings);
@@ -166,7 +284,8 @@ namespace UE::NNEEditor::Private
 
 	void FModelDataEditorToolkit::OnClose()
 	{
-		EmptySelectionModels->RemoveFromRoot();
+		RuntimeCheckBoxes.Reset();
+		PlatformCheckBoxes.Reset();
 		ClearSettings();
 		FEditorDelegates::PostUndoRedo.Remove(PostUndoRedoHandle);
 	}
@@ -199,7 +318,7 @@ namespace UE::NNEEditor::Private
 							[
 								SNew(STextBlock).Text(FText::FromString("No runtime selected. Please select at least one runtime for each model."))
 									.ColorAndOpacity(FSlateColor(EStyleColor::AccentRed))
-									.Visibility(this, &FModelDataEditorToolkit::GetErrorMessageVisibility)
+									.Visibility(RuntimeCheckBoxes.ToSharedRef(), &FMultiCheckBoxRuntimes::GetEmptyErrorMessageVisibility)
 									.Font(FAppStyle::GetFontStyle("PropertyWindow.BoldFont"))
 							]
 					]
@@ -218,8 +337,8 @@ namespace UE::NNEEditor::Private
 							.Padding(25, 0, 0, 0)
 							[
 								SNew(SCheckBox)
-									.IsChecked(this, &FModelDataEditorToolkit::GetCheckBoxState, AllCheckBoxIndex)
-									.OnCheckStateChanged(this, &FModelDataEditorToolkit::SetCheckBoxState, AllCheckBoxIndex)
+									.IsChecked(RuntimeCheckBoxes.ToSharedRef(), &FMultiCheckBoxRuntimes::GetCheckBoxState, FMultiCheckBoxRuntimes::AllCheckBoxIndex)
+									.OnCheckStateChanged(RuntimeCheckBoxes.ToSharedRef(), &FMultiCheckBoxRuntimes::SetCheckBoxState, FMultiCheckBoxRuntimes::AllCheckBoxIndex)
 									.ToolTipText(FText::FromString(TEXT("Enables all current and future runtimes")))
 									[
 										SNew(STextBlock)
@@ -235,12 +354,11 @@ namespace UE::NNEEditor::Private
 		for (int RuntimeIndex = 0; RuntimeIndex < Runtimes.Num(); RuntimeIndex++)
 		{
 			const FRuntimeArea& Runtime = Runtimes[RuntimeIndex];
-			TSharedPtr<SRuntimeExpandableArea> ExpandableArea;
 			ScrollContent->AddSlot()
 				.AutoHeight()
 				.Padding(4.0)
 				[
-					SAssignNew(ExpandableArea, SRuntimeExpandableArea)
+					SNew(SExpandableArea)
 						.InitiallyCollapsed(true)
 						.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
 						.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
@@ -255,8 +373,8 @@ namespace UE::NNEEditor::Private
 								.Padding(0, 0, 5, 0)
 								[
 									SNew(SCheckBox)
-										.IsChecked(this, &FModelDataEditorToolkit::GetCheckBoxState, RuntimeIndex)
-										.OnCheckStateChanged(this, &FModelDataEditorToolkit::SetCheckBoxState, RuntimeIndex)
+										.IsChecked(RuntimeCheckBoxes.ToSharedRef(), &FMultiCheckBoxRuntimes::GetCheckBoxState, RuntimeIndex)
+										.OnCheckStateChanged(RuntimeCheckBoxes.ToSharedRef(), &FMultiCheckBoxRuntimes::SetCheckBoxState, RuntimeIndex)
 										.ToolTipText(FText::FromString(TEXT("Enables cooking and usage of this runtime.")))
 								]
 								+
@@ -281,10 +399,23 @@ namespace UE::NNEEditor::Private
 						]
 						.BodyContent()
 						[
-							Runtime.DetailsView
+							SNew(SVerticalBox)
+								+
+								SVerticalBox::Slot()
+								.Padding(0, 10, 10, 10)
+								.AutoHeight()
+								[
+									Runtime.TargetPlatformsView
+								]
+								+
+								SVerticalBox::Slot()
+								.AutoHeight()
+								.Padding(0, 0, 10, 10)
+								[
+									Runtime.DetailsView
+								]
 						]
 				];
-			ExpandableArea->IsExpandable.BindRaw(this, &FModelDataEditorToolkit::GetAreaIsExpandable, RuntimeIndex);
 		}
 		return Result;
 	}
@@ -309,6 +440,8 @@ namespace UE::NNEEditor::Private
 					switch (Status)
 					{
 						case EStatus::RuntimeNotFound:
+							Runtime.ErrorMessage = INVTEXT("Runtime not loaded. As a result some settings might be missing.");
+							break;
 						case EStatus::RuntimeUnsupported:
 							break;
 						case EStatus::InvalidCustomVersion:
@@ -361,9 +494,10 @@ namespace UE::NNEEditor::Private
 		UKismetSystemLibrary::EndTransaction();
 	}
 
-	EVisibility FModelDataEditorToolkit::GetErrorMessageVisibility() const
+	EVisibility FModelDataEditorToolkit::GetDetailsVisibility(const int RuntimeIndex) const
 	{
-		return EmptySelectionModels->ModelIndices.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+		const FRuntimeArea& Runtime = Runtimes[RuntimeIndex];
+		return Runtime.IsVisible ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
 	FText FModelDataEditorToolkit::GetAreaErrorMessageText(const int RuntimeIndex) const
@@ -376,121 +510,165 @@ namespace UE::NNEEditor::Private
 		return INVTEXT("");
 	}
 
-	bool FModelDataEditorToolkit::GetAreaIsExpandable(const int RuntimeIndex) const
-	{
-		return Runtimes[RuntimeIndex].IsVisible;
-	}
-
-	FString FModelDataEditorToolkit::ButtonIndexToRuntimeName(const int ButtonIndex) const
+	template<class ElementT>
+	ElementT FMultiCheckBoxBase<ElementT>::GetCurrentElement(int ButtonIndex) const
 	{
 		if (ButtonIndex == AllCheckBoxIndex)
 		{
-			return TEXT("All");
+			return {};
 		}
 		check(ButtonIndex >= 0);
-		return Runtimes[ButtonIndex].Name;
+		return AllElements[ButtonIndex];
 	}
 
-	ECheckBoxState FModelDataEditorToolkit::GetCheckBoxState(const int ButtonIndex) const
+	template<class ElementT>
+	EVisibility FMultiCheckBoxBase<ElementT>::GetEmptyErrorMessageVisibility() const
+	{
+		return EmptySelection->ModelIndices.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+	}
+
+	template<class ElementT>
+	ECheckBoxState FMultiCheckBoxBase<ElementT>::GetCheckBoxState(const int ButtonIndex) const
 	{
 		bool bAllChecked = true;
 		bool bAllUnchecked = true;
-		const FString RuntimeName = ButtonIndexToRuntimeName(ButtonIndex);
-		for(int ModelIndex = 0; ModelIndex < Models.Num(); ModelIndex++)
+		for (int ModelIndex = 0; ModelIndex < Models.Num(); ModelIndex++)
 		{
-			const UNNEModelData* Model = Models[ModelIndex];
-			const TArrayView<const FString> TargetRuntimes = Model->GetTargetRuntimes();
-			const bool bIsChecked = TargetRuntimes.IsEmpty() || (TargetRuntimes.Contains(RuntimeName) && !EmptySelectionModels->ModelIndices.Contains(ModelIndex));
-			bAllChecked &= bIsChecked;
-			bAllUnchecked &= !bIsChecked;
+			UNNEModelData* Model = Models[ModelIndex];
+
+			const ElementT& CurrentElement = GetCurrentElement(ButtonIndex);
+			const TConstArrayView<ElementT> SelectedElements = GetSelectedElements(Model);
+			const bool bIsEmptySelection = EmptySelection->ModelIndices.Contains(ModelIndex);
+			const bool bIsElementSelected = SelectedElements.IsEmpty() || SelectedElements.Contains(CurrentElement);
+			const bool bIsButtonChecked = bIsElementSelected && !bIsEmptySelection;
+			bAllChecked &= bIsButtonChecked;
+			bAllUnchecked &= !bIsButtonChecked;
 		}
-		const ECheckBoxState State = bAllChecked   ? ECheckBoxState::Checked :
-							         bAllUnchecked ? ECheckBoxState::Unchecked :
-							         /*else*/        ECheckBoxState::Undetermined;
+		const ECheckBoxState State = bAllChecked ? ECheckBoxState::Checked :
+									 bAllUnchecked ? ECheckBoxState::Unchecked :
+									 /*else*/        ECheckBoxState::Undetermined;
 		return State;
 	}
 
-	void FModelDataEditorToolkit::SetCheckBoxState(const ECheckBoxState, const int ButtonIndex)
+	template<class ElementT>
+	void FMultiCheckBoxBase<ElementT>::SetCheckBoxState(const ECheckBoxState NewState, const int ButtonIndex)
 	{
 		// Determining the next check box state based on the current one.
-		// Normaly the rule is that if the state is in Undetermined the check box gets unchecked.
-		// In our case however this causes the All button to be unchecked (if it isn't allready). 
-		// Since this is unexpected and not an operation that can easily be reverted we favor
-		// checking the check box in this case.
+		// Normally the rule is that if the state is in Undetermined the check box gets unchecked.
+		// In our case however this causes the All button to be unchecked (if it isn't already). 
+		// Since this is unexpected and not an operation that can simply be reverted by clicking on the button again
+		// we favor checking the check box in this case.
 		const ECheckBoxState OldState = GetCheckBoxState(ButtonIndex);
 		const ECheckBoxState OldAllState = GetCheckBoxState(AllCheckBoxIndex);
 		const bool bFavorSelection = ButtonIndex != AllCheckBoxIndex && OldAllState != ECheckBoxState::Unchecked;
-		const bool bAddRuntime =  bFavorSelection ? OldState != ECheckBoxState::Checked : OldState == ECheckBoxState::Unchecked;
+		const bool bSelectButton = bFavorSelection ? OldState != ECheckBoxState::Checked : OldState == ECheckBoxState::Unchecked;
 
-		const FString RuntimeName = ButtonIndexToRuntimeName(ButtonIndex);
-		FString TransactionDescription = bAddRuntime ? TEXT("Add ") : TEXT("Remove ");
-		TransactionDescription += RuntimeName;
+		const FString TransactionDescription = GetTransactionDescription(ButtonIndex, bSelectButton);
 		UKismetSystemLibrary::BeginTransaction(TEXT("NNE Model Data"), FText::FromString(*TransactionDescription), nullptr);
 		for (int ModelIndex = 0; ModelIndex < Models.Num(); ModelIndex++)
 		{
 			UNNEModelData* Model = Models[ModelIndex];
-			const TArrayView<const FString> CurrentRuntimes = Model->GetTargetRuntimes();
-			const bool bIsEmptySelection = EmptySelectionModels->ModelIndices.Contains(ModelIndex);
-			const bool bIsRuntimeSelected = CurrentRuntimes.IsEmpty() || CurrentRuntimes.Contains(RuntimeName);
-			const bool bIsButtonChecked = bIsRuntimeSelected && !bIsEmptySelection;
-			if (bAddRuntime == bIsButtonChecked)
+			const ElementT& CurrentElement = GetCurrentElement(ButtonIndex);
+			const TConstArrayView<ElementT> SelectedElements = GetSelectedElements(Model);
+			const bool bIsEmptySelection = EmptySelection->ModelIndices.Contains(ModelIndex);
+			const bool bIsElementSelected = SelectedElements.IsEmpty() || SelectedElements.Contains(CurrentElement);
+			const bool bIsButtonChecked = bIsElementSelected && !bIsEmptySelection;
+			if (bSelectButton == bIsButtonChecked)
 			{
 				continue;
 			}
-			if (bAddRuntime && bIsEmptySelection)
+			if (bSelectButton && bIsEmptySelection)
 			{
-				UKismetSystemLibrary::TransactObject(EmptySelectionModels);
-				EmptySelectionModels->ModelIndices.Remove(ModelIndex);
+				UKismetSystemLibrary::TransactObject(EmptySelection.Get());
+				EmptySelection->ModelIndices.Remove(ModelIndex);
 			}
-			TArray<FString> NewRuntimes;
-			bool bUpdateRuntimes = bIsRuntimeSelected != bAddRuntime;
+			TArray<ElementT> NewElements;
 			// All check box was pressed
 			if (ButtonIndex == AllCheckBoxIndex)
 			{
-				if (!bAddRuntime)
+				if (!bSelectButton)
 				{
-					NewRuntimes = AllRuntimeNames;
+					NewElements = AllElements;
 				}
 			}
 			else
 			{
-				if (bAddRuntime)
+				if (bSelectButton)
 				{
 					if (!bIsEmptySelection)
 					{
-						NewRuntimes = CurrentRuntimes;
+						NewElements = SelectedElements;
 					}
-					NewRuntimes.Add(RuntimeName);
+					NewElements.Add(CurrentElement);
 				}
 				else
 				{
-					if (CurrentRuntimes.IsEmpty())
+					NewElements = SelectedElements.IsEmpty() ? AllElements : SelectedElements;
+					if (NewElements.Num() > 1)
 					{
-						NewRuntimes = UE::NNE::GetAllRuntimeNames();
-						NewRuntimes.Remove(RuntimeName);
+						NewElements.Remove(CurrentElement);
 					}
 					else
 					{
-						if (CurrentRuntimes.Num() > 1)
-						{
-							NewRuntimes = CurrentRuntimes;
-							NewRuntimes.Remove(RuntimeName);
-						}
-						else
-						{
-							bUpdateRuntimes = false;
-							UKismetSystemLibrary::TransactObject(EmptySelectionModels);
-							EmptySelectionModels->ModelIndices.Add(ModelIndex);
-						}
+						UKismetSystemLibrary::TransactObject(EmptySelection.Get());
+						EmptySelection->ModelIndices.Add(ModelIndex);
 					}
 				}
 			}
-			if (bUpdateRuntimes)
+			if (NewElements != SelectedElements)
 			{
 				UKismetSystemLibrary::TransactObject(Model);
-				Model->SetTargetRuntimes(NewRuntimes);
+				SetSelectedElements(Model, NewElements);
 			}
 		}
 		UKismetSystemLibrary::EndTransaction();
 	}
+
+	FString FMultiCheckBoxRuntimes::GetTransactionDescription(int ButtonIndex, bool bButtonSelected) const
+	{
+		FString TransactionDescription = bButtonSelected ? TEXT("Add ") : TEXT("Remove ");
+		TransactionDescription += ButtonIndex == AllCheckBoxIndex ? TEXT("All") : AllElements[ButtonIndex];
+		return TransactionDescription;
+	}
+
+	TConstArrayView<FString> FMultiCheckBoxRuntimes::GetSelectedElements(UNNEModelData* Model) const
+	{
+		return Model->GetTargetRuntimes();
+	}
+
+	void FMultiCheckBoxRuntimes::SetSelectedElements(UNNEModelData* Model, TConstArrayView<FString> Elements) const
+	{
+		Model->SetTargetRuntimes(Elements);
+	}
+
+	FString FMultiCheckBoxPlatforms::GetTransactionDescription(int ButtonIndex, bool bButtonSelected) const
+	{
+		FString PlatformName;
+		if (ButtonIndex == AllCheckBoxIndex)
+		{
+			PlatformName = TEXT("all platforms");
+		}
+		else
+		{
+			PlatformName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(AllElements[ButtonIndex]).IniPlatformName.ToString();
+			if (PlatformName.IsEmpty())
+			{
+				PlatformName = TEXT("an unknown platform");
+			}
+		}
+		const FString TransactionDescription = FString::Printf(TEXT("%s %s on %s"),
+			bButtonSelected ? TEXT("Enable") : TEXT("Disable"), *PlatformName, *RuntimeName);
+		return TransactionDescription;
+	}
+
+	TConstArrayView<FGuid> FMultiCheckBoxPlatforms::GetSelectedElements(UNNEModelData* Model) const
+	{
+		return Model->GetTargetPlatforms(RuntimeName);
+	}
+
+	void FMultiCheckBoxPlatforms::SetSelectedElements(UNNEModelData* Model, TConstArrayView<FGuid> Elements) const
+	{
+		Model->SetTargetPlatforms(RuntimeName, Elements);
+	}
+
 } // UE::NNEEditor::Private

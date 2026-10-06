@@ -125,14 +125,31 @@ public:
 	 *
 	 * @return The target runtimes names.
 	 */
-	NNE_API TArrayView<const FString> GetTargetRuntimes() const;
+	NNE_API TConstArrayView<FString> GetTargetRuntimes() const;
 
 	/**
 	 * Set the target runtimes this model data will be cooked for. An empty list means all runtimes.
 	 *
 	 * @param RuntimeNames The target runtimes names.
 	 */
-	NNE_API void SetTargetRuntimes(TArrayView<const FString> RuntimeNames);
+	NNE_API void SetTargetRuntimes(TConstArrayView<FString> RuntimeNames);
+
+	/**
+	 * In editor: Get the list of enabled platforms for a given runtime. An empty list means all platforms are enabled.
+	 * In standalone: An empty list.
+	 * 
+	 * @param InRuntimeName The name of the runtime
+	 * @return The list of enabled platform guids. The platform guid corresponds to FDataDrivenPlatformInfo.GlobalIdentifier
+	 */
+	NNE_API TConstArrayView<FGuid> GetTargetPlatforms(const FString& InRuntimeName) const;
+
+	/**
+	 * Set the list of enabled platforms for a given runtime. An empty list means all platforms are enabled.
+	 *
+	 * @param InRuntimeName The name of the runtime
+	 * @param PlatformGuids The list of enabled platform guids. The platform guid corresponds to FDataDrivenPlatformInfo.GlobalIdentifier
+	 */
+	NNE_API void SetTargetPlatforms(const FString& InRuntimeName, TConstArrayView<FGuid> PlatformGuids);
 
 	/**
 	 * Get the type of data inside FileData.
@@ -235,6 +252,13 @@ private:
 	 * A list of string of the supported runtime, empty to support them all.
 	 */
 	TArray<FString> TargetRuntimes;
+
+	/**
+	 * A map between a runtime name and the list of enabled platforms. 
+	 * An empty list or a runtime with no entry means this runtime has all platforms enabled 
+	 * that are returned by INNERuntime::GetSupportedPlatforms().
+	 */
+	TMap<FString, TArray<FGuid>> TargetPlatforms;
 
 	/**
 	 * A string identifying the type of data inside this asset. Corresponds to the extension of the imported file.

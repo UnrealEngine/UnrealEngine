@@ -4,6 +4,9 @@
 
 #include "NNE.h"
 #include "Containers/StringView.h"
+#include "HAL/PlatformProperties.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Serialization/CustomVersion.h"
@@ -22,6 +25,7 @@ namespace UE::NNE::ModelData
 		V3 = 3, // Adding AdditionalFileData
 		V4 = 4, // Support for > 2GB models
 		V5 = 5, // Adding RuntimeSettings
+		V6 = 6, // Adding TargetPlatforms
 		// New versions can be added above this line
 		VersionPlusOne,
 		Latest = VersionPlusOne - 1
@@ -165,9 +169,12 @@ void UNNEModelData::Serialize(FArchive& Ar)
 		bool bWriteModelData = true;
 		if (Ar.IsCooking())
 		{
-			// Optimize storage: FileData, AdditionalFileData and RuntimeSettings are not required anymore because we have the model and can cook it for every runtime
+			// Optimize storage: TargetRuntimes, TargetPlatforms, FileType, FileData, AdditionalFileData and RuntimeSettings 
+			// are not required anymore because we have the model and can cook it for every runtime
 			TArray<FString> TmpTargetRuntimes;
 			Ar << TmpTargetRuntimes;
+			TMap<FString, TArray<FGuid>> TmpTargetPlatforms;
+			Ar << TmpTargetPlatforms;
 			FString TmpFileType;
 			Ar << TmpFileType;
 			TArray64<uint8> TmpFileData;
@@ -195,9 +202,28 @@ void UNNEModelData::Serialize(FArchive& Ar)
 					CookRuntimeNames.Append(GetTargetRuntimes());
 				}
 
+				const ITargetPlatform* TargetPlatform = Ar.CookingTarget();
 				for (const FString& RuntimeName : CookRuntimeNames)
 				{
-					TSharedPtr<UE::NNE::FSharedModelData> SharedModelData = CreateModelData(RuntimeName, Ar.GetArchiveState().CookingTarget());
+					TConstArrayView<FGuid> RuntimeTargetPlatforms = GetTargetPlatforms(RuntimeName);
+					if (RuntimeTargetPlatforms.IsEmpty())
+					{
+						TWeakInterfacePtr<INNERuntime> NNERuntime = UE::NNE::GetRuntime<INNERuntime>(RuntimeName);
+						if (NNERuntime.IsValid())
+						{
+							TConstArrayView<FString> SupportedPlatforms = NNERuntime->GetSupportedPlatforms();
+							if (!SupportedPlatforms.IsEmpty() && !SupportedPlatforms.Contains(TargetPlatform->IniPlatformName()))
+							{
+								continue;
+							}
+						}
+					}
+					else if (!RuntimeTargetPlatforms.Contains(TargetPlatform->GetPlatformInfo().GlobalIdentifier))
+					{
+						continue;
+					}
+
+					TSharedPtr<UE::NNE::FSharedModelData> SharedModelData = CreateModelData(RuntimeName, TargetPlatform);
 					if (SharedModelData.IsValid() && SharedModelData->GetView().Num() > 0)
 					{
 						ModelData.Add(RuntimeName, SharedModelData);
@@ -209,6 +235,7 @@ void UNNEModelData::Serialize(FArchive& Ar)
 		{
 			// Only cooked assets optimize storage
 			Ar << TargetRuntimes;
+			Ar << TargetPlatforms;
 			Ar << FileType;
 			Ar << FileData;
 
@@ -419,6 +446,40 @@ void UNNEModelData::Serialize(FArchive& Ar)
 			}
 			break;
 
+		case UE::NNE::ModelData::Version::V6:
+			Ar << TargetRuntimes;
+			Ar << TargetPlatforms;
+			Ar << FileType;
+			Ar << FileData;
+			Ar << NumAdditionalFileDataItems;
+			AdditionalFileData.Empty();
+			for (Index = 0; Index < NumAdditionalFileDataItems; Index++)
+			{
+				Ar << Name;
+				Ar << Data;
+				AdditionalFileData.Add(Name, Data);
+			}
+			Ar << NumRuntimeSettings;
+			RuntimeSettings.Reset();
+			for (Index = 0; Index < NumRuntimeSettings; Index++)
+			{
+				Ar << Name;
+				Ar << Data;
+				RuntimeSettings.Add(Name, Data);
+			}
+			Ar << FileId;
+			Ar << NumItems;
+			for (Index = 0; Index < NumItems; Index++)
+			{
+				Ar << Name;
+				Ar << MemoryAlignment;
+				Ar << DataSize;
+				RawData = FMemory::Malloc(DataSize, MemoryAlignment);
+				Ar.Serialize(RawData, DataSize);
+				ModelData.Add(Name, MakeShared<UE::NNE::FSharedModelData>(FSharedBuffer::TakeOwnership(RawData, DataSize, FMemory::Free), MemoryAlignment));
+			}
+			break;
+
 		default:
 			UE_LOGF(LogNNE, Error, "Unknown asset version %d: Deserialisation failed, please reimport the original model.", Ar.CustomVer(UE::NNE::ModelData::GUID));
 			break;
@@ -429,6 +490,7 @@ void UNNEModelData::Serialize(FArchive& Ar)
 void UNNEModelData::Init(const FString& Type, TConstArrayView64<uint8> Buffer, const TMap<FString, TConstArrayView64<uint8>>& AdditionalBuffers)
 {
 	TargetRuntimes.Empty();
+	TargetPlatforms.Empty();
 	FileType = Type;
 	FileData = Buffer;
 	AdditionalFileData.Empty();
@@ -463,6 +525,21 @@ void UNNEModelData::SetTargetRuntimes(TArrayView<const FString> RuntimeNames)
 		}
 		ModelData.Compact();
 	}
+}
+
+TConstArrayView<FGuid> UNNEModelData::GetTargetPlatforms(const FString& RuntimeName) const
+{
+	const TArray<FGuid>* Platforms = TargetPlatforms.Find(RuntimeName);
+	if (Platforms)
+	{
+		return *Platforms;
+	}
+	return {};
+}
+
+void UNNEModelData::SetTargetPlatforms(const FString& RuntimeName, TConstArrayView<FGuid> PlatformGuids)
+{
+	TargetPlatforms.Add(RuntimeName, TArray<FGuid>{PlatformGuids});
 }
 
 FString UNNEModelData::GetFileType() const
@@ -595,12 +672,24 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::GetModelData(const FString&
 	TArrayView<const FString> TargetRuntimesNames = GetTargetRuntimes();
 	if (!TargetRuntimesNames.IsEmpty() && !TargetRuntimesNames.Contains(RuntimeName))
 	{
-		UE_LOGF(LogNNE, Error, "Runtime '%ls' is not among the target runtimes. Target runtimes are: ", *RuntimeName);
+		UE_LOGF(LogNNE, Error, "Runtime '%ls' is not enabled for model '%ls'. Enabled runtimes are: ", *RuntimeName, *GetName());
 		for (const FString& TargetRuntimesName : TargetRuntimesNames)
 		{
 			UE_LOGF(LogNNE, Error, "- %ls", *TargetRuntimesName);
 		}
 		return TSharedPtr<UE::NNE::FSharedModelData>();
+	}
+
+	ITargetPlatformManagerModule* PlatformManager = GetTargetPlatformManager();
+	const ITargetPlatform* TargetPlatform = PlatformManager ? PlatformManager->GetRunningTargetPlatform() : nullptr;
+	if (TargetPlatform)
+	{
+		TConstArrayView<FGuid> RuntimeTargetPlatforms = GetTargetPlatforms(RuntimeName);
+		if (!RuntimeTargetPlatforms.IsEmpty() && !RuntimeTargetPlatforms.Contains(TargetPlatform->GetPlatformInfo().GlobalIdentifier))
+		{
+			UE_LOGF(LogNNE, Error, "Platform '%ls' is not enabled for runtime '%ls' on model '%ls'.", *TargetPlatform->IniPlatformName(), *RuntimeName, *GetName());
+			return TSharedPtr<UE::NNE::FSharedModelData>();
+		}
 	}
 
 	// Check if we have a local cache hit
@@ -609,10 +698,10 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::GetModelData(const FString&
 		return *LocalDataPtr;
 	}
 
-	// After this point FileData is required to either get the cache id or recreate it from scratch
+	// After this point FileData is required in order to recreate shared model data
 	if (FileData.Num() < 1)
 	{
-		UE_LOGF(LogNNE, Error, "Cannot create model data from empty file data.");
+		UE_LOGF(LogNNE, Error, "Couldn't find cooked model data for Runtime '%ls'.", *RuntimeName);
 		return TSharedPtr<UE::NNE::FSharedModelData>();
 	}
 
@@ -639,6 +728,18 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::CreateModelData(const FStri
 	TWeakInterfacePtr<INNERuntime> NNERuntime = UE::NNE::GetRuntime<INNERuntime>(RuntimeName);
 	if (NNERuntime.IsValid())
 	{
+		TConstArrayView<FString> SupportedPlatforms = NNERuntime->GetSupportedPlatforms();
+		const FString TargetPlatformName = TargetPlatform ? TargetPlatform->IniPlatformName() : FPlatformProperties::IniPlatformName();
+		if (!SupportedPlatforms.IsEmpty() && !SupportedPlatforms.Contains(TargetPlatformName))
+		{
+			UE_LOGF(LogNNE, Error, "Runtime %ls does not support platform %ls. Supported platforms are:", *RuntimeName, *TargetPlatformName);
+			for (const FString& PlatformName : SupportedPlatforms)
+			{
+				UE_LOGF(LogNNE, Error, "- %ls", *PlatformName);
+			}
+			return TSharedPtr<UE::NNE::FSharedModelData>();
+		}
+
 		TMap<FString, TConstArrayView64<uint8>> AdditionalFileDataView;
 		for (auto& Element : AdditionalFileData)
 		{

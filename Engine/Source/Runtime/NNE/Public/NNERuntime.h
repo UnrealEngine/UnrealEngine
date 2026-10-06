@@ -50,6 +50,14 @@ public:
 	virtual FString GetRuntimeName() const = 0;
 
 	/**
+	 * Get the list of supported platforms. If a supported platform isn't included in this UE build,
+	 * it doesn't need to be included in this list. An empty list means all platforms are supported.
+	 * 
+	 * @return A list of the ini names of the supported platforms.
+	 */
+	virtual const TArray<FString>& GetSupportedPlatforms() const { static TArray<FString> SupportedPlatforms{};  return SupportedPlatforms; }
+
+	/**
 	 * Check if the runtime is able to create model data given some file data representing a neural network.
 	 *
 	 * @param FileType The type of file inside FileData. Corresponds to the file extension (e.g. 'onnx').

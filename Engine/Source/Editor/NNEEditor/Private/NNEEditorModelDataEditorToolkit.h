@@ -12,7 +12,7 @@
 class UNNEModelData;
 
 UCLASS(MinimalAPI)
-class UNNEEditorEmptySelectionModels : public UObject
+class UNNEEditorEmptySelection : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -22,6 +22,57 @@ public:
 
 namespace UE::NNEEditor::Private
 {
+	template<class ElementT>
+	class FMultiCheckBoxBase
+	{
+	public:
+		static constexpr int AllCheckBoxIndex = -1;
+
+		FMultiCheckBoxBase(const TArray<UNNEModelData*>& InModels, TConstArrayView<ElementT> InAllElements)
+			: Models{ InModels }, AllElements{ InAllElements }, EmptySelection{ NewObject<UNNEEditorEmptySelection>() }
+		{
+			EmptySelection->SetFlags(RF_Transient | RF_Transactional);
+		}
+		virtual ~FMultiCheckBoxBase() = default;
+
+		EVisibility GetEmptyErrorMessageVisibility() const;
+		ECheckBoxState GetCheckBoxState(const int ButtonIndex) const;
+		void SetCheckBoxState(const ECheckBoxState NewState, const int ButtonIndex);
+
+		virtual ElementT GetCurrentElement(int ButtonIndex) const;
+		virtual FString GetTransactionDescription(int ButtonIndex, bool bButtonSelected) const = 0;
+		virtual TConstArrayView<ElementT> GetSelectedElements(UNNEModelData* Model) const = 0;
+		virtual void SetSelectedElements(UNNEModelData* Model, TConstArrayView<ElementT> Elements) const = 0;
+	protected:
+		TArray<UNNEModelData*> Models;
+		TArray<ElementT> AllElements;
+		TStrongObjectPtr<UNNEEditorEmptySelection> EmptySelection;
+	};
+
+	class FMultiCheckBoxRuntimes : public FMultiCheckBoxBase<FString>
+	{
+	public:
+		using FMultiCheckBoxBase::FMultiCheckBoxBase;
+		virtual FString GetTransactionDescription(int ButtonIndex, bool bButtonSelected) const override;
+		virtual TConstArrayView<FString> GetSelectedElements(UNNEModelData* Model) const override;
+		virtual void SetSelectedElements(UNNEModelData* Model, TConstArrayView<FString> Elements) const override;
+	};
+
+	class FMultiCheckBoxPlatforms : public FMultiCheckBoxBase<FGuid>
+	{
+	public:
+		FMultiCheckBoxPlatforms(const TArray<UNNEModelData*>& InModels, TConstArrayView<FGuid> InAllElements, FString InRuntimeName)
+			: FMultiCheckBoxBase(InModels, InAllElements), RuntimeName{ MoveTemp(InRuntimeName) }
+		{}
+
+		virtual FString GetTransactionDescription(int ButtonIndex, bool bButtonSelected) const override;
+		virtual TConstArrayView<FGuid> GetSelectedElements(UNNEModelData* Model) const override;
+		virtual void SetSelectedElements(UNNEModelData* Model, TConstArrayView<FGuid> Elements) const override;
+
+	protected:
+		FString RuntimeName;
+	};
+
 	class FModelDataEditorToolkit : public FAssetEditorToolkit
 	{
 	public:
@@ -51,29 +102,24 @@ namespace UE::NNEEditor::Private
 		struct FRuntimeArea
 		{
 			const FString Name;
+			const TSharedRef<SVerticalBox> TargetPlatformsView;
 			const TSharedRef<IDetailsView> DetailsView;
 			bool IsVisible;
 			FText ErrorMessage;
 		};
 
-		static constexpr int AllCheckBoxIndex = -1;
-
 		TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs&);
 		void ReloadSettings();
 		void ClearSettings();
 		void OnRuntimePropertyChanged(const FPropertyChangedEvent& Property) const;
-		EVisibility GetErrorMessageVisibility() const;
+		EVisibility GetDetailsVisibility(const int RuntimeIndex) const;
 		FText GetAreaErrorMessageText(const int RuntimeIndex) const;
-		bool GetAreaIsExpandable(const int RuntimeIndex) const;
-		FString ButtonIndexToRuntimeName(const int ButtonIndex) const;
-		ECheckBoxState GetCheckBoxState(const int ButtonIndex) const;
-		void SetCheckBoxState(const ECheckBoxState NewState, const int Index);
 
 		TArray<UNNEModelData*> Models;
-		TArray<FString> AllRuntimeNames;
 		TArray<FRuntimeArea> Runtimes;
 		TMap<uint32, const FSettingsIndex> SettingsIDToIndex;
-		UNNEEditorEmptySelectionModels* EmptySelectionModels;
+		TSharedPtr<FMultiCheckBoxRuntimes> RuntimeCheckBoxes;
+		TArray<TSharedPtr<FMultiCheckBoxPlatforms>> PlatformCheckBoxes;
 		FDelegateHandle PostUndoRedoHandle;
 	};
 } // UE::NNEEditor::Private
