@@ -1314,101 +1314,75 @@ void FStructChildPropertyBinding::Load(FStructChildProperty& Dst, FStructLoadVie
 	check(!Members.HasMore());
 }
 
-enum class EStructDefaultInstanceKind : uint8 { None, UserDefinedStruct, Class };
-
-struct FUserDefinedStructDefaultInstanceBinding : ICustomBinding
+FUserDefinedStructDefaultInstanceBinding::FUserDefinedStructDefaultInstanceBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	const FDualStructId StructId;
+	Spec.Members[M::DefaultStructInstance] = SpecDynamicStruct;
+}
 
-	explicit FUserDefinedStructDefaultInstanceBinding(const UUserDefinedStruct* Struct)
-		: StructId(GUE.DynamicIds.GetStruct(Struct))
-	{}
-
-	FStructDeclarationPtr Declare(FBindId DefaultInstanceId)
+void FUserDefinedStructDefaultInstanceBinding::Save(FMemberBuilder& Dst, const UUserDefinedStruct& Src, const UUserDefinedStruct* Default, const FSaveContext& Ctx) const
+{
+	if (!ensure(Src.Status == UDSS_UpToDate))
 	{
-		return UE::Ness::Declare(FSoleMemberSpec(LowerCast(DefaultInstanceId), GUE.Members.DefaultStructInstance, FMemberSpec(StructId)));
+		return;
 	}
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
+	const uint8* DefaultInstance = Src.GetDefaultInstance();
+	check(DefaultInstance);
+	const FBindId StructId = GUE.DynamicIds.GetStruct(&Src);
+	Dst.AddStruct(MemberIds[M::DefaultStructInstance], StructId, SaveStruct(DefaultInstance, StructId, Ctx));
+}
+
+void FUserDefinedStructDefaultInstanceBinding::Load(UUserDefinedStruct& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	if (!ensure(Dst.Status == UDSS_UpToDate))
 	{
-		const UUserDefinedStruct* UserDefinedStruct = static_cast<const UUserDefinedStruct*>(Src);
-		if (!ensure(UserDefinedStruct->Status == UDSS_UpToDate))
-		{
-			return;
-		}
-		
-		const uint8* DefaultInstance = UserDefinedStruct->GetDefaultInstance();
-		check(DefaultInstance);
-		Dst.AddStruct(GUE.Members.DefaultStructInstance, StructId, SaveStruct(DefaultInstance, StructId, Ctx));
+		return;
 	}
 
-	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
-	{
-		UUserDefinedStruct* UserDefinedStruct = static_cast<UUserDefinedStruct*>(Dst);
-		if (!ensure(UserDefinedStruct->Status == UDSS_UpToDate))
-		{
-			return;
-		}
+	using namespace UUserDefinedStruct_Private;
+	check(Method == ECustomLoadMethod::Assign);
+	FMemberLoader Members(Src);
+	check(Members.PeekName() == MemberIds[M::DefaultStructInstance]);
 
-		using namespace UUserDefinedStruct_Private;
-		check(Method == ECustomLoadMethod::Assign);
-		FMemberLoader Members(Src);
-		check(Members.PeekName() == GUE.Members.DefaultStructInstance);
+	FUserStructOnScopeIgnoreDefaults& DefaultInstance = Dst.*_DefaultStructInstance;
+	check(!DefaultInstance.IsValid());
+	DefaultInstance.Recreate(&Dst);
+	check(DefaultInstance.IsValid());
+	LoadStruct(DefaultInstance.GetStructMemory(), Members.GrabStruct());
 
-		FUserStructOnScopeIgnoreDefaults& DefaultInstance = (*UserDefinedStruct).*_DefaultStructInstance;
-		check(!DefaultInstance.IsValid());
-		DefaultInstance.Recreate(UserDefinedStruct);
-		check(DefaultInstance.IsValid());
-		LoadStruct(DefaultInstance.GetStructMemory(), Members.GrabStruct());
-
-		UserDefinedStruct->UpdateStructFlags();
+	Dst.UpdateStructFlags();
 #if WITH_EDITOR
-		if (UserDefinedStruct->EditorData)
+	if (Dst.EditorData)
+	{
+		if (UUserDefinedStructEditorDataBase* UserDefinedStructEditorData = Cast<UUserDefinedStructEditorDataBase>(Dst.EditorData))
 		{
-			if (UUserDefinedStructEditorDataBase* UserDefinedStructEditorData = Cast<UUserDefinedStructEditorDataBase>(UserDefinedStruct->EditorData))
-			{
-				UserDefinedStructEditorData->ReinitializeDefaultInstance();
-			}
+			UserDefinedStructEditorData->ReinitializeDefaultInstance();
 		}
+	}
 #endif
-	}
+}
 
-	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
-	{
-		return A != B;
-	}
-};
-
-struct FClassDefaultInstanceBinding final : ICustomBinding
+FClassDefaultInstanceBinding::FClassDefaultInstanceBinding(TPropertySpecifier<NumMembers>& Spec)
+: ObjectPtrId(GUE.Structs.ObjectPtr)
 {
-	FStructDeclarationPtr Declare(FBindId DefaultInstanceId)
-	{
-		return UE::Ness::Declare(FSoleMemberSpec(LowerCast(DefaultInstanceId), GUE.Members.ClassDefaultObject, FMemberSpec(GUE.Structs.ObjectPtr)));
-	}
+	Spec.Members[M::ClassDefaultObject] = ObjectPtrId;
+}
 
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
-	{
-		using namespace UClass_Private;
-		const UClass* Class = static_cast<const UClass*>(Src);
-		Dst.AddStruct(GUE.Members.ClassDefaultObject, GUE.Structs.ObjectPtr, SaveStruct(&((*Class).*_ClassDefaultObject), GUE.Structs.ObjectPtr, Ctx));
-	}
+void FClassDefaultInstanceBinding::Save(FMemberBuilder& Dst, const UClass& Src, const UClass* Default, const FSaveContext& Ctx) const
+{
+	using namespace UClass_Private;
+	Dst.AddStruct(MemberIds[M::ClassDefaultObject], ObjectPtrId, SaveStruct(&(Src.*_ClassDefaultObject), ObjectPtrId, Ctx));
+}
 
-	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
-	{
-		check(Method == ECustomLoadMethod::Assign);
-		FMemberLoader Members(Src);
-		check(Members.PeekName() == GUE.Members.ClassDefaultObject);
+void FClassDefaultInstanceBinding::Load(UClass& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	check(Method == ECustomLoadMethod::Assign);
+	FMemberLoader Members(Src);
+	check(Members.PeekName() == MemberIds[M::ClassDefaultObject]);
 
-		using namespace UClass_Private;
-		UClass* Class = static_cast<UClass*>(Dst);
-		LoadStruct(&((*Class).*_ClassDefaultObject), Members.GrabStruct());
-	}
-
-	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
-	{
-		return A != B;
-	}
-};
+	using namespace UClass_Private;
+	LoadStruct(&(Dst.*_ClassDefaultObject), Members.GrabStruct());
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1448,50 +1422,17 @@ bool FPropertyBagContainerTypesBinding::Diff(const FPropertyBagContainerTypes& A
 	return !(A == B);
 }
 
-static EStructDefaultInstanceKind GetStructDefaultInstanceKind(const UStruct* Struct)
+FOptionalBindId GetStructDefaultInstanceId(const UStruct* Struct)
 {
-	if (const UUserDefinedStruct* UDS = Cast<UUserDefinedStruct>(Struct))
+	if (Cast<UUserDefinedStruct>(Struct))
 	{
-		return EStructDefaultInstanceKind::UserDefinedStruct;
+		return GUE.Structs.UserDefinedStructDefaultInstance;
 	}
-	else if (const UClass* Class = Cast<UClass>(Struct))
+	else if (Cast<UClass>(Struct))
 	{
-		return EStructDefaultInstanceKind::Class;
+		return GUE.Structs.ClassDefaultInstance;
 	}
-	return EStructDefaultInstanceKind::None;
-}
-
-bool HasStructDefaultInstance(const UStruct* Struct)
-{
-	return GetStructDefaultInstanceKind(Struct) != EStructDefaultInstanceKind::None;
-}
-
-void BindStructDefaultInstance(const UStruct* Struct)
-{
-	const FBindId DefaultInstanceId = GUE.Names.IndexBindId(IndexStructDefaultInstance(Struct));
-	if (GUE.Customs.FindStruct(DefaultInstanceId))
-	{
-		return;
-	}
-
-	switch (GetStructDefaultInstanceKind(Struct))
-	{
-	case EStructDefaultInstanceKind::Class:
-		{
-			static FClassDefaultInstanceBinding ClassDefaultInstanceBinding;
-			GUE.Customs.BindStruct(DefaultInstanceId, ClassDefaultInstanceBinding, ClassDefaultInstanceBinding.Declare(DefaultInstanceId), {});
-		}
-		break;
-	case EStructDefaultInstanceKind::UserDefinedStruct:
-		{
-			// Todo: Ownership / memory leak
-			FUserDefinedStructDefaultInstanceBinding* Leak = new FUserDefinedStructDefaultInstanceBinding(Cast<UUserDefinedStruct>(Struct));
-			GUE.Customs.BindStruct(DefaultInstanceId, *Leak, Leak->Declare(DefaultInstanceId), {});
-		}
-		break;
-	default:
-		break;
-	}
+	return NoId;
 }
 
 void CacheParametricProperties(const UStruct* Struct)

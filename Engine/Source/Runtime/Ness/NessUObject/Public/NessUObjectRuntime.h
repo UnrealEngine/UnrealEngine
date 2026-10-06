@@ -147,9 +147,11 @@ struct FCommonStructIds
 	FDualStructId				FieldPath;
 	FDualStructId				Struct;
 	FDualStructId				Class;
+	FDualStructId				ClassDefaultInstance;
 	FDualStructId				Function;
 	FDualStructId				ScriptStruct;
 	FDualStructId				UserDefinedStruct;
+	FDualStructId				UserDefinedStructDefaultInstance;
 	FDualStructId				Enum;
 	FDualStructId				SoftObjectPath;
 	FDualStructId				ClassPtr;
@@ -189,8 +191,6 @@ struct FCommonMemberIds
 	FMemberId					Path;
 	FMemberId					Owner;
 	FMemberId					Items;
-	FMemberId					DefaultStructInstance;
-	FMemberId					ClassDefaultObject;
 	FMemberId					Numerator;
 	FMemberId					Denominator;
 	FMemberId					Type;

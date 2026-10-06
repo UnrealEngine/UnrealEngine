@@ -77,11 +77,6 @@ FType IndexType(const UField* Field)
 	return { IndexScope(Field->GetOuter()), GUE.Names.MakeTypename(Field->GetFName()) };
 }
 
-FType IndexStructDefaultInstance(const UStruct* Struct)
-{
-	return { IndexScope(Struct), GUE.Names.MakeTypename("Default") };
-}
-
 static EMemberPresence GetOccupancy(const UStruct* Struct)
 {
 	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
@@ -511,13 +506,6 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 				GUE.Defaults.Drop(Id);
 			}
 		}
-	}
-
-	FBindId DefaultInstanceId = GUE.Names.IndexBindId(IndexStructDefaultInstance(Struct));
-	if (GUE.Customs.FindStruct(DefaultInstanceId))
-	{
-		UE_LOGFMT(LogNessUObject, Verbose, " Dropping default instance schema {DefaultInstanceId}", GUE.Debug.Print(DefaultInstanceId));
-		GUE.Customs.DropStruct(DefaultInstanceId);
 	}
 }
 

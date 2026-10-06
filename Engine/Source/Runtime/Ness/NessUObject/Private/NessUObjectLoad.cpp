@@ -471,7 +471,6 @@ void FBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
 	// UserDefinedStruct needs to load its default before we can bind it
 	SchemaBindPendingDataDefinedTypes(/*bBindDefaults*/false);
 
-	BindStructDefaultInstance(Struct);
 	LoadDefaultInstance(Struct, ObjectIndex);
 
 	DispatchDefaultBinds();

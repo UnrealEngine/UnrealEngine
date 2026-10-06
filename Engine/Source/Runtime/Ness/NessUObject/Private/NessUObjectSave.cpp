@@ -159,14 +159,10 @@ void FBatchSaver::SaveStructMeta(FBindId Id, const UStruct* Struct)
 	Save(Id, Struct, Struct->GetClass()->GetDefaultObject(), EObjectState::FullObject);
 	check(ObjectIndex == SavedObjects.Num() - 1);
 
-	if (HasStructDefaultInstance(Struct))
+	if (FOptionalBindId DefaultId = GetStructDefaultInstanceId(Struct))
 	{
-		const FBindId DefaultId = GUE.Names.IndexBindId(IndexStructDefaultInstance(Struct));
-		if (GUE.Customs.FindStruct(DefaultId))
-		{
-			FBuiltStruct* BuiltDefault = SaveStruct(Struct, DefaultId, DeltaCtx);
-			SavedDefaults.Emplace(ObjectIndex, DefaultId, BuiltDefault);
-		}
+		FBuiltStruct* BuiltDefault = SaveStruct(Struct, DefaultId.Get(), DeltaCtx);
+		SavedDefaults.Emplace(ObjectIndex, DefaultId.Get(), BuiltDefault);
 	}
 }
 

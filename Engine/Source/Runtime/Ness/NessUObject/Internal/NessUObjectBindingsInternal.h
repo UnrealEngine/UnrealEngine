@@ -58,12 +58,10 @@ bool			IsTypeNative(FType Type);
 bool			IsStaticArrayType(FType Type);
 
 // Helpers for native UField and FProperty meta bindings
-FType			IndexStructDefaultInstance(const UStruct* Struct);
-bool			HasStructDefaultInstance(const UStruct* Struct);
+FOptionalBindId	GetStructDefaultInstanceId(const UStruct* Struct);
 void			CacheParametricProperties(const UStruct* Struct);
 bool			BindStructSchema(FBindId Id, const UStruct* Struct);
 void			BindStructDefaults(FBindId Id, const UStruct* Struct);
-void			BindStructDefaultInstance(const UStruct* Struct);
 void			DropStruct(FBindId Id, const UStruct* Struct);
 
 bool			DeclareEnum(FEnumId Id, const UEnum* Enum);

@@ -12,6 +12,7 @@
 #include "VerseVM/VBPVMFunctionProperty.h"
 
 class FFieldPathProperty;
+class UUserDefinedStruct;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -549,6 +550,30 @@ struct FPropertyBagContainerTypesBinding : ICustomBinding
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 	static bool	Diff(const Type& A, const Type& B, const FBindContext&);
+};
+
+// Shared by every UUserDefinedStruct, the default instance is saved as a dynamic struct member
+struct FUserDefinedStructDefaultInstanceBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(UUserDefinedStruct, DefaultStructInstance);
+	FUserDefinedStructDefaultInstanceBinding(TPropertySpecifier<NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext&) { return &A != &B; }
+};
+
+// Shared by every UClass, the default instance is saved as a reference to the class default object
+struct FClassDefaultInstanceBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(UClass, ClassDefaultObject);
+	FClassDefaultInstanceBinding(TPropertySpecifier<NumMembers>& Spec);
+
+	const FDualStructId ObjectPtrId;
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext&) { return &A != &B; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

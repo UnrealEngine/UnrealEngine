@@ -17,6 +17,7 @@
 #include "Serialization/AsyncPackageLoader.h"
 #include "StructUtils/InstancedStructContainer.h"
 #include "StructUtils/PropertyBag.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/AnsiStrProperty.h"
@@ -461,6 +462,8 @@ struct FNessBindingScope
 	TScopedStructBinding<UFunction, FDefaultRuntime> Function{GUE.Structs.Function};
 	TScopedStructBinding<UScriptStruct, FDefaultRuntime> ScriptStruct{GUE.Structs.ScriptStruct};
 	TScopedStructBinding<UEnum, FDefaultRuntime> Enum{GUE.Structs.Enum};
+	TScopedStructBinding<UUserDefinedStruct, FDefaultRuntime, FUserDefinedStructDefaultInstanceBinding> UserDefinedStructDefaultInstance{GUE.Structs.UserDefinedStructDefaultInstance};
+	TScopedStructBinding<UClass, FDefaultRuntime, FClassDefaultInstanceBinding> ClassDefaultInstance{GUE.Structs.ClassDefaultInstance};
 	TScopedStructBinding<FImplementedInterface, FDefaultRuntime> ImplementedInterface;
 	TScopedStructBinding<TPair<FName, FString>, FDefaultRuntime> NameStringPair;
 	TScopedStructBinding<TPair<FName, int64>, FDefaultRuntime> NameInt64Pair;

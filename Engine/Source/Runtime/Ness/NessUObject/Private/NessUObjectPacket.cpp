@@ -53,7 +53,6 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 			if (UStruct* Struct = Cast<UStruct>(Field))
 			{
 				CacheParametricProperties(Struct);
-				BindStructDefaultInstance(Struct);
 				BatchSaver.SaveStructMeta(Id, Struct);
 			}
 			else
