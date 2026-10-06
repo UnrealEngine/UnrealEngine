@@ -519,7 +519,7 @@ namespace UE::UAF::Editor
 
 		FTemplateItemPtr* DefaultSelectedTemplate = Templates.FindByPredicate([](const FTemplateItemPtr TemplateItem)
 		{
-			return TemplateItem->Template->GetPathName() == TEXT("/UAF/Templates/BasicCharacter/DA_DefaultCharacter.DA_DefaultCharacter");
+			return TemplateItem->Template->GetPathName() == TEXT("/UAFAnimGraph/Templates/BasicCharacter/DA_DefaultCharacter.DA_DefaultCharacter");
 		});
 
 		if (DefaultSelectedTemplate)
