@@ -1,15 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DerivedDataCache.h"
+#include "DerivedDataCachePrivate.h"
 
 #include "Algo/AllOf.h"
 #include "Algo/Find.h"
-#include "Async/Mutex.h"
 #include "Async/SharedLock.h"
 #include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
-#include "Containers/Map.h"
-#include "Containers/Set.h"
 #include "Containers/SharedString.h"
 #include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataCacheMaintainer.h"
@@ -17,14 +15,11 @@
 #include "DerivedDataCacheReplay.h"
 #include "DerivedDataCacheStats.h"
 #include "DerivedDataCacheStore.h"
-#include "DerivedDataCacheUsageStats.h"
+#include "DerivedDataCacheVerify.h"
 #include "DerivedDataPrivate.h"
-#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Logging/StructuredLog.h"
-#include "Misc/EnumClassFlags.h"
-#include "Misc/PathViews.h"
 #include "Misc/ReverseIterate.h"
 
 #include <atomic>
@@ -32,7 +27,7 @@
 namespace UE::DerivedData
 {
 
-class FCache final : public ICacheEx, public ICacheStoreOwner, public ICacheStoreMaintainer
+class FCache final : public ICacheEx, public ICachePrivate, public ICacheStoreOwner, public ICacheStoreMaintainer
 {
 public:
 	FCache() = default;
@@ -43,30 +38,11 @@ public:
 
 	// ICache Interface
 
-	void Put(
-		TConstArrayView<FCachePutRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete) final;
-
-	void Get(
-		TConstArrayView<FCacheGetRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete) final;
-
-	void PutValue(
-		TConstArrayView<FCachePutValueRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete) final;
-
-	void GetValue(
-		TConstArrayView<FCacheGetValueRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete) final;
-
-	void GetChunks(
-		TConstArrayView<FCacheGetChunkRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete) final;
+	void Put(TConstArrayView<FCachePutRequest> Requests, IRequestOwner& Owner, FOnCachePutComplete&& OnComplete) final;
+	void Get(TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheGetComplete&& OnComplete) final;
+	void PutValue(TConstArrayView<FCachePutValueRequest> Requests, IRequestOwner& Owner, FOnCachePutValueComplete&& OnComplete) final;
+	void GetValue(TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheGetValueComplete&& OnComplete) final;
+	void GetChunks(TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheGetChunkComplete&& OnComplete) final;
 
 	ICacheStoreMaintainer& GetMaintainer() final { return *this; }
 
@@ -82,6 +58,16 @@ public:
 
 	void Verify(const FCacheKeyFilter& Filter, ECacheVerifyPolicy Policy, FStringView DumpDirectory) final;
 	void GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) const final;
+
+	// ICachePrivate Interface
+
+	FCacheReplayEpoch GetReplayEpoch() const final { return ReplayEpoch.load(std::memory_order_acquire); }
+
+	void VisitReplayWriter(
+		FCacheReplayEpoch CapturedReplayEpoch,
+		TFunctionWithContext<void (ICacheReplayWriter&, const FCacheKeyFilter&, const FCacheMethodFilter&)> Visitor) final;
+
+	FCacheVerifier& GetVerifier() final { return Verifier; }
 
 	// ICacheStoreOwner Interface
 
@@ -116,12 +102,13 @@ private:
 	{
 		FSharedString Name;
 		ICacheStore* Store = nullptr;
-		std::atomic<ECacheStoreFlags> Flags{};
-		TArray<FCacheStoreStats*> Stats;
+		std::atomic<ECacheStoreFlags> Flags = ECacheStoreFlags::None;
 		mutable FSharedMutex StatsMutex;
+		TArray<FCacheStoreStats*> Stats;
 	};
 
-	TArray<FCacheStoreNode, TInlineAllocator<8>> Nodes;
+	/** Populated by Add before the first request is created and then constant. */
+	TArray<FCacheStoreNode, TFixedAllocator<FCacheStoreMask::MaxStores>> Nodes;
 	FCacheStoreFlagMasks FlagMasks;
 	mutable FSharedMutex FlagMasksMutex;
 
@@ -135,24 +122,12 @@ private:
 	TUniquePtr<ICacheReplayWriter> ReplayWriter;
 	FCacheKeyFilter ReplayKeyFilter;
 	FCacheMethodFilter ReplayMethodFilter;
-	std::atomic<uint32> ReplayEpoch = 0;
+	std::atomic<FCacheReplayEpoch> ReplayEpoch; // Write under ReplayMutex
 	mutable FSharedMutex ReplayMutex;
 
 	// Verify
 
-	FCacheKeyFilter VerifyKeyFilter;
-	FSharedString VerifyDumpDirectory;
-
-	TMap<FCacheBucket, FDerivedDataCacheVerificationStat> VerifyStats;
-	TSet<FCacheKey> VerifyTestedKeys;
-
-	mutable FSharedMutex VerifyMutex;
-	mutable FMutex VerifyStatsMutex;
-	FMutex VerifyTestedMutex;
-
-	bool bVerifyPutOnError = false;
-	bool bVerifyWarnIfMissing = false;
-	bool bVerifyErrorIfDiffers = false;
+	FCacheVerifier Verifier;
 
 	// Stats
 
@@ -168,6 +143,9 @@ private:
 
 FCache::~FCache()
 {
+	SetShuttingDown();
+	WaitForIdle();
+
 	// Delete nodes separately before Nodes is destroyed because destroying stats depends on it.
 	for (FCacheStoreNode& Node : ReverseIterate(Nodes))
 	{
@@ -179,45 +157,30 @@ FCache::~FCache()
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// Public Cache API
+// Cache API
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FCache::Put(
-	TConstArrayView<FCachePutRequest> Requests,
-	IRequestOwner& Owner,
-	FOnCachePutComplete&& OnComplete)
+void FCache::Put(TConstArrayView<FCachePutRequest> Requests, IRequestOwner& Owner, FOnCachePutComplete&& OnComplete)
 {
 	CompleteWithStatus(Requests, OnComplete ? MoveTemp(OnComplete) : [](auto&&) {}, EStatus::Error);
 }
 
-void FCache::Get(
-	TConstArrayView<FCacheGetRequest> Requests,
-	IRequestOwner& Owner,
-	FOnCacheGetComplete&& OnComplete)
+void FCache::Get(TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheGetComplete&& OnComplete)
 {
 	CompleteWithStatus(Requests, OnComplete ? MoveTemp(OnComplete) : [](auto&&) {}, EStatus::Error);
 }
 
-void FCache::PutValue(
-	TConstArrayView<FCachePutValueRequest> Requests,
-	IRequestOwner& Owner,
-	FOnCachePutValueComplete&& OnComplete)
+void FCache::PutValue(TConstArrayView<FCachePutValueRequest> Requests, IRequestOwner& Owner, FOnCachePutValueComplete&& OnComplete)
 {
 	CompleteWithStatus(Requests, OnComplete ? MoveTemp(OnComplete) : [](auto&&) {}, EStatus::Error);
 }
 
-void FCache::GetValue(
-	TConstArrayView<FCacheGetValueRequest> Requests,
-	IRequestOwner& Owner,
-	FOnCacheGetValueComplete&& OnComplete)
+void FCache::GetValue(TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheGetValueComplete&& OnComplete)
 {
 	CompleteWithStatus(Requests, OnComplete ? MoveTemp(OnComplete) : [](auto&&) {}, EStatus::Error);
 }
 
-void FCache::GetChunks(
-	TConstArrayView<FCacheGetChunkRequest> Requests,
-	IRequestOwner& Owner,
-	FOnCacheGetChunkComplete&& OnComplete)
+void FCache::GetChunks(TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheGetChunkComplete&& OnComplete)
 {
 	CompleteWithStatus(Requests, OnComplete ? MoveTemp(OnComplete) : [](auto&&) {}, EStatus::Error);
 }
@@ -303,17 +266,33 @@ void FCache::StartReplay(
 	ReplayWriter = MoveTemp(Writer);
 	ReplayKeyFilter = KeyFilter;
 	ReplayMethodFilter = MethodFilter;
-	ReplayEpoch.fetch_add(1, std::memory_order_release);
+	ReplayEpoch.store(ReplayEpoch.load(std::memory_order_relaxed).Next(), std::memory_order_release);
 }
 
 TNotNull<TUniquePtr<ICacheReplayWriter>> FCache::StopReplay()
 {
 	TUniqueLock Lock(ReplayMutex);
 	checkf(ReplayWriter, TEXT("StopReplay called while no replay writer is active."));
-	ReplayEpoch.fetch_add(1, std::memory_order_release);
+	ReplayEpoch.store(ReplayEpoch.load(std::memory_order_relaxed).Next(), std::memory_order_release);
 	ReplayKeyFilter = {};
 	ReplayMethodFilter = {};
 	return MoveTemp(ReplayWriter);
+}
+
+void FCache::VisitReplayWriter(
+	const FCacheReplayEpoch CapturedReplayEpoch,
+	const TFunctionWithContext<void (ICacheReplayWriter&, const FCacheKeyFilter&, const FCacheMethodFilter&)> Visitor)
+{
+	if (!CapturedReplayEpoch.IsActive())
+	{
+		return;
+	}
+
+	TSharedLock Lock(ReplayMutex);
+	if (ReplayEpoch.load(std::memory_order_acquire) == CapturedReplayEpoch && ReplayWriter)
+	{
+		Visitor(*ReplayWriter, ReplayKeyFilter, ReplayMethodFilter);
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -322,57 +301,12 @@ TNotNull<TUniquePtr<ICacheReplayWriter>> FCache::StopReplay()
 
 void FCache::Verify(const FCacheKeyFilter& Filter, ECacheVerifyPolicy Policy, FStringView DumpDirectory)
 {
-	TUniqueLock Lock(VerifyMutex);
-	{
-		TUniqueLock TestedLock(VerifyTestedMutex);
-		VerifyTestedKeys.Reset();
-	}
-
-	VerifyKeyFilter = Filter;
-	if (!Filter)
-	{
-		VerifyDumpDirectory.Reset();
-		bVerifyPutOnError = false;
-		bVerifyWarnIfMissing = false;
-		bVerifyErrorIfDiffers = false;
-		return;
-	}
-
-	if (!DumpDirectory.IsEmpty())
-	{
-		TStringBuilder<256> DumpDirectoryWithSeparator;
-		FPathViews::Append(DumpDirectoryWithSeparator, DumpDirectory, TEXTVIEW(""));
-		VerifyDumpDirectory = DumpDirectoryWithSeparator;
-	}
-
-	bVerifyPutOnError = EnumHasAnyFlags(Policy, ECacheVerifyPolicy::OverwriteIfDiffers);
-	bVerifyWarnIfMissing = EnumHasAnyFlags(Policy, ECacheVerifyPolicy::WarnIfMissing);
-	bVerifyErrorIfDiffers = EnumHasAnyFlags(Policy, ECacheVerifyPolicy::ErrorIfDiffers);
-
-	if (!VerifyDumpDirectory.IsEmpty() && !GetMultiprocessId())
-	{
-		IFileManager::Get().DeleteDirectory(*VerifyDumpDirectory, /*bRequireExists*/ false, /*bTree*/ true);
-	}
+	Verifier.Configure(Filter, Policy, DumpDirectory);
 }
 
 void FCache::GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) const
 {
-	TUniqueLock VerifyStatsLock(VerifyStatsMutex);
-	for (const TPair<FCacheBucket, FDerivedDataCacheVerificationStat>& Entry : VerifyStats)
-	{
-		TStringBuilder<64> BucketName;
-		Entry.Key.ToDisplayName(BucketName);
-		FDerivedDataCacheVerificationStat* StatToRecord = Algo::FindBy(OutStats.Entries, BucketName.ToView(), &FDerivedDataCacheVerificationStat::BucketName);
-		if (StatToRecord != nullptr)
-		{
-			*StatToRecord += Entry.Value;
-		}
-		else
-		{
-			FDerivedDataCacheVerificationStat& NewEntry = OutStats.Entries.Emplace_GetRef(Entry.Value);
-			NewEntry.BucketName = BucketName;
-		}
-	}
+	Verifier.GatherStats(OutStats);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
