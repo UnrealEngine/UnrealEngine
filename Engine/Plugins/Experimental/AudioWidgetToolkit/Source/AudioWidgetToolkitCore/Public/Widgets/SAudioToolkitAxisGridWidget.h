@@ -15,7 +15,7 @@ namespace UE::Audio::WidgetToolkit
 	/**
 	 * A simple grid of evenly- or midpoint-split division lines along one axis.
 	 */
-	class UE_API SAudioToolkitAxisGridWidget : public SLeafWidget
+	class SAudioToolkitAxisGridWidget : public SLeafWidget
 	{
 	public:
 		SLATE_BEGIN_ARGS(SAudioToolkitAxisGridWidget)
@@ -37,24 +37,24 @@ namespace UE::Audio::WidgetToolkit
 			SLATE_ARGUMENT(int32, NumDivisions)
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		// Pushes the style + behavior fields from a settings struct (used by the UMG wrapper). Only overwrites fields that are not caller-bound.
-		void SetSettings(const FAudioToolkitAxisGridWidgetSettings& InSettings);
+		UE_API void SetSettings(const FAudioToolkitAxisGridWidgetSettings& InSettings);
 
 		// Appends this widget's editable options to a context menu, skipping caller-bound settings. Sections are the caller's responsibility.
-		void AddContextMenuEntries(FMenuBuilder& OutMenuBuilder);
+		UE_API void AddContextMenuEntries(FMenuBuilder& OutMenuBuilder);
 
 		// Current grid line color.
-		FSlateColor GetGridColor() const;
+		UE_API FSlateColor GetGridColor() const;
 
 		// Current grid line thickness, in slate units.
-		float GetGridThickness() const;
+		UE_API float GetGridThickness() const;
 
 		// SWidget interface overrides
-		virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
-		virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
-		virtual bool ComputeVolatility() const override;
+		UE_API virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const override;
+		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
+		UE_API virtual bool ComputeVolatility() const override;
 
 	private:
 		// Context-menu handlers.
