@@ -152,6 +152,12 @@ void FEditorToolbox::PopulateModeSection(UToolMenu* InToolMenu) const
 		return;
 	}
 
+	// For single mode support (i.e. default), do not show mode menu
+	if (ModeRegistry->GetSupportedModeNames(*Overlay->GetOverlayContext()).Num() <= 1)
+	{
+		return;
+	}
+
 	FModeMetadata ActiveMetadata;
 	if (const TSharedPtr<FMode> ActiveMode = Overlay->GetActiveMode())
 	{
