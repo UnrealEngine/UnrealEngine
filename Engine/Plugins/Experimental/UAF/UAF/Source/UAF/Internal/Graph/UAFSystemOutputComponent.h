@@ -28,6 +28,7 @@ namespace UE::UAF::Tests
 {
 struct FUAFSystemTests;
 struct FUAFControlRigNodeTests;
+struct FUAFSystemOutputComponentTests;
 }
 
 struct FUAFNotifyHandlerPipelineTests;
@@ -111,19 +112,20 @@ private:
 	// If the serial numbers differ, a callback to the InFunction occurs, otherwise the call is skipped.
 	// If the supplied serial number matches the one held in this component, then the pose is assumed to have not been written, so no work needs to occur
 	// If the serial number supplied is zero, then the GenerateRenderData call will always be made
-	// InFunction can also be skipped if other invariants are not satisfied (e.g. null or mismatched mesh)
+	// InFunction can also be skipped if other invariants are not satisfied (e.g. no valid pose written, null or mismatched mesh)
 	// @param    InSerialNumber    The current serial number that the reader holds
 	// @param    InFunction        Function that will be called if conditions are met
-	// @return true if the read was successful (i.e. the serial numbers were mismatched)
+	// @return true if the read was successful (i.e. the serial numbers were mismatched and a valid pose was written)
 	UE_API bool GenerateRenderData(uint32 InSerialNumber, FReadOutputFunc InFunction) const;
 
 	// Read the output value etc. for internal UAF use
 	// If the serial numbers differ, a callback to the InFunction occurs, otherwise the call is skipped.
 	// If the supplied serial number matches the one held in this component, then the pose is assumed to have not been written, so no work needs to occur
 	// If the serial number supplied is zero, then the GenerateRenderData call will always be made
+	// InFunction is also skipped if no valid pose has been written
 	// @param    InSerialNumber    The current serial number that the reader holds
 	// @param    InFunction        Function that will be called if conditions are met
-	// @return true if the read was successful (i.e. the serial numbers were mismatched)
+	// @return true if the read was successful (i.e. the serial numbers were mismatched and a valid pose was written)
 	UE_API bool ReadOutput(uint32 InSerialNumber, FReadOutputFunc InFunction) const;
 
 	// Called to bind this component to a specific system output adapter (e.g. mesh component)
@@ -140,6 +142,7 @@ private:
 	friend UUAFComponent;
 	friend UE::UAF::Tests::FUAFSystemTests;
 	friend UE::UAF::Tests::FUAFControlRigNodeTests;
+	friend UE::UAF::Tests::FUAFSystemOutputComponentTests;
 	friend struct UE::UAF::FSystemReference;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend struct ::FUAFImmediateNotifyTests;

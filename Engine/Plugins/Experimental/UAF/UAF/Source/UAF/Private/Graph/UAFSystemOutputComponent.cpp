@@ -199,13 +199,20 @@ bool FUAFSystemOutputComponent::GenerateRenderData(uint32 InSerialNumber, FReadO
 	// Note LOD can vary across the frame due to streaming and unfenced other LOD calculations, so clients must deal with LODs that are
 	// inconsistent between OnBeginExecution's GetInputData and this call
 	UE::UAF::ISystemOutputAdapter::FInputData InputData = SystemOutputAdapter->GetInputData();
-	if (ensure(InputData.SkeletalMesh == Mesh))
+	if (!ensure(InputData.SkeletalMesh == Mesh))
 	{
-		InFunction(WriteSerialNumber, Pose, RefPose);
-		return true;
+		return false;
 	}
 
-	return false;
+	// A non-zero serial only means WriteOutput ran. Either write path can leave an unprepared pose unchanged, and so can a
+	// bundle that holds no LOD pose.
+	if (!Pose.LODPose.IsValid())
+	{
+		return false;
+	}
+
+	InFunction(WriteSerialNumber, Pose, RefPose);
+	return true;
 }
 
 bool FUAFSystemOutputComponent::ReadOutput(uint32 InSerialNumber, FReadOutputFunc InFunction) const
@@ -218,6 +225,13 @@ bool FUAFSystemOutputComponent::ReadOutput(uint32 InSerialNumber, FReadOutputFun
 
 	// Always call the read function when the supplied serial is zero, otherwise only call it on mismatched serial numbers
 	if (InSerialNumber != 0 && InSerialNumber == WriteSerialNumber)
+	{
+		return false;
+	}
+
+	// A non-zero serial only means WriteOutput ran. Either write path can leave an unprepared pose unchanged, and so can a
+	// bundle that holds no LOD pose.
+	if (!Pose.LODPose.IsValid())
 	{
 		return false;
 	}
