@@ -118,11 +118,16 @@ namespace UE::Audio::WidgetToolkit
 
 	float FAudioToolkitValueMapper::ToNormalized(float InValue) const
 	{
+		// Quantize and ToNormalizedContinuous both clamp to the range.
+		return ToNormalizedContinuous(IsDiscrete() ? Quantize(InValue) : InValue);
+	}
+
+	float FAudioToolkitValueMapper::ToNormalizedContinuous(float InValue) const
+	{
 		const float RangeMin = GetRangeMin();
 		const float RangeMax = GetRangeMax();
 
-		const float ClampedInValue = FMath::Clamp(InValue, RangeMin, RangeMax);
-		const float Value = IsDiscrete() ? Quantize(ClampedInValue) : ClampedInValue;
+		const float Value = FMath::Clamp(InValue, RangeMin, RangeMax);
 
 		float TravelFraction = 0.0f;
 

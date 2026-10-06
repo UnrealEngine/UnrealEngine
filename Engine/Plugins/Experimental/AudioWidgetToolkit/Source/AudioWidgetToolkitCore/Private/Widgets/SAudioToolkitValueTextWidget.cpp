@@ -11,6 +11,7 @@
 #include "Settings/AudioToolkitValueControlSettings.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
+#include "Utils/AudioToolkitValueFormatUtils.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
@@ -20,23 +21,6 @@ namespace UE::Audio::WidgetToolkit
 {
 	namespace SAudioToolkitValueTextWidgetPrivate
 	{
-		// Decimal places needed to render InValue exactly, capped at 3 (the readout's maximum).
-		int32 CountDecimals(float InValue)
-		{
-			int32 Decimals = 0;
-			float Scaled = InValue;
-
-			// The relative tolerance absorbs float scaling error (a few 1e-7) but must stay well below 0.5
-			// relative, or real fractions at larger magnitudes (e.g. 500.25) read as whole numbers.
-			while (Decimals < 3 && !FMath::IsNearlyEqual(Scaled, FMath::RoundToFloat(Scaled), FMath::Abs(Scaled) * 1.0e-6f))
-			{
-				Scaled *= 10.0f;
-				++Decimals;
-			}
-
-			return Decimals;
-		}
-
 		// Parses a numeric string the way engine numeric entry does: current-culture formatting rules
 		// first, culture-agnostic as a fallback; the whole string must parse.
 		bool ParseValueText(const FString& InText, float& OutValue)
@@ -133,15 +117,13 @@ namespace UE::Audio::WidgetToolkit
 
 	void SAudioToolkitValueTextWidget::SetStepSize(float InStepSize, float InGridAnchor)
 	{
-		using namespace SAudioToolkitValueTextWidgetPrivate;
-
 		TOptional<int32> NewFixedDecimals;
 
 		if (InStepSize > 0.0f)
 		{
 			// Every reachable grid value is InGridAnchor + N * InStepSize, so the finer of the two
 			// precisions is exactly the precision worth showing. Capped at 3, the readout's usual maximum.
-			NewFixedDecimals = FMath::Max(CountDecimals(InStepSize), CountDecimals(InGridAnchor));
+			NewFixedDecimals = FMath::Max(ValueFormatUtils::CountDecimals(InStepSize), ValueFormatUtils::CountDecimals(InGridAnchor));
 		}
 
 		if (NewFixedDecimals != FixedDecimals)

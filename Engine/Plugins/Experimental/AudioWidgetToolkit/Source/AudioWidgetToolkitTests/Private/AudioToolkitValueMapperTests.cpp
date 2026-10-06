@@ -465,6 +465,49 @@ bool FAudioToolkitValueMapperStepEdgeTest::RunTest(const FString& InParameters)
 	return true;
 }
 
+// ToNormalizedContinuous skips the step-grid snap ToNormalized applies, clamps to the range, and matches ToNormalized exactly on a continuous mapper.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioToolkitValueMapperToNormalizedContinuousTest, "AudioWidgetToolkit.ValueMapper.ToNormalizedContinuous", AUDIO_TOOLKIT_MAPPER_TEST_FLAGS)
+bool FAudioToolkitValueMapperToNormalizedContinuousTest::RunTest(const FString& InParameters)
+{
+	using namespace UE::Audio::WidgetToolkit;
+	using namespace UE::Audio::WidgetToolkit::Tests;
+
+	// Grid 0, 4, 8: ToNormalized snaps 6 to 8.
+	const FAudioToolkitValueMapper Discrete = MakeMapper(EAudioToolkitValueMapping::Linear, 0.0f, 10.0f, 4.0f);
+
+	TestNearlyEqual(TEXT("Snapped"), Discrete.ToNormalized(6.0f), 0.8f, UE_KINDA_SMALL_NUMBER);
+	TestNearlyEqual(TEXT("Unsnapped"), Discrete.ToNormalizedContinuous(6.0f), 0.6f, UE_KINDA_SMALL_NUMBER);
+	TestNearlyEqual(TEXT("Clamped above range"), Discrete.ToNormalizedContinuous(12.0f), 1.0f, UE_KINDA_SMALL_NUMBER);
+
+	FAudioToolkitValueMapper DecibelsMapper;
+	DecibelsMapper.Configure(EAudioToolkitValueMapping::Decibels, FAudioToolkitValueRange{ .Start = -60.0f, .End = 6.0f }, 0.0f, 3.0f);
+
+	for (const float Value : { -60.0f, -24.0f, -6.0f, 0.0f, 6.0f })
+	{
+		TestNearlyEqual(TEXT("Continuous mapper matches ToNormalized"), DecibelsMapper.ToNormalizedContinuous(Value), DecibelsMapper.ToNormalized(Value), UE_KINDA_SMALL_NUMBER);
+	}
+
+	return true;
+}
+
+// The accessors report the configured mapping and step size; a negative step reads 0, the continuous marker.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioToolkitValueMapperAccessorsTest, "AudioWidgetToolkit.ValueMapper.Accessors", AUDIO_TOOLKIT_MAPPER_TEST_FLAGS)
+bool FAudioToolkitValueMapperAccessorsTest::RunTest(const FString& InParameters)
+{
+	using namespace UE::Audio::WidgetToolkit;
+	using namespace UE::Audio::WidgetToolkit::Tests;
+
+	const FAudioToolkitValueMapper Frequency = MakeMapper(EAudioToolkitValueMapping::Frequency, 20.0f, 20000.0f, 0.0f);
+
+	TestTrue(TEXT("Mapping is Frequency"), Frequency.GetMapping() == EAudioToolkitValueMapping::Frequency);
+	TestEqual(TEXT("Continuous step is 0"), Frequency.GetStepSize(), 0.0f);
+
+	TestEqual(TEXT("Step reads back"), MakeMapper(EAudioToolkitValueMapping::Linear, 0.0f, 10.0f, 0.5f).GetStepSize(), 0.5f);
+	TestEqual(TEXT("Negative step reads 0"), MakeMapper(EAudioToolkitValueMapping::Linear, 0.0f, 10.0f, -1.0f).GetStepSize(), 0.0f);
+
+	return true;
+}
+
 #undef AUDIO_TOOLKIT_MAPPER_TEST_FLAGS
 
 #endif // WITH_DEV_AUTOMATION_TESTS

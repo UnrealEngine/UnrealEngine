@@ -61,6 +61,9 @@ namespace UE::Audio::WidgetToolkit
 		// Value (units) to NormalizedValue (0..1), quantizing to the step grid first when discrete.
 		UE_API float ToNormalized(float InValue) const;
 
+		// Value (units) to NormalizedValue (0..1) without the step-grid snap, clamped to the range; for markings that must sit at exact values.
+		UE_API float ToNormalizedContinuous(float InValue) const;
+
 		// Grid index of the given value, counted from travel start; INDEX_NONE when continuous.
 		UE_API int32 GetStepIndex(float InValue) const;
 
@@ -74,6 +77,11 @@ namespace UE::Audio::WidgetToolkit
 		UE_API FAudioToolkitValueRange GetEffectiveRange() const;
 
 		bool IsDiscrete() const { return StepSize > 0.0f; }
+
+		EAudioToolkitValueMapping GetMapping() const { return Mapping; }
+
+		// Grid step in value units; 0 when continuous.
+		float GetStepSize() const { return StepSize; }
 
 	private:
 		// Forward mapping evaluation: raw function when monotonic with finite samples, look-up table (LUT) otherwise.
