@@ -179,6 +179,12 @@ private:
 
 	public:
 		FMovingAverageStorage();
+
+		/**
+		 * PingAccumulator holds pointers into this object (its consumer, PingValues, and a view of its own bin array),
+		 * so it must never be copied, moved or relocated. See PingMovingAverageStorage.
+		 */
+		UE_NONCOPYABLE(FMovingAverageStorage);
 	};
 
 	/**
@@ -433,8 +439,11 @@ private:
 	/** Storage used for EPingType's that don't use averaging */
 	TArray<FNoAverageStorage> PingNoAverageStorage;
 
-	/** Storage used for EPingType's that use a moving average */
-	TArray<FMovingAverageStorage> PingMovingAverageStorage;
+	/**
+	 * Storage used for EPingType's that use a moving average.
+	 * Each element is heap allocated, because FMovingAverageStorage is self-referencing and TArray growth relocates elements in memory.
+	 */
+	TArray<TUniquePtr<FMovingAverageStorage>> PingMovingAverageStorage;
 
 	/** Storage used for EPingType's that use PlayerState ping code averaging */
 	TArray<FPlayerStateAvgStorage> PingPlayerStateAvgStorage;

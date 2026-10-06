@@ -417,7 +417,7 @@ void FNetPing::Init()
 			}
 			else if (AvgType == EPingAverageType::MovingAverage)
 			{
-				return PingMovingAverageStorage.AddDefaulted();
+				return PingMovingAverageStorage.Add(MakeUnique<FMovingAverageStorage>());
 			}
 			else //if (AvgType == EPingAverageType::PlayerStateAvg)
 			{
@@ -498,7 +498,7 @@ void FNetPing::UpdatePing(EPingType PingType, double TimeVal, double PingValue)
 		}
 		else if (CurAvgType == EPingAverageType::MovingAverage)
 		{
-			FMovingAverageStorage& CurStorage = PingMovingAverageStorage[StorageIdx];
+			FMovingAverageStorage& CurStorage = *PingMovingAverageStorage[StorageIdx];
 
 			CurStorage.PingAccumulator.AddMeasurement(TimeVal, PingValue);
 
@@ -654,7 +654,7 @@ const FSampleMinMaxAvg& FNetPing::GetPingStorageValues(EPingType PingType) const
 	}
 	else if (CurAvgType == EPingAverageType::MovingAverage)
 	{
-		return PingMovingAverageStorage[StorageIdx].PingValues;
+		return PingMovingAverageStorage[StorageIdx]->PingValues;
 	}
 	else //if (CurAvgType == EPingAverageType::PlayerStateAvg)
 	{
@@ -678,7 +678,7 @@ FNetPing::FAverageStorageBase& FNetPing::GetPingStorageBase(EPingType PingType)
 	}
 	else if (CurAvgType == EPingAverageType::MovingAverage)
 	{
-		return PingMovingAverageStorage[StorageIdx];
+		return *PingMovingAverageStorage[StorageIdx];
 	}
 	else //if (CurAvgType == EPingAverageType::PlayerStateAvg)
 	{
@@ -735,7 +735,7 @@ void FNetPing::ResetPingValues(EPingType PingType)
 		}
 		else if (CurAvgType == EPingAverageType::MovingAverage)
 		{
-			FMovingAverageStorage& CurStorage = PingMovingAverageStorage[StorageIdx];
+			FMovingAverageStorage& CurStorage = *PingMovingAverageStorage[StorageIdx];
 
 			CurStorage.PingCount = 0;
 			CurStorage.PingTimeouts = 0;
