@@ -67,6 +67,16 @@ int32 CountActorsOfClass(TNotNull<UWorld*> World, TNotNull<const UClass*> ActorC
 	return Count;
 }
 
+/**
+ * The default sound_component names no asset, so its sound never resolves and every read of it retries the load.
+ * Once the game world has begun play each retry warns, and every publish of the fragments reads the sound, so the count follows the test's setter calls.
+ */
+void ExpectSyncLoadWarnings(FAutomationTestBase& Test)
+{
+	constexpr int32 AtLeastOnce = 0;
+	Test.AddExpectedMessagePlain(TEXT("Sync loading Verse asset"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, AtLeastOnce);
+}
+
 } // SceneGraphMassAudioTests
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassAudioEntityCarriesFragmentsTest, UE_TEST_NAME_ROOT ".EntityCarriesAudioFragments"
@@ -84,6 +94,7 @@ bool FSceneGraphMassAudioEntityCarriesFragmentsTest::RunTest(const FString& Para
 	}
 	// The Mass processing phases, where the audio processors run, start with the world's play.
 	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+	SceneGraphMassAudioTests::ExpectSyncLoadWarnings(*this);
 
 	const UScriptStruct* StateFragmentStruct = SceneGraphMassAudioTests::FindAudioStateFragmentStruct();
 	UTEST_NOT_NULL(TEXT("The playback state fragment type"), StateFragmentStruct);
@@ -221,6 +232,7 @@ bool FSceneGraphMassAudioComponentRemovalStripsFragmentsTest::RunTest(const FStr
 	}
 	// The Mass processing phases, where the audio processors run, start with the world's play.
 	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+	SceneGraphMassAudioTests::ExpectSyncLoadWarnings(*this);
 
 	verse::entity* Child = nullptr;
 	verse::sound_component* Sound = nullptr;
