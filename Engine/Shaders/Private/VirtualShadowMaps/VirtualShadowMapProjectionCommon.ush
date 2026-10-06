@@ -232,7 +232,7 @@ FVirtualShadowMapClipmapRelativeTransform MakeIdentityClipmapTransform()
 	return Result;
 }
 
-FVirtualShadowMapClipmapRelativeTransform WaveReadLaneFirst(FVirtualShadowMapClipmapRelativeTransform In)
+FVirtualShadowMapClipmapRelativeTransform WaveReadLaneFirstStruct(FVirtualShadowMapClipmapRelativeTransform In)
 {
 	FVirtualShadowMapClipmapRelativeTransform Result;
 	Result.Scale = WaveReadLaneFirst(In.Scale);
@@ -289,14 +289,14 @@ struct FVSMSampleMetadata
 	FShadowPhysicalPage PhysicalPage; 
 };
 
-FVSMSampleMetadata WaveReadLaneFirst(FVSMSampleMetadata In)
+FVSMSampleMetadata WaveReadLaneFirstStruct(FVSMSampleMetadata In)
 {
 	FVSMSampleMetadata Result;
 	Result.bValid = (bool)WaveReadLaneFirst((uint)In.bValid);
 	Result.VirtualPageAddress = WaveReadLaneFirst(In.VirtualPageAddress);
 	Result.LevelOffset = WaveReadLaneFirst(In.LevelOffset);
-	Result.LevelTransform = WaveReadLaneFirst(In.LevelTransform);
-	Result.PhysicalPage = WaveReadLaneFirst(In.PhysicalPage);
+	Result.LevelTransform = WaveReadLaneFirstStruct(In.LevelTransform);
+	Result.PhysicalPage = WaveReadLaneFirstStruct(In.PhysicalPage);
 	return Result;
 }
 

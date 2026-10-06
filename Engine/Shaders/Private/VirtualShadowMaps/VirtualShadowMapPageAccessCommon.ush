@@ -265,7 +265,7 @@ struct FShadowPhysicalPage
 	bool bThisLODValid;		// Valid page mapped at this specific level (equivalent to bAnyMipValid && LODOffset == 0)
 };
 
-FShadowPhysicalPage WaveReadLaneFirst(FShadowPhysicalPage In)
+FShadowPhysicalPage WaveReadLaneFirstStruct(FShadowPhysicalPage In)
 {
 	FShadowPhysicalPage Result;
 	Result.PhysicalAddress = WaveReadLaneFirst(In.PhysicalAddress);

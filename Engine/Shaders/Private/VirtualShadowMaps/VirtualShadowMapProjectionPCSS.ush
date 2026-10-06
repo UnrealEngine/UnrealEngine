@@ -298,7 +298,7 @@ FVirtualShadowMapSampleResult TracePCSSDirectional(
 	// 2. Check if every lane's kernel fits inside one physical page.
 	//    If so, we can use SharedPage for sampling and avoid pagetable walk overhead.
 
-	FVSMSampleMetadata SharedPage = WaveReadLaneFirst(MyCandidate);
+	FVSMSampleMetadata SharedPage = WaveReadLaneFirstStruct(MyCandidate);
 	float4 SharedPageL0UVRect = WaveReadLaneFirst(MyCandidatePageL0UVRect); // Rect of the page in level-0 UV space
 
 	// Take the page from the first lane, and check if the kernel bbox of the current lane fits inside of it.
