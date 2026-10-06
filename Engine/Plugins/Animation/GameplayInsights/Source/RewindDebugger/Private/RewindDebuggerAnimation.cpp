@@ -506,7 +506,7 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 									ObjectId,
 									bQueueForReset,
 									bApplyMesh);
-								if (bMeshResolved)
+								if (bMeshResolved && SpawnedMeshComponentInfo)
 								{
 									SpawnedMeshComponentInfo->bMeshApplied = true;
 								}
