@@ -39,11 +39,7 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FGlobals::FGlobals()
-: Enums(FDebugIds(Names))
-, Schemas(FDebugIds(Names))
-, Metadatas(FDebugIds(Names))
-, Customs(FDebugIds(Names))
-, Scopes(Names)
+: Scopes(Names)
 , EnumIds(Scopes, Names)
 , Structs(Scopes, Names)
 , Properties(Scopes, Names)
@@ -51,6 +47,10 @@ FGlobals::FGlobals()
 , Members(Names)
 , VersePrimitiveIds(Scopes, Names)
 , Debug(Names)
+, Enums(FDebugIds(Names))
+, Schemas(FDebugIds(Names))
+, Metadatas(FDebugIds(Names))
+, Customs(FDebugIds(Names))
 , Factories(MakeUnique<FPropertyBindingFactories>())
 , StructSupport(MakeUnique<FStructSupport>())
 {}

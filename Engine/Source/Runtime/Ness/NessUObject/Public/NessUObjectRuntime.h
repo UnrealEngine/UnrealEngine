@@ -281,21 +281,23 @@ struct FGlobals
 	~FGlobals();
 
 	TIdIndexer<FSensitiveName>	Names;
+
+	const FCommonScopeIds		Scopes;
+	const FCommonEnumIds		EnumIds;
+	const FCommonStructIds		Structs;
+	const FCommonPropertyStructIds Properties;
+	const FCommonTypenameIds	Typenames;
+	const FCommonMemberIds		Members;
+	const FVersePrimitiveIds	VersePrimitiveIds;
+	const FDebugIds				Debug;
+
 	FEnumDeclarations			Enums;
 	FSchemaBindings				Schemas;
 	FMetadataBindings 			Metadatas;
 	FCustomBindingsBottom		Customs;
 	FDefaultStructs				Defaults;
-	FCommonScopeIds				Scopes;
-	FCommonEnumIds				EnumIds;
-	FCommonStructIds			Structs;
-	FCommonPropertyStructIds	Properties;
-	FCommonTypenameIds			Typenames;
-	FCommonMemberIds			Members;
 	FDynamicIds					DynamicIds;
-	FVersePrimitiveIds			VersePrimitiveIds;
 	//Upgrade::FHistory			Upgrades;
-	FDebugIds					Debug;
 
 	TUniquePtr<FPropertyBindingFactories>	Factories;
 	TUniquePtr<FStructSupport>				StructSupport;
