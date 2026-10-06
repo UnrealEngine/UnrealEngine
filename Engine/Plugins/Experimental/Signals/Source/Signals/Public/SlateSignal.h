@@ -34,40 +34,43 @@ class TSlateSignal
 
 public:
 
+	using FSignalType = TSignal<ValueType>;
+	using FTraits = FSignalType::FTraits;
+	using FValue = FSignalType::FValue;
+	using FGetResult = FSignalType::FGetResult;
+
 	TSlateSignal() = default;
 	TSlateSignal(const TSlateSignal&) = default;
-	TSlateSignal(const ValueType& InValue)
+	TSlateSignal(const FValue& InValue)
 		: DefaultValue(InValue)
 	{
 	}
-	TSlateSignal(ValueType&& InValue)
+	TSlateSignal(FValue&& InValue)
 		: DefaultValue(MoveTemp(InValue))
 	{
 	}
-	
+
 	~TSlateSignal()
 	{
 		DropSignal();
 	}
 
-	using SignalType = TSignal<ValueType>;
-
 	/** Sets the default value of the signal, invalidating the provided widget. */
-	void SetDefaultValue(SWidget& Widget, const ValueType& InValue)
+	void SetDefaultValue(SWidget& Widget, const FValue& InValue)
 	{
 		DefaultValue = InValue;
 		Widget.Invalidate(Reason);
 	}
-	
+
 	/** Sets the default value of the signal, invalidating the provided widget. */
-	void SetDefaultValue(SWidget& Widget, ValueType&& InValue)
+	void SetDefaultValue(SWidget& Widget, FValue&& InValue)
 	{
 		DefaultValue = MoveTemp(InValue);
 		Widget.Invalidate(Reason);
 	}
 
 	/** Connects to the provided signal (or clears the signal if nullptr), invalidating the provided widget. */
-	void Bind(SWidget& Widget, const SignalType::FPtr& InSignal)
+	void Bind(SWidget& Widget, const FSignalType::FPtr& InSignal)
 	{
 		DropSignal();
 		Signal = InSignal;
@@ -80,13 +83,13 @@ public:
 	}
 	
 	/** Gets the current value of the connected signal or the default value if no signal is connected. */
-	const ValueType& Get() const
+	FGetResult Get() const
 	{
 		if (Signal)
 		{
 			return Signal->Get();
 		}
-		return DefaultValue;
+		return FTraits::Get(DefaultValue);
 	}
 	
 private:
@@ -100,7 +103,7 @@ private:
 		}
 	}
 	
-	ValueType DefaultValue;
+	FTraits::FStorage DefaultValue;
 	TSignal<ValueType>::FPtr Signal;
 };
 

@@ -4,6 +4,8 @@
 
 #include "TSignal.h"
 
+#include <type_traits>
+
 namespace UE::Signals
 {
 
@@ -15,6 +17,17 @@ class TWritableSignal : public TSignal<ObjectType>
 {
 public:
 	using FPtr = TSharedPtr<TWritableSignal<ObjectType>>;
+	using FValue = typename TSignal<ObjectType>::FValue;
+
+private:
+	/**
+	 * Values may be converted explicitly, but pointers must convert implicitly.
+	 * Otherwise, the casts below would allow casting away const, unchecked downcasts, and reinterpreting unrelated pointers.
+	 */
+	template<typename OtherType>
+	static constexpr bool TIsCompatible_V = !std::is_pointer_v<FValue> || std::is_convertible_v<const OtherType&, FValue>;
+
+public:
 
 	/** Initializes the signal with the default value of the wrapped type. */
 	TWritableSignal()
@@ -23,38 +36,41 @@ public:
 	}
 
 	/** Initializes the signal via a compatible value. */
-	template<typename OtherType>
+	template<typename OtherType> requires TIsCompatible_V<OtherType>
 	TWritableSignal(const OtherType& InInitialValue)
-		: TSignal<ObjectType>(static_cast<ObjectType>(InInitialValue))
+		: TSignal<ObjectType>(static_cast<FValue>(InInitialValue))
 	{
 	}
 
 	/** Initializes the signal via a default value. */
-	TWritableSignal(ObjectType&& InInitialValue)
+	TWritableSignal(FValue&& InInitialValue)
 		: TSignal<ObjectType>(MoveTemp(InInitialValue))
 	{
 	}
 
 	/** Set the value of the signal via a compatible type. */
-	template<typename OtherType>
+	template<typename OtherType> requires TIsCompatible_V<OtherType>
 	void Set(const OtherType& InNewValue)
 	{
-		TSignal<ObjectType>::SetValue(ObjectType(InNewValue));
+		TSignal<ObjectType>::SetValue(FValue(InNewValue));
 	}
 
 	/** Set the value of the signal. */
-	void Set(ObjectType&& InNewValue)
+	void Set(FValue&& InNewValue)
 	{
 		TSignal<ObjectType>::SetValue(MoveTemp(InNewValue));
 	}
 
 };
 
-/** A convenience function for creating a signal pointer with the given initial value. */
+/**
+ * A convenience function for creating a signal pointer with the given initial value.
+ * UObject and IInterface pointers create a signal of the pointee type, e.g. Writable(UFoo*) returns a TWritableSignal<UFoo>.
+ */
 template<typename ValueType>
-TWritableSignal<ValueType>::FPtr Writable(ValueType InValue)
+TWritableSignal<TSignalObjectType_T<ValueType>>::FPtr Writable(ValueType InValue)
 {
-	return MakeShared<TWritableSignal<ValueType>>(InValue);
+	return MakeShared<TWritableSignal<TSignalObjectType_T<ValueType>>>(InValue);
 }
 
 }

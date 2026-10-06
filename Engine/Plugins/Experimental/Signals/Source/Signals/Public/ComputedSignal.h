@@ -44,7 +44,8 @@ class TComputedSignal : public TSignal<ObjectType>
 {
 public:
 	using FPtr = TSharedPtr<TComputedSignal<ObjectType>>;
-	DECLARE_DELEGATE_RetVal(ObjectType, FComputeEvent);
+	using FValue = TSignal<ObjectType>::FValue;
+	DECLARE_DELEGATE_RetVal(FValue, FComputeEvent);
 
 	virtual ~TComputedSignal()
 	{
@@ -105,7 +106,7 @@ protected:
 		}
 	}
 
-	ObjectType ComputeValue()
+	FValue ComputeValue()
 	{
 		if (ComputeEvent.IsBound())
 		{
@@ -124,12 +125,15 @@ private:
 	TArray<TPair<FDelegateHandle, TWeakPtr<FBaseSignal>>> TrackedSignals;
 };
 
-/** A convenience function for creating a new computed signal from a lambda. */
+/**
+ * A convenience function for creating a new computed signal from a lambda.
+ * Lambdas returning UObject or IInterface pointers create a signal of the pointee type, e.g. a lambda returning UFoo* creates a TComputedSignal<UFoo>.
+ */
 template<typename LambdaType>
-TComputedSignal<std::remove_reference_t<TInvokeResult_T<LambdaType&>>>::FPtr ComputedLambda(LambdaType&& InFunction) 
+TComputedSignal<TSignalObjectType_T<typename std::remove_reference<TInvokeResult_T<LambdaType&>>::type>>::FPtr ComputedLambda(LambdaType&& InFunction)
 {
 	using FValueType = std::remove_reference_t<TInvokeResult_T<LambdaType&>>;
-	using FSignal = TComputedSignal<FValueType>;
+	using FSignal = TComputedSignal<TSignalObjectType_T<FValueType>>;
 	return MakeShared<FSignal>(FSignal::FComputeEvent::CreateLambda(InFunction));
 }
 
