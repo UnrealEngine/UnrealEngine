@@ -784,7 +784,7 @@ public:
 
 	void FlushIntoCommandList(
 		FD3D12CommandList& CommandList,
-		FD3D12QueryAllocator& TimestampAllocator);
+		FD3D12QueryAllocator& QueryAllocator);
 
 	int32 Num() const { return Barriers.Num(); }
 
@@ -813,7 +813,7 @@ void FD3D12LegacyBarriersBatcher::AddUAV(
 
 	if (!GD3D12BatchResourceBarriers)
 	{
-		FlushIntoCommandList(Context.GetCommandList(), Context.GetTimestampQueries());
+		FlushIntoCommandList(Context.GetCommandList(), Context.GetQueryAllocator());
 	}
 }
 
@@ -878,7 +878,7 @@ int32 FD3D12LegacyBarriersBatcher::AddTransition(
 
 	if (!GD3D12BatchResourceBarriers)
 	{
-		FlushIntoCommandList(Context.GetCommandList(), Context.GetTimestampQueries());
+		FlushIntoCommandList(Context.GetCommandList(), Context.GetQueryAllocator());
 	}
 
 	return 1;
@@ -907,26 +907,26 @@ void FD3D12LegacyBarriersBatcher::AddAliasingBarrier(
 
 	if (!GD3D12BatchResourceBarriers)
 	{
-		FlushIntoCommandList(Context.GetCommandList(), Context.GetTimestampQueries());
+		FlushIntoCommandList(Context.GetCommandList(), Context.GetQueryAllocator());
 	}
 }
 
 void FD3D12LegacyBarriersBatcher::FlushIntoCommandList(
 	FD3D12CommandList& CommandList,
-	FD3D12QueryAllocator& TimestampAllocator)
+	FD3D12QueryAllocator& QueryAllocator)
 {
 	auto InsertTimestamp = [&](bool bBegin)
 	{
 		if (bBegin)
 		{
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
-			CommandList.EndQuery(TimestampAllocator.Allocate(ED3D12QueryType::ProfilerTimestampBOP, &Event.GPUTimestampBOP));
+			CommandList.EndQuery(QueryAllocator.AllocateQuery(ED3D12QueryType::ProfilerTimestampBOP, &Event.GPUTimestampBOP));
 		}
 		else
 		{
 			// CPUTimestamp is filled in at submission time in FlushProfilerEvents
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
-			CommandList.EndQuery(TimestampAllocator.Allocate(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP));
+			CommandList.EndQuery(QueryAllocator.AllocateQuery(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP));
 		}
 	};
 
@@ -1295,7 +1295,7 @@ void FD3D12LegacyBarriersForContext::HandleDiscardResources(
 
 	if (!ResourcesToDiscard.IsEmpty())
 	{
-		FlushIntoCommandList(Context.GetCommandList(), Context.GetTimestampQueries());
+		FlushIntoCommandList(Context.GetCommandList(), Context.GetQueryAllocator());
 	}
 
 	for (const FD3D12DiscardResource& DiscardResource : ResourcesToDiscard)
@@ -1734,9 +1734,9 @@ void FD3D12LegacyBarriersForContext::AddBarrier(
 
 void FD3D12LegacyBarriersForContext::FlushIntoCommandList(
 	class FD3D12CommandList& CommandList,
-	class FD3D12QueryAllocator& TimestampAllocator)
+	class FD3D12QueryAllocator& QueryAllocator)
 {
-	Batcher->FlushIntoCommandList(CommandList, TimestampAllocator);
+	Batcher->FlushIntoCommandList(CommandList, QueryAllocator);
 }
 
 int32 FD3D12LegacyBarriersForContext::GetNumPendingBarriers() const

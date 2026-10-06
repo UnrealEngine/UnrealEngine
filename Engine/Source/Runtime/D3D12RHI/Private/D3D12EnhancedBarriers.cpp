@@ -1908,7 +1908,7 @@ public:
 
 	void FlushIntoCommandList(
 		class FD3D12CommandList& CommandList,
-		class FD3D12QueryAllocator& TimestampAllocator);
+		class FD3D12QueryAllocator& QueryAllocator);
 
 	int32 Num() const
 	{
@@ -2037,7 +2037,7 @@ void FD3D12EnhancedBarriersBatcher::AddBarriers(
 
 	if (!GD3D12BatchResourceBarriers)
 	{
-		FlushIntoCommandList(Context.GetCommandList(), Context.GetTimestampQueries());
+		FlushIntoCommandList(Context.GetCommandList(), Context.GetQueryAllocator());
 	}
 }
 
@@ -2197,20 +2197,20 @@ void FD3D12EnhancedBarriersBatcher::AddBufferBarrier(
 
 void FD3D12EnhancedBarriersBatcher::FlushIntoCommandList(
 	FD3D12CommandList& CommandList,
-	FD3D12QueryAllocator& TimestampAllocator)
+	FD3D12QueryAllocator& QueryAllocator)
 {
 	auto InsertTimestamp = [&](bool bBegin)
 	{
 		if (bBegin)
 		{
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
-			CommandList.EndQuery(TimestampAllocator.Allocate(ED3D12QueryType::ProfilerTimestampBOP, &Event.GPUTimestampBOP));
+			CommandList.EndQuery(QueryAllocator.AllocateQuery(ED3D12QueryType::ProfilerTimestampBOP, &Event.GPUTimestampBOP));
 		}
 		else
 		{
 			// CPUTimestamp is filled in at submission time in FlushProfilerEvents
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
-			CommandList.EndQuery(TimestampAllocator.Allocate(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP));
+			CommandList.EndQuery(QueryAllocator.AllocateQuery(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP));
 		}
 	};
 
@@ -2966,9 +2966,9 @@ void FD3D12EnhancedBarriersForContext::AddBarrier(
 
 void FD3D12EnhancedBarriersForContext::FlushIntoCommandList(
 	FD3D12CommandList& CommandList,
-	FD3D12QueryAllocator& TimestampAllocator)
+	FD3D12QueryAllocator& QueryAllocator)
 {
-	Batcher->FlushIntoCommandList(CommandList, TimestampAllocator);
+	Batcher->FlushIntoCommandList(CommandList, QueryAllocator);
 }
 
 int32 FD3D12EnhancedBarriersForContext::GetNumPendingBarriers() const
@@ -3048,7 +3048,7 @@ void FD3D12EnhancedBarriersForContext::AddBarriersForTransitions(
 
 	if (bHadEarlyDiscards)
 	{
-		FlushIntoCommandList(Context.GetCommandList(), Context.GetTimestampQueries());
+		FlushIntoCommandList(Context.GetCommandList(), Context.GetQueryAllocator());
 	}
 
 	// Now everything else

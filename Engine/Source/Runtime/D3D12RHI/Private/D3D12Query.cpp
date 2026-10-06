@@ -9,23 +9,57 @@
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "RHIStrings.h"
 
-namespace D3D12RHI
+static bool GInsertOuterOcclusionQuery = false;
+static FAutoConsoleVariableRef CVarInsertOuterOcclusionQuery(
+	TEXT("D3D12.InsertOuterOcclusionQuery"),
+	GInsertOuterOcclusionQuery,
+	TEXT("If true, enable a dummy outer occlusion query around occlusion query batches. Can help performance on some GPU architectures"),
+	ECVF_Default
+);
+
+static bool GUseCPUQueryResolve = true;
+static FAutoConsoleVariableRef CVarUseCPUQueryResolve(
+	TEXT("D3D12.UseCPUQueryResolve"),
+	GUseCPUQueryResolve,
+	TEXT("If true, resolves queries on the CPU, when supported by the driver."),
+	ECVF_ReadOnly
+);
+
+bool FD3D12Adapter::IsCPUQueryResolveSupported(D3D12_QUERY_HEAP_TYPE HeapType) const
 {
-	/**
-	* RHI console variables used by queries.
-	*/
-	namespace RHIConsoleVariables
+#if D3D12RHI_PLATFORM_HAS_CPU_QUERY_RESOLVE
+	if (!GUseCPUQueryResolve || !RootDevice15)
 	{
-		int32 GInsertOuterOcclusionQuery = 0;
-		static FAutoConsoleVariableRef CVarInsertOuterOcclusionQuery(
-			TEXT("D3D12.InsertOuterOcclusionQuery"),
-			GInsertOuterOcclusionQuery,
-			TEXT("If true, enable a dummy outer occlusion query around occlusion query batches. Can help performance on some GPU architectures"),
-			ECVF_Default
-		);
+		return false;
 	}
+
+	if (HeapType == D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS)
+	{
+		// @todo d3d12 queries - work around NVIDIA driver bug not calculating StartIndex correctly for query types wider than 8 bytes.
+		return !IsRHIDeviceNVIDIA();
+	}
+
+	if (HeapType == D3D12_QUERY_HEAP_TYPE_COPY_QUEUE_TIMESTAMP)
+	{
+		return bCopyQueueTimestampQueriesSupported;
+	}
+
+	return true;
+#else
+	return false;
+#endif
 }
-using namespace D3D12RHI;
+
+bool FD3D12Adapter::AreCopyQueueTimestampQueriesSupported() const
+{
+	//
+	// We only support copy queue timestamps when we can resolve them on the CPU.
+	// 
+	// Copy queues cannot use ResolveQueryData on the GPU, so supporting this without CPU-resolve 
+	// would mean somehow marshalling the queries over to the graphics queue, just to resolve them.
+	//
+	return IsCPUQueryResolveSupported(D3D12_QUERY_HEAP_TYPE_COPY_QUEUE_TIMESTAMP);
+}
 
 FD3D12RenderQuery::FD3D12RenderQuery(FD3D12Device* Parent, ERenderQueryType InQueryType)
 	: FD3D12DeviceChild(Parent)
@@ -69,13 +103,15 @@ FD3D12QueryHeap::FD3D12QueryHeap(FD3D12Device* Device, D3D12_QUERY_TYPE QueryTyp
 		break;
 
 	case D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS:
-		QueryHeapName    = TEXT("Pipeline Statistics Query Heap (Copy)");
-		ResultBufferName = TEXT("Pipeline Statistics Query Heap Result Buffer (Copy)");
+		QueryHeapName    = TEXT("Pipeline Statistics Query Heap");
+		ResultBufferName = TEXT("Pipeline Statistics Query Heap Result Buffer");
 		break;
 	}
 
 	const static FLazyName D3D12QueryHeapName(TEXT("FD3D12QueryHeap"));
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(ResultBufferName), D3D12QueryHeapName, NAME_None);
+
+	bool bResolveOnCPU = Device->GetParentAdapter()->IsCPUQueryResolveSupported(HeapType);
 
 	// Create the query heap
 #if D3D12RHI_PLATFORM_USES_TIMESTAMP_QUERIES == 0
@@ -87,7 +123,23 @@ FD3D12QueryHeap::FD3D12QueryHeap(FD3D12Device* Device, D3D12_QUERY_TYPE QueryTyp
 		QueryHeapDesc.Count = NumQueries;
 		QueryHeapDesc.NodeMask = GetGPUMask().GetNative();
 
-		VERIFYD3D12RESULT(Device->GetDevice()->CreateQueryHeap(&QueryHeapDesc, IID_PPV_ARGS(D3DQueryHeap.GetInitReference())));
+	#if D3D12RHI_PLATFORM_HAS_CPU_QUERY_RESOLVE
+		if (bResolveOnCPU)
+		{
+			VERIFYD3D12RESULT(Device->GetParentAdapter()->GetD3DDevice15()->CreateQueryHeap1(
+				&QueryHeapDesc,
+				D3D12_QUERY_HEAP_FLAG_CPU_RESOLVE,
+				IID_PPV_ARGS(D3DQueryHeap.GetInitReference())
+			));
+		}
+		else
+	#endif
+		{
+			VERIFYD3D12RESULT(Device->GetDevice()->CreateQueryHeap(
+				&QueryHeapDesc,
+				IID_PPV_ARGS(D3DQueryHeap.GetInitReference())
+			));
+		}
 		SetD3D12ObjectName(D3DQueryHeap, QueryHeapName);
 
 #if ENABLE_RESIDENCY_MANAGEMENT && 0 // Temporary workaround for missing resource usage tracking for query heap
@@ -97,6 +149,7 @@ FD3D12QueryHeap::FD3D12QueryHeap(FD3D12Device* Device, D3D12_QUERY_TYPE QueryTyp
 	}
 
 	// Create the readback heap to hold the resolved results
+	if (!bResolveOnCPU)
 	{
 		D3D12_HEAP_PROPERTIES HeapProps = CD3DX12_HEAP_PROPERTIES(
 			D3D12_HEAP_TYPE_READBACK,
@@ -117,11 +170,11 @@ FD3D12QueryHeap::FD3D12QueryHeap(FD3D12Device* Device, D3D12_QUERY_TYPE QueryTyp
 				ResultBufferName
 		));
 		SetD3D12ResourceName(ResultBuffer, ResultBufferName);
-	}
 
-	// Map the readback buffer. Resources in a readback heap are allowed
-	// to be persistently mapped, so we only need to do this once.
-	ResultPtr = static_cast<uint8 const*>(ResultBuffer->Map());
+		// Map the readback buffer. Resources in a readback heap are allowed
+		// to be persistently mapped, so we only need to do this once.
+		ResultPtr = static_cast<uint8 const*>(ResultBuffer->Map());
+	}
 }
 
 FD3D12QueryHeap::~FD3D12QueryHeap()
@@ -152,6 +205,165 @@ uint32 FD3D12QueryHeap::Release()
 	return Refs;
 }
 
+FD3D12QueryLocation FD3D12QueryAllocator::FAllocator::Allocate(ED3D12QueryType Type, void* Target)
+{
+	check(IsSupported());
+	check(Type != ED3D12QueryType::None);
+
+	// Allocate a new heap if needed
+	if (!CurrentSegment || CurrentSegment->Range.IsFull(CurrentSegment->Heap))
+	{
+		CurrentSegment = &Segments.Emplace_GetRef(Device->ObtainQueryHeap(QueueType, QueryType));
+		check(CurrentSegment->Heap);
+	}
+
+	return CurrentSegment->Locations.Emplace_GetRef(
+		CurrentSegment->Heap,
+		CurrentSegment->Range.End++,
+		Type,
+		Target
+	);
+}
+
+TArray<FD3D12QueryHeapSegment> FD3D12QueryAllocator::FAllocator::CloseAndReset()
+{
+	if (!HasQueries())
+	{
+		return {};
+	}
+
+	TArray<FD3D12QueryHeapSegment> Result = MoveTemp(Segments);
+	CurrentSegment = nullptr;
+
+	FD3D12QueryHeapSegment& LastSegment = Result.Last();
+	if (!LastSegment.Range.IsFull(LastSegment.Heap))
+	{
+		// The last heap still has space. Reuse it for the next batch of command lists.
+		CurrentSegment = &Segments.Emplace_GetRef(LastSegment.Heap);
+		CurrentSegment->Range.Start = LastSegment.Range.End;
+		CurrentSegment->Range.End   = LastSegment.Range.End;
+	}
+
+	return Result;
+}
+
+bool FD3D12QueryAllocator::FAllocator::IsSupported() const
+{
+	switch (QueryType)
+	{	
+	default:
+		checkNoEntry();
+		return false;
+
+	// Copy queue timestamp support is optional
+	case D3D12_QUERY_TYPE_TIMESTAMP:
+		return QueueType != ED3D12QueueType::Copy || Device->GetParentAdapter()->AreCopyQueueTimestampQueriesSupported();
+
+	// Graphics queue only
+	case D3D12_QUERY_TYPE_OCCLUSION:
+	case D3D12_QUERY_TYPE_BINARY_OCCLUSION:
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+	case D3D12_QUERY_TYPE_PIPELINE_STATISTICS:
+#endif
+		return QueueType == ED3D12QueueType::Direct;	
+	}
+}
+
+FD3D12QueryAllocator::FD3D12QueryAllocator(FD3D12Device* Device, ED3D12QueueType const QueueType)
+	: Timestamp    (Device, QueueType, D3D12_QUERY_TYPE_TIMESTAMP)
+	, Occlusion    (Device, QueueType, D3D12_QUERY_TYPE_OCCLUSION)
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+	, PipelineStats(Device, QueueType, D3D12_QUERY_TYPE_PIPELINE_STATISTICS)
+#endif
+{}
+
+FD3D12QueryAllocator::FAllocator& FD3D12QueryAllocator::GetAllocator(ED3D12QueryType Type)
+{
+	switch (Type)
+	{
+	default:
+		checkNoEntry();
+		[[fallthrough]];
+
+	case ED3D12QueryType::TimestampRaw:
+	case ED3D12QueryType::TimestampMicroseconds:
+	case ED3D12QueryType::ProfilerTimestampTOP:
+	case ED3D12QueryType::ProfilerTimestampBOP:
+		return Timestamp;
+
+	case ED3D12QueryType::Occlusion:
+		return Occlusion;
+
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+	case ED3D12QueryType::PipelineStats:
+		return PipelineStats;
+#endif
+	}
+}
+
+bool FD3D12QueryAllocator::Supports(ED3D12QueryType Type)
+{
+	return GetAllocator(Type).IsSupported();
+}
+
+FD3D12QueryLocation FD3D12QueryAllocator::AllocateQuery(ED3D12QueryType Type, void* Target)
+{
+	return GetAllocator(Type).Allocate(Type, Target);
+}
+
+void FD3D12QueryAllocator::ResolveNonTimestamp(FD3D12ContextCommon& Context)
+{
+	Context.ResolveQueries(Occlusion.CloseAndReset());
+
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+	Context.ResolveQueries(PipelineStats.CloseAndReset());
+#endif
+}
+
+void FD3D12QueryAllocator::ResolveTimestamp(FD3D12ContextCommon& Context)
+{
+	Context.ResolveQueries(Timestamp.CloseAndReset());
+}
+
+void FD3D12QueryAllocator::ResolveAll(FD3D12ContextCommon& Context)
+{
+	ResolveNonTimestamp(Context);
+	ResolveTimestamp(Context);
+}
+
+void FD3D12ContextCommon::ResolveQueries(TArray<FD3D12QueryHeapSegment> Segments)
+{
+	if (!Segments.IsEmpty())
+	{
+		for (FD3D12QueryHeapSegment& Segment : Segments)
+		{
+			if (Segment.Heap->GetResultBuffer())
+			{
+			#if ENABLE_RESIDENCY_MANAGEMENT
+				TArray<FD3D12ResidencyHandle*, TInlineAllocator<2>> ResidencyHandles;
+				ResidencyHandles.Add(&Segment.Heap->GetHeapResidencyHandle());
+				ResidencyHandles.Append(Segment.Heap->GetResultBuffer()->GetResidencyHandles());
+				GetCommandList().AddToResidencySet(ResidencyHandles);
+			#endif
+
+				if (Segment.Heap->GetD3DQueryHeap())
+				{
+					GetCommandList().GraphicsCommandList()->ResolveQueryData(
+						Segment.Heap->GetD3DQueryHeap(),
+						Segment.Heap->QueryType,
+						Segment.Range.Start,
+						Segment.Range.End - Segment.Range.Start,
+						Segment.Heap->GetResultBuffer()->GetResource(),
+						Segment.Range.Start * Segment.Heap->GetResultSize()
+					);
+				}
+			}
+		}
+
+		GetPayload(EPhase::Execute)->QuerySegments.Append(MoveTemp(Segments));
+	}
+}
+
 FRenderQueryRHIRef FD3D12DynamicRHI::RHICreateRenderQuery(ERenderQueryType QueryType)
 {
 	check(QueryType == RQT_Occlusion || QueryType == RQT_AbsoluteTime);
@@ -176,7 +388,7 @@ void FD3D12DynamicRHI::RHIBeginRenderQueryBatch_TopOfPipe(FRHICommandListBase& R
 		SyncPoint->AddRef();
 	}
 
-	if (QueryType == RQT_Occlusion && RHIConsoleVariables::GInsertOuterOcclusionQuery)
+	if (QueryType == RQT_Occlusion && GInsertOuterOcclusionQuery)
 	{
 		// Insert an outer query that encloses the whole batch
 		RHICmdList.EnqueueLambda([](FRHICommandListBase& ExecutingCmdList)
@@ -200,7 +412,7 @@ void FD3D12CommandContext::RHIBeginRenderQuery(FRHIRenderQuery* QueryRHI)
 	FD3D12RenderQuery* Query = RetrieveObject<FD3D12RenderQuery>(QueryRHI);
 	checkf(Query->Type == RQT_Occlusion, TEXT("Only occlusion queries support RHIBeginRenderQuery()."));
 
-	Query->ActiveLocation = AllocateQuery(ED3D12QueryType::Occlusion, Query->Result);
+	Query->ActiveLocation = GetQueryAllocator().AllocateQuery(ED3D12QueryType::Occlusion, Query->Result);
 	BeginQuery(Query->ActiveLocation);
 
 	ActiveQueries++;

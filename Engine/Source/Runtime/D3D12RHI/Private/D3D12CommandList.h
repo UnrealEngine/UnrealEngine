@@ -70,10 +70,10 @@ private:
 	FD3D12CommandList(FD3D12CommandList const&) = delete;
 	FD3D12CommandList(FD3D12CommandList&&) = delete;
 
-	FD3D12CommandList(FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* TimestampAllocator, FD3D12QueryAllocator* PipelineStatsAllocator);
+	FD3D12CommandList(FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* QueryAllocator);
 
-	void BeginLocalQueries();
-	void EndLocalQueries();
+	void BeginLocalQueries(FD3D12QueryAllocator* QueryAllocator);
+	void EndLocalQueries  (FD3D12QueryAllocator* QueryAllocator);
 
 public:
 	~FD3D12CommandList();
@@ -81,8 +81,14 @@ public:
 	void BeginQuery(FD3D12QueryLocation const& Location);
 	void EndQuery  (FD3D12QueryLocation const& Location);
 
-	void Reset(FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* TimestampAllocator, FD3D12QueryAllocator* PipelineStatsAllocator);
-	void Close();
+	void EndLocalTimestampQuery(FD3D12QueryAllocator* QueryAllocator);
+
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+	void EndPipelineStatsQuery();
+#endif
+
+	void Reset(FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* QueryAllocator);
+	void Close(FD3D12QueryAllocator* QueryAllocator);
 
 	bool IsOpen  () const { return !State.IsClosed; }
 	bool IsClosed() const { return  State.IsClosed; }
@@ -283,7 +289,7 @@ private:
 	// Contents of the state struct are reset when the command list is recycled
 	struct FState
 	{
-		FState(FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* TimestampAllocator, FD3D12QueryAllocator* PipelineStatsAllocator);
+		FState(FD3D12CommandAllocator* CommandAllocator);
 
 		// The allocator currently assigned to this command list.
 		FD3D12CommandAllocator* CommandAllocator;
@@ -294,13 +300,10 @@ private:
 #endif
 		
 		FD3D12QueryLocation BeginTimestamp;
-		FD3D12QueryLocation EndTimestamp;
 
+	#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
 		FD3D12QueryLocation PipelineStats;
-
-		TArray<FD3D12QueryLocation> TimestampQueries;
-		TArray<FD3D12QueryLocation> OcclusionQueries;
-		TArray<FD3D12QueryLocation> PipelineStatsQueries;
+	#endif
 
 		// Resources whose residency must be updated on the submission thread, as their residency handles are not known during translation.
 		// This includes reserved resources that may refer to different heaps at different points on the submission timeline.
@@ -309,11 +312,6 @@ private:
 		uint32 NumCommands = 0;
 
 		bool IsClosed = false;
-
-	#if DO_CHECK
-		bool bLocalQueriesBegun = false;
-		bool bLocalQueriesEnded = false;
-	#endif
 
 		UE::RHI::GPUProfiler::FEventStream EventStream;
 		TArray<UE::RHI::GPUProfiler::FEvent::FBeginWork*, TInlineAllocator<8>> BeginEvents;

@@ -148,7 +148,7 @@ public:
 
 	virtual void FlushIntoCommandList(
 		class FD3D12CommandList& CommandList,
-		class FD3D12QueryAllocator& TimestampAllocator) override final;
+		class FD3D12QueryAllocator& QueryAllocator) override final;
 
 	virtual int32 GetNumPendingBarriers() const override final;
 

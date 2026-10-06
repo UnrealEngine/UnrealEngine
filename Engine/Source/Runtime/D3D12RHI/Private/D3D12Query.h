@@ -7,14 +7,17 @@
 #include "D3D12Resources.h"
 #include "RHIResources.h"
 
+// ID3D12Device15::ResolveQueryData allows us to avoid doing query resolution on the GPU
+#define D3D12RHI_PLATFORM_HAS_CPU_QUERY_RESOLVE (D3D12_MAX_DEVICE_INTERFACE >= 15)
+
 class FD3D12SyncPoint;
 using FD3D12SyncPointRef = TRefCountPtr<FD3D12SyncPoint>;
-struct FD3D12QueryLocation;
+class FD3D12QueryLocation;
 
 enum class ED3D12QueryType
 {
 	None,
-	PipelineStats,
+	
 	TimestampMicroseconds,
 	TimestampRaw,
 
@@ -24,7 +27,11 @@ enum class ED3D12QueryType
 	// Bottom-of-pipe GPU timestamp, converted to the CPU clock domain (i.e. relative to FPlatformTime::Cycles64())
 	ProfilerTimestampBOP,
 
-	Occlusion
+	Occlusion,
+	
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+	PipelineStats,
+#endif
 };
 
 enum class ED3D12QueryPosition
@@ -76,7 +83,9 @@ public:
 	}
 
 	ID3D12QueryHeap* GetD3DQueryHeap() const { return D3DQueryHeap; }
+
 	FD3D12Resource* GetResultBuffer() const { return ResultBuffer; }
+	const uint8* GetResultPtr() const { return ResultPtr; }
 
 	FD3D12ResidencyHandle& GetHeapResidencyHandle() { return ResidencyHandle; }
 
@@ -87,6 +96,7 @@ public:
 private:
 	TRefCountPtr<FD3D12Resource> ResultBuffer;
 	uint8 const* ResultPtr = nullptr;
+
 	TRefCountPtr<ID3D12QueryHeap> D3DQueryHeap;
 	FD3D12ResidencyHandle ResidencyHandle;
 
@@ -103,7 +113,10 @@ struct FD3D12QueryRange
 		, End(End)
 	{}
 
-	inline bool IsFull(FD3D12QueryHeap* Heap) const;
+	inline bool IsFull(FD3D12QueryHeap* Heap) const
+	{
+		return End >= Heap->NumQueries;
+	}
 
 	bool operator == (FD3D12QueryRange const& RHS) const
 	{
@@ -118,8 +131,9 @@ struct FD3D12QueryRange
 };
 
 // The location of a single (timestamp or occlusion) query result.
-struct FD3D12QueryLocation
+class FD3D12QueryLocation
 {
+public:
 	// The heap in which the result is contained.
 	FD3D12QueryHeap* Heap = nullptr;
 
@@ -128,15 +142,11 @@ struct FD3D12QueryLocation
 
 	ED3D12QueryType Type = ED3D12QueryType::None;
 
+private:
 	// The location into which the result is written by the interrupt thread.
 	void* Target = nullptr;
 
-	// Reads the query result from the heap
-	inline void CopyResultTo(void* Dst) const;
-
-	template <typename TValueType>
-	inline TValueType GetResult() const;
-
+public:
 	FD3D12QueryLocation() = default;
 	FD3D12QueryLocation(FD3D12QueryHeap* Heap, uint32 Index, ED3D12QueryType Type, void* Target)
 		: Heap	(Heap  )
@@ -145,64 +155,79 @@ struct FD3D12QueryLocation
 		, Target(Target)
 	{}
 
+	void* GetTarget() const
+	{
+		return Target;
+	}
+
 	operator bool() const { return Heap != nullptr; }
 };
 
-inline void FD3D12QueryLocation::CopyResultTo(void* Dst) const
+struct FD3D12QueryHeapSegment
 {
-	check(Dst);
-	check(Index < Heap->NumQueries);
-	check(Heap->ResultPtr);
+	TRefCountPtr<FD3D12QueryHeap> Heap;
+	FD3D12QueryRange Range;
+	TArray<FD3D12QueryLocation> Locations;
 
-	void const* Src = Heap->ResultPtr + Index * Heap->GetResultSize();
-	FMemory::Memcpy(Dst, Src, Heap->GetResultSize());
-}
-
-template <typename TValueType>
-inline TValueType FD3D12QueryLocation::GetResult() const
-{
-	check(sizeof(TValueType) >= Heap->GetResultSize());
-
-	TValueType Value;
-	CopyResultTo(&Value);
-	return Value;
-}
-
-inline bool FD3D12QueryRange::IsFull(FD3D12QueryHeap* Heap) const
-{
-	return End >= Heap->NumQueries;
-}
+	FD3D12QueryHeapSegment(TRefCountPtr<FD3D12QueryHeap> Heap)
+		: Heap(MoveTemp(Heap))
+	{}
+};
 
 class FD3D12QueryAllocator
 {
-public:
-	FD3D12QueryAllocator(FD3D12Device* Device, ED3D12QueueType const QueueType, D3D12_QUERY_TYPE QueryType)
-		: Device(Device)
-		, QueueType(QueueType)
-		, QueryType(QueryType)
-	{}
-
-	FD3D12Device*    const Device;
-	ED3D12QueueType  const QueueType;
-	D3D12_QUERY_TYPE const QueryType;
-
-	// Allocate a query on a query heap, returning its location.
-	// The "target" is where the interrupt thread will write the result when completed by the GPU.
-	FD3D12QueryLocation Allocate(ED3D12QueryType Type, void* Target);
-
-	// Resets the allocator and returns the used query ranges
-	void CloseAndReset(TMap<TRefCountPtr<FD3D12QueryHeap>, TArray<FD3D12QueryRange>>& OutRanges);
-
-	bool HasQueries() const
-	{
-		return !(CurrentRange == nullptr || CurrentRange->Start == CurrentRange->End);
-	}
-
 private:
-	TMap<TRefCountPtr<FD3D12QueryHeap>, FD3D12QueryRange> Heaps;
-	
-	FD3D12QueryHeap* CurrentHeap = nullptr;
-	FD3D12QueryRange* CurrentRange = nullptr;
+	class FAllocator
+	{
+	public:
+		FAllocator(FD3D12Device* Device, ED3D12QueueType const QueueType, D3D12_QUERY_TYPE QueryType)
+			: Device(Device)
+			, QueueType(QueueType)
+			, QueryType(QueryType)
+		{}
+
+		FD3D12Device*    const Device;
+		ED3D12QueueType  const QueueType;
+		D3D12_QUERY_TYPE const QueryType;
+
+		bool IsSupported() const;
+
+		bool HasQueries() const
+		{
+			return !Segments.IsEmpty() && Segments.Last().Range.Start != Segments.Last().Range.End;
+		}
+
+		// Allocate a query on a query heap, returning its location.
+		// The "target" is where the interrupt thread will write the result when completed by the GPU.
+		FD3D12QueryLocation Allocate(ED3D12QueryType Type, void* Target);
+
+		// Resets the allocator and returns the used query ranges
+		TArray<FD3D12QueryHeapSegment> CloseAndReset();
+
+	private:
+		TArray<FD3D12QueryHeapSegment> Segments;
+		FD3D12QueryHeapSegment* CurrentSegment = nullptr;
+	};
+
+	FAllocator Timestamp;
+	FAllocator Occlusion;
+
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+	FAllocator PipelineStats;
+#endif
+
+	FAllocator& GetAllocator(ED3D12QueryType Type);
+
+public:
+	FD3D12QueryAllocator(FD3D12Device* Device, ED3D12QueueType const QueueType);
+
+	FD3D12QueryLocation AllocateQuery(ED3D12QueryType Type, void* Target);
+
+	bool Supports(ED3D12QueryType Type);
+
+	void ResolveNonTimestamp(class FD3D12ContextCommon& Context);
+	void ResolveTimestamp   (class FD3D12ContextCommon& Context);
+	void ResolveAll         (class FD3D12ContextCommon& Context);
 };
 
 /** D3D12 Render query */

@@ -249,7 +249,8 @@ public:
 	FORCEINLINE const bool IsHeapNotZeroedSupported  () const { return bHeapNotZeroedSupported; }
 	FORCEINLINE const bool IsHeapCreateNotResidentSupported() const { return bHeapCreateNotResidentSupported; }
 
-	FORCEINLINE const bool AreCopyQueueTimestampQueriesSupported() const { return bCopyQueueTimestampQueriesSupported; }
+	bool IsCPUQueryResolveSupported(D3D12_QUERY_HEAP_TYPE HeapType) const;
+	bool AreCopyQueueTimestampQueriesSupported() const;
 
 	FORCEINLINE const DXGI_ADAPTER_DESC& GetD3DAdapterDesc() const { return Desc.Desc; }
 	FORCEINLINE IDXGIAdapter* GetAdapter() { return DxgiAdapter; }

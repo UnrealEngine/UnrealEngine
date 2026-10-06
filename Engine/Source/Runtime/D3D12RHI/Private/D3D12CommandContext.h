@@ -251,8 +251,8 @@ public:
 	// location the result will be written to by the interrupt handler thread.
 	FD3D12QueryLocation InsertTimestamp(ED3D12Units Units, uint64* Target);
 
-	// Allocates a query of the specified type, returning its location.
-	FD3D12QueryLocation AllocateQuery(ED3D12QueryType Type, void* Target);
+	// Enqueues the resolve commands for given query ranges.
+	void ResolveQueries(TArray<FD3D12QueryHeapSegment> Segments);
 
 	// Resizes physical memory allocation for a buffer. Allocates new backing heaps as necessary.
 	// Causes the command list to be split, as reserved resource update operations are performed on the D3D12 queue.
@@ -299,16 +299,13 @@ public:
 
 	void BindDiagnosticBuffer(FD3D12RootSignature const* RootSignature, ED3D12PipelineType PipelineType);
 
-	FD3D12QueryAllocator& GetTimestampQueries()
+	FD3D12QueryAllocator& GetQueryAllocator()
 	{
-		return TimestampQueries;
+		return QueryAllocator;
 	}
 
 private:
-	// Allocators to manage query heaps
-	FD3D12QueryAllocator TimestampQueries;
-	FD3D12QueryAllocator OcclusionQueries;
-	FD3D12QueryAllocator PipelineStatsQueries;
+	FD3D12QueryAllocator QueryAllocator;
 
 	// The active D3D12 command list where recorded D3D commands are directed.
 	// This is swapped when command lists are split (e.g. when signalling a fence).
@@ -324,6 +321,10 @@ private:
 
 	// A sync point signaled when all payloads in this context have completed.
 	FD3D12SyncPointRef ContextSyncPoint;
+
+	// True while the context is recording query resolve commands.
+	bool bResolvingQueries = false;
+	void ResolveQueriesAndCloseCommandList();
 
 public:
 	void BeginRecursiveCommand()

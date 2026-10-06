@@ -28,19 +28,21 @@ static TAutoConsoleVariable<int32> CVarRHIUseSubmissionThread(
 
 DECLARE_CYCLE_STAT(TEXT("Submit"), STAT_D3D12Submit, STATGROUP_D3D12RHI);
 
-DECLARE_STATS_GROUP(TEXT("D3D12RHIPipeline"), STATGROUP_D3D12RHIPipeline, STATCAT_Advanced);
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+	DECLARE_STATS_GROUP(TEXT("D3D12RHIPipeline"), STATGROUP_D3D12RHIPipeline, STATCAT_Advanced);
 
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU IA Vertices"   ), STAT_D3D12RHI_IAVertices   , STATGROUP_D3D12RHIPipeline);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU IA Primitives" ), STAT_D3D12RHI_IAPrimitives , STATGROUP_D3D12RHIPipeline);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU VS Invocations"), STAT_D3D12RHI_VSInvocations, STATGROUP_D3D12RHIPipeline);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU GS Invocations"), STAT_D3D12RHI_GSInvocations, STATGROUP_D3D12RHIPipeline);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU GS Primitives" ), STAT_D3D12RHI_GSPrimitives , STATGROUP_D3D12RHIPipeline);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU C Invocations" ), STAT_D3D12RHI_CInvocations , STATGROUP_D3D12RHIPipeline);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU C Primitives"  ), STAT_D3D12RHI_CPrimitives  , STATGROUP_D3D12RHIPipeline);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU PS Invocations"), STAT_D3D12RHI_PSInvocations, STATGROUP_D3D12RHIPipeline);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU HS Invocations"), STAT_D3D12RHI_HSInvocations, STATGROUP_D3D12RHIPipeline);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU DS Invocations"), STAT_D3D12RHI_DSInvocations, STATGROUP_D3D12RHIPipeline);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU CS Invocations"), STAT_D3D12RHI_CSInvocations, STATGROUP_D3D12RHIPipeline);
+	DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU IA Vertices"   ), STAT_D3D12RHI_IAVertices   , STATGROUP_D3D12RHIPipeline);
+	DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU IA Primitives" ), STAT_D3D12RHI_IAPrimitives , STATGROUP_D3D12RHIPipeline);
+	DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU VS Invocations"), STAT_D3D12RHI_VSInvocations, STATGROUP_D3D12RHIPipeline);
+	DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU GS Invocations"), STAT_D3D12RHI_GSInvocations, STATGROUP_D3D12RHIPipeline);
+	DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU GS Primitives" ), STAT_D3D12RHI_GSPrimitives , STATGROUP_D3D12RHIPipeline);
+	DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU C Invocations" ), STAT_D3D12RHI_CInvocations , STATGROUP_D3D12RHIPipeline);
+	DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU C Primitives"  ), STAT_D3D12RHI_CPrimitives  , STATGROUP_D3D12RHIPipeline);
+	DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU PS Invocations"), STAT_D3D12RHI_PSInvocations, STATGROUP_D3D12RHIPipeline);
+	DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU HS Invocations"), STAT_D3D12RHI_HSInvocations, STATGROUP_D3D12RHIPipeline);
+	DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU DS Invocations"), STAT_D3D12RHI_DSInvocations, STATGROUP_D3D12RHIPipeline);
+	DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("GPU CS Invocations"), STAT_D3D12RHI_CSInvocations, STATGROUP_D3D12RHIPipeline);
+#endif
 
 static float GD3D12SubmissionTimeout = 5.0;
 static FAutoConsoleVariableRef CVarD3D12SubmissionTimeout(
@@ -455,28 +457,6 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 					CurrentQueue.PayloadToSubmit = Payload;
 					Result.Status |= EQueueStatus::Processed;
 					bKickInterruptThread = true;
-
-					//
-					// Now we generate any required barrier command lists. These may require
-					// executing on a different queue (e.g. graphics-only transitions required 
-					// before async compute work), so we gather potential work across all
-					// queues for this device.
-					//
-					auto AccumulateQueries = [&](FD3D12CommandList* CommandList)
-					{
-						FD3D12Queue& TargetQueue = CommandList->Device->GetQueue(CommandList->QueueType);
-						const uint32 MaxBatchSize = GetMaxExecuteBatchSize(TargetQueue.QueueType);
-
-						TargetQueue.BatchedObjects.OcclusionQueries    .Append(MoveTemp(CommandList->State.OcclusionQueries    ));
-						TargetQueue.BatchedObjects.PipelineStatsQueries.Append(MoveTemp(CommandList->State.PipelineStatsQueries));
-						TargetQueue.BatchedObjects.TimestampQueries    .Append(MoveTemp(CommandList->State.TimestampQueries    ));
-					};
-
-					for (int32 Index = 0; Index < Payload->CommandListsToExecute.Num(); Index++)
-					{
-						FD3D12CommandList* CurrentCommandList = Payload->CommandListsToExecute[Index];
-						AccumulateQueries(CurrentCommandList);
-					}
 				}
 
 				FlushPayloads(FD3D12Queue::MaxBatchedPayloads);
@@ -519,119 +499,6 @@ uint64 FD3D12Queue::FinalizePayload(bool bRequiresSignal, FPayloadArray& Payload
 
 	check(PayloadToSubmit && this == &PayloadToSubmit->Queue);
 	check(PayloadToSubmit->SyncPointsToWait.Num() == 0);
-
-	BarrierTimestamps.CloseAndReset(PayloadToSubmit->BatchedObjects.QueryRanges);
-
-	// Gather query ranges from this payload, grouping by heap pointer
-	if (BatchedObjects.QueryRanges.Num())
-	{
-		for (auto& [Heap, Ranges] : PayloadToSubmit->BatchedObjects.QueryRanges)
-		{
-			BatchedObjects.QueryRanges.FindOrAdd(Heap).Append(MoveTemp(Ranges));
-		}
-		PayloadToSubmit->BatchedObjects.QueryRanges.Reset();
-	}
-	else
-	{
-		BatchedObjects.QueryRanges = MoveTemp(PayloadToSubmit->BatchedObjects.QueryRanges);
-	}
-
-	check(PayloadToSubmit->BatchedObjects.IsEmpty());
-
-	if (!BatchedObjects.IsEmpty())
-	{
-		// Always resolve queries if we're switching the Timing struct,
-		// since we need to gather the timestamps for that frame.
-		bool bResolveQueries = PayloadToSubmit->Timing.IsSet();
-
-		if (!bResolveQueries)
-		{
-			// If this payload will signal a CPU-visible sync point, we need to resolve queries.
-			// This makes sure that the query data has reached the CPU before the sync point the CPU is waiting on is signaled.
-			for (FD3D12SyncPoint* SyncPoint : PayloadToSubmit->SyncPointsToSignal)
-			{
-				if (SyncPoint->GetType() == ED3D12SyncPointType::GPUAndCPU)
-				{
-					bResolveQueries = true;
-					break;
-				}
-			}
-		}
-
-		if (bResolveQueries)
-		{
-			{
-				FD3D12CommandList* ResolveCommandList = nullptr;
-
-				// We've got queries to resolve. Allocate a command list.
-				auto GetResolveCommandList = [&]() -> FD3D12CommandList*
-				{
-					if (ResolveCommandList)
-						return ResolveCommandList;
-
-					if (!BarrierAllocator)
-						BarrierAllocator = Device->ObtainCommandAllocator(QueueType);
-
-					return ResolveCommandList = Device->ObtainCommandList(BarrierAllocator, nullptr, nullptr);
-				};
-
-				// Ranges are grouped by heap pointer.
-				for (auto& [Heap, Ranges] : BatchedObjects.QueryRanges)
-				{
-					{
-#if ENABLE_RESIDENCY_MANAGEMENT
-						TArray<FD3D12ResidencyHandle*, TInlineAllocator<2>> ResidencyHandles;
-						ResidencyHandles.Add(&Heap->GetHeapResidencyHandle());
-						ResidencyHandles.Append(Heap->GetResultBuffer()->GetResidencyHandles());
-						GetResolveCommandList()->AddToResidencySet(ResidencyHandles);
-#endif // ENABLE_RESIDENCY_MANAGEMENT
-					}
-
-					if (Heap->GetD3DQueryHeap())
-					{
-						// Sort the ranges into ascending order so we can merge adjacent ones,
-						// to reduce the number of ResolveQueryData calls we need to make.
-						Ranges.Sort();
-
-						for (int32 Index = 0; Index < Ranges.Num(); )
-						{
-							FD3D12QueryRange Range = Ranges[Index++];
-
-							while (Index < Ranges.Num() && Ranges[Index].Start == Range.End)
-							{
-								// Ranges are contiguous. Extend.
-								Range.End = Ranges[Index++].End;
-							}
-
-							GetResolveCommandList()->GraphicsCommandList()->ResolveQueryData(
-								Heap->GetD3DQueryHeap(),
-								Heap->QueryType,
-								Range.Start,
-								Range.End - Range.Start,
-								Heap->GetResultBuffer()->GetResource(),
-								Range.Start * Heap->GetResultSize()
-							);
-						}
-					}
-				}
-
-				if (ResolveCommandList)
-				{
-					ResolveCommandList->Close();
-					PayloadToSubmit->CommandListsToExecute.Add(ResolveCommandList);
-				}
-			}
-
-			// Move all the batched objects in this queue into the payload, so they get passed down the pipe.
-			PayloadToSubmit->BatchedObjects = MoveTemp(BatchedObjects);
-		}
-	}
-
-	if (BarrierAllocator)
-	{
-		PayloadToSubmit->AllocatorsToRelease.Add(BarrierAllocator);
-		BarrierAllocator = nullptr;
-	}
 
 	// Keep the latest fence value in the submitted payload.
 	// The interrupt thread uses this to determine when work has completed.
@@ -883,11 +750,13 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 			if (FD3D12Timing* LocalTiming = *Payload->Timing)
 			{
 				// Calibrate the GPU timestamp / clock, if the queue type supports calibration.
-				if (Payload->Queue.QueueType != ED3D12QueueType::Copy || Payload->Queue.Device->GetParentAdapter()->AreCopyQueueTimestampQueriesSupported())
+				if (TOptional<uint64> TimestampFrequency = Payload->Queue.GetTimestampFrequency())
 				{
+					LocalTiming->GPUFrequency = *TimestampFrequency;
+					LocalTiming->GPUMicrosecondsScale = 1000000.0 / *TimestampFrequency;
+
 					SCOPED_NAMED_EVENT(CalibrateClocks, FColor::Red);
 					VERIFYD3D12RESULT(Payload->Queue.D3DCommandQueue->GetClockCalibration(&LocalTiming->GPUTimestamp, &LocalTiming->CPUTimestamp));
-					VERIFYD3D12RESULT(Payload->Queue.D3DCommandQueue->GetTimestampFrequency(&LocalTiming->GPUFrequency));
 					QueryPerformanceFrequency(reinterpret_cast<LARGE_INTEGER*>(&LocalTiming->CPUFrequency));
 				}
 			}
@@ -1196,70 +1065,89 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 
 			IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::InterruptQueueFenceSignaled(CurrentQueue, Payload, CompletedFenceValue, LastSignaledFenceValue));
 
-			// Resolve query results
+			for (FD3D12QueryHeapSegment& Segment : Payload->QuerySegments)
 			{
-				for (FD3D12QueryLocation& Query : Payload->BatchedObjects.OcclusionQueries)
+				uint32        IndexBase  = 0;
+				uint32 const  ResultSize = Segment.Heap->GetResultSize();
+				uint8  const* ResultPtr  = Segment.Heap->GetResultPtr();
+
+			#if D3D12RHI_PLATFORM_HAS_CPU_QUERY_RESOLVE
+				if (!ResultPtr)
 				{
-					check(Query.Target);
-					Query.CopyResultTo(Query.Target);
+					// No Results buffer - Resolve on CPU
+
+					static TArray<uint8> Memory;
+
+					ID3D12Device15* Device15 = CurrentQueue.Device->GetParentAdapter()->GetD3DDevice15();
+					check(Device15);
+					
+					uint32 NumQueries = Segment.Range.End - Segment.Range.Start;
+					Memory.SetNumUninitialized(NumQueries * ResultSize, EAllowShrinking::No);
+
+					VERIFYD3D12RESULT(Device15->ResolveQueryData(
+						Segment.Heap->GetD3DQueryHeap(),
+						Segment.Heap->QueryType,
+						Segment.Range.Start,
+						NumQueries,
+						Memory.GetData()
+					));
+
+					IndexBase = Segment.Range.Start;
+					ResultPtr = Memory.GetData();
 				}
+			#endif
 
-				for (FD3D12QueryLocation& Query : Payload->BatchedObjects.PipelineStatsQueries)
+				for (FD3D12QueryLocation& Query : Segment.Locations)
 				{
-					if (Query.Target)
+					void const* const Source = ResultPtr + (Query.Index - IndexBase) * ResultSize;
+					void      * const Target = Query.GetTarget();
+
+					if (Target)
 					{
-						Query.CopyResultTo(Query.Target);
+						FMemory::Memcpy(Target, Source, ResultSize);
 					}
-					else
+
+					switch (Query.Type)
 					{
-						// Pipeline stats queries without targets are the ones that surround whole command lists.
-						CurrentQueue.Timing->PipelineStats += Query.GetResult<D3D12_QUERY_DATA_PIPELINE_STATISTICS>();
-					}
-				}
-
-				if (Payload->BatchedObjects.TimestampQueries.Num())
-				{
-					// Some timestamp queries report in microseconds
-					const double MicrosecondsScale = 1000000.0 / CurrentQueue.Device->GetTimestampFrequency(CurrentQueue.QueueType);
-
-					for (FD3D12QueryLocation& Query : Payload->BatchedObjects.TimestampQueries)
-					{
-						if (Query.Target)
+				#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+					case ED3D12QueryType::PipelineStats:
+						if (!Target)
 						{
-							Query.CopyResultTo(Query.Target);
+							// Pipeline stats queries without targets are the ones that surround whole command lists.
+							CurrentQueue.Timing->PipelineStats += *static_cast<D3D12_QUERY_DATA_PIPELINE_STATISTICS const*>(Source);
 						}
+						break;
+				#endif
 
-						switch (Query.Type)
+					case ED3D12QueryType::TimestampMicroseconds:
+					case ED3D12QueryType::TimestampRaw:
+						check(Target);
+						if (Query.Type == ED3D12QueryType::TimestampMicroseconds)
 						{
-						case ED3D12QueryType::TimestampMicroseconds:
-						case ED3D12QueryType::TimestampRaw:
-							check(Query.Target);
-							if (Query.Type == ED3D12QueryType::TimestampMicroseconds)
-							{
-								// Convert to microseconds
-								*static_cast<uint64*>(Query.Target) = FPlatformMath::TruncToInt(double(*static_cast<uint64*>(Query.Target)) * MicrosecondsScale);
-							}
-							break;
-
-						case ED3D12QueryType::ProfilerTimestampTOP:
-						case ED3D12QueryType::ProfilerTimestampBOP:
-							{
-								// Convert from GPU timestamp to CPU timestamp (relative to FPlatformTime::Cycles64())
-								uint64& Target = *static_cast<uint64*>(Query.Target);
-
-								if (Target < CurrentQueue.Timing->GPUTimestamp)
-								{
-									// A result behind the calibration point would underflow the unsigned conversion below.
-									Target = CurrentQueue.Timing->GPUTimestamp;
-								}
-
-								uint64 GPUDelta = Target - CurrentQueue.Timing->GPUTimestamp;
-								uint64 CPUDelta = (GPUDelta * CurrentQueue.Timing->CPUFrequency) / CurrentQueue.Timing->GPUFrequency;
-
-								Target = CPUDelta + CurrentQueue.Timing->CPUTimestamp;
-							}
-							break;
+							// Convert to microseconds
+							*static_cast<uint64*>(Target) = FPlatformMath::TruncToInt(double(*static_cast<uint64*>(Target)) * CurrentQueue.Timing->GPUMicrosecondsScale);
 						}
+						break;
+
+					case ED3D12QueryType::ProfilerTimestampTOP:
+					case ED3D12QueryType::ProfilerTimestampBOP:
+						{
+							// Convert from GPU timestamp to CPU timestamp (relative to FPlatformTime::Cycles64())
+							check(Target);
+							uint64& Value = *static_cast<uint64*>(Target);
+
+							if (Value < CurrentQueue.Timing->GPUTimestamp)
+							{
+								// A result behind the calibration point would underflow the unsigned conversion below.
+								Value = CurrentQueue.Timing->GPUTimestamp;
+							}
+
+							uint64 GPUDelta = Value - CurrentQueue.Timing->GPUTimestamp;
+							uint64 CPUDelta = (GPUDelta * CurrentQueue.Timing->CPUFrequency) / CurrentQueue.Timing->GPUFrequency;
+
+							Value = CPUDelta + CurrentQueue.Timing->CPUTimestamp;
+						}
+						break;
 					}
 				}
 			}
@@ -1339,6 +1227,7 @@ void FD3D12DynamicRHI::ProcessTimestamps(FD3D12TimingArray const& TimingPerQueue
 		UE::RHI::GPUProfiler::ProcessEvents(Streams);
 	}
 
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
 	D3D12_QUERY_DATA_PIPELINE_STATISTICS PipelineStats{};
 	for (auto const& Current : TimingPerQueue)
 	{
@@ -1356,4 +1245,5 @@ void FD3D12DynamicRHI::ProcessTimestamps(FD3D12TimingArray const& TimingPerQueue
 	SET_DWORD_STAT(STAT_D3D12RHI_HSInvocations, PipelineStats.HSInvocations);
 	SET_DWORD_STAT(STAT_D3D12RHI_DSInvocations, PipelineStats.DSInvocations);
 	SET_DWORD_STAT(STAT_D3D12RHI_CSInvocations, PipelineStats.CSInvocations);
+#endif
 }

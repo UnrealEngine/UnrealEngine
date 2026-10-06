@@ -169,24 +169,6 @@ struct FD3D12CommitReservedResourceDesc
 	uint64 CommitSizeInBytes = 0;
 };
 
-struct FD3D12BatchedPayloadObjects
-{
-	TArray<FD3D12QueryLocation> TimestampQueries;
-	TArray<FD3D12QueryLocation> OcclusionQueries;
-	TArray<FD3D12QueryLocation> PipelineStatsQueries;
-	TMap<TRefCountPtr<FD3D12QueryHeap>, TArray<FD3D12QueryRange>> QueryRanges;
-
-	bool IsEmpty() const
-	{
-		return
-			   TimestampQueries    .Num() == 0
-			&& OcclusionQueries    .Num() == 0
-			&& PipelineStatsQueries.Num() == 0
-			&& QueryRanges         .Num() == 0
-		;
-	}
-};
-
 // Hacky base class to avoid 8 bytes of padding after the vtable
 struct FD3D12PayloadBaseFixLayout
 {
@@ -268,7 +250,7 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 	// Cleanup
 	TArray<FD3D12CommandAllocator*> AllocatorsToRelease;
 
-	FD3D12BatchedPayloadObjects BatchedObjects;
+	TArray<FD3D12QueryHeapSegment> QuerySegments;
 
 #if WITH_RHI_BREADCRUMBS
 	FRHIBreadcrumbRange BreadcrumbRange {};

@@ -173,7 +173,7 @@ void FD3D12ContextCommon::BindDiagnosticBuffer(FD3D12RootSignature const* RootSi
 			FlushProfilerStats();
 
 			auto& Event = GetCommandList().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
-			FD3D12QueryLocation TimestampQuery = AllocateQuery(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP);
+			FD3D12QueryLocation TimestampQuery = GetQueryAllocator().AllocateQuery(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP);
 			EndQuery(TimestampQuery);
 		}
 	}
@@ -184,7 +184,7 @@ void FD3D12ContextCommon::BindDiagnosticBuffer(FD3D12RootSignature const* RootSi
 			FlushProfilerStats();
 
 			auto& Event = GetCommandList().EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
-			FD3D12QueryLocation TimestampQuery = AllocateQuery(ED3D12QueryType::ProfilerTimestampBOP, &Event.GPUTimestampBOP);
+			FD3D12QueryLocation TimestampQuery = GetQueryAllocator().AllocateQuery(ED3D12QueryType::ProfilerTimestampBOP, &Event.GPUTimestampBOP);
 			EndQuery(TimestampQuery);
 		}
 
@@ -229,12 +229,9 @@ FD3D12ContextCommon::FD3D12ContextCommon(FD3D12Device* Device, ED3D12QueueType Q
 	: Device(Device)
 	, QueueType(QueueType)
 	, bIsDefaultContext(bIsDefaultContext)
-	, TimestampQueries(Device, QueueType, D3D12_QUERY_TYPE_TIMESTAMP)
-	, OcclusionQueries(Device, QueueType, D3D12_QUERY_TYPE_OCCLUSION)
-	, PipelineStatsQueries(Device, QueueType, D3D12_QUERY_TYPE_PIPELINE_STATISTICS)
+	, QueryAllocator(Device, QueueType)
 	, Barriers(Device->GetParentAdapter()->CreateBarriersForContext())
-{
-}
+{}
 
 void FD3D12ContextCommon::WaitSyncPoint(FD3D12SyncPoint* SyncPoint)
 {
@@ -251,6 +248,13 @@ void FD3D12ContextCommon::WaitSyncPoint(FD3D12SyncPoint* SyncPoint)
 
 void FD3D12ContextCommon::SignalSyncPoint(FD3D12SyncPoint* SyncPoint)
 {
+	if (SyncPoint->GetType() == ED3D12SyncPointType::GPUAndCPU)
+	{
+		// CPU-visible sync points require that prior query result data
+		// must be visible on the CPU before the sync point is signalled.
+		ResolveQueriesAndCloseCommandList();
+	}
+
 	if (IsPendingCommands())
 	{
 		CloseCommandList();
@@ -264,10 +268,7 @@ void FD3D12ContextCommon::SignalSyncPoint(FD3D12SyncPoint* SyncPoint)
 
 void FD3D12ContextCommon::SignalManualFence(ID3D12Fence* Fence, uint64 Value)
 {
-	if (IsPendingCommands())
-	{
-		CloseCommandList();
-	}
+	ResolveQueriesAndCloseCommandList();
 
 	FD3D12Payload* Payload = GetPayload(EPhase::Signal);
 	Payload->ManualFencesToSignal.Emplace(Fence, Value, nullptr);
@@ -288,28 +289,6 @@ void FD3D12ContextCommon::WaitManualFence(ID3D12Fence* Fence, uint64 Value, cons
 	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::WaitManualFence(Payload, Fence, Value));
 }
 
-FD3D12QueryLocation FD3D12ContextCommon::AllocateQuery(ED3D12QueryType Type, void* Target)
-{
-	switch (Type)
-	{
-	default:
-		checkNoEntry();
-		[[fallthrough]];
-
-	case ED3D12QueryType::TimestampRaw:
-	case ED3D12QueryType::TimestampMicroseconds:
-	case ED3D12QueryType::ProfilerTimestampTOP:
-	case ED3D12QueryType::ProfilerTimestampBOP:
-		return TimestampQueries.Allocate(Type, Target);
-
-	case ED3D12QueryType::Occlusion:
-		return OcclusionQueries.Allocate(Type, Target);
-
-	case ED3D12QueryType::PipelineStats:
-		return PipelineStatsQueries.Allocate(Type, Target);
-	}
-}
-
 FD3D12QueryLocation FD3D12ContextCommon::InsertTimestamp(ED3D12Units Units, uint64* Target)
 {
 	ED3D12QueryType Type;
@@ -323,7 +302,7 @@ FD3D12QueryLocation FD3D12ContextCommon::InsertTimestamp(ED3D12Units Units, uint
 	case ED3D12Units::Raw:          Type = ED3D12QueryType::TimestampRaw;          break;
 	}
 
-	FD3D12QueryLocation Location = AllocateQuery(Type, Target);
+	FD3D12QueryLocation Location = QueryAllocator.AllocateQuery(Type, Target);
 	EndQuery(Location);
 
 	return Location;
@@ -357,7 +336,7 @@ void FD3D12ContextCommon::OpenCommandList()
 	}
 
 	// Get a new command list
-	CommandList = Device->ObtainCommandList(CommandAllocator, &TimestampQueries, &PipelineStatsQueries);
+	CommandList = Device->ObtainCommandList(CommandAllocator, bResolvingQueries ? nullptr : &QueryAllocator);
 	FD3D12Payload* Payload = GetPayload(EPhase::Execute);
 	Payload->CommandListsToExecute.Add(CommandList);
 
@@ -391,12 +370,8 @@ void FD3D12ContextCommon::CloseCommandList()
 
 	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::CloseCommandList(Payload, CommandList->BaseCommandList().GetNoRefCount()));
 
-	CommandList->Close();
+	CommandList->Close(&QueryAllocator);
 	CommandList = nullptr;
-
-	TimestampQueries    .CloseAndReset(Payload->BatchedObjects.QueryRanges);
-	OcclusionQueries    .CloseAndReset(Payload->BatchedObjects.QueryRanges);
-	PipelineStatsQueries.CloseAndReset(Payload->BatchedObjects.QueryRanges);
 }
 
 void FD3D12CommandContext::CloseCommandList()
@@ -420,12 +395,48 @@ void FD3D12CommandContext::CloseCommandList()
 #endif
 }
 
-void FD3D12ContextCommon::Finalize(TArray<FD3D12Payload*>& OutPayloads)
+void FD3D12ContextCommon::ResolveQueriesAndCloseCommandList()
 {
 	if (IsPendingCommands())
 	{
+		// There is an open command list (or we will have one once the barriers have been flushed).
+		// We can place the ResolveQueryData operations on this open command list, which avoids
+		// generating extra command lists just for the resolve step.
+		FlushResourceBarriers();
+		check(IsOpen());
+
+		// First, resolve pipeline stats and occlusion queries.
+	#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+		CommandList->EndPipelineStatsQuery();
+	#endif
+		QueryAllocator.ResolveNonTimestamp(*this);
+
+		// Now end the command list's timestamps and resolve them.
+		CommandList->EndLocalQueries(&QueryAllocator);
+		QueryAllocator.ResolveTimestamp(*this);
+
 		CloseCommandList();
 	}
+	else
+	{
+		// Flag to prevent OpenCommandList allocating more timestamp queries while we are resolving.
+		check(!bResolvingQueries);
+		bResolvingQueries = true;
+		ON_SCOPE_EXIT{ bResolvingQueries = false; };
+
+		// This might open a new command list.
+		QueryAllocator.ResolveAll(*this);
+
+		if (IsPendingCommands())
+		{
+			CloseCommandList();
+		}
+	}
+}
+
+void FD3D12ContextCommon::Finalize(TArray<FD3D12Payload*>& OutPayloads)
+{
+	ResolveQueriesAndCloseCommandList();
 
 	// Collect the context's batch of sync points to wait/signal
 	if (BatchedSyncPoints.ToWait.Num())
@@ -467,10 +478,6 @@ void FD3D12ContextCommon::Finalize(TArray<FD3D12Payload*>& OutPayloads)
 		GetPayload(EPhase::Signal)->AllocatorsToRelease.Add(CommandAllocator);
 		CommandAllocator = nullptr;
 	}
-
-	check(!TimestampQueries.HasQueries());
-	check(!OcclusionQueries.HasQueries());
-	check(!PipelineStatsQueries.HasQueries());
 
 	ContextSyncPoint = nullptr;
 
@@ -519,62 +526,6 @@ FD3D12DescriptorHeap* FD3D12CommandContext::GetBindlessResourcesHeap()
 	return StateCache.GetDescriptorCache()->GetBindlessResourcesHeap();
 }
 #endif
-
-FD3D12QueryLocation FD3D12QueryAllocator::Allocate(ED3D12QueryType Type, void* Target)
-{
-	check(Type != ED3D12QueryType::None);
-
-	// Allocate a new heap if needed
-	if (!CurrentRange || CurrentRange->IsFull(CurrentHeap))
-	{
-		TRefCountPtr<FD3D12QueryHeap> Heap = Device->ObtainQueryHeap(QueueType, QueryType);
-		if (!Heap)
-		{
-			// Unsupported query type
-			return {};
-		}
-
-		CurrentHeap = Heap;
-		CurrentRange = &Heaps.FindOrAdd(MoveTemp(Heap));
-	}
-
-	return FD3D12QueryLocation(
-		CurrentHeap,
-		CurrentRange->End++,
-		Type,
-		Target
-	);
-}
-
-void FD3D12QueryAllocator::CloseAndReset(TMap<TRefCountPtr<FD3D12QueryHeap>, TArray<FD3D12QueryRange>>& OutRanges)
-{
-	if (HasQueries())
-	{
-		for (auto const& Pair : Heaps)
-		{
-			OutRanges.FindOrAdd(Pair.Key).Emplace(Pair.Value);
-		}
-
-		if (CurrentRange->IsFull(CurrentHeap))
-		{
-			// No space in any heap. Reset the whole array.
-			Heaps.Reset();
-
-			CurrentRange = nullptr;
-			CurrentHeap = nullptr;
-		}
-		else
-		{
-			// The last heap still has space. Reuse it for the next batch of command lists.
-			FD3D12QueryRange LastRange = *CurrentRange;
-			LastRange.Start = LastRange.End;
-
-			Heaps.Reset();
-			CurrentRange = &Heaps.FindOrAdd(CurrentHeap);
-			*CurrentRange = LastRange;
-		}
-	}
-}
 
 FD3D12CopyScope::FD3D12CopyScope(FD3D12Device* Device, ED3D12SyncPointType SyncPointType, FD3D12SyncPointRef const& WaitSyncPoint)
 	: Device(Device)

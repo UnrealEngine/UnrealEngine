@@ -68,11 +68,17 @@ class FD3D12Timing
 {
 public:
 	FD3D12Queue& Queue;
+
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
 	D3D12_QUERY_DATA_PIPELINE_STATISTICS PipelineStats {};
+#endif
 
 	// Timer calibration data
 	uint64 GPUFrequency = 0, GPUTimestamp = 0;
 	uint64 CPUFrequency = 0, CPUTimestamp = 0;
+
+	// 1000000.0 / GPUFrequency, for timestamp query conversion
+	double GPUMicrosecondsScale = 0.0;
 
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 
@@ -100,11 +106,7 @@ public:
 	TSpscQueue<FD3D12Payload*> PendingSubmission;
 	TSpscQueue<FD3D12Payload*> PendingInterrupt;
 
-	FD3D12Payload*          PayloadToSubmit  = nullptr;
-	FD3D12CommandAllocator* BarrierAllocator = nullptr;
-	FD3D12QueryAllocator    BarrierTimestamps;
-
-	FD3D12BatchedPayloadObjects BatchedObjects;
+	FD3D12Payload* PayloadToSubmit  = nullptr;
 
 	// A pool of reusable command list/allocator/context objects
 	struct
@@ -144,6 +146,9 @@ public:
 
 	UE::RHI::GPUProfiler::FQueue GetProfilerQueue() const;
 
+	// Returns NullOpt if timestamp queries are not supported on this queue.
+	TOptional<uint64> GetTimestampFrequency() const;
+
 private:
 	// Internal fence which may be used before calling ExecuteCommandLists
 	FD3D12Fence ExecuteCommandListsFence;
@@ -157,8 +162,6 @@ public:
 	~FD3D12Device();
 
 	ID3D12Device* GetDevice();
-
-	uint64 GetTimestampFrequency(ED3D12QueueType QueueType);
 
 	// Misc
 	void BlockUntilIdle();
@@ -246,7 +249,7 @@ public:
 	void                          ReleaseQueryHeap(FD3D12QueryHeap* QueryHeap);
 	
 	// Command Lists
-	FD3D12CommandList* ObtainCommandList (FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* TimestampAllocator, FD3D12QueryAllocator* PipelineStatsAllocator);
+	FD3D12CommandList* ObtainCommandList (FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* QueryAllocator);
 	void               ReleaseCommandList(FD3D12CommandList* CommandList);
 
 	// Queues

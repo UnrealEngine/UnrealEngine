@@ -153,7 +153,7 @@ public:
 
 	virtual void FlushIntoCommandList(
 		FD3D12CommandList& CommandList,
-		FD3D12QueryAllocator& TimestampAllocator) = 0;
+		FD3D12QueryAllocator& QueryAllocator) = 0;
 
 	virtual int32 GetNumPendingBarriers() const = 0;
 };

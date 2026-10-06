@@ -45,7 +45,6 @@ FD3D12Queue::FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType, int32 
 	, QueueType(QueueType)
 	, QueueIndex(QueueIndex)
 	, Fence(this)
-	, BarrierTimestamps(Device, QueueType, D3D12_QUERY_TYPE_TIMESTAMP)
 	, bSupportsTileMapping(FD3D12DynamicRHI::GetD3DRHI()->QueueSupportsTileMapping(QueueType))
 	, ExecuteCommandListsFence(this)
 {
@@ -99,6 +98,18 @@ UE::RHI::GPUProfiler::FQueue FD3D12Queue::GetProfilerQueue() const
 	}
 
 	return Queue;
+}
+
+TOptional<uint64> FD3D12Queue::GetTimestampFrequency() const
+{
+	if (QueueType == ED3D12QueueType::Copy && !Device->GetParentAdapter()->AreCopyQueueTimestampQueriesSupported())
+	{
+		return NullOpt;
+	}
+
+	uint64 Frequency;
+	VERIFYD3D12RESULT(D3DCommandQueue->GetTimestampFrequency(&Frequency));
+	return Frequency;
 }
 
 FD3D12Device::FD3D12Device(FRHIGPUMask InGPUMask, FD3D12Adapter* InAdapter)
@@ -703,18 +714,18 @@ void FD3D12Device::ReleaseCommandAllocator(FD3D12CommandAllocator* Allocator)
 	Queues[(uint32)Allocator->QueueType].ObjectPool.Allocators.Push(Allocator);
 }
 
-FD3D12CommandList* FD3D12Device::ObtainCommandList(FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* TimestampAllocator, FD3D12QueryAllocator* PipelineStatsAllocator)
+FD3D12CommandList* FD3D12Device::ObtainCommandList(FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* QueryAllocator)
 {
 	check(CommandAllocator->Device == this);
 
 	FD3D12CommandList* List = Queues[(uint32)CommandAllocator->QueueType].ObjectPool.Lists.Pop();
 	if (!List)
 	{
-		List = new FD3D12CommandList(CommandAllocator, TimestampAllocator, PipelineStatsAllocator);
+		List = new FD3D12CommandList(CommandAllocator, QueryAllocator);
 	}
 	else
 	{
-		List->Reset(CommandAllocator, TimestampAllocator, PipelineStatsAllocator);
+		List->Reset(CommandAllocator, QueryAllocator);
 	}
 	
 	check(List);
@@ -743,10 +754,7 @@ TRefCountPtr<FD3D12QueryHeap> FD3D12Device::ObtainQueryHeap(ED3D12QueueType Queu
 		case D3D12_QUERY_TYPE_TIMESTAMP:
 			if (QueueType == ED3D12QueueType::Copy)
 			{
-				// Support for copy queue timestamps is driver dependent.
-				if (!GetParentAdapter()->AreCopyQueueTimestampQueriesSupported())
-					return nullptr; // Not supported
-
+				check(GetParentAdapter()->AreCopyQueueTimestampQueriesSupported());
 				HeapType = D3D12_QUERY_HEAP_TYPE_COPY_QUEUE_TIMESTAMP;
 			}
 			else
@@ -755,8 +763,8 @@ TRefCountPtr<FD3D12QueryHeap> FD3D12Device::ObtainQueryHeap(ED3D12QueueType Queu
 			}
 			break;
 
+	#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
 		case D3D12_QUERY_TYPE_PIPELINE_STATISTICS:
-#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
 			if (QueueType != ED3D12QueueType::Direct)
 			{
 				// Only graphics/direct queues support pipeline statistics
@@ -764,9 +772,7 @@ TRefCountPtr<FD3D12QueryHeap> FD3D12Device::ObtainQueryHeap(ED3D12QueueType Queu
 			}
 			HeapType = D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS;
 			break;
-#else
-			return nullptr;
-#endif
+	#endif
 	}
 
 	FD3D12QueryHeap* QueryHeap = QueryHeapPool[GetQueryHeapPoolIndex(HeapType)].Pop();
@@ -785,15 +791,6 @@ void FD3D12Device::ReleaseQueryHeap(FD3D12QueryHeap* QueryHeap)
 {
 	check(QueryHeap);
 	QueryHeapPool[GetQueryHeapPoolIndex(QueryHeap->HeapType)].Push(QueryHeap);
-}
-
-uint64 FD3D12Device::GetTimestampFrequency(ED3D12QueueType QueueType)
-{
-	check(QueueType != ED3D12QueueType::Copy || GetParentAdapter()->AreCopyQueueTimestampQueriesSupported());
-
-	uint64 Frequency;
-	VERIFYD3D12RESULT(Queues[(uint32)QueueType].D3DCommandQueue->GetTimestampFrequency(&Frequency));
-	return Frequency;
 }
 
 void FD3D12Device::InitExplicitDescriptorHeap()

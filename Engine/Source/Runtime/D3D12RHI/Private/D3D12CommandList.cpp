@@ -125,7 +125,7 @@ void FD3D12ContextCommon::AddBarrier(
 
 void FD3D12ContextCommon::FlushResourceBarriers()
 {
-	Barriers->FlushIntoCommandList(GetCommandList(), GetTimestampQueries());
+	Barriers->FlushIntoCommandList(GetCommandList(), QueryAllocator);
 }
 
 FD3D12CommandAllocator::FD3D12CommandAllocator(FD3D12Device* Device, ED3D12QueueType QueueType)
@@ -147,14 +147,14 @@ void FD3D12CommandAllocator::Reset()
 	VERIFYD3D12RESULT(CommandAllocator->Reset());
 }
 
-FD3D12CommandList::FD3D12CommandList(FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* TimestampAllocator, FD3D12QueryAllocator* PipelineStatsAllocator)
-	: Device(CommandAllocator->Device)
-	, QueueType(CommandAllocator->QueueType)
+FD3D12CommandList::FD3D12CommandList(FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* QueryAllocator)
+	: Device      (CommandAllocator->Device)
+	, QueueType   (CommandAllocator->QueueType)
 	, ResidencySet(D3DX12Residency::CreateResidencySet(Device->GetResidencyManager()))
 #if ENABLE_RESIDENCY_MANAGEMENT
 	, PageableSet(D3D12UseResidencyTracker() ? MakeUnique<UE::RHICore::Residency::FResidencySet>() : nullptr)
 #endif // ENABLE_RESIDENCY_MANAGEMENT
-	, State(CommandAllocator, TimestampAllocator, PipelineStatsAllocator)
+	, State       (CommandAllocator)
 {
 	switch (QueueType)
 	{
@@ -242,7 +242,7 @@ FD3D12CommandList::FD3D12CommandList(FD3D12CommandAllocator* CommandAllocator, F
 #endif
 
 	D3DX12Residency::Open(ResidencySet);
-	BeginLocalQueries();
+	BeginLocalQueries(QueryAllocator);
 }
 
 FD3D12CommandList::~FD3D12CommandList()
@@ -256,7 +256,7 @@ FD3D12CommandList::~FD3D12CommandList()
 	DEC_DWORD_STAT(STAT_D3D12NumCommandLists);
 }
 
-void FD3D12CommandList::Reset(FD3D12CommandAllocator* NewCommandAllocator, FD3D12QueryAllocator* TimestampAllocator, FD3D12QueryAllocator* PipelineStatsAllocator)
+void FD3D12CommandList::Reset(FD3D12CommandAllocator* NewCommandAllocator, FD3D12QueryAllocator* QueryAllocator)
 {
 	check(IsClosed());
 	check(NewCommandAllocator->Device == Device && NewCommandAllocator->QueueType == QueueType);
@@ -277,15 +277,15 @@ void FD3D12CommandList::Reset(FD3D12CommandAllocator* NewCommandAllocator, FD3D1
 #endif // ENABLE_RESIDENCY_MANAGEMENT
 
 	(&State)->~FState();
-	new (&State) FState(NewCommandAllocator, TimestampAllocator, PipelineStatsAllocator);
+	new (&State) FState(NewCommandAllocator);
 
-	BeginLocalQueries();
+	BeginLocalQueries(QueryAllocator);
 }
 
-void FD3D12CommandList::Close()
+void FD3D12CommandList::Close(FD3D12QueryAllocator* QueryAllocator)
 {
 	check(IsOpen());
-	EndLocalQueries();
+	EndLocalQueries(QueryAllocator);
 
 	HRESULT hr;
 	if (Interfaces.CopyCommandList)
@@ -309,46 +309,65 @@ void FD3D12CommandList::Close()
 	State.IsClosed = true;
 }
 
-void FD3D12CommandList::BeginLocalQueries()
+void FD3D12CommandList::BeginLocalQueries(FD3D12QueryAllocator* QueryAllocator)
 {
-#if DO_CHECK
-	check(!State.bLocalQueriesBegun);
-	State.bLocalQueriesBegun = true;
-#endif
-
-	if (State.BeginTimestamp)
+	if (QueryAllocator)
 	{
-		// CPUTimestamp is filled in at submission time in FlushProfilerEvents
-		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
-		State.BeginTimestamp.Target = &Event.GPUTimestampTOP;
+		if (QueryAllocator->Supports(ED3D12QueryType::ProfilerTimestampTOP))
+		{
+			check(!State.BeginTimestamp);
 
-		EndQuery(State.BeginTimestamp);
-	}
+			// CPUTimestamp is filled in at submission time in FlushProfilerEvents
+			auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
+			State.BeginTimestamp = QueryAllocator->AllocateQuery(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP);
 
-	if (State.PipelineStats)
-	{
-		BeginQuery(State.PipelineStats);
-	}
+			EndQuery(State.BeginTimestamp);
+		}
+
+	#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+		if (QueryAllocator->Supports(ED3D12QueryType::PipelineStats))
+		{
+			check(!State.PipelineStats);
+
+			State.PipelineStats = QueryAllocator->AllocateQuery(ED3D12QueryType::PipelineStats, nullptr);
+			BeginQuery(State.PipelineStats);
+		}
+	#endif
+	}	
 }
 
-void FD3D12CommandList::EndLocalQueries()
+void FD3D12CommandList::EndLocalQueries(FD3D12QueryAllocator* QueryAllocator)
 {
-#if DO_CHECK
-	check(!State.bLocalQueriesEnded);
-	State.bLocalQueriesEnded = true;
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+	EndPipelineStatsQuery();
 #endif
 
+	EndLocalTimestampQuery(QueryAllocator);
+}
+
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+void FD3D12CommandList::EndPipelineStatsQuery()
+{
 	if (State.PipelineStats)
 	{
 		EndQuery(State.PipelineStats);
+		State.PipelineStats = {};
 	}
+}
+#endif
 
-	if (State.EndTimestamp)
+void FD3D12CommandList::EndLocalTimestampQuery(FD3D12QueryAllocator* QueryAllocator)
+{
+	// If we have a begin timestamp, we need to allocate a matching end timestamp.
+	if (State.BeginTimestamp)
 	{
-		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
-		State.EndTimestamp.Target = &Event.GPUTimestampBOP;
+		check(QueryAllocator && QueryAllocator->Supports(ED3D12QueryType::ProfilerTimestampBOP));
 
-		EndQuery(State.EndTimestamp);
+		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
+		FD3D12QueryLocation EndTimestamp = QueryAllocator->AllocateQuery(ED3D12QueryType::ProfilerTimestampBOP, &Event.GPUTimestampBOP);
+		EndQuery(EndTimestamp);
+
+		State.BeginTimestamp = {};
 	}
 }
 
@@ -374,21 +393,12 @@ void FD3D12CommandList::EndQuery(FD3D12QueryLocation const& Location)
 		break;
 
 	case D3D12_QUERY_TYPE_PIPELINE_STATISTICS:
-		GraphicsCommandList()->EndQuery(
-			Location.Heap->GetD3DQueryHeap(),
-			Location.Heap->QueryType,
-			Location.Index
-		);
-		State.PipelineStatsQueries.Add(Location);
-		break;
-
 	case D3D12_QUERY_TYPE_OCCLUSION:
 		GraphicsCommandList()->EndQuery(
 			Location.Heap->GetD3DQueryHeap(),
 			Location.Heap->QueryType,
 			Location.Index
 		);
-		State.OcclusionQueries.Add(Location);
 		break;
 
 	case D3D12_QUERY_TYPE_TIMESTAMP:
@@ -413,8 +423,6 @@ void FD3D12CommandList::EndQuery(FD3D12QueryLocation const& Location)
 			}
 
 			WriteTimestamp(Location, Position);
-			
-			State.TimestampQueries.Add(Location);
 		}
 		break;
 	}
@@ -423,7 +431,7 @@ void FD3D12CommandList::EndQuery(FD3D12QueryLocation const& Location)
 #if D3D12RHI_PLATFORM_USES_TIMESTAMP_QUERIES
 void FD3D12CommandList::WriteTimestamp(FD3D12QueryLocation const& Location, ED3D12QueryPosition Position)
 {
-	GraphicsCommandList()->EndQuery(
+	CopyCommandList()->EndQuery(
 		Location.Heap->GetD3DQueryHeap(),
 		Location.Heap->QueryType,
 		Location.Index
@@ -431,21 +439,10 @@ void FD3D12CommandList::WriteTimestamp(FD3D12QueryLocation const& Location, ED3D
 }
 #endif // D3D12RHI_PLATFORM_USES_TIMESTAMP_QUERIES
 
-FD3D12CommandList::FState::FState(FD3D12CommandAllocator* CommandAllocator, FD3D12QueryAllocator* TimestampAllocator, FD3D12QueryAllocator* PipelineStatsAllocator)
+FD3D12CommandList::FState::FState(FD3D12CommandAllocator* CommandAllocator)
 	: CommandAllocator(CommandAllocator)
 	, EventStream(CommandAllocator->Device->GetQueue(CommandAllocator->QueueType).GetProfilerQueue())
-{
-	if (TimestampAllocator)
-	{
-		BeginTimestamp = TimestampAllocator->Allocate(ED3D12QueryType::ProfilerTimestampTOP, nullptr);
-		EndTimestamp   = TimestampAllocator->Allocate(ED3D12QueryType::ProfilerTimestampBOP, nullptr);
-	}
-
-	if (PipelineStatsAllocator)
-	{
-		PipelineStats = PipelineStatsAllocator->Allocate(ED3D12QueryType::PipelineStats, nullptr);
-	}
-}
+{}
 
 
 namespace D3D12RHI

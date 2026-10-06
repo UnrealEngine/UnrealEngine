@@ -1617,10 +1617,7 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 				D3D12Caps3.CopyQueueTimestampQueriesSupported = false;
 			}
 
-			// @todo - fix copy-queue timestamps. 
-			// ResolveQueryData() can only be called on graphics/compute command lists, since it internally dispatches a compute shader to do the resolve work, but the submission thread is calling this on a copy command list.
-			// This leads to D3DDebug errors claiming SetComputeRootSignature was called on a copy command list.
-			bCopyQueueTimestampQueriesSupported = false;//!!D3D12Caps3.CopyQueueTimestampQueriesSupported;
+			bCopyQueueTimestampQueriesSupported = !!D3D12Caps3.CopyQueueTimestampQueriesSupported;
 		}
 
 #if TRACK_RESOURCE_ALLOCATIONS
