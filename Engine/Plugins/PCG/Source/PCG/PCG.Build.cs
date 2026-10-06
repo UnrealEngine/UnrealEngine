@@ -44,6 +44,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"EditorFramework",
+						"PropertyEditor",
 						"UnrealEd",
 						"Settings",
 						"SourceControl",

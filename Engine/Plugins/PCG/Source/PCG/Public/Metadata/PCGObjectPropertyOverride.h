@@ -12,6 +12,7 @@
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
 #include "Algo/Transform.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include <type_traits>
 
@@ -126,12 +127,23 @@ struct FPCGObjectSingleOverride
 	const FPCGAttributePropertySelector& GetInputSelector() const { return ObjectOverrideInputSelector; }
 
 private:
+#if WITH_EDITOR
+	bool IsPropertyAccessAllowed(const void* Container) const;
+#endif
+
+private:
 	TUniquePtr<const IPCGAttributeAccessorKeys> InputKeys;
 	TUniquePtr<const IPCGAttributeAccessor> ObjectOverrideInputAccessor;
 	TUniquePtr<IPCGAttributeAccessor> ObjectOverrideOutputAccessor;
 	FPCGAttributePropertySelector ObjectOverrideInputSelector;
 
 #if WITH_EDITOR
+	/** Root class/struct used to interpret the target's untyped memory. Target instances may change, but must remain layout-compatible. */
+	TWeakObjectPtr<const UStruct> OutputContainerType;
+
+	/** Resolved destination path, retained to check permissions against each target without repeating property-name lookup. */
+	TArray<const FProperty*> OutputPropertyChain;
+
 	// To be propagated to the object if requested, allow the object to react to those overrides.
 	FEditPropertyChain EditPropertyChain;
 #endif // WITH_EDITOR

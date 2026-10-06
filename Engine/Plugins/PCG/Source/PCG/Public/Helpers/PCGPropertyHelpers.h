@@ -47,6 +47,14 @@ enum class EPCGContainerExtractorBehavior
 
 namespace PCGPropertyHelpers
 {
+#if WITH_EDITOR
+	/** Checks the property permission list. */
+	PCG_API bool IsPropertyAccessAllowed(const UStruct* ContainerType, const FProperty* Property, const void* Container = nullptr);
+
+	/** Checks every selected member, including referenced objects and array elements. An empty chain contains no property access. */
+	PCG_API bool IsPropertyChainAccessAllowed(const UStruct* ContainerType, const void* Container, TConstArrayView<const FProperty*> Properties);
+#endif // WITH_EDITOR
+
 	/**
 	* Get a property value and pass it as a parameter to a callback function.
 	* @param InObject - The object to read from

@@ -378,6 +378,16 @@ bool FPCGModule::IsUserFunctionExecutionAllowed()
 	return FPCGModule::GetPCGModuleChecked().bUserFunctionExecutionAllowed;
 }
 
+void FPCGModule::SetUserPropertyAccessAllowed(bool bAllowed)
+{
+	FPCGModule::GetPCGModuleChecked().bUserPropertyAccessAllowed = bAllowed;
+}
+
+bool FPCGModule::IsUserPropertyAccessAllowed()
+{
+	return FPCGModule::GetPCGModuleChecked().bUserPropertyAccessAllowed;
+}
+
 void FPCGModule::SetUsePCGVolumeLite(bool bEnabled)
 {
 	FPCGModule::GetPCGModuleChecked().bUsePCGVolumeLite = bEnabled;

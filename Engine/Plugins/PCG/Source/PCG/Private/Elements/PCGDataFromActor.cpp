@@ -20,6 +20,7 @@
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Helpers/PCGTagHelpers.h"
 #include "Utils/PCGGraphExecutionLogging.h"
 
@@ -1128,6 +1129,14 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 	}
 	else if (FoundProperty)
 	{
+#if WITH_EDITOR
+		if (!PCGPropertyHelpers::IsPropertyAccessAllowed(FoundActor->GetClass(), FoundProperty, FoundActor))
+		{
+			PCGE_LOG(Warning, GraphAndLog, LOCTEXT("ActorPropertyNotPermitted", "The selected actor property is not permitted by the active property permissions."));
+			return;
+		}
+#endif // WITH_EDITOR
+
 		bool bAbleToGetProperty = false;
 		const void* PropertyAddressData = FoundProperty->ContainerPtrToValuePtr<void>(FoundActor);
 		// TODO: support more property types here

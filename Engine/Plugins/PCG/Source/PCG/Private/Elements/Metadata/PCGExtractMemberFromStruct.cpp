@@ -3,15 +3,18 @@
 #include "Elements/Metadata/PCGExtractMemberFromStruct.h"
 
 #include "PCGContext.h"
+#include "PCGModule.h"
 #include "PCGParamData.h"
+#include "Helpers/PCGPropertyHelpers.h"
+#include "Helpers/PCGSettingsHelpers.h"
 #include "Metadata/PCGMetadataAttribute.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 #include "Utils/PCGLogErrors.h"
 
+#include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
-#include "Helpers/PCGSettingsHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGExtractMemberFromStruct)
 
@@ -94,6 +97,24 @@ void PCGExtractMemberFromStruct::ExtractMemberFromStruct(const PCGExtractMemberF
 		{
 			continue;
 		}
+
+#if WITH_EDITOR
+		if (!FPCGModule::IsUserPropertyAccessAllowed())
+		{
+			const UScriptStruct* RootStruct = CastChecked<UScriptStruct>(AccessorDesc.ValueTypeObject);
+			const bool bChainAllowed = StructPtrs.IsEmpty()
+				? PCGPropertyHelpers::IsPropertyChainAccessAllowed(RootStruct, nullptr, PropertyChain)
+				: Algo::AllOf(StructPtrs, [RootStruct, &PropertyChain](const void* Container)
+				{
+					return PCGPropertyHelpers::IsPropertyChainAccessAllowed(RootStruct, Container, PropertyChain);
+				});
+			if (!bChainAllowed)
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("MemberNotPermitted", "The selected struct member is not permitted by the active property permissions."), Params.Context);
+				continue;
+			}
+		}
+#endif // WITH_EDITOR
 
 		// Get Property Chain extracts an array property into 2 properties (array and inner).
 		// So search for the first array property.

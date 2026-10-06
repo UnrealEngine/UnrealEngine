@@ -7,6 +7,7 @@
 #include "PCGEdge.h"
 #include "PCGPin.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGPropertyHelpers.h"
 
 #include "UObject/EnumProperty.h"
 
@@ -111,6 +112,8 @@ namespace PCGSettingsHelpers
 				bool bValid = true;
 
 #if WITH_EDITOR
+				bValid = PCGPropertyHelpers::IsPropertyAccessAllowed(InClass, Property);
+
 				auto HasMetadata = [Property](const TArray<FName>& InValues, bool bIsConjunction) -> bool
 				{
 					bool bFound = false;

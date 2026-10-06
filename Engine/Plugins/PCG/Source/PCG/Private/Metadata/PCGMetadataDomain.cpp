@@ -886,6 +886,13 @@ bool FPCGMetadataDomain::ParentHasAttribute(FName AttributeName) const
 
 bool FPCGMetadataDomain::CreateAttributeFromProperty(FName AttributeName, const UObject* Object, const FProperty* InProperty)
 {
+#if WITH_EDITOR
+	if (!Object || !PCGPropertyHelpers::IsPropertyAccessAllowed(Object->GetClass(), InProperty, Object))
+	{
+		return false;
+	}
+#endif // WITH_EDITOR
+
 	return PCGMetadata::CreateAttributeFromPropertyHelper<UObject>(this, AttributeName, Object, InProperty);
 }
 
@@ -896,6 +903,13 @@ bool FPCGMetadataDomain::CreateAttributeFromDataProperty(FName AttributeName, co
 
 bool FPCGMetadataDomain::SetAttributeFromProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const UObject* Object, const FProperty* InProperty, bool bCreate)
 {
+#if WITH_EDITOR
+	if (!Object || !PCGPropertyHelpers::IsPropertyAccessAllowed(Object->GetClass(), InProperty, Object))
+	{
+		return false;
+	}
+#endif // WITH_EDITOR
+
 	return PCGMetadata::SetAttributeFromPropertyHelper<UObject>(this, AttributeName, EntryKey, Object, InProperty, bCreate);
 }
 

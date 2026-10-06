@@ -1204,8 +1204,8 @@ EPCGNodeCapabilities UPCGSettings::GetNodeCapabilities() const
 
 void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 {
-	// Don't do it for default object
-	if (HasAnyFlags(RF_ClassDefaultObject))
+	// Don't do it for default object, including settings which are subojects of a default object.
+	if (IsTemplate(RF_ClassDefaultObject))
 	{
 		return;
 	}

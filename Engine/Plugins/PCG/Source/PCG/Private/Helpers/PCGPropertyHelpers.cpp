@@ -11,15 +11,124 @@
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Metadata/PCGMetadata.h"
 
+#include "Algo/AllOf.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Field.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMVerseClass.h"
 
+#if WITH_EDITOR
+#include "PropertyPermissionList.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "PCGPropertyHelpers"
 
 namespace PCGPropertyHelpers
 {
+	// @todo_pcg: Enforce property access restrictions in non-editor builds.
+#if WITH_EDITOR
+	bool IsPropertyAccessAllowed(const UStruct* ContainerType, const FProperty* Property, const void* Container)
+	{
+		if (!ContainerType || !Property)
+		{
+			return false;
+		}
+
+		if (!FPCGModule::IsUserPropertyAccessAllowed())
+		{
+			// Permissions can differ for subclasses, including properties inherited from the declared type.
+			if (Container && ContainerType->IsA<UClass>())
+			{
+				ContainerType = static_cast<const UObject*>(Container)->GetClass();
+			}
+
+			// Restricted mode requires an active permission list; a disabled filter must not allow unrestricted access.
+			const FPropertyEditorPermissionList& PermissionList = FPropertyEditorPermissionList::Get();
+			return PermissionList.IsEnabled() && PermissionList.DoesPropertyPassFilter(ContainerType, Property->GetFName());
+		}
+
+		return true;
+	}
+
+	static bool DoesPropertyChainPassFilter(const UStruct* ContainerType, const void* Container, TConstArrayView<const FProperty*> Properties, bool bIsArrayElement = false)
+	{
+		if (!ContainerType || Properties.IsEmpty())
+		{
+			return false;
+		}
+
+		const FProperty* Property = Properties[0];
+		// An array's inner FProperty describes its storage, not another selectable member.
+		if (!bIsArrayElement && !IsPropertyAccessAllowed(ContainerType, Property, Container))
+		{
+			return false;
+		}
+
+		if (Properties.Num() == 1)
+		{
+			return true;
+		}
+
+		const TConstArrayView<const FProperty*> RemainingProperties = Properties.RightChop(1);
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		{
+			if (RemainingProperties[0] != ArrayProperty->Inner)
+			{
+				return false;
+			}
+
+			// Selecting the array itself requires no further checks on its elements.
+			if (RemainingProperties.Num() == 1)
+			{
+				return true;
+			}
+
+			if (Container)
+			{
+				// Object references can resolve to different classes per element, so every element must pass.
+				FScriptArrayHelper ArrayHelper(ArrayProperty, ArrayProperty->ContainerPtrToValuePtr<void>(Container));
+				for (int32 Index = 0; Index < ArrayHelper.Num(); ++Index)
+				{
+					if (!DoesPropertyChainPassFilter(ContainerType, ArrayHelper.GetRawPtr(Index), RemainingProperties, true))
+					{
+						return false;
+					}
+				}
+
+				if (ArrayHelper.Num() > 0)
+				{
+					return true;
+				}
+			}
+
+			// Empty arrays and type-only queries still validate the remaining path against its declared types.
+			return DoesPropertyChainPassFilter(ContainerType, nullptr, RemainingProperties, true);
+		}
+		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			return DoesPropertyChainPassFilter(StructProperty->Struct, Container ? StructProperty->ContainerPtrToValuePtr<void>(Container) : nullptr, RemainingProperties);
+		}
+		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+		{
+			// A null reference has no concrete class to inspect, so use its declared class for the remaining path.
+			const UObject* Object = Container ? ObjectProperty->GetObjectPropertyValue_InContainer(Container) : nullptr;
+			return DoesPropertyChainPassFilter(Object ? Object->GetClass() : ObjectProperty->PropertyClass.Get(), Object, RemainingProperties);
+		}
+
+		return false;
+	}
+
+	bool IsPropertyChainAccessAllowed(const UStruct* ContainerType, const void* Container, TConstArrayView<const FProperty*> Properties)
+	{
+		if (!Properties.IsEmpty() && !FPCGModule::IsUserPropertyAccessAllowed())
+		{
+			return DoesPropertyChainPassFilter(ContainerType, Container, Properties);
+		}
+
+		return true;
+	}
+#endif // WITH_EDITOR
+
 	static constexpr uint64 ExcludePropertyFlags = CPF_DisableEditOnInstance;
 	static constexpr uint64 IncludePropertyFlags = CPF_BlueprintVisible;
 
@@ -98,6 +207,28 @@ namespace PCGPropertyHelpers
 
 			return nullptr;
 		}
+
+#if WITH_EDITOR
+		if (!FPCGModule::IsUserPropertyAccessAllowed())
+		{
+			// Named paths bypass property enumeration. Check each member before traversal, using every resolved object class.
+			const bool bAccessAllowed = Params.OutContainers->IsEmpty()
+				? IsPropertyAccessAllowed(Params.CurrentClass, Property)
+				: Algo::AllOf(*Params.OutContainers, [ContainerType = Params.CurrentClass, Property](const void* Container)
+				{
+					return IsPropertyAccessAllowed(ContainerType, Property, Container);
+				});
+
+			if (!bAccessAllowed)
+			{
+				if (!Params.bQuiet)
+				{
+					PCGLog::LogErrorOnGraph(LOCTEXT("PropertyNotPermitted", "The selected property is not permitted by the active property permissions."), Params.OptionalContext);
+				}
+				return nullptr;
+			}
+		}
+#endif // WITH_EDITOR
 
 		// Make sure the property is visible, if requested
 		bool bVisible = true;
@@ -437,6 +568,10 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 
 		using ExtractablePropertyTuple = TTuple<FString /*PropertyName*/, const FProperty* /*PropertyToExtract*/, const FProperty* /*ContainerProperty*/>;
 		TArray<ExtractablePropertyTuple> ExtractableProperties;
+#if WITH_EDITOR
+		// Keep the enumerated type for checks after container expansion, including when expansion yields no elements.
+		const UStruct* ExtractedContainerType = nullptr;
+#endif // WITH_EDITOR
 		
 		// Keep track if the extracted property is an object or not
 		const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
@@ -479,6 +614,9 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			}
 
 			check(UnderlyingClass);
+#if WITH_EDITOR
+			ExtractedContainerType = UnderlyingClass;
+#endif // WITH_EDITOR
 
 			// Re-use code from overridable params
 			// Limit ourselves to not recurse into more structs.
@@ -596,6 +734,34 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			FName AttributeName = NAME_None;
 			const FProperty* FinalProperty = ExtractableProperty.Get<1>();
 			const FProperty* ContainerProperty = ExtractableProperty.Get<2>();
+
+#if WITH_EDITOR
+			if (bShouldExtract && !FPCGModule::IsUserPropertyAccessAllowed())
+			{
+				// Enumeration filters the declared type; resolved objects may have stricter permissions on their actual class.
+				const bool bAccessAllowed = ElementAddresses.IsEmpty()
+					? IsPropertyAccessAllowed(ExtractedContainerType, FinalProperty)
+					: Algo::AllOf(ElementAddresses, [ExtractedContainerType, FinalProperty, ContainerProperty](const void* Container)
+					{
+						// The permission check needs the container that owns FinalProperty, which may be nested inside this element.
+						if (const FObjectProperty* ParentObjectProperty = CastField<FObjectProperty>(ContainerProperty))
+						{
+							Container = ParentObjectProperty->GetObjectPropertyValue_InContainer(Container);
+						}
+						else if (const FStructProperty* ParentStructProperty = CastField<FStructProperty>(ContainerProperty))
+						{
+							Container = ParentStructProperty->ContainerPtrToValuePtr<void>(Container);
+						}
+
+						return IsPropertyAccessAllowed(ExtractedContainerType, FinalProperty, Container);
+					});
+
+				if (!bAccessAllowed)
+				{
+					continue;
+				}
+			}
+#endif // WITH_EDITOR
 
 			// Make sure the Attribute name is sanitized, to prevent cases where property names have unsupported characters.
 			FPCGMetadataAttributeBase::SanitizeName(AttributeNameStr);
@@ -763,6 +929,20 @@ bool PCGPropertyHelpers::ExtractAttributeSetToContainers(const UPCGParamData* In
 
 	for (FPCGSettingsOverridableParam& OverridableProperty : AllProperties)
 	{
+#if WITH_EDITOR
+		if (!FPCGModule::IsUserPropertyAccessAllowed())
+		{
+			// Gathering filters declared types; validate the full write path against each destination before creating its accessor.
+			if (!Algo::AllOf(InContainers, [InStruct, &OverridableProperty](const void* Container)
+				{
+					return IsPropertyChainAccessAllowed(InStruct, Container, OverridableProperty.Properties);
+				}))
+			{
+				continue;
+			}
+		}
+#endif // WITH_EDITOR
+
 		const FProperty* CurrProperty = !OverridableProperty.Properties.IsEmpty() ? OverridableProperty.Properties.Last() : nullptr;
 		
 		if (!CurrProperty || !PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(CurrProperty))

@@ -4,12 +4,13 @@
 
 #include "PCGContext.h"
 #include "PCGData.h"
-#include "PCGModule.h"
 #include "PCGParamData.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGContainerAccessor.h"
 
 #include "GameFramework/Actor.h"
+#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGObjectPropertyOverride)
 
@@ -141,6 +142,16 @@ void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& I
 
 void FPCGObjectSingleOverride::Initialize(const FInitializeParams& InParams)
 {
+	InputKeys.Reset();
+	ObjectOverrideInputAccessor.Reset();
+	ObjectOverrideOutputAccessor.Reset();
+
+#if WITH_EDITOR
+	EditPropertyChain.Empty();
+	OutputContainerType = InParams.TemplateClass;
+	OutputPropertyChain.Reset();
+#endif // WITH_EDITOR
+
 	if (!InParams.InputSelector)
 	{
 		return;
@@ -168,9 +179,12 @@ void FPCGObjectSingleOverride::Initialize(const FInitializeParams& InParams)
 	}
 
 	TArray<const FProperty*> PropertyChain;
-	PCGAttributeAccessorHelpers::GetPropertyChain(PropertyNames, InParams.TemplateClass, PropertyChain);
-	if (!PropertyChain.IsEmpty())
+	if (PCGAttributeAccessorHelpers::GetPropertyChain(PropertyNames, InParams.TemplateClass, PropertyChain) && !PropertyChain.IsEmpty())
 	{
+#if WITH_EDITOR
+		OutputPropertyChain = PropertyChain;
+#endif // WITH_EDITOR
+
 		TArray<const FStructProperty*> EncounteredStructProps;
 		bWillNeedLoading = PropertyChain.Last()->ContainsObjectReference(EncounteredStructProps, EPropertyObjectReferenceType::Strong);
 
@@ -251,10 +265,17 @@ bool FPCGObjectSingleOverride::IsValid() const
 	return InputKeys.IsValid() && ObjectOverrideInputAccessor.IsValid() && ObjectOverrideOutputAccessor.IsValid();
 }
 
+#if WITH_EDITOR
+bool FPCGObjectSingleOverride::IsPropertyAccessAllowed(const void* Container) const
+{
+	return PCGPropertyHelpers::IsPropertyChainAccessAllowed(OutputContainerType.Get(), Container, OutputPropertyChain);
+}
+#endif // WITH_EDITOR
+
 void FPCGObjectSingleOverride::PreApply(UObject* TargetObject)
 {
 #if WITH_EDITOR
-	if (TargetObject && !EditPropertyChain.IsEmpty())
+	if (IsValid() && TargetObject && !EditPropertyChain.IsEmpty() && IsPropertyAccessAllowed(TargetObject))
 	{
 		TargetObject->PreEditChange(EditPropertyChain);
 	}
@@ -264,7 +285,7 @@ void FPCGObjectSingleOverride::PreApply(UObject* TargetObject)
 void FPCGObjectSingleOverride::PostApply(UObject* TargetObject)
 {
 #if WITH_EDITOR
-	if (TargetObject && !EditPropertyChain.IsEmpty())
+	if (IsValid() && TargetObject && !EditPropertyChain.IsEmpty() && IsPropertyAccessAllowed(TargetObject))
 	{
 		FPropertyChangedChainEvent ChangedEvent{EditPropertyChain, FPropertyChangedEvent{EditPropertyChain.GetHead()->GetValue(), EPropertyChangeType::ValueSet}};
 		TargetObject->PostEditChangeChainProperty(ChangedEvent);
@@ -281,6 +302,15 @@ bool FPCGObjectSingleOverride::Apply(int32 InputKeyIndex, IPCGAttributeAccessorK
 
 	check(ObjectOverrideInputAccessor.IsValid());
 	check(ObjectOverrideOutputAccessor.IsValid());
+
+#if WITH_EDITOR
+	const void* Container = nullptr;
+	if (!static_cast<const IPCGAttributeAccessorKeys&>(OutputKey).GetKey(Container) || !IsPropertyAccessAllowed(Container))
+	{
+		PCGLog::LogWarningOnGraph(LOCTEXT("PropertyOverrideNotPermitted", "Property override is not permitted by the active property permissions."));
+		return false;
+	}
+#endif // WITH_EDITOR
 	
 	if (bAllowedToUseAllSourceDataForContainers && bIsContainer)
 	{

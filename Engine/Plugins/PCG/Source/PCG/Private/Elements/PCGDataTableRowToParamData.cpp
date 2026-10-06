@@ -6,6 +6,7 @@
 #include "PCGPin.h"
 #include "PCGModule.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Metadata/PCGMetadata.h"
 
 #include "Engine/DataTable.h"
@@ -133,6 +134,13 @@ bool FPCGDataTableRowToParamData::ExecuteInternal(FPCGContext* Context) const
 
 	for (TFieldIterator<const FProperty> FieldIt(DataTable->GetRowStruct(), EFieldIterationFlags::IncludeSuper); FieldIt; ++FieldIt)
 	{
+#if WITH_EDITOR
+		if (!PCGPropertyHelpers::IsPropertyAccessAllowed(DataTable->GetRowStruct(), *FieldIt, RowDataPtr))
+		{
+			continue;
+		}
+#endif // WITH_EDITOR
+
 		const FString FieldName = DataTable->GetRowStruct()->GetAuthoredNameForField(*FieldIt);
 		const FName AttributeName(FieldName);
 		

@@ -7,6 +7,7 @@
 #include "PCGParamData.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/IO/PCGExternalDataContext.h"
+#include "Helpers/PCGPropertyHelpers.h"
 
 #if WITH_EDITOR
 #include "Helpers/PCGDynamicTrackingHelpers.h"
@@ -147,6 +148,13 @@ bool FPCGLoadDataTableElement::PrepareLoad(FPCGExternalDataContext* Context) con
 	// 3. Build property to accessor mappings, including renamings, and create new attributes as needed
 	for (TFieldIterator<const FProperty> FieldIt(RowStruct, EFieldIterationFlags::IncludeSuper); FieldIt; ++FieldIt)
 	{
+#if WITH_EDITOR
+		if (!PCGPropertyHelpers::IsPropertyAccessAllowed(RowStruct, *FieldIt))
+		{
+			continue;
+		}
+#endif // WITH_EDITOR
+
 		FString FieldName = RowStruct->GetAuthoredNameForField(*FieldIt);
 
 		// Try to create the read accessor

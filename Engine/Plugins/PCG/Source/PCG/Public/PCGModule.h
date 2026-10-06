@@ -72,6 +72,11 @@ public:
 	/** Returns whether user function execution is allowed. */
 	PCG_API static bool IsUserFunctionExecutionAllowed();
 
+	/** Sets whether user properties may be accessed without property permission filtering. */
+	PCG_API static void SetUserPropertyAccessAllowed(bool bAllowed);
+	/** Returns whether user properties may be accessed without property permission filtering. */
+	PCG_API static bool IsUserPropertyAccessAllowed();
+
 	/** Selects PCG Volume Lite for editor factory placement. Existing volumes retain their component class. */
 	PCG_API static void SetUsePCGVolumeLite(bool bEnabled);
 	PCG_API static bool ShouldUsePCGVolumeLite();
@@ -163,6 +168,7 @@ private:
 	bool bIsCPUOnlyExecution = false;
 	bool bIsEditorOnlyGeneration = false;
 	bool bUserFunctionExecutionAllowed = true;
+	bool bUserPropertyAccessAllowed = true;
 	bool bUsePCGVolumeLite = false;
 #endif // WITH_EDITOR
 };
