@@ -140,7 +140,8 @@ bool FUbaHordeAgent::UploadBinaries(const FString& BundleDirectory, const char* 
 	// 3) From there, it's a simple matter of sending work over through UBA.
 	ChildChannel->UploadFiles("", BundleLocator);
 
-	TMap<FString, FArchive*> BlobFiles;
+	// Owned so the readers close on every exit path; leaked handles block deleting the working directory.
+	TMap<FString, TUniquePtr<FArchive>> BlobFiles;
 
 	auto FindOrAddBlobFile = [&BlobFiles, &BundleDirectory](const AgentMessage::FBlobRequest& BlobRequest) -> FArchive*
 		{
@@ -152,19 +153,20 @@ bool FUbaHordeAgent::UploadBinaries(const FString& BundleDirectory, const char* 
 				return nullptr;
 			}
 
-			if (FArchive** ArchiveElem = BlobFiles.Find(Locator))
+			if (TUniquePtr<FArchive>* ArchiveElem = BlobFiles.Find(Locator))
 			{
-				return *ArchiveElem;
+				return ArchiveElem->Get();
 			}
 			else
 			{
 				FString Path = FPaths::Combine(BundleDirectory, Locator);
 				Path.Append(TEXT(".blob"));
 
-				if (FArchive* Archive = IFileManager::Get().CreateFileReader(*Path))
+				if (TUniquePtr<FArchive> Archive{ IFileManager::Get().CreateFileReader(*Path) })
 				{
-					BlobFiles.Add({ Locator, Archive });
-					return Archive;
+					FArchive* Result = Archive.Get();
+					BlobFiles.Add(Locator, MoveTemp(Archive));
+					return Result;
 				}
 				else
 				{
