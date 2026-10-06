@@ -28,7 +28,7 @@
 #pragma comment(lib, "qwave.lib")
 #define WSABUFINIT(a, b) { u32(b), (char*)a }
 #else
-#include "UbaLinuxNetworkWrappers.h"
+#include "PosixOS/UbaLinuxNetworkWrappers.h"
 #include <netdb.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
@@ -67,6 +67,25 @@ namespace uba
 
 namespace uba
 {
+
+	// A send on a blocking socket holds sendLock until the peer reads, and Wine defers shutdown() behind it. The socket
+	// must already be invalid so new senders bail; cancelling repeats because a sender that read it just before can still
+	// enter send() after a cancel.
+	static void ReleaseBlockedSend(Futex& sendLock, Socket s)
+	{
+		#if PLATFORM_WINDOWS
+		while (!sendLock.TryEnter())
+		{
+			CancelIoEx((HANDLE)ToPlatformSocket(s), nullptr);
+			Sleep(1);
+		}
+		#else
+		(void)s;
+		sendLock.Enter();
+		#endif
+		sendLock.Leave();
+	}
+
 	constexpr u32 MaxHeaderSize = 33;
 	typedef void* WsaEvent;
 	struct ThreadedSendContext;
@@ -228,6 +247,7 @@ namespace uba
 
 		bool allowLess = false;
 		bool autoDelete = false;
+		Atomic<bool> pollBeforeRecv = false;
 
 		// Temporary state for iocp
 		#if UBA_USE_IOCP
@@ -333,6 +353,19 @@ namespace uba
 		return true;
 	}
 
+	// Wine's own sockets queue the unsent tail of a short non-blocking send behind an IO_STATUS_BLOCK placed right after
+	// the copied data (sock_send in dlls/ntdll/unix/socket.c). Completing it is a store-release, which faults on arm64
+	// when that address is misaligned and kills the agent with exit code 2. A blocking socket never takes that path.
+	static bool UseBlockingSocket(Logger& logger)
+	{
+		#if PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
+		// InitNetwork is what swaps in the UbaWine.dll.so sockets
+		return IsRunningWine() && InitNetworkOnce(logger) && !UsingNativeSockets();
+		#else
+		return false;
+		#endif
+	}
+
 	NetworkBackendTcp::NetworkBackendTcp(const NetworkBackendTcpCreateInfo& info, const tchar* prefix)
 		: m_logger(info.logWriter, prefix)
 	{
@@ -340,7 +373,8 @@ namespace uba
 
 		#if PLATFORM_WINDOWS
 		m_useOverlappedSend = info.useOverlappedSend && EventIsNative && !IsRunningWine();
-		m_iocpWorkerCount = u16(info.iocpWorkerCount);
+		m_useBlockingSockets = info.forceBlockingSockets || UseBlockingSocket(m_logger);
+		m_iocpWorkerCount = m_useBlockingSockets ? 0 : u16(info.iocpWorkerCount); // The poll before recv is in ThreadRecv, which iocp replaces
 		#endif
 
 		m_recvBufferSize = info.recvBufferSize;
@@ -367,6 +401,8 @@ namespace uba
 			Socket s = conn.socket;
 			conn.socket = InvalidSocket;
 			conn.shutdownCalled = true;
+			if (conn.pollBeforeRecv)
+				ReleaseBlockedSend(conn.sendLock, s);
 			auto context = conn.threadedSendContext;
 			if (context)
 				context->blockQueueEvent.Set();
@@ -473,7 +509,8 @@ namespace uba
 	void NetworkBackendTcp::SetThreadedSend(void* connection)
 	{
 		auto& conn = *(Connection*)connection;
-		if (conn.threadedSendContext)
+		// ThreadSend sends without sendLock, so teardown could not cancel a send blocked on a peer that stops reading
+		if (conn.threadedSendContext || m_useBlockingSockets)
 			return;
 		auto context = new ThreadedSendContext();
 		context->blockQueueEvent.Create(EventResetType_Manual);
@@ -486,7 +523,8 @@ namespace uba
 	void NetworkBackendTcp::SetSendHandoff(void* connection, u64 maxQueuedBytes)
 	{
 		auto& conn = *(Connection*)connection;
-		UBA_ASSERT(conn.threadedSendContext);
+		if (!conn.threadedSendContext) // SetThreadedSend skips blocking sockets
+			return;
 		conn.threadedSendContext->handoffMaxQueuedBytes = maxQueuedBytes;
 	}
 
@@ -748,7 +786,7 @@ namespace uba
 			u64 now = TimeToMs(GetTime() - entry.createdAt);
 			u32 ip = ntohl(u32(peer));
 			out.Appendf(TC(" [listener %s:%hu socket=%llu age=%llums stage=%s stage_age=%llums accepted=%u callbacks=%u last_peer=%u.%u.%u.%u:%hu last_accept_age=%llums last_poll=%d events=0x%x poll_accept_error=%d]"),
-				entry.ip.data, entry.port, entry.socket.load().internal, now, stages[progress & 255], now - (progress >> 8), entry.accepted.load(), entry.callbacks.load(),
+				entry.ip.data, entry.port, entry.socket.load().internal, now, stages[Min(u32(progress & 255), u32(ListenEntry::Exited))], now - (progress >> 8), entry.accepted.load(), entry.callbacks.load(),
 				ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255, ntohs(u16(peer >> 32)), acceptedAt ? now - acceptedAt : 0,
 				entry.lastPollResult.load(), entry.lastPollEvents.load(), entry.lastError.load());
 		}
@@ -923,6 +961,10 @@ namespace uba
 			entry.SetStage(ListenEntry::CreateConnection);
 			auto it = m_connections.emplace(m_connections.end(), logger, clientSocket, entry.linger);
 			auto& conn = *it;
+			// Blocking before connectedFunc runs, so its handshake sends never take Wine's short-write path either
+			conn.pollBeforeRecv = m_useBlockingSockets;
+			if (conn.pollBeforeRecv)
+				SetBlocking(logger, clientSocket, true);
 			entry.SetStage(ListenEntry::StartRecv);
 			#if UBA_USE_IOCP
 			if (m_iocpHandle)
@@ -962,7 +1004,8 @@ namespace uba
 
 		if (connection.ready.IsSet(60000)) // This should never time out!
 		{
-			SetBlocking(logger, connection.socket, false);
+			if (!connection.pollBeforeRecv)
+				SetBlocking(logger, connection.socket, false);
 
 			RecvCache recvCache;
 
@@ -1022,6 +1065,12 @@ namespace uba
 		SCOPED_CRITICAL_SECTION(connection.shutdownLock, lock2);
 		Socket s = connection.socket;
 
+		if (connection.pollBeforeRecv && s != InvalidSocket)
+		{
+			connection.socket = InvalidSocket;
+			ReleaseBlockedSend(connection.sendLock, s);
+		}
+		else
 		{
 			SCOPED_FUTEX(connection.sendLock, lock);
 			connection.socket = InvalidSocket;
@@ -1171,6 +1220,9 @@ namespace uba
 		SCOPED_FUTEX(m_connectionsLock, lock);
 		auto it = m_connections.emplace(m_connections.end(), logger, socketFd, linger);
 		auto& conn = *it;
+		conn.pollBeforeRecv = m_useBlockingSockets;
+		if (conn.pollBeforeRecv)
+			SetBlocking(logger, socketFd, true);
 		#if UBA_USE_IOCP
 		if (m_iocpHandle)
 			CreateIoCompletionPort((HANDLE)ToPlatformSocket(socketFd), m_iocpHandle, (ULONG_PTR)&conn, 0);
@@ -1355,6 +1407,9 @@ namespace uba
 				if (first)
 				{
 					UBA_ASSERT(last);
+					#if PLATFORM_WINDOWS
+					#pragma warning(suppress:6011) // Always set together with first
+					#endif
 					last->next = newFirst;
 					last = newLast;
 				}
@@ -1378,7 +1433,7 @@ namespace uba
 			if (res != SOCKET_ERROR)
 			{
 				u32 bytesSent = res;
-				while (bytesSent)
+				while (bytesSent && first)
 				{
 					if (bytesSent >= first->dataLen)
 					{
@@ -1733,6 +1788,81 @@ namespace uba
 
 		u8* buffer = (u8*)b;
 		u32 recvLeft = bufferLen;
+
+		enum class PollResult { DataReady, PollAgain, Failed };
+
+		auto pollForData = [&]() -> PollResult
+			{
+				u32 timeoutMs = connection.recvTimeoutMs;
+				if (!timeoutMs)
+					timeoutMs = DefaultNetworkReceiveTimeoutSeconds * 1000; // 10 minutes time out
+
+				// Since a socket shutdown does not signal the poll to stop we need to timeout earlier and check shutdownCalled and then poll again
+				// We timeout 10 seconds at the time until we reach the "real" timeout
+				u32 timeoutSliceMs = Min(timeoutMs, 10u*1000);
+				u64 startTime = GetTime();
+				while (true)
+				{
+					int revents = 0;
+					int res = SocketPoll2(socket, PollIN, timeoutSliceMs, connection.recvWakeupSocket, &revents);
+					if (res > 0 && revents == 0) // wakeup fired (no events on real socket) — re-check shutdown and loop back
+					{
+						if (connection.shutdownCalled)
+							return PollResult::Failed;
+						continue;
+					}
+					if (!res)
+					{
+						if (connection.shutdownCalled)
+							return PollResult::Failed;
+
+						u64 now = GetTime();
+						u32 timePassedMs = u32(TimeToMs(now - startTime));
+						if (timePassedMs < timeoutMs)
+						{
+							// If less than 10s left to timeout we just timeout to that time
+							timeoutSliceMs = Min(timeoutMs - timePassedMs + 1000U, timeoutSliceMs);
+							continue;
+						}
+
+						if (connection.recvTimeoutCallback)
+						{
+							if (connection.recvTimeoutCallback(connection.recvTimeoutContext, timeoutMs, connection.recvHint, hint))
+								return PollResult::PollAgain;
+						}
+						else
+							connection.logger.Info(TC("RecvSocket - WSAPoll returned timeout for socket %llu and connection %s after %s (%s%s)%s"), socket.internal, GuidToString(connection.uid).str, TimeToText(MsToTime(timeoutMs)).str, connection.recvHint, hint, IoStallLogSuffix());
+						StringBuffer<256> tcp;
+						TcpSocketInfo info;
+						if (SocketGetTcpInfo(socket, info) == 0)
+							tcp.Appendf(TC(" rtt=%uus retrans=%llu snd_wnd=%llu"), info.rttUs, info.totalRetrans, info.sndWndBytes);
+						else
+							tcp.Append(TC(" tcp_info=unavailable"));
+						connection.logger.Info(TC("Receive timeout details: socket=%llu connection=%s stage=%s%s received=%u/%u wait=%ums limit=%ums%s"),
+							socket.internal, GuidToString(connection.uid).str, connection.recvHint, hint, bufferLen - recvLeft, bufferLen, timePassedMs, timeoutMs, tcp.data);
+						return PollResult::Failed;
+					}
+					if (res < 0)
+					{
+						#if UBA_LOG_SOCKET_ERRORS
+						connection.logger.Info(TC("RecvSocket - WSAPoll returned an err-or for socket %llu and connection %s: %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, LastErrorToText(SocketGetLastError()).data, connection.recvHint, hint);
+						#endif
+						return PollResult::Failed;
+					}
+					if ((revents & PollIN) == 0)
+					{
+						#if UBA_LOG_SOCKET_ERRORS
+						// A hangup means the peer went away, which the owning server/client reports as a disconnect. Only flags
+						// that point at a broken socket rather than a departed peer add anything here.
+						if (!(revents & PollHUP))
+							connection.logger.Info(TC("RecvSocket - WSAPoll returned without PollIN for socket %llu and connection %s: revents %u (%s%s)"), socket.internal, GuidToString(connection.uid).str, revents, connection.recvHint, hint);
+						#endif
+						return PollResult::Failed;
+					}
+					return PollResult::DataReady;
+				}
+			};
+
 		while (recvLeft)
 		{
 			if (recvCache.written)
@@ -1749,6 +1879,15 @@ namespace uba
 				buffer += toCopy;
 				if (!recvLeft)
 					return true;
+			}
+
+			if (connection.pollBeforeRecv)
+			{
+				PollResult pollResult = pollForData();
+				if (pollResult == PollResult::Failed)
+					return false;
+				if (pollResult == PollResult::PollAgain)
+					continue;
 			}
 
 			int read;
@@ -1796,75 +1935,8 @@ namespace uba
 					--retryCount;
 					continue;
 				}
-				u32 timeoutMs = connection.recvTimeoutMs;
-				if (!timeoutMs)
-					timeoutMs = DefaultNetworkReceiveTimeoutSeconds * 1000; // 10 minutes time out
-
-				// Since a socket shutdown does not signal the poll to stop we need to timeout earlier and check shutdownCalled and then poll again
-				// We timeout 10 seconds at the time until we reach the "real" timeout
-				u32 timeoutSliceMs = Min(timeoutMs, 10u*1000);
-				u64 startTime = GetTime();
-				while (true)
-				{
-					int revents = 0;
-					int res = SocketPoll2(socket, PollIN, timeoutSliceMs, connection.recvWakeupSocket, &revents);
-					if (res > 0 && revents == 0) // wakeup fired (no events on real socket) — re-check shutdown and loop back
-					{
-						if (connection.shutdownCalled)
-							return false;
-						continue;
-					}
-					if (!res)
-					{
-						if (connection.shutdownCalled)
-							return false;
-
-						u64 now = GetTime();
-						u32 timePassedMs = u32(TimeToMs(now - startTime));
-						if (timePassedMs < timeoutMs)
-						{
-							// If less than 10s left to timeout we just timeout to that time
-							timeoutSliceMs = Min(timeoutMs - timePassedMs + 1000U, timeoutSliceMs);
-							continue;
-						}
-
-						if (connection.recvTimeoutCallback)
-						{
-							if (connection.recvTimeoutCallback(connection.recvTimeoutContext, timeoutMs, connection.recvHint, hint))
-								break;
-						}
-						else
-							connection.logger.Info(TC("RecvSocket - WSAPoll returned timeout for socket %llu and connection %s after %s (%s%s)%s"), socket.internal, GuidToString(connection.uid).str, TimeToText(MsToTime(timeoutMs)).str, connection.recvHint, hint, IoStallLogSuffix());
-						StringBuffer<256> tcp;
-						TcpSocketInfo info;
-						if (SocketGetTcpInfo(socket, info) == 0)
-							tcp.Appendf(TC(" rtt=%uus retrans=%llu snd_wnd=%llu"), info.rttUs, info.totalRetrans, info.sndWndBytes);
-						else
-							tcp.Append(TC(" tcp_info=unavailable"));
-						connection.logger.Info(TC("Receive timeout details: socket=%llu connection=%s stage=%s%s received=%u/%u wait=%ums limit=%ums%s"),
-							socket.internal, GuidToString(connection.uid).str, connection.recvHint, hint, bufferLen - recvLeft, bufferLen, timePassedMs, timeoutMs, tcp.data);
-						return false;
-					}
-					if (res < 0)
-					{
-						#if UBA_LOG_SOCKET_ERRORS
-						connection.logger.Info(TC("RecvSocket - WSAPoll returned an err-or for socket %llu and connection %s: %s (%s%s)"), socket.internal, GuidToString(connection.uid).str, LastErrorToText(SocketGetLastError()).data, connection.recvHint, hint);
-						#endif
-						return false;
-					}
-					if ((revents & PollIN) == 0)
-					{
-						#if UBA_LOG_SOCKET_ERRORS
-						// A hangup means the peer went away, which the owning server/client reports as a disconnect. Only flags
-						// that point at a broken socket rather than a departed peer add anything here.
-						if (!(revents & PollHUP))
-							connection.logger.Info(TC("RecvSocket - WSAPoll returned without PollIN for socket %llu and connection %s: revents %u (%s%s)"), socket.internal, GuidToString(connection.uid).str, revents, connection.recvHint, hint);
-						#endif
-						return false;
-					}
-					break;
-				}
-
+				if (pollForData() == PollResult::Failed)
+					return false;
 				continue;
 			}
 
@@ -2067,7 +2139,10 @@ namespace uba
 				SCOPED_CRITICAL_SECTION(conn.shutdownLock, lock2);
 				if (conn.socket == InvalidSocket)
 					continue;
-				SCOPED_FUTEX(conn.sendLock, sendLock);
+				// Waiting here would hold shutdownLock behind a send blocked on a non-reading peer, and teardown needs it
+				if (!conn.sendLock.TryEnter())
+					continue;
+				auto sendUnlock = MakeGuard([&conn]() { conn.sendLock.Leave(); });
 				Socket s = conn.socket;
 				if (s == InvalidSocket)
 					continue;

@@ -11,6 +11,7 @@
 #include "UbaScheduler.h"
 #include "UbaStaticPatcher.h"
 #include "UbaStorage.h"
+#include <algorithm>
 
 // Temp hack to test running linux application from windows. (I have manually copied gcc to d:\\temp)
 #define UBA_TEST_LINUX_HELPING_WINDOWS 0
@@ -580,7 +581,8 @@ namespace uba
 		{
 			// A set, not one bit: on a mac either architecture launches the host's own paths, and
 			// HandleProcessAvailable refuses a helper whose bit is missing
-			crossCapabilities |= HostCrossCapabilities;
+			if (crossCapabilities & HostCrossCapabilities)
+				crossCapabilities |= HostCrossCapabilities;
 			canCrossArchitecture = HasCrossArchitectureCapability(crossCapabilities);
 			canCrossPlatform = HasCrossPlatformCapability(crossCapabilities);
 		}
@@ -749,7 +751,7 @@ namespace uba
 		}
 		StringBuffer<> workingDir;
 		FixFileName(workingDir, workingDir_, nullptr);
-		if (workingDir[workingDir.count - 1] != '\\')
+		if (!workingDir.count || workingDir[workingDir.count - 1] != '\\')
 			workingDir.Append(TCV("\\"));
 		StringBuffer<> fileName;
 		FixFileName(fileName, fileName_, workingDir.data);
@@ -1543,8 +1545,9 @@ namespace uba
 		}
 		else if (m_searchPathCache.SearchPathForFile(m_logger, absoluteFile, fileName, workingDir, applicationDir))
 		{
-
-			if (!absoluteFile.StartsWith(m_systemPath.data) || !IsKnownSystemFile(fileName.data))
+			// Same as HandleGetApplication: a client that can't run the host's binaries loads its own system files
+			bool isHostSystemFile = absoluteFile.StartsWith(m_systemPath.data);
+			if (!isHostSystemFile || (!isCross && !IsKnownSystemFile(fileName.data)))
 			{
 				FixCrossArchitecture(absoluteFile);
 				fileNameKey = ToStringKeyLower(absoluteFile);
@@ -1568,10 +1571,17 @@ namespace uba
 	UBA_NOINLINE bool SessionServer::HandleGetApplication(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		bool isClientLinux = reader.ReadBool();
+		bool isClientArm = reader.ReadBool();
+		OperatingSystem clientOs = ToOperatingSystem(reader.ReadByte());
+		if (clientOs == OperatingSystem::Any) // Same fallback as HandleConnect
+			clientOs = isClientLinux ? OperatingSystem::Linux : HostOperatingSystem;
 		StringBuffer<MaxPath> applicationName;
 		reader.ReadString(applicationName);
 		StringBuffer<MaxPath> workingDir;
 		reader.ReadString(workingDir);
+
+		// The host's system folder holds binaries for the host's own kind, which this client can't load
+		bool useClientSystemFiles = !CanRunHostBinaries(clientOs, isClientArm ? ProcessorArchitecture::Arm64 : ProcessorArchitecture::X64);
 
 		#if UBA_TEST_LINUX_HELPING_WINDOWS
 		if (isClientLinux && applicationName.Equals(TCV("/usr/bin/gcc")))
@@ -1586,7 +1596,12 @@ namespace uba
 			applicationName.Clear().Append(temp);
 		}
 
-		StringKey applicationKey = ToStringKeyLower(applicationName);
+		// The module list depends on useClientSystemFiles, so the two kinds of client can't share an entry
+		StringBuffer<MaxPath + 16> applicationKeyStr;
+		applicationKeyStr.Append(applicationName);
+		if (useClientSystemFiles)
+			applicationKeyStr.Append(TCV("#clientsystem"));
+		StringKey applicationKey = ToStringKeyLower(applicationKeyStr);
 
 		SCOPED_FUTEX(m_applicationDataLock, lock);
 		auto insres = m_applicationData.try_emplace(applicationKey);
@@ -1612,6 +1627,10 @@ namespace uba
 			writer.WriteU32(0);
 			return true;
 		}
+
+		// Module 0 is the application, which the client needs even when it lives in the system folder
+		if (useClientSystemFiles && binaryAndDeps.modules.size() > 1)
+			binaryAndDeps.modules.erase(std::remove_if(binaryAndDeps.modules.begin() + 1, binaryAndDeps.modules.end(), [](const BinaryModule& m) { return m.isSystem; }), binaryAndDeps.modules.end());
 
 		#if PLATFORM_WINDOWS
 		if (applicationName.EndsWith(TCV("ubatest.exe"))) // Since we don't detour ubatest.exe we need to make sure to transfer all the files needed to do the unit tests

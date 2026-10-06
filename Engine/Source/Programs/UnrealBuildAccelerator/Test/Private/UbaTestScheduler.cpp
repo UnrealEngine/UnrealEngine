@@ -184,7 +184,82 @@ namespace uba
 			CHECK_TRUE(scheduler.m_finishedProcesses == 1);
 			return true;
 		}
+
+		// Pops are driven directly, so no helper has to connect and the scheduler is never started
+		static bool RunHostExcludedRouting(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir)
+		{
+			SchedulerCreateInfo info(session);
+			info.forceRemote = true;
+			Scheduler scheduler(info);
+
+			// A pop leaves the entry running, which Stop asserts on, and nothing here ever runs it
+			auto finishPopped = MakeGuard([&scheduler]()
+				{
+					SCOPED_FUTEX(scheduler.m_processEntriesLock, lock);
+					for (auto& entry : scheduler.m_processEntries)
+						if (entry.runStatus == Scheduler::RunStatus_Running)
+							entry.runStatus = Scheduler::RunStatus_Skipped;
+				});
+
+			StringBuffer<> testApp;
+			GetTestAppPath(logger, testApp);
+			StringBuffer<> testAppDir;
+			testAppDir.AppendDir(testApp);
+
+			// Another operating system is never a kind the host can launch, whatever the host is
+			OperatingSystem otherOs = IsWindows ? OperatingSystem::Linux : OperatingSystem::Windows;
+			CHECK_TRUE(session.RegisterCrossArchitectureMapping(testAppDir.data, testAppDir.data, otherOs, HostProcessorArchitecture));
+
+			ProcessStartInfo processInfo;
+			processInfo.application = testApp.data;
+			processInfo.workingDir = workingDir;
+
+			CrossCapabilities hostBit = MakeCrossCapability(HostOperatingSystem, HostProcessorArchitecture);
+			CrossCapabilities otherBit = MakeCrossCapability(otherOs, HostProcessorArchitecture);
+			auto enqueue = [&](CrossCapabilities caps)
+				{
+					EnqueueProcessInfo epi(processInfo);
+					epi.crossCapabilities = caps;
+					return scheduler.EnqueueProcess(epi);
+				};
+			auto pop = [&](bool isLocal, OperatingSystem os)
+				{
+					SCOPED_FUTEX(scheduler.m_processEntriesLock, lock);
+					Scheduler::RunStatus prevStatus;
+					bool shouldSleep;
+					bool memoryBlocked;
+					Scheduler::ProcessLink* skipFirstDependent = nullptr;
+					return scheduler.PopProcessNoLock(isLocal, os, HostProcessorArchitecture, prevStatus, false, shouldSleep, memoryBlocked, skipFirstDependent);
+				};
+
+			u32 legacy = enqueue(0);
+			u32 shared = enqueue(hostBit | otherBit);
+			u32 excluded = enqueue(otherBit);
+			CHECK_TRUE(&scheduler.GetReadyToRunQueue(scheduler.m_processEntries[excluded]) == &scheduler.m_readyToRunHostExcluded);
+
+			CHECK_TRUE(pop(false, HostOperatingSystem) == legacy);
+			CHECK_TRUE(pop(false, HostOperatingSystem) == shared);
+			CHECK_TRUE(pop(false, HostOperatingSystem) == ~0u);
+			CHECK_TRUE(pop(false, otherOs) == excluded);
+
+			// Under force remote the host only takes what no helper that has asked for work can run
+			scheduler.m_hadMatchingSystemRequest = true;
+			scheduler.m_requestedHelperCaps = hostBit;
+			u32 unreachable = enqueue(otherBit);
+			CHECK_TRUE(pop(true, HostOperatingSystem) == unreachable);
+
+			scheduler.m_requestedHelperCaps = hostBit | otherBit;
+			enqueue(otherBit);
+			CHECK_TRUE(pop(true, HostOperatingSystem) == ~0u);
+			return true;
+		}
 	};
+
+	UBA_TEST(Scheduler, HostExcludedRouting)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunHostExcludedRouting(logger, session, workingDir); });
+	}
 
 	UBA_TEST(Scheduler, DisconnectRacingLocalFirst)
 	{

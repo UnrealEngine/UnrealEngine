@@ -67,7 +67,7 @@ namespace uba
 		bool canExecuteRemotely = true; // If true, this process can run on other machines, if false it will always be executed locally
 		bool canCrossArchitecture = false; // If true, this process can run on other architecture
 		bool canCrossPlatform = false; // If true, this process can run on other platform.
-		CrossCapabilities crossCapabilities = 0; // Machine kinds this process has binaries for, and a non-zero set must include one the host itself can launch or the enqueue asserts. Ignored when canExecuteRemotely is false. Supersedes the two bools above. Zero skips the per-entry filter, but a helper that cannot launch the host's own binaries still needs a registered mapping.
+		CrossCapabilities crossCapabilities = 0; // Machine kinds this process has binaries for. A set without the host's own kind (an emulated binary) still runs locally but never goes to a helper of that kind. Ignored when canExecuteRemotely is false. Supersedes the two bools above. Zero skips the per-entry filter, but a helper that cannot launch the host's own binaries still needs a registered mapping.
 
 		const void* knownInputs = nullptr; // knownInputs is a memory block with null terminated tchar strings followed by an empty null terminated string to end.
 		u32 knownInputsBytes = 0; // knownInputsBytes is the total size in bytes of knownInputs
@@ -311,6 +311,7 @@ namespace uba
 		ProcessQueue m_readyToRunCrossArchitecture;    // Can run remotely on a different architecture
 		ProcessQueue m_readyToRunCrossPlatform;        // Can run remotely on a different platform
 		ProcessQueue m_readyToRunCrossArchAndPlatform; // Can run remotely on a different architecture AND platform
+		ProcessQueue m_readyToRunHostExcluded;         // Can run remotely, but never on a helper of the host's own kind
 		ProcessQueue m_readyToSkip;
 		ProcessQueue m_readyToCompleteFromCache; // Cache download done but deps were still pending; fired when last dep completes
 

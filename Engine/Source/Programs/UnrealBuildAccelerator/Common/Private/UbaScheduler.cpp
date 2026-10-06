@@ -26,6 +26,7 @@
 			UBA_SCHEDULER_PROCESS_QUEUE(RunCrossArchitecture) \
 			UBA_SCHEDULER_PROCESS_QUEUE(RunCrossPlatform) \
 			UBA_SCHEDULER_PROCESS_QUEUE(RunCrossArchAndPlatform) \
+			UBA_SCHEDULER_PROCESS_QUEUE(RunHostExcluded) \
 			UBA_SCHEDULER_PROCESS_QUEUE(Skip) \
 
 namespace uba
@@ -222,7 +223,12 @@ namespace uba
 		m_memQueueScanDepth = Max(info.memQueueScanDepth, 1u);
 		m_memQueueMaxSkips = info.memQueueMaxSkips;
 
-		if (info.memWatchdog && !IsLinux && !IsRunningWine()) // Only implemented for normal windows for now
+		#if PLATFORM_LINUX // Only implemented for normal windows for now
+		constexpr bool supportsMemoryWatchdog = false;
+		#else
+		bool supportsMemoryWatchdog = !IsRunningWine();
+		#endif
+		if (info.memWatchdog && supportsMemoryWatchdog)
 		{
 			m_memoryWatchdogInfo = info.memWatchdogInfo;
 			m_useMemoryWatchdog = true;
@@ -406,14 +412,15 @@ namespace uba
 		};
 
 		CrossCapabilities crossCapabilities = canExecuteRemotely ? info.crossCapabilities : 0;
-		UBA_ASSERTF(!crossCapabilities || (crossCapabilities & HostCrossCapabilities), TC("crossCapabilities 0x%x does not include a machine kind this host can launch"), crossCapabilities);
+		UBA_ASSERTF(!(crossCapabilities & ~AllCrossCapabilities), TC("crossCapabilities 0x%x names an unknown machine kind"), crossCapabilities);
 
 		// The bools are all the older api provides, so they only stand in when there is no set
 		if (crossCapabilities)
 		{
 			// A set, not one bit: on a mac either architecture launches the host's own paths, and both
 			// PopFromQueueForHelper and dispatch refuse a helper whose bit is missing
-			crossCapabilities |= HostCrossCapabilities;
+			if (crossCapabilities & HostCrossCapabilities)
+				crossCapabilities |= HostCrossCapabilities;
 			canCrossArchitecture = HasCrossArchitectureCapability(crossCapabilities);
 			canCrossPlatform = HasCrossPlatformCapability(crossCapabilities);
 		}
@@ -437,6 +444,8 @@ namespace uba
 	{
 		if (!entry.canDetour || entry.category == Category_Local)
 			return m_readyToRunLocal;
+		if (entry.crossCapabilities && !(entry.crossCapabilities & HostCrossCapabilities))
+			return m_readyToRunHostExcluded;
 		switch (entry.category)
 		{
 		case Category_RemoteCrossArchAndPlatform:
@@ -522,7 +531,7 @@ namespace uba
 
 	u32 Scheduler::PopFromQueueForHelper(ProcessQueue& queue, OperatingSystem os, ProcessorArchitecture arch)
 	{
-		// Every non-empty capability set includes the host's own kind, so nothing here is filterable
+		// Sets without the host's own kind are queued in m_readyToRunHostExcluded, which these helpers never poll
 		if (os == HostOperatingSystem && arch == HostProcessorArchitecture)
 			return PopFromQueue(queue);
 
@@ -560,7 +569,7 @@ namespace uba
 
 					entryIndex = *it;
 					info = entry.info;
-					if (!info)
+					if (!info || !needsMapping)
 					{
 						queue.erase(it);
 						return entryIndex;
@@ -574,7 +583,7 @@ namespace uba
 			// Capabilities say an alternative exists, not that this host can point the helper at one. Offering it
 			// anyway gets it refused at dispatch and handed straight back into this queue, on every poll.
 			// Hits the file system, so it stays outside queue.lock.
-			if (!needsMapping || m_session.CanHelperRunApplication(info->application, info->workingDir, os, arch))
+			if (m_session.CanHelperRunApplication(info->application, info->workingDir, os, arch))
 			{
 				SCOPED_FUTEX(queue.lock, l);
 				if (queue.erase(entryIndex))
@@ -857,6 +866,7 @@ namespace uba
 		ClearQueue(m_readyToRunCrossArchitecture);
 		ClearQueue(m_readyToRunCrossPlatform);
 		ClearQueue(m_readyToRunCrossArchAndPlatform);
+		ClearQueue(m_readyToRunHostExcluded);
 		ClearQueue(m_readyToSkip);
 		ClearQueue(m_readyToCompleteFromCache);
 
@@ -1474,24 +1484,34 @@ namespace uba
 
 			auto pop = [&](ProcessQueue& queue) { return returnEntry(PopFromQueueForHelper(queue, os, arch)); };
 
-			// Terminal on purpose: a single-axis queue holds nothing a helper differing in both can run
+			// A single-axis queue holds nothing a helper differing in both can run
 			if (isCrossArchitecture && isCrossPlatform)
-				return pop(m_readyToRunCrossArchAndPlatform);
+			{
+				u32 index = pop(m_readyToRunCrossArchAndPlatform);
+				if (index != ~0u) return index;
+				return pop(m_readyToRunHostExcluded);
+			}
 
 			if (isCrossArchitecture)
 			{
 				u32 index = pop(m_readyToRunCrossArchitecture);
 				if (index != ~0u) return index;
-				return pop(m_readyToRunCrossArchAndPlatform);
+				index = pop(m_readyToRunCrossArchAndPlatform);
+				if (index != ~0u) return index;
+				return pop(m_readyToRunHostExcluded);
 			}
 
 			if (isCrossPlatform)
 			{
 				u32 index = pop(m_readyToRunCrossPlatform);
 				if (index != ~0u) return index;
-				return pop(m_readyToRunCrossArchAndPlatform);
+				index = pop(m_readyToRunCrossArchAndPlatform);
+				if (index != ~0u) return index;
+				return pop(m_readyToRunHostExcluded);
 			}
 
+			// No m_readyToRunHostExcluded here: CanRunHostBinaries only accepts another architecture on a mac, both of whose bits are in
+			// HostCrossCapabilities, and that queue only holds sets without any of them
 			u32 index = pop(m_readyToRunRemote);
 			if (index != ~0u) return index;
 			index = pop(m_readyToRunCrossArchitecture);
@@ -1551,6 +1571,8 @@ namespace uba
 				if (u32 index = pop(m_readyToRunCrossPlatform, crossEligible); index != ~0u)
 					return index;
 				if (u32 index = pop(m_readyToRunCrossArchAndPlatform, crossEligible); index != ~0u)
+					return index;
+				if (u32 index = pop(m_readyToRunHostExcluded, crossEligible); index != ~0u)
 					return index;
 				return ~0u;
 			};

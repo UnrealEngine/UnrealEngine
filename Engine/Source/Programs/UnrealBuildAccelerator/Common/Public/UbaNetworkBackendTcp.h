@@ -21,6 +21,7 @@ namespace uba
 		bool disableNagle = true;
 		bool useOverlappedSend = true;
 		u32 iocpWorkerCount = 0; // Iocp is turned off by default
+		bool forceBlockingSockets = false; // Windows only, for tests. The socket mode arm64 Wine helpers use
 
 		u32 recvBufferSize = 0; // 0 means default
 		u32 sendBufferSize = 0; // 0 means default
@@ -140,6 +141,7 @@ namespace uba
 		#endif
 
 		bool m_disableNagle;
+		bool m_useBlockingSockets = false;
 
 		#if PLATFORM_WINDOWS
 		Futex m_initLock;

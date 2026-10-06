@@ -1274,7 +1274,14 @@ namespace uba
 
 	bool Session::CopyImports(BinaryAndDeps& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint)
 	{
-		if (!handledImports.insert(library).second)
+		// The loader matches dll names case insensitively, and the client writes every module by file name alone
+		StringBuffer<> importKey;
+		importKey.Append(library);
+		#if PLATFORM_WINDOWS
+		if (!isLinuxBinary)
+			importKey.MakeLower();
+		#endif
+		if (!handledImports.insert(importKey.data).second)
 			return true;
 		TSprintf_s(applicationDirEnd, 512 - (applicationDirEnd - applicationDir), TC("%s"), library);
 		const tchar* applicationName = applicationDir;
@@ -1318,7 +1325,7 @@ namespace uba
 
 			// TODO: Linux has hard coded paths. should probably parse /etc/ld.so.conf.d/*.conf and get the paths from there instead
 			#if PLATFORM_LINUX
-			const char* hardcodedPaths[] = { "/lib", "/usr/lib", "/lib64", "/usr/lib64", "/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu/" };
+			const char* hardcodedPaths[] = { "/lib", "/usr/lib", "/lib64", "/usr/lib64", IsHostArm ? "/lib/aarch64-linux-gnu" : "/lib/x86_64-linux-gnu", IsHostArm ? "/usr/lib/aarch64-linux-gnu/" : "/usr/lib/x86_64-linux-gnu/" };
 			if (attr == INVALID_FILE_ATTRIBUTES)
 				for (auto hardcodedPath : hardcodedPaths)
 					if (handleLoaderPath({}, hardcodedPath))
@@ -1381,6 +1388,13 @@ namespace uba
 		#endif
 
 		out.modules.emplace_back(library, temp3.ToString(), attr, isInSystemFolder);
+
+		#if PLATFORM_WINDOWS
+		// Ahead of the import walk, which marks the assembly's DLLs as handled without finding them in its subfolder
+		if (out.modules.size() == 1 && !isLinuxBinary)
+			if (!CopyPrivateAssemblies(out, temp3.data, StringView(applicationDir, u32(applicationDirEnd - applicationDir)), handledImports, hint))
+				return false;
+		#endif
 
 		// Statically-linked ELFs have no PT_DYNAMIC and no dependencies to
 		// ship — skip ParseBinary entirely, which would fail with "Failed
@@ -1562,9 +1576,13 @@ namespace uba
 		UBA_ASSERTF(m_shouldWriteToDisk || m_allowMemoryMaps, TC("Can't disable both should write to disk and allow memory maps"));
 		m_writePlaceholders = info.writePlaceholders && m_allowMemoryMaps;
 
-		// Mac not implemented, there is no way to reopen a shm object on darwin (see Shared_ReopenFileMappingFd)
-		m_storeIntermediateFilesCompressed = info.storeIntermediateFilesCompressed && !IsMac;
-		m_readIntermediateFilesCompressed = (m_storeIntermediateFilesCompressed || (info.readIntermediateFilesCompressed && !IsMac)) && !runningRemote; // with remote we decompress the files into memory
+		#if PLATFORM_MAC // Not implemented, there is no way to reopen a shm object on darwin (see Shared_ReopenFileMappingFd)
+		m_storeIntermediateFilesCompressed = false;
+		m_readIntermediateFilesCompressed = false;
+		#else
+		m_storeIntermediateFilesCompressed = info.storeIntermediateFilesCompressed;
+		m_readIntermediateFilesCompressed = (m_storeIntermediateFilesCompressed || info.readIntermediateFilesCompressed) && !runningRemote; // with remote we decompress the files into memory
+		#endif
 		m_allowLocalDetour = info.allowLocalDetour;
 		m_allowLinkDependencyCrawler = info.allowLinkDependencyCrawler && (IsWindows ? m_allowMemoryMaps : m_readIntermediateFilesCompressed); // Posix only maps compressed files
 		m_allowDiscardVirtualMemory = info.allowDiscardVirtualMemory;
@@ -2658,6 +2676,115 @@ namespace uba
 		PrintSessionStats(logger);
 		logger.EndScope();
 	}
+
+	#if PLATFORM_WINDOWS
+	// Finds the next element with the given tag in [begin, end) and returns its start, with outElementEnd at its closing '>'
+	static const char* FindXmlElement(const char* begin, const char* end, const char* tag, const char*& outElementEnd)
+	{
+		u64 tagLen = strlen(tag);
+		for (const char* it = begin; it + tagLen < end; ++it)
+		{
+			if (memcmp(it, tag, tagLen) != 0 || (!isspace((u8)it[tagLen]) && it[tagLen] != '>' && it[tagLen] != '/'))
+				continue;
+			outElementEnd = (const char*)memchr(it, '>', u64(end - it));
+			return outElementEnd ? it : nullptr;
+		}
+		return nullptr;
+	}
+
+	// Manifests use either quote style
+	static bool FindXmlAttribute(const char* elementBegin, const char* elementEnd, const char* attribute, StringBufferBase& outValue)
+	{
+		u64 attributeLen = strlen(attribute);
+		for (const char* it = elementBegin + 1; it + attributeLen + 2 < elementEnd; ++it)
+		{
+			if (!isspace((u8)it[-1]) || memcmp(it, attribute, attributeLen) != 0 || it[attributeLen] != '=')
+				continue;
+			char quote = it[attributeLen + 1];
+			if (quote != '\'' && quote != '"')
+				continue;
+			const char* valueBegin = it + attributeLen + 2;
+			const char* valueEnd = (const char*)memchr(valueBegin, quote, u64(elementEnd - valueBegin));
+			if (!valueEnd)
+				return false;
+			outValue.Append(valueBegin, u32(valueEnd - valueBegin));
+			return true;
+		}
+		return false;
+	}
+
+	// UBT makes non-x64 executables depend on a private side-by-side assembly (<arch>\<arch>.manifest) listing the DLLs
+	// in that subfolder. A copy of the executable without it fails to start with ERROR_SXS_CANT_GEN_ACTCTX. The client
+	// writes every module next to the application, where Windows also probes for <name>.manifest.
+	bool Session::CopyPrivateAssemblies(BinaryAndDeps& out, const tchar* application, StringView applicationDir, UnorderedSet<TString>& handledImports, const tchar* hint)
+	{
+		HMODULE module = LoadLibraryExW(application, nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+		if (!module)
+			return true;
+		auto freeModule = MakeGuard([module]() { FreeLibrary(module); });
+
+		HRSRC resource = FindResourceW(module, CREATEPROCESS_MANIFEST_RESOURCE_ID, RT_MANIFEST);
+		HGLOBAL resourceData = resource ? LoadResource(module, resource) : nullptr;
+		if (!resourceData)
+			return true;
+		const char* manifest = (const char*)LockResource(resourceData);
+		const char* manifestEnd = manifest + SizeofResource(module, resource);
+
+		const char* dependencyEnd = manifest;
+		while (FindXmlElement(dependencyEnd, manifestEnd, "<dependentAssembly", dependencyEnd))
+		{
+			const char* identityEnd;
+			const char* identity = FindXmlElement(dependencyEnd, manifestEnd, "<assemblyIdentity", identityEnd);
+			if (!identity)
+				break;
+
+			StringBuffer<> assemblyName;
+			StringBuffer<> publicKeyToken;
+			if (!FindXmlAttribute(identity, identityEnd, "name", assemblyName) || FindXmlAttribute(identity, identityEnd, "publicKeyToken", publicKeyToken))
+				continue;
+
+			StringBuffer<> assemblyDir;
+			assemblyDir.Append(applicationDir).Append(assemblyName).Append(PathSeparator);
+			StringBuffer<> assemblyManifest;
+			assemblyManifest.Append(assemblyDir).Append(assemblyName).Append(TCV(".manifest"));
+			if (GetFileAttributesW(assemblyManifest.data) == INVALID_FILE_ATTRIBUTES)
+				continue;
+
+			out.modules.emplace_back(assemblyManifest.data + assemblyDir.count, assemblyManifest.ToString(), DefaultAttributes(), false);
+
+			FileAccessor assemblyFile(m_logger, assemblyManifest.data);
+			if (!assemblyFile.OpenMemoryRead())
+				return false;
+
+			// The plain names are taken first so no import walk resolves them through the host's search path instead
+			Vector<TString> fileNames;
+			const char* assemblyText = (const char*)assemblyFile.GetData();
+			const char* assemblyTextEnd = assemblyText + assemblyFile.GetSize();
+			const char* fileEnd;
+			for (const char* file = assemblyText; (file = FindXmlElement(file, assemblyTextEnd, "<file", fileEnd)); file = fileEnd)
+			{
+				StringBuffer<> fileName;
+				if (!FindXmlAttribute(file, fileEnd, "name", fileName))
+					continue;
+				fileNames.push_back(fileName.ToString());
+				handledImports.insert(fileName.MakeLower().data);
+			}
+
+			// Walked from the application folder, like the loader resolves their imports
+			tchar dir[512];
+			UBA_ASSERT(applicationDir.count < 512);
+			memcpy(dir, applicationDir.data, applicationDir.count * sizeof(tchar));
+			for (const TString& fileName : fileNames)
+			{
+				StringBuffer<> library;
+				library.Append(assemblyName).Append(PathSeparator).Append(fileName);
+				if (!CopyImports(out, library.data, dir, dir + applicationDir.count, handledImports, nullptr, false, hint))
+					return false;
+			}
+		}
+		return true;
+	}
+	#endif
 
 	bool Session::GetBinaryModules(BinaryAndDeps& out, const tchar* application, bool isLinuxBinary)
 	{

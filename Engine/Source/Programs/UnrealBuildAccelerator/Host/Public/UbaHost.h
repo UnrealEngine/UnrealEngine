@@ -178,9 +178,8 @@ extern "C"
 	// 1u << ((os - 1) * <ProcessorArchitecture count excluding Any> + (arch - 1)) over the uba::OperatingSystem
 	// and uba::ProcessorArchitecture values. Bits outside that layout are dropped here, so a set made only of them
 	// behaves as zero, which in turn behaves like Scheduler_EnqueueProcess5 with both bools false.
-	// A non-zero set must include a machine kind the host itself can launch, which on a mac is either architecture;
-	// the enqueue asserts when it does not and then adds them anyway, so a malformed set degrades in shipping
-	// rather than stranding the process.
+	// A set that includes a machine kind the host itself can launch gets all of them, which on a mac is either
+	// architecture. A set without one (an emulated binary) still runs locally but never goes to a helper of the host's kind.
 	UBA_API uba::u32 Scheduler_EnqueueProcess6(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, uba::u8 crossCapabilities, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u64 memoryGroup, uba::u64 predictedMemoryUsage);
 	UBA_API void Scheduler_SetMaxLocalProcessors(uba::Scheduler* scheduler, uba::u32 maxLocalProcessors);
 	UBA_API void Scheduler_Stop(uba::Scheduler* scheduler);

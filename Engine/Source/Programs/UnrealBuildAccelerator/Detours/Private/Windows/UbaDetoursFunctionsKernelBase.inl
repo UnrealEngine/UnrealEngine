@@ -587,7 +587,7 @@ BOOL Detoured_GetVolumeInformationW(LPCWSTR lpRootPathName, LPWSTR lpVolumeNameB
 	if (g_runningRemote)
 	{
 		if (lpVolumeSerialNumber)
-			*lpVolumeSerialNumber = lpRootPathName[0]; // Let's see if this works, LOL
+			*lpVolumeSerialNumber = lpRootPathName ? lpRootPathName[0] : 0; // Let's see if this works, LOL. Null means the root of the current directory
 
 		if (lpMaximumComponentLength)
 			*lpMaximumComponentLength =  255; // TODO: Need to fix this
@@ -2233,9 +2233,9 @@ BOOL Detoured_GetFileInformationByName(PCWSTR FileName, FILE_INFO_BY_NAME_CLASS 
 	StringBuffer<> pathName;
 	FixPath(pathName, FileName);
 	DevirtualizePath(pathName);
-	StringKey sourceKey = ToStringKeyLower(pathName);
 
 #if UBA_DEBUG
+	StringKey sourceKey = ToStringKeyLower(pathName);
 	SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lock);
 	auto it = g_mappedFileTable.m_lookup.find(sourceKey);
 	if (it != g_mappedFileTable.m_lookup.end())
@@ -2923,12 +2923,6 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 	return res;
 }
 
-#if defined(_M_ARM64) 
-	#define ReadTebOffset(offset) (((BYTE*)NtCurrentTeb()) + offset)
-#else
-	#define ReadTebOffset(offset) __readgsqword(offset)
-#endif
-
 HMODULE LoadModuleNoSyscall(StringView moduleName)
 {
 	ULONG disp;
@@ -2937,7 +2931,7 @@ HMODULE LoadModuleNoSyscall(StringView moduleName)
 	auto lockGuard = MakeGuard([&](){ LdrUnlockLoaderLock(0, cookie); });
 
 	StringView moduleFileName = moduleName.GetFileName();
-	PPEB peb = (PPEB)ReadTebOffset(0x60);
+	PPEB peb = NtCurrentTeb()->ProcessEnvironmentBlock;
 	PPEB_LDR_DATA ldr = peb->Ldr;
 	PLIST_ENTRY head = &ldr->InMemoryOrderModuleList;
 	for (PLIST_ENTRY entry = head->Flink; entry != head; entry = entry->Flink)
@@ -3191,6 +3185,7 @@ BOOL Detoured_SetConsoleMode(HANDLE hConsoleHandle, DWORD mode)
 		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, TC("SetConsoleMode is using %s as handle to set mode 0x%lx"), HandleToName(hConsoleHandle), mode);
 		dbgstr = TC("detoured");
 	}
+	(void)dbgstr;
 
 	BOOL res = True_SetConsoleMode(trueHandle, mode);
 	DEBUG_LOG_DETOURED(L"SetConsoleMode", L"(%s) %llu (0x%lx) -> %s", dbgstr, u64(hConsoleHandle), mode, ToString(res));

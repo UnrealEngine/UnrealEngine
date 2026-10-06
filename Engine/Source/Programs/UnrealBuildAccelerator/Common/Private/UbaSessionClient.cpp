@@ -583,6 +583,8 @@ namespace uba
 			StackBinaryWriter<1024> writer;
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetApplication, writer);
 			writer.WriteBool(IsLinux);
+			writer.WriteBool(IsRunningArm());
+			writer.WriteByte((u8)HostOperatingSystem);
 			writer.WriteString(application);
 			writer.WriteString(workingDir);
 			if (!msg.Send(reader, m_stats.getApplicationMsg))
@@ -1716,9 +1718,9 @@ namespace uba
 				stubBinaryKey[1] = reader.ReadCasKey();
 
 			#if PLATFORM_LINUX
-			// Allow these to fail for now. Stub also only exists for x64
+			// Allow these to fail for now. Stub also only exists for x64, and a host without one sends CasKeyZero
 			for (u32 i=0; i!=isArm+1; ++i)
-				if (downloadBinary(detoursFile[i].Clear(), stubBinaryKey[i], AsView("UbaStaticStub.bin"), i))
+				if (stubBinaryKey[i] != CasKeyZero && downloadBinary(detoursFile[i].Clear(), stubBinaryKey[i], AsView("UbaStaticStub.bin"), i))
 					m_stubBinary[i] = detoursFile[i].data;
 			#else
 			(void)stubBinaryKey;

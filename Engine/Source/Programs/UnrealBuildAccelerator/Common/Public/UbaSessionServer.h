@@ -26,8 +26,10 @@ namespace uba
 		// knownInputs is a memory block with null terminated tchar strings followed by an empty null terminated string to end. knownInputsCount is the number of strings in the memory block
 		// strings should be absolute or relative to working dir.
 		// crossCapabilities is the set of helper kinds a caller has registered mappings for. Zero means the caller uses an older api and registered none,
-		// in which case the two bools above are used instead. A non-zero set replaces whatever those bools were passed as, has the host's own kind added
-		// to it, and is enforced again when a helper asks for work: one whose kind is not in the set is refused the process outright.
+		// in which case the two bools above are used instead. A non-zero set replaces whatever those bools were passed as, and is enforced again when a
+		// helper asks for work: one whose kind is not in the set is refused the process outright. A set naming one of the host's own kinds gets all of
+		// them (on a mac both architectures). A set naming none is handed back each time a helper of the host's kind dequeues it, so it needs a remote
+		// process returned event that takes it off the queue, as the Scheduler's does.
 		ProcessHandle RunProcessRemote(const ProcessStartInfo& startInfo, float weight = 1.0f, const void* knownInputs = nullptr, u32 knownInputsCount = 0, bool canCrossArchitecture = false, bool canCrossPlatform = false, CrossCapabilities crossCapabilities = 0);
 
 		// Sets inputs that every connected helper should prefetch. Must be called before helpers connect.
