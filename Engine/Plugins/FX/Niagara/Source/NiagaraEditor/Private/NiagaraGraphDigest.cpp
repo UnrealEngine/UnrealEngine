@@ -4201,7 +4201,10 @@ int32 FNiagaraCompilationNodeStaticSwitch::GetBaseInputChannel(int32 SelectorVal
 
 	case ENiagaraStaticSwitchType::Enum:
 	case ENiagaraStaticSwitchType::Integer:
-		BaseInputPinIndex = FMath::Clamp(SelectorValue, 0, SwitchBranchCount - 1) * InputChannelCount / SwitchBranchCount;
+		if (SwitchBranchCount > 0)
+		{
+			BaseInputPinIndex = FMath::Clamp(SelectorValue, 0, SwitchBranchCount - 1) * InputChannelCount / SwitchBranchCount;
+		}
 		break;
 	}
 
@@ -4312,6 +4315,11 @@ void FNiagaraCompilationNodeStaticSwitch::Compile(FTranslator* Translator, TArra
 	if (ensure(SelectorValue != INDEX_NONE))
 	{
 		const int32 BaseInputChannel = GetBaseInputChannel(SelectorValue);
+		if (BaseInputChannel == INDEX_NONE)
+		{
+			Translator->Error(LOCTEXT("StaticSwitchHasNoOptions", "Static switch has no selectable options (missing enum or empty option list). Assign a valid enum or add options to the switch."), this, nullptr);
+			return;
+		}
 
 		for (int32 OutputPinIt = 0; OutputPinIt < OutputPinCount; ++OutputPinIt)
 		{
@@ -4504,7 +4512,7 @@ TArray<const FNiagaraCompilationInputPin*> FNiagaraCompilationNodeStaticSwitch::
 		}
 	}
 
-	if (IsValueSet && SwitchValue != INDEX_NONE)
+	if (IsValueSet && SwitchValue != INDEX_NONE && GetBaseInputChannel(SwitchValue) != INDEX_NONE)
 	{
 		TArray<const FNiagaraCompilationInputPin*> ValidInputPins;
 		ValidInputPins.Reserve(OutputPins.Num());
