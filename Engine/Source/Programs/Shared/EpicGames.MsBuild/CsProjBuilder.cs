@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Hashing;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -15,6 +16,7 @@ using System.Xml;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Build.Evaluation;
+using Microsoft.Extensions.DependencyModel;
 using Microsoft.Extensions.Logging;
 
 namespace EpicGames.MsBuild
@@ -654,6 +656,63 @@ namespace EpicGames.MsBuild
 		}
 
 		/// <summary>
+		/// Writes every managed assembly the running host's deps.json lists, for UnrealEngine.CSharp.targets to import.
+		/// Used to prevent copying of redundant assemblies that are contained in the host's set.
+		/// </summary>
+		/// <param name="hook">Interface to fetch data about the building environment</param>
+		/// <returns>The file written, or null if the host has no deps.json</returns>
+		private static FileReference? WriteHostAssembliesFile(CsProjBuildHook hook)
+		{
+			string? hostLocation = Assembly.GetEntryAssembly()?.Location;
+			if (String.IsNullOrEmpty(hostLocation))
+			{
+				return null;
+			}
+			FileReference hostAssembly = new(hostLocation);
+			FileReference depsFile = hostAssembly.ChangeExtension(".deps.json");
+			if (!FileReference.Exists(depsFile))
+			{
+				return null;
+			}
+
+			DependencyContext deps;
+			using (FileStream stream = FileReference.Open(depsFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+			using (DependencyContextJsonReader reader = new())
+			{
+				deps = reader.Read(stream);
+			}
+
+			SortedDictionary<string, XElement> items = new(StringComparer.OrdinalIgnoreCase);
+			foreach (RuntimeLibrary library in deps.RuntimeLibraries)
+			{
+				bool isPackage = String.Equals(library.Type, "package", StringComparison.OrdinalIgnoreCase);
+
+				// Every runtime assembly group, including the runtime-specific ones; placeholders mark a package with no
+				// assembly for this target framework.
+				IEnumerable<string> assetPaths = library.RuntimeAssemblyGroups
+					.SelectMany(x => x.AssetPaths)
+					.Where(x => !x.EndsWith("_._", StringComparison.Ordinal));
+				IEnumerable<string> assetNames = assetPaths.Select(Path.GetFileNameWithoutExtension).OfType<string>();
+				foreach (string name in assetNames)
+				{
+					XElement item = new(isPackage ? "_UnrealHostPackage" : "_UnrealHostProject", new XAttribute("Include", name), new XAttribute("UnrealAssemblyName", name));
+					if (isPackage)
+					{
+						item.Add(new XAttribute("NuGetPackageId", library.Name), new XAttribute("NuGetPackageVersion", library.Version));
+					}
+					items.TryAdd(name, item);
+				}
+			}
+
+			string propsFilename = $"{hostAssembly.GetFileNameWithoutExtension()}.HostAssemblies.props";
+			FileReference file = FileReference.Combine(hook.EngineDirectory, "Intermediate", "Build", propsFilename);
+			string contents = new XElement("Project", new XElement("ItemGroup", items.Values)).ToString();
+			DirectoryReference.CreateDirectory(file.Directory);
+			FileReference.WriteAllTextIfDifferent(file, contents);
+			return file;
+		}
+
+		/// <summary>
 		/// Evaluates a project, choosing the same target framework for a multi-targeted project that the build does
 		/// </summary>
 		/// <param name="projectPath">Full path to the project</param>
@@ -746,12 +805,19 @@ namespace EpicGames.MsBuild
 				buildProject = projects.First();
 			}
 
+			Dictionary<string, string> buildProperties = new(globalProperties);
+			FileReference? hostAssembliesFile = WriteHostAssembliesFile(hook);
+			if (hostAssembliesFile != null)
+			{
+				buildProperties.Add("UnrealHostAssembliesFile", hostAssembliesFile.FullName);
+			}
+
 			IEnumerable<string> arguments = [
 				"build",
 				$"\"{buildProject}\"",
 				"-nologo",
 				"-v:quiet",
-				.. globalProperties.Select(x => $"\"/p:{x.Key}={x.Value}\""),
+				.. buildProperties.Select(x => $"\"/p:{x.Key}={x.Value}\""),
 			];
 
 			bool result = await RunDotnetBuildAttemptAsync(arguments, hook, logger, cancellationToken);
