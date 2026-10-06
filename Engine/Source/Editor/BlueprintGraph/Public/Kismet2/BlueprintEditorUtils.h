@@ -636,7 +636,7 @@ public:
 	/** Returns the user construction script, if any */
 	static UE_API UEdGraph* FindUserConstructionScript(const UBlueprint* Blueprint);
 
-	/** Returns the event graph, if any */
+	/** Returns the event graph, if any. Prefers the graph named "EventGraph", otherwise the first K2 ubergraph (e.g. "Gameplay Ability Graph"). */
 	static UE_API UEdGraph* FindEventGraph(const UBlueprint* Blueprint);
 
 	/** Checks if given graph is an event graph */

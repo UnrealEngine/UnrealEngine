@@ -2881,8 +2881,7 @@ void SMyBlueprint::ImplementFunction(FEdGraphSchemaAction_K2Graph* GraphAction)
 	UFunction* OverrideFunc = nullptr;
 	UClass* const OverrideFuncClass = FBlueprintEditorUtils::GetOverrideFunctionClass(BlueprintObj, GraphAction->FuncName, &OverrideFunc);
 	check(OverrideFunc);
-	// Some types of blueprints don't have an event graph (IE gameplay ability blueprints), in that case just make a new graph, even
-	// for events:
+	// Some types of blueprints don't have an event graph, in that case just make a new graph, even for events:
 	UEdGraph* EventGraph = FBlueprintEditorUtils::FindEventGraph(BlueprintObj);
 	if (UEdGraphSchema_K2::FunctionCanBePlacedAsEvent(OverrideFunc) && !IsImplementationDesiredAsFunction(OverrideFunc) && EventGraph)
 	{

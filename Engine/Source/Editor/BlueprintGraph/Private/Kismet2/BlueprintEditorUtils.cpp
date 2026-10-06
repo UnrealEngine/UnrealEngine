@@ -3429,6 +3429,15 @@ UEdGraph* FBlueprintEditorUtils::FindEventGraph(const UBlueprint* Blueprint)
 		}
 	}
 
+	// Some Blueprint types (e.g. Gameplay Abilities) replace the default "EventGraph" with a differently named K2 ubergraph
+	for (UEdGraph* CurrentGraph : Blueprint->UbergraphPages)
+	{
+		if (CurrentGraph->Schema && CurrentGraph->Schema->IsChildOf(UEdGraphSchema_K2::StaticClass()))
+		{
+			return CurrentGraph;
+		}
+	}
+
 	return nullptr;
 }
 
