@@ -626,8 +626,7 @@ namespace UnrealBuildTool
 			Arguments.Add("-fmessage-length=0");
 			Arguments.Add("-fpascal-strings");
 
-			string? Override = (CompileEnvironment.bEnableOSX109Support && CompileEnvironment.Platform == UnrealTargetPlatform.Mac) ? "10.9" : null;
-			Arguments.Add($"-target {ToolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture, Target!.Platform, Target!.Type, Override)}");
+			Arguments.Add($"-target {ToolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
 		}
 
 		/// <summary>

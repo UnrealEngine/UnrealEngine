@@ -582,11 +582,6 @@ namespace UnrealBuildTool
 		public bool bOmitFramePointers = true;
 
 		/// <summary>
-		/// Whether we should compile with support for OS X 10.9 Mavericks. Used for some tools that we need to be compatible with this version of OS X.
-		/// </summary>
-		public bool bEnableOSX109Support = false;
-
-		/// <summary>
 		/// Whether PDB files should be used for Visual C++ builds.
 		/// </summary>
 		public bool bUsePDBFiles = false;
@@ -971,7 +966,6 @@ namespace UnrealBuildTool
 			bUseStaticCRT = Other.bUseStaticCRT;
 			bUseDebugCRT = Other.bUseDebugCRT;
 			bOmitFramePointers = Other.bOmitFramePointers;
-			bEnableOSX109Support = Other.bEnableOSX109Support;
 			bUsePDBFiles = Other.bUsePDBFiles;
 			bPreprocessOnly = Other.bPreprocessOnly;
 			bWithAssembly = Other.bWithAssembly;

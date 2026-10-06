@@ -59,9 +59,5 @@ public class EpicWebHelperTarget : TargetRules
 
 		// Disable logging, as the sub processes are spawned often and logging will just slow them down
 		GlobalDefinitions.Add("ALLOW_LOG_FILE=0");
-
-		// Enable OSX 10.11 support (CEF3 requires 10.11+ on macOS)
-		bEnableOSX109Support = true;
-		//ForceOSXMinVersion = "10.11";
 	}
 }

@@ -22,8 +22,5 @@ public class UnrealEditorServicesTarget : TargetRules
 		// Currently this app is not linking against the engine, so we'll compile out references from Core to the rest of the engine
 		bCompileAgainstEngine = false;
 		bCompileAgainstCoreUObject = false;
-
-		// We still need to support old versions of the engine that are compatible with OS X 10.9
-		bEnableOSX109Support = true;
 	}
 }

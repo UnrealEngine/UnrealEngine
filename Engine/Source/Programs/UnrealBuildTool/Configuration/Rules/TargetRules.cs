@@ -1899,9 +1899,9 @@ namespace UnrealBuildTool
 		public bool bPrecompile { get; set; }
 
 		/// <summary>
-		/// Whether we should compile with support for OS X 10.9 Mavericks. Used for some tools that we need to be compatible with this version of OS X.
+		/// Ignored; retained for compatibility with existing target rules.
 		/// </summary>
-		[RequiresUniqueBuildEnvironment]
+		[Obsolete("Deprecated in UE6.0 - bEnableOSX109Support is ignored. Remove this setting.")]
 		public bool bEnableOSX109Support { get; set; }
 
 		/// <summary>
