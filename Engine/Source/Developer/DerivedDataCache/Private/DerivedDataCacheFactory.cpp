@@ -55,6 +55,22 @@ ICacheStoreOwner* CreateCacheStoreDebug(const TCHAR* Name, const TCHAR* Config, 
 namespace UE::DerivedData::Private
 {
 
+static bool HasReadableAndWritableStore(const ICacheStoreOwner& Owner)
+{
+	const FCacheStoreFlagMasks Masks = Owner.GetFlags();
+	return Masks.Query.Intersects(Masks.Store);
+}
+
+static const ANSICHAR* GetMissingNodeTypes(const ICacheStoreOwner& Owner)
+{
+	const FCacheStoreFlagMasks Masks = Owner.GetFlags();
+	if (Masks.Query && Masks.Store)
+	{
+		return "readable and writable";
+	}
+	return Masks.Query ? "writable" : Masks.Store ? "readable" : "readable or writable";
+}
+
 /**
  * A factory for constructing a cache graph from a graph name or inline config.
  *
@@ -91,7 +107,7 @@ public:
 		Owner = nullptr;
 		ActiveGraphNameOrConfig = GraphNameOrConfig;
 
-		return ParseGraph() && Owner->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store);
+		return ParseGraph() && HasReadableAndWritableStore(*Owner);
 	}
 
 	ICacheEx* DetachCache()
@@ -275,10 +291,7 @@ static TNotNull<ICacheEx*> CreateStaticGraph(FCacheFactory& Factory, FSharedStri
 
 		if (!FailedGraphNameOrConfig.IsEmpty())
 		{
-			ICacheStoreOwner* Owner = Factory.GetOwner();
-			const ANSICHAR* MissingTypes =
-				Owner->HasAllFlags(ECacheStoreFlags::Query) ? "writable" :
-				Owner->HasAllFlags(ECacheStoreFlags::Store) ? "readable" : "readable or writable";
+			const ANSICHAR* MissingTypes = GetMissingNodeTypes(*Factory.GetOwner());
 			UE_LOGFMT(LogDerivedDataCache, Warning,
 				"Failed to create graph '{Graph}' because it has no {MissingTypes} nodes available. "
 				"Attempting to create graph '{NextGraph}'...",
@@ -304,9 +317,7 @@ static TNotNull<ICacheEx*> CreateStaticGraph(FCacheFactory& Factory, FSharedStri
 	}
 
 	ICacheStoreOwner* Owner = Factory.GetOwner();
-	const ANSICHAR* MissingTypes =
-		Owner->HasAllFlags(ECacheStoreFlags::Query) ? "writable" :
-		Owner->HasAllFlags(ECacheStoreFlags::Store) ? "readable" : "readable or writable";
+	const ANSICHAR* MissingTypes = GetMissingNodeTypes(*Owner);
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("DDC-ForceMemoryCache")))
 	{
@@ -315,7 +326,7 @@ static TNotNull<ICacheEx*> CreateStaticGraph(FCacheFactory& Factory, FSharedStri
 			"Creating a memory cache as a fallback to avoid crashing immediately.",
 			GraphNameOrConfig, MissingTypes);
 		FCacheStoreFactory::FindFactory(TEXTVIEW("Memory"))(TEXT("ForceMemoryCache"), TEXT(""), *Owner);
-		check(Owner->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store));
+		check(HasReadableAndWritableStore(*Owner));
 		return Factory.DetachCache();
 	}
 	else if (FParse::Param(FCommandLine::Get(), TEXT("DDC-AllowNoActiveStores")))

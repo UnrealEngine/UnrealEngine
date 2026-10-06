@@ -92,9 +92,7 @@ public:
 
 	FCacheStoreIndex Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags) final;
 	void SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags) final;
-	ECacheStoreFlags GetFlags(FCacheStoreIndex StoreIndex) const final;
-
-	bool HasAllFlags(ECacheStoreFlags Flags) const final;
+	FCacheStoreFlagMasks GetFlags() const final;
 
 	void AddMaintainer(ICacheStoreMaintainer* Maintainer) final;
 	void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) final;
@@ -477,6 +475,9 @@ FCacheStoreIndex FCacheStoreHierarchy::Add(const FSharedString& Name, ICacheStor
 	TUniqueLock Lock(NodesMutex);
 	checkf(!Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache),
 		TEXT("Attempting to add a cache store that was previously registered to the hierarchy."));
+	UE_CLOGFMT(uint32(Nodes.Num()) == FCacheStoreMask::MaxStores, LogDerivedDataCache, Fatal,
+		"The hierarchy is limited to {MaxStores} cache stores by the size of its store masks. "
+		"Failed to add cache store '{Name}'.", FCacheStoreMask::MaxStores, Name);
 	ON_SCOPE_EXIT { UpdateNodeFlags(); };
 	return {(uint32)Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None, TArray<FCacheStoreStats*>{})};
 }
@@ -491,25 +492,18 @@ void FCacheStoreHierarchy::SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlag
 	UpdateNodeFlags();
 }
 
-ECacheStoreFlags FCacheStoreHierarchy::GetFlags(FCacheStoreIndex StoreIndex) const
+FCacheStoreFlagMasks FCacheStoreHierarchy::GetFlags() const
 {
 	TSharedLock Lock(NodesMutex);
-	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to get flags on a cache store that is not registered to the hierarchy."));
-	return Nodes[StoreIndex.Index].GetCacheFlags();
-}
-
-bool FCacheStoreHierarchy::HasAllFlags(ECacheStoreFlags Flags) const
-{
-	TSharedLock Lock(NodesMutex);
-	ECacheStoreFlags CombinedFlags = ECacheStoreFlags::None;
-	for (const FCacheStoreNode& Node : Nodes)
+	FCacheStoreFlagMasks Masks;
+	for (const FCacheStoreIndex StoreIndex : FCacheStoreMask::EarlierThan({uint32(Nodes.Num())}))
 	{
-		if (Node.Cache != MemoryCache)
+		if (const FCacheStoreNode& Node = Nodes[StoreIndex.Index]; Node.Cache != MemoryCache)
 		{
-			CombinedFlags |= Node.GetCacheFlags();
+			Masks.Add(StoreIndex, Node.GetCacheFlags());
 		}
 	}
-	return EnumHasAllFlags(CombinedFlags, Flags);
+	return Masks;
 }
 
 void FCacheStoreHierarchy::AddMaintainer(ICacheStoreMaintainer* Maintainer)

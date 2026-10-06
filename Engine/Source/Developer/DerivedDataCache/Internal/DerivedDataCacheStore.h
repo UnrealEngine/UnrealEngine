@@ -7,6 +7,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheTraits.h"
 #include "Features/IModularFeature.h"
+#include "HAL/PlatformMath.h"
 #include "Math/NumericLimits.h"
 #include "Misc/MonotonicTime.h"
 #include "Misc/UEOps.h"
@@ -27,7 +28,8 @@ namespace UE::DerivedData { class FCacheStoreRequestTimer; }
 namespace UE::DerivedData { class FValue; }
 namespace UE::DerivedData { class ICacheStoreMaintainer; }
 namespace UE::DerivedData { class ICacheStoreStats; }
-namespace UE::DerivedData { struct FCacheRequestPrivate; }
+namespace UE::DerivedData { struct FCacheBatchRequest; }
+namespace UE::DerivedData { struct FCacheStoreFlagMasks; }
 namespace UE::DerivedData { struct FCacheStoreRequestStats; }
 namespace UE::DerivedData { enum class ECacheStoreRequestOp : uint8; }
 namespace UE::DerivedData { enum class ECacheStoreRequestType : uint8; }
@@ -36,34 +38,26 @@ namespace UE::DerivedData { enum class EStatus : uint8; }
 namespace UE::DerivedData
 {
 
+UE_OPS_NAMESPACE_VISIBLE()
+
 /** Index of a cache store within its owner. */
 struct FCacheStoreIndex
 {
 	uint32 Index = MAX_uint32;
 	constexpr explicit operator bool() const { return Index != MAX_uint32; }
+	[[nodiscard]] constexpr bool UEOpEquals(const FCacheStoreIndex Other) const { return Index == Other.Index; }
+	[[nodiscard]] constexpr bool UEOpLessThan(const FCacheStoreIndex Other) const { return Index < Other.Index; }
+	[[nodiscard]] friend uint32 GetTypeHash(const FCacheStoreIndex Self) { return ::GetTypeHash(Self.Index); }
 };
 
 /** Index of a request within its owner. */
 struct FCacheRequestIndex
 {
 	uint32 Index = MAX_uint32;
-
 	constexpr explicit operator bool() const { return Index != MAX_uint32; }
-
-	[[nodiscard]] constexpr bool UEOpEquals(const FCacheRequestIndex Other) const
-	{
-		return Index == Other.Index;
-	}
-
-	[[nodiscard]] constexpr bool UEOpLessThan(const FCacheRequestIndex Other) const
-	{
-		return Index < Other.Index;
-	}
-
-	[[nodiscard]] friend uint32 GetTypeHash(const FCacheRequestIndex RequestIndex)
-	{
-		return ::GetTypeHash(RequestIndex.Index);
-	}
+	[[nodiscard]] constexpr bool UEOpEquals(const FCacheRequestIndex Other) const { return Index == Other.Index; }
+	[[nodiscard]] constexpr bool UEOpLessThan(const FCacheRequestIndex Other) const { return Index < Other.Index; }
+	[[nodiscard]] friend uint32 GetTypeHash(const FCacheRequestIndex Self) { return ::GetTypeHash(Self.Index); }
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -161,7 +155,7 @@ public:
 	 * Cancel async processing of the request.
 	 *
 	 * Caller guarantees that the request has returned true from ICacheStoreOwner::TryStart() before calling Cancel().
-	 * Must not return until this store has completed processing of the request as described by TryStart().
+	 * Must not return until this store has completed processing by calling Complete() or TryRecoverValueData().
 	 * Might be called on a started request that this store has already completed.
 	 * See ICacheStoreOwner::TryStart() for the requirements around processing a request.
 	 */
@@ -171,7 +165,7 @@ public:
 	 * Wait on completion of the request.
 	 *
 	 * The request may not have been started. Wait() must start it through ICacheStoreOwner::TryStart().
-	 * Must not return until this store has completed processing of the request as described by TryStart().
+	 * Must not return until this store has completed processing by calling Complete() or TryRecoverValueData().
 	 * See ICacheStoreOwner::TryStart() for the requirements around processing a request.
 	 */
 	UE_API virtual void Wait(FCacheRequestIndex Request) /*= 0*/;
@@ -281,10 +275,7 @@ public:
 
 	virtual FCacheStoreIndex Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
 	virtual void SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags) = 0;
-	virtual ECacheStoreFlags GetFlags(FCacheStoreIndex StoreIndex) const = 0;
-
-	/** Returns true if the combined flags of the owned cache stores contain all of these flags. */
-	virtual bool HasAllFlags(ECacheStoreFlags Flags) const = 0;
+	[[nodiscard]] virtual FCacheStoreFlagMasks GetFlags() const = 0;
 
 	virtual void AddMaintainer(ICacheStoreMaintainer* Maintainer) = 0;
 	virtual void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) = 0;
@@ -357,6 +348,132 @@ public:
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
+ * A bitmask of cache stores within a cache.
+ *
+ * Masks may contain bits beyond the number of cache stores in the cache.
+ * Combine with at least one mask from FCacheStoreFlagMasks, which only contains valid stores.
+ */
+struct FCacheStoreMask
+{
+	/** Maximum number of stores in the cache. */
+	static constexpr uint32 MaxStores = sizeof(uint32) * 8;
+
+	/** Mask with bit N set for cache store index N. */
+	uint32 Bits = 0;
+
+	/** Returns a mask of no stores. */
+	[[nodiscard]] static constexpr FCacheStoreMask None()
+	{
+		return {0};
+	}
+
+	/** Returns a mask of every store. */
+	[[nodiscard]] static constexpr FCacheStoreMask All()
+	{
+		return {MAX_uint32};
+	}
+
+	/** Returns a mask of the store. */
+	[[nodiscard]] static constexpr FCacheStoreMask Only(const FCacheStoreIndex StoreIndex)
+	{
+		return {uint32(1) << StoreIndex.Index};
+	}
+
+	/** Returns a mask of the stores before the store index. */
+	[[nodiscard]] static constexpr FCacheStoreMask EarlierThan(const FCacheStoreIndex StoreIndex)
+	{
+		return {uint32((uint64(1) << StoreIndex.Index) - 1)};
+	}
+
+	/** Returns a mask of the stores after the store index. */
+	[[nodiscard]] static constexpr FCacheStoreMask LaterThan(const FCacheStoreIndex StoreIndex)
+	{
+		return ~EarlierThan({StoreIndex.Index + 1});
+	}
+
+	/** Returns a mask of the stores after the store index, or of every store if the index is invalid. */
+	[[nodiscard]] static constexpr FCacheStoreMask NextAfter(const FCacheStoreIndex StoreIndex)
+	{
+		return StoreIndex ? LaterThan(StoreIndex) : All();
+	}
+
+	/** Returns the first store in the mask, or an invalid index if the mask is empty. */
+	[[nodiscard]] constexpr FCacheStoreIndex FindFirst() const
+	{
+		return Bits ? FCacheStoreIndex{FPlatformMath::CountTrailingZeros(Bits)} : FCacheStoreIndex{};
+	}
+
+	/** Returns true if the mask contains any stores. */
+	[[nodiscard]] constexpr explicit operator bool() const { return Bits != 0; }
+
+	[[nodiscard]] constexpr bool UEOpEquals(const FCacheStoreMask Other) const { return Bits == Other.Bits; }
+
+	[[nodiscard]] constexpr bool Contains(const FCacheStoreIndex StoreIndex) const { return Intersects(Only(StoreIndex)); }
+	[[nodiscard]] constexpr bool Intersects(const FCacheStoreMask Other) const { return (Bits & Other.Bits) != 0; }
+
+	[[nodiscard]] constexpr FCacheStoreMask operator~() const { return {~Bits}; }
+	[[nodiscard]] constexpr FCacheStoreMask operator&(const FCacheStoreMask Other) const { return {Bits & Other.Bits}; }
+	[[nodiscard]] constexpr FCacheStoreMask operator|(const FCacheStoreMask Other) const { return {Bits | Other.Bits}; }
+	constexpr FCacheStoreMask& operator&=(const FCacheStoreMask Other) { Bits &= Other.Bits; return *this; }
+	constexpr FCacheStoreMask& operator|=(const FCacheStoreMask Other) { Bits |= Other.Bits; return *this; }
+
+private:
+	struct FIterator
+	{
+		uint32 Bits;
+		[[nodiscard]] constexpr FCacheStoreIndex operator*() const { return {FPlatformMath::CountTrailingZeros(Bits)}; }
+		constexpr FIterator& operator++() { Bits &= Bits - 1; return *this; }
+		[[nodiscard]] constexpr bool operator!=(const FIterator Other) const { return Bits != Other.Bits; }
+	};
+
+	[[nodiscard]] friend constexpr FIterator begin(const FCacheStoreMask& Self) { return {Self.Bits}; }
+	[[nodiscard]] friend constexpr FIterator end(const FCacheStoreMask& Self) { return {0}; }
+};
+
+/**
+ * Masks of which cache stores in a cache have each flag.
+ *
+ * Flags on the cache may change at any time. Store a snapshot if a consistent view is needed throughout an operation.
+ */
+struct FCacheStoreFlagMasks
+{
+	FCacheStoreMask Local;
+	FCacheStoreMask Remote;
+	FCacheStoreMask Query;
+	FCacheStoreMask Store;
+	FCacheStoreMask StopPutStore;
+	FCacheStoreMask StopGetStore;
+
+	/** Adds the store to the mask of each of its flags. */
+	constexpr void Add(const FCacheStoreIndex StoreIndex, const ECacheStoreFlags Flags)
+	{
+		const FCacheStoreMask StoreMask = FCacheStoreMask::Only(StoreIndex);
+		Local |= EnumHasAnyFlags(Flags, ECacheStoreFlags::Local) ? StoreMask : FCacheStoreMask::None();
+		Remote |= EnumHasAnyFlags(Flags, ECacheStoreFlags::Remote) ? StoreMask : FCacheStoreMask::None();
+		Query |= EnumHasAnyFlags(Flags, ECacheStoreFlags::Query) ? StoreMask : FCacheStoreMask::None();
+		Store |= EnumHasAnyFlags(Flags, ECacheStoreFlags::Store) ? StoreMask : FCacheStoreMask::None();
+		StopPutStore |= EnumHasAnyFlags(Flags, ECacheStoreFlags::StopPutStore) ? StoreMask : FCacheStoreMask::None();
+		StopGetStore |= EnumHasAnyFlags(Flags, ECacheStoreFlags::StopGetStore) ? StoreMask : FCacheStoreMask::None();
+	}
+
+	/** Returns the mask of the stores that can be queried with the policy. */
+	[[nodiscard]] constexpr FCacheStoreMask GetCanQueryMask(const ECachePolicy Policy) const
+	{
+		return Query & ((EnumHasAnyFlags(Policy, ECachePolicy::QueryLocal) ? Local : FCacheStoreMask::None()) |
+			(EnumHasAnyFlags(Policy, ECachePolicy::QueryRemote) ? Remote : FCacheStoreMask::None()));
+	}
+
+	/** Returns the mask of the stores that can be stored to with the policy. */
+	[[nodiscard]] constexpr FCacheStoreMask GetCanStoreMask(const ECachePolicy Policy) const
+	{
+		return Store & ((EnumHasAnyFlags(Policy, ECachePolicy::StoreLocal) ? Local : FCacheStoreMask::None()) |
+			(EnumHasAnyFlags(Policy, ECachePolicy::StoreRemote) ? Remote : FCacheStoreMask::None()));
+	}
+};
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
  * Operations that can be performed on a cache request.
  *
  * Access to the corresponding request is documented as:
@@ -423,7 +540,7 @@ public:
 
 private:
 	friend FCacheRequest;
-	friend FCacheRequestPrivate;
+	friend FCacheBatchRequest;
 
 	FValueId Id;
 	FIoHash RawHash;

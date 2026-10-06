@@ -35,14 +35,9 @@ public:
 		OuterOwner.SetFlags(StoreIndex, Flags);
 	}
 
-	ECacheStoreFlags GetFlags(FCacheStoreIndex StoreIndex) const override
+	FCacheStoreFlagMasks GetFlags() const override
 	{
-		return OuterOwner.GetFlags(StoreIndex);
-	}
-
-	bool HasAllFlags(ECacheStoreFlags Flags) const override
-	{
-		return OuterOwner.HasAllFlags(Flags);
+		return OuterOwner.GetFlags();
 	}
 
 	void AddMaintainer(ICacheStoreMaintainer* Maintainer) override

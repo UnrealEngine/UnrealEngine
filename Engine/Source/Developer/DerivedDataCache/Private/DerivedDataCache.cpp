@@ -87,9 +87,8 @@ public:
 
 	FCacheStoreIndex Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags) final;
 	void SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags) final;
-	ECacheStoreFlags GetFlags(FCacheStoreIndex StoreIndex) const final;
-	bool HasAllFlags(ECacheStoreFlags Flags) const final;
-	void UpdateNodeFlags(uint32 OriginalEpoch);
+	FCacheStoreFlagMasks GetFlags() const final;
+	void UpdateStoreFlags();
 
 	void AddMaintainer(ICacheStoreMaintainer* Maintainer) final;
 	void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) final;
@@ -113,23 +112,18 @@ public:
 private:
 	// Graph
 
-	enum class ECacheStoreNodeFlags : uint32;
-	FRIEND_ENUM_CLASS_FLAGS(ECacheStoreNodeFlags);
-
 	struct FCacheStoreNode
 	{
 		FSharedString Name;
 		ICacheStore* Store = nullptr;
 		std::atomic<ECacheStoreFlags> Flags{};
-		std::atomic<ECacheStoreNodeFlags> NodeFlags{};
 		TArray<FCacheStoreStats*> Stats;
 		mutable FSharedMutex StatsMutex;
 	};
 
 	TArray<FCacheStoreNode, TInlineAllocator<8>> Nodes;
-	std::atomic<ECacheStoreFlags> CombinedFlags{};
-	std::atomic<ECacheStoreNodeFlags> CombinedNodeFlags{};
-	std::atomic<uint32> FlagsEpoch = 0;
+	FCacheStoreFlagMasks FlagMasks;
+	mutable FSharedMutex FlagMasksMutex;
 
 	// Shut Down / Wait
 
@@ -169,25 +163,6 @@ private:
 	TArray<ICacheStoreMaintainer*> Maintainers;
 	mutable FSharedMutex MaintainerMutex;
 };
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-enum class FCache::ECacheStoreNodeFlags : uint32
-{
-	None                    = 0,
-
-	/** This node is preceded by a node that has the Store and Local flags. */
-	HasStoreLocalNode       = 1 << 0,
-	/** This node is preceded by a node that has the Store and Remote flags. */
-	HasStoreRemoteNode      = 1 << 1,
-
-	/** This node is followed by a node that has the Query and Local flags. */
-	HasQueryLocalNode       = 1 << 2,
-	/** This node is followed by a node that has the Query and Remote flags. */
-	HasQueryRemoteNode      = 1 << 3,
-};
-
-ENUM_CLASS_FLAGS(FCache::ECacheStoreNodeFlags);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -253,83 +228,37 @@ void FCache::GetChunks(
 
 FCacheStoreIndex FCache::Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags)
 {
-	checkf(!Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Store),
-		TEXT("Attempting to add a cache store that was previously registered to the cache."));
-	FCacheStoreIndex Index{(uint32)Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None)};
-	UpdateNodeFlags(FlagsEpoch.fetch_add(1, std::memory_order_acq_rel) + 1);
+	UE_CLOGFMT(Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Store), LogDerivedDataCache, Fatal,
+		"Attempting to add cache store '{Name}' that was previously registered to the cache.", Name);
+	UE_CLOGFMT(uint32(Nodes.Num()) == FCacheStoreMask::MaxStores, LogDerivedDataCache, Fatal,
+		"The cache graph is limited to {MaxStores} cache stores by the size of its store masks. "
+		"Failed to add cache store '{Name}'.", FCacheStoreMask::MaxStores, Name);
+	TUniqueLock Lock(FlagMasksMutex);
+	const FCacheStoreIndex Index{uint32(Nodes.Emplace(Name, CacheStore, Flags))};
+	UpdateStoreFlags();
 	return Index;
 }
 
 void FCache::SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags)
 {
 	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to set flags on a cache store that is not registered to the cache."));
+	TUniqueLock Lock(FlagMasksMutex);
 	Nodes[StoreIndex.Index].Flags.store(Flags, std::memory_order_relaxed);
-	UpdateNodeFlags(FlagsEpoch.fetch_add(1, std::memory_order_acq_rel) + 1);
+	UpdateStoreFlags();
 }
 
-ECacheStoreFlags FCache::GetFlags(FCacheStoreIndex StoreIndex) const
+FCacheStoreFlagMasks FCache::GetFlags() const
 {
-	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to get flags on a cache store that is not registered to the cache."));
-	return Nodes[StoreIndex.Index].Flags.load(std::memory_order_relaxed);
+	TSharedLock Lock(FlagMasksMutex);
+	return FlagMasks;
 }
 
-bool FCache::HasAllFlags(ECacheStoreFlags Flags) const
+void FCache::UpdateStoreFlags()
 {
-	return EnumHasAllFlags(CombinedFlags.load(std::memory_order_relaxed), Flags);
-}
-
-void FCache::UpdateNodeFlags(uint32 OriginalEpoch)
-{
-	ECacheStoreFlags OriginalCombinedFlags = CombinedFlags.load(std::memory_order_relaxed);
-	ECacheStoreNodeFlags OriginalCombinedNodeFlags = CombinedNodeFlags.load(std::memory_order_relaxed);
-
-	const auto ReplaceFlags = [](std::atomic<ECacheStoreNodeFlags>& TargetFlags, ECacheStoreNodeFlags SourceFlags, ECacheStoreNodeFlags Mask)
+	FlagMasks = {};
+	for (const FCacheStoreIndex StoreIndex : FCacheStoreMask::EarlierThan({uint32(Nodes.Num())}))
 	{
-		ECacheStoreNodeFlags Flags = TargetFlags.load(std::memory_order_relaxed);
-		while (!TargetFlags.compare_exchange_weak(Flags, (Flags & ~Mask) | (SourceFlags & Mask), std::memory_order_relaxed));
-	};
-
-	ECacheStoreFlags NextCombinedFlags = ECacheStoreFlags::None;
-
-	ECacheStoreNodeFlags StoreFlags = ECacheStoreNodeFlags::None;
-	for (FCacheStoreNode& Node : Nodes)
-	{
-		ReplaceFlags(Node.NodeFlags, StoreFlags, ECacheStoreNodeFlags::HasStoreLocalNode | ECacheStoreNodeFlags::HasStoreRemoteNode);
-
-		const ECacheStoreFlags Flags = Node.Flags.load(std::memory_order_relaxed);
-		if (EnumHasAllFlags(Flags, ECacheStoreFlags::Store | ECacheStoreFlags::Local))
-		{
-			StoreFlags |= ECacheStoreNodeFlags::HasStoreLocalNode;
-		}
-		if (EnumHasAllFlags(Flags, ECacheStoreFlags::Store | ECacheStoreFlags::Remote))
-		{
-			StoreFlags |= ECacheStoreNodeFlags::HasStoreRemoteNode;
-		}
-		NextCombinedFlags |= Flags;
-	}
-
-	ECacheStoreNodeFlags QueryFlags = ECacheStoreNodeFlags::None;
-	for (FCacheStoreNode& Node : ReverseIterate(Nodes))
-	{
-		ReplaceFlags(Node.NodeFlags, QueryFlags, ECacheStoreNodeFlags::HasQueryLocalNode | ECacheStoreNodeFlags::HasQueryRemoteNode);
-
-		const ECacheStoreFlags Flags = Node.Flags.load(std::memory_order_relaxed);
-		if (EnumHasAllFlags(Flags, ECacheStoreFlags::Query | ECacheStoreFlags::Local))
-		{
-			QueryFlags |= ECacheStoreNodeFlags::HasQueryLocalNode;
-		}
-		if (EnumHasAllFlags(Flags, ECacheStoreFlags::Query | ECacheStoreFlags::Remote))
-		{
-			QueryFlags |= ECacheStoreNodeFlags::HasQueryRemoteNode;
-		}
-	}
-
-	CombinedFlags.compare_exchange_strong(OriginalCombinedFlags, NextCombinedFlags, std::memory_order_relaxed);
-	CombinedNodeFlags.compare_exchange_strong(OriginalCombinedNodeFlags, StoreFlags | QueryFlags, std::memory_order_relaxed);
-
-	if (const uint32 CurrentEpoch = FlagsEpoch.load(std::memory_order_acquire); CurrentEpoch != OriginalEpoch)
-	{
-		UpdateNodeFlags(CurrentEpoch);
+		FlagMasks.Add(StoreIndex, Nodes[StoreIndex.Index].Flags.load(std::memory_order_relaxed));
 	}
 }
 
@@ -348,7 +277,7 @@ void FCache::WaitForIdle()
 		const double CurrentTime = FPlatformTime::Seconds();
 		if (CurrentTime - LastPrint > 5.0)
 		{
-			UE_LOGFMT(LogDerivedDataCache, Log, "Waited {WaitTime}s for Derived Data Dache to finish {TaskCount} tasks...",
+			UE_LOGFMT(LogDerivedDataCache, Log, "Waited {WaitTime}s for Derived Data Cache to finish {TaskCount} tasks...",
 				int32(CurrentTime - StartTime), Counter);
 			LastPrint = CurrentTime;
 		}
