@@ -7,7 +7,6 @@
 #include "AssetDataGatherer.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryState.h"
-#include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/PathTree.h"
 #include "Containers/ArrayView.h"
@@ -477,12 +476,11 @@ private:
 	 * The DeferredResults array receives assets that were not ready for processing due to required UClass's not being loaded.
 	 */
 	void AssetSearchDataGathered(Impl::FEventContext& EventContext,
-		TMultiMap<FName, TUniquePtr<FAssetData>>& AssetResults,
+		TMultiMap<FName, TUniquePtr<FAssetData>>& AssetResults, 
 		TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredResults,
 		Impl::FInterruptionContext& InOutInterruptionContext,
 		TOptional<TSet<FString>>& MountPointsForVerifyAfterGather,
-		EDeferFlag DeferFlag,
-		const TMultiMap<FName, FPackageDependencyData>* DependencyLookup = nullptr);
+		EDeferFlag DeferFlag);
 	/** Validate assets gathered from disk before adding them to the AssetRegistry. */
 	bool ShouldSkipGatheredAsset(FAssetData& AssetData);
 
@@ -533,18 +531,8 @@ private:
 	 *        variable receives the classname. Otherwise it is empty.
 	 * @return Returns false if required UClass data is not yet available and we are not forced to complete.
 	 */
-	bool TryPostLoadAssetRegistryTags(FAssetData* AssetData,
-		TConstArrayView<UE::AssetRegistry::FPackageCustomVersion> PackageCustomVersions,
-		FPackageFileVersion PackageFileVersionUE,
-		EDeferFlag DeferFlag,
+	bool TryPostLoadAssetRegistryTags(FAssetData* AssetData, EDeferFlag DeferFlag,
 		FTopLevelAssetPath& OutRequestedGameThreadClass);
-
-	/**
-	 * Resolves an asset's class ancestry and computes its tag-fixup classification, caching it in the global
-	 * FTagUpgraderRegistry. Runs on the game thread only, as it touches the object system.
-	 * @return false if the class could not be found (i.e. caller should wait for it to load or complete without fixup).
-	 */
-	bool ResolveTagFixupClass(const FAssetData* AssetData, UE::AssetRegistry::FTagFixupClassInfo& OutInfo);
 
 	/** If new gatherers were registered, this call will refresh the mapping */
 	void RebuildAssetDependencyGathererMapIfNeeded();
@@ -922,8 +910,7 @@ public:
 
 
 	void RunAssetSearchDataGathered(TMultiMap<FName, TUniquePtr<FAssetData>>& InAssetResults,
-		TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredAssetResults,
-		const TMultiMap<FName, FPackageDependencyData>* InDependencyLookup = nullptr);
+		TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredAssetResults);
 	void RunDependencyDataGathered(TMultiMap<FName, FPackageDependencyData>& DependenciesToProcess,
 		TMultiMap<FName, FPackageDependencyData>& OutDeferredDependencies,
 		TSet<FName>* OutPackagesNeedingDependencyCalculation);

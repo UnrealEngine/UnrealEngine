@@ -947,14 +947,12 @@ protected:
 	 * the asset data is not available.
 	 * @param Context Contains input and receives output from the function. @see FPostloadAssetRegistryTagsContext
 	 */
-	UE_DEPRECATED(5.9, "The Asset Registry no longer runs tag upgrades on class default objects. Migrate to a data-only UE::AssetRegistry::FTagUpgrader registration instead.")
 	virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const {}
 
 public:
 
 	/** Internal use function for the AssetRegistry. Performs general fixup required by UObject and invokes ThreadedPostLoadAssetRegistryTagsOverride */
-	UE_DEPRECATED(5.9, "The Asset Registry now upgrades tags via data-only UE::AssetRegistry::FTagUpgrader registrations. This function is no longer called by the engine.")
-	void ThreadedPostLoadAssetRegistryTags(FPostLoadAssetRegistryTagsContext& Context) const {}
+	COREUOBJECT_API void ThreadedPostLoadAssetRegistryTags(FPostLoadAssetRegistryTagsContext& Context) const;
 
 	/**
 	 * Additional data pertaining to asset registry tags used by the editor

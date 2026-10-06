@@ -2,11 +2,8 @@
 
 #include "TemplateSequence.h"
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "Engine/World.h"
-#include "Misc/DelayedAutoRegister.h"
 #include "Misc/PackageName.h"
-#include "Templates/Function.h"
 #include "MovieScene.h"
 #include "MovieSceneCommonHelpers.h"
 #include "MovieScenePossessable.h"
@@ -264,31 +261,20 @@ void UTemplateSequence::GetAssetRegistryTags(FAssetRegistryTagsContext Context) 
 
 #if WITH_EDITOR
 
-namespace UE::TemplateSequence::Private
+void UTemplateSequence::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
 {
-	static void UpgradeTemplateSequenceAssetRegistryTags(UE::AssetRegistry::FTagUpgradeContext& Context)
+	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);
+
+	static const FName BoundActorClassTagName(TEXT("BoundActorClass"));
+	FString BoundActorClassTagValue = Context.GetAssetData().GetTagValueRef<FString>(BoundActorClassTagName);
+	if (!BoundActorClassTagValue.IsEmpty() && FPackageName::IsShortPackageName(BoundActorClassTagValue))
 	{
-		static const FName BoundActorClassTagName(TEXT("BoundActorClass"));
-		const FString BoundActorClassTagValue = Context.GetAssetData().GetTagValueRef<FString>(BoundActorClassTagName);
-		if (!BoundActorClassTagValue.IsEmpty() && FPackageName::IsShortPackageName(BoundActorClassTagValue))
+		FTopLevelAssetPath BoundActorClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(BoundActorClassTagValue, ELogVerbosity::Warning, TEXT("UTemplateSequence::ThreadedPostLoadAssetRegistryTagsOverride"));
+		if (!BoundActorClassPathName.IsNull())
 		{
-			const FTopLevelAssetPath BoundActorClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(BoundActorClassTagValue, ELogVerbosity::Warning, TEXT("UTemplateSequence::UpgradeAssetRegistryTags"));
-			if (!BoundActorClassPathName.IsNull())
-			{
-				Context.AddTagToUpdate(UObject::FAssetRegistryTag(BoundActorClassTagName, BoundActorClassPathName.ToString(), UObject::FAssetRegistryTag::TT_Alphabetical));
-			}
+			Context.AddTagToUpdate(FAssetRegistryTag(BoundActorClassTagName, BoundActorClassPathName.ToString(), FAssetRegistryTag::TT_Alphabetical));
 		}
 	}
-
-	static FDelayedAutoRegisterHelper GRegisterTemplateSequenceTagUpgrader(EDelayedRegisterRunPhase::ObjectSystemReady, []()
-	{
-		UE::AssetRegistry::FTagUpgrader Upgrader;
-		Upgrader.ClassPath = FTopLevelAssetPath(TEXT("/Script/TemplateSequence"), TEXT("TemplateSequence"));
-		Upgrader.UpgradeFn = &UpgradeTemplateSequenceAssetRegistryTags;
-		// This fixup only affects content saved before class paths in tags to not use Short Paths
-		Upgrader.RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
-		UE::AssetRegistry::FTagUpgraderRegistry::Get().Register(Upgrader);
-	});
 }
 
 FText UTemplateSequence::GetDisplayName() const

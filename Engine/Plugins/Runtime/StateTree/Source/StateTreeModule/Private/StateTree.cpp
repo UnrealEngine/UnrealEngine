@@ -1,11 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTree.h"
-#include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "Containers/RingBuffer.h"
-#include "Misc/DelayedAutoRegister.h"
 #include "Misc/PackageName.h"
-#include "Templates/Function.h"
 #include "StateTreeLinker.h"
 #include "StateTreeTaskBase.h"
 #include "StateTreeEvaluatorBase.h"
@@ -424,31 +421,20 @@ void UStateTree::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPl
 	Super::BeginCacheForCookedPlatformData(TargetPlatform);
 }
 
-namespace UE::StateTree::Private
+void UStateTree::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
 {
-	static void UpgradeStateTreeAssetRegistryTags(UE::AssetRegistry::FTagUpgradeContext& Context)
+	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);
+
+	static const FName SchemaTag(TEXT("Schema"));
+	const FString SchemaTagValue = Context.GetAssetData().GetTagValueRef<FString>(SchemaTag);
+	if (!SchemaTagValue.IsEmpty() && FPackageName::IsShortPackageName(SchemaTagValue))
 	{
-		static const FName SchemaTagName(TEXT("Schema"));
-		const FString SchemaTagValue = Context.GetAssetData().GetTagValueRef<FString>(SchemaTagName);
-		if (!SchemaTagValue.IsEmpty() && FPackageName::IsShortPackageName(SchemaTagValue))
+		const FTopLevelAssetPath SchemaTagClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(SchemaTagValue, ELogVerbosity::Warning, TEXT("UStateTree::ThreadedPostLoadAssetRegistryTagsOverride"));
+		if (!SchemaTagClassPathName.IsNull())
 		{
-			const FTopLevelAssetPath SchemaTagClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(SchemaTagValue, ELogVerbosity::Warning, TEXT("UStateTree::UpgradeAssetRegistryTags"));
-			if (!SchemaTagClassPathName.IsNull())
-			{
-				Context.AddTagToUpdate(UObject::FAssetRegistryTag(SchemaTagName, SchemaTagClassPathName.ToString(), UObject::FAssetRegistryTag::TT_Alphabetical));
-			}
+			Context.AddTagToUpdate(FAssetRegistryTag(SchemaTag, SchemaTagClassPathName.ToString(), FAssetRegistryTag::TT_Alphabetical));
 		}
 	}
-
-	static FDelayedAutoRegisterHelper GRegisterStateTreeTagUpgrader(EDelayedRegisterRunPhase::ObjectSystemReady, []()
-	{
-		UE::AssetRegistry::FTagUpgrader Upgrader;
-		Upgrader.ClassPath = FTopLevelAssetPath(TEXT("/Script/StateTreeModule"), TEXT("StateTree"));
-		Upgrader.UpgradeFn = &UpgradeStateTreeAssetRegistryTags;
-		// This fixup only affects content saved before class paths in tags to not use Short Paths
-		Upgrader.RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
-		UE::AssetRegistry::FTagUpgraderRegistry::Get().Register(Upgrader);
-	});
 }
 
 EDataValidationResult UStateTree::IsDataValid(FDataValidationContext& Context) const

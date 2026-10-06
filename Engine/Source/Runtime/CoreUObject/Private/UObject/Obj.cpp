@@ -2495,6 +2495,86 @@ const FName& UObject::SourceFileTagName()
 }
 
 #if WITH_EDITOR
+
+static void PostLoadAssetRegistryTagProperty(FProperty* Prop, UObject::FPostLoadAssetRegistryTagsContext& Context)
+{
+	// This TagType is ignored by the asset registry
+	UObject::FAssetRegistryTag::ETagType TagType = UObject::FAssetRegistryTag::ETagType::TT_Alphabetical;
+
+	if (Prop->HasAnyPropertyFlags(CPF_AssetRegistrySearchable))
+	{
+		if (FSoftObjectProperty* SoftObjectProp  = CastField<FSoftObjectProperty>(Prop))
+		{
+			// Old files may contain legacy format of FSofObjectPtr::ToString() which used to return 
+			// an export path (ClassName'/Package/Name.ObjectName') however it now returns just a pathname (/Package/Name.ObjectName)
+			FString ExportPath = Context.GetAssetData().GetTagValueRef<FString>(Prop->GetFName());
+			int32 ClassSeparatorIndex = -1;
+			if (!ExportPath.IsEmpty() && ExportPath[0] != '/' && ExportPath.FindChar('\'', ClassSeparatorIndex))
+			{
+				// Strip the class name and leave just the pathname of an object
+				FString ObjectPath = FPackageName::ExportTextPathToObjectPath(ExportPath);
+				Context.AddTagToUpdate(UObject::FAssetRegistryTag(Prop->GetFName(), ObjectPath, TagType));
+			}
+		}
+		else if (Prop->IsA<FObjectPropertyBase>())
+		{
+			// Update the export path for short class names, but leave None alone to match save behavior
+			FObjectPropertyBase* PropertyObject = CastFieldChecked<FObjectPropertyBase>(Prop);
+			FString ExportPath = Context.GetAssetData().GetTagValueRef<FString>(Prop->GetFName());
+			if (!ExportPath.IsEmpty() && ExportPath[0] != '/' && ExportPath != TEXT("None"))
+			{
+				FString ObjectPath = FPackageName::ExportTextPathToObjectPath(ExportPath);
+				ExportPath = FObjectPropertyBase::GetExportPath(PropertyObject->PropertyClass->GetClassPathName(), ObjectPath);
+				Context.AddTagToUpdate(UObject::FAssetRegistryTag(Prop->GetFName(), ExportPath, TagType));
+			}
+		}
+	}
+}
+
+void UObject::ThreadedPostLoadAssetRegistryTags(FPostLoadAssetRegistryTagsContext& Context) const
+{
+	ensureMsgf(GetClass()->HasAnyClassFlags(CLASS_Native), TEXT("ThreadedPostLoadAssetRegistryTags should not be called on non-native types. Detected a call on type '%s'"),
+		*GetClass()->GetName());
+
+	// Before executing any postloads, check whether we will be able to complete.
+	bool bHasAssetRegistrySearchableProperties = GetClass()->HasAssetRegistrySearchableProperties();
+	UScriptStruct* SparseClassDataStruct = nullptr;
+	const void* SparseClassData = nullptr;
+	if (bHasAssetRegistrySearchableProperties)
+	{
+		SparseClassDataStruct = GetClass()->GetSparseClassDataStruct();
+		if (SparseClassDataStruct)
+		{
+			SparseClassData = GetClass()->GetSparseClassData(
+				Context.CanCreateObjects() ? EGetSparseClassDataMethod::ArchetypeIfNull
+				: EGetSparseClassDataMethod::DeferIfNull);
+			if (!SparseClassData)
+			{
+				Context.SetPostLoadCouldComplete(false);
+				return;
+			}
+		}
+	}
+
+	ThreadedPostLoadAssetRegistryTagsOverride(Context);
+
+	if (bHasAssetRegistrySearchableProperties)
+	{
+		for (TFieldIterator<FProperty> PropertyIt(GetClass()); PropertyIt; ++PropertyIt)
+		{
+			PostLoadAssetRegistryTagProperty(*PropertyIt, Context);
+		}
+
+		if (SparseClassDataStruct)
+		{
+			for (TFieldIterator<FProperty> PropertyIt(SparseClassDataStruct); PropertyIt; ++PropertyIt)
+			{
+				PostLoadAssetRegistryTagProperty(*PropertyIt, Context);
+			}
+		}
+	}
+}
+
 static TSet<FName> MetaDataTagsForAssetRegistry;
 
 TSet<FName>& UObject::GetMetaDataTagsForAssetRegistry()

@@ -2,15 +2,12 @@
 
 #include "Engine/DataTable.h"
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "Internationalization/StabilizeLocalizationKeys.h"
 #include "Misc/DataValidation.h"
-#include "Misc/DelayedAutoRegister.h"
 #include "Misc/PackageName.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ObjectReader.h"
-#include "Templates/Function.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/LinkerLoad.h"
 #include "DataTableCSV.h"
@@ -402,31 +399,20 @@ void UDataTable::PostLoad()
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-namespace UE::DataTable::Private
+void UDataTable::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
 {
-	static void UpgradeAssetRegistryTags(UE::AssetRegistry::FTagUpgradeContext& Context)
+	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);
+
+	static const FName RowStructureTag("RowStructure");
+	FString TagValue = Context.GetAssetData().GetTagValueRef<FString>(RowStructureTag);
+	if (!TagValue.IsEmpty() && FPackageName::IsShortPackageName(TagValue))
 	{
-		static const FName RowStructureTag("RowStructure");
-		const FString TagValue = Context.GetAssetData().GetTagValueRef<FString>(RowStructureTag);
-		if (!TagValue.IsEmpty() && FPackageName::IsShortPackageName(TagValue))
+		FTopLevelAssetPath PathName = UClass::TryConvertShortTypeNameToPathName<UField>(TagValue, ELogVerbosity::Warning, TEXT("UDataTable::ThreadedPostLoadAssetRegistryTagsOverride"));
+		if (!PathName.IsNull())
 		{
-			const FTopLevelAssetPath PathName = UClass::TryConvertShortTypeNameToPathName<UField>(TagValue, ELogVerbosity::Warning, TEXT("UDataTable::UpgradeAssetRegistryTags"));
-			if (!PathName.IsNull())
-			{
-				Context.AddTagToUpdate(UObject::FAssetRegistryTag(RowStructureTag, PathName.ToString(), UObject::FAssetRegistryTag::TT_Alphabetical));
-			}
+			Context.AddTagToUpdate(FAssetRegistryTag(RowStructureTag, PathName.ToString(), FAssetRegistryTag::TT_Alphabetical));
 		}
 	}
-
-	static FDelayedAutoRegisterHelper GRegisterDataTableTagUpgrader(EDelayedRegisterRunPhase::ObjectSystemReady, []()
-	{
-		UE::AssetRegistry::FTagUpgrader Upgrader;
-		Upgrader.ClassPath = FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("DataTable"));
-		Upgrader.UpgradeFn = &UpgradeAssetRegistryTags;
-		// This fixup only affects content saved before class paths in tags to not use Short Paths
-		Upgrader.RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
-		UE::AssetRegistry::FTagUpgraderRegistry::Get().Register(Upgrader);
-	});
 }
 
 EDataValidationResult UDataTable::IsDataValid(FDataValidationContext& Context) const

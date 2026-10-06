@@ -136,6 +136,9 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	ENGINE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+protected:
+	ENGINE_API virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const override;
+public:
 #endif // WITH_EDITOR
 
 	//~ Begin UObject Interface.
