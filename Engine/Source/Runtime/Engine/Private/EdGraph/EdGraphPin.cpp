@@ -1004,6 +1004,7 @@ void UEdGraphPin::AddStructReferencedObjects(class FReferenceCollector& Collecto
 	// into pin references for asset reload and potentially reinstancing, so
 	// I'm publishing this as an owned reference in editor:
 	Collector.AddReferencedObject(PinType.PinSubCategoryObject);
+	Collector.AddReferencedObject(PinType.PinValueType.TerminalSubCategoryObject);
 #endif
 }
 
