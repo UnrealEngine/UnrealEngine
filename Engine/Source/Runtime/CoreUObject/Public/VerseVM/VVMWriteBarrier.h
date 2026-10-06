@@ -226,49 +226,46 @@ private:
 	TValue Value{};
 
 	template <typename ContextType>
-	FORCENOINLINE static void RunBarrierSlow(ContextType Context, TValue Value)
+	static void RunBarrier(ContextType Context, TValue Value)
 	{
 		if constexpr (bIsAux)
 		{
-			if (Value.GetPtr() && !FHeap::IsMarked(Value.GetPtr()))
+			if (void* Aux = Value.GetPtr())
 			{
-				FAccessContext(Context).RunAuxWriteBarrierNonNullDuringMarking(Value.GetPtr());
+				if (FHeap::IsMarking())
+				{
+					FAccessContext(Context).RunAuxWriteBarrierNonNullDuringMarking(Aux);
+				}
 			}
 		}
 		else if constexpr (bIsVValue)
 		{
-			if (VCell* Cell = Value.ExtractCell())
+			// It is currently faster to check FHeap::IsMarking before decoding the VValue.
+			if (FHeap::IsMarking())
 			{
-				if (!FHeap::IsMarked(Cell))
+				if (VCell* Cell = Value.ExtractCell())
 				{
 					// Delay construction of the context (which does the expensive TLS lookup), until we actually need the mark stack to do marking.
 					FAccessContext(Context).RunWriteBarrierNonNullDuringMarking(Cell);
 				}
-			}
-			else if (UObject* Object = Value.ExtractUObject())
-			{
-				if (UE::GC::GIsIncrementalReachabilityPending)
+				else if (UObject* Object = Value.ExtractUObject())
 				{
-					Object->VerseMarkAsReachable();
+					if (UE::GC::GIsIncrementalReachabilityPending)
+					{
+						Object->VerseMarkAsReachable();
+					}
 				}
 			}
 		}
 		else
 		{
-			VCell* Cell = reinterpret_cast<VCell*>(Value);
-			if (Cell && !FHeap::IsMarked(Cell))
+			if (VCell* Cell = reinterpret_cast<VCell*>(Value))
 			{
-				FAccessContext(Context).RunWriteBarrierNonNullDuringMarking(Cell);
+				if (FHeap::IsMarking())
+				{
+					FAccessContext(Context).RunWriteBarrierNonNullDuringMarking(Cell);
+				}
 			}
-		}
-	}
-
-	template <typename ContextType>
-	static void RunBarrier(ContextType Context, TValue Value)
-	{
-		if (FHeap::IsMarking())
-		{
-			RunBarrierSlow(Context, Value);
 		}
 	}
 };
