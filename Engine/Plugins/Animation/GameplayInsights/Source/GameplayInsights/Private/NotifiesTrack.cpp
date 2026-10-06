@@ -129,10 +129,11 @@ bool FNotifyTrack::UpdateInternal()
 	bool bChanged = false;
 
 	if (TrackName.IsEmpty() && AnimationProvider)
-    {
-    	TrackName = FText::FromString(AnimationProvider->GetName(NotifyTrackId.NameId));
-    	bChanged = true;
-    }
+	{
+		TraceServices::FProviderReadScopeLock AnimationProviderReadScope(*AnimationProvider);
+		TrackName = FText::FromString(AnimationProvider->GetName(NotifyTrackId.NameId));
+		bChanged = true;
+	}
 
 	return bChanged;
 	
