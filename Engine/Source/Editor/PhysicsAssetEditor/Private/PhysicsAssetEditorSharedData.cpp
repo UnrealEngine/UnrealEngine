@@ -272,7 +272,6 @@ FScopedBulkHierarchy::~FScopedBulkHierarchy()
 
 FPhysicsAssetEditorSharedData::FPhysicsAssetEditorSharedData()
 	: COMRenderColor(255,255,100)
-	, bSuspendSelectionBroadcast(false)
 	, InsideSelChange(0)
 {
 	bRunningSimulation = false;

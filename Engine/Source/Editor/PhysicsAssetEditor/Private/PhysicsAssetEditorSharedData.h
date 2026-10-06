@@ -549,10 +549,10 @@ public:
 	FTSTicker::FDelegateHandle DeferredRefreshTickerHandle;
 
 	/** when true, we dont broadcast every selection change - allows for bulk changes without so much overhead */
-	bool bSuspendSelectionBroadcast;
+	bool bSuspendSelectionBroadcast = false;
 
 	/** when true, we dont broadcast every selection change - allows for bulk changes without so much overhead */
-	bool bSuspendHierarchyBroadcast;
+	bool bSuspendHierarchyBroadcast = false;
 
 	/** Used to prevent recursion with tree hierarchy ... needs to be rewritten! */
 	int32 InsideSelChange;
