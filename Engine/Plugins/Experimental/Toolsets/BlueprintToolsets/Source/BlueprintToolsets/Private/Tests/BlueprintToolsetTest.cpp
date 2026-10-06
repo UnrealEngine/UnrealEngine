@@ -2,7 +2,6 @@
 
 #include "BlueprintToolset.h"
 
-#include "ActorToolset.h"
 #include "AssetToolsModule.h"
 #include "Components/ActorComponent.h"
 #include "Components/PointLightComponent.h"
@@ -13,6 +12,8 @@
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/Engine.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
 #include "Engine/StaticMeshActor.h"
 #include "GameFramework/Character.h"
 #include "Factories/BlueprintFactory.h"
@@ -31,6 +32,7 @@
 #include "K2Node_MacroInstance.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "LayeredGraphLayout.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
@@ -43,7 +45,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FBlueprintToolsetSpec, "AIAssistant.Toolsets.EditorToolset.BlueprintToolset",
+BEGIN_DEFINE_SPEC(FBlueprintToolsetSpec, "AIAssistant.Toolsets.BlueprintToolsets.BlueprintToolset",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter
 	| EAutomationTestFlags::CriticalPriority)
 
@@ -74,6 +76,15 @@ BEGIN_DEFINE_SPEC(FBlueprintToolsetSpec, "AIAssistant.Toolsets.EditorToolset.Blu
 	UBlueprint* CreateActorBlueprint(const FString& NamePrefix = TEXT("BP"))
 	{
 		return CreateTestBlueprint(NamePrefix, AActor::StaticClass());
+	}
+
+	// Bound events resolve the component through its SCS template and the skeleton's variable, hence the compile.
+	USphereComponent* AddSphereComponent(UBlueprint* Blueprint)
+	{
+		USCS_Node* Node = Blueprint->SimpleConstructionScript->CreateNode(USphereComponent::StaticClass(), TEXT("TestSphere"));
+		Blueprint->SimpleConstructionScript->AddNode(Node);
+		FKismetEditorUtilities::CompileBlueprint(Blueprint);
+		return Cast<USphereComponent>(Node->ComponentTemplate);
 	}
 
 	UBlueprint* CreateInterfaceBlueprint(const FString& NamePrefix)
@@ -1437,7 +1448,7 @@ void FBlueprintToolsetSpec::Define()
 		It(TEXT("lists a component's bindable delegate events"), [this]()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
-			USphereComponent* Sphere = Cast<USphereComponent>(UActorToolset::AddComponent(Blueprint, USphereComponent::StaticClass(), TEXT("TestSphere")));
+			USphereComponent* Sphere = AddSphereComponent(Blueprint);
 			TArray<FString> Events = UBlueprintToolset::ListComponentEvents(Sphere);
 			TestTrue(TEXT("Non-empty"), Events.Num() > 0);
 			TestTrue(TEXT("Has OnComponentBeginOverlap"), Events.Contains(TEXT("OnComponentBeginOverlap")));
@@ -1448,7 +1459,7 @@ void FBlueprintToolsetSpec::Define()
 		It(TEXT("add_component_bound_event creates a node in the event graph, idempotently"), [this]()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
-			USphereComponent* Sphere = Cast<USphereComponent>(UActorToolset::AddComponent(Blueprint, USphereComponent::StaticClass(), TEXT("TestSphere")));
+			USphereComponent* Sphere = AddSphereComponent(Blueprint);
 			UEdGraph* Graph = EventGraph(Blueprint);
 			UEdGraphNode* First = UBlueprintToolset::AddComponentBoundEvent(Sphere, TEXT("OnComponentBeginOverlap"), Graph);
 			TestNotNull(TEXT("Created"), First);
