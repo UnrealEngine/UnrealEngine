@@ -298,6 +298,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDryRun = false;
 
+	// Read annotation from notifies instead of attributes
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	bool bUseNotifyAnnotations = false;
+	
 	// Apply 1-euro-like runtime constraint smoothing
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bApplyAdaptiveRuntimeConstraintSmoothing = true;
@@ -462,6 +466,10 @@ private:
 	// Get generalized floor data
 	void GetFloorData(FQuat& FloorOrient, FVector& OutFloorOffset) const;
 	void UpdateFloorData(const FTransform& WorldTfm);
+
+	// Notify-annotation calls (reset/load attribs)
+	void LoadAttribsFromNotifyCache();
+	void ResetNotifyCache();
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 
@@ -633,6 +641,9 @@ private:
 	TArray<FEdgeTargetFrameData> EdgeFrameData;
 	// Per-frame bone constraints
 	TArray<FSolverNodeConstraint> FrameBoneConstraints;
+	
+	// Notify data cache when reading notifies (instead of attribs)
+	FRelativeIKCacheNotifyData CacheNotifyData;
 	
 	// Flag to allow OnPlaybackReset/other functions to force delta-data reset
 	bool bForceReset = false;

@@ -195,7 +195,7 @@ void FRelativeIKCacheNotifyData::ResetCacheNotifyInfo()
 
 void FRelativeIKCacheNotifyData::UpdateCacheNotifyInfo(URelativeGraphBakeAnimNotify* NotifyInfo)
 {
-	if (NotifyInfo->GraphData.Nodes.IsEmpty() || CachedNotifyInfo)
+	if (NotifyInfo->GraphData.Nodes.IsEmpty() || CachedNotifyInfo.IsValid())
 	{
 		return;
 	}
@@ -227,65 +227,6 @@ void FRelativeIKCacheNotifyData::SampleCompSpacePose(TArray<FTransform>& OutPose
 		{
 			OutPose[BoneIdx] = OutPose[BoneIdx] * OutPose[ParentIdx];
 		}
-	}
-}
-
-void FRelativeIKCacheNotifyData::ComputePairBoneSpeeds(TArray<double>& OutFrameSpeeds, float Time, float SampleRate, int32 NumSamples, const FRelativeBodyGraphData& GraphData)
-{
-	const TArray<FRelativeBodyNodeData>& Nodes = GraphData.Nodes;
-	const TArray<FRelativeBodyEdgeNodeData>& EdgeNodes = GraphData.EdgeNodes;
-	int32 NumEdgeNodes = EdgeNodes.Num();
-	OutFrameSpeeds.Init(0, NumEdgeNodes);
-
-	if (!CacheSourceAnimSequence || Nodes.IsEmpty() || NumSamples <= 0)
-	{
-		return;
-	}
-
-	const USkeleton* Skel = CacheSourceAnimSequence->GetSkeleton();
-	if (!Skel)
-	{
-		return;
-	}
-
-	const FReferenceSkeleton& RefSkel = Skel->GetReferenceSkeleton();
-	const int32 NumBones = RefSkel.GetNum();
-	const float SeqLength = CacheSourceAnimSequence->GetPlayLength();
-
-	const float dt = 1.0f / SampleRate;
-	const float TimeA = FMath::Clamp(Time - dt, 0.f, SeqLength);
-	const float TimeB = FMath::Clamp(Time + dt, 0.f, SeqLength);
-	const float ActualDt = FMath::Max(TimeB - TimeA, UE_SMALL_NUMBER);
-
-	TArray<FBoneIndexType> BoneIndices;
-	BoneIndices.Reserve(NumBones);
-	for (FBoneIndexType BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
-	{
-		BoneIndices.Add(BoneIdx);
-	}
-
-	FBoneContainer BoneContainer;
-	BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skel);
-	BoneContainer.SetUseRAWData(false);
-
-	TArray<FTransform> PoseA;
-	TArray<FTransform> PoseB;
-	SampleCompSpacePose(PoseA, BoneContainer, RefSkel, TimeA);
-	SampleCompSpacePose(PoseB, BoneContainer, RefSkel, TimeB);
-
-	for (int32 Idx = 0; Idx < NumEdgeNodes; ++Idx)
-	{
-		const int32 NodeIdx = EdgeNodes[Idx].NodeIndex;
-		const int32 BoneIdx = RefSkel.FindBoneIndex(Nodes[NodeIdx].BoneName);
-		if (!PoseA.IsValidIndex(BoneIdx))
-		{
-			continue;
-		}
-
-		const FVector PosA = PoseA[BoneIdx].GetLocation();
-		const FVector PosB = PoseB[BoneIdx].GetLocation();
-
-		OutFrameSpeeds[Idx] = (PosB - PosA).Length() / ActualDt;
 	}
 }
 
@@ -373,11 +314,9 @@ TConstArrayView<FVector3f> FRelativeIKCacheNotifyData::ApplyTemporalSmoothing(fl
 void LoadAttribsFromNotifyData(
 	FRelativeBodyGraphData& OutGraphData,
 	FRelativeBodyFrameData& OutFrameData,
-	FRelativeIKCacheNotifyData& CacheData,
-	bool bAdaptiveTemporalSmoothing,
-	int32 TemporalSmoothingRadius)
+	FRelativeIKCacheNotifyData& CacheData)
 {
-	TObjectPtr<const URelativeGraphBakeAnimNotify> GraphNotify = CacheData.CachedNotifyInfo;
+	TStrongObjectPtr<const URelativeGraphBakeAnimNotify> GraphNotify = CacheData.CachedNotifyInfo.Pin();
 	
 	OutGraphData.UID = 0;
 	OutGraphData.Nodes.Reset();
@@ -395,32 +334,20 @@ void LoadAttribsFromNotifyData(
 	
 	OutFrameData.LocalPairPts.Reset(GraphNotify->SamplePairs[0].LocalPairPts.Num());
 	
-	TArray<double> PairSpeeds;
 	const int32 NumSamples = GraphNotify->SampleTimes.Num();
 	const int32 NumEdgeNodes = GraphNotify->GraphData.EdgeNodes.Num();
-	// if (bAdaptiveTemporalSmoothing)
-	// {
-	// 	// TODO: A more accurate pair-based sampler, along w/ smoothing needs to be in bake
-	// 	CacheData.ComputePairBoneSpeeds(PairSpeeds,
-	// 		CacheData.AnimSeqPlayHead,
-	// 		CacheData.AnimSampleRate,
-	// 		NumSamples,
-	// 		GraphNotify->GraphData);
-	// }
-	//
-	// OutFrameData.LocalPairPts = CacheData.ApplyTemporalSmoothing(
-	// 	CacheData.AnimSeqPlayHead,
-	// 	CacheData.AnimSampleRate,
-	// 	0,
-	// 	NumSamples, NumEdgeNodes,
-	// 	GraphNotify->SamplePairs,
-	// 	PairSpeeds);
-	
+
+	// Smoothing is baked in; just interpolate between adjacent samples
 	{
 		const float Time = CacheData.AnimSeqPlayHead;
 		const float SampleRate = CacheData.AnimSampleRate;
 		const TArray<FRelativeBodyFrameData>& FrameData = GraphNotify->SamplePairs;
 		TArray<FVector3f>& SmoothedPoints = OutFrameData.LocalPairPts;
+		
+		if (Time < 0.0)
+		{
+			return;
+		}
 		
 		int32 SampleIdx = FMath::Clamp(static_cast<int32>(Time * SampleRate), 0, NumSamples - 1);
 		int32 SampleIdx2 = FMath::Clamp(SampleIdx + 1, 0, NumSamples - 1);

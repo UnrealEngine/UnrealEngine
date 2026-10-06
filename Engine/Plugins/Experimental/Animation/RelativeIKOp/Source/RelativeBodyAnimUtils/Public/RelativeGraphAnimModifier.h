@@ -75,7 +75,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0"))
 	int32 TemporalSmoothingRadius = 5;
 	
-	UPROPERTY(BlueprintReadWrite, Category = "Settings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bBakeOldGraphNotify = false;
 
 protected:

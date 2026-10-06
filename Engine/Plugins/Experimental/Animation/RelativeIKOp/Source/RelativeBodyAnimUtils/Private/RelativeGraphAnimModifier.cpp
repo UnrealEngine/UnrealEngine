@@ -76,23 +76,24 @@ void URelativeGraphAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 	FName RootBoneName = SkeletalMeshAsset->GetRefSkeleton().GetBoneName(0);
 	IAnimationDataController& Controller = InAnimation->GetController();
 	
-	FAnimationAttributeIdentifier GraphAttribId = UAnimationAttributeIdentifierExtensions::CreateAttributeIdentifier(
-		InAnimation, FRelativeBodyGraphData::GetAttributeName(), RootBoneName, FRelativeBodyGraphData::StaticStruct());
+	if (!bBakeOldGraphNotify)
+	{
+		FAnimationAttributeIdentifier GraphAttribId = UAnimationAttributeIdentifierExtensions::CreateAttributeIdentifier(
+			InAnimation, FRelativeBodyGraphData::GetAttributeName(), RootBoneName, FRelativeBodyGraphData::StaticStruct());
 	
-	FAnimationAttributeIdentifier FramesAttribId = UAnimationAttributeIdentifierExtensions::CreateAttributeIdentifier(
-		InAnimation, FRelativeBodyFrameData::GetAttributeName(), RootBoneName, FRelativeBodyFrameData::StaticStruct());
+		FAnimationAttributeIdentifier FramesAttribId = UAnimationAttributeIdentifierExtensions::CreateAttributeIdentifier(
+			InAnimation, FRelativeBodyFrameData::GetAttributeName(), RootBoneName, FRelativeBodyFrameData::StaticStruct());
 	
-	Controller.AddAttribute(GraphAttribId);
-	Controller.SetTypedAttributeKey<FRelativeBodyGraphData>(GraphAttribId, 0.0f, BakeData.AttributeGraph);
+		Controller.AddAttribute(GraphAttribId);
+		Controller.SetTypedAttributeKey<FRelativeBodyGraphData>(GraphAttribId, 0.0f, BakeData.AttributeGraph);
 	
-	Controller.AddAttribute(FramesAttribId);
-	Controller.SetTypedAttributeKeys<FRelativeBodyFrameData>(FramesAttribId, SmoothedSampleData.SampleTimes, SmoothedSampleData.PairSamples);
+		Controller.AddAttribute(FramesAttribId);
+		Controller.SetTypedAttributeKeys<FRelativeBodyFrameData>(FramesAttribId, SmoothedSampleData.SampleTimes, SmoothedSampleData.PairSamples);
 	
-	GeneratedAttributes.Add(GraphAttribId);
-	GeneratedAttributes.Add(FramesAttribId);
-	
-
-	if (bBakeOldGraphNotify)
+		GeneratedAttributes.Add(GraphAttribId);
+		GeneratedAttributes.Add(FramesAttribId);
+	}
+	else
 	{
 		// Write graph notify
 		FName TrackName("RelGraph-<" + SkeletalMeshAsset->GetName() + ">");

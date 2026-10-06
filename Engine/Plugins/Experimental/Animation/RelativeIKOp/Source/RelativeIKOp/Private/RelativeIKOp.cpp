@@ -119,6 +119,8 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	SetupDebugAttachComponents();
 #endif
 	
+	ResetNotifyCache();
+
 	// TODO: Possibly put this in general reset function
 	// Force delta-data reset on reinit
 	NodeDeltaData.Reset();
@@ -155,7 +157,11 @@ void FIKRetargetRelativeIKOp::Run(
 	// Clear target container
 	NodeTargetContainer.Reset(0);
 	
-	// bUseBakedData = !BakeFrameData.LocalPairPts.IsEmpty();
+	if (Settings.bUseNotifyAnnotations)
+	{
+		LoadAttribsFromNotifyCache();
+		bValidBakeData = !BakeFrameData.LocalPairPts.IsEmpty();
+	}
 	bUseBakedData = bValidBakeData && !Settings.bDebugUseRunTimeOnly;
 	
 	// NOTE: baked pair data is already populated, but we compute runtime data later
@@ -393,7 +399,14 @@ void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(USkeletalMeshComponen
 	const FTransform CompTfm = SourceMeshComponent.GetComponentTransform();
 	UpdateFloorData(CompTfm);
 	
-	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent);
+	if (Settings.bUseNotifyAnnotations)
+	{
+		CacheNotifyData.AnimGraphPreUpdate(SourceMeshComponent, TargetMeshComponent);
+	}
+	else
+	{
+		bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent);
+	}
 	
 #if WITH_EDITOR
 	// Feed editor-only debug-attach preview components into their matching pin
@@ -2093,6 +2106,17 @@ void FIKRetargetRelativeIKOp::UpdateFloorData(const FTransform& WorldTfm)
 }
 
 
+void FIKRetargetRelativeIKOp::LoadAttribsFromNotifyCache()
+{
+	LoadAttribsFromNotifyData(BakeGraphData, BakeFrameData, CacheNotifyData);
+}
+
+void FIKRetargetRelativeIKOp::ResetNotifyCache()
+{
+	ResetCacheNotifyData(CacheNotifyData);
+}
+
+
 FVector FIKRetargetRelativeIKOp::GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const
 {
 	if (!Goal->bEnabled)
@@ -2170,10 +2194,15 @@ void FIKRetargetRelativeIKOp::UpdateFromAnimSequence(UAnimSequence* Sequence, fl
 		return;
 	}
 	
-	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribDataFromSequence(BakeGraphData, BakeFrameData, 0, Sequence, FrameTime);
-	
-	// CacheNotifyData.UpdateAnimPlayhead(FrameTime);
-	// CacheNotifyData.UpdateAnimSeqData(Sequence);
+	if (Settings.bUseNotifyAnnotations)
+	{
+		CacheNotifyData.UpdateAnimPlayhead(FrameTime);
+		CacheNotifyData.UpdateAnimSeqData(Sequence);
+	}
+	else
+	{
+		bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribDataFromSequence(BakeGraphData, BakeFrameData, 0, Sequence, FrameTime);
+	}
 }
 
 FCriticalSection FIKRetargetRelativeIKOp::DebugDataMutex;
