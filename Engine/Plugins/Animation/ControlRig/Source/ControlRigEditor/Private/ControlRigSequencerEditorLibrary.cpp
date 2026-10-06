@@ -4717,6 +4717,18 @@ int32 UControlRigSequencerEditorLibrary::AddAnimLayerFromSelection()
 
 }
 
+bool UControlRigSequencerEditorLibrary::CreateAnimLayersFromSelectedTracks(bool bAddToExistingLayers)
+{
+	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	if (WeakSequencer.IsValid() == false)
+	{
+		UE_LOGF(LogControlRig, Error, "CreateAnimLayersFromSelectedTracks: Need open Sequencer");
+		return false;
+	}
+	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+	return UAnimLayers::CreateAnimLayersFromSelectedTracks(SequencerPtr.Get(), bAddToExistingLayers);
+}
+
 bool UControlRigSequencerEditorLibrary::ReorderAnimLayers(int32 OldIndex, int32 NewIndex)
 {
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
