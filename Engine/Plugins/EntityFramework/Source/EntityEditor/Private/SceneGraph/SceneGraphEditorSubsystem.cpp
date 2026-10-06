@@ -13,6 +13,7 @@
 #include "Entity.h"
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
+#include "IAssetTools.h"
 #include "Internationalization/Text.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorBridge.h"
@@ -43,10 +44,16 @@
 
 namespace UE::SceneGraphEditorSubsystem::Private
 {
+	// Returns the current editor world, or null if none is available.
+	static UWorld* FindEditorWorld()
+	{
+		return GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	}
+
 	// Returns the current editor world, or null (with a raised error) if none is available.
 	static UWorld* GetEditorWorld()
 	{
-		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		UWorld* World = FindEditorWorld();
 		if (!World)
 		{
 			UKismetSystemLibrary::RaiseScriptError(TEXT("No editor world is available."));
@@ -200,26 +207,6 @@ namespace UE::SceneGraphEditorSubsystem::Private
 		return Info;
 	}
 
-	// Validates a framework-resolved class for the create/attach paths: non-null and concrete. The
-	// TSubclassOf<> parameter already guarantees the base type, but the engine create/attach paths still
-	// check()-crash on a null or abstract class. The caller then down-casts the handle to the concrete
-	// TSubclassOf<verse::entity|component>.
-	static bool ValidateConcreteClass(const UClass* Class, const TCHAR* Kind)
-	{
-		if (!Class)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No %s class was provided."), Kind));
-			return false;
-		}
-		if (Class->HasAnyClassFlags(CLASS_Abstract))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("The %s class '%s' is abstract."), Kind, *Class->GetPathName()));
-			return false;
-		}
-		return true;
-	}
-
 	// The one definition of "a class the editor offers", mirroring the picker's own filter in
 	// VerseClassTypeRegistry. @hide_in_editor sets CLASS_Hidden / CLASS_HideDropDown; neither is in
 	// CLASS_Inherit, so a creator's prefab class never trips it. SKEL_<Asset>_C is one substring away from
@@ -230,38 +217,6 @@ namespace UE::SceneGraphEditorSubsystem::Private
 	{
 		return !Class->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown | CLASS_NewerVersionExists)
 			&& !GetBlueprintGraphBridge().IsClassABlueprintSkeleton(Class);
-	}
-
-	// Raising form for the create/attach paths, so the caller learns which reason applied. Past the first
-	// return the ladder only picks a message: superseded is tested before hidden because a dead Verse class
-	// carries the hidden flags too (the generator stamps CLASS_Hidden and CLASS_HideDropDown on alongside
-	// CLASS_NewerVersionExists), and reporting it as engine-internal would send the caller looking for
-	// a class that is merely out of date. The last arm is unconditional, so a term added to IsOfferedClass
-	// still refuses, just under this message.
-	static bool ValidateOfferedClass(const UClass* Class, const TCHAR* Kind)
-	{
-		if (IsOfferedClass(Class))
-		{
-			return true;
-		}
-		if (Class->HasAnyClassFlags(CLASS_NewerVersionExists))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' has been superseded by a newer compiled version; re-list the classes to get the "
-					"current one."), *Class->GetPathName()));
-			return false;
-		}
-		if (Class->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is an engine-internal %s class that the editor does not offer; pick one the "
-					"matching List tool reports."), *Class->GetPathName(), Kind));
-			return false;
-		}
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("'%s' is a Blueprint skeleton %s class, not the compiled one; pick one the matching "
-				"List tool reports."), *Class->GetPathName(), Kind));
-		return false;
 	}
 
 	// Asks the global Class Viewer filter the editor's class pickers consult. A host that restricts which
@@ -278,16 +233,73 @@ namespace UE::SceneGraphEditorSubsystem::Private
 			GlobalFilter->IsClassAllowed(FClassViewerInitializationOptions(), Class, ClassViewerModule->CreateFilterFuncs());
 	}
 
-	// Raising form of IsClassAllowed.
-	static bool ValidateAllowedClass(const UClass* Class, const TCHAR* Kind)
+	// How strictly a class argument is checked.
+	enum class EClassUse : uint8
 	{
-		if (IsClassAllowed(Class))
+		// For an object that already exists: any concrete class of the right kind.
+		Existing,
+		// For a new object: the class must also be one the editor offers and the host allows.
+		New,
+	};
+
+	// Returns the class as the Verse type it must be, or null (raised). ExtraOfferedClass is a hidden class accepted anyway.
+	// TSubclassOf<> only guarantees the reflectable base, and the engine create/attach paths check()-crash on a null or abstract class.
+	template <typename VerseType>
+	static TSubclassOf<VerseType> ResolveClass(UClass* Class, const TCHAR* Kind, EClassUse Use, const UClass* ExtraOfferedClass = nullptr)
+	{
+		if (!Class)
 		{
-			return true;
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No %s class was provided."), Kind));
+			return nullptr;
 		}
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("The %s class '%s' is not allowed to be used here."), Kind, *Class->GetPathName()));
-		return false;
+		const TSubclassOf<VerseType> VerseClass = Class;
+		if (!VerseClass)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("The class '%s' is not a Verse Scene Graph %s class."), *Class->GetPathName(), Kind));
+			return nullptr;
+		}
+		if (Class->HasAnyClassFlags(CLASS_Abstract))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The %s class '%s' is abstract."), Kind, *Class->GetPathName()));
+			return nullptr;
+		}
+		if (Use == EClassUse::Existing)
+		{
+			return VerseClass;
+		}
+
+		// Superseded goes first because the generator also stamps the hidden flags on a dead Verse class, which is merely out of date.
+		// The last arm is unconditional, so a term added to IsOfferedClass still refuses.
+		if (!IsOfferedClass(Class) && Class != ExtraOfferedClass)
+		{
+			if (Class->HasAnyClassFlags(CLASS_NewerVersionExists))
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("'%s' has been superseded by a newer compiled version; re-list the classes to get the current one."), 
+					*Class->GetPathName()));
+			}
+			else if (Class->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown))
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("'%s' is an engine-internal %s class that the editor does not offer; pick one the matching List tool reports."),
+						*Class->GetPathName(), Kind));
+			}
+			else
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("'%s' is a Blueprint skeleton %s class, not the compiled one; pick one the matching List tool reports."),
+						*Class->GetPathName(), Kind));
+			}
+			return nullptr;
+		}
+		if (!IsClassAllowed(Class))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("The %s class '%s' is not allowed to be used here."), Kind, *Class->GetPathName()));
+			return nullptr;
+		}
+		return VerseClass;
 	}
 
 	// Enumerates the concrete subclasses of BaseClass for the class-discovery tools, mirroring the
@@ -341,15 +353,15 @@ namespace UE::SceneGraphEditorSubsystem::Private
 			// Record before filtering: the registry pass sees no class flags, so a rejection would reappear there.
 			const FString ClassPath = Class->GetPathName();
 			InMemoryPaths.Add(ClassPath);
-			if (Class->HasAnyClassFlags(CLASS_Abstract) || !IsOfferedClass(Class))
+			if (Class->HasAnyClassFlags(CLASS_Abstract) || !IsOfferedClass(Class) || !IsClassAllowed(Class))
 			{
 				continue;
 			}
 			Emit(ClassPath);
 		}
 
-		// On-disk / unloaded subclasses. An unloaded entry carries no class flags, so the filter
-		// above can't apply; a stray abstract class is rejected by ValidateConcreteClass at create time.
+		// On-disk / unloaded subclasses, unfiltered: an unloaded entry has no class flags and no class for the host's filter.
+		// ResolveClass refuses a stray one at create time.
 		TSet<FTopLevelAssetPath> DerivedClassNames;
 		IAssetRegistry::GetChecked().GetDerivedClassNames({ BaseClass->GetClassPathName() }, {}, DerivedClassNames);
 		for (const FTopLevelAssetPath& DerivedClassName : DerivedClassNames)
@@ -470,75 +482,38 @@ namespace UE::SceneGraphEditorSubsystem::Private
 		return Out;
 	}
 
-	// Validates the class a new prefab derives from and returns it as a Verse entity class. Null on
-	// rejection (raised); a null ParentClass means "the plain entity base" and yields verse::entity.
+	// Returns the class a new prefab derives from, or null (raised). An omitted class means the plain entity base.
+	// The hidden flags are not in CLASS_Inherit, so a prefab of any other hidden base would itself be placeable.
+	// simulation_entity is hidden but accepted, as the editor's Simulation Prefab factory derives from it.
 	static TSubclassOf<verse::entity> ResolvePrefabParentClass(TSubclassOf<UBaseEntity> ParentClass)
 	{
 		if (!ParentClass)
 		{
 			return verse::entity::StaticClass();
 		}
-		const TSubclassOf<verse::entity> VerseClass = ParentClass.Get();
-		if (!VerseClass)
+		return ResolveClass<verse::entity>(ParentClass.Get(), TEXT("entity"), EClassUse::New, verse::simulation_entity::StaticClass());
+	}
+
+	// True when the mount point (without slashes) can hold assets, which read-only ones such as /Temp cannot.
+	static bool IsWritableContentRoot(const FName MountRoot)
+	{
+		if (MountRoot.IsNone())
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("The class '%s' is not a Verse Scene Graph entity class."), *ParentClass->GetPathName()));
-			return nullptr;
+			return false;
 		}
-		// The base is baked into the asset, so an outdated class is refused outright rather than
-		// waived: the prefab would outlive the class it derives from.
-		if (ParentClass->HasAnyClassFlags(CLASS_NewerVersionExists))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("The entity class '%s' has been superseded by a newer compiled version; re-list the "
-					"classes and pass the current one."), *ParentClass->GetPathName()));
-			return nullptr;
-		}
-		if (ParentClass->HasAnyClassFlags(CLASS_Abstract))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("The entity class '%s' is abstract."), *ParentClass->GetPathName()));
-			return nullptr;
-		}
-		// The hidden flags are not in CLASS_Inherit, so a prefab derived from a hidden base would itself be
-		// placeable. simulation_entity is the exception: the editor's Simulation Prefab factory uses it.
-		if (ParentClass->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown)
-			&& ParentClass.Get() != verse::simulation_entity::StaticClass())
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("The entity class '%s' is an engine-internal entity class that the editor does not offer "
-					"as a prefab base; omit the parent class for a plain prefab, pass simulation_entity for a "
-					"simulation prefab, or pass another prefab's class."), *ParentClass->GetPathName()));
-			return nullptr;
-		}
-		// A skeleton class is the transient stand-in the compiler produces and replaces on the next
-		// compile, so a prefab deriving from it would lose its base.
-		if (GetBlueprintGraphBridge().IsClassABlueprintSkeleton(ParentClass.Get()))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("The entity class '%s' is a transient Blueprint skeleton class; pass the class the "
-					"editor offers instead."), *ParentClass->GetPathName()));
-			return nullptr;
-		}
-		if (!ValidateAllowedClass(ParentClass, TEXT("entity")))
-		{
-			return nullptr;
-		}
-		return VerseClass;
+		TArray<FString> WritableRoots;
+		FPackageName::QueryRootContentPaths(WritableRoots, /*bIncludeReadOnlyRoots=*/ false, /*bWithoutLeadingSlashes=*/ true, /*bWithoutTrailingSlashes=*/ true);
+		return WritableRoots.Contains(MountRoot.ToString());
 	}
 
 	// Returns the open level's mount without slashes, as UEFN mounts the project under its own id rather than /Game.
 	// A mount that cannot hold assets, such as /Temp for an unsaved level, falls back to Game.
 	static FString GetProjectContentRoot()
 	{
-		const UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-		if (World)
+		if (const UWorld* World = FindEditorWorld())
 		{
 			const FName MountRoot = FPackageName::GetPackageMountPoint(World->GetPackage()->GetName());
-			TArray<FString> WritableRoots;
-			FPackageName::QueryRootContentPaths(WritableRoots, /*bIncludeReadOnlyRoots=*/ false,
-				/*bWithoutLeadingSlashes=*/ true, /*bWithoutTrailingSlashes=*/ true);
-			if (!MountRoot.IsNone() && WritableRoots.Contains(MountRoot.ToString()))
+			if (IsWritableContentRoot(MountRoot))
 			{
 				return MountRoot.ToString();
 			}
@@ -582,11 +557,28 @@ namespace UE::SceneGraphEditorSubsystem::Private
 		}
 
 		const FString PackageName = FString::Printf(TEXT("%s/%s"), *Folder, *AssetName);
+		// Checks the root itself, since IsValidLongPackageName's reason for a bad root lists every mounted root.
+		if (!IsWritableContentRoot(FPackageName::GetPackageMountPoint(PackageName)))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("'%s' is not a valid asset path: it is not under a content root that can hold assets. "
+					"Pass a folder relative to '/%s', or one under another writable root."),
+				*PackageName, *GetProjectContentRoot()));
+			return FString();
+		}
 		FText Reason;
 		if (!FPackageName::IsValidLongPackageName(PackageName, /*bIncludeReadOnlyRoots=*/ false, &Reason))
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 				TEXT("'%s' is not a valid asset path: %s"), *PackageName, *Reason.ToString()));
+			return FString();
+		}
+		// Refuses folders the host keeps read-only below the mounted roots, as UEFN does for all but the open project's own.
+		if (!IAssetTools::Get().AllPassWritableFolderFilter({ Folder }))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("'%s' is not writable in this project; pass a folder relative to '/%s'."),
+				*Folder, *GetProjectContentRoot()));
 			return FString();
 		}
 
@@ -721,19 +713,8 @@ FEntityInfo USceneGraphEditorSubsystem::CreateEntity(
 
 	FEntityInfo Out;
 
-	if (!ValidateConcreteClass(EntityClass, TEXT("entity")))
-	{
-		return Out;
-	}
-	const TSubclassOf<verse::entity> VerseEntityClass = EntityClass.Get();
+	const TSubclassOf<verse::entity> VerseEntityClass = ResolveClass<verse::entity>(EntityClass.Get(), TEXT("entity"), EClassUse::New);
 	if (!VerseEntityClass)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("The class '%s' is not a Verse Scene Graph entity class."), *EntityClass->GetPathName()));
-		return Out;
-	}
-
-	if (!ValidateOfferedClass(VerseEntityClass, TEXT("entity")) || !ValidateAllowedClass(VerseEntityClass, TEXT("entity")))
 	{
 		return Out;
 	}
@@ -780,10 +761,9 @@ FEntityInfo USceneGraphEditorSubsystem::CreateEntity(
 
 	// One undoable action: the engine create path Modify()s / notifies but opens no transaction itself.
 	FScopedTransaction Transaction(LOCTEXT("CreateEntity", "Create Entity"));
-	// A prefab template belongs to no level, and the level-based create path resolves the parent's level
-	// unconditionally. Build the child directly under the template parent instead. Name is a prefix here
-	// (the engine uniquifies it), and the transform is applied globally as the level path applies it,
-	// which inside a template means relative to the prefab root: that is where the parent chain ends.
+	// A prefab template belongs to no level, and the level-based create path resolves the parent's level unconditionally.
+	// Build the child directly under the template parent instead. Name is a prefix here (the engine uniquifies it).
+	// The transform is applied globally, which inside a template means relative to the prefab root.
 	if (Parent && IsVersePrefabTemplate(Parent))
 	{
 		const TNotNull<verse::entity*> NewTemplateEntity = UE::SceneGraphAPI::CreateEntity(
@@ -795,7 +775,11 @@ FEntityInfo USceneGraphEditorSubsystem::CreateEntity(
 	UE::SceneGraphUtil::FCreateEntityParams Params = Parent
 		? UE::SceneGraphUtil::FCreateEntityParams(TNotNull<verse::entity*>(Parent), VerseEntityClass)
 		: UE::SceneGraphUtil::FCreateEntityParams(Level, VerseEntityClass);
-	Params.SetInitialTransform(Transform).SetEntityName(FName(*Name));
+	// The engine applies the initial transform relative to the parent, so convert it as SetGlobalFTransform does.
+	const FTransform InitialTransform = Parent
+		? Transform.GetRelativeTransform(UE::SceneGraphAPI::GetGlobalFTransform(TNotNull<const verse::entity*>(Parent)))
+		: Transform;
+	Params.SetInitialTransform(InitialTransform).SetEntityName(FName(*Name));
 
 	// SceneGraphUtil::CreateEntity returns a guaranteed-non-null handle; carry the TNotNull through.
 	const TNotNull<verse::entity*> NewEntity = UE::SceneGraphUtil::CreateEntity(Params);
@@ -813,18 +797,8 @@ FEntityComponentInfo USceneGraphEditorSubsystem::AddComponent(UBaseEntity* Entit
 	{
 		return Out;
 	}
-	if (!ValidateConcreteClass(ComponentClass, TEXT("component")))
-	{
-		return Out;
-	}
-	const TSubclassOf<verse::component> VerseComponentClass = ComponentClass.Get();
+	const TSubclassOf<verse::component> VerseComponentClass = ResolveClass<verse::component>(ComponentClass.Get(), TEXT("component"), EClassUse::New);
 	if (!VerseComponentClass)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("The class '%s' is not a Verse Scene Graph component class."), *ComponentClass->GetPathName()));
-		return Out;
-	}
-	if (!ValidateOfferedClass(VerseComponentClass, TEXT("component")) || !ValidateAllowedClass(VerseComponentClass, TEXT("component")))
 	{
 		return Out;
 	}
@@ -943,15 +917,9 @@ void USceneGraphEditorSubsystem::RemoveComponent(UBaseEntity* Entity, TSubclassO
 	{
 		return;
 	}
-	if (!ValidateConcreteClass(ComponentClass, TEXT("component")))
-	{
-		return;
-	}
-	const TSubclassOf<verse::component> VerseComponentClass = ComponentClass.Get();
+	const TSubclassOf<verse::component> VerseComponentClass = ResolveClass<verse::component>(ComponentClass.Get(), TEXT("component"), EClassUse::Existing);
 	if (!VerseComponentClass)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("The class '%s' is not a Verse Scene Graph component class."), *ComponentClass->GetPathName()));
 		return;
 	}
 

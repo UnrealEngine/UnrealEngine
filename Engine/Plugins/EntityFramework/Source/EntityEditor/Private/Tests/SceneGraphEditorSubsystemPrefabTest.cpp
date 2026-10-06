@@ -3,10 +3,12 @@
 #include "Containers/UnrealString.h"
 #include "Entity.h"  // verse::entity::StaticClass(), for the CDO cases
 #include "EntityPrefab.h"
+#include "IAssetTools.h"
 #include "LevelEntity.h"      // verse::level_entity: @hide_in_editor, the engine-internal base case
 #include "Math/Transform.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "Misc/NamePermissionList.h"
 #include "Misc/ScopeExit.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
 #include "SimulationEntity.h" // verse::simulation_entity: hidden, yet an offered prefab base
@@ -286,7 +288,29 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			{
 				Subsystem->CreatePrefab(TEXT("/NoSuchMountRoot_ZZZ/Prefabs"), AssetName);
 			});
+			// The engine's own reason lists every mounted root, which runs past 100K characters in a large project.
+			TestFalse(TEXT("The error does not list every mounted root"), RaisedErrors->GetErrors().Contains(TEXT("/Engine/")));
 			ExpectExceptionContains(TEXT("is not a valid asset path"));
+		});
+
+		It(TEXT("Raises on a folder the host does not allow writing to"), [this]()
+		{
+			// UEFN narrows the writable folders to the open project's own, but a plain editor narrows none, so the spec locks one.
+			const FName PermissionOwner("SceneGraphEditorSubsystemSpec");
+			const FString LockedFolder = FString::Printf(
+				TEXT("/Game/%s/Locked"), *UE::SceneGraphEditorSubsystem::Tests::PrefabScratchFolder);
+			IAssetTools::Get().GetWritableFolderPermissionList()->AddDenyListItem(PermissionOwner, LockedFolder);
+			ON_SCOPE_EXIT
+			{
+				IAssetTools::Get().GetWritableFolderPermissionList()->UnregisterOwner(PermissionOwner);
+			};
+
+			const FString AssetName = UniqueAssetName();
+			RaisedErrors->CaptureErrorsIn([this, &LockedFolder, &AssetName]()
+			{
+				Subsystem->CreatePrefab(LockedFolder, AssetName);
+			});
+			ExpectExceptionContains(TEXT("is not writable in this project"));
 		});
 
 		It(TEXT("Raises on a folder under a read-only content root"), [this]()

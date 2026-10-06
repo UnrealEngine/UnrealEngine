@@ -8,6 +8,7 @@
 #include "Entity.h"  // verse::entity::StaticClass() for the lifecycle round-trip
 #include "EntityPrefab.h"  // UEntityPrefab, for the prefab-template fixture
 #include "LevelEntity.h"  // verse::level_entity + ALevelEntity for the root-entity specs
+#include "Math/Rotator.h"
 #include "Math/Transform.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
@@ -278,6 +279,40 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 					verse::level_entity::StaticClass(), FTransform::Identity, FString());
 			});
 			ExpectExceptionContains(TEXT("engine-internal entity class"));
+		});
+
+		It(TEXT("Places an entity created under a parent at the given world transform"), [this]()
+		{
+			UBaseEntity* Parent = CreateScratchEntity();
+			// Deleting the parent also deletes the child.
+			ON_SCOPE_EXIT
+			{
+				DeleteScratchEntity(Parent);
+			};
+			ExpectNoException();
+			if (!Parent)
+			{
+				return;
+			}
+
+			// Rotated and scaled, so a transform applied relative to the parent lands somewhere else.
+			const FTransform ParentTransform(FRotator(0.f, 90.f, 0.f), FVector(1000.f, 2000.f, 300.f), FVector(2.f));
+			const FTransform ChildWorldTransform(FVector(1000.f, 2000.f, 600.f));
+			FTransform ChildTransformAfter;
+			RaisedErrors->CaptureErrorsIn([this, Parent, &ParentTransform, &ChildWorldTransform, &ChildTransformAfter]()
+			{
+				Subsystem->SetEntityTransform(Parent, ParentTransform);
+				const FEntityInfo Child = Subsystem->CreateEntity(
+					verse::entity::StaticClass(), ChildWorldTransform, TEXT("ToolsetPropTestChild"), Parent);
+				ChildTransformAfter = Subsystem->GetEntityTransform(Child.Entity);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("The world location is the one asked for"),
+				ChildTransformAfter.GetLocation().Equals(ChildWorldTransform.GetLocation()));
+			TestTrue(TEXT("The world rotation is the one asked for"),
+				ChildTransformAfter.GetRotation().Equals(ChildWorldTransform.GetRotation()));
+			TestTrue(TEXT("The world scale is the one asked for"),
+				ChildTransformAfter.GetScale3D().Equals(ChildWorldTransform.GetScale3D()));
 		});
 	});
 

@@ -98,16 +98,19 @@ namespace UE::Toolset
 		UClass* Class = ResolveProviderClass();
 		if (!bRegistered || !Class)
 		{
+			UE_LOGF(LogToolsetCore, Verbose, "Not unregistering '%ls': Registered=%d, ClassResolved=%d.", *ProviderClassPath.ToString(), bRegistered ? 1 : 0, Class ? 1 : 0);
 			return;
 		}
 
 		IModularFeatures& Features = IModularFeatures::Get();
-		if (Features.IsModularFeatureAvailable(IToolsetRegistrar::ModularFeatureName))
+		const bool bRegistrarAvailable = Features.IsModularFeatureAvailable(IToolsetRegistrar::ModularFeatureName);
+		if (bRegistrarAvailable)
 		{
 			Features.GetModularFeature<IToolsetRegistrar>(IToolsetRegistrar::ModularFeatureName)
 				.UnregisterToolsetClass(Class);
 		}
 		bRegistered = false;
+		UE_LOGF(LogToolsetCore, Verbose, "Unregistered '%ls' from the toolset registrar: RegistrarAvailable=%d.", *Class->GetPathName(), bRegistrarAvailable ? 1 : 0);
 	}
 
 	void FToolsetRegistration::OnFeatureRegistered(const FName& Type, IModularFeature* Feature)
@@ -124,6 +127,7 @@ namespace UE::Toolset
 		{
 			// The registrar is being torn down, so there is nothing to call Unregister on.
 			// Drop the claim so a later registrar picks this provider up again.
+			UE_LOGF(LogToolsetCore, Verbose, "Toolset registrar went away; dropping the claim on '%ls': WasRegistered=%d.", *ProviderClassPath.ToString(), bRegistered ? 1 : 0);
 			bRegistered = false;
 		}
 	}

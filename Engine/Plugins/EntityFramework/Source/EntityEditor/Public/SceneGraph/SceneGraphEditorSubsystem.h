@@ -15,18 +15,13 @@
 class UEntityPrefab;
 
 /**
- * Inspects, navigates, and edits the Verse Scene Graph (verse::entity / verse::component
- * hierarchies) in the current editor level: listing entities and their components and the
- * classes available to instantiate, creating, deleting, reparenting and renaming entities,
- * attaching and removing components, and getting/setting an entity's world transform.
- * Read and write component property values with EditorToolset.ObjectToolset on the handles these tools return.
+ * Editor subsystem that inspects and edits the Verse Scene Graph, both placed in the editor world and inside prefab assets.
  *
- * The same tools also edit the contents of a Verse prefab asset, whose entities form a template
- * hierarchy rather than a placed one; transforms there are relative to the prefab's root, and
- * edits reach already-placed instances only once the prefab is recompiled.
+ * Given entities from a prefab asset's contents, the entity tools edit the prefab rather than a placed hierarchy.
+ * Those edits reach placed instances only once ApplyPrefabEdits recompiles the prefab.
  *
- * It also creates and inspects Verse prefab assets, the reusable entity hierarchies that placed
- * prefab instances are made from, and resolves an entity back to the prefab it comes from.
+ * To show a mesh, attach the component class Verse generates for that mesh asset, not the bare mesh_component, which has no mesh.
+ * That class is named after the asset (e.g. SM_Chair), so ListComponentClasses finds it by the asset's name.
  */
 UCLASS(MinimalAPI)
 class USceneGraphEditorSubsystem : public UEditorSubsystem, public IToolsetProvider
