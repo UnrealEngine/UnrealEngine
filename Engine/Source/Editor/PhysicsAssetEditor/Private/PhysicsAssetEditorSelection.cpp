@@ -514,14 +514,14 @@ UPhysicsAssetEditorSelection::UniqueRange UPhysicsAssetEditorSelection::UniqueSe
 bool UPhysicsAssetEditorSelection::ModifySelected(const TArray<FPhysicsAssetEditorSelectedElement>& InSelectedElements, const bool bSelected)
 {
 	const FText TransactionFormat = (bSelected) ? LOCTEXT("AddToTheCurrentSelection", "Add {0} to the current selection") : LOCTEXT("RemoveFromTheCurrentSelection", "Remove {0} from the current selection");
-	const FScopedTransaction Transaction(FText::Format(TransactionFormat, FText::FromString(BuildSelectionDescriptionText(InSelectedElements))));
+	const FScopedTransaction Transaction(FText::Format(TransactionFormat, FText::FromString(BuildSelectionDescriptionText(InSelectedElements))), !GIsTransacting);
 	Modify();
 	return ModifySelection(SelectedElementCollection, InSelectedElements, bSelected);
 }
 
 bool UPhysicsAssetEditorSelection::SetSelected(const TArray<FPhysicsAssetEditorSelectedElement>& InSelectedElements)
 {
-	const FScopedTransaction Transaction(FText::Format(LOCTEXT("Set selection", "Set selection to {0}"), FText::FromString(BuildSelectionDescriptionText(InSelectedElements))));
+	const FScopedTransaction Transaction(FText::Format(LOCTEXT("Set selection", "Set selection to {0}"), FText::FromString(BuildSelectionDescriptionText(InSelectedElements))), !GIsTransacting);
 	Modify();
 	ClearSelectionInternal();
 	return ModifySelection(SelectedElementCollection, InSelectedElements, true);
@@ -544,7 +544,7 @@ void UPhysicsAssetEditorSelection::ClearSelection()
 {
 	if (!SelectedElementCollection.IsEmpty())
 	{
-		const FScopedTransaction Transaction(FText::Format(LOCTEXT("ClearSelection", "Clear Selection ({0})"), FText::FromString(BuildSelectionDescriptionText(SelectedElementCollection))));
+		const FScopedTransaction Transaction(FText::Format(LOCTEXT("ClearSelection", "Clear Selection ({0})"), FText::FromString(BuildSelectionDescriptionText(SelectedElementCollection))), !GIsTransacting);
 		Modify();
 		ClearSelectionInternal();
 	}
@@ -588,7 +588,7 @@ void UPhysicsAssetEditorSelection::ClearSelectionInternal(const uint32 InElement
 
 	if (!ElementsToRemove.IsEmpty())
 	{
-		const FScopedTransaction Transaction(FText::Format(LOCTEXT("ClearSelection", "Clear Selection ({0})"), FText::FromString(BuildSelectionDescriptionText(ElementsToRemove))), bShouldCreateTransaction);
+		const FScopedTransaction Transaction(FText::Format(LOCTEXT("ClearSelection", "Clear Selection ({0})"), FText::FromString(BuildSelectionDescriptionText(ElementsToRemove))), bShouldCreateTransaction && !GIsTransacting);
 		Modify();
 
 		TArray<FPhysicsAssetEditorSelectedElement> ElementsToRemoveArray;
