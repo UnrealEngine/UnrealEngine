@@ -1554,10 +1554,19 @@ void FCEFWebBrowserWindow::OnRenderProcessTerminated(CefRequestHandler::Terminat
 {
 	if (bRecoverFromRenderProcessCrash)
 	{
+		// The flag only clears on an error-free load, so this means no such load has happened
+		// since the last recovery reload - not necessarily that one never completed.
+		UE_LOGF(
+			LogWebBrowser, Error,
+			"Render process terminated again with no successful load since the last recovery reload; reporting a document error instead of reloading.");
 		NotifyDocumentError((int)ERR_FAILED);
 		return;
 	}
 
+	// This recovery is otherwise indistinguishable from an ordinary navigation.
+	UE_LOGF(
+		LogWebBrowser, Warning,
+		"Reloading to recover from render process termination.");
 	bRecoverFromRenderProcessCrash = true;
 	Reload();
 }

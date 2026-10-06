@@ -529,8 +529,89 @@ void FCEFBrowserHandler::OnResourceRedirect(CefRefPtr<CefBrowser> browser, CefRe
 }
 
 
+namespace
+{
+	const TCHAR* GetRenderProcessTerminationStatusName(CefRequestHandler::TerminationStatus Status)
+	{
+		switch (Status)
+		{
+		case TS_ABNORMAL_TERMINATION: return TEXT("AbnormalTermination");
+		case TS_PROCESS_WAS_KILLED:   return TEXT("ProcessWasKilled");
+		case TS_PROCESS_CRASHED:      return TEXT("ProcessCrashed");
+		case TS_PROCESS_OOM:          return TEXT("ProcessOutOfMemory");
+		case TS_LAUNCH_FAILED:        return TEXT("LaunchFailed");
+		case TS_INTEGRITY_FAILURE:    return TEXT("IntegrityFailure");
+		// Defaulted because this module builds against several CEF versions, and newer ones
+		// add enumerators that would otherwise break the build.
+		default:                      return TEXT("Unknown");
+		}
+	}
+
+	// Keeps the scheme, host, port and path, dropping the userinfo, query and fragment,
+	// because this log is attached to bug reports. Scanned here rather than through
+	// FPlatformHttp, whose GetUrlPath reads a "user:password@" as a port and a path.
+	FString GetLoggableUrl(const FString& Url)
+	{
+		const int32 SchemeEnd = Url.Find(TEXT("://"));
+		const int32 AuthorityStart = (SchemeEnd == INDEX_NONE) ? 0 : SchemeEnd + 3;
+
+		int32 AuthorityEnd = Url.Len();
+		for (int32 Index = AuthorityStart; Index < Url.Len(); ++Index)
+		{
+			const TCHAR Character = Url[Index];
+			if (Character == TEXT('/') || Character == TEXT('?') || Character == TEXT('#'))
+			{
+				AuthorityEnd = Index;
+				break;
+			}
+		}
+
+		// The last '@' ends the userinfo, so a credential containing one is still removed.
+		FString Authority = Url.Mid(AuthorityStart, AuthorityEnd - AuthorityStart);
+		int32 UserInfoEnd = INDEX_NONE;
+		if (Authority.FindLastChar(TEXT('@'), UserInfoEnd))
+		{
+			Authority.RightChopInline(UserInfoEnd + 1);
+		}
+
+		int32 PathEnd = Url.Len();
+		for (int32 Index = AuthorityEnd; Index < Url.Len(); ++Index)
+		{
+			const TCHAR Character = Url[Index];
+			if (Character == TEXT('?') || Character == TEXT('#'))
+			{
+				PathEnd = Index;
+				break;
+			}
+		}
+
+		return Url.Left(AuthorityStart) + MoveTemp(Authority) + Url.Mid(AuthorityEnd, PathEnd - AuthorityEnd);
+	}
+}
+
 void FCEFBrowserHandler::OnRenderProcessTerminated(CefRefPtr<CefBrowser> Browser, TerminationStatus Status, int error_code, const CefString& error_string)
 {
+	// The termination reason is not recorded anywhere else the engine log will show it.
+	FString Url;
+	if (Browser)
+	{
+		if (const CefRefPtr<CefFrame> MainFrame = Browser->GetMainFrame())
+		{
+			const FString FullUrl = WCHAR_TO_TCHAR(MainFrame->GetURL().ToWString().c_str());
+			if (!FullUrl.IsEmpty())
+			{
+				Url = GetLoggableUrl(FullUrl);
+			}
+		}
+	}
+	// A status this build does not recognise must still be identifiable.
+	const FString ErrorString = WCHAR_TO_TCHAR(error_string.ToWString().c_str());
+	UE_LOGF(
+		LogWebBrowser, Warning,
+		"Render process terminated: status=%ls(%d) error_code=%d error=\"%ls\" url=\"%ls\"",
+		GetRenderProcessTerminationStatusName(Status), static_cast<int32>(Status), error_code,
+		*ErrorString, *Url);
+
 	TSharedPtr<FCEFWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
 	if (BrowserWindow.IsValid())
 	{
