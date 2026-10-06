@@ -38,7 +38,6 @@ public:
 
 	static UE_API EPathTestPolicy CalculatePolicyForPath(const FString& InPath);
 
-private:
 	enum class EPathType : uint8
 	{
 		Include,
@@ -54,6 +53,16 @@ private:
 		EPathTestPolicy PathTestPolicy;
 	};
 
+	/**
+	 * Get the path filters in the order TestPath tests them, where the first matching filter decides the result.
+	 * Note: filters using EPathTestPolicy::StartsWith have had their trailing * wildcard removed.
+	 */
+	[[nodiscard]] const TArray<FFuzzyPath>& GetSortedPathFilters() const
+	{
+		return FuzzyPaths;
+	}
+
+private:
 	TArray<FFuzzyPath> FuzzyPaths;
 };
 

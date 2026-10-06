@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/SparseArray.h"
 #include "Containers/UnrealString.h"
@@ -13,10 +14,12 @@
 #include "DetailWidgetRow.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GatherTextPathMatcher.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "HAL/PlatformCrt.h"
 #include "IDesktopPlatform.h"
 #include "IDetailChildrenBuilder.h"
+#include "IPropertyUtilities.h"
 #include "Input/Reply.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
@@ -26,12 +29,16 @@
 #include "LocalizationTargetTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
+#include "Misc/MessageDialog.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "PropertyHandle.h"
+#include "ScopedTransaction.h"
 #include "SlotBase.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
+#include "Styling/SlateTypes.h"
+#include "Styling/StyleColors.h"
 #include "Templates/Casts.h"
 #include "Templates/TypeHash.h"
 #include "Types/SlateEnums.h"
@@ -441,6 +448,344 @@ void FGatherTextExcludePathStructCustomization::CustomizeStructHeader( TSharedRe
 		];
 }
 
+namespace
+{
+	template <typename ElementType>
+	bool AreAllElementsValid(const TArray<ElementType>& Elements, const bool bIsEngineTarget)
+	{
+		return !Elements.ContainsByPredicate([bIsEngineTarget](const ElementType& Element) -> bool
+		{
+			FText ElementError;
+			return !Element.Validate(bIsEngineTarget, ElementError);
+		});
+	}
+
+	/**
+	 * Mirrors the checks each gather step makes on its ordered filters, which abort the gather when they fail.
+	 * Note: targets carry both the legacy include and exclude lists and the ordered filters so either matcher can be switched to, so a configuration is only valid when both forms are.
+	 */
+	bool ValidatePathFilters(const TArray<FGatherTextPathFilter>& PathFilters, const bool bIsEngineTarget, FText& OutError)
+	{
+		const bool bHasInclude = PathFilters.ContainsByPredicate([](const FGatherTextPathFilter& PathFilter) -> bool
+		{
+			return PathFilter.FilterType == EGatherTextPathFilterType::Include;
+		});
+		if (!bHasInclude)
+		{
+			OutError = LOCTEXT("PathFiltersNoIncludeError", "Must have at least one include path filter, or nothing will be gathered.");
+			return false;
+		}
+
+		if (!AreAllElementsValid(PathFilters, bIsEngineTarget))
+		{
+			OutError = LOCTEXT("PathFiltersInvalidEntryError", "Path filters contain an invalid entry.");
+			return false;
+		}
+
+		return true;
+	}
+
+	void AddLegacyPathFilter(TArray<FGatherTextPathFilter>& OutPathFilters, const EGatherTextPathFilterType FilterType, const ELocalizationGatherPathRoot PathRoot, FString Pattern)
+	{
+		if (!Pattern.IsEmpty())
+		{
+			FGatherTextPathFilter& PathFilter = OutPathFilters.AddDefaulted_GetRef();
+			PathFilter.FilterType = FilterType;
+			PathFilter.PathRoot = PathRoot;
+			PathFilter.Pattern = MoveTemp(Pattern);
+		}
+	}
+
+	template <typename ConfigurationType>
+	TArray<FGatherTextPathFilter> GetLegacyPathFilters(const ConfigurationType& Configuration)
+	{
+		TArray<FGatherTextPathFilter> PathFilters;
+		for (const FGatherTextIncludePath& IncludePath : Configuration.IncludePathWildcards)
+		{
+			AddLegacyPathFilter(PathFilters, EGatherTextPathFilterType::Include, IncludePath.PathRoot, IncludePath.Pattern);
+		}
+		for (const FGatherTextExcludePath& ExcludePath : Configuration.ExcludePathWildcards)
+		{
+			AddLegacyPathFilter(PathFilters, EGatherTextPathFilterType::Exclude, ExcludePath.PathRoot, ExcludePath.Pattern);
+		}
+		return PathFilters;
+	}
+
+	TArray<FGatherTextPathFilter> GetLegacyPathFilters(const FGatherTextFromTextFilesConfiguration& Configuration)
+	{
+		TArray<FGatherTextPathFilter> PathFilters;
+		for (const FGatherTextSearchDirectory& SearchDirectory : Configuration.SearchDirectories)
+		{
+			// Search directories act as include filters covering everything beneath them, matching UGatherTextFromSourceCommandlet::NormalizeIncludePathFilter.
+			FString Pattern = SearchDirectory.Path;
+			if (!Pattern.IsEmpty())
+			{
+				const TCHAR LastChar = Pattern[Pattern.Len() - 1];
+				if (LastChar != TEXT('*') && LastChar != TEXT('?'))
+				{
+					Pattern = FPaths::Combine(Pattern, TEXT("*"));
+				}
+			}
+			AddLegacyPathFilter(PathFilters, EGatherTextPathFilterType::Include, SearchDirectory.PathRoot, MoveTemp(Pattern));
+		}
+		for (const FGatherTextExcludePath& ExcludePath : Configuration.ExcludePathWildcards)
+		{
+			AddLegacyPathFilter(PathFilters, EGatherTextPathFilterType::Exclude, ExcludePath.PathRoot, ExcludePath.Pattern);
+		}
+		return PathFilters;
+	}
+
+	/**
+	 * Orders the legacy include and exclude filters so the ordered matcher resolves every path the way FFuzzyPathMatcher does.
+	 * The fuzzy matcher is built from the resolved paths the gather would see, and its sorted order is reversed because it lets the first match win, whereas the ordered matcher lets the last match win.
+	 */
+	TArray<FGatherTextPathFilter> MakeOrderedPathFilters(const TArray<FGatherTextPathFilter>& LegacyPathFilters, const bool bIsEngineTarget)
+	{
+		// The sorted filters carry the resolved path, so each is mapped back to the authored filter it was resolved from.
+		TArray<FString> IncludePaths;
+		TArray<FString> ExcludePaths;
+		TMap<FString, const FGatherTextPathFilter*> IncludePathFilters;
+		TMap<FString, const FGatherTextPathFilter*> ExcludePathFilters;
+		for (const FGatherTextPathFilter& LegacyPathFilter : LegacyPathFilters)
+		{
+			FString ResolvedPath = FPaths::ConvertRelativePathToFull(FLocalizationGatherPathRootUtil::GetResolvedPathRoot(LegacyPathFilter.PathRoot, bIsEngineTarget)) / FString() + LegacyPathFilter.Pattern;
+			FPaths::CollapseRelativeDirectories(ResolvedPath);
+
+			const bool bIsInclude = LegacyPathFilter.FilterType == EGatherTextPathFilterType::Include;
+			(bIsInclude ? IncludePathFilters : ExcludePathFilters).Add(FPaths::ConvertRelativePathToFull(ResolvedPath), &LegacyPathFilter);
+			(bIsInclude ? IncludePaths : ExcludePaths).Add(MoveTemp(ResolvedPath));
+		}
+
+		const FFuzzyPathMatcher FuzzyPathMatcher(IncludePaths, ExcludePaths);
+		const TArray<FFuzzyPathMatcher::FFuzzyPath>& SortedPathFilters = FuzzyPathMatcher.GetSortedPathFilters();
+
+		TArray<FGatherTextPathFilter> OrderedPathFilters;
+		OrderedPathFilters.Reserve(SortedPathFilters.Num());
+		for (int32 SortedIndex = SortedPathFilters.Num() - 1; SortedIndex >= 0; --SortedIndex)
+		{
+			const FFuzzyPathMatcher::FFuzzyPath& SortedPathFilter = SortedPathFilters[SortedIndex];
+
+			// Restore the wildcard the matcher removes from filters it tests with StartsWith, so the path matches the one it was resolved as.
+			FString ResolvedPath = SortedPathFilter.PathFilter;
+			if (SortedPathFilter.PathTestPolicy == FFuzzyPathMatcher::EPathTestPolicy::StartsWith)
+			{
+				ResolvedPath.AppendChar(TEXT('*'));
+			}
+
+			const TMap<FString, const FGatherTextPathFilter*>& PathFiltersByResolvedPath = SortedPathFilter.PathType == FFuzzyPathMatcher::EPathType::Exclude ? ExcludePathFilters : IncludePathFilters;
+			if (const FGatherTextPathFilter* const* LegacyPathFilter = PathFiltersByResolvedPath.Find(ResolvedPath))
+			{
+				OrderedPathFilters.Add(**LegacyPathFilter);
+			}
+		}
+		return OrderedPathFilters;
+	}
+
+	/** Adds a child of a gather step configuration, placing a button above the ordered path filters that rebuilds them from the legacy include and exclude lists. */
+	template <typename ConfigurationType>
+	void AddConfigurationChildProperty(IDetailChildrenBuilder& ChildBuilder, const TSharedRef<IPropertyHandle>& StructPropertyHandle, const TSharedRef<IPropertyHandle>& ChildPropertyHandle, IStructCustomizationUtils& StructCustomizationUtils)
+	{
+		const FProperty* const ChildProperty = ChildPropertyHandle->GetProperty();
+		if (!ChildProperty || ChildProperty->GetFName() != GET_MEMBER_NAME_CHECKED(ConfigurationType, PathFilters))
+		{
+			ChildBuilder.AddProperty(ChildPropertyHandle);
+			return;
+		}
+
+		const TSharedPtr<IPropertyUtilities> PropertyUtilities = StructCustomizationUtils.GetPropertyUtilities();
+		const auto& OnConvertClicked = [StructPropertyHandle, ChildPropertyHandle, PropertyUtilities]() -> FReply
+		{
+			if (!StructPropertyHandle->IsValidHandle() || !ChildPropertyHandle->IsValidHandle())
+			{
+				return FReply::Handled();
+			}
+
+			TArray<void*> RawData;
+			StructPropertyHandle->AccessRawData(RawData);
+			TArray<UObject*> OuterObjects;
+			StructPropertyHandle->GetOuterObjects(OuterObjects);
+
+			const bool bHasExistingPathFilters = RawData.ContainsByPredicate([](const void* Data) -> bool
+			{
+				return Data && !static_cast<const ConfigurationType*>(Data)->PathFilters.IsEmpty();
+			});
+			if (bHasExistingPathFilters && FMessageDialog::Open(EAppMsgType::YesNo, LOCTEXT("ConvertToOrderedPathFiltersConfirmation", "This will replace the existing ordered path filters. Continue?")) != EAppReturnType::Yes)
+			{
+				return FReply::Handled();
+			}
+
+			const FScopedTransaction Transaction(LOCTEXT("ConvertToOrderedPathFiltersTransaction", "Copy Include and Exclude Paths to Ordered Path Filters"));
+			ChildPropertyHandle->NotifyPreChange();
+			for (int32 DataIndex = 0; DataIndex < RawData.Num(); ++DataIndex)
+			{
+				if (ConfigurationType* const Configuration = static_cast<ConfigurationType*>(RawData[DataIndex]))
+				{
+					const ULocalizationTarget* const LocalizationTarget = OuterObjects.IsValidIndex(DataIndex) ? Cast<ULocalizationTarget>(OuterObjects[DataIndex]) : nullptr;
+					const bool bIsEngineTarget = LocalizationTarget && LocalizationTarget->IsMemberOfEngineTargetSet();
+					Configuration->PathFilters = MakeOrderedPathFilters(GetLegacyPathFilters(*Configuration), bIsEngineTarget);
+				}
+			}
+			ChildPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+			ChildPropertyHandle->NotifyFinishedChangingProperties();
+
+			// The array was rewritten in place, so its element rows must be rebuilt.
+			if (PropertyUtilities.IsValid())
+			{
+				PropertyUtilities->ForceRefresh();
+			}
+
+			return FReply::Handled();
+		};
+
+		ChildBuilder.AddCustomRow(LOCTEXT("ConvertToOrderedPathFiltersFilterString", "Copy Include and Exclude Paths to Ordered Path Filters"))
+			.ValueContent()
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("ConvertToOrderedPathFiltersButton", "Copy Include/Exclude to Ordered Paths"))
+				.ToolTipText(LOCTEXT("ConvertToOrderedPathFiltersToolTip", "Replace the ordered path filters with the include and exclude paths above, ordered so the last matching filter resolves each path the same way the legacy fuzzy path matcher does."))
+				.OnClicked_Lambda(OnConvertClicked)
+			];
+
+		ChildBuilder.AddProperty(ChildPropertyHandle);
+	}
+}
+
+void FGatherTextPathFilterStructCustomization::CustomizeStructHeader( TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IStructCustomizationUtils& StructCustomizationUtils )
+{
+	const TSharedPtr<IPropertyHandle> FilterTypePropertyHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGatherTextPathFilter, FilterType));
+	const TSharedPtr<IPropertyHandle> PathRootPropertyHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGatherTextPathFilter, PathRoot));
+	const TSharedPtr<IPropertyHandle> PatternPropertyHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGatherTextPathFilter, Pattern));
+
+	const auto& GetErrorText = [StructPropertyHandle]() -> FText
+	{
+		if (StructPropertyHandle->IsValidHandle())
+		{
+			TArray<const void*> RawData;
+			StructPropertyHandle->AccessRawData(RawData);
+			const FGatherTextPathFilter& Struct = *(reinterpret_cast<const FGatherTextPathFilter*>(RawData.Top()));
+
+			TArray<UObject*> OuterObjects;
+			StructPropertyHandle->GetOuterObjects(OuterObjects);
+			ULocalizationTarget* const LocalizationTarget = Cast<ULocalizationTarget>(OuterObjects.Top());
+			if (LocalizationTarget)
+			{
+				FText Error;
+				if (!Struct.Validate(LocalizationTarget->IsMemberOfEngineTargetSet(), Error))
+				{
+					return Error;
+				}
+			}
+		}
+
+		return FText::GetEmpty();
+	};
+
+	// The toggle is checked for an include and unchecked for an exclude.
+	const auto& GetFilterTypeCheckState = [FilterTypePropertyHandle]() -> ECheckBoxState
+	{
+		uint8 FilterType = 0;
+		if (FilterTypePropertyHandle.IsValid() && FilterTypePropertyHandle->IsValidHandle() && FilterTypePropertyHandle->GetValue(FilterType) == FPropertyAccess::Success)
+		{
+			return FilterType == static_cast<uint8>(EGatherTextPathFilterType::Include) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+		return ECheckBoxState::Undetermined;
+	};
+
+	const auto& OnFilterTypeCheckStateChanged = [FilterTypePropertyHandle](const ECheckBoxState NewState)
+	{
+		if (FilterTypePropertyHandle.IsValid() && FilterTypePropertyHandle->IsValidHandle())
+		{
+			const EGatherTextPathFilterType NewFilterType = NewState == ECheckBoxState::Checked ? EGatherTextPathFilterType::Include : EGatherTextPathFilterType::Exclude;
+			FilterTypePropertyHandle->SetValue(static_cast<uint8>(NewFilterType));
+		}
+	};
+
+	const auto& GetFilterTypeText = [GetFilterTypeCheckState]() -> FText
+	{
+		switch (GetFilterTypeCheckState())
+		{
+		case ECheckBoxState::Checked:
+			return LOCTEXT("PathFilterIncludeLabel", "+");
+		case ECheckBoxState::Unchecked:
+			return LOCTEXT("PathFilterExcludeLabel", "-");
+		}
+		return LOCTEXT("PathFilterMultipleValuesLabel", "?");
+	};
+
+	// Includes read green and excludes red, so the filter type reads at a glance.
+	const auto& GetFilterTypeColor = [GetFilterTypeCheckState]() -> FSlateColor
+	{
+		switch (GetFilterTypeCheckState())
+		{
+		case ECheckBoxState::Checked:
+			return FStyleColors::AccentGreen;
+		case ECheckBoxState::Unchecked:
+			return FStyleColors::AccentRed;
+		}
+		return FStyleColors::Foreground;
+	};
+
+	const auto& OnFilterTypeClicked = [GetFilterTypeCheckState, OnFilterTypeCheckStateChanged]() -> FReply
+	{
+		// Multiple differing values collapse to an include, matching a fresh filter's default.
+		OnFilterTypeCheckStateChanged(GetFilterTypeCheckState() == ECheckBoxState::Checked ? ECheckBoxState::Unchecked : ECheckBoxState::Checked);
+		return FReply::Handled();
+	};
+
+	HeaderRow
+		.NameContent()
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				StructPropertyHandle->CreatePropertyNameWidget()
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SGatherTextConfigurationErrorHint)
+				.ErrorText_Lambda(GetErrorText)
+			]
+		]
+		.ValueContent()
+		.MaxDesiredWidth(TOptional<float>())
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+			[
+				SNew(SBox)
+				.WidthOverride(14.0f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ContentPadding(0.0f)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.ToolTipText(LOCTEXT("PathFilterTypeToolTip", "Toggle whether paths matching this filter are included in (+) or excluded from (-) the gather. When several filters match a path, the last one in the list wins."))
+					.OnClicked_Lambda(OnFilterTypeClicked)
+					[
+						SNew(STextBlock)
+						.Font(FAppStyle::GetFontStyle("PropertyWindow.BoldFont"))
+						.ColorAndOpacity_Lambda(GetFilterTypeColor)
+						.Text_Lambda(GetFilterTypeText)
+					]
+				]
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SGatherTextPathPicker, PathRootPropertyHandle.ToSharedRef(), PatternPropertyHandle.ToSharedRef())
+				.Font(StructCustomizationUtils.GetRegularFont())
+				.ShouldCoercePathAsWildcardPattern(true)
+			]
+		];
+}
+
 void FGatherTextFileExtensionStructCustomization::CustomizeStructHeader( TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IStructCustomizationUtils& StructCustomizationUtils )
 {
 	const TSharedPtr<IPropertyHandle> PatternPropertyHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGatherTextFileExtension, Pattern));
@@ -572,8 +917,9 @@ void FGatherTextFromTextFilesConfigurationStructCustomization::CustomizeStructHe
 		ULocalizationTarget* const LocalizationTarget = Cast<ULocalizationTarget>(OuterObjects.Top());
 		if (LocalizationTarget)
 		{
+			const bool bIsEngineTarget = LocalizationTarget->IsMemberOfEngineTargetSet();
 			FText Error;
-			if (!Struct.Validate(LocalizationTarget->IsMemberOfEngineTargetSet(), Error))
+			if (!Struct.Validate(bIsEngineTarget, Error) || !ValidatePathFilters(Struct.PathFilters, bIsEngineTarget, Error))
 			{
 				return Error;
 			}
@@ -638,7 +984,7 @@ void FGatherTextFromTextFilesConfigurationStructCustomization::CustomizeStructCh
 		const TSharedPtr<IPropertyHandle> ChildPropertyHandle = StructPropertyHandle->GetChildHandle(i);
 		if (!ChildPropertyHandle->IsCustomized())
 		{
-			ChildBuilder.AddProperty(ChildPropertyHandle.ToSharedRef());
+			AddConfigurationChildProperty<FGatherTextFromTextFilesConfiguration>(ChildBuilder, StructPropertyHandle, ChildPropertyHandle.ToSharedRef(), StructCustomizationUtils);
 		}
 	}
 }
@@ -662,8 +1008,9 @@ void FGatherTextFromPackagesConfigurationStructCustomization::CustomizeStructHea
 		ULocalizationTarget* const LocalizationTarget = Cast<ULocalizationTarget>(OuterObjects.Top());
 		if (LocalizationTarget)
 		{
+			const bool bIsEngineTarget = LocalizationTarget->IsMemberOfEngineTargetSet();
 			FText Error;
-			if (!Struct.Validate(LocalizationTarget->IsMemberOfEngineTargetSet(), Error))
+			if (!Struct.Validate(bIsEngineTarget, Error) || !ValidatePathFilters(Struct.PathFilters, bIsEngineTarget, Error))
 			{
 				return Error;
 			}
@@ -728,7 +1075,7 @@ void FGatherTextFromPackagesConfigurationStructCustomization::CustomizeStructChi
 		const TSharedPtr<IPropertyHandle> ChildPropertyHandle = StructPropertyHandle->GetChildHandle(i);
 		if (!ChildPropertyHandle->IsCustomized())
 		{
-			ChildBuilder.AddProperty(ChildPropertyHandle.ToSharedRef());
+			AddConfigurationChildProperty<FGatherTextFromPackagesConfiguration>(ChildBuilder, StructPropertyHandle, ChildPropertyHandle.ToSharedRef(), StructCustomizationUtils);
 		}
 	}
 }
@@ -1037,8 +1384,9 @@ void FGatherTextFromMetaDataConfigurationStructCustomization::CustomizeStructHea
 		ULocalizationTarget* const LocalizationTarget = Cast<ULocalizationTarget>(OuterObjects.Top());
 		if (LocalizationTarget)
 		{
+			const bool bIsEngineTarget = LocalizationTarget->IsMemberOfEngineTargetSet();
 			FText Error;
-			if (!Struct.Validate(LocalizationTarget->IsMemberOfEngineTargetSet(), Error))
+			if (!Struct.Validate(bIsEngineTarget, Error) || !ValidatePathFilters(Struct.PathFilters, bIsEngineTarget, Error))
 			{
 				return Error;
 			}
@@ -1103,7 +1451,7 @@ void FGatherTextFromMetaDataConfigurationStructCustomization::CustomizeStructChi
 		const TSharedPtr<IPropertyHandle> ChildPropertyHandle = StructPropertyHandle->GetChildHandle(i);
 		if (!ChildPropertyHandle->IsCustomized())
 		{
-			ChildBuilder.AddProperty(ChildPropertyHandle.ToSharedRef());
+			AddConfigurationChildProperty<FGatherTextFromMetaDataConfiguration>(ChildBuilder, StructPropertyHandle, ChildPropertyHandle.ToSharedRef(), StructCustomizationUtils);
 		}
 	}
 }
@@ -1127,8 +1475,9 @@ void FGatherTextFromVerseConfigurationStructCustomization::CustomizeStructHeader
 		ULocalizationTarget* const LocalizationTarget = Cast<ULocalizationTarget>(OuterObjects.Top());
 		if (LocalizationTarget)
 		{
+			const bool bIsEngineTarget = LocalizationTarget->IsMemberOfEngineTargetSet();
 			FText Error;
-			if (!Struct.Validate(LocalizationTarget->IsMemberOfEngineTargetSet(), Error))
+			if (!Struct.Validate(bIsEngineTarget, Error) || !ValidatePathFilters(Struct.PathFilters, bIsEngineTarget, Error))
 			{
 				return Error;
 			}
@@ -1193,7 +1542,7 @@ void FGatherTextFromVerseConfigurationStructCustomization::CustomizeStructChildr
 		const TSharedPtr<IPropertyHandle> ChildPropertyHandle = StructPropertyHandle->GetChildHandle(i);
 		if (!ChildPropertyHandle->IsCustomized())
 		{
-			ChildBuilder.AddProperty(ChildPropertyHandle.ToSharedRef());
+			AddConfigurationChildProperty<FGatherTextFromVerseConfiguration>(ChildBuilder, StructPropertyHandle, ChildPropertyHandle.ToSharedRef(), StructCustomizationUtils);
 		}
 	}
 }

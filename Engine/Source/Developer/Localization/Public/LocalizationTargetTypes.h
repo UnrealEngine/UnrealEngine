@@ -131,13 +131,13 @@ struct FGatherTextPathFilter
 {
 	GENERATED_BODY()
 
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category="Filter")
 	EGatherTextPathFilterType FilterType = EGatherTextPathFilterType::Include;
 
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category="Filter")
 	ELocalizationGatherPathRoot PathRoot = ELocalizationGatherPathRoot::Auto;
 
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category="Filter")
 	FString Pattern;
 
 	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
@@ -228,7 +228,7 @@ struct FGatherTextFromTextFilesConfiguration
 	TArray<FGatherTextExcludePath> ExcludePathWildcards;
 
 	/* Ordered include and exclude filters for text file paths, where the last entry matching a path wins. */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "Filter", DisplayName="Ordered Path Filters")
 	TArray<FGatherTextPathFilter> PathFilters;
 
 	/* Text files whose names match these wildcard patterns may be parsed for text to gather. */
@@ -277,7 +277,7 @@ struct FGatherTextFromPackagesConfiguration
 	TArray<FGatherTextExcludePath> ExcludePathWildcards;
 
 	/* Ordered include and exclude filters for package paths, where the last entry matching a path wins. */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "Filter", DisplayName="Ordered Path Filters")
 	TArray<FGatherTextPathFilter> PathFilters;
 
 	/* Packages whose names match these wildcard patterns may be processed for text to gather. */
@@ -366,7 +366,7 @@ struct FGatherTextFromVerseConfiguration
 	TArray<FGatherTextExcludePath> ExcludePathWildcards;
 
 	/* Ordered include and exclude filters for Verse file paths, where the last entry matching a path wins. */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "Filter", DisplayName="Ordered Path Filters")
 	TArray<FGatherTextPathFilter> PathFilters;
 
 	/* Additional named Verse projects to gather localization from. */
@@ -404,7 +404,7 @@ struct FGatherTextFromMetaDataConfiguration
 	TArray<FGatherTextExcludePath> ExcludePathWildcards;
 
 	/* Ordered include and exclude filters for source file paths, where the last entry matching a path wins. */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "Filter", DisplayName="Ordered Path Filters")
 	TArray<FGatherTextPathFilter> PathFilters;
 
 	/* Specifications for how to gather text from specific metadata keys. */

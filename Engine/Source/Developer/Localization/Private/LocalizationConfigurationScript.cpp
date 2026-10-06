@@ -254,6 +254,29 @@ namespace LocalizationConfigurationScript
 		return GetDataDirectory(Target) / GetConflictReportFileName(Target);
 	}
 
+	namespace
+	{
+		/**
+		 * Adds the ordered path filters of a gather step as "+Pattern" includes and "-Pattern" excludes, where the last matching entry wins.
+		 */
+		void AddOrderedPathFilters(FConfigSection& ConfigSection, const TArray<FGatherTextPathFilter>& PathFilters)
+		{
+			if (PathFilters.IsEmpty())
+			{
+				return;
+			}
+
+			for (const FGatherTextPathFilter& PathFilter : PathFilters)
+			{
+				if (!PathFilter.Pattern.IsEmpty())
+				{
+					const TCHAR* const Sigil = PathFilter.FilterType == EGatherTextPathFilterType::Include ? TEXT("+") : TEXT("-");
+					ConfigSection.Add( TEXT("PathFilters"), FString::Printf(TEXT("%s%s%s"), Sigil, *FLocalizationGatherPathRootUtil::GetResolvedPathRootToken(PathFilter.PathRoot), *PathFilter.Pattern) );
+				}
+			}
+		}
+	}
+
 	FLocalizationConfigurationScript GenerateGatherTextConfigFile(const ULocalizationTarget* const Target)
 	{
 		FLocalizationConfigurationScript Script;
@@ -346,6 +369,9 @@ namespace LocalizationConfigurationScript
 				ConfigSection.Add( TEXT("ExcludePathFilters"), FString::Printf(TEXT("%s%s"), *FLocalizationGatherPathRootUtil::GetResolvedPathRootToken(ExcludePath.PathRoot), *ExcludePath.Pattern) );
 			}
 
+			// Ordered Path Filters
+			AddOrderedPathFilters(ConfigSection, Target->Settings.GatherFromTextFiles.PathFilters);
+
 			// Source File Search Filters
 			for (const auto& FileExtension : Target->Settings.GatherFromTextFiles.FileExtensions)
 			{
@@ -377,6 +403,9 @@ namespace LocalizationConfigurationScript
 			{
 				ConfigSection.Add( TEXT("ExcludePathFilters"), FString::Printf(TEXT("%s%s"), *FLocalizationGatherPathRootUtil::GetResolvedPathRootToken(ExcludePath.PathRoot), *ExcludePath.Pattern) );
 			}
+
+			// Ordered Path Filters
+			AddOrderedPathFilters(ConfigSection, Target->Settings.GatherFromPackages.PathFilters);
 
 			// Package Extensions
 			for (const auto& FileExtension : Target->Settings.GatherFromPackages.FileExtensions)
@@ -468,6 +497,9 @@ namespace LocalizationConfigurationScript
 				ConfigSection.Add( TEXT("ExcludePathFilters"), FString::Printf(TEXT("%s%s"), *FLocalizationGatherPathRootUtil::GetResolvedPathRootToken(ExcludePath.PathRoot), *ExcludePath.Pattern) );
 			}
 
+			// Ordered Path Filters
+			AddOrderedPathFilters(ConfigSection, Target->Settings.GatherFromMetaData.PathFilters);
+
 			// Key Specifications
 			for (const FMetaDataKeyGatherSpecification& Specification : Target->Settings.GatherFromMetaData.KeySpecifications)
 			{
@@ -532,6 +564,9 @@ namespace LocalizationConfigurationScript
 			{
 				ConfigSection.Add( TEXT("ExcludePathFilters"), FString::Printf(TEXT("%s%s"), *FLocalizationGatherPathRootUtil::GetResolvedPathRootToken(ExcludePath.PathRoot), *ExcludePath.Pattern) );
 			}
+
+			// Ordered Path Filters
+			AddOrderedPathFilters(ConfigSection, Target->Settings.GatherFromVerse.PathFilters);
 
 			// Verse Projects
 			for (const FString& VerseProject : Target->Settings.GatherFromVerse.VerseProjects)

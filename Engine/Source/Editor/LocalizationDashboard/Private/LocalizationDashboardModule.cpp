@@ -72,6 +72,12 @@ public:
 				return MakeShareable( new FGatherTextExcludePathStructCustomization());
 			})
 		);
+		PropertyModule.RegisterCustomPropertyTypeLayout("GatherTextPathFilter", FOnGetPropertyTypeCustomizationInstance::CreateLambda(
+			[]() -> TSharedRef<IStructCustomization>
+			{
+				return MakeShareable( new FGatherTextPathFilterStructCustomization());
+			})
+		);
 		PropertyModule.RegisterCustomPropertyTypeLayout("GatherTextFileExtension", FOnGetPropertyTypeCustomizationInstance::CreateLambda(
 			[]() -> TSharedRef<IStructCustomization>
 			{
@@ -137,6 +143,7 @@ public:
 		PropertyModule.UnregisterCustomPropertyTypeLayout("GatherTextFromPackagesConfiguration");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("GatherTextFromTextFilesConfiguration");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("GatherTextFileExtension");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("GatherTextPathFilter");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("GatherTextExcludePath");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("GatherTextIncludePath");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("GatherTextSearchDirectory");
