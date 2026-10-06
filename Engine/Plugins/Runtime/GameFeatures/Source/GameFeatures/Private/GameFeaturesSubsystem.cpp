@@ -4005,7 +4005,9 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 	{
 		TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 
-		if (BundleContentState.GetAllBundlesHaveState(EInstallBundleInstallState::UpToDate))
+		// Bundles with asset dependencies must be requested even when up to date so their on demand tocs get mounted,
+		// otherwise the IoStore installs have no containers to resolve and silently install nothing.
+		if (!bHasAssetDependencies && BundleContentState.GetAllBundlesHaveState(EInstallBundleInstallState::UpToDate))
 		{
 			OnAllInstallBundlesCompleted();
 			return;
