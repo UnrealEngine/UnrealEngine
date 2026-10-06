@@ -4,7 +4,7 @@
     "types": ["node"],
     "lib": ["esnext"],
     "target": "esnext",
-    "module": "node16",
+    "module": "node20",
 
     "rootDir": "./src",
     "outDir": "./dist",

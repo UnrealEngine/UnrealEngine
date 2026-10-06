@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import * as Sentry from '@sentry/node';
 import * as fs from 'fs';
-import {marked} from 'marked';
+import { Marked, Parser, Renderer, RendererObject, Tokens } from 'marked';
 import * as querystring from 'querystring';
 import { Arg, readProcessArgs } from '../common/args';
 import { ContextualLogger } from '../common/logger';
@@ -30,7 +30,61 @@ import { Status } from './status';
 
 import * as Mustache from 'mustache'
 
-const toc = require('markdown-toc')
+// Heading anchor ids, using the slug rules of marked 4's headerIds so existing #links keep working
+function slugify(text: string, seen: Map<string, number>) {
+	let slug = text.toLowerCase().trim()
+		.replace(/<[!\/a-z].*?>/ig, '')
+		.replace(/[\u2000-\u206F\u2E00-\u2E7F\\'!"#$%&()*+,./:;<=>?@[\]^`{|}~]/g, '')
+		.replace(/\s/g, '-')
+	const count = seen.get(slug)
+	if (count !== undefined) {
+		seen.set(slug, count + 1)
+		slug = `${slug}-${count + 1}`
+	}
+	seen.set(slug, 0)
+	return slug
+}
+
+// marked calls these with the full Renderer as 'this', so the defaults can be called through it
+function helpRenderer(): RendererObject {
+	const slugs = new Map<string, number>()
+	return {
+		heading({tokens, depth}) {
+			const id = slugify(this.parser.parseInline(tokens, this.parser.textRenderer), slugs)
+			return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`
+		},
+
+		// Add some bootstrap classes to enhance rendering
+		table(token) {
+			return Renderer.prototype.table.call(this as Renderer, token)
+				.replace('<table>', '<table class="table table-responsive table-hover table-bordered table-striped" align="center">')
+				.replace('<thead>', '<thead class="thead-light">')
+		},
+
+		image(token) {
+			return Renderer.prototype.image.call(this as Renderer, token).replace('<img', '<img class="rounded mx-auto d-block"')
+		}
+	}
+}
+
+// Nested list of links to every heading, matching the ids helpRenderer gives them
+function buildToc(markdown: string) {
+	const md = new Marked()
+	const headings: Tokens.Heading[] = []
+	md.walkTokens(md.lexer(markdown), token => {
+		if (token.type === 'heading') {
+			headings.push(token as Tokens.Heading)
+		}
+	})
+
+	const minDepth = Math.min(...headings.map(h => h.depth))
+	const parser = new Parser()
+	const slugs = new Map<string, number>()
+	return headings.map(h => {
+		const text = parser.parseInline(h.tokens, parser.textRenderer)
+		return `${'  '.repeat(h.depth - minDepth)}- [${text.replace(/[\[\]\\]/g, '\\$&')}](#${slugify(text, slugs)})`
+	}).join('\n') + '\n'
+}
 
 // Allows instance to skip over sign-in and HTTPS
 const roboserverStartupLogger = new ContextualLogger('Roboserver Startup')
@@ -391,51 +445,15 @@ class RoboWebApp implements AppInterface {
 		return this.sendMessage('preview', [queryObj.cl, queryObj.bot || ''])
 	}
 
-	private static getMarkdownRenderer(): marked.Renderer {
-		// Add some bootstrap classes to enhance rendering
-		const renderer = new marked.Renderer({
-			gfm: true,
-			headerIds: true,
-			sanitizer: require('sanitize-html').sanitizeHtml,
-			silent: true
-		})
-
-		renderer.table = function (header, body): string {
-			let html = marked.Renderer.prototype.table.call(this, header, body)
-
-			html = html.replace('<table>', '<table class="table table-responsive table-hover table-bordered table-striped" align="center">')
-			html = html.replace('<thead>', '<thead class="thead-light">')
-
-			return html
-		}
-
-		renderer.image = function (href, title, text): string {
-			const html = marked.Renderer.prototype.image.call(this, href, title, text)
-			//const html = (new marked.Renderer()).image(href, title, text)
-			return html.replace('<img', '<img class="rounded mx-auto d-block"')
-		}
-
-		return renderer
-	}
-
 	private static async renderMarkdownFile(filename: string) {
-		return new Promise<string>((done, fail) => {
-			const helpWrapper = fs.readFileSync('public/markdown-template.html', 'utf8')
-			let markdown = fs.readFileSync(filename, 'utf8')
+		const helpWrapper = fs.readFileSync('public/markdown-template.html', 'utf8')
+		let markdown = fs.readFileSync(filename, 'utf8')
 
-			// Generate a table of contents and replace the designated token (<!--toc-->) with it
-			const generatedTOC = toc(markdown).content
-			markdown = markdown.replace(/<!--\s*toc\s*-->/ig, generatedTOC)
+		// Generate a table of contents and replace the designated token (<!--toc-->) with it
+		markdown = markdown.replace(/<!--\s*toc\s*-->/ig, () => buildToc(markdown))
 
-			marked.parse(markdown, {renderer: RoboWebApp.getMarkdownRenderer()}, (error, parseResult) => {
-				if (error) {
-					fail(error)
-					return
-				}
-				
-				done(helpWrapper.replace('[RENDERED_MARKDOWN_GOES_HERE]', parseResult))
-			})
-		})
+		const html = new Marked({gfm: true, silent: true, renderer: helpRenderer()}).parse(markdown, {async: false})
+		return helpWrapper.replace('[RENDERED_MARKDOWN_GOES_HERE]', () => html)
 	}
 
 	@Handler('GET', '/help', {filetype: 'text/html'}) 
