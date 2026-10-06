@@ -3612,14 +3612,14 @@ namespace UnrealBuildTool
 			switch (Mode)
 			{
 				case AutoRTFMMode.Enabled:
-					return "enabled";
+					return "enable";
 				case AutoRTFMMode.Disabled:
 					return "disable";
 				case AutoRTFMMode.Uninstrumented:
 					// An uninstrumented module appears enabled to other modules.
 					// AutoRTFM-enabled code that calls module functions will complies without error, but
 					// will cause runtime failures. Temporary.
-					return "enabled";
+					return "enable";
 				default:
 					throw new BuildLogEventException("Unhandled AutoRTFMMode");
 			}
