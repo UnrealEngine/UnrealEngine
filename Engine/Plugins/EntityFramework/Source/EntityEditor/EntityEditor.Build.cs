@@ -37,13 +37,15 @@ namespace UnrealBuildTool.Rules
 				"PropertyEditor",
 				"EditorSubsystem",
 				"TedsEverythingPicker",
-				"TedsVersePathRegistry"
+				"TedsVersePathRegistry",
+				"ToolsetCore"
 			}
 			);
 
 			PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"AssetDefinition",
+				"AssetRegistry",
 				"Component",
 				"ContentBrowser",
 				"ContentBrowserData",

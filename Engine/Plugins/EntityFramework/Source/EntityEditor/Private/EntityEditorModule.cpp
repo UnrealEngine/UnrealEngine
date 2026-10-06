@@ -57,6 +57,7 @@
 #include "LevelEditorViewport.h" // FLevelEditorViewportClient
 #include "LevelEntity.h"
 #include "Origin.h"
+#include "SceneGraph/SceneGraphEditorSubsystem.h"
 #include "SceneGraphUtil.h"
 #include "TransformComponentCustomization.h"
 #include "TransformEntityComponent.h"
@@ -98,6 +99,7 @@
 #include "SSceneOutliner.h"
 #include "TedsOutlinerItem.h"
 #include "ToolMenus.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 #include "Elements/Actor/ActorElementAssetDataInterface.h"
 #include "Elements/Actor/ActorElementCounterInterface.h"
 #include "Elements/Actor/ActorElementData.h"
@@ -130,6 +132,11 @@ static FAutoConsoleVariableRef CVarEnableAssetComponentSupport(
 	GbEnableAssetComponentSupport,
 	TEXT("If > 0 assets as component ui changes will be enabled.\n"),
 	ECVF_Default);
+
+static TAutoConsoleVariable<bool> CVarEnableSceneGraphToolset(
+	TEXT("SceneGraphEditorSubsystem.EnableToolset"),
+	true,
+	TEXT("When false, the Scene Graph editor subsystem's tools are not registered with the AI toolset registry. Python can still call them."));
 
 namespace EntityEditorModuleLocals
 {
@@ -569,6 +576,10 @@ void FEntityEditorModule::StartupModule()
 	{
 		SetEntityReferenceCustomizationsEnabled(true);
 	}
+
+	SetSceneGraphToolsetEnabled(CVarEnableSceneGraphToolset.GetValueOnGameThread());
+	SceneGraphToolsetEnabledChangedHandle = CVarEnableSceneGraphToolset.AsVariable()->OnChangedDelegate().Add(
+		FConsoleVariableDelegate::CreateRaw(this, &FEntityEditorModule::OnSceneGraphToolsetEnabledChanged));
 
 	PropertyModule.RegisterCustomPropertyTypeLayout(verse::entity_origin::StaticClass()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FEntityOriginCustomization::MakeInstance));
@@ -1258,6 +1269,10 @@ void FEntityEditorModule::ShutdownModule()
 		TedsUiOverrideChangedHandle.Reset();
 	}
 
+	CVarEnableSceneGraphToolset.AsVariable()->OnChangedDelegate().Remove(SceneGraphToolsetEnabledChangedHandle);
+	SceneGraphToolsetEnabledChangedHandle.Reset();
+	SceneGraphToolsetRegistration.Reset();
+
 	if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
@@ -1363,6 +1378,23 @@ void FEntityEditorModule::OnTedsUiOverrideChanged(IConsoleVariable* CVar)
 {
 	// Register the legacy customizations only when the TEDS UI property override is disabled.
 	SetEntityReferenceCustomizationsEnabled(CVar == nullptr || !CVar->GetBool());
+}
+
+void FEntityEditorModule::SetSceneGraphToolsetEnabled(bool bEnabled)
+{
+	if (!bEnabled)
+	{
+		SceneGraphToolsetRegistration.Reset();
+	}
+	else if (!SceneGraphToolsetRegistration)
+	{
+		SceneGraphToolsetRegistration = MakeUnique<UE::Toolset::FToolsetRegistration>(USceneGraphEditorSubsystem::StaticClass());
+	}
+}
+
+void FEntityEditorModule::OnSceneGraphToolsetEnabledChanged(IConsoleVariable* Variable)
+{
+	SetSceneGraphToolsetEnabled(CVarEnableSceneGraphToolset.GetValueOnGameThread());
 }
 
 void FEntityEditorModule::SetLevelEditorScopeRoot(UE::Editor::DataStorage::RowHandle RootEntityRow)

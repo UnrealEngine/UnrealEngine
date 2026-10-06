@@ -9,6 +9,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "UnrealEdMisc.h" // EMapChangeType
 
@@ -28,6 +29,12 @@ class IAdvancedRenamerProvider;
 class IPropertyTypeIdentifier;
 struct FOnGenerateGlobalRowExtensionArgs;
 struct FPropertyRowExtensionButton;
+class IConsoleVariable;
+
+namespace UE::Toolset
+{
+	class FToolsetRegistration;
+}
 
 /**
 * The public interface to this module
@@ -100,6 +107,10 @@ private:
 	void SetEntityReferenceCustomizationsEnabled(bool bEnabled);
 	void OnTedsUiOverrideChanged(IConsoleVariable* CVar);
 
+	// Keeps USceneGraphEditorSubsystem's tools registered with the AI toolset registry while SceneGraphEditorSubsystem.EnableToolset is on.
+	void SetSceneGraphToolsetEnabled(bool bEnabled);
+	void OnSceneGraphToolsetEnabledChanged(IConsoleVariable* Variable);
+
 	// Publishes the level's entry as the base of the FEditingVerseScopeStack on the level editor's root scope row. Refreshed on map change.
 	void RefreshLevelEditorScopeRoot(UWorld* World);
 	void ClearLevelEditorScopeRoot();
@@ -116,6 +127,7 @@ private:
 	FDelegateHandle ForceDeleteObjectsHandle;
 	FDelegateHandle ObjectsReplacedHandle;
 	FDelegateHandle TedsUiOverrideChangedHandle;
+	FDelegateHandle SceneGraphToolsetEnabledChangedHandle;
 	FDelegateHandle LevelEditorMapChangedHandle;
 	FDelegateHandle LevelViewportClientListChangedHandle;
 
@@ -131,6 +143,7 @@ private:
 	TUniquePtr<FEntityContextMenu> EntityContextMenu;
 	TUniquePtr<FEntitySubobjectContextMenu> EntitySubobjectContextMenu;
 	TUniquePtr<FPropertyStateChangeMonitor> PropertyStateChangeWatcher;
+	TUniquePtr<UE::Toolset::FToolsetRegistration> SceneGraphToolsetRegistration;
 	TSharedPtr<FAssetComponentHelpers> AssetComponentHelpers;
 
 	TSharedPtr<IVerseInstanceMessagePathProvider> VerseInstancePathProvider;
