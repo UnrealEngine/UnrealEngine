@@ -79,12 +79,12 @@ export class Badge {
 	}
 
 	// {
-	// "Stream": "//Fortnite/Release-15.10",
-	// "Change": 14680690,
+	// "Stream": "//Depot/Release-1.0",
+	// "Change": 12345,
 	// "Badges": [
 	// 	{
 	// 		"Name": "Merge",
-	// 		"Url": "https://robomerge.epicgames.net/",
+	// 		"Url": "https://robomerge.example.com/",
 	// 		"State": "Starting"
 	// 	}
 	// ]

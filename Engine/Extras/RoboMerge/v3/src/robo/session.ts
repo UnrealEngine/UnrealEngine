@@ -27,7 +27,7 @@ const ADMINS = ['<perforce user name>']
 export interface AuthData {
 	user: string,
 	displayName: string,
-	tags: Set<string> // tags to specify (e.g. fte, admin) or look up (e.g. fortnite [AD group mapping to set of perms]) access
+	tags: Set<string> // tags to specify (e.g. fte, admin) or look up access
 }
 
 export function getSentryUser(authData : AuthData) : Sentry.User {

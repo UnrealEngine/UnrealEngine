@@ -122,6 +122,11 @@ function readUtf8File(path: string) {
 			err ? fail(err) : done(content)))
 }
 
+/** A page whose link-preview tags need this instance's address, written as {{externalUrl}}. */
+async function readPageWithUrl(path: string, externalUrl: string) {
+	return (await readUtf8File(path)).split('{{externalUrl}}').join(externalUrl.replace(/\/$/, ''))
+}
+
 interface SecureRequestOpts extends RequestOpts {
 	requiredTags?: string[]
 }
@@ -237,7 +242,7 @@ class RoboWebApp implements AppInterface {
 
 	@SecureHandler('GET', '/', {filetype: 'text/html'})
 	indexPage() {
-		return readUtf8File('public/index.html')
+		return readPageWithUrl('public/index.html', this.externalUrl)
 	}
 
 	@SecureHandler('GET', '/allbots', {filetype: 'text/html'})
@@ -651,7 +656,7 @@ class RoboWebApp implements AppInterface {
 			return this.handleOktaCallback(code, state)
 		}
 
-		return readUtf8File('public/login.html')
+		return readPageWithUrl('public/login.html', this.externalUrl)
 	}
 
 	private async handleOktaCallback(code: string, state: string) {
