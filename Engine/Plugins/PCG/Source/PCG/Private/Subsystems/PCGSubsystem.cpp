@@ -2141,7 +2141,8 @@ void UPCGSubsystem::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNew
 
 	if (TrackingManager)
 	{
-		const TSet<IPCGGraphExecutionSource*> RegisteredSources = TrackingManager->GetAllRegisteredExecutionSources();
+		// Gathered on first use, as most replacements (eg, construction script reruns) don't involve PCG components
+		TOptional<TSet<IPCGGraphExecutionSource*>> RegisteredSources;
 
 		for (const TPair<UObject*, UObject*>& OldToNew : InOldToNewInstances)
 		{
@@ -2153,7 +2154,12 @@ void UPCGSubsystem::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNew
 				continue;
 			}
 
-			if (RegisteredSources.Contains(OldComponent))
+			if (!RegisteredSources.IsSet())
+			{
+				RegisteredSources = TrackingManager->GetAllRegisteredExecutionSources();
+			}
+
+			if (RegisteredSources->Contains(OldComponent))
 			{
 				// Original component: remap the octree entry and partition-actor mappings.
 				TrackingManager->RemapExecutionSource(OldComponent, NewComponent, /*bDoPartitionMapping=*/true);
