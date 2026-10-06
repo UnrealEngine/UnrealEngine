@@ -137,7 +137,11 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 	// Generate runtime partitions streaming cell descriptors
 	//
 	TMap<URuntimePartition*, TArray<URuntimePartition::FCellDescInstance>> RuntimePartitionsStreamingDescs;
-	GenerateRuntimePartitionsStreamingDescs(StreamingGenerationContext, RuntimePartitionsStreamingDescs);
+	// GenerateRuntimePartitionsStreamingDescs also returns false when there are no runtime partitions, which is not an error
+	if (!GenerateRuntimePartitionsStreamingDescs(StreamingGenerationContext, RuntimePartitionsStreamingDescs) && !RuntimePartitions.IsEmpty())
+	{
+		return false;
+	}
 
 	//
 	// Create and populate streaming object
