@@ -21,6 +21,7 @@ UE_DEFINE_ERROR(StreamableManager, AsyncLoadNotInstalled);
 
 UE_DEFINE_ERROR_CONTEXT(StreamableManager, AdditionalContext)
 UE_DEFINE_ERROR_CONTEXT(StreamableManager, RequestContext);
+UE_DEFINE_ERROR_CONTEXT(StreamableManager, RequestedPackageChunkContext);
 
 namespace StreamableManager
 {

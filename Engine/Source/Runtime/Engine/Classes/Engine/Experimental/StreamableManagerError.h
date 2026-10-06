@@ -3,6 +3,8 @@
 
 #include "Containers/Array.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
+#include "IO/IoChunkId.h"
+#include "IO/OnDemandError.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -25,6 +27,13 @@ UE_DECLARE_ERROR(UE_API, StreamableManager, 11, UnknownError, "Unknown error occ
 UE_DECLARE_ERROR(UE_API, StreamableManager, 12, AsyncLoadNotInstalled, "Async load failed because the package is not installed.");
 
 UE_DECLARE_ERROR_CONTEXT(UE_API, StreamableManager, AdditionalContext, "(RequestedPackage: {RequestedPackageName}, MissingObject: {MissingObject})", (FString, RequestedPackageName), (FString, MissingObject));
+
+/**
+ * The requested package's own chunk, not that of a NotInstalled import that blocked it; AsyncLoading2 logs the import's
+ * container separately (ImportContainer=). SerializeForLog(FIoChunkId) in OnDemandError.h names the container from
+ * container meta, so the container is only present in non-shipping builds.
+ */
+UE_DECLARE_ERROR_CONTEXT(UE_API, StreamableManager, RequestedPackageChunkContext, "(RequestedPackageChunk: {RequestedPackageChunkId})", (FIoChunkId, RequestedPackageChunkId));
 
 namespace StreamableManager
 {

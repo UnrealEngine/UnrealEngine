@@ -9,6 +9,7 @@
 #include "Algo/Partition.h"
 #include "AutoRTFM.h"
 #include "IO/IoDispatcher.h"
+#include "IO/IoDispatcherInternal.h"
 #include "Serialization/AsyncPackageImportObserver.h"
 #include "Serialization/AsyncPackageLoader.h"
 #include "Serialization/PackageStore.h"
@@ -5530,8 +5531,18 @@ private:
 					}
 					else
 					{
-						UE_LOGF(LogStreaming, Display, "Package %ls (0x%ls) will not be loaded due to the NotInstalled imported package (0x%ls), however it may become available later.",
-							*InOutPackageNameToLoad.ToString(), *LexToString(InOutPackageIdToLoad), *LexToString(UnloadableImportPackageId));
+						if (UE_LOG_ACTIVE(LogStreaming, Display))
+						{
+							TUtf8StringBuilder<256> ImportFilename;
+							FUtf8StringView ImportContainerName;
+							FIoDispatcherInternal::GetFilename(CreatePackageDataChunkId(UnloadableImportPackageId), ImportFilename, ImportContainerName);
+
+							UE_LOGF(LogStreaming, Display, "Package %ls (0x%ls) will not be loaded due to the NotInstalled imported package (0x%ls), however it may become available later. ImportContainer=%ls UPackage=%ls ImportFile=%ls",
+								*InOutPackageNameToLoad.ToString(), *LexToString(InOutPackageIdToLoad), *LexToString(UnloadableImportPackageId),
+								ImportContainerName.IsEmpty() ? TEXT("Unknown") : *WriteToString<128>(ImportContainerName),
+								InOutUPackageName.IsNone() ? *InOutPackageNameToLoad.ToString() : *InOutUPackageName.ToString(),
+								ImportFilename.Len() == 0 ? TEXT("Unknown") : *WriteToString<256>(ImportFilename.ToView()));
+						}
 						return EPackageStoreEntryStatus::NotInstalled;
 					}
 				}

@@ -6,6 +6,7 @@
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "Engine/Experimental/StreamableManagerError.h"
 #include "Experimental/IO/IoStatusError.h"
+#include "IO/PackageId.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
@@ -1539,6 +1540,12 @@ void FStreamableHandle::AsyncLoadCallbackWrapper(const FName& PackageName, UPack
 			MaybeError = ::StreamableManager::GetStreamableError(Result);
 			::StreamableManager::FAdditionalContext MoreContext = {PackageName.ToString(), TargetName.ToString()};
 			MaybeError->PushErrorContext(MoveTemp(MoreContext), UE::UnifiedError::EDetailFilter::Default);
+
+			if (Result == EAsyncLoadingResult::FailedNotInstalled)
+			{
+				::StreamableManager::FRequestedPackageChunkContext ChunkContext = {CreatePackageDataChunkId(FPackageId::FromName(PackageName))};
+				MaybeError->PushErrorContext(MoveTemp(ChunkContext), UE::UnifiedError::EDetailFilter::Default);
+			}
 
 			SetError(*MaybeError);
 		}
