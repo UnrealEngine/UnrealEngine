@@ -422,9 +422,12 @@ void UWidgetBlueprintGeneratedClass::PurgeClass(bool bRecompilingOnLoad)
 	// Remove all animations.
 	for ( UWidgetAnimation* Animation : Animations )
 	{
-        // Rename will remove the renamed object's linker when moving to a new package so invalidate the export beforehand
-		FLinkerLoad::InvalidateExport(Animation);
-		Animation->Rename(nullptr, GetTransientPackage(), RenFlags);
+		if ( Animation )
+		{
+			// Rename will remove the renamed object's linker when moving to a new package so invalidate the export beforehand
+			FLinkerLoad::InvalidateExport(Animation);
+			Animation->Rename(nullptr, GetTransientPackage(), RenFlags);
+		}
 	}
 
 	Animations.Empty();
