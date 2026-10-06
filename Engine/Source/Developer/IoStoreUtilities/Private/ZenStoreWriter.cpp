@@ -582,7 +582,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 				UE_LOGF(LogZenStoreWriter, Display, "Fetching file manifest...");
 
 				TSet<FString> CopyFromPreviousCookDenyListExtensions;
-				CopyFromPreviousCookDenyListExtensions.Append({ TEXT("ushaderbytecode"),TEXT("assetinfo.json"), TEXT("stinfo"), TEXT("ushaderpipelines") });
+				CopyFromPreviousCookDenyListExtensions.Append({ TEXT("ushaderbytecode"), TEXT("ucacheshaderbytecode"), TEXT("assetinfo.json"), TEXT("stinfo"), TEXT("ushaderpipelines") });
 
 				TIoStatusOr<FCbObject> FileStatus = HttpClient->GetFiles().Get();
 				if (FileStatus.IsOk())
