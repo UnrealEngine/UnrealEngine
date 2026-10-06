@@ -750,7 +750,8 @@ bool FCommonAnalogCursor::HandleMouseButtonDownEvent(FSlateApplication& SlateApp
 	{
 #if UE_COMMONUI_PLATFORM_REQUIRES_CURSOR_HIDDEN_FOR_TOUCH	
 		// Some platforms don't register as switching its input type, so detect touch input here to hide the cursor.
-		if (PointerEvent.IsTouchEvent() && ShouldHideCursor())
+		// A gamepad virtual-pointer click is synthesized as a touch; hiding here teleports the cursor mid-click (FORT-1162446)
+		if (PointerEvent.IsTouchEvent() && !ActionRouter.GetInputSubsystem().GetIsGamepadSimulatedClick() && ShouldHideCursor())
 		{
 			//ClearCenterWidget();
 			HideCursor();
