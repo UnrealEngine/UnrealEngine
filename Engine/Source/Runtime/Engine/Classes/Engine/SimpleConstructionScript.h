@@ -63,6 +63,12 @@ class USimpleConstructionScript : public UObject
 	 */
 	ENGINE_API USceneComponent* GetSceneRootComponentTemplate(bool bShouldUseDefaultRoot = false, USCS_Node** OutSCSNode = nullptr) const;
 
+	/**
+	 * Returns the scene root component template for this Blueprint, including the default scene root when that is the actor root.
+	 * For callers who don't want the GetSceneRootComponentTemplate null return for default scene root (see note above).
+	 */
+	ENGINE_API USceneComponent* GetSceneRootComponentTemplateOrDefault() const;
+
 	/** Saves the current state of SimpleConstructionScript and its nodes to the transaction buffer. */
 	ENGINE_API void SaveToTransactionBuffer();
 #endif

@@ -1187,6 +1187,20 @@ USceneComponent* USimpleConstructionScript::GetSceneRootComponentTemplate(bool b
 
 	return RootComponentTemplate;
 }
+
+USceneComponent* USimpleConstructionScript::GetSceneRootComponentTemplateOrDefault() const
+{
+	// true so that a root set holding both the default scene root and another scene-component root
+	// yields null here - that is this function's signal that the default one is the real root.
+	USceneComponent* RootComponentTemplate = GetSceneRootComponentTemplate(/*bShouldUseDefaultRoot=*/true);
+
+	if (RootComponentTemplate == nullptr && DefaultSceneRootNode != nullptr && RootNodes.Contains(DefaultSceneRootNode))
+	{
+		RootComponentTemplate = Cast<USceneComponent>(DefaultSceneRootNode->ComponentTemplate);
+	}
+
+	return RootComponentTemplate;
+}
 #endif
 
 void USimpleConstructionScript::ValidateSceneRootNodes()

@@ -32,6 +32,7 @@
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 #include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "DeviceProfiles/DeviceProfile.h"
@@ -55,6 +56,11 @@ namespace SceneComponentStatics
 	static const FName MobilityName("Mobility");
 	static const FText MobilityWarnText = LOCTEXT("InvalidMove", "move");
 	static const FName PhysicsVolumeTraceName("PhysicsVolumeTrace");
+}
+
+namespace SceneComponentTypes
+{
+	using FAttachedChildrenArray = TArray<USceneComponent*, TInlineAllocator<NumInlinedActorComponents>>;
 }
 
 namespace SceneComponentCVars
@@ -171,6 +177,67 @@ static bool AreMobilitiesDifferent(EComponentMobility::Type CurrentMobility, ECo
 DECLARE_DELEGATE_RetVal_OneParam(bool, FMobilityQueryDelegate, EComponentMobility::Type);
 
 /**
+ * The actor that owns a component, or for a Blueprint component template - which is outered to
+ * the generated class rather than to an actor - that class's default object.
+ *
+ */
+static const AActor* GetOwningActorOrTemplateCDO(USceneComponent const* SceneComponentObject)
+{
+	if (SceneComponentObject == nullptr)
+	{
+		return nullptr;
+	}
+
+	if (const AActor* const Owner = SceneComponentObject->GetOwner())
+	{
+		return Owner;
+	}
+
+	if (const USCS_Node* SCSNode = ComponentUtils::FindCorrespondingSCSNode(SceneComponentObject))
+	{
+		if (const USimpleConstructionScript* SCS = SCSNode->GetSCS())
+		{
+			if (const UClass* OwnerClass = SCS->GetOwnerClass())
+			{
+				return Cast<AActor>(OwnerClass->GetDefaultObject(false));
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+/**
+ * Returns the scene components attached to the given component, including any that exist only as
+ * Simple Construction Script children.
+ */
+static SceneComponentTypes::FAttachedChildrenArray GetEffectiveAttachChildren(USceneComponent const* SceneComponentObject)
+{
+	// Limitation: a node attached to an INHERITED component - from a parent Blueprint, or a native component on the CDO
+	// is a root node of its SCS carrying a back-reference in ParentComponentOrVariableName / bIsParentComponentNative, 
+	// _not_ an entry in the parent's ChildNodes, so it is not gathered. SetDescendantMobility and SetDescendantIsEditorOnly have
+	// the same blind spot, we follow here for consistency. 
+
+	SceneComponentTypes::FAttachedChildrenArray AttachedChildren(SceneComponentObject->GetAttachChildren());
+
+	// A Blueprint's component templates are archetypes, so their AttachChildren array is empty - the
+	// hierarchy lives on the SCS nodes instead.
+	if (USCS_Node* SCSNode = ComponentUtils::FindCorrespondingSCSNode(SceneComponentObject))
+	{
+		for (USCS_Node* SCSChild : SCSNode->GetChildNodes())
+		{
+			if (USceneComponent* ChildSceneComponent = Cast<USceneComponent>(SCSChild->ComponentTemplate))
+			{
+				// The two sources cannot overlap, so a plain Add is correct here.
+				AttachedChildren.Add(ChildSceneComponent);
+			}
+		}
+	}
+
+	return AttachedChildren;
+}
+
+/**
  * A static helper function that recursively alters the Mobility property for all 
  * sub-components (descending from the specified USceneComponent)
  * 
@@ -187,21 +254,7 @@ static int32 SetDescendantMobility(USceneComponent const* SceneComponentObject, 
 		return 0;
 	}
 
-	TArray<USceneComponent*> AttachedChildren = SceneComponentObject->GetAttachChildren();
-	// gather children for component templates
-	USCS_Node* SCSNode = ComponentUtils::FindCorrespondingSCSNode(SceneComponentObject);
-	if (SCSNode != nullptr)
-	{
-		// gather children from the SCSNode
-		for (USCS_Node* SCSChild : SCSNode->GetChildNodes())
-		{
-			USceneComponent* ChildSceneComponent = Cast<USceneComponent>(SCSChild->ComponentTemplate);
-			if (ChildSceneComponent != nullptr)
-			{
-				AttachedChildren.Add(ChildSceneComponent);
-			}
-		}
-	}
+	const SceneComponentTypes::FAttachedChildrenArray AttachedChildren = GetEffectiveAttachChildren(SceneComponentObject);
 
 	if (!ShouldOverrideMobility.IsBound())
 	{
@@ -419,23 +472,7 @@ static int32 SetDescendantIsEditorOnly(USceneComponent const* SceneComponentObje
 		return 0;
 	}
 
-	TArray<USceneComponent*> AttachedChildren = SceneComponentObject->GetAttachChildren();
-
-	// Do we need the templates too?
-	// gather children for component templates
-	USCS_Node* SCSNode = ComponentUtils::FindCorrespondingSCSNode(SceneComponentObject);
-	if (SCSNode != nullptr)
-	{
-		// gather children from the SCSNode
-		for (USCS_Node* SCSChild : SCSNode->GetChildNodes())
-		{
-			USceneComponent* ChildSceneComponent = Cast<USceneComponent>(SCSChild->ComponentTemplate);
-			if (ChildSceneComponent != nullptr)
-			{
-				AttachedChildren.Add(ChildSceneComponent);
-			}
-		}
-	}
+	const SceneComponentTypes::FAttachedChildrenArray AttachedChildren = GetEffectiveAttachChildren(SceneComponentObject);
 
 	int32 NumDescendantsChanged = 0;
 	// recursively alter the bIsEditorOnly flag for children and deeper descendants 
@@ -682,61 +719,123 @@ static FAutoConsoleVariableRef CVarValidateSceneComponentAttachmentDetailLevel_H
 	ECVF_Default
 );
 
+bool GValidateSceneComponentAttachmentSCSChildren = true;
+static FAutoConsoleVariableRef CVarValidateSceneComponentAttachmentSCSChildren (
+	TEXT("p.ValidateSceneComponentAttachmentSCSChildren"),
+	GValidateSceneComponentAttachmentSCSChildren,
+	TEXT("If enabled, attachment validation also considers Simple Construction Script children, so a Blueprint's component templates are checked and not just placed actor instances. Disable to stage adoption if existing content fails to compile."),
+	ECVF_Default
+);
+
 EDataValidationResult USceneComponent::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = EDataValidationResult::Valid;
-	if (GValidateSceneComponentAttachmentEditorOnlySettings && IsEditorOnly())
+
+	const bool bCheckEditorOnly = GValidateSceneComponentAttachmentEditorOnlySettings && IsEditorOnly();
+	const bool bCheckDetailMode = DetailMode != EDetailMode::DM_Low
+		&& (GValidateSceneComponentAttachmentDetailLevel_Low || GValidateSceneComponentAttachmentDetailLevel_Medium ||
+			GValidateSceneComponentAttachmentDetailLevel_High);
+
+	// Gathering the children is not free - for a template it linear searches the Blueprint's SCS
+	// nodes - and most components trigger neither check, so do not pay for it until one will run.
+	if (bCheckEditorOnly || bCheckDetailMode)
 	{
-		for (USceneComponent* ChildSceneComponent : GetAttachChildren())
+		// A Blueprint's component templates keep their hierarchy on the SCS nodes rather than in
+		// AttachChildren, so without those a template validates as though it had no children at all.
+		//
+		// Deliberately skipped for EDataValidationUsecase::None, which is what Blueprint compilation
+		// passes. This is a content violation, not a syntactic one.
+		const bool bIncludeSCSChildren = GValidateSceneComponentAttachmentSCSChildren
+			&& Context.GetValidationUsecase() != EDataValidationUsecase::None;
+
+		const SceneComponentTypes::FAttachedChildrenArray ChildrenToValidate = bIncludeSCSChildren
+			? GetEffectiveAttachChildren(this)
+			: SceneComponentTypes::FAttachedChildrenArray(GetAttachChildren());
+
+		if (bCheckEditorOnly)
 		{
-			if (	ChildSceneComponent 
-				&& !ChildSceneComponent->IsEditorOnly() 
-				&& !(ChildSceneComponent->GetOwner() && ChildSceneComponent->GetOwner()->IsEditorOnly()))
+			// Resolve once rather than per child
+			const AActor* const OwningActorOrTemplateCDO = GetOwningActorOrTemplateCDO(this);
+
+			for (USceneComponent* ChildSceneComponent : ChildrenToValidate)
 			{
-				Context.AddError(FText::Format(LOCTEXT("SceneComponent_AttachmentEditorOnlyMismatch",
-					"Component {0} is editor-only but it has an attached child {1} that is not"),
-					FText::FromString(GetPathName()),
-					FText::FromString(ChildSceneComponent->GetPathName())
-				));
-				Result = EDataValidationResult::Invalid;
-			}	
+				if (!ChildSceneComponent || ChildSceneComponent->IsEditorOnly())
+				{
+					continue;
+				}
+
+				// Attaching across actors is legal, so an instance child can belong to an actor other than
+				// ours - prefer its own owner whenever it has one.
+				const AActor* ChildOwner = ChildSceneComponent->GetOwner();
+				if (ChildOwner == nullptr)
+				{
+					ChildOwner = OwningActorOrTemplateCDO;
+				}
+
+				if (ChildOwner == nullptr || !ChildOwner->IsEditorOnly())
+				{
+					Context.AddError(FText::Format(LOCTEXT("SceneComponent_AttachmentEditorOnlyMismatch",
+							"Component {0} is editor-only but its attached child {1} is not. "
+							"Children of an editor-only component must also be editor-only, otherwise cooking cannot remove the "
+							"parent."),
+						FText::FromString(GetPathName()),
+						FText::FromString(ChildSceneComponent->GetPathName())
+					));
+					Result = EDataValidationResult::Invalid;
+				}
+			}
+		}
+
+		if (bCheckDetailMode)
+		{
+			const USceneComponent* RootComponent = nullptr;
+			if (const AActor* const Owner = GetOwner())
+			{
+				RootComponent = Owner->GetRootComponent();
+			}
+			// A placed instance has an owning actor; a Blueprint component template is outered to the
+			// generated class instead, and its root lives on the SCS.
+			else if (const USCS_Node* SCSNode = ComponentUtils::FindCorrespondingSCSNode(this))
+			{
+				if (const USimpleConstructionScript* SCS = SCSNode->GetSCS())
+				{
+					RootComponent = SCS->GetSceneRootComponentTemplateOrDefault();
+				}
+			}
+
+			const bool bActorStrippedAtLow = RootComponent && RootComponent->DetailMode > EDetailMode::DM_Low;
+			const bool bActorStrippedAtMedium = RootComponent && RootComponent->DetailMode > EDetailMode::DM_Medium;
+			const bool bActorStrippedAtHigh = RootComponent && RootComponent->DetailMode > EDetailMode::DM_High;
+			for (USceneComponent* ChildSceneComponent : ChildrenToValidate)
+			{
+				if (!ChildSceneComponent || ChildSceneComponent->IsEditorOnly())
+				{
+					continue;
+				}
+			
+				const bool bBrokenAtLow = !bActorStrippedAtLow && DetailMode > EDetailMode::DM_Low && ChildSceneComponent->DetailMode <= EDetailMode::DM_Low;
+				const bool bBrokenAtMedium = !bActorStrippedAtMedium && DetailMode > EDetailMode::DM_Medium && ChildSceneComponent->DetailMode <= EDetailMode::DM_Medium;
+				const bool bBrokenAtHigh = !bActorStrippedAtHigh && DetailMode > EDetailMode::DM_High && ChildSceneComponent->DetailMode <= EDetailMode::DM_High;
+				if((GValidateSceneComponentAttachmentDetailLevel_Low && bBrokenAtLow)
+				|| (GValidateSceneComponentAttachmentDetailLevel_Medium && bBrokenAtMedium)
+				|| (GValidateSceneComponentAttachmentDetailLevel_High && bBrokenAtHigh))
+				{
+					// This child is culled at this detail mode, even though we aren't
+					Context.AddError(FText::Format(LOCTEXT("SceneComponent_AttachmentDetailLevelMismatch",
+						"Component {0} has detail level \"{1}\" but its attached child {2} has the lower detail level \"{3}\". "
+						"An attached child must have a detail level equal to or higher than its parent, otherwise cooking for a "
+						"lower detail level cannot remove the parent."),
+						FText::FromString(GetPathName()),
+						UEnum::GetDisplayValueAsText(DetailMode),
+						FText::FromString(ChildSceneComponent->GetPathName()),
+						UEnum::GetDisplayValueAsText(ChildSceneComponent->DetailMode)
+					));
+					Result = EDataValidationResult::Invalid;
+				}
+			}
 		}
 	}
 
-	if (   DetailMode != EDetailMode::DM_Low 
-		&& (GValidateSceneComponentAttachmentDetailLevel_Low || GValidateSceneComponentAttachmentDetailLevel_Medium || GValidateSceneComponentAttachmentDetailLevel_High))
-	{
-		const AActor* const Owner = GetOwner();
-		const USceneComponent* const RootComponent = Owner ? Owner->GetRootComponent() : nullptr;
-		const bool bActorStrippedAtLow = RootComponent && RootComponent->DetailMode > EDetailMode::DM_Low;
-		const bool bActorStrippedAtMedium = RootComponent && RootComponent->DetailMode > EDetailMode::DM_Medium;
-		const bool bActorStrippedAtHigh = RootComponent && RootComponent->DetailMode > EDetailMode::DM_High;
-		for (USceneComponent* ChildSceneComponent : GetAttachChildren())
-		{
-			if (!ChildSceneComponent || ChildSceneComponent->IsEditorOnly())
-			{
-				continue;
-			}
-			
-			const bool bBrokenAtLow = !bActorStrippedAtLow && DetailMode > EDetailMode::DM_Low && ChildSceneComponent->DetailMode <= EDetailMode::DM_Low;
-			const bool bBrokenAtMedium = !bActorStrippedAtMedium && DetailMode > EDetailMode::DM_Medium && ChildSceneComponent->DetailMode <= EDetailMode::DM_Medium;
-			const bool bBrokenAtHigh = !bActorStrippedAtHigh && DetailMode > EDetailMode::DM_High && ChildSceneComponent->DetailMode <= EDetailMode::DM_High;
-			if((GValidateSceneComponentAttachmentDetailLevel_Low && bBrokenAtLow)
-			|| (GValidateSceneComponentAttachmentDetailLevel_Medium && bBrokenAtMedium)
-			|| (GValidateSceneComponentAttachmentDetailLevel_High && bBrokenAtHigh))
-			{
-				// This child is culled at this detail mode, even though we aren't
-				Context.AddError(FText::Format(LOCTEXT("SceneComponent_AttachmentDetailLevelMismatch",
-					"Component {0} of detail level {1} cannot be removed because it has an attached child {2} of detail level {3}"),
-					FText::FromString(GetPathName()),
-					UEnum::GetDisplayValueAsText(DetailMode),
-					FText::FromString(ChildSceneComponent->GetPathName()),
-					UEnum::GetDisplayValueAsText(ChildSceneComponent->DetailMode)
-				));
-				Result = EDataValidationResult::Invalid;
-			}	
-		}
-	}
 	return CombineDataValidationResults(Result, Super::IsDataValid(Context));
 }
 
