@@ -58,7 +58,9 @@ void UMLAdapterManager::RecreateManagerInstance()
 	if (UMLAdapterManager::IsReady())
 	{
 		UMLAdapterManager& PreviousInstance = UMLAdapterManager::Get();
-		PreviousInstance.ConditionalBeginDestroy();
+		PreviousInstance.Shutdown();
+		PreviousInstance.RemoveFromRoot();
+		PreviousInstance.MarkAsGarbage();
 	}
 #endif // WITH_EDITOR
 
@@ -103,6 +105,7 @@ UMLAdapterManager::UMLAdapterManager(const FObjectInitializer& ObjectInitializer
 {
 	bCommonFunctionsAdded = false;
 	bTickWorldManually = false;
+	bHasShutDown = false;
 
 	if (HasAnyFlags(RF_ClassDefaultObject) == false)
 	{
@@ -135,6 +138,19 @@ void UMLAdapterManager::PostInitProperties()
 
 void UMLAdapterManager::BeginDestroy()
 {
+	Shutdown();
+	Super::BeginDestroy();
+}
+
+void UMLAdapterManager::Shutdown()
+{
+	// the RPC server is global so a second StopServer call could stop a server started by a newer manager instance
+	if (bHasShutDown)
+	{
+		return;
+	}
+	bHasShutDown = true;
+
 	SetSession(nullptr);
 	if (ManagerInstance == this)
 	{
@@ -143,7 +159,6 @@ void UMLAdapterManager::BeginDestroy()
 	}
 	StopServer();
 	CleanUpDelegates();
-	Super::BeginDestroy();
 }
 
 void UMLAdapterManager::StopServer()

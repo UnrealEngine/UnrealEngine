@@ -50,6 +50,9 @@ public:
 	virtual void BeginDestroy() override;
 	virtual void PostInitProperties() override;
 
+	/** Closes the session, stops the RPC server and cleans up delegates. Safe to call multiple times - called during BeginDestroy. */
+	virtual void Shutdown();
+
 	// FTickableGameObject begin
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
@@ -185,7 +188,8 @@ protected:
 
 	uint32 bCommonFunctionsAdded : 1;
 	uint32 bTickWorldManually : 1;
-	
+	uint32 bHasShutDown : 1;
+
 	/** is the manager is in 'manual ticking mode' (where external client is 
 	 * responsible for progressing the world sim by calling 'request_world_tick' 
 	 *	function) the simulation will progress by StepsRequested ticks before pausing */
