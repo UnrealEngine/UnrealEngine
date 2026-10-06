@@ -8,6 +8,7 @@
 #include "Selection/DynamicMeshSelectables.h"
 #include "Selection/DynamicMeshSelectionVisibilityBufferCache.h"
 #include "Selection/GeometrySelectionVisualizer.h"
+#include "Selections/GeometrySelection.h"
 
 namespace UE::Geometry
 {
@@ -25,6 +26,7 @@ public:
 		const FDynamicMeshSelectables::FSelectionMode& InMode, FDynamicMeshSelectableModeData::FRenderDataPtr InModeRenderData);
 	void SetSelection(FDynamicMeshSelectableBitMaskGPUPtr InMask, FDynamicMeshSelectableSoftWeightsGPUPtr InSoftWeights);
 	void SetHover(FDynamicMeshSelectableBitMaskGPUPtr InMask);
+	void SetMarqueePreview(FDynamicMeshSelectableBitMaskGPUPtr InSelectableInRegionMask, EGeometrySelectionChangeType InChangeType);
 	void SetVisibilityBufferCache(FDynamicMeshSelectionVisibilityBufferCachePtr InVisibilityBufferCache);
 
 	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* InRenderer) override;
@@ -48,6 +50,9 @@ private:
 		FDynamicMeshSelectableBitMaskGPUPtr SelectionMask;
 		FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
 		FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights;
+
+		FDynamicMeshSelectableBitMaskGPUPtr MarqueePreviewSelectableInRegionMask;
+		EGeometrySelectionChangeType MarqueePreviewChangeType = EGeometrySelectionChangeType::Replace;
 
 		FDynamicMeshSelectionVisibilityBufferCachePtr VisibilityBufferCache;
 

@@ -569,9 +569,9 @@ FRDGBufferRef FDynamicMeshSelectableBitMaskGPU::AllocateForFill_RenderThread(FRD
 {
 	check(Buffer.IsValid() == false);
 
-	FRDGBufferRef Allocated = InOutGraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumWords()),
-		TEXT("DynamicMeshSelectables.SelectableBitMask"));
+	FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumWords());
+	Desc.Usage |= EBufferUsageFlags::SourceCopy;
+	FRDGBufferRef Allocated = InOutGraphBuilder.CreateBuffer(Desc, TEXT("DynamicMeshSelectables.SelectableBitMask"));
 
 	Buffer = InOutGraphBuilder.ConvertToExternalBuffer(Allocated);
 

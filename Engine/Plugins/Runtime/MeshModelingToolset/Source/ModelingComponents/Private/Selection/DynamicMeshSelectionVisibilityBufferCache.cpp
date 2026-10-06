@@ -48,6 +48,12 @@ namespace DynamicMeshSelectionVisibilityBufferCacheLocals
 	return ViewPixelPolygon;
 }
 
+[[nodiscard]] static bool IsMarqueeRegionValid(const FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery& InMarqueeQuery)
+{
+	return InMarqueeQuery.ViewportBounds.bIsValid
+		&& (InMarqueeQuery.ViewportPolygon.IsSet() == false || InMarqueeQuery.ViewportPolygon->Num() >= 3);
+}
+
 static void AddMarqueePasses(
 	FRDGBuilder& InOutGraphBuilder,
 	const FDynamicMeshSelectionVisibilityBufferCache& InVisibilityBufferCache,
@@ -182,32 +188,24 @@ TArray<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryMarquee(
 
 	TArray<uint64> EncodedSelectionIDs;
 
-	if (InMarqueeQuery.ViewportBounds.bIsValid == false
-		|| (InMarqueeQuery.ViewportPolygon.IsSet() && InMarqueeQuery.ViewportPolygon->Num() < 3))
+	if (IsMarqueeRegionValid(InMarqueeQuery) == false)
 	{
 		return EncodedSelectionIDs;
 	}
 
+	const FDynamicMeshSelectableBitMaskGPURef SelectableInRegionMask = MakeMarqueeMask(InMode, InModeData, InMarqueeQuery);
+
 	TArray<uint32> Words;
-	Words.SetNumZeroed(FMath::Max(1, FMath::DivideAndRoundUp(InModeData.NumSelectables, 32)));
+	Words.SetNumZeroed(SelectableInRegionMask->NumWords());
 
 	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectionQueryMarquee)(
-		[Cache = AsShared(), Mode = InMode, ModeRenderData = InModeData.RenderData, MarqueeQuery = InMarqueeQuery, &Words](
-			FRHICommandListImmediate& InOutRHICmdList)
+		[SelectableInRegionMask, &Words](FRHICommandListImmediate& InOutRHICmdList)
 		{
 			const uint32 NumBytes = (uint32)Words.Num() * sizeof(uint32);
 			FRHIGPUBufferReadback Readback(TEXT("DynamicMeshSelection.MarqueeReadback"));
 			{
 				FRDGBuilder GraphBuilder(InOutRHICmdList);
-
-				FRDGBufferDesc SelectableInRegionMaskDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), Words.Num());
-				SelectableInRegionMaskDesc.Usage |= EBufferUsageFlags::SourceCopy;
-				FRDGBufferRef SelectableInRegionMask = GraphBuilder.CreateBuffer(SelectableInRegionMaskDesc, TEXT("DynamicMeshSelection.MarqueeSelectableInRegionMask"));
-				AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SelectableInRegionMask), 0u);
-
-				AddMarqueePasses(GraphBuilder, *Cache, Mode, *ModeRenderData, MarqueeQuery, SelectableInRegionMask);
-
-				AddEnqueueCopyPass(GraphBuilder, &Readback, SelectableInRegionMask, NumBytes);
+				AddEnqueueCopyPass(GraphBuilder, &Readback, SelectableInRegionMask->Register_RenderThread(GraphBuilder), NumBytes);
 				GraphBuilder.Execute();
 			}
 
@@ -236,6 +234,36 @@ TArray<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryMarquee(
 	}
 
 	return EncodedSelectionIDs;
+}
+
+FDynamicMeshSelectableBitMaskGPURef FDynamicMeshSelectionVisibilityBufferCache::MakeMarqueeMask(
+	const FDynamicMeshSelectables::FSelectionMode& InMode,
+	const FDynamicMeshSelectableModeData& InModeData,
+	const FMarqueeQuery& InMarqueeQuery) const
+{
+	check(IsInGameThread());
+
+	FDynamicMeshSelectableBitMaskGPURef Mask = MakeShared<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>(
+		FMath::Max(1, FMath::DivideAndRoundUp(InModeData.NumSelectables, 32)));
+
+	ENQUEUE_RENDER_COMMAND(DynamicMeshSelectionMakeMarqueeMask)(
+		[Cache = AsShared(), Mode = InMode, ModeRenderData = InModeData.RenderData, MarqueeQuery = InMarqueeQuery,
+			bRegionValid = IsMarqueeRegionValid(InMarqueeQuery), Mask](FRHICommandListImmediate& InOutRHICmdList)
+		{
+			FRDGBuilder GraphBuilder(InOutRHICmdList);
+
+			FRDGBufferRef SelectableInRegionMask = Mask->AllocateForFill_RenderThread(GraphBuilder);
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SelectableInRegionMask), 0u);
+
+			if (bRegionValid)
+			{
+				AddMarqueePasses(GraphBuilder, *Cache, Mode, *ModeRenderData, MarqueeQuery, SelectableInRegionMask);
+			}
+
+			GraphBuilder.Execute();
+		});
+
+	return Mask;
 }
 
 } // namespace UE::Geometry

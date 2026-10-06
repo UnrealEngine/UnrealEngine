@@ -173,6 +173,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FGeometrySelection& HoverPreview,
 		const FGeometrySelection& CurrentSelection) override;
 
+	UE_API virtual void UpdateVisualizerRectangleMarquee(
+		IGeometrySelectionVisualizer* InVisualizer,
+		const TOptional<FRectangleMarqueeQueryInfo>& RectangleMarqueeInfo,
+		const FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig) override;
+
+	UE_API virtual void UpdateVisualizerPolyLassoMarquee(
+		IGeometrySelectionVisualizer* InVisualizer,
+		const TOptional<FPolyLassoMarqueeQueryInfo>& PolyLassoMarqueeInfo,
+		const FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig) override;
+
 	/**
 	 * UpdateAfterGeometryEdit should be called after editing the UDynamicMesh owned by the Selector (TargetMesh). 
 	 * This may be an external DynamicMesh in the case of a DynamicMeshComponent, or a temporary UDynamicMesh in

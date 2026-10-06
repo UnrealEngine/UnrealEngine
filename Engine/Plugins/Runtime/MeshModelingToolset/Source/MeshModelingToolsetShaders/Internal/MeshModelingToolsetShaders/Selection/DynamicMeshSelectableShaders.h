@@ -370,6 +370,30 @@ public:
 		const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
+class FDynamicMeshSelectableApplyMarqueePreviewCS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableApplyMarqueePreviewCS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableApplyMarqueePreviewCS, FGlobalShader);
+
+public:
+	static constexpr uint32 ThreadGroupSize = 64;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, NumSelectableWords)
+		SHADER_PARAMETER(uint32, bKeepSelection)
+		SHADER_PARAMETER(uint32, bRemoveRegion)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SelectionMask)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SelectableInRegionMask)
+
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutDisplayedSelectionMask)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+	static void ModifyCompilationEnvironment(
+		const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+};
+
 class FDynamicMeshSelectableLineOverlayVS : public FGlobalShader
 {
 	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableLineOverlayVS, MESHMODELINGTOOLSETSHADERS_API);

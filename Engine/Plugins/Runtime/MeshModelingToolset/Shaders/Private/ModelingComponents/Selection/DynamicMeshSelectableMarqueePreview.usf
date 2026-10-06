@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+
+uint NumSelectableWords;
+uint bKeepSelection;
+uint bRemoveRegion;
+
+StructuredBuffer<uint> SelectionMask;
+StructuredBuffer<uint> SelectableInRegionMask;
+
+RWStructuredBuffer<uint> OutDisplayedSelectionMask;
+
+[numthreads(THREAD_GROUP_SIZE, 1, 1)]
+void ApplyMarqueePreviewCS(uint3 InDispatchThreadId : SV_DispatchThreadID)
+{
+	const uint WordIndex = InDispatchThreadId.x;
+	if (WordIndex >= NumSelectableWords)
+	{
+		return;
+	}
+
+	const uint SelectionWord = SelectionMask[WordIndex];
+	const uint RegionWord = SelectableInRegionMask[WordIndex];
+	if (bRemoveRegion != 0u)
+	{
+		OutDisplayedSelectionMask[WordIndex] = SelectionWord & ~RegionWord;
+	}
+	else
+	{
+		OutDisplayedSelectionMask[WordIndex] = (bKeepSelection != 0u ? SelectionWord : 0u) | RegionWord;
+	}
+}

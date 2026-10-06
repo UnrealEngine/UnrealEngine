@@ -51,6 +51,11 @@ public:
 		const FDynamicMeshSelectableModeData& InModeData,
 		const FMarqueeQuery& InMarqueeQuery) const;
 
+	FDynamicMeshSelectableBitMaskGPURef MakeMarqueeMask(
+		const FDynamicMeshSelectables::FSelectionMode& InMode,
+		const FDynamicMeshSelectableModeData& InModeData,
+		const FMarqueeQuery& InMarqueeQuery) const;
+
 private:
 	struct FCachedVisibilityBuffer
 	{

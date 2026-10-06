@@ -35,6 +35,11 @@ IMPLEMENT_GLOBAL_SHADER(
 	"DeriveLineOverlayAttributesCS", SF_Compute);
 
 IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableApplyMarqueePreviewCS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableMarqueePreview.usf",
+	"ApplyMarqueePreviewCS", SF_Compute);
+
+IMPLEMENT_GLOBAL_SHADER(
 	FDynamicMeshSelectableLineOverlayVS,
 	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableLineOverlay.usf",
 	"LineOverlayVS", SF_Vertex);
@@ -92,6 +97,20 @@ bool FDynamicMeshSelectableDeriveLineOverlayAttributesCS::ShouldCompilePermutati
 }
 
 void FDynamicMeshSelectableDeriveLineOverlayAttributesCS::ModifyCompilationEnvironment(
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+}
+
+bool FDynamicMeshSelectableApplyMarqueePreviewCS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectableApplyMarqueePreviewCS::ModifyCompilationEnvironment(
 	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 {
 	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);

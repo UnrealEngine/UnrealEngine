@@ -24,8 +24,9 @@ enum class EGeometrySelectionVisualizerDirtyFlags : uint8
 	Selectable = 1 << 1,
 	Hover = 1 << 2,
 	SoftSelection = 1 << 3,
+	MarqueePreview = 1 << 4,
 
-	All = Selection | Selectable | Hover | SoftSelection,
+	All = Selection | Selectable | Hover | SoftSelection | MarqueePreview,
 };
 ENUM_CLASS_FLAGS(EGeometrySelectionVisualizerDirtyFlags);
 

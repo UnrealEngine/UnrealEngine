@@ -473,4 +473,37 @@ void AddDynamicMeshSelectableTriangleOverlayPass(
 		});
 }
 
+FDynamicMeshSelectableBitMaskGPURef AddDynamicMeshSelectableApplyMarqueePreviewPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FSceneView& InView,
+	const FDynamicMeshSelectableBitMaskGPU& InSelectionMask,
+	const FDynamicMeshSelectableBitMaskGPU& InSelectableInRegionMask,
+	EGeometrySelectionChangeType InChangeType)
+{
+	check(InSelectionMask.NumWords() == InSelectableInRegionMask.NumWords());
+
+	const int32 NumSelectableWords = InSelectionMask.NumWords();
+	FDynamicMeshSelectableBitMaskGPURef DisplayedSelectionMask =
+		MakeShared<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>(NumSelectableWords);
+
+	FDynamicMeshSelectableApplyMarqueePreviewCS::FParameters* PassParameters =
+		InOutGraphBuilder.AllocParameters<FDynamicMeshSelectableApplyMarqueePreviewCS::FParameters>();
+	PassParameters->NumSelectableWords = (uint32)NumSelectableWords;
+	PassParameters->bKeepSelection = InChangeType != EGeometrySelectionChangeType::Replace ? 1u : 0u;
+	PassParameters->bRemoveRegion = InChangeType == EGeometrySelectionChangeType::Remove ? 1u : 0u;
+	PassParameters->SelectionMask = InOutGraphBuilder.CreateSRV(InSelectionMask.Register_RenderThread(InOutGraphBuilder));
+	PassParameters->SelectableInRegionMask = InOutGraphBuilder.CreateSRV(InSelectableInRegionMask.Register_RenderThread(InOutGraphBuilder));
+	PassParameters->OutDisplayedSelectionMask = InOutGraphBuilder.CreateUAV(DisplayedSelectionMask->AllocateForFill_RenderThread(InOutGraphBuilder));
+
+	TShaderMapRef<FDynamicMeshSelectableApplyMarqueePreviewCS> ComputeShader(GetGlobalShaderMap(InView.GetShaderPlatform()));
+	FComputeShaderUtils::AddPass(
+		InOutGraphBuilder,
+		RDG_EVENT_NAME("DynamicMeshSelection.ApplyMarqueePreview"),
+		ComputeShader,
+		PassParameters,
+		FComputeShaderUtils::GetGroupCount(NumSelectableWords, (int32)FDynamicMeshSelectableApplyMarqueePreviewCS::ThreadGroupSize));
+
+	return DisplayedSelectionMask;
+}
+
 }

@@ -40,6 +40,7 @@ public:
 
 	bool IsSelectionDirty() const;
 	bool IsHoverDirty() const;
+	bool IsMarqueePreviewDirty() const;
 
 	void SetLocalToWorld(const FTransform& InLocalToWorld);
 	void SetSelection(
@@ -47,6 +48,8 @@ public:
 	void SetHover(
 		const UE::Geometry::FGeometrySelection& InHoverPreview, const UE::Geometry::FGeometrySelection& InCurrentSelection,
 		UE::Geometry::FDynamicMeshSelectables& InOutSelectables);
+	void SetMarqueePreview(
+		UE::Geometry::FDynamicMeshSelectableBitMaskGPUPtr InSelectableInRegionMask, UE::Geometry::EGeometrySelectionChangeType InChangeType);
 
 private:
 	bool IsPresented() const

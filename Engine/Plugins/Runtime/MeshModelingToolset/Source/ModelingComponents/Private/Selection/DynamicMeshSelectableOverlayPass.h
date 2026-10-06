@@ -7,6 +7,7 @@
 #include "Selection/DynamicMeshSelectables.h"
 #include "Selection/DynamicMeshSelectionTriangleVisibilityPass.h"
 #include "Selection/GeometrySelectionVisualizer.h"
+#include "Selections/GeometrySelection.h"
 
 class FSceneView;
 
@@ -65,5 +66,12 @@ void AddDynamicMeshSelectableTriangleOverlayPass(
 	FRDGBufferRef InVertexPositionsPerTriangleCorner,
 	bool bInSelectableFaceIndexIsTriangleIndex,
 	FRDGBufferRef InSelectableFacePerTriangle);
+
+FDynamicMeshSelectableBitMaskGPURef AddDynamicMeshSelectableApplyMarqueePreviewPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FSceneView& InView,
+	const FDynamicMeshSelectableBitMaskGPU& InSelectionMask,
+	const FDynamicMeshSelectableBitMaskGPU& InSelectableInRegionMask,
+	EGeometrySelectionChangeType InChangeType);
 
 }

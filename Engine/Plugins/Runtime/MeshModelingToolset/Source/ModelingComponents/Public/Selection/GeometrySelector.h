@@ -8,6 +8,7 @@
 #include "Selections/GeometrySelectionUtil.h"
 #include "FrameTypes.h"
 #include "InputState.h"
+#include "Misc/Optional.h"
 #include "ToolContextInterfaces.h"
 #include "UObject/ScriptInterface.h"
 
@@ -594,6 +595,26 @@ public:
 		IGeometrySelectionVisualizer* Visualizer,
 		const FGeometrySelection& HoverPreview,
 		const FGeometrySelection& CurrentSelection) { }
+
+	/**
+	 * Set visualizer's marquee preview to the selection UpdateSelectionViaRectangleMarquee would produce
+	 * @param RectangleMarqueeInfo the in-progress rectangle, or unset to clear the marquee preview
+	 */
+	virtual void UpdateVisualizerRectangleMarquee(
+		IGeometrySelectionVisualizer* Visualizer,
+		const TOptional<FRectangleMarqueeQueryInfo>& RectangleMarqueeInfo,
+		const FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig) { }
+
+	/**
+	 * Set visualizer's marquee preview to the selection UpdateSelectionViaPolyLassoMarquee would produce
+	 * @param PolyLassoMarqueeInfo the in-progress lasso, or unset to clear the marquee preview
+	 */
+	virtual void UpdateVisualizerPolyLassoMarquee(
+		IGeometrySelectionVisualizer* Visualizer,
+		const TOptional<FPolyLassoMarqueeQueryInfo>& PolyLassoMarqueeInfo,
+		const FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig) { }
 	
 	/**
 	 * Create and initialize a IGeometrySelectionTransformer for the provided Selection.

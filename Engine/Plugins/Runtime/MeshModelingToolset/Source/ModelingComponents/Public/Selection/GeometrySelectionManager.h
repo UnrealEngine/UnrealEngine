@@ -398,6 +398,29 @@ public:
 	 */
 	UE_API virtual void ClearSelectionPreview();
 
+	/**
+	 * Update the active marquee preview from an in-progress rectangle marquee, presenting the selection
+	 * UpdateSelectionViaRectangleMarquee would produce with the same UpdateConfig.
+	 */
+	UE_API virtual void UpdateSelectionPreviewViaRectangleMarquee(
+		const IGeometrySelector::FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+		const FGeometrySelectionUpdateConfig& UpdateConfig
+	);
+
+	/**
+	 * Update the active marquee preview from an in-progress poly lasso marquee, presenting the selection
+	 * UpdateSelectionViaPolyLassoMarquee would produce with the same UpdateConfig.
+	 */
+	UE_API virtual void UpdateSelectionPreviewViaPolyLassoMarquee(
+		const IGeometrySelector::FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+		const FGeometrySelectionUpdateConfig& UpdateConfig
+	);
+
+	/**
+	 * Resets the active marquee preview.
+	 */
+	UE_API virtual void ClearMarqueeSelectionPreview();
+
 	
 	//
 	// Selection queries
@@ -716,6 +739,10 @@ private:
 	UE::Geometry::FGeometrySelectionVisualizerStyle CachedVisualizerStyle;
 
 	FGeometrySelection ActivePreviewSelection;
+
+	TOptional<IGeometrySelector::FRectangleMarqueeQueryInfo> ActiveRectangleMarqueePreview;
+	TOptional<IGeometrySelector::FPolyLassoMarqueeQueryInfo> ActivePolyLassoMarqueePreview;
+	FGeometrySelectionUpdateConfig ActiveMarqueePreviewUpdateConfig;
 
 	UE_API void CreateVisualizerForTarget();
 	UE_API void DestroyActiveVisualizer();

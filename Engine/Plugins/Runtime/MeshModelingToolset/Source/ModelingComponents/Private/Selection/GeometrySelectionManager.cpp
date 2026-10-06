@@ -1321,6 +1321,36 @@ void UGeometrySelectionManager::ClearSelectionPreview()
 	}
 }
 
+void UGeometrySelectionManager::UpdateSelectionPreviewViaRectangleMarquee(
+	const IGeometrySelector::FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+	const FGeometrySelectionUpdateConfig& UpdateConfig )
+{
+	ActiveRectangleMarqueePreview = RectangleMarqueeInfo;
+	ActivePolyLassoMarqueePreview.Reset();
+	ActiveMarqueePreviewUpdateConfig = UpdateConfig;
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
+}
+
+void UGeometrySelectionManager::UpdateSelectionPreviewViaPolyLassoMarquee(
+	const IGeometrySelector::FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+	const FGeometrySelectionUpdateConfig& UpdateConfig )
+{
+	ActivePolyLassoMarqueePreview = PolyLassoMarqueeInfo;
+	ActiveRectangleMarqueePreview.Reset();
+	ActiveMarqueePreviewUpdateConfig = UpdateConfig;
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
+}
+
+void UGeometrySelectionManager::ClearMarqueeSelectionPreview()
+{
+	if (ActiveRectangleMarqueePreview.IsSet() || ActivePolyLassoMarqueePreview.IsSet())
+	{
+		ActiveRectangleMarqueePreview.Reset();
+		ActivePolyLassoMarqueePreview.Reset();
+		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
+	}
+}
+
 bool UGeometrySelectionManager::GetSelectionBounds(FGeometrySelectionBounds& BoundsOut) const
 {
 	BoundsOut = FGeometrySelectionBounds();
@@ -1742,6 +1772,8 @@ void UGeometrySelectionManager::DestroyActiveVisualizer()
 
 	// the preview refers to elements of the Target that is no longer presented
 	ActivePreviewSelection.Reset();
+	ActiveRectangleMarqueePreview.Reset();
+	ActivePolyLassoMarqueePreview.Reset();
 }
 
 
@@ -1840,6 +1872,16 @@ void UGeometrySelectionManager::Render(IToolsContextRenderAPI* RenderAPI)
 
 		Target->Selector->UpdateVisualizerSelection(Visualizer, Target->Selection);
 		Target->Selector->UpdateVisualizerHover(Visualizer, ActivePreviewSelection, Target->Selection);
+		if (ActivePolyLassoMarqueePreview.IsSet())
+		{
+			Target->Selector->UpdateVisualizerPolyLassoMarquee(
+				Visualizer, ActivePolyLassoMarqueePreview, *Target->SelectionEditor, ActiveMarqueePreviewUpdateConfig);
+		}
+		else
+		{
+			Target->Selector->UpdateVisualizerRectangleMarquee(
+				Visualizer, ActiveRectangleMarqueePreview, *Target->SelectionEditor, ActiveMarqueePreviewUpdateConfig);
+		}
 	}
 
 	Visualizer->Render(RenderAPI);

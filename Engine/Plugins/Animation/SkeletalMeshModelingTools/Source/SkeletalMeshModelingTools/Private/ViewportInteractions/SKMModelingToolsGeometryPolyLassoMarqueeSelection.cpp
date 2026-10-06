@@ -9,6 +9,33 @@
 #include "Selection/GeometrySelectionManager.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
+namespace SKMModelingToolsGeometryPolyLassoMarqueeSelectionLocals
+{
+
+[[nodiscard]] static bool CanUpdateSelection(const TWeakObjectPtr<UGeometrySelectionManager>& InSelectionManager)
+{
+	return InSelectionManager.IsValid()
+		&& InSelectionManager->HasActiveTargets()
+		&& InSelectionManager->GetMeshTopologyMode() != UGeometrySelectionManager::EMeshTopologyMode::None;
+}
+
+[[nodiscard]] static UE::Geometry::FGeometrySelectionUpdateConfig MakeUpdateConfig(const FInputDeviceState& InInputState)
+{
+	UE::Geometry::FGeometrySelectionUpdateConfig UpdateConfig;
+	UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Replace;
+	if (FInputDeviceState::IsShiftKeyDown(InInputState))
+	{
+		UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Add;
+	}
+	else if (FInputDeviceState::IsCtrlKeyDown(InInputState))
+	{
+		UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Remove;
+	}
+	return UpdateConfig;
+}
+
+} // namespace SKMModelingToolsGeometryPolyLassoMarqueeSelectionLocals
+
 USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection::USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection()
 {
 	InteractionName = TEXT("Skeletal Mesh Modeling Tools Geometry Poly Lasso Marquee Selection");
@@ -87,24 +114,22 @@ void USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection::OnDragStart(co
 void USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection::OnDrag(const FDragArgs& InDrag)
 {
 	DeviceRays.Add(InDrag.Ray);
+
+	if (SKMModelingToolsGeometryPolyLassoMarqueeSelectionLocals::CanUpdateSelection(SelectionManager))
+	{
+		IGeometrySelector::FPolyLassoMarqueeQueryInfo PolyLassoMarqueeInfo;
+		PolyLassoMarqueeInfo.DeviceRays = DeviceRays;
+		SelectionManager->GetToolsContext()->ToolManager->GetContextQueriesAPI()->GetCurrentViewState(PolyLassoMarqueeInfo.CameraState);
+
+		SelectionManager->UpdateSelectionPreviewViaPolyLassoMarquee(PolyLassoMarqueeInfo, SKMModelingToolsGeometryPolyLassoMarqueeSelectionLocals::MakeUpdateConfig(InputState));
+	}
 }
 
 void USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
-	if (SelectionManager.IsValid()
-		&& SelectionManager->HasActiveTargets()
-		&& SelectionManager->GetMeshTopologyMode() != UGeometrySelectionManager::EMeshTopologyMode::None)
+	if (SKMModelingToolsGeometryPolyLassoMarqueeSelectionLocals::CanUpdateSelection(SelectionManager))
 	{
-		UE::Geometry::FGeometrySelectionUpdateConfig UpdateConfig;
-		UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Replace;
-		if (FInputDeviceState::IsShiftKeyDown(InputState))
-		{
-			UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Add;
-		}
-		else if (FInputDeviceState::IsCtrlKeyDown(InputState))
-		{
-			UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Remove;
-		}
+		const UE::Geometry::FGeometrySelectionUpdateConfig UpdateConfig = SKMModelingToolsGeometryPolyLassoMarqueeSelectionLocals::MakeUpdateConfig(InputState);
 
 		IGeometrySelector::FPolyLassoMarqueeQueryInfo PolyLassoMarqueeInfo;
 		PolyLassoMarqueeInfo.DeviceRays = MoveTemp(DeviceRays);
@@ -116,6 +141,11 @@ void USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection::OnDragEnd(cons
 	}
 
 	DeviceRays.Reset();
+
+	if (SelectionManager.IsValid())
+	{
+		SelectionManager->ClearMarqueeSelectionPreview();
+	}
 
 	UDragToolInteraction::OnDragEnd(InReleasePos);
 }

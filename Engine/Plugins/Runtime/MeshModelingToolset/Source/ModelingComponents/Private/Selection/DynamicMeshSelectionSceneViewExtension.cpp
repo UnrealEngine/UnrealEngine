@@ -90,6 +90,7 @@ void FDynamicMeshSelectionSceneViewExtension::SetSelectable(
 	DisplayState.SelectionMask.Reset();
 	DisplayState.HoverMask.Reset();
 	DisplayState.SoftWeights.Reset();
+	DisplayState.MarqueePreviewSelectableInRegionMask.Reset();
 	bDisplayDirty = true;
 }
 
@@ -104,6 +105,14 @@ void FDynamicMeshSelectionSceneViewExtension::SetSelection(
 void FDynamicMeshSelectionSceneViewExtension::SetHover(FDynamicMeshSelectableBitMaskGPUPtr InMask)
 {
 	DisplayState.HoverMask = MoveTemp(InMask);
+	bDisplayDirty = true;
+}
+
+void FDynamicMeshSelectionSceneViewExtension::SetMarqueePreview(
+	FDynamicMeshSelectableBitMaskGPUPtr InSelectableInRegionMask, EGeometrySelectionChangeType InChangeType)
+{
+	DisplayState.MarqueePreviewSelectableInRegionMask = MoveTemp(InSelectableInRegionMask);
+	DisplayState.MarqueePreviewChangeType = InChangeType;
 	bDisplayDirty = true;
 }
 
@@ -240,6 +249,16 @@ void FDynamicMeshSelectionSceneViewExtension::Render_RenderThread(
 	OverlayInputs.VisibilityBuffer = VisibilityBuffer;
 	OverlayInputs.SurfaceDepth = SurfaceDepth;
 	OverlayInputs.SceneDepth = InSceneDepth;
+
+	const FDynamicMeshSelectableBitMaskGPUPtr& MarqueePreviewSelectableInRegionMask = DisplayState_RenderThread.MarqueePreviewSelectableInRegionMask;
+	const bool bShowMarqueePreview = OverlayInputs.SelectionMask.IsValid() && MarqueePreviewSelectableInRegionMask.IsValid()
+		&& MarqueePreviewSelectableInRegionMask->NumWords() == OverlayInputs.SelectionMask->NumWords();
+	if (bShowMarqueePreview)
+	{
+		OverlayInputs.SelectionMask = AddDynamicMeshSelectableApplyMarqueePreviewPass(
+			InOutGraphBuilder, InView, *OverlayInputs.SelectionMask, *MarqueePreviewSelectableInRegionMask,
+			DisplayState_RenderThread.MarqueePreviewChangeType);
+	}
 
 	const FDynamicMeshSelectableOverlayLayers OverlayLayers =
 		ModeRenderData.AddOverlayPassesFunc(InOutGraphBuilder, InView, OverlayInputs);

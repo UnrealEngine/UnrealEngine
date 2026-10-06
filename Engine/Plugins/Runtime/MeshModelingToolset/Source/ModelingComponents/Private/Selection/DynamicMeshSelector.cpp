@@ -1201,6 +1201,72 @@ void FBaseDynamicMeshSelector::UpdateVisualizerHover(
 }
 
 
+void FBaseDynamicMeshSelector::UpdateVisualizerRectangleMarquee(
+	IGeometrySelectionVisualizer* InVisualizer,
+	const TOptional<FRectangleMarqueeQueryInfo>& RectangleMarqueeInfo,
+	const FGeometrySelectionEditor& SelectionEditor,
+	const FGeometrySelectionUpdateConfig& UpdateConfig)
+{
+	UDynamicMeshSelectionVisualizer* Visualizer = AsDynamicMeshSelectionVisualizer(InVisualizer);
+	if (Visualizer == nullptr || TargetMesh.IsValid() == false || Visualizer->IsMarqueePreviewDirty() == false)
+	{
+		return;
+	}
+
+	FDynamicMeshSelectableBitMaskGPUPtr SelectableInRegionMask;
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType());
+	const bool bCanPreview = RectangleMarqueeInfo.IsSet() && (IsLockable() && IsLocked()) == false
+		&& FDynamicMeshSelectables::IsGPUSupported() && FDynamicMeshSelectables::IsModeSupported(SelectionMode);
+	if (bCanPreview)
+	{
+		const FInputDeviceRay CornerDeviceRays[] = { RectangleMarqueeInfo->StartDeviceRay, RectangleMarqueeInfo->EndDeviceRay };
+		const TOptional<TArray<FVector2D>> ViewportPositions = GetViewportPositions(CornerDeviceRays);
+		if (ViewportPositions.IsSet())
+		{
+			const FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery MarqueeQuery =
+				MakeMarqueeQuery(RectangleMarqueeInfo->CameraState, SelectionEditor.GetQueryConfig(), ViewportPositions.GetValue());
+			SelectableInRegionMask = GetVisibilityBufferCache()->MakeMarqueeMask(
+				SelectionMode, GetSelectables().GetOrBuildModeData(SelectionMode), MarqueeQuery);
+		}
+	}
+
+	Visualizer->SetMarqueePreview(MoveTemp(SelectableInRegionMask), UpdateConfig.ChangeType);
+}
+
+
+void FBaseDynamicMeshSelector::UpdateVisualizerPolyLassoMarquee(
+	IGeometrySelectionVisualizer* InVisualizer,
+	const TOptional<FPolyLassoMarqueeQueryInfo>& PolyLassoMarqueeInfo,
+	const FGeometrySelectionEditor& SelectionEditor,
+	const FGeometrySelectionUpdateConfig& UpdateConfig)
+{
+	UDynamicMeshSelectionVisualizer* Visualizer = AsDynamicMeshSelectionVisualizer(InVisualizer);
+	if (Visualizer == nullptr || TargetMesh.IsValid() == false || Visualizer->IsMarqueePreviewDirty() == false)
+	{
+		return;
+	}
+
+	FDynamicMeshSelectableBitMaskGPUPtr SelectableInRegionMask;
+	const FDynamicMeshSelectables::FSelectionMode SelectionMode(SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType());
+	const bool bCanPreview = PolyLassoMarqueeInfo.IsSet() && (IsLockable() && IsLocked()) == false
+		&& FDynamicMeshSelectables::IsGPUSupported() && FDynamicMeshSelectables::IsModeSupported(SelectionMode);
+	if (bCanPreview)
+	{
+		TOptional<TArray<FVector2D>> ViewportPositions = GetViewportPositions(PolyLassoMarqueeInfo->DeviceRays);
+		if (ViewportPositions.IsSet())
+		{
+			FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery MarqueeQuery =
+				MakeMarqueeQuery(PolyLassoMarqueeInfo->CameraState, SelectionEditor.GetQueryConfig(), ViewportPositions.GetValue());
+			MarqueeQuery.ViewportPolygon = MoveTemp(ViewportPositions.GetValue());
+			SelectableInRegionMask = GetVisibilityBufferCache()->MakeMarqueeMask(
+				SelectionMode, GetSelectables().GetOrBuildModeData(SelectionMode), MarqueeQuery);
+		}
+	}
+
+	Visualizer->SetMarqueePreview(MoveTemp(SelectableInRegionMask), UpdateConfig.ChangeType);
+}
+
+
 
 
 

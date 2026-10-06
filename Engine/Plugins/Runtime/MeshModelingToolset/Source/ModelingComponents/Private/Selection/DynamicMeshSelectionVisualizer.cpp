@@ -110,6 +110,11 @@ bool UDynamicMeshSelectionVisualizer::IsHoverDirty() const
 	return IsPresented() && EnumHasAnyFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Hover);
 }
 
+bool UDynamicMeshSelectionVisualizer::IsMarqueePreviewDirty() const
+{
+	return IsPresented() && EnumHasAnyFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
+}
+
 void UDynamicMeshSelectionVisualizer::SetLocalToWorld(const FTransform& InLocalToWorld)
 {
 	if (ViewExtension.IsValid())
@@ -179,6 +184,17 @@ void UDynamicMeshSelectionVisualizer::SetHover(
 	}
 
 	EnumRemoveFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Hover);
+}
+
+void UDynamicMeshSelectionVisualizer::SetMarqueePreview(
+	FDynamicMeshSelectableBitMaskGPUPtr InSelectableInRegionMask, EGeometrySelectionChangeType InChangeType)
+{
+	if (ViewExtension.IsValid())
+	{
+		ViewExtension->SetMarqueePreview(MoveTemp(InSelectableInRegionMask), InChangeType);
+	}
+
+	EnumRemoveFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
 }
 
 void UDynamicMeshSelectionVisualizer::SetSelectable(
