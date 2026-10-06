@@ -646,12 +646,15 @@ public:
 	virtual RowHandle GetRelationSubject(RelationTypeHandle Type, RowHandle Object) const = 0;
 
 	/**
-	 * @section Hierarchical Relation Queries (requires HierarchyMode != EHierarchyMode::Disabled)
-	 * GetDescendants and TraverseDescendants only follow subject edges and work on any relation type.
+	 * @section Hierarchical Relation Queries
+	 * IsDescendantOf, IsAncestorOf, GetDescendants and TraverseDescendants only follow relation edges and work on any relation type.
+	 * The remaining queries in this section read hierarchy metadata and require HierarchyMode != EHierarchyMode::Disabled.
 	 */
 
 	/**
-	 * Checks if Descendant is anywhere below Ancestor in the hierarchy.
+	 * Checks if Descendant reaches Ancestor by following object edges. Works on any relation type.
+	 * Every object of a row is followed, so on a many-to-many type all paths upward count.
+	 * IntervalEncoded types with an exclusive Object role answer in O(1) while their intervals are fresh.
 	 * @param bIncludeSelf If true, returns true when Descendant == Ancestor.
 	 */
 	virtual bool IsDescendantOf(
@@ -661,7 +664,7 @@ public:
 		bool bIncludeSelf = false) const = 0;
 
 	/**
-	 * Checks if Ancestor is anywhere above Descendant in the hierarchy.
+	 * Checks if Ancestor is reached from Descendant by following object edges. Works on any relation type.
 	 * Equivalent to IsDescendantOf with arguments swapped.
 	 * @param bIncludeSelf If true, returns true when Ancestor == Descendant.
 	 */

@@ -1665,7 +1665,8 @@ bool UEditorDataStorage::IsDescendantOf(
 		return false;
 	}
 
-	return Environment->GetHierarchicalRelationManager().IsDescendantOf(*this, Type, Descendant, Ancestor, bIncludeSelf);
+	const bool bExclusiveObject = Environment->GetRelationAdapter().HasExclusiveObject(Type);
+	return Environment->GetHierarchicalRelationManager().IsDescendantOf(*this, Type, Descendant, Ancestor, bIncludeSelf, bExclusiveObject);
 }
 
 UE::Editor::DataStorage::RowHandle UEditorDataStorage::GetHierarchyRoot(

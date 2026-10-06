@@ -589,12 +589,55 @@ static TOptional<bool> TryIntervalDescendantCheck(
 	return {};
 }
 
+/**
+ * Shared upward walk for IsDescendantOf.
+ *
+ * Follows every Object edge from Descendant until Ancestor is reached or no unvisited row
+ * remains. A row reachable through several objects is expanded once.
+ *
+ * @param ForEachObjectFunction Callable: (RowHandle Subject, TFunctionRef<void(RowHandle Object)> Callback)
+ */
+template<typename ForEachObjectFunctionType>
+static bool WalkObjectsToAncestor(RowHandle Descendant, RowHandle Ancestor, bool bAssertOnRevisit, ForEachObjectFunctionType&& ForEachObjectFunction)
+{
+	FMemMark Mark(FMemStack::Get());
+	TSet<RowHandle, DefaultKeyFuncs<RowHandle>, FMemStackSetAllocator> VisitedRows;
+	VisitedRows.Add(Descendant);
+	// Intentionally not an FRowHandleArray: this is a scratch stack that needs Pop and inline storage, not sorted-set tracking.
+	TArray<RowHandle, TInlineAllocator<64>> Stack;
+	Stack.Push(Descendant);
+
+	bool bReachedAncestor = false;
+	while (!bReachedAncestor && !Stack.IsEmpty())
+	{
+		const RowHandle CurrentRow = Stack.Pop();
+		ForEachObjectFunction(CurrentRow, [Ancestor, bAssertOnRevisit, &VisitedRows, &Stack, &bReachedAncestor](RowHandle ObjectRow)
+		{
+			if (ObjectRow == Ancestor)
+			{
+				bReachedAncestor = true;
+			}
+			else if (VisitedRows.Contains(ObjectRow))
+			{
+				ensureMsgf(!bAssertOnRevisit, TEXT("IsDescendantOf: cycle detected in hierarchy"));
+			}
+			else
+			{
+				VisitedRows.Add(ObjectRow);
+				Stack.Push(ObjectRow);
+			}
+		});
+	}
+	return bReachedAncestor;
+}
+
 bool FTedsHierarchicalRelationManager::IsDescendantOf(
 	const ICoreProvider& Provider,
 	RelationTypeHandle Type,
 	RowHandle Descendant,
 	RowHandle Ancestor,
-	bool bIncludeSelf) const
+	bool bIncludeSelf,
+	bool bExclusiveObject) const
 {
 	if (Ancestor == InvalidRowHandle || Descendant == InvalidRowHandle)
 	{
@@ -606,40 +649,31 @@ bool FTedsHierarchicalRelationManager::IsDescendantOf(
 		return bIncludeSelf;
 	}
 
-	const FHierarchySettings* SettingsPtr = TypeSettings.Find(Type);
-	if (!SettingsPtr)
+	// Intervals describe a single parent per row, so they only answer for exclusive-Object types.
+	const FHierarchySettings* Settings = bExclusiveObject ? TypeSettings.Find(Type) : nullptr;
+	if (Settings)
 	{
-		return false; // Disabled or unregistered relation type has no hierarchy data.
-	}
-	const FHierarchySettings& Settings = *SettingsPtr;
-	const EHierarchyMode Mode = Settings.Mode;
-	const uint32 CurrentTypeVersion = TypeVersions.FindRef(Type);
+		auto ReadMetadataViaProvider = [this, &Provider](RowHandle RelationRow) -> const FIntervalEncodedHierarchyMetadata*
+		{
+			return ReadIntervalMetadata(Provider, RelationRow);
+		};
 
-	auto ReadMetadataViaProvider = [this, &Provider](RowHandle RelationRow) -> const FIntervalEncodedHierarchyMetadata*
-	{
-		return ReadIntervalMetadata(Provider, RelationRow);
-	};
+		TOptional<bool> IntervalResult = TryIntervalDescendantCheck(
+			FindRelationRow(Type, Descendant),
+			FindRelationRow(Type, Ancestor),
+			Settings->Mode, TypeVersions.FindRef(Type), ReadMetadataViaProvider);
 
-	TOptional<bool> IntervalResult = TryIntervalDescendantCheck(
-		FindRelationRow(Type, Descendant),
-		FindRelationRow(Type, Ancestor),
-		Mode, CurrentTypeVersion, ReadMetadataViaProvider);
-
-	if (IntervalResult.IsSet())
-	{
-		return IntervalResult.GetValue();
+		if (IntervalResult.IsSet())
+		{
+			return IntervalResult.GetValue();
+		}
 	}
 
-	// Fallback: walk the parent chain (with cycle guard)
-	RowHandle CurrentRow = Descendant;
-	int32 WalkDepth = 0;
-	while (CurrentRow != InvalidRowHandle && CurrentRow != Ancestor && ++WalkDepth < MaxHierarchyWalkDepth)
-	{
-		CurrentRow = Provider.GetRelationObject(Type, CurrentRow);
-	}
-	ensureMsgf(WalkDepth < MaxHierarchyWalkDepth,
-		TEXT("IsDescendantOf: parent-chain depth exceeded limit, possible hierarchy cycle"));
-	return CurrentRow == Ancestor;
+	return WalkObjectsToAncestor(Descendant, Ancestor, bExclusiveObject,
+		[&Provider, Type](RowHandle Subject, TFunctionRef<void(RowHandle)> Callback)
+		{
+			Provider.ForEachRelationObject(Type, Subject, Callback);
+		});
 }
 
 bool FTedsHierarchicalRelationManager::IsDescendantOf(
@@ -660,54 +694,54 @@ bool FTedsHierarchicalRelationManager::IsDescendantOf(
 		return bIncludeSelf;
 	}
 
-	const FHierarchySettings* SettingsPtr = TypeSettings.Find(Type);
-	if (!SettingsPtr)
+	// Mass only allocates relation data on the first edge, so a type without it has nothing to reach.
+	if (!RelationAdapter.HasMassRelationData(Type))
 	{
-		return false; // Disabled or unregistered relation type has no hierarchy data.
-	}
-	const FHierarchySettings& Settings = *SettingsPtr;
-	const EHierarchyMode Mode = Settings.Mode;
-	const uint32 CurrentTypeVersion = TypeVersions.FindRef(Type);
-
-	// Read FIntervalEncodedHierarchyMetadata via Mass fragment access (no ICoreProvider needed)
-	auto ReadMetadataFromMass = [&EntityManager](RowHandle RelationRow) -> const FIntervalEncodedHierarchyMetadata*
-	{
-		const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(RelationRow);
-		if (!EntityManager.IsEntityActive(Entity))
-		{
-			return nullptr;
-		}
-		FStructView View = EntityManager.GetFragmentDataStruct(Entity, FIntervalEncodedHierarchyMetadata::StaticStruct());
-		if (!View.IsValid())
-		{
-			return nullptr;
-		}
-		return reinterpret_cast<const FIntervalEncodedHierarchyMetadata*>(View.GetMemory());
-	};
-
-	TOptional<bool> IntervalResult = TryIntervalDescendantCheck(
-		FindRelationRow(Type, Descendant),
-		FindRelationRow(Type, Ancestor),
-		Mode, CurrentTypeVersion, ReadMetadataFromMass);
-
-	if (IntervalResult.IsSet())
-	{
-		return IntervalResult.GetValue();
+		return false;
 	}
 
-	// Fallback: walk ancestor chain via Mass relation manager (with cycle guard)
+	// Intervals describe a single parent per row, so they only answer for exclusive-Object types.
+	const bool bExclusiveObject = RelationAdapter.HasExclusiveObject(Type);
+	const FHierarchySettings* Settings = bExclusiveObject ? TypeSettings.Find(Type) : nullptr;
+	if (Settings)
+	{
+		// Read FIntervalEncodedHierarchyMetadata via Mass fragment access (no ICoreProvider needed)
+		auto ReadMetadataFromMass = [&EntityManager](RowHandle RelationRow) -> const FIntervalEncodedHierarchyMetadata*
+		{
+			const FMassEntityHandle Entity = FMassEntityHandle::FromNumber(RelationRow);
+			if (!EntityManager.IsEntityActive(Entity))
+			{
+				return nullptr;
+			}
+			FStructView View = EntityManager.GetFragmentDataStruct(Entity, FIntervalEncodedHierarchyMetadata::StaticStruct());
+			if (!View.IsValid())
+			{
+				return nullptr;
+			}
+			return reinterpret_cast<const FIntervalEncodedHierarchyMetadata*>(View.GetMemory());
+		};
+
+		TOptional<bool> IntervalResult = TryIntervalDescendantCheck(
+			FindRelationRow(Type, Descendant),
+			FindRelationRow(Type, Ancestor),
+			Settings->Mode, TypeVersions.FindRef(Type), ReadMetadataFromMass);
+
+		if (IntervalResult.IsSet())
+		{
+			return IntervalResult.GetValue();
+		}
+	}
+
 	const UE::Mass::FTypeHandle MassHandle = RelationAdapter.GetMassHandle(Type);
-	RowHandle CurrentRow = Descendant;
-	int32 WalkDepth = 0;
-	while (CurrentRow != InvalidRowHandle && CurrentRow != Ancestor && ++WalkDepth < MaxHierarchyWalkDepth)
-	{
-		const TArray<FMassEntityHandle> AncestorHandles = EntityManager.GetRelationManager().GetRelationObjects(
-			MassHandle, FMassEntityHandle::FromNumber(CurrentRow));
-		CurrentRow = AncestorHandles.Num() > 0 ? AncestorHandles[0].AsNumber() : InvalidRowHandle;
-	}
-	ensureMsgf(WalkDepth < MaxHierarchyWalkDepth,
-		TEXT("IsDescendantOf(EntityManager): ancestor-chain depth exceeded limit, possible hierarchy cycle"));
-	return CurrentRow == Ancestor;
+	return WalkObjectsToAncestor(Descendant, Ancestor, bExclusiveObject,
+		[&EntityManager, MassHandle](RowHandle Subject, TFunctionRef<void(RowHandle)> Callback)
+		{
+			EntityManager.GetRelationManager().ForEachRelationObject(MassHandle, FMassEntityHandle::FromNumber(Subject),
+				[&Callback](FMassEntityHandle Object)
+				{
+					Callback(Object.AsNumber());
+				});
+		});
 }
 
 RowHandle FTedsHierarchicalRelationManager::GetHierarchyRoot(

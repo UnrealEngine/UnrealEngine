@@ -308,21 +308,19 @@ namespace UE::Editor::DataStorage::Queries
 		TYPEDELEMENTFRAMEWORK_API FSimpleQuery& IsObjectOf(RelationTypeHandle RelationType, RowHandle Subject);
 
 		// ============================================================================
-		// Hierarchy Conditions (for hierarchical relation types)
+		// Hierarchy Conditions
 		// ============================================================================
 
 		/**
-		 * Filter to rows that are descendants of the specified ancestor in the given hierarchical relation.
-		 * Uses interval encoding for O(1) evaluation per row.
-		 * @param RelationType Must be a hierarchical relation type (HierarchyMode != EHierarchyMode::Disabled)
+		 * Filter to rows that are descendants of the specified ancestor in the given relation. Works on any relation type.
+		 * IntervalEncoded relation types with an exclusive Object role evaluate in O(1) per row while their intervals are fresh; other types walk the object edges.
 		 * @param Ancestor The ancestor row to test against
 		 * @param bIncludeSelf If true, the ancestor itself will also match
 		 */
 		TYPEDELEMENTFRAMEWORK_API FSimpleQuery& IsDescendantOf(RelationTypeHandle RelationType, RowHandle Ancestor, bool bIncludeSelf = false);
 
 		/**
-		 * Filter to rows that are ancestors of the specified descendant in the given hierarchical relation.
-		 * @param RelationType Must be a hierarchical relation type (HierarchyMode != EHierarchyMode::Disabled)
+		 * Filter to rows that are ancestors of the specified descendant in the given relation. Works on any relation type.
 		 * @param Descendant The descendant row to test against
 		 * @param bIncludeSelf If true, the descendant itself will also match
 		 */

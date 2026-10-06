@@ -84,10 +84,16 @@ many-to-many type a row reachable through several objects is visited once, at th
 path that reached it first; a revisit is only flagged as a cycle when the Object role is
 exclusive.
 
-**Hierarchical, requires `HierarchyMode != Disabled`:** `IsDescendantOf`, `IsAncestorOf`,
-`GetHierarchyRoot`, `GetHierarchyDepth`, `GetAncestors`, and `TraverseAncestors` (early-exit).
-Unlike the descendant walks, these follow a single Object edge per row, so on a many-to-many type
-they only see one of the paths upwards.
+**Descendant checks, any relation type:** `IsDescendantOf` and `IsAncestorOf`, also available as
+query predicates. They follow every Object edge upward, so on a many-to-many type a row reachable
+through several objects is expanded once; a revisit is only flagged as a cycle when the Object role
+is exclusive. `IntervalEncoded` types with an exclusive Object role answer in O(1) while their
+intervals are fresh and fall back to the walk otherwise; intervals describe one parent per row, so
+non-exclusive types always walk.
+
+**Hierarchical, requires `HierarchyMode != Disabled`:** `GetHierarchyRoot`, `GetHierarchyDepth`,
+`GetAncestors`, and `TraverseAncestors` (early-exit). Unlike the walks above, these follow a single
+Object edge per row, so on a many-to-many type they only see one of the paths upwards.
 
 `ComputeDescendantCount` is not cached; it walks the subtree.
 

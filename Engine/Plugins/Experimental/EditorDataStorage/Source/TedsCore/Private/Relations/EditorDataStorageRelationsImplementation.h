@@ -86,13 +86,17 @@ namespace UE::Editor::DataStorage
 		/** Clean up hierarchy metadata when a relation is destroyed. */
 		void RemoveHierarchyMetadata(RelationTypeHandle Type, RowHandle Subject);
 
-		/** Check if Descendant is anywhere below Ancestor in the hierarchy. */
+		/**
+		 * Check if Descendant reaches Ancestor by walking the object edges. Works on any relation type.
+		 * Pass bExclusiveObject for tree-shaped types: only those use the interval fast path, and reaching a row twice can only mean a cycle.
+		 */
 		bool IsDescendantOf(
 			const ICoreProvider& Provider,
 			RelationTypeHandle Type,
 			RowHandle Descendant,
 			RowHandle Ancestor,
-			bool bIncludeSelf = false) const;
+			bool bIncludeSelf,
+			bool bExclusiveObject) const;
 
 		/** IsDescendantOf overload for use inside query contexts (reads Mass fragments directly). */
 		bool IsDescendantOf(

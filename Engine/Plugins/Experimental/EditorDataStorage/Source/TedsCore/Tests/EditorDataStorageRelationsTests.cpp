@@ -1678,17 +1678,19 @@ namespace UE::Editor::DataStorage::Tests
 					TestFalse("cross-type: A1 not descendant in Versioned type", TedsInterface->IsDescendantOf(TypeVers, A1, Root2));
 				});
 
-				It("Disabled mode: IsDescendantOf returns false", [this, MakeHierarchyType]()
+				It("Disabled mode: IsDescendantOf walks the object edges", [this, MakeHierarchyType]()
 				{
 					RelationTypeHandle TypeDisabled = MakeHierarchyType(EHierarchyMode::Disabled, TEXT("TestRel_CM_Disabled"));
+					RowHandle Root   = CreateTestRow();
 					RowHandle Parent = CreateTestRow();
 					RowHandle Child  = CreateTestRow();
 
+					TedsInterface->CreateRelation(TypeDisabled, Parent, Root);
 					TedsInterface->CreateRelation(TypeDisabled, Child, Parent);
 
-					// Disabled means no hierarchy manager data — IsDescendantOf always returns false
-					TestFalse("Disabled mode: IsDescendantOf returns false",
-						TedsInterface->IsDescendantOf(TypeDisabled, Child, Parent));
+					TestTrue("direct child is descendant", TedsInterface->IsDescendantOf(TypeDisabled, Child, Parent));
+					TestTrue("grandchild is descendant", TedsInterface->IsDescendantOf(TypeDisabled, Child, Root));
+					TestFalse("parent is not descendant of child", TedsInterface->IsDescendantOf(TypeDisabled, Parent, Child));
 				});
 			});
 		});
@@ -2310,6 +2312,133 @@ namespace UE::Editor::DataStorage::Tests
 
 				TestEqual("Only the other row is visited", Visited.Num(), 1);
 				TestTrue("Contains B", Visited.Contains(B));
+			});
+
+			It("IsDescendantOf follows every object through a diamond", [this, MakeDiamond]()
+			{
+				const FDiamond Diamond = MakeDiamond(TEXT("TestRel_DiamondIsDescendant"));
+
+				TestTrue("Leaf is descendant of Root", TedsInterface->IsDescendantOf(Diamond.Type, Diamond.Leaf, Diamond.Root));
+				TestTrue("Leaf is descendant of Left", TedsInterface->IsDescendantOf(Diamond.Type, Diamond.Leaf, Diamond.Left));
+				TestTrue("Leaf is descendant of Right", TedsInterface->IsDescendantOf(Diamond.Type, Diamond.Leaf, Diamond.Right));
+				TestTrue("Root is ancestor of Leaf", TedsInterface->IsAncestorOf(Diamond.Type, Diamond.Root, Diamond.Leaf));
+				TestFalse("Left is not descendant of Right", TedsInterface->IsDescendantOf(Diamond.Type, Diamond.Left, Diamond.Right));
+				TestFalse("Root is not descendant of Leaf", TedsInterface->IsDescendantOf(Diamond.Type, Diamond.Root, Diamond.Leaf));
+			});
+
+			It("IsDescendantOf on a cycle stops once every row is visited", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_CycleIsDescendant"));
+				RowHandle A = CreateTestRow();
+				RowHandle B = CreateTestRow();
+				RowHandle Unrelated = CreateTestRow();
+				TedsInterface->CreateRelation(Type, B, A);
+				TedsInterface->CreateRelation(Type, A, B);
+
+				TestTrue("B is descendant of A", TedsInterface->IsDescendantOf(Type, B, A));
+				TestTrue("A is descendant of B", TedsInterface->IsDescendantOf(Type, A, B));
+				TestFalse("Unrelated is never reached", TedsInterface->IsDescendantOf(Type, A, Unrelated));
+			});
+
+			It("IsDescendantOf query predicate on a cycle stops once every row is visited", [this]()
+			{
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_CycleQuery"));
+				RowHandle A = CreateTestRow();
+				RowHandle B = CreateTestRow();
+				RowHandle Unrelated = CreateTestRow();
+				TedsInterface->CreateRelation(Type, B, A);
+				TedsInterface->CreateRelation(Type, A, B);
+
+				using namespace Queries;
+				QueryHandle ReachableQuery = RegisterTestQuery(
+					Select()
+					.Where(TColumn<FTestColumnB>() && IsDescendantOf(Type, A))
+					.Compile());
+
+				TArray<RowHandle> Reachable = RunQueryCollectRows(ReachableQuery);
+				TestTrue("B returned", Reachable.Contains(B));
+				TestFalse("A excluded", Reachable.Contains(A));
+				TestFalse("Unrelated excluded", Reachable.Contains(Unrelated));
+
+				// Every row in the cycle has to be walked to the end before the predicate can reject it.
+				QueryHandle UnreachableQuery = RegisterTestQuery(
+					Select()
+					.Where(TColumn<FTestColumnB>() && IsDescendantOf(Type, Unrelated))
+					.Compile());
+
+				TArray<RowHandle> Unreachable = RunQueryCollectRows(UnreachableQuery);
+				TestFalse("A never reaches Unrelated", Unreachable.Contains(A));
+				TestFalse("B never reaches Unrelated", Unreachable.Contains(B));
+			});
+
+			It("IsDescendantOf ignores intervals on a non-exclusive IntervalEncoded diamond", [this]()
+			{
+				// Intervals keep one parent per row, so Leaf's interval only nests inside one of Left or Right.
+				RelationTypeHandle Type = RegisterSimpleRelation(TEXT("TestRel_DiamondInterval"), /*bExclusiveObject=*/false, EHierarchyMode::IntervalEncoded);
+				RowHandle Root = CreateTestRow();
+				RowHandle Left = CreateTestRow();
+				RowHandle Right = CreateTestRow();
+				RowHandle Leaf = CreateTestRow();
+				TedsInterface->CreateRelation(Type, Left, Root);
+				TedsInterface->CreateRelation(Type, Right, Root);
+				TedsInterface->CreateRelation(Type, Leaf, Left);
+				TedsInterface->CreateRelation(Type, Leaf, Right);
+
+				TestTrue("Leaf is descendant of Left", TedsInterface->IsDescendantOf(Type, Leaf, Left));
+				TestTrue("Leaf is descendant of Right", TedsInterface->IsDescendantOf(Type, Leaf, Right));
+				TestTrue("Leaf is descendant of Root", TedsInterface->IsDescendantOf(Type, Leaf, Root));
+				TestFalse("Left is not descendant of Right", TedsInterface->IsDescendantOf(Type, Left, Right));
+
+				using namespace Queries;
+				QueryHandle LeftQuery = RegisterTestQuery(
+					Select()
+					.Where(TColumn<FTestColumnB>() && IsDescendantOf(Type, Left))
+					.Compile());
+				QueryHandle RightQuery = RegisterTestQuery(
+					Select()
+					.Where(TColumn<FTestColumnB>() && IsDescendantOf(Type, Right))
+					.Compile());
+
+				TestTrue("query: Leaf is descendant of Left", RunQueryCollectRows(LeftQuery).Contains(Leaf));
+				TestTrue("query: Leaf is descendant of Right", RunQueryCollectRows(RightQuery).Contains(Leaf));
+			});
+
+			It("IsDescendantOf query predicate follows every object through a diamond", [this, MakeDiamond]()
+			{
+				const FDiamond Diamond = MakeDiamond(TEXT("TestRel_DiamondQuery"));
+				RowHandle Unrelated = CreateTestRow();
+
+				using namespace Queries;
+				QueryHandle Query = RegisterTestQuery(
+					Select()
+					.Where(TColumn<FTestColumnB>() && IsDescendantOf(Diamond.Type, Diamond.Root))
+					.Compile());
+
+				TArray<RowHandle> Results = RunQueryCollectRows(Query);
+				TestTrue("Left returned", Results.Contains(Diamond.Left));
+				TestTrue("Right returned", Results.Contains(Diamond.Right));
+				TestTrue("Leaf returned", Results.Contains(Diamond.Leaf));
+				TestFalse("Root excluded", Results.Contains(Diamond.Root));
+				TestFalse("Unrelated excluded", Results.Contains(Unrelated));
+			});
+
+			It("IsAncestorOf query predicate follows every object through a diamond", [this, MakeDiamond]()
+			{
+				const FDiamond Diamond = MakeDiamond(TEXT("TestRel_DiamondAncestorQuery"));
+				RowHandle Unrelated = CreateTestRow();
+
+				using namespace Queries;
+				QueryHandle Query = RegisterTestQuery(
+					Select()
+					.Where(TColumn<FTestColumnB>() && IsAncestorOf(Diamond.Type, Diamond.Leaf))
+					.Compile());
+
+				TArray<RowHandle> Results = RunQueryCollectRows(Query);
+				TestTrue("Root returned", Results.Contains(Diamond.Root));
+				TestTrue("Left returned", Results.Contains(Diamond.Left));
+				TestTrue("Right returned", Results.Contains(Diamond.Right));
+				TestFalse("Leaf excluded", Results.Contains(Diamond.Leaf));
+				TestFalse("Unrelated excluded", Results.Contains(Unrelated));
 			});
 		});
 
