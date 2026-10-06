@@ -308,7 +308,7 @@ public:
 		if (ObjRef && ObjRef != PotentialReferencer)
 		{
 			UObject* NewObject = nullptr;
-			TSharedPtr<FPackageReloadedEvent> PackageEventData;
+			FPackageReloadedEvent* PackageEventData = nullptr;
 			if (GetNewObjectAndEventData(ObjRef, NewObject, PackageEventData))
 			{
 				ObjRef = NewObject;
@@ -319,7 +319,7 @@ public:
 		return *this;
 	}
 
-	bool GetNewObjectAndEventData(UObject* InOldObject, UObject*& OutNewObject, TSharedPtr<FPackageReloadedEvent>& OutEventData) const
+	bool GetNewObjectAndEventData(UObject* InOldObject, UObject*& OutNewObject, FPackageReloadedEvent*& OutEventData) const
 	{
 		const FObjectAndPackageIndex* ObjectAndPackageIndexPtr = OldObjectToNewData.Find(InOldObject);
 
@@ -327,7 +327,7 @@ public:
 		if (ObjectAndPackageIndexPtr && PotentialReferencerOutermost != ExistingPackages[ObjectAndPackageIndexPtr->PackageIndex].RawRef)
 		{
 			OutNewObject = ObjectAndPackageIndexPtr->Object;
-			OutEventData = NewPackages[ObjectAndPackageIndexPtr->PackageIndex].EventData;
+			OutEventData = NewPackages[ObjectAndPackageIndexPtr->PackageIndex].EventData.Get();
 			return true;
 		}
 
