@@ -143,7 +143,7 @@ public:
 		else
 #endif
 		{
-			for (FThreadSafeObjectIterator ObjIter(UObject::StaticClass(), RF_NoFlags, EInternalObjectFlags::Garbage); ObjIter; ++ObjIter)
+			for (TObjectIterator<UObject> ObjIter(RF_NoFlags, EInternalObjectFlags::Garbage); ObjIter; ++ObjIter)
 			{
 				UObject* PotentialReferencer = *ObjIter;
 				Operation(PotentialReferencer);
@@ -699,11 +699,16 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 	// Rename the existing packages, load the new packages, then fix-up any references
 	PackageReloadInternal::FNewPackageReferences NewPackages;
 	NewPackages.Refs.Reserve(ExistingPackages.Refs.Num());
+
 	{
+		TArray<UObject*> PotentialReferencers;
+
 		// Process the packages in batches to avoid consuming too much memory due to a lack of GC
 		int32 PackageIndex = 0;
 		while (PackageIndex < ExistingPackages.Refs.Num())
 		{
+			PotentialReferencers.Reset();
+
 			FCoreUObjectDelegates::OnPackageReloaded.Broadcast(EPackageReloadPhase::PreBatch, nullptr);
 
 			const int32 BatchStartIndex = PackageIndex;
@@ -753,7 +758,6 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 			}
 
 			// Pre-pass to notify things that the package old package is about to be fixed-up
-			TArray<UObject*> PotentialReferencers;
 			TMap<UObject*, PackageReloadInternal::FObjectAndPackageIndex> OldObjectToNewData;
 			for (int32 BatchPackageIndex = BatchStartIndex; BatchPackageIndex < PackageIndex; ++BatchPackageIndex)
 			{
@@ -789,8 +793,8 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 
 			// Main pass to go through and fix-up any references pointing to data from the old package to point to data from the new package
 			// todo: multi-thread this like FHotReloadModule::ReplaceReferencesToReconstructedCDOs?
-			//The FThreadSafeObjectIterator will lock the global UObject array, to avoid potential deadlock we simply build the list
-			//of the potential referencers and do the reference fix serialize outside of the FThreadSafeObjectIterator.
+			//The object iterator will lock the global UObject array, to avoid potential deadlock we simply build the list
+			//of the potential referencers and do the reference fix serialize outside of the object iterator.
 
 			PackageReferencersHelper.ForEachObject(
 				[&PotentialReferencers] (UObject* PotentialReferencer)
