@@ -199,4 +199,19 @@ GROUP_TEST_CASE("TagServiceTest", "SubmitTool::Models::FTag::HasValidSpan::Rejec
 	CHECK_MESSAGE(TEXT("A span past the end of the description is stale"), !PastEnd.HasValidSpan(TEXT("x")));
 }
 
+GROUP_TEST_CASE("TagServiceTest", "SubmitTool::Models::FTagDefinition::IsIgnoredValue::MatchesCaseInsensitiveAndTrimsAt", "[SubmitTool][Models][FTagDefinition]")
+{
+	using namespace TagServiceTestHelpers;
+
+	FTagDefinition Definition = MakeReviewerTagDefinition();
+	CHECK_MESSAGE(TEXT("Nothing is ignored without IgnoredValues"), !Definition.IsIgnoredValue(TEXT("svc-bughawk")));
+
+	Definition.IgnoredValues.Add(TEXT("svc-bughawk"));
+	CHECK_MESSAGE(TEXT("Exact value is ignored"), Definition.IsIgnoredValue(TEXT("svc-bughawk")));
+	CHECK_MESSAGE(TEXT("Match is case-insensitive"), Definition.IsIgnoredValue(TEXT("SVC-Bughawk")));
+	CHECK_MESSAGE(TEXT("Leading '@' is trimmed"), Definition.IsIgnoredValue(TEXT("@svc-bughawk")));
+	CHECK_MESSAGE(TEXT("Other values are not ignored"), !Definition.IsIgnoredValue(TEXT("alice")));
+	CHECK_MESSAGE(TEXT("Partial matches are not ignored"), !Definition.IsIgnoredValue(TEXT("svc-bughawk2")));
+}
+
 #endif // WITH_LOW_LEVEL_TESTS

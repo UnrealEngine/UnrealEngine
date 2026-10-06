@@ -91,9 +91,30 @@ bool FTagValidator::ValidateTag(const FTag* InTag, const TArray<TSharedPtr<FUser
 
 	if(InTag->IsEnabled())
 	{
-		if(!(InTag->GetValues().Num() >= InTag->Definition.MinValues && InTag->GetValues().Num() <= InTag->Definition.MaxValues))
+		TArray<FString> Values;
+		TArray<FString> IgnoredValues;
+		for (const FString& Value : InTag->GetValues())
 		{
-			LogFailure(FString::Printf(TEXT("[%s] Tag %s needs to have between %d and %d values"), *GetValidatorName(), *InTag->Definition.GetTagId(), InTag->Definition.MinValues, InTag->Definition.MaxValues));
+			if (InTag->Definition.IsIgnoredValue(Value))
+			{
+				IgnoredValues.Add(Value);
+			}
+			else
+			{
+				Values.Add(Value);
+			}
+		}
+
+		if(!(Values.Num() >= InTag->Definition.MinValues && Values.Num() <= InTag->Definition.MaxValues))
+		{
+			if (IgnoredValues.IsEmpty())
+			{
+				LogFailure(FString::Printf(TEXT("[%s] Tag %s needs to have between %d and %d values"), *GetValidatorName(), *InTag->Definition.GetTagId(), InTag->Definition.MinValues, InTag->Definition.MaxValues));
+			}
+			else
+			{
+				LogFailure(FString::Printf(TEXT("[%s] Tag %s needs to have between %d and %d values, not counting ignored values: %s"), *GetValidatorName(), *InTag->Definition.GetTagId(), InTag->Definition.MinValues, InTag->Definition.MaxValues, *FString::Join(IgnoredValues, TEXT(", "))));
+			}
 			bIsTagValid = false;
 		}
 
@@ -107,7 +128,7 @@ bool FTagValidator::ValidateTag(const FTag* InTag, const TArray<TSharedPtr<FUser
 			}
 
 			bool bValidUsers = true;
-			for (const FString& Value : InTag->GetValues())
+			for (const FString& Value : Values)
 			{
 				if (Pattern.IsValid())
 				{
@@ -146,7 +167,7 @@ bool FTagValidator::ValidateTag(const FTag* InTag, const TArray<TSharedPtr<FUser
 			if (!ValidationConfig.RegexValidation.IsEmpty())
 			{
 				FRegexPattern Pattern = FRegexPattern(ValidationConfig.RegexValidation, ERegexPatternFlags::CaseInsensitive);
-				for (const FString& Value : InTag->GetValues())
+				for (const FString& Value : Values)
 				{
 					FRegexMatcher regex = FRegexMatcher(Pattern, Value);
 					bool match = regex.FindNext();

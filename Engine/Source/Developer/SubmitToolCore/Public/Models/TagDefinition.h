@@ -45,6 +45,13 @@ struct FTagDefinition
 
 	inline const FString& GetTagId() const { return TagId; }
 
+	/// Leading/trailing '@' are ignored, matching how PerforceUser values are looked up
+	bool IsIgnoredValue(const FString& InValue) const
+	{
+		const FString TrimmedValue = InValue.TrimChar(TCHAR('@'));
+		return IgnoredValues.ContainsByPredicate([&TrimmedValue](const FString& IgnoredValue) { return IgnoredValue.Equals(TrimmedValue, ESearchCase::IgnoreCase); });
+	}
+
 	///
 	/// Tag that is inserted/scanned into the CL description
 	/// 
@@ -158,4 +165,10 @@ struct FTagDefinition
 	/// 
 	UPROPERTY()
 	TArray<FString> Filters;
+
+	///
+	/// Values that are left in the description but excluded from the MinValues/MaxValues count and value validation, e.g. bot reviewers
+	///
+	UPROPERTY()
+	TArray<FString> IgnoredValues;
 };
