@@ -596,7 +596,8 @@ namespace HordeServer.Storage
 			_gcRepairTicker = clock.AddSharedTicker("Storage:GcRepair", TimeSpan.FromSeconds(2.0), TickGcRepairAsync, _logger);
 
 			_gcState = new SingletonDocument<GcState>(mongoService);
-			_gcTicker = clock.AddTicker("Storage:GC", TimeSpan.FromMinutes(5.0), TickGcAsync, logger);
+			// Each namespace is still limited by its GcFrequencyHrs; the tick only bounds how long a due namespace waits.
+			_gcTicker = clock.AddTicker("Storage:GC", TimeSpan.FromSeconds(30.0), TickGcAsync, logger);
 
 			_lengthScanState = new SingletonDocument<LengthScanState>(mongoService);
 			_lengthScanTicker = clock.AddSharedTicker("Storage:LengthScan", TimeSpan.FromMinutes(5.0), TickLengthsAsync, logger);
