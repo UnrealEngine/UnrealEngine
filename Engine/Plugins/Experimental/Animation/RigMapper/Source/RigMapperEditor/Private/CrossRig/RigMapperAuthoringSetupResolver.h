@@ -18,6 +18,12 @@ namespace UE::RigMapper::PoseAuthoring
 
 	FRigMapperAuthoringMeshDefaults DiscoverMeshDefaults(const FSoftObjectPath& InMeshPath);
 
+	/** Drops one cached mesh entry. */
+	void InvalidateMeshDefaults(const FSoftObjectPath& InMeshPath);
+
+	/** Removes the editor delegate bindings and clears the cache. Call from module shutdown. */
+	void ShutdownMeshDefaultsInvalidation();
+
 	/**
 	 * Drop values that still match the previous mesh's defaults, then fill from the current mesh:
 	 * ControlRig only for Control Curves (other providers keep it empty so a hidden picker cannot

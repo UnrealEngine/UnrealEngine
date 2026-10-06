@@ -140,6 +140,14 @@ bool FRigMapperPoseMappingFitTest::RunTest(const FString& Parameters)
 	Session = MakeSession();
 	AddChannel(Session.Source, TEXT("a"));
 	TestFalse(TEXT("Case-colliding declared channels rejected"), FRigMapperPoseMappingService::BuildProposal(Session, Proposal, Error));
+
+	Session = MakeSession();
+	AddChannel(Session.Target, TEXT("MissingTarget"));
+	AddExample(Session, 1.0, 0.0, 2.0);
+	TestFalse(TEXT("A target included after examples cannot emit a 1-key SDK"),
+		FRigMapperPoseMappingService::BuildProposal(Session, Proposal, Error));
+	TestTrue(TEXT("The 1-key failure names the missing target"), Error.Contains(TEXT("'MissingTarget'")));
+	TestTrue(TEXT("The 1-key failure says how to recover"), Error.Contains(TEXT("include it before capturing")));
 	return true;
 }
 

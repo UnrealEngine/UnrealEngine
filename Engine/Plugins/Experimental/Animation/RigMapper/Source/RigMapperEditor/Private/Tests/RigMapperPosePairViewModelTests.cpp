@@ -6,13 +6,14 @@
 #include "CrossRig/RigMapperPosePairViewModel.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
+#include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 /**
  * Covers the pose-pair view model's capture dispatch, dual-buffer isolation, mapped evaluation
  * through a live graph, mapped-stale flag, and live-rig discovery filter. Component / ControlRig
- * capture of real Face Boards needs live FortniteGame assets and belongs in the Jonesy editor
+ * capture of real Face Boards needs live FortniteGame assets and belongs in the asset-backed editor
  * checklist, not this projectless suite.
  */
 
@@ -131,6 +132,14 @@ bool FRigMapperPosePairMappedIsolationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Coverage counts a case-only name difference as joined"),
 		CaseJoin->GetCoverageSummary().Contains(TEXT("1/1 source names are definition inputs")));
 	TestTrue(TEXT("A case-only source name still evaluates"), CaseJoin->EvaluateMapped(Error));
+	CaseJoin->SetReferenceValueForTest(TEXT("ctrl_l_browraise"), 0.8);
+	const TArray<TSharedPtr<FRigMapperPosePairViewModel::FDiffRow>> CaseRows = CaseJoin->BuildDiffRows();
+	TestEqual(TEXT("A case-only reference/mapped pair is one diff row"), CaseRows.Num(), 1);
+	if (CaseRows.Num() == 1 && CaseRows[0].IsValid())
+	{
+		TestTrue(TEXT("The joined row has a reference value"), CaseRows[0]->bHasReference);
+		TestTrue(TEXT("The joined row has a mapped value"), CaseRows[0]->bHasMapped);
+	}
 
 	ViewModel->SetSourceValueForTest(TEXT("ctrl_c_brow"), 0.9);
 	TestFalse(TEXT("Case-colliding source values with different measurements are rejected"),
@@ -209,6 +218,17 @@ bool FRigMapperPosePairStaleFlagTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A graph edit flips the stale flag without rewriting the mapped buffer"), ViewModel->IsMappedStale());
 	TestNotNull(TEXT("The previous mapped pose survives the stale-flag flip"),
 		ViewModel->GetLibrary().TargetMappedBuffer.FindValue(TEXT("CTRL_L_browRaise")));
+
+	TestTrue(TEXT("Coverage joins the captured source to the definition input"),
+		ViewModel->GetCoverageSummary().Contains(TEXT("1/1 source names are definition inputs")));
+	URigMapperDefinitionEditorGraphNode* Input = Graph->FindFeatureNodeByName(TEXT("CTRL_C_brow"));
+	if (TestNotNull(TEXT("The input node exists"), Input))
+	{
+		// No NotifyGraphEdited: the cached summary must still follow the live graph.
+		Input->SetupNode(TEXT("CTRL_C_other"), ERigMapperFeatureType::Input);
+		TestTrue(TEXT("Coverage follows a graph edit the host never reported"),
+			ViewModel->GetCoverageSummary().Contains(TEXT("0/1 source names are definition inputs")));
+	}
 
 	return true;
 }

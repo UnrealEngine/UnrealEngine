@@ -6,7 +6,6 @@
 #include "UObject/GCObject.h"
 
 class FAdvancedPreviewScene;
-class UAnimSequence;
 class UControlRig;
 class UDebugSkelMeshComponent;
 struct FRigMapperAuthoringRigSettings;

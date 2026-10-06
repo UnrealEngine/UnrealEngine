@@ -19,9 +19,11 @@ class USkeletalMeshComponent;
 /**
  * FRigMapperPosePairViewModel
  *
- * Owns the cross-rig pose library for one open definition editor and fills it through
- * FRigMapperPoseCapture. The widget layer selects providers and assets; this object dispatches
- * the capture, evaluates the mapped pose, and commits pairs.
+ * Capture/eval unit over FRigMapperPoseLibrary: dispatches FRigMapperPoseCapture, evaluates the
+ * mapped pose through the live graph, and commits pairs. Not owned by the Pose Pairs wizard —
+ * that session is FRigMapperPoseAuthoringViewModel. This class is currently exercised by the
+ * RigMapperPosePairViewModelTests automation suite; a host that instantiates it must call SetGraph
+ * once before first use and NotifyGraphEdited on every graph edit or external patch.
  *
  * The mapped pose is NOT read from the preview scene: a Face Board capture poses ControlRig
  * controls the preview's curve buffer never sees, so evaluating the preview would map a different
@@ -32,12 +34,6 @@ class USkeletalMeshComponent;
  *
  * Writes nothing to URigMapperDefinition: the library is editor-session state by design (see
  * FRigMapperPoseLibrary), and graph edits only flip the mapped-stale flag.
- *
- * Ownership contract: whoever instantiates this object must call SetGraph once before first use
- * and call NotifyGraphEdited on every graph edit or external patch, or the mapped pose silently
- * describes a graph that no longer exists. (The Pose Pairs wizard session is a separate object,
- * FRigMapperPoseAuthoringViewModel; this capture/eval unit is currently exercised by the
- * RigMapperPosePairViewModelTests automation suite.)
  */
 class FRigMapperPosePairViewModel : public TSharedFromThis<FRigMapperPosePairViewModel>
 {
@@ -48,7 +44,8 @@ public:
 	UE_API void SetGraph(URigMapperDefinitionEditorGraph* InGraph);
 
 	/**
-	 * Marks the mapped pose stale. The owner must call this on any graph edit or external patch;
+	 * Marks the mapped pose stale (and drops the cached coverage summary). The owner must call this
+	 * on any graph edit or external patch;
 	 * successful source captures and SetSourceValueForTest also mark stale, since the mapped buffer
 	 * maps the previous source pose. Cleared by a successful EvaluateMapped. Deliberately not
 	 * auto-reevaluating: recompiling on every node drag would fight the artist mid-edit.
@@ -56,6 +53,7 @@ public:
 	void NotifyGraphEdited()
 	{
 		bMappedStale = true;
+		bCoverageValid = false;
 	}
 
 	/** True when the graph or the captured source has changed since the last successful mapped evaluation. */
@@ -107,6 +105,9 @@ public:
 	 */
 	UE_API void SetSourceValueForTest(const FString& InName, double InValue);
 
+	/** Test helper: write a named value into the reference buffer without going through a capture. */
+	UE_API void SetReferenceValueForTest(const FString& InName, double InValue);
+
 	/** One live ControlRig instance offered to the picker, with a human-readable label. */
 	struct FLiveRigEntry
 	{
@@ -130,11 +131,15 @@ public:
 		double Reference = 0.0;
 		bool bHasMapped = false;
 		double Mapped = 0.0;
+		/** Reference names differing only by case were captured with different values; Reference is the first. */
+		bool bReferenceCaseConflict = false;
 	};
 
 	/**
-	 * Case-sensitive union of reference and mapped names, sorted by |reference - mapped| descending.
+	 * Union of reference and mapped names joined as FName (case-insensitive, matching EvaluateMapped).
 	 * A name present on only one side stays present with its own flag - missing is never rendered as 0.
+	 * Reference case variants with different values keep the first and set bReferenceCaseConflict.
+	 * Sorted by |reference - mapped| descending.
 	 */
 	UE_API TArray<TSharedPtr<FDiffRow>> BuildDiffRows() const;
 
@@ -142,7 +147,9 @@ public:
 	 * "N/M source names are definition inputs; K/L reference names are definition outputs."
 	 * The join matches EvaluateMapped (FName keys, case-insensitive): a case-only mismatch counts
 	 * as joined, so the summary describes the same mapping the evaluation runs. Compiled from the
-	 * live graph (unsaved edits included) and honest about zero overlap. A name-join bug looks
+	 * live graph (unsaved edits included) and honest about zero overlap. Cached, but the cache is
+	 * keyed on a cheap fingerprint of the graph's nodes and links, so it stays live even if the host
+	 * misses a NotifyGraphEdited call. A name-join bug looks
 	 * exactly like a working capture until something consumes the pair, so this is the earliest
 	 * place to catch it. Returns empty when nothing is captured or the graph is unavailable.
 	 */
@@ -166,10 +173,16 @@ private:
 	static int32 CountOverlap(const FRigMapperPoseSnapshot& InSnapshot, const TArray<FString>& InDefinitionNames);
 	static int32 CountOverlap(const FRigMapperPoseSnapshot& InSnapshot, const TMap<FString, FString>& InDefinitionNames);
 
+	/** Node identity, names, types and pin link counts: everything the coverage join depends on. */
+	static uint32 ComputeCoverageGraphFingerprint(const URigMapperDefinitionEditorGraph& InGraph);
+
 	TWeakObjectPtr<URigMapperDefinitionEditorGraph> WatchedGraph;
 
 	/** Transient, owned exclusively by this view model. Never the asset the editor has open. */
 	TStrongObjectPtr<URigMapperDefinition> MappedScratchDefinition;
+
+	/** Separate from MappedScratchDefinition so GetCoverageSummary never touches evaluator state. */
+	mutable TStrongObjectPtr<URigMapperDefinition> CoverageScratchDefinition;
 
 	/** Component-free evaluator: EvaluatePose only, never ApplyToTarget. */
 	FRigMapperPreviewEvaluator MappedEvaluator;
@@ -178,6 +191,9 @@ private:
 
 	bool bMappedStale = true;
 	FString LastError;
+	mutable FString CachedCoverageSummary;
+	mutable uint32 CoverageGraphFingerprint = 0;
+	mutable bool bCoverageValid = false;
 };
 
 #undef UE_API

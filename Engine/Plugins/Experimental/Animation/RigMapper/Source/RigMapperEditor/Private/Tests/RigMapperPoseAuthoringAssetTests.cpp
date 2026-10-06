@@ -15,9 +15,14 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/Linker.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
+#include "UObject/UObjectIterator.h"
 
 namespace UE::RigMapper::PoseAuthoring::AssetTests
 {
@@ -53,20 +58,86 @@ namespace UE::RigMapper::PoseAuthoring::AssetTests
 		}
 		return Difference;
 	}
+
+	static TSet<FName> SnapshotLoadedPackageNames()
+	{
+		TSet<FName> Names;
+		for (TObjectIterator<UPackage> It; It; ++It)
+		{
+			Names.Add(It->GetFName());
+		}
+		return Names;
+	}
+
+	/**
+	 * Unloads only packages this test loaded from InDirectory: anything loaded before the test (open
+	 * maps, assets in editors) and anything dirty is left alone. Returns the names of test-loaded
+	 * packages that are still in memory afterwards, so the caller can report the contamination.
+	 */
+	static TArray<FString> UnloadPackagesLoadedDuringTest(const FString& InDirectory, const TSet<FName>& InPreExisting)
+	{
+		TArray<FString> Survivors;
+		TArray<UPackage*> Packages;
+		for (TObjectIterator<UPackage> It; It; ++It)
+		{
+			UPackage* Package = *It;
+			if (!Package || Package->HasAnyFlags(RF_ClassDefaultObject) || Package == GetTransientPackage()
+				|| InPreExisting.Contains(Package->GetFName()))
+			{
+				continue;
+			}
+			const FString Loaded = FPaths::ConvertRelativePathToFull(Package->GetLoadedPath().GetLocalFullPath());
+			if (Loaded.IsEmpty() || !FPaths::IsUnderDirectory(Loaded, InDirectory))
+			{
+				continue;
+			}
+			if (Package->IsDirty())
+			{
+				Survivors.Add(Package->GetName() + TEXT(" (dirty, kept)"));
+				continue;
+			}
+			Packages.Add(Package);
+		}
+		if (Packages.IsEmpty())
+		{
+			return Survivors;
+		}
+		TArray<TWeakObjectPtr<UPackage>> Watched;
+		for (UPackage* Package : Packages)
+		{
+			Watched.Add(Package);
+			ResetLoaders(Package);
+			ForEachObjectWithPackage(Package, [](UObject* Object)
+			{
+				Object->ClearFlags(RF_Standalone);
+				return true;
+			}, EGetObjectsFlags::IncludeNestedObjects);
+			Package->ClearFlags(RF_Standalone);
+		}
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+		for (const TWeakObjectPtr<UPackage>& Package : Watched)
+		{
+			if (Package.IsValid())
+			{
+				Survivors.Add(Package->GetName());
+			}
+		}
+		return Survivors;
+	}
 }
 
 /** Explicit opt-in: this requires Beehive content and its deformation plugins, not only RigMapper. */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperPoseAuthoringJonesyTest,
-	"RigMapper.CrossRig.PoseAuthoring.JonesyDeformation",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperPoseAuthoringAssetDeformationTest,
+	"RigMapper.CrossRig.PoseAuthoring.AssetDeformation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FRigMapperPoseAuthoringJonesyTest::RunTest(const FString& Parameters)
+bool FRigMapperPoseAuthoringAssetDeformationTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::RigMapper::PoseAuthoring::AssetTests;
 	FString ContentDirectory;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("RigMapperTestContent="), ContentDirectory))
 	{
-		AddWarning(TEXT("SKIPPED asset-backed Jonesy test: provide -RigMapperTestContent=<Beehive/Content> with deformation plugins enabled."));
+		AddWarning(TEXT("SKIPPED asset-backed deformation test: provide -RigMapperTestContent=<Beehive/Content> with deformation plugins enabled."));
 		return true;
 	}
 	ContentDirectory = FPaths::ConvertRelativePathToFull(ContentDirectory);
@@ -75,11 +146,19 @@ bool FRigMapperPoseAuthoringJonesyTest::RunTest(const FString& Parameters)
 	{
 		ContentDirectory += TEXT("/");
 	}
-	// Jonesy assets are saved under /Game/Characters/... . A unique mount root would not resolve those
-	// hardcoded paths. This test is opt-in via -RigMapperTestContent and unregisters on exit.
+	// The test assets are saved under /Game/Characters/... . A unique mount root would not resolve those
+	// hardcoded paths. This test is opt-in via -RigMapperTestContent. UnRegisterMountPoint restores
+	// the mapping but does not unload packages, so drop what this test loaded from the folder first.
+	const TSet<FName> PreExistingPackages = SnapshotLoadedPackageNames();
 	FPackageName::RegisterMountPoint(TEXT("/Game/"), ContentDirectory);
 	ON_SCOPE_EXIT
 	{
+		const TArray<FString> Survivors = UnloadPackagesLoadedDuringTest(ContentDirectory, PreExistingPackages);
+		if (!Survivors.IsEmpty())
+		{
+			AddWarning(FString::Printf(TEXT("%d test-loaded /Game package(s) remain in memory after unmount; restart the editor "
+				"before using project /Game assets: %s"), Survivors.Num(), *FString::Join(Survivors, TEXT(", "))));
+		}
 		FPackageName::UnRegisterMountPoint(TEXT("/Game/"), ContentDirectory);
 	};
 
@@ -147,7 +226,7 @@ bool FRigMapperPoseAuthoringJonesyTest::RunTest(const FString& Parameters)
 						PoseDifference(Neutral, Driver.GetComponent()->GetComponentSpaceTransforms()) < 1.e-4);
 					break;
 				}
-				Driver.ApplyPose(Side, Error);
+				TestTrue(Context + TEXT(" restoring the unposed side applies"), Driver.ApplyPose(Side, Error));
 			}
 			TestTrue(Context + TEXT(" a facial channel produces bone deformation"), bFoundDrive);
 		}
@@ -160,6 +239,8 @@ bool FRigMapperPoseAuthoringJonesyTest::RunTest(const FString& Parameters)
 	Graph->RebuildGraph();
 	Settings[0].Provider = ERigMapperAuthoringProvider::RawCurves;
 	Settings[1].Provider = ERigMapperAuthoringProvider::RawCurves;
+	Settings[0].ControlRig.Reset();
+	Settings[1].ControlRig.Reset();
 	FRigMapperPoseAuthoringViewModel Session(Graph);
 	Session.SetActive(false);
 	if (!TestTrue(TEXT("Wizard configures both isolated rigs"), Session.Configure(Settings[0], Settings[1])))

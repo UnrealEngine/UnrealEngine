@@ -44,6 +44,7 @@
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
 
+#include "CrossRig/RigMapperAuthoringSetupResolver.h"
 #include "CrossRig/SRigMapperCrossRigLauncher.h"
 #include "CrossRig/SRigMapperCurveImportPicker.h"
 
@@ -117,6 +118,9 @@ void FRigMapperEditorModule::StartupModule()
 
 void FRigMapperEditorModule::ShutdownModule()
 {
+	// The resolver's lambdas live in this module; unbind them before its code can unload.
+	UE::RigMapper::PoseAuthoring::ShutdownMeshDefaultsInvalidation();
+
 	FSlateStyleRegistry::UnRegisterSlateStyle(*Style.Get());
 	Style.Reset();
 	

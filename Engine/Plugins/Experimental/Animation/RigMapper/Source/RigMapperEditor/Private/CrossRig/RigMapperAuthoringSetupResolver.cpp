@@ -7,15 +7,115 @@
 #include "Animation/PoseAsset.h"
 #include "Animation/PreviewAssetAttachComponent.h"
 #include "Animation/Skeleton.h"
+#include "Editor.h"
 #include "Engine/SkeletalMesh.h"
+#include "Subsystems/ImportSubsystem.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::RigMapper::PoseAuthoring
 {
-	static TMap<FString, FRigMapperAuthoringMeshDefaults> GMeshDefaultsCache;
+	struct FMeshDefaultsCacheEntry
+	{
+		FRigMapperAuthoringMeshDefaults Defaults;
+		uint32 Fingerprint = 0;
+	};
+
+	static TMap<FString, FMeshDefaultsCacheEntry> GMeshDefaultsCache;
 
 	static void InvalidateMeshDefaultsCache(const FSoftObjectPath& InMeshPath)
 	{
 		GMeshDefaultsCache.Remove(InMeshPath.ToString());
+	}
+
+	static FDelegateHandle GReimportHandle;
+	static FDelegateHandle GPropertyChangedHandle;
+	static FDelegateHandle GTransactedHandle;
+	static TWeakObjectPtr<UImportSubsystem> GBoundImportSubsystem;
+	// Set by module shutdown so a late poll cannot re-bind lambdas whose code is about to unload.
+	static bool GMeshDefaultsInvalidationShutDown = false;
+
+	/**
+	 * Cached defaults depend on the mesh (rig, post-process, attachments) and on each attached
+	 * PoseAsset (its skeleton decides compatibility). A mesh change drops that mesh's entry; a
+	 * PoseAsset change can affect any mesh it is attached to, so it drops the whole (small) cache.
+	 */
+	static void InvalidateForChangedObject(UObject* InObject)
+	{
+		if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(InObject))
+		{
+			InvalidateMeshDefaultsCache(FSoftObjectPath(Mesh));
+		}
+		else if (InObject && InObject->IsA<UPoseAsset>())
+		{
+			GMeshDefaultsCache.Reset();
+		}
+	}
+
+	static void BindMeshDefaultsInvalidation()
+	{
+		// The fingerprint cannot see which object is attached (reading it would load it), so a
+		// PoseAsset swapped onto the same socket relies on these hooks: reimport, property edits and
+		// undo/redo (transactions do not broadcast OnObjectPropertyChanged). Each binding is retried
+		// until it succeeds (the import subsystem may not exist on the first call); handles are kept
+		// so ShutdownMeshDefaultsInvalidation can remove them before this module's code unloads.
+		if (GMeshDefaultsInvalidationShutDown)
+		{
+			return;
+		}
+		if (!GReimportHandle.IsValid() && GEditor)
+		{
+			if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+			{
+				GBoundImportSubsystem = ImportSubsystem;
+				GReimportHandle = ImportSubsystem->OnAssetReimport.AddStatic(&InvalidateForChangedObject);
+			}
+		}
+		if (!GPropertyChangedHandle.IsValid())
+		{
+			GPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda(
+				[](UObject* Object, FPropertyChangedEvent& /*PropertyChangedEvent*/)
+				{
+					InvalidateForChangedObject(Object);
+				});
+		}
+		if (!GTransactedHandle.IsValid())
+		{
+			GTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddLambda(
+				[](UObject* Object, const FTransactionObjectEvent& /*TransactionEvent*/)
+				{
+					InvalidateForChangedObject(Object);
+				});
+		}
+	}
+
+	void ShutdownMeshDefaultsInvalidation()
+	{
+		GMeshDefaultsInvalidationShutDown = true;
+		if (GTransactedHandle.IsValid())
+		{
+			FCoreUObjectDelegates::OnObjectTransacted.Remove(GTransactedHandle);
+			GTransactedHandle.Reset();
+		}
+		if (GReimportHandle.IsValid())
+		{
+			if (UImportSubsystem* ImportSubsystem = GBoundImportSubsystem.Get())
+			{
+				ImportSubsystem->OnAssetReimport.Remove(GReimportHandle);
+			}
+			GReimportHandle.Reset();
+		}
+		GBoundImportSubsystem.Reset();
+		if (GPropertyChangedHandle.IsValid())
+		{
+			FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(GPropertyChangedHandle);
+			GPropertyChangedHandle.Reset();
+		}
+		GMeshDefaultsCache.Reset();
+	}
+
+	void InvalidateMeshDefaults(const FSoftObjectPath& InMeshPath)
+	{
+		InvalidateMeshDefaultsCache(InMeshPath);
 	}
 
 	static FSoftObjectPath AnimBlueprintPathFromClass(TSubclassOf<UAnimInstance> InClass)
@@ -31,18 +131,41 @@ namespace UE::RigMapper::PoseAuthoring
 		return FSoftObjectPath(InClass.Get());
 	}
 
+	/**
+	 * Cheap identity of mesh-attached defaults, run on every cache hit (Slate polls this per frame):
+	 * no LoadSynchronous and no string conversion. Catches edits that bypass the delegate hooks.
+	 */
+	static uint32 ComputeMeshDefaultsFingerprint(const USkeletalMesh& InMesh)
+	{
+		uint32 Hash = GetTypeHash(InMesh.GetDefaultAnimatingRig().ToSoftObjectPath());
+		Hash = HashCombine(Hash, GetTypeHash(InMesh.GetPostProcessAnimBlueprint().Get()));
+		const FPreviewAssetAttachContainer& Attached = InMesh.GetPreviewAttachedAssetContainer();
+		Hash = HashCombine(Hash, GetTypeHash(Attached.Num()));
+		for (int32 Index = 0; Index < Attached.Num(); ++Index)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(Attached[Index].AttachedTo));
+		}
+		return Hash;
+	}
+
 	FRigMapperAuthoringMeshDefaults DiscoverMeshDefaults(const FSoftObjectPath& InMeshPath)
 	{
 		// Cached per mesh: attachment accessors load synchronously and Slate polls this path every
-		// frame, so the container walk must not repeat per paint. RefreshInheritedAssets drops the
-		// entry for the picked mesh so a reimport or re-pick is not stuck on the first lookup.
+		// frame, so the container walk must not repeat per paint. A cheap fingerprint of default-rig
+		// path, post-process path, attached count and socket names drops a stale entry after reimport
+		// or mesh-editor edits without a re-pick.
+		BindMeshDefaultsInvalidation();
 		const FString Key = InMeshPath.ToString();
-		if (const FRigMapperAuthoringMeshDefaults* Cached = GMeshDefaultsCache.Find(Key))
+		USkeletalMesh* Mesh = Cast<USkeletalMesh>(InMeshPath.ResolveObject());
+		if (const FMeshDefaultsCacheEntry* Cached = GMeshDefaultsCache.Find(Key))
 		{
-			return *Cached;
+			if (!Mesh || Cached->Fingerprint == ComputeMeshDefaultsFingerprint(*Mesh))
+			{
+				return Cached->Defaults;
+			}
+			GMeshDefaultsCache.Remove(Key);
 		}
 		FRigMapperAuthoringMeshDefaults Defaults;
-		USkeletalMesh* Mesh = Cast<USkeletalMesh>(InMeshPath.ResolveObject());
 		if (!Mesh)
 		{
 			return Defaults;
@@ -77,7 +200,10 @@ namespace UE::RigMapper::PoseAuthoring
 				Defaults.PoseAsset = Path;
 			}
 		}
-		GMeshDefaultsCache.Add(Key, Defaults);
+		FMeshDefaultsCacheEntry Entry;
+		Entry.Defaults = Defaults;
+		Entry.Fingerprint = ComputeMeshDefaultsFingerprint(*Mesh);
+		GMeshDefaultsCache.Add(Key, MoveTemp(Entry));
 		return Defaults;
 	}
 
@@ -109,7 +235,10 @@ namespace UE::RigMapper::PoseAuthoring
 
 	void RefreshInheritedAssets(FRigMapperAuthoringRigSettings& InOutSettings, const FSoftObjectPath& InPreviousMesh)
 	{
-		// Drop cached defaults for both meshes so a re-pick or reimport is not stuck on first lookup.
+		// Read previous defaults while the cache still holds them.
+		const FRigMapperAuthoringMeshDefaults Previous = InPreviousMesh == InOutSettings.Mesh
+			? FRigMapperAuthoringMeshDefaults()
+			: DiscoverMeshDefaults(InPreviousMesh);
 		InvalidateMeshDefaultsCache(InPreviousMesh);
 		InvalidateMeshDefaultsCache(InOutSettings.Mesh);
 		if (InPreviousMesh == InOutSettings.Mesh)
@@ -117,7 +246,6 @@ namespace UE::RigMapper::PoseAuthoring
 			ApplyInheritedDefaults(InOutSettings);
 			return;
 		}
-		const FRigMapperAuthoringMeshDefaults Previous = DiscoverMeshDefaults(InPreviousMesh);
 		if (!InOutSettings.ControlRig.IsNull() && InOutSettings.ControlRig == Previous.ControlRig)
 		{
 			InOutSettings.ControlRig.Reset();

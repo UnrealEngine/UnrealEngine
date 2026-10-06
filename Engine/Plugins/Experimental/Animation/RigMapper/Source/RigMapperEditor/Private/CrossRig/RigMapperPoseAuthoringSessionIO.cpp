@@ -26,10 +26,14 @@ namespace UE::RigMapper::PoseAuthoringIO::Private
 	constexpr int32 MaxJsonBytes = 16 * 1024 * 1024;
 	constexpr int32 MaxChannels = 50000;
 	constexpr int32 MaxExamples = 10000;
-	// Counts channels, the neutral snapshot and each replay pose on both sides, so one session of
-	// N channels with E examples costs ~4N + 4NE values. Must stay well above realistic face-rig
-	// sessions (N in the low thousands) or saves start failing long before the per-array limits.
-	constexpr int32 MaxTotalValues = 2000000;
+	// MaxJsonBytes is the binding size limit. Every counted value serializes as at least
+	// {"Name":"x","Value":0} (>= 20 bytes), so a session over MaxTotalValues can never fit in
+	// MaxJsonBytes: this count only fails early, before the JSON DOM and string are built, and never
+	// rejects a session the byte cap would accept. One session of N channels with E examples costs
+	// ~4N + 4NE values (both sides' channels, neutrals, fitting snapshots and full replay poses), so
+	// rigs with thousands of channels fit far fewer than MaxExamples.
+	constexpr int32 MinSerializedBytesPerValue = 20;
+	constexpr int32 MaxTotalValues = MaxJsonBytes / MinSerializedBytesPerValue;
 	constexpr int32 MaxStringLength = 4096;
 	constexpr int32 MaxJsonDepth = 32;
 
@@ -292,7 +296,12 @@ namespace UE::RigMapper::PoseAuthoringIO::Private
 			}
 			if (TotalValues > MaxTotalValues)
 			{
-				return Fail(TEXT("Session exceeds the total value limit."));
+				// Every channel on both rigs is stored whether included or not, so excluding channels
+				// does not help; only fewer examples or smaller rigs do.
+				return Fail(bReading
+					? TEXT("Session file exceeds the total value limit and cannot be loaded.")
+					: TEXT("Session exceeds the total value limit. Remove examples or use rigs with fewer channels; "
+						"excluding channels does not reduce the saved size."));
 			}
 			if (bReading)
 			{
@@ -431,7 +440,7 @@ namespace UE::RigMapper::PoseAuthoringIO::Private
 	{
 		if (Json.Len() > MaxJsonBytes || FTCHARToUTF8(*Json, Json.Len()).Length() > MaxJsonBytes)
 		{
-			OutError = TEXT("Session JSON exceeds the 16 MiB limit.");
+			OutError = TEXT("Session JSON exceeds the 16 MiB limit. Remove examples or use rigs with fewer channels.");
 			return false;
 		}
 		// Reject excessive nesting before the DOM parser allocates or descends into untrusted data.

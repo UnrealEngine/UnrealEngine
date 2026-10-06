@@ -33,14 +33,6 @@ namespace UE::RigMapper::PoseAuthoring::Private
 		});
 	}
 
-	FRigMapperAuthoringChannel* FindChannelMutable(TArray<FRigMapperAuthoringChannel>& InChannels, const FString& InName)
-	{
-		return InChannels.FindByPredicate([&InName](const FRigMapperAuthoringChannel& Channel)
-		{
-			return Channel.Name.Equals(InName, ESearchCase::CaseSensitive);
-		});
-	}
-
 	bool ExpandValue(const FRigControlValue& InValue, ERigControlType InType, TArray<double>& OutValues)
 	{
 		OutValues.Reset();
@@ -180,9 +172,35 @@ namespace UE::RigMapper::PoseAuthoring::Private
 		return Result;
 	}
 
+	struct FCaseSensitiveChannelKeyFuncs : TDefaultMapKeyFuncs<FString, int32, false>
+	{
+		static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
+		{
+			return A.Equals(B, ESearchCase::CaseSensitive);
+		}
+		static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
+		{
+			return GetTypeHash(Key);
+		}
+	};
+
+	using FChannelIndexMap = TMap<FString, int32, FDefaultSetAllocator, FCaseSensitiveChannelKeyFuncs>;
+
+	static FChannelIndexMap BuildChannelIndex(const TArray<FRigMapperAuthoringChannel>& InChannels)
+	{
+		FChannelIndexMap Index;
+		Index.Reserve(InChannels.Num());
+		for (int32 ChannelIndex = 0; ChannelIndex < InChannels.Num(); ++ChannelIndex)
+		{
+			Index.Add(InChannels[ChannelIndex].Name, ChannelIndex);
+		}
+		return Index;
+	}
+
 	bool ValidateChannels(const TArray<FRigMapperAuthoringChannel>& InChannels,
 		const TArray<FRigMapperAuthoringChannel>& InKnownChannels, FString& OutError)
 	{
+		const FChannelIndexMap KnownIndex = BuildChannelIndex(InKnownChannels);
 		TSet<FName> SeenNames;
 		for (const FRigMapperAuthoringChannel& Channel : InChannels)
 		{
@@ -198,8 +216,7 @@ namespace UE::RigMapper::PoseAuthoring::Private
 				return false;
 			}
 			SeenNames.Add(EngineName);
-			const FRigMapperAuthoringChannel* Known = FindChannel(InKnownChannels, Channel.Name);
-			if (!Known)
+			if (!KnownIndex.Contains(Channel.Name))
 			{
 				OutError = FString::Printf(TEXT("Unknown channel '%s'; names must match the configured rig exactly, including case."), *Channel.Name);
 				return false;
@@ -337,6 +354,7 @@ bool UE::RigMapper::PoseAuthoring::ApplyControlChannels(
 		return false;
 	}
 
+	const FChannelIndexMap SideIndex = BuildChannelIndex(InOutSide.Channels);
 	TArray<TPair<FRigElementKey, FRigControlValue>> Pending;
 	for (const FRigControlElement* Control : InHierarchy.GetControlElements())
 	{
@@ -360,7 +378,7 @@ bool UE::RigMapper::PoseAuthoring::ApplyControlChannels(
 		bool bChanged = false;
 		for (int32 Index = 0; Index < Names.Num(); ++Index)
 		{
-			if (FindChannel(InOutSide.Channels, Names[Index]))
+			if (SideIndex.Contains(Names[Index]))
 			{
 				// Face Board rest poses are often slightly outside LimitEnabled. Clamping keeps the
 				// session usable; rejecting would make every such rig look incompatible at Start Posing.
@@ -373,9 +391,9 @@ bool UE::RigMapper::PoseAuthoring::ApplyControlChannels(
 		{
 			for (int32 Index = 0; Index < Names.Num(); ++Index)
 			{
-				if (const FRigMapperAuthoringChannel* Channel = FindChannel(InOutSide.Channels, Names[Index]))
+				if (const int32* ChannelIndex = SideIndex.Find(Names[Index]))
 				{
-					Values[Index] = ClampToEnabledLimit(Channel->Value, Settings.ControlType, Index,
+					Values[Index] = ClampToEnabledLimit(InOutSide.Channels[*ChannelIndex].Value, Settings.ControlType, Index,
 						Settings.LimitEnabled, MinValues, MaxValues);
 				}
 			}
@@ -402,9 +420,9 @@ bool UE::RigMapper::PoseAuthoring::ApplyControlChannels(
 			const TArray<double>& Effective = bUseLimited ? LimitedValues : PackedValues;
 			for (int32 Index = 0; Index < Names.Num() && Index < Effective.Num(); ++Index)
 			{
-				if (FRigMapperAuthoringChannel* Channel = FindChannelMutable(InOutSide.Channels, Names[Index]))
+				if (const int32* ChannelIndex = SideIndex.Find(Names[Index]))
 				{
-					Channel->Value = Effective[Index];
+					InOutSide.Channels[*ChannelIndex].Value = Effective[Index];
 				}
 			}
 			Pending.Emplace(Control->GetKey(), bUseLimited ? Limited : Packed);

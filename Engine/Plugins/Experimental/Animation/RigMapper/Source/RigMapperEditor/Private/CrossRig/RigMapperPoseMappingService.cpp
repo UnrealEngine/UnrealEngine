@@ -328,7 +328,8 @@ namespace UE::RigMapper::PoseMapping
 		{
 			if (Feature.Keys.Num() < 2)
 			{
-				return Fail(OutError, TEXT("An SDK requires at least two distinct coordinates."));
+				return Fail(OutError, FString::Printf(
+					TEXT("SDK '%s' requires at least two distinct coordinates."), *Feature.Name));
 			}
 			for (int32 Index = 0; Index < Feature.Keys.Num(); ++Index)
 			{
@@ -627,6 +628,13 @@ bool FRigMapperPoseMappingService::BuildProposal(const FRigMapperPoseAuthoringSe
 					Sdk.Keys.RemoveAt(Index);
 				}
 			}
+			if (Sdk.Keys.Num() < 2)
+			{
+				return Fail(OutError, FString::Printf(
+					TEXT("Target '%s' needs at least two distinct input coordinates (got %d). "
+					"Record more examples that move this channel, or include it before capturing examples."),
+					*Target, Sdk.Keys.Num()));
+			}
 			Proposal.Summary += FString::Printf(TEXT("%s: %d complete examples, %d distinct keys.\n"), *Target, Rows.Num() - 1, Sdk.Keys.Num());
 			for (const FRigMapperSdkKey& Key : Sdk.Keys)
 			{
@@ -737,16 +745,26 @@ bool FRigMapperPoseMappingService::ApplyProposal(URigMapperDefinitionEditorGraph
 	}
 	FRigMapperValidationContext After;
 	Scratch->IsDefinitionValid(&After, false, true);
+	TMap<FString, int32> RemainingBeforeErrors;
+	for (const FRigMapperValidationMessage& Message : Before.Messages)
+	{
+		if (Message.Severity == ERigMapperValidationSeverity::Error)
+		{
+			RemainingBeforeErrors.FindOrAdd(Message.Message)++;
+		}
+	}
 	for (const FRigMapperValidationMessage& Message : After.Messages)
 	{
-		if (Message.Severity == ERigMapperValidationSeverity::Error && !Before.Messages.ContainsByPredicate(
-			[&Message](const FRigMapperValidationMessage& Previous)
-			{
-				return Previous.Message == Message.Message;
-			}))
+		if (Message.Severity != ERigMapperValidationSeverity::Error)
+		{
+			continue;
+		}
+		int32& Remaining = RemainingBeforeErrors.FindOrAdd(Message.Message);
+		if (Remaining <= 0)
 		{
 			return Fail(OutError, Message.Message);
 		}
+		--Remaining;
 	}
 
 	TArray<URigMapperDefinitionEditorGraphNode*> NewNodes;

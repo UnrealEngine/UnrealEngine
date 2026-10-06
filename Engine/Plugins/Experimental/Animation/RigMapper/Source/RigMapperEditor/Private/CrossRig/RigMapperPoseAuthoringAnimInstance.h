@@ -16,6 +16,7 @@ class URigMapperPoseAuthoringAnimInstance : public UAnimInstance
 	GENERATED_BODY()
 
 #if WITH_DEV_AUTOMATION_TESTS
+	// GetProxyOnGameThread is protected; the evaluation test drives the instance without a world.
 	friend class FRigMapperPoseAuthoringEvaluationTest;
 #endif
 

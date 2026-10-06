@@ -168,7 +168,6 @@ TSharedRef<SWidget> SRigMapperPoseChannelEditor::MakeFilter(const FText& Label, 
 TSharedRef<ITableRow> SRigMapperPoseChannelEditor::GenerateChannelRow(
 	TSharedPtr<FString> InName, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	const FString Name = *InName;
 	return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
 		.Padding(FMargin(0.0f, 2.0f))
 		[
@@ -176,15 +175,15 @@ TSharedRef<ITableRow> SRigMapperPoseChannelEditor::GenerateChannelRow(
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 4.0f, 0.0f)
 			[
 				SNew(SCheckBox)
-				.IsChecked(this, &SRigMapperPoseChannelEditor::GetIncluded, Name)
-				.OnCheckStateChanged(this, &SRigMapperPoseChannelEditor::InclusionChanged, Name)
+				.IsChecked(this, &SRigMapperPoseChannelEditor::GetIncluded, InName)
+				.OnCheckStateChanged(this, &SRigMapperPoseChannelEditor::InclusionChanged, InName)
 				.ToolTipText(LOCTEXT("IncludeTooltip", "Include this channel in the mapping, independently of its value."))
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(0.0f, 0.0f, 4.0f, 0.0f)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromString(Name))
-				.ToolTipText(this, &SRigMapperPoseChannelEditor::GetChannelTooltip, Name)
+				.Text(FText::FromString(InName.IsValid() ? *InName : FString()))
+				.ToolTipText(this, &SRigMapperPoseChannelEditor::GetChannelTooltip, InName)
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
@@ -192,15 +191,15 @@ TSharedRef<ITableRow> SRigMapperPoseChannelEditor::GenerateChannelRow(
 				SNew(SBox).WidthOverride(86.0f)
 				[
 					SNew(SSpinBox<double>)
-					.Value(this, &SRigMapperPoseChannelEditor::GetChannelValue, Name)
+					.Value(this, &SRigMapperPoseChannelEditor::GetChannelValue, InName)
 					.MinValue(TOptional<double>())
 					.MaxValue(TOptional<double>())
-					.MinSliderValue(this, &SRigMapperPoseChannelEditor::GetSliderMinimum, Name)
-					.MaxSliderValue(this, &SRigMapperPoseChannelEditor::GetSliderMaximum, Name)
+					.MinSliderValue(this, &SRigMapperPoseChannelEditor::GetSliderMinimum, InName)
+					.MaxSliderValue(this, &SRigMapperPoseChannelEditor::GetSliderMaximum, InName)
 					.EnableWheel(false)
-					.IsEnabled(this, &SRigMapperPoseChannelEditor::IsChannelEditable, Name)
-					.OnValueChanged(this, &SRigMapperPoseChannelEditor::ChannelValueChanged, Name)
-					.OnValueCommitted(this, &SRigMapperPoseChannelEditor::ChannelValueCommitted, Name)
+					.IsEnabled(this, &SRigMapperPoseChannelEditor::IsChannelEditable, InName)
+					.OnValueChanged(this, &SRigMapperPoseChannelEditor::ChannelValueChanged, InName)
+					.OnValueCommitted(this, &SRigMapperPoseChannelEditor::ChannelValueCommitted, InName)
 					.OnEndSliderMovement(this, &SRigMapperPoseChannelEditor::ChannelSliderFinished)
 					.ToolTipText(LOCTEXT("ValueTooltip", "Live channel value. Type any finite number; the slider range is only a convenience."))
 				]
@@ -213,12 +212,12 @@ TSharedRef<ITableRow> SRigMapperPoseChannelEditor::GenerateChannelRow(
 				.Visibility(this, &SRigMapperPoseChannelEditor::GetMixerVisibility)
 				[
 					SNew(SSpinBox<double>)
-					.Value(this, &SRigMapperPoseChannelEditor::GetMixerWeight, Name)
+					.Value(this, &SRigMapperPoseChannelEditor::GetMixerWeight, InName)
 					.EnableSlider(false)
 					.EnableWheel(false)
 					.MinValue(TOptional<double>())
 					.MaxValue(TOptional<double>())
-					.OnValueChanged(this, &SRigMapperPoseChannelEditor::MixerWeightChanged, Name)
+					.OnValueChanged(this, &SRigMapperPoseChannelEditor::MixerWeightChanged, InName)
 					.ToolTipText(LOCTEXT("WeightTooltip", "Blend weight of this channel in the weighted sum that drives the targets. Not a pose value."))
 				]
 			]
@@ -288,65 +287,68 @@ ECheckBoxState SRigMapperPoseChannelEditor::GetFilterState(EChannelFilter InFilt
 	return ActiveFilter == InFilter ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
-ECheckBoxState SRigMapperPoseChannelEditor::GetIncluded(FString InName) const
+ECheckBoxState SRigMapperPoseChannelEditor::GetIncluded(TSharedPtr<FString> InName) const
 {
-	const FRigMapperAuthoringChannel* Channel = ViewModel->FindChannel(bSource, InName);
+	const FRigMapperAuthoringChannel* Channel = InName.IsValid() ? ViewModel->FindChannel(bSource, *InName) : nullptr;
 	return Channel && Channel->bIncluded ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
-void SRigMapperPoseChannelEditor::InclusionChanged(ECheckBoxState InState, FString InName)
+void SRigMapperPoseChannelEditor::InclusionChanged(ECheckBoxState InState, TSharedPtr<FString> InName)
 {
-	ViewModel->SetChannelIncluded(bSource, InName, InState == ECheckBoxState::Checked);
-	if (ActiveFilter == EChannelFilter::Included)
+	if (InName.IsValid())
 	{
-		RebuildChannelList();
+		ViewModel->SetChannelIncluded(bSource, *InName, InState == ECheckBoxState::Checked);
+		if (ActiveFilter == EChannelFilter::Included)
+		{
+			RebuildChannelList();
+		}
 	}
 }
 
-double SRigMapperPoseChannelEditor::GetChannelValue(FString InName) const
+double SRigMapperPoseChannelEditor::GetChannelValue(TSharedPtr<FString> InName) const
 {
-	const FRigMapperAuthoringChannel* Channel = ViewModel->FindChannel(bSource, InName);
+	const FRigMapperAuthoringChannel* Channel = InName.IsValid() ? ViewModel->FindChannel(bSource, *InName) : nullptr;
 	return Channel ? Channel->Value : 0.0;
 }
 
-TOptional<double> SRigMapperPoseChannelEditor::GetSliderMinimum(FString InName) const
+TOptional<double> SRigMapperPoseChannelEditor::GetSliderMinimum(TSharedPtr<FString> InName) const
 {
-	const FRigMapperAuthoringChannel* Channel = ViewModel->FindChannel(bSource, InName);
+	const FRigMapperAuthoringChannel* Channel = InName.IsValid() ? ViewModel->FindChannel(bSource, *InName) : nullptr;
 	return Channel ? TOptional<double>(Channel->SliderMin) : TOptional<double>();
 }
 
-TOptional<double> SRigMapperPoseChannelEditor::GetSliderMaximum(FString InName) const
+TOptional<double> SRigMapperPoseChannelEditor::GetSliderMaximum(TSharedPtr<FString> InName) const
 {
-	const FRigMapperAuthoringChannel* Channel = ViewModel->FindChannel(bSource, InName);
+	const FRigMapperAuthoringChannel* Channel = InName.IsValid() ? ViewModel->FindChannel(bSource, *InName) : nullptr;
 	return Channel ? TOptional<double>(Channel->SliderMax) : TOptional<double>();
 }
 
-bool SRigMapperPoseChannelEditor::IsChannelEditable(FString InName) const
+bool SRigMapperPoseChannelEditor::IsChannelEditable(TSharedPtr<FString> InName) const
 {
-	const FRigMapperAuthoringChannel* Channel = ViewModel->FindChannel(bSource, InName);
+	const FRigMapperAuthoringChannel* Channel = InName.IsValid() ? ViewModel->FindChannel(bSource, *InName) : nullptr;
 	return Channel && Channel->bEditable;
 }
 
-FText SRigMapperPoseChannelEditor::GetChannelTooltip(FString InName) const
+FText SRigMapperPoseChannelEditor::GetChannelTooltip(TSharedPtr<FString> InName) const
 {
-	const FRigMapperAuthoringChannel* Channel = ViewModel->FindChannel(bSource, InName);
+	const FRigMapperAuthoringChannel* Channel = InName.IsValid() ? ViewModel->FindChannel(bSource, *InName) : nullptr;
 	if (!Channel)
 	{
-		return FText::FromString(InName);
+		return FText::FromString(InName.IsValid() ? *InName : FString());
 	}
 	return FText::Format(LOCTEXT("ChannelTooltip", "{0}\nOrigin: {1}\nNeutral: {2}"),
 		FText::FromString(Channel->Name), FText::FromString(Channel->Origin), FText::AsNumber(Channel->NeutralValue));
 }
 
-void SRigMapperPoseChannelEditor::ChannelValueChanged(double InValue, FString InName)
+void SRigMapperPoseChannelEditor::ChannelValueChanged(double InValue, TSharedPtr<FString> InName)
 {
-	if (IsChannelEditable(InName) && GetChannelValue(InName) != InValue)
+	if (InName.IsValid() && IsChannelEditable(InName) && GetChannelValue(InName) != InValue)
 	{
-		ViewModel->SetChannelValue(bSource, InName, InValue);
+		ViewModel->SetChannelValue(bSource, *InName, InValue);
 	}
 }
 
-void SRigMapperPoseChannelEditor::ChannelValueCommitted(double InValue, ETextCommit::Type CommitType, FString InName)
+void SRigMapperPoseChannelEditor::ChannelValueCommitted(double InValue, ETextCommit::Type CommitType, TSharedPtr<FString> InName)
 {
 	ChannelValueChanged(InValue, InName);
 	ChannelSliderFinished(InValue);
@@ -361,17 +363,17 @@ void SRigMapperPoseChannelEditor::ChannelSliderFinished(double InValue)
 	}
 }
 
-double SRigMapperPoseChannelEditor::GetMixerWeight(FString InName) const
+double SRigMapperPoseChannelEditor::GetMixerWeight(TSharedPtr<FString> InName) const
 {
-	const FRigMapperAuthoringChannel* Channel = ViewModel->FindChannel(bSource, InName);
+	const FRigMapperAuthoringChannel* Channel = InName.IsValid() ? ViewModel->FindChannel(bSource, *InName) : nullptr;
 	return Channel ? Channel->MixerWeight : 1.0;
 }
 
-void SRigMapperPoseChannelEditor::MixerWeightChanged(double InValue, FString InName)
+void SRigMapperPoseChannelEditor::MixerWeightChanged(double InValue, TSharedPtr<FString> InName)
 {
-	if (bSource && GetMixerWeight(InName) != InValue)
+	if (bSource && InName.IsValid() && GetMixerWeight(InName) != InValue)
 	{
-		ViewModel->SetMixerWeight(InName, InValue);
+		ViewModel->SetMixerWeight(*InName, InValue);
 	}
 }
 
@@ -400,14 +402,20 @@ bool SRigMapperPoseChannelEditor::CanFreezeFrame() const
 
 FText SRigMapperPoseChannelEditor::GetCounts() const
 {
-	const TArray<FRigMapperAuthoringChannel>& Channels = ViewModel->GetSide(bSource).Channels;
-	int32 IncludedCount = 0;
-	for (const FRigMapperAuthoringChannel& Channel : Channels)
+	const uint32 Revision = ViewModel->GetChannelRevision();
+	if (Revision != CountsRevision)
 	{
-		IncludedCount += Channel.bIncluded ? 1 : 0;
+		CountsRevision = Revision;
+		const TArray<FRigMapperAuthoringChannel>& Channels = ViewModel->GetSide(bSource).Channels;
+		TotalChannelCount = Channels.Num();
+		IncludedChannelCount = 0;
+		for (const FRigMapperAuthoringChannel& Channel : Channels)
+		{
+			IncludedChannelCount += Channel.bIncluded ? 1 : 0;
+		}
 	}
 	return FText::Format(LOCTEXT("ChannelCounts", "{0} total · {1} shown · {2} included"),
-		FText::AsNumber(Channels.Num()), FText::AsNumber(ShownChannels.Num()), FText::AsNumber(IncludedCount));
+		FText::AsNumber(TotalChannelCount), FText::AsNumber(ShownChannels.Num()), FText::AsNumber(IncludedChannelCount));
 }
 
 FReply SRigMapperPoseChannelEditor::ResetChannels(bool bIncludedOnly)
@@ -423,10 +431,7 @@ FReply SRigMapperPoseChannelEditor::IncludeShown(bool bInclude)
 	{
 		ViewModel->SetChannelIncluded(bSource, *Name, bInclude);
 	}
-	if (ActiveFilter == EChannelFilter::Included)
-	{
-		RebuildChannelList();
-	}
+	RebuildChannelList();
 	return FReply::Handled();
 }
 

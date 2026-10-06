@@ -55,6 +55,8 @@ public:
 	const FReadiness& GetReadiness() const;
 	/** True when the neutral pair differs from the rigs' rest poses. */
 	bool HasCustomNeutral() const;
+	/** Bumped whenever channel lists or inclusion may have changed; pose-value edits do not bump it. */
+	uint32 GetChannelRevision() const;
 
 	/** Replaces the rigs only after both drivers initialize successfully. Starts a new mapping group. */
 	bool Configure(const FRigMapperAuthoringRigSettings& InSource, const FRigMapperAuthoringRigSettings& InTarget);
@@ -90,7 +92,12 @@ public:
 private:
 	bool SetError(const FString& InError);
 	void MarkEdited(bool bInvalidateProposal);
+	/** Dirty without rebuilding readiness when examples already exist (live slider values). */
+	void MarkPoseValueEdited();
 	void InvalidateProposal();
+	void RebuildChannelIndex() const;
+	void InvalidateChannelIndex();
+	FRigMapperAuthoringChannel* FindChannelMutable(bool bSource, const FString& InName);
 	void UpdatePlacement();
 	bool RefreshMappedPose();
 	uint32 ComputeGraphHash() const;
@@ -119,4 +126,24 @@ private:
 	FRigMapperPoseSnapshot TargetRestNeutral;
 	mutable FReadiness CachedReadiness;
 	mutable bool bReadinessValid = false;
+	mutable bool bCustomNeutralValid = false;
+	mutable bool bCachedCustomNeutral = false;
+
+	struct FCaseSensitiveNameKeyFuncs : TDefaultMapKeyFuncs<FString, int32, false>
+	{
+		static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B)
+		{
+			return A.Equals(B, ESearchCase::CaseSensitive);
+		}
+		static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
+		{
+			return GetTypeHash(Key);
+		}
+	};
+	using FChannelIndexMap = TMap<FString, int32, FDefaultSetAllocator, FCaseSensitiveNameKeyFuncs>;
+	mutable FChannelIndexMap SourceChannelIndex;
+	mutable FChannelIndexMap TargetChannelIndex;
+	mutable bool bChannelIndexValid = false;
+	mutable uint64 LastMissRebuildFrame = MAX_uint64;
+	uint32 ChannelRevision = 0;
 };

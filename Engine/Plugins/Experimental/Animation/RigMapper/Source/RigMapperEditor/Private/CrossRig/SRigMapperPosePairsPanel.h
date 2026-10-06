@@ -10,7 +10,6 @@
 class FRigMapperPoseAuthoringViewModel;
 class SRigMapperPoseChannelEditor;
 class SWidgetSwitcher;
-struct FAssetData;
 
 /** Guided setup followed by independently editable source and desired-target poses. */
 class SRigMapperPosePairsPanel : public SCompoundWidget

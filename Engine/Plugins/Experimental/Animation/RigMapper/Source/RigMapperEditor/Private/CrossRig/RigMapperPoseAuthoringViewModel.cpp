@@ -152,12 +152,62 @@ const FRigMapperAuthoringSide& FRigMapperPoseAuthoringViewModel::GetSide(bool bS
 	return bSource ? Session.Source : Session.Target;
 }
 
+void FRigMapperPoseAuthoringViewModel::RebuildChannelIndex() const
+{
+	SourceChannelIndex.Reset();
+	TargetChannelIndex.Reset();
+	SourceChannelIndex.Reserve(Session.Source.Channels.Num());
+	TargetChannelIndex.Reserve(Session.Target.Channels.Num());
+	for (int32 Index = 0; Index < Session.Source.Channels.Num(); ++Index)
+	{
+		SourceChannelIndex.Add(Session.Source.Channels[Index].Name, Index);
+	}
+	for (int32 Index = 0; Index < Session.Target.Channels.Num(); ++Index)
+	{
+		TargetChannelIndex.Add(Session.Target.Channels[Index].Name, Index);
+	}
+	bChannelIndexValid = true;
+}
+
+void FRigMapperPoseAuthoringViewModel::InvalidateChannelIndex()
+{
+	bChannelIndexValid = false;
+	++ChannelRevision;
+}
+
+uint32 FRigMapperPoseAuthoringViewModel::GetChannelRevision() const
+{
+	return ChannelRevision;
+}
+
 const FRigMapperAuthoringChannel* FRigMapperPoseAuthoringViewModel::FindChannel(bool bSource, const FString& InName) const
 {
-	return GetSide(bSource).Channels.FindByPredicate([&InName](const FRigMapperAuthoringChannel& InChannel)
+	if (!bChannelIndexValid)
 	{
-		return InChannel.Name.Equals(InName, ESearchCase::CaseSensitive);
-	});
+		RebuildChannelIndex();
+	}
+	const TArray<FRigMapperAuthoringChannel>& Channels = GetSide(bSource).Channels;
+	const FChannelIndexMap* Index = bSource ? &SourceChannelIndex : &TargetChannelIndex;
+	const int32* ChannelIndex = Index->Find(InName);
+	// Positions are only as fresh as the last InvalidateChannelIndex. A side replaced without it must
+	// cost a rebuild, never an out-of-range read or a write to the wrong channel.
+	// A miss also rebuilds: a same-length replacement list can hold a name the stale index lacks.
+	// Capped at once per frame so rows still naming a removed channel cannot rebuild on every poll.
+	const bool bStaleHit = ChannelIndex && (!Channels.IsValidIndex(*ChannelIndex)
+		|| !Channels[*ChannelIndex].Name.Equals(InName, ESearchCase::CaseSensitive));
+	const bool bRetryMiss = !ChannelIndex && LastMissRebuildFrame != GFrameCounter;
+	if (bStaleHit || bRetryMiss)
+	{
+		LastMissRebuildFrame = GFrameCounter;
+		RebuildChannelIndex();
+		ChannelIndex = Index->Find(InName);
+	}
+	return ChannelIndex && Channels.IsValidIndex(*ChannelIndex) ? &Channels[*ChannelIndex] : nullptr;
+}
+
+FRigMapperAuthoringChannel* FRigMapperPoseAuthoringViewModel::FindChannelMutable(bool bSource, const FString& InName)
+{
+	return const_cast<FRigMapperAuthoringChannel*>(FindChannel(bSource, InName));
 }
 
 TSharedRef<FRigMapperPoseAuthoringScene> FRigMapperPoseAuthoringViewModel::GetScene() const
@@ -233,9 +283,22 @@ void FRigMapperPoseAuthoringViewModel::MarkEdited(bool bInvalidateProposal)
 {
 	bDirty = true;
 	bReadinessValid = false;
+	bCustomNeutralValid = false;
+	++ChannelRevision;
 	if (bInvalidateProposal)
 	{
 		InvalidateProposal();
+	}
+}
+
+void FRigMapperPoseAuthoringViewModel::MarkPoseValueEdited()
+{
+	bDirty = true;
+	// Readiness only reads live values while no examples exist (IsPosed). Once examples exist it
+	// depends on inclusion/examples/neutral/rule, so slider ticks keep the cached proposal path.
+	if (Session.Examples.IsEmpty())
+	{
+		bReadinessValid = false;
 	}
 }
 
@@ -292,6 +355,7 @@ bool FRigMapperPoseAuthoringViewModel::Configure(
 	Session.Examples.Reset();
 	Session.ExampleReplays.Reset();
 	Session.GroupId = FGuid::NewGuid();
+	InvalidateChannelIndex();
 	MarkEdited(false);
 	UpdatePlacement();
 	Status = TEXT("Source is on the left; desired target is on the right. Include channels, pose each side, then Add Example.");
@@ -314,11 +378,8 @@ bool FRigMapperPoseAuthoringViewModel::SetChannelValue(bool bSource, const FStri
 	{
 		return SetError(TEXT("A configured rig and a finite channel value are required."));
 	}
-	FRigMapperAuthoringSide NewSide = GetSide(bSource);
-	FRigMapperAuthoringChannel* Channel = NewSide.Channels.FindByPredicate([&InName](const FRigMapperAuthoringChannel& InChannel)
-	{
-		return InChannel.Name.Equals(InName, ESearchCase::CaseSensitive);
-	});
+	FRigMapperAuthoringSide& Side = bSource ? Session.Source : Session.Target;
+	FRigMapperAuthoringChannel* Channel = FindChannelMutable(bSource, InName);
 	if (!Channel || !Channel->bEditable)
 	{
 		return SetError(TEXT("This channel is read-only. Freeze an animation frame before editing its curves."));
@@ -327,16 +388,27 @@ bool FRigMapperPoseAuthoringViewModel::SetChannelValue(bool bSource, const FStri
 	{
 		return SetError(TEXT("This value cannot be represented by the rig's float channel."));
 	}
+	// ApplyPose can rewrite channel values while clamping before it fails, so snapshot values
+	// (cheap doubles, no string copies) and restore them all on failure.
+	TArray<double> PreviousValues;
+	PreviousValues.Reserve(Side.Channels.Num());
+	for (const FRigMapperAuthoringChannel& Existing : Side.Channels)
+	{
+		PreviousValues.Add(Existing.Value);
+	}
 	const float RuntimeValue = static_cast<float>(InValue);
 	Channel->Value = static_cast<double>(RuntimeValue);
 	FString Error;
 	FRigMapperPoseAuthoringDriver* Driver = bSource ? SourceDriver.Get() : TargetDriver.Get();
-	if (!Driver->ApplyPose(NewSide, Error))
+	if (!Driver->ApplyPose(Side, Error))
 	{
+		for (int32 Index = 0; Index < Side.Channels.Num(); ++Index)
+		{
+			Side.Channels[Index].Value = PreviousValues[Index];
+		}
 		return SetError(Error);
 	}
-	(bSource ? Session.Source : Session.Target) = MoveTemp(NewSide);
-	MarkEdited(false);
+	MarkPoseValueEdited();
 	if (bShowingMapped)
 	{
 		// The live edit already committed; comparison rebuild is best-effort (same as ResetPose).
@@ -351,14 +423,12 @@ bool FRigMapperPoseAuthoringViewModel::SetChannelValue(bool bSource, const FStri
 
 void FRigMapperPoseAuthoringViewModel::SetChannelIncluded(bool bSource, const FString& InName, bool bIncluded)
 {
-	FRigMapperAuthoringSide& Side = bSource ? Session.Source : Session.Target;
-	for (FRigMapperAuthoringChannel& Channel : Side.Channels)
+	if (FRigMapperAuthoringChannel* Channel = FindChannelMutable(bSource, InName))
 	{
-		if (Channel.Name.Equals(InName, ESearchCase::CaseSensitive) && Channel.bIncluded != bIncluded)
+		if (Channel->bIncluded != bIncluded)
 		{
-			Channel.bIncluded = bIncluded;
+			Channel->bIncluded = bIncluded;
 			MarkEdited(true);
-			return;
 		}
 	}
 }
@@ -369,14 +439,11 @@ bool FRigMapperPoseAuthoringViewModel::SetMixerWeight(const FString& InName, dou
 	{
 		return SetError(TEXT("Mixer weights must be finite."));
 	}
-	for (FRigMapperAuthoringChannel& Channel : Session.Source.Channels)
+	if (FRigMapperAuthoringChannel* Channel = FindChannelMutable(true, InName))
 	{
-		if (Channel.Name.Equals(InName, ESearchCase::CaseSensitive))
-		{
-			Channel.MixerWeight = InWeight;
-			MarkEdited(true);
-			return true;
-		}
+		Channel->MixerWeight = InWeight;
+		MarkEdited(true);
+		return true;
 	}
 	return SetError(TEXT("The source channel no longer exists."));
 }
@@ -413,25 +480,31 @@ bool FRigMapperPoseAuthoringViewModel::ResetPose(bool bSource, bool bIncludedOnl
 	{
 		return false;
 	}
-	FRigMapperAuthoringSide NewSide = GetSide(bSource);
-	if (NewSide.Settings.Provider == ERigMapperAuthoringProvider::AnimationFrame && !NewSide.Settings.bFrozenFrame)
+	FRigMapperAuthoringSide& Side = bSource ? Session.Source : Session.Target;
+	if (Side.Settings.Provider == ERigMapperAuthoringProvider::AnimationFrame && !Side.Settings.bFrozenFrame)
 	{
 		return SetError(TEXT("Freeze the animation frame before resetting individual curves."));
 	}
-	for (FRigMapperAuthoringChannel& Channel : NewSide.Channels)
+	TArray<double> PreviousValues;
+	PreviousValues.Reserve(Side.Channels.Num());
+	for (FRigMapperAuthoringChannel& Channel : Side.Channels)
 	{
+		PreviousValues.Add(Channel.Value);
 		if (!bIncludedOnly || Channel.bIncluded)
 		{
 			Channel.Value = Channel.NeutralValue;
 		}
 	}
 	FString Error;
-	if (!(bSource ? SourceDriver : TargetDriver)->ApplyPose(NewSide, Error))
+	if (!(bSource ? SourceDriver : TargetDriver)->ApplyPose(Side, Error))
 	{
+		for (int32 Index = 0; Index < Side.Channels.Num(); ++Index)
+		{
+			Side.Channels[Index].Value = PreviousValues[Index];
+		}
 		return SetError(Error);
 	}
-	(bSource ? Session.Source : Session.Target) = MoveTemp(NewSide);
-	MarkEdited(false);
+	MarkPoseValueEdited();
 	if (bShowingMapped)
 	{
 		RefreshMappedPose();
@@ -505,8 +578,14 @@ bool FRigMapperPoseAuthoringViewModel::RevertNeutralToRest()
 bool FRigMapperPoseAuthoringViewModel::HasCustomNeutral() const
 {
 	using namespace UE::RigMapper::PoseAuthoring::Guidance;
-	return IsConfigured()
+	if (bCustomNeutralValid)
+	{
+		return bCachedCustomNeutral;
+	}
+	bCustomNeutralValid = true;
+	bCachedCustomNeutral = IsConfigured()
 		&& (DiffersFromRest(Session.Source, SourceRestNeutral) || DiffersFromRest(Session.Target, TargetRestNeutral));
+	return bCachedCustomNeutral;
 }
 
 void FRigMapperPoseAuthoringViewModel::ExcludeChannels(bool bSource, const TArray<FString>& InNames)
@@ -653,6 +732,7 @@ bool FRigMapperPoseAuthoringViewModel::SampleAnimation(bool bSource, double InTi
 		return SetError(Error);
 	}
 	(bSource ? Session.Source : Session.Target) = MoveTemp(NewSide);
+	InvalidateChannelIndex();
 	MarkEdited(false);
 	if (bShowingMapped)
 	{
@@ -754,34 +834,128 @@ bool FRigMapperPoseAuthoringViewModel::RestoreExample(int32 InIndex)
 		return SetError(TEXT("This example contains fitting values but no complete replay pose. It cannot be recalled exactly."));
 	}
 
-	FRigMapperPoseAuthoringSession Restored = Session;
-	Restored.Source.Settings = Replay->SourceSettings;
-	Restored.Target.Settings = Replay->TargetSettings;
+	// Reinitialize both rigs at the recorded settings first: the inventory to check the replay against
+	// is the one the rig exposes at the recorded frame, not whatever the current frame exposes.
+	FRigMapperAuthoringRigSettings Settings[] = { Replay->SourceSettings, Replay->TargetSettings };
 	const FRigMapperPoseSnapshot* Snapshots[] = { &Replay->SourcePose, &Replay->TargetPose };
-	FRigMapperAuthoringSide* Sides[] = { &Restored.Source, &Restored.Target };
+	const FRigMapperAuthoringSide* Current[] = { &Session.Source, &Session.Target };
+	TUniquePtr<FRigMapperPoseAuthoringDriver> Drivers[] = {
+		MakeUnique<FRigMapperPoseAuthoringDriver>(), MakeUnique<FRigMapperPoseAuthoringDriver>()
+	};
+	FRigMapperAuthoringSide Sides[2];
+	FRigMapperPoseSnapshot Rests[2];
+	TArray<FString> DroppedIncluded;
+	FString Error;
 	for (int32 SideIndex = 0; SideIndex < 2; ++SideIndex)
 	{
-		for (FRigMapperAuthoringChannel& Channel : Sides[SideIndex]->Channels)
+		if (Settings[SideIndex].Provider == ERigMapperAuthoringProvider::AnimationFrame)
 		{
-			const FRigMapperPoseValue* Value = Snapshots[SideIndex]->FindValue(Channel.Name);
-			if (!Value)
+			Settings[SideIndex].bFrozenFrame = true;
+		}
+		if (!Drivers[SideIndex]->Initialize(*Scene, Settings[SideIndex], Sides[SideIndex], Error))
+		{
+			return SetError(Error);
+		}
+		Rests[SideIndex] = Sides[SideIndex].Neutral;
+		FRigMapperAuthoringSide& Side = Sides[SideIndex];
+		// Hashed, case-sensitive lookups: rigs carry thousands of channels and recall runs on the game thread.
+		FChannelIndexMap CurrentIndex;
+		FChannelIndexMap NewIndex;
+		FChannelIndexMap RecordedIndex;
+		CurrentIndex.Reserve(Current[SideIndex]->Channels.Num());
+		NewIndex.Reserve(Side.Channels.Num());
+		RecordedIndex.Reserve(Snapshots[SideIndex]->Values.Num());
+		for (int32 Index = 0; Index < Current[SideIndex]->Channels.Num(); ++Index)
+		{
+			CurrentIndex.Add(Current[SideIndex]->Channels[Index].Name, Index);
+		}
+		for (int32 Index = 0; Index < Side.Channels.Num(); ++Index)
+		{
+			NewIndex.Add(Side.Channels[Index].Name, Index);
+		}
+		for (int32 Index = 0; Index < Snapshots[SideIndex]->Values.Num(); ++Index)
+		{
+			RecordedIndex.Add(Snapshots[SideIndex]->Values[Index].Name, Index);
+		}
+		// Mapping settings (inclusion, neutral, mix weight) come from the current session; only the
+		// pose values come from the replay. Channels the recorded frame does not expose keep defaults.
+		for (FRigMapperAuthoringChannel& Channel : Side.Channels)
+		{
+			if (const int32* ExistingIndex = CurrentIndex.Find(Channel.Name))
 			{
-				return SetError(TEXT("The channel inventory changed since this example was captured. Recall was cancelled."));
+				const FRigMapperAuthoringChannel& Existing = Current[SideIndex]->Channels[*ExistingIndex];
+				Channel.NeutralValue = Existing.NeutralValue;
+				Channel.bIncluded = Existing.bIncluded;
+				Channel.MixerWeight = Existing.MixerWeight;
 			}
-			Channel.Value = Value->Value;
+			if (const int32* RecordedValueIndex = RecordedIndex.Find(Channel.Name))
+			{
+				const double Recorded = Snapshots[SideIndex]->Values[*RecordedValueIndex].Value;
+				if (!FMath::IsFinite(Recorded) || FMath::Abs(Recorded) > static_cast<double>(MAX_flt))
+				{
+					return SetError(FString::Printf(
+						TEXT("The recorded value of '%s' cannot be represented by the rig's float channel."), *Channel.Name));
+				}
+				Channel.Value = static_cast<double>(static_cast<float>(Recorded));
+			}
 		}
-		if (Sides[SideIndex]->Settings.Provider == ERigMapperAuthoringProvider::AnimationFrame)
+		for (const FRigMapperPoseValue& Value : Snapshots[SideIndex]->Values)
 		{
-			Sides[SideIndex]->Settings.bFrozenFrame = true;
+			if (!NewIndex.Contains(Value.Name))
+			{
+				return SetError(FString::Printf(
+					TEXT("The recorded channel '%s' is no longer exposed by this rig at the recorded frame. Recall was cancelled."),
+					*Value.Name));
+			}
+		}
+		for (const FRigMapperAuthoringChannel& Existing : Current[SideIndex]->Channels)
+		{
+			if (Existing.bIncluded && !NewIndex.Contains(Existing.Name))
+			{
+				DroppedIncluded.Add(Existing.Name);
+			}
+		}
+		// Neutral covers exactly the recorded frame's inventory: the rig's rest values, overridden by
+		// the session's neutral where that channel still exists. Copying the old snapshot whole would
+		// keep entries for dropped channels, which HasCustomNeutral reads as a custom neutral.
+		Side.Neutral = Rests[SideIndex];
+		FChannelIndexMap NeutralIndex;
+		NeutralIndex.Reserve(Side.Neutral.Values.Num());
+		for (int32 Index = 0; Index < Side.Neutral.Values.Num(); ++Index)
+		{
+			NeutralIndex.Add(Side.Neutral.Values[Index].Name, Index);
+		}
+		for (const FRigMapperPoseValue& SessionNeutral : Current[SideIndex]->Neutral.Values)
+		{
+			if (const int32* NeutralValueIndex = NeutralIndex.Find(SessionNeutral.Name))
+			{
+				Side.Neutral.Values[*NeutralValueIndex].Value = SessionNeutral.Value;
+			}
+		}
+		if (!Drivers[SideIndex]->ApplyPose(Side, Error))
+		{
+			return SetError(Error);
 		}
 	}
-	// Reinitialize both candidates at their recorded frames before overlaying the complete replay poses.
-	if (!RestoreSession(MoveTemp(Restored)))
-	{
-		return false;
-	}
+
+	InvalidateProposal();
+	SourceDriver = MoveTemp(Drivers[0]);
+	TargetDriver = MoveTemp(Drivers[1]);
+	SourceRestNeutral = MoveTemp(Rests[0]);
+	TargetRestNeutral = MoveTemp(Rests[1]);
+	Session.Source = MoveTemp(Sides[0]);
+	Session.Target = MoveTemp(Sides[1]);
+	InvalidateChannelIndex();
 	MarkEdited(false);
+	UpdatePlacement();
 	Status = TEXT("Example recalled with its original frame and full pose. Mapping inclusion is unchanged.");
+	if (!DroppedIncluded.IsEmpty())
+	{
+		using namespace UE::RigMapper::PoseAuthoring::Guidance;
+		Status = FString::Printf(TEXT("Example recalled. Included %s %s not exposed at the recorded frame and %s dropped."),
+			*JoinNames(DroppedIncluded), DroppedIncluded.Num() == 1 ? TEXT("is") : TEXT("are"),
+			DroppedIncluded.Num() == 1 ? TEXT("was") : TEXT("were"));
+	}
 	return true;
 }
 
@@ -1100,7 +1274,9 @@ bool FRigMapperPoseAuthoringViewModel::RestoreSession(FRigMapperPoseAuthoringSes
 	SourceRestNeutral = MoveTemp(NewSourceRest);
 	TargetRestNeutral = MoveTemp(NewTargetRest);
 	Session = MoveTemp(InSession);
+	InvalidateChannelIndex();
 	bReadinessValid = false;
+	bCustomNeutralValid = false;
 	UpdatePlacement();
 	return true;
 }
@@ -1147,5 +1323,6 @@ void FRigMapperPoseAuthoringViewModel::Shutdown()
 		TargetDriver.Reset();
 		Graph.Reset();
 		bReadinessValid = false;
+		bCustomNeutralValid = false;
 	}
 }

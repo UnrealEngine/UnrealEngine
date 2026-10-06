@@ -8,6 +8,7 @@
 #include "IControlRigObjectBinding.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
+#include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 
@@ -17,6 +18,7 @@ void FRigMapperPosePairViewModel::SetGraph(URigMapperDefinitionEditorGraph* InGr
 {
 	WatchedGraph = InGraph;
 	bMappedStale = true;
+	bCoverageValid = false;
 }
 
 bool FRigMapperPosePairViewModel::CaptureSourceFromComponent(const USkeletalMeshComponent* InComponent, FString& OutError)
@@ -26,6 +28,7 @@ bool FRigMapperPosePairViewModel::CaptureSourceFromComponent(const USkeletalMesh
 	// The mapped buffer maps the OLD source pose; a new capture makes it stale even though the
 	// graph did not change.
 	bMappedStale |= bCaptured;
+	bCoverageValid &= !bCaptured;
 	return bCaptured;
 }
 
@@ -34,6 +37,7 @@ bool FRigMapperPosePairViewModel::CaptureSourceFromAnimSequence(const UAnimSeque
 	const bool bCaptured = FRigMapperPoseCapture::CaptureFromAnimSequence(InSequence, InTimeSeconds, Library.SourceBuffer, OutError);
 	LastError = bCaptured ? FString() : OutError;
 	bMappedStale |= bCaptured;
+	bCoverageValid &= !bCaptured;
 	return bCaptured;
 }
 
@@ -42,6 +46,7 @@ bool FRigMapperPosePairViewModel::CaptureSourceFromControlRig(const UControlRig*
 	const bool bCaptured = FRigMapperPoseCapture::CaptureFromControlRig(InControlRig, Library.SourceBuffer, OutError);
 	LastError = bCaptured ? FString() : OutError;
 	bMappedStale |= bCaptured;
+	bCoverageValid &= !bCaptured;
 	return bCaptured;
 }
 
@@ -49,6 +54,7 @@ bool FRigMapperPosePairViewModel::CaptureReferenceFromComponent(const USkeletalM
 {
 	const bool bCaptured = FRigMapperPoseCapture::CaptureFromComponentCurves(InComponent, Library.TargetReferenceBuffer, OutError);
 	LastError = bCaptured ? FString() : OutError;
+	bCoverageValid &= !bCaptured;
 	return bCaptured;
 }
 
@@ -56,6 +62,7 @@ bool FRigMapperPosePairViewModel::CaptureReferenceFromAnimSequence(const UAnimSe
 {
 	const bool bCaptured = FRigMapperPoseCapture::CaptureFromAnimSequence(InSequence, InTimeSeconds, Library.TargetReferenceBuffer, OutError);
 	LastError = bCaptured ? FString() : OutError;
+	bCoverageValid &= !bCaptured;
 	return bCaptured;
 }
 
@@ -63,6 +70,7 @@ bool FRigMapperPosePairViewModel::CaptureReferenceFromControlRig(const UControlR
 {
 	const bool bCaptured = FRigMapperPoseCapture::CaptureFromControlRig(InControlRig, Library.TargetReferenceBuffer, OutError);
 	LastError = bCaptured ? FString() : OutError;
+	bCoverageValid &= !bCaptured;
 	return bCaptured;
 }
 
@@ -139,6 +147,13 @@ void FRigMapperPosePairViewModel::SetSourceValueForTest(const FString& InName, d
 {
 	Library.SourceBuffer.SetValue(InName, InValue);
 	bMappedStale = true;
+	bCoverageValid = false;
+}
+
+void FRigMapperPosePairViewModel::SetReferenceValueForTest(const FString& InName, double InValue)
+{
+	Library.TargetReferenceBuffer.SetValue(InName, InValue);
+	bCoverageValid = false;
 }
 
 bool FRigMapperPosePairViewModel::RefreshMappedDefinition(FString& OutError)
@@ -222,41 +237,48 @@ void FRigMapperPosePairViewModel::GetLiveControlRigs(TArray<TSharedPtr<FLiveRigE
 
 TArray<TSharedPtr<FRigMapperPosePairViewModel::FDiffRow>> FRigMapperPosePairViewModel::BuildDiffRows() const
 {
-	// Case-sensitive lookup: FString keys are case-insensitive by default, which would merge
-	// case-variant names that BuildDiffRows deliberately keeps separate.
-	struct FCaseSensitiveKeyFuncs : TDefaultMapKeyFuncs<FString, TSharedPtr<FDiffRow>, false>
-	{
-		static FORCEINLINE bool Matches(KeyInitType A, KeyInitType B) { return A.Equals(B, ESearchCase::CaseSensitive); }
-		static FORCEINLINE uint32 GetKeyHash(KeyInitType Key) { return GetTypeHash(Key); }
-	};
-
+	// Join as FName, matching EvaluateMapped and GetCoverageSummary: a case-only mismatch is the
+	// same curve at runtime, so it must be one row with a delta rather than two one-sided rows.
 	TArray<TSharedPtr<FDiffRow>> Rows;
-	TMap<FString, TSharedPtr<FDiffRow>, FDefaultSetAllocator, FCaseSensitiveKeyFuncs> RowByName;
+	TMap<FName, TSharedPtr<FDiffRow>> RowByName;
 
 	const auto GetOrAddRow = [&Rows, &RowByName](const FString& InName) -> FDiffRow&
 	{
-		if (const TSharedPtr<FDiffRow>* Existing = RowByName.Find(InName))
+		const FName Key(*InName);
+		if (const TSharedPtr<FDiffRow>* Existing = RowByName.Find(Key))
 		{
 			return **Existing;
 		}
 		TSharedPtr<FDiffRow> NewRow = MakeShared<FDiffRow>();
 		NewRow->Name = InName;
 		Rows.Add(NewRow);
-		RowByName.Add(InName, NewRow);
+		RowByName.Add(Key, NewRow);
 		return *NewRow;
 	};
 
 	for (const FRigMapperPoseValue& ReferenceValue : Library.TargetReferenceBuffer.Values)
 	{
 		FDiffRow& Row = GetOrAddRow(ReferenceValue.Name);
+		if (Row.bHasReference)
+		{
+			// Case variants are one runtime curve. The first measurement is kept; a disagreeing later
+			// one is flagged rather than silently overwriting it, so the UI can show the conflict.
+			Row.bReferenceCaseConflict |= Row.Reference != ReferenceValue.Value;
+			continue;
+		}
 		Row.bHasReference = true;
 		Row.Reference = ReferenceValue.Value;
+		Row.Name = ReferenceValue.Name;
 	}
 	for (const FRigMapperPoseValue& MappedValue : Library.TargetMappedBuffer.Values)
 	{
 		FDiffRow& Row = GetOrAddRow(MappedValue.Name);
 		Row.bHasMapped = true;
 		Row.Mapped = MappedValue.Value;
+		if (!Row.bHasReference)
+		{
+			Row.Name = MappedValue.Name;
+		}
 	}
 
 	// Rows present on both sides sort by absolute difference first; one-sided rows follow, since a
@@ -319,30 +341,70 @@ int32 FRigMapperPosePairViewModel::CountOverlap(const FRigMapperPoseSnapshot& In
 	return Count;
 }
 
+uint32 FRigMapperPosePairViewModel::ComputeCoverageGraphFingerprint(const URigMapperDefinitionEditorGraph& InGraph)
+{
+	// Coverage depends only on which input/output names exist and whether outputs are driven.
+	// O(nodes) with no allocation, so it is cheap enough to run on every poll.
+	uint32 Hash = GetTypeHash(InGraph.Nodes.Num());
+	for (const UEdGraphNode* GraphNode : InGraph.Nodes)
+	{
+		const URigMapperDefinitionEditorGraphNode* Node = Cast<URigMapperDefinitionEditorGraphNode>(GraphNode);
+		if (!Node)
+		{
+			continue;
+		}
+		Hash = HashCombine(Hash, GetTypeHash(Node));
+		Hash = HashCombine(Hash, GetTypeHash(Node->NodeName));
+		Hash = HashCombine(Hash, GetTypeHash(static_cast<uint8>(Node->GetNodeType())));
+		for (const UEdGraphPin* Pin : Node->Pins)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(Pin ? Pin->LinkedTo.Num() : -1));
+		}
+	}
+	return Hash;
+}
+
 FString FRigMapperPosePairViewModel::GetCoverageSummary() const
 {
+	// Checked before the cache: WatchedGraph is weak, and a destroyed graph must read as unavailable.
 	URigMapperDefinitionEditorGraph* Graph = WatchedGraph.Get();
 	if (Graph == nullptr)
 	{
 		return FString();
 	}
+	// The cache keys on the graph itself, not only on NotifyGraphEdited: a host that misses a
+	// notification must still get a summary of the live graph, which is the point of this getter.
+	const uint32 GraphFingerprint = ComputeCoverageGraphFingerprint(*Graph);
+	if (bCoverageValid && GraphFingerprint == CoverageGraphFingerprint)
+	{
+		return CachedCoverageSummary;
+	}
+	bCoverageValid = true;
+	CoverageGraphFingerprint = GraphFingerprint;
+	CachedCoverageSummary.Reset();
 
 	const int32 SourceCount = Library.SourceBuffer.Values.Num();
 	const int32 ReferenceCount = Library.TargetReferenceBuffer.Values.Num();
 	if (SourceCount == 0 && ReferenceCount == 0)
 	{
-		return FString();
+		return CachedCoverageSummary;
 	}
 
+	// Own scratch object: the evaluator's definition is only ever written by the validated
+	// RefreshMappedDefinition path, so a display getter must not recompile into it.
+	if (!CoverageScratchDefinition.IsValid())
+	{
+		CoverageScratchDefinition.Reset(NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient));
+	}
 	// Compile the live graph, unsaved edits included - not the saved asset, which only catches up
 	// on ApplyToDefinition and would make the join describe a different mapping than EvaluateMapped.
-	TStrongObjectPtr<URigMapperDefinition> LiveDefinition(NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient));
-	Graph->ApplyToDefinition(LiveDefinition.Get());
+	Graph->ApplyToDefinition(CoverageScratchDefinition.Get());
 
-	const int32 SourceOverlap = CountOverlap(Library.SourceBuffer, LiveDefinition->Inputs);
-	const int32 ReferenceOverlap = CountOverlap(Library.TargetReferenceBuffer, LiveDefinition->Outputs);
+	const int32 SourceOverlap = CountOverlap(Library.SourceBuffer, CoverageScratchDefinition->Inputs);
+	const int32 ReferenceOverlap = CountOverlap(Library.TargetReferenceBuffer, CoverageScratchDefinition->Outputs);
 
-	return FString::Printf(
+	CachedCoverageSummary = FString::Printf(
 		TEXT("%d/%d source names are definition inputs; %d/%d reference names are definition outputs."),
 		SourceOverlap, SourceCount, ReferenceOverlap, ReferenceCount);
+	return CachedCoverageSummary;
 }
