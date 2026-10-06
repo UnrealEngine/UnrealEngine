@@ -755,7 +755,7 @@ namespace UnrealBuildTool
 
 			if (TargetRules?.bIdenticalCodeFolding == true)
 			{
-				Result += "-Wl,--icf=all";
+				Result += " -Wl,--icf=all";
 			}
 
 			if (LinkEnvironment.Configuration == CppConfiguration.Shipping)
