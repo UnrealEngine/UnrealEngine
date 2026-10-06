@@ -7790,11 +7790,18 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
         }
 #endif
 
+        bool bRunTests = true;
 #if !WITH_VERSE_BPVM
         Verse::SocketDebugger::FDebuggerScope DebuggerScope;
         if (CmdLine._Switches.Contains("-wait-for-debugger"))
         {
             DebuggerScope = Verse::SocketDebugger::WaitForAttach();
+            if (!DebuggerScope)
+            {
+                ULANG_LOGF(Error, "--wait-for-debugger: no debugger connection could be accepted\n");
+                ++GState.NumErrors;
+                bRunTests = false;
+            }
         }
         else if (CmdLine._Switches.Contains("-enable-debugger"))
         {
@@ -8169,6 +8176,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                       " [--test-disassembly]"
                       " [--debug-function-report]"
 #else
+                      " [--wait-for-debugger|--enable-debugger]"
                       " [--dump-bytecode]"
                       " [--trace]"
                       "   [--single-step]"
@@ -8239,7 +8247,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
             );
             ++GState.NumErrors;
         }
-        else
+        else if (bRunTests)
         {
             VerboseLog("*** VerseTestScriptCmd incremental=%s, fingerprints=%s, fingerprints-debugging=%s, "
                        "test-fingerprints=%s"
