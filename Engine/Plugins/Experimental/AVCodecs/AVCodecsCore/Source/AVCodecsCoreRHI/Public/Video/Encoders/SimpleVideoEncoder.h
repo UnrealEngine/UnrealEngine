@@ -10,6 +10,12 @@
 #include "HAL/Runnable.h"
 #include "HAL/Platform.h"
 #include "RHIFwd.h"
+#include "RHIResources.h"
+#include "RenderCommandFence.h"
+
+#include <atomic>
+
+class FEvent;
 
 #include "SimpleVideoEncoder.generated.h"
 
@@ -74,6 +80,7 @@ private:
 	struct FAsyncFrame
 	{
 		TSharedPtr<FVideoResourceRHI> Resource;
+		FGPUFenceRHIRef CopyFence;
 		uint32 Timestamp;
 		bool bForceKeyframe;
 
@@ -90,8 +97,24 @@ private:
 	TQueue<FAsyncFrame> AsyncQueue;
 	TQueue<TSharedPtr<FVideoResourceRHI>> AsyncPool;
 
+	FEvent* AsyncWorkEvent = nullptr;
+	std::atomic<bool> bAsyncStopRequested{ false };
+	std::atomic<bool> bAsyncDiscardQueued{ false };
+	std::atomic<bool> bAsyncWorkerExited{ false };
+
+	// Render commands queued before BeginDestroy still hand frames to the worker; IsReadyForFinishDestroy waits for them
+	FRenderCommandFence DestroyFence;
+
 	UE_API virtual uint32 Run() override;
-	UE_API virtual void Exit() override;
+	UE_API virtual void Stop() override;
+
+	void WaitForCopy(FAsyncFrame const& Frame);
+	void StopAsyncThread();
+
+public:
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual bool IsReadyForFinishDestroy() override;
+	UE_API virtual void FinishDestroy() override;
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Video")
@@ -100,11 +123,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Video")
 	UE_API bool IsOpen() const;
 
+	// Not internally synchronized: call Open, SetConfig, SendFrame and ReceivePacket(s) from one thread, either the game
+	// thread or the render thread. An asynchronous encoder is closed or flushed on the game thread, after the last
+	// SendFrame has returned.
 	UFUNCTION(BlueprintCallable, Category = "Video")
 	UE_API UPARAM(DisplayName = "Was Success") bool Open(ESimpleVideoCodec Codec, FSimpleVideoEncoderConfig Config, bool bAsynchronous);
 
+	// Drops frames still queued without encoding them; call FlushAsync() first to encode and receive them.
 	UFUNCTION(BlueprintCallable, Category = "Video")
 	UE_API void Close();
+
+	// Encodes every queued frame and stops the worker, leaving the encoder open so ReceivePackets() can collect the tail.
+	// Game thread only when asynchronous. Any SendFrame after this encodes synchronously.
+	UFUNCTION(BlueprintCallable, Category = "Video")
+	UE_API void FlushAsync();
 
 	UFUNCTION(BlueprintCallable, Category = "Video", meta = (DisplayName = "Send Frame (Render Target)"))
 	UE_API UPARAM(DisplayName = "Was Success") bool SendFrameRenderTarget(UTextureRenderTarget2D* Resource, double Timestamp, bool bForceKeyframe = false);

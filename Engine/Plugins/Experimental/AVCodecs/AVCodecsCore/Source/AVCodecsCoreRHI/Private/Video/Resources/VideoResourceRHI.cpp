@@ -35,6 +35,17 @@ REGISTER_TYPEID(FVideoResourceRHI);
 
 namespace
 {
+	// The state Create() gives a texture and CopyFrom returns its destination to. Metal textures are CPU readback,
+	// read by VideoToolbox through the CPU.
+	ERHIAccess GetRestingAccess()
+	{
+#if AVCODECS_USE_METAL
+		return ERHIAccess::CPURead;
+#else
+		return ERHIAccess::Present;
+#endif
+	}
+
 	// Pick the YUV->RGB matrix that matches the source's encoded colour space. When the decoder
 	// did not surface a signal (Unknown), fall back to the conventional encoder heuristic: BT.601
 	// for SD content (< 720 lines), BT.709 otherwise.
@@ -166,11 +177,10 @@ TSharedPtr<FVideoResourceRHI> FVideoResourceRHI::Create(TSharedPtr<FAVDevice> co
 		TextureDesc.SetClearValue(FClearValueBinding::None);
 #if AVCODECS_USE_METAL
 		TextureDesc.SetFlags(ETextureCreateFlags::CPUReadback);
-		TextureDesc.SetInitialState(ERHIAccess::CPURead);
 #else
     	TextureDesc.SetFlags(ETextureCreateFlags::RenderTargetable);
-		TextureDesc.SetInitialState(ERHIAccess::Present);
 #endif
+		TextureDesc.SetInitialState(GetRestingAccess());
 
 		TextureDesc.SetNumMips(1);
 
@@ -247,6 +257,8 @@ TSharedPtr<FVideoResourceRHI> FVideoResourceRHI::Create(TSharedPtr<FAVDevice> co
 				([&Texture, TextureDesc, Fence](FRHICommandListImmediate& RHICmdList) {
 					Texture = RHICmdList.CreateTexture(TextureDesc);
 					RHICmdList.WriteGPUFence(Fence);
+					// Submit now: the caller spins on the fence, so waiting for the end of the frame can deadlock it
+					RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 				});
 
 			while (!Fence->Poll()) {
@@ -291,7 +303,8 @@ FAVResult FVideoResourceRHI::Validate() const
 	}
 
 	FRHITextureDesc const& RawDesc = Raw.Texture->GetDesc();
-	if (RawDesc.Format == GetFormat() || RawDesc.GetSize().X != GetWidth() || RawDesc.GetSize().Y != GetHeight())
+	FVideoDescriptor const& RawDescriptor = GetRawDescriptor();
+	if (RawDesc.Format != static_cast<EPixelFormat>(RawDescriptor.Format) || RawDesc.GetSize().X != RawDescriptor.Width || RawDesc.GetSize().Y != RawDescriptor.Height)
 	{
 		return FAVResult(EAVResult::WarningInvalidState, TEXT("Raw resource differs from wrapper"), TEXT("RHI"));
 	}
@@ -309,41 +322,54 @@ FScopeLock FVideoResourceRHI::LockScope()
 	return TVideoResource::LockScope();
 }
 
-void FVideoResourceRHI::CopyFrom(TArrayView64<uint8> const& From)
+FAVResult FVideoResourceRHI::CopyFrom(TArrayView64<uint8> const& From)
 {
+	FVideoDescriptor const& RawDescriptor = this->GetRawDescriptor();
+	uint32 const SourcePitch = RawDescriptor.Width * GPixelFormats[this->GetRaw().Texture->GetFormat()].BlockBytes;
+	int64 const RequiredBytes = static_cast<int64>(SourcePitch) * RawDescriptor.Height;
+	if (!ensure(From.Num() >= RequiredBytes))
+	{
+		return FAVResult(EAVResult::ErrorInvalidState, FString::Printf(TEXT("CopyFrom needs %lld bytes for a %ux%u texture but was given %lld; upload skipped"),
+			RequiredBytes, RawDescriptor.Width, RawDescriptor.Height, From.Num()), TEXT("RHI"));
+	}
+
+	// The caller's buffer and this resource can both be gone before the render command runs
 	ENQUEUE_RENDER_COMMAND(WriteRHITextureData)
-		([this, &From](FRHICommandListImmediate& RHICmdList) {
+		([Texture = this->GetRaw().Texture, Width = RawDescriptor.Width, Height = RawDescriptor.Height, SourcePitch, Data = TArray64<uint8>(From.GetData(), From.Num())](FRHICommandListImmediate& RHICmdList) {
 			// TODO (aidan.possemiers) probably need a transition here to do the update
-			FUpdateTextureRegion2D UpdateRegion = FUpdateTextureRegion2D(0, 0, 0, 0, this->GetRawDescriptor().Width, this->GetRawDescriptor().Height);
-			RHICmdList.UpdateTexture2D(this->GetRaw().Texture, 0, UpdateRegion, this->GetRawDescriptor().Width, From.GetData());
+			FUpdateTextureRegion2D UpdateRegion = FUpdateTextureRegion2D(0, 0, 0, 0, Width, Height);
+			RHICmdList.UpdateTexture2D(Texture, 0, UpdateRegion, SourcePitch, Data.GetData());
 		});
+
+	return EAVResult::Success;
 }
 
-void FVideoResourceRHI::CopyFrom(TArrayView<uint8> const& From)
+FAVResult FVideoResourceRHI::CopyFrom(TArrayView<uint8> const& From)
 {
-	this->CopyFrom(TArrayView64<uint8>(const_cast<uint8*>(From.GetData()), From.Num()));
+	return this->CopyFrom(TArrayView64<uint8>(const_cast<uint8*>(From.GetData()), From.Num()));
 }
 
-void FVideoResourceRHI::CopyFrom(TArray64<uint8> const& From)
+FAVResult FVideoResourceRHI::CopyFrom(TArray64<uint8> const& From)
 {
-	this->CopyFrom(TArrayView64<uint8>(const_cast<uint8*>(From.GetData()), From.Num()));
+	return this->CopyFrom(TArrayView64<uint8>(const_cast<uint8*>(From.GetData()), From.Num()));
 }
 
-void FVideoResourceRHI::CopyFrom(TArray<uint8> const& From)
+FAVResult FVideoResourceRHI::CopyFrom(TArray<uint8> const& From)
 {
-	this->CopyFrom(TArrayView64<uint8>(const_cast<uint8*>(From.GetData()), From.Num()));
+	return this->CopyFrom(TArrayView64<uint8>(const_cast<uint8*>(From.GetData()), From.Num()));
 }
 
 void FVideoResourceRHI::CopyFrom(FTextureRHIRef const& From)
 {
 	ENQUEUE_RENDER_COMMAND(CopyRHITextureData)
-	([this, &From](FRHICommandListImmediate& RHICmdList) {
+	([From, Destination = this->GetRaw().Texture](FRHICommandListImmediate& RHICmdList) {
     		RHICmdList.Transition(FRHITransitionInfo(From, ERHIAccess::Unknown, ERHIAccess::CopySrc));
-    		RHICmdList.Transition(FRHITransitionInfo(this->GetRaw().Texture, ERHIAccess::Unknown, ERHIAccess::CopyDest));
+    		RHICmdList.Transition(FRHITransitionInfo(Destination, ERHIAccess::Unknown, ERHIAccess::CopyDest));
 
-    		RHICmdList.CopyTexture(From, this->GetRaw().Texture, FRHICopyTextureInfo());
+    		RHICmdList.CopyTexture(From, Destination, FRHICopyTextureInfo());
 
     		RHICmdList.Transition(FRHITransitionInfo(From, ERHIAccess::CopySrc, ERHIAccess::Present));
+    		RHICmdList.Transition(FRHITransitionInfo(Destination, ERHIAccess::CopyDest, GetRestingAccess()));
     	});
 }
 
@@ -506,12 +532,20 @@ DLLEXPORT FAVResult FAVExtension::TransformResource(TSharedPtr<FVideoResourceRHI
 	{
 		if (InResource->GetDevice()->HasContext<FVideoContextCPU>())
 		{
-			if (!OutResource.IsValid())
+			if (!InResource->GetDevice()->HasContext<FVideoContextRHI>())
+			{
+				return FAVResult(EAVResult::ErrorMapping, TEXT("No RHI context found"), TEXT("RHI"));
+			}
+
+			if (!OutResource.IsValid() || OutResource->GetDescriptor() != InResource->GetDescriptor())
 			{
 				OutResource = FVideoResourceRHI::Create(InResource->GetDevice(), InResource->GetDescriptor());
 			}
 
-			OutResource->CopyFrom(TArrayView<uint8>(InResource->GetRaw().Get(), InResource->GetSize()));
+			if (FAVResult CopyResult = OutResource->CopyFrom(TArrayView<uint8>(InResource->GetRaw().Get(), InResource->GetSize())); CopyResult.IsNotSuccess())
+			{
+				return CopyResult;
+			}
 
 			return OutResource->Validate();
 		}

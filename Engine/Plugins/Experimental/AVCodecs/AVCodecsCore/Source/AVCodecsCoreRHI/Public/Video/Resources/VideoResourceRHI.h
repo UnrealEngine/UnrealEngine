@@ -53,10 +53,10 @@ public:
 	AVCODECSCORERHI_API virtual void Lock() override;
 	AVCODECSCORERHI_API virtual FScopeLock LockScope() override;
 
-	AVCODECSCORERHI_API void CopyFrom(TArrayView64<uint8> const& From);
-	AVCODECSCORERHI_API void CopyFrom(TArrayView<uint8> const& From);
-	AVCODECSCORERHI_API void CopyFrom(TArray64<uint8> const& From);
-	AVCODECSCORERHI_API void CopyFrom(TArray<uint8> const& From);
+	AVCODECSCORERHI_API FAVResult CopyFrom(TArrayView64<uint8> const& From);
+	AVCODECSCORERHI_API FAVResult CopyFrom(TArrayView<uint8> const& From);
+	AVCODECSCORERHI_API FAVResult CopyFrom(TArray64<uint8> const& From);
+	AVCODECSCORERHI_API FAVResult CopyFrom(TArray<uint8> const& From);
 	AVCODECSCORERHI_API void CopyFrom(FTextureRHIRef const& From);
 
 	AVCODECSCORERHI_API TSharedPtr<FVideoResourceRHI> TransformResource(FVideoDescriptor const& OutDescriptor);

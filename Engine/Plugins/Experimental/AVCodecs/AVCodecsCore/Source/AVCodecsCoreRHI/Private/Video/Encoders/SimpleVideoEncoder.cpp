@@ -6,7 +6,10 @@
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 #include "RHI.h"
+#include "HAL/Event.h"
 #include "HAL/RunnableThread.h"
+#include "RenderingThread.h"
+#include "RHICommandList.h"
 
 #include "Video/Encoders/Configs/VideoEncoderConfigH264.h"
 #include "Video/Encoders/Configs/VideoEncoderConfigH265.h"
@@ -14,29 +17,65 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimpleVideoEncoder)
 
+DEFINE_LOG_CATEGORY_STATIC(LogSimpleVideoEncoder, Log, All);
+
 
 uint32 USimpleVideoEncoder::Run()
 {
-	while (IsOpen() && IsAsync())
+	while (!bAsyncStopRequested.load(std::memory_order_acquire) && !bAsyncDiscardQueued.load(std::memory_order_acquire) && IsOpen())
 	{
 		FAsyncFrame Frame;
 		if (AsyncQueue.Dequeue(Frame))
 		{
+			WaitForCopy(Frame);
 			this->Child->SendFrame(Frame.Resource, Frame.Timestamp, Frame.bForceKeyframe);
 
+			// Safe to reuse at once: every child encoder has finished reading the texture when SendFrame returns
+			// (one frame in, one packet out with no B-frames or lookahead: NVENC blocks in nvEncLockBitstream,
+			// AMF waits in QueryOutput, VT copies the bytes out first)
 			AsyncPool.Enqueue(Frame.Resource);
+		}
+		else
+		{
+			AsyncWorkEvent->Wait();
 		}
 	}
 
+	FAsyncFrame Frame;
+	while (AsyncQueue.Dequeue(Frame))
+	{
+		if (IsOpen() && !bAsyncDiscardQueued.load(std::memory_order_acquire))
+		{
+			WaitForCopy(Frame);
+			this->Child->SendFrame(Frame.Resource, Frame.Timestamp, Frame.bForceKeyframe);
+		}
+		AsyncPool.Enqueue(Frame.Resource);
+	}
+
+	bAsyncWorkerExited.store(true, std::memory_order_release);
 	return 0;
 }
 
-void USimpleVideoEncoder::Exit()
+void USimpleVideoEncoder::WaitForCopy(FAsyncFrame const& Frame)
 {
-	AsyncThread = nullptr;
+	// The encoder reads the pooled texture on its own queue, which does not wait on the copy into it
+	constexpr double MaxWaitSeconds = 1.0;
+	const double StartSeconds = FPlatformTime::Seconds();
+	while (!Frame.CopyFence->Poll())
+	{
+		if (FPlatformTime::Seconds() - StartSeconds > MaxWaitSeconds)
+		{
+			UE_LOGF(LogSimpleVideoEncoder, Warning, "USimpleVideoEncoder: the frame copy did not complete within %.1fs; encoding it anyway", MaxWaitSeconds);
+			return;
+		}
+		FPlatformProcess::SleepNoStats(0.0005f);
+	}
+}
 
-	AsyncQueue.Empty();
-	AsyncPool.Empty();
+void USimpleVideoEncoder::Stop()
+{
+	bAsyncStopRequested.store(true, std::memory_order_release);
+	AsyncWorkEvent->Trigger();
 }
 
 bool USimpleVideoEncoder::IsAsync() const
@@ -51,10 +90,27 @@ bool USimpleVideoEncoder::IsOpen() const
 
 bool USimpleVideoEncoder::Open(ESimpleVideoCodec Codec, FSimpleVideoEncoderConfig Config, bool bAsynchronous)
 {
+	// Frames are queued from render commands, so a reopen must be ordered with them
+	check(IsInGameThread() || IsInRenderingThread());
+
 	if (IsOpen())
 	{
 		return false;
 	}
+
+	// A child that closed itself (AMF does when a reconfigure fails) leaves the last session's worker behind
+	if (AsyncThread != nullptr)
+	{
+		UE_LOGF(LogSimpleVideoEncoder, Warning, "USimpleVideoEncoder: the encoder closed itself; stopping the previous session's worker before reopening");
+		if (IsInGameThread())
+		{
+			FlushRenderingCommands();
+		}
+		StopAsyncThread();
+	}
+	Child.Reset();
+	AsyncQueue.Empty();
+	AsyncPool.Empty();
 
 	switch (Codec)
 	{
@@ -80,27 +136,89 @@ bool USimpleVideoEncoder::Open(ESimpleVideoCodec Codec, FSimpleVideoEncoderConfi
 
 	if (IsOpen() && bAsynchronous && FPlatformProcess::SupportsMultithreading())
 	{
+		bAsyncStopRequested.store(false, std::memory_order_relaxed);
+		bAsyncDiscardQueued.store(false, std::memory_order_relaxed);
+		bAsyncWorkerExited.store(false, std::memory_order_relaxed);
+		AsyncWorkEvent = FPlatformProcess::GetSynchEventFromPool(false);
 		AsyncThread = FRunnableThread::Create(this, TEXT("Simple Video"));
+		if (AsyncThread == nullptr)
+		{
+			FPlatformProcess::ReturnSynchEventToPool(AsyncWorkEvent);
+			AsyncWorkEvent = nullptr;
+		}
 	}
 
 	return IsOpen();
 }
 
+void USimpleVideoEncoder::FlushAsync()
+{
+	if (AsyncThread != nullptr)
+	{
+		check(IsInGameThread());
+
+		// Frames are handed to the worker from the render thread, after their copy is recorded
+		FlushRenderingCommands();
+
+		StopAsyncThread();
+	}
+}
+
+void USimpleVideoEncoder::StopAsyncThread()
+{
+	// ~FRunnableThread calls Kill(true): Stop() then join, after Run() has drained the queue
+	FRunnableThread* const Thread = AsyncThread;
+	delete Thread;
+	AsyncThread = nullptr;
+
+	FPlatformProcess::ReturnSynchEventToPool(AsyncWorkEvent);
+	AsyncWorkEvent = nullptr;
+}
+
+void USimpleVideoEncoder::BeginDestroy()
+{
+	// Stop without flushing rendering or joining the worker inside GC; IsReadyForFinishDestroy waits instead
+	if (AsyncThread != nullptr)
+	{
+		bAsyncDiscardQueued.store(true, std::memory_order_release);
+		Stop();
+		DestroyFence.BeginFence();
+	}
+
+	Super::BeginDestroy();
+}
+
+bool USimpleVideoEncoder::IsReadyForFinishDestroy()
+{
+	return Super::IsReadyForFinishDestroy()
+		&& DestroyFence.IsFenceComplete()
+		&& (AsyncThread == nullptr || bAsyncWorkerExited.load(std::memory_order_acquire));
+}
+
+void USimpleVideoEncoder::FinishDestroy()
+{
+	if (AsyncThread != nullptr)
+	{
+		StopAsyncThread();
+	}
+
+	Child.Reset();
+	AsyncQueue.Empty();
+	AsyncPool.Empty();
+
+	Super::FinishDestroy();
+}
+
 void USimpleVideoEncoder::Close()
 {
-	if (IsOpen())
-	{
-		if (AsyncThread != nullptr)
-		{
-			AsyncThread->Kill();
-			AsyncThread = nullptr;
-		}
+	// Child is reset below, so packets from frames still queued could never be received
+	bAsyncDiscardQueued.store(true, std::memory_order_release);
+	FlushAsync();
 
-		Child.Reset();
+	Child.Reset();
 
-		AsyncQueue.Empty();
-		AsyncPool.Empty();
-	}
+	AsyncQueue.Empty();
+	AsyncPool.Empty();
 }
 
 bool USimpleVideoEncoder::SendFrameRenderTarget(UTextureRenderTarget2D* Resource, double Timestamp, bool bForceKeyframe)
@@ -158,12 +276,27 @@ bool USimpleVideoEncoder::SendFrame(FTextureRHIRef const& Resource, double Times
 
 		if (!ResourceRHI.IsValid())
 		{
-			ResourceRHI = FVideoResourceRHI::Create(Child->GetDevice().ToSharedRef(), ResourceDescriptor);
+			// NVENC on D3D12 cannot register the default sRGB, render-target-only pool texture
+			if (RHIGetInterfaceType() == ERHIInterfaceType::D3D12)
+			{
+				ResourceRHI = FVideoResourceRHI::Create(Child->GetDevice().ToSharedRef(), ResourceDescriptor, ETextureCreateFlags::ShaderResource, false);
+			}
+			else
+			{
+				ResourceRHI = FVideoResourceRHI::Create(Child->GetDevice().ToSharedRef(), ResourceDescriptor);
+			}
 		}
 
 		ResourceRHI->CopyFrom(Resource);
 
-		AsyncQueue.Enqueue(FAsyncFrame(ResourceRHI, Timestamp * 1000, bForceKeyframe));
+		ENQUEUE_RENDER_COMMAND(SimpleVideoEncoderQueueFrame)
+		([this, Frame = FAsyncFrame(ResourceRHI, Timestamp * 1000, bForceKeyframe)](FRHICommandListImmediate& RHICmdList) mutable {
+			Frame.CopyFence = RHICreateGPUFence(TEXT("SimpleVideoEncoderCopy"));
+			RHICmdList.WriteGPUFence(Frame.CopyFence);
+			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+			AsyncQueue.Enqueue(Frame);
+			AsyncWorkEvent->Trigger();
+		});
 
 		return true;
 	}
