@@ -181,6 +181,11 @@ static bool ContainsOption(const TArray<EPerformanceSolveOption>& Options, EPerf
     return Options.Contains(Option);
 }
 
+static bool ContainsOption(const TArray<EPerformanceAudioSolveOption>& Options, EPerformanceAudioSolveOption Option)
+{
+    return Options.Contains(Option);
+}
+
 static bool HasConflictingOptions(const FMetaHumanPerformanceParams& Params)
 {
     for (const EPerformanceSolveOption Option : Params.EnableOptions)
@@ -194,7 +199,35 @@ static bool HasConflictingOptions(const FMetaHumanPerformanceParams& Params)
     return false;
 }
 
+static bool HasConflictingOptions(const FMetaHumanPerformanceAudioParams& Params)
+{
+    for (const EPerformanceAudioSolveOption Option : Params.EnableOptions)
+    {
+        if (ContainsOption(Params.DisableOptions, Option))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static bool ResolveOption(const FMetaHumanPerformanceParams& Params, EPerformanceSolveOption Option, bool bBaseline)
+{
+    if (ContainsOption(Params.EnableOptions, Option))
+    {
+        return true;
+    }
+
+    if (ContainsOption(Params.DisableOptions, Option))
+    {
+        return false;
+    }
+
+    return bBaseline;
+}
+
+static bool ResolveOption(const FMetaHumanPerformanceAudioParams& Params, EPerformanceAudioSolveOption Option, bool bBaseline)
 {
     if (ContainsOption(Params.EnableOptions, Option))
     {
@@ -599,17 +632,264 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
 	{
 		Result->ResetNotifier();
 
-		if (bCreatedPerformanceThisCall)
-		{
-			Performance->RemoveFromRoot();
-			MetaHumanAnimatorToolsetPrivate::DeleteCreatedPerformanceAsset(PerformanceAssetPath);
-		}
-
 		const EPerformanceErrorCode ErrorCode = StartError == EStartPipelineErrorType::SuspiciousFrameRate ? EPerformanceErrorCode::InvalidInput : EPerformanceErrorCode::PipelineStartFailed;
 		Result->Fail(ErrorCode,
 					 FString::Printf(TEXT("Performance pipeline could not start. StartPipeline returned %d."), static_cast<int32>(StartError)),
 					 TEXT("Check the source footage frame rate and Params for the reported condition, then retry."));
+
+		if (bCreatedPerformanceThisCall)
+		{
+			MetaHumanAnimatorToolsetPrivate::DeleteCreatedPerformanceAsset(PerformanceAssetPath);
+		}
 	}
+
+    return Result;
+}
+
+UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::GenerateAnimationFromAudio(
+    USoundWave* Audio,
+    FMetaHumanPerformanceAudioParams Params,
+    FMetaHumanPerformanceOutputLocation OutputLocation)
+{
+    UMetaHumanPerformanceGenerationAsyncResult* Result = NewObject<UMetaHumanPerformanceGenerationAsyncResult>();
+    Result->AddToRoot();
+
+    // Gate G1 (Input Validation)
+    if (!IsValid(Audio))
+    {
+        Result->Fail(EPerformanceErrorCode::InvalidInput, TEXT("Audio is null or invalid."), TEXT("Pass a valid USoundWave asset."));
+        return Result;
+    }
+
+    // Gate G2 (Conflicting Options & Channel Range Check)
+    if (MetaHumanAnimatorToolsetPrivate::HasConflictingOptions(Params))
+    {
+        Result->Fail(EPerformanceErrorCode::InvalidParams,
+            TEXT("The same solve option appears in both EnableOptions and DisableOptions."),
+            TEXT("Remove the option from one of the two lists."),
+            TEXT("SolveOptions"));
+        return Result;
+    }
+
+    const bool bDownmix = MetaHumanAnimatorToolsetPrivate::ResolveOption(Params, EPerformanceAudioSolveOption::DownmixChannels, true);
+    // Validated even when downmixing: the index is persisted on the created asset and becomes live as soon as
+    // downmixing is turned off later, and a negative value would wrap when stored in the asset's uint32 field.
+    if (Params.AudioChannelIndex != INDEX_NONE)
+    {
+        if (Params.AudioChannelIndex < 0 || Params.AudioChannelIndex >= Audio->NumChannels)
+        {
+            Result->Fail(EPerformanceErrorCode::InvalidAudioChannelIndex,
+                FString::Printf(TEXT("AudioChannelIndex %d is outside the source audio's channel range [0, %d]."), Params.AudioChannelIndex, Audio->NumChannels - 1),
+                TEXT("Choose a channel index within that range, or omit AudioChannelIndex to use the default channel handling."));
+            return Result;
+        }
+    }
+
+    // Gate G3 (Parameter Range Check)
+    if (!FMath::IsFinite(Params.MoodIntensity) || Params.MoodIntensity < 0.0f || Params.MoodIntensity > 1.0f)
+    {
+        Result->Fail(EPerformanceErrorCode::InvalidParams,
+            TEXT("MoodIntensity must be in the range [0.0, 1.0]."),
+            TEXT("Specify a MoodIntensity between 0.0 and 1.0."),
+            TEXT("MoodIntensity"));
+        return Result;
+    }
+
+    const bool bHasProcessingFrameRange = Params.ProcessingFrameRange.StartFrame != -1 || Params.ProcessingFrameRange.EndFrame != -1;
+    if (bHasProcessingFrameRange)
+    {
+        if (Params.ProcessingFrameRange.StartFrame < 0 || Params.ProcessingFrameRange.EndFrame <= Params.ProcessingFrameRange.StartFrame)
+        {
+            Result->Fail(EPerformanceErrorCode::InvalidFrameRange,
+                TEXT("ProcessingFrameRange bounds are half-open [StartFrame, EndFrame): StartFrame must be non-negative and EndFrame strictly greater than StartFrame. An empty range such as {0,0} processes no frames."),
+                TEXT("Omit the range (leave {-1,-1}) to process the full audio duration, or supply valid half-open bounds."));
+            return Result;
+        }
+    }
+
+    // Performance uses a hard-coded 30 fps when InputType is Audio without footage (UMetaHumanPerformance::GetFrameRate).
+    // UpdateFrameRanges computes ProcessingLimitFrameRange using GetAudioFrameRange(FrameRate, TimecodeAlignment, Audio, GetAudioMediaTimecode(), GetAudioMediaTimecodeRate()).
+    // Replicate the exact same parameters here:
+    // - Target frame rate: GetFrameRate() = 30 fps (hard-coded for audio-only).
+    // - Timecode alignment: default property on UMetaHumanPerformance is ETimecodeAlignment::Relative.
+    // - Audio media timecode: constructs FTimecode from Audio->TimecodeInfo.
+    // - Audio media timecode rate: GetAudioMediaTimecodeRate() returns Audio->GetTimecodeInfo()->TimecodeRate if GetTimecodeInfo() is non-null, else GetFrameRate() (30 fps).
+    const FFrameRate TargetFrameRate(30, 1);
+    const ETimecodeAlignment Alignment = ETimecodeAlignment::Relative;
+
+    FTimecode AudioMediaTimecode;
+    const FSoundWaveTimecodeInfo TimecodeInfo = Audio->TimecodeInfo;
+    const double NumSecondsSinceMidnight = TimecodeInfo.GetNumSecondsSinceMidnight();
+    AudioMediaTimecode = FTimecode(NumSecondsSinceMidnight, TimecodeInfo.TimecodeRate, TimecodeInfo.bTimecodeIsDropFrame, /* InbRollover = */ true);
+
+    FFrameRate AudioMediaTimecodeRate = TargetFrameRate;
+    if (Audio->GetTimecodeInfo())
+    {
+        AudioMediaTimecodeRate = Audio->GetTimecodeInfo()->TimecodeRate;
+    }
+
+    const TRange<FFrameNumber> AudioRange = UFootageCaptureData::GetAudioFrameRange(TargetFrameRate, Alignment, Audio, AudioMediaTimecode, AudioMediaTimecodeRate);
+    FFrameRange EffectiveAudioRange;
+    if (AudioRange.HasLowerBound() && AudioRange.HasUpperBound())
+    {
+        EffectiveAudioRange = MetaHumanAnimatorToolsetPrivate::MakeFrameRange(AudioRange);
+    }
+    else
+    {
+        const int32 TotalFrames = FMath::Max(1, FMath::RoundToInt32(Audio->Duration * TargetFrameRate.AsDecimal()));
+        EffectiveAudioRange.StartFrame = 0;
+        EffectiveAudioRange.EndFrame = TotalFrames;
+    }
+
+    if (bHasProcessingFrameRange
+        && (Params.ProcessingFrameRange.StartFrame < EffectiveAudioRange.StartFrame
+            || Params.ProcessingFrameRange.EndFrame > EffectiveAudioRange.EndFrame))
+    {
+        Result->Fail(EPerformanceErrorCode::InvalidFrameRange,
+            FString::Printf(TEXT("ProcessingFrameRange [%d, %d) extends outside the audio's frame range [%d, %d)."),
+                Params.ProcessingFrameRange.StartFrame, Params.ProcessingFrameRange.EndFrame,
+                EffectiveAudioRange.StartFrame, EffectiveAudioRange.EndFrame),
+            TEXT("Specify a frame range within the audio duration, or omit it (leave {-1,-1}) to process the full audio duration."));
+        return Result;
+    }
+
+    const FFrameRange EffectiveRangeForExclusion = bHasProcessingFrameRange ? Params.ProcessingFrameRange : EffectiveAudioRange;
+
+    FString ExcludedFrameRangesError;
+    if (!MetaHumanAnimatorToolsetPrivate::ValidateExcludedFrameRanges(
+            Params.ExcludedFrameRanges,
+            EffectiveRangeForExclusion,
+            ExcludedFrameRangesError))
+    {
+        Result->Fail(
+            EPerformanceErrorCode::InvalidParams,
+            ExcludedFrameRangesError,
+            TEXT("Correct ExcludedFrameRanges so every inclusive range is valid, inside the effective processing range, and non-overlapping."),
+            TEXT("ExcludedFrameRanges"));
+        return Result;
+    }
+
+    // Gate G4 (Destination & Collision Gate)
+    FString AssetPath = OutputLocation.AssetPath.TrimStartAndEnd();
+    if (AssetPath.IsEmpty())
+    {
+        AssetPath = TEXT("/Game/MetaHumanPerformance/GeneratedPerformance");
+    }
+    else
+    {
+        while (AssetPath.EndsWith(TEXT("/")))
+        {
+            AssetPath.LeftChopInline(1);
+        }
+    }
+
+    const FString AssetName = OutputLocation.AssetName.TrimStartAndEnd().IsEmpty() ? TEXT("GeneratedPerformance") : OutputLocation.AssetName.TrimStartAndEnd();
+
+    FText ValidationReason;
+    if (!FName::IsValidXName(AssetName, FString(INVALID_OBJECTNAME_CHARACTERS), &ValidationReason))
+    {
+        Result->Fail(EPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid Unreal asset name."), TEXT("AssetName"));
+        return Result;
+    }
+
+    if (!FPackageName::IsValidLongPackageName(AssetPath / AssetName, false, &ValidationReason))
+    {
+        Result->Fail(EPerformanceErrorCode::InvalidParams, ValidationReason.ToString(), TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("AssetPath"));
+        return Result;
+    }
+
+    if (!UToolsetLibrary::ValidateAssetPath(AssetPath))
+    {
+        Result->Fail(EPerformanceErrorCode::InvalidParams,
+            FString::Printf(TEXT("'%s' is outside this project's valid asset roots."), *AssetPath),
+            TEXT("Choose a valid long package path such as /Game/MetaHumanPerformance/GeneratedPerformance."), TEXT("AssetPath"));
+        return Result;
+    }
+
+    if (MetaHumanAnimatorToolsetPrivate::DoesPerformanceAssetExist(AssetPath, AssetName))
+    {
+        Result->Fail(EPerformanceErrorCode::InvalidParams,
+            FString::Printf(TEXT("A Performance asset already exists at package path '%s' with asset name '%s'."), *AssetPath, *AssetName),
+            TEXT("Existing assets are never overwritten; choose a different AssetName or AssetPath."),
+            TEXT("AssetName"));
+        return Result;
+    }
+
+    // Gate G5 (Asset Creation)
+    FString PerformanceAssetPath;
+    UMetaHumanPerformance* Performance = MetaHumanAnimatorToolsetPrivate::CreatePerformanceAsset(AssetPath, AssetName, PerformanceAssetPath);
+    const bool bCreatedPerformanceThisCall = IsValid(Performance);
+    if (!bCreatedPerformanceThisCall)
+    {
+        Result->Fail(EPerformanceErrorCode::AssetCreationFailed,
+            FString::Printf(TEXT("Could not create the MetaHuman Performance asset at package path '%s' with asset name '%s'."), *AssetPath, *AssetName),
+            TEXT("Check project permissions and disk space, choose another valid destination or name, and retry."));
+        return Result;
+    }
+
+    Result->AttachPerformance(Performance);
+    Result->Value.PerformanceAssetPath = FSoftObjectPath(Performance);
+
+    // Gate G6 (Performance Audio Configuration & Event Firing)
+    Performance->SetAudio(Audio);
+    Performance->SetInputType(EDataInputType::Audio);
+
+    Performance->bGenerateBlinks = MetaHumanAnimatorToolsetPrivate::ResolveOption(Params, EPerformanceAudioSolveOption::GenerateBlinks, true);
+    Performance->bDownmixChannels = bDownmix;
+    const bool bHeadMovement = MetaHumanAnimatorToolsetPrivate::ResolveOption(Params, EPerformanceAudioSolveOption::HeadMovement, true);
+    Performance->HeadMovementMode = bHeadMovement ? EPerformanceHeadMovementMode::ControlRig : EPerformanceHeadMovementMode::Disabled;
+    Performance->SetAudioChannelIndex((Params.AudioChannelIndex != INDEX_NONE) ? Params.AudioChannelIndex : 0);
+    Performance->AudioDrivenAnimationOutputControls = Params.OutputControls;
+    Performance->AudioDrivenAnimationSolveOverrides.Mood = Params.Mood;
+    Performance->AudioDrivenAnimationSolveOverrides.MoodIntensity = Params.MoodIntensity;
+    Performance->bRealtimeAudio = false;
+
+    static const FName AudioPropertyName = GET_MEMBER_NAME_STRING_CHECKED(UMetaHumanPerformance, Audio);
+    static FProperty* AudioProperty = UMetaHumanPerformance::StaticClass()->FindPropertyByName(AudioPropertyName);
+    FPropertyChangedEvent AudioChangedEvent(AudioProperty);
+    Performance->PostEditChangeProperty(AudioChangedEvent);
+
+    if (bHasProcessingFrameRange)
+    {
+        Performance->SetProcessingRange(Params.ProcessingFrameRange.StartFrame, Params.ProcessingFrameRange.EndFrame);
+    }
+    if (Params.bClearExcludedFrameRanges)
+    {
+        Performance->UserExcludedFrames.Empty();
+    }
+    if (!Params.ExcludedFrameRanges.IsEmpty())
+    {
+        Performance->UserExcludedFrames = Params.ExcludedFrameRanges;
+    }
+
+    // Gate G7 (Pipeline Execution)
+    Performance->SetBlockingProcessing(false);
+    Result->SetStartTimeSeconds(FPlatformTime::Seconds());
+#if WITH_EDITOR
+    Performance->OnStageProcessingFinished().AddUObject(Result, &UMetaHumanPerformanceGenerationAsyncResult::HandleStageFinished);
+    Performance->OnProcessingFinished().AddUObject(Result, &UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished);
+#endif
+    Result->AttachNotifier(FMetaHumanPerformanceNotifier::Attach(Performance));
+    const EStartPipelineErrorType StartError = Performance->StartPipeline(true);
+
+    // Gate G8 (Start Verification & Cleanup)
+    if (StartError == EStartPipelineErrorType::None)
+    {
+        Result->StartNotifier();
+    }
+    else
+    {
+        Result->ResetNotifier();
+
+        Result->Fail(EPerformanceErrorCode::PipelineStartFailed,
+            FString::Printf(TEXT("Performance pipeline could not start. StartPipeline returned %d."), static_cast<int32>(StartError)),
+            TEXT("Verify audio duration, sample rate, and solve settings, then retry."));
+
+        if (bCreatedPerformanceThisCall)
+        {
+            MetaHumanAnimatorToolsetPrivate::DeleteCreatedPerformanceAsset(PerformanceAssetPath);
+        }
+    }
 
     return Result;
 }
@@ -631,14 +911,6 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
         return Result;
     }
 
-    UFootageCaptureData* Footage = Performance->FootageCaptureData;
-    Result->Footage = Footage;
-    if (!IsValid(Footage))
-    {
-        Result->Fail(EPerformanceErrorCode::InputUnavailable, TEXT("Performance has no valid FootageCaptureData."), TEXT("Configure source footage before processing."));
-        return Result;
-    }
-
     // Validation only below this line: this function mutates a pre-existing, caller-owned Performance
     // asset rather than a freshly created one, so a Fail() partway through a mutation sequence would
     // leave the asset permanently reconfigured with no rollback. Every gate must run and pass before
@@ -650,6 +922,29 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
             : Params.InputType == EPerformanceRequestedInputType::DepthFootage
                 ? EDataInputType::DepthFootage
                 : EDataInputType::MonoFootage;
+
+    UFootageCaptureData* Footage = Performance->FootageCaptureData;
+    Result->Footage = Footage;
+
+    if (ResolvedType == EDataInputType::Audio)
+    {
+        const bool bHasAudioSource = Performance->GetAudioForProcessing() != nullptr || IsValid(Performance->Audio) || (IsValid(Footage) && !Footage->AudioTracks.IsEmpty());
+        if (!bHasAudioSource)
+        {
+            Result->Fail(EPerformanceErrorCode::InputUnavailable,
+                TEXT("Audio solving is driven by an audio track, and neither the Performance nor its footage supplies one."),
+                TEXT("Set the Performance's Audio asset, choose MonoFootage or DepthFootage, or use footage that contains audio."));
+            return Result;
+        }
+    }
+    else
+    {
+        if (!IsValid(Footage))
+        {
+            Result->Fail(EPerformanceErrorCode::InputUnavailable, TEXT("Performance has no valid FootageCaptureData."), TEXT("Configure source footage before processing."));
+            return Result;
+        }
+    }
 
     if (ResolvedType == EDataInputType::DepthFootage && !MetaHumanAnimatorToolsetPrivate::IsDepthSolveAvailable())
     {
@@ -668,9 +963,9 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     }
 
     FString ResolvedCameraName;
-    if (Params.CameraIndex != INDEX_NONE)
+    if (ResolvedType != EDataInputType::Audio && Params.CameraIndex != INDEX_NONE)
     {
-        if (!Footage->ImageSequences.IsValidIndex(Params.CameraIndex))
+        if (!IsValid(Footage) || !Footage->ImageSequences.IsValidIndex(Params.CameraIndex))
         {
             Result->Fail(EPerformanceErrorCode::InvalidCameraIndex, TEXT("CameraIndex must select a supplied footage view."), TEXT("Use an index from the Views array returned by InspectFootageForPerformance."));
             return Result;
@@ -687,23 +982,29 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
         ResolvedCameraName = *CameraNames[Params.CameraIndex];
     }
 
-    // An Audio solve reads Performance->Audio rather than the image sequences. The asset may already carry one
-    // (configured in the editor); otherwise the footage's embedded track is wired in below, so one of the two
-    // must exist before this is allowed to proceed.
-    if (ResolvedType == EDataInputType::Audio && !IsValid(Performance->Audio) && Footage->AudioTracks.IsEmpty())
-    {
-        Result->Fail(EPerformanceErrorCode::InputUnavailable,
-            TEXT("Audio solving is driven by an audio track, and neither the Performance nor its footage supplies one."),
-            TEXT("Set the Performance's Audio asset, choose MonoFootage or DepthFootage, or use footage that contains audio."));
-        return Result;
-    }
-    // Bound the channel against whichever wave the solve will actually consume: the asset's own audio for an
-    // Audio solve, otherwise the footage's first embedded track that feeds the tongue solve.
+    // Audio channel validation inspects whichever wave the solve will actually consume.
     if (Params.AudioChannelIndex != INDEX_NONE)
     {
-        const USoundWave* AudioSource = (ResolvedType == EDataInputType::Audio && IsValid(Performance->Audio))
-            ? Performance->Audio.Get()
-            : (Footage->AudioTracks.IsValidIndex(0) ? Footage->AudioTracks[0].Get() : nullptr);
+        const USoundWave* AudioSource = nullptr;
+        if (ResolvedType == EDataInputType::Audio)
+        {
+            // For Audio solving, if Performance->Audio is unset but footage has audio, ProcessPerformance
+            // will wire Footage->AudioTracks[0] to Performance->Audio below before processing.
+            if (IsValid(Performance->Audio))
+            {
+                AudioSource = Performance->Audio.Get();
+            }
+            else if (IsValid(Footage) && Footage->AudioTracks.IsValidIndex(0))
+            {
+                AudioSource = Footage->AudioTracks[0].Get();
+            }
+        }
+        else if (IsValid(Footage) && Footage->AudioTracks.IsValidIndex(0))
+        {
+            // Footage solving (Mono/Depth): tongue solve consumes the first embedded footage track.
+            AudioSource = Footage->AudioTracks[0].Get();
+        }
+
         if (AudioSource == nullptr)
         {
             Result->Fail(EPerformanceErrorCode::InvalidAudioChannelIndex,
@@ -788,14 +1089,16 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     // StartPipeline, so a rejected call above never leaves the asset partially reconfigured.
     Result->AttachPerformance(Performance);
 
-    if (ResolvedType == EDataInputType::Audio && !IsValid(Performance->Audio))
+    if (ResolvedType == EDataInputType::Audio && !IsValid(Performance->Audio) && IsValid(Footage) && !Footage->AudioTracks.IsEmpty())
     {
-        // Must precede SetInputType: SetAudio only recomputes ranges when InputType is already Audio, whereas
-        // SetInputType -> ApplySourceDataChange -> UpdateFrameRanges derives the entire processing range from
-        // this wave. An audio asset already configured on the Performance is never overwritten.
+        // Must precede SetInputType: if the asset is already Audio, SetAudio invokes ApplySourceDataChange
+        // to recompute source ranges and reset exclusions for the newly assigned wave. If the asset is
+        // transitioning to Audio, SetAudio stores the track without updating ranges, and the subsequent
+        // SetInputType invokes ApplySourceDataChange to derive ranges from this wave. An audio asset already
+        // configured on the Performance is never overwritten.
         Performance->SetAudio(Footage->AudioTracks[0]);
     }
-    if (Params.InputType != EPerformanceRequestedInputType::Unknown)
+    if (Params.InputType != EPerformanceRequestedInputType::Unknown && ResolvedType != Performance->InputType)
     {
         Performance->SetInputType(ResolvedType);
     }
@@ -803,7 +1106,7 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     {
         Performance->SetIdentity(Params.Identity);
     }
-    if (Params.CameraIndex != INDEX_NONE)
+    if (ResolvedType != EDataInputType::Audio && Params.CameraIndex != INDEX_NONE)
     {
         Performance->Camera = ResolvedCameraName;
     }
@@ -819,7 +1122,7 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     {
         Performance->UserExcludedFrames.Empty();
     }
-    else if (!Params.ExcludedFrameRanges.IsEmpty())
+    if (!Params.ExcludedFrameRanges.IsEmpty())
     {
         Performance->UserExcludedFrames = Params.ExcludedFrameRanges;
     }

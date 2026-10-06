@@ -8,6 +8,10 @@
 	"EditorOnly": true,
 	"EnabledByDefault": false,
 	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": true,
+	"NoRedist": true,
+	"Installed": false,
 	"Modules": [
 		{
 			"Name": "MetaHumanAnimatorToolset",
@@ -31,6 +35,10 @@
 		},
 		{
 			"Name": "AnimationData",
+			"Enabled": true
+		},
+		{
+			"Name": "StreamingADA",
 			"Enabled": true
 		}
 	]

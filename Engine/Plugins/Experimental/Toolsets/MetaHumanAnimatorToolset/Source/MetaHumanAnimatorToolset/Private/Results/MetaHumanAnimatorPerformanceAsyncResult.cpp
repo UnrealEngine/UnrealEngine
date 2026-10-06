@@ -160,17 +160,23 @@ static FString GetPerformanceErrorCodeName(EPerformanceErrorCode InErrorCode)
     return FString::FromInt(static_cast<int32>(InErrorCode));
 }
 
-/** Whether the solve was configured to produce face animation, so that an absent face count is a real shortfall rather than an input type that never solves faces. */
+/** Whether the solve was configured to produce face animation (either from video footage tracking or audio-to-animation solve). */
 static bool IsFaceProcessingExpected(const UMetaHumanPerformance* InPerformance)
 {
     return IsValid(InPerformance)
         && (InPerformance->InputType == EDataInputType::DepthFootage
+            || InPerformance->InputType == EDataInputType::Audio
             || (InPerformance->InputType == EDataInputType::MonoFootage && InPerformance->bFaceTracking));
 }
 
-static void GetNumberOfFramesWithFaceAnimationAndSummary(UMetaHumanPerformance* InPerformance, int32& OutNumberOfFrames, FString& OutDiagnostics)
+static void GetNumberOfFramesWithFaceAnimationAndSummary(
+    UMetaHumanPerformance* InPerformance,
+    int32& OutNumberOfFrames,
+    int64& OutNumConsideredFrames,
+    FString& OutDiagnostics)
 {
     OutNumberOfFrames = 0;
+    OutNumConsideredFrames = 0;
     OutDiagnostics.Reset();
 
     if (!IsValid(InPerformance))
@@ -178,78 +184,82 @@ static void GetNumberOfFramesWithFaceAnimationAndSummary(UMetaHumanPerformance* 
         return;
     }
 
-    // Mirrors UMetaHumanPerformance::ProcessComplete's own face-curve check (MetaHumanPerformance.cpp): the tongue
-    // solver contributes 20 curves, so a frame needs a 21st curve to prove a face was actually detected. Without an
-    // audio track the tongue solver cannot run, so any single curve indicates a face.
-    constexpr int32 TongueSolverCurveCount = 20;
-    int32 MinFaceCurveCount = (InPerformance->GetAudioForProcessing() != nullptr) ? TongueSolverCurveCount + 1 : 1;
-
-    if (InPerformance->bBodyTracking && MetaHumanAnimatorToolsetPrivate::IsBodySolveAvailable())
-    {
-        // This offset is not explained anywhere in UMetaHumanPerformance's own version of this check (which has no
-        // body-tracking case at all) or elsewhere in this module. Flagging for confirmation rather than asserting a
-        // meaning: treat this as a threshold that happens to work, not a documented contract.
-        constexpr int32 UnconfirmedBodyTrackingCurveOffset = 4;
-        MinFaceCurveCount += UnconfirmedBodyTrackingCurveOffset;
-    }
-
     constexpr float MissingFaceFractionThreshold = 0.5f;
 
-    if (IsFaceProcessingExpected(InPerformance) && InPerformance->EndFrameToProcess > InPerformance->StartFrameToProcess)
+    const int64 StartFrame = static_cast<int64>(InPerformance->StartFrameToProcess);
+    const int64 EndFrame = static_cast<int64>(InPerformance->EndFrameToProcess);
+
+    if (IsFaceProcessingExpected(InPerformance) && EndFrame > StartFrame)
     {
         int64 FramesWithoutFace = 0;
-        int64 NumConsideredFrames = 0;
 
-        const int64 NumProcessedFrames = static_cast<int64>(InPerformance->EndFrameToProcess - InPerformance->StartFrameToProcess);
         const TRange<FFrameNumber>& ProcessingLimitFrameRange = InPerformance->GetProcessingLimitFrameRange();
         if (!ProcessingLimitFrameRange.HasLowerBound() || !ProcessingLimitFrameRange.HasUpperBound())
         {
             return;
         }
 
-        const int32 ProcessingLimitStartFrame = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
-        const int32 FirstAnimationDataIndex = InPerformance->StartFrameToProcess - ProcessingLimitStartFrame;
-        const int64 NumFramesToInspect = FirstAnimationDataIndex >= 0 && FirstAnimationDataIndex < InPerformance->AnimationData.Num()
-            ? FMath::Min<int64>(NumProcessedFrames, InPerformance->AnimationData.Num() - FirstAnimationDataIndex)
-            : 0;
-        for (int64 FrameIndex = 0; FrameIndex < NumFramesToInspect; ++FrameIndex)
+        const int64 ProcessingLimitStartFrame = static_cast<int64>(ProcessingLimitFrameRange.GetLowerBoundValue().Value);
+        const int64 FirstAnimationDataIndex = StartFrame - ProcessingLimitStartFrame;
+        const int64 NumRequestedFrames = EndFrame - StartFrame;
+
+        for (int64 FrameIndex = 0; FrameIndex < NumRequestedFrames; ++FrameIndex)
         {
-            const int32 FrameNumber = InPerformance->StartFrameToProcess + static_cast<int32>(FrameIndex);
+            const int32 FrameNumber = static_cast<int32>(StartFrame + FrameIndex);
             if (InPerformance->GetExcludedFrame(FrameNumber) != EFrameRangeType::None)
             {
                 continue;
             }
 
-            ++NumConsideredFrames;
-            const FFrameAnimationData& Data = InPerformance->AnimationData[FirstAnimationDataIndex + FrameIndex];
-            if (Data.AnimationData.Num() < MinFaceCurveCount)
-            {
-                ++FramesWithoutFace;
-            }
-            else
+            ++OutNumConsideredFrames;
+
+            const int64 AnimationDataIndex = FirstAnimationDataIndex + FrameIndex;
+            const bool bHasDataInArray = (AnimationDataIndex >= 0 && AnimationDataIndex < InPerformance->AnimationData.Num());
+            if (bHasDataInArray && FrameHasFacialControls(InPerformance->AnimationData[AnimationDataIndex].AnimationData))
             {
                 ++OutNumberOfFrames;
             }
+            else
+            {
+                ++FramesWithoutFace;
+            }
         }
 
-        const float MissingFraction = NumConsideredFrames > 0
-            ? static_cast<float>(FramesWithoutFace) / static_cast<float>(NumConsideredFrames)
+        const float MissingFraction = OutNumConsideredFrames > 0
+            ? static_cast<float>(FramesWithoutFace) / static_cast<float>(OutNumConsideredFrames)
             : 0.0f;
         if (MissingFraction > MissingFaceFractionThreshold)
         {
-            OutDiagnostics = FString::Printf(TEXT("No face was detected in %lld of %lld processed frames (%f %%) in range [%d, %d]. See https://dev.epicgames.com/documentation/metahuman/facial-performance-capture-guidelines for guidance on capture and processing."),
-                FramesWithoutFace,
-                NumProcessedFrames,
-                MissingFraction * 100.0f,
-                InPerformance->StartFrameToProcess,
-                InPerformance->EndFrameToProcess);
+            if (InPerformance->InputType == EDataInputType::Audio)
+            {
+                OutDiagnostics = FString::Printf(TEXT("No facial animation curves were generated in %lld of %lld eligible processed frames (excluding user-defined exclusions) (%.1f %%) in range [%d, %d]."),
+                    FramesWithoutFace,
+                    OutNumConsideredFrames,
+                    MissingFraction * 100.0f,
+                    InPerformance->StartFrameToProcess,
+                    InPerformance->EndFrameToProcess);
+            }
+            else
+            {
+                OutDiagnostics = FString::Printf(TEXT("No face was detected in %lld of %lld eligible processed frames (excluding user-defined exclusions) (%.1f %%) in range [%d, %d]. See https://dev.epicgames.com/documentation/metahuman/facial-performance-capture-guidelines for guidance on capture and processing."),
+                    FramesWithoutFace,
+                    OutNumConsideredFrames,
+                    MissingFraction * 100.0f,
+                    InPerformance->StartFrameToProcess,
+                    InPerformance->EndFrameToProcess);
+            }
         }
     }
 }
 
-static void GetNumberOfFramesWithBodyAnimationAndSummary(UMetaHumanPerformance* InPerformance, int32& OutNumberOfFrames, FString& OutDiagnostics)
+static void GetNumberOfFramesWithBodyAnimationAndSummary(
+    UMetaHumanPerformance* InPerformance,
+    int32& OutNumberOfFrames,
+    int64& OutNumConsideredFrames,
+    FString& OutDiagnostics)
 {
     OutNumberOfFrames = 0;
+    OutNumConsideredFrames = 0;
     OutDiagnostics.Reset();
 
     if (!IsValid(InPerformance))
@@ -257,8 +267,10 @@ static void GetNumberOfFramesWithBodyAnimationAndSummary(UMetaHumanPerformance* 
         return;
     }
 
-    const int64 NumProcessedFrames = static_cast<int64>(InPerformance->EndFrameToProcess - InPerformance->StartFrameToProcess);
-    if (NumProcessedFrames <= 0)
+    const int64 StartFrame = static_cast<int64>(InPerformance->StartFrameToProcess);
+    const int64 EndFrame = static_cast<int64>(InPerformance->EndFrameToProcess);
+    const int64 NumRequestedFrames = EndFrame - StartFrame;
+    if (NumRequestedFrames <= 0)
     {
         return;
     }
@@ -269,38 +281,38 @@ static void GetNumberOfFramesWithBodyAnimationAndSummary(UMetaHumanPerformance* 
         return;
     }
 
-    const int32 ProcessingLimitStartFrame = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
-    const int32 FirstAnimationDataIndex = InPerformance->StartFrameToProcess - ProcessingLimitStartFrame;
-    const int64 NumFramesToInspect = FirstAnimationDataIndex >= 0 && FirstAnimationDataIndex < InPerformance->AnimationData.Num()
-        ? FMath::Min<int64>(NumProcessedFrames, InPerformance->AnimationData.Num() - FirstAnimationDataIndex)
-        : 0;
-    int64 NumConsideredFrames = 0;
-    for (int64 FrameIndex = 0; FrameIndex < NumFramesToInspect; ++FrameIndex)
+    const int64 ProcessingLimitStartFrame = static_cast<int64>(ProcessingLimitFrameRange.GetLowerBoundValue().Value);
+    const int64 FirstAnimationDataIndex = StartFrame - ProcessingLimitStartFrame;
+
+    for (int64 FrameIndex = 0; FrameIndex < NumRequestedFrames; ++FrameIndex)
     {
-        const int32 FrameNumber = InPerformance->StartFrameToProcess + static_cast<int32>(FrameIndex);
+        const int32 FrameNumber = static_cast<int32>(StartFrame + FrameIndex);
         if (InPerformance->GetExcludedFrame(FrameNumber) != EFrameRangeType::None)
         {
             continue;
         }
 
-        ++NumConsideredFrames;
-        if (!InPerformance->AnimationData[FirstAnimationDataIndex + FrameIndex].BodyAnimationData.IsEmpty())
+        ++OutNumConsideredFrames;
+
+        const int64 AnimationDataIndex = FirstAnimationDataIndex + FrameIndex;
+        const bool bHasDataInArray = (AnimationDataIndex >= 0 && AnimationDataIndex < InPerformance->AnimationData.Num());
+        if (bHasDataInArray && !InPerformance->AnimationData[AnimationDataIndex].BodyAnimationData.IsEmpty())
         {
             ++OutNumberOfFrames;
         }
     }
 
-    const int64 FramesWithoutBodyAnimation = NumConsideredFrames - OutNumberOfFrames;
-    const float InvalidFraction = NumConsideredFrames > 0
-        ? static_cast<float>(FramesWithoutBodyAnimation) / static_cast<float>(NumConsideredFrames)
+    const int64 FramesWithoutBodyAnimation = OutNumConsideredFrames - OutNumberOfFrames;
+    const float InvalidFraction = OutNumConsideredFrames > 0
+        ? static_cast<float>(FramesWithoutBodyAnimation) / static_cast<float>(OutNumConsideredFrames)
         : 0.0f;
     static constexpr float InvalidFractionThreshold = 0.5f;
     if (InvalidFraction > InvalidFractionThreshold)
     {
         OutDiagnostics = FString::Printf(
-            TEXT("Body animation was invalid in %lld of %lld processed frames (%f %%) in range [%d, %d]."),
+            TEXT("Body animation was invalid in %lld of %lld eligible processed frames (%.1f %%) in range [%d, %d]."),
             FramesWithoutBodyAnimation,
-            NumProcessedFrames,
+            OutNumConsideredFrames,
             InvalidFraction * 100.0f,
             InPerformance->StartFrameToProcess,
             InPerformance->EndFrameToProcess);
@@ -458,13 +470,23 @@ void UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished(TShare
 
     TArray<FString> DiagnosticsIssue;
 
+    int64 NumEligibleFaceFrames = 0;
     FString& FaceAnimationSummary = DiagnosticsIssue.AddDefaulted_GetRef();
-    MetaHumanAnimatorToolsetPrivate::GetNumberOfFramesWithFaceAnimationAndSummary(Performance, Diagnostics.FramesWithAnimationData, FaceAnimationSummary);
+    MetaHumanAnimatorToolsetPrivate::GetNumberOfFramesWithFaceAnimationAndSummary(
+        Performance,
+        Diagnostics.FramesWithAnimationData,
+        NumEligibleFaceFrames,
+        FaceAnimationSummary);
 
     if (Performance->InputType == EDataInputType::MonoFootage && Performance->bBodyTracking && MetaHumanAnimatorToolsetPrivate::IsBodySolveAvailable())
     {
+        int64 NumEligibleBodyFrames = 0;
         FString& BodyAnimationSummary = DiagnosticsIssue.AddDefaulted_GetRef();
-        MetaHumanAnimatorToolsetPrivate::GetNumberOfFramesWithBodyAnimationAndSummary(Performance, Diagnostics.FramesWithBodyAnimationData, BodyAnimationSummary);
+        MetaHumanAnimatorToolsetPrivate::GetNumberOfFramesWithBodyAnimationAndSummary(
+            Performance,
+            Diagnostics.FramesWithBodyAnimationData,
+            NumEligibleBodyFrames,
+            BodyAnimationSummary);
     }
 
     if (Performance->InputType == EDataInputType::DepthFootage && !Performance->bSkipDiagnostics && MetaHumanAnimatorToolsetPrivate::IsDepthSolveAvailable())
@@ -497,19 +519,11 @@ void UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished(TShare
     // Produced downward to PartiallyProduced here - NoValidAnimationData above already covers the "nothing at all"
     // case, including combined solves (e.g. MonoFootage with both face and body) where body alone still counts as
     // valid data.
-    int64 NumConsideredFrames = 0;
-    for (uint32 FrameNumber = Performance->StartFrameToProcess; FrameNumber < Performance->EndFrameToProcess; ++FrameNumber)
-    {
-        if (Performance->GetExcludedFrame(FrameNumber) == EFrameRangeType::None)
-        {
-            ++NumConsideredFrames;
-        }
-    }
-
     if (CompletedValue.AnimationDataStatus == EAnimationDataStatus::Produced
         && MetaHumanAnimatorToolsetPrivate::IsFaceProcessingExpected(Performance)
         && Performance->EndFrameToProcess > Performance->StartFrameToProcess
-        && Diagnostics.FramesWithAnimationData < NumConsideredFrames)
+        && NumEligibleFaceFrames > 0
+        && Diagnostics.FramesWithAnimationData < NumEligibleFaceFrames)
     {
         CompletedValue.AnimationDataStatus = EAnimationDataStatus::PartiallyProduced;
     }

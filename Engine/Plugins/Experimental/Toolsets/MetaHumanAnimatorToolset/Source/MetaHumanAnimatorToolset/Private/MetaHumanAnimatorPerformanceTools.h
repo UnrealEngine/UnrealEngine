@@ -7,22 +7,18 @@
 #include "MetaHumanAnimatorPerformanceTypes.h"
 #include "MetaHumanAnimatorPerformanceTools.generated.h"
 
+class USoundWave;
 class UFootageCaptureData;
 class UMetaHumanPerformance;
 class UMetaHumanPerformanceGenerationAsyncResult;
 
 /**
- * Tools for creating and processing MetaHuman Performance animation from footage.
+ * Tools for creating and processing MetaHuman Performance animation from footage and audio.
  *
- * Exposes InspectFootageForPerformance (read-only) and two long-running write verbs,
- * GenerateAnimationFromFootage and ProcessPerformance. Both write verbs return a
- * UMetaHumanPerformanceGenerationAsyncResult that resolves - in this same model call - into
- * either the complete FMetaHumanPerformanceGenerationResult or a terminal classified error.
- *
- * Processing succeeding is not the same as the footage being clean: on a successful run, always
- * read Value.Diagnostics before reporting success to the user - it is only present when
- * bSucceeded=true. Report a non-empty Diagnostics.Summary or bDepthDiagnosticsIndicateIssue=true;
- * bSucceeded=true or AnimationDataStatus=Produced alone does not prove the footage was clean.
+ * Exposes InspectFootageForPerformance (read-only) and three write verbs:
+ * GenerateAnimationFromFootage, GenerateAnimationFromAudio, and ProcessPerformance.
+ * Each write verb returns an FMetaHumanPerformanceGenerationResult or a terminal classified error.
+ * Always inspect Value.Diagnostics for quality warnings on success.
  */
 UCLASS(BlueprintType, Hidden)
 class UMetaHumanAnimatorPerformanceTools : public UToolsetDefinition
@@ -59,53 +55,63 @@ public:
 	 *                                                      solving both run WITHOUT an Identity;
 	 *                                                      a supplied Identity is ignored.
 	 *   bHasAudio, no usable views                     -> Audio.
-	 * Copy the inspection's exact FrameRange into Params.ProcessingFrameRange (same half-open
-	 * convention; see that field for bounds/defaults/rejection rules). Set Params.InputType only
+	 * Copy the inspection's exact FrameRange into Params.ProcessingFrameRange. Set Params.InputType only
 	 * when the user explicitly chooses a mode; the model must select a concrete InputType from
 	 * InspectFootageForPerformance before calling, and explicit input requests are never silently
 	 * changed. If inspection facts require user input, ask the user before calling.
-	 * OutputLocation controls the generated asset destination; see FMetaHumanPerformanceOutputLocation
-	 * for defaults and collision behavior. On success, PerformanceAssetPath contains the actual
-	 * created object path.
-	 * Not blindly retry-safe after success: use the returned Performance path rather than
-	 * invoking again, and retry a failure only when its classified recovery text says it is
-	 * safe.
+	 * On success, Value.PerformanceAssetPath contains the created asset path.
+	 * Not blindly retry-safe after success: reuse the created Performance asset rather than re-running;
+	 * retry failures only when recovery guidance indicates it is safe.
 	 *
-	 * @param Footage REQUIRED. The UFootageCaptureData asset to process. Pass the explicit target.
-	 * @param Params REQUIRED after InspectFootageForPerformance. Copy the inspection's exact
-	 *               FrameRange into ProcessingFrameRange before calling; use the selected view
-	 *               Index as CameraIndex when applicable. Other fields may use their documented
-	 *               defaults. See FMetaHumanPerformanceParams for defaults and
-	 *               baseline-preserving option semantics.
-	 * @param OutputLocation Optional. Pass a default-constructed object to use the canonical
-	 *                        destination. See FMetaHumanPerformanceOutputLocation for defaults
-	 *                        and collision behavior.
-	 * @return A UMetaHumanPerformanceGenerationAsyncResult whose Value is the complete
-	 *         FMetaHumanPerformanceGenerationResult; terminal failures carry a stable ErrorCode,
-	 *         ErrorMessage, and NextAction.
+	 * @param Footage REQUIRED. Valid loaded UFootageCaptureData asset to process.
+	 * @param Params REQUIRED. See FMetaHumanPerformanceParams.
+	 * @param OutputLocation Optional. Pass {} for defaults. See FMetaHumanPerformanceOutputLocation.
+	 * @return UMetaHumanPerformanceGenerationAsyncResult resolving to FMetaHumanPerformanceGenerationResult;
+	 *         terminal failures carry ErrorCode, ErrorMessage, and NextAction.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static UMetaHumanPerformanceGenerationAsyncResult* GenerateAnimationFromFootage(UFootageCaptureData* Footage, FMetaHumanPerformanceParams Params, FMetaHumanPerformanceOutputLocation OutputLocation);
 
 	/**
-	 * Process the supplied existing UMetaHumanPerformance asset in place. The asset's current
-	 * configuration is the baseline; Params only changes explicitly selected values. Pass {} to
-	 * process it as currently configured. InputType Unknown, Identity nullptr, CameraIndex
-	 * INDEX_NONE, an omitted processing range, and empty option lists all preserve the asset's
-	 * existing configuration. The model or user must decide any required Identity or camera
-	 * before calling.
-	 * This verb does not create or register a new Performance asset; it returns the complete
-	 * asynchronous result for the same asset.
+	 * Create, configure, process, and return the complete Performance animation result for the
+	 * supplied sound wave asset using the offline audio solver.
+	 * WORKFLOW: Pass the sound wave asset directly. On success, Value.PerformanceAssetPath
+	 * contains the created asset path.
+	 * Not blindly retry-safe after success: reuse the created Performance asset rather than re-running;
+	 * retry failures only when recovery guidance indicates it is safe.
 	 *
-	 * @param Performance REQUIRED. The existing UMetaHumanPerformance asset to configure and
-	 *                    process. It may be newly authored and never previously processed. It
-	 *                    must have valid source data configured.
-	 * @param Params Optional. Explicit fields replace the corresponding asset configuration;
-	 *               omitted values preserve it. Conflicting EnableOptions and DisableOptions
-	 *               return [InvalidParams].
-	 * @return A UMetaHumanPerformanceGenerationAsyncResult whose Value references the same
-	 *         Performance asset; terminal failures carry ErrorCode, ErrorMessage, and NextAction.
+	 * @param Audio REQUIRED. Valid loaded USoundWave asset to process into facial animation.
+	 * @param Params Optional. Pass {} for defaults. See FMetaHumanPerformanceAudioParams.
+	 * @param OutputLocation Optional. Pass {} for defaults. See FMetaHumanPerformanceOutputLocation.
+	 * @return UMetaHumanPerformanceGenerationAsyncResult resolving to FMetaHumanPerformanceGenerationResult;
+	 *         terminal failures carry ErrorCode, ErrorMessage, and NextAction.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
-	static UMetaHumanPerformanceGenerationAsyncResult* ProcessPerformance(UMetaHumanPerformance* Performance, FMetaHumanPerformanceParams Params);
+	static UMetaHumanPerformanceGenerationAsyncResult* GenerateAnimationFromAudio(
+		USoundWave* Audio,
+		FMetaHumanPerformanceAudioParams Params = FMetaHumanPerformanceAudioParams(),
+		FMetaHumanPerformanceOutputLocation OutputLocation = FMetaHumanPerformanceOutputLocation());
+
+	/**
+	 * Process the supplied existing UMetaHumanPerformance asset in place. Supports both footage-backed and
+	 * audio-backed Performance assets. The asset's current configuration is the baseline; Params only changes
+	 * explicitly selected values. Pass {} to process it as currently configured. InputType Unknown, Identity nullptr,
+	 * CameraIndex INDEX_NONE, an omitted processing range, and empty option lists all preserve the asset's existing
+	 * configuration. When processing an Audio-input Performance, FootageCaptureData is not required if the asset has
+	 * valid Audio configured.
+	 * This verb does not create or register a new Performance asset; it returns the complete asynchronous result
+	 * for the same asset.
+	 *
+	 * @param Performance REQUIRED. The existing UMetaHumanPerformance asset to configure and process. It may be newly
+	 *                    authored and never previously processed. It must have valid source data configured (either
+	 *                    FootageCaptureData for footage solves, or Audio for audio solves).
+	 * @param Params Optional. Explicit fields replace the corresponding asset configuration; omitted values preserve it.
+	 *               Conflicting EnableOptions and DisableOptions return [InvalidParams:SolveOptions].
+	 * @return A UMetaHumanPerformanceGenerationAsyncResult whose Value references the same Performance asset; terminal
+	 *         failures carry ErrorCode, ErrorMessage, and NextAction.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	static UMetaHumanPerformanceGenerationAsyncResult* ProcessPerformance(
+		UMetaHumanPerformance* Performance,
+		FMetaHumanPerformanceParams Params = FMetaHumanPerformanceParams());
 };

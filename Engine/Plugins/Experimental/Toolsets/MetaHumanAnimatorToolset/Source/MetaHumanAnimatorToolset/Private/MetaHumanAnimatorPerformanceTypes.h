@@ -7,6 +7,8 @@
 #include "FrameRange.h"
 #include "Misc/Timecode.h"
 #include "MetaHumanPerformance.h"
+#include "AudioDrivenAnimationConfig.h"
+#include "SpeechAnimationSolverTypes.h"
 #include "MetaHumanAnimatorPerformanceTypes.generated.h"
 
 class UMetaHumanIdentity;
@@ -30,9 +32,9 @@ enum class EPerformanceRequestedInputType : uint8
     MonoFootage,
 
     /**
-     * Request audio-driven solving. The animation is driven by the footage's embedded audio track and the image sequences are not
-     * solved, so select it when bHasAudio is true and no usable view is available. It is rejected with [InputUnavailable] when
-     * usable audio is absent.
+     * Request audio-driven solving. The animation is driven by an audio source (either the footage's embedded audio track
+     * or a configured sound wave) and image sequences are not solved. For footage solves, select it when bHasAudio is true
+     * and no usable view is available. It is rejected with [InputUnavailable] when usable audio is absent.
      */
     Audio
 };
@@ -137,6 +139,19 @@ enum class EAnimationDataStatus : uint8
     Failed
 };
 
+/** Audio-specific solve options toggleable via EnableOptions/DisableOptions on FMetaHumanPerformanceAudioParams. */
+UENUM(BlueprintType)
+enum class EPerformanceAudioSolveOption : uint8
+{
+    /** Downmix multi-channel audio to mono before feeding the speech solver. On by default. */
+    DownmixChannels,
+
+    /** Procedurally synthesize eye blinks during speech solving. On by default. */
+    GenerateBlinks,
+
+    /** Synthesize natural head motion from speech inflection. On by default. */
+    HeadMovement
+};
 
 /** Individually toggleable processing options for Generate/Process. See EnableOptions/DisableOptions on FMetaHumanPerformanceParams for override-vs-baseline semantics. */
 UENUM(BlueprintType)
@@ -156,8 +171,55 @@ enum class EPerformanceSolveOption : uint8
     Diagnostics
 };
 
+/**
+ * Universal frame-range and channel-selection parameters shared between footage and audio performance parameter structs.
+ * Pass {} to accept all documented defaults. Never substitute 0 for omitted numeric fields.
+ */
 USTRUCT(BlueprintType)
-struct FMetaHumanPerformanceParams
+struct FMetaHumanPerformanceBaseParams
+{
+    GENERATED_BODY()
+
+    /**
+     * Default: INDEX_NONE (default handling).
+     * When audio downmixing is disabled (either on the asset or via DisableOptions), selects the zero-based audio channel
+     * index [0, NumChannels-1] of the consumed audio source. Applies to audio-only speech solves and footage tongue tracking.
+     * An explicit value outside this range fails with [InvalidAudioChannelIndex].
+     */
+    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
+    int32 AudioChannelIndex = INDEX_NONE;
+
+    /**
+     * Default: false. When ExcludedFrameRanges is non-empty, the supplied ranges always replace existing user exclusions.
+     * Setting bClearExcludedFrameRanges = true clears all existing exclusions even when ExcludedFrameRanges is empty (allowing
+     * all exclusions to be removed without specifying new ones).
+     */
+    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
+    bool bClearExcludedFrameRanges = false;
+
+    /**
+     * Optional. Default: {-1,-1} means process the full source duration. If supplied, bounds are HALF-OPEN [StartFrame, EndFrame):
+     * StartFrame is processed, EndFrame is not, and the frame count is EndFrame - StartFrame. StartFrame must be non-negative and
+     * EndFrame must be strictly greater than StartFrame; an empty range such as {0,0} processes no frames and fails with [InvalidFrameRange].
+     */
+    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
+    FFrameRange ProcessingFrameRange;
+
+    /**
+     * Default: empty. Exclude these frame ranges from processing. Bounds are INCLUSIVE [StartFrame, EndFrame]: both StartFrame
+     * and EndFrame are excluded. Each range must be valid, within ProcessingFrameRange/source duration, and non-overlapping;
+     * otherwise fails with [InvalidParams:ExcludedFrameRanges].
+     */
+    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
+    TArray<FFrameRange> ExcludedFrameRanges;
+};
+
+/**
+ * Parameters for footage-driven MetaHuman Performance animation generation and processing.
+ * Inherits universal range and channel parameters from FMetaHumanPerformanceBaseParams.
+ */
+USTRUCT(BlueprintType)
+struct FMetaHumanPerformanceParams : public FMetaHumanPerformanceBaseParams
 {
     GENERATED_BODY()
 
@@ -180,48 +242,49 @@ struct FMetaHumanPerformanceParams
     /** Default: empty. Disable listed options; unlisted options preserve the baseline configuration. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
     TArray<EPerformanceSolveOption> DisableOptions;
-
-    /**
-     * Default: INDEX_NONE, meaning the solve uses its default channel handling.
-     * Selects which channel of the source audio drives the solve. It applies to every input type, not only Audio: an Audio solve is
-     * driven by the audio directly, and a MonoFootage or DepthFootage solve feeds the same audio to the tongue solve.
-     * An explicit value must be in [0, NumChannels-1] of the audio the solve will consume, or the call fails with [InvalidAudioChannelIndex].
-     * This does not change the Performance asset's own channel-downmix setting: while that setting downmixes all channels, the selected
-     * channel has no effect on the result.
-     */
-    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
-    int32 AudioChannelIndex = INDEX_NONE;
-
-    /** Default: false. Process clears all existing exclusions when true. */
-    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
-    bool bClearExcludedFrameRanges = false;
-
-    /** Optional. Default: {-1,-1} means process the full source range. If supplied, the bounds are HALF-OPEN [StartFrame, EndFrame): StartFrame is processed, EndFrame is not, and the frame count is EndFrame - StartFrame. This differs from ExcludedFrameRanges, whose bounds are inclusive despite using the same struct. StartFrame must be non-negative and EndFrame must be strictly greater than StartFrame; an empty range such as {0,0} processes no frames and is rejected with [InvalidFrameRange]. For relative requests such as "the second half", inspect first and derive the range from the inspected FrameRange, which uses this same half-open convention. */
-    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
-    FFrameRange ProcessingFrameRange;
-
-    /**
-     * Default: empty. Exclude these ranges from processing. Bounds are INCLUSIVE [StartFrame, EndFrame]: both StartFrame
-     * and EndFrame are excluded, and a single frame is excluded with StartFrame == EndFrame. This differs from
-     * ProcessingFrameRange, which is half-open despite using the same struct.
-     * Each range must be valid, within ProcessingFrameRange/source range, and must not overlap another exclusion;
-     * otherwise [InvalidParams:ExcludedFrameRanges].
-     */
-    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
-    TArray<FFrameRange> ExcludedFrameRanges;
 };
 
-/** Where GenerateAnimationFromFootage stores the Performance asset it creates. Pass a default-constructed value to use both defaults. Empty AssetPath or AssetName also uses its documented default. */
+/**
+ * Dedicated parameters for audio-driven MetaHuman Performance animation generation.
+ * Inherits universal range and channel parameters from FMetaHumanPerformanceBaseParams.
+ */
+USTRUCT(BlueprintType)
+struct FMetaHumanPerformanceAudioParams : public FMetaHumanPerformanceBaseParams
+{
+    GENERATED_BODY()
+
+    /** Default: empty. Explicitly enable listed audio solve options. Unlisted options preserve baseline (all on by default). */
+    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
+    TArray<EPerformanceAudioSolveOption> EnableOptions;
+
+    /** Default: empty. Explicitly disable listed audio solve options (DownmixChannels, GenerateBlinks, HeadMovement). */
+    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
+    TArray<EPerformanceAudioSolveOption> DisableOptions;
+
+    /** Default: FullFace. Restricts generated animation curves to either the entire face (FullFace) or mouth blendshapes only (MouthOnly). */
+    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
+    EAudioDrivenAnimationOutputControls OutputControls = EAudioDrivenAnimationOutputControls::FullFace;
+
+    /** Default: AutoDetect. Emotional mood bias applied to facial expression solving. AutoDetect infers mood from speech inflection. */
+    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
+    EAudioDrivenAnimationMood Mood = EAudioDrivenAnimationMood::AutoDetect;
+
+    /** Default: 1.0f. Multiplier controlling the prominence of detected or selected mood expressions. Valid range is [0.0, 1.0]. */
+    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
+    float MoodIntensity = 1.0f;
+};
+
+/** Destination package path and asset name for generated Performance assets. Pass {} or empty strings to use documented defaults. */
 USTRUCT(BlueprintType)
 struct FMetaHumanPerformanceOutputLocation
 {
     GENERATED_BODY()
 
-    /** Default: /Game/MetaHumanPerformance/GeneratedPerformance. Empty uses the default. Must be a valid long package path beginning with '/'; invalid explicit values fail [InvalidParams:AssetPath]. */
+    /** Default: /Game/MetaHumanPerformance/GeneratedPerformance. Must be a valid long package path beginning with '/'; invalid explicit values fail [InvalidParams:AssetPath]. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
     FString AssetPath;
 
-    /** Default: GeneratedPerformance. Empty uses the default. Must be a valid Unreal asset name; invalid explicit values fail [InvalidParams:AssetName]. Existing assets are never overwritten - a name/path collision also fails [InvalidParams:AssetName]; choose a different AssetName or AssetPath. */
+    /** Default: GeneratedPerformance. Must be a valid Unreal asset name; invalid explicit values or name collisions fail [InvalidParams:AssetName]. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
     FString AssetName;
 };
@@ -329,7 +392,7 @@ struct FMetaHumanPerformanceDiagnostics
 {
     GENERATED_BODY()
 
-    /** Number of frames meeting UMetaHumanPerformance's face-curve threshold. A frame counts when its face AnimationData map has at least the threshold number of entries; zero-valued entries still count. */
+    /** Number of frames containing valid facial animation controls (e.g. non-tongue facial expressions). A frame counts when its face AnimationData map contains facial expression curves; zero-valued entries still count. */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
     int32 FramesWithAnimationData = 0;
 

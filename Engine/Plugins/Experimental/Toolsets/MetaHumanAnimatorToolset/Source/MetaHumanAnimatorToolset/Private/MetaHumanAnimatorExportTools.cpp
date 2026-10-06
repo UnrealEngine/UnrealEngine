@@ -2,6 +2,7 @@
 
 #include "MetaHumanAnimatorExportTools.h"
 
+#include "MetaHumanAnimatorPerformanceInternal.h"
 #include "MetaHumanPerformance.h"
 #include "MetaHumanPerformanceExportUtils.h"
 #include "FrameAnimationData.h"
@@ -154,9 +155,8 @@ namespace MetaHumanAnimatorExportToolsPrivate
 		return UPackage::SavePackage(Package, Asset, *Filename, SaveArgs);
 	}
 
-	static int32 CountProcessedFaceFrames(const UMetaHumanPerformance* Performance, const TRange<FFrameNumber>& ExportFrameRange, int32 MinFaceCurveCount)
+	static int32 CountProcessedFaceFrames(const UMetaHumanPerformance* Performance, const TRange<FFrameNumber>& ExportFrameRange)
 	{
-		//~ The MinFaceCurveCount 21/1 idiom mirrors MetaHumanPerformance.cpp:3163; if the engine threshold changes, update the gate and the NoProcessedFrames text together.
 		const int32 ProcessingLimitStartFrame = Performance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
 		int32 Count = 0;
 		const int32 RangeStart = ExportFrameRange.GetLowerBoundValue().Value;
@@ -166,7 +166,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 			const int64 AnimationIndex = static_cast<int64>(FrameIndex) - static_cast<int64>(ProcessingLimitStartFrame);
 			if (AnimationIndex >= 0 && AnimationIndex < Performance->AnimationData.Num())
 			{
-				if (Performance->AnimationData[AnimationIndex].AnimationData.Num() >= MinFaceCurveCount)
+				if (MetaHumanAnimatorToolsetPrivate::FrameHasFacialControls(Performance->AnimationData[AnimationIndex].AnimationData))
 				{
 					++Count;
 				}
@@ -206,7 +206,6 @@ namespace MetaHumanAnimatorExportToolsPrivate
 		}
 
 		//~ Verifies a face curve name from a solved frame actually landed on the baked sequence; the frame-count check alone cannot see a missing-curve failure (neutral-pose calibration rides the same discarded-return path as the body legs, ExportUtils.cpp:2636-2640).
-		const int32 MinFaceCurveCount = (Performance->GetAudioForProcessing() != nullptr) ? 21 : 1;
 		const int32 ProcessingLimitStartFrame = Performance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
 		const int32 RangeStart = ExportFrameRange.GetLowerBoundValue().Value;
 		const int32 RangeEnd = ExportFrameRange.GetUpperBoundValue().Value;
@@ -216,15 +215,17 @@ namespace MetaHumanAnimatorExportToolsPrivate
 			if (AnimationIndex >= 0 && AnimationIndex < Performance->AnimationData.Num())
 			{
 				const TMap<FString, float>& FaceCurves = Performance->AnimationData[AnimationIndex].AnimationData;
-				if (FaceCurves.Num() >= MinFaceCurveCount)
+				for (const TPair<FString, float>& CurvePair : FaceCurves)
 				{
-					for (const TPair<FString, float>& CurvePair : FaceCurves)
+					if (!MetaHumanAnimatorToolsetPrivate::IsFacialControlName(CurvePair.Key))
 					{
-						const FAnimationCurveIdentifier CurveId(FName(*CurvePair.Key), ERawCurveTrackTypes::RCT_Float);
-						if (DataModel->FindCurve(CurveId) != nullptr)
-						{
-							return true;
-						}
+						continue;
+					}
+
+					const FAnimationCurveIdentifier CurveId(FName(*CurvePair.Key), ERawCurveTrackTypes::RCT_Float);
+					if (DataModel->FindCurve(CurveId) != nullptr)
+					{
+						return true;
 					}
 				}
 			}
@@ -293,16 +294,12 @@ namespace MetaHumanAnimatorExportToolsPrivate
 		//~ The face-frame count runs only when face is requested; a body-only export needs no solved face frames.
 		if (Options.bExportFace)
 		{
-			const int32 MinFaceCurveCount = (Performance->GetAudioForProcessing() != nullptr) ? 21 : 1;
-			const int32 ProcessedFaceFrameCount = CountProcessedFaceFrames(Performance, OutExportFrameRange, MinFaceCurveCount);
+			const int32 ProcessedFaceFrameCount = CountProcessedFaceFrames(Performance, OutExportFrameRange);
 			if (ProcessedFaceFrameCount <= 0)
 			{
 				return MakeFailure(
 					EPerformanceAnimationExportErrorCode::NoProcessedFrames,
-					FString::Printf(
-						TEXT("No solved face animation in the export range. Measured 0 frames with at least %d face curves (audio-aware threshold %d). Process the performance first."),
-						MinFaceCurveCount,
-						MinFaceCurveCount),
+					TEXT("No solved face animation in the export range. Measured 0 frames with non-tongue facial controls. Process the performance first."),
 					TEXT("Process the performance first, then retry."));
 			}
 		}
