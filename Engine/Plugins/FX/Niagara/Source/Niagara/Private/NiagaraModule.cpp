@@ -171,6 +171,8 @@ void INiagaraModule::OnUseGlobalFXBudgetChanged(IConsoleVariable* Variable)
 
 bool INiagaraModule::bDataChannelsEnabled = true;
 
+static bool GNiagaraModuleStarted = false;
+
 static FAutoConsoleVariableRef CVarDataChannelEnabled(
 	TEXT("fx.Niagara.DataChannels.Enabled"),
 	INiagaraModule::bDataChannelsEnabled,
@@ -185,6 +187,14 @@ void INiagaraModule::OnDataChannelsEnabledChanged(IConsoleVariable* Variable)
 	{
 		//Never allow NDCs when cooking.
 		INiagaraModule::bDataChannelsEnabled = false;
+		return;
+	}
+
+	// Ini values are re-applied when the cvar registers during the module's static init, before our UClasses
+	// are registered and before world managers exist. Startup registration is handled by the NDC DI CDOs,
+	// so we only need to react to changes made after the module has started.
+	if (!GNiagaraModuleStarted)
+	{
 		return;
 	}
 
@@ -548,6 +558,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FCoreDelegates::OnBeginFrame.AddRaw(this, &INiagaraModule::OnBeginFrame);
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddRaw(this, &INiagaraModule::OnPostGarbageCollect);
+
+	GNiagaraModuleStarted = true;
 }
 
 void INiagaraModule::OnPostEngineInit()
@@ -672,6 +684,8 @@ void INiagaraModule::ShutdownRenderingResources()
 
 void INiagaraModule::ShutdownModule()
 {
+	GNiagaraModuleStarted = false;
+
 #if WITH_EDITOR
 	UNiagaraMeshRendererProperties::RemoveMeshChangedHandlers();
 #endif
