@@ -49,7 +49,7 @@ struct FNavMeshPath : public FNavigationPath
 	inline bool IsStringPulled() const { return bStringPulled; }
 
 	/** find string pulled path from PathCorridor */
-	NAVIGATIONSYSTEM_API void PerformStringPulling(const FVector& StartLoc, const FVector& EndLoc);
+	NAVIGATIONSYSTEM_API void PerformStringPulling(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal HeightTolerance = -1);
 
 	inline void SetWantsPathCorridor(const bool bNewWantsPathCorridor) { bWantsPathCorridor = bNewWantsPathCorridor; }
 	inline bool WantsPathCorridor() const { return bWantsPathCorridor; }

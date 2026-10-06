@@ -571,6 +571,7 @@ void ANavigationTestingActor::SearchPathTo(ANavigationTestingActor* Goal)
 	//Apply cost limit factor
 	const float HeuristicScale = NavQueryFilter->GetHeuristicScale();
 	Query.CostLimit = FPathFindingQuery::ComputeCostLimitFromHeuristic(Query.StartLocation, Query.EndLocation, HeuristicScale, CostLimitFactor, MinimumCostLimit);
+	Query.StringPullingHeightTolerance = StringPullingHeightTolerance;
 
 	EPathFindingMode::Type Mode = bUseHierarchicalPathfinding ? EPathFindingMode::Hierarchical : EPathFindingMode::Regular;
 	FPathFindingResult Result = NavSys->FindPathSync(NavAgentProps, Query, Mode);
