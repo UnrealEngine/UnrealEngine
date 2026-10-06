@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessEngineBindings.h"
+#include "NessUObjectMacrosInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessUObjectBindingsInternal.h" // BindStruct()
-#include "NessUObjectMetaBindingsInternal.h" // Temp for UE_CUSTOM_BIND_MEMBERS
 #include "NessRoundtripTest.h" // EBindMode
 #include "NessBind.h"
 #include "NessLoad.h"
