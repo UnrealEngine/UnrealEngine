@@ -4168,7 +4168,8 @@ private:
 		TArray<FImage> * pSourceMips = &InSourceMipChain;
 
 		// first pad up to pow2 if requested
-		ETexturePowerOfTwoSetting::Type PowerOfTwoMode = (ETexturePowerOfTwoSetting::Type) BuildSettings.PowerOfTwoMode;
+		// CPU accessible textures build a fixed size placeholder that GetOutputMipInfo expects unresized
+		ETexturePowerOfTwoSetting::Type PowerOfTwoMode = BuildSettings.bCPUAccessible ? ETexturePowerOfTwoSetting::None : (ETexturePowerOfTwoSetting::Type) BuildSettings.PowerOfTwoMode;
 
 		// if bPadOrStretchTextureis done, PaddedSourceMips is filled with a new image
 		TArray<FImage> PaddedSourceMips;
