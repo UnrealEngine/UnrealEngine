@@ -18,7 +18,7 @@ struct FVersePropertyMetadata
 	UPROPERTY()
 	FVerseDoubleConstraints DoubleConstraints;
 
-	// Verse access specifier declared on the field that owns this property.
+	// Access the @field attribute assigns to the value this property promotes into its destination array.
 	UPROPERTY()
 	FVerseAccessSpecifier AccessSpecifier;
 

@@ -21,6 +21,7 @@
 #include "EntityTestSuite.test_entity.gen.h"
 #include "EntityTestSuite.derived_test_entity.gen.h"
 #include "EntityTestSuite.overridden_test_entity.gen.h"
+#include "EntityTestSuite.field_access_test_entity.gen.h"
 #include "EntityTestSuite.transient_test_type.gen.h"
 
 #include "Tests/NetTestHelpers.h"
@@ -602,6 +603,18 @@ class overridden_test_entity : public test_entity
 	OVERRIDDEN_TEST_ENTITY_DEF()
 public:
 	overridden_test_entity();
+};
+
+class field_access_test_entity : public entity
+{
+	FIELD_ACCESS_TEST_ENTITY_DEF()
+public:
+	field_access_test_entity();
+
+	TVal<TNonNullPtr<test_component>> PublicComponent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+	TVal<TNonNullPtr<test_component_2>> HiddenComponent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+	TVal<TNonNullPtr<property_component>> InternalComponent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+	TVal<TNonNullPtr<test_prefab_component>> ScopedComponent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 };
 
 class transient_test_type : public UObject

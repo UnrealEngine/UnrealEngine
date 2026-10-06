@@ -134,6 +134,18 @@ overridden_test_entity<native><epic_internal> := class<concrete>(test_entity):
     OptTestComponent2_2<override>:?test_component_2 = option{ test_component_2 { Entity:=GetSelfEntityForComponentInitialization() } }
 
 @hide_in_editor
+field_access_test_entity<native><epic_internal> := class<concrete>(entity):
+
+    @field("Components")
+    PublicComponent<native>:test_component = test_component{ Entity:=GetSelfEntityForComponentInitialization() }
+    @field_attribute{FieldName := "Components", Access := "epic_internal"}
+    HiddenComponent<native>:test_component_2 = test_component_2{ Entity:=GetSelfEntityForComponentInitialization() }
+    @field_attribute{FieldName := "Components", Access := "internal"}
+    InternalComponent<native><public>:property_component = property_component{ Entity:=GetSelfEntityForComponentInitialization() }
+    @field_attribute{FieldName := "Components", Access := "scoped", AccessScopes := array{"/Game/FieldAccessTestScope"}}
+    ScopedComponent<native>:test_prefab_component = test_prefab_component{ Entity:=GetSelfEntityForComponentInitialization() }
+
+@hide_in_editor
 @transient
 transient_test_type<native><epic_internal> := class:
     var TestValue<public>:int = 10

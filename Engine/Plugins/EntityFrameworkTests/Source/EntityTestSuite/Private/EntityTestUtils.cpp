@@ -36,6 +36,7 @@
 #include "EntityTestSuite.test_entity.gen.ipp"
 #include "EntityTestSuite.derived_test_entity.gen.ipp"
 #include "EntityTestSuite.overridden_test_entity.gen.ipp"
+#include "EntityTestSuite.field_access_test_entity.gen.ipp"
 #include "EntityTestSuite.transient_test_type.gen.ipp"
 
 namespace verse {
@@ -55,6 +56,12 @@ derived_test_entity::derived_test_entity()
 OVERRIDDEN_TEST_ENTITY_IMPL();
 
 overridden_test_entity::overridden_test_entity()
+{
+}
+
+FIELD_ACCESS_TEST_ENTITY_IMPL();
+
+field_access_test_entity::field_access_test_entity()
 {
 }
 

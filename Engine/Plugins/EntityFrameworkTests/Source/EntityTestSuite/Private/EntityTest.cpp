@@ -14,6 +14,7 @@
 #include "TransformEntityComponent.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "Utils/ContentScopeRepository.h"
+#include "VerseVM/VVMVerseSubobjectBase.h"
 
 #include "EntityTestSuite.test_preload_component.gen.ipp"
 
@@ -6101,6 +6102,34 @@ namespace FEntityTest
 					ENTITY_TEST_EQUAL(TEXT("Expecting the child to have one child"), FEntityAutomationAccess::GetNumOwnedEntities(Child), 1);
 					ENTITY_TEST_EQUAL(TEXT("Expecting the sub child to have one child"), FEntityAutomationAccess::GetNumOwnedEntities(SubChild), 0);
 				});
+			});
+
+			It("promotes with the access given to @field, public unless the attribute says otherwise", [this]()
+			{
+				verse::field_access_test_entity* TestEntity = NewObject<verse::field_access_test_entity>(World);
+				Entity = TestEntity;
+				verse::component* PublicComponent = TestEntity->PublicComponent;
+				verse::component* HiddenComponent = TestEntity->HiddenComponent;
+				verse::component* InternalComponent = TestEntity->InternalComponent;
+				verse::component* ScopedComponent = TestEntity->ScopedComponent;
+				ENTITY_TEST_EQUAL(TEXT("Expecting the four promoted components in the array of components"), TestEntity->GetComponents().Num(), 4);
+				ENTITY_TEST_TRUE(TEXT("Expecting the public component in the array of components"), TestEntity->GetComponents().Contains(PublicComponent));
+				ENTITY_TEST_TRUE(TEXT("Expecting the hidden component in the array of components"), TestEntity->GetComponents().Contains(HiddenComponent));
+				ENTITY_TEST_TRUE(TEXT("Expecting the internal component in the array of components"), TestEntity->GetComponents().Contains(InternalComponent));
+				ENTITY_TEST_TRUE(TEXT("Expecting the scoped component in the array of components"), TestEntity->GetComponents().Contains(ScopedComponent));
+				FEntityAutomationAccess::NotifyInitialize(TestEntity, World);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the four promoted components to survive initialization"), TestEntity->GetComponents().Num(), 4);
+				ENTITY_TEST_EQUAL(TEXT("Expecting @field(\"Components\") to promote as public"), UE::AccessSpecifier::GetOwningFieldAccessSpecifier(PublicComponent).GetAccess(), TOptional<EVerseAccessLevel>(EVerseAccessLevel::Public));
+				ENTITY_TEST_EQUAL(TEXT("Expecting Access := \"epic_internal\" to promote as epic_internal"), UE::AccessSpecifier::GetOwningFieldAccessSpecifier(HiddenComponent).GetAccess(), TOptional<EVerseAccessLevel>(EVerseAccessLevel::EpicInternal));
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting Access := \"internal\" to promote as internal"), UE::AccessSpecifier::GetOwningFieldAccessSpecifier(InternalComponent).GetAccess(), TOptional<EVerseAccessLevel>(EVerseAccessLevel::Internal));
+
+				const FVerseAccessSpecifier ScopedSpecifier = UE::AccessSpecifier::GetOwningFieldAccessSpecifier(ScopedComponent);
+				ENTITY_TEST_EQUAL(TEXT("Expecting Access := \"scoped\" to promote as scoped"), ScopedSpecifier.GetAccess(), TOptional<EVerseAccessLevel>(EVerseAccessLevel::Scoped));
+				const TConstArrayView<FString> ScopedPaths = ScopedSpecifier.GetAccessScopes();
+				ENTITY_TEST_EQUAL(TEXT("Expecting the scoped value to carry one scope path"), ScopedPaths.Num(), 1);
+				const bool bHasAuthoredScopePath = ScopedPaths.ContainsByPredicate([](const FString& Path) { return Path.Equals(TEXT("/Game/FieldAccessTestScope"), ESearchCase::CaseSensitive); });
+				ENTITY_TEST_TRUE(TEXT("Expecting the scoped value to carry the authored scope path"), bHasAuthoredScopePath);
 			});
 		});
 	}

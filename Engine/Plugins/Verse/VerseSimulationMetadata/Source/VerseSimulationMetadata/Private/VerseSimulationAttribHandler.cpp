@@ -5,6 +5,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Localization/VerseMessage.h"
 #include "VerseVM/VVMCustomAttributeHandler.h"
+#include "uLang/Semantics/AccessLevel.h"
 #include "uLang/Semantics/DataDefinition.h"
 #include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/Expression.h"
@@ -64,6 +65,9 @@ static const FName Attribute_ExperimentalAlwaysOverridden(TEXT("experimental_alw
 static const FName Attribute_AllowSelfReference(TEXT("allow_self_reference")); // Temporary attribute until all self referencing code is supported in the engine
 static const FName Attribute_Transient(TEXT("transient"));
 static const FName Attribute_Field(TEXT("field_attribute")); // Temporary attribute until verse fields are implemented
+static const FName Field_FieldName("FieldName");
+static const FName Field_Access("Access");
+static const FName Field_AccessScopes("AccessScopes");
 
 // UE Editor UI attributes
 static const FName Attribute_UIMin(TEXT("ui_min_attribute"));
@@ -320,6 +324,23 @@ namespace
 		}
 
 		return EProcessUePropertyResult::Success;
+	}
+
+	bool TryParseVerseAccessLevel(const FString& Keyword, EVerseAccessLevel& OutLevel)
+	{
+		using uLang::SAccessLevel;
+		// Every uLang::SAccessLevel::EKind, listed explicitly so a new kind must be added here to be accepted.
+		for (SAccessLevel::EKind Kind : { SAccessLevel::EKind::Public, SAccessLevel::EKind::Internal,
+										  SAccessLevel::EKind::Protected, SAccessLevel::EKind::Private,
+										  SAccessLevel::EKind::Scoped, SAccessLevel::EKind::EpicInternal })
+		{
+			if (Keyword.Equals(ANSI_TO_TCHAR(SAccessLevel::KindAsCString(Kind)), ESearchCase::CaseSensitive))
+			{
+				OutLevel = static_cast<EVerseAccessLevel>(Kind);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	bool StringifySimpleProperty(const CAttributeValue& SimplePayload, FString& OutStringResult)
@@ -1553,7 +1574,8 @@ bool FVerseSimulationAttribHandler::ProcessAttribute(const CAttributeValue& Payl
 				return false;
 			}
 			FString FieldName;
-			if (!StringifySimpleProperty(ClassPayload, FieldName))
+			const TSharedPtr<CAttributeValue>* FieldNameValue = ClassPayload.Value.Find(Field_FieldName);
+			if (!FieldNameValue || !FieldNameValue->IsValid() || !StringifySimpleProperty(**FieldNameValue, FieldName) || FieldName.IsEmpty())
 			{
 				OutErrorMessages.Add(TEXT("field attribute requires a field name"));
 				return false;
@@ -1565,8 +1587,73 @@ bool FVerseSimulationAttribHandler::ProcessAttribute(const CAttributeValue& Payl
 				OutErrorMessages.Add(FString::Printf(TEXT("Cannot find the verse field destination property(%ls) of class(%ls)."), *FieldName, *VerseClass->GetName()));
 				return false;
 			}
+
+			// The promoted value's access comes from Access and defaults to public, not inherited from the member.
+			// Scope paths are kept only for the scoped level, mirroring CustomAttributes::MakeVerseDefinition.
+			EVerseAccessLevel AccessLevel = EVerseAccessLevel::Public;
+			if (const TSharedPtr<CAttributeValue>* AccessValue = ClassPayload.Value.Find(Field_Access))
+			{
+				FString AccessKeyword;
+				if (!AccessValue->IsValid() || !StringifySimpleProperty(**AccessValue, AccessKeyword))
+				{
+					OutErrorMessages.Add(TEXT("field attribute Access requires a string"));
+					return false;
+				}
+				if (!TryParseVerseAccessLevel(AccessKeyword, AccessLevel))
+				{
+					OutErrorMessages.Add(FString::Printf(TEXT("field attribute Access(%ls) is not a valid access level."), *AccessKeyword));
+					return false;
+				}
+			}
+
+			TArray<FString> AccessScopes;
+			if (const TSharedPtr<CAttributeValue>* ScopesValue = ClassPayload.Value.Find(Field_AccessScopes))
+			{
+				if (ScopesValue->IsValid() && (*ScopesValue)->Type == EAttributeValueType::Array)
+				{
+					for (const TSharedPtr<CAttributeValue>& Element : static_cast<const CAttributeArrayValue&>(**ScopesValue).Value)
+					{
+						FString Path;
+						if (!Element.IsValid() || !StringifySimpleProperty(*Element, Path) || Path.IsEmpty())
+						{
+							OutErrorMessages.Add(TEXT("field attribute AccessScopes requires non-empty string paths."));
+							return false;
+						}
+						AccessScopes.Add(MoveTemp(Path));
+					}
+				}
+				else
+				{
+					OutErrorMessages.Add(TEXT("field attribute AccessScopes requires an array of strings."));
+					return false;
+				}
+			}
+
+			for (const TPair<FName, TSharedPtr<CAttributeValue>>& Pair : ClassPayload.Value)
+			{
+				if (Pair.Key != Field_FieldName && Pair.Key != Field_Access && Pair.Key != Field_AccessScopes)
+				{
+					OutErrorMessages.Add(FString::Printf(TEXT("Unhandled field '%s' for attribute '%s'."), *Pair.Key.ToString(), *ClassPayload.ClassType->FullTypeName));
+					return false;
+				}
+			}
+
+			if (AccessLevel == EVerseAccessLevel::Scoped)
+			{
+				if (AccessScopes.IsEmpty())
+				{
+					OutErrorMessages.Add(TEXT("field attribute Access(\"scoped\") requires a non-empty AccessScopes."));
+					return false;
+				}
+			}
+			else if (!AccessScopes.IsEmpty())
+			{
+				OutErrorMessages.Add(TEXT("field attribute AccessScopes is only valid with Access(\"scoped\")."));
+				return false;
+			}
+
 			VerseClass->VerseFields.Add(UeProperty, FieldProperty);
-			VerseClass->PropertyMetadata.FindOrAdd(UeProperty).AccessSpecifier = Definition.AccessSpecifier;
+			VerseClass->PropertyMetadata.FindOrAdd(UeProperty).AccessSpecifier = FVerseAccessSpecifier(AccessLevel, MoveTemp(AccessScopes));
 			return true;
 		}
 		else if (ClassPayload.ClassType->TypeName == Attribute_Editable || ClassPayload.ClassType->TypeName == Attribute_EditableNonConcrete)
