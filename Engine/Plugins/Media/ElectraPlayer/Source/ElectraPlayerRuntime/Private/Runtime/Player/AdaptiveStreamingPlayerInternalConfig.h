@@ -31,13 +31,6 @@ namespace Electra
 
 			struct FVideoDecoderLimit
 			{
-				struct FTierProfileLevel
-				{
-					int32 Tier = 0;
-					int32 Profile = 0;
-					int32 Level = 0;
-				};
-				FTierProfileLevel MaxTierProfileLevel;
 				FIntPoint MaxResolution {0,0};
 			};
 
@@ -54,8 +47,8 @@ namespace Electra
 			double												RebufferMinTimeAvailBeforePlayback;
 
 		// Deprecate these soon
-			FVideoDecoderLimit									H264LimitUpto30fps;
-			FVideoDecoderLimit									H264LimitAbove30fps;
+			FVideoDecoderLimit									VideoDecoderLimitUpto30fps;
+			FVideoDecoderLimit									VideoDecoderLimitAbove30fps;
 		};
 
 	} // namespace AdaptiveStreamingPlayerConfig

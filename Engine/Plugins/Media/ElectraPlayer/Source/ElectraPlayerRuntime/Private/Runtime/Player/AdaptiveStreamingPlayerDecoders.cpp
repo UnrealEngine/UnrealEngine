@@ -856,26 +856,26 @@ void FAdaptiveStreamingPlayer::Deprecate_InternalInitializeDecoderLimits()
 	// Maximum allowed vertical resolution specified?
 	if (PlayerOptions.HaveKey(OptionKeyMaxVerticalResolution))
 	{
-		PlayerConfig.H264LimitUpto30fps.MaxResolution.Y =
-		PlayerConfig.H264LimitAbove30fps.MaxResolution.Y = (int32)PlayerOptions.GetValue(OptionKeyMaxVerticalResolution).GetInt64();
+		PlayerConfig.VideoDecoderLimitUpto30fps.MaxResolution.Y =
+		PlayerConfig.VideoDecoderLimitAbove30fps.MaxResolution.Y = (int32)PlayerOptions.GetValue(OptionKeyMaxVerticalResolution).GetInt64();
 	}
 	// A limit in vertical resolution for streams with more than 30fps?
 	if (PlayerOptions.HaveKey(OptionKeyMaxVerticalResolutionAbove30fps))
 	{
-		PlayerConfig.H264LimitAbove30fps.MaxResolution.Y = (int32)PlayerOptions.GetValue(OptionKeyMaxVerticalResolutionAbove30fps).GetInt64();
+		PlayerConfig.VideoDecoderLimitAbove30fps.MaxResolution.Y = (int32)PlayerOptions.GetValue(OptionKeyMaxVerticalResolutionAbove30fps).GetInt64();
 	}
 }
 
 bool FAdaptiveStreamingPlayer::Deprecate_InternalStreamAllowedAsPerLimits(const FCodecTypeFormat& InCodecTypeFormat) const
 {
-	if (InCodecTypeFormat.Properties.IsType<FCodecTypeFormat::FVideo>() && (InCodecTypeFormat.FourCC == Utils::Make4CC('a','v','c','1') || InCodecTypeFormat.FourCC == Utils::Make4CC('a','v','c','3')))
+	if (InCodecTypeFormat.Properties.IsType<FCodecTypeFormat::FVideo>())
 	{
 		const FCodecTypeFormat::FVideo& vid(InCodecTypeFormat.Properties.Get<FCodecTypeFormat::FVideo>());
 		const double Rate = vid.FrameRate.IsValid() && vid.FrameRate.Numerator>0 ? vid.FrameRate.AsDecimal() : 30.0;
-		const AdaptiveStreamingPlayerConfig::FConfiguration::FVideoDecoderLimit* DecoderLimit = &PlayerConfig.H264LimitUpto30fps;
+		const AdaptiveStreamingPlayerConfig::FConfiguration::FVideoDecoderLimit* DecoderLimit = &PlayerConfig.VideoDecoderLimitUpto30fps;
 		if (Rate > 31.0)
 		{
-			DecoderLimit = &PlayerConfig.H264LimitAbove30fps;
+			DecoderLimit = &PlayerConfig.VideoDecoderLimitAbove30fps;
 		}
 		// Check against user configured resolution limit
 		if (DecoderLimit->MaxResolution.Y > 0 && vid.Height > (uint32)DecoderLimit->MaxResolution.Y)
