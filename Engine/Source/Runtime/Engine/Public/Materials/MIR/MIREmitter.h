@@ -553,17 +553,26 @@ public:
 	// Returns null on success, otherwise the error value for the caller to flow (see UE_MIR_CHECK).
 	[[nodiscard]] UE_API FValueRef CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::Type FeatureLevel);
 
-	// Casts the value to a constant boolean scalar into bOutValue. Returns null on success (a null
-	// Value reads as constant false), otherwise the error value for the caller to flow, e.g.
+	// Returns whether Value is a constant or a composite of constants. Null and poison return false.
+	[[nodiscard]] UE_API bool IsConstant(FValueRef Value) const;
+
+	// Read an exact-type constant scalar without reporting errors or converting types.
+	// Return false for null, poison, non-constant or mismatched types, leaving the output unchanged.
+	[[nodiscard]] UE_API bool TryGetConstantBool(FValueRef Value, bool& bOutValue) const;
+	[[nodiscard]] UE_API bool TryGetConstantInt(FValueRef Value, TInteger& OutValue) const;
+	[[nodiscard]] UE_API bool TryGetConstantFloat(FValueRef Value, TFloat& OutValue) const;
+	[[nodiscard]] UE_API bool TryGetConstantDouble(FValueRef Value, TDouble& OutValue) const;
+
+	// Read an exact-type constant scalar, initializing the output to zero (false for bool).
+	// Null reads as zero. Return null on success, otherwise the error value for the caller to flow, e.g.
 	//
 	//    bool bConstant;
 	//    UE_MIR_CHECK(Em, Em.ToConstantBool(Value, bConstant));
 	//
 	[[nodiscard]] UE_API FValueRef ToConstantBool(FValueRef Value, bool& bOutValue);
-
-	// Casts the value to a constant integer scalar into OutValue. Returns null on success (a null
-	// Value reads as constant zero), otherwise the error value for the caller to flow.
 	[[nodiscard]] UE_API FValueRef ToConstantInt(FValueRef Value, TInteger& OutValue);
+	[[nodiscard]] UE_API FValueRef ToConstantFloat(FValueRef Value, TFloat& OutValue);
+	[[nodiscard]] UE_API FValueRef ToConstantDouble(FValueRef Value, TDouble& OutValue);
 
 	/*-------------------------------- Output management -------------------------------*/
 	

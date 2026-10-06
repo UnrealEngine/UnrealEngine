@@ -985,46 +985,86 @@ FValueRef FEmitter::CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::Type MinFeature
 	return {};
 }
 
-FValueRef FEmitter::ToConstantBool(FValueRef Value, bool& bOutValue)
+bool FEmitter::IsConstant(FValueRef Value) const
 {
-	bOutValue = false;
+	return !Value.IsNullOrPoison() && Value->IsConstant();
+}
+
+template <typename T>
+static bool TryGetConstantScalar(FValueRef Value, T& OutValue, FType ExpectedType, T FConstant::* Member)
+{
 	if (Value.IsNullOrPoison())
 	{
-		// A null reference reads as constant false; poison flows out as the error.
+		return false;
+	}
+	const FConstant* Constant = Value->As<FConstant>();
+	if (!Constant || Constant->Type != ExpectedType)
+	{
+		return false;
+	}
+	OutValue = Constant->*Member;
+	return true;
+}
+
+template <typename T>
+static FValueRef ToConstantScalar(FEmitter& Emitter, FValueRef Value, T& OutValue, FType ExpectedType, T FConstant::* Member, const TCHAR* TypeName)
+{
+	OutValue = T{};
+	if (Value.IsNullOrPoison())
+	{
 		return Value;
 	}
 	const FConstant* Constant = Value->As<FConstant>();
 	if (!Constant)
 	{
-		return Errorf(Value, TEXT("Expected a constant bool value, got a non-constant value instead."));
+		return Emitter.Errorf(Value, TEXT("Expected a constant %s value, got a non-constant value instead."), TypeName);
 	}
-	if (Constant->Type != FType::MakeBoolScalar())
+	if (Constant->Type != ExpectedType)
 	{
-		return Errorf(Value, TEXT("Expected a constant bool value, got a '%s' instead."), *Constant->Type.GetSpelling());
+		return Emitter.Errorf(Value, TEXT("Expected a constant %s value, got a '%s' instead."), TypeName, *Constant->Type.GetSpelling());
 	}
-	bOutValue = Constant->Boolean;
+	OutValue = Constant->*Member;
 	return {};
+}
+
+bool FEmitter::TryGetConstantBool(FValueRef Value, bool& bOutValue) const
+{
+	return TryGetConstantScalar(Value, bOutValue, FType::MakeBoolScalar(), &FConstant::Boolean);
+}
+
+bool FEmitter::TryGetConstantInt(FValueRef Value, TInteger& OutValue) const
+{
+	return TryGetConstantScalar(Value, OutValue, FType::MakeIntScalar(), &FConstant::Integer);
+}
+
+bool FEmitter::TryGetConstantFloat(FValueRef Value, TFloat& OutValue) const
+{
+	return TryGetConstantScalar(Value, OutValue, FType::MakeFloatScalar(), &FConstant::Float);
+}
+
+bool FEmitter::TryGetConstantDouble(FValueRef Value, TDouble& OutValue) const
+{
+	return TryGetConstantScalar(Value, OutValue, FType::MakeDoubleScalar(), &FConstant::Double);
+}
+
+FValueRef FEmitter::ToConstantBool(FValueRef Value, bool& bOutValue)
+{
+	return ToConstantScalar(*this, Value, bOutValue, FType::MakeBoolScalar(), &FConstant::Boolean, TEXT("bool"));
 }
 
 FValueRef FEmitter::ToConstantInt(FValueRef Value, TInteger& OutValue)
 {
-	OutValue = 0;
-	if (Value.IsNullOrPoison())
-	{
-		// A null reference reads as constant zero; poison flows out as the error.
-		return Value;
-	}
-	const FConstant* Constant = Value->As<FConstant>();
-	if (!Constant)
-	{
-		return Errorf(Value, TEXT("Expected a constant integer value, got a non-constant value instead."));
-	}
-	if (Constant->Type != FType::MakeIntScalar())
-	{
-		return Errorf(Value, TEXT("Expected a constant integer value, got a '%s' instead."), *Constant->Type.GetSpelling());
-	}
-	OutValue = Constant->Integer;
-	return {};
+	return ToConstantScalar(*this, Value, OutValue, FType::MakeIntScalar(), &FConstant::Integer, TEXT("integer"));
+}
+
+FValueRef FEmitter::ToConstantFloat(FValueRef Value, TFloat& OutValue)
+{
+	return ToConstantScalar(*this, Value, OutValue, FType::MakeFloatScalar(), &FConstant::Float, TEXT("float"));
+}
+
+FValueRef FEmitter::ToConstantDouble(FValueRef Value, TDouble& OutValue)
+{
+	return ToConstantScalar(*this, Value, OutValue, FType::MakeDoubleScalar(), &FConstant::Double, TEXT("double"));
 }
 
 /*-------------------------------- Output management -------------------------------*/
