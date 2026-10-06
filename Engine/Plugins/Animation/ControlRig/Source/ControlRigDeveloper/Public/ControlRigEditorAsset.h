@@ -260,8 +260,14 @@ public:
 
 public:
 
+	/** Returns the hierarchy controller, or nullptr without a hierarchy. */
 	UFUNCTION(BlueprintCallable, Category = ControlRigAsset)
-	virtual URigHierarchyController* GetHierarchyController() { return GetHierarchy()->GetController(true); }
+	virtual URigHierarchyController* GetHierarchyController()
+	{
+		URigHierarchy* const Hierarchy = GetHierarchy();
+
+		return Hierarchy ? Hierarchy->GetController(true) : nullptr;
+	}
 
 	virtual FModularRigModel& GetModularRigModel() = 0;
 	const FModularRigModel& GetModularRigModel() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetModularRigModel(); }
@@ -490,12 +496,81 @@ public:
 	// IInterface_PreviewMeshProvider Overrides Begins
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Asset")
 	virtual void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true) override { return IControlRigEditorAssetInterface::SetPreviewMesh(PreviewMesh, bMarkAsDirty); }
-	virtual USkeletalMesh* GetPreviewMesh() const override { return IControlRigEditorAssetInterface::GetPreviewMesh(); };
+
+	/** Returns the preview mesh. */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Asset")
+	virtual USkeletalMesh* GetPreviewMesh() const override { return IControlRigEditorAssetInterface::GetPreviewMesh(); }
+
 	// IInterface_PreviewMeshProvider Overrides Ends
 	
 	// IRigHierarchyProvider Overrides Begins
+
+	/** Returns the hierarchy. */
+	UFUNCTION(BlueprintPure, Category = "Control Rig Asset")
 	UE_API virtual URigHierarchy* GetHierarchy() const override;
+
 	// IRigHierarchyProvider Overrides Ends
+
+	/** Returns the reference to the runtime asset. */
+	UFUNCTION(BlueprintCallable, Category = "VM")
+	virtual FControlRigAssetStrongReference GetControlRigAssetReference() const override { return FControlRigAssetStrongReference(GetRuntimeAsset()); }
+
+	/** Creates a control rig. */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Asset")
+	virtual UControlRig* CreateControlRig() override { return IControlRigEditorAssetInterface::CreateControlRig(); }
+
+	/** Returns the debugged control rig. */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Asset")
+	virtual UControlRig* GetDebuggedControlRig() override { return IControlRigEditorAssetInterface::GetDebuggedControlRig(); }
+
+	/** Returns true if this rig is a control rig module. */
+	UFUNCTION(BlueprintPure, Category = "Control Rig Asset")
+	virtual bool IsControlRigModule() const override { return IControlRigEditorAssetInterface::IsControlRigModule(); }
+
+#if WITH_EDITORONLY_DATA
+
+	/** Returns true if this rig can turn into a standalone rig. */
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "CanTurnIntoStandaloneRig", ScriptName = "CanTurnIntoStandaloneRig"), Category = "Control Rig Asset")
+	bool CanTurnIntoStandaloneRig_Blueprint() const { return IControlRigEditorAssetInterface::CanTurnIntoStandaloneRig(); }
+
+	/** Converts hierarchy elements to spawner nodes. */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Asset")
+	TArray<URigVMNode*> ConvertHierarchyElementsToSpawnerNodes(URigHierarchy* InHierarchy, TArray<FRigElementKey> InKeys, bool bRemoveElements = true) { return IControlRigEditorAssetInterface::ConvertHierarchyElementsToSpawnerNodes(InHierarchy, InKeys, bRemoveElements); }
+
+#endif // WITH_EDITORONLY_DATA
+
+	/** Returns the rig module icon. */
+	UFUNCTION(BlueprintPure, Category = "Control Rig Asset")
+	UTexture2D* GetRigModuleIcon() const { return IControlRigEditorAssetInterface::GetRigModuleIcon(); }
+
+	/** Finds the references to this module. */
+	UFUNCTION(BlueprintPure, Category = "Control Rig Asset")
+	TArray<FModuleReferenceData> FindReferencesToModule() const { return IControlRigEditorAssetInterface::FindReferencesToModule(); }
+
+	/** Updates the exposed module connectors. */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Asset")
+	virtual void UpdateExposedModuleConnectors() const override { return IControlRigEditorAssetInterface::UpdateExposedModuleConnectors(); }
+
+	/** Returns the currently open control rig editor assets. */
+	UFUNCTION(BlueprintCallable, Category = "VM")
+	static TArray<UControlRigEditorAsset*> GetCurrentlyOpenRigEditorAssets();
+
+	/** Returns the hierarchy controller. */
+	UFUNCTION(BlueprintCallable, Category = "Hierarchy")
+	virtual URigHierarchyController* GetHierarchyController() override { return IControlRigEditorAssetInterface::GetHierarchyController(); }
+
+	/** Returns the modular rig controller. */
+	UFUNCTION(BlueprintCallable, Category = "Modules")
+	virtual UModularRigController* GetModularRigController() override { return IControlRigEditorAssetInterface::GetModularRigController(); }
+
+	/** Recompiles the modular rig. */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Asset")
+	virtual void RecompileModularRig() override { return IControlRigEditorAssetInterface::RecompileModularRig(); }
+
+	/** Requests the control rig init. */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Asset")
+	void RequestControlRigInit() { RequestRigVMInit(); }
+
 protected:
 	
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
@@ -505,7 +580,6 @@ protected:
 	virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	
 	// IControlRigEditorAssetInterface Overrides Begins
-	virtual FControlRigAssetStrongReference GetControlRigAssetReference() const override { return FControlRigAssetStrongReference(GetRuntimeAsset()); }
 	virtual bool RequiresForceLoadMembersSuper(UObject* InObject) const override { return true; } 
 	virtual void SerializeSuper(FArchive& Ar) override { UObject::Serialize(Ar);  } 
 	virtual void SetHierarchy(TObjectPtr<URigHierarchy> InHierarchy) override; 

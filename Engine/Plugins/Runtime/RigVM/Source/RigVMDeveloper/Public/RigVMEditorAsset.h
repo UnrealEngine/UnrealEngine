@@ -887,6 +887,11 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	UE_API virtual void GetAllEdGraphs(TArray<UEdGraph*>& Graphs) const override;
 	UFUNCTION(BlueprintCallable, Category = "VM")
 	UE_API virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const override;
+
+	/** Returns the member variables. */
+	UFUNCTION(BlueprintCallable, Category = "Variables")
+	TArray<FRigVMGraphVariableDescription> GetMemberVariables() const { return GetAssetVariables(); }
+
 	virtual bool IsRegeneratingOnLoad() const override { return false; }
 	UE_API virtual FOnRigVMPreVariablesChanged& OnPreVariablesChanged() override;
 	UE_API virtual FOnRigVMPostVariablesChanged& OnPostVariablesChanged() override;
