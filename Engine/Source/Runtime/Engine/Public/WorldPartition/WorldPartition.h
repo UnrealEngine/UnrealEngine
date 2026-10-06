@@ -172,6 +172,12 @@ public:
 public:
 	ENGINE_API void SetEnableStreaming(bool bInEnableStreaming);
 
+	/** Returns whether the World Partition setup can change: an initialized World Partition of an editor world, outside Play In Editor. */
+	ENGINE_API bool CanChangeSetup(FText& OutReason) const;
+
+	/** Returns whether streaming can be enabled, which needs world settings that support it. */
+	ENGINE_API bool CanEnableStreaming(FText& OutReason) const;
+
 	ENGINE_API void OnEnableStreamingChanged();
 	ENGINE_API void OnEnableLoadingInEditorChanged();
 
@@ -219,6 +225,7 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	ENGINE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 	ENGINE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;

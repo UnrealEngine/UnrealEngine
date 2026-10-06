@@ -95,6 +95,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Streaming)
 	ENGINE_API bool IsAllStreamingCompleted();
 
+	/** Returns whether streaming is enabled for the world of this subsystem, or false when that world isn't partitioned. */
+	UFUNCTION(BlueprintCallable, Category = Streaming)
+	ENGINE_API bool IsStreamingEnabled() const;
+
+#if WITH_EDITOR
+	/**
+	 * Enables or disables streaming for the world of this subsystem, which must be an editor world, outside Play In Editor.
+	 * When disabled, every actor of the world is always loaded.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Streaming, meta = (DevelopmentOnly))
+	ENGINE_API void SetStreamingEnabled(bool bEnabled);
+#endif
+
 	/*
 	 * Returns true if world partition is done streaming levels, adding them to the world or removing them from the world. 
 	 * When provided, the test is reduced to streaming levels affected by the optional streaming source provider.

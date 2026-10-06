@@ -73,6 +73,9 @@ public:
 	/** Sends an RPC console command to the server (non shipping builds only). */
 	static ENGINE_API void ServerExecConsoleCommand(UWorld* InWorld, const FString& InConsoleCommandName, const TArray<FString>& InArgs);
 
+	/** Reports an error to the script calling the current function: Python raises it as a RuntimeError; without a script caller, it's logged. */
+	static ENGINE_API void ReportScriptError(const FText& Reason);
+
 #if WITH_EDITOR
 private:
 	static ENGINE_API bool IsActorDescClassCompatibleWith(const FWorldPartitionActorDesc* ActorDesc, const UClass* Class);

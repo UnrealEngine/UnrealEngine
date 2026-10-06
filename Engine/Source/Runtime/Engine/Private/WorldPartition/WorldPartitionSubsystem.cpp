@@ -37,6 +37,7 @@
 #include "Misc/HashBuilder.h"
 
 #if WITH_EDITOR
+#include "WorldPartition/WorldPartitionHelpers.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "Editor/IEditorViewportProvider.h"
 #include "LevelUtils.h"
@@ -50,6 +51,8 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionSubsystem)
+
+#define LOCTEXT_NAMESPACE "WorldPartitionSubsystem"
 
 
 DECLARE_CYCLE_STAT(TEXT("Update Streaming State"), STAT_WorldPartitionUpdateStreamingState, STATGROUP_WorldPartition);
@@ -849,6 +852,31 @@ TStatId UWorldPartitionSubsystem::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UWorldPartitionSubsystem, STATGROUP_Tickables);
 }
+
+bool UWorldPartitionSubsystem::IsStreamingEnabled() const
+{
+	const UWorldPartition* WorldPartition = GetWorld()->GetWorldPartition();
+	return WorldPartition && WorldPartition->IsStreamingEnabled();
+}
+
+#if WITH_EDITOR
+void UWorldPartitionSubsystem::SetStreamingEnabled(bool bEnabled)
+{
+	UWorldPartition* WorldPartition = GetWorld()->GetWorldPartition();
+	FText Reason;
+	if (!WorldPartition)
+	{
+		Reason = FText::Format(LOCTEXT("NotPartitioned", "World '{0}' is not partitioned."), FText::FromString(GetWorld()->GetName()));
+	}
+	else if (WorldPartition->CanChangeSetup(Reason) && (!bEnabled || WorldPartition->CanEnableStreaming(Reason)))
+	{
+		WorldPartition->SetEnableStreaming(bEnabled);
+		return;
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+}
+#endif
 
 bool UWorldPartitionSubsystem::IsAllStreamingCompleted()
 {
@@ -1874,3 +1902,5 @@ FVector FStreamingSourceVelocity::GetAverageVelocity(const FVector& NewPosition,
 
 	return AvgVelocity;
 }
+
+#undef LOCTEXT_NAMESPACE
