@@ -33,6 +33,7 @@ class CDigestGeneratorImpl
 {
     static constexpr int32_t NumNewLinesForSpacing = 2;
     static constexpr char LocalHostString[] = "/localhost";
+    static constexpr char ExportMetadataAttributePath[] = "(/Verse.org/Diagnostics:)export_metadata";
 public:
 
     CDigestGeneratorImpl(
@@ -1504,6 +1505,13 @@ private:
             return false;
         }
 
+        // Keep @export_metadata uses. Without this the class declaration digests but every
+        // @export_metadata{...} on an annotated definition is stripped.
+        if (GetQualifiedNameString(AttributeClass) == ExportMetadataAttributePath)
+        {
+            return false;
+        }
+
         const CDefinition* WorkingDefinition = &AttributeClass;
         while (WorkingDefinition)
         {
@@ -2684,10 +2692,10 @@ private:
         }
 
         bool Result = false;
+        const CUTF8String Path = GetQualifiedNameString(Definition);
 
         // localization
         {
-            const CUTF8String Path = GetQualifiedNameString(Definition);
             Result |= Path == "(/Verse.org/Verse:)MakeMessageInternal";
             Result |= Path == "(/Verse.org/Verse:)MakeMessageLiteral";
             Result |= Path == "(/Verse.org/Verse:)MakeLocalizableValue";
@@ -2701,9 +2709,15 @@ private:
 
         // <predicts>
         {
-            const CUTF8String Path = GetQualifiedNameString(Definition);
             Result |= Path == "(/Verse.org/Predicts:)PredictsServerRegisterObject";
             Result |= Path == "(/Verse.org/Predicts:)PredictsIsRunningOnServer";
+        }
+
+        // @export_metadata
+        {
+            // Tooling reads this attribute off annotated definitions in packages that are compiled from their
+            // public-only digest, so the class and its uses must survive the epic_internal cull.
+            Result |= Path == ExportMetadataAttributePath;
         }
 
         return Result;
