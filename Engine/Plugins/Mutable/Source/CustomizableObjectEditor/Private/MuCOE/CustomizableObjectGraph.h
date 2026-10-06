@@ -8,30 +8,76 @@
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
+class UEdGraphNode;
 class UEdGraphPin;
 class UObject;
 
 namespace UE::Mutable::Private
 {
-	/** Marks the current thread as running Customizable Object graph backwards compatible fixups. See MakeFixupPinIdDeterministic. */
-	class FDeterministicFixupPinIdScope
+	/**
+	 * Marks the current thread as running Customizable Object graph backwards compatible fixups.
+	 * PostBackwardsCompatibleFixup runs on every load (some nodes reconstruct there unconditionally), and version fixups run on
+	 * every load of an asset saved with an older version, so random pin ids and node guids make every save or cook of an
+	 * unchanged asset differ. Inside the scope, UCustomizableObjectNode::CustomCreatePin, CreateNewNodeGuid and MakeNewNodeName
+	 * derive them from the graph content instead.
+	 */
+	class FDeterministicFixupIdScope
 	{
 	public:
-		FDeterministicFixupPinIdScope();
-		~FDeterministicFixupPinIdScope();
+		FDeterministicFixupIdScope();
+		~FDeterministicFixupIdScope();
 
-		FDeterministicFixupPinIdScope(const FDeterministicFixupPinIdScope&) = delete;
-		FDeterministicFixupPinIdScope& operator=(const FDeterministicFixupPinIdScope&) = delete;
+		FDeterministicFixupIdScope(const FDeterministicFixupIdScope&) = delete;
+		FDeterministicFixupIdScope& operator=(const FDeterministicFixupIdScope&) = delete;
+
+	private:
+		const UEdGraphNode* PreviousSourceNode;
+		int32 PreviousPhase;
+		int32 PreviousNumNodesCreated;
 	};
 
+	/** Marks SourceNode as the node whose fixup is running. Nodes created inside get guids derived from it, the phase and their creation order. */
+	class FDeterministicFixupSourceScope
+	{
+	public:
+		/** Phase is the custom version of the fixup, or PostFixupPhase for PostBackwardsCompatibleFixup. */
+		FDeterministicFixupSourceScope(const UEdGraphNode& SourceNode, int32 Phase);
+		~FDeterministicFixupSourceScope();
+
+		FDeterministicFixupSourceScope(const FDeterministicFixupSourceScope&) = delete;
+		FDeterministicFixupSourceScope& operator=(const FDeterministicFixupSourceScope&) = delete;
+
+		static constexpr int32 PostFixupPhase = -1;
+
+	private:
+		const UEdGraphNode* PreviousSourceNode;
+		int32 PreviousPhase;
+		int32 PreviousNumNodesCreated;
+	};
+
+	/** Return true while a FDeterministicFixupIdScope is active on this thread. */
+	bool IsRunningDeterministicFixup();
+
 	/**
-	 * When a FDeterministicFixupPinIdScope is active on this thread, replaces the random id of NewPin with one derived from its
+	 * When a FDeterministicFixupIdScope is active on this thread, replaces the random id of NewPin with one derived from its
 	 * owning node, its name and direction, and the ids of the node's other pins.
-	 * PostBackwardsCompatibleFixup runs on every load (some nodes reconstruct there unconditionally), and version fixups run on
-	 * every load of an asset saved with an older version, so random ids make every save or cook of an unchanged asset differ.
-	 * Call it right after creating the pin, before anything stores the pin id (pin data, FEdGraphPinReference).
+	 * Called by UCustomizableObjectNode::CustomCreatePin, before anything stores the pin id (pin data, FEdGraphPinReference).
 	 */
 	void MakeFixupPinIdDeterministic(UEdGraphPin& NewPin);
+
+	/**
+	 * Replacement for UEdGraphNode::CreateNewGuid at node creation sites. Inside a FDeterministicFixupIdScope the guid is derived
+	 * from the node outer path, the active FDeterministicFixupSourceScope, the number of nodes it already created and the node class,
+	 * and never matches the guid of another node in the graph. Outside, it calls CreateNewGuid.
+	 */
+	void CreateNewNodeGuid(UEdGraphNode& Node);
+
+	/**
+	 * Name for a node created from a template. Inside a FDeterministicFixupIdScope it returns a name unique in Graph whose number
+	 * only depends on the graph content. Templates created in the transient package get a number that depends on how many
+	 * templates the process created before, and DuplicateObject keeps it. Outside, it returns NAME_None.
+	 */
+	FName MakeNewNodeName(UObject& Graph, const UEdGraphNode& NodeTemplate);
 }
 
 UCLASS(MinimalAPI)

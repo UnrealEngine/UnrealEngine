@@ -237,7 +237,7 @@ void UCustomizableObjectNodeMeshMorph::BackwardsCompatibleFixup(int32 Customizab
 		UCustomizableObjectNodeMeshReshape* NewReshape = NewObject<UCustomizableObjectNodeMeshReshape>(OwningGraph);
 		NewReshape->SetFlags(RF_Transactional);
 		OwningGraph->AddNode(NewReshape, /*bUserAction=*/false, /*bSelectNewNode=*/false);
-		NewReshape->CreateNewGuid();
+		UE::Mutable::Private::CreateNewNodeGuid(*NewReshape);
 		NewReshape->PostPlacedNewNode();
 		NewReshape->BeginConstruct();
 		NewReshape->PostBackwardsCompatibleFixup();

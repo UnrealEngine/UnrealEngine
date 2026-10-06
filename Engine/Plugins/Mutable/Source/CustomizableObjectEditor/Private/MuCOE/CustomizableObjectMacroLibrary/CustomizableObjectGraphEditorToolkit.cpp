@@ -93,7 +93,7 @@ void FCustomizableObjectGraphEditorToolkit::PasteNodesHere(const FVector2D& Loca
 		Node->SnapToGrid(SNodePanel::GetSnapGridSize());
 
 		// Give new node a different Guid from the old one
-		Node->CreateNewGuid();
+		UE::Mutable::Private::CreateNewNodeGuid(*Node);
 	}
 
 	for (UEdGraphNode* PastedNode : PastedNodes)

@@ -5,7 +5,6 @@
 #include "CONodeMaterialConstant.h"
 #include "ScopedTransaction.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/CustomizableObjectSchemaActions.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
@@ -135,12 +134,9 @@ void UCONodeComponentSkeletalMesh::BackwardsCompatibleFixup(int32 CustomizableOb
 		PinParams.Index = SkeletalMeshPinIndex + 1;
 		
 		const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_AnimClass);
+		const FText NewPinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinFriendlyName(UEdGraphSchema_CustomizableObject::PC_AnimClass);
 		
-		UEdGraphPin* NewAnimClassPin = CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, NewPinName, PinParams);
-		UE::Mutable::Private::MakeFixupPinIdDeterministic(*NewAnimClassPin);
-		NewAnimClassPin->PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinFriendlyName(UEdGraphSchema_CustomizableObject::PC_AnimClass);
-
-		AnimClassPin = NewAnimClassPin;
+		AnimClassPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, NewPinName, NewPinFriendlyName, PinParams);
 	}
 
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AnimClassPinCategory)

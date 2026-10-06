@@ -51,7 +51,13 @@ UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direc
 
 UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, UCustomizableObjectNodePinData* PinData)
 {
-	UEdGraphPin* Pin = CreatePin(Direction, Category, Name);
+	return CustomCreatePin(Direction, Category, Name, FriendlyName, FCreatePinParams(), PinData);
+}
+
+
+UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, const FCreatePinParams& PinParams, UCustomizableObjectNodePinData* PinData)
+{
+	UEdGraphPin* Pin = CreatePin(Direction, Category, Name, PinParams);
 	UE::Mutable::Private::MakeFixupPinIdDeterministic(*Pin);
 
 	Pin->PinFriendlyName = FriendlyName;

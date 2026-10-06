@@ -247,13 +247,13 @@ UEdGraphNode* FCustomizableObjectSchemaAction_NewNode::CreateNode(class UEdGraph
 	// UE Code from FSchemaAction_NewNode::CreateNode(...). Overlap calculations performed before AutowireNewNode(...).
 	
 	// Duplicate template node to create new node
-	UEdGraphNode* ResultNode = DuplicateObject<UEdGraphNode>(InNodeTemplate, ParentGraph);
+	UEdGraphNode* ResultNode = DuplicateObject<UEdGraphNode>(InNodeTemplate, ParentGraph, UE::Mutable::Private::MakeNewNodeName(*ParentGraph, *InNodeTemplate));
 
 	ResultNode->SetFlags(RF_Transactional);
 
 	ParentGraph->AddNode(ResultNode, true);
 
-	ResultNode->CreateNewGuid();
+	UE::Mutable::Private::CreateNewNodeGuid(*ResultNode);
 	ResultNode->PostPlacedNewNode();
 	if (UCustomizableObjectNode* TypedResultNode = Cast<UCustomizableObjectNode>(ResultNode))
 	{
@@ -1596,7 +1596,7 @@ void UEdGraphSchema_CustomizableObject::DroppedAssetsOnGraph(const TArray<FAsset
 		if (GraphNode)
 		{
 			// A new node has been instanced, add it to the graph
-			GraphNode->CreateNewGuid();
+			UE::Mutable::Private::CreateNewNodeGuid(*GraphNode);
 			GraphNode->PostPlacedNewNode();
 			GraphNode->AllocateDefaultPins();
 			GraphNode->NodePosX = GraphPosition.X + CurrentOffset;

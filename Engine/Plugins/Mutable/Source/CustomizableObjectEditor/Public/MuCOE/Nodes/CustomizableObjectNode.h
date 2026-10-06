@@ -259,7 +259,13 @@ public:
 	
 	// Wrapper of the pin creation method, to cope with multiple Unreal Engine versions
 	UE_API UEdGraphPin* CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, UCustomizableObjectNodePinData* PinData = nullptr);
-	
+
+	/**
+	 * Wrapper of the pin creation method. All Mutable pins must be created through CustomCreatePin.
+	 * During backwards compatible fixups the pin id is derived from the node instead of being random, so loading an unchanged asset always gives the same ids.
+	 */
+	UE_API UEdGraphPin* CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, const FCreatePinParams& PinParams, UCustomizableObjectNodePinData* PinData = nullptr);
+
 	virtual void AddAttachedErrorData(const FAttachedErrorDataView& ) {};
 	virtual void ResetAttachedErrorData() {};
 
