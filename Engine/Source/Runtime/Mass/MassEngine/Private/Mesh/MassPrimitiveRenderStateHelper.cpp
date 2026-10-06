@@ -595,9 +595,9 @@ void FMassPrimitiveRenderStateHelper::RequestRecreateRenderStateWhenPSOPrecacheF
 			// AsWeak() pins the FMassRenderStateHelper object only; see its class comment for the entity-liveness caveat.
 			// This runs on the game thread because OnPrecacheFinished ends in MarkRenderStateDirty, which is game-thread-only.
 			FFunctionGraphTask::CreateAndDispatchWhenReady(
-				[WeakThis = AsWeak(), JobSetThatCompletes = LatestPSOPrecacheJobSet]()
+				[WeakThis = StaticCastWeakPtr<FMassPrimitiveRenderStateHelper>(AsWeak()), JobSetThatCompletes = LatestPSOPrecacheJobSet]()
 				{
-					if (const TSharedPtr<FMassRenderStateHelper> Helper = WeakThis.Pin())
+					if (const TSharedPtr<FMassPrimitiveRenderStateHelper> Helper = WeakThis.Pin())
 					{
 						Helper->OnPrecacheFinished(JobSetThatCompletes);
 					}
