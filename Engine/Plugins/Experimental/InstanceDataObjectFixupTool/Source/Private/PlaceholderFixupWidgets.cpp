@@ -54,6 +54,7 @@
 #include "TedsTableViewerUtils.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectHash.h"
 #include "VerseVM/VVMNames.h"
 #include "Widgets/SBoxPanel.h"
@@ -752,6 +753,13 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		const FTypedElementClassTypeInfoColumn* ClassTypeInfo = DataStorage.GetColumn<FTypedElementClassTypeInfoColumn>(ClassTypeRow);
 		const UClass* PlaceholderClass = ClassTypeInfo ? ClassTypeInfo->TypeInfo.Get() : nullptr;
 		UStruct* BaseType = IsValid(PlaceholderClass) ? PlaceholderClass->GetSuperStruct() : nullptr;
+
+		// Use the first non-placeholder class in the super chain as the BaseType for the picker
+		while (IsValid(BaseType) && UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(BaseType))
+		{
+			BaseType = BaseType->GetSuperStruct();
+		}
+
 		if (!IsValid(BaseType))
 		{
 			return SNullWidget::NullWidget;
