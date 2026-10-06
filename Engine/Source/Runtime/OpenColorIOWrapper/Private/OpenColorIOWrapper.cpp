@@ -222,6 +222,31 @@ FString FOpenColorIOWrapperConfig::GetColorSpaceName(int32 Index) const
 	return {};
 }
 
+int32 FOpenColorIOWrapperConfig::GetNumColorSpacesAll() const
+{
+	if (IsValid())
+	{
+		return Pimpl->Config->getNumColorSpaces(OCIO_NAMESPACE::SEARCH_REFERENCE_SPACE_ALL, OCIO_NAMESPACE::COLORSPACE_ALL);
+	}
+
+	return 0;
+}
+
+FString FOpenColorIOWrapperConfig::GetColorSpaceNameAll(int32 Index) const
+{
+	if (IsValid())
+	{
+		const char* ColorSpaceName = Pimpl->Config->getColorSpaceNameByIndex(
+			OCIO_NAMESPACE::SEARCH_REFERENCE_SPACE_ALL,
+			OCIO_NAMESPACE::COLORSPACE_ALL,
+			Index);
+
+		return StringCast<TCHAR>(ColorSpaceName).Get();
+	}
+
+	return {};
+}
+
 int32 FOpenColorIOWrapperConfig::GetColorSpaceIndex(const TCHAR* InColorSpaceName)
 {
 	if (IsValid())
@@ -230,6 +255,12 @@ int32 FOpenColorIOWrapperConfig::GetColorSpaceIndex(const TCHAR* InColorSpaceNam
 	}
 
 	return false;
+}
+
+bool FOpenColorIOWrapperConfig::HasColorSpace(const TCHAR* InColorSpaceName) const
+{
+	return IsValid() && InColorSpaceName && *InColorSpaceName
+		&& Pimpl->Config->getColorSpace(StringCast<ANSICHAR>(InColorSpaceName).Get()) != nullptr;
 }
 
 FString FOpenColorIOWrapperConfig::GetColorSpaceFamilyName(const TCHAR* InColorSpaceName) const
@@ -284,6 +315,28 @@ FString FOpenColorIOWrapperConfig::GetDisplayName(int32 Index) const
 	return {};
 }
 
+int32 FOpenColorIOWrapperConfig::GetNumDisplaysAll() const
+{
+	if (IsValid())
+	{
+		return Pimpl->Config->getNumDisplaysAll();
+	}
+
+	return 0;
+}
+
+FString FOpenColorIOWrapperConfig::GetDisplayNameAll(int32 Index) const
+{
+	if (IsValid())
+	{
+		const char* DisplayName = Pimpl->Config->getDisplayAll(Index);
+
+		return StringCast<TCHAR>(DisplayName).Get();
+	}
+
+	return {};
+}
+
 int32 FOpenColorIOWrapperConfig::GetNumViews(const TCHAR* InDisplayName) const
 {
 	if (IsValid())
@@ -299,6 +352,36 @@ FString FOpenColorIOWrapperConfig::GetViewName(const TCHAR* InDisplayName, int32
 	if (IsValid())
 	{
 		const char* ViewName = Pimpl->Config->getView(StringCast<ANSICHAR>(InDisplayName).Get(), Index);
+
+		return StringCast<TCHAR>(ViewName).Get();
+	}
+
+	return {};
+}
+
+int32 FOpenColorIOWrapperConfig::GetNumViewsAll(const TCHAR* InDisplayName) const
+{
+	if (IsValid() && InDisplayName && *InDisplayName)
+	{
+		const auto DisplayName = StringCast<ANSICHAR>(InDisplayName);
+		return Pimpl->Config->getNumViews(OCIO_NAMESPACE::VIEW_DISPLAY_DEFINED, DisplayName.Get())
+			+ Pimpl->Config->getNumViews(OCIO_NAMESPACE::VIEW_SHARED, DisplayName.Get());
+	}
+
+	return 0;
+}
+
+FString FOpenColorIOWrapperConfig::GetViewNameAll(const TCHAR* InDisplayName, int32 Index) const
+{
+	if (IsValid() && InDisplayName && *InDisplayName && Index >= 0)
+	{
+		const auto DisplayName = StringCast<ANSICHAR>(InDisplayName);
+		const int32 DisplayDefinedViewCount = Pimpl->Config->getNumViews(OCIO_NAMESPACE::VIEW_DISPLAY_DEFINED, DisplayName.Get());
+		const OCIO_NAMESPACE::ViewType ViewType = Index < DisplayDefinedViewCount
+			? OCIO_NAMESPACE::VIEW_DISPLAY_DEFINED
+			: OCIO_NAMESPACE::VIEW_SHARED;
+		const int32 ViewIndex = Index < DisplayDefinedViewCount ? Index : Index - DisplayDefinedViewCount;
+		const char* ViewName = Pimpl->Config->getView(ViewType, DisplayName.Get(), ViewIndex);
 
 		return StringCast<TCHAR>(ViewName).Get();
 	}

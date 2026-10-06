@@ -80,9 +80,18 @@ public:
 	
 	/** Get a color space name at an index. */
 	OPENCOLORIOWRAPPER_API FString GetColorSpaceName(int32 Index) const;
+
+	/** Get the number of color spaces in the configuration, including inactive color spaces. */
+	OPENCOLORIOWRAPPER_API int32 GetNumColorSpacesAll() const;
+
+	/** Get a color space name at an index, including inactive color spaces. */
+	OPENCOLORIOWRAPPER_API FString GetColorSpaceNameAll(int32 Index) const;
 	
 	/** Get the index of a color space, -1 if none. */
 	OPENCOLORIOWRAPPER_API int32 GetColorSpaceIndex(const TCHAR* InColorSpaceName);
+
+	/** Check for a color space, including inactive spaces. Accepts a canonical name, alias or role. */
+	OPENCOLORIOWRAPPER_API bool HasColorSpace(const TCHAR* InColorSpaceName) const;
 	
 	/** Get the family name for a color space. */
 	OPENCOLORIOWRAPPER_API FString GetColorSpaceFamilyName(const TCHAR* InColorSpaceName) const;
@@ -95,12 +104,24 @@ public:
 	
 	/** Get a display name at an index. */
 	OPENCOLORIOWRAPPER_API FString GetDisplayName(int32 Index) const;
+
+	/** Get the number of displays in the configuration, ignoring the active displays list. */
+	OPENCOLORIOWRAPPER_API int32 GetNumDisplaysAll() const;
+
+	/** Get a display name at an index, ignoring the active displays list. */
+	OPENCOLORIOWRAPPER_API FString GetDisplayNameAll(int32 Index) const;
 	
 	/** Get the number of views for a display. */
 	OPENCOLORIOWRAPPER_API int32 GetNumViews(const TCHAR* InDisplayName) const;
 	
 	/** Get a view name for its display and index. */
 	OPENCOLORIOWRAPPER_API FString GetViewName(const TCHAR* InDisplayName, int32 Index) const;
+
+	/** Get the number of display-defined and shared views for a display, ignoring the active views list. Returns 0 for a null, empty or unknown display. */
+	OPENCOLORIOWRAPPER_API int32 GetNumViewsAll(const TCHAR* InDisplayName) const;
+
+	/** Get a display-defined or shared view name for its display and index, ignoring the active views list. Returns an empty string for an invalid display or index. */
+	OPENCOLORIOWRAPPER_API FString GetViewNameAll(const TCHAR* InDisplayName, int32 Index) const;
 
 	/** Get a display-view transform name. */
 	OPENCOLORIOWRAPPER_API FString GetDisplayViewTransformName(const TCHAR* InDisplayName, const TCHAR* InViewName) const;
