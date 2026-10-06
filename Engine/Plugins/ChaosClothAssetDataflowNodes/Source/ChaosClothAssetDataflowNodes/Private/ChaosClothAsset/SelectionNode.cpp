@@ -753,7 +753,7 @@ FChaosClothAssetSelectionNode_v2::ESnapshotLoadOutcome FChaosClothAssetSelection
 
 	// Direct load when the current collection's topology still matches the snapshot's.
 	bool bTopologyMatches = (SnapshotPositions.Num() == CurrentPositions.Num() && SnapshotTriangles.Num() == CurrentTriangles.Num());
-	if (bTopologyMatches)
+	if (bTopologyMatches && bDetectVertexPositionChange)
 	{
 		for (int32 VtxIndex = 0; VtxIndex < SnapshotPositions.Num(); ++VtxIndex)
 		{

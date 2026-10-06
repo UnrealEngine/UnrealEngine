@@ -599,7 +599,7 @@ void FChaosClothAssetWeightMapNode::GetWeightsFromSnapshot(UE::Chaos::ClothAsset
 	{
 		const TManagedArray<FVector3f>* VtxPositions = Snapshot.Data.FindAttribute<FVector3f>(ChaosClothAssetWeightMapNode::Private::VertexPositionsAttributeName, ChaosClothAssetWeightMapNode::Private::VertexGroupName);
 		bool bSameVertices = (VtxPositions && VtxPositions->Num() == ClothVertices.Num());
-		if (bSameVertices)
+		if (bSameVertices && bDetectVertexPositionChange)
 		{
 			// more expensive check
 			for (int32 VtxIndex = 0; VtxIndex < ClothVertices.Num(); ++VtxIndex)

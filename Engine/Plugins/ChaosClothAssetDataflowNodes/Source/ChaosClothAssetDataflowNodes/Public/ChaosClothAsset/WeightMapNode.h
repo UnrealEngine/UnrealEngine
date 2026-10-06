@@ -75,8 +75,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Weight Map", Meta = (ButtonImage = "Icons.Refresh"))
 	FDataflowFunctionProperty Import;
 
+	/** Detect if the vertex positions have changed from the last snapshot and if so trigger an automatic transfer */
+	UPROPERTY(EditAnywhere, Category = "Weight Map Transfer")
+	bool bDetectVertexPositionChange = true;
+
 	/** Transfer the weight map from the connected Transfer Collection containing a weight map with Input Name (or Output Name if Input Name is empty). */
-	UPROPERTY(EditAnywhere, Category = "Weight Map", Meta = (ButtonImage = "Icons.Convert"))
+	UPROPERTY(EditAnywhere, Category = "Weight Map Transfer", Meta = (ButtonImage = "Icons.Convert"))
 	FDataflowFunctionProperty Transfer;
 
 	FChaosClothAssetWeightMapNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());

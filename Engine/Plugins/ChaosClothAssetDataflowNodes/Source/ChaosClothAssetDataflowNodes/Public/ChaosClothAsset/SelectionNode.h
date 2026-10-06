@@ -135,6 +135,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Selection Transfer", Meta = (ClampMin = "0", ClampMax = "1"))
 	float TransferSelectionThreshold = 0.95f;
 
+	/** Detect if the vertex positions have changed from the last snapshot and if so trigger an automatic transfer */
+	UPROPERTY(EditAnywhere, Category = "Selection Transfer")
+	bool bDetectVertexPositionChange = true;
+
 	/** Transfer the selection from the connected Transfer Collection containing a selection with Input Name (or Output Name if Input Name is empty). */
 	UPROPERTY(EditAnywhere, Category = "Selection Transfer", Meta = (ButtonImage = "Icons.Convert"))
 	FDataflowFunctionProperty Transfer;
