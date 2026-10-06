@@ -379,11 +379,13 @@ public:
 	 *
 	 * Raises a script error if no initialized, readable Game/PIE framebuffer is available.
 	 *
-	 * @param World  A world from ListWorlds (must be a PIE or Game world).
+	 * @param World          A world from ListWorlds (must be a PIE or Game world).
+	 * @param MaxResolution  Longest edge of the returned image, in pixels. Larger viewports are scaled down to fit, keeping their aspect ratio.
+	 *                       Must be greater than zero, and is capped by the toolset's configured maximum resolution (reported in Warnings).
 	 * @return Image, dimensions and readback metadata. Empty Image.Data on failure.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "SceneCaptureToolset")
-	static SCENECAPTURETOOLSET_API FSceneCaptureResult CaptureGameViewport(UWorld* World);
+	static SCENECAPTURETOOLSET_API FSceneCaptureResult CaptureGameViewport(UWorld* World, int32 MaxResolution = 1024);
 
 	/**
 	 * Lists canonical mode names, including currently unavailable modes. Aliases are not listed separately.
@@ -454,9 +456,10 @@ private:
 		FSceneCaptureMetadata& OutMetadata,
 		TArray<FString>& OutWarnings);
 
-	/** Returns framebuffer pixels and viewport dimensions, or empty pixels after a script error. */
+	/** Returns framebuffer pixels scaled down to fit MaxResolution, and their size, or empty pixels after a script error. */
 	static TArray<FColor> CaptureGameViewportPixels(
 		UWorld* World,
+		int32 MaxResolution,
 		FIntPoint& OutSize,
 		TArray<FString>& OutWarnings);
 };

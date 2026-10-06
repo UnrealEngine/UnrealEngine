@@ -242,13 +242,25 @@ void FCookedSceneCaptureToolsetSpec::Define()
 			return;
 		}
 		const FSceneCaptureResult Result = USceneCaptureToolset::CaptureGameViewport(World);
-		TestTrue(TEXT("ViewportNonEmpty"), Result.Width > 0 && Result.Height > 0);
+		if (!TestTrue(TEXT("ViewportNonEmpty"), Result.Width > 0 && Result.Height > 0))
+		{
+			return;
+		}
 		TestEqual(TEXT("ViewportPngSize"), GetCookedCapturePngSize(Result), FIntPoint(Result.Width, Result.Height));
 		TestEqual(TEXT("ViewportProvenance"), Result.Metadata.Path, ESceneCapturePath::GameViewport);
 		TestEqual(TEXT("ViewportWorld"), Result.Metadata.World.World.Get(), World);
 		TestFalse(TEXT("NoInventedCamera"), Result.Metadata.Camera.IsSet());
 		TestFalse(TEXT("NoInventedResolutionFraction"), Result.Metadata.ScreenPercentage.IsSet());
 		TestTrue(TEXT("NoInventedMode"), Result.Metadata.Mode.IsEmpty());
+
+		const int32 MaxResolution = 256;
+		const FSceneCaptureResult Scaled = USceneCaptureToolset::CaptureGameViewport(World, MaxResolution);
+		TestTrue(TEXT("ScaledViewportFitsMaxResolution"), Scaled.Width > 0 && Scaled.Height > 0 && FMath::Max(Scaled.Width, Scaled.Height) <= MaxResolution);
+		TestEqual(TEXT("ScaledViewportPngSize"), GetCookedCapturePngSize(Scaled), FIntPoint(Scaled.Width, Scaled.Height));
+		// Each side is rounded to a whole pixel, so allow one pixel of difference from the exact scale.
+		const double Scale = static_cast<double>(FMath::Max(Scaled.Width, Scaled.Height)) / FMath::Max(Result.Width, Result.Height);
+		TestTrue(TEXT("ScaledViewportKeepsAspectRatio"),
+			FMath::Abs(Scaled.Width - Result.Width * Scale) <= 1.0 && FMath::Abs(Scaled.Height - Result.Height * Scale) <= 1.0);
 	});
 
 	It(TEXT("KeepsAliasesAndResolutionWarnings"), [this]()

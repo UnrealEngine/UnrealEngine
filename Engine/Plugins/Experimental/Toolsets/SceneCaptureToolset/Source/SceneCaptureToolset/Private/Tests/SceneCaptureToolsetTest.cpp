@@ -1552,10 +1552,11 @@ void FSceneCaptureToolsetSpec::Define()
 			return;
 		}
 
+		// Some Game worlds have no game viewport (for example a UEFN edit session's world), so require one.
 		UWorld* GameWorld = nullptr;
 		for (const FSceneCaptureWorldInfo& W : USceneCaptureToolset::ListWorlds())
 		{
-			if (W.WorldType == EWorldType::PIE || W.WorldType == EWorldType::Game)
+			if ((W.WorldType == EWorldType::PIE || W.WorldType == EWorldType::Game) && W.World && W.World->GetGameViewport())
 			{
 				GameWorld = W.World;
 				break;
@@ -1563,12 +1564,77 @@ void FSceneCaptureToolsetSpec::Define()
 		}
 		if (!GameWorld)
 		{
-			AddInfo(TEXT("Skipped: no PIE/Game world available (start a PIE session to exercise this path)."));
+			AddInfo(TEXT("Skipped: no PIE/Game world with a game viewport (start a PIE session to exercise this path)."));
 			return;
 		}
 
+		// Pin the configured maximum above every request below, so only the requested MaxResolution limits the size.
+		FScopedCVar<int32> ConfiguredMaxResolutionCVar(TEXT("r.SceneCaptureToolset.MaxResolution"), 4096);
 		FSceneCaptureResult Result = USceneCaptureToolset::CaptureGameViewport(GameWorld);
-		TestFalse("Image data non-empty", Result.Image.Data.IsEmpty());
+		if (!TestFalse("Image data non-empty", Result.Image.Data.IsEmpty()))
+		{
+			return;
+		}
+		TestTrue("Default longest edge is at most 1024", FMath::Max(Result.Width, Result.Height) <= 1024);
+		TestEqual("Decoded size matches reported size", DecodePngDimensions(Result.Image.Data), FIntPoint(Result.Width, Result.Height));
+
+		// A smaller MaxResolution scales the viewport down further, keeping its aspect ratio.
+		const int32 MaxResolution = 64;
+		const FSceneCaptureResult Scaled = USceneCaptureToolset::CaptureGameViewport(GameWorld, MaxResolution);
+		if (!TestFalse("Scaled image data non-empty", Scaled.Image.Data.IsEmpty()))
+		{
+			return;
+		}
+		const int32 LongestEdge = FMath::Max(Result.Width, Result.Height);
+		const int32 ScaledLongestEdge = FMath::Max(Scaled.Width, Scaled.Height);
+		TestEqual("Longest edge is MaxResolution", ScaledLongestEdge, FMath::Min(MaxResolution, LongestEdge));
+		// Each side is rounded to a whole pixel, so allow one pixel of difference from the exact scale.
+		const double Scale = static_cast<double>(ScaledLongestEdge) / LongestEdge;
+		TestTrue("Aspect ratio kept", FMath::Abs(Scaled.Width - Result.Width * Scale) <= 1.0 && FMath::Abs(Scaled.Height - Result.Height * Scale) <= 1.0);
+		TestEqual("Decoded scaled size matches reported size", DecodePngDimensions(Scaled.Image.Data), FIntPoint(Scaled.Width, Scaled.Height));
+		const auto HasClampWarning = [](const FSceneCaptureResult& Capture)
+		{
+			return Capture.Warnings.ContainsByPredicate([](const FString& Warning)
+			{
+				return Warning.Contains(TEXT("MaxResolution clamped"));
+			});
+		};
+		TestFalse("Requested scale-down is not a warning", HasClampWarning(Scaled));
+
+		// A configured maximum below the requested MaxResolution wins, and is reported.
+		const int32 ConfiguredMaxResolution = MaxResolution / 2;
+		FScopedCVar<int32> LoweredMaxResolutionCVar(TEXT("r.SceneCaptureToolset.MaxResolution"), ConfiguredMaxResolution, TEXT("LoweredMaxResolution"));
+		const FSceneCaptureResult Capped = USceneCaptureToolset::CaptureGameViewport(GameWorld, MaxResolution);
+		if (!TestFalse("Capped image data non-empty", Capped.Image.Data.IsEmpty()))
+		{
+			return;
+		}
+		TestEqual("Longest edge is the configured maximum", FMath::Max(Capped.Width, Capped.Height), FMath::Min(ConfiguredMaxResolution, LongestEdge));
+		TestEqual("Configured cap is a warning", HasClampWarning(Capped), LongestEdge > ConfiguredMaxResolution);
+	});
+
+	It(TEXT("CaptureGameViewportErrorsOnNonPositiveMaxResolution"), [this]()
+	{
+		// The editor world passes the world check, so MaxResolution is validated before any viewport is needed.
+		UWorld* World = FindEditorWorld();
+		if (!World)
+		{
+			AddInfo(TEXT("Skipped: no Editor world available."));
+			return;
+		}
+
+		for (const int32 MaxResolution : { 0, -1 })
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			FSceneCaptureResult Result;
+			Handler.CaptureErrorsIn([&Result, World, MaxResolution]()
+			{
+				Result = USceneCaptureToolset::CaptureGameViewport(World, MaxResolution);
+			});
+			TestTrue(FString::Printf(TEXT("MaxResolution %d is rejected"), MaxResolution),
+				Handler.GetException().Contains(TEXT("MaxResolution must be greater than zero")));
+			TestTrue(FString::Printf(TEXT("MaxResolution %d returns no image"), MaxResolution), Result.Image.Data.IsEmpty());
+		}
 	});
 
 	It(TEXT("CaptureGameViewportErrorsWhenNoViewport"), [this]()

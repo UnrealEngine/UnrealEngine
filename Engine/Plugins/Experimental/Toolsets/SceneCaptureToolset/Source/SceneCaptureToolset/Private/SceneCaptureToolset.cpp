@@ -27,6 +27,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProperties.h"
+#include "ImageCore.h"
 #include "LegacyScreenPercentageDriver.h"
 #include "Logging/LogMacros.h"
 #include "Materials/Material.h"
@@ -1457,12 +1458,18 @@ TArray<FColor> USceneCaptureToolset::CaptureModePixels(
 
 TArray<FColor> USceneCaptureToolset::CaptureGameViewportPixels(
 	UWorld* World,
+	int32 MaxResolution,
 	FIntPoint& OutSize,
 	TArray<FString>& OutWarnings)
 {
 	if (!World || !IsUsableWorld(World))
 	{
 		RaiseCaptureError(TEXT("CaptureGameViewport: the given world is not a live Editor, PIE, or Game world. Use a world from ListWorlds."));
+		return {};
+	}
+	if (MaxResolution <= 0)
+	{
+		RaiseCaptureError(TEXT("CaptureGameViewport: MaxResolution must be greater than zero."));
 		return {};
 	}
 
@@ -1558,6 +1565,29 @@ TArray<FColor> USceneCaptureToolset::CaptureGameViewportPixels(
 		Pixel.A = 255;
 	}
 
+	// Scale down as needed
+	const int32 MaxRes = FMath::Min(MaxResolution, GetMaxResolution());
+	const int32 LongestEdge = FMath::Max(ViewportSize.X, ViewportSize.Y);
+	if (LongestEdge > MaxRes)
+	{
+		const double Scale = static_cast<double>(MaxRes) / LongestEdge;
+		const FIntPoint ScaledSize(
+			FMath::Max(1, FMath::RoundToInt32(ViewportSize.X * Scale)),
+			FMath::Max(1, FMath::RoundToInt32(ViewportSize.Y * Scale)));
+		TArray<FColor> ScaledPixels;
+		ScaledPixels.SetNumUninitialized(ScaledSize.X * ScaledSize.Y);
+		FImageCore::ResizeImage(
+			FImageView(Pixels.GetData(), ViewportSize.X, ViewportSize.Y),
+			FImageView(ScaledPixels.GetData(), ScaledSize.X, ScaledSize.Y));
+		// Scaling to the caller's own MaxResolution is what they asked for; only report the configured cap overriding it.
+		if (MaxResolution > MaxRes)
+		{
+			OutWarnings.Add(FString::Printf(TEXT("MaxResolution clamped from %d to %d."), MaxResolution, MaxRes));
+		}
+		OutSize = ScaledSize;
+		return ScaledPixels;
+	}
+
 	OutSize = ViewportSize;
 	return Pixels;
 }
@@ -1600,7 +1630,7 @@ FSceneCaptureResult USceneCaptureToolset::Capture(
 	return Result;
 }
 
-FSceneCaptureResult USceneCaptureToolset::CaptureGameViewport(UWorld* World)
+FSceneCaptureResult USceneCaptureToolset::CaptureGameViewport(UWorld* World, int32 MaxResolution)
 {
 	FSceneCaptureResult Result;
 
@@ -1608,7 +1638,7 @@ FSceneCaptureResult USceneCaptureToolset::CaptureGameViewport(UWorld* World)
 	const double WorldTime = World && IsUsableWorld(World) ? World->GetTimeSeconds() : 0.0;
 	FIntPoint Size;
 	TArray<FString> Warnings;
-	const TArray<FColor> Pixels = CaptureGameViewportPixels(World, Size, Warnings);
+	const TArray<FColor> Pixels = CaptureGameViewportPixels(World, MaxResolution, Size, Warnings);
 	if (Pixels.IsEmpty())
 	{
 		return Result;
