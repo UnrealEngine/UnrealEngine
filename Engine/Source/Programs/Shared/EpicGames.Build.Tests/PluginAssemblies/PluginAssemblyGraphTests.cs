@@ -61,36 +61,91 @@ public sealed class PluginAssemblyGraphTests
 		Assert.HasCount(1, graph.Conflicts);
 		AssemblyConflict conflict = graph.Conflicts[0];
 		Assert.AreEqual("Divergent", conflict.SimpleName);
-		CollectionAssert.AreEqual(
+		CollectionAssert.AreEquivalent(
 			new[] { new Version(3, 3, 0, 0), new Version(4, 0, 0, 0) },
 			conflict.Sources.Select(x => x.AssemblyVersion).ToArray());
+	}
 
-		// A conflicted name must never be offered as shared, and each plugin assembly that needs it must be
-		// told to load it privately.
-		Assert.IsFalse(graph.SharedAssemblies.ContainsKey("Divergent"));
+	[TestMethod]
+	public void MostCommonBuildIsShared()
+	{
+		// Sharing the build most plugin assemblies use loads the fewest assemblies twice. Only the plugin assembly
+		// on the other build loads it privately, and since that resolves the conflict, it is not a finding.
+		FileReference first = WritePluginAssembly("First", [Package("Divergent", "1.0.0", s_oneBuildVersion.ToString())]);
+		FileReference second = WritePluginAssembly("Second", [Package("Divergent", "2.0.0", s_anotherBuildVersion.ToString())]);
+		FileReference third = WritePluginAssembly("Third", [Package("Divergent", "2.0.0", s_anotherBuildVersion.ToString())]);
+		FileReference otherBuild = PlaceCopy(first, "Divergent", s_oneBuild);
+		PlaceCopy(second, "Divergent", s_anotherBuild);
+		PlaceCopy(third, "Divergent", s_anotherBuild);
+
+		PluginAssemblyGraph graph = AnalyseCopyLocal([first, second, third]);
+
+		AssemblySource shared = graph.Conflicts.Single().Sources[0];
+		CollectionAssert.AreEqual(new[] { second, third }, shared.PluginAssemblies.ToArray());
+		Assert.AreNotEqual(otherBuild, graph.SharedAssemblies["Divergent"]);
+		CollectionAssert.AreEqual(new[] { first }, graph.PrivateAssemblies.Keys.ToArray());
 		Assert.Contains("Divergent", graph.PrivateAssemblies[first]);
-		Assert.Contains("Divergent", graph.PrivateAssemblies[second]);
+		Assert.IsFalse(graph.HasFindings);
+		Assert.IsFalse(graph.LogFindings(NullLogger.Instance, asErrors: true));
+	}
+
+	[TestMethod]
+	public void DifferentBuildsOfTheMostCommonVersionAreToldApart()
+	{
+		// Some packages keep one assembly version across a whole major release line, so the plugin assemblies on
+		// the most common assembly version can still carry different builds. Only one of those can be shared, and
+		// Fourth, on the other, loads its own.
+		FileReference first = WritePluginAssembly("First", [Package("Pinned", "12.0.3", "12.0.0.0")]);
+		FileReference second = WritePluginAssembly("Second", [Package("Pinned", "13.0.4", "13.0.0.0")]);
+		FileReference third = WritePluginAssembly("Third", [Package("Pinned", "13.0.4", "13.0.0.0")]);
+		FileReference fourth = WritePluginAssembly("Fourth", [Package("Pinned", "13.0.3", "13.0.0.0")]);
+		PlaceCopy(first, "Pinned", s_anotherBuild);
+		PlaceCopy(second, "Pinned", s_oneBuild);
+		PlaceCopy(third, "Pinned", s_oneBuild);
+		FileReference otherBuild = PlaceCopy(fourth, "Pinned", s_anotherBuild);
+
+		PluginAssemblyGraph graph = AnalyseCopyLocal([first, second, third, fourth]);
+
+		AssemblyConflict conflict = graph.Conflicts.Single();
+		Assert.HasCount(3, conflict.Sources);
+		CollectionAssert.AreEqual(new[] { second, third }, conflict.Sources[0].PluginAssemblies.ToArray());
+		CollectionAssert.AreEquivalent(new[] { first, fourth }, graph.PrivateAssemblies.Keys.ToArray());
+		Assert.AreNotEqual(otherBuild, graph.SharedAssemblies["Pinned"]);
+	}
+
+	[TestMethod]
+	public void TieBetweenBuildsGoesToTheHigherAssemblyVersion()
+	{
+		FileReference older = WritePluginAssembly("Older", [Package("Divergent", "3.3.0", "3.3.0.0")]);
+		FileReference newer = WritePluginAssembly("Newer", [Package("Divergent", "4.0.1", "4.0.0.0")]);
+
+		PluginAssemblyGraph graph = Analyse([older, newer]);
+		PluginAssemblyGraph reversed = Analyse([newer, older]);
+
+		Assert.AreEqual(new Version(4, 0, 0, 0), graph.Conflicts.Single().Sources[0].AssemblyVersion);
+		Assert.AreEqual(new Version(4, 0, 0, 0), reversed.Conflicts.Single().Sources[0].AssemblyVersion);
+		CollectionAssert.AreEqual(new[] { older }, graph.PrivateAssemblies.Keys.ToArray());
 	}
 
 	[TestMethod]
 	public void PluginAssemblyIsNeverPrivateToItself()
 	{
-		// Each plugin assembly's own entry depends on Divergent, so the upward walk reaches it, but a plugin
-		// assembly is not something it loads privately.
+		// First's own entry depends on Divergent, of which it uses the build that is not shared, so the upward
+		// walk reaches it, but a plugin assembly is not something it loads privately.
 		FileReference first = WritePluginAssembly("First", [Package("Divergent", "3.3.0", "3.3.0.0")]);
 		FileReference second = WritePluginAssembly("Second", [Package("Divergent", "4.0.1", "4.0.0.0")]);
 
 		PluginAssemblyGraph graph = Analyse([first, second]);
 
 		Assert.DoesNotContain("First", graph.PrivateAssemblies[first]);
-		Assert.DoesNotContain("Second", graph.PrivateAssemblies[second]);
 	}
 
 	[TestMethod]
 	public void DifferentBuildsWithOneAssemblyVersionConflict()
 	{
 		// Some packages keep one assembly version across a whole major release line, so plugin assemblies on
-		// different package versions agree on the assembly version while carrying different code.
+		// different package versions agree on the assembly version while carrying different code. With one
+		// plugin assembly on each, the higher package version is shared.
 		FileReference first = WritePluginAssembly("First", [Package("Pinned", "3.7.500", "3.3.0.0")]);
 		FileReference second = WritePluginAssembly("Second", [Package("Pinned", "3.7.600", "3.3.0.0")]);
 		PlaceCopy(first, "Pinned", s_oneBuild);
@@ -99,12 +154,12 @@ public sealed class PluginAssemblyGraphTests
 		PluginAssemblyGraph graph = AnalyseCopyLocal([first, second]);
 
 		Assert.HasCount(1, graph.Conflicts);
-		CollectionAssert.AreEquivalent(
-			new[] { "3.7.500", "3.7.600" },
+		CollectionAssert.AreEqual(
+			new[] { "3.7.600", "3.7.500" },
 			graph.Conflicts[0].Sources.Select(x => x.LibraryVersion).ToArray(),
 			"each build should name the package version it came from");
+		CollectionAssert.AreEqual(new[] { first }, graph.PrivateAssemblies.Keys.ToArray());
 		Assert.Contains("Pinned", graph.PrivateAssemblies[first]);
-		Assert.Contains("Pinned", graph.PrivateAssemblies[second]);
 	}
 
 	[TestMethod]
@@ -131,16 +186,18 @@ public sealed class PluginAssemblyGraphTests
 		// different builds of the same project agree on the version and are only told apart by the files.
 		FileReference first = WritePluginAssembly("First", [Project("Internal")]);
 		FileReference second = WritePluginAssembly("Second", [Project("Internal")]);
+		FileReference third = WritePluginAssembly("Third", [Project("Internal")]);
 		PlaceCopy(first, "Internal", s_oneBuild);
-		PlaceCopy(second, "Internal", s_anotherBuild);
+		FileReference otherBuild = PlaceCopy(second, "Internal", s_anotherBuild);
+		PlaceCopy(third, "Internal", s_oneBuild);
 
-		PluginAssemblyGraph graph = AnalyseCopyLocal([first, second]);
+		PluginAssemblyGraph graph = AnalyseCopyLocal([first, second, third]);
 
 		Assert.HasCount(1, graph.Conflicts);
 		Assert.AreEqual("Internal", graph.Conflicts[0].SimpleName);
 		Assert.HasCount(2, graph.Conflicts[0].Sources);
-		Assert.IsFalse(graph.SharedAssemblies.ContainsKey("Internal"));
-		Assert.Contains("Internal", graph.PrivateAssemblies[first]);
+		Assert.AreNotEqual(otherBuild, graph.SharedAssemblies["Internal"]);
+		CollectionAssert.AreEqual(new[] { second }, graph.PrivateAssemblies.Keys.ToArray());
 		Assert.Contains("Internal", graph.PrivateAssemblies[second]);
 	}
 
@@ -179,31 +236,35 @@ public sealed class PluginAssemblyGraphTests
 	[TestMethod]
 	public void BuildConflictInAProjectIsClosedUpwardThroughProjectReferences()
 	{
-		// Both plugin assemblies reference Consumer, a project that references Internal, and they carry
-		// different builds of Internal. A shared Consumer would bind whichever build of Internal the process
-		// resolved first.
+		// Every plugin assembly references Consumer, a project that references Internal, and Second carries a
+		// different build of Internal from the others. Second cannot share Consumer, which would bind the shared
+		// build of Internal, but the others can.
 		FileReference first = WritePluginAssembly("First",
 			[Project("Internal"), Project("Consumer", dependencies: ["Internal"])]);
 		FileReference second = WritePluginAssembly("Second",
 			[Project("Internal"), Project("Consumer", dependencies: ["Internal"])]);
+		FileReference third = WritePluginAssembly("Third",
+			[Project("Internal"), Project("Consumer", dependencies: ["Internal"])]);
 		PlaceCopy(first, "Internal", s_oneBuild);
 		PlaceCopy(second, "Internal", s_anotherBuild);
+		PlaceCopy(third, "Internal", s_oneBuild);
 		PlaceCopy(first, "Consumer", s_oneBuild);
 		PlaceCopy(second, "Consumer", s_oneBuild);
+		PlaceCopy(third, "Consumer", s_oneBuild);
 
-		PluginAssemblyGraph graph = AnalyseCopyLocal([first, second]);
+		PluginAssemblyGraph graph = AnalyseCopyLocal([first, second, third]);
 
 		Assert.HasCount(1, graph.Conflicts, "only Internal should be reported as a conflict");
-		Assert.Contains("Consumer", graph.PrivateAssemblies[first], "Consumer must be private by closure");
+		CollectionAssert.AreEqual(new[] { second }, graph.PrivateAssemblies.Keys.ToArray());
 		Assert.Contains("Consumer", graph.PrivateAssemblies[second], "Consumer must be private by closure");
-		Assert.IsFalse(graph.SharedAssemblies.ContainsKey("Consumer"));
+		Assert.IsTrue(graph.SharedAssemblies.ContainsKey("Consumer"));
 	}
 
 	[TestMethod]
 	public void ConflictIsClosedUpwardThroughReferences()
 	{
-		// Wrapper does not itself conflict, but it references Divergent, so it cannot be shared either: shared
-		// Wrapper would bind whichever version of Divergent the process resolved first.
+		// Wrapper does not itself conflict, but it references Divergent, so First, on the build of Divergent that
+		// is not shared, cannot share Wrapper either: the shared Wrapper binds the shared Divergent.
 		FileReference first = WritePluginAssembly("First",
 			[Package("Divergent", "3.3.0", "3.3.0.0"), Package("Wrapper", "1.0.0", "1.0.0.0", dependencies: ["Divergent"])]);
 		FileReference second = WritePluginAssembly("Second",
@@ -213,8 +274,102 @@ public sealed class PluginAssemblyGraphTests
 
 		Assert.HasCount(1, graph.Conflicts, "only Divergent should be reported as a conflict");
 		Assert.Contains("Wrapper", graph.PrivateAssemblies[first], "Wrapper must be private by closure");
-		Assert.Contains("Wrapper", graph.PrivateAssemblies[second], "Wrapper must be private by closure");
+		Assert.IsFalse(graph.PrivateAssemblies.ContainsKey(second));
+		Assert.IsTrue(graph.SharedAssemblies.ContainsKey("Wrapper"));
+	}
+
+	[TestMethod]
+	public void NameOnlyLoadedPrivatelyIsNotShared()
+	{
+		// Only First uses Wrapper, and it loads it privately, so nothing would load it from the shared entry.
+		FileReference first = WritePluginAssembly("First",
+			[Package("Divergent", "3.3.0", "3.3.0.0"), Package("Wrapper", "1.0.0", "1.0.0.0", dependencies: ["Divergent"])]);
+		FileReference second = WritePluginAssembly("Second", [Package("Divergent", "4.0.1", "4.0.0.0")]);
+
+		PluginAssemblyGraph graph = Analyse([first, second]);
+
+		Assert.Contains("Wrapper", graph.PrivateAssemblies[first]);
 		Assert.IsFalse(graph.SharedAssemblies.ContainsKey("Wrapper"));
+		Assert.IsTrue(graph.SharedAssemblies.ContainsKey("Divergent"));
+	}
+
+	[TestMethod]
+	public void PluginAssemblyLoadedPrivatelyByAnotherIsAFinding()
+	{
+		// Third references First, which depends on Divergent, and Third is on the build of Divergent that is not
+		// shared, so it would load First privately as well as First being loaded in its own right.
+		FileReference first = WritePluginAssembly("First", [Package("Divergent", "4.0.1", "4.0.0.0")]);
+		FileReference second = WritePluginAssembly("Second", [Package("Divergent", "4.0.1", "4.0.0.0")]);
+		FileReference third = WritePluginAssembly("Third",
+			[Package("Divergent", "3.3.0", "3.3.0.0"), Project("First", dependencies: ["Divergent"])]);
+
+		PluginAssemblyGraph graph = Analyse([first, second, third]);
+
+		CollectionAssert.AreEqual(new[] { "First would also be loaded privately by Third, which uses a build of Divergent other than the shared one" },
+			graph.DuplicatedPluginAssemblies.ToArray());
+		Assert.IsTrue(graph.HasFindings);
+	}
+
+	[TestMethod]
+	public void PluginAssemblyCopiedInAnotherBuildIsAFinding()
+	{
+		// Fourth carries a different build of First from First's own file, which the others copy, so it would load
+		// that build privately.
+		FileReference first = WritePluginAssembly("First", []);
+		FileReference second = WritePluginAssembly("Second", [Project("First")]);
+		FileReference third = WritePluginAssembly("Third", [Project("First")]);
+		FileReference fourth = WritePluginAssembly("Fourth", [Project("First")]);
+		PlaceCopy(first, "First", s_oneBuild);
+		PlaceCopy(second, "First", s_oneBuild);
+		PlaceCopy(third, "First", s_oneBuild);
+		PlaceCopy(fourth, "First", s_anotherBuild);
+
+		PluginAssemblyGraph graph = AnalyseCopyLocal([first, second, third, fourth]);
+
+		CollectionAssert.AreEqual(new[] { "First would also be loaded privately by Fourth, which uses a build of First other than the shared one" },
+			graph.DuplicatedPluginAssemblies.ToArray());
+		Assert.IsTrue(graph.HasFindings);
+	}
+
+	[TestMethod]
+	public void PluginAssemblyCopiedByMostOthersInAnotherBuildIsAFinding()
+	{
+		// First is loaded from its own file whatever the others copy, so its build is the one shared, however many
+		// of them carry another.
+		FileReference first = WritePluginAssembly("First", []);
+		FileReference second = WritePluginAssembly("Second", [Project("First")]);
+		FileReference third = WritePluginAssembly("Third", [Project("First")]);
+		PlaceCopy(first, "First", s_oneBuild);
+		PlaceCopy(second, "First", s_anotherBuild);
+		PlaceCopy(third, "First", s_anotherBuild);
+
+		PluginAssemblyGraph graph = AnalyseCopyLocal([first, second, third]);
+
+		CollectionAssert.AreEqual(new[]
+			{
+				"First would also be loaded privately by Second, which uses a build of First other than the shared one",
+				"First would also be loaded privately by Third, which uses a build of First other than the shared one",
+			},
+			graph.DuplicatedPluginAssemblies.ToArray());
+		CollectionAssert.AreEqual(new[] { first }, graph.Conflicts.Single().Sources[0].PluginAssemblies.ToArray());
+	}
+
+	[TestMethod]
+	public void PluginAssemblyIsSharedFromItsOwnFile()
+	{
+		// The copies are the same build and have shorter paths, but First's own file is the one loaded anyway.
+		FileReference first = WritePluginAssembly("First", []);
+		FileReference b = WritePluginAssembly("B", [Project("First")]);
+		FileReference c = WritePluginAssembly("C", [Project("First")]);
+		PlaceCopy(first, "First", s_oneBuild);
+		PlaceCopy(b, "First", s_oneBuild);
+		PlaceCopy(c, "First", s_oneBuild);
+
+		PluginAssemblyGraph graph = AnalyseCopyLocal([first, b, c]);
+
+		Assert.IsEmpty(graph.Conflicts);
+		Assert.AreEqual(first, graph.SharedAssemblies["First"]);
+		CollectionAssert.AreEqual(new[] { "First" }, graph.DuplicatedFiles.ToArray());
 	}
 
 	[TestMethod]
@@ -347,6 +502,53 @@ public sealed class PluginAssemblyGraphTests
 	}
 
 	[TestMethod]
+	public void AllowedHostConflictIsNotAFinding()
+	{
+		FileReference host = WritePluginAssembly("Host", [Package("Divergent", "4.0.1", "4.0.0.0")]);
+		FileReference plugin = WritePluginAssembly("Plugin", [Package("Divergent", "3.3.0", "3.3.0.0")]);
+
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], host, [],
+			[new AllowedHostConflict("Divergent", new Version(3, 3, 0, 0), "3.3.0")], (_, _) => null);
+
+		Assert.IsEmpty(graph.UnfixableConflicts);
+		CollectionAssert.AreEqual(new[] { "Divergent" }, graph.AllowedConflicts.ToArray());
+		Assert.AreEqual("Divergent", graph.Conflicts.Single().SimpleName);
+		Assert.IsEmpty(graph.UnmatchedAllowedHostConflicts);
+		Assert.IsFalse(graph.HasFindings);
+		Assert.IsFalse(graph.LogFindings(NullLogger.Instance, asErrors: true));
+	}
+
+	[TestMethod]
+	public void OtherPackageWithAnAllowedAssemblyVersionIsUnfixable()
+	{
+		// Second's package keeps the allowed assembly version but carries different code, which the entry does not
+		// allow, so the conflict still fails even though First's side of it is allowed.
+		FileReference host = WritePluginAssembly("Host", [Package("Divergent", "4.0.1", "4.0.0.0")]);
+		FileReference first = WritePluginAssembly("First", [Package("Divergent", "3.3.0", "3.3.0.0")]);
+		FileReference second = WritePluginAssembly("Second", [Package("Divergent", "3.3.1", "3.3.0.0")]);
+
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([first, second], host, [],
+			[new AllowedHostConflict("Divergent", new Version(3, 3, 0, 0), "3.3.0")], (_, _) => null);
+
+		CollectionAssert.AreEqual(new[] { "Divergent" }, graph.UnfixableConflicts.ToArray());
+		Assert.IsEmpty(graph.AllowedConflicts);
+		Assert.IsEmpty(graph.UnmatchedAllowedHostConflicts);
+		Assert.IsTrue(graph.HasFindings);
+	}
+
+	[TestMethod]
+	public void UnmatchedAllowedHostConflictIsReportedButNotAFinding()
+	{
+		AllowedHostConflict allowed = new("Divergent", new Version(3, 3, 0, 0), "3.3.0");
+		FileReference plugin = WritePluginAssembly("Plugin", []);
+
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, [], [allowed], (_, _) => null);
+
+		CollectionAssert.AreEqual(new[] { allowed }, graph.UnmatchedAllowedHostConflicts.ToArray());
+		Assert.IsFalse(graph.HasFindings);
+	}
+
+	[TestMethod]
 	public void HostSuppliedAssemblyIsSharedFromTheHostsCopy()
 	{
 		// The plugin assembly declares a dependency the host also has, at the same version. It is shared like
@@ -354,7 +556,7 @@ public sealed class PluginAssemblyGraphTests
 		FileReference host = WritePluginAssembly("Host", [Package("HostOwned", "1.0.0", "1.0.0.0")]);
 		FileReference plugin = WritePluginAssembly("Plugin", [Package("HostOwned", "1.0.0", "1.0.0.0")]);
 
-		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], host, [],
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], host, [], [],
 			(resolving, simpleName) => FileReference.Combine(resolving.Directory, $"{simpleName}.dll"));
 
 		Assert.AreEqual(FileReference.Combine(host.Directory, "HostOwned.dll"), graph.SharedAssemblies["HostOwned"]);
@@ -386,7 +588,7 @@ public sealed class PluginAssemblyGraphTests
 		FileReference inHostDirectory = PlaceCopy(host, "Copied", s_oneBuild);
 		PlaceCopy(pluginAssembly, "Copied", s_oneBuild);
 
-		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([pluginAssembly, other], host, [],
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([pluginAssembly, other], host, [], [],
 			(resolving, simpleName) => resolving == other ? inHostDirectory : FileReference.Combine(resolving.Directory, $"{simpleName}.dll"));
 
 		Assert.AreEqual(inHostDirectory, graph.SharedAssemblies["Copied"]);
@@ -415,7 +617,7 @@ public sealed class PluginAssemblyGraphTests
 		// its paths can be found. Uses the real resolver, since that is what fails.
 		FileReference plugin = WritePluginAssembly("Plugin", [Package("Shared", "1.0.0", "1.0.0.0")]);
 
-		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, []);
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, [], []);
 
 		Assert.HasCount(1, graph.UnanalysableAssemblies);
 		StringAssert.Contains(graph.UnanalysableAssemblies[0], "Plugin.dll", StringComparison.Ordinal);
@@ -430,7 +632,7 @@ public sealed class PluginAssemblyGraphTests
 		// assembly's output happens to hold it.
 		FileReference plugin = WritePluginAssembly("Plugin", [Package("Borrowed", "1.0.0", "1.0.0.0")]);
 
-		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, [], (_, _) => null);
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, [], [], (_, _) => null);
 
 		CollectionAssert.AreEqual(new[] { "Plugin depends on Borrowed but cannot resolve it: Plugin -> Borrowed 1.0.0" },
 			graph.UnresolvedDependencies.ToArray());
@@ -444,7 +646,7 @@ public sealed class PluginAssemblyGraphTests
 		FileReference plugin = WritePluginAssembly("Plugin",
 			[Package("Wrapper", "1.0.0", "1.0.0.0", ["Borrowed"]), Package("Borrowed", "1.0.0", "1.0.0.0")], ["Wrapper"]);
 
-		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, [], (_, _) => null);
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, [], [], (_, _) => null);
 
 		CollectionAssert.Contains(graph.UnresolvedDependencies.ToArray(), "Plugin depends on Borrowed but cannot resolve it: Plugin -> Wrapper 1.0.0 -> Borrowed 1.0.0");
 	}
@@ -455,7 +657,7 @@ public sealed class PluginAssemblyGraphTests
 		FileReference platform = PlacePlatformCopy("InBox");
 		FileReference plugin = WritePluginAssembly("Plugin", [Package("InBox", "1.0.0", s_anotherBuildVersion.ToString())]);
 
-		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, [platform], (_, _) => null);
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, [platform], [], (_, _) => null);
 
 		Assert.IsEmpty(graph.UnresolvedDependencies);
 		Assert.IsFalse(graph.HasFindings);
@@ -473,7 +675,7 @@ public sealed class PluginAssemblyGraphTests
 		PlaceCopy(first, "InBox", s_oneBuild);
 		PlaceCopy(second, "InBox", s_anotherBuild);
 
-		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([first, second], null, [platform],
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([first, second], null, [platform], [],
 			(pluginAssembly, simpleName) => FileReference.Combine(pluginAssembly.Directory, $"{simpleName}.dll"));
 
 		Assert.IsEmpty(graph.Conflicts);
@@ -503,7 +705,7 @@ public sealed class PluginAssemblyGraphTests
 		FileReference host = WritePluginAssembly("Host", [Package("HostOwned", "1.0.0", "1.0.0.0")]);
 		FileReference plugin = WritePluginAssembly("Plugin", [Package("HostOwned", "1.0.0", "1.0.0.0")]);
 
-		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], host, [],
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], host, [], [],
 			(resolving, simpleName) => resolving == host ? FileReference.Combine(host.Directory, $"{simpleName}.dll") : null);
 
 		Assert.IsEmpty(graph.UnresolvedDependencies);
@@ -563,14 +765,15 @@ public sealed class PluginAssemblyGraphTests
 	[TestMethod]
 	public void ConflictNamesTheChainsThatLeadToEachBuild()
 	{
-		// First only reaches Divergent through Wrapper, so its project file does not mention it.
+		// First only reaches Divergent through Wrapper, so its project file does not mention it. Second's build is
+		// shared, being the higher version, so it comes first.
 		FileReference first = WritePluginAssembly("First",
 			[Package("Wrapper", "1.0.0", "1.0.0.0", ["Divergent"]), Package("Divergent", "1.0.0", "1.0.0.0")], ["Wrapper"]);
 		FileReference second = WritePluginAssembly("Second", [Package("Divergent", "2.0.0", "2.0.0.0")]);
 
 		PluginAssemblyGraph graph = Analyse([first, second]);
 
-		CollectionAssert.AreEqual(new[] { "First -> Wrapper 1.0.0 -> Divergent 1.0.0", "Second -> Divergent 2.0.0" },
+		CollectionAssert.AreEqual(new[] { "Second -> Divergent 2.0.0", "First -> Wrapper 1.0.0 -> Divergent 1.0.0" },
 			graph.Conflicts.Single().DescribeChains().ToArray());
 	}
 
@@ -615,8 +818,8 @@ public sealed class PluginAssemblyGraphTests
 
 		graph.LogFindings(logger, asErrors: true);
 
-		string message = logger.Entries.Single(x => x.Level == LogLevel.Error && x.Message.StartsWith("Plugin assemblies disagree about Divergent", StringComparison.Ordinal)).Message;
-		StringAssert.EndsWith(message, "\n    First -> Divergent 1.0.0\n    Second -> Divergent 2.0.0", StringComparison.Ordinal);
+		string message = logger.Entries.Single(x => x.Level == LogLevel.Information && x.Message.StartsWith("Plugin assemblies disagree about Divergent", StringComparison.Ordinal)).Message;
+		StringAssert.EndsWith(message, "\n    Second -> Divergent 2.0.0\n    First -> Divergent 1.0.0", StringComparison.Ordinal);
 	}
 
 	[TestMethod]
@@ -652,7 +855,7 @@ public sealed class PluginAssemblyGraphTests
 
 		PluginAssemblyGraph graph = Analyse([first, second]);
 
-		CollectionAssert.AreEqual(new[] { "First -> Loose 2.0.0.0 (file reference)", "Second -> Loose 3.0.0" },
+		CollectionAssert.AreEqual(new[] { "Second -> Loose 3.0.0", "First -> Loose 2.0.0.0 (file reference)" },
 			graph.Conflicts.Single().DescribeChains().ToArray());
 	}
 
@@ -687,7 +890,7 @@ public sealed class PluginAssemblyGraphTests
 	/// </summary>
 	private static PluginAssemblyGraph AnalyseCopyLocal(IEnumerable<FileReference> pluginAssemblies)
 	{
-		return PluginAssemblyGraph.Create(pluginAssemblies, null, [],
+		return PluginAssemblyGraph.Create(pluginAssemblies, null, [], [],
 			(pluginAssembly, simpleName) => FileReference.Combine(pluginAssembly.Directory, $"{simpleName}.dll"));
 	}
 
@@ -711,13 +914,13 @@ public sealed class PluginAssemblyGraphTests
 	}
 
 	private PluginAssemblyGraph Analyse(IEnumerable<FileReference> pluginAssemblies, FileReference? host = null,
-		IEnumerable<FileReference>? platformAssemblies = null)
+		IEnumerable<FileReference>? platformAssemblies = null, IEnumerable<AllowedHostConflict>? allowedHostConflicts = null)
 	{
 		// Resolve every assembly to a single notional file that does not exist. With one file per name there
 		// are no builds to compare, so the partition by .deps.json version is all the assertions are about.
 		// Checking a version conflict against disk reports that missing file as unreadable, which the tests
 		// using this ignore.
-		return PluginAssemblyGraph.Create(pluginAssemblies, host, platformAssemblies ?? [],
+		return PluginAssemblyGraph.Create(pluginAssemblies, host, platformAssemblies ?? [], allowedHostConflicts ?? [],
 			(_, simpleName) => FileReference.Combine(_scratchDir, "Store", $"{simpleName}.dll"));
 	}
 

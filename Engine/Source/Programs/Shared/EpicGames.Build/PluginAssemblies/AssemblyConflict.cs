@@ -12,7 +12,10 @@ namespace UnrealBuildBase.PluginAssemblies;
 /// versions differ or because different builds carry the same version.
 /// </summary>
 /// <param name="SimpleName">The assembly name that is ambiguous</param>
-/// <param name="Sources">The distinct builds</param>
+/// <param name="Sources">
+/// The distinct builds, the shared one first: the host's or platform's copy if it supplies the name, a plugin
+/// assembly's own file for its name, and otherwise the one the most plugin assemblies use
+/// </param>
 public sealed record class AssemblyConflict(string SimpleName, IReadOnlyList<AssemblySource> Sources)
 {
 	/// <summary>
@@ -31,8 +34,8 @@ public sealed record class AssemblyConflict(string SimpleName, IReadOnlyList<Ass
 	}
 
 	/// <summary>
-	/// Formats where each build comes from, in the same order as <see cref="Describe"/>, so that a conflict with
-	/// the host starts with how the host has its copy. There is one line for each plugin assembly, or the host,
+	/// Formats where each build comes from, in the same order as <see cref="Describe"/>, so that it starts with
+	/// how the shared build is reached, which for a conflict with the host is how the host has its copy. There is one line for each plugin assembly, or the host,
 	/// whose own dependencies supply a build, naming the plugin assemblies that copied it from that one.
 	/// </summary>
 	public IEnumerable<string> DescribeChains()

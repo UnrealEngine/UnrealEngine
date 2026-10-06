@@ -336,7 +336,7 @@ namespace AutomationToolDriver
 				{"-NoAutoSDK", ""},
 				{"-CompileOnly", "Run without a command to compile all out-of-date script modules."},
 				{"-CleanScriptModules", "Delete the build output and intermediate files of every script module and of the projects they reference, so that they are rebuilt from scratch. Without a command, it only cleans."},
-				{"-CheckScriptModuleConflicts", "Report script module dependencies that conflict with another script module, the host or the platform, or that a script module cannot load itself, then exit. Fails if any are found."},
+				{"-CheckScriptModuleConflicts", "Report which script module dependencies are shared and which each script module loads privately, then exit. Fails on a conflict with the host or the platform that is not allowed, a script module that would be loaded twice, or a dependency a script module cannot load itself."},
 				{"-Compile", "Force all script modules to be compiled"},
 				{"-NoCompile", "Do not attempt to compile any script modules - attempts to run with whatever is up to date" },
 				{"-IgnoreBuildRecords", "Ignore build records (Intermediate/ScriptModule/ProjectName.json) files when determining if script modules are up to date" },
@@ -635,14 +635,27 @@ namespace AutomationToolDriver
 					// the shared frameworks', so they are compared against like the host's own.
 					string[] PlatformAssemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? String.Empty)
 						.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+
+					// Conflicts with the host that cannot be reconciled yet. Each pins only the version script modules
+					// use, so that the host's copy can be updated without changing the entry, while any other version on
+					// the script module side still fails the check.
+					AllowedHostConflict[] AllowedHostConflicts =
+					[
+						// MySql.Data 6.10.9, used by Gauntlet and LowLevelTests, depends on this version, which the Windows
+						// Desktop framework supersedes. Later versions of MySql.Data depend on the framework's version, but
+						// need a newer Google.Protobuf than the host's.
+						new AllowedHostConflict("System.Security.Permissions", new Version(4, 0, 0, 0), "4.4.1"),
+					];
+
 					PluginAssemblyGraph AssemblyGraph = PluginAssemblyGraph.Create(
 						ScriptModuleAssemblyPaths,
 						new FileReference(Assembly.GetEntryAssembly()!.Location),
-						PlatformAssemblies.Select(x => new FileReference(x)));
+						PlatformAssemblies.Select(x => new FileReference(x)),
+						AllowedHostConflicts);
 					bool bFoundConflicts = AssemblyGraph.LogFindings(Logger, asErrors: true);
 					Logger.LogInformation("");
-					Logger.LogInformation("Checked {NumModules} script modules: {NumShared} shared assemblies, {NumConflicts} conflicting.",
-						ScriptModuleAssemblyPaths.Count, AssemblyGraph.SharedAssemblies.Count, AssemblyGraph.Conflicts.Count);
+					Logger.LogInformation("Checked {NumModules} script modules: {NumShared} shared assemblies, {NumConflicts} conflicting, {NumPrivate} script modules loading assemblies privately.",
+						ScriptModuleAssemblyPaths.Count, AssemblyGraph.SharedAssemblies.Count, AssemblyGraph.Conflicts.Count, AssemblyGraph.PrivateAssemblies.Count);
 					return bFoundConflicts ? ExitCode.Error_Unknown : ExitCode.Success;
 				}
 			}

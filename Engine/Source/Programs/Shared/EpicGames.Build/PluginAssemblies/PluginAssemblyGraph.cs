@@ -36,6 +36,9 @@ public sealed class PluginAssemblyGraph
 		IReadOnlyDictionary<FileReference, IReadOnlyList<string>> privateAssemblies,
 		IReadOnlyList<AssemblyConflict> conflicts,
 		IReadOnlyList<string> unfixableConflicts,
+		IReadOnlyList<string> allowedConflicts,
+		IReadOnlyList<AllowedHostConflict> unmatchedAllowedHostConflicts,
+		IReadOnlyList<string> duplicatedPluginAssemblies,
 		IReadOnlyList<string> duplicatedFiles,
 		IReadOnlyList<string> misreportedVersions,
 		IReadOnlyList<string> unanalysableAssemblies,
@@ -46,6 +49,9 @@ public sealed class PluginAssemblyGraph
 		PrivateAssemblies = privateAssemblies;
 		Conflicts = conflicts;
 		UnfixableConflicts = unfixableConflicts;
+		AllowedConflicts = allowedConflicts;
+		UnmatchedAllowedHostConflicts = unmatchedAllowedHostConflicts;
+		DuplicatedPluginAssemblies = duplicatedPluginAssemblies;
 		DuplicatedFiles = duplicatedFiles;
 		MisreportedVersions = misreportedVersions;
 		UnanalysableAssemblies = unanalysableAssemblies;
@@ -54,37 +60,57 @@ public sealed class PluginAssemblyGraph
 	}
 
 	/// <summary>
-	/// Assemblies with one version across the plugin assemblies and the host, mapped to the file to load them
-	/// from. A name the host or the platform it runs on supplies maps to that copy, since it is the one already
-	/// bound.
+	/// Assemblies loaded once for the whole process, mapped to the file to load them from. A name the host or
+	/// the platform it runs on supplies maps to that copy, and a plugin assembly's name to its own file. For
+	/// conflicts between plugins, the most used copy is shared.
 	/// </summary>
 	public IReadOnlyDictionary<string, FileReference> SharedAssemblies { get; }
 
 	/// <summary>
-	/// For each plugin assembly that depends on a conflicted assembly, the assembly names it must load
-	/// privately. This is the conflicted set closed upward: an assembly that transitively references a
-	/// conflicted name cannot be shared either, because it would bind the wrong version.
+	/// Assemblies that can't be shared due to conflicts, closed upward: an assembly that transitively
+	/// references one cannot be shared with this plugin assembly either, because it would bind the shared build.
 	/// </summary>
 	public IReadOnlyDictionary<FileReference, IReadOnlyList<string>> PrivateAssemblies { get; }
 
 	/// <summary>
-	/// Every simple assembly name supplied in more than one build. That is usually a difference in assembly
-	/// version, but builds that share a version conflict too: every project in the tree is stamped with the
-	/// same assembly version, and some packages keep one assembly version across many releases. Those are
-	/// told apart by the MVID of the file each plugin assembly resolves.
+	/// Every simple assembly name supplied in more than one build. Usually version conflicts, but a conflict
+	/// can have an identical version but a different MVID.
 	/// </summary>
+	/// <remarks>
+	/// The first source of each is the build that is shared: the host's or platform's copy if it supplies the
+	/// name, a plugin assembly's own file for its name, and otherwise the build the most plugin assemblies use,
+	/// which loads the fewest assemblies twice.
+	/// Plugin assemblies using any other build load it privately, so only a conflict with the host is a finding.
+	/// </remarks>
 	public IReadOnlyList<AssemblyConflict> Conflicts { get; }
 
 	/// <summary>
-	/// Names the host or the platform it runs on supplies for which some plugin assembly uses a different
-	/// assembly version, or a different package with the same assembly version, from that copy, in either
-	/// direction. Isolating plugin assemblies cannot fix these: the host's copy has to stay shared so that types
-	/// passed between the host and a plugin assembly keep their identity, and the platform's is bound by the
-	/// default load context before anything else is asked, so the plugin assembly runs against a version it was
-	/// not built against. The only remedy is to reconcile the versions. Each is also in <see cref="Conflicts"/>,
-	/// with the host's or platform's copy as its first source.
+	/// Names the host or platform supplies for which some plugin assembly uses a conflicting copy. Isolating
+	/// plugin assemblies cannot fix these: the host's copy has to stay shared so that types passed between
+	/// the host and a plugin assembly keep their identity, and the platform's is bound by the default load
+	/// context before anything else is asked, so the plugin assembly runs against a version it was not built
+	/// against. The only fix is to reconcile the versions. Each is also in <see cref="Conflicts"/>.
 	/// </summary>
 	public IReadOnlyList<string> UnfixableConflicts { get; }
+
+	/// <summary>
+	/// Names that conflict with the host, but that have been manually allowlisted. Each is also in
+	/// <see cref="Conflicts"/>, but not <see cref="UnfixableConflicts"/>.
+	/// </summary>
+	public IReadOnlyList<string> AllowedConflicts { get; }
+
+	/// <summary>
+	/// Allowed host conflicts given to <see cref="Create"/> that match nothing, and so are out of date.
+	/// </summary>
+	public IReadOnlyList<AllowedHostConflict> UnmatchedAllowedHostConflicts { get; }
+
+	/// <summary>
+	/// Plugin assemblies that some other plugin assembly would load privately, each naming that plugin assembly
+	/// and the conflicted name that makes it do so. A plugin assembly is loaded in its own right, so its types
+	/// would exist twice, and anything that discovers types across plugin assemblies would miss those built
+	/// against the other copy.
+	/// </summary>
+	public IReadOnlyList<string> DuplicatedPluginAssemblies { get; }
 
 	/// <summary>
 	/// Assembly names for which one build had several candidate files. Benign, since the files are copies
@@ -128,12 +154,14 @@ public sealed class PluginAssemblyGraph
 	public IReadOnlyList<string> UnresolvedDependencies { get; }
 
 	/// <summary>
-	/// True if the analysis found a conflict, could not analyse an assembly, or could not read or resolve a
-	/// dependency. Duplicated files are reported but do not count: they are untidy rather than wrong.
+	/// True if the analysis found a conflict with the host that is not allowed, or a plugin assembly that would be
+	/// loaded twice, or could not analyse an assembly, or could not read or resolve a dependency. Other conflicts
+	/// are reported but do not count, since the plugin assemblies on builds other than the shared one load theirs
+	/// privately; nor do out of date allowed conflicts, or duplicated files, which are untidy rather than wrong.
 	/// </summary>
 	public bool HasFindings =>
-		Conflicts.Count > 0 ||
 		UnfixableConflicts.Count > 0 ||
+		DuplicatedPluginAssemblies.Count > 0 ||
 		UnanalysableAssemblies.Count > 0 ||
 		UnreadableDependencies.Count > 0 ||
 		UnresolvedDependencies.Count > 0;
@@ -151,6 +179,10 @@ public sealed class PluginAssemblyGraph
 	/// These are treated like the host's: compared by version against the file given, shared from it, and never
 	/// required to resolve from the plugin assembly
 	/// </param>
+	/// <param name="allowedHostConflicts">
+	/// Versions plugin assemblies may use of a name the host or the platform supplies in another version, for
+	/// conflicts that cannot be reconciled yet
+	/// </param>
 	/// <param name="resolveAssemblyPath">
 	/// Resolves a plugin assembly and a simple assembly name to a file, or null if it cannot. Defaults to
 	/// <see cref="AssemblyDependencyResolver"/> over the plugin assembly's .deps.json, which is what
@@ -161,6 +193,7 @@ public sealed class PluginAssemblyGraph
 		IEnumerable<FileReference> pluginAssemblies,
 		FileReference? hostAssembly,
 		IEnumerable<FileReference> platformAssemblies,
+		IEnumerable<AllowedHostConflict> allowedHostConflicts,
 		Func<FileReference, string, FileReference?>? resolveAssemblyPath = null)
 	{
 		List<string> unanalysableAssemblies = [];
@@ -266,14 +299,23 @@ public sealed class PluginAssemblyGraph
 		KeyValuePair<string, Dictionary<string, AssemblyVersionAccumulator>>[] names = [.. assembliesByName];
 		NamePartition[] partitions = new NamePartition[names.Length];
 		ConcurrentDictionary<FileReference, ModuleVersionIdRead> moduleVersionIds = new();
+		Dictionary<string, FileReference> pluginAssemblyFiles = new(StringComparer.OrdinalIgnoreCase);
+		foreach (FileReference pluginAssembly in pluginAssemblyArray)
+		{
+			pluginAssemblyFiles.TryAdd(pluginAssembly.GetFileNameWithoutExtension(), pluginAssembly);
+		}
 		Parallel.For(0, names.Length, idx => partitions[idx] = PartitionName(names[idx].Key, names[idx].Value,
-			hostAssemblies, hostAssembly, resolvers, resolveAssemblyPath, moduleVersionIds, unreadableDependencies));
+			hostAssemblies, hostAssembly, pluginAssemblyFiles, resolvers, resolveAssemblyPath, moduleVersionIds, unreadableDependencies));
 
 		Dictionary<string, FileReference> sharedAssemblies = new(StringComparer.OrdinalIgnoreCase);
 		List<AssemblyConflict> conflicts = [];
-		HashSet<string> conflictedNames = new(StringComparer.OrdinalIgnoreCase);
 		List<string> unfixableConflicts = [];
+		List<string> allowedConflicts = [];
+		AllowedHostConflict[] allowedHostConflictArray = [.. allowedHostConflicts];
+		HashSet<AllowedHostConflict> matchedAllowedHostConflicts = [];
 		List<string> duplicatedFiles = [];
+		// For each plugin assembly, the conflicted names it uses a build of, other than the shared one.
+		Dictionary<FileReference, HashSet<string>> namesOnOtherBuilds = [];
 		for (int idx = 0; idx < names.Length; idx++)
 		{
 			(AssemblyConflict? conflict, bool isUnfixable, FileReference? sharedPath, bool isDuplicated) = partitions[idx];
@@ -282,11 +324,29 @@ public sealed class PluginAssemblyGraph
 				conflicts.Add(conflict);
 				if (isUnfixable)
 				{
-					unfixableConflicts.Add(conflict.SimpleName);
+					// The first source is the host's or platform's copy, which an allowed conflict does not pin.
+					AllowedHostConflict?[] allowances = [.. conflict.Sources.Skip(1).Select(x => FindAllowedHostConflict(conflict.SimpleName, x, allowedHostConflictArray))];
+					matchedAllowedHostConflicts.UnionWith(allowances.OfType<AllowedHostConflict>());
+					if (allowances.All(x => x != null))
+					{
+						allowedConflicts.Add(conflict.SimpleName);
+					}
+					else
+					{
+						unfixableConflicts.Add(conflict.SimpleName);
+					}
 				}
 				else
 				{
-					conflictedNames.Add(conflict.SimpleName);
+					foreach (FileReference pluginAssembly in conflict.Sources.Skip(1).SelectMany(x => x.PluginAssemblies))
+					{
+						if (!namesOnOtherBuilds.TryGetValue(pluginAssembly, out HashSet<string>? otherBuildNames))
+						{
+							otherBuildNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+							namesOnOtherBuilds.Add(pluginAssembly, otherBuildNames);
+						}
+						otherBuildNames.Add(conflict.SimpleName);
+					}
 				}
 			}
 			if (sharedPath != null)
@@ -299,23 +359,36 @@ public sealed class PluginAssemblyGraph
 			}
 		}
 
-		// Close the conflicted set upward. An assembly that transitively references a conflicted name must
-		// itself be private to the plugin assembly, or it would bind whichever version the process resolved
-		// first.
+		// Close each plugin assembly's other builds upward. An assembly that transitively references one of them
+		// must itself be private to the plugin assembly, or it would bind the shared build.
 		Dictionary<FileReference, IReadOnlyList<string>> privateAssemblies = [];
-		if (conflictedNames.Count > 0)
+		List<string> duplicatedPluginAssemblies = [];
+		foreach ((FileReference pluginAssembly, DependencyContext deps) in pluginAssemblyDeps)
 		{
-			foreach ((FileReference pluginAssembly, DependencyContext deps) in pluginAssemblyDeps)
+			if (!namesOnOtherBuilds.TryGetValue(pluginAssembly, out HashSet<string>? otherBuildNames))
 			{
-				List<string> privateNames = ClosePrivateSet(pluginAssembly, deps, conflictedNames, hostAssemblyNames);
-				if (privateNames.Count > 0)
-				{
-					privateAssemblies.Add(pluginAssembly, privateNames);
-					foreach (string privateName in privateNames)
-					{
-						sharedAssemblies.Remove(privateName);
-					}
-				}
+				continue;
+			}
+
+			List<PrivateAssembly> privateSet = ClosePrivateSet(pluginAssembly, deps, otherBuildNames, hostAssemblyNames);
+			privateAssemblies.Add(pluginAssembly, [.. privateSet.Select(x => x.SimpleName)]);
+
+			// A plugin assembly is also loaded in its own right, so loading it here as well would load it twice.
+			foreach ((string simpleName, string conflictedName) in privateSet.Where(x => pluginAssemblyFiles.ContainsKey(x.SimpleName)))
+			{
+				duplicatedPluginAssemblies.Add($"{simpleName} would also be loaded privately by {pluginAssembly.GetFileNameWithoutExtension()}, which uses a build of {conflictedName} other than the shared one");
+			}
+		}
+
+		// A name is only shared while some plugin assembly that depends on it does not load it privately.
+		foreach (string privateName in privateAssemblies.Values.SelectMany(x => x).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+		{
+			IEnumerable<FileReference> dependents = assembliesByName.TryGetValue(privateName, out Dictionary<string, AssemblyVersionAccumulator>? versions)
+				? versions.Values.SelectMany(x => x.PluginAssemblies)
+				: [];
+			if (dependents.All(x => privateAssemblies.TryGetValue(x, out IReadOnlyList<string>? privateNames) && privateNames.Contains(privateName, StringComparer.OrdinalIgnoreCase)))
+			{
+				sharedAssemblies.Remove(privateName);
 			}
 		}
 
@@ -329,8 +402,10 @@ public sealed class PluginAssemblyGraph
 			privateAssemblies,
 			[.. conflicts.OrderBy(x => x.SimpleName, StringComparer.OrdinalIgnoreCase).Select(x => AddChains(x, chainFinder))],
 			[.. unfixableConflicts.Order(StringComparer.OrdinalIgnoreCase)],
-			// Only report names that are still shared. A name that the closure above turned private is
-			// reported as a conflict instead, and every entry here is expected to be in SharedAssemblies.
+			[.. allowedConflicts.Order(StringComparer.OrdinalIgnoreCase)],
+			[.. allowedHostConflictArray.Where(x => !matchedAllowedHostConflicts.Contains(x))],
+			[.. duplicatedPluginAssemblies.Order(StringComparer.OrdinalIgnoreCase)],
+			// Only report names that are still shared, so that every entry here is in SharedAssemblies.
 			[.. duplicatedFiles.Where(sharedAssemblies.ContainsKey).Order(StringComparer.OrdinalIgnoreCase)],
 			misreportedVersions,
 			[.. unanalysableAssemblies.Order(StringComparer.OrdinalIgnoreCase)],
@@ -347,7 +422,7 @@ public sealed class PluginAssemblyGraph
 	/// <returns>True if there are findings, as <see cref="HasFindings"/> counts them</returns>
 	public bool LogFindings(ILogger logger, bool asErrors)
 	{
-		LogLevel level = asErrors ? LogLevel.Error : LogLevel.Debug;
+		LogLevel detailLevel = asErrors ? LogLevel.Information : LogLevel.Debug;
 		LogLevel severeLevel = asErrors ? LogLevel.Error : LogLevel.Warning;
 
 		logger.LogDebug("Plugin assemblies: {SharedCount} shared, {ConflictCount} conflicting, {PrivatePluginAssemblyCount} plugin assemblies needing private copies",
@@ -356,28 +431,40 @@ public sealed class PluginAssemblyGraph
 		// Each category says once what its findings mean and what to do about them, so that each finding is a
 		// single line that still stands on its own.
 
-		// Unfixable conflicts get a more specific error below; do not report them twice.
-		LogCategory(logger, level, "Conflicts", null, [.. Conflicts.Where(x => !UnfixableConflicts.Contains(x.SimpleName))],
-			x => logger.Log(level, "Plugin assemblies disagree about {Description}\n{Chains}", x.Describe(), FormatChains(x)));
+		// Conflicts with the host get categories of their own below; do not report them twice. The rest are not
+		// findings, but they say which plugin assemblies load what privately.
+		LogCategory(logger, detailLevel, "Isolated conflicts",
+			"The first build of each is the most used, and is shared. The plugin assemblies using another build load it privately, with everything they use that depends on it.",
+			[.. Conflicts.Where(x => !UnfixableConflicts.Contains(x.SimpleName) && !AllowedConflicts.Contains(x.SimpleName))],
+			x => logger.Log(detailLevel, "Plugin assemblies disagree about {Description}\n{Chains}", x.Describe(), FormatChains(x)));
 
 		LogCategory(logger, LogLevel.Debug, "Duplicated files", null, DuplicatedFiles,
 			x => logger.LogDebug("{SimpleName} resolves to more than one copy of the same build; one was chosen deterministically", x));
 
-		// An unfixable conflict is worse than an ordinary one: no isolation of plugin assemblies can resolve
-		// it, so it needs the versions reconciled. Still only a warning unless asked to check, because the
-		// plugin assemblies concerned may never reach the difference, and refusing to run would also break
-		// every command that does not use them. Each includes the versions and the plugin assemblies on each
-		// side: without them a run that reports twenty of these gives no clue that one plugin assembly is the
-		// odd one out, which is the usual cause.
+		// Unlike other conflicts, no isolation of plugin assemblies can resolve these, so they need the versions
+		// reconciled. Still only a warning unless asked to check, because the plugin assemblies concerned may
+		// never reach the difference, and refusing to run would also break every command that does not use them.
+		// Each includes the versions and the plugin assemblies on each side: without them a run that reports
+		// twenty of these gives no clue that one plugin assembly is the odd one out, which is the usual cause.
 		LogCategory(logger, severeLevel, "Conflicts with the host",
-			"The first version of each is the copy the host or its platform supplies, which every plugin assembly is bound to, so these cannot be isolated; the versions must be reconciled.",
+			"The first version of each is the copy the host or platform supplies, which every plugin assembly is bound to, so these cannot be isolated. The versions must be reconciled.",
 			UnfixableConflicts,
-			x =>
-			{
-				AssemblyConflict? conflict = Conflicts.FirstOrDefault(y => String.Equals(y.SimpleName, x, StringComparison.OrdinalIgnoreCase));
-				logger.Log(severeLevel, "Plugin assemblies use a different version from the host of {Description}\n{Chains}",
-					conflict?.Describe() ?? x, conflict != null ? FormatChains(conflict) : String.Empty);
-			});
+			x => LogHostConflict(logger, severeLevel, x));
+
+		LogCategory(logger, detailLevel, "Allowed conflicts with the host",
+			"These are allowed until the versions can be reconciled. The first version of each is the copy the host or platform supplies, which the plugin assemblies using the others run against.",
+			AllowedConflicts,
+			x => LogHostConflict(logger, detailLevel, x));
+
+		LogCategory(logger, LogLevel.Warning, "Unmatched allowed conflicts",
+			"Nothing conflicts with the host like this any more, so remove these from the allowed list.",
+			UnmatchedAllowedHostConflicts,
+			x => logger.LogWarning("{Detail}", x.Describe()));
+
+		LogCategory(logger, severeLevel, "Plugin assemblies loaded twice",
+			"Each is also loaded independently, so its types would exist twice, and anything that discovers types across plugin assemblies would miss those built against the other copy. Align the versions concerned, or move the types plugin assemblies share into a host assembly.",
+			DuplicatedPluginAssemblies,
+			x => logger.Log(severeLevel, "{Detail}", x));
 
 		// A dependency file that was not regenerated is the most common cause of a conflict that is not real,
 		// so state it rather than leaving it to be deduced.
@@ -459,6 +546,16 @@ public sealed class PluginAssemblyGraph
 		{
 			logFinding(finding);
 		}
+	}
+
+	/// <summary>
+	/// Writes one conflict with the host, with how each side comes to depend on its version.
+	/// </summary>
+	private void LogHostConflict(ILogger logger, LogLevel level, string simpleName)
+	{
+		AssemblyConflict? conflict = Conflicts.FirstOrDefault(x => String.Equals(x.SimpleName, simpleName, StringComparison.OrdinalIgnoreCase));
+		logger.Log(level, "Plugin assemblies use a different version from the host of {Description}\n{Chains}",
+			conflict?.Describe() ?? simpleName, conflict != null ? FormatChains(conflict) : String.Empty);
 	}
 
 	/// <summary>
@@ -556,14 +653,15 @@ public sealed class PluginAssemblyGraph
 	}
 
 	/// <summary>
-	/// Decides how one simple assembly name is supplied: as a conflict, which is unfixable if it is against the
-	/// host, or as a shared assembly with the file to load it from.
+	/// Decides how one simple assembly name is supplied: whether it is a conflict, which is unfixable if it is
+	/// against the host, and the file to load its shared build from.
 	/// </summary>
 	private static NamePartition PartitionName(
 		string simpleName,
 		Dictionary<string, AssemblyVersionAccumulator> versions,
 		Dictionary<string, HostSuppliedAssembly> hostAssemblies,
 		FileReference? hostAssembly,
+		Dictionary<string, FileReference> pluginAssemblyFiles,
 		Dictionary<FileReference, AssemblyDependencyResolver> resolvers,
 		Func<FileReference, string, FileReference?>? resolveAssemblyPath,
 		ConcurrentDictionary<FileReference, ModuleVersionIdRead> moduleVersionIds,
@@ -591,36 +689,110 @@ public sealed class PluginAssemblyGraph
 			return new NamePartition(null, false, hostCopy, false);
 		}
 
-		if (versions.Count > 1)
+		// A plugin assembly is loaded from its own file whatever the others copy, so that build is the shared one.
+		if (pluginAssemblyFiles.TryGetValue(simpleName, out FileReference? ownFile) &&
+			GetModuleVersionId(ownFile, moduleVersionIds).ModuleVersionId is Guid ownBuild)
 		{
-			return new NamePartition(new AssemblyConflict(simpleName,
-				[.. versions.Values
-					.OrderBy(x => x.AssemblyVersion ?? new Version(0, 0))
-					.Select(x => new AssemblySource(x.AssemblyVersion, null, x.LibraryName, x.DescribeLibraryVersions(x.PluginAssemblies), [.. x.PluginAssemblies.OrderBy(y => y.FullName, StringComparer.OrdinalIgnoreCase)]))]),
-				false, null, false);
+			return PartitionPluginAssemblyName(simpleName, ownFile, ownBuild, versions, resolvers, resolveAssemblyPath, moduleVersionIds, unreadableDependencies);
 		}
 
-		AssemblyVersionAccumulator only = versions.Values.First();
-		List<ResolvedPath> resolved = ResolvePaths(simpleName, only.PluginAssemblies, resolvers, resolveAssemblyPath);
-		if (resolved.Count == 0)
+		// One version is not one build, since some packages keep one assembly version across releases. Only the
+		// files can tell builds apart, and only a version resolving to more than one file has anything to compare.
+		List<AssemblySource> sources = [];
+		List<ResolvedPath> resolved = [];
+		foreach (AssemblyVersionAccumulator version in versions.Values.OrderBy(x => x.AssemblyVersion ?? new Version(0, 0)))
 		{
-			// Nothing could resolve it, and neither the host nor the platform supplies it, so it is already
-			// reported as unresolved.
-			return new NamePartition(null, false, null, false);
+			List<ResolvedPath> versionResolved = ResolvePaths(simpleName, version.PluginAssemblies, resolvers, resolveAssemblyPath);
+			resolved.AddRange(versionResolved);
+
+			// Files that cannot be read are reported in their own right, so builds are only told apart when some can.
+			List<AssemblySource> builds = versionResolved.Select(x => x.File).Distinct().Count() > 1
+				? GroupByBuild(simpleName, version, versionResolved, moduleVersionIds, unreadableDependencies)
+				: [];
+			sources.AddRange(builds.Count > 0
+				? builds
+				: [new AssemblySource(version.AssemblyVersion, null, version.LibraryName, version.DescribeLibraryVersions(version.PluginAssemblies), [.. version.PluginAssemblies.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)])]);
 		}
 
-		// One version is not one build. Only the files can tell builds apart, and only when a name
-		// resolves to more than one file is there anything to compare.
+		if (sources.Count > 1)
+		{
+			sources = PutSharedBuildFirst(sources);
+			HashSet<FileReference> sharedBuildUsers = [.. sources[0].PluginAssemblies];
+			return PartitionConflict(new AssemblyConflict(simpleName, sources), [.. resolved.Where(x => sharedBuildUsers.Contains(x.PluginAssembly))], hostAssembly);
+		}
+
+		// Nothing resolving it is already reported as unresolved.
 		List<FileReference> candidates = [.. resolved.Select(x => x.File).Distinct()];
-		if (candidates.Count > 1)
+		return candidates.Count == 0
+			? new NamePartition(null, false, null, false)
+			: new NamePartition(null, false, ChoosePath(candidates, hostAssembly), candidates.Count > 1);
+	}
+
+	/// <summary>
+	/// Partitions the name of a plugin assembly that other plugin assemblies copy. Its own file is the shared build,
+	/// and a copy of any other build is a conflict.
+	/// </summary>
+	private static NamePartition PartitionPluginAssemblyName(string simpleName, FileReference ownFile, Guid ownBuild,
+		Dictionary<string, AssemblyVersionAccumulator> versions,
+		Dictionary<FileReference, AssemblyDependencyResolver> resolvers,
+		Func<FileReference, string, FileReference?>? resolveAssemblyPath,
+		ConcurrentDictionary<FileReference, ModuleVersionIdRead> moduleVersionIds,
+		ConcurrentDictionary<string, string> unreadableDependencies)
+	{
+		List<AssemblySource> copies = [.. versions.Values.SelectMany(x =>
+			GroupByBuild(simpleName, x, ResolvePaths(simpleName, x.PluginAssemblies, resolvers, resolveAssemblyPath), moduleVersionIds, unreadableDependencies))];
+		List<AssemblySource> otherBuilds = [.. copies.Where(x => x.ModuleVersionId != ownBuild)];
+		bool isCopied = copies.Count > otherBuilds.Count;
+		if (otherBuilds.Count == 0)
 		{
-			List<AssemblySource> builds = GroupByBuild(simpleName, only, resolved, moduleVersionIds, unreadableDependencies);
-			if (builds.Count > 1)
-			{
-				return new NamePartition(new AssemblyConflict(simpleName, builds), false, null, false);
-			}
+			return new NamePartition(null, false, ownFile, isCopied);
 		}
-		return new NamePartition(null, false, ChoosePath(candidates, hostAssembly), candidates.Count > 1);
+
+		Version? ownVersion;
+		try
+		{
+			ownVersion = AssemblyName.GetAssemblyName(ownFile.FullName).Version;
+		}
+		catch (Exception)
+		{
+			ownVersion = null;
+		}
+
+		IEnumerable<FileReference> sameBuildUsers = copies.Where(x => x.ModuleVersionId == ownBuild).SelectMany(x => x.PluginAssemblies);
+		string libraryVersions = String.Join(", ", versions.Values.SelectMany(x => x.LibraryByPluginAssembly.Values).Select(x => x.Version).Distinct().Order(StringComparer.Ordinal));
+		AssemblySource own = new(ownVersion, ownBuild, versions.Values.First().LibraryName, libraryVersions,
+			[ownFile, .. sameBuildUsers.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)]);
+		return new NamePartition(new AssemblyConflict(simpleName, [own, .. otherBuilds]), false, ownFile, isCopied);
+	}
+
+	/// <summary>
+	/// Puts the build the most plugin assemblies use first, to minimize the number of loaded isolated assemblies.
+	/// </summary>
+	private static List<AssemblySource> PutSharedBuildFirst(List<AssemblySource> builds)
+	{
+		AssemblySource shared = builds
+			.OrderByDescending(x => x.PluginAssemblies.Count)
+			.ThenByDescending(x => x.AssemblyVersion ?? new Version(0, 0))
+			// A list of several library versions, from one build reached through several packages, is not ordered.
+			.ThenByDescending(x => TryParseLibraryVersion(x.LibraryVersion, out Version? release, out _) ? release : null)
+			.ThenBy(x => x.PluginAssemblies[0].FullName, StringComparer.OrdinalIgnoreCase)
+			.First();
+		return [shared, .. builds.Where(x => !ReferenceEquals(x, shared))];
+	}
+
+	/// <summary>
+	/// Makes the partition for a conflict among plugin assemblies, shared from a file the shared build resolves to.
+	/// </summary>
+	/// <param name="conflict">The conflict, with the shared build first</param>
+	/// <param name="sharedPaths">The files the plugin assemblies using the shared build resolve it to</param>
+	/// <param name="hostAssembly">The host, whose directory is preferred</param>
+	private static NamePartition PartitionConflict(AssemblyConflict conflict, List<ResolvedPath> sharedPaths, FileReference? hostAssembly)
+	{
+		// Nothing resolving the shared build is already reported as unresolved.
+		List<FileReference> candidates = [.. sharedPaths.Select(x => x.File).Distinct()];
+		return candidates.Count == 0
+			? new NamePartition(conflict, false, null, false)
+			: new NamePartition(conflict, false, ChoosePath(candidates, hostAssembly), candidates.Count > 1);
 	}
 
 	/// <summary>
@@ -817,6 +989,33 @@ public sealed class PluginAssemblyGraph
 			&& (firstVersion != secondVersion || !String.Equals(firstLabel, secondLabel, StringComparison.OrdinalIgnoreCase));
 	}
 
+	/// <summary>
+	/// Finds the allowed host conflict, if any, that permits one source of a conflict with the host.
+	/// </summary>
+	private static AllowedHostConflict? FindAllowedHostConflict(string simpleName, AssemblySource source, AllowedHostConflict[] allowedHostConflicts)
+	{
+		return allowedHostConflicts.FirstOrDefault(x =>
+			String.Equals(x.SimpleName, simpleName, StringComparison.OrdinalIgnoreCase) &&
+			x.AssemblyVersion == source.AssemblyVersion &&
+			LibraryVersionsMatch(x.LibraryVersion, source.LibraryVersion));
+	}
+
+	/// <summary>
+	/// Compares two library versions as releases, as <see cref="LibraryVersionsDiffer"/> does, except that a
+	/// version that cannot be parsed only matches the same text.
+	/// </summary>
+	private static bool LibraryVersionsMatch(string first, string second)
+	{
+		if (String.Equals(first, second, StringComparison.OrdinalIgnoreCase))
+		{
+			return true;
+		}
+		return TryParseLibraryVersion(first, out Version? firstVersion, out string firstLabel)
+			&& TryParseLibraryVersion(second, out Version? secondVersion, out string secondLabel)
+			&& firstVersion == secondVersion
+			&& String.Equals(firstLabel, secondLabel, StringComparison.OrdinalIgnoreCase);
+	}
+
 	private static bool TryParseLibraryVersion(string libraryVersion, [NotNullWhen(true)] out Version? version, out string prereleaseLabel)
 	{
 		int metadataIdx = libraryVersion.IndexOf('+', StringComparison.Ordinal);
@@ -917,11 +1116,7 @@ public sealed class PluginAssemblyGraph
 		Dictionary<Guid, List<FileReference>> pluginAssembliesByBuild = [];
 		foreach ((FileReference pluginAssembly, FileReference file) in resolved)
 		{
-			ModuleVersionIdRead read = moduleVersionIds.GetOrAdd(file, x =>
-			{
-				Guid? moduleVersionId = ReadModuleVersionId(x, out string? failureMessage);
-				return new ModuleVersionIdRead(moduleVersionId, failureMessage);
-			});
+			ModuleVersionIdRead read = GetModuleVersionId(file, moduleVersionIds);
 
 			// A file that cannot be read is reported in its own right. It is no evidence of a different build,
 			// so it does not make a conflict as well.
@@ -943,6 +1138,18 @@ public sealed class PluginAssemblyGraph
 			.Select(x => new AssemblySource(version.AssemblyVersion, x.Key, version.LibraryName, version.DescribeLibraryVersions(x.Value),
 				[.. x.Value.OrderBy(y => y.FullName, StringComparer.OrdinalIgnoreCase)]))
 			.OrderBy(x => x.PluginAssemblies[0].FullName, StringComparer.OrdinalIgnoreCase)];
+	}
+
+	/// <summary>
+	/// Reads a file's MVID once, however many plugin assemblies resolve it.
+	/// </summary>
+	private static ModuleVersionIdRead GetModuleVersionId(FileReference file, ConcurrentDictionary<FileReference, ModuleVersionIdRead> moduleVersionIds)
+	{
+		return moduleVersionIds.GetOrAdd(file, x =>
+		{
+			Guid? moduleVersionId = ReadModuleVersionId(x, out string? failureMessage);
+			return new ModuleVersionIdRead(moduleVersionId, failureMessage);
+		});
 	}
 
 	/// <summary>
@@ -997,7 +1204,11 @@ public sealed class PluginAssemblyGraph
 			.First();
 	}
 
-	private static List<string> ClosePrivateSet(FileReference pluginAssembly, DependencyContext deps, HashSet<string> conflictedNames,
+	/// <summary>
+	/// Closes the conflicted names a plugin assembly uses another build of upward through its .deps.json, giving
+	/// each assembly it must load privately with the conflicted name that makes it private.
+	/// </summary>
+	private static List<PrivateAssembly> ClosePrivateSet(FileReference pluginAssembly, DependencyContext deps, HashSet<string> conflictedNames,
 		HashSet<string> hostAssemblyNames)
 	{
 		// Library names that this plugin assembly supplies, and which of them are conflicted. .deps.json keys
@@ -1013,16 +1224,18 @@ public sealed class PluginAssemblyGraph
 			assemblyNames.Add(simpleName);
 		}
 
-		HashSet<string> privateLibraries = new(StringComparer.OrdinalIgnoreCase);
+		// Each private library, mapped to the conflicted name that makes it private.
+		Dictionary<string, string> conflictedNameByPrivateLibrary = new(StringComparer.OrdinalIgnoreCase);
 		foreach ((string libraryName, List<string> assemblies) in assembliesByLibrary)
 		{
-			if (assemblies.Any(conflictedNames.Contains))
+			string? conflictedName = assemblies.FirstOrDefault(conflictedNames.Contains);
+			if (conflictedName != null)
 			{
-				privateLibraries.Add(libraryName);
+				conflictedNameByPrivateLibrary.Add(libraryName, conflictedName);
 			}
 		}
 
-		if (privateLibraries.Count == 0)
+		if (conflictedNameByPrivateLibrary.Count == 0)
 		{
 			return [];
 		}
@@ -1035,14 +1248,18 @@ public sealed class PluginAssemblyGraph
 			changed = false;
 			foreach (RuntimeLibrary library in deps.RuntimeLibraries)
 			{
-				if (privateLibraries.Contains(library.Name))
+				if (conflictedNameByPrivateLibrary.ContainsKey(library.Name))
 				{
 					continue;
 				}
-				if (library.Dependencies.Any(x => privateLibraries.Contains(x.Name)))
+				foreach (Dependency dependency in library.Dependencies)
 				{
-					privateLibraries.Add(library.Name);
-					changed = true;
+					if (conflictedNameByPrivateLibrary.TryGetValue(dependency.Name, out string? conflictedName))
+					{
+						conflictedNameByPrivateLibrary.Add(library.Name, conflictedName);
+						changed = true;
+						break;
+					}
 				}
 			}
 		}
@@ -1053,8 +1270,8 @@ public sealed class PluginAssemblyGraph
 		// everything it uses, so the walk always reaches it, but it is the plugin assembly rather than
 		// something it loads privately.
 		string ownName = pluginAssembly.GetFileNameWithoutExtension();
-		HashSet<string> privateNames = new(StringComparer.OrdinalIgnoreCase);
-		foreach (string libraryName in privateLibraries)
+		Dictionary<string, string> conflictedNameByPrivateName = new(StringComparer.OrdinalIgnoreCase);
+		foreach ((string libraryName, string conflictedName) in conflictedNameByPrivateLibrary)
 		{
 			if (!assembliesByLibrary.TryGetValue(libraryName, out List<string>? assemblies))
 			{
@@ -1064,12 +1281,14 @@ public sealed class PluginAssemblyGraph
 			{
 				if (!hostAssemblyNames.Contains(simpleName) && !String.Equals(simpleName, ownName, StringComparison.OrdinalIgnoreCase))
 				{
-					privateNames.Add(simpleName);
+					conflictedNameByPrivateName.TryAdd(simpleName, conflictedName);
 				}
 			}
 		}
 
-		return [.. privateNames.Order(StringComparer.OrdinalIgnoreCase)];
+		return [.. conflictedNameByPrivateName
+			.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+			.Select(x => new PrivateAssembly(x.Key, x.Value))];
 	}
 
 	/// <summary>
@@ -1090,10 +1309,17 @@ public sealed class PluginAssemblyGraph
 	private readonly record struct ResolverCreation(AssemblyDependencyResolver? Resolver, string? FailureMessage);
 
 	/// <summary>
-	/// How one simple assembly name is supplied: as a conflict, which is unfixable if it is against the host,
-	/// or as a shared assembly with the file to load it from. All empty when nothing resolves it.
+	/// How one simple assembly name is supplied: whether it is a conflict, which is unfixable if it is against the
+	/// host, and the file to load its shared build from, which is null for an unfixable conflict or when nothing
+	/// resolves it.
 	/// </summary>
 	private readonly record struct NamePartition(AssemblyConflict? Conflict, bool IsUnfixable, FileReference? SharedPath, bool IsDuplicated);
+
+	/// <summary>
+	/// An assembly a plugin assembly must load privately, with the conflicted name the plugin assembly uses
+	/// another build of that makes it private, which may be the assembly itself.
+	/// </summary>
+	private readonly record struct PrivateAssembly(string SimpleName, string ConflictedName);
 
 	/// <summary>
 	/// The MVID read from a file, or why it could not be read.

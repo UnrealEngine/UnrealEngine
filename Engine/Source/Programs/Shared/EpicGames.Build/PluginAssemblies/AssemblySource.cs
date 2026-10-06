@@ -11,8 +11,8 @@ namespace UnrealBuildBase.PluginAssemblies;
 /// </summary>
 /// <param name="AssemblyVersion">Version of the assembly, or null if .deps.json recorded none</param>
 /// <param name="ModuleVersionId">
-/// MVID of the file the plugin assemblies resolve, or null when the sources differ by version and the file
-/// was not read
+/// MVID of the file the plugin assemblies resolve, or null when they resolve at most one file between them, so
+/// there was no build to tell apart
 /// </param>
 /// <param name="LibraryName">Library supplying it, for diagnostics</param>
 /// <param name="LibraryVersion">Version of that library, for diagnostics</param>
