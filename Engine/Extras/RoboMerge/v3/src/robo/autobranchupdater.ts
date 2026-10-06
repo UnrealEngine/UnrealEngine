@@ -3,7 +3,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { _setTimeout } from '../common/helper';
-import { ContextualLogger } from '../common/logger';
+import { ContextualLogger, sanitizeError } from '../common/logger';
 import { Change, P4_FORCE, PerforceContext, Workspace } from '../common/perforce';
 import { Bot } from './bot-interfaces';
 import { BranchDefs } from './branchdefs';
@@ -11,6 +11,7 @@ import { GraphBot } from './graphbot';
 import { postToRobomergeAlerts } from './notifications';
 import { RoboArgs } from './roboargs';
 import { SlackFile } from './slack';
+import { botMacrosFromBranchmaps, botMacrosOf, findCrossBotMacroCycles } from './targets';
 import * as p4util from '../common/p4util';
 
 const DISABLE = false
@@ -226,7 +227,7 @@ export class AutoBranchUpdater implements Bot {
 
 		const botname = this.graphBot.branchGraph.botname
 
-		const result = await BranchDefs.parseAndValidate(this.abuLogger, branchGraphText)
+		const result = await BranchDefs.parseAndValidate(this.abuLogger, branchGraphText, false, botname)
 		if (!result.branchGraphDef) {
 			let errText = `Failed to parse/validate branch specs file for ${botname}`
 			errText += await this.describeLikelyAuthors()
@@ -263,6 +264,34 @@ export class AutoBranchUpdater implements Bot {
 			this.abuLogger.warn(`Branchmap for ${botname} not reloaded yet, will retry: ${pending.retry.join('; ')}`)
 			this.lastCl = this.prevLastCl
 			this.lastModifiedTime = undefined
+			return
+		}
+
+		// Macro loops between bots need every bot's macros, so validation can't see them.
+		let others: Map<string, string>
+		try {
+			others = await this.readOtherBranchmaps()
+		}
+		catch (err) {
+			this.abuLogger.warn(sanitizeError(`Branchmap for ${botname} not reloaded yet, will retry: could not read the other branchmaps: ${err}`))
+			this.lastCl = this.prevLastCl
+			this.lastModifiedTime = undefined
+			return
+		}
+		const macroCycles = findCrossBotMacroCycles([
+			botMacrosOf(botname, result.config.aliases, result.config.macros, result.branchGraphDef.branches),
+			...botMacrosFromBranchmaps(others)
+		])
+		if (macroCycles.length > 0) {
+			let errText = `Branchmap for ${botname} not reloaded: its macros and another bot's pass changes back and forth for ever (details attached)`
+			errText += await this.describeLikelyAuthors()
+			const file: SlackFile = {
+				content: macroCycles.join('\n'),
+				channels: RoboArgs.slackAlertChannel,
+				filename: "branchspecerrors.txt"
+			}
+			postToRobomergeAlerts(errText, [file]).catch(err => this.abuLogger.printException(err, 'Could not post reload refusal'))
+			this.abuLogger.error(`${errText}\n${macroCycles.join('\n')}`.trim())
 			return
 		}
 

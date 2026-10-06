@@ -25,7 +25,7 @@ import { Context } from './settings';
 import { SlackFile, SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
-import { changelistFilters, computeTargets, descriptionParsers, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
+import { changelistFilters, combineMacros, computeTargets, descriptionParsers, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
 import { GraphAPI } from './graph';
 
 /**********************************
@@ -2644,19 +2644,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			change.desc = '<description not available>'
 		}
 
-		let combinedMacros: { [name: string]: string[] } = {}
-		for (let macroName in this.branch.macros)
-		{
-			combinedMacros[macroName.toLowerCase()] = this.branch.macros[macroName]
-		}
-		for (let macroName in this.branchGraph.config.macros)
-		{
-			const macroNameLower = macroName.toLowerCase()
-			if (combinedMacros[macroNameLower] === undefined)
-			{
-				combinedMacros[macroNameLower] = this.branchGraph.config.macros[macroName]
-			}
-		}
+		const combinedMacros = combineMacros(this.branch.macros, this.branchGraph.config.macros)
 
 		const parseDescCommonParams = {
 			isDefaultBot: this.branch.isDefaultBot,

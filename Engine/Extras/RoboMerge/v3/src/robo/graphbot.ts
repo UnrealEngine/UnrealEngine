@@ -73,7 +73,7 @@ export class GraphBot implements BotEventHandler {
 		graphBot.botLogger.info(`Loading branch map from ${branchSettingsPath}`)
 		const fileText = require('fs').readFileSync(branchSettingsPath, 'utf8')
 
-		const result = await BranchDefs.parseAndValidate(graphBot.botLogger, fileText)
+		const result = await BranchDefs.parseAndValidate(graphBot.botLogger, fileText, false, botname)
 		if (!result.branchGraphDef) {
 			const parseError = result.validationErrors.length === 0 ? 'Failed to parse' : result.validationErrors.join('\n')
 			const file: SlackFile = {
@@ -290,7 +290,7 @@ export class GraphBot implements BotEventHandler {
 	 *  it does not build. Missing streams and the like are let through (preview validation). */
 	private static async buildForClaims(botname: string, text: string, logger: ContextualLogger) {
 		try {
-			const result = await BranchDefs.parseAndValidate(logger, text, true)
+			const result = await BranchDefs.parseAndValidate(logger, text, true, botname)
 			if (!result.branchGraphDef) {
 				return null
 			}
