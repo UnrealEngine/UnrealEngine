@@ -67,6 +67,14 @@ void FNullDynamicRHI::Init()
 
 void FNullDynamicRHI::Shutdown()
 {
+	// Reset the RHI initialized flag.
+	GIsRHIInitialized = false;
+
+	// Ask all initialized FRenderResources to release their RHI resources.
+	FRenderResource::ReleaseRHIForAllResources();
+
+	// Flush all pending deletes.
+	FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 }
 
 

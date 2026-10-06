@@ -562,10 +562,13 @@ void RHIPostInit(const TArray<uint32>& InPixelFormatByteWidth)
 
 void RHIExit()
 {
-	if (!GUsingNullRHI && GDynamicRHI != NULL)
+	if (GDynamicRHI != nullptr)
 	{
-		// Clean up all cached pipelines
-		PipelineStateCache::Shutdown();
+		if (!GUsingNullRHI)
+		{
+			// Clean up all cached pipelines
+			PipelineStateCache::Shutdown();
+		}
 
 		// Flush any potential commands queued before we shut things down.
 		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
@@ -573,20 +576,14 @@ void RHIExit()
 		// Destruct the dynamic RHI.
 		GDynamicRHI->Shutdown();
 		delete GDynamicRHI;
-		GDynamicRHI = NULL;
+		GDynamicRHI = nullptr;
 
 #if RHI_ENABLE_RESOURCE_INFO
-		FRHIResource::StopTrackingAllResources();
+		if (!GUsingNullRHI)
+		{
+			FRHIResource::StopTrackingAllResources();
+		}
 #endif
-	}
-	else if (GUsingNullRHI)
-	{
-		// If we are using NullRHI flush the command list here in case somethings has been added to the command list during exit calls
-		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-
-		// Reset the RHI initialized flag.
-		GIsRHIInitialized = false;
 	}
 
 	GRHICommandList.CleanupGraphEvents();
