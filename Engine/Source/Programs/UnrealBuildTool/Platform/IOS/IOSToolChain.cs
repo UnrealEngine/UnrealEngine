@@ -354,8 +354,12 @@ namespace UnrealBuildTool
 			LinkAction.bCanExecuteInUBA = true;
 			LinkAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
 			LinkAction.ArtifactMode = ArtifactMode.Enabled;
+			// Cached links restore only declared outputs, which don't include the retained LTO objects.
+			if (RetainsLTOObjects(LinkEnvironment, bBuildImportLibraryOnly))
+			{
+				LinkAction.ArtifactMode = ArtifactMode.None;
+			}
 			LinkAction.RootPaths = LinkEnvironment.RootPaths;
-
 			// RPC utility parameters are in terms of the Mac side
 			LinkAction.WorkingDirectory = GetMacDevSrcRoot();
 
@@ -448,21 +452,7 @@ namespace UnrealBuildTool
 				LinkAction.PrerequisiteItems.Add(InputFile);
 			}
 
-			// if we are making an LTO build, write the lto file next to build so dsymutil can find it
-			if (LinkEnvironment.bAllowLTCG)
-			{
-				DirectoryReference LtoObjectDir;
-				if (Target!.bShouldCompileAsDLL)
-				{
-					// go up a directory so we don't put this big file into the framework
-					LtoObjectDir = DirectoryReference.Combine(OutputFile.Directory.Location.ParentDirectory!, $"{OutputFile.Name}.lto.o");
-				}
-				else
-				{
-					LtoObjectDir = DirectoryReference.Combine(OutputFile.Directory.Location, $"{OutputFile.Name}.lto.o");
-				}
-				LinkArguments.Add($"-flto -Xlinker -object_path_lto -Xlinker \"{NormalizeCommandLinePath(LtoObjectDir, LinkEnvironment.RootPaths)}\"");
-			}
+			GetLinkArguments_LTOObjectPath(LinkEnvironment, OutputFile, bBuildImportLibraryOnly, LinkArguments);
 
 			// Add the output file to the command-line.
 			LinkArguments.Add($"-o \"{NormalizeCommandLinePath(OutputFile, LinkEnvironment.RootPaths)}\"");

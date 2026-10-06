@@ -132,8 +132,6 @@ namespace UnrealBuildTool
 
 		public abstract ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules Target);
 
-		protected override bool PGOImpliesLTCG => false;
-
 		public override void GetExternalBuildMetadata(FileReference? ProjectFile, StringBuilder Metadata)
 		{
 			base.GetExternalBuildMetadata(ProjectFile, Metadata);
@@ -209,6 +207,11 @@ namespace UnrealBuildTool
 			if (GetAppleTargetRules(Target).bEnableAddressSanitizer)
 			{
 				Target.StaticAllocator = StaticAllocatorType.Ansi;
+			}
+
+			if (Target.bPGOOptimize || Target.bPGOProfile)
+			{
+				Target.bAllowLTCG = true;
 			}
 		}
 

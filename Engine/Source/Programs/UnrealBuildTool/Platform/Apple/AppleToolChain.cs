@@ -1000,6 +1000,33 @@ namespace UnrealBuildTool
 			Arguments.Add("-dead_strip");
 		}
 
+		/// <summary>
+		/// Whether a link keeps its LTO objects for dsymutil. Stub links are excluded because they share the binary's file name and never feed dsymutil.
+		/// </summary>
+		protected static bool RetainsLTOObjects(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly)
+		{
+			return LinkEnvironment.bAllowLTCG && !LinkEnvironment.bIsBuildingLibrary && !bBuildImportLibraryOnly;
+		}
+
+		/// <summary>
+		/// Keeps LTO objects in the intermediate directory so dsymutil can read them without them being packaged with the binaries.
+		/// </summary>
+		protected void GetLinkArguments_LTOObjectPath(LinkEnvironment LinkEnvironment, FileItem OutputFile, bool bBuildImportLibraryOnly, List<string> Arguments)
+		{
+			if (!RetainsLTOObjects(LinkEnvironment, bBuildImportLibraryOnly))
+			{
+				return;
+			}
+
+			if (LinkEnvironment.IntermediateDirectory == null)
+			{
+				throw new BuildException($"Linking {OutputFile.Name} with LTO requires an intermediate directory for its LTO objects.");
+			}
+
+			DirectoryReference LTOObjectDir = DirectoryReference.Combine(LinkEnvironment.IntermediateDirectory, $"{OutputFile.Name}.lto.o");
+			Arguments.Add($"-Xlinker -object_path_lto -Xlinker \"{NormalizeCommandLinePath(LTOObjectDir, LinkEnvironment.RootPaths)}\"");
+		}
+
 		protected override void GetArchiveArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
 		{
 			base.GetArchiveArguments_Global(LinkEnvironment, Arguments);

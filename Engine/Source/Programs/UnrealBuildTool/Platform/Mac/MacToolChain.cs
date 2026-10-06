@@ -548,6 +548,11 @@ namespace UnrealBuildTool
 			LinkAction.bCanExecuteInUBA = true;
 			LinkAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
 			LinkAction.ArtifactMode = ArtifactMode.Enabled;
+			// Cached links restore only declared outputs, which don't include the retained LTO objects.
+			if (RetainsLTOObjects(LinkEnvironment, bBuildImportLibraryOnly))
+			{
+				LinkAction.ArtifactMode = ArtifactMode.None;
+			}
 
 			List<string> LinkArguments = new();
 			if (LinkEnvironment.bIsBuildingLibrary)
@@ -793,6 +798,8 @@ namespace UnrealBuildTool
 			{
 				LinkArguments.Add(Filename);
 			}
+
+			GetLinkArguments_LTOObjectPath(LinkEnvironment, OutputFile, bBuildImportLibraryOnly, LinkArguments);
 
 			// Add the output file to the command-line.
 			LinkArguments.Add(String.Format("-o \"{0}\"", NormalizeCommandLinePath(OutputFile, LinkEnvironment.RootPaths)));
