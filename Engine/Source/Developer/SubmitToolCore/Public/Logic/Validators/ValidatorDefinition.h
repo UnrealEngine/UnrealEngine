@@ -574,6 +574,12 @@ struct FPreflightValidatorDefinition : public FValidatorDefinition
 	///
 	UPROPERTY()
 	bool bShelfFingerprintStealthMode = false;
+
+	///
+	/// Templates whose warnings-only preflights are accepted even when bTreatWarningsAsErrors is set.
+	///
+	UPROPERTY()
+	TArray<FString> WarningsAllowedTemplates;
 };
 
 

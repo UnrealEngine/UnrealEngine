@@ -381,7 +381,7 @@ TSharedPtr<SWidget> FPreflightValidator::GetValidatorUI() const
 									FailedPreflights.Add(FoundData);
 									break;
 								case EPreflightOutcome::Warnings:
-									if(Definition->bTreatWarningsAsErrors)
+									if(Definition->bTreatWarningsAsErrors && !GetTypedDefinition<FPreflightValidatorDefinition>()->WarningsAllowedTemplates.Contains(FoundData->TemplateId))
 									{
 										LogFailure(FString::Printf(TEXT("[%s] %s preflight has completed with warnings and they are treated as errors."), *GetValidatorName(), *PreflightId));
 										FailedPreflights.Add(FoundData);
