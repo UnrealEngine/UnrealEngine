@@ -13,6 +13,11 @@ namespace UE::UAF::Layering
 
 		virtual ~IUAFLayerNode() = default;
 		virtual void ResetBlendState() = 0;
+
+		// Whether the layer is fully blended out and not suspended by its content, see IUAFNodeContentState
+		virtual bool CanBePruned() const = 0;
+
+		// Whether the layer is disabled or suspended and fully blended out. See CanBePruned for the difference.
 		virtual bool IsFullyBlendedOut() const = 0;
 	};
 }

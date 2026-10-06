@@ -11,6 +11,7 @@ namespace UE::UAF::Layering
 	{
 		// Evaluates all bindable layer properties against the asset instance and updates the blend state accordingly.
 		// Handles blend curve/option changes, blend in/out time changes, target weight changes, and layer activation/deactivation.
+		// InstanceData.bContentRequestsSuspension optionally suspends the layer on top of its LayerEnabled binding.
 		static void UpdateLayerBlendData(FUAFLayerBlendData& InstanceData, const FUAFLayerProperties& LayerProperties, FUAFAssetInstance* AssetInstance);
 		
 		// Advances the alpha blend by delta time and caches the resulting effective layer weight.

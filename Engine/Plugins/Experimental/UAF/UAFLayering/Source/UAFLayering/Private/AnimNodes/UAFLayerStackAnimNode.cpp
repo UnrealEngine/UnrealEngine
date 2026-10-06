@@ -145,7 +145,7 @@ namespace UE::UAF::Layering
 			{
 				if (IUAFLayerNode* LayerNode = Cast<IUAFLayerNode>(GetChildAt(Slot.ChildIndex)))
 				{
-					if (LayerNode->IsFullyBlendedOut())
+					if (LayerNode->CanBePruned())
 					{
 						// Prune no longer active branches
 						SetChildAt(Slot.ChildIndex, nullptr);

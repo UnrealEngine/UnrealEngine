@@ -1,0 +1,16 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+
+#include "UAFLayerNodeContentStateTests.generated.h"
+
+// Stands in for the layer input that a slot driven slot gets as its fallback
+USTRUCT(meta = (Hidden))
+struct FUAFTestLayerFallbackDesc : public UE::UAF::FUAFAnimNodeDesc
+{
+	GENERATED_BODY()
+
+	virtual UE::UAF::FUAFAnimNodePtr CreateInstance(UE::UAF::FUAFAnimGraphUpdateContext& Context) const override;
+};

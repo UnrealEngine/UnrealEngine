@@ -324,4 +324,263 @@ namespace UE::UAF::Tests
 		REQUIRE(Data.TargetLayerWeight == 1.0f);
 		REQUIRE(Data.EffectiveLayerWeight == 0.42f);
 	}
+
+	// ------------------------------------------------------------------
+	// Content suspension
+	// ------------------------------------------------------------------
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.SuspensionBlendsOutEnabledLayerWithItsBlendTime", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// Suspending an enabled layer -> blends out over the suspension's blend time.
+		FUAFLayerBlendData Data;
+		Data.bHasUpdated = true;
+		FUAFLayerProperties Props;
+		Props.BlendOutTime.SetConstantValue(0.4f);
+
+		Data.bContentRequestsSuspension = true;
+		Data.ContentBlendTime = 0.25f;
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.bLayerEnabled == false);
+		REQUIRE(Data.bLayerSuspended == true);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.25f);
+		REQUIRE(Data.AlphaBlend.GetDesiredValue() == 0.0f);
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.FirstUpdateSnapsToContentSuspension", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// Content that is inactive on the first update -> the layer snaps out, ignoring both blend times.
+		FUAFLayerBlendData Data;
+		FUAFLayerProperties Props;
+		Props.BlendOutTime.SetConstantValue(0.4f);
+
+		Data.bContentRequestsSuspension = true;
+		Data.ContentBlendTime = 0.25f;
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.bLayerSuspended == true);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.0f);
+		REQUIRE(Data.AlphaBlend.GetDesiredValue() == 0.0f);
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.SuspensionWithoutBlendTimeUsesLayerBlendOutTime", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// Suspending without a suspension blend time -> blends out over the layer's blend out time.
+		FUAFLayerBlendData Data;
+		Data.bHasUpdated = true;
+		FUAFLayerProperties Props;
+		Props.BlendOutTime.SetConstantValue(0.4f);
+
+		Data.bContentRequestsSuspension = true;
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.bLayerSuspended == true);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.4f);
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.LiftingSuspensionBlendsInWithItsBlendTime", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// Lifting a suspension with LayerEnabled true -> blends in over the suspension's blend time.
+		FUAFLayerBlendData Data;
+		Data.bHasUpdated = true;
+		Data.bLayerEnabled = false;
+		Data.bLayerSuspended = true;
+		Data.EffectiveLayerWeight = 0.0f;
+		FUAFLayerProperties Props;
+		Props.LayerEnabled.SetConstantValue(true);
+		Props.BlendInTime.SetConstantValue(0.6f);
+
+		Data.ContentBlendTime = 0.3f;
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.bLayerEnabled == true);
+		REQUIRE(Data.bLayerSuspended == false);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.3f);
+		REQUIRE(Data.AlphaBlend.GetDesiredValue() == 1.0f);
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.LiftingSuspensionKeepsLayerDisabledByBinding", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// Lifting a suspension with LayerEnabled false -> the layer stays disabled and its blend out is untouched.
+		FUAFLayerBlendData Data;
+		Data.bLayerEnabled = false;
+		Data.bLayerSuspended = true;
+		Data.EffectiveLayerWeight = 0.5f;
+		Data.AlphaBlend = LayeringBlendHelpers::CreateBlendBlendingOut(0.2f);
+		FUAFLayerProperties Props;
+		Props.LayerEnabled.SetConstantValue(false);
+
+		Data.ContentBlendTime = 1.0f;
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.bLayerEnabled == false);
+		REQUIRE(Data.bLayerSuspended == false);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.2f);
+		REQUIRE(Data.AlphaBlend.GetDesiredValue() == 0.0f);
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.LiftingSuspensionWithoutBlendTimeUsesLayerBlendInTime", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// Lifting a suspension without a suspension blend time -> blends in over the layer's blend in time.
+		FUAFLayerBlendData Data;
+		Data.bHasUpdated = true;
+		Data.bLayerEnabled = false;
+		Data.bLayerSuspended = true;
+		Data.EffectiveLayerWeight = 0.0f;
+		FUAFLayerProperties Props;
+		Props.LayerEnabled.SetConstantValue(true);
+		Props.BlendInTime.SetConstantValue(0.6f);
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.bLayerEnabled == true);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.6f);
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.DisabledBindingIgnoresSuspensionAndItsBlendTime", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// LayerEnabled false -> the suspension is ignored, the layer blends out over its own time and is not kept alive.
+		FUAFLayerBlendData Data;
+		FUAFLayerProperties Props;
+		Props.LayerEnabled.SetConstantValue(false);
+		Props.BlendOutTime.SetConstantValue(0.4f);
+
+		Data.bContentRequestsSuspension = true;
+		Data.ContentBlendTime = 0.25f;
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.bLayerEnabled == false);
+		REQUIRE(Data.bLayerSuspended == false);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.4f);
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.ReenablingBindingUsesLayerBlendInTime", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// Re-enabling via LayerEnabled -> blends in over the layer's blend in time, even with a suspension blend time present.
+		FUAFLayerBlendData Data;
+		Data.bLayerEnabled = false;
+		Data.EffectiveLayerWeight = 0.0f;
+		FUAFLayerProperties Props;
+		Props.BlendInTime.SetConstantValue(0.6f);
+
+		Data.ContentBlendTime = 0.3f;
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.bLayerEnabled == true);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.6f);
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.ContentWithoutContentStateLiftsSuspension", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// No content suspension -> the suspension is lifted and the layer blends in over its own blend in time.
+		FUAFLayerBlendData Data;
+		Data.bHasUpdated = true;
+		Data.bLayerEnabled = false;
+		Data.bLayerSuspended = true;
+		Data.EffectiveLayerWeight = 0.0f;
+		FUAFLayerProperties Props;
+		Props.LayerEnabled.SetConstantValue(true);
+		Props.BlendInTime.SetConstantValue(0.6f);
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.bLayerEnabled == true);
+		REQUIRE(Data.bLayerSuspended == false);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.6f);
+		REQUIRE(Data.AlphaBlend.GetDesiredValue() == 1.0f);
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.RepeatedSuspensionDoesNotRestartBlend", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// Repeating the same suspension -> the in-progress blend out is left alone.
+		FUAFLayerBlendData Data;
+		Data.bLayerEnabled = false;
+		Data.bLayerSuspended = true;
+		Data.EffectiveLayerWeight = 0.5f;
+		Data.AlphaBlend = LayeringBlendHelpers::CreateBlendBlendingOut(0.2f);
+		FUAFLayerProperties Props;
+
+		Data.bContentRequestsSuspension = true;
+		Data.ContentBlendTime = 1.0f;
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.bLayerEnabled == false);
+		REQUIRE(Data.bLayerSuspended == true);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.2f);
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.SuspendedLayerStaysAtZeroWhenWeightChanges", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// A suspended layer that finished blending out -> a new desired weight does not pop it back in.
+		FUAFLayerBlendData Data;
+		Data.bHasUpdated = true;
+		Data.bLayerEnabled = false;
+		Data.bLayerSuspended = true;
+		Data.bContentRequestsSuspension = true;
+		Data.EffectiveLayerWeight = 0.0f;
+		Data.AlphaBlend = LayeringBlendHelpers::CreateBlendCompletedAtZero();
+		FUAFLayerProperties Props;
+		Props.DesiredLayerWeight.SetConstantValue(0.5f);
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+		FUAFLayeringUtils::UpdateLayerBlend(Data, 0.016f);
+
+		REQUIRE(Data.TargetLayerWeight == 0.5f);
+		REQUIRE(Data.EffectiveLayerWeight == 0.0f);
+		REQUIRE(Data.AlphaBlend.IsComplete());
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.BlendTimeBindingDoesNotRetimeContentBlend", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// The layer blend out time changes during a blend out the content timed -> the content's blend time is kept.
+		FUAFLayerBlendData Data;
+		Data.bHasUpdated = true;
+		Data.AlphaBlend = LayeringBlendHelpers::CreateCompletedBlend();
+		FUAFLayerProperties Props;
+		Props.BlendOutTime.SetConstantValue(0.4f);
+
+		Data.bContentRequestsSuspension = true;
+		Data.ContentBlendTime = 0.25f;
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+		FUAFLayeringUtils::UpdateLayerBlend(Data, 0.1f);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.25f);
+		REQUIRE_FALSE(Data.AlphaBlend.IsComplete());
+
+		Props.BlendOutTime.SetConstantValue(0.8f);
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.LayerBlendOutTime == 0.8f);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.25f);
+	}
+
+	TEST_CASE("FUAFLayeringUtils::UpdateLayerBlendData.BlendTimeBindingRetimesContentBlendWithoutBlendTime", "[UAF][UAFLayering][unit][MustPass]")
+	{
+		// The content suspends the layer without a blend time of its own -> the layer blend out time still retimes it.
+		FUAFLayerBlendData Data;
+		Data.bHasUpdated = true;
+		Data.AlphaBlend = LayeringBlendHelpers::CreateCompletedBlend();
+		FUAFLayerProperties Props;
+		Props.BlendOutTime.SetConstantValue(0.4f);
+
+		Data.bContentRequestsSuspension = true;
+
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+		FUAFLayeringUtils::UpdateLayerBlend(Data, 0.1f);
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.4f);
+		REQUIRE_FALSE(Data.AlphaBlend.IsComplete());
+
+		Props.BlendOutTime.SetConstantValue(0.8f);
+		FUAFLayeringUtils::UpdateLayerBlendData(Data, Props, nullptr);
+
+		REQUIRE(Data.AlphaBlend.GetBlendTime() == 0.8f);
+	}
 }

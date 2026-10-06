@@ -5,6 +5,7 @@
 #include "AlphaBlend.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "Curves/CurveFloat.h"
+#include "Misc/Optional.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 
@@ -57,9 +58,27 @@ namespace UE::UAF::Layering
 	// target weight, blend timing, and the discrete alpha blend driving transitions between them.
 	struct FUAFLayerBlendData
 	{
-		// If the layer is currently enabled or not. 
+		// If the layer is currently enabled or not.
 		bool bLayerEnabled = true;
-		
+
+		// LayerEnabled is true but the layer's content suspends it. Suspended layers are never pruned.
+		bool bLayerSuspended = false;
+
+		// Set by the layer from its content before each blend update, see IUAFNodeContentState.
+		// The content has nothing to play and asks to suspend the layer. Only takes effect while LayerEnabled is true.
+		bool bContentRequestsSuspension = false;
+
+		// Blend time for activation changes caused by the content. Unset uses the layer's blend times.
+		TOptional<float> ContentBlendTime;
+
+		// The current blend uses a time from the content, so changes to the BlendInTime or BlendOutTime bindings
+		// do not retime it.
+		bool bIsBlendTimedByContent = false;
+
+		// Set by the layer after its first update. Until then UpdateLayerBlendData snaps to the state the content
+		// reports, instead of blending to it.
+		bool bHasUpdated = false;
+
 		// The cached effective layer weight - the actual weight used when applying this layer based on the target weight and any active blends
 		float EffectiveLayerWeight = 1.0f;
 			

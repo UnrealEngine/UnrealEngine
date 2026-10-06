@@ -31,6 +31,9 @@ protected:
 	// Creates the provider specific part of this layer's content widget. The input pose type row is placed above it.
 	virtual TSharedRef<SWidget> CreateContentBodyWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) { return SNullWidget::NullWidget; }
 
+	// Whether the content consumes the input pose. If not, the input row is hidden and no input pose is compiled.
+	virtual bool UsesInputPose() const { return true; }
+
 private:
 	// Creates the anim node desc that produces the input pose for the content node.
 	bool CreateInputPoseAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutInputPoseNodeDesc) const;
