@@ -15,6 +15,8 @@ struct FWindowsGPUInfo
 	uint32 DeviceId = 0;
 	uint64 DedicatedVideoMemory = 0;
 	FString AdapterName;
+	// True when UMA is confirmed; false also includes unknown.
+	bool bIsIntegrated = false;
 };
 
 class FWindowsD3D

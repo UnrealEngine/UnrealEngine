@@ -687,12 +687,9 @@ static bool ShouldDefaultToPerformanceMode(bool& bOutForceD3D11)
 		return true;
 	}
 
-	// Force Performance mode for laptops. We don't have an explicit way to check for laptops
-	// so we use whether we're running on battery as a proxy.
-	bool bIsLaptop = FPlatformMisc::IsRunningOnBattery();
-	if (GConfig->GetBoolOrDefault(TEXT("PerformanceMode"), TEXT("bDefaultOnLaptops"), false, GEngineIni) && bIsLaptop)
+	if (BestGPUInfo.bIsIntegrated && GConfig->GetBoolOrDefault(TEXT("PerformanceMode"), TEXT("bDefaultOnIntegratedGPU"), false, GEngineIni))
 	{
-		UE_LOGF(LogRHI, Log, "Running on laptop: default feature level to %ls", GetLogName(ERHIFeatureLevel::ES3_1));
+		UE_LOGF(LogRHI, Log, "Integrated GPU (%ls): default feature level to %ls", *BestGPUInfo.AdapterName, GetLogName(ERHIFeatureLevel::ES3_1));
 		ForceES31 = true;
 		return true;
 	}

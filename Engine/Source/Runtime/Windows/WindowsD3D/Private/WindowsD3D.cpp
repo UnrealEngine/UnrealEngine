@@ -15,6 +15,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogD3D, Log, All);
 
 static TMap<uint64, TPair<TRefCountPtr<ID3D11Device>, int32>> D3D11AdapterDevices;
 static TMap<uint64, TRefCountPtr<ID3D12Device>> D3D12AdapterDevices;
+// Retained after probe-device cleanup because adapter selection also remains cached.
+static TMap<uint64, bool> AdapterIsUMA;
 
 enum class ED3DGpuVendorId : uint32
 {
@@ -140,7 +142,14 @@ FWindowsGPUInfo FWindowsD3D::GetExpectedGPUInfo()
 		Luid = ChooseD3D11Adapter(DesiredAdapaterLuid);
 	}
 
-	return Luid ? GetSpecificGPUInfo(Luid) : GetGPUInfoByDedicatedMemory();
+	if (!Luid)
+	{
+		return GetGPUInfoByDedicatedMemory();
+	}
+
+	FWindowsGPUInfo Info = GetSpecificGPUInfo(Luid);
+	Info.bIsIntegrated = ConvertToGpuVendorId(Info.VendorId) != ED3DGpuVendorId::Microsoft && AdapterIsUMA.FindRef(Luid);
+	return Info;
 }
 
 FWindowsGPUInfo FWindowsD3D::GetGPUInfoByDedicatedMemory()
@@ -224,6 +233,7 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 
 	D3D12_FEATURE_DATA_ARCHITECTURE data{};
 	bOutUMA = SUCCEEDED(Device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &data, sizeof(D3D12_FEATURE_DATA_ARCHITECTURE))) && data.UMA;
+	AdapterIsUMA.Add(Luid, bOutUMA);
 	return true;
 }
 
@@ -326,6 +336,7 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 
 	D3D11_FEATURE_DATA_D3D11_OPTIONS2 FeatureData = {};
 	bOutUMA = SUCCEEDED(D3DDevice->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &FeatureData, sizeof(FeatureData))) && FeatureData.UnifiedMemoryArchitecture;
+	AdapterIsUMA.Add(Luid, bOutUMA);
 
 	return true;
 }
