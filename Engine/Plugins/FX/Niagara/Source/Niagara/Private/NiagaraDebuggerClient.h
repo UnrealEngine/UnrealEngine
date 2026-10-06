@@ -19,6 +19,8 @@ Controller class running on game clients that handles the passing of messages to
 #endif
 
 class FMessageEndpoint;
+class UNiagaraSystem;
+class UWorld;
 
 #if WITH_PARTICLE_PERF_STATS
 
@@ -95,6 +97,21 @@ private:
 	bool UpdateOutliner(float DeltaSeconds);
 
 	void CaptureOutlinerData(FNiagaraOutlinerData& OutlinerData);
+
+	/** Adds the entries for every instance hosted by a UNiagaraComponent. */
+	void CaptureOutlinerComponents(FNiagaraOutlinerData& OutlinerData);
+
+	/** Adds the entries for every live instance not hosted by a UNiagaraComponent, which the component pass cannot see. */
+	void CaptureOutlinerHostedInstances(FNiagaraOutlinerData& OutlinerData);
+
+	/** Adds the entries for instances not hosted by a UNiagaraComponent that the scalability manager has put to sleep. */
+	void CaptureOutlinerAsleepInstances(FNiagaraOutlinerData& OutlinerData);
+
+	/** One entry for an instance not hosted by a UNiagaraComponent; shared by the live and asleep passes. */
+	void AddHostedOutlinerEntry(FNiagaraOutlinerData& OutlinerData, FNiagaraSystemInstance& SystemInstance);
+
+	/** The outliner bucket for one system in one world, filling in the world and system level data on first use. */
+	FNiagaraOutlinerSystemData& FindOrAddOutlinerSystemData(FNiagaraOutlinerData& OutlinerData, UWorld* World, UNiagaraSystem* System);
 
 	/** Holds the session and instance identifier. */
 	FGuid SessionId;

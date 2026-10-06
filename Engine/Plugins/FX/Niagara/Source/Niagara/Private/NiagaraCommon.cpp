@@ -163,6 +163,31 @@ void FNiagaraSystemUpdateContext::CommitUpdate()
 		}
 	}
 	SystemSimsToRecache.Empty();
+
+	// A search Add skipped with no componentless instance alive. If a host has built one since, the systems that search
+	// would have matched are no longer known, so every loaded system is bumped; bumping too many only costs a rebuild.
+	if (bRevisionSearchSkipped && FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		for (TObjectIterator<UNiagaraSystem> It; It; ++It)
+		{
+			if (!It->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				SystemsToIncrementRevision.Add(*It);
+			}
+		}
+	}
+	bRevisionSearchSkipped = false;
+
+	// Not gated on IsReadyToRun: a host that rebuilds against a system mid-compile must still read as stale once the
+	// compile lands. Done before the reinits and hosted resets below so the instances they rebuild record the new value.
+	for (const UNiagaraSystem* NiagaraSystem : SystemsToIncrementRevision)
+	{
+		if (NiagaraSystem)
+		{
+			NiagaraSystem->IncrementInstanceRevision();
+		}
+	}
+	SystemsToIncrementRevision.Empty();
 	
 	for (UNiagaraComponent* Comp : ComponentsToReInit)
 	{
@@ -199,17 +224,19 @@ void FNiagaraSystemUpdateContext::CommitUpdate()
 		}
 	}
 	ComponentsToNotifySimDestroy.Empty();
+
+	// Fired last so the recached simulations exist before the rebuild. Each request carries its own liveness.
+	for (FInstanceUpdateContextMap::TConstIterator It(HostedInstanceResets); It; ++It)
+	{
+		It.Value().ExecuteIfBound();
+	}
+	HostedInstanceResets.Empty();
+	SystemsAdded.Empty();
 }
 
 void FNiagaraSystemUpdateContext::AddAll(bool bReInit)
 {
-	for (TObjectIterator<UNiagaraComponent> It; It; ++It)
-	{
-		UNiagaraComponent* Comp = *It;
-		check(Comp);
-		bool bAllowDestroySystemSim = true;
-		AddInternal(Comp, bReInit, bAllowDestroySystemSim);
-	}
+	AddComponentsWithMatchingSystem(bReInit, [](const UNiagaraSystem*) { return true; });
 }
 
 void FNiagaraSystemUpdateContext::AddSoloComponent(UNiagaraComponent* Component, bool bReInit)
@@ -222,44 +249,69 @@ void FNiagaraSystemUpdateContext::AddSoloComponent(UNiagaraComponent* Component,
 	}
 }
 
+bool FNiagaraSystemUpdateContext::IsSystemAdded(const UNiagaraSystem* System, bool bReInit) const
+{
+	return SystemsAdded.Contains(TPair<FObjectKey, bool>(FObjectKey(System), bReInit));
+}
+
 void FNiagaraSystemUpdateContext::Add(const UNiagaraSystem* System, bool bReInit)
 {
+	SystemsAdded.Add(TPair<FObjectKey, bool>(FObjectKey(System), bReInit));
+
 	AddComponentsWithMatchingSystem(bReInit,
 		[System](const UNiagaraSystem* SystemOnComponent)
 		{
 			return SystemOnComponent == System;
-		});
+		}, { System });
 }
 #if WITH_EDITORONLY_DATA
 
 void FNiagaraSystemUpdateContext::Add(const FVersionedNiagaraEmitterBase& Emitter, bool bReInit)
 {
+	TArray<const UNiagaraSystem*> ParentSystems;
+	if (const UNiagaraSystem* ParentSystem = Emitter.Emitter ? Emitter.Emitter->GetTypedOuter<UNiagaraSystem>() : nullptr)
+	{
+		ParentSystems.Add(ParentSystem);
+	}
+
 	AddComponentsWithMatchingSystem(bReInit,
 		[&Emitter](const UNiagaraSystem* System)
 		{
 			// only worry about systems that are fully loaded (and don't force it to be fully loaded just because it shows up in the iterator
 			return System->bFullyLoaded && System->UsesEmitter(Emitter);
-		});
+		}, ParentSystems);
 }
 
 void FNiagaraSystemUpdateContext::Add(const FVersionedNiagaraEmitter& Emitter, bool bReInit)
 {
+	TArray<const UNiagaraSystem*> ParentSystems;
+	if (const UNiagaraSystem* ParentSystem = Emitter.Emitter ? Emitter.Emitter->GetTypedOuter<UNiagaraSystem>() : nullptr)
+	{
+		ParentSystems.Add(ParentSystem);
+	}
+
 	AddComponentsWithMatchingSystem(bReInit,
 		[&Emitter](const UNiagaraSystem* System)
 		{
 			// only worry about systems that are fully loaded (and don't force it to be fully loaded just because it shows up in the iterator
 			return System->bFullyLoaded && System->UsesEmitter(Emitter);
-		});
+		}, ParentSystems);
 }
 
 void FNiagaraSystemUpdateContext::Add(const UNiagaraScript* Script, bool bReInit)
 {
+	TArray<const UNiagaraSystem*> ParentSystems;
+	if (const UNiagaraSystem* ParentSystem = Script ? Script->GetTypedOuter<UNiagaraSystem>() : nullptr)
+	{
+		ParentSystems.Add(ParentSystem);
+	}
+
 	AddComponentsWithMatchingSystem(bReInit,
 		[Script](const UNiagaraSystem* System)
 		{
 			// only worry about systems that are fully loaded (and don't force it to be fully loaded just because it shows up in the iterator)
 			return System->bFullyLoaded && System->UsesScript(Script);
-		});
+		}, ParentSystems);
 }
 
 void FNiagaraSystemUpdateContext::Add(const UNiagaraParameterCollection* Collection, bool bReInit)
@@ -275,9 +327,8 @@ void FNiagaraSystemUpdateContext::Add(const UNiagaraParameterCollection* Collect
 #endif
 
 template <typename SystemMatchesFunc>
-void FNiagaraSystemUpdateContext::AddComponentsWithMatchingSystem(bool bReInit, SystemMatchesFunc&& SystemMatches)
+void FNiagaraSystemUpdateContext::AddComponentsWithMatchingSystem(bool bReInit, SystemMatchesFunc&& SystemMatches, TConstArrayView<const UNiagaraSystem*> SystemList)
 {
-
 	// IncrementalCook: Add a ResetContext scope so that dereferences of the Components we gather do not
 	// record build dependencies from our caller to those components. We are providing an update event
 	// to the components we gather; we are not using them for any modifications of our caller.
@@ -292,6 +343,158 @@ void FNiagaraSystemUpdateContext::AddComponentsWithMatchingSystem(bool bReInit, 
 			bool bAllowDestroySystemSim = true;
 			AddInternal(Comp, bReInit, bAllowDestroySystemSim);
 		}
+	}
+
+	AddHostedInstancesWithMatchingSystem(bReInit, SystemMatches);
+
+	// The sweeps above only find systems something is running. A stopped componentless host is found by neither, so
+	// its system has to be found directly for IsBuiltAgainstStaleSystem to catch it on the next activation. Only a reinit
+	// invalidates a kept instance; a reset-only update leaves a component's emitters in place even after a recache.
+	// A named system is always bumped: it is one set insert, and a host can build its first instance before the commit.
+	// Only the search over every loaded system is skipped when no componentless instance is alive to go stale.
+	if (bReInit)
+	{
+		if (SystemList.IsEmpty())
+		{
+			if (!FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+			{
+				// Checked again at commit, in case a host builds its first instance before then.
+				bRevisionSearchSkipped = true;
+				return;
+			}
+
+			for (TObjectIterator<UNiagaraSystem> It; It; ++It)
+			{
+				UNiagaraSystem* System = *It;
+				if (!System->HasAnyFlags(RF_ClassDefaultObject) && SystemMatches(System))
+				{
+					SystemsToIncrementRevision.Add(System);
+				}
+			}
+		}
+		else
+		{
+			for (const UNiagaraSystem* System : SystemList)
+			{
+				if (System && SystemMatches(System))
+				{
+					SystemsToIncrementRevision.Add(System);
+				}
+			}
+		}
+	}
+}
+
+template <typename SystemMatchesFunc>
+void FNiagaraSystemUpdateContext::AddHostedInstancesWithMatchingSystem(bool bReInit, SystemMatchesFunc&& SystemMatches)
+{
+	if (!FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		return;
+	}
+
+	// Fired after the walk, not during it: dropping an instance removes it from the simulation arrays being walked.
+	TArray<FNiagaraOnDestroyInstanceRequest> DestroyRequests;
+
+	FNiagaraWorldManager::ForAllSystemInstancesInAllWorlds([this, bReInit, &SystemMatches, &DestroyRequests](FNiagaraSystemInstance& SystemInstance)
+	{
+		// Anything hosted by a UNiagaraComponent was handled by the component sweep above.
+		if (SystemInstance.IsHostedByNiagaraComponent())
+		{
+			return;
+		}
+
+		UNiagaraSystem* System = SystemInstance.GetSystem();
+		if (System == nullptr || !SystemMatches(System))
+		{
+			return;
+		}
+
+		ensureMsgf(SystemInstance.GetOnUpdateContextReset().IsBound() && SystemInstance.GetOnDestroyInstanceRequest().IsBound(),
+			TEXT("An instance of %s not hosted by a UNiagaraComponent has no update context reset or destroy request bound, so this update cannot rebuild or drop it."),
+			*GetNameSafe(System));
+
+		const bool bIsActive = SystemInstance.GetRequestedExecutionState() == ENiagaraExecutionState::Active;
+
+		// A reinit drops every instance now, as ReinitializeSystem tears a component's down. Left running, a playing one
+		// would be completed at commit by its simulation being destroyed, and its owner would see a stopped effect when
+		// the reset below arrives. Dropped by request instead, the owner knows it was playing and the reset restarts it.
+		// One winding down, or whose owner bound no reset, is rebuilt on its next activation through the revision bump.
+		if ((bDestroyOnAdd || bReInit) && SystemInstance.GetOnDestroyInstanceRequest().IsBound())
+		{
+			DestroyRequests.Add(SystemInstance.GetOnDestroyInstanceRequest());
+		}
+
+		// Matches AddInternal; a hosted instance is only solo within AdvanceSimulation, so never when gathered here.
+		if (bReInit || bDestroySystemSim)
+		{
+			SystemSimsToRecache.AddUnique(System);
+		}
+		if (bReInit && bDestroySystemSim)
+		{
+			SystemSimsToDestroy.AddUnique(System);
+		}
+
+		if (bIsActive && !HostedInstanceResets.Contains(SystemInstance.GetId()))
+		{
+			const FNiagaraOnUpdateContextReset& OnUpdateContextReset = SystemInstance.GetOnUpdateContextReset();
+			if (OnUpdateContextReset.IsBound())
+			{
+				HostedInstanceResets.Add(SystemInstance.GetId(), OnUpdateContextReset);
+			}
+		}
+	}, /*bWaitForAsyncWork*/ true);
+
+	// An asleep instance has left its simulation, so the walk above cannot see it, but it keeps emitters built from the
+	// old data and a pointer to a simulation this commit may destroy. A culled component is reinitialized and culled
+	// again, as IsActiveForUpdateContext counts scalability registration; an asleep host is dropped and rebuilt the same
+	// way. Nothing ticks a complete instance, so it is safe to read here.
+	if (bReInit)
+	{
+		FNiagaraWorldManager::ForAllWorldManagers(
+			[this, &SystemMatches, &DestroyRequests](FNiagaraWorldManager& WorldManager)
+			{
+				WorldManager.ForAllScalabilityManagedInstances(
+					[this, &SystemMatches, &DestroyRequests](FNiagaraSystemInstance& SystemInstance, INiagaraScalabilityStateProvider*)
+					{
+						// A registered instance that is still live was handled by the walk above.
+						if (!SystemInstance.IsComplete() || SystemInstance.IsHostedByNiagaraComponent())
+						{
+							return;
+						}
+
+						UNiagaraSystem* System = SystemInstance.GetSystem();
+						if (System == nullptr || !SystemMatches(System))
+						{
+							return;
+						}
+
+						// The rebuild needs the recached data, even if nothing running uses this system.
+						SystemSimsToRecache.AddUnique(System);
+						if (bDestroySystemSim)
+						{
+							SystemSimsToDestroy.AddUnique(System);
+						}
+
+						if (SystemInstance.GetOnDestroyInstanceRequest().IsBound())
+						{
+							DestroyRequests.Add(SystemInstance.GetOnDestroyInstanceRequest());
+						}
+
+						const FNiagaraOnUpdateContextReset& OnUpdateContextReset = SystemInstance.GetOnUpdateContextReset();
+						if (OnUpdateContextReset.IsBound() && !HostedInstanceResets.Contains(SystemInstance.GetId()))
+						{
+							HostedInstanceResets.Add(SystemInstance.GetId(), OnUpdateContextReset);
+						}
+					}
+				);
+			}
+		);
+	}
+
+	for (const FNiagaraOnDestroyInstanceRequest& DestroyRequest : DestroyRequests)
+	{
+		DestroyRequest.ExecuteIfBound();
 	}
 }
 

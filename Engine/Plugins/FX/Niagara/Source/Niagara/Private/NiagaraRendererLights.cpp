@@ -8,7 +8,6 @@
 #include "NiagaraSettings.h"
 #include "NiagaraStats.h"
 #include "NiagaraSystemInstance.h"
-#include "NiagaraComponent.h"
 
 #include "NiagaraLightRendererProperties.h"
 #include "NiagaraRendererLights.h"
@@ -153,12 +152,10 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 	FNiagaraSystemInstance* SystemInstance = Emitter->GetParentSystemInstance();
 	FNiagaraDynamicDataLights* DynamicData = new FNiagaraDynamicDataLights(Emitter);
 
-	USceneComponent* OwnerComponent = SystemInstance->GetAttachComponent();
-	check(OwnerComponent);
-
-	// Note: We use the OwnerComponent for local space simulations as disabling requires current frame data means the one inside the simulation is old and causes a mismatch with sprite / mesh renderers
+	// Note: We use the owner transform for local space simulations as disabling requires current frame data means the one inside the simulation is old and causes a mismatch with sprite / mesh renderers.
 	const bool bUseLocalSpace = UseLocalSpace(Proxy);
-	const FTransform SimToWorld = bUseLocalSpace ? OwnerComponent->GetComponentTransform() : SystemInstance->GetLWCSimToWorld(false);
+	const FTransform InstanceSimToWorld = SystemInstance->GetLWCSimToWorld(bUseLocalSpace);
+	const FTransform SimToWorld = bUseLocalSpace ? SystemInstance->GetOwnerWorldTransform().Get(InstanceSimToWorld) : InstanceSimToWorld;
 	const FVector3f DefaultSimPos = FVector3f::ZeroVector;
 
 	const FNiagaraParameterStore& ParameterStore = Emitter->GetRendererBoundVariables();

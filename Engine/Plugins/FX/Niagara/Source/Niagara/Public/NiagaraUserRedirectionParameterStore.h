@@ -15,7 +15,7 @@ struct FNiagaraUserRedirectionParameterStore : public FNiagaraParameterStore
 {
 	GENERATED_USTRUCT_BODY()
 public:
-	FNiagaraUserRedirectionParameterStore();
+	NIAGARA_API FNiagaraUserRedirectionParameterStore();
 	FNiagaraUserRedirectionParameterStore(const FNiagaraParameterStore& Other);
 	FNiagaraUserRedirectionParameterStore& operator=(const FNiagaraParameterStore& Other);
 

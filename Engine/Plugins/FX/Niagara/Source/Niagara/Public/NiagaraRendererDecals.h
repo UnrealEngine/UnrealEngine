@@ -5,7 +5,7 @@
 #include "NiagaraRenderer.h"
 
 class FDeferredDecalProxy;
-class USceneComponent;
+class UWorld;
 
 class FNiagaraRendererDecals : public FNiagaraRenderer
 {
@@ -21,7 +21,7 @@ public:
 	NIAGARA_API virtual FNiagaraDynamicDataBase *GenerateDynamicData(const FNiagaraSceneProxy* Proxy, const UNiagaraRendererProperties* InProperties, const FNiagaraEmitterInstance* Emitter) const override;
 	//FNiagaraRenderer interface END
 
-	mutable TWeakObjectPtr<USceneComponent>		WeakOwnerComponent;
+	mutable TWeakObjectPtr<UWorld>				WeakWorld;
 	mutable TWeakObjectPtr<UMaterialInterface>	WeakMaterial;
 	mutable TArray<FDeferredDecalProxy*>		ActiveDecalProxies;
 };

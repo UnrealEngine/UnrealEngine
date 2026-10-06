@@ -168,6 +168,9 @@ public:
 
 	void PreGarbageCollect();
 	void PostReachabilityAnalysis();
+
+	/** The post-GC refresh for override stores of live instances not hosted by a UNiagaraComponent. */
+	void RefreshHostedOverrideStoresAfterGC(bool bWaitForAsyncWork);
 	void PostGarbageCollect();
 	void PreGarbageCollectBeginDestroy();
 	void RefreshOwnerAllowsScalability();
@@ -207,8 +210,8 @@ public:
 	inline UWorld* GetWorld()const { return World; }
 
 	//Various helper functions for scalability culling.
-	void RegisterWithScalabilityManager(FNiagaraSystemInstance& Instance, INiagaraScalabilityStateProvider& Provider, UObject* HostUObject, UNiagaraEffectType* EffectType);
-	void UnregisterWithScalabilityManager(FNiagaraSystemInstance& Instance, UNiagaraEffectType* EffectType);
+	NIAGARA_API void RegisterWithScalabilityManager(FNiagaraSystemInstance& Instance, INiagaraScalabilityStateProvider& Provider, UObject* HostUObject, UNiagaraEffectType* EffectType);
+	NIAGARA_API void UnregisterWithScalabilityManager(FNiagaraSystemInstance& Instance, UNiagaraEffectType* EffectType);
 
 	/** Should we cull an instance of this system at the passed location before it's even been spawned? */
 	NIAGARA_API bool ShouldPreCull(UNiagaraSystem* System, UNiagaraComponent* Component);
@@ -229,6 +232,23 @@ public:
 
 	template<typename TAction>
 	static void ForAllWorldManagers(TAction Func);
+
+	/** Visits every system instance in this manager's shared simulations. Solo instances run in private simulations
+	 * and are not reached, so this complements TObjectIterator<UNiagaraComponent> rather than replacing it; use it to
+	 * find hosts that are not components. Asleep instances are not reached either; see ForAllScalabilityManagedInstances.
+	 * Concurrent tick changes both the arrays being walked and the instances in them, so pass bWaitForAsyncWork unless
+	 * the simulations are already settled (WaitForAsyncWork).
+	 * Func must not activate, deactivate or complete an instance - that moves it between the arrays being walked. */
+	NIAGARA_API void ForAllSystemInstances(TFunctionRef<void(FNiagaraSystemInstance&)> Func, bool bWaitForAsyncWork);
+
+	/** ForAllSystemInstances over every world, for callers reacting to an asset change rather than a world event. */
+	NIAGARA_API static void ForAllSystemInstancesInAllWorlds(TFunctionRef<void(FNiagaraSystemInstance&)> Func, bool bWaitForAsyncWork);
+
+	/** Visits every instance registered with this manager's scalability managers, with the provider that registered it.
+	 * That includes asleep instances, which have left their system simulation and that ForAllSystemInstances cannot
+	 * reach; an asleep instance is complete. Registered instances that are still live are in a simulation, so settle
+	 * first if Func reads them. Func must not register or unregister an instance. */
+	NIAGARA_API void ForAllScalabilityManagedInstances(TFunctionRef<void(FNiagaraSystemInstance&, INiagaraScalabilityStateProvider*)> Func);
 
 	static void PrimePoolForAllWorlds(UNiagaraSystem* System);
 	void PrimePoolForAllSystems();
@@ -331,7 +351,10 @@ public:
 	NIAGARA_API UNiagaraDataChannelHandler* FindDataChannelHandler(const UNiagaraDataChannel* Channel);
 
 	/** Waits for all currently in flight async work to be completed. */
-	void WaitForAsyncWork();
+	NIAGARA_API void WaitForAsyncWork();
+
+	/** Whether WaitForAsyncWork would have anything to wait on. */
+	bool HasAsyncWorkInFlight();
 
 	bool UseTickPasses() const { return bUseTickPasses; }
 
@@ -388,8 +411,11 @@ private:
 	void InstanceCountCull(UNiagaraEffectType* EffectType, UNiagaraSystem* System, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FNiagaraScalabilityState& OutState);
 	void GlobalBudgetCull(const FNiagaraSystemScalabilitySettings& ScalabilitySettings, float WorstGlobalBudgetUse, FNiagaraScalabilityState& OutState);
 
+public:
 	// Returns scalability state if one exists, this function is not designed for runtime performance and for debugging only
 	bool GetScalabilityState(const FNiagaraSystemInstance* Instance, FNiagaraScalabilityState& OutState) const;
+
+private:
 
 	void HandleCSVStats(float DeltaSeconds);
 
@@ -456,6 +482,9 @@ private:
 
 	/** True if OnWorldCleanup has been called, will get reset with Init() */
 	bool bIsCleaningUp = false;
+
+	/** Set by PostReachabilityAnalysis when async work was in flight, which it cannot wait on inside GC; PostGarbageCollect refreshes hosted override stores then. */
+	bool bHostedOverrideStoresNeedRefresh = false;
 
 	float WorldLoopTime = 0.0f;
 	
@@ -528,4 +557,3 @@ void FNiagaraWorldManager::ForAllWorldManagers(TAction Func)
 		}
 	}
 }
-

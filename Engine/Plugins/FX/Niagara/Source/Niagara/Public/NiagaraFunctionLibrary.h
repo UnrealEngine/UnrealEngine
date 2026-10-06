@@ -170,11 +170,21 @@ public:
 	/** Finds an array interface of the given class. */
 	static NIAGARA_API UNiagaraDataInterface* GetDataInterface(UClass* DIClass, UNiagaraComponent* NiagaraSystem, FName OverrideName);
 
+	/** Finds an array interface of the given class in an override parameter store. */
+	static NIAGARA_API UNiagaraDataInterface* GetDataInterface(UClass* DIClass, const FNiagaraParameterStore& OverrideParameters, FName OverrideName, const UNiagaraSystem* LogAsset);
+
 	/** Finds an array interface of the given class. */
 	template<class TDIType>
 	static TDIType* GetDataInterface(UNiagaraComponent* NiagaraSystem, FName OverrideName)
 	{
 		return (TDIType*)GetDataInterface(TDIType::StaticClass(), NiagaraSystem, OverrideName);
+	}
+
+	/** Finds an array interface of the given class in an override parameter store. */
+	template<class TDIType>
+	static TDIType* GetDataInterface(const FNiagaraParameterStore& OverrideParameters, FName OverrideName, const UNiagaraSystem* LogAsset)
+	{
+		return (TDIType*)GetDataInterface(TDIType::StaticClass(), OverrideParameters, OverrideName, LogAsset);
 	}
 
 	//This is gonna be totally reworked

@@ -108,8 +108,37 @@ static FAutoConsoleVariableRef CVarNiagaraAllowDeferredReset(
 	ECVF_Default
 );
 
+namespace NiagaraSystemInstancePrivate
+{
+	// Live instances, in any world, that are not hosted by a UNiagaraComponent. See HasAnyNotHostedByNiagaraComponent.
+	static TAtomic<int32> GNumInstancesNotHostedByNiagaraComponent(0);
+
+	/** Refuses solo for an instance with no UNiagaraComponent to tick it: nothing ticks a solo simulation but that. */
+	static bool ResolveForceSolo(const FNiagaraSystemInstance& SystemInstance, bool bInForceSolo)
+	{
+		return bInForceSolo && ensureMsgf(SystemInstance.IsHostedByNiagaraComponent(),
+			TEXT("Forcing solo on a SystemInstance for system %s with no niagara component to tick it. Left on the shared simulation instead."),
+			*GetFullNameSafe(SystemInstance.GetSystem()));
+	}
+}
+
 FNiagaraSystemInstance::FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& InSystem, FNiagaraUserRedirectionParameterStore* InOverrideParameters,
                                                USceneComponent* InAttachComponent, ENiagaraTickBehavior InTickBehavior, bool bInPooled)
+	: FNiagaraSystemInstance(InWorld, InSystem, InOverrideParameters, InAttachComponent, InTickBehavior, bInPooled, TUniquePtr<INiagaraSceneComponentUtils>())
+{
+}
+
+FNiagaraSystemInstance::FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& InSystem, FNiagaraUserRedirectionParameterStore& InOverrideParameters,
+                                               TUniquePtr<INiagaraSceneComponentUtils> InSceneComponentUtils, ENiagaraTickBehavior InTickBehavior)
+	: FNiagaraSystemInstance(InWorld, InSystem, &InOverrideParameters, /*InAttachComponent*/ nullptr, InTickBehavior, /*bInPooled*/ false, MoveTemp(InSceneComponentUtils))
+{
+	ensureMsgf(SceneComponentUtils.IsValid(), TEXT("An instance of %s with no UNiagaraComponent was given no scene component utils, so nothing can name or place its owner."),
+		*GetFullNameSafe(&InSystem));
+}
+
+FNiagaraSystemInstance::FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& InSystem, FNiagaraUserRedirectionParameterStore* InOverrideParameters,
+                                               USceneComponent* InAttachComponent, ENiagaraTickBehavior InTickBehavior, bool bInPooled,
+                                               TUniquePtr<INiagaraSceneComponentUtils> InSceneComponentUtils)
 	: TickBehavior(InTickBehavior)
 	  , SystemInstanceIndex(INDEX_NONE)
 	  , SignificanceIndex(INDEX_NONE)
@@ -129,20 +158,9 @@ FNiagaraSystemInstance::FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& 
 #endif
 	  , GlobalParameters{}
 	  , SystemParameters{}
-	  , CurrentFrameIndex(1)
-	  , ParametersValid(false)
-	  , bSolo(false)
-	  , bForceSolo(false)
-	  , bNotifyOnCompletion(false), bHasGPUEmitters(false), bDataInterfacesHaveTickPrereqs(false), bDataInterfacesHaveTickPostreqs(false)
-	  , bDataInterfacesInitialized(false)
-	  , bAlreadyBound(false)
-	  , bLODDistanceIsValid(false)
-	  , bLODDistanceIsOverridden(false)
 	  , bPooled(bInPooled)
-	  , bOwnerVisible(true)
-#if WITH_EDITOR
-	  , bNeedsUIResync(false)
-#endif
+	  , bExpectsAttachComponent(InAttachComponent != nullptr)
+	  , bHostedByNiagaraComponent(Cast<UNiagaraComponent>(InAttachComponent) != nullptr)
 	  , CachedDeltaSeconds(0.0f)
 	  , TimeSinceLastForceUpdateTransform(0.0f)
 	  , FixedBounds_GT(ForceInit)
@@ -154,6 +172,11 @@ FNiagaraSystemInstance::FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& 
 {
 	static TAtomic<uint64> IDCounter(1);
 	ID = IDCounter.IncrementExchange();
+
+	if (!bHostedByNiagaraComponent)
+	{
+		++NiagaraSystemInstancePrivate::GNumInstancesNotHostedByNiagaraComponent;
+	}
 
 	LocalBounds = FBox(FVector::ZeroVector, FVector::ZeroVector);
 	if (InAttachComponent)
@@ -173,7 +196,12 @@ FNiagaraSystemInstance::FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& 
 		TickBehavior = ENiagaraTickBehavior::ForceTickFirst;
 	}
 
-	if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(InAttachComponent))
+	// Fixed for the instance's lifetime: the concurrent tick reads these through the crash reporter scope.
+	if (InSceneComponentUtils.IsValid())
+	{
+		SceneComponentUtils = MoveTemp(InSceneComponentUtils);
+	}
+	else if (UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(InAttachComponent))
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SceneComponentUtils.Reset(NiagaraComponent->CreateSceneComponentUtils());
@@ -203,7 +231,7 @@ void FNiagaraSystemInstance::Init(bool bInForceSolo)
 	// We warn if async is not complete here as we should never wait
 	WaitForConcurrentTickAndFinalize(true);
 
-	bForceSolo = bInForceSolo;
+	bForceSolo = NiagaraSystemInstancePrivate::ResolveForceSolo(*this, bInForceSolo);
 	ActualExecutionState = ENiagaraExecutionState::Inactive;
 	RequestedExecutionState = ENiagaraExecutionState::Inactive;
 	bAlreadyBound = false;
@@ -327,6 +355,13 @@ void FNiagaraSystemInstance::DumpTickInfo(FOutputDevice& Ar)
 bool FNiagaraSystemInstance::RequestCapture(const FGuid& RequestId)
 {
 	if (IsComplete() || CurrentCapture.IsValid())
+	{
+		return false;
+	}
+
+	// A capture holds the instance solo until a later tick writes the frame, and only a UNiagaraComponent ticks a solo
+	// instance.
+	if (!bHostedByNiagaraComponent)
 	{
 		return false;
 	}
@@ -599,6 +634,13 @@ void FNiagaraSystemInstance::Activate(EResetMode InResetMode)
 			// Wait for any async operations, can complete the system
 			WaitForConcurrentTickAndFinalize();
 
+			// edge case to deal with an instance that isn't being hosted by a NiagaraComponent, just ensures that the
+			// a GC that rolled through while it was idle won't leave it in a broken state when it reactivates
+			if (!bHostedByNiagaraComponent && SystemInstanceIndex == INDEX_NONE && OverrideParameters && OverrideParameters->GetUObjects().Num() > 0)
+			{
+				OverrideParameters->MarkUObjectsDirty();
+			}
+
 			DeferredResetMode = EResetMode::None;
 			Reset(InResetMode);
 		}
@@ -639,6 +681,13 @@ bool FNiagaraSystemInstance::AllocateSystemInstance(FNiagaraSystemInstancePtr& O
 	return true;
 }
 
+bool FNiagaraSystemInstance::AllocateSystemInstanceWithoutComponent(FNiagaraSystemInstancePtr& OutSystemInstanceAllocation, UWorld& InWorld, UNiagaraSystem& InSystem,
+	FNiagaraUserRedirectionParameterStore& InOverrideParameters, TUniquePtr<INiagaraSceneComponentUtils> InSceneComponentUtils, ENiagaraTickBehavior InTickBehavior)
+{
+	OutSystemInstanceAllocation = MakeShared<FNiagaraSystemInstance, ESPMode::ThreadSafe>(InWorld, InSystem, InOverrideParameters, MoveTemp(InSceneComponentUtils), InTickBehavior);
+	return true;
+}
+
 bool FNiagaraSystemInstance::DeallocateSystemInstance(FNiagaraSystemInstancePtr& SystemInstanceAllocation)
 {
 	if (SystemInstanceAllocation.IsValid())
@@ -667,6 +716,9 @@ bool FNiagaraSystemInstance::DeallocateSystemInstance(FNiagaraSystemInstancePtr&
 		SystemInstanceAllocation->OverrideParameters = nullptr;
 		SystemInstanceAllocation->OnPostTickDelegate.Unbind();
 		SystemInstanceAllocation->OnCompleteDelegate.Unbind();
+		SystemInstanceAllocation->OnRenderStateDirtyDelegate.Unbind();
+		SystemInstanceAllocation->OnUpdateContextResetDelegate.Unbind();
+		SystemInstanceAllocation->OnDestroyInstanceRequestDelegate.Unbind();
 
 		WorldManager->DestroySystemInstance(SystemInstanceAllocation);
 		check(SystemInstanceAllocation == nullptr);
@@ -1094,6 +1146,10 @@ void FNiagaraSystemInstance::ReInitInternal()
 
 	if (!System->IsValid())
 	{
+		// Recorded so a host does not rebuild a broken asset on every activation. Only a change to the asset can make
+		// it valid, and that moves the revision. Not recorded above: a system that is not ready yet must still read stale.
+		SystemRevisionAtBuild = System->GetInstanceRevision();
+
 		SetRequestedExecutionState(ENiagaraExecutionState::Disabled);
 		if ( Emitters.Num() != 0 )
 		{
@@ -1116,15 +1172,14 @@ void FNiagaraSystemInstance::ReInitInternal()
 		SystemSimulation = GetWorldManager()->GetSystemSimulation(TickGroup, System);
 	}
 
+	SystemRevisionAtBuild = System->GetInstanceRevision();
+
 	// Make sure that we've gotten propagated instance parameters before calling InitEmitters, as they might bind to them.
 	const FNiagaraSystemCompiledData& SystemCompiledData = System->GetSystemCompiledData();
 	InstanceParameters = SystemCompiledData.InstanceParamStore;
 
 	// Ensure we mark dirty our owning component to avoid leaving any dangling render state data to the system / emitter instances
-	if (USceneComponent* AttachComponent = GetAttachComponent())
-	{
-		AttachComponent->MarkRenderStateDirty();
-	}
+	MarkRenderStateDirty();
 
 	//When re initializing, throw away old emitters and init new ones.
 	Emitters.Reset();
@@ -1167,9 +1222,18 @@ void FNiagaraSystemInstance::ResetParameters()
 
 FNiagaraSystemInstance::~FNiagaraSystemInstance()
 {
+	if (!bHostedByNiagaraComponent)
+	{
+		--NiagaraSystemInstancePrivate::GNumInstancesNotHostedByNiagaraComponent;
+	}
+
 	//UE_LOGF(LogNiagara, Log, "~FNiagaraSystemInstance %p", this);
 
 	//FlushRenderingCommands();
+
+	// Cleanup marks render state dirty, which for a host that is not a UNiagaraComponent calls into it. Nothing is left for the
+	// owner to refresh once we are being destroyed, and it may already be gone.
+	OnRenderStateDirtyDelegate.Unbind();
 
 	Cleanup();
 
@@ -1219,10 +1283,7 @@ void FNiagaraSystemInstance::Cleanup()
 	UnbindParameters();
 
 	// Ensure we mark dirty our owning component to avoid leaving any dangling render state data to the system / emitter instances
-	if (USceneComponent* AttachComponent = GetAttachComponent())
-	{
-		AttachComponent->MarkRenderStateDirty();
-	}
+	MarkRenderStateDirty();
 
 	// Clear out the emitters.
 	Emitters.Empty(0);
@@ -1241,7 +1302,7 @@ void FNiagaraSystemInstance::BindParameters()
 			OverrideParameters->Bind(&InstanceParameters);
 		}
 	}
-	else
+	else if (bHostedByNiagaraComponent)
 	{
 		UE_LOGF(LogNiagara, Warning, "OverrideParameters is null.  Component(%ls) System(%ls)", *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(GetSystem()));
 	}
@@ -1437,10 +1498,7 @@ void FNiagaraSystemInstance::UpdateLWCTile(const FVector3f& InLWCTile, FNiagaraD
 	// Set the new tile and invalidate the render state to ensure the proxy is updated with the latest tile
 	LWCTile = InLWCTile;
 
-	if (USceneComponent* Component = GetAttachComponent())
-	{
-		Component->MarkRenderStateDirty();
-	}
+	MarkRenderStateDirty();
 }
 
 FNiagaraWorldManager* FNiagaraSystemInstance::GetWorldManager() const
@@ -1504,6 +1562,39 @@ TOptional<FVector> FNiagaraSystemInstance::GetOwnerVelocity() const
 	}
 
 	return TOptional<FVector>();
+}
+
+void FNiagaraSystemInstance::MarkRenderStateDirty()
+{
+	// Whoever owns the proxy: a UNiagaraComponent host, or any other host through the delegate.
+	if (bHostedByNiagaraComponent)
+	{
+		if (USceneComponent* AttachComponent = GetAttachComponent())
+		{
+			AttachComponent->MarkRenderStateDirty();
+		}
+	}
+	else
+	{
+		OnRenderStateDirtyDelegate.ExecuteIfBound();
+
+		// A caller of the constructor that takes an attach component can still pass one that is not a UNiagaraComponent,
+		// and may bind nothing above; it was always marked dirty before componentless hosts existed, so it still is.
+		if (USceneComponent* AttachComponent = GetAttachComponent())
+		{
+			AttachComponent->MarkRenderStateDirty();
+		}
+	}
+}
+
+bool FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent()
+{
+	return NiagaraSystemInstancePrivate::GNumInstancesNotHostedByNiagaraComponent.Load(EMemoryOrder::Relaxed) > 0;
+}
+
+bool FNiagaraSystemInstance::IsBuiltAgainstStaleSystem() const
+{
+	return System == nullptr || SystemRevisionAtBuild != System->GetInstanceRevision();
 }
 
 bool FNiagaraSystemInstance::RequiresGlobalDistanceField() const
@@ -2518,7 +2609,7 @@ void FNiagaraSystemInstance::SimCacheTick_GameThread(UNiagaraSimCache* SimCache,
 	}
 
 	// If the attached component is marked pending kill the instance is no longer valid
-	if (GetAttachComponent() == nullptr)
+	if (bExpectsAttachComponent && GetAttachComponent() == nullptr)
 	{
 		Complete(true);
 		return;
@@ -2703,7 +2794,7 @@ void FNiagaraSystemInstance::Tick_GameThread(float DeltaSeconds)
 	WaitForConcurrentTickAndFinalize(true);
 
 	// If the attached component is marked pending kill the instance is no longer valid
-	if ( GetAttachComponent() == nullptr )
+	if (bExpectsAttachComponent && GetAttachComponent() == nullptr)
 	{
 		Complete(true);
 		return;
@@ -2715,14 +2806,11 @@ void FNiagaraSystemInstance::Tick_GameThread(float DeltaSeconds)
 	}
 
 	// If the interfaces have changed in a meaningful way, we need to potentially rebind and update the values.
-	if (OverrideParameters->GetInterfacesDirty())
+	if (OverrideParameters && OverrideParameters->GetInterfacesDirty())
 	{
 		Reset(EResetMode::ReInit);
 
-		if (USceneComponent* Component = GetAttachComponent())
-		{
-			Component->MarkRenderStateDirty();
-		}
+		MarkRenderStateDirty();
 		return;
 	}
 
@@ -3194,7 +3282,7 @@ void FNiagaraSystemInstance::SetForceSolo(bool bInForceSolo)
 		return;
 	}
 
-	bForceSolo = bInForceSolo;
+	bForceSolo = NiagaraSystemInstancePrivate::ResolveForceSolo(*this, bInForceSolo);
 	SetSolo(bForceSolo);
 }
 
@@ -3267,13 +3355,23 @@ const FString& FNiagaraSystemInstance::GetCrashReporterTag()const
 	if(CrashReporterTag.IsEmpty())
 	{
 		UNiagaraComponent* AttachComponent = Cast<UNiagaraComponent>(GetAttachComponent());
-		USceneComponent* AttachParent = AttachComponent ? AttachComponent->GetAttachParent() : nullptr;
+
+		// A UNiagaraComponent is the effect and reports what it is attached to. Any other attach component is what the
+		// instance itself reads its transform from, so it is the thing attached to.
+		USceneComponent* AttachParent = AttachComponent ? AttachComponent->GetAttachParent() : GetAttachComponent();
+
+		// Fall back to the scene component utils owner, the only route from an instance to a host that is not a UNiagaraComponent.
+		const UObject* Host = AttachComponent;
+		if (Host == nullptr && SceneComponentUtils.IsValid())
+		{
+			Host = SceneComponentUtils->GetOwner();
+		}
 
 		CrashReporterTag = FString::Printf(
 			TEXT("SystemInstance | System: %s | bSolo: %s | Component: %s | AttachedTo: %s |"),
 			*GetFullNameSafe(GetSystem()),
 			IsSolo() ? TEXT("true") : TEXT("false"),
-			*GetFullNameSafe(AttachComponent),
+			*GetFullNameSafe(Host),
 			*GetFullNameSafe(AttachParent)
 		);
 	}

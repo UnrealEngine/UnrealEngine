@@ -1025,7 +1025,28 @@ struct TStructOpsTypeTraits<FVMExternalFunctionBindingInfo> : public TStructOpsT
 };
 
 /**
-Helper for reseting/reinitializing Niagara systems currently active when they are being edited. 
+Asks an owner FNiagaraSystemUpdateContext cannot reach by iterating UNiagaraComponent to rebuild its instance.
+Copied and fired later - after an update commits, after a mesh build, or after an editor walk - so bind weakly, and
+check the effect still wants to play before restarting it.
+*/
+DECLARE_DELEGATE(FNiagaraOnUpdateContextReset);
+
+/**
+Asks such an owner to drop its instance now, before what it was built from changes:
+- every reinit an update context gathers, for live instances and asleep (scalability culled) ones;
+- any other Add to a context set to destroy on add, for live instances only;
+- before a mesh it renders is rebuilt, for live instances that are not complete. Rendering is flushed and the mesh data
+  freed as soon as the request returns, so the owner must have removed its scene proxy by then, not merely marked its
+  render state dirty. For the same reason it must drop its render state when its instance completes;
+- before an editor edit to the system's emitter handles, live or asleep.
+An update context then sends a rebuild request to each live instance that was playing and each asleep one it dropped,
+and a mesh rebuild to each one that was playing; the owner decides whether to restart. The emitter handle edit sends
+none, as the compile that follows it is what the effect is rebuilt against. Copied before it fires, so bind weakly.
+*/
+DECLARE_DELEGATE(FNiagaraOnDestroyInstanceRequest);
+
+/**
+Helper for reseting/reinitializing Niagara systems currently active when they are being edited.
 Can be used inside a scope with Systems being reinitialized on destruction or you can store the context and use CommitUpdate() to trigger reinitialization.
 For example, this can be split between PreEditChange and PostEditChange to ensure problematic data is not modified during execution of a system.
 This can be made a UPROPERTY() to ensure safey in cases where a GC could be possible between Add() and CommitUpdate().
@@ -1060,7 +1081,17 @@ struct FNiagaraSystemUpdateContext
 	NIAGARA_API void Add(const UNiagaraParameterCollection* Collection, bool bReInit);
 #endif
 
-	/** Adds all currently active systems.*/
+	/**
+	 * Whether Add(const UNiagaraSystem*) has been given this system with this bReInit since the last commit. Add itself
+	 * always gathers again - a context kept across an edit can find instances started since - so a caller that knows
+	 * nothing has changed can ask this instead of repeating the whole gather.
+	 */
+	NIAGARA_API bool IsSystemAdded(const UNiagaraSystem* System, bool bReInit) const;
+
+	/**
+	 * Adds all currently active systems. A component with no asset is not one of them: it is skipped, and gets no
+	 * PreWork or PostWork, as a reinit or reset has nothing to rebuild for it.
+	 */
 	NIAGARA_API void AddAll(bool bReInit);
 	
 	/** Handles any pending reinits or resets of system instances in this update context. */
@@ -1071,9 +1102,15 @@ struct FNiagaraSystemUpdateContext
 	FCustomWorkDelegate& GetPostWork() { return PostWork; }
 
 private:
+	// SystemList, if provided declares the list of systems that are being processed, if it's empty it will assume all systems are potentially relevant
 	template <typename SystemMatchesFunc>
-	void AddComponentsWithMatchingSystem(bool bReinit, SystemMatchesFunc&& SystemMatches);
+	void AddComponentsWithMatchingSystem(bool bReinit, SystemMatchesFunc&& SystemMatches, TConstArrayView<const UNiagaraSystem*> SystemList = {});
+
 	void AddInternal(class UNiagaraComponent* Comp, bool bReInit, bool bAllowDestroySystemSim);
+
+	/** The counterpart of AddComponentsWithMatchingSystem for instances hosted without a component. */
+	template <typename SystemMatchesFunc>
+	void AddHostedInstancesWithMatchingSystem(bool bReinit, SystemMatchesFunc&& SystemMatches);
 
 	UPROPERTY(transient)
 	TArray<TObjectPtr<UNiagaraComponent>> ComponentsToReset;
@@ -1088,10 +1125,26 @@ private:
 	UPROPERTY(transient)
 	TArray<TObjectPtr<UNiagaraSystem>> SystemSimsToRecache;
 
+	/** Systems whose instance revision is incremented on commit */
+	UPROPERTY(transient)
+	TSet<TObjectPtr<const UNiagaraSystem>> SystemsToIncrementRevision;
+
+	/**
+	 * Rebuild requests for instances hosted without a component, deduplicated per instance. Keyed by ID rather than
+	 * pointer: the instance can be released before commit and its address reused by another host's instance.
+	 */
+	using FInstanceUpdateContextMap = TMap<FNiagaraSystemInstanceID, FNiagaraOnUpdateContextReset>;
+	FInstanceUpdateContextMap HostedInstanceResets;
+
+	/** What Add(const UNiagaraSystem*) has been given since the last commit, with the bReInit it was given. */
+	TSet<TPair<FObjectKey, bool>> SystemsAdded;
+
+	/** Set when a reinit Add skipped its search for systems to bump because no componentless instance was alive. */
+	bool bRevisionSearchSkipped = false;
+
 	bool bDestroyOnAdd;
 	bool bOnlyActive;
 	bool bDestroySystemSim;
-	//TODO: When we allow component less systems we'll also want to find and reset those.
 
 	/** Delegate called before a component is added to the context for update. */
 	FCustomWorkDelegate PreWork;

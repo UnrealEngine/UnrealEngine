@@ -331,6 +331,29 @@ TMap<class UWorld*, class FNiagaraWorldManager*> FNiagaraWorldManager::WorldMana
 namespace NiagaraWorldManagerInternal
 {
 	static int32 GFirstHighPriTickGroup = 0;
+
+	// Post garbage collection a store holding UObjects is marked dirty, so any that became null are pushed to the stores
+	// bound to it. Shared by components and componentless hosts so the two cannot drift apart. SystemInstance is only
+	// needed for the optional renderer bound variable refresh.
+	static void RefreshOverrideStoreAfterGC(FNiagaraUserRedirectionParameterStore& ParameterStore, FNiagaraSystemInstance* SystemInstance)
+	{
+		if (ParameterStore.GetUObjects().Num() == 0)
+		{
+			return;
+		}
+
+		ParameterStore.MarkUObjectsDirty();
+
+		// Optionally pull any bindings to the renderer bound parameter stores to avoid stale references
+		if (GNiagaraFlushParameterStoresPostGC && SystemInstance != nullptr)
+		{
+			ParameterStore.Tick();
+			for (const FNiagaraEmitterInstanceRef& Emitter : SystemInstance->GetEmitters())
+			{
+				Emitter->RefreshRendererBoundVariables();
+			}
+		}
+	}
 	static TQueue<TFunction<void()>, EQueueMode::Mpsc> GlobalDeferredCallbacks;
 
 	void ExecuteGlobalDeferredCallbacks()
@@ -1062,33 +1085,73 @@ void FNiagaraWorldManager::PostReachabilityAnalysis()
 			FNiagaraUserRedirectionParameterStore& ParameterStore = Component->GetOverrideParameters();
 			if (ParameterStore.GetUObjects().Num() > 0)
 			{
-				ParameterStore.MarkUObjectsDirty();
-
-				// Optionally pull any bindings to the renderer bound parameter stores to avoid stale references
+				// The instance is only needed for the optional renderer bound variable refresh.
+				FNiagaraSystemInstance* SystemInstance = nullptr;
 				if (GNiagaraFlushParameterStoresPostGC)
 				{
-					if (FNiagaraSystemInstanceControllerPtr Controller = Component->GetSystemInstanceController())
-					{
-						if (FNiagaraSystemInstance* SystemInstance = Controller->GetSystemInstance_Unsafe())
-						{
-							ParameterStore.Tick();
-							for (const FNiagaraEmitterInstanceRef& Emitter : SystemInstance->GetEmitters())
-							{
-								Emitter->RefreshRendererBoundVariables();
-							}
-						}
-					}
+					FNiagaraSystemInstanceControllerPtr Controller = Component->GetSystemInstanceController();
+					SystemInstance = Controller ? Controller->GetSystemInstance_Unsafe() : nullptr;
 				}
+				NiagaraWorldManagerInternal::RefreshOverrideStoreAfterGC(ParameterStore, SystemInstance);
 
 				Component->MarkRenderStateDirty();
 			}
 		}
 	}
+
+	// An owner that is not a UNiagaraComponent holds its own override store and is not found by the sweep above. Only live
+	// instances are reachable; a stopped host's store is marked dirty when it reactivates (FNiagaraSystemInstance::Activate).
+	if (FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		// Done now when nothing is in flight, as for components above, so the bound copies follow the nulled store before
+		// the purge frees anything. That is the usual case: PreGarbageCollect waited (fx.Niagara.WaitOnPreGC) and nothing
+		// ticks inside a non-incremental collection. Otherwise the walk needs the simulations settled, and waiting here
+		// would finalize instances and run their completion callbacks inside GC, so it is left to PostGarbageCollect,
+		// which follows once GC is over and can wait. That path cannot promise the same: a full purge runs before it, so
+		// the in-flight tick that forced the deferral can read a freed object through a bound copy. The component path
+		// above is no better then, as its refresh races that same tick.
+		if (HasAsyncWorkInFlight())
+		{
+			bHostedOverrideStoresNeedRefresh = true;
+		}
+		else
+		{
+			RefreshHostedOverrideStoresAfterGC(/*bWaitForAsyncWork*/ false);
+		}
+	}
+}
+
+void FNiagaraWorldManager::RefreshHostedOverrideStoresAfterGC(bool bWaitForAsyncWork)
+{
+	bHostedOverrideStoresNeedRefresh = false;
+
+	ForAllSystemInstances(
+		[](FNiagaraSystemInstance& SystemInstance)
+		{
+			FNiagaraUserRedirectionParameterStore* ParameterStore = SystemInstance.GetOverrideParameters();
+			if (SystemInstance.IsHostedByNiagaraComponent() || ParameterStore == nullptr)
+			{
+				return;
+			}
+
+			if (ParameterStore->GetUObjects().Num() > 0)
+			{
+				NiagaraWorldManagerInternal::RefreshOverrideStoreAfterGC(*ParameterStore, &SystemInstance);
+				SystemInstance.MarkRenderStateDirty();
+			}
+		}, bWaitForAsyncWork
+	);
 }
 
 
 void FNiagaraWorldManager::PostGarbageCollect()
 {
+	// Deferred from PostReachabilityAnalysis, which found async work in flight and could not wait on it inside GC.
+	if (bHostedOverrideStoresNeedRefresh)
+	{
+		RefreshHostedOverrideStoresAfterGC(/*bWaitForAsyncWork*/ true);
+	}
+
 	//Clear out and scalability managers who's EffectTypes have been GCd.
 	while (ScalabilityManagers.Remove(nullptr)) {}
 
@@ -1166,6 +1229,66 @@ void FNiagaraWorldManager::WaitForAsyncWork()
 		[](FNiagaraSystemSimulation& SystemSimulation)
 		{
 			SystemSimulation.WaitForInstancesTickComplete();
+		}
+	);
+}
+
+bool FNiagaraWorldManager::HasAsyncWorkInFlight()
+{
+	bool bInFlight = false;
+	ForAllSystemSimulations(
+		[&bInFlight](FNiagaraSystemSimulation& SystemSimulation)
+		{
+			bInFlight = bInFlight || SystemSimulation.HasAsyncWorkInFlight();
+		}
+	);
+	return bInFlight;
+}
+
+void FNiagaraWorldManager::ForAllSystemInstances(TFunctionRef<void(FNiagaraSystemInstance&)> Func, bool bWaitForAsyncWork)
+{
+	if (bWaitForAsyncWork)
+	{
+		WaitForAsyncWork();
+	}
+
+	ForAllSystemSimulations(
+		[&Func](FNiagaraSystemSimulation& SystemSimulation)
+		{
+			for (int32 StateIndex = int32(ENiagaraSystemInstanceState::None) + 1; StateIndex < int32(ENiagaraSystemInstanceState::Num); ++StateIndex)
+			{
+				for (FNiagaraSystemInstance* SystemInstance : SystemSimulation.GetSystemInstances(ENiagaraSystemInstanceState(StateIndex)))
+				{
+					if (SystemInstance != nullptr)
+					{
+						Func(*SystemInstance);
+					}
+				}
+			}
+		}
+	);
+}
+
+void FNiagaraWorldManager::ForAllScalabilityManagedInstances(TFunctionRef<void(FNiagaraSystemInstance&, INiagaraScalabilityStateProvider*)> Func)
+{
+	for (const TPair<TObjectPtr<UNiagaraEffectType>, FNiagaraScalabilityManager>& ManagerPair : ScalabilityManagers)
+	{
+		for (const FNiagaraScalabilityManagedEntry& Entry : ManagerPair.Value.ManagedEntries)
+		{
+			if (Entry.Instance != nullptr)
+			{
+				Func(*Entry.Instance, Entry.Provider);
+			}
+		}
+	}
+}
+
+void FNiagaraWorldManager::ForAllSystemInstancesInAllWorlds(TFunctionRef<void(FNiagaraSystemInstance&)> Func, bool bWaitForAsyncWork)
+{
+	ForAllWorldManagers(
+		[&Func, bWaitForAsyncWork](FNiagaraWorldManager& WorldManager)
+		{
+			WorldManager.ForAllSystemInstances(Func, bWaitForAsyncWork);
 		}
 	);
 }

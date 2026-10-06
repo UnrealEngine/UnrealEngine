@@ -1239,14 +1239,14 @@ void FNiagaraSystemSimulation::Tick_GameThread_Internal(float DeltaSeconds, cons
 		{
 			if ( SystemInstances.IsValidIndex(SystemIndex) && (SystemInstances[SystemIndex] == Instance) )
 			{
-				if (USceneComponent* SceneComponent = Instance->GetAttachComponent())
+				const TOptional<FVector> OwnerLocation = Instance->GetOwnerWorldLocation();
+				if (OwnerLocation.IsSet())
 				{
 					if ( Instance->GetRequestedExecutionState() == ENiagaraExecutionState::Active && Instance->GetActualExecutionState() == ENiagaraExecutionState::Active)
 					{
-						const FVector ComponentLocation = SceneComponent->GetComponentLocation();
-						if (UFXSystemComponent::RequiresLWCTileRecache(Instance->GetLWCTile(), ComponentLocation))
+						if (UFXSystemComponent::RequiresLWCTileRecache(Instance->GetLWCTile(), OwnerLocation.GetValue()))
 						{
-							const FVector3f ActorTile = FLargeWorldRenderScalar::GetTileFor(ComponentLocation);
+							const FVector3f ActorTile = FLargeWorldRenderScalar::GetTileFor(OwnerLocation.GetValue());
 							Instance->UpdateLWCTile(ActorTile, MainDataSet);
 						}
 					}
@@ -1776,6 +1776,14 @@ void FNiagaraSystemSimulation::WaitForConcurrentTickComplete(bool bEnsureComplet
 		}
 	}
 	ConcurrentTickGraphEvent = nullptr;
+}
+
+bool FNiagaraSystemSimulation::HasAsyncWorkInFlight() const
+{
+	// The same three things WaitForInstancesTickComplete waits on.
+	return (SimCacheFinalizeTask.IsAwaitable() && !SimCacheFinalizeTask.IsCompleted())
+		|| (ConcurrentTickGraphEvent.IsValid() && !ConcurrentTickGraphEvent->IsComplete())
+		|| (AllWorkCompleteGraphEvent.IsValid() && !AllWorkCompleteGraphEvent->IsComplete());
 }
 
 void FNiagaraSystemSimulation::WaitForInstancesTickComplete(bool bEnsureComplete)

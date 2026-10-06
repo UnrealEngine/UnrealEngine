@@ -19,7 +19,14 @@ enum class ENiagaraSystemRuntimeRequirement : uint8
 	/** The owner ticks the instance itself, as UNiagaraComponent does for solo mode. The world manager does not. */
 	ComponentTick = 1 << 1,
 
-	All = AttachComponent | ComponentTick,
+	/**
+	 * UNiagaraCullProxyComponent stands in for a UNiagaraComponent. Set when the effect type's scalability settings or the
+	 * system's own scalability overrides cull to a proxy on any platform set, not only the current one. Conservative: an
+	 * override that turns the effect type's proxy off is not subtracted.
+	 */
+	CullProxy = 1 << 2,
+
+	All = AttachComponent | ComponentTick | CullProxy,
 };
 ENUM_CLASS_FLAGS(ENiagaraSystemRuntimeRequirement);
 
@@ -36,6 +43,11 @@ inline FString LexToString(ENiagaraSystemRuntimeRequirement Capabilities)
 	if (EnumHasAnyFlags(Capabilities, ENiagaraSystemRuntimeRequirement::ComponentTick))
 	{
 		Result += Result.IsEmpty() ? TEXT("component tick") : TEXT("; component tick");
+	}
+
+	if (EnumHasAnyFlags(Capabilities, ENiagaraSystemRuntimeRequirement::CullProxy))
+	{
+		Result += Result.IsEmpty() ? TEXT("cull proxy") : TEXT("; cull proxy");
 	}
 
 	return Result.IsEmpty() ? TEXT("none") : Result;

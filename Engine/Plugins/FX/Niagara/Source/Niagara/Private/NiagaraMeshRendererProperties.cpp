@@ -132,6 +132,18 @@ namespace NiagaraMeshRendererPropertiesInternal
 
 	static TMap<FObjectKey, FMeshChangedHandlers> GOnMeshChangesObjects;
 
+	// Rebuild requests for componentless hosts dropped by OnPreMeshBuild, keyed by mesh and fired by OnMeshChanged once
+	// the build has produced the new render data. That can be frames later, so the host decides whether its effect
+	// still wants to play; one stopped in between ignores the request.
+	static TMap<FObjectKey, TArray<FNiagaraOnUpdateContextReset>> GPendingHostedResets;
+
+	// Meshes whose change OnMeshChanged has yet to handle, including ones that arrived while it was already running.
+	static TArray<FObjectKey> GMeshChangesPending;
+
+	// Meshes OnMeshChanged has handled in the drain it is running. OnPreMeshBuild takes its mesh back out: a new build
+	// started since, and the change that follows it still has work to do.
+	static TSet<FObjectKey> GMeshesProcessedInDrain;
+
 	void AddMeshChangedIfNeeded(UStaticMesh* StaticMesh)
 	{
 		if (GIsEditor && StaticMesh && IsInGameThread() && !GOnMeshChangesObjects.Contains(StaticMesh))
@@ -160,6 +172,9 @@ namespace NiagaraMeshRendererPropertiesInternal
 				}
 			}
 			GOnMeshChangesObjects.Empty();
+			GPendingHostedResets.Empty();
+			GMeshChangesPending.Empty();
+			GMeshesProcessedInDrain.Empty();
 		}
 	}
 
@@ -188,6 +203,71 @@ namespace NiagaraMeshRendererPropertiesInternal
 			if (bHasDirectReference || bHasExternalBinding)
 			{
 				Func(Properties, System, bHasDirectReference);
+			}
+		}
+	}
+
+	// Reregisters every system affected by any of the meshes, and brings back the hosts dropped before their builds,
+	// through one update context so a batch of meshes costs one commit.
+	void ProcessMeshChanges(TConstArrayView<FObjectKey> MeshKeys)
+	{
+		FNiagaraSystemUpdateContext ReregisterContext;
+
+		TSet<FObjectKey> AddedSystems;
+		TArray<FNiagaraOnUpdateContextReset> PendingHostedResets;
+		for (const FObjectKey& MeshKey : MeshKeys)
+		{
+			// A mesh that has gone since has no renderers left to update, but the hosts dropped before its build still
+			// have to be brought back.
+			// A host whose system renders more than one of these meshes is parked under each; a copied delegate keeps its
+			// handle, so that identifies the host's request.
+			TArray<FNiagaraOnUpdateContextReset> MeshHostedResets;
+			if (GPendingHostedResets.RemoveAndCopyValue(MeshKey, MeshHostedResets))
+			{
+				for (FNiagaraOnUpdateContextReset& MeshHostedReset : MeshHostedResets)
+				{
+					const FDelegateHandle Handle = MeshHostedReset.GetHandle();
+					if (!PendingHostedResets.ContainsByPredicate([Handle](const FNiagaraOnUpdateContextReset& PendingReset) { return PendingReset.GetHandle() == Handle; }))
+					{
+						PendingHostedResets.Add(MoveTemp(MeshHostedReset));
+					}
+				}
+			}
+
+			UObject* MeshObject = MeshKey.ResolveObjectPtr();
+			if (MeshObject == nullptr)
+			{
+				continue;
+			}
+
+			ForEachRendererAffectedByMesh(MeshObject,
+				[&AddedSystems, &ReregisterContext](UNiagaraMeshRendererProperties* Properties, UNiagaraSystem* System, bool bHasDirectReference)
+				{
+					if (!AddedSystems.Contains(System))
+					{
+						AddedSystems.Add(System);
+						ReregisterContext.Add(System, true);
+					}
+
+					// Only direct references need the MICs / material usage refreshed
+					if (bHasDirectReference)
+					{
+						Properties->CheckMaterialUsage();
+						Properties->UpdateMICs();
+					}
+				}
+			);
+		}
+
+		// Hosts dropped before the build come back now, after the commit so the recached simulations exist, the same way
+		// the context reinitializes the components whose render state was dropped.
+		if (PendingHostedResets.Num() > 0)
+		{
+			ReregisterContext.CommitUpdate();
+
+			for (const FNiagaraOnUpdateContextReset& HostedReset : PendingHostedResets)
+			{
+				HostedReset.ExecuteIfBound();
 			}
 		}
 	}
@@ -859,8 +939,13 @@ void UNiagaraMeshRendererProperties::OnMeshChanged()
 
 void UNiagaraMeshRendererProperties::OnMeshChanged(UObject* MeshObject)
 {
+	TArray<FObjectKey>& MeshChangesPending = NiagaraMeshRendererPropertiesInternal::GMeshChangesPending;
+	MeshChangesPending.AddUnique(FObjectKey(MeshObject));
+
 	// We need to guard recursive calls that can come from PSO caching requesting the mesh which can call the post build step
 	// This is all very messy as we do not get a consistent callback from any one of the methods for various operations so we have to litter this across various calls
+	// A change that arrives while this is already running is queued above rather than dropped, and handled below once
+	// the batch in flight is done.
 	static bool GRecursionGuard = false;
 	if (GRecursionGuard)
 	{
@@ -869,26 +954,27 @@ void UNiagaraMeshRendererProperties::OnMeshChanged(UObject* MeshObject)
 
 	TGuardValue<bool> RecursionGuardValue(GRecursionGuard, true);
 
-	FNiagaraSystemUpdateContext ReregisterContext;
-
-	TSet<FObjectKey> AddedSystems;
-	NiagaraMeshRendererPropertiesInternal::ForEachRendererAffectedByMesh(MeshObject,
-		[&AddedSystems, &ReregisterContext](UNiagaraMeshRendererProperties* Properties, UNiagaraSystem* System, bool bHasDirectReference)
+	// Each mesh is handled once per build within a drain, which covers a re-fire for one already handled and means the
+	// loop ends however the changes chain: handling a mesh again needs a new OnPreMeshBuild for it.
+	TSet<FObjectKey>& ProcessedMeshes = NiagaraMeshRendererPropertiesInternal::GMeshesProcessedInDrain;
+	ProcessedMeshes.Reset();
+	while (MeshChangesPending.Num() > 0)
+	{
+		TArray<FObjectKey, TInlineAllocator<8>> MeshBatch;
+		for (const FObjectKey& PendingKey : TArray<FObjectKey>(MoveTemp(MeshChangesPending)))
 		{
-			if (!AddedSystems.Contains(System))
+			bool bAlreadyProcessed = false;
+			ProcessedMeshes.Add(PendingKey, &bAlreadyProcessed);
+			if (!bAlreadyProcessed)
 			{
-				AddedSystems.Add(System);
-				ReregisterContext.Add(System, true);
-			}
-
-			// Only direct references need the MICs / material usage refreshed
-			if (bHasDirectReference)
-			{
-				Properties->CheckMaterialUsage();
-				Properties->UpdateMICs();
+				MeshBatch.Add(PendingKey);
 			}
 		}
-	);
+
+		NiagaraMeshRendererPropertiesInternal::ProcessMeshChanges(MeshBatch);
+	}
+
+	ProcessedMeshes.Reset();
 }
 
 void UNiagaraMeshRendererProperties::OnPreMeshBuild(UObject* MeshObject)
@@ -899,6 +985,9 @@ void UNiagaraMeshRendererProperties::OnPreMeshBuild(UObject* MeshObject)
 	// so nothing else tears our proxy down first. 
 	// Mirror that bracket: destroy the render state of every affected component and flush the render thread BEFORE the data is freed.
 	// The render state is recreated afterwards by OnMeshChanged.
+
+	// A build starting during an OnMeshChanged drain that already handled this mesh: its change still has to be handled.
+	NiagaraMeshRendererPropertiesInternal::GMeshesProcessedInDrain.Remove(FObjectKey(MeshObject));
 
 	static bool GRecursionGuard = false;
 	if (GRecursionGuard)
@@ -943,11 +1032,68 @@ void UNiagaraMeshRendererProperties::OnPreMeshBuild(UObject* MeshObject)
 			}
 			
 			UPrimitiveComponent* PrimitiveComponent = static_cast<UPrimitiveComponent*>(Component);
-            PrimitiveComponent->DestroyRenderState_Concurrent();
+			PrimitiveComponent->DestroyRenderState_Concurrent();
 			bDestroyedAny = true;
 		}
 	}
-	
+
+	if (FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		// Hosts with no component hold a proxy borrowing the same mesh render data. Dropping the instance is the closest
+		// request to the component path's render state teardown; the host's proxy goes with it. Gathered first, because
+		// dropping an instance removes it from the simulation arrays being walked.
+		TArray<FNiagaraOnDestroyInstanceRequest> HostedDestroyRequests;
+		TArray<FNiagaraOnUpdateContextReset> HostedResets;
+		FNiagaraWorldManager::ForAllSystemInstancesInAllWorlds(
+			[&AffectedSystems, &HostedDestroyRequests, &HostedResets](FNiagaraSystemInstance& SystemInstance)
+			{
+				// A completed host has already dropped its proxy.
+				if (SystemInstance.IsHostedByNiagaraComponent() || SystemInstance.IsComplete() || !AffectedSystems.Contains(SystemInstance.GetSystem()))
+				{
+					return;
+				}
+
+				// Without a destroy request nothing can make this host drop the proxy that borrows the data being freed.
+				const FNiagaraOnDestroyInstanceRequest& OnDestroyInstanceRequest = SystemInstance.GetOnDestroyInstanceRequest();
+				if (!ensureMsgf(OnDestroyInstanceRequest.IsBound(),
+					TEXT("An instance of %s not hosted by a UNiagaraComponent has no destroy request bound, so its proxy cannot be dropped before a mesh it uses is rebuilt."),
+					*GetNameSafe(SystemInstance.GetSystem())))
+				{
+					return;
+				}
+				HostedDestroyRequests.Add(OnDestroyInstanceRequest);
+
+				// Only a playing effect is brought back, as the update context only reinitializes an active component.
+				const FNiagaraOnUpdateContextReset& OnUpdateContextReset = SystemInstance.GetOnUpdateContextReset();
+				if (OnUpdateContextReset.IsBound() && SystemInstance.GetRequestedExecutionState() == ENiagaraExecutionState::Active)
+				{
+					HostedResets.Add(OnUpdateContextReset);
+				}
+			}, /*bWaitForAsyncWork*/ true
+		);
+
+		for (const FNiagaraOnDestroyInstanceRequest& HostedDestroyRequest : HostedDestroyRequests)
+		{
+			HostedDestroyRequest.ExecuteIfBound();
+			bDestroyedAny = true;
+		}
+
+		if (HostedResets.Num() > 0)
+		{
+			// A second build before the first one's change is handled can find the same host again. A copied delegate
+			// keeps its handle, so that identifies the host's request.
+			TArray<FNiagaraOnUpdateContextReset>& PendingResets = NiagaraMeshRendererPropertiesInternal::GPendingHostedResets.FindOrAdd(FObjectKey(MeshObject));
+			for (FNiagaraOnUpdateContextReset& HostedReset : HostedResets)
+			{
+				const FDelegateHandle Handle = HostedReset.GetHandle();
+				if (!PendingResets.ContainsByPredicate([Handle](const FNiagaraOnUpdateContextReset& PendingReset) { return PendingReset.GetHandle() == Handle; }))
+				{
+					PendingResets.Add(MoveTemp(HostedReset));
+				}
+			}
+		}
+	}
+
 	if (bDestroyedAny)
 	{
 		FlushRenderingCommands();

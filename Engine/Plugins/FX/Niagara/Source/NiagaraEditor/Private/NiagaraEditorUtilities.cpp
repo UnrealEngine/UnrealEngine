@@ -40,6 +40,8 @@
 #include "NiagaraRecentAndFavoritesManager.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptRuntimeData.h"
+#include "NiagaraSystemInstance.h"
+#include "NiagaraWorldManager.h"
 #include "ViewModels/NiagaraScriptGraphViewModel.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptSource.h"
@@ -2343,6 +2345,48 @@ void FNiagaraEditorUtilities::ResetSystemsThatReferenceSystemViewModel(const FNi
 			Component->ResetSystem();
 		}
 	}
+
+	if (!FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		return;
+	}
+
+	// Hosted effects get the same restart; a viewmodel belongs to an asset editor, not a host. Through the host rather
+	// than the instance, as the component path goes through the component: a host can release its instance in reaction
+	// to an earlier restart. Gathered first, because a restart moves instances between the simulation arrays being walked.
+	TArray<FNiagaraOnUpdateContextReset> HostedResets;
+	const TConstArrayView<FNiagaraEmitterHandle> ReferencedEmitterHandles = ReferencedSystemViewModel.GetSystem().GetEmitterHandles();
+	FNiagaraWorldManager::ForAllSystemInstancesInAllWorlds(
+		[ReferencedEmitterHandles, &HostedResets](FNiagaraSystemInstance& SystemInstance)
+		{
+			UNiagaraSystem* HostedSystem = SystemInstance.GetSystem();
+			if (SystemInstance.IsHostedByNiagaraComponent() || HostedSystem == nullptr || !SystemInstance.GetOnUpdateContextReset().IsBound())
+			{
+				return;
+			}
+
+			// Only a playing effect is restarted, as with the update context; one winding down is left to finish.
+			if (SystemInstance.GetRequestedExecutionState() != ENiagaraExecutionState::Active)
+			{
+				return;
+			}
+
+			for (const FNiagaraEmitterHandle& EmitterHandle : ReferencedEmitterHandles)
+			{
+				const FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
+				if (EmitterData && HostedSystem->UsesEmitter(EmitterData->GetParent()))
+				{
+					HostedResets.Add(SystemInstance.GetOnUpdateContextReset());
+					return;
+				}
+			}
+		}, /*bWaitForAsyncWork*/ true
+	);
+
+	for (const FNiagaraOnUpdateContextReset& HostedReset : HostedResets)
+	{
+		HostedReset.ExecuteIfBound();
+	}
 }
 
 TArray<UNiagaraComponent*> FNiagaraEditorUtilities::GetComponentsThatReferenceSystem(const UNiagaraSystem& ReferencedSystem)
@@ -2470,6 +2514,56 @@ void FNiagaraEditorUtilities::KillSystemInstances(const UNiagaraSystem& System)
 	{
 		Component->DestroyInstance();
 	}
+
+	if (FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		// Looking for instances not owned by a component.  Gathered first because the teardown moves instances out of the arrays being walked.
+		TArray<FNiagaraOnDestroyInstanceRequest> DestroyRequests;
+		auto GatherDestroyRequest = [&System, &DestroyRequests](FNiagaraSystemInstance& SystemInstance)
+		{
+			if (SystemInstance.IsHostedByNiagaraComponent() || SystemInstance.GetSystem() != &System)
+			{
+				return;
+			}
+
+			// Nothing else can tear this instance down before the caller removes the emitter handles it was built from.
+			if (ensureMsgf(SystemInstance.GetOnDestroyInstanceRequest().IsBound(),
+				TEXT("An instance of %s not hosted by a UNiagaraComponent has no destroy request bound, so it cannot be killed before its emitters change."),
+				*GetNameSafe(&System)))
+			{
+				DestroyRequests.Add(SystemInstance.GetOnDestroyInstanceRequest());
+			}
+		};
+
+		FNiagaraWorldManager::ForAllSystemInstancesInAllWorlds(GatherDestroyRequest, /*bWaitForAsyncWork*/ true);
+
+		// An asleep instance has left its simulation but keeps the emitter instances built from these handles, and the
+		// debugger can still read them. Killed too, as a culled component is above. Only complete ones: a registered
+		// instance that is still live was found by the walk above.
+		FNiagaraWorldManager::ForAllWorldManagers(
+			[&GatherDestroyRequest](FNiagaraWorldManager& WorldManager)
+			{
+				WorldManager.ForAllScalabilityManagedInstances(
+					[&GatherDestroyRequest](FNiagaraSystemInstance& SystemInstance, INiagaraScalabilityStateProvider*)
+					{
+						if (SystemInstance.IsComplete())
+						{
+							GatherDestroyRequest(SystemInstance);
+						}
+					}
+				);
+			}
+		);
+
+		for (const FNiagaraOnDestroyInstanceRequest& DestroyRequest : DestroyRequests)
+		{
+			DestroyRequest.ExecuteIfBound();
+		}
+	}
+
+	// A stopped componentless host kept an instance the walk above cannot reach. The caller is about to change the
+	// emitter handles, and the compile that would otherwise mark it stale finishes later.
+	System.IncrementInstanceRevision();
 }
 
 bool FNiagaraEditorUtilities::VerifyNameChangeForInputOrOutputNode(const UNiagaraNode& NodeBeingChanged, FName OldName, FString NewNameString, FText& OutErrorMessage)

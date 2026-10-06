@@ -729,19 +729,23 @@ UNiagaraDataInterface* UNiagaraFunctionLibrary::GetDataInterface(UClass* DIClass
 		return nullptr;
 	}
 
-	const FNiagaraParameterStore& OverrideParameters = NiagaraSystem->GetOverrideParameters();
+	return GetDataInterface(DIClass, NiagaraSystem->GetOverrideParameters(), OverrideName, NiagaraSystem->GetAsset());
+}
+
+UNiagaraDataInterface* UNiagaraFunctionLibrary::GetDataInterface(UClass* DIClass, const FNiagaraParameterStore& OverrideParameters, FName OverrideName, const UNiagaraSystem* LogAsset)
+{
 	FNiagaraVariableBase Variable(FNiagaraTypeDefinition(DIClass), OverrideName);
 	const int32* Index = OverrideParameters.FindParameterOffset(Variable, true);
 	if (Index == nullptr)
 	{
-		UE_LOGF(LogNiagara, Warning, "OverrideParameter(%ls) System(%ls) DataInterface(%ls) was not found", *OverrideName.ToString(), *GetNameSafe(NiagaraSystem->GetAsset()), *GetNameSafe(DIClass));
+		UE_LOGF(LogNiagara, Warning, "OverrideParameter(%ls) System(%ls) DataInterface(%ls) was not found", *OverrideName.ToString(), *GetNameSafe(LogAsset), *GetNameSafe(DIClass));
 		return nullptr;
 	}
 
 	UNiagaraDataInterface* UntypedDI = OverrideParameters.GetDataInterface(*Index);
 	if (UntypedDI == nullptr)
 	{
-		UE_LOGF(LogNiagara, Warning, "OverrideParameter(%ls) System(%ls) DataInterface is nullptr.", *OverrideName.ToString(), *GetNameSafe(NiagaraSystem->GetAsset()));
+		UE_LOGF(LogNiagara, Warning, "OverrideParameter(%ls) System(%ls) DataInterface is nullptr.", *OverrideName.ToString(), *GetNameSafe(LogAsset));
 		return nullptr;
 	}
 
@@ -749,7 +753,7 @@ UNiagaraDataInterface* UNiagaraFunctionLibrary::GetDataInterface(UClass* DIClass
 	{
 		return UntypedDI;
 	}
-	UE_LOGF(LogNiagara, Warning, "OverrideParameter(%ls) System(%ls) DataInterface is a (%ls) and not expected type (%ls)", *OverrideName.ToString(), *GetNameSafe(NiagaraSystem->GetAsset()), *GetNameSafe(UntypedDI->GetClass()), *GetNameSafe(DIClass));
+	UE_LOGF(LogNiagara, Warning, "OverrideParameter(%ls) System(%ls) DataInterface is a (%ls) and not expected type (%ls)", *OverrideName.ToString(), *GetNameSafe(LogAsset), *GetNameSafe(UntypedDI->GetClass()), *GetNameSafe(DIClass));
 	return nullptr;
 }
 

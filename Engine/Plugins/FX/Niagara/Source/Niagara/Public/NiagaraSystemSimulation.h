@@ -255,6 +255,7 @@ class FNiagaraSystemSimulation : public TSharedFromThis<FNiagaraSystemSimulation
 	friend FNiagaraSystemSimulationTickContext;
 	friend struct FNiagaraSimCacheHelper;
 	friend class FNiagaraDebugHud;
+	friend class FNiagaraWorldManager;
 
 public:
 	FNiagaraSystemSimulation();
@@ -288,6 +289,8 @@ public:
 	void WaitForConcurrentTickComplete(bool bEnsureComplete = false);
 	/** Wait for system instances concurrent tick to complete.  If bEnsureComplete is true we will trigger an ensure if it is not complete. */
 	void WaitForInstancesTickComplete(bool bEnsureComplete = false);
+	/** Whether WaitForInstancesTickComplete would have anything to wait on. */
+	bool HasAsyncWorkInFlight() const;
 
 	void RemoveInstance(FNiagaraSystemInstance* Instance);
 	void AddInstance(FNiagaraSystemInstance* Instance);

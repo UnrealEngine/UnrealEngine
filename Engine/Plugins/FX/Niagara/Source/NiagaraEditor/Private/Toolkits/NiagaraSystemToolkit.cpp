@@ -1510,7 +1510,11 @@ void FNiagaraSystemToolkit::UpdateExistingEmitters()
 	MergeEmittersRecursively(Emitter, EmitterToReferencingEmittersMap, MergedEmitters);
 
 	// find referencing systems, aside from the system being edited by this toolkit and request that they recompile,
-	// also refresh their view models, and reinitialize their components.
+	// also refresh their view models, and reinitialize whatever is running them.
+	//
+	// One shared context batches the teardown into a single commit after the view models refresh, and reaches owners
+	// with no component. RequestCompile builds its own per call when it is not handed one.
+	FNiagaraSystemUpdateContext UpdateContext;
 	for (TObjectIterator<UNiagaraSystem> SystemIterator; SystemIterator; ++SystemIterator)
 	{
 		UNiagaraSystem* LoadedSystem = *SystemIterator;
@@ -1532,7 +1536,12 @@ void FNiagaraSystemToolkit::UpdateExistingEmitters()
 			{
 				// Request that the system recompile.
 				bool bForce = false;
-				LoadedSystem->RequestCompile(bForce);
+				if (!LoadedSystem->RequestCompile(bForce, &UpdateContext) && !UpdateContext.IsSystemAdded(LoadedSystem, /*bReInit*/ true))
+				{
+					// Its early outs return before adding to the context, and the merge above changed the emitter data
+					// running instances were built from. When no compile was needed it has already added it.
+					UpdateContext.Add(LoadedSystem, true);
+				}
 
 				// Invalidate any view models.
 				TArray<TSharedPtr<FNiagaraSystemViewModel>> ReferencingSystemViewModels;
@@ -1540,16 +1549,6 @@ void FNiagaraSystemToolkit::UpdateExistingEmitters()
 				for (TSharedPtr<FNiagaraSystemViewModel> ReferencingSystemViewModel : ReferencingSystemViewModels)
 				{
 					ReferencingSystemViewModel->RefreshAll();
-				}
-
-				// Reinit any running components
-				for (TObjectIterator<UNiagaraComponent> ComponentIterator; ComponentIterator; ++ComponentIterator)
-				{
-					UNiagaraComponent* Component = *ComponentIterator;
-					if (Component->GetAsset() == LoadedSystem)
-					{
-						Component->ReinitializeSystem();
-					}
 				}
 			}
 		}

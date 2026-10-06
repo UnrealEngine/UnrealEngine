@@ -6,6 +6,44 @@
 #include "NiagaraDataInterfaceArrayFunctionLibrary.generated.h"
 
 class UNiagaraComponent;
+class UNiagaraSystem;
+struct FNiagaraParameterStore;
+
+/**
+ * Helper struct to abstract away where the array parameter write lands. A view built for one call; it holds raw
+ * pointers with no lifetime of their own, so do not store it or capture it for later.
+ *
+ * The store is const because only its layout is read, to find the data interface; that data interface is written. A
+ * host without a component must give each store its own data interface copies, as UNiagaraComponent does, or a write
+ * lands on every instance sharing it. The component path's editor world persistence (CreateAndSetVariant) has no
+ * counterpart here; a host that needs one keeps it itself.
+ */
+struct FNDIArrayParameterOwner
+{
+	explicit FNDIArrayParameterOwner(UNiagaraComponent* InComponent)
+		: Component(InComponent)
+	{
+	}
+
+	/**
+	 * InSystemWorldPos is the instance's LWC tile origin, LWCTile * FLargeWorldRenderScalar::GetTileSize().
+	 * InAsset is used only to name the system if a parameter cannot be resolved.
+	 */
+	FNDIArrayParameterOwner(const FNiagaraParameterStore& InOverrideParameters, const UNiagaraSystem* InAsset, const FVector& InSystemWorldPos)
+		: OverrideParameters(&InOverrideParameters)
+		, Asset(InAsset)
+		, SystemWorldPos(InSystemWorldPos)
+	{
+	}
+
+	FNDIArrayParameterOwner(const FNiagaraParameterStore&&, const UNiagaraSystem*, const FVector&) = delete;
+
+	UNiagaraComponent* Component = nullptr;
+
+	const FNiagaraParameterStore* OverrideParameters = nullptr;
+	const UNiagaraSystem* Asset = nullptr;
+	FVector SystemWorldPos = FVector::ZeroVector;
+};
 
 /**
 * C++ and Blueprint library for accessing array types
@@ -173,4 +211,14 @@ public:
 	static NIAGARA_API void SetNiagaraArrayQuat(UNiagaraComponent* NiagaraSystem, FName OverrideName, TConstArrayView<FQuat4f> ArrayData);
 	static NIAGARA_API void SetNiagaraArrayMatrix(UNiagaraComponent* NiagaraSystem, FName OverrideName, TConstArrayView<FMatrix44f> ArrayData);
 	static NIAGARA_API void SetNiagaraArrayUInt8(UNiagaraComponent* NiagaraSystem, FName OverrideName, TConstArrayView<uint8> ArrayData);
+
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Set functions using FNDIArrayParameterOwner.
+	static NIAGARA_API void SetNiagaraArrayBool(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<bool> ArrayData);
+	static NIAGARA_API void SetNiagaraArrayInt32(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<int64> ArrayData);
+	static NIAGARA_API void SetNiagaraArrayFloat(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<double> ArrayData);
+	static NIAGARA_API void SetNiagaraArrayVector2D(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<FVector2f> ArrayData);
+	static NIAGARA_API void SetNiagaraArrayVector(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<FVector3f> ArrayData);
+	static NIAGARA_API void SetNiagaraArrayPosition(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<FVector> ArrayData);
+	static NIAGARA_API void SetNiagaraArrayColor(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<FLinearColor> ArrayData);
 };

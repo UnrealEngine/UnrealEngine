@@ -119,6 +119,9 @@ class FNiagaraDebugHud
 		
 		int32		TotalPlayerSystems = 0;
 
+		int32		TotalInstances = 0;
+		int32		TotalComponentless = 0;
+
 		FNiagaraSystemScalabilityKillCounts ScalabilityKillCounts;
 
 		void Reset()
@@ -139,6 +142,9 @@ class FNiagaraDebugHud
 			TotalCulledByBudget = 0;
 
 			TotalPlayerSystems = 0;
+
+			TotalInstances = 0;
+			TotalComponentless = 0;
 		}
 	};
 
@@ -147,6 +153,29 @@ class FNiagaraDebugHud
 		uint64					LastAccessedCycles;
 		TArray<FGpuDataSetPtr>	CurrentEmitterData;
 		TArray<FGpuDataSetPtr>	PendingEmitterData;
+	};
+
+	/** One effect to report on in world. */
+	struct FInWorldEntry
+	{
+		TWeakObjectPtr<class UFXSystemComponent> WeakComponent;
+
+		/** Set for componentless entries only, and only valid while the prune finds InstanceID live. A component entry
+			fetches its instance through the component each time. */
+		class FNiagaraSystemInstance* Instance = nullptr;
+
+		/** Set for componentless entries only. The prune matches on this, not Instance, as an address can be reused. */
+		FNiagaraSystemInstanceID InstanceID = 0;
+
+		/** Bounds for entries recovered from the scalability manager, which are culled and have no render state. */
+		FBox ScalabilityBounds = FBox(ForceInit);
+
+		/** Whether this entry came from the component pass. */
+		bool IsComponentEntry() const { return !WeakComponent.IsExplicitlyNull(); }
+
+		bool bShowInWorld = false;
+		bool bDrawBounds = false;
+		bool bIsActive = false;
 	};
 
 	struct FValidationErrorInfo
@@ -236,8 +265,31 @@ public:
 	void RemoveMessage(FName Key);
 
 private:
+	FSystemDebugInfo& FindOrAddSystemDebugInfo(class UFXSystemAsset* Asset);
+
+	/** Gathers everything reachable through a UFXSystemComponent. */
+	void GatherComponentInfo(class UWorld* World);
+
+	/** Gathers instances not hosted by a UNiagaraComponent, which the component iteration cannot see at all. */
+	void GatherHostedInstanceInfo(class UWorld* World);
+
+	/** Gathers effects the scalability manager has put to sleep. */
+	void GatherAsleepInfo(class UWorld* World);
+
+	void GatherInstanceInfo(class FNiagaraSystemInstance& SystemInstance, class UNiagaraSystem& NiagaraSystem, class INiagaraScalabilityStateProvider* ScalabilityProvider);
+
+	/** Accumulates the overview table's cull columns from one managed effect's scalability state. */
+	void AccumulateScalabilityCullCounts(const struct FNiagaraScalabilityState& ScalabilityState, FSystemDebugInfo& SystemDebugInfo);
+
+	void GatherScalabilityKillCounts(class UWorld* World);
+
+	/** Drops gathered entries whose instance has gone between the gather and the draw. */
+	void PruneStaleInWorldEntries(class FNiagaraWorldManager* WorldManager);
+
 	const FNiagaraDataSet* GetParticleDataSet(class FNiagaraSystemInstance* SystemInstance, class FNiagaraEmitterInstance* EmitterInstance, int32 iEmitter);
-	FValidationErrorInfo& GetValidationErrorInfo(class UNiagaraComponent* NiagaraComponent);
+
+	/** GetDisplayName is only called the first time an instance reports an error. */
+	FValidationErrorInfo& GetValidationErrorInfo(FNiagaraSystemInstanceID InstanceID, TFunctionRef<FString()> GetDisplayName);
 
 	static void DebugDrawCallback(class UCanvas* Canvas, class APlayerController* PC);
 
@@ -281,10 +333,10 @@ private:
 	FString LongestSystemPrettyName;
 	TMap<FName, FSystemDebugInfo>	PerSystemDebugInfo;
 
-	TArray<TWeakObjectPtr<class UFXSystemComponent>>	InWorldComponents;
-	TArray<TWeakObjectPtr<class UFXSystemComponent>>	InWorldBoundsComponents;
+	/** Everything the in world draw will consider this frame. */
+	TArray<FInWorldEntry>								InWorldEntries;
 
-	TMap<TWeakObjectPtr<class UNiagaraComponent>, FValidationErrorInfo> ValidationErrors;
+	TMap<FNiagaraSystemInstanceID, FValidationErrorInfo> ValidationErrors;
 
 	TMap<FNiagaraSystemInstanceID, FGpuEmitterCache> GpuEmitterData;
 

@@ -15,6 +15,9 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraMeshRendererProperties.h"
+#include "NiagaraScalabilityManager.h"
+#include "NiagaraScalabilityStateProvider.h"
+#include "NiagaraSceneComponentUtils.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSimCache.h"
@@ -741,7 +744,7 @@ namespace NiagaraDebugLocal
 	}
 
 	template<typename TOutput>
-	void BuildGpuHudInformation(TOutput& Output, UNiagaraComponent* NiagaraComponent, FNiagaraSystemInstance* SystemInstance, ERHIFeatureLevel::Type FeatureLevel)
+	void BuildGpuHudInformation(TOutput& Output, bool bCastVolumetricTranslucentShadow, FNiagaraSystemInstance* SystemInstance, ERHIFeatureLevel::Type FeatureLevel)
 	{
 		static UEnum* GpuComputeTickStageEnum = StaticEnum<ENiagaraGpuComputeTickStage::Type>();
 		const FNiagaraSystemGpuComputeProxy* SystemInstanceComputeProxy = SystemInstance->GetSystemGpuComputeProxy();
@@ -820,7 +823,7 @@ namespace NiagaraDebugLocal
 						const bool bWantsThisFrameData = UNiagaraRendererProperties::ShouldGpuTranslucentThisFrame(RequestedLatency);
 
 						bool bSupportsThisFrameData =
-							!NiagaraComponent->bCastVolumetricTranslucentShadow &&
+							!bCastVolumetricTranslucentShadow &&
 							UNiagaraRendererProperties::IsGpuTranslucentThisFrame(FeatureLevel, RequestedLatency);
 
 						if (bSupportsThisFrameData)
@@ -852,6 +855,158 @@ namespace NiagaraDebugLocal
 				Output.Appendf(TEXT("GpuHasLatentEmitters -%s\n"), *GpuLatentBuilder);
 			}
 		}
+	}
+
+	struct FHostDisplayInfo
+	{
+		/** Never empty in practice, but treated as optional like everything else here. */
+		FString HostName;
+
+		/** " OwnerClass(X)" suffix for the host line. Verbose only. */
+		FString HostClassText;
+
+		FString PooledText;
+		FString SoloText;
+		FString VisibilityText;
+		FString AutoAttachmentText;
+		FString SimCacheText;
+
+		/** "LastRenderTime - N" plus any render state suffixes the host has. */
+		FString RenderText;
+
+		/** Consumed by BuildGpuHudInformation rather than printed. */
+		bool bCastVolumetricTranslucentShadow = false;
+
+		/** Drives which inactive-state message the draw prints, so it is a flag rather than text. */
+		bool bIsUsingCullProxy = false;
+
+		/** Whether an inactive entry can have been culled. */
+		bool bMayBeCulledByScalability = true;
+	};
+
+	/** Fills in the host specific display values for one gathered entry. UNiagaraComponent or otherwise. */
+	FHostDisplayInfo ResolveHostDisplayInfo(UNiagaraComponent* NiagaraComponent, FNiagaraSystemInstance* SystemInstance)
+	{
+		static UEnum* PoolingMethodEnum = StaticEnum<ENCPoolMethod>();
+
+		FHostDisplayInfo HostInfo;
+
+		const bool bVerbose = Settings.SystemDebugVerbosity == ENiagaraDebugHudVerbosity::Verbose;
+
+		if (NiagaraComponent)
+		{
+			AActor* OwnerActor = NiagaraComponent->GetOwner();
+
+			if (OwnerActor)
+			{
+				HostInfo.HostName = OwnerActor->GetActorNameOrLabel() + TEXT("/");
+				if (bVerbose)
+				{
+					HostInfo.HostClassText = FString::Printf(TEXT(" OwnerClass(%s)"), *OwnerActor->GetClass()->GetName());
+				}
+			}
+			HostInfo.HostName += GetNameSafe(NiagaraComponent);
+
+			HostInfo.bCastVolumetricTranslucentShadow = NiagaraComponent->bCastVolumetricTranslucentShadow;
+			HostInfo.bIsUsingCullProxy = NiagaraComponent->IsUsingCullProxy();
+
+			if (NiagaraComponent->PoolingMethod != ENCPoolMethod::None)
+			{
+				HostInfo.PooledText = FString::Printf(TEXT("Pooled - %s\n"), *PoolingMethodEnum->GetNameStringByIndex((int32)NiagaraComponent->PoolingMethod));
+			}
+
+			// Solo is a component only concept - a componentless host refuses it outright - so this has no
+			// counterpart below rather than an empty one.
+			FNiagaraSystemInstanceControllerPtr SystemInstanceController = NiagaraComponent->GetSystemInstanceController();
+			if (SystemInstanceController.IsValid() && SystemInstanceController->IsSolo())
+			{
+				TStringBuilder<256> SoloBuilder;
+				SoloBuilder.Appendf(TEXT("Solo(true) Reasons(%s)"), *LexToString(NiagaraComponent->GetSoloReasons()));
+
+				if (NiagaraComponent->GetForceSolo())
+				{
+					SoloBuilder.Append(TEXT(" ForceSolo"));
+				}
+
+				switch (NiagaraComponent->GetAgeUpdateMode())
+				{
+					case ENiagaraAgeUpdateMode::DesiredAge:
+					case ENiagaraAgeUpdateMode::DesiredAgeNoSeek:
+						SoloBuilder.Appendf(TEXT(" DesiredAge(%6.3f)"), NiagaraComponent->GetDesiredAge());
+						break;
+				}
+
+				SoloBuilder.Append(TEXT("\n"));
+				HostInfo.SoloText = SoloBuilder.ToString();
+			}
+
+			if (NiagaraComponent->bHiddenInGame || !NiagaraComponent->IsVisible() || (OwnerActor && OwnerActor->IsHidden()))
+			{
+				TStringBuilder<256> VisibilityBuilder;
+				VisibilityBuilder.Appendf(TEXT("HiddenInGame(%d) IsVisible(%d) GetVisibleFlag(%d)"), NiagaraComponent->bHiddenInGame, NiagaraComponent->IsVisible(), NiagaraComponent->GetVisibleFlag());
+				if (OwnerActor)
+				{
+					VisibilityBuilder.Appendf(TEXT(" OwnerActorHidden(%d)"), OwnerActor->IsHidden());
+				}
+				VisibilityBuilder.Append(TEXT("\n"));
+				HostInfo.VisibilityText = VisibilityBuilder.ToString();
+			}
+
+			if (NiagaraComponent->bAutoManageAttachment)
+			{
+				HostInfo.AutoAttachmentText = FString::Printf(TEXT("Auto Attachment - Parent(%s) Socket(%s)\n"), *GetNameSafe(NiagaraComponent->AutoAttachParent.Get()), *NiagaraComponent->AutoAttachSocketName.ToString());
+			}
+
+			if (UNiagaraSimCache* SimCache = NiagaraComponent->GetSimCache())
+			{
+				HostInfo.SimCacheText = FString::Printf(TEXT("SimCache(%s)\n"), *GetFullNameSafe(SimCache));
+			}
+
+			{
+				TStringBuilder<256> RenderBuilder;
+				RenderBuilder.Appendf(TEXT("LastRenderTime - %5.2f"), NiagaraComponent->GetLastRenderTime());
+				if (NiagaraComponent->bRenderCustomDepth)
+				{
+					RenderBuilder.Append(TEXT(" bRenderCustomDepth"));
+				}
+				switch (NiagaraComponent->GetOcclusionQueryMode())
+				{
+					case ENiagaraOcclusionQueryMode::AlwaysEnabled:		RenderBuilder.Append(TEXT(" OcclusionQuery(AlwaysEnabled)")); break;
+					case ENiagaraOcclusionQueryMode::AlwaysDisabled:	RenderBuilder.Append(TEXT(" OcclusionQuery(AlwaysDisable)")); break;
+				}
+				RenderBuilder.Append(TEXT("\n"));
+				HostInfo.RenderText = RenderBuilder.ToString();
+			}
+		}
+		else if (SystemInstance)
+		{
+			// Only one the scalability manager holds can have been culled; any other inactive host simply stopped.
+			HostInfo.bMayBeCulledByScalability = SystemInstance->IsRegisteredWithScalabilityManager();
+
+			// The scene component utils name the owner. An instance built without them gets the null utils, which name nothing.
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			const INiagaraSceneComponentUtils& SceneComponentUtils = FNiagaraSystemInstance::GetSceneComponentUtils(SystemInstance);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			if (UObject* HostObject = SceneComponentUtils.GetOwner())
+			{
+				HostInfo.HostName = HostObject->GetPathName();
+				if (bVerbose)
+				{
+					HostInfo.HostClassText = FString::Printf(TEXT(" HostClass(%s)"), *HostObject->GetClass()->GetName());
+				}
+			}
+
+			// Visibility and last render time are host state, not simulation state, but the instance carries a mirror of both.
+			if (!SystemInstance->IsOwnerVisible())
+			{
+				HostInfo.VisibilityText = FString::Printf(TEXT("Visible(%d)\n"), SystemInstance->IsOwnerVisible());
+			}
+
+			HostInfo.RenderText = FString::Printf(TEXT("LastRenderTime - %5.2f\n"), SystemInstance->GetLastRenderTime());
+		}
+
+		return HostInfo;
 	}
 
 #if WITH_NIAGARA_GPU_PROFILER
@@ -1031,8 +1186,7 @@ void FNiagaraDebugHud::GatherSystemInfo()
 	GlobalTotalPlayerSystems = 0;
 
 	//PerSystemDebugInfo.Reset();
-	InWorldComponents.Reset();
-	InWorldBoundsComponents.Reset();
+	InWorldEntries.Reset();
 
 	UWorld* World = WeakWorld.Get();
 	if (World == nullptr)
@@ -1053,7 +1207,7 @@ void FNiagaraDebugHud::GatherSystemInfo()
 	// If the overview is not enabled and we don't have any filters we can skip everything below as nothing will be displayed
 	if (!Settings.bOverviewEnabled)
 	{
-		if ( !Settings.bActorFilterEnabled && !Settings.bComponentFilterEnabled )
+		if ( !Settings.bActorFilterEnabled && !Settings.bComponentFilterEnabled && !Settings.bSystemFilterEnabled )
 		{
 			return;
 		}
@@ -1096,15 +1250,81 @@ void FNiagaraDebugHud::GatherSystemInfo()
 		#endif
 	}
 
+	GatherComponentInfo(World);
+	GatherHostedInstanceInfo(World);
+	GatherAsleepInfo(World);
+	GatherScalabilityKillCounts(World);
+}
+
+FNiagaraDebugHud::FSystemDebugInfo& FNiagaraDebugHud::FindOrAddSystemDebugInfo(UFXSystemAsset* Asset)
+{
+	using namespace NiagaraDebugLocal;
+
+	FSystemDebugInfo& SystemDebugInfo = PerSystemDebugInfo.FindOrAdd(Asset->GetFName());
+	if (SystemDebugInfo.SystemName.IsEmpty())
+	{
+		SystemDebugInfo.SystemName = GetNameSafe(Asset);
+	}
+
+	if (SystemDebugInfo.SystemPrettyName.IsEmpty())
+	{
+		SystemDebugInfo.SystemPrettyName = SystemDebugInfo.SystemName;
+		if (UNiagaraSystem* NiagaraSystem = Cast<UNiagaraSystem>(Asset))
+		{
+		#if WITH_EDITORONLY_DATA
+			if (NiagaraSystem->GetCompileForEdit())
+			{
+				SystemDebugInfo.SystemPrettyName.Append(GCompileForEditString);
+			}
+		#endif
+			if (const TCHAR* SystemStateModeString = NiagaraSystem->GetSystemStateModeString())
+			{
+				SystemDebugInfo.SystemPrettyName.AppendChar(' ');
+				SystemDebugInfo.SystemPrettyName.Append(SystemStateModeString);
+			}
+
+		#if WITH_EDITORONLY_DATA
+			if (!SystemCompiledDelegates.Contains(NiagaraSystem))
+			{
+				SystemCompiledDelegates.Emplace(
+					NiagaraSystem,
+					NiagaraSystem->OnSystemCompiled().AddRaw(this, &FNiagaraDebugHud::OnSystemCompiled)
+				);
+			}
+		#endif
+		}
+
+		if (SystemDebugInfo.SystemPrettyName.Len() > LongestSystemPrettyName.Len())
+		{
+			LongestSystemPrettyName = SystemDebugInfo.SystemPrettyName;
+		}
+	}
+
+	SystemDebugInfo.bPassesSystemFilter = !(Settings.bFiltersEnabled && Settings.bSystemFilterEnabled) || Settings.SystemFilter.IsEmpty() || SystemDebugInfo.SystemName.MatchesWildcard(Settings.SystemFilter);
+	SystemDebugInfo.bShowInWorld = (Settings.SystemDebugVerbosity != ENiagaraDebugHudVerbosity::None) && SystemDebugInfo.bPassesSystemFilter;
+
+	// Generate a unique-ish random color for use in graphs and the world to help visually ID this system.
+	// Lives here rather than in the component gather so that a system found either way gets the same colour;
+	// FSystemDebugInfo defaults this to red, which otherwise reads as a deliberate warning rather than "unset".
+	FRandomStream Rands(GetTypeHash(Asset->GetName()) + Settings.SystemColorSeed);
+	const uint8 RandomHue = (uint8)Rands.RandRange(int32(Settings.SystemColorHSVMin.X), int32(Settings.SystemColorHSVMax.X));
+	const uint8 RandomSat = (uint8)Rands.RandRange(int32(Settings.SystemColorHSVMin.Y), int32(Settings.SystemColorHSVMax.Y));
+	const uint8 RandomValue = (uint8)Rands.RandRange(int32(Settings.SystemColorHSVMin.Z), int32(Settings.SystemColorHSVMax.Z));
+	SystemDebugInfo.UniqueColor = FLinearColor::MakeFromHSV8(RandomHue, RandomSat, RandomValue);
+
+	return SystemDebugInfo;
+}
+
+void FNiagaraDebugHud::GatherComponentInfo(UWorld* World)
+{
+	using namespace NiagaraDebugLocal;
+
 	// Iterate all components looking for active ones in the world we are in
 	for (TObjectIterator<UFXSystemComponent> It; It; ++It)
 	{
 		UFXSystemComponent* FXComponent = *It;
 		UNiagaraComponent* NiagaraComponent = Settings.bIncludeNiagara ? Cast<UNiagaraComponent>(FXComponent) : nullptr;
 
-		FNiagaraSystemInstanceControllerPtr SystemInstanceController = NiagaraComponent ? NiagaraComponent->GetSystemInstanceController() : nullptr;
-		FNiagaraSystemInstance* SystemInstance = SystemInstanceController.IsValid() ? SystemInstanceController->GetSystemInstance_Unsafe() : nullptr;
-		
 		if (!IsValidChecked(FXComponent) || FXComponent->IsUnreachable() || FXComponent->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject))
 		{
 			continue;
@@ -1123,47 +1343,8 @@ void FNiagaraDebugHud::GatherSystemInfo()
 		const bool bUsingCullProxy = NiagaraComponent ? NiagaraComponent->IsUsingCullProxy() : false;
 		const bool bIsCullProxy = FXComponent->IsA<UNiagaraCullProxyComponent>();
 
-		FSystemDebugInfo& SystemDebugInfo = PerSystemDebugInfo.FindOrAdd(FXComponent->GetFXSystemAsset()->GetFName());
-		if (SystemDebugInfo.SystemName.IsEmpty())
-		{
-			SystemDebugInfo.SystemName = GetNameSafe(FXComponent->GetFXSystemAsset());
-		}
-
-		if (SystemDebugInfo.SystemPrettyName.IsEmpty())
-		{
-			SystemDebugInfo.SystemPrettyName = SystemDebugInfo.SystemName;
-			if (UNiagaraSystem* NiagaraSystem = Cast<UNiagaraSystem>(FXComponent->GetFXSystemAsset()))
-			{
-			#if WITH_EDITORONLY_DATA
-				if (NiagaraSystem->GetCompileForEdit())
-				{
-					SystemDebugInfo.SystemPrettyName.Append(GCompileForEditString);
-				}
-			#endif
-				if (const TCHAR* SystemStateModeString = NiagaraSystem->GetSystemStateModeString())
-				{
-					SystemDebugInfo.SystemPrettyName.AppendChar(' ');
-					SystemDebugInfo.SystemPrettyName.Append(SystemStateModeString);
-				}
-
-			#if WITH_EDITORONLY_DATA
-				if (!SystemCompiledDelegates.Contains(NiagaraSystem))
-				{
-					SystemCompiledDelegates.Emplace(
-						NiagaraSystem,
-						NiagaraSystem->OnSystemCompiled().AddRaw(this, &FNiagaraDebugHud::OnSystemCompiled)
-					);
-				}
-			#endif
-			}
-
-			if (SystemDebugInfo.SystemPrettyName.Len() > LongestSystemPrettyName.Len())
-			{
-				LongestSystemPrettyName = SystemDebugInfo.SystemPrettyName;
-			}
-		}
-		SystemDebugInfo.bPassesSystemFilter = !(Settings.bFiltersEnabled && Settings.bSystemFilterEnabled) || Settings.SystemFilter.IsEmpty() || SystemDebugInfo.SystemName.MatchesWildcard(Settings.SystemFilter);
-		SystemDebugInfo.bShowInWorld = (Settings.SystemDebugVerbosity != ENiagaraDebugHudVerbosity::None) && SystemDebugInfo.bPassesSystemFilter;
+		FSystemDebugInfo& SystemDebugInfo = FindOrAddSystemDebugInfo(FXComponent->GetFXSystemAsset());
+		++SystemDebugInfo.TotalInstances;
 
 		const bool bCanShowInWorld =
 			SystemDebugInfo.bPassesSystemFilter &&
@@ -1189,14 +1370,12 @@ void FNiagaraDebugHud::GatherSystemInfo()
 
 			if (bIsMatch)
 			{
-				if (SystemDebugInfo.bShowInWorld)
-				{
-					InWorldComponents.Add(FXComponent);
-				}
-				if (Settings.bDrawBoundsEnabled)
-				{
-					InWorldBoundsComponents.Add(FXComponent);
-				}
+				// No instance pointer: the component can release or rebuild it before the draw, which fetches it again.
+				FInWorldEntry& InWorldEntry = InWorldEntries.AddDefaulted_GetRef();
+				InWorldEntry.WeakComponent = FXComponent;
+				InWorldEntry.bShowInWorld = SystemDebugInfo.bShowInWorld;
+				InWorldEntry.bDrawBounds = Settings.bDrawBoundsEnabled;
+				InWorldEntry.bIsActive = bIsActive;
 			}
 		}
 
@@ -1220,34 +1399,7 @@ void FNiagaraDebugHud::GatherSystemInfo()
 
 		if (NiagaraComponent && NiagaraComponent->IsRegisteredWithScalabilityManager())
 		{
-#if WITH_NIAGARA_DEBUGGER
-			if (NiagaraComponent->DebugCachedScalabilityState.bCulled)
-			{
-				++GlobalTotalCulled;
-				++SystemDebugInfo.TotalCulled;
-				
-				if (NiagaraComponent->DebugCachedScalabilityState.bCulledByDistance)
-				{
-					++GlobalTotalCulledByDistance;
-					++SystemDebugInfo.TotalCulledByDistance;
-				}
-				if (NiagaraComponent->DebugCachedScalabilityState.bCulledByVisibility)
-				{
-					++GlobalTotalCulledByVisibility;
-					++SystemDebugInfo.TotalCulledByVisibility;
-				}
-				if (NiagaraComponent->DebugCachedScalabilityState.bCulledByInstanceCount)
-				{
-					++GlobalTotalCulledByInstanceCount;
-					++SystemDebugInfo.TotalCulledByInstanceCount;
-				}
-				if (NiagaraComponent->DebugCachedScalabilityState.bCulledByGlobalBudget)
-				{
-					++GlobalTotalCulledByBudget;
-					++SystemDebugInfo.TotalCulledByBudget;
-				}
-			}
-#endif//WITH_NIAGARA_DEBUGGER
+			AccumulateScalabilityCullCounts(NiagaraComponent->DebugCachedScalabilityState, SystemDebugInfo);
 		}
 
 		// Track rough memory usage
@@ -1279,14 +1431,6 @@ void FNiagaraDebugHud::GatherSystemInfo()
 #endif
 		}
 
-		//Generate a unique-ish random color for use in graphs and the world to help visually ID this system.
-		FRandomStream Rands(GetTypeHash(FXComponent->GetFXSystemAsset()->GetName()) + Settings.SystemColorSeed);
-		uint8 RandomHue = (uint8)Rands.RandRange(int32(Settings.SystemColorHSVMin.X), int32(Settings.SystemColorHSVMax.X));
-		uint8 RandomSat = (uint8)Rands.RandRange(int32(Settings.SystemColorHSVMin.Y), int32(Settings.SystemColorHSVMax.Y));
-		uint8 RandomValue = (uint8)Rands.RandRange(int32(Settings.SystemColorHSVMin.Z), int32(Settings.SystemColorHSVMax.Z));
-		SystemDebugInfo.UniqueColor = FLinearColor::MakeFromHSV8(RandomHue, RandomSat, RandomValue);
-
-
 		bool bWillBeVisible = false;
 		
 		if (Settings.OverviewMode == ENiagaraDebugHUDOverviewMode::Performance || Settings.OverviewMode == ENiagaraDebugHUDOverviewMode::PerformanceGraph)
@@ -1311,6 +1455,283 @@ void FNiagaraDebugHud::GatherSystemInfo()
 		}
 	}
 
+}
+
+void FNiagaraDebugHud::GatherHostedInstanceInfo(UWorld* World)
+{
+	using namespace NiagaraDebugLocal;
+
+	FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(World);
+	// GatherComponentInfo leaves a component's Niagara instance out the same way when Niagara is excluded.
+	if (WorldManager == nullptr || !Settings.bIncludeNiagara || !FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		return;
+	}
+
+	WorldManager->ForAllSystemInstances(
+		[this, World](FNiagaraSystemInstance& SystemInstance)
+		{
+			if (SystemInstance.GetWorld() != World)
+			{
+				return;
+			}
+
+			// Anything hosted by a UNiagaraComponent was already counted by the component iteration.
+			if (SystemInstance.IsHostedByNiagaraComponent())
+			{
+				return;
+			}
+
+			if (UNiagaraSystem* NiagaraSystem = SystemInstance.GetSystem())
+			{
+				GatherInstanceInfo(SystemInstance, *NiagaraSystem, /*ScalabilityStateProvider*/ nullptr);
+			}
+		}, /*bWaitForAsyncWork*/ true
+	);
+}
+
+void FNiagaraDebugHud::PruneStaleInWorldEntries(FNiagaraWorldManager* WorldManager)
+{
+	if (WorldManager == nullptr)
+	{
+		return;
+	}
+
+	// Only componentless entries are ever pruned, and finding out what is live costs a wait on every simulation.
+	const bool bHasComponentlessEntries = InWorldEntries.ContainsByPredicate(
+		[](const FInWorldEntry& InWorldEntry) { return !InWorldEntry.IsComponentEntry(); });
+	if (!bHasComponentlessEntries)
+	{
+		return;
+	}
+
+	// A component entry is covered by its weak pointer. A componentless one holds a raw instance pointer, gathered
+	// in TickEnd and read here, so it is checked against the two places an instance can still be: a system
+	// simulation, or the scalability manager for one that is asleep. Both are enumerated rather than probed,
+	// because asking an instance anything is exactly what must not happen if it has gone. Matched by ID, which is
+	// never reused, so a new instance at a freed address is not mistaken for the gathered one.
+	TSet<FNiagaraSystemInstanceID> LiveInstanceIDs;
+	WorldManager->ForAllSystemInstances(
+		[&LiveInstanceIDs](FNiagaraSystemInstance& SystemInstance)
+		{
+			LiveInstanceIDs.Add(SystemInstance.GetId());
+		}, /*bWaitForAsyncWork*/ true
+	);
+
+	WorldManager->ForAllScalabilityManagedInstances(
+		[&LiveInstanceIDs](FNiagaraSystemInstance& SystemInstance, INiagaraScalabilityStateProvider*)
+		{
+			LiveInstanceIDs.Add(SystemInstance.GetId());
+		}
+	);
+
+	InWorldEntries.RemoveAllSwap(
+		[&LiveInstanceIDs](const FInWorldEntry& InWorldEntry)
+		{
+			return !InWorldEntry.IsComponentEntry() && !LiveInstanceIDs.Contains(InWorldEntry.InstanceID);
+		}
+	);
+}
+
+void FNiagaraDebugHud::GatherAsleepInfo(UWorld* World)
+{
+	using namespace NiagaraDebugLocal;
+
+	FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(World);
+	// GatherComponentInfo leaves a component's Niagara instance out the same way when Niagara is excluded.
+	if (WorldManager == nullptr || !Settings.bIncludeNiagara || !FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		return;
+	}
+
+	WorldManager->ForAllScalabilityManagedInstances(
+		[this, World](FNiagaraSystemInstance& SystemInstance, INiagaraScalabilityStateProvider* Provider)
+		{
+			if (SystemInstance.GetWorld() != World)
+			{
+				return;
+			}
+
+			if (!SystemInstance.IsComplete() || SystemInstance.IsHostedByNiagaraComponent())
+			{
+				return;
+			}
+
+			if (UNiagaraSystem* NiagaraSystem = SystemInstance.GetSystem())
+			{
+				GatherInstanceInfo(SystemInstance, *NiagaraSystem, Provider);
+			}
+		}
+	);
+}
+
+void FNiagaraDebugHud::GatherInstanceInfo(FNiagaraSystemInstance& SystemInstance, UNiagaraSystem& NiagaraSystem, INiagaraScalabilityStateProvider* ScalabilityProvider)
+{
+	using namespace NiagaraDebugLocal;
+
+	FSystemDebugInfo& SystemDebugInfo = FindOrAddSystemDebugInfo(&NiagaraSystem);
+
+	++SystemDebugInfo.TotalInstances;
+	++SystemDebugInfo.TotalComponentless;
+
+	const bool bIsActive = !SystemInstance.IsComplete();
+
+	// Matched the way GatherComponentInfo matches. There is no owning actor to name, and the host object stands in for
+	// the component, which is also the name the debugger offers as a component filter for these.
+	bool bPassesHostFilter = true;
+	if (Settings.bFiltersEnabled)
+	{
+		if (Settings.bActorFilterEnabled && !Settings.ActorFilter.IsEmpty())
+		{
+			bPassesHostFilter = false;
+		}
+
+		if (bPassesHostFilter && Settings.bComponentFilterEnabled && !Settings.ComponentFilter.IsEmpty())
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			const UObject* HostObject = FNiagaraSystemInstance::GetSceneComponentUtils(&SystemInstance).GetOwner();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			bPassesHostFilter = HostObject != nullptr && HostObject->GetName().MatchesWildcard(Settings.ComponentFilter);
+		}
+	}
+
+	const bool bCanShowInWorld =
+		SystemDebugInfo.bPassesSystemFilter &&
+		(bIsActive || !Settings.bSystemShowActiveOnlyInWorld) &&
+		bPassesHostFilter;
+
+	// Only kept if something will draw it: each componentless entry costs PruneStaleInWorldEntries a wait on every
+	// simulation per draw.
+	if (bCanShowInWorld && (SystemDebugInfo.bShowInWorld || Settings.bDrawBoundsEnabled))
+	{
+		// WeakComponent stays unset; that is what marks this entry componentless for the draw.
+		FInWorldEntry& InWorldEntry = InWorldEntries.AddDefaulted_GetRef();
+		InWorldEntry.Instance = &SystemInstance;
+		InWorldEntry.InstanceID = SystemInstance.GetId();
+		InWorldEntry.ScalabilityBounds = ScalabilityProvider ? ScalabilityProvider->GetScalabilityBounds().GetBox() : FBox(ForceInit);
+		InWorldEntry.bShowInWorld = SystemDebugInfo.bShowInWorld;
+		InWorldEntry.bDrawBounds = Settings.bDrawBoundsEnabled;
+		InWorldEntry.bIsActive = bIsActive;
+	}
+
+	// Being in a simulation counts as registered, as does being asleep in the scalability manager - which is where
+	// a caller that passed a host came from.
+	++GlobalTotalRegistered;
+	++SystemDebugInfo.TotalRegistered;
+
+	if (const FNiagaraWorldManager* WorldManager = SystemInstance.GetWorldManager())
+	{
+		FNiagaraScalabilityState ScalabilityState;
+		if (WorldManager->GetScalabilityState(&SystemInstance, ScalabilityState))
+		{
+			++GlobalTotalScalability;
+			++SystemDebugInfo.TotalScalability;
+
+			AccumulateScalabilityCullCounts(ScalabilityState, SystemDebugInfo);
+		}
+	}
+
+	// Mirrors UNiagaraComponent::GetApproxMemoryUsage: the override parameter store plus the per emitter totals.
+	// The host object's own size is not included, because the instance does not know what owns it - so this reads
+	// slightly lower than the component path, by roughly sizeof(UNiagaraComponent).
+	SIZE_T BytesUsed = 0;
+	if (const FNiagaraUserRedirectionParameterStore* OverrideParameters = SystemInstance.GetOverrideParameters())
+	{
+		BytesUsed += OverrideParameters->GetResourceSize();
+	}
+
+	int32 ActiveEmitters = 0;
+	int32 ActiveParticles = 0;
+	for (const FNiagaraEmitterInstanceRef& EmitterInstance : SystemInstance.GetEmitters())
+	{
+		BytesUsed += EmitterInstance->GetTotalBytesUsed();
+
+		if (!bIsActive || EmitterInstance->IsDisabled())
+		{
+			continue;
+		}
+
+		if (EmitterInstance->GetExecutionState() == ENiagaraExecutionState::Active)
+		{
+			++ActiveEmitters;
+		}
+		ActiveParticles += EmitterInstance->GetNumParticles();
+	}
+
+	SystemDebugInfo.TotalBytes += int64(BytesUsed);
+	GlobalTotalBytes += int64(BytesUsed);
+
+	// The rule GatherComponentInfo applies, so an asleep host keeps its row in the overview the way a culled component does.
+	bool bWillBeVisible = bIsActive || SystemDebugInfo.TotalActive > 0;
+	if (Settings.OverviewMode != ENiagaraDebugHUDOverviewMode::Performance && Settings.OverviewMode != ENiagaraDebugHUDOverviewMode::PerformanceGraph)
+	{
+		bWillBeVisible |= SystemDebugInfo.TotalScalability > 0;
+		if (Settings.OverviewMode == ENiagaraDebugHUDOverviewMode::Overview)
+		{
+			bWillBeVisible |= Settings.bShowRegisteredComponents && SystemDebugInfo.TotalRegistered > 0;
+		}
+	}
+	if (bWillBeVisible)
+	{
+		SystemDebugInfo.FramesSinceVisible = 0;
+	}
+
+	if (!bIsActive)
+	{
+		return;
+	}
+
+	++SystemDebugInfo.TotalActive;
+	SystemDebugInfo.TotalEmitters += ActiveEmitters;
+	SystemDebugInfo.TotalParticles += ActiveParticles;
+
+	++GlobalTotalActive;
+	GlobalTotalEmitters += ActiveEmitters;
+	GlobalTotalParticles += ActiveParticles;
+
+	// Keyed by asset, so a system only hosts run reports its times like one components run.
+#if WITH_PER_SYSTEM_PARTICLE_PERF_STATS
+	if (StatsListener)
+	{
+		SystemDebugInfo.PerfStats = StatsListener->GetSystemStats(&NiagaraSystem);
+	}
+#endif
+}
+
+void FNiagaraDebugHud::AccumulateScalabilityCullCounts(const FNiagaraScalabilityState& ScalabilityState, FSystemDebugInfo& SystemDebugInfo)
+{
+	if (!ScalabilityState.bCulled)
+	{
+		return;
+	}
+
+	++GlobalTotalCulled;
+	++SystemDebugInfo.TotalCulled;
+
+	if (ScalabilityState.bCulledByDistance)
+	{
+		++GlobalTotalCulledByDistance;
+		++SystemDebugInfo.TotalCulledByDistance;
+	}
+	if (ScalabilityState.bCulledByVisibility)
+	{
+		++GlobalTotalCulledByVisibility;
+		++SystemDebugInfo.TotalCulledByVisibility;
+	}
+	if (ScalabilityState.bCulledByInstanceCount)
+	{
+		++GlobalTotalCulledByInstanceCount;
+		++SystemDebugInfo.TotalCulledByInstanceCount;
+	}
+	if (ScalabilityState.bCulledByGlobalBudget)
+	{
+		++GlobalTotalCulledByBudget;
+		++SystemDebugInfo.TotalCulledByBudget;
+	}
+}
+
+void FNiagaraDebugHud::GatherScalabilityKillCounts(UWorld* World)
+{
 	GlobalScalabiltiyKillCounts.Reset();
 
 	if (FNiagaraWorldManager* WorldMan = FNiagaraWorldManager::Get(World))
@@ -1386,13 +1807,13 @@ const FNiagaraDataSet* FNiagaraDebugHud::GetParticleDataSet(FNiagaraSystemInstan
 	return &EmitterInstance->GetParticleData();
 }
 
-FNiagaraDebugHud::FValidationErrorInfo& FNiagaraDebugHud::GetValidationErrorInfo(UNiagaraComponent* NiagaraComponent)
+FNiagaraDebugHud::FValidationErrorInfo& FNiagaraDebugHud::GetValidationErrorInfo(FNiagaraSystemInstanceID InstanceID, TFunctionRef<FString()> GetDisplayName)
 {
-	FValidationErrorInfo* InfoOut = ValidationErrors.Find(NiagaraComponent);
+	FValidationErrorInfo* InfoOut = ValidationErrors.Find(InstanceID);
 	if (!InfoOut)
 	{
-		InfoOut = &ValidationErrors.Add(NiagaraComponent);
-		InfoOut->DisplayName = GetNameSafe(NiagaraComponent->GetOwner()) / *NiagaraComponent->GetName() / *GetNameSafe(NiagaraComponent->GetAsset());
+		InfoOut = &ValidationErrors.Add(InstanceID);
+		InfoOut->DisplayName = GetDisplayName();
 	}
 	InfoOut->LastWarningTime = FPlatformTime::Seconds();
 	return *InfoOut;
@@ -1430,6 +1851,8 @@ void FNiagaraDebugHud::Draw(FNiagaraWorldManager* WorldManager, UCanvas* Canvas,
 
 	const double CurrTime = WorldManager->GetWorld()->GetRealTimeSeconds();
 	DeltaSeconds = float(CurrTime - LastDrawTime);
+
+	PruneStaleInWorldEntries(WorldManager);
 
 	// We may want to use the HUD to pause / step but not actually display anything on screen
 	if (Settings.bHudRenderingEnabled && Canvas && Canvas->Canvas)
@@ -1758,7 +2181,17 @@ void FNiagaraDebugHud::DrawOverview(class FNiagaraWorldManager* WorldManager, FC
 
 	if (Settings.bOverviewEnabled)
 	{
-		OverviewColumns.Emplace(TEXT(""), TEXT(""), TEXT("System Name"), ColumnOffset, Font, *LongestSystemPrettyName,
+		FString SystemNameColumnSample = LongestSystemPrettyName;
+		for (const TPair<FName, FSystemDebugInfo>& SystemInfoPair : PerSystemDebugInfo)
+		{
+			if (SystemInfoPair.Value.TotalComponentless > 0)
+			{
+				SystemNameColumnSample.Append(TEXT(" [CL 000/000]"));
+				break;
+			}
+		}
+
+		OverviewColumns.Emplace(TEXT(""), TEXT(""), TEXT("System Name"), ColumnOffset, Font, *SystemNameColumnSample,
 			[&DetailColor, &DetailHighlightColor, &fAdvanceHeight](FCanvas* Canvas, UFont* Font, float X, float Y, FOverviewColumn& Col, const FSystemDebugInfo& SystemInfo)
 			{
 				FLinearColor RowBGColor = SystemInfo.UniqueColor;
@@ -1768,6 +2201,10 @@ void FNiagaraDebugHud::DrawOverview(class FNiagaraWorldManager* WorldManager, FC
 
 				FNameBuilder SystemNameString;
 				SystemNameString.Append(*SystemInfo.SystemPrettyName);
+				if (SystemInfo.TotalComponentless > 0)
+				{
+					SystemNameString.Appendf(TEXT(" [CL %d/%d]"), SystemInfo.TotalComponentless, SystemInfo.TotalInstances);
+				}
 				Canvas->DrawShadowedString(X, Y, SystemNameString.ToString(), Font, RowColor);
 		});
 
@@ -2675,21 +3112,57 @@ void FNiagaraDebugHud::DrawValidation(class FNiagaraWorldManager* WorldManager, 
 		return;
 	}
 
-	for (TWeakObjectPtr<UFXSystemComponent> WeakComponent : InWorldComponents)
+	for (const FInWorldEntry& InWorldEntry : InWorldEntries)
 	{
-		UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(WeakComponent.Get());
-		if (NiagaraComponent == nullptr)
+		if (!InWorldEntry.bShowInWorld)
 		{
 			continue;
 		}
 
-		UNiagaraSystem* NiagaraSystem = NiagaraComponent->GetAsset();
-		FNiagaraSystemInstanceControllerPtr SystemInstanceController = NiagaraComponent->GetSystemInstanceController();
-		FNiagaraSystemInstance* SystemInstance = SystemInstanceController.IsValid() ? SystemInstanceController->GetSystemInstance_Unsafe() : nullptr;
+		UNiagaraComponent* NiagaraComponent = nullptr;
+		if (InWorldEntry.IsComponentEntry())
+		{
+			UFXSystemComponent* FXComponent = InWorldEntry.WeakComponent.Get();
+			if (FXComponent == nullptr)
+			{
+				continue;
+			}
+
+			// Cascade has no data buffers to validate.
+			NiagaraComponent = Cast<UNiagaraComponent>(FXComponent);
+			if (NiagaraComponent == nullptr)
+			{
+				continue;
+			}
+		}
+
+		FNiagaraSystemInstanceControllerPtr SystemInstanceController;
+		FNiagaraSystemInstance* SystemInstance = nullptr;
+		if (NiagaraComponent)
+		{
+			SystemInstanceController = NiagaraComponent->GetSystemInstanceController();
+			SystemInstance = SystemInstanceController.IsValid() ? SystemInstanceController->GetSystemInstance_Unsafe() : nullptr;
+		}
+		else
+		{
+			SystemInstance = InWorldEntry.Instance;
+		}
+
+		UNiagaraSystem* NiagaraSystem = SystemInstance ? SystemInstance->GetSystem() : nullptr;
 		if ((NiagaraSystem == nullptr) || (SystemInstance == nullptr))
 		{
 			continue;
 		}
+
+		const FNiagaraSystemInstanceID InstanceID = SystemInstance->GetId();
+		auto GetErrorInfo = [this, NiagaraComponent, SystemInstance, NiagaraSystem, InstanceID]() -> FValidationErrorInfo&
+		{
+			return GetValidationErrorInfo(InstanceID,
+				[NiagaraComponent, SystemInstance, NiagaraSystem]()
+				{
+					return ResolveHostDisplayInfo(NiagaraComponent, SystemInstance).HostName / GetNameSafe(NiagaraSystem);
+				});
+		};
 
 		auto SystemSimulation = SystemInstance->GetSystemSimulation();
 		if (!SystemSimulation.IsValid() || !SystemSimulation->IsValid())
@@ -2709,7 +3182,7 @@ void FNiagaraDebugHud::DrawValidation(class FNiagaraWorldManager* WorldManager, 
 				SystemInstance->GetSystemInstanceIndex(),
 				[&](const FNiagaraVariableBase& Variable, int32 ComponentIndex)
 				{
-					auto& ValidationError = GetValidationErrorInfo(NiagaraComponent);
+					auto& ValidationError = GetErrorInfo();
 					ValidationError.SystemVariablesWithErrors.AddUnique(Variable.GetName());
 				}
 			);
@@ -2743,7 +3216,7 @@ void FNiagaraDebugHud::DrawValidation(class FNiagaraWorldManager* WorldManager, 
 					DataBuffer,
 					[&](const FNiagaraVariableBase& Variable, int32 InstanceIndex, int32 ComponentIndex)
 					{
-						auto& ValidationError = GetValidationErrorInfo(NiagaraComponent);
+						auto& ValidationError = GetErrorInfo();
 						const FName EmitterName(*EmitterInstance->GetEmitter()->GetUniqueEmitterName());
 						ValidationError.ParticleVariablesWithErrors.FindOrAdd(EmitterName).AddUnique(Variable.GetName());
 					}
@@ -2856,18 +3329,31 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 	UFont* ParticleFont = GetFont(Settings.ParticleTextOptions.Font);
 
 	// Show system bounds
-	for (TWeakObjectPtr<UFXSystemComponent> WeakComponent : InWorldBoundsComponents)
+	for (const FInWorldEntry& InWorldEntry : InWorldEntries)
 	{
-		UFXSystemComponent* FXComponent = WeakComponent.Get();
-		if (FXComponent == nullptr)
+		if (!InWorldEntry.bDrawBounds)
 		{
 			continue;
 		}
 
-		const FBox BoundsToDraw = FXComponent->CalcBounds(FXComponent->GetComponentTransform()).GetBox();
+		FBox BoundsToDraw(ForceInit);
+		if (UFXSystemComponent* FXComponent = InWorldEntry.WeakComponent.Get())
+		{
+			BoundsToDraw = FXComponent->CalcBounds(FXComponent->GetComponentTransform()).GetBox();
+		}
+		else if (InWorldEntry.ScalabilityBounds.IsValid)
+		{
+			BoundsToDraw = InWorldEntry.ScalabilityBounds;
+		}
+		// A component entry whose component has gone cannot trust its instance pointer either, as the text pass notes.
+		else if (FNiagaraSystemInstance* SystemInstance = InWorldEntry.IsComponentEntry() ? nullptr : InWorldEntry.Instance)
+		{
+			BoundsToDraw = SystemInstance->GetLocalBounds().TransformBy(SystemInstance->GetWorldSpaceTransform());
+		}
+
 		if (BoundsToDraw.IsValid)
 		{
-			FLinearColor BoundsColor = FXComponent->IsActive() ? FLinearColor::Red : FLinearColor::Black;
+			FLinearColor BoundsColor = InWorldEntry.bIsActive ? FLinearColor::Red : FLinearColor::Black;
 			BoundsColor.A = Settings.DrawBoundsAlpha;
 
 			if (Settings.bDrawBoundsWireframe)
@@ -2881,34 +3367,85 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 		}
 	}
 
-	// Draw in world components
+	// Draw in world effects.
 	UEnum* ExecutionStateEnum = StaticEnum<ENiagaraExecutionState>();
-	UEnum* PoolingMethodEnum = StaticEnum<ENCPoolMethod>();
 	UEnum* SystemInstanceState = StaticEnum<ENiagaraSystemInstanceState>();
-	for (TWeakObjectPtr<UFXSystemComponent> WeakComponent : InWorldComponents)
+	for (const FInWorldEntry& InWorldEntry : InWorldEntries)
 	{
-		UFXSystemComponent* FXComponent = WeakComponent.Get();
-		if (FXComponent == nullptr)
+		if (!InWorldEntry.bShowInWorld)
 		{
 			continue;
 		}
 
-		const FVector ComponentLocation = FXComponent->GetComponentLocation();
-		const FRotator ComponentRotation = FXComponent->GetComponentRotation();
-		const bool bIsActive = FXComponent->IsActive();
+		UFXSystemComponent* FXComponent = nullptr;
+		if (InWorldEntry.IsComponentEntry())
+		{
+			FXComponent = InWorldEntry.WeakComponent.Get();
+			if (FXComponent == nullptr)
+			{
+				// Destroyed since the gather. Its instance pointer cannot be trusted either, so drop the whole entry.
+				continue;
+			}
+		}
 
-		UNiagaraComponent* NiagaraComponent = Cast<UNiagaraComponent>(FXComponent);
-		if (NiagaraComponent == nullptr)
+		// Null for a Cascade component and for a componentless host alike.
+		UNiagaraComponent* NiagaraComponent = FXComponent ? Cast<UNiagaraComponent>(FXComponent) : nullptr;
+
+		FNiagaraSystemInstanceControllerPtr SystemInstanceController;
+		FNiagaraSystemInstance* SystemInstance = nullptr;
+		if (NiagaraComponent)
+		{
+			SystemInstanceController = NiagaraComponent->GetSystemInstanceController();
+			SystemInstance = SystemInstanceController.IsValid() ? SystemInstanceController->GetSystemInstance_Unsafe() : nullptr;
+		}
+		else if (FXComponent == nullptr)
+		{
+			SystemInstance = InWorldEntry.Instance;
+		}
+
+		if (SystemInstance == nullptr)
+		{
+			continue;
+		}
+		UNiagaraSystem* NiagaraSystem = SystemInstance->GetSystem();
+		if (NiagaraSystem == nullptr)
 		{
 			continue;
 		}
 
-		UNiagaraSystem* NiagaraSystem = NiagaraComponent->GetAsset();
-		FNiagaraSystemInstanceControllerPtr SystemInstanceController = NiagaraComponent->GetSystemInstanceController();
-		FNiagaraSystemInstance* SystemInstance = SystemInstanceController.IsValid() ? SystemInstanceController->GetSystemInstance_Unsafe() : nullptr;
-		if (NiagaraSystem == nullptr || SystemInstance == nullptr)
+		// Where the effect is and whether it is running. The two things both hosts have to answer before we know
+		// whether there is anything else to say about them.
+		FVector HostLocation = FVector::ZeroVector;
+		FRotator HostRotation = FRotator::ZeroRotator;
+
+		if (FXComponent)
 		{
-			continue;
+			HostLocation = FXComponent->GetComponentLocation();
+			HostRotation = FXComponent->GetComponentRotation();
+		}
+		else
+		{
+			TOptional<FVector> InstanceLocation = SystemInstance->GetOwnerWorldLocation();
+
+			// The same fallback DistanceCull takes when the instance cannot say where it is, which an asleep effect
+			// may not be able to.
+			if (InstanceLocation.IsSet())
+			{
+				// Rotation is the same in tile relative and world space; only the location carries the tile offset.
+				HostRotation = SystemInstance->GetTileRelativeTransform().Rotator();
+			}
+			else if (InWorldEntry.ScalabilityBounds.IsValid)
+			{
+				// Bounds carry no orientation, so the locator stays world aligned.
+				InstanceLocation = InWorldEntry.ScalabilityBounds.GetCenter();
+			}
+
+			if (!InstanceLocation.IsSet())
+			{
+				continue;
+			}
+
+			HostLocation = InstanceLocation.GetValue();
 		}
 
 		// Get system simulation
@@ -2919,7 +3456,7 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 			SystemSimulation->WaitForInstancesTickComplete();
 		}
 
-		const FLinearColor TextColor = ValidationErrors.Contains(NiagaraComponent) ? Settings.InWorldErrorTextColor : Settings.InWorldTextColor;
+		const FLinearColor TextColor = ValidationErrors.Contains(SystemInstance->GetId()) ? Settings.InWorldErrorTextColor : Settings.InWorldTextColor;
 
 		// Show particle data in world
 		if (!Settings.bShowParticlesVariablesWithSystem && bSystemSimulationValid && Canvas->SceneView)
@@ -3010,33 +3547,25 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 			}
 		}
 
-		const FVector ScreenLocation = Canvas->Project(ComponentLocation);
+		const FVector ScreenLocation = Canvas->Project(HostLocation);
 		if (!FMath::IsNearlyZero(ScreenLocation.Z))
 		{
 			// Show locator
-			DrawSystemLocation(Canvas, bIsActive, ScreenLocation, ComponentRotation);
+			DrawSystemLocation(Canvas, InWorldEntry.bIsActive, ScreenLocation, HostRotation);
 
 			// Show system text
 			if ( Settings.SystemDebugVerbosity != ENiagaraDebugHudVerbosity::None)
 			{
-				AActor* OwnerActor = NiagaraComponent->GetOwner();
+				const FHostDisplayInfo HostInfo = ResolveHostDisplayInfo(NiagaraComponent, SystemInstance);
 
 				TStringBuilder<1024> StringBuilder;
 
 				StringBuilder.Appendf(TEXT("System - %s\n"), *GetNameSafe(NiagaraSystem));
 
-				// Build component name
-				StringBuilder.Append(TEXT("Component - "));
-				if ( OwnerActor )
-				{
-					StringBuilder.Append(*OwnerActor->GetActorNameOrLabel());
-					StringBuilder.Append(TEXT("/"));
-				}
-				StringBuilder.Append(*GetNameSafe(NiagaraComponent));
-				if (OwnerActor && Settings.SystemDebugVerbosity == ENiagaraDebugHudVerbosity::Verbose)
-				{
-					StringBuilder.Appendf(TEXT(" OwnerClass(%s)"), *OwnerActor->GetClass()->GetName());
-				}
+				// Build the host name.
+				StringBuilder.Append(NiagaraComponent ? TEXT("Component - ") : TEXT("Host - "));
+				StringBuilder.Append(HostInfo.HostName);
+				StringBuilder.Append(HostInfo.HostClassText);
 				StringBuilder.Append(TEXT("\n"));
 
 				if (Settings.SystemDebugVerbosity == ENiagaraDebugHudVerbosity::Verbose)
@@ -3047,49 +3576,15 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 						*ExecutionStateEnum->GetNameStringByIndex((int32)SystemInstance->GetActualExecutionState()),
 						*ExecutionStateEnum->GetNameStringByIndex((int32)SystemInstance->GetRequestedExecutionState())
 					);
-					if (NiagaraComponent->PoolingMethod != ENCPoolMethod::None)
+					StringBuilder.Append(HostInfo.PooledText);
+					StringBuilder.Append(HostInfo.SoloText);
+					StringBuilder.Append(HostInfo.VisibilityText);
+					StringBuilder.Append(HostInfo.AutoAttachmentText);
+					StringBuilder.Append(HostInfo.SimCacheText);
+
+					if (InWorldEntry.bIsActive)
 					{
-						StringBuilder.Appendf(TEXT("Pooled - %s\n"), *PoolingMethodEnum->GetNameStringByIndex((int32)NiagaraComponent->PoolingMethod));
-					}
-
-					if (SystemInstanceController->IsSolo())
-					{
-						StringBuilder.Appendf(TEXT("Solo(true) Reasons(%s)"), *LexToString(NiagaraComponent->GetSoloReasons()));
-
-						switch (NiagaraComponent->GetAgeUpdateMode())
-						{
-							case ENiagaraAgeUpdateMode::DesiredAge:
-							case ENiagaraAgeUpdateMode::DesiredAgeNoSeek:
-								StringBuilder.Appendf(TEXT(" DesiredAge(%6.3f)"), NiagaraComponent->GetDesiredAge());
-								break;
-						}
-
-						StringBuilder.Append(TEXT("\n"));
-					}
-
-					if ( NiagaraComponent->bHiddenInGame || !NiagaraComponent->IsVisible() || (OwnerActor && OwnerActor->IsHidden()) )
-					{
-						StringBuilder.Appendf(TEXT("HiddenInGame(%d) IsVisible(%d) GetVisibleFlag(%d)"), NiagaraComponent->bHiddenInGame, NiagaraComponent->IsVisible(), NiagaraComponent->GetVisibleFlag());
-						if ( OwnerActor )
-						{
-							StringBuilder.Appendf(TEXT(" OwnerActorHidden(%d)"), OwnerActor->IsHidden());
-						}
-						StringBuilder.Append(TEXT("\n"));
-					}
-
-					if (NiagaraComponent->bAutoManageAttachment)
-					{
-						StringBuilder.Appendf(TEXT("Auto Attachment - Parent(%s) Socket(%s)\n"), *GetNameSafe(NiagaraComponent->AutoAttachParent.Get()), *NiagaraComponent->AutoAttachSocketName.ToString());
-					}
-
-					if (UNiagaraSimCache* SimCache = NiagaraComponent->GetSimCache())
-					{
-						StringBuilder.Appendf(TEXT("SimCache(%s)\n"), *GetFullNameSafe(SimCache));
-					}
-
-					if (bIsActive)
-					{
-						if (NiagaraComponent->IsRegisteredWithScalabilityManager())
+						if (SystemInstance->IsRegisteredWithScalabilityManager())
 						{
 							StringBuilder.Appendf(TEXT("Scalability - %s\n"), *GetNameSafe(NiagaraSystem->GetEffectType()));
 							if (SystemInstance->SignificanceIndex != INDEX_NONE)
@@ -3102,19 +3597,9 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 						{
 							StringBuilder.Appendf(TEXT("TickGroup - %s\n"), *TickingGroupEnum->GetNameStringByValue(SystemInstance->CalculateTickGroup()));
 						}
-						BuildGpuHudInformation(StringBuilder, NiagaraComponent, SystemInstance, World->GetFeatureLevel());
+						BuildGpuHudInformation(StringBuilder, HostInfo.bCastVolumetricTranslucentShadow, SystemInstance, World->GetFeatureLevel());
 
-						StringBuilder.Appendf(TEXT("LastRenderTime - %5.2f"), NiagaraComponent->GetLastRenderTime());
-						if (NiagaraComponent->bRenderCustomDepth)
-						{
-							StringBuilder.Append(TEXT(" bRenderCustomDepth"));
-						}
-						switch (NiagaraComponent->GetOcclusionQueryMode())
-						{
-							case ENiagaraOcclusionQueryMode::AlwaysEnabled:		StringBuilder.Append(TEXT(" OcclusionQuery(AlwaysEnabled)")); break;
-							case ENiagaraOcclusionQueryMode::AlwaysDisabled:	StringBuilder.Append(TEXT(" OcclusionQuery(AlwaysDisable)")); break;
-						}
-						StringBuilder.Append(TEXT("\n"));
+						StringBuilder.Append(HostInfo.RenderText);
 
 						if ( NiagaraSystem->bSupportLargeWorldCoordinates )
 						{
@@ -3126,11 +3611,15 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 						}
 					}
 
-					const int64 TotalBytes = SystemInstanceController->GetTotalBytesUsed();
+					int64 TotalBytes = 0;
+					for (const FNiagaraEmitterInstanceRef& EmitterInstance : SystemInstance->GetEmitters())
+					{
+						TotalBytes += int64(EmitterInstance->GetTotalBytesUsed());
+					}
 					StringBuilder.Appendf(TEXT("Memory - %6.2fMB\n"), float(double(TotalBytes) / (1024.0*1024.0)));
 				}
 
-				if (bIsActive)
+				if (InWorldEntry.bIsActive)
 				{
 					int32 ActiveEmitters = 0;
 					int32 TotalEmitters = 0;
@@ -3311,9 +3800,13 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 				{
 					if (Settings.SystemDebugVerbosity >= ENiagaraDebugHudVerbosity::Basic)
 					{
-						if (NiagaraComponent->IsUsingCullProxy())
+						if (HostInfo.bIsUsingCullProxy)
 						{
 							StringBuilder.Appendf(TEXT("Using Cull Proxy"));
+						}
+						else if (!HostInfo.bMayBeCulledByScalability)
+						{
+							StringBuilder.Append(TEXT("Inactive"));
 						}
 						else
 						{

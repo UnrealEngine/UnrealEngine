@@ -1907,6 +1907,35 @@ void UNiagaraSystem::ComputeRuntimeRequirements()
 			return true;
 		});
 
+	// UNiagaraCullProxyComponent stands in for a UNiagaraComponent, so an owner with none cannot be culled to one.
+	// Scanned across every platform set rather than the resolved settings: the owner is chosen once, while the
+	// resolved settings move with quality level. Deliberately conservative: an override that turns the effect type's cull
+	// proxy off is not subtracted, as that would mean matching platform sets per quality level. The cost of a wrong yes
+	// is only a component where none was needed; a wrong no would cull to a proxy the owner cannot provide.
+	if (const UNiagaraEffectType* ActualEffectType = GetEffectType())
+	{
+		for (const FNiagaraSystemScalabilitySettings& ScalabilitySettings : ActualEffectType->GetSystemScalabilitySettings().Settings)
+		{
+			if (ScalabilitySettings.CullProxyMode != ENiagaraCullProxyMode::None)
+			{
+				Required |= ENiagaraSystemRuntimeRequirement::CullProxy;
+				break;
+			}
+		}
+	}
+
+	if (bOverrideScalabilitySettings)
+	{
+		for (const FNiagaraSystemScalabilityOverride& Override : SystemScalabilityOverrides.Overrides)
+		{
+			if (Override.bOverrideCullProxySettings && Override.CullProxyMode != ENiagaraCullProxyMode::None)
+			{
+				Required |= ENiagaraSystemRuntimeRequirement::CullProxy;
+				break;
+			}
+		}
+	}
+
 	CachedRuntimeSystemRequirements = Required;
 }
 
@@ -3891,6 +3920,8 @@ const TSharedPtr<FNiagaraGraphCachedDataBase, ESPMode::ThreadSafe>& UNiagaraSyst
 void UNiagaraSystem::InvalidateCachedData()
 {
 	CachedTraversalData.Reset();
+
+	IncrementInstanceRevision();
 }
 
 bool UNiagaraSystem::RequestCompile(bool bForce, FNiagaraSystemUpdateContext* OptionalUpdateContext, const ITargetPlatform* TargetPlatform)
@@ -4162,6 +4193,11 @@ void UNiagaraSystem::ResetToEmptySystem()
 			Script->InvalidateCompileResults(TEXT("Parent system ResetToEmptySystem"));
 		}
 	});
+
+	// bFullyLoaded above makes GetRuntimeRequirements answer from the cache, and the effect type and emitter handles
+	// it is built from were just cleared. Scalability overrides and the fixed tick delta are not cleared, so whatever
+	// they ask for is kept.
+	ComputeRuntimeRequirements();
 }
 
 #endif
@@ -4292,6 +4328,11 @@ void UNiagaraSystem::SetEffectType(UNiagaraEffectType* InEffectType)
 		Modify();
 		EffectType = InEffectType;
 		ResolveScalabilitySettings();
+
+		// The effect type drives the cull proxy requirement, and the update context below only recaches for systems
+		// something is currently running.
+		ComputeRuntimeRequirements();
+
 		FNiagaraSystemUpdateContext UpdateCtx;
 		UpdateCtx.Add(this, true);
 	}	

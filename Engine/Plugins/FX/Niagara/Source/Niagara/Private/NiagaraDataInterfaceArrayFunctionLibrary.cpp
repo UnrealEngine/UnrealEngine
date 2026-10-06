@@ -29,55 +29,93 @@ NDIARRAY_GENERATE_IMPL_LWC(UNiagaraDataInterfaceArrayUInt8, uint8, IntData)
 NDIARRAY_GENERATE_IMPL(UNiagaraDataInterfaceArrayBool, bool, BoolData)
 NDIARRAY_GENERATE_IMPL(UNiagaraDataInterfaceArrayNiagaraID, FNiagaraID, IntData)
 
-// If / when we share user parameter UObjects we will need to make this per instance which introduces some tricky things about allocating before the instance is active
-template<typename TArrayType, typename TDataInterace>
-void SetNiagaraArray(UNiagaraComponent* NiagaraComponent, FName OverrideName, TConstArrayView<TArrayType> InArray)
+/** Resolves the data interface from whichever side of the target is populated. */
+template<typename TDataInterface>
+TDataInterface* ResolveArrayDI(const FNDIArrayParameterOwner& Target, FName OverrideName)
 {
-	if (TDataInterace* ArrayDI = UNiagaraFunctionLibrary::GetDataInterface<TDataInterace>(NiagaraComponent, OverrideName))
+	if (Target.Component)
 	{
-		auto* ArrayProxy = static_cast<typename TDataInterace::FProxyType*>(ArrayDI->GetProxy());
+		return UNiagaraFunctionLibrary::GetDataInterface<TDataInterface>(Target.Component, OverrideName);
+	}
+
+	if (Target.OverrideParameters)
+	{
+		return UNiagaraFunctionLibrary::GetDataInterface<TDataInterface>(*Target.OverrideParameters, OverrideName, Target.Asset);
+	}
+
+	if (FNiagaraUtilities::LogVerboseWarnings())
+	{
+		UE_LOGF(LogNiagara, Warning, "Failed to ResolveArrayDI.  Component and OverrideParameters were nullptr for OverrideName \"%ls\".", *OverrideName.ToString());
+	}
+
+	return nullptr;
+}
+
+// If / when we share user parameter UObjects we will need to make this per instance which introduces some tricky things about allocating before the instance is active
+template<typename TArrayType, typename TDataInterface>
+void SetNiagaraArray(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<TArrayType> InArray)
+{
+	if (TDataInterface* ArrayDI = ResolveArrayDI<TDataInterface>(Target, OverrideName))
+	{
+		auto* ArrayProxy = static_cast<typename TDataInterface::FProxyType*>(ArrayDI->GetProxy());
 		ArrayProxy->SetArrayData(InArray);
 	#if WITH_EDITOR
-		ArrayDI->CreateAndSetVariant(
-			NiagaraComponent,
-			OverrideName,
-			[InArray](UNiagaraDataInterfaceArray* VariantDI)
-			{
-				CastChecked<TDataInterace>(VariantDI)->SetVariantArrayData(InArray);
-			}
-		);
+		if (Target.Component)
+		{
+			ArrayDI->CreateAndSetVariant(
+				Target.Component,
+				OverrideName,
+				[InArray](UNiagaraDataInterfaceArray* VariantDI)
+				{
+					CastChecked<TDataInterface>(VariantDI)->SetVariantArrayData(InArray);
+				}
+			);
+		}
 	#endif
 	}
 }
 
-template<typename TArrayType, typename TDataInterace>
-TArray<TArrayType> GetNiagaraArray(UNiagaraComponent* NiagaraComponent, FName OverrideName)
+template<typename TArrayType, typename TDataInterface>
+void SetNiagaraArray(UNiagaraComponent* Component, FName OverrideName, TConstArrayView<TArrayType> InArray)
 {
-	if (TDataInterace* ArrayDI = UNiagaraFunctionLibrary::GetDataInterface<TDataInterace>(NiagaraComponent, OverrideName))
+	SetNiagaraArray<TArrayType, TDataInterface>(FNDIArrayParameterOwner(Component), OverrideName, InArray);
+}
+
+template<typename TArrayType, typename TDataInterface>
+TArray<TArrayType> GetNiagaraArray(const FNDIArrayParameterOwner& Target, FName OverrideName)
+{
+	if (TDataInterface* ArrayDI = ResolveArrayDI<TDataInterface>(Target, OverrideName))
 	{
-		auto* ArrayProxy = static_cast<typename TDataInterace::FProxyType*>(ArrayDI->GetProxy());
+		auto* ArrayProxy = static_cast<typename TDataInterface::FProxyType*>(ArrayDI->GetProxy());
 		return ArrayProxy->template GetArrayDataCopy<TArrayType>();
 	}
 	return TArray<TArrayType>();
 }
 
-template<typename TArrayType, typename TDataInterace>
-void SetNiagaraArrayValue(UNiagaraComponent* NiagaraComponent, FName OverrideName, int Index, const TArrayType& Value, bool bSizeToFit)
+template<typename TArrayType, typename TDataInterface>
+TArray<TArrayType> GetNiagaraArray(UNiagaraComponent* Component, FName OverrideName)
 {
-	if (TDataInterace* ArrayDI = UNiagaraFunctionLibrary::GetDataInterface<TDataInterace>(NiagaraComponent, OverrideName))
+	return GetNiagaraArray<TArrayType, TDataInterface>(FNDIArrayParameterOwner(Component), OverrideName);
+}
+
+template<typename TArrayType, typename TDataInterface>
+void SetNiagaraArrayValue(const FNDIArrayParameterOwner& Target, FName OverrideName, int Index, const TArrayType& Value, bool bSizeToFit)
+{
+	UNiagaraComponent* NiagaraComponent = Target.Component;
+	if (TDataInterface* ArrayDI = ResolveArrayDI<TDataInterface>(Target, OverrideName))
 	{
-		auto* ArrayProxy = static_cast<typename TDataInterace::FProxyType*>(ArrayDI->GetProxy());
+		auto* ArrayProxy = static_cast<typename TDataInterface::FProxyType*>(ArrayDI->GetProxy());
 		ArrayProxy->SetArrayValue(Index, Value, bSizeToFit);
 #if WITH_EDITOR
 		// We only need to do this for editor instances of the component as we are storing instance data on them
 		// For runtime instances they already have a unique copy of the data interface that we are modifying
-		UWorld* World = NiagaraComponent->GetWorld();
+		UWorld* World = NiagaraComponent ? NiagaraComponent->GetWorld() : nullptr;
 		if (World && !World->IsGameWorld())
 		{
-			TDataInterace* VariantDI = CastChecked<TDataInterace>(DuplicateObject(ArrayDI, NiagaraComponent));
+			TDataInterface* VariantDI = CastChecked<TDataInterface>(DuplicateObject(ArrayDI, NiagaraComponent));
 			ArrayDI->CopyTo(VariantDI);
 			VariantDI->SetVariantArrayValue(Index, Value, bSizeToFit);
-			NiagaraComponent->SetParameterOverride(FNiagaraVariableBase(FNiagaraTypeDefinition(TDataInterace::StaticClass()), OverrideName), FNiagaraVariant(VariantDI));
+			NiagaraComponent->SetParameterOverride(FNiagaraVariableBase(FNiagaraTypeDefinition(TDataInterface::StaticClass()), OverrideName), FNiagaraVariant(VariantDI));
 
 			// We reinitialize the system as we need to flush out any queue'ed up GPU ticks as the DI could be GCed.
 			// This would normally occur naturally on the next system tick, but we may not tick the system before rendering
@@ -90,23 +128,36 @@ void SetNiagaraArrayValue(UNiagaraComponent* NiagaraComponent, FName OverrideNam
 	}
 }
 
-template<typename TArrayType, typename TDataInterace>
-TArrayType GetNiagaraArrayValue(UNiagaraComponent* NiagaraComponent, FName OverrideName, int Index)
+template<typename TArrayType, typename TDataInterface>
+void SetNiagaraArrayValue(UNiagaraComponent* Component, FName OverrideName, int Index, const TArrayType& Value, bool bSizeToFit)
 {
-	if (TDataInterace* ArrayDI = UNiagaraFunctionLibrary::GetDataInterface<TDataInterace>(NiagaraComponent, OverrideName))
+	SetNiagaraArrayValue<TArrayType, TDataInterface>(FNDIArrayParameterOwner(Component), OverrideName, Index, Value, bSizeToFit);
+}
+
+template<typename TArrayType, typename TDataInterface>
+TArrayType GetNiagaraArrayValue(const FNDIArrayParameterOwner& Target, FName OverrideName, int Index)
+{
+	if (TDataInterface* ArrayDI = ResolveArrayDI<TDataInterface>(Target, OverrideName))
 	{
-		auto* ArrayProxy = static_cast<typename TDataInterace::FProxyType*>(ArrayDI->GetProxy());
+		auto* ArrayProxy = static_cast<typename TDataInterface::FProxyType*>(ArrayDI->GetProxy());
 		return ArrayProxy->template GetArrayValue<TArrayType>(Index);
 	}
 	//-TODO: Should be DefaultValue
 	return TArrayType();
 }
 
-FNiagaraLWCConverter GetLWCConverter(UNiagaraComponent* NiagaraComponent)
+template<typename TArrayType, typename TDataInterface>
+TArrayType GetNiagaraArrayValue(UNiagaraComponent* Component, FName OverrideName, int Index)
 {
+	return GetNiagaraArrayValue<TArrayType, TDataInterface>(FNDIArrayParameterOwner(Component), OverrideName, Index);
+}
+
+FNiagaraLWCConverter GetLWCConverter(const FNDIArrayParameterOwner& Target)
+{
+	UNiagaraComponent* NiagaraComponent = Target.Component;
 	if (NiagaraComponent == nullptr)
 	{
-		return FNiagaraLWCConverter();
+		return FNiagaraLWCConverter(Target.SystemWorldPos);
 	}
 
 	FNiagaraSystemInstanceControllerPtr SystemInstanceController = NiagaraComponent->GetSystemInstanceController();
@@ -117,6 +168,11 @@ FNiagaraLWCConverter GetLWCConverter(UNiagaraComponent* NiagaraComponent)
 	}
 	FNiagaraSystemInstance* SystemInstance = SystemInstanceController->GetSystemInstance_Unsafe();
 	return SystemInstance->GetLWCConverter();
+}
+
+FNiagaraLWCConverter GetLWCConverter(UNiagaraComponent* Component)
+{
+	return GetLWCConverter(FNDIArrayParameterOwner(Component));
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -447,4 +503,50 @@ void UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayMatrix(UNiagaraCo
 void UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayUInt8(UNiagaraComponent* NiagaraSystem, FName OverrideName, TConstArrayView<uint8> ArrayData)
 {
 	SetNiagaraArray<uint8, UNiagaraDataInterfaceArrayUInt8>(NiagaraSystem, OverrideName, ArrayData);
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Set functions that do not require a component. See FNDIArrayParameterOwner.
+
+void UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayBool(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<bool> ArrayData)
+{
+	SetNiagaraArray<bool, UNiagaraDataInterfaceArrayBool>(Target, OverrideName, ArrayData);
+}
+
+void UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayInt32(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<int64> ArrayData)
+{
+	SetNiagaraArray<int64, UNiagaraDataInterfaceArrayInt32>(Target, OverrideName, ArrayData);
+}
+
+void UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayFloat(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<double> ArrayData)
+{
+	SetNiagaraArray<double, UNiagaraDataInterfaceArrayFloat>(Target, OverrideName, ArrayData);
+}
+
+void UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayVector2D(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<FVector2f> ArrayData)
+{
+	SetNiagaraArray<FVector2f, UNiagaraDataInterfaceArrayFloat2>(Target, OverrideName, ArrayData);
+}
+
+void UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayVector(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<FVector3f> ArrayData)
+{
+	SetNiagaraArray<FVector3f, UNiagaraDataInterfaceArrayFloat3>(Target, OverrideName, ArrayData);
+}
+
+void UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayPosition(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<FVector> ArrayData)
+{
+	// World space in, simulation space out, exactly as the component overload does.
+	const FNiagaraLWCConverter LwcConverter = GetLWCConverter(Target);
+	TArray<FNiagaraPosition> ConvertedData;
+	ConvertedData.SetNumUninitialized(ArrayData.Num());
+	for (int32 i = 0; i < ArrayData.Num(); ++i)
+	{
+		ConvertedData[i] = LwcConverter.ConvertWorldToSimulationPosition(ArrayData[i]);
+	}
+	SetNiagaraArray<FNiagaraPosition, UNiagaraDataInterfaceArrayPosition>(Target, OverrideName, ConvertedData);
+}
+
+void UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayColor(const FNDIArrayParameterOwner& Target, FName OverrideName, TConstArrayView<FLinearColor> ArrayData)
+{
+	SetNiagaraArray<FLinearColor, UNiagaraDataInterfaceArrayColor>(Target, OverrideName, ArrayData);
 }

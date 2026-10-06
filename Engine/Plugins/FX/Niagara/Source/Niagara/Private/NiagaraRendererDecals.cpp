@@ -10,7 +10,10 @@
 
 #include "Async/Async.h"
 #include "Components/LineBatchComponent.h"
+#include "DeferredDecalSceneProxyDesc.h"
 #include "Engine/World.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
 #include "SceneInterface.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 
@@ -25,6 +28,27 @@ namespace NiagaraRendererDecalsLocal
 	);
 
 #define NIAGARARENDERERDECALS_DEBUG_ENABLED !UE_BUILD_SHIPPING
+
+	FDeferredDecalProxy* CreateDecalProxy(const FNiagaraSceneProxy* Proxy, USceneComponent* OwnerComponent, UMaterialInterface* Material)
+	{
+		if (Material == nullptr || (Material->GetMaterial()->MaterialDomain != MD_DeferredDecal))
+		{
+			Material = UMaterial::GetDefaultMaterial(MD_DeferredDecal);
+		}
+
+		if (OwnerComponent)
+		{
+			return new FDeferredDecalProxy(OwnerComponent, Material);
+		}
+
+		FDeferredDecalSceneProxyDesc Desc;
+		Desc.DecalMaterial = Material;
+		Desc.bDrawInGame = Proxy->IsDrawnInGame();
+		Desc.bDrawInEditor = Proxy->IsDrawnInEditor();
+		Desc.bShouldFade = false;
+		Desc.Component = nullptr; // note that without this we are missing out on an aspect of the sorting of decals.  TBD what can we do better?
+		return new FDeferredDecalProxy(Desc);
+	}
 
 #if WITH_NIAGARA_RENDERER_DEBUGDRAW
 	void DrawDebugDecal(UWorld* World, TConstArrayView<FDeferredDecalUpdateParams> AllUpdateParams, double WorldTime)
@@ -87,8 +111,7 @@ void FNiagaraRendererDecals::ReleaseAllDecals() const
 {
 	if (ActiveDecalProxies.Num() > 0)
 	{
-		USceneComponent* OwnerComponent = WeakOwnerComponent.Get();
-		UWorld* World = OwnerComponent ? OwnerComponent->GetWorld() : nullptr;
+		UWorld* World = WeakWorld.Get();
 		if (World && World->Scene)
 		{
 			TArray<FDeferredDecalUpdateParams> DecalUpdates;
@@ -142,15 +165,17 @@ FNiagaraDynamicDataBase* FNiagaraRendererDecals::GenerateDynamicData(const FNiag
 	UWorld* World = SystemInstance->GetWorld();
 	check(World && World->Scene);
 
-	USceneComponent* OwnerComponent = SystemInstance->GetAttachComponent();
-	check(OwnerComponent);
+	WeakWorld = World;
 
-	WeakOwnerComponent = OwnerComponent;
+	// Only a UNiagaraComponent owns the proxy decals take their visibility from. Any other host draws through its own
+	// proxy, even with an attach component to read a transform from, so its decals take the proxy's visibility instead.
+	USceneComponent* OwnerComponent = SystemInstance->IsHostedByNiagaraComponent() ? SystemInstance->GetAttachComponent() : nullptr;
 	const UNiagaraDecalRendererProperties* RendererProperties = CastChecked<const UNiagaraDecalRendererProperties>(InProperties);
 
-	// Note: We use the OwnerComponent for local space simulations as disabling requires current frame data means the one inside the simulation is old and causes a mismatch with sprite / mesh renderers
+	// Note: We use the owner transform for local space simulations as disabling requires current frame data means the one inside the simulation is old and causes a mismatch with sprite / mesh renderers
 	const bool bUseLocalSpace = UseLocalSpace(Proxy);
-	const FTransform SimToWorld = bUseLocalSpace ? OwnerComponent->GetComponentTransform() : SystemInstance->GetLWCSimToWorld(false);
+	const FTransform InstanceSimToWorld = SystemInstance->GetLWCSimToWorld(bUseLocalSpace);
+	const FTransform SimToWorld = bUseLocalSpace ? SystemInstance->GetOwnerWorldTransform().Get(InstanceSimToWorld) : InstanceSimToWorld;
 	const FNiagaraPosition DefaultPos = FVector3f::ZeroVector;
 	const FQuat4f DefaultRot = UNiagaraDecalRendererProperties::GetDefaultOrientation();
 	const FVector3f DefaultSize = UNiagaraDecalRendererProperties::GetDefaultDecalSize();
@@ -231,7 +256,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererDecals::GenerateDynamicData(const FNiag
 			}
 			else
 			{
-				UpdateParams.DecalProxy = new FDeferredDecalProxy(OwnerComponent, Material);
+				UpdateParams.DecalProxy = CreateDecalProxy(Proxy, OwnerComponent, Material);
 				UpdateParams.OperationType = FDeferredDecalUpdateParams::EOperationType::AddToSceneAndUpdate;
 				ActiveDecalProxies.Add(UpdateParams.DecalProxy);
 			}
@@ -271,7 +296,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererDecals::GenerateDynamicData(const FNiag
 			}
 			else
 			{
-				UpdateParams.DecalProxy = new FDeferredDecalProxy(OwnerComponent, Material);
+				UpdateParams.DecalProxy = CreateDecalProxy(Proxy, OwnerComponent, Material);
 				UpdateParams.OperationType = FDeferredDecalUpdateParams::EOperationType::AddToSceneAndUpdate;
 				ActiveDecalProxies.Add(UpdateParams.DecalProxy);
 			}

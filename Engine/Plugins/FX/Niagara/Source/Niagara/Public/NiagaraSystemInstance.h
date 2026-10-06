@@ -89,6 +89,7 @@ class FNiagaraSystemInstance : public FNiagaraSystemInstanceFixLayout
 public:
 	DECLARE_DELEGATE(FOnPostTick);
 	DECLARE_DELEGATE_OneParam(FOnComplete, bool /*bExternalCompletion*/);
+	DECLARE_DELEGATE(FOnRenderStateDirty);
 
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE(FOnInitialized);
@@ -126,6 +127,17 @@ public:
 	/** Creates a new Niagara system instance. */
 	NIAGARA_API FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& InAsset, FNiagaraUserRedirectionParameterStore* InOverrideParameters = nullptr,
 		USceneComponent* InAttachComponent = nullptr, ENiagaraTickBehavior InTickBehavior = ENiagaraTickBehavior::UsePrereqs, bool bInPooled = false);
+
+	/** Creates an instance for an owner that is not a UNiagaraComponent. */
+	NIAGARA_API FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& InAsset, FNiagaraUserRedirectionParameterStore& InOverrideParameters,
+		TUniquePtr<INiagaraSceneComponentUtils> InSceneComponentUtils, ENiagaraTickBehavior InTickBehavior);
+
+private:
+	/** What both public constructors build. */
+	FNiagaraSystemInstance(UWorld& InWorld, UNiagaraSystem& InAsset, FNiagaraUserRedirectionParameterStore* InOverrideParameters,
+		USceneComponent* InAttachComponent, ENiagaraTickBehavior InTickBehavior, bool bInPooled, TUniquePtr<INiagaraSceneComponentUtils> InSceneComponentUtils);
+
+public:
 
 	/** Cleanup*/
 	NIAGARA_API virtual ~FNiagaraSystemInstance();
@@ -189,6 +201,10 @@ public:
 	inline FNiagaraEmitterParameters& EditEmitterParameters(int32 EmitterIdx) { return EmitterParameters[EmitterIdx * 2 + GetParameterIndex()]; }
 	
 	NIAGARA_API FNiagaraWorldManager* GetWorldManager()const;
+
+	/** Invalidates the owner's render state. */
+	NIAGARA_API void MarkRenderStateDirty();
+
 	NIAGARA_API bool RequiresGlobalDistanceField() const;
 	NIAGARA_API bool RequiresDepthBuffer() const;
 	NIAGARA_API bool RequiresEarlyViewData() const;
@@ -308,6 +324,44 @@ public:
 	inline void SetOnPostTick(const FOnPostTick& InPostTickDelegate) { OnPostTickDelegate = InPostTickDelegate; }
 	/** Gets a multicast delegate which is called whenever this instance is complete. */
 	inline void SetOnComplete(const FOnComplete& InOnCompleteDelegate) { OnCompleteDelegate = InOnCompleteDelegate; }
+
+	/**
+	 * Sets the delegate called in place of UNiagaraComponent::MarkRenderStateDirty for a host that is not one. Like that
+	 * call it must only flag the owner for a later render state update. It is called while system simulation arrays are
+	 * being walked, including by the override store refresh after garbage collection, which runs inside GC
+	 * (FNiagaraWorldManager::PostReachabilityAnalysis) unless async work was in flight, so it must not activate, reset,
+	 * rebuild or release the instance, create or touch other UObjects, or assume its owner is reachable.
+	 */
+	inline void SetOnRenderStateDirty(const FOnRenderStateDirty& InOnRenderStateDirtyDelegate) { OnRenderStateDirtyDelegate = InOnRenderStateDirtyDelegate; }
+
+	/**
+	 * Only owners FNiagaraSystemUpdateContext cannot reach by iterating UNiagaraComponent bind this; bind weakly. Such an
+	 * owner must bind both this and SetOnDestroyInstanceRequest: they are the only way anything outside it can rebuild or
+	 * drop its instance, and an instance with neither is left running on data that has been recached or removed.
+	 */
+	inline void SetOnUpdateContextReset(const FNiagaraOnUpdateContextReset& InOnUpdateContextResetDelegate) { OnUpdateContextResetDelegate = InOnUpdateContextResetDelegate; }
+	inline const FNiagaraOnUpdateContextReset& GetOnUpdateContextReset() const { return OnUpdateContextResetDelegate; }
+
+	/** See SetOnUpdateContextReset. */
+	inline void SetOnDestroyInstanceRequest(const FNiagaraOnDestroyInstanceRequest& InDelegate) { OnDestroyInstanceRequestDelegate = InDelegate; }
+	inline const FNiagaraOnDestroyInstanceRequest& GetOnDestroyInstanceRequest() const { return OnDestroyInstanceRequestDelegate; }
+
+	/**
+	 * True if UNiagaraSystem::GetInstanceRevision has moved since this instance was built, which means the data it
+	 * was built from has changed. Owners FNiagaraSystemUpdateContext cannot reach ask this before reusing one.
+	 */
+	NIAGARA_API bool IsBuiltAgainstStaleSystem() const;
+
+	inline bool ExpectsAttachComponent() const { return bExpectsAttachComponent; }
+
+	/** True if the attach component is a UNiagaraComponent. */
+	inline bool IsHostedByNiagaraComponent() const { return bHostedByNiagaraComponent; }
+
+	/**
+	 * True if any instance in any world is not hosted by a UNiagaraComponent. Walks that only look for such instances
+	 * check this first: they wait on every simulation, and most worlds have none.
+	 */
+	static NIAGARA_API bool HasAnyNotHostedByNiagaraComponent();
 
 #if WITH_EDITOR
 	/** Gets a multicast delegate which is called whenever this instance is initialized with an System asset. */
@@ -437,6 +491,9 @@ public:
 	static NIAGARA_API bool AllocateSystemInstance(FNiagaraSystemInstancePtr& OutSystemInstanceAllocation, UWorld& InWorld, UNiagaraSystem& InAsset,
 		FNiagaraUserRedirectionParameterStore* InOverrideParameters = nullptr, USceneComponent* InAttachComponent = nullptr,
 		ENiagaraTickBehavior InTickBehavior = ENiagaraTickBehavior::UsePrereqs, bool bInPooled = false);
+	/** Allocates through the constructor for an owner that is not a UNiagaraComponent. */
+	static NIAGARA_API bool AllocateSystemInstanceWithoutComponent(FNiagaraSystemInstancePtr& OutSystemInstanceAllocation, UWorld& InWorld, UNiagaraSystem& InAsset,
+		FNiagaraUserRedirectionParameterStore& InOverrideParameters, TUniquePtr<INiagaraSceneComponentUtils> InSceneComponentUtils, ENiagaraTickBehavior InTickBehavior);
 	static NIAGARA_API bool DeallocateSystemInstance(FNiagaraSystemInstancePtr& SystemInstanceAllocation);
 	/*void SetHasGPUEmitters(bool bInHasGPUEmitters) { bHasGPUEmitters = bInHasGPUEmitters; }*/
 	bool HasGPUEmitters() { return bHasGPUEmitters;  }
@@ -626,6 +683,12 @@ private:
 
 	FOnPostTick OnPostTickDelegate;
 	FOnComplete OnCompleteDelegate;
+	FOnRenderStateDirty OnRenderStateDirtyDelegate;
+	FNiagaraOnUpdateContextReset OnUpdateContextResetDelegate;
+	FNiagaraOnDestroyInstanceRequest OnDestroyInstanceRequestDelegate;
+
+	/** UNiagaraSystem::GetInstanceRevision when this instance was built/reinited. See IsBuiltAgainstStaleSystem. */
+	uint32 SystemRevisionAtBuild = 0;
 
 #if WITH_EDITOR
 	FOnInitialized OnInitializedDelegate;
@@ -673,37 +736,43 @@ private:
 	EventDataSetMap EmitterEventDataSetMap;
 
 	/** Used for double buffered global/system/emitter parameters */
-	uint8 CurrentFrameIndex : 1;
-	uint8 ParametersValid : 1;
+	uint8 CurrentFrameIndex : 1 = 1;
+	uint8 ParametersValid : 1 = 0;
 
 	/** Indicates whether this instance must update itself rather than being batched up as most instances are. */
-	uint8 bSolo : 1;
-	uint8 bForceSolo : 1;
+	uint8 bSolo : 1 = 0;
+	uint8 bForceSolo : 1 = 0;
 
-	uint8 bNotifyOnCompletion : 1;
+	uint8 bNotifyOnCompletion : 1 = 0;
 
 	/** If this system has emitters that will run GPU Simulations */
-	uint8 bHasGPUEmitters : 1;
+	uint8 bHasGPUEmitters : 1 = 0;
 	/** The system contains data interfaces that can have tick group prerequisites. */
-	uint8 bDataInterfacesHaveTickPrereqs : 1;
+	uint8 bDataInterfacesHaveTickPrereqs : 1 = 0;
 	/** The system contains data interfaces that can have tick group post requisites. */
-	uint8 bDataInterfacesHaveTickPostreqs : 1;
+	uint8 bDataInterfacesHaveTickPostreqs : 1 = 0;
 
-	uint8 bDataInterfacesInitialized : 1;
+	uint8 bDataInterfacesInitialized : 1 = 0;
 
-	uint8 bAlreadyBound : 1;
+	uint8 bAlreadyBound : 1 = 0;
 
-	uint8 bLODDistanceIsValid : 1;
-	uint8 bLODDistanceIsOverridden : 1;
+	uint8 bLODDistanceIsValid : 1 = 0;
+	uint8 bLODDistanceIsOverridden : 1 = 0;
 
 	/** True if the system instance is pooled. Prevents unbinding of parameters on completing the system */
-	uint8 bPooled : 1;
+	uint8 bPooled : 1 = 0;
+
+	/** True if an attach component was supplied at construction. */
+	const uint8 bExpectsAttachComponent : 1 = 0;
+
+	/** True if the attach component supplied at construction is a UNiagaraComponent. */
+	const uint8 bHostedByNiagaraComponent : 1 = 0;
 
 	/** Whether the host considers this effect visible. */
-	uint8 bOwnerVisible : 1;
+	uint8 bOwnerVisible : 1 = 1;
 
 #if WITH_EDITOR
-	uint8 bNeedsUIResync : 1;
+	uint8 bNeedsUIResync : 1 = 0;
 #endif
 
 private:

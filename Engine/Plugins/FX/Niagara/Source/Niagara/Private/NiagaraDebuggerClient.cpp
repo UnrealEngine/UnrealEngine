@@ -13,8 +13,10 @@
 #include "NiagaraSystemInstanceController.h"
 #include "NiagaraDebugHud.h"
 #include "Containers/Ticker.h"
+#include "NiagaraSceneComponentUtils.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSystemGpuComputeProxy.h"
+#include "NiagaraSystemInstance.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
@@ -22,6 +24,46 @@
 #if WITH_NIAGARA_DEBUGGER
 
 DEFINE_LOG_CATEGORY(LogNiagaraDebuggerClient);
+
+namespace NiagaraDebuggerClientLocal
+{
+	/** Copies the state that belongs to the simulation rather than to whatever is hosting it. */
+	void FillOutlinerInstanceData(FNiagaraOutlinerSystemInstanceData& InstData, FNiagaraSystemInstance& Inst)
+	{
+		InstData.TickGroup = Inst.CalculateTickGroup();
+		if (const FNiagaraSystemGpuComputeProxy* SystemInstanceComputeProxy = Inst.GetSystemGpuComputeProxy())
+		{
+			InstData.GpuTickStage = SystemInstanceComputeProxy->GetComputeTickStage();
+		}
+		InstData.LWCTile = Inst.GetLWCTile();
+		InstData.bIsSolo = Inst.IsSolo();
+		InstData.bRequiresGlobalDistanceField = Inst.RequiresGlobalDistanceField();
+		InstData.bRequiresDepthBuffer = Inst.RequiresDepthBuffer();
+		InstData.bRequiresEarlyViewData = Inst.RequiresEarlyViewData();
+		InstData.bRequiresViewUniformBuffer = Inst.RequiresViewUniformBuffer();
+		InstData.bRequiresRayTracingScene = Inst.RequiresRayTracingScene();
+		InstData.bRequiresCurrentFrameNDC = Inst.RequiresCurrentFrameNDC();
+
+		InstData.Emitters.Reserve(Inst.GetEmitters().Num());
+		for (const FNiagaraEmitterInstanceRef& EmitterInst : Inst.GetEmitters())
+		{
+			FNiagaraOutlinerEmitterInstanceData& EmitterData = InstData.Emitters.AddDefaulted_GetRef();
+			const FNiagaraEmitterHandle& EmitterHandle = EmitterInst->GetEmitterHandle();
+
+			//TODO: This is a bit wasteful to copy the name into each instance data. Though we can't rely on the debugger side data matchin the actul running data on the device.
+			//We need to build a shared representation of the asset data from the client that we then reference from this per instance data.
+			EmitterData.EmitterName = EmitterHandle.GetUniqueInstanceName();
+			EmitterData.SimTarget = EmitterInst->GetSimTarget();
+			//Move all above to a shared asset representation.
+
+			EmitterData.ExecState = EmitterInst->GetExecutionState();
+			EmitterData.NumParticles = EmitterInst->GetNumParticles();
+
+			EmitterData.bRequiresPersistentIDs = EmitterInst->GetParticleData().RequiresPersistentIDs();
+			EmitterData.bIsLightweight = EmitterInst->AsStateless() != nullptr;
+		}
+	}
+}
 
 FNiagaraDebuggerClient::FNiagaraDebuggerClient()
 {
@@ -103,6 +145,48 @@ void FNiagaraDebuggerClient::GetSimpleClientInfo(FNiagaraSimpleClientInfo& OutIn
 			OutInfo.Components.AddUnique(Comp->GetName());
 			Actors.Add(Comp->GetOwner());
 		}
+	}
+
+	// Hosts with no component contribute the object standing in for one, so the debugger can still offer them as a
+	// filter target. They have no owning actor to list alongside.
+	if (FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		auto AddHostObject = [&OutInfo](FNiagaraSystemInstance& SystemInstance)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			const INiagaraSceneComponentUtils& SceneComponentUtils = FNiagaraSystemInstance::GetSceneComponentUtils(&SystemInstance);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			if (const UObject* HostObject = SceneComponentUtils.GetOwner())
+			{
+				OutInfo.Components.AddUnique(HostObject->GetName());
+			}
+		};
+
+		FNiagaraWorldManager::ForAllSystemInstancesInAllWorlds(
+			[&AddHostObject](FNiagaraSystemInstance& SystemInstance)
+			{
+				if (!SystemInstance.IsHostedByNiagaraComponent())
+				{
+					AddHostObject(SystemInstance);
+				}
+			}, /*bWaitForAsyncWork*/ true
+		);
+
+		// An asleep host has left its simulation, but the HUD and outliner still show it, so it stays a filter target.
+		FNiagaraWorldManager::ForAllWorldManagers(
+			[&AddHostObject](FNiagaraWorldManager& WorldManager)
+			{
+				WorldManager.ForAllScalabilityManagedInstances(
+					[&AddHostObject](FNiagaraSystemInstance& SystemInstance, INiagaraScalabilityStateProvider*)
+					{
+						if (SystemInstance.IsComplete() && !SystemInstance.IsHostedByNiagaraComponent())
+						{
+							AddHostObject(SystemInstance);
+						}
+					}
+				);
+			}
+		);
 	}
 
 	for (AActor* Actor : Actors)
@@ -262,6 +346,10 @@ void FNiagaraDebuggerClient::SimCacheCaptureRequest(const FNiagaraSystemSimCache
 		NewCapture.Component = Comp;
 		NewCapture.OnCapture = OnCapture;
 	}
+	else
+	{
+		UE_LOGF(LogNiagaraDebuggerClient, Warning, "Sim cache capture request matched no Niagara component, ignoring. Capturing an instance hosted without a component is not supported. | Component: %ls | Session: %ls | Instance: %ls (%ls).", *Message.ComponentName.ToString(), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+	}
 }
 
 void FNiagaraDebuggerClient::HandleExecConsoleCommandMessage(const FNiagaraDebuggerExecuteConsoleCommand& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
@@ -371,10 +459,74 @@ void FNiagaraDebuggerClient::ExecuteConsoleCommand(const TCHAR* Cmd, bool bRequi
 	}
 }
 
+FNiagaraOutlinerSystemData& FNiagaraDebuggerClient::FindOrAddOutlinerSystemData(FNiagaraOutlinerData& OutlinerData, UWorld* World, UNiagaraSystem* System)
+{
+	FNiagaraOutlinerWorldData& WorldData = OutlinerData.WorldData.FindOrAdd(World ? World->GetPathName() : TEXT("Null World"));
+	if (World)
+	{
+		WorldData.bHasBegunPlay = World->HasBegunPlay();
+		WorldData.WorldType = uint8(World->WorldType);
+		WorldData.NetMode = uint8(World->GetNetMode());
+
+#if WITH_PARTICLE_PERF_STATS
+		if (StatsListener)
+		{
+			if (FAccumulatedParticlePerfStats* WorldStats = StatsListener->GetStats(World))
+			{
+				WorldData.AveragePerFrameTime.GameThread = WorldStats->GetGameThreadStats().GetPerFrameAvg();
+				WorldData.AveragePerFrameTime.RenderThread = WorldStats->GetRenderThreadStats().GetPerFrameAvg();
+
+				WorldData.MaxPerFrameTime.GameThread = WorldStats->GetGameThreadStats().GetPerFrameMax();
+				WorldData.MaxPerFrameTime.RenderThread = WorldStats->GetRenderThreadStats().GetPerFrameMax();
+			}
+		}
+#endif
+	}
+
+	FNiagaraOutlinerSystemData& Instances = WorldData.Systems.FindOrAdd(System ? System->GetPathName() : TEXT("Null System"));
+	if (System)
+	{
+		Instances.AssetPath = FSoftObjectPath(System);
+
+		//Add System specific data.
+#if WITH_PARTICLE_PERF_STATS
+		if (StatsListener)
+		{
+			if (FAccumulatedParticlePerfStats* SystemStats = StatsListener->GetStats(System))
+			{
+				Instances.AveragePerFrameTime.GameThread = SystemStats->GetGameThreadStats().GetPerFrameAvg();
+				Instances.AveragePerFrameTime.RenderThread = SystemStats->GetRenderThreadStats().GetPerFrameAvg();
+
+				Instances.MaxPerFrameTime.GameThread = SystemStats->GetGameThreadStats().GetPerFrameMax();
+				Instances.MaxPerFrameTime.RenderThread = SystemStats->GetRenderThreadStats().GetPerFrameMax();
+
+
+				Instances.AveragePerInstanceTime.GameThread = SystemStats->GetGameThreadStats().GetPerInstanceAvg();
+				Instances.AveragePerInstanceTime.RenderThread = SystemStats->GetRenderThreadStats().GetPerInstanceAvg();
+
+				Instances.MaxPerInstanceTime.GameThread = SystemStats->GetGameThreadStats().GetPerInstanceMax();
+				Instances.MaxPerInstanceTime.RenderThread = SystemStats->GetRenderThreadStats().GetPerInstanceMax();
+			}
+		}
+#endif
+	}
+
+	return Instances;
+}
+
 void FNiagaraDebuggerClient::CaptureOutlinerData(FNiagaraOutlinerData& OutlinerData)
 {
 	//Gather all high level state data to pass to the outliner in the debugger.
 	//TODO: Move out to somewhere neater and add more info.
+	CaptureOutlinerComponents(OutlinerData);
+	CaptureOutlinerHostedInstances(OutlinerData);
+	CaptureOutlinerAsleepInstances(OutlinerData);
+
+	//TODO: Gather some info for unloaded or currently unused systems.
+}
+
+void FNiagaraDebuggerClient::CaptureOutlinerComponents(FNiagaraOutlinerData& OutlinerData)
+{
 	for (TObjectIterator<UNiagaraComponent> CompIt; CompIt; ++CompIt)
 	{
 		UNiagaraComponent* Comp = *CompIt;
@@ -383,57 +535,7 @@ void FNiagaraDebuggerClient::CaptureOutlinerData(FNiagaraOutlinerData& OutlinerD
 			continue;
 		}
 
-		UWorld* World = Comp->GetWorld();
-		FNiagaraOutlinerWorldData& WorldData = OutlinerData.WorldData.FindOrAdd(World ? World->GetPathName() : TEXT("Null World"));
-		if (World)
-		{
-			WorldData.bHasBegunPlay = World->HasBegunPlay();
-			WorldData.WorldType = uint8(World->WorldType);
-			WorldData.NetMode = uint8(World->GetNetMode());
-
-#if WITH_PARTICLE_PERF_STATS
-			if (StatsListener)
-			{
-				if (FAccumulatedParticlePerfStats* WorldStats = StatsListener->GetStats(World))
-				{
-					WorldData.AveragePerFrameTime.GameThread = WorldStats->GetGameThreadStats().GetPerFrameAvg();
-					WorldData.AveragePerFrameTime.RenderThread = WorldStats->GetRenderThreadStats().GetPerFrameAvg();
-
-					WorldData.MaxPerFrameTime.GameThread = WorldStats->GetGameThreadStats().GetPerFrameMax();
-					WorldData.MaxPerFrameTime.RenderThread = WorldStats->GetRenderThreadStats().GetPerFrameMax();
-				}
-			}
-#endif
-		}
-
-		UNiagaraSystem* System = Comp->GetAsset();
-		FNiagaraOutlinerSystemData& Instances = WorldData.Systems.FindOrAdd(System ? System->GetPathName() : TEXT("Null System"));
-		if (System)
-		{
-			Instances.AssetPath = FSoftObjectPath(System);
-
-			//Add System specific data.
-#if WITH_PARTICLE_PERF_STATS
-			if (StatsListener)
-			{
-				if (FAccumulatedParticlePerfStats* SystemStats = StatsListener->GetStats(System))
-				{
-					Instances.AveragePerFrameTime.GameThread = SystemStats->GetGameThreadStats().GetPerFrameAvg();
-					Instances.AveragePerFrameTime.RenderThread = SystemStats->GetRenderThreadStats().GetPerFrameAvg();
-
-					Instances.MaxPerFrameTime.GameThread = SystemStats->GetGameThreadStats().GetPerFrameMax();
-					Instances.MaxPerFrameTime.RenderThread = SystemStats->GetRenderThreadStats().GetPerFrameMax();
-
-
-					Instances.AveragePerInstanceTime.GameThread = SystemStats->GetGameThreadStats().GetPerInstanceAvg();
-					Instances.AveragePerInstanceTime.RenderThread = SystemStats->GetRenderThreadStats().GetPerInstanceAvg();
-
-					Instances.MaxPerInstanceTime.GameThread = SystemStats->GetGameThreadStats().GetPerInstanceMax();
-					Instances.MaxPerInstanceTime.RenderThread = SystemStats->GetRenderThreadStats().GetPerInstanceMax();
-				}
-			}
-#endif
-		}
+		FNiagaraOutlinerSystemData& Instances = FindOrAddOutlinerSystemData(OutlinerData, Comp->GetWorld(), Comp->GetAsset());
 
 		FNiagaraOutlinerSystemInstanceData& InstData = Instances.SystemInstances.AddDefaulted_GetRef();
 		InstData.ComponentName = Comp->GetPathName();
@@ -452,38 +554,7 @@ void FNiagaraDebuggerClient::CaptureOutlinerData(FNiagaraOutlinerData& OutlinerD
 			// TODO: need to be able to access at least a shadow copy of per-emitter execution state and num particles. For now, we'll just allow unsafe access
 			if (FNiagaraSystemInstance* Inst = InstController->GetSystemInstance_Unsafe())
 			{
-				InstData.TickGroup = Inst->CalculateTickGroup();
-				if (const FNiagaraSystemGpuComputeProxy* SystemInstanceComputeProxy = Inst->GetSystemGpuComputeProxy())
-				{
-					InstData.GpuTickStage = SystemInstanceComputeProxy->GetComputeTickStage();
-				}
-				InstData.LWCTile = Inst->GetLWCTile();
-				InstData.bIsSolo = Inst->IsSolo();
-				InstData.bRequiresGlobalDistanceField = Inst->RequiresGlobalDistanceField();
-				InstData.bRequiresDepthBuffer = Inst->RequiresDepthBuffer();
-				InstData.bRequiresEarlyViewData = Inst->RequiresEarlyViewData();
-				InstData.bRequiresViewUniformBuffer = Inst->RequiresViewUniformBuffer();
-				InstData.bRequiresRayTracingScene = Inst->RequiresRayTracingScene();
-				InstData.bRequiresCurrentFrameNDC = Inst->RequiresCurrentFrameNDC();
-
-				InstData.Emitters.Reserve(Inst->GetEmitters().Num());
-				for (const FNiagaraEmitterInstanceRef& EmitterInst : Inst->GetEmitters())
-				{
-					FNiagaraOutlinerEmitterInstanceData& EmitterData = InstData.Emitters.AddDefaulted_GetRef();
-					const FNiagaraEmitterHandle& EmitterHandle = EmitterInst->GetEmitterHandle();
-
-					//TODO: This is a bit wasteful to copy the name into each instance data. Though we can't rely on the debugger side data matchin the actul running data on the device.
-					//We need to build a shared representation of the asset data from the client that we then reference from this per instance data.
-					EmitterData.EmitterName = EmitterHandle.GetUniqueInstanceName();
-					EmitterData.SimTarget = EmitterInst->GetSimTarget();
-					//Move all above to a shared asset representation.
-
-					EmitterData.ExecState = EmitterInst->GetExecutionState();
-					EmitterData.NumParticles = EmitterInst->GetNumParticles();
-
-					EmitterData.bRequiresPersistentIDs = EmitterInst->GetParticleData().RequiresPersistentIDs();
-					EmitterData.bIsLightweight = EmitterInst->AsStateless() != nullptr;
-				}
+				NiagaraDebuggerClientLocal::FillOutlinerInstanceData(InstData, *Inst);
 			}
 		}
 		else
@@ -506,10 +577,86 @@ void FNiagaraDebuggerClient::CaptureOutlinerData(FNiagaraOutlinerData& OutlinerD
 		}
 #endif
 	}
+}
 
-	//TODO: Add any component less systems too if and when they are a thing.
-	//TODO: Gather some info for unloaded or currently unused systems.
+void FNiagaraDebuggerClient::CaptureOutlinerHostedInstances(FNiagaraOutlinerData& OutlinerData)
+{
+	if (!FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		return;
+	}
 
+	FNiagaraWorldManager::ForAllSystemInstancesInAllWorlds(
+		[this, &OutlinerData](FNiagaraSystemInstance& SystemInstance)
+		{
+			// Anything hosted by a UNiagaraComponent was already listed by the component pass.
+			if (!SystemInstance.IsHostedByNiagaraComponent())
+			{
+				AddHostedOutlinerEntry(OutlinerData, SystemInstance);
+			}
+		}, /*bWaitForAsyncWork*/ true
+	);
+}
+
+void FNiagaraDebuggerClient::CaptureOutlinerAsleepInstances(FNiagaraOutlinerData& OutlinerData)
+{
+	if (!FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		return;
+	}
+
+	// An asleep instance has left its system simulation, so the pass above cannot see it; the scalability manager still
+	// holds it. A culled component is already listed by the component pass, and a live registered instance by the
+	// hosted pass, so only complete ones not hosted by a UNiagaraComponent are added. Nothing ticks a complete instance.
+	FNiagaraWorldManager::ForAllWorldManagers(
+		[this, &OutlinerData](FNiagaraWorldManager& WorldManager)
+		{
+			WorldManager.ForAllScalabilityManagedInstances(
+				[this, &OutlinerData](FNiagaraSystemInstance& SystemInstance, INiagaraScalabilityStateProvider*)
+				{
+					if (SystemInstance.IsComplete() && !SystemInstance.IsHostedByNiagaraComponent())
+					{
+						AddHostedOutlinerEntry(OutlinerData, SystemInstance);
+					}
+				}
+			);
+		}
+	);
+}
+
+void FNiagaraDebuggerClient::AddHostedOutlinerEntry(FNiagaraOutlinerData& OutlinerData, FNiagaraSystemInstance& SystemInstance)
+{
+	FNiagaraOutlinerSystemData& Instances = FindOrAddOutlinerSystemData(OutlinerData, SystemInstance.GetWorld(), SystemInstance.GetSystem());
+
+	FNiagaraOutlinerSystemInstanceData& InstData = Instances.SystemInstances.AddDefaulted_GetRef();
+
+	// The outliner identifies an entry by ComponentName and there is no component, so the host object's path
+	// stands in. SimCacheCaptureRequest resolves the same string back, and reports that it cannot capture these.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const INiagaraSceneComponentUtils& SceneComponentUtils = FNiagaraSystemInstance::GetSceneComponentUtils(&SystemInstance);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (const UObject* HostObject = SceneComponentUtils.GetOwner())
+	{
+		InstData.ComponentName = HostObject->GetPathName();
+	}
+	else
+	{
+		// Unique, so rows with no host to name can still be told apart. Resolves to nothing for a sim cache capture.
+		InstData.ComponentName = FString::Printf(TEXT("Componentless instance %llu"), SystemInstance.GetId());
+	}
+
+	InstData.ActualExecutionState = SystemInstance.GetActualExecutionState();
+	InstData.RequestedExecutionState = SystemInstance.GetRequestedExecutionState();
+
+	// The world manager keeps the state for anything registered with a scalability manager, which is how an asleep
+	// entry shows as culled. Cull proxy use, pooling and per instance perf stats are reported by the host, and there is
+	// no route from an instance back to a componentless one, so those are left at their defaults rather than guessed.
+	if (const FNiagaraWorldManager* WorldManager = SystemInstance.GetWorldManager())
+	{
+		WorldManager->GetScalabilityState(&SystemInstance, InstData.ScalabilityState);
+	}
+
+	NiagaraDebuggerClientLocal::FillOutlinerInstanceData(InstData, SystemInstance);
 }
 
 static const FName NiagaraDebuggerClientOutlienrUpdateMessage("NiagaraDebuggerClientOutlienrUpdateMessage");

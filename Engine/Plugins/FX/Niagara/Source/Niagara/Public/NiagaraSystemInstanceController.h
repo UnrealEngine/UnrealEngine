@@ -69,15 +69,25 @@ public:
 	/** Initializes the controller with an instance of the provided system */
 	void Initialize(UWorld& World, UNiagaraSystem& System, FNiagaraUserRedirectionParameterStore* OverrideParameters, USceneComponent* AttachComponent,
 		ENiagaraTickBehavior TickBehavior, bool bPooled, int32 RandomSeedOffset, bool bForceSolo, int32 WarmupTickCount, float WarmupTickDelta);
+	/** Initializes the controller for an owner that is not a UNiagaraComponent; see FNiagaraSystemInstance's constructor for one. */
+	void InitializeWithoutComponent(UWorld& World, UNiagaraSystem& System, FNiagaraUserRedirectionParameterStore& OverrideParameters,
+		ENiagaraTickBehavior TickBehavior, TFunction<INiagaraSceneComponentUtils*()> CreateSceneComponentUtils);
 	/** Deactivates the underlying system and queues it up for destruction. After calling, this interface is unusable unless you call Initialize again */
 	void Release();
 
 	inline bool IsValid() const { return SystemInstance.IsValid(); }
 	bool HasValidSimulation() const;
 
+	/** True if UNiagaraSystem::GetInstanceRevision moved since this instance was built. */
+	bool IsBuiltAgainstStaleSystem() const;
+
 	// Render data operations
 	FNiagaraSystemRenderData* CreateSystemRenderData(ERHIFeatureLevel::Type FeatureLevel) const;
 	void GenerateSetDynamicDataCommands(FNiagaraSystemRenderData::FSetDynamicDataCommandList& Commands, FNiagaraSystemRenderData& RenderData, const FNiagaraSceneProxy& SceneProxy);
+
+	/** Generates this frame's renderer data and dispatches it to the proxy. */
+	void SendRenderDynamicData(FNiagaraSceneProxy& SceneProxy);
+
 	void PostTickRenderers(FNiagaraSystemRenderData& RenderData);
 	void NotifyRenderersComplete(FNiagaraSystemRenderData& RenderData);
 
@@ -119,6 +129,9 @@ public:
 	NIAGARA_SYSTEM_INSTANCE_CONTROLLER_SHIM(SetRandomSeedOffset,)
 	NIAGARA_SYSTEM_INSTANCE_CONTROLLER_SHIM(SetOnPostTick,)
 	NIAGARA_SYSTEM_INSTANCE_CONTROLLER_SHIM(SetOnComplete,)
+	NIAGARA_SYSTEM_INSTANCE_CONTROLLER_SHIM(SetOnUpdateContextReset,)
+	NIAGARA_SYSTEM_INSTANCE_CONTROLLER_SHIM(SetOnDestroyInstanceRequest,)
+	NIAGARA_SYSTEM_INSTANCE_CONTROLLER_SHIM(SetOnRenderStateDirty,)
 	NIAGARA_SYSTEM_INSTANCE_CONTROLLER_SHIM(SetGpuComputeDebug,)
 	NIAGARA_SYSTEM_INSTANCE_CONTROLLER_SHIM(GetRequestedExecutionState, const)
 	NIAGARA_SYSTEM_INSTANCE_CONTROLLER_SHIM(GetActualExecutionState, const)
@@ -172,6 +185,9 @@ private:
 	//~ FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return "FNiagaraSystemInstanceController"; }
+
+	/** The rest of Initialize, once SystemInstance is allocated. */
+	void InitializeAllocatedInstance(UWorld& World, int32 RandomSeedOffset, bool bForceSolo, int32 WarmupTickCount, float WarmupTickDelta);
 
 	void UpdateEmitterMaterials();
 	void SetVariable(FName InVariableName, bool InValue);

@@ -50,6 +50,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraSystemEditorData.h"
 #include "NiagaraSystemInstance.h"
+#include "NiagaraWorldManager.h"
 #include "NiagaraSystemInstanceController.h"
 #include "NiagaraSystemScriptViewModel.h"
 #include "ScopedTransaction.h"
@@ -2254,6 +2255,7 @@ void FNiagaraSystemViewModel::RestoreIsolatedEmitterState()
 void FNiagaraSystemViewModel::SetSystenIsolationEnabled(bool bIsolationEnabled)
 {
 	UNiagaraSystem* NiagaraSystem = &GetSystem();
+	const bool bWasIsolationEnabled = NiagaraSystem->GetIsolateEnabled();
 	NiagaraSystem->SetIsolateEnabled(bIsolationEnabled);
 
 	for (TObjectIterator<UNiagaraComponent> It; It; ++It)
@@ -2264,6 +2266,25 @@ void FNiagaraSystemViewModel::SetSystenIsolationEnabled(bool bIsolationEnabled)
 			Comp->MarkRenderStateDirty();
 		}
 	}
+
+	// Every RefreshAll reaches here, almost always with isolation off before and after, which changes nothing a host
+	// draws. The walk below waits on every simulation in every world, so it is skipped then. With isolation on, which
+	// emitters are isolated may have changed even though the flag did not.
+	if ((!bIsolationEnabled && !bWasIsolationEnabled) || !FNiagaraSystemInstance::HasAnyNotHostedByNiagaraComponent())
+	{
+		return;
+	}
+
+	// Hosted effects render through their own primitive and also need redrawing; only live ones are reachable.
+	FNiagaraWorldManager::ForAllSystemInstancesInAllWorlds(
+		[NiagaraSystem](FNiagaraSystemInstance& SystemInstance)
+		{
+			if (!SystemInstance.IsHostedByNiagaraComponent() && SystemInstance.GetSystem() == NiagaraSystem)
+			{
+				SystemInstance.MarkRenderStateDirty();
+			}
+		}, /*bWaitForAsyncWork*/ true
+	);
 }
 
 void FNiagaraSystemViewModel::EnableEmitters(TArray<FGuid> EmitterHandlesIdsToEnable)

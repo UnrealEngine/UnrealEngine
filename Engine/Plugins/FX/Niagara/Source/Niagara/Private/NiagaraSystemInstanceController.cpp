@@ -5,8 +5,13 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/TextureRenderTarget.h"
 #include "NiagaraEmitterInstance.h"
+#include "NiagaraSceneComponentUtils.h"
+#include "NiagaraSceneProxy.h"
 #include "NiagaraSystemGpuComputeProxy.h"
 #include "NiagaraWorldManager.h"
+#include "Rendering/RenderCommandPipes.h"
+
+DECLARE_RENDER_COMMAND_PIPE(NiagaraDynamicData, );
 
 FNiagaraSystemInstanceController::FNiagaraSystemInstanceController()
 	: bNeedsRendererRecache(false)
@@ -22,6 +27,23 @@ void FNiagaraSystemInstanceController::Initialize(UWorld& World, UNiagaraSystem&
 
 	FNiagaraSystemInstance::AllocateSystemInstance(SystemInstance, World, System, OverrideParameters, AttachComponent, TickBehavior, bPooled);
 	//UE_LOGF(LogNiagara, Log, "Create System: %p | %ls\n", SystemInstance.Get(), *GetAsset()->GetFullName());
+	InitializeAllocatedInstance(World, RandomSeedOffset, bForceSolo, InWarmupTickCount, InWarmupTickDelta);
+}
+
+void FNiagaraSystemInstanceController::InitializeWithoutComponent(UWorld& World, UNiagaraSystem& System, FNiagaraUserRedirectionParameterStore& InOverrideParameters,
+	ENiagaraTickBehavior TickBehavior, TFunction<INiagaraSceneComponentUtils*()> CreateSceneComponentUtils)
+{
+	OverrideParameters = &InOverrideParameters;
+
+	TUniquePtr<INiagaraSceneComponentUtils> SceneComponentUtils(CreateSceneComponentUtils ? CreateSceneComponentUtils() : nullptr);
+	FNiagaraSystemInstance::AllocateSystemInstanceWithoutComponent(SystemInstance, World, System, InOverrideParameters, MoveTemp(SceneComponentUtils), TickBehavior);
+
+	// Never solo: only a UNiagaraComponent ticks a solo instance. No seed offset, and the system's own warmup settings.
+	InitializeAllocatedInstance(World, /*RandomSeedOffset*/ 0, /*bForceSolo*/ false, /*WarmupTickCount*/ -1, /*WarmupTickDelta*/ 0.0f);
+}
+
+void FNiagaraSystemInstanceController::InitializeAllocatedInstance(UWorld& World, int32 RandomSeedOffset, bool bForceSolo, int32 InWarmupTickCount, float InWarmupTickDelta)
+{
 	SystemInstance->SetRandomSeedOffset(RandomSeedOffset);
 	SystemInstance->SetWarmupSettings(InWarmupTickCount, InWarmupTickDelta);
 	SystemInstance->Init(bForceSolo);
@@ -52,6 +74,11 @@ bool FNiagaraSystemInstanceController::HasValidSimulation() const
 	}
 
 	return false;
+}
+
+bool FNiagaraSystemInstanceController::IsBuiltAgainstStaleSystem() const
+{
+	return SystemInstance.IsValid() && SystemInstance->IsBuiltAgainstStaleSystem();
 }
 
 FNiagaraSystemRenderData* FNiagaraSystemInstanceController::CreateSystemRenderData(ERHIFeatureLevel::Type FeatureLevel) const
@@ -120,6 +147,41 @@ void FNiagaraSystemInstanceController::CollectPSOPrecacheData(const FPSOPrecache
 			}
 		);
 	}
+}
+
+void FNiagaraSystemInstanceController::SendRenderDynamicData(FNiagaraSceneProxy& SceneProxy)
+{
+	if (!SystemInstance.IsValid())
+	{
+		return;
+	}
+
+	FNiagaraSystemRenderData* RenderData = SceneProxy.GetSystemRenderData();
+	if (RenderData == nullptr)
+	{
+		return;
+	}
+
+	FNiagaraSceneProxy::FDynamicData NewProxyDynamicData;
+	NewProxyDynamicData.LWCRenderTile = SystemInstance->GetLWCTile();
+#if WITH_PARTICLE_PERF_STATS
+	// World and system tiers only: the per component tier is kept on a UFXSystemComponent, which this host does not have.
+	NewProxyDynamicData.PerfStatsContext = FParticlePerfStatsContext(SystemInstance->GetWorld(), SystemInstance->GetSystem());
+#endif
+
+	FNiagaraSystemRenderData::FSetDynamicDataCommandList SetDataCommands;
+	GenerateSetDynamicDataCommands(SetDataCommands, *RenderData, SceneProxy);
+
+	FNiagaraSceneProxy* NiagaraProxy = &SceneProxy;
+	ENQUEUE_RENDER_COMMAND(NiagaraSetDynamicData)(UE::RenderCommandPipe::NiagaraDynamicData,
+		[NiagaraProxy, CommandsRT = MoveTemp(SetDataCommands), NewProxyDynamicData]
+		{
+			PARTICLE_PERF_STAT_CYCLES_WITH_COUNT_RT(NewProxyDynamicData.PerfStatsContext, RenderUpdate, 1);
+
+			FNiagaraSystemRenderData::ExecuteDynamicDataCommands_RenderThread(CommandsRT);
+			NiagaraProxy->SetProxyDynamicData(NewProxyDynamicData);
+		}
+	);
 }
 
 void FNiagaraSystemInstanceController::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials) const

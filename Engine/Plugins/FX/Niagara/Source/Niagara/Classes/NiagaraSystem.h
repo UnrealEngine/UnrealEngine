@@ -835,6 +835,12 @@ public:
 		return EnumHasAllFlags(Capabilities, GetRuntimeRequirements());
 	}
 
+	/** Incremented on commit by every FNiagaraSystemUpdateContext that Adds this system with a reinit, whether or not
+		anything is running it (AddSoloComponent and reset- or destroy-only contexts do not), by editor graph changes,
+		and before its emitter handles are edited. Lets an owner detect a stale instance on its next activation. */
+	void IncrementInstanceRevision() const { ++InstanceRevision; }
+	uint32 GetInstanceRevision() const { return InstanceRevision; }
+
 	NIAGARA_API FBox GetFixedBounds() const;
 	inline void SetFixedBounds(const FBox& Box) { FixedBounds = Box;  }
 
@@ -1218,6 +1224,9 @@ protected:
 
 	/** Total active instances of this system. */
 	int32 ActiveInstances;
+
+	/** Not serialized. Starts at 1 so an instance that recorded 0 never reads as current. See IncrementInstanceRevision. */
+	mutable uint32 InstanceRevision = 1;
 
 	struct FStaticBuffersCachingFlags
 	{
