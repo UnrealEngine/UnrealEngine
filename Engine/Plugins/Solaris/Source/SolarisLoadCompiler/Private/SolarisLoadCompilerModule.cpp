@@ -60,6 +60,7 @@
 #include "VerseVM/VVMPackageName.h"
 #include "VVMBuildDiagnostic.h"
 
+LLM_DEFINE_TAG(Verse_Compiler);
 DEFINE_LOG_CATEGORY_STATIC(LogSolLoadCompiler, Log, All);
 
 #define LOCTEXT_NAMESPACE "SolarisLoadCompilerModule"
@@ -309,6 +310,8 @@ FSolarisLoadCompilerModule::FSolarisLoadCompilerModule()
 
 void FSolarisLoadCompilerModule::StartupModule()
 {
+	LLM_SCOPE_BYTAG(Verse_Compiler);
+
 	ISolarisModule& SolarisModule = ISolarisModule::Get();
 #if WITH_EDITORONLY_DATA
 	IPluginManager& PluginManager = IPluginManager::Get();
@@ -320,27 +323,32 @@ void FSolarisLoadCompilerModule::StartupModule()
 	SolarisModule.OnRequestVerseBuild().BindRaw(this, &FSolarisLoadCompilerModule::RunRecompileIncremental);
 #endif // WITH_VERSE_COMPILER
 
-	ESolIdeFlags IdeFlags = ESolIdeFlags::WithPackageUsage;
-	if (Verse::CVarUseAssetUsage.GetValueOnAnyThread())
+	// TODO: Extend this beyond WITH_VERSE_VM. This is limited to the VM for 42.40.
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (GIsEditor)
+#endif
 	{
-		IdeFlags |= ESolIdeFlags::WithAssetUsage;
-	}
-	// Publish-context only - skip the tree-walk during local UEFN edits.
-	if (IsRunningCookCommandlet() && Verse::CVarUseDefinitionUsageTelemetry.GetValueOnAnyThread())
-	{
-		IdeFlags |= ESolIdeFlags::WithDefinitionUsageTelemetry;
-	}
-	if (Verse::CVarUseExportMetadata.GetValueOnAnyThread())
-	{
-		IdeFlags |= ESolIdeFlags::WithVerseExportMetadata;
-		UE_LOGF(LogVerseExportMetadata, Display,
-			"[VerseExportMetadataInjection] Enabled at startup via Verse.UseExportMetadata. "
-			"Set the CVar to false and restart to disable.");
-	}
-	EditorIde = ISolarisModule::Get().MakeDevEnvironment({ IdeFlags });
+		ESolIdeFlags IdeFlags = ESolIdeFlags::WithPackageUsage;
+		if (Verse::CVarUseAssetUsage.GetValueOnAnyThread())
+		{
+			IdeFlags |= ESolIdeFlags::WithAssetUsage;
+		}
+		// Publish-context only - skip the tree-walk during local UEFN edits.
+		if (IsRunningCookCommandlet() && Verse::CVarUseDefinitionUsageTelemetry.GetValueOnAnyThread())
+		{
+			IdeFlags |= ESolIdeFlags::WithDefinitionUsageTelemetry;
+		}
+		if (Verse::CVarUseExportMetadata.GetValueOnAnyThread())
+		{
+			IdeFlags |= ESolIdeFlags::WithVerseExportMetadata;
+			UE_LOGF(LogVerseExportMetadata, Display,
+				"[VerseExportMetadataInjection] Enabled at startup via Verse.UseExportMetadata. "
+				"Set the CVar to false and restart to disable.");
+		}
+		EditorIde = ISolarisModule::Get().MakeDevEnvironment({ IdeFlags });
 
-	IULangVplModule::Get().SetDevEnv(EditorIde.ToSharedRef());
-
+		IULangVplModule::Get().SetDevEnv(EditorIde.ToSharedRef());
+	}
 }
 
 void FSolarisLoadCompilerModule::ShutdownModule()
@@ -380,6 +388,8 @@ void FSolarisLoadCompilerModule::ShutdownModule()
 void FSolarisLoadCompilerModule::SetCurrentProject(const FString& ProjectName)
 {
 	AutoRTFM::UnreachableIfClosed();
+
+	LLM_SCOPE_BYTAG(Verse_Compiler);
 
 	CurrentProjectName = ProjectName;
 
@@ -528,6 +538,8 @@ const uLang::TArray<uLang::FSolLocalizationInfo>* FSolarisLoadCompilerModule::Ge
 
 bool FSolarisLoadCompilerModule::JitVniPackages(TArrayView<const FVniPackageDesc*> PackageDescs, IVerseNativeModule::EVniJitTask Task)
 {
+	LLM_SCOPE_BYTAG(Verse_Compiler);
+
 	ISolarisModule& SolarisModule = ISolarisModule::Get();
 
 	TOptional<TGuardConsoleVariable<int32>> MaybeGuardUploadedAtFNVersion;
@@ -1131,6 +1143,7 @@ void FSolarisLoadCompilerModule::DumpErrors(const TSharedRef<FSolBuildResults>& 
 
 int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params, const FVerseProjectContainer* AdditionalPackages /*= nullptr*/)
 {
+	LLM_SCOPE_BYTAG(Verse_Compiler);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisLoadCompilerModule::BuildAllPackages);
 
 	if (NumOfBuildBarriers > 0)
@@ -1190,16 +1203,31 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 	}
 
 	// Store project and build if create was successful
-	SourceProject = *MaybeSourceProject;
+	TSharedPtr<ISolarisIde> BuildIde;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	const bool bUseEditorIde = GIsEditor;
+#else
+	const bool bUseEditorIde = true;
+#endif
+	if (bUseEditorIde)
+	{
+		SourceProject = *MaybeSourceProject;
+
+		// NOTE: (yiliang.siew) Ensure that we always have a valid `ISolarisIde` pointer since the Verse Explorer
+		// requires it to initialize, and the tab for it can be left open in the UI layout on startup which does
+		// not require an incremental build when the editor launches.
+		check(EditorIde);
+
+		BuildIde = EditorIde;
+	}
+	else
+	{
+		BuildIde = ISolarisModule::Get().MakeDevEnvironment({});
+	}
+	BuildIde->SetSourceProject(*MaybeSourceProject);
+
 	const uLang::SBuildParams::ELinkParam LinkParam = Params.LinkMode == ELinkMode::Complete ? uLang::SBuildParams::ELinkParam::RequireComplete : uLang::SBuildParams::ELinkParam::Default;
 	
-	// NOTE: (yiliang.siew) Ensure that we always have a valid `ISolarisIde` pointer since the Verse Explorer
-	// requires it to initialize, and the tab for it can be left open in the UI layout on startup which does
-	// not require an incremental build when the editor launches.
-	check(EditorIde);
-
-	EditorIde->SetSourceProject(SourceProject.ToSharedRef());
-
 	// Mark existing packages as external so they will not be rebuilt
 	FSolIdeBuildSettings BuildSettings{
 		.MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(),
@@ -1222,15 +1250,14 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 
 	if (NumPackagesToCompile > 0)
 	{
-
 		// Before starting a new incremental build, make sure all previous link tasks complete first
 		ensureAlwaysMsgf(TryLink(BuildResults, true), TEXT("We're about to build a new set of Verse packages, but not all previous link tasks have successfully completed."));
 
-		BuildResults->bSuccess = EditorIde->BuildAll(BuildSettings, IdeDiagnostics);
+		BuildResults->bSuccess = BuildIde->BuildAll(BuildSettings, IdeDiagnostics);
 
 		if (BuildResults->bSuccess)
 		{
-			uLang::TSPtr<uLang::CProgramBuildManager> BuildManager = EditorIde->GetBuildManager();
+			uLang::TSPtr<uLang::CProgramBuildManager> BuildManager = BuildIde->GetBuildManager();
 			uLang::CUTF8String Name = BuildManager->GetSourceProject()->GetName();
 			if (!LocalizationInfo)
 			{
@@ -1246,7 +1273,7 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 		else
 		{
 			// Since the user code compilation failed at least lets generate the asset manifest
-			TSharedRef<ISolIdeSourceProject> CloneProject = SourceProject->MakeShallowCopy();
+			TSharedRef<ISolIdeSourceProject> CloneProject = (*MaybeSourceProject)->MakeShallowCopy();
 
 			CloneProject->Filter((1 << static_cast<std::underlying_type<EVersePackageType>::type>(EVersePackageType::Assets)) |
 				(1 << static_cast<std::underlying_type<EVersePackageType>::type>(EVersePackageType::VNI)));
@@ -1263,8 +1290,13 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 			TempIde->BuildAll(BuildSettings, IdeAssetDiagnostics);
 		}
 
-		// Update the persistent source project, and populate with latest digests
-		SolarisModule.IncrementalizeProjectSource(*MaybeSourceProject, BuildParams, Params.BuildMode);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		if (GIsEditor)
+#endif
+		{
+			// Update the persistent source project, and populate with latest digests
+			SolarisModule.IncrementalizeProjectSource(*MaybeSourceProject, BuildParams, Params.BuildMode);
+		}
 	}
 	else
 	{
@@ -1348,6 +1380,7 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 
 void FSolarisLoadCompilerModule::BuildAssetDigestInternal(const TSharedRef<FSolBuildResults>& BuildResults)
 {
+	LLM_SCOPE_BYTAG(Verse_Compiler);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisLoadCompilerModule::BuildAssetDigestInternal);
 
 	if (NumOfBuildBarriers > 0)
