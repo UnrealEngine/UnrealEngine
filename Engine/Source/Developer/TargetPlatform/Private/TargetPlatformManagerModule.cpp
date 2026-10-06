@@ -52,6 +52,11 @@ namespace UE::AutoSDK
 }
 
 static const TCHAR* SkipUBTSDKSetupEnvVar = TEXT("UE_SKIP_UBT_SDK_SETUP");
+// Seconds to wait for the AutoSDK UBT run before killing it, 0 or less waits forever.
+static const TCHAR* UBTSDKSetupTimeoutEnvVar = TEXT("UE_UBT_SDK_SETUP_TIMEOUT_SECONDS");
+// Longer than the Build.bat lock timeout so its own exit code surfaces first, shorter than the 30-minute CI inactivity kill.
+static constexpr double DefaultUBTSDKSetupTimeoutSeconds = 1200.0;
+static constexpr double UBTSDKSetupPollIntervalSeconds = 0.01;
 static FProcHandle SDKSetupUBTProc;
 
 static FConfigFile& GetCachedInfoToSaveAfterUBT()
@@ -409,6 +414,16 @@ FDelayedAutoRegisterHelper GSDKInit(EDelayedRegisterRunPhase::FileSystemReady, [
 	}
 );
 
+static double GetUBTSDKSetupTimeoutSeconds()
+{
+	const FString TimeoutOverride = FPlatformMisc::GetEnvironmentVariable(UBTSDKSetupTimeoutEnvVar);
+	if (!TimeoutOverride.IsEmpty())
+	{
+		return FCString::Atod(*TimeoutOverride);
+	}
+	return DefaultUBTSDKSetupTimeoutSeconds;
+}
+
 static const size_t MaxPlatformCount = 64;
 
 static const ITargetPlatformControls* TargetPlatformControlsArray[MaxPlatformCount];
@@ -479,15 +494,30 @@ class FTargetPlatformManagerModule
 		{
 			SCOPED_BOOT_TIMING("AutoSDKInit - WaitForUBTProc");
 			// wait for UBT to finish
-			FPlatformProcess::WaitForProc(SDKSetupUBTProc);
+			bool bTimedOut = false;
+			const double TimeoutSeconds = GetUBTSDKSetupTimeoutSeconds();
+			if (TimeoutSeconds > 0.0)
+			{
+				bTimedOut = !FPlatformProcess::WaitForProcWithTimeout(SDKSetupUBTProc, TimeoutSeconds, UBTSDKSetupPollIntervalSeconds);
+			}
+			else
+			{
+				FPlatformProcess::WaitForProc(SDKSetupUBTProc);
+			}
 
 			FString LogFile = FPaths::Combine(FPaths::ProjectLogDir(), "AutoSDKInfo.txt");
 			FString AbsLogFile = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*LogFile);
 
+			if (bTimedOut)
+			{
+				UE_LOGF(LogTargetPlatformManager, Error, "UBT AutoSDK validation did not finish within %.0f seconds, killing its process tree. Its log is %ls, set %ls to change the timeout.", TimeoutSeconds, *AbsLogFile, UBTSDKSetupTimeoutEnvVar);
+				FPlatformProcess::TerminateProc(SDKSetupUBTProc, true);
+			}
+
 			TArray<FString> Lines;
 
 			bool bIsAutoSDKEnabled = IsAutoSDKsEnabled();
-			if (FFileHelper::LoadFileToStringArray(Lines, *AbsLogFile) && !bIsAutoSDKEnabled)
+			if (!bTimedOut && FFileHelper::LoadFileToStringArray(Lines, *AbsLogFile) && !bIsAutoSDKEnabled)
 			{
 				TMap<FName, FName> UBTNameToIniPlatformName;
 				for (auto Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
@@ -525,7 +555,16 @@ class FTargetPlatformManagerModule
 			// if it failed, we don't want to cache the saved info, so we make sure we run it again next time
 			int32 ReturnCode = 0;
 
-			FPlatformProcess::GetProcReturnCode(SDKSetupUBTProc, &ReturnCode);
+			if (bTimedOut)
+			{
+				// A killed process reports exit code 0 on Windows, which would cache the incomplete results.
+				const int32 TimedOutReturnCode = -1;
+				ReturnCode = TimedOutReturnCode;
+			}
+			else
+			{
+				FPlatformProcess::GetProcReturnCode(SDKSetupUBTProc, &ReturnCode);
+			}
 			FPlatformProcess::CloseProc(SDKSetupUBTProc);
 			SDKSetupUBTProc.Reset();
 			if (IsAutoSDKsEnabled() && ReturnCode == 0)
