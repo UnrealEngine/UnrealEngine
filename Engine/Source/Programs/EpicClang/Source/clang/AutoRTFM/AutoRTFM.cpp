@@ -382,6 +382,12 @@ bool BodyIsNeededForModeResolution(const Decl* D) {
     // to be instantiated from.
     return true;
   }
+  if (FD->hasAttr<AutoRTFMInlinedQueryAttr>()) {
+    // The guard recognizer reads a query wrapper's body to learn what it
+    // queries, whatever mode the wrapper itself has. Skipping it would leave
+    // every guard written through the wrapper unrecognized.
+    return true;
+  }
   return !IsFixedMode(GetDeclaredMode(FD, /*ModeSourceDecl=*/nullptr,
                                       /*bDiagnoseUndeclared=*/false));
 }

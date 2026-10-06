@@ -72,6 +72,9 @@ namespace clang::AutoRTFM {
 // template or std member has no mode until its body is instantiated. Skipping
 // such a body leaves the resolver settling the closure as `enable`.
 //
+// An autortfm_inlined_query wrapper needs its body whatever its mode, because
+// the guard recognizer reads that body to learn which query the wrapper makes.
+//
 // The mode query is silent about an undeclared module default, which belongs to
 // the compilation that decides a mode rather than to this one.
 [[nodiscard]] bool BodyIsNeededForModeResolution(const Decl* D);

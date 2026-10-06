@@ -399,12 +399,16 @@ differently from an ordinary compilation. `Sema::canSkipFunctionBody` therefore
 keeps the bodies mode resolution reads, alongside its existing carve-outs for
 `constexpr` and undeduced-return bodies.
 
-`BodyIsNeededForModeResolution` keeps two kinds. A declaration that does not
+`BodyIsNeededForModeResolution` keeps three kinds. A declaration that does not
 decide its own mode needs its body, because an inferred mode comes from the
 functions it calls. A template needs its body whatever its declaration says,
 since `GetDeclaredMode` only infers a mode for the functions a template is
 instantiated into, and skipping the template would leave those with nothing to
-be instantiated from. Everything else is still skipped, which is most of the
+be instantiated from. An `autortfm_inlined_query` wrapper such as
+`AutoRTFM::IsClosed()` needs its body whatever its mode, because the guard
+recognizer reads that body to learn which query the wrapper makes, and without
+it every guard written through the wrapper would go unrecognized and the
+disabled-call validator would flag the calls it protects. Everything else is still skipped, which is most of the
 saving.
 
 ### Validators
