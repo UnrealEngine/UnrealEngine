@@ -2052,6 +2052,12 @@ void FStaticMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstan
 			return;
 		}
 
+		// CacheRayTracingPrimitives(...) expects the mesh batches LOD index to match the OutRayTracingInstances.LODs slot
+		for (FMeshBatch& MeshBatch : RayTracingMaterials)
+		{
+			MeshBatch.LODIndex = 0;
+		}
+
 		FRayTracingInstance& OutRayTracingInstance = OutRayTracingInstances.LODs.AddDefaulted_GetRef().Instances.AddDefaulted_GetRef();
 		OutRayTracingInstance.Geometry = RayTracingLODs[ValidLODIndex].RayTracingGeometry;
 		OutRayTracingInstance.Materials = MoveTemp(RayTracingMaterials);
