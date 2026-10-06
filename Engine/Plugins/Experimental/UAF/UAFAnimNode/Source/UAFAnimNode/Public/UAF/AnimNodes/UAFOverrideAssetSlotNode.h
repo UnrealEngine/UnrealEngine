@@ -65,6 +65,10 @@ namespace UE::UAF
 		UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
 
+	protected:
+		// FUAFAnimNode impl
+		UE_API virtual void BeginDestroy(FUAFAnimGraphUpdateContext& Context) override;
+
 	private:
 		// Starts the given request. If the request is a stop, this stops the current override.
 		void HandleRequestChanged(FUAFAnimGraphUpdateContext& Context, const FUAFOverrideAssetRequest& NewRequest);

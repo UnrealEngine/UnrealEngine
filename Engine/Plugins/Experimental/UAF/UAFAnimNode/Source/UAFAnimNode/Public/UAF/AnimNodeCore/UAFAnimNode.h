@@ -220,6 +220,17 @@ namespace UE::UAF
 		// This is 'protected' to ensure that no one attempts to manually update untyped nodes.
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context);
 
+		// Called once before the destructor, when the update context processes its destruction queue as it ends
+		// This detaches our children and we are destroyed only once they are gone, children can thus keep
+		// referencing data we own (e.g. their desc). The children slots are cleared and kept.
+		// An inline node (see TUAFInlineAnimNode) is never queued, its owner calls this for it. It must only be
+		// attached to its owner. The base implementation handles an inline node in our children. An owner that can
+		// detach its inline node must call TUAFInlineAnimNode::BeginDestroy from its own override.
+		// Release references to other nodes held outside of our children here, releasing one in the destructor
+		// triggers an ensure.
+		// Overrides must call the base implementation.
+		UE_API virtual void BeginDestroy(FUAFAnimGraphUpdateContext& Context);
+
 #if DO_CHECK
 		// Called after PostUpdate to validate that the specified AnimOps produce and consume the right number of inputs.
 		// The current number of inputs on the evaluation stack is provided as an argument and the new number after the
@@ -290,6 +301,10 @@ namespace UE::UAF
 		// Don't inline to avoid code bloat
 		UE_API FORCENOINLINE void QueueForDestruction();
 
+		// Calls BeginDestroy unless it has already been called
+		// Returns true if BeginDestroy was called, false if it had already been called
+		UE_API bool ConditionalBeginDestroy(FUAFAnimGraphUpdateContext& Context);
+
 		// Clears this node's parent (should only be called by SetChild/AddChild/RemoveChild functions)
 		void ClearParent();
 		
@@ -334,6 +349,13 @@ namespace UE::UAF
 		// Whether or not this node implements AddReferencedObjects(..)
 		bool bHasAddReferencedObjects : 1 = false;
 
+		// Whether or not BeginDestroy(..) has been called, the node is destroyed when it is next found on the destruction stack
+		bool bHasBegunDestroy : 1 = false;
+
+		// Whether or not this node lives within its owner through TUAFInlineAnimNode
+		// Inline nodes are never queued for destruction, they begin their destruction with their owner
+		bool bIsInline : 1 = false;
+
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 		// Whether or not this node implements PreUpdate(..)
 		bool bHasPreUpdate : 1 = false;
@@ -351,6 +373,9 @@ namespace UE::UAF
 
 		// Whether or not the last reference was released and we have been queued for destruction
 		mutable bool bIsPendingDestroy : 1 = false;
+
+		// Whether or not the base implementation of BeginDestroy(..) has been called, overrides must call it
+		bool bHasCalledBaseBeginDestroy : 1 = false;
 
 		// Debug counters used to enforce invariants
 		uint32 PreUpdateCounter = 0;

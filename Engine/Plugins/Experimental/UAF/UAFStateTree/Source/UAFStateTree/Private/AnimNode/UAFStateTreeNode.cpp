@@ -91,12 +91,6 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, const 
 	}
 }
 
-FUAFStateTreeNode::~FUAFStateTreeNode()
-{
-	// Ensure children are deleted before AssetInstance they may have references to (eg as the Host of their own)
-	ResetChildren();
-}
-
 void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(Controller_Update_StateTree, FColor::Blue);

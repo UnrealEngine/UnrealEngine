@@ -102,16 +102,42 @@ namespace UE::UAF
 #endif
 
 		// Destroy any nodes that are pending destruction
-		// Note that this may queue up more nodes for destruction to avoid recursion
+		// This happens in two passes to ensure that a node outlives its children. The first time we find a node, we
+		// leave it on the stack and call BeginDestroy which detaches its children, queuing them above it. The second
+		// time we find it, its children are gone and we can destroy it.
 		while (!NodesPendingDestruction.IsEmpty())
 		{
-			FUAFAnimNode* Node = NodesPendingDestruction.Pop(EAllowShrinking::No);
+			FUAFAnimNode* Node = NodesPendingDestruction.Last();
 
 #if DO_CHECK
 			check(Node->bIsPendingDestroy);
 #endif
 
-			delete Node;
+			if (!Node->ConditionalBeginDestroy(*this))
+			{
+				// We already found this node once, its children are gone
+				NodesPendingDestruction.Pop(EAllowShrinking::No);
+
+#if DO_CHECK
+				const int32 NumNodesPendingDestruction = NodesPendingDestruction.Num();
+
+				// The node is gone once the ensure below runs, keep what identifies it (a pointer, to avoid allocating)
+#if UAF_TRACE_ENABLED
+				const UStruct* NodeDebugStruct = Node->GetDebugStruct();
+#else
+				const UStruct* NodeDebugStruct = nullptr;
+#endif
+#endif
+
+				delete Node;
+
+#if DO_CHECK
+				// Any node queued now was released by the destructor and outlives the node that referenced it
+				ensureMsgf(NodesPendingDestruction.Num() == NumNodesPendingDestruction,
+					TEXT("An anim node (%ls) released references to other anim nodes in its destructor. Release them in BeginDestroy instead."),
+					*GetNameSafe(NodeDebugStruct));
+#endif
+			}
 		}
 
 		StackAllocator.PopFrame(ContextFrame);

@@ -27,7 +27,6 @@ class FUAFStateTreeNode : public FUAFBlendStackNode
 {
 public:
 	FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, const UAnimNextStateTree* InAsset);
-	~FUAFStateTreeNode();
 
 	UAFSTATETREE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 	UAFSTATETREE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
