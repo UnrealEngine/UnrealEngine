@@ -6,7 +6,6 @@
 #include "Styling/ProjectLauncherStyle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SSplitter.h"
-#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SScrollBorder.h"
 #include "Widgets/Text/STextBlock.h"
@@ -14,7 +13,6 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Shared/SCustomLaunchProjectCombo.h"
 #include "Widgets/Shared/SCustomLaunchBuildTargetCombo.h"
 #include "Widgets/Profiles/SCustomLaunchCustomProfileSelector.h"
@@ -188,25 +186,6 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfilesPanel()
 				.SelectedBuildTargets(this, &SCustomLaunchProfilesPanel::GetDefaultBuildTarget)
 				.SelectedProject(this, &SCustomLaunchProfilesPanel::GetDefaultProjectPath)
 				.IsEnabled_Lambda( [this]() { return !Model->GetSelectedProfile().IsValid() || Model->AreProjectSettingsReady(Model->GetSelectedProfile().ToSharedRef() ); } )
-			]
-
-			// Spacing
-			+SHorizontalBox::Slot()
-			.FillWidth(1)
-			[
-				SNew(SSpacer)
-			]
-
-			// Link to legacy Project Launcher
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(4,0)
-			[
-				SNew(SHyperlink)
-				.OnNavigate_Lambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(FTabId("LegacyProjectLauncher")); } )
-				.Text(LOCTEXT("OpenLegacyProjectLauncher","Open Legacy Project Launcher (deprecated)"))
-				.ToolTipText(LOCTEXT("OpenLegacyProjectLauncherTip", "Opens the legacy Project Launcher tab (note: this tool is deprecated)"))
 			]
 		];
 	}
@@ -554,23 +533,8 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateAdvancedProfileWarningWidg
 			[
 				SNew(STextBlock)
 				.ColorAndOpacity(FLinearColor::White)
-				.Text(LOCTEXT("AdvancedProfileWarningDetail", "These settings may be multiple cook platforms or unsupported packaging, deployment or launch modes. Please use Legacy Project Launcher to edit the advanced properties in this profile."))
+				.Text(LOCTEXT("AdvancedProfileWarningDetail", "These settings may be multiple cook platforms or unsupported packaging, deployment or launch modes."))
 				.AutoWrapText(true)
-			]
-		]
-
-		// Button
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SButton)
-			.OnClicked_Lambda( []() { FGlobalTabmanager::Get()->TryInvokeTab(FTabId("LegacyProjectLauncher")); return FReply::Handled(); })
-			.ButtonStyle(FProjectLauncherStyle::Get(), "HoverHintOnly")
-			.ToolTipText(LOCTEXT("OpenDeviceProjectLauncherTip", "Open the legacy Project Launcher."))
-			[
-				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Launcher.TabIcon"))
 			]
 		]
 	]

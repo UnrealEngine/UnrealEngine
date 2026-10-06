@@ -2461,11 +2461,6 @@ public:
 	}
 
 
-	virtual bool SupportsLegacyProjectLauncher() const override
-	{
-		return FirstBuildCookRun.IsValid() && UATCommands.Num() == 1;
-	}
-
 	virtual ILauncherProfileBuildCookRunPtr GetFirstBuildCookRun() const override
 	{
 		return FirstBuildCookRun;

@@ -1709,9 +1709,6 @@ public:
 
 public:
 
-	/** Whether this profile can be used by the legacy Project Launcher */
-	virtual bool SupportsLegacyProjectLauncher() const = 0;
-
 	/** Get access to the first build cook run command, if any */
 	virtual ILauncherProfileBuildCookRunPtr GetFirstBuildCookRun() const = 0;
 

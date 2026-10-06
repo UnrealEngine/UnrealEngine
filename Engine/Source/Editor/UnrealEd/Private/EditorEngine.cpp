@@ -1553,7 +1553,6 @@ void UEditorEngine::LoadDefaultEditorModules()
 			TEXT("AutomationController"),
 			TEXT("DeviceManager"),
 			TEXT("SessionFrontend"),
-			TEXT("LegacyProjectLauncher"),
 			TEXT("ProjectLauncher"),
 			TEXT("SettingsEditor"),
 			TEXT("EditorSettingsViewer"),
