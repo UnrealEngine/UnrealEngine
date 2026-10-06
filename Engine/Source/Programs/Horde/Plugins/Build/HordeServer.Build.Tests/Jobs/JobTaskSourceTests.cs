@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
+using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeCommon.Rpc.Messages;
@@ -12,10 +14,16 @@ using HordeCommon.Rpc.Tasks;
 using HordeServer.Agents;
 using HordeServer.Agents.Pools;
 using HordeServer.Jobs;
+using HordeServer.Projects;
+using HordeServer.Server;
+using HordeServer.Streams;
+using HordeServer.Ugs;
 using HordeServer.Utilities;
 
 namespace HordeServer.Tests.Jobs
 {
+	using ProjectId = EpicGames.Horde.Projects.ProjectId;
+
 	[TestClass]
 	public class JobTaskSourceTests : BuildTestSetup
 	{
@@ -151,6 +159,60 @@ namespace HordeServer.Tests.Jobs
 			Assert.AreEqual(JobStepState.Skipped, batch.Steps[2].State);
 			Assert.AreEqual(JobStepState.Waiting, batch.Steps[3].State);
 
+		}
+
+		const string UgsStreamName = "//UE5/Main";
+		const int UgsChange = 1000;
+
+		static readonly (LabelState, LabelOutcome)[] s_notStarted = [(LabelState.Unspecified, LabelOutcome.Unspecified), (LabelState.Unspecified, LabelOutcome.Unspecified)];
+		static readonly (LabelState, LabelOutcome)[] s_running = [(LabelState.Running, LabelOutcome.Unspecified), (LabelState.Running, LabelOutcome.Unspecified)];
+
+		[TestMethod]
+		[DataRow(false, DisplayName = "Shared label first")]
+		[DataRow(true, DisplayName = "Project label first")]
+		public async Task UpdateUgsBadgesPerProjectAsync(bool projectLabelFirst)
+		{
+			(IJob job, IGraph graph) = await SetupUgsBadgeJobAsync(projectLabelFirst);
+
+			await JobTaskSource.UpdateUgsBadgesAsync(job, graph, s_notStarted, s_running, CancellationToken.None);
+
+			CollectionAssert.AreEquivalent(new[] { ":Shared=Starting", "fortnitegame:Proj=Starting" }, await GetUgsBadgesAsync());
+		}
+
+		[TestMethod]
+		public async Task UpdateUgsBadgesCompleteAsync()
+		{
+			(IJob job, IGraph graph) = await SetupUgsBadgeJobAsync(projectLabelFirst: false);
+
+			await JobTaskSource.UpdateUgsBadgesAsync(job, graph, s_notStarted, s_running, CancellationToken.None);
+			await JobTaskSource.UpdateUgsBadgesAsync(job, graph, s_running, [(LabelState.Complete, LabelOutcome.Success), (LabelState.Complete, LabelOutcome.Failure)], CancellationToken.None);
+
+			CollectionAssert.AreEquivalent(new[] { ":Shared=Success", "fortnitegame:Proj=Failure" }, await GetUgsBadgesAsync());
+		}
+
+		async Task<(IJob, IGraph)> SetupUgsBadgeJobAsync(bool projectLabelFirst)
+		{
+			StreamId streamId = new StreamId("ue5-main");
+			GlobalConfig config = new GlobalConfig();
+			config.Plugins.AddBuildConfig(new BuildConfig { Projects = [new ProjectConfig { Id = new ProjectId("ue5"), Streams = [new StreamConfig { Id = streamId, Name = UgsStreamName }] }] });
+			await SetConfigAsync(config);
+
+			List<NewGroup> groups = new List<NewGroup>();
+			AddNode(AddGroup(groups), "Compile", null);
+
+			NewLabel sharedLabel = new NewLabel { UgsName = "Shared", RequiredNodes = ["Compile"] };
+			NewLabel projLabel = new NewLabel { UgsName = "Proj", UgsProject = "FortniteGame", RequiredNodes = ["Compile"] };
+			IGraph graph = await GraphCollection.AppendAsync(null, groups, null, projectLabelFirst ? [projLabel, sharedLabel] : [sharedLabel, projLabel]);
+
+			CreateJobOptions options = new CreateJobOptions { ShowUgsBadges = true };
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), streamId, new TemplateId("test-build"), ContentHash.SHA1("hello"), graph, "Test job", CommitIdWithOrder.FromPerforceChange(UgsChange), null, options);
+			return (job, graph);
+		}
+
+		async Task<List<string>> GetUgsBadgesAsync()
+		{
+			List<IUgsMetadata> documents = await UgsMetadataCollection.FindAsync(UgsStreamName, [UgsChange], null);
+			return documents.SelectMany(x => x.Badges!.Select(badge => $"{x.Project}:{badge.Name}={badge.State}")).ToList();
 		}
 
 		private async Task<Fixture> SetupPoolWithAgentAsync(bool isPoolAutoScaled, bool shouldCreateAgent, bool isAgentEnabled)

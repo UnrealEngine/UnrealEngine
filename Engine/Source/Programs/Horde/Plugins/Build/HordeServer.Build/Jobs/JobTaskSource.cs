@@ -1569,7 +1569,7 @@ namespace HordeServer.Jobs
 			StreamConfig? streamConfig = null;
 
 			// Send all the updates
-			Dictionary<int, IUgsMetadata> metadataCache = new Dictionary<int, IUgsMetadata>();
+			Dictionary<(int Change, string? Project), IUgsMetadata> metadataCache = new Dictionary<(int, string?), IUgsMetadata>();
 			foreach (int labelIdx in updateLabels)
 			{
 				ILabel label = graph.Labels[labelIdx];
@@ -1610,12 +1610,13 @@ namespace HordeServer.Jobs
 					change = job.CommitId.TryGetOrder() ?? 0;
 				}
 
-				// Get the current metadata state
+				// Get the current metadata state. Each project has its own metadata document for a change, so the cache is keyed by both.
+				(int, string?) cacheKey = (change, label.UgsProject);
 				IUgsMetadata? metadata;
-				if (!metadataCache.TryGetValue(change, out metadata))
+				if (!metadataCache.TryGetValue(cacheKey, out metadata))
 				{
 					metadata = await _ugsMetadataCollection.FindOrAddAsync(streamConfig.Name, change, label.UgsProject, cancellationToken);
-					metadataCache[change] = metadata;
+					metadataCache[cacheKey] = metadata;
 				}
 
 				// Try/catch UpdateBadgeAsync call as DocumentDB has sporadically been throwing write exceptions related to this call
@@ -1626,7 +1627,7 @@ namespace HordeServer.Jobs
 					Uri labelUrl = new Uri(_serverInfo.DashboardUrl, $"job/{job.Id}?label={labelIdx}");
 					_logger.LogInformation("Updating state of badge {BadgeName} at {Change} to {NewState} ({LabelUrl})", label.UgsName, change, newState, labelUrl);
 					metadata = await _ugsMetadataCollection.UpdateBadgeAsync(metadata, label.UgsName!, labelUrl, newState, cancellationToken);
-					metadataCache[change] = metadata;
+					metadataCache[cacheKey] = metadata;
 				}
 				catch (Exception e)
 				{
