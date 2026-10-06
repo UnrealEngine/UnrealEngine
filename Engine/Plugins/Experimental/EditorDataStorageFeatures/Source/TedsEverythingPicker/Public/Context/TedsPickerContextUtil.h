@@ -38,6 +38,7 @@ namespace UE::Editor::DataStorage::Picker
 			: _SearchingEnabled(false)
 			, _FocusSearchBoxWhenOpened(false)
 			, _Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
+			, _PrimaryColumn(FTypedElementLabelColumn::StaticStruct())
 			, _CellWidgetPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID())
 			, _GenerateRowToolTips(false)
 			, _ShowViewportPicker(false)
@@ -49,6 +50,7 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_ARGUMENT(bool, SearchingEnabled)
 			SLATE_ARGUMENT(bool, FocusSearchBoxWhenOpened)
 			SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UScriptStruct>>, Columns) // Advanced: Columns to display in the view.
+			SLATE_ARGUMENT(TWeakObjectPtr<const UScriptStruct>, PrimaryColumn) // Advanced: Column sorted by default and holding the expander arrow.
 			SLATE_ARGUMENT(IUiProvider::FPurposeID, CellWidgetPurpose) // Advanced: Widget purpose used to construct cell widgets.
 			SLATE_ARGUMENT(bool, GenerateRowToolTips) // If true, each row builds an SRowToolTip and cell widgets suppress their own tooltips.
 			SLATE_ARGUMENT(TArray<TSharedPtr<FColumnMetaData>>, ColumnMetaData) // Advanced: per-column widget metadata forwarded to constructed cell widgets.
@@ -67,6 +69,7 @@ namespace UE::Editor::DataStorage::Picker
 			, _SearchingEnabled(false)
 			, _FocusSearchBoxWhenOpened(false)
 			, _Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
+			, _PrimaryColumn(FTypedElementLabelColumn::StaticStruct())
 			, _CellWidgetPurpose(IUiProvider::FPurposeInfo("General", "Cell", NAME_None).GeneratePurposeID())
 			, _GenerateRowToolTips(false)
 			{}
@@ -79,6 +82,7 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_ARGUMENT(bool, SearchingEnabled)
 			SLATE_ARGUMENT(bool, FocusSearchBoxWhenOpened)
 			SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UScriptStruct>>, Columns) // Advanced: Columns to display in the view.
+			SLATE_ARGUMENT(TWeakObjectPtr<const UScriptStruct>, PrimaryColumn) // Advanced: Column sorted by default.
 			SLATE_ARGUMENT(IUiProvider::FPurposeID, CellWidgetPurpose) // Advanced: Widget purpose used to construct cell widgets.
 			SLATE_ARGUMENT(bool, GenerateRowToolTips) // If true, each row builds an SRowToolTip and cell widgets suppress their own tooltips.
 			SLATE_ARGUMENT(TArray<TSharedPtr<FColumnMetaData>>, ColumnMetaData) // Advanced: per-column widget metadata forwarded to constructed cell widgets.
