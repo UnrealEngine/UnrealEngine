@@ -36,6 +36,9 @@ TSharedRef<SWidget> UUIFrameworkCustomButtonWidget::RebuildWidget()
 	
 	OnTouchLongPress.BindUObject(this, &UUIFrameworkCustomButtonWidget::HandleButtonHighlight);
 	OnTouchEnded.BindUObject(this, &UUIFrameworkCustomButtonWidget::HandleButtonUnhighlight);
+
+	OnPressed.AddUniqueDynamic(this, &UUIFrameworkCustomButtonWidget::HandleButtonPressed);
+	OnHoldInterrupted.BindUObject(this, &UUIFrameworkCustomButtonWidget::HandleButtonHoldInterrupted);
 	
 	AsyncLoadDefaultWidgetClass();
 	
@@ -178,6 +181,22 @@ void UUIFrameworkCustomButtonWidget::HandleButtonUnhighlight()
 	if (OnButtonUnhighlight.IsBound())
 	{
 		OnButtonUnhighlight.Broadcast();
+	}
+}
+
+void UUIFrameworkCustomButtonWidget::HandleButtonPressed()
+{
+	if (OnButtonPressed.IsBound())
+	{
+		OnButtonPressed.Broadcast();
+	}
+}
+
+void UUIFrameworkCustomButtonWidget::HandleButtonHoldInterrupted()
+{
+	if (OnButtonHoldInterrupted.IsBound())
+	{
+		OnButtonHoldInterrupted.Broadcast();
 	}
 }
 

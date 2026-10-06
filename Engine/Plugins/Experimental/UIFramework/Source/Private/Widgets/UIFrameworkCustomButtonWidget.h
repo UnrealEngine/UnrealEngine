@@ -39,9 +39,14 @@ private:
 	
 	UFUNCTION()
 	void HandleButtonHover();
-	
+
 	UFUNCTION()
 	void HandleButtonUnhover();
+
+	UFUNCTION()
+	void HandleButtonPressed();
+
+	void HandleButtonHoldInterrupted();
 	
 	UPROPERTY(Transient)
 	TObjectPtr<UWidget> LocalDefaultUMGWidget;
@@ -62,5 +67,20 @@ protected:
 	
 	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Unhighlight"))
 	FOnButtonClickedEvent OnButtonUnhighlight;
+
+	/**
+	 * Fires when the button is pressed, which for a button that holds is when the hold begins. A press of the button
+	 * during a hold that the Triggering Input Action began fires it again without beginning another.
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Pressed"))
+	FOnButtonClickedEvent OnButtonPressed;
+
+	/**
+	 * Fires when a hold ends without completing, such as releasing early or, for a press of the button itself, the
+	 * button losing focus. A completed hold fires On Clicked instead. A hold running when the button's widget is
+	 * released or rebuilt ends without either.
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Hold Interrupted"))
+	FOnButtonClickedEvent OnButtonHoldInterrupted;
 };
 
