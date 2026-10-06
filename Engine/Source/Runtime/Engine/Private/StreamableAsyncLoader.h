@@ -45,7 +45,7 @@ public:
 };
 
 /**
- * Loader kicks a subset of requests in `StartAsyncLoadRequests` while chaining subsequent load requests from the loading thread.
+ * Loader kicks a subset of requests in `StartAsyncLoadRequests` while chaining subsequent load requests on a pipe executing on worker threads.
  * @see s.StreamableJITAsyncLoadingInitialBatchingFactor
  */
 class FStreamableJustInTimeAsyncLoader final : public IStreamableAsyncLoader
@@ -67,12 +67,17 @@ private:
 	};
 	using FStreamableJITAsyncLoadRequests = TSpscQueue<FStreamableJITAsyncLoadRequest>;
 
-	// Can be called on game thread or async loading thread.
+	// Can be called on any thread. Serialized and Failed progress is forwarded to the pipe.
 	void MakeProgress(const FLoadPackageAsyncProgressParams& InParams);
 
-	// Can be called on game thread (for initial batch) followed by subsequent calls being made on the async loading thread.
+	// Called on the pipe to kick the next request, or clean up once there is nothing left to kick.
+	void ChainNextLoadingRequest();
+
+	// Called on the pipe.
 	bool KickNextLoadingRequest();
-	void KickLoadingRequest(const FStreamableJITAsyncLoadRequest& AsyncLoadRequest);
+
+	// Can be called on game thread (for initial batch) followed by subsequent calls being made on the pipe.
+	void KickLoadingRequest(const FStreamableJITAsyncLoadRequest& AsyncLoadRequest, const TSharedPtr<FLoadPackageAsyncProgressDelegate>& InProgressDelegate);
 
 	void UpdateHandleState();
 	
@@ -80,12 +85,15 @@ private:
 	void Cleanup();
 		
 	FStreamableJITAsyncLoadRequests AsyncLoadRequests;
+
+	// Written on the game thread in StartAsyncLoadRequests before the first request is kicked.
+	// After that it is only read or reset on the pipe (see Cleanup), so the game thread must not read it once a request is kicked.
 	TSharedPtr<FLoadPackageAsyncProgressDelegate> ProgressDelegate;
 	std::atomic<TAsyncLoadPriority> Priority = 0;
 	std::atomic<int32> TotalRemainingRequests = 0;
 
-	// Do not pin on async load thread.
-	// We cannot take ownership of the object on the async loading thread as FStreamableHandles are not thread safe.
+	// Do not pin off the game thread.
+	// We cannot take ownership of the object on the async loading thread or the pipe as FStreamableHandles are not thread safe.
 	TWeakPtr<FStreamableHandle> OwningHandle;
 
 	std::atomic<bool> bIsCancelled = false;

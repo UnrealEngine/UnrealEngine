@@ -5,7 +5,10 @@
 #include "Async/UniqueLock.h"
 #include "Engine/StreamableManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "ProfilingDebugging/StreamableManagerProfiling.h"
+#include "Tasks/Pipe.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogStreamableAsyncLoading, Log, All);
 
@@ -16,6 +19,42 @@ static FAutoConsoleVariableRef CVarStreamableJITAsyncLoadingInitialBatchingFacto
 	TEXT("Number of requests pushed initially to the async load queue (= Factor * NumTotalQueued)"),
 	ECVF_Default
 );
+
+// Progress callbacks can fire on any thread depending on the loading state of a package (e.g. EAsyncLoadingProgress::Failed
+// can be dispatched from the game thread). All just in time loaders chain subsequent requests through this pipe so that
+// their request queues are consumed by a single task at a time, regardless of the thread the callback fired on.
+// Static so it outlives the tasks that may release the last reference to a loader.
+static UE::Tasks::FPipe GStreamableJITAsyncLoaderPipe(TEXT("StreamableJITAsyncLoaderPipe"));
+
+static UE::Tasks::FTaskPriorityCVar GStreamableJITAsyncLoaderPipePriority(
+	TEXT("s.StreamableJITAsyncLoadingPipePriority"),
+	TEXT("Task priority used to chain subsequent async load requests through the just in time async loader pipe"),
+	UE::Tasks::ETaskPriority::High,
+	UE::Tasks::EExtendedTaskPriority::None
+);
+
+// Set once the engine starts shutting down. Pipe tasks stop kicking requests after this point
+// since async loading is disallowed shortly after (see SetAsyncLoadingAllowed).
+static std::atomic<bool> GStreamableJITAsyncLoaderPipeShuttingDown = false;
+
+// Drain the pipe on engine exit. Registered once at the end of engine init, independent of any streamable manager.
+static FDelayedAutoRegisterHelper GStreamableJITAsyncLoaderPipeShutdownRegistration(EDelayedRegisterRunPhase::TaskGraphSystemReady, []()
+{
+	// Called before the final async loading flush and before async loading is disallowed.
+	// Stop kicking requests so tasks launched by the final flush do not kick a request once async loading is no longer allowed.
+	FCoreDelegates::OnEnginePreExit.AddLambda([]()
+	{
+		GStreamableJITAsyncLoaderPipeShuttingDown.store(true);
+	});
+
+	// Called after async loading is disallowed and before OnExit, so before UObjects (and the streamable managers they own) are purged.
+	// Progress callbacks from the final async loading flush may have launched tasks (only cleaning up at this point),
+	// drain them so the pipe is empty before it is destroyed.
+	FCoreDelegates::OnPreExit.AddLambda([]()
+	{
+		GStreamableJITAsyncLoaderPipe.WaitUntilEmpty();
+	});
+});
 
 int32 FStreamableAsyncLoader::AddAsyncLoadRequest(const FPackagePath& InPackagePath, FLoadPackageAsyncDelegate&& InCompletionDelegate, TAsyncLoadPriority InPriority)
 {
@@ -50,9 +89,9 @@ FStreamableJustInTimeAsyncLoader::FStreamableJustInTimeAsyncLoader(TWeakPtr<FStr
 
 FStreamableJustInTimeAsyncLoader::~FStreamableJustInTimeAsyncLoader()
 {
-	// The async loader can be destroyed on either the game thread or the async loading thread depending on ownership.
-	// Ownership is transferred from the game thread to the async loading thread once requests are queued to the async loading thread.
-	check(IsInGameThread() || IsInAsyncLoadingThread());
+	// The async loader can be destroyed on the game thread, the async loading thread or the pipe depending on ownership.
+	// Ownership is transferred from the game thread to the async loader (and the pipe) once requests are queued.
+	check(IsInGameThread() || IsInAsyncLoadingThread() || GStreamableJITAsyncLoaderPipe.IsInContext());
 	
 #if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
 	FStreamableManagerProfiling::OnJITLoaderDestroyed();
@@ -91,7 +130,7 @@ void FStreamableJustInTimeAsyncLoader::StartAsyncLoadRequests()
 		TSharedRef<IStreamableAsyncLoader> SharedThisRef = AsShared();
 		ProgressDelegate = MakeShared<FLoadPackageAsyncProgressDelegate>(FLoadPackageAsyncProgressDelegate::DelegateType::CreateLambda([SharedThisRef](FLoadPackageAsyncProgressParams& InParams)
 		{
-			// Can be called on game thread (for EAsyncLoadingProgress::FullyLoaded) or async loading thread (for EAsyncLoadingProgress::Serialized && EAsyncLoadingProgress::Failed).
+			// Can be called on any thread (see FStreamableJustInTimeAsyncLoader::MakeProgress).
 			static_cast<FStreamableJustInTimeAsyncLoader&>(SharedThisRef.Get()).MakeProgress(InParams);
 		}),
 		// Only listen to Serialized, Fully Loaded, or Failed progress to chain requests.
@@ -117,9 +156,12 @@ void FStreamableJustInTimeAsyncLoader::StartAsyncLoadRequests()
 		--InitialBatchSize;
 	}
 
+	// The pipe can reset ProgressDelegate as soon as the first request below is kicked (see Cleanup),
+	// so kick the initial batch with a game thread copy.
+	const TSharedPtr<FLoadPackageAsyncProgressDelegate> GameThreadProgressDelegate = ProgressDelegate;
 	for (const FStreamableJITAsyncLoadRequest& Request : InitialBatchRequests)
 	{
-		KickLoadingRequest(Request);
+		KickLoadingRequest(Request, GameThreadProgressDelegate);
 	}
 }
 
@@ -132,20 +174,15 @@ void FStreamableJustInTimeAsyncLoader::MakeProgress(const FLoadPackageAsyncProgr
 	case EAsyncLoadingProgress::Serialized:
 	case EAsyncLoadingProgress::Failed:
 	{
-		// This case is called when processing async load requests on the async load thread.
-		check(IsInAsyncLoadingThread());
-		if (!bIsCancelled.load(std::memory_order_relaxed))
+		UE_CLOGF(InParams.ProgressType == EAsyncLoadingProgress::Failed, LogStreamableAsyncLoading, Verbose, "FStreamableJustInTimeAsyncLoader received failure [Package:%ls] [GameThread:%ls] [LoadingThread:%ls]",
+			*InParams.PackageName.ToString(), IsInGameThread() ? TEXT("true") : TEXT("false"), IsInActualLoadingThread() ? TEXT("true") : TEXT("false"));
+
+		// This case can be called on the game thread, the async loading thread or other loading threads.
+		// Chain subsequent requests through the pipe so that only one task consumes the request queue at a time.
+		GStreamableJITAsyncLoaderPipe.Launch(TEXT("FStreamableJustInTimeAsyncLoader::ChainNextLoadingRequest"), [SharedThisRef = AsShared()]()
 		{
-			// Queue subsequent requests as needed on the async load thread.
-			if (!KickNextLoadingRequest())
-			{
-				Cleanup();
-			}
-		}
-		else
-		{
-			Cleanup();
-		}
+			static_cast<FStreamableJustInTimeAsyncLoader&>(SharedThisRef.Get()).ChainNextLoadingRequest();
+		}, GStreamableJITAsyncLoaderPipePriority.GetTaskPriority(), GStreamableJITAsyncLoaderPipePriority.GetExtendedTaskPriority());
 		break;
 	}
 	case EAsyncLoadingProgress::FullyLoaded:
@@ -165,27 +202,51 @@ void FStreamableJustInTimeAsyncLoader::MakeProgress(const FLoadPackageAsyncProgr
 	}
 }
 
+void FStreamableJustInTimeAsyncLoader::ChainNextLoadingRequest()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStreamableJustInTimeAsyncLoader::ChainNextLoadingRequest);
+
+	// Expected to be called on the pipe (see case EAsyncLoadingProgress::Serialized or EAsyncLoadingProgress::Failed).
+	check(GStreamableJITAsyncLoaderPipe.IsInContext());
+
+	if (!bIsCancelled.load(std::memory_order_relaxed) && !GStreamableJITAsyncLoaderPipeShuttingDown.load())
+	{
+		// Queue subsequent requests as needed.
+		if (!KickNextLoadingRequest())
+		{
+			Cleanup();
+		}
+	}
+	else
+	{
+		Cleanup();
+	}
+}
+
 bool FStreamableJustInTimeAsyncLoader::KickNextLoadingRequest()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStreamableJustInTimeAsyncLoader::KickNextLoadingRequest);
 
+	// The pipe is the only consumer of the request queue once the initial batch is kicked.
+	check(GStreamableJITAsyncLoaderPipe.IsInContext());
+
 	FStreamableJITAsyncLoadRequest AsyncLoadRequest;
 	if(AsyncLoadRequests.Dequeue(AsyncLoadRequest))
 	{
-		KickLoadingRequest(AsyncLoadRequest);
+		KickLoadingRequest(AsyncLoadRequest, ProgressDelegate);
 		return true;
 	}
 
 	return false;
 }
 
-void FStreamableJustInTimeAsyncLoader::KickLoadingRequest(const FStreamableJITAsyncLoadRequest& AsyncLoadRequest)
+void FStreamableJustInTimeAsyncLoader::KickLoadingRequest(const FStreamableJITAsyncLoadRequest& AsyncLoadRequest, const TSharedPtr<FLoadPackageAsyncProgressDelegate>& InProgressDelegate)
 {
 	const int32 LoadPriority = Priority.load(std::memory_order_relaxed);
 	FLoadPackageAsyncOptionalParams LoadPackageAsyncOptionalParams =
 	{
 		.CompletionDelegate = MakeUnique<FLoadPackageAsyncDelegate>(AsyncLoadRequest.CompletionDelegate),
-		.ProgressDelegate = ProgressDelegate,
+		.ProgressDelegate = InProgressDelegate,
 		.PackagePriority = LoadPriority // Queue using updated priorities.
 	};
 	int32 RequestID = LoadPackageAsync(AsyncLoadRequest.PackagePath, MoveTemp(LoadPackageAsyncOptionalParams));
@@ -238,8 +299,8 @@ void FStreamableJustInTimeAsyncLoader::Cancel()
 
 void FStreamableJustInTimeAsyncLoader::Cleanup()
 {
-	// Expected to be called on the async load thread (see case EAsyncLoadingProgress::Serialized or EAsyncLoadingProgress::Failed).
-	check(IsInAsyncLoadingThread());
+	// Expected to be called on the pipe (see FStreamableJustInTimeAsyncLoader::ChainNextLoadingRequest).
+	check(GStreamableJITAsyncLoaderPipe.IsInContext());
 	
 	UE_CLOGF(!AsyncLoadRequests.IsEmpty(), LogStreamableAsyncLoading, Verbose, "FStreamableJustInTimeAsyncLoader cancelled %d requests", TotalRemainingRequests.load(std::memory_order_relaxed));
 	
