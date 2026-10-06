@@ -484,12 +484,18 @@ FVerseResult TVerseCall<TResult>::Return(verse::FExecutionContext ExecContext, T
 	{
 		verse::FContentScopeGuard Guard(_Scope.ToSharedRef());
 
+		// The VM consumes the result as a dynamically-shaped VValue, and ToVValue encodes from the
+		// argument's static type, so convert to TResult first. A mismatched T would otherwise produce
+		// a VValue of the wrong shape for the ops that consume it (BPVM's Return() assigned
+		// into a result slot statically typed as TResult thus converting implicitly when possible).
+		const TResult& NativeArgument = Forward<T>(RetVal);
+
 		AutoRTFM::Open([&] {
 			Verse::FRunningContext Context = ExecContext.GetContext();
 #if WITH_VERSE_CALL_USE_AFTER_FREE_CHECK
 			CheckForUseAfterFree(Context);
 #endif
-			Verse::VValue Argument = Verse::FNativeConverter::ToVValue(Context, Forward<T>(RetVal));
+			Verse::VValue Argument = Verse::FNativeConverter::ToVValue(Context, NativeArgument);
 
 			if (_Task->bRunning)
 			{
