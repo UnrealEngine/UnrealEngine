@@ -376,7 +376,16 @@ FString UFontFace::GetCookedFilename() const
 	}
 	
 	// Note: This must match the replacement logic in UFontFace::CookAdditionalFiles
-	const FString PackageFilename = FPackageName::LongPackageNameToFilename(PackageName, TEXT(".uasset"));
+	FString PackageFilename;
+	if (!FPackageName::TryConvertLongPackageNameToFilename(PackageName, PackageFilename, TEXT(".uasset")))
+	{
+		UE_LOGF(LogFontFace, Warning,
+			"Unable to resolve the cooked font file for font face '%ls' because its package '%ls' does not map to any mounted root. "
+			"Text using this font face will fall back to the last resort font.",
+			*GetName(), *PackageName);
+		return FString();
+	}
+
 	return FPaths::GetPath(PackageFilename) / GetName() + TEXT(".ufont");
 }
 
