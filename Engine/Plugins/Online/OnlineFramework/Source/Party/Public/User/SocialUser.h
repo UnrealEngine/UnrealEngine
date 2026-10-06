@@ -62,8 +62,8 @@ public:
 	UE_API UE::Online::EUserPresenceStatus GetOnlineStatusV2() const;
 
 	UE_API FUniqueNetIdRepl GetUserId(ESocialSubsystem SubsystemType) const;
-	UE_API FString GetDisplayName() const;
-	UE_API FString GetDisplayName(ESocialSubsystem SubsystemType) const;
+	UE_API virtual FString GetDisplayName() const;
+	UE_API virtual FString GetDisplayName(ESocialSubsystem SubsystemType) const;
 	UE_API virtual FString GetNickname() const;
 	UE_API virtual bool SetNickname(const FString& InNickName);
 
