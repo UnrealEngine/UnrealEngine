@@ -1895,6 +1895,13 @@ bool UBlendSpace::IsSingleFrameBlendingIndexInBounds(const FBlendSample& BlendSa
 {
 	if (BlendSample.bUseSingleFrameForBlending)
 	{
+		// A cooked animation has no data model, so there is no frame count to check the index against. The check
+		// already ran when the source asset loaded uncooked.
+		if (BlendSample.Animation && !BlendSample.Animation->ShouldDataModelBeValid())
+		{
+			return true;
+		}
+
 		if (BlendSample.Animation && BlendSample.Animation->IsDataModelValid())
 		{
 			const uint32 NumberOfFrames = static_cast<uint32>(BlendSample.Animation->GetDataModelInterface()->GetNumberOfFrames());		
