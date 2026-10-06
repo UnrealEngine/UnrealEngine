@@ -631,6 +631,8 @@ namespace UnrealGameSync
 		public bool ShowLocalTimes { get; set; }
 		public bool KeepInTray { get; set; }
 		public bool FilterProjectsByWorkspace { get; set; }
+		public bool? UseIpSpecificTickets { get; set; } // NB: Null follows DeploymentSettings.LoginAllHosts.
+		public bool EffectiveUseIpSpecificTickets => UseIpSpecificTickets ?? !DeploymentSettings.Instance.LoginAllHosts;
 		public HashSet<Guid> EnabledTools { get; init; } = new HashSet<Guid>();
 		public int FilterIndex { get; set; }
 		public UserSelectedProjectSettings? LastProject { get; set; }
@@ -800,6 +802,9 @@ namespace UnrealGameSync
 			ShowLocalTimes = _configFile.GetValue("General.ShowLocalTimes", false);
 			KeepInTray = _configFile.GetValue("General.KeepInTray", true);
 			FilterProjectsByWorkspace = _configFile.GetValue("General.FilterProjectsByWorkspace", true);
+
+			int useIpSpecificTickets = _configFile.GetValue("General.UseIpSpecificTickets", -1);
+			UseIpSpecificTickets = (useIpSpecificTickets < 0) ? null : (useIpSpecificTickets != 0);
 
 			CrossBranchCacheEnabled = _configFile.GetValue("CrossBranchCache.Enabled", false);
 			CrossBranchCacheMinFileSize = Math.Max(1, _configFile.GetValue("CrossBranchCache.MinFileSize", DefaultCrossBranchCacheMinFileSize));
@@ -1241,6 +1246,10 @@ namespace UnrealGameSync
 			generalSection.SetValues("OpenProjects", OpenProjects.Select(x => x.ToConfigEntry()).ToArray());
 			generalSection.SetValue("KeepInTray", KeepInTray);
 			generalSection.SetValue("FilterProjectsByWorkspace", FilterProjectsByWorkspace);
+			if (UseIpSpecificTickets.HasValue)
+			{
+				generalSection.SetValue("UseIpSpecificTickets", UseIpSpecificTickets.Value);
+			}
 			generalSection.SetValues("EnabledTools", EnabledTools.ToArray());
 			generalSection.SetValue("FilterIndex", FilterIndex);
 			generalSection.SetValues("RecentProjects", RecentProjects.Select(x => x.ToConfigEntry()).ToArray());

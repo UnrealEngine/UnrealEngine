@@ -30,8 +30,11 @@ namespace UnrealGameSync
 		/// </summary>
 		private void InitializeComponent()
 		{
+			components = new System.ComponentModel.Container();
 			label1 = new System.Windows.Forms.Label();
 			groupBox1 = new System.Windows.Forms.GroupBox();
+			IpSpecificTicketsCheckBox = new System.Windows.Forms.CheckBox();
+			IpSpecificTicketsToolTip = new System.Windows.Forms.ToolTip(components);
 			tableLayoutPanel1 = new System.Windows.Forms.TableLayoutPanel();
 			tableLayoutPanel6 = new System.Windows.Forms.TableLayoutPanel();
 			ParallelSyncThreadsSpinner = new System.Windows.Forms.NumericUpDown();
@@ -97,16 +100,28 @@ namespace UnrealGameSync
 			// groupBox1
 			// 
 			groupBox1.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+			groupBox1.Controls.Add(IpSpecificTicketsCheckBox);
 			groupBox1.Controls.Add(tableLayoutPanel1);
 			groupBox1.Location = new System.Drawing.Point(17, 327);
 			groupBox1.Name = "groupBox1";
-			groupBox1.Size = new System.Drawing.Size(822, 149);
+			groupBox1.Size = new System.Drawing.Size(822, 177);
 			groupBox1.TabIndex = 1;
 			groupBox1.TabStop = false;
 			groupBox1.Text = "Perforce";
 			// 
+			// IpSpecificTicketsCheckBox
+			//
+			IpSpecificTicketsCheckBox.AutoSize = true;
+			IpSpecificTicketsCheckBox.Location = new System.Drawing.Point(22, 135);
+			IpSpecificTicketsCheckBox.Name = "IpSpecificTicketsCheckBox";
+			IpSpecificTicketsCheckBox.Size = new System.Drawing.Size(450, 19);
+			IpSpecificTicketsCheckBox.TabIndex = 1;
+			IpSpecificTicketsCheckBox.Text = "Use IP-specific tickets when logging in (not recommended for remote users)";
+			IpSpecificTicketsToolTip.SetToolTip(IpSpecificTicketsCheckBox, "When unchecked, UGS logs in with 'p4 login -a', so the ticket is valid from any IP address. Check this to bind tickets to this machine's address instead (plain 'p4 login'). IP-specific tickets can fail for users on a VPN or other changing networks.");
+			IpSpecificTicketsCheckBox.UseVisualStyleBackColor = true;
+			//
 			// tableLayoutPanel1
-			// 
+			//
 			tableLayoutPanel1.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
 			tableLayoutPanel1.ColumnCount = 2;
 			tableLayoutPanel1.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Absolute, 130F));
@@ -208,7 +223,7 @@ namespace UnrealGameSync
 			// OkBtn
 			// 
 			OkBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
-			OkBtn.Location = new System.Drawing.Point(655, 727);
+			OkBtn.Location = new System.Drawing.Point(655, 755);
 			OkBtn.Name = "OkBtn";
 			OkBtn.Size = new System.Drawing.Size(89, 27);
 			OkBtn.TabIndex = 2;
@@ -220,7 +235,7 @@ namespace UnrealGameSync
 			// 
 			CancelBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
 			CancelBtn.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-			CancelBtn.Location = new System.Drawing.Point(750, 727);
+			CancelBtn.Location = new System.Drawing.Point(750, 755);
 			CancelBtn.Name = "CancelBtn";
 			CancelBtn.Size = new System.Drawing.Size(89, 27);
 			CancelBtn.TabIndex = 3;
@@ -284,7 +299,7 @@ namespace UnrealGameSync
 			// groupBox4
 			// 
 			groupBox4.Controls.Add(tableLayoutPanel2);
-			groupBox4.Location = new System.Drawing.Point(17, 482);
+			groupBox4.Location = new System.Drawing.Point(17, 510);
 			groupBox4.Name = "groupBox4";
 			groupBox4.Size = new System.Drawing.Size(822, 95);
 			groupBox4.TabIndex = 5;
@@ -377,7 +392,7 @@ namespace UnrealGameSync
 			// groupBox5
 			//
 			groupBox5.Controls.Add(CustomToolsListBox);
-			groupBox5.Location = new System.Drawing.Point(17, 583);
+			groupBox5.Location = new System.Drawing.Point(17, 611);
 			groupBox5.Name = "groupBox5";
 			groupBox5.Size = new System.Drawing.Size(822, 142);
 			groupBox5.TabIndex = 7;
@@ -442,7 +457,7 @@ namespace UnrealGameSync
 			// UpdateSettingsBtn
 			// 
 			UpdateSettingsBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 727);
+			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 755);
 			UpdateSettingsBtn.Name = "UpdateSettingsBtn";
 			UpdateSettingsBtn.Size = new System.Drawing.Size(142, 27);
 			UpdateSettingsBtn.TabIndex = 9;
@@ -505,7 +520,7 @@ namespace UnrealGameSync
 			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
 			BackColor = System.Drawing.SystemColors.Control;
 			CancelButton = CancelBtn;
-			ClientSize = new System.Drawing.Size(857, 766);
+			ClientSize = new System.Drawing.Size(857, 794);
 			Controls.Add(groupBox6);
 			Controls.Add(UpdateSettingsBtn);
 			Controls.Add(groupBox3);
@@ -524,6 +539,7 @@ namespace UnrealGameSync
 			StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
 			Text = "Application Settings";
 			groupBox1.ResumeLayout(false);
+			groupBox1.PerformLayout();
 			tableLayoutPanel1.ResumeLayout(false);
 			tableLayoutPanel1.PerformLayout();
 			tableLayoutPanel6.ResumeLayout(false);
@@ -551,6 +567,8 @@ namespace UnrealGameSync
 		#endregion
 		private System.Windows.Forms.Label label1;
 		private System.Windows.Forms.GroupBox groupBox1;
+		private System.Windows.Forms.CheckBox IpSpecificTicketsCheckBox;
+		private System.Windows.Forms.ToolTip IpSpecificTicketsToolTip;
 		private System.Windows.Forms.Button OkBtn;
 		private System.Windows.Forms.Button CancelBtn;
 		private System.Windows.Forms.Button ViewLogBtn;
@@ -586,4 +604,4 @@ namespace UnrealGameSync
 		private System.Windows.Forms.Label label5;
 		private System.Windows.Forms.ComboBox ThemeComboBox;
 	}
-}
+}

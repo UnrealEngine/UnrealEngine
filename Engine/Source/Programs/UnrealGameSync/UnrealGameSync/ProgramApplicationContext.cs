@@ -99,6 +99,7 @@ namespace UnrealGameSync
 
 			// Read the user's settings
 			_settings = UserSettings.Create(dataFolder, serviceProvider.GetRequiredService<ILogger<UserSettings>>());
+			PerforceModalTask.UpdateLoginOptions(_settings);
 			if (!String.IsNullOrEmpty(projectFileName))
 			{
 				string fullProjectFileName = Path.GetFullPath(projectFileName);

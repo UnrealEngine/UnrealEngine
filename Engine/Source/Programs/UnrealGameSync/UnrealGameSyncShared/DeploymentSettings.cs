@@ -43,6 +43,11 @@ namespace UnrealGameSync
 		public string? DefaultPerforceServer { get; set; }
 
 		/// <summary>
+		/// Whether to log in to Perforce with 'p4 login -a' by default, producing tickets that are valid from any IP address. Users can override this in the application settings.
+		/// </summary>
+		public bool LoginAllHosts { get; set; } = false;
+
+		/// <summary>
 		/// Servers to connect to for issue details by default
 		/// </summary>
 #pragma warning disable CA2227 // Collection properties should be read only

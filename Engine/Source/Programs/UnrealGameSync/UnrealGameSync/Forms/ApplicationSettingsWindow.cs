@@ -116,6 +116,7 @@ namespace UnrealGameSync
 			AutomaticallyRunAtStartupCheckBox.Checked = IsAutomaticallyRunAtStartup();
 			KeepInTrayCheckBox.Checked = settings.KeepInTray;
 			FilterProjectsByWorkspaceCheckBox.Checked = settings.FilterProjectsByWorkspace;
+			IpSpecificTicketsCheckBox.Checked = settings.EffectiveUseIpSpecificTickets;
 
 			foreach (KeyValuePair<string, string> themeIdNamePair in settings.ThemeList)
 			{
@@ -335,6 +336,13 @@ namespace UnrealGameSync
 				_settings.KeepInTray = KeepInTrayCheckBox.Checked;
 				_settings.FilterProjectsByWorkspace = FilterProjectsByWorkspaceCheckBox.Checked;
 				_settings.Save(_logger);
+			}
+
+			if (_settings.EffectiveUseIpSpecificTickets != IpSpecificTicketsCheckBox.Checked)
+			{
+				_settings.UseIpSpecificTickets = IpSpecificTicketsCheckBox.Checked;
+				_settings.Save(_logger);
+				PerforceModalTask.UpdateLoginOptions(_settings);
 			}
 
 			if (didThemeChange)

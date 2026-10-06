@@ -21,6 +21,16 @@ namespace UnrealGameSync
 
 	static class PerforceModalTask
 	{
+		/// <summary>
+		/// Options used for 'p4 login'. Defaults to the deployment setting until the user's settings have been loaded.
+		/// </summary>
+		public static LoginOptions LoginOptions { get; set; } = DeploymentSettings.Instance.LoginAllHosts ? LoginOptions.AllHosts : LoginOptions.None;
+
+		public static void UpdateLoginOptions(UserSettings settings)
+		{
+			LoginOptions = settings.EffectiveUseIpSpecificTickets ? LoginOptions.None : LoginOptions.AllHosts;
+		}
+
 		public static ModalTask? Execute(IWin32Window? owner, string title, string message, IPerforceSettings perforceSettings, Func<IPerforceConnection, CancellationToken, Task> executeAsync, ILogger logger, ModalTaskFlags flags = ModalTaskFlags.None)
 		{
 			async Task<int> ExecuteTypedAsync(IPerforceConnection perforce, CancellationToken cancellationToken)
@@ -122,7 +132,7 @@ namespace UnrealGameSync
 			}
 			else
 			{
-				response = await perforce.TryLoginAsync(password, cancellationToken);
+				response = await perforce.TryLoginAsync(LoginOptions, null, password, null, cancellationToken);
 			}
 
 			if (!response.Succeeded)
