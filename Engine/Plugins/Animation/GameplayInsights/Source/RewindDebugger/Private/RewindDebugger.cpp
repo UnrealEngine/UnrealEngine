@@ -1063,7 +1063,8 @@ void FRewindDebugger::GetScrubTimeInformation(double InDebugTime, FScrubTimeInfo
 
 			if (EventCount > 0)
 			{
-				int ScrubFrameIndex = InOutTimeInformation.FrameIndex;
+				// The cached frame index may exceed the event count, since FGameplayProvider restarts the timeline and recordings replace one another.
+				int ScrubFrameIndex = FMath::Min<int64>(InOutTimeInformation.FrameIndex, static_cast<int64>(EventCount) - 1);
 				const FRecordingInfoMessage& FirstEvent = Recording->GetEvent(0);
 				const FRecordingInfoMessage& LastEvent = Recording->GetEvent(EventCount - 1);
 
