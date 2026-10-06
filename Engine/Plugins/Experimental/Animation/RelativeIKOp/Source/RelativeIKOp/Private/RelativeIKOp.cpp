@@ -1546,7 +1546,8 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 								const double Dist = FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(GoalClosestPoint, TargetClosestPoint, DeltaDir, ApplyTfm, PinVol, BodyTfm, BodyVol);
 								if (Dist > 0.0)
 								{
-									UpdateDelta += Dist * DeltaDir;
+									// TODO: This blend multiple is probably not great if iters>1
+									UpdateDelta += Settings.PropIntersectOffsetBlend * Dist * DeltaDir;
 								}
 							}
 						}
@@ -1643,7 +1644,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 			{
 				const double GlueAlpha = TargetAlphas[TargetIdx];
 				const FVector& TargetDelta = TargetBodyDeltas[TargetIdx];
-				const FVector UpdateDelta = FMath::Lerp(TargetDelta, GlueDelta, GlueAlpha) * Settings.IntersectOffsetScale; 
+				const FVector UpdateDelta = FMath::Lerp(TargetDelta, GlueDelta, GlueAlpha) * Settings.IntersectOffsetScale;
 				
 				int32 NodeIdx = NodeTargetContainer.GetNodeIndex(TargetIdx);
 				int32 TargetSkelIdx = NodeFrameData[NodeIdx].TargetSkelIndex;

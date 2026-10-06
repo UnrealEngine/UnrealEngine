@@ -250,9 +250,13 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.01"))
 	double GlueBlendBandwidth = 15;
 	
-	// Max distance to glue bodies (very close to a body)
+	// Total intersect offset blend weight (0 - no intersect offset, 1 - full deintersection offset)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.01"))
 	double IntersectOffsetScale = 1;
+	
+	// Blend weight for prop intersections (0 - no prop intersect offset, 1 - full prop deintersect) 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "1"))
+	double PropIntersectOffsetBlend = 1;
 	
 	// Bone names with attached physics bodies to do trivial intersection against
 	// **NOTE: Only Sphere, Capsule and Box bodies currently supported**
