@@ -4,7 +4,8 @@ import { ContextualLogger, isNpmLogLevel, NpmLogLevelCompare, NpmLogLevelValues 
 import { getRunningPerforceCommands, PerforceContext } from '../common/perforce';
 import { Trace } from './graph';
 import { IPCControls, EdgeBotInterface, NodeBotInterface, ReconsiderArgs } from './bot-interfaces';
-import { OperationResult } from './branch-interfaces';
+import { formerNames, OperationResult } from './branch-interfaces';
+import { planFromBranchGraph } from './bot-migration';
 import { GraphBot } from './graphbot';
 import { RoboMerge } from './robo';
 import { roboAnalytics } from './roboanalytics';
@@ -159,6 +160,14 @@ export class IPC {
 		const status = new Status(START_TIME, this.robo.VERSION_STRING, this.ipcLogger)
 		botname = botname.toUpperCase()
 		branchname = branchname.toUpperCase()
+
+		// an op page opened from a link made before its conflict moved to another bot
+		const moved = this.findMovedConflict(botname, branchname, query?.cl, query?.target || query?.edge,
+			IPC.tagsForOperation(query!))
+		if (moved) {
+			botname = moved.graphBot.branchGraph.botname.toUpperCase()
+			branchname = moved.node
+		}
 
 		const graphBot = this.robo.graphBots.get(botname)
 
@@ -678,13 +687,101 @@ export class IPC {
 		}	
 	}
 
+	/**
+	 * Where an active conflict named by a Slack button or an op-page link is now. A restart
+	 * that applied a previousBot move took the conflict to another bot, but the button still
+	 * names the old bot, node and edge. Only looked for when what it names is gone (the bot
+	 * is not loaded, the node is not in it, or the node has no such edge), so an operation on
+	 * something that exists is never sent elsewhere. Found by the conflict's cl (and target,
+	 * for an edge) among the bots the caller can see; null unless exactly one node has it.
+	 */
+	private findMovedConflict(botname: string, nodeName: string, clArg: any, edge: string | undefined,
+		tags: Set<string> | undefined) {
+		const cl = parseInt(String(clArg))
+		if (!cl) {
+			return null
+		}
+
+		const visibleTo = (graphBot: GraphBot) =>
+			!tags || graphBot.branchGraph.branches.some(b => Status.includeBranch(b.visibility, tags, this.ipcLogger))
+		// a bot the caller cannot see counts as absent, so its nodes cannot be probed this way
+		const named = this.robo.graphBots.get(botname.toUpperCase())
+		const namedNode = named && visibleTo(named) && named.branchGraph.getBranch(nodeName)
+		if (namedNode) {
+			const namedTarget = edge ? named!.branchGraph.getBranch(edge) : undefined
+			if (!edge || (namedTarget && namedNode.flowsTo.some(flow => named!.branchGraph.getBranch(flow) === namedTarget))) {
+				return null
+			}
+		}
+
+		// Only where a move from the named bot is declared: a conflict elsewhere that merely
+		// shares the cl (another bot on the same stream, or another server) is not this one.
+		const oldNames = new Set([botname.toUpperCase(), ...(named ? named.branchGraph.config.aliases : []).map(name => name.toUpperCase())])
+		const target = edge ? edge.toUpperCase() : ''
+		const found = new Map<string, { graphBot: GraphBot, node: string, target?: string }>()
+		for (const graphBot of this.robo.graphBots.values()) {
+			if (graphBot === named || !visibleTo(graphBot)) {
+				continue
+			}
+			const plan = planFromBranchGraph(graphBot.branchGraph)
+			const movedHere = (node: string, conflictTarget?: string) => conflictTarget
+				? plan.edgeMoves.some(move => oldNames.has(move.sourceBot) && move.node === node && move.target === conflictTarget)
+				: plan.nodeMoves.some(move => oldNames.has(move.sourceBot) && move.node === node)
+			for (const [node, record] of Object.entries(graphBot.settings.object)) {
+				if (!graphBot.branchGraph.getBranch(node) || !Array.isArray((record as any)?.conflicts)) {
+					continue
+				}
+				for (const conflict of (record as any).conflicts) {
+					const conflictTarget = conflict.targetBranchName ? String(conflict.targetBranchName).toUpperCase() : undefined
+					if (conflict.cl !== cl || conflict.resolution || !movedHere(node, conflictTarget)
+						|| (target && conflictTarget !== target && !this.isFormerName(graphBot, conflictTarget, target))) {
+						continue
+					}
+					// one per node unless an edge is named: a node may block one cl on several edges
+					found.set(`${graphBot.branchGraph.botname}:${node}:${target ? conflictTarget : ''}`,
+						{ graphBot, node, target: conflictTarget })
+				}
+			}
+		}
+		return found.size === 1 ? [...found.values()][0] : null
+	}
+
+	/** Operations that act on one conflict, which is what a moved button or link names. */
+	private static isConflictOperation(operation: string, query: Query) {
+		return ['acknowledge', 'unacknowledge', 'create_shelf', 'verifystomp', 'stompchanges', 'verifyunlock',
+			'unlockchanges', 'approve', 'approveinfo'].indexOf(operation) >= 0
+			|| (operation === 'set_last_cl' && query.isSkip === 'true')
+	}
+
+	/** Whether `name` is a former name or alias of the node `current` in this bot. */
+	private isFormerName(graphBot: GraphBot, current: string | undefined, name: string) {
+		const branch = current && graphBot.branchGraph.getBranch(current)
+		return !!branch && formerNames(branch).indexOf(name) >= 0
+	}
+
 	private async doOperation(botname: string, nodeName: string, operation: string, query: Query, edgeName?: string)
 		: Promise<OperationReturnType> {
 		if (!query.who) {
 			// probably ought to be a 500 now
 			return {statusCode: 400, message: `Attempt to run operation ${operation}: user name must be supplied.`}
 		}
-		
+
+		const tags = IPC.tagsForOperation(query)
+
+		// A button or link made before its conflict moved to another bot: carry on where it is now.
+		const moved = IPC.isConflictOperation(operation, query)
+			&& this.findMovedConflict(botname, nodeName, query.cl, edgeName || query.target, tags)
+		if (moved) {
+			botname = moved.graphBot.branchGraph.botname
+			nodeName = moved.node
+			if (edgeName && moved.target) {
+				edgeName = moved.target
+			}
+			else if (query.target && moved.target) {
+				query = { ...query, target: moved.target }
+			}
+		}
+
 		// find the bot
 		const map = this.robo.getBranchGraph(botname)
 
@@ -696,7 +793,6 @@ export class IPC {
 
 		// Bot before node, so a node name cannot be probed for existence inside a bot the
 		// caller cannot see
-		const tags = IPC.tagsForOperation(query)
 		if (tags) {
 			const visible = branch
 				? Status.includeBranch(branch.visibility, tags, this.ipcLogger)

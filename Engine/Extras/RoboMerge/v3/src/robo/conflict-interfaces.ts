@@ -46,6 +46,10 @@ export interface PersistentConflict {
 	// May be absent after a service restart if the persisted copy was shrunk for BSON limits.
 	detailsSnapshot?: string[]
 	detailsSnapshotTruncated?: boolean   // true if list exceeded MAX_SNAPSHOT_ENTRIES
+
+	// Set at startup on a conflict another bot claims (previousBot) when moving it failed:
+	// left open for the retry rather than closed because this bot no longer has the edge
+	heldForMove?: boolean
 }
 
 export function PersistentConflictToString(conflict: PersistentConflict) {

@@ -616,6 +616,125 @@ export async function runTests(parentLogger: ContextualLogger) {
 			"a caller outside the bot's visibility must not reach a node that asked for 'all'")
 	}
 
+	// A Slack button or op link made before its conflict moved to another bot at a restart
+	// (previousBot) still names the old bot, node and edge. It acts where the conflict is now.
+	testName = 'a button for a conflict that moved bots acts where the conflict is now'
+	{
+		const calls: string[] = []
+		const movedBot = (botname: string, visibility: string | string[], conflicts: any[], previousBot?: string) => {
+			const node = (name: string, flowsTo: string[], previousNames: string[] = []) => {
+				const branch: any = { ...fakeOpBranch(botname, name, visibility), upperName: name.toUpperCase(), flowsTo, aliases: [],
+					config: { previousNames }, edgeProperties: new Map() }
+				const controls = branch.bot.getIPCControls()
+				controls.forceSetLastClWithContext = (cl: number) => { calls.push(`${botname}:${name} set_last_cl ${cl}`); return 1 }
+				branch.bot.getImmediateEdge = (edge: string) => {
+					calls.push(`${botname}:${name} edge ${edge.toUpperCase()}`)
+					return { getIPCControls: () => controls }
+				}
+				return branch
+			}
+			const branches = [node('Main', ['FOO', 'REL']), node('Foo', []), node('Rel', [], ['OLDREL'])]
+			const branchGraph = { botname, branches, config: { aliases: [], previousBot },
+				getBranch: (n: string) => branches.find(b => b.upperName === n.toUpperCase()) }
+			return { branchGraph, settings: { object: { version: '1', MAIN: { lastCl: 1, conflicts } } } }
+		}
+		const conflict = (cl: number, targetBranchName = 'FOO') => ({ cl, targetBranchName, kind: 'Merge conflict' })
+		const bots = new Map<string, any>([
+			['NEWBOT', movedBot('NEWBOT', ['fte'], [conflict(151), conflict(170), conflict(190, 'REL')], 'OldBot')],
+			['SECRETBOT', movedBot('SECRETBOT', 'none', [conflict(152), conflict(170)], 'OldBot')],
+			['KEPTBOT', movedBot('KEPTBOT', ['fte'], [conflict(153)])],
+			['TWINA', movedBot('TWINA', ['fte'], [conflict(180)], 'OldBot')],
+			['TWINB', movedBot('TWINB', ['fte'], [conflict(180)], 'OldBot')],
+			// shares a cl with a moved conflict but declares no move: never a match
+			['STRANGER', movedBot('STRANGER', ['fte'], [conflict(155)])],
+			// old bots still loaded: OLDA kept Main but gave its edge to FOO away (and kept a
+			// leftover copy of the conflict), OLDB gave Main away, HIDDENOLD the caller cannot see
+			['OLDA', movedBot('OLDA', ['fte'], [conflict(161)])],
+			['NEWA', movedBot('NEWA', ['fte'], [conflict(161)], 'OLDA')],
+			['OLDB', movedBot('OLDB', ['fte'], [])],
+			['NEWB', movedBot('NEWB', ['fte'], [conflict(162)], 'OLDB')],
+			['HIDDENOLD', movedBot('HIDDENOLD', 'none', [conflict(163)])],
+			['NEWH', movedBot('NEWH', ['fte'], [conflict(163)], 'HIDDENOLD')],
+			['HIDDENKEEPS', movedBot('HIDDENKEEPS', 'none', [conflict(164)])],
+		])
+		bots.get('OLDA').branchGraph.branches[0].flowsTo = ['REL']
+		bots.get('OLDB').branchGraph.branches.splice(0, 1)
+		bots.get('STRANGER').settings.object.MAIN.conflicts.push(conflict(164))
+		const movedIpc = new IPC({
+			getBranchGraph: (name: string) => bots.get(name.toUpperCase())?.branchGraph || null,
+			graphBots: bots,
+			VERSION_STRING: 'test'
+		} as any)
+		const ack = (bot: string, cl: number, target = 'Foo') => movedIpc.handle({name: 'doNodeOp',
+			args: [bot, 'Main', 'acknowledge', {...queryFor('fte'), cl: String(cl), target}]})
+
+		acknowledgedNodes.length = 0
+		const moved = await ack('OLDBOT', 151)
+		assert(moved.statusCode !== 404 && acknowledgedNodes.includes('NEWBOT:Main'),
+			`the old bot is gone, so the button reaches the conflict in NEWBOT (got ${moved.statusCode} ${moved.message})`)
+
+		acknowledgedNodes.length = 0
+		const hidden = await ack('OLDBOT', 152)
+		assert(hidden.statusCode === 404 && hidden.message === 'Could not find bot OLDBOT' && acknowledgedNodes.length === 0,
+			'a conflict now in a bot the caller cannot see answers as an unknown bot')
+
+		acknowledgedNodes.length = 0
+		await ack('OLDBOT', 170)
+		assert(acknowledgedNodes.join() === 'NEWBOT:Main', 'a match the caller cannot see does not count against the one it can')
+
+		acknowledgedNodes.length = 0
+		const twins = await ack('OLDBOT', 180)
+		assert(twins.statusCode === 404 && acknowledgedNodes.length === 0, 'two visible matches: no guess')
+
+		acknowledgedNodes.length = 0
+		const stranger = await ack('OLDBOT', 155)
+		assert(stranger.statusCode === 404 && acknowledgedNodes.length === 0,
+			'a conflict that only shares the cl, in a bot that took nothing from the old one, is not this one')
+
+		acknowledgedNodes.length = 0
+		await ack('KEPTBOT', 151)
+		assert(acknowledgedNodes.join() === 'KEPTBOT:Main', 'a node that has the named edge is never sent elsewhere')
+
+		acknowledgedNodes.length = 0
+		await ack('OLDA', 161)
+		assert(acknowledgedNodes.join() === 'NEWA:Main',
+			'an old bot still loaded whose node lost the edge sends it on, its own leftover copy aside')
+
+		acknowledgedNodes.length = 0
+		await movedIpc.handle({name: 'doNodeOp', args: ['OLDB', 'Main', 'acknowledge', {...queryFor('fte'), cl: '162'}]})
+		assert(acknowledgedNodes.join() === 'NEWB:Main', 'so does one that lost the node')
+
+		acknowledgedNodes.length = 0
+		await ack('HIDDENOLD', 163)
+		assert(acknowledgedNodes.join() === 'NEWH:Main',
+			'a loaded bot the caller cannot see is treated like one that is not there, so it cannot be probed')
+
+		acknowledgedNodes.length = 0
+		const keeps = await movedIpc.handle({name: 'doNodeOp', args: ['HIDDENKEEPS', 'Main', 'acknowledge', {...queryFor('fte'), cl: '164'}]})
+		assert(keeps.statusCode === 404 && acknowledgedNodes.length === 0,
+			'a hidden bot\'s button never lands on a visible bot that merely has a conflict at the same cl')
+
+		acknowledgedNodes.length = 0
+		const resolved = await ack('OLDBOT', 999)
+		assert(resolved.statusCode === 404 && acknowledgedNodes.length === 0, 'a conflict that is nowhere is not found')
+
+		calls.length = 0
+		await movedIpc.handle({name: 'doEdgeOp', args: ['OLDBOT', 'Main', 'OldRel', 'set_last_cl',
+			{...queryFor('fte'), cl: '190', isSkip: 'true', reason: 'skip'}]})
+		assert(calls.join() === 'NEWBOT:Main edge REL,NEWBOT:Main set_last_cl 190',
+			`a skip reaches the moved edge under its new name, got ${calls.join()}`)
+
+		calls.length = 0
+		const notSkip = await movedIpc.handle({name: 'doEdgeOp', args: ['OLDBOT', 'Main', 'Foo', 'set_last_cl',
+			{...queryFor('fte'), cl: '151', reason: 'move'}]})
+		assert(notSkip.statusCode === 404 && calls.length === 0, 'a plain set_last_cl is not a conflict operation: never redirected')
+
+		calls.length = 0
+		await movedIpc.handle({name: 'doEdgeOp', args: ['KEPTBOT', 'Main', 'Foo', 'set_last_cl',
+			{...queryFor('fte'), cl: '151', isSkip: 'true', reason: 'skip'}]})
+		assert(calls.join() === 'KEPTBOT:Main edge FOO,KEPTBOT:Main set_last_cl 151',
+			'a skip on an edge that exists stays there, even if another bot has a conflict at that cl')
+	}
 	if (fails === 0) {
 		logger.info(`IPC visibility tests passed (${assertions} assertions)`)
 	}

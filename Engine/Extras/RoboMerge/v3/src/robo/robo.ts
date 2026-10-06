@@ -12,6 +12,7 @@ import { Mailer } from '../common/mailer';
 import { initializePerforce, PerforceContext } from '../common/perforce';
 import { BuildVersion, VersionReader } from '../common/version';
 import { CertFiles } from '../common/webserver';
+import { migrateBetweenBots, MigrationBot } from './bot-migration';
 import { addBranchGraph, Graph, GraphAPI } from './graph';
 import { AutoBranchUpdater } from './autobranchupdater';
 import { Branch } from './branch-interfaces';
@@ -537,12 +538,26 @@ async function init(logger: ContextualLogger) {
 	_initMailer(logger)
 	await _initGraphBots(logger)
 
+	// Cross-bot state moves, declared by previousBot. Has to run after every bot's
+	// settings are loaded and before initBots creates any NodeBot (so no live Context is
+	// holding a record we are about to change). Startup only - see bot-migration.ts.
+	await _runBotMigrations(logger)
+
 	const graph = new Graph
 	robo.graph = new GraphAPI(graph)
 	for (const graphBot of robo.graphBots.values()) {
 		graphBot.initBots(robo.graph, args.previewOnly)
 		addBranchGraph(graph, graphBot.branchGraph)
 	}
+}
+
+async function _runBotMigrations(logger: ContextualLogger) {
+	// branchmap reloads dry-run the same moves against every bot's live state
+	GraphBot.allBots = () => [...robo.graphBots.values()]
+
+	// migrateBetweenBots handles its own failures, pausing what it could not move
+	const bots: MigrationBot[] = [...robo.graphBots.values()].map(graphBot => graphBot.asMigrationBot())
+	await migrateBetweenBots(bots, logger)
 }
 
 function startBots(logger: ContextualLogger) {

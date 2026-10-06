@@ -350,8 +350,8 @@ export class Conflicts {
 			}
 			else {
 				// If our bot CL is below the conflict CL, we can assume we haven't resolved this conflict
-				const edgeBot = edges.get(conflict.targetBranchName)		
-				if (edgeBot && edgeBot.lastCl < conflict.cl) {
+				const edgeBot = edges.get(conflict.targetBranchName)
+				if ((edgeBot && edgeBot.lastCl < conflict.cl) || (!edgeBot && conflict.heldForMove)) {
 					remainingConflicts.push(conflict)
 					continue
 				}

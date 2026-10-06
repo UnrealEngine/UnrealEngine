@@ -6,9 +6,11 @@ import { Mailer } from '../common/mailer';
 import { PerforceContext } from '../common/perforce';
 import { AutoBranchUpdater } from './autobranchupdater';
 import { bindBadgeHandler } from './badges';
+import { claimsOn, edgeRecordHasState, loadUnloadedBots, MigrationBot, pendingBotMigrations,
+	unloadedSourcesOf } from './bot-migration';
 import { bindJiraReporter } from './jira';
 import { Bot } from './bot-interfaces';
-import { Blockage, Branch, BranchArg, NodeOpUrlGenerator, resolveBranchArg } from './branch-interfaces';
+import { Blockage, Branch, BranchArg, formerNames, NodeOpUrlGenerator, resolveBranchArg, visibleToAllViewersOf } from './branch-interfaces';
 import { BotConfig, BranchDefs, BranchGraphDefinition } from './branchdefs';
 import { BranchGraph } from './branchgraph';
 import { PersistentConflict } from './conflict-interfaces';
@@ -19,7 +21,7 @@ import { PersistedSlackMessages } from './persistedmessages';
 import { roboAnalytics } from './roboanalytics';
 import { RoboArgs } from './roboargs';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
-import { Settings } from './settings';
+import { applyNodeRenames, Settings } from './settings';
 import { SlackFile, SlackMessage, SlackMessageStyles } from './slack';
 import { Status } from './status';
 import { GraphBotState } from "./status-types"
@@ -37,6 +39,10 @@ export class GraphBot implements BotEventHandler {
 	filename!: string
 	reloadAsyncListeners = new Set<ReloadListeners>()
 	autoUpdater: AutoBranchUpdater | null = null
+
+	// Every bot this process serves, so a reload can check cross-bot moves against the
+	// other bots' in-memory state. Set by robo.ts.
+	static allBots: () => GraphBot[] = () => []
 
 	private botLogger!: ContextualLogger;
 	private slackMessages?: SlackMessages
@@ -91,26 +97,211 @@ export class GraphBot implements BotEventHandler {
 			graphBot.branchGraph.config = result.config
 			graphBot.branchGraph._initFromBranchDefInternal(null)
 			error = String(exc);
+			graphBot.branchmapLoadFailed = true
 		}
 
 		// start empty bot on error - can be fixed up by branch definition check-in
 		if (error) {
-			const msg = `Problem starting up bot ${botname.toUpperCase}: ${error}`
+			const msg = `Problem starting up bot ${botname.toUpperCase()}: ${error}`
 			graphBot.botLogger.error(msg);
 			await postToRobomergeAlerts(`@here ${msg}`)
 		}
 
 		// Former-name -> current-name migrations, applied inside CreateAsync before its
 		// initial persist so there is no race with the startup blanket re-save.
-		const renames = graphBot.branchGraph.branches
-			.filter(branch => branch.config.previousNames && branch.config.previousNames.length > 0)
-			.map(branch => ({ newName: branch.upperName, previousNames: branch.config.previousNames! }))
+		graphBot._settings = await Settings.CreateAsync(botname, graphBot.botLogger, graphBot.p4,
+			GraphBot.renamesIn(graphBot.branchGraph))
 
-		graphBot._settings = await Settings.CreateAsync(botname, graphBot.botLogger, graphBot.p4, renames)
+		// Renames have now been applied. Cross-bot moves are applied later, by robo.ts,
+		// once every bot's settings are loaded.
 
 		graphBot.externalUrl = externalUrl
 
 		return graphBot
+	}
+
+	/** The previousNames renames a branch graph declares, as applied at startup. */
+	private static renamesIn(branchGraph: BranchGraph) {
+		return branchGraph.branches
+			.filter(branch => branch.config.previousNames && branch.config.previousNames.length > 0)
+			.map(branch => ({ newName: branch.upperName, previousNames: branch.config.previousNames! }))
+	}
+
+	/** Set when this bot's branchmap failed to build at startup and it runs empty, so its
+	 *  graph says nothing about what it declares. */
+	branchmapLoadFailed = false
+
+	/** This bot as the migration code sees it, optionally with a different branch graph. */
+	asMigrationBot(branchGraph: BranchGraph = this.branchGraph): MigrationBot {
+		return { settings: this.settings, branchGraph }
+	}
+
+	/**
+	 * Why a newly fetched branchmap cannot be loaded live, one line each. `refuse`: renames and
+	 * cross-bot moves it needs, which only run at startup (a dry run of the startup move on
+	 * copies), and nodes or edges with state it drops that another bot's branchmap claims from
+	 * this one. `retry`: what could not be checked (Perforce or MongoDB reads failed), so the
+	 * check is worth running again. `readOtherBranchmaps` returns the other branchmaps at the
+	 * reload's CL by file name, and throws if it cannot.
+	 */
+	async pendingMigrationsIn(config: BotConfig, def: BranchGraphDefinition,
+		readOtherBranchmaps: () => Promise<Map<string, string>>) {
+
+		const result = { refuse: [] as string[], retry: [] as string[] }
+
+		const newGraph = new BranchGraph(this.branchGraph.botname)
+		newGraph.config = config
+		try {
+			newGraph._initFromBranchDefInternal(def)
+		}
+		catch (err) {
+			// the reload itself reports a branchmap that cannot be built
+			return result
+		}
+
+		// Renames already in force were applied at startup; only new ones need a copy.
+		const renames = GraphBot.renamesIn(newGraph)
+		if (JSON.stringify(renames) !== JSON.stringify(GraphBot.renamesIn(this.branchGraph))) {
+			const copy = JSON.parse(JSON.stringify(this.settings.object))
+			const before = result.refuse.length
+			const renamed = applyNodeRenames(copy, renames, (msg: string) => result.refuse.push(msg))
+			if (renamed.mutated && result.refuse.length === before) {
+				result.refuse.push('previousNames: persisted conflicts still name a former node name')
+			}
+		}
+
+		// cross-bot moves are database only; without Mongo the startup skips them too
+		if (RoboArgs.useMongo) {
+			const others = GraphBot.allBots().filter(bot => bot !== this && bot.settings).map(bot => bot.asMigrationBot())
+			const mine = this.asMigrationBot(newGraph)
+			const unloaded = await loadUnloadedBots(unloadedSourcesOf([mine], others), this.botLogger)
+			for (const [name, records] of unloaded) {
+				if (!records) {
+					result.retry.push(`the persisted state of bot ${name} could not be read`)
+				}
+			}
+			result.refuse.push(...pendingBotMigrations(mine, others, unloaded))
+
+			// Once dropped, a node or edge's conflicts are closed on the next tick, before the
+			// restart that would move them.
+			const dropped = this.droppedWithState(newGraph)
+			if (dropped.length > 0) {
+				await this.claimedElsewhere(dropped, readOtherBranchmaps, result)
+			}
+		}
+
+		return result
+	}
+	/** Nodes and edges with persisted state that `newGraph` no longer declares. Normally only
+	 *  what the current branchmap declares; every record if it failed to load at startup (its
+	 *  graph is empty then). Names are this bot's. */
+	private droppedWithState(newGraph: BranchGraph) {
+		const dropped: { what: string, node: string[], target?: string[] }[] = []
+		const namesOf = (name: string) => {
+			const branch = this.branchGraph.getBranch(name)
+			return branch ? formerNames(branch) : [name.toUpperCase()]
+		}
+		const declares = (node: string, target?: string) => {
+			const branch = this.branchGraph.getBranch(node)
+			if (this.branchmapLoadFailed) {
+				return true
+			}
+			return !!branch && (!target || branch.flowsTo.some(flow => this.branchGraph.getBranch(flow)?.upperName === target))
+		}
+		for (const [node, record] of Object.entries(this.settings.object)) {
+			if (!record || typeof record !== 'object' || !declares(node)) {
+				continue
+			}
+			const conflicts: any[] = Array.isArray(record.conflicts) ? record.conflicts : []
+			const edgeHasState = (target: string) => edgeRecordHasState(record.edges?.[target])
+				|| conflicts.some(conflict => String(conflict.targetBranchName || '').toUpperCase() === target)
+			const targets = [...new Set([...Object.keys(record.edges || {}),
+				...conflicts.filter(conflict => conflict.targetBranchName).map(conflict => String(conflict.targetBranchName).toUpperCase())])]
+			const newBranch = newGraph.getBranch(node)
+			if (!newBranch) {
+				if (record.lastCl !== undefined || conflicts.length > 0 || targets.some(edgeHasState)) {
+					dropped.push({ what: `Node ${node}`, node: namesOf(node) })
+				}
+				continue
+			}
+			for (const target of targets) {
+				if (!edgeHasState(target) || !declares(node, target)) {
+					continue
+				}
+				const newTarget = newGraph.getBranch(target)
+				if (!newTarget || !newBranch.flowsTo.some(name => newGraph.getBranch(name) === newTarget)) {
+					dropped.push({ what: `Edge ${node} -> ${target}`, node: namesOf(node), target: namesOf(target) })
+				}
+			}
+		}
+		return dropped
+	}
+
+	/** Which of `dropped` another bot's branchmap claims from this bot. */
+	private async claimedElsewhere(dropped: { what: string, node: string[], target?: string[] }[],
+		readOtherBranchmaps: () => Promise<Map<string, string>>, result: { refuse: string[], retry: string[] }) {
+
+		const droppedList = dropped.map(item => item.what).join(', ')
+		let branchmaps: Map<string, string>
+		try {
+			branchmaps = await readOtherBranchmaps()
+		}
+		catch (err) {
+			this.botLogger.printException(err, 'Could not read the other branchmaps to check for claims on this bot')
+			result.retry.push(`the other bots' branchmaps could not be read to check whether one claims what this change drops (${droppedList})`)
+			return
+		}
+
+		const ownNames = new Set([this.branchGraph.botname, ...this.branchGraph.config.aliases].map(name => name.toUpperCase()))
+		for (const [file, text] of branchmaps) {
+			// cheap test first: most branchmaps declare no moves
+			if (!text.includes('previousBot')) {
+				continue
+			}
+			const botname = file.substring(0, file.length - '.branchmap.json'.length).toUpperCase()
+			const otherGraph = await GraphBot.buildForClaims(botname, text, this.botLogger)
+			if (!otherGraph) {
+				// its name is not given: this bot's audience may not be allowed to see it
+				result.refuse.push(`another bot's branchmap declares previousBot but could not be built, so it may claim ` +
+					`what this change drops (${droppedList}); it has to be fixed first`)
+				continue
+			}
+			const loaded = GraphBot.allBots().find(bot => bot.branchGraph.botname.toUpperCase() === botname && bot.settings)
+			let records: { [key: string]: any }
+			try {
+				records = loaded ? loaded.settings.object : (await Settings.LoadRecordsOnly(botname, this.botLogger)).object
+			}
+			catch (err) {
+				this.botLogger.printException(err, 'Could not read the persisted state of a bot that declares previousBot')
+				result.retry.push(`the persisted state of a bot that may claim what this change drops could not be read (${droppedList})`)
+				continue
+			}
+			const claims = claimsOn(otherGraph, ownNames, records)
+			const claimed = dropped.filter(item => item.target ? claims.claimsEdge(item.node, item.target) : claims.claimsNode(item.node))
+			// Only name the other bot to an audience that can see it.
+			const name = visibleToAllViewersOf(this.branchGraph.config, otherGraph.config) ? `bot ${botname}` : 'another bot'
+			for (const item of claimed) {
+				result.refuse.push(`${item.what}: ${name} claims its persisted state from this bot, so it can only be ` +
+					`dropped by the restart that moves it` + (loaded ? '' : `, with that bot in BOTNAME (it is not running here)`))
+			}
+		}
+	}
+	/** Another bot's branch graph from its branchmap text, only to see what it claims. Null if
+	 *  it does not build. Missing streams and the like are let through (preview validation). */
+	private static async buildForClaims(botname: string, text: string, logger: ContextualLogger) {
+		try {
+			const result = await BranchDefs.parseAndValidate(logger, text, true)
+			if (!result.branchGraphDef) {
+				return null
+			}
+			const graph = new BranchGraph(botname)
+			graph.config = result.config
+			graph._initFromBranchDefInternal(result.branchGraphDef)
+			return graph
+		}
+		catch {
+			return null
+		}
 	}
 
 	findNode(branchname: BranchArg): NodeBot | undefined {
@@ -498,6 +689,7 @@ export class GraphBot implements BotEventHandler {
 
 		this.branchGraph.config = config
 		this.branchGraph._initFromBranchDefInternal(branchGraphs)
+		this.branchmapLoadFailed = false
 
 		// inform listeners of reload (allows main.js to init workspaces)
 		for (const listener of this.reloadAsyncListeners) {

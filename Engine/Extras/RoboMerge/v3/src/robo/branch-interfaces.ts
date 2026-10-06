@@ -22,6 +22,34 @@ export function branchesMatch(branchArg1: BranchArg | null | undefined, branchAr
 		branchArg1 === branchArg2 : resolveBranchArg(branchArg1, true) === resolveBranchArg(branchArg2, true)
 }
 
+/** Can everyone who sees a bot with visibility `viewer` also see one with `target`? Decides
+ *  whether text shown to one bot's audience may name the other bot or its nodes. */
+export function visibleToAllViewersOf(viewer: BotConfig, target: BotConfig) {
+	if (target.visibility === 'all') {
+		return true
+	}
+	if (!Array.isArray(viewer.visibility) || !Array.isArray(target.visibility)) {
+		return false
+	}
+	const targetTags = new Set(target.visibility)
+	return viewer.visibility.length > 0 && viewer.visibility.every(tag => targetTags.has(tag))
+}
+
+/** Every name a node may have gone by, upper case: name, aliases, previousNames. Used to
+ *  find its state or references under an old bot or an old name. */
+export function formerNames(branch: Branch) {
+	const names = [branch.upperName, ...(branch.aliases || []), ...(branch.config.previousNames || [])]
+	return [...new Set(names.map(name => name.toUpperCase()))]
+}
+
+/** Which bot an edge's persisted state is claimed from, if any: the edge's own previousBot,
+ *  else its source node's (a node's previousBot covers every edge touching it), else its
+ *  target node's. Upper case. */
+export function previousBotForEdge(source: Branch, target: Branch) {
+	const edgeProps = source.edgeProperties.get(target.upperName)
+	return (edgeProps?.previousBot || source.config.previousBot || target.config.previousBot || '').toUpperCase()
+}
+
 // Interface for returning from non-trivial node operations
 export interface OperationResult {
 	success: boolean

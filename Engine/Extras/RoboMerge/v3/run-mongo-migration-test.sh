@@ -1,5 +1,6 @@
 #!/bin/bash
-# Integration test for the node-rename persistence migration against a real Mongo.
+# Integration test for the persistence migrations against a real Mongo: node renames
+# (previousNames) and cross-bot state moves (previousBot).
 # Spins up a throwaway Mongo container, builds, runs mongo-migration-tests.js against
 # it, and tears the container down. Standalone-runnable; also invoked by run-tests.sh.
 #

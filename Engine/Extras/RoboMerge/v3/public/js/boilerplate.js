@@ -463,8 +463,18 @@ function getBranchList(callback) {
 
 function getBranch(botname, branchname, callback) {
 	clearErrorText();
+	// pass on the page's conflict, so a link made before the conflict moved to another bot
+	// still finds it
+	const pageParams = new URLSearchParams(window.location.search);
+	const conflict = new URLSearchParams();
+	for (const name of ['cl', 'target', 'edge']) {
+		if (pageParams.get(name)) {
+			conflict.set(name, pageParams.get(name));
+		}
+	}
 	$.ajax({
-		url: `/api/bot/${botname}/branch/${branchname}`,
+		url: `/api/bot/${encodeURIComponent(botname)}/branch/${encodeURIComponent(branchname)}` +
+			(conflict.toString() ? `?${conflict.toString()}` : ''),
 		type: 'get',
 		dataType: 'json',
 		success: callback,

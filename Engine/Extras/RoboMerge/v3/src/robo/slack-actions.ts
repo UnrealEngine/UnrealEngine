@@ -440,7 +440,7 @@ async function _openApproveFlow(triggerId: string, params: any, dispatchContext:
 		let info: any = { membership: 'nonmember', description: '' }
 		try {
 			const whoEmail = await _resolveSlackUserEmail(userId, who, dispatchContext)
-			const query: any = { who, whoEmail, target: params.target }
+			const query: any = { who, whoEmail, target: params.target, cl: String(params.cl) }
 			const result = await dispatchContext.sendMessage('doNodeOp', [params.bot, params.branch, 'approveinfo', query])
 			if (result && result.statusCode === 200) {
 				try { info = JSON.parse(result.message); evaluated = true } catch (e) { /* leave defaults */ }
