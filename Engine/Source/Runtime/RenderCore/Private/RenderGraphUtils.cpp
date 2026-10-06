@@ -39,6 +39,10 @@ void ClearUnusedGraphResourcesImpl(
 {
 	const auto& GraphResources = ParametersMetadata->GetLayout().GraphResources;
 
+	const TConstArrayView<FShaderParameterBindings::FResourceParameter> ResourceParameters = ShaderBindings.GetResourceParameters();
+	const TConstArrayView<FShaderParameterBindings::FBindlessResourceParameter> BindlessResourceParameters = ShaderBindings.GetBindlessResourceParameters();
+	const TConstArrayView<FShaderParameterBindings::FParameterStructReference> GraphUniformBuffers = ShaderBindings.GetGraphUniformBuffers();
+
 	int32 ShaderResourceIndex = 0;
 	int32 BindlessResourceIndex = 0;
 	int32 GraphUniformBufferId = 0;
@@ -57,7 +61,6 @@ void ClearUnusedGraphResourcesImpl(
 			Type == UBMT_RDG_BUFFER_UAV ||
 			Type == UBMT_RESOURCE_COLLECTION)
 		{
-			const TMemoryImageArray<FShaderParameterBindings::FResourceParameter>& ResourceParameters = ShaderBindings.ResourceParameters;
 			const int32 ShaderResourceCount = ResourceParameters.Num();
 			for (; ShaderResourceIndex < ShaderResourceCount && ResourceParameters[ShaderResourceIndex].ByteOffset < ByteOffset; ++ShaderResourceIndex)
 			{
@@ -68,7 +71,6 @@ void ClearUnusedGraphResourcesImpl(
 				continue;
 			}
 
-			const TMemoryImageArray<FShaderParameterBindings::FBindlessResourceParameter>& BindlessResourceParameters = ShaderBindings.BindlessResourceParameters;
 			const int32 BindlessResourceCount = BindlessResourceParameters.Num();
 			for (; BindlessResourceIndex < BindlessResourceCount && BindlessResourceParameters[BindlessResourceIndex].ByteOffset < ByteOffset; BindlessResourceIndex++)
 			{
@@ -81,7 +83,7 @@ void ClearUnusedGraphResourcesImpl(
 		}
 		else if (Type == UBMT_RDG_UNIFORM_BUFFER)
 		{
-			if (GraphUniformBufferId < ShaderBindings.GraphUniformBuffers.Num() && ByteOffset == ShaderBindings.GraphUniformBuffers[GraphUniformBufferId].ByteOffset)
+			if (GraphUniformBufferId < GraphUniformBuffers.Num() && ByteOffset == GraphUniformBuffers[GraphUniformBufferId].ByteOffset)
 			{
 				GraphUniformBufferId++;
 				continue;
@@ -122,6 +124,16 @@ void ClearUnusedGraphResourcesImpl(
 	BindlessResourceIds.SetNumZeroed(ShaderBindingsList.Num());
 	GraphUniformBufferIds.SetNumZeroed(ShaderBindingsList.Num());
 
+	TArray<TConstArrayView<FShaderParameterBindings::FResourceParameter>, TInlineAllocator<SF_NumFrequencies>> ResourceParametersPerShader;
+	TArray<TConstArrayView<FShaderParameterBindings::FBindlessResourceParameter>, TInlineAllocator<SF_NumFrequencies>> BindlessResourceParametersPerShader;
+	TArray<TConstArrayView<FShaderParameterBindings::FParameterStructReference>, TInlineAllocator<SF_NumFrequencies>> GraphUniformBuffersPerShader;
+	for (const FShaderParameterBindings* ShaderBindings : ShaderBindingsList)
+	{
+		ResourceParametersPerShader.Add(ShaderBindings->GetResourceParameters());
+		BindlessResourceParametersPerShader.Add(ShaderBindings->GetBindlessResourceParameters());
+		GraphUniformBuffersPerShader.Add(ShaderBindings->GetGraphUniformBuffers());
+	}
+
 	auto Base = reinterpret_cast<uint8*>(InoutParameters);
 
 	for (int32 GraphResourceIndex = 0, GraphResourceCount = GraphResources.Num(); GraphResourceIndex < GraphResourceCount; GraphResourceIndex++)
@@ -141,7 +153,7 @@ void ClearUnusedGraphResourcesImpl(
 			for (int32 Index = 0; Index < ShaderBindingsList.Num(); ++Index)
 			{
 				{
-					const auto& ResourceParameters = ShaderBindingsList[Index]->ResourceParameters;
+					const TConstArrayView<FShaderParameterBindings::FResourceParameter>& ResourceParameters = ResourceParametersPerShader[Index];
 					int32& ShaderResourceId = ShaderResourceIds[Index];
 					for (; ShaderResourceId < ResourceParameters.Num() && ResourceParameters[ShaderResourceId].ByteOffset < ByteOffset; ++ShaderResourceId)
 					{
@@ -151,7 +163,7 @@ void ClearUnusedGraphResourcesImpl(
 
 				if (!bResourceIsUsed)
 				{
-					const auto& BindlessResourceParameters = ShaderBindingsList[Index]->BindlessResourceParameters;
+					const TConstArrayView<FShaderParameterBindings::FBindlessResourceParameter>& BindlessResourceParameters = BindlessResourceParametersPerShader[Index];
 					int32& BindlessResourceId = BindlessResourceIds[Index];
 					for (; BindlessResourceId < BindlessResourceParameters.Num() && BindlessResourceParameters[BindlessResourceId].ByteOffset < ByteOffset; ++BindlessResourceId)
 					{
@@ -164,7 +176,7 @@ void ClearUnusedGraphResourcesImpl(
 		{
 			for (int32 Index = 0; Index < ShaderBindingsList.Num(); ++Index)
 			{
-				const auto& GraphUniformBuffers = ShaderBindingsList[Index]->GraphUniformBuffers;
+				const TConstArrayView<FShaderParameterBindings::FParameterStructReference>& GraphUniformBuffers = GraphUniformBuffersPerShader[Index];
 				int32& GraphUniformBufferId = GraphUniformBufferIds[Index];
 				for (; GraphUniformBufferId < GraphUniformBuffers.Num() && GraphUniformBuffers[GraphUniformBufferId].ByteOffset < ByteOffset; ++GraphUniformBufferId)
 				{

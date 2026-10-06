@@ -143,7 +143,7 @@ inline void ValidateShaderParameters(const TShaderRef<TShaderClass>& Shader, con
 }
 
 template<typename TParameterType>
-inline void CollectUAVsToUnset(FRHIBatchedShaderUnbinds& BatchedUnbinds, const TMemoryImageArray<TParameterType>& InParameters)
+inline void CollectUAVsToUnset(FRHIBatchedShaderUnbinds& BatchedUnbinds, TConstArrayView<TParameterType> InParameters)
 {
 	for (const TParameterType& Parameter : InParameters)
 	{
@@ -157,7 +157,7 @@ inline void CollectUAVsToUnset(FRHIBatchedShaderUnbinds& BatchedUnbinds, const T
 }
 
 template<typename TParameterType>
-inline void CollectSRVsToUnset(FRHIBatchedShaderUnbinds& BatchedUnbinds, const TMemoryImageArray<TParameterType>& InParameters)
+inline void CollectSRVsToUnset(FRHIBatchedShaderUnbinds& BatchedUnbinds, TConstArrayView<TParameterType> InParameters)
 {
 	for (const TParameterType& Parameter : InParameters)
 	{
@@ -173,12 +173,12 @@ inline void CollectSRVsToUnset(FRHIBatchedShaderUnbinds& BatchedUnbinds, const T
 
 inline void UnsetShaderUAVs(FRHIBatchedShaderUnbinds& BatchedUnbinds, const FShaderParameterBindings& Bindings)
 {
-	CollectUAVsToUnset(BatchedUnbinds, Bindings.ResourceParameters);
+	CollectUAVsToUnset(BatchedUnbinds, Bindings.GetResourceParameters());
 }
 
 inline void UnsetShaderSRVs(FRHIBatchedShaderUnbinds& BatchedUnbinds, const FShaderParameterBindings& Bindings)
 {
-	CollectSRVsToUnset(BatchedUnbinds, Bindings.ResourceParameters);
+	CollectSRVsToUnset(BatchedUnbinds, Bindings.GetResourceParameters());
 }
 
 template<typename TShaderClass>
@@ -398,7 +398,7 @@ void SetShaderParameters(FRayTracingShaderBindingsWriter& RTBindingsWriter, cons
 
 	ValidateShaderParameters(Shader, ParametersMetadata, &Parameters);
 
-	checkf(Shader->Bindings.Parameters.Num() == 0, TEXT("Ray tracing shader should use SHADER_USE_ROOT_PARAMETER_STRUCT() to passdown the cbuffer layout to the shader compiler."));
+	checkf(Shader->Bindings.GetNumParameters() == 0, TEXT("Ray tracing shader should use SHADER_USE_ROOT_PARAMETER_STRUCT() to passdown the cbuffer layout to the shader compiler."));
 
 	SetShaderParameters(RTBindingsWriter, Shader->Bindings, ParametersMetadata, &Parameters);
 }

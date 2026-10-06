@@ -278,7 +278,7 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings
 
 			FBinding Binding;
 			Binding.ShaderIndexInPipeline = FindRayTracingHitGroupIndex(View.LumenRayTracingData.PipelineState, HitGroupShader, true);
-			Binding.NumUniformBuffers = Shader->ParameterMapInfo.UniformBuffers.Num();
+			Binding.NumUniformBuffers = Shader->ParameterMapInfo.GetNumUniformBuffers();
 			Binding.UniformBufferArray = (FRHIUniformBuffer**)View.LumenRayTracingData.MaterialBindingsMemory.Alloc(sizeof(FRHIUniformBuffer*) * Binding.NumUniformBuffers, alignof(FRHIUniformBuffer*));
 
 			const auto& LumenHardwareRayTracingUniformBufferParameter = Shader->GetUniformBufferParameter<FLumenHardwareRayTracingUniformBufferParameters>();

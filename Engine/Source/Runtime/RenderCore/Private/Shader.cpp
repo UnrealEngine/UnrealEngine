@@ -51,11 +51,15 @@ IMPLEMENT_TYPE_LAYOUT(FShaderParameterBindings);
 IMPLEMENT_TYPE_LAYOUT(FShaderMapContent);
 IMPLEMENT_TYPE_LAYOUT(FShaderTypeDependency);
 IMPLEMENT_TYPE_LAYOUT(FShaderPipeline);
-IMPLEMENT_TYPE_LAYOUT(FShaderUniformBufferParameterInfo);
-IMPLEMENT_TYPE_LAYOUT(FShaderResourceParameterInfo);
 IMPLEMENT_TYPE_LAYOUT(FShaderLooseParameterInfo);
 IMPLEMENT_TYPE_LAYOUT(FShaderLooseParameterBufferInfo);
 IMPLEMENT_TYPE_LAYOUT(FShaderParameterMapInfo);
+
+#if !WITH_EDITORONLY_DATA
+// Cooked shader maps hold one FShader per compiled shader, so its frozen size is a per-shader memory cost. The binding
+// and parameter map tables are packed into one array each to keep it down; this catches layout regressions.
+static_assert(sizeof(FShader) == 136, "FShader client layout size changed.");
+#endif
 
 void Freeze::IntrinsicToString(const TIndexedPtr<FShaderType>& Object, const FTypeLayoutDesc& TypeDesc, const FPlatformTypeLayoutParameters& LayoutParams, FMemoryToStringContext& OutContext)
 {
@@ -813,11 +817,22 @@ void FShader::Finalize(FShaderMapResourceCode* Code)
 }
 
 template<class TType>
-static void CityHashArray(uint64& Hash, const TMemoryImageArray<TType>& Array)
+static void CityHashArray(uint64& Hash, TConstArrayView<TType> Array)
 {
 	const int32 ArrayNum = Array.Num();
 	CityHash64WithSeed((const char*)&ArrayNum, sizeof(ArrayNum), Hash);
 	CityHash64WithSeed((const char*)Array.GetData(), Array.Num() * sizeof(TType), Hash);
+}
+
+void FShaderParameterMapInfo::SetTables(
+	TConstArrayView<FShaderUniformBufferParameterInfo> InUniformBuffers,
+	TConstArrayView<FShaderResourceParameterInfo> InTextureSamplers,
+	TConstArrayView<FShaderResourceParameterInfo> InSRVs)
+{
+	UE::Shader::Private::PackTables(PackedTables, InUniformBuffers, InTextureSamplers, InSRVs);
+	NumUniformBuffers = IntCastChecked<uint16>(InUniformBuffers.Num());
+	NumTextureSamplers = IntCastChecked<uint16>(InTextureSamplers.Num());
+	NumSRVs = IntCastChecked<uint16>(InSRVs.Num());
 }
 
 void FShader::BuildParameterMapInfo(const TMap<FString, FParameterAllocation>& ParameterMap)
@@ -846,22 +861,25 @@ void FShader::BuildParameterMapInfo(const TMap<FString, FParameterAllocation>& P
 		}
 	}
 
-	ParameterMapInfo.UniformBuffers.Empty(UniformCount);
-	ParameterMapInfo.TextureSamplers.Empty(SamplerCount);
-	ParameterMapInfo.SRVs.Empty(SRVCount);
+	TArray<FShaderUniformBufferParameterInfo> UniformBuffers;
+	TArray<FShaderResourceParameterInfo> TextureSamplers;
+	TArray<FShaderResourceParameterInfo> SRVs;
+	UniformBuffers.Reserve(UniformCount);
+	TextureSamplers.Reserve(SamplerCount);
+	SRVs.Reserve(SRVCount);
 
-	auto GetResourceParameterMap = [this](EShaderParameterType ParameterType) -> TMemoryImageArray<FShaderResourceParameterInfo>*
+	auto GetResourceParameterMap = [&TextureSamplers, &SRVs](EShaderParameterType ParameterType) -> TArray<FShaderResourceParameterInfo>*
 	{
 		switch (ParameterType)
 		{
 		case EShaderParameterType::Sampler:
-			return &ParameterMapInfo.TextureSamplers;
+			return &TextureSamplers;
 		case EShaderParameterType::SRV:
-			return &ParameterMapInfo.SRVs;
+			return &SRVs;
 		case EShaderParameterType::BindlessSRV:
-			return &ParameterMapInfo.SRVs;
+			return &SRVs;
 		case EShaderParameterType::BindlessSampler:
-			return &ParameterMapInfo.TextureSamplers;
+			return &TextureSamplers;
 		default:
 			return nullptr;
 		}
@@ -898,9 +916,9 @@ void FShader::BuildParameterMapInfo(const TMap<FString, FParameterAllocation>& P
 		}
 		else if (ParamValue.Type == EShaderParameterType::UniformBuffer)
 		{
-			ParameterMapInfo.UniformBuffers.Emplace(ParamValue.BufferIndex);
+			UniformBuffers.Emplace(ParamValue.BufferIndex);
 		}
-		else if (TMemoryImageArray<FShaderResourceParameterInfo>* ParameterInfoArray = GetResourceParameterMap(ParamValue.Type))
+		else if (TArray<FShaderResourceParameterInfo>* ParameterInfoArray = GetResourceParameterMap(ParamValue.Type))
 		{
 			ParameterInfoArray->Emplace(ParamValue.BaseIndex, ParamValue.BufferIndex, ParamValue.Type);
 		}
@@ -911,9 +929,11 @@ void FShader::BuildParameterMapInfo(const TMap<FString, FParameterAllocation>& P
 		Info.Parameters.Sort();
 	}
 	ParameterMapInfo.LooseParameterBuffers.Sort();
-	ParameterMapInfo.UniformBuffers.Sort();
-	ParameterMapInfo.TextureSamplers.Sort();
-	ParameterMapInfo.SRVs.Sort();
+	UniformBuffers.Sort();
+	TextureSamplers.Sort();
+	SRVs.Sort();
+
+	ParameterMapInfo.SetTables(UniformBuffers, TextureSamplers, SRVs);
 
 	uint64 Hash = 0;
 
@@ -927,11 +947,11 @@ void FShader::BuildParameterMapInfo(const TMap<FString, FParameterAllocation>& P
 		{
 			CityHashValue(Info.BaseIndex);
 			CityHashValue(Info.Size);
-			CityHashArray(Hash, Info.Parameters);
+			CityHashArray(Hash, TConstArrayView<FShaderLooseParameterInfo>(Info.Parameters));
 		}
-		CityHashArray(Hash, ParameterMapInfo.UniformBuffers);
-		CityHashArray(Hash, ParameterMapInfo.TextureSamplers);
-		CityHashArray(Hash, ParameterMapInfo.SRVs);
+		CityHashArray(Hash, ParameterMapInfo.GetUniformBuffers());
+		CityHashArray(Hash, ParameterMapInfo.GetTextureSamplers());
+		CityHashArray(Hash, ParameterMapInfo.GetSRVs());
 	}
 
 	ParameterMapInfo.Hash = Hash;

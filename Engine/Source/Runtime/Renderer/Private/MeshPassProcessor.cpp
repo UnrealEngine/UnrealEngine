@@ -151,8 +151,8 @@ void FReadOnlyMeshDrawSingleShaderBindings::SetShaderBindings(
 	FShaderBindingState& RESTRICT ShaderBindingState)
 {
 	FRHIUniformBuffer* const* RESTRICT UniformBufferBindings = SingleShaderBindings.GetUniformBufferStart();
-	const FShaderUniformBufferParameterInfo* RESTRICT UniformBufferParameters = SingleShaderBindings.ParameterMapInfo.UniformBuffers.GetData();
-	const int32 NumUniformBuffers = SingleShaderBindings.ParameterMapInfo.UniformBuffers.Num();
+	const FShaderUniformBufferParameterInfo* RESTRICT UniformBufferParameters = SingleShaderBindings.ParameterMapInfo.GetUniformBuffers().GetData();
+	const int32 NumUniformBuffers = SingleShaderBindings.ParameterMapInfo.GetNumUniformBuffers();
 
 	for (int32 UniformBufferIndex = 0; UniformBufferIndex < NumUniformBuffers; UniformBufferIndex++)
 	{
@@ -169,8 +169,8 @@ void FReadOnlyMeshDrawSingleShaderBindings::SetShaderBindings(
 	}
 
 	FRHISamplerState* const* RESTRICT SamplerBindings = SingleShaderBindings.GetSamplerStart();
-	const FShaderResourceParameterInfo* RESTRICT TextureSamplerParameters = SingleShaderBindings.ParameterMapInfo.TextureSamplers.GetData();
-	const int32 NumTextureSamplers = SingleShaderBindings.ParameterMapInfo.TextureSamplers.Num();
+	const FShaderResourceParameterInfo* RESTRICT TextureSamplerParameters = SingleShaderBindings.ParameterMapInfo.GetTextureSamplers().GetData();
+	const int32 NumTextureSamplers = SingleShaderBindings.ParameterMapInfo.GetNumTextureSamplers();
 
 	for (int32 SamplerIndex = 0; SamplerIndex < NumTextureSamplers; SamplerIndex++)
 	{
@@ -182,8 +182,8 @@ void FReadOnlyMeshDrawSingleShaderBindings::SetShaderBindings(
 
 	const uint8* RESTRICT SRVType = SingleShaderBindings.GetSRVTypeStart();
 	FRHIResource* const* RESTRICT SRVBindings = SingleShaderBindings.GetSRVStart();
-	const FShaderResourceParameterInfo* RESTRICT SRVParameters = SingleShaderBindings.ParameterMapInfo.SRVs.GetData();
-	const uint32 NumSRVs = SingleShaderBindings.ParameterMapInfo.SRVs.Num();
+	const FShaderResourceParameterInfo* RESTRICT SRVParameters = SingleShaderBindings.ParameterMapInfo.GetSRVs().GetData();
+	const uint32 NumSRVs = SingleShaderBindings.ParameterMapInfo.GetNumSRVs();
 
 	for (uint32 SRVIndex = 0; SRVIndex < NumSRVs; SRVIndex++)
 	{
@@ -212,8 +212,8 @@ void FReadOnlyMeshDrawSingleShaderBindings::SetShaderBindings(
 	const FReadOnlyMeshDrawSingleShaderBindings& RESTRICT SingleShaderBindings)
 {
 	FRHIUniformBuffer* const* RESTRICT UniformBufferBindings = SingleShaderBindings.GetUniformBufferStart();
-	const FShaderUniformBufferParameterInfo* RESTRICT UniformBufferParameters = SingleShaderBindings.ParameterMapInfo.UniformBuffers.GetData();
-	const int32 NumUniformBuffers = SingleShaderBindings.ParameterMapInfo.UniformBuffers.Num();
+	const FShaderUniformBufferParameterInfo* RESTRICT UniformBufferParameters = SingleShaderBindings.ParameterMapInfo.GetUniformBuffers().GetData();
+	const int32 NumUniformBuffers = SingleShaderBindings.ParameterMapInfo.GetNumUniformBuffers();
 
 	for (int32 UniformBufferIndex = 0; UniformBufferIndex < NumUniformBuffers; UniformBufferIndex++)
 	{
@@ -227,8 +227,8 @@ void FReadOnlyMeshDrawSingleShaderBindings::SetShaderBindings(
 	}
 
 	FRHISamplerState* const* RESTRICT SamplerBindings = SingleShaderBindings.GetSamplerStart();
-	const FShaderResourceParameterInfo* RESTRICT TextureSamplerParameters = SingleShaderBindings.ParameterMapInfo.TextureSamplers.GetData();
-	const int32 NumTextureSamplers = SingleShaderBindings.ParameterMapInfo.TextureSamplers.Num();
+	const FShaderResourceParameterInfo* RESTRICT TextureSamplerParameters = SingleShaderBindings.ParameterMapInfo.GetTextureSamplers().GetData();
+	const int32 NumTextureSamplers = SingleShaderBindings.ParameterMapInfo.GetNumTextureSamplers();
 
 	for (int32 SamplerIndex = 0; SamplerIndex < NumTextureSamplers; SamplerIndex++)
 	{
@@ -243,8 +243,8 @@ void FReadOnlyMeshDrawSingleShaderBindings::SetShaderBindings(
 
 	const uint8* RESTRICT SRVType = SingleShaderBindings.GetSRVTypeStart();
 	FRHIResource* const* RESTRICT SRVBindings = SingleShaderBindings.GetSRVStart();
-	const FShaderResourceParameterInfo* RESTRICT SRVParameters = SingleShaderBindings.ParameterMapInfo.SRVs.GetData();
-	const uint32 NumSRVs = SingleShaderBindings.ParameterMapInfo.SRVs.Num();
+	const FShaderResourceParameterInfo* RESTRICT SRVParameters = SingleShaderBindings.ParameterMapInfo.GetSRVs().GetData();
+	const uint32 NumSRVs = SingleShaderBindings.ParameterMapInfo.GetNumSRVs();
 
 	for (uint32 SRVIndex = 0; SRVIndex < NumSRVs; SRVIndex++)
 	{
@@ -290,11 +290,11 @@ FRayTracingLocalShaderBindings* FMeshDrawShaderBindings::SetRayTracingShaderBind
 	FReadOnlyMeshDrawSingleShaderBindings SingleShaderBindings(ShaderLayouts[0], GetData());
 
 	FRHIUniformBuffer* const* RESTRICT UniformBufferBindings = SingleShaderBindings.GetUniformBufferStart();
-	const FShaderUniformBufferParameterInfo* RESTRICT UniformBufferParameters = SingleShaderBindings.ParameterMapInfo.UniformBuffers.GetData();
-	const int32 NumUniformBufferParameters = SingleShaderBindings.ParameterMapInfo.UniformBuffers.Num();
+	const FShaderUniformBufferParameterInfo* RESTRICT UniformBufferParameters = SingleShaderBindings.ParameterMapInfo.GetUniformBuffers().GetData();
+	const int32 NumUniformBufferParameters = SingleShaderBindings.ParameterMapInfo.GetNumUniformBuffers();
 
-	checkf(SingleShaderBindings.ParameterMapInfo.TextureSamplers.Num() == 0, TEXT("Texture sampler parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
-	checkf(SingleShaderBindings.ParameterMapInfo.SRVs.Num() == 0, TEXT("SRV parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
+	checkf(SingleShaderBindings.ParameterMapInfo.GetNumTextureSamplers() == 0, TEXT("Texture sampler parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
+	checkf(SingleShaderBindings.ParameterMapInfo.GetNumSRVs() == 0, TEXT("SRV parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
 
 	// Measure parameter memory requirements
 
@@ -395,11 +395,11 @@ void FMeshDrawShaderBindings::SetRayTracingShaderBindingsForMissShader(
 	const int32 MaxUniformBuffers = UE_ARRAY_COUNT(BindingState.UniformBuffers);
 
 	FRHIUniformBuffer* const* RESTRICT UniformBufferBindings = SingleShaderBindings.GetUniformBufferStart();
-	const FShaderUniformBufferParameterInfo* RESTRICT UniformBufferParameters = SingleShaderBindings.ParameterMapInfo.UniformBuffers.GetData();
-	const int32 NumUniformBufferParameters = SingleShaderBindings.ParameterMapInfo.UniformBuffers.Num();
+	const FShaderUniformBufferParameterInfo* RESTRICT UniformBufferParameters = SingleShaderBindings.ParameterMapInfo.GetUniformBuffers().GetData();
+	const int32 NumUniformBufferParameters = SingleShaderBindings.ParameterMapInfo.GetNumUniformBuffers();
 
-	checkf(SingleShaderBindings.ParameterMapInfo.TextureSamplers.Num() == 0, TEXT("Texture sampler parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
-	checkf(SingleShaderBindings.ParameterMapInfo.SRVs.Num() == 0, TEXT("SRV parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
+	checkf(SingleShaderBindings.ParameterMapInfo.GetNumTextureSamplers() == 0, TEXT("Texture sampler parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
+	checkf(SingleShaderBindings.ParameterMapInfo.GetNumSRVs() == 0, TEXT("SRV parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
 
 	// Measure parameter memory requirements
 
@@ -416,8 +416,8 @@ void FMeshDrawShaderBindings::SetRayTracingShaderBindingsForMissShader(
 		}
 	}
 
-	checkf(SingleShaderBindings.ParameterMapInfo.TextureSamplers.Num() == 0, TEXT("Texture sampler parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
-	checkf(SingleShaderBindings.ParameterMapInfo.SRVs.Num() == 0, TEXT("SRV parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
+	checkf(SingleShaderBindings.ParameterMapInfo.GetNumTextureSamplers() == 0, TEXT("Texture sampler parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
+	checkf(SingleShaderBindings.ParameterMapInfo.GetNumSRVs() == 0, TEXT("SRV parameters are not supported for ray tracing. UniformBuffers must be used for all resource binding."));
 	checkf(SingleShaderBindings.ParameterMapInfo.LooseParameterBuffers.Num() == 0, TEXT("Ray tracing miss shaders may not have loose parameters"));
 
 	uint32 NumUniformBuffersToSet = MaxUniformBufferUsed + 1;
@@ -712,10 +712,11 @@ void FMeshDrawShaderBindings::Finalize(const FMeshProcessorShaders* ShadersForDe
 		FReadOnlyMeshDrawSingleShaderBindings SingleShaderBindings(ShaderLayout, ShaderBindingDataPtr);
 
 		FRHIUniformBuffer* const* UniformBufferBindings = SingleShaderBindings.GetUniformBufferStart();
+		const TConstArrayView<FShaderUniformBufferParameterInfo> UniformBufferParameters = ShaderLayout.ParameterMapInfo.GetUniformBuffers();
 
-		for (int32 BindingIndex = 0; BindingIndex < ShaderLayout.ParameterMapInfo.UniformBuffers.Num(); BindingIndex++)
+		for (int32 BindingIndex = 0; BindingIndex < UniformBufferParameters.Num(); BindingIndex++)
 		{
-			FShaderUniformBufferParameterInfo ParameterInfo = ShaderLayout.ParameterMapInfo.UniformBuffers[BindingIndex];
+			FShaderUniformBufferParameterInfo ParameterInfo = UniformBufferParameters[BindingIndex];
 
 			FRHIUniformBuffer* UniformBufferValue = UniformBufferBindings[BindingIndex];
 
@@ -745,10 +746,11 @@ void FMeshDrawShaderBindings::Finalize(const FMeshProcessorShaders* ShadersForDe
 		}
 
 		FRHISamplerState* const* SamplerBindings = SingleShaderBindings.GetSamplerStart();
+		const TConstArrayView<FShaderResourceParameterInfo> TextureSamplerParameters = ShaderLayout.ParameterMapInfo.GetTextureSamplers();
 
-		for (int32 BindingIndex = 0; BindingIndex < ShaderLayout.ParameterMapInfo.TextureSamplers.Num(); BindingIndex++)
+		for (int32 BindingIndex = 0; BindingIndex < TextureSamplerParameters.Num(); BindingIndex++)
 		{
-			FShaderResourceParameterInfo ParameterInfo = ShaderLayout.ParameterMapInfo.TextureSamplers[BindingIndex];
+			FShaderResourceParameterInfo ParameterInfo = TextureSamplerParameters[BindingIndex];
 			const FRHISamplerState* SamplerValue = SamplerBindings[BindingIndex];
 			ensureMsgf(SamplerValue, TEXT("Shader %s with vertex factory %s never set sampler at BaseIndex %u.  This can cause GPU hangs, depending on how the shader uses it."), 
 				Shader.GetType()->GetName(), 
@@ -758,8 +760,8 @@ void FMeshDrawShaderBindings::Finalize(const FMeshProcessorShaders* ShadersForDe
 
 		const uint8* RESTRICT SRVType = SingleShaderBindings.GetSRVTypeStart();
 		FRHIResource* const* RESTRICT SRVBindings = SingleShaderBindings.GetSRVStart();
-		const FShaderResourceParameterInfo* RESTRICT SRVParameters = SingleShaderBindings.ParameterMapInfo.SRVs.GetData();
-		const uint32 NumSRVs = SingleShaderBindings.ParameterMapInfo.SRVs.Num();
+		const FShaderResourceParameterInfo* RESTRICT SRVParameters = SingleShaderBindings.ParameterMapInfo.GetSRVs().GetData();
+		const uint32 NumSRVs = SingleShaderBindings.ParameterMapInfo.GetNumSRVs();
 
 		for (uint32 SRVIndex = 0; SRVIndex < NumSRVs; SRVIndex++)
 		{
@@ -1057,7 +1059,7 @@ bool FMeshDrawShaderBindings::MatchesForDynamicInstancing(const FMeshDrawShaderB
 
 		FRHISamplerState* const* SamplerBindings = SingleShaderBindings.GetSamplerStart();
 		FRHISamplerState* const* OtherSamplerBindings = OtherSingleShaderBindings.GetSamplerStart();
-		for (int32 SamplerIndex = 0; SamplerIndex < SingleShaderBindings.ParameterMapInfo.TextureSamplers.Num(); SamplerIndex++)
+		for (int32 SamplerIndex = 0; SamplerIndex < SingleShaderBindings.ParameterMapInfo.GetNumTextureSamplers(); SamplerIndex++)
 		{
 			const FRHIResource* Sampler = SamplerBindings[SamplerIndex];
 			const FRHIResource* OtherSampler = OtherSamplerBindings[SamplerIndex];
@@ -1069,7 +1071,7 @@ bool FMeshDrawShaderBindings::MatchesForDynamicInstancing(const FMeshDrawShaderB
 
 		FRHIResource* const* SrvBindings = SingleShaderBindings.GetSRVStart();
 		FRHIResource* const* OtherSrvBindings = OtherSingleShaderBindings.GetSRVStart();
-		for (int32 SrvIndex = 0; SrvIndex < SingleShaderBindings.ParameterMapInfo.SRVs.Num(); SrvIndex++)
+		for (int32 SrvIndex = 0; SrvIndex < SingleShaderBindings.ParameterMapInfo.GetNumSRVs(); SrvIndex++)
 		{
 			const FRHIResource* Srv = SrvBindings[SrvIndex];
 			const FRHIResource* OtherSrv = OtherSrvBindings[SrvIndex];
@@ -1081,7 +1083,7 @@ bool FMeshDrawShaderBindings::MatchesForDynamicInstancing(const FMeshDrawShaderB
 
 		FRHIUniformBuffer* const* UniformBufferBindings = SingleShaderBindings.GetUniformBufferStart();
 		FRHIUniformBuffer* const* OtherUniformBufferBindings = OtherSingleShaderBindings.GetUniformBufferStart();
-		for (int32 UniformBufferIndex = 0; UniformBufferIndex < SingleShaderBindings.ParameterMapInfo.UniformBuffers.Num(); UniformBufferIndex++)
+		for (int32 UniformBufferIndex = 0; UniformBufferIndex < SingleShaderBindings.ParameterMapInfo.GetNumUniformBuffers(); UniformBufferIndex++)
 		{
 			const FRHIUniformBuffer* UniformBuffer = UniformBufferBindings[UniformBufferIndex];
 			const FRHIUniformBuffer* OtherUniformBuffer = OtherUniformBufferBindings[UniformBufferIndex];
@@ -1137,21 +1139,21 @@ uint32 FMeshDrawShaderBindings::GetDynamicInstancingHash() const
 		}
 
 		FRHISamplerState* const* SamplerBindings = SingleShaderBindings.GetSamplerStart();
-		for (int32 SamplerIndex = 0; SamplerIndex < SingleShaderBindings.ParameterMapInfo.TextureSamplers.Num(); SamplerIndex++)
+		for (int32 SamplerIndex = 0; SamplerIndex < SingleShaderBindings.ParameterMapInfo.GetNumTextureSamplers(); SamplerIndex++)
 		{
 			const FRHIResource* Sampler = SamplerBindings[SamplerIndex];
 			HashKey.LooseParametersHash = FHashKey::HashCombine(FHashKey::PointerHash(Sampler), HashKey.LooseParametersHash);
 		}
 
 		FRHIResource* const* SrvBindings = SingleShaderBindings.GetSRVStart();
-		for (int32 SrvIndex = 0; SrvIndex < SingleShaderBindings.ParameterMapInfo.SRVs.Num(); SrvIndex++)
+		for (int32 SrvIndex = 0; SrvIndex < SingleShaderBindings.ParameterMapInfo.GetNumSRVs(); SrvIndex++)
 		{
 			const FRHIResource* Srv = SrvBindings[SrvIndex];
 			HashKey.LooseParametersHash = FHashKey::HashCombine(FHashKey::PointerHash(Srv), HashKey.LooseParametersHash);
 		}
 
 		FRHIUniformBuffer* const* UniformBufferBindings = SingleShaderBindings.GetUniformBufferStart();
-		for (int32 UniformBufferIndex = 0; UniformBufferIndex < SingleShaderBindings.ParameterMapInfo.UniformBuffers.Num(); UniformBufferIndex++)
+		for (int32 UniformBufferIndex = 0; UniformBufferIndex < SingleShaderBindings.ParameterMapInfo.GetNumUniformBuffers(); UniformBufferIndex++)
 		{
 			const FRHIUniformBuffer* UniformBuffer = UniformBufferBindings[UniformBufferIndex];
 			HashKey.UniformBufferHash = FHashKey::HashCombine(FHashKey::PointerHash(UniformBuffer), HashKey.UniformBufferHash);

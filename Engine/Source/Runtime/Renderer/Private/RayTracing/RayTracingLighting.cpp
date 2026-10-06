@@ -86,19 +86,20 @@ static int32 BindParameters(const TShaderRef<ShaderClass>& Shader, typename Shad
 
 	// all parameters should be in uniform buffers
 	check(ParameterMap.LooseParameterBuffers.Num() == 0);
-	check(ParameterMap.SRVs.Num() == 0);
-	check(ParameterMap.TextureSamplers.Num() == 0);
+	check(ParameterMap.GetNumSRVs() == 0);
+	check(ParameterMap.GetNumTextureSamplers() == 0);
 
 	SetShaderParameters(ResourceBinder, Shader, Parameters);
 
 	FMemory::Memzero(OutUniformBuffers, sizeof(FRHIUniformBuffer *)*MaxParams);
 
-	const int32 NumUniformBuffers = ParameterMap.UniformBuffers.Num();
+	const TConstArrayView<FShaderUniformBufferParameterInfo> UniformBufferParameters = ParameterMap.GetUniformBuffers();
+	const int32 NumUniformBuffers = UniformBufferParameters.Num();
 
 	int32 MaxUniformBufferUsed = -1;
 	for (int32 UniformBufferIndex = 0; UniformBufferIndex < NumUniformBuffers; UniformBufferIndex++)
 	{
-		const FShaderUniformBufferParameterInfo Parameter = ParameterMap.UniformBuffers[UniformBufferIndex];
+		const FShaderUniformBufferParameterInfo Parameter = UniformBufferParameters[UniformBufferIndex];
 		checkSlow(Parameter.BaseIndex < MaxParams);
 		const FRHIUniformBuffer* UniformBuffer = ResourceBinder.UniformBuffers[UniformBufferIndex];
 		if (Parameter.BaseIndex < MaxParams)

@@ -56,12 +56,12 @@ public:
 	inline uint32 GetDataSizeBytes() const
 	{
 		uint32 DataSize = sizeof(void*) * 
-			(ParameterMapInfo.UniformBuffers.Num() 
-			+ ParameterMapInfo.TextureSamplers.Num() 
-			+ ParameterMapInfo.SRVs.Num());
+			(ParameterMapInfo.GetNumUniformBuffers() 
+			+ ParameterMapInfo.GetNumTextureSamplers() 
+			+ ParameterMapInfo.GetNumSRVs());
 
 		// Allocate a bit for each SRV tracking whether it is a FRHITexture* or FRHIShaderResourceView*
-		DataSize += FMath::DivideAndRoundUp(ParameterMapInfo.SRVs.Num(), 8);
+		DataSize += FMath::DivideAndRoundUp(ParameterMapInfo.GetNumSRVs(), 8);
 
 		DataSize += GetLooseDataSizeBytes();
 
@@ -79,25 +79,25 @@ protected:
 
 	inline uint32 GetSamplerOffset() const
 	{
-		return ParameterMapInfo.UniformBuffers.Num() * sizeof(FRHIUniformBuffer*);
+		return ParameterMapInfo.GetNumUniformBuffers() * sizeof(FRHIUniformBuffer*);
 	}
 
 	inline uint32 GetSRVOffset() const
 	{
 		return GetSamplerOffset() 
-			+ ParameterMapInfo.TextureSamplers.Num() * sizeof(FRHISamplerState*);
+			+ ParameterMapInfo.GetNumTextureSamplers() * sizeof(FRHISamplerState*);
 	}
 
 	inline uint32 GetSRVTypeOffset() const
 	{
 		return GetSRVOffset() 
-			+ ParameterMapInfo.SRVs.Num() * sizeof(FRHIShaderResourceView*);
+			+ ParameterMapInfo.GetNumSRVs() * sizeof(FRHIShaderResourceView*);
 	}
 
 	inline uint32 GetLooseDataOffset() const
 	{
 		return GetSRVTypeOffset()
-			+ FMath::DivideAndRoundUp(ParameterMapInfo.SRVs.Num(), 8);
+			+ FMath::DivideAndRoundUp(ParameterMapInfo.GetNumSRVs(), 8);
 	}
 
 	friend class FMeshDrawShaderBindings;
@@ -307,7 +307,7 @@ private:
 
 	inline void WriteBindingUniformBuffer(const FRHIUniformBuffer* Value, uint32 BaseIndex)
 	{
-		int32 FoundIndex = FindSortedArrayBaseIndex(MakeArrayView(ParameterMapInfo.UniformBuffers), BaseIndex);
+		int32 FoundIndex = FindSortedArrayBaseIndex(MakeArrayView(ParameterMapInfo.GetUniformBuffers()), BaseIndex);
 		if (FoundIndex >= 0)
 		{
 			GetUniformBufferStart()[FoundIndex] = Value;
@@ -318,7 +318,7 @@ private:
 
 	inline void WriteBindingSampler(FRHISamplerState* Value, uint32 BaseIndex)
 	{
-		int32 FoundIndex = FindSortedArrayBaseIndex(MakeArrayView(ParameterMapInfo.TextureSamplers), BaseIndex);
+		int32 FoundIndex = FindSortedArrayBaseIndex(MakeArrayView(ParameterMapInfo.GetTextureSamplers()), BaseIndex);
 		if (FoundIndex >= 0)
 		{
 			GetSamplerStart()[FoundIndex] = Value;
@@ -329,7 +329,7 @@ private:
 
 	inline void WriteBindingSRV(FRHIShaderResourceView* Value, uint32 BaseIndex)
 	{
-		int32 FoundIndex = FindSortedArrayBaseIndex(MakeArrayView(ParameterMapInfo.SRVs), BaseIndex);
+		int32 FoundIndex = FindSortedArrayBaseIndex(MakeArrayView(ParameterMapInfo.GetSRVs()), BaseIndex);
 		if (FoundIndex >= 0)
 		{
 			uint32 TypeByteIndex = FoundIndex / 8;
@@ -343,7 +343,7 @@ private:
 
 	inline void WriteBindingTexture(FRHITexture* Value, uint32 BaseIndex)
 	{
-		int32 FoundIndex = FindSortedArrayBaseIndex(MakeArrayView(ParameterMapInfo.SRVs), BaseIndex);
+		int32 FoundIndex = FindSortedArrayBaseIndex(MakeArrayView(ParameterMapInfo.GetSRVs()), BaseIndex);
 		if (FoundIndex >= 0)
 		{
 			GetSRVStart()[FoundIndex] = Value;

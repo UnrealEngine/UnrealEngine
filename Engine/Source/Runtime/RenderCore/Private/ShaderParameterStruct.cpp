@@ -24,8 +24,12 @@ struct FShaderParameterStructBindingContext
 	// Shader having its parameter bound.
 	const FShader* Shader;
 
-	// Bindings to bind.
-	FShaderParameterBindings* Bindings;
+	// Tables gathered while binding, packed into FShaderParameterBindings once binding is complete.
+	TArray<FShaderParameterBindings::FParameter> Parameters;
+	TArray<FShaderParameterBindings::FResourceParameter> ResourceParameters;
+	TArray<FShaderParameterBindings::FBindlessResourceParameter> BindlessResourceParameters;
+	TArray<FShaderParameterBindings::FParameterStructReference> GraphUniformBuffers;
+	TArray<FShaderParameterBindings::FParameterStructReference> ParameterReferences;
 
 	// The shader parameter map from the compilation.
 	const FShaderParameterMap* ParametersMap;
@@ -177,7 +181,7 @@ struct FShaderParameterStructBindingContext
 					checkf(ArrayElementId == 0, TEXT("The entire array should be bound instead for RHI parameter submission performance."));
 					uint32 ByteSize = Member.GetMemberSize();
 
-					FShaderParameterBindings::FParameter Parameter;
+					FShaderParameterBindings::FParameter Parameter{};
 					Parameter.BufferIndex = ParameterAllocation->BufferIndex;
 					Parameter.BaseIndex = ParameterAllocation->BaseIndex;
 					Parameter.ByteOffset = ByteOffset;
@@ -190,40 +194,40 @@ struct FShaderParameterStructBindingContext
 							*ElementShaderBindingName, ParameterAllocation->Size, *CppName, ByteSize);
 					}
 
-					Bindings->Parameters.Add(Parameter);
+					Parameters.Add(Parameter);
 				}
 				else if (BaseType == UBMT_REFERENCED_STRUCT || BaseType == UBMT_RDG_UNIFORM_BUFFER)
 				{
 					check(!bIsArray);
-					FShaderParameterBindings::FParameterStructReference Parameter;
+					FShaderParameterBindings::FParameterStructReference Parameter{};
 					Parameter.BufferIndex = ParameterAllocation->BufferIndex;
 					Parameter.ByteOffset = ByteOffset;
 
 					if (BaseType == UBMT_REFERENCED_STRUCT)
 					{
-						Bindings->ParameterReferences.Add(Parameter);
+						ParameterReferences.Add(Parameter);
 					}
 					else
 					{
-						Bindings->GraphUniformBuffers.Add(Parameter);
+						GraphUniformBuffers.Add(Parameter);
 					}
 				}
 				else if (bIsRHIResource || bIsRDGResource)
 				{
 					if (IsParameterBindless(ParameterAllocation->Type) || ParameterAllocation->Type == EShaderParameterType::DescriptorRange)
 					{
-						FShaderParameterBindings::FBindlessResourceParameter Parameter;
+						FShaderParameterBindings::FBindlessResourceParameter Parameter{};
 						Parameter.GlobalConstantOffset = ParameterAllocation->BaseIndex;
 						Parameter.ByteOffset = ByteOffset + ArrayElementId * SHADER_PARAMETER_POINTER_ALIGNMENT;
 						Parameter.BaseType = BaseType;
 
-						Bindings->BindlessResourceParameters.Add(Parameter);
+						BindlessResourceParameters.Add(Parameter);
 					}
 					else
 					{
 						checkf(ParameterAllocation->BaseIndex < 256, TEXT("BaseIndex does not fit into uint8. Change FResourceParameter::BaseIndex type to uint16"));
 
-						FShaderParameterBindings::FResourceParameter Parameter;
+						FShaderParameterBindings::FResourceParameter Parameter{};
 						Parameter.BaseIndex = (uint8)ParameterAllocation->BaseIndex;
 						Parameter.ByteOffset = ByteOffset + ArrayElementId * SHADER_PARAMETER_POINTER_ALIGNMENT;
 						Parameter.BaseType = BaseType;
@@ -238,7 +242,7 @@ struct FShaderParameterStructBindingContext
 								*ElementShaderBindingName, ParameterAllocation->Size, *CppName);
 						}
 
-						Bindings->ResourceParameters.Add(Parameter);
+						ResourceParameters.Add(Parameter);
 					}
 				}
 				else
@@ -248,7 +252,32 @@ struct FShaderParameterStructBindingContext
 			}
 		}
 	}
+
+	/** Seeds the gathered tables with what Bindings already holds, so binding again appends rather than replaces. */
+	void AppendExistingTables(const FShaderParameterBindings& Bindings)
+	{
+		Parameters.Append(Bindings.GetParameters());
+		ResourceParameters.Append(Bindings.GetResourceParameters());
+		BindlessResourceParameters.Append(Bindings.GetBindlessResourceParameters());
+		GraphUniformBuffers.Append(Bindings.GetGraphUniformBuffers());
+		ParameterReferences.Append(Bindings.GetParameterReferences());
+	}
 };
+
+void FShaderParameterBindings::SetTables(
+	TConstArrayView<FParameter> InParameters,
+	TConstArrayView<FResourceParameter> InResourceParameters,
+	TConstArrayView<FBindlessResourceParameter> InBindlessResourceParameters,
+	TConstArrayView<FParameterStructReference> InGraphUniformBuffers,
+	TConstArrayView<FParameterStructReference> InParameterReferences)
+{
+	UE::Shader::Private::PackTables(PackedTables, InParameters, InResourceParameters, InBindlessResourceParameters, InGraphUniformBuffers, InParameterReferences);
+	NumParameters = IntCastChecked<uint16>(InParameters.Num());
+	NumResourceParameters = IntCastChecked<uint16>(InResourceParameters.Num());
+	NumBindlessResourceParameters = IntCastChecked<uint16>(InBindlessResourceParameters.Num());
+	NumGraphUniformBuffers = IntCastChecked<uint16>(InGraphUniformBuffers.Num());
+	NumParameterReferences = IntCastChecked<uint16>(InParameterReferences.Num());
+}
 
 void FShaderParameterBindings::BindForLegacyShaderParameters(const FShader* Shader, int32 PermutationId, const FShaderParameterMap& ParametersMap, const FShaderParametersMetadata& StructMetaData, bool bShouldBindEverything)
 {
@@ -276,8 +305,8 @@ void FShaderParameterBindings::BindForLegacyShaderParameters(const FShader* Shad
 	FShaderParameterStructBindingContext BindingContext;
 	BindingContext.Shader = Shader;
 	BindingContext.PermutationId = PermutationId;
-	BindingContext.Bindings = this;
 	BindingContext.ParametersMap = &ParametersMap;
+	BindingContext.AppendExistingTables(*this);
 
 	// When using a stable root constant buffer, can submit all shader parameters in one RHISetShaderParameter()
 	{
@@ -292,13 +321,13 @@ void FShaderParameterBindings::BindForLegacyShaderParameters(const FShader* Shad
 			check(uint32(Allocation.BaseIndex + Allocation.Size) <= StructMetaData.GetSize());
 			check(Allocation.Type == EShaderParameterType::LooseData);
 
-			FShaderParameterBindings::FParameter Parameter;
+			FShaderParameterBindings::FParameter Parameter{};
 			Parameter.BufferIndex = Allocation.BufferIndex;
 			Parameter.BaseIndex = Allocation.BaseIndex;
 			Parameter.ByteOffset = Allocation.BaseIndex;
 			Parameter.ByteSize = Allocation.Size;
 
-			Parameters.Add(Parameter);
+			BindingContext.Parameters.Add(Parameter);
 
 			BindingContext.ShaderGlobalScopeBindings.Add(ShaderBindingName, StructMetaData.GetStructTypeName());
 			Allocation.bBound = true;
@@ -309,6 +338,8 @@ void FShaderParameterBindings::BindForLegacyShaderParameters(const FShader* Shad
 		StructMetaData,
 		/* MemberPrefix = */ TEXT(""),
 		/* ByteOffset = */ 0);
+
+	SetTables(BindingContext.Parameters, BindingContext.ResourceParameters, BindingContext.BindlessResourceParameters, BindingContext.GraphUniformBuffers, BindingContext.ParameterReferences);
 
 	StructureLayoutHash = StructMetaData.GetLayoutHash();
 	RootParameterBufferIndex = kInvalidBufferIndex;
@@ -356,13 +387,15 @@ void FShaderParameterBindings::BindForRootShaderParameters(const FShader* Shader
 	FShaderParameterStructBindingContext BindingContext;
 	BindingContext.Shader = Shader;
 	BindingContext.PermutationId = PermutationId;
-	BindingContext.Bindings = this;
 	BindingContext.ParametersMap = &ParametersMap;
 	BindingContext.bUseRootShaderParameters = true;
+	BindingContext.AppendExistingTables(*this);
 	BindingContext.Bind(
 		StructMetaData,
 		/* MemberPrefix = */ TEXT(""),
 		/* ByteOffset = */ 0);
+
+	SetTables(BindingContext.Parameters, BindingContext.ResourceParameters, BindingContext.BindlessResourceParameters, BindingContext.GraphUniformBuffers, BindingContext.ParameterReferences);
 
 	StructureLayoutHash = StructMetaData.GetLayoutHash();
 
@@ -536,7 +569,7 @@ void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderPa
 
 	FRHIShader* RHIShader = Shader.GetRHIShaderBase(Shader->GetFrequency());
 
-	for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.ResourceParameters)
+	for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.GetResourceParameters())
 	{
 		const EUniformBufferBaseType BaseType = static_cast<EUniformBufferBaseType>(Parameter.BaseType);
 		switch (BaseType)
@@ -597,7 +630,7 @@ void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderPa
 	}
 
 	// Graph Uniform Buffers
-	for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GraphUniformBuffers)
+	for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GetGraphUniformBuffers())
 	{
 		const FRDGUniformBufferBinding& UniformBufferBinding = Reader.Read<FRDGUniformBufferBinding>(Parameter);
 		if (!UniformBufferBinding)
@@ -607,7 +640,7 @@ void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderPa
 	}
 
 	// Reference structures
-	for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.ParameterReferences)
+	for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GetParameterReferences())
 	{
 		const FUniformBufferBinding& UniformBufferBinding = Reader.Read<FUniformBufferBinding>(Parameter);
 		if (!UniformBufferBinding)
@@ -672,7 +705,7 @@ FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FSh
 		const uint32 SpecializationHash = GetSpecConstantsHash(Shader.GetSpecializationConstants());
 		const FShaderParameterBindings& Bindings = Shader->Bindings;
 		// Only one of the two following loops will fill ResourceExclusions (depending on if bindless is enabled)
-		for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.ResourceParameters)
+		for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.GetResourceParameters())
 		{
 			// Check if this resource should be excluded from this combination of specialization constants
 			if (RHIShader->IsExcludedFromSpecialization(Parameter.BaseIndex, SpecializationHash))
@@ -680,7 +713,7 @@ FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FSh
 				ResourceExclusions.Add(Parameter.BaseIndex);
 			}
 		}
-		for (const FShaderParameterBindings::FBindlessResourceParameter& Parameter : Bindings.BindlessResourceParameters)
+		for (const FShaderParameterBindings::FBindlessResourceParameter& Parameter : Bindings.GetBindlessResourceParameters())
 		{
 			// Check if this resource should be excluded from this combination of specialization constants
 			if (RHIShader->IsExcludedFromSpecialization(Parameter.GlobalConstantOffset, SpecializationHash))
@@ -878,11 +911,11 @@ static void ExtractShaderParameterResources(
 	const FShaderParameterReader Reader(ParametersData);
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if (int32 NumBindings = Bindings.BindlessResourceParameters.Num())
+	if (int32 NumBindings = Bindings.GetNumBindlessResourceParameters())
 	{
 		OutBindlessParameters.Reserve(NumBindings);
 
-		for (const FShaderParameterBindings::FBindlessResourceParameter& Parameter : Bindings.BindlessResourceParameters)
+		for (const FShaderParameterBindings::FBindlessResourceParameter& Parameter : Bindings.GetBindlessResourceParameters())
 		{
 			const FRHIShaderParameterResource ShaderParameterResource = ExtractShaderParameterResource(Reader, Parameter);
 			OutBindlessParameters.Emplace(ShaderParameterResource);
@@ -890,19 +923,19 @@ static void ExtractShaderParameterResources(
 	}
 #endif
 
-	const int32 NumBindings = Bindings.ResourceParameters.Num() + Bindings.GraphUniformBuffers.Num() + Bindings.ParameterReferences.Num();
+	const int32 NumBindings = Bindings.GetNumResourceParameters() + Bindings.GetNumGraphUniformBuffers() + Bindings.GetNumParameterReferences();
 
 	if (NumBindings)
 	{
 		OutResourceParameters.Reserve(NumBindings);
 
-		for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.ResourceParameters)
+		for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.GetResourceParameters())
 		{
 			const FRHIShaderParameterResource ShaderParameterResource = ExtractShaderParameterResource(Reader, Parameter);
 			OutResourceParameters.Emplace(ShaderParameterResource);
 		}
 
-		for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GraphUniformBuffers)
+		for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GetGraphUniformBuffers())
 		{
 			const FRDGUniformBufferBinding& UniformBufferBinding = Reader.Read<FRDGUniformBufferBinding>(Parameter);
 			if (EnumHasAnyFlags(UniformBufferBinding.GetBindingFlags(), UniformBufferBindingFlags))
@@ -913,7 +946,7 @@ static void ExtractShaderParameterResources(
 			}
 		}
 
-		for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.ParameterReferences)
+		for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GetParameterReferences())
 		{
 			const FUniformBufferBinding& UniformBufferBinding = Reader.Read<FUniformBufferBinding>(Parameter);
 			if (EnumHasAnyFlags(UniformBufferBinding.GetBindingFlags(), UniformBufferBindingFlags))
@@ -934,9 +967,9 @@ static void ExtractShaderParameterResources(
 	const FShaderParameterReader Reader(ParametersData);
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if (Bindings.BindlessResourceParameters.Num())
+	if (Bindings.GetNumBindlessResourceParameters())
 	{
-		for (const FShaderParameterBindings::FBindlessResourceParameter& Parameter : Bindings.BindlessResourceParameters)
+		for (const FShaderParameterBindings::FBindlessResourceParameter& Parameter : Bindings.GetBindlessResourceParameters())
 		{
 			if (ResourceExclusions.Contains(Parameter.GlobalConstantOffset))
 			{
@@ -949,11 +982,11 @@ static void ExtractShaderParameterResources(
 	}
 #endif
 
-	const int32 NumBindings = Bindings.ResourceParameters.Num() + Bindings.GraphUniformBuffers.Num() + Bindings.ParameterReferences.Num();
+	const int32 NumBindings = Bindings.GetNumResourceParameters() + Bindings.GetNumGraphUniformBuffers() + Bindings.GetNumParameterReferences();
 
 	if (NumBindings)
 	{
-		for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.ResourceParameters)
+		for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.GetResourceParameters())
 		{
 			if (ResourceExclusions.Contains(Parameter.BaseIndex))
 			{
@@ -964,7 +997,7 @@ static void ExtractShaderParameterResources(
 			BatchedParameters.AddResourceParameter(ShaderParameterResource);
 		}
 
-		for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GraphUniformBuffers)
+		for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GetGraphUniformBuffers())
 		{
 			const FRDGUniformBufferBinding& UniformBufferBinding = Reader.Read<FRDGUniformBufferBinding>(Parameter);
 			if (EnumHasAnyFlags(UniformBufferBinding.GetBindingFlags(), UniformBufferBindingFlags))
@@ -975,7 +1008,7 @@ static void ExtractShaderParameterResources(
 			}
 		}
 
-		for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.ParameterReferences)
+		for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GetParameterReferences())
 		{
 			const FUniformBufferBinding& UniformBufferBinding = Reader.Read<FUniformBufferBinding>(Parameter);
 			if (EnumHasAnyFlags(UniformBufferBinding.GetBindingFlags(), UniformBufferBindingFlags))
@@ -996,7 +1029,7 @@ void SetShaderParameters(
 {
 	TConstArrayView<uint8> FullParametersData((const uint8*)InParametersData, ParametersMetadata->GetSize());
 
-	for (const FShaderParameterBindings::FParameter& Parameter : Bindings.Parameters)
+	for (const FShaderParameterBindings::FParameter& Parameter : Bindings.GetParameters())
 	{
 		BatchedParameters.SetShaderParameter(Parameter.BufferIndex, Parameter.BaseIndex, Parameter.ByteSize, FullParametersData.GetData() + Parameter.ByteOffset);
 	}
@@ -1066,9 +1099,9 @@ void SetShaderParameters(
 	const FShaderParameterReader Reader(ParametersData, ParametersMetadata->GetSize());
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if (int32 NumBindings = Bindings.BindlessResourceParameters.Num())
+	if (int32 NumBindings = Bindings.GetNumBindlessResourceParameters())
 	{
-		for (const FShaderParameterBindings::FBindlessResourceParameter& Parameter : Bindings.BindlessResourceParameters)
+		for (const FShaderParameterBindings::FBindlessResourceParameter& Parameter : Bindings.GetBindlessResourceParameters())
 		{
 			const FRHIShaderParameterResource ShaderParameterResource = ExtractShaderParameterResource(Reader, Parameter);
 			RTBindingsWriter.AddBindlessParameter(ShaderParameterResource);
@@ -1076,7 +1109,7 @@ void SetShaderParameters(
 	}
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 
-	for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.ResourceParameters)
+	for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.GetResourceParameters())
 	{
 		const EUniformBufferBaseType BaseType = static_cast<EUniformBufferBaseType>(Parameter.BaseType);
 		switch (BaseType)
@@ -1139,7 +1172,7 @@ void SetShaderParameters(
 	}
 
 	// Graph Uniform Buffers
-	for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GraphUniformBuffers)
+	for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GetGraphUniformBuffers())
 	{
 		const FRDGUniformBufferBinding& UniformBufferBinding = Reader.Read<FRDGUniformBufferBinding>(Parameter);
 
@@ -1149,7 +1182,7 @@ void SetShaderParameters(
 	}
 
 	// Referenced uniform buffers
-	for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.ParameterReferences)
+	for (const FShaderParameterBindings::FParameterStructReference& Parameter : Bindings.GetParameterReferences())
 	{
 		const FUniformBufferBinding& UniformBufferBinding = Reader.Read<FUniformBufferBinding>(Parameter);
 		RTBindingsWriter.SetUniformBuffer(Parameter.BufferIndex, UniformBufferBinding.GetUniformBuffer());
@@ -1226,14 +1259,14 @@ void SetRayTracingShaderParameters(
 
 #if 0 // Loose parameter binding could be supported if the need arises, but we currently don't support it.
 
-	for (const FShaderParameterBindings::FParameter& Parameter : Bindings.Parameters)
+	for (const FShaderParameterBindings::FParameter& Parameter : Bindings.GetParameters())
 	{
 		BatchedParameters.SetShaderParameter(Parameter.BufferIndex, Parameter.BaseIndex, Parameter.ByteSize, FullParametersData.GetData() + Parameter.ByteOffset);
 	}
 
 #else
 
-	checkf(Bindings.Parameters.Num() == 0, TEXT("Ray tracing shader should use SHADER_USE_ROOT_PARAMETER_STRUCT() to passdown the cbuffer layout to the shader compiler."));
+	checkf(Bindings.GetNumParameters() == 0, TEXT("Ray tracing shader should use SHADER_USE_ROOT_PARAMETER_STRUCT() to passdown the cbuffer layout to the shader compiler."));
 
 #endif
 

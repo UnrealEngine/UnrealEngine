@@ -469,7 +469,7 @@ bool FNiagaraDataInterfaceSetShaderParametersContext::IsResourceBound(const void
 	const uint16 ByteOffset = uint16(uintptr_t(ResourceAddress) - uintptr_t(BaseParameters));
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	for (const FShaderParameterBindings::FBindlessResourceParameter& BindlessResourceParameter : ShaderRef->Bindings.BindlessResourceParameters)
+	for (const FShaderParameterBindings::FBindlessResourceParameter& BindlessResourceParameter : ShaderRef->Bindings.GetBindlessResourceParameters())
 	{
 		if (BindlessResourceParameter.ByteOffset == ByteOffset)
 		{
@@ -478,7 +478,7 @@ bool FNiagaraDataInterfaceSetShaderParametersContext::IsResourceBound(const void
 	}
 #endif
 
-	for (const FShaderParameterBindings::FResourceParameter& ResourceParameter : ShaderRef->Bindings.ResourceParameters)
+	for (const FShaderParameterBindings::FResourceParameter& ResourceParameter : ShaderRef->Bindings.GetResourceParameters())
 	{
 		if ( ResourceParameter.ByteOffset == ByteOffset )
 		{
@@ -491,7 +491,7 @@ bool FNiagaraDataInterfaceSetShaderParametersContext::IsResourceBound(const void
 bool FNiagaraDataInterfaceSetShaderParametersContext::IsParameterBound(const void* ParameterAddress) const
 {
 	const uint16 ByteOffset = uint16(uintptr_t(ParameterAddress) - uintptr_t(BaseParameters));
-	for (const FShaderParameterBindings::FParameter& Parameter : ShaderRef->Bindings.Parameters)
+	for (const FShaderParameterBindings::FParameter& Parameter : ShaderRef->Bindings.GetParameters())
 	{
 		if (Parameter.ByteOffset > ByteOffset)
 		{
@@ -514,7 +514,7 @@ bool FNiagaraDataInterfaceSetShaderParametersContext::IsStructBoundInternal(cons
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	// Loop over bindless resources
-	for (const FShaderParameterBindings::FBindlessResourceParameter& BindlessResourceParameter : ShaderRef->Bindings.BindlessResourceParameters)
+	for (const FShaderParameterBindings::FBindlessResourceParameter& BindlessResourceParameter : ShaderRef->Bindings.GetBindlessResourceParameters())
 	{
 		if (BindlessResourceParameter.ByteOffset >= ByteEnd)
 		{
@@ -528,7 +528,7 @@ bool FNiagaraDataInterfaceSetShaderParametersContext::IsStructBoundInternal(cons
 #endif
 
 	// Loop over resources
-	for (const FShaderParameterBindings::FResourceParameter& ResourceParameter : ShaderRef->Bindings.ResourceParameters)
+	for (const FShaderParameterBindings::FResourceParameter& ResourceParameter : ShaderRef->Bindings.GetResourceParameters())
 	{
 		if (ResourceParameter.ByteOffset >= ByteEnd)
 		{
@@ -541,7 +541,7 @@ bool FNiagaraDataInterfaceSetShaderParametersContext::IsStructBoundInternal(cons
 	}
 
 	// Loop over parameters
-	for (const FShaderParameterBindings::FParameter& Parameter : ShaderRef->Bindings.Parameters)
+	for (const FShaderParameterBindings::FParameter& Parameter : ShaderRef->Bindings.GetParameters())
 	{
 		if (Parameter.ByteOffset >= ByteEnd)
 		{

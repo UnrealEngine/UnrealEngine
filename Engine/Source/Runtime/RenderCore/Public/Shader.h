@@ -140,11 +140,54 @@ public:
 	}
 };
 
+namespace UE::Shader::Private
+{
+	template<typename ElementType>
+	void AppendPackedTable(uint8*& InOutDest, TConstArrayView<ElementType> Table)
+	{
+		const size_t NumBytes = Table.Num() * sizeof(ElementType);
+		if (NumBytes > 0)
+		{
+			FMemory::Memcpy(InOutDest, Table.GetData(), NumBytes);
+		}
+		InOutDest += NumBytes;
+	}
+
+	/**
+	 * Stores each table back to back in OutBlob, in argument order. Packing many small tables into one memory image
+	 * array costs a single array header per shader instead of one per table.
+	 */
+	template<typename BlobElementType, typename... TableElementTypes>
+	void PackTables(TMemoryImageArray<BlobElementType>& OutBlob, TConstArrayView<TableElementTypes>... Tables)
+	{
+		static_assert(((alignof(TableElementTypes) <= alignof(BlobElementType)) && ...), "Packed table elements cannot need more alignment than the blob element.");
+		static_assert((std::is_trivially_copyable_v<TableElementTypes> && ...), "Packed table elements are copied as raw bytes.");
+		static_assert((std::has_unique_object_representations_v<TableElementTypes> && ...), "Packed table elements cannot contain implicit padding; its uninitialized bytes would be frozen into cooked data.");
+
+		const size_t TotalBytes = (size_t(0) + ... + (Tables.Num() * sizeof(TableElementTypes)));
+		OutBlob.Empty();
+		OutBlob.SetNumZeroed(IntCastChecked<int32>(FMath::DivideAndRoundUp<size_t>(TotalBytes, sizeof(BlobElementType))));
+
+		uint8* Dest = reinterpret_cast<uint8*>(OutBlob.GetData());
+		(AppendPackedTable(Dest, Tables), ...);
+	}
+
+	template<typename ElementType, typename BlobElementType>
+	TConstArrayView<ElementType> GetPackedTable(const TMemoryImageArray<BlobElementType>& Blob, uint32 ByteOffset, uint32 Num)
+	{
+		static_assert(alignof(ElementType) <= alignof(BlobElementType), "Packed table elements cannot need more alignment than the blob element.");
+		checkSlow(ByteOffset % alignof(ElementType) == 0);
+		checkSlow(ByteOffset + Num * sizeof(ElementType) <= Blob.Num() * sizeof(BlobElementType));
+
+		const uint8* TableData = reinterpret_cast<const uint8*>(Blob.GetData()) + ByteOffset;
+		return TConstArrayView<ElementType>(reinterpret_cast<const ElementType*>(TableData), Num);
+	}
+}
+
 class FShaderUniformBufferParameterInfo
 {
-	DECLARE_EXPORTED_TYPE_LAYOUT(FShaderUniformBufferParameterInfo, RENDERCORE_API, NonVirtual);
 public:
-	LAYOUT_FIELD(uint16, BaseIndex);
+	uint16 BaseIndex;
 
 	FShaderUniformBufferParameterInfo() = default;
 
@@ -173,11 +216,10 @@ public:
 
 class FShaderResourceParameterInfo
 {
-	DECLARE_EXPORTED_TYPE_LAYOUT(FShaderResourceParameterInfo, RENDERCORE_API, NonVirtual);
 public:
-	LAYOUT_FIELD(uint16, BaseIndex);
-	LAYOUT_FIELD(uint8, BufferIndex);
-	LAYOUT_FIELD(EShaderParameterType, Type);
+	uint16 BaseIndex;
+	uint8 BufferIndex;
+	EShaderParameterType Type;
 
 	FShaderResourceParameterInfo() = default;
 
@@ -209,6 +251,11 @@ public:
 		return BaseIndex < Rhs.BaseIndex;
 	}
 };
+
+// Stored as raw bytes in FShaderParameterMapInfo's packed tables rather than frozen through a type layout, so the cooked
+// bytes are only correct if these keep the same fixed layout on every target platform.
+static_assert(sizeof(FShaderUniformBufferParameterInfo) == 2 && alignof(FShaderUniformBufferParameterInfo) == 2 && std::is_trivially_copyable_v<FShaderUniformBufferParameterInfo>);
+static_assert(sizeof(FShaderResourceParameterInfo) == 4 && alignof(FShaderResourceParameterInfo) == 2 && std::is_trivially_copyable_v<FShaderResourceParameterInfo>);
 
 class FShaderLooseParameterInfo
 {
@@ -288,17 +335,39 @@ class FShaderParameterMapInfo
 {
 	DECLARE_EXPORTED_TYPE_LAYOUT(FShaderParameterMapInfo, RENDERCORE_API, NonVirtual);
 public:
-	LAYOUT_FIELD(TMemoryImageArray<FShaderUniformBufferParameterInfo>, UniformBuffers);
-	LAYOUT_FIELD(TMemoryImageArray<FShaderResourceParameterInfo>, TextureSamplers);
-	LAYOUT_FIELD(TMemoryImageArray<FShaderResourceParameterInfo>, SRVs);
+	TConstArrayView<FShaderUniformBufferParameterInfo> GetUniformBuffers() const
+	{
+		return UE::Shader::Private::GetPackedTable<FShaderUniformBufferParameterInfo>(PackedTables, 0, NumUniformBuffers);
+	}
+
+	TConstArrayView<FShaderResourceParameterInfo> GetTextureSamplers() const
+	{
+		return UE::Shader::Private::GetPackedTable<FShaderResourceParameterInfo>(PackedTables, GetTextureSamplersByteOffset(), NumTextureSamplers);
+	}
+
+	TConstArrayView<FShaderResourceParameterInfo> GetSRVs() const
+	{
+		return UE::Shader::Private::GetPackedTable<FShaderResourceParameterInfo>(PackedTables, GetSRVsByteOffset(), NumSRVs);
+	}
+
+	int32 GetNumUniformBuffers() const { return NumUniformBuffers; }
+	int32 GetNumTextureSamplers() const { return NumTextureSamplers; }
+	int32 GetNumSRVs() const { return NumSRVs; }
+
+	RENDERCORE_API void SetTables(
+		TConstArrayView<FShaderUniformBufferParameterInfo> InUniformBuffers,
+		TConstArrayView<FShaderResourceParameterInfo> InTextureSamplers,
+		TConstArrayView<FShaderResourceParameterInfo> InSRVs);
+
 	LAYOUT_FIELD(TMemoryImageArray<FShaderLooseParameterBufferInfo>, LooseParameterBuffers);
 	LAYOUT_FIELD(uint64, Hash);
 
 	friend FArchive& operator<<(FArchive& Ar,FShaderParameterMapInfo& Info)
 	{
-		Ar << Info.UniformBuffers;
-		Ar << Info.TextureSamplers;
-		Ar << Info.SRVs;
+		Ar << Info.PackedTables;
+		Ar << Info.NumUniformBuffers;
+		Ar << Info.NumTextureSamplers;
+		Ar << Info.NumSRVs;
 		Ar << Info.LooseParameterBuffers;
 		Ar << Info.Hash;
 		return Ar;
@@ -308,6 +377,23 @@ public:
 	{
 		return Hash == Rhs.Hash;
 	}
+
+private:
+	uint32 GetTextureSamplersByteOffset() const
+	{
+		return NumUniformBuffers * sizeof(FShaderUniformBufferParameterInfo);
+	}
+
+	uint32 GetSRVsByteOffset() const
+	{
+		return GetTextureSamplersByteOffset() + NumTextureSamplers * sizeof(FShaderResourceParameterInfo);
+	}
+
+	// UniformBuffers, TextureSamplers and SRVs stored back to back, in that order.
+	LAYOUT_FIELD(TMemoryImageArray<uint16>, PackedTables);
+	LAYOUT_FIELD_INITIALIZED(uint16, NumUniformBuffers, 0);
+	LAYOUT_FIELD_INITIALIZED(uint16, NumTextureSamplers, 0);
+	LAYOUT_FIELD_INITIALIZED(uint16, NumSRVs, 0);
 };
 
 enum class ERayTracingPayloadType : uint32; // actual enum is defined in /Shaders/Shared/RayTracingPayloadType.h
@@ -762,35 +848,33 @@ class FShaderParameterBindings
 public:
 	struct FParameter
 	{
-		DECLARE_INLINE_TYPE_LAYOUT(FParameter, NonVirtual);
-
-		LAYOUT_FIELD(uint16, BufferIndex);
-		LAYOUT_FIELD(uint16, BaseIndex);
-		LAYOUT_FIELD(uint16, ByteOffset);
-		LAYOUT_FIELD(uint16, ByteSize);
+		uint16 BufferIndex;
+		uint16 BaseIndex;
+		uint16 ByteOffset;
+		uint16 ByteSize;
 	};
 
 	struct FResourceParameter
 	{
-		DECLARE_INLINE_TYPE_LAYOUT(FResourceParameter, NonVirtual);		
-		LAYOUT_FIELD(uint16, ByteOffset);
-		LAYOUT_FIELD(uint8, BaseIndex);
-		LAYOUT_FIELD(EUniformBufferBaseType, BaseType);
+		uint16 ByteOffset;
+		uint8 BaseIndex;
+		EUniformBufferBaseType BaseType;
 	};
 
 	struct FBindlessResourceParameter
 	{
-		DECLARE_INLINE_TYPE_LAYOUT(FBindlessResourceParameter, NonVirtual);
-		LAYOUT_FIELD(uint16, ByteOffset);
-		LAYOUT_FIELD(uint16, GlobalConstantOffset);
-		LAYOUT_FIELD(EUniformBufferBaseType, BaseType);
+		uint16 ByteOffset;
+		uint16 GlobalConstantOffset;
+		EUniformBufferBaseType BaseType;
+
+		// Explicit so the byte packed into PackedTables is always zero
+		uint8 Padding = 0;
 	};
 
 	struct FParameterStructReference
 	{
-		DECLARE_INLINE_TYPE_LAYOUT(FParameterStructReference, NonVirtual);
-		LAYOUT_FIELD(uint16, BufferIndex);
-		LAYOUT_FIELD(uint16, ByteOffset);
+		uint16 BufferIndex;
+		uint16 ByteOffset;
 	};
 
 	DECLARE_EXPORTED_TYPE_LAYOUT(FShaderParameterBindings, RENDERCORE_API, NonVirtual);
@@ -800,19 +884,89 @@ public:
 	RENDERCORE_API void BindForLegacyShaderParameters(const FShader* Shader, int32 PermutationId, const FShaderParameterMap& ParameterMaps, const FShaderParametersMetadata& StructMetaData, bool bShouldBindEverything = false);
 	RENDERCORE_API void BindForRootShaderParameters(const FShader* Shader, int32 PermutationId, const FShaderParameterMap& ParameterMaps);
 
-	LAYOUT_FIELD(TMemoryImageArray<FParameter>, Parameters);
-	LAYOUT_FIELD(TMemoryImageArray<FResourceParameter>, ResourceParameters);
-	LAYOUT_FIELD(TMemoryImageArray<FBindlessResourceParameter>, BindlessResourceParameters);
-	LAYOUT_FIELD(TMemoryImageArray<FParameterStructReference>, GraphUniformBuffers);
-	LAYOUT_FIELD(TMemoryImageArray<FParameterStructReference>, ParameterReferences);
+	TConstArrayView<FParameter> GetParameters() const
+	{
+		return UE::Shader::Private::GetPackedTable<FParameter>(PackedTables, 0, NumParameters);
+	}
+
+	TConstArrayView<FResourceParameter> GetResourceParameters() const
+	{
+		return UE::Shader::Private::GetPackedTable<FResourceParameter>(PackedTables, GetResourceParametersByteOffset(), NumResourceParameters);
+	}
+
+	TConstArrayView<FBindlessResourceParameter> GetBindlessResourceParameters() const
+	{
+		return UE::Shader::Private::GetPackedTable<FBindlessResourceParameter>(PackedTables, GetBindlessResourceParametersByteOffset(), NumBindlessResourceParameters);
+	}
+
+	TConstArrayView<FParameterStructReference> GetGraphUniformBuffers() const
+	{
+		return UE::Shader::Private::GetPackedTable<FParameterStructReference>(PackedTables, GetGraphUniformBuffersByteOffset(), NumGraphUniformBuffers);
+	}
+
+	TConstArrayView<FParameterStructReference> GetParameterReferences() const
+	{
+		return UE::Shader::Private::GetPackedTable<FParameterStructReference>(PackedTables, GetParameterReferencesByteOffset(), NumParameterReferences);
+	}
+
+	int32 GetNumParameters() const { return NumParameters; }
+	int32 GetNumResourceParameters() const { return NumResourceParameters; }
+	int32 GetNumBindlessResourceParameters() const { return NumBindlessResourceParameters; }
+	int32 GetNumGraphUniformBuffers() const { return NumGraphUniformBuffers; }
+	int32 GetNumParameterReferences() const { return NumParameterReferences; }
+
+private:
+	void SetTables(
+		TConstArrayView<FParameter> InParameters,
+		TConstArrayView<FResourceParameter> InResourceParameters,
+		TConstArrayView<FBindlessResourceParameter> InBindlessResourceParameters,
+		TConstArrayView<FParameterStructReference> InGraphUniformBuffers,
+		TConstArrayView<FParameterStructReference> InParameterReferences);
+
+	uint32 GetResourceParametersByteOffset() const
+	{
+		return NumParameters * sizeof(FParameter);
+	}
+
+	uint32 GetBindlessResourceParametersByteOffset() const
+	{
+		return GetResourceParametersByteOffset() + NumResourceParameters * sizeof(FResourceParameter);
+	}
+
+	uint32 GetGraphUniformBuffersByteOffset() const
+	{
+		return GetBindlessResourceParametersByteOffset() + NumBindlessResourceParameters * sizeof(FBindlessResourceParameter);
+	}
+
+	uint32 GetParameterReferencesByteOffset() const
+	{
+		return GetGraphUniformBuffersByteOffset() + NumGraphUniformBuffers * sizeof(FParameterStructReference);
+	}
+
+	// Parameters, ResourceParameters, BindlessResourceParameters, GraphUniformBuffers and ParameterReferences
+	// stored back to back, in that order.
+	LAYOUT_FIELD(TMemoryImageArray<uint16>, PackedTables);
+	LAYOUT_FIELD_INITIALIZED(uint16, NumParameters, 0);
+	LAYOUT_FIELD_INITIALIZED(uint16, NumResourceParameters, 0);
+	LAYOUT_FIELD_INITIALIZED(uint16, NumBindlessResourceParameters, 0);
+	LAYOUT_FIELD_INITIALIZED(uint16, NumGraphUniformBuffers, 0);
+	LAYOUT_FIELD_INITIALIZED(uint16, NumParameterReferences, 0);
+
+public:
+	// Buffer index of FShaderParametersMetadata::kRootUniformBufferBindingName
+	LAYOUT_FIELD_INITIALIZED(uint16, RootParameterBufferIndex, FShaderParameterBindings::kInvalidBufferIndex);
 
 	// Hash of the shader parameter structure when doing the binding.
 	LAYOUT_FIELD_INITIALIZED(uint32, StructureLayoutHash, 0);
 
-	// Buffer index of FShaderParametersMetadata::kRootUniformBufferBindingName
-	LAYOUT_FIELD_INITIALIZED(uint16, RootParameterBufferIndex, FShaderParameterBindings::kInvalidBufferIndex);
-
 }; // FShaderParameterBindings
+
+// Stored as raw bytes in FShaderParameterBindings' packed tables rather than frozen through a type layout, so the cooked
+// bytes are only correct if these keep the same fixed layout on every target platform.
+static_assert(sizeof(FShaderParameterBindings::FParameter) == 8 && alignof(FShaderParameterBindings::FParameter) == 2 && std::is_trivially_copyable_v<FShaderParameterBindings::FParameter>);
+static_assert(sizeof(FShaderParameterBindings::FResourceParameter) == 4 && alignof(FShaderParameterBindings::FResourceParameter) == 2 && std::is_trivially_copyable_v<FShaderParameterBindings::FResourceParameter>);
+static_assert(sizeof(FShaderParameterBindings::FBindlessResourceParameter) == 6 && alignof(FShaderParameterBindings::FBindlessResourceParameter) == 2 && std::is_trivially_copyable_v<FShaderParameterBindings::FBindlessResourceParameter>);
+static_assert(sizeof(FShaderParameterBindings::FParameterStructReference) == 4 && alignof(FShaderParameterBindings::FParameterStructReference) == 2 && std::is_trivially_copyable_v<FShaderParameterBindings::FParameterStructReference>);
 
 inline int16 GetParameterIndex(const FShaderParameterBindings::FResourceParameter& Parameter) { return Parameter.BaseIndex; }
 inline int16 GetParameterIndex(const FShaderParameterBindings::FBindlessResourceParameter& Parameter) { return Parameter.GlobalConstantOffset; }
