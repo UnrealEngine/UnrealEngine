@@ -25,11 +25,11 @@ namespace UE::GraphDsl
 	};
 
 	// DSL tokenizer and parser. Own-line comments attach forward; trailing comments attach backward.
-	class GRAPHDSL_API FDslParser
+	class FDslParser
 	{
 	public:
 		// Parses top-level forms. OutDanglingComments is meaningful only on success.
-		static TValueOrError<TArray<FDslForm>, FDslParseError> Parse(FStringView Source,
+		GRAPHDSL_API static TValueOrError<TArray<FDslForm>, FDslParseError> Parse(FStringView Source,
 			TArray<FDslDanglingComment>* OutDanglingComments = nullptr);
 	};
 }

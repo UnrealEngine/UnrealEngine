@@ -16,16 +16,16 @@ namespace UE::GraphDsl
 	 * forms display as blocks when they contain a list item: the signature stays on the head line
 	 * (keyword pairs whose list values render inline stay with their keyword) and each remaining
 	 * item takes its own line. Display-only; parsing accepts any layout. */
-	class GRAPHDSL_API FDslFormatter
+	class FDslFormatter
 	{
 	public:
 		// Formats top-level forms with a trailing newline after each form.
-		static FString Format(const TArray<FDslForm>& Forms, const TSet<FDslName>* DisplayBlockHeads = nullptr);
+		GRAPHDSL_API static FString Format(const TArray<FDslForm>& Forms, const TSet<FDslName>* DisplayBlockHeads = nullptr);
 
 		// Formats one top-level form without a trailing newline.
-		static FString FormatForm(const FDslForm& Form, const TSet<FDslName>* DisplayBlockHeads = nullptr);
+		GRAPHDSL_API static FString FormatForm(const FDslForm& Form, const TSet<FDslName>* DisplayBlockHeads = nullptr);
 
 		// Formats one form on a single line and omits comments.
-		static FString FormatInline(const FDslForm& Form);
+		GRAPHDSL_API static FString FormatInline(const FDslForm& Form);
 	};
 }

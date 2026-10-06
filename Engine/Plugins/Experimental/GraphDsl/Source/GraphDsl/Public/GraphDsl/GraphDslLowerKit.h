@@ -34,7 +34,7 @@ namespace UE::GraphDsl
 	 * Collects warnings and records the first Lower failure. WrapForm adds the innermost form once,
 	 * SetContextIfEmpty adds its document, and AddItem extends an existing multi-error report.
 	 */
-	class GRAPHDSL_API FLowerDiagnostics
+	class FLowerDiagnostics
 	{
 	public:
 		FLowerDiagnostics(FGraphDslError& InError, TArray<FString>& InWarnings)
@@ -50,13 +50,13 @@ namespace UE::GraphDsl
 		}
 
 		// Records the first failure and ignores later ones.
-		void Fail(FName ErrorCode, EGraphDslErrorKind Kind, const FString& Message, const FString& Context = FString(), int32 Line = 0);
+		GRAPHDSL_API void Fail(FName ErrorCode, EGraphDslErrorKind Kind, const FString& Message, const FString& Context = FString(), int32 Line = 0);
 
 		// Attaches schema only when this call records the first failure.
-		void FailWithSchema(FName ErrorCode, EGraphDslErrorKind Kind, const FString& Message, const FString& SchemaText, int32 Line = 0);
+		GRAPHDSL_API void FailWithSchema(FName ErrorCode, EGraphDslErrorKind Kind, const FString& Message, const FString& SchemaText, int32 Line = 0);
 
 		// Ignored before the first failure.
-		void AddItem(FName ErrorCode, const FString& Message, const FString& Context = FString(), int32 Line = 0);
+		GRAPHDSL_API void AddItem(FName ErrorCode, const FString& Message, const FString& Context = FString(), int32 Line = 0);
 
 		// True after the first failure has been recorded.
 		bool Failed() const
@@ -65,10 +65,10 @@ namespace UE::GraphDsl
 		}
 
 		// Wraps the current failure with its innermost form and optional source line.
-		void WrapForm(const FString& FormText, int32 Line = 0);
+		GRAPHDSL_API void WrapForm(const FString& FormText, int32 Line = 0);
 
 		// Attributes an existing failure to its document when context is empty.
-		void SetContextIfEmpty(const FString& Context);
+		GRAPHDSL_API void SetContextIfEmpty(const FString& Context);
 
 	private:
 		FGraphDslError& Error;

@@ -289,9 +289,11 @@ namespace UE::GraphDsl
 		}
 	}
 
+	// Defined in GraphDslModule.cpp, which owns the instance.
+	FGraphDslService& GetGraphDslServiceInstance();
+
 	FGraphDslService& FGraphDslService::Get()
 	{
-		extern FGraphDslService& GetGraphDslServiceInstance();
 		return GetGraphDslServiceInstance();
 	}
 

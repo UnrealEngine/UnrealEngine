@@ -40,7 +40,7 @@ namespace UE::GraphDsl
 	 * SchemaText, when set, carries the offending node's schema for a Schema error. FormatForModel
 	 * renders the complete model-facing string.
 	 */
-	struct GRAPHDSL_API FGraphDslError
+	struct FGraphDslError
 	{
 		EGraphDslErrorKind Kind = EGraphDslErrorKind::Internal;
 		TArray<FGraphDslErrorItem> Items;
@@ -49,9 +49,9 @@ namespace UE::GraphDsl
 		FString SchemaText;
 
 		// Renders the complete model-facing error report.
-		FString FormatForModel() const;
+		GRAPHDSL_API FString FormatForModel() const;
 
 		// Creates an error containing one item.
-		static FGraphDslError Make(FName ErrorCode, EGraphDslErrorKind Kind, const FString& Message, const FString& Context = FString(), int32 Line = 0);
+		GRAPHDSL_API static FGraphDslError Make(FName ErrorCode, EGraphDslErrorKind Kind, const FString& Message, const FString& Context = FString(), int32 Line = 0);
 	};
 }

@@ -47,26 +47,26 @@ namespace UE::GraphDsl
 	 * Game-thread service for Read, Write, Edit, and NodeSchema, with revisioned edit sessions.
 	 * Each call supplies the domain that interprets the asset and its DSL.
 	 */
-	class GRAPHDSL_API FGraphDslService
+	class FGraphDslService
 	{
 	public:
 		// Returns the process-wide service instance.
-		static FGraphDslService& Get();
+		GRAPHDSL_API static FGraphDslService& Get();
 
 		// Returns the store of revisioned read sessions.
 		FGraphDslSessionManager& GetSessionManager() { return Sessions; }
 
 		// Reads one scope as canonical DSL and records an edit session. Positions are optional.
-		TValueOrError<FGraphDslResult, FGraphDslError> Read(IGraphDslDomain& Domain, const FString& AssetPath, const FString& Scope, bool bIncludePositions);
+		GRAPHDSL_API TValueOrError<FGraphDslResult, FGraphDslError> Read(IGraphDslDomain& Domain, const FString& AssetPath, const FString& Scope, bool bIncludePositions);
 
 		// Parses, validates, lays out, and applies DSL in a transaction that rolls back on failure.
-		TValueOrError<FGraphDslResult, FGraphDslError> Write(IGraphDslDomain& Domain, const FString& AssetPath, const FString& Dsl, const FString& Scope);
+		GRAPHDSL_API TValueOrError<FGraphDslResult, FGraphDslError> Write(IGraphDslDomain& Domain, const FString& AssetPath, const FString& Dsl, const FString& Scope);
 
 		// Applies staged edits to the matching session revision, using granular operations when safe.
-		TValueOrError<FGraphDslResult, FGraphDslError> Edit(IGraphDslDomain& Domain, const FString& AssetPath, const TArray<FDslTextEdit>& Edits, const FString& Revision, const FString& Scope = FString());
+		GRAPHDSL_API TValueOrError<FGraphDslResult, FGraphDslError> Edit(IGraphDslDomain& Domain, const FString& AssetPath, const TArray<FDslTextEdit>& Edits, const FString& Revision, const FString& Scope = FString());
 
 		// Returns one node type's schema. NodeType may be plain or a backtick-delimited call head copied from DSL.
-		TValueOrError<FString, FGraphDslError> NodeSchema(IGraphDslDomain& Domain, const FString& AssetPath, const FString& NodeType);
+		GRAPHDSL_API TValueOrError<FString, FGraphDslError> NodeSchema(IGraphDslDomain& Domain, const FString& AssetPath, const FString& NodeType);
 
 	private:
 		// Runs a mutation transaction, including domain hooks, verification, session recording, and rollback.

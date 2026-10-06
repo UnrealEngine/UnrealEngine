@@ -60,7 +60,7 @@ namespace UE::GraphDsl::Names
 	}
 
 	// Allocates unique, case-insensitive DSL names that fit in UObject names.
-	class GRAPHDSL_API FNameArena
+	class FNameArena
 	{
 	public:
 		// Marks an existing name as unavailable.

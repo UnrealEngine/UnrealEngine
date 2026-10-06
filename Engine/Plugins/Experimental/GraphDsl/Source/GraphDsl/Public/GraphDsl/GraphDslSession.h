@@ -31,23 +31,23 @@ namespace UE::GraphDsl
 	};
 
 	// Per-(asset, scope) sessions. Any asset write invalidates every scope.
-	class GRAPHDSL_API FGraphDslSessionManager
+	class FGraphDslSessionManager
 	{
 	public:
 		// Replaces the session for the same asset and scope.
-		void Record(FGraphDslSession Session);
+		GRAPHDSL_API void Record(FGraphDslSession Session);
 
 		// Returns the matching session, or null when none has been recorded.
-		const FGraphDslSession* Find(const FString& AssetPath, const FString& Scope) const;
+		GRAPHDSL_API const FGraphDslSession* Find(const FString& AssetPath, const FString& Scope) const;
 
 		// Invalidates every scope of the asset.
-		void InvalidateAsset(const FString& AssetPath);
+		GRAPHDSL_API void InvalidateAsset(const FString& AssetPath);
 
 		// Removes all recorded sessions.
-		void Reset();
+		GRAPHDSL_API void Reset();
 
 		// Short SHA1 prefix of Text's UTF-8 bytes.
-		static FString ComputeRevisionToken(const FString& Text);
+		GRAPHDSL_API static FString ComputeRevisionToken(const FString& Text);
 
 	private:
 		static FString MakeKey(const FString& AssetPath, const FString& Scope);

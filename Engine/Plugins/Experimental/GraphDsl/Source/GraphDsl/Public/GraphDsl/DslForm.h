@@ -20,7 +20,7 @@ namespace UE::GraphDsl
 	};
 
 	// Parsed DSL value with attached comments and an optional non-textual graph object ID.
-	struct GRAPHDSL_API FDslForm
+	struct FDslForm
 	{
 		EDslFormKind Kind = EDslFormKind::Symbol;
 
@@ -51,37 +51,37 @@ namespace UE::GraphDsl
 		FString InternalNodeId;
 
 		// Returns the first symbol in a non-empty list, or an empty string.
-		FString Head() const;
+		GRAPHDSL_API FString Head() const;
 
 		// True for symbols beginning with ':'.
-		bool IsKeyword() const;
+		GRAPHDSL_API bool IsKeyword() const;
 
 		// True for a ':!' metadata symbol.
-		bool IsMetaKeyword() const;
+		GRAPHDSL_API bool IsMetaKeyword() const;
 
 		// Keyword payload after ':', retaining the '!' for metadata.
-		FString KeywordBody() const;
+		GRAPHDSL_API FString KeywordBody() const;
 
 		// Metadata name after ':!', or empty for other forms.
-		FString MetaName() const;
+		GRAPHDSL_API FString MetaName() const;
 
 		/** Returns the value after the first matching keyword. Matching is case-insensitive; callers
 		 * must compare case-sensitive grammar words separately. */
-		const FDslForm* FindKeywordValue(FStringView Key) const;
+		GRAPHDSL_API const FDslForm* FindKeywordValue(FStringView Key) const;
 
 		/** Deep content equality excluding comments, source positions, and InternalNodeId.
 		 * bIgnoreMetaKeywords skips ':!key value' pairs in lists. */
-		bool Equals(const FDslForm& Other, bool bIgnoreMetaKeywords = false) const;
+		GRAPHDSL_API bool Equals(const FDslForm& Other, bool bIgnoreMetaKeywords = false) const;
 
 		// Form constructors. MakeExternalName builds a symbol with bExternalName set.
-		static FDslForm MakeSymbol(const FString& Name);
-		static FDslForm MakeExternalName(const FString& Name);
-		static FDslForm MakeString(const FString& Value);
-		static FDslForm MakeInt(int64 Value);
-		static FDslForm MakeFloat(double Value);
-		static FDslForm MakeBool(bool bValue);
-		static FDslForm MakeList(TArray<FDslForm> InItems = {});
-		static FDslForm MakeArray(TArray<FDslForm> InItems = {});
+		GRAPHDSL_API static FDslForm MakeSymbol(const FString& Name);
+		GRAPHDSL_API static FDslForm MakeExternalName(const FString& Name);
+		GRAPHDSL_API static FDslForm MakeString(const FString& Value);
+		GRAPHDSL_API static FDslForm MakeInt(int64 Value);
+		GRAPHDSL_API static FDslForm MakeFloat(double Value);
+		GRAPHDSL_API static FDslForm MakeBool(bool bValue);
+		GRAPHDSL_API static FDslForm MakeList(TArray<FDslForm> InItems = {});
+		GRAPHDSL_API static FDslForm MakeArray(TArray<FDslForm> InItems = {});
 	};
 
 	// Recursively removes metadata pairs from lists. Arrays are traversed but never altered.
