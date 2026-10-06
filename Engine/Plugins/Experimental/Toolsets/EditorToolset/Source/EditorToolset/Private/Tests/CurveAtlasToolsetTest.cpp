@@ -7,7 +7,7 @@
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "CurveAtlasToolset.h"
-#include "Tests/TestAssetSandbox.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

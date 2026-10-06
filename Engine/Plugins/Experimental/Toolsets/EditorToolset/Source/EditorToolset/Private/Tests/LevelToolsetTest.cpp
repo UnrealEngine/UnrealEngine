@@ -33,7 +33,7 @@
 #include "Subsystems/EditorActorSubsystem.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "Tests/LevelToolsetTestFixtures.h"
-#include "Tests/TestAssetSandbox.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"

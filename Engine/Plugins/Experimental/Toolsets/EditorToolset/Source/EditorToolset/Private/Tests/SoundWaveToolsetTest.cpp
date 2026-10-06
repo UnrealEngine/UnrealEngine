@@ -8,7 +8,7 @@
 #include "Sound/SoundWaveProcedural.h"
 #include "SoundWaveToolset.h"
 #include "Tests/SoundWaveToolsetTestFixtures.h"
-#include "Tests/TestAssetSandbox.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"

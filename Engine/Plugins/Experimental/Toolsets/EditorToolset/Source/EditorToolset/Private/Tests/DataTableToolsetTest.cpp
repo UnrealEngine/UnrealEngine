@@ -13,7 +13,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "StructUtils/UserDefinedStruct.h"
-#include "Tests/TestAssetSandbox.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/StrongObjectPtr.h"

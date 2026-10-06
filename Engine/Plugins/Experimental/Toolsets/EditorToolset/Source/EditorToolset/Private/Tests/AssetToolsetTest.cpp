@@ -24,7 +24,7 @@
 #include "Misc/ScopeExit.h"
 #include "ISourceControlModule.h"
 #include "Subsystems/EditorAssetSubsystem.h"
-#include "Tests/TestAssetSandbox.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"

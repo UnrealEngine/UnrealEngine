@@ -13,7 +13,7 @@
 #include "SkeletalMeshEditorSubsystem.h"
 #include "SkeletalMeshToolset.h"
 #include "Subsystems/EditorAssetSubsystem.h"
-#include "Tests/TestAssetSandbox.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/StrongObjectPtr.h"

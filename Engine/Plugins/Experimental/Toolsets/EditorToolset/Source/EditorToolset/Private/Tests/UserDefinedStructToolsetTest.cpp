@@ -5,7 +5,7 @@
 #include "UObject/Package.h"
 
 #include "StructUtils/UserDefinedStruct.h"
-#include "Tests/TestAssetSandbox.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UserDefinedStructToolset.h"
 

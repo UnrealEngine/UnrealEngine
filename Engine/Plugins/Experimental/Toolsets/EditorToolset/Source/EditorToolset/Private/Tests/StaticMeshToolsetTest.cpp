@@ -14,7 +14,7 @@
 #include "StaticMeshEditorSubsystem.h"
 #include "StaticMeshToolset.h"
 #include "Subsystems/EditorAssetSubsystem.h"
-#include "Tests/TestAssetSandbox.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/Package.h"
