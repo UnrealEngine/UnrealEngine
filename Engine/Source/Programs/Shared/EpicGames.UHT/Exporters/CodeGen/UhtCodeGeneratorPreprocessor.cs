@@ -248,10 +248,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 	}
 
-	internal class UhtPreprocessorDefineFactory(UhtHeaderFileID fileID)
+	internal class UhtPreprocessorDefineFactory(string fileID)
 	{
 
-		public UhtHeaderFileID FileID { get; } = fileID;
+		public string FileID { get; } = fileID;
 
 		private readonly Dictionary<int, List<UhtSuffix>> _dictionary = [];
 

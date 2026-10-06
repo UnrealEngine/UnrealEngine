@@ -178,21 +178,16 @@ namespace EpicGames.UHT.Utils
 	/// Lookup tables provide a method of associating actions with given C++ keyword or UE specifier
 	/// </summary>
 	/// <typeparam name="TValue">Keyword or specifier information</typeparam>
-	public class UhtLookupTable<TValue> : UhtLookupTableBase
+	/// <remarks>
+	/// Construct a new table
+	/// </remarks>
+	public class UhtLookupTable<TValue>(StringViewComparer comparer) : UhtLookupTableBase
 	{
 
 		/// <summary>
 		/// Lookup dictionary for the specifiers
 		/// </summary>
-		private readonly Dictionary<StringView, TValue> _lookup;
-
-		/// <summary>
-		/// Construct a new table
-		/// </summary>
-		public UhtLookupTable(StringViewComparer comparer)
-		{
-			_lookup = new Dictionary<StringView, TValue>(comparer);
-		}
+		private readonly Dictionary<StringView, TValue> _lookup = new(comparer);
 
 		/// <summary>
 		/// Add the given value to the lookup table.  It will throw an exception if it is a duplicate.
@@ -233,7 +228,11 @@ namespace EpicGames.UHT.Utils
 	/// A collection of lookup tables by name.
 	/// </summary>
 	/// <typeparam name="TTable">Table type</typeparam>
-	public class UhtLookupTables<TTable> where TTable : UhtLookupTableBase, new()
+	/// <remarks>
+	/// Create a new group of tables
+	/// </remarks>
+	/// <param name="name">The name of the group</param>
+	public class UhtLookupTables<TTable>(string name) where TTable : UhtLookupTableBase, new()
 	{
 
 		/// <summary>
@@ -244,16 +243,7 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// The name of the group of tables
 		/// </summary>
-		public string Name { get; set; }
-
-		/// <summary>
-		/// Create a new group of tables
-		/// </summary>
-		/// <param name="name">The name of the group</param>
-		public UhtLookupTables(string name)
-		{
-			Name = name;
-		}
+		public string Name { get; set; } = name;
 
 		/// <summary>
 		/// Given a table name, return the table.  If not found, a new one will be added with the given name.

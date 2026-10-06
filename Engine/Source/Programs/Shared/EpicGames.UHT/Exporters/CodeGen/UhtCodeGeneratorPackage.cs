@@ -85,7 +85,6 @@ static class UhtClassGeneratorPackage
 
 			UhtSession session = linker.Session;
 			UhtTypeInfo typeInfo = linker.TypeInfo;
-			UhtHeaderFileID fileID = new(linker.Module, linker.HeaderFile);
 
 			UhtUsedDefineScopes<UhtScriptStruct> rigVMStructScopes = new(packageRegistrations.RigVMStructs);
 			UhtUsedDefineScopes<UhtEnum> enumScopes = new(packageRegistrations.Enumerations);
@@ -93,7 +92,7 @@ static class UhtClassGeneratorPackage
 			UhtUsedDefineScopes<UhtClass> classScopes = new(packageRegistrations.Classes);
 			UhtUsedDefineScopes<UhtPartial> partialScopes = new(packageRegistrations.Partials);
 
-			string name = $"Z_CompiledInDeferFile_{fileID}_{package.StrippedName}";
+			string name = $"Z_CompiledInDeferFile_{linker.FileID}_{package.StrippedName}";
 
 			IoHash combinedHash = new(UInt64.MaxValue, UInt64.MaxValue, UInt32.MaxValue);
 

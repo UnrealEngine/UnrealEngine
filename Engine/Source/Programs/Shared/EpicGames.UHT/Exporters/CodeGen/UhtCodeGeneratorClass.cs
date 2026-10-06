@@ -103,18 +103,18 @@ static class UhtCodeGeneratorClass
 					using UhtPreprocessorDefine macro = defineFactory.Make(builder, classObj, UhtSuffix.GeneratedBodyLegacy);
 					builder.Append('\t');
 					AppendGeneratedMacroDeprecationWarning(builder, "GENERATED_UINTERFACE_BODY");
-					builder.Append($"\t{UhtPackageCodeGenerator.DisableDeprecationWarnings} \\\r\n");
+					builder.Append($"\t{UhtCodeGenerator.DisableDeprecationWarnings} \\\r\n");
 					defineFactory.AppendDefines(builder, classObj, UhtSuffixOutput.Constructor);
-					builder.Append($"\t{UhtPackageCodeGenerator.EnableDeprecationWarnings} \\\r\n");
+					builder.Append($"\t{UhtCodeGenerator.EnableDeprecationWarnings} \\\r\n");
 				}
 				else
 				{
 					using UhtPreprocessorDefine macro = defineFactory.Make(builder, classObj, UhtSuffix.GeneratedBody);
-					builder.Append($"\t{UhtPackageCodeGenerator.DisableDeprecationWarnings} \\\r\n");
+					builder.Append($"\t{UhtCodeGenerator.DisableDeprecationWarnings} \\\r\n");
 					defineFactory.AppendDefines(builder, classObj, UhtSuffixOutput.Constructor);
 					AppendAccessSpecifier(builder, classObj);
 					builder.Append(" \\\r\n");
-					builder.Append($"\t{UhtPackageCodeGenerator.EnableDeprecationWarnings} \\\r\n");
+					builder.Append($"\t{UhtCodeGenerator.EnableDeprecationWarnings} \\\r\n");
 				}
 
 				if (alternateUsesLegacy)
@@ -1086,7 +1086,7 @@ static class UhtCodeGeneratorClass
 				{
 					AppendGeneratedMacroDeprecationWarning(builder, deprecatedMacroName);
 				}
-				builder.Append(UhtPackageCodeGenerator.DisableDeprecationWarnings).Append(" \\\r\n");
+				builder.Append(UhtCodeGenerator.DisableDeprecationWarnings).Append(" \\\r\n");
 				builder.Append("public: \\\r\n");
 				defineFactory.AppendDefines(builder, classObj, classObj != bodyClassObj ? UhtSuffixOutput.Implementation : UhtSuffixOutput.ConstructorOrImplementation);
 				if (isLegacy)
@@ -1098,7 +1098,7 @@ static class UhtCodeGeneratorClass
 					AppendAccessSpecifier(builder, classObj);
 					builder.Append(" \\\r\n");
 				}
-				builder.Append(UhtPackageCodeGenerator.EnableDeprecationWarnings).Append(" \\\r\n");
+				builder.Append(UhtCodeGenerator.EnableDeprecationWarnings).Append(" \\\r\n");
 				session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.GeneratedMacro);
 			}
 			return builder;

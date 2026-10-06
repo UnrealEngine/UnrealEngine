@@ -775,7 +775,7 @@ namespace EpicGames.UHT.Types
 						if (FunctionType == UhtFunctionType.Function && FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.DeclaredConst) && !FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintPure))
 						{
 							// @todo: the presence of const and one or more outputs does not guarantee that there are
-							// no side effects. On GCC and clang we could use __attribure__((pure)) or __attribute__((const))
+							// no side effects. On GCC and clang we could use __attribute__((pure)) or __attribute__((const))
 							// or we could just rely on the use marking things BlueprintPure. Either way, checking the C++
 							// const identifier to determine purity is not desirable. We should remove the following logic:
 
@@ -1019,7 +1019,7 @@ namespace EpicGames.UHT.Types
 					{
 						if (outerClass == null)
 						{
-							this.LogError($"FieldNofity function '{SourceName}' are only valid as UClass member function.");
+							this.LogError($"FieldNotify function '{SourceName}' are only valid as UClass member function.");
 						}
 
 						if (ParameterProperties.Length != 0)

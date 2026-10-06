@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Text;
@@ -10,98 +9,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-
-	/// <summary>
-	/// File ID for the given header
-	/// </summary>
-	public readonly record struct UhtHeaderFileID : ISpanFormattable
-	{
-		private readonly string _fileID;
-
-		/// <summary>
-		/// Generate the file ID for the header file
-		/// </summary>
-		/// <param name="module">Module containing the optional header</param>
-		/// <param name="headerFile">Option header.  If null, file id will be based on module's base directory</param>
-		public UhtHeaderFileID(UhtModule module, UhtHeaderFile? headerFile)
-		{
-			_fileID = GenerateFileID(module.Session, headerFile != null ? headerFile.FilePath : module.Module.BaseDirectory);
-		}
-
-		/// <inheritdoc/>
-		public override readonly string ToString() => _fileID;
-
-		/// <summary>
-		/// Convert to a string
-		/// </summary>
-		/// <param name="format"></param>
-		/// <param name="formatProvider"></param>
-		/// <returns></returns>
-		public readonly string ToString(string? format, IFormatProvider? formatProvider) => _fileID;
-
-		/// <summary>
-		/// Format the expression
-		/// </summary>
-		/// <param name="destination"></param>
-		/// <param name="charsWritten"></param>
-		/// <param name="format"></param>
-		/// <param name="provider"></param>
-		/// <returns></returns>
-		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
-		{
-			return destination.TryWrite($"{_fileID}", out charsWritten);
-		}
-
-		private static string GenerateFileID(UhtSession session, string filePath)
-		{
-			// Try and make a relative path to either the engine or project directory
-			bool isRelative = !Path.IsPathRooted(filePath);
-			(filePath, isRelative) = MakeRelativePath(filePath, isRelative, session.EngineDirectory);
-			(filePath, isRelative) = MakeRelativePath(filePath, isRelative, session.ProjectDirectory);
-
-			// Remove any leading ..\ or ../
-			ReadOnlySpan<char> sourceSpan = filePath.AsSpan();
-			if (isRelative)
-			{
-				while (sourceSpan.Length > 2 &&
-					sourceSpan[0] == '.' &&
-					sourceSpan[1] == '.' &&
-					(sourceSpan[2] == '\\' || sourceSpan[2] == '/'))
-				{
-					sourceSpan = sourceSpan[3..];
-				}
-			}
-
-			// Copy the remaining characters and replace anything that isn't alpha or numeric with '_'
-			Span<char> destinationSpan = stackalloc char[sourceSpan.Length];
-			sourceSpan.CopyTo(destinationSpan);
-			for (int index = 0; index < destinationSpan.Length; ++index)
-			{
-				if (!UhtFCString.IsAlnum(destinationSpan[index]))
-				{
-					destinationSpan[index] = '_';
-				}
-			}
-
-			// Format the final string
-			return $"FID_{destinationSpan}";
-		}
-
-		private static (string filePath, bool isRelative) MakeRelativePath(string filePath, bool isRelative, string? possibleRoot)
-		{
-			if (!isRelative && possibleRoot != null)
-			{
-				string? directory = Path.GetDirectoryName(possibleRoot);
-				if (!String.IsNullOrEmpty(directory))
-				{
-					filePath = Path.GetRelativePath(directory, filePath);
-					isRelative = !Path.IsPathRooted(filePath);
-				}
-			}
-			return (filePath, isRelative);
-		}
-	}
-
 	/// <summary>
 	/// Name of an event's parameter structure
 	/// </summary>

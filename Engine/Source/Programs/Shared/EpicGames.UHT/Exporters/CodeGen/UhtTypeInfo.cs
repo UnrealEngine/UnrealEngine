@@ -118,51 +118,50 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// The object linker is just a combination of a module and the type information.
 	/// The module is required for the implementation of IUhtObjectLinker
 	/// </summary>
-	readonly record struct UhtObjectLinker : IUhtObjectLinker
+	/// <remarks>
+	/// Construct a new instance
+	/// </remarks>
+	/// <param name="typeInfo">Gathered type information about all the types</param>
+	/// <param name="module">Current module being linked</param>
+	/// <param name="headerFile">Optional header being processed</param>
+	internal class UhtObjectLinker(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? headerFile = null) : IUhtObjectLinker
 	{
-		/// <summary>
-		/// Construct a new instance
-		/// </summary>
-		/// <param name="typeInfo">Gathered type information about all the types</param>
-		/// <param name="module">Current module being linked</param>
-		/// <param name="headerFile">Optional header being processed</param>
-		public UhtObjectLinker(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? headerFile = null)
-		{
-			TypeInfo = typeInfo;
-			Module = module;
-			HeaderFile = headerFile;
-		}
 
 		/// <summary>
 		/// Type information
 		/// </summary>
-		public readonly UhtTypeInfo TypeInfo;
+		public readonly UhtTypeInfo TypeInfo = typeInfo;
 
 		/// <summary>
 		/// Module being generated
 		/// </summary>
-		public readonly UhtModule Module;
+		public readonly UhtModule Module = module;
 
 		/// <summary>
 		/// The header file being processed
 		/// </summary>
-		public readonly UhtHeaderFile? HeaderFile;
+		public readonly UhtHeaderFile? HeaderFile = headerFile;
+
+		/// <summary>
+		/// FileID associated with the header or with the module if there is no header
+		/// </summary>
+		public readonly string FileID = module.GenerateFileID(headerFile);
 
 		/// <summary>
 		/// Factory object associated with the code generation
 		/// </summary>
-		public readonly IUhtExportFactory Factory => TypeInfo.Factory;
+		public IUhtExportFactory Factory => TypeInfo.Factory;
 
 		/// <summary>
 		/// Session associated with this run
 		/// </summary>
-		public readonly UhtSession Session => TypeInfo.Session;
+		public UhtSession Session => TypeInfo.Session;
 
 		/// <inheritdoc/>
-		public readonly bool IsCrossModuleRef(UhtObject obj) => obj.Module != Module;
+		public bool IsCrossModuleRef(UhtObject obj) => obj.Module != Module;
 
 		/// <inheritdoc/>
-		public readonly int GetModuleIndex(UhtModule otherModule)
+		public int GetModuleIndex(UhtModule otherModule)
 		{
 			ref UhtTypeInfo.ModuleInfo moduleInfo = ref TypeInfo.Modules[Module.ModuleIndex];
 			if (moduleInfo.ReferencedModules == null)
@@ -180,7 +179,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		/// <inheritdoc/>
-		public readonly int GetObjectIndex(UhtObject obj)
+		public int GetObjectIndex(UhtObject obj)
 		{
 			ref UhtTypeInfo.ModuleInfo moduleInfo = ref TypeInfo.Modules[obj.Module.ModuleIndex];
 			if (moduleInfo.LinkableObjects == null)
