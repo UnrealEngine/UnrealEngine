@@ -48,6 +48,9 @@ public:
 	/** True when the active PCG tool opts into the standard transform gizmo. */
 	bool ActiveToolUsesTransformGizmo() const;
 
+	/** Returns true if the active tool has no unapplied changes, or if the user confirms discarding them. */
+	bool ConfirmDiscardOfActiveToolChanges() const;
+
 protected:
 	virtual void CreateToolkit() override;
 	virtual TSharedRef<FLegacyEdModeWidgetHelper> CreateWidgetHelper() override;
@@ -62,9 +65,6 @@ protected:
 
 	/** Registers a tool like UEdMode::RegisterTool, then rebinds its command to confirm discarding unapplied changes before switching tools. */
 	void RegisterToolWithSwitchConfirmation(TSharedPtr<FUICommandInfo> UICommand, FString ToolIdentifier, UInteractiveToolBuilder* Builder);
-
-	/** Returns true if the active tool has no unapplied changes, or if the user confirms discarding them. */
-	bool ConfirmDiscardOfActiveToolChanges() const;
 
 	void ConfigureRealTimeViewportsOverride(bool bEnable);
 

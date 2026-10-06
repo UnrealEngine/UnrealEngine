@@ -42,6 +42,31 @@ FPCGEditorModeToolkitBuilder::FPCGEditorModeToolkitBuilder(FToolkitBuilderArgs& 
 {
 }
 
+void FPCGEditorModeToolkitBuilder::AddPaletteWithSwitchConfirmation(TSharedPtr<FToolPalette> Palette)
+{
+	const TSharedPtr<FUICommandInfo> LoadAction = Palette->LoadToolPaletteAction;
+	AddPalette(MoveTemp(Palette));
+
+	const FUIAction* BaseAction = LoadToolPaletteCommandList->GetActionForCommand(LoadAction);
+	if (!ensure(BaseAction))
+	{
+		return;
+	}
+
+	// The base action only swaps the palette, so wrap it to give the owner a chance to confirm and clean up first.
+	FUIAction ConfirmedAction = *BaseAction;
+	ConfirmedAction.ExecuteAction = FExecuteAction::CreateSPLambda(this, [this, BaseExecute = BaseAction->ExecuteAction, CommandName = LoadAction->GetCommandName()]()
+	{
+		const bool bIsActivePalette = ActivePalette && ActivePalette->LoadToolPaletteAction->GetCommandName() == CommandName;
+		if (bIsActivePalette || !OnConfirmPaletteSwitch.IsBound() || OnConfirmPaletteSwitch.Execute())
+		{
+			BaseExecute.ExecuteIfBound();
+		}
+	});
+
+	LoadToolPaletteCommandList->MapAction(LoadAction, ConfirmedAction);
+}
+
 void FPCGEditorModeToolkitBuilder::UpdateContentForCategory(FName InActiveCategoryName, FText InActiveCategoryText)
 {
 	if ( !MainContentVerticalBox.IsValid() )
@@ -513,37 +538,39 @@ void FPCGEditorModeToolkit::RegisterPalettes()
 	ToolkitBuilderArgs.ToolkitSections = ToolkitSections;
 	ToolkitBuilderArgs.SelectedCategoryTitleVisibility = EVisibility::Collapsed;
 
-	ToolkitBuilder = MakeShared<FPCGEditorModeToolkitBuilder>(ToolkitBuilderArgs);
+	const TSharedRef<FPCGEditorModeToolkitBuilder> PCGToolkitBuilder = MakeShared<FPCGEditorModeToolkitBuilder>(ToolkitBuilderArgs);
+	PCGToolkitBuilder->OnConfirmPaletteSwitch.BindSP(this, &FPCGEditorModeToolkit::ConfirmPaletteSwitch);
+	ToolkitBuilder = PCGToolkitBuilder;
 		
 	{
 		FString ToolIdentifier = UPCGInteractiveToolSettings_Spline::StaticGetToolTag().ToString();
 		TSharedPtr<FPCGToolPalette> DrawSplineToolSection = MakeShared<FPCGToolPalette>(PaletteCommands.LoadSplineContextPalette, ToolCommands.GetLineContextToolCommands());
-		ToolkitBuilder->AddPalette(MoveTemp(DrawSplineToolSection));
+		PCGToolkitBuilder->AddPaletteWithSwitchConfirmation(MoveTemp(DrawSplineToolSection));
 	}
 
 	{
 		FString ToolIdentifier = UPCGInteractiveToolSettings_PaintTool::StaticGetToolTag().ToString();
 		TSharedPtr<FPCGToolPalette> PaintToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadPaintContextPalette, ToolCommands.GetPaintContextToolCommands());
-		ToolkitBuilder->AddPalette(MoveTemp(PaintToolPalette));
+		PCGToolkitBuilder->AddPaletteWithSwitchConfirmation(MoveTemp(PaintToolPalette));
 	}
 
 	{
 		FString ToolIdentifier = UPCGInteractiveToolSettings_Volume::StaticGetToolTag().ToString();
 		TSharedPtr<FPCGToolPalette> VolumeToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadVolumeContextPalette, ToolCommands.GetVolumeContextToolCommands());
-		ToolkitBuilder->AddPalette(MoveTemp(VolumeToolPalette));
+		PCGToolkitBuilder->AddPaletteWithSwitchConfirmation(MoveTemp(VolumeToolPalette));
 	}
 
 	{
 		FString ToolIdentifier = UPCGQueryTool::StaticGetToolTag().ToString();
 		TSharedPtr<FPCGToolPalette> QueryToolPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadQueryContextPalette, ToolCommands.GetQueryContextToolCommands());
-		ToolkitBuilder->AddPalette(MoveTemp(QueryToolPalette));
+		PCGToolkitBuilder->AddPaletteWithSwitchConfirmation(MoveTemp(QueryToolPalette));
 	}
 
 	if (PCGEdModeToolkit::CVarEnableManualEditPalette.GetValueOnAnyThread())
 	{
 		FString ToolIdentifier = UPCGInteractiveToolSettings_ManualEdit::StaticGetToolTag().ToString();
 		TSharedPtr<FPCGToolPalette> ManualEditPalette = MakeShared<FPCGToolPalette>(PaletteCommands.LoadManualContextPalette, ToolCommands.GetManualEditContextToolCommands());
-		ToolkitBuilder->AddPalette(MoveTemp(ManualEditPalette));
+		PCGToolkitBuilder->AddPaletteWithSwitchConfirmation(MoveTemp(ManualEditPalette));
 	}
 
 	ToolkitBuilder->SetActivePaletteOnLoad(PaletteCommands.LoadSplineContextPalette.Get());
@@ -605,6 +632,30 @@ void FPCGEditorModeToolkit::OnActivePaletteChanged()
 		bool bPaletteChanged = !LastPaletteWithActiveTool.GetValue().IsEqual(CurrentlyActivePaletteName); 
 		ToolPresetSection->HidePresets(bPaletteChanged);
 	}
+}
+
+bool FPCGEditorModeToolkit::ConfirmPaletteSwitch() const
+{
+	const UEdMode* EditorMode = GetScriptableEditorMode().Get();
+	if (!EditorMode)
+	{
+		return true;
+	}
+
+	const UPCGEditorMode* PCGEditorMode = Cast<UPCGEditorMode>(EditorMode);
+	if (PCGEditorMode && !PCGEditorMode->ConfirmDiscardOfActiveToolChanges())
+	{
+		return false;
+	}
+
+	// Each tool belongs to a palette, so end it rather than leaving its details showing under a different palette.
+	UEditorInteractiveToolsContext* ToolsContext = EditorMode->GetInteractiveToolsContext();
+	if (ToolsContext && ToolsContext->HasActiveTool())
+	{
+		ToolsContext->EndTool(EToolShutdownType::Cancel);
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -20,6 +20,13 @@ class FPCGEditorModeToolkitBuilder : public FToolkitBuilder
 public:
 	explicit FPCGEditorModeToolkitBuilder(FToolkitBuilderArgs& Args);
 
+	/** Adds a palette like AddPalette, then rebinds its load command to run OnConfirmPaletteSwitch before switching to it. */
+	void AddPaletteWithSwitchConfirmation(TSharedPtr<FToolPalette> Palette);
+
+	DECLARE_DELEGATE_RetVal(bool, FOnConfirmPaletteSwitch);
+	/** Called before switching to a different palette. Returning false keeps the current palette. */
+	FOnConfirmPaletteSwitch OnConfirmPaletteSwitch;
+
 protected:
 	virtual void UpdateContentForCategory(FName InActiveCategoryName, FText InActiveCategoryText) override;
 };
@@ -98,6 +105,8 @@ private:
 	void CreateWidgets();
 
 	void OnActivePaletteChanged();
+	/** Confirms discarding unapplied tool changes and ends the active tool. Returns false if the user cancels the switch. */
+	bool ConfirmPaletteSwitch() const;
 
 	/** UI overlay in the viewport to accept or cancel the current tool. */
 	TSharedPtr<SPCGEdModeAcceptToolOverlay> AcceptToolWidget;
