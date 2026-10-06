@@ -709,17 +709,9 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 							AudioDecoder.Decoder->DrainForCodecChange();
 						}
 					}
-					else if (Type == EStreamType::Subtitle)
+					else //if (Type == EStreamType::Subtitle)
 					{
 						SubtitleDecoder.bRequireCodecChange = true;
-					}
-					else
-					{
-						FErrorDetail err;
-						err.SetFacility(Facility::EFacility::Player);
-						err.SetMessage("Codec change not supported");
-						err.SetCode(INTERR_CODEC_CHANGE_NOT_SUPPORTED);
-						PostError(err);
 					}
 				}
 				FAccessUnit::Release(PeekedAU);
