@@ -8,7 +8,7 @@ using { /Verse.org/SpatialMath }
 # Native implementation for entity.GetPhysicsSceneComponent() extension method
 GetPhysicsSceneForEntity<native><epic_internal>(Entity:entity)<decides><predicts><transacts>:physics_scene_component
 
-EmptyOverlapHitsGenerator<epic_internal><native>()<transacts>:generator(overlap_hit)
+EmptyOverlapHitsGenerator<epic_internal><native>()<predicts><transacts>:generator(overlap_hit)
 
 EmptySweepHitsGenerator<epic_internal><native>()<predicts><transacts>:generator(sweep_hit)
 
@@ -28,6 +28,11 @@ EmptySweepHitsGenerator<epic_internal><native>()<predicts><transacts>:generator(
 (Entity:entity).FindOverlapHits<public>(GlobalTransform:transform, Volume:collision_volume)<transacts>:generator(overlap_hit) =
     if (PhysicsScene := GetPhysicsSceneForEntity[Entity]):
         return PhysicsScene.FindShapeOverlaps(Volume, GlobalTransform)
+    return EmptyOverlapHitsGenerator()
+
+(Entity:entity).FindOverlapHitsPredicts<epic_internal>(GlobalTransform:transform, Volume:collision_volume)<predicts><transacts>:generator(overlap_hit) =
+    if (PhysicsScene := GetPhysicsSceneForEntity[Entity]):
+        return PhysicsScene.FindShapeOverlapsPredicts(Volume, GlobalTransform)
     return EmptyOverlapHitsGenerator()
 
 @doc("{
@@ -77,6 +82,11 @@ physics_scene_component<native><epic_internal> := class<final><epic_internal><fi
         QueryShape:collision_volume, 
         QueryTransform:transform
         )<transacts>:generator(overlap_hit)
+
+    FindShapeOverlapsPredicts<epic_internal><native>(
+        QueryShape:collision_volume,
+        QueryTransform:transform
+        )<predicts><transacts>:generator(overlap_hit)
 
     # Trace QueryShape from QueryTransform along the vector QueryTraceVector and return all hits
     # Not all query shape types are supported - the query will fail if an unsupported type is used.

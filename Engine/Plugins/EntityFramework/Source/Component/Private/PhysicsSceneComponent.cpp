@@ -199,6 +199,11 @@ namespace verse
 		PhysicsScene->OverlapShape(QueryShape, VerseSpatialMath::GetFTransform(QueryTransform), HitCollector);
 	}
 
+	void physics_scene_component::FindShapeOverlapsPredicts(TNonNullPtr<verse::collision_volume> QueryShape, FVTransform const& QueryTransform, TArray<verse::overlap_hit>& OutHits) const
+	{
+		FindShapeOverlaps(QueryShape, QueryTransform, OutHits);
+	}
+
 	void physics_scene_component::FindShapeSweepHits(TNonNullPtr<verse::collision_volume> QueryShape, FVTransform const& QueryTransform, FVVector3 const& QueryTraceVector, TArray<verse::sweep_hit>& OutHits) const
 	{
 		// OutHits is pure output (not in-out) and must be initialized.
