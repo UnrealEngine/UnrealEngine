@@ -4,6 +4,7 @@
 #include "AssetDataGathererPrivate.h"
 #include "AssetRegistry.h"
 #include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
+#include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "AssetRegistry/AssetRegistryTelemetry.h"
 #include "AssetRegistryImpl.h"
 
@@ -5020,22 +5021,10 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			DiskCachedAssetData->DependencyData.bHasDependencyData = bGatherDependsData;
 
 			bool MustBeHandledByGameThread = false;
-			// 
-			// In the future, we may need to process certain assets on the game thread because, e.g.,
-			// we may need to support PostLoadAssetRegistryTags running on the game thread. 
-			// The infrastructure is provided here to handle that case. In order to do so,
-			// implement ClassRequiresGameThreadProcessing in UAssetRegistryImpl and call it as shown below
-			// The rest of the functions in the asset registry respect the separation of data into general and 
-			// ForGameThread containers. In particular, these are consumed in FAssetRegistryImpl::TickGatherer.
-			// 
-			//for (const FAssetData& AssetData : DiskCachedAssetData->AssetDataList)
-			//{
-			//	if (AssetRegistry.ClassRequiresGameThreadProcessing(AssetData.GetClass()))
-			//	{
-			//		MustBeHandledByGameThread = true;
-			//		break;
-			//	}
-			//}
+#if WITH_EDITOR
+			// Only assets saved before tag formats were normalized need a reflection-based tag fixup, which must run on the game thread
+			MustBeHandledByGameThread = UE::AssetRegistry::PackageMayNeedReflectionBasedTagFixup(DiskCachedAssetData->DependencyData.PackageData.FileVersionUE);
+#endif
 
 			TArray<TUniquePtr<FAssetData>, FBatchInlineAllocator>& TargetAssetResults = MustBeHandledByGameThread ? LocalAssetResultsForGameThread : LocalAssetResults;
 			TArray<FPackageDependencyData, FBatchInlineAllocator>& TargetDependencyResults = MustBeHandledByGameThread ? LocalDependencyResultsForGameThread : LocalDependencyResults;
@@ -5145,22 +5134,10 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 				LocalCookedPackageNamesWithoutAssetDataResults.Append(MoveTemp(ReadContext->CookedPackageNamesWithoutAssetData));
 
 				bool MustBeHandledByGameThread = false;
-				// 
-				// In the future, we may need to process certain assets on the game thread because, e.g.,
-				// we may need to support PostLoadAssetRegistryTags running on the game thread. 
-				// The infrastructure is provided here to handle that case. In order to do so,
-				// implement ClassRequiresGameThreadProcessing in UAssetRegistryImpl and call it as shown below
-				// The rest of the functions in the asset registry respect the separation of data into general and 
-				// ForGameThread containers. In particular, these are consumed in FAssetRegistryImpl::TickGatherer.
-				// 
-				//for (const FAssetData* BackgroundAssetData : ReadContext.AssetDataFromFile)
-				//{
-				//	if (AssetRegistry.ClassRequiresGameThreadProcessing(BackgroundAssetData->GetClass()))
-				//	{
-				//		MustBeHandledByGameThread = true;
-				//		break;
-				//	}
-				//}
+#if WITH_EDITOR
+				// Only assets saved before tag formats were normalized need a reflection-based tag fixup, which must run on the game thread
+				MustBeHandledByGameThread = UE::AssetRegistry::PackageMayNeedReflectionBasedTagFixup(ReadContext->DependencyData.PackageData.FileVersionUE);
+#endif
 
 				TArray<TUniquePtr<FAssetData>, FBatchInlineAllocator>& TargetAssetResults =
 					MustBeHandledByGameThread ? LocalAssetResultsForGameThread : LocalAssetResults;
@@ -5175,72 +5152,81 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 		}
 	}
 
+	TArray<TPair<FString, UE::AssetDataGather::FDirectoryResults>> LocalResultsByDirectory;
+	const int32 NumLocalResults = LocalAssetResults.Num() + LocalAssetResultsForGameThread.Num() + LocalDependencyResults.Num() + LocalDependencyResultsForGameThread.Num();
+	// Gather the results into the thread-shared, directory-partitioned tree
+	{
+		TMap<FString, int32> DirectoryToIndex;
+		TStringBuilder<256> KeyBuilder;
+		FString CachedDirectory;
+		int32 CachedDirectoryIndex = INDEX_NONE;
+		auto FindOrAddDirResults = [&LocalResultsByDirectory, &DirectoryToIndex, &CachedDirectory, &CachedDirectoryIndex](FStringView Directory)
+			-> UE::AssetDataGather::FDirectoryResults&
+		{
+			// Results usually arrive grouped by directory
+			if (CachedDirectoryIndex == INDEX_NONE || !FStringView(CachedDirectory).Equals(Directory, ESearchCase::IgnoreCase))
+			{
+				CachedDirectory = Directory;
+				int32& Index = DirectoryToIndex.FindOrAdd(CachedDirectory, INDEX_NONE);
+				if (Index == INDEX_NONE)
+				{
+					Index = LocalResultsByDirectory.Emplace(CachedDirectory, UE::AssetDataGather::FDirectoryResults());
+				}
+				CachedDirectoryIndex = Index;
+			}
+			return LocalResultsByDirectory[CachedDirectoryIndex].Value;
+		};
+
+		FName CachedAssetDir;
+		auto FindOrAddAssetDirResults = [&KeyBuilder, &CachedAssetDir, &CachedDirectoryIndex, &FindOrAddDirResults, &LocalResultsByDirectory](FName PackagePath)
+			-> UE::AssetDataGather::FDirectoryResults&
+		{
+			if (CachedDirectoryIndex != INDEX_NONE && PackagePath == CachedAssetDir)
+			{
+				return LocalResultsByDirectory[CachedDirectoryIndex].Value;
+
+			}
+			KeyBuilder.Reset();
+			PackagePath.AppendString(KeyBuilder);
+			CachedAssetDir = PackagePath;
+			return FindOrAddDirResults(KeyBuilder.ToView());
+		};
+		for (TUniquePtr<FAssetData>& AssetData : LocalAssetResults)
+		{
+			FindOrAddAssetDirResults(AssetData->PackagePath).AssetResults.Add(MoveTemp(AssetData));
+		}
+		for (TUniquePtr<FAssetData>& AssetData : LocalAssetResultsForGameThread) //-V1078
+		{
+			FindOrAddAssetDirResults(AssetData->PackagePath).AssetResultsForGameThread.Add(MoveTemp(AssetData));
+		}
+		for (FPackageDependencyData& DependencyData : LocalDependencyResults)
+		{
+			KeyBuilder.Reset();
+			DependencyData.PackageName.AppendString(KeyBuilder);
+			FindOrAddDirResults(FPathViews::GetPath(KeyBuilder.ToView())).DependencyResults.Add(MoveTemp(DependencyData));
+		}
+		for (FPackageDependencyData& DependencyData : LocalDependencyResultsForGameThread) //-V1078
+		{
+			KeyBuilder.Reset();
+			DependencyData.PackageName.AppendString(KeyBuilder);
+			FindOrAddDirResults(FPathViews::GetPath(KeyBuilder.ToView())).DependencyResultsForGameThread.Add(MoveTemp(DependencyData));
+		}
+	}
+
 	int32 NumOutstandingAfterTick = 0;
 	int32 NumAvailableFilesAfterTick = 0;
 	bool bShouldRequestAsyncCacheSave = false;
 	{
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
-
-		// Submit the results into the thread-shared, directory-partitioned tree
+		for (TPair<FString, UE::AssetDataGather::FDirectoryResults>& Pair : LocalResultsByDirectory)
 		{
-			TStringBuilder<256> KeyBuilder;
-			FName CachedAssetDir;
-			UE::AssetDataGather::FDirectoryResults* CachedAssetDirResults = nullptr;
-			auto FindOrAddAssetDirResults = [this, &KeyBuilder, &CachedAssetDir, &CachedAssetDirResults](FName PackagePath)
-				-> UE::AssetDataGather::FDirectoryResults&
-			{
-				if (CachedAssetDirResults && PackagePath == CachedAssetDir)
-				{
-					return *CachedAssetDirResults;
-				}
-				KeyBuilder.Reset();
-				PackagePath.AppendString(KeyBuilder);
-
-				CachedAssetDirResults = &PackageResultsByDirectory.FindOrAdd(KeyBuilder.ToView());
-				CachedAssetDir = PackagePath;
-				return *CachedAssetDirResults;
-			};
-			// PVS complains that we are iterating on an empty loop for the game thread version of these containers.
-			// We suppress that warning as the code is setup intentionally for enabling the code above that populates these 
-			// lists and iterating the empty list is cheap.
-			for (TUniquePtr<FAssetData>& AssetData : LocalAssetResults)
-			{
-				UE::AssetDataGather::FDirectoryResults& DirectoryResults = FindOrAddAssetDirResults(AssetData->PackagePath);
-				DirectoryResults.AssetResults.Add(MoveTemp(AssetData));
-			}
-			for (TUniquePtr<FAssetData>& AssetData : LocalAssetResultsForGameThread) //-V1078
-			{
-				UE::AssetDataGather::FDirectoryResults& DirectoryResults = FindOrAddAssetDirResults(AssetData->PackagePath);
-				DirectoryResults.AssetResultsForGameThread.Add(MoveTemp(AssetData));
-			}
-
-			FString CachedDepDir;
-			UE::AssetDataGather::FDirectoryResults* CachedDepDirResults = nullptr;
-			auto FindOrAddDependencyDirResults = [this, &KeyBuilder, &CachedDepDir, &CachedDepDirResults](FName PackageName)
-				-> UE::AssetDataGather::FDirectoryResults&
-			{
-				KeyBuilder.Reset();
-				PackageName.AppendString(KeyBuilder);
-				FStringView DirView = FPathViews::GetPath(KeyBuilder.ToView());
-				if (!CachedDepDir.IsEmpty() && FStringView(CachedDepDir).Equals(DirView, ESearchCase::IgnoreCase))
-				{
-					return *CachedDepDirResults;
-				}
-				CachedDepDirResults = &PackageResultsByDirectory.FindOrAdd(DirView);
-				CachedDepDir = DirView;
-				return *CachedDepDirResults;
-			};
-			for (FPackageDependencyData& DependencyData : LocalDependencyResults)
-			{
-				FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResults.Add(MoveTemp(DependencyData));
-			}
-			for (FPackageDependencyData& DependencyData : LocalDependencyResultsForGameThread) //-V1078
-			{
-				FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResultsForGameThread.Add(MoveTemp(DependencyData));
-			}
-			NumResultsByDirectory += LocalAssetResults.Num() + LocalAssetResultsForGameThread.Num()
-				+ LocalDependencyResults.Num() + LocalDependencyResultsForGameThread.Num();
+			UE::AssetDataGather::FDirectoryResults& DirectoryResults = PackageResultsByDirectory.FindOrAdd(Pair.Key);
+			DirectoryResults.AssetResults.Append(MoveTemp(Pair.Value.AssetResults));
+			DirectoryResults.AssetResultsForGameThread.Append(MoveTemp(Pair.Value.AssetResultsForGameThread));
+			DirectoryResults.DependencyResults.Append(MoveTemp(Pair.Value.DependencyResults));
+			DirectoryResults.DependencyResultsForGameThread.Append(MoveTemp(Pair.Value.DependencyResultsForGameThread));
 		}
+		NumResultsByDirectory += NumLocalResults;
 		CookedPackageNamesWithoutAssetDataResults.Append(MoveTemp(LocalCookedPackageNamesWithoutAssetDataResults));
 		VerseResults.Append(MoveTemp(LocalVerseResults));
 		BlockedResults.Append(MoveTemp(LocalBlockedResults));

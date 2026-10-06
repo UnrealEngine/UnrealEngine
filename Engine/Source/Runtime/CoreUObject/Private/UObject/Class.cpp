@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/Class.h"
+#include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "HAL/ThreadSafeBool.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Misc/ScopeLock.h"
 #include "Serialization/MemoryWriter.h"
 #include "Misc/ConfigCacheIni.h"
@@ -27,6 +29,7 @@
 #include "UObject/Package.h"
 #include "UObject/MetaData.h"
 #include "Templates/Casts.h"
+#include "Templates/Function.h"
 #include "Templates/MemoryOps.h"
 #include "UObject/DebugSerializationFlags.h"
 #include "UObject/PropertyTag.h"
@@ -5524,26 +5527,31 @@ void UClass::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>&
 	);
 }
 
-void UClass::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
+namespace UE::CoreUObject::Private
 {
-	//@TODO this is not actually thread safe and should be guarded to avoid execution in parallel with BP compilation
-	// the ensure should help catch this via TSAN. UE-209240
-	// Unfortunately, we cannot simply limit the PostLoadAssetRegistryTags fixup to native classes because the base
-	// UObject::ThreadedPostLoadAssetRegistryTags iterates over the properties of non-native types and performs fixup.
-	ensure(!bLayoutChanging);
-
-	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);
-
-	static const FName ParentClassFName("ParentClass");
-	FString ParentClassTagValue = Context.GetAssetData().GetTagValueRef<FString>(ParentClassFName);
-	if (!ParentClassTagValue.IsEmpty() && FPackageName::IsShortPackageName(ParentClassTagValue))
+	static void UpgradeClassAssetRegistryTags(UE::AssetRegistry::FTagUpgradeContext& Context)
 	{
-		FTopLevelAssetPath ParentClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(ParentClassTagValue, ELogVerbosity::Warning, TEXT("UClass::ThreadedPostLoadAssetRegistryTagsOverride"));
-		if (!ParentClassPathName.IsNull())
+		static const FName ParentClassFName("ParentClass");
+		const FString ParentClassTagValue = Context.GetAssetData().GetTagValueRef<FString>(ParentClassFName);
+		if (!ParentClassTagValue.IsEmpty() && FPackageName::IsShortPackageName(ParentClassTagValue))
 		{
-			Context.AddTagToUpdate(FAssetRegistryTag(ParentClassFName, ParentClassPathName.ToString(), FAssetRegistryTag::TT_Alphabetical));
+			const FTopLevelAssetPath ParentClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(ParentClassTagValue, ELogVerbosity::Warning, TEXT("UClass::UpgradeAssetRegistryTags"));
+			if (!ParentClassPathName.IsNull())
+			{
+				Context.AddTagToUpdate(UObject::FAssetRegistryTag(ParentClassFName, ParentClassPathName.ToString(), UObject::FAssetRegistryTag::TT_Alphabetical));
+			}
 		}
 	}
+
+	static FDelayedAutoRegisterHelper GRegisterClassTagUpgrader(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+	{
+		UE::AssetRegistry::FTagUpgrader Upgrader;
+		Upgrader.ClassPath = FTopLevelAssetPath(TEXT("/Script/CoreUObject"), TEXT("Class"));
+		Upgrader.UpgradeFn = &UpgradeClassAssetRegistryTags;
+		// This fixup only affects content saved before class paths in tags to not use Short Paths
+		Upgrader.RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
+		UE::AssetRegistry::FTagUpgraderRegistry::Get().Register(Upgrader);
+	});
 }
 #endif // WITH_EDITOR
 

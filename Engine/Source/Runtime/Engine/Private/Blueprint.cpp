@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/Blueprint.h"
-#include "Engine/BlueprintCompileOptions.h"
 
+#include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "Engine/BlueprintCompileOptions.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Templates/Function.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/BlueprintsObjectVersion.h"
 #include "EngineLogs.h"
@@ -1203,13 +1206,25 @@ void UBlueprint::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetada
 		.SetDisplayName(NSLOCTEXT("UBlueprint", "NumBlueprintComponents", "Blueprint Components"))
 		.SetTooltip(NSLOCTEXT("UBlueprint", "NumBlueprintComponentsTooltip", "The number of blueprint components in this blueprint.")));
 }
-#endif
 
-void UBlueprint::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
+namespace UE::Blueprint::Private
 {
-	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);
-	PostLoadBlueprintAssetRegistryTags(Context);
+	static void UpgradeBlueprintAssetRegistryTags(UE::AssetRegistry::FTagUpgradeContext& Context)
+	{
+		UBlueprint::PostLoadBlueprintAssetRegistryTags(Context.GetTagsContext());
+	}
+
+	static FDelayedAutoRegisterHelper GRegisterBlueprintTagUpgrader(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+	{
+		UE::AssetRegistry::FTagUpgrader Upgrader;
+		Upgrader.ClassPath = FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("Blueprint"));
+		Upgrader.UpgradeFn = &UpgradeBlueprintAssetRegistryTags;
+		// This fixup only affects content saved before class paths in tags to not use Short Paths
+		Upgrader.RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
+		UE::AssetRegistry::FTagUpgraderRegistry::Get().Register(Upgrader);
+	});
 }
+#endif // WITH_EDITOR
 
 void UBlueprint::PostLoadBlueprintAssetRegistryTags(const FAssetData& InAssetData, TArray<FAssetRegistryTag>& OutTagsAndValuesToUpdate)
 {

@@ -10,6 +10,7 @@
 #include "AssetDataGathererPrivate.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetDependencyGatherer.h"
+#include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "AssetRegistry/AssetRegistryTelemetry.h"
 #include "AssetRegistryConsoleCommands.h"
 #include "AssetRegistryImpl.h"
@@ -5298,7 +5299,7 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 			bRetryAssetGathering = false;
 
 			// Process the normal results and defer anything that isn't ready
-			TickContext.RunAssetSearchDataGathered(ResultToProcess->Assets, DeferredAssets);
+			TickContext.RunAssetSearchDataGathered(ResultToProcess->Assets, DeferredAssets, &ResultToProcess->Dependencies);
 			if (InOutInterruptionContext.ShouldExitEarly())
 			{
 				return TickContext.UpdateIntermediateStatus();
@@ -5306,7 +5307,7 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 
 			if (TickContext.bIsInGameThread)
 			{
-				TickContext.RunAssetSearchDataGathered(ResultToProcess->AssetsForGameThread, DeferredAssetsForGameThread);
+				TickContext.RunAssetSearchDataGathered(ResultToProcess->AssetsForGameThread, DeferredAssetsForGameThread, &ResultToProcess->DependenciesForGameThread);
 				if (InOutInterruptionContext.ShouldExitEarly())
 				{
 					return TickContext.UpdateIntermediateStatus();
@@ -5759,7 +5760,7 @@ EGatherStatus FTickContext::UpdateIntermediateStatus()
 };
 
 void FTickContext::RunAssetSearchDataGathered(TMultiMap<FName, TUniquePtr<FAssetData>>& InAssetResults,
-	TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredAssetResults)
+	TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredAssetResults, const TMultiMap<FName, FPackageDependencyData>* InDependencyLookup)
 {
 	// Process the asset results
 	if (InAssetResults.Num())
@@ -5787,7 +5788,7 @@ void FTickContext::RunAssetSearchDataGathered(TMultiMap<FName, TUniquePtr<FAsset
 		}
 
 		GuardedData.AssetSearchDataGathered(EventContext, InAssetResults, OutDeferredAssetResults,
-			InterruptionContext, MountPointsForVerifyAfterGather, DeferFlag);
+			InterruptionContext, MountPointsForVerifyAfterGather, DeferFlag, InDependencyLookup);
 	}
 }
 
@@ -7388,25 +7389,43 @@ FAssetData* FAssetRegistryImpl::ResolveAssetIdCollision(FAssetData& A, FAssetDat
 	return Keep;
 }
 
-bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData, EDeferFlag DeferFlag,
-	FTopLevelAssetPath& OutRequestedGameThreadClass)
+namespace Impl
 {
-	check(AssetData);
-	OutRequestedGameThreadClass = FTopLevelAssetPath();
-	if (!AssetData->TagsAndValues.Num())
+	/** Applies the queued tag edits to the asset. */
+	static void ApplyPostLoadTagsToModify(FAssetData* AssetData, const TArray<UObject::FAssetRegistryTag>& TagsToModify)
 	{
-		return true;
+		if (!TagsToModify.Num())
+		{
+			return;
+		}
+
+		FAssetDataTagMap TagsAndValues = AssetData->TagsAndValues.CopyMap();
+		for (const UObject::FAssetRegistryTag& Tag : TagsToModify)
+		{
+			if (!Tag.Value.IsEmpty())
+			{
+				FString& Value = TagsAndValues.FindOrAdd(Tag.Name);
+				Value = Tag.Value;
+			}
+			else
+			{
+				TagsAndValues.Remove(Tag.Name);
+			}
+		}
+		AssetData->TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(TagsAndValues));
 	}
+}
 
-	// bForceCompletionEvenIfClassNotLoaded can be set in some cases even before engine startup is complete, for code
-	// that needs to access the assets immediately (e.g. ScanPathsSynchronous). Silently complete those cases. But if
-	// we are forcing completion because engine loading is complete, then log a warning for them.
-	bool bLogMissingClassWarnings = bPreloadingComplete && IsEngineStartupModuleLoadingComplete();
-	UClass* AssetClass = nullptr;
-	FTopLevelAssetPath AssetClassPath;
-	AssetClassPath = AssetData->AssetClassPath;
-	AssetClass = FindObject<UClass>(AssetClassPath, EFindObjectFlags::ExactClass);
+bool FAssetRegistryImpl::ResolveTagFixupClass(const FAssetData* AssetData, UE::AssetRegistry::FTagFixupClassInfo& OutInfo)
+{
+	OutInfo = UE::AssetRegistry::FTagFixupClassInfo();
 
+	UE::AssetRegistry::FTagUpgraderRegistry& UpgraderRegistry =
+		UE::AssetRegistry::FTagUpgraderRegistry::Get();
+
+	FGCScopeGuard GCScope; // Necessary for FindObject calls below
+	FTopLevelAssetPath AssetClassPath = AssetData->AssetClassPath;
+	UClass* AssetClass = FindObject<UClass>(AssetClassPath, EFindObjectFlags::ExactClass);
 	int32 CycleCount = 0;
 	// We want to avoid the expense of detecting the cycle for the common case.
 	// CycleCountBeforeCycleDetection is Tuned for the maximum depth encountered on a large project.
@@ -7437,8 +7456,7 @@ bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData, EDe
 					"\n\tCycle: { %ls }",
 					*AssetData->AssetClassPath.ToString(), *CycleText);
 
-				// We have given the relevant warning, there is nothing further we need to do with this class,
-				// so mark the postload completed.
+				// There is nothing to fix up for this class so return the empty class info.
 				return true;
 			}
 		}
@@ -7480,148 +7498,155 @@ bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData, EDe
 
 	if (!AssetClass)
 	{
-		if (!bForceCompletionEvenIfClassNotLoaded)
-		{
-			// We need to wait for the class to load, return false until we are forced to complete.
-			return false;
-		}
-
-		// Log a warning and mark the postload completed.
-		if (bLogMissingClassWarnings)
-		{
-			FString Reason;
-			if (AssetClassPath.ToString().StartsWith(TEXT("/Script/")))
-			{
-				Reason = TEXT("The missing class is native--perhaps a CoreRedirector is missing?");
-			}
-			else
-			{
-				if (State.GetAssetPackageData(AssetClassPath.GetPackageName()) == nullptr)
-				{
-					Reason = TEXT("The class is missing on disk or could not be loaded. Perhaps it has been deleted from perforce and the referencing object is broken?");
-				}
-			}
-			//@TODO this should become a Warning once UE-209846 is finished
-			UE_LOGF(LogAssetRegistry, Verbose,
-				"Unable to PostLoadAssetRegistryTags for '%ls' because ancestor class '%ls' cannot be found. %ls", 
-				*AssetData->GetObjectPathString(), *AssetClassPath.ToString(), *Reason);
-		}
-		return true;
+		// Class could not be found. Do not cache so we can retry once it loads.
+		return false;
 	}
 
-	// Now identify the most derived native class in the class hierarchy
+	// Identify the most derived native class in the hierarchy and classify it.
 	while (!AssetClass->HasAnyClassFlags(CLASS_Native))
 	{
 		AssetClass = AssetClass->GetSuperClass();
 	}
 
-	// Use the class's CDO to run the virtual functions in ThreadedPostLoadAssetRegistryTags
-	UObject* ClassDefaultObject = AssetClass->GetDefaultObject(false);
-	if (ClassDefaultObject)
-	{
-		// It is only safe to read flags from the CDO if we have a barrier between the time where the default object
-		// pointer is published, and the time we read the flag. Otherwise, we could end up reading a stale flag that
-		// hasn't yet been set to RF_NeedInitialization. It needs to be paired with a release barrier when the default
-		// object is set.
-		std::atomic_thread_fence(std::memory_order_acquire);
-		TSAN_AFTER(ClassDefaultObject); // TSAN doesn't understand fence yet, help it understand what's going on
+	OutInfo.NativeClass = AssetClass;
 
-		if (ClassDefaultObject->HasAnyFlags(RF_NeedInitialization))
-		{
-			ClassDefaultObject = nullptr;
-		}
+	// Gather the upgraders across the native ancestry
+	for (UClass* Class = AssetClass; Class && Class != UObject::StaticClass(); Class = Class->GetSuperClass())
+	{
+		UpgraderRegistry.FindForClass(Class->GetClassPathName(), OutInfo.ClassUpgraders);
 	}
 
-	if (!ClassDefaultObject)
-	{
-		if (!bForceCompletionEvenIfClassNotLoaded)
-		{
-			// Continue waiting until the CDO is available
-			return false;
-		}
-		
-		// Log a warning and mark the postload completed.
-		if (bLogMissingClassWarnings)
-		{
-			ensureMsgf(false,
-				TEXT("Unable to PostLoadAssetRegistryTags for '%s' because the CDO for ancestor class '%s' could not be found or was not ready."),
-				*AssetData->GetObjectPathString(), *AssetClassPath.ToString());
-		}
+	return true;
+}
 
+bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData,
+	TConstArrayView<UE::AssetRegistry::FPackageCustomVersion> SortedPackageCustomVersions,
+	FPackageFileVersion PackageFileVersionUE,
+	EDeferFlag DeferFlag,
+	FTopLevelAssetPath& OutRequestedGameThreadClass)
+{
+	check(AssetData);
+	OutRequestedGameThreadClass = FTopLevelAssetPath();
+	if (!AssetData->TagsAndValues.Num())
+	{
 		return true;
 	}
 
-	// We are using RF_NeedInitialization to guarantee that ClassDefaultObject is fully initialized
-	// potentially on another thread. For weakly ordered memory platforms, we need to 
-	// ensure that our read of the vtable ptr isn't performed prior to the read of the class flags
-	// otherwise we might see a stale vtable despite seeing RF_NeedInit clear.
-	std::atomic_thread_fence(std::memory_order_acquire);
-	TSAN_AFTER(ClassDefaultObject); // TSAN doesn't understand fence yet, help it understand what's going on
+	const bool bCanExecuteGameThread = (DeferFlag == EDeferFlag::CanExecuteGameThread);
+	UE::AssetRegistry::FTagUpgraderRegistry& UpgraderRegistry = UE::AssetRegistry::FTagUpgraderRegistry::Get();
 
 	TArray<UObject::FAssetRegistryTag> TagsToModify;
-	bool bCanCreateObjects = DeferFlag == EDeferFlag::CanExecuteGameThread;
-	UObject::FPostLoadAssetRegistryTagsContext Context(*AssetData, TagsToModify, bCanCreateObjects);
-	ClassDefaultObject->ThreadedPostLoadAssetRegistryTags(Context);
+	UObject::FPostLoadAssetRegistryTagsContext Context(*AssetData, TagsToModify, bCanExecuteGameThread);
 
-	if (!Context.PostLoadCouldComplete())
+	// Runs the provided class upgraders over the asset's tags. By design, upgraders never touch UObjects and are threadsafe
+	auto RunClassUpgraders = [&Context, SortedPackageCustomVersions, PackageFileVersionUE](TConstArrayView<UE::AssetRegistry::FTagUpgrader> Upgraders)
 	{
-		// If we are still able to wait on a missing class, then defer this asset before checking whether we need
-		// to kick it to game thread. The Gamethread might end up creating the required data for us if we
-		// continue waiting.
+		if (Upgraders.IsEmpty())
+		{
+			return;
+		}
+		UE::AssetRegistry::FTagUpgradeContext UpgradeContext(Context, SortedPackageCustomVersions, PackageFileVersionUE);
+		for (const UE::AssetRegistry::FTagUpgrader& Upgrader : Upgraders)
+		{
+			// Skip upgraders whose version gates say the package has already been resaved past the format they fix.
+			if (!Upgrader.ShouldRunForPackage(UpgradeContext))
+			{
+				continue;
+			}
+			Upgrader.UpgradeFn(UpgradeContext);
+		}
+	};
+
+	// Fast path, if we don't need reflection based fixup simply run our upgraders now
+	if (!UE::AssetRegistry::PackageMayNeedReflectionBasedTagFixup(PackageFileVersionUE))
+	{
+		if (UpgraderRegistry.HasAnyUpgraders())
+		{
+			TArray<UE::AssetRegistry::FTagUpgrader> Upgraders;
+			UpgraderRegistry.FindForClass(AssetData->AssetClassPath, Upgraders);
+			RunClassUpgraders(Upgraders);
+		}
+		UE::AssetRegistry::Impl::ApplyPostLoadTagsToModify(AssetData, TagsToModify);
+		return true;
+	}
+
+	// Slow legacy path below.
+
+	// Since the reflection-based fixup needs the game thread if we are on the gather thread defer 
+	// the remaining work (unless we are forcing completion e.g. gathering as part of WaitForCompletion)
+	if (!bCanExecuteGameThread)
+	{
+		if (bForceCompletionEvenIfClassNotLoaded)
+		{
+			// If we are forcing completion, at least apply any upgrades that don't require reflection (if any)
+			if (UpgraderRegistry.HasAnyUpgraders())
+			{
+				TArray<UE::AssetRegistry::FTagUpgrader> Upgraders;
+				UpgraderRegistry.FindForClass(AssetData->AssetClassPath, Upgraders);
+				RunClassUpgraders(Upgraders);
+			}
+			UE::AssetRegistry::Impl::ApplyPostLoadTagsToModify(AssetData, TagsToModify);
+			return true;
+		}
+		OutRequestedGameThreadClass = AssetData->AssetClassPath;
+		return false;
+	}
+
+	UE::AssetRegistry::FTagFixupClassInfo ClassInfo;
+	if (!ResolveTagFixupClass(AssetData, ClassInfo))
+	{
+		// The class could not be found. Wait for it to load unless we are forced to complete.
 		if (!bForceCompletionEvenIfClassNotLoaded)
 		{
-			// Continue waiting until the CDO is available
 			return false;
 		}
 
-		if (!bCanCreateObjects)
+		// This warning is only emitted once engine loading is complete since it's common to attempt gathering while the engine is loading
+		if (bPreloadingComplete && IsEngineStartupModuleLoadingComplete())
 		{
-			// Assume that we could not complete because we need bCanCreateObjects=true.
-			if (!bForceCompletionEvenIfNotOnGameThread && DeferFlag != EDeferFlag::BypassNow)
+			const FTopLevelAssetPath AssetClassPath = AssetData->AssetClassPath;
+			FString Reason;
+			if (AssetClassPath.ToString().StartsWith(TEXT("/Script/")))
 			{
-				// Request completion on the game thread.
-				OutRequestedGameThreadClass = AssetClass->GetClassPathName();
+				Reason = TEXT("The missing class is native--perhaps a CoreRedirector is missing?");
+			}
+			else if (State.GetAssetPackageData(AssetClassPath.GetPackageName()) == nullptr)
+			{
+				Reason = TEXT("The class is missing on disk or could not be loaded. Perhaps it has been deleted from perforce and the referencing object is broken?");
+			}
+			//@TODO this should become a Warning once UE-209846 is finished
+			UE_LOGF(LogAssetRegistry, Verbose,
+				"Unable to PostLoadAssetRegistryTags for '%ls' because ancestor class '%ls' cannot be found. %ls",
+				*AssetData->GetObjectPathString(), *AssetClassPath.ToString(), *Reason);
+		}
+		return true;
+	}
+
+	RunClassUpgraders(ClassInfo.ClassUpgraders);
+
+	// In the cases of cycles ResolveTagFixup will return a null native class.
+	if (LIKELY(ClassInfo.NativeClass))
+	{
+		// Reflection-based fixup for packages old enough to predate the resave that normalized their searchable tag values.
+		// This reads the class's reflected properties and sparse class data (no CDO/object instance), but still requires the
+		// game thread, which is why it only runs on this slow path.
+		UE::AssetRegistry::PostLoadAssetRegistrySearchableProperties(ClassInfo.NativeClass, Context);
+		if (!Context.PostLoadCouldComplete())
+		{
+			// Needs data (e.g. sparse class data) that isn't available yet. Defer until it can be created, unless we
+			// are forced to complete now, in which case fall through and apply whatever tags were already produced.
+			if (!bForceCompletionEvenIfClassNotLoaded && DeferFlag != EDeferFlag::BypassNow)
+			{
 				return false;
 			}
-
-			// Log a warning and complete the PostLoad
 			UE_LOGF(LogAssetRegistry, Display,
-				"Unable to PostLoadAssetRegistryTags for '%ls' because class '%ls' ThreadedPostLoadAssetRegistryTags requires GameThread to load its CDO, but we need it immediately when off the game thread.",
-				*AssetData->GetObjectPathString(), *AssetClass->GetPathName());
-			return true;
-		}
-		else
-		{
-			// We're on the gamethread, so we can't complete because of something else. Treat it the same as CDO not ready.
-			// Log a warning and complete the postload.
-			if (bLogMissingClassWarnings)
-			{
-				UE_LOGF(LogAssetRegistry, Display,
-					"Unable to PostLoadAssetRegistryTags for '%ls' because class '%ls' ThreadedPostLoadAssetRegistryTags returned !PostLoadCouldComplete.",
-					*AssetData->GetObjectPathString(), *AssetClass->GetPathName());
-			}
-
-			return true;
+				"Unable to fully PostLoadAssetRegistryTags for '%ls' for class '%ls'. Consider resaving the asset, or "
+				"registering a UE::AssetRegistry::FTagUpgrader to perform data-only tag fixups.",
+				*AssetData->GetObjectPathString(), *ClassInfo.NativeClass->GetPathName());
 		}
 	}
 
-	if (TagsToModify.Num())
-	{
-		FAssetDataTagMap TagsAndValues = AssetData->TagsAndValues.CopyMap();
-		for (const UObject::FAssetRegistryTag& Tag : TagsToModify)
-		{
-			if (!Tag.Value.IsEmpty())
-			{
-				FString& Value = TagsAndValues.FindOrAdd(Tag.Name);
-				Value = Tag.Value;
-			}
-			else
-			{
-				TagsAndValues.Remove(Tag.Name);
-			}
-		}
-		AssetData->TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(TagsAndValues));
-	}
+	UE::AssetRegistry::Impl::ApplyPostLoadTagsToModify(AssetData, TagsToModify);
 	return true;
 }
 #endif
@@ -7743,7 +7768,7 @@ void FAssetRegistryImpl::AssetSearchDataGathered(Impl::FEventContext& EventConte
 	TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredAssetResults,
 	Impl::FInterruptionContext& InOutInterruptionContext,
 	TOptional<TSet<FString>>& MountPointsForVerifyAfterGather,
-	EDeferFlag DeferFlag)
+	EDeferFlag DeferFlag, const TMultiMap<FName, FPackageDependencyData>* DependencyLookup)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AssetSearchDataGathered);
 
@@ -7803,15 +7828,36 @@ void FAssetRegistryImpl::AssetSearchDataGathered(Impl::FEventContext& EventConte
 		}
 
 #if WITH_EDITOR
+		// Resolve the package's on-disk versions so tag upgraders can gate their work.
+		// The package data is gathered alongside the asset but ingested into State in a later loop, so prefer the
+		// same-tick dependency results and fall back to State for reprocessed/deferred assets.
+		TConstArrayView<UE::AssetRegistry::FPackageCustomVersion> SortedPackageCustomVersions;
+		FPackageFileVersion PackageFileVersionUE;
+		bool bResolvedPackageVersions = false;
+		if (DependencyLookup)
+		{
+			if (const FPackageDependencyData* DependencyData = DependencyLookup->Find(BackgroundAssetPackageName))
+			{
+				if (DependencyData->bHasPackageData)
+				{
+					SortedPackageCustomVersions = DependencyData->PackageData.GetCustomVersions();
+					PackageFileVersionUE = DependencyData->PackageData.FileVersionUE;
+					bResolvedPackageVersions = true;
+				}
+			}
+		}
+		if (!bResolvedPackageVersions)
+		{
+			if (const FAssetPackageData* PackageData = State.GetAssetPackageData(BackgroundResult->PackageName))
+			{
+				SortedPackageCustomVersions = PackageData->GetCustomVersions();
+				PackageFileVersionUE = PackageData->FileVersionUE;
+			}
+		}
+
 		bool bCouldPostLoad = false;
 		FTopLevelAssetPath RequestedGameThreadClass;
-		{
-			// Take the FGCScopeGuard for as short a duration as possible to avoid blocking 
-			// the game thread for long if it needs to collect garbage. The GCLock doesn't 
-			// have a means to signal to our interruption context like the InterfaceLock can.
-			FGCScopeGuard Guard;
-			bCouldPostLoad = TryPostLoadAssetRegistryTags(BackgroundResult.Get(), DeferFlag, RequestedGameThreadClass);
-		}
+		bCouldPostLoad = TryPostLoadAssetRegistryTags(BackgroundResult.Get(), SortedPackageCustomVersions, PackageFileVersionUE, DeferFlag, RequestedGameThreadClass);
 		if (!bCouldPostLoad)
 		{
 			if (RequestedGameThreadClass.IsValid() && DeferFlag == EDeferFlag::QueueToGameThread)
@@ -9411,6 +9457,7 @@ bool FAssetRegistryImpl::IsLoadedAndTrackedAsset(const FSoftObjectPath& InObject
 	}
 
 	// Must also be loaded in memory
+	FGCScopeGuard GCScope;
 	if (InObjectPath.ResolveObject() == nullptr)
 	{
 		return false;

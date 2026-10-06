@@ -6,6 +6,8 @@
 
 #include "Engine/World.h"
 
+#include "AssetRegistry/AssetRegistryTagUpgrade.h"
+#include "Engine/Blueprint.h"
 #include "Engine/ChildConnection.h"
 #include "Engine/GameInstance.h"
 #include "Engine/CollisionProfile.h"
@@ -29,7 +31,9 @@
 #include "UObject/UObjectAnnotation.h"
 #include "Misc/PackageName.h"
 #include "Misc/DataValidation.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "GameMapsSettings.h"
+#include "Templates/Function.h"
 #include "TimerManager.h"
 #include "AI/NavigationSystemBase.h"
 #include "Engine/MapBuildDataRegistry.h"
@@ -10514,12 +10518,23 @@ void UWorld::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>&
 	OutMetadata.Add("DateModified").SetDisplayName(LOCTEXT("DateModifiedLabel", "Date Modified"));
 }
 
-void UWorld::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
+namespace UE::World::Private
 {
-	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);
+	static void UpgradeWorldAssetRegistryTags(UE::AssetRegistry::FTagUpgradeContext& Context)
+	{
+		// The World's asset registry tags include its LevelBlueprint tags, so the World reuses the Blueprint tag fixup. 
+		UBlueprint::PostLoadBlueprintAssetRegistryTags(Context.GetTagsContext());
+	}
 
-	// GetAssetRegistryTags appends the LevelBlueprint tags to the World's tags, so we also have to run the Blueprint ThreadedPostLoadAssetRegistryTagsOverride
-	UBlueprint::PostLoadBlueprintAssetRegistryTags(Context);
+	static FDelayedAutoRegisterHelper GRegisterWorldTagUpgrader(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+	{
+		UE::AssetRegistry::FTagUpgrader Upgrader;
+		Upgrader.ClassPath = FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("World"));
+		Upgrader.UpgradeFn = &UpgradeWorldAssetRegistryTags;
+		// This fixup only affects content saved before class paths in tags to not use Short Paths
+		Upgrader.RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
+		UE::AssetRegistry::FTagUpgraderRegistry::Get().Register(Upgrader);
+	});
 }
 
 bool UWorld::IsNameStableForNetworking() const

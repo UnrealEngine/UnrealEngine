@@ -2,6 +2,7 @@
 
 #include "Engine/BlueprintGeneratedClass.h"
 
+#include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "Containers/RingBuffer.h"
 #include "Containers/VersePath.h"
 #include "Blueprint/BlueprintSupport.h"
@@ -13,6 +14,7 @@
 #include "UObject/CoreRedirects.h"
 #include "UObject/ObjectSaveContext.h"
 #include "Serialization/ObjectWriter.h"
+#include "Templates/Function.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/DynamicBlueprintBinding.h"
 #include "Components/TimelineComponent.h"
@@ -24,6 +26,7 @@
 #include "IFieldNotificationClassDescriptor.h"
 #include "INotifyFieldValueChanged.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/ImportExportCollector.h"
@@ -625,25 +628,36 @@ void UBlueprintGeneratedClass::GetAdditionalAssetDataObjectsForCook(FArchiveCook
 	}
 }
 
-void UBlueprintGeneratedClass::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const
+namespace UE::BlueprintGeneratedClass::Private
 {
-	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);
-
-	auto FixTagValueShortClassName = [&Context](FName TagName, FAssetRegistryTag::ETagType TagType)
+	static void UpgradeBlueprintGeneratedClassAssetRegistryTags(UE::AssetRegistry::FTagUpgradeContext& Context)
 	{
-		FString TagValue = Context.GetAssetData().GetTagValueRef<FString>(TagName);
-		if (!TagValue.IsEmpty() && TagValue != TEXT("None"))
+		auto FixTagValueShortClassName = [&Context](FName TagName, UObject::FAssetRegistryTag::ETagType TagType)
 		{
-			if (UClass::TryFixShortClassNameExportPath(TagValue, ELogVerbosity::Warning,
-				TEXT("UBlueprintGeneratedClass::ThreadedPostLoadAssetRegistryTagsOverride"), true /* bClearOnError */))
+			FString TagValue = Context.GetAssetData().GetTagValueRef<FString>(TagName);
+			if (!TagValue.IsEmpty() && TagValue != TEXT("None"))
 			{
-				Context.AddTagToUpdate(FAssetRegistryTag(TagName, TagValue, TagType));
+				if (UClass::TryFixShortClassNameExportPath(TagValue, ELogVerbosity::Warning,
+					TEXT("UBlueprintGeneratedClass::UpgradeAssetRegistryTags"), true /* bClearOnError */))
+				{
+					Context.AddTagToUpdate(UObject::FAssetRegistryTag(TagName, TagValue, TagType));
+				}
 			}
-		}
-	};
+		};
 
-	FixTagValueShortClassName(FBlueprintTags::ParentClassPath, FAssetRegistryTag::TT_Alphabetical);
-	FixTagValueShortClassName(FBlueprintTags::NativeParentClassPath, FAssetRegistryTag::TT_Alphabetical);
+		FixTagValueShortClassName(FBlueprintTags::ParentClassPath, UObject::FAssetRegistryTag::TT_Alphabetical);
+		FixTagValueShortClassName(FBlueprintTags::NativeParentClassPath, UObject::FAssetRegistryTag::TT_Alphabetical);
+	}
+
+	static FDelayedAutoRegisterHelper GRegisterBlueprintGeneratedClassTagUpgrader(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+	{
+		UE::AssetRegistry::FTagUpgrader Upgrader;
+		Upgrader.ClassPath = FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("BlueprintGeneratedClass"));
+		Upgrader.UpgradeFn = &UpgradeBlueprintGeneratedClassAssetRegistryTags;
+		// This fixup only affects content saved before class paths in tags to not use Short Paths
+		Upgrader.RunForPackagesSavedBefore = EUnrealEngineObjectUE5Version::TRACK_OBJECT_EXPORT_IS_INHERITED;
+		UE::AssetRegistry::FTagUpgraderRegistry::Get().Register(Upgrader);
+	});
 }
 #endif // WITH_EDITOR
 
