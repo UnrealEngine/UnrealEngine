@@ -325,6 +325,7 @@ namespace Electra
 		 * DASH AdaptationSet or Representation.
 		 */
 		bool Initialize(const FString& ConfigurationString);
+		void Append(const FCodecSelectionPriorities& InOther);
 		int32 GetClassPriority(const FString& CodecSpecifierRFC6381) const;
 		int32 GetStreamPriority(const FString& CodecSpecifierRFC6381) const;
 	private:

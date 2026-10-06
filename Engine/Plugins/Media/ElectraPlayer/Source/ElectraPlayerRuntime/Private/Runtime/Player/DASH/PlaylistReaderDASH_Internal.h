@@ -708,10 +708,16 @@ public:
 		void UpdateRunningMetaData(const FString& InKindOfValue, const FVariant& InNewValue) override
 		{ }
 
+		TOptional<FCodecSelectionPriorities> GetCodecSelectionPriorities() const
+		{
+			return CodecSelectionPriorities;
+		}
+
 	private:
 		friend class FManifestDASHInternal;
 		TArray<TSharedPtrTS<FAdaptationSet>> AdaptationSets;
 		TWeakPtrTS<FDashMPD_PeriodType> Period;
+		TOptional<FCodecSelectionPriorities> CodecSelectionPriorities;
 		FString ID;
 		FTimeValue Start;
 		FTimeValue End;
@@ -887,6 +893,9 @@ private:
 
 	bool CanUseEncryptedAdaptation(const TSharedPtrTS<FAdaptationSet>& InAdaptationSet);
 
+	TOptional<FCodecSelectionPriorities> ParsePlatformCodecSelectionPriorities(const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& InSupplementalProperties);
+
+
 	IPlayerSessionServices* PlayerSessionServices = nullptr;
 
 	TArray<TWeakPtrTS<IDashMPDElement>> RemoteElementsToResolve;
@@ -904,6 +913,10 @@ private:
 	EEpicEventType EpicEventType = EEpicEventType::None;
 	FTimeValue OriginalPresentationDuration;
 
+	// Codec selection priorities as per supplemental property (if any).
+	TOptional<FCodecSelectionPriorities> CodecSelectionPriorities;
+
+	// The periods.
 	TArray<TSharedPtrTS<FPeriod>> Periods;
 
 	TMap<uint32, TSharedPtrTS<FProducerReferenceTimeInfo>> ProducerReferenceTimeElements;

@@ -1209,7 +1209,7 @@ private:
 	TSharedPtrTS<IAdaptiveStreamSelector> GetStreamSelector() override;
 	IPlayerABRLiveControl* GetPlayerARBControl() override;
 	IPlayerStreamFilter* GetStreamFilter() override;
-	const FCodecSelectionPriorities& GetCodecSelectionPriorities(EStreamType ForStream) override;
+	TOptional<FCodecSelectionPriorities> GetCodecSelectionPriorities() override;
 	TSharedPtrTS<IPlaylistReader> GetManifestReader() override;
 	TSharedPtrTS<FContentSteeringHandler> GetContentSteeringHandler() override;
 	TSharedPtrTS<FCMCDHandler> GetCMCDHandler() override;
@@ -1553,6 +1553,8 @@ private:
 		FCodecTypeFormat CurrentCodecFormat;
 		FAdaptiveStreamingPlayer* Parent = nullptr;
 		IAudioDecoder* Decoder = nullptr;
+		bool bDrainingForCodecChange = false;
+		bool bDrainingForCodecChangeDone = false;
 		bool bSuspended = false;
 	private:
 		TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
@@ -2398,9 +2400,7 @@ private:
 	TSharedPtrTS<FStreamSelectionAttributes>							PendingTrackSelectionAud;
 	TSharedPtrTS<FStreamSelectionAttributes>							PendingTrackSelectionTxt;
 
-	FCodecSelectionPriorities											CodecPrioritiesVideo;
-	FCodecSelectionPriorities											CodecPrioritiesAudio;
-	FCodecSelectionPriorities											CodecPrioritiesSubtitles;
+	TOptional<FCodecSelectionPriorities>								CodecPriorities;
 
 	EPlayerState														CurrentState;
 	EPipelineState														PipelineState;

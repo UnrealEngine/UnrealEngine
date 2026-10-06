@@ -1409,7 +1409,14 @@ bool FAdaptiveStreamingPlayer::OnFragmentAccessUnitReceived(FAccessUnit* InAcces
 	// Get the current buffer stats. Although they are updated regularly once per tick this would not reflect the current
 	// state until the the next tick, which would allow the limits to be ignored as new access units arrive quickly.
 	FAccessUnitBufferInfo bufferInfo;
-	GetStreamBufferUtilization(bufferInfo, InAccessUnit);
+	if (Buffer->GetParallelTrackMode())
+	{
+		GetStreamBufferUtilization(bufferInfo, InAccessUnit);
+	}
+	else
+	{
+		GetStreamBufferUtilization(bufferInfo, InAccessUnit->ESType);
+	}
 	const FAccessUnitBuffer::FConfiguration* BufferConfig = InAccessUnit->ESType == EStreamType::Video ? &PlayerConfig.StreamBufferConfigVideo :
 															InAccessUnit->ESType == EStreamType::Audio ? &PlayerConfig.StreamBufferConfigAudio :
 															InAccessUnit->ESType == EStreamType::Subtitle ? &PlayerConfig.StreamBufferConfigText : nullptr;
@@ -2186,6 +2193,10 @@ void FAdaptiveStreamingPlayer::HandleSessionMessage(TSharedPtrTS<IPlayerMessage>
 		if (pMsg->GetStreamType() == EStreamType::Video)
 		{
 			VideoDecoder.bDrainingForCodecChangeDone = true;
+		}
+		else if (pMsg->GetStreamType() == EStreamType::Audio)
+		{
+			AudioDecoder.bDrainingForCodecChangeDone = true;
 		}
 	}
 	else
@@ -4719,19 +4730,33 @@ void FAdaptiveStreamingPlayer::InternalInitialize()
 	// Create renderers.
 	CreateRenderers();
 
-	auto GetCodecSelectionPriorities = [this](FCodecSelectionPriorities& OutPriorities, const FParamDictTS& InOptions, const FName& InKey, const TCHAR* const InType) -> void
+	auto GetCodecSelectionPriorities = [this](const FParamDictTS& InOptions, const FName& InKey, const TCHAR* const InType) -> TOptional<FCodecSelectionPriorities>
 	{
 		if (InOptions.HaveKey(InKey))
 		{
-			if (!OutPriorities.Initialize(InOptions.GetValue(InKey).GetFString()))
+			FCodecSelectionPriorities csp;
+			if (csp.Initialize(InOptions.GetValue(InKey).GetFString()))
+			{
+				return TOptional<FCodecSelectionPriorities>(MoveTemp(csp));
+			}
+			else
 			{
 				PostLog(Facility::EFacility::Player, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Failed to parse %s codec selection priority configuration"), InType));
 			}
 		}
+		return TOptional<FCodecSelectionPriorities>();
 	};
-	GetCodecSelectionPriorities(CodecPrioritiesVideo, PlayerOptions, OptionKeyPreferredCodecsVideo, TEXT("video"));
-	GetCodecSelectionPriorities(CodecPrioritiesAudio, PlayerOptions, OptionKeyPreferredCodecsAudio, TEXT("audio"));
-	GetCodecSelectionPriorities(CodecPrioritiesSubtitles, PlayerOptions, OptionKeyPreferredCodecsSubtitles, TEXT("subtitle"));
+	auto cspV = GetCodecSelectionPriorities(PlayerOptions, OptionKeyPreferredCodecsVideo, TEXT("video"));
+	auto cspA = GetCodecSelectionPriorities(PlayerOptions, OptionKeyPreferredCodecsAudio, TEXT("audio"));
+	auto cspS = GetCodecSelectionPriorities(PlayerOptions, OptionKeyPreferredCodecsSubtitles, TEXT("subtitle"));
+	if (cspV.IsSet() || cspA.IsSet() || cspS.IsSet())
+	{
+		FCodecSelectionPriorities csp;
+		csp.Append(cspV.Get(FCodecSelectionPriorities()));
+		csp.Append(cspA.Get(FCodecSelectionPriorities()));
+		csp.Append(cspS.Get(FCodecSelectionPriorities()));
+		CodecPriorities = MoveTemp(csp);
+	}
 
 	// Unless already specified in the options to either value, enable frame accurate seeking now.
 	if (!PlayerOptions.HaveKey(OptionKeyFrameAccurateSeek))

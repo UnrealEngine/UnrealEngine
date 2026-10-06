@@ -227,7 +227,7 @@ private:
 
 	void SetupCommonSegmentRequestInfos(TSharedPtrTS<FStreamSegmentRequestCommon>& InOutSegmentRequest);
 
-	void PrioritizeSelection(TArray<FPrioritizedSelection>& Selection, EStreamType StreamType, bool bAdaptationSetLevel, bool bSortByBitrateDescending);
+	void PrioritizeSelection(TArray<FPrioritizedSelection>& Selection, bool bAdaptationSetLevel, bool bSortByBitrateDescending);
 
 	TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> SelectAdaptationSetByAttributes(TSharedPtrTS<FBufferSourceInfo>& OutBufferSourceInfo, TSharedPtrTS<FManifestDASHInternal::FPeriod> Period, EStreamType StreamType, const FStreamSelectionAttributes& Attributes);
 
@@ -236,6 +236,8 @@ private:
 	FStreamSelectionAttributes VideoStreamPreferences;
 	FStreamSelectionAttributes AudioStreamPreferences;
 	FStreamSelectionAttributes SubtitleStreamPreferences;
+
+	TOptional<FCodecSelectionPriorities> CodecSelectionPriorities;
 
 	FString PeriodID;
 
@@ -266,7 +268,6 @@ private:
 	TSharedPtrTS<FBufferSourceInfo> SourceBufferInfoSubtitles;
 
 	TSharedPtr<ElectraCDM::IMediaCDMClient, ESPMode::ThreadSafe> DrmClient;
-
 
 	TArray<FInitSegmentInfo> VideoInitSegmentInfos;
 };
@@ -763,22 +764,21 @@ IManifest::IPlayPeriod::EReadyState FDASHPlayPeriod::GetReadyState()
 	return ReadyState;
 }
 
-void FDASHPlayPeriod::PrioritizeSelection(TArray<FPrioritizedSelection>& Selection, EStreamType StreamType, bool bAdaptationSetLevel, bool bSortByBitrateDescending)
+void FDASHPlayPeriod::PrioritizeSelection(TArray<FPrioritizedSelection>& Selection, bool bAdaptationSetLevel, bool bSortByBitrateDescending)
 {
-	const FCodecSelectionPriorities& SelectionPriorities = PlayerSessionServices->GetCodecSelectionPriorities(StreamType);
-	for(auto &Candidate : Selection)
+	if (CodecSelectionPriorities.IsSet())
 	{
-		int32 NewPriority = -1;
-		if (bAdaptationSetLevel)
+		for(auto &Candidate : Selection)
 		{
-			NewPriority = SelectionPriorities.GetClassPriority(Candidate.CodecTypeFormat.RFC6381);
-		}
-		else
-		{
-			NewPriority = SelectionPriorities.GetStreamPriority(Candidate.CodecTypeFormat.RFC6381);
-		}
-		if (NewPriority >= 0)
-		{
+			int32 NewPriority = -1;
+			if (bAdaptationSetLevel)
+			{
+				NewPriority = CodecSelectionPriorities.GetValue().GetClassPriority(Candidate.CodecTypeFormat.RFC6381);
+			}
+			else
+			{
+				NewPriority = CodecSelectionPriorities.GetValue().GetStreamPriority(Candidate.CodecTypeFormat.RFC6381);
+			}
 			Candidate.Priority = NewPriority;
 		}
 	}
@@ -839,7 +839,7 @@ TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> FDASHPlayPeriod::SelectAdapt
 					AddAdaptationSetToSelection(Selection, A, CandidateIndices[i]);
 				}
 				// Prioritize the candidates based on user configuration.
-				PrioritizeSelection(Selection, StreamType, true, false);
+				PrioritizeSelection(Selection, true, false);
 				if (Selection.Num())
 				{
 					// Take the highest prioritized set for now.
@@ -888,7 +888,7 @@ TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> FDASHPlayPeriod::SelectAdapt
 					TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> A = StaticCastSharedPtr<FManifestDASHInternal::FAdaptationSet>(Period->GetAdaptationSetByTypeAndIndex(StreamType, i));
 					AddAdaptationSetToSelection(Selection, A, i);
 				}
-				PrioritizeSelection(Selection, StreamType, true, false);
+				PrioritizeSelection(Selection, true, false);
 				if (Selection.Num())
 				{
 					// Take the highest prioritized set.
@@ -947,6 +947,12 @@ void FDASHPlayPeriod::Load()
 
 		// Prepare the adaptation sets and periods.
 		Manifest->PreparePeriodAdaptationSets(Period, false);
+		// Get the global codec selection priorities. These win over whatever the manifest contains.
+		CodecSelectionPriorities = PlayerSessionServices->GetCodecSelectionPriorities();
+		if (!CodecSelectionPriorities.IsSet())
+		{
+			CodecSelectionPriorities = Period->GetCodecSelectionPriorities();
+		}
 
 		// We need to select one adaptation set per stream type we wish to play.
 		TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> VideoAS = SelectAdaptationSetByAttributes(SourceBufferInfoVideo, Period, EStreamType::Video, VideoStreamPreferences);
@@ -1937,7 +1943,7 @@ TSharedPtrTS<IPlaybackAssetRepresentation> FDASHPlayPeriod::GetRepresentationFro
 			TSharedPtrTS<FManifestDASHInternal::FRepresentation> Repr = StaticCastSharedPtr<FManifestDASHInternal::FRepresentation>(AS->GetRepresentationByIndex(i));
 			AddRepresentationToSelection(Selection, Repr, i);
 		}
-		PrioritizeSelection(Selection, StreamType, false, true);
+		PrioritizeSelection(Selection, false, true);
 		if (Selection.Num())
 		{
 			for(int32 i=0; i<Selection.Num(); ++i)

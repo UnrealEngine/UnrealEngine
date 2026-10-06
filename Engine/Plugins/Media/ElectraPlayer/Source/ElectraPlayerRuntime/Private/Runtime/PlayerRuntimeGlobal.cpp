@@ -34,6 +34,8 @@ namespace Electra
 		};
 
 		FString ThisPlatformName;
+		FGuid ThisPlatformGuid;
+
 		TMap<FString, bool> EnabledAnalyticsEvents;
 		FDelegateHandle ApplicationSuspendedDelegate;
 		FDelegateHandle ApplicationResumeDelegate;
@@ -237,6 +239,9 @@ namespace Electra
 	bool Startup(const Configuration& InConfiguration)
 	{
 		Global::ThisPlatformName = FPlatformProperties::IniPlatformName();
+		const FDataDrivenPlatformInfo& Info = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(Global::ThisPlatformName);
+		// If the platform GUID is not valid for some reason create a random one so tests against it will not produce a false positive.
+		Global::ThisPlatformGuid = Info.GlobalIdentifier.IsValid() ? Info.GlobalIdentifier : FGuid::NewGuid();
 
 		// Load the modules we depend on. They may have been loaded already, but we do it explicitly here to ensure that
 		// they will not be unloaded on shutdown before this module here, otherwise there could be crashes.
@@ -391,6 +396,16 @@ namespace Electra
 		// Is this platform forcing no suspend?
 		return CVarElectraPlayerBackgroundNotSuspended.GetValueOnAnyThread() ? false :
 			(bInDecoderPreference || Global::bPlatformDecodersMustSuspendFromINI || Global::bPlatformDecodersMustSuspendFromCVar || CVarElectraPlayerBackgroundSuspended.GetValueOnAnyThread());
+	}
+
+	FString GetPlatformName()
+	{
+		return Global::ThisPlatformName;
+	}
+
+	FGuid GetPlatformGuid()
+	{
+		return Global::ThisPlatformGuid;
 	}
 
 

@@ -4,6 +4,7 @@
 
 #include "PlayerCore.h"
 #include "Templates/Function.h"
+#include "Misc/Guid.h"
 
 namespace Electra
 {
@@ -21,6 +22,8 @@ namespace Electra
 	//! Waits until all player instances have terminated, which may happen asynchronously.
 	bool WaitForAllPlayersToHaveTerminated();
 
+	FString GetPlatformName();
+	FGuid GetPlatformGuid();
 
 	void AddActivePlayerInstance();
 	void RemoveActivePlayerInstance();

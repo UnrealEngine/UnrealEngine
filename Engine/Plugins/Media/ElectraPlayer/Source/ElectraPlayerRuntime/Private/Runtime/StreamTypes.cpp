@@ -18,6 +18,12 @@ namespace Electra
 		}
 		return true;
 	}
+
+	void FCodecSelectionPriorities::Append(const FCodecSelectionPriorities& InOther)
+	{
+		ClassPriorities.Append(InOther.ClassPriorities);
+	}
+
 	bool FCodecSelectionPriorities::ParseInternal(const FString& ConfigurationString)
 	{
 		auto SkipWhiteSpaces = [](StringHelpers::FStringIterator& it) -> void

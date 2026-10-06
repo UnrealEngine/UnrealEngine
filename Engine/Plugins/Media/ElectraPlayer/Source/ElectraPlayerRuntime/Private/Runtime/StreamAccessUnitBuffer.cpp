@@ -34,6 +34,11 @@ namespace Electra
 		bIsParallelTrackMode = true;
 	}
 
+	bool FMultiTrackAccessUnitBuffer::GetParallelTrackMode() const
+	{
+		return bIsParallelTrackMode;
+	}
+
 
 	TSharedPtrTS<FAccessUnitBuffer> FMultiTrackAccessUnitBuffer::FindOrCreateBufferFor(TSharedPtrTS<const FBufferSourceInfo>& OutBufferSourceInfo, const TSharedPtrTS<const FBufferSourceInfo>& InBufferInfo, bool bCreateIfNotExist)
 	{

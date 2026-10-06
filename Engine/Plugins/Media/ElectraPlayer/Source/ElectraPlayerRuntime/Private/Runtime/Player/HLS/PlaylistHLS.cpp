@@ -168,7 +168,7 @@ FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlayli
 	const TArray<FMultiVariantPlaylistHLS::FAudioVariantGroup>& agrps = InOutPathway->AudioOnlyVariantGroups;
 	if (agrps.Num())
 	{
-		const FCodecSelectionPriorities& acSel = PlayerSessionServices->GetCodecSelectionPriorities(EStreamType::Audio);
+		FCodecSelectionPriorities acSel = PlayerSessionServices->GetCodecSelectionPriorities().Get(FCodecSelectionPriorities());
 		for(int32 i=0; i<agrps.Num(); ++i)
 		{
 			for(int32 j=0; j<agrps[i].ParsedCodecs.Num(); ++j)
@@ -198,7 +198,7 @@ FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlayli
 	// Check the video variant groups for supported codec.
 	if (vgrps.Num())
 	{
-		const FCodecSelectionPriorities& vcSel = PlayerSessionServices->GetCodecSelectionPriorities(EStreamType::Video);
+		FCodecSelectionPriorities vcSel = PlayerSessionServices->GetCodecSelectionPriorities().Get(FCodecSelectionPriorities());
 		for(int32 i=0; i<vgrps.Num(); ++i)
 		{
 			for(int32 j=0; j<vgrps[i].ParsedCodecs.Num(); ++j)

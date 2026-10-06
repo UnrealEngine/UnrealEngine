@@ -4,7 +4,8 @@
 #include "ElectraPlayerPrivate.h"
 #include "Player/Manifest.h"
 #include "Player/PlaybackTimeline.h"
-
+#include "PlayerRuntimeGlobal.h"
+#include "PlayerPlatform.h"
 #include "Player/PlayerSessionServices.h"
 #include "Player/PlayerStreamFilter.h"
 #include "Player/PlayerEntityCache.h"
@@ -122,6 +123,9 @@ namespace DASH
 	// Thumbnail mime types
     const TCHAR* const ThumbnailMimeType_Jpeg = TEXT("image/jpeg");
     const TCHAR* const ThumbnailMimeType_Png= TEXT("image/png");
+
+	// Custom supplemental properties
+	const TCHAR* const SuppCodecPriority = TEXT("com.epicgames.platform-codec-priority");
 }
 
 
@@ -1803,6 +1807,8 @@ FErrorDetail FManifestDASHInternal::BuildAfterInitialRemoteElementDownload()
 		LowLatencyDescriptor->PlayRate.Max = llRate.IsValid() ? llRate->GetMax() : FTimeValue();
 	}
 
+	// Get codec priorities from the MPD supplemental property.
+	CodecSelectionPriorities = ParsePlatformCodecSelectionPriorities(MPDRoot->GetSupplementalProperties());
 
 	// As per ISO/IEC 23009-1:2019/DAM 1 "Change 2: Event Stream and Timed Metadata Processing" Section A.11.11 Detailed processing
 	// all events from MPD EventStreams are to be collected right now.
@@ -1812,6 +1818,86 @@ FErrorDetail FManifestDASHInternal::BuildAfterInitialRemoteElementDownload()
 	}
 
 	return Error;
+}
+
+
+TOptional<FCodecSelectionPriorities> FManifestDASHInternal::ParsePlatformCodecSelectionPriorities(const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& InSupplementalProperties)
+{
+	TArray<FCodecSelectionPriorities> CatchAlls;
+	TArray<FCodecSelectionPriorities> Candidates;
+	/*
+		Note: Section 5.8.1 of ISO/IEC 23009-1:2026 states that if there are several descriptors of the same @schemeIdUri
+		      having the same @id processing of any one of them is sufficient:
+				"The @id value may be used to refer to a unique descriptor or to a group of descriptors.
+				In the latter case, descriptors with identical values for the attribute @id shall be synonymous,
+				i.e. the processing of one of the descriptors with an identical value for @id is sufficient."
+
+			  We accept any number of them and add them to a list, but return the last occurrence only to
+			  allow for successive changes to the MPD by tools that may not be aware of already existing
+			  entries. Last one to appear wins.
+			  Entries that apply to this platform (indicated by the @id) have a higher priority than global
+			  ones applying to all platforms.
+			  There is currently no merging of platform specific and global ones being performed.
+	*/
+	for(int32 nSP=0; nSP<InSupplementalProperties.Num(); ++nSP)
+	{
+		if (!InSupplementalProperties[nSP]->GetSchemeIdUri().Equals(DASH::SuppCodecPriority))
+		{
+			continue;
+		}
+		// Does it apply to this platform?
+		const FString& PlatformID = InSupplementalProperties[nSP]->GetID();
+		FGuid PlatformGuid;
+		if (!FGuid::Parse(PlatformID, PlatformGuid))
+		{
+			PlatformGuid = {};
+		}
+		if (PlatformID.IsEmpty() || PlatformID.Equals(Electra::Platform::GetPlatformID(), ESearchCase::IgnoreCase) || PlatformID.Equals(Electra::GetPlatformName()) || PlatformGuid == Electra::GetPlatformGuid())
+		{
+			// We expect a list of RFC 6381 codecs here, not a FCodecSelectionPriorities configuration string
+			// so there must not be any equals characters in here.
+			const FString& Value = InSupplementalProperties[nSP]->GetValue();
+			if (Value.Contains(TEXT("=")))
+			{
+				continue;
+			}
+			TArray<FString> PrioritizedCodecs;
+			Value.ParseIntoArrayWS(PrioritizedCodecs);
+			// If empty for some reason, ignore it.
+			if (PrioritizedCodecs.IsEmpty())
+			{
+				continue;
+			}
+			FString Cfg;
+			// Construct a configuration string for FCodecSelectionPriorities.
+			for(int32 Prio=PrioritizedCodecs.Num(),i=0; Prio>0; --Prio,++i)
+			{
+				if (Cfg.IsEmpty())
+				{
+					Cfg = FString::Printf(TEXT("%s=%d"), *PrioritizedCodecs[i], Prio);
+				}
+				else
+				{
+					Cfg.Append(FString::Printf(TEXT(",%s=%d"), *PrioritizedCodecs[i], Prio));
+				}
+			}
+			FCodecSelectionPriorities csp;
+			if (csp.Initialize(Cfg))
+			{
+				if (PlatformID.IsEmpty())
+				{
+					CatchAlls.Emplace(MoveTemp(csp));
+				}
+				else
+				{
+					Candidates.Emplace(MoveTemp(csp));
+				}
+			}
+		}
+	}
+	return !Candidates.IsEmpty() ? TOptional<FCodecSelectionPriorities>(Candidates.Last())
+		 : !CatchAlls.IsEmpty() ? TOptional<FCodecSelectionPriorities>(CatchAlls.Last())
+		 : TOptional<FCodecSelectionPriorities>();
 }
 
 
@@ -1855,6 +1941,15 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 			}
 			return true;
 		};
+
+
+		// Get codec priorities from the Period's supplemental property.
+		Period->CodecSelectionPriorities = ParsePlatformCodecSelectionPriorities(MPDPeriod->GetSupplementalProperties());
+		// If there are none take the ones from the MPD level.
+		if (!Period->CodecSelectionPriorities.IsSet())
+		{
+			Period->CodecSelectionPriorities = CodecSelectionPriorities;
+		}
 
 		Period->AdaptationSets.Empty();
 		const TArray<TSharedPtrTS<FDashMPD_AdaptationSetType>>& MPDAdaptationSets = MPDPeriod->GetAdaptationSets();

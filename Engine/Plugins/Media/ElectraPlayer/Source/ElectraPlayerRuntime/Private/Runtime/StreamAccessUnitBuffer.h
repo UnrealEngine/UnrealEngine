@@ -613,6 +613,7 @@ namespace Electra
 		FMultiTrackAccessUnitBuffer(EStreamType InForType);
 		~FMultiTrackAccessUnitBuffer();
 		void SetParallelTrackMode();
+		bool GetParallelTrackMode() const;
 		void SelectTrackWhenAvailable(uint32 PlaybackSequenceID, TSharedPtrTS<FBufferSourceInfo> InBufferSourceInfo);
 		bool Push(FAccessUnit*& AU, const FAccessUnitBuffer::FConfiguration* BufferConfiguration, const FAccessUnitBuffer::FExternalBufferInfo* InCurrentTotalBufferUtilization);
 		void PushEndOfDataFor(TSharedPtrTS<const FBufferSourceInfo> InStreamSourceInfo);

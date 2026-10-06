@@ -110,7 +110,7 @@ namespace Electra
 		/**
 		 * Returns user configured codec selection priorities.
 		 */
-		virtual const FCodecSelectionPriorities& GetCodecSelectionPriorities(EStreamType ForStream) = 0;
+		virtual TOptional<FCodecSelectionPriorities> GetCodecSelectionPriorities() = 0;
 
 		/**
 		 * Returns the entity cache of this player.

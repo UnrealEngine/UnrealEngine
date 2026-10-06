@@ -71,28 +71,9 @@ IPlayerSessionServices::FPlayingFormatType FAdaptiveStreamingPlayer::GetCurrentl
 }
 
 
-const FCodecSelectionPriorities& FAdaptiveStreamingPlayer::GetCodecSelectionPriorities(EStreamType ForStream)
+TOptional<FCodecSelectionPriorities> FAdaptiveStreamingPlayer::GetCodecSelectionPriorities()
 {
-	switch(ForStream)
-	{
-		case EStreamType::Video:
-		{
-			return CodecPrioritiesVideo;
-		}
-		case EStreamType::Audio:
-		{
-			return CodecPrioritiesAudio;
-		}
-		case EStreamType::Subtitle:
-		{
-			return CodecPrioritiesSubtitles;
-		}
-		default:
-		{
-			static FCodecSelectionPriorities Dummy;
-			return Dummy;
-		}
-	}
+	return CodecPriorities;
 }
 
 
@@ -437,6 +418,12 @@ void FAdaptiveStreamingPlayer::HandleDecoderChanges()
 		VideoDecoder.bDrainingForCodecChange = false;
 		VideoDecoder.bDrainingForCodecChangeDone = false;
 	}
+	if (AudioDecoder.bDrainingForCodecChange && AudioDecoder.bDrainingForCodecChangeDone)
+	{
+		AudioDecoder.Close();
+		AudioDecoder.bDrainingForCodecChange = false;
+		AudioDecoder.bDrainingForCodecChangeDone = false;
+	}
 	if (SubtitleDecoder.bRequireCodecChange)
 	{
 		SubtitleDecoder.Close();
@@ -524,10 +511,13 @@ void FAdaptiveStreamingPlayer::AudioDecoderInputNeeded(const IAccessUnitBufferLi
 	DiagnosticsCriticalSection.Lock();
 	AudioBufferStats.DecoderInputBuffer = currentInputBufferStats;
 	DiagnosticsCriticalSection.Unlock();
-	EDecoderState decState = DecoderState;
-	if (decState == EDecoderState::eDecoder_Running)
+	if (!AudioDecoder.bDrainingForCodecChange)
 	{
-		FeedDecoder(EStreamType::Audio, AudioDecoder.Decoder, true);
+		EDecoderState decState = DecoderState;
+		if (decState == EDecoderState::eDecoder_Running)
+		{
+			FeedDecoder(EStreamType::Audio, AudioDecoder.Decoder, true);
+		}
 	}
 }
 
@@ -702,13 +692,21 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 			{
 				if (Decoder)
 				{
-					// Check type of stream. We can currently change the video and subtitle codecs only.
+					// Check which decoder type needs to change.
 					if (Type == EStreamType::Video)
 					{
 						if (VideoDecoder.Decoder && !VideoDecoder.bDrainingForCodecChange)
 						{
 							VideoDecoder.bDrainingForCodecChange = true;
 							VideoDecoder.Decoder->DrainForCodecChange();
+						}
+					}
+					else if (Type == EStreamType::Audio)
+					{
+						if (AudioDecoder.Decoder && !AudioDecoder.bDrainingForCodecChange)
+						{
+							AudioDecoder.bDrainingForCodecChange = true;
+							AudioDecoder.Decoder->DrainForCodecChange();
 						}
 					}
 					else if (Type == EStreamType::Subtitle)
