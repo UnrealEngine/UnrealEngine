@@ -1586,7 +1586,7 @@ FModifierKeysState FLinuxApplication::GetModifierKeys() const
 void FLinuxApplication::SetCapture( const TSharedPtr< FGenericWindow >& InWindow )
 {
 	bIsMouseCaptureEnabled = InWindow.IsValid();
-	UpdateMouseCaptureWindow( bIsMouseCaptureEnabled ? ((FLinuxWindow*)InWindow.Get())->GetHWnd() : NULL );
+	UpdateMouseCaptureWindow( bIsMouseCaptureEnabled ? (SDL_HWindow)InWindow->GetOSWindowHandle() : NULL );
 }
 
 void* FLinuxApplication::GetCapture( void ) const
@@ -1650,7 +1650,10 @@ void FLinuxApplication::SetHighPrecisionMouseMode( const bool Enable, const TSha
 	{
 		if (InWindow.IsValid())
 		{
-			SDL_SetWindowRelativeMouseMode(((FLinuxWindow*)InWindow.Get())->GetHWnd(), Enable);
+			if (SDL_HWindow HWnd = (SDL_HWindow)InWindow->GetOSWindowHandle())
+			{
+				SDL_SetWindowRelativeMouseMode(HWnd, Enable);
+			}
 		}
 		else if (!Enable)
 		{
