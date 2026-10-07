@@ -95,6 +95,11 @@ void SNiagaraStackScriptHierarchyRoot::OnCheckStateChanged(ECheckBoxState CheckB
 void SNiagaraStackScriptHierarchyRoot::ConstructSectionButtons()
 {
 	SectionSelectorBox->ClearChildren();
+	if (ModuleHierarchyRoot->GerHierarchySectionData().Num() == 0)
+	{
+		return;
+	}
+
 	for (const UHierarchySection* Section : ModuleHierarchyRoot->GerHierarchySectionData())
 	{
 		SectionSelectorBox->AddSlot()
