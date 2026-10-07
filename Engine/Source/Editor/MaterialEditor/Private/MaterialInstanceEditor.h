@@ -83,8 +83,11 @@ public:
 
 	void PreSavePackage(UPackage* Obj, FObjectPreSaveContext ObjectSaveContext);
 
-	/** Rebuilds the inheritance list for this material instance. */
-	void RebuildInheritanceList();
+	/** Rebuilds the inheritance parent list for this material instance. */
+	void RebuildInheritanceParentList();
+
+	/** Rebuilds the inheritance child list for this material instance. This searches the asset registry, which is slow, so only do it when needed. */
+	void RebuildInheritanceChildList();
 
 	/** Rebuilds the editor when the original material changes */
 	void RebuildMaterialInstanceEditor();

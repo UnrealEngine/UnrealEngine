@@ -529,7 +529,7 @@ void FMaterialInstanceEditor::InitMaterialInstanceEditor( const EToolkitMode::Ty
 	}
 
 	PreviewVC->RefreshViewport();
-	RebuildInheritanceList();
+	RebuildInheritanceParentList();
 	MaterialInstanceDetails->SetObject(MaterialEditorInstance, true);
 	RefreshOnScreenTextureWarnings();
 
@@ -991,7 +991,7 @@ TSharedPtr<IAssetReferenceFilter> FMaterialInstanceEditor::MakeAssetReferenceFil
 
 void FMaterialInstanceEditor::GenerateInheritanceMenu(UToolMenu* Menu)
 {
-	RebuildInheritanceList();
+	RebuildInheritanceParentList();
 	Menu->bShouldCloseWindowAfterMenuSelection = true;
 	Menu->SetMaxHeight(500);
 
@@ -1029,6 +1029,8 @@ void FMaterialInstanceEditor::GenerateInheritanceMenu(UToolMenu* Menu)
 
 	if (!bIsFunctionPreviewMaterial)
 	{
+		RebuildInheritanceChildList();
+
 		FToolMenuSection& Section = Menu->AddSection("MaterialInstances", LOCTEXT("MaterialInstances", "Material Instances"));
 		for (const FAssetData& MaterialChild : MaterialChildList)
 		{
@@ -1231,7 +1233,7 @@ void FMaterialInstanceEditor::NotifyPostChange( const FPropertyChangedEvent& Pro
 			UpdateContext.AddMaterialInstance(MaterialEditorInstance->SourceInstance);
 		}
 
-		RebuildInheritanceList();
+		RebuildInheritanceParentList();
 
 		UpdatePropertyWindow();
 
@@ -1325,7 +1327,7 @@ void FMaterialInstanceEditor::PreSavePackage(UPackage* Package, FObjectPreSaveCo
 	}
 }
 
-void FMaterialInstanceEditor::RebuildInheritanceList()
+void FMaterialInstanceEditor::RebuildInheritanceParentList()
 {
 	if (bIsFunctionPreviewMaterial)
 	{
@@ -1344,7 +1346,6 @@ void FMaterialInstanceEditor::RebuildInheritanceList()
 	}
 	else
 	{
-		MaterialChildList.Empty();
 		MaterialParentList.Empty();
 
 		// Travel up the parent chain for this material instance until we reach the root material.
@@ -1352,8 +1353,6 @@ void FMaterialInstanceEditor::RebuildInheritanceList()
 
 		if(InstanceConstant)
 		{
-			UMaterialEditingLibrary::GetChildInstances(InstanceConstant, MaterialChildList);
-
 			// Add all parents
 			UMaterialInterface* Parent = InstanceConstant->Parent;
 			while(Parent && Parent != InstanceConstant)
@@ -1376,6 +1375,16 @@ void FMaterialInstanceEditor::RebuildInheritanceList()
 	}
 }
 
+void FMaterialInstanceEditor::RebuildInheritanceChildList()
+{
+	MaterialChildList.Empty();
+
+	if (!bIsFunctionPreviewMaterial && MaterialEditorInstance->SourceInstance)
+	{
+		UMaterialEditingLibrary::GetChildInstances(MaterialEditorInstance->SourceInstance, MaterialChildList);
+	}
+}
+
 void FMaterialInstanceEditor::RebuildMaterialInstanceEditor()
 {
 	if( MaterialEditorInstance )
@@ -1385,7 +1394,7 @@ void FMaterialInstanceEditor::RebuildMaterialInstanceEditor()
 		ReInitMaterialFunctionProxies();
 		MaterialEditorInstance->CopyBasePropertiesFromParent();
 		MaterialEditorInstance->RegenerateArrays();
-		RebuildInheritanceList(); // Required b/c recompiled parent materials result in invalid weak object pointers
+		RebuildInheritanceParentList(); // Required b/c recompiled parent materials result in invalid weak object pointers
 		UpdatePropertyWindow();
 
 		// A parent recompile changes the generated shader code and stats.
@@ -1810,7 +1819,7 @@ void FMaterialInstanceEditor::Refresh()
 
 	if( bParentChanged )
 	{
-		RebuildInheritanceList();
+		RebuildInheritanceParentList();
 	}
 	
 	UpdatePropertyWindow();
