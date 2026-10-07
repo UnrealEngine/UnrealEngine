@@ -429,6 +429,11 @@ void FAdvancedPreviewScene::SetEnvironmentVisibility(const bool bVisible, const 
 	}
 }
 
+void FAdvancedPreviewScene::SetSkyHiddenInSceneCapture(const bool bHidden)
+{
+	SkyComponent->SetHiddenInSceneCapture(bHidden);
+}
+
 const float FAdvancedPreviewScene::GetSkyRotation() const
 {
 	checkf(DefaultSettings && DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex), TEXT("Invalid default settings pointer or current profile index"));

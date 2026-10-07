@@ -491,6 +491,12 @@ FEntityPrefabToolkit::FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor, co
 	constexpr float DefaultFloorOffset = 1.0f;
 	AdvancedPreviewScene->SetFloorOffset(DefaultFloorOffset);
 
+	// The default asset editor sky sphere currently writes to depth buffer in a scene capture, and is too close
+	//  to be rejected in a depth-buffer-based placement fallback. We'll just make it not participate in scene captures.
+	//  If we someday find a case where we do want it to participate (seems unlikely), we'll need to plumb its ID
+	//  into the placement system for ignoring in the fallback.
+	AdvancedPreviewScene->SetSkyHiddenInSceneCapture(true);
+
 	DataStorage = UE::Editor::DataStorage::GetMutableDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
 
 	// Create scope row for Editor Scope Tree, parented to the current context

@@ -58,6 +58,8 @@ public:
 	UE_API bool GetFloorVisibility() const;
 	UE_API void SetFloorVisibility(const bool bVisible, const bool bDirect = false);
 	UE_API void SetEnvironmentVisibility(const bool bVisible, const bool bDirect = false);
+	UE_EXPERIMENTAL(6.0, "This function may change or be removed")
+	UE_API void SetSkyHiddenInSceneCapture(const bool bHidden);
 	UE_API float GetFloorOffset() const;
 	UE_API void SetFloorOffset(const float InFloorOffset);
 	UE_API void SetProfileIndex(const int32 InProfileIndex);
