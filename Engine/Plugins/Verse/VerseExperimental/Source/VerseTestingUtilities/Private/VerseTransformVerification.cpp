@@ -12,10 +12,6 @@
 #include "SpatialMath/Transform.h"
 #include "SpatialMath/Vector3.h"
 
-// For Teleport Verification
-#include "SpatialMath/Vector3_Deprecated.h"
-#include "SpatialMath/Rotation_Deprecated.h"
-
 #include "Agent/VerseAgent.h"
 
 #include "TransformVerificationComponent.h"
@@ -108,8 +104,8 @@ namespace verse::SceneGraph
 	FVerseResult operator_U_2eWaitForTeleportTo_U(
 		TVerseCall<bool> Call,
 		TNonNullPtr<verse::agent> Agent,
-		verse::vector3 const& ExpectedPosition,
-		verse::rotation const& ExpectedRotation,
+		FVVector3 const& ExpectedPosition,
+		FVRotation const& ExpectedRotation,
 		double PositionTolerance,
 		double RotationToleranceDegrees,
 		bool bIgnoreUp,
@@ -157,7 +153,7 @@ namespace verse::SceneGraph
 		const float ServerTimeout = FMath::Max(Timeout + 1.0f, MinimumServerVerificationTimeout);
 		TeleportVerificationComponent->VerifyTeleport(
 			Call,
-			SpatialMath::ToFVector(ExpectedPosition),
+			VerseSpatialMath::ToFVector(ExpectedPosition),
 			ExpectedRotation.Quaternion,
 			PositionTolerance,
 			RotationToleranceDegrees,

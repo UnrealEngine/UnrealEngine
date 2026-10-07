@@ -7,7 +7,7 @@ using { /Verse.org/SpatialMath }
 using { /Verse.org/Simulation }
 using { /Verse.org/SceneGraph }
 using { /Verse.org/Temporary/EpicGamesRestricted/Network }
-using { /UnrealEngine.com/Temporary/SpatialMath }
+using { /UnrealEngine.com/Temporary/UI }
 
 @doc("Change how postprocess effects are rendered.\n {
      }Settings are applied to any camera on the same entity.\n{
