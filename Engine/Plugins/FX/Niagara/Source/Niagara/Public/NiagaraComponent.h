@@ -350,6 +350,8 @@ private:
 	void UpdateInstanceSoloMode();
 	void UpdateSoloTickGroup();
 
+	void ClearRenderDynamicData();
+
 	const FNiagaraReadinessSettings& GetReadinessSettings() const;
 	ENiagaraEmitterImportance GetHighestEmitterImportance() const;
 	

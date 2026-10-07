@@ -653,7 +653,8 @@ void UNiagaraComponent::TickComponent(float DeltaSeconds, enum ELevelTick TickTy
 		}
 		else if(AgeUpdateMode == ENiagaraAgeUpdateMode::DesiredAge)
 		{
-			float AgeDiff = FMath::Max(DesiredAge, 0.0f) - SystemInstanceController->GetAge();
+			const float TargetAge = FMath::Max(DesiredAge, 0.0f);
+			float AgeDiff = TargetAge - SystemInstanceController->GetAge();
 			bIsSeeking = false;
 
 			if (FMath::Abs(AgeDiff) >= UE_KINDA_SMALL_NUMBER)
@@ -661,10 +662,13 @@ void UNiagaraComponent::TickComponent(float DeltaSeconds, enum ELevelTick TickTy
 				if (AgeDiff < 0.0f)
 				{
 					SystemInstanceController->Reset(FNiagaraSystemInstance::EResetMode::ResetAll);
-					AgeDiff = DesiredAge - SystemInstanceController->GetAge();
+					AgeDiff = TargetAge - SystemInstanceController->GetAge();
+
+					// A seek that lands within a tick of zero won't simulate to replace the stale render data
+					ClearRenderDynamicData();
 				}
 
-				if (SystemInstanceController->GetSoloSystemSimulation().IsValid())
+				if (AgeDiff >= UE_KINDA_SMALL_NUMBER && SystemInstanceController->GetSoloSystemSimulation().IsValid())
 				{
 					FGraphEventRef CompletionEvent = (ThisTickFunction && ThisTickFunction->IsCompletionHandleValid()) ? ThisTickFunction->GetCompletionHandle() : nullptr;
 
@@ -2147,6 +2151,25 @@ void UNiagaraComponent::SendRenderDynamicData_Concurrent()
 					FNiagaraSystemRenderData::ExecuteDynamicDataCommands_RenderThread(CommandsRT);
 
 					NiagaraProxy->SetProxyDynamicData(NewProxyDynamicData);
+				}
+			);
+		}
+	}
+}
+
+void UNiagaraComponent::ClearRenderDynamicData()
+{
+	if (FNiagaraSceneProxy* NiagaraProxy = static_cast<FNiagaraSceneProxy*>(SceneProxy))
+	{
+		if (FNiagaraSystemRenderData* RenderData = NiagaraProxy->GetSystemRenderData())
+		{
+			FNiagaraSystemRenderData::FSetDynamicDataCommandList ClearDataCommands;
+			RenderData->GenerateSetDynamicDataCommands(ClearDataCommands, *NiagaraProxy, nullptr, {});
+			ENQUEUE_RENDER_COMMAND(NiagaraClearDynamicData)(
+				UE::RenderCommandPipe::NiagaraDynamicData,
+				[CommandsRT = MoveTemp(ClearDataCommands)]
+				{
+					FNiagaraSystemRenderData::ExecuteDynamicDataCommands_RenderThread(CommandsRT);
 				}
 			);
 		}
