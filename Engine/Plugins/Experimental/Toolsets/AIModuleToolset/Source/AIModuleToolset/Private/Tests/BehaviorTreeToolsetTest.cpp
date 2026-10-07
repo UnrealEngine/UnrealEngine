@@ -1,11 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 #include "UObject/Package.h"
 
 #include "BehaviorTree/BehaviorTree.h"
@@ -25,59 +21,37 @@
 
 #include "BehaviorTreeGraphNode.h"
 #include "BehaviorTreeToolset.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace BehaviorTreeToolsetTest
 {
-	/* RAII sandbox giving tests a writable, mounted content root for created BT/Blackboard assets.
-	 * Unique GUID names avoid clashes within a run; the transient dir is wiped on construction. */
-	class FAssetSandbox
+	// The shared sandbox plus creators for the assets these tests make. Names are GUID-unique, so
+	// every test can share one sandbox.
+	class FAssetSandbox : public FTestAssetSandbox
 	{
 	public:
-		static const TCHAR* GetMountPoint() { return TEXT("/BTToolsetTest/"); }
-
-		FAssetSandbox()
-		{
-			MountDir = FPaths::AutomationTransientDir() / TEXT("BTToolset");
-			IFileManager::Get().DeleteDirectory(*MountDir, /*RequireExists=*/false, /*Tree=*/true);
-			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
-			FPackageName::RegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		~FAssetSandbox()
-		{
-			FPackageName::UnRegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		FAssetSandbox(const FAssetSandbox&) = delete;
-		FAssetSandbox& operator=(const FAssetSandbox&) = delete;
-
-		FDirectoryPath Folder() const
-		{
-			FDirectoryPath Dir;
-			Dir.Path = FString(GetMountPoint()).LeftChop(1);
-			return Dir;
-		}
-
-		static FString UniqueName(const TCHAR* Prefix)
-		{
-			return FString::Printf(TEXT("%s_%s"), Prefix, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-		}
+		FAssetSandbox() : FTestAssetSandbox(TEXT("BTToolsetTest")) {}
 
 		UBehaviorTree* CreateTree() const
 		{
-			return UBehaviorTreeToolset::CreateBehaviorTree(Folder(), UniqueName(TEXT("BT")));
+			return UBehaviorTreeToolset::CreateBehaviorTree(DirectoryPath(), UniqueName(TEXT("BT")));
 		}
 
 		UBlackboardData* CreateBlackboard() const
 		{
-			return UBehaviorTreeToolset::CreateBlackboardData(Folder(), UniqueName(TEXT("BB")));
+			return UBehaviorTreeToolset::CreateBlackboardData(DirectoryPath(), UniqueName(TEXT("BB")));
 		}
 
 	private:
-		FString MountDir;
+		FDirectoryPath DirectoryPath() const
+		{
+			FDirectoryPath Dir;
+			Dir.Path = Folder();
+			return Dir;
+		}
 	};
 }
 
@@ -85,6 +59,7 @@ BEGIN_DEFINE_SPEC(FBehaviorTreeToolsetSpec, "AIAssistant.Toolsets.AIModuleToolse
 	EAutomationTestFlags::EditorContext
 	| EAutomationTestFlags::ProductFilter
 	| EAutomationTestFlags::CriticalPriority)
+	TUniquePtr<BehaviorTreeToolsetTest::FAssetSandbox> Sandbox;
 END_DEFINE_SPEC(FBehaviorTreeToolsetSpec)
 
 void FBehaviorTreeToolsetSpec::Define()
@@ -92,12 +67,21 @@ void FBehaviorTreeToolsetSpec::Define()
 	using namespace BehaviorTreeToolsetTest;
 	using namespace UE::ToolsetRegistry;
 
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FAssetSandbox>();
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
 	Describe(TEXT("Edit"), [this]()
 	{
 		It(TEXT("Creates a tree with a root graph node and no children yet"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			TestNotNull(TEXT("Tree created"), Tree);
 			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::GetRootGraphNode(Tree);
 			TestNotNull(TEXT("Has root graph node"), Root);
@@ -109,8 +93,7 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Allows only a single root composite"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			TestNotNull(TEXT("First root composite"),
 				UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass()));
 			TestNull(TEXT("Second root composite rejected"),
@@ -119,8 +102,7 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Rejects an abstract task class with a raised error"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 
 			FToolCallExceptionHandler ExceptionHandler;
@@ -134,8 +116,7 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Builds a tree and reads it back through graph nodes"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 			TestNotNull(TEXT("Root composite added"), Root);
 			UBehaviorTreeGraphNode* Task = UBehaviorTreeToolset::AddTask(Root, UBTTask_Wait::StaticClass());
@@ -151,8 +132,7 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Adds and removes decorator and service subnodes"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeGraphNode* Owner = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 			UBehaviorTreeGraphNode* Decorator = UBehaviorTreeToolset::AddDecorator(Owner, UBTDecorator_Cooldown::StaticClass());
 			UBehaviorTreeGraphNode* Service = UBehaviorTreeToolset::AddService(Owner, UBTService_DefaultFocus::StaticClass());
@@ -169,8 +149,7 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("An explicit subnode index reorders the bucket and keeps SubNodes consistent"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeGraphNode* Owner = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 
 			UBehaviorTreeGraphNode* First = UBehaviorTreeToolset::AddDecorator(Owner, UBTDecorator_Cooldown::StaticClass());
@@ -192,8 +171,7 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Adds children in append order by default and prepends on index 0"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 
 			// Default index (-1) must append, not prepend.
@@ -210,8 +188,7 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Moves an existing subnode in place, preserving the node instance"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeGraphNode* Owner = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 
 			UBehaviorTreeGraphNode* First = UBehaviorTreeToolset::AddDecorator(Owner, UBTDecorator_Cooldown::StaticClass());
@@ -233,8 +210,7 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Removing a child composite prunes it from the tree"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 			UBehaviorTreeGraphNode* Branch = UBehaviorTreeToolset::AddComposite(Root, UBTComposite_Sequence::StaticClass());
 			TestEqual(TEXT("One child before removal"),
@@ -250,15 +226,13 @@ void FBehaviorTreeToolsetSpec::Define()
 	{
 		It(TEXT("Creates a usable blackboard asset"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
+			UBlackboardData* Blackboard = Sandbox->CreateBlackboard();
 			TestNotNull(TEXT("Blackboard created"), Blackboard);
 		});
 
 		It(TEXT("Adds, lists, dedupes, and removes a key"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
+			UBlackboardData* Blackboard = Sandbox->CreateBlackboard();
 			const int32 Initial = UBehaviorTreeToolset::GetBlackboardKeyNames(Blackboard).Num();
 
 			TestNotNull(TEXT("Key added"),
@@ -277,8 +251,7 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Rejects an abstract key type with a raised error"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
+			UBlackboardData* Blackboard = Sandbox->CreateBlackboard();
 
 			FToolCallExceptionHandler ExceptionHandler;
 			ExceptionHandler.CaptureErrorsIn([Blackboard]() -> void
@@ -291,11 +264,10 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Sets a decorator's blackboard key by name and resolves it safely"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
+			UBlackboardData* Blackboard = Sandbox->CreateBlackboard();
 			UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("MyFlag"), UBlackboardKeyType_Bool::StaticClass());
 
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeToolset::SetBlackboard(Tree, Blackboard);
 			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 			UBehaviorTreeGraphNode* DecoratorNode = UBehaviorTreeToolset::AddDecorator(Root, UBTDecorator_Blackboard::StaticClass());
@@ -312,9 +284,8 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Raises when the key is not on the blackboard"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBlackboardData* Blackboard = Sandbox->CreateBlackboard();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeToolset::SetBlackboard(Tree, Blackboard);
 			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 			UBehaviorTreeGraphNode* DecoratorNode = UBehaviorTreeToolset::AddDecorator(Root, UBTDecorator_Blackboard::StaticClass());
@@ -331,9 +302,8 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Raises when the node has no such key selector"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBlackboardData* Blackboard = Sandbox->CreateBlackboard();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeToolset::SetBlackboard(Tree, Blackboard);
 			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 			UBTNode* Composite = UBehaviorTreeToolset::GetNodeInstance(Root);
@@ -349,10 +319,9 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Offers all keys for an unfiltered selector"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
+			UBlackboardData* Blackboard = Sandbox->CreateBlackboard();
 			UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("MyFlag"), UBlackboardKeyType_Bool::StaticClass());
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeToolset::SetBlackboard(Tree, Blackboard);
 			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 			UBehaviorTreeGraphNode* DecoratorNode = UBehaviorTreeToolset::AddDecorator(Root, UBTDecorator_Blackboard::StaticClass());
@@ -365,12 +334,11 @@ void FBehaviorTreeToolsetSpec::Define()
 
 		It(TEXT("Filters allowed keys by type and rejects a disallowed key"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UBlackboardData* Blackboard = Sandbox.CreateBlackboard();
+			UBlackboardData* Blackboard = Sandbox->CreateBlackboard();
 			UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("Flag"), UBlackboardKeyType_Bool::StaticClass());
 			UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("Dest"), UBlackboardKeyType_Vector::StaticClass());
 
-			UBehaviorTree* Tree = Sandbox.CreateTree();
+			UBehaviorTree* Tree = Sandbox->CreateTree();
 			UBehaviorTreeToolset::SetBlackboard(Tree, Blackboard);
 			UBehaviorTreeGraphNode* Root = UBehaviorTreeToolset::AddRootComposite(Tree, UBTComposite_Selector::StaticClass());
 			UBehaviorTreeGraphNode* TaskNode = UBehaviorTreeToolset::AddTask(Root, UBTTask_MoveTo::StaticClass());

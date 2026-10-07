@@ -1,11 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 
 #include "EnvironmentQuery/EnvQuery.h"
 #include "EnvironmentQuery/EnvQueryGenerator.h"
@@ -18,54 +14,26 @@
 
 #include "EnvironmentQueryGraphNode.h"
 #include "EnvironmentQueryToolset.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace EnvironmentQueryToolsetTest
 {
-	/* RAII sandbox giving tests a writable, mounted content root for created query assets. Unique GUID
-	 * names avoid clashes within a run; the transient dir is wiped on construction. */
-	class FAssetSandbox
+	// The shared sandbox plus a creator for the queries these tests make. Names are GUID-unique, so
+	// every test can share one sandbox.
+	class FAssetSandbox : public FTestAssetSandbox
 	{
 	public:
-		static const TCHAR* GetMountPoint() { return TEXT("/EQSToolsetTest/"); }
-
-		FAssetSandbox()
-		{
-			MountDir = FPaths::AutomationTransientDir() / TEXT("EQSToolset");
-			IFileManager::Get().DeleteDirectory(*MountDir, /*RequireExists=*/false, /*Tree=*/true);
-			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
-			FPackageName::RegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		~FAssetSandbox()
-		{
-			FPackageName::UnRegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		FAssetSandbox(const FAssetSandbox&) = delete;
-		FAssetSandbox& operator=(const FAssetSandbox&) = delete;
-
-		FDirectoryPath Folder() const
-		{
-			FDirectoryPath Dir;
-			Dir.Path = FString(GetMountPoint()).LeftChop(1);
-			return Dir;
-		}
-
-		static FString UniqueName(const TCHAR* Prefix)
-		{
-			return FString::Printf(TEXT("%s_%s"), Prefix, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-		}
+		FAssetSandbox() : FTestAssetSandbox(TEXT("EQSToolsetTest")) {}
 
 		UEnvQuery* CreateQuery() const
 		{
-			return UEnvironmentQueryToolset::CreateEnvironmentQuery(Folder(), UniqueName(TEXT("EQS")));
+			FDirectoryPath Dir;
+			Dir.Path = Folder();
+			return UEnvironmentQueryToolset::CreateEnvironmentQuery(Dir, UniqueName(TEXT("EQS")));
 		}
-
-	private:
-		FString MountDir;
 	};
 }
 
@@ -73,19 +41,29 @@ BEGIN_DEFINE_SPEC(FEnvironmentQueryToolsetSpec, "AIAssistant.Toolsets.AIModuleTo
 	EAutomationTestFlags::EditorContext
 	| EAutomationTestFlags::ProductFilter
 	| EAutomationTestFlags::CriticalPriority)
+	TUniquePtr<EnvironmentQueryToolsetTest::FAssetSandbox> Sandbox;
 END_DEFINE_SPEC(FEnvironmentQueryToolsetSpec)
 
 void FEnvironmentQueryToolsetSpec::Define()
 {
 	using namespace EnvironmentQueryToolsetTest;
+
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FAssetSandbox>();
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
 	using namespace UE::ToolsetRegistry;
 
 	Describe(TEXT("Edit"), [this]()
 	{
 		It(TEXT("Creates a query with a root graph node and no options yet"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UEnvQuery* Query = Sandbox.CreateQuery();
+			UEnvQuery* Query = Sandbox->CreateQuery();
 			TestNotNull(TEXT("Query created"), Query);
 			TestNotNull(TEXT("Has root graph node"), UEnvironmentQueryToolset::GetRootGraphNode(Query));
 			TestEqual(TEXT("No options yet"), UEnvironmentQueryToolset::GetOptionGraphNodes(Query).Num(), 0);
@@ -93,8 +71,7 @@ void FEnvironmentQueryToolsetSpec::Define()
 
 		It(TEXT("Rejects an abstract generator class with a raised error"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UEnvQuery* Query = Sandbox.CreateQuery();
+			UEnvQuery* Query = Sandbox->CreateQuery();
 
 			FToolCallExceptionHandler ExceptionHandler;
 			ExceptionHandler.CaptureErrorsIn([Query]() -> void
@@ -107,8 +84,7 @@ void FEnvironmentQueryToolsetSpec::Define()
 
 		It(TEXT("Adds an option wrapping the requested generator"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UEnvQuery* Query = Sandbox.CreateQuery();
+			UEnvQuery* Query = Sandbox->CreateQuery();
 
 			UEnvironmentQueryGraphNode* Option = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass());
 			TestNotNull(TEXT("Option added"), Option);
@@ -129,8 +105,7 @@ void FEnvironmentQueryToolsetSpec::Define()
 
 		It(TEXT("Adds options in append order by default and prepends on index 0"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UEnvQuery* Query = Sandbox.CreateQuery();
+			UEnvQuery* Query = Sandbox->CreateQuery();
 
 			UEnvironmentQueryGraphNode* First = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass());
 			UEnvironmentQueryGraphNode* Second = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_ActorsOfClass::StaticClass());
@@ -144,8 +119,7 @@ void FEnvironmentQueryToolsetSpec::Define()
 
 		It(TEXT("Rejects an abstract test class with a raised error"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UEnvQuery* Query = Sandbox.CreateQuery();
+			UEnvQuery* Query = Sandbox->CreateQuery();
 			UEnvironmentQueryGraphNode* Option = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass());
 
 			FToolCallExceptionHandler ExceptionHandler;
@@ -159,8 +133,7 @@ void FEnvironmentQueryToolsetSpec::Define()
 
 		It(TEXT("Adds tests in order and reflects them in the built option"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UEnvQuery* Query = Sandbox.CreateQuery();
+			UEnvQuery* Query = Sandbox->CreateQuery();
 			UEnvironmentQueryGraphNode* Option = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass());
 
 			// Default index (-1) must append, not prepend.
@@ -184,8 +157,7 @@ void FEnvironmentQueryToolsetSpec::Define()
 
 		It(TEXT("Moves an existing test in place, preserving the test instance"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UEnvQuery* Query = Sandbox.CreateQuery();
+			UEnvQuery* Query = Sandbox->CreateQuery();
 			UEnvironmentQueryGraphNode* Option = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass());
 
 			UEnvironmentQueryGraphNode* First = UEnvironmentQueryToolset::AddTest(Option, UEnvQueryTest_Distance::StaticClass());
@@ -206,8 +178,7 @@ void FEnvironmentQueryToolsetSpec::Define()
 
 		It(TEXT("Excludes a disabled test from the built option"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UEnvQuery* Query = Sandbox.CreateQuery();
+			UEnvQuery* Query = Sandbox->CreateQuery();
 			UEnvironmentQueryGraphNode* Option = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass());
 			UEnvironmentQueryToolset::AddTest(Option, UEnvQueryTest_Distance::StaticClass());
 			UEnvironmentQueryGraphNode* Random = UEnvironmentQueryToolset::AddTest(Option, UEnvQueryTest_Random::StaticClass());
@@ -224,8 +195,7 @@ void FEnvironmentQueryToolsetSpec::Define()
 
 		It(TEXT("Removes a test and an option"), [this]()
 		{
-			FAssetSandbox Sandbox;
-			UEnvQuery* Query = Sandbox.CreateQuery();
+			UEnvQuery* Query = Sandbox->CreateQuery();
 			UEnvironmentQueryGraphNode* Option = UEnvironmentQueryToolset::AddOption(Query, UEnvQueryGenerator_SimpleGrid::StaticClass());
 			UEnvironmentQueryGraphNode* Test = UEnvironmentQueryToolset::AddTest(Option, UEnvQueryTest_Distance::StaticClass());
 			TestEqual(TEXT("One test before removal"), UEnvironmentQueryToolset::GetTestGraphNodes(Option).Num(), 1);
