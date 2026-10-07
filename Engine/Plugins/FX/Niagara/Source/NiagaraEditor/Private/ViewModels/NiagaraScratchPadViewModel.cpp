@@ -429,7 +429,10 @@ void UNiagaraScratchPadViewModel::PasteScript()
 		{
 			PastedScriptViewModel = CreateNewScriptAsDuplicate(ClipboardScript);
 		}
-		SetActiveScriptViewModel(PastedScriptViewModel.ToSharedRef());
+		if (PastedScriptViewModel.IsValid())
+		{
+			FocusScratchPadScriptViewModel(PastedScriptViewModel.ToSharedRef());
+		}
 	}
 }
 
