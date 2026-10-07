@@ -1464,173 +1464,80 @@ void FTedsSceneOutlinerWidgetConstructor::AddSCCFilters(UE::Editor::DataStorage:
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 	const TSharedPtr<FFilterCategory> SCCFilterCategory = LevelEditorModule.GetOutlinerFilterCategory(FLevelEditorOutlinerBuiltInCategories::SourceControl());
 
+	// Every revision control filter tests the FSccStateColumn of the package row referenced by the Outliner row, so
+	// they only differ by which part of that state they look at. A row without revision control state never passes.
+	auto AddSccFilter = [&Filters, &SCCFilterCategory, DataStorage](const FName& FilterName, const FText& DisplayName,
+		const FText& Tooltip, TFunction<bool(const FSccStateColumn&)> Predicate)
+	{
+		Filters.Add(MakeShared<FTedsSceneOutlinerSccFilter>(
+			FilterName,
+			DisplayName,
+			Tooltip,
+			NAME_None,
+			SCCFilterCategory,
+			BuildConstQueryFunction<bool>([DataStorage, Predicate = MoveTemp(Predicate)](
+				TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
+				TConstBatch<FTypedElementPackageReference> PackageRefColumns)
+			{
+				Context.ForEachRow([&Result, DataStorage, &Predicate](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
+				{
+					const FSccStateColumn* SccState = DataStorage
+						? DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row)
+						: nullptr;
+					Result.Add(Row, SccState != nullptr && Predicate(*SccState));
+				}, PackageRefColumns);
+			}),
+			DataStorage));
+	};
+
 	// Add a filter for items that are checked out
-	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+	AddSccFilter(
 		"CheckedOut",
 		LOCTEXT("CheckedOutFilterName", "Checked Out"),
 		LOCTEXT("CheckedOutFilterTooltip", "Only show items that you have checked out or pending for add."),
-		NAME_None,
-		SCCFilterCategory,
-		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
-			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
-		{
-			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
-			{
-				bool bIsLocked = false;
-				if (DataStorage)
-				{
-					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
-					{
-						bIsLocked = SccState->bIsLocked;
-					}
-				}
-				Result.Add(Row, bIsLocked);
-			}, PackageRefColumns);
-		})));
+		[](const FSccStateColumn& SccState) { return SccState.bIsLocked; });
 	
 	// Add a filter for items that are not at head revision
-	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+	AddSccFilter(
 		"NotCurrent",
 		LOCTEXT("NotCurrentFilterName", "Not at Head Revision"),
 		LOCTEXT("NotCurrentFilterTooltip", "Only show items that have a new revision available."),
-		NAME_None,
-		SCCFilterCategory,
-		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
-			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
-		{
-			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
-			{
-				bool bIsNotCurrent = false;
-				if (DataStorage)
-				{
-					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
-					{
-						bIsNotCurrent = SccState->bIsNotCurrent;
-					}
-				}
-				Result.Add(Row, bIsNotCurrent);
-			}, PackageRefColumns);
-		})));
-	
+		[](const FSccStateColumn& SccState) { return SccState.bIsNotCurrent; });
+
 	// Add a filter for items that are checked out by others
-	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+	AddSccFilter(
 		"CheckedOutByOther",
 		LOCTEXT("CheckedOutByOthersFilterName", "Checked Out by Other"),
 		LOCTEXT("CheckedOutByOthersFilterTooltip", "Only show items that are checked out by someone else."),
-		NAME_None,
-		SCCFilterCategory,
-		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
-			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
-		{
-			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
-			{
-				bool bIsExternallyEdited = false;
-				if (DataStorage)
-				{
-					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
-					{
-						bIsExternallyEdited = SccState->bIsExternallyEdited;
-					}
-				}
-				Result.Add(Row, bIsExternallyEdited);
-			}, PackageRefColumns);
-		})));
+		[](const FSccStateColumn& SccState) { return SccState.bIsExternallyEdited; });
 
 	// Add a filter for items that are in conflict
-	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+	AddSccFilter(
 		"InConflict",
 		LOCTEXT("InConflictFilterName", "In Conflict"),
 		LOCTEXT("InConflictFilterTooltip", "Only show items that are in conflict."),
-		NAME_None,
-		SCCFilterCategory,
-		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
-			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
-		{
-			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
-			{
-				bool bIsInConflict = false;
-				if (DataStorage)
-				{
-					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
-					{
-						bIsInConflict = SccState->Modification == ESCCModification::Conflicted;
-					}
-				}
-				Result.Add(Row, bIsInConflict);
-			}, PackageRefColumns);
-		})));
+		[](const FSccStateColumn& SccState) { return SccState.Modification == ESCCModification::Conflicted; });
 
 	// Add a filter for items that are newly added
-	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+	AddSccFilter(
 		"NewlyAdded",
 		LOCTEXT("NewlyAddedFilterName", "Newly Added"),
 		LOCTEXT("NewlyAddedFilterTooltip", "Only show items that are newly added."),
-		NAME_None,
-		SCCFilterCategory,
-		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
-			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
-		{
-			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
-			{
-				bool bIsAdded = false;
-				if (DataStorage)
-				{
-					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
-					{
-						bIsAdded = SccState->Modification == ESCCModification::Added;
-					}
-				}
-				Result.Add(Row, bIsAdded);
-			}, PackageRefColumns);
-		})));
+		[](const FSccStateColumn& SccState) { return SccState.Modification == ESCCModification::Added; });
 
 	// Add a filter for items that are modified
-	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+	AddSccFilter(
 		"Modified",
 		LOCTEXT("ModifiedFilterName", "Modified"),
 		LOCTEXT("ModifiedFilterTooltip", "Only show items that are modified."),
-		NAME_None,
-		SCCFilterCategory,
-		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
-			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
-		{
-			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
-			{
-				bool bIsModified = false;
-				if (DataStorage)
-				{
-					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
-					{
-						bIsModified = SccState->Modification == ESCCModification::Modified;
-					}
-				}
-				Result.Add(Row, bIsModified);
-			}, PackageRefColumns);
-		})));
+		[](const FSccStateColumn& SccState) { return SccState.Modification == ESCCModification::Modified; });
 
 	// Add a filter for items that have merged changes
-	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+	AddSccFilter(
 		"IsMerged",
 		LOCTEXT("IsMergedFilterName", "Is Merged"),
 		LOCTEXT("IsMergedFilterTooltip", "Only show items that have merged changes."),
-		NAME_None,
-		SCCFilterCategory,
-		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
-			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
-		{
-			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
-			{
-				bool bIsMerged = false;
-				if (DataStorage)
-				{
-					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
-					{
-						bIsMerged = SccState->bIsMerged;
-					}
-				}
-				Result.Add(Row, bIsMerged);
-			}, PackageRefColumns);
-		})));
+		[](const FSccStateColumn& SccState) { return SccState.bIsMerged; });
 }
 
 FTedsSceneOutlinerActorEditorContextSubsystemFilter::FTedsSceneOutlinerActorEditorContextSubsystemFilter(const FName& InFilterName, const FText InFilterDisplayName,
@@ -1743,6 +1650,89 @@ FTedsSceneOutlinerCurrentDataLayerFilter::FTedsSceneOutlinerCurrentDataLayerFilt
 			return false;
 		}))
 {}
+
+FTedsSceneOutlinerSccFilter::FTedsSceneOutlinerSccFilter(const FName& InFilterName, const FText& InFilterDisplayName,
+	const FText& InFilterToolTip, const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory,
+	const UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>& InFilterQuery,
+	UE::Editor::DataStorage::ICoreProvider* InDataStorage)
+	: FTedsOutlinerFilter(
+		InFilterName,
+		InFilterDisplayName,
+		InFilterToolTip,
+		InFilterIconName,
+		InCategory,
+		InFilterQuery)
+	, DataStorage(InDataStorage)
+{
+}
+
+FTedsSceneOutlinerSccFilter::~FTedsSceneOutlinerSccFilter()
+{
+	StopObservingSccState();
+}
+
+void FTedsSceneOutlinerSccFilter::ActiveStateChanged(bool bActive)
+{
+	if (bActive)
+	{
+		StartObservingSccState();
+	}
+	else
+	{
+		StopObservingSccState();
+	}
+
+	FTedsOutlinerFilter::ActiveStateChanged(bActive);
+}
+
+void FTedsSceneOutlinerSccFilter::StartObservingSccState()
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	if (!DataStorage || SccStateDirtyObserver != InvalidQueryHandle)
+	{
+		return;
+	}
+
+	SccStateDirtyObserver = DataStorage->RegisterQuery(
+		Select(
+			FName(*FString::Printf(TEXT("Refresh Outliner revision control filter '%s' on state change"), *GetName())),
+			FObserver::OnAdd<FSccStateDirtyTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[this](IQueryContext&, RowHandle)
+			{
+				RequestRefresh();
+			})
+		.Compile());
+}
+
+void FTedsSceneOutlinerSccFilter::StopObservingSccState()
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (DataStorage && SccStateDirtyObserver != InvalidQueryHandle)
+	{
+		DataStorage->UnregisterQuery(SccStateDirtyObserver);
+		SccStateDirtyObserver = InvalidQueryHandle;
+	}
+}
+
+void FTedsSceneOutlinerSccFilter::RequestRefresh()
+{
+	// The Outliner coalesces FullRefresh into its next tick, so further requests in the same frame are redundant.
+	if (LastRefreshRequestFrame == GFrameCounter)
+	{
+		return;
+	}
+	LastRefreshRequestFrame = GFrameCounter;
+
+	UE_LOGF(LogSceneOutliner, VeryVerbose, "Revision control filter '%ls' requesting a refresh on SCC state change", *GetName());
+
+	if (const TSharedPtr<UE::Editor::Outliner::FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+	{
+		TedsOutlinerImplPin->FullRefresh();
+	}
+}
 
 void FTedsSceneOutlinerWidgetConstructor::GetOnRegisterInteractiveFilters(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage)
 {

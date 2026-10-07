@@ -191,4 +191,36 @@ public:
 	TEDSOUTLINER_API FTedsSceneOutlinerCurrentContentBundleFilter(const FName& InFilterName);
 };
 
+/**
+ * A revision control filter. Its predicate reads FSccStateColumn from the row referenced by
+ * FTypedElementPackageReference rather than from the Outliner row itself, so a state change is invisible to the
+ * Outliner's query stack and the cached filter result goes stale. This observes FSccStateDirtyTag and asks the
+ * Outliner to re-evaluate its filters whenever revision control state is updated.
+ */
+class FTedsSceneOutlinerSccFilter : public UE::Editor::Outliner::FTedsOutlinerFilter
+{
+public:
+	TEDSOUTLINER_API FTedsSceneOutlinerSccFilter(const FName& InFilterName, const FText& InFilterDisplayName,
+		const FText& InFilterToolTip, const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory,
+		const UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>& InFilterQuery,
+		UE::Editor::DataStorage::ICoreProvider* InDataStorage);
+
+	TEDSOUTLINER_API virtual ~FTedsSceneOutlinerSccFilter() override;
+
+	TEDSOUTLINER_API virtual void ActiveStateChanged(bool bActive) override;
+
+private:
+	// The observer is only registered while the filter is active, so inactive filters cost nothing when
+	// revision control state is updated.
+	void StartObservingSccState();
+	void StopObservingSccState();
+
+	// Collapses SCC state changes into at most one Outliner refresh per frame.
+	void RequestRefresh();
+
+	UE::Editor::DataStorage::ICoreProvider* DataStorage = nullptr;
+	UE::Editor::DataStorage::QueryHandle SccStateDirtyObserver = UE::Editor::DataStorage::InvalidQueryHandle;
+	uint64 LastRefreshRequestFrame = MAX_uint64;
+};
+
 #undef UE_API
