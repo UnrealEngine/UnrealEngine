@@ -279,6 +279,10 @@ struct FNodeTargetDeltaData
 	
 	// Estimated planting anchor point
 	FVector AnchorLocation = FVector::ZeroVector;
+	
+	// TODO: It would be more convenient if we returned/used deltas for intersect pushout
+	// Intersect delta use for intersection push smoothing/dead-blending
+	FVector PrevIntersectDelta = FVector::ZeroVector;
 
 	// Integrated delta over position (for maintaining global deltas and damping)
 	FVector AccumDeltaPos = FVector::ZeroVector;

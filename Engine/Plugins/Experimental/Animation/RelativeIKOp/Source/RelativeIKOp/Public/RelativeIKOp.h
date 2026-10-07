@@ -258,6 +258,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "1"))
 	double PropIntersectOffsetBlend = 1;
 	
+	// Exponential dead-blend smoothing against prediction
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.05", ClampMax = "1"))
+	double IntersectBlendRate = 0.25;
+	
 	// Bone names with attached physics bodies to do trivial intersection against
 	// **NOTE: Only Sphere, Capsule and Box bodies currently supported**
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(NotOverrideable))

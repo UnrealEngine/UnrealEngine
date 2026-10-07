@@ -323,10 +323,49 @@ void FIKRetargetRelativeIKOp::Run(
 	// Update pose overlay from (solved) deltas
 	ApplyConstraintDeltas(SolverContext, SolveDeltas, TargetLocs);
 	
+	TArray<FVector> IntersectDeltas;
 	if (Settings.bEnableIntersectPushOut)
 	{
+		// Setup dead-blend for the intersection
+		TArray<FVector> SolveLocations;
+		SolveLocations.Reset(NodeTargetContainer.NumTargets());
+		for (int32 TargetIdx=0; TargetIdx < NodeTargetContainer.NumTargets(); ++TargetIdx)
+		{
+			const int32 NodeTargetIdx = NodeTargetContainer.GetNodeIndex(TargetIdx);
+			const int32 TargetBoneIdx = NodeFrameData[NodeTargetIdx].TargetSkelIndex;
+			const FVector SolvePos = TargetPoseOverlay[TargetBoneIdx].GetLocation();
+			SolveLocations.Add(SolvePos);
+		}
+		
 		// Apply pushout (stores in pose overlay)
 		IntersectPushOut(GraphData, TargetPoseOverlay, InProcessor);
+		
+		if (!Settings.bDryRun || !Settings.bDebugDraw)
+		{
+			const double RefRate = 30.0;
+			const double BlendAlpha = FMath::Clamp(InDeltaTime * RefRate * Settings.IntersectBlendRate, 0.0, 1.0);
+			// Set up intersect deltas and dead-blend
+			IntersectDeltas.Reset(NodeTargetContainer.NumTargets());
+			for (int32 TargetIdx=0; TargetIdx < NodeTargetContainer.NumTargets(); ++TargetIdx)
+			{
+				const int32 NodeTargetIdx = NodeTargetContainer.GetNodeIndex(TargetIdx);
+				const FVector SolvePos = SolveLocations[TargetIdx];
+				const FVector PrevIntersectDelta = NodeDeltaData[NodeTargetIdx].PrevIntersectDelta;
+				// Dead-blend (predicts current intersect from last frame)
+				const FVector IntersectPred = SolvePos + PrevIntersectDelta;
+			
+				const int32 TargetBoneIdx = NodeFrameData[NodeTargetIdx].TargetSkelIndex;
+				FTransform& TargetTfm = TargetPoseOverlay.OverlayTransform(TargetBoneIdx);
+				const FVector TargetLoc = TargetTfm.GetLocation();
+			
+				// TODO: Dynamic blend alpha
+				// const FVector IntersectDelta = TargetLoc - SolvePos;
+				const FVector BlendTarget = FMath::Lerp(IntersectPred, TargetLoc, BlendAlpha);
+				TargetTfm.SetLocation(BlendTarget);
+			
+				IntersectDeltas.Add(BlendTarget - SolvePos);
+			}
+		}
 	}
 	
 	// Update ik goals from pose overlay data (pure copy)
@@ -338,7 +377,7 @@ void FIKRetargetRelativeIKOp::Run(
 		// Update delta accumulators for next frame
 		// TODO: Handle invsourcescell better since it's used in so many places now
 		const double InvSourceScale = (Settings.bIgnoreSourceScale) ? 1.0 / SourceScale : 1.0;
-		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, FloorWeights, InvSourceScale, Settings.bSolveWithPropDamping);
+		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, IntersectDeltas, FloorWeights, InvSourceScale, Settings.bSolveWithPropDamping);
 		
 		// Mark damping initialized after first solve/apply
 		bPropDampingInitialized = true;
@@ -1245,6 +1284,7 @@ void FIKRetargetRelativeIKOp::SetupNodeDeltaData(const FRelativeBodyGraphData& G
 			const FVector ResetTargetLoc = (TargetPoseOverlay.GetBasePose().IsValidIndex(TargetSkelIdx)) ? TargetPoseOverlay[TargetSkelIdx].GetLocation() : FVector::ZeroVector;
 			NodeDeltaData[NodeIdx].PrevTargetLocation = ResetTargetLoc;
 			NodeDeltaData[NodeIdx].AnchorLocation = ResetTargetLoc;
+			NodeDeltaData[NodeIdx].PrevIntersectDelta = FVector::ZeroVector;
 
 			NodeDeltaData[NodeIdx].AccumDeltaPos = FVector::ZeroVector;
 			NodeDeltaData[NodeIdx].AccumDeltaScale = 0.0;

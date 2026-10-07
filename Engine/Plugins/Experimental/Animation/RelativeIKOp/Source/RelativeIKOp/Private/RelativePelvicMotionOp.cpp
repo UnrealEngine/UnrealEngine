@@ -337,7 +337,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		}
 		
 		// Update delta accumulators for next frame
-		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, FloorWeights, 1.0, Settings.bSolveWithPelvisDamping);
+		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, {}, FloorWeights, 1.0, Settings.bSolveWithPelvisDamping);
 	}
 
 #if WITH_EDITOR

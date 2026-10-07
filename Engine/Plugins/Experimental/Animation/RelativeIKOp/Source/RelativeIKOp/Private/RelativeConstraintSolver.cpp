@@ -1135,6 +1135,7 @@ void ApplyConstraintDeltas(
 void UpdateConstraintNodeDeltas(
 	FRelativeConstraintsContext& SolverContext,
 	const TArray<FRelativeConstraintSolveResult>& SolveDeltas,
+	const TArray<FVector>& IntersectDeltas,
 	const TArray<double>& NodeFloorWeights,
 	const double InvSourceScale,
 	bool bSolveWithPropDamping)
@@ -1161,7 +1162,7 @@ void UpdateConstraintNodeDeltas(
 		const bool bValidTargetBone = TargetPoseOverlay.GetBasePose().IsValidIndex(TargetBoneIdx);
 		
 		// TODO: Did we need updating on only valid source/target or just update only on both valid?
-		if (! bValidSourceBone || ! bValidTargetBone)
+		if (!bValidSourceBone || !bValidTargetBone)
 		{
 			continue;
 		}
@@ -1183,7 +1184,7 @@ void UpdateConstraintNodeDeltas(
 		OutDeltaData[NodeIdx].AnchorLocation = FMath::Lerp(TargetBoneLoc, AnchorExrapPos, Alpha);
 	}
 	
-	// Update target accumulators
+	// Update target accumulators/intersect delta
 	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
 	{
 		const FVector& BlendWeight = SolveDeltas[TargetIdx].BlendWeight;
@@ -1191,6 +1192,8 @@ void UpdateConstraintNodeDeltas(
 		const double ScaleDelta = SolveDeltas[TargetIdx].ScaleDelta;
 		int32 TargetNodeIdx = TargetContainer.GetNodeIndex(TargetIdx);
 		ensure(TargetNodeIdx != INDEX_NONE);
+		
+		OutDeltaData[TargetNodeIdx].PrevIntersectDelta = (!IntersectDeltas.IsEmpty()) ? IntersectDeltas[TargetIdx] : FVector::ZeroVector;
 
 		if (NodeFrameData[TargetNodeIdx].bAccumulateDelta)
 		{

@@ -48,6 +48,7 @@ void ApplyConstraintDeltas(
 void UpdateConstraintNodeDeltas(
 	  FRelativeConstraintsContext& SolverContext,
 	  const TArray<FRelativeConstraintSolveResult>& SolveDeltas,
+	  const TArray<FVector>& IntersectDeltas,
 	  const TArray<double>& NodeFloorWeights,
 	  const double InvSourceScale,
 	  bool bSolveWithPropDamping);
