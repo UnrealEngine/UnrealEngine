@@ -621,41 +621,8 @@ void SSkeletonTree::GetFilteredChildren(TSharedPtr<ISkeletonTreeItem> InInfo, TA
 /** Helper struct for when we rebuild the tree because of a change to its structure */
 struct FScopedSavedSelection
 {
-	FScopedSavedSelection(TSharedPtr<SSkeletonTree> InSkeletonTree)
-	: SkeletonTree(InSkeletonTree)
-	{
-		// record selected items
-		if (SkeletonTree.IsValid() && InSkeletonTree->SkeletonTreeView.IsValid())
-		{
-			TArray<TSharedPtr<ISkeletonTreeItem>> SelectedItems = InSkeletonTree->SkeletonTreeView->GetSelectedItems();
-			for (const TSharedPtr<ISkeletonTreeItem>& SelectedItem : SelectedItems)
-			{
-				SavedSelections.Add({ SelectedItem->GetRowItemName(), SelectedItem->GetTypeName(), SelectedItem->GetObject() });
-			}
-		}
-	}
-
-	~FScopedSavedSelection()
-	{
-		if (SkeletonTree.IsValid() && SkeletonTree->SkeletonTreeView.IsValid())
-		{
-			// restore selection
-			for (const TSharedPtr<ISkeletonTreeItem>& Item : SkeletonTree->LinearItems)
-			{
-				if (Item->GetFilterResult() != ESkeletonTreeFilterResult::Hidden)
-				{
-					for (FSavedSelection& SavedSelection : SavedSelections)
-					{
-						if (Item->GetRowItemName() == SavedSelection.ItemName && Item->GetTypeName() == SavedSelection.ItemType && Item->GetObject() == SavedSelection.ItemObject)
-						{
-							SkeletonTree->SkeletonTreeView->SetItemSelection(Item, true);
-							break;
-						}
-					}
-				}
-			}
-		}
-	}
+	FScopedSavedSelection(TSharedPtr<SSkeletonTree> InSkeletonTree);
+	~FScopedSavedSelection();
 
 	struct FSavedSelection
 	{
@@ -667,6 +634,9 @@ struct FScopedSavedSelection
 
 		/** Object of selected item */
 		UObject* ItemObject;
+
+		/** Index used to disambiguate otherwise identical Items */
+		int32 ItemOccurrenceIndex = 0;
 	};
 
 	TSharedPtr<SSkeletonTree> SkeletonTree;
@@ -2866,6 +2836,76 @@ void SSkeletonTree::HandleSelectedSocketChanged(const FSelectedSocketInfo& InSoc
 void SSkeletonTree::HandleDeselectAll()
 {
 	DeselectAll();
+}
+
+//////////////////////////////////////////////////////////////////////////
+// struct FScopedSavedSelection
+
+namespace
+{
+	bool IsSameItem(const FScopedSavedSelection::FSavedSelection& SavedSelection, const ISkeletonTreeItem& TreeItem)
+	{
+		return TreeItem.GetRowItemName() == SavedSelection.ItemName && TreeItem.GetTypeName() == SavedSelection.ItemType && TreeItem.GetObject() == SavedSelection.ItemObject;
+	}
+}
+
+FScopedSavedSelection::FScopedSavedSelection(TSharedPtr<SSkeletonTree> InSkeletonTree)
+	: SkeletonTree(InSkeletonTree)
+{
+	// record selected items
+	if (SkeletonTree.IsValid() && SkeletonTree->SkeletonTreeView.IsValid())
+	{
+		const TArray<TSharedPtr<ISkeletonTreeItem>> SelectedItems = SkeletonTree->SkeletonTreeView->GetSelectedItems();
+		for (const TSharedPtr<ISkeletonTreeItem>& SelectedItem : SelectedItems)
+		{
+			FSavedSelection SavedSelection{ SelectedItem->GetRowItemName(), SelectedItem->GetTypeName(), SelectedItem->GetObject() };
+
+			// Name/type/object aren't always unique so also record which occurrence was selected.
+			for (const TSharedPtr<ISkeletonTreeItem>& Item : SkeletonTree->LinearItems)
+			{
+				if (Item == SelectedItem)
+				{
+					SavedSelections.Add(SavedSelection);
+					break;
+				}
+
+				if (IsSameItem(SavedSelection, *Item))
+				{
+					++SavedSelection.ItemOccurrenceIndex;
+				}
+			}
+		}
+	}
+}
+
+FScopedSavedSelection::~FScopedSavedSelection()
+{
+	if (SkeletonTree.IsValid() && SkeletonTree->SkeletonTreeView.IsValid())
+	{
+		// restore selection
+		for (const FSavedSelection& SavedSelection : SavedSelections)
+		{
+			TSharedPtr<ISkeletonTreeItem> BestMatch;
+			int32 MatchIndex = 0;
+			for (const TSharedPtr<ISkeletonTreeItem>& Item : SkeletonTree->LinearItems)
+			{
+				if (IsSameItem(SavedSelection, *Item))
+				{
+					// Fall back to the last match if the rebuilt tree has fewer identical items.
+					BestMatch = Item;
+					if (MatchIndex++ == SavedSelection.ItemOccurrenceIndex)
+					{
+						break;
+					}
+				}
+			}
+
+			if (BestMatch.IsValid() && BestMatch->GetFilterResult() != ESkeletonTreeFilterResult::Hidden)
+			{
+				SkeletonTree->SkeletonTreeView->SetItemSelection(BestMatch, true);
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
