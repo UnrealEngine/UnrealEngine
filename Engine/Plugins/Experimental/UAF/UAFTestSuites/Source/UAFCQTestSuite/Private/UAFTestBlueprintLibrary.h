@@ -8,6 +8,7 @@
 #include "AnimNextRigVMFunctionData.h"
 #include "AutomationTestModule.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
+#include "Templates/NonNullPointer.h"
 #include "UAFCompilationScope.h"
 #include "Component/AnimNextComponent.h"
 #include "Factories/Factory.h"
@@ -300,6 +301,12 @@ public:
 		{
 			UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->ReStampStaleFunctionReferencesOnLoad();
 		}
+	}
+
+	// Test helper: run the load-time legacy bindable text fixup (normally invoked from HandlePackageDone)
+	static void UpgradeLegacyBindableTextOnLoad(TNonNullPtr<UUAFRigVMAsset> InAsset)
+	{
+		UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset.Get())->UpgradeLegacyBindableTextOnLoad();
 	}
 
 	// Test helper: get the FunctionGuid from a function's compiled FunctionData

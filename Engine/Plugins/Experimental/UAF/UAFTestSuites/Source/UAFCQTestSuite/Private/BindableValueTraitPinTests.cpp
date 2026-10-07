@@ -19,6 +19,7 @@
 #include "UAFTestBlueprintLibrary.h"
 #include "UAFTestBindableTraitData.h"
 #include "BindableValue/UAFPropertyBinding.h"
+#include "BindingPropertyUtils.h"
 #include "UncookedOnlyUtils.h"
 #include "AssetToolsModule.h"
 #include "HAL/FileManager.h"
@@ -32,9 +33,9 @@
 // Exercises the FBindableBool public API (SetBinding, ClearBinding, Value mutation)
 // and verifies the exported text changes are properly detected by the RigVM controller.
 //
-// The trait system decomposes FBindableBool into a ConstantValue sub-pin via the
-// latent property system. This test verifies both:
-//  - Direct constant value manipulation through the sub-pin
+// A bindable trait pin unfolds into a ConstantValue sub-pin and a hidden Binding sub-pin,
+// and its text is rebuilt from them. This test verifies both:
+//  - Constant value and binding changes through the bindable pin's text
 //  - The FBindableBool public API produces correctly differentiated export text,
 //    which is the mechanism the RigVM controller uses for change detection
 //
@@ -49,8 +50,6 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 	const FString TraitStackNodeName = TEXT("AnimNextTraitStack");
 	const FString TestTraitName = TEXT("FTestBindableTrait");
 	const FString BoolPinName = GET_MEMBER_NAME_STRING_CHECKED(FUAFTestBindableTraitSharedData, bTestBool);
-	// ConstantValue is private on FBindableBool -- validated via FindPin at runtime
-	const FString ConstantValueName = TEXT("ConstantValue");
 
 	BEFORE_EACH()
 	{
@@ -77,19 +76,14 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 		}
 	}
 
-	// Verifies that the FBindableBool public API (SetBinding, ClearBinding)
-	// produces export text where each distinct binding state maps to a unique
-	// string. This is the core property the RigVM controller depends on: it
-	// compares exported text to detect changes (RigVMController.cpp
-	// SetPinDefaultValue). Without the always-emit __Binding=() marker,
-	// clearing a binding would produce text identical to the original unbound
-	// state, and the controller would silently discard the change.
+	// Verifies that setting and clearing a binding through the FBindableBool public API
+	// (SetBinding, ClearBinding) changes the export text, which is how the RigVM controller
+	// detects changes (RigVMController.cpp SetPinDefaultValue). Unbound and cleared are the
+	// same state, so they export the same text. An empty binding still exports as Binding=None,
+	// so importing cleared text also clears a stale binding.
 	//
-	// Uses ConstantValue=true (non-default) because ExportTextItem's internal
-	// self-comparison technique (passes this as both Value and Defaults) relies
-	// on sub-property values being non-default to survive the ExportText_Direct
-	// Identical check. The LLT BindableValueSerializationTests follow the same
-	// pattern.
+	// Uses ConstantValue=true (non-default) to match the LLT
+	// BindableValueSerializationTests.
 	TEST_METHOD(FBindableBool_PublicAPI_ExportTextDiffersPerState)
 	{
 		TestCommandBuilder
@@ -115,18 +109,15 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 				Cleared.ClearBinding();
 				ASSERT_THAT(IsFalse(Cleared.HasBinding()));
 
-				// Export each state to text via UScriptStruct::ExportText, which
-				// dispatches to FBindableBool::ExportTextItem (native override).
-				// This is the same path the RigVM uses to serialize pin values.
+				// Export each value against itself, as the editor and RigVM memory do, so every field is written.
 				FString UnboundText, BoundText, ClearedText;
-				BoolStruct->ExportText(UnboundText, &Unbound, nullptr, nullptr, 0, nullptr, true);
-				BoolStruct->ExportText(BoundText, &Bound, nullptr, nullptr, 0, nullptr, true);
-				BoolStruct->ExportText(ClearedText, &Cleared, nullptr, nullptr, 0, nullptr, true);
+				BoolStruct->ExportText(UnboundText, &Unbound, &Unbound, nullptr, 0, nullptr, true);
+				BoolStruct->ExportText(BoundText, &Bound, &Bound, nullptr, 0, nullptr, true);
+				BoolStruct->ExportText(ClearedText, &Cleared, &Cleared, nullptr, 0, nullptr, true);
 
 				// The RigVM controller compares pin text via string equality:
 				//   if (InPin->GetDefaultValue() != ClampedDefaultValue)
-				// Each distinct binding state must produce unique text so the
-				// controller detects every transition.
+				// Setting or clearing a binding must change the text so the controller detects it.
 
 				// Setting a binding must produce different text from unbound
 				ASSERT_THAT(IsTrue(UnboundText != BoundText));
@@ -134,33 +125,26 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 				// Clearing a binding must produce different text from bound state
 				ASSERT_THAT(IsTrue(ClearedText != BoundText));
 
-				// Both unbound and cleared should contain __Binding=() -- the
-				// always-emit empty marker that ensures change detection works
-				ASSERT_THAT(IsTrue(UnboundText.Contains(TEXT("__Binding=()"))));
-				ASSERT_THAT(IsTrue(ClearedText.Contains(TEXT("__Binding=()"))));
+				// Unbound and cleared are the same state and export the empty binding
+				ASSERT_THAT(IsTrue(UnboundText == ClearedText));
+				ASSERT_THAT(IsTrue(UnboundText.Contains(TEXT("Binding=None"))));
 
-				// The bound text must contain binding data, not just the empty marker
-				ASSERT_THAT(IsTrue(BoundText.Contains(TEXT("__Binding="))));
-				ASSERT_THAT(IsFalse(BoundText.Contains(TEXT("__Binding=()"))));
+				// The bound text must contain the binding data
+				ASSERT_THAT(IsTrue(BoundText.Contains(TEXT("Binding=/Script/UAF.UAFPropertyBinding("))));
+
+				// The legacy __Binding field is only read, never written
+				ASSERT_THAT(IsFalse(UnboundText.Contains(TEXT("__Binding"))));
+				ASSERT_THAT(IsFalse(BoundText.Contains(TEXT("__Binding"))));
 			});
 	}
 
-	// Verifies that FBindableBool on a trait pin round-trips constant value
-	// changes through the RigVM controller's SetPinDefaultValue /
-	// GetDefaultValue. With GENERATE_TRAIT_LATENT_PROPERTIES, the trait system
-	// decomposes FBindableBool into a ConstantValue sub-pin for the literal
-	// bool value.
+	// Verifies that FBindableBool on a trait pin round-trips constant value and
+	// binding changes through the RigVM controller's SetPinDefaultValue /
+	// GetDefaultValue, including undo and redo. The editor customization drives
+	// this path via SetPerObjectValues on the bindable property handle.
 	//
-	// Covers both directions of propagation that the controller supports:
-	//  - sub-pin SetPinDefaultValue: writes the sub-pin's stored default
-	//  - parent SetPinDefaultValue with the full FBindableBool text: decomposes
-	//    into sub-pins (RigVMController.cpp SetPinDefaultValue / IsStruct branch).
-	//    This is the path the editor customization drives via NotifyPostChange
-	//    on the parent property handle.
-	// The opposite direction -- sub-pin write aggregating back into the parent's
-	// stored DefaultValue -- is not supported by RigVM for structs with native
-	// ExportTextItem/ImportTextItem (RigVMPin.cpp GetDefaultValue short-circuits
-	// to the verbatim stored DefaultValue), so it is intentionally not asserted.
+	// The Binding sub-pin must be hidden so it cannot be linked.
+	// RigVM rebuilds the pin text from the sub-pins in its own member order, so values are checked by importing the text.
 	TEST_METHOD(FBindableBool_RoundTripThroughController)
 	{
 		TestCommandBuilder
@@ -186,69 +170,161 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 					Properties);
 				ASSERT_THAT(IsTrue(TraitName.ToString().Equals(TestTraitName)));
 			})
-			.Then(TEXT("Verify bTestBool pin has ConstantValue sub-pin with expected default"), [&]()
+			.Then(TEXT("Verify bTestBool pin has a ConstantValue sub-pin and a hidden Binding sub-pin"), [&]()
 			{
-				URigVMNode* StackNode = ControllerGraph->FindNodeByName(FName(*TraitStackNodeName));
-				ASSERT_THAT(IsNotNull(StackNode));
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+				ASSERT_THAT(AreEqual(2, BoolPin->GetSubPins().Num()));
 
-				const FString BoolPinPath = FString::Printf(TEXT("%s.%s"), *TestTraitName, *BoolPinName);
-				URigVMPin* BoolPin = StackNode->FindPin(BoolPinPath);
+				const URigVMPin* ConstantValuePin = BoolPin->FindSubPin(TEXT("ConstantValue"));
+				ASSERT_THAT(IsNotNull(ConstantValuePin));
+				ASSERT_THAT(IsTrue(ConstantValuePin->GetDirection() != ERigVMPinDirection::Hidden));
+
+				const URigVMPin* BindingPin = BoolPin->FindSubPin(TEXT("Binding"));
+				ASSERT_THAT(IsNotNull(BindingPin));
+				ASSERT_THAT(IsTrue(BindingPin->GetDirection() == ERigVMPinDirection::Hidden));
+			})
+			.Then(TEXT("Verify the initial default is an unbound false constant"), [&]()
+			{
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
 				ASSERT_THAT(IsNotNull(BoolPin));
 
-				// Latent property decomposition creates sub-pins
-				ASSERT_THAT(IsTrue(BoolPin->GetSubPins().Num() > 0));
-
-				const FString ConstantValuePath = FString::Printf(TEXT("%s.%s.%s"), *TestTraitName, *BoolPinName, *ConstantValueName);
-				URigVMPin* ConstantValuePin = StackNode->FindPin(ConstantValuePath);
-				ASSERT_THAT(IsNotNull(ConstantValuePin));
-
-				ASSERT_THAT(IsTrue(ConstantValuePin->GetDefaultValue() == TEXT("False")));
+				FBindableBool Value;
+				ASSERT_THAT(IsTrue(ImportPinValue(BoolPin, Value)));
+				ASSERT_THAT(IsFalse(Value.GetConstantValue()));
+				ASSERT_THAT(IsFalse(Value.HasBinding()));
 			})
-			.Then(TEXT("Set ConstantValue to True via controller and verify round-trip"), [&]()
+			.Then(TEXT("Change only the constant through the pin text"), [&]()
 			{
-				URigVMNode* StackNode = ControllerGraph->FindNodeByName(FName(*TraitStackNodeName));
-				const FString ConstantValuePath = FString::Printf(TEXT("%s.%s.%s"), *TestTraitName, *BoolPinName, *ConstantValueName);
-				URigVMPin* ConstantValuePin = StackNode->FindPin(ConstantValuePath);
-				ASSERT_THAT(IsNotNull(ConstantValuePin));
-
-				const FString ExpectedText = TEXT("True");
-
-				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(ConstantValuePin->GetPinPath(), ExpectedText)));
-				ASSERT_THAT(IsTrue(ConstantValuePin->GetDefaultValue() == ExpectedText));
-			})
-			.Then(TEXT("Set ConstantValue back to False via controller and verify round-trip"), [&]()
-			{
-				URigVMNode* StackNode = ControllerGraph->FindNodeByName(FName(*TraitStackNodeName));
-				const FString ConstantValuePath = FString::Printf(TEXT("%s.%s.%s"), *TestTraitName, *BoolPinName, *ConstantValueName);
-				URigVMPin* ConstantValuePin = StackNode->FindPin(ConstantValuePath);
-				ASSERT_THAT(IsNotNull(ConstantValuePin));
-
-				const FString ExpectedText = TEXT("False");
-
-				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(ConstantValuePin->GetPinPath(), ExpectedText)));
-				ASSERT_THAT(IsTrue(ConstantValuePin->GetDefaultValue() == ExpectedText));
-			})
-			.Then(TEXT("Set parent pin default and verify sub-pin reflects change"), [&]()
-			{
-				URigVMNode* StackNode = ControllerGraph->FindNodeByName(FName(*TraitStackNodeName));
-				ASSERT_THAT(IsNotNull(StackNode));
-
-				const FString BoolPinPath = FString::Printf(TEXT("%s.%s"), *TestTraitName, *BoolPinName);
-				URigVMPin* BoolPin = StackNode->FindPin(BoolPinPath);
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
 				ASSERT_THAT(IsNotNull(BoolPin));
 
-				// The production path (UAFBindableValueCustomization) mutates raw data and
-				// fires NotifyPostChange on the parent property handle, which routes back
-				// to the controller as a parent-pin SetPinDefaultValue with the full
-				// FBindableBool text. SetPinDefaultValue's IsStruct branch decomposes
-				// that text and writes each member into its sub-pin.
-				const FString FullText = TEXT("(ConstantValue=True,__Binding=())");
-				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), FullText)));
+				const FBindableBool Changed(true);
+				FString ChangedText;
+				FBindableBool::StaticStruct()->ExportText(ChangedText, &Changed, &Changed, nullptr, PPF_None, nullptr, true);
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), ChangedText)));
 
-				const FString ConstantValuePath = FString::Printf(TEXT("%s.%s.%s"), *TestTraitName, *BoolPinName, *ConstantValueName);
-				URigVMPin* ConstantValuePin = StackNode->FindPin(ConstantValuePath);
-				ASSERT_THAT(IsNotNull(ConstantValuePin));
-				ASSERT_THAT(IsTrue(ConstantValuePin->GetDefaultValue() == TEXT("True")));
+				FBindableBool Value;
+				ASSERT_THAT(IsTrue(ImportPinValue(BoolPin, Value)));
+				ASSERT_THAT(IsTrue(Value.GetConstantValue()));
+				ASSERT_THAT(IsFalse(Value.HasBinding()));
+			})
+			.Then(TEXT("Set a binding through the pin text"), [&]()
+			{
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				FUAFPropertyBinding Binding;
+				Binding.SourceType = EUAFBindingSourceType::Variable;
+				FBindableBool Bound(true);
+				Bound.SetBinding(Binding);
+				FString BoundText;
+				FBindableBool::StaticStruct()->ExportText(BoundText, &Bound, &Bound, nullptr, PPF_None, nullptr, true);
+
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), BoundText)));
+				BoundPinText = BoolPin->GetDefaultValue();
+
+				FBindableBool Value;
+				ASSERT_THAT(IsTrue(ImportPinValue(BoolPin, Value)));
+				ASSERT_THAT(IsTrue(Value.GetConstantValue()));
+				ASSERT_THAT(IsTrue(Value.HasBinding()));
+			})
+			.Then(TEXT("Clear the binding through the pin text"), [&]()
+			{
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				FBindableBool Cleared(true);
+				FString ClearedText;
+				FBindableBool::StaticStruct()->ExportText(ClearedText, &Cleared, &Cleared, nullptr, PPF_None, nullptr, true);
+
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), ClearedText)));
+				ClearedPinText = BoolPin->GetDefaultValue();
+				ASSERT_THAT(IsTrue(ClearedPinText != BoundPinText));
+
+				FBindableBool Value;
+				ASSERT_THAT(IsTrue(ImportPinValue(BoolPin, Value)));
+				ASSERT_THAT(IsTrue(Value.GetConstantValue()));
+				ASSERT_THAT(IsFalse(Value.HasBinding()));
+			})
+			.Then(TEXT("Undo restores the binding and redo clears it again"), [&]()
+			{
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				ASSERT_THAT(IsTrue(Controller->Undo()));
+				ASSERT_THAT(IsTrue(BoolPin->GetDefaultValue() == BoundPinText));
+
+				ASSERT_THAT(IsTrue(Controller->Redo()));
+				ASSERT_THAT(IsTrue(BoolPin->GetDefaultValue() == ClearedPinText));
+			})
+			.Then(TEXT("Legacy pin text with a __Binding field still imports"), [&]()
+			{
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				const FString LegacyText = TEXT("(ConstantValue=False,__Binding=(SourceType=Variable,SourceVariable=(Name=\"LegacyVar\")))");
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), LegacyText)));
+
+				FBindableBool Value;
+				ASSERT_THAT(IsTrue(ImportPinValue(BoolPin, Value)));
+				ASSERT_THAT(IsFalse(Value.GetConstantValue()));
+				ASSERT_THAT(IsNotNull(Value.GetBinding()));
+				ASSERT_THAT(IsTrue(Value.GetBinding()->SourceVariable.GetName() == FName(TEXT("LegacyVar"))));
+			});
+	}
+
+	// Verifies that clearing a binding from the trait stack details panel reaches the pin.
+	// The details panel writes the pin with BindingPropertyUtils::ExportPinDefaultText.
+	// An export against a default instance would leave out the empty binding, and the pin would keep the old one.
+	TEST_METHOD(FBindableBool_ClearBindingWithDetailsPanelText)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create AnimNext Animation Graph Asset"), [&]()
+			{
+				CreateAnimNextAnimationGraph();
+			})
+			.Then(TEXT("Create a Trait Stack node"), [&]()
+			{
+				CreateTraitStackNode();
+			})
+			.Then(TEXT("Add test trait"), [&]()
+			{
+				AddTestTrait();
+			})
+			.Then(TEXT("Set a binding through the pin text"), [&]()
+			{
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				FUAFPropertyBinding Binding;
+				Binding.SourceType = EUAFBindingSourceType::Variable;
+				FBindableBool Bound(true);
+				Bound.SetBinding(Binding);
+				FString BoundText;
+				FBindableBool::StaticStruct()->ExportText(BoundText, &Bound, &Bound, nullptr, PPF_None, nullptr, true);
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), BoundText)));
+
+				FBindableBool Value;
+				ASSERT_THAT(IsTrue(ImportPinValue(BoolPin, Value)));
+				ASSERT_THAT(IsTrue(Value.HasBinding()));
+			})
+			.Then(TEXT("Clear the binding with the text the details panel writes"), [&]()
+			{
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				const FProperty* BoolProperty = FUAFTestBindableTraitSharedData::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFTestBindableTraitSharedData, bTestBool));
+				ASSERT_THAT(IsNotNull(BoolProperty));
+
+				const FBindableBool Cleared(true);
+				const FString ClearedText = UE::UAF::UncookedOnly::BindingPropertyUtils::ExportPinDefaultText(BoolProperty, reinterpret_cast<const uint8*>(&Cleared));
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), ClearedText)));
+
+				FBindableBool Value;
+				ASSERT_THAT(IsTrue(ImportPinValue(BoolPin, Value)));
+				ASSERT_THAT(IsTrue(Value.GetConstantValue()));
+				ASSERT_THAT(IsFalse(Value.HasBinding()));
 			});
 	}
 
@@ -256,12 +332,12 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 	// export/import. Exercises SetBinding/ClearBinding with UScriptStruct
 	// ExportText/ImportText -- the same serialization path the RigVM uses
 	// for pin default values and the editor customization triggers via
-	// NotifyPostChange.
+	// SetPerObjectValues.
 	//
 	// This test proves that:
 	//  - Binding data survives ExportText -> ImportText round-trip
 	//  - HasBinding() and GetBinding() return the correct state after import
-	//  - Each distinct binding state produces unique export text
+	//  - Setting a binding changes the export text
 	TEST_METHOD(FBindableBool_BindingTextSerializationRoundTrip)
 	{
 		TestCommandBuilder
@@ -278,9 +354,8 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 				Bound.SetBinding(TestBinding);
 
 				FString BoundText;
-				BoolStruct->ExportText(BoundText, &Bound, nullptr, nullptr, 0, nullptr, true);
-				ASSERT_THAT(IsTrue(BoundText.Contains(TEXT("__Binding="))));
-				ASSERT_THAT(IsFalse(BoundText.Contains(TEXT("__Binding=()"))));
+				BoolStruct->ExportText(BoundText, &Bound, &Bound, nullptr, 0, nullptr, true);
+				ASSERT_THAT(IsTrue(BoundText.Contains(TEXT("Binding=/Script/UAF.UAFPropertyBinding("))));
 
 				// Import bound text into a fresh instance via UScriptStruct::ImportText
 				// (dispatches to native ImportTextItem for STRUCT_ImportTextItemNative)
@@ -300,8 +375,8 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 				Cleared.ClearBinding();
 
 				FString ClearedText;
-				BoolStruct->ExportText(ClearedText, &Cleared, nullptr, nullptr, 0, nullptr, true);
-				ASSERT_THAT(IsTrue(ClearedText.Contains(TEXT("__Binding=()"))));
+				BoolStruct->ExportText(ClearedText, &Cleared, &Cleared, nullptr, 0, nullptr, true);
+				ASSERT_THAT(IsTrue(ClearedText.Contains(TEXT("Binding=None"))));
 
 				// Import cleared text
 				FBindableBool ImportedCleared;
@@ -312,10 +387,10 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 				// --- State 3: unbound (ConstantValue=true, never had binding) ---
 				FBindableBool Unbound(true);
 				FString UnboundText;
-				BoolStruct->ExportText(UnboundText, &Unbound, nullptr, nullptr, 0, nullptr, true);
+				BoolStruct->ExportText(UnboundText, &Unbound, &Unbound, nullptr, 0, nullptr, true);
 
-				// Each binding state must produce unique export text so that
-				// the RigVM controller's text comparison detects every transition
+				// Setting or clearing a binding must change the export text so that
+				// the RigVM controller's text comparison detects it
 				ASSERT_THAT(IsTrue(BoundText != UnboundText));
 				ASSERT_THAT(IsTrue(BoundText != ClearedText));
 			});
@@ -400,6 +475,116 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 				const FString FixedText = BoolPin->GetDefaultValue();
 				ASSERT_THAT(IsTrue(FixedText.Contains(FunctionHeader.LibraryPointer.GetGuid().ToString())));
 				ASSERT_THAT(IsFalse(FixedText.Contains(FunctionHeader.Variant.Guid.ToString())));
+			});
+	}
+
+	// A trait pin default saved with the legacy __Binding text field is rewritten in the current format
+	// by the load-time fixup, keeping both the constant value and the binding.
+	TEST_METHOD(FBindableBool_LegacyBindingTextInPinDefault_RewrittenByLoadFixup)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create AnimNext Animation Graph Asset"), [&]()
+			{
+				CreateAnimNextAnimationGraph();
+			})
+			.Then(TEXT("Create a Trait Stack node"), [&]()
+			{
+				CreateTraitStackNode();
+			})
+			.Then(TEXT("Add test trait with FBindableBool"), [&]()
+			{
+				const FString SharedDataPath = FUAFTestBindableTraitSharedData::StaticStruct()->GetPathName();
+				const FString Properties = FString::Printf(
+					TEXT("(DecoratorSharedDataStruct=\"/Script/CoreUObject.ScriptStruct'%s'\",Name=\"%s\")"),
+					*SharedDataPath, *TestTraitName);
+
+				const FName TraitName = Controller->AddTrait(
+					FName(*TraitStackNodeName),
+					FName(TEXT("/Script/AnimNextAnimGraph.RigDecorator_AnimNextCppDecorator")),
+					FName(*TestTraitName),
+					Properties);
+				ASSERT_THAT(IsTrue(TraitName.ToString().Equals(TestTraitName)));
+			})
+			.Then(TEXT("Write legacy binding text into the pin default"), [&]()
+			{
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				const FString LegacyText = TEXT("(ConstantValue=True,__Binding=(SourceType=Variable,SourceVariable=(Name=\"LegacyVar\")))");
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), LegacyText)));
+
+				// __Binding has no sub-pin, so RigVM keeps it in the pin's own text until the fixup clears it
+				ASSERT_THAT(IsTrue(BoolPin->GetDefaultValue().Contains(TEXT("__Binding"))));
+			})
+			.Then(TEXT("Run the load fixup and verify the pin default holds the current format"), [&]()
+			{
+				UUAFTestBlueprintLibrary::UpgradeLegacyBindableTextOnLoad(AnimNextAnimationGraph);
+
+				URigVMPin* BoolPin = FindTestTraitBoolPin();
+				ASSERT_THAT(IsNotNull(BoolPin));
+
+				const FString FixedText = BoolPin->GetDefaultValue();
+				ASSERT_THAT(IsFalse(FixedText.Contains(TEXT("__Binding"))));
+				ASSERT_THAT(IsTrue(FixedText.Contains(TEXT("Binding=/Script/UAF.UAFPropertyBinding("))));
+
+				FBindableBool Value;
+				ASSERT_THAT(IsTrue(ImportPinValue(BoolPin, Value)));
+				ASSERT_THAT(IsTrue(Value.GetConstantValue()));
+				ASSERT_THAT(IsNotNull(Value.GetBinding()));
+				ASSERT_THAT(IsTrue(Value.GetBinding()->SourceVariable.GetName() == FName("LegacyVar")));
+			});
+	}
+
+	// The load-time fixup walks into array elements and nested struct pins to find bindables.
+	// Each bindable there has sub-pins, so the fixup must also clear the legacy text from the bindable pin's own text.
+	TEST_METHOD(FBindableFloat_LegacyBindingTextInArrayAndNestedPins_RewrittenByLoadFixup)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create AnimNext Animation Graph Asset"), [&]()
+			{
+				CreateAnimNextAnimationGraph();
+			})
+			.Then(TEXT("Create a Trait Stack node"), [&]()
+			{
+				CreateTraitStackNode();
+			})
+			.Then(TEXT("Add test trait"), [&]()
+			{
+				AddTestTrait();
+			})
+			.Then(TEXT("Write legacy binding text into an array element and a nested bindable"), [&]()
+			{
+				const FString LegacyText = TEXT("(ConstantValue=1.500000,__Binding=(SourceType=Variable,SourceVariable=(Name=\"LegacyVar\")))");
+
+				URigVMPin* ArrayPin = FindTestTraitPin(TEXT("TestFloatArray"));
+				ASSERT_THAT(IsNotNull(ArrayPin));
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(ArrayPin->GetPinPath(), FString::Printf(TEXT("(%s)"), *LegacyText))));
+
+				URigVMPin* NestedPin = FindTestTraitPin(TEXT("TestNested.Inner"));
+				ASSERT_THAT(IsNotNull(NestedPin));
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(NestedPin->GetPinPath(), LegacyText)));
+
+				URigVMPin* ElementPin = FindTestTraitPin(TEXT("TestFloatArray.0"));
+				ASSERT_THAT(IsNotNull(ElementPin));
+				ASSERT_THAT(IsTrue(ElementPin->GetDefaultValue().Contains(TEXT("__Binding"))));
+				ASSERT_THAT(IsTrue(NestedPin->GetDefaultValue().Contains(TEXT("__Binding"))));
+			})
+			.Then(TEXT("Run the load fixup and verify both pins hold the current format"), [&]()
+			{
+				UUAFTestBlueprintLibrary::UpgradeLegacyBindableTextOnLoad(AnimNextAnimationGraph);
+
+				for (const TCHAR* PinPath : { TEXT("TestFloatArray.0"), TEXT("TestNested.Inner") })
+				{
+					URigVMPin* Pin = FindTestTraitPin(PinPath);
+					ASSERT_THAT(IsNotNull(Pin));
+					ASSERT_THAT(IsFalse(Pin->GetDefaultValue().Contains(TEXT("__Binding"))));
+
+					FBindableFloat Value;
+					ASSERT_THAT(IsTrue(ImportPinValue(Pin, Value)));
+					ASSERT_THAT(IsTrue(Value.GetConstantValue() == 1.5f));
+					ASSERT_THAT(IsNotNull(Value.GetBinding()));
+					ASSERT_THAT(IsTrue(Value.GetBinding()->SourceVariable.GetName() == FName("LegacyVar")));
+				}
 			});
 	}
 
@@ -566,6 +751,8 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 protected:
 	UUAFSystem* FunctionAsset = nullptr;
 	FRigVMGraphFunctionHeader FunctionHeader;
+	FString BoundPinText;
+	FString ClearedPinText;
 	FString SavedPackageName;
 	FString SavedAssetName;
 	FString SavedPackageFileName;
@@ -588,15 +775,42 @@ protected:
 		return FoundGraph;
 	}
 
-	URigVMPin* FindTestTraitBoolPin()
+	// InPinPath is relative to the test trait, for example "TestNested.Inner".
+	URigVMPin* FindTestTraitPin(const FString& InPinPath)
 	{
 		URigVMNode* StackNode = ControllerGraph->FindNodeByName(FName(*TraitStackNodeName));
 		if (StackNode == nullptr)
 		{
 			return nullptr;
 		}
-		const FString BoolPinPath = FString::Printf(TEXT("%s.%s"), *TestTraitName, *BoolPinName);
-		return StackNode->FindPin(BoolPinPath);
+		return StackNode->FindPin(FString::Printf(TEXT("%s.%s"), *TestTraitName, *InPinPath));
+	}
+
+	URigVMPin* FindTestTraitBoolPin()
+	{
+		return FindTestTraitPin(BoolPinName);
+	}
+
+	template<typename BindableType>
+	static bool ImportPinValue(const URigVMPin* InPin, BindableType& OutValue)
+	{
+		const UScriptStruct* BindableStruct = BindableType::StaticStruct();
+		return BindableStruct->ImportText(*InPin->GetDefaultValue(), &OutValue, nullptr, PPF_None, nullptr, BindableStruct->GetName()) != nullptr;
+	}
+
+	void AddTestTrait()
+	{
+		const FString SharedDataPath = FUAFTestBindableTraitSharedData::StaticStruct()->GetPathName();
+		const FString Properties = FString::Printf(
+			TEXT("(DecoratorSharedDataStruct=\"/Script/CoreUObject.ScriptStruct'%s'\",Name=\"%s\")"),
+			*SharedDataPath, *TestTraitName);
+
+		const FName TraitName = Controller->AddTrait(
+			FName(*TraitStackNodeName),
+			FName(TEXT("/Script/AnimNextAnimGraph.RigDecorator_AnimNextCppDecorator")),
+			FName(*TestTraitName),
+			Properties);
+		ASSERT_THAT(IsTrue(TraitName.ToString().Equals(TestTraitName)));
 	}
 
 	void CreateAnimNextAnimationGraph()

@@ -9,6 +9,7 @@
 #include "UObject/NameTypes.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Misc/NotNull.h"
 #include "WorkspaceNavigation.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
@@ -49,11 +50,13 @@ namespace UE::UAF::UncookedOnly
 	// Context for a visited binding property
 	struct FUAFBindingSite
 	{
-		// Owning bindable, or null for a standalone function reference (a call that is not a value source).
+		// The reported bindable and its concrete type, or null when the reported value is not a bindable.
+		// Visit bindables and read their binding to find which bindable a binding belongs to.
 		UAFUNCOOKEDONLY_API const FBindableValueBase* GetOwningBindable() const;
 		const UScriptStruct* GetBindableType() const { return BindableType; }
 
-		// How the owning bindable sources its value; unset when there is no owning bindable or no set binding.
+		// How the reported bindable sources its value.
+		// Unset when the reported value is not a bindable or has no binding.
 		UAFUNCOOKEDONLY_API TOptional<EUAFBindingSourceType> GetBindingType() const;
 
 		// Owning object for this bindable-instance (root object provided to visitor pattern)
@@ -69,10 +72,10 @@ namespace UE::UAF::UncookedOnly
 		const UScriptStruct* BindableType = nullptr;
 		const UObject* OwningObject = nullptr;
 
-		// Property path from OwningObject down to the BindableValue property
+		// Property path from OwningObject down to the reported value
 		FString PropertyPath;
 
-		// FProperty representing the BindableValue, nullptr for a pin-struct root.
+		// FProperty holding the reported value, nullptr for a pin-struct root.
 		const FProperty* Property = nullptr;
 
 		// Optional: if unset it will fall back to FWorkspaceNavigationRequest::MakeForDetails
@@ -114,6 +117,10 @@ namespace UE::UAF::UncookedOnly
 		// ImportText+Visit for pins that provably can't hold a match. Answer depends only on struct
 		// layout, so callers should cache it per struct.
 		static UAFUNCOOKEDONLY_API bool CanContainMatchType(const UScriptStruct* InStructType, const UStruct* InMatchType);
+
+		// Exports the value of InProperty at InValue as text for a RigVM pin default.
+		// A value that can hold a bindable is exported against itself, so an empty binding is still written and clears the pin's binding.
+		static UAFUNCOOKEDONLY_API FString ExportPinDefaultText(TNotNull<const FProperty*> InProperty, TNotNull<const uint8*> InValue);
 
 		// Resolves InPropertyPath to the bindable it points at, or null if the path doesn't end at one.
 		static UAFUNCOOKEDONLY_API FBindableValueBase* ResolvePathToBindable(void* InContainerMemory, const UStruct* InContainerStruct, const FString& InPropertyPath);
@@ -172,8 +179,8 @@ namespace UE::UAF::UncookedOnly
 		};
 
 	private:
-		static void VisitStruct(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, int32 InDepth, bool bInVisitSkippedProperties);
-		static void HandleBindingProperty(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, int32 InDepth, bool bInVisitSkippedProperties);
+		static void VisitStruct(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, bool bInVisitSkippedProperties);
+		static void HandleBindingProperty(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, bool bInVisitSkippedProperties);
 	};
 }
 

@@ -117,7 +117,7 @@ namespace UE::UAF
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 		{
 			TUAFAnimNodeDescContainer* That = static_cast<TUAFAnimNodeDescContainer*>(This);
-			Collector.AddPropertyReferences(BaseNodeType::DescType::StaticStruct(), That->DescStorage.GetTypedPtr());
+			Collector.AddPropertyReferencesWithStructARO(BaseNodeType::DescType::StaticStruct(), That->DescStorage.GetTypedPtr());
 			BaseNodeType::AddReferencedObjects(This, Collector);
 		}
 		

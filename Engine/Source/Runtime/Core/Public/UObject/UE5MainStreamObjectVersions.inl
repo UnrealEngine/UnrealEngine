@@ -389,5 +389,8 @@ UE5_MAIN_VERSION(MarkedFrameRangeAdded, 125)
 // Sequence slot pool serialization for ASTP instances
 UE5_MAIN_VERSION(AnimSequenceTransformProviderSequenceSlots, 126)
 
+// UAF bindable value bindings are a reflected TInstancedStruct property instead of being written before the tagged properties
+UE5_MAIN_VERSION(UAFBindableValueBindingInstancedStruct, 127)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_MAIN_VERSION

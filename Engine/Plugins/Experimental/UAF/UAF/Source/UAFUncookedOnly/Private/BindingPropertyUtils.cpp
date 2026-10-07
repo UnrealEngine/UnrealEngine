@@ -14,6 +14,7 @@
 #include "Param/ParamUtils.h"
 #include "PropertyBindingPath.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
+#include "RigVMCore/RigVMStruct.h"
 #include "RigVMModel/RigVMClient.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UncookedOnlyUtils.h"
@@ -132,38 +133,23 @@ FString FUAFBindingSite::GetBindablePath() const
 
 namespace
 {
-	// Bounds recursion into a bindable's binding (stored as a non-UPROPERTY TUniquePtr); guards cyclic data.
+	// Guards cyclic data.
 	constexpr int32 MaxVisitDepth = 16;
 
 	// UPROPERTY metadata used to exclude it from the visitor walk/pattern.
 	const FName NAME_SkipBindingTraversal(TEXT("SkipBindingTraversal"));
 }
 
-// Reports a match at this struct; for bindables, also recurses into the off-UPROPERTY TUniquePtr binding that reflection cannot reach.
-void BindingPropertyUtils::HandleBindingProperty(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, int32 InDepth, bool bInVisitSkippedProperties)
+// Reports this struct value if it is a binding type that matches InMatchType.
+// An output also visits its binding here, so that the binding's site knows the output.
+void BindingPropertyUtils::HandleBindingProperty(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, bool bInVisitSkippedProperties)
 {
 	if (InStructType == nullptr || InStructMemory == nullptr)
 	{
 		return;
 	}
 
-	if (InStructType->IsChildOf(FBindableValueBase::StaticStruct()))
-	{
-		if (InStructType->IsChildOf(InMatchType))
-		{
-			InVisit(InStructMemory, InSite);
-		}
-
-		const FBindableValueBase& Bindable = *static_cast<const FBindableValueBase*>(InStructMemory);
-		if (const FUAFPropertyBinding* Binding = Bindable.GetBinding())
-		{
-			FUAFBindingSite ChildSite = InSite;
-			ChildSite.OwningBindable = &Bindable;
-			ChildSite.BindableType = Cast<UScriptStruct>(InStructType);
-			VisitStruct(FUAFPropertyBinding::StaticStruct(), Binding, InMatchType, InVisit, ChildSite, InDepth + 1, bInVisitSkippedProperties);
-		}
-	}
-	else if (InStructType->IsChildOf(FBindableOutputBase::StaticStruct()))
+	if (InStructType->IsChildOf(FBindableOutputBase::StaticStruct()))
 	{
 		if (InStructType->IsChildOf(InMatchType))
 		{
@@ -175,11 +161,29 @@ void BindingPropertyUtils::HandleBindingProperty(const UStruct* InStructType, co
 			FUAFBindingSite ChildSite = InSite;
 			ChildSite.OwningOutput = &Output;
 			ChildSite.BindableType = Cast<UScriptStruct>(InStructType);
-			VisitStruct(FUAFOutputPropertyBinding::StaticStruct(), Binding, InMatchType, InVisit, ChildSite, InDepth + 1, bInVisitSkippedProperties);
+			VisitStruct(FUAFOutputPropertyBinding::StaticStruct(), Binding, InMatchType, InVisit, ChildSite, bInVisitSkippedProperties);
 		}
+		return;
 	}
-	else if ((InStructType == FAnimNextFunctionReference::StaticStruct() || InStructType == FUAFPropertyBinding::StaticStruct() || InStructType == FUAFOutputPropertyBinding::StaticStruct())
-				&& InStructType->IsChildOf(InMatchType))
+
+	const bool bIsBindable = InStructType->IsChildOf(FBindableValueBase::StaticStruct());
+	const bool bIsBindingType = bIsBindable
+		|| InStructType == FAnimNextFunctionReference::StaticStruct()
+		|| InStructType == FUAFPropertyBinding::StaticStruct()
+		|| InStructType == FUAFOutputPropertyBinding::StaticStruct();
+	if (!bIsBindingType || !InStructType->IsChildOf(InMatchType))
+	{
+		return;
+	}
+
+	if (bIsBindable)
+	{
+		FUAFBindingSite BindableSite = InSite;
+		BindableSite.OwningBindable = static_cast<const FBindableValueBase*>(InStructMemory);
+		BindableSite.BindableType = Cast<UScriptStruct>(InStructType);
+		InVisit(InStructMemory, BindableSite);
+	}
+	else
 	{
 		InVisit(InStructMemory, InSite);
 	}
@@ -238,14 +242,6 @@ namespace
 			return true;
 		}
 
-		// A bindable's active binding lives in an off-UPROPERTY TUniquePtr that reflection can't reach and
-		// can itself hold an FUAFPropertyBinding (-> FAnimNextFunctionReference), so any reachable bindable
-		// must be treated as a possible match.
-		if (InStruct->IsChildOf(FBindableValueBase::StaticStruct()))
-		{
-			return true;
-		}
-
 		// VisitStruct treats a function reference as a leaf - nothing else inside it is reachable.
 		if (InStruct == FAnimNextFunctionReference::StaticStruct())
 		{
@@ -295,15 +291,37 @@ bool BindingPropertyUtils::CanContainMatchType(const UScriptStruct* InStructType
 	return bResult;
 }
 
-void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, int32 InDepth, bool bInVisitSkippedProperties)
+FString BindingPropertyUtils::ExportPinDefaultText(TNotNull<const FProperty*> InProperty, TNotNull<const uint8*> InValue)
 {
-	if (InStructType == nullptr || InStructMemory == nullptr || InDepth > MaxVisitDepth)
+	const FProperty* ValueProperty = InProperty;
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(ValueProperty))
+	{
+		ValueProperty = ArrayProperty->Inner;
+	}
+
+	// Bindables only import natively, so FRigVMStruct::ExportToFullyQualifiedText exports them against a default instance.
+	// That leaves out an empty binding, and the pin would keep its old binding.
+	// Passing the value as its own defaults writes every member, as FRigVMMemoryStorageStruct::GetDataAsString does.
+	const FStructProperty* StructProperty = CastField<FStructProperty>(ValueProperty);
+	if (StructProperty != nullptr && CanContainMatchType(StructProperty->Struct, FBindableValueBase::StaticStruct()))
+	{
+		FString ValueText;
+		InProperty->ExportTextItem_Direct(ValueText, InValue, InValue, nullptr, PPF_None);
+		return ValueText;
+	}
+
+	return FRigVMStruct::ExportToFullyQualifiedText(InProperty, InValue, false);
+}
+
+void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* InStructMemory, const UStruct* InMatchType, const FBindableVisitor& InVisit, const FUAFBindingSite& InSite, bool bInVisitSkippedProperties)
+{
+	if (InStructType == nullptr || InStructMemory == nullptr)
 	{
 		return;
 	}
 
 	// FPropertyVisitor only descends children; report the struct value itself here.
-	HandleBindingProperty(InStructType, InStructMemory, InMatchType, InVisit, InSite, InDepth, bInVisitSkippedProperties);
+	HandleBindingProperty(InStructType, InStructMemory, InMatchType, InVisit, InSite, bInVisitSkippedProperties);
 	if (InStructType->IsChildOf(FBindableOutputBase::StaticStruct()))
 	{
 		return;
@@ -316,7 +334,7 @@ void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* 
 	}
 
 	InStructType->Visit(const_cast<void*>(InStructMemory),
-		[&InMatchType, &InVisit, &InSite, InDepth, bInVisitSkippedProperties](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
+		[&InMatchType, &InVisit, &InSite, bInVisitSkippedProperties](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
 		{
 			const FProperty* Property = Context.Path.Top().Property;
 			const void* Data = Context.Data.PropertyData;
@@ -344,39 +362,26 @@ void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* 
 				return EPropertyVisitorControlFlow::StepInto;
 			}
 
+			// FPropertyVisitor steps into an FInstancedStruct's members but never reports the value it holds.
+			const UStruct* ValueType = StructProperty->Struct;
+			const void* ValueMemory = Data;
+			if (ValueType == TBaseStructure<FInstancedStruct>::Get())
+			{
+				const FInstancedStruct& Instanced = *static_cast<const FInstancedStruct*>(Data);
+				ValueType = Instanced.GetScriptStruct();
+				ValueMemory = Instanced.GetMemory();
+			}
+
 			// Full path from the owning object to this property
 			FUAFBindingSite Site = InSite;
 			Site.PropertyPath = Context.Path.ToString(TEXT("."));
 			Site.Property = Property;
+			HandleBindingProperty(ValueType, ValueMemory, InMatchType, InVisit, Site, bInVisitSkippedProperties);
 
-			if (StructProperty->Struct == FAnimNextFunctionReference::StaticStruct())
-			{
-				HandleBindingProperty(StructProperty->Struct, Data, InMatchType, InVisit, Site, InDepth, bInVisitSkippedProperties);
-				return EPropertyVisitorControlFlow::StepOver; // a reference is a leaf
-			}
-
-			if (StructProperty->Struct->IsChildOf(FBindableOutputBase::StaticStruct()))
-			{
-				HandleBindingProperty(StructProperty->Struct, Data, InMatchType, InVisit, Site, InDepth, bInVisitSkippedProperties);
-				return EPropertyVisitorControlFlow::StepOver;
-			}
-
-			// BindableValue its binding is stored as a TUniquePtr so needs explicit handling
-			if (StructProperty->Struct->IsChildOf(FBindableValueBase::StaticStruct()))
-			{
-				HandleBindingProperty(StructProperty->Struct, Data, InMatchType, InVisit, Site, InDepth, bInVisitSkippedProperties);
-				return EPropertyVisitorControlFlow::StepInto;
-			}
-
-			if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
-			{
-				// Handle FInstancedStruct explicitly as it might be an InMatchType, otherwise FPropertyVisitor only steps into the struct properties.
-				const FInstancedStruct& Instanced = *static_cast<const FInstancedStruct*>(Data);
-				HandleBindingProperty(Instanced.GetScriptStruct(), Instanced.GetMemory(), InMatchType, InVisit, Site, InDepth, bInVisitSkippedProperties);
-				return EPropertyVisitorControlFlow::StepInto;
-			}
-
-			return EPropertyVisitorControlFlow::StepInto;
+			// A reference is a leaf, and an output has already visited its binding
+			const bool bIsLeaf = ValueType == FAnimNextFunctionReference::StaticStruct()
+				|| (ValueType != nullptr && ValueType->IsChildOf(FBindableOutputBase::StaticStruct()));
+			return bIsLeaf ? EPropertyVisitorControlFlow::StepOver : EPropertyVisitorControlFlow::StepInto;
 		});
 }
 
@@ -386,7 +391,7 @@ void BindingPropertyUtils::Visit(const UObject& InObject, const UStruct* InMatch
 	{
 		FUAFBindingSite BaseBindingSite;
 		BaseBindingSite.OwningObject = InOwningObject;
-		VisitStruct(InObject.GetClass(), &InObject, InMatchType, InVisitor, BaseBindingSite, 0, /*bInVisitSkippedProperties*/false);
+		VisitStruct(InObject.GetClass(), &InObject, InMatchType, InVisitor, BaseBindingSite, /*bInVisitSkippedProperties*/false);
 	}
 }
 
@@ -396,7 +401,7 @@ void BindingPropertyUtils::Visit(const FInstancedStruct& InInstancedStruct, cons
 	{
 		FUAFBindingSite BaseBindingSite;
 		BaseBindingSite.OwningObject = InOwningObject;
-		VisitStruct(InInstancedStruct.GetScriptStruct(), InInstancedStruct.GetMemory(), InMatchType, InVisitor, BaseBindingSite, 0, /*bInVisitSkippedProperties*/false);
+		VisitStruct(InInstancedStruct.GetScriptStruct(), InInstancedStruct.GetMemory(), InMatchType, InVisitor, BaseBindingSite, /*bInVisitSkippedProperties*/false);
 	}
 }
 
@@ -422,7 +427,7 @@ int32 BindingPropertyUtils::ReStampStaleFunctionReferences(const UStruct* InStru
 				++NumReStamped;
 			}
 		},
-		BaseBindingSite, 0, /*bInVisitSkippedProperties*/true);
+		BaseBindingSite, /*bInVisitSkippedProperties*/true);
 
 	return NumReStamped;
 }
