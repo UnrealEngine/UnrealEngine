@@ -144,6 +144,11 @@ enum EConsoleVariableFlags
 	// When this is set, this will stomp on existing tagged array type values in place, instead of adding to the end of the array
 	ECVF_Set_ReplaceExistingTag =	0x00040000,
 
+	// Set by FSetContext::ETagMode::InsertBelow and InsertAbove; position the tagged array type value relative to the
+	// resolved anchor tag's value
+	ECVF_Set_InsertBelowAnchorTag =	0x00080000,
+	ECVF_Set_InsertAboveAnchorTag =	0x00100000,
+
 	// ------------------------------------------------
 
 	/* to get some history of where the last value was set by ( useful for track down why a cvar is in a specific state */
@@ -582,6 +587,7 @@ public:
 	{
 		EConsoleVariableFlags Flags;
 		FName Tag;
+		FName AnchorTag = NAME_None;
 	};
 
 	struct FSetContext
@@ -612,6 +618,16 @@ public:
 			Replace,
 			// Replaces the current highest Tag.
 			ReplaceCurrent,
+			// For array type priorities, sets the Tag directly below AnchorTag's value without moving other values (an
+			// existing value for the Tag is removed first). Behaves like Set when AnchorTag is NAME_None or has no value
+			// at that priority, or for other priorities. An existing value anchored to itself (AnchorTag equal to Tag) is
+			// updated in place. The cvar takes the value if it ends up highest. If the Tag's value was in effect and moves
+			// below another, the cvar takes the new highest value as an Unset would, without callbacks for scalability
+			// groups. Tag ordering requires history support. Delegated CVars apply every set and do not support tagged
+			// replacement or removal.
+			InsertBelow,
+			// As InsertBelow, but directly above AnchorTag's value.
+			InsertAbove,
 		};
 
 
@@ -623,6 +639,10 @@ public:
 
 		EConsoleVariableFlags MaxPriority = ECVF_SetByConsole;
 		EConsoleVariableFlags MinPriority = SETBY_ERROR;
+
+		// The value to insert relative to, for ETagMode::InsertBelow and InsertAbove. NAME_None means no anchor, so
+		// untagged values are never used as one.
+		FName AnchorTag = NAME_None;
 	};
 
 	virtual FResolvedContext ResolveContext(const FSetContext& Context) = 0;

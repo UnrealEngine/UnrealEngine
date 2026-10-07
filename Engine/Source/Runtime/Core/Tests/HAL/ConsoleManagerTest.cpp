@@ -264,4 +264,207 @@ TEST_CASE_NAMED(FConsoleManagerTest, "System::Core::HAL::ConsoleManager", "[Appl
 	}
 };
 
+TEST_CASE_NAMED(FConsoleManagerTaggedInsertTest, "System::Core::HAL::ConsoleManagerTaggedInsert", "[ApplicationContextMask][Core]")
+{
+	IConsoleManager& Manager = IConsoleManager::Get();
+	FConsoleManager& ManagerImpl = static_cast<FConsoleManager&>(Manager);
+
+	// see FConsoleManagerTest: keep sets immediate so values can be read back
+	IConsoleThreadPropagation* Prop = ManagerImpl.GetThreadPropagationCallback();
+	Manager.RegisterThreadPropagation(0, nullptr);
+	ON_SCOPE_EXIT { Manager.RegisterThreadPropagation(0, Prop); };
+
+	IConsoleVariable* Var = Manager.RegisterConsoleVariable(TEXT("TestTaggedInsert"), 0, TEXT(""), ECVF_Default);
+	ON_SCOPE_EXIT { Manager.UnregisterConsoleObject(Var, false); };
+
+	uint32 ChangeCount = 0;
+	Var->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([&ChangeCount](IConsoleVariable*) { ++ChangeCount; }));
+
+	const FName TagA(TEXT("TestTagA"));
+	const FName TagB(TEXT("TestTagB"));
+	const FName TagC(TEXT("TestTagC"));
+	const FName TagTop(TEXT("TestTagTop"));
+	const FName TagMissing(TEXT("TestTagMissing"));
+
+	auto Insert = [Var](const TCHAR* Value, FName Tag, IConsoleVariable::FSetContext::ETagMode TagMode, FName AnchorTag)
+	{
+		IConsoleVariable::FSetContext Context(ECVF_SetByDeviceProfile, Tag);
+		Context.TagMode = TagMode;
+		Context.AnchorTag = AnchorTag;
+		Var->Set(Value, Context);
+	};
+
+	// sections can run one after another in the same pass, so each starts from A=1 beneath Top=9
+	auto ResetHistory = [Var, &ChangeCount, TagA, TagTop]()
+	{
+		Var->Unset(ECVF_SetByDeviceProfile);
+		Var->Unset(ECVF_SetByConsole);
+		Var->Set(TEXT("1"), ECVF_SetByDeviceProfile, TagA);
+		Var->Set(TEXT("9"), ECVF_SetByDeviceProfile, TagTop);
+		ChangeCount = 0;
+	};
+
+	ResetHistory();
+	CHECK(Var->GetInt() == 9);
+
+	SECTION("Insert below the highest value does not change the cvar")
+	{
+		ResetHistory();
+		Insert(TEXT("2"), TagB, IConsoleVariable::FSetContext::ETagMode::InsertBelow, TagTop);
+		CHECK(Var->GetInt() == 9);
+		CHECK(ChangeCount == 0);
+
+		// order is A, B, Top
+		Var->Unset(ECVF_SetByDeviceProfile, TagTop);
+		CHECK(Var->GetInt() == 2);
+		Var->Unset(ECVF_SetByDeviceProfile, TagB);
+		CHECK(Var->GetInt() == 1);
+	}
+
+	SECTION("Insert above a lower value keeps the higher value in effect")
+	{
+		ResetHistory();
+		Insert(TEXT("2"), TagB, IConsoleVariable::FSetContext::ETagMode::InsertAbove, TagA);
+		CHECK(Var->GetInt() == 9);
+
+		Var->Unset(ECVF_SetByDeviceProfile, TagTop);
+		CHECK(Var->GetInt() == 2);
+	}
+
+	SECTION("A value anchored to itself is updated in place in either insert mode")
+	{
+		for (const IConsoleVariable::FSetContext::ETagMode TagMode : { IConsoleVariable::FSetContext::ETagMode::InsertBelow, IConsoleVariable::FSetContext::ETagMode::InsertAbove })
+		{
+			ResetHistory();
+			Insert(TEXT("5"), TagA, TagMode, TagA);
+			CHECK(Var->GetInt() == 9);
+			CHECK(ChangeCount == 0);
+
+			// order is still A, Top
+			Var->Unset(ECVF_SetByDeviceProfile, TagTop);
+			CHECK(Var->GetInt() == 5);
+		}
+	}
+
+	SECTION("Insert above the highest value applies it")
+	{
+		ResetHistory();
+		Insert(TEXT("3"), TagC, IConsoleVariable::FSetContext::ETagMode::InsertAbove, TagTop);
+		CHECK(Var->GetInt() == 3);
+		CHECK(ChangeCount == 1);
+	}
+
+	SECTION("Insert moves an existing value for the tag")
+	{
+		ResetHistory();
+		Insert(TEXT("4"), TagA, IConsoleVariable::FSetContext::ETagMode::InsertAbove, TagTop);
+		CHECK(Var->GetInt() == 4);
+
+		Var->Unset(ECVF_SetByDeviceProfile, TagA);
+		CHECK(Var->GetInt() == 9);
+		Var->Unset(ECVF_SetByDeviceProfile, TagTop);
+		CHECK(Var->GetInt() == 0);
+	}
+
+	SECTION("Moving the value in effect below another hands the cvar to the new highest value")
+	{
+		ResetHistory();
+		Insert(TEXT("4"), TagTop, IConsoleVariable::FSetContext::ETagMode::InsertBelow, TagA);
+		CHECK(Var->GetInt() == 1);
+		CHECK(ChangeCount == 1);
+
+		// order is Top, A
+		Var->Unset(ECVF_SetByDeviceProfile, TagA);
+		CHECK(Var->GetInt() == 4);
+	}
+
+	SECTION("A missing anchor behaves like a plain set")
+	{
+		ResetHistory();
+		Insert(TEXT("5"), TagB, IConsoleVariable::FSetContext::ETagMode::InsertBelow, TagMissing);
+		CHECK(Var->GetInt() == 5);
+	}
+
+	SECTION("Without an anchor tag, an insert behaves like a plain set even beside untagged values")
+	{
+		ResetHistory();
+		Var->Set(TEXT("5"), ECVF_SetByDeviceProfile);
+		CHECK(Var->GetInt() == 5);
+
+		Insert(TEXT("2"), TagB, IConsoleVariable::FSetContext::ETagMode::InsertBelow, NAME_None);
+		CHECK(Var->GetInt() == 2);
+	}
+
+	SECTION("An inserted value that is not the highest is still unset with its tag")
+	{
+		ResetHistory();
+		Insert(TEXT("2"), TagB, IConsoleVariable::FSetContext::ETagMode::InsertBelow, TagTop);
+		Manager.UnsetAllConsoleVariablesWithTag(TagB);
+		Var->Unset(ECVF_SetByDeviceProfile, TagTop);
+		CHECK(Var->GetInt() == 1);
+	}
+
+	SECTION("Priorities that keep a single value behave like a plain set")
+	{
+		ResetHistory();
+		IConsoleVariable::FSetContext Context(ECVF_SetByConsole, TagB);
+		Context.TagMode = IConsoleVariable::FSetContext::ETagMode::InsertBelow;
+		Context.AnchorTag = TagTop;
+		Var->Set(TEXT("7"), Context);
+		CHECK(Var->GetInt() == 7);
+	}
+
+	SECTION("Moving a scalability group's value in effect below another reveals the next value without callbacks, as an unset does")
+	{
+		IConsoleVariable* GroupVar = Manager.RegisterConsoleVariable(TEXT("TestTaggedInsertGroup"), 0, TEXT(""), ECVF_ScalabilityGroup);
+		ON_SCOPE_EXIT { Manager.UnregisterConsoleObject(GroupVar, false); };
+
+		uint32 GroupChangeCount = 0;
+		GroupVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([&GroupChangeCount](IConsoleVariable*) { ++GroupChangeCount; }));
+
+		GroupVar->Set(TEXT("1"), ECVF_SetByScalability, TagA);
+		GroupVar->Set(TEXT("9"), ECVF_SetByScalability, TagTop);
+		GroupChangeCount = 0;
+
+		IConsoleVariable::FSetContext Context(ECVF_SetByScalability, TagTop);
+		Context.TagMode = IConsoleVariable::FSetContext::ETagMode::InsertBelow;
+		Context.AnchorTag = TagA;
+		GroupVar->Set(TEXT("4"), Context);
+		CHECK(GroupVar->GetInt() == 1);
+		CHECK(GroupChangeCount == 0);
+
+		GroupVar->Unset(ECVF_SetByScalability, TagA);
+		CHECK(GroupVar->GetInt() == 4);
+		CHECK(GroupChangeCount == 0);
+	}
+
+	SECTION("FName variables follow the same ordering")
+	{
+		FName NameValue = NAME_None;
+		IConsoleVariable* NameVar = Manager.RegisterConsoleVariableRef(TEXT("TestTaggedInsertName"), NameValue, TEXT(""), ECVF_Default);
+		ON_SCOPE_EXIT { Manager.UnregisterConsoleObject(NameVar, false); };
+
+		uint32 NameChangeCount = 0;
+		NameVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([&NameChangeCount](IConsoleVariable*) { ++NameChangeCount; }));
+
+		NameVar->Set(TEXT("Low"), ECVF_SetByDeviceProfile, TagA);
+		NameVar->Set(TEXT("High"), ECVF_SetByDeviceProfile, TagTop);
+		NameChangeCount = 0;
+
+		IConsoleVariable::FSetContext Context(ECVF_SetByDeviceProfile, TagB);
+		Context.TagMode = IConsoleVariable::FSetContext::ETagMode::InsertBelow;
+		Context.AnchorTag = TagTop;
+		NameVar->Set(TEXT("Middle"), Context);
+		CHECK(NameVar->GetString() == FString(TEXT("High")));
+		CHECK(NameChangeCount == 0);
+
+		IConsoleVariable::FSetContext MoveContext(ECVF_SetByDeviceProfile, TagTop);
+		MoveContext.TagMode = IConsoleVariable::FSetContext::ETagMode::InsertBelow;
+		MoveContext.AnchorTag = TagA;
+		NameVar->Set(TEXT("High"), MoveContext);
+		CHECK(NameVar->GetString() == FString(TEXT("Middle")));
+		CHECK(NameValue == FName(TEXT("Middle")));
+	}
+}
+
 #endif

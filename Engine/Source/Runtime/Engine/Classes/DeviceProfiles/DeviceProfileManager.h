@@ -16,6 +16,7 @@
 #include "DeviceProfileManager.generated.h"
 
 class UDeviceProfile;
+class FConfigModificationTracker;
 
 // Delegate used to refresh the UI when the profiles change
 DECLARE_MULTICAST_DELEGATE( FOnDeviceProfileManagerUpdated );
@@ -54,6 +55,15 @@ class UDeviceProfileManager : public UObject
 public:
 
 	GENERATED_BODY()
+
+	/*
+	 * Applying the active profile is not reentrant. While an operation below (or a preview change) applies or tears
+	 * down profile cvars, another one requested from a callback is rejected with a warning before it changes anything;
+	 * a rejected dp.Override or dp.CVarApplyMode request is put back to its accepted value. OnActiveDeviceProfileChanged
+	 * fires while the profile is switched, so operations requested from it are rejected too: defer them. Sinks and the
+	 * reapply and preview delegates run after the operation, so operations they request are accepted. A dynamic config
+	 * change notified during an operation is reconciled against the current config once it finishes, or on a later tick.
+	 */
 
 	/**
 	 * Startup and select the active device profile
@@ -357,14 +367,22 @@ public:
 	*/
 	static ENGINE_API void HandleApplyModeChanged(class IConsoleVariable* Variable);
 
+	/** Propagates a dynamic config change (a plugin layer added or removed, a hotfix) to the active profile and any preview. */
+	static ENGINE_API void UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTracker);
+
+	ENGINE_API virtual void BeginDestroy() override;
+
 #if WITH_DEV_AUTOMATION_TESTS
 	/**
 	 * Test-only override for the resolved dp.CVarApplyMode (see CVarSetMode in the .cpp). Pass 0/1/2 to force a
-	 * specific apply mode, or an unset optional to fall back to the cvar/commandline. Setting the cvar directly would
-	 * trigger a live re-apply of the active profile via HandleApplyModeChanged; this override forces the mode for a
-	 * test without that side effect, so a test can apply a profile under a chosen mode from a clean state.
+	 * specific apply mode, or an unset optional to fall back to the cvar/commandline. Like a change to the cvar
+	 * (HandleApplyModeChanged), it tears the active profile down under the outgoing mode and re-applies it under the
+	 * incoming one, so the profile applied at boot never keeps the other mode's bookkeeping.
 	 */
 	static ENGINE_API void SetCVarApplyModeForTesting(TOptional<int32> Mode);
+
+	/** Test-only: runs the pass the core ticker runs each tick over dynamic config changes deferred by an operation. */
+	static ENGINE_API void ReconcilePendingDynamicConfigChangesForTesting();
 #endif
 
 private:
@@ -469,6 +487,30 @@ private:
 
 	// Stores any scalability group settings set by the active device profile.
 	static ENGINE_API TMap<FString, FString> DeviceProfileScalabilityCVars;
+
+	// Operations run their work inside this scope; a callback requesting one while it is held is rejected. When it ends,
+	// a dynamic config change notified meanwhile is reconciled, before the sinks and delegates that follow the operation;
+	// in legacy mode that reconcile is a complete reapply with its own delegates.
+	struct FProfileOperationScope;
+
+	// The operations' work, called by their guarded public entries and by each other.
+	static void InitializeCVarsForActiveDeviceProfileInternal(bool bPushSettings, bool bIsDeviceProfilePreview, bool bForceReload);
+	void SetOverrideDeviceProfileInternal(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments);
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	void SetPreviewDeviceProfileInternal(UDeviceProfile* DeviceProfile, FName PreviewModeTag, TArray<FSelectedFragmentProperties>* OutSelectedFragments);
+	void RestorePreviewDeviceProfileInternal(FName PreviewModeTag);
+	void NotifyPreviewDeviceProfileChanged();
+#endif
+
+	// Applies a dynamic config change to entries of an unchanged active chain without rebuilding it.
+	static void UpdateChainEntriesInPlace(const TArray<TTuple<FName, FString>>& Chain, TArray<TPair<int32, TMap<FName, FString>>>& ModifiedEntries);
+	// Compares the active chain with the current config and applies the differences.
+	static void ReconcileActiveDeviceProfileChain(const TSet<FString>* ModifiedSections);
+	// The device profile, scalability section and preview parts of a dynamic config change.
+	static void ApplyDynamicConfigChange(const TMap<FName, TSet<FString>>& ModifiedSectionsPerBranch);
+	// Applies the dynamic config changes deferred while an operation ran, one pass per call.
+	static void ReconcilePendingDynamicConfigChanges();
+	static void RefreshDeviceProfileScalabilityCVars();
 
 	// Stores any scalability group settings set by the preview device profile.
 	static ENGINE_API TMap<FString, FString> PreviewDeviceProfileScalabilityCVars;

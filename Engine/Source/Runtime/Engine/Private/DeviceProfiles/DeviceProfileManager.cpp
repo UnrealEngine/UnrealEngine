@@ -22,6 +22,9 @@
 #include "DeviceProfiles/DeviceProfileFragment.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/StringBuilder.h"
+#include "Containers/Ticker.h"
+#include "Templates/UnrealTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DeviceProfileManager)
 
@@ -97,11 +100,30 @@ namespace UE::CVarApplyMode
 	static int32 ResolvedMode = -1;
 	// True while a -DPApplyMode= commandline override is in effect; locks the mode for the session.
 	static bool bForcedByCommandline = false;
-	// True while SetDeviceProfileCVars is applying a profile; used to reject reentrant mode changes.
-	static bool bIsApplyingCVars = false;
+	// True while an operation applies or tears down the active profile or a preview. Operations requested by cvar
+	// callbacks while it is set are rejected.
+	static bool bProfileOperationInProgress = false;
+	// Dynamic config changes notified while an operation ran, reconciled against the current config once it finishes.
+	static bool bDynamicConfigPending = false;
+	static TMap<FName, TSet<FString>> PendingModifiedSections;
+	// True while a dynamic config change is processed; a change notified then is reconciled by a later pass.
+	static bool bProcessingDynamicConfig = false;
+	static FTSTicker::FDelegateHandle DynamicConfigTicker;
+	static FDelegateHandle DynamicConfigNotificationHandle;
+	// The dp.Override value of the last accepted request, restored to the cvar when a request is rejected.
+	static FString AcceptedOverrideValue;
+	// The cvars each entry of the active chain set in the last tagged-mode apply, parallel to the active chain, so a
+	// dynamic config change can tell what an entry added, changed or removed.
+	static TArray<TMap<FName, FString>> ActiveChainCVars;
+	// Scalability groups whose chain values were unset; the next apply applies the levels they fall back to unless it
+	// sets them itself.
+	static TSet<FName> UnsetScalabilityGroups;
+	// Cvars the chain set while they were placeholders. Registering one keeps only an untagged value, so the chain's
+	// tags stay missing from its history until the chain is torn down.
+	static TSet<FName> UntrackedChainCVars;
 #if WITH_DEV_AUTOMATION_TESTS
-	// Test-only override so a single process can drive the apply mode through each value without going through a live
-	// transition (see UDeviceProfileManager::SetCVarApplyModeForTesting). Takes precedence over ResolvedMode.
+	// Test-only override so a single process can drive the apply mode through each value. Setting it through
+	// UDeviceProfileManager::SetCVarApplyModeForTesting transitions the active profile. Takes precedence over ResolvedMode.
 	static TOptional<int32> TestOverride;
 #endif
 
@@ -157,12 +179,453 @@ int32 CVarSetMode()
 	return UE::CVarApplyMode::ResolvedMode;
 }
 
+struct UDeviceProfileManager::FProfileOperationScope
+{
+	FProfileOperationScope()
+	{
+		UE::CVarApplyMode::bProfileOperationInProgress = true;
+	}
+
+	~FProfileOperationScope()
+	{
+		UE::CVarApplyMode::bProfileOperationInProgress = false;
+		ReconcilePendingDynamicConfigChanges();
+	}
+};
+
+static bool RejectNestedProfileOperation(const TCHAR* Operation)
+{
+	if (UE::CVarApplyMode::bProfileOperationInProgress)
+	{
+		UE_LOGF(LogDeviceProfileManager, Warning, "%ls ignored - requested while a device profile operation is in progress.", Operation);
+		return true;
+	}
+	return false;
+}
+
+// Puts a request cvar back to its accepted value in the entry the rejected request wrote, keeping that entry's
+// priority and tag. The entry is the one in effect, as its change ran the callback, so nothing below it moves.
+static void RevertRejectedRequest(IConsoleVariable* CVar, const FString& AcceptedValue)
+{
+	IConsoleVariable::FSetContext Context;
+	Context.Flags = (EConsoleVariableFlags)((CVar->GetFlags() & ECVF_SetByMask) | ECVF_Set_SetOnly_Unsafe);
+	Context.TagMode = IConsoleVariable::FSetContext::ETagMode::ReplaceCurrent;
+	Context.PriorityMode = IConsoleVariable::FSetContext::EPriorityMode::ReplaceCurrent;
+	CVar->Set(*AcceptedValue, Context);
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
+static void RestorePushedState(TMap<FString, FPushedCVarSetting>& PushedSettings);
+
 void UDeviceProfileManager::SetCVarApplyModeForTesting(TOptional<int32> Mode)
 {
+	if (RejectNestedProfileOperation(TEXT("SetCVarApplyModeForTesting")))
+	{
+		return;
+	}
+	FProfileOperationScope Scope;
+
+	// Move the active profile across the switch as a runtime transition does, so the profile applied at boot does not
+	// keep the outgoing mode's bookkeeping.
+	if (DeviceProfileManagerSingleton != nullptr)
+	{
+		RestorePushedState(PushedSettings);
+		PushedSettings.Reset();
+	}
 	UE::CVarApplyMode::TestOverride = Mode;
+	if (DeviceProfileManagerSingleton != nullptr)
+	{
+		InitializeCVarsForActiveDeviceProfileInternal(false, false, false);
+	}
 }
 #endif
+
+static bool IsScalabilityGroup(FName CVarName)
+{
+	TStringBuilder<128> CVarNameString;
+	CVarName.ToString(CVarNameString);
+	return CVarNameString.ToView().StartsWith(TEXT("sg."));
+}
+
+static uint32 GetDeviceProfileCVarPriority(FName CVarName)
+{
+	return IsScalabilityGroup(CVarName) ? ECVF_SetByScalability : ECVF_SetByDeviceProfile;
+}
+
+// Ini-created placeholders (ECVF_CreatedFromIni) for cvars not registered yet are hidden from FindConsoleObject while
+// their name stays registered. They keep no history, so the last value set wins. If no profile entry retains an
+// unregistered CVar, its placeholder keeps the last value, matching a full apply.
+static bool IsCVarPlaceholder(FName CVarName)
+{
+	const FString Name = CVarName.ToString();
+	return IConsoleManager::Get().FindConsoleObject(*Name, false) == nullptr && IConsoleManager::Get().IsNameRegistered(*Name);
+}
+
+static void RecordIfPlaceholder(FName CVarName)
+{
+	if (IsCVarPlaceholder(CVarName))
+	{
+		UE::CVarApplyMode::UntrackedChainCVars.Add(CVarName);
+	}
+}
+
+// Cvars whose history may lack the chain's tags, so their chain values cannot be anchored to one another.
+static bool IsUntrackedChainCVar(FName CVarName)
+{
+	return UE::CVarApplyMode::UntrackedChainCVars.Contains(CVarName) || IsCVarPlaceholder(CVarName);
+}
+
+static void SetChainEntryCVar(FName Tag, FName CVarName, const FString& Value, uint32 SetFlags = 0)
+{
+	// an unregistered cvar's placeholder would keep set flags as its own flags
+	const FString CVarKey = CVarName.ToString();
+	const uint32 RegisteredSetFlags = IConsoleManager::Get().FindConsoleVariable(*CVarKey, false) != nullptr ? SetFlags : 0;
+	UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, *CVarKey, *Value, GetDeviceProfileCVarPriority(CVarName) | RegisteredSetFlags, false, true, Tag);
+	RecordIfPlaceholder(CVarName);
+}
+
+static void InsertChainEntryCVar(FName Tag, FName CVarName, const FString& Value, IConsoleVariable::FSetContext::ETagMode TagMode, FName AnchorTag, uint32 SetFlags)
+{
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName.ToString(), false);
+	if (CVar == nullptr || CVar->TestFlags(ECVF_Cheat))
+	{
+		// unregistered and cheat cvars get the regular ini handling
+		SetChainEntryCVar(Tag, CVarName, Value, SetFlags);
+		return;
+	}
+
+	IConsoleVariable::FSetContext Context((EConsoleVariableFlags)(GetDeviceProfileCVarPriority(CVarName) | SetFlags), Tag);
+	Context.TagMode = TagMode;
+	Context.AnchorTag = AnchorTag;
+	CVar->Set(UE::ConfigUtilities::ConvertValueFromHumanFriendlyValue(*Value), Context);
+}
+
+static void UnsetChainEntryCVar(FName Tag, FName CVarName)
+{
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName.ToString(), false))
+	{
+		CVar->Unset((EConsoleVariableFlags)GetDeviceProfileCVarPriority(CVarName), Tag);
+	}
+}
+
+static void UnsetActiveDeviceProfileChainTags()
+{
+	IConsoleManager& ConsoleManager = IConsoleManager::Get();
+	for (const TTuple<FName, FString>& DP : UDeviceProfileManager::GetActiveDeviceProfileChain())
+	{
+		ConsoleManager.UnsetAllConsoleVariablesWithTag(DP.Get<0>());
+	}
+
+	// Unset does not run scalability callbacks. The next apply applies the revealed levels it does not replace.
+	for (const TMap<FName, FString>& EntryCVars : UE::CVarApplyMode::ActiveChainCVars)
+	{
+		for (const TPair<FName, FString>& Pair : EntryCVars)
+		{
+			if (IsScalabilityGroup(Pair.Key))
+			{
+				UE::CVarApplyMode::UnsetScalabilityGroups.Add(Pair.Key);
+			}
+		}
+	}
+	UE::CVarApplyMode::ActiveChainCVars.Reset();
+	UE::CVarApplyMode::UntrackedChainCVars.Reset();
+}
+
+// Records a scalability group an override set, when the override's value is the one in effect.
+static void RecordAppliedScalabilityGroup(const FString& CVarKey, EConsoleVariableFlags SetBy, TSet<FName>& AppliedScalabilityGroups)
+{
+	const FName CVarName(*CVarKey);
+	const IConsoleVariable* CVar = IsScalabilityGroup(CVarName) ? IConsoleManager::Get().FindConsoleVariable(*CVarKey, false) : nullptr;
+	if (CVar != nullptr && (CVar->GetFlags() & ECVF_SetByMask) == SetBy)
+	{
+		AppliedScalabilityGroups.Add(CVarName);
+	}
+}
+
+// Applies the revealed level of each unset scalability group that an apply did not set itself, so each group's
+// section is applied once with its final level.
+template <typename CVarMapType>
+static void ApplyRevealedScalabilityLevels(const CVarMapType& AppliedCVars)
+{
+	for (const FName& GroupName : UE::CVarApplyMode::UnsetScalabilityGroups)
+	{
+		if (AppliedCVars.Contains(GroupName))
+		{
+			continue;
+		}
+		if (IConsoleVariable* GroupCVar = IConsoleManager::Get().FindConsoleVariable(*GroupName.ToString()))
+		{
+			GroupCVar->OnChangedDelegate().Broadcast(GroupCVar);
+		}
+	}
+	UE::CVarApplyMode::UnsetScalabilityGroups.Reset();
+}
+
+void UDeviceProfileManager::RefreshDeviceProfileScalabilityCVars()
+{
+	if (CVarAllowScalabilityGroupsToChangeAtRuntime.GetValueOnGameThread() > 0)
+	{
+		DeviceProfileScalabilityCVars.Reset();
+		for (const TMap<FName, FString>& EntryCVars : UE::CVarApplyMode::ActiveChainCVars)
+		{
+			for (const TPair<FName, FString>& Pair : EntryCVars)
+			{
+				if (IsScalabilityGroup(Pair.Key))
+				{
+					DeviceProfileScalabilityCVars.Add(Pair.Key.ToString(), Pair.Value);
+				}
+			}
+		}
+	}
+}
+
+// Updates the changed entries of an unchanged chain without rebuilding it. Later entries keep overriding earlier ones,
+// and values set above the chain at the same priority (a user's scalability levels) stay in effect where a chain entry
+// provides an insertion anchor and the cvar keeps a history.
+void UDeviceProfileManager::UpdateChainEntriesInPlace(const TArray<TTuple<FName, FString>>& Chain, TArray<TPair<int32, TMap<FName, FString>>>& ModifiedEntries)
+{
+	TArray<TMap<FName, FString>>& ChainCVars = UE::CVarApplyMode::ActiveChainCVars;
+
+	// Scalability callbacks wait until every entry is updated, so only the final levels are applied.
+	TMap<FName, FString> GroupLevelsBefore;
+	for (const TPair<int32, TMap<FName, FString>>& Entry : ModifiedEntries)
+	{
+		const TMap<FName, FString>* OldAndNewCVars[] = { &ChainCVars[Entry.Key], &Entry.Value };
+		for (const TMap<FName, FString>* EntryCVars : OldAndNewCVars)
+		{
+			for (const TPair<FName, FString>& Pair : *EntryCVars)
+			{
+				if (IsScalabilityGroup(Pair.Key) && !GroupLevelsBefore.Contains(Pair.Key))
+				{
+					if (const IConsoleVariable* GroupCVar = IConsoleManager::Get().FindConsoleVariable(*Pair.Key.ToString(), false))
+					{
+						GroupLevelsBefore.Add(Pair.Key, GroupCVar->GetString());
+					}
+				}
+			}
+		}
+	}
+
+	// cvars without the chain's tags in their history are set once the chain is fully updated, from the last entry
+	// that sets them; this keeps no user override above them
+	TSet<FName> UntrackedCVars;
+
+	for (TPair<int32, TMap<FName, FString>>& Entry : ModifiedEntries)
+	{
+		const int32 EntryIndex = Entry.Key;
+		const FName Tag = Chain[EntryIndex].Get<0>();
+		const TMap<FName, FString>& NewCVars = Entry.Value;
+		const TMap<FName, FString>& OldCVars = ChainCVars[EntryIndex];
+
+		for (const TPair<FName, FString>& Pair : OldCVars)
+		{
+			if (NewCVars.Contains(Pair.Key))
+			{
+				continue;
+			}
+
+			if (IsUntrackedChainCVar(Pair.Key))
+			{
+				UntrackedCVars.Add(Pair.Key);
+			}
+			if (!IsCVarPlaceholder(Pair.Key))
+			{
+				UnsetChainEntryCVar(Tag, Pair.Key);
+			}
+		}
+
+		for (const TPair<FName, FString>& Pair : NewCVars)
+		{
+			const FString* OldValue = OldCVars.Find(Pair.Key);
+			if (OldValue != nullptr && *OldValue == Pair.Value)
+			{
+				continue;
+			}
+
+			if (IsUntrackedChainCVar(Pair.Key))
+			{
+				UntrackedCVars.Add(Pair.Key);
+				continue;
+			}
+
+			const uint32 DeferredFlags = IsScalabilityGroup(Pair.Key) ? ECVF_Set_SetOnly_Unsafe : 0;
+			if (OldValue != nullptr)
+			{
+				SetChainEntryCVar(Tag, Pair.Key, Pair.Value, ECVF_Set_ReplaceExistingTag | DeferredFlags);
+				continue;
+			}
+
+			// a gained value goes beneath the nearest later entry that sets it, else above the nearest earlier one, so the
+			// chain's order and the values above the chain are kept
+			FName AnchorTag;
+			IConsoleVariable::FSetContext::ETagMode TagMode = IConsoleVariable::FSetContext::ETagMode::InsertBelow;
+			for (int32 LaterIndex = EntryIndex + 1; LaterIndex < Chain.Num() && AnchorTag.IsNone(); LaterIndex++)
+			{
+				if (ChainCVars[LaterIndex].Contains(Pair.Key))
+				{
+					AnchorTag = Chain[LaterIndex].Get<0>();
+				}
+			}
+			for (int32 EarlierIndex = EntryIndex - 1; EarlierIndex >= 0 && AnchorTag.IsNone(); EarlierIndex--)
+			{
+				if (ChainCVars[EarlierIndex].Contains(Pair.Key))
+				{
+					AnchorTag = Chain[EarlierIndex].Get<0>();
+					TagMode = IConsoleVariable::FSetContext::ETagMode::InsertAbove;
+				}
+			}
+
+			// with no chain value to anchor to, set it as an apply would
+			if (AnchorTag.IsNone())
+			{
+				SetChainEntryCVar(Tag, Pair.Key, Pair.Value, DeferredFlags);
+			}
+			else
+			{
+				InsertChainEntryCVar(Tag, Pair.Key, Pair.Value, TagMode, AnchorTag, DeferredFlags);
+			}
+		}
+
+		ChainCVars[EntryIndex] = MoveTemp(Entry.Value);
+	}
+
+	for (const FName& CVarName : UntrackedCVars)
+	{
+		for (int32 EntryIndex = Chain.Num() - 1; EntryIndex >= 0; EntryIndex--)
+		{
+			if (const FString* Value = ChainCVars[EntryIndex].Find(CVarName))
+			{
+				SetChainEntryCVar(Chain[EntryIndex].Get<0>(), CVarName, *Value, IsScalabilityGroup(CVarName) ? ECVF_Set_SetOnly_Unsafe : 0);
+				break;
+			}
+		}
+	}
+
+	RefreshDeviceProfileScalabilityCVars();
+
+	for (const TPair<FName, FString>& Group : GroupLevelsBefore)
+	{
+		IConsoleVariable* GroupCVar = IConsoleManager::Get().FindConsoleVariable(*Group.Key.ToString(), false);
+		if (GroupCVar != nullptr && GroupCVar->GetString() != Group.Value)
+		{
+			GroupCVar->OnChangedDelegate().Broadcast(GroupCVar);
+		}
+	}
+}
+
+// A changed chain, or any change in mode 1, re-applies the profile; mode 2 updates the changed entries in place. With
+// no ModifiedSections every entry is compared.
+void UDeviceProfileManager::ReconcileActiveDeviceProfileChain(const TSet<FString>* ModifiedSections)
+{
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	TArray<TTuple<FName, FString>> NewChain = DPManager.GetDPChain(DPManager.GetActiveDeviceProfileName(), GConfig);
+
+	// if the chain has changed, for safety, we wipe all previous cvars and start over
+	const bool bChainChanged = NewChain != DPManager.GetActiveDeviceProfileChain() || NewChain.Num() != UE::CVarApplyMode::ActiveChainCVars.Num();
+
+	TArray<TPair<int32, TMap<FName, FString>>> ModifiedEntries;
+	for (int32 ChainIndex = 0; ChainIndex < NewChain.Num() && !bChainChanged; ChainIndex++)
+	{
+		const FString& DPSectionName = NewChain[ChainIndex].Get<1>();
+		if (ModifiedSections == nullptr || ModifiedSections->Contains(DPSectionName))
+		{
+			const bool bIsFragment = DPSectionName.EndsWith(UDeviceProfileFragment::StaticClass()->GetName());
+			const EDeviceProfileMode DeviceProfileMode = bIsFragment ? EDeviceProfileMode::DPM_SetCVarsForSingleFragment : EDeviceProfileMode::DPM_SetCVarsForSingleDP;
+
+			const FString DPNameString = NewChain[ChainIndex].Get<0>().ToString();
+			TMap<FName, FString> EntryCVars = DPManager.GatherDeviceProfileCVars({ &DPNameString, DeviceProfileMode });
+			if (ModifiedSections != nullptr || !EntryCVars.OrderIndependentCompareEqual(UE::CVarApplyMode::ActiveChainCVars[ChainIndex]))
+			{
+				ModifiedEntries.Emplace(ChainIndex, MoveTemp(EntryCVars));
+			}
+		}
+	}
+
+	// mode 1 unsets everything, then sets everything; mode 2 updates the modified entries in place
+	if (bChainChanged || (CVarSetMode() == 1 && !ModifiedEntries.IsEmpty()))
+	{
+		UnsetActiveDeviceProfileChainTags();
+		InitializeCVarsForActiveDeviceProfileInternal(false, false, false);
+	}
+	else if (!ModifiedEntries.IsEmpty())
+	{
+		UpdateChainEntriesInPlace(NewChain, ModifiedEntries);
+	}
+}
+
+void UDeviceProfileManager::ApplyDynamicConfigChange(const TMap<FName, TSet<FString>>& ModifiedSectionsPerBranch)
+{
+	// operations run here do not reconcile pending changes when they finish; the caller runs one pass afterwards
+	TGuardValue<bool> ProcessingGuard(UE::CVarApplyMode::bProcessingDynamicConfig, true);
+
+	const TSet<FString>* DeviceProfileSections = ModifiedSectionsPerBranch.Find(*GDeviceProfilesIni);
+	if (DeviceProfileSections != nullptr)
+	{
+		if (CVarSetMode() > 0)
+		{
+			FProfileOperationScope Scope;
+			ReconcileActiveDeviceProfileChain(DeviceProfileSections);
+		}
+		else
+		{
+			TSet<FString> DeviceProfilesToQuery;
+			int32 DeviceProfilePatternLength = UDeviceProfile::StaticClass()->GetName().Len() + 1;
+			for (const FString& Section : *DeviceProfileSections)
+			{
+				DeviceProfilesToQuery.Add(Section.LeftChop(DeviceProfilePatternLength));
+			}
+
+			if (Get().DoActiveProfilesReference(DeviceProfilesToQuery))
+			{
+				Get().ReapplyDeviceProfile();
+			}
+		}
+	}
+
+	// if we modify a scalability group section (ie EffectsQuality@2) that matches current value, re-set the group to apply the modified group
+	const TSet<FString>* ScalabilitySections = ModifiedSectionsPerBranch.Find(*GScalabilityIni);
+	if (ScalabilitySections != nullptr)
+	{
+		for (const FString& SectionName : *ScalabilitySections)
+		{
+			FString Group, Level;
+			if (SectionName.Split(TEXT("@"), &Group, &Level))
+			{
+				FString SGName = FString::Printf(TEXT("sg.%s"), *Group);
+				IConsoleVariable* SGVar = IConsoleManager::Get().FindConsoleVariable(*SGName);
+				if (SGVar != nullptr)
+				{
+					if (SGVar->GetString() == Level)
+					{
+						// keep the current entry's tag, so device profile ownership of the group is unchanged
+						SGVar->ReplaceCurrentPriorityAndTag(*Level);
+					}
+				}
+			}
+		}
+	}
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	// Config changed, so cached platform values and any active preview are stale
+	Get().RefreshPreviewAfterDynamicConfig();
+#endif
+}
+
+void UDeviceProfileManager::ReconcilePendingDynamicConfigChanges()
+{
+	// nothing is pending before the manager exists (the boot-time apply registers no notifications)
+	if (!UE::CVarApplyMode::bDynamicConfigPending || UE::CVarApplyMode::bProfileOperationInProgress
+		|| UE::CVarApplyMode::bProcessingDynamicConfig || DeviceProfileManagerSingleton == nullptr)
+	{
+		return;
+	}
+
+	// one pass; a change notified by it stays pending for the next one
+	UE::CVarApplyMode::bDynamicConfigPending = false;
+	const TMap<FName, TSet<FString>> ModifiedSectionsPerBranch = MoveTemp(UE::CVarApplyMode::PendingModifiedSections);
+	UE::CVarApplyMode::PendingModifiedSections.Reset();
+	ApplyDynamicConfigChange(ModifiedSectionsPerBranch);
+}
 
 UDeviceProfileManager& UDeviceProfileManager::Get(bool bFromPostCDOContruct)
 {
@@ -190,6 +653,7 @@ UDeviceProfileManager& UDeviceProfileManager::Get(bool bFromPostCDOContruct)
 		DeviceProfileManagerSingleton->SetActiveDeviceProfile(ActiveProfile);
 
 		// now we allow the cvar changes to be acknowledged
+		UE::CVarApplyMode::AcceptedOverrideValue = CVarDeviceProfileOverride.GetValueOnGameThread();
 		CVarDeviceProfileOverride.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 		{
 			UDeviceProfileManager::Get().HandleDeviceProfileOverrideChange();
@@ -215,8 +679,16 @@ UDeviceProfileManager& UDeviceProfileManager::Get(bool bFromPostCDOContruct)
 		FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::DeviceProfileManagerReady);
 		
 		// when we load/unload dynamic configs, we may need to propagate those changes to the active DP
-		void UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTracker);
-		UE::DynamicConfig::UpdateCVarsAndDeviceProfiles.AddStatic(UpdateCVarsAfterDynamicConfig);
+		UE::CVarApplyMode::DynamicConfigNotificationHandle = UE::DynamicConfig::UpdateCVarsAndDeviceProfiles.AddStatic(&UDeviceProfileManager::UpdateCVarsAfterDynamicConfig);
+
+		// changes notified while an operation ran are reconciled when it finishes, or here, one pass per tick, so a
+		// change notified by a pass waits for the next tick; processes without an engine tick (commandlets) reconcile
+		// them at the next operation or notification
+		UE::CVarApplyMode::DynamicConfigTicker = FTSTicker::GetCoreTicker().AddTicker(TEXT("DeviceProfileDynamicConfig"), 0.0f, [](float)
+		{
+			ReconcilePendingDynamicConfigChanges();
+			return true;
+		});
 	}
 	return *DeviceProfileManagerSingleton;
 }
@@ -287,7 +759,7 @@ TArray<TTuple<FName, FString>> UDeviceProfileManager::GetDPChain(const FString& 
 	return DPChain;
 }
 
-void UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTracker)
+void UDeviceProfileManager::UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTracker)
 {
 	// reload objects that had their configs changed
 	for (const auto& SectionPair : ChangeTracker->CVars)
@@ -319,95 +791,40 @@ void UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTrack
 		}
 	}
 
-	const TSet<FString>* DeviceProfileSections = ChangeTracker->ModifiedSectionsPerBranch.Find(*GDeviceProfilesIni);
-	if (DeviceProfileSections != nullptr)
+	// the config has already changed and its cvar layers are applied above; the profile reconciliation for a change
+	// notified during an operation, or while another change is processed, is deferred
+	if (UE::CVarApplyMode::bProfileOperationInProgress || UE::CVarApplyMode::bProcessingDynamicConfig)
 	{
-		if (CVarSetMode() > 0)
+		for (const TPair<FName, TSet<FString>>& Branch : ChangeTracker->ModifiedSectionsPerBranch)
 		{
-			UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
-			IConsoleManager& ConsoleManager = IConsoleManager::Get();
-
-			// recompute the chain after the config change and compare it to the chain we last applied
-			TArray<TTuple<FName, FString>> NewChain = DPManager.GetDPChain(DPManager.GetActiveDeviceProfileName(), GConfig);
-
-			// if the chain has changed, for safety, we wipe all previous cvars and start over
-			if (NewChain != DPManager.GetActiveDeviceProfileChain())
-			{
-				for (const TTuple<FName, FString>& DP : DPManager.GetActiveDeviceProfileChain())
-				{
-					ConsoleManager.UnsetAllConsoleVariablesWithTag(DP.Get<0>());
-				}
-				UDeviceProfileManager::InitializeCVarsForActiveDeviceProfile();
-			}
-			else
-			{
-				// since the chain didn't change, we walk over the chain and update as we go
-				for (const TTuple<FName, FString>& DP : NewChain)
-				{
-					const FName DPName = DP.Get<0>();
-					const FString& DPSectionName = DP.Get<1>();
-					if (DeviceProfileSections->Contains(DPSectionName))
-					{
-						// mode 1 wipes the section's tag then re-sets using new logic; mode 2 updates in place
-						if (CVarSetMode() == 1)
-						{
-							ConsoleManager.UnsetAllConsoleVariablesWithTag(DPName);
-						}
-
-						const bool bIsFragment = DPSectionName.EndsWith(UDeviceProfileFragment::StaticClass()->GetName());
-						const UDeviceProfileManager::EDeviceProfileMode DeviceProfileMode =
-							bIsFragment ? UDeviceProfileManager::EDeviceProfileMode::DPM_SetCVarsForSingleFragment : UDeviceProfileManager::EDeviceProfileMode::DPM_SetCVarsForSingleDP;
-
-						// get just this DP's cvars, and then update in place
-						const FString DPNameString = DPName.ToString();
-						TMap<FName, FString> DeviceProfileCVars = DPManager.GatherDeviceProfileCVars({ &DPNameString, DeviceProfileMode });
-						ConsoleManager.BatchUpdateTag(DPName, DeviceProfileCVars);
-					}
-				}
-			}
+			UE::CVarApplyMode::PendingModifiedSections.FindOrAdd(Branch.Key).Append(Branch.Value);
 		}
-		else
-		{
-			TSet<FString> DeviceProfilesToQuery;
-			int32 DeviceProfilePatternLength = UDeviceProfile::StaticClass()->GetName().Len() + 1;
-			for (const FString& Section : *DeviceProfileSections)
-			{
-				DeviceProfilesToQuery.Add(Section.LeftChop(DeviceProfilePatternLength));
-			}
-
-			if (UDeviceProfileManager::Get().DoActiveProfilesReference(DeviceProfilesToQuery))
-			{
-				UDeviceProfileManager::Get().ReapplyDeviceProfile();
-			}
-		}
+		UE::CVarApplyMode::bDynamicConfigPending = true;
+		return;
 	}
 
-	// if we modify a scalability group section (ie EffectsQuality@2) that matches current value, re-set the group to apply the modified group
-	const TSet<FString>* ScalabilitySections = ChangeTracker->ModifiedSectionsPerBranch.Find(*GScalabilityIni);
-	if (ScalabilitySections != nullptr)
-	{
-		for (const FString& SectionName : *ScalabilitySections)
-		{
-			FString Group, Level;
-			if (SectionName.Split(TEXT("@"), &Group, &Level))
-			{
-				FString SGName = FString::Printf(TEXT("sg.%s"), *Group);
-				IConsoleVariable* SGVar = IConsoleManager::Get().FindConsoleVariable(*SGName);
-				if (SGVar != nullptr)
-				{
-					if (SGVar->GetString() == Level)
-					{
-						SGVar->SetWithCurrentPriority(*Level);
-					}
-				}
-			}
-		}
-	}
+	ApplyDynamicConfigChange(ChangeTracker->ModifiedSectionsPerBranch);
+	ReconcilePendingDynamicConfigChanges();
+}
 
-#if ALLOW_OTHER_PLATFORM_CONFIG
-	// Config changed, so cached platform values and any active preview are stale
-	UDeviceProfileManager::Get().RefreshPreviewAfterDynamicConfig();
+#if WITH_DEV_AUTOMATION_TESTS
+void UDeviceProfileManager::ReconcilePendingDynamicConfigChangesForTesting()
+{
+	ReconcilePendingDynamicConfigChanges();
+}
 #endif
+
+void UDeviceProfileManager::BeginDestroy()
+{
+	// only the singleton registered for dynamic config changes; the class default object and any other instance did not
+	if (this == DeviceProfileManagerSingleton)
+	{
+		FTSTicker::RemoveTicker(UE::CVarApplyMode::DynamicConfigTicker);
+		UE::DynamicConfig::UpdateCVarsAndDeviceProfiles.Remove(UE::CVarApplyMode::DynamicConfigNotificationHandle);
+		UE::CVarApplyMode::bDynamicConfigPending = false;
+		UE::CVarApplyMode::PendingModifiedSections.Reset();
+	}
+	Super::BeginDestroy();
 }
 
 // Read the cvars from a [DeviceProfileFragment] section.
@@ -761,32 +1178,46 @@ TMap<FName, TSet<FString>> UDeviceProfileManager::GetAllReferencedDeviceProfileC
 ///////////////////////////////////////////////////////////////////////////////////////
 void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileName)
 {
-	// While applying, reject any reentrant dp.CVarApplyMode change (e.g. a DeviceProfile or -dpcvars trying to set it).
-	UE::CVarApplyMode::bIsApplyingCVars = true;
-	ON_SCOPE_EXIT{ UE::CVarApplyMode::bIsApplyingCVars = false; };
-
 	// reset some global state
 	DeviceProfileScalabilityCVars.Empty();
 	ConditionalLoadCVars();
+
+	// scalability groups this apply sets, whose revealed levels it must not apply
+	TSet<FName> AppliedScalabilityGroups;
+	// the chain's scalability groups; their sections are applied once at the end
+	TSet<FName> DeferredScalabilityGroups;
 
 	if (CVarSetMode() > 0)
 	{
 		FConfigCacheIni* ConfigSystem = GConfig;
 		TArray<TTuple<FName, FString>> DPChain = GetDPChain(DeviceProfileName, ConfigSystem);
 
-		// now that we have the ordered chain, walk it and set cvars
-		for (const TTuple<FName, FString>& DP : DPChain)
+		// get the cvars for every DP and Fragment in the chain up front, so the chain's scalability groups are known
+		TArray<TMap<FName, FString>> ChainCVars;
+		ChainCVars.Reserve(DPChain.Num());
+		for (int32 ChainIndex = 0; ChainIndex < DPChain.Num(); ChainIndex++)
 		{
-			FName DPName = DP.Get<0>();
-			const FString& SectionName = DP.Get<1>();
+			const FName DPName = DPChain[ChainIndex].Get<0>();
+			const FString& SectionName = DPChain[ChainIndex].Get<1>();
 			const bool bIsFragment = SectionName.EndsWith(UDeviceProfileFragment::StaticClass()->GetName());
 			const EDeviceProfileMode GatherMode = bIsFragment ? EDeviceProfileMode::DPM_SetCVarsForSingleFragment : EDeviceProfileMode::DPM_SetCVarsForSingleDP;
 
-			// get the cvars for the DP or the Fragment
 			const FString DPNameString = DPName.ToString();
-			TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars({ &DPNameString, GatherMode });
-
+			const TMap<FName, FString>& DeviceProfileCVars = ChainCVars.Add_GetRef(GatherDeviceProfileCVars({ &DPNameString, GatherMode }));
 			for (const TPair<FName, FString>& Pair : DeviceProfileCVars)
+			{
+				if (IsScalabilityGroup(Pair.Key))
+				{
+					DeferredScalabilityGroups.Add(Pair.Key);
+				}
+			}
+		}
+
+		// now that we have the ordered chain, walk it and set cvars
+		for (int32 ChainIndex = 0; ChainIndex < DPChain.Num(); ChainIndex++)
+		{
+			const FName DPName = DPChain[ChainIndex].Get<0>();
+			for (const TPair<FName, FString>& Pair : ChainCVars[ChainIndex])
 			{
 				const FString CVarKey = Pair.Key.ToString();
 				const FString& CVarValue = Pair.Value;
@@ -800,18 +1231,36 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 
 				// Set by scalability or DP, depending
 				uint32 CVarPriority = bIsScalabilityBucket ? ECVF_SetByScalability : ECVF_SetByDeviceProfile;
+
+				// a placeholder for a cvar not registered yet keeps set flags as its own flags, so it gets none
+				const bool bIsRegistered = IConsoleManager::Get().FindConsoleVariable(*CVarKey, false) != nullptr;
+
+				// Record the levels without applying their scalability sections; the final level is applied once at the end,
+				// after the overrides below.
+				if (bIsScalabilityBucket && bIsRegistered)
+				{
+					CVarPriority |= ECVF_Set_SetOnly_Unsafe;
+				}
+
 				UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, *CVarKey, *CVarValue, CVarPriority, false, true, DPName);
+				if (!bIsRegistered)
+				{
+					RecordIfPlaceholder(Pair.Key);
+				}
 			}
 		}
 
 		// remember the chain we applied so a later dynamic config change can tell whether the chain itself changed
 		ActiveDeviceProfileChain = DPChain;
+		UE::CVarApplyMode::ActiveChainCVars = MoveTemp(ChainCVars);
 	}
 	else
 	{
 		// Legacy mode does not use the tagged chain; clear it so GetActiveDeviceProfileChain() stays empty in mode 0,
 		// including after a runtime transition down from a tagged mode.
 		ActiveDeviceProfileChain.Reset();
+		UE::CVarApplyMode::ActiveChainCVars.Reset();
+		UE::CVarApplyMode::UntrackedChainCVars.Reset();
 
 		// walk over the parent chain, gathering the cvars this DP inherits and contains
 		TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars({ &DeviceProfileName, EDeviceProfileMode::DPM_SetCVars });
@@ -852,6 +1301,8 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 			uint32 CVarPriority = bIsScalabilityBucket ? ECVF_SetByScalability : ECVF_SetByDeviceProfile;
 			UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, *CVarKey, *CVarValue, CVarPriority, false, true);
 		}
+
+		DeviceProfileCVars.GetKeys(AppliedScalabilityGroups);
 	}
 
 	// now allow for ovverrides in !SHIPPING
@@ -870,6 +1321,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 
 			// set it and remember it
 			UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, *CVarKey, *CVarValue, ECVF_SetByDeviceProfile);
+			RecordAppliedScalabilityGroup(CVarKey, ECVF_SetByDeviceProfile, AppliedScalabilityGroups);
 		}
 	}
 
@@ -900,6 +1352,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 
 					// set it and remember it (no thanks, Ron Popeil)
 					UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, *CVarKey, *CVarValue, RequestedPri);
+					RecordAppliedScalabilityGroup(CVarKey, RequestedPri, AppliedScalabilityGroups);
 
 					// Log if the change would not applied.
 					if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarKey))
@@ -912,6 +1365,21 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 		}
 	}
 #endif
+
+	// each group's section once, at its final level: the chain's groups, unless an override replaced the level and
+	// applied its own (a set at an unchanged level applied its section too, so these apply regardless of the level
+	// before); then the revealed levels of groups nothing set, including groups a tagged mode unset before a runtime
+	// transition to legacy mode
+	for (const FName& GroupName : DeferredScalabilityGroups)
+	{
+		IConsoleVariable* GroupCVar = IConsoleManager::Get().FindConsoleVariable(*GroupName.ToString(), false);
+		if (GroupCVar != nullptr && !AppliedScalabilityGroups.Contains(GroupName))
+		{
+			GroupCVar->OnChangedDelegate().Broadcast(GroupCVar);
+		}
+	}
+	AppliedScalabilityGroups.Append(DeferredScalabilityGroups);
+	ApplyRevealedScalabilityLevels(AppliedScalabilityGroups);
 }
 
 /**
@@ -921,12 +1389,7 @@ static void RestorePushedState(TMap<FString, FPushedCVarSetting>& PushedSettings
 {
 	if (CVarSetMode() > 0)
 	{
-		// unset every tag from the chain we last applied
-		IConsoleManager& ConsoleManager = IConsoleManager::Get();
-		for (const TTuple<FName, FString>& DP : UDeviceProfileManager::GetActiveDeviceProfileChain())
-		{
-			ConsoleManager.UnsetAllConsoleVariablesWithTag(DP.Get<0>());
-		}
+		UnsetActiveDeviceProfileChainTags();
 	}
 	else
 	{
@@ -985,9 +1448,10 @@ void UDeviceProfileManager::HandleApplyModeChanged(IConsoleVariable* Variable)
 
 	// Never transition mid-apply (a DeviceProfile or -dpcvars setting this), which would reentrantly tear down and
 	// rebuild the cvar state.
-	if (UE::CVarApplyMode::bIsApplyingCVars)
+	if (UE::CVarApplyMode::bProfileOperationInProgress)
 	{
 		UE_LOGF(LogDeviceProfileManager, Warning, "dp.CVarApplyMode change to %d ignored - cannot change during device profile application.", NewMode);
+		RevertRejectedRequest(Variable, FString::FromInt(UE::CVarApplyMode::ResolvedMode));
 		return;
 	}
 
@@ -1002,13 +1466,14 @@ void UDeviceProfileManager::HandleApplyModeChanged(IConsoleVariable* Variable)
 	// INCOMING mode. RestorePushedState returns the cvars to their pre-profile state (using the still-current mode),
 	// so the re-apply starts clean and the two modes' bookkeeping never mixes.
 	UE_LOGF(LogDeviceProfileManager, Log, "dp.CVarApplyMode transitioning %d -> %d; re-applying active device profile.", UE::CVarApplyMode::ResolvedMode, NewMode);
+	FProfileOperationScope Scope;
 	RestorePushedState(PushedSettings);
 	// RestorePushedState under the outgoing mode returns cvars to their pre-profile state: for mode 0 it also empties
 	// PushedSettings; for the tagged modes (>0) PushedSettings holds no live state. Either way, clear it so the
 	// incoming apply starts from a clean slate (mode 0's SetDeviceProfileCVars asserts PushedSettings is empty).
 	PushedSettings.Reset();
 	UE::CVarApplyMode::ResolvedMode = NewMode;
-	InitializeCVarsForActiveDeviceProfile();
+	InitializeCVarsForActiveDeviceProfileInternal(false, false, false);
 }
 
 const FSelectedFragmentProperties* UDeviceProfileManager::GetActiveDeviceProfileFragmentByTag(FName& FragmentTag) const
@@ -1026,6 +1491,12 @@ const FSelectedFragmentProperties* UDeviceProfileManager::GetActiveDeviceProfile
 // enable/disable a tagged fragment.
 void UDeviceProfileManager::ChangeTaggedFragmentState(FName FragmentTag, bool bNewState)
 {
+	if (RejectNestedProfileOperation(TEXT("ChangeTaggedFragmentState")))
+	{
+		return;
+	}
+	FProfileOperationScope Scope;
+
 	for (FSelectedFragmentProperties& Fragment : PlatformFragmentsSelected)
 	{
 		if (Fragment.Tag == FragmentTag)
@@ -1045,6 +1516,16 @@ void UDeviceProfileManager::ChangeTaggedFragmentState(FName FragmentTag, bool bN
 }
 
 void UDeviceProfileManager::InitializeCVarsForActiveDeviceProfile(bool bPushSettings, bool bIsDeviceProfilePreview, bool bForceReload)
+{
+	if (RejectNestedProfileOperation(TEXT("InitializeCVarsForActiveDeviceProfile")))
+	{
+		return;
+	}
+	FProfileOperationScope Scope;
+	InitializeCVarsForActiveDeviceProfileInternal(bPushSettings, bIsDeviceProfilePreview, bForceReload);
+}
+
+void UDeviceProfileManager::InitializeCVarsForActiveDeviceProfileInternal(bool bPushSettings, bool bIsDeviceProfilePreview, bool bForceReload)
 {
 	FString ActiveProfileName;
 
@@ -1114,56 +1595,71 @@ bool UDeviceProfileManager::DoActiveProfilesReference(const TSet<FString>& Devic
 }
 
 void UDeviceProfileManager::ReapplyDeviceProfile(bool bForceReload, TSet<FString>* ModifiedCVars)
-{	
-	UDeviceProfile* OverrideProfile = DeviceProfileManagerSingleton->BaseDeviceProfile ? DeviceProfileManagerSingleton->GetActiveProfile() : nullptr;
-	UDeviceProfile* BaseProfile = DeviceProfileManagerSingleton->BaseDeviceProfile ? DeviceProfileManagerSingleton->BaseDeviceProfile : DeviceProfileManagerSingleton->GetActiveProfile();
-
-	UE_LOGF(LogDeviceProfileManager, Log, "ReapplyDeviceProfile applying profile: [%ls]", *BaseProfile->GetName());
-
-	PreReapplyDeviceProfilesDelegate.Broadcast();
-
-	if (ModifiedCVars != nullptr)
+{
+	if (RejectNestedProfileOperation(TEXT("ReapplyDeviceProfile")))
 	{
-		// make sure any modified cvar is in the pushed state because we are going to set cvars without Popping first
-		if (OverrideProfile)
+		return;
+	}
+
+	// listeners may change the override or base profile, so the apply reads them afterwards
+	PreReapplyDeviceProfilesDelegate.Broadcast();
+	bool bCallSinks = false;
+	{
+		FProfileOperationScope Scope;
+		UDeviceProfile* OverrideProfile = DeviceProfileManagerSingleton->BaseDeviceProfile ? DeviceProfileManagerSingleton->GetActiveProfile() : nullptr;
+		UDeviceProfile* BaseProfile = DeviceProfileManagerSingleton->BaseDeviceProfile ? DeviceProfileManagerSingleton->BaseDeviceProfile : DeviceProfileManagerSingleton->GetActiveProfile();
+
+		UE_LOGF(LogDeviceProfileManager, Log, "ReapplyDeviceProfile applying profile: [%ls]", *BaseProfile->GetName());
+
+		if (ModifiedCVars != nullptr)
 		{
-			for (const FString& CVarName : *ModifiedCVars)
+			// make sure any modified cvar is in the pushed state because we are going to set cvars without Popping first
+			if (OverrideProfile)
 			{
-				if (!PushedSettings.Contains(CVarName))
+				for (const FString& CVarName : *ModifiedCVars)
 				{
-					IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
-					if (CVar)
+					if (!PushedSettings.Contains(CVarName))
 					{
-						FPushedCVarSetting OldSetting = FPushedCVarSetting(CVar->GetString(), CVar->GetFlags());
-						PushedSettings.Add(CVarName, OldSetting);
+						IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
+						if (CVar)
+						{
+							FPushedCVarSetting OldSetting = FPushedCVarSetting(CVar->GetString(), CVar->GetFlags());
+							PushedSettings.Add(CVarName, OldSetting);
+						}
 					}
 				}
+
+				SetDeviceProfileCVars(DeviceProfileManagerSingleton->GetActiveProfile()->GetName());
 			}
-			SetDeviceProfileCVars(DeviceProfileManagerSingleton->GetActiveProfile()->GetName());
+		}
+		else if (OverrideProfile)
+		{
+			UE_LOGF(LogDeviceProfileManager, Log, "ReapplyDeviceProfile applying override profile: [%ls]", *OverrideProfile->GetName());
+
+			// reapply the override.
+			SetOverrideDeviceProfileInternal(OverrideProfile, {});
+			bCallSinks = true;
+		}
+		else
+		{
+			// reset any fragments, this will cause them to be rematched.
+			PlatformFragmentsSelected.Empty();
+
+			// restore to the pre-DP cvar state:
+			RestorePushedState(PushedSettings);
+
+			// Apply the active DP.
+			InitializeCVarsForActiveDeviceProfileInternal(false, false, bForceReload);
+			bCallSinks = true;
 		}
 	}
-	else if (OverrideProfile)
+	if (bCallSinks)
 	{
-		UE_LOGF(LogDeviceProfileManager, Log, "ReapplyDeviceProfile applying override profile: [%ls]", *OverrideProfile->GetName());
-		// reapply the override.
-		SetOverrideDeviceProfile(OverrideProfile);
-	}
-	else
-	{
-		// reset any fragments, this will cause them to be rematched.
-		PlatformFragmentsSelected.Empty();
-		// restore to the pre-DP cvar state:
-		RestorePushedState(PushedSettings);
-
-		// Apply the active DP. 
-		InitializeCVarsForActiveDeviceProfile(false, false, bForceReload);
-
-		// broadcast cvar sinks now that we are done
 		IConsoleManager::Get().CallAllConsoleVariableSinks();
 	}
-
 	PostReapplyDeviceProfilesDelegate.Broadcast();
 }
+
 
 static void TestProfileForCircularReferences(const FString& ProfileName, const FString& ParentName, const FConfigFile &PlatformConfigFile)
 {
@@ -1555,25 +2051,38 @@ void UDeviceProfileManager::SaveProfiles(bool bSaveToDefaults)
 #if ALLOW_OTHER_PLATFORM_CONFIG
 void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfile, FName PreviewModeTag, TArray<FSelectedFragmentProperties>* OutSelectedFragments)
 {
+	if (RejectNestedProfileOperation(TEXT("SetPreviewDeviceProfile")))
+	{
+		return;
+	}
+	{
+		FProfileOperationScope Scope;
+		SetPreviewDeviceProfileInternal(DeviceProfile, PreviewModeTag, OutSelectedFragments);
+	}
+	NotifyPreviewDeviceProfileChanged();
+}
+
+void UDeviceProfileManager::SetPreviewDeviceProfileInternal(UDeviceProfile* DeviceProfile, FName PreviewModeTag, TArray<FSelectedFragmentProperties>* OutSelectedFragments)
+{
 	if (PreviewModeTag == NAME_None)
 	{
 		PreviewModeTag = "UnknownPreviewMode";
 	}
-	
+
 	UE_LOGF(LogDeviceProfileManager, Log, "SetPreviewDeviceProfile Start : %ls %ls", *(DeviceProfile->GetName()), *(PreviewModeTag.ToString()) );
 
-	RestorePreviewDeviceProfile(PreviewModeTag);
+	RestorePreviewDeviceProfileInternal(PreviewModeTag);
 
 	PreviewDeviceProfile = DeviceProfile;
 	ActivePreviewModeTag = PreviewModeTag;
-	
+
 	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(PreviewDeviceProfile);
-	
+
 #if WITH_EDITOR
 	{
 		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
 		ITargetPlatform* TargetPlatform = TPM->GetRunningTargetPlatform();
-		
+
 		UDeviceProfile * CDP = UDeviceProfileManager::Get().FindProfile(
 			TargetPlatform->CookingDeviceProfileName());
 
@@ -1604,17 +2113,23 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 		}
 	}
 
-	// broadcast cvar sinks now that we are done
-	IConsoleManager::Get().CallAllConsoleVariableSinks();
-
-	PreviewDeviceProfileChangedDelegate.Broadcast();
-	
 	UE_LOGF(LogDeviceProfileManager, Log, "SetPreviewDeviceProfile End : %ls %ls", *(DeviceProfile->GetName()), *(PreviewModeTag.ToString()) );
-
 }
 
-
 void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
+{
+	if (RejectNestedProfileOperation(TEXT("RestorePreviewDeviceProfile")))
+	{
+		return;
+	}
+	{
+		FProfileOperationScope Scope;
+		RestorePreviewDeviceProfileInternal(PreviewModeTag);
+	}
+	NotifyPreviewDeviceProfileChanged();
+}
+
+void UDeviceProfileManager::RestorePreviewDeviceProfileInternal(FName PreviewModeTag)
 {
 	if (PreviewModeTag == NAME_None)
 	{
@@ -1625,12 +2140,12 @@ void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
 	ActivePreviewModeTag = NAME_None;
 
 	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(nullptr);
-	
+
 #if WITH_EDITOR
 	{
 		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
 		ITargetPlatform* TargetPlatform = TPM->GetRunningTargetPlatform();
-		
+
 		UDeviceProfile * CDP = UDeviceProfileManager::Get().FindProfile(
 			TargetPlatform->CookingDeviceProfileName());
 
@@ -1646,7 +2161,10 @@ void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
 	PreviewDeviceProfileScalabilityCVars.Empty();
 
 	IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(PreviewModeTag, ECVF_SetByPreview);
+}
 
+void UDeviceProfileManager::NotifyPreviewDeviceProfileChanged()
+{
 	// broadcast cvar sinks now that we are done
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
 
@@ -1659,13 +2177,26 @@ void UDeviceProfileManager::RefreshPreviewAfterDynamicConfig()
 	{
 		return;
 	}
-
-	// cached other-platform values were read before the config change, so they no longer match the branches
-	IConsoleManager::Get().ClearAllPlatformCVars();
-
-	if (PreviewDeviceProfile != nullptr)
+	if (RejectNestedProfileOperation(TEXT("RefreshPreviewAfterDynamicConfig")))
 	{
-		SetPreviewDeviceProfile(PreviewDeviceProfile, ActivePreviewModeTag);
+		return;
+	}
+
+	const bool bPreviewActive = PreviewDeviceProfile != nullptr;
+	{
+		FProfileOperationScope Scope;
+
+		// cached other-platform values were read before the config change, so they no longer match the branches
+		IConsoleManager::Get().ClearAllPlatformCVars();
+
+		if (bPreviewActive)
+		{
+			SetPreviewDeviceProfileInternal(PreviewDeviceProfile, ActivePreviewModeTag, nullptr);
+		}
+	}
+	if (bPreviewActive)
+	{
+		NotifyPreviewDeviceProfileChanged();
 	}
 }
 #endif
@@ -1680,6 +2211,21 @@ void UDeviceProfileManager::SetOverrideDeviceProfile(UDeviceProfile* DeviceProfi
 }
 
 void UDeviceProfileManager::SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments)
+{
+	if (RejectNestedProfileOperation(TEXT("SetOverrideDeviceProfile")))
+	{
+		return;
+	}
+	{
+		FProfileOperationScope Scope;
+		SetOverrideDeviceProfileInternal(DeviceProfile, Fragments);
+	}
+
+	// broadcast cvar sinks now that we are done
+	IConsoleManager::Get().CallAllConsoleVariableSinks();
+}
+
+void UDeviceProfileManager::SetOverrideDeviceProfileInternal(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments)
 {
 	if (!ensure(DeviceProfile))
 	{
@@ -1699,10 +2245,7 @@ void UDeviceProfileManager::SetOverrideDeviceProfile(UDeviceProfile* DeviceProfi
 
 	// activate new one!
 	DeviceProfileManagerSingleton->SetActiveDeviceProfile(DeviceProfile);
-	InitializeCVarsForActiveDeviceProfile();
-
-	// broadcast cvar sinks now that we are done
-	IConsoleManager::Get().CallAllConsoleVariableSinks();
+	InitializeCVarsForActiveDeviceProfileInternal(false, false, false);
 }
 
 /**
@@ -1710,6 +2253,12 @@ void UDeviceProfileManager::SetOverrideDeviceProfile(UDeviceProfile* DeviceProfi
 */
 void UDeviceProfileManager::RestoreDefaultDeviceProfile()
 {
+	if (RejectNestedProfileOperation(TEXT("RestoreDefaultDeviceProfile")))
+	{
+		return;
+	}
+	FProfileOperationScope Scope;
+
 	// have we been overridden?
 	if (BaseDeviceProfile)
 	{
@@ -1723,13 +2272,21 @@ void UDeviceProfileManager::RestoreDefaultDeviceProfile()
 		SetActiveDeviceProfile(BaseDeviceProfile);
 		BaseDeviceProfile = nullptr;
 		//set the DP cvar state
-		InitializeCVarsForActiveDeviceProfile();
+		InitializeCVarsForActiveDeviceProfileInternal(false, false, false);
 	}
 }
 
 void UDeviceProfileManager::HandleDeviceProfileOverrideChange()
 {
 	FString CVarValue = CVarDeviceProfileOverride.GetValueOnGameThread();
+	if (UE::CVarApplyMode::bProfileOperationInProgress)
+	{
+		UE_LOGF(LogDeviceProfileManager, Warning, "dp.Override change to '%ls' ignored - requested while a device profile operation is in progress.", *CVarValue);
+		RevertRejectedRequest(CVarDeviceProfileOverride.AsVariable(), UE::CVarApplyMode::AcceptedOverrideValue);
+		return;
+	}
+	UE::CVarApplyMode::AcceptedOverrideValue = CVarValue;
+
 	// only handle when the value is different
 	if (CVarValue.Len() > 0 && CVarValue != GetActiveProfile()->GetName())
 	{

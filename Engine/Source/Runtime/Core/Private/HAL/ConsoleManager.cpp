@@ -826,15 +826,48 @@ public:
 	 * This is used to not fire unnecessary callbacks in this case:
 	 *   PluginHighPriority -> Tag1=Foo, Tag2=Bar, and we are setting Tag1 to Baz
 	 * the value of the cvar cannot change, and when we update in place we are trying to minimize callbacks
+	 * An anchored insert also returns false when the inserted entry is below the highest entry.
 	 */
-	bool Track(const TCHAR* InValue, EConsoleVariableFlags Flags, FName Tag)
+	bool Track(const TCHAR* InValue, EConsoleVariableFlags Flags, FName Tag, FName AnchorTag = NAME_None, bool* bOutMovedHighestDown = nullptr)
 	{
 		T LocalCopy;
 		UE::ConsoleManager::Private::GetValueFromString<T>(LocalCopy, UE::ConfigUtilities::ConvertValueFromHumanFriendlyValue(InValue));
-		
+
 		EConsoleVariableFlags SetBy = (EConsoleVariableFlags)(Flags & ECVF_SetByMask);
 		TArray<FTaggedHistoryData>& ValueArray = History.FindOrAdd((int)SetBy);
-		
+
+		// insert next to the anchor's value, leaving the order of the other values alone; without an anchor value this
+		// falls through to the end of the array like a plain set
+		if ((Flags & (ECVF_Set_InsertBelowAnchorTag | ECVF_Set_InsertAboveAnchorTag)) && IsArrayPriority(SetBy))
+		{
+			// an existing value anchored to itself keeps its place
+			if (!AnchorTag.IsNone() && AnchorTag == Tag)
+			{
+				const int32 ExistingIndex = ValueArray.IndexOfByPredicate([Tag](const FTaggedHistoryData& HistoryItem) { return HistoryItem.Key == Tag; });
+				if (ExistingIndex != INDEX_NONE)
+				{
+					ValueArray[ExistingIndex].Value = LocalCopy;
+					return ExistingIndex == ValueArray.Num() - 1;
+				}
+			}
+
+			const bool bWasHighest = !ValueArray.IsEmpty() && ValueArray.Last().Key == Tag;
+			ValueArray.RemoveAll([Tag](const FTaggedHistoryData& HistoryItem) { return HistoryItem.Key == Tag; });
+			// NAME_None means no anchor; untagged values must not be mistaken for one
+			const int32 AnchorIndex = AnchorTag.IsNone() ? INDEX_NONE : ValueArray.IndexOfByPredicate([AnchorTag](const FTaggedHistoryData& HistoryItem) { return HistoryItem.Key == AnchorTag; });
+			if (AnchorIndex != INDEX_NONE)
+			{
+				const int32 InsertIndex = (Flags & ECVF_Set_InsertAboveAnchorTag) ? AnchorIndex + 1 : AnchorIndex;
+				ValueArray.EmplaceAt(InsertIndex, Tag, LocalCopy);
+				const bool bIsHighest = InsertIndex == ValueArray.Num() - 1;
+				if (bOutMovedHighestDown != nullptr)
+				{
+					*bOutMovedHighestDown = bWasHighest && !bIsHighest;
+				}
+				return bIsHighest;
+			}
+		}
+
 		// if desired, set in place, looking for existing tag, and replacing it if it's there
 		// otherwise always add it to the end further down
 		if (Flags & ECVF_Set_ReplaceExistingTag)
@@ -1044,6 +1077,13 @@ public:
 			Resolved.Flags = (EConsoleVariableFlags)(Resolved.Flags | ECVF_Set_ReplaceExistingTag);
 		}
 
+		if (Context.TagMode == FSetContext::ETagMode::InsertBelow || Context.TagMode == FSetContext::ETagMode::InsertAbove)
+		{
+			const EConsoleVariableFlags InsertFlag = Context.TagMode == FSetContext::ETagMode::InsertBelow ? ECVF_Set_InsertBelowAnchorTag : ECVF_Set_InsertAboveAnchorTag;
+			Resolved.Flags = (EConsoleVariableFlags)(Resolved.Flags | InsertFlag);
+			Resolved.AnchorTag = Context.AnchorTag;
+		}
+
 		return Resolved;
 	}
 
@@ -1132,7 +1172,7 @@ protected:
 	 * This is the key function that subclasses need to call in their Set() implementation. This will track the values of cvars at
 	 * different priorities, so priorities/plugins/etc can be unset later, and the CVar will updatae state correctly (in Unset())
 	 */
-	bool TrackHistory(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
+	bool TrackHistory(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag, FName AnchorTag = NAME_None)
 	{
 		// make a history if we want to
 		if (PriorityHistory == nullptr)
@@ -1141,12 +1181,17 @@ protected:
 			PriorityHistory->Track(*GetString(), ECVF_SetByConstructor, NAME_None);
 		}
 
-		if (PriorityHistory->Track(InValue, SetBy, Tag) == false)
+		bool bMovedHighestDown = false;
+		const bool bIsHighest = PriorityHistory->Track(InValue, SetBy, Tag, AnchorTag, &bMovedHighestDown);
+
+		// an inserted value is new to the history even when it is not the highest, so it must be found by tag later
+		const bool bIsInsert = (SetBy & (ECVF_Set_InsertBelowAnchorTag | ECVF_Set_InsertAboveAnchorTag)) != 0;
+		if (bIsHighest == false && bIsInsert == false)
 		{
 			return false;
 		}
 
-		// this cvar so we can remove ourself later
+		// this cvar so we can remove ourself later; registered before the handoff below runs callbacks that may look it up by tag
 		if (Tag != NAME_None)
 		{
 			TSet<IConsoleVariable*>* TaggedSet = UE::ConsoleManager::Private::TaggedCVars.FindRef(Tag);
@@ -1160,7 +1205,21 @@ protected:
 			PriorityHistory->bHasTaggedArrayData = true;
 		}
 
-		return true;
+		// moving the value in effect below another one hands the cvar to the new highest value, as an unset would
+		if (bMovedHighestDown && ((uint32)SetBy & ECVF_SetByMask) >= ((uint32)GetFlags() & ECVF_SetByMask))
+		{
+			uint32 HandoffFlags = (uint32)SetBy & ECVF_SetFlagMask;
+			if (GetFlags() & ECVF_ScalabilityGroup)
+			{
+				HandoffFlags |= ECVF_Set_SetOnly_Unsafe;
+			}
+
+			EConsoleVariableFlags NewSetBy;
+			const auto& MaxValue = PriorityHistory->GetMaxValue(NewSetBy);
+			SetInternalAndUpdateState(MaxValue.GetValueOnGameThread(), (EConsoleVariableFlags)(NewSetBy | HandoffFlags));
+		}
+
+		return bIsHighest;
 	}
 	
 	virtual SIZE_T GetHistorySize() override
@@ -1180,11 +1239,11 @@ protected:
 		}
 	}
 
-	bool PreprocessSet(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag)
+	bool PreprocessSet(const TCHAR* InValue, EConsoleVariableFlags SetBy, FName Tag, FName AnchorTag = NAME_None)
 	{
 		// FILL IN THE NEW RENDERTHREAD STUFF HERE
 
-		if (TrackHistory(InValue, SetBy, Tag) == false)
+		if (TrackHistory(InValue, SetBy, Tag, AnchorTag) == false)
 		{
 			return false;
 		}
@@ -1375,7 +1434,7 @@ public:
 	virtual void Set(const TCHAR* Value, const FConsoleVariableBase::FResolvedContext& Context) override
 	{
 		// if it was already set in the history (this returns false if nothing needs to be done), then skip the Set
-		if (this->TrackHistory(Value, Context.Flags, Context.Tag) == false)
+		if (this->TrackHistory(Value, Context.Flags, Context.Tag, Context.AnchorTag) == false)
 		{
 			return;
 		}
@@ -1481,7 +1540,7 @@ template<> TConsoleVariableData<float>* FConsoleVariable<float>::AsVariableFloat
 
 template<> void FConsoleVariable<FString>::Set(const TCHAR* Value, const FConsoleVariableBase::FResolvedContext& Context)
 {
-	if (PreprocessSet(Value, Context.Flags, Context.Tag))
+	if (PreprocessSet(Value, Context.Flags, Context.Tag, Context.AnchorTag))
 	{
 		Data.ShadowedValue[0] = Value;
 		OnChanged(Context.Flags);
@@ -1780,7 +1839,7 @@ public:
 
 	virtual void Set(const TCHAR* Value, const FConsoleVariableBase::FResolvedContext& Context) override
 	{
-		if (this->TrackHistory(Value, Context.Flags, Context.Tag) == false)
+		if (this->TrackHistory(Value, Context.Flags, Context.Tag, Context.AnchorTag) == false)
 		{
 			return;
 		}
@@ -1868,7 +1927,7 @@ public:
 	}
 	virtual void Set(const TCHAR* Value, const FConsoleVariableBase::FResolvedContext& Context) override
 	{
-		if (PreprocessSet(Value, Context.Flags, Context.Tag))
+		if (PreprocessSet(Value, Context.Flags, Context.Tag, Context.AnchorTag))
 		{
 			MainValue = Value;
 			OnChanged(Context.Flags);
@@ -1948,7 +2007,11 @@ public:
 	}
 	virtual void Set(const TCHAR* Value, const FConsoleVariableBase::FResolvedContext& Context) override
 	{
-		TrackHistory(Value, Context.Flags, Context.Tag);
+		// as for the other variable types, skip the Set when the history says this value is not the one in effect
+		if (TrackHistory(Value, Context.Flags, Context.Tag, Context.AnchorTag) == false)
+		{
+			return;
+		}
 
 		if (CanChange(Context.Flags))
 		{
@@ -2024,7 +2087,7 @@ public:
 	} 
 	virtual void Set(const TCHAR* InValue, const FConsoleVariableBase::FResolvedContext& Context) override
 	{
-		if (PreprocessSet(InValue, Context.Flags, Context.Tag))
+		if (PreprocessSet(InValue, Context.Flags, Context.Tag, Context.AnchorTag))
 		{
 			int32 Value = FCString::Atoi(InValue);
 

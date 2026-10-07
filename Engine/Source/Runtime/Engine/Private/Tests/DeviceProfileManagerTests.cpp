@@ -5,8 +5,11 @@
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigUtilities.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -42,6 +45,10 @@ namespace
 	TAutoConsoleVariable<int32> CVarDPTestFrag(TEXT("r.DPTest.Frag"), -1, TEXT("Test cvar for DeviceProfile fragment apply-mode tests."), ECVF_Default);
 	TAutoConsoleVariable<int32> CVarDPTestShared(TEXT("r.DPTest.Shared"), -1, TEXT("Test cvar set by both a profile and its fragment to check apply order."), ECVF_Default);
 	TAutoConsoleVariable<int32> CVarDPTestA(TEXT("r.DPTest.A"), -1, TEXT("Test cvar set only by profile A, to check cleanup when switching active profiles."), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarDPTestScalabilityOnly(TEXT("r.DPTest.ScalabilityOnly"), -1, TEXT("Test cvar listed only in the fixture's scalability level, to check which group levels a profile chain applies."), ECVF_Scalability);
+	TAutoConsoleVariable<int32> CVarDPTestScalabilityFinal(TEXT("r.DPTest.ScalabilityFinal"), -1, TEXT("Test marker identifying which scalability level was applied."), ECVF_Scalability);
+	TAutoConsoleVariable<int32> CVarDPTestRevealedShadow(TEXT("r.DPTest.RevealedShadow"), -1, TEXT("Test cvar listed only in a shadow scalability level, to check that level was applied."), ECVF_Scalability);
+	TAutoConsoleVariable<int32> CVarDPTestRevealedFoliage(TEXT("r.DPTest.RevealedFoliage"), -1, TEXT("Test cvar listed only in a foliage scalability level, to check that level was applied."), ECVF_Scalability);
 
 	// cvar key -> (string value, ECVF_SetBy* priority)
 	using FCVarSnapshot = TMap<FString, TPair<FString, uint32>>;
@@ -168,6 +175,103 @@ namespace
 		}
 	};
 
+	const FString TestParentProfileSection = TEXT("DPTest_Parent DeviceProfile");
+	const FString TestChildProfileName = TEXT("DPTest_Child");
+	const FString TestChildProfileSection = TEXT("DPTest_Child DeviceProfile");
+	const FString TestNeutralProfileName = TEXT("DPTest_Neutral");
+	const FString TestNeutralProfileSection = TEXT("DPTest_Neutral DeviceProfile");
+	const FString TestGrandchildProfileName = TEXT("DPTest_Grandchild");
+	const FString TestGrandchildProfileSection = TEXT("DPTest_Grandchild DeviceProfile");
+	const TCHAR* TestOverriddenScalabilitySection = TEXT("TextureQuality@0");
+
+	// Fixture for scalability groups set at two levels of a profile chain: the parent sets sg.TextureQuality=2 and the
+	// child overrides it to 0. r.DPTest.ScalabilityOnly is listed only in the parent's level, so it reveals whether that
+	// level was applied even though the child overrides it. The neutral profile sets no group, so switching to it from
+	// the boot profile cannot reach the injected level before the chain under test is applied.
+	struct FScopedTestScalabilityChainConfig
+	{
+		FScopedTestScalabilityChainConfig()
+		{
+			FConfigFile* DeviceProfilesConfig = GConfig->Find(GDeviceProfilesIni);
+			check(DeviceProfilesConfig != nullptr);
+
+			DeviceProfilesConfig->SetArray(*TestParentProfileSection, TEXT("CVars"), { TEXT("sg.TextureQuality=2") });
+			DeviceProfilesConfig->SetString(*TestChildProfileSection, TEXT("BaseProfileName"), TEXT("DPTest_Parent"));
+			DeviceProfilesConfig->SetArray(*TestChildProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=7"), TEXT("sg.TextureQuality=0") });
+			DeviceProfilesConfig->SetArray(*TestNeutralProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=1") });
+			DeviceProfilesConfig->SetString(*TestGrandchildProfileSection, TEXT("BaseProfileName"), TEXT("DPTest_Child"));
+
+			GConfig->SetString(TestScalabilitySection, TEXT("r.DPTest.ScalabilityOnly"), TEXT("2"), GScalabilityIni);
+		}
+
+		~FScopedTestScalabilityChainConfig()
+		{
+			GConfig->EmptySection(*TestParentProfileSection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestChildProfileSection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestNeutralProfileSection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestGrandchildProfileSection, GDeviceProfilesIni);
+			GConfig->RemoveKey(TestScalabilitySection, TEXT("r.DPTest.ScalabilityOnly"), GScalabilityIni);
+			GConfig->RemoveKey(TestOverriddenScalabilitySection, TEXT("r.DPTest.ScalabilityOnly"), GScalabilityIni);
+
+			// a mode guard leaving scope re-applies the boot profile, which can apply the injected level after the
+			// test's own cleanup
+			CVarDPTestScalabilityOnly.AsVariable()->Unset(ECVF_SetByScalability);
+		}
+	};
+
+	// Fixture for parent/child precedence across dynamic config changes: the child sets r.DPTest.Shared, and the test
+	// adds and removes the same cvar in the parent (directly and through a fragment) to check the child keeps winning.
+	struct FScopedTestPrecedenceConfig
+	{
+		FScopedTestPrecedenceConfig()
+		{
+			FConfigFile* DeviceProfilesConfig = GConfig->Find(GDeviceProfilesIni);
+			check(DeviceProfilesConfig != nullptr);
+
+			DeviceProfilesConfig->SetArray(*TestParentProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=7") });
+			DeviceProfilesConfig->SetString(*TestChildProfileSection, TEXT("BaseProfileName"), TEXT("DPTest_Parent"));
+			DeviceProfilesConfig->SetArray(*TestChildProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Shared=20") });
+			DeviceProfilesConfig->SetArray(*TestNeutralProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=1") });
+			DeviceProfilesConfig->SetArray(*TestFragmentSection, TEXT("CVars"), { TEXT("r.DPTest.Shared=30") });
+		}
+
+		~FScopedTestPrecedenceConfig()
+		{
+			GConfig->EmptySection(*TestParentProfileSection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestChildProfileSection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestNeutralProfileSection, GDeviceProfilesIni);
+			GConfig->EmptySection(*TestFragmentSection, GDeviceProfilesIni);
+		}
+	};
+
+	// A -DPApplyMode= commandline override locks the mode, so a mode change is refused before any other check.
+	bool IsApplyModeLockedByCommandline()
+	{
+		int32 CommandlineMode = 0;
+		return FParse::Value(FCommandLine::Get(), TEXT("DPApplyMode="), CommandlineMode);
+	}
+
+	// A mode other than the cvar's value, which the change handler compares against (the test override plays no part),
+	// so setting it requests a transition.
+	FString GetOtherApplyMode(const FString& CVarMode)
+	{
+		return CVarMode == TEXT("1") ? TEXT("2") : TEXT("1");
+	}
+
+	// Counts dp.CVarApplyMode transitions logged while it is attached to GLog.
+	struct FTransitionLogCounter : public FOutputDevice
+	{
+		int32 Count = 0;
+
+		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			if (FCString::Strstr(Message, TEXT("dp.CVarApplyMode transitioning")) != nullptr)
+			{
+				++Count;
+			}
+		}
+	};
+
 	// Forces a specific dp.CVarApplyMode for its lifetime, restoring the cvar/commandline default afterwards.
 	struct FScopedCVarApplyMode
 	{
@@ -195,6 +299,36 @@ namespace
 			});
 
 		return Keys;
+	}
+
+	// The scalability chain cvars plus every member of both levels the chain sets, read from the live scalability config.
+	TArray<FString> GatherScalabilityChainComparisonKeys()
+	{
+		TArray<FString> Keys = { TEXT("r.DPTest.Plain"), TEXT("r.DPTest.ScalabilityOnly"), TEXT("sg.TextureQuality") };
+
+		for (const TCHAR* SectionName : { TestScalabilitySection, TestOverriddenScalabilitySection })
+		{
+			if (const FConfigSection* ScalabilitySection = GConfig->GetSection(SectionName, false, GScalabilityIni))
+			{
+				for (const TPair<FName, FConfigValue>& Pair : *ScalabilitySection)
+				{
+					Keys.AddUnique(Pair.Key.ToString());
+				}
+			}
+		}
+
+		return Keys;
+	}
+
+	// Rewrites one fixture profile's CVars through a dynamic config change, as a plugin layer would.
+	void SetProfileCVarsDynamically(const FString& SectionName, const TArray<FString>& CVars)
+	{
+		UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+			[&SectionName, &CVars](FConfigModificationTracker* ChangeTracker)
+			{
+				GConfig->Find(GDeviceProfilesIni)->SetArray(*SectionName, TEXT("CVars"), CVars);
+				ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(SectionName);
+			});
 	}
 
 	FCVarSnapshot SnapshotCVars(const TArray<FString>& Keys)
@@ -228,6 +362,14 @@ namespace
 	{
 		const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Key, false);
 		return CVar != nullptr ? CVar->GetString() : FString(TEXT("<missing>"));
+	}
+
+	// Switches to the neutral profile and clears the injected scalability cvar, so the next apply starts from a state
+	// every apply mode reaches identically.
+	void ApplyNeutralProfileAndResetScalabilityOnly()
+	{
+		ApplyProfileByName(TestNeutralProfileName);
+		CVarDPTestScalabilityOnly.AsVariable()->Unset(ECVF_SetByScalability);
 	}
 
 	// Asserts Baseline (mode 0) and Other reach an identical final cvar state: same set of cvars, each with the same
@@ -688,6 +830,1139 @@ bool FDeviceProfileCVarApplyModeRuntimeTransitionTest::RunTest(const FString& Pa
 	return true;
 }
 
+/** A scalability group set by several profiles in a chain applies only the winning level, in every apply mode. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeScalabilityChainTest, "System.Engine.DeviceProfiles.CVarApplyMode.ScalabilityGroupChainOverride",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeScalabilityChainTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	FScopedTestScalabilityChainConfig ConfigScope;
+	const TArray<FString> Keys = GatherScalabilityChainComparisonKeys();
+
+	FCVarSnapshot AppliedSnapshots[3];
+	FCVarSnapshot SwitchedAwaySnapshots[3];
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyNeutralProfileAndResetScalabilityOnly();
+
+		ApplyProfileByName(TestChildProfileName);
+		AppliedSnapshots[Mode] = SnapshotCVars(Keys);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] child level wins"), Mode), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] overridden parent level not applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.ScalabilityOnly")), FString(TEXT("-1")));
+
+		ApplyProfileByName(TestNeutralProfileName);
+		SwitchedAwaySnapshots[Mode] = SnapshotCVars(Keys);
+
+		UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+		CVarDPTestScalabilityOnly.AsVariable()->Unset(ECVF_SetByScalability);
+	}
+
+	CompareSnapshots(*this, AppliedSnapshots[0], AppliedSnapshots[1], TEXT("Mode1 vs Mode0, applied"));
+	CompareSnapshots(*this, AppliedSnapshots[0], AppliedSnapshots[2], TEXT("Mode2 vs Mode0, applied"));
+	CompareSnapshots(*this, SwitchedAwaySnapshots[0], SwitchedAwaySnapshots[1], TEXT("Mode1 vs Mode0, switched away"));
+	CompareSnapshots(*this, SwitchedAwaySnapshots[0], SwitchedAwaySnapshots[2], TEXT("Mode2 vs Mode0, switched away"));
+
+	return true;
+}
+
+/** Dynamic config changes to a profile chain leave the nearest profile's scalability level in effect and applied. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeScalabilityChainDynamicTest, "System.Engine.DeviceProfiles.CVarApplyMode.ScalabilityGroupChainDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeScalabilityChainDynamicTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	const TCHAR* StepLabels[] = { TEXT("child override removed"), TEXT("child override restored"), TEXT("parent level changed"), TEXT("parent group removed"), TEXT("parent group added"),
+		TEXT("child level section edited"), TEXT("child override removed after section edit") };
+	constexpr int32 NumSteps = UE_ARRAY_COUNT(StepLabels);
+
+	FCVarSnapshot ModeSnapshots[3][NumSteps];
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestScalabilityChainConfig ConfigScope;
+		const TArray<FString> Keys = GatherScalabilityChainComparisonKeys();
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyNeutralProfileAndResetScalabilityOnly();
+
+		ApplyProfileByName(TestChildProfileName);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] precondition: child level wins"), Mode), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+
+		SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Plain=7") });
+		ModeSnapshots[Mode][0] = SnapshotCVars(Keys);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] %s: parent level in effect"), Mode, StepLabels[0]), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("2")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] %s: parent level applied"), Mode, StepLabels[0]), GetCVarStringValue(TEXT("r.DPTest.ScalabilityOnly")), FString(TEXT("2")));
+
+		SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Plain=7"), TEXT("sg.TextureQuality=0") });
+		ModeSnapshots[Mode][1] = SnapshotCVars(Keys);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] %s: child level in effect"), Mode, StepLabels[1]), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+
+		SetProfileCVarsDynamically(TestParentProfileSection, { TEXT("sg.TextureQuality=1") });
+		ModeSnapshots[Mode][2] = SnapshotCVars(Keys);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] %s: child level still in effect"), Mode, StepLabels[2]), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+
+		SetProfileCVarsDynamically(TestParentProfileSection, {});
+		ModeSnapshots[Mode][3] = SnapshotCVars(Keys);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] %s: child level still in effect"), Mode, StepLabels[3]), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+
+		SetProfileCVarsDynamically(TestParentProfileSection, { TEXT("sg.TextureQuality=2") });
+		ModeSnapshots[Mode][4] = SnapshotCVars(Keys);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] %s: child level still in effect"), Mode, StepLabels[4]), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+
+		// Editing the active level's section re-sets the group; that must not take the group away from the chain.
+		UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+			[](FConfigModificationTracker* ChangeTracker)
+			{
+				GConfig->SetString(TestOverriddenScalabilitySection, TEXT("r.DPTest.ScalabilityOnly"), TEXT("0"), GScalabilityIni);
+				ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GScalabilityIni)).Add(TestOverriddenScalabilitySection);
+			});
+		ModeSnapshots[Mode][5] = SnapshotCVars(Keys);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] %s: edited level applied"), Mode, StepLabels[5]), GetCVarStringValue(TEXT("r.DPTest.ScalabilityOnly")), FString(TEXT("0")));
+
+		SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Plain=7") });
+		ModeSnapshots[Mode][6] = SnapshotCVars(Keys);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] %s: parent level in effect"), Mode, StepLabels[6]), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("2")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] %s: parent level applied"), Mode, StepLabels[6]), GetCVarStringValue(TEXT("r.DPTest.ScalabilityOnly")), FString(TEXT("2")));
+
+		UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+		CVarDPTestScalabilityOnly.AsVariable()->Unset(ECVF_SetByScalability);
+	}
+
+	for (int32 Step = 0; Step < NumSteps; ++Step)
+	{
+		CompareSnapshots(*this, ModeSnapshots[0][Step], ModeSnapshots[1][Step], *FString::Printf(TEXT("Mode1 vs Mode0, %s"), StepLabels[Step]));
+		CompareSnapshots(*this, ModeSnapshots[0][Step], ModeSnapshots[2][Step], *FString::Printf(TEXT("Mode2 vs Mode0, %s"), StepLabels[Step]));
+	}
+
+	return true;
+}
+
+/**
+ * In apply mode 2, a scalability level set after the profile stays in effect across dynamic config changes to the
+ * active chain. (Modes 0 and 1 rebuild the whole chain on a change, so neither keeps it.)
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeUserScalabilityTest, "System.Engine.DeviceProfiles.CVarApplyMode.ScalabilityGroupUserOverrideSurvivesDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeUserScalabilityTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	IConsoleVariable* GroupCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.TextureQuality"));
+	if (GroupCVar == nullptr)
+	{
+		AddError(TEXT("sg.TextureQuality console variable not found"));
+		return false;
+	}
+
+	// Scalability::SetQualityLevels sets user levels untagged; a test tag lands in the same place but can be removed
+	// without disturbing the scalability entries the boot profile owns.
+	const FName UserTag(TEXT("DPTestUser"));
+
+	FScopedTestScalabilityChainConfig ConfigScope;
+	FScopedCVarApplyMode ModeGuard(2);
+	ApplyNeutralProfileAndResetScalabilityOnly();
+
+	ApplyProfileByName(TestChildProfileName);
+	TestEqual(TEXT("precondition: child level wins"), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+
+	GroupCVar->Set(TEXT("3"), ECVF_SetByScalability, UserTag);
+	TestEqual(TEXT("user level applied"), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("3")));
+
+	SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Plain=8"), TEXT("sg.TextureQuality=0") });
+	TestEqual(TEXT("child entry edited: user level kept"), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("3")));
+	TestEqual(TEXT("child entry edited: edit applied"), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("8")));
+
+	SetProfileCVarsDynamically(TestParentProfileSection, { TEXT("sg.TextureQuality=1") });
+	TestEqual(TEXT("parent level changed: user level kept"), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("3")));
+
+	SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Plain=8") });
+	TestEqual(TEXT("child override removed: user level kept"), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("3")));
+
+	SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Plain=8"), TEXT("sg.TextureQuality=0") });
+	TestEqual(TEXT("child gains the group (no later entry): user level kept"), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("3")));
+
+	SetProfileCVarsDynamically(TestParentProfileSection, {});
+	SetProfileCVarsDynamically(TestParentProfileSection, { TEXT("sg.TextureQuality=2") });
+	TestEqual(TEXT("parent gains the group (later child entry): user level kept"), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("3")));
+
+	// Removing the user's level must reveal the chain's level, which the child owns again.
+	GroupCVar->Unset(ECVF_SetByScalability, UserTag);
+	TestEqual(TEXT("user level removed: child level in effect"), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+
+	UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+	CVarDPTestScalabilityOnly.AsVariable()->Unset(ECVF_SetByScalability);
+
+	return true;
+}
+
+/** In apply mode 2, one dynamic config change to several chain entries applies only the final scalability level. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeScalabilityTransactionTest, "System.Engine.DeviceProfiles.CVarApplyMode.ScalabilityGroupMultiEntryUpdate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeScalabilityTransactionTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	FScopedTestScalabilityChainConfig ConfigScope;
+	FScopedCVarApplyMode ModeGuard(2);
+	ApplyNeutralProfileAndResetScalabilityOnly();
+
+	ApplyProfileByName(TestGrandchildProfileName);
+	TestEqual(TEXT("precondition: child level wins"), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+
+	// The child's removal alone would reveal the parent's level 2; the grandchild's addition in the same change wins.
+	UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+		[](FConfigModificationTracker* ChangeTracker)
+		{
+			FConfigFile* DeviceProfilesConfig = GConfig->Find(GDeviceProfilesIni);
+			DeviceProfilesConfig->SetArray(*TestChildProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=7") });
+			DeviceProfilesConfig->SetArray(*TestGrandchildProfileSection, TEXT("CVars"), { TEXT("sg.TextureQuality=1") });
+			TSet<FString>& ModifiedSections = ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni));
+			ModifiedSections.Add(TestChildProfileSection);
+			ModifiedSections.Add(TestGrandchildProfileSection);
+		});
+	TestEqual(TEXT("grandchild level in effect"), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("1")));
+	TestEqual(TEXT("revealed intermediate level not applied"), GetCVarStringValue(TEXT("r.DPTest.ScalabilityOnly")), FString(TEXT("-1")));
+
+	UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+	CVarDPTestScalabilityOnly.AsVariable()->Unset(ECVF_SetByScalability);
+
+	return true;
+}
+
+/**
+ * Re-applying or replacing the active chain applies each scalability group once: the new chain's winning level if it
+ * still sets the group, otherwise the level the group falls back to.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeScalabilityReapplyTest, "System.Engine.DeviceProfiles.CVarApplyMode.ScalabilityGroupChainReapply",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeScalabilityReapplyTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	IConsoleVariable* GroupCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.TextureQuality"));
+	if (GroupCVar == nullptr)
+	{
+		AddError(TEXT("sg.TextureQuality console variable not found"));
+		return false;
+	}
+
+	// a level beneath the chain that lists r.DPTest.ScalabilityOnly, so applying it is visible
+	const FName BelowTag(TEXT("DPTestBelow"));
+
+	uint32 GroupApplyCount = 0;
+	const FDelegateHandle CountHandle = GroupCVar->OnChangedDelegate().AddLambda([&GroupApplyCount](IConsoleVariable*) { ++GroupApplyCount; });
+	ON_SCOPE_EXIT { GroupCVar->OnChangedDelegate().Remove(CountHandle); };
+
+	for (int32 Mode = 1; Mode <= 2; ++Mode)
+	{
+		FScopedTestScalabilityChainConfig ConfigScope;
+
+		// the child's level gets its own marker, so an apply of that level is visible too
+		GConfig->SetString(TestOverriddenScalabilitySection, TEXT("r.DPTest.ScalabilityFinal"), TEXT("0"), GScalabilityIni);
+		ON_SCOPE_EXIT
+		{
+			GConfig->RemoveKey(TestOverriddenScalabilitySection, TEXT("r.DPTest.ScalabilityFinal"), GScalabilityIni);
+			CVarDPTestScalabilityFinal.AsVariable()->Unset(ECVF_SetByScalability);
+		};
+
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyNeutralProfileAndResetScalabilityOnly();
+
+		GroupCVar->Set(TEXT("2"), ECVF_SetByScalability, BelowTag);
+		ApplyProfileByName(TestChildProfileName);
+		CVarDPTestScalabilityOnly.AsVariable()->Unset(ECVF_SetByScalability);
+		CVarDPTestScalabilityFinal.AsVariable()->Unset(ECVF_SetByScalability);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] precondition: child level wins"), Mode), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+
+		GroupApplyCount = 0;
+		UDeviceProfileManager::Get().ReapplyDeviceProfile();
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain keeps the group: level in effect"), Mode), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain keeps the group: applied once"), Mode), GroupApplyCount, 1u);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain keeps the group: level applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.ScalabilityFinal")), FString(TEXT("0")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain keeps the group: level beneath not applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.ScalabilityOnly")), FString(TEXT("-1")));
+
+		CVarDPTestScalabilityFinal.AsVariable()->Unset(ECVF_SetByScalability);
+		GroupApplyCount = 0;
+		ApplyProfileByName(TestNeutralProfileName);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain drops the group: level beneath in effect"), Mode), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("2")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain drops the group: applied once"), Mode), GroupApplyCount, 1u);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain drops the group: level beneath applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.ScalabilityOnly")), FString(TEXT("2")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] chain drops the group: dropped level not re-applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.ScalabilityFinal")), FString(TEXT("-1")));
+
+		// the neutral chain sets no group, so nothing else applies the level the unset falls back to
+		GroupCVar->Unset(ECVF_SetByScalability, BelowTag);
+		GroupCVar->OnChangedDelegate().Broadcast(GroupCVar);
+		UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+		CVarDPTestScalabilityOnly.AsVariable()->Unset(ECVF_SetByScalability);
+	}
+
+	return true;
+}
+
+/** A child profile keeps overriding its parent as dynamic config changes add and remove the value in either. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModePrecedenceTest, "System.Engine.DeviceProfiles.CVarApplyMode.ParentChildPrecedenceDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModePrecedenceTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	struct FStep
+	{
+		const TCHAR* Label;
+		const TCHAR* ExpectedShared;
+	};
+	const FStep Steps[] =
+	{
+		{ TEXT("parent gains the child's cvar"), TEXT("20") },
+		{ TEXT("child drops it"), TEXT("10") },
+		{ TEXT("child regains it"), TEXT("20") },
+		{ TEXT("parent drops it"), TEXT("20") },
+		{ TEXT("plugin fragment on parent sets it"), TEXT("20") },
+		{ TEXT("plugin fragment removed"), TEXT("20") },
+	};
+	constexpr int32 NumSteps = UE_ARRAY_COUNT(Steps);
+	const TArray<FString> Keys = { TEXT("r.DPTest.Plain"), TEXT("r.DPTest.Shared") };
+
+	FCVarSnapshot ModeSnapshots[3][NumSteps];
+	for (int32 Mode = 0; Mode <= 2; ++Mode)
+	{
+		FScopedTestPrecedenceConfig ConfigScope;
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyProfileByName(TestNeutralProfileName);
+
+		ApplyProfileByName(TestChildProfileName);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] precondition: child value"), Mode), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("20")));
+
+		for (int32 Step = 0; Step < NumSteps; ++Step)
+		{
+			switch (Step)
+			{
+			case 0:
+				SetProfileCVarsDynamically(TestParentProfileSection, { TEXT("r.DPTest.Plain=7"), TEXT("r.DPTest.Shared=10") });
+				break;
+			case 1:
+				SetProfileCVarsDynamically(TestChildProfileSection, {});
+				break;
+			case 2:
+				SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Shared=20") });
+				break;
+			case 3:
+				SetProfileCVarsDynamically(TestParentProfileSection, { TEXT("r.DPTest.Plain=7") });
+				break;
+			case 4:
+				UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestPluginLayer")),
+					[](FConfigModificationTracker* ChangeTracker)
+					{
+						GConfig->Find(GDeviceProfilesIni)->SetArray(*TestParentProfileSection, TEXT("FragmentIncludes"), { TEXT("DPTest_Frag") });
+						ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestParentProfileSection);
+					});
+				break;
+			case 5:
+				UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestPluginLayer")),
+					[](FConfigModificationTracker* ChangeTracker)
+					{
+						GConfig->RemoveKey(*TestParentProfileSection, TEXT("FragmentIncludes"), GDeviceProfilesIni);
+						ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni)).Add(TestParentProfileSection);
+					});
+				break;
+			}
+
+			ModeSnapshots[Mode][Step] = SnapshotCVars(Keys);
+			TestEqual(*FString::Printf(TEXT("[Mode%d] %s"), Mode, Steps[Step].Label), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(Steps[Step].ExpectedShared));
+		}
+
+		UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+	}
+
+	for (int32 Step = 0; Step < NumSteps; ++Step)
+	{
+		CompareSnapshots(*this, ModeSnapshots[0][Step], ModeSnapshots[1][Step], *FString::Printf(TEXT("Mode1 vs Mode0, %s"), Steps[Step].Label));
+		CompareSnapshots(*this, ModeSnapshots[0][Step], ModeSnapshots[2][Step], *FString::Printf(TEXT("Mode2 vs Mode0, %s"), Steps[Step].Label));
+	}
+
+	return true;
+}
+
+/** A cvar registered after a dynamic config change takes the value of the final chain's last entry that sets it. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeLateRegistrationTest, "System.Engine.DeviceProfiles.CVarApplyMode.LateRegisteredCVarPrecedenceDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeLateRegistrationTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	AddExpectedMessagePlain(TEXT("Setting unregistered CVar"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+	struct FCase
+	{
+		const TCHAR* Label;
+		const TCHAR* InitialParentValue;
+		const TCHAR* UpdatedParentValue;
+		const TCHAR* UpdatedChildValue;
+		const TCHAR* ExpectedValue;
+	};
+	const FCase Cases[] =
+	{
+		{ TEXT("parent gains the child's cvar"), nullptr, TEXT("10"), TEXT("20"), TEXT("20") },
+		{ TEXT("parent changes its value beneath the child"), TEXT("5"), TEXT("10"), TEXT("20"), TEXT("20") },
+		{ TEXT("child drops it as the parent gains it"), nullptr, TEXT("10"), nullptr, TEXT("10") },
+		{ TEXT("child changes it as the parent gains it"), nullptr, TEXT("10"), TEXT("25"), TEXT("25") },
+		{ TEXT("child drops it over the parent's value"), TEXT("5"), TEXT("5"), nullptr, TEXT("5") },
+	};
+
+	constexpr int32 NumCases = UE_ARRAY_COUNT(Cases);
+
+	for (int32 Mode = 1; Mode <= 2; ++Mode)
+	{
+		for (int32 CaseIndex = 0; CaseIndex < NumCases; ++CaseIndex)
+		{
+			const FCase& Case = Cases[CaseIndex];
+			const FString CVarName = FString::Printf(TEXT("r.DPTest.LateRegistered%d_%d"), Mode, CaseIndex);
+			const auto ProfileCVars = [&CVarName](const TCHAR* Value)
+			{
+				return Value ? TArray<FString>{ FString::Printf(TEXT("%s=%s"), *CVarName, Value) } : TArray<FString>();
+			};
+
+			FScopedTestPrecedenceConfig ConfigScope;
+			GConfig->Find(GDeviceProfilesIni)->SetArray(*TestParentProfileSection, TEXT("CVars"), ProfileCVars(Case.InitialParentValue));
+			GConfig->Find(GDeviceProfilesIni)->SetArray(*TestChildProfileSection, TEXT("CVars"), ProfileCVars(TEXT("20")));
+
+			FScopedCVarApplyMode ModeGuard(Mode);
+			ApplyProfileByName(TestNeutralProfileName);
+			ApplyProfileByName(TestChildProfileName);
+
+			const TArray<FString> UpdatedParentCVars = ProfileCVars(Case.UpdatedParentValue);
+			const TArray<FString> UpdatedChildCVars = ProfileCVars(Case.UpdatedChildValue);
+			UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+				[&UpdatedParentCVars, &UpdatedChildCVars](FConfigModificationTracker* ChangeTracker)
+				{
+					GConfig->Find(GDeviceProfilesIni)->SetArray(*TestParentProfileSection, TEXT("CVars"), UpdatedParentCVars);
+					GConfig->Find(GDeviceProfilesIni)->SetArray(*TestChildProfileSection, TEXT("CVars"), UpdatedChildCVars);
+					TSet<FString>& ModifiedSections = ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni));
+					ModifiedSections.Add(TestParentProfileSection);
+					ModifiedSections.Add(TestChildProfileSection);
+				});
+
+			// registering replaces the placeholder the profile values were stored in, taking its value
+			IConsoleVariable* LateCVar = IConsoleManager::Get().RegisterConsoleVariable(*CVarName, TEXT(""), TEXT("Test cvar registered after the profile sets it."), ECVF_Default);
+			TestEqual(*FString::Printf(TEXT("[Mode%d] %s"), Mode, Case.Label), LateCVar->GetString(), FString(Case.ExpectedValue));
+
+			UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+			IConsoleManager::Get().UnregisterConsoleObject(LateCVar, false);
+		}
+	}
+
+	return true;
+}
+
+/** A dp.CVarApplyMode change made while a dynamic config change is applied in place leaves the mode alone, and the update completes. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeDynamicModeChangeTest, "System.Engine.DeviceProfiles.CVarApplyMode.ModeChangeRejectedDuringDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeDynamicModeChangeTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	IConsoleVariable* ApplyModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("dp.CVarApplyMode"));
+	if (ApplyModeCVar == nullptr)
+	{
+		AddError(TEXT("dp.CVarApplyMode console variable not found"));
+		return false;
+	}
+
+	if (IsApplyModeLockedByCommandline())
+	{
+		AddInfo(TEXT("-DPApplyMode= locks dp.CVarApplyMode, so a mode change cannot reach the apply guard"));
+		return true;
+	}
+	// the request is made at ECVF_SetByTemp, so a value set at or above that priority would keep it from taking effect
+	if ((ApplyModeCVar->GetFlags() & ECVF_SetByMask) >= ECVF_SetByTemp)
+	{
+		AddInfo(TEXT("dp.CVarApplyMode is set at or above ECVF_SetByTemp, so the test's request cannot take effect"));
+		return true;
+	}
+
+	AddExpectedMessagePlain(TEXT("cannot change during device profile application"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	FScopedTestPrecedenceConfig ConfigScope;
+	FScopedCVarApplyMode ModeGuard(2);
+	ApplyProfileByName(TestNeutralProfileName);
+	ApplyProfileByName(TestChildProfileName);
+	const FString ModeBeforeUpdate = ApplyModeCVar->GetString();
+	const FString RequestedMode = GetOtherApplyMode(ModeBeforeUpdate);
+
+	// a value set by the update requests a mode change from its callback, at a priority above the ones that set the
+	// mode at boot
+	const FName ModeChangeTag(TEXT("DPTestModeChange"));
+	bool bModeChangeRequested = false;
+	const FDelegateHandle ModeChangeHandle = CVarDPTestPlain.AsVariable()->OnChangedDelegate().AddLambda(
+		[ApplyModeCVar, ModeChangeTag, &RequestedMode, &bModeChangeRequested](IConsoleVariable*)
+		{
+			if (!bModeChangeRequested)
+			{
+				bModeChangeRequested = true;
+				ApplyModeCVar->Set(*RequestedMode, ECVF_SetByTemp, ModeChangeTag);
+			}
+		});
+	ON_SCOPE_EXIT
+	{
+		CVarDPTestPlain.AsVariable()->OnChangedDelegate().Remove(ModeChangeHandle);
+		ApplyModeCVar->Unset(ECVF_SetByTemp, ModeChangeTag);
+	};
+
+	FTransitionLogCounter TransitionLog;
+	GLog->AddOutputDevice(&TransitionLog);
+	ON_SCOPE_EXIT{ GLog->RemoveOutputDevice(&TransitionLog); };
+
+	UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+		[](FConfigModificationTracker* ChangeTracker)
+		{
+			GConfig->Find(GDeviceProfilesIni)->SetArray(*TestParentProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=8"), TEXT("r.DPTest.Shared=10") });
+			GConfig->Find(GDeviceProfilesIni)->SetArray(*TestChildProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Shared=25") });
+			TSet<FString>& ModifiedSections = ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni));
+			ModifiedSections.Add(TestParentProfileSection);
+			ModifiedSections.Add(TestChildProfileSection);
+		});
+	GLog->Flush();
+
+	TestTrue(TEXT("mode change requested during the update"), bModeChangeRequested);
+	TestEqual(TEXT("rejected request: cvar put back to the mode in effect"), ApplyModeCVar->GetString(), ModeBeforeUpdate);
+	TestEqual(TEXT("rejected request: its entry keeps its priority"), (uint32)(ApplyModeCVar->GetFlags() & ECVF_SetByMask), (uint32)ECVF_SetByTemp);
+	TestEqual(TEXT("mode change: no transition"), TransitionLog.Count, 0);
+	TestEqual(TEXT("same update: parent's changed value"), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("8")));
+	TestEqual(TEXT("same update: child's changed value over the parent's gained one"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("25")));
+
+	// the same request after the update is accepted
+	ApplyModeCVar->Set(*RequestedMode, ECVF_SetByTemp, ModeChangeTag);
+	GLog->Flush();
+	TestEqual(TEXT("same request after the update: transition"), TransitionLog.Count, 1);
+	ApplyModeCVar->Unset(ECVF_SetByTemp, ModeChangeTag);
+	GLog->Flush();
+	TestEqual(TEXT("test value removed: transition back"), TransitionLog.Count, 2);
+	TestEqual(TEXT("test value removed: mode value restored"), ApplyModeCVar->GetString(), ModeBeforeUpdate);
+
+	SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Shared=20") });
+	TestEqual(TEXT("next update: child keeps overriding the parent"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("20")));
+
+	UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+	TestEqual(TEXT("restore: parent's value cleaned"), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("-1")));
+	TestEqual(TEXT("restore: child's value cleaned"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+
+	return true;
+}
+
+/** A reapply requested by a cvar callback during an in-place dynamic config change is rejected and the update completes. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeNestedReapplyTest, "System.Engine.DeviceProfiles.CVarApplyMode.ReapplyRejectedDuringDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeNestedReapplyTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	AddExpectedMessagePlain(TEXT("ReapplyDeviceProfile ignored"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	int32 ReapplyCount = 0;
+	const FDelegateHandle ReapplyCountHandle = DPManager.OnReapplyDeviceProfiles().AddLambda([&ReapplyCount]() { ++ReapplyCount; });
+	ON_SCOPE_EXIT{ DPManager.OnReapplyDeviceProfiles().Remove(ReapplyCountHandle); };
+
+	FScopedTestPrecedenceConfig ConfigScope;
+	FScopedCVarApplyMode ModeGuard(2);
+	ApplyProfileByName(TestNeutralProfileName);
+	ApplyProfileByName(TestChildProfileName);
+
+	bool bRequested = false;
+	const FDelegateHandle ReapplyHandle = CVarDPTestPlain.AsVariable()->OnChangedDelegate().AddLambda(
+		[&bRequested](IConsoleVariable*)
+		{
+			if (!bRequested)
+			{
+				bRequested = true;
+				UDeviceProfileManager::Get().ReapplyDeviceProfile();
+			}
+		});
+	ON_SCOPE_EXIT{ CVarDPTestPlain.AsVariable()->OnChangedDelegate().Remove(ReapplyHandle); };
+
+	UE::DynamicConfig::PerformDynamicConfig(FName(TEXT("DPTestDynamicLayer")),
+		[](FConfigModificationTracker* ChangeTracker)
+		{
+			GConfig->Find(GDeviceProfilesIni)->SetArray(*TestParentProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=8"), TEXT("r.DPTest.Shared=10") });
+			GConfig->Find(GDeviceProfilesIni)->SetArray(*TestChildProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Shared=25") });
+			TSet<FString>& ModifiedSections = ChangeTracker->ModifiedSectionsPerBranch.FindOrAdd(FName(*GDeviceProfilesIni));
+			ModifiedSections.Add(TestParentProfileSection);
+			ModifiedSections.Add(TestChildProfileSection);
+		});
+
+	TestTrue(TEXT("reapply requested during the update"), bRequested);
+	TestEqual(TEXT("rejected request: no reapply ran"), ReapplyCount, 0);
+	TestEqual(TEXT("update completed: parent's value"), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("8")));
+	TestEqual(TEXT("update completed: child's value over the parent's"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("25")));
+
+	// the same request after the update is accepted
+	DPManager.ReapplyDeviceProfile();
+	TestEqual(TEXT("reapply after the update: ran"), ReapplyCount, 1);
+	TestEqual(TEXT("reapply after the update: child's value over the parent's"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("25")));
+
+	SetProfileCVarsDynamically(TestChildProfileSection, {});
+	TestEqual(TEXT("next update: child's removed value reveals the parent's"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("10")));
+
+	SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Shared=20") });
+	TestEqual(TEXT("next update: child's gained value over the parent's"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("20")));
+
+	DPManager.RestoreDefaultDeviceProfile();
+	TestEqual(TEXT("restore: parent's value cleaned"), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("-1")));
+	TestEqual(TEXT("restore: child's value cleaned"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+
+	return true;
+}
+
+/** A dp.Override request made by a cvar callback during an update is rejected: the cvar goes back to the accepted value in the entry the request wrote, and the same request later is accepted. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeOverrideRequestRejectedTest, "System.Engine.DeviceProfiles.CVarApplyMode.OverrideRequestRejectedDuringDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeOverrideRequestRejectedTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	IConsoleVariable* OverrideCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("dp.Override"));
+	if (OverrideCVar == nullptr)
+	{
+		AddError(TEXT("dp.Override console variable not found"));
+		return false;
+	}
+
+	// the request is made at ECVF_SetByHotfix, so a value set at or above that priority would keep it from taking effect
+	if ((OverrideCVar->GetFlags() & ECVF_SetByMask) >= ECVF_SetByHotfix)
+	{
+		AddInfo(TEXT("dp.Override is set at or above ECVF_SetByHotfix, so the test's request cannot take effect"));
+		return true;
+	}
+
+	AddExpectedMessagePlain(TEXT("dp.Override change to"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	FScopedTestPrecedenceConfig ConfigScope;
+	FScopedCVarApplyMode ModeGuard(2);
+	ApplyProfileByName(TestNeutralProfileName);
+	ApplyProfileByName(TestChildProfileName);
+	const FString AcceptedValue = OverrideCVar->GetString();
+
+	// the request is tagged at an array priority, so its entry can be checked and removed on its own
+	const FName RequestTag(TEXT("DPTestOverrideRequest"));
+	bool bRequested = false;
+	const FDelegateHandle RequestHandle = CVarDPTestPlain.AsVariable()->OnChangedDelegate().AddLambda(
+		[OverrideCVar, RequestTag, &bRequested](IConsoleVariable*)
+		{
+			if (!bRequested)
+			{
+				bRequested = true;
+				OverrideCVar->Set(*TestNeutralProfileName, ECVF_SetByHotfix, RequestTag);
+			}
+		});
+	ON_SCOPE_EXIT
+	{
+		CVarDPTestPlain.AsVariable()->OnChangedDelegate().Remove(RequestHandle);
+		OverrideCVar->Unset(ECVF_SetByHotfix, RequestTag);
+	};
+
+	SetProfileCVarsDynamically(TestParentProfileSection, { TEXT("r.DPTest.Plain=8") });
+
+	TestTrue(TEXT("override requested during the update"), bRequested);
+	TestEqual(TEXT("rejected request: active profile unchanged"), DPManager.GetActiveDeviceProfileName(), TestChildProfileName);
+	TestEqual(TEXT("rejected request: cvar put back to the accepted value"), OverrideCVar->GetString(), AcceptedValue);
+	TestEqual(TEXT("rejected request: its entry keeps its priority"), (uint32)(OverrideCVar->GetFlags() & ECVF_SetByMask), (uint32)ECVF_SetByHotfix);
+	TestEqual(TEXT("update completed: parent's value"), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("8")));
+	// with no override before the test, the check above also covers the empty string staying empty
+	if (!AcceptedValue.IsEmpty())
+	{
+		AddInfo(FString::Printf(TEXT("dp.Override was '%s' before the test, so the empty-string case was not exercised"), *AcceptedValue));
+	}
+
+	// the entry still carries the request's tag
+	OverrideCVar->Unset(ECVF_SetByHotfix, RequestTag);
+	TestEqual(TEXT("request entry removed by its tag: accepted value still in effect"), OverrideCVar->GetString(), AcceptedValue);
+
+	// the same request after the update is accepted
+	OverrideCVar->Set(*TestNeutralProfileName, ECVF_SetByHotfix, RequestTag);
+	TestEqual(TEXT("same request after the update: override applied"), DPManager.GetActiveDeviceProfileName(), TestNeutralProfileName);
+	OverrideCVar->Unset(ECVF_SetByHotfix, RequestTag);
+	TestEqual(TEXT("request removed: accepted value back"), OverrideCVar->GetString(), AcceptedValue);
+
+	DPManager.RestoreDefaultDeviceProfile();
+	TestEqual(TEXT("restore: parent's value cleaned"), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("-1")));
+
+	return true;
+}
+
+/** A reapply requested from a revealed group's callback is rejected; every revealed group still gets its level once. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeRevealedNestedReapplyTest, "System.Engine.DeviceProfiles.CVarApplyMode.ReapplyRejectedDuringRevealedScalabilityCallbacks",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeRevealedNestedReapplyTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	struct FGroup
+	{
+		const TCHAR* Name;
+		const TCHAR* RevealedSection;
+		IConsoleVariable* Marker;
+	};
+	const FGroup Groups[] =
+	{
+		{ TEXT("sg.TextureQuality"), TestScalabilitySection, CVarDPTestScalabilityOnly.AsVariable() },
+		{ TEXT("sg.ShadowQuality"), TEXT("ShadowQuality@2"), CVarDPTestRevealedShadow.AsVariable() },
+		{ TEXT("sg.FoliageQuality"), TEXT("FoliageQuality@2"), CVarDPTestRevealedFoliage.AsVariable() },
+	};
+	constexpr int32 NumGroups = UE_ARRAY_COUNT(Groups);
+
+	IConsoleVariable* GroupCVars[NumGroups];
+	for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+	{
+		GroupCVars[GroupIndex] = IConsoleManager::Get().FindConsoleVariable(Groups[GroupIndex].Name);
+		if (GroupCVars[GroupIndex] == nullptr)
+		{
+			AddError(FString::Printf(TEXT("%s console variable not found"), Groups[GroupIndex].Name));
+			return false;
+		}
+	}
+
+	// one rejection per mode
+	AddExpectedMessagePlain(TEXT("ReapplyDeviceProfile ignored"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+
+	// levels beneath the chain that list each group's marker, so applying a revealed level is visible
+	const FName BelowTag(TEXT("DPTestBelow"));
+
+	for (int32 Mode = 1; Mode <= 2; ++Mode)
+	{
+		FScopedTestScalabilityChainConfig ConfigScope;
+		GConfig->Find(GDeviceProfilesIni)->SetArray(*TestChildProfileSection, TEXT("CVars"),
+			{ TEXT("r.DPTest.Plain=7"), TEXT("sg.TextureQuality=0"), TEXT("sg.ShadowQuality=0"), TEXT("sg.FoliageQuality=0") });
+		GConfig->SetString(Groups[1].RevealedSection, TEXT("r.DPTest.RevealedShadow"), TEXT("2"), GScalabilityIni);
+		GConfig->SetString(Groups[2].RevealedSection, TEXT("r.DPTest.RevealedFoliage"), TEXT("2"), GScalabilityIni);
+		ON_SCOPE_EXIT
+		{
+			GConfig->RemoveKey(Groups[1].RevealedSection, TEXT("r.DPTest.RevealedShadow"), GScalabilityIni);
+			GConfig->RemoveKey(Groups[2].RevealedSection, TEXT("r.DPTest.RevealedFoliage"), GScalabilityIni);
+			for (const FGroup& Group : Groups)
+			{
+				Group.Marker->Unset(ECVF_SetByScalability);
+			}
+		};
+
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyNeutralProfileAndResetScalabilityOnly();
+
+		for (IConsoleVariable* GroupCVar : GroupCVars)
+		{
+			GroupCVar->Set(TEXT("2"), ECVF_SetByScalability, BelowTag);
+		}
+		ApplyProfileByName(TestChildProfileName);
+		for (const FGroup& Group : Groups)
+		{
+			Group.Marker->Unset(ECVF_SetByScalability);
+		}
+
+		// the first revealed group's callback requests a reapply
+		int32 CallbackCounts[NumGroups] = {};
+		bool bRequested = false;
+		FDelegateHandle Handles[NumGroups];
+		for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+		{
+			Handles[GroupIndex] = GroupCVars[GroupIndex]->OnChangedDelegate().AddLambda(
+				[GroupIndex, &CallbackCounts, &bRequested](IConsoleVariable*)
+				{
+					++CallbackCounts[GroupIndex];
+					if (!bRequested)
+					{
+						bRequested = true;
+						UDeviceProfileManager::Get().ReapplyDeviceProfile();
+					}
+				});
+		}
+		ON_SCOPE_EXIT
+		{
+			for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+			{
+				GroupCVars[GroupIndex]->OnChangedDelegate().Remove(Handles[GroupIndex]);
+			}
+		};
+
+		ApplyProfileByName(TestNeutralProfileName);
+		bRequested = true;
+
+		for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+		{
+			const FGroup& Group = Groups[GroupIndex];
+			TestEqual(*FString::Printf(TEXT("[Mode%d] %s: revealed level"), Mode, Group.Name), GroupCVars[GroupIndex]->GetString(), FString(TEXT("2")));
+			TestEqual(*FString::Printf(TEXT("[Mode%d] %s: applied once"), Mode, Group.Name), CallbackCounts[GroupIndex], 1);
+			TestEqual(*FString::Printf(TEXT("[Mode%d] %s: revealed level's marker"), Mode, Group.Name), Group.Marker->GetString(), FString(TEXT("2")));
+		}
+
+		// unset runs no scalability callbacks, so apply the levels the groups fall back to
+		UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+		for (IConsoleVariable* GroupCVar : GroupCVars)
+		{
+			GroupCVar->Unset(ECVF_SetByScalability, BelowTag);
+			GroupCVar->OnChangedDelegate().Broadcast(GroupCVar);
+		}
+	}
+
+	return true;
+}
+
+/** A cvar registered after the chain set it keeps the chain's precedence through later dynamic config changes. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeRegisteredAfterApplyTest, "System.Engine.DeviceProfiles.CVarApplyMode.RegisteredAfterApplyPrecedenceDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeRegisteredAfterApplyTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	AddExpectedMessagePlain(TEXT("Setting unregistered CVar"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+	for (int32 Mode = 1; Mode <= 2; ++Mode)
+	{
+		const FString CVarName = FString::Printf(TEXT("r.DPTest.RegisteredAfterApply%d"), Mode);
+
+		FScopedTestPrecedenceConfig ConfigScope;
+		GConfig->Find(GDeviceProfilesIni)->SetArray(*TestChildProfileSection, TEXT("CVars"), { FString::Printf(TEXT("%s=20"), *CVarName) });
+
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyProfileByName(TestNeutralProfileName);
+		ApplyProfileByName(TestChildProfileName);
+
+		// registering replaces the placeholder the chain's values were stored in, with no tagged history
+		IConsoleVariable* LateCVar = IConsoleManager::Get().RegisterConsoleVariable(*CVarName, TEXT(""), TEXT("Test cvar registered after the profile sets it."), ECVF_Default);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] registered: child's value"), Mode), LateCVar->GetString(), FString(TEXT("20")));
+
+		SetProfileCVarsDynamically(TestParentProfileSection, { TEXT("r.DPTest.Plain=7"), FString::Printf(TEXT("%s=10"), *CVarName) });
+		TestEqual(*FString::Printf(TEXT("[Mode%d] parent gains it: child's value"), Mode), LateCVar->GetString(), FString(TEXT("20")));
+
+		SetProfileCVarsDynamically(TestChildProfileSection, {});
+		TestEqual(*FString::Printf(TEXT("[Mode%d] child drops it: parent's value"), Mode), LateCVar->GetString(), FString(TEXT("10")));
+
+		UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+		IConsoleManager::Get().UnregisterConsoleObject(LateCVar, false);
+	}
+
+	return true;
+}
+
+/** A scalability group the chain drops but an override sets is applied once, at the override's level. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeOverrideSuppliesGroupTest, "System.Engine.DeviceProfiles.CVarApplyMode.OverrideSuppliesDroppedScalabilityGroup",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeOverrideSuppliesGroupTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	IConsoleVariable* GroupCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.TextureQuality"));
+	if (GroupCVar == nullptr)
+	{
+		AddError(TEXT("sg.TextureQuality console variable not found"));
+		return false;
+	}
+
+	// a level beneath the chain that lists r.DPTest.ScalabilityOnly, so applying it is visible
+	const FName BelowTag(TEXT("DPTestBelow"));
+
+	uint32 GroupApplyCount = 0;
+	const FDelegateHandle CountHandle = GroupCVar->OnChangedDelegate().AddLambda([&GroupApplyCount](IConsoleVariable*) { ++GroupApplyCount; });
+	ON_SCOPE_EXIT { GroupCVar->OnChangedDelegate().Remove(CountHandle); };
+
+	for (int32 Mode = 1; Mode <= 2; ++Mode)
+	{
+		FScopedTestScalabilityChainConfig ConfigScope;
+
+		// the override's level gets its own marker
+		GConfig->SetString(TestOverriddenScalabilitySection, TEXT("r.DPTest.ScalabilityFinal"), TEXT("0"), GScalabilityIni);
+		ON_SCOPE_EXIT
+		{
+			GConfig->RemoveKey(TestOverriddenScalabilitySection, TEXT("r.DPTest.ScalabilityFinal"), GScalabilityIni);
+			CVarDPTestScalabilityFinal.AsVariable()->Unset(ECVF_SetByScalability);
+		};
+
+		FScopedCVarApplyMode ModeGuard(Mode);
+		ApplyNeutralProfileAndResetScalabilityOnly();
+
+		GroupCVar->Set(TEXT("2"), ECVF_SetByScalability, BelowTag);
+		ApplyProfileByName(TestChildProfileName);
+		CVarDPTestScalabilityOnly.AsVariable()->Unset(ECVF_SetByScalability);
+		CVarDPTestScalabilityFinal.AsVariable()->Unset(ECVF_SetByScalability);
+
+		// the override applies with every profile apply, so it is on the command line only for the switch
+		{
+			const FString OriginalCommandLine = FCommandLine::Get();
+			FCommandLine::Set(*(OriginalCommandLine + TEXT(" -DPCVars=sg.TextureQuality=0")));
+			ON_SCOPE_EXIT{ FCommandLine::Set(*OriginalCommandLine); };
+			GroupApplyCount = 0;
+			ApplyProfileByName(TestNeutralProfileName);
+		}
+
+		TestEqual(*FString::Printf(TEXT("[Mode%d] override's level in effect"), Mode), GetCVarStringValue(TEXT("sg.TextureQuality")), FString(TEXT("0")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] applied once"), Mode), GroupApplyCount, 1u);
+		TestEqual(*FString::Printf(TEXT("[Mode%d] override's level applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.ScalabilityFinal")), FString(TEXT("0")));
+		TestEqual(*FString::Printf(TEXT("[Mode%d] revealed level not applied"), Mode), GetCVarStringValue(TEXT("r.DPTest.ScalabilityOnly")), FString(TEXT("-1")));
+
+		// unset runs no scalability callbacks, so apply the level the group falls back to
+		GroupCVar->Unset(ECVF_SetByDeviceProfile);
+		GroupCVar->Unset(ECVF_SetByScalability, BelowTag);
+		GroupCVar->OnChangedDelegate().Broadcast(GroupCVar);
+		UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+		CVarDPTestScalabilityOnly.AsVariable()->Unset(ECVF_SetByScalability);
+	}
+
+	return true;
+}
+
+/** A dynamic config change notified by a callback during an in-place update is applied once that update finishes, and neither change is lost. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeNestedDynamicConfigTest, "System.Engine.DeviceProfiles.CVarApplyMode.DynamicConfigDuringDynamicConfig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeNestedDynamicConfigTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	FScopedTestPrecedenceConfig ConfigScope;
+	FScopedCVarApplyMode ModeGuard(2);
+	ApplyProfileByName(TestNeutralProfileName);
+	ApplyProfileByName(TestChildProfileName);
+
+	int32 NestedChangeCount = 0;
+	FString SharedDuringCallback;
+	const FDelegateHandle NestedHandle = CVarDPTestPlain.AsVariable()->OnChangedDelegate().AddLambda(
+		[&NestedChangeCount, &SharedDuringCallback](IConsoleVariable*)
+		{
+			if (NestedChangeCount == 0)
+			{
+				++NestedChangeCount;
+				SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Shared=30") });
+				SharedDuringCallback = GetCVarStringValue(TEXT("r.DPTest.Shared"));
+			}
+		});
+	ON_SCOPE_EXIT{ CVarDPTestPlain.AsVariable()->OnChangedDelegate().Remove(NestedHandle); };
+
+	// the outer update gains a value and changes one; its change notifies the nested change
+	SetProfileCVarsDynamically(TestParentProfileSection, { TEXT("r.DPTest.Plain=8"), TEXT("r.DPTest.Frag=5") });
+
+	TestEqual(TEXT("nested change notified once"), NestedChangeCount, 1);
+	TestEqual(TEXT("nested change: deferred while the outer update ran"), SharedDuringCallback, FString(TEXT("20")));
+	TestEqual(TEXT("outer update: changed value"), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("8")));
+	TestEqual(TEXT("outer update: gained value"), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("5")));
+	TestEqual(TEXT("nested change: applied once the outer update finished"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("30")));
+
+	// removing the outer update's gained value proves it was recorded
+	SetProfileCVarsDynamically(TestParentProfileSection, { TEXT("r.DPTest.Plain=8") });
+	TestEqual(TEXT("later update: outer's gained value removed"), GetCVarStringValue(TEXT("r.DPTest.Frag")), FString(TEXT("-1")));
+
+	UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+	TestEqual(TEXT("restore: parent's value cleaned"), GetCVarStringValue(TEXT("r.DPTest.Plain")), FString(TEXT("-1")));
+	TestEqual(TEXT("restore: child's value cleaned"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+
+	return true;
+}
+
+/** A reapply requested by a scalability callback of an in-place update is rejected; the changed and revealed groups still get their final levels once. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeRebuildDuringGroupCallbacksTest, "System.Engine.DeviceProfiles.CVarApplyMode.ReapplyRejectedDuringDeferredScalabilityCallbacks",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeRebuildDuringGroupCallbacksTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	IConsoleVariable* TextureCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.TextureQuality"));
+	IConsoleVariable* ShadowCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.ShadowQuality"));
+	if (TextureCVar == nullptr || ShadowCVar == nullptr)
+	{
+		AddError(TEXT("scalability group console variables not found"));
+		return false;
+	}
+
+	AddExpectedMessagePlain(TEXT("ReapplyDeviceProfile ignored"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	// levels beneath the chain that list each group's marker, so applying a revealed level is visible
+	const FName BelowTag(TEXT("DPTestBelow"));
+	const TCHAR* TextureUpdatedSection = TEXT("TextureQuality@1");
+	const TCHAR* ShadowRevealedSection = TEXT("ShadowQuality@2");
+
+	FScopedTestScalabilityChainConfig ConfigScope;
+	GConfig->Find(GDeviceProfilesIni)->SetArray(*TestChildProfileSection, TEXT("CVars"), { TEXT("r.DPTest.Plain=7"), TEXT("sg.TextureQuality=0"), TEXT("sg.ShadowQuality=0") });
+	GConfig->SetString(ShadowRevealedSection, TEXT("r.DPTest.RevealedShadow"), TEXT("2"), GScalabilityIni);
+	GConfig->SetString(TextureUpdatedSection, TEXT("r.DPTest.ScalabilityFinal"), TEXT("1"), GScalabilityIni);
+	ON_SCOPE_EXIT
+	{
+		GConfig->RemoveKey(ShadowRevealedSection, TEXT("r.DPTest.RevealedShadow"), GScalabilityIni);
+		GConfig->RemoveKey(TextureUpdatedSection, TEXT("r.DPTest.ScalabilityFinal"), GScalabilityIni);
+		CVarDPTestRevealedShadow.AsVariable()->Unset(ECVF_SetByScalability);
+		CVarDPTestScalabilityFinal.AsVariable()->Unset(ECVF_SetByScalability);
+	};
+
+	FScopedCVarApplyMode ModeGuard(2);
+	ApplyNeutralProfileAndResetScalabilityOnly();
+	TextureCVar->Set(TEXT("2"), ECVF_SetByScalability, BelowTag);
+	ShadowCVar->Set(TEXT("2"), ECVF_SetByScalability, BelowTag);
+	ApplyProfileByName(TestChildProfileName);
+	CVarDPTestRevealedShadow.AsVariable()->Unset(ECVF_SetByScalability);
+	CVarDPTestScalabilityFinal.AsVariable()->Unset(ECVF_SetByScalability);
+
+	// the first deferred group callback requests a reapply
+	int32 TextureCount = 0;
+	int32 ShadowCount = 0;
+	bool bRequested = false;
+	const auto RequestReapplyOnce = [&bRequested]()
+	{
+		if (!bRequested)
+		{
+			bRequested = true;
+			UDeviceProfileManager::Get().ReapplyDeviceProfile();
+		}
+	};
+	const FDelegateHandle TextureHandle = TextureCVar->OnChangedDelegate().AddLambda([&TextureCount, &RequestReapplyOnce](IConsoleVariable*)
+		{
+			++TextureCount;
+			RequestReapplyOnce();
+		});
+	const FDelegateHandle ShadowHandle = ShadowCVar->OnChangedDelegate().AddLambda([&ShadowCount, &RequestReapplyOnce](IConsoleVariable*)
+		{
+			++ShadowCount;
+			RequestReapplyOnce();
+		});
+	ON_SCOPE_EXIT
+	{
+		TextureCVar->OnChangedDelegate().Remove(TextureHandle);
+		ShadowCVar->OnChangedDelegate().Remove(ShadowHandle);
+	};
+
+	// the update changes one group and drops the other from the only entry that sets it
+	SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Plain=7"), TEXT("sg.TextureQuality=1") });
+	bRequested = true;
+
+	TestEqual(TEXT("changed group: level"), TextureCVar->GetString(), FString(TEXT("1")));
+	TestEqual(TEXT("changed group: level's marker"), GetCVarStringValue(TEXT("r.DPTest.ScalabilityFinal")), FString(TEXT("1")));
+	TestEqual(TEXT("changed group: applied once"), TextureCount, 1);
+	TestEqual(TEXT("dropped group: revealed level"), ShadowCVar->GetString(), FString(TEXT("2")));
+	TestEqual(TEXT("dropped group: applied once"), ShadowCount, 1);
+	TestEqual(TEXT("dropped group: revealed level's marker"), GetCVarStringValue(TEXT("r.DPTest.RevealedShadow")), FString(TEXT("2")));
+
+	// unset runs no scalability callbacks, so apply the levels the groups fall back to
+	UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+	for (IConsoleVariable* GroupCVar : { TextureCVar, ShadowCVar })
+	{
+		GroupCVar->Unset(ECVF_SetByScalability, BelowTag);
+		GroupCVar->OnChangedDelegate().Broadcast(GroupCVar);
+	}
+	CVarDPTestScalabilityOnly.AsVariable()->Unset(ECVF_SetByScalability);
+
+	return true;
+}
+
+/** A dynamic config change notified while deferred changes are reconciled waits for a later pass; each pass applies one change and none is lost. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfileCVarApplyModeTickedReconcileTest, "System.Engine.DeviceProfiles.CVarApplyMode.DeferredDynamicConfigReconciledOnePassAtATime",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfileCVarApplyModeTickedReconcileTest::RunTest(const FString& Parameters)
+{
+	if (!GEngine)
+	{
+		return false;
+	}
+
+	FScopedTestPrecedenceConfig ConfigScope;
+	FScopedCVarApplyMode ModeGuard(2);
+	ApplyProfileByName(TestNeutralProfileName);
+	ApplyProfileByName(TestChildProfileName);
+
+	// every change to the shared value notifies the next one, up to a limit, so each reconcile notifies another change
+	const TCHAR* ChainedValues[] = { TEXT("30"), TEXT("35"), TEXT("40") };
+	constexpr int32 NumChainedValues = UE_ARRAY_COUNT(ChainedValues);
+	int32 NotifiedCount = 0;
+	const FDelegateHandle ChainHandle = CVarDPTestShared.AsVariable()->OnChangedDelegate().AddLambda(
+		[&NotifiedCount, &ChainedValues](IConsoleVariable*)
+		{
+			if (NotifiedCount < NumChainedValues)
+			{
+				SetProfileCVarsDynamically(TestChildProfileSection, { FString::Printf(TEXT("r.DPTest.Shared=%s"), ChainedValues[NotifiedCount]) });
+				++NotifiedCount;
+			}
+		});
+	ON_SCOPE_EXIT{ CVarDPTestShared.AsVariable()->OnChangedDelegate().Remove(ChainHandle); };
+
+	// the outer update changes the shared value, which notifies the first chained change; the pass at the end of the
+	// update applies it, which notifies the second, which waits for the next pass (the core ticker's, run here directly:
+	// ticking the whole core ticker in a test also runs the game's own deferred profile switch)
+	SetProfileCVarsDynamically(TestChildProfileSection, { TEXT("r.DPTest.Shared=25") });
+	TestEqual(TEXT("after the update: first chained change applied"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("30")));
+	TestEqual(TEXT("after the update: second chained change notified, not applied"), NotifiedCount, 2);
+
+	UDeviceProfileManager::ReconcilePendingDynamicConfigChangesForTesting();
+	TestEqual(TEXT("first pass: second chained change applied"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("35")));
+	TestEqual(TEXT("first pass: third chained change notified, not applied"), NotifiedCount, 3);
+
+	UDeviceProfileManager::ReconcilePendingDynamicConfigChangesForTesting();
+	TestEqual(TEXT("second pass: third chained change applied"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("40")));
+
+	UDeviceProfileManager::ReconcilePendingDynamicConfigChangesForTesting();
+	TestEqual(TEXT("third pass: nothing pending"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("40")));
+
+	UDeviceProfileManager::Get().RestoreDefaultDeviceProfile();
+	TestEqual(TEXT("restore: child's value cleaned"), GetCVarStringValue(TEXT("r.DPTest.Shared")), FString(TEXT("-1")));
+
+	return true;
+}
+
 #if ALLOW_OTHER_PLATFORM_CONFIG
 
 namespace
@@ -783,6 +2058,96 @@ bool FDeviceProfilePreviewDynamicConfigRefreshTest::RunTest(const FString& Param
 		IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(PreviewTestGFPTag);
 	});
 	TestEqual(TEXT("preview dropped the GFP value after deactivation"), CVar->GetInt(), -1);
+
+	return true;
+}
+
+/**
+ * A profile operation requested from a cvar callback while a preview is applied is rejected and the preview completes;
+ * one requested from the preview-changed delegate, which runs after it, is accepted.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeviceProfilePreviewReentryTest, "System.Engine.DeviceProfiles.Preview.OperationsDuringPreview",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeviceProfilePreviewReentryTest::RunTest(const FString& Parameters)
+{
+	const FName PlatformName(FPlatformProperties::IniPlatformName());
+	UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
+	IConsoleVariable* CVar = CVarDPTestPreviewGFP.AsVariable();
+
+	UDeviceProfile* PreviewProfile = DPManager.FindProfile(PlatformName.ToString(), false);
+	if (PreviewProfile == nullptr)
+	{
+		AddError(FString::Printf(TEXT("No device profile named %s to preview"), *PlatformName.ToString()));
+		return false;
+	}
+
+	FConfigCacheIni* PlatformConfig = FConfigCacheIni::ForPlatform(PlatformName);
+	FConfigBranch* EngineBranch = PlatformConfig ? PlatformConfig->FindBranch(FName(TEXT("Engine")), FString()) : nullptr;
+	if (EngineBranch == nullptr)
+	{
+		AddError(TEXT("Could not find the Engine branch of the host platform's other-platform config"));
+		return false;
+	}
+
+	AddExpectedMessagePlain(TEXT("ReapplyDeviceProfile ignored"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	FScopedTestPrecedenceConfig ConfigScope;
+	ApplyProfileByName(TestNeutralProfileName);
+	ApplyProfileByName(TestChildProfileName);
+
+	// the preview sets the test cvar through a plugin layer, so its callback runs during the preview
+	UE::DynamicConfig::PerformDynamicConfig(PreviewTestGFPTag, [EngineBranch](FConfigModificationTracker* ChangeTracker)
+	{
+		EngineBranch->AddDynamicLayerStringToHierarchy(PreviewTestGFPLayer, TEXT("[PluginCVars_HighPriority]\nr.DPTest.PreviewGFP=7\n"), PreviewTestGFPTag, DynamicLayerPriority::GameFeature, ChangeTracker);
+	});
+	ON_SCOPE_EXIT
+	{
+		UE::DynamicConfig::PerformDynamicConfig(PreviewTestGFPTag, [](FConfigModificationTracker* ChangeTracker)
+		{
+			FConfigCacheIni::RemoveTagFromAllBranches(PreviewTestGFPTag, ChangeTracker);
+			IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(PreviewTestGFPTag);
+		});
+		DPManager.RestorePreviewDeviceProfile(PreviewTestModeTag);
+		DPManager.RestoreDefaultDeviceProfile();
+	};
+
+	int32 ReapplyCount = 0;
+	const FDelegateHandle ReapplyCountHandle = DPManager.OnReapplyDeviceProfiles().AddLambda([&ReapplyCount]() { ++ReapplyCount; });
+	ON_SCOPE_EXIT{ DPManager.OnReapplyDeviceProfiles().Remove(ReapplyCountHandle); };
+
+	bool bRequestedFromCallback = false;
+	const FDelegateHandle CallbackHandle = CVar->OnChangedDelegate().AddLambda([&bRequestedFromCallback](IConsoleVariable*)
+		{
+			if (!bRequestedFromCallback)
+			{
+				bRequestedFromCallback = true;
+				UDeviceProfileManager::Get().ReapplyDeviceProfile();
+			}
+		});
+	ON_SCOPE_EXIT{ CVar->OnChangedDelegate().Remove(CallbackHandle); };
+
+	// the preview-changed delegate runs after the preview; the listener registered here switches the override once
+	bool bRequestedFromDelegate = false;
+	const FDelegateHandle PreviewChangedHandle = DPManager.OnPreviewDeviceProfileChanged().AddLambda([&bRequestedFromDelegate]()
+		{
+			if (!bRequestedFromDelegate)
+			{
+				bRequestedFromDelegate = true;
+				UDeviceProfileManager& Manager = UDeviceProfileManager::Get();
+				Manager.SetOverrideDeviceProfile(Manager.FindProfile(TestNeutralProfileName, false));
+			}
+		});
+	ON_SCOPE_EXIT{ DPManager.OnPreviewDeviceProfileChanged().Remove(PreviewChangedHandle); };
+
+	DPManager.SetPreviewDeviceProfile(PreviewProfile, PreviewTestModeTag);
+
+	TestTrue(TEXT("preview applied the test cvar"), bRequestedFromCallback);
+	TestEqual(TEXT("request from a preview callback: rejected"), ReapplyCount, 0);
+	TestEqual(TEXT("preview completed: cvar at the plugin layer's value"), CVar->GetInt(), 7);
+	TestTrue(TEXT("preview completed: previewed profile recorded"), DPManager.GetPreviewDeviceProfile() == PreviewProfile);
+	TestTrue(TEXT("preview-changed delegate ran"), bRequestedFromDelegate);
+	TestEqual(TEXT("request from the preview-changed delegate: accepted"), DPManager.GetActiveDeviceProfileName(), TestNeutralProfileName);
 
 	return true;
 }
