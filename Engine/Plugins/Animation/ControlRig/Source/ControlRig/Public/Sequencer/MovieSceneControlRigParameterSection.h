@@ -291,6 +291,10 @@ public:
 
 #if WITH_EDITOR
 	UE_API void OnControlRigEditorSettingChanged(UObject* InSettingsChanged, struct FPropertyChangedEvent& InPropertyChangedEvent);
+
+	UE_API virtual TArray<FMovieSceneChannelToCreate> GetChannelsToCreateForPaste(const FMovieSceneClipboard& Clipboard) const override;
+	UE_API virtual TArray<FName> CreateChannelsForPaste(TConstArrayView<FName> ChannelNames) override;
+	UE_API virtual void RemoveChannelsForPaste(TConstArrayView<FName> ChannelNames) override;
 #endif
 
 private:

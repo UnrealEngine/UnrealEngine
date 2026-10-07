@@ -46,6 +46,7 @@
 #include "Settings/ControlRigSettings.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "HAL/IConsoleManager.h"
+#include "MovieSceneClipboard.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneControlRigParameterSection)
@@ -433,6 +434,23 @@ struct FParameterVectorChannelEditorData
 
 namespace
 {
+/** Trailing part of a space channel's name, after the control name and a dot. */
+constexpr const TCHAR* SpaceChannelNameSuffix = TEXT("Space");
+
+/** Returns the display text of a space channel. */
+const FText& GetSpaceChannelDisplayText()
+{
+	static const FText DisplayText = FText::FromString(SpaceChannelNameSuffix);
+	return DisplayText;
+}
+
+/** Returns the long intent name format of a control's channel. */
+const FText& GetLongIntentNameFormat()
+{
+	static const FText LongIntentNameFormat = NSLOCTEXT("MovieSceneControlParameterRigSection", "LongIntentFormatString", "{GroupName}.{IntentName}");
+	return LongIntentNameFormat;
+}
+
 FIntVector4 ReverseSwizzleFunc(const FIntVector4& InSwizzle)
 {
 	FIntVector4 ReverseSwizzle;
@@ -461,7 +479,7 @@ struct FParameterTransformChannelEditorData
 	{
 		ControlRig = InControlRig;
 		ParameterName = InName;
-		static FText LongIntentFormatStr = NSLOCTEXT("MovieSceneControlParameterRigSection", "LongIntentFormatString", "{GroupName}.{IntentName}");
+		const FText& LongIntentFormatStr = GetLongIntentNameFormat();
 
 		static const TSet<FName> PropertyMetaDataKeys = { "UIMin", "UIMax", "SliderExponent", "LinearDeltaSensitivity", "Delta", "ClampMin", "ClampMax", "ForceUnits", "WheelStep" };
 
@@ -1970,6 +1988,192 @@ void UMovieSceneControlRigParameterSection::AddSpaceChannel(FName InControlName,
 	}
 }
 
+#if WITH_EDITOR
+namespace
+{
+/** Returns the name of the control whose space channel is named InChannelName, or None when InChannelName has no space suffix. */
+FName GetControlNameOfSpaceChannel(FName InChannelName)
+{
+	FString ControlNameString;
+	FString SuffixString;
+	const bool bIsSpaceChannelName = 
+		InChannelName.ToString().Split(TEXT("."), &ControlNameString, &SuffixString, ESearchCase::CaseSensitive, ESearchDir::FromEnd) &&
+		SuffixString.Equals(SpaceChannelNameSuffix, ESearchCase::CaseSensitive);
+
+	return bIsSpaceChannelName ? FName(*ControlNameString) : NAME_None;
+}
+
+/** Returns true if InSection is the first section of its track. */
+bool IsFirstSectionOfTrack(const UMovieSceneControlRigParameterSection& InSection)
+{
+	const UMovieSceneControlRigParameterTrack* Track = InSection.GetTypedOuter<UMovieSceneControlRigParameterTrack>();
+
+	return 
+		Track && 
+		!Track->GetAllSections().IsEmpty() && 
+		Track->GetAllSections()[0] == &InSection;
+}
+
+/**
+ * Returns true if a paste creates a space channel for InControlName on InSection and the outliner then shows it.
+ * Builds the channel proxy of InSection when it was reset, so the control map it reads is current.
+ */
+bool CanCreateSpaceChannelForPaste(const UMovieSceneControlRigParameterSection& InSection, FName InControlName)
+{
+	if (InControlName.IsNone())
+	{
+		return false;
+	}
+
+	InSection.GetChannelProxy();
+
+	// When the control has a vector or a transform curve, the channel proxy builds metadata for its space channel, so the
+	// outliner shows it
+	const bool bHasVectorCurve = 
+		InSection.GetVectorParameterNamesAndCurves().ContainsByPredicate([InControlName](const FVectorParameterNameAndCurves& Curves)
+	{
+		return Curves.ParameterName == InControlName;
+	});
+
+	const bool bHasTransformCurve = 
+		InSection.GetTransformParameterNamesAndCurves().ContainsByPredicate([InControlName](const FTransformParameterNameAndCurves& Curves)
+	{
+		return Curves.ParameterName == InControlName;
+	});
+
+	// When the section is read only, the paste writes no key into it, so it creates no channel on it either. When
+	// GetControlNameMask is true for the control, its channels are shown, so a created space channel is shown too
+	return !InSection.IsReadOnly() &&
+		InSection.CanCreateSpaceChannel(InControlName) &&
+		!InSection.HasSpaceChannel(InControlName) &&
+		(bHasVectorCurve || bHasTransformCurve) &&
+		InSection.GetControlNameMask(InControlName);
+}
+}
+
+TArray<FMovieSceneChannelToCreate> UMovieSceneControlRigParameterSection::GetChannelsToCreateForPaste(const FMovieSceneClipboard& Clipboard) const
+{
+	TArray<FMovieSceneChannelToCreate> ChannelsToCreate;
+	if (!IsFirstSectionOfTrack(*this))
+	{
+		return ChannelsToCreate;
+	}
+
+	for (const TArray<FMovieSceneClipboardKeyTrack>& KeyTrackGroup : Clipboard.GetKeyTrackGroups())
+	{
+		for (const FMovieSceneClipboardKeyTrack& KeyTrack : KeyTrackGroup)
+		{
+			const FName ControlName = GetControlNameOfSpaceChannel(KeyTrack.GetName());
+			if (!CanCreateSpaceChannelForPaste(*this, ControlName))
+			{
+				continue;
+			}
+
+			// Read the group from the metadata of the control's first float channel, so the space channel is listed under the
+			// control's category node
+			const TArrayView<const FMovieSceneChannelMetaData> FloatChannelMetaData = GetChannelProxy().GetMetaData<FMovieSceneFloatChannel>();
+			const FChannelMapInfo* ChannelInfo = ControlChannelMap.Find(ControlName);
+			const bool bHasFloatChannel = ChannelInfo && FloatChannelMetaData.IsValidIndex(ChannelInfo->ChannelIndex);
+			if (!bHasFloatChannel)
+			{
+				continue;
+			}
+
+			const FName GroupName(*FloatChannelMetaData[ChannelInfo->ChannelIndex].Group.ToString());
+			const bool bIsListed = ChannelsToCreate.ContainsByPredicate([&KeyTrack](const FMovieSceneChannelToCreate& ChannelToCreate)
+			{
+				return ChannelToCreate.ChannelName == KeyTrack.GetName();
+			});
+			if (!bIsListed)
+			{
+				ChannelsToCreate.Add({ KeyTrack.GetName(), GroupName });
+			}
+		}
+	}
+
+	return ChannelsToCreate;
+}
+
+TArray<FName> UMovieSceneControlRigParameterSection::CreateChannelsForPaste(TConstArrayView<FName> ChannelNames)
+{
+	TArray<FName> CreatedChannelNames;
+	if (!IsFirstSectionOfTrack(*this))
+	{
+		return CreatedChannelNames;
+	}
+
+	TArray<FName> ControlNamesToAdd;
+	for (const FName& ChannelName : ChannelNames)
+	{
+		const FName ControlName = GetControlNameOfSpaceChannel(ChannelName);
+		const bool bIsListed = ControlNamesToAdd.Contains(ControlName);
+		if (!bIsListed && CanCreateSpaceChannelForPaste(*this, ControlName))
+		{
+			ControlNamesToAdd.Add(ControlName);
+			CreatedChannelNames.Add(ChannelName);
+		}
+	}
+
+	if (ControlNamesToAdd.IsEmpty())
+	{
+		return CreatedChannelNames;
+	}
+
+	// Record the rig and the section before the channels are added, so undo removes them
+	if (ControlRig)
+	{
+		ControlRig->Modify();
+	}
+	Modify();
+
+	for (const FName& ControlName : ControlNamesToAdd)
+	{
+		constexpr bool bReconstructChannelProxy = false;
+		AddSpaceChannel(ControlName, bReconstructChannelProxy);
+	}
+	ReconstructChannelProxy();
+
+	return CreatedChannelNames;
+}
+
+void UMovieSceneControlRigParameterSection::RemoveChannelsForPaste(TConstArrayView<FName> ChannelNames)
+{
+	TArray<FName> ControlNamesToRemove;
+	for (const FName& ChannelName : ChannelNames)
+	{
+		const FName ControlName = GetControlNameOfSpaceChannel(ChannelName);
+		const FSpaceControlNameAndChannel* SpaceChannel = GetSpaceChannel(ControlName);
+
+		// Keep a channel that holds a key, so this call never removes a key a user or a paste wrote
+		const bool bIsEmptyChannel = SpaceChannel && SpaceChannel->SpaceCurve.GetNumKeys() == 0;
+		if (bIsEmptyChannel)
+		{
+			ControlNamesToRemove.AddUnique(ControlName);
+		}
+	}
+
+	if (ControlNamesToRemove.IsEmpty())
+	{
+		return;
+	}
+
+	// Record the rig and the section before the channels are removed, so the removal joins the open transaction
+	if (ControlRig)
+	{
+		ControlRig->Modify();
+	}
+	Modify();
+
+	// Reconstruct the channel proxy after RemoveAll moves the entries it points into, so every channel handle is
+	// resolved again
+	SpaceChannels.RemoveAll([&ControlNamesToRemove](const FSpaceControlNameAndChannel& SpaceChannel)
+	{
+		return ControlNamesToRemove.Contains(SpaceChannel.ControlName);
+	});
+	ReconstructChannelProxy();
+}
+#endif
+
 bool UMovieSceneControlRigParameterSection::HasConstraintChannel(const FGuid& InGuid) const
 {
 	return ConstraintsChannels.ContainsByPredicate( [InGuid](const FConstraintAndActiveChannel& InChannel)
@@ -2408,7 +2612,6 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 			const FName BoolChannelTypeName = FMovieSceneBoolChannel::StaticStruct()->GetFName();
 			const FName EnumChannelTypeName = FMovieSceneByteChannel::StaticStruct()->GetFName();
 			const FName IntegerChannelTypeName = FMovieSceneIntegerChannel::StaticStruct()->GetFName();
-			const FName SpaceName = FName(TEXT("Space"));
 
 			// begin constraints
 			auto AddConstrainChannels = [this, &ConstraintsChannelIndex, &SortOrder, &Channels](
@@ -2754,11 +2957,13 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 									pChannelIndex->SpaceChannelIndex = SpaceChannelIndex;
 								}
 
-								FString TotalName = Vector.ParameterName.ToString(); //need ControlName.Space for selection to work.
-								FString SpaceString = SpaceName.ToString();
-								TotalName += ("." + SpaceString);
+								// Name the channel ControlName.Space, so selection matches it by that name
+								const FString TotalName = FString::Printf(TEXT("%s.%s"), *Vector.ParameterName.ToString(), SpaceChannelNameSuffix);
 								FMovieSceneChannelMetaData SpaceMetaData(FName(*TotalName), Group, Group, bEnabled);
-								SpaceMetaData.DisplayText = FText::FromName(SpaceName);
+								SpaceMetaData.DisplayText = GetSpaceChannelDisplayText();
+								// Share one intent across controls, so a copy from one control matches the space channel of another
+								SpaceMetaData.IntentName = GetSpaceChannelDisplayText();
+								SpaceMetaData.LongIntentNameFormat = GetLongIntentNameFormat();
 								SpaceChannelIndex += 1;
 								SpaceMetaData.SortOrder = SortOrder++;
 								// Prevent single channels from collapsing to the track node
@@ -2837,11 +3042,13 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 									pChannelIndex->SpaceChannelIndex = SpaceChannelIndex;
 								}
 
-								FString TotalName = Transform.ParameterName.ToString(); //need ControlName.Space for selection to work.
-								FString SpaceString = SpaceName.ToString();
-								TotalName += ("." + SpaceString);
+								// Name the channel ControlName.Space, so selection matches it by that name
+								const FString TotalName = FString::Printf(TEXT("%s.%s"), *Transform.ParameterName.ToString(), SpaceChannelNameSuffix);
 								FMovieSceneChannelMetaData SpaceMetaData(FName(*TotalName), Group, Group, bEnabled);
-								SpaceMetaData.DisplayText = FText::FromName(SpaceName);
+								SpaceMetaData.DisplayText = GetSpaceChannelDisplayText();
+								// Share one intent across controls, so a copy from one control matches the space channel of another
+								SpaceMetaData.IntentName = GetSpaceChannelDisplayText();
+								SpaceMetaData.LongIntentNameFormat = GetLongIntentNameFormat();
 								SpaceChannelIndex += 1;
 								SpaceMetaData.SortOrder = SortOrder++;
 								// Prevent single channels from collapsing to the track node

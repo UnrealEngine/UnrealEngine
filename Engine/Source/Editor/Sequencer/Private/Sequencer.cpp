@@ -9653,6 +9653,12 @@ FSequencer::EPasteResult FSequencer::PasteDecorations(const FString& TextToImpor
 {
 	using namespace UE::Sequencer;
 
+	// When the clipboard holds no decoration, return failure without an error, so the handler of another paste kind runs
+	if (!FSequencerUtilities::CanPasteDecorations(TextToImport))
+	{
+		return EPasteResult::Failure;
+	}
+
 	FScopedTransaction Transaction(FGenericCommands::Get().Paste->GetDescription());
 
 	TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
