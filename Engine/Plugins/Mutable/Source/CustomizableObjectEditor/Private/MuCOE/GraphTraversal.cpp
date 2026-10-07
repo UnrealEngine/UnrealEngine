@@ -2,6 +2,7 @@
 
 #include "MuCOE/GraphTraversal.h"
 
+#include "Algo/Sort.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/LoadUtils.h"
@@ -1073,6 +1074,11 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, IAssetR
 	
 	TArray<FAssetData> ArrayAssetData;
 	AssetRegistry.GetAssets(Filter, ArrayAssetData);
+	// Asset registry results are in hash order; compile order must not depend on it.
+	Algo::Sort(ArrayAssetData, [](const FAssetData& A, const FAssetData& B)
+	{
+		return A.PackageName != B.PackageName ? A.PackageName.LexicalLess(B.PackageName) : A.AssetName.LexicalLess(B.AssetName);
+	});
 
 	for (FAssetData& AssetData : ArrayAssetData)
 	{

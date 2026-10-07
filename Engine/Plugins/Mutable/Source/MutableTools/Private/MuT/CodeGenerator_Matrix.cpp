@@ -26,14 +26,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		if (TOptional<FMatrixGenerationResult> Found = GeneratedMatrices.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedMatrices.Mutex);
-			FGeneratedMatrixMap::ValueType* Found = GeneratedMatrices.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		if (Untyped->GetType() == NodeMatrixConstant::GetStaticType())
@@ -57,10 +53,7 @@ namespace UE::Mutable::Private
 			GenerateMatrix_Switch(Result, Options, Switch);
 		}
 
-		{
-			UE::TUniqueLock Lock(GeneratedMatrices.Mutex);
-			GeneratedMatrices.Map.Add(Key,Result);
-		}
+		Result = GeneratedMatrices.FindOrAdd(Key, Result);
 	}
 
 	//-------------------------------------------------------------------------------------------------

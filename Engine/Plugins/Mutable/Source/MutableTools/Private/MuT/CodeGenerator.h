@@ -17,6 +17,7 @@
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/Compiler.h"
+#include "MuT/DeterministicRequests.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/Node.h"
 #include "MuT/NodeBool.h"
@@ -452,7 +453,7 @@ namespace UE::Mutable::Private
 		struct FGenerateMeshConstantState
 		{
 			/** Container of meshes generated to be able to reuse them.
-			* They are sorted by a cheap hash to speed up searches.
+			* They are keyed by a hash of the constant mesh data, and only reused for data verified identical.
 			*/
 			struct FGeneratedConstantMesh
 			{
@@ -460,19 +461,16 @@ namespace UE::Mutable::Private
 				Ptr<ASTOp> LastMeshOp;
 			};
 			TMap<uint64, TArray<FGeneratedConstantMesh>> GeneratedConstantMeshes;
+
+			/** Private copies of NodeLayouts, per (source layout, mesh constant op), with blocks generated from that mesh only.
+			 * Source NodeLayouts are shared (e.g. by all rows of a mesh table), so generating blocks into them would make each
+			 * mesh's blocks depend on which meshes were processed before it. */
+			TMap<TPair<const NodeLayout*, const ASTOp*>, Ptr<NodeLayout>> MeshLayouts;
 		};
 		FGenerateMeshConstantState GenerateMeshConstantState;
 
 
-		/** List of already used vertex ID for meshes that must be unique. */
-		struct FUniqueMeshIds
-		{
-			uint32 EnsureUnique(uint32 Id);
-		private:
-			UE::FMutex Mutex;
-			TSet<uint32> Map;
-		};
-    	
+		/** Already used vertex ID prefixes and mesh ids, which must be unique. */
 		FUniqueMeshIds UniqueMeshIds;
 
 		/** Any task accessing GenerateMeshConstantState should run in this pipe. */
@@ -648,12 +646,7 @@ namespace UE::Mutable::Private
 		};
 
 		typedef TMap<FGeneratedImageCacheKey, FImageGenerationResult> FGeneratedImagesMap;
-		struct FGeneratedImages
-		{
-			UE::FMutex Mutex;
-			FGeneratedImagesMap Map;
-		};
-		FGeneratedImages GeneratedImages;
+		TDeterministicCache<FGeneratedImagesMap::KeyType, FGeneratedImagesMap::ValueType> GeneratedImages;
 
 		void GenerateImage(const FImageGenerationOptions&, FImageGenerationResult& result, const NodeImagePtrConst& node);
 		void GenerateImage_Constant(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageConstant*);
@@ -786,12 +779,7 @@ namespace UE::Mutable::Private
 		};
     	
 		typedef TMap<FGeneratedMaterialCacheKey, FMaterialGenerationResult> FGeneratedMaterialsMap;
-		struct FGeneratedMaterials
-		{
-			UE::FMutex Mutex;
-			FGeneratedMaterialsMap Map;
-		};
-		FGeneratedMaterials GeneratedMaterials;
+		TDeterministicCache<FGeneratedMaterialsMap::KeyType, FGeneratedMaterialsMap::ValueType> GeneratedMaterials;
 
 		void GenerateMaterial(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const Ptr<const NodeMaterial>& node);
 		void GenerateMaterial_Constant(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialConstant* node);
@@ -868,20 +856,10 @@ namespace UE::Mutable::Private
 
 		using FMeshOptionsTask = UE::Tasks::TTask<CodeGenerator::FMeshGenerationDynamicOptions>;
 
-		struct FBaseMeshResultOptions
-		{
-			/** Use this mutex to control access to the BaseMeshOptions attribute from any thread.
-			* The task dependency will make sure that the actual order for data insert and retrieval is correct, but unrelated data can be added while
-			* unrelated data is being retrieved so we need the mutex.
-			*/
-			UE::FMutex Mutex;
-
-			/** Store the mesh generation data for edits that we intend to share across LODs.
-			* The key is the combination of the SharedSurfaceGuid of the surface.
-			*/
-			TMap<FGuid, FMeshGenerationResult> Map;
-		};
-		FBaseMeshResultOptions BaseMeshOptions;
+		/** Per-SurfaceGuid request chain; the value is the base surface's layouts, published by the first surface of the guid to run. */
+		using FSurfaceRequests = TDeterministicRequestRegistry<FGuid, TArray<FGeneratedLayout>>;
+		using FSurfaceRequestTicket = FSurfaceRequests::FTicket;
+		FSurfaceRequests SurfaceRequests;
 
 		struct FExtraLayoutsResultOptions
 		{
@@ -1012,12 +990,7 @@ namespace UE::Mutable::Private
 
     	typedef TMap<FGeneratedSkeletalMeshCacheKey, FSkeletalMeshGenerationResult> FGeneratedSkeletalMeshesMap;
 
-    	struct FGeneratedSkeletalMeshes
-    	{
-    		UE::FMutex Mutex;
-    		FGeneratedSkeletalMeshesMap Map;
-    	};
-    	FGeneratedSkeletalMeshes GeneratedSkeletalMeshes;
+    	TDeterministicCache<FGeneratedSkeletalMeshesMap::KeyType, FGeneratedSkeletalMeshesMap::ValueType> GeneratedSkeletalMeshes;
     	
     	void GenerateSkeletalMesh(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMesh>&);
     	void GenerateSkeletalMesh_New(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshNew*);
@@ -1045,12 +1018,7 @@ namespace UE::Mutable::Private
 
     	typedef TMap<FGeneratedCacheKey, FSkeletalMeshObjectGenerationResult> FGeneratedSkeletalMeshObjectsMap;
 
-    	struct FGeneratedSkeletalMeshObjects
-    	{
-    		UE::FMutex Mutex;
-    		FGeneratedSkeletalMeshObjectsMap Map;
-    	};
-    	FGeneratedSkeletalMeshObjects GeneratedSkeletalMeshObjects;
+    	TDeterministicCache<FGeneratedSkeletalMeshObjectsMap::KeyType, FGeneratedSkeletalMeshObjectsMap::ValueType> GeneratedSkeletalMeshObjects;
     	
     	void GenerateSkeletalMeshObject(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const Ptr<const NodeSkeletalMeshObject>&);
     	void GenerateSkeletalMeshObject_Convert(FSkeletalMeshObjectGenerationResult& Result, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshObjectConvert*);
@@ -1070,12 +1038,7 @@ namespace UE::Mutable::Private
 
     	typedef TMap<FGeneratedCacheKey, FMaterialObjectGenerationResult> FGeneratedMaterialObjectsMap;
 
-    	struct FGeneratedMaterialObjects
-    	{
-    		UE::FMutex Mutex;
-    		FGeneratedMaterialObjectsMap Map;
-    	};
-    	FGeneratedMaterialObjects GeneratedMaterialObjects;
+    	TDeterministicCache<FGeneratedMaterialObjectsMap::KeyType, FGeneratedMaterialObjectsMap::ValueType> GeneratedMaterialObjects;
 
     	void GenerateMaterialObject(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions&, const Ptr<const NodeMaterialObject>&);
     	void GenerateMaterialObject_Parameter(FMaterialObjectGenerationResult& Result, const FGenericGenerationOptions&, const NodeMaterialObjectParameter*);
@@ -1091,12 +1054,7 @@ namespace UE::Mutable::Private
 
     	typedef TMap<FGeneratedCacheKey, FAnimClassGenerationResult> FGeneratedAnimClassesMap;
 
-    	struct FGeneratedAnimClasses
-    	{
-    		UE::FMutex Mutex;
-    		FGeneratedAnimClassesMap Map;
-    	};
-    	FGeneratedAnimClasses GeneratedAnimClasses;
+    	TDeterministicCache<FGeneratedAnimClassesMap::KeyType, FGeneratedAnimClassesMap::ValueType> GeneratedAnimClasses;
     	
     	void GenerateAnimClass(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const Ptr<const NodeAnimClass>&);
     	void GenerateAnimClass_Constant(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassConstant*);
@@ -1201,12 +1159,7 @@ namespace UE::Mutable::Private
     	};
     	
     	typedef TMap<FGeneratedExternalCacheKey, FExternalTask> FGeneratedExternalMap;
-    	struct FGeneratedExternal
-    	{
-    		UE::FMutex Mutex;
-    		FGeneratedExternalMap Map;
-    	};
-    	FGeneratedExternal GeneratedExternal;
+    	TDeterministicCache<FGeneratedExternalMap::KeyType, FGeneratedExternalMap::ValueType> GeneratedExternal;
 
     	FExternalTask GenerateExternal(const FExternalGenerationOptions& Options, const Ptr<const NodeExternal>& ExternalNode);
     	FExternalTask GenerateExternal_Operation(const FExternalGenerationOptions& Options, const Ptr<const NodeExternalOperation>& ExternalNode);
@@ -1242,12 +1195,7 @@ namespace UE::Mutable::Private
         };
 
         typedef TMap<FGeneratedCacheKey,FProjectorGenerationResult> FGeneratedProjectorsMap;
-		struct FGeneratedProjectors
-		{
-			UE::FMutex Mutex;
-			FGeneratedProjectorsMap Map;
-		};
-		FGeneratedProjectors GeneratedProjectors;
+		TDeterministicCache<FGeneratedProjectorsMap::KeyType, FGeneratedProjectorsMap::ValueType> GeneratedProjectors;
 
         void GenerateProjector( FProjectorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeProjector>& );
         void GenerateProjector_Constant( FProjectorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeProjectorConstant>& );
@@ -1264,12 +1212,7 @@ namespace UE::Mutable::Private
 		};
 
 		typedef TMap<FGeneratedCacheKey, FBoolGenerationResult> FGeneratedBoolsMap;
-		struct FGeneratedBools
-		{
-			UE::FMutex Mutex;
-			FGeneratedBoolsMap Map;
-		};
-		FGeneratedBools GeneratedBools;
+		TDeterministicCache<FGeneratedBoolsMap::KeyType, FGeneratedBoolsMap::ValueType> GeneratedBools;
 
 		void GenerateBool(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBool>&);
 		void GenerateBool_Constant(FBoolGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeBoolConstant>&);
@@ -1288,12 +1231,7 @@ namespace UE::Mutable::Private
 
 		typedef TMap<FGeneratedCacheKey, FScalarGenerationResult> FGeneratedScalarsMap;
 
-		struct FGeneratedScalars
-		{
-			UE::FMutex Mutex;
-			FGeneratedScalarsMap Map;
-		};
-		FGeneratedScalars GeneratedScalars;
+		TDeterministicCache<FGeneratedScalarsMap::KeyType, FGeneratedScalarsMap::ValueType> GeneratedScalars;
 
 		void GenerateScalar(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalar>&);
 		void GenerateScalar_Constant(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarConstant>&);
@@ -1317,12 +1255,7 @@ namespace UE::Mutable::Private
 		};
 
 		typedef TMap<FGeneratedCacheKey, FColorGenerationResult> FGeneratedColorsMap;
-		struct FGeneratedColors
-		{
-			UE::FMutex Mutex;
-			FGeneratedColorsMap Map;
-		};
-		FGeneratedColors GeneratedColors;
+		TDeterministicCache<FGeneratedColorsMap::KeyType, FGeneratedColorsMap::ValueType> GeneratedColors;
 
 		void GenerateColor(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColor>&);
 		void GenerateColor_Constant(FColorGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeColorConstant>&);
@@ -1347,12 +1280,7 @@ namespace UE::Mutable::Private
 		};
 
 		typedef TMap<FGeneratedCacheKey, FStringGenerationResult> FGeneratedStringsMap;
-		struct FGeneratedStrings
-		{
-			UE::FMutex Mutex;
-			FGeneratedStringsMap Map;
-		};
-		FGeneratedStrings GeneratedStrings;
+		TDeterministicCache<FGeneratedStringsMap::KeyType, FGeneratedStringsMap::ValueType> GeneratedStrings;
 
 		void GenerateString(FStringGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeString>&);
 		void GenerateString_Constant(FStringGenerationResult&, const FGenericGenerationOptions& Options, const Ptr<const NodeStringConstant>&);
@@ -1366,12 +1294,7 @@ namespace UE::Mutable::Private
     	};
 
     	typedef TMap<FGeneratedCacheKey, FMatrixGenerationResult> FGeneratedMatrixMap;
-		struct FGeneratedMatrices
-		{
-			UE::FMutex Mutex;
-			FGeneratedMatrixMap Map;
-		};
-		FGeneratedMatrices GeneratedMatrices;
+		TDeterministicCache<FGeneratedMatrixMap::KeyType, FGeneratedMatrixMap::ValueType> GeneratedMatrices;
 
     	void GenerateMatrix(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrix>&);
     	void GenerateMatrix_Constant(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrixConstant>&);
@@ -1387,12 +1310,7 @@ namespace UE::Mutable::Private
     	};
 
     	typedef TMap<FGeneratedCacheKey, FPrimitiveGenerationResult> FGeneratedPrimitiveMap;
-		struct FGeneratedPrimitives
-		{
-			UE::FMutex Mutex;
-			FGeneratedPrimitiveMap Map;
-		};
-		FGeneratedPrimitives GeneratedPrimitives;
+		TDeterministicCache<FGeneratedPrimitiveMap::KeyType, FGeneratedPrimitiveMap::ValueType> GeneratedPrimitives;
 
     	void GeneratePrimitive(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitive>&);
     	void GeneratePrimitive_Constant(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveConstant>&);
@@ -1417,12 +1335,7 @@ namespace UE::Mutable::Private
         };
 
         typedef TMap<FGeneratedCacheKey,FRangeGenerationResult> FGeneratedRangeMap;
-		struct FGeneratedRanges
-		{
-			UE::FMutex Mutex;
-			FGeneratedRangeMap Map;
-		};
-		FGeneratedRanges GeneratedRanges;
+		TDeterministicCache<FGeneratedRangeMap::KeyType, FGeneratedRangeMap::ValueType> GeneratedRanges;
 
         void GenerateRange(FRangeGenerationResult&, const FGenericGenerationOptions&, Ptr<const NodeRange>);
 

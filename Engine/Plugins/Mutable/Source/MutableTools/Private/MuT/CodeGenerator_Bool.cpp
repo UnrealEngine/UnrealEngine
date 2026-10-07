@@ -34,14 +34,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		if (TOptional<FBoolGenerationResult> Found = GeneratedBools.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedBools.Mutex);
-			FGeneratedBoolsMap::ValueType* Found = GeneratedBools.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -81,10 +77,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedBools.Mutex);
-			GeneratedBools.Map.Add(Key, Result);
-		}
+		Result = GeneratedBools.FindOrAdd(Key, Result);
 	}
 
 

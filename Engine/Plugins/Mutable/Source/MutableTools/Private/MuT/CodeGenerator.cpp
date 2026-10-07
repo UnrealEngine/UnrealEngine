@@ -349,14 +349,10 @@ namespace UE::Mutable::Private
 		Key.Node = Untyped;
 		Key.Options = Options;
 
+		if (TOptional<FRangeGenerationResult> Found = GeneratedRanges.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedRanges.Mutex);
-			FGeneratedRangeMap::ValueType* Found = GeneratedRanges.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -377,10 +373,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedRanges.Mutex);
-			GeneratedRanges.Map.Add(Key, Result);
-		}
+		Result = GeneratedRanges.FindOrAdd(Key, Result);
 	}
 
 
@@ -1028,22 +1021,19 @@ namespace UE::Mutable::Private
 		const bool bNormalizeUVs = false; // !SurfaceNode->Images.IsEmpty();
 		MeshDynamicOptions.bNormalizeUVs = bNormalizeUVs;
 
-		// The options depenend on the shared surface being generated, so we need to add the previous lod dependency
+		// The options depend on the shared surface being generated, so they wait for the previous LOD and for the previously
+		// requested surface with the same SurfaceGuid (see SurfaceRequests).
+		check(SurfaceNode->SurfaceGuid.IsValid());
+		const FSurfaceRequestTicket SurfaceTicket = SurfaceRequests.Request(SurfaceNode->SurfaceGuid);
+
 		FMeshOptionsTask MeshOptionsTask = LocalPipe.Launch(TEXT("MutableSurfaceMeshOptions"),
-			[MeshDynamicOptions, BaseSurfaceGuid = SurfaceNode->SurfaceGuid, this]() mutable
-			{	
-				// This assumes that the lods are processed in order.
-
-				UE::TUniqueLock Lock(BaseMeshOptions.Mutex);
-
-				check(BaseSurfaceGuid.IsValid());
-				const FMeshGenerationResult* BaseMeshResult = BaseMeshOptions.Map.Find(BaseSurfaceGuid);
-
-				// If this is true, we will reuse the surface properties from a higher LOD, so we can skip the generation of material properties and images.
-				if (BaseMeshResult)
+			[MeshDynamicOptions, BaseSurfaceGuid = SurfaceNode->SurfaceGuid, RequestIndex = SurfaceTicket.RequestIndex, this]() mutable
+			{
+				// If this is set, we will reuse the surface properties from a higher LOD, so we can skip the generation of material properties and images.
+				if (TOptional<TArray<FGeneratedLayout>> BaseLayouts = SurfaceRequests.FindPublishedBefore(BaseSurfaceGuid, RequestIndex))
 				{
 					// Override the layouts with the ones from the surface we share
-					MeshDynamicOptions.OverrideLayouts = BaseMeshResult->GeneratedLayouts;
+					MeshDynamicOptions.OverrideLayouts = *BaseLayouts;
 				}
 
 				// Ensure UV islands remain within their main layout block to fix small displacements on vertices
@@ -1052,7 +1042,7 @@ namespace UE::Mutable::Private
 
 				return MeshDynamicOptions;
 			},
-			PreviousLODTask
+			UE::Tasks::Prerequisites(PreviousLODTask, SurfaceTicket.Previous)
 		);
 
         FMeshTask MeshTask = GenerateMesh(MeshStaticOptions, MeshOptionsTask, SurfaceNode->Mesh);
@@ -1066,7 +1056,8 @@ namespace UE::Mutable::Private
 			[
 				MeshTask,
 					SurfaceNode,
-					ComponentId, Options, 
+					RequestIndex = SurfaceTicket.RequestIndex,
+					ComponentId, Options,
 					Modifiers,
 					TargetSurfaces,
 					// We need to call some local methods which should be fine since. 
@@ -1081,19 +1072,9 @@ namespace UE::Mutable::Private
 				TArray<FGeneratedLayout> SurfaceReferenceLayouts;
 				TArray<Ptr<ASTOp>> SurfaceLayoutOps;
 
-				{	// This assumes that the lods are processed in order.
-
-					UE::TUniqueLock Lock(BaseMeshOptions.Mutex);
-
-					// Store the base mesh layouts to reuse them in higher LODs.
-					check(SurfaceNode->SurfaceGuid.IsValid());
-					if (!BaseMeshOptions.Map.Contains(SurfaceNode->SurfaceGuid))
-					{
-						FMeshGenerationResult BaseMeshResults;
-						BaseMeshResults.GeneratedLayouts = MeshResults.GeneratedLayouts;
-						BaseMeshOptions.Map.Add(SurfaceNode->SurfaceGuid, MoveTemp(BaseMeshResults));
-					}
-				}
+				// Store the base mesh layouts to reuse them in higher LODs. The first surface of the guid to run stores them, as it
+				// also becomes the base in SharedSurfaceOptions and ExtraLayoutsOptions.
+				SurfaceRequests.PublishIfUnset(SurfaceNode->SurfaceGuid, RequestIndex, MeshResults.GeneratedLayouts);
 
 				FGuid SharedSurfaceGuid = SurfaceNode->SurfaceGuid;
 
@@ -1362,6 +1343,8 @@ namespace UE::Mutable::Private
 		{
 			TargetSurface->ResultSurfaceTask = SurfaceTask;
 		}
+
+		SurfaceRequests.SetWork(SurfaceTicket, SurfaceTask);
 
 		return SurfaceTask;
 	}

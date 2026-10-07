@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 
+#include "Algo/Sort.h"
 #include "Animation/PoseAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
@@ -1398,6 +1399,12 @@ TArray<FAssetData> UCustomizableObjectNodeTable::GetParentTables() const
 			AssetRegistry.Get()->GetAssets(Filter, DataTableAssets);
 		}
 	}
+
+	// Asset registry results are in hash order; compile order must not depend on it.
+	Algo::Sort(DataTableAssets, [](const FAssetData& A, const FAssetData& B)
+	{
+		return A.PackageName != B.PackageName ? A.PackageName.LexicalLess(B.PackageName) : A.AssetName.LexicalLess(B.AssetName);
+	});
 
 	return DataTableAssets;
 }

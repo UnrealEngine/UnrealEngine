@@ -30,14 +30,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		if (TOptional<FPrimitiveGenerationResult> Found = GeneratedPrimitives.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedPrimitives.Mutex);
-			FGeneratedPrimitiveMap::ValueType* Found = GeneratedPrimitives.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		if (Untyped->GetType() == NodePrimitiveConstant::GetStaticType())
@@ -72,10 +68,7 @@ namespace UE::Mutable::Private
 			GeneratePrimitive_Transform(Result, Options, Transform);
 		}
 
-		{
-			UE::TUniqueLock Lock(GeneratedPrimitives.Mutex);
-			GeneratedPrimitives.Map.Add(Key, Result);
-		}
+		Result = GeneratedPrimitives.FindOrAdd(Key, Result);
 	}
 
 

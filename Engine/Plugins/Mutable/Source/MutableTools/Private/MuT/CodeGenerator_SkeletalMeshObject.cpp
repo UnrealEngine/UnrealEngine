@@ -32,14 +32,10 @@ namespace UE::Mutable::Private
     	FGeneratedCacheKey Key;
     	Key.Node = Node;
     	Key.Options = Options.GenericOptions;
+	    if (TOptional<FSkeletalMeshObjectGenerationResult> Found = GeneratedSkeletalMeshObjects.Find(Key))
 	    {
-    		UE::TUniqueLock Lock(GeneratedSkeletalMeshObjects.Mutex);
-    		FGeneratedSkeletalMeshObjectsMap::ValueType* Found = GeneratedSkeletalMeshObjects.Map.Find(Key);
-    		if (Found)
-    		{
-    			Result = *Found;
-    			return;
-    		}
+	    	Result = *Found;
+	    	return;
 	    }
 
     	// Generate for each different type of node
@@ -74,10 +70,7 @@ namespace UE::Mutable::Private
     	}
     	
     	// Cache the result
-	    {
-    		UE::TUniqueLock Lock(GeneratedSkeletalMeshObjects.Mutex);
-    		GeneratedSkeletalMeshObjects.Map.Add(Key, Result);
-	    }
+	    Result = GeneratedSkeletalMeshObjects.FindOrAdd(Key, Result);
     }
 
 

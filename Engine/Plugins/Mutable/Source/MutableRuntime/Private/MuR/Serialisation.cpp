@@ -38,7 +38,40 @@ namespace UE::Mutable::Private
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FVector2f);
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FVector4f);
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FMatrix44f);
-	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FRichCurveKey);
+
+	void WriteRichCurveKeysWithoutPadding(FOutputArchive& Arch, const FRichCurveKey* Keys, uint32 Num)
+	{
+		for (uint32 Index = 0; Index < Num; ++Index)
+		{
+			// Zeroed copy, so the padding byte after the mode bytes is not written.
+			const FRichCurveKey& Key = Keys[Index];
+			FRichCurveKey Clean;
+			FMemory::Memzero(&Clean, sizeof(FRichCurveKey));
+			Clean.InterpMode = Key.InterpMode;
+			Clean.TangentMode = Key.TangentMode;
+			Clean.TangentWeightMode = Key.TangentWeightMode;
+			Clean.Time = Key.Time;
+			Clean.Value = Key.Value;
+			Clean.ArriveTangent = Key.ArriveTangent;
+			Clean.ArriveTangentWeight = Key.ArriveTangentWeight;
+			Clean.LeaveTangent = Key.LeaveTangent;
+			Clean.LeaveTangentWeight = Key.LeaveTangentWeight;
+			Arch.Stream->Write(&Clean, sizeof(FRichCurveKey));
+		}
+	}
+
+
+	void DLLEXPORT operator<<(FOutputArchive& Arch, const FRichCurveKey& T)
+	{
+		WriteRichCurveKeysWithoutPadding(Arch, &T, 1);
+	}
+
+
+	void DLLEXPORT operator>>(FInputArchive& Arch, FRichCurveKey& T)
+	{
+		Arch.Stream->Read(&T, sizeof(FRichCurveKey));
+	}
+
 
 	
     void operator<<(FOutputArchive& arch, const FString& t)

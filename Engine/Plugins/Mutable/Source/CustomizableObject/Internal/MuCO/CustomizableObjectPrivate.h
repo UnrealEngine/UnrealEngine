@@ -1668,7 +1668,7 @@ public:
 	/** Editor Log list to print all the messages related to this CO. */
 	TSharedPtr<class IMutableEditorLogger> CompilationLogger;
 	
-	static constexpr int32 DerivedDataVersion = 0xb5406d7f;
+	static constexpr int32 DerivedDataVersion = 0x490cac05;
 };
 
 #if WITH_EDITOR

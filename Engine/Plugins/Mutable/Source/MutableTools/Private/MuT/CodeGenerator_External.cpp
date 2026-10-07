@@ -29,12 +29,9 @@ namespace UE::Mutable::Private
 		Key.Node = ExternalNode.get();
 		Key.Options = Options;
 		
+		if (TOptional<FExternalTask> Found = GeneratedExternal.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedExternal.Mutex);
-			if (FGeneratedExternalMap::ValueType* Found = GeneratedExternal.Map.Find(Key))
-			{
-				return *Found;
-			}
+			return *Found;
 		}
 		
 		// Generate for each different type of node
@@ -78,11 +75,19 @@ namespace UE::Mutable::Private
 		}
 	
 		// Cache the result
+		const FExternalTask GeneratedTask = Result;
+		Result = GeneratedExternal.FindOrAdd(Key, Result);
+		if (Result != GeneratedTask)
 		{
-			UE::TUniqueLock Lock(GeneratedExternal.Mutex);
-			GeneratedExternal.Map.Add(Key, Result);
+			// The discarded task keeps running; make the result wait for it.
+			FExternalTask StoredTask = Result;
+			Result = Tasks::Launch(UE_SOURCE_LOCATION, [StoredTask]() mutable
+				{
+					return StoredTask.GetResult();
+				},
+				Tasks::Prerequisites(StoredTask, GeneratedTask));
 		}
-		
+
 		return Result;
 	}
 

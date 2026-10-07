@@ -33,14 +33,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		if (TOptional<FStringGenerationResult> Found = GeneratedStrings.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedStrings.Mutex);
-			FGeneratedStringsMap::ValueType* it = GeneratedStrings.Map.Find(Key);
-			if (it)
-			{
-				result = *it;
-				return;
-			}
+			result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -58,10 +54,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedStrings.Mutex);
-			GeneratedStrings.Map.Add(Key, result);
-		}
+		result = GeneratedStrings.FindOrAdd(Key, result);
 	}
 
 

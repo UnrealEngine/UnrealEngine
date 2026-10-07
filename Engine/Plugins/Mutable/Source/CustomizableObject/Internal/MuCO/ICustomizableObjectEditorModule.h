@@ -22,6 +22,8 @@ struct FBakingConfiguration;
 struct FCompilationRequest;
 struct FCompilationOptions;
 
+namespace UE::Cook { class FCookEventContext; }
+
 extern const FName CustomizableObjectEditorAppIdentifier;
 extern const FName CustomizableObjectInstanceEditorAppIdentifier;
 extern const FName CustomizableObjectPopulationEditorAppIdentifier;
@@ -134,6 +136,12 @@ public:
 	virtual void BeginCacheForCookedPlatformData(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) = 0;
 	
 	virtual bool IsCachedCookedPlatformDataLoaded(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) = 0;
+
+	/**
+	 * Declares the packages that feed Object's cook compile (the participating objects of its derived data key) as Load
+	 * build dependencies, so a derived data cache hit records the same compile inputs as a compile.
+	 */
+	virtual void AddCookCompileDependencies(UCustomizableObject& Object, UE::Cook::FCookEventContext& CookContext) = 0;
 	
 	/** Add a CO to the pending - load list.COs need to wait until all related objects are fully loaded before being able
 	 * to do things like check-if-up-to-date or compile. */

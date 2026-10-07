@@ -33,14 +33,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		if (TOptional<FProjectorGenerationResult> Found = GeneratedProjectors.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedProjectors.Mutex);
-			FGeneratedProjectorsMap::ValueType* Found = GeneratedProjectors.Map.Find(Key);
-			if (Found)
-			{
-				OutResult = *Found;
-				return;
-			}
+			OutResult = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -67,10 +63,7 @@ namespace UE::Mutable::Private
 
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedProjectors.Mutex);
-			GeneratedProjectors.Map.Add(Key, OutResult);
-		}
+		OutResult = GeneratedProjectors.FindOrAdd(Key, OutResult);
 	}
 
 

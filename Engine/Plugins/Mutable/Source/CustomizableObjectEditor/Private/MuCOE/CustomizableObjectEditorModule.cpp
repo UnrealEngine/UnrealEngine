@@ -2,12 +2,17 @@
 
 #include "MuCOE/CustomizableObjectEditorModule.h"
 
+#include "Algo/Sort.h"
 #include "AssetToolsModule.h"
+#include "Cooker/CookAssetRegistryAccessTracker_IgnoreScope.h"
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "CustomizableObjectProjectSettings.h"
 #include "ISettingsModule.h"
 #include "ISettingsSection.h"
 #include "MessageLogModule.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/DateTime.h"
 #include "Misc/Timespan.h"
 #include "HAL/FileManager.h"
@@ -1547,6 +1552,39 @@ bool FCustomizableObjectEditorModule::IsCachedCookedPlatformDataLoaded(UCustomiz
 	}
 
 	return true;
+}
+
+
+void FCustomizableObjectEditorModule::AddCookCompileDependencies(UCustomizableObject& Object, UE::Cook::FCookEventContext& CookContext)
+{
+	const ITargetPlatform* TargetPlatform = CookContext.GetTargetPlatform();
+	const TArray<TSharedRef<FCompilationRequest>>* ObjectCompileRequests = CookCompileRequests.Find(&Object);
+	if (!TargetPlatform || !ObjectCompileRequests)
+	{
+		return;
+	}
+
+	const TSharedRef<FCompilationRequest>* CompileRequest = ObjectCompileRequests->FindByPredicate([TargetPlatform](const TSharedRef<FCompilationRequest>& Request)
+	{
+		return Request->Options.TargetPlatform == TargetPlatform;
+	});
+	if (!CompileRequest)
+	{
+		return;
+	}
+
+	// Everything this reads is declared explicitly below.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+	UE::CookAssetRegistryAccessTracker::FIgnoreScope IgnoreAssetRegistryAccess;
+
+	TArray<FName> ParticipatingPackages;
+	GetParticipatingObjects(&Object, &(*CompileRequest)->Options).GenerateKeyArray(ParticipatingPackages);
+	ParticipatingPackages.Remove(Object.GetPackage()->GetFName());
+	Algo::Sort(ParticipatingPackages, FNameLexicalLess());
+	for (FName PackageName : ParticipatingPackages)
+	{
+		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(PackageName));
+	}
 }
 
 

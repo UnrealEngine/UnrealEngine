@@ -56,14 +56,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		if (TOptional<FScalarGenerationResult> Found = GeneratedScalars.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedScalars.Mutex);
-			FGeneratedScalarsMap::ValueType* Found = GeneratedScalars.Map.Find(Key);
-			if (Found)
-			{
-				result = *Found;
-				return;
-			}
+			result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -129,10 +125,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedScalars.Mutex);
-			GeneratedScalars.Map.Add(Key, result);
-		}
+		result = GeneratedScalars.FindOrAdd(Key, result);
 	}
 
 

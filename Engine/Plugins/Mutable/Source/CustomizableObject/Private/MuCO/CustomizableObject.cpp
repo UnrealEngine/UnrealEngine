@@ -13,6 +13,8 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "MuCO/CustomizableObjectInstance.h"
@@ -36,6 +38,7 @@
 #include "Misc/MessageDialog.h"
 
 #if WITH_EDITOR
+#include "Cooker/CookEvents.h"
 #include "Editor.h"
 #include "Engine/TextureLODSettings.h"
 
@@ -446,6 +449,17 @@ bool UCustomizableObject::IsCachedCookedPlatformDataLoaded(const ITargetPlatform
 {
 	ICustomizableObjectEditorModule& Module = ICustomizableObjectEditorModule::GetChecked();
 	return Module.IsCachedCookedPlatformDataLoaded(*this, TargetPlatform);
+}
+
+
+void UCustomizableObject::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		ICustomizableObjectEditorModule::GetChecked().AddCookCompileDependencies(*this, CookContext);
+	}
 }
 
 
@@ -2477,7 +2491,11 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 	UpdateParameterPropertiesFromModel(Model);
 
 	using EState = FCustomizableObjectStatus::EState;
-	Status.NextState(Model ? EState::ModelLoaded : EState::NoModel);
+	{
+		// Listeners include every loaded instance of this object; their reads are not inputs of the package being cooked.
+		UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+		Status.NextState(Model ? EState::ModelLoaded : EState::NoModel);
+	}
 }
 
 

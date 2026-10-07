@@ -66,14 +66,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		if (TOptional<FColorGenerationResult> Found = GeneratedColors.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedColors.Mutex);
-			FGeneratedColorsMap::ValueType* Found = GeneratedColors.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -143,10 +139,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedColors.Mutex);
-			GeneratedColors.Map.Add(Key, Result);
-		}
+		Result = GeneratedColors.FindOrAdd(Key, Result);
 	}
 
 

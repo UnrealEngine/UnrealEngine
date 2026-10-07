@@ -108,14 +108,10 @@ namespace UE::Mutable::Private
 
 		// See if it was already generated
 		FGeneratedImageCacheKey key(Options,Untyped);
+		if (TOptional<FImageGenerationResult> Found = GeneratedImages.Find(key))
 		{
-			UE::TUniqueLock Lock(GeneratedImages.Mutex);
-			FGeneratedImagesMap::ValueType* CachedPtr = GeneratedImages.Map.Find(key);
-			if (CachedPtr)
-			{
-				Result = *CachedPtr;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		const NodeImage* Node = Untyped.get();
@@ -155,10 +151,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the Result
-		{
-			UE::TUniqueLock Lock(GeneratedImages.Mutex);
-			GeneratedImages.Map.Add(key, Result);
-		}
+		Result = GeneratedImages.FindOrAdd(key, Result);
 	}
 
 

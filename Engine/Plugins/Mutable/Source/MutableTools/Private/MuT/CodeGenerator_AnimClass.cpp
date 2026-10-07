@@ -32,14 +32,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Node;
 		Key.Options = Options;
+		if (TOptional<FAnimClassGenerationResult> Found = GeneratedAnimClasses.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedAnimClasses.Mutex);
-			FGeneratedAnimClassesMap::ValueType* Found = GeneratedAnimClasses.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -74,10 +70,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedAnimClasses.Mutex);
-			GeneratedAnimClasses.Map.Add(Key, Result);
-		}
+		Result = GeneratedAnimClasses.FindOrAdd(Key, Result);
 	}
 
 

@@ -9,6 +9,9 @@
 #include "ASTOpMeshTransformWithBone.h"
 #include "ASTOpMeshTransformWithBoundingMesh.h"
 #include "Containers/Array.h"
+#include "Containers/StringConv.h"
+#include "HAL/UnrealMemory.h"
+#include "Hash/xxhash.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Layout.h"
 #include "MuR/Mesh.h"
@@ -19,6 +22,7 @@
 #include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
+#include "MuR/Serialisation.h"
 #include "MuR/System.h"
 #include "MuT/AST.h"
 #include "MuT/ASTOpConditional.h"
@@ -63,6 +67,15 @@
 #include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMeshTransformInMesh.h"
 #include "MuT/NodeMeshTransformWithBone.h"
+#include "MuT/NodeScalarConstant.h"
+#include "MuT/NodeScalarEnumParameter.h"
+#include "MuT/NodeScalarParameter.h"
+#include "MuT/NodeSkeletalMeshObjectCast.h"
+#include "MuT/NodeSkeletalMeshObjectConditional.h"
+#include "MuT/NodeSkeletalMeshObjectConvert.h"
+#include "MuT/NodeSkeletalMeshObjectParameter.h"
+#include "MuT/NodeSkeletalMeshObjectReference.h"
+#include "MuT/NodeSkeletalMeshObjectSwitch.h"
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
 
@@ -665,6 +678,251 @@ namespace UE::Mutable::Private
 	}
 
 
+	namespace
+	{
+		/** Hashes the data it receives with XXH3. */
+		class FOutputXxHashStream : public FOutputStream
+		{
+		public:
+			virtual void Write(const void* Data, uint64 Size) override
+			{
+				Builder.Update(Data, Size);
+			}
+
+			uint64 GetHash() const
+			{
+				return Builder.Finalize().Hash;
+			}
+
+		private:
+			FXxHash64Builder Builder;
+		};
+
+
+		/**
+		 * Builds a key from values that are identical in every run. The bytes are kept so that equal keys can be verified,
+		 * not just their hashes compared.
+		 */
+		struct FStableKeyBuilder
+		{
+			TArray<uint8> Bytes;
+
+			void Add(uint64 Value)
+			{
+				Bytes.Append(reinterpret_cast<const uint8*>(&Value), sizeof(Value));
+			}
+
+			void Add(const FString& Value)
+			{
+				const FTCHARToUTF8 Utf8(*Value);
+				Add(uint64(Utf8.Length()));
+				Bytes.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+			}
+
+			FXxHash128 GetHash() const
+			{
+				return FXxHash128::HashBuffer(Bytes.GetData(), Bytes.Num());
+			}
+		};
+	}
+
+
+	/**
+	 * Hash of the mesh data, identical in every run. The hash function differs from the one of
+	 * ASTOpConstantResource::GetValueHash, so meshes whose content hashes collide are no more likely to have equal value hashes.
+	 */
+	static uint64 GetMeshContentHash(const FMesh& Mesh)
+	{
+		FOutputXxHashStream Stream;
+		FOutputArchive Archive(&Stream);
+		FMesh::Serialise(&Mesh, Archive);
+		return Stream.GetHash();
+	}
+
+
+	/** True if the meshes have no skeleton, the same one, or equal ones. The skeleton is linked as a separate constant. */
+	static bool HasSameSkeleton(const FMesh& Mesh, const FMesh& Other)
+	{
+		if (Mesh.Skeleton == Other.Skeleton)
+		{
+			return true;
+		}
+
+		return Mesh.Skeleton && Other.Skeleton && *Mesh.Skeleton == *Other.Skeleton;
+	}
+
+
+	/**
+	 * Adds the condition of a skeletal mesh object conditional or switch to Builder: bool expressions and scalar parameters
+	 * are followed down to their parameters and constants. Any other node only contributes its type.
+	 */
+	static void AddConditionNodeToKey(FStableKeyBuilder& Builder, const Node* ConditionNode)
+	{
+		if (!ConditionNode)
+		{
+			Builder.Add(uint64(0));
+			return;
+		}
+
+		const FNodeType* Type = ConditionNode->GetType();
+		Builder.Add(uint64(Type->Type));
+
+		if (Type == NodeBoolConstant::GetStaticType())
+		{
+			Builder.Add(static_cast<const NodeBoolConstant*>(ConditionNode)->Value ? uint64(1) : uint64(0));
+		}
+		else if (Type == NodeBoolParameter::GetStaticType())
+		{
+			const NodeBoolParameter* BoolParameter = static_cast<const NodeBoolParameter*>(ConditionNode);
+			Builder.Add(BoolParameter->Name);
+			Builder.Add(BoolParameter->UID);
+		}
+		else if (Type == NodeBoolNot::GetStaticType())
+		{
+			AddConditionNodeToKey(Builder, static_cast<const NodeBoolNot*>(ConditionNode)->Source.get());
+		}
+		else if (Type == NodeBoolAnd::GetStaticType())
+		{
+			const NodeBoolAnd* And = static_cast<const NodeBoolAnd*>(ConditionNode);
+			AddConditionNodeToKey(Builder, And->A.get());
+			AddConditionNodeToKey(Builder, And->B.get());
+		}
+		else if (Type == NodeBoolOr::GetStaticType())
+		{
+			const NodeBoolOr* Or = static_cast<const NodeBoolOr*>(ConditionNode);
+			AddConditionNodeToKey(Builder, Or->A.get());
+			AddConditionNodeToKey(Builder, Or->B.get());
+		}
+		else if (Type == NodeBoolIsParameterNull::GetStaticType())
+		{
+			AddConditionNodeToKey(Builder, static_cast<const NodeBoolIsParameterNull*>(ConditionNode)->Parameter.get());
+		}
+		else if (Type == NodeScalarEnumParameter::GetStaticType())
+		{
+			const NodeScalarEnumParameter* EnumParameter = static_cast<const NodeScalarEnumParameter*>(ConditionNode);
+			Builder.Add(EnumParameter->Name);
+			Builder.Add(EnumParameter->UID);
+		}
+		else if (Type == NodeScalarParameter::GetStaticType())
+		{
+			const NodeScalarParameter* ScalarParameter = static_cast<const NodeScalarParameter*>(ConditionNode);
+			Builder.Add(ScalarParameter->Name);
+			Builder.Add(ScalarParameter->UID);
+		}
+		else if (Type == NodeScalarConstant::GetStaticType())
+		{
+			const float Value = static_cast<const NodeScalarConstant*>(ConditionNode)->Value;
+			uint32 ValueBits = 0;
+			FMemory::Memcpy(&ValueBits, &Value, sizeof(ValueBits));
+			Builder.Add(ValueBits);
+		}
+		else if (Type == NodeSkeletalMeshObjectParameter::GetStaticType())
+		{
+			const NodeSkeletalMeshObjectParameter* ObjectParameter = static_cast<const NodeSkeletalMeshObjectParameter*>(ConditionNode);
+			Builder.Add(ObjectParameter->Name);
+			Builder.Add(ObjectParameter->UID);
+		}
+	}
+
+
+	/**
+	 * Adds a skeletal mesh object graph to Builder from node data only: node types, parameter names and ids, passthrough ids
+	 * and LOD settings. The skeletal mesh under a conversion node only contributes its node type.
+	 */
+	static void AddSkeletalMeshObjectToKey(FStableKeyBuilder& Builder, const NodeSkeletalMeshObject* ObjectNode)
+	{
+		if (!ObjectNode)
+		{
+			Builder.Add(uint64(0));
+			return;
+		}
+
+		const Node::EType Type = ObjectNode->GetType()->Type;
+		Builder.Add(uint64(Type));
+
+		switch (Type)
+		{
+		case Node::EType::SkeletalMeshObjectReference:
+		{
+			Builder.Add(static_cast<const NodeSkeletalMeshObjectReference*>(ObjectNode)->ObjectId);
+			break;
+		}
+
+		case Node::EType::SkeletalMeshObjectParameter:
+		{
+			const NodeSkeletalMeshObjectParameter* Parameter = static_cast<const NodeSkeletalMeshObjectParameter*>(ObjectNode);
+			Builder.Add(Parameter->Name);
+			Builder.Add(Parameter->UID);
+			break;
+		}
+
+		case Node::EType::SkeletalMeshObjectCast:
+		{
+			AddSkeletalMeshObjectToKey(Builder, static_cast<const NodeSkeletalMeshObjectCast*>(ObjectNode)->Object.get());
+			break;
+		}
+
+		case Node::EType::SkeletalMeshObjectConvert:
+		{
+			const NodeSkeletalMeshObjectConvert* Convert = static_cast<const NodeSkeletalMeshObjectConvert*>(ObjectNode);
+			Builder.Add(Convert->Name.ToString());
+			Builder.Add(Convert->SkeletonId);
+			Builder.Add(Convert->PhysicsAssetId);
+			Builder.Add(Convert->ShadowPhysicsAssetId);
+			Builder.Add(Convert->LODSettingsId);
+			Builder.Add(uint32(Convert->NumLODs));
+			Builder.Add(uint32(Convert->FirstLODAvailable));
+			Builder.Add(uint32(Convert->FirstLODResident));
+			Builder.Add(Convert->bEnablePerPolyCollision ? uint64(1) : uint64(0));
+			Builder.Add(Convert->SkeletalMesh ? uint64(Convert->SkeletalMesh->GetType()->Type) : uint64(0));
+			break;
+		}
+
+		case Node::EType::SkeletalMeshObjectConditional:
+		{
+			const NodeSkeletalMeshObjectConditional* Conditional = static_cast<const NodeSkeletalMeshObjectConditional*>(ObjectNode);
+			AddConditionNodeToKey(Builder, Conditional->Condition.get());
+			AddSkeletalMeshObjectToKey(Builder, Conditional->True.get());
+			AddSkeletalMeshObjectToKey(Builder, Conditional->False.get());
+			break;
+		}
+
+		case Node::EType::SkeletalMeshObjectSwitch:
+		{
+			const NodeSkeletalMeshObjectSwitch* Switch = static_cast<const NodeSkeletalMeshObjectSwitch*>(ObjectNode);
+			AddConditionNodeToKey(Builder, Switch->Parameter.get());
+			Builder.Add(uint32(Switch->Options.Num()));
+			for (const Ptr<NodeSkeletalMeshObject>& Option : Switch->Options)
+			{
+				AddSkeletalMeshObjectToKey(Builder, Option.get());
+			}
+			break;
+		}
+
+		default:
+			break;
+		}
+	}
+
+
+	/** Copy of a layout node that can receive generated blocks without affecting other users of the source. */
+	static Ptr<NodeLayout> CopyLayoutNode(const NodeLayout& Source)
+	{
+		Ptr<NodeLayout> Copy = new NodeLayout();
+		Copy->Size = Source.Size;
+		Copy->MaxSize = Source.MaxSize;
+		Copy->AutoBlockStrategy = Source.AutoBlockStrategy;
+		Copy->Blocks = Source.Blocks;
+		Copy->Strategy = Source.Strategy;
+		Copy->ReductionMethod = Source.ReductionMethod;
+		Copy->FirstLODToIgnoreWarnings = Source.FirstLODToIgnoreWarnings;
+		Copy->TexCoordsIndex = Source.TexCoordsIndex;
+		Copy->bMergeChildBlocks = Source.bMergeChildBlocks;
+		Copy->SetMessageContext(Source.GetMessageContext());
+		return Copy;
+	}
+
+
 	void GenerateLayoutsForMesh(const TManagedPtr<FMesh>& Mesh, const TArray<Ptr<NodeLayout>>& Layouts)
 	{
 		if (!Mesh)
@@ -799,7 +1057,10 @@ namespace UE::Mutable::Private
 			// This data is required
 			TManagedPtr<FMesh> EmptyMesh = MakeManaged<FMesh>();
 			ConstantOp->SetValue(EmptyMesh);
-			EmptyMesh->MeshIDPrefix = UniqueMeshIds.EnsureUnique(ConstantOp->GetValueHash());
+
+			// Not reserved in UniqueMeshIds: an empty mesh has no vertex ids, and reserving would shift the ids of real meshes
+			// depending on the order in which requests arrive.
+			EmptyMesh->MeshIDPrefix = ConstantOp->GetValueHash();
 
 			// Log an error message
 			ErrorLog->Add("Constant mesh not set.", ELMT_WARNING, Node->GetMessageContext());
@@ -890,14 +1151,25 @@ namespace UE::Mutable::Private
 				FMeshGenerationDynamicOptions Options = InOptions.GetResult();
 				bool bIsOverridingLayouts = !Options.OverrideLayouts.IsEmpty();
 
-				// Find out if we can (or have to) reuse a mesh that we have already generated.
-				FGenerateMeshConstantState::FGeneratedConstantMesh DuplicateOf;
-				uint32 ThisMeshHash = HashCombineFast(GetTypeHash(Mesh->GetVertexCount()), GetTypeHash(Mesh->GetIndexCount()));
+				// We need to clone the mesh in the node because we will modify it. The clone is also what the candidates are
+				// compared with: it is the data the constant would have.
+				TManagedPtr<FMesh> ClonedMesh = Mesh->Clone();
+				ClonedMesh->EnsureSurfaceData();
 
-				TArray<FGenerateMeshConstantState::FGeneratedConstantMesh>& CachedCandidates = GenerateMeshConstantState.GeneratedConstantMeshes.FindOrAdd(ThisMeshHash, {});
+				// Reuse needs the same descriptor and SourceId, and data verified identical, not just an equal hash.
+				// The constant op keeps the descriptor of the request that creates it, so reusing it for another descriptor would
+				// make the program depend on which request ran first. Identical data from different sources is not merged; it
+				// only shares the MeshIDPrefix.
+				FGenerateMeshConstantState::FGeneratedConstantMesh DuplicateOf;
+				const uint64 MeshContentHash = GetMeshContentHash(*ClonedMesh);
+				const FSourceDataDescriptor& SourceDataDescriptor = NodeCopy->SourceDataDescriptor;
+
+				TArray<FGenerateMeshConstantState::FGeneratedConstantMesh>& CachedCandidates = GenerateMeshConstantState.GeneratedConstantMeshes.FindOrAdd(MeshContentHash, {});
 				for (const FGenerateMeshConstantState::FGeneratedConstantMesh& Candidate : CachedCandidates)
 				{
-					if (Candidate.Mesh->IsSimilar(*Mesh))
+					const FSourceDataDescriptor& CandidateDescriptor = static_cast<const ASTOpConstantResource*>(Candidate.LastMeshOp.get())->SourceDataDescriptor;
+					if (CandidateDescriptor == SourceDataDescriptor && CandidateDescriptor.SourceId == SourceDataDescriptor.SourceId
+						&& HasSameSkeleton(*ClonedMesh, *Candidate.Mesh) && HasSameMeshData(*ClonedMesh, *Candidate.Mesh))
 					{
 						DuplicateOf = Candidate;
 						break;
@@ -915,16 +1187,12 @@ namespace UE::Mutable::Private
 
 					LastMeshOp = ConstantOp;
 
-					// We need to clone the mesh in the node because we will modify it.
-					TManagedPtr<FMesh> ClonedMesh = Mesh->Clone();
-					ClonedMesh->EnsureSurfaceData();
-
 					ConstantOp->SetValue(ClonedMesh);
 
-					// Add the unique vertex ID prefix in all cases, since it is free memory-wise
-					MeshIDPrefix = uint32(ConstantOp->GetValueHash());
-					MeshIDPrefix = UniqueMeshIds.EnsureUnique(MeshIDPrefix);
-					ClonedMesh->MeshIDPrefix = MeshIDPrefix;
+					// Add the unique vertex ID prefix in all cases, since it is free memory-wise. Sets ClonedMesh->MeshIDPrefix.
+					// Identical data shares the prefix whatever its descriptor, so the prefix does not depend on which of them
+					// was reserved first. Different data gets a different prefix even if the content hashes collide.
+					MeshIDPrefix = UniqueMeshIds.FindOrReserve(MeshContentHash, uint32(ConstantOp->GetValueHash()), ClonedMesh);
 
 					// Add the constant data
 					FGenerateMeshConstantState::FGeneratedConstantMesh MeshEntry;
@@ -945,10 +1213,36 @@ namespace UE::Mutable::Private
 				{
 					if (Options.OverrideLayouts.IsEmpty())
 					{
-						GenerateLayoutsForMesh(Mesh, NodeCopy->Layouts);
-					}
+						// Blocks are generated into layout copies owned by this mesh constant, never into the shared source layouts.
+						TArray<Ptr<NodeLayout>> MeshLayouts;
+						TArray<Ptr<NodeLayout>> NewMeshLayouts;
+						MeshLayouts.SetNum(NodeCopy->Layouts.Num());
+						NewMeshLayouts.SetNum(NodeCopy->Layouts.Num());
+						for (int32 LayoutIndex = 0; LayoutIndex < NodeCopy->Layouts.Num(); ++LayoutIndex)
+						{
+							const Ptr<NodeLayout>& SourceLayout = NodeCopy->Layouts[LayoutIndex];
+							if (!SourceLayout)
+							{
+								continue;
+							}
 
-					LastMeshOp = GenerateLayoutOpsAndResult(Options, LastMeshOp, NodeCopy->Layouts, MeshIDPrefix, Result);
+							Ptr<NodeLayout>& MeshLayout = GenerateMeshConstantState.MeshLayouts.FindOrAdd({ SourceLayout.get(), LastMeshOp.get() });
+							if (!MeshLayout)
+							{
+								MeshLayout = CopyLayoutNode(*SourceLayout);
+								NewMeshLayouts[LayoutIndex] = MeshLayout;
+							}
+							MeshLayouts[LayoutIndex] = MeshLayout;
+						}
+
+						GenerateLayoutsForMesh(Mesh, NewMeshLayouts);
+
+						LastMeshOp = GenerateLayoutOpsAndResult(Options, LastMeshOp, MeshLayouts, MeshIDPrefix, Result);
+					}
+					else
+					{
+						LastMeshOp = GenerateLayoutOpsAndResult(Options, LastMeshOp, NodeCopy->Layouts, MeshIDPrefix, Result);
+					}
 				}
 
 				Result.BaseMeshOp = LastMeshOp;
@@ -1600,28 +1894,6 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint32 CodeGenerator::FUniqueMeshIds::EnsureUnique(uint32 Id)
-	{
-		UE::TUniqueLock Lock(Mutex);
-
-		while (true)
-		{
-			bool bAlreadyPresent = false;
-			Map.FindOrAdd(Id, &bAlreadyPresent);
-
-			const bool bValid = !bAlreadyPresent && Id != 0 && Id != UINT32_MAX;
-			if (bValid)
-			{
-				break;
-			}
-
-			++Id;
-		}
-
-		return Id;
-	}
-
-
 	FMeshTask CodeGenerator::GenerateMesh_SkeletalMeshBreak(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshSkeletalMeshObjectBreak* Node)
 	{
 		TArray<UE::Tasks::FTask, TInlineAllocator<2>> Requisites;
@@ -1654,9 +1926,35 @@ namespace UE::Mutable::Private
 		GenerateSkeletalMeshObject(SkeletalMeshObjectResult, SkeletalMeshObjectOptions, Node->SkeletalMeshObject);
 
 		Ptr<ASTOp> SkeletalMeshObject = SkeletalMeshObjectResult.SkeletalMeshOp;
+
+		// Content-derived id: request order and count must not matter. Identical requests share the id.
+		FStableKeyBuilder MeshIdKey;
+		MeshIdKey.Add(uint64(0x5B4E1D1E3A7C9F21)); // Domain: skeletal mesh break ids (UniqueMeshIds also holds mesh content hashes).
+		MeshIdKey.Add(Node->BaseLODIndex);
+		MeshIdKey.Add(Node->BaseSectionIndex);
+		MeshIdKey.Add(Node->LODBias);
+		MeshIdKey.Add(Node->ConversionFlags);
+		MeshIdKey.Add(Mesh ? uint64(1) : uint64(0));
+		if (Mesh)
+		{
+			MeshIdKey.Add(Mesh->PassthroughObject.GetId());
+			MeshIdKey.Add(Mesh->GetReferencedMorph());
+		}
+		AddSkeletalMeshObjectToKey(MeshIdKey, Node->SkeletalMeshObject.get());
+		MeshIdKey.Add(uint32(StaticOptions.ComponentId));
+		MeshIdKey.Add(uint32(StaticOptions.LODIndex));
+		MeshIdKey.Add(uint32(StaticOptions.State));
+		MeshIdKey.Add(uint32(StaticOptions.ActiveTags.Num()));
+		for (const FString& Tag : StaticOptions.ActiveTags)
+		{
+			MeshIdKey.Add(Tag);
+		}
+		// The two halves of the hash are independent: requests whose keys collide are unlikely to also prefer the same id.
+		const FXxHash128 MeshIdHash = MeshIdKey.GetHash();
+		const uint32 MeshID = UniqueMeshIds.FindOrReserve(MeshIdHash.HashLow, uint32(MeshIdHash.HashHigh), MeshIdKey.Bytes);
 		
 		FMeshTask MeshParamTask = UE::Tasks::Launch(TEXT("MutableMeshParameter"),
-			[InOptions, Node, ReferenceMesh, StaticOptions, SkeletalMeshObject, this]() mutable
+			[InOptions, Node, ReferenceMesh, StaticOptions, SkeletalMeshObject, MeshID, this]() mutable
 			{
 				FMeshGenerationDynamicOptions Options = InOptions.GetResult();
 
@@ -1670,20 +1968,26 @@ namespace UE::Mutable::Private
 				Op->LODBias = Node->LODBias;
 				Op->ConversionFlags = Node->ConversionFlags;
 
-				// Assign an ID prefix to the mesh. 
-				uint32 MeshID = Op->Hash();
-				MeshID = HashCombine(MeshID, GetTypeHash(Op->BaseSectionIndex));
-				MeshID = UniqueMeshIds.EnsureUnique(MeshID);
 				Op->MeshID = MeshID;
 
+				// Blocks are generated into copies owned by this request; the source layouts may be shared with other requests
+				// running concurrently.
+				TArray<Ptr<NodeLayout>> MeshLayouts = Node->Layouts;
 				if (Options.OverrideLayouts.IsEmpty())
 				{
-					GenerateLayoutsForMesh(*ReferenceMesh, Node->Layouts);
+					for (Ptr<NodeLayout>& MeshLayout : MeshLayouts)
+					{
+						if (MeshLayout)
+						{
+							MeshLayout = CopyLayoutNode(*MeshLayout);
+						}
+					}
+
+					GenerateLayoutsForMesh(*ReferenceMesh, MeshLayouts);
 				}
 
-				
 				// Fill the result structure. Some ops will be completed outside the lock.
-				Ptr<ASTOp> LastMeshOp = GenerateLayoutOpsAndResult(Options, Op, Node->Layouts, Op->MeshID, Result);
+				Ptr<ASTOp> LastMeshOp = GenerateLayoutOpsAndResult(Options, Op, MeshLayouts, Op->MeshID, Result);
 				Result.MeshOp = LastMeshOp;
 				Result.BaseMeshOp = LastMeshOp;
 			

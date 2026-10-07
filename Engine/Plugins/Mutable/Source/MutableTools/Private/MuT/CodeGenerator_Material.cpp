@@ -61,14 +61,10 @@ namespace UE::Mutable::Private
 		FGeneratedMaterialCacheKey Key;
 		Key.Node = InUntypedNode;
 		Key.Options = InOptions;
+		if (TOptional<FMaterialGenerationResult> Found = GeneratedMaterials.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedMaterials.Mutex);
-			FGeneratedMaterialsMap::ValueType* Found = GeneratedMaterials.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -120,10 +116,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedMaterials.Mutex);
-			GeneratedMaterials.Map.Add(Key, Result);
-		}
+		Result = GeneratedMaterials.FindOrAdd(Key, Result);
 	}
 
 

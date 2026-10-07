@@ -23,13 +23,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Node;
 		Key.Options = Options;
+		if (TOptional<FMaterialObjectGenerationResult> Found = GeneratedMaterialObjects.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedMaterialObjects.Mutex);
-			if (const FGeneratedMaterialObjectsMap::ValueType* Found = GeneratedMaterialObjects.Map.Find(Key))
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		switch (Node->GetType()->Type)
@@ -46,10 +43,7 @@ namespace UE::Mutable::Private
 			unimplemented();
 		}
 
-		{
-			UE::TUniqueLock Lock(GeneratedMaterialObjects.Mutex);
-			GeneratedMaterialObjects.Map.Add(Key, Result);
-		}
+		Result = GeneratedMaterialObjects.FindOrAdd(Key, Result);
 	}
 
 

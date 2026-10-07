@@ -65,8 +65,13 @@ namespace UE::Mutable::Private
 
 		friend uint32 GetTypeHash(const TPassthroughObjectPtr& Object)
 		{
-			uint32 Hash = GetTypeHash(Object.Resource);
-			return Hash;
+			// Hash the snapshot: operator== compares it.
+			if (Object.StableSnapshot.template IsType<PASSTHROUGH_ID>())
+			{
+				return ::GetTypeHash(Object.StableSnapshot.template Get<PASSTHROUGH_ID>());
+			}
+
+			return PointerHash(Object.StableSnapshot.template Get<TStrongObjectPtr<UObject>>().Get());
 		}
 
 		bool IsResolved() const

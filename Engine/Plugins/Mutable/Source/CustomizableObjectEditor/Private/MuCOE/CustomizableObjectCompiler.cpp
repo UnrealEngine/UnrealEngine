@@ -46,6 +46,14 @@ class UTexture2D;
 #define UE_MUTABLE_PRELOAD_REGION		TEXT("Mutable Preload")
 #define UE_MUTABLE_SAVEDD_REGION		TEXT("Mutable SaveDD")
 
+/**
+ * Package access scope for work done on behalf of the current compilation: records on the compiled object's package,
+ * or on nothing when there is no current compilation (instead of on whatever package the caller is processing).
+ */
+#define UE_MUTABLE_TRACK_REFERENCING_COMPILED_OBJECT_SCOPED(CompiledObject) \
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED((CompiledObject) ? (CompiledObject)->GetPackage()->GetFName() : FName(), \
+		(CompiledObject) ? PackageAccessTrackingOps::NAME_PostLoad : PackageAccessTrackingOps::NAME_ResetContext)
+
 
 void FCustomizableObjectCompiler::Tick(bool bBlocking)
 {
@@ -72,8 +80,7 @@ void FCustomizableObjectCompiler::Tick(bool bBlocking)
 	{
 		bFinished = false;
 	}
-	FName CurrentPackageName = CurrentObject ? CurrentObject->GetPackage()->GetFName() : NAME_None;
-	UE_TRACK_REFERENCING_PACKAGE_SCOPED(CurrentPackageName, PackageAccessTrackingOps::NAME_PostLoad);
+	UE_MUTABLE_TRACK_REFERENCING_COMPILED_OBJECT_SCOPED(CurrentObject);
 
 	if (LoadModelDataFromDDCEvent.IsValid())
 	{
@@ -375,13 +382,17 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 
 	// Now that we know for sure that the CO is locked and there are no pending updates of instances using the CO,
 	// destroy any live update instances, as they become invalid when recompiling the CO
-	for (TObjectIterator<UCustomizableObjectInstance> It; It; ++It)
 	{
-		UCustomizableObjectInstance* Instance = *It;
-		if (IsValid(Instance) &&
-			Instance->GetCustomizableObject() == CurrentObject)
+		// Visits only the instances loaded in this process; they are not inputs of the compiled object.
+		UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+		for (TObjectIterator<UCustomizableObjectInstance> It; It; ++It)
 		{
-			Instance->DestroyLiveUpdateInstance();
+			UCustomizableObjectInstance* Instance = *It;
+			if (IsValid(Instance) &&
+				Instance->GetCustomizableObject() == CurrentObject)
+			{
+				Instance->DestroyLiveUpdateInstance();
+			}
 		}
 	}
 
@@ -868,6 +879,10 @@ void FCustomizableObjectCompiler::ProcessCompileTasks()
 	MUTABLE_CPUPROFILER_SCOPE(CompileTasks);
 
 	check(IsInGameThread());
+
+	// The tasks (mesh conversions and the loads they trigger) belong to the current compilation, not to whatever
+	// package the caller of Tick or ForceFinishCompilation is processing.
+	UE_MUTABLE_TRACK_REFERENCING_COMPILED_OBJECT_SCOPED(CurrentObject);
 
 	// See if there are compile-time tasks to run
 	constexpr double MaxSecondsPerFrame = 0.1;
