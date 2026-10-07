@@ -29,10 +29,6 @@
 		{
 			"Name": "ToolsetRegistry",
 			"Enabled": true
-		},
-		{
-			"Name": "AutomationUtils",
-			"Enabled": true
 		}
 	]
 }

@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutomationUtilsBlueprintLibrary.h"
 #include "Animation/Skeleton.h"
 #include "CoreMinimal.h"
 #include "Editor.h"
@@ -11,6 +10,7 @@
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Subsystems/EditorAssetSubsystem.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -30,17 +30,13 @@ BEGIN_DEFINE_SPEC(FPhysicsAssetToolsetSpec, "AIAssistant.Toolsets.PhysicsToolset
 	// Writable copy of the engine's default skeletal mesh, so CreateFromMesh isn't
 	// asked to write next to a mesh living in read-only /Engine content.
 	FString TestMeshPath;
-	// Guid-named per test run, so a leftover copy can't collide with the next one.
-	FString TestFolder;
+	TUniquePtr<FTestAssetSandbox> Sandbox;
 
-	/** Mounts the automation sandbox and duplicates the engine's default skeletal mesh into it. */
+	/** Creates a sandbox and duplicates the engine's default skeletal mesh into it. */
 	void SetUpMeshFixture()
 	{
-		UAutomationUtilsBlueprintLibrary::AddAutomationMountPoint(TEXT("/Automation/"));
-		TestFolder = FString::Printf(
-			TEXT("/Automation/PhysicsAssetToolsetSpec_%s/"), *FGuid::NewGuid().ToString());
-		UEditorAssetLibrary::MakeDirectory(TestFolder);
-		TestMeshPath = TestFolder + TEXT("DefaultSkeletalMesh_Test");
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("PhysicsAssetToolsetSpec"));
+		TestMeshPath = Sandbox->Folder() / TEXT("DefaultSkeletalMesh_Test");
 		UEditorAssetLibrary::DuplicateAsset(
 			TEXT("/Engine/EditorMeshes/SkeletalMesh/DefaultSkeletalMesh"), TestMeshPath);
 	}
@@ -60,10 +56,8 @@ BEGIN_DEFINE_SPEC(FPhysicsAssetToolsetSpec, "AIAssistant.Toolsets.PhysicsToolset
 				}
 			}
 		}
-		UEditorAssetLibrary::DeleteDirectory(TestFolder);
-		UAutomationUtilsBlueprintLibrary::RemoveAutomationMountPoint(TEXT("/Automation/"));
+		Sandbox.Reset();
 		TestMeshPath.Empty();
-		TestFolder.Empty();
 	}
 
 	/** Creates a minimal in-memory physics asset with a single body named "TestBone". */
