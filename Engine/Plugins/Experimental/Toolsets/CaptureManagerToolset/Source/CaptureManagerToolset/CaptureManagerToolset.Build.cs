@@ -26,7 +26,12 @@ public class CaptureManagerToolset : ModuleRules
 			"ImgMedia",
 			"ImageCore",
 			"ImageWrapper",
-			"CaptureManagerEditorSettings"
+			"CaptureManagerEditorSettings",
+			"CaptureManagerDeviceBlueprint", // UCaptureManagerDeviceSession (Internal/) for ListDeviceTakes / DownloadDeviceTakes
+			"CaptureUtils",
+			"CaptureProtocolStack",          // FDiscoveryMessenger for DiscoverDevices (re-exports CaptureUtils -> Networking/Sockets)
+			"MetaHumanToolsetCore",          // FMetaHumanToolsetNotifier download progress toast
+			"Networking"                     // FIPv4Address::Parse validation of Endpoint.IpAddress
 		});
 	}
 }

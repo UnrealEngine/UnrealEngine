@@ -38,6 +38,10 @@
 		{
 			"Name": "MetaHuman",
 			"Enabled": true
+		},
+		{
+			"Name": "MetaHumanToolsetCore",
+			"Enabled": true
 		}
 	]
 }

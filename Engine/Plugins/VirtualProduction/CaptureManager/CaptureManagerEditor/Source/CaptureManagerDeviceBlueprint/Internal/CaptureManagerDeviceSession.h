@@ -8,6 +8,8 @@
 
 #include "CaptureManagerDeviceSession.generated.h"
 
+#define UE_API CAPTUREMANAGERDEVICEBLUEPRINT_API
+
 namespace UE::CaptureManager
 {
 struct FScopedOperation;
@@ -55,7 +57,7 @@ struct FCaptureManagerDeviceTakeInfo
 };
 
 /** Represents a connection to a device. Obtained from UCaptureManagerDeviceBlueprintLibrary and passed to all device operations. */
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, MinimalAPI)
 class UCaptureManagerDeviceSession : public UObject
 {
 	// Thread safety: public methods are safe to call from any thread. The async Blueprint wrappers
@@ -65,28 +67,28 @@ class UCaptureManagerDeviceSession : public UObject
 
 public:
 
-	~UCaptureManagerDeviceSession();
+	UE_API ~UCaptureManagerDeviceSession();
 
 	/** Display name for this device. Defaults to "IP:Port" on connect. Set to a friendly name if desired. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Device")
 	FString Name;
 
-	bool Connect(const FString& IpAddress, int32 Port, int32 TimeoutSeconds, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage);
-	void Disconnect();
+	UE_API bool Connect(const FString& IpAddress, int32 Port, int32 TimeoutSeconds, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage);
+	UE_API void Disconnect();
 
-	bool FetchTakes(TArray<FCaptureManagerDeviceTakeInfo>& OutTakes, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage);
+	UE_API bool FetchTakes(TArray<FCaptureManagerDeviceTakeInfo>& OutTakes, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage);
 
 	using FOnDownloadProgress = TFunction<void(float Progress)>;
-	bool DownloadTake(const FString& TakeName, const FString& DownloadRootDirectory, FString& OutTakeDirectory, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage, FOnDownloadProgress OnProgress = nullptr);
+	UE_API bool DownloadTake(const FString& TakeName, const FString& DownloadRootDirectory, FString& OutTakeDirectory, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage, FOnDownloadProgress OnProgress = nullptr);
 
-	bool CancelDownload(const FString& TakeName, FText& OutErrorMessage);
+	UE_API bool CancelDownload(const FString& TakeName, FText& OutErrorMessage);
 
-	void CancelAllDownloads();
-	bool IsDownloadCancelRequested() const;
-	void ClearDownloadCancelRequest();
+	UE_API void CancelAllDownloads();
+	UE_API bool IsDownloadCancelRequested() const;
+	UE_API void ClearDownloadCancelRequest();
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Device")
-	bool IsConnected() const;
+	UE_API bool IsConnected() const;
 
 private:
 
@@ -102,3 +104,5 @@ private:
 	TSharedPtr<FImpl, ESPMode::ThreadSafe> Impl;
 	bool bConnectCanceled = false;
 };
+
+#undef UE_API

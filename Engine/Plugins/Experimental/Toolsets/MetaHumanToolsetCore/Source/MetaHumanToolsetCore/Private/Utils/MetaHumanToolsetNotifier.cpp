@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Utils/MetaHumanDepthGeneratorNotifier.h"
+#include "Utils/MetaHumanToolsetNotifier.h"
 
 #include "Async/Async.h"
 #include "Framework/Application/SlateApplication.h"
@@ -12,13 +12,32 @@
 
 #include <atomic>
 
-#define LOCTEXT_NAMESPACE "MetaHumanDepthGeneratorNotifier"
+#define LOCTEXT_NAMESPACE "MetaHumanToolsetNotifier"
 
-class FMetaHumanDepthGeneratorNotifier::FImpl
+namespace UE::MetaHumanToolsetNotifier::Private
+{
+	FText OrDefault(const FText& InText, const FText& InDefault)
+	{
+		return InText.IsEmpty() ? InDefault : InText;
+	}
+
+	FMetaHumanToolsetNotifier::FFormatConfig ResolveFormatConfig(const FMetaHumanToolsetNotifier::FFormatConfig& InConfig)
+	{
+		FMetaHumanToolsetNotifier::FFormatConfig Resolved = InConfig;
+		Resolved.StartingSubText = OrDefault(InConfig.StartingSubText, LOCTEXT("Starting", "Starting..."));
+		Resolved.ProgressRatioFormat = OrDefault(InConfig.ProgressRatioFormat, LOCTEXT("ProgressRatioFmt", "{0} / {1}"));
+		Resolved.ProgressFormat = OrDefault(InConfig.ProgressFormat, LOCTEXT("ProgressFmt", "{0}"));
+		Resolved.ElapsedFormat = OrDefault(InConfig.ElapsedFormat, LOCTEXT("ElapsedFmt", "Finished in {1}s."));
+		Resolved.AbandonedText = OrDefault(InConfig.AbandonedText, LOCTEXT("Abandoned", "The operation ended without reporting a result."));
+		return Resolved;
+	}
+}
+
+class FMetaHumanToolsetNotifier::FImpl
 {
 public:
 
-	explicit FImpl(const FText& InTitle);
+	FImpl(const FText& InTitle, const FFormatConfig& InFormatConfig);
 	~FImpl();
 
 	FImpl(const FImpl&) = delete;
@@ -31,43 +50,61 @@ public:
 	void AttachButton(const FText& InButtonText, FSimpleDelegate InButtonDelegate);
 
 	/**
-	 * Records the latest processed count from any thread.
+	 * Records the latest completed value from any thread.
 	 *
 	 * @return true when the caller should schedule a game-thread flush. False is the common answer on a
-	 *         busy pipeline - the throttle window is still open, a flush is already pending, or the run
+	 *         busy producer - the throttle window is still open, a flush is already pending, or the run
 	 *         has finished - and costs only a couple of atomic loads, so a per-frame caller does not pay
 	 *         to schedule work that would be discarded.
 	 */
-	bool StoreProgress(int32 InCompletedFrameCount);
+	bool StoreProgress(float InCompleted);
 
 	/**
 	 * Records the total from any thread. Returns whether a flush should be scheduled.
 	 *
 	 * Deliberately ignores the throttle window: this arrives once, before the first progress report, and
-	 * turns a bare count into a ratio, so it is worth showing immediately.
+	 * turns a bare value into a ratio, so it is worth showing immediately.
 	 */
-	bool StoreTotalFrameCount(int32 InTotalFrameCount);
+	bool StoreTotal(float InTotal);
 
-	/** Claims the single completion from any thread. Returns false when one already happened. */
-	bool ClaimFinish();
+	/**
+	 * Claims the single completion from any thread. Returns false when one already happened.
+	 *
+	 * On success, OutFinalCompleted receives the completed value as of the claim, so a progress report racing in
+	 * after Finish cannot change the count shown in the settled toast.
+	 */
+	bool ClaimFinish(float& OutFinalCompleted);
 
-	/** Game thread. Writes the pending counts into the toast. Already rate-limited by its scheduler. */
+	/** Any thread. True once a Finish has been claimed. */
+	bool IsFinished() const;
+
+	/** Game thread. Writes the pending values into the toast. Already rate-limited by its scheduler. */
 	void FlushProgress();
 
+	/** Game thread. Replaces the title and redraws progress, unless the toast has settled. */
+	void ApplyTitle(const FText& InTitle);
+
 	/** Game thread. Writes the final message and lets the toast fade. */
-	void Finish(const FText& InMessage, bool bInSucceeded);
+	void Finish(const FText& InMessage, bool bInSucceeded, float InFinalCompleted);
 
 private:
 
 	FText BuildProgressText() const;
 
+	/** Game thread only. False once Slate has shut down, when touching a notification is no longer safe. */
+	bool CanTouchSlate() const;
+
+	/** Game thread only. */
 	FText Title;
+
+	/** Resolved once at construction; immutable afterwards, so readable from any thread. */
+	const FFormatConfig FormatConfig;
 
 	/** Game thread only. Null when Slate is unavailable or the toast has already settled. */
 	TSharedPtr<SNotificationItem> ActiveItem;
 
-	std::atomic<int32> CompletedFrameCount{ 0 };
-	std::atomic<int32> TotalFrameCount{ 0 };
+	std::atomic<float> Completed{ 0.0f };
+	std::atomic<float> Total{ 0.0f };
 
 	/**
 	 * Earliest time another progress flush may be scheduled.
@@ -86,7 +123,7 @@ private:
 	 */
 	std::atomic<bool> bUpdateQueued{ false };
 
-	/** Set by the first Finish, after which progress reports are ignored. */
+	/** Set by the first Finish, after which progress and title updates are ignored. */
 	std::atomic<bool> bFinished{ false };
 
 	double StartTime = 0.0;
@@ -95,11 +132,14 @@ private:
 	static constexpr double UpdateThrottleSeconds = 0.25;
 };
 
-TSharedRef<FMetaHumanDepthGeneratorNotifier> FMetaHumanDepthGeneratorNotifier::Attach(const FText& InTitle, TOptional<FButtonInfo> InButtonInfo)
+TSharedRef<FMetaHumanToolsetNotifier> FMetaHumanToolsetNotifier::Attach(
+	const FText& InTitle,
+	TOptional<FButtonInfo> InButtonInfo,
+	const FFormatConfig& InFormatConfig)
 {
 	check(IsInGameThread());
 
-	TSharedRef<FMetaHumanDepthGeneratorNotifier> Notifier = MakeShared<FMetaHumanDepthGeneratorNotifier>(InTitle, FPrivateToken());
+	TSharedRef<FMetaHumanToolsetNotifier> Notifier = MakeShared<FMetaHumanToolsetNotifier>(InTitle, InFormatConfig, FPrivateToken());
 	Notifier->Impl->StartShowing();
 
 	if (InButtonInfo.IsSet())
@@ -111,14 +151,14 @@ TSharedRef<FMetaHumanDepthGeneratorNotifier> FMetaHumanDepthGeneratorNotifier::A
 	return Notifier;
 }
 
-FMetaHumanDepthGeneratorNotifier::FMetaHumanDepthGeneratorNotifier(const FText& InTitle, FPrivateToken)
-	: Impl(MakePimpl<FImpl>(InTitle))
+FMetaHumanToolsetNotifier::FMetaHumanToolsetNotifier(const FText& InTitle, const FFormatConfig& InFormatConfig, FPrivateToken)
+	: Impl(MakePimpl<FImpl>(InTitle, InFormatConfig))
 {
 }
 
-FMetaHumanDepthGeneratorNotifier::~FMetaHumanDepthGeneratorNotifier() = default;
+FMetaHumanToolsetNotifier::~FMetaHumanToolsetNotifier() = default;
 
-void FMetaHumanDepthGeneratorNotifier::RunOnGameThread(TUniqueFunction<void(FImpl&)> InWork)
+void FMetaHumanToolsetNotifier::RunOnGameThread(TUniqueFunction<void(FImpl&)> InWork)
 {
 	if (IsInGameThread())
 	{
@@ -132,9 +172,9 @@ void FMetaHumanDepthGeneratorNotifier::RunOnGameThread(TUniqueFunction<void(FImp
 	});
 }
 
-void FMetaHumanDepthGeneratorNotifier::SetTotalFrameCount(int32 InTotalFrameCount)
+void FMetaHumanToolsetNotifier::SetTotal(float InTotal)
 {
-	if (!Impl->StoreTotalFrameCount(InTotalFrameCount))
+	if (!Impl->StoreTotal(InTotal))
 	{
 		return;
 	}
@@ -145,9 +185,9 @@ void FMetaHumanDepthGeneratorNotifier::SetTotalFrameCount(int32 InTotalFrameCoun
 	});
 }
 
-void FMetaHumanDepthGeneratorNotifier::UpdateProgress(int32 InCompletedFrameCount)
+void FMetaHumanToolsetNotifier::UpdateProgress(float InCompleted)
 {
-	if (!Impl->StoreProgress(InCompletedFrameCount))
+	if (!Impl->StoreProgress(InCompleted))
 	{
 		return;
 	}
@@ -158,39 +198,55 @@ void FMetaHumanDepthGeneratorNotifier::UpdateProgress(int32 InCompletedFrameCoun
 	});
 }
 
-void FMetaHumanDepthGeneratorNotifier::FinishSuccess(const FText& InMessage)
+void FMetaHumanToolsetNotifier::SetTitle(const FText& InTitle)
 {
-	if (!Impl->ClaimFinish())
+	if (Impl->IsFinished())
 	{
 		return;
 	}
 
-	RunOnGameThread([Message = InMessage](FImpl& InImpl)
+	RunOnGameThread([Title = InTitle](FImpl& InImpl)
 	{
-		InImpl.Finish(Message, true);
+		InImpl.ApplyTitle(Title);
 	});
 }
 
-void FMetaHumanDepthGeneratorNotifier::FinishFailure(const FText& InMessage)
+void FMetaHumanToolsetNotifier::FinishSuccess(const FText& InMessage)
 {
-	if (!Impl->ClaimFinish())
+	float FinalCompleted = 0.0f;
+	if (!Impl->ClaimFinish(FinalCompleted))
 	{
 		return;
 	}
 
-	RunOnGameThread([Message = InMessage](FImpl& InImpl)
+	RunOnGameThread([Message = InMessage, FinalCompleted](FImpl& InImpl)
 	{
-		InImpl.Finish(Message, false);
+		InImpl.Finish(Message, true, FinalCompleted);
 	});
 }
 
-FMetaHumanDepthGeneratorNotifier::FImpl::FImpl(const FText& InTitle)
+void FMetaHumanToolsetNotifier::FinishFailure(const FText& InMessage)
+{
+	float FinalCompleted = 0.0f;
+	if (!Impl->ClaimFinish(FinalCompleted))
+	{
+		return;
+	}
+
+	RunOnGameThread([Message = InMessage, FinalCompleted](FImpl& InImpl)
+	{
+		InImpl.Finish(Message, false, FinalCompleted);
+	});
+}
+
+FMetaHumanToolsetNotifier::FImpl::FImpl(const FText& InTitle, const FFormatConfig& InFormatConfig)
 	: Title(InTitle)
+	, FormatConfig(UE::MetaHumanToolsetNotifier::Private::ResolveFormatConfig(InFormatConfig))
 	, StartTime(FPlatformTime::Seconds())
 {
 }
 
-FMetaHumanDepthGeneratorNotifier::FImpl::~FImpl()
+FMetaHumanToolsetNotifier::FImpl::~FImpl()
 {
 	if (!ActiveItem.IsValid())
 	{
@@ -200,11 +256,16 @@ FMetaHumanDepthGeneratorNotifier::FImpl::~FImpl()
 	// The last reference to the notifier can be released on a worker, so the toast cannot simply be
 	// expired here. Hand it to the game thread and let the final release happen there; if that never
 	// runs because the engine is shutting down, the toast dies with the notification manager anyway.
-	auto ExpireAbandonedToast = [](TSharedPtr<SNotificationItem> InItem)
+	auto ExpireAbandonedToast = [AbandonedText = FormatConfig.AbandonedText](TSharedPtr<SNotificationItem> InItem)
 	{
+		if (!FSlateApplication::IsInitialized())
+		{
+			return;
+		}
+
 		if (InItem->GetCompletionState() == SNotificationItem::CS_Pending)
 		{
-			InItem->SetText(LOCTEXT("DepthAbandoned", "Depth generation ended without reporting a result."));
+			InItem->SetText(AbandonedText);
 			InItem->SetHyperlink(nullptr);
 			InItem->SetSubText(FText::GetEmpty());
 			InItem->SetCompletionState(SNotificationItem::CS_Fail);
@@ -225,7 +286,7 @@ FMetaHumanDepthGeneratorNotifier::FImpl::~FImpl()
 	});
 }
 
-void FMetaHumanDepthGeneratorNotifier::FImpl::StartShowing()
+void FMetaHumanToolsetNotifier::FImpl::StartShowing()
 {
 	check(IsInGameThread());
 
@@ -249,11 +310,11 @@ void FMetaHumanDepthGeneratorNotifier::FImpl::StartShowing()
 	if (ActiveItem.IsValid())
 	{
 		ActiveItem->SetCompletionState(SNotificationItem::CS_Pending);
-		ActiveItem->SetSubText(LOCTEXT("DepthStarting", "Starting..."));
+		ActiveItem->SetSubText(FormatConfig.StartingSubText);
 	}
 }
 
-void FMetaHumanDepthGeneratorNotifier::FImpl::AttachButton(const FText& InButtonText, FSimpleDelegate InButtonDelegate)
+void FMetaHumanToolsetNotifier::FImpl::AttachButton(const FText& InButtonText, FSimpleDelegate InButtonDelegate)
 {
 	check(IsInGameThread());
 
@@ -271,11 +332,11 @@ void FMetaHumanDepthGeneratorNotifier::FImpl::AttachButton(const FText& InButton
 	ActiveItem->SetHyperlink(InButtonDelegate, InButtonText);
 }
 
-bool FMetaHumanDepthGeneratorNotifier::FImpl::StoreProgress(int32 InCompletedFrameCount)
+bool FMetaHumanToolsetNotifier::FImpl::StoreProgress(float InCompleted)
 {
 	// Stored unconditionally even when the update is throttled away, so whichever flush does run reports
-	// the newest count rather than the one that happened to win a window.
-	CompletedFrameCount.store(InCompletedFrameCount, std::memory_order_relaxed);
+	// the newest value rather than the one that happened to win a window.
+	Completed.store(InCompleted, std::memory_order_relaxed);
 
 	if (bFinished.load(std::memory_order_acquire))
 	{
@@ -300,9 +361,9 @@ bool FMetaHumanDepthGeneratorNotifier::FImpl::StoreProgress(int32 InCompletedFra
 	return !bUpdateQueued.exchange(true, std::memory_order_acq_rel);
 }
 
-bool FMetaHumanDepthGeneratorNotifier::FImpl::StoreTotalFrameCount(int32 InTotalFrameCount)
+bool FMetaHumanToolsetNotifier::FImpl::StoreTotal(float InTotal)
 {
-	TotalFrameCount.store(InTotalFrameCount, std::memory_order_relaxed);
+	Total.store(InTotal, std::memory_order_relaxed);
 
 	if (bFinished.load(std::memory_order_acquire))
 	{
@@ -312,36 +373,52 @@ bool FMetaHumanDepthGeneratorNotifier::FImpl::StoreTotalFrameCount(int32 InTotal
 	return !bUpdateQueued.exchange(true, std::memory_order_acq_rel);
 }
 
-bool FMetaHumanDepthGeneratorNotifier::FImpl::ClaimFinish()
+bool FMetaHumanToolsetNotifier::FImpl::ClaimFinish(float& OutFinalCompleted)
 {
-	return !bFinished.exchange(true, std::memory_order_acq_rel);
-}
-
-FText FMetaHumanDepthGeneratorNotifier::FImpl::BuildProgressText() const
-{
-	const int32 Completed = CompletedFrameCount.load(std::memory_order_relaxed);
-	const int32 Total = TotalFrameCount.load(std::memory_order_relaxed);
-
-	if (Total > 0)
+	if (bFinished.exchange(true, std::memory_order_acq_rel))
 	{
-		return FText::Format(
-			LOCTEXT("DepthProgressRatioFmt", "Processed {0} / {1} frames..."),
-			FText::AsNumber(Completed),
-			FText::AsNumber(Total));
+		return false;
 	}
 
-	return FText::Format(LOCTEXT("DepthProgressFmt", "Processed {0} frames..."), FText::AsNumber(Completed));
+	OutFinalCompleted = Completed.load(std::memory_order_relaxed);
+	return true;
 }
 
-void FMetaHumanDepthGeneratorNotifier::FImpl::FlushProgress()
+bool FMetaHumanToolsetNotifier::FImpl::IsFinished() const
+{
+	return bFinished.load(std::memory_order_acquire);
+}
+
+bool FMetaHumanToolsetNotifier::FImpl::CanTouchSlate() const
+{
+	return ActiveItem.IsValid() && FSlateApplication::IsInitialized();
+}
+
+FText FMetaHumanToolsetNotifier::FImpl::BuildProgressText() const
+{
+	const float CompletedValue = Completed.load(std::memory_order_relaxed);
+	const float TotalValue = Total.load(std::memory_order_relaxed);
+
+	if (TotalValue > 0.0f)
+	{
+		return FText::Format(
+			FormatConfig.ProgressRatioFormat,
+			FText::AsNumber(CompletedValue, &FormatConfig.NumberFormat),
+			FText::AsNumber(TotalValue, &FormatConfig.NumberFormat));
+	}
+
+	return FText::Format(FormatConfig.ProgressFormat, FText::AsNumber(CompletedValue, &FormatConfig.NumberFormat));
+}
+
+void FMetaHumanToolsetNotifier::FImpl::FlushProgress()
 {
 	check(IsInGameThread());
 
 	// Cleared before the early returns below so that a report arriving during this flush can still queue
-	// the next one; dropping the flag late would strand the most recent count.
+	// the next one; dropping the flag late would strand the most recent value.
 	bUpdateQueued.store(false, std::memory_order_release);
 
-	if (!ActiveItem.IsValid() || bFinished.load(std::memory_order_acquire))
+	if (!CanTouchSlate() || bFinished.load(std::memory_order_acquire))
 	{
 		return;
 	}
@@ -349,12 +426,28 @@ void FMetaHumanDepthGeneratorNotifier::FImpl::FlushProgress()
 	ActiveItem->SetSubText(BuildProgressText());
 }
 
-void FMetaHumanDepthGeneratorNotifier::FImpl::Finish(const FText& InMessage, bool bInSucceeded)
+void FMetaHumanToolsetNotifier::FImpl::ApplyTitle(const FText& InTitle)
 {
 	check(IsInGameThread());
 
-	if (!ActiveItem.IsValid())
+	Title = InTitle;
+
+	if (!CanTouchSlate() || bFinished.load(std::memory_order_acquire))
 	{
+		return;
+	}
+
+	ActiveItem->SetText(Title);
+	ActiveItem->SetSubText(BuildProgressText());
+}
+
+void FMetaHumanToolsetNotifier::FImpl::Finish(const FText& InMessage, bool bInSucceeded, float InFinalCompleted)
+{
+	check(IsInGameThread());
+
+	if (!CanTouchSlate())
+	{
+		ActiveItem.Reset();
 		return;
 	}
 
@@ -363,8 +456,8 @@ void FMetaHumanDepthGeneratorNotifier::FImpl::Finish(const FText& InMessage, boo
 	ActiveItem->SetCompletionState(bInSucceeded ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 	ActiveItem->SetText(InMessage);
 	ActiveItem->SetSubText(FText::Format(
-		LOCTEXT("DepthElapsedFmt", "{0} frames in {1}s."),
-		FText::AsNumber(CompletedFrameCount.load(std::memory_order_relaxed)),
+		FormatConfig.ElapsedFormat,
+		FText::AsNumber(InFinalCompleted, &FormatConfig.NumberFormat),
 		FText::AsNumber(FMath::RoundToInt(ElapsedSeconds))));
 
 	if (!bInSucceeded)
@@ -377,7 +470,7 @@ void FMetaHumanDepthGeneratorNotifier::FImpl::Finish(const FText& InMessage, boo
 			{
 				OutputLogModule->FocusOutputLog();
 			}
-		}), LOCTEXT("DepthOpenOutputLog", "Open Output Log"));
+		}), LOCTEXT("OpenOutputLog", "Open Output Log"));
 	}
 	else
 	{

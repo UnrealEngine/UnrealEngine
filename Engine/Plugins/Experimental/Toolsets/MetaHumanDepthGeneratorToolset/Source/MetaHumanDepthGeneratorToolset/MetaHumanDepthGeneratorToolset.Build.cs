@@ -21,9 +21,7 @@ public class MetaHumanDepthGeneratorToolset : ModuleRules
 			"MetaHumanCaptureSource",  // EMetaHumanCaptureDepthPrecisionType / EMetaHumanCaptureDepthResolutionType
 			"MetaHumanDepthGenerator", // Internal/MetaHumanDepthGenerationService.h - the dialog-free generation service
 			"ImgMedia",                // UImgMediaSource, returned by the generation service
-			"Slate",                   // FSlateNotificationManager / SNotificationItem - the progress toast
-			"SlateCore",
-			"OutputLog",               // FOutputLogModule::FocusOutputLog, from the failed toast's hyperlink
+			"MetaHumanToolsetCore",    // FMetaHumanToolsetNotifier - the progress toast
 		});
 	}
 }

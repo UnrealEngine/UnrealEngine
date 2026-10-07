@@ -8,7 +8,7 @@
 #include "CaptureData.h"
 #include "ImgMediaSource.h"
 #include "MetaHumanDepthGenerationService.h"
-#include "Utils/MetaHumanDepthGeneratorNotifier.h"
+#include "Utils/MetaHumanToolsetNotifier.h"
 
 #include "Async/Async.h"
 #include "HAL/CriticalSection.h"
@@ -384,17 +384,24 @@ UMetaHumanGenerateDepthAsyncResult* UMetaHumanDepthGeneratorTools::GenerateFoota
 
 	Result->Start();
 
-	FMetaHumanDepthGeneratorNotifier::FButtonInfo ButtonInfo = 
+	FMetaHumanToolsetNotifier::FButtonInfo ButtonInfo = 
 	{
 		.Text = LOCTEXT("DepthGeneratingCancel", "Cancel Process"), 
 		.Delegate = FSimpleDelegate::CreateUObject(Result, &UMetaHumanGenerateDepthAsyncResult::RequestCancel)
 	};
 
+	FMetaHumanToolsetNotifier::FFormatConfig FormatConfig;
+	FormatConfig.StartingSubText = LOCTEXT("DepthStarting", "Starting...");
+	FormatConfig.ProgressRatioFormat = LOCTEXT("DepthProgressRatioFmt", "Processed {0} / {1} frames...");
+	FormatConfig.ProgressFormat = LOCTEXT("DepthProgressFmt", "Processed {0} frames...");
+	FormatConfig.ElapsedFormat = LOCTEXT("DepthElapsedFmt", "{0} frames in {1}s.");
+	FormatConfig.AbandonedText = LOCTEXT("DepthAbandoned", "Depth generation ended without reporting a result.");
+
 	// Only opened once the validation gate has passed. The rejections above resolve instantly, and a toast
 	// that appears and disappears in the same frame is noise rather than feedback; they are reported to the
 	// user through the tool call's own error instead.
-	TSharedRef<FMetaHumanDepthGeneratorNotifier> Notifier = FMetaHumanDepthGeneratorNotifier::Attach(
-		FText::Format(LOCTEXT("DepthGeneratingFmt", "Generating depth for {0}"), FText::FromString(CaptureName)), MoveTemp(ButtonInfo));
+	TSharedRef<FMetaHumanToolsetNotifier> Notifier = FMetaHumanToolsetNotifier::Attach(
+		FText::Format(LOCTEXT("DepthGeneratingFmt", "Generating depth for {0}"), FText::FromString(CaptureName)), MoveTemp(ButtonInfo), FormatConfig);
 
 	// Keep the capture and its calibration alive across the async gap; the tool holds the only guaranteed
 	// reference for the duration of the call. These are released when the worker lambda is destroyed, so
@@ -422,12 +429,12 @@ UMetaHumanGenerateDepthAsyncResult* UMetaHumanDepthGeneratorTools::GenerateFoota
 			// before doing so - which is why OnProgress can be left connected for every frame.
 			Callbacks.OnInitialized = [Notifier](const DepthGeneration::FDepthGenerationInitInfo& InInitInfo)
 			{
-				Notifier->SetTotalFrameCount(InInitInfo.TotalFrameCount);
+				Notifier->SetTotal(static_cast<float>(InInitInfo.TotalFrameCount));
 			};
 
 			Callbacks.OnProgress = [Notifier](int32 InCompletedFrameCount)
 			{
-				Notifier->UpdateProgress(InCompletedFrameCount);
+				Notifier->UpdateProgress(static_cast<float>(InCompletedFrameCount));
 			};
 
 			// Wired so the pipeline stops promptly if a cancellation token is ever installed on the
@@ -463,7 +470,7 @@ UMetaHumanGenerateDepthAsyncResult* UMetaHumanDepthGeneratorTools::GenerateFoota
 			// The pipeline's own total is authoritative, and the last progress tick may have been dropped by
 			// the throttle. Reporting it here costs nothing and makes the toast's final count exact: the
 			// notifier records every count it is given even when it declines to schedule a redraw for it.
-			Notifier->UpdateProgress(Generated.GeneratedFrameCount);
+			Notifier->UpdateProgress(static_cast<float>(Generated.GeneratedFrameCount));
 			Notifier->FinishSuccess(FText::Format(
 				LOCTEXT("DepthSucceededFmt", "Generated depth for {0}"),
 				FText::FromString(CaptureName)));

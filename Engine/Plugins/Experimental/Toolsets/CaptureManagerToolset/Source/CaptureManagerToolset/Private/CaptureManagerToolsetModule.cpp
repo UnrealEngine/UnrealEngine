@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CaptureManagerDeviceTools.h"
 #include "CaptureManagerIngestTools.h"
 #include "CaptureManagerInspectionTools.h"
 
@@ -14,8 +15,10 @@ public:
 	{
 		IngestToolsetClass = UCaptureManagerIngestTools::StaticClass();
 		InspectionToolsetClass = UCaptureManagerInspectionTools::StaticClass();
+		DeviceToolsetClass = UCaptureManagerDeviceTools::StaticClass();
 		UToolsetRegistry::RegisterToolsetClass(IngestToolsetClass);
 		UToolsetRegistry::RegisterToolsetClass(InspectionToolsetClass);
+		UToolsetRegistry::RegisterToolsetClass(DeviceToolsetClass);
 	}
 
 	virtual void ShutdownModule() override
@@ -24,6 +27,7 @@ public:
 		{
 			UToolsetRegistry::UnregisterToolsetClass(IngestToolsetClass);
 			UToolsetRegistry::UnregisterToolsetClass(InspectionToolsetClass);
+			UToolsetRegistry::UnregisterToolsetClass(DeviceToolsetClass);
 		}
 	}
 
@@ -31,6 +35,7 @@ private:
 
 	UClass* IngestToolsetClass;
 	UClass* InspectionToolsetClass;
+	UClass* DeviceToolsetClass;
 };
 
 IMPLEMENT_MODULE(FCaptureManagerToolsetModule, CaptureManagerToolset);
