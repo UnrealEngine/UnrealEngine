@@ -1126,11 +1126,11 @@ namespace UnrealBuildTool
 			VersionNumberRange? Banned = BannedVisualCppVersions.FirstOrDefault(x => x.Contains(Version));
 			if (Banned != null)
 			{
-				Error = $"UnrealBuildTool has banned the MSVC {Banned} toolchains due to compiler issues. Please install a different toolchain such as {PreferredVisualCppVersions.Max(x => x.Min)} by opening the generated solution and installing recommended components or from the Visual Studio installer.";
+				Error = $"UnrealBuildTool has banned the MSVC {Banned} toolchains due to compiler issues. Please install a different toolchain such as {SuggestedVisualCppVersion} by opening the generated solution and installing recommended components or from the Visual Studio installer.";
 			}
 			else if (Version < MinimumVisualCppVersion)
 			{
-				Error = $"UnrealBuildTool requires at minimum the MSVC {MinimumVisualCppVersion} toolchain. Please install a later toolchain such as {PreferredVisualCppVersions.Max(x => x.Min)} from the Visual Studio installer.";
+				Error = $"UnrealBuildTool requires at minimum the MSVC {MinimumVisualCppVersion} toolchain. Please install a later toolchain such as {SuggestedVisualCppVersion} from the Visual Studio installer.";
 			}
 
 			if (HasX64ToolChain(ToolChainDir, HostArchitecture))
@@ -1171,11 +1171,11 @@ namespace UnrealBuildTool
 				VersionNumberRange? Banned = BannedClangVersions.FirstOrDefault(x => x.Contains(Version));
 				if (Banned != null)
 				{
-					Error = $"UnrealBuildTool has banned the Clang {Banned} toolchains due to compiler issues. Please install a different toolchain such as {PreferredClangVersions.Max(x => x.Min)} from LLVM.";
+					Error = $"UnrealBuildTool has banned the Clang {Banned} toolchains due to compiler issues. Please install a different toolchain such as {SuggestedClangVersion} from LLVM.";
 				}
 				else if (Version < MinimumClangVersion)
 				{
-					Error = $"UnrealBuildTool requires at minimum the Clang {MinimumClangVersion} toolchain. Please install a later toolchain such as {PreferredClangVersions.Max(x => x.Min)} from LLVM.";
+					Error = $"UnrealBuildTool requires at minimum the Clang {MinimumClangVersion} toolchain. Please install a later toolchain such as {SuggestedClangVersion} from LLVM.";
 				}
 
 				UnrealArch HostArchitecture;
@@ -1555,6 +1555,43 @@ namespace UnrealBuildTool
 		static VersionNumber MinimumIntelOneApiVersion => SDK.GetRequiredVersionNumberFromConfig("MinimumIntelOneApiVersion");
 
 		/// <summary>
+		/// The MSVC version to suggest installing when a toolchain is rejected
+		/// </summary>
+		static VersionNumber SuggestedVisualCppVersion => GetSuggestedVersion(PreferredVisualCppVersions, BannedVisualCppVersions) ?? PreferredVisualCppVersions.Max(x => x.Min)!;
+
+		/// <summary>
+		/// The Clang version to suggest installing when a toolchain is rejected
+		/// </summary>
+		static VersionNumber SuggestedClangVersion => GetSuggestedVersion(PreferredClangVersions, BannedClangVersions) ?? PreferredClangVersions.Max(x => x.Min)!;
+
+		/// <summary>
+		/// Finds the lowest version in the newest preferred range that is not banned
+		/// </summary>
+		/// <param name="PreferredVersions">Preferred version ranges</param>
+		/// <param name="BannedVersions">Banned version ranges</param>
+		/// <returns>The version to suggest, or null if every preferred range is entirely banned</returns>
+		static VersionNumber? GetSuggestedVersion(VersionNumberRange[] PreferredVersions, VersionNumberRange[] BannedVersions)
+		{
+			foreach (VersionNumberRange PreferredRange in PreferredVersions.OrderByDescending(x => x.Min))
+			{
+				VersionNumber Version = PreferredRange.Min;
+				VersionNumberRange? BannedRange;
+				while ((BannedRange = BannedVersions.FirstOrDefault(x => x.Contains(Version))) != null)
+				{
+					int[] Components = [.. BannedRange.Max.Components];
+					Components[^1]++;
+					Version = new VersionNumber(Components);
+				}
+
+				if (PreferredRange.Contains(Version))
+				{
+					return Version;
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
 		/// If a toolchain version is a preferred version
 		/// </summary>
 		/// <param name="toolchain">The toolchain type</param>
@@ -1578,7 +1615,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Get the latest preferred toolchain version
+		/// Get the latest preferred toolchain version that is not banned
 		/// </summary>
 		/// <param name="toolchain">The toolchain type</param>
 		/// <returns>The version number</returns>
@@ -1586,7 +1623,7 @@ namespace UnrealBuildTool
 		{
 			if (toolchain.IsMSVC())
 			{
-				return PreferredVisualCppVersions.Max(x => x.Min)!;
+				return SuggestedVisualCppVersion;
 			}
 			else if (toolchain.IsIntel())
 			{
@@ -1594,7 +1631,7 @@ namespace UnrealBuildTool
 			}
 			else if (toolchain.IsClang())
 			{
-				return PreferredClangVersions.Max(x => x.Min)!;
+				return SuggestedClangVersion;
 			}
 			return new VersionNumber(0);
 		}
