@@ -1358,28 +1358,8 @@ void FIoStoreTocResourceStorage::FinalizeRead()
 	Visit(Visitor, Data);
 }
 
-FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocReadOptions ReadOptions, FIoStoreTocResourceView& OutTocResource, FIoStoreTocResourceStorage& OutTocStorage)
+static FIoStatus ValidateTocHeader(FIoStoreTocHeader& Header, const TCHAR* TocFilePath)
 {
-	check(TocFilePath != nullptr);
-
-	FIoStoreTocResourceStorage TocStorage(TocFilePath);
-
-	if (!TocStorage.IsLoaded())
-	{
-		return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open IoStore TOC file '") << TocFilePath << TEXT("'");
-	}
-
-	// Header
-	FIoStoreTocHeader& Header = OutTocResource.Header;
-	if (TArray<FIoStoreTocHeader> HeaderView = TocStorage.ChopArray<FIoStoreTocHeader>(1); !HeaderView.IsEmpty())
-	{
-		FPlatformMemory::Memcpy(&Header, HeaderView.GetData(), HeaderView.NumBytes());
-	}
-	else
-	{
-		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Failed to read IoStore TOC file '") << TocFilePath << TEXT("'");
-	}
-
 	if (!Header.CheckMagic())
 	{
 		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("TOC header magic mismatch while reading '") << TocFilePath << TEXT("'");
@@ -1409,6 +1389,45 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 	{
 		Header.EncryptionMethod = EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Encrypted) ? EIoEncryptionMethod::AES : EIoEncryptionMethod::None;
 		Header.EncryptionIVCount = 0;
+	}
+
+	return FIoStatus::Ok;
+}
+
+static void FixupTocHeaderPartitions(FIoStoreTocHeader& Header)
+{
+	if (Header.Version < static_cast<uint8>(EIoStoreTocVersion::PartitionSize))
+	{
+		Header.PartitionCount = 1;
+		Header.PartitionSize = MAX_uint64;
+	}
+}
+
+FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocReadOptions ReadOptions, FIoStoreTocResourceView& OutTocResource, FIoStoreTocResourceStorage& OutTocStorage)
+{
+	check(TocFilePath != nullptr);
+
+	FIoStoreTocResourceStorage TocStorage(TocFilePath);
+
+	if (!TocStorage.IsLoaded())
+	{
+		return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open IoStore TOC file '") << TocFilePath << TEXT("'");
+	}
+
+	// Header
+	FIoStoreTocHeader& Header = OutTocResource.Header;
+	if (TArray<FIoStoreTocHeader> HeaderView = TocStorage.ChopArray<FIoStoreTocHeader>(1); !HeaderView.IsEmpty())
+	{
+		FPlatformMemory::Memcpy(&Header, HeaderView.GetData(), HeaderView.NumBytes());
+	}
+	else
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Failed to read IoStore TOC file '") << TocFilePath << TEXT("'");
+	}
+
+	if (FIoStatus Status = ValidateTocHeader(Header, TocFilePath); !Status.IsOk())
+	{
+		return Status;
 	}
 
 	// Chunk IDs
@@ -1559,11 +1578,7 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 		}
 	}
 
-	if (Header.Version < static_cast<uint8>(EIoStoreTocVersion::PartitionSize))
-	{
-		Header.PartitionCount = 1;
-		Header.PartitionSize = MAX_uint64;
-	}
+	FixupTocHeaderPartitions(Header);
 
 	TocStorage.FinalizeRead();
 	OutTocStorage = MoveTemp(TocStorage);
@@ -1949,6 +1964,31 @@ void FIoStoreReader::GetFilenamesByBlockIndex(const TArray<int32>& InBlockIndexL
 
 namespace UE::IoStore
 {
+
+TIoStatusOr<FIoStoreTocHeader> TryReadIoContainerTocHeader(const TCHAR* UTocPath)
+{
+	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+	TUniquePtr<IFileHandle> FileHandle(Ipf.OpenRead(UTocPath));
+	if (!FileHandle)
+	{
+		return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open IoStore TOC file '") << UTocPath << TEXT("'");
+	}
+
+	FIoStoreTocHeader Header;
+	if (!FileHandle->Read(reinterpret_cast<uint8*>(&Header), sizeof(FIoStoreTocHeader)))
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Failed to read IoStore TOC header from '") << UTocPath << TEXT("'");
+	}
+
+	if (FIoStatus Status = ValidateTocHeader(Header, UTocPath); !Status.IsOk())
+	{
+		return Status;
+	}
+
+	FixupTocHeaderPartitions(Header);
+
+	return Header;
+}
 
 TIoStatusOr<FHashContainerChunksResult> HashIoContainerChunks(const TCHAR* UTocPath)
 {

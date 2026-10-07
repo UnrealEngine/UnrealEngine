@@ -398,6 +398,12 @@ public:
 namespace UE::IoStore
 {
 
+/**
+ * Read and validate only the header of a container TOC.
+ * @param	UTocPath	Path to the container TOC (.utoc).
+ */
+[[nodiscard]] CORE_API TIoStatusOr<FIoStoreTocHeader> TryReadIoContainerTocHeader(const TCHAR* UTocPath);
+
 /** Holds the result of hashing the chunk(s) in a container. */
 struct FHashContainerChunksResult
 {
