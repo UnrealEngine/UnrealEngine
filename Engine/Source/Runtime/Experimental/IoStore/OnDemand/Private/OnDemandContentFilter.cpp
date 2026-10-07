@@ -4,6 +4,7 @@
 
 #include "Algo/Find.h"
 #include "Containers/Utf8String.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoContainerHeader.h"
 #include "IO/IoStoreOnDemand.h"
@@ -229,6 +230,8 @@ bool TryParseContentFilter(FStringView Text, FOnDemandContentFilter& OutFilter)
 ////////////////////////////////////////////////////////////////////////////////
 TArray<FOnDemandContentFilter> ParseContentFilters(const TCHAR* CommandLine)
 {
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore/ContentFilters"));
+
 	TArray<FOnDemandContentFilter> Filters;
 
 	TArray<FString> Entries;
@@ -346,6 +349,8 @@ FOnDemandContentFilterSet::FOnDemandContentFilterSet(
 	{
 		return;
 	}
+
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore/ContentFilters"));
 
 	TArray<TPair<FUtf8String, FName>> FilteredTags;
 	for (const FOnDemandContentFilter* Filter : ActiveFilters)

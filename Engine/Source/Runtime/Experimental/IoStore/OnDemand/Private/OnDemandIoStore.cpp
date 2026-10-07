@@ -527,6 +527,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 	}
 
 	{
+		LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore/ContentFilters"));
 		TUniqueLock Lock(ContentFiltersMutex);
 		ContentFilters = MakeShared<TArray<FOnDemandContentFilter>, ESPMode::ThreadSafe>(MoveTemp(Config.ContentFilters));
 	}
@@ -2055,6 +2056,8 @@ FOnDemandContentFilterSet FOnDemandIoStore::MakeContentFilterSet(
 	TConstArrayView<FName> DisabledContentFilters,
 	const TSet<FSharedOnDemandContainer>& ContainersForInstallation) const
 {
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore/ContentFilters"));
+
 	FSharedOnDemandContentFilters Filters;
 	{
 		TUniqueLock Lock(ContentFiltersMutex);
