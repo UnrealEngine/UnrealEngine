@@ -23,6 +23,15 @@
 namespace
 {
 
+#if COMPILE_TSR_DEBUG_PASSES
+TAutoConsoleVariable<int32> CVarTSRMode(
+	TEXT("r.TSR.Mode"), 0,
+	TEXT("Selects which temporal upscaler runs under r.AntiAliasingMethod 4 (TSR):\n")
+	TEXT(" 0: Temporal Super Resolution (default);\n")
+	TEXT(" 1: Allow TSR to run through MegaFilters Interface."),
+	ECVF_RenderThreadSafe);
+#endif
+
 TAutoConsoleVariable<int32> CVarTSRSupportLensDistortion(
 	TEXT("r.TSR.Support.LensDistortion"), 1,
 	TEXT("Whether to compile lens distortion support in TSR's shaders ")
@@ -1837,7 +1846,75 @@ FDefaultTemporalUpscaler::FOutputs AddMainTemporalSuperResolutionPasses(
 	const FViewInfo& View,
 	const FDefaultTemporalUpscaler::FInputs& PassInputs)
 {
-	
+
+#if COMPILE_TSR_DEBUG_PASSES
+	if (CVarTSRMode.GetValueOnRenderThread() == 1)
+	{
+		using UE::Renderer::Private::IMegaFilters;
+		using UE::Renderer::Private::EMegaFiltersPassType;
+
+		const FIntRect OutputRect(FIntPoint::ZeroValue,
+			View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale ? View.GetSecondaryViewRectSize() : View.ViewRect.Size());
+
+		IMegaFilters::FInputs FilterInputs;
+		FilterInputs.MegaFiltersPassType = EMegaFiltersPassType::SuperResolution;
+		FilterInputs.OutputViewRects.Add(OutputRect);
+
+		FilterInputs.ScreenPassTextures.Reserve(5);
+		FilterInputs.ScreenPassTextures.Add(PassInputs.SceneColor);
+		FilterInputs.ScreenPassTextures.Add(PassInputs.SceneDepth);
+		FilterInputs.ScreenPassTextures.Add(PassInputs.SceneVelocity);
+		FilterInputs.ScreenPassTextures.Add(PassInputs.PostDOFTranslucencyResources.IsValid()
+			? FScreenPassTexture(PassInputs.PostDOFTranslucencyResources.GetColorForRead(GraphBuilder), PassInputs.PostDOFTranslucencyResources.ViewRect)
+			: FScreenPassTexture());
+		FilterInputs.ScreenPassTextures.Add(PassInputs.FlickeringInputTexture);
+
+		const int32 GenerateFlags =
+			(PassInputs.bGenerateSceneColorHalfRes       ? 1  : 0) |
+			(PassInputs.bGenerateSceneColorQuarterRes    ? 2  : 0) |
+			(PassInputs.bGenerateSceneColorEighthRes     ? 4  : 0) |
+			(PassInputs.bGenerateOutputMip1              ? 8  : 0) |
+			(PassInputs.bGenerateVelocityFlattenTextures ? 16 : 0);
+		const FVelocityFlattenParameters VelocityFlattenParameters = GetVelocityFlattenParameters(View);
+
+		FilterInputs.Variables.Reserve(4);
+		FilterInputs.Variables.Emplace(TInPlaceType<int>(), GenerateFlags);
+		FilterInputs.Variables.Emplace(TInPlaceType<int>(), GetMotionBlurDirections());
+		FilterInputs.Variables.Emplace(TInPlaceType<FVector4f>(), FVector4f(VelocityFlattenParameters.VelocityScale.X, VelocityFlattenParameters.VelocityScale.Y, VelocityFlattenParameters.VelocityMax, 0.0f));
+		FilterInputs.Variables.Emplace(TInPlaceType<float>(), GetTSRExposureOffsetFactor());
+
+		IMegaFilters::FOutputs FilterOutputs = AddMegaFiltersPass(
+			GraphBuilder, View, TEXT("TSR (Mode = 1)"), FilterInputs);
+
+		if (!FilterOutputs.bPassThrough && FilterOutputs.FullRes.Num() >= 6 && FilterOutputs.FullRes[0].IsValid())
+		{
+			auto ToSlice = [&](const FScreenPassTexture& Texture) -> FScreenPassTextureSlice
+			{
+				return Texture.IsValid() ? FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Texture) : FScreenPassTextureSlice();
+			};
+
+			FDefaultTemporalUpscaler::FOutputs Outputs;
+			Outputs.FullRes    = ToSlice(FilterOutputs.FullRes[0]);
+			Outputs.HalfRes    = ToSlice(FilterOutputs.FullRes[1]);
+			Outputs.QuarterRes = ToSlice(FilterOutputs.FullRes[2]);
+			Outputs.EighthRes  = ToSlice(FilterOutputs.FullRes[3]);
+			Outputs.VelocityFlattenTextures.VelocityFlatten   = FilterOutputs.FullRes[4];
+			Outputs.VelocityFlattenTextures.VelocityTileArray = FilterOutputs.FullRes[5];
+
+			// Next frame's SSR / Lumen screen traces read the upscaled output from TemporalAAHistory, as with Mode 0.
+			if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
+			{
+				const FScreenPassTexture& Output = FilterOutputs.FullRes[0];
+				GraphBuilder.QueueTextureExtraction(Output.Texture, &View.ViewState->PrevFrameViewInfo.TemporalAAHistory.RT[0]);
+				View.ViewState->PrevFrameViewInfo.TemporalAAHistory.ViewportRect = Output.ViewRect;
+				View.ViewState->PrevFrameViewInfo.TemporalAAHistory.ReferenceBufferSize = Output.Texture->Desc.Extent;
+				View.ViewState->PrevFrameViewInfo.TemporalAAHistory.OutputSliceIndex = Outputs.FullRes.TextureSRV->Desc.FirstArraySlice;
+			}
+			return Outputs;
+		}
+	}
+#endif
+
 	FTSRPassConfig TSRPassConfig = GetTSRMainPassConfig(View);
 	const FTSRHistory& InputHistory = View.PrevViewInfo.TSRHistory;
 	FTSRHistory& OutputHistory = View.ViewState->PrevFrameViewInfo.TSRHistory;
