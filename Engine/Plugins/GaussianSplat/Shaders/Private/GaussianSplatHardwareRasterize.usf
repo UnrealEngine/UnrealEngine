@@ -29,9 +29,14 @@
 #define GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH 0
 #endif // GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
 
+#ifndef GAUSSIAN_SPLAT_SUPERSAMPLE
+#define GAUSSIAN_SPLAT_SUPERSAMPLE 0
+#endif // GAUSSIAN_SPLAT_SUPERSAMPLE
+
 float OpacityThreshold;
 float ExpectedDepthScale;
 float3 FalloffParameters;
+int SuperSampleGrid;
 #if !GAUSSIAN_SPLAT_VERTEX_ATTRIBUTE_FETCH
 StructuredBuffer<FPackedShadedGaussianSplatData> ShadedGaussianSplatBuffer;
 #if !GAUSSIAN_SPLAT_GATHER_SHADED_SPLATS
@@ -121,6 +126,28 @@ FVertexOutput MainVS(
 	return CreateGaussianSplatVertex(UnpackShadedGaussianSplat(PackedSplatData), VertexID, SplatIndex);
 }
 
+#if GAUSSIAN_SPLAT_SUPERSAMPLE
+float SuperSampledSplatWeight(float2 LocalUV)
+{
+	const float2 dUVdx = ddx(LocalUV);
+	const float2 dUVdy = ddy(LocalUV);
+	const float Step = 1.0f / (float) SuperSampleGrid;
+
+	float Weight = 0.0f;
+	for (int y = 0; y < SuperSampleGrid; ++y)
+	{
+		for (int x = 0; x < SuperSampleGrid; ++x)
+		{
+			const float2 Offset = (float2(x, y) + 0.5f) * Step - 0.5f;
+			const float2 UV = LocalUV + dUVdx * Offset.x + dUVdy * Offset.y;
+			const float r2 = dot(UV, UV);
+			Weight += (r2 < GAUSSIAN_SPLAT_RADIUS_SQUARED) ? GaussianSplatFalloff(r2, FalloffParameters) : 0.0f;
+		}
+	}
+	return Weight * Step * Step;
+}
+#endif // GAUSSIAN_SPLAT_SUPERSAMPLE
+
 float WangHash(uint2 PixelCoord, uint Seed)
 {
 	uint S = PixelCoord.x * 1973u + PixelCoord.y * 9277u + Seed * 26699u;
@@ -145,6 +172,13 @@ void MainPS(
 #endif
 )
 {
+#if GAUSSIAN_SPLAT_SUPERSAMPLE
+	float SplatWeight = SuperSampledSplatWeight(Input.LocalUV);
+	if (SplatWeight <= 0.0f)
+	{
+		discard;
+	}
+#else
 	float r2 = dot(Input.LocalUV, Input.LocalUV);
 	if (r2 >= GAUSSIAN_SPLAT_RADIUS_SQUARED)
 	{
@@ -152,6 +186,7 @@ void MainPS(
 	}
 
 	float SplatWeight = GaussianSplatFalloff(r2, FalloffParameters);
+#endif
 	float SrcAlpha    = Input.Color.a * SplatWeight;
 	if (SrcAlpha < OpacityThreshold)
 	{
