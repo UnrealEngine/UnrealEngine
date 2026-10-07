@@ -30,7 +30,7 @@ namespace UE::DerivedData { class ICacheStoreMaintainer; }
 namespace UE::DerivedData { class ICacheStoreStats; }
 namespace UE::DerivedData { struct FCacheBatchRequest; }
 namespace UE::DerivedData { struct FCacheStoreFlagMasks; }
-namespace UE::DerivedData { struct FCacheStoreRequestStats; }
+namespace UE::DerivedData { struct FCacheStoreFullRequestStats; }
 namespace UE::DerivedData { enum class ECacheStoreRequestOp : uint8; }
 namespace UE::DerivedData { enum class ECacheStoreRequestType : uint8; }
 namespace UE::DerivedData { enum class EStatus : uint8; }
@@ -177,7 +177,7 @@ public:
 
 	using ERequestOp = ECacheStoreRequestOp;
 	using ERequestType = ECacheStoreRequestType;
-	using FRequestStats = FCacheStoreRequestStats;
+	using FRequestStats = FCacheStoreFullRequestStats;
 	using FRequestTimer = FCacheStoreRequestTimer;
 
 	/** TEMP: Returns the owner that holds the requests that this store processes. */
@@ -614,39 +614,30 @@ enum class ECacheStoreStatusCode : uint8
 	Error,
 };
 
-/**
- * Stats that represent how one cache store processed one request.
- */
-struct FCacheStoreRequestStats final
+/** Sizes of reads from and writes to a cache store. */
+struct FCacheStatsSizes
 {
-	/** A name to identify this request for logging and profiling. An object path is typically sufficient. */
-	FSharedString Name;
-	/** Bucket that contains the data being accessed by this request. */
-	FCacheBucket Bucket;
 	/** Size of the raw data and metadata that was read from the cache store. */
-	uint64 LogicalReadSize = 0;
+	uint64 LogicalRead = 0;
 	/** Size of the raw data and metadata that was written to the cache store. */
-	uint64 LogicalWriteSize = 0;
-	/** Size of the compressed data and anything else that was read from the cache store to satisfy this request. */
-	uint64 PhysicalReadSize = 0;
-	/** Size of the compressed data and anything else that was written to the cache store to satisfy this request. */
-	uint64 PhysicalWriteSize = 0;
+	uint64 LogicalWrite = 0;
+	/** Size of the compressed data and anything else that was read from the cache store. */
+	uint64 PhysicalRead = 0;
+	/** Size of the compressed data and anything else that was written to the cache store. */
+	uint64 PhysicalWrite = 0;
+};
+
+/** Stats reported by a cache store for one visit of one request. */
+struct FCacheStoreRequestStats
+{
+	/** Sizes read from and written to the cache store to satisfy this request. */
+	FCacheStatsSizes Sizes;
 	/** Minimum latency to the cache store of any of the individual accesses needed to satisfy this request. */
 	FMonotonicTimeSpan Latency = FMonotonicTimeSpan::Infinity();
 	/** Approximate CPU time on the main thread that was needed to satisfy this request. */
 	FMonotonicTimeSpan MainThreadTime;
 	/** Approximate CPU time off the main thread that was needed to satisfy this request. */
 	FMonotonicTimeSpan OtherThreadTime;
-	/** Wall time at which this the cache store started processing of this request. */
-	FMonotonicTimePoint StartTime = FMonotonicTimePoint::Infinity();
-	/** Wall time at which this the cache store ended processing of this request. */
-	FMonotonicTimePoint EndTime = FMonotonicTimePoint() - FMonotonicTimeSpan::Infinity();
-	/** The type of data that was accessed by this request. */
-	ECacheStoreRequestType Type = ECacheStoreRequestType::None;
-	/** The operation that was performed by this request. */
-	ECacheStoreRequestOp Op = ECacheStoreRequestOp::None;
-	/** The status with which this request completed. */
-	EStatus Status = EStatus::Ok;
 	/** Mutex that can be used by cache stores that process a request on multiple threads. */
 	mutable TDontCopy<FMutex> Mutex;
 
@@ -660,11 +651,35 @@ struct FCacheStoreRequestStats final
 	UE_API void AddLogicalWrite(const FValue& Value);
 };
 
-/** Updates StartTime, EndTime, MainThreadTime, OtherThreadTime based on its lifetime. */
+/** Stats reported by a cache store for processing of one request. */
+struct FCacheStoreFullRequestStats final : FCacheStoreRequestStats
+{
+	/** A name to identify this request for logging and profiling. An object path is typically sufficient. */
+	FSharedString Name;
+	/** Bucket that contains the data being accessed by this request. */
+	FCacheBucket Bucket;
+	/** Wall time at which this the cache store started processing of this request. */
+	FMonotonicTimePoint StartTime = FMonotonicTimePoint::Infinity();
+	/** Wall time at which this the cache store ended processing of this request. */
+	FMonotonicTimePoint EndTime = FMonotonicTimePoint() - FMonotonicTimeSpan::Infinity();
+	/** The type of data that was accessed by this request. */
+	ECacheStoreRequestType Type = ECacheStoreRequestType::None;
+	/** The operation that was performed by this request. */
+	ECacheStoreRequestOp Op = ECacheStoreRequestOp::None;
+	/** The status with which this request completed. */
+	EStatus Status = EStatus::Ok;
+};
+
+/**
+ * Updates MainThreadTime and OtherThreadTime based on its lifetime.
+ *
+ * Updates StartTime and EndTime when constructed with full request stats.
+ */
 class FCacheStoreRequestTimer final
 {
 public:
 	UE_API explicit FCacheStoreRequestTimer(FCacheStoreRequestStats& Stats);
+	UE_API explicit FCacheStoreRequestTimer(FCacheStoreFullRequestStats& Stats);
 	inline ~FCacheStoreRequestTimer() { Stop(); }
 
 	UE_API void Stop();
@@ -674,6 +689,7 @@ public:
 
 private:
 	FCacheStoreRequestStats& Stats;
+	FCacheStoreFullRequestStats* FullStats = nullptr;
 	FMonotonicTimePoint StartTime;
 };
 
@@ -700,7 +716,7 @@ public:
 	virtual void SetAttribute(FStringView Key, FStringView Value) = 0;
 
 	/** Adds stats for a single request that was processed by the associated cache store. */
-	virtual void AddRequest(const FCacheStoreRequestStats& Stats) = 0;
+	virtual void AddRequest(const FCacheStoreFullRequestStats& Stats) = 0;
 
 	/** Adds stats for latency for a measurement that was done for the associated cache store. */
 	virtual void AddLatency(FMonotonicTimePoint StartTime, FMonotonicTimePoint EndTime, FMonotonicTimeSpan Latency) = 0;

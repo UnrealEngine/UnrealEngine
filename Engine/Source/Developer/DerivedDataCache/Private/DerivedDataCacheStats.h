@@ -183,7 +183,7 @@ private:
 	void SetFlags(ECacheStoreFlags Flags) final;
 	void SetStatus(ECacheStoreStatusCode StatusCode, const FText& Status) final;
 	void SetAttribute(FStringView Key, FStringView Value) final;
-	void AddRequest(const FCacheStoreRequestStats& Stats) final;
+	void AddRequest(const FCacheStoreFullRequestStats& Stats) final;
 	void AddLatency(FMonotonicTimePoint StartTime, FMonotonicTimePoint EndTime, FMonotonicTimeSpan Latency) final;
 	double GetAverageLatency() final;
 	void SetTotalPhysicalSize(uint64 TotalPhysicalSize) final;

@@ -1562,8 +1562,8 @@ void FFileSystemCacheStore::PutInternal(
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put complete for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Record.Get().GetKey()), *Request.Name);
 				TRACE_COUNTER_INCREMENT(FileSystemDDC_PutHit);
-				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.PhysicalReadSize);
-				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.PhysicalWriteSize);
+				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.Sizes.PhysicalRead);
+				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.Sizes.PhysicalWrite);
 			}
 		}
 		const EStatus Status = Record ? EStatus::Ok : EStatus::Error;
@@ -1612,8 +1612,8 @@ void FFileSystemCacheStore::GetInternal(
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
 				TRACE_COUNTER_INCREMENT(FileSystemDDC_GetHit);
-				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.PhysicalReadSize);
-				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.PhysicalWriteSize);
+				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.Sizes.PhysicalRead);
+				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.Sizes.PhysicalWrite);
 			}
 			else
 			{
@@ -1663,8 +1663,8 @@ void FFileSystemCacheStore::PutValueInternal(
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put complete for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
 				TRACE_COUNTER_INCREMENT(FileSystemDDC_PutHit);
-				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.PhysicalReadSize);
-				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.PhysicalWriteSize);
+				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.Sizes.PhysicalRead);
+				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.Sizes.PhysicalWrite);
 			}
 		}
 		const EStatus Status = Value ? EStatus::Ok : EStatus::Error;
@@ -1710,8 +1710,8 @@ void FFileSystemCacheStore::GetValueInternal(
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
 				TRACE_COUNTER_INCREMENT(FileSystemDDC_GetHit);
-				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.PhysicalReadSize);
-				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.PhysicalWriteSize);
+				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.Sizes.PhysicalRead);
+				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.Sizes.PhysicalWrite);
 			}
 		}
 		RequestStats.AddLogicalRead(Value);
@@ -1806,12 +1806,12 @@ void FFileSystemCacheStore::GetChunksInternal(
 				const uint64 RawOffset = FMath::Min(Value.GetRawSize(), Request.RawOffset);
 				RawSize = FMath::Min(Value.GetRawSize() - RawOffset, Request.RawSize);
 				TRACE_COUNTER_INCREMENT(FileSystemDDC_GetHit);
-				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.PhysicalReadSize);
-				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.PhysicalWriteSize);
+				TRACE_COUNTER_ADD(FileSystemDDC_BytesRead, RequestStats.Sizes.PhysicalRead);
+				TRACE_COUNTER_ADD(FileSystemDDC_BytesWritten, RequestStats.Sizes.PhysicalWrite);
 				if (!bExistsOnly)
 				{
 					Buffer = ValueReader.Decompress(RawOffset, RawSize);
-					RequestStats.LogicalReadSize += Buffer.GetSize();
+					RequestStats.Sizes.LogicalRead += Buffer.GetSize();
 					if (!Buffer)
 					{
 						UE_LOGFMT(LogDerivedDataCache, Display,
@@ -2013,9 +2013,9 @@ FOptionalCacheRecord FFileSystemCacheStore::PutCacheRecord(
 		}
 		if (const FCbObject& Meta = Record.GetMeta())
 		{
-			Stats.LogicalWriteSize += Meta.GetSize();
+			Stats.Sizes.LogicalWrite += Meta.GetSize();
 		}
-		Stats.LogicalWriteSize += Algo::TransformAccumulate(Package.GetAttachments(),
+		Stats.Sizes.LogicalWrite += Algo::TransformAccumulate(Package.GetAttachments(),
 			[](const FCbAttachment& Attachment) { return Attachment.AsCompressedBinary().GetRawSize(); }, uint64(0));
 	}
 
@@ -2279,7 +2279,7 @@ TOptional<FValue> FFileSystemCacheStore::PutCacheValue(
 		{
 			return {};
 		}
-		Stats.LogicalWriteSize += LogicalPackageSize;
+		Stats.Sizes.LogicalWrite += LogicalPackageSize;
 	}
 
 	// Load the value content if requested.
@@ -2412,7 +2412,7 @@ bool FFileSystemCacheStore::PutCacheContent(
 		{
 			return false;
 		}
-		Stats.LogicalWriteSize += Content.GetRawSize();
+		Stats.Sizes.LogicalWrite += Content.GetRawSize();
 	}
 	return true;
 }
@@ -2505,7 +2505,7 @@ bool FFileSystemCacheStore::GetCacheContent(
 
 		void Serialize(void* V, int64 Length) final
 		{
-			Stats.PhysicalReadSize += uint64(Length);
+			Stats.Sizes.PhysicalRead += uint64(Length);
 			FArchiveProxy::Serialize(V, Length);
 		}
 
@@ -2700,7 +2700,7 @@ bool FFileSystemCacheStore::SaveFile(
 
 	if (WriteSize > 0)
 	{
-		Stats.PhysicalWriteSize += uint64(WriteSize);
+		Stats.Sizes.PhysicalWrite += uint64(WriteSize);
 	}
 
 	return true;
@@ -2755,7 +2755,7 @@ bool FFileSystemCacheStore::LoadFile(
 
 	if (ReadSize > 0)
 	{
-		Stats.PhysicalReadSize += uint64(ReadSize);
+		Stats.Sizes.PhysicalRead += uint64(ReadSize);
 	}
 
 	return !bError && ReadSize > 0;

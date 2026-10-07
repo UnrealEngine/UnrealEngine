@@ -162,7 +162,7 @@ public:
 private:
 	using ERequestOp = ECacheStoreRequestOp;
 	using ERequestType = ECacheStoreRequestType;
-	using FRequestStats = FCacheStoreRequestStats;
+	using FRequestStats = FCacheStoreFullRequestStats;
 	using FRequestTimer = FCacheStoreRequestTimer;
 
 	// Caller must hold a write lock on CacheStoresLock.

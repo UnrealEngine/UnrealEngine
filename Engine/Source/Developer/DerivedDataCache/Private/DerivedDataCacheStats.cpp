@@ -238,7 +238,7 @@ void FCacheStoreStats::SetAttribute(FStringView Key, FStringView Value)
 	Attributes.Emplace(Key, Value);
 }
 
-void FCacheStoreStats::AddRequest(const FCacheStoreRequestStats& Stats)
+void FCacheStoreStats::AddRequest(const FCacheStoreFullRequestStats& Stats)
 {
 	checkf(Stats.Bucket.IsValid(), TEXT("Stats for request '%s' did not set a bucket."), *Stats.Name);
 
@@ -260,8 +260,8 @@ void FCacheStoreStats::AddRequest(const FCacheStoreRequestStats& Stats)
 		FCacheBucketStats& BucketStats = CacheStats.GetBucket(Stats.Bucket);
 		TUniqueLock Lock(BucketStats.Mutex);
 
-		BucketStats.PhysicalReadSize += Stats.PhysicalReadSize;
-		BucketStats.PhysicalWriteSize += Stats.PhysicalWriteSize;
+		BucketStats.PhysicalReadSize += Stats.Sizes.PhysicalRead;
+		BucketStats.PhysicalWriteSize += Stats.Sizes.PhysicalWrite;
 		BucketStats.MainThreadTime += Stats.MainThreadTime;
 		BucketStats.OtherThreadTime += Stats.OtherThreadTime;
 
@@ -273,17 +273,17 @@ void FCacheStoreStats::AddRequest(const FCacheStoreRequestStats& Stats)
 			FCallStats& CallStats = bIsGet ? BucketStats.GetStats : BucketStats.PutStats;
 			CallStats.Accumulate(HitOrMiss, EStatType::Cycles, int64(Stats.MainThreadTime.ToSeconds() / FPlatformTime::GetSecondsPerCycle64()), /*bIsInGameThread*/ true);
 			CallStats.Accumulate(HitOrMiss, EStatType::Cycles, int64(Stats.OtherThreadTime.ToSeconds() / FPlatformTime::GetSecondsPerCycle64()), /*bIsInGameThread*/ false);
-			CallStats.Accumulate(HitOrMiss, EStatType::Bytes, bIsGet ? Stats.PhysicalReadSize : Stats.PhysicalWriteSize, bIsInGameThread);
+			CallStats.Accumulate(HitOrMiss, EStatType::Bytes, bIsGet ? Stats.Sizes.PhysicalRead : Stats.Sizes.PhysicalWrite, bIsInGameThread);
 		}
 	#endif
 	}
 
 	TUniqueLock Lock(Mutex);
 
-	LogicalReadSize += Stats.LogicalReadSize;
-	LogicalWriteSize += Stats.LogicalWriteSize;
-	PhysicalReadSize += Stats.PhysicalReadSize;
-	PhysicalWriteSize += Stats.PhysicalWriteSize;
+	LogicalReadSize += Stats.Sizes.LogicalRead;
+	LogicalWriteSize += Stats.Sizes.LogicalWrite;
+	PhysicalReadSize += Stats.Sizes.PhysicalRead;
+	PhysicalWriteSize += Stats.Sizes.PhysicalWrite;
 
 	MainThreadTime += Stats.MainThreadTime;
 	OtherThreadTime += Stats.OtherThreadTime;
@@ -297,16 +297,16 @@ void FCacheStoreStats::AddRequest(const FCacheStoreRequestStats& Stats)
 		AverageLatency.Add(Stats.StartTime, Stats.EndTime, Stats.Latency.ToSeconds());
 	}
 
-	if (Stats.PhysicalReadSize && !Stats.LogicalWriteSize)
+	if (Stats.Sizes.PhysicalRead && !Stats.Sizes.LogicalWrite)
 	{
 		// Skip physical reads for put operations because they pull down the read rate in time periods with few gets.
-		AveragePhysicalReadSize.Add(Stats.StartTime, Stats.EndTime, double(Stats.PhysicalReadSize));
+		AveragePhysicalReadSize.Add(Stats.StartTime, Stats.EndTime, double(Stats.Sizes.PhysicalRead));
 	}
 
-	if (Stats.PhysicalWriteSize && !Stats.LogicalReadSize)
+	if (Stats.Sizes.PhysicalWrite && !Stats.Sizes.LogicalRead)
 	{
 		// Skip physical writes for get operations because they pull down the write rate in time periods with few puts.
-		AveragePhysicalWriteSize.Add(Stats.StartTime, Stats.EndTime, double(Stats.PhysicalWriteSize));
+		AveragePhysicalWriteSize.Add(Stats.StartTime, Stats.EndTime, double(Stats.Sizes.PhysicalWrite));
 	}
 
 #if ENABLE_COOK_STATS
@@ -318,7 +318,7 @@ void FCacheStoreStats::AddRequest(const FCacheStoreRequestStats& Stats)
 		CallStats.Accumulate(HitOrMiss, EStatType::Counter, 1, bIsInGameThread);
 		CallStats.Accumulate(HitOrMiss, EStatType::Cycles, int64(Stats.MainThreadTime.ToSeconds() / FPlatformTime::GetSecondsPerCycle64()), /*bIsInGameThread*/ true);
 		CallStats.Accumulate(HitOrMiss, EStatType::Cycles, int64(Stats.OtherThreadTime.ToSeconds() / FPlatformTime::GetSecondsPerCycle64()), /*bIsInGameThread*/ false);
-		CallStats.Accumulate(HitOrMiss, EStatType::Bytes, bIsGet ? Stats.PhysicalReadSize : Stats.PhysicalWriteSize, bIsInGameThread);
+		CallStats.Accumulate(HitOrMiss, EStatType::Bytes, bIsGet ? Stats.Sizes.PhysicalRead : Stats.Sizes.PhysicalWrite, bIsInGameThread);
 	}
 #endif
 }

@@ -718,8 +718,8 @@ void FCloudCacheStore::FHttpOperation::GetStats(FRequestStats& OutStats) const
 {
 	const FHttpResponseStats& Stats = Response->GetStats();
 	TUniqueLock Lock(OutStats.Mutex.Get());
-	OutStats.PhysicalReadSize += Stats.RecvSize;
-	OutStats.PhysicalWriteSize += Stats.SendSize;
+	OutStats.Sizes.PhysicalRead += Stats.RecvSize;
+	OutStats.Sizes.PhysicalWrite += Stats.SendSize;
 	if (const EHttpMethod Method = Response->GetMethod(); Method == EHttpMethod::Get || Method == EHttpMethod::Head)
 	{
 		OutStats.AddLatency(FMonotonicTimeSpan::FromSeconds(Stats.GetLatency()));
@@ -1103,7 +1103,7 @@ void FCloudCacheStore::FPutPackageOp::EndPutBlob(FHttpOperation* Operation, uint
 		{
 			SuccessfulBlobUploads.fetch_add(1, std::memory_order_relaxed);
 			TUniqueLock Lock(RequestStats.Mutex.Get());
-			RequestStats.LogicalWriteSize += LogicalSize;
+			RequestStats.Sizes.LogicalWrite += LogicalSize;
 		}
 	}
 
@@ -1580,7 +1580,7 @@ void FCloudCacheStore::FGetRecordOp::EndGetValue(FHttpOperation& Operation, cons
 		}
 
 		TUniqueLock Lock(RequestStats.Mutex.Get());
-		RequestStats.LogicalReadSize += CompressedBuffer.GetRawSize();
+		RequestStats.Sizes.LogicalRead += CompressedBuffer.GetRawSize();
 	}
 
 	RequestTimer.Stop();
@@ -1854,7 +1854,7 @@ void FCloudCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
 
 void FCloudCacheStore::FGetValueOp::EndGet(FResponse&& Response)
 {
-	RequestStats.LogicalReadSize += Response.Value.GetRawSize();
+	RequestStats.Sizes.LogicalRead += Response.Value.GetRawSize();
 	RequestStats.EndTime = FMonotonicTimePoint::Now();
 	RequestStats.Status = Response.Status;
 	// Ensuring that the OnComplete method is destroyed by the time we exit this method by moving it to a local scope variable
@@ -2037,8 +2037,8 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Op
 	Operation.GetStats(RequestStats);
 
 	// Divide the stats evenly among the requests.
-	RequestStats.PhysicalReadSize /= Requests.Num();
-	RequestStats.PhysicalWriteSize /= Requests.Num();
+	RequestStats.Sizes.PhysicalRead /= Requests.Num();
+	RequestStats.Sizes.PhysicalWrite /= Requests.Num();
 	RequestStats.MainThreadTime = FMonotonicTimeSpan::FromSeconds(RequestStats.MainThreadTime.ToSeconds() / Requests.Num());
 	RequestStats.OtherThreadTime = FMonotonicTimeSpan::FromSeconds(RequestStats.OtherThreadTime.ToSeconds() / Requests.Num());
 	RequestStats.EndTime = FMonotonicTimePoint::Now();
@@ -2774,12 +2774,12 @@ void FCloudCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePut
 		{
 			if (const FCbObject& Meta = Request.Record.GetMeta())
 			{
-				Op->EditStats().LogicalWriteSize += Meta.GetSize();
+				Op->EditStats().Sizes.LogicalWrite += Meta.GetSize();
 			}
 		}
 
-		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().PhysicalReadSize);
-		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().PhysicalWriteSize);
+		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().Sizes.PhysicalRead);
+		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().Sizes.PhysicalWrite);
 
 		FCachePutResponse Response = Request.MakeResponse(OpResponse.Status);
 
@@ -2875,8 +2875,8 @@ void FCloudCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutV
 
 	Op->Put(Request.Key, Request.Policy, MoveTemp(Package), [this, Op, Request, OnComplete = MoveTemp(OnComplete)](FPutPackageOp::FResponse&& OpResponse) mutable
 	{
-		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().PhysicalReadSize);
-		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().PhysicalWriteSize);
+		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().Sizes.PhysicalRead);
+		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().Sizes.PhysicalWrite);
 
 		FCachePutValueResponse Response = Request.MakeResponse(OpResponse.Status);
 
@@ -2939,8 +2939,8 @@ void FCloudCacheStore::GetCacheValueAsync(
 
 	Op->Get(Key, Policy, [Op, UserData, OnComplete = MoveTemp(OnComplete)](FGetValueOp::FResponse&& Response)
 	{
-		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().PhysicalReadSize);
-		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().PhysicalWriteSize);
+		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().Sizes.PhysicalRead);
+		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().Sizes.PhysicalWrite);
 		OnComplete({Response.Name, Response.Key, MoveTemp(Response.Value), UserData, Response.Status});
 	});
 }
@@ -2966,12 +2966,12 @@ void FCloudCacheStore::GetCacheRecordAsync(
 		{
 			if (const FCbObject& Meta = Response.Record.GetMeta())
 			{
-				Op->EditStats().LogicalReadSize += Meta.GetSize();
+				Op->EditStats().Sizes.LogicalRead += Meta.GetSize();
 			}
 		}
 		Op->RecordStats(Response.Status);
-		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().PhysicalReadSize);
-		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().PhysicalWriteSize);
+		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().Sizes.PhysicalRead);
+		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().Sizes.PhysicalWrite);
 		OnComplete({Name, MoveTemp(Response.Record), UserData, Response.Status});
 	});
 }
@@ -3055,8 +3055,8 @@ void FCloudCacheStore::GetChunkGroupAsync(
 				RequestStats.Bucket = Bucket;
 				RequestStats.Op = ERequestOp::GetChunk;
 				Op.RecordStats(Status);
-				TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op.ReadStats().PhysicalReadSize);
-				TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op.ReadStats().PhysicalWriteSize);
+				TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op.ReadStats().Sizes.PhysicalRead);
+				TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op.ReadStats().Sizes.PhysicalWrite);
 			};
 
 			if (Response.Status == EStatus::Ok)

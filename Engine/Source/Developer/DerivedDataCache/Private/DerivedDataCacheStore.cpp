@@ -198,6 +198,13 @@ FCacheStoreRequestTimer::FCacheStoreRequestTimer(FCacheStoreRequestStats& OutSta
 {
 }
 
+FCacheStoreRequestTimer::FCacheStoreRequestTimer(FCacheStoreFullRequestStats& OutStats)
+	: Stats(OutStats)
+	, FullStats(&OutStats)
+	, StartTime(FMonotonicTimePoint::Now())
+{
+}
+
 void FCacheStoreRequestTimer::Stop()
 {
 	if (StartTime.IsInfinity())
@@ -208,8 +215,11 @@ void FCacheStoreRequestTimer::Stop()
 	const bool bIsInGameThread = IsInGameThread();
 	TUniqueLock Lock(Stats.Mutex.Get());
 	(bIsInGameThread ? Stats.MainThreadTime : Stats.OtherThreadTime) += EndTime - StartTime;
-	Stats.StartTime = FMath::Min(Stats.StartTime, StartTime);
-	Stats.EndTime = FMath::Max(Stats.EndTime, EndTime);
+	if (FullStats)
+	{
+		FullStats->StartTime = FMath::Min(FullStats->StartTime, StartTime);
+		FullStats->EndTime = FMath::Max(FullStats->EndTime, EndTime);
+	}
 	StartTime = FMonotonicTimePoint::Infinity();
 }
 
@@ -225,7 +235,7 @@ void FCacheStoreRequestStats::AddLogicalRead(const FCacheRecord& Record)
 {
 	if (const FCbObject& Meta = Record.GetMeta())
 	{
-		LogicalReadSize += Meta.GetSize();
+		Sizes.LogicalRead += Meta.GetSize();
 	}
 
 	for (const FValueWithId& Value : Record.GetValues())
@@ -238,7 +248,7 @@ void FCacheStoreRequestStats::AddLogicalRead(const FValue& Value)
 {
 	if (Value.HasData())
 	{
-		LogicalReadSize += Value.GetRawSize();
+		Sizes.LogicalRead += Value.GetRawSize();
 	}
 }
 
@@ -246,7 +256,7 @@ void FCacheStoreRequestStats::AddLogicalWrite(const FValue& Value)
 {
 	if (Value.HasData())
 	{
-		LogicalWriteSize += Value.GetRawSize();
+		Sizes.LogicalWrite += Value.GetRawSize();
 	}
 }
 

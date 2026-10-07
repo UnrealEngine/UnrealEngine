@@ -1046,7 +1046,7 @@ void FPakFileCacheStore::GetChunksInternal(
 				if (!bExistsOnly)
 				{
 					Buffer = ValueReader.Decompress(RawOffset, RawSize);
-					RequestStats.LogicalReadSize += Buffer.GetSize();
+					RequestStats.Sizes.LogicalRead += Buffer.GetSize();
 				}
 				const bool bRawHashMatches = Request.RawHash.IsZero() || Request.RawHash == Value.GetRawHash();
 				Status = bRawHashMatches && (bExistsOnly || Buffer.GetSize() == RawSize) ? EStatus::Ok : EStatus::Error;
@@ -1123,9 +1123,9 @@ bool FPakFileCacheStore::PutCacheRecord(
 		}
 		if (const FCbObject& Meta = Record.GetMeta())
 		{
-			Stats.LogicalWriteSize += Meta.GetSize();
+			Stats.Sizes.LogicalWrite += Meta.GetSize();
 		}
-		Stats.LogicalWriteSize += Algo::TransformAccumulate(Package.GetAttachments(),
+		Stats.Sizes.LogicalWrite += Algo::TransformAccumulate(Package.GetAttachments(),
 			[](const FCbAttachment& Attachment) { return Attachment.AsCompressedBinary().GetRawSize(); }, uint64(0));
 	}
 
@@ -1400,7 +1400,7 @@ bool FPakFileCacheStore::PutCacheContent(const FStringView Name, const FCompress
 		{
 			return false;
 		}
-		Stats.LogicalWriteSize += Content.GetRawSize();
+		Stats.Sizes.LogicalWrite += Content.GetRawSize();
 	}
 	return true;
 }
@@ -1492,7 +1492,7 @@ void FPakFileCacheStore::GetCacheContent(
 
 		void Serialize(void* V, int64 Length) final
 		{
-			Stats.PhysicalReadSize += uint64(Length);
+			Stats.Sizes.PhysicalRead += uint64(Length);
 			FArchiveProxy::Serialize(V, Length);
 		}
 
@@ -1660,7 +1660,7 @@ bool FPakFileCacheStoreData::SaveFile(
 			UE_LOGF(LogDerivedDataCache, VeryVerbose,
 				"%ls: File %.*ls from '%.*ls' written with offset %" INT64_FMT ", size %" INT64_FMT", CRC 0x%08x.",
 				*CachePath, Path.Len(), Path.GetData(), DebugName.Len(), DebugName.GetData(), Item.Offset, Item.Size, Item.Crc);
-			Stats.PhysicalWriteSize += uint64(Item.Size);
+			Stats.Sizes.PhysicalWrite += uint64(Item.Size);
 			return true;
 		}
 	}
@@ -1701,7 +1701,7 @@ FSharedBuffer FPakFileCacheStoreData::LoadFile(const FStringView Path, const FSt
 			}
 			else
 			{
-				Stats.PhysicalReadSize += uint64(Item->Size);
+				Stats.Sizes.PhysicalRead += uint64(Item->Size);
 				return MutableBuffer.MoveToShared();
 			}
 		}

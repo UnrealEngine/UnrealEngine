@@ -419,7 +419,7 @@ bool FZenCacheStore::ValidateAndPrepareReceivedValue(
 
 	OutValue = Value;
 	Stats.AddLogicalRead(Value);
-	Stats.PhysicalReadSize += Value.GetData().GetCompressedSize();
+	Stats.Sizes.PhysicalRead += Value.GetData().GetCompressedSize();
 	return true;
 }
 
@@ -577,15 +577,15 @@ private:
 
 		if (const FCbObject& Meta = RequestWithStats.Request.Record.GetMeta())
 		{
-			RequestWithStats.Stats.PhysicalWriteSize += Meta.GetSize();
+			RequestWithStats.Stats.Sizes.PhysicalWrite += Meta.GetSize();
 		}
 		for (const FValueWithId& Value : RequestWithStats.Request.Record.GetValues())
 		{
 			RequestWithStats.Stats.AddLogicalWrite(Value);
-			RequestWithStats.Stats.PhysicalWriteSize += Value.GetData().GetCompressedSize();
+			RequestWithStats.Stats.Sizes.PhysicalWrite += Value.GetData().GetCompressedSize();
 		}
 
-		TRACE_COUNTER_ADD(ZenDDC_BytesSent, int64(RequestWithStats.Stats.PhysicalWriteSize));
+		TRACE_COUNTER_ADD(ZenDDC_BytesSent, int64(RequestWithStats.Stats.Sizes.PhysicalWrite));
 		TRACE_COUNTER_INCREMENT(ZenDDC_PutHit);
 
 		FCachePutResponse Response = RequestWithStats.Request.MakeResponse(EStatus::Ok);
@@ -833,7 +833,7 @@ private:
 		{
 			if (FCbObject Meta = Record.GetMeta())
 			{
-				RequestWithStats.Stats.PhysicalReadSize += Meta.GetSize();
+				RequestWithStats.Stats.Sizes.PhysicalRead += Meta.GetSize();
 				RecordBuilder.SetMeta(MoveTemp(Meta));
 			}
 		}
@@ -887,7 +887,7 @@ private:
 		RequestWithStats.EndRequest(CacheStore, Status);
 
 		TRACE_COUNTER_INCREMENT(ZenDDC_GetHit);
-		TRACE_COUNTER_ADD(ZenDDC_BytesReceived, int64(RequestWithStats.Stats.PhysicalReadSize));
+		TRACE_COUNTER_ADD(ZenDDC_BytesReceived, int64(RequestWithStats.Stats.Sizes.PhysicalRead));
 		OnComplete({RequestWithStats.Request.Name, RecordBuilder.Build(), RequestWithStats.Request.UserData, Status});
 	}
 
@@ -1064,10 +1064,10 @@ private:
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
 
 		RequestWithStats.Stats.AddLogicalWrite(RequestWithStats.Request.Value);
-		RequestWithStats.Stats.PhysicalWriteSize += RequestWithStats.Request.Value.GetData().GetCompressedSize();
+		RequestWithStats.Stats.Sizes.PhysicalWrite += RequestWithStats.Request.Value.GetData().GetCompressedSize();
 
 		TRACE_COUNTER_INCREMENT(ZenDDC_PutHit);
-		TRACE_COUNTER_ADD(ZenDDC_BytesSent, RequestWithStats.Stats.PhysicalWriteSize);
+		TRACE_COUNTER_ADD(ZenDDC_BytesSent, RequestWithStats.Stats.Sizes.PhysicalWrite);
 
 		FCachePutValueResponse Response = RequestWithStats.Request.MakeResponse(EStatus::Ok);
 
@@ -1315,7 +1315,7 @@ private:
 		RequestWithStats.EndRequest(CacheStore, EStatus::Ok);
 
 		TRACE_COUNTER_INCREMENT(ZenDDC_GetHit);
-		TRACE_COUNTER_ADD(ZenDDC_BytesReceived, int64(RequestWithStats.Stats.PhysicalReadSize));
+		TRACE_COUNTER_ADD(ZenDDC_BytesReceived, int64(RequestWithStats.Stats.Sizes.PhysicalRead));
 		OnComplete({RequestWithStats.Request.Name, RequestWithStats.Request.Key, MoveTemp(Value), RequestWithStats.Request.UserData, EStatus::Ok});
 	};
 
@@ -1533,14 +1533,14 @@ private:
 			*CacheStore.GetName(), *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 
 		// This is a rough estimate of physical read size until Zen communicates stats with each response.
-		RequestWithStats.Stats.LogicalReadSize += RawSize;
-		RequestWithStats.Stats.PhysicalReadSize += RequestedBytes.GetSize();
+		RequestWithStats.Stats.Sizes.LogicalRead += RawSize;
+		RequestWithStats.Stats.Sizes.PhysicalRead += RequestedBytes.GetSize();
 
 		RequestTimer.Stop();
 		RequestWithStats.EndRequest(CacheStore, EStatus::Ok);
 
 		TRACE_COUNTER_INCREMENT(ZenDDC_GetHit);
-		TRACE_COUNTER_ADD(ZenDDC_BytesReceived, int64(RequestWithStats.Stats.PhysicalReadSize));
+		TRACE_COUNTER_ADD(ZenDDC_BytesReceived, int64(RequestWithStats.Stats.Sizes.PhysicalRead));
 		OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset,
 			RawSize, MoveTemp(RawHash), MoveTemp(RequestedBytes), Request.UserData, EStatus::Ok});
 	};
