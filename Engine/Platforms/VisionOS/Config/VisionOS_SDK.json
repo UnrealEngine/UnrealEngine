@@ -1,10 +1,7 @@
 {
-	// inherit the IOS MinSoftwareVersion
+	"//1": "inherit the IOS Xcode versions",
 	"ParentSDKFile": "../../../Config/IOS/IOS_SDK.json",
 
-	// xcode version
-	"MinVersion": "15.3.0",
-	
-	// runtime OS version
+	"//2": "runtime OS version",
 	"MinSoftwareVersion":  "1.0"
 }
