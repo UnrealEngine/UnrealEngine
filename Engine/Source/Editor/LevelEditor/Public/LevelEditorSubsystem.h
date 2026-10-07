@@ -42,6 +42,13 @@ class ULevelEditorSubsystem : public UEditorSubsystem, public IActorEditorContex
 public:
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
+	/**
+	 * Safe without the LevelEditor module or a UUnrealEdEngine: Initialize only registers delegates and UnrealEd subsystem
+	 * dependencies (its quick-action menu extension waits for Slate), and methods that need either behave as if no level
+	 * editor is open and no play session is running.
+	 */
+	virtual bool SupportsCreationOnDemand() const override { return true; }
+
 	UE_API virtual void Deinitialize() override;
 	UE_API void ExtendQuickActionMenu();
 

@@ -69,4 +69,31 @@ public:
 	virtual void Tick(float DeltaSeconds, bool bIdleMode) override;
 
 	//~ End UEngine Interface
+
+protected:
+
+	/**
+	 * Subsystems on first ask. The collections only create subsystems whose owning module has started, and this host
+	 * starts few modules, so a subsystem class can be registered (its module is linked by something that was loaded)
+	 * without an instance. On the first lookup that misses, if the class opts in (USubsystem::SupportsCreationOnDemand),
+	 * create a real instance in place - its Initialize runs as usual - rather than return null.
+	 */
+	virtual UEngineSubsystem* HandleMissingEngineSubsystem(UClass* SubsystemClass) const override;
+	virtual UEditorSubsystem* HandleMissingEditorSubsystem(UClass* SubsystemClass) const override;
+
+private:
+
+	/**
+	 * Activates SubsystemClass in every collection of its type and returns its instance in Collection, the one being
+	 * looked up in. Returns nullptr if the class doesn't opt in, if this isn't a safe point to create it, or if it
+	 * declined (ShouldCreateSubsystem).
+	 */
+	template <typename TBaseSubsystem>
+	TBaseSubsystem* CreateSubsystemOnDemand(UClass* SubsystemClass, const FObjectSubsystemCollection<TBaseSubsystem>& Collection) const;
+
+	/** Classes CreateSubsystemOnDemand is activating, innermost last; game thread only */
+	mutable TArray<const UClass*, TInlineAllocator<2>> ClassesBeingCreatedOnDemand;
+
+	/** Set as PreExit starts; no subsystem is created on demand after that */
+	bool bSubsystemsShuttingDown = false;
 };

@@ -196,10 +196,10 @@ bool ULevelEditorSubsystem::GetExactCameraView(FName ViewportConfigKey)
 
 void ULevelEditorSubsystem::EditorPlaySimulate()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
 
-	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
-	if (ActiveLevelViewport.IsValid())
+	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule ? LevelEditorModule->GetFirstActiveViewport() : nullptr;
+	if (ActiveLevelViewport.IsValid() && GUnrealEd)
 	{
 		FRequestPlaySessionParams SessionParams;
 		SessionParams.WorldType = EPlaySessionWorldType::SimulateInEditor;
@@ -211,9 +211,9 @@ void ULevelEditorSubsystem::EditorPlaySimulate()
 
 void ULevelEditorSubsystem::EditorInvalidateViewports()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
 
-	TSharedPtr<SLevelViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveLevelViewport();
+	TSharedPtr<SLevelViewport> ActiveLevelViewport = LevelEditorModule ? LevelEditorModule->GetFirstActiveLevelViewport() : nullptr;
 	if (ActiveLevelViewport.IsValid())
 	{
 		FLevelEditorViewportClient& LevelViewportClient = ActiveLevelViewport->GetLevelViewportClient();
@@ -265,10 +265,10 @@ bool ULevelEditorSubsystem::EditorGetGameView(FName ViewportConfigKey)
 
 void ULevelEditorSubsystem::EditorRequestBeginPlay()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
 
-	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
-	if (ActiveLevelViewport.IsValid())
+	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule ? LevelEditorModule->GetFirstActiveViewport() : nullptr;
+	if (ActiveLevelViewport.IsValid() && GUnrealEd)
 	{
 		FRequestPlaySessionParams SessionParams;
 		SessionParams.WorldType = EPlaySessionWorldType::PlayInEditor;
@@ -280,20 +280,23 @@ void ULevelEditorSubsystem::EditorRequestBeginPlay()
 
 void ULevelEditorSubsystem::EditorRequestEndPlay()
 {
-	GUnrealEd->RequestEndPlayMap();
+	if (GUnrealEd)
+	{
+		GUnrealEd->RequestEndPlayMap();
+	}
 }
 
 bool ULevelEditorSubsystem::IsInPlayInEditor() const
 {
-	return GUnrealEd->IsPlayingSessionInEditor();
+	return GUnrealEd && GUnrealEd->IsPlayingSessionInEditor();
 }
 
 TArray<FName> ULevelEditorSubsystem::GetViewportConfigKeys()
 {
 	TArray<FName> ViewportConfigKeys;
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
 
-	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
 	if (LevelEditor.IsValid())
 	{
 		for (TSharedPtr<SLevelViewport> LevelViewport : LevelEditor->GetViewports())
@@ -310,9 +313,9 @@ TArray<FName> ULevelEditorSubsystem::GetViewportConfigKeys()
 
 FName ULevelEditorSubsystem::GetActiveViewportConfigKey()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
 
-	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
 	if (LevelEditor.IsValid())
 	{
 		TSharedPtr<SLevelViewport> ActiveLevelViewport = LevelEditor->GetActiveViewportInterface();
@@ -801,8 +804,8 @@ ULevel* ULevelEditorSubsystem::GetCurrentLevel()
 
 UTypedElementSelectionSet* ULevelEditorSubsystem::GetSelectionSet()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
 	if (LevelEditor.IsValid())
 	{
 		return LevelEditor->GetMutableElementSelectionSet();
@@ -863,8 +866,8 @@ bool ULevelEditorSubsystem::BuildLightMaps(ELightingBuildQuality Quality, bool b
 
 FEditorModeTools* ULevelEditorSubsystem::GetLevelEditorModeManager()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
 	if (LevelEditor.IsValid() && !IsRunningCommandlet())
 	{
 		return &LevelEditor->GetEditorModeManager();

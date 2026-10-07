@@ -2,10 +2,15 @@
 
 #include "UCMinimalEngine.h"
 
+#include "CoreGlobals.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "Misc/CoreDelegates.h"
+#include "EditorSubsystem.h"
+#include "Subsystems/EngineSubsystem.h"
+#include "Subsystems/SubsystemCollection.h"
+#include "UnrealConsole.h"
 
 UUnrealConsoleMinimalEngine::UUnrealConsoleMinimalEngine(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -59,6 +64,10 @@ void UUnrealConsoleMinimalEngine::Init(IEngineLoop* InEngineLoop)
 
 void UUnrealConsoleMinimalEngine::PreExit()
 {
+	// Collections report themselves initialized until their Deinitialize finishes, and teardown code may still look
+	// subsystems up; nothing should be created on demand from here on.
+	bSubsystemsShuttingDown = true;
+
 	// First, exactly as UEngine::PreExit opens: anything registered for engine teardown has to run
 	// before the subsystem collections go away.
 	FCoreDelegates::OnEnginePreExit.Broadcast();
@@ -98,4 +107,57 @@ void UUnrealConsoleMinimalEngine::PreExit()
 
 void UUnrealConsoleMinimalEngine::Tick(float DeltaSeconds, bool bIdleMode)
 {
+}
+
+UEngineSubsystem* UUnrealConsoleMinimalEngine::HandleMissingEngineSubsystem(UClass* SubsystemClass) const
+{
+	return CreateSubsystemOnDemand(SubsystemClass, EngineSubsystemCollection);
+}
+
+UEditorSubsystem* UUnrealConsoleMinimalEngine::HandleMissingEditorSubsystem(UClass* SubsystemClass) const
+{
+	return CreateSubsystemOnDemand(SubsystemClass, EditorSubsystemCollection);
+}
+
+template <typename TBaseSubsystem>
+TBaseSubsystem* UUnrealConsoleMinimalEngine::CreateSubsystemOnDemand(UClass* SubsystemClass, const FObjectSubsystemCollection<TBaseSubsystem>& Collection) const
+{
+	// Lookups come from any thread, from inside ForEachSubsystem, and from other subsystems' Initialize while the
+	// collection is populating. Creation touches the global collection list (game thread only) and adds to the subsystem
+	// map ForEachSubsystem walks. During population the lookup has already tripped GetSubsystemInternal's re-entrancy
+	// ensure, and creating from inside another subsystem's Initialize is untested ground. Refuse at those points and let
+	// a later lookup from a safe point create it. Checked first, before anything else is read.
+	if (!IsInGameThread() || bSubsystemsShuttingDown || !Collection.IsInitialized() || Collection.IsIteratingSubsystems() || Collection.IsPopulating())
+	{
+		return nullptr;
+	}
+
+	// Activation asks ShouldCreateSubsystem before the collection counts as populating, and that may look the class up
+	// again; activating it again from there would recurse. Other classes, and other collections, are fine.
+	if (ClassesBeingCreatedOnDemand.Contains(SubsystemClass))
+	{
+		return nullptr;
+	}
+
+	// Opt-in per class. Code also asks for subsystems speculatively and copes with null, so creating one whose
+	// Initialize needs UI or its module's startup would turn a harmless miss into a crash. Collections never
+	// instantiate abstract or non-authoritative classes.
+	if (!SubsystemClass || SubsystemClass->HasAnyClassFlags(CLASS_Abstract) || SubsystemClass->GetAuthoritativeClass() != SubsystemClass ||
+		!SubsystemClass->GetDefaultObject<USubsystem>()->SupportsCreationOnDemand())
+	{
+		return nullptr;
+	}
+
+	// ActivateExternalSubsystem adds to every collection of the class's base type; the engine's own collection is the
+	// only one of each type in this host, so the checks above cover everything it changes. A class whose
+	// ShouldCreateSubsystem declines is asked again on its next lookup.
+	ClassesBeingCreatedOnDemand.Push(SubsystemClass);
+	FSubsystemCollectionBase::ActivateExternalSubsystem(SubsystemClass);
+	ClassesBeingCreatedOnDemand.Pop();
+	TBaseSubsystem* Subsystem = Collection.template GetSubsystem<TBaseSubsystem>(SubsystemClass);
+	if (Subsystem)
+	{
+		UE_LOGF(LogUnrealConsole, Display, "Created subsystem %ls on first request (its owning module was not started)", *SubsystemClass->GetName());
+	}
+	return Subsystem;
 }

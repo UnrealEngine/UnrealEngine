@@ -63,6 +63,16 @@ public:
 	 */
 	virtual bool ShouldRequireModuleLoadedForCreation() const { return false; }
 
+	/**
+	 * Override to return true if this subsystem may be created on first request: after its collection was built, and
+	 * without its owning module having been started. A host that runs engine or editor code with a curated module set
+	 * (UnrealConsole) creates such a subsystem when a single-instance lookup (GetEngineSubsystem, GetEditorSubsystem and
+	 * their Base variants) first misses, instead of returning null. Array copies and ForEachSubsystemOfClass don't create.
+	 *
+	 * Only opt in if Initialize needs neither the owning module's StartupModule nor editor UI (Slate, the main frame).
+	 */
+	virtual bool SupportsCreationOnDemand() const { return false; }
+
 	/** Implement this for initialization of instances of the system */
 	virtual void Initialize(FSubsystemCollectionBase& Collection) {}
 

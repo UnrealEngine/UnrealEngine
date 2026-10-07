@@ -3453,7 +3453,8 @@ public:
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		checkSlow(IsThisNotNull(this, "UEditorEngine::GetEditorSubsystemBase"));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return EditorSubsystemCollection.GetSubsystem<UEditorSubsystem>(SubsystemClass);
+		UEditorSubsystem* Subsystem = EditorSubsystemCollection.GetSubsystem<UEditorSubsystem>(SubsystemClass);
+		return Subsystem ? Subsystem : HandleMissingEditorSubsystem(SubsystemClass);
 	}
 
 	/**
@@ -3465,8 +3466,27 @@ public:
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		checkSlow(IsThisNotNull(this, "UEditorEngine::GetEditorSubsystem"));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return EditorSubsystemCollection.GetSubsystem<TSubsystemClass>(TSubsystemClass::StaticClass());
+		TSubsystemClass* Subsystem = EditorSubsystemCollection.GetSubsystem<TSubsystemClass>(TSubsystemClass::StaticClass());
+		return Subsystem ? Subsystem : Cast<TSubsystemClass>(HandleMissingEditorSubsystem(TSubsystemClass::StaticClass()));
 	}
+
+protected:
+	/**
+	 * Called when a lookup finds no editor subsystem of the given class. Returns nullptr here; a subclass can override it to
+	 * supply one, e.g. by creating it on first request. Only reached on a miss, so lookups that succeed cost nothing extra.
+	 * Although the lookups are const, an override may create and initialize a subsystem here. Lookups happen on any thread,
+	 * inside ForEachSubsystem and inside other subsystems' Initialize, so an override that creates subsystems must return
+	 * nullptr off the game thread, while the collection is iterating or populating (IsIteratingSubsystems, IsPopulating),
+	 * and once the engine starts tearing its collections down (which those can't detect).
+	 * Creating one on the game thread changes the collection the same way a module starting does, so lookups from other
+	 * threads are no more synchronized against it than they already were against module loads.
+	 */
+	virtual UEditorSubsystem* HandleMissingEditorSubsystem(UClass* SubsystemClass) const
+	{
+		return nullptr;
+	}
+
+public:
 
 	/**
 	 * Get all Subsystems of specified type, this is only necessary for interfaces that can have multiple implementations instanced at a time.
