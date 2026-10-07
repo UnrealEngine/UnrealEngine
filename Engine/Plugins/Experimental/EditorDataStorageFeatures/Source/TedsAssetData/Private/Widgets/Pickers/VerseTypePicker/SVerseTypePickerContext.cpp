@@ -6,12 +6,14 @@
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
 #include "Widgets/Pickers/TedsPickerConfig.h"
+#include "Widgets/Pickers/VerseTypePicker/VerseAssetSelectionUtils.h"
 
 #include "AssetThumbnail.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
+#include "DataStorage/Queries/Description.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -52,17 +54,16 @@ namespace UE::Editor::AssetData
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 
-		bSelectAssetValues = InArgs._SelectAssetValues;
+		BaseType = InArgs._BaseType;
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
 		if (Storage)
 		{
 			TypeInheritsFromRelation = Storage->FindRelationType(TypeInfo::TypeInheritsFromRelationName);
 			VerseTypeAssetRelation = Storage->FindRelationType(VerseTypeAssetRelationName);
 		}
-		// Type selection requires the relation; asset values already identify their backing row.
 		if (!ensureMsgf(Storage, TEXT("Cannot create a TEDS VerseAssetPicker context widget before TEDS is initialized"))
-			|| (!bSelectAssetValues && !ensureMsgf(Storage->IsValidRelationType(TypeInheritsFromRelation) && Storage->IsValidRelationType(VerseTypeAssetRelation),
-				TEXT("Cannot create a TEDS VerseAssetPicker context widget before the TypeInheritsFrom and VerseTypeAsset relations are registered"))))
+			|| !ensureMsgf(Storage->IsValidRelationType(TypeInheritsFromRelation) && Storage->IsValidRelationType(VerseTypeAssetRelation),
+				TEXT("Cannot create a TEDS VerseAssetPicker context widget before the TypeInheritsFrom and VerseTypeAsset relations are registered")))
 		{
 			ChildSlot
 				[
@@ -83,88 +84,52 @@ namespace UE::Editor::AssetData
 			UTedsPickerConfig::Initialize();
 		}
 
-		TSharedPtr<QueryStack::IRowNode> RowSource;
-		if (bSelectAssetValues)
+		// Enumerate the asset-backed Verse type rows; the redirect below follows each row's relation, so nothing needs selecting.
 		{
-			// Missing caller constraints must never expose every asset.
-			RowSource = InArgs._BaseType ? InArgs._QueryStack : nullptr;
-			if (!RowSource)
-			{
-				RowSource = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
-			}
+			FQueryDescription Query =
+				Select()
+				.Where()
+				.All<FVerseAssetTag>()
+				.Compile();
+			QueryNode = MakeShared<QueryStack::FQueryNode>(*Storage, MoveTemp(Query));
 		}
-		else
+
+		TSharedPtr<QueryStack::IRowNode> RowSource = MakeShared<QueryStack::FRowQueryResultsNode>(
+			*Storage, QueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate);
+
+		// Restrict to all superclass and interface paths below BaseType.
+		// Without a BaseType the picker intentionally shows an empty list.
+		TSharedPtr<QueryStack::IRowNode> TypeRowsNode;
+		const RowHandle BaseClassRowHandle = InArgs._BaseType ? Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(InArgs._BaseType)) : InvalidRowHandle;
+		if (Storage->IsRowAvailable(BaseClassRowHandle))
 		{
-			// Enumerate the asset-backed Verse type rows; the redirect below follows each row's relation, so nothing needs selecting.
-			{
-				FQueryDescription Query =
-					Select()
-					.Where()
-					.All<FVerseAssetTag>()
-					.Compile();
-				QueryNode = MakeShared<QueryStack::FQueryNode>(*Storage, MoveTemp(Query));
-			}
+			FRowHandleArray BaseClassHandleArray;
+			BaseClassHandleArray.Add(BaseClassRowHandle);
+			const TSharedPtr<QueryStack::IRowNode> BaseClassRowNode = MakeShared<QueryStack::FRowArrayNode>(BaseClassHandleArray);
 
-			RowSource = MakeShared<QueryStack::FRowQueryResultsNode>(
-				*Storage, QueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate);
-
-			TSharedPtr<QueryStack::IRowNode> CallerRowsNode = InArgs._QueryStack;
-			if (!CallerRowsNode && InArgs._Query.IsSet())
+			QueryStack::FRelationRowNode::FOptions Options
 			{
-				const TSharedRef<QueryStack::FQueryNode> CallerQueryNode = MakeShared<QueryStack::FQueryNode>(*Storage, InArgs._Query.GetValue());
-				if (CallerQueryNode->GetQuery() != InvalidQueryHandle)
-				{
-					CallerRowsNode = MakeShared<QueryStack::FRowQueryResultsNode>(
-						*Storage, CallerQueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate);
-				}
-				else
-				{
-					// An invalid caller query must not broaden the available choices.
-					CallerRowsNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
-				}
-			}
-			if (CallerRowsNode)
-			{
-				// Caller constraints apply to type rows before redirecting to assets.
-				TSharedPtr<QueryStack::IRowNode> MergeNodes[] = { RowSource, CallerRowsNode };
-				RowSource = MakeShared<QueryStack::FRowMergeNode>(MergeNodes, QueryStack::FRowMergeNode::EMergeApproach::Repeating);
-			}
-
-			// Restrict to all superclass and interface paths below BaseType.
-			// Without a BaseType the picker intentionally shows an empty list.
-			TSharedPtr<QueryStack::IRowNode> TypeRowsNode;
-			const RowHandle BaseClassRowHandle = InArgs._BaseType ? Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(InArgs._BaseType)) : InvalidRowHandle;
-			if (Storage->IsRowAvailable(BaseClassRowHandle))
-				{
-					FRowHandleArray BaseClassHandleArray;
-					BaseClassHandleArray.Add(BaseClassRowHandle);
-				const TSharedPtr<QueryStack::IRowNode> BaseClassRowNode = MakeShared<QueryStack::FRowArrayNode>(BaseClassHandleArray);
-
-				QueryStack::FRelationRowNode::FOptions Options
-				{
-					.Direction = QueryStack::FRelationRowNode::ERelationDirection::ObjectToSubject,
-					.bRecursive = true,
-					.bIncludeSourceRows = InArgs._ShowBaseType,
-					.bRefreshOnUpdate = true,
-				};
-				TSharedPtr<QueryStack::IRowNode> Descendants = MakeShared<QueryStack::FRelationRowNode>(*Storage, BaseClassRowNode, TypeInheritsFromRelation, MoveTemp(Options));
-				TSharedPtr<QueryStack::IRowNode> MergeNodes[] = { RowSource, Descendants };
-					TypeRowsNode = MakeShared<QueryStack::FRowMergeNode>(MergeNodes, QueryStack::FRowMergeNode::EMergeApproach::Repeating);
-				}
-			if (!TypeRowsNode)
-			{
-				TypeRowsNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
-			}
-
-			SelectableTypeRows = TypeRowsNode;
-			QueryStack::FRelationRowNode::FOptions AssetOptions
-			{
+				.Direction = QueryStack::FRelationRowNode::ERelationDirection::ObjectToSubject,
+				.bRecursive = true,
+				.bIncludeSourceRows = true,
 				.bRefreshOnUpdate = true,
 			};
-			RedirectNode = MakeShared<QueryStack::FRelationRowNode>(*Storage, TypeRowsNode, VerseTypeAssetRelation, MoveTemp(AssetOptions));
-
-			RowSource = RedirectNode;
+			TSharedPtr<QueryStack::IRowNode> Descendants = MakeShared<QueryStack::FRelationRowNode>(*Storage, BaseClassRowNode, TypeInheritsFromRelation, MoveTemp(Options));
+			TSharedPtr<QueryStack::IRowNode> MergeNodes[] = { RowSource, Descendants };
+			TypeRowsNode = MakeShared<QueryStack::FRowMergeNode>(MergeNodes, QueryStack::FRowMergeNode::EMergeApproach::Repeating);
 		}
+		if (!TypeRowsNode)
+		{
+			TypeRowsNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
+		}
+
+		QueryStack::FRelationRowNode::FOptions AssetOptions
+		{
+			.bRefreshOnUpdate = true,
+		};
+		RedirectNode = MakeShared<QueryStack::FRelationRowNode>(*Storage, TypeRowsNode, VerseTypeAssetRelation, MoveTemp(AssetOptions));
+
+		RowSource = RedirectNode;
 
 		// The caller's asset filter; the delegate reports rows to filter out while the node keeps rows its filter accepts, hence the inversion.
 		if (InArgs._OnShouldFilterAsset.IsBound())
@@ -452,18 +417,7 @@ namespace UE::Editor::AssetData
 
 	void SVerseTypePickerContext::OnAssetPickerSelectionChanged(RowHandle Row, ESelectInfo::Type SelectInfo)
 	{
-		RowHandle SelectedRow = bSelectAssetValues ? Row : InvalidRowHandle;
-		if (!bSelectAssetValues && SelectableTypeRows && Storage->IsRowAssigned(Row))
-		{
-			Storage->ForEachRelationSubject(VerseTypeAssetRelation, Row, [this, Row, &SelectedRow](RowHandle TypeRow)
-			{
-				if (SelectableTypeRows->GetRows().Contains(TypeRow)
-					&& (SelectedRow == InvalidRowHandle || TypeRow != SelectedRow))
-				{
-					SelectedRow = TypeRow;
-				}
-			});
-		}
+		const RowHandle SelectedRow = VerseAssetSelection::ResolveForAsset(*Storage, BaseType.Get(), Row);
 		OnSelectionChanged.ExecuteIfBound(SelectedRow, SelectInfo);
 	}
 } // namespace UE::Editor::AssetData

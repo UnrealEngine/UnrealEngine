@@ -21,13 +21,13 @@
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "Framework/Application/SlateApplication.h"
 #include "LevelEditor.h"
+#include "PropertyEditorUtils.h"
 #include "PropertyHandle.h"
 #include "SAssetDropTarget.h"
 #include "SceneGraphEditorUtil.h"
 #include "TedsQueryNode.h"
 #include "TedsRowFilterNode.h"
 #include "TedsRowQueryResultsNode.h"
-#include "UObject/PropertyOptional.h"
 #include "VersePickerContextUtil.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -41,17 +41,6 @@
 
 namespace UE::Editor::DataStorage::Private
 {
-	// Formats Object for import through the property handle. Optionals of objects import as "(Value)" when set and "()" when unset,
-	// so the same picker can set both an object property and an optional of one.
-	static FString FormatObjectValue(const IPropertyHandle& PropertyHandle, const UObject* Object)
-	{
-		if (CastField<FOptionalProperty>(PropertyHandle.GetProperty()))
-		{
-			return Object ? FString::Printf(TEXT("(%s)"), *Object->GetPathName()) : FString(TEXT("()"));
-		}
-		return Object ? Object->GetPathName() : FString(TEXT("None"));
-	}
-
 	// The verse object property UI is split in two so the picker can be reused wherever a verse object value has to be chosen:
 	// - SVerseObjectPropertyWidget is the property editor cell: a combo button showing the current value, plus asset drag/drop for entities.
 	// - SVerseEntityPicker / SVerseClassPicker are the picker shown in that combo button's menu, registered for the "PropertyEditor.ValuePicker"
@@ -240,7 +229,7 @@ namespace UE::Editor::DataStorage::Private
 			if (TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle())
 			{
 				// Set using formatted string to avoid the EditInlineNew check in FPropertyHandleObject::SetValue
-				PropertyHandle->SetValueFromFormattedString(FormatObjectValue(*PropertyHandle, Object));
+				PropertyHandle->SetValueFromFormattedString(PropertyEditorUtils::FormatObjectValue(*PropertyHandle, Object));
 			}
 		}
 	}
@@ -445,7 +434,7 @@ namespace UE::Editor::DataStorage::Private
 				PerObjectValues.Reserve(Objects.Num());
 				for (const UObject* Object : Objects)
 				{
-					PerObjectValues.Add(FormatObjectValue(*PropertyHandle, Object));
+					PerObjectValues.Add(PropertyEditorUtils::FormatObjectValue(*PropertyHandle, Object));
 				}
 				PropertyHandle->SetPerObjectValues(PerObjectValues);
 			}

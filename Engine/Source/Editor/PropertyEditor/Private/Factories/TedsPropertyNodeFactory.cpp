@@ -101,7 +101,7 @@ UE::Editor::DataStorage::RowHandle UTedsPropertyEditorFactory::AddRowForProperty
 	
 	if (const UClass* DeclaredClass = GetPropertyDeclaredClass(Property); DeclaredClass && HasVerseAssetType(DataStorage, *DeclaredClass))
 	{
-		DataStorage.AddColumn<FPropertyVerseAssetTag>(PropertyRow);
+		DataStorage.AddColumn(PropertyRow, FPropertyVerseAssetColumn{.BaseClass = DeclaredClass});
 	}
 
 	return PropertyRow;

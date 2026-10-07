@@ -3,8 +3,10 @@
 #include "PropertyEditorUtils.h"
 
 #include "PropertyCustomizationHelpers.h"
+#include "PropertyHandle.h"
 #include "PropertyPathHelpers.h"
 #include "Algo/ForEach.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/PropertyText.h"
 
 namespace PropertyEditorUtils
@@ -254,6 +256,15 @@ namespace PropertyEditorUtils
 				}
 			}
 		}
+	}
+
+	FString FormatObjectValue(const IPropertyHandle& PropertyHandle, const UObject* Object)
+	{
+		if (CastField<FOptionalProperty>(PropertyHandle.GetProperty()))
+		{
+			return Object ? FString::Printf(TEXT("(%s)"), *Object->GetPathName()) : FString(TEXT("()"));
+		}
+		return Object ? Object->GetPathName() : FString(TEXT("None"));
 	}
 
 	const FLazyName ShowObjectRootClassKey(TEXT("ShowObjectRootClass"));

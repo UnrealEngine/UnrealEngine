@@ -31,11 +31,15 @@ struct FEditorDataStoragePropertyVerseClassColumn final : public FEditorDataStor
 	TWeakObjectPtr<UVerseClass> VerseClass;
 };
 
-/** Opt-in marker on property-node rows that use the Verse asset editor. */
+/** Opt-in column on property-node rows that use the Verse asset editor. */
+UE_EXPERIMENTAL(5.8, "The TEDS Property Editor integration is experimental and the API is subject to change.")
 USTRUCT(MinimalAPI)
-struct FPropertyVerseAssetTag final : public FEditorDataStorageTag
+struct FEditorDataStoragePropertyVerseAssetColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
+
+	/** Declared class of the property. */
+	TWeakObjectPtr<const UClass> BaseClass;
 };
 
 // Column on the WIDGET row for property nodes that contains a reference to the property handle for the widget
@@ -54,5 +58,6 @@ namespace UE::Editor::DataStorage
 {
 	using FPropertyNameColumn = FEditorDataStoragePropertyNameColumn;
 	using FPropertyVerseClassColumn = FEditorDataStoragePropertyVerseClassColumn;
+	using FPropertyVerseAssetColumn = FEditorDataStoragePropertyVerseAssetColumn;
 	using FPropertyHandleWidgetColumn = FEditorDataStoragePropertyHandleWidgetColumn;
 }

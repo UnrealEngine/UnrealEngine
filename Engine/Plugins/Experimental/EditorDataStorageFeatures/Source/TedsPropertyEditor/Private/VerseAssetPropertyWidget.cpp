@@ -1,0 +1,890 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VerseAssetPropertyWidget.h"
+
+#include "AssetRegistry/AssetData.h"
+#include "AssetThumbnail.h"
+#include "Columns/TedsPropertyNodeColumns.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
+#include "Delegates/Delegate.h"
+#include "Editor.h"
+#include "Elements/Columns/TedsTypeInfoColumns.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Framework/TypedElementDataStorageWidget.h"
+#include "Elements/Framework/TypedElementMetaData.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UIAction.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Input/Events.h"
+#include "Input/Reply.h"
+#include "InputCoreTypes.h"
+#include "Internationalization/Text.h"
+#include "Layout/Margin.h"
+#include "Misc/Attribute.h"
+#include "PropertyEditorUtils.h"
+#include "PropertyHandle.h"
+#include "ScopedTransaction.h"
+#include "Styling/AppStyle.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "TedsAssetDataColumns.h"
+#include "TedsAssetDataHelper.h"
+#include "TedsAssetDataWidgetColumns.h"
+#include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
+#include "Templates/SharedPointer.h"
+#include "Textures/SlateIcon.h"
+#include "UObject/Class.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/NameTypes.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/PropertyBagRepository.h"
+#include "UObject/PropertyOptional.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Pickers/TedsPickerDelegates.h"
+#include "Widgets/Pickers/VerseTypePicker/SVerseTypePickerContext.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/SEverythingPicker.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "VerseAssetPropertyWidget"
+
+namespace UE::Editor::DataStorage::Private
+{
+	// The value picker also writes through the handle of an optional of a Verse asset, so optionals resolve to the object property they hold.
+	static const FObjectProperty* GetObjectProperty(const IPropertyHandle& PropertyHandle)
+	{
+		const FProperty* Property = PropertyHandle.IsValidHandle() ? PropertyHandle.GetProperty() : nullptr;
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+		{
+			Property = OptionalProperty->GetValueProperty();
+		}
+		return CastField<FObjectProperty>(Property);
+	}
+
+	// Whether the property row still has the base class the Verse asset widgets pick from.
+	static bool HasBaseClass(const ICoreProvider& DataStorage, RowHandle TargetRow)
+	{
+		const FPropertyVerseAssetColumn* Column = DataStorage.GetColumn<FPropertyVerseAssetColumn>(TargetRow);
+		return Column && Column->BaseClass.IsValid();
+	}
+
+	// SVerseAssetPropertyWidgetBase is the base class for all Verse asset property widgets, it holds the data for the property row in TEDS
+	// alongside the value accessors and checks. The value is tracked by its asset row, the type row only matters while applying a pick.
+	class SVerseAssetPropertyWidgetBase : public SCompoundWidget
+	{
+	protected:
+		enum class EValueState : uint8
+		{
+			Unavailable,
+			SingleValue,
+			MultipleValues
+		};
+
+		void CommonConstruct(ICoreProvider* InDataStorage, RowHandle InTargetRow, RowHandle InWidgetRow);
+
+		// Reads the property handle from its widget row.
+		TSharedPtr<IPropertyHandle> GetPropertyHandle() const;
+		UClass* GetBaseClass() const;
+		RelationTypeHandle GetVerseTypeAssetRelation() const;
+
+		// Reports the current value as its asset row; OutAssetRow is only meaningful for a single value.
+		EValueState GetValueState(RowHandle& OutAssetRow) const;
+		RowHandle FindValueAssetRow(const UObject* Value) const;
+		// Asset row backing a Verse asset (type or type-instance) row.
+		RowHandle GetAssetRow(RowHandle VerseAssetRow) const;
+
+		bool CanEdit() const;
+		// Whether the property accepts no value at all.
+		bool IsClearable() const;
+
+		// Instantiates the Verse asset row's class inside each edited object, copying its object when it has one; an invalid row clears.
+		// Works for optionals of Verse assets too, which it sets.
+		bool WriteValue(RowHandle VerseAssetRow);
+
+		ICoreProvider* DataStorage = nullptr;
+		RowHandle TargetRow = InvalidRowHandle;
+		RowHandle WidgetRow = InvalidRowHandle;
+
+	private:
+		mutable RelationTypeHandle VerseTypeAssetRelation = InvalidRelationTypeHandle;
+	};
+
+	class SVerseAssetPicker : public SVerseAssetPropertyWidgetBase
+	{
+	public:
+		SLATE_BEGIN_ARGS(SVerseAssetPicker) {}
+			SLATE_ARGUMENT(ICoreProvider*, DataStorage)
+			SLATE_ARGUMENT(RowHandle, TargetRow)
+			SLATE_ARGUMENT(RowHandle, WidgetRow)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs);
+
+		virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+	private:
+		FName GetSaveSettingsName() const;
+
+		void OnSelectionChanged(RowHandle VerseAssetRow, ESelectInfo::Type SelectInfo);
+
+		// Write the picked Verse asset back through the property handle and close the menu hosting this picker.
+		bool CommitVerseAssetRow(RowHandle VerseAssetRow);
+
+		TSharedPtr<SWidget> PickerContext;
+		RowHandle PendingVerseAssetRow = InvalidRowHandle;
+	};
+
+	class SVerseAssetPropertyWidget : public SVerseAssetPropertyWidgetBase
+	{
+	public:
+		SLATE_BEGIN_ARGS(SVerseAssetPropertyWidget) {}
+			SLATE_ARGUMENT(ICoreProvider*, DataStorage)
+			SLATE_ARGUMENT(RowHandle, TargetRow)
+			SLATE_ARGUMENT(RowHandle, WidgetRow)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs);
+		virtual ~SVerseAssetPropertyWidget() override;
+
+	private:
+		virtual void Tick(const FGeometry& AllottedGeometry, double InCurrentTime, float InDeltaTime) override;
+
+		FAssetData GetAssetData(RowHandle AssetRow) const;
+		RowHandle GetCurrentAssetRow() const;
+		FAssetData GetCurrentAssetData() const;
+		bool HasCurrentAsset() const;
+		bool CanClear() const;
+
+		void RefreshAssetWidgets(RowHandle AssetRow);
+		TSharedRef<SWidget> ConstructThumbnailWidget(RowHandle AssetRow);
+		TSharedRef<SWidget> MakeEmptyThumbnail() const;
+		void ReleaseThumbnailRow();
+
+		FText GetValueText() const;
+		// Builds the combo button menu.
+		TSharedRef<SWidget> OnGetMenuContent();
+		void OnMenuOpenChanged(bool bOpen);
+		void OnOpenAssetEditor();
+		void OnClear();
+
+		static constexpr int32 ThumbnailSize = 48;
+
+		IUiProvider* DataStorageUi = nullptr;
+
+		TSharedPtr<SComboButton> AssetComboButton;
+		TSharedPtr<SBox> ThumbnailBox;
+		// Owns the row the nested Content Browser widgets read their display settings from.
+		TSharedPtr<ITedsWidget> HostWidget;
+		RowHandle ThumbnailWidgetRow = InvalidRowHandle;
+		RowHandle DisplayedAssetRow = InvalidRowHandle;
+	};
+
+	//
+	// SVerseAssetPropertyWidgetBase
+	//
+
+	void SVerseAssetPropertyWidgetBase::CommonConstruct(ICoreProvider* InDataStorage, RowHandle InTargetRow, RowHandle InWidgetRow)
+	{
+		DataStorage = InDataStorage;
+		TargetRow = InTargetRow;
+		WidgetRow = InWidgetRow;
+	}
+
+	TSharedPtr<IPropertyHandle> SVerseAssetPropertyWidgetBase::GetPropertyHandle() const
+	{
+		if (const FPropertyHandleWidgetColumn* Column = DataStorage->GetColumn<FPropertyHandleWidgetColumn>(WidgetRow))
+		{
+			return Column->PropertyHandle.Pin();
+		}
+		return nullptr;
+	}
+
+	UClass* SVerseAssetPropertyWidgetBase::GetBaseClass() const
+	{
+		if (const FPropertyVerseAssetColumn* Column = DataStorage->GetColumn<FPropertyVerseAssetColumn>(TargetRow))
+		{
+			return const_cast<UClass*>(Column->BaseClass.Get());
+		}
+		return nullptr;
+	}
+
+	RelationTypeHandle SVerseAssetPropertyWidgetBase::GetVerseTypeAssetRelation() const
+	{
+		if (!DataStorage->IsValidRelationType(VerseTypeAssetRelation))
+		{
+			VerseTypeAssetRelation = DataStorage->FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName);
+		}
+		return VerseTypeAssetRelation;
+	}
+
+	SVerseAssetPropertyWidgetBase::EValueState SVerseAssetPropertyWidgetBase::GetValueState(RowHandle& OutAssetRow) const
+	{
+		OutAssetRow = InvalidRowHandle;
+		if (UE::IsSavingPackage() || IsGarbageCollecting())
+		{
+			return EValueState::Unavailable;
+		}
+		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		const FObjectProperty* Property = PropertyHandle ? GetObjectProperty(*PropertyHandle) : nullptr;
+		if (!Property)
+		{
+			return EValueState::Unavailable;
+		}
+		const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(PropertyHandle->GetProperty());
+
+		EValueState State = EValueState::Unavailable;
+		PropertyHandle->EnumerateConstRawData([this, Property, OptionalProperty, &OutAssetRow, &State](const void* RawData, int32 DataIndex, int32)
+			{
+				if (!RawData)
+				{
+					OutAssetRow = InvalidRowHandle;
+					State = EValueState::Unavailable;
+					return false;
+				}
+				// An unset optional holds no value.
+				const void* ValueData = OptionalProperty ? OptionalProperty->GetValuePointerForReadIfSet(RawData) : RawData;
+				const UObject* Object = ValueData ? Property->GetObjectPropertyValue(ValueData) : nullptr;
+				const RowHandle ValueAssetRow = Object ? FindValueAssetRow(Object) : InvalidRowHandle;
+				// A set value without a row cannot be compared, so it is neither a single value nor a mix.
+				if (Object && ValueAssetRow == InvalidRowHandle)
+				{
+					OutAssetRow = InvalidRowHandle;
+					State = EValueState::Unavailable;
+					return false;
+				}
+				if (DataIndex == 0)
+				{
+					OutAssetRow = ValueAssetRow;
+					State = EValueState::SingleValue;
+				}
+				else if (ValueAssetRow != OutAssetRow)
+				{
+					OutAssetRow = InvalidRowHandle;
+					State = EValueState::MultipleValues;
+					return false;
+				}
+				return true;
+			});
+
+		// A value whose asset row has gone cannot be shown or compared.
+		if (State == EValueState::SingleValue && OutAssetRow != InvalidRowHandle && !DataStorage->IsRowAvailable(OutAssetRow))
+		{
+			OutAssetRow = InvalidRowHandle;
+			return EValueState::Unavailable;
+		}
+		return State;
+	}
+
+	RowHandle SVerseAssetPropertyWidgetBase::FindValueAssetRow(const UObject* Value) const
+	{
+		static const FName AssetForEditorName = "AssetForEditor";
+		if (const FSoftObjectProperty* AssetProperty = FindFProperty<FSoftObjectProperty>(Value->GetClass(), AssetForEditorName))
+		{
+			const FSoftObjectPath AssetPath = AssetProperty->GetPropertyValue_InContainer(Value).ToSoftObjectPath();
+			// A path without a row (moved asset, rows not populated yet) falls back to the class lookup.
+			const RowHandle AssetRow = AssetPath.IsNull() ? InvalidRowHandle : DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKey(AssetPath));
+			if (DataStorage->IsRowAvailable(AssetRow))
+			{
+				return AssetRow;
+			}
+		}
+		return GetAssetRow(DataStorage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(Value->GetClass())));
+	}
+
+	RowHandle SVerseAssetPropertyWidgetBase::GetAssetRow(RowHandle VerseAssetRow) const
+	{
+		if (!UE::IsSavingPackage() && !IsGarbageCollecting())
+		{
+			const RelationTypeHandle Relation = GetVerseTypeAssetRelation();
+			if (DataStorage->IsValidRelationType(Relation) && DataStorage->IsRowAvailable(VerseAssetRow))
+			{
+				const RowHandle AssetRow = DataStorage->GetRelationObject(Relation, VerseAssetRow);
+				if (DataStorage->IsRowAvailable(AssetRow))
+				{
+					return AssetRow;
+				}
+			}
+		}
+		return InvalidRowHandle;
+	}
+
+	bool SVerseAssetPropertyWidgetBase::CanEdit() const
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		return PropertyHandle
+			&& !PropertyHandle->IsEditConst()
+			&& GetBaseClass()
+			&& IsEnabled()
+			&& !UE::IsSavingPackage()
+			&& !IsGarbageCollecting();
+	}
+
+	bool SVerseAssetPropertyWidgetBase::IsClearable() const
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		const FObjectProperty* Property = PropertyHandle ? GetObjectProperty(*PropertyHandle) : nullptr;
+		return Property && !Property->HasAnyPropertyFlags(CPF_NoClear | CPF_NonNullable);
+	}
+
+	bool SVerseAssetPropertyWidgetBase::WriteValue(RowHandle VerseAssetRow)
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		if (!PropertyHandle || !CanEdit() || (VerseAssetRow == InvalidRowHandle && !IsClearable()))
+		{
+			return false;
+		}
+
+		// Applying the value may rebuild the owning panel and release this widget before the call returns.
+		const TSharedRef<SWidget> KeepAlive = AsShared();
+
+		// Subjects sharing an asset count as the same value.
+		RowHandle CurrentAssetRow = InvalidRowHandle;
+		if (GetValueState(CurrentAssetRow) == EValueState::SingleValue && CurrentAssetRow == GetAssetRow(VerseAssetRow))
+		{
+			return true;
+		}
+
+		// Get the asset to use as the instantiation template.
+		UClass* ClassToInstantiate = nullptr;
+		UObject* Template = nullptr;
+		if (VerseAssetRow != InvalidRowHandle)
+		{
+			if (DataStorage->HasColumns<FTypeInstanceTag>(VerseAssetRow))
+			{
+				const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(VerseAssetRow);
+				Template = ObjectColumn ? ObjectColumn->Object.Get() : nullptr;
+				ClassToInstantiate = Template ? Template->GetClass() : nullptr;
+			}
+			else if (const FTypedElementClassTypeInfoColumn* ClassColumn = DataStorage->GetColumn<FTypedElementClassTypeInfoColumn>(VerseAssetRow))
+			{
+				ClassToInstantiate = const_cast<UClass*>(ClassColumn->TypeInfo.Get());
+			}
+			if (!ClassToInstantiate)
+			{
+				return false;
+			}
+		}
+
+		// Check for Class Within.
+		TArray<UObject*> OuterObjects;
+		PropertyHandle->GetOuterObjects(OuterObjects);
+		if (OuterObjects.IsEmpty() || OuterObjects.Num() != PropertyHandle->GetNumPerObjectValues())
+		{
+			return false;
+		}
+		for (UObject*& Outer : OuterObjects)
+		{
+			if (!Outer)
+			{
+				return false;
+			}
+			if (const UObject* Instance = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Outer))
+			{
+				Outer = const_cast<UObject*>(Instance);
+			}
+			// Re-check after the swap: static analysis can't see that Outer stays non-null through the reference.
+			if (!Outer || (ClassToInstantiate && !Outer->IsA(ClassToInstantiate->ClassWithin)))
+			{
+				return false;
+			}
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("SetVerseAsset", "Set Verse Asset"));
+		TArray<FString> PerObjectValues;
+		PerObjectValues.Reserve(OuterObjects.Num());
+		// Keep newly created values alive while property notifications can re-enter editor code.
+		TArray<TStrongObjectPtr<UObject>> NewInstances;
+		NewInstances.Reserve(OuterObjects.Num());
+		for (UObject* Outer : OuterObjects)
+		{
+			if (!ClassToInstantiate)
+			{
+				PerObjectValues.Add(PropertyEditorUtils::FormatObjectValue(*PropertyHandle, nullptr));
+				continue;
+			}
+			UObject* Instance = NewObject<UObject>(Outer, ClassToInstantiate, NAME_None, RF_Transactional | Outer->GetMaskedFlags(RF_PropagateToSubObjects), Template);
+			NewInstances.Emplace(Instance);
+			if (FOverridableManager::Get().IsEnabled(Instance))
+			{
+				FOverridableManager::Get().OverrideAllObjectProperties(Instance);
+			}
+			PerObjectValues.Add(PropertyEditorUtils::FormatObjectValue(*PropertyHandle, Instance));
+		}
+
+		// The handle owns owner transactions, notifications, and prefab propagation.
+		if (PropertyHandle->SetPerObjectValues(PerObjectValues) != FPropertyAccess::Success)
+		{
+			Transaction.Cancel();
+			return false;
+		}
+		return true;
+	}
+
+	//
+	// SVerseAssetPicker
+	//
+
+	void SVerseAssetPicker::Construct(const FArguments& InArgs)
+	{
+		CommonConstruct(InArgs._DataStorage, InArgs._TargetRow, InArgs._WidgetRow);
+
+		PickerContext = SNew(UE::Editor::AssetData::SVerseTypePickerContext)
+			.BaseType(GetBaseClass())
+			.SaveSettingsName(GetSaveSettingsName())
+			.OnSelectionChanged(UE::Editor::AssetData::FOnSelectionChanged::CreateSP(this, &SVerseAssetPicker::OnSelectionChanged));
+
+		ChildSlot
+		[
+			SNew(Picker::SEverythingPicker)
+			.WidthOverride(400.0f)
+			.HeightOverride(400.0f)
+			.ShowTabLabelWhenSingle(false)
+			+ Picker::SEverythingPicker::Context()
+			.Label(LOCTEXT("VerseAssets", "Verse Assets"))
+			[
+				PickerContext.ToSharedRef()
+			]
+		];
+	}
+
+	FReply SVerseAssetPicker::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+	{
+		if (InKeyEvent.GetKey() == EKeys::Enter && PickerContext && (PickerContext->HasKeyboardFocus() || PickerContext->HasFocusedDescendants()))
+		{
+			if (CommitVerseAssetRow(PendingVerseAssetRow))
+			{
+				return FReply::Handled();
+			}
+		}
+		return SVerseAssetPropertyWidgetBase::OnPreviewKeyDown(MyGeometry, InKeyEvent);
+	}
+
+	// Picker options persist per property through the same metadata asset pickers use.
+	FName SVerseAssetPicker::GetSaveSettingsName() const
+	{
+		static const FName SettingsMetadata = "AssetViewSettingsName";
+		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		if (PropertyHandle && PropertyHandle->HasMetaData(SettingsMetadata))
+		{
+			return FName(*PropertyHandle->GetMetaData(SettingsMetadata));
+		}
+		return "VerseAssetPropertyPicker";
+	}
+
+	void SVerseAssetPicker::OnSelectionChanged(RowHandle VerseAssetRow, ESelectInfo::Type SelectInfo)
+	{
+		PendingVerseAssetRow = SelectInfo == ESelectInfo::Direct ? InvalidRowHandle : VerseAssetRow;
+		if (SelectInfo == ESelectInfo::OnMouseClick || SelectInfo == ESelectInfo::OnKeyPress)
+		{
+			CommitVerseAssetRow(VerseAssetRow);
+		}
+	}
+
+	bool SVerseAssetPicker::CommitVerseAssetRow(RowHandle VerseAssetRow)
+	{
+		if (!DataStorage->IsRowAvailable(VerseAssetRow) || !DataStorage->HasColumns<FVerseAssetTag>(VerseAssetRow) || !CanEdit())
+		{
+			return false;
+		}
+
+		// Write before dismissing: closing the menu releases the widget row that holds the property handle.
+		const TSharedRef<SWidget> KeepAlive = AsShared();
+		const bool bWritten = WriteValue(VerseAssetRow);
+
+		// Dismiss whichever menu contains this picker.
+		FSlateApplication::Get().DismissMenuByWidget(KeepAlive);
+		return bWritten;
+	}
+
+	//
+	// SVerseAssetPropertyWidget
+	//
+
+	void SVerseAssetPropertyWidget::Construct(const FArguments& InArgs)
+	{
+		CommonConstruct(InArgs._DataStorage, InArgs._TargetRow, InArgs._WidgetRow);
+		DataStorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+
+		SAssignNew(AssetComboButton, SComboButton)
+			.IsEnabled(TAttribute<bool>::CreateSP(this, &SVerseAssetPropertyWidget::CanEdit))
+			.OnGetMenuContent(this, &SVerseAssetPropertyWidget::OnGetMenuContent)
+			.OnMenuOpenChanged(this, &SVerseAssetPropertyWidget::OnMenuOpenChanged)
+			.ButtonContent()
+			[
+				SNew(STextBlock)
+				.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+				.Text(this, &SVerseAssetPropertyWidget::GetValueText)
+			];
+
+		const TSharedRef<SHorizontalBox> ValueContent = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 3.0f, 5.0f, 0.0f)
+			[
+				SAssignNew(ThumbnailBox, SBox)
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			[
+				AssetComboButton.ToSharedRef()
+			];
+
+		TSharedRef<SWidget> Content = ValueContent;
+		if (DataStorageUi)
+		{
+			// The Content Browser thumbnail sizes itself from the nearest viewer-tagged ancestor in the widget hierarchy.
+			HostWidget = DataStorageUi->CreateContainerTedsWidget(InvalidRowHandle);
+			const RowHandle HostRow = HostWidget->GetRowHandle();
+			if (DataStorage->IsRowAvailable(HostRow))
+			{
+				DataStorage->AddColumn<FTedsTableViewerTag>(HostRow);
+				DataStorage->AddColumn(HostRow, FThumbnailSizeColumn_Experimental{ .ThumbnailSize = EThumbnailSize::Small });
+				DataStorage->AddColumn(HostRow, FSizeValueColumn_Experimental{ .SizeValue = static_cast<float>(ThumbnailSize) });
+				DataStorage->AddColumn(HostRow, FWidgetPaddingColumn_Experimental{ .Padding = FMargin(0.0f) });
+				DataStorage->AddColumn(HostRow, FThumbnailEditModeColumn_Experimental{ .IsEditModeToggled = false });
+			}
+			HostWidget->SetContent(ValueContent);
+			Content = HostWidget->AsWidget();
+		}
+
+		ChildSlot
+		[
+			SNew(SBox)
+			.MinDesiredWidth(300.0f)
+			[
+				Content
+			]
+		];
+
+		// The property editor's instance-path tooltip would otherwise mask the asset tooltips.
+		SetToolTipText(TAttribute<FText>::CreateLambda([]()
+			{
+				return FText::GetEmpty();
+			}));
+
+		RefreshAssetWidgets(GetCurrentAssetRow());
+	}
+
+	SVerseAssetPropertyWidget::~SVerseAssetPropertyWidget()
+	{
+		ReleaseThumbnailRow();
+	}
+
+	void SVerseAssetPropertyWidget::Tick(const FGeometry& AllottedGeometry, double InCurrentTime, float InDeltaTime)
+	{
+		SVerseAssetPropertyWidgetBase::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+		if (!UE::IsSavingPackage() && !IsGarbageCollecting())
+		{
+			const RowHandle AssetRow = GetCurrentAssetRow();
+			if (AssetRow != DisplayedAssetRow)
+			{
+				RefreshAssetWidgets(AssetRow);
+			}
+		}
+	}
+
+	FAssetData SVerseAssetPropertyWidget::GetAssetData(RowHandle AssetRow) const
+	{
+		if (DataStorage->IsRowAvailable(AssetRow))
+		{
+			if (const FAssetDataColumn_Experimental* Column = DataStorage->GetColumn<FAssetDataColumn_Experimental>(AssetRow))
+			{
+				return Column->AssetData;
+			}
+		}
+		return FAssetData();
+	}
+
+	RowHandle SVerseAssetPropertyWidget::GetCurrentAssetRow() const
+	{
+		RowHandle AssetRow = InvalidRowHandle;
+		return GetValueState(AssetRow) == EValueState::SingleValue ? AssetRow : InvalidRowHandle;
+	}
+
+	FAssetData SVerseAssetPropertyWidget::GetCurrentAssetData() const
+	{
+		return GetAssetData(GetCurrentAssetRow());
+	}
+
+	bool SVerseAssetPropertyWidget::HasCurrentAsset() const
+	{
+		return GetCurrentAssetData().IsValid();
+	}
+
+	bool SVerseAssetPropertyWidget::CanClear() const
+	{
+		if (!CanEdit() || !IsClearable())
+		{
+			return false;
+		}
+		RowHandle AssetRow = InvalidRowHandle;
+		const EValueState State = GetValueState(AssetRow);
+		return State == EValueState::MultipleValues || (State == EValueState::SingleValue && AssetRow != InvalidRowHandle);
+	}
+
+	void SVerseAssetPropertyWidget::RefreshAssetWidgets(RowHandle AssetRow)
+	{
+		DisplayedAssetRow = AssetRow;
+		ReleaseThumbnailRow();
+
+		const bool bHasAssetRow = DataStorage->IsRowAvailable(AssetRow);
+		ThumbnailBox->SetContent(bHasAssetRow ? ConstructThumbnailWidget(AssetRow) : MakeEmptyThumbnail());
+
+		// Without an asset row the value text doubles as the tooltip.
+		const RowHandle HostRow = HostWidget ? HostWidget->GetRowHandle() : InvalidRowHandle;
+		const TSharedRef<SWidget> ToolTipOwners[] = { AssetComboButton.ToSharedRef(), ThumbnailBox.ToSharedRef() };
+		for (const TSharedRef<SWidget>& ToolTipOwner : ToolTipOwners)
+		{
+			if (bHasAssetRow)
+			{
+				TableViewerUtils::AssignRowToolTip(ToolTipOwner, AssetRow, HostRow);
+			}
+			else
+			{
+				ToolTipOwner->SetToolTipText(TAttribute<FText>::CreateSP(this, &SVerseAssetPropertyWidget::GetValueText));
+			}
+		}
+	}
+
+	TSharedRef<SWidget> SVerseAssetPropertyWidget::ConstructThumbnailWidget(RowHandle AssetRow)
+	{
+		const RowHandle HostRow = HostWidget ? HostWidget->GetRowHandle() : InvalidRowHandle;
+		if (!DataStorageUi || !DataStorage->IsRowAvailable(HostRow))
+		{
+			return MakeEmptyThumbnail();
+		}
+
+		// Configured like the Content Browser list rows so the value matches the browse list.
+		FMetaData ThumbnailMeta;
+		ThumbnailMeta.AddOrSetMutableData(TedsAssetDataHelper::MetaDataNames::GetThumbnailStatusMetaDataName(), true);
+		ThumbnailMeta.AddOrSetMutableData(TedsAssetDataHelper::MetaDataNames::GetThumbnailFadeInMetaDataName(), true);
+		ThumbnailMeta.AddOrSetMutableData(TedsAssetDataHelper::MetaDataNames::GetThumbnailHintTextMetaDataName(), false);
+		ThumbnailMeta.AddOrSetMutableData(TedsAssetDataHelper::MetaDataNames::GetThumbnailRealTimeOnHoveredMetaDataName(), false);
+		const FGenericMetaDataView ThumbnailMetaView(ThumbnailMeta);
+
+		IUiProvider::FWidgetConstructorPtr ThumbnailConstructor;
+		const RowHandle ThumbnailPurpose = DataStorageUi->FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "Thumbnail", NAME_None).GeneratePurposeID());
+		DataStorageUi->CreateWidgetConstructors(ThumbnailPurpose, IUiProvider::EMatchApproach::LongestMatch, AssetRow, ThumbnailMetaView,
+			[&ThumbnailConstructor](IUiProvider::FWidgetConstructorPtr Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+			{
+				ThumbnailConstructor = MoveTemp(Constructor);
+				return false;
+			});
+		if (!ThumbnailConstructor)
+		{
+			return MakeEmptyThumbnail();
+		}
+
+		ThumbnailWidgetRow = DataStorage->AddRow(DataStorageUi->GetWidgetTable());
+		if (!DataStorage->IsRowAvailable(ThumbnailWidgetRow))
+		{
+			ThumbnailWidgetRow = InvalidRowHandle;
+			return MakeEmptyThumbnail();
+		}
+		DataStorage->AddColumn(ThumbnailWidgetRow, FTypedElementRowReferenceColumn{ .Row = AssetRow });
+		// TODO: Replace this by scopes
+		DataStorage->SetParentRow(DataStorage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName()), ThumbnailWidgetRow, HostRow);
+		// The row tooltip on the surrounding box replaces the thumbnail's own.
+		TableViewerUtils::MarkAsHasRowTooltip(*DataStorage, ThumbnailWidgetRow);
+
+		const TSharedPtr<SWidget> ThumbnailWidget = DataStorageUi->ConstructWidget(ThumbnailWidgetRow, *ThumbnailConstructor, ThumbnailMetaView);
+		return ThumbnailWidget ? ThumbnailWidget.ToSharedRef() : MakeEmptyThumbnail();
+	}
+
+	TSharedRef<SWidget> SVerseAssetPropertyWidget::MakeEmptyThumbnail() const
+	{
+		return SNew(SBorder)
+			.Padding(0.0f)
+			.BorderImage(FAppStyle::GetBrush("PropertyEditor.AssetThumbnailBorder"))
+			[
+				SNew(SBox)
+				.WidthOverride(static_cast<float>(ThumbnailSize))
+				.HeightOverride(static_cast<float>(ThumbnailSize))
+			];
+	}
+
+	void SVerseAssetPropertyWidget::ReleaseThumbnailRow()
+	{
+		if (AreEditorDataStorageFeaturesEnabled() && DataStorage->IsRowAvailable(ThumbnailWidgetRow))
+		{
+			DataStorage->RemoveRow(ThumbnailWidgetRow);
+		}
+		ThumbnailWidgetRow = InvalidRowHandle;
+	}
+
+	FText SVerseAssetPropertyWidget::GetValueText() const
+	{
+		RowHandle AssetRow = InvalidRowHandle;
+		switch (GetValueState(AssetRow))
+		{
+		case EValueState::SingleValue:
+			{
+				const FAssetData AssetData = GetAssetData(AssetRow);
+				return AssetData.IsValid() ? FText::FromName(AssetData.AssetName) : LOCTEXT("None", "None");
+			}
+		case EValueState::MultipleValues:
+			return LOCTEXT("MultipleValues", "Multiple Values");
+		default:
+			return LOCTEXT("Unavailable", "Unavailable");
+		}
+	}
+
+	TSharedRef<SWidget> SVerseAssetPropertyWidget::OnGetMenuContent()
+	{
+		FMenuBuilder MenuBuilder(false, nullptr);
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("CurrentAsset", "Current Asset"));
+		MenuBuilder.AddMenuEntry(LOCTEXT("Edit", "Edit"), LOCTEXT("EditToolTip", "Edit the referenced asset."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+			FUIAction(FExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::OnOpenAssetEditor),
+				FCanExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::HasCurrentAsset)));
+		if (IsClearable())
+		{
+			MenuBuilder.AddMenuEntry(LOCTEXT("Clear", "Clear"), LOCTEXT("ClearToolTip", "Clear the asset reference."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete"),
+				FUIAction(FExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::OnClear),
+					FCanExecuteAction::CreateSP(this, &SVerseAssetPropertyWidget::CanClear)));
+		}
+		MenuBuilder.EndSection();
+
+		// Picker widget for the property row through the "PropertyEditor.ValuePicker" purpose.
+		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		if (DataStorageUi && PropertyHandle)
+		{
+			const RowHandle PurposeRow = DataStorageUi->FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "ValuePicker", NAME_None).GeneratePurposeID());
+
+			auto WidgetRowConfigureCallback = [this, PropertyHandle](const FTypedElementWidgetConstructor&, RowHandle PickerWidgetRow,
+				TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+				{
+					DataStorage->AddColumn(PickerWidgetRow, FPropertyHandleWidgetColumn{ .PropertyHandle = PropertyHandle });
+				};
+
+			if (const TSharedPtr<SWidget> ValuePicker = DataStorageUi->ConstructWidget(PurposeRow, IUiProvider::EMatchApproach::LongestMatch, TargetRow,
+				FMetaDataView(), WidgetRowConfigureCallback))
+			{
+				MenuBuilder.BeginSection(NAME_None, LOCTEXT("Browse", "Browse"));
+				MenuBuilder.AddWidget(ValuePicker.ToSharedRef(), FText::GetEmpty(), true);
+				MenuBuilder.EndSection();
+			}
+		}
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	void SVerseAssetPropertyWidget::OnMenuOpenChanged(bool bOpen)
+	{
+		if (!bOpen)
+		{
+			AssetComboButton->SetMenuContent(SNullWidget::NullWidget);
+		}
+	}
+
+	void SVerseAssetPropertyWidget::OnOpenAssetEditor()
+	{
+		const FAssetData AssetData = GetCurrentAssetData();
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (AssetData.IsValid() && AssetEditorSubsystem)
+		{
+			AssetComboButton->SetIsOpen(false);
+			AssetEditorSubsystem->OpenEditorForAsset(AssetData.GetAsset());
+		}
+	}
+
+	void SVerseAssetPropertyWidget::OnClear()
+	{
+		if (CanClear())
+		{
+			AssetComboButton->SetIsOpen(false);
+			WriteValue(InvalidRowHandle);
+		}
+	}
+}
+
+void UVerseAssetPropertyWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	// Both widgets match on FPropertyVerseAssetColumn next to FPropertyNameColumn so the longest match picks them over widgets that match on the Verse class alone.
+
+	DataStorageUi.RegisterWidgetFactory<FVerseAssetPropertyWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "Cell", NAME_None).GeneratePurposeID()),
+		TColumn<FPropertyNameColumn>() && TColumn<FPropertyVerseAssetColumn>());
+
+	// The "ValuePicker" widget.
+	DataStorageUi.RegisterWidgetFactory<FVerseAssetValuePickerConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "ValuePicker", NAME_None).GeneratePurposeID()),
+		TColumn<FPropertyNameColumn>() && TColumn<FPropertyVerseAssetColumn>());
+}
+
+FVerseAssetPropertyWidgetConstructor::FVerseAssetPropertyWidgetConstructor()
+	: Super(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FVerseAssetPropertyWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Without a widget the property editor falls back to its regular value widget.
+	if (!DataStorage || !DataStorage->IsRowAvailable(WidgetRow) || !Private::HasBaseClass(*DataStorage, TargetRow))
+	{
+		return nullptr;
+	}
+
+	return SNew(Private::SVerseAssetPropertyWidget)
+		.DataStorage(DataStorage)
+		.TargetRow(TargetRow)
+		.WidgetRow(WidgetRow);
+}
+
+FVerseAssetValuePickerConstructor::FVerseAssetValuePickerConstructor()
+	: Super(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FVerseAssetValuePickerConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Without a widget the property cell's menu shows no picker, and the optional property widget reports that none is available.
+	if (!DataStorage || !DataStorage->IsRowAvailable(WidgetRow) || !Private::HasBaseClass(*DataStorage, TargetRow))
+	{
+		return nullptr;
+	}
+
+	return SNew(Private::SVerseAssetPicker)
+		.DataStorage(DataStorage)
+		.TargetRow(TargetRow)
+		.WidgetRow(WidgetRow);
+}
+
+#undef LOCTEXT_NAMESPACE

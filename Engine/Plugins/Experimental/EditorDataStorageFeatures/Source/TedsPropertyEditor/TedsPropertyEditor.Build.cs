@@ -31,6 +31,18 @@ public class TedsPropertyEditor : ModuleRules
 					"UnrealEd", // For EditorUndoClient
 				});
 
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"InputCore",
+					"PropertyEditor",
+					"TedsAssetData",
+					"TedsEverythingPicker",
+					"TedsQueryStack",
+					"TedsTableViewer",
+					"TedsTypeInfo",
+				});
+
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});
 		}
 	}

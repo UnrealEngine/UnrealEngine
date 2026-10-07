@@ -3,15 +3,14 @@
 #pragma once
 
 #include "DataStorage/CommonTypes.h"
-#include "DataStorage/Queries/Description.h"
 #include "Widgets/Pickers/TedsPickerDelegates.h"
 
 #include "CoreTypes.h"
 #include "Internationalization/Text.h"
-#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FMenuBuilder;
@@ -35,33 +34,18 @@ namespace UE::Editor::DataStorage::QueryStack
 
 namespace UE::Editor::AssetData
 {
-	// Uses standard asset widgets for Verse type selections or explicitly supplied asset-value rows.
+	// Uses standard asset widgets for Verse type selections.
 	class SVerseTypePickerContext : public SCompoundWidget
 	{
 	public:
 		SLATE_BEGIN_ARGS(SVerseTypePickerContext)
 			: _BaseType(nullptr)
-			, _ShowBaseType(true)
-			, _SelectAssetValues(false)
 			, _AutohideSearchBar(false)
 			, _GenerateRowToolTips(true)
 			, _ExpandToolTipsByDefault(true)
 			{}
 			// Lists this type and its subtypes (Verse class hierarchy). Required for any results to show.
 			SLATE_ARGUMENT(UStruct*, BaseType)
-
-			// When false, BaseType itself is excluded from the results (only subtypes are listed).
-			SLATE_ARGUMENT(bool, ShowBaseType)
-
-			// When true, QueryStack must supply filtered asset rows and selection reports an asset row.
-			SLATE_ARGUMENT(bool, SelectAssetValues)
-
-			// Optional query whose results intersect with the Verse types in the BaseType hierarchy.
-			SLATE_ARGUMENT(TOptional<DataStorage::FQueryDescription>, Query)
-
-			// Type rows intersect the hierarchy; asset-value mode requires an already filtered asset row source.
-			// Takes precedence over Query.
-			SLATE_ARGUMENT(TSharedPtr<DataStorage::QueryStack::IRowNode>, QueryStack)
 
 			// When true, the search bar is hidden and searching is disabled.
 			SLATE_ARGUMENT(bool, AutohideSearchBar)
@@ -80,8 +64,7 @@ namespace UE::Editor::AssetData
 			// Asked once per redirected Content Browser asset row: return true to filter the row out of the picker, false to list it.
 			SLATE_EVENT(FOnShouldFilterRow, OnShouldFilterAsset)
 
-			// Reports a Verse type row by default, or an asset row in asset-value mode.
-			// InvalidRowHandle represents a cleared or unresolved selection.
+			// Reports the selected Verse type row. InvalidRowHandle represents a cleared or unresolved selection.
 			SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
 		SLATE_END_ARGS()
 
@@ -119,7 +102,7 @@ namespace UE::Editor::AssetData
 
 		// Follows Asset-tagged edges to the Content Browser rows.
 		TSharedPtr<DataStorage::QueryStack::FRelationRowNode> RedirectNode;
-		TSharedPtr<DataStorage::QueryStack::IRowNode> SelectableTypeRows;
+		TWeakObjectPtr<UStruct> BaseType;
 
 		DataStorage::RelationTypeHandle TypeInheritsFromRelation = DataStorage::InvalidRelationTypeHandle;
 		DataStorage::RelationTypeHandle VerseTypeAssetRelation = DataStorage::InvalidRelationTypeHandle;
@@ -133,6 +116,5 @@ namespace UE::Editor::AssetData
 		TSharedPtr<DataStorage::STedsTableViewer> TableViewer;
 		EThumbnailSize CurrentThumbnailSize{};
 		bool bGenerateRowToolTips = true;
-		bool bSelectAssetValues = false;
 	};
 } // namespace UE::Editor::AssetData

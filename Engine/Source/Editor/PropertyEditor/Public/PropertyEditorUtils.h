@@ -4,6 +4,8 @@
 
 #include "UObject/Object.h"
 
+class IPropertyHandle;
+
 namespace PropertyEditorUtils
 {
 	/**
@@ -37,6 +39,13 @@ namespace PropertyEditorUtils
 	 * @param	ObjectClass			The class to add to the disallowed classes if there is no allowed classes
 	 */
 	PROPERTYEDITOR_API void GetAllowedAndDisallowedClasses(const TArray<UObject*>& ObjectList, const FProperty& Property, TArray<const UClass*>& AllowedClasses, TArray<const UClass*>& DisallowedClasses, bool bExactClass, const UClass* ObjectClass = UObject::StaticClass());
+
+	/**
+	 * Formats Object as import text for the property handle, for SetValueFromFormattedString or SetPerObjectValues.
+	 * @param	PropertyHandle		The handle of the object property, or of an optional of one
+	 * @param	Object				The object to set, or null to clear the value
+	 */
+	PROPERTYEDITOR_API FString FormatObjectValue(const IPropertyHandle& PropertyHandle, const UObject* Object);
 
 	/** 
 	 * Metadata key for specifying that the property editor's class picker should include the root Object 
