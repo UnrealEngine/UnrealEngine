@@ -23,6 +23,7 @@
 #include "LevelEditor.h"
 #include "PropertyEditorUtils.h"
 #include "PropertyHandle.h"
+#include "Queries/VersePropertyNodeQueries.h"
 #include "SAssetDropTarget.h"
 #include "SceneGraphEditorUtil.h"
 #include "TedsQueryNode.h"
@@ -756,20 +757,28 @@ namespace UE::Editor::DataStorage::Private
 }
 
 void UVerseObjectPropertyWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
-                                                                   UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
+	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
+
+	const RowHandle CellPurpose = DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "Cell", NAME_None).GeneratePurposeID());
+	const RowHandle ValuePickerPurpose = DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "ValuePicker", NAME_None).GeneratePurposeID());
 
 	// The property widget is registered for the property editor cell, it displays a combo box with a dropdown menu. The contents of that menu
 	// are populated by the "ValuePicker" widget below
-	DataStorageUi.RegisterWidgetFactory<FVerseObjectPropertyWidgetConstructor>(
-		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "Cell", NAME_None).GeneratePurposeID()),
-		TColumn<FEditorDataStoragePropertyVerseClassColumn>());
+	DataStorageUi.RegisterWidgetFactory<FVerseObjectPropertyWidgetConstructor>(CellPurpose, TColumn<FEditorDataStoragePropertyVerseClassColumn>());
 
 	// The "ValuePicker" widget - this is the raw everything picker widget. Registered separately so it can be re-used by optional properties.
-	DataStorageUi.RegisterWidgetFactory<FVerseObjectValuePickerConstructor>(
-		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "ValuePicker", NAME_None).GeneratePurposeID()),
-		TColumn<FEditorDataStoragePropertyVerseClassColumn>());
+	DataStorageUi.RegisterWidgetFactory<FVerseObjectValuePickerConstructor>(ValuePickerPurpose, TColumn<FEditorDataStoragePropertyVerseClassColumn>());
+
+	// Tagged properties can also qualify for widgets matching on other columns.
+	DataStorageUi.RegisterWidgetFactory<FVerseObjectPropertyWidgetConstructor>(CellPurpose,
+		TColumn<FEditorDataStoragePropertyNameColumn>() && TColumn<FEditorDataStoragePropertyVerseClassColumn>()
+		&& (TColumn<FVerseEntityPropertyTag>() || TColumn<FVerseComponentBasePropertyTag>()));
+	DataStorageUi.RegisterWidgetFactory<FVerseObjectValuePickerConstructor>(ValuePickerPurpose,
+		TColumn<FEditorDataStoragePropertyNameColumn>() && TColumn<FEditorDataStoragePropertyVerseClassColumn>()
+		&& (TColumn<FVerseEntityPropertyTag>() || TColumn<FVerseComponentBasePropertyTag>()));
 }
 
 FVerseObjectPropertyWidgetConstructor::FVerseObjectPropertyWidgetConstructor()

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DataStorage/CommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
@@ -42,8 +43,8 @@ public:
 
 // Value picker for verse object properties: an everything picker with a "Reference" and an "Instance" context. Shown for both direct verse object 
 // properties and by the optional property widget for optional verse object properties.
-// Split into two separate widgets for generic verse properties vs entity ref properties on construction since those cannot be differentiated 
-// by columns/tags at the TEDS UI matching level yet.
+// Split into two separate widgets for generic verse properties vs entity ref properties on construction. The property row tags from VersePropertyNodeQueries only
+// decide which widgets win the longest match.
 USTRUCT()
 struct FVerseObjectValuePickerConstructor : public FSimpleWidgetConstructor
 {
