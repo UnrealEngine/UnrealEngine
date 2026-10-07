@@ -109,7 +109,8 @@ class FPackageReferencersHelper
 	 */
 	void RecursiveRetrieveReferencers(const TArray<UObject*>& InReferencedObjects)
 	{
-		TArray<UObject*> FoundReferencerObjects = FReferencerFinder::GetAllReferencers(InReferencedObjects, nullptr, EReferencerFinderFlags::None);
+		// Soft object pointers cache a weak pointer to the object they resolved to, which the fix-up needs to reset.
+		TArray<UObject*> FoundReferencerObjects = FReferencerFinder::GetAllReferencers(InReferencedObjects, nullptr, EReferencerFinderFlags::WithSoftReferences);
 
 		// Convert them into weak pointers to deal with objects that get GC'd during the reload operation.
 		{
