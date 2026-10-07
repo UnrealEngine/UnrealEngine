@@ -2012,6 +2012,9 @@ UBA_EXPORT DIR* UBA_WRAPPER(opendir)(const char* name)
 		dirInfo->fileTableOffsets[it++] = pair.second;
 	lock.Leave();
 
+	// Lock order is g_fileHandlesLock -> m_lookupLock (fstat holds the former while querying the dir table), so drop the lookup lock before registering the fd below.
+	lookLock.Leave();
+
 	// Back the virtual DIR* with a real fd so dirfd() / openat(fd,subname) stay tracked (depmod, external/kmod).
 	int realFd = Real_open(errno,"/dev/null", O_RDONLY | O_CLOEXEC, 0);
 	if (realFd >= 0)
