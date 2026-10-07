@@ -4574,7 +4574,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 				bool bLocked = View.bIsLocked;
 				const bool bStereoView = IStereoRendering::IsStereoEyeView(View);
 				const bool bGPUSkinCacheVisualzationMode = SkinCache && ViewFamily.EngineShowFlags.VisualizeGPUSkinCache && View.CurrentGPUSkinCacheVisualizationMode != NAME_None;
-				const bool bMegaLightsHasWarning = MegaLights::HasWarning(View);
+				const bool bMegaLightsHasWarning = MegaLights::WriteWarnings(View, /*Writer*/ nullptr);
 				const bool bEyeAdaptationHasWarning = EyeAdaptation::WriteWarnings(Scene, View, /*Writer*/ nullptr);
 
 				// display a warning if an ambient cubemap uses non-angular mipmap filtering
@@ -4748,7 +4748,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 						if (bMegaLightsHasWarning)
 						{
-							MegaLights::WriteWarnings(View, Writer);
+							MegaLights::WriteWarnings(View, &Writer);
 						}
 
 						if (bEyeAdaptationHasWarning)

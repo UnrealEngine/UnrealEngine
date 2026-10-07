@@ -536,18 +536,20 @@ namespace MegaLights
 			&& CVarMegaLightsAllowed.GetValueOnRenderThread() != 0
 			&& ViewFamily.EngineShowFlags.Lighting
 			&& ViewFamily.EngineShowFlags.DirectLighting
-			&& ViewFamily.EngineShowFlags.MegaLights
-			&& ShouldCompileShaders(ViewFamily.GetShaderPlatform());
+			&& ViewFamily.EngineShowFlags.MegaLights;
 	}
 
 	bool IsEnabled(const FSceneViewFamily& ViewFamily)
 	{
-		return IsRequested(ViewFamily) && IsHardwareRayTracingSupported(ViewFamily) && !LumenPT::IsEnabledForDirectLighting(ViewFamily);
+		return IsRequested(ViewFamily)
+			&& ShouldCompileShaders(ViewFamily.GetShaderPlatform())
+			&& IsHardwareRayTracingSupported(ViewFamily)
+			&& !LumenPT::IsEnabledForDirectLighting(ViewFamily);
 	}
 
 	bool IsEnabledInProject(EShaderPlatform ShaderPlatform)
 	{
-		return ShouldCompileMegaLightsShaders(ShaderPlatform)
+		return ShouldCompileShaders(ShaderPlatform)
 			&& CVarMegaLightsAllowed.GetValueOnRenderThread() != 0
 			&& CVarMegaLightsProjectSetting.GetValueOnRenderThread() != 0;
 	}
@@ -2611,96 +2613,93 @@ namespace MegaLights
 		return false;
 	}
 
-	bool HasWarning(const FViewInfo& View)
+	bool WriteWarnings(const FViewInfo& View, FScreenMessageWriter* Writer)
 	{
-		const bool bRequested = IsRequested(*View.Family);
+		const FSceneViewFamily& ViewFamily = *View.Family;
+		const EShaderPlatform ShaderPlatform = ViewFamily.GetShaderPlatform();
 
-		if (bRequested && (!IsHardwareRayTracingSupported(*View.Family) || IsMissingDirectionalLightData(*View.Family)))
+		const bool bSupported = CVarMegaLightsSupported.GetValueOnRenderThread() && !IsMobilePlatform(ShaderPlatform);
+		const bool bRequested = IsRequested(ViewFamily);
+		const bool bEnabled = IsEnabled(ViewFamily);
+
+		bool bHasWarning = false;
+
+		if (bRequested && bSupported && !bEnabled)
 		{
-			return true;
-		}
-
-		if (!bRequested && IsViewVisualizingMegaLights(View))
-		{
-			return true;
-		}
-
-		if (bRequested && !UseFrontLayerTranslucencyDirectLighting(View) && IsViewVisualizingMegaLightsFrontLayerTranslucency(View))
-		{
-			return true;
-		}
-
-		return false;
-	}
-
-	void WriteWarnings(const FViewInfo& View, FScreenMessageWriter& Writer)
-	{
-		if (!HasWarning(View))
-		{
-			return;
-		}
-
-		const bool bRequested = IsRequested(*View.Family);
-
-		if (bRequested && !IsHardwareRayTracingSupported(*View.Family))
-		{
-			static const FText MainMessage = NSLOCTEXT("Renderer", "MegaLightsCantDisplay", "MegaLights is enabled, but has no ray tracing data and won't operate correctly.");
-			Writer.DrawLine(MainMessage);
-
-#if RHI_RAYTRACING
-			if (!IsRayTracingAllowed())
+			if (!RHISupportsRayTracing(ShaderPlatform) || !IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6) || !RHISupportsWaveOperations(ShaderPlatform))
 			{
-				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToHWRTNotAllowed", "- Hardware Ray Tracing is not allowed. Check log for more info.");
-				Writer.DrawLine(Message);
-			}
-			else if (!IsRayTracingEnabled())
-			{
-				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToHWRTDisabled", "- Enable 'r.RayTracing.Enable'.");
-				Writer.DrawLine(Message);
+				if (Writer)
+				{
+					static const FText Message = NSLOCTEXT("Renderer", "MegaLightsNotSupported", "MegaLights is turned on, but isn't supported by the platform.");
+					static const FText MessageDetail = NSLOCTEXT("Renderer", "MegaLightsNotSupportedDueToPlatform", "- Platform must support hardware ray tracing, shader model 6 and wave operations.");
+					Writer->DrawLine(Message);
+					Writer->DrawLine(MessageDetail);
+				}
+
+				return true; // skip other warnings when platform doesn't support the necessary features since user can't do anything about it.
 			}
 
-			static auto CVarMegaLightsHardwareRayTracing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MegaLights.HardwareRayTracing"));
-			if (CVarMegaLightsHardwareRayTracing->GetInt() == 0)
+			if (!IsHardwareRayTracingSupported(ViewFamily))
 			{
-				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToCvar", "- Enable 'r.MegaLights.HardwareRayTracing'.");
-				Writer.DrawLine(Message);
+				if (Writer)
+				{
+					static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplay", "MegaLights is turned on, but Hardware Ray Tracing isn't available, so MegaLights is disabled.");
+					Writer->DrawLine(Message);
+
+					WriteHardwareRayTracingWarnings(ViewFamily, *Writer);
+				}
+
+				bHasWarning = true;
+			}
+		}
+
+		if (bRequested && bSupported && IsMissingDirectionalLightData(ViewFamily))
+		{
+			if (Writer)
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDirectionalLights", "MegaLights requires r.Forward.LightBuffer.Mode > 0 when using r.MegaLights.DirectionalLights=1.");
+				Writer->DrawLine(Message);
 			}
 
-			static auto CVarMegaLightsHardwareRayTracingInline = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MegaLights.HardwareRayTracing.Inline"));
-			if (!(GRHISupportsRayTracingShaders || (GRHISupportsInlineRayTracing && CVarMegaLightsHardwareRayTracingInline->GetInt() != 0)))
+			bHasWarning = true;
+		}
+
+		if (!bEnabled && IsViewVisualizingMegaLights(View))
+		{
+			if (!bRequested || !bSupported)
 			{
-				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToPlatformSettings", "- Enable Full Ray Tracing in platform platform settings or r.MegaLights.HardwareRayTracing.Inline.");
-				Writer.DrawLine(Message);
+				if (Writer)
+				{
+					static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantVisualize", "MegaLights visualization is enabled but cannot render, because MegaLights is disabled. Check PPV setting, r.MegaLights.Allowed, r.MegaLights.Supported and showflags.");
+					Writer->DrawLine(Message);
+				}
+
+				bHasWarning = true;
+			}
+			else if (LumenPT::IsEnabledForDirectLighting(ViewFamily))
+			{
+				if (Writer)
+				{
+					static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantVisualizeDueToLumenPT", "MegaLights visualization is enabled but cannot render, because LumenPT is used for direct lighting instead of MegaLights.");
+					Writer->DrawLine(Message);
+				}
+
+				bHasWarning = true;
+			}
+		}
+
+		if (bEnabled && !UseFrontLayerTranslucencyDirectLighting(View) && IsViewVisualizingMegaLightsFrontLayerTranslucency(View))
+		{
+			if (Writer)
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantVisualizeFrontLayerTranslucency",
+					"MegaLights Front Layer Translucency visualization is enabled but cannot render, because the feature is disabled. Check PPV setting, project setting, r.MegaLights.FrontLayerTranslucency.Allowed and showflags.");
+				Writer->DrawLine(Message);
 			}
 
-			if (!View.Family->Views[0]->IsRayTracingAllowedForView())
-			{
-				static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToView", "- Ray Tracing not allowed on the View.");
-				Writer.DrawLine(Message);
-			}
-#else
-			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToBuild", "- Unreal Engine was built without Hardware Ray Tracing support.");
-			Writer.DrawLine(Message);
-#endif
+			bHasWarning = true;
 		}
 
-		if (bRequested && IsMissingDirectionalLightData(*View.Family))
-		{
-			static const FText MainMessage = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDirectionalLights", "MegaLights requires r.Forward.LightBuffer.Mode > 0 when using r.MegaLights.DirectionalLights=1.");
-			Writer.DrawLine(MainMessage);
-		}
-
-		if (!bRequested && IsViewVisualizingMegaLights(View))
-		{
-			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantVisualize", "MegaLights visualization is enabled but cannot render, because MegaLights is disabled. Check PPV setting, r.MegaLights.Allowed, showflags, and platform support.");
-			Writer.DrawLine(Message);
-		}
-
-		if (bRequested && !UseFrontLayerTranslucencyDirectLighting(View) && IsViewVisualizingMegaLightsFrontLayerTranslucency(View))
-		{
-			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantVisualizeFrontLayerTranslucency", 
-				"MegaLights Front Layer Translucency visualization is enabled but cannot render, because the feature is disabled. Check PPV setting, project setting, r.MegaLights.FrontLayerTranslucency.Allowed, showflags, and platform support.");
-			Writer.DrawLine(Message);
-		}
+		return bHasWarning;
 	}
 }
