@@ -3,10 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/Enum.h"
 #include "Concepts/Integral.h"
 #include "RewindDebugger/UAFTrace.h"
 #include "StructUtils/StructView.h"
-#include "Templates/IsEnum.h"
 #include "UObject/UObjectGlobals.h"
 #include "RewindDebugger/UAFTrace.h"
 #include <type_traits>
@@ -45,10 +45,10 @@ namespace UE::UAF
 	
 	// Convenience overload so any UENUM types can be traced without passing in the UEnum as a param
 	template <typename ValueType>
-		requires ((!!TIsEnum<ValueType>::Value || UE::CIntegral<ValueType>) && !std::is_same_v<ValueType, bool>)
+		requires ((UE::CEnum<ValueType> || UE::CIntegral<ValueType>) && !std::is_same_v<ValueType, bool>)
 	void TraceAnimValue(const FUAFAnimDebugContext& DebugContext, uint64 DebugInstanceId, FName PropertyName, ValueType Value)
 	{
-		if constexpr (TIsEnum<ValueType>::Value)
+		if constexpr (std::is_enum_v<ValueType>)
 		{
 			TraceAnimValue(DebugContext, DebugInstanceId, PropertyName, StaticEnum<ValueType>(), static_cast<int64>(Value));
 		}
@@ -77,5 +77,6 @@ namespace UE::UAF
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/EnableIf.h"
+#include "Templates/IsEnum_DeprecatedIncludeOrder.h"
 #include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
 #endif

@@ -6,6 +6,8 @@
 
 #include "StructUtils/PropertyBag.h"
 
+#include <type_traits>
+
 class UPCGDataBinding;
 class UPCGSettings;
 struct FPCGContext;
@@ -32,7 +34,7 @@ public:
 	template<typename EnumValueType>
 	EnumValueType GetValueEnum(FName InParamName) const
 	{
-		static_assert(TIsEnum<EnumValueType>::Value, "Should only call this with enum types.");
+		static_assert(std::is_enum_v<EnumValueType>, "Should only call this with enum types.");
 
 		EnumValueType Value{};
 

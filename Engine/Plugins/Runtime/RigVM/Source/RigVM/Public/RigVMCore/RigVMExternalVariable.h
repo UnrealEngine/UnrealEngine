@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Enum.h"
 #include "CoreMinimal.h"
 #include "RigVMTraits.h"
 #include "RigVMModule.h"
@@ -432,10 +433,7 @@ public:
 		return Variable;
 	}
 
-	template <
-		typename T,
-		typename TEnableIf<TIsEnum<T>::Value>::Type* = nullptr
-	>
+	template <UE::CEnum T>
 	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, T& InValue)
 	{
 		FRigVMExternalVariable Variable;
@@ -449,10 +447,7 @@ public:
 		return Variable;
 	}
 
-	template <
-		typename T,
-		typename TEnableIf<TIsEnum<T>::Value>::Type* = nullptr
-	>
+	template <UE::CEnum T>
 	static FRigVMExternalVariable Make(const FGuid InGuid, const FName& InName, TArray<T>& InValue)
 	{
 		FRigVMExternalVariable Variable;

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Enum.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
@@ -19,7 +20,6 @@
 #include "RigVMTraits.h"
 #include "Templates/Casts.h"
 #include "Templates/EnableIf.h"
-#include "Templates/IsEnum.h"
 #include "Templates/Models.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
@@ -604,20 +604,14 @@ public:
 	}
 
 	// returns true if the handle is of the given type
-	template <
-		typename T,
-		typename TEnableIf<TIsEnum<T>::Value>::Type* = nullptr
-	>
+	template <UE::CEnum T>
 	bool IsType(bool bIsHiddenArgument = false) const
 	{
 		return IsEnum<T>(bIsHiddenArgument);
 	}
 
 	// returns true if the handle is of the given type
-	template <
-		typename T,
-		typename TEnableIf<TIsEnum<T>::Value>::Type* = nullptr
-	>
+	template <UE::CEnum T>
 	bool IsTypeArray(bool bIsHiddenArgument = false) const
 	{
 		return IsEnumArray<T>(bIsHiddenArgument);
@@ -1488,3 +1482,7 @@ private:
 	static RIGVM_API const TArray<const FProperty*> EmptyProperties;
 	static RIGVM_API const TArray<FRigVMPropertyPath> EmptyPropertyPaths;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsEnum_DeprecatedIncludeOrder.h"
+#endif

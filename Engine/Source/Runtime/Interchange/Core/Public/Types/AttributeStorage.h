@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Enum.h"
 #include "Containers/Array.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/EnumAsByte.h"
@@ -47,6 +48,8 @@
 #include "InterchangeLODMeshData.h"
 
 #include "InterchangeCustomVersion.h"
+
+#include <type_traits>
 
 //Interchange namespace
 namespace UE
@@ -474,7 +477,7 @@ namespace UE
 		inline constexpr bool TIsArrayOfEnumAsByteType = TAttributeStorageTypeTraits<T>::bIsArrayOfEnumAsByteType;
 
 		template<typename T>
-		inline constexpr bool TIsNonEnumType = !TIsEnum<T>::Value && !TIsTEnumAsByte<T>::Value && !TIsArrayOfEnumType<T> && !TIsArrayOfEnumAsByteType<T>;
+		inline constexpr bool TIsNonEnumType = !std::is_enum_v<T> && !TIsTEnumAsByte<T>::Value && !TIsArrayOfEnumType<T> && !TIsArrayOfEnumAsByteType<T>;
 
 		template<typename T>
 		struct TAttributeStorageTypeTraits<TArray<T>>
@@ -482,7 +485,7 @@ namespace UE
 			using ElementType = T;
 
 			static constexpr bool bIsArrayOfStringType = TIsStringType<ElementType>;
-			static constexpr bool bIsArrayOfEnumType = TIsEnum<ElementType>::Value;
+			static constexpr bool bIsArrayOfEnumType = std::is_enum_v<ElementType>;
 			static constexpr bool bIsArrayOfEnumAsByteType = TIsTEnumAsByte<ElementType>::Value;
 		};
 
@@ -531,8 +534,8 @@ namespace UE
 			};
 
 			// Redirect enum instantiations to underlying type
-			template<typename E>
-			class TAttributeHandle<E, std::enable_if_t<TIsEnum<E>::Value>>
+			template<UE::CEnum E>
+			class TAttributeHandle<E>
 				: public TAttributeHandle<std::underlying_type_t<E>>
 			{
 			public:
@@ -673,7 +676,7 @@ namespace UE
 			INTERCHANGECORE_API EAttributeStorageResult RegisterAttribute(const FAttributeKey& ElementAttributeKey, const T& DefaultValue, EAttributeProperty AttributeProperty = EAttributeProperty::None);
 
 			// Redirect enum instantiations to underlying type
-			template<typename E, typename = std::enable_if_t<TIsEnum<E>::Value>, int = 0>
+			template<UE::CEnum E>
 			EAttributeStorageResult RegisterAttribute(const FAttributeKey& ElementAttributeKey, const E& DefaultValue, EAttributeProperty AttributeProperty = EAttributeProperty::None)
 			{
 				using UnderlyingType = std::underlying_type_t<E>;
@@ -730,7 +733,7 @@ namespace UE
 			INTERCHANGECORE_API EAttributeStorageResult GetAttribute(const FAttributeKey& ElementAttributeKey, T& OutValue) const;
 
 			// Redirect enum instantiations to underlying type
-			template<typename E, typename = std::enable_if_t<TIsEnum<E>::Value>, int = 0>
+			template<UE::CEnum E>
 			EAttributeStorageResult GetAttribute(const FAttributeKey& ElementAttributeKey, E& OutValue) const
 			{
 				using UnderlyingType = std::underlying_type_t<E>;
@@ -771,7 +774,7 @@ namespace UE
 			INTERCHANGECORE_API TAttributeHandle<T> GetAttributeHandle(const FAttributeKey& ElementAttributeKey) const;
 
 			// Redirect enum instantiations to underlying type
-			template<typename E, typename = std::enable_if_t<TIsEnum<E>::Value>, int = 0>
+			template<UE::CEnum E>
 			TAttributeHandle<E> GetAttributeHandle(const FAttributeKey& ElementAttributeKey) const
 			{
 				using UnderlyingType = std::underlying_type_t<E>;

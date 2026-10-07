@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Enum.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
@@ -16,7 +17,6 @@
 #include "RigVMCore/RigVMUserWorkflow.h"
 #include "RigVMDefines.h"
 #include "Templates/EnableIf.h"
-#include "Templates/IsEnum.h"
 #include "Templates/Models.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
@@ -147,10 +147,7 @@ public:
 	}
 
 	/** Returns the name of the first variable given a type (or NAME_None if not found) */
-	template <
-		typename T,
-		typename TEnableIf<TIsEnum<T>::Value>::Type * = nullptr
-	>
+	template <UE::CEnum T>
 		FName FindFirstVariableOfType() const
 	{
 		return FindFirstVariableOfType(StaticEnum<T>());
@@ -363,3 +360,7 @@ public:
 	UPROPERTY(DisplayName = "Execute", Transient, meta = (Input, Output))
 	FRigVMExecutePin ExecutePin;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsEnum_DeprecatedIncludeOrder.h"
+#endif

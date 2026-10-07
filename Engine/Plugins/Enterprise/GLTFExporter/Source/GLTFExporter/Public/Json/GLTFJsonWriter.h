@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Enum.h"
 #include "Json/GLTFJsonValue.h"
 #include "Json/GLTFJsonIndexedObject.h"
 #include "Json/GLTFJsonExtensions.h"
@@ -64,7 +65,7 @@ public:
 		}
 	}
 
-	template <typename EnumType, typename = typename TEnableIf<TIsEnum<EnumType>::Value>::Type>
+	template <UE::CEnum EnumType>
 	void Write(EnumType Enum)
 	{
 		Write(FGLTFJsonUtilities::GetValue(Enum));
@@ -172,7 +173,7 @@ public:
 		Write(Value);
 	}
 
-	template <typename EnumType, typename = typename TEnableIf<TIsEnum<EnumType>::Value>::Type>
+	template <UE::CEnum EnumType>
 	void Write(const FString& Identifier, EnumType Enum)
 	{
 		SetIdentifier(Identifier);

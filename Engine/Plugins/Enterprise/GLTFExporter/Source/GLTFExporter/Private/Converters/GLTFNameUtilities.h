@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Enum.h"
 #include "CoreMinimal.h"
 #include "UObject/ReflectedTypeAccessors.h"
 
@@ -9,7 +10,7 @@ class USceneComponent;
 
 struct FGLTFNameUtilities
 {
-	template <typename EnumType, typename = typename TEnableIf<TIsEnum<EnumType>::Value>::Type>
+	template <UE::CEnum EnumType>
 	static FString GetName(EnumType Value)
 	{
 		return GetName(StaticEnum<EnumType>(), static_cast<int32>(Value));

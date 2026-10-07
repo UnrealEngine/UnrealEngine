@@ -61,7 +61,7 @@ namespace Metasound
 	template<typename T>
 	struct TEnumHelper
 	{
-		static_assert(TIsEnum<T>::Value, "Please define a specialization of this class. The DECLARE_METASOUND_ENUM macros will do this for you");
+		static_assert(std::is_enum_v<T>, "Please define a specialization of this class. The DECLARE_METASOUND_ENUM macros will do this for you");
 	};
 
 	/** Deprecated compatibility shim. TEnumHelper carries GetNamespace and GetAllEntries, but not
@@ -299,7 +299,7 @@ namespace Metasound
 		static constexpr bool EnumTypeIsSupported()
 		{
 			// make sure this is an enum
-			if constexpr (!TIsEnum<EnumType>::Value)
+			if constexpr (!std::is_enum_v<EnumType>)
 			{
 				return false;
 			}

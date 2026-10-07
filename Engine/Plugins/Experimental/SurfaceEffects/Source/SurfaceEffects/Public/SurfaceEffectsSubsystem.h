@@ -5,6 +5,8 @@
 #include "Engine/DataTable.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 
+#include <type_traits>
+
 #include "SurfaceEffectsSubsystem.generated.h"
 
 enum EPhysicalSurface : int;
@@ -86,7 +88,7 @@ public:
 		TSurfaceEffectResult<TEnum> Result;
 		if(IsEnabled() && SurfaceEffectsData)
 		{
-			static_assert(TIsEnum<TEnum>::Value, "Should only call this with enum types");
+			static_assert(std::is_enum_v<TEnum>, "Should only call this with enum types");
 			const UEnum* EnumClass = StaticEnum<TEnum>();
 			if(EnumClass)
 			{

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Concepts/Arithmetic.h"
+#include "Concepts/Enum.h"
 #include "UObject/Class.h"
 #include "Templates/Models.h"
 #include "RigVMDefines.h"
@@ -250,28 +251,19 @@ void RigVMCopy(void* InTargetPtr, const void* InSourcePtr, int32 InCount = 1)
 	T::StaticStruct()->CopyScriptStruct(InTargetPtr, InSourcePtr, InCount);
 }
 
-template <
-	typename T,
-	typename TEnableIf<TIsEnum<T>::Value>::Type* = nullptr
->
+template <UE::CEnum T>
 void RigVMInitialize(void* InPtr, int32 InCount)
 {
 	FMemory::Memzero(InPtr, InCount * sizeof(T));
 }
 
-template <
-	typename T,
-	typename TEnableIf<TIsEnum<T>::Value>::Type* = nullptr
->
+template <UE::CEnum T>
 void RigVMDestroy(void* InPtr, int32 InCount)
 {
 	// nothing to do
 }
 
-template <
-	typename T,
-	typename TEnableIf<TIsEnum<T>::Value>::Type* = nullptr
->
+template <UE::CEnum T>
 void RigVMCopy(void* InTargetPtr, const void* InSourcePtr, int32 InCount = 1)
 {
 	FMemory::Memcpy(InTargetPtr, InSourcePtr, InCount * sizeof(T));

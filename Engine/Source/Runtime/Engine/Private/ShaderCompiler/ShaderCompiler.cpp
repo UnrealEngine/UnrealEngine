@@ -83,6 +83,8 @@
 #include "UnrealEngine.h"
 #endif
 
+#include <type_traits>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ShaderCompiler)
 
 #define LOCTEXT_NAMESPACE "ShaderCompiler"
@@ -327,7 +329,7 @@ static float GBuildWorkerTimeToLive = 600.0f;
 template<class EnumType>
 constexpr auto& CastEnumToUnderlyingTypeReference(EnumType& Type)
 {
-	static_assert(TIsEnum<EnumType>::Value, "");
+	static_assert(std::is_enum_v<EnumType>, "");
 	using UnderType = __underlying_type(EnumType);
 	return reinterpret_cast<UnderType&>(Type);
 }

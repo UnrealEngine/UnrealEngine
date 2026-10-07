@@ -2,12 +2,11 @@
 
 #pragma once
 
+#include "Concepts/Enum.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
-#include "Templates/EnableIf.h"
-#include "Templates/IsEnum.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
@@ -15,6 +14,8 @@
 #include "UObject/ReflectedTypeAccessors.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+
+#include <type_traits>
 
 
 namespace UE
@@ -28,10 +29,10 @@ template<typename> struct TNetResult;
 
 
 // Expose FNetResult friend functions for Argument Dependent Lookup
-template<typename T, typename = typename TEnableIf<TIsEnum<T>::Value>::Type>
+template<UE::CEnum T>
 TNetResult<T>* Cast(FNetResult* InResult);
 
-template<typename T, typename = typename TEnableIf<TIsEnum<T>::Value>::Type>
+template<UE::CEnum T>
 const TNetResult<T>* Cast(const FNetResult* InResult);
 
 
@@ -116,7 +117,7 @@ public:
 	 * @param InResult	The FNetResult to cast
 	 * @return			Returns the resulting TNetResult<T>
 	 */
-	template<typename T, typename>
+	template<UE::CEnum T>
 	friend TNetResult<T>* Cast(FNetResult* InResult)
 	{
 		TNetResult<T>* ReturnVal = nullptr;
@@ -135,7 +136,7 @@ public:
 	 * @param InResult	The FNetResult to cast
 	 * @return			Returns the resulting TNetResult<T>
 	 */
-	template<typename T, typename>
+	template<UE::CEnum T>
 	friend const TNetResult<T>* Cast(const FNetResult* InResult)
 	{
 		const TNetResult<T>* ReturnVal = nullptr;
@@ -186,7 +187,7 @@ public:
 	 *
 	 * @param InResult		The result to chain to this one. Should use MoveTemp.
 	 */
-	template<typename T, typename = typename TEnableIf<TIsEnum<T>::Value>::Type>
+	template<UE::CEnum T>
 	void AddChainResult(TNetResult<T>&& InResult)
 	{
 		FNetResult* ChainEnd = this;
@@ -207,7 +208,7 @@ public:
 	 * @param A		The result to search for
 	 * @return		Whether or not the result exists in the chain
 	 */
-	template<typename ResultEnum, typename = typename TEnableIf<TIsEnum<ResultEnum>::Value>::Type>
+	template<UE::CEnum ResultEnum>
 	bool HasChainResult(ResultEnum A) const
 	{
 		for (FConstIterator It(*this); It; ++It)
@@ -328,7 +329,7 @@ inline FNetResult AddToAndConsumeChainResultPtr(TPimplPtr<FNetResult, EPimplPtrM
 template<typename ResultEnum>
 struct TNetResult final : public FNetResult
 {
-	static_assert(TIsEnum<ResultEnum>::Value, "ResultEnum must be an enum");
+	static_assert(std::is_enum_v<ResultEnum>, "ResultEnum must be an enum");
 	static_assert(ResultEnum::Success != ResultEnum::Unknown, "ResultEnum must contain a 'Success' and 'Unknown' (i.e. undetermined) value");
 
 	using UnderlyingResultType = __underlying_type(ResultEnum);
@@ -478,3 +479,8 @@ private:
 
 }
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#include "Templates/IsEnum_DeprecatedIncludeOrder.h"
+#endif

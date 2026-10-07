@@ -686,7 +686,7 @@ struct FInstancedPropertyBag
 	template <typename T>
 	TValueOrError<T, EPropertyBagResult> GetValueEnum(const FName Name) const
 	{
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<T>, "Should only call this with enum types");
 		
 		TValueOrError<int64, EPropertyBagResult> Result = GetValueEnumInt64(Name, StaticEnum<T>());
 		if (!Result.IsValid())
@@ -770,7 +770,7 @@ public:
 	template <typename T>
 	TValueOrError<T, EPropertyBagResult> GetValueEnum(const FPropertyBagPropertyDesc& Desc) const
 	{
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<T>, "Should only call this with enum types");
 
 		TValueOrError<int64, EPropertyBagResult> Result = GetValueEnumInt64(Desc, StaticEnum<T>());
 		if (!Result.IsValid())
@@ -858,7 +858,7 @@ public:
 	template <typename T>
 	EPropertyBagResult SetValueEnum(const FName Name, const T InValue)
 	{
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<T>, "Should only call this with enum types");
 		return SetValueEnum(Name, static_cast<int64>(InValue), StaticEnum<T>());
 	}
 
@@ -908,7 +908,7 @@ public:
 	template <typename T>
 	EPropertyBagResult SetValueEnum(const FPropertyBagPropertyDesc& Desc, const T InValue)
 	{
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<T>, "Should only call this with enum types");
 		return SetValueEnum(Desc, static_cast<int64>(InValue), StaticEnum<T>());
 	}
 
@@ -1118,7 +1118,7 @@ public:
 	template <typename T>
 	TValueOrError<T, EPropertyBagResult> GetValueEnum(const int32 Index) const
 	{
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<T>, "Should only call this with enum types");
 		
 		TValueOrError<int64, EPropertyBagResult> Result = GetValueEnumInt64(Index, StaticEnum<T>());
 		if (!Result.IsValid())
@@ -1214,7 +1214,7 @@ public:
 	template <typename T>
 	EPropertyBagResult SetValueEnum(const int32 Index, const T InValue)
 	{
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<T>, "Should only call this with enum types");
 		return SetValueEnum(Index, static_cast<int64>(InValue), StaticEnum<T>());
 	}
 
@@ -1293,7 +1293,7 @@ public:
 	template <typename T>
 	EPropertyBagResult AddValueEnum(const T InValue)
 	{
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<T>, "Should only call this with enum types");
 		return AddValueEnum(static_cast<int64>(InValue), StaticEnum<T>());
 	}
 

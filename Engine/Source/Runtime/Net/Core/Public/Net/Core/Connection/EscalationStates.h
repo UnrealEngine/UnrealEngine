@@ -13,7 +13,6 @@
 #include "Net/Core/Connection/StateStruct.h"
 #include "Templates/EnableIf.h"
 #include "Templates/Function.h"
-#include "Templates/IsEnum.h"
 #include "Templates/Models.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -619,8 +618,8 @@ enum EEmptyCategories : uint32
 template<typename CountersEnum, typename EscalationStateType, typename CounterCategoriesEnum=EEmptyCategories>
 class TEscalationManager final : public FEscalationManager
 {
-	static_assert(TIsEnum<CountersEnum>::Value, "CountersEnum must be an enum");
-	static_assert(TIsEnum<CounterCategoriesEnum>::Value, "CounterCategoriesEnum must be an enum");
+	static_assert(std::is_enum_v<CountersEnum>, "CountersEnum must be an enum");
+	static_assert(std::is_enum_v<CounterCategoriesEnum>, "CounterCategoriesEnum must be an enum");
 	static_assert(std::is_base_of_v<FEscalationState, EscalationStateType>, "EscalationStateType must be a subclass of FEscalationState");
 
 
@@ -771,4 +770,6 @@ public:
 	TArray<TStructOnScope<FEscalationState>> EscalationSeverityState;
 };
 
-
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsEnum_DeprecatedIncludeOrder.h"
+#endif

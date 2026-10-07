@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Enum.h"
 #include "Engine/SkinnedAsset.h"
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowInstance.h"
@@ -341,7 +342,7 @@ protected:
 	UE_API void ReregisterComponents() const;
 
 	/** Lock properties that should not be modified/accessed during async build. */
-	template <typename EnumType UE_REQUIRES(TIsEnum<EnumType>::Value)>
+	template <UE::CEnum EnumType>
 	void AcquireAsyncProperty(const EnumType AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite)
 	{
 		checkf((uint64)AsyncProperties <= (uint64)TNumericLimits<uint32>::Max(), TEXT("Cannot have more than 32 async properties per derived class."));
@@ -349,7 +350,7 @@ protected:
 	}
 
 	/** Release properties that should not be modified/accessed during async build. */
-	template <typename EnumType UE_REQUIRES(TIsEnum<EnumType>::Value)>
+	template <UE::CEnum EnumType>
 	void ReleaseAsyncProperty(const EnumType AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite)
 	{
 		checkf((uint64)AsyncProperties <= (uint64)TNumericLimits<uint32>::Max(), TEXT("Cannot have more than 32 async properties per derived class."));
@@ -360,7 +361,7 @@ protected:
 	 * Wait for the asset to finish compilation to protect internal skinned asset data from race conditions during async build.
 	 * This should be called before accessing all async accessible properties.
 	 */
-	template <typename EnumType UE_REQUIRES(TIsEnum<EnumType>::Value)>
+	template <UE::CEnum EnumType>
 	void WaitUntilAsyncPropertyReleased(const EnumType AsyncProperties, ESkinnedAssetAsyncPropertyLockType LockType = ESkinnedAssetAsyncPropertyLockType::ReadWrite) const
 	{
 		checkf((uint64)AsyncProperties <= (uint64)TNumericLimits<uint32>::Max(), TEXT("Cannot have more than 32 async properties per derived class."));

@@ -11,6 +11,8 @@
 
 #include "Components/SpawnHelper.h"
 
+#include <type_traits>
+
 DEFINE_LOG_CATEGORY_STATIC(LogObjectBuilder, Log, Log);
 
 template <typename TUObject>
@@ -210,7 +212,7 @@ private:
 				return IsCompatibleWith<Key>(*AsProperty->KeyProp) && IsCompatibleWith<Value>(*AsProperty->ValueProp);
 			}
 		}
-		else if constexpr (TIsEnum<Raw>::Value)
+		else if constexpr (std::is_enum_v<Raw>)
 		{
 			if (auto AsProperty = CastField<FEnumProperty>(&Prop))
 			{
@@ -280,7 +282,7 @@ private:
 			using Value = typename Raw::ValueInitType;
 			return FString::Printf(TEXT("TMap<%s, %s>"), *GetTypeName<Key>(), *GetTypeName<Value>());
 		}
-		else if constexpr (TIsEnum<Raw>::Value)
+		else if constexpr (std::is_enum_v<Raw>)
 		{
 			return TEXT("EnumProperty");
 		}

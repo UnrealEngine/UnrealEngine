@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Enum.h"
 #include "Containers/Array.h"
 #include "Containers/ChunkedArray.h"
 #include "Containers/Map.h"
@@ -15,7 +16,6 @@
 #include "RigVMTemplate.h"
 #include "RigVMTypeIndex.h"
 #include "Templates/EnableIf.h"
-#include "Templates/IsEnum.h"
 #include "Templates/Models.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
@@ -186,10 +186,7 @@ public:
 	}
 
 	// Returns the type index given an enum
-	template <
-		typename T,
-		typename TEnableIf<TIsEnum<T>::Value>::Type* = nullptr
-	>
+	template <UE::CEnum T>
 	TRigVMTypeIndex GetTypeIndex_NoLock(bool bAsArray = false) const
 	{
 		FRigVMTemplateArgumentType Type(StaticEnum<T>());
@@ -1726,3 +1723,7 @@ struct FRegisterRigVMStructs
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsEnum_DeprecatedIncludeOrder.h"
+#endif

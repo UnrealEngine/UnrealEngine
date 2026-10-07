@@ -1518,7 +1518,7 @@ static FString GetStaticPropertyValueAsString(FStaticPermutationProperties const
 {
 	using ReturnType = TInvokeResult_T<decltype(GetterPtr), FStaticPermutationProperties const&>;
 
-	if constexpr (TIsEnum<ReturnType>::Value)
+	if constexpr (std::is_enum_v<ReturnType>)
 	{
 		return  UEnum::GetDisplayValueAsText((*GetterPtr)(InProperties)).ToString();
 	}

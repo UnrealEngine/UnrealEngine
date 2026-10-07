@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Enum.h"
 #include "CoreMinimal.h"
 #include "Json/GLTFJsonEnums.h"
 
@@ -9,7 +10,7 @@
 
 struct FGLTFJsonUtilities
 {
-	template <typename EnumType, typename = typename TEnableIf<TIsEnum<EnumType>::Value>::Type>
+	template <UE::CEnum EnumType>
 	static int32 GetValue(EnumType Enum)
 	{
 		return static_cast<int32>(Enum);

@@ -12,6 +12,8 @@
 #include "UObject/TextProperty.h"
 #include "Math/InterpCurvePoint.h"
 
+#include <type_traits>
+
 /** Generic (struct) implementation */
 template<typename T>
 inline bool IsConcreteTypeCompatibleWithReflectedType_Impl(FProperty* Property)
@@ -398,7 +400,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 template<typename T>
 static inline bool IsConcreteTypeCompatibleWithReflectedType(FProperty* Property)
 {
-	if constexpr (TIsEnum<T>::Value || TIsTEnumAsByte_V<T>)
+	if constexpr (std::is_enum_v<T> || TIsTEnumAsByte_V<T>)
 	{
 		return FConcreteTypeCompatibleWithReflectedTypeHelper<uint8>::IsConcreteTypeCompatibleWithReflectedType(Property);
 	}

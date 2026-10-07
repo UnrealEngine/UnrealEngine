@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "IsEnum.h"
 #include <type_traits>
 
 /**
@@ -22,3 +21,7 @@ public:
 		std::is_pointer_v   <DecayedT> ||
 		std::is_same_v      <DecayedT, TYPE_OF_NULLPTR>;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsEnum_DeprecatedIncludeOrder.h"
+#endif

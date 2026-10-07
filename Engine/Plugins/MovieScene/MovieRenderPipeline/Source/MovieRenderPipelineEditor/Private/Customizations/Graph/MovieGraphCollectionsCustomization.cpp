@@ -24,6 +24,8 @@
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
 
+#include <type_traits>
+
 #define LOCTEXT_NAMESPACE "MoviePipelineEditorCollectionCustomization"
 
 FMovieGraphCollectionDragDropOp::FMovieGraphCollectionDragDropOp(const bool bIsConditionGroup, const int32 InitialIndex, TWeakObjectPtr<UMovieGraphConditionGroup> InWeakOwningConditionGroup)
@@ -635,7 +637,7 @@ void SMovieGraphCollectionTreeOpTypeWidget::Construct(const FArguments& InArgs)
 template <typename T>
 TArray<FName>* SMovieGraphCollectionTreeOpTypeWidget::GetOpTypes()
 {
-	static_assert(TIsEnum<T>::Value, "Provided type must be an enum");
+	static_assert(std::is_enum_v<T>, "Provided type must be an enum");
 		
 	static TArray<FName> OpTypes;
 

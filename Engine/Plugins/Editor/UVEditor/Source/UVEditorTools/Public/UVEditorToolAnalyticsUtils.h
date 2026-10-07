@@ -6,6 +6,8 @@
 #include "EngineAnalytics.h"
 #include "ToolTargets/UVEditorToolMeshInput.h"
 
+#include <type_traits>
+
 #define UE_API UVEDITORTOOLS_API
 
 namespace UE
@@ -19,7 +21,7 @@ namespace UVEditorAnalytics
 template <typename EnumType>
 FAnalyticsEventAttribute AnalyticsEventAttributeEnum(const FString& AttributeName, EnumType EnumValue)
 {
-	static_assert(TIsEnum<EnumType>::Value, "");
+	static_assert(std::is_enum_v<EnumType>, "");
 	const FString EnumValueName = StaticEnum<EnumType>()->GetNameStringByValue(static_cast<int64>(EnumValue));
 	return FAnalyticsEventAttribute(AttributeName, EnumValueName);
 }

@@ -37,7 +37,7 @@ public:
 	template <typename T>
 	void HashField(const T& InFieldValue, const FName& InFieldName)
 	{
-		if constexpr (std::is_arithmetic_v<T> || TIsEnum<T>::Value)
+		if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T>)
 		{
 			// Numeric / enum values will be logged as string (order preserved)
 			AddField(InFieldName, FieldValueToString(InFieldValue));
@@ -153,7 +153,7 @@ private:
 		{
 			return InFieldValue ? TEXT("1") : TEXT("0");
 		}
-		else if constexpr (TIsEnum<T>::Value)
+		else if constexpr (std::is_enum_v<T>)
 		{
 			return EnumToPrettyString(InFieldValue);
 		}

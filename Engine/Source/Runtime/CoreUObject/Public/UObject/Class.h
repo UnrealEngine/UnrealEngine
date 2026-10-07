@@ -7,7 +7,9 @@
 #pragma once
 
 #include "AutoRTFM/Defines.h"
+#include "Concepts/Enum.h"
 #include "Concepts/GetTypeHashable.h"
+#include "Concepts/Integral.h"
 #include "Concepts/ScopedEnum.h"
 #include "Concepts/StaticClassProvider.h"
 #include "Concepts/StaticStructProvider.h"
@@ -41,7 +43,6 @@
 #include "Serialization/StructuredArchiveAdapters.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/Identity.h"
-#include "Templates/IsEnum.h"
 #include "Templates/IsPODType.h"
 #include "Templates/IsUECoreType.h"
 #include "Templates/Models.h"
@@ -3279,7 +3280,7 @@ public:
 	inline static FString GetValueAsString( const TCHAR* EnumPath, const T EnumeratorValue)
 	{
 		// For the C++ enum.
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<T>, "Should only call this with enum types");
 		return GetValueAsString_Internal(EnumPath, (int64)EnumeratorValue);
 	}
 
@@ -3299,7 +3300,7 @@ public:
 	inline static FString GetValueOrBitfieldAsString(const TCHAR* EnumPath, const T EnumeratorValue)
 	{
 		// For the C++ enum.
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<T>, "Should only call this with enum types");
 		return GetValueOrBitfieldAsString_Internal(EnumPath, (int64)EnumeratorValue);
 	}
 
@@ -3324,7 +3325,7 @@ public:
 	inline static FText GetDisplayValueAsText( const TCHAR* EnumPath, const T EnumeratorValue )
 	{
 		// For the C++ enum.
-		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<T>, "Should only call this with enum types");
 		return GetDisplayValueAsText_Internal(EnumPath, (int64)EnumeratorValue);
 	}
 
@@ -3349,7 +3350,7 @@ public:
 	inline static FName GetValueAsName(const EnumType EnumeratorValue)
 	{
 		// For the C++ enum.
-		static_assert(TIsEnum<EnumType>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<EnumType>, "Should only call this with enum types");
 		UEnum* EnumClass = StaticEnum<EnumType>();
 		check(EnumClass != nullptr);
 		return EnumClass->GetNameByValue((int64)EnumeratorValue);
@@ -3376,7 +3377,7 @@ public:
 	inline static FString GetValueAsString(const EnumType EnumeratorValue)
 	{
 		// For the C++ enum.
-		static_assert(TIsEnum<EnumType>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<EnumType>, "Should only call this with enum types");
 		return GetValueAsName(EnumeratorValue).ToString();
 	}
 
@@ -3397,14 +3398,10 @@ public:
 	 *
 	 * @return a string representing the combination of set bits in the bitfield or, if not a bitfield/flags enumeration, the string associated with the enumerator for the specified enum value for the enum specified by the template type.
 	 */
-	template<
-		typename EnumType
-		UE_REQUIRES(TIsEnum<EnumType>::Value)
-	>
+	template<UE::CEnum EnumType>
 	inline static FString GetValueOrBitfieldAsString(const EnumType EnumeratorValue)
 	{
 		// For the C++ enum.
-		static_assert(TIsEnum<EnumType>::Value, "Should only call this with enum types");
 		UEnum* EnumClass = StaticEnum<EnumType>();
 		check(EnumClass != nullptr);
 		return EnumClass->GetValueOrBitfieldAsString((int64)EnumeratorValue);
@@ -3419,15 +3416,10 @@ public:
 		return GetValueOrBitfieldAsString(EnumeratorValue.GetValue());
 	}
 
-	template<
-		typename EnumType,
-		typename IntegralType
-		UE_REQUIRES(TIsEnum<EnumType>::Value && std::is_integral_v<IntegralType>)
-	>
+	template<UE::CEnum EnumType, UE::CIntegral IntegralType>
 	inline static FString GetValueOrBitfieldAsString(const IntegralType EnumeratorValue)
 	{
 		// For the C++ enum.
-		static_assert(TIsEnum<EnumType>::Value, "Should only call this with enum types");
 		UEnum* EnumClass = StaticEnum<EnumType>();
 		check(EnumClass != nullptr);
 		return EnumClass->GetValueOrBitfieldAsString((int64)EnumeratorValue);
@@ -3439,11 +3431,7 @@ public:
 		out_StringValue = GetValueOrBitfieldAsString(EnumeratorValue);
 	}
 
-	template<
-		typename EnumType,
-		typename IntegralType
-		UE_REQUIRES(TIsEnum<EnumType>::Value && std::is_integral_v<IntegralType>)
-	>
+	template<UE::CEnum EnumType, UE::CIntegral IntegralType>
 	UE_FORCEINLINE_HINT static void GetValueOrBitfieldAsString(const IntegralType EnumeratorValue, FString& out_StringValue)
 	{
 		out_StringValue = GetValueOrBitfieldAsString<EnumType>(EnumeratorValue);
@@ -3458,7 +3446,7 @@ public:
 	inline static FText GetDisplayValueAsText(const EnumType EnumeratorValue )
 	{
 		// For the C++ enum.
-		static_assert(TIsEnum<EnumType>::Value, "Should only call this with enum types");
+		static_assert(std::is_enum_v<EnumType>, "Should only call this with enum types");
 		UEnum* EnumClass = StaticEnum<EnumType>();
 		check(EnumClass != nullptr);
 		return EnumClass->GetDisplayNameTextByValue((int64)EnumeratorValue);
@@ -5847,4 +5835,5 @@ UE_DECLARE_CORE_VARIANT_TYPE(Sphere3, Sphere);
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsAbstract_DeprecatedIncludeOrder.h"
+#include "Templates/IsEnum_DeprecatedIncludeOrder.h"
 #endif

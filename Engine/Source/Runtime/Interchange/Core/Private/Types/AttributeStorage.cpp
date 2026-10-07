@@ -1203,7 +1203,7 @@ namespace UE
 		EAttributeStorageResult FAttributeStorage::RegisterAttribute(const FAttributeKey& ElementAttributeKey, const T& DefaultValue, EAttributeProperty AttributeProperty)
 		{
 			static_assert(TAttributeTypeTraitsInternal<T>::GetType() != EAttributeTypes::None, "T is not a supported type for the attributes. Check EAttributeTypes for the supported types");
-			static_assert(!TIsEnum<T>::Value && !TIsTEnumAsByte<T>::Value, "This function should only be instantiated for enum underlying types.");
+			static_assert(!std::is_enum_v<T> && !TIsTEnumAsByte<T>::Value, "This function should only be instantiated for enum underlying types.");
 
 			//Lock the storage
 			FScopeLock ScopeLock(&StorageMutex);
@@ -1397,7 +1397,7 @@ namespace UE
 		INTERCHANGECORE_API EAttributeStorageResult FAttributeStorage::GetAttribute(const FAttributeKey& ElementAttributeKey, T& OutValue) const
 		{
 			static_assert(TAttributeTypeTraitsInternal<T>::GetType() != EAttributeTypes::None, "T is not a supported type for the attributes. Check EAttributeTypes for the supported types");
-			static_assert(!TIsEnum<T>::Value && !TIsTEnumAsByte<T>::Value, "This function should only be instantiated for enum underlying types.");
+			static_assert(!std::is_enum_v<T> && !TIsTEnumAsByte<T>::Value, "This function should only be instantiated for enum underlying types.");
 
 			if constexpr (TIsTArray<T>::Value)
 			{
@@ -2568,7 +2568,7 @@ namespace UE
 		EAttributeStorageResult FAttributeStorage::SetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, const T& Value)
 		{
 			static_assert(TAttributeTypeTraitsInternal<T>::GetType() != EAttributeTypes::None, "T is not a supported type for the attributes. Check EAttributeTypes for the supported types");
-			static_assert(!TIsEnum<T>::Value && !TIsTEnumAsByte<T>::Value, "This function should only be instantiated for enum underlying types.");
+			static_assert(!std::is_enum_v<T> && !TIsTEnumAsByte<T>::Value, "This function should only be instantiated for enum underlying types.");
 
 			if (!AttributeAllocationInfo)
 			{

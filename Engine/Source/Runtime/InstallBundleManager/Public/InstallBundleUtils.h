@@ -18,13 +18,14 @@
 #include "Serialization/JsonSerializerMacros.h"
 #include "Stats/Stats.h"
 #include "Templates/Function.h"
-#include "Templates/IsEnum.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "Internationalization/Regex.h"
+
+#include <type_traits>
 
 class FQueuedThreadPool;
 class IInstallBundleManager;
@@ -106,7 +107,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	template<class EnumType>
 	constexpr auto& CastAsUnderlying(EnumType &Type)
 	{
-		static_assert(TIsEnum<EnumType>::Value, "");
+		static_assert(std::is_enum_v<EnumType>, "");
 		using UnderType = __underlying_type(EnumType);
 		return *reinterpret_cast<UnderType*>(&Type);
 	}
@@ -114,7 +115,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	template<class EnumType>
 	constexpr const auto& CastAsUnderlying(const EnumType &Type)
 	{
-		static_assert(TIsEnum<EnumType>::Value, "");
+		static_assert(std::is_enum_v<EnumType>, "");
 		using UnderType = __underlying_type(EnumType);
 		return *reinterpret_cast<const UnderType*>(&Type);
 	}
@@ -122,7 +123,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	template<class EnumType>
 	constexpr auto CastToUnderlying(EnumType Type)
 	{
-		static_assert(TIsEnum<EnumType>::Value, "");
+		static_assert(std::is_enum_v<EnumType>, "");
 		using UnderType = __underlying_type(EnumType);
 		return static_cast<UnderType>(Type);
 	}
@@ -736,3 +737,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 	using FContentRequestSharedContextPtr = TSharedPtr<FContentRequestSharedContext>;
 } // InstallBundleUtil
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsEnum_DeprecatedIncludeOrder.h"
+#endif

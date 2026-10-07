@@ -2,6 +2,7 @@
 
 #pragma once
 #include "Concepts/DerivedFrom.h"
+#include "Concepts/Enum.h"
 #include "UObject/Field.h"
 #include "UObject/StrProperty.h"
 #include "UObject/TextProperty.h"
@@ -229,8 +230,8 @@ namespace UE::StateTree::PropertyRefHelpers
 	/* Checks if provided property is compatible with selected Enum. */
 	bool STATETREEMODULE_API IsPropertyCompatibleWithEnum(const FProperty& Property, const class UEnum& Enum);
 
-	template<class T>
-	struct Validator<T, typename TEnableIf<TIsEnum<T>::Value>::Type>
+	template<UE::CEnum T>
+	struct Validator<T>
 	{
 		static bool IsValid(const FProperty& Property)
 		{		

@@ -8,7 +8,7 @@
 
 #ifdef WITH_SLATEIM
 
-	#include "Templates/IsEnum.h"
+	#include "Concepts/Enum.h"
 	#include "Templates/UnrealTypeTraits.h"
 	#include "Camera/CameraTypes.h"
 	#include "Containers/UnrealString.h"
@@ -18,6 +18,8 @@
 	#include "Math/Vector.h"
 	#include "Math/Vector2D.h"
 	#include "Math/Rotator.h"
+
+	#include <type_traits>
 
 #endif // #ifdef WITH_SLATEIM
 
@@ -74,8 +76,7 @@ struct FCameraSlateIMAdapter
 	GAMEPLAYCAMERAS_API static void TableRow(FStringView Name, int32 Value, TOptional<FColor> Color = NullOpt);
 	GAMEPLAYCAMERAS_API static void TableRow(FStringView Name, bool Value, TOptional<FColor> Color = NullOpt);
 
-	template <typename TEnumType>
-	requires (!!TIsEnum<TEnumType>::Value)
+	template <UE::CEnum TEnumType>
 	static void TableRow(FStringView Name, TEnumType Value, TOptional<FColor> Color = NullOpt)
 	{
 		UEnum* EnumType = StaticEnum<TEnumType>();
@@ -168,7 +169,7 @@ namespace Internal
 	{
 		static FString GetFieldTypeName()
 		{
-			if constexpr (TIsEnum<FieldType>::Value)
+			if constexpr (std::is_enum_v<FieldType>)
 			{
 				return StaticEnum<FieldType>()->GetName();
 			}
@@ -180,7 +181,7 @@ namespace Internal
 
 		static FString ValueToString(const FieldType& Value)
 		{
-			if constexpr (TIsEnum<FieldType>::Value)
+			if constexpr (std::is_enum_v<FieldType>)
 			{
 				return StaticEnum<FieldType>()->GetNameStringByValue(static_cast<int64>(Value));
 			}
@@ -661,3 +662,6 @@ namespace Internal
 
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsEnum_DeprecatedIncludeOrder.h"
+#endif

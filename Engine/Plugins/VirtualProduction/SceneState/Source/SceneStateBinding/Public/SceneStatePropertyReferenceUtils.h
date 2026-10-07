@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Concepts/BaseStructureProvider.h"
+#include "Concepts/Enum.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/StrProperty.h"
 #include "UObject/TextProperty.h"
@@ -159,7 +160,7 @@ namespace UE::SceneState
 		}
 	};
 
-	template<class InDataType UE_REQUIRES(TIsEnum<InDataType>::Value)>
+	template<UE::CEnum InDataType>
 	struct TDataTypeHelper<InDataType>
 	{
 		static bool IsValid(const FProperty* InProperty)

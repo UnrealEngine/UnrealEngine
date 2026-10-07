@@ -12,7 +12,6 @@
 #include "Misc/AssertionMacros.h"
 #include "Templates/AndOrNot.h"
 #include "Templates/EnableIf.h"
-#include "Templates/IsEnum.h"
 #include "Templates/Models.h"
 
 #include "Templates/IsPODType.h"
@@ -170,7 +169,7 @@ struct TIsFunction<RetType(Params...)>
 template<typename T> 
 struct TIsZeroConstructType 
 { 
-	enum { Value = TIsEnum<T>::Value || std::is_arithmetic_v<T> || std::is_pointer_v<T> };
+	enum { Value = std::is_enum_v<T> || std::is_arithmetic_v<T> || std::is_pointer_v<T> };
 };
 
 /**
@@ -338,7 +337,7 @@ struct TTypeTraitsBase
 
 	// There's no good way of detecting this so we'll just assume it to be true for certain known types and expect
 	// users to customize it for their custom types.
-	enum { IsBytewiseComparable = TIsEnum<T>::Value || std::is_arithmetic_v<T> || std::is_pointer_v<T> };
+	enum { IsBytewiseComparable = std::is_enum_v<T> || std::is_arithmetic_v<T> || std::is_pointer_v<T> };
 };
 
 /**
@@ -487,5 +486,6 @@ public:																											\
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#include "Templates/IsEnum_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
 #endif

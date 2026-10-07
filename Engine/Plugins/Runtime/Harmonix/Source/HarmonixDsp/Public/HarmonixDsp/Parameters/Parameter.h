@@ -3,6 +3,7 @@
 #pragma once
 
 #include <atomic>
+#include <type_traits>
 #include "Math/UnrealMathUtility.h"
 
 namespace Harmonix::Dsp::Parameters
@@ -53,7 +54,7 @@ namespace Harmonix::Dsp::Parameters
 				InValue = FMath::Clamp(InValue, Min, Max);
 			
 				// snap
-				if constexpr (!TIsEnum<T>::Value)
+				if constexpr (!std::is_enum_v<T>)
 				{
 					if (Step > static_cast<T>(0)) {
 						const T Delta = InValue - Min;

@@ -4,6 +4,7 @@
 
 #include "Concepts/Arithmetic.h"
 #include "Concepts/BaseStructureProvider.h"
+#include "Concepts/Enum.h"
 #include "Containers/StringFwd.h"
 #include "Math/MathFwd.h"
 #include "Templates/SharedPointerFwd.h"
@@ -55,8 +56,7 @@ public:
 		return SerializeNumber(static_cast<double>(InValue));
 	}
 
-	template<typename InEnumType
-		UE_REQUIRES(TIsEnum<InEnumType>::Value)>
+	template<UE::CEnum InEnumType>
 	static TSharedPtr<FJsonValue> Serialize(InEnumType InValue)
 	{
 		return SerializeNumber(static_cast<double>(InValue));
@@ -108,8 +108,7 @@ public:
 		return false;
 	}
 
-	template<typename InEnumType
-		UE_REQUIRES(TIsEnum<InEnumType>::Value)>
+	template<UE::CEnum InEnumType>
 	static bool Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, InEnumType& OutValue)
 	{
 		int64 Value;
