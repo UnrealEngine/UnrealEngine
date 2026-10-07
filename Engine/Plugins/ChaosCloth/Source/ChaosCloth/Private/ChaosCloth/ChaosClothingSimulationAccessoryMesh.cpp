@@ -3,6 +3,7 @@
 #include "ChaosCloth/ChaosClothingSimulationMesh.h"
 #include "ChaosCloth/ChaosClothingSimulationSolver.h"
 #include "ChaosCloth/ChaosClothPrivate.h"
+#include "Algo/MaxElement.h"
 #include "ClothingSimulation.h"
 #include "ClothVertBoneData.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -99,8 +100,25 @@ void FClothingSimulationAccessoryMesh::SkinPhysicsMesh(int32 ActiveMorphTargetIn
 	ComponentToLocalSpaceReal.ScaleTranslation(LocalSpaceScaleInv);
 	const FTransform3f ComponentToLocalSpace(ComponentToLocalSpaceReal);  // LWC: Now in local space, therefore it is safe to use single precision which is the asset data format
 
-	const int32* const RESTRICT BoneMap = Mesh.GetBoneMap().GetData();
-	const FMatrix44f* const RESTRICT RefToLocalMatrices = Mesh.GetRefToLocalMatrices().GetData();
+	const TConstArrayView<int32> BoneMapView = Mesh.GetBoneMap();
+	const TArray<FMatrix44f>& SourceRefToLocalMatrices = Mesh.GetRefToLocalMatrices();
+
+	// A bone map built against another skeleton than the one providing the matrices reads past them, so pad with identity (bind pose) instead
+	TArray<FMatrix44f> PaddedRefToLocalMatrices;
+	const int32 MaxBoneMatrixIndex = BoneMapView.IsEmpty() ? INDEX_NONE : *Algo::MaxElement(BoneMapView);
+	if (!ensureMsgf(MaxBoneMatrixIndex < SourceRefToLocalMatrices.Num(),
+		TEXT("Cloth [%s] needs %d bone matrices but only %d are provided, likely a skeleton mismatch. Missing bones are skinned in bind pose."),
+		*Mesh.GetDebugName(), MaxBoneMatrixIndex + 1, SourceRefToLocalMatrices.Num()))
+	{
+		PaddedRefToLocalMatrices.Init(FMatrix44f::Identity, MaxBoneMatrixIndex + 1);
+		for (int32 MatrixIndex = 0; MatrixIndex < SourceRefToLocalMatrices.Num(); ++MatrixIndex)
+		{
+			PaddedRefToLocalMatrices[MatrixIndex] = SourceRefToLocalMatrices[MatrixIndex];
+		}
+	}
+
+	const int32* const RESTRICT BoneMap = BoneMapView.GetData();
+	const FMatrix44f* const RESTRICT RefToLocalMatrices = PaddedRefToLocalMatrices.IsEmpty() ? SourceRefToLocalMatrices.GetData() : PaddedRefToLocalMatrices.GetData();
 
 	const uint32 NumPoints = GetNumPoints();
 	check(NumPoints == OutPositions.Num());
