@@ -47,6 +47,10 @@ struct FGLTFMaterialUtilities
 	static bool NeedsMeshData(const UMaterialInterface* Material);
 	static bool NeedsMeshData(const TArray<const UMaterialInterface*>& Materials);
 
+	/** True if the material was produced by the Interchange glTF importer, meaning it can be re-exported
+	 *  directly from its import parameters instead of being baked. See FGLTFImportMaterialMatchMakingHelper. */
+	static bool IsGLTFImportedMaterial(const UMaterialInterface* Material);
+
 	static EMaterialShadingModel GetShadingModel(const UMaterialInterface* Material, FString& OutMessage);
 
 	static TextureAddress ToTextureAddress(float Value);

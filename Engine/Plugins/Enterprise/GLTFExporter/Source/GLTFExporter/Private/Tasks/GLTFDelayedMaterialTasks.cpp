@@ -78,7 +78,7 @@ void FGLTFDelayedMaterialTask::Process()
 		return;
 	}
 
-	JsonMaterial->Name = GetMaterialName();
+	JsonMaterial->Name = Material->GetName();
 	JsonMaterial->DoubleSided = Material->IsTwoSided();
 	ConvertAlphaMode(JsonMaterial->AlphaMode);
 
@@ -110,6 +110,11 @@ void FGLTFDelayedMaterialTask::Process()
 		GetProxyParameters(*JsonMaterial);
 		return;
 	}
+
+	// Past this point the material may be baked, and baking can be mesh specific, so the name needs to be
+	// disambiguated per mesh to stay consistent with the baked texture names. All paths that return before
+	// here export the material as-is and must keep the plain material name.
+	JsonMaterial->Name = GetMaterialName();
 
 #if WITH_EDITOR
 	{
@@ -2126,11 +2131,10 @@ void FGLTFDelayedMaterialTask::CombinePixels(const TArray<FColor>& FirstPixels, 
 
 bool FGLTFDelayedMaterialTask::HandleGLTFImported(const EMaterialShadingModel& UEMaterialShadingModel)
 {
-	if (!Builder.ExportOptions->bExportUnlitMaterials)
-	{
-		return false;
-	}
-
+	// NOTE: shading model export options (bExportUnlitMaterials and friends) are applied below via
+	// ApplyExportOptionsToShadingModel, which handles each shading model individually. They must not
+	// gate the round-trip itself, otherwise disabling a single shading model forces every glTF imported
+	// material to be baked instead.
 	FGLTFImportMaterialMatchMakingHelper GLTFImportedProcesser(Builder, Material, *JsonMaterial);
 
 	if (!GLTFImportedProcesser.bIsGLTFImportedMaterial)

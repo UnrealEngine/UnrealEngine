@@ -9,8 +9,13 @@ void FGLTFMaterialConverter::Sanitize(const UMaterialInterface*& Material, const
 {
 	Material = Builder.ResolveProxy(Material);
 
+	// Materials imported from glTF are re-exported from their import parameters rather than baked, so they
+	// never consume mesh data. See FGLTFDelayedMaterialTask::HandleGLTFImported. Without this they would
+	// needlessly build a mesh description, be duplicated once per mesh (MeshData is part of the converter
+	// key) and have the mesh name appended to theirs.
 	if (MeshData == nullptr ||
 		Builder.ExportOptions->BakeMaterialInputs != EGLTFMaterialBakeMode::UseMeshData ||
+		FGLTFMaterialUtilities::IsGLTFImportedMaterial(Material) ||
 		!FGLTFMaterialUtilities::NeedsMeshData(Material))
 	{
 		MeshData = nullptr;
