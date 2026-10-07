@@ -23,7 +23,7 @@ static_assert(std::is_trivially_destructible_v<VCell>);
 
 TNeverDestroyed<TOptional<FStrongCellRegistry>> VCell::GlobalStrongCellRegistry;
 
-VCell::VCell(FAllocationContext Context, const VEmergentType* EmergentType)
+VCell::VCell(FAllocationContext Context, VEmergentType* EmergentType)
 	: EmergentTypeOffset(FHeap::EmergentTypePtrToOffset(EmergentType))
 {
 	checkSlow(FHeap::OwnsAddress(this));

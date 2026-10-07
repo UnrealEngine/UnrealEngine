@@ -2325,7 +2325,7 @@ void FVerseVMBasicTestFixture::Define()
 		});
 
 		It("Make sure it works within a transaction", [this]() {
-			FRunningContext::Create([this](FRunningContext Context) {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
 				VRef& Var = VRef::New(Context);
 				AutoRTFM::Transact([&Var] {
 					check(FHeap::OwnsAddress(&Var));
@@ -3750,7 +3750,7 @@ void FVerseVMBasicTestFixture::Define()
 
 	Describe("VTaskGroup can add and remove VTasks and supports rollback", [this]() {
 		It("Checks should all pass", [this]() {
-			FRunningContext::Create([this] AUTORTFM_DISABLE(FRunningContext Context) {
+			WithRunningContextAndFrankenGC([this] AUTORTFM_DISABLE(FRunningContext Context) {
 				VTask& Task1 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
 				VTask& Task2 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
 				VTask& Task3 = VTask::New(Context, /*YieldPC*/ nullptr, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
@@ -3824,7 +3824,7 @@ void FVerseVMBasicTestFixture::Define()
 	// This is analogous to the test suite above, but adds and removes tasks to the group via the VTask API, and uses Verse::FTransaction.
 	Describe("VTask can add itself to the native frame's VTaskGroup", [this]() {
 		It("Checks should all pass", [this]() {
-			FRunningContext::Create([this](FRunningContext Context) {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
 				AutoRTFM::ETransactionResult Result = AutoRTFM::TransactThenOpen([&] {
 					FTransaction Transaction;
 					Transaction.Start(Context);
@@ -3921,7 +3921,7 @@ void FVerseVMBasicTestFixture::Define()
 			using ValueType = decltype(MakeValue(std::declval<FRunningContext>(), 0));
 			using BarrierType = TWriteBarrier<std::remove_pointer_t<ValueType>>;
 
-			FRunningContext::Create([&](FRunningContext Context) {
+			WithRunningContextAndFrankenGC([&](FRunningContext Context) {
 				constexpr int32 Count = 100000; // Enough to spill transaction records
 				TArray<ValueType> OldValues;
 				TArray<ValueType> NewValues;

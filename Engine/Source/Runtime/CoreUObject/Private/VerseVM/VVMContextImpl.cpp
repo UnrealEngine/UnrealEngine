@@ -771,7 +771,12 @@ VCell* FContextImpl::RunWeakReadBarrierNonNullSlow(VCell* Cell)
 	{
 		return Cell;
 	}
-	return RunWeakReadBarrierUnmarkedWhenActive(Cell, [this](const VCell* Cell) { MarkStack.MarkNonNull(Cell); });
+	return RunWeakReadBarrierUnmarkedWhenActive(Cell);
+}
+
+VCell* FContextImpl::RunWeakReadBarrierUnmarkedWhenActive(VCell* Cell)
+{
+	return RunWeakReadBarrierUnmarkedWhenActive(Cell, [this](VCell* Cell) { MarkStack.MarkNonNull(Cell); });
 }
 
 void* FContextImpl::RunAuxWeakReadBarrierNonNullSlow(void* Aux)
@@ -782,7 +787,76 @@ void* FContextImpl::RunAuxWeakReadBarrierNonNullSlow(void* Aux)
 	{
 		return Aux;
 	}
-	return RunWeakReadBarrierUnmarkedWhenActive(Aux, [this](const void* Aux) { MarkStack.MarkAuxNonNull(Aux); });
+	return RunAuxWeakReadBarrierUnmarkedWhenActive(Aux);
+}
+
+void* FContextImpl::RunAuxWeakReadBarrierUnmarkedWhenActive(void* Aux)
+{
+	return RunWeakReadBarrierUnmarkedWhenActive(Aux, [this](void* Aux) { MarkStack.MarkAuxNonNull(Aux); });
+}
+
+template <typename T, typename MarkFunction>
+T* FContextImpl::RunWeakReadBarrierUnmarkedWhenActive(T* Cell, MarkFunction&& MarkFunc)
+{
+	using namespace UE;
+
+	EWeakBarrierState WeakBarrierState = FHeap::GetWeakBarrierState();
+	if (WeakBarrierState == EWeakBarrierState::Inactive)
+	{
+		return Cell;
+	}
+	else if (WeakBarrierState == EWeakBarrierState::CheckMarkedOnRead)
+	{
+		return nullptr;
+	}
+	else if (WeakBarrierState == EWeakBarrierState::MarkOnRead)
+	{
+		MarkFunc(Cell);
+		return Cell;
+	}
+	else
+	{
+		V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate); // means that `AttemptToTerminate()` was called
+		TUniqueLock Lock(FHeap::Mutex);
+		WeakBarrierState = FHeap::GetWeakBarrierState();
+
+		/*
+		 * We can hit this TOCTOU race on the following conditions:
+		 * - The GC is attempting to terminate. We've read the weak barrier state by this point, but haven't yet acquired the lock.
+		 * - During the soft handshake with mutator threads, one of them ends up marking items and thus cancels termination. The weak barrier state is now inactive.
+		 * - We then acquire the lock and read the barrier state which is inactive.
+		 * In this case, we should be safe to return the cell because the GC is inactive and the memory should be safe to read from.
+		 */
+		if (WeakBarrierState == EWeakBarrierState::Inactive)
+		{
+			return Cell;
+		}
+		else if (WeakBarrierState == EWeakBarrierState::CheckMarkedOnRead)
+		{
+			// This means that we've since terminated, so the object could have become marked.
+			if (FHeap::IsMarked(Cell))
+			{
+				return Cell;
+			}
+			else
+			{
+				return nullptr;
+			}
+		}
+		else if (WeakBarrierState == EWeakBarrierState::MarkOnRead)
+		{
+			MarkFunc(Cell);
+			return Cell;
+		}
+		else
+		{
+			V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::AttemptingToTerminate);
+			FHeap::WeakBarrierState = EWeakBarrierState::MarkOnRead;
+			FHeap::ConditionVariable.NotifyAll();
+			MarkFunc(Cell);
+			return Cell;
+		}
+	}
 }
 
 template <typename Function>

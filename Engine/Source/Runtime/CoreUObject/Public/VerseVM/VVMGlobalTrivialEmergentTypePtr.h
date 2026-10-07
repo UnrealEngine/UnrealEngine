@@ -13,12 +13,12 @@ namespace Verse
 struct VCppClassInfo;
 struct VEmergentType;
 
-struct FGlobalTrivialEmergentTypePtr
+struct AUTORTFM_DISABLE FGlobalTrivialEmergentTypePtr
 {
 	FGlobalTrivialEmergentTypePtr() = default;
 
 protected:
-	AUTORTFM_DISABLE VEmergentType& Get(FAllocationContext Context, VCppClassInfo* ClassInfo, bool bWithShape)
+	VEmergentType& Get(FAllocationContext Context, VCppClassInfo* ClassInfo, bool bWithShape)
 	{
 		VEmergentType* Result = EmergentType.load(std::memory_order_relaxed);
 		std::atomic_signal_fence(std::memory_order_seq_cst);
@@ -32,17 +32,17 @@ protected:
 		}
 	}
 
-	AUTORTFM_DISABLE COREUOBJECT_API VEmergentType& GetSlow(FAllocationContext Context, VCppClassInfo* ClassInfo, bool bWithShape);
+	COREUOBJECT_API VEmergentType& GetSlow(FAllocationContext Context, VCppClassInfo* ClassInfo, bool bWithShape);
 
 	std::atomic<VEmergentType*> EmergentType = nullptr;
 };
 
 template <VCppClassInfo* ClassInfo>
-struct TGlobalTrivialEmergentTypePtr : public FGlobalTrivialEmergentTypePtr
+struct AUTORTFM_DISABLE TGlobalTrivialEmergentTypePtr : public FGlobalTrivialEmergentTypePtr
 {
 	TGlobalTrivialEmergentTypePtr() = default;
 
-	AUTORTFM_DISABLE VEmergentType& Get(FAllocationContext Context, bool bWithShape = false)
+	VEmergentType& Get(FAllocationContext Context, bool bWithShape = false)
 	{
 		return FGlobalTrivialEmergentTypePtr::Get(Context, ClassInfo, bWithShape);
 	}
