@@ -23,7 +23,10 @@
 #include "Serialization/VarInt.h"
 #include "UObject/NameTypes.h"
 
-enum class FCbWriter::EStateFlags : uint8
+namespace UE::CompactBinary::Private
+{
+
+enum class ECbWriterStateFlags : uint8
 {
 	None = 0,
 	/** Whether a name has been written for the current field. */
@@ -36,7 +39,9 @@ enum class FCbWriter::EStateFlags : uint8
 	Object = 1 << 3,
 };
 
-ENUM_CLASS_FLAGS(FCbWriter::EStateFlags);
+ENUM_CLASS_FLAGS(ECbWriterStateFlags);
+
+} // UE::CompactBinary::Private
 
 /** Whether the field type can be used in a uniform array or uniform object. */
 static constexpr bool IsUniformType(const ECbFieldType Type)
@@ -78,7 +83,7 @@ FCbWriter::FCbWriter()
 	States.Emplace();
 }
 
-FCbWriter::FCbWriter(const int64 InitialSize)
+FCbWriter::FCbWriter(const int64 InitialSize, UE::CompactBinary::Private::FCbWriterToken)
 	: FCbWriter()
 {
 	Data.Reserve(InitialSize);
@@ -140,7 +145,7 @@ void FCbWriter::BeginField()
 	}
 	else
 	{
-		checkf((State.Flags & EStateFlags::Name) == EStateFlags::Name, 
+		checkf((State.Flags & EStateFlags::Name) == EStateFlags::Name,
 			TEXT("A new field cannot be written until the previous field '%s' is finished."), *WriteToString<64>(GetActiveName()));
 	}
 }
@@ -175,6 +180,12 @@ void FCbWriter::EndField(ECbFieldType Type)
 
 FCbWriter& FCbWriter::SetName(const FUtf8StringView Name)
 {
+	SetNameInline(Name);
+	return *this;
+}
+
+FORCEINLINE void FCbWriter::SetNameInline(const FUtf8StringView Name)
+{
 	FState& State = States.Last();
 	checkf((State.Flags & EStateFlags::Array) != EStateFlags::Array,
 		TEXT("It is invalid to write a name for an array field. Name '%s'"), *WriteToString<64>(Name));
@@ -190,7 +201,6 @@ FCbWriter& FCbWriter::SetName(const FUtf8StringView Name)
 	const int64 NameLenOffset = Data.AddUninitialized(NameLenByteCount);
 	WriteVarUInt(uint64(Name.Len()), Data.GetData() + NameLenOffset);
 	Data.Append(reinterpret_cast<const uint8*>(Name.GetData()), Name.Len());
-	return *this;
 }
 
 void FCbWriter::SetNameOrAddString(const FUtf8StringView NameOrValue)
@@ -198,7 +208,7 @@ void FCbWriter::SetNameOrAddString(const FUtf8StringView NameOrValue)
 	// A name is only written if it would begin a new field inside of an object.
 	if ((States.Last().Flags & (EStateFlags::Name | EStateFlags::Field | EStateFlags::Object)) == EStateFlags::Object)
 	{
-		SetName(NameOrValue);
+		SetNameInline(NameOrValue);
 	}
 	else
 	{
@@ -379,7 +389,7 @@ void FCbWriter::AddBinary(const void* const Value, const uint64 Size)
 
 void FCbWriter::AddBinary(FUtf8StringView Name, const FSharedBuffer& Value)
 {
-	SetName(Name);
+	SetNameInline(Name);
 	AddBinary(Value);
 }
 
@@ -390,7 +400,7 @@ void FCbWriter::AddBinary(const FSharedBuffer& Buffer)
 
 void FCbWriter::AddBinary(FUtf8StringView Name, const FCompositeBuffer& Value)
 {
-	SetName(Name);
+	SetNameInline(Name);
 	AddBinary(Value);
 }
 
@@ -558,7 +568,7 @@ void FCbWriter::AddDateTimeTicks(const int64 Ticks)
 
 void FCbWriter::AddDateTime(FUtf8StringView Name, FDateTime Value)
 {
-	SetName(Name);
+	SetNameInline(Name);
 	AddDateTime(Value);
 }
 
@@ -577,7 +587,7 @@ void FCbWriter::AddTimeSpanTicks(const int64 Ticks)
 
 void FCbWriter::AddTimeSpan(FUtf8StringView Name, FTimespan Value)
 {
-	SetName(Name);
+	SetNameInline(Name);
 	AddTimeSpan(Value);
 }
 
@@ -627,6 +637,36 @@ void FCbWriter::AddCustom(const FUtf8StringView TypeName, const FMemoryView Valu
 
 	EndField(ECbFieldType::CustomByName);
 }
+
+void FCbWriter::AddField(const FUtf8StringView Name, const FCbFieldView& Value) { SetNameInline(Name); AddField(Value); }
+void FCbWriter::AddField(const FUtf8StringView Name, const FCbField& Value) { SetNameInline(Name); AddField(Value); }
+void FCbWriter::BeginObject(const FUtf8StringView Name) { SetNameInline(Name); BeginObject(); }
+void FCbWriter::AddObject(const FUtf8StringView Name, const FCbObjectView& Value) { SetNameInline(Name); AddObject(Value); }
+void FCbWriter::AddObject(const FUtf8StringView Name, const FCbObject& Value) { SetNameInline(Name); AddObject(Value); }
+void FCbWriter::BeginArray(const FUtf8StringView Name) { SetNameInline(Name); BeginArray(); }
+void FCbWriter::AddArray(const FUtf8StringView Name, const FCbArrayView& Value) { SetNameInline(Name); AddArray(Value); }
+void FCbWriter::AddArray(const FUtf8StringView Name, const FCbArray& Value) { SetNameInline(Name); AddArray(Value); }
+void FCbWriter::AddNull(const FUtf8StringView Name) { SetNameInline(Name); AddNull(); }
+void FCbWriter::AddBinary(const FUtf8StringView Name, const void* Value, uint64 Size) { SetNameInline(Name); AddBinary(Value, Size); }
+void FCbWriter::AddString(const FUtf8StringView Name, FUtf8StringView Value) { SetNameInline(Name); AddString(Value); }
+void FCbWriter::AddString(const FUtf8StringView Name, FWideStringView Value) { SetNameInline(Name); AddString(Value); }
+void FCbWriter::AddInteger(const FUtf8StringView Name, int32 Value) { SetNameInline(Name); AddInteger(Value); }
+void FCbWriter::AddInteger(const FUtf8StringView Name, int64 Value) { SetNameInline(Name); AddInteger(Value); }
+void FCbWriter::AddInteger(const FUtf8StringView Name, uint32 Value) { SetNameInline(Name); AddInteger(Value); }
+void FCbWriter::AddInteger(const FUtf8StringView Name, uint64 Value) { SetNameInline(Name); AddInteger(Value); }
+void FCbWriter::AddFloat(const FUtf8StringView Name, float Value) { SetNameInline(Name); AddFloat(Value); }
+void FCbWriter::AddFloat(const FUtf8StringView Name, double Value) { SetNameInline(Name); AddFloat(Value); }
+void FCbWriter::AddBool(const FUtf8StringView Name, bool bValue) { SetNameInline(Name); AddBool(bValue); }
+void FCbWriter::AddObjectAttachment(const FUtf8StringView Name, const FIoHash& Value) { SetNameInline(Name); AddObjectAttachment(Value); }
+void FCbWriter::AddBinaryAttachment(const FUtf8StringView Name, const FIoHash& Value) { SetNameInline(Name); AddBinaryAttachment(Value); }
+void FCbWriter::AddAttachment(const FUtf8StringView Name, const FCbAttachment& Attachment) { SetNameInline(Name); AddAttachment(Attachment); }
+void FCbWriter::AddHash(const FUtf8StringView Name, const FIoHash& Value) { SetNameInline(Name); AddHash(Value); }
+void FCbWriter::AddUuid(const FUtf8StringView Name, const FGuid& Value) { SetNameInline(Name); AddUuid(Value); }
+void FCbWriter::AddDateTimeTicks(const FUtf8StringView Name, int64 Ticks) { SetNameInline(Name); AddDateTimeTicks(Ticks); }
+void FCbWriter::AddTimeSpanTicks(const FUtf8StringView Name, int64 Ticks) { SetNameInline(Name); AddTimeSpanTicks(Ticks); }
+void FCbWriter::AddObjectId(const FUtf8StringView Name, const FCbObjectId& Value) { SetNameInline(Name); AddObjectId(Value); }
+void FCbWriter::AddCustom(const FUtf8StringView FieldName, uint64 TypeId, FMemoryView Value) { SetNameInline(FieldName); AddCustom(TypeId, Value); }
+void FCbWriter::AddCustom(const FUtf8StringView FieldName, FUtf8StringView TypeName, FMemoryView Value) { SetNameInline(FieldName); AddCustom(TypeName, Value); }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
