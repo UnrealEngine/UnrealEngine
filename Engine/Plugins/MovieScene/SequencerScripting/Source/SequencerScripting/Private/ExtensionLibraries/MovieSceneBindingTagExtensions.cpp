@@ -9,6 +9,30 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneBindingTagExtensions)
 
+namespace UE::MovieScene::Private
+{
+	/** Returns the sequence's movie scene, or reports an error and returns null when the sequence has none. */
+	UMovieScene* GetBindingTagMovieScene(UMovieSceneSequence* Sequence)
+	{
+		UMovieScene* MovieScene = Sequence->GetMovieScene();
+		if (!MovieScene)
+		{
+			FFrame::KismetExecutionMessage(TEXT("Cannot access binding tags on a sequence without a movie scene"), ELogVerbosity::Error);
+		}
+		return MovieScene;
+	}
+
+	bool IsBindingTagProxyValid(const FMovieSceneBindingProxy& Binding)
+	{
+		if (!Binding.BindingID.IsValid())
+		{
+			FFrame::KismetExecutionMessage(TEXT("Cannot access binding tags with an invalid binding GUID"), ELogVerbosity::Error);
+			return false;
+		}
+		return true;
+	}
+}
+
 TArray<FName> UMovieSceneBindingTagExtensions::GetAllBindingTags(UMovieSceneSequence* Sequence)
 {
 	TArray<FName> Tags;
@@ -17,7 +41,7 @@ TArray<FName> UMovieSceneBindingTagExtensions::GetAllBindingTags(UMovieSceneSequ
 		FFrame::KismetExecutionMessage(TEXT("Cannot get binding tags from a null sequence"), ELogVerbosity::Error);
 		return Tags;
 	}
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	UMovieScene* MovieScene = UE::MovieScene::Private::GetBindingTagMovieScene(Sequence);
 	if (!MovieScene)
 	{
 		return Tags;
@@ -34,7 +58,11 @@ TArray<FName> UMovieSceneBindingTagExtensions::GetBindingTags(const FMovieSceneB
 		FFrame::KismetExecutionMessage(TEXT("Cannot get tags on a binding with a null sequence"), ELogVerbosity::Error);
 		return Tags;
 	}
-	UMovieScene* MovieScene = Binding.Sequence->GetMovieScene();
+	if (!UE::MovieScene::Private::IsBindingTagProxyValid(Binding))
+	{
+		return Tags;
+	}
+	UMovieScene* MovieScene = UE::MovieScene::Private::GetBindingTagMovieScene(Binding.Sequence);
 	if (!MovieScene)
 	{
 		return Tags;
@@ -68,7 +96,11 @@ void UMovieSceneBindingTagExtensions::TagBinding(const FMovieSceneBindingProxy& 
 		FFrame::KismetExecutionMessage(TEXT("Cannot tag a binding with an empty tag name"), ELogVerbosity::Error);
 		return;
 	}
-	UMovieScene* MovieScene = Binding.Sequence->GetMovieScene();
+	if (!UE::MovieScene::Private::IsBindingTagProxyValid(Binding))
+	{
+		return;
+	}
+	UMovieScene* MovieScene = UE::MovieScene::Private::GetBindingTagMovieScene(Binding.Sequence);
 	if (!MovieScene)
 	{
 		return;
@@ -97,7 +129,11 @@ void UMovieSceneBindingTagExtensions::UntagBinding(const FMovieSceneBindingProxy
 		FFrame::KismetExecutionMessage(TEXT("Cannot untag a binding with an empty tag name"), ELogVerbosity::Error);
 		return;
 	}
-	UMovieScene* MovieScene = Binding.Sequence->GetMovieScene();
+	if (!UE::MovieScene::Private::IsBindingTagProxyValid(Binding))
+	{
+		return;
+	}
+	UMovieScene* MovieScene = UE::MovieScene::Private::GetBindingTagMovieScene(Binding.Sequence);
 	if (!MovieScene)
 	{
 		return;
@@ -120,7 +156,7 @@ void UMovieSceneBindingTagExtensions::RemoveBindingTag(UMovieSceneSequence* Sequ
 		FFrame::KismetExecutionMessage(TEXT("Cannot remove an empty tag name"), ELogVerbosity::Error);
 		return;
 	}
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	UMovieScene* MovieScene = UE::MovieScene::Private::GetBindingTagMovieScene(Sequence);
 	if (!MovieScene)
 	{
 		return;
