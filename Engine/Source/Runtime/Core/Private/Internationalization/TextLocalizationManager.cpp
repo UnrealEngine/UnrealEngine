@@ -31,8 +31,7 @@
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Templates/UniquePtr.h"
-#include "Async/Async.h"
-#include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Pipe.h"
 #include "ProfilingDebugging/MiscTrace.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTextLocalizationManager, Log, All);
@@ -683,7 +682,9 @@ FTextLocalizationManager& FTextLocalizationManager::Get()
 
 void FTextLocalizationManager::TearDown()
 {
-	FTextLocalizationManager::Get().WaitForAsyncTasks();
+	FTextLocalizationManager& TextLocalizationManager = FTextLocalizationManager::Get();
+	TextLocalizationManager.WaitForAsyncTasks();
+	TextLocalizationManager.AsyncLocalizationTaskPipe.Reset();
 
 	FTextCache::TearDown();
 	TLazySingleton<FTextLocalizationManager>::TearDown();
@@ -715,6 +716,7 @@ FTextLocalizationManager::FTextLocalizationManager()
 	: TextRevisionCounter(1) // Default to 1 as 0 is considered unset
 	, LocResTextSource(MakeShared<FLocalizationResourceTextSource>())
 	, PolyglotTextSource(MakeShared<FPolyglotTextSource>())
+	, AsyncLocalizationTaskPipe(MakePimpl<UE::Tasks::FPipe>(TEXT("LocalizationTaskPipe")))
 {
 	const bool bRefreshResources = false;
 	RegisterTextSource(LocResTextSource.ToSharedRef(), bRefreshResources);
@@ -723,7 +725,7 @@ FTextLocalizationManager::FTextLocalizationManager()
 
 FTextLocalizationManager::~FTextLocalizationManager()
 {
-	// Note: Explicit destructor needed since AsyncLocalizationTask is using a forward declared type in the header
+	// Note: Explicit destructor needed since AsyncLocalizationTaskPipe is using a forward declared type in the header
 }
 
 void FTextLocalizationManager::DumpMemoryInfo() const
@@ -1218,19 +1220,19 @@ void FTextLocalizationManager::WaitForAsyncTasks()
 	SCOPED_BOOT_TIMING("FTextLocalizationManager::WaitForAsyncTasks");
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTextLocalizationManager::WaitForAsyncTasks"), STAT_WaitForAsyncLocalizationTasks, STATGROUP_LoadTime);
 
-	if (AsyncLocalizationTask)
+	// Waiting from inside a localization task would wait on the task doing the waiting
+	checkf(!AsyncLocalizationTaskPipe->IsInContext(), TEXT("WaitForAsyncTasks shouldn't be called from a localization task."));
+
+	if (AsyncLocalizationTaskPipe->HasWork())
 	{
-		if (FTaskGraphInterface::IsRunning())
-		{
-			FTaskGraphInterface::Get().WaitUntilTaskCompletes(AsyncLocalizationTask);
-		}
-		AsyncLocalizationTask.SafeRelease();
+		// Waiting on an empty task lets this thread retract and run the pending work itself instead of blocking the pipe
+		AsyncLocalizationTaskPipe->Launch(TEXT("FTextLocalizationManager::WaitForAsyncTasks"), [] {}).Wait();
 	}
 }
 
 void FTextLocalizationManager::NotifyWhenAsyncTasksCompleted(TUniqueFunction<void()>&& Notification)
 {
-	if (AsyncLocalizationTask)
+	if (AsyncLocalizationTaskPipe->HasWork())
 	{
 		QueueAsyncTask(MoveTemp(Notification));
 	}
@@ -1690,16 +1692,9 @@ void FTextLocalizationManager::LoadChunkedLocalizationResources_Async(const int3
 
 void FTextLocalizationManager::QueueAsyncTask(TUniqueFunction<void()>&& Task)
 {
-	if (TextLocalizationManager::AsyncLoadLocalizationData && FTaskGraphInterface::IsRunning())
+	if (TextLocalizationManager::AsyncLoadLocalizationData)
 	{
-		if (AsyncLocalizationTask)
-		{
-			AsyncLocalizationTask = FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(Task), TStatId(), AsyncLocalizationTask);
-		}
-		else
-		{
-			AsyncLocalizationTask = FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(Task), TStatId());
-		}
+		AsyncLocalizationTaskPipe->Launch(TEXT("FTextLocalizationManager::QueueAsyncTask"), MoveTemp(Task));
 	}
 	else
 	{

@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Async/TaskGraphFwd.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -19,9 +18,12 @@
 #include "Misc/Crc.h"
 #include "Misc/EnumClassFlags.h"
 #include "Templates/Function.h"
+#include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 
 #include <atomic>
+
+namespace UE::Tasks { class FPipe; }
 
 class FTextLocalizationResource;
 class ILocalizedTextSource;
@@ -378,7 +380,7 @@ private:
 	void LoadChunkedLocalizationResources_Sync(TArrayView<const TSharedPtr<ILocalizedTextSource>> AvailableTextSources, const int32 ChunkId, const FString& PakFilename);
 	void LoadChunkedLocalizationResources_Async(const int32 ChunkId, const FString& PakFilename);
 
-	/** Queue the given task to run async (where possible), chained to any existing AsyncLocalizationTask */
+	/** Queue the given task to run async (where possible), after any localization task that is already queued */
 	void QueueAsyncTask(TUniqueFunction<void()>&& Task);
 
 	struct FUpdateLiveTableOptions
@@ -415,8 +417,8 @@ private:
 	/** The polyglot text source (this is also added to LocalizedTextSources, but we keep a pointer to it directly so we can add new polyglot data to it at runtime) */
 	TSharedPtr<class FPolyglotTextSource> PolyglotTextSource;
 
-	/** The latest async localization task (if any). Additional requests are chained to this so that they run in sequence */
-	FGraphEventRef AsyncLocalizationTask;
+	/** Thread-safe localization task pipe - all jobs are chained and run in sequence */
+	TPimplPtr<UE::Tasks::FPipe> AsyncLocalizationTaskPipe;
 
 	/** The language that we last loaded localization data for. */
 	FString LocalizedLanguageName;
