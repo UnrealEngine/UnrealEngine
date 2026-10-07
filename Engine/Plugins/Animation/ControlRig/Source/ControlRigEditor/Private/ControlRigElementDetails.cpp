@@ -2854,6 +2854,48 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 
 				if(bIsRelative)
 				{
+					// SetLocalTransform doesn't apply control limits, and animation channels have no gizmo to clamp them instead.
+					// Rotators are clamped as euler angles so that limits beyond +/-180 survive.
+					if(const FRigControlElement* ControlElement = HierarchyToUpdate->Find<FRigControlElement>(Key))
+					{
+						const FControlSettingsTopology& TopologyControlSettings = HierarchyToUpdate->GetControlSettingsTopology(ControlElement);
+						switch(TopologyControlSettings.ControlType)
+						{
+							case ERigControlType::Position:
+							{
+								FRigControlValue Value = FRigControlValue::Make<FVector3f>((FVector3f)InTransform.GetLocation());
+								TopologyControlSettings.ApplyLimits(Value);
+								InTransform.SetLocation((FVector)Value.Get<FVector3f>());
+								break;
+							}
+							case ERigControlType::Rotator:
+							{
+								FRigControlValue Value = FRigControlValue::Make<FVector3f>((FVector3f)InTransform.Rotator().Euler());
+								TopologyControlSettings.ApplyLimits(Value);
+								InTransform.SetRotator(FRotator::MakeFromEuler((FVector)Value.Get<FVector3f>()));
+								break;
+							}
+							case ERigControlType::Scale:
+							{
+								FRigControlValue Value = FRigControlValue::Make<FVector3f>((FVector3f)InTransform.GetScale3D());
+								TopologyControlSettings.ApplyLimits(Value);
+								InTransform.SetScale3D((FVector)Value.Get<FVector3f>());
+								break;
+							}
+							case ERigControlType::EulerTransform:
+							{
+								FRigControlValue Value = FRigControlValue::Make<FRigControlValue::FEulerTransform_Float>(InTransform);
+								TopologyControlSettings.ApplyLimits(Value);
+								InTransform = Value.Get<FRigControlValue::FEulerTransform_Float>().ToTransform();
+								break;
+							}
+							default:
+							{
+								break;
+							}
+						}
+					}
+
 					HierarchyToUpdate->SetLocalTransform(Key, InTransform.ToFTransform(), bInitial, true, bSetupUndoRedo);
 					if(bAlsoWriteInitial)
 					{
@@ -3573,9 +3615,11 @@ void FRigControlElementDetails::CustomizeValue(IDetailLayoutBuilder& DetailBuild
 	};
 
 	// bool doesn't have limits,
-	// transform types already got filtered out earlier.
+	// transforms only have limits as euler transforms.
 	// integers with enums don't have limits either
 	if(ControlType != ERigControlType::Bool &&
+		ControlType != ERigControlType::Transform &&
+		ControlType != ERigControlType::TransformNoScale &&
 		(ControlType != ERigControlType::Integer || !FirstControlElementSettings.ControlEnum))
 	{
 		Labels.Append({
@@ -3686,6 +3730,30 @@ void FRigControlElementDetails::CustomizeValue(IDetailLayoutBuilder& DetailBuild
 				CreateTransformComponentValueWidgetRow(
 					ControlType,
 					GetElementKeys(),
+					TransformWidgetArgs,
+					ValueCategory,
+					Labels[Index],
+					Tooltips[Index],
+					GetTransformTypeFromValueType(ValueType),
+					ValueType);
+				break;
+			}
+			case ERigControlType::Transform:
+			case ERigControlType::TransformNoScale:
+			case ERigControlType::EulerTransform:
+			{
+				// only animation channels reach this - transform controls use the transform section
+				SAdvancedTransformInputBox<FEulerTransform>::FArguments TransformWidgetArgs = SAdvancedTransformInputBox<FEulerTransform>::FArguments()
+				.DisplayToggle(false)
+				.DisplayRelativeWorld(false)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Visibility(VisibilityAttribute)
+				.IsEnabled(!IsAnyElementProcedural() || ValueType == ERigControlValueType::Current)
+				.PreventThrottling(true)
+				.ConstructScale(ControlType != ERigControlType::TransformNoScale);
+
+				CreateEulerTransformValueWidgetRow(
+					Keys,
 					TransformWidgetArgs,
 					ValueCategory,
 					Labels[Index],
