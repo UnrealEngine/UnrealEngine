@@ -88,6 +88,8 @@
 #include "LevelSequenceAnimSequenceLink.h"
 #include "Rigs/FKControlRig.h"
 #include "SBakeToControlRigDialog.h"
+#include "BakeToControlRigPicker.h"
+#include "ControlRigAssetReference.h"
 #include "SModifyLevelSequenceLinkDialog.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
@@ -1143,6 +1145,11 @@ void FControlRigEditorModule::GetDirectManipulationMenuActions(IRigVMClientHost*
 	}
 }
 
+namespace UE::ControlRigEditor::Private
+{
+	void BakeToControlRig(const FControlRigAssetStrongReference& InAssetReference, UAnimSequence* AnimSequence, USkeletalMesh* SkelMesh, USkeleton* InSkeleton);
+}
+
 TSharedRef< SWidget > FControlRigEditorModule::GenerateAnimationMenu(TWeakPtr<IAnimationEditor> InAnimationEditor)
 {
 	const bool bShouldCloseWindowAfterMenuSelection = true;
@@ -1238,20 +1245,6 @@ TSharedRef< SWidget > FControlRigEditorModule::GenerateAnimationMenu(TWeakPtr<IA
 				)
 			);
 
-			FUIAction ToggleFilterAssetBySkeleton(
-				FExecuteAction::CreateLambda([]()
-					{
-						UControlRigEditorSettings* Settings = UControlRigEditorSettings::Get();
-						Settings->SetFilterAssetBySkeleton(!Settings->bFilterAssetBySkeleton);
-					}
-				),
-				FCanExecuteAction(),
-						FIsActionChecked::CreateLambda([]()
-							{
-								return UControlRigEditorSettings::Get()->bFilterAssetBySkeleton;
-							}
-						)
-						);
 			if (Skeleton)
 			{
 				MenuBuilder.BeginSection("Control Rig", LOCTEXT("ControlRig", "Control Rig"));
@@ -1259,31 +1252,15 @@ TSharedRef< SWidget > FControlRigEditorModule::GenerateAnimationMenu(TWeakPtr<IA
 					MenuBuilder.AddMenuEntry(LOCTEXT("EditWithFKControlRig", "Edit With FK Control Rig"),
 						FText(), FSlateIcon(), EditWithFKControlRig, NAME_None, EUserInterfaceActionType::Button);
 
-
-					MenuBuilder.AddMenuEntry(
-						LOCTEXT("FilterAssetBySkeleton", "Filter Asset By Skeleton"),
-						LOCTEXT("FilterAssetBySkeletonTooltip", "Filters Control Rig Assets To Match Current Skeleton"),
-						FSlateIcon(),
-						ToggleFilterAssetBySkeleton,
-						NAME_None,
-						EUserInterfaceActionType::ToggleButton);
-
 					MenuBuilder.AddSubMenu(
 						LOCTEXT("BakeToControlRig", "Bake To Control Rig"), NSLOCTEXT("AnimationModeToolkit", "BakeToControlRigTooltip", "This Control Rig will Drive This Animation."),
-						FNewMenuDelegate::CreateLambda([this, AnimSequence, SkeletalMesh, Skeleton](FMenuBuilder& InSubMenuBuilder)
+						FNewMenuDelegate::CreateLambda([AnimSequence, SkeletalMesh, Skeleton](FMenuBuilder& InSubMenuBuilder)
 							{
-								FClassViewerInitializationOptions Options;
-								Options.bShowUnloadedBlueprints = true;
-								Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
-
-								TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(new FControlRigClassFilter(UControlRigEditorSettings::Get()->bFilterAssetBySkeleton, false, true, Skeleton));
-								Options.ClassFilters.Add(ClassFilter.ToSharedRef());
-								Options.bShowNoneOption = false;
-
-								FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
-
-								TSharedRef<SWidget> ClassViewer = ClassViewerModule.CreateClassViewer(Options, FOnClassPicked::CreateRaw(this, &FControlRigEditorModule::BakeToControlRig, AnimSequence, SkeletalMesh, Skeleton));
-								InSubMenuBuilder.AddWidget(ClassViewer, FText::GetEmpty(), true);
+								UE::ControlRig::BuildBakeToControlRigPicker(InSubMenuBuilder, Skeleton,
+									[AnimSequence, SkeletalMesh, Skeleton](const FControlRigAssetSoftReference& InReference)
+									{
+										UE::ControlRigEditor::Private::BakeToControlRig(InReference.LoadStrongReference(), AnimSequence, SkeletalMesh, Skeleton);
+									});
 							})
 					);
 				}
@@ -1350,12 +1327,10 @@ void LogBakeToControlRigError(const FString& InError)
 
 	FSlateNotificationManager::Get().AddNotification(Info);
 }
-	
-}
 
-void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSequence* AnimSequence, USkeletalMesh* SkelMesh, USkeleton* InSkeleton)
+void BakeToControlRig(const FControlRigAssetStrongReference& InAssetReference, UAnimSequence* AnimSequence, USkeletalMesh* SkelMesh, USkeleton* InSkeleton)
 {
-	if (!FSlateApplication::IsInitialized())
+	if (!FSlateApplication::IsInitialized() || !InAssetReference.IsValid())
 	{
 		return;
 	}
@@ -1493,10 +1468,15 @@ void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSeq
 				USkeletalMeshComponent* SkelMeshComp = MeshActor->GetSkeletalMeshComponent();
 				USkeletalMesh* SkeletalMesh = SkelMeshComp->GetSkeletalMeshAsset();
 
-				FString ObjectName = (ControlRigClass->GetName());
+				FString ObjectName = InAssetReference.GetName();
 				ObjectName.RemoveFromEnd(TEXT("_C"));
 
-				UControlRig* ControlRig = NewObject<UControlRig>(Track, ControlRigClass, FName(*ObjectName), RF_Transactional);
+				UControlRig* ControlRig = InAssetReference.CreateInstance(Track, FName(*ObjectName), RF_Transactional);
+				if (!ControlRig)
+				{
+					MovieScene->RemoveTrack(*Track);
+					return;
+				}
 				ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
 				ControlRig->GetObjectBinding()->BindToObject(MeshActor);
 				ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, ControlRig->GetObjectBinding()->GetBoundObject());
@@ -1511,7 +1491,7 @@ void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSeq
 				Track->SetTrackName(FName(*ObjectName));
 				Track->SetDisplayName(FText::FromString(ObjectName));
 				UMovieSceneControlRigParameterSection* ParamSection = Cast<UMovieSceneControlRigParameterSection>(NewSection);
-				FBakeToControlDelegate BakeCallback = FBakeToControlDelegate::CreateLambda([this, LevelSequence,
+				FBakeToControlDelegate BakeCallback = FBakeToControlDelegate::CreateLambda([LevelSequence,
 					AnimSequence, MovieScene, ControlRig, ParamSection,ActorTrackGuid, SkelMeshComp]
 				(EControlRigReduceKeysType ReduceType, float KeyReduceTolerance, FFrameRate BakeFrameRate, bool bResetControls, FFrameNumber BakeInterval)
 				{
@@ -1588,6 +1568,13 @@ void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSeq
 			}
 		}
 	}
+}
+
+}
+
+void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSequence* AnimSequence, USkeletalMesh* SkelMesh, USkeleton* InSkeleton)
+{
+	UE::ControlRigEditor::Private::BakeToControlRig(FControlRigAssetStrongReference(ControlRigClass), AnimSequence, SkelMesh, InSkeleton);
 }
 
 void FControlRigEditorModule::UnLinkLevelSequence(UAnimSequence* AnimSequence)

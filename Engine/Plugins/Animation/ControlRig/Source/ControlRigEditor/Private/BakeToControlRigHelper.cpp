@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BakeToControlRigHelper.h"
+#include "BakeToControlRigPicker.h"
 
 #include "ControlRig.h"
 #include "Rigs/FKControlRig.h"
@@ -374,60 +375,74 @@ void BuildBakeToControlRigMenu(
 			[Skeleton, PopulateDelegate, Sequencer, ObjectBinding, BoundActor, SkelMeshComp, TrackFactory, OnComplete]
 			(FMenuBuilder& SubMenuBuilder)
 			{
-				// Build the filter and picker up front so the "Filter Asset By Skeleton" toggle below
-				// can update the shared filter and refresh the picker in place. Otherwise the picker
-				// keeps showing the asset set captured when the submenu was first opened.
-				const TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(
-					new FControlRigClassFilter(UControlRigEditorSettings::Get()->bFilterAssetBySkeleton, false, true, Skeleton));
-				TArray<FControlRigAssetSoftReference> ExtraAssets = { UFKControlRig::StaticClass() };
+				BuildBakeToControlRigPicker(SubMenuBuilder, Skeleton,
+					[PopulateDelegate, Sequencer, ObjectBinding, BoundActor, SkelMeshComp, Skeleton, TrackFactory, OnComplete]
+					(const FControlRigAssetSoftReference& InReference)
+					{
+						FScopedTransaction Transaction(LOCTEXT("BakeToControlRig_Transaction", "Bake To Control Rig"));
+						FBakeToControlRigResult Result = HandleBakeToControlRig(
+							InReference.LoadStrongReference(), Sequencer, ObjectBinding,
+							BoundActor, SkelMeshComp, Skeleton,
+							PopulateDelegate, TrackFactory);
 
-				const TSharedRef<SControlRigAssetReferencePicker> AssetPicker =
-					SNew(SControlRigAssetReferencePicker)
-					.OnSelectionChanged_Lambda(
-						[PopulateDelegate, Sequencer, ObjectBinding, BoundActor, SkelMeshComp, Skeleton, TrackFactory, OnComplete]
-						(FControlRigAssetSoftReference InReference)
+						if (Result.bSuccess && OnComplete)
 						{
-							FScopedTransaction Transaction(LOCTEXT("BakeToControlRig_Transaction", "Bake To Control Rig"));
-							FBakeToControlRigResult Result = HandleBakeToControlRig(
-								InReference.LoadStrongReference(), Sequencer, ObjectBinding,
-								BoundActor, SkelMeshComp, Skeleton,
-								PopulateDelegate, TrackFactory);
-
-							if (Result.bSuccess && OnComplete)
-							{
-								OnComplete(Result);
-							}
-							if (Result.bSuccess == false)
-							{
-								Transaction.Cancel();
-							}
-						})
-					.Filter(ClassFilter)
-					.ExtraAssets(ExtraAssets)
-					.SortPredicate(BakeHelperAssetSortPredicate);
-
-				// Filter Asset By Skeleton toggle (scoped to this submenu so it sits next to the picker it controls).
-				// Toggling updates the shared filter and refreshes the picker immediately, so the asset list
-				// reflects the new setting without needing to reopen the menu.
-				SubMenuBuilder.AddMenuEntry(
-					LOCTEXT("FilterAssetBySkeleton", "Filter Asset By Skeleton"),
-					LOCTEXT("FilterAssetBySkeletonTooltip", "Filters Control Rig assets to match current skeleton"),
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda([ClassFilter, AssetPicker]()
-							{
-								UControlRigEditorSettings* Settings = UControlRigEditorSettings::Get();
-								Settings->SetFilterAssetBySkeleton(!Settings->bFilterAssetBySkeleton);
-								ClassFilter->SetFilterAssetBySkeleton(Settings->bFilterAssetBySkeleton);
-								AssetPicker->RefreshAssetList();
-							}),
-						FCanExecuteAction(),
-						FIsActionChecked::CreateLambda([]() { return UControlRigEditorSettings::Get()->bFilterAssetBySkeleton; })),
-					NAME_None,
-					EUserInterfaceActionType::ToggleButton);
-
-				SubMenuBuilder.AddWidget(AssetPicker, FText::GetEmpty());
+							OnComplete(Result);
+						}
+						if (Result.bSuccess == false)
+						{
+							Transaction.Cancel();
+						}
+					});
 			}));
+}
+
+void BuildBakeToControlRigPicker(
+	FMenuBuilder& SubMenuBuilder,
+	USkeleton* Skeleton,
+	TFunction<void(const FControlRigAssetSoftReference&)> OnPicked)
+{
+	// Build the filter and picker up front so the "Filter Asset By Skeleton" toggle below
+	// can update the shared filter and refresh the picker in place. Otherwise the picker
+	// keeps showing the asset set captured when the submenu was first opened.
+	const TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(
+		new FControlRigClassFilter(UControlRigEditorSettings::Get()->bFilterAssetBySkeleton, false, true, Skeleton));
+	TArray<FControlRigAssetSoftReference> ExtraAssets = { UFKControlRig::StaticClass() };
+
+	const TSharedRef<SControlRigAssetReferencePicker> AssetPicker =
+		SNew(SControlRigAssetReferencePicker)
+		.OnSelectionChanged_Lambda([OnPicked = MoveTemp(OnPicked)](FControlRigAssetSoftReference InReference)
+			{
+				if (OnPicked)
+				{
+					OnPicked(InReference);
+				}
+			})
+		.Filter(ClassFilter)
+		.ExtraAssets(ExtraAssets)
+		.SortPredicate(BakeHelperAssetSortPredicate);
+
+	// Filter Asset By Skeleton toggle (scoped to this submenu so it sits next to the picker it controls).
+	// Toggling updates the shared filter and refreshes the picker immediately, so the asset list
+	// reflects the new setting without needing to reopen the menu.
+	SubMenuBuilder.AddMenuEntry(
+		LOCTEXT("FilterAssetBySkeleton", "Filter Asset By Skeleton"),
+		LOCTEXT("FilterAssetBySkeletonTooltip", "Filters Control Rig assets to match current skeleton"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([ClassFilter, AssetPicker]()
+				{
+					UControlRigEditorSettings* Settings = UControlRigEditorSettings::Get();
+					Settings->SetFilterAssetBySkeleton(!Settings->bFilterAssetBySkeleton);
+					ClassFilter->SetFilterAssetBySkeleton(Settings->bFilterAssetBySkeleton);
+					AssetPicker->RefreshAssetList();
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([]() { return UControlRigEditorSettings::Get()->bFilterAssetBySkeleton; })),
+		NAME_None,
+		EUserInterfaceActionType::ToggleButton);
+
+	SubMenuBuilder.AddWidget(AssetPicker, FText::GetEmpty());
 }
 
 } // namespace UE::ControlRig
