@@ -52,6 +52,9 @@ class IAIPerceptionObserverInterface
 	/** Per-sense configuration; senses down-cast the result to their sense-specific config subclass. */
 	virtual const UAISenseConfig* GetSenseConfig(const FAISenseID& SenseID) const = 0;
 
+	/** Whether this listener wants Target considered at all. The answer may change over time; senses may reuse it for a few frames. */
+	virtual bool WantsPerceptionTarget(const FPerceptionTarget& Target) const { return true; }
+
 	/** Queues a stimulus from Source for this observer to process. */
 	virtual void RegisterStimulus(const FPerceptionTarget& Source, const FAIStimulus& Stimulus) = 0;
 

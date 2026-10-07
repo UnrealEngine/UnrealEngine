@@ -47,6 +47,8 @@ constexpr int32 DefaultMaxTracesPerTick = 6;
 constexpr int32 DefaultMaxAsyncTracesPerTick = 10;
 constexpr int32 DefaultMinQueriesPerTimeSliceCheck = 40;
 constexpr float DefaultPendingQueriesBudgetReductionRatio = 0.5f;
+constexpr uint32 InRangeObserverRecheckIntervalFrames = 4;
+constexpr uint32 OutOfRangeObserverRecheckIntervalFrames = 15;
 constexpr bool bDefaultUseAsynchronousTraceForDefaultSightQueries = false;
 constexpr float DefaultStimulusStrength = 1.f;
 
@@ -389,6 +391,14 @@ float UAISense_Sight::Update()
 		// @todo figure out what should we do if not valid
 		if (bHasListener && Target.PerceptionTarget.IsValid())
 		{
+			// The listener's answer can be costly and rejected queries cost no trace budget, so it is reused between rechecks.
+			const uint32 RecheckIntervalFrames = bIsInRangeQuery ? InRangeObserverRecheckIntervalFrames : OutOfRangeObserverRecheckIntervalFrames;
+			const bool bRecheckObserver = !SightQuery->bObserverVerdictValid || SightQuery->GetFramesSinceObserverCheck() >= RecheckIntervalFrames;
+			if (!bRecheckObserver && SightQuery->bRejectedByListener)
+			{
+				continue;
+			}
+
 			const FDigestedSightProperties& PropDigest = DigestedProperties[SightQuery->ObserverId];
 			const AActor* ListenerBodyActor = Listener.GetBodyActor();
 			float StimulusStrength = DefaultStimulusStrength;
@@ -396,7 +406,17 @@ float UAISense_Sight::Update()
 			int32 NumberOfLoSChecksPerformed = 0;
 			int32 NumberOfAsyncLosCheckRequested = 0;
 
-			const EVisibilityResult VisibilityResult = ComputeVisibility(World, *SightQuery, Listener, ListenerBodyActor, Target, TargetActor, PropDigest, StimulusStrength, SeenLocation, NumberOfLoSChecksPerformed, NumberOfAsyncLosCheckRequested);
+			// Asked here, not when queries are generated, so a listener's answer can change without a rebuild.
+			if (bRecheckObserver)
+			{
+				const IAIPerceptionObserverInterface* Observer = Listener.Listener.Get();
+				SightQuery->SetObserverVerdict(Observer && !Observer->WantsPerceptionTarget(Target.PerceptionTarget));
+			}
+
+			// Reported as not visible rather than skipped, so an earlier sighting of the target is closed.
+			const EVisibilityResult VisibilityResult = SightQuery->bRejectedByListener
+				? EVisibilityResult::NotVisible
+				: ComputeVisibility(World, *SightQuery, Listener, ListenerBodyActor, Target, TargetActor, PropDigest, StimulusStrength, SeenLocation, NumberOfLoSChecksPerformed, NumberOfAsyncLosCheckRequested);
 
 			TracesCount += NumberOfLoSChecksPerformed;
 			AsyncTracesCount += NumberOfAsyncLosCheckRequested;

@@ -85,6 +85,25 @@ UAIPerceptionSystem::UAIPerceptionSystem(const FObjectInitializer& ObjectInitial
 	StimuliSourceEndPlayDelegate.BindDynamic(this, &UAIPerceptionSystem::OnPerceptionStimuliSourceEndPlay);
 }
 
+UAISense* UAIPerceptionSystem::FindInstantiatedSenseOfClass(TSubclassOf<UAISense> SenseClass) const
+{
+	if (!SenseClass)
+	{
+		return nullptr;
+	}
+
+	UAISense* Best = nullptr;
+	for (const TObjectPtr<UAISense>& Sense : Senses)
+	{
+		if (Sense && Sense->IsA(SenseClass)
+			&& (Best == nullptr || Sense->GetClass()->IsChildOf(Best->GetClass())))
+		{
+			Best = Sense;
+		}
+	}
+	return Best;
+}
+
 FAISenseID UAIPerceptionSystem::RegisterSenseClass(TSubclassOf<UAISense> SenseClass)
 {
 	check(SenseClass);
@@ -130,6 +149,9 @@ FAISenseID UAIPerceptionSystem::RegisterSenseClass(TSubclassOf<UAISense> SenseCl
 		// make senses v-log to perception system's log
 		REDIRECT_OBJECT_TO_VLOG(Senses[SenseID], this);
 		UE_VLOG(this, LogAIPerception, Log, TEXT("Registering sense %s"), *Senses[SenseID]->GetName());
+
+		// Last, so a subscriber that calls back into this system sees a fully set up sense.
+		OnSenseInstantiated.Broadcast(*Senses[SenseID]);
 	}
 
 	return SenseID;

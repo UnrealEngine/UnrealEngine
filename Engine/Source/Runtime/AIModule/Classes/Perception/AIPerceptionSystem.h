@@ -98,6 +98,18 @@ public:
 	template<typename FSenseClass>
 	FSenseClass* GetSenseInstance() const { return Cast<FSenseClass>(GetSenseInstance(UAISense::GetSenseID<FSenseClass>())); }
 
+	/** The instantiated sense of SenseClass or any subclass of it, or null if none is instantiated. */
+	AIMODULE_API UAISense* FindInstantiatedSenseOfClass(TSubclassOf<UAISense> SenseClass) const;
+
+	/** Typed form of FindInstantiatedSenseOfClass. */
+	template<typename FSenseClass>
+	FSenseClass* FindInstantiatedSenseOfClass() const { return Cast<FSenseClass>(FindInstantiatedSenseOfClass(FSenseClass::StaticClass())); }
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSenseInstantiated, UAISense& /*Sense*/);
+
+	/** Raised once per sense, after it is instantiated and registered. Subscribers may call back into this system. */
+	FOnSenseInstantiated OnSenseInstantiated;
+
 	/** Registers listener if not registered. The interface overloads are the implementations; the component
 	 *	overloads forward to them. */
 	AIMODULE_API void UpdateListener(TNotNull<IAIPerceptionObserverInterface*> Listener);

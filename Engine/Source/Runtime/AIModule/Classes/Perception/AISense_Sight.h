@@ -97,7 +97,12 @@ struct FAISightQuery
 	FVector LastSeenLocation;
 
 	/** User data that can be used inside the IAISightTargetInterface::CanBeSeenFrom method to store a persistence state */ 
-	mutable int32 UserData; 
+	mutable int32 UserData;
+
+	/** The listener's last WantsPerceptionTarget answer for this query's target, and the frame it was asked. */
+	uint32 bObserverVerdictValid:1;
+	uint32 bRejectedByListener:1;
+	uint32 LastObserverCheckFrame:30;
 
 	union
 	{
@@ -129,8 +134,10 @@ struct FAISightQuery
 		} TraceInfo;
 	};
 
+	static constexpr uint32 ObserverCheckFrameMask = (1u << 30) - 1;
+
 	FAISightQuery(FPerceptionListenerID ListenerId = FPerceptionListenerID::InvalidID(), FAISightTarget::FTargetId Target = FAISightTarget::InvalidTargetId)
-		: ObserverId(ListenerId), TargetId(Target), Score(0), Importance(0), LastSeenLocation(FAISystem::InvalidLocation), UserData(0)
+		: ObserverId(ListenerId), TargetId(Target), Score(0), Importance(0), LastSeenLocation(FAISystem::InvalidLocation), UserData(0), bObserverVerdictValid(false), bRejectedByListener(false), LastObserverCheckFrame(0)
 	{
 		FrameInfo.bLastResult = false;
 		FrameInfo.LastProcessedFrameNumber = GFrameCounter;
@@ -155,6 +162,18 @@ struct FAISightQuery
 	void OnProcessed()
 	{
 		FrameInfo.LastProcessedFrameNumber = GFrameCounter;
+	}
+
+	uint32 GetFramesSinceObserverCheck() const
+	{
+		return (static_cast<uint32>(GFrameCounter) - LastObserverCheckFrame) & ObserverCheckFrameMask;
+	}
+
+	void SetObserverVerdict(const bool bRejected)
+	{
+		bObserverVerdictValid = true;
+		bRejectedByListener = bRejected;
+		LastObserverCheckFrame = static_cast<uint32>(GFrameCounter) & ObserverCheckFrameMask;
 	}
 
 	void ForgetPreviousResult()

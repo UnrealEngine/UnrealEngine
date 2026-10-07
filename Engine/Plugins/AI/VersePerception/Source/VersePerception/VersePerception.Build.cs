@@ -32,9 +32,11 @@ public class VersePerception : ModuleRules
 			new string[]
 			{
 				"ActorEntity",
+				"Chaos",
 				"Component",
 				"Entity",
 				"EntitySimulation",
+				"PhysicsCore",
 				"Solaris",
 				"uLangCore",
 				"VerseEngine",
