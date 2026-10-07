@@ -517,24 +517,32 @@ FMeshDescription* FGeometryCollectionEngineConversion::GetMaxResMeshDescriptionW
 		return nullptr;
 	}
 
+#if WITH_EDITORONLY_DATA
 	FMeshDescription* MeshDescription = nullptr;
 	const FStaticMeshSourceModel* SourceModel = nullptr;
-#if WITH_EDITORONLY_DATA
+
 	// Prefer the HiRes description, although this isn't always available.
 	if (StaticMesh->IsHiResMeshDescriptionValid())
 	{
 		MeshDescription = StaticMesh->GetHiResMeshDescription();
 		SourceModel = &StaticMesh->GetHiResSourceModel();
 	}
-	else
+	else if (StaticMesh->IsSourceModelValid(0))
 	{
 		MeshDescription = StaticMesh->GetMeshDescription(0);
 		SourceModel = &StaticMesh->GetSourceModel(0);
 	}
 
-	InitializeNormalsAndTangentsIfNeededOrRequested(*MeshDescription, &SourceModel->BuildSettings);
+	if (MeshDescription && SourceModel)
+	{
+		InitializeNormalsAndTangentsIfNeededOrRequested(*MeshDescription, &SourceModel->BuildSettings);
+		return MeshDescription;
+	}
 #endif //WITH_EDITORONLY_DATA
-	return MeshDescription;
+
+	// A cooked static mesh keeps only its render data, so there is no source mesh description to read from.
+	UE_LOGF(UGeometryCollectionConversionLogging, Warning, "FGeometryCollectionEngineConversion::GetMaxResMeshDescriptionWithNormalsAndTangents() - static mesh '%ls' has no source mesh description to read from, so it will be skipped. Cooked static meshes are not supported by this conversion path.", *StaticMesh->GetPathName());
+	return nullptr;
 }
 
 int32 FGeometryCollectionEngineConversion::AppendMaterials(const TArray<UMaterialInterface*>& Materials, UGeometryCollection* GeometryCollectionObject, bool bAddInteriorCopy)
