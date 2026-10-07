@@ -767,6 +767,8 @@ void UChaosMoverBackend::ProduceInputData(int32 PhysicsStep, int32 NumSteps, con
 	{
 		MoverComp.OnPreSimulationTick.Broadcast(TimeStep, InputData.InputCmd);
 	}
+
+	InputData.bInputProduced = true;
 }
 
 void UChaosMoverBackend::GenerateInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)

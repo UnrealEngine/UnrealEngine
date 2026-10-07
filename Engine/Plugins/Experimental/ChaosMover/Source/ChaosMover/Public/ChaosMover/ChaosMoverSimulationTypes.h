@@ -40,10 +40,14 @@ namespace UE::ChaosMover
 		{
 			InputCmd.Reset();
 			AuxInputState.AuxStateCollection.Empty();
+			bInputProduced = false;
 		}
 
 		mutable FMoverInputCmdContext InputCmd; // Can be overridden by network physics
 		FMoverAuxStateContext AuxInputState; // Optional aux input state. Not networked
+		// Set by the backend once it has produced this step's input on the game thread. False when the backend
+		// had no simulation to produce for (pending creation or destruction) or no longer exists. Not networked
+		bool bInputProduced = false;
 	};
 
 	using FSimulationOutputData = ::UE::Mover::FSimulationOutputData;
