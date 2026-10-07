@@ -148,6 +148,13 @@ void FEnginePackageLocalizationCache::HandleAssetAdded(const FAssetData& InAsset
 		// Ignore this, it came from the path we're currently scanning
 		return;
 	}
+	// Only localized packages can be added to a culture cache (see FPackageLocalizationCultureCache::AddPackage), and a
+	// package is localized only if its path is. The path is shared by the assets of a folder, so checking it is much cheaper
+	// than converting every added package name to a string.
+	if (!InAssetData.PackagePath.IsNone() && !FPackageName::IsLocalizedPackage(FNameBuilder(InAssetData.PackagePath).ToView()))
+	{
+		return;
+	}
 	FNameBuilder PackageName(InAssetData.PackageName);
 
 	UE::TScopeLock Lock(LocalizedCachesCS);
