@@ -18,6 +18,7 @@
 #include "WidgetBlueprint.h"
 
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
 
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -160,6 +161,81 @@ void FMVVMTest_WorkingPath::Define()
 	{
 		TArray<UClass*> ViewModels = UMVVMToolset::ListViewModels(TEXT(""));
 		TestTrue(TEXT("Native ViewModel class in results"), ViewModels.Contains(UMVVMTestBaseViewModel::StaticClass()));
+	});
+
+	It("ListViewModels returns the generated class of Blueprint ViewModels, never the SKEL_ class", [this]()
+	{
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(ViewModel) || !IsValid(ViewModel->GeneratedClass) || !IsValid(ViewModel->SkeletonGeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		TArray<UClass*> ViewModels = UMVVMToolset::ListViewModels(Sandbox->Folder());
+		TestTrue(TEXT("Generated class in results"), ViewModels.Contains(ViewModel->GeneratedClass.Get()));
+		TestFalse(TEXT("Skeleton class not in results"), ViewModels.Contains(ViewModel->SkeletonGeneratedClass.Get()));
+		for (const UClass* Class : ViewModels)
+		{
+			TestFalse(FString::Printf(TEXT("'%s' is not a skeleton class"), *Class->GetName()), FKismetEditorUtilities::IsClassABlueprintSkeleton(Class));
+			TestFalse(FString::Printf(TEXT("'%s' is not a stale class"), *Class->GetName()), Class->HasAnyClassFlags(CLASS_NewerVersionExists));
+		}
+	});
+
+	It("AddViewModelToWidget registers the generated class when given the SKEL_ class", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->GeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		// BeforeEach passed the SkeletonGeneratedClass to AddViewModelToWidget
+		TArray<UClass*> ViewModels = UMVVMToolset::ListWidgetViewModels(WidgetBlueprint);
+		TestTrue(TEXT("Generated class registered on widget"), ViewModels.Contains(ViewModel->GeneratedClass.Get()));
+		TestFalse(TEXT("Skeleton class not registered on widget"), ViewModels.Contains(ViewModel->SkeletonGeneratedClass.Get()));
+	});
+
+	It("CreateViewBinding binds a newly added ViewModel property without a manual compile", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		TestNotNull(TEXT("ViewModel valid"), ViewModel);
+		if (!IsValid(WidgetBlueprint) || !IsValid(ViewModel) || !IsValid(ViewModel->GeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString VM2Name = FString::Printf(TEXT("VM_BindUncompiled_%d"), TestCounter);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
+		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->GeneratedClass))
+		{
+			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
+			return;
+		}
+
+		// Use the classes an agent would get from ListViewModels: the generated classes, which don't
+		// contain the newly added "Health" property until the ViewModel Blueprints are compiled.
+		// Add the property after AddViewModelToWidget, which compiles the ViewModel, so both ViewModels
+		// are out of date when CreateViewBinding is called (BeforeEach does the same for ViewModel).
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel2->GeneratedClass);
+		UMVVMToolset::AddViewModelProperty(ViewModel2, TEXT("Health"), TEXT("float"), TEXT(""));
+		TestFalse(TEXT("Source ViewModel has uncompiled changes before binding"), ViewModel->IsUpToDate());
+		TestFalse(TEXT("Destination ViewModel has uncompiled changes before binding"), ViewModel2->IsUpToDate());
+
+		FGuid BindingId = UMVVMToolset::CreateViewBinding(
+			WidgetBlueprint,
+			ViewModel->GeneratedClass,  TEXT("Health"),
+			ViewModel2->GeneratedClass, TEXT("Health"),
+			NAME_None);
+		TestTrue(TEXT("Binding GUID is valid"), BindingId.IsValid());
+		TestTrue(TEXT("Source ViewModel compiled on demand"), ViewModel->IsUpToDate());
+		TestTrue(TEXT("Destination ViewModel compiled on demand"), ViewModel2->IsUpToDate());
+
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave);
+		TestTrue(TEXT("Widget with the new binding compiles"), WidgetBlueprint->Status != BS_Error);
 	});
 
 	// ---- WidgetBlueprint with MVVM ----

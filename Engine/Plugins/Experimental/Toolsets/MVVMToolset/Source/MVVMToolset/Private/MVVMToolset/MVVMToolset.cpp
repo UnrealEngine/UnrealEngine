@@ -19,6 +19,7 @@
 #include "Extensions/WidgetBlueprintGeneratedClassExtension.h"
 #include "Factories/BlueprintFactory.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetNameValidators.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/PackageName.h"
@@ -72,6 +73,96 @@ namespace
 		}
 
 		return View;
+	}
+
+	// A Blueprint ViewModel is backed by several UClass objects: the authoritative GeneratedClass, the SKEL_ skeleton
+	// class and transient REINST_/TRASH_ copies left behind by recompiles. Only the GeneratedClass can be registered on
+	// a widget and bound against (the widget fails to compile otherwise), so map the others back to it.
+	UClass* GetAuthoritativeViewModelClass(UClass* Class)
+	{
+		if (Class == nullptr)
+		{
+			return nullptr;
+		}
+
+		if (const UBlueprint* Blueprint = UBlueprint::GetBlueprintFromClass(Class))
+		{
+			return Blueprint->GeneratedClass;
+		}
+
+		return Class->HasAnyClassFlags(CLASS_NewerVersionExists) ? nullptr : Class;
+	}
+
+	// Properties added to a Blueprint ViewModel (e.g. via AddViewModelProperty) only regenerate its skeleton class, the
+	// GeneratedClass does not contain them until the Blueprint is compiled. Compile on demand so the ViewModel can be
+	// bound against without requiring a manual compile step.
+	// Non-class contexts (widgets, null) and native ViewModels are ignored.
+	bool EnsureViewModelCompiled(const UObject* ViewModelContext, const TCHAR* Caller)
+	{
+		UBlueprint* Blueprint = UBlueprint::GetBlueprintFromClass(Cast<UClass>(ViewModelContext));
+		if (Blueprint == nullptr || Blueprint->IsUpToDate())
+		{
+			return true;
+		}
+
+		if (GEditor->IsPlayingSessionInEditor())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: ViewModel '%s' has uncompiled changes and cannot be compiled during PIE."), Caller, *Blueprint->GetPathName()));
+			return false;
+		}
+
+		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		if (Blueprint->Status == BS_Error)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: ViewModel '%s' failed to compile. Fix its compile errors before using it."), Caller, *Blueprint->GetPathName()));
+			return false;
+		}
+		return true;
+	}
+
+	// Normalizes a binding context that refers to a ViewModel class (see GetAuthoritativeViewModelClass). Non-class contexts
+	// (widgets, null for the widget blueprint itself) pass through unchanged. This has no side effects, so callers should
+	// normalize all their contexts before compiling any of them via EnsureViewModelCompiled.
+	bool NormalizeViewModelContext(UObject*& Context, const TCHAR* Caller)
+	{
+		UClass* ContextClass = Cast<UClass>(Context);
+		if (ContextClass == nullptr)
+		{
+			return true;
+		}
+
+		UClass* ViewModelClass = GetAuthoritativeViewModelClass(ContextClass);
+		if (ViewModelClass == nullptr)
+		{
+			const UBlueprint* Blueprint = UBlueprint::GetBlueprintFromClass(ContextClass);
+			if (Blueprint != nullptr && Blueprint->GeneratedClass == nullptr)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: ViewModel '%s' has no generated class. Compile it and fix its compile errors before using it."), Caller, *Blueprint->GetPathName()));
+			}
+			else
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: Class '%s' is a stale class left over from a recompile. Use ListViewModels to get the current class."), Caller, *ContextClass->GetName()));
+			}
+			return false;
+		}
+
+		Context = ViewModelClass;
+		return true;
+	}
+
+	// Read-only tools must not compile a ViewModel (unlike CreateViewBinding), so they resolve a Blueprint ViewModel context
+	// against its skeleton class instead. It already contains properties added since the last compile (e.g. via
+	// AddViewModelProperty), and ResolvePropertyPath matches it to the ViewModel registered on the widget.
+	UObject* GetNewestViewModelContext(UObject* Context)
+	{
+		if (const UBlueprint* Blueprint = UBlueprint::GetBlueprintFromClass(Cast<UClass>(Context)))
+		{
+			if (Blueprint->SkeletonGeneratedClass != nullptr)
+			{
+				return Blueprint->SkeletonGeneratedClass;
+			}
+		}
+		return Context;
 	}
 
 	void BuildPropertyChains_Recursive(const UStruct* Struct, TArray<const FProperty*>& Property, TArray<TArray<const FProperty*>>& OutPropertyChain)
@@ -373,16 +464,20 @@ TArray<UClass*> UMVVMToolset::ListViewModels(const FString& SearchPath)
 	};
 
 	// GetDerivedClasses walks the in-memory class hierarchy and has no filter option, so
-	// we need to filter its results by the search path ourselves
+	// we need to filter its results by the search path ourselves. It also returns the SKEL_/REINST_
+	// classes of Blueprint ViewModels, which can't be used on a widget, so only keep the authoritative ones.
 	TArray<UClass*> Results;
 	{
 		TArray<UClass*> LoadedClasses;
 		GetDerivedClasses(UMVVMViewModelBase::StaticClass(), LoadedClasses, true);
 		for (UClass* Class : LoadedClasses)
 		{
-			if (MatchesSearchPath(Class))
+			// A leftover SKEL_/REINST_/TRASH_ class can still derive from the ViewModel base after its Blueprint was
+			// reparented, so check the mapped class again.
+			UClass* ViewModelClass = GetAuthoritativeViewModelClass(Class);
+			if (ViewModelClass != nullptr && ViewModelClass->IsChildOf(UMVVMViewModelBase::StaticClass()) && MatchesSearchPath(ViewModelClass))
 			{
-				Results.Add(Class);
+				Results.AddUnique(ViewModelClass);
 			}
 		}
 	}
@@ -457,6 +552,14 @@ void UMVVMToolset::AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClas
 		return;
 	}
 
+	// Registering a SKEL_ class would make the widget fail to compile, so register the authoritative class instead.
+	UObject* ViewModelContext = ViewModelClass;
+	if (!NormalizeViewModelContext(ViewModelContext, TEXT("AddViewModelToWidget")))
+	{
+		return;
+	}
+	ViewModelClass = CastChecked<UClass>(ViewModelContext);
+
 	if (!UToolsetLibrary::IsClassAllowed(ViewModelClass))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
@@ -467,6 +570,11 @@ void UMVVMToolset::AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClas
 	if (GEditor->IsPlayingSessionInEditor())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewModelToWidget: Not supported during PIE."));
+		return;
+	}
+
+	if (!EnsureViewModelCompiled(ViewModelClass, TEXT("AddViewModelToWidget")))
+	{
 		return;
 	}
 
@@ -751,6 +859,8 @@ FMVVMBindableFieldListResult UMVVMToolset::ListPropertyPathBindableFields(UWidge
 		return FMVVMBindableFieldListResult();
 	}
 
+	Context = GetNewestViewModelContext(Context);
+
 	FString Error;
 	const FMVVMBlueprintPropertyPath ResolvedPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, Context, PropertyPath, Error);
 	if (!Error.IsEmpty())
@@ -820,6 +930,16 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject
 	if (!IsValid(MVVMEditorSubsystem))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create binding. UMVVMEditorSubsystem not loaded.")));
+		return FGuid();
+	}
+
+	if (!NormalizeViewModelContext(SourceContext, TEXT("CreateViewBinding")) || !NormalizeViewModelContext(DestinationContext, TEXT("CreateViewBinding")))
+	{
+		return FGuid();
+	}
+
+	if (!EnsureViewModelCompiled(SourceContext, TEXT("CreateViewBinding")) || !EnsureViewModelCompiled(DestinationContext, TEXT("CreateViewBinding")))
+	{
 		return FGuid();
 	}
 
@@ -997,6 +1117,9 @@ FMVVMBindingConversionResult UMVVMToolset::ListBindingConversionOptions(UWidgetB
 		return FMVVMBindingConversionResult();
 	}
 
+	SourceContext = GetNewestViewModelContext(SourceContext);
+	DestinationContext = GetNewestViewModelContext(DestinationContext);
+
 	FString Error;
 	const FMVVMBlueprintPropertyPath SourcePath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, SourceContext, SourcePropertyPath, Error);
 	const FMVVMBlueprintPropertyPath DestinationPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, Error);
@@ -1106,6 +1229,17 @@ UMVVMBlueprintViewEvent* UMVVMToolset::CreateViewEventBinding(UWidgetBlueprint* 
 	if (!IsValid(MVVMEditorSubsystem))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create binding. UMVVMEditorSubsystem not loaded.")));
+		return nullptr;
+	}
+
+	// Validate both contexts before compiling either, so a failing call doesn't recompile the event ViewModel.
+	if (!NormalizeViewModelContext(EventContext, TEXT("CreateViewEventBinding")) || !NormalizeViewModelContext(DestinationContext, TEXT("CreateViewEventBinding")))
+	{
+		return nullptr;
+	}
+
+	if (!EnsureViewModelCompiled(EventContext, TEXT("CreateViewEventBinding")) || !EnsureViewModelCompiled(DestinationContext, TEXT("CreateViewEventBinding")))
+	{
 		return nullptr;
 	}
 

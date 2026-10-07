@@ -349,7 +349,8 @@ public:
 	static UBlueprint* CreateViewModel(const FString& ViewModelName, const FString& PackagePath, UClass* ParentClass);
 
 	/*
-	Add a property to an existing ViewModel
+	Add a property to an existing ViewModel.
+	The ViewModel is compiled automatically when it is next added to a widget or used in a binding.
 
 	@param ViewModel - ViewModel asset to use.
 	@param PropertyName - Desired name of the new property
@@ -363,7 +364,7 @@ public:
 	List all ViewModel under the search path
 
 	@param SearchPath - Mount point search path for ViewModel assets
-	@return all view model assets that match the path filter.
+	@return the ViewModel classes that match the path filter. For Blueprint ViewModels this is the generated class (never the SKEL_ class).
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
 	static TArray<UClass*> ListViewModels(const FString& SearchPath);

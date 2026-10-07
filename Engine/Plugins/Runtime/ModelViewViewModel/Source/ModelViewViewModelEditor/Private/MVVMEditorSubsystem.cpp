@@ -840,7 +840,11 @@ FMVVMBlueprintPropertyPath UMVVMEditorSubsystem::ResolvePropertyPath(UWidgetBlue
 		FGuid ViewModelId;
 		for (const FMVVMBlueprintViewModelContext& ViewModelContext : View->GetViewModels())
 		{
-			if (Context == ViewModelContext.GetViewModelClass())
+			// A Blueprint ViewModel is also matched by its other classes (e.g. the SKEL_ class, which already contains
+			// properties that were added since the last compile), not only by the generated class registered on the widget.
+			const UClass* RegisteredClass = ViewModelContext.GetViewModelClass();
+			if (Context == RegisteredClass
+				|| (RegisteredClass != nullptr && ViewModelClass->ClassGeneratedBy != nullptr && ViewModelClass->ClassGeneratedBy == RegisteredClass->ClassGeneratedBy))
 			{
 				ViewModelId = ViewModelContext.GetViewModelId();
 				break;
