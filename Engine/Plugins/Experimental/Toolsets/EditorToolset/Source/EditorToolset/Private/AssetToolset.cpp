@@ -13,6 +13,9 @@
 #include "FileHelpers.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/DataValidation.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/StringBuilder.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "Tasks/Task.h"
 #include "ToolsetRegistry/AssetHelpers.h"
@@ -176,18 +179,53 @@ void UAssetToolset::FixUpRedirectors(const FString& Path, bool bDeleteRedirector
 
 namespace
 {
+	FString GetProjectContentMount()
+	{
+		TStringBuilder<256> MountPointPackageName;
+		TStringBuilder<256> MountPointFilePath;
+		TStringBuilder<256> RelativePath;
+		if (!FPackageName::TryGetMountPointForPath(FPaths::ProjectContentDir(), MountPointPackageName,
+			MountPointFilePath, RelativePath))
+		{
+			return FString();
+		}
+		FString Mount(MountPointPackageName);
+		if (!Mount.EndsWith(TEXT("/")))
+		{
+			Mount.AppendChar(TEXT('/'));
+		}
+		return Mount;
+	}
+
+	bool HasVisibleAssetUnder(const TArray<FName>& PackagePaths)
+	{
+		FARFilter ExistenceFilter;
+		ExistenceFilter.PackagePaths = PackagePaths;
+		ExistenceFilter.bRecursivePaths = true;
+		ExistenceFilter.bIncludeOnlyOnDiskAssets = true;
+		bool bFoundVisible = false;
+		IAssetRegistry::Get()->EnumerateAssets(ExistenceFilter, [&bFoundVisible](const FAssetData& AssetData)
+		{
+			bFoundVisible = UToolsetLibrary::IsPathVisible(AssetData.PackageName.ToString());
+			return !bFoundVisible;
+		});
+		return bFoundVisible;
+	}
+
 	// Runs the registry scan on a background task. Name-substring and visibility filtering stay
 	// on the game thread, since IsPathVisible goes through IAssetTools.
 	class FFindAssetsQuery : public TSharedFromThis<FFindAssetsQuery>
 	{
 	public:
-		static TStrongObjectPtr<UToolCallAsyncResultAssetPaths> Start(const FAssetSearchFilter& InFilter)
+		static TStrongObjectPtr<UToolCallAsyncResultAssetPaths> Start(
+			const FAssetSearchFilter& InFilter, bool bInMissingIfNothingVisible = false)
 		{
-			return MakeShared<FFindAssetsQuery>(InFilter)->StartQuery();
+			return MakeShared<FFindAssetsQuery>(InFilter, bInMissingIfNothingVisible)->StartQuery();
 		}
 
-		explicit FFindAssetsQuery(const FAssetSearchFilter& InFilter) :
-			Filter(InFilter), Result(NewObject<UToolCallAsyncResultAssetPaths>())
+		FFindAssetsQuery(const FAssetSearchFilter& InFilter, bool bInMissingIfNothingVisible) :
+			Filter(InFilter), Result(NewObject<UToolCallAsyncResultAssetPaths>()),
+			bMissingIfNothingVisible(bInMissingIfNothingVisible)
 		{
 		}
 
@@ -212,6 +250,11 @@ namespace
 			else
 			{
 				SearchRoots = UToolsetLibrary::GetAssetContentRoots(/*bRequireVisible=*/true);
+				// An overridden UEFN project root leaves this mount out. Visibility is filtered per asset below.
+				if (const FString ProjectContentMount = GetProjectContentMount(); !ProjectContentMount.IsEmpty())
+				{
+					SearchRoots.AddUnique(ProjectContentMount);
+				}
 			}
 
 			for (const FString& Root : SearchRoots)
@@ -310,12 +353,19 @@ namespace
 					break;
 				}
 			}
+
+			if (bMissingIfNothingVisible && FoundAssets.IsEmpty() && !HasVisibleAssetUnder(ARFilter.PackagePaths))
+			{
+				Result->SetError(FString::Printf(TEXT("Asset or folder does not exist: %s"), *Filter.FolderPath));
+				return false;
+			}
 			Result->SetValue(MoveTemp(FoundAssets));
 			return false;
 		}
 
 		FAssetSearchFilter Filter;
 		TStrongObjectPtr<UToolCallAsyncResultAssetPaths> Result;
+		bool bMissingIfNothingVisible = false;
 		FARFilter ARFilter;
 		TArray<FAssetData> AssetDataList;
 		UE::Tasks::FTask Task;
@@ -326,18 +376,28 @@ namespace
 UToolCallAsyncResultAssetPaths* UAssetToolset::FindAssets(const FAssetSearchFilter& Filter)
 {
 	FAssetSearchFilter QueryFilter = Filter;
+	bool bMissingIfNothingVisible = false;
 	if (Filter.FolderPath == TEXT("/"))
 	{
 		QueryFilter.FolderPath.Reset();
 	}
-	else if (!Filter.FolderPath.IsEmpty() &&
-		!RequireValidPath(UToolsetLibrary::ResolveAssetPath(Filter.FolderPath), EAssetPathExistence::Folder))
+	else if (!Filter.FolderPath.IsEmpty())
 	{
-		UToolCallAsyncResultAssetPaths* Result = NewObject<UToolCallAsyncResultAssetPaths>();
-		Result->SetError(FString::Printf(TEXT("Asset or folder does not exist: %s"), *Filter.FolderPath));
-		return Result;
+		const FString FolderPath = UToolsetLibrary::ResolveAssetPath(Filter.FolderPath);
+		// UEFN hides folders that still hold visible assets so a hidden folder is searched too.
+		// A hidden folder and a missing one fail similarly.
+		if (!UToolsetLibrary::IsPathVisible(FolderPath))
+		{
+			bMissingIfNothingVisible = true;
+		}
+		else if (!RequireValidPath(FolderPath, EAssetPathExistence::Folder))
+		{
+			UToolCallAsyncResultAssetPaths* Result = NewObject<UToolCallAsyncResultAssetPaths>();
+			Result->SetError(FString::Printf(TEXT("Asset or folder does not exist: %s"), *Filter.FolderPath));
+			return Result;
+		}
 	}
-	return FFindAssetsQuery::Start(QueryFilter).Get();
+	return FFindAssetsQuery::Start(QueryFilter, bMissingIfNothingVisible).Get();
 }
 
 FAssetValidationResult UAssetToolset::ValidateAssets(const TArray<FString>& AssetPaths)
