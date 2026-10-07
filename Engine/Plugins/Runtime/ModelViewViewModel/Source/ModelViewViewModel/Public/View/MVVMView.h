@@ -198,6 +198,10 @@ private:
 	UE_API bool AreSourcesValidForBinding(int32 BindingKey) const;
 
 private:
+	/** Finds the sibling view whose class has this key. Null if none or ambiguous. */
+	UE_API const UMVVMView* FindSiblingViewForEvent(FMVVMViewClass_EventKey EventKey) const;
+	UE_API const UMVVMView* FindSiblingViewForBinding(FMVVMViewClass_BindingKey BindingKey) const;
+
 	//~ Source
 	UE_API void InitializeSource(FMVVMView_SourceKey SourceKey);
 	UE_API void InitializeSourceInternal(UObject* NewSource, FMVVMViewClass_SourceKey SourceKey, const FMVVMViewClass_Source& ClassSource, FMVVMView_Source& ViewSource);

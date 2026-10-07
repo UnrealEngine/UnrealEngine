@@ -1465,25 +1465,93 @@ void UMVVMView::ReinitializeEvents(FMVVMViewClass_SourceKey SourceKey, UObject* 
 }
 
 
+const UMVVMView* UMVVMView::FindSiblingViewForEvent(FMVVMViewClass_EventKey EventKey) const
+{
+	const UUserWidget* UserWidget = GetUserWidget();
+	if (!UserWidget)
+	{
+		return nullptr;
+	}
+
+	const UMVVMView* Found = nullptr;
+	for (UUserWidgetExtension* Extension : UserWidget->GetExtensions(UMVVMView::StaticClass()))
+	{
+		const UMVVMView* SiblingView = CastChecked<UMVVMView>(Extension);
+		if (SiblingView == this || !SiblingView->GeneratedViewClass)
+		{
+			continue;
+		}
+		if (SiblingView->GeneratedViewClass->GetEvents().IsValidIndex(EventKey.GetIndex()))
+		{
+			if (Found)
+			{
+				return nullptr; // Ambiguous.
+			}
+			Found = SiblingView;
+		}
+	}
+	return Found;
+}
+
+
+const UMVVMView* UMVVMView::FindSiblingViewForBinding(FMVVMViewClass_BindingKey BindingKey) const
+{
+	const UUserWidget* UserWidget = GetUserWidget();
+	if (!UserWidget)
+	{
+		return nullptr;
+	}
+
+	const UMVVMView* Found = nullptr;
+	for (UUserWidgetExtension* Extension : UserWidget->GetExtensions(UMVVMView::StaticClass()))
+	{
+		const UMVVMView* SiblingView = CastChecked<UMVVMView>(Extension);
+		if (SiblingView == this || !SiblingView->GeneratedViewClass)
+		{
+			continue;
+		}
+		if (SiblingView->GeneratedViewClass->GetBindings().IsValidIndex(BindingKey.GetIndex()))
+		{
+			if (Found)
+			{
+				return nullptr;
+			}
+			Found = SiblingView;
+		}
+	}
+	return Found;
+}
+
+
 bool UMVVMView::AreSourcesValidForEvent(int32 EventKeyIndex) const
 {
 	FMVVMViewClass_EventKey EventKey = FMVVMViewClass_EventKey(EventKeyIndex);
-	if (GeneratedViewClass)
+
+	// The key may belong to a sibling view. We can only tell when it's out of range for this one,
+	// so old bytecode with a colliding index can still hit the wrong view.
+	const UMVVMView* ViewForEvent = this;
+	if (!GeneratedViewClass || !GeneratedViewClass->GetEvents().IsValidIndex(EventKey.GetIndex()))
 	{
-		const FMVVMViewClass_Event& ClassEvent = GeneratedViewClass->GetEvent(EventKey);
+		ViewForEvent = FindSiblingViewForEvent(EventKey);
+	}
+
+	if (ViewForEvent && ViewForEvent->GeneratedViewClass)
+	{
+		const UMVVMViewClass* ViewClass = ViewForEvent->GeneratedViewClass;
+		const FMVVMViewClass_Event& ClassEvent = ViewClass->GetEvent(EventKey);
 		uint64 EventSources = ClassEvent.GetSources();
-		if ((EventSources & ValidSources) == EventSources)
+		if ((EventSources & ViewForEvent->ValidSources) == EventSources)
 		{
 			return true;
 		}
-		
-		const uint64 MissingSources = EventSources & (~ValidSources);
-		if ((MissingSources & GeneratedViewClass->GetOptionalSources()) != MissingSources)
+
+		const uint64 MissingSources = EventSources & (~ViewForEvent->ValidSources);
+		if ((MissingSources & ViewClass->GetOptionalSources()) != MissingSources)
 		{
 #if UE_WITH_MVVM_DEBUGGING
 			UE::MVVM::FMessageLog Log(GetUserWidget());
 			Log.Error(FText::Format(LOCTEXT("ExecuteEventFailInvalidSource", "The event '{0}' was not executed. There are invalid sources.")
-				, FText::FromString(ClassEvent.ToString(GeneratedViewClass, FMVVMViewClass_Event::FToStringArgs::Short()))
+				, FText::FromString(ClassEvent.ToString(ViewClass, FMVVMViewClass_Event::FToStringArgs::Short()))
 			));
 #else
 			UE::MVVM::FMessageLog Log(GetUserWidget());
@@ -1500,23 +1568,32 @@ bool UMVVMView::AreSourcesValidForEvent(int32 EventKeyIndex) const
 bool UMVVMView::AreSourcesValidForBinding(int32 InBindingKey) const
 {
 	FMVVMViewClass_BindingKey BindingKey = FMVVMViewClass_BindingKey(InBindingKey);
-	if (GeneratedViewClass)
+
+	// Same as above, for bindings.
+	const UMVVMView* ViewForBinding = this;
+	if (!GeneratedViewClass || !GeneratedViewClass->GetBindings().IsValidIndex(BindingKey.GetIndex()))
 	{
-		const FMVVMViewClass_Binding& ClassBinding = GeneratedViewClass->GetBinding(BindingKey);
+		ViewForBinding = FindSiblingViewForBinding(BindingKey);
+	}
+
+	if (ViewForBinding && ViewForBinding->GeneratedViewClass)
+	{
+		const UMVVMViewClass* ViewClass = ViewForBinding->GeneratedViewClass;
+		const FMVVMViewClass_Binding& ClassBinding = ViewClass->GetBinding(BindingKey);
 		uint64 BindingSources = ClassBinding.GetSources();
-		if ((BindingSources & ValidSources) == BindingSources)
+		if ((BindingSources & ViewForBinding->ValidSources) == BindingSources)
 		{
 			return true;
 		}
-		
-		const uint64 MissingSources = BindingSources & (~ValidSources);
-		if ((MissingSources & GeneratedViewClass->GetOptionalSources()) != MissingSources)
+
+		const uint64 MissingSources = BindingSources & (~ViewForBinding->ValidSources);
+		if ((MissingSources & ViewClass->GetOptionalSources()) != MissingSources)
 		{
 			// Only log invalid bindings as info, since it is possible expected behavior for async functions
 #if UE_WITH_MVVM_DEBUGGING
 			UE::MVVM::FMessageLog Log(GetUserWidget());
 			Log.Info(FText::Format(LOCTEXT("ExecuteGraphBindingFailInvalidSource", "The binding '{0}' was not executed. There are invalid sources.")
-				, FText::FromString(ClassBinding.ToString(GeneratedViewClass, FMVVMViewClass_Binding::FToStringArgs::Short()))
+				, FText::FromString(ClassBinding.ToString(ViewClass, FMVVMViewClass_Binding::FToStringArgs::Short()))
 			));
 #else
 			UE::MVVM::FMessageLog Log(GetUserWidget());

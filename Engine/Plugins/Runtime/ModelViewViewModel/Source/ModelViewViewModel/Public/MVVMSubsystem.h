@@ -44,6 +44,12 @@ public:
 
 	static UE_API UMVVMView* GetViewFromUserWidget(const UUserWidget* UserWidget);
 
+	/** Like GetViewFromUserWidget, but returns the view owned by OwningClass, or null if there is none. */
+	UFUNCTION(BlueprintCallable, Category = "Viewmodel", meta = (BlueprintInternalUseOnly = "true"))
+	UE_API UMVVMView* K2_GetViewForClass(const UUserWidget* UserWidget, TSubclassOf<UUserWidget> OwningClass) const;
+
+	static UE_API UMVVMView* GetViewForClass(const UUserWidget* UserWidget, const UClass* OwningClass);
+
 	/** Set the viewmodel on ALL views attached to the widget that have a source with the given name. */
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel")
 	static UE_API bool SetViewModelByNameOnAllViews(UUserWidget* UserWidget, FName ViewModelName, TScriptInterface<INotifyFieldValueChanged> ViewModel);
