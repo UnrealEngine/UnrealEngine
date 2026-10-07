@@ -53,6 +53,12 @@ public:
 	virtual FReplaySpectatorPauseChanged& OnReplayPauseChanged() = 0;
 
 	/**
+	 * Pause or resume replay playback through the game's own transport, so its pause HUD and playback state stay in
+	 * sync. No-op when no replay is playing or it is already in the requested state.
+	 */
+	virtual void SetReplayPaused(bool bPaused) = 0;
+
+	/**
 	 * Called when a camera recording is armed. The game starts watching the spectator and forwards its
 	 * pause changes to OnReplayPauseChanged and its camera-mode changes to OnCameraModeChanged.
 	 */
