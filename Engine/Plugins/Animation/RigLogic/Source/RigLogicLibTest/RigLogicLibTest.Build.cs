@@ -67,6 +67,10 @@ namespace UnrealBuildTool.Rules
 			{
 				PrivateDefinitions.Add("RIGLOGIC_MODULE_DISCARD");
 				ConditionalAddModuleDirectory(new DirectoryReference(RigLogicLibPath));
+
+				// RigLogicLib has AutoRTFM enabled (implicitly), and shares RigLogicLibPath.
+				// Source shared between modules needs to match AutoRTFM modes.
+				AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 			}
 
 			PublicDependencyModuleNames.AddRange(
