@@ -163,6 +163,11 @@ namespace UE
 							return false;
 						}
 
+						if (OutputByte + Count > OutputScanlineDatasize) // OutputScanlineDatasize originates as int32 + int8 can't overflow a uint64
+						{
+							return false;
+						}
+
 						FMemory::Memcpy(OutputScanlineData + OutputByte, RowSource + SourceByteIndex, Count);
 						SourceByteIndex += Count;
 						OutputByte += Count;
