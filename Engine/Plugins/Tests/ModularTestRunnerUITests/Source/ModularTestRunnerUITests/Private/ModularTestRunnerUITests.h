@@ -94,7 +94,7 @@ public:
 	virtual void Define() override;
 };
 
-// Abstract keeps this fixture out of test discovery; the count Its read it only as a CDO for a suite the InProcess backend cannot run.
+// Abstract keeps this fixture out of test discovery; the count specs read it only as a CDO for a suite the InProcess backend cannot run.
 UCLASS(Abstract)
 class UModularTestRunnerUICountMultiProcessOnlySuite : public UE2EModularTestSuite
 {
