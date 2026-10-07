@@ -2,12 +2,18 @@
 
 #pragma once
 
+#include "Components/PanelWidget.h"
+#include "Components/Widget.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Extensions/UIComponent.h"
 #include "Templates/SubclassOf.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/SoftObjectPath.h"
+#include "WidgetDescriptionTypes.h"
 #include "WidgetStaticAnalysisToolset.generated.h"
 
 class UWidgetBlueprint;
@@ -307,8 +313,8 @@ struct FViewModelConnectionMapResult
 // Toolset
 
 /**
- * AI assistant static-analysis tools over UMG widgets: property override tracing and
- * binding/event/delegate connection maps.
+ * AI assistant static-analysis tools over UMG widgets: widget tree descriptions, property override
+ * tracing, and binding/event/delegate connection maps.
  * Load this when analyzing existing UMG / Widget Blueprint (UserWidget-based) UI assets.
  */
 UCLASS(BlueprintType)
@@ -317,6 +323,35 @@ class UWidgetStaticAnalysisToolset : public UToolsetDefinition
 	GENERATED_BODY()
 
 public:
+	/**
+	 * Full structured description of every widget in the tree (or the subtree rooted at StartWidget).
+	 *
+	 * Values are the designer-time state stored in the asset. Anything set at runtime (for example a
+	 * Blueprint graph changing a slot through SlotAsCanvasSlot, or style state that is not a
+	 * UPROPERTY) does not appear; use TraceWidgetPropertyOverrides for graph writes.
+	 *
+	 * @param WidgetBlueprint          The WBP asset.
+	 * @param StartWidget              Root of the description; nullptr describes the whole tree.
+	 * @param MaxDepth                 -1 = no limit; 0 = StartWidget only; N = N levels.
+	 * @param bIncludeFullDescription  When true, populates Description (verbose per-property text); defaults to false.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetStaticAnalysis|Description")
+	static FWidgetDescriptionResult DescribeWidget(
+		const UWidgetBlueprint* WidgetBlueprint,
+		const UWidget* StartWidget = nullptr,
+		int32 MaxDepth = -1,
+		bool bIncludeFullDescription = false);
+
+	/**
+	 * Returns the maximum depth of the widget tree. Depth: root with no children = 0; root + children = 1; etc.
+	 *
+	 * @return Depth as int32; -1 on error or when the tree has no root widget.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetStaticAnalysis|Description")
+	static int32 GetWidgetTreeDepth(
+		const UWidgetBlueprint* WidgetBlueprint,
+		const UWidget* StartWidget = nullptr);
+
 	/**
 	  * Traces every statically-discoverable write to a widget property across the whole tree, merging
 	  * Blueprint-graph writes with static origins (class defaults, archetype overrides, bindings).

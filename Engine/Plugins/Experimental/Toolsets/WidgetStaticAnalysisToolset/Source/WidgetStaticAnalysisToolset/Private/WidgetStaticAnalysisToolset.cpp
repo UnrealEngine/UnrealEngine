@@ -2,14 +2,76 @@
 
 #include "WidgetStaticAnalysisToolset.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MVVMViewModelBase.h"
 #include "WidgetBlueprint.h"
+#include "WidgetBlueprintOperationUtils.h"
 #include "WidgetConnectionMapper.h"
+#include "WidgetDescriptionRenderer.h"
 #include "WidgetPropertyOriginScanner.h"
 #include "WidgetPropertyTracer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWidgetStaticAnalysisToolset, Log, All);
+
+FWidgetDescriptionResult UWidgetStaticAnalysisToolset::DescribeWidget(const UWidgetBlueprint* WidgetBlueprint,
+	const UWidget* StartWidget, int32 MaxDepth, bool bIncludeFullDescription)
+{
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("DescribeWidget: WidgetBlueprint is null."));
+		return {};
+	}
+
+	if (!WidgetBlueprint->WidgetTree)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("DescribeWidget: WidgetBlueprint has no widget tree."));
+		return {};
+	}
+
+	if (StartWidget && !StartWidget->IsIn(WidgetBlueprint->WidgetTree.Get()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("DescribeWidget: StartWidget does not belong to the given WidgetBlueprint."));
+		return {};
+	}
+
+	if (MaxDepth < -1)
+	{
+		UE_LOGF(LogWidgetStaticAnalysisToolset, Warning, "DescribeWidget: MaxDepth %d clamped to -1 (no limit).", MaxDepth);
+		MaxDepth = -1;
+	}
+
+	return FWidgetDescriptionRenderer::RenderDescription(WidgetBlueprint, StartWidget, MaxDepth, bIncludeFullDescription);
+}
+
+int32 UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(const UWidgetBlueprint* WidgetBlueprint, const UWidget* StartWidget)
+{
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetTreeDepth: WidgetBlueprint is null."));
+		return -1;
+	}
+
+	if (!WidgetBlueprint->WidgetTree)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetTreeDepth: WidgetBlueprint has no widget tree."));
+		return -1;
+	}
+
+	if (StartWidget && !StartWidget->IsIn(WidgetBlueprint->WidgetTree.Get()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetTreeDepth: StartWidget does not belong to the given WidgetBlueprint."));
+		return -1;
+	}
+
+	// ComputeWidgetTreeDepth returns 0 for an empty tree, which reads the same as a lone root.
+	if (!StartWidget && !WidgetBlueprint->WidgetTree->RootWidget)
+	{
+		return -1;
+	}
+
+	return FWidgetBlueprintOperationUtils::ComputeWidgetTreeDepth(WidgetBlueprint, StartWidget);
+}
 
 namespace
 {

@@ -20,10 +20,13 @@ namespace WidgetStaticAnalysisSchemaTest
 		EAutomationTestFlags::ProductFilter |
 		EAutomationTestFlags::CriticalPriority;
 
+	/** Name of the sandbox mount root that specs using FTestAssetSandbox register. */
+	constexpr const TCHAR* SandboxName = TEXT("WidgetStaticAnalysisSchemaTest");
+
 	/** Shared mount point for transient test assets. Must be a single-segment root: a nested path
 	 *  like "/Automation/Foo/" makes AssetRegistry's mount-liveness check treat discovered assets
 	 *  as unmounted and silently drop them. */
-	static const FString TestMountPoint = TEXT("/WidgetStaticAnalysisSchemaTest/");
+	static const FString TestMountPoint = FString(TEXT("/")) + SandboxName + TEXT("/");
 
 	/** Registers a transient mount point for test assets. */
 	inline void RegisterTestMountPoint()

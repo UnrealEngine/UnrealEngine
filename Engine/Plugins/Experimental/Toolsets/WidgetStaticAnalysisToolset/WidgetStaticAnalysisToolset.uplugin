@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Widget Static Analysis ToolSet",
-	"Description": "AI assistant static-analysis tools over UMG widgets: property override tracing and binding/event/delegate connection maps.",
+	"Description": "AI assistant static-analysis tools over UMG widgets: widget tree descriptions, property override tracing, and binding/event/delegate connection maps.",
 	"Category": "UI",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
