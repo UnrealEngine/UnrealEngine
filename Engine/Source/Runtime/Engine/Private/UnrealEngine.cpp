@@ -1884,6 +1884,13 @@ static FAutoConsoleVariableRef CPauseGCForceNoFullPurgeOnResume(
 	ECVF_Default
 );
 
+static bool GPauseGCFreeMemSubtractBallast = false;
+static FAutoConsoleVariableRef CPauseGCFreeMemSubtractBallast(
+	TEXT("gc.PauseGCFreeMemSubtractBallast"),
+	GPauseGCFreeMemSubtractBallast,
+	TEXT("If true, ballast will be subtracted from free memory when determining whether to trigger a resume"),
+	ECVF_Default
+);
 
 enum class EGcRequestType : uint8
 {
@@ -1956,9 +1963,10 @@ public:
 			return true;
 		}
 		const FPlatformMemoryStats MemoryStats = PlatformMemoryHelpers::GetFrameMemoryStats();
-		if (GPauseGCFreeMemThresholdMB > 0 && MemoryStats.AvailablePhysical < ((uint64)GPauseGCFreeMemThresholdMB << 20ull))
+		const uint64 AvailablePhysical = MemoryStats.GetAvailablePhysical(/*bExcludeExtraDevMemory*/ true, GPauseGCFreeMemSubtractBallast);
+		if (GPauseGCFreeMemThresholdMB > 0 && AvailablePhysical < ((uint64)GPauseGCFreeMemThresholdMB << 20ull))
 		{
-			UE_LOGF(LogGarbage, Log, "Resuming GC due to free mem threshold: %.1fMB free (threshold %dMB)", double(MemoryStats.AvailablePhysical) / (1024.0 * 1024.0), GPauseGCFreeMemThresholdMB);
+			UE_LOGF(LogGarbage, Log, "Resuming GC due to free mem threshold: %.1fMB free (threshold %dMB)", double(AvailablePhysical) / (1024.0 * 1024.0), GPauseGCFreeMemThresholdMB);
 			return true;
 		}
 		// Process-only, unlike AvailablePhysical, which on PC and servers is machine-wide and so affected by other processes
