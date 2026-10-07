@@ -171,6 +171,12 @@ static void AddSpatialMathDependenciesLUF(FInstancedAssetReflectionOutput& Outpu
 	Output.DependencyPackages.FindOrAdd("VerseSpatialMath/VerseSpatialMath");
 }
 
+static void AddTemporaryUIDependencies(FInstancedAssetReflectionOutput& Output)
+{
+	Output.UsingPaths.FindOrAdd("/UnrealEngine.com/Temporary/UI");
+	Output.DependencyPackages.FindOrAdd("EpicGamesTemporary/EpicGamesTemporary");
+}
+
 static void AddInputActionDependencies(FInstancedAssetReflectionOutput& Output, const uint32 VerseUploadedAtFNVersion)
 {
 	if (VerseFN::UploadedAtFNVersion::IfWithVerseInputUpgrade(VerseUploadedAtFNVersion))
@@ -228,6 +234,10 @@ void AddDependencies(const FDependencies& Dependencies, FInstancedAssetReflectio
 	if (Dependencies.bSpatialMathLUF)
 	{
 		AddSpatialMathDependenciesLUF(Output);
+	}
+	if (Dependencies.bTemporaryUI)
+	{
+		AddTemporaryUIDependencies(Output);
 	}
 	if (Dependencies.bSubscribable)
 	{
@@ -1449,7 +1459,7 @@ void GenerateVariable(FGenerateVariableParams& Params, const FInstancedAssetRefl
 				uLang::CUTF8String DefaultValue;
 				if (ScriptStruct == TBaseStructure<FVector2d>::Get())
 				{
-					ReflectVariableParams.Type = "(/UnrealEngine.com/Temporary/SpatialMath:)vector2";
+					ReflectVariableParams.Type = "(/UnrealEngine.com/Temporary/UI:)vector2";
 
 					if (!Tag.DefaultValue.IsEmpty())
 					{
@@ -1461,7 +1471,7 @@ void GenerateVariable(FGenerateVariableParams& Params, const FInstancedAssetRefl
 							{
 								FVector2d Value;
 								ScriptStruct->ImportText(*ArrayDefaultValues[ElementDefaultValueIndex], &Value, nullptr, 0, nullptr, ScriptStruct->GetStructCPPName());
-								DefaultValue += (uLang::CUTF8String("(/UnrealEngine.com/Temporary/SpatialMath:)vector2{ X:=%f, Y:=%f }"
+								DefaultValue += (uLang::CUTF8String("(/UnrealEngine.com/Temporary/UI:)vector2{ X:=%f, Y:=%f }"
 									, Value.X
 									, Value.Y
 								));
@@ -1476,17 +1486,17 @@ void GenerateVariable(FGenerateVariableParams& Params, const FInstancedAssetRefl
 						{
 							FVector2d Value;
 							ScriptStruct->ImportText(*Tag.DefaultValue, &Value, nullptr, 0, nullptr, ScriptStruct->GetStructCPPName());
-							DefaultValue = uLang::CUTF8String("(/UnrealEngine.com/Temporary/SpatialMath:)vector2{ X:=%f, Y:=%f }"
+							DefaultValue = uLang::CUTF8String("(/UnrealEngine.com/Temporary/UI:)vector2{ X:=%f, Y:=%f }"
 								, Value.X
 								, Value.Y
 							);
 						}
 					}
-					Dependencies.bSpatialMath = true;
+					Dependencies.bTemporaryUI = true;
 				}
 				else if (ScriptStruct == TBaseStructure<FInt64Vector2>::Get())
 				{
-					ReflectVariableParams.Type = "(/UnrealEngine.com/Temporary/SpatialMath:)vector2i";
+					ReflectVariableParams.Type = "(/UnrealEngine.com/Temporary/UI:)vector2i";
 
 					if (!Tag.DefaultValue.IsEmpty())
 					{
@@ -1498,7 +1508,7 @@ void GenerateVariable(FGenerateVariableParams& Params, const FInstancedAssetRefl
 							{
 								FInt64Vector2 Value;
 								ScriptStruct->ImportText(*ArrayDefaultValues[ElementDefaultValueIndex], &Value, nullptr, 0, nullptr, ScriptStruct->GetStructCPPName());
-								DefaultValue += uLang::CUTF8String("(/UnrealEngine.com/Temporary/SpatialMath:)vector2i{ X:=%d, Y:=%d }"
+								DefaultValue += uLang::CUTF8String("(/UnrealEngine.com/Temporary/UI:)vector2i{ X:=%d, Y:=%d }"
 									, Value.X
 									, Value.Y
 								);
@@ -1513,13 +1523,13 @@ void GenerateVariable(FGenerateVariableParams& Params, const FInstancedAssetRefl
 						{
 							FInt64Vector2 Value;
 							ScriptStruct->ImportText(*Tag.DefaultValue, &Value, nullptr, 0, nullptr, ScriptStruct->GetStructCPPName());
-							DefaultValue = uLang::CUTF8String("(/UnrealEngine.com/Temporary/SpatialMath:)vector2i{ X:=%d, Y:=%d }"
+							DefaultValue = uLang::CUTF8String("(/UnrealEngine.com/Temporary/UI:)vector2i{ X:=%d, Y:=%d }"
 								, Value.X
 								, Value.Y
 							);
 						}
 					}
-					Dependencies.bSpatialMath = true;
+					Dependencies.bTemporaryUI = true;
 				}
 				else if (ScriptStruct == TBaseStructure<FVector3d>::Get())
 				{

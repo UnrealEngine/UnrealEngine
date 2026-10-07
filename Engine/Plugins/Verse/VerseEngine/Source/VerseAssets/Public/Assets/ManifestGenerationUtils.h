@@ -33,6 +33,7 @@ namespace verse::VerseAssetsReflection
 		bool bMessage = false;
 		bool bSpatialMath = false;
 		bool bSpatialMathLUF = false;
+		bool bTemporaryUI = false;
 		bool bSubscribable = false;
 		bool bDocumentation = false;
 		bool bTooltip = false;
