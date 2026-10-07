@@ -1634,28 +1634,28 @@ void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLog
 
 #endif // !NO_LOGGING
 
-[[noreturn]] FORCENOINLINE void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
+void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount, void* const ProgramCounter)
 {
-	DispatchFatalLogRecord(CreateLogRecord(Category, Log, Fields, FieldCount), PLATFORM_RETURN_ADDRESS());
+	DispatchFatalLogRecord(CreateLogRecord(Category, Log, Fields, FieldCount), ProgramCounter);
 }
 
-void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log)
+void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log, void* const ProgramCounter)
 {
 	// A non-null field pointer enables field validation in FLogTemplate::Create.
 	static constexpr FLogField EmptyField{};
-	FatalLogWithFieldArray(Category, Log, &EmptyField, 0);
+	FatalLogWithFieldArray(Category, Log, &EmptyField, 0, ProgramCounter);
 }
 
-[[noreturn]] FORCENOINLINE void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
+void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount, void* const ProgramCounter)
 {
-	DispatchFatalLogRecord(CreateLogRecord(Category, Log, Fields, FieldCount), PLATFORM_RETURN_ADDRESS());
+	DispatchFatalLogRecord(CreateLogRecord(Category, Log, Fields, FieldCount), ProgramCounter);
 }
 
-void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log)
+void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, void* const ProgramCounter)
 {
 	// A non-null field pointer enables field validation in FLogTemplate::Create.
 	static constexpr FLogField EmptyField{};
-	FatalLogWithFieldArray(Category, Log, &EmptyField, 0);
+	FatalLogWithFieldArray(Category, Log, &EmptyField, 0, ProgramCounter);
 }
 
 } // UE::Logging::Private

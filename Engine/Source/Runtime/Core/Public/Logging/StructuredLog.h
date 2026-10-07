@@ -414,10 +414,10 @@ UE_API void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocal
 AUTORTFM_OPEN UE_API void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, int32 FieldCount);
 #endif
 
-[[noreturn]] UE_API void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log);
-AUTORTFM_OPEN [[noreturn]] UE_API void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, int32 FieldCount);
-[[noreturn]] UE_API void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log);
-AUTORTFM_OPEN [[noreturn]] UE_API void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, int32 FieldCount);
+[[noreturn]] UE_API void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log, void* ProgramCounter);
+AUTORTFM_OPEN [[noreturn]] UE_API void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, int32 FieldCount, void* ProgramCounter);
+[[noreturn]] UE_API void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, void* ProgramCounter);
+AUTORTFM_OPEN [[noreturn]] UE_API void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, int32 FieldCount, void* ProgramCounter);
 
 /** Wrapper to identify field names interleaved with field values. */
 template <TStringLiteral Literal>
@@ -483,7 +483,7 @@ template <typename LogType, typename... FieldArgTypes>
 {
 	if constexpr (sizeof...(FieldArgTypes) == 0)
 	{
-		FatalLogWithNoFields(Category, Log);
+		FatalLogWithNoFields(Category, Log, PLATFORM_RETURN_ADDRESS());
 	}
 	else
 	{
@@ -491,7 +491,7 @@ template <typename LogType, typename... FieldArgTypes>
 		static_assert(FieldCount > 0);
 		FLogField Fields[FieldCount];
 		FLogFieldCreator::Create(Fields, (FieldArgTypes&&)FieldArgs...);
-		FatalLogWithFieldArray(Category, Log, Fields, FieldCount);
+		FatalLogWithFieldArray(Category, Log, Fields, FieldCount, PLATFORM_RETURN_ADDRESS());
 	}
 }
 
