@@ -1622,6 +1622,11 @@ bool FVerseSimulationAttribHandler::ProcessAttribute(const CAttributeValue& Payl
 						AccessScopes.Add(MoveTemp(Path));
 					}
 				}
+				else if (ScopesValue->IsValid() && (*ScopesValue)->Type == EAttributeValueType::String &&
+					static_cast<const CAttributeStringValue&>(**ScopesValue).Value.IsEmpty())
+				{
+					// Empty arrays use the same representation as empty strings.
+				}
 				else
 				{
 					OutErrorMessages.Add(TEXT("field attribute AccessScopes requires an array of strings."));
