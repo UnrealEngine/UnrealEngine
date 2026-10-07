@@ -278,6 +278,7 @@ MIR::FType MIRTypeFromMaterialValueType(EMaterialValueType Type)
 	{
 		case MCT_TextureVirtual: return VirtualTexture::GetType();
 		case MCT_TextureMeshPaint: return VirtualTexture::GetMeshPaintType();
+		case MCT_MaterialCacheField: return VirtualTexture::GetMaterialCacheFieldType();
 		default: return MIR::FType::FromMaterialValueType(Type);
 	}
 }

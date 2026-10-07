@@ -77,6 +77,10 @@ class UMaterialFunctionInstance : public UMaterialFunctionInterface
 	UPROPERTY(EditAnywhere, Category = MaterialFunctionInstance)
 	TArray<struct FToonProfileParameterValue> ToonProfileParameterValues;
 
+	/** Material cache field parameters. Assigned by the system that owns the geometry, not authored. */
+	UPROPERTY()
+	TArray<struct FMaterialCacheFieldParameterValue> MaterialCacheFieldParameterValues;
+
 #if WITH_EDITOR
 	ENGINE_API void UpdateParameterSet();
 	ENGINE_API void OverrideMaterialInstanceParameterValues(class UMaterialInstance* Instance);

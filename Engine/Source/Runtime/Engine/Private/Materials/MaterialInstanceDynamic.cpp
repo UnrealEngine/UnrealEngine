@@ -457,6 +457,17 @@ void UMaterialInstanceDynamic::SetRuntimeVirtualTextureParameterValueByInfo(cons
 	SetRuntimeVirtualTextureParameterValueInternal(ParameterInfo, Value);
 }
 
+void UMaterialInstanceDynamic::SetMaterialCacheFieldParameterValue(FName ParameterName, class UMaterialCacheField* Value)
+{
+	FMaterialParameterInfo ParameterInfo(ParameterName);
+	SetMaterialCacheFieldParameterValueInternal(ParameterInfo, Value);
+}
+
+void UMaterialInstanceDynamic::SetMaterialCacheFieldParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, class UMaterialCacheField* Value)
+{
+	SetMaterialCacheFieldParameterValueInternal(ParameterInfo, Value);
+}
+
 void UMaterialInstanceDynamic::SetSparseVolumeTextureParameterValue(FName ParameterName, class USparseVolumeTexture* Value)
 {
 	FMaterialParameterInfo ParameterInfo(ParameterName);

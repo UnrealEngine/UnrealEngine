@@ -47,6 +47,9 @@ struct FExternAnalysisContext
 	// Returns one of the extern's value arguments.
 	UE_API MIR::FValue* GetArgument(int32 Index) const;
 
+	// Returns the number of extern'd arguments.
+	UE_API int32 GetNumArguments() const;
+
 	// Utility function that checks whether the given Stage is within an allowed stages mask.
 	// If not, it adds an error to the module, using DebugName for reference.
 	bool CheckStage(EStage Stage, EStageMask AllowedStages, const TCHAR* DebugName);

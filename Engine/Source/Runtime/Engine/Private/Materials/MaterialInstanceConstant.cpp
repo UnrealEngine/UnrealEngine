@@ -164,6 +164,12 @@ void UMaterialInstanceConstant::SetRuntimeVirtualTextureParameterValueEditorOnly
 	SetRuntimeVirtualTextureParameterValueInternal(ParameterInfo, Value);
 }
 
+void UMaterialInstanceConstant::SetMaterialCacheFieldParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UMaterialCacheField* Value)
+{
+	check(GIsEditor || IsRunningCommandlet());
+	SetMaterialCacheFieldParameterValueInternal(ParameterInfo, Value);
+}
+
 void UMaterialInstanceConstant::SetSparseVolumeTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, USparseVolumeTexture* Value)
 {
 	check(GIsEditor || IsRunningCommandlet());

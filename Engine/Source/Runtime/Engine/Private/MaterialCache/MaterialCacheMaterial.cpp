@@ -12,6 +12,9 @@
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionVertexTangentWS.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "MaterialCachedData.h"
+#include "Materials/MaterialInterface.h"
+#include "PrimitiveSceneProxyDesc.h"
 
 bool MaterialCacheIsExpressionNonUVDerived(const UMaterialExpression* Expression, uint64& UVChannelsUsedMask)
 {
@@ -42,4 +45,20 @@ bool MaterialCacheIsExpressionNonUVDerived(const UMaterialExpression* Expression
 		Expression->IsA(UMaterialExpressionTangent::StaticClass());
 
 	return bExpressionClassTest;
+}
+
+bool DoesAnyMaterialAutoBindMaterialCacheField(const FPrimitiveSceneProxyDesc& ProxyDesc)
+{
+	TArray<UMaterialInterface*> UsedMaterials;
+	ProxyDesc.GetUsedMaterials(UsedMaterials);
+
+	for (const UMaterialInterface* Material : UsedMaterials)
+	{
+		if (Material && Material->GetCachedExpressionData().bAutoBindsMaterialCacheField)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }

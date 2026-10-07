@@ -6,7 +6,12 @@
 #include "VirtualTexturingFwd.h"
 #include "MaterialValueType.h"
 #include "Containers/Array.h"
+#include "Containers/Set.h"
+#include "Serialization/StructuredArchive.h"
+#include "UObject/NameTypes.h"
 #include "MaterialCacheAttribute.generated.h"
+
+struct FPropertyTag;
 
 /** Max number of runtime layers (i.e., render targets and VT layers) */
 inline constexpr uint32 MaterialCacheMaxRuntimeLayers    = VIRTUALTEXTURE_SPACE_MAXLAYERS;
@@ -40,6 +45,9 @@ enum class EMaterialCacheAttribute : uint8
 	/** TODO[MP]: Store local to the primitives bounds */
 	WorldHeight,
 
+	/** Signed distance to the cached surface, estimated at a given query and sample position */
+	SurfaceDistance,
+
 	/** Generic 8-bit mask */
 	Mask,
 
@@ -60,8 +68,39 @@ enum class EMaterialCacheAttributeIdentity : uint8
 	Displacement
 };
 
+USTRUCT(BlueprintType)
+struct FMaterialCacheAttributeDecl
+{
+	GENERATED_BODY()
+
+	FMaterialCacheAttributeDecl() = default;
+
+	FMaterialCacheAttributeDecl(EMaterialCacheAttribute InAttribute, FName InName = NAME_None)
+		: Attribute(InAttribute)
+		, Name(InName)
+	{
+	}
+
+	ENGINE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+
+	UPROPERTY(EditAnywhere, Category = Attribute)
+	EMaterialCacheAttribute Attribute = EMaterialCacheAttribute::Mask;
+
+	UPROPERTY(EditAnywhere, Category = Attribute)
+	FName Name;
+};
+
+template<>
+struct TStructOpsTypeTraits<FMaterialCacheAttributeDecl> : TStructOpsTypeTraitsBase2<FMaterialCacheAttributeDecl>
+{
+	enum
+	{
+		WithStructuredSerializeFromMismatchedTag = true
+	};
+};
+
 /** All default attributes */
-inline EMaterialCacheAttribute DefaultMaterialCacheAttributes[] = {
+inline FMaterialCacheAttributeDecl DefaultMaterialCacheAttributes[] = {
 	EMaterialCacheAttribute::BaseColor,
 	EMaterialCacheAttribute::Roughness,
 	EMaterialCacheAttribute::Normal,
@@ -121,14 +160,14 @@ struct FMaterialCacheLayer
 	/** World space normals? */
 	UPROPERTY(VisibleAnywhere, Category = Layer)
 	bool bWorldSpaceNormals = false;
-	
+
 	/** Optional, attribute identity */
 	UPROPERTY(VisibleAnywhere, Category = Layer)
 	EMaterialCacheAttributeIdentity Identity = EMaterialCacheAttributeIdentity::None;
 
-	/** All contained attributes */
+	/** All contained attributes, carrying the names the declaring tag resolved for them */
 	UPROPERTY(VisibleAnywhere, Category = Layer)
-	TArray<EMaterialCacheAttribute> Attributes;
+	TArray<FMaterialCacheAttributeDecl> Attributes;
 };
 
 using FMaterialCacheLayerArray = TArray<FMaterialCacheLayer, TInlineAllocator<MaterialCacheMaxRuntimeLayers>>;
@@ -143,29 +182,6 @@ struct FMaterialCacheTagLayout
 	FMaterialCacheLayerArray Layers;
 };
 
-/** Test an identity against an attribute set */
-inline bool MaterialCacheAttributeIdentityTest(TArray<EMaterialCacheAttribute>& Attributes, const TConstArrayView<EMaterialCacheAttribute>& IdentityAttributes)
-{
-	// Check if the current attribute set contains all identity attributes
-	for (EMaterialCacheAttribute IdentityAttribute : IdentityAttributes)
-	{
-		int32 Index = Attributes.Find(IdentityAttribute);
-		if (Index == INDEX_NONE)
-		{
-			// Attribute missing, identity not valid
-			return false;
-		}
-	}
-
-	// Identity valid, remove all identity attributes
-	for (EMaterialCacheAttribute IdentityAttribute : IdentityAttributes)
-	{
-		Attributes.Remove(IdentityAttribute);
-	}
-
-	return true;
-}
-
 inline uint8 GetMaterialCacheAttributeComponentCount(EMaterialCacheAttribute Attribute, bool bIsStore)
 {
 	switch (Attribute)
@@ -173,8 +189,7 @@ inline uint8 GetMaterialCacheAttributeComponentCount(EMaterialCacheAttribute Att
 	case EMaterialCacheAttribute::BaseColor:
 		return 3;
 	case EMaterialCacheAttribute::Normal:
-		// Store's in either tangent-space or encoded world-space, which is .xy
-		// TODO[MP]: Optionally store in world-space
+		// Tangent-space stores .xy, world-space stores .xyz, see GetMaterialCacheLayerAttributeComponentCount
 		return bIsStore ? 2 : 3;
 	case EMaterialCacheAttribute::Roughness:
 		return 1;
@@ -188,6 +203,8 @@ inline uint8 GetMaterialCacheAttributeComponentCount(EMaterialCacheAttribute Att
 		return 3;
 	case EMaterialCacheAttribute::WorldHeight:
 		return 1;
+	case EMaterialCacheAttribute::SurfaceDistance:
+		return 1;
 	case EMaterialCacheAttribute::Mask:
 		return 1;
 	case EMaterialCacheAttribute::Float:
@@ -197,24 +214,6 @@ inline uint8 GetMaterialCacheAttributeComponentCount(EMaterialCacheAttribute Att
 	}
 
 	checkNoEntry();
-	return 0;
-}
-
-inline uint8 GetMaterialCacheLayerAttributeSwizzleOffset(const FMaterialCacheLayer& Layer, EMaterialCacheAttribute Attribute, bool bIsStore)
-{
-	uint8 Offset = 0;
-
-	for (EMaterialCacheAttribute Contained : Layer.Attributes)
-	{
-		if (Attribute == Contained)
-		{
-			return Offset;
-		}
-		
-		Offset += GetMaterialCacheAttributeComponentCount(Contained, bIsStore);
-	}
-
-	checkf(false, TEXT("Attribute not present in layer"));
 	return 0;
 }
 
@@ -237,6 +236,8 @@ inline EMaterialValueType GetMaterialCacheAttributeValueType(EMaterialCacheAttri
 	case EMaterialCacheAttribute::WorldPosition:
 		return MCT_Float3;
 	case EMaterialCacheAttribute::WorldHeight:
+		return MCT_Float1;
+	case EMaterialCacheAttribute::SurfaceDistance:
 		return MCT_Float1;
 	case EMaterialCacheAttribute::Mask:
 		return MCT_Float1;
@@ -270,6 +271,8 @@ inline FString GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute Attri
 		return TEXT("WorldPosition");
 	case EMaterialCacheAttribute::WorldHeight:
 		return TEXT("WorldHeight");
+	case EMaterialCacheAttribute::SurfaceDistance:
+		return TEXT("SurfaceDistance");
 	case EMaterialCacheAttribute::Mask:
 		return TEXT("Mask");
 	case EMaterialCacheAttribute::Float:
@@ -280,6 +283,174 @@ inline FString GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute Attri
 
 	checkNoEntry();
 	return TEXT("");
+}
+
+inline FString GetMaterialCacheAttributeDisplayName(const FMaterialCacheAttributeDecl& Declaration)
+{
+	return Declaration.Name.IsNone() ? GetMaterialCacheAttributeDecoration(Declaration.Attribute) : Declaration.Name.ToString();
+}
+
+inline FString GetMaterialCacheAttributePinSpaceSuffix(const FMaterialCacheTagLayout& Layout, FName Name)
+{
+	for (const FMaterialCacheLayer& Layer : Layout.Layers)
+	{
+		for (const FMaterialCacheAttributeDecl& Declaration : Layer.Attributes)
+		{
+			if (Declaration.Name != Name || Declaration.Attribute != EMaterialCacheAttribute::Normal)
+			{
+				continue;
+			}
+
+			return Layer.bWorldSpaceNormals ? TEXT(" (WS)") : TEXT(" (TS)");
+		}
+	}
+
+	return FString();
+}
+
+inline bool IsMaterialCacheAttributeDerived(EMaterialCacheAttribute Attribute)
+{
+	switch (Attribute)
+	{
+	default:
+		return false;
+	case EMaterialCacheAttribute::SurfaceDistance:
+		return true;
+	}
+}
+
+template<typename A>
+int32 FindMaterialCacheLayersPackedAttribute(const TArray<FMaterialCacheLayer, A>& Layers, EMaterialCacheAttribute Attribute)
+{
+	int32 PackedIndex = 0;
+
+	for (const FMaterialCacheLayer& Layer : Layers)
+	{
+		for (const FMaterialCacheAttributeDecl& Declaration : Layer.Attributes)
+		{
+			if (Declaration.Attribute == Attribute)
+			{
+				return PackedIndex;
+			}
+
+			PackedIndex++;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
+template<typename A>
+FString GetMaterialCacheSurfaceDistanceError(const TArray<FMaterialCacheLayer, A>& Layers)
+{
+	if (FindMaterialCacheLayersPackedAttribute(Layers, EMaterialCacheAttribute::SurfaceDistance) == INDEX_NONE)
+	{
+		return FString();
+	}
+
+	// Must have a normal attribute
+	for (const FMaterialCacheLayer& Layer : Layers)
+	{
+		for (const FMaterialCacheAttributeDecl& Declaration : Layer.Attributes)
+		{
+			if (Declaration.Attribute != EMaterialCacheAttribute::Normal)
+			{
+				continue;
+			}
+
+			if (!Layer.bWorldSpaceNormals)
+			{
+				return TEXT("Surface Distance reconstructs a plane from the cached normal, which must be in world space. Enable World Space Normals on the tag.");
+			}
+
+			return FString();
+		}
+	}
+
+	return TEXT("Surface Distance reconstructs a plane from the cached normal, so the tag must also declare a Normal attribute.");
+}
+
+template<typename A>
+void ResolveMaterialCacheAttributeNames(TArray<FMaterialCacheAttributeDecl, A>& Attributes)
+{
+	TSet<FName> TakenNames;
+	TakenNames.Reserve(Attributes.Num());
+
+	for (FMaterialCacheAttributeDecl& Declaration : Attributes)
+	{
+		const FString BaseName = GetMaterialCacheAttributeDisplayName(Declaration);
+
+		FName Name(*BaseName);
+
+		for (int32 Suffix = 1; TakenNames.Contains(Name); Suffix++)
+		{
+			Name = FName(*FString::Printf(TEXT("%s_%d"), *BaseName, Suffix));
+		}
+
+		TakenNames.Add(Name);
+		Declaration.Name = Name;
+	}
+}
+
+inline bool MaterialCacheAttributeIdentityTest(
+	TArray<FMaterialCacheAttributeDecl>& Attributes,
+	const TConstArrayView<EMaterialCacheAttribute>& IdentityAttributes,
+	TArray<FMaterialCacheAttributeDecl>& OutConsumed)
+{
+	auto FindAttribute = [&Attributes](EMaterialCacheAttribute Attribute)
+	{
+		return Attributes.IndexOfByPredicate([Attribute](const FMaterialCacheAttributeDecl& Declaration)
+		{
+			return Declaration.Attribute == Attribute;
+		});
+	};
+
+	// Check if the current attribute set contains all identity attributes
+	for (EMaterialCacheAttribute IdentityAttribute : IdentityAttributes)
+	{
+		if (FindAttribute(IdentityAttribute) == INDEX_NONE)
+		{
+			return false;
+		}
+	}
+
+	// Identity valid, take one of each identity attribute, in identity order
+	OutConsumed.Reset(IdentityAttributes.Num());
+
+	for (EMaterialCacheAttribute IdentityAttribute : IdentityAttributes)
+	{
+		const int32 Index = FindAttribute(IdentityAttribute);
+		OutConsumed.Add(Attributes[Index]);
+		Attributes.RemoveAt(Index);
+	}
+
+	return true;
+}
+
+inline uint8 GetMaterialCacheLayerAttributeComponentCount(const FMaterialCacheLayer& Layer, int32 AttributeIndex, bool bIsStore)
+{
+	const EMaterialCacheAttribute Attribute = Layer.Attributes[AttributeIndex].Attribute;
+
+	if (bIsStore && Attribute == EMaterialCacheAttribute::Normal && Layer.bWorldSpaceNormals)
+	{
+		return 4;
+	}
+
+	return GetMaterialCacheAttributeComponentCount(Attribute, bIsStore);
+}
+
+inline uint8 GetMaterialCacheLayerAttributeSwizzleOffset(const FMaterialCacheLayer& Layer, int32 AttributeIndex, bool bIsStore)
+{
+	checkf(Layer.Attributes.IsValidIndex(AttributeIndex), TEXT("Attribute not present in layer"));
+
+	uint8 Offset = 0;
+
+	for (int32 i = 0; i < AttributeIndex; i++)
+	{
+		Offset += GetMaterialCacheLayerAttributeComponentCount(Layer, i, bIsStore);
+	}
+
+	return Offset;
 }
 
 inline FString GetMaterialCacheLayerDecoration(const FMaterialCacheLayer& Layer)
@@ -302,44 +473,9 @@ inline FString GetMaterialCacheLayerDecoration(const FMaterialCacheLayer& Layer)
 
 	FString Composite;
 
-	for (EMaterialCacheAttribute Attribute : Layer.Attributes)
+	for (const FMaterialCacheAttributeDecl& Declaration : Layer.Attributes)
 	{
-		switch (Attribute)
-		{
-			case EMaterialCacheAttribute::BaseColor:
-				Composite += TEXT("BaseColor");
-				break;
-			case EMaterialCacheAttribute::Normal:
-				Composite += TEXT("Normal");
-				break;
-			case EMaterialCacheAttribute::Roughness:
-				Composite += TEXT("Roughness");
-				break;
-			case EMaterialCacheAttribute::Specular:
-				Composite += TEXT("Specular");
-				break;
-			case EMaterialCacheAttribute::Metallic:
-				Composite += TEXT("Metallic");
-				break;
-			case EMaterialCacheAttribute::Opacity:
-				Composite += TEXT("Opacity");
-				break;
-			case EMaterialCacheAttribute::WorldPosition:
-				Composite += TEXT("WorldPosition");
-				break;
-			case EMaterialCacheAttribute::WorldHeight:
-				Composite += TEXT("WorldHeight");
-				break;
-			case EMaterialCacheAttribute::Mask:
-				Composite += TEXT("Mask");
-				break;
-			case EMaterialCacheAttribute::Float:
-				Composite += TEXT("Float");
-				break;
-			case EMaterialCacheAttribute::Displacement:
-				Composite += TEXT("Displacement");
-				break;
-		}
+		Composite += GetMaterialCacheAttributeDisplayName(Declaration);
 	}
 
 	return Composite;
@@ -349,10 +485,10 @@ struct FMaterialCachePackInfo
 {
 	/** Enable compression in general? */
 	bool bEnableCompression = true;
-	
+
 	/** Enable YCoCg for base color storage? */
 	bool bEnableBaseColorHQ = true;
-	
+
 	/** Enable separate storage for normals? */
 	bool bEnableNormalHQ = true;
 
@@ -362,18 +498,21 @@ struct FMaterialCachePackInfo
 
 /** Try to pack all attributes down to a set of runtime layers */
 template<typename A>
-void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attributes, const FMaterialCachePackInfo& Info, TArray<FMaterialCacheLayer, A>& Out)
+void PackMaterialCacheAttributeLayers(TArray<FMaterialCacheAttributeDecl>& Attributes, const FMaterialCachePackInfo& Info, TArray<FMaterialCacheLayer, A>& Out)
 {
+	ResolveMaterialCacheAttributeNames(Attributes);
+
 	/** First, try to find the set of identities that we can optimally represent */
+	TArray<FMaterialCacheAttributeDecl> Consumed;
 
 	if (MaterialCacheDebugUseIdentities)
 	{
 		// BaseColor.xyz Roughness.w (-YCoCg)
-		if (!Info.bEnableBaseColorHQ && MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::BaseColor, EMaterialCacheAttribute::Roughness })))
+		if (!Info.bEnableBaseColorHQ && MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::BaseColor, EMaterialCacheAttribute::Roughness }), Consumed))
 		{
 			FMaterialCacheLayer Layer;
 			Layer.Identity = EMaterialCacheAttributeIdentity::BaseColorRoughness;
-			Layer.Attributes = { EMaterialCacheAttribute::BaseColor, EMaterialCacheAttribute::Roughness };
+			Layer.Attributes = Consumed;
 			Layer.RenderFormat = PF_R8G8B8A8;
 			Layer.StorageFormat = PF_DXT5;
 			Layer.ComponentCount = 4;
@@ -381,12 +520,12 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 			Out.Add(Layer);
 		}
 
-		// Normal.xy Specular.z Opacity.w
-		if (!Info.bEnableNormalHQ && MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Normal, EMaterialCacheAttribute::Specular, EMaterialCacheAttribute::Opacity })))
+		// Normal.xy Specular.z Opacity.w, tangent space only as world space needs three components
+		if (!Info.bEnableNormalHQ && !Info.bWorldSpaceNormals && MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Normal, EMaterialCacheAttribute::Specular, EMaterialCacheAttribute::Opacity }), Consumed))
 		{
 			FMaterialCacheLayer Layer;
 			Layer.Identity = EMaterialCacheAttributeIdentity::NormalSpecularOpacity;
-			Layer.Attributes = { EMaterialCacheAttribute::Normal, EMaterialCacheAttribute::Specular, EMaterialCacheAttribute::Opacity };
+			Layer.Attributes = Consumed;
 			Layer.RenderFormat = PF_A2B10G10R10;
 			Layer.StorageFormat = PF_DXT5;
 			Layer.ComponentCount = 4;
@@ -395,11 +534,11 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 		}
 
 		// Specular.x Roughness.y Metallic.z Opacity.w
-		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Specular, EMaterialCacheAttribute::Roughness, EMaterialCacheAttribute::Metallic, EMaterialCacheAttribute::Opacity })))
+		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Specular, EMaterialCacheAttribute::Roughness, EMaterialCacheAttribute::Metallic, EMaterialCacheAttribute::Opacity }), Consumed))
 		{
 			FMaterialCacheLayer Layer;
 			Layer.Identity = EMaterialCacheAttributeIdentity::SpecularRoughnessMetallicOpacity;
-			Layer.Attributes = { EMaterialCacheAttribute::Specular, EMaterialCacheAttribute::Roughness, EMaterialCacheAttribute::Metallic, EMaterialCacheAttribute::Opacity };
+			Layer.Attributes = Consumed;
 			Layer.RenderFormat = PF_A2B10G10R10;
 			Layer.StorageFormat = PF_DXT5;
 			Layer.ComponentCount = 4;
@@ -407,11 +546,11 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 		}
 
 		// Metallic.x WorldPosition.yzw
-		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Metallic, EMaterialCacheAttribute::WorldPosition })))
+		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Metallic, EMaterialCacheAttribute::WorldPosition }), Consumed))
 		{
 			FMaterialCacheLayer Layer;
 			Layer.Identity = EMaterialCacheAttributeIdentity::MetallicWorldPositionOffset;
-			Layer.Attributes = { EMaterialCacheAttribute::Metallic, EMaterialCacheAttribute::WorldPosition };
+			Layer.Attributes = Consumed;
 			Layer.RenderFormat = PF_R8G8B8A8;
 			Layer.StorageFormat = PF_DXT5;
 			Layer.ComponentCount = 4;
@@ -419,11 +558,11 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 		}
 
 		// Roughness.x Metallic.y
-		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Roughness, EMaterialCacheAttribute::Metallic })))
+		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Roughness, EMaterialCacheAttribute::Metallic }), Consumed))
 		{
 			FMaterialCacheLayer Layer;
 			Layer.Identity = EMaterialCacheAttributeIdentity::RoughnessMetallic;
-			Layer.Attributes = { EMaterialCacheAttribute::Roughness, EMaterialCacheAttribute::Metallic };
+			Layer.Attributes = Consumed;
 			Layer.RenderFormat = PF_R8G8;
 			Layer.StorageFormat = PF_BC7;
 			Layer.ComponentCount = 2;
@@ -431,11 +570,11 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 		}
 
 		// Displacement.x
-		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Displacement })))
+		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Displacement }), Consumed))
 		{
 			FMaterialCacheLayer Layer;
 			Layer.Identity = EMaterialCacheAttributeIdentity::Displacement;
-			Layer.Attributes = { EMaterialCacheAttribute::Displacement };
+			Layer.Attributes = Consumed;
 			Layer.RenderFormat  = PF_G16;
 			Layer.StorageFormat = PF_BC4;
 			Layer.ComponentCount = 1;
@@ -449,12 +588,12 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 	// This is temporary of course, we can pack similar attributes down to the same
 	// layer which avoids VT limitations. One problem at a time.
 
-	for (EMaterialCacheAttribute Attribute : Attributes)
+	for (const FMaterialCacheAttributeDecl& Declaration : Attributes)
 	{
 		FMaterialCacheLayer Layer;
-		Layer.Attributes.Add(Attribute);
-		
-		switch (Attribute)
+		Layer.Attributes.Add(Declaration);
+
+		switch (Declaration.Attribute)
 		{
 		case EMaterialCacheAttribute::BaseColor:
 			Layer.RenderFormat  = PF_R8G8B8A8;
@@ -463,9 +602,9 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 			Layer.bIsSRGB       = !Info.bEnableBaseColorHQ;
 			break;
 		case EMaterialCacheAttribute::Normal:
-			// bEnableNormalHQ or just not any matching identity
-			Layer.RenderFormat       = Info.bWorldSpaceNormals ? PF_A2B10G10R10 : PF_R8G8;
-			Layer.StorageFormat      = PF_BC5;
+			// World space holds the two-normal pack, tangent space packs xy
+			Layer.RenderFormat       = Info.bWorldSpaceNormals ? PF_FloatRGBA : PF_R8G8;
+			Layer.StorageFormat      = Info.bWorldSpaceNormals ? PF_BC7 : PF_BC5;
 			Layer.bWorldSpaceNormals = Info.bWorldSpaceNormals;
 			break;
 		case EMaterialCacheAttribute::Roughness:
@@ -483,6 +622,10 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 			Layer.RenderFormat  = PF_R16F;
 			Layer.StorageFormat = PF_R16F;
 			break;
+		case EMaterialCacheAttribute::SurfaceDistance:
+			Layer.RenderFormat  = PF_G16;
+			Layer.StorageFormat = PF_G16;
+			break;
 		case EMaterialCacheAttribute::Mask:
 			Layer.RenderFormat  = PF_R8;
 			Layer.StorageFormat = PF_DXT1;
@@ -497,10 +640,10 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 			break;
 		}
 
-		Layer.ComponentCount = GetMaterialCacheAttributeComponentCount(Attribute, true);
+		Layer.ComponentCount = GetMaterialCacheLayerAttributeComponentCount(Layer, 0, true);
 		Out.Add(Layer);
-	}	
-		
+	}
+
 	if (!Info.bEnableCompression)
 	{
 		for (FMaterialCacheLayer& Layer : Out)
@@ -513,15 +656,15 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 }
 
 template<typename A>
-void PackMaterialCacheAttributeLayers(const TArrayView<EMaterialCacheAttribute>& Attributes, const FMaterialCachePackInfo& Info, TArray<FMaterialCacheLayer, A>& Out)
+void PackMaterialCacheAttributeLayers(const TConstArrayView<FMaterialCacheAttributeDecl>& Attributes, const FMaterialCachePackInfo& Info, TArray<FMaterialCacheLayer, A>& Out)
 {
-	TArray<EMaterialCacheAttribute> AttributesCopy(Attributes);
+	TArray<FMaterialCacheAttributeDecl> AttributesCopy(Attributes);
 	PackMaterialCacheAttributeLayers(AttributesCopy, Info, Out);
 }
 
 template<typename A>
-void PackMaterialCacheAttributeLayers(const TArrayView<EMaterialCacheAttribute>& Attributes, TArray<FMaterialCacheLayer, A>& Out)
+void PackMaterialCacheAttributeLayers(const TConstArrayView<FMaterialCacheAttributeDecl>& Attributes, TArray<FMaterialCacheLayer, A>& Out)
 {
-	TArray<EMaterialCacheAttribute> AttributesCopy(Attributes);
+	TArray<FMaterialCacheAttributeDecl> AttributesCopy(Attributes);
 	PackMaterialCacheAttributeLayers(AttributesCopy, FMaterialCachePackInfo {}, Out);
 }

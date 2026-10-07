@@ -63,7 +63,7 @@ FMaterialCacheABufferTag ShadeAttributes(in FMaterialCacheBinData BinData, uint2
 	FPixelMaterialInputs PixelMaterialInputs;
 	CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, true, TranslatedWorldPosition, TranslatedWorldPosition);
 
-	FMaterialCacheABufferTag ABuffer = GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
+	FMaterialCacheABufferTag ABuffer = GetMaterialABuffer(MaterialParameters, PixelMaterialInputs, (float3)0);
 	return ABuffer;
 }
 

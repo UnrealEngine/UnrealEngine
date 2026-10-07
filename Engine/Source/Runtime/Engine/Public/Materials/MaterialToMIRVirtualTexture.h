@@ -91,7 +91,8 @@ ENGINE_API int32 GetTextureReferenceIndex(const MIR::FModule& Module, const MIR:
 enum class EMaterialCacheAttributeDecode : uint8
 {
 	None,
-	OctahedralNormal,
+	WorldSpaceNormal,
+	WorldSpaceGeometricNormal,
 	TangentSpaceNormal,
 	BaseColorYCoCg,
 };
@@ -104,8 +105,15 @@ struct FMaterialCacheAttributeDecode
 	EMaterialCacheAttributeDecode Op = EMaterialCacheAttributeDecode::None;
 };
 
+ENGINE_API MIR::FType GetMaterialCacheFieldType();
+
+ENGINE_API bool IsMaterialCacheFieldType(MIR::FType Type);
+
 // Registers a MaterialCache tag layout and returns its stack index.
 ENGINE_API int32 RegisterMaterialCacheTagStack(MIR::FEmitter& Em, const FMaterialCacheTagLayout& Layout);
+
+/** Registers a MaterialCache field parameter and returns its field stack index */
+ENGINE_API int32 RegisterMaterialCacheFieldStack(MIR::FEmitter& Em, FName ParameterName);
 
 // Returns the ABuffer user type associated with a MaterialCache stack.
 ENGINE_API MIR::FType GetMaterialCacheABufferType(MIR::FEmitter& Em, int32 StackIndex);
@@ -113,11 +121,11 @@ ENGINE_API MIR::FType GetMaterialCacheABufferType(MIR::FEmitter& Em, int32 Stack
 // Emits one virtual texture layer from a MaterialCache stack.
 [[nodiscard]] ENGINE_API MIR::FValueRef EmitMaterialCacheTexture(MIR::FEmitter& Em, int32 StackIndex, int32 LayerIndex);
 
-// Binds a MaterialCache texture source to a primitive identifier.
-[[nodiscard]] ENGINE_API MIR::FValueRef EmitMaterialCacheBinding(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef PrimitiveId);
+/** Binds a MaterialCache texture source to a tag descriptor offset, null for the shaded primitive's own */
+[[nodiscard]] ENGINE_API MIR::FValueRef EmitMaterialCacheBinding(MIR::FEmitter& Em, MIR::FValueRef Texture, MIR::FValueRef TagOffset);
 
-// Returns the layer and decode operation for a cached material attribute.
-ENGINE_API FMaterialCacheAttributeDecode GetMaterialCacheAttributeDecode(const FMaterialCacheTagLayout& Layout, EMaterialCacheAttribute Attribute);
+/** Returns the layer and decode operation for the attribute at PackedAttributeIndex */
+ENGINE_API FMaterialCacheAttributeDecode GetMaterialCacheAttributeDecode(const FMaterialCacheTagLayout& Layout, int32 PackedAttributeIndex);
 
 // Keeps writer errors live even when no MaterialCache output could be emitted.
 [[nodiscard]] ENGINE_API MIR::FValueRef RetainMaterialCacheError(MIR::FEmitter& Em, MIR::FValueRef Value);

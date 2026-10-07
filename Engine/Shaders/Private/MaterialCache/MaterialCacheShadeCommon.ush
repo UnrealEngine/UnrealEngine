@@ -15,7 +15,7 @@
 // Current tag in use
 typedef TAG_NAME(FMaterialCacheABuffer_) FMaterialCacheABufferTag;
 
-FMaterialCacheABufferTag GetMaterialABuffer(in FMaterialPixelParameters MaterialParameters, in FPixelMaterialInputs PixelMaterialInputs)
+FMaterialCacheABufferTag GetMaterialABuffer(in FMaterialPixelParameters MaterialParameters, in FPixelMaterialInputs PixelMaterialInputs, float3 FacetNormal)
 {
 	// Handle opacity
 #if MATERIALBLENDING_ANY_TRANSLUCENT
@@ -37,13 +37,18 @@ FMaterialCacheABufferTag GetMaterialABuffer(in FMaterialPixelParameters Material
 
 #if NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
 	#if USE_ANALYTIC_DERIVATIVES
-		return TAG_NAME_ANALYTIC(GetMaterialCache)(MaterialParameters);
+		FMaterialCacheABufferTag ABuffer = TAG_NAME_ANALYTIC(GetMaterialCache)(MaterialParameters);
 	#else // USE_ANALYTIC_DERIVATIVES
-		return TAG_NAME(GetMaterialCache)(MaterialParameters);
+		FMaterialCacheABufferTag ABuffer = TAG_NAME(GetMaterialCache)(MaterialParameters);
 	#endif // USE_ANALYTIC_DERIVATIVES
 #else // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-	return TAG_NAME(GetABufferFromMaterialInputs_)(PixelMaterialInputs);
+	FMaterialCacheABufferTag ABuffer = TAG_NAME(GetABufferFromMaterialInputs_)(PixelMaterialInputs);
 #endif // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+
+	// Fill in derived attributes
+	TAG_NAME(ResolveMaterialCacheDerivedAttributes_)(ABuffer, MaterialParameters, FacetNormal);
+
+	return ABuffer;
 }
 
 FMaterialCacheABufferTag GetMaterialBottomABuffer(EMaterialCacheFlag Flags, uint3 ABufferPhysicalPosition, uint2 PagePixelPos)

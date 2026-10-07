@@ -1,0 +1,75 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#define MATERIAL_CACHE_WS_NORMAL_LENGTH_MIN_SQ   0.25f
+#define MATERIAL_CACHE_WS_NORMAL_CONE_TAN        1.19175f
+#define MATERIAL_CACHE_WS_NORMAL_CONE_COS        0.64279f
+#define MATERIAL_CACHE_WS_NORMAL_CONE_TAN2       2.38351f
+#define MATERIAL_CACHE_WS_NORMAL_LENGTH_TO_CONE  3.17801f
+#define MATERIAL_CACHE_WS_NORMAL_ALPHA_WEIGHT    0.25f
+#define MATERIAL_CACHE_WS_NORMAL_BASIS_SEAM      0.95f
+#define MATERIAL_CACHE_FACET_USE_CREASE          0
+#define MATERIAL_CACHE_FACET_CREASE_COS_SMOOTH   0.93969f
+#define MATERIAL_CACHE_FACET_CREASE_COS_SHARP    0.76604f
+
+float3 GetMaterialCacheFacetNormal(float3 EdgeA, float3 EdgeB)
+{
+	return normalize(cross(EdgeA, EdgeB));
+}
+
+float3 SelectMaterialCacheGeometricNormal(float3 FacetNormal, float3 VertexNormal)
+{
+#if MATERIAL_CACHE_FACET_USE_CREASE
+	const float3 Vertex = normalize(VertexNormal);
+	const float  Along  = dot(FacetNormal, Vertex);
+	const float3 Facet  = Along < 0.0f ? -FacetNormal : FacetNormal;
+
+	const float Crease = saturate((MATERIAL_CACHE_FACET_CREASE_COS_SMOOTH - abs(Along)) / (MATERIAL_CACHE_FACET_CREASE_COS_SMOOTH - MATERIAL_CACHE_FACET_CREASE_COS_SHARP));
+	return normalize(lerp(Vertex, Facet, Crease));
+#else // MATERIAL_CACHE_FACET_USE_CREASE
+	return VertexNormal;
+#endif // MATERIAL_CACHE_FACET_USE_CREASE
+}
+
+void GetMaterialCacheWSNormalBasis(float3 N, out float3 T, out float3 B)
+{
+	const float Sign = N.z + MATERIAL_CACHE_WS_NORMAL_BASIS_SEAM >= 0.0f ? 1.0f : -1.0f;
+	const float A    = -1.0f / (Sign + N.z);
+	const float C    = N.x * N.y * A;
+	T = float3(1.0f + Sign * N.x * N.x * A, Sign * C, -Sign * N.x);
+	B = float3(C, Sign + N.y * N.y * A, -N.y);
+}
+
+float4 PackMaterialCacheWSNormals(float3 Geometric, float3 Shading)
+{
+	float3 T, B;
+	GetMaterialCacheWSNormalBasis(Geometric, T, B);
+
+	const float  Along  = max(dot(Shading, Geometric), MATERIAL_CACHE_WS_NORMAL_CONE_COS);
+	float2       Delta  = float2(dot(Shading, T), dot(Shading, B)) / Along;
+	const float  Radius = length(Delta);
+	Delta *= min(1.0f, MATERIAL_CACHE_WS_NORMAL_CONE_TAN / max(Radius, 1e-6f));
+	const float2 Unit = Delta / MATERIAL_CACHE_WS_NORMAL_CONE_TAN2 + 0.5f;
+
+	const float Length = sqrt(lerp(MATERIAL_CACHE_WS_NORMAL_LENGTH_MIN_SQ, 1.0f, Unit.y));
+	return float4(Geometric * Length * 0.5f + 0.5f, Unit.x);
+}
+
+float3 UnpackMaterialCacheWSGeometricNormal(float4 Packed)
+{
+	return normalize(Packed.xyz * 2.0f - 1.0f);
+}
+
+float3 UnpackMaterialCacheWSShadingNormal(float4 Packed)
+{
+	const float3 Scaled   = Packed.xyz * 2.0f - 1.0f;
+	const float  LengthSq = dot(Scaled, Scaled);
+	const float3 N        = Scaled * rsqrt(LengthSq);
+
+	float3 T, B;
+	GetMaterialCacheWSNormalBasis(N, T, B);
+
+	const float U = Packed.w * MATERIAL_CACHE_WS_NORMAL_CONE_TAN2 - MATERIAL_CACHE_WS_NORMAL_CONE_TAN;
+	const float V = (LengthSq - MATERIAL_CACHE_WS_NORMAL_LENGTH_MIN_SQ) * MATERIAL_CACHE_WS_NORMAL_LENGTH_TO_CONE - MATERIAL_CACHE_WS_NORMAL_CONE_TAN;
+	return N + U * T + V * B;
+}

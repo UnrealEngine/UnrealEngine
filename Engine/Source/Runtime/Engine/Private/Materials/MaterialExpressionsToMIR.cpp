@@ -120,6 +120,7 @@
 #include "Materials/MaterialExpressionMapARPassthroughCameraUV.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
+#include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionMaterialProxyReplace.h"
 #include "Materials/MaterialExpressionMax.h"
@@ -282,6 +283,7 @@
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MIRToHLSLTranslator.h"
+#include "MaterialCacheDefinitions.h"
 #include "Misc/MemStackUtility.h"
 #include "RenderUtils.h"
 #include "Shader/Preshader2.h"
@@ -3831,11 +3833,319 @@ static MIR::FSwizzleMask MakeMaterialCacheSwizzleMask(const int32 Offset, const 
 	return Mask;
 }
 
+static void CheckMaterialCacheFieldStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+{
+	Context.CheckStage(Stage, MIR::EStageMask::PixelAndCompute, TEXT("Material cache field sampling"));
+}
+
+static void PrintMaterialCacheFieldPosition(MIR::FExternPrinterHLSL& Printer, int32 ArgIndex)
+{
+	const MIR::FValue* Position = Printer.Arg(ArgIndex);
+
+	// MIR world positions are FWSVector3, the field functions take FDFVector3 or float3
+	if (Position->Type.IsDouble())
+	{
+		Printer << TEXTVIEW("WSToDF(") << Position << TEXT(')');
+	}
+	else
+	{
+		Printer << Position;
+	}
+}
+
+struct FMaterialCacheFieldParameterExtern
+{
+	MIR::FExternInfo GetInfo() const
+	{
+		return {
+			.Name  = TEXTVIEW("MaterialCacheFieldParameter"),
+			.Type  = MaterialToMIR::VirtualTexture::GetMaterialCacheFieldType(),
+			.Flags = MIR::EExternFlags::ZeroDifferentials,
+		};
+	}
+
+	void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+	{
+		CheckMaterialCacheFieldStage(Context, Stage);
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+		using namespace MIR::PrintTokens;
+		Printer << TEXTVIEW("UnpackMaterialCacheField") << BeginArgs;
+		for (int32 i = 0; i < MATERIAL_CACHE_FIELD_ENTRY_UINT4S; ++i)
+		{
+			Printer << ListSeparator << GetMaterialUBName(Printer.Stage) << TEXTVIEW(".MaterialCacheFieldUniform[") << (StackIndex * MATERIAL_CACHE_FIELD_ENTRY_UINT4S + i) << TEXT(']');
+		}
+		Printer << EndArgs;
+	}
+
+	void EmitDebugInfo(FString& Out) const
+	{
+		Out.Appendf(TEXT("StackIndex=%d"), StackIndex);
+	}
+
+	/** Field stack index, selects the field's uint4 slots in MaterialCacheFieldUniform */
+	int32 StackIndex;
+};
+
+struct FLoadMaterialCacheFieldExtern
+{
+	MIR::FExternInfo GetInfo() const
+	{
+		return {
+			.Name  = TEXTVIEW("LoadMaterialCacheField"),
+			.Type  = MaterialToMIR::VirtualTexture::GetMaterialCacheFieldType(),
+			.Flags = MIR::EExternFlags::ZeroDifferentials,
+		};
+	}
+
+	void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+	{
+		CheckMaterialCacheFieldStage(Context, Stage);
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+		Printer << TEXTVIEW("LoadMaterialCacheField(");
+		if (Printer.Arguments.Num() > 0)
+		{
+			Printer << Printer.Arg(0);
+		}
+		else
+		{
+			Printer << TEXTVIEW("GetMaterialCacheTagOffset(GetPrimitiveData(Parameters.PrimitiveId))");
+		}
+		Printer << TEXT(')');
+	}
+};
+
+struct FLoadMaterialCacheFieldAtExtern
+{
+	MIR::FExternInfo GetInfo() const
+	{
+		return {
+			.Name  = TEXTVIEW("LoadMaterialCacheFieldAt"),
+			.Type  = MaterialToMIR::VirtualTexture::GetMaterialCacheFieldType(),
+			.Flags = MIR::EExternFlags::ZeroDifferentials,
+		};
+	}
+
+	void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+	{
+		CheckMaterialCacheFieldStage(Context, Stage);
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+		Printer << TEXTVIEW("LoadMaterialCacheFieldAt(");
+		PrintMaterialCacheFieldPosition(Printer, 0);
+		Printer << TEXTVIEW(", GetMaterialCacheTagOffset(GetPrimitiveData(Parameters.PrimitiveId)))");
+	}
+};
+
+struct FMaterialCacheFieldTagOffsetExtern
+{
+	MIR::FExternInfo GetInfo() const
+	{
+		return {
+			.Name  = TEXTVIEW("MaterialCacheFieldTagOffset"),
+			.Type  = MIR::FType::MakeIntScalar(),
+			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+		};
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+		Printer << TEXT('(') << Printer.Arg(0) << TEXTVIEW(").TagOffset");
+	}
+};
+
+struct FMaterialCachePrimitiveTagOffsetExtern
+{
+	MIR::FExternInfo GetInfo() const
+	{
+		return {
+			.Name  = TEXTVIEW("MaterialCachePrimitiveTagOffset"),
+			.Type  = MIR::FType::MakeIntScalar(),
+			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+		};
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+		Printer << TEXTVIEW("GetMaterialCacheTagOffset(GetPrimitiveData(") << Printer.Arg(0) << TEXTVIEW("))");
+	}
+};
+
+struct FSampleMaterialCacheFieldUVExtern
+{
+	MIR::FExternInfo GetInfo() const
+	{
+		return {
+			.Name  = TEXTVIEW("SampleMaterialCacheFieldUV"),
+			.Type  = MIR::FType::MakeFloatVector(2),
+			.Flags = MIR::EExternFlags::NoDifferentials,
+		};
+	}
+
+	void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+	{
+		CheckMaterialCacheFieldStage(Context, Stage);
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+		Printer << (bAnalytic ? TEXTVIEW("SampleMaterialCacheFieldUVWSAnalytic(") : TEXTVIEW("SampleMaterialCacheFieldUVWS(")) << Printer.Arg(0) << TEXTVIEW(", ");
+		PrintMaterialCacheFieldPosition(Printer, 1);
+		Printer << TEXT(')');
+	}
+
+	void EmitDebugInfo(FString& Out) const
+	{
+		Out.Appendf(TEXT("bAnalytic=%d"), bAnalytic ? 1 : 0);
+	}
+
+	/** Analytic rather than trilinear field sample */
+	bool bAnalytic;
+};
+
+struct FDitherMaterialCacheSampleUVExtern
+{
+	MIR::FExternInfo GetInfo() const
+	{
+		return {
+			.Name  = TEXTVIEW("DitherMaterialCacheSampleUV"),
+			.Type  = MIR::FType::MakeFloatVector(2),
+			.Flags = MIR::EExternFlags::NoDifferentials,
+		};
+	}
+
+	void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+	{
+		CheckMaterialCacheFieldStage(Context, Stage);
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+		Printer << TEXTVIEW("DitherMaterialCacheSampleUV(") << Printer.Arg(0) << TEXTVIEW(", Parameters.SvPosition.xy)");
+	}
+};
+
+struct FMaterialCacheSurfaceDistanceExtern
+{
+	MIR::FExternInfo GetInfo() const
+	{
+		return {
+			.Name  = TEXTVIEW("MaterialCacheSurfaceDistance"),
+			.Type  = MIR::FType::MakeFloatScalar(),
+			.Flags = MIR::EExternFlags::NoDifferentials,
+		};
+	}
+
+	void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+	{
+		CheckMaterialCacheFieldStage(Context, Stage);
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+		Printer << TEXTVIEW("GetMaterialCacheSurfaceDistance(") << Printer.Arg(0) << TEXTVIEW(", ");
+		PrintMaterialCacheFieldPosition(Printer, 1);
+		Printer << TEXTVIEW(", ") << Printer.Arg(2) << TEXTVIEW(", ") << Printer.Arg(3) << TEXTVIEW(", ") << Printer.Arg(4) << TEXTVIEW(", ") << Printer.Arg(5) << TEXT(')');
+	}
+};
+
+static FValueRef EmitMaterialCacheFieldPosition(MIR::FEmitter& Em, FValueRef Position)
+{
+	if (!Position)
+	{
+		return MaterialToMIR::EmitWorldPosition(Em, WPT_Default);
+	}
+
+	// Legacy coerces a connected position to float3; only the strict profile keeps LWC
+	const bool bKeepDouble = Position->Type.IsDouble() && !Em.IsCompatibilityProfile();
+	return Em.Cast(Position, MIR::FType::MakeVector(bKeepDouble ? MIR::EScalarKind::Double : MIR::EScalarKind::Float, 3));
+}
+
+static FValueRef EmitMaterialCacheTagOffset(MIR::FEmitter& Em, FValueRef Source, FValueRef Primitive)
+{
+	if (Source && MaterialToMIR::VirtualTexture::IsMaterialCacheFieldType(Source->Type))
+	{
+		return Em.Extern<FMaterialCacheFieldTagOffsetExtern>({}, Source);
+	}
+
+	if (Source)
+	{
+		return Em.CastToInt(Source, 1);
+	}
+
+	if (Primitive)
+	{
+		return Em.Extern<FMaterialCachePrimitiveTagOffsetExtern>({}, Primitive);
+	}
+
+	return {};
+}
+
+static FValueRef EmitMaterialCacheField(MIR::FEmitter& Em, FValueRef Source, FValueRef TagOffset)
+{
+	if (Source && MaterialToMIR::VirtualTexture::IsMaterialCacheFieldType(Source->Type))
+	{
+		return Source;
+	}
+
+	if (TagOffset)
+	{
+		return Em.Extern<FLoadMaterialCacheFieldExtern>({}, TagOffset);
+	}
+
+	return Em.Extern<FLoadMaterialCacheFieldExtern>({});
+}
+
+static FValueRef DecodeMaterialCacheAttribute(MIR::FEmitter& Em, FValueRef Sample, const MaterialToMIR::VirtualTexture::FMaterialCacheAttributeDecode& Decode)
+{
+	switch (Decode.Op)
+	{
+		case MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::BaseColorYCoCg:
+		{
+			return BuildVirtualTextureUnpack(Em, Sample, {}, {}, {}, EVirtualTextureUnpackType::BaseColorYCoCg);
+		}
+		case MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::WorldSpaceNormal:
+		{
+			const FValueRef Packed = Em.Swizzle(Sample, MakeMaterialCacheSwizzleMask(Decode.SwizzleOffset, Decode.StoredComponentCount));
+			return Em.Normalize(Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("UnpackMaterialCacheWSShadingNormal($0)") }, Packed));
+		}
+		case MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::WorldSpaceGeometricNormal:
+		{
+			const FValueRef Packed = Em.Swizzle(Sample, MakeMaterialCacheSwizzleMask(Decode.SwizzleOffset, Decode.StoredComponentCount));
+			return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("UnpackMaterialCacheWSGeometricNormal($0)") }, Packed);
+		}
+		case MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::TangentSpaceNormal:
+		{
+			// Unlike the octahedral case, UnpackMaterialCacheTSNormal applies its own * 2 - 1, so it takes the raw
+			// stored components. Reconstructs Z from the stored XY.
+			const FValueRef Packed = Em.Swizzle(Sample, MakeMaterialCacheSwizzleMask(Decode.SwizzleOffset, Decode.StoredComponentCount));
+			return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("UnpackMaterialCacheTSNormal($0)") }, Packed);
+		}
+		case MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::None:
+		{
+			return Em.Swizzle(Sample, MakeMaterialCacheSwizzleMask(Decode.SwizzleOffset, Decode.StoredComponentCount));
+		}
+		default: UE_MIR_UNREACHABLE();
+	}
+}
+
+void UMaterialExpressionMaterialCacheFieldParameter::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Extern<FMaterialCacheFieldParameterExtern>({ MaterialToMIR::VirtualTexture::RegisterMaterialCacheFieldStack(Em, GetParameterName()) }));
+}
+
 void UMaterialExpressionMaterialCache::Build(MIR::FEmitter& Em)
 {
 	auto RetainWriteError = [this, &Em](FValueRef Value) -> FValueRef
 	{
-		return bIsSample ? Value : MaterialToMIR::VirtualTexture::RetainMaterialCacheError(Em, Value);
+		return IsSample() ? Value : MaterialToMIR::VirtualTexture::RetainMaterialCacheError(Em, Value);
 	};
 
 	// Constructs the opaque per-tag ABuffer from all flat-packed attribute values, in declaration-flattened order.
@@ -3888,43 +4198,190 @@ void UMaterialExpressionMaterialCache::Build(MIR::FEmitter& Em)
 		UE_MIR_CHECK(Em, RetainWriteError(Em.Error(TEXT("Material Cache node is out of date with its Tag asset. Reapply the Tag to rebuild its pins."))));
 	}
 
+	// Both ends reconstruct a surface distance from the cached normal, so the write fails as loudly as the read
+	const FString SurfaceDistanceError = GetMaterialCacheSurfaceDistanceError(TagLayout.Layers);
+	if (!SurfaceDistanceError.IsEmpty())
+	{
+		UE_MIR_CHECK(Em, RetainWriteError(Em.Error(SurfaceDistanceError)));
+	}
+
 	// Register the tag stack up front: both the ABuffer FType spelling (FMaterialCacheABuffer_<N>) and the make/unpack
 	// externs need the stack index while emitting. Idempotent across a tag's write and per-layer sample uniforms.
 	const int32 StackIndex = MaterialToMIR::VirtualTexture::RegisterMaterialCacheTagStack(Em, TagLayout);
 
-	// These inputs are prebuilt. Preserve errors that abort the write; null means use the default.
-	FValueRef PrimitiveValue = Em.TryInput(&Primitive);
-	UE_MIR_CHECK(Em, RetainWriteError(PrimitiveValue));
-
-	if (PrimitiveValue)
+	// The node's pins follow the tag's declaration order, while the generated ABuffer fields and the parameters of
+	// MakeMaterialCacheABuffer_<N> run in packed layer-major order. Flatten the layout once so both paths can resolve a
+	// pin to its packed slot by name, the attribute's identity within a tag: a tag may declare the same type more than
+	// once, and matching on the type alone would point every such pin at the first slot.
+	TArray<FMaterialCacheAttributeDecl, TInlineAllocator<MaxMaterialCacheMakeArgs>> PackedAttributes;
+	for (FMaterialCacheLayer const& Layer : TagLayout.Layers)
 	{
-		PrimitiveValue = Em.CastToInt(PrimitiveValue, 1);
+		PackedAttributes.Append(Layer.Attributes);
 	}
 
-	FValueRef UVValue = Em.TryInput(&UV);
-	UE_MIR_CHECK(Em, RetainWriteError(UVValue));
-
-	if (!UVValue)
+	auto FindPackedIndex = [&PackedAttributes](FName Name)
 	{
-		UVValue = MaterialToMIR::EmitTexCoord(Em, 0);
+		return PackedAttributes.IndexOfByPredicate([Name](const FMaterialCacheAttributeDecl& Declaration)
+		{
+			return Declaration.Name == Name;
+		});
+	};
+
+	// Read the sample-path inputs up front, before the write path records anything into the module sidecar. TryInput can
+	// defer this Build() (leaving the emitter pending, which UE_MIR_CHECK returns on) so the expression is rebuilt once
+	// the input resolves, which means every deferral point must precede the non-idempotent output record below --
+	// otherwise the re-entry would see its own slot already filled and report a spurious duplicate-writer error.
+	// Null means unconnected, which is the legitimate default-substitution case handled after each check. A write
+	// node shows no source pin, so it always reads back its own primitive.
+	const bool bPositionSample = IsSample() && SampleMode == EMaterialCacheSampleMode::Position;
+
+	FValueRef FieldPosition;
+	if (bPositionSample)
+	{
+		const FValueRef PositionValue = Em.TryInput(&Position);
+		UE_MIR_CHECK(Em, PositionValue);
+
+		FieldPosition = EmitMaterialCacheFieldPosition(Em, PositionValue);
+		UE_MIR_CHECK(Em, FieldPosition);
+	}
+
+	// Source of the sampled cache: a field header or tag offset, an explicit primitive, or the shaded primitive's own
+	FValueRef SourceValue;
+	FValueRef PrimitiveValue;
+	if (IsSample())
+	{
+		switch (SampleSource)
+		{
+			case EMaterialCacheSampleSource::Field:
+			{
+				switch (BindMode)
+				{
+					case EMaterialCacheFieldBindMode::Parameter:
+					{
+						SourceValue = Em.TryInput(&Field);
+						UE_MIR_CHECK(Em, SourceValue);
+
+						if (!SourceValue)
+						{
+							UE_MIR_ERROR(Em, TEXT("Sample source is Field, but no field is connected"));
+						}
+
+						if (!MaterialToMIR::VirtualTexture::IsMaterialCacheFieldType(SourceValue->Type) && !SourceValue->Type.IsScalar())
+						{
+							UE_MIR_ERROR(Em, TEXT("Field input must be a Material Cache Field or a tag offset"));
+						}
+						break;
+					}
+					case EMaterialCacheFieldBindMode::Global:
+					{
+						if (!bPositionSample)
+						{
+							UE_MIR_ERROR(Em, TEXT("Bind mode is Global, which resolves a field from a position, but the sample mode is not Position"));
+						}
+
+						SourceValue = Em.Extern<FLoadMaterialCacheFieldAtExtern>({}, FieldPosition);
+						break;
+					}
+					default:
+					{
+						break;
+					}
+				}
+				break;
+			}
+			case EMaterialCacheSampleSource::Primitive:
+			{
+				PrimitiveValue = Em.TryInput(&PrimitiveId);
+				UE_MIR_CHECK(Em, PrimitiveValue);
+
+				if (PrimitiveValue)
+				{
+					PrimitiveValue = Em.CastToInt(PrimitiveValue, 1);
+				}
+				break;
+			}
+			case EMaterialCacheSampleSource::TagOffset:
+			{
+				SourceValue = Em.TryInput(&TagOffset);
+				UE_MIR_CHECK(Em, SourceValue);
+
+				if (!SourceValue)
+				{
+					UE_MIR_ERROR(Em, TEXT("Sample source is Tag Offset, but no offset is connected"));
+				}
+
+				SourceValue = Em.CastToInt(SourceValue, 1);
+				break;
+			}
+			default:
+			{
+				break;
+			}
+		}
+	}
+
+	// Descriptor offset for that source, and the field header itself when sampling by position
+	const FValueRef TagOffsetValue = EmitMaterialCacheTagOffset(Em, SourceValue, PrimitiveValue);
+	UE_MIR_CHECK(Em, TagOffsetValue);
+
+	FValueRef FieldValue;
+	FValueRef UVValue;
+	if (bPositionSample)
+	{
+		FieldValue = EmitMaterialCacheField(Em, SourceValue, TagOffsetValue);
+		UVValue    = Em.Extern<FSampleMaterialCacheFieldUVExtern>({ bAnalyticField }, FieldValue, FieldPosition);
+		UE_MIR_CHECK(Em, FieldValue, UVValue);
+	}
+	else
+	{
+		UVValue = Em.TryInput(&UV);
+		UE_MIR_CHECK(Em, RetainWriteError(UVValue));
+
+		if (!UVValue)
+		{
+			UVValue = MaterialToMIR::EmitTexCoord(Em, 0);
+		}
+	}
+
+	// The mip pins are subject to the same deferral constraint, so they are read here too. A write node has no mip
+	// pins and reads back its own cache at the hardware computed level.
+	const ETextureMipValueMode SampleMipValueMode = IsSample() ? MipValueMode.GetValue() : TMVM_None;
+	FValueRef MipValueRef;
+	FValueRef UVDdx;
+	FValueRef UVDdy;
+
+	switch (SampleMipValueMode)
+	{
+		case TMVM_MipLevel:
+		case TMVM_MipBias:
+		{
+			MipValueRef = Em.InputDefaultInt(&MipValue, ConstMipValue);
+			UE_MIR_CHECK(Em, MipValueRef);
+
+			// Legacy translator coerces the MipValue input to MCT_Float1 so do the same in compatibility profile.
+			MipValueRef = Em.IsCompatibilityProfile() ? Em.CastToScalar(MipValueRef) : Em.CheckIsScalar(MipValueRef);
+			UE_MIR_CHECK(Em, MipValueRef);
+			break;
+		}
+		case TMVM_Derivative:
+		{
+			// Match column count to the UV then demote any LWC to float.
+			UVDdx = Em.CastToFloatKind(Em.Cast(Em.Input(&CoordinatesDX), UVValue->Type));
+			UVDdy = Em.CastToFloatKind(Em.Cast(Em.Input(&CoordinatesDY), UVValue->Type));
+			UE_MIR_CHECK(Em, UVDdx, UVDdy);
+			break;
+		}
+		default:
+		{
+			break;
+		}
 	}
 
 	// Write path: non-sample nodes emit the packed ABuffer as a deferred custom output. Aggregation into the single
 	// "MaterialCache" custom-output group happens during VT finalization so multiple tags share it.
-	if (!bIsSample)
+	if (!IsSample())
 	{
-		// The node's pins follow the tag's declaration order, while the generated MakeMaterialCacheABuffer_<N> declares
-		// its parameters in packed layer-major order. Flatten the layout so each pin can claim its packed slot below.
-		TArray<EMaterialCacheAttribute, TInlineAllocator<MaxMaterialCacheMakeArgs>> PackedKinds;
-		for (FMaterialCacheLayer const& Layer : TagLayout.Layers)
-		{
-			for (const EMaterialCacheAttribute PackedKind : Layer.Attributes)
-			{
-				PackedKinds.Add(PackedKind);
-			}
-		}
-
-		const int32 FlatCount = PackedKinds.Num();
+		const int32 FlatCount = PackedAttributes.Num();
 		if (FlatCount == 0 || FlatCount > (int32)MaxMaterialCacheMakeArgs)
 		{
 			UE_MIR_CHECK(Em, RetainWriteError(Em.Errorf(TEXT("Material cache tag packs %d attributes, which is outside the supported range of 1 to %d."), FlatCount, (int32)MaxMaterialCacheMakeArgs)));
@@ -3937,27 +4394,27 @@ void UMaterialExpressionMaterialCache::Build(MIR::FEmitter& Em)
 		for (int32 i = 0; i < Attributes.Num(); ++i)
 		{
 			FMaterialExpressionMaterialCacheAttribute const& Attribute = Attributes[i];
-			const EMaterialCacheAttribute AttributeKind = TagAttributes[i];
+			const FMaterialCacheAttributeDecl& Declaration = TagAttributes[i];
+			const EMaterialCacheAttribute AttributeKind = Declaration.Attribute;
 
-			// Claim the next unclaimed packed slot of this kind rather than always the first, so a tag that packs the
-			// same attribute more than once maps its pins onto distinct slots instead of overwriting one and leaving a
-			// hole. A hole would collapse the make-ABuffer extern to an invalid value and drop the write silently.
-			int32 PackedIndex = INDEX_NONE;
-			for (int32 Slot = 0; Slot < FlatCount; ++Slot)
-			{
-				if (PackedKinds[Slot] == AttributeKind && !Args[Slot])
-				{
-					PackedIndex = Slot;
-					break;
-				}
-			}
-
+			// Names are unique within a tag, so each pin lands on a slot of its own and a tag that packs the same type
+			// more than once cannot overwrite one slot and leave a hole. A hole would collapse the make-ABuffer extern
+			// to an invalid value and drop the write silently.
+			const int32 PackedIndex = FindPackedIndex(Declaration.Name);
 			if (PackedIndex == INDEX_NONE)
 			{
-				UE_MIR_CHECK(Em, RetainWriteError(Em.Errorf(TEXT("Material cache attribute '%s' has no unclaimed slot in the tag layout."), *GetMaterialCacheAttributeDecoration(AttributeKind))));
+				UE_MIR_CHECK(Em, RetainWriteError(Em.Errorf(TEXT("Material cache attribute '%s' has no slot in the tag layout."), *GetMaterialCacheAttributeDisplayName(Declaration))));
 			}
 
 			const int32 NumComponents = GetMaterialCacheAttributeComponentCount(AttributeKind, /* bIsStore */ false);
+
+			// The cache render derives it from the sample, see ResolveMaterialCacheDerivedAttributes. The pin is hidden, so
+			// the slot is only filled to keep the make extern whole.
+			if (IsMaterialCacheAttributeDerived(AttributeKind))
+			{
+				Args[PackedIndex] = Em.ConstantFloat(0.f);
+				continue;
+			}
 
 			FValueRef Value = Em.TryInput(&Attribute.Input);
 			UE_MIR_CHECK(Em, RetainWriteError(Value));
@@ -3996,7 +4453,7 @@ void UMaterialExpressionMaterialCache::Build(MIR::FEmitter& Em)
 		{
 			if (!Args[Slot])
 			{
-				UE_MIR_CHECK(Em, RetainWriteError(Em.Errorf(TEXT("Material cache tag layout slot %d ('%s') has no matching pin on this node."), Slot, *GetMaterialCacheAttributeDecoration(PackedKinds[Slot]))));
+				UE_MIR_CHECK(Em, RetainWriteError(Em.Errorf(TEXT("Material cache tag layout slot %d ('%s') has no matching pin on this node."), Slot, *GetMaterialCacheAttributeDisplayName(PackedAttributes[Slot]))));
 			}
 		}
 
@@ -4019,66 +4476,103 @@ void UMaterialExpressionMaterialCache::Build(MIR::FEmitter& Em)
 	// along with their virtual texture samples (a deliberate improvement over legacy, which always samples every layer).
 	// This runs for both sample and write nodes so a write node's outputs can also be read. Note: MIR builds every custom
 	// output as a root, so an unconnected sample node registers one benign extra tag stack (MIR exposes no Build-time
-	// output-connectivity query to skip it, unlike legacy's GetTopCustomOutput no-op). PrimitiveValue and UVValue were
-	// resolved above, before the write path's sidecar side effect.
+	// output-connectivity query to skip it, unlike legacy's GetTopCustomOutput no-op). The source, UV and mip values
+	// were resolved above, before the write path's sidecar side effect.
 	MIR::FTextureSampleAttributes SampleAttributes;
 	SampleAttributes.SamplerType = SAMPLERTYPE_LinearColor;
 
 	// One virtual texture sample per layer, all sharing the tag's descriptor binding.
+	TArray<FValueRef> LayerBindings;
 	TArray<FValueRef> LayerSamples;
+	LayerBindings.Reserve(TagLayout.Layers.Num());
 	LayerSamples.Reserve(TagLayout.Layers.Num());
 	for (int32 Layer = 0; Layer < TagLayout.Layers.Num(); ++Layer)
 	{
 		FValueRef Uniform = MaterialToMIR::VirtualTexture::EmitMaterialCacheTexture(Em, StackIndex, Layer);
-		FValueRef Binding = MaterialToMIR::VirtualTexture::EmitMaterialCacheBinding(Em, Uniform, PrimitiveValue);
-		LayerSamples.Add(MaterialToMIR::VirtualTexture::EmitTextureSample(Em, Binding, UVValue, false, SampleAttributes));
+		FValueRef Binding = MaterialToMIR::VirtualTexture::EmitMaterialCacheBinding(Em, Uniform, TagOffsetValue);
+		LayerBindings.Add(Binding);
+
+		FValueRef LayerSample;
+		switch (SampleMipValueMode)
+		{
+			case TMVM_MipBias:
+			{
+				LayerSample = MaterialToMIR::VirtualTexture::EmitTextureSampleBias(Em, Binding, UVValue, MipValueRef, /* bAutomaticViewMipBias */ false, SampleAttributes);
+				break;
+			}
+			case TMVM_MipLevel:
+			{
+				LayerSample = MaterialToMIR::VirtualTexture::EmitTextureSampleLevel(Em, Binding, UVValue, MipValueRef, /* bAutomaticViewMipBias */ false, SampleAttributes);
+				break;
+			}
+			case TMVM_Derivative:
+			{
+				LayerSample = MaterialToMIR::VirtualTexture::EmitTextureSampleGrad(Em, Binding, UVValue, UVDdx, UVDdy, /* bAutomaticViewMipBias */ false, SampleAttributes);
+				break;
+			}
+			default:
+			{
+				LayerSample = MaterialToMIR::VirtualTexture::EmitTextureSample(Em, Binding, UVValue, /* bAutomaticViewMipBias */ false, SampleAttributes);
+				break;
+			}
+		}
+
+		LayerSamples.Add(LayerSample);
 	}
 
 	for (int32 i = 0; i < Attributes.Num(); ++i)
 	{
-		const EMaterialCacheAttribute AttributeKind = TagAttributes[i];
+		const FMaterialCacheAttributeDecl& Declaration = TagAttributes[i];
 
-		const MaterialToMIR::VirtualTexture::FMaterialCacheAttributeDecode Decode =
-			MaterialToMIR::VirtualTexture::GetMaterialCacheAttributeDecode(TagLayout, AttributeKind);
+		const MaterialToMIR::VirtualTexture::FMaterialCacheAttributeDecode Decode = MaterialToMIR::VirtualTexture::GetMaterialCacheAttributeDecode(TagLayout, FindPackedIndex(Declaration.Name));
 		if (!LayerSamples.IsValidIndex(Decode.LayerIndex))
 		{
-			UE_MIR_ERROR(Em, TEXT("Material cache attribute '%s' is not part of the tag layout."), *GetMaterialCacheAttributeDecoration(AttributeKind));
+			UE_MIR_ERROR(Em, TEXT("Material cache attribute '%s' is not part of the tag layout."), *GetMaterialCacheAttributeDisplayName(Declaration));
 		}
 
-		FValueRef Sample = LayerSamples[Decode.LayerIndex];
-
-		FValueRef Value;
-		switch (Decode.Op)
+		// Reconstructed from the stored plane, not read; only the pin's users see the error
+		if (Declaration.Attribute == EMaterialCacheAttribute::SurfaceDistance)
 		{
-			case MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::BaseColorYCoCg:
+			if (!bPositionSample)
 			{
-				Value = BuildVirtualTextureUnpack(Em, Sample, {}, {}, {}, EVirtualTextureUnpackType::BaseColorYCoCg);
-				break;
+				Em.Output(i, Em.AnalysisError(MIR::FType::MakeFloatScalar(), TEXTVIEW("Surface Distance is measured from the sampled position, so it is only valid when the sample mode is Position")));
+				continue;
 			}
-			case MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::OctahedralNormal:
+
+			MaterialToMIR::VirtualTexture::FMaterialCacheAttributeDecode NormalDecode = MaterialToMIR::VirtualTexture::GetMaterialCacheAttributeDecode(TagLayout, FindMaterialCacheLayersPackedAttribute(TagLayout.Layers, EMaterialCacheAttribute::Normal));
+			if (!LayerBindings.IsValidIndex(NormalDecode.LayerIndex))
 			{
-				const FValueRef Packed = Em.Swizzle(Sample, MakeMaterialCacheSwizzleMask(Decode.SwizzleOffset, Decode.StoredComponentCount));
-				const FValueRef Unbiased = Em.Subtract(Em.Multiply(Packed, Em.ConstantFloat(2.f)), Em.ConstantFloat(1.f));
-				Value = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("OctahedronToUnitVector($0)") }, Unbiased);
-				break;
+				UE_MIR_ERROR(Em, TEXT("Surface Distance reconstructs a plane from the cached normal, so the tag must also declare a Normal attribute."));
 			}
-			case MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::TangentSpaceNormal:
+
+			if (NormalDecode.Op == MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::WorldSpaceNormal)
 			{
-				// Unlike the octahedral case, UnpackMaterialCacheTSNormal applies its own * 2 - 1, so it takes the raw
-				// stored components. Reconstructs Z from the stored XY.
-				const FValueRef Packed = Em.Swizzle(Sample, MakeMaterialCacheSwizzleMask(Decode.SwizzleOffset, Decode.StoredComponentCount));
-				Value = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("UnpackMaterialCacheTSNormal($0)") }, Packed);
-				break;
+				NormalDecode.Op = MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::WorldSpaceGeometricNormal;
 			}
-			case MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::None:
-			{
-				Value = Em.Swizzle(Sample, MakeMaterialCacheSwizzleMask(Decode.SwizzleOffset, Decode.StoredComponentCount));
-				break;
-			}
-			default: UE_MIR_UNREACHABLE();
+
+			// Dithered mip-0 normal and plane, point sampled so both come from the texel the plane was derived on
+			MIR::FTextureSampleAttributes PointAttributes = SampleAttributes;
+			PointAttributes.bPointSample = true;
+
+			const FValueRef UVDithered = Em.Extern<FDitherMaterialCacheSampleUVExtern>({}, UVValue);
+			const FValueRef Normal = DecodeMaterialCacheAttribute(Em, MaterialToMIR::VirtualTexture::EmitTextureSampleLevel(Em, LayerBindings[NormalDecode.LayerIndex], UVDithered, Em.ConstantFloat(0.f), /* bAutomaticViewMipBias */ false, PointAttributes), NormalDecode);
+
+			const FValueRef Plane  = DecodeMaterialCacheAttribute(Em, MaterialToMIR::VirtualTexture::EmitTextureSampleLevel(Em, LayerBindings[Decode.LayerIndex], UVDithered, Em.ConstantFloat(0.f), /* bAutomaticViewMipBias */ false, PointAttributes), Decode);
+
+			Em.Output(i, Em.Extern<FMaterialCacheSurfaceDistanceExtern>({}, FieldValue, FieldPosition, UVValue, Normal, Plane, Em.ConstantFloat(SurfaceDistanceFallback)));
+			continue;
 		}
 
-		Em.Output(i, Value);
+		Em.Output(i, DecodeMaterialCacheAttribute(Em, LayerSamples[Decode.LayerIndex], Decode));
+	}
+
+	// Geometric normal pin, the plane axis packed next to a world space normal
+	if (HasGeometricNormalOutput())
+	{
+		MaterialToMIR::VirtualTexture::FMaterialCacheAttributeDecode GeometricDecode = MaterialToMIR::VirtualTexture::GetMaterialCacheAttributeDecode(TagLayout, FindMaterialCacheLayersPackedAttribute(TagLayout.Layers, EMaterialCacheAttribute::Normal));
+		GeometricDecode.Op = MaterialToMIR::VirtualTexture::EMaterialCacheAttributeDecode::WorldSpaceGeometricNormal;
+
+		Em.Output(Attributes.Num(), DecodeMaterialCacheAttribute(Em, LayerSamples[GeometricDecode.LayerIndex], GeometricDecode));
 	}
 }
 

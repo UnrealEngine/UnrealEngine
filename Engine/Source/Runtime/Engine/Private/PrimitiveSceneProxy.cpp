@@ -362,6 +362,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bAffectIndirectLightingWhileHidden(InProxyDesc.bAffectDynamicIndirectLighting && InProxyDesc.bAffectIndirectLightingWhileHidden)
 ,   bAffectDistanceFieldLighting(InProxyDesc.bAffectDistanceFieldLighting)
 ,   bSupportsMaterialCache(false)
+,   bAutoBindsMaterialCacheField(false)
 ,	bCastStaticShadow(InProxyDesc.CastShadow && InProxyDesc.bCastStaticShadow)
 ,	ShadowCacheInvalidationBehavior(InProxyDesc.ShadowCacheInvalidationBehavior)
 ,	bCastVolumetricTranslucentShadow(InProxyDesc.bCastDynamicShadow && InProxyDesc.CastShadow && InProxyDesc.bCastVolumetricTranslucentShadow)

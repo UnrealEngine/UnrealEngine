@@ -1,0 +1,103 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ShaderPrint.ush"
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+
+#define LABEL_CHARS  30u
+#define COLUMN_CHARS 12u
+
+StructuredBuffer<uint> Counters;
+
+uint Levels;
+uint CellCount;
+uint HostCellCount;
+uint PlacementCount;
+uint InstanceCount;
+uint CandidateCount;
+uint WalkCapacity;
+uint NodeCapacity;
+uint ContestCapacity;
+uint BrickCapacity;
+
+void PrintColumn(inout FShaderPrintContext Ctx, float StartX, uint Column, uint Value, FFontColor Color)
+{
+	Ctx.Pos.x = StartX + Ctx.Config.FontSpacing.x * (LABEL_CHARS + COLUMN_CHARS * Column);
+	Print(Ctx, Value, Color);
+}
+
+void PrintValue(inout FShaderPrintContext Ctx, FShaderPrintText Label, uint Value)
+{
+	const float StartX = Ctx.Pos.x;
+	Print(Ctx, Label, FontSilver);
+	PrintColumn(Ctx, StartX, 0u, Value, FontWhite);
+	Newline(Ctx);
+}
+
+void PrintDemand(inout FShaderPrintContext Ctx, FShaderPrintText Label, uint Wanted, uint Capacity)
+{
+	const float StartX = Ctx.Pos.x;
+	Print(Ctx, Label, FontSilver);
+	FFontColor WantedColor = FontWhite;
+	if (Wanted > Capacity)
+	{
+		WantedColor = FontRed;
+	}
+
+	PrintColumn(Ctx, StartX, 0u, Wanted, WantedColor);
+	PrintColumn(Ctx, StartX, 1u, Capacity, FontGrey);
+	Newline(Ctx);
+}
+
+[numthreads(1, 1, 1)]
+void PrintStatsCS()
+{
+	FShaderPrintContext Ctx = InitShaderPrintContext(true, float2(0.02f, 0.08f));
+	const float StartX = Ctx.Pos.x;
+
+	Print(Ctx, TEXT("MaterialCache GlobalGrid build"), FontYellow);
+	Newline(Ctx);
+
+	PrintValue(Ctx, TEXT("instances"),            InstanceCount);
+	PrintValue(Ctx, TEXT("distinct placements"),  PlacementCount);
+	PrintValue(Ctx, TEXT("cells reached"),        CellCount + HostCellCount);
+	PrintValue(Ctx, TEXT("cells host collapsed"), HostCellCount);
+	PrintValue(Ctx, TEXT("cells built"),          CellCount);
+	PrintValue(Ctx, TEXT("cells written"),        Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_COVERED]);
+	PrintValue(Ctx, TEXT("cell candidates"),      CandidateCount);
+	Newline(Ctx);
+
+	Print(Ctx, TEXT("nodes per depth"), FontYellow);
+	for (uint D = 0u; D < Levels; D++)
+	{
+		Ctx.Pos.x = StartX + Ctx.Config.FontSpacing.x * (LABEL_CHARS + COLUMN_CHARS * D);
+		Print(Ctx, TEXT("depth "), FontYellow);
+		Print(Ctx, D, FontYellow);
+	}
+	Newline(Ctx);
+
+	{
+		const float RowX = Ctx.Pos.x;
+		Print(Ctx, TEXT("nodes"), FontSilver);
+		for (uint D = 0u; D < Levels; D++)
+		{
+			PrintColumn(Ctx, RowX, D, Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_DEPTH_FIRST + D], FontWhite);
+		}
+		Newline(Ctx);
+	}
+	Newline(Ctx);
+
+	Print(Ctx, TEXT("demand"), FontYellow);
+	Ctx.Pos.x = StartX + Ctx.Config.FontSpacing.x * LABEL_CHARS;
+	Print(Ctx, TEXT("wanted"), FontYellow);
+	Ctx.Pos.x = StartX + Ctx.Config.FontSpacing.x * (LABEL_CHARS + COLUMN_CHARS);
+	Print(Ctx, TEXT("capacity"), FontYellow);
+	Newline(Ctx);
+
+	PrintDemand(Ctx, TEXT("walk list, records"),          Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_WALK], WalkCapacity);
+	PrintDemand(Ctx, TEXT("nodes, pool tail"),            Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_NODES], NodeCapacity);
+	PrintDemand(Ctx, TEXT("contests, pool tail"),         Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_CONTESTS], ContestCapacity);
+	PrintDemand(Ctx, TEXT("brick leaves, pool tail"),     Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_BRICKS], BrickCapacity);
+
+	AddTextBackground(Ctx, float4(0.0f, 0.0f, 0.0f, 0.85f));
+}

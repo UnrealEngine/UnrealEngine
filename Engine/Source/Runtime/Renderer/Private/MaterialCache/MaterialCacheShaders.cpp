@@ -17,6 +17,7 @@ IMPLEMENT_MATERIAL_SHADER_TYPE(, FMaterialCacheShadeCS,       TEXT("/Engine/Priv
 
 IMPLEMENT_GLOBAL_SHADER(FMaterialCacheABufferFillBorderHardwarePagesCS, "/Engine/Private/MaterialCache/MaterialCacheABufferBorderFillHardwarePages.usf", "BorderFillHardwarePagesMain", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FMaterialCacheABufferWritePagesCS, "/Engine/Private/MaterialCache/MaterialCacheABufferPages.usf", "WritePagesMain", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FMaterialCacheDeriveSurfaceDistanceCS, "/Engine/Private/MaterialCache/MaterialCacheDeriveSurfaceDistance.usf", "Main", SF_Compute);
 
 template<bool bSupportsViewportFromVS>
 bool FMaterialCacheUnwrapVS<bSupportsViewportFromVS>::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
@@ -32,6 +33,7 @@ void FMaterialCacheUnwrapVS<bSupportsViewportFromVS>::ModifyCompilationEnvironme
 	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE"), 1);
 	OutEnvironment.SetDefine(TEXT("SUPPORTS_VIEWPORT_FROM_VS"), bSupportsViewportFromVS);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE_TAG_INDEX"), Parameters.PermutationId);
+	OutEnvironment.SetDefine(TEXT("NEEDS_INSTANCE_LOCAL_TO_WORLD_PS"), 1);
 
 	// TODO[MP]: Add permutation for lack of support
 	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
@@ -53,6 +55,7 @@ void FMaterialCacheUnwrapPS::ModifyCompilationEnvironment(const FMaterialShaderP
 	OutEnvironment.SetDefine(TEXT("SCENE_TEXTURES_DISABLED"), 1);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE"), 1);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE_TAG_INDEX"), Parameters.PermutationId);
+	OutEnvironment.SetDefine(TEXT("NEEDS_INSTANCE_LOCAL_TO_WORLD_PS"), 1);
 
 	// TODO[MP]: Add permutation for lack of support
 	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
@@ -175,6 +178,15 @@ int32 FMaterialCacheABufferWritePagesCS::GetCompressMode(EPixelFormat Format)
 bool FMaterialCacheABufferWritePagesCS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 {
 	return IsMaterialCacheSupported(Parameters.Platform);
+}
+
+bool FMaterialCacheDeriveSurfaceDistanceCS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+{
+	return IsMaterialCacheSupported(Parameters.Platform);
+}
+
+void FMaterialCacheDeriveSurfaceDistanceCS::ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
 }
 
 void FMaterialCacheABufferWritePagesCS::ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)

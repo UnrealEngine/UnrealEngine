@@ -30,6 +30,7 @@
 #include "MeshComponentDebugRendering.h"
 #include "InstanceDataSceneProxy.h"
 #include "DynamicMeshBuilder.h"
+#include "MaterialCache/MaterialCacheMaterial.h"
 
 #if WITH_EDITOR
 #include "Components/BrushComponent.h"
@@ -395,6 +396,11 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	bStaticElementsAlwaysUseProxyPrimitiveUniformBuffer = true;
 	bOpaqueOrMasked = MaterialRelevance.bOpaque || MaterialRelevance.bMasked;
 	bSupportsMaterialCache = MaterialRelevance.bSamplesMaterialCache;
+
+	if (bSupportsMaterialCache)
+	{
+		bAutoBindsMaterialCacheField = DoesAnyMaterialAutoBindMaterialCacheField(InMeshDesc);
+	}
 
 	UpdateVisibleInLumenScene();
 	UpdateLumenCardsFromBounds();

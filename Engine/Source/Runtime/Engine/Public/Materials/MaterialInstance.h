@@ -422,6 +422,54 @@ struct FRuntimeVirtualTextureParameterValue
 	}
 };
 
+USTRUCT()
+struct FMaterialCacheFieldParameterValue
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	FMaterialParameterInfo ParameterInfo;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialCacheField> ParameterValue;
+
+	UPROPERTY()
+	FGuid ExpressionGUID;
+
+	explicit FMaterialCacheFieldParameterValue(const FMaterialParameterInfo& InParameterInfo = FMaterialParameterInfo(), class UMaterialCacheField* InValue = nullptr)
+		: ParameterInfo(InParameterInfo), ParameterValue(InValue)
+	{
+	}
+
+	bool IsOverride() const { return true; }
+
+	bool IsValid() const { return GetValue(*this) != nullptr; }
+
+	bool operator==(const FMaterialCacheFieldParameterValue& Other) const
+	{
+		return
+			ParameterInfo == Other.ParameterInfo &&
+			ParameterValue == Other.ParameterValue &&
+			ExpressionGUID == Other.ExpressionGUID;
+	}
+
+	bool operator!=(const FMaterialCacheFieldParameterValue& Other) const
+	{
+		return !((*this) == Other);
+	}
+
+	typedef const UMaterialCacheField* ValueType;
+	static ValueType GetValue(const FMaterialCacheFieldParameterValue& Parameter) { return Parameter.ParameterValue; }
+
+	void GetValue(FMaterialParameterMetadata& OutResult) const
+	{
+		OutResult.Value = ParameterValue;
+#if WITH_EDITORONLY_DATA
+		OutResult.ExpressionGuid = ExpressionGUID;
+#endif
+	}
+};
+
 /** Editable sparse volume texture parameter. */
 USTRUCT(BlueprintType)
 struct FSparseVolumeTextureParameterValue
@@ -869,6 +917,10 @@ public:
 	/** Toon Profile parameters. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder))
 	TArray<struct FToonProfileParameterValue> ToonProfileParameterValues;
+
+	/** Material cache field parameters. Assigned by the system that owns the geometry, not authored. */
+	UPROPERTY(meta = (EditFixedOrder))
+	TArray<struct FMaterialCacheFieldParameterValue> MaterialCacheFieldParameterValues;
 
 	/** User scene texture overrides.  Applies to post process domain materials only. */
 	UPROPERTY(EditAnywhere, Category = MaterialInstance)
@@ -1416,6 +1468,7 @@ protected:
 	void SetSparseVolumeTextureParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture* Value);
 	void SetFontParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class UFont* FontValue, int32 FontPage);
 	void SetToonProfileParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class UToonProfile* Value);
+	void SetMaterialCacheFieldParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class UMaterialCacheField* Value);
 	void ClearParameterValuesInternal(EMaterialInstanceClearParameterFlag Flags = EMaterialInstanceClearParameterFlag::AllNonStatic);
 
 	/** Initialize the material instance's resources. */

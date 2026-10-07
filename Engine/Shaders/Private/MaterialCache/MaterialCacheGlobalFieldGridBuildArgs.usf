@@ -1,0 +1,37 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+
+RWStructuredBuffer<uint>  Counters;
+RWBuffer<uint>            IndirectArgs;
+
+uint  CountSlot;
+uint  CountClamp;
+uint  CountBias;
+uint  TotalSlot;
+uint  BaseInSlot;
+uint  ArgSlot;
+uint  ElementsPerGroup;
+
+void WriteArgs(uint Slot, uint Groups)
+{
+	IndirectArgs[Slot * 3u + 0u] = min(Groups, MATERIAL_CACHE_GLOBAL_GRID_MAX_GROUPS);
+	IndirectArgs[Slot * 3u + 1u] = (Groups + MATERIAL_CACHE_GLOBAL_GRID_MAX_GROUPS - 1u) / MATERIAL_CACHE_GLOBAL_GRID_MAX_GROUPS;
+	IndirectArgs[Slot * 3u + 2u] = 1u;
+}
+
+[numthreads(1, 1, 1)]
+void ArgsCS()
+{
+	const uint Raw   = Counters[CountSlot];
+	const uint Base  = BaseInSlot != MATERIAL_CACHE_GLOBAL_GRID_NONE ? Counters[BaseInSlot] : 0u;
+	const uint Count = min(Raw - Base, CountClamp) + CountBias;
+
+	if (TotalSlot != MATERIAL_CACHE_GLOBAL_GRID_NONE)
+	{
+		Counters[TotalSlot] = Raw;
+	}
+
+	WriteArgs(ArgSlot, (Count + ElementsPerGroup - 1u) / ElementsPerGroup);
+}

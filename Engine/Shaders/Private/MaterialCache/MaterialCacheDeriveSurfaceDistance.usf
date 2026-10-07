@@ -1,0 +1,59 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+#include "/Engine/Private/MaterialCache/MaterialCacheNormalEncoding.ush"
+
+StructuredBuffer<FMaterialCachePageWriteData> PageWriteData;
+Texture2DArray<float4> PositionTexture;
+Texture2D<float4> NormalPage;
+RWTexture2D<float4> RWSurfaceDistance;
+
+uint ThreadCount;
+uint bWorldSpaceNormal;
+
+float3 DecodeMaterialCacheNormal(float4 Encoded)
+{
+	// World space carries the geometric normal, the plane axis
+	if (bWorldSpaceNormal != 0)
+	{
+		return UnpackMaterialCacheWSGeometricNormal(Encoded);
+	}
+
+	const float2 XY = Encoded.xy * 2.0f - 1.0f;
+	return float3(XY, sqrt(saturate(1.0f - dot(XY, XY))));
+}
+
+[numthreads(8, 8, 1)]
+void Main(uint3 DTid : SV_DispatchThreadID)
+{
+	if (any(DTid.xy >= ThreadCount.xx))
+	{
+		return;
+	}
+
+	const FMaterialCachePageWriteData Data = PageWriteData[DTid.z];
+
+	const uint3 ABufferLocation  = Data.ABufferPhysicalPosition + uint3(DTid.xy, 0);
+	const uint2 PhysicalLocation = Data.VTPhysicalPosition + DTid.xy;
+
+	const float4 PositionAndScale = PositionTexture.Load(int4(ABufferLocation, 0));
+
+	// Nothing written?
+	if (PositionAndScale.w <= 0.0f)
+	{
+		RWSurfaceDistance[PhysicalLocation] = float4(0.5f, 0.0f, 0.0f, 0.0f);
+		return;
+	}
+
+	// The whole point is to "match" the compression, quantization, etc. of the normal map
+	// used during sampling. Since we have the plane origin be that of the field, any tiny normal
+	// perturbing will have huge consequences for the surface distance.
+	const float3 Normal = DecodeMaterialCacheNormal(NormalPage.Load(int3(PhysicalLocation, 0)));
+
+	// Store normalized to field diagonal (scale)
+	const float SurfaceDistance = saturate(dot(Normal, PositionAndScale.xyz) / PositionAndScale.w + 0.5f);
+	
+	// G16
+	RWSurfaceDistance[PhysicalLocation] = float4(SurfaceDistance, 0.0f, 0.0f, 0.0f);
+}

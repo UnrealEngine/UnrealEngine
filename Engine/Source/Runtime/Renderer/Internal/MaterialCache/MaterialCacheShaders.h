@@ -134,13 +134,33 @@ public:
 		SHADER_PARAMETER(FVector2f, TexelSize)
 		SHADER_PARAMETER(uint32, bYCoCg)
 		SHADER_PARAMETER(uint32, bSRGB)
+		SHADER_PARAMETER(uint32, bWorldSpaceNormalPack)
 	END_SHADER_PARAMETER_STRUCT()
-	
+
 	class FCompressMode        : SHADER_PERMUTATION_INT("COMPRESS_MODE", 7);
 	using FPermutationDomain = TShaderPermutationDomain<FCompressMode>;
 
 	static int32 GetCompressMode(EPixelFormat Format);
 	
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+	static void ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+};
+
+class FMaterialCacheDeriveSurfaceDistanceCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FMaterialCacheDeriveSurfaceDistanceCS);
+	SHADER_USE_PARAMETER_STRUCT(FMaterialCacheDeriveSurfaceDistanceCS, FGlobalShader);
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FMaterialCachePageWriteData>, PageWriteData)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, PositionTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, NormalPage)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSurfaceDistance)
+		SHADER_PARAMETER(uint32, ThreadCount)
+		SHADER_PARAMETER(uint32, bWorldSpaceNormal)
+	END_SHADER_PARAMETER_STRUCT()
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };

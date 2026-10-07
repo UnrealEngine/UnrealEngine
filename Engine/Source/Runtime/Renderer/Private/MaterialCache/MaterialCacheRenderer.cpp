@@ -83,6 +83,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMaterialCacheABufferParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWABuffer_6)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWABuffer_7)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>,   RWABuffer_R8Mask)
+
+	/** Transient stash of the shaded world position, field relative, for tags that derive a surface distance after compression */
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWMaterialCachePosition)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMaterialCacheUniformParameters, RENDERER_API)
@@ -92,6 +95,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMaterialCacheUniformParameters, RENDERER_A
 	SHADER_PARAMETER(uint32, SvPagePositionModMask)
 	SHADER_PARAMETER(FUintVector4, TileParams)
 	SHADER_PARAMETER(FUintVector4, TileOrderingParams)
+	SHADER_PARAMETER(uint32, bHasSurfaceDistance)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FMaterialCacheRastShadeParameters, )
@@ -194,8 +198,6 @@ struct FMaterialCacheStaticMeshCommand
 
 	/** The coordinate used for unwrapping */
 	uint32 UVCoordinateIndex = UINT32_MAX;
-	
-	FVector4f UnwrapMinAndInvSize;
 };
 
 struct FMaterialCacheHardwareLayerRenderData
@@ -260,9 +262,12 @@ struct FMaterialCacheABuffer
 	TArray<FMaterialCachePageEntry> Pages;
 
 	TArray<FRDGTextureRef, TInlineAllocator<MaterialCacheMaxRuntimeLayers>> ABufferTextures;
-	
+
 	/** Only used for hardware pages */
 	FRDGTextureRef ABufferR8Mask;
+
+	/** Only allocated when a tag derives a surface distance */
+	FRDGTextureRef PositionTexture = nullptr;
 };
 
 struct FMaterialCacheRenderData
@@ -521,16 +526,6 @@ void MaterialCacheAllocateVertexInvariantPage(FSceneRendererBase* Renderer, FRDG
 	}
 }
 
-static FVector4f GetPageUnwrapMinAndInvSize(const FMaterialCachePageEntry& Page)
-{
-	return FVector4f{
-		Page.UVRect.Min.X,
-		Page.UVRect.Min.Y,
-		1.0f / (Page.UVRect.Max.X - Page.UVRect.Min.X),
-		1.0f / (Page.UVRect.Max.Y - Page.UVRect.Min.Y)
-	};
-}
-
 struct FSceneDataContext
 {
 	FStaticMeshSceneExtension::FStaticMeshesReadView StaticMeshes;
@@ -584,9 +579,8 @@ static void MaterialCacheAllocateHardwareRasterPage(FSceneRendererBase* Renderer
 			);
 
 			FMaterialCacheStaticMeshCommand Cmd;
-			Cmd.UnwrapMinAndInvSize = GetPageUnwrapMinAndInvSize(Page.Page);
-			Cmd.PageIndex           = PageAllocation.PageIndex;
-			Cmd.UVCoordinateIndex   = CacheProxy->UVCoordinateIndex;
+			Cmd.PageIndex         = PageAllocation.PageIndex;
+			Cmd.UVCoordinateIndex = CacheProxy->UVCoordinateIndex;
 
 			RenderData.MeshCommands.Add(Cmd);
 			RenderData.VisibleMeshCommands.Add(Command);
@@ -824,12 +818,6 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 	return RenderData.Bucket->PendingEntries.Num();
 }
 
-static FIntPoint GetMaterialCacheTileSize()
-{
-	static uint32 Width = GetMaterialCacheTileWidth();
-	return FIntPoint(Width, Width);
-}
-
 static FIntPoint GetMaterialCacheRenderTileSize()
 {
 	static uint32 Width = GetMaterialCacheTileWidth() + GetMaterialCacheTileBorderWidth() * 2;
@@ -905,6 +893,28 @@ static void MaterialCacheCreateABuffer(FRDGBuilder& GraphBuilder, FMaterialCache
 		AddClearRenderTargetPass(GraphBuilder, Texture, TextureClearInfo);
 	}
 	
+	// A surface distance is derived from the compressed normal after the shade, so the shade cannot compute it in place
+	bool bHasSurfaceDistance = false;
+	for (const FMaterialCacheLayer& Layer : RenderData.Bucket->TagLayout.Layers)
+	{
+		for (const FMaterialCacheAttributeDecl& Declaration : Layer.Attributes)
+		{
+			bHasSurfaceDistance |= Declaration.Attribute == EMaterialCacheAttribute::SurfaceDistance;
+		}
+	}
+
+	if (bHasSurfaceDistance)
+	{
+		Desc.Format = PF_A32B32G32R32F;
+
+		RenderData.ABuffer.PositionTexture = GraphBuilder.CreateTexture(Desc, TEXT("MaterialCache::Position"));
+
+		FRDGTextureClearInfo PositionClearInfo;
+		PositionClearInfo.ClearColor = FLinearColor(0, 0, 0, 0);
+		PositionClearInfo.NumSlices  = Desc.ArraySize;
+		AddClearRenderTargetPass(GraphBuilder, RenderData.ABuffer.PositionTexture, PositionClearInfo);
+	}
+
 	// Create R8 mask if needed
 	const FMaterialCachePageCollection& HardwareCollection = RenderData.PageCollections[static_cast<uint32>(EMaterialCacheRenderPath::HardwareRaster)];
 	if (!HardwareCollection.Pages.IsEmpty())
@@ -1763,10 +1773,35 @@ static void MaterialCacheFinalizePages(FSceneRendererBase* Renderer, FRDGBuilder
 	const uint32 TexelThreadCountX = GetMaterialCacheTileWidth() + GetMaterialCacheTileBorderWidth() * 2;
 	const uint32 BlockThreadCountX = TexelThreadCountX >> BlockSH;
 
+	// The surface distance is derived from the compressed normal, so its page is written by a post pass rather than the compress loop
+	int32 NormalLayerIndex = INDEX_NONE;
+	int32 SurfaceDistanceLayerIndex = INDEX_NONE;
+	for (int32 LayerIndex = 0; LayerIndex < RenderData.Bucket->TagLayout.Layers.Num(); LayerIndex++)
+	{
+		for (const FMaterialCacheAttributeDecl& Declaration : RenderData.Bucket->TagLayout.Layers[LayerIndex].Attributes)
+		{
+			if (Declaration.Attribute == EMaterialCacheAttribute::Normal && NormalLayerIndex == INDEX_NONE)
+			{
+				NormalLayerIndex = LayerIndex;
+			}
+
+			if (Declaration.Attribute == EMaterialCacheAttribute::SurfaceDistance)
+			{
+				SurfaceDistanceLayerIndex = LayerIndex;
+			}
+		}
+	}
+
 	// The ABuffer layout is generated, to avoid generating a page writers potentially per-tag we instead
 	// only permute on the render and compressed formats, and invoke it for each respective ABuffer.
 	for (int32 ABufferIndex = 0; ABufferIndex < RenderData.ABuffer.ABufferTextures.Num(); ABufferIndex++)
 	{
+		// The surface distance page is written by the derive post pass below, not compressed from the ABuffer
+		if (ABufferIndex == SurfaceDistanceLayerIndex)
+		{
+			continue;
+		}
+
 		// Destination target
 		IPooledRenderTarget* RenderTarget = RenderData.Bucket->PendingEntries[0].Setup.PhysicalRenderTargets[ABufferIndex];
 
@@ -1781,6 +1816,7 @@ static void MaterialCacheFinalizePages(FSceneRendererBase* Renderer, FRDGBuilder
 		PassParameters->TexelSize = FVector2f(1.0f / RenderData.ABuffer.ABufferTextures[0]->Desc.Extent.X, 1.0f / RenderData.ABuffer.ABufferTextures[0]->Desc.Extent.Y);
 		PassParameters->bYCoCg = RenderData.Bucket->TagLayout.Layers[ABufferIndex].bYCoCg;
 		PassParameters->bSRGB = RenderData.Bucket->TagLayout.Layers[ABufferIndex].bIsSRGB;
+		PassParameters->bWorldSpaceNormalPack = RenderData.Bucket->TagLayout.Layers[ABufferIndex].bWorldSpaceNormals;
 		PassParameters->BlockOrThreadCount = bIsCompressed ? BlockThreadCountX : TexelThreadCountX;
 
 		// 128 wide?
@@ -1825,6 +1861,42 @@ static void MaterialCacheFinalizePages(FSceneRendererBase* Renderer, FRDGBuilder
 			);
 		});
 	}
+
+	// The normal page is now compressed. Derive the surface distance from it, plus the position the shade stashed
+	if (SurfaceDistanceLayerIndex != INDEX_NONE && NormalLayerIndex != INDEX_NONE && RenderData.ABuffer.PositionTexture)
+	{
+		IPooledRenderTarget* NormalTarget          = RenderData.Bucket->PendingEntries[0].Setup.PhysicalRenderTargets[NormalLayerIndex];
+		IPooledRenderTarget* SurfaceDistanceTarget = RenderData.Bucket->PendingEntries[0].Setup.PhysicalRenderTargets[SurfaceDistanceLayerIndex];
+
+		FRDGTextureSRVDesc NormalPageDesc = FRDGTextureSRVDesc::Create(GraphBuilder.RegisterExternalTexture(NormalTarget, ERDGTextureFlags::ForceImmediateFirstBarrier));
+		NormalPageDesc.SRGBOverride = SRGBO_ForceDisable;
+
+		FMaterialCacheDeriveSurfaceDistanceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMaterialCacheDeriveSurfaceDistanceCS::FParameters>();
+		PassParameters->PageWriteData     = GraphBuilder.CreateSRV(PageWriteData);
+		PassParameters->PositionTexture   = GraphBuilder.CreateSRV(RenderData.ABuffer.PositionTexture);
+		PassParameters->NormalPage        = GraphBuilder.CreateSRV(NormalPageDesc);
+		PassParameters->RWSurfaceDistance = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(SurfaceDistanceTarget, ERDGTextureFlags::ForceImmediateFirstBarrier), ERDGUnorderedAccessViewFlags::None, SurfaceDistanceTarget->GetDesc().Format);
+		PassParameters->ThreadCount       = TexelThreadCountX;
+		PassParameters->bWorldSpaceNormal = RenderData.Bucket->TagLayout.Layers[NormalLayerIndex].bWorldSpaceNormals ? 1u : 0u;
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("DeriveSurfaceDistance"),
+			PassParameters,
+			ERDGPassFlags::Compute,
+			[Renderer, &RenderData, PassParameters](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+		{
+			FComputeShaderUtils::Dispatch(
+				RHICmdList,
+				RenderData.View->ShaderMap->GetShader<FMaterialCacheDeriveSurfaceDistanceCS>(),
+				*PassParameters,
+				FIntVector(
+					FMath::DivideAndRoundUp(PassParameters->ThreadCount, 8u),
+					FMath::DivideAndRoundUp(PassParameters->ThreadCount, 8u),
+					RenderData.ABuffer.Pages.Num()
+				)
+			);
+		});
+	}
 }
 
 static FRDGTextureRef GetMaterialCacheABufferTexture(FMaterialCacheRenderData& RenderData, int32 Index)
@@ -1857,20 +1929,29 @@ static void SetMaterialCacheABufferParameters(FRDGBuilder& GraphBuilder, FMateri
 	{
 		PassParameters.RWABuffer_R8Mask = GraphBuilder.CreateUAV(RenderData.ABuffer.ABufferTextures[0], ERDGUnorderedAccessViewFlags::SkipBarrier);
 	}
-	
+
+	const bool bHasSurfaceDistance = RenderData.ABuffer.PositionTexture != nullptr;
+
+	PassParameters.RWMaterialCachePosition = GraphBuilder.CreateUAV(
+		bHasSurfaceDistance ? RenderData.ABuffer.PositionTexture : RenderData.ABuffer.ABufferTextures[0],
+		ERDGUnorderedAccessViewFlags::SkipBarrier);
+
 	if (HardwareContext.PassUniformParameters)
 	{
 		HardwareContext.PassUniformParameters->ABuffer = PassParameters;
+		HardwareContext.PassUniformParameters->bHasSurfaceDistance = bHasSurfaceDistance ? 1u : 0u;
 	}
-	
+
 	if (NaniteContext.PassUniformParameters)
 	{
 		NaniteContext.PassUniformParameters->ABuffer = PassParameters;
+		NaniteContext.PassUniformParameters->bHasSurfaceDistance = bHasSurfaceDistance ? 1u : 0u;
 	}
-	
+
 	if (VertexInvariantContext.PassUniformParameters)
 	{
 		VertexInvariantContext.PassUniformParameters->ABuffer = PassParameters;
+		VertexInvariantContext.PassUniformParameters->bHasSurfaceDistance = bHasSurfaceDistance ? 1u : 0u;
 	}
 }
 

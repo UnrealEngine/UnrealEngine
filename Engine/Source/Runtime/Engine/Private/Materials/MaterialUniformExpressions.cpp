@@ -25,6 +25,7 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "TextureResource.h"
+#include "MaterialCache/IMaterialCacheFieldProvider.h"
 #include "MaterialCache/MaterialCacheAttribute.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "MaterialCache/MaterialCacheTagSceneData.h"
@@ -264,6 +265,7 @@ bool FUniformExpressionSet::IsEmpty() const
 		&& UniformTextureCollectionParameters.Num() == 0
 		&& VTStacks.Num() == 0
 		&& MaterialCacheTagStacks.Num() == 0
+		&& MaterialCacheFieldStacks.Num() == 0
 		&& ParameterCollections.Num() == 0;
 }
 
@@ -283,6 +285,7 @@ bool FUniformExpressionSet::operator==(const FUniformExpressionSet& ReferenceSet
 		|| UniformTextureCollectionParameters.Num() != ReferenceSet.UniformTextureCollectionParameters.Num()
 		|| VTStacks.Num() != ReferenceSet.VTStacks.Num()
 		|| MaterialCacheTagStacks.Num() != ReferenceSet.MaterialCacheTagStacks.Num()
+		|| MaterialCacheFieldStacks.Num() != ReferenceSet.MaterialCacheFieldStacks.Num()
 		|| ParameterCollections.Num() != ReferenceSet.ParameterCollections.Num())
 	{
 		return false;
@@ -348,6 +351,14 @@ bool FUniformExpressionSet::operator==(const FUniformExpressionSet& ReferenceSet
 		}
 	}
 
+	for (int32 i = 0; i < MaterialCacheFieldStacks.Num(); i++)
+	{
+		if (MaterialCacheFieldStacks[i] != ReferenceSet.MaterialCacheFieldStacks[i])
+		{
+			return false;
+		}
+	}
+
 	for (int32 i = 0; i < ParameterCollections.Num(); i++)
 	{
 		if (ParameterCollections[i] != ReferenceSet.ParameterCollections[i])
@@ -366,7 +377,7 @@ bool FUniformExpressionSet::operator==(const FUniformExpressionSet& ReferenceSet
 
 FString FUniformExpressionSet::GetSummaryString() const
 {
-	return FString::Printf(TEXT("(%u preshaders, %u 2d tex, %u cube tex, %u 2darray tex, %u cubearray tex, %u 3d tex, %u virtual tex, %u sparse volume tex, %u external tex, %u tex collections, %u VT stacks, %u material cache tag stacks, %u collections)"),
+	return FString::Printf(TEXT("(%u preshaders, %u 2d tex, %u cube tex, %u 2darray tex, %u cubearray tex, %u 3d tex, %u virtual tex, %u sparse volume tex, %u external tex, %u tex collections, %u VT stacks, %u material cache tag stacks, %u material cache field stacks, %u collections)"),
 		UniformPreshaders.Num(),
 		UniformTextureParameters[(uint32)EMaterialTextureParameterType::Standard2D].Num(),
 		UniformTextureParameters[(uint32)EMaterialTextureParameterType::Cube].Num(),
@@ -379,6 +390,7 @@ FString FUniformExpressionSet::GetSummaryString() const
 		UniformTextureCollectionParameters.Num(),
 		VTStacks.Num(),
 		MaterialCacheTagStacks.Num(),
+		MaterialCacheFieldStacks.Num(),
 		ParameterCollections.Num()
 		);
 }
@@ -397,10 +409,32 @@ int32 FUniformExpressionSet::FindOrAddMaterialCacheTagStack(FMaterialCacheTagLay
 	const int32 StackIndex = MaterialCacheTagStacks.Num();
 	FMaterialCacheTagStack& TagStack = MaterialCacheTagStacks.Emplace_GetRef();
 	TagStack.TagGuid = Layout.Guid;
-	TagStack.ShaderFrequencyMask = 0;
+	TagStack.ShaderFrequencyMask = EShaderFrequencyMask();
 	return StackIndex;
 }
 #endif // WITH_EDITOR
+
+int32 FUniformExpressionSet::FindOrAddMaterialCacheFieldStack(const FMaterialParameterInfo& InParameterInfo)
+{
+	const FHashedMaterialParameterInfo HashedInfo(InParameterInfo);
+
+	for (int32 Index = 0; Index < MaterialCacheFieldStacks.Num(); ++Index)
+	{
+		if (MaterialCacheFieldStacks[Index].ParameterInfo == HashedInfo)
+		{
+			return Index;
+		}
+	}
+
+	FMaterialCacheFieldStack& Stack = MaterialCacheFieldStacks.AddDefaulted_GetRef();
+	Stack.ParameterInfo = HashedInfo;
+
+#if WITH_EDITORONLY_DATA
+	Stack.ShaderFrequencyMask = EShaderFrequencyMask();
+#endif
+
+	return MaterialCacheFieldStacks.Num() - 1;
+}
 
 void FUniformExpressionSet::SetParameterCollections(TConstArrayView<const UMaterialParameterCollection*> InCollections)
 {
@@ -636,6 +670,14 @@ TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs(ES
 		TryAddToMembersVS(MaterialCacheTagStacks);
 	}
 
+	if (MaterialCacheFieldStacks.Num())
+	{
+		// 8x uint4 per field, matching UE::HLSL::FMaterialCacheFieldEntry
+		new(Members) FShaderParametersMetadata::FMember(TEXT("MaterialCacheFieldUniform"), TEXT(""), __LINE__, NextMemberOffset, UBMT_UINT32, EShaderPrecisionModifier::Float, 1, 4, MaterialCacheFieldStacks.Num() * 8, NULL);
+		NextMemberOffset += MaterialCacheFieldStacks.Num() * sizeof(FUintVector4) * 8;
+		TryAddToMembersVS(MaterialCacheFieldStacks);
+	}
+
 	const int32 NumVirtualTextures = UniformTextureParameters[(uint32)EMaterialTextureParameterType::Virtual].Num();
 	if (NumVirtualTextures > 0)
 	{
@@ -793,6 +835,7 @@ TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs(ES
 	}
 	check(VTStacks.Num() <= MaxUniformExpressions);
 	check(MaterialCacheTagStacks.Num() <= MaxUniformExpressions);
+	check(MaterialCacheFieldStacks.Num() <= MaxUniformExpressions);
 
 	auto AddMemberIfNeeded = [&Members, &MembersVS, &NextMemberOffsetVS, &NextMemberOffset, ShaderFrequencyMaskVS, &ExecuteAddToMembersVS]
 		(EShaderFrequencyMask ShaderFrequencyMask)
@@ -1527,6 +1570,28 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			FUintVector4* VTPackedPageTableUniform = (FUintVector4*)BufferCursor;
 			*VTPackedPageTableUniform = Data.PackedTableUniform;
 			BufferCursor = VTPackedPageTableUniform + 1;
+		}
+
+		for (int32 FieldIndex = 0; FieldIndex < MaterialCacheFieldStacks.Num(); ++FieldIndex)
+		{
+			const FMaterialCacheFieldStack& Stack = MaterialCacheFieldStacks[FieldIndex];
+
+			const UMaterialCacheField* Field = nullptr;
+			if (MaterialRenderContext.MaterialRenderProxy)
+			{
+				FMaterialParameterValue Value;
+				if (MaterialRenderContext.MaterialRenderProxy->GetParameterValue(EMaterialParameterType::MaterialCacheField, Stack.ParameterInfo, Value, MaterialRenderContext))
+				{
+					Field = Value.MaterialCacheField;
+				}
+			}
+
+			IMaterialCacheFieldProvider* FieldProvider = GetRendererModule().GetMaterialCacheFieldProvider();
+			const FMaterialCacheFieldUniformData Data = FieldProvider->GetUniformData(Field);
+
+			FUintVector4* MaterialCacheFieldUniform = (FUintVector4*)BufferCursor;
+			FMemory::Memcpy(MaterialCacheFieldUniform, Data.PackedEntry, sizeof(Data.PackedEntry));
+			BufferCursor = MaterialCacheFieldUniform + UE_ARRAY_COUNT(Data.PackedEntry);
 		}
 		
 		// Dump virtual texture per physical texture uniform data

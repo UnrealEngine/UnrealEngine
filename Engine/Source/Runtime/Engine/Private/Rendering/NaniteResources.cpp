@@ -77,6 +77,7 @@
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
 #include "MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
 #include "ScenePrimitiveDataEngine.h"
+#include "MaterialCache/MaterialCacheMaterial.h"
 
 DEFINE_GPU_STAT(NaniteStreaming);
 DEFINE_GPU_STAT(NaniteReadback);
@@ -1134,6 +1135,11 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 
 	bReverseCulling = ProxyDesc.bReverseCulling;
 	bSupportsMaterialCache = CombinedMaterialRelevance.bSamplesMaterialCache;
+
+	if (bSupportsMaterialCache)
+	{
+		bAutoBindsMaterialCacheField = DoesAnyMaterialAutoBindMaterialCacheField(ProxyDesc);
+	}
 
 	bOpaqueOrMasked = true; // Nanite only supports opaque
 	UpdateVisibleInLumenScene();

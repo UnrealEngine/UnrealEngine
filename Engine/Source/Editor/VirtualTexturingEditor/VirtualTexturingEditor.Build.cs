@@ -31,6 +31,7 @@ public class VirtualTexturingEditor : ModuleRules
 				"SlateCore",
 				"ToolMenus",
 				"UnrealEd",
+				"WorkspaceMenuStructure",
 			}
 		);
 

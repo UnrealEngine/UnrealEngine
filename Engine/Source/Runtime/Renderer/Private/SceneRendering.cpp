@@ -92,6 +92,7 @@
 #include "LogRenderer.h"
 #include "Lumen/Lumen.h"
 #include "LumenPT/LumenPT.h"
+#include "MaterialCache/MaterialCacheFieldProvider.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShared.h"
@@ -5765,6 +5766,11 @@ IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(F
 IMaterialCacheTagProvider* FRendererModule::GetMaterialCacheTagProvider()
 {
 	return &FMaterialCacheTagProvider::Get();
+}
+
+IMaterialCacheFieldProvider* FRendererModule::GetMaterialCacheFieldProvider()
+{
+	return &FMaterialCacheFieldProvider::Get();
 }
 
 IMaterialCacheVirtualTextureAllocator* FRendererModule::GetMaterialCacheVirtualTextureAllocator()

@@ -7,6 +7,7 @@
 #include "PrimitiveComponentId.h"
 #include "SceneExtensions.h"
 
+class FMaterialCacheGlobalFieldGrid;
 class FPrimitiveSceneProxy;
 class IAllocatedVirtualTexture;
 struct FMaterialCacheSceneExtensionData;
@@ -43,6 +44,8 @@ public:
 	/** Clear all cached primitive command data */
 	void ClearCachedPrimitiveData();
 
+	FMaterialCacheGlobalFieldGrid& GetGlobalFieldGrid() const;
+
 public:
 	/** All pending tags, lifetime tied to the scene's renderer */
 	TMap<FGuid, FMaterialCachePendingTagBucket> TagBuckets;
@@ -50,6 +53,26 @@ public:
 public: /** ISceneExtension */
 	static bool ShouldCreateExtension(FScene& Scene);
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+
+private:
+	class FRenderer : public ISceneExtensionRenderer
+	{
+		DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FMaterialCacheSceneExtension);
+
+	public:
+		FRenderer(FSceneRendererBase& InSceneRenderer, FMaterialCacheSceneExtension& InExtension)
+			: ISceneExtensionRenderer(InSceneRenderer)
+			, Extension(InExtension)
+		{
+		}
+
+		virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer) override;
+		virtual void PreRender(FRDGBuilder& GraphBuilder) override;
+
+	private:
+		FMaterialCacheSceneExtension& Extension;
+	};
 
 private:
 	TUniquePtr<FMaterialCacheSceneExtensionData> Data;

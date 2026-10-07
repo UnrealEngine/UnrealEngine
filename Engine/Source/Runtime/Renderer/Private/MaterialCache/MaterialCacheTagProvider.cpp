@@ -313,8 +313,32 @@ FMaterialCacheTagUniformData FMaterialCacheTagProvider::GetUniformData(const FGu
 	Out.PackedTableUniform.Y  = FMath::AsUInt(static_cast<float>(PageSize) * RcpPhysicalTextureSize);
 	Out.PackedTableUniform.Z  = FMath::AsUInt(static_cast<float>(PageBorderSize) * RcpPhysicalTextureSize);
 	Out.PackedTableUniform.W  = FMath::AsUInt(static_cast<float>(PageSizeWithBorder) * RcpPhysicalTextureSize);
-	
+	Out.TileSize              = PageSize;
+
 	return Out;
+}
+
+void FMaterialCacheTagProvider::GetTagGuids(TArray<FGuid>& OutGuids)
+{
+	FScopeLock Lock(&Mutex);
+
+	TagBuckets.GetKeys(OutGuids);
+}
+
+bool FMaterialCacheTagProvider::GetTagLayout(const FGuid& Guid, FMaterialCacheTagLayout& OutLayout)
+{
+	FScopeLock Lock(&Mutex);
+
+	// Nothing registered?
+	FMaterialCacheTagBucket** It = TagBuckets.Find(Guid);
+	if (!It || (*It)->VirtualTextures.IsEmpty())
+	{
+		return false;
+	}
+
+	OutLayout = (*It)->Layout;
+
+	return true;
 }
 
 void FMaterialCacheTagProvider::Register(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, FMaterialCacheVirtualTextureAllocation* VirtualTexture)

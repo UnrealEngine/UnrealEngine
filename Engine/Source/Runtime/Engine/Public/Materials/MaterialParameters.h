@@ -22,6 +22,7 @@ class URuntimeVirtualTexture;
 class USparseVolumeTexture;
 class UMaterialParameterCollection;
 class UToonProfile;
+class UMaterialCacheField;
 
 UENUM()
 enum EMaterialParameterAssociation : int
@@ -199,6 +200,7 @@ enum class EMaterialParameterType : uint8
 	StaticSwitch,
 	ParameterCollection,
 	ToonProfile,
+	MaterialCacheField,
 
 	NumRuntime, // Runtime parameter types must go above here, and editor-only ones below
 
@@ -358,6 +360,8 @@ struct FMaterialParameterValue
 	FMaterialParameterValue(const TObjectPtr<UMaterialParameterCollection>& InValue) : Type(EMaterialParameterType::ParameterCollection) { ParameterCollection = InValue; }
 	FMaterialParameterValue(UToonProfile* InValue) : Type(EMaterialParameterType::ToonProfile) { ToonProfile = InValue; }
 	FMaterialParameterValue(const TObjectPtr<UToonProfile>& InValue) : Type(EMaterialParameterType::ToonProfile) { ToonProfile = InValue; }
+	FMaterialParameterValue(UMaterialCacheField* InValue) : Type(EMaterialParameterType::MaterialCacheField) { MaterialCacheField = InValue; }
+	FMaterialParameterValue(const TObjectPtr<UMaterialCacheField>& InValue) : Type(EMaterialParameterType::MaterialCacheField) { MaterialCacheField = InValue; }
 
 	// Gamethread parameters are typically non-const, but renderthread parameters are const
 	// Would be possible to store an additional const-flag member, and provide runtime checks to ensure constness is not violated...maybe worth doing in the future
@@ -372,6 +376,8 @@ struct FMaterialParameterValue
 	FMaterialParameterValue(const UMaterialParameterCollection* InValue) : Type(EMaterialParameterType::ParameterCollection) { ParameterCollection = const_cast<UMaterialParameterCollection*>(InValue); }
 	FMaterialParameterValue(const UToonProfile* InValue) : Type(EMaterialParameterType::ToonProfile) { ToonProfile = const_cast<UToonProfile*>(InValue); }
 	FMaterialParameterValue(const TObjectPtr<const UToonProfile>& InValue) : Type(EMaterialParameterType::ToonProfile) { ToonProfile = const_cast<UToonProfile*>(InValue.Get()); }
+	FMaterialParameterValue(const UMaterialCacheField* InValue) : Type(EMaterialParameterType::MaterialCacheField) { MaterialCacheField = const_cast<UMaterialCacheField*>(InValue); }
+	FMaterialParameterValue(const TObjectPtr<const UMaterialCacheField>& InValue) : Type(EMaterialParameterType::MaterialCacheField) { MaterialCacheField = const_cast<UMaterialCacheField*>(InValue.Get()); }
 
 	FMaterialParameterValue(UFont* InValue, int32 InPage) : Type(EMaterialParameterType::Font) { Font.Value = InValue; Font.Page = InPage; }
 	FMaterialParameterValue(bool InValue) : Type(EMaterialParameterType::StaticSwitch) { Bool[0] = InValue; }
@@ -403,6 +409,7 @@ struct FMaterialParameterValue
 		} Font;
 		UMaterialParameterCollection* ParameterCollection;
 		UToonProfile* ToonProfile;
+		UMaterialCacheField* MaterialCacheField;
 		FName EnumEntry;
 	};
 	EMaterialParameterType Type;
@@ -436,6 +443,7 @@ struct FMaterialParameterValue
 		case EMaterialParameterType::StaticSwitch: return Lhs.Bool[0] == Rhs.Bool[0];
 		case EMaterialParameterType::ParameterCollection: return Lhs.ParameterCollection == Rhs.ParameterCollection;
 		case EMaterialParameterType::ToonProfile: return Lhs.ToonProfile == Rhs.ToonProfile;
+		case EMaterialParameterType::MaterialCacheField: return Lhs.MaterialCacheField == Rhs.MaterialCacheField;
 		case EMaterialParameterType::StaticComponentMask: return
 			Lhs.Bool[0] == Rhs.Bool[0] &&
 			Lhs.Bool[1] == Rhs.Bool[1] &&

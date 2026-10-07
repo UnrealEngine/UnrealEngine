@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildCommon.ush"
+
+StructuredBuffer<uint2> HostCells;
+RWBuffer<uint>          Cells;
+
+uint HostCellCount;
+
+[numthreads(MATERIAL_CACHE_GLOBAL_GRID_BUILD_THREADS, 1, 1)]
+void HostCellsCS(uint Thread : SV_DispatchThreadID)
+{
+	if (Thread >= HostCellCount)
+	{
+		return;
+	}
+
+	const uint2 Entry = HostCells[Thread];
+	
+	if (Entry.y != MATERIAL_CACHE_GLOBAL_GRID_NONE)
+	{
+		Cells[Entry.x] = MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_TAG, Entry.y);
+	}
+	else
+	{
+		Cells[Entry.x] = MATERIAL_CACHE_GLOBAL_GRID_NONE;
+	}
+}

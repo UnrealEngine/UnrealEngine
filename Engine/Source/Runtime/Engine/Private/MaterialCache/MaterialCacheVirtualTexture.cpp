@@ -12,6 +12,7 @@
 #include "MaterialCache/IMaterialCacheVirtualTextureAllocator.h"
 #include "MaterialCache/MaterialCache.h"
 #include "MaterialCache/MaterialCacheAttribute.h"
+#include "MaterialCache/MaterialCacheField.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "MaterialCache/MaterialCacheStackProvider.h"
 #include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
@@ -153,7 +154,12 @@ FMaterialCacheVirtualTextureRenderProxy* UMaterialCacheVirtualTexture::CreateRen
 	FMaterialCacheVirtualTextureRenderProxy* Proxy = new FMaterialCacheVirtualTextureRenderProxy();
 	Proxy->UVRegion = UVRegion;
 	Proxy->UVCoordinateIndex = UVCoordinateIndex;
-	
+
+	if (Field)
+	{
+		Proxy->FieldData = Field->CreateRenderData();
+	}
+
 	// Stack providers are optional
 	if (UMaterialCacheStackProvider* StackProvider = MaterialStackProvider.Get())
 	{
@@ -373,6 +379,37 @@ FMaterialCacheVirtualTextureAllocation* UMaterialCacheVirtualTexture::GetAllocat
 	return static_cast<FMaterialCacheVirtualTextureResource*>(Resource)->GetAllocation();
 }
 
+FMaterialCacheResidencyHandle UMaterialCacheVirtualTexture::RequestResidency(const FMaterialCacheResidencyParams& Params)
+{
+	check(IsInGameThread());
+
+	TRefCountPtr<FMaterialCacheResidencyTask> Task = new FMaterialCacheResidencyTask(Params);
+
+	// Must have resource
+	FMaterialCacheVirtualTextureResource* Resource = GetPrivateResource();
+	if (!Resource)
+	{
+		Task->SetStatus(EMaterialCacheResidencyStatus::RejectedNoAllocation);
+		return FMaterialCacheResidencyHandle(Task.GetReference());
+	}
+
+	ENQUEUE_RENDER_COMMAND(RegisterMaterialCacheResidency)([Resource, Task](FRHICommandListImmediate&)
+	{
+		// Must have allocation
+		FMaterialCacheVirtualTextureAllocation* Allocation = Resource->GetAllocation();
+		if (!Allocation)
+		{
+			Task->SetStatus(EMaterialCacheResidencyStatus::RejectedNoAllocation);
+			return;
+		}
+
+		IMaterialCacheVirtualTextureAllocator* Allocator = GetRendererModule().GetMaterialCacheVirtualTextureAllocator();
+		Allocator->RegisterResidencyTask(Allocation, Task.GetReference());
+	});
+
+	return FMaterialCacheResidencyHandle(Task.GetReference());
+}
+
 #if WITH_EDITOR
 
 void UMaterialCacheVirtualTexture::InitializeStreamingTexture(uint32 InSizeX, uint32 InSizeY, uint8* InData)
@@ -429,6 +466,7 @@ void UMaterialCacheVirtualTexture::InitializeStreamingTexture(uint32 InSizeX, ui
 		// Derive compression settings from the format
 		FTextureFormatSettings& FormatSettings = BuildDesc.LayerFormatSettings[LayerIndex];
 		FormatSettings.CompressionSettings = (StorageFormat == PF_BC5) ? TC_Normalmap
+			: (StorageFormat == PF_BC7) ? TC_BC7
 			: (StorageFormat == PF_BC4) ? TC_Alpha
 			: IsMaterialCacheFormatSingleSource(StorageFormat) ? TC_Grayscale
 			: TC_Default;

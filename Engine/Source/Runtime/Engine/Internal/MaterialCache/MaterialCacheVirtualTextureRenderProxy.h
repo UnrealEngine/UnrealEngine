@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MaterialCacheStackProvider.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "PrimitiveComponentId.h"
 #include "Math/MathFwd.h"
@@ -10,6 +11,7 @@
 class FSceneInterface;
 class FMaterialCacheStackProviderRenderProxy;
 struct FMaterialCacheVirtualTextureAllocation;
+struct FMaterialCacheFieldData;
 
 class FMaterialCacheVirtualTextureRenderProxy
 {
@@ -29,4 +31,7 @@ public:
 
 	/** UV channel used for unwrapping */
 	uint32 UVCoordinateIndex = 0;
+
+	/** Optional, immutable render thread snapshot of the shared volumetric field */
+	TSharedPtr<const FMaterialCacheFieldData> FieldData;
 };

@@ -1,0 +1,144 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+
+#define NODE_CHILDREN (1u << MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2)
+#define SLOT_BITS     (3u * MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2)
+#define SLOT_MASK     (MATERIAL_CACHE_GLOBAL_GRID_NODE_SLOTS - 1u)
+
+struct FClaim
+{
+	float4 WorldToBrick[3];
+	uint3  BrickGrid;
+	uint   BrickTableOffset;
+	uint   OccupancyOffset;
+	uint   MipCount;
+	uint   BrickBlocksOffset;
+	uint   BrickMomentsOffset;
+};
+
+struct FIdentity
+{
+	uint Tag;
+	uint Flags;
+	uint PeerGroup;
+};
+
+struct FPlacement
+{
+	float4 BrickToWorld[3];
+};
+
+struct FSegment
+{
+	uint First;
+	uint Second;
+	uint Tag;
+	uint SegmentFlags;
+};
+
+uint3 SlotCoord(uint Slot)
+{
+	return uint3(Slot & (NODE_CHILDREN - 1u), (Slot >> MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2) & (NODE_CHILDREN - 1u), Slot >> (2u * MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2));
+}
+
+uint MakeSlot(uint Kind, uint Payload)
+{
+	return (Kind << MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT) | (Payload & MATERIAL_CACHE_GLOBAL_GRID_PAYLOAD_MASK);
+}
+
+uint3 UnpackGrid(uint Packed)
+{
+	return uint3(
+		Packed & MATERIAL_CACHE_GLOBAL_GRID_BRICK_GRID_MASK,
+		(Packed >> MATERIAL_CACHE_GLOBAL_GRID_BRICK_GRID_BITS) & MATERIAL_CACHE_GLOBAL_GRID_BRICK_GRID_MASK,
+		Packed >> (2u * MATERIAL_CACHE_GLOBAL_GRID_BRICK_GRID_BITS));
+}
+
+float3 ToBrick(FClaim Claim, float3 World)
+{
+	return float3(
+		dot(Claim.WorldToBrick[0].xyz, World) + Claim.WorldToBrick[0].w,
+		dot(Claim.WorldToBrick[1].xyz, World) + Claim.WorldToBrick[1].w,
+		dot(Claim.WorldToBrick[2].xyz, World) + Claim.WorldToBrick[2].w);
+}
+
+float3 ToWorld(FPlacement Placement, float3 Brick)
+{
+	return float3(
+		dot(Placement.BrickToWorld[0].xyz, Brick) + Placement.BrickToWorld[0].w,
+		dot(Placement.BrickToWorld[1].xyz, Brick) + Placement.BrickToWorld[1].w,
+		dot(Placement.BrickToWorld[2].xyz, Brick) + Placement.BrickToWorld[2].w);
+}
+
+float3 DirectionToWorld(FPlacement Placement, float3 Direction)
+{
+	return normalize(float3(
+		dot(Placement.BrickToWorld[0].xyz, Direction),
+		dot(Placement.BrickToWorld[1].xyz, Direction),
+		dot(Placement.BrickToWorld[2].xyz, Direction)));
+}
+
+uint FlatOf(int3 Coord, uint3 Grid)
+{
+	return (uint)((Coord.z * (int)Grid.y + Coord.y) * (int)Grid.x + Coord.x);
+}
+
+uint2 PackSegment(FSegment Segment)
+{
+	return uint2((Segment.First & 0xFFFFu) | (Segment.Second << 16u), (Segment.Tag & 0xFFFFu) | (Segment.SegmentFlags << 16u));
+}
+
+FSegment UnpackSegment(uint2 Packed)
+{
+	FSegment Out;
+	Out.First        = Packed.x & 0xFFFFu;
+	Out.Second       = Packed.x >> 16u;
+	Out.Tag          = Packed.y & 0xFFFFu;
+	Out.SegmentFlags = Packed.y >> 16u;
+	return Out;
+}
+
+bool IsMixed(FSegment Segment)
+{
+	return (Segment.SegmentFlags & MATERIAL_CACHE_GLOBAL_GRID_SEGMENT_MIXED) != 0u;
+}
+
+bool IsLeaf(FSegment Segment)
+{
+	return (Segment.SegmentFlags & MATERIAL_CACHE_GLOBAL_GRID_SEGMENT_LEAF) != 0u;
+}
+
+uint LeafFlags(uint InDepth, bool bMixed)
+{
+	return 
+		MATERIAL_CACHE_GLOBAL_GRID_SEGMENT_LEAF |
+		(InDepth << MATERIAL_CACHE_GLOBAL_GRID_SEGMENT_DEPTH_SHIFT) |
+		(bMixed ? MATERIAL_CACHE_GLOBAL_GRID_SEGMENT_MIXED : 0u);
+}
+
+uint DepthCountSlot(uint InDepth)
+{
+	return MATERIAL_CACHE_GLOBAL_GRID_COUNTER_DEPTH_FIRST + InDepth;
+}
+
+bool IsLeafEntry(uint2 Entry)
+{
+	return Entry.x != MATERIAL_CACHE_GLOBAL_GRID_NONE && ((Entry.y >> 16u) & MATERIAL_CACHE_GLOBAL_GRID_SEGMENT_LEAF) != 0u;
+}
+
+bool IsSubdividedEntry(uint2 Entry)
+{
+	return Entry.x != MATERIAL_CACHE_GLOBAL_GRID_NONE && ((Entry.y >> 16u) & MATERIAL_CACHE_GLOBAL_GRID_SEGMENT_LEAF) == 0u;
+}
+
+uint PackCounts(uint2 Counts)
+{
+	return Counts.x | (Counts.y << 16u);
+}
+
+uint2 UnpackCounts(uint Packed)
+{
+	return uint2(Packed & 0xFFFFu, Packed >> 16u);
+}

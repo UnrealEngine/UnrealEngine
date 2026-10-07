@@ -11,10 +11,11 @@
 #include "/Engine/Generated/UniformBuffers/MaterialCachePass.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheShadeCommon.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheNormalEncoding.ush"
 
 struct FMaterialCacheInterpolantsVSToPS
 {
-
+	float3 LocalPosition : MATERIAL_CACHE_LOCAL_POSITION;
 };
 
 struct FMaterialCacheVSToPS
@@ -41,9 +42,15 @@ void Main(
 	
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
 
+	const float3x3 LocalToWorld = DFToFloat3x3(GetInstanceToWorldDF(MaterialParameters));
+	const float3   FacetNormal  = GetMaterialCacheFacetNormal(
+		mul(ddx(PassInterpolants.LocalPosition), LocalToWorld),
+		mul(ddy(PassInterpolants.LocalPosition), LocalToWorld)
+	);
+
 	const float4 ScreenPosition          = SvPositionToResolvedScreenPosition(SvPosition);
 	const float3 TranslatedWorldPosition = MaterialParameters.WorldPosition_CamRelative;
-	
+
 	FPixelMaterialInputs PixelMaterialInputs;
 	CalcMaterialParametersEx(
 		MaterialParameters,
@@ -55,10 +62,20 @@ void Main(
 		Input.DualWorldPosition.xyz
 	);
 
-	FMaterialCacheABufferTag Top = GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
+	FMaterialCacheABufferTag Top = GetMaterialABuffer(MaterialParameters, PixelMaterialInputs, FacetNormal);
 	clip(Top.Clipped ? -1 : 1);
 
 	StoreMaterialABufferPixel(Top, Flags, BinData.ABufferPhysicalPosition, PagePixelPos);
-	
+
+	// Write positions and scale to side buffer, surface distance must be derived after compression
+	if (MaterialCachePass.bHasSurfaceDistance != 0)
+	{
+		const FMaterialCacheField      Field = LoadMaterialCacheField(GetMaterialCacheTagOffset(GetPrimitiveData(MaterialParameters.PrimitiveId)));
+		const FMaterialCacheFieldFrame Frame = GetMaterialCacheFieldFrame(Field);
+
+		const float3 PositionRelCentre = GetMaterialCacheFieldPlanePosition(Field, Frame, MaterialParameters.AbsoluteWorldPosition);
+		MaterialCachePass.RWMaterialCachePosition[BinData.ABufferPhysicalPosition + uint3(PagePixelPos, 0)] = float4(PositionRelCentre, 2.0f * Frame.HalfDiagonal);
+	}
+
 	MaterialCachePass.RWABuffer_R8Mask[BinData.ABufferPhysicalPosition + uint3(PagePixelPos, 0)] = 0xFF;
 }

@@ -3,6 +3,7 @@
 #include "Containers/UnrealString.h"
 #include "MaterialEditor/DEditorDoubleVectorParameterValue.h"
 #include "MaterialEditor/DEditorFontParameterValue.h"
+#include "MaterialEditor/DEditorMaterialCacheFieldParameterValue.h"
 #include "MaterialEditor/DEditorMaterialLayersParameterValue.h"
 #include "MaterialEditor/DEditorParameterValue.h"
 #include "MaterialEditor/DEditorRuntimeVirtualTextureParameterValue.h"
@@ -90,6 +91,11 @@ UDEditorSparseVolumeTextureParameterValue::UDEditorSparseVolumeTextureParameterV
 {
 }
 
+UDEditorMaterialCacheFieldParameterValue::UDEditorMaterialCacheFieldParameterValue(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
 UDEditorToonProfileParameterValue::UDEditorToonProfileParameterValue(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -163,6 +169,16 @@ static UDEditorParameterValue* CreateParameter_RuntimeVirtualTexture(UObject* Ow
 	if (Meta.Value.Type == EMaterialParameterType::RuntimeVirtualTexture)
 	{
 		Parameter->ParameterValue = Meta.Value.RuntimeVirtualTexture;
+	}
+	return Parameter;
+}
+
+static UDEditorParameterValue* CreateParameter_MaterialCacheField(UObject* Owner, const FMaterialParameterMetadata& Meta)
+{
+	UDEditorMaterialCacheFieldParameterValue* Parameter = NewObject<UDEditorMaterialCacheFieldParameterValue>(Owner);
+	if (Meta.Value.Type == EMaterialParameterType::MaterialCacheField)
+	{
+		Parameter->ParameterValue = Meta.Value.MaterialCacheField;
 	}
 	return Parameter;
 }
@@ -250,6 +266,7 @@ UDEditorParameterValue* UDEditorParameterValue::Create(UObject* Owner,
 	case EMaterialParameterType::StaticSwitch: Parameter = CreateParameter_StaticSwitch(Owner, Meta); break;
 	case EMaterialParameterType::ParameterCollection: Parameter = CreateParameter_ParameterCollection(Owner, Meta); break;
 	case EMaterialParameterType::ToonProfile: Parameter = CreateParameter_ToonProfile(Owner, Meta); break;
+	case EMaterialParameterType::MaterialCacheField: Parameter = CreateParameter_MaterialCacheField(Owner, Meta); break;
 	case EMaterialParameterType::StaticComponentMask: Parameter = CreateParameter_StaticComponentMask(Owner, Meta); break;
 	default: break;
 	}

@@ -41,6 +41,8 @@
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SpecularProfile.h"
 #include "Engine/ToonProfile.h"
+#include "MaterialCache/MaterialCacheField.h"
+#include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
@@ -579,6 +581,7 @@ bool FMaterialInstanceRenderProxy::GetParameterValue(EMaterialParameterType Type
 			case EMaterialParameterType::RuntimeVirtualTexture: bResult = RenderThread_GetParameterValue<const URuntimeVirtualTexture*>(ParameterInfo, OutValue); break;
 			case EMaterialParameterType::SparseVolumeTexture: bResult = RenderThread_GetParameterValue<const USparseVolumeTexture*>(ParameterInfo, OutValue); break;
 			case EMaterialParameterType::ParameterCollection: bResult = RenderThread_GetParameterValue<const UMaterialParameterCollection*>(ParameterInfo, OutValue); break;
+			case EMaterialParameterType::MaterialCacheField: bResult = RenderThread_GetParameterValue<const UMaterialCacheField*>(ParameterInfo, OutValue); break;
 			case EMaterialParameterType::ToonProfile:
 			{
 				bResult = RenderThread_GetParameterValue<const UToonProfile*>(ParameterInfo, OutValue);
@@ -785,6 +788,7 @@ void FMaterialInstanceRenderProxy::InitMIParameters(FMaterialInstanceParameterSe
 	ParameterSet.SparseVolumeTextureParameters.Sort(SortMaterialInstanceParametersPredicate<const USparseVolumeTexture*>);
 	ParameterSet.ParameterCollectionParameters.Sort(SortMaterialInstanceParametersPredicate<const UMaterialParameterCollection*>);
 	ParameterSet.ToonProfileParameters.Sort(SortMaterialInstanceParametersPredicate<const UToonProfile*>);
+	ParameterSet.MaterialCacheFieldParameters.Sort(SortMaterialInstanceParametersPredicate<const UMaterialCacheField*>);
 
 	StaticSwitchParameterArray.Array = MoveTemp(ParameterSet.StaticSwitchParameters);
 	ScalarParameterArray.Array = MoveTemp(ParameterSet.ScalarParameters);
@@ -796,6 +800,7 @@ void FMaterialInstanceRenderProxy::InitMIParameters(FMaterialInstanceParameterSe
 	SparseVolumeTextureParameterArray.Array = MoveTemp(ParameterSet.SparseVolumeTextureParameters);
 	ParameterCollectionParameterArray.Array = MoveTemp(ParameterSet.ParameterCollectionParameters);
 	ToonProfileParameterArray.Array = MoveTemp(ParameterSet.ToonProfileParameters);
+	MaterialCacheFieldParameterArray.Array = MoveTemp(ParameterSet.MaterialCacheFieldParameters);
 	UserSceneTextureOverrides = MoveTemp(ParameterSet.UserSceneTextureOverrides);
 	PostProcessBlendableOverrides = ParameterSet.PostProcessBlendableOverrides;
 
@@ -810,6 +815,7 @@ void FMaterialInstanceRenderProxy::InitMIParameters(FMaterialInstanceParameterSe
 	SparseVolumeTextureParameterArray.HashAddAllItems();
 	ParameterCollectionParameterArray.HashAddAllItems();
 	ToonProfileParameterArray.HashAddAllItems();
+	MaterialCacheFieldParameterArray.HashAddAllItems();
 }
 
 void FMaterialInstanceRenderProxy::EvaluateParameterCollections(FRHICommandListBase& RHICmdList, FUniformExpressionCache& OutUniformExpressionCache, const FMaterialRenderContext& Context, FUniformExpressionCacheAsyncUpdater* Updater) const
@@ -1200,6 +1206,7 @@ void UMaterialInstance::SwapLayerParameterIndices(int32 OriginalIndex, int32 New
 		SwapLayerParameterIndicesArray(RuntimeVirtualTextureParameterValues, OriginalIndex, NewIndex);
 		SwapLayerParameterIndicesArray(SparseVolumeTextureParameterValues, OriginalIndex, NewIndex);
 		SwapLayerParameterIndicesArray(ToonProfileParameterValues, OriginalIndex, NewIndex);
+		SwapLayerParameterIndicesArray(MaterialCacheFieldParameterValues, OriginalIndex, NewIndex);
 		SwapLayerParameterIndicesArray(FontParameterValues, OriginalIndex, NewIndex);
 		SwapLayerParameterIndicesArray(StaticParametersRuntime.StaticSwitchParameters, OriginalIndex, NewIndex);
 		if (EditorOnly)
@@ -1221,6 +1228,7 @@ void UMaterialInstance::RemoveLayerParameterIndex(int32 Index)
 	RemoveLayerParameterIndicesArray(RuntimeVirtualTextureParameterValues, Index);
 	RemoveLayerParameterIndicesArray(SparseVolumeTextureParameterValues, Index);
 	RemoveLayerParameterIndicesArray(ToonProfileParameterValues, Index);
+	RemoveLayerParameterIndicesArray(MaterialCacheFieldParameterValues, Index);
 	RemoveLayerParameterIndicesArray(FontParameterValues, Index);
 	RemoveLayerParameterIndicesArray(StaticParametersRuntime.StaticSwitchParameters, Index);
 	if (EditorOnly)
@@ -1283,6 +1291,9 @@ bool UMaterialInstance::UpdateParameters()
 			// Toon Profile parameters
 			bDirty = UpdateParameterSet<FToonProfileParameterValue, UMaterialExpressionSubstrateToonProfileParameter>(ToonProfileParameterValues, ParentMaterial) || bDirty;
 
+			// Material cache field parameters
+			bDirty = UpdateParameterSet<FMaterialCacheFieldParameterValue, UMaterialExpressionMaterialCacheFieldParameter>(MaterialCacheFieldParameterValues, ParentMaterial) || bDirty;
+
 			// Font parameters
 			bDirty = UpdateParameterSet<FFontParameterValue, UMaterialExpressionFontSampleParameter>(FontParameterValues, ParentMaterial) || bDirty;
 
@@ -1314,6 +1325,7 @@ bool UMaterialInstance::UpdateParameters()
 					RemapLayerParameterIndicesArray(RuntimeVirtualTextureParameterValues, RemapLayerIndices);
 					RemapLayerParameterIndicesArray(SparseVolumeTextureParameterValues, RemapLayerIndices);
 					RemapLayerParameterIndicesArray(ToonProfileParameterValues, RemapLayerIndices);
+					RemapLayerParameterIndicesArray(MaterialCacheFieldParameterValues, RemapLayerIndices);
 					RemapLayerParameterIndicesArray(FontParameterValues, RemapLayerIndices);
 					RemapLayerParameterIndicesArray(StaticParametersRuntime.StaticSwitchParameters, RemapLayerIndices);
 					RemapLayerParameterIndicesArray(EditorOnly->StaticParameters.StaticComponentMaskParameters, RemapLayerIndices);
@@ -1893,6 +1905,15 @@ void GameThread_InitMIParameters(const UMaterialInstance& Instance)
 		ParamRef.Value = FToonProfileParameterValue::GetValue(Parameter);
 	}
 
+	// Material cache field parameters
+	ParameterSet.MaterialCacheFieldParameters.Reserve(Instance.MaterialCacheFieldParameterValues.Num());
+	for (const FMaterialCacheFieldParameterValue& Parameter : Instance.MaterialCacheFieldParameterValues)
+	{
+		auto& ParamRef = ParameterSet.MaterialCacheFieldParameters.AddDefaulted_GetRef();
+		ParamRef.Info = Parameter.ParameterInfo;
+		ParamRef.Value = FMaterialCacheFieldParameterValue::GetValue(Parameter);
+	}
+
 	FStaticParameterSet StaticParamSet = Instance.GetStaticParameters();
 	ParameterSet.StaticSwitchParameters.Reserve(StaticParamSet.StaticSwitchParameters.Num());
 	for(const FStaticSwitchParameter& Param : StaticParamSet.StaticSwitchParameters)
@@ -2052,6 +2073,7 @@ bool UMaterialInstance::GetParameterOverrideValue(EMaterialParameterType Type, c
 	case EMaterialParameterType::SparseVolumeTexture: bResult = GameThread_GetParameterValue(SparseVolumeTextureParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::Font: bResult = GameThread_GetParameterValue(FontParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::ToonProfile: bResult = GameThread_GetParameterValue(ToonProfileParameterValues, ParameterInfo, OutResult); break;
+	case EMaterialParameterType::MaterialCacheField: bResult = GameThread_GetParameterValue(MaterialCacheFieldParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::StaticSwitch: bResult = GameThread_GetParameterValue(StaticParametersRuntime.StaticSwitchParameters, ParameterInfo, OutResult); break;
 #if WITH_EDITORONLY_DATA
 	case EMaterialParameterType::StaticComponentMask:
@@ -2530,8 +2552,17 @@ void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures
 void UMaterialInstance::OverrideTexture(const UTexture* InTextureToOverride, UTexture* OverrideTexture, ERHIFeatureLevel::Type InFeatureLevel)
 {
 #if WITH_EDITOR
-	// Resolves through the parent chain to the resource this instance renders with, including a parent's static permutation resource.
-	FMaterialResource* SourceMaterialResource = GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+	FMaterialResource* SourceMaterialResource = nullptr;
+	if (bHasStaticPermutationResource)
+	{
+		SourceMaterialResource = GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+	}
+	else
+	{
+		//@todo - this isn't handling chained MIC's correctly, where a parent in the chain has static parameters
+		UMaterial* Material = GetMaterial();
+		SourceMaterialResource = Material->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
+	}
 
 	if (SourceMaterialResource)
 	{
@@ -2544,15 +2575,9 @@ void UMaterialInstance::OverrideTexture(const UTexture* InTextureToOverride, UTe
 			{
 				const FMaterialTextureParameterInfo& Parameter = Parameters[i];
 
-				// Evaluate the expression in terms of this material instance, the same way as FMaterialRenderContext::GetTextureParameterValue.
-				// Only values set on the instance chain are taken by name, otherwise use this slot's own default texture.
-				// The named default can differ from the slot default when several parameters share a name with different default textures.
-				UTexture* Texture = nullptr;
-				if (Parameter.ParameterInfo.Name.IsNone() || !GetTextureParameterValue(Parameter.ParameterInfo, Texture, /*bOveriddenOnly*/ true))
-				{
-					Texture = Cast<UTexture>(SourceMaterialResource->GetMatDefaultTextureAtIdx(Parameter.TextureIndex));
-				}
-
+				// Evaluate the expression in terms of this material instance.
+				UTexture* Texture = NULL;
+				Parameter.GetGameThreadTextureValue(this, *SourceMaterialResource, Texture);
 				if (Texture != NULL && Texture == InTextureToOverride)
 				{
 					// Override this texture!
@@ -3325,6 +3350,7 @@ void UMaterialInstance::GetAllParametersOfType(EMaterialParameterType Type, TMap
 		case EMaterialParameterType::StaticSwitch: GameThread_ApplyParameterOverrides(Instance->StaticParametersRuntime.StaticSwitchParameters, LayerIndexRemap, bSetOverride, OverridenParameters, OutParameters); break;
 		case EMaterialParameterType::ParameterCollection: GameThread_ApplyParameterOverrides(Instance->ParameterCollectionParameterValues, LayerIndexRemap, bSetOverride, OverridenParameters, OutParameters); break;
 		case EMaterialParameterType::ToonProfile: GameThread_ApplyParameterOverrides(Instance->ToonProfileParameterValues, LayerIndexRemap, bSetOverride, OverridenParameters, OutParameters); break;
+		case EMaterialParameterType::MaterialCacheField: GameThread_ApplyParameterOverrides(Instance->MaterialCacheFieldParameterValues, LayerIndexRemap, bSetOverride, OverridenParameters, OutParameters); break;
 #if WITH_EDITORONLY_DATA
 		case EMaterialParameterType::StaticComponentMask:
 			GameThread_ApplyParameterOverrides(Instance->GetEditorOnlyData()->StaticParameters.StaticComponentMaskParameters, LayerIndexRemap, bSetOverride, OverridenParameters, OutParameters);
@@ -4675,6 +4701,17 @@ void UMaterialInstance::PostLoad()
 		}
 	}
 
+	// Do the same for material cache fields
+	for (int32 ValueIndex = 0; ValueIndex < MaterialCacheFieldParameterValues.Num(); ValueIndex++)
+	{
+		// Make sure the field is postloaded so its payload isn't empty when the uniform stack reads it.
+		UMaterialCacheField* Value = MaterialCacheFieldParameterValues[ValueIndex].ParameterValue;
+		if (Value)
+		{
+			Value->ConditionalPostLoad();
+		}
+	}
+
 	// Do the same for toon profiles
 	for (int32 ValueIndex = 0; ValueIndex < ToonProfileParameterValues.Num(); ValueIndex++)
 	{
@@ -5275,6 +5312,7 @@ void UMaterialInstance::ReserveParameterValuesInternal(EMaterialParameterType Ty
 	case EMaterialParameterType::RuntimeVirtualTexture: RuntimeVirtualTextureParameterValues.Reserve(Capacity); break;
 	case EMaterialParameterType::SparseVolumeTexture: SparseVolumeTextureParameterValues.Reserve(Capacity); break;
 	case EMaterialParameterType::ToonProfile: ToonProfileParameterValues.Reserve(Capacity); break;
+	case EMaterialParameterType::MaterialCacheField: MaterialCacheFieldParameterValues.Reserve(Capacity); break;
 	default: checkNoEntry();
 	}
 }
@@ -5306,6 +5344,7 @@ void UMaterialInstance::AddParameterValueInternal(const FMaterialParameterInfo& 
 	case EMaterialParameterType::RuntimeVirtualTexture: RuntimeVirtualTextureParameterValues.Emplace(ParameterInfo, Value.RuntimeVirtualTexture); break;
 	case EMaterialParameterType::SparseVolumeTexture: SparseVolumeTextureParameterValues.Emplace(ParameterInfo, Value.SparseVolumeTexture); break;
 	case EMaterialParameterType::ToonProfile: ToonProfileParameterValues.Emplace(ParameterInfo, Value.ToonProfile); break;
+	case EMaterialParameterType::MaterialCacheField: MaterialCacheFieldParameterValues.Emplace(ParameterInfo, Value.MaterialCacheField); break;
 	case EMaterialParameterType::StaticSwitch: break;
 	default: checkNoEntry();
 	}
@@ -5337,6 +5376,7 @@ void UMaterialInstance::SetParameterValueInternal(const FMaterialParameterInfo& 
 	case EMaterialParameterType::RuntimeVirtualTexture: SetRuntimeVirtualTextureParameterValueInternal(ParameterInfo, Value.RuntimeVirtualTexture); break;
 	case EMaterialParameterType::SparseVolumeTexture: SetSparseVolumeTextureParameterValueInternal(ParameterInfo, Value.SparseVolumeTexture); break;
 	case EMaterialParameterType::ToonProfile: SetToonProfileParameterValueInternal(ParameterInfo, Value.ToonProfile); break;
+	case EMaterialParameterType::MaterialCacheField: SetMaterialCacheFieldParameterValueInternal(ParameterInfo, Value.MaterialCacheField); break;
 	case EMaterialParameterType::ParameterCollection: SetParameterCollectionParameterValueInternal(ParameterInfo, Value.ParameterCollection); break;
 	default: checkNoEntry();
 	}
@@ -5646,6 +5686,41 @@ void UMaterialInstance::SetRuntimeVirtualTextureParameterValueInternal(const FMa
 	}
 }
 
+void UMaterialInstance::SetMaterialCacheFieldParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, UMaterialCacheField* Value)
+{
+	LLM_SCOPE(ELLMTag::MaterialInstance);
+
+	if (Value)
+	{
+		Value->ConditionalPostLoad();
+	}
+
+	FMaterialCacheFieldParameterValue* ParameterValue = GameThread_FindParameterByName(MaterialCacheFieldParameterValues, ParameterInfo);
+
+	bool bForceUpdate = false;
+	if (!ParameterValue)
+	{
+		// If there's no element for the named parameter in array yet, add one.
+		ParameterValue = new(MaterialCacheFieldParameterValues) FMaterialCacheFieldParameterValue;
+		ParameterValue->ParameterInfo = ParameterInfo;
+		ParameterValue->ExpressionGUID.Invalidate();
+		bForceUpdate = true;
+	}
+
+	// Don't enqueue an update if it isn't needed
+	if (bForceUpdate || ParameterValue->ParameterValue != Value)
+	{
+		ParameterValue->ParameterValue = Value;
+
+		// Update the material instance data in the rendering thread.
+		GameThread_UpdateMIParameter(this, *ParameterValue);
+
+#if WITH_EDITOR
+		FObjectCacheEventSink::NotifyMaterialChanged_Concurrent(this);
+#endif
+	}
+}
+
 void UMaterialInstance::SetSparseVolumeTextureParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, USparseVolumeTexture* Value)
 {
 	LLM_SCOPE(ELLMTag::MaterialInstance);
@@ -5766,6 +5841,7 @@ void UMaterialInstance::ClearParameterValuesInternal(EMaterialInstanceClearParam
 		DoubleVectorParameterValues.Empty();
 		ParameterCollectionParameterValues.Empty();
 		ToonProfileParameterValues.Empty();
+		MaterialCacheFieldParameterValues.Empty();
 		bUpdateResource = true;
 	}
 
@@ -6298,6 +6374,7 @@ void UMaterialInstance::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSiz
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(RuntimeVirtualTextureParameterValues.Num() * sizeof(THashedMaterialParameterMap<const URuntimeVirtualTexture*>::TNamedParameter));
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(SparseVolumeTextureParameterValues.Num() * sizeof(THashedMaterialParameterMap<const USparseVolumeTexture*>::TNamedParameter));
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ToonProfileParameterValues.Num() * sizeof(THashedMaterialParameterMap<const UToonProfile*>::TNamedParameter));
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(MaterialCacheFieldParameterValues.Num() * sizeof(THashedMaterialParameterMap<const UMaterialCacheField*>::TNamedParameter));
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(FontParameterValues.Num() * sizeof(THashedMaterialParameterMap<const UTexture*>::TNamedParameter));
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ParameterCollectionParameterValues.Num() * sizeof(THashedMaterialParameterMap<const UMaterialParameterCollection*>::TNamedParameter));
 
@@ -6309,6 +6386,7 @@ void UMaterialInstance::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSiz
 		if (RuntimeVirtualTextureParameterValues.Num()) CumulativeResourceSize.AddDedicatedSystemMemoryBytes(FDefaultSparseSetAllocator::GetNumberOfHashBuckets(RuntimeVirtualTextureParameterValues.Num()) * sizeof(uint16));
 		if (SparseVolumeTextureParameterValues.Num()) CumulativeResourceSize.AddDedicatedSystemMemoryBytes(FDefaultSparseSetAllocator::GetNumberOfHashBuckets(SparseVolumeTextureParameterValues.Num()) * sizeof(uint16));
 		if (ToonProfileParameterValues.Num()) CumulativeResourceSize.AddDedicatedSystemMemoryBytes(FDefaultSparseSetAllocator::GetNumberOfHashBuckets(ToonProfileParameterValues.Num()) * sizeof(uint16));
+		if (MaterialCacheFieldParameterValues.Num()) CumulativeResourceSize.AddDedicatedSystemMemoryBytes(FDefaultSparseSetAllocator::GetNumberOfHashBuckets(MaterialCacheFieldParameterValues.Num()) * sizeof(uint16));
 		if (FontParameterValues.Num()) CumulativeResourceSize.AddDedicatedSystemMemoryBytes(FDefaultSparseSetAllocator::GetNumberOfHashBuckets(FontParameterValues.Num()) * sizeof(uint16));
 		if (ParameterCollectionParameterValues.Num()) CumulativeResourceSize.AddDedicatedSystemMemoryBytes(FDefaultSparseSetAllocator::GetNumberOfHashBuckets(ParameterCollectionParameterValues.Num()) * sizeof(uint16));
 	}
@@ -6917,7 +6995,11 @@ bool UMaterialInstance::Equivalent(const UMaterialInstance* CompareTo) const
 	if (!CompareValueArraysByExpressionGUID(ToonProfileParameterValues, CompareTo->ToonProfileParameterValues))
 	{
 		return false;
-	}	
+	}
+	if (!CompareValueArraysByExpressionGUID(MaterialCacheFieldParameterValues, CompareTo->MaterialCacheFieldParameterValues))
+	{
+		return false;
+	}
 	if (!CompareValueArraysByExpressionGUID(FontParameterValues, CompareTo->FontParameterValues))
 	{
 		return false;
@@ -6949,7 +7031,8 @@ bool UMaterialInstance::HasAnyParameterOverride() const
 		|| !UserSceneTextureOverrides.IsEmpty()
 		|| !FontParameterValues.IsEmpty()
 		|| !ParameterCollectionParameterValues.IsEmpty()
-		|| !ToonProfileParameterValues.IsEmpty();
+		|| !ToonProfileParameterValues.IsEmpty()
+		|| !MaterialCacheFieldParameterValues.IsEmpty();
 }
 
 bool UMaterialInstance::IsRedundant() const
@@ -7362,6 +7445,7 @@ void UMaterialInstance::CopyMaterialUniformParametersInternal(UMaterialInterface
 				MergeParameterOverrides(RuntimeVirtualTextureParameterValues, AsInstance->RuntimeVirtualTextureParameterValues, ExistingIndexByName);
 				MergeParameterOverrides(SparseVolumeTextureParameterValues, AsInstance->SparseVolumeTextureParameterValues, ExistingIndexByName);
 				MergeParameterOverrides(ToonProfileParameterValues, AsInstance->ToonProfileParameterValues, ExistingIndexByName);
+				MergeParameterOverrides(MaterialCacheFieldParameterValues, AsInstance->MaterialCacheFieldParameterValues, ExistingIndexByName);
 				MergeParameterOverrides(ParameterCollectionParameterValues, AsInstance->ParameterCollectionParameterValues, ExistingIndexByName);
 				// No fonts?
 			}

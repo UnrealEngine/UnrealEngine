@@ -979,7 +979,8 @@ protected:
 		int32 TextureReferenceIndex = INDEX_NONE,
 		bool AutomaticViewMipBias = false,
 		bool AdaptiveVirtualTexture = false,
-		bool EnableFeedback = true
+		bool EnableFeedback = true,
+		bool bPointSample = false
 	) override;
 
 	virtual int32 TextureProperty(int32 TextureIndex, EMaterialExposedTextureProperty Property) override;
@@ -989,11 +990,21 @@ protected:
 
 	FMaterialCacheTag& FindOrAddMaterialTagStack(const FMaterialCacheTagLayout& Layout);
 	
-	virtual int32 MaterialCacheTextureDescriptor(const FMaterialCacheTagLayout& Layout, int32 PrimitiveIDIndex, uint32 LayerIndex) override;
-	virtual int32 SampleMaterialCache(const FMaterialCacheTagLayout& Layout, int32 PrimitiveIDIndex, int32 TexCoordIndex) override;
+	virtual int32 MaterialCacheTextureDescriptor(const FMaterialCacheTagLayout& Layout, int32 FieldIndex, uint32 LayerIndex) override;
+	virtual int32 SampleMaterialCache(const FMaterialCacheTagLayout& Layout, int32 FieldIndex, int32 TexCoordIndex, int32 MipValue0Index, int32 MipValue1Index, ETextureMipValueMode MipValueMode) override;
+	virtual int32 MaterialCacheFieldUV(int32 FieldIndex, int32 PositionIndex, bool bAnalytic) override;
+	virtual int32 MaterialCacheFieldTagAt(int32 PositionIndex) override;
+	virtual int32 MaterialCacheFieldParameter(FName ParameterName, class UMaterialCacheField* DefaultValue) override;
+	virtual int32 MaterialCachePrimitiveTagOffset(int32 PrimitiveIdIndex) override;
+	virtual int32 MaterialCacheSurfaceDistance(int32 FieldIndex, int32 PositionIndex, int32 UVIndex, int32 NormalIndex, int32 PlaneIndex, int32 FallbackIndex) override;
+	virtual int32 MaterialCacheDitherUV(int32 UVIndex) override;
+	virtual int32 SampleMaterialCacheAttribute(const FMaterialCacheTagLayout& Layout, int32 FieldIndex, int32 TexCoordIndex, int32 PackedAttributeIndex, int32 MipValue0Index, int32 MipValue1Index, ETextureMipValueMode MipValueMode, bool bPointSample) override;
+	FString GetMaterialCacheTagOffsetArgument(int32 FieldIndex);
+	FString GetMaterialCacheFieldArgument(int32 FieldIndex);
 	virtual int32 DefaultMaterialCacheAttribute(const FMaterialCacheTagLayout& Layout) override;
 	virtual int32 SetMaterialCacheAttribute(const FMaterialCacheTagLayout& Layout, int32 AttributeSet, int32 AttributeIndex, int32 Value) override;
 	virtual int32 GetMaterialCacheAttribute(const FMaterialCacheTagLayout& Layout, int32 AttributeSet, int32 AttributeIndex) override;
+	virtual int32 GetMaterialCacheGeometricNormal(const FMaterialCacheTagLayout& Layout, int32 AttributeSet) override;
 	virtual int32 MaterialCacheOutput(UMaterialExpressionCustomOutput* CustomOutput, const FMaterialCacheTagLayout& Layout, int32 AttributeSet) override;
 	
 	virtual int32 TextureDecalMipmapLevel(int32 TextureSizeInput) override;

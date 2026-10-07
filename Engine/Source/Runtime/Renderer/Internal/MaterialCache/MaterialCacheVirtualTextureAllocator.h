@@ -7,12 +7,16 @@
 #include "RenderGraphBuilder.h"
 #include "Containers/BinaryHeap.h"
 #include "MaterialCache/MaterialCacheAttribute.h"
+#include "MaterialCache/MaterialCacheResidency.h"
+#include "MaterialCache/MaterialCacheStats.h"
+#include "Misc/Guid.h"
 
 class FMaterialCacheVirtualProducer;
 
 class FMaterialCacheVirtualTextureAllocator : public IMaterialCacheVirtualTextureAllocator
 {
 public:
+	FMaterialCacheVirtualTextureAllocator();
 	~FMaterialCacheVirtualTextureAllocator() override = default;
 
 	/** Update all allocations */
@@ -20,13 +24,26 @@ public:
 
 	/** Debug only, recreate all allocations from their most coarse representations */
 	void DebugRecreateCoarse(FRHICommandListBase& RHICmdList);
-	
+
+	struct FDebugAllocation
+	{
+		const FMaterialCacheVirtualTextureAllocation* Allocation = nullptr;
+
+		/** Backing producer, may be null if the allocation failed */
+		class FVirtualTextureProducer* Producer = nullptr;
+
+		uint32 RequestedLevel = 0;
+	};
+
+	void GetDebugAllocations(TArray<FDebugAllocation>& OutAllocations) const;
+
 public: /** IMaterialCacheVirtualTextureAllocator */
 	virtual FMaterialCacheVirtualTextureAllocation* Allocate(FRHICommandListBase& RHICmdList, FSceneInterface* Scene, const FMaterialCacheVirtualTextureDescription& Desc) override;
 	virtual void Reallocate(FRHICommandListBase& RHICmdList, FMaterialCacheVirtualTextureAllocation* Allocation) override;
 	virtual void UpdateStreamingData(FRHICommandListBase& RHICmdList, FMaterialCacheVirtualTextureAllocation* Allocation, FVirtualTextureBuiltData* InStreamingVTData, int32 InStreamLowMips) override;
 	virtual void Deallocate(FMaterialCacheVirtualTextureAllocation* Texture) override;
 	virtual void Flush(FMaterialCacheVirtualTextureAllocation* Allocation, const FVector2f& MinUV, const FVector2f& MaxUV) override;
+	virtual void RegisterResidencyTask(FMaterialCacheVirtualTextureAllocation* Allocation, FMaterialCacheResidencyTask* Task) override;
 
 	/** Installation */
 	/** Initialize the global allocator */
@@ -51,6 +68,9 @@ private:
 		
 		/** Current requested level */
 		uint32 RequestedLevel = UnassignedRequestedLevel;
+
+		/** Finest level any live residency request needs, UnassignedRequestedLevel when there are none */
+		uint32 ResidencyRequestedLevel = UnassignedRequestedLevel;
 	};
 
 	void ProcessFeedback(FRHICommandListBase& RHICmdList, uint32 Frame);
@@ -72,7 +92,57 @@ private:
 	
 	uint32 GetRequiredTileCount(FAllocationEntry& Entry);
 	bool CanAllocate(uint32 TileCount);
-	
+
+private:
+	enum class EResidencyEval : uint8
+	{
+		NoBacking,
+		TooCoarse,
+		LevelOutOfRange,
+		InvalidRegion,
+		RegionTooLarge,
+		Evaluated,
+	};
+
+	struct FResidencyRequest
+	{
+		TRefCountPtr<FMaterialCacheResidencyTask> Task;
+		FMaterialCacheVirtualTextureAllocation* Allocation = nullptr;
+		double AcquireDeadline = 0.0;
+		FVirtualTextureProducerHandle PinnedProducerHandle;
+		FIntRect PinnedTileRect = FIntRect(0, 0, 0, 0);
+		int32 PinnedLevel = 0;
+		int32 PinnedTileCount = 0;
+		bool bAcquired = false;
+		bool bPinApplied = false;
+	};
+
+	struct FResidencyEvaluation
+	{
+		EResidencyEval Result = EResidencyEval::NoBacking;
+		FIntRect TileRect = FIntRect(0, 0, 0, 0);
+		int32 Level = 0;
+		int32 TileCount = 0;
+		int32 ResidentTileCount = 0;
+	};
+
+	void InvalidateResidencyTasks(const FMaterialCacheVirtualTextureAllocation& Allocation);
+	void UpdateResidencyRequests();
+	bool UpdateResidencyTask(FResidencyRequest& Request, double Now);
+	FResidencyEvaluation EvaluateResidency(const FMaterialCacheVirtualTextureAllocation& Allocation, const FBox2f& UVRegion, int32 MipLevel) const;
+	void RequestResidencyTiles(FResidencyRequest& Request, const FResidencyEvaluation& Eval);
+	bool ApplyResidencyPin(FResidencyRequest& Request, const FResidencyEvaluation& Eval);
+	void ReleaseResidencyPin(FResidencyRequest& Request);
+	void ForgetResidencyPin(FResidencyRequest& Request);
+
+	static FMaterialCacheResidencyResult MakeResidencyResult(const FResidencyEvaluation& Eval);
+
+	int32 FindFinestResidentLevel(
+		const FMaterialCacheVirtualTextureAllocation& Allocation,
+		const FBox2f& UVRegion,
+		int32 MipLevel
+	) const;
+
 private:
 	FMaterialCacheVirtualTextureAllocatorStats Stats; 
 	
@@ -90,12 +160,26 @@ private:
 	
 	/** Per allocation LRU */
 	FBinaryHeap<uint32, uint32> LRUHeap;
-	
+
+	/** All live residency requests, jointly owned with the game thread handles */
+	TArray<FResidencyRequest> ResidencyRequests;
+
 private:
 	/** Book-keeping */
 	int32 LiveBackingAllocations = 0;
 	int32 TotalMappedTileCount   = 0;
+
+	/** Number of tiles currently held by residency pins, charged against the pin budget */
+	int32 PinnedTileCount = 0;
 	
-	/** All allocations should share a single space */
-	uint8 DesignatedSpace = VIRTUALTEXTURE_INVALID_FORCE_SPACEID; 
+	struct FDesignatedSpace
+	{
+		uint8 SpaceID = VIRTUALTEXTURE_INVALID_FORCE_SPACEID;
+
+		/** Allocations of this tag still in the space, so the designation can be dropped with the last one */
+		int32 LiveAllocations = 0;
+	};
+
+	/** Designated space per tag layout guid */
+	TMap<FGuid, FDesignatedSpace> DesignatedSpaces;
 };

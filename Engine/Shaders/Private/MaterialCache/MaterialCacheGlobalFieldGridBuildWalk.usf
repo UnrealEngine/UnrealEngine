@@ -1,0 +1,271 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildCommon.ush"
+
+#ifndef BOUNDARY_TEST
+#define BOUNDARY_TEST 0
+#endif // BOUNDARY_TEST
+
+#define RANGE_INSET 1e-4f
+
+StructuredBuffer<uint4>   InstanceClaims;
+StructuredBuffer<uint2>   InstanceIdentities;
+StructuredBuffer<float4>  InstancePlacements;
+StructuredBuffer<int4>    CellCoords;
+StructuredBuffer<uint2>   CellRanges;
+StructuredBuffer<uint>    CellCandidates;
+StructuredBuffer<uint2>   FieldBrickTable;
+StructuredBuffer<uint4>   FieldBrickBlocks;
+StructuredBuffer<uint2>   FieldBrickMoments;
+StructuredBuffer<uint>    FieldOccupancyMips;
+
+RWStructuredBuffer<uint2> WalkList;
+RWStructuredBuffer<uint2> Records;
+RWStructuredBuffer<uint4> RecordMeta;
+RWStructuredBuffer<uint>  RecordChildren;
+RWStructuredBuffer<uint>  RecordArrivals;
+RWStructuredBuffer<uint>  Counters;
+
+int3  OriginCell;
+uint  Levels;
+uint  Depth;
+uint  CellCount;
+uint  WalkCapacity;
+uint  WalkReadSlot;
+uint  WalkEndSlot;
+float CellSize;
+
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildFields.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildMips.ush"
+
+bool FieldRangeOf(FClaim Claim, float3 SlotMin, float SlotSize, out int3 OutMin, out int3 OutMax)
+{
+	float3 Lo = (float3)1e30f;
+	float3 Hi = (float3)-1e30f;
+
+	// Brick bounds
+	for (uint Corner = 0u; Corner < 8u; Corner++)
+	{
+		const float3 Offset = float3((Corner & 1u) ? 1.0f : 0.0f, (Corner & 2u) ? 1.0f : 0.0f, (Corner & 4u) ? 1.0f : 0.0f);
+		const float3 Brick  = ToBrick(Claim, SlotMin + Offset * SlotSize);
+		Lo = min(Lo, Brick);
+		Hi = max(Hi, Brick);
+	}
+
+	// Small padding
+	const float3 Inset = (Hi - Lo) * RANGE_INSET;
+	Lo += Inset;
+	Hi -= Inset;
+
+	OutMin = max((int3)floor(Lo), (int3)0);
+	OutMax = min((int3)floor(Hi), (int3)Claim.BrickGrid - 1);
+	return all(OutMin <= OutMax);
+}
+
+bool PresentIn(uint Placement, float3 SlotMin, float SlotSize, bool bExact, out bool bOutSingle)
+{
+	bOutSingle = false;
+
+	const FClaim Claim = LoadClaim(Placement);
+
+	// Is in range?
+	int3 Min;
+	int3 Max;
+	if (!FieldRangeOf(Claim, SlotMin, SlotSize, Min, Max) || !AnyOccupiedIn(Claim, Min, Max, bExact))
+	{
+		return false;
+	}
+
+	bOutSingle = all(Min == Max);
+	return true;
+}
+
+bool BeyondBoundaryOf(uint Placement, float3 SlotMin, float SlotSize)
+{
+	const float3 Centre = SlotMin + 0.5f * SlotSize;
+
+	FMaterialCacheFisherSurface Surface;
+	if (!GetFieldBrickSurface(LoadClaim(Placement), LoadPlacement(Placement), Centre, Surface) || !Surface.bBoundary)
+	{
+		return false;
+	}
+
+	const float Distance = dot(Surface.BoundaryNormal, Centre - Surface.BoundaryPoint);
+	const float Reach    = 0.5f * SlotSize * dot(abs(Surface.BoundaryNormal), (float3)1.0f);
+	return Distance + Reach < 0.0f;
+}
+
+[numthreads(MATERIAL_CACHE_GLOBAL_GRID_NODE_SLOTS, 1, 1)]
+void WalkCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint Group = GroupId.y * MATERIAL_CACHE_GLOBAL_GRID_MAX_GROUPS + GroupId.x;
+
+	uint Cell       = Group;
+	uint ParentPath = 0u;
+	uint Record     = Group;
+
+	// Nested?
+	if (Depth > 1u)
+	{
+		const uint Entry = Counters[WalkReadSlot] + Group;
+		
+		// Beyond entry list?
+		if (Entry >= min(Counters[WalkEndSlot], WalkCapacity))
+		{
+			return;
+		}
+
+		const uint2 Listed = WalkList[Entry];
+		Cell       = Listed.x;
+		ParentPath = Listed.y;
+		Record     = CellCount + Entry;
+	}
+
+	// Root
+	else
+	{
+		// Beyond root count?
+		if (Group >= CellCount)
+		{
+			return;
+		}
+
+		// Reset shared
+		if (GroupIndex == 0u)
+		{
+			RecordMeta[Record]     = uint4(Cell, MATERIAL_CACHE_GLOBAL_GRID_NONE, 0u, 0u);
+			RecordChildren[Record] = 0u;
+			RecordArrivals[Record] = 0u;
+		}
+	}
+	
+	AllMemoryBarrierWithGroupSync();
+
+	const uint   Path     = (ParentPath << SLOT_BITS) | GroupIndex;
+	const bool   bBricks  = Depth == Levels;
+	const float  SlotSize = CellSize / (float)(1u << (MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2 * Depth));
+	const float3 SlotMin  = SlotMinOf(CellCoords[Cell].xyz, Path, Depth);
+	const uint2  Range    = CellRanges[Cell];
+
+	uint Present = 0u;
+	uint First   = MATERIAL_CACHE_GLOBAL_GRID_NO_PLACEMENT;
+	uint Second  = MATERIAL_CACHE_GLOBAL_GRID_NO_PLACEMENT;
+	uint Beyond  = MATERIAL_CACHE_GLOBAL_GRID_NO_PLACEMENT;
+	uint Tag     = MATERIAL_CACHE_GLOBAL_GRID_NONE;
+	
+	bool bOneTag = true;
+	bool bSingle = true;
+
+	// Handle all candidates
+	for (uint CandidateIndex = 0u; CandidateIndex < Range.y; CandidateIndex++)
+	{
+		const uint Placement = CellCandidates[Range.x + CandidateIndex];
+
+		// Check presence
+		bool bSingleSlot;
+		if (!PresentIn(Placement, SlotMin, SlotSize, bBricks, bSingleSlot))
+		{
+			continue;
+		}
+
+		// If with boundary test, reject insertions beyond the boundary plane
+		// TODO: Multi-slot?
+#if BOUNDARY_TEST
+		if (bSingleSlot && BeyondBoundaryOf(Placement, SlotMin, SlotSize))
+		{
+			Beyond = Beyond == MATERIAL_CACHE_GLOBAL_GRID_NO_PLACEMENT ? Placement : Beyond;
+			continue;
+		}
+#endif // BOUNDARY_TEST
+
+		// Track exclusivity
+		const uint OwnerTag = LoadIdentity(Placement).Tag;
+		bOneTag = bOneTag && (Tag == MATERIAL_CACHE_GLOBAL_GRID_NONE || Tag == OwnerTag);
+		Tag     = Tag == MATERIAL_CACHE_GLOBAL_GRID_NONE ? OwnerTag : Tag;
+		bSingle = bSingle && bSingleSlot;
+		First   = Present == 0u ? Placement : First;
+		Second  = Present == 1u ? Placement : Second;
+		
+		Present++;
+	}
+
+#if BOUNDARY_TEST
+	if (Present == 0u && Beyond != MATERIAL_CACHE_GLOBAL_GRID_NO_PLACEMENT)
+	{
+		First   = Beyond;
+		Tag     = LoadIdentity(Beyond).Tag;
+		Present = 1u;
+	}
+#endif // BOUNDARY_TEST
+
+	// Are we singular, or do we need to subdivide?
+	const bool bSingular  = Present > 0u && (Present == 1u || bOneTag || bBricks || bSingle);
+	const bool bSubdivide = Present > 0u && !bSingular;
+
+	uint2 Entry = uint2(MATERIAL_CACHE_GLOBAL_GRID_NONE, MATERIAL_CACHE_GLOBAL_GRID_NONE);
+	if (bSingular)
+	{
+		FSegment Leaf;
+		Leaf.First        = First;
+		Leaf.Second       = Second;
+		Leaf.Tag          = bOneTag ? Tag : 0u;
+		Leaf.SegmentFlags = LeafFlags(Depth, !bOneTag);
+		Entry = PackSegment(Leaf);
+	}
+
+	// Reduce over wave
+	const uint ListTotal  = WaveActiveSum(bSubdivide ? 1u : 0u);
+	const uint ListOffset = WavePrefixSum(bSubdivide ? 1u : 0u);
+
+	// Allocate base
+	uint ListBase = 0u;
+	if (WaveIsFirstLane() && ListTotal > 0u)
+	{
+		InterlockedAdd(Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_WALK], ListTotal, ListBase);
+	}
+	
+	// Share
+	ListBase = WaveReadLaneFirst(ListBase);
+
+	uint Listed = 0u;
+	if (bSubdivide)
+	{
+		const uint Index = ListBase + ListOffset;
+		
+		// If we overflow, let the host know
+		if (Index < WalkCapacity)
+		{
+			const uint Child = CellCount + Index;
+			WalkList[Index]       = uint2(Cell, Path);
+			RecordMeta[Child]     = uint4(Cell, Record, Depth, Path);
+			RecordChildren[Child] = 0u;
+			RecordArrivals[Child] = 0u;
+			Entry  = uint2(Child, 0u);
+			Listed = 1u;
+		}
+		else
+		{
+			FSegment Leaf;
+			Leaf.First        = First;
+			Leaf.Second       = MATERIAL_CACHE_GLOBAL_GRID_NO_PLACEMENT;
+			Leaf.Tag          = LoadIdentity(First).Tag;
+			Leaf.SegmentFlags = LeafFlags(Depth, false);
+			Entry = PackSegment(Leaf);
+			
+			// Host will pick up and recompute
+			InterlockedOr(Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_OVERFLOW], MATERIAL_CACHE_GLOBAL_GRID_OVERFLOW_WALK);
+		}
+	}
+
+	// Write record
+	Records[Record * MATERIAL_CACHE_GLOBAL_GRID_NODE_SLOTS + GroupIndex] = Entry;
+
+	// Write child count tails for record building
+	const uint ListedTotal = WaveActiveSum(Listed);
+	if (WaveIsFirstLane() && ListedTotal > 0u)
+	{
+		InterlockedAdd(RecordChildren[Record], ListedTotal);
+	}
+}

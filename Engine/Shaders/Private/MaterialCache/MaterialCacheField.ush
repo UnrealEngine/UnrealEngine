@@ -1,0 +1,402 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "/Engine/Private/DoubleFloat.ush"
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+#include "/Engine/Private/MaterialCache/MaterialCacheFieldBrickMoments.ush"
+
+#define MATERIAL_CACHE_FIELD_SENTINEL_UNORM (65534.5f / 65535.0f)
+#define MATERIAL_CACHE_FIELD_UV_MISS        (-1.0f)
+
+struct FMaterialCacheField
+{
+	/** TODO: Implicit from placement? */
+	FDFVector3 Offset;
+	
+	/** Brick addressing */
+	float3     InvExtentTimesBrickGrid;
+	float3     BrickGridF;
+	float3     BrickGridMinusOneF;
+	uint3      BrickGrid;
+	
+	/** Payload offsets */
+	uint       BrickTableOffset;
+	uint       BrickBlocksOffset;
+	uint       BrickMomentsOffset;
+	uint       TagOffset;
+	
+	/** World space placement, if only translation then row0, otherwise row0-2 */
+	float3     PlacementRow0;
+	float3     PlacementRow1;
+	float3     PlacementRow2;
+	bool       bPlacement;
+	bool       bValid;
+
+	/** Metadata, payload from hit data */
+	bool       bDirectBrick;
+	uint       DirectBrickIndex;
+	float3     DirectInBrick;
+};
+
+struct FMaterialCacheFieldBrick
+{
+	uint3 AtlasTexelOrigin;
+	uint  AxisCellCount;
+	
+	/** Metadata */
+	bool  bDOFUncoupled;
+};
+
+struct FMaterialCacheFieldFrame
+{
+	float3 CentreDelta;
+	float  HalfDiagonal;
+};
+
+FMaterialCacheField UnpackMaterialCacheFieldBase(uint4 Packed0, uint4 Packed1, uint4 Packed2, uint4 Packed3)
+{
+	const uint  Flags     = Packed0.w;
+	const uint3 BrickGrid = uint3(Packed3.w & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK, (Packed3.w >> MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK, (Packed3.w >> (2u * MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS)) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK);
+
+	// TODO: We should consider re-organizing this by the dwords actually needed during sampling
+	//       Build timings matter less, and probably needs all of them
+	FMaterialCacheField Out = (FMaterialCacheField)0;
+	Out.Offset                  = MakeDFVector3(asfloat(Packed0.xyz), asfloat(Packed1.xyz));
+	Out.bValid                  = (Flags & MATERIAL_CACHE_FIELD_FLAG_VALID) != 0;
+	Out.bPlacement              = (Flags & MATERIAL_CACHE_FIELD_FLAG_PLACEMENT) != 0;
+	Out.TagOffset               = Packed1.w;
+	Out.InvExtentTimesBrickGrid = asfloat(Packed2.xyz);
+	Out.BrickTableOffset        = Packed2.w;
+	Out.BrickBlocksOffset       = Packed3.x;
+	Out.BrickMomentsOffset      = Packed3.y;
+	Out.BrickGridF              = float3(BrickGrid);
+	Out.BrickGridMinusOneF      = Out.BrickGridF - 1.0f;
+	Out.BrickGrid               = BrickGrid;
+	return Out;
+}
+
+void UnpackMaterialCacheFieldExtended(inout FMaterialCacheField Field, uint4 Packed4, uint4 Packed5, uint4 Packed6)
+{
+	Field.PlacementRow0 = asfloat(Packed4.xyz);
+	Field.PlacementRow1 = asfloat(Packed5.xyz);
+	Field.PlacementRow2 = asfloat(Packed6.xyz);
+}
+
+FMaterialCacheField UnpackMaterialCacheField(
+	uint4 Packed0, uint4 Packed1, uint4 Packed2, uint4 Packed3,
+	uint4 Packed4, uint4 Packed5, uint4 Packed6, uint4 Packed7)
+{
+	FMaterialCacheField Out = UnpackMaterialCacheFieldBase(Packed0, Packed1, Packed2, Packed3);
+	UnpackMaterialCacheFieldExtended(Out, Packed4, Packed5, Packed6);
+	return Out;
+}
+
+FMaterialCacheField LoadMaterialCacheField(uint TagOffset)
+{
+	const uint Base = TagOffset * MATERIAL_CACHE_FIELD_ENTRY_UINT4S;
+
+	FMaterialCacheField Out = UnpackMaterialCacheFieldBase(
+		Scene.MaterialCacheField.FieldEntries[Base + 0],
+		Scene.MaterialCacheField.FieldEntries[Base + 1],
+		Scene.MaterialCacheField.FieldEntries[Base + 2],
+		Scene.MaterialCacheField.FieldEntries[Base + 3]
+	);
+
+	// Placement is only required for non axis-aligned fields
+	if (Out.bPlacement)
+	{
+		UnpackMaterialCacheFieldExtended(Out,
+			Scene.MaterialCacheField.FieldEntries[Base + 4],
+			Scene.MaterialCacheField.FieldEntries[Base + 5],
+			Scene.MaterialCacheField.FieldEntries[Base + 6]
+		);
+	}
+
+	return Out;
+}
+
+bool GetMaterialCacheFieldBrick(FMaterialCacheField Field, FDFVector3 AbsoluteWorldPosition, out uint3 OutBrick, out float3 OutInBrick)
+{
+	OutBrick   = (uint3)0;
+	OutInBrick = (float3)0;
+
+	// To relative
+	const float3 Delta = DFFastSubtractDemote(AbsoluteWorldPosition, Field.Offset);
+
+	// To brick position
+	float3 BrickPos;
+	if (Field.bPlacement)
+	{
+		BrickPos = float3(
+			dot(Field.PlacementRow0, Delta), 
+			dot(Field.PlacementRow1, Delta),
+			dot(Field.PlacementRow2, Delta)
+		);
+	}
+	else
+	{
+		BrickPos = Delta * Field.InvExtentTimesBrickGrid;
+	}
+
+	// Out of field?
+	if (any(BrickPos < 0.0f) || any(BrickPos > Field.BrickGridF))
+	{
+		return false;
+	}
+
+	OutBrick   = (uint3)min(floor(BrickPos), Field.BrickGridMinusOneF);
+	OutInBrick = BrickPos - float3(OutBrick);
+	return true;
+}
+
+FMaterialCacheFieldFrame GetMaterialCacheFieldFrame(FMaterialCacheField Field)
+{
+	FMaterialCacheFieldFrame Out;
+
+	// If placement, we must carefully consider the extents
+	if (Field.bPlacement)
+	{
+		const float3 ExtentX = Field.PlacementRow0 * (Field.BrickGridF.x / dot(Field.PlacementRow0, Field.PlacementRow0));
+		const float3 ExtentY = Field.PlacementRow1 * (Field.BrickGridF.y / dot(Field.PlacementRow1, Field.PlacementRow1));
+		const float3 ExtentZ = Field.PlacementRow2 * (Field.BrickGridF.z / dot(Field.PlacementRow2, Field.PlacementRow2));
+
+		Out.CentreDelta  = 0.5f * (ExtentX + ExtentY + ExtentZ);
+		Out.HalfDiagonal = 0.5f * sqrt(dot(ExtentX, ExtentX) + dot(ExtentY, ExtentY) + dot(ExtentZ, ExtentZ));
+		return Out;
+	}
+
+	// Otherwise, just use the aligned extents
+	const float3 Extent = Field.BrickGridF / Field.InvExtentTimesBrickGrid;
+	Out.CentreDelta  = 0.5f * Extent;
+	Out.HalfDiagonal = 0.5f * length(Extent);
+	return Out;
+}
+
+float3 GetMaterialCacheFieldPlanePosition(FMaterialCacheField Field, FMaterialCacheFieldFrame Frame, FDFVector3 AbsoluteWorldPosition)
+{
+	// Debug origin?
+#ifdef MATERIAL_CACHE_DEBUG_PLANE_ORIGIN
+	return DFDemote(AbsoluteWorldPosition) - MATERIAL_CACHE_DEBUG_PLANE_ORIGIN;
+#else // MATERIAL_CACHE_DEBUG_PLANE_ORIGIN
+	return DFFastSubtractDemote(AbsoluteWorldPosition, Field.Offset) - Frame.CentreDelta;
+#endif // MATERIAL_CACHE_DEBUG_PLANE_ORIGIN
+}
+
+float GetMaterialCacheFieldPlaneOffset(FMaterialCacheField Field, FMaterialCacheFieldFrame Frame, FDFVector3 AbsoluteWorldPosition, float3 Normal)
+{
+	return dot(Normal, GetMaterialCacheFieldPlanePosition(Field, Frame, AbsoluteWorldPosition));
+}
+
+uint GetMaterialCacheFieldBrickFlat(FMaterialCacheField Field, uint3 Brick)
+{
+	return (Brick.z * Field.BrickGrid.y + Brick.y) * Field.BrickGrid.x + Brick.x;
+}
+
+uint3 UnpackMaterialCacheFieldBrickSlot(uint Slot)
+{
+	return uint3(Slot & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK, (Slot >> MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK, (Slot >> (2u * MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS)) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK);
+}
+
+bool LoadMaterialCacheFieldBrick(FMaterialCacheField Field, uint3 Brick, out FMaterialCacheFieldBrick OutBrick)
+{
+	const uint2 Packed = Scene.MaterialCacheField.FieldBrickTable[Field.BrickTableOffset + GetMaterialCacheFieldBrickFlat(Field, Brick)];
+
+	OutBrick.AtlasTexelOrigin = UnpackMaterialCacheFieldBrickSlot(Packed.x);
+	OutBrick.AxisCellCount    = 1u << (Packed.y & MATERIAL_CACHE_FIELD_BRICK_LOG2N_MASK);
+	OutBrick.bDOFUncoupled        = (Packed.y & MATERIAL_CACHE_FIELD_BRICK_UNSHARED) != 0;
+	
+	return Packed.x != MATERIAL_CACHE_FIELD_EMPTY_BRICK;
+}
+
+bool LoadMaterialCacheFieldBrickMoments(FMaterialCacheField Field, uint3 Brick, uint Meta, out FMaterialCacheFieldBrickMoments OutMoments)
+{
+	OutMoments = (FMaterialCacheFieldBrickMoments)0;
+
+	if ((Meta & MATERIAL_CACHE_FIELD_BRICK_MOMENTS) == 0u)
+	{
+		return false;
+	}
+
+	// Addressing
+	// TODO: Convoluted
+	uint Bit;
+	const uint  BlockIndex = MaterialCacheFieldBrickBlockIndex(Brick, Field.BrickGrid, Bit);
+	const uint4 Block      = Scene.MaterialCacheField.FieldBrickBlocks[Field.BrickBlocksOffset + BlockIndex];
+	const uint2 Record     = Scene.MaterialCacheField.FieldBrickMoments[Field.BrickMomentsOffset + MaterialCacheFieldBrickMomentsIndex(Block, Bit)];
+
+	return UnpackMaterialCacheFieldBrickMoments(Meta, Record.x, Record.y, OutMoments);
+}
+
+bool IsMaterialCacheFieldSentinel(float4 Value)
+{
+	return all(Value.xy >= MATERIAL_CACHE_FIELD_SENTINEL_UNORM);
+}
+
+float3 GetMaterialCacheFieldBrickTexel(FMaterialCacheFieldBrick Layout, float3 InBrick)
+{
+	const float3 CellPos = InBrick * (float)Layout.AxisCellCount;
+	
+	// If this is uncoupled, we need to address with padding
+	// Otherwise it's just the cell position
+	const float3 Local   = Layout.bDOFUncoupled
+		? floor(min(CellPos, (float)Layout.AxisCellCount - 1.0f)) + CellPos
+		: CellPos;
+
+	return float3(Layout.AtlasTexelOrigin) + Local + 0.5f;
+}
+
+bool GetMaterialCacheFieldTexel(FMaterialCacheField Field, FDFVector3 AbsoluteWorldPosition, out float3 OutTexel)
+{
+	OutTexel = (float3)0;
+
+	if (!Field.bValid)
+	{
+		return false;
+	}
+
+	// Hit result, if a direct brick, just read it directly
+	if (Field.bDirectBrick)
+	{
+		const uint2 Packed = Scene.MaterialCacheField.FieldBrickTable[Field.DirectBrickIndex];
+		if (Packed.x == MATERIAL_CACHE_FIELD_EMPTY_BRICK)
+		{
+			return false;
+		}
+
+		// TODO: Share
+		FMaterialCacheFieldBrick Layout;
+		Layout.AtlasTexelOrigin = UnpackMaterialCacheFieldBrickSlot(Packed.x);
+		Layout.AxisCellCount    = 1u << (Packed.y & MATERIAL_CACHE_FIELD_BRICK_LOG2N_MASK);
+		Layout.bDOFUncoupled    = (Packed.y & MATERIAL_CACHE_FIELD_BRICK_UNSHARED) != 0;
+
+		OutTexel = GetMaterialCacheFieldBrickTexel(Layout, Field.DirectInBrick);
+		return true;
+	}
+
+	// Resolve which brick
+	uint3  Brick;
+	float3 InBrick;
+	if (!GetMaterialCacheFieldBrick(Field, AbsoluteWorldPosition, Brick, InBrick))
+	{
+		return false;
+	}
+
+	// Load the brick
+	FMaterialCacheFieldBrick Layout;
+	if (!LoadMaterialCacheFieldBrick(Field, Brick, Layout))
+	{
+		return false;
+	}
+
+	// Get texel
+	OutTexel = GetMaterialCacheFieldBrickTexel(Layout, InBrick);
+	return true;
+}
+
+bool SampleMaterialCacheField(FMaterialCacheField Field, FDFVector3 AbsoluteWorldPosition, out float4 OutValue)
+{
+	OutValue = (float4)0;
+
+	// Resolve texel
+	float3 Texel;
+	if (!GetMaterialCacheFieldTexel(Field, AbsoluteWorldPosition, Texel))
+	{
+		return false;
+	}
+
+	// Sample trilinear field
+	OutValue = Scene.MaterialCacheField.FieldAtlas.SampleLevel(
+		View.SharedBilinearClampedSampler,
+		Texel * Scene.MaterialCacheField.FieldInvAtlasSize,
+		0
+	);
+
+	return !IsMaterialCacheFieldSentinel(OutValue);
+}
+
+bool SampleMaterialCacheFieldAnalytic(FMaterialCacheField Field, FDFVector3 AbsoluteWorldPosition, out float4 OutValue)
+{
+	OutValue = (float4)0;
+
+	// Resolve texel
+	float3 Texel;
+	if (!GetMaterialCacheFieldTexel(Field, AbsoluteWorldPosition, Texel))
+	{
+		return false;
+	}
+
+	const float3 CornerTexel = Texel - 0.5f;
+	const int3   Corner      = (int3)floor(CornerTexel);
+	const float3 LerpAlphas  = frac(CornerTexel);
+
+	// Sample corners manually
+	const float4 V000 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(0, 0, 0), 0));
+	const float4 V001 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(0, 0, 1), 0));
+	const float4 V010 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(0, 1, 0), 0));
+	const float4 V011 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(0, 1, 1), 0));
+	const float4 V100 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(1, 0, 0), 0));
+	const float4 V101 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(1, 0, 1), 0));
+	const float4 V110 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(1, 1, 0), 0));
+	const float4 V111 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(1, 1, 1), 0));
+
+	// Handle interpolation from corners
+	const float4 V00 = lerp(V000, V001, LerpAlphas.z);
+	const float4 V01 = lerp(V010, V011, LerpAlphas.z);
+	const float4 V10 = lerp(V100, V101, LerpAlphas.z);
+	const float4 V11 = lerp(V110, V111, LerpAlphas.z);
+	const float4 V0  = lerp(V00, V01, LerpAlphas.y);
+	const float4 V1  = lerp(V10, V11, LerpAlphas.y);
+
+	OutValue = lerp(V0, V1, LerpAlphas.x);
+
+	return !IsMaterialCacheFieldSentinel(OutValue);
+}
+
+float2 SampleMaterialCacheFieldUV(FMaterialCacheField Field, FDFVector3 AbsoluteWorldPosition)
+{
+	float4 Value;
+	if (!SampleMaterialCacheField(Field, AbsoluteWorldPosition, Value))
+	{
+		return MATERIAL_CACHE_FIELD_UV_MISS;
+	}
+
+	// zw unused
+	return Value.xy;
+}
+
+float2 SampleMaterialCacheFieldUV(uint TagOffset, FDFVector3 AbsoluteWorldPosition)
+{
+	return SampleMaterialCacheFieldUV(LoadMaterialCacheField(TagOffset), AbsoluteWorldPosition);
+}
+
+float2 SampleMaterialCacheFieldUVAnalytic(FMaterialCacheField Field, FDFVector3 AbsoluteWorldPosition)
+{
+	float4 Value;
+	if (!SampleMaterialCacheFieldAnalytic(Field, AbsoluteWorldPosition, Value))
+	{
+		return MATERIAL_CACHE_FIELD_UV_MISS;
+	}
+
+	return Value.xy;
+}
+
+bool IsMaterialCacheFieldUVMiss(float2 UV)
+{
+	return UV.x < 0.0f;
+}
+
+float2 SampleMaterialCacheFieldUVAnalytic(uint TagOffset, FDFVector3 AbsoluteWorldPosition)
+{
+	return SampleMaterialCacheFieldUVAnalytic(LoadMaterialCacheField(TagOffset), AbsoluteWorldPosition);
+}
+
+FMaterialCacheField LoadMaterialCacheFieldHeader(FMaterialCacheField Field)
+{
+	// Hit result
+	if (Field.bDirectBrick)
+	{
+		return LoadMaterialCacheField(Field.TagOffset);
+	}
+
+	return Field;
+}

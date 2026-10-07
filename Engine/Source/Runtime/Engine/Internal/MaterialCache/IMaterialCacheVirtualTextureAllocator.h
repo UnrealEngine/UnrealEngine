@@ -8,6 +8,7 @@
 struct FVTProducerDescription;
 struct FMaterialCacheTagLayout;
 class  FSceneInterface;
+class  FMaterialCacheResidencyTask;
 
 /** Serves as a general interface to decouple rendering */
 class IMaterialCacheVirtualTextureAllocator
@@ -63,5 +64,10 @@ public:
 		FMaterialCacheVirtualTextureAllocation* Allocation,
 		const FVector2f& MinUV,
 		const FVector2f& MaxUV
+	) = 0;
+
+	virtual void RegisterResidencyTask(
+		FMaterialCacheVirtualTextureAllocation* Allocation,
+		FMaterialCacheResidencyTask* Task
 	) = 0;
 };

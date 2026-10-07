@@ -1,0 +1,175 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "/Engine/Private/MaterialCache/MaterialCacheField.ush"
+
+struct FMaterialCacheGlobalGridHit
+{
+	uint   Kind;
+	uint   Payload;
+	float3 InSlot;
+};
+
+float4 UnpackMaterialCacheGlobalGridSnorm8x4(uint Packed)
+{
+	const int4 Signed = int4(Packed << 24u, Packed << 16u, Packed << 8u, Packed) >> 24;
+	return float4(Signed) / 127.0f;
+}
+
+bool MaterialCacheGlobalGridEvaluateDiscriminator(uint PackedPlane, float3 InSlot)
+{
+	const float4 Plane = UnpackMaterialCacheGlobalGridSnorm8x4(PackedPlane);
+	return dot(InSlot, Plane.xyz) + Plane.w * MATERIAL_CACHE_GLOBAL_GRID_PLANE_OFFSET_SCALE >= 0.0f;
+}
+
+bool ResolveMaterialCacheGlobalGrid(FDFVector3 AbsoluteWorldPosition, out FMaterialCacheGlobalGridHit OutHit)
+{
+	OutHit = (FMaterialCacheGlobalGridHit)0;
+
+	// May not have a field
+	const uint Resolution = Scene.MaterialCacheField.FieldGlobalGridResolution;
+	if (Resolution == 0u)
+	{
+		return false;
+	}
+
+	const FDFVector3 Origin = MakeDFVector3(
+		Scene.MaterialCacheField.FieldGlobalGridOriginHigh,
+		Scene.MaterialCacheField.FieldGlobalGridOriginLow
+	);
+
+	// To relative
+	const float3 Relative = DFFastSubtractDemote(AbsoluteWorldPosition, Origin) * Scene.MaterialCacheField.FieldGlobalGridInvCellSize;
+
+	// Out of bounds?
+	const uint3 Cell = (uint3)floor(Relative);
+	if (any(Cell >= Resolution))
+	{
+		return false;
+	}
+
+	// Sample S-base entry
+	const uint Entry = Scene.MaterialCacheField.FieldGlobalGrid[(Cell.z * Resolution + Cell.y) * Resolution + Cell.x];
+	if (Entry == MATERIAL_CACHE_GLOBAL_GRID_NONE)
+	{
+		return false;
+	}
+
+	float3 InCellPosition = Relative - floor(Relative);
+
+	// Direct entry?
+	if ((Entry >> MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT) != MATERIAL_CACHE_GLOBAL_GRID_KIND_SUBDIVIDE)
+	{
+		OutHit.Kind    = Entry >> MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT;
+		OutHit.Payload = Entry & MATERIAL_CACHE_GLOBAL_GRID_PAYLOAD_MASK;
+		OutHit.InSlot  = InCellPosition;
+		return true;
+	}
+
+	uint Node = Entry & MATERIAL_CACHE_GLOBAL_GRID_PAYLOAD_MASK;
+
+	// We need to traverse down until we reach a direct cell
+	const uint  Levels   = Scene.MaterialCacheField.FieldGlobalGridBricksPerCellLog2 / MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2;
+	const float Children = (float)(1u << MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2);
+
+	// TODO: This is highly bounded, we could unroll this for S1..2 later
+	for (uint Level = 0u; Level < Levels; Level++)
+	{
+		// To next cell position
+		const float3 Scaled = InCellPosition * Children;
+		const uint3  Child  = min((uint3)Scaled, (1u << MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2) - 1u);
+		InCellPosition = Scaled - float3(Child);
+
+		// Get slot
+		const uint FlatOffset = (Child.z * (1u << MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2) + Child.y) * (1u << MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2) + Child.x;
+		const uint Slot = Scene.MaterialCacheField.FieldGlobalGridNodes[Node * MATERIAL_CACHE_GLOBAL_GRID_NODE_SLOTS + FlatOffset];
+
+		if (Slot == MATERIAL_CACHE_GLOBAL_GRID_NONE)
+		{
+			return false;
+		}
+
+		const uint Kind = Slot >> MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT;
+		
+		// Direct?
+		if (Kind != MATERIAL_CACHE_GLOBAL_GRID_KIND_SUBDIVIDE)
+		{
+			OutHit.Kind    = Kind;
+			OutHit.Payload = Slot & MATERIAL_CACHE_GLOBAL_GRID_PAYLOAD_MASK;
+			OutHit.InSlot  = InCellPosition;
+
+			// Shared contest? Position is that of the parent
+			if (Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_CONTEST && (OutHit.Payload & MATERIAL_CACHE_GLOBAL_GRID_CONTEST_SHARED) != 0u)
+			{
+				OutHit.Payload &= ~MATERIAL_CACHE_GLOBAL_GRID_CONTEST_SHARED;
+				OutHit.InSlot   = (float3(Child) + InCellPosition) / Children;
+			}
+
+			return true;
+		}
+
+		Node = Slot & MATERIAL_CACHE_GLOBAL_GRID_PAYLOAD_MASK;
+	}
+
+	// Nothing found
+	return false;
+}
+
+uint GetMaterialCacheGlobalGridHitTag(FMaterialCacheGlobalGridHit Hit)
+{
+	// If contested, evaluate the discriminator
+	if (Hit.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_CONTEST)
+	{
+		const uint2 Record = Scene.MaterialCacheField.FieldGlobalGridContests[Hit.Payload];
+		
+		if (MaterialCacheGlobalGridEvaluateDiscriminator(GetMaterialCacheGlobalGridContestPlane(Record), Hit.InSlot))
+		{
+			return GetMaterialCacheGlobalGridContestSecondTag(Record);
+		}
+		else
+		{
+			return GetMaterialCacheGlobalGridContestFirstTag(Record);
+		}
+	}
+
+	// Direct brick?
+	if (Hit.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_BRICK)
+	{
+		return Scene.MaterialCacheField.FieldGlobalGridBricks[Hit.Payload].y;
+	}
+
+	// Otherwise this is the tag offset
+	return Hit.Payload;
+}
+
+FMaterialCacheField LoadMaterialCacheFieldAt(FDFVector3 AbsoluteWorldPosition, uint FallbackTagOffset)
+{
+	// Try to resolve the query
+	FMaterialCacheGlobalGridHit Hit;
+	if (!ResolveMaterialCacheGlobalGrid(AbsoluteWorldPosition, Hit))
+	{
+		return LoadMaterialCacheField(FallbackTagOffset);
+	}
+
+	// Matched a direct brick?
+	if (Hit.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_BRICK)
+	{
+		const uint2 Leaf = Scene.MaterialCacheField.FieldGlobalGridBricks[Hit.Payload];
+
+		FMaterialCacheField Out = (FMaterialCacheField)0;
+		Out.bValid           = true;
+		Out.bDirectBrick     = true;
+		Out.DirectBrickIndex = Leaf.x;
+		Out.DirectInBrick    = Hit.InSlot;
+		Out.TagOffset        = Leaf.y;
+		return Out;
+	}
+
+	// Otherwise fetch field
+	return LoadMaterialCacheField(GetMaterialCacheGlobalGridHitTag(Hit));
+}
+
+FMaterialCacheField LoadMaterialCacheFieldAt(float3 AbsoluteWorldPosition, uint FallbackTagOffset)
+{
+	return LoadMaterialCacheFieldAt(MakeDFVector3(AbsoluteWorldPosition, (float3)0), FallbackTagOffset);
+}

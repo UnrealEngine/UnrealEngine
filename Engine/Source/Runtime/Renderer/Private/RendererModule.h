@@ -100,6 +100,7 @@ public:
 	virtual void PerFrameCleanupIfSkipRenderer() override;
 
 	virtual IMaterialCacheTagProvider* GetMaterialCacheTagProvider() override;
+	virtual IMaterialCacheFieldProvider* GetMaterialCacheFieldProvider() override;
 	virtual IMaterialCacheVirtualTextureAllocator* GetMaterialCacheVirtualTextureAllocator() override;
 
 	virtual IAllocatedVirtualTexture* AllocateVirtualTexture(FRHICommandListBase& RHICmdList, const FAllocatedVTDescription& Desc) override;

@@ -1,0 +1,47 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildFields.ush"
+
+uint LeadTagOf(FSegment Segment)
+{
+	return IsMixed(Segment) ? LoadIdentity(Segment.First).Tag : Segment.Tag;
+}
+
+uint2 AllocationOf(FSegment Leaf, uint InDepth)
+{
+	if (!IsMixed(Leaf))
+	{
+		const bool bBrick = InDepth == Levels && Leaf.Second == MATERIAL_CACHE_GLOBAL_GRID_NO_PLACEMENT && (LoadIdentity(Leaf.First).Flags & MATERIAL_CACHE_GLOBAL_GRID_INSTANCE_ALIGNED) != 0u;
+		return uint2(0u, bBrick ? 1u : 0u);
+	}
+
+	if (Leaf.Second == MATERIAL_CACHE_GLOBAL_GRID_NO_PLACEMENT || bContest == 0u)
+	{
+		return uint2(0u, 0u);
+	}
+
+	const FIdentity First  = LoadIdentity(Leaf.First);
+	const FIdentity Second = LoadIdentity(Leaf.Second);
+	const bool      bPeers = First.PeerGroup != 0u && First.PeerGroup == Second.PeerGroup;
+	return uint2(bPeers ? 0u : 1u, 0u);
+}
+
+void WriteLeaf(uint Index, uint Cell, uint Path, uint InDepth, FSegment Leaf)
+{
+	const float  SlotSize = CellSize / (float)(1u << (MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2 * InDepth));
+	const float3 SlotMin  = SlotMinOf(CellCoords[Cell].xyz, Path, InDepth);
+
+	const FClaim Claim = LoadClaim(Leaf.First);
+	const int3   Brick = clamp((int3)floor(ToBrick(Claim, SlotMin + 0.5f * SlotSize)), (int3)0, (int3)Claim.BrickGrid - 1);
+	Bricks[Index] = uint2(Claim.BrickTableOffset + FlatOf(Brick, Claim.BrickGrid), LoadIdentity(Leaf.First).Tag);
+}
+
+void WriteCell(uint Cell, uint Entry)
+{
+	const int3 Rel = CellCoords[Cell].xyz - OriginCell;
+	if (all(Rel >= 0) && all(Rel < (int)Resolution))
+	{
+		Cells[(Rel.z * Resolution + Rel.y) * Resolution + Rel.x] = Entry;
+	}
+}

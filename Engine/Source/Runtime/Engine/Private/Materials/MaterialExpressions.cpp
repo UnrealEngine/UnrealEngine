@@ -174,6 +174,7 @@
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNaniteReplace.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
+#include "Materials/MaterialExpressionMaterialCacheFieldParameter.h"
 #include "Materials/MaterialExpressionNormalize.h"
 #include "Materials/MaterialExpressionNeuralPostProcessNode.h"
 #include "Materials/MaterialExpressionObjectBounds.h"
@@ -15600,6 +15601,7 @@ bool UMaterialFunctionInstance::GetParameterOverrideValue(EMaterialParameterType
 	case EMaterialParameterType::RuntimeVirtualTexture: bResult = GameThread_GetParameterValue(RuntimeVirtualTextureParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::SparseVolumeTexture: bResult = GameThread_GetParameterValue(SparseVolumeTextureParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::ToonProfile: bResult = GameThread_GetParameterValue(ToonProfileParameterValues, ParameterInfo, OutResult); break;
+	case EMaterialParameterType::MaterialCacheField: bResult = GameThread_GetParameterValue(MaterialCacheFieldParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::Font: bResult = GameThread_GetParameterValue(FontParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::StaticSwitch: bResult = GameThread_GetParameterValue(StaticSwitchParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::ParameterCollection: bResult = GameThread_GetParameterValue(ParameterCollectionParameterValues, ParameterInfo, OutResult); break;
@@ -19350,9 +19352,12 @@ void UMaterialExpressionNaniteReplace::GetExpressionToolTip(TArray<FString>& Out
 //
 //	UMaterialExpressionMaterialCache
 //
+
 UMaterialExpressionMaterialCache::UMaterialExpressionMaterialCache(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	MipValueMode = TMVM_None;
+
 #if WITH_EDITOR
 	bShowOutputNameOnPin = true;
 	bShowMaskColorsOnPin = false;
@@ -19378,22 +19383,35 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 	{
 		return CompilerError(Compiler, TEXT("Invalid Tag Definition"));
 	}
-		
+
+	// Both ends reconstruct a surface distance from the cached normal, so the write fails as loudly as the read
+	const FString SurfaceDistanceError = GetMaterialCacheSurfaceDistanceError(TagLayout.Layers);
+	if (!SurfaceDistanceError.IsEmpty())
+	{
+		return Compiler->Errorf(TEXT("%s"), *SurfaceDistanceError);
+	}
+
 	// If we're compiling the output's graph, emit the input attributes
 	if (Compiler->GetTopCustomOutput() == this)
 	{
 		// We're sort of mixing concepts here, the "outputs" of this node isn't exactly the same as the number of custom outputs
 		// But the translator doesn't differentiate, so, just ignore all custom outputs beyond 0.
-		if (bIsSample || OutputIndex != 0)
+		if (IsSample() || OutputIndex != 0)
 		{
 			return INDEX_NONE;
 		}
-		
+
 		int32 AttributeSet = Compiler->DefaultMaterialCacheAttribute(TagLayout);
 
 		for (int32 i = 0; i < Attributes.Num(); i++)
 		{
 			FMaterialExpressionMaterialCacheAttribute& Attribute = Attributes[i];
+
+			// The cache render derives it from the sample
+			if (IsMaterialCacheAttributeDerived(TagAttributes[i].Attribute))
+			{
+				continue;
+			}
 
 			// Unbound inputs is supported, albeit a waste
 			if (!Attribute.Input.GetTracedInput().Expression)
@@ -19412,19 +19430,96 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 
 			AttributeIndex = Compiler->ForceCast(AttributeIndex, static_cast<EMaterialValueType>(Attribute.ValueType));
 
-			Compiler->SetMaterialCacheAttribute(TagLayout, AttributeSet, GetPackedAttributeIndex(TagAttributes[i]), AttributeIndex);
+			Compiler->SetMaterialCacheAttribute(TagLayout, AttributeSet, GetPackedAttributeIndex(TagAttributes[i].Name), AttributeIndex);
 		}
 
 		// Emit entire set
 		return Compiler->MaterialCacheOutput(this, TagLayout, AttributeSet);
 	}
 
-	// Primitive is optional
-	int32 PrimitiveIDIndex = Primitive.IsConnected() ? Primitive.Compile(Compiler) : INDEX_NONE;
+	// Where does the source come from?
+	int32 FieldOrTagIndex = INDEX_NONE;
 
-	// UV is optionally overridden
+	// Position based?
+	const bool  bPositionSample = SampleMode == EMaterialCacheSampleMode::Position;
+	const int32 PositionIndex   = (bPositionSample && Position.IsConnected()) ? Position.Compile(Compiler) : INDEX_NONE;
+	if (bPositionSample && Position.IsConnected() && PositionIndex == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	switch (SampleSource)
+	{
+		case EMaterialCacheSampleSource::Field:
+		{
+			// Translator handles it, inferred
+			if (BindMode == EMaterialCacheFieldBindMode::Auto)
+			{
+				break;
+			}
+
+			// If global, get the field at a position
+			if (BindMode == EMaterialCacheFieldBindMode::Global)
+			{
+				if (!bPositionSample)
+				{
+					return CompilerError(Compiler, TEXT("Bind mode is Global, which resolves a field from a position, but the sample mode is not Position"));
+				}
+
+				FieldOrTagIndex = Compiler->MaterialCacheFieldTagAt(PositionIndex);
+				break;
+			}
+
+			// Otherwise, we must have a field
+			if (!Field.IsConnected())
+			{
+				return CompilerError(Compiler, TEXT("Sample source is Field, but no field is connected"));
+			}
+
+			FieldOrTagIndex = Field.Compile(Compiler);
+			break;
+		}
+
+		case EMaterialCacheSampleSource::Primitive:
+		{
+			// If not connected, then inferred
+			if (PrimitiveId.IsConnected())
+			{
+				FieldOrTagIndex = Compiler->MaterialCachePrimitiveTagOffset(PrimitiveId.Compile(Compiler));
+			}
+			break;
+		}
+
+		case EMaterialCacheSampleSource::TagOffset:
+		{
+			// Must be connected
+			if (!TagOffset.IsConnected())
+			{
+				return CompilerError(Compiler, TEXT("Sample source is Tag Offset, but no offset is connected"));
+			}
+
+			FieldOrTagIndex = TagOffset.Compile(Compiler);
+			break;
+		}
+	}
+
+	const bool bCanAutoResolve = 
+		SampleSource == EMaterialCacheSampleSource::Primitive || 
+		(SampleSource == EMaterialCacheSampleSource::Field && BindMode == EMaterialCacheFieldBindMode::Auto);
+	
+	if (FieldOrTagIndex == INDEX_NONE && !bCanAutoResolve)
+	{
+		return INDEX_NONE;
+	}
+
 	int32 UVIndex = INDEX_NONE;
-	if (UV.IsConnected())
+
+	// Sample or compile UV
+	if (bPositionSample)
+	{
+		UVIndex = Compiler->MaterialCacheFieldUV(FieldOrTagIndex, PositionIndex, bAnalyticField);
+	}
+	else if (UV.IsConnected())
 	{
 		UVIndex = UV.Compile(Compiler);
 	}
@@ -19433,15 +19528,106 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 		UVIndex = Compiler->TextureCoordinate(0, false, false);
 	}
 
+	if (MipValueMode == TMVM_Derivative && (!CoordinatesDX.IsConnected() || !CoordinatesDY.IsConnected()))
+	{
+		return CompilerError(Compiler, TEXT("Mip value mode is Derivative, which requires both DDX(UVs) and DDY(UVs) to be connected"));
+	}
+
+	const int32 MipValue0Index = CompileMipValue0(Compiler);
+	const int32 MipValue1Index = CompileMipValue1(Compiler);
+
+	if ((MipValueMode != TMVM_None && MipValue0Index == INDEX_NONE) || (MipValueMode == TMVM_Derivative && MipValue1Index == INDEX_NONE))
+	{
+		return INDEX_NONE;
+	}
+
 	// Sample the cached attributes
-	int32 AttributeIndex = Compiler->SampleMaterialCache(TagLayout, PrimitiveIDIndex, UVIndex);
+	int32 AttributeIndex = Compiler->SampleMaterialCache(TagLayout, FieldOrTagIndex, UVIndex, MipValue0Index, MipValue1Index, MipValueMode);
 	if (AttributeIndex == INDEX_NONE)
 	{
 		return Compiler->Errorf(TEXT("Failed to sample"));
 	}
 
+	// Geometric normal pin?
+	if (OutputIndex == TagAttributes.Num() && HasGeometricNormalOutput())
+	{
+		return Compiler->GetMaterialCacheGeometricNormal(TagLayout, AttributeIndex);
+	}
+
+	const FMaterialCacheAttributeDecl& Output      = TagAttributes[OutputIndex];
+	const uint32                       PackedIndex = GetPackedAttributeIndex(Output.Name);
+
+	// Surface distances are reconstructed, not read
+	if (Output.Attribute == EMaterialCacheAttribute::SurfaceDistance)
+	{
+		// Must be position based
+		if (!bPositionSample)
+		{
+			return CompilerError(Compiler, TEXT("Surface Distance is measured from the sampled position, so it is only valid when the sample mode is Position"));
+		}
+
+		// Dither to hide small quantization errors
+		const int32 UVDithered = Compiler->MaterialCacheDitherUV(UVIndex);
+
+		// Point sample the normal so it is the texel the plane was derived from
+		const int32 NormalBuffer = Compiler->SampleMaterialCacheAttribute(
+			TagLayout,
+			FieldOrTagIndex,
+			UVDithered,
+			FindMaterialCacheLayersPackedAttribute(TagLayout.Layers, EMaterialCacheAttribute::Normal),
+			Compiler->Constant(0.0f),
+			INDEX_NONE,
+			TMVM_MipLevel,
+			true
+		);
+
+		// Surface Distance requires world space normals, validated above
+		const int32 NormalIndex = Compiler->GetMaterialCacheGeometricNormal(TagLayout, NormalBuffer);
+
+		// Sample plane of field
+		const int32 PlaneBuffer = Compiler->SampleMaterialCacheAttribute(
+			TagLayout,
+			FieldOrTagIndex,
+			UVDithered,
+			PackedIndex,
+			Compiler->Constant(0.0f),
+			INDEX_NONE,
+			TMVM_MipLevel,
+			true
+		);
+
+		const int32 PlaneIndex = Compiler->GetMaterialCacheAttribute(TagLayout, PlaneBuffer, PackedIndex);
+
+		// Reconstruct
+		return Compiler->MaterialCacheSurfaceDistance(FieldOrTagIndex, PositionIndex, UVIndex, NormalIndex, PlaneIndex, Compiler->Constant(SurfaceDistanceFallback));
+	}
+
 	// Get the specific attribute
-	return Compiler->GetMaterialCacheAttribute(TagLayout, AttributeIndex, GetPackedAttributeIndex(TagAttributes[OutputIndex]));
+	return Compiler->GetMaterialCacheAttribute(TagLayout, AttributeIndex, PackedIndex);
+}
+
+int32 UMaterialExpressionMaterialCache::CompileMipValue0(FMaterialCompiler* Compiler)
+{
+	switch (MipValueMode)
+	{
+	case TMVM_MipLevel:
+	case TMVM_MipBias:
+		return MipValue.IsConnected() ? MipValue.Compile(Compiler) : Compiler->Constant(ConstMipValue);
+	case TMVM_Derivative:
+		return CoordinatesDX.IsConnected() ? CoordinatesDX.Compile(Compiler) : INDEX_NONE;
+	default:
+		return INDEX_NONE;
+	}
+}
+
+int32 UMaterialExpressionMaterialCache::CompileMipValue1(FMaterialCompiler* Compiler)
+{
+	if (MipValueMode == TMVM_Derivative && CoordinatesDY.IsConnected())
+	{
+		return CoordinatesDY.Compile(Compiler);
+	}
+
+	return INDEX_NONE;
 }
 
 void UMaterialExpressionMaterialCache::ConstructFromTag()
@@ -19450,13 +19636,38 @@ void UMaterialExpressionMaterialCache::ConstructFromTag()
 	ConstructLayout();
 
 	// Create output pins
-	for (EMaterialCacheAttribute Attribute : TagAttributes)
+	for (const FMaterialCacheAttributeDecl& Declaration : TagAttributes)
 	{
 		FMaterialExpressionMaterialCacheAttribute ExpressionAttribute;
-		ExpressionAttribute.Decoration = GetMaterialCacheAttributeDecoration(Attribute);
-		ExpressionAttribute.ValueType = static_cast<uint8>(GetMaterialCacheAttributeValueType(Attribute));
-		ExpressionAttribute.Input.InputName = *ExpressionAttribute.Decoration;
+		ExpressionAttribute.Decoration = Declaration.Name.ToString() + GetMaterialCacheAttributePinSpaceSuffix(TagLayout, Declaration.Name);
+		ExpressionAttribute.ValueType = static_cast<uint8>(GetMaterialCacheAttributeValueType(Declaration.Attribute));
+		ExpressionAttribute.Input.InputName = Declaration.Name;
 		Attributes.Add(ExpressionAttribute);
+	}
+}
+
+void UMaterialExpressionMaterialCache::RefreshFromTag()
+{
+	const TArray<FMaterialExpressionMaterialCacheAttribute> PreviousAttributes = MoveTemp(Attributes);
+	ConstructFromTag();
+
+	for (FMaterialExpressionMaterialCacheAttribute& Attribute : Attributes)
+	{
+		const FName AttributeName = Attribute.Input.InputName;
+		const FMaterialExpressionMaterialCacheAttribute* Previous = PreviousAttributes.FindByPredicate([AttributeName](const FMaterialExpressionMaterialCacheAttribute& Candidate)
+		{
+			return Candidate.Input.InputName == AttributeName;
+		});
+
+		if (Previous)
+		{
+			Attribute.Input = Previous->Input;
+		}
+	}
+
+	if (GraphNode)
+	{
+		GraphNode->ReconstructNode();
 	}
 }
 
@@ -19465,29 +19676,36 @@ void UMaterialExpressionMaterialCache::ConstructLayout()
 	// If there's a tag, assume its layers, otherwise default
 	if (Tag)
 	{
-		TagAttributes = Tag->Attributes;
+		TagAttributes = Tag->GetResolvedAttributes();
 		TagLayout = Tag->GetRuntimeLayout();
 	}
 	else
 	{
-		TagAttributes = TArrayView<EMaterialCacheAttribute>(DefaultMaterialCacheAttributes);
+		TagAttributes.Reset();
+		TagAttributes.Append(DefaultMaterialCacheAttributes, UE_ARRAY_COUNT(DefaultMaterialCacheAttributes));
+
 		TagLayout.Guid = FGuid();
 		TagLayout.Layers.Reset();
-		
-		PackMaterialCacheAttributeLayers(DefaultMaterialCacheAttributes, TagLayout.Layers);
+
+		// Resolve the names in place
+		ResolveMaterialCacheAttributeNames(TagAttributes);
+
+		PackMaterialCacheAttributeLayers(TConstArrayView<FMaterialCacheAttributeDecl>(TagAttributes), TagLayout.Layers);
 	}
 }
 
 void UMaterialExpressionMaterialCache::ConstructOutputs()
 {
 	Outputs.Reset();
-	
-	for (EMaterialCacheAttribute Attribute : TagAttributes)
+
+	for (const FMaterialCacheAttributeDecl& Declaration : TagAttributes)
 	{
-		const uint8 ComponentCount = GetMaterialCacheAttributeComponentCount(Attribute, false);
-			
+		const uint8 ComponentCount = GetMaterialCacheAttributeComponentCount(Declaration.Attribute, false);
+
+		const FName OutputName = *(Declaration.Name.ToString() + GetMaterialCacheAttributePinSpaceSuffix(TagLayout, Declaration.Name));
+
 		Outputs.Add(FExpressionOutput(
-			*GetMaterialCacheAttributeDecoration(Attribute),
+			OutputName,
 			1,
 			ComponentCount > 0, //-V547
 			ComponentCount > 1,
@@ -19495,6 +19713,25 @@ void UMaterialExpressionMaterialCache::ConstructOutputs()
 			ComponentCount > 3 //-V547
 		));
 	}
+
+	// The plane axis packed next to a world space normal
+	if (HasGeometricNormalOutput())
+	{
+		Outputs.Add(FExpressionOutput(TEXT("Geometric Normal (WS)"), 1, 1, 1, 1, 0));
+	}
+}
+
+bool UMaterialExpressionMaterialCache::HasGeometricNormalOutput() const
+{
+	for (const FMaterialCacheLayer& Layer : TagLayout.Layers)
+	{
+		if (Layer.bWorldSpaceNormals && Layer.Attributes.ContainsByPredicate([](const FMaterialCacheAttributeDecl& Declaration) { return Declaration.Attribute == EMaterialCacheAttribute::Normal; }))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 TArray<FExpressionOutput>& UMaterialExpressionMaterialCache::GetOutputs()
@@ -19506,6 +19743,18 @@ TArray<FExpressionOutput>& UMaterialExpressionMaterialCache::GetOutputs()
 bool UMaterialExpressionMaterialCache::AllowMultipleCustomOutputs()
 {
 	return true;
+}
+
+bool UMaterialExpressionMaterialCache::CanEditChange(const FProperty* InProperty) const
+{
+	bool bIsEditable = Super::CanEditChange(InProperty);
+
+	if (bIsEditable && InProperty && InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(ThisClass, ConstMipValue))
+	{
+		bIsEditable = IsSample() && (MipValueMode == TMVM_MipLevel || MipValueMode == TMVM_MipBias) && !MipValue.IsConnected();
+	}
+
+	return bIsEditable;
 }
 
 void UMaterialExpressionMaterialCache::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -19522,7 +19771,11 @@ void UMaterialExpressionMaterialCache::PostEditChangeProperty(FPropertyChangedEv
 		}
 	}
 
-	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, bIsSample))
+	// All four change which pins exist, and auto bind changes what the remaining ones are indexed by
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, SampleMode)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, SampleSource)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, BindMode)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, MipValueMode))
 	{
 		if (GraphNode)
 		{
@@ -19536,28 +19789,48 @@ void UMaterialExpressionMaterialCache::PostEditChangeProperty(FPropertyChangedEv
 void UMaterialExpressionMaterialCache::PostLoad()
 {
 	Super::PostLoad();
+
 	ConstructLayout();
 }
 
-uint32 UMaterialExpressionMaterialCache::GetPackedAttributeIndex(EMaterialCacheAttribute Attribute)
+uint32 UMaterialExpressionMaterialCache::GetPackedAttributeIndex(FName Name) const
 {
-	uint32_t AttributeIndex = 0;
-	
+	uint32 AttributeIndex = 0;
+
 	for (const FMaterialCacheLayer& Layer : TagLayout.Layers)
 	{
-		for (EMaterialCacheAttribute PackedAttribute : Layer.Attributes)
+		for (const FMaterialCacheAttributeDecl& PackedAttribute : Layer.Attributes)
 		{
-			if (PackedAttribute == Attribute)
+			if (PackedAttribute.Name == Name)
 			{
 				return AttributeIndex;
 			}
-			
+
 			AttributeIndex++;
 		}
 	}
-	
+
 	checkf(false, TEXT("Invalid attribute index"));
 	return 0;
+}
+
+int32 UMaterialExpressionMaterialCache::GetWriteInputAttributeIndex(int32 InputIndex) const
+{
+	for (int32 i = 0; i < Attributes.Num(); i++)
+	{
+		// A derived attribute occupies no pin, so everything after it shifts down
+		if (TagAttributes.IsValidIndex(i) && IsMaterialCacheAttributeDerived(TagAttributes[i].Attribute))
+		{
+			continue;
+		}
+
+		if (InputIndex-- == 0)
+		{
+			return i;
+		}
+	}
+
+	return INDEX_NONE;
 }
 
 void UMaterialExpressionMaterialCache::GetCaption(TArray<FString>& OutCaptions) const
@@ -19575,24 +19848,71 @@ EShaderFrequency UMaterialExpressionMaterialCache::GetShaderFrequency(uint32 Out
 	return SF_Pixel;
 }
 
+UMaterialExpressionMaterialCache::ESampleInput UMaterialExpressionMaterialCache::GetSampleInput(int32 InputIndex) const
+{
+	if (!IsSample())
+	{
+		return ESampleInput::None;
+	}
+
+	if (SampleSource != EMaterialCacheSampleSource::Field || BindMode == EMaterialCacheFieldBindMode::Parameter)
+	{
+		if (InputIndex == 0)
+		{
+			return ESampleInput::Source;
+		}
+
+		InputIndex--;
+	}
+
+	if (InputIndex == 0)
+	{
+		return ESampleInput::Coordinate;
+	}
+
+	InputIndex--;
+
+	switch (MipValueMode)
+	{
+		case TMVM_MipLevel:
+		case TMVM_MipBias:
+			return InputIndex == 0 ? ESampleInput::MipValue : ESampleInput::None;
+		case TMVM_Derivative:
+			switch (InputIndex)
+			{
+				case 0:  return ESampleInput::CoordinateDX;
+				case 1:  return ESampleInput::CoordinateDY;
+				default: return ESampleInput::None;
+			}
+		default:
+			return ESampleInput::None;
+	}
+}
+
 EMaterialValueType UMaterialExpressionMaterialCache::GetInputValueType(int32 InputIndex)
 {
-	if (bIsSample)
+	if (IsSample())
 	{
-		switch (InputIndex)
+		switch (GetSampleInput(InputIndex))
 		{
 		default:
 			return MCT_Unknown;
-		case 0:
-			return MCT_UInt;
-		case 1:
+		case ESampleInput::Source:
+			return SampleSource == EMaterialCacheSampleSource::Field ? MCT_MaterialCacheField : MCT_UInt;
+		case ESampleInput::Coordinate:
+			return SampleMode == EMaterialCacheSampleMode::Position ? MCT_Float3 : MCT_Float2;
+		case ESampleInput::MipValue:
+			return MCT_Float;
+		case ESampleInput::CoordinateDX:
+		case ESampleInput::CoordinateDY:
 			return MCT_Float2;
 		}
 	}
-	
-	if (Attributes.IsValidIndex(InputIndex))
+
+	const int32 AttributeIndex = GetWriteInputAttributeIndex(InputIndex);
+	if (AttributeIndex != INDEX_NONE)
 	{
-		return static_cast<EMaterialValueType>(Attributes[InputIndex].ValueType);
+		return static_cast<EMaterialValueType>(Attributes[AttributeIndex].ValueType);
 	}
 
 	return MCT_Unknown;
@@ -19600,6 +19920,12 @@ EMaterialValueType UMaterialExpressionMaterialCache::GetInputValueType(int32 Inp
 
 EMaterialValueType UMaterialExpressionMaterialCache::GetOutputValueType(int32 OutputIndex)
 {
+	// Geometric normal pin?
+	if (OutputIndex == Attributes.Num() && HasGeometricNormalOutput())
+	{
+		return MCT_Float3;
+	}
+
 	if (!Attributes.IsValidIndex(OutputIndex))
 	{
 		return MCT_Unknown;
@@ -19610,22 +19936,35 @@ EMaterialValueType UMaterialExpressionMaterialCache::GetOutputValueType(int32 Ou
 
 FExpressionInput* UMaterialExpressionMaterialCache::GetInput(int32 InputIndex)
 {
-	if (bIsSample)
+	if (IsSample())
 	{
-		switch (InputIndex)
+		switch (GetSampleInput(InputIndex))
 		{
 		default:
 			return nullptr;
-		case 0:
-			return &Primitive;
-		case 1:
-			return &UV;
+		case ESampleInput::Source:
+			switch (SampleSource)
+			{
+				case EMaterialCacheSampleSource::Field:     return &Field;
+				case EMaterialCacheSampleSource::Primitive: return &PrimitiveId;
+				default:                                    return &TagOffset;
+			}
+		case ESampleInput::Coordinate:
+			// One coordinate pin whose meaning follows the sample mode
+			return SampleMode == EMaterialCacheSampleMode::Position ? &Position : &UV;
+		case ESampleInput::MipValue:
+			return &MipValue;
+		case ESampleInput::CoordinateDX:
+			return &CoordinatesDX;
+		case ESampleInput::CoordinateDY:
+			return &CoordinatesDY;
 		}
 	}
 
-	if (Attributes.IsValidIndex(InputIndex))
+	const int32 AttributeIndex = GetWriteInputAttributeIndex(InputIndex);
+	if (AttributeIndex != INDEX_NONE)
 	{
-		return &Attributes[InputIndex].Input;
+		return &Attributes[AttributeIndex].Input;
 	}
 
 	return nullptr;
@@ -19633,7 +19972,17 @@ FExpressionInput* UMaterialExpressionMaterialCache::GetInput(int32 InputIndex)
 
 bool UMaterialExpressionMaterialCache::IsInputConnectionRequired(int32 InputIndex) const
 {
-	return false;
+	switch (GetSampleInput(InputIndex))
+	{
+	case ESampleInput::Source:
+		return SampleSource == EMaterialCacheSampleSource::Field
+			|| SampleSource == EMaterialCacheSampleSource::TagOffset;
+	case ESampleInput::CoordinateDX:
+	case ESampleInput::CoordinateDY:
+		return true;
+	default:
+		return false;
+	}
 }
 
 bool UMaterialExpressionMaterialCache::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
@@ -19643,22 +19992,34 @@ bool UMaterialExpressionMaterialCache::IsResultMaterialAttributes(int32 OutputIn
 
 FName UMaterialExpressionMaterialCache::GetInputName(int32 InputIndex) const
 {
-	if (bIsSample)
+	if (IsSample())
 	{
-		switch (InputIndex)
+		switch (GetSampleInput(InputIndex))
 		{
 		default:
 			return NAME_None;
-		case 0:
-			return TEXT("Primitive");
-		case 1:
-			return TEXT("UV");
+		case ESampleInput::Source:
+			switch (SampleSource)
+			{
+			case EMaterialCacheSampleSource::Field:     return TEXT("Field");
+			case EMaterialCacheSampleSource::Primitive: return TEXT("Primitive Id");
+			default:                                    return TEXT("Tag Offset");
+			}
+		case ESampleInput::Coordinate:
+			return SampleMode == EMaterialCacheSampleMode::Position ? TEXT("Position") : TEXT("UV");
+		case ESampleInput::MipValue:
+			return MipValueMode == TMVM_MipLevel ? TEXT("MipLevel") : TEXT("MipBias");
+		case ESampleInput::CoordinateDX:
+			return TEXT("DDX(UVs)");
+		case ESampleInput::CoordinateDY:
+			return TEXT("DDY(UVs)");
 		}
 	}
 	
-	if (Attributes.IsValidIndex(InputIndex))
+	const int32 AttributeIndex = GetWriteInputAttributeIndex(InputIndex);
+	if (AttributeIndex != INDEX_NONE)
 	{
-		return *Attributes[InputIndex].Decoration;
+		return *Attributes[AttributeIndex].Decoration;
 	}
 
 	return NAME_None;
@@ -19673,6 +20034,59 @@ int32 UMaterialExpressionMaterialCache::GetNumOutputs() const
 {
 	return Outputs.Num();
 }
+#endif // WITH_EDITOR
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionMaterialCacheFieldParameter
+///////////////////////////////////////////////////////////////////////////////
+
+UMaterialExpressionMaterialCacheFieldParameter::UMaterialExpressionMaterialCacheFieldParameter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if WITH_EDITORONLY_DATA
+	Outputs.Reset();
+	Outputs.Add(FExpressionOutput(TEXT("")));
+	bShowOutputNameOnPin = false;
+#endif // WITH_EDITORONLY_DATA
+}
+
+#if WITH_EDITOR
+
+int32 UMaterialExpressionMaterialCacheFieldParameter::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	return Compiler->MaterialCacheFieldParameter(ParameterName, Field);
+}
+
+void UMaterialExpressionMaterialCacheFieldParameter::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Material Cache Field Parameter"));
+	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString()));
+}
+
+void UMaterialExpressionMaterialCacheFieldParameter::GetExpressionToolTip(TArray<FString>& OutToolTip)
+{
+	ConvertToMultilineToolTip(
+		TEXT("Names a material cache volumetric field, for the MaterialCache node's Field input"),
+		40, OutToolTip
+	);
+}
+
+FString UMaterialExpressionMaterialCacheFieldParameter::GetEditableName() const
+{
+	return ParameterName.ToString();
+}
+
+void UMaterialExpressionMaterialCacheFieldParameter::SetEditableName(const FString& NewName)
+{
+	ParameterName = *NewName;
+}
+
+void UMaterialExpressionMaterialCacheFieldParameter::ValidateParameterName(const bool bAllowDuplicateName)
+{
+	const bool bAllowDuplicateNameOverride = false;
+	ValidateParameterNameInternal(this, Material, bAllowDuplicateNameOverride);
+}
+
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////

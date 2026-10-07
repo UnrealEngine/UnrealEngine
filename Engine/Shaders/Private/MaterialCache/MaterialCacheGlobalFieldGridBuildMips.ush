@@ -1,0 +1,56 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildCommon.ush"
+
+uint MipOffsetOf(FClaim Claim, uint Level, out uint3 OutGrid)
+{
+	uint  Offset = Claim.OccupancyOffset;
+	uint3 Grid   = Claim.BrickGrid;
+	for (uint i = 0u; i < Level; i++)
+	{
+		Offset += (Grid.x * Grid.y * Grid.z + 31u) >> 5u;
+		Grid = (Grid + 1u) >> 1u;
+	}
+
+	OutGrid = Grid;
+	return Offset;
+}
+
+bool AnyOccupiedAt(FClaim Claim, uint Level, int3 Min, int3 Max)
+{
+	uint3 Grid;
+	const uint Offset = MipOffsetOf(Claim, Level, Grid);
+
+	for (int z = Min.z; z <= Max.z; z++)
+	{
+		for (int y = Min.y; y <= Max.y; y++)
+		{
+			for (int x = Min.x; x <= Max.x; x++)
+			{
+				const uint Bit = FlatOf(int3(x, y, z), Grid);
+				
+				if ((FieldOccupancyMips[Offset + (Bit >> 5u)] & (1u << (Bit & 31u))) != 0u)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+bool AnyOccupiedIn(FClaim Claim, int3 Min, int3 Max, bool bExact)
+{
+	const int3 Extent = Max - Min + 1;
+	const uint Widest = (uint)max(Extent.x, max(Extent.y, Extent.z));
+
+	uint Level = 0u;
+	if (!bExact && Widest > 2u)
+	{
+		Level = min(firstbithigh(Widest - 1u) + 1u, Claim.MipCount - 1u);
+	}
+
+	return AnyOccupiedAt(Claim, Level, Min >> Level, Max >> Level);
+}

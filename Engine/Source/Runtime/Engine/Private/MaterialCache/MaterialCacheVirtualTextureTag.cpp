@@ -5,14 +5,37 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "MaterialCache/IMaterialCacheTagProvider.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
+#include "UObject/PropertyTag.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCacheVirtualTextureTag)
 
+bool FMaterialCacheAttributeDecl::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	const bool bTaggedEnum = Tag.Type == NAME_EnumProperty || (Tag.Type == NAME_ByteProperty && Tag.GetType().GetParameterCount() > 0);
+	if (!bTaggedEnum)
+	{
+		return false;
+	}
+
+	FName ValueName;
+	Slot << ValueName;
+
+	const int64 Value = StaticEnum<EMaterialCacheAttribute>()->GetValueByName(ValueName);
+	if (Value == INDEX_NONE)
+	{
+		return false;
+	}
+
+	Attribute = static_cast<EMaterialCacheAttribute>(Value);
+	Name = NAME_None;
+	return true;
+}
+
 UMaterialCacheVirtualTextureTag::UMaterialCacheVirtualTextureTag(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	// Pack default layers
-	Attributes = TArrayView<EMaterialCacheAttribute>(DefaultMaterialCacheAttributes);
+	Attributes.Append(DefaultMaterialCacheAttributes, UE_ARRAY_COUNT(DefaultMaterialCacheAttributes));
 	PackRuntimeLayers();
 }
 
@@ -22,6 +45,23 @@ FMaterialCacheTagLayout UMaterialCacheVirtualTextureTag::GetRuntimeLayout()
 	Out.Guid = Guid;
 	Out.Layers = RuntimeLayers;
 	return Out;
+}
+
+TArray<FMaterialCacheAttributeDecl> UMaterialCacheVirtualTextureTag::GetResolvedAttributes() const
+{
+	TArray<FMaterialCacheAttributeDecl> Out(Attributes);
+	ResolveMaterialCacheAttributeNames(Out);
+
+	return Out;
+}
+
+void UMaterialCacheVirtualTextureTag::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	PackRuntimeLayers();
+#endif // WITH_EDITOR
 }
 
 #if WITH_EDITOR
@@ -42,7 +82,7 @@ void UMaterialCacheVirtualTextureTag::PostEditChangeProperty(FPropertyChangedEve
 	// Repack
 	PackRuntimeLayers();
 
-	// TODO: Mark dependent materials as out of date!
+	// Materials compiled against the old guid are stale from here on
 	UObject::PostEditChangeProperty(PropertyChangedEvent);
 	
 	// Since the tag layout has changed, recreating the allocation isn't enough
@@ -67,7 +107,7 @@ void UMaterialCacheVirtualTextureTag::PackRuntimeLayers()
 	
 	// Repack with new attributes
 	RuntimeLayers.Reset();
-	PackMaterialCacheAttributeLayers(TArrayView<EMaterialCacheAttribute>(Attributes), PackInfo,RuntimeLayers);
+	PackMaterialCacheAttributeLayers(TConstArrayView<FMaterialCacheAttributeDecl>(Attributes), PackInfo,RuntimeLayers);
 
 	// Must have at least one attribute
 	if (RuntimeLayers.IsEmpty())
@@ -80,5 +120,12 @@ void UMaterialCacheVirtualTextureTag::PackRuntimeLayers()
 	{
 		UE_LOGF(LogVirtualTexturing, Error, "Invalid material cache tag, too many layers (max %u). Consider removing attributes or splitting it into separate tags.", MaterialCacheMaxRuntimeLayers);
 		RuntimeLayers.Empty();
+	}
+
+	// Reported here as well as at material compile
+	const FString SurfaceDistanceError = GetMaterialCacheSurfaceDistanceError(RuntimeLayers);
+	if (!SurfaceDistanceError.IsEmpty())
+	{
+		UE_LOGF(LogVirtualTexturing, Error, "Invalid material cache tag '%ls', %ls", *GetName(), *SurfaceDistanceError);
 	}
 }

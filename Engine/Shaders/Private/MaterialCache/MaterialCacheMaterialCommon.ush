@@ -2,11 +2,16 @@
 #pragma once
 
 #include "/Engine/Private/SceneData.ush"
+#include "/Engine/Private/Random.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalField.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheNormalEncoding.ush"
 
 #if MATERIAL_CACHE || MATERIAL_SAMPLES_CACHE || NUM_VIRTUALTEXTURE_SAMPLES > 0
 #include "/Engine/Private/VirtualTextureCommon.ush"
 #endif // NUM_VIRTUALTEXTURE_SAMPLES
+
+#define MATERIAL_CACHE_SURFACE_DISTANCE_JITTER_UV (1.0f / 4096.0f)
 
 bool GetMaterialCacheState()
 {
@@ -55,6 +60,74 @@ uint GetMaterialCacheTagOffset(FPrimitiveSceneData PrimitiveData)
 bool GetMaterialCacheTextureDescriptorIsValid(FPrimitiveSceneData PrimitiveData)
 {
 	return GetMaterialCacheTagOffset(PrimitiveData) != ~0u;
+}
+
+float2 SampleMaterialCacheFieldUVWS(uint TagOffset, FDFVector3 AbsoluteWorldPosition)
+{
+	return SampleMaterialCacheFieldUV(TagOffset, AbsoluteWorldPosition);
+}
+
+float2 SampleMaterialCacheFieldUVWS(uint TagOffset, float3 AbsoluteWorldPosition)
+{
+	return SampleMaterialCacheFieldUVWS(TagOffset, MakeDFVector3(AbsoluteWorldPosition, (float3)0));
+}
+
+float2 SampleMaterialCacheFieldUVWS(FMaterialCacheField Field, FDFVector3 AbsoluteWorldPosition)
+{
+	return SampleMaterialCacheFieldUV(Field, AbsoluteWorldPosition);
+}
+
+float2 SampleMaterialCacheFieldUVWS(FMaterialCacheField Field, float3 AbsoluteWorldPosition)
+{
+	return SampleMaterialCacheFieldUVWS(Field, MakeDFVector3(AbsoluteWorldPosition, (float3)0));
+}
+
+float2 SampleMaterialCacheFieldUVWSAnalytic(uint TagOffset, FDFVector3 AbsoluteWorldPosition)
+{
+	return SampleMaterialCacheFieldUVAnalytic(TagOffset, AbsoluteWorldPosition);
+}
+
+float2 SampleMaterialCacheFieldUVWSAnalytic(uint TagOffset, float3 AbsoluteWorldPosition)
+{
+	return SampleMaterialCacheFieldUVWSAnalytic(TagOffset, MakeDFVector3(AbsoluteWorldPosition, (float3)0));
+}
+
+float2 SampleMaterialCacheFieldUVWSAnalytic(FMaterialCacheField Field, FDFVector3 AbsoluteWorldPosition)
+{
+	return SampleMaterialCacheFieldUVAnalytic(Field, AbsoluteWorldPosition);
+}
+
+float2 SampleMaterialCacheFieldUVWSAnalytic(FMaterialCacheField Field, float3 AbsoluteWorldPosition)
+{
+	return SampleMaterialCacheFieldUVWSAnalytic(Field, MakeDFVector3(AbsoluteWorldPosition, (float3)0));
+}
+
+float2 DitherMaterialCacheSampleUV(float2 UV, float2 SvPosition)
+{
+	const uint3  Seed   = uint3((uint2)SvPosition, View.StateFrameIndex);
+	const float2 Jitter = float2(Rand3DPCG16(int3(Seed)).xy) / 65535.0f - 0.5f;
+	return UV + Jitter * (2.0f * MATERIAL_CACHE_SURFACE_DISTANCE_JITTER_UV);
+}
+
+float GetMaterialCacheSurfaceDistance(FMaterialCacheField Field, FDFVector3 AbsoluteWorldPosition, float2 UV, float3 WorldNormal, float PackedPlane, float Fallback)
+{
+	// No brick? The field sample already walked the bricks
+	if (IsMaterialCacheFieldUVMiss(UV))
+	{
+		return Fallback;
+	}
+
+	// Resolve the field
+	Field = LoadMaterialCacheFieldHeader(Field);
+
+	const FMaterialCacheFieldFrame Frame = GetMaterialCacheFieldFrame(Field);
+	const float PlaneOffset = (PackedPlane - 0.5f) * (2.0f * Frame.HalfDiagonal);
+	return GetMaterialCacheFieldPlaneOffset(Field, Frame, AbsoluteWorldPosition, WorldNormal) - PlaneOffset;
+}
+
+float GetMaterialCacheSurfaceDistance(FMaterialCacheField Field, float3 AbsoluteWorldPosition, float2 UV, float3 WorldNormal, float PackedPlane, float Fallback)
+{
+	return GetMaterialCacheSurfaceDistance(Field, MakeDFVector3(AbsoluteWorldPosition, (float3)0), UV, WorldNormal, PackedPlane, Fallback);
 }
 
 float2 PackMaterialCacheTSNormal(float3 Normal)

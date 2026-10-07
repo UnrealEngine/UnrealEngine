@@ -344,6 +344,9 @@ public:
 
 	/** Get the shared material cache tag provider, always valid */
 	virtual class IMaterialCacheTagProvider* GetMaterialCacheTagProvider() = 0;
+
+	/** Get the shared material cache field provider, always valid */
+	virtual class IMaterialCacheFieldProvider* GetMaterialCacheFieldProvider() = 0;
 	
 	/** Get the shared material cache virtual texture allocator */
 	virtual class IMaterialCacheVirtualTextureAllocator* GetMaterialCacheVirtualTextureAllocator() = 0;

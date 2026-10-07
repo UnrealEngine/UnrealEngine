@@ -1392,6 +1392,17 @@ bool UMaterialInterface::GetRuntimeVirtualTextureParameterValue(const FHashedMat
 	return false;
 }
 
+bool UMaterialInterface::GetMaterialCacheFieldParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UMaterialCacheField*& OutValue, bool bOveriddenOnly) const
+{
+	FMaterialParameterMetadata Result;
+	if (GetParameterValue(EMaterialParameterType::MaterialCacheField, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
+	{
+		OutValue = Result.Value.MaterialCacheField;
+		return true;
+	}
+	return false;
+}
+
 bool UMaterialInterface::GetSparseVolumeTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, USparseVolumeTexture*& OutValue, bool bOveriddenOnly) const
 {
 	FMaterialParameterMetadata Result;
@@ -1522,6 +1533,17 @@ bool UMaterialInterface::GetRuntimeVirtualTextureParameterDefaultValue(const FHa
 	return false;
 }
 
+bool UMaterialInterface::GetMaterialCacheFieldParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UMaterialCacheField*& OutValue) const
+{
+	FMaterialParameterMetadata Result;
+	if (GetParameterDefaultValue(EMaterialParameterType::MaterialCacheField, ParameterInfo, Result))
+	{
+		OutValue = Result.Value.MaterialCacheField;
+		return true;
+	}
+	return false;
+}
+
 bool UMaterialInterface::GetSparseVolumeTextureParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture*& OutValue) const
 {
 	FMaterialParameterMetadata Result;
@@ -1637,6 +1659,11 @@ void UMaterialInterface::GetAllRuntimeVirtualTextureParameterInfo(TArray<FMateri
 void UMaterialInterface::GetAllSparseVolumeTextureParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const
 {
 	GetAllParameterInfoOfType(EMaterialParameterType::SparseVolumeTexture, OutParameterInfo, OutParameterIds);
+}
+
+void UMaterialInterface::GetAllMaterialCacheFieldParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const
+{
+	GetAllParameterInfoOfType(EMaterialParameterType::MaterialCacheField, OutParameterInfo, OutParameterIds);
 }
 
 void UMaterialInterface::GetAllToonProfileParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const

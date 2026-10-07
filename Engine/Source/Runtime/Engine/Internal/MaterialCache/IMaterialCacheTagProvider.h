@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CoreTypes.h"
 #include "MaterialCacheTagSceneData.h"
 #include "PrimitiveComponentId.h"
 
@@ -18,6 +19,10 @@ class IMaterialCacheTagProvider
 {
 public:
 	virtual ~IMaterialCacheTagProvider() = default;
+
+	virtual uint32 AllocatePrimitiveTagOffset() = 0;
+
+	virtual void FreePrimitiveTagOffset(uint32 TagOffset) = 0;
 
 	/**
 	 * Get the scene resource binding data for a given tag

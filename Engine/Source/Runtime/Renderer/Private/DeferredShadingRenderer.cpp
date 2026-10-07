@@ -72,6 +72,9 @@
 #include "Lumen/LumenHardwareRayTracingCommon.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenScreenProbeGather.h"
+#include "MaterialCache/MaterialCacheFieldProvider.h"
+#include "MaterialCache/MaterialCacheFieldVisualize.h"
+#include "MaterialCache/MaterialCacheGlobalFieldVisualize.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/Color.h"
@@ -2255,6 +2258,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	//SceneCullingInfo.SceneUniformBuffer = GetSceneUniforms().GetBuffer(GraphBuilder);
 	GetSceneExtensionsRenderers().UpdateViewData(GraphBuilder, ViewDataManager);
 
+	// Field resources are bound into the scene uniform buffer below
+	FMaterialCacheFieldProvider::Get().Update(GraphBuilder);
+
 	// Allow scene extensions to affect the scene uniform buffer after GPU scene has fully updated
 	GetSceneExtensionsRenderers().UpdateSceneUniformBuffer(GraphBuilder, GetSceneUniforms());
 
@@ -4254,6 +4260,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		{
 			RenderPhysicsField(GraphBuilder, Views, Scene->PhysicsField, SceneTextures.Color.Target);
 		}
+
+		RenderMaterialCacheFieldVisualization(GraphBuilder, SceneTextures, Views);
+		RenderMaterialCacheGlobalFieldVisualization(GraphBuilder, *Scene, SceneTextures, Views);
 
 		FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
 

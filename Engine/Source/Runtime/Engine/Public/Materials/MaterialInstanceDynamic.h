@@ -78,6 +78,14 @@ class UMaterialInstanceDynamic : public UMaterialInstance
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
 	ENGINE_API void SetRuntimeVirtualTextureParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture* Value);
 
+	/** Set an MID material cache field parameter value */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
+	ENGINE_API void SetMaterialCacheFieldParameterValue(FName ParameterName, class UMaterialCacheField* Value);
+
+	/** As above, using MPI to allow access to layer parameters */
+	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
+	ENGINE_API void SetMaterialCacheFieldParameterValueByInfo(const FMaterialParameterInfo& ParameterInfo, class UMaterialCacheField* Value);
+
 	/** Set an MID texture parameter value */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
 	ENGINE_API void SetSparseVolumeTextureParameterValue(FName ParameterName, class USparseVolumeTexture* Value);

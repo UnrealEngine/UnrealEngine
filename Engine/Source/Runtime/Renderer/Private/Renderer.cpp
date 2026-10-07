@@ -57,6 +57,7 @@
 #include "SceneRenderBuilder.h"
 #include "MeshEdgesRendering.h"
 #include "PostProcess/VisualizeColorGrading.h"
+#include "MaterialCache/MaterialCacheFieldProvider.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "Skinning/SkinnedMeshDebugView.h"
 #include "InstanceDataSceneProxy.h"
@@ -96,6 +97,7 @@ void FRendererModule::StartupModule()
 	FRendererOnScreenNotification::Get();
 	FVirtualTextureSystem::Initialize();
 	FMaterialCacheTagProvider::Initialize();
+	FMaterialCacheFieldProvider::Initialize();
 	FMaterialCacheVirtualTextureAllocator::Initialize();
 
 #if RHI_RAYTRACING
@@ -163,6 +165,7 @@ void FRendererModule::ShutdownModule()
 
 	FVirtualTextureSystem::Shutdown();
 	FMaterialCacheTagProvider::Shutdown();
+	FMaterialCacheFieldProvider::Shutdown();
 	FMaterialCacheVirtualTextureAllocator::Shutdown();
 	FRendererOnScreenNotification::TearDown();
 
@@ -467,6 +470,7 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 			Settings.EnableThrottling(false);
 			FVirtualTextureSystem::Get().Update(GraphBuilder, FeatureLevel, nullptr, Settings);
 			FMaterialCacheTagProvider::Get().Update(GraphBuilder);
+			FMaterialCacheFieldProvider::Get().Update(GraphBuilder);
 
 			VirtualTextureFeedbackBegin(GraphBuilder, TArrayView<const FViewInfo>(&View, 1), RenderContext.GetViewportRect().Size());
 		}

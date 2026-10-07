@@ -1,0 +1,430 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheField.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheFieldBrickMoments.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheFieldVisualizeCommon.ush"
+
+// Must match EMaterialCacheFieldVisualizeMode
+#define MATERIAL_CACHE_VISUALIZE_LEAF_DEPTH    0
+#define MATERIAL_CACHE_VISUALIZE_UV            1
+#define MATERIAL_CACHE_VISUALIZE_BRICKS        2
+#define MATERIAL_CACHE_VISUALIZE_CONTAMINATION 3
+#define MATERIAL_CACHE_VISUALIZE_MOMENTS       4
+#define MATERIAL_CACHE_VISUALIZE_BOUNDARIES    5
+
+static const float3 MomentsMissingColor       = float3(1.00f, 0.04f, 0.04f);
+static const float  MomentsFaceMinOpacity     = 0.85f;
+static const float  MomentsFaceOpacityScale   = 8.0f;
+static const float  MomentsOutlineOpacity     = 0.35f;
+static const float  MomentsShadeFloor         = 0.55f;
+static const float  MomentsShadeCeiling       = 1.25f;
+static const float  MomentsLift               = 0.35f;
+static const float  MomentsEllipseSigmas      = 2.0f;
+static const float  MomentsEllipseLift        = 0.45f;
+static const float  MomentsEllipseRingWidth   = 0.08f;
+static const float  MomentsEllipseMinSigma    = 1e-4f;
+static const float  MomentsCheckerCells       = 4.0f;
+static const float  MomentsCheckerDarken      = 0.3f;
+static const float3 BoundaryPlaneColor        = float3(0.85f, 0.10f, 0.10f);
+static const float  BoundaryOutlineOpacity    = 0.25f;
+static const float  BoundaryFaceMinOpacity    = 0.85f;
+static const float  BoundaryShadeFloor        = 0.6f;
+static const float  BoundaryShadeCeiling      = 1.3f;
+static const float  ContaminatedEdgeAlpha     = 1.0f;
+static const float  UVBlue                    = 0.35f;
+static const float  UVFaceOpacityScale        = 8.0f;
+static const float  UVEdgeAlpha               = 0.8f;
+static const float  CellFaceOpacityScale      = 4.0f;
+static const float  CellEdgeOpacityScale      = 3.0f;
+static const float  EmptyCellDarken           = 0.6f;
+static const float  EmptyCellBrickEdgeAlpha   = 0.6f;
+static const float  EmptyCellEdgeOpacityScale = 6.0f;
+
+Buffer<uint> InstanceTagOffsets;
+Texture2D    SceneDepthTexture;
+
+uint  bDrawInside;
+uint  VisualizeMode;
+uint  MaxSteps;
+float Opacity;
+float LineWidth;
+uint  bShowEmptyCells;
+
+struct FFieldBox
+{
+	float3          OriginTWS;
+	FFieldBrickAxes Axes;
+};
+
+FFieldBox GetFieldBox(FMaterialCacheField Field)
+{
+	FFieldBox Out;
+	Out.OriginTWS = DFFastToTranslatedWorld(Field.Offset, PrimaryView.PreViewTranslation);
+	Out.Axes      = GetFieldBrickAxes(Field);
+	return Out;
+}
+
+float3 FieldBrickToTWS(FFieldBox Box, float3 BrickPos)
+{
+	return Box.OriginTWS + FieldBrickToDelta(Box.Axes, BrickPos);
+}
+
+void MainVS(
+	in  float4 InPosition                 : ATTRIBUTE0,
+	in  uint   InstanceId                 : SV_InstanceID,
+	out nointerpolation uint OutTagOffset : TEXCOORD0,
+	out float3 OutTranslatedWorldPosition : TEXCOORD1,
+	out float4 OutPosition                : SV_POSITION)
+{
+	const uint TagOffset = InstanceTagOffsets[InstanceId];
+
+	const FMaterialCacheField Field = LoadMaterialCacheField(TagOffset);
+	const FFieldBox           Box   = GetFieldBox(Field);
+
+	OutTagOffset = TagOffset;
+
+	const float3 CameraBrick = FieldDeltaToBrick(Field, PrimaryView.TranslatedWorldCameraOrigin - Box.OriginTWS);
+	const bool   bInside     = all(CameraBrick > 0.0f) && all(CameraBrick < Field.BrickGridF);
+
+	if (!Field.bValid || bInside != (bDrawInside != 0))
+	{
+		OutTranslatedWorldPosition = 0.0f;
+		OutPosition                = float4(0.0f, 0.0f, 0.0f, 1.0f);
+		return;
+	}
+
+	const float3 LocalUnit = InPosition.xyz * 0.5f + 0.5f;
+
+	OutTranslatedWorldPosition = FieldBrickToTWS(Box, LocalUnit * Field.BrickGridF);
+	OutPosition                = mul(float4(OutTranslatedWorldPosition, 1.0f), PrimaryView.TranslatedWorldToClip);
+}
+
+uint CountPopulatedCorners(FMaterialCacheFieldBrick Brick, uint3 CellInBrick)
+{
+	// Shared corners sit at Cell + Corner, unshared cells own the eight texels from 2 * Cell
+	const uint3 CellTexel = Brick.AtlasTexelOrigin + (Brick.bDOFUncoupled ? CellInBrick * 2u : CellInBrick);
+
+	uint Count = 0;
+
+	for (uint Corner = 0; Corner < MATERIAL_CACHE_FIELD_CELL_CORNERS; Corner++)
+	{
+		const uint3  CornerOffset = uint3((Corner & 4) ? 1 : 0, (Corner & 2) ? 1 : 0, (Corner & 1) ? 1 : 0);
+		const float4 Value        = Scene.MaterialCacheField.FieldAtlas.Load(int4(CellTexel + CornerOffset, 0));
+
+		Count += IsMaterialCacheFieldSentinel(Value) ? 0 : 1;
+	}
+
+	return Count;
+}
+
+void CompositeBrickMoments(FMaterialCacheField Field, uint3 Brick, float3 LocalIn, float T, float BrickExit, float3 BrickDir, inout float3 Accum, inout float Alpha)
+{
+	const uint2 Slot = Scene.MaterialCacheField.FieldBrickTable[Field.BrickTableOffset + GetMaterialCacheFieldBrickFlat(Field, Brick)];
+
+	FMaterialCacheFieldBrickMoments Moments;
+	const bool bHasMoments = LoadMaterialCacheFieldBrickMoments(Field, Brick, Slot.y, Moments);
+
+	const float3 BrickColor = GetBrickColor(Brick);
+	if (GetCellEdgeDistance(LocalIn) < LineWidth)
+	{
+		Composite(Accum, Alpha, bHasMoments ? BrickColor : MomentsMissingColor, bHasMoments ? MomentsOutlineOpacity : 1.0f);
+	}
+
+	if (!bHasMoments)
+	{
+		return;
+	}
+
+	const float3 Mean = 0.5f + Moments.Mean;
+
+	float3 Hit;
+	float  Along;
+	if (!HitPlaneInCell(Moments.Normal, dot(Moments.Normal, Mean), LocalIn, T, BrickExit, BrickDir, Hit, Along))
+	{
+		return;
+	}
+
+	const float2 InPlane = float2(dot(Hit - Mean, Moments.Major), dot(Hit - Mean, Moments.Minor));
+	const float2 Sigma   = sqrt(float2(Moments.VarianceMajor, Moments.VarianceMinor));
+	const float  Radius  = length(InPlane / max(Sigma * MomentsEllipseSigmas, MomentsEllipseMinSigma));
+	const bool   bInside = Radius <= 1.0f;
+	const bool   bRing   = abs(Radius - 1.0f) < MomentsEllipseRingWidth;
+	const bool   bRim    = IsOnCellRim(Hit, LineWidth);
+	const float  Shade   = GetPlaneShade(Along, BrickDir, MomentsShadeFloor, MomentsShadeCeiling);
+	const float  Darken  = IsCheckerDark(InPlane, MomentsCheckerCells) ? 1.0f - MomentsCheckerDarken : 1.0f;
+
+	const float3 FaceColor = lerp(BrickColor, (float3)1.0f, bInside ? MomentsEllipseLift : MomentsLift) * Shade * Darken;
+	const float3 Color     = (bRim || bRing) ? MaterialCacheVisualizeRimColor : saturate(FaceColor);
+	const float  UnitAlpha = (bRim || bRing) ? 1.0f : max(Opacity * MomentsFaceOpacityScale, MomentsFaceMinOpacity);
+
+	Composite(Accum, Alpha, Color, UnitAlpha);
+}
+
+void CompositeBrickBoundary(FMaterialCacheField Field, uint3 Brick, float3 LocalIn, float T, float BrickExit, float3 BrickDir, inout float3 Accum, inout float Alpha)
+{
+	const uint2 Slot = Scene.MaterialCacheField.FieldBrickTable[Field.BrickTableOffset + GetMaterialCacheFieldBrickFlat(Field, Brick)];
+
+	FMaterialCacheFieldBrickMoments Moments;
+	const bool bHasMoments = LoadMaterialCacheFieldBrickMoments(Field, Brick, Slot.y, Moments);
+
+	if (GetCellEdgeDistance(LocalIn) < LineWidth)
+	{
+		Composite(Accum, Alpha, GetBrickColor(Brick), BoundaryOutlineOpacity);
+	}
+
+	if (!bHasMoments || !Moments.bBoundary)
+	{
+		return;
+	}
+
+	// The boundary plane through its offset point, met inside the brick?
+	const float3 Point = 0.5f + Moments.BoundaryNormal * Moments.BoundaryOffset;
+
+	float3 Hit;
+	float  Along;
+	if (!HitPlaneInCell(Moments.BoundaryNormal, dot(Moments.BoundaryNormal, Point), LocalIn, T, BrickExit, BrickDir, Hit, Along))
+	{
+		return;
+	}
+
+	const bool  bEdge = abs(dot(Hit - (0.5f + Moments.Mean), Moments.Normal)) < LineWidth;
+	const bool  bRim  = IsOnCellRim(Hit, LineWidth);
+	const float Shade = GetPlaneShade(Along, BrickDir, BoundaryShadeFloor, BoundaryShadeCeiling);
+
+	const float3 Color     = (bEdge || bRim) ? MaterialCacheVisualizeRimColor : saturate(BoundaryPlaneColor * Shade);
+	const float  UnitAlpha = (bEdge || bRim) ? 1.0f : max(Opacity * MomentsFaceOpacityScale, BoundaryFaceMinOpacity);
+
+	Composite(Accum, Alpha, Color, UnitAlpha);
+}
+
+void ShadeFieldCell(
+	FMaterialCacheField Field,
+	FFieldBox Box,
+	uint3 Brick,
+	uint3 CellInBrick,
+	float AxisCellCountF,
+	float3 LeafDepthColor,
+	uint Populated,
+	bool bBrickEdge,
+	float FaceShade,
+	out float3 OutColor,
+	out float OutFaceAlpha,
+	out float OutEdgeAlpha)
+{
+	OutColor     = (float3)0.0f;
+	OutFaceAlpha = 0.0f;
+	OutEdgeAlpha = 0.0f;
+
+	if (Populated > 0 && Populated < MATERIAL_CACHE_FIELD_CELL_CORNERS)
+	{
+		OutColor     = MaterialCacheVisualizeBrokenColor * FaceShade;
+		OutFaceAlpha = MATERIAL_CACHE_VISUALIZE_BROKEN_FACE_ALPHA;
+		OutEdgeAlpha = ContaminatedEdgeAlpha;
+		return;
+	}
+
+	if (Populated == 0)
+	{
+		if (bShowEmptyCells != 0 && VisualizeMode != MATERIAL_CACHE_VISUALIZE_CONTAMINATION)
+		{
+			OutColor     = (VisualizeMode == MATERIAL_CACHE_VISUALIZE_BRICKS ? GetBrickColor(Brick) : LeafDepthColor) * EmptyCellDarken * FaceShade;
+			OutEdgeAlpha = bBrickEdge ? EmptyCellBrickEdgeAlpha : Opacity * EmptyCellEdgeOpacityScale;
+		}
+		return;
+	}
+
+	switch (VisualizeMode)
+	{
+		case MATERIAL_CACHE_VISUALIZE_UV:
+		{
+			const float3     CellCenterTWS = FieldBrickToTWS(Box, float3(Brick) + (float3(CellInBrick) + 0.5f) / AxisCellCountF);
+			const FDFVector3 CellCenterWS  = DFFastSubtract(CellCenterTWS, PrimaryView.PreViewTranslation);
+
+			float4 Value;
+			if (SampleMaterialCacheField(Field, CellCenterWS, Value))
+			{
+				OutColor     = float3(Value.xy, UVBlue) * FaceShade;
+				OutFaceAlpha = Opacity * UVFaceOpacityScale;
+				OutEdgeAlpha = UVEdgeAlpha;
+			}
+			break;
+		}
+		case MATERIAL_CACHE_VISUALIZE_BRICKS:
+		{
+			OutColor     = GetBrickColor(Brick) * FaceShade;
+			OutFaceAlpha = Opacity * CellFaceOpacityScale;
+			OutEdgeAlpha = bBrickEdge ? 1.0f : Opacity * CellEdgeOpacityScale;
+			break;
+		}
+		case MATERIAL_CACHE_VISUALIZE_CONTAMINATION:
+		{
+			OutColor     = MaterialCacheVisualizeFaintColor * FaceShade;
+			OutFaceAlpha = Opacity;
+			break;
+		}
+		default:
+		{
+			OutColor     = LeafDepthColor * FaceShade;
+			OutFaceAlpha = Opacity * CellFaceOpacityScale;
+			OutEdgeAlpha = bBrickEdge ? 1.0f : Opacity * CellEdgeOpacityScale;
+			break;
+		}
+	}
+}
+
+void MarchBrickCells(
+	FMaterialCacheField Field,
+	FFieldBox Box,
+	uint3 Brick,
+	FMaterialCacheFieldBrick Layout,
+	float3 LocalInBrick,
+	float T,
+	float BrickExit,
+	float3 BrickDir,
+	float3 InvBrickDir,
+	uint EnterAxis,
+	inout float3 Accum,
+	inout float Alpha,
+	inout uint Iteration)
+{
+	const float  AxisCellCountF = (float)Layout.AxisCellCount;
+	const float3 CellDir        = BrickDir * AxisCellCountF;
+	const float3 InvCellDir     = InvBrickDir / AxisCellCountF;
+	const float3 EntryCellPos   = LocalInBrick * AxisCellCountF;
+	const float  TBrickEntry    = T;
+
+	const float3 LeafDepthColor = GetLeafDepthColor(firstbithigh(Layout.AxisCellCount));
+
+	FCellWalk Walk = InitCellWalk(EntryCellPos, T, InvCellDir, (float3)(AxisCellCountF - 1.0f), EnterAxis);
+
+	for (; Iteration < MaxSteps && Alpha < MATERIAL_CACHE_VISUALIZE_ALPHA_CUTOFF; Iteration++)
+	{
+		const float  CellExit    = min(GetCellWalkExit(Walk), BrickExit);
+		const uint3  CellInBrick = (uint3)Walk.Cell;
+		const uint   Populated   = CountPopulatedCorners(Layout, CellInBrick);
+		const float3 LocalIn     = (EntryCellPos + CellDir * (T - TBrickEntry)) - float3(Walk.Cell);
+		const bool   bEdge       = GetCellEdgeDistance(LocalIn) < LineWidth;
+		const bool   bBrickEdge  = any(CellInBrick == 0) || any(CellInBrick == (Layout.AxisCellCount - 1u));
+
+		float3 CellColor;
+		float  FaceAlpha;
+		float  EdgeAlpha;
+		ShadeFieldCell(Field, Box, Brick, CellInBrick, AxisCellCountF, LeafDepthColor, Populated, bBrickEdge, GetFaceShade(Walk.EnterAxis), CellColor, FaceAlpha, EdgeAlpha);
+
+		Composite(Accum, Alpha, CellColor, bEdge ? EdgeAlpha : FaceAlpha);
+
+		if (CellExit >= BrickExit)
+		{
+			break;
+		}
+
+		T = CellExit;
+
+		if (!AdvanceCellWalk(Walk, Layout.AxisCellCount))
+		{
+			break;
+		}
+	}
+}
+
+void MainPS(
+	in  nointerpolation uint TagOffset    : TEXCOORD0,
+	in  float3 TranslatedWorldPosition    : TEXCOORD1,
+	in  float4 SvPosition                 : SV_POSITION,
+	out float4 OutColor                   : SV_Target0)
+{
+	OutColor = 0.0f;
+
+	const FMaterialCacheField Field = LoadMaterialCacheField(TagOffset);
+	if (!Field.bValid)
+	{
+		discard;
+	}
+
+	const FFieldBox Box = GetFieldBox(Field);
+
+	const float3 RayOrigin = PrimaryView.TranslatedWorldCameraOrigin;
+	const float3 RayDir    = normalize(TranslatedWorldPosition - RayOrigin);
+
+	const float3 BrickOrigin = FieldDeltaToBrick(Field, RayOrigin - Box.OriginTWS);
+	const float3 BrickDir    = FieldDeltaToBrick(Field, RayDir);
+	const float3 InvBrickDir = rcp(SafeDirection(BrickDir));
+
+	float3 TMin3;
+	float3 TMax3;
+	IntersectSlab(BrickOrigin, InvBrickDir, (float3)0.0f, Field.BrickGridF, TMin3, TMax3);
+
+	float TStart = max(max(TMin3.x, TMin3.y), max(TMin3.z, 0.0f));
+	float TEnd   = min(TMax3.x, min(TMax3.y, TMax3.z));
+
+	const float  DeviceZ  = SceneDepthTexture.Load(int3(SvPosition.xy, 0)).r;
+	const float3 SceneTWS = SvPositionToTranslatedWorld(float4(SvPosition.xy, DeviceZ, 1.0f));
+
+	TEnd = min(TEnd, dot(SceneTWS - RayOrigin, RayDir));
+
+	if (TStart >= TEnd)
+	{
+		discard;
+	}
+
+	const float3 EntryBrickPos = BrickOrigin + BrickDir * TStart;
+
+	FCellWalk BrickWalk = InitCellWalk(EntryBrickPos, TStart, InvBrickDir, Field.BrickGridMinusOneF, GetSlabEntryAxis(TMin3));
+
+	float3 Accum     = 0.0f;
+	float  Alpha     = 0.0f;
+	float  T         = TStart;
+	uint   Iteration = 0;
+
+	while (Iteration < MaxSteps && Alpha < MATERIAL_CACHE_VISUALIZE_ALPHA_CUTOFF)
+	{
+		const float  BrickExit    = min(GetCellWalkExit(BrickWalk), TEnd);
+		const uint3  Brick        = (uint3)BrickWalk.Cell;
+		const float3 LocalInBrick = EntryBrickPos + BrickDir * (T - TStart) - float3(Brick);
+
+		FMaterialCacheFieldBrick Layout;
+		if (LoadMaterialCacheFieldBrick(Field, Brick, Layout))
+		{
+			switch (VisualizeMode)
+			{
+				case MATERIAL_CACHE_VISUALIZE_MOMENTS:
+					CompositeBrickMoments(Field, Brick, LocalInBrick, T, BrickExit, BrickDir, Accum, Alpha);
+					Iteration++;
+					break;
+				case MATERIAL_CACHE_VISUALIZE_BOUNDARIES:
+					CompositeBrickBoundary(Field, Brick, LocalInBrick, T, BrickExit, BrickDir, Accum, Alpha);
+					Iteration++;
+					break;
+				default:
+					MarchBrickCells(Field, Box, Brick, Layout, LocalInBrick, T, BrickExit, BrickDir, InvBrickDir, BrickWalk.EnterAxis, Accum, Alpha, Iteration);
+					break;
+			}
+		}
+		else
+		{
+			Iteration++;
+		}
+
+		// Last brick?
+		if (BrickExit >= TEnd)
+		{
+			break;
+		}
+
+		T = BrickExit;
+
+		if (!AdvanceCellWalk(BrickWalk, (int3)Field.BrickGrid))
+		{
+			break;
+		}
+	}
+
+	// Nothing hit?
+	if (Alpha <= 0.0f)
+	{
+		discard;
+	}
+
+	OutColor = float4(Accum, Alpha);
+}

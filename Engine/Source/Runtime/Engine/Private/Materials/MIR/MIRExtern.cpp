@@ -40,6 +40,11 @@ MIR::FValue* FExternAnalysisContext::GetArgument(int32 Index) const
 	return Extern_Internal->GetArguments()[Index];
 }
 
+int32 FExternAnalysisContext::GetNumArguments() const
+{
+	return Extern_Internal->GetArguments().Num();
+}
+
 void FExternPreAnalysisContext::SetArgument(int32 Index, MIR::FValue* Value)
 {
 	check(Value);

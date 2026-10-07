@@ -11,12 +11,6 @@ namespace UE::HLSL { struct FMaterialCacheTagEntry; }
 class FMaterialCacheTagProvider : public IMaterialCacheTagProvider
 {
 public:
-	/** Allocate a new primitive tag offset, each tag may serve a number of tags (backing virtual textures) */
-	uint32 AllocatePrimitiveTagOffset();
-	
-	/** Free a primitive tag offset */
-	void FreePrimitiveTagOffset(uint32 TagOffset);
-	
 	/** Set the tag entry */
 	void SetTagEntry(uint32 TagOffset, const FGuid& TagGuid, const UE::HLSL::FMaterialCacheTagEntry& Entry);
 	
@@ -25,8 +19,16 @@ public:
 
 	/** Call all pending invalidation callbacks */
 	void CallPendingCallbacks();
+
+	/** Get all used guids */
+	void GetTagGuids(TArray<FGuid>& OutGuids);
 	
+	/** Get the layout for a guid */
+	bool GetTagLayout(const FGuid& Guid, FMaterialCacheTagLayout& OutLayout);
+
 public: /** IMaterialCacheTagProvider */
+	virtual uint32 AllocatePrimitiveTagOffset() override;
+	virtual void FreePrimitiveTagOffset(uint32 TagOffset) override;
 	virtual FMaterialCacheTagBindingData GetBindingData(const FGuid& Guid) override;
 	virtual FMaterialCacheTagUniformData GetUniformData(const FGuid& Guid) override;
 	virtual void Register(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, FMaterialCacheVirtualTextureAllocation* VirtualTexture) override;

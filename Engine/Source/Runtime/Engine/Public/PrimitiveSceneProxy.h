@@ -790,6 +790,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	inline bool IsVisibleInLumenScene() const { return bVisibleInLumenScene; }
 	inline bool IsOpaqueOrMasked() const { return bOpaqueOrMasked; }
 	inline bool SupportsMaterialCache() const { return bSupportsMaterialCache; }
+	inline bool AutoBindsMaterialCacheField() const { return bAutoBindsMaterialCacheField; }
 	inline bool ShouldRenderInMainPass() const { return bRenderInMainPass; }
 	inline bool ShouldRenderInDepthPass() const { return bRenderInMainPass || bRenderInDepthPass; }
 	inline bool SupportsParallelGDME() const { return bSupportsParallelGDME; }
@@ -1469,6 +1470,8 @@ protected:
 	uint8 bAffectDistanceFieldLighting : 1;
 
 	uint8 bSupportsMaterialCache : 1;
+
+	uint8 bAutoBindsMaterialCacheField : 1;
 
 	/** True if the primitive casts static shadows. */
 	uint8 bCastStaticShadow : 1;

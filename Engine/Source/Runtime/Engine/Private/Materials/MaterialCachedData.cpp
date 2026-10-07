@@ -42,6 +42,7 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Engine/Font.h"
 #include "Engine/ToonProfile.h"
+#include "MaterialCache/MaterialCacheField.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
@@ -92,6 +93,7 @@ FMaterialCachedExpressionData::FMaterialCachedExpressionData()
 	, bUsesTemporalResponsiveness(false)
 	, bUsesMotionVectorWorldOffset(false)
 	, bSamplesMaterialCache(false)
+	, bAutoBindsMaterialCacheField(false)
 	, bHasMaterialCacheOutput(false)
 	, bMaterialCacheHasNonUVDerivedExpression(false)
 	, bHasSceneColor(false)
@@ -253,6 +255,9 @@ FString FMaterialCachedExpressionData::GetParameterValueAsText(const FMaterialPa
 	case EMaterialParameterType::ToonProfile:
 		return TSoftObjectPtr<UToonProfile>(ParameterMeta.Value.ToonProfile).ToString();
 
+	case EMaterialParameterType::MaterialCacheField:
+		return TSoftObjectPtr<UMaterialCacheField>(ParameterMeta.Value.MaterialCacheField).ToString();
+
 	case EMaterialParameterType::StaticSwitch:
 		return FString::Printf(TEXT("%s%s"), ParameterMeta.Value.AsStaticSwitch() ? TEXT("true") : TEXT("false"), 
 			ParameterMeta.bDynamicSwitchParameter ? TEXT("(dynamic)") : TEXT(""));
@@ -306,6 +311,9 @@ bool FMaterialCachedExpressionData::CheckDuplicateParameterValuesEqual(const int
 
 	case EMaterialParameterType::ToonProfile:
 		return ToonProfileValues[InExistingParamIdx] == DuplicateParameterMeta.Value.ToonProfile;
+
+	case EMaterialParameterType::MaterialCacheField:
+		return MaterialCacheFieldValues[InExistingParamIdx] == DuplicateParameterMeta.Value.MaterialCacheField;
 
 	case EMaterialParameterType::StaticSwitch:
 		return (StaticSwitchValues[InExistingParamIdx] == DuplicateParameterMeta.Value.AsStaticSwitch()) && (DynamicSwitchValues[InExistingParamIdx] == DuplicateParameterMeta.bDynamicSwitchParameter);
@@ -389,6 +397,10 @@ void FMaterialCachedExpressionData::InsertParameterValue(const FMaterialParamete
 	case EMaterialParameterType::ToonProfile:
 		ToonProfileValues.Insert(ParameterMeta.Value.ToonProfile, Index);
 		OutReferencedTexture = ParameterMeta.Value.ToonProfile;
+		break;
+
+	case EMaterialParameterType::MaterialCacheField:
+		MaterialCacheFieldValues.Insert(ParameterMeta.Value.MaterialCacheField, Index);
 		break;
 
 	case EMaterialParameterType::StaticSwitch:
@@ -680,7 +692,12 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 			bSamplesMaterialCache = true;
 
 			// Sample expressions do not output cache data
-			bHasMaterialCacheOutput = !ExpressionCache->bIsSample;
+			bHasMaterialCacheOutput = !ExpressionCache->IsSample();
+
+			if (ExpressionCache->IsSample() && ExpressionCache->BindMode == EMaterialCacheFieldBindMode::Auto)
+			{
+				bAutoBindsMaterialCacheField = true;
+			}
 		}
 		else if (Expression->IsA(UMaterialExpressionSceneColor::StaticClass()))
 		{
@@ -1072,6 +1089,9 @@ void FMaterialCachedExpressionData::FillParameterValueByIndex(EMaterialParameter
 		break;
 	case EMaterialParameterType::ToonProfile:
 		OutResult.Value = ToonProfileValues[ParameterIndex].LoadSynchronous();
+		break;
+	case EMaterialParameterType::MaterialCacheField:
+		OutResult.Value = MaterialCacheFieldValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::Font:
 		OutResult.Value = FMaterialParameterValue(FontValues[ParameterIndex].LoadSynchronous(), FontPageValues[ParameterIndex]);

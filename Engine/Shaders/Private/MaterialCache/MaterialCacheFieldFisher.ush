@@ -1,0 +1,147 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+
+// Note: May or may not keep, non-boundary discriminator investigation
+
+#define MATERIAL_CACHE_FISHER_RIDGE        1e-4f
+#define MATERIAL_CACHE_FISHER_MIN_DELTA    1e-4f
+#define MATERIAL_CACHE_FISHER_MIN_NORMAL   1e-3f
+#define MATERIAL_CACHE_FISHER_RECORD_STEP  (2.0f / 127.0f)
+#define MATERIAL_CACHE_BOUNDARY_MIN_FACING 1e-3f
+
+struct FMaterialCacheFisherSurface
+{
+	float3   Mean;
+	float3   Normal;
+	float3x3 Covariance;
+	float3   BoundaryPoint;
+	float3   BoundaryNormal;
+	bool     bBoundary;
+};
+
+float3x3 MaterialCacheOuterProduct(float3 A, float3 B)
+{
+	return float3x3(A.x * B, A.y * B, A.z * B);
+}
+
+float3 MaterialCacheSolveSymmetric3(float3x3 M, float3 Rhs)
+{
+	const float3 C0  = cross(M[1], M[2]);
+	const float3 C1  = cross(M[2], M[0]);
+	const float3 C2  = cross(M[0], M[1]);
+	const float  Det = dot(M[0], C0);
+	return (C0 * Rhs.x + C1 * Rhs.y + C2 * Rhs.z) / Det;
+}
+
+bool MaterialCacheFisherPlane(FMaterialCacheFisherSurface A, FMaterialCacheFisherSurface B, float SlotSize, out float3 OutNormal, out float3 OutPoint)
+{
+	OutNormal = (float3)0;
+	OutPoint  = (float3)0;
+	
+	// Obviously an expensive routine, only used during contest record builds
+	const float3 Delta    = B.Mean - A.Mean;
+	const float  MinDelta = MATERIAL_CACHE_FISHER_MIN_DELTA * SlotSize;
+	if (dot(Delta, Delta) < MinDelta * MinDelta)
+	{
+		return false;
+	}
+
+	const float Ridge = MATERIAL_CACHE_FISHER_RIDGE * SlotSize * SlotSize;
+	float3x3 Within = A.Covariance + B.Covariance;
+	Within[0][0] += Ridge;
+	Within[1][1] += Ridge;
+	Within[2][2] += Ridge;
+
+	float3 Normal = MaterialCacheSolveSymmetric3(Within, Delta);
+	
+	const float Length = length(Normal);
+	if (!(Length > MATERIAL_CACHE_FISHER_MIN_NORMAL))
+	{
+		return false;
+	}
+	
+	Normal /= Length;
+
+	const float MuA    = dot(A.Mean, Normal);
+	const float MuB    = dot(B.Mean, Normal);
+	const float SigmaA = sqrt(max(dot(Normal, mul(A.Covariance, Normal)), Ridge));
+	const float SigmaB = sqrt(max(dot(Normal, mul(B.Covariance, Normal)), Ridge));
+	
+	float Threshold = (SigmaB * MuA + SigmaA * MuB) / (SigmaA + SigmaB);
+
+	const float Mid  = 0.5f * (MuA + MuB);
+	const float Step = MATERIAL_CACHE_FISHER_RECORD_STEP * SlotSize;
+	Threshold = abs(Mid - Threshold) > Step ? Threshold + Step * sign(Mid - Threshold) : Mid;
+
+	OutNormal = Normal;
+	OutPoint  = Normal * Threshold;
+	return true;
+}
+
+bool MaterialCacheBoundaryPlane(FMaterialCacheFisherSurface A, FMaterialCacheFisherSurface B, out float3 OutNormal, out float3 OutPoint)
+{
+	OutNormal = (float3)0;
+	OutPoint  = (float3)0;
+
+	// No boundary at all?
+	if (!A.bBoundary || !B.bBoundary)
+	{
+		return false;
+	}
+
+	// Only A?
+	if (A.bBoundary && !B.bBoundary)
+	{
+		OutNormal = -A.BoundaryNormal;
+		OutPoint  = A.BoundaryPoint;
+		return true;
+	}
+
+	// Only B?
+	if (B.bBoundary && !A.bBoundary)
+	{
+		OutNormal = B.BoundaryNormal;
+		OutPoint  = B.BoundaryPoint;
+		return true;
+	}
+
+	// Two boundary planes, derive a new one
+	const float3 OutwardA   = -A.BoundaryNormal;
+	const float3 OutwardB   = -B.BoundaryNormal;
+	const float3 Difference = OutwardA - OutwardB;
+	const float  Length     = length(Difference);
+	
+	if (Length < MATERIAL_CACHE_BOUNDARY_MIN_FACING)
+	{
+		return false;
+	}
+
+	const float3 Delta       = B.BoundaryPoint - A.BoundaryPoint;
+	const float  Denominator = dot(Difference, Delta);
+	const float  S           = abs(Denominator) > 1e-8f ? saturate(-dot(OutwardB, Delta) / Denominator) : 0.5f;
+
+	OutNormal = Difference / Length;
+	OutPoint  = A.BoundaryPoint + S * Delta;
+	return true;
+}
+
+bool MaterialCacheOneSidedPlane(FMaterialCacheFisherSurface Known, bool bKnownIsSecond, float3 Centre, out float3 OutNormal, out float3 OutPoint)
+{
+	const float Sign = bKnownIsSecond ? 1.0f : -1.0f;
+
+	// TODO: Need to figure out how to discern
+	if (false && Known.bBoundary)
+	{
+		OutNormal = Sign * Known.BoundaryNormal;
+		OutPoint  = Known.BoundaryPoint;
+		return true;
+	}
+
+	const float3 Facing = dot(Known.Normal, Centre - Known.Mean) < 0.0f ? -Known.Normal : Known.Normal;
+
+	OutNormal = -Sign * Facing;
+	OutPoint  = Known.Mean;
+	return true;
+}

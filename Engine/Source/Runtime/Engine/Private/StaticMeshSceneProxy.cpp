@@ -54,6 +54,7 @@
 #include "Rendering/NaniteResourcesHelper.h"
 #include "PSOPrecacheSettings.h"
 #include "MeshComponentDebugRendering.h"
+#include "MaterialCache/MaterialCacheMaterial.h"
 
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -446,6 +447,11 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 
 	bOpaqueOrMasked = MaterialRelevance.bOpaque;
 	bSupportsMaterialCache = MaterialRelevance.bSamplesMaterialCache;
+
+	if (bSupportsMaterialCache)
+	{
+		bAutoBindsMaterialCacheField = DoesAnyMaterialAutoBindMaterialCacheField(InProxyDesc);
+	}
 	
 	if (!MaterialRelevance.bUsesSingleLayerWaterMaterial)
 	{

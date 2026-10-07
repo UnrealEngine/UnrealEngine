@@ -379,6 +379,9 @@ public:
 	TArray<TSoftObjectPtr<class UToonProfile>> ToonProfileValues;
 
 	UPROPERTY()
+	TArray<TSoftObjectPtr<class UMaterialCacheField>> MaterialCacheFieldValues;
+
+	UPROPERTY()
 	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
 
 	/** Array of all material expression classes that contain external code declarations. */
@@ -441,6 +444,9 @@ public:
 
 	UPROPERTY()
 	uint32 bSamplesMaterialCache : 1;
+
+	UPROPERTY()
+	uint32 bAutoBindsMaterialCacheField : 1;
 
 	UPROPERTY()
 	uint32 bHasMaterialCacheOutput : 1;

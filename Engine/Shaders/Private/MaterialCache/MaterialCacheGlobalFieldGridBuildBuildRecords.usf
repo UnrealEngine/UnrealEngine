@@ -1,0 +1,318 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildCommon.ush"
+
+#define MAX_ENTRIES_PER_LANE 4u
+
+StructuredBuffer<uint4>   InstanceClaims;
+StructuredBuffer<uint2>   InstanceIdentities;
+StructuredBuffer<float4>  InstancePlacements;
+StructuredBuffer<int4>    CellCoords;
+StructuredBuffer<uint2>   FieldBrickTable;
+StructuredBuffer<uint4>   FieldBrickBlocks;
+StructuredBuffer<uint2>   FieldBrickMoments;
+
+RWStructuredBuffer<uint2> Records;
+RWStructuredBuffer<uint4> RecordMeta;
+RWStructuredBuffer<uint>  RecordChildren;
+globallycoherent RWStructuredBuffer<uint2> RecordSlots;
+RWStructuredBuffer<uint>  RecordArrivals;
+RWStructuredBuffer<uint>  Nodes;
+RWStructuredBuffer<uint2> Contests;
+RWStructuredBuffer<uint2> Bricks;
+RWBuffer<uint>            Cells;
+RWStructuredBuffer<uint>  Counters;
+
+int3  OriginCell;
+uint  Resolution;
+uint  Levels;
+uint  CellCount;
+uint  RecordCapacity;
+uint  NodeCapacity;
+uint  ContestCapacity;
+uint  BrickCapacity;
+float CellSize;
+uint  bContest;
+
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildFields.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildContests.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildLeaves.ush"
+
+uint2 ReduceRecord(uint Record, uint4 Meta, uint Lane, uint Lanes, uint EntriesPerLane)
+{
+	const uint LeafDepth = Meta.z + 1u;
+	const uint ChildBase = Meta.w << SLOT_BITS;
+
+	uint2 Entry[MAX_ENTRIES_PER_LANE];
+	uint2 Kind[MAX_ENTRIES_PER_LANE];
+	uint2 Own = uint2(0u, 0u);
+	
+	// If sharing, we may need to track multiple per wave
+#if SHARE_CONTESTS
+	uint3 Key[MAX_ENTRIES_PER_LANE];
+	uint  Leader[MAX_ENTRIES_PER_LANE];
+#endif // SHARE_CONTESTS
+	
+	for (uint k = 0u; k < EntriesPerLane; k++)
+	{
+		Entry[k] = Records[Record * MATERIAL_CACHE_GLOBAL_GRID_NODE_SLOTS + Lane + k * Lanes];
+		Kind[k]  = IsLeafEntry(Entry[k]) ? AllocationOf(UnpackSegment(Entry[k]), LeafDepth) : uint2(0u, 0u);
+
+#if SHARE_CONTESTS
+		Key[k]    = Kind[k].x != 0u ? ContestKeyOf(Meta.x, ChildBase | (Lane + k * Lanes), LeafDepth, UnpackSegment(Entry[k])) : uint3(MATERIAL_CACHE_GLOBAL_GRID_NONE, Lane, MATERIAL_CACHE_GLOBAL_GRID_NONE);
+		Leader[k] = LeaderOf(WaveMatch(Key[k]));
+		Kind[k].x = Leader[k] == Lane ? Kind[k].x : 0u;
+#endif // SHARE_CONTESTS
+
+		Own += Kind[k];
+	}
+
+	// Local demand
+	const uint Prefix = WavePrefixSum(PackCounts(Own));
+	const uint Total  = WaveActiveSum(PackCounts(Own));
+
+	uint2 Base  = uint2(0u, 0u);
+	uint  bFits = 1u;
+	
+	if (WaveIsFirstLane())
+	{
+		const uint2 Demand = UnpackCounts(Total);
+		
+		if (Demand.x > 0u)
+		{
+			InterlockedAdd(Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_CONTESTS], Demand.x, Base.x);
+		}
+		
+		if (Demand.y > 0u)
+		{
+			InterlockedAdd(Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_BRICKS], Demand.y, Base.y);
+		}
+
+		uint Overflow = 0u;
+		Overflow |= Base.x + Demand.x > ContestCapacity ? MATERIAL_CACHE_GLOBAL_GRID_OVERFLOW_CONTESTS : 0u;
+		Overflow |= Base.y + Demand.y > BrickCapacity ? MATERIAL_CACHE_GLOBAL_GRID_OVERFLOW_LEAVES : 0u;
+		
+		// Mark as overflow if needed
+		if (Overflow != 0u)
+		{
+			InterlockedOr(Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_OVERFLOW], Overflow);
+			bFits = 0u;
+		}
+	}
+	
+	// Share results
+	Base.x = WaveReadLaneFirst(Base.x);
+	Base.y = WaveReadLaneFirst(Base.y);
+	bFits  = WaveReadLaneFirst(bFits);
+
+	uint2 Value[MAX_ENTRIES_PER_LANE];
+	uint  Running = Prefix;
+	
+	// Compute the records
+	for (uint k = 0u; k < EntriesPerLane; k++)
+	{
+		const uint Slot = Lane + k * Lanes;
+		
+		Value[k] = uint2(MATERIAL_CACHE_GLOBAL_GRID_NONE, MATERIAL_CACHE_GLOBAL_GRID_NONE);
+
+		if (IsLeafEntry(Entry[k]))
+		{
+			const FSegment Leaf    = UnpackSegment(Entry[k]);
+			const uint     LeadTag = LeadTagOf(Leaf);
+			uint           Slotted = MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_TAG, LeadTag);
+
+			// No allocation if no fit
+			if (bFits != 0u)
+			{
+				const uint2 Index = Base + UnpackCounts(Running);
+				if (Kind[k].x != 0u)
+				{
+					// Contested
+#if SHARE_CONTESTS
+					WriteContestOfBricks(Index.x, Meta.x, Meta.w, Meta.z, Leaf, Key[k].y, Key[k].z);
+					Slotted = MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_CONTEST, MATERIAL_CACHE_GLOBAL_GRID_CONTEST_SHARED | Index.x);
+#else // SHARE_CONTESTS
+					WriteContest(Index.x, Meta.x, ChildBase | Slot, LeafDepth, Leaf);
+					Slotted = MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_CONTEST, Index.x);
+#endif // SHARE_CONTESTS
+				}
+				else if (Kind[k].y != 0u)
+				{
+					// Direct brick
+					WriteLeaf(Index.y, Meta.x, ChildBase | Slot, LeafDepth, Leaf);
+					Slotted = MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_BRICK, Index.y);
+				}
+				
+				Running += PackCounts(Kind[k]);
+			}
+
+			Value[k] = uint2(Slotted, LeadTag);
+		}
+		else if (IsSubdividedEntry(Entry[k]))
+		{
+			Value[k] = RecordSlots[Entry[k].x];
+		}
+	}
+
+#if SHARE_CONTESTS
+	// Share contest records from parent if possible
+	for (uint k = 0u; k < EntriesPerLane; k++)
+	{
+		const uint Led = WaveReadLaneAt(Value[k].x, Leader[k]);
+		
+		if (Key[k].x != MATERIAL_CACHE_GLOBAL_GRID_NONE && Leader[k] != Lane)
+		{
+			Value[k].x = Led;
+		}
+	}
+#endif // SHARE_CONTESTS
+
+	uint MinTag   = MATERIAL_CACHE_GLOBAL_GRID_NONE;
+	uint MaxTag   = 0u;
+	bool bAllTags = true;
+	bool bAny     = false;
+	
+	// Reduce tag per lane
+	for (uint k = 0u; k < EntriesPerLane; k++)
+	{
+		if (Value[k].x != MATERIAL_CACHE_GLOBAL_GRID_NONE)
+		{
+			bAny     = true;
+			MinTag   = min(MinTag, Value[k].y);
+			MaxTag   = max(MaxTag, Value[k].y);
+			bAllTags = bAllTags && (Value[k].x >> MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT) == MATERIAL_CACHE_GLOBAL_GRID_KIND_TAG;
+		}
+	}
+
+	// No tags across the entire wave?
+	if (!WaveActiveAnyTrue(bAny))
+	{
+		return uint2(MATERIAL_CACHE_GLOBAL_GRID_NONE, MATERIAL_CACHE_GLOBAL_GRID_NONE);
+	}
+
+	// Share
+	MinTag = WaveActiveMin(MinTag);
+	MaxTag = WaveActiveMax(MaxTag);
+
+	// All a single tag?
+	if (WaveActiveAllTrue(bAllTags) && MinTag == MaxTag)
+	{
+		return uint2(MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_TAG, MinTag), MinTag);
+	}
+
+	uint Node = MATERIAL_CACHE_GLOBAL_GRID_NONE;
+	
+	// Now an actual node, allocate
+	if (WaveIsFirstLane())
+	{
+		InterlockedAdd(Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_NODES], 1u, Node);
+		
+		if (Node >= NodeCapacity)
+		{
+			InterlockedOr(Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_OVERFLOW], MATERIAL_CACHE_GLOBAL_GRID_OVERFLOW_NODES);
+			Node = MATERIAL_CACHE_GLOBAL_GRID_NONE;
+		}
+		else
+		{
+			InterlockedAdd(Counters[DepthCountSlot(Meta.z)], 1u);
+		}
+	}
+	
+	// Share
+	Node = WaveReadLaneFirst(Node);
+
+	// Bad node? Fallback
+	if (Node == MATERIAL_CACHE_GLOBAL_GRID_NONE)
+	{
+		return uint2(MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_TAG, MinTag), MinTag);
+	}
+
+	// Write out nodes
+	for (uint k = 0u; k < EntriesPerLane; k++)
+	{
+		Nodes[Node * MATERIAL_CACHE_GLOBAL_GRID_NODE_SLOTS + Lane + k * Lanes] = Value[k].x;
+	}
+
+	// Sub-division
+	return uint2(MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_SUBDIVIDE, Node), MinTag);
+}
+
+[numthreads(MATERIAL_CACHE_GLOBAL_GRID_RECORD_THREADS, 1, 1)]
+void BuildRecordsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint Group          = GroupId.y * MATERIAL_CACHE_GLOBAL_GRID_MAX_GROUPS + GroupId.x;
+	const uint Lanes          = WaveGetLaneCount();
+	const uint Lane           = WaveGetLaneIndex();
+	const uint Wave           = GroupIndex / Lanes;
+	const uint Waves          = MATERIAL_CACHE_GLOBAL_GRID_RECORD_THREADS / Lanes;
+	const uint PerWave        = max(MATERIAL_CACHE_GLOBAL_GRID_RECORDS_PER_GROUP / Waves, 1u);
+	const uint EntriesPerLane = min(MATERIAL_CACHE_GLOBAL_GRID_NODE_SLOTS / Lanes, MAX_ENTRIES_PER_LANE);
+	const uint Count          = min(CellCount + Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_WALK], RecordCapacity);
+
+	if (Wave * PerWave >= MATERIAL_CACHE_GLOBAL_GRID_RECORDS_PER_GROUP)
+	{
+		return;
+	}
+
+	// Handle all records
+	for (uint RecordIndex = 0u; RecordIndex < PerWave; RecordIndex++)
+	{
+		uint Record = Group * MATERIAL_CACHE_GLOBAL_GRID_RECORDS_PER_GROUP + Wave * PerWave + RecordIndex;
+		if (Record >= Count)
+		{
+			return;
+		}
+
+		// If subdivided, last child handles it
+		if (RecordChildren[Record] != 0u)
+		{
+			continue;
+		}
+
+		uint4 Meta = RecordMeta[Record];
+		
+		for (;;)
+		{
+			const uint2 Reduced = ReduceRecord(Record, Meta, Lane, Lanes, EntriesPerLane);
+
+			// Root cell?
+			if (Meta.z == 0u)
+			{
+				if (WaveIsFirstLane())
+				{
+					WriteCell(Meta.x, Reduced.x);
+					InterlockedAdd(Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_COVERED], 1u);
+				}
+				break;
+			}
+
+			// Publish, arrive at the parent, and continue as the parent only as its last arrival
+			const uint Parent = Meta.y;
+
+			// Write record
+			uint Arrived = 0u;
+			if (WaveIsFirstLane())
+			{
+				RecordSlots[Record] = Reduced;
+				DeviceMemoryBarrier();
+				InterlockedAdd(RecordArrivals[Parent], 1u, Arrived);
+			}
+			
+			// Share
+			Arrived = WaveReadLaneFirst(Arrived);
+
+			// Last child?
+			if (Arrived + 1u != RecordChildren[Parent])
+			{
+				break;
+			}
+
+			// Last, walk up
+			DeviceMemoryBarrier();
+			Record = Parent;
+			Meta   = RecordMeta[Parent];
+		}
+	}
+}

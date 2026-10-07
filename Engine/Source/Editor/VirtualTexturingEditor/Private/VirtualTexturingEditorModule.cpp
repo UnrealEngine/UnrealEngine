@@ -5,6 +5,7 @@
 #include "Components/RuntimeVirtualTextureComponent.h"
 #include "IPlacementModeModule.h"
 #include "MaterialCacheBuildStreamingMips.h"
+#include "MaterialCacheVirtualTextureTagDetailsCustomization.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
 #include "MeshPaintVirtualTextureThumbnailRenderer.h"
 #include "PropertyEditorModule.h"
@@ -12,6 +13,7 @@
 #include "RuntimeVirtualTextureDetailsCustomization.h"
 #include "RuntimeVirtualTextureThumbnailRenderer.h"
 #include "SConvertToVirtualTexture.h"
+#include "SMaterialCacheDebugViewer.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "UObject/UObjectIterator.h"
 #include "VirtualTextureBuilderThumbnailRenderer.h"
@@ -58,6 +60,7 @@ void FVirtualTexturingEditorModule::StartupModule()
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomClassLayout("RuntimeVirtualTexture", FOnGetDetailCustomizationInstance::CreateStatic(&FRuntimeVirtualTextureDetailsCustomization::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("RuntimeVirtualTextureComponent", FOnGetDetailCustomizationInstance::CreateStatic(&FRuntimeVirtualTextureComponentDetailsCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout("MaterialCacheVirtualTextureTag", FOnGetDetailCustomizationInstance::CreateStatic(&FMaterialCacheVirtualTextureTagDetailsCustomization::MakeInstance));
 
 	IPlacementModeModule& PlacementModeModule = IPlacementModeModule::Get();
 	PlacementModeModule.OnPlacementModeCategoryRefreshed().AddRaw(this, &FVirtualTexturingEditorModule::OnPlacementModeRefresh);
@@ -65,6 +68,8 @@ void FVirtualTexturingEditorModule::StartupModule()
 	UThumbnailManager::Get().RegisterCustomRenderer(URuntimeVirtualTexture::StaticClass(), URuntimeVirtualTextureThumbnailRenderer::StaticClass());
 	UThumbnailManager::Get().RegisterCustomRenderer(UVirtualTextureBuilder::StaticClass(), UVirtualTextureBuilderThumbnailRenderer::StaticClass());
 	UThumbnailManager::Get().RegisterCustomRenderer(UMeshPaintVirtualTexture::StaticClass(), UMeshPaintVirtualTextureThumbnailRenderer::StaticClass());
+
+	SMaterialCacheDebugViewer::RegisterTabSpawner();
 }
 
 void FVirtualTexturingEditorModule::ShutdownModule()
@@ -73,6 +78,8 @@ void FVirtualTexturingEditorModule::ShutdownModule()
 	{
 		IPlacementModeModule::Get().OnPlacementModeCategoryRefreshed().RemoveAll(this);
 	}
+
+	SMaterialCacheDebugViewer::UnregisterTabSpawner();
 }
 
 bool FVirtualTexturingEditorModule::SupportsDynamicReloading()

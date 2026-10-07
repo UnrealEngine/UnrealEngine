@@ -21,4 +21,7 @@ struct FMaterialCacheTagUniformData
 {
 	/** Packed physical texture uniforms, page table uniforms stored in the tag buffer */
 	FUintVector4 PackedTableUniform;
+
+	/** Virtual tile size in texels */
+	uint32 TileSize = 0;
 };

@@ -1,0 +1,119 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+#define MATERIAL_CACHE_DEBUG_DECODE_YCOCG       1
+#define MATERIAL_CACHE_DEBUG_DECODE_SINGLE      2
+
+#define MATERIAL_CACHE_DEBUG_CHANNELS_R         1
+#define MATERIAL_CACHE_DEBUG_CHANNELS_G         2
+#define MATERIAL_CACHE_DEBUG_CHANNELS_B         3
+#define MATERIAL_CACHE_DEBUG_CHANNELS_A         4
+
+#define MATERIAL_CACHE_DEBUG_INVALID_PAGE       0xFFFFFFFFu
+
+Texture2D              PhysicalTexture;
+SamplerState           PhysicalTextureSampler;
+StructuredBuffer<uint> PageTable;
+
+float2 ViewOriginInTexels;
+float2 TexelsPerPixel;
+float2 MipSizeInTexels;
+float2 InvPhysicalTextureSize;
+int2   VisibleTileMin;
+int2   VisibleTileCount;
+int    TileSizeInTexels;
+int    TileBorderSizeInTexels;
+int    PhysicalTileSizeInTexels;
+uint   DecodeMode;
+uint   ChannelMode;
+float4 BackgroundColor;
+float4 NonResidentColor;
+
+Texture2D                  ProbeRawTexture;
+Texture2D                  ProbeDecodedTexture;
+int2                       ProbePhysicalTexel;
+uint                       ProbeLayerIndex;
+RWStructuredBuffer<float4> ProbeOutput;
+
+float4 MaterialCacheDebugDecode(float4 Value, uint InDecodeMode)
+{
+	if (InDecodeMode == MATERIAL_CACHE_DEBUG_DECODE_YCOCG)
+	{
+		const float Y     = Value.a;
+		const float Scale = 1.0f / ((255.0f / 8.0f) * Value.b + 1.0f);
+		const float Co    = (Value.r - 128.0f / 255.0f) * Scale;
+		const float Cg    = (Value.g - 128.0f / 255.0f) * Scale;
+
+		return float4(Y + Co - Cg, Y + Cg, Y - Co - Cg, 1.0f);
+	}
+
+	if (InDecodeMode == MATERIAL_CACHE_DEBUG_DECODE_SINGLE)
+	{
+		return float4(Value.rrr, 1.0f);
+	}
+
+	return Value;
+}
+
+[numthreads(1, 1, 1)]
+void ProbeTexelCS()
+{
+	const float4 Raw     = ProbeRawTexture.Load(int3(ProbePhysicalTexel, 0));
+	const float4 Decoded = MaterialCacheDebugDecode(ProbeDecodedTexture.Load(int3(ProbePhysicalTexel, 0)), DecodeMode);
+
+	ProbeOutput[ProbeLayerIndex * 2u + 0u] = Raw;
+	ProbeOutput[ProbeLayerIndex * 2u + 1u] = Decoded;
+}
+
+void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+{
+	const float2 Texel = ViewOriginInTexels + SvPosition.xy * TexelsPerPixel;
+
+	if (any(Texel < 0.0f) || any(Texel >= MipSizeInTexels))
+	{
+		OutColor = BackgroundColor;
+		return;
+	}
+
+	const float2 TileFloor = floor(Texel / float(TileSizeInTexels));
+	const int2   Tile      = int2(TileFloor) - VisibleTileMin;
+
+	if (any(Tile < 0) || any(Tile >= VisibleTileCount))
+	{
+		OutColor = BackgroundColor;
+		return;
+	}
+
+	const uint PageValue = PageTable[Tile.y * VisibleTileCount.x + Tile.x];
+	if (PageValue == MATERIAL_CACHE_DEBUG_INVALID_PAGE)
+	{
+		OutColor = NonResidentColor;
+		return;
+	}
+
+	const float2 PageLocation  = float2(PageValue & 0xFFFFu, (PageValue >> 16u) & 0xFFFFu);
+	const float2 TexelInTile   = Texel - TileFloor * float(TileSizeInTexels);
+	const float2 PhysicalTexel = PageLocation * float(PhysicalTileSizeInTexels) + float(TileBorderSizeInTexels) + TexelInTile;
+
+	float4 Value = MaterialCacheDebugDecode(PhysicalTexture.SampleLevel(PhysicalTextureSampler, PhysicalTexel * InvPhysicalTextureSize, 0), DecodeMode);
+
+	if (ChannelMode == MATERIAL_CACHE_DEBUG_CHANNELS_R)
+	{
+		Value.rgb = Value.rrr;
+	}
+	else if (ChannelMode == MATERIAL_CACHE_DEBUG_CHANNELS_G)
+	{
+		Value.rgb = Value.ggg;
+	}
+	else if (ChannelMode == MATERIAL_CACHE_DEBUG_CHANNELS_B)
+	{
+		Value.rgb = Value.bbb;
+	}
+	else if (ChannelMode == MATERIAL_CACHE_DEBUG_CHANNELS_A)
+	{
+		Value.rgb = Value.aaa;
+	}
+
+	OutColor = float4(Value.rgb, 1.0f);
+}

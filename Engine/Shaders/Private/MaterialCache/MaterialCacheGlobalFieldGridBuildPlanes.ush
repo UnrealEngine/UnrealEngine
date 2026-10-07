@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+
+#define BISECTOR_MIN_NORMAL  1e-3f
+
+uint PackSnorm8x4(float4 Value)
+{
+	const int4 Signed = (int4)round(clamp(Value, -1.0f, 1.0f) * 127.0f);
+	return (Signed.x & 0xFFu) | ((Signed.y & 0xFFu) << 8u) | ((Signed.z & 0xFFu) << 16u) | ((Signed.w & 0xFFu) << 24u);
+}
+
+uint FirstWinsPlane()
+{
+	return PackSnorm8x4(float4(0.0f, 0.0f, 0.0f, -1.0f));
+}
+
+uint PackSlotPlane(float3 Normal, float3 Point, float3 SlotMin, float SlotSize)
+{
+	const float3 Local  = (Point - SlotMin) / SlotSize;
+	const float  Offset = -dot(Normal, Local) / MATERIAL_CACHE_GLOBAL_GRID_PLANE_OFFSET_SCALE;
+	return PackSnorm8x4(float4(Normal, Offset));
+}
+
+uint BisectorPlane(float3 OriginA, float3 NormalA, float3 OriginB, float3 NormalB, float3 SlotMin, float SlotSize)
+{
+	if (dot(NormalA, OriginB - OriginA) < 0.0f)
+	{
+		NormalA = -NormalA;
+	}
+
+	if (dot(NormalB, OriginA - OriginB) < 0.0f)
+	{
+		NormalB = -NormalB;
+	}
+
+	const float3 Difference = NormalA - NormalB;
+	const float  Length     = length(Difference);
+	if (Length < BISECTOR_MIN_NORMAL)
+	{
+		return FirstWinsPlane();
+	}
+
+	const float3 Normal      = Difference / Length;
+	const float3 Delta       = OriginB - OriginA;
+	const float  Denominator = dot(Difference, Delta);
+	const float  S           = abs(Denominator) > 1e-8f ? saturate(-dot(NormalB, Delta) / Denominator) : 0.5f;
+	const float3 Mid         = OriginA + S * Delta;
+
+	return PackSlotPlane(Normal, Mid, SlotMin, SlotSize);
+}

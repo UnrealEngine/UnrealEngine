@@ -14,9 +14,9 @@ class UMaterialCacheVirtualTextureTag : public UObject
 	GENERATED_UCLASS_BODY()
 
 public:
-	/** All stored attributes */
+	/** All stored attributes, in declaration order */
 	UPROPERTY(EditAnywhere, Category="Material Cache")
-	TArray<EMaterialCacheAttribute> Attributes;
+	TArray<FMaterialCacheAttributeDecl> Attributes;
 
 	/** Optional, general multiplier to the tile counts of virtual textures using this tag */
 	UPROPERTY(EditAnywhere, Category="Material Cache")
@@ -58,7 +58,11 @@ public:
 	/** Get the thread-safe runtime layout of this tag */
 	UE_API FMaterialCacheTagLayout GetRuntimeLayout();
 
+	UE_API TArray<FMaterialCacheAttributeDecl> GetResolvedAttributes() const;
+
 public: /** UObject */
+	virtual void PostLoad() override;
+
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR

@@ -549,6 +549,11 @@ bool UpdateParameterSet(TArray<FToonProfileParameterValue>& Parameters, UMateria
 	return MaterialInstance_Private::UpdateParameterSet_WithCachedData<FToonProfileParameterValue, ExpressionType>(EMaterialParameterType::ToonProfile, Parameters, ParentMaterial);
 }
 template <typename ParameterType, typename ExpressionType>
+bool UpdateParameterSet(TArray<FMaterialCacheFieldParameterValue>& Parameters, UMaterial* ParentMaterial)
+{
+	return MaterialInstance_Private::UpdateParameterSet_WithCachedData<FMaterialCacheFieldParameterValue, ExpressionType>(EMaterialParameterType::MaterialCacheField, Parameters, ParentMaterial);
+}
+template <typename ParameterType, typename ExpressionType>
 bool UpdateParameterSet(TArray<FStaticSwitchParameter>& Parameters, UMaterial* ParentMaterial)
 {
 	return MaterialInstance_Private::UpdateParameterSet_WithCachedData<FStaticSwitchParameter, ExpressionType>(EMaterialParameterType::StaticSwitch, Parameters, ParentMaterial);

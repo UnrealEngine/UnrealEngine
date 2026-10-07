@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/Texture.h"
+#include "MaterialCacheResidency.h"
 #include "MaterialCacheVirtualTextureTag.h"
 #include "MaterialCacheVirtualTexture.generated.h"
 
@@ -10,6 +11,7 @@
 
 struct FMaterialCacheVirtualTextureAllocation;
 class UMaterialCacheStackProvider;
+class UMaterialCacheField;
 class FMaterialCacheVirtualTextureRenderProxy;
 class FMaterialCacheVirtualTextureResource;
 class FSceneInterface;
@@ -35,6 +37,10 @@ public:
 	/** Optional, tag describing the cache contents */
 	UPROPERTY(VisibleAnywhere, Category="Material Cache")
 	TObjectPtr<UMaterialCacheVirtualTextureTag> Tag;
+
+	/** Optional, the volumetric field sampled through this texture's primitive tag offset */
+	UPROPERTY(VisibleAnywhere, Category="Material Cache")
+	TObjectPtr<UMaterialCacheField> Field;
 
 	/** The number of tiles to allocate for this given texture, optionally modified by the tag */
 	UPROPERTY(VisibleAnywhere, Category="Material Cache")
@@ -77,6 +83,10 @@ public:
 	/** Get the underlying allocation of the resource */
 	static UE_API FMaterialCacheVirtualTextureAllocation* GetAllocation(FTextureResource* Resource);
 
+public: /** Residency */
+	/** Request virtual residency */
+	UE_API FMaterialCacheResidencyHandle RequestResidency(const FMaterialCacheResidencyParams& Params);
+
 #if WITH_EDITOR
 	/** Initialize the streaming texture from rendered pixel data */
 	UE_API void InitializeStreamingTexture(uint32 InSizeX, uint32 InSizeY, uint8* InData);
@@ -98,7 +108,7 @@ public: /** UTexture */
 	UE_API virtual ETextureClass GetTextureClass() const override;
 	UE_API virtual FTextureResource* CreateResource() override;
 
-private:	
+private:
 	FMaterialCacheVirtualTextureResource* GetPrivateResource();
 	FSceneInterface* GetScene();
 };

@@ -1,0 +1,139 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildFields.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildPlanes.ush"
+
+#ifndef FISHER_CONTEST
+#define FISHER_CONTEST 0
+#endif // FISHER_CONTEST
+
+#ifndef MATERIAL_CACHE_GLOBAL_GRID_SHARE_WAVE
+#define MATERIAL_CACHE_GLOBAL_GRID_SHARE_WAVE 0
+#endif // MATERIAL_CACHE_GLOBAL_GRID_SHARE_WAVE
+
+/** If contest records are to be shared */
+#define SHARE_CONTESTS (COMPILER_SUPPORTS_WAVE_MATCH_INTRINSICS && ( \
+	MATERIAL_CACHE_GLOBAL_GRID_SHARE_WAVE == 32 || \
+	MATERIAL_CACHE_GLOBAL_GRID_SHARE_WAVE == 64 \
+))
+
+bool GetFieldBrickSurfaceFlat(FClaim Claim, FPlacement Placement, uint Flat, out FMaterialCacheFisherSurface Out)
+{
+	Out = (FMaterialCacheFisherSurface)0;
+
+	if (Flat == MATERIAL_CACHE_GLOBAL_GRID_NONE)
+	{
+		return false;
+	}
+
+	const uint3 Brick = uint3(Flat % Claim.BrickGrid.x, (Flat / Claim.BrickGrid.x) % Claim.BrickGrid.y, Flat / (Claim.BrickGrid.x * Claim.BrickGrid.y));
+	return GetFieldBrickSurfaceOf(Claim, Placement, Brick, Out);
+}
+
+void WriteContestPlane(uint Record, float3 SlotMin, float SlotSize, float3 Centre, FSegment Leaf, bool bKnownA, FMaterialCacheFisherSurface A, bool bKnownB, FMaterialCacheFisherSurface B)
+{
+	uint Plane = FirstWinsPlane();
+
+	float3 Normal;
+	float3 Point;
+	
+	// If both are known, we must run the discriminator against both
+	if (bKnownA && bKnownB)
+	{
+		if (MaterialCacheBoundaryPlane(A, B, Normal, Point))
+		{
+			Plane = PackSlotPlane(Normal, Point, SlotMin, SlotSize);
+		}
+		else
+		{
+#if FISHER_CONTEST
+			if (MaterialCacheFisherPlane(A, B, SlotSize, Normal, Point))
+			{
+				Plane = PackSlotPlane(Normal, Point, SlotMin, SlotSize);
+			}
+#else // FISHER_CONTEST
+			Plane = BisectorPlane(A.Mean, A.Normal, B.Mean, B.Normal, SlotMin, SlotSize);
+#endif // FISHER_CONTEST
+		}
+	}
+	
+	// If just A, derive an appropriate plane
+	else if (bKnownA)
+	{
+		if (MaterialCacheOneSidedPlane(A, false, Centre, Normal, Point))
+		{
+			Plane = PackSlotPlane(Normal, Point, SlotMin, SlotSize);
+		}
+	}
+	
+	// If just B, derive an appropriate plane
+	else if (bKnownB)
+	{
+		if (MaterialCacheOneSidedPlane(B, true, Centre, Normal, Point))
+		{
+			Plane = PackSlotPlane(Normal, Point, SlotMin, SlotSize);
+		}
+	}
+
+	Contests[Record] = PackMaterialCacheGlobalGridContest(LoadIdentity(Leaf.First).Tag, LoadIdentity(Leaf.Second).Tag, Plane);
+}
+
+void WriteContest(uint Record, uint Cell, uint Path, uint InDepth, FSegment Leaf)
+{
+	const float  SlotSize = CellSize / (float)(1u << (MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2 * InDepth));
+	const float3 SlotMin  = SlotMinOf(CellCoords[Cell].xyz, Path, InDepth);
+	const float3 Centre   = SlotMin + 0.5f * SlotSize;
+
+	FMaterialCacheFisherSurface A;
+	FMaterialCacheFisherSurface B;
+	const bool bKnownA = GetFieldBrickSurface(LoadClaim(Leaf.First),  LoadPlacement(Leaf.First),  Centre, A);
+	const bool bKnownB = GetFieldBrickSurface(LoadClaim(Leaf.Second), LoadPlacement(Leaf.Second), Centre, B);
+
+	WriteContestPlane(Record, SlotMin, SlotSize, Centre, Leaf, bKnownA, A, bKnownB, B);
+}
+
+void WriteContestOfBricks(uint Record, uint Cell, uint Path, uint InDepth, FSegment Leaf, uint BrickA, uint BrickB)
+{
+	const float  SlotSize = CellSize / (float)(1u << (MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2 * InDepth));
+	const float3 SlotMin  = SlotMinOf(CellCoords[Cell].xyz, Path, InDepth);
+	const float3 Centre   = SlotMin + 0.5f * SlotSize;
+
+	FMaterialCacheFisherSurface A;
+	FMaterialCacheFisherSurface B;
+	const bool bKnownA = GetFieldBrickSurfaceFlat(LoadClaim(Leaf.First),  LoadPlacement(Leaf.First),  BrickA, A);
+	const bool bKnownB = GetFieldBrickSurfaceFlat(LoadClaim(Leaf.Second), LoadPlacement(Leaf.Second), BrickB, B);
+
+	WriteContestPlane(Record, SlotMin, SlotSize, Centre, Leaf, bKnownA, A, bKnownB, B);
+}
+
+#if SHARE_CONTESTS
+uint BrickUnder(FClaim Claim, float3 World)
+{
+	const float3 BrickPos = ToBrick(Claim, World);
+	if (any(BrickPos < 0.0f) || any(BrickPos >= float3(Claim.BrickGrid)))
+	{
+		return MATERIAL_CACHE_GLOBAL_GRID_NONE;
+	}
+
+	return FlatOf((int3)floor(BrickPos), Claim.BrickGrid);
+}
+
+uint3 ContestKeyOf(uint Cell, uint Path, uint InDepth, FSegment Leaf)
+{
+	const float  SlotSize = CellSize / (float)(1u << (MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2 * InDepth));
+	const float3 Centre   = SlotMinOf(CellCoords[Cell].xyz, Path, InDepth) + 0.5f * SlotSize;
+
+	return uint3(Leaf.First | (Leaf.Second << 16u), BrickUnder(LoadClaim(Leaf.First), Centre), BrickUnder(LoadClaim(Leaf.Second), Centre));
+}
+
+uint LeaderOf(uint4 Match)
+{
+#if MATERIAL_CACHE_GLOBAL_GRID_SHARE_WAVE == 64
+	return Match.x != 0u ? firstbitlow(Match.x) : 32u + firstbitlow(Match.y);
+#else // MATERIAL_CACHE_GLOBAL_GRID_SHARE_WAVE == 64
+	return firstbitlow(Match.x);
+#endif // MATERIAL_CACHE_GLOBAL_GRID_SHARE_WAVE == 64
+}
+
+#endif // SHARE_CONTESTS

@@ -12,7 +12,9 @@
 #include "Debug/DebugDrawService.h"
 #include "Engine/Canvas.h"
 #include "MaterialCache/IMaterialCacheVirtualTextureAllocation.h"
+#include "MaterialCache/MaterialCacheDebug.h"
 #include "MaterialCache/MaterialCacheSceneExtension.h"
+#include "MaterialCache/MaterialCacheStats.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "MaterialCache/MaterialCacheVirtualProducer.h"
 #include "VT/AllocatedVirtualTexture.h"
@@ -129,7 +131,15 @@ void FMaterialCacheVirtualTextureAllocator::Initialize()
 void FMaterialCacheVirtualTextureAllocator::Shutdown()
 {
 	FMaterialCacheVirtualTextureAllocator& Self = Get();
-	
+
+	// The page pools are about to go away, so drop the accounting rather than unlocking
+	for (FResidencyRequest& Request : Self.ResidencyRequests)
+	{
+		Self.ForgetResidencyPin(Request);
+		Request.Task->SetStatus(EMaterialCacheResidencyStatus::Invalidated);
+	}
+	Self.ResidencyRequests.Empty();
+
 #if !UE_BUILD_SHIPPING
 	UDebugDrawService::Unregister(Self.DrawDelegate);
 #endif // !UE_BUILD_SHIPPING
@@ -139,6 +149,10 @@ FMaterialCacheVirtualTextureAllocator& FMaterialCacheVirtualTextureAllocator::Ge
 {
 	static FMaterialCacheVirtualTextureAllocator Instance;
 	return Instance;
+}
+
+FMaterialCacheVirtualTextureAllocator::FMaterialCacheVirtualTextureAllocator()
+{
 }
 
 void FMaterialCacheVirtualTextureAllocator::UpdateAllocations(FRHICommandListBase& RHICmdList, uint32 Frame)
@@ -153,7 +167,10 @@ void FMaterialCacheVirtualTextureAllocator::UpdateAllocations(FRHICommandListBas
 	
 	// Allocation attempts for prior failures
 	ProcessPendingAllocations(RHICmdList);
-	
+
+	// Residency runs after the allocation work has settled, so pins are applied against the producer that will actually be live this frame
+	UpdateResidencyRequests();
+
 #if !UE_BUILD_SHIPPING
 	int32 StressInterval = CVarMCVTA_DebugRecreateCoarseStressTestFrameInterval->GetInt();
 	if (StressInterval > 0 && Frame % StressInterval == 0)
@@ -161,8 +178,22 @@ void FMaterialCacheVirtualTextureAllocator::UpdateAllocations(FRHICommandListBas
 		DebugRecreateCoarse(RHICmdList);
 	}
 #endif // !UE_BUILD_SHIPPING
-	
+
 	Stats.SetStat(FMaterialCacheVirtualTextureAllocatorStats::TileMapping, TotalMappedTileCount);
+
+	// Publish state to any debug consumer, no-op without one
+	MaterialCacheDebug::CaptureState();
+}
+
+void FMaterialCacheVirtualTextureAllocator::GetDebugAllocations(TArray<FDebugAllocation>& OutAllocations) const
+{
+	OutAllocations.Reset(AllocationEntries.Num());
+
+	for (const FAllocationEntry& Entry : AllocationEntries)
+	{
+		FVirtualTextureProducer* Producer = FVirtualTextureSystem::Get().FindProducer(Entry.Allocation->ProducerHandle);
+		OutAllocations.Add(FDebugAllocation { Entry.Allocation, Producer, Entry.RequestedLevel });
+	}
 }
 
 void FMaterialCacheVirtualTextureAllocator::ProcessFeedback(FRHICommandListBase& RHICmdList, uint32 Frame)
@@ -192,7 +223,10 @@ void FMaterialCacheVirtualTextureAllocator::ProcessFeedback(FRHICommandListBase&
 			);
 		}
 #endif // !UE_BUILD_SHIPPING
-	
+
+		// A live residency request holds the allocation fine enough to address the level it asked for
+		Entry.RequestedLevel = FMath::Min(Entry.RequestedLevel, Entry.ResidencyRequestedLevel);
+
 		// Update the allocation if needed
 		if (!UpdateAllocation(RHICmdList, Entry, Frame))
 		{
@@ -328,7 +362,10 @@ void FMaterialCacheVirtualTextureAllocator::UpdateStreamingData(FRHICommandListB
 void FMaterialCacheVirtualTextureAllocator::Deallocate(FMaterialCacheVirtualTextureAllocation* Allocation)
 {
 	FAllocationEntry& Entry = AllocationEntries[Allocation->AllocationIndex];
-	
+
+	// Live residency requests have to hear about this before the pages go away
+	InvalidateResidencyTasks(*Entry.Allocation);
+
 	// Remove from scene
 	if (FMaterialCacheSceneExtension* SceneData = Entry.Scene->GetExtensionPtr<FMaterialCacheSceneExtension>())
 	{
@@ -434,7 +471,16 @@ bool FMaterialCacheVirtualTextureAllocator::AllocateBackingAllocation(FRHIComman
 bool FMaterialCacheVirtualTextureAllocator::TryAllocateBackingAllocation(FRHICommandListBase& RHICmdList, FAllocationEntry& Entry)
 {
 	Entry.Allocation->ResetHandles();
-	
+
+	// Designation follows the tag layout, since the layer count it implies is what a space is shaped by
+	const FGuid& TagGuid = Entry.Allocation->Description.TagLayout.Guid;
+
+	uint8 DesignatedSpace = VIRTUALTEXTURE_INVALID_FORCE_SPACEID;
+	if (const FDesignatedSpace* Designated = DesignatedSpaces.Find(TagGuid))
+	{
+		DesignatedSpace = Designated->SpaceID;
+	}
+
 	// If we've got a designated space, make sure were within the allocation limit
 	if (DesignatedSpace != VIRTUALTEXTURE_INVALID_FORCE_SPACEID)
 	{
@@ -513,13 +559,17 @@ bool FMaterialCacheVirtualTextureAllocator::TryAllocateBackingAllocation(FRHICom
 	TotalMappedTileCount += Entry.Allocation->VirtualTexture->GetBlockWidthInTiles() * Entry.Allocation->VirtualTexture->GetBlockHeightInTiles();
 	LiveBackingAllocations++;
 
+	// Counted before the space check can bail: the failure path deallocates, and that is what pairs with this
+	FDesignatedSpace& Designated = DesignatedSpaces.FindOrAdd(TagGuid);
+	Designated.LiveAllocations++;
+
 	// Make sure we're in the same space
 	if (DesignatedSpace != VIRTUALTEXTURE_INVALID_FORCE_SPACEID && DesignatedSpace != Entry.Allocation->VirtualTexture->GetSpaceID())
 	{
 		return false;
 	}
 
-	DesignatedSpace = Entry.Allocation->VirtualTexture->GetSpaceID();
+	Designated.SpaceID = Entry.Allocation->VirtualTexture->GetSpaceID();
 	return true;
 }
 
@@ -601,6 +651,12 @@ void FMaterialCacheVirtualTextureAllocator::FreeLRU(FRHICommandListBase& RHICmdL
 		FMath::Max(1u, Entry.RequestedLevel) << CVarMCVTA_EvictMipShift->GetInt()
 	);
 
+	// Never evict coarser than a live residency request needs
+	if (Entry.ResidencyRequestedLevel != FAllocationEntry::UnassignedRequestedLevel)
+	{
+		AdjustedRequestedLevel = FMath::Clamp(Entry.ResidencyRequestedLevel, Entry.RequestedLevel, AdjustedRequestedLevel);
+	}
+
 	// Even if this wasn't evicted, mark its LRU to move on to the next one
 	LRUHeap.Update(
 		GetLRUKey(Entry.RequestedLevel, Frame),
@@ -637,9 +693,16 @@ void FMaterialCacheVirtualTextureAllocator::DeallocateBackingAllocation(FMateria
 		LiveBackingAllocations--;
 
 		checkf(LiveBackingAllocations >= 0, TEXT("Allocation double-free"));
-		if (!LiveBackingAllocations)
+
+		// Released with the tag's last allocation rather than with the allocator's
+		const FGuid& TagGuid = Allocation.Description.TagLayout.Guid;
+		if (FDesignatedSpace* Designated = DesignatedSpaces.Find(TagGuid))
 		{
-			DesignatedSpace = VIRTUALTEXTURE_INVALID_FORCE_SPACEID;
+			checkf(Designated->LiveAllocations > 0, TEXT("Allocation double-free"));
+			if (--Designated->LiveAllocations == 0)
+			{
+				DesignatedSpaces.Remove(TagGuid);
+			}
 		}
 
 		FVirtualTextureSystem::Get().DestroyVirtualTexture(Allocation.VirtualTexture);

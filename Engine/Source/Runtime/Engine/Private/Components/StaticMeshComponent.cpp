@@ -1997,9 +1997,10 @@ void UStaticMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 		}
 
 		// Recreate on material cache changes
-		if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UStaticMeshComponent, MaterialCacheTileCount))
+		if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UStaticMeshComponent, MaterialCacheTileCount))
 		{
 			ReleaseMaterialCacheTextures();
+			MaterialCacheTextures.Empty();
 			UpdateMaterialCacheTextures();
 		}
 

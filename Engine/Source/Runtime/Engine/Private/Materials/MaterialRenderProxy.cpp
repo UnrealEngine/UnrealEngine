@@ -14,6 +14,7 @@
 #include "RenderingThread.h"
 #include "TextureResource.h"
 #include "RenderGraphBuilder.h"
+#include "MaterialCache/IMaterialCacheFieldProvider.h"
 #include "MaterialCache/IMaterialCacheTagProvider.h"
 #include "Engine/TextureCollection.h"
 #include "Engine/VirtualTextureCollection.h"
@@ -516,6 +517,13 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 		bHasMaterialCacheCallbacks = true;
 	}
 
+	if (UniformExpressionSet.MaterialCacheFieldStacks.Num())
+	{
+		IMaterialCacheFieldProvider* FieldProvider = GetRendererModule().GetMaterialCacheFieldProvider();
+		FieldProvider->AddFieldInvalidationCallback(&OnTagChangedCB, const_cast<FMaterialRenderProxy*>(this));
+		bHasMaterialCacheCallbacks = true;
+	}
+
 	for (int32 VTCIndex = 0; VTCIndex < UniformExpressionSet.UniformTextureCollectionParameters.Num(); ++VTCIndex)
 	{
 		const FMaterialTextureCollectionParameterInfo& Parameter = UniformExpressionSet.UniformTextureCollectionParameters[VTCIndex];
@@ -729,6 +737,10 @@ void FMaterialRenderProxy::InvalidateUniformExpressionCache(bool bRecreateUnifor
 	{
 		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
 		TagProvider->RemoveTagSceneInvalidationCallbacks(this);
+
+		IMaterialCacheFieldProvider* FieldProvider = GetRendererModule().GetMaterialCacheFieldProvider();
+		FieldProvider->RemoveFieldInvalidationCallbacks(this);
+
 		bHasMaterialCacheCallbacks = false;
 	}
 
@@ -818,6 +830,10 @@ FMaterialRenderProxy::~FMaterialRenderProxy()
 	{
 		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
 		TagProvider->RemoveTagSceneInvalidationCallbacks(this);
+
+		IMaterialCacheFieldProvider* FieldProvider = GetRendererModule().GetMaterialCacheFieldProvider();
+		FieldProvider->RemoveFieldInvalidationCallbacks(this);
+
 		bHasMaterialCacheCallbacks = false;
 	}
 
@@ -889,6 +905,10 @@ void FMaterialRenderProxy::ReleaseResource()
 	{
 		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
 		TagProvider->RemoveTagSceneInvalidationCallbacks(this);
+
+		IMaterialCacheFieldProvider* FieldProvider = GetRendererModule().GetMaterialCacheFieldProvider();
+		FieldProvider->RemoveFieldInvalidationCallbacks(this);
+
 		bHasMaterialCacheCallbacks = false;
 	}
 }

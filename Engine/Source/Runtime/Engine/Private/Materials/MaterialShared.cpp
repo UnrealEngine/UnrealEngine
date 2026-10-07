@@ -242,6 +242,7 @@ IMPLEMENT_TYPE_LAYOUT(FMaterialTextureCollectionParameterInfo);
 IMPLEMENT_TYPE_LAYOUT(FMaterialExternalTextureParameterInfo);
 IMPLEMENT_TYPE_LAYOUT(FMaterialVirtualTextureStack);
 IMPLEMENT_TYPE_LAYOUT(FMaterialCacheTagStack);
+IMPLEMENT_TYPE_LAYOUT(FMaterialCacheFieldStack);
 IMPLEMENT_TYPE_LAYOUT(FCompactionMetaDataSegment);
 IMPLEMENT_TYPE_LAYOUT(FCompactUniformExpressionSet);
 
@@ -6116,6 +6117,7 @@ UE::Shader::FValue FMaterialParameterValue::AsShaderValue() const
 	case EMaterialParameterType::Font:
 	case EMaterialParameterType::RuntimeVirtualTexture:
 	case EMaterialParameterType::SparseVolumeTexture:
+	case EMaterialParameterType::MaterialCacheField:
 		// Non-numeric types, can't represent as shader values
 		return UE::Shader::FValue();
 	default:
@@ -6162,6 +6164,9 @@ UE::Shader::FType GetShaderValueType(EMaterialParameterType Type)
 		return FMaterialTextureValue::GetTypeName();
 	case EMaterialParameterType::SparseVolumeTexture:
 		return UE::Shader::EValueType::Void; // TODO
+	case EMaterialParameterType::MaterialCacheField:
+		// A field has no numeric shader value, payload comes from the uniform parameters
+		return UE::Shader::EValueType::Void;
 	default:
 		checkNoEntry();
 		return UE::Shader::EValueType::Void;

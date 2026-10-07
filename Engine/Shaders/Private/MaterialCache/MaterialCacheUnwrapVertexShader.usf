@@ -13,7 +13,7 @@
 
 struct FMaterialCacheInterpolantsVSToPS
 {
-	
+	float3 LocalPosition : MATERIAL_CACHE_LOCAL_POSITION;
 };
 
 struct FMaterialCacheVSToPS
@@ -43,6 +43,8 @@ void Main(FVertexFactoryInput Input, out FMaterialCacheVSToPS Output)
 	FMaterialVertexParameters VertexParameters = GetMaterialVertexParameters(Input, VFIntermediates, WorldPosition.xyz, TangentToLocal);
 
 	Output.FactoryInterpolants = VertexFactoryGetInterpolantsVSToPS(Input, VFIntermediates, VertexParameters);
+
+	Output.PassInterpolants.LocalPosition = VertexParameters.PreSkinnedPosition;
 
 	const uint PageIndex        = GetRootConstant0();
 	const uint ABufferPageIndex = GetRootConstant1();

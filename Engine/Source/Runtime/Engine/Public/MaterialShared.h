@@ -480,6 +480,28 @@ public:
 // Defined in MaterialCache/MaterialCacheAttribute.h. Forward-declared here for FindOrAddMaterialCacheTagStack.
 struct FMaterialCacheTagLayout;
 
+class FMaterialCacheFieldStack
+{
+	DECLARE_TYPE_LAYOUT(FMaterialCacheFieldStack, NonVirtual);
+
+public:
+	friend inline bool operator==(const FMaterialCacheFieldStack& Lhs, const FMaterialCacheFieldStack& Rhs)
+	{
+		// Note: ShaderFrequencyMask is intentionally ignored, matching FMaterialCacheTagStack
+		return Lhs.ParameterInfo == Rhs.ParameterInfo;
+	}
+
+	friend inline bool operator!=(const FMaterialCacheFieldStack& Lhs, const FMaterialCacheFieldStack& Rhs)
+	{
+		return !operator==(Lhs, Rhs);
+	}
+
+	inline FName GetParameterName() const { return ScriptNameToName(ParameterInfo.Name); }
+
+	LAYOUT_FIELD(FHashedMaterialParameterInfo, ParameterInfo);
+	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
+};
+
 /**
 * Represents the evaluation of a material parameter directly to a word offset in the preshader uniform buffer.
 * A UniformParameterEvaluation avoids the overhead of executing an entire preshader when all it does is 
@@ -853,6 +875,9 @@ public:
 	ENGINE_API int32 FindOrAddMaterialCacheTagStack(FMaterialCacheTagLayout const& Layout);
 #endif
 
+	TConstArrayView<FMaterialCacheFieldStack> GetMaterialCacheFieldStacks() const { return MaterialCacheFieldStacks; }
+	ENGINE_API int32 FindOrAddMaterialCacheFieldStack(const FMaterialParameterInfo& InParameterInfo);
+
 	TConstArrayView<FMaterialVirtualTextureStack> GetVTStacks() const { return VTStacks; }
 	const FMaterialVirtualTextureStack& GetVTStack(int32 Index) const { return VTStacks[Index]; }
 	int32 AddVTStack(int32 InPreallocatedStackTextureIndex);
@@ -934,6 +959,9 @@ protected:
 
 	/** Material cache tag stacks found during translation */
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialCacheTagStack>, MaterialCacheTagStacks)
+
+	/** Material cache field parameters found during translation */
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialCacheFieldStack>, MaterialCacheFieldStacks)
 
 	/** Ids of parameter collections referenced by the material that was translated. */
 	LAYOUT_FIELD(TMemoryImageArray<FGuid>, ParameterCollections);

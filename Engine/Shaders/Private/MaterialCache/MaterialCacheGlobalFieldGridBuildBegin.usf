@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+
+RWStructuredBuffer<uint>  Counters;
+
+uint bFullRebuild;
+
+[numthreads(1, 1, 1)]
+void BeginCS()
+{
+	const uint First = bFullRebuild != 0u ? 0u : MATERIAL_CACHE_GLOBAL_GRID_COUNTER_PERSISTENT;
+
+	// Reset the rest
+	for (uint i = First; i < MATERIAL_CACHE_GLOBAL_GRID_COUNTERS; i++)
+	{
+		Counters[i] = 0u;
+	}
+
+	Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_FULL] = bFullRebuild;
+}

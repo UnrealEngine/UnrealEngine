@@ -243,6 +243,9 @@ struct FTextureSampleAttributes
 	
 	// Specifies which sampler type to use. By default SAMPLERTYPE_MAX which implies the sampler type is fetched from the texture object.
 	EMaterialSamplerType SamplerType { SAMPLERTYPE_MAX };
+
+	/** Point sample the physical texture */
+	bool bPointSample : 1 { false };
 };
 
 // @massimo.tristano all Substrate should be moved out to a separate module

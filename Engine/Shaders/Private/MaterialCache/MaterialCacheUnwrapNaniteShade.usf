@@ -14,13 +14,16 @@
 #include "/Engine/Generated/UniformBuffers/MaterialCachePass.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheShadeCommon.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheNormalEncoding.ush"
 
 COMPILER_ALLOW_CS_DERIVATIVES
 
 Buffer<uint> PageIndirections;
 
-FMaterialCacheABufferTag ShadeAttributes(in FPackedNaniteView PackedView, uint2 VisBufferPixelPos, uint ViewIndex)
+FMaterialCacheABufferTag ShadeAttributes(in FPackedNaniteView PackedView, uint2 VisBufferPixelPos, uint ViewIndex, float3 FacetNormal, out float4 OutPositionAndScale)
 {
+	OutPositionAndScale = (float4)0;
+
 	ResolvedView = ResolveView();
 
 	FVertexFactoryInterpolantsVSToPS Interpolants = (FVertexFactoryInterpolantsVSToPS)0;
@@ -47,7 +50,17 @@ FMaterialCacheABufferTag ShadeAttributes(in FPackedNaniteView PackedView, uint2 
 		MaterialParameters.WorldPosition_NoOffsets_CamRelative
 	);
 
-	return GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
+	// Write positions and scale to side buffer, surface distance must be derived after compression
+	if (MaterialCachePass.bHasSurfaceDistance != 0)
+	{
+		const FMaterialCacheField      Field = LoadMaterialCacheField(GetMaterialCacheTagOffset(GetPrimitiveData(MaterialParameters.PrimitiveId)));
+		const FMaterialCacheFieldFrame Frame = GetMaterialCacheFieldFrame(Field);
+
+		const float3 PositionRelCentre = GetMaterialCacheFieldPlanePosition(Field, Frame, MaterialParameters.AbsoluteWorldPosition);
+		OutPositionAndScale = float4(PositionRelCentre, 2.0f * Frame.HalfDiagonal);
+	}
+
+	return GetMaterialABuffer(MaterialParameters, PixelMaterialInputs, FacetNormal);
 }
 
 bool FindNearestInfillVisPixel(inout uint2 VisBufferPixelPos, out uint DepthInt, out uint VisibleClusterIndex, out uint VisTriIndex)
@@ -124,13 +137,32 @@ void Main(uint3 DTid : SV_DispatchThreadID)
 	{
 		return;
 	}
-	
+
+	float3 FacetNormal = (float3)0;
+	if (!ClusterData.bVoxel && !ClusterData.bCurve)
+	{
+		const uint3    TriIndices   = DecodeTriangleIndices(ClusterData, TriIndex);
+		const float3   Vertex0      = DecodePosition(TriIndices.x, ClusterData);
+		const float3x3 LocalToWorld = DFToFloat3x3(InstanceData.LocalToWorld);
+
+		FacetNormal = GetMaterialCacheFacetNormal(
+			mul(DecodePosition(TriIndices.y, ClusterData) - Vertex0, LocalToWorld),
+			mul(DecodePosition(TriIndices.z, ClusterData) - Vertex0, LocalToWorld)
+		);
+	}
+
 	// Shader against the current layer
-	FMaterialCacheABufferTag Top = ShadeAttributes(PackedView, VisBufferPixelPos, PageIndex);
+	float4 PositionAndScale;
+	FMaterialCacheABufferTag Top = ShadeAttributes(PackedView, VisBufferPixelPos, PageIndex, FacetNormal, PositionAndScale);
 	if (Top.Clipped)
 	{
 		return;
 	}
 
 	StoreMaterialABufferPixel(Top, Flags, BinData.ABufferPhysicalPosition, PagePixelPos);
+
+	if (MaterialCachePass.bHasSurfaceDistance != 0)
+	{
+		MaterialCachePass.RWMaterialCachePosition[BinData.ABufferPhysicalPosition + uint3(PagePixelPos, 0)] = PositionAndScale;
+	}
 }
