@@ -15,6 +15,8 @@
 #include "Hash/CityHash.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "Misc/PackageName.h"
+#include "Misc/PathViews.h"
 
 #include "Misc/ObjectThumbnail.inl"
 
@@ -24,7 +26,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogThumbnailExternalCache, Log, All);
 
 namespace ThumbnailExternalCache
 {
-	const int64 LatestVersion = 0;
+	// 1: Same layout as 0, but entries are looked up by object path instead of full name
+	const int64 LatestVersion = 1;
 	const uint64 ExpectedHeaderId = 0x424d5548545f4555; // "UE_THUMB"
 	const FString ThumbnailImageFormatName(TEXT(""));
 
@@ -36,6 +39,17 @@ namespace ThumbnailExternalCache
 		FImageCore::ResizeImageAllocDest(SrcImage,DestImage,NewWidth,NewHeight);
 
 		Thumbnail.SetImage( MoveTemp(DestImage) );
+	}
+
+	// Strips the class from a full name, "<Class> <ObjectPath>" -> "<ObjectPath>"
+	FStringView GetObjectPath(FStringView FullName)
+	{
+		int32 SpaceIndex = INDEX_NONE;
+		if (FullName.FindChar(TEXT(' '), SpaceIndex))
+		{
+			return FullName.RightChop(SpaceIndex + 1);
+		}
+		return FullName;
 	}
 
 	// Return true if was resized
@@ -381,33 +395,37 @@ bool FThumbnailExternalCache::LoadThumbnailsFromExternalCache(const TSet<FName>&
 		return false;
 	}
 
-	static const FString BlueprintGeneratedClassPrefix = TEXT("/Script/Engine.BlueprintGeneratedClass ");
-
 	int32 NumLoaded = 0;
 	for (const FName ObjectFullName : InObjectFullNames)
 	{
-		FName ThumbnailName = ObjectFullName;
-
 		FNameBuilder NameBuilder(ObjectFullName);
-		FStringView NameView(NameBuilder);
+		const FStringView ObjectPath = ThumbnailExternalCache::GetObjectPath(NameBuilder.ToView());
+		const FName ObjectPathName(ObjectPath, FNAME_Find);
 
-		// BlueprintGeneratedClass assets can be displayed in content browser but thumbnails are usually not saved to package file for them
-		if (NameView.StartsWith(BlueprintGeneratedClassPrefix) && NameView.EndsWith(TEXT("_C")))
+		// Generated class assets can be displayed in content browser but thumbnails are usually not saved to package file for them
+		FName GeneratedClassObjectPathName;
+		if (ObjectPath.EndsWith(TEXT("_C")))
 		{
-			// Look for the thumbnail of the Blueprint version of this object instead
-			FNameBuilder ModifiedNameBuilder;
-			ModifiedNameBuilder.Append(TEXT("/Script/Engine.Blueprint "));
-			FStringView ViewToAppend = NameView;
-			ViewToAppend.RightChopInline(BlueprintGeneratedClassPrefix.Len());
-			ViewToAppend.LeftChopInline(2);
-			ModifiedNameBuilder.Append(ViewToAppend);
-			ThumbnailName = FName(ModifiedNameBuilder.ToView());
+			const FStringView PackageShortName = FPathViews::GetBaseFilename(FPackageName::ObjectPathToPackageName(ObjectPath));
+			const FStringView ObjectName = FPackageName::ObjectPathToPathWithinPackage(ObjectPath);
+
+			// Generated classes are always named after their package, so other assets ending in "_C" are skipped
+			if (ObjectName.LeftChop(2).Equals(PackageShortName, ESearchCase::IgnoreCase))
+			{
+				GeneratedClassObjectPathName = FName(ObjectPath.LeftChop(2), FNAME_Find);
+			}
 		}
 
 		for (TPair<FString, TSharedPtr<FThumbnailCacheFile>>& It : CacheFiles)
 		{
 			TSharedPtr<FThumbnailCacheFile>& ThumbnailCacheFile = It.Value;
-			if (FThumbnailEntry* Found = ThumbnailCacheFile->NameToEntry.Find(ThumbnailName))
+			FThumbnailEntry* Found = ThumbnailCacheFile->ObjectPathToEntry.Find(ObjectPathName);
+			if (!Found && !GeneratedClassObjectPathName.IsNone())
+			{
+				Found = ThumbnailCacheFile->ObjectPathToEntry.Find(GeneratedClassObjectPathName);
+			}
+
+			if (Found)
 			{
 				if (ThumbnailCacheFile->bUnableToOpenFile == false)
 				{
@@ -550,7 +568,7 @@ bool FThumbnailExternalCache::LoadCacheFileIndex(FArchive& Ar, const TSharedPtr<
 		return false;
 	}
 
-	if (Header.Version != 0)
+	if (Header.Version > static_cast<uint64>(ThumbnailExternalCache::LatestVersion))
 	{
 		return false;
 	}
@@ -560,7 +578,7 @@ bool FThumbnailExternalCache::LoadCacheFileIndex(FArchive& Ar, const TSharedPtr<
 	int64 NumPackages = 0;
 	Ar << NumPackages;
 
-	CacheFile->NameToEntry.Reserve(IntCastChecked<int32>(NumPackages));
+	CacheFile->ObjectPathToEntry.Reserve(IntCastChecked<int32>(NumPackages));
 
 	FString PackageNameString;
 	for (int64 i=0; i < NumPackages; ++i)
@@ -571,7 +589,8 @@ bool FThumbnailExternalCache::LoadCacheFileIndex(FArchive& Ar, const TSharedPtr<
 		FThumbnailEntry NewEntry;
 		Ar << NewEntry.Offset;
 
-		CacheFile->NameToEntry.Add(FName(PackageNameString), NewEntry);
+		// Index by object path, since a lookup's class can differ from the saved one (e.g. a cooked Blueprint shows as its generated class)
+		CacheFile->ObjectPathToEntry.Add(FName(ThumbnailExternalCache::GetObjectPath(PackageNameString)), NewEntry);
 	}
 
 	return true;

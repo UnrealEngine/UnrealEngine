@@ -118,7 +118,8 @@ public:
 		bool bUnableToOpenFile = false;
 		FString Filename;
 		FThumbnailExternalCacheHeader Header;
-		TMap<FName, FThumbnailEntry> NameToEntry;
+		/** Keyed by object path, without the class name the thumbnail was saved with */
+		TMap<FName, FThumbnailEntry> ObjectPathToEntry;
 	};
 
 	UNREALED_API void LoadCompressAndAppend(const TArrayView<FAssetData> InAssetDatas, FCombinedThumbnailCacheToSave& CombinedCache);
