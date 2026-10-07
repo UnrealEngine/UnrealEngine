@@ -49,6 +49,7 @@ FTraceControllerCommands::FTraceControllerCommands(const TSharedPtr<IMessageBus>
 	TStringBuilder<128> EndpointName;
 	EndpointName << TEXT("FTraceControllerCommands_") << Service.ToString();
 	MessageEndpoint = FMessageEndpoint::Builder(EndpointName.ToString(), InMessageBus.ToSharedRef())
+		.ReceivingOnThread(ENamedThreads::GameThread)
 		.Handling<FTraceControlSecureResponse>(Controller, &FTraceController::OnSecureResponse)
 		.Handling<FTraceControlStatus>(Controller, &FTraceController::OnStatus)
 		.Handling<FTraceControlChannelsDesc>(Controller, &FTraceController::OnChannelsDesc)

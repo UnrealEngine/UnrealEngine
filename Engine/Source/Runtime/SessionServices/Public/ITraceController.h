@@ -219,6 +219,7 @@ public:
 	 * Event triggered whenever status is updated for any known session. 
 	 * A reference to the status and what has changed is provided along with a 
 	 * structure to issue commands.
+	 * Broadcast on the game thread with no internal lock held.
 	 */
 	virtual FStatusReceivedEvent& OnStatusReceived() = 0;
 
@@ -227,6 +228,7 @@ public:
 
 	/**
 	 * Event triggered when a response to a secure connection request has been made.
+	 * Broadcast on the game thread with no internal lock held.
 	 */
 	virtual FSecureResponseEvent& OnSecureResponse() = 0;
 

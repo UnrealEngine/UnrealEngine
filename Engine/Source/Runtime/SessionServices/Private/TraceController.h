@@ -5,6 +5,7 @@
 #include "IMessageContext.h"
 #include "ITraceController.h"
 #include "MessageEndpoint.h"
+#include "Templates/SharedPointer.h"
 #include "TraceControllerCommands.h"
 #include "TraceControlMessages.h"
 
@@ -46,7 +47,7 @@ private:
 		return SecureResponse;
 	}
 
-	/* Message handlers */
+	/* Message handlers. Run on the game thread. */
 	void OnNotification(const FMessageBusNotification& MessageBusNotification);
 	void OnDiscoveryResponse(const FTraceControlDiscovery& Message, const TSharedRef<IMessageContext>& Context);
 	void OnStatus(const FTraceControlStatus& Message, const TSharedRef<IMessageContext>& Context);
@@ -89,8 +90,8 @@ private:
 	/** Lock to protect access to Instances list */
 	mutable FRWLock InstancesLock;
 
-	/** Known instances with an active trace service */
-	TMap<FMessageAddress, FTracingInstance> Instances;
+	/** Known instances with an active trace service. Shared so an instance outlives its removal while its events are broadcast. */
+	TMap<FMessageAddress, TSharedRef<FTracingInstance>> Instances;
 
 	/** Secondary lookup from instance -> address */
 	TMap<FGuid, FMessageAddress> InstanceToAddress;
