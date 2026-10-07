@@ -65,6 +65,17 @@ public:
 #endif // UE_EDITOR && !UE_IS_COOKED_EDITOR
 	}
 
+	/** Get the object for the given context name if it was already created, without creating it. */
+	TSharedPtr<ObjectType> Find(FName ContextName) const
+	{
+		if (const TSharedRef<ObjectType>* Object = Objects.Find(ContextName))
+		{
+			return *Object;
+		}
+
+		return nullptr;
+	}
+
 	/** Explicitly clear an object for the given context name. Expected to only be used in strictly controlled scenarios, such as automated tests. */
 	void Clear(FName ContextName)
 	{
