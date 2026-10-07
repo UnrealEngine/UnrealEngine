@@ -6,7 +6,9 @@
 
 #pragma once
 
+#include "Containers/Map.h"
 #include "CoreMinimal.h"
+#include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "Templates/Casts.h"
 #include "UObject/UnrealType.h"
@@ -33,6 +35,12 @@ public:
 		, Container(InContainer)
 	{
 		ArIsFilterEditorOnly = InnerArchive.ArIsFilterEditorOnly;
+		for (TFieldIterator<FField> It(Container, EFieldIterationFlags::Default); It; ++It)
+		{
+			// using FindOrAdd instead of Add so first match is prioritized in the case of name collisions.
+			// this is an extremely rare scenario and not supported but FindOrAdd matches the legacy behavior of FindProperty returning the first match
+			ContainerFieldsByName.FindOrAdd(It->GetFName(), *It);
+		}
 	}
 	virtual FArchive& operator<<(FField*& Value) override
 	{
@@ -47,7 +55,7 @@ public:
 		*this << PropertyPath;
 		if (IsLoading())
 		{
-			Value = PropertyPath.Get(Container);
+			Value = PropertyPath.Get(Container, ContainerFieldsByName);
 			if (!Value && !PropertyPath.IsPathToFieldEmpty())
 			{
 				// Store the field path for deferred resolving
@@ -56,4 +64,8 @@ public:
 		}
 		return *this;
 	}
+
+private:
+	// used to perform a quick lookup of all the fields in Container. This avoids slow lookups in containers with a massive field count
+	TMap<FName, FField*> ContainerFieldsByName;
 };

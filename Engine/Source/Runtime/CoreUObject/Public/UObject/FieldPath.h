@@ -174,13 +174,39 @@ public:
 	COREUOBJECT_API FField* TryToResolvePath(UStruct* InCurrentStruct, EPathResolveType InResolveType = FFieldPath::UseStructIfOuterNotFound) const;
 
 	/**
+	 * Same as above but with a map provided for fast name->field lookups in the struct. this avoids O(n) calls to FindFProperty
+	 * @param InCurrentStruct Struct that's trying to resolve this field path
+	 * @param InCurrentStructFieldsByName Fields of InCurrentStruct keyed by name, first match wins in FindFProperty iteration order
+	 * @return Resolved field or null
+	 */
+	COREUOBJECT_API FField* TryToResolvePath(UStruct* InCurrentStruct, const TMap<FName, FField*>& InCurrentStructFieldsByName, EPathResolveType InResolveType = FFieldPath::UseStructIfOuterNotFound) const;
+
+	/**
 	 * Tries to resolve the path and caches the result
 	 * @param ExpectedClass Expected class of the resolved field
 	 * @param InCurrentStruct Struct that's trying to resolve this field path	 
 	 */
 	inline void ResolveField(FFieldClass* ExpectedClass = FField::StaticClass(), UStruct* InCurrentStruct = nullptr, EPathResolveType InResolveType = FFieldPath::UseStructIfOuterNotFound) const
 	{
-		FField* FoundField = TryToResolvePath(InCurrentStruct, InResolveType);
+		CacheResolvedField(TryToResolvePath(InCurrentStruct, InResolveType), ExpectedClass);
+	}
+
+	/**
+	 * Same as above but with a map provided for fast name->field lookups in the struct. this avoids O(n) calls to FindFProperty
+	 * @param ExpectedClass Expected class of the resolved field
+	 * @param InCurrentStruct Struct that's trying to resolve this field path
+	 * @param InCurrentStructFieldsByName Fields of InCurrentStruct keyed by name, see TryToResolvePath
+	 */
+	inline void ResolveField(FFieldClass* ExpectedClass, UStruct* InCurrentStruct, const TMap<FName, FField*>& InCurrentStructFieldsByName, EPathResolveType InResolveType = FFieldPath::UseStructIfOuterNotFound) const
+	{
+		CacheResolvedField(TryToResolvePath(InCurrentStruct, InCurrentStructFieldsByName, InResolveType), ExpectedClass);
+	}
+
+private:
+
+	/** Caches FoundField as the resolved field if it matches ExpectedClass, otherwise drops a previously cached field that no longer resolves */
+	inline void CacheResolvedField(FField* FoundField, FFieldClass* ExpectedClass) const
+	{
 		if (FoundField && FoundField->IsA(ExpectedClass) 
 #if WITH_EDITORONLY_DATA
 			&& (!InitialFieldClass || FoundField->IsA(InitialFieldClass))
@@ -207,6 +233,8 @@ public:
 		}
 	}
 
+public:
+
 	/**
 	 * Gets the field represented by this FFieldPath
 	 * @param ExpectedType Expected type of the resolved field
@@ -218,6 +246,22 @@ public:
 		if (NeedsResolving() && Path.Num())
 		{
 			ResolveField(ExpectedType, InCurrentStruct, FFieldPath::UseStructIfOuterNotFound);
+		}
+		return ResolvedField;
+	}
+
+	/**
+	 * Gets the field represented by this FFieldPath, resolving against a prebuilt map of InCurrentStruct's fields
+	 * @param ExpectedType Expected type of the resolved field
+	 * @param InCurrentStruct Struct that's trying to resolve this field path
+	 * @param InCurrentStructFieldsByName Fields of InCurrentStruct keyed by name, see TryToResolvePath
+	 * @return Field represented by this FFieldPath or null if it couldn't be resolved
+	 */
+	inline FField* GetTyped(FFieldClass* ExpectedType, UStruct* InCurrentStruct, const TMap<FName, FField*>& InCurrentStructFieldsByName) const
+	{
+		if (NeedsResolving() && Path.Num())
+		{
+			ResolveField(ExpectedType, InCurrentStruct, InCurrentStructFieldsByName, FFieldPath::UseStructIfOuterNotFound);
 		}
 		return ResolvedField;
 	}
@@ -414,6 +458,17 @@ public:
 	UE_FORCEINLINE_HINT PropertyType* Get(UStruct* InCurrentStruct = nullptr) const
 	{
 		return (PropertyType*)GetTyped(PropertyType::StaticClass(), InCurrentStruct);
+	}
+
+	/**
+	 * Gets the field represented by this TFieldPath, resolving against a prebuilt map of InCurrentStruct's fields
+	 * @param InCurrentStruct Struct that's trying to resolve this field path
+	 * @param InCurrentStructFieldsByName Fields of InCurrentStruct keyed by name, see FFieldPath::TryToResolvePath
+	 * @return Field represented by this FFieldPath or null if it couldn't be resolved
+	 */
+	UE_FORCEINLINE_HINT PropertyType* Get(UStruct* InCurrentStruct, const TMap<FName, FField*>& InCurrentStructFieldsByName) const
+	{
+		return (PropertyType*)GetTyped(PropertyType::StaticClass(), InCurrentStruct, InCurrentStructFieldsByName);
 	}
 
 	inline PropertyType* ResolveWithRenamedStructPackage(UStruct* InCurrentStruct)

@@ -297,6 +297,38 @@ FField* FFieldPath::TryToResolvePath(UStruct* InCurrentStruct, FFieldPath::EPath
 	return Result;
 }
 
+FField* FFieldPath::TryToResolvePath(UStruct* InCurrentStruct, const TMap<FName, FField*>& InCurrentStructFieldsByName, EPathResolveType InResolveType /*= FFieldPath::UseStructIfOuterNotFound*/) const
+{
+	UStruct* Owner = ResolvedOwner.Get();
+	if (!Owner)
+	{
+		Owner = TryToResolveOwnerFromStruct(InCurrentStruct, InResolveType);
+	}
+	// The map only describes InCurrentStruct's fields; anything else goes through the regular lookup
+	if (Owner != InCurrentStruct || Path.Num() == 0)
+	{
+		return TryToResolvePath(InCurrentStruct, InResolveType);
+	}
+
+	int32 PathIndex = Path.Num() - 1;
+	FField* Result = InCurrentStructFieldsByName.FindRef(Path[PathIndex]);
+	if (!Result)
+	{
+		const FName RedirectedName = FProperty::FindRedirectedPropertyName(Owner, Path[PathIndex]);
+		if (!RedirectedName.IsNone())
+		{
+			Result = InCurrentStructFieldsByName.FindRef(RedirectedName);
+		}
+	}
+	PathIndex--;
+	while (Result && PathIndex >= 0)
+	{
+		// Nested property
+		Result = Result->GetInnerFieldByName(Path[PathIndex--]);
+	}
+	return Result;
+}
+
 FString FFieldPath::ToString() const
 {
 	FString Result;
