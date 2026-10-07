@@ -921,6 +921,16 @@ static int VRunVerb(const char* arg)
 		}
 		char hostname[256];
 		if (gethostname(hostname, sizeof(hostname))) return VErr("clone3 gethostname");
+		// getuid is virtualized by the detours, getresuid is not
+		uid_t parentUid, parentEuid, parentSuid;
+		if (getresuid(&parentUid, &parentEuid, &parentSuid)) return VErr("clone3 getresuid");
+		unsigned overflowUid = 65534;
+		if (FILE* overflowFile = fopen("/proc/sys/kernel/overflowuid", "r"))
+		{
+			if (fscanf(overflowFile, "%u", &overflowUid) != 1)
+				overflowUid = 65534;
+			fclose(overflowFile);
+		}
 		int fd = open("clone-output", O_WRONLY|O_CREAT|O_TRUNC, 0600);
 		if (fd < 0) return VErr("clone3 output open");
 		alarm(15);
@@ -941,11 +951,22 @@ static int VRunVerb(const char* arg)
 		if (!pid)
 		{
 			struct stat st;
-			// Both processes issue detoured I/O. The child also releases an inherited closeId.
-			if (sethostname("uba-clone", 9) || stat("/etc/hosts", &st) || write(fd, "child", 5) != 5)
-				_exit(90);
-			if (close(fd)) _exit(91);
-			_exit(0);
+			uid_t uid = parentUid, euid, suid;
+			auto fail = [&uid, parentUid, overflowUid](int exitCode, const char* step, int error)
+				{
+					fprintf(stderr, "clonenamespace child: %s failed errno=%d uid=%u (parent %u, overflow %u)\n", step, error, unsigned(uid), unsigned(parentUid), overflowUid);
+					_exit(exitCode);
+				};
+			if (getresuid(&uid, &euid, &suid)) fail(95, "getresuid", errno);
+			// The EPERM accepted below needs proof of a new user namespace, where the unmapped uid reads as the overflow uid. A parent already running as that uid cannot be told apart.
+			if (parentUid != overflowUid && uid != overflowUid) fail(94, "new user namespace check", 0);
+			// Ubuntu 23.10+ lets unprivileged processes create a user namespace but denies every capability inside it (apparmor_restrict_unprivileged_userns).
+			bool noCapabilities = sethostname("uba-clone", 9) != 0;
+			if (noCapabilities && errno != EPERM) fail(90, "sethostname", errno);
+			if (stat("/etc/hosts", &st)) fail(92, "stat", errno);
+			if (write(fd, "child", 5) != 5) fail(93, "write", errno);
+			if (close(fd)) fail(91, "close", errno);
+			_exit(noCapabilities ? 89 : 0);
 		}
 		struct stat st;
 		bool ok = stat("/etc/hosts", &st) == 0;
@@ -955,10 +976,14 @@ static int VRunVerb(const char* arg)
 		ok = close(fd) == 0 && ok;
 		alarm(0);
 		char after[256];
-		if (!ok || waited != pid || !WIFEXITED(status) || WEXITSTATUS(status) ||
+		bool noCapabilities = WIFEXITED(status) && WEXITSTATUS(status) == 89;
+		if (!ok || waited != pid || !WIFEXITED(status) || (WEXITSTATUS(status) && !noCapabilities) ||
 			gethostname(after, sizeof(after)) || strcmp(hostname, after))
 			return VErr("clone3 bookkeeping or namespace isolation failed: status=%d", status);
-		printf("PASS clone3 namespace child I/O and parent isolation\n");
+		if (noCapabilities)
+			printf("SKIP clone3 hostname isolation: no capabilities in the new user namespace\n");
+		else
+			printf("PASS clone3 namespace child I/O and parent isolation\n");
 		return VRunVerb("read=clone-output,child");
 	}
 	if (VEq(arg,nL,"parentdeathowner"))

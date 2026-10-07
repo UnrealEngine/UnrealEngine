@@ -1426,7 +1426,21 @@ namespace uba
 		return res;
 	}
 
-	// FlushWriteHandlesBeforeExec — called from Shared_Internal_exec.
+	inline const tchar* GetCloseName(const FileObject& fo)
+	{
+		return fo.closeName ? fo.closeName : fo.fileInfo->name;
+	}
+
+	inline SharedMemoryHandle GetCloseMapping(const FileObject& fo, u32& inOutAttributes)
+	{
+		if (!fo.closeIsFileMap)
+			return {};
+		// The session writes mapped content to disk. A memfd has no meaningful mode, so report the one the process created the file with.
+		inOutAttributes = u32(S_IFREG) | (fo.createMode ? (fo.createMode & 07777u) : 0644u);
+		return fo.closeMapping;
+	}
+
+	// FlushWriteHandlesBeforeExec — called from the static stub's exit paths.
 	//
 	// Without this pass, an fd opened for write in this process (typical bash
 	// redirect: child opens /sandbox/out/foo.java O_WRONLY|O_CREAT before
@@ -1481,15 +1495,16 @@ namespace uba
 				attributes = S_IFREG | 0644; // unlinked inode: avoid Rpc_UpdateCloseHandle attrs!=0 assert
 
 			FileInfo& fi = *fo->fileInfo;
-			const tchar* path = fi.name;
+			const tchar* path = GetCloseName(*fo);
 			fi.created = true;
 			fi.size = fileSize;
 
 			DEBUG_LOG_DETOURED(funcName, "(flush fd=%i closeId=%u size=%llu) %s",
 				fd, fo->closeId, (unsigned long long)fileSize, path);
 
+			SharedMemoryHandle memoryHandle = GetCloseMapping(*fo, attributes);
 			Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose,
-				fo->newName.c_str(), SharedMemoryHandle{},
+				fo->newName.c_str(), memoryHandle,
 				fileSize, lastWritten, attributes, true, fi.fileNameKey);
 
 			fo->closeId = 0; // sentinel: Shared_close skips RPC for already-finalized handle
@@ -1544,8 +1559,9 @@ namespace uba
 	// fstats the (now-finalized-on-disk) fd, and fires Rpc_UpdateCloseHandle
 	// with the real size.
 	//
-	// Format: <fd>:<closeId>:<pathLen>:<pathBytes>;<fd>:<closeId>:…
-	// pathLen prefix lets paths contain colons/semicolons safely.
+	// Format: <fd>:<closeId>:<pathLen>:<pathBytes>[:<originalLen>:<originalBytes>];<fd>:<closeId>:…
+	// pathLen prefix lets paths contain colons/semicolons safely. path is the backing name close reports to
+	// the session; the optional original name (the path the file was opened as) is only present when it differs.
 	//
 	// FD_CLOEXEC fds are filtered out — kernel auto-closes at execve, so emitting them
 	// would register stale entries and the next open() reusing that fd number trips the
@@ -1569,12 +1585,31 @@ namespace uba
 			if (!(fo->desiredAccess & AccessFlag_Write))
 				continue;
 
-			const tchar* path = fo->fileInfo->name ? fo->fileInfo->name : TC("");
+			const tchar* path = GetCloseName(*fo);
+			if (!path)
+				path = TC("");
 			u64 pathLen = TStrlen(path);
+			const tchar* originalName = fo->fileInfo->originalName;
+			if (originalName && Equals(originalName, path, false))
+				originalName = nullptr;
+			u64 originalNameLen = originalName ? TStrlen(originalName) : 0;
+
+			// Append has no capacity check in shipping builds
+			constexpr u64 maxNumberChars = 20;
+			u64 entryMaxLen = 3 * maxNumberChars + 4 + pathLen + (originalName ? maxNumberChars + 2 + originalNameLen : 0);
+			if (out.count + entryMaxLen >= out.capacity)
+			{
+				DEBUG_LOG(TC("[inherit] No room left to hand fd=%i closeId=%u to the new program"), kv.first, fo->closeId);
+				continue;
+			}
+
 			out.AppendValue((u64)kv.first).Append(':')
 			   .AppendValue((u64)fo->closeId).Append(':')
 			   .AppendValue(pathLen).Append(':')
-			   .Append(path, pathLen).Append(';');
+			   .Append(path, pathLen);
+			if (originalName)
+				out.Append(':').AppendValue(originalNameLen).Append(':').Append(originalName, originalNameLen);
+			out.Append(';');
 		}
 
 		if (out.count == prefixLen)
@@ -1631,36 +1666,62 @@ namespace uba
 			u64 closeId = parseDecimal(p, ':'); if (closeId == ~u64(0)) break;
 			u64 pathLen = parseDecimal(p, ':'); if (pathLen == ~u64(0)) break;
 			const char* path = p;
-			// Verify enough bytes + trailing ';' separator.
+			// Verify enough bytes + trailing ';' separator, or ':' when the original name follows.
 			u64 i = 0;
 			for (; i < pathLen && p[i] != 0; ++i) {}
-			if (i != pathLen || p[pathLen] != ';')
+			if (i != pathLen || (p[pathLen] != ';' && p[pathLen] != ':'))
 				break;
-			p += pathLen + 1;
+			p += pathLen;
 
-			// Register the FileInfo in g_mappedFileTable so Shared_close /
-			// Deinit can resolve fileInfo->name → handleName for the
-			// Rpc_UpdateCloseHandle RPC.
+			const char* originalPath = path;
+			u64 originalPathLen = pathLen;
+			if (*p == ':')
+			{
+				++p;
+				originalPathLen = parseDecimal(p, ':'); if (originalPathLen == ~u64(0)) break;
+				originalPath = p;
+				for (i = 0; i < originalPathLen && p[i] != 0; ++i) {}
+				if (i != originalPathLen || p[originalPathLen] != ';')
+					break;
+				p += originalPathLen;
+			}
+			++p;
+
+			// Keyed by the original name like the parent's entry, so lookups by the opened path find it.
 			StringBuffer<MaxPath> nameBuf;
 			nameBuf.Append(path, (u32)pathLen);
-			StringKey fileNameKey = ToFilenameKey(nameBuf);
+			StringBuffer<MaxPath> originalNameBuf;
+			originalNameBuf.Append(originalPath, (u32)originalPathLen);
+			StringKey fileNameKey = ToFilenameKey(originalNameBuf);
+
+			SharedMemoryHandle mapping;
+			bool isFileMap = nameBuf.count && nameBuf.data[0] == WrittenMemoryHandleChar;
+			if (isFileMap)
+			{
+				u64 mappingHandle, mappingOffset;
+				GetMappingHandleAndOffset(nameBuf.data, mappingHandle, mappingOffset);
+				mapping = SharedMemoryHandle::FromU64(mappingHandle);
+			}
 
 			FileInfo* infoPtr = nullptr;
+			const tchar* closeName = nullptr;
 			{
 				SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, fileTableLock);
 				auto insres = g_mappedFileTable.m_lookup.try_emplace(fileNameKey);
 				FileInfo& info = insres.first->second;
 				if (insres.second)
-				{
-					info.originalName = g_mappedFileTable.m_memoryBlock.Strdup(nameBuf).data;
-					info.name = info.originalName;
 					info.fileNameKey = fileNameKey;
-				}
+				if (!info.originalName)
+					info.originalName = g_mappedFileTable.m_memoryBlock.Strdup(originalNameBuf).data;
+				info.name = nameBuf.Equals(info.originalName, false) ? info.originalName : g_mappedFileTable.m_memoryBlock.Strdup(nameBuf).data;
+				info.isFileMap = isFileMap;
+				info.trueFileMapHandle = mapping;
 				info.lastDesiredAccess |= (u32)AccessFlag_Write;
 				infoPtr = &info;
+				closeName = info.name;
 			}
 
-			// Insert into g_fileHandles[fd] with a fresh FileObject. The
+			// Insert into g_fileHandles[fd] with a FileObject. The
 			// closeId carries the host's m_activeFiles slot; the eventual
 			// exit-time flush in this process will Rpc_UpdateCloseHandle it
 			// with the real fstat size.
@@ -1677,16 +1738,35 @@ namespace uba
 					continue;
 				}
 				DetouredHandle& h = insres.first->second;
-				auto fo = new FileObject();
-				fo->closeId = (u32)closeId;
-				fo->fileInfo = infoPtr;
-				fo->desiredAccess = (u32)AccessFlag_Write;
-				fo->refCount = 1;
+
+				// Dup'd fds share one closeId, and the session finalizes it once
+				FileObject* fo = nullptr;
+				for (auto& kv : g_fileHandles)
+				{
+					if (kv.second.fileObject && kv.second.fileObject->closeId == closeId)
+					{
+						fo = kv.second.fileObject;
+						break;
+					}
+				}
+				if (fo)
+					++fo->refCount;
+				else
+				{
+					fo = new FileObject();
+					fo->closeId = (u32)closeId;
+					fo->fileInfo = infoPtr;
+					fo->desiredAccess = (u32)AccessFlag_Write;
+					fo->refCount = 1;
+					fo->closeName = closeName;
+					fo->closeIsFileMap = isFileMap;
+					fo->closeMapping = mapping;
+				}
 				h.fileObject = fo;
 			}
 
 			DEBUG_LOG(TC("[inherit] fd=%llu closeId=%llu path=%s"),
-				(unsigned long long)fd, (unsigned long long)closeId, nameBuf.data);
+				(unsigned long long)fd, (unsigned long long)closeId, originalNameBuf.data);
 			++adopted;
 		}
 		return adopted;
@@ -1995,22 +2075,14 @@ namespace uba
 		int closeErrno = (res < 0) ? errno : 0;
 
 		FileInfo& fi = *fo->fileInfo;
-		const tchar* path = fi.name;
+		const tchar* path = GetCloseName(*fo);
 		fi.created = true; // TODO: Should be set earlier
 		fi.size = fileSize;
 
 		DEBUG_LOG_TRUE(funcName, "(%i) Size: %llu -> %i", fd, fileSize, res);
 		(void)snapOk;
 
-		SharedMemoryHandle memoryHandle;
-		if (fi.isFileMap)
-		{
-			// Hand the mapping back to the session, it is the one writing the file to disk. A memfd has no meaningful mode so
-			// report the mode the process created the file with instead.
-			memoryHandle = fi.trueFileMapHandle;
-			attributes = u32(S_IFREG) | (fo->createMode ? (fo->createMode & 07777u) : 0644u);
-		}
-
+		SharedMemoryHandle memoryHandle = GetCloseMapping(*fo, attributes);
 		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, lastWritten, attributes, true, fi.fileNameKey);
 		if (res < 0)
 			errno = closeErrno; // preserve close()'s errno across Rpc_UpdateCloseHandle

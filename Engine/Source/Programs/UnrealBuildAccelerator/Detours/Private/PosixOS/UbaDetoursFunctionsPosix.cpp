@@ -3945,15 +3945,16 @@ namespace uba
 				if (fo->closeId)
 				{
 					FileInfo& fi = *fo->fileInfo;
-					SharedMemoryHandle memoryHandle;
 					struct stat attr;
 					int res = Real_fstat(errno,fd, &attr);
 					UBA_ASSERTF(res == 0, "fstat failed for file %s", fi.name);(void)res;
 					u64 fileSize = attr.st_size;
 					u64 fileLastWriteTime = FromTimeSpec(attr.st_mtimespec);
 					u32 fileAttributes = attr.st_mode;
-					const tchar* path = fi.name;
+					SharedMemoryHandle memoryHandle = GetCloseMapping(*fo, fileAttributes);
+					const tchar* path = GetCloseName(*fo);
 					Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, fileLastWriteTime, fileAttributes, true, fi.fileNameKey);
+					fo->closeId = 0; // Dup'd fds share the FileObject
 				}
 				Real_close(errno,fd);
 			}

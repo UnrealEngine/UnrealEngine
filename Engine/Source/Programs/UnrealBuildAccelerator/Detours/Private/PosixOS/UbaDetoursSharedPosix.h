@@ -53,6 +53,9 @@ namespace uba
 		u32 closeId = 0;
 		u32 desiredAccess = 0;
 		u32 createMode = 0; // Mode the process passed to open. Used to report attributes for files written into a file mapping
+		const tchar* closeName = nullptr; // Backing name this fd writes to. FileInfo::name follows the latest open of the path
+		SharedMemoryHandle closeMapping;
+		bool closeIsFileMap = false;
 		bool deleteOnClose = false;
 		bool ownsFileInfo = false;
 		bool isDirectory = false;
@@ -128,7 +131,7 @@ namespace uba
 	template<typename TrueChmod>
 	int Shared_chmod(const char* funcName, const char* pathname, mode_t mode, int& error, const TrueChmod& trueChmod);
 
-	// Encode g_fileHandles entries with closeId != 0 into "UBA_INHERIT_HANDLES=<fd>:<closeId>:<pathLen>:<path>;…"; out.count = 0 if none.
+	// Encode g_fileHandles entries with closeId != 0 into "UBA_INHERIT_HANDLES=<fd>:<closeId>:<pathLen>:<path>[:<originalLen>:<original>];…"; out.count = 0 if none.
 	void Shared_BuildInheritedHandlesEnv(StringBufferBase& out);
 
 	// Adopts UBA_INHERIT_HANDLES via getenv lambda; allocates FileObject{closeId, fileInfo, refCount=1} per entry. Returns count adopted.

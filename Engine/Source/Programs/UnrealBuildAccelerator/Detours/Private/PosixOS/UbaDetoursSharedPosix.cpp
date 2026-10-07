@@ -523,6 +523,12 @@ namespace uba
 		fo->fileInfo = prep.fileInfo;
 		fo->desiredAccess = prep.desiredAccess;
 		fo->createMode = u32(prep.trueMode);
+		if (prep.closeId)
+		{
+			fo->closeName = prep.fileInfo->name;
+			fo->closeIsFileMap = prep.fileInfo->isFileMap;
+			fo->closeMapping = prep.fileInfo->trueFileMapHandle;
+		}
 		fo->isDirectory = isDirectory;
 		h.fileObject = fo;
 		h.hasCloexec = (prep.trueFlags & O_CLOEXEC) != 0;
@@ -784,6 +790,12 @@ namespace uba
 				tempArgv[count + prefixCount] = nullptr;
 				fixedArgv = (char* const*)tempArgv.data();
 			};
+
+		#if PLATFORM_LINUX
+		// The session resolves and inspects the application in its own process, where /proc/self/exe names the session's binary (UbaAgent on a helper)
+		if (path && Equals(path, "/proc/self/exe", false) && g_virtualApplication.count > 0)
+			path = g_virtualApplication.data;
+		#endif
 
 		if (fixupPath)
 		{
