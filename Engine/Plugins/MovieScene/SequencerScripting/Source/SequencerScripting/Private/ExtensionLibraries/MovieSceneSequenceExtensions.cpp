@@ -16,6 +16,25 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSequenceExtensions)
 
+namespace UE::MovieScene::Private
+{
+	bool IsValidTimingFrameRate(const FFrameRate& FrameRate, const TCHAR* Name)
+	{
+		if (FrameRate.Numerator <= 0 || FrameRate.Denominator <= 0)
+		{
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s must have a positive numerator and denominator"), Name), ELogVerbosity::Error);
+			return false;
+		}
+		return true;
+	}
+
+	bool HasValidTimingFrameRates(const UMovieScene* MovieScene)
+	{
+		return IsValidTimingFrameRate(MovieScene->GetTickResolution(), TEXT("Movie scene tick resolution"))
+			&& IsValidTimingFrameRate(MovieScene->GetDisplayRate(), TEXT("Movie scene display rate"));
+	}
+}
+
 TArray<UMovieSceneTrack*> UMovieSceneSequenceExtensions::FilterTracks(TArrayView<UMovieSceneTrack* const> InTracks, UClass* DesiredClass, bool bExactMatch)
 {
 	TArray<UMovieSceneTrack*> Tracks;
@@ -83,7 +102,7 @@ TArray<UMovieSceneTrack*> UMovieSceneSequenceExtensions::GetTracks(UMovieSceneSe
 
 		if (UMovieSceneTrack* CameraCutTrack = MovieScene->GetCameraCutTrack())
 		{
-			Tracks.Add(CameraCutTrack);
+			Tracks.AddUnique(CameraCutTrack);
 		}
 	}
 
@@ -181,21 +200,43 @@ bool UMovieSceneSequenceExtensions::RemoveTrack(UMovieSceneSequence* Sequence, U
 		return false;
 	}
 
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene)
+	if (!Track)
 	{
-		if (Track->IsA(UMovieSceneCameraCutTrack::StaticClass()))
-		{
-			MovieScene->RemoveCameraCutTrack();
-			return true;
-		}
-		else
-		{
-			return MovieScene->RemoveTrack(*Track);
-		}
+		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveTrack on a null track"), ELogVerbosity::Error);
+		return false;
 	}
 
-	return false;
+	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	if (!MovieScene)
+	{
+		return false;
+	}
+
+	if (Track == MovieScene->GetCameraCutTrack())
+	{
+		MovieScene->RemoveCameraCutTrack();
+		return true;
+	}
+
+	if (Track->IsA<UMovieSceneCameraCutTrack>())
+	{
+		return false;
+	}
+
+	if (!MovieScene->GetTracks().Contains(Track))
+	{
+		const UMovieScene* ReadOnlyMovieScene = MovieScene;
+		for (const FMovieSceneBinding& Binding : ReadOnlyMovieScene->GetBindings())
+		{
+			if (Binding.GetTracks().Contains(Track))
+			{
+				return MovieScene->RemoveTrack(*Track);
+			}
+		}
+		return false;
+	}
+
+	return MovieScene->RemoveTrack(*Track);
 }
 
 
@@ -249,7 +290,8 @@ void UMovieSceneSequenceExtensions::SetTickResolution(UMovieSceneSequence* Seque
 	}
 
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene)
+	if (MovieScene && UE::MovieScene::Private::IsValidTimingFrameRate(TickResolution, TEXT("Requested tick resolution"))
+		&& UE::MovieScene::Private::IsValidTimingFrameRate(MovieScene->GetTickResolution(), TEXT("Current tick resolution")))
 	{
 		MovieScene->Modify();
 
@@ -326,10 +368,9 @@ int32 UMovieSceneSequenceExtensions::GetPlaybackStart(UMovieSceneSequence* Seque
 	}
 
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene)
+	if (MovieScene && UE::MovieScene::Private::HasValidTimingFrameRates(MovieScene))
 	{
-		FFrameRate DisplayRate = GetDisplayRate(Sequence);
-		return ConvertFrameTime(UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()), GetTickResolution(Sequence), DisplayRate).FloorToFrame().Value;
+		return ConvertFrameTime(UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()), MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).FloorToFrame().Value;
 	}
 	else
 	{
@@ -364,10 +405,9 @@ int32 UMovieSceneSequenceExtensions::GetPlaybackEnd(UMovieSceneSequence* Sequenc
 	}
 
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene)
+	if (MovieScene && UE::MovieScene::Private::HasValidTimingFrameRates(MovieScene))
 	{
-		FFrameRate DisplayRate = GetDisplayRate(Sequence);
-		return ConvertFrameTime(UE::MovieScene::DiscreteExclusiveUpper(MovieScene->GetPlaybackRange()), GetTickResolution(Sequence), DisplayRate).FloorToFrame().Value;
+		return ConvertFrameTime(UE::MovieScene::DiscreteExclusiveUpper(MovieScene->GetPlaybackRange()), MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).FloorToFrame().Value;
 	}
 	else
 	{
@@ -402,12 +442,10 @@ void UMovieSceneSequenceExtensions::SetPlaybackStart(UMovieSceneSequence* Sequen
 	}
 
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene)
+	if (MovieScene && UE::MovieScene::Private::HasValidTimingFrameRates(MovieScene))
 	{
-		FFrameRate DisplayRate = GetDisplayRate(Sequence);
-
 		TRange<FFrameNumber> NewRange = MovieScene->GetPlaybackRange();
-		NewRange.SetLowerBoundValue(ConvertFrameTime(StartFrame, DisplayRate, GetTickResolution(Sequence)).FrameNumber);
+		NewRange.SetLowerBoundValue(ConvertFrameTime(StartFrame, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).FrameNumber);
 
 		MovieScene->SetPlaybackRange(NewRange);
 	}
@@ -440,12 +478,10 @@ void UMovieSceneSequenceExtensions::SetPlaybackEnd(UMovieSceneSequence* Sequence
 	}
 
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene)
+	if (MovieScene && UE::MovieScene::Private::HasValidTimingFrameRates(MovieScene))
 	{
-		FFrameRate DisplayRate = GetDisplayRate(Sequence);
-
 		TRange<FFrameNumber> NewRange = MovieScene->GetPlaybackRange();
-		NewRange.SetUpperBoundValue(ConvertFrameTime(EndFrame, DisplayRate, GetTickResolution(Sequence)).FrameNumber);
+		NewRange.SetUpperBoundValue(ConvertFrameTime(EndFrame, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).FrameNumber);
 
 		MovieScene->SetPlaybackRange(NewRange);
 	}
@@ -620,6 +656,7 @@ void UMovieSceneSequenceExtensions::SetEvaluationType(UMovieSceneSequence* Seque
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
 	if (MovieScene)
 	{
+		MovieScene->Modify();
 		MovieScene->SetEvaluationType(InEvaluationType);
 	}
 }
@@ -652,6 +689,7 @@ void UMovieSceneSequenceExtensions::SetClockSource(UMovieSceneSequence* Sequence
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
 	if (MovieScene)
 	{
+		MovieScene->Modify();
 		MovieScene->SetClockSource(InClockSource);
 	}
 }
@@ -926,6 +964,11 @@ TArray<UObject*> UMovieSceneSequenceExtensions::LocateBoundObjects(UMovieSceneSe
 
 FMovieSceneObjectBindingID UMovieSceneSequenceExtensions::GetBindingID(UMovieSceneSequence* Sequence, const FMovieSceneBindingProxy& InBinding)
 {
+	if (!InBinding.BindingID.IsValid())
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot get a binding ID for an invalid binding GUID"), ELogVerbosity::Error);
+		return FMovieSceneObjectBindingID();
+	}
 	return UE::MovieScene::FRelativeObjectBindingID(InBinding.BindingID);
 }
 
@@ -1048,6 +1091,8 @@ TArray<UMovieSceneFolder*> UMovieSceneSequenceExtensions::GetRootFoldersInSequen
 	{
 		Result = Scene->GetRootFolders();
 	}
+#else
+	FFrame::KismetExecutionMessage(TEXT("Root folders require editor-only movie scene data"), ELogVerbosity::Error);
 #endif
 
 	return Result;
@@ -1073,6 +1118,8 @@ UMovieSceneFolder* UMovieSceneSequenceExtensions::AddRootFolderToSequence(UMovie
 		NewFolder->SetFolderName(FName(*NewFolderName));
 		MovieScene->AddRootFolder(NewFolder);
 	}
+#else
+	FFrame::KismetExecutionMessage(TEXT("Root folders require editor-only movie scene data"), ELogVerbosity::Error);
 #endif
 
 	return NewFolder;
@@ -1105,6 +1152,8 @@ void UMovieSceneSequenceExtensions::RemoveRootFolderFromSequence(UMovieSceneSequ
 				*Folder->GetFolderName().ToString()), ELogVerbosity::Error);
 		}
 	}
+#else
+	FFrame::KismetExecutionMessage(TEXT("Root folders require editor-only movie scene data"), ELogVerbosity::Error);
 #endif
 }
 
@@ -1488,8 +1537,9 @@ void UMovieSceneSequenceExtensions::SetPlaybackRangeLocked(UMovieSceneSequence* 
 
 #if WITH_EDITORONLY_DATA
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
-	if (MovieScene)
+	if (MovieScene && MovieScene->IsPlaybackRangeLocked() != bInLocked)
 	{
+		MovieScene->Modify();
 		MovieScene->SetPlaybackRangeLocked(bInLocked);
 	}
 #endif
