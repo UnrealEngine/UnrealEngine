@@ -7,6 +7,7 @@
 #include "Async/UniqueLock.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Cooker/CookPackageData.h"
+#include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookSavePackageContext.h"
 #include "CookOnTheSide/CookLog.h"
@@ -804,7 +805,6 @@ void UCookOnTheFlyServer::SelectivelyRecordDLCPackagesFromBaseGame(const TSet<FN
 	// functionality from RecordDLCPackagesFromBaseGame.
 	check(IsCookingDLCPluginOnly());
 
-	// PackageDataFromBaseGameNum statistic: Don't need to write, this statistic is not relevant to this path.
 	// UAssetManager::Get().ModifyDLCBasePackages: Not needed, it is used only if we wanted to recook those packages.
 	// ExtraReleaseVersionAssets: Not needed, if we need this we can change RecordDLCPackagesFromBaseGame to allow it.
 
@@ -823,9 +823,15 @@ void UCookOnTheFlyServer::SelectivelyRecordDLCPackagesFromBaseGame(const TSet<FN
 	BaseGameAssetRegistry->ClearPackageDatas();
 	BaseGameAssetRegistry->LoadPackageDatas(*this, bVerifyPackagesExist, bSkipUncookedPackages, &PossiblePackages);
 
-	int32 UnusedNumForStatusReporting = 0;
+	int32 UnusedBaseGameNumForOtherPlatforms = 0;
+	
+	// We want to record stats only for the first target platform. This is what RecordDlcPackagesFromBaseGame does as well. 
+	TConstArrayView<const ITargetPlatform*> SessionPlatforms = PlatformManager->GetSessionPlatforms();
+	int32& NumForStatusReporting = (!SessionPlatforms.IsEmpty() && TargetPlatform == SessionPlatforms[0])
+		? PackageDataFromBaseGameNum : UnusedBaseGameNumForOtherPlatforms;
+	
 	PackageDatas->AddExistingPackageDatasForPlatform(BaseGameAssetRegistry->GetPackageDatas(), TargetPlatform,
-		false /* bFirstAddExistingPackageDatas */, UnusedNumForStatusReporting);
+		false /* bExpectPackageDatasAreNew */, NumForStatusReporting);
 }
 
 // allow for a command line to start async preloading a Development AssetRegistry if requested
