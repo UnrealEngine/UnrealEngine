@@ -268,7 +268,7 @@ public:
 		const FRigVMFunctionCompilationData* InCompilationData,
 		FRigVMByteCode& InNewByteCode,
 		const FRigVMInstructionArray& InNewInstructions,
-		const URigVMFunctionReferenceNode* InFunctionReferenceNode,
+		const FRigVMCallstack& InFunctionReferenceCallstack,
 		const TFunction<int32(const int32&)>& InRemapInstructionIndex,
 		const TFunction<FRigVMOperand(const FRigVMOperand&)>& InRemapOperand,
 		const TFunction<int32(const int32&)>& InRemapBranchIndex,
