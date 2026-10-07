@@ -8,6 +8,9 @@
 #include "HAL/Runnable.h"
 #include "Containers/Queue.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
+#include "Net/Common/Sockets/SocketErrors.h"
+
+#include <atomic>
 
 class FArrayReader;
 
@@ -160,11 +163,38 @@ private:
 
 private:
 
-	/** Split the send data into chunks until all data is sent. */
-	bool ChunkedBlockingSend(const TArray<uint8>& Payload);
+	/** Outcome of a blocking send. */
+	enum class EBlockingSendResult : uint8
+	{
+		/** Every byte was accepted. */
+		Sent,
+		/** The send call failed with SE_ENOBUFS; a later retry may succeed. */
+		ShortOfBuffers,
+		/** The chunked retry budget was spent while the socket kept reporting SE_ENOBUFS. */
+		ShortageExhausted,
+		/** The send call failed with another error; the connection is lost. */
+		SendFailed,
+		/** No bytes were accepted for the whole stall budget; the connection is lost, bytes out are in OutBytesSent
+		 *  and the last send error in OutSendError. */
+		Stalled,
+		/** The connection is stopping; the write was abandoned where it was, and only bytes already out are recorded (as a cut-off). */
+		Stopped
+	};
 
-	/** Try to send data, but if all data is not sent in one go, block on send until data is sent or an error occurs */
-	bool BlockingSend(const uint8* Data, int32 BytesToSend);
+	/** Records a failed write: bytes already out break framing; any error but a plain shortage loses the connection; a stop records nothing more. */
+	void RecordSendFailure(EBlockingSendResult Result, bool bStreamCutOff);
+
+	/** Describes a failed write for a log line. */
+	static FString DescribeSendFailure(EBlockingSendResult Result, ESocketErrors SendError);
+
+	/** Sends in 64 KB chunks while the socket keeps reporting SE_ENOBUFS, one stall budget covering the whole write, else gives up;
+	 *  reports the bytes out and the failing send's error. */
+	EBlockingSendResult ChunkedBlockingSend(const uint8* Data, int32 Count, int32& OutBytesSent, ESocketErrors& OutSendError);
+
+	/** Blocks until all data is sent, a send fails, or no byte has been accepted since InOutLastProgressTime for the stall budget;
+	 *  accepted bytes update that time, so a caller that retries keeps one budget across its calls. Stamps the time of a shortage. */
+	EBlockingSendResult BlockingSend(const uint8* Data, int32 BytesToSend, int32& OutBytesSent, ESocketErrors& OutSendError,
+		double& InOutLastProgressTime);
 
 	/** Connection state changed delegate */
 	FOnTcpMessageTransportConnectionStateChanged ConnectionStateChangedDelegate;
@@ -193,8 +223,30 @@ private:
 	/** Whether we've sent the initial header to the remote end */
 	bool bSentHeader;
 
-	/** Whether we've received the initial header from the remote end */
+	/** Whether we've received the initial header from the remote end. Connection thread only. */
 	bool bReceivedHeader;
+
+	/** Set by the receive loop when the inbound stream no longer parses; only a reconnect restores it. Connection thread only. */
+	bool bInboundStreamBroken;
+
+	/** Why the outgoing side has given the connection up, if it has. */
+	enum class ESendLoss : uint8
+	{
+		None,
+		/** A header or message write failed after some bytes went out; only a new stream restores the peer's framing. */
+		StreamCutOff,
+		/** A send call failed with an error other than a shortage, a shortage outlasted the chunked retry budget, or the socket stalled. */
+		SendFailed
+	};
+
+	/** Set under SendCriticalSection by a failed write; the connection thread acts on it and clears it when reconnecting. */
+	std::atomic<ESendLoss> SendLoss;
+
+	/** FPlatformTime::Seconds() of the last SE_ENOBUFS send on this socket, 0 when never; set under the send lock, read lock-free. */
+	std::atomic<double> LastBufferShortageTime;
+
+	/** True while a sender retries a message after SE_ENOBUFS; set under the send lock, read lock-free by the connection thread. */
+	std::atomic<bool> bRetryingShortage;
 
 	/** Peer's value for of ETcpMessagingVersion::LatestVersion */
 	uint32 RemoteProtocolVersion;
@@ -212,7 +264,7 @@ private:
 	uint64 TotalBytesSent;
 
 	/** thread should continue running. */
-	bool bRun;
+	std::atomic<bool> bRun;
 
 	/** Delay before re-establishing connection if it drops, 0 disables */
 	int32 ConnectionRetryDelay;
