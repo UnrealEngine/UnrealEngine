@@ -2106,6 +2106,17 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 		
 		// Ensure source models and LODs match.
 		SetNumSourceModels(GetLODNum());
+
+		if (Ar.GetSavePackageData() != nullptr)
+		{
+			// A null or garbage bulk data object is not exported, so the mesh would be saved without its mesh description and fail
+			// to build when it is next loaded. Catch it here, in the session that produced the bad state.
+			for (int32 LODIndex = 0; LODIndex < GetNumSourceModels(); LODIndex++)
+			{
+				ensureMsgf(IsValid(GetSourceModel(LODIndex).MeshDescriptionBulkData),
+					TEXT("Saving %s with invalid mesh description bulk data for LOD %d"), *GetPathName(), LODIndex);
+			}
+		}
 	}
 	
 #endif

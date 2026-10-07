@@ -8141,9 +8141,16 @@ void UStaticMesh::Serialize(FArchive& Ar)
 #if WITH_EDITOR
 	if (!StripFlags.IsEditorDataStripped())
 	{
+		const bool bIsSavingPackage = Ar.GetSavePackageData() != nullptr && !Ar.IsCooking();
 		for (int32 i = 0; i < GetNumSourceModels(); ++i)
 		{
 			FStaticMeshSourceModel& SrcModel = GetSourceModel(i);
+
+			// A null or garbage bulk data object is not exported, so the mesh would be saved without its mesh description and fail to
+			// build when it is next loaded. Catch it here, in the session that produced the bad state.
+			ensureMsgf(!bIsSavingPackage || IsValid(SrcModel.StaticMeshDescriptionBulkData),
+				TEXT("Saving %s with invalid mesh description bulk data for LOD %d"), *GetPathName(), i);
+
 			SrcModel.SerializeBulkData(Ar, this);
 
 			// Automatically detect assets saved before CL 16135278 which changed F16 to RTNE
