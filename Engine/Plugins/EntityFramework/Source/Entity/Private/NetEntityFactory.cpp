@@ -22,6 +22,7 @@
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
 #include "Iris/ReplicationSystem/NameTokenStore.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
 
 #include "Misc/PackageName.h"
 
@@ -92,6 +93,13 @@ namespace UE::Net::Private
 		ECVF_Default);
 
 	static FName EntityFactoryName(TEXT("NetEntityFactory"));
+
+	static bool bEnableUpdateWorldLocationsOnDemand = true;
+	static FAutoConsoleVariableRef CVarOnlyUpdateWorldLocationsOnDemand(
+		TEXT("Entity.Net.EnableUpdateWorldLocationsOnDemand"),
+		bEnableUpdateWorldLocationsOnDemand,
+		TEXT("When true allow a world location to be updated on demand (e.g. when an object's transform changes). When false update the world location every frame."),
+		ECVF_ReadOnly);
 
 } // end namespace UE::Net::Private
 
@@ -616,6 +624,12 @@ void UNetEntityFactory::FillRootObjectReplicationParams(const UE::Net::FRootObje
 
 	OutParams.bNeedsPreUpdate = false;
 	OutParams.bNeedsWorldLocationUpdate = bHasLocation;
+
+	if (UE::Net::Private::bEnableUpdateWorldLocationsOnDemand)
+	{
+		OutParams.WorldLocationUpdateMethod = EWorldLocationUpdateMethod::OnDemand;
+	}
+
 	OutParams.bIsDormant = false; //TODO: Not supported yet.
 	OutParams.bUseClassConfigDynamicFilter = false;
 	OutParams.bUseExplicitDynamicFilter = true;

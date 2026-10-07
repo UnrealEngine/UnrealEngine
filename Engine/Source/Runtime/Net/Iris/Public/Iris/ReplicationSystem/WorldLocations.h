@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Containers/ChunkedArray.h"
 #include "Iris/Core/NetChunkedArray.h"
+#include "Iris/ReplicationSystem/ReplicationBridgeTypes.h"
 #include "Net/Core/NetBitArray.h"
 #include "Math/Vector.h"
 #include "Misc/Optional.h"
@@ -100,22 +101,6 @@ public:
 	/** Remove the world information cache of the replicated object */
 	void RemoveObjectInfoCache(FInternalNetRefIndex ObjectIndex);
 
-	/**
-	 * Objects are not necessarily marked as dirty just because they're moving, such as objects attached to other objects. 
-	 * If such objects are spatially filtered they need to update their world locations in order for replication to work as expected.
-	 * Use SetObjectRequiresFrequentWorldLocationUpdate to force frequent world location update on an object.
-	 */
-	void SetObjectRequiresFrequentWorldLocationUpdate(FInternalNetRefIndex ObjectIndex, bool bRequiresFrequentUpdate)
-	{
-		ObjectsRequiringFrequentWorldLocationUpdate.SetBitValue(ObjectIndex, ValidInfoIndexes.GetBit(ObjectIndex) && bRequiresFrequentUpdate);
-	}
-
-	/** Returns whether an object requires frequent world location updates. */
-	bool GetObjectRequiresFrequentWorldLocationUpdate(FInternalNetRefIndex ObjectIndex) const
-	{
-		return ObjectsRequiringFrequentWorldLocationUpdate.GetBit(ObjectIndex);
-	}
-
 	/** 
 	 * Add a temporary net cull distance that will have priority over the regular net cull distance.
 	 * Returns true if the object had registered to use the world location cache and can store the override.
@@ -135,7 +120,7 @@ public:
 	}
 
 	/** Returns the list of objects that need to check for a location change every frame */
-	const FNetBitArrayView GetObjectsRequiringFrequentWorldLocationUpdate() const { return MakeNetBitArrayView(ObjectsRequiringFrequentWorldLocationUpdate); }
+	const FNetBitArrayView GetObjectsRequiringWorldLocationUpdates() const { return MakeNetBitArrayView(ObjectsRequiringWorldLocationUpdate); }
 
 	/** Returns the list of objects that changed world location or cull distance this frame */
 	const FNetBitArrayView GetObjectsWithDirtyInfo() const { return MakeNetBitArrayView(ObjectsWithDirtyInfo); }
@@ -168,6 +153,21 @@ public:
 
 	void OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex);
 
+	/** Set the method by which a world location will be updated. */
+	void SetObjectWorldLocationUpdateMethod(FInternalNetRefIndex ObjectIndex, EWorldLocationUpdateMethod Method);
+
+	/** Get the world location update method. */
+	EWorldLocationUpdateMethod GetObjectWorldLocationUpdateMethod(FInternalNetRefIndex ObjectIndex) const;
+
+	/** 
+	 * Enable and disable world location updates for an object. 
+	 *
+	 * When an object's world location is set to update it will continue updating until ClearObjectUpdate()
+	 * is called (i.e. it will keep returning as set from GetObjectsRequiringWorldLocationUpdates()).
+	 */
+	void SetObjectUpdate(FInternalNetRefIndex ObjectIndex);
+	void ClearObjectUpdate(FInternalNetRefIndex ObjectIndex);
+
 private:
 
 	/** Contains the cached object data we are storing. */
@@ -181,6 +181,9 @@ private:
 
 		/** The optional temporary cull distance override. Max means it is not used */
 		float CullDistanceOverride = FLT_MAX;
+
+		/** The method by which the world location is updated. TODO: Move to a separate array to save memory. */
+		EWorldLocationUpdateMethod WorldLocationUpdateMethod = EWorldLocationUpdateMethod::OnDemand;
 	};
 
 	enum : uint32
@@ -213,8 +216,8 @@ private:
 	/** Set bits indicate that the world location or net cull distance has changed since last update */
 	FNetBitArray ObjectsWithDirtyInfo;
 	
-	/** Set bits indicate that the object requires frequent world location updates */
-	FNetBitArray ObjectsRequiringFrequentWorldLocationUpdate;
+	/** Set bits indicate that the object requires a world location update. */
+	FNetBitArray ObjectsRequiringWorldLocationUpdate;
 
 	/** Map that returns the storage index for the world info of a registered object. */
 	TArray<int32> StorageIndexes;

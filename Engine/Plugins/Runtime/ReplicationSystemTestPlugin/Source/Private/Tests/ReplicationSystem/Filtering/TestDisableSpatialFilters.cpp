@@ -252,7 +252,7 @@ UE_NET_TEST_FIXTURE(FTestDisableSpatialFiltersFixture, SpatialFilterAssignedAtBe
 	UReplicatedTestObject* ServerObject = Server->CreateObject(Params);
 
 	const FInternalNetRefIndex ObjectIndex = Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager().GetInternalIndex(ServerObject->NetRefHandle);
-	UE_NET_ASSERT_TRUE(Server->GetReplicationSystem()->GetWorldLocations().GetObjectsRequiringFrequentWorldLocationUpdate().GetBit(ObjectIndex));
+	UE_NET_ASSERT_TRUE(Server->GetReplicationSystem()->GetWorldLocations().GetObjectsRequiringWorldLocationUpdates().GetBit(ObjectIndex));
 }
 
 UE_NET_TEST_FIXTURE(FTestDisableSpatialFiltersFixture, SpatialFilterSetAfterBeginReplicationStillRequiresFrequentWorldLocationUpdatesWhenSpatialFiltersAreDisabled)
@@ -265,11 +265,11 @@ UE_NET_TEST_FIXTURE(FTestDisableSpatialFiltersFixture, SpatialFilterSetAfterBegi
 	UReplicatedTestObject* ServerObject = Server->CreateObject(Params);
 
 	const FInternalNetRefIndex ObjectIndex = Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager().GetInternalIndex(ServerObject->NetRefHandle);
-	UE_NET_ASSERT_FALSE(Server->GetReplicationSystem()->GetWorldLocations().GetObjectsRequiringFrequentWorldLocationUpdate().GetBit(ObjectIndex));
+	UE_NET_ASSERT_FALSE(Server->GetReplicationSystem()->GetWorldLocations().GetObjectsRequiringWorldLocationUpdates().GetBit(ObjectIndex));
 
 	UE_NET_ASSERT_TRUE(Server->GetReplicationSystem()->SetFilter(ServerObject->NetRefHandle, WorldLocFilterHandle));
 
-	UE_NET_ASSERT_TRUE(Server->GetReplicationSystem()->GetWorldLocations().GetObjectsRequiringFrequentWorldLocationUpdate().GetBit(ObjectIndex));
+	UE_NET_ASSERT_TRUE(Server->GetReplicationSystem()->GetWorldLocations().GetObjectsRequiringWorldLocationUpdates().GetBit(ObjectIndex));
 }
 
 UE_NET_TEST_FIXTURE(FTestDisableSpatialFiltersFixture, SwitchingFromSpatialToNonSpatialFilterClearsFrequentWorldLocationUpdatesWhenSpatialFiltersAreDisabled)
@@ -284,11 +284,11 @@ UE_NET_TEST_FIXTURE(FTestDisableSpatialFiltersFixture, SwitchingFromSpatialToNon
 	UE_NET_ASSERT_TRUE(Server->GetReplicationSystem()->SetFilter(ServerObject->NetRefHandle, WorldLocFilterHandle));
 
 	const FInternalNetRefIndex ObjectIndex = Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager().GetInternalIndex(ServerObject->NetRefHandle);
-	UE_NET_ASSERT_TRUE(Server->GetReplicationSystem()->GetWorldLocations().GetObjectsRequiringFrequentWorldLocationUpdate().GetBit(ObjectIndex));
+	UE_NET_ASSERT_TRUE(Server->GetReplicationSystem()->GetWorldLocations().GetObjectsRequiringWorldLocationUpdates().GetBit(ObjectIndex));
 
 	UE_NET_ASSERT_TRUE(Server->GetReplicationSystem()->SetFilter(ServerObject->NetRefHandle, MockFilterHandle));
 
-	UE_NET_ASSERT_FALSE(Server->GetReplicationSystem()->GetWorldLocations().GetObjectsRequiringFrequentWorldLocationUpdate().GetBit(ObjectIndex));
+	UE_NET_ASSERT_FALSE(Server->GetReplicationSystem()->GetWorldLocations().GetObjectsRequiringWorldLocationUpdates().GetBit(ObjectIndex));
 }
 
 UE_NET_TEST_FIXTURE(FTestDisableSpatialFiltersFixture, StaticPriorityIsStillAppliedWhenSpatialFiltersAreDisabled)

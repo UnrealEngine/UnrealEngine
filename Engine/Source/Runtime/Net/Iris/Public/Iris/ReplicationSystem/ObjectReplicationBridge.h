@@ -28,6 +28,11 @@ DECLARE_LOG_CATEGORY_EXTERN(LogIrisFilterConfig, Log, All);
 
 class UProxyBackendNetDriver;
 
+namespace FEntityTest
+{
+	class FEntityReplication_World_Location_Update;
+}
+
 namespace UE::Net
 {
 	enum class ENetRefHandleError : uint32;
@@ -216,6 +221,9 @@ public:
 
 	/** Returns the associated factory created for this bridge. */
 	IRISCORE_API UNetObjectFactory* GetNetFactory(UE::Net::FNetObjectFactoryId FactoryId) const;
+
+	/** Update an object's world location. */
+	IRISCORE_API void SetObjectNeedsWorldLocationUpdate(FNetRefHandle RefHandle, bool bNeedsUpdate);
 
 	/** Add static destruction info, this is used when stably named objects are destroyed prior to starting replication */
 	IRISCORE_API void AddStaticDestructionInfo(const FString& ObjectPath, const UObject* Outer, const UE::Net::FDestructionParameters& Parameters);
@@ -552,11 +560,14 @@ private:
 	/** Set the initial dormancy status of a subobject */
 	void SetSubObjectDormancyStatus(FNetRefHandle SubObjectRefHandle, FNetRefHandle OwnerRefHandle);
 
-	/**
-	 * Marks a spatially filtered object as requiring or not requiring frequent world location updates independent of it having dirty replicated properties.
-	 * RequestedFilterHandle is the filter the caller asked for. It lets objects that requested a spatial filter while spatial filtering is disabled be treated as spatially filtered.
-	 */
-	void OptionallySetObjectRequiresFrequentWorldLocationUpdate(FNetRefHandle RefHandle, bool bDesiresFrequentWorldLocationUpdate, UE::Net::FNetObjectFilterHandle RequestedFilterHandle);
+	/** Update an object's world location. */
+	void SetObjectNeedsWorldLocationUpdate(UE::Net::FInternalNetRefIndex InternalObjectIndex, bool bNeedsUpdate);
+
+	/** Return true if an object should update its world location. */
+	bool CanUpdateObjectWorldLocation(UE::Net::FInternalNetRefIndex InternalObjectIndex, UE::Net::FNetObjectFilterHandle RequestedFilterHandle);
+
+	/** Return the dynamic filter configured for the object's class. */
+	UE::Net::FNetObjectFilterHandle GetConfiguredFilterHandle(UE::Net::FInternalNetRefIndex InternalObjectIndex);
 
 	struct FUpdateWorldInfoContext
 	{
@@ -676,6 +687,9 @@ private:
 	// Exact classes without poll period override
 	TSet<FName> ClassesWithoutPollPeriodOverride;
 
+	// The number of world locations updated in UObjectReplicationBridge::UpdateInstancesWorldLocation().
+	int32 WorldLocationUpdateCount = 0;
+
 	// Filter mapping
 	//$IRIS TODO: Look into improving this class map by balancing runtime speed (implicit addition of new classes) with runtime modifications of base classes.
     //		      Right-now any changes to say APawn's filter will not be read if a APlayerPawn entry was created based on the APawn entry.
@@ -738,6 +752,11 @@ private:
 	 */
 	TArray<FNetRefHandle> DebugObjectsForcedToStall;
 #endif
+
+	friend FEntityTest::FEntityReplication_World_Location_Update;
+
+	/** Return the number of world locations that were updated during the last tick. */
+	int32 GetWorldLocationUpdateCount() const { return WorldLocationUpdateCount; }
 
 	TMap<FObjectKey, bool> ArchetypesAlreadyPrinted;
 

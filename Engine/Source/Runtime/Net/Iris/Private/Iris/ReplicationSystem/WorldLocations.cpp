@@ -16,7 +16,7 @@ void FWorldLocations::Init(const FWorldLocationsInitParams& InitParams)
 {
 	ValidInfoIndexes.Init(InitParams.MaxInternalNetRefIndex);
 	ObjectsWithDirtyInfo.Init(InitParams.MaxInternalNetRefIndex);
-	ObjectsRequiringFrequentWorldLocationUpdate.Init(InitParams.MaxInternalNetRefIndex);
+	ObjectsRequiringWorldLocationUpdate.Init(InitParams.MaxInternalNetRefIndex);
 	StorageIndexes.SetNum(InitParams.MaxInternalNetRefIndex);
 
 	ReservedStorageSlot.Init(InitParams.PreallocatedStorageCount);	
@@ -43,8 +43,28 @@ void FWorldLocations::OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex New
 {
 	ValidInfoIndexes.SetNumBits(NewMaxInternalIndex);
 	ObjectsWithDirtyInfo.SetNumBits(NewMaxInternalIndex);
-	ObjectsRequiringFrequentWorldLocationUpdate.SetNumBits(NewMaxInternalIndex);
+	ObjectsRequiringWorldLocationUpdate.SetNumBits(NewMaxInternalIndex);
 	StorageIndexes.SetNum(NewMaxInternalIndex);
+}
+
+void FWorldLocations::SetObjectUpdate(FInternalNetRefIndex ObjectIndex)
+{
+	ensure(!bLockdownDirtyList);
+
+	if (ValidInfoIndexes.IsBitSet(ObjectIndex))
+	{
+		ObjectsRequiringWorldLocationUpdate.SetBit(ObjectIndex);
+	}
+}
+
+void FWorldLocations::ClearObjectUpdate(FInternalNetRefIndex ObjectIndex)
+{
+	ensure(!bLockdownDirtyList);
+
+	if (ValidInfoIndexes.IsBitSet(ObjectIndex))
+	{
+		ObjectsRequiringWorldLocationUpdate.ClearBit(ObjectIndex);
+	}
 }
 
 void FWorldLocations::InitObjectInfoCache(FInternalNetRefIndex ObjectIndex)
@@ -83,7 +103,7 @@ void FWorldLocations::RemoveObjectInfoCache(FInternalNetRefIndex ObjectIndex)
 
 	ValidInfoIndexes.ClearBit(ObjectIndex);
 	ObjectsWithDirtyInfo.ClearBit(ObjectIndex);
-	ObjectsRequiringFrequentWorldLocationUpdate.ClearBit(ObjectIndex);
+	ObjectsRequiringWorldLocationUpdate.ClearBit(ObjectIndex);
 
 	const uint32 StorageIndex = StorageIndexes[ObjectIndex];
 	StorageIndexes[ObjectIndex] = INDEX_NONE;
@@ -92,6 +112,28 @@ void FWorldLocations::RemoveObjectInfoCache(FInternalNetRefIndex ObjectIndex)
 	StoredObjectInfo[StorageIndex] = FObjectInfo();
 
 	ReservedStorageSlot.ClearBit(StorageIndex);
+}
+
+void FWorldLocations::SetObjectWorldLocationUpdateMethod(FInternalNetRefIndex ObjectIndex, EWorldLocationUpdateMethod Method)
+{
+	if (!ValidInfoIndexes.IsBitSet(ObjectIndex))
+	{
+		return;
+	}
+
+	FObjectInfo& ObjectInfo = GetObjectInfo(ObjectIndex);
+	ObjectInfo.WorldLocationUpdateMethod = Method;
+}
+
+UE::Net::EWorldLocationUpdateMethod FWorldLocations::GetObjectWorldLocationUpdateMethod(FInternalNetRefIndex ObjectIndex) const
+{
+	if (ValidInfoIndexes.IsBitSet(ObjectIndex))
+	{
+		const FObjectInfo& ObjectInfo = GetObjectInfo(ObjectIndex);
+		return ObjectInfo.WorldLocationUpdateMethod;
+	}
+
+	return EWorldLocationUpdateMethod::OnDemand;
 }
 
 void FWorldLocations::SetObjectInfo(FInternalNetRefIndex ObjectIndex, const FVector& Location, const float NetCullDistance)

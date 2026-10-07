@@ -67,7 +67,7 @@ static bool bSetFilterSetsRequiresFrequentLocationUpdates = true;
 static FAutoConsoleVariableRef CVarSetFilterSetsRequiresFrequentLocationUpdates(
 	TEXT("net.Iris.SetFilterSetsRequiresFrequentLocationUpdates"),
 	bSetFilterSetsRequiresFrequentLocationUpdates,
-	TEXT("Call OptionallySetObjectRequiresFrequentWorldLocationUpdate from SetFilter in case the new filter is spatial and the object needs frequent updates. ")
+	TEXT("Call SetObjectNeedsWorldLocationUpdate from SetFilter in case the new filter is spatial and the object needs world location updates. ")
 	TEXT("This being enabled is the intended behavior, only disable in case of an unintended regression."));
 
 static FString NetRefHandleGeneratorClassOverride;
@@ -1814,8 +1814,7 @@ bool UReplicationSystem::SetFilter(FNetRefHandle Handle, UE::Net::FNetObjectFilt
 	{
 		// If the new filter is spatial, the object might now require world location updates.
 		UObjectReplicationBridge* Bridge = Impl->ReplicationSystemInternal.GetReplicationBridge();
-		const bool bWantsToBeDormant = Bridge->GetObjectWantsToBeDormant(Handle);
-		Bridge->OptionallySetObjectRequiresFrequentWorldLocationUpdate(Handle, !bWantsToBeDormant, Filter);
+		Bridge->SetObjectNeedsWorldLocationUpdate(ObjectInternalIndex, Bridge->CanUpdateObjectWorldLocation(ObjectInternalIndex, Filter));
 	}
 
 	return SetFilterResult;

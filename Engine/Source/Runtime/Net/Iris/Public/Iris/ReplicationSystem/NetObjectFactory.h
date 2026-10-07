@@ -109,8 +109,11 @@ struct FRootObjectReplicationParams
 	/** *Actor only* When true the actor will receive a PreReplication callback just before it gets polled. */
 	bool bNeedsPreUpdate = false;
 
-	/** When true the object has a dynamic world location and we should ask the factory to update its current location every time it is polled. */
+	/** When true the object has a dynamic world location. */
 	bool bNeedsWorldLocationUpdate = false;
+
+	/** The method by which the world location will be updated. Default will always update the location every tick. */
+	UE::Net::EWorldLocationUpdateMethod WorldLocationUpdateMethod = UE::Net::EWorldLocationUpdateMethod::Always;
 
 	/** Whether the object is dormant or not */
 	bool bIsDormant = false;

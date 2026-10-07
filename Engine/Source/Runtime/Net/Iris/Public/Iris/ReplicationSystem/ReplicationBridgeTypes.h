@@ -59,6 +59,23 @@ struct FReplicationBridgeCreateNetRefHandleResult
 	EReplicationBridgeCreateNetRefHandleResultFlags Flags = EReplicationBridgeCreateNetRefHandleResultFlags::None;
 };
 
+//------------------------------------------------------------------------
+
+namespace UE::Net
+{
+
+/** How the world location of a replicated root object is updated. */
+enum class EWorldLocationUpdateMethod : uint8
+{
+	/** Update the world location every frame. */
+	Always = 0,
+
+	/** Update the world location only when requested. */
+	OnDemand = 1
+};
+
+}
+
 
 //------------------------------------------------------------------------
 //TODO: Delete this when deprecating 5.8

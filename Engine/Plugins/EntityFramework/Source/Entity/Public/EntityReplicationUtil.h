@@ -68,6 +68,9 @@ namespace UE::Net::EntityReplicationUtil
 
 	ENTITY_API void SetSubObjectNetCondition(const verse::entity* Entity, const UObject* SubObject, ELifetimeCondition NetCondition);
 
+	/** Enable or disable world location updates for the entity on all server bridges. */
+	ENTITY_API void SetObjectNeedsWorldLocationUpdate(const verse::entity* Entity, bool bNeedsUpdating);
+
 	/** The name of the scene graph grid filter that promotes net-culled parents to be relevant. */
 	ENTITY_API FName GetSceneGraphParentRelevancyFilterName();
 

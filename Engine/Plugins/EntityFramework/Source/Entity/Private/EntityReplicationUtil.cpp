@@ -681,6 +681,20 @@ void SetSubObjectNetCondition(const verse::entity* Entity, const UObject* SubObj
 	});
 }
 
+void SetObjectNeedsWorldLocationUpdate(const verse::entity* Entity, bool bNeedsUpdating)
+{
+	using namespace UE::Net;
+
+	FReplicationSystemUtil::ForEachServerBridge(Entity->GetWorld(), [Entity, bNeedsUpdating](UEngineReplicationBridge* Bridge)
+	{
+		const FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(Entity);
+		if (RefHandle.IsValid())
+		{
+			Bridge->SetObjectNeedsWorldLocationUpdate(RefHandle, bNeedsUpdating);
+		}
+	});
+}
+
 FName GetSceneGraphParentRelevancyFilterName()
 {
 	return Private::SceneGraphParentRelevancyFilterName.Resolve();

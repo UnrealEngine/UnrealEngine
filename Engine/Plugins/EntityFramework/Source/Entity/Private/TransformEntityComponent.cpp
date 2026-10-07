@@ -392,6 +392,7 @@ void transform_component::OnTransformUpdated(ETransformChangedSignal TransformCh
 		// Direct read: the cached global value is the value this update decided to publish;
 		// the non-direct accessor re-scans dependent connectors and can re-evaluate a value just written.
 		UE::SceneGraphAPI::Mass::MarkTransformDirty(GetEntityChecked(), GetGlobalFTransformDirect());
+		UE::Net::EntityReplicationUtil::SetObjectNeedsWorldLocationUpdate(GetEntity(), true);
 	}
 }
 

@@ -355,6 +355,84 @@ UNetObjectFactory* UObjectReplicationBridge::GetNetFactory(UE::Net::FNetObjectFa
 	return nullptr;
 }
 
+void UObjectReplicationBridge::SetObjectNeedsWorldLocationUpdate(FNetRefHandle RefHandle, bool bNeedsUpdate)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	const FInternalNetRefIndex InternalObjectIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
+	if (InternalObjectIndex == InvalidInternalNetRefIndex)
+	{
+		return;
+	}
+
+	const FWorldLocations& WorldLocations = GetReplicationSystem()->GetReplicationSystemInternal()->GetWorldLocations();
+	if (WorldLocations.GetObjectWorldLocationUpdateMethod(InternalObjectIndex) == EWorldLocationUpdateMethod::Always)
+	{
+		return;
+	}
+
+	FNetObjectFilterHandle FilterHandle = GetConfiguredFilterHandle(InternalObjectIndex);
+	SetObjectNeedsWorldLocationUpdate(InternalObjectIndex, bNeedsUpdate && CanUpdateObjectWorldLocation(InternalObjectIndex, FilterHandle));
+}
+
+UE::Net::FNetObjectFilterHandle UObjectReplicationBridge::GetConfiguredFilterHandle(UE::Net::FInternalNetRefIndex InternalObjectIndex)
+{
+	using namespace UE::Net;
+
+	if (const UObject* Instance = NetRefHandleManager->GetReplicatedObjectInstance(InternalObjectIndex))
+	{
+		constexpr bool bRequireForceEnabled = false;
+		FName UnusedFilterProfile;
+		return GetDynamicFilter(Instance->GetClass(), bRequireForceEnabled, UnusedFilterProfile);
+	}
+
+	return InvalidNetObjectFilterHandle;
+}
+
+void UObjectReplicationBridge::SetObjectNeedsWorldLocationUpdate(UE::Net::FInternalNetRefIndex InternalObjectIndex, bool bNeedsUpdate)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
+	FWorldLocations& WorldLocations = ReplicationSystemInternal->GetWorldLocations();
+
+	if (bNeedsUpdate)
+	{
+		WorldLocations.SetObjectUpdate(InternalObjectIndex);
+	}
+	else
+	{
+		WorldLocations.ClearObjectUpdate(InternalObjectIndex);
+	}
+}
+
+bool UObjectReplicationBridge::CanUpdateObjectWorldLocation(UE::Net::FInternalNetRefIndex InternalObjectIndex, UE::Net::FNetObjectFilterHandle RequestedFilterHandle)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
+	const FNetRefHandleManager& LocalNetRefHandleManager = ReplicationSystemInternal->GetNetRefHandleManager();
+	const FReplicationFiltering& Filtering = ReplicationSystemInternal->GetFiltering();
+
+	const bool bIsDormant = LocalNetRefHandleManager.GetWantToBeDormantInternalIndices().GetBit(InternalObjectIndex);
+	if (bIsDormant)
+	{
+		return false;
+	}
+
+	bool bIsSpatiallyFiltered = Filtering.IsUsingSpatialFilter(InternalObjectIndex);
+
+	if (Filtering.IsSpatialFilteringDisabled())
+	{
+		bIsSpatiallyFiltered = Filtering.IsSpatialFilter(RequestedFilterHandle);
+	}
+
+	return bIsSpatiallyFiltered;
+}
+
 void UObjectReplicationBridge::OnMaxInternalNetRefIndexIncreased(UE::Net::FInternalNetRefIndex NewMaxInternalIndex)
 {
 	PollFrequencyLimiter->OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
@@ -898,6 +976,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::InternalStartReplicatingRootObj
 	{
 		FWorldLocations& WorldLocations = ReplicationSystem->GetReplicationSystemInternal()->GetWorldLocations();
 		WorldLocations.InitObjectInfoCache(ObjectIndex);
+		WorldLocations.SetObjectWorldLocationUpdateMethod(ObjectIndex, Params.WorldLocationUpdateMethod);
 		ForceUpdateWorldLocation(RefHandle, ObjectIndex);
 	}
 
@@ -928,7 +1007,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::InternalStartReplicatingRootObj
 	// Spatially filtered non-dormant objects requires frequent world location updates. Expecting a better solution that instead of us polling will inform us when locations change, UE-193004.
 	if (Params.bNeedsWorldLocationUpdate && !Params.bIsDormant)
 	{
-		OptionallySetObjectRequiresFrequentWorldLocationUpdate(RefHandle, true, RequestedFilterHandle);
+		SetObjectNeedsWorldLocationUpdate(ObjectIndex, CanUpdateObjectWorldLocation(ObjectIndex, RequestedFilterHandle));
 	}
 
 	return RefHandle;
@@ -2489,6 +2568,8 @@ void UObjectReplicationBridge::UpdateInstancesWorldLocation()
 		.WorldLocations = WorldLocations
 	};
 
+	WorldLocationUpdateCount = 0;
+
 	// Retrieve the world location for instances that supports it. Only dirty objects are considered.
 	auto UpdateInstanceWorldLocation = [this, &LocalNetRefHandleManager, &UpdateContext](uint32 InternalObjectIndex)
 	{
@@ -2497,14 +2578,23 @@ void UObjectReplicationBridge::UpdateInstancesWorldLocation()
 			UpdateContext.ObjectIndex = InternalObjectIndex;
 			UpdateContext.NetRefHandle = LocalNetRefHandleManager.GetNetRefHandleFromInternalIndex(InternalObjectIndex);
 			UpdateRootObjectWorldInfo(UpdateContext);
+			++WorldLocationUpdateCount;
+
+			// Objects updating on demand only get a single update per request.
+			if (UpdateContext.WorldLocations.GetObjectWorldLocationUpdateMethod(InternalObjectIndex) == EWorldLocationUpdateMethod::OnDemand)
+			{
+				UpdateContext.WorldLocations.ClearObjectUpdate(InternalObjectIndex);
+			}
 		}
 	};
 
 	// Objects marked as dirty or that have requested frequent world location updates will be updated. Failing to do either when the location has changed will result in replication issues when using spatial filters such as the NetObjectGridFilter.
 	FDirtyObjectsAccessor DirtyObjectsAccessor(ReplicationSystemInternal->GetDirtyNetObjectTracker());
 	const FNetBitArrayView DirtyObjectsThisFrame = DirtyObjectsAccessor.GetDirtyNetObjects();
-	const FNetBitArrayView ObjectsRequiringFrequentUpdates = WorldLocations.GetObjectsRequiringFrequentWorldLocationUpdate();
-	FNetBitArrayView::ForAllSetBits(DirtyObjectsThisFrame, ObjectsRequiringFrequentUpdates, FNetBitArrayBase::OrOp, UpdateInstanceWorldLocation);
+	const FNetBitArrayView ObjectsRequiringUpdate = WorldLocations.GetObjectsRequiringWorldLocationUpdates();
+	FNetBitArrayView::ForAllSetBits(DirtyObjectsThisFrame, ObjectsRequiringUpdate, FNetBitArrayBase::OrOp, UpdateInstanceWorldLocation);
+
+	CSV_CUSTOM_STAT(Iris, WorldLocationUpdateCount, WorldLocationUpdateCount, ECsvCustomStatOp::Set);
 }
 
 void UObjectReplicationBridge::SetPollWithObject(FNetRefHandle ObjectToPollWithHandle, FNetRefHandle ObjectHandle)
@@ -2563,16 +2653,8 @@ void UObjectReplicationBridge::SetObjectWantsToBeDormant(FNetRefHandle Handle, b
 		WantToBeDormantObjects.SetBitValue(SubObjectInternalIndex, bWantsToBeDormant);
 	}
 
-	// Request frequent world location updates for non-dormant spatially filtered objects.
-	// The class configured filter stands in for the one the object requested, which is only known at BeginReplication.
-	FNetObjectFilterHandle ConfiguredFilterHandle = InvalidNetObjectFilterHandle;
-	if (const UObject* Instance = LocalNetRefHandleManager.GetReplicatedObjectInstance(InternalObjectIndex))
-	{
-		constexpr bool bRequireForceEnabled = false;
-		FName UnusedFilterProfile;
-		ConfiguredFilterHandle = GetDynamicFilter(Instance->GetClass(), bRequireForceEnabled, UnusedFilterProfile);
-	}
-	OptionallySetObjectRequiresFrequentWorldLocationUpdate(Handle, !bWantsToBeDormant, ConfiguredFilterHandle);
+	// Request world location updates for non-dormant spatially filtered objects.
+	SetObjectNeedsWorldLocationUpdate(InternalObjectIndex, CanUpdateObjectWorldLocation(InternalObjectIndex, GetConfiguredFilterHandle(InternalObjectIndex)));
 }
 
 void UObjectReplicationBridge::NetFlushDormantObject(FNetRefHandle Handle)
@@ -2855,26 +2937,6 @@ void UObjectReplicationBridge::SetMaxTickRate(float InMaxTickRate)
 {
 	MaxTickRate = InMaxTickRate;
 	PollFrequencyLimiter->SetUpdateFrequency(InMaxTickRate);
-}
-
-void UObjectReplicationBridge::OptionallySetObjectRequiresFrequentWorldLocationUpdate(FNetRefHandle RefHandle, bool bDesiresFrequentWorldLocationUpdate, UE::Net::FNetObjectFilterHandle RequestedFilterHandle)
-{
-	using namespace UE::Net;
-	using namespace UE::Net::Private;
-
-	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
-	const FNetRefHandleManager& LocalNetRefHandleManager = ReplicationSystemInternal->GetNetRefHandleManager();
-	const FInternalNetRefIndex InternalObjectIndex = LocalNetRefHandleManager.GetInternalIndex(RefHandle);
-	FWorldLocations& WorldLocations = ReplicationSystemInternal->GetWorldLocations();
-	// When this function is called due to dormancy changes we don't know that the object requires world location updates at all. Checking if it has world location info is how we find that out.
-	if (WorldLocations.HasInfoForObject(InternalObjectIndex))
-	{
-		const FReplicationFiltering& Filtering = ReplicationSystemInternal->GetFiltering();
-		// An object requesting a spatial filter while spatial filtering is disabled is left unfiltered but treated as spatially filtered here.
-		const bool bIsSpatiallyFiltered = Filtering.IsUsingSpatialFilter(InternalObjectIndex) || (Filtering.IsSpatialFilteringDisabled() && Filtering.IsSpatialFilter(RequestedFilterHandle));
-		const bool bRequireFrequentWorldLocationUpdates = bDesiresFrequentWorldLocationUpdate && bIsSpatiallyFiltered;
-		WorldLocations.SetObjectRequiresFrequentWorldLocationUpdate(InternalObjectIndex, bRequireFrequentWorldLocationUpdates);
-	}
 }
 
 int32 UObjectReplicationBridge::GetTypeStatsIndex(const UClass* Class)

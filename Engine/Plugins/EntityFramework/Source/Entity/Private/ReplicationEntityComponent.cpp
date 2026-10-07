@@ -1038,7 +1038,7 @@ void replication_component::SetNetCullDistance(double NewValue)
 			return;
 		}
 
-		//TODO: If we ever optimize WorldLocation to not update spatial entities every frame, this would need to set the entity dirty to update the WorldLocation cull distance cache.
+		EntityReplicationUtil::SetObjectNeedsWorldLocationUpdate(Entity, true);
 	}
 }
 
