@@ -739,7 +739,7 @@ bool FPCGComponentPartitionDirtyOrderTest::RunTest(const FString& Parameters)
 		int32 NumLocalNotifications = 0;
 		Original->bDirtyGenerated = false;
 		const int32 FirstInvalidatedCache = CaseIndex == 0 ? 0 : (CaseIndex == 1 ? 1 : 3);
-		Original->Observer = [this, Original, &CacheProperties, FirstInvalidatedCache, &NumLocalNotifications](EPCGComponentOrderTestEvent Event, UPCGPartitionedComponentOrderTestProbe* Component)
+		Original->Observer = [this, Original, &CacheProperties, FirstInvalidatedCache, &NumLocalNotifications](EPCGComponentOrderTestEvent Event, UPCGPartitionedComponentOrderTestProbe* Component) //-V1047
 		{
 			if (Event == EPCGComponentOrderTestEvent::DirtyGenerated && Component->IsLocalComponent())
 			{
