@@ -19,6 +19,7 @@
 #include "Dataflow/GeometryCollectionMaterialNodes.h"
 #include "Dataflow/GeometryCollectionMaterialInterfaceNodes.h"
 #include "Dataflow/GeometryCollectionMathNodes.h"
+#include "Dataflow/GeometryCollectionMedialSkeletonNodes.h"
 #include "Dataflow/GeometryCollectionMeshNodes.h"
 #include "Dataflow/GeometryCollectionNodes.h"
 #include "Dataflow/GeometryCollectionOverrideNodes.h"
@@ -76,6 +77,7 @@ void IGeometryCollectionNodesPlugin::StartupModule()
 	UE::Dataflow::RegisterGeometryCollectionTextureNodes();
 	UE::Dataflow::RegisterGeometryCollectionMaterialInterfaceNodes();
 	UE::Dataflow::RegisterGeometryStaticMeshToCollectionNodes();
+	UE::Dataflow::RegisterGeometryCollectionMedialSkeletonNodes();
 	UE::Dataflow::RegisterMeshMedialSkeletonConversionNodes();
 	UE::Dataflow::RegisterMeshToSkeletalMeshTerminalNode();
 	UE::Dataflow::RegisterMeshWeightEditingNodes();
