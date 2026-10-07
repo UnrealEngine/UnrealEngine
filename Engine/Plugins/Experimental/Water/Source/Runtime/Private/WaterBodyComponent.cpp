@@ -1882,7 +1882,7 @@ void UWaterBodyComponent::PostLoad()
 	{
 		const static auto HasInvalidMeshDescription = [](UWaterBodyInfoMeshComponent* InfoMeshComponent)
 		{
-			const UStaticMesh* InfoMesh = IsValid(InfoMeshComponent) ? InfoMeshComponent->GetStaticMesh() : nullptr;
+			const UStaticMesh* InfoMesh = IsValid(InfoMeshComponent) ? InfoMeshComponent->GetStaticMesh().Get() : nullptr;
 			return IsValid(InfoMesh) && !InfoMesh->IsMeshDescriptionValid(0);
 		};
 
