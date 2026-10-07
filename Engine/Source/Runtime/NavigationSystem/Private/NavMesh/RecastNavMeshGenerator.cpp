@@ -9332,7 +9332,8 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncAndGetUpdatedTi
 		{
 			TileGeneratorRef.DoWork();
 
-			UpdatedTiles = AddGeneratedTilesAndGetUpdatedTiles(TileGeneratorRef);
+			// The loop lands several tiles per call and RemoveLayers appends too, so the refs of earlier passes must survive this landing.
+			UpdatedTiles.Append(AddGeneratedTilesAndGetUpdatedTiles(TileGeneratorRef));
 
 			StoreCompressedTileCacheLayers(TileGeneratorRef, TileLocation.X, TileLocation.Y);
 		}
