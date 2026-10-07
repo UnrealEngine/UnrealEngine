@@ -12,7 +12,7 @@ set config=%1
 echo.
 echo === Building Targets ===
 pushd "%~dp0../../../.."
-call Engine/Build/BatchFiles/RunUBT.bat -NoUba -NoUbaLocal -NoSNDBS -NoXGE -novfs ^
+call Engine/Build/BatchFiles/RunUBT.bat -NoUba -NoUbaLocal -NoSNDBS -NoXGE -novfs -Architecture=x64+arm64 ^
 	-Target="UbaAgent Win64 %config%" ^
 	-Target="UbaCli Win64 %config%" ^
 	-Target="UbaDetours Win64 %config%" ^
