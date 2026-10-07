@@ -196,6 +196,11 @@ void FNativeFileGenerator::EmitVniPackageDescs()
 		if (BaseDirectory.IsFilled())
 		{
 			RelativeVerseDirectory = FilePathUtils::ConvertFullPathToRelative(VstPackage._DirPath, BaseDirectory);
+			if (RelativeVerseDirectory.IsEmpty())
+			{
+				// No common root (e.g. different drives): use the absolute path, the same string UHT writes for this package.
+				RelativeVerseDirectory = FilePathUtils::NormalizePath(VstPackage._DirPath);
+			}
 		}
 		else
 		{
