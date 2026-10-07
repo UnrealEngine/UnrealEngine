@@ -205,7 +205,7 @@ namespace IPropertyReflection
 	{
 		TArray<FPropertyConversion> Conversions;
 		// Composite public vars require per-component ([]char->float) substring accessors alongside the whole-struct getter/setter
-		Conversions.Add({ "vector2", "vector2", "(/UnrealEngine.com/Temporary/SpatialMath:)vector2", "SetProperty", { "X", "Y" }, "float", "0.0" });
+		Conversions.Add({ "vector2", "vector2", "(/UnrealEngine.com/Temporary/UI:)vector2", "SetProperty", { "X", "Y" }, "float", "0.0" });
 		Conversions.Add({ "vector3", "vector3", "(/Verse.org/SpatialMath:)vector3", "SetProperty", { "Forward", "Left", "Up" }, "float", "0.0" });
 		return Conversions;
 	}

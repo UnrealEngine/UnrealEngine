@@ -125,7 +125,7 @@ namespace verse::ParticleReflection
 			Conversions.Add({ TEXT("logic"),   "logic",   "logic" });
 			Conversions.Add({ TEXT("int"),     "int",     "int" });
 			Conversions.Add({ TEXT("float"),   "float",   "float" });
-			Conversions.Add({ TEXT("vector2"), "vector2", "(/UnrealEngine.com/Temporary/SpatialMath:)vector2" });
+			Conversions.Add({ TEXT("vector2"), "vector2", "(/UnrealEngine.com/Temporary/UI:)vector2" });
 			Conversions.Add({ TEXT("vector3"), "vector3", "(/Verse.org/SpatialMath:)vector3" });
 			Conversions.Add({ TEXT("color"),   "color",   "(/Verse.org/Colors:)color" });
 		}

@@ -1,12 +1,12 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
+using { /UnrealEngine.com/Temporary/UI }
 using { /Verse.org/Assets }
 using { /Verse.org/Colors }
 using { /Verse.org/Native }
 using { /Verse.org/Simulation }
 using { /Verse.org/SpatialMath }
 using { /Verse.org/Temporary/EpicGamesRestricted/Network }
-using { /UnrealEngine.com/Temporary/SpatialMath }
 
 @doc("Used to spawn a `particle_system` at the location of this entity. The `particle_system` will simulate while {
      }the `particle_system_component` is in the scene.\n{
@@ -74,7 +74,7 @@ particle_system_component<native><public> := class<final_super><epic_internal>(c
 	SetVariableBool<native><epic_internal>(PropertyName:string, Value:logic, MarkDirty:logic)<transacts>:void
     SetVariableInt32<native><epic_internal>(PropertyName:string, Value:int, MarkDirty:logic)<transacts>:void
     SetVariableFloat<native><epic_internal>(PropertyName:string, Value:float, MarkDirty:logic)<transacts>:void
-    SetVariableVec2<native><epic_internal>(PropertyName:string, Value:(/UnrealEngine.com/Temporary/SpatialMath:)vector2, MarkDirty:logic)<transacts>:void
+    SetVariableVec2<native><epic_internal>(PropertyName:string, Value:(/UnrealEngine.com/Temporary/UI:)vector2, MarkDirty:logic)<transacts>:void
     SetVariableVec3<native><epic_internal>(PropertyName:string, Value:(/Verse.org/SpatialMath:)vector3, MarkDirty:logic)<transacts>:void
     SetVariablePosition<native><epic_internal>(PropertyName:string, Value:(/Verse.org/SpatialMath:)vector3, MarkDirty:logic)<transacts>:void
     SetVariableColor<native><epic_internal>(PropertyName:string, Value:(/Verse.org/Colors:)color, MarkDirty:logic)<transacts>:void
@@ -86,7 +86,7 @@ particle_system_component<native><public> := class<final_super><epic_internal>(c
     SetVariableArrayBool<native><epic_internal>(PropertyName:string, Values:[]logic, MarkDirty:logic)<transacts>:void
 	SetVariableArrayInt32<native><epic_internal>(PropertyName:string, Values:[]int, MarkDirty:logic)<transacts>:void
 	SetVariableArrayFloat<native><epic_internal>(PropertyName:string, Values:[]float, MarkDirty:logic)<transacts>:void
-	SetVariableArrayVec2<native><epic_internal>(PropertyName:string, Values:[](/UnrealEngine.com/Temporary/SpatialMath:)vector2, MarkDirty:logic)<transacts>:void
+	SetVariableArrayVec2<native><epic_internal>(PropertyName:string, Values:[](/UnrealEngine.com/Temporary/UI:)vector2, MarkDirty:logic)<transacts>:void
 	SetVariableArrayVec3<native><epic_internal>(PropertyName:string, Values:[](/Verse.org/SpatialMath:)vector3, MarkDirty:logic)<transacts>:void
 	SetVariableArrayPosition<native><epic_internal>(PropertyName:string, Values:[](/Verse.org/SpatialMath:)vector3, MarkDirty:logic)<transacts>:void
 	SetVariableArrayColor<native><epic_internal>(PropertyName:string, Values:[](/Verse.org/Colors:)color, MarkDirty:logic)<transacts>:void

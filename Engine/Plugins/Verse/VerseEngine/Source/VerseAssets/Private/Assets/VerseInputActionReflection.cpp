@@ -114,8 +114,8 @@ namespace InputActionReflection
 			// The old way was using the vector2 binding.
 			else
 			{
-				ValueTypeName = uLang::CUTF8String("(/UnrealEngine.com/Temporary/SpatialMath:)vector2");
-				Output.UsingPaths.FindOrAdd("/UnrealEngine.com/Temporary/SpatialMath");
+				ValueTypeName = uLang::CUTF8String("(/UnrealEngine.com/Temporary/UI:)vector2");
+				Output.UsingPaths.FindOrAdd("/UnrealEngine.com/Temporary/UI");
 				Output.DependencyPackages.FindOrAdd("EpicGamesTemporary/EpicGamesTemporary");	
 			}
 			break;
