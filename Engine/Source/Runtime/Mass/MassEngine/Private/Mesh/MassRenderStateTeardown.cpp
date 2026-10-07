@@ -175,8 +175,6 @@ void UMassRenderStateTeardownSubsystem::PreDeinitialize()
 void UMassRenderStateTeardownSubsystem::Deinitialize()
 {
 	FWorldDelegates::OnPostWorldCleanup.Remove(PostWorldCleanupHandle);
-	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().Remove(GlobalReregisterDestroyedHandle);
-	FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextDestroyed().Remove(GlobalRecreateRenderStateDestroyedHandle);
 
 	Super::Deinitialize();
 }
