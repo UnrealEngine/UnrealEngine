@@ -24,10 +24,10 @@ bool FEditorSceneDataExtension::ShouldCreateExtension(FScene& InScene)
 
 void FEditorSceneDataExtension::UpdatePrimitiveSelectedState(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsSelected)
 {
-	const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
-	if (PrimitivesSelected.IsValidId(PersistentIndex))
+	const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
+	if (PrimitivesSelected.IsValidId(ScenePrimitiveId))
 	{
-		PrimitivesSelected.Set(PersistentIndex, bIsSelected);
+		PrimitivesSelected.Set(ScenePrimitiveId, bIsSelected);
 	}
 }
 
@@ -44,10 +44,10 @@ public:
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override
 	{
 		const auto AddedFilter = Extension.Scene.PrimitiveData.MakeFilter().IncludeAdded();
-		for (FPersistentPrimitiveIndex PersistentIndex : Extension.Scene.PrimitiveData.GetIdView(AddedFilter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : Extension.Scene.PrimitiveData.GetIdView(AddedFilter))
 		{
-			const FPrimitiveSceneInfo* PrimitiveSceneInfo = Extension.Scene.GetPrimitiveSceneInfo(PersistentIndex);
-			Extension.PrimitivesSelected.Set(PersistentIndex,
+			const FPrimitiveSceneInfo* PrimitiveSceneInfo = Extension.Scene.GetPrimitiveSceneInfo(ScenePrimitiveId);
+			Extension.PrimitivesSelected.Set(ScenePrimitiveId,
 				PrimitiveSceneInfo->Proxy->WantsEditorEffects() || PrimitiveSceneInfo->Proxy->IsSelected());
 		}
 	}

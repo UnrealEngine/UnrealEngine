@@ -26,7 +26,7 @@ IMPLEMENT_SCENE_EXTENSION(FPCGRayTracingUVCacheExtension);
 
 namespace PCGRayTracingUVCache
 {
-	void AddPrimitiveToCache(FPCGRayTracingUVCacheExtension::FCacheWriteView& CacheRW, FPersistentPrimitiveIndex ScenePrimitiveId, FPrimitiveSceneProxy* Proxy)
+	void AddPrimitiveToCache(FPCGRayTracingUVCacheExtension::FCacheWriteView& CacheRW, SceneData::FPrimitiveId ScenePrimitiveId, FPrimitiveSceneProxy* Proxy)
 	{
 		if (!Proxy || !Proxy->HasRayTracingRepresentation())
 		{
@@ -73,7 +73,7 @@ public:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(PCGRayTracingUVCache::Initialize);
 
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView())
+			for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView())
 			{
 				PCGRayTracingUVCache::AddPrimitiveToCache(CacheRW, ScenePrimitiveId, Proxies[ScenePrimitiveId]);
 			}
@@ -85,7 +85,7 @@ public:
 			return;
 		}
 
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 		{
 			PCGRayTracingUVCache::AddPrimitiveToCache(CacheRW, ScenePrimitiveId, Proxies[ScenePrimitiveId]);
 		}

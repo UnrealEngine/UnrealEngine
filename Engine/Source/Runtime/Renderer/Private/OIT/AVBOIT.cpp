@@ -389,7 +389,7 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 
 	for (FSceneRendererPrimitiveBitArray::FIterator BitIt(View.PrimitiveVisibilityMap); BitIt; ++BitIt)
 	{
-		const FPersistentPrimitiveIndex ScenePrimitiveId = BitIt.GetIndex();
+		const SceneData::FPrimitiveId ScenePrimitiveId = BitIt.GetIndex();
 		const FPrimitiveViewRelevance& Relevance = View.PrimitiveViewRelevanceMap[ScenePrimitiveId];
 		// Mirrors ShouldRenderInAVBOITExtinctionPass as closely as primitive
 		// granularity allows: the material-level filters there (domain,

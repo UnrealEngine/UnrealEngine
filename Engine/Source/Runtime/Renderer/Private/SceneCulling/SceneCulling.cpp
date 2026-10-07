@@ -1532,10 +1532,10 @@ public:
 			const auto InstanceDataAllocations = SceneCulling.Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
 
 			FChunkBuilder ChunkBuilder;
-			for (FPersistentPrimitiveIndex PersistentPrimitiveIndex : SceneCulling.UnCullablePrimitives)
+			for (SceneData::FPrimitiveId ScenePrimitiveId : SceneCulling.UnCullablePrimitives)
 			{
-				const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[PersistentPrimitiveIndex];
-				check(SceneCulling.PrimitiveStates[PersistentPrimitiveIndex].State == FPrimitiveState::UnCullable);
+				const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[ScenePrimitiveId];
+				check(SceneCulling.PrimitiveStates[ScenePrimitiveId].State == FPrimitiveState::UnCullable);
 				if (InstanceDataAllocation.InstanceSceneDataOffset != INDEX_NONE && InstanceDataAllocation.NumInstanceSceneDataEntries > 0)
 				{
 					ChunkBuilder.AddRange(*this, InstanceDataAllocation.InstanceSceneDataOffset, InstanceDataAllocation.NumInstanceSceneDataEntries);
@@ -1745,13 +1745,13 @@ public:
 	}
 
 	// Helper to be able to capture stall time
-	SC_FORCEINLINE const FInstanceSceneDataBuffers* GetInstanceSceneDataBuffers(const auto& InstanceDatas, FPersistentPrimitiveIndex PersistentPrimitiveIndex)
+	SC_FORCEINLINE const FInstanceSceneDataBuffers* GetInstanceSceneDataBuffers(const auto& InstanceDatas, SceneData::FPrimitiveId ScenePrimitiveId)
 	{
 		SC_SCOPED_NAMED_EVENT_DETAIL(SceneCulling_GetInstanceSceneDataBuffers, FColor::Emerald);
 
-		if (InstanceDatas.Contains(PersistentPrimitiveIndex))
+		if (InstanceDatas.Contains(ScenePrimitiveId))
 		{
-			return InstanceDatas[PersistentPrimitiveIndex].GetDataBuffers();
+			return InstanceDatas[ScenePrimitiveId].GetDataBuffers();
 		}
 
 		return nullptr;
@@ -1788,7 +1788,7 @@ public:
 		}
 	}
 
-	SC_FORCEINLINE void AddPrecomputed(FPrimitiveState& NewPrimitiveState, FPersistentPrimitiveIndex PersistentPrimitiveId, int32 InstanceDataOffset, TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe>&& InstanceSceneDataImmutable)
+	SC_FORCEINLINE void AddPrecomputed(FPrimitiveState& NewPrimitiveState, SceneData::FPrimitiveId ScenePrimitiveId, int32 InstanceDataOffset, TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe>&& InstanceSceneDataImmutable)
 	{
 		BUILDER_LOG_LIST("Add AddPrecomputed");
 		const TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& Hashes = InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes();
@@ -1803,13 +1803,13 @@ public:
 		NewPrimitiveState.InstanceSceneDataImmutable = MoveTemp(InstanceSceneDataImmutable);
 	}
 
-	SC_FORCEINLINE void AddInstances(FPersistentPrimitiveIndex PersistentId, FPrimitiveSceneInfo* PrimitiveSceneInfo, const auto& InstanceDatas, const auto& InstanceDataAllocations, auto& PrimitiveStates, const auto& PrimitiveBounds)
+	SC_FORCEINLINE void AddInstances(SceneData::FPrimitiveId ScenePrimitiveId, FPrimitiveSceneInfo* PrimitiveSceneInfo, const auto& InstanceDatas, const auto& InstanceDataAllocations, auto& PrimitiveStates, const auto& PrimitiveBounds)
 	{
-		BUILDER_LOG_SCOPE("AddInstances: %d", PersistentId.Index);
+		BUILDER_LOG_SCOPE("AddInstances: %d", ScenePrimitiveId.Index);
 		FScene &Scene = SceneCulling.Scene;
-		check(PrimitiveStates[PersistentId].State == FPrimitiveState::Unknown);
+		check(PrimitiveStates[ScenePrimitiveId].State == FPrimitiveState::Unknown);
 
-		const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[PersistentId];
+		const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[ScenePrimitiveId];
 
 		const int32 NumInstances = InstanceDataAllocation.NumInstanceSceneDataEntries;
 		const int32 InstanceDataOffset = InstanceDataAllocation.InstanceSceneDataOffset;
@@ -1823,11 +1823,11 @@ public:
 		}
 		check(InstanceDataOffset >= 0);
 		FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneInfo->Proxy;
-		const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = GetInstanceSceneDataBuffers(InstanceDatas, PersistentId);
+		const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = GetInstanceSceneDataBuffers(InstanceDatas, ScenePrimitiveId);
 		check((NumInstances == 1 && InstanceSceneDataBuffers == nullptr) || (InstanceSceneDataBuffers != nullptr && InstanceSceneDataBuffers->GetNumInstances() == NumInstances));
 		FInstanceDataFlags InstanceDataFlags = InstanceSceneDataBuffers ? InstanceSceneDataBuffers->GetFlags() : FInstanceDataFlags();
 
-		const FPrimitiveBounds& Bounds = PrimitiveBounds[PersistentId];
+		const FPrimitiveBounds& Bounds = PrimitiveBounds[ScenePrimitiveId];
 		FPrimitiveState NewPrimitiveState = ComputePrimitiveState(Bounds, PrimitiveSceneInfo, NumInstances, InstanceDataOffset, SceneProxy, InstanceDataFlags, nullptr);
 
 		switch(NewPrimitiveState.State)
@@ -1844,12 +1844,12 @@ public:
 				check(InstanceSceneDataBuffers);
 				SC_SCOPED_NAMED_EVENT_DETAIL(SceneCulling_Post_AddInstances_Precomputed, FColor::Emerald);
 				TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> InstanceSceneDataImmutable = InstanceSceneDataBuffers->GetImmutable();
-				AddPrecomputed(NewPrimitiveState, PersistentId, InstanceDataOffset, MoveTemp(InstanceSceneDataImmutable));
+				AddPrecomputed(NewPrimitiveState, ScenePrimitiveId, InstanceDataOffset, MoveTemp(InstanceSceneDataImmutable));
 			}
 			break;
 			case FPrimitiveState::UnCullable:
 			{
-				SceneCulling.UnCullablePrimitives.Add(PersistentId);
+				SceneCulling.UnCullablePrimitives.Add(ScenePrimitiveId);
 			}
 			break;
 			case FPrimitiveState::Dynamic:
@@ -1872,7 +1872,7 @@ public:
 
 		check(NumInstances > 0 || NewPrimitiveState.State == FPrimitiveState::Unknown || NewPrimitiveState.State == FPrimitiveState::UnCullable);
 		BUILDER_LOG("PrimitiveState-end: %s", *NewPrimitiveState.ToString());
-		PrimitiveStates[PersistentId] = NewPrimitiveState;
+		PrimitiveStates[ScenePrimitiveId] = NewPrimitiveState;
 	}
 
 	inline void MarkCellForRemove(int32 CellIndex, int32 NumInstances, EUpdateFrequencyCategory::EType UpdateFrequencyCategory)
@@ -1922,7 +1922,7 @@ public:
 		MarkCellBoundsDirty(CellIndex, UpdateFrequencyCategory == EUpdateFrequencyCategory::Static, UpdateFrequencyCategory == EUpdateFrequencyCategory::Dynamic);
 	}
 
-	inline void RemovePrecomputed(const FSceneCulling::FPrimitiveState& PrimitiveState, FPersistentPrimitiveIndex PersistentPrimitiveId)
+	inline void RemovePrecomputed(const FSceneCulling::FPrimitiveState& PrimitiveState, SceneData::FPrimitiveId ScenePrimitiveId)
 	{
 		BUILDER_LOG("FPrimitiveState::Precomputed");
 		check(PrimitiveState.InstanceSceneDataImmutable);
@@ -1938,11 +1938,11 @@ public:
 	}
 
 	// Note: this may only be called during pre-update, since it relies on state as it is before update (removed primitives).
-	inline void MarkInstancesForRemoval(FPersistentPrimitiveIndex PersistentPrimitiveIndex, const auto& InstanceDataAllocations, const auto& PrimitiveStates)
+	inline void MarkInstancesForRemoval(SceneData::FPrimitiveId ScenePrimitiveId, const auto& InstanceDataAllocations, const auto& PrimitiveStates)
 	{
-		const FSceneCulling::FPrimitiveState& PrimitiveState = PrimitiveStates[PersistentPrimitiveIndex];
-		BUILDER_LOG_SCOPE("ProcessRemovedPrimitive: %d %s", PersistentPrimitiveIndex.Index, *PrimitiveState.ToString());
-		const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[PersistentPrimitiveIndex];
+		const FSceneCulling::FPrimitiveState& PrimitiveState = PrimitiveStates[ScenePrimitiveId];
+		BUILDER_LOG_SCOPE("ProcessRemovedPrimitive: %d %s", ScenePrimitiveId.Index, *PrimitiveState.ToString());
+		const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[ScenePrimitiveId];
 		check(InstanceDataAllocation.NumInstanceSceneDataEntries > 0 || PrimitiveState.State == FPrimitiveState::Unknown || PrimitiveState.State == FPrimitiveState::UnCullable);
 
 		// TODO: this is not needed when we also call update for added primitives correctly, remove and replace with a check!
@@ -1954,7 +1954,7 @@ public:
 		if (PrimitiveState.State == FPrimitiveState::UnCullable)
 		{
 			// TODO: this could be somewhat more efficient, if there are many uncullables
-			SceneCulling.UnCullablePrimitives.Remove(PersistentPrimitiveIndex);
+			SceneCulling.UnCullablePrimitives.Remove(ScenePrimitiveId);
 			return;
 		}
 
@@ -1973,7 +1973,7 @@ public:
 		}
 		else if (PrimitiveState.State == FPrimitiveState::Precomputed)
 		{
-			RemovePrecomputed(PrimitiveState, PersistentPrimitiveIndex);
+			RemovePrecomputed(PrimitiveState, ScenePrimitiveId);
 		}
 		else if (PrimitiveState.State == FPrimitiveState::Cached || PrimitiveState.State == FPrimitiveState::Dynamic)
 		{
@@ -2029,16 +2029,16 @@ public:
 	}
 
 	// Mark those that need for remove, queue others for add
-	SC_FORCEINLINE void UpdateInstances(FPersistentPrimitiveIndex PersistentPrimitiveIndex, FPrimitiveSceneInfo* PrimitiveSceneInfo, const auto& InstanceDatas, const auto& InstanceDataAllocations, auto& PrimitiveStates, const auto& PrimitiveBounds, const auto& PrimitiveTransforms)
+	SC_FORCEINLINE void UpdateInstances(SceneData::FPrimitiveId ScenePrimitiveId, FPrimitiveSceneInfo* PrimitiveSceneInfo, const auto& InstanceDatas, const auto& InstanceDataAllocations, auto& PrimitiveStates, const auto& PrimitiveBounds, const auto& PrimitiveTransforms)
 	{
-		FSceneCulling::FPrimitiveState PrevPrimitiveState = PrimitiveStates[PersistentPrimitiveIndex];
-		const FInstanceDataAllocation& PrevInstanceDataAllocation = InstanceDataAllocations.GetPreviousValue(PersistentPrimitiveIndex);
+		FSceneCulling::FPrimitiveState PrevPrimitiveState = PrimitiveStates[ScenePrimitiveId];
+		const FInstanceDataAllocation& PrevInstanceDataAllocation = InstanceDataAllocations.GetPreviousValue(ScenePrimitiveId);
 
-		BUILDER_LOG_SCOPE("UpdateInstances: %d [%s]", PersistentPrimitiveIndex.Index, *PrevPrimitiveState.ToString());
+		BUILDER_LOG_SCOPE("UpdateInstances: %d [%s]", ScenePrimitiveId.Index, *PrevPrimitiveState.ToString());
 		check(PrevInstanceDataAllocation.NumInstanceSceneDataEntries > 0 || PrevPrimitiveState.State == FPrimitiveState::Unknown || PrevPrimitiveState.State == FPrimitiveState::UnCullable);
 
 		const FScene& Scene = SceneCulling.Scene;
-		const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[PersistentPrimitiveIndex];
+		const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[ScenePrimitiveId];
 		const int32 InstanceDataOffset = InstanceDataAllocation.InstanceSceneDataOffset;
 		const int32 NumInstances = InstanceDataAllocation.NumInstanceSceneDataEntries;
 
@@ -2050,9 +2050,9 @@ public:
 			return;
 		}
 
-		const FPrimitiveBounds& Bounds = PrimitiveBounds[PersistentPrimitiveIndex];
+		const FPrimitiveBounds& Bounds = PrimitiveBounds[ScenePrimitiveId];
 		FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneInfo->Proxy;
-		const FInstanceSceneDataBuffers *InstanceSceneDataBuffers = GetInstanceSceneDataBuffers(InstanceDatas, PersistentPrimitiveIndex);
+		const FInstanceSceneDataBuffers *InstanceSceneDataBuffers = GetInstanceSceneDataBuffers(InstanceDatas, ScenePrimitiveId);
 		check((NumInstances == 1 && InstanceSceneDataBuffers == nullptr) || (InstanceSceneDataBuffers != nullptr && InstanceSceneDataBuffers->GetNumInstances() == NumInstances));
 		const FInstanceDataFlags InstanceDataFlags = InstanceSceneDataBuffers ? InstanceSceneDataBuffers->GetFlags() : FInstanceDataFlags();
 
@@ -2061,7 +2061,7 @@ public:
 		const bool bInstanceDataOffsetChanged = PrevInstanceDataAllocation.InstanceSceneDataOffset != InstanceDataOffset;
 		const bool bInstanceCountChanged = PrevInstanceDataAllocation.NumInstanceSceneDataEntries != NumInstances;
 
-		const FMatrix& PrimitiveToWorld = PrimitiveTransforms[PersistentPrimitiveIndex];
+		const FMatrix& PrimitiveToWorld = PrimitiveTransforms[ScenePrimitiveId];
 
 		INC_DWORD_STAT_BY(STAT_SceneCulling_UpdatedInstanceCount, NumInstances);
 
@@ -2148,7 +2148,7 @@ public:
 			RemovedInstanceFlags.SetRange(PrevInstanceDataAllocation.InstanceSceneDataOffset, PrevInstanceDataAllocation.NumInstanceSceneDataEntries, true);
 			BUILDER_LOG("RemovedInstanceFlags: %d, %d", PrevInstanceDataAllocation.InstanceSceneDataOffset, PrevInstanceDataAllocation.NumInstanceSceneDataEntries);
 
-			RemovePrecomputed(PrevPrimitiveState, PersistentPrimitiveIndex);
+			RemovePrecomputed(PrevPrimitiveState, ScenePrimitiveId);
 
 			bNeedsAdd = true;
 		}
@@ -2206,12 +2206,12 @@ public:
 					check(InstanceSceneDataBuffers);
 					SC_SCOPED_NAMED_EVENT_DETAIL(SceneCulling_Post_AddInstances_Precomputed, FColor::Emerald);
 					TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> InstanceSceneDataImmutable = InstanceSceneDataBuffers->GetImmutable();
-					AddPrecomputed(NewPrimitiveState, PersistentPrimitiveIndex, InstanceDataOffset, MoveTemp(InstanceSceneDataImmutable));
+					AddPrecomputed(NewPrimitiveState, ScenePrimitiveId, InstanceDataOffset, MoveTemp(InstanceSceneDataImmutable));
 				}
 				break;
 				case FPrimitiveState::UnCullable:
 				{
-					SceneCulling.UnCullablePrimitives.Add(PersistentPrimitiveIndex);
+					SceneCulling.UnCullablePrimitives.Add(ScenePrimitiveId);
 				}
 				break;
 				case FPrimitiveState::Dynamic:
@@ -2233,7 +2233,7 @@ public:
 
 		BUILDER_LOG("PrimitiveState-end: %s", *NewPrimitiveState.ToString());
 		// Update tracked state
-		PrimitiveStates[PersistentPrimitiveIndex] = MoveTemp(NewPrimitiveState);
+		PrimitiveStates[ScenePrimitiveId] = MoveTemp(NewPrimitiveState);
 	}
 
 	inline bool IsMarkedForRemove(uint32 InstanceId)
@@ -2410,7 +2410,7 @@ public:
 
 		auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
 		auto PrimitiveStates = SceneCulling.PrimitiveStates.GetReadView();
-		for (FPersistentPrimitiveIndex Id : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().OnlyDeleted()))
+		for (SceneData::FPrimitiveId Id : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().OnlyDeleted()))
 		{
 			MarkInstancesForRemoval(Id, InstanceDataAllocations, PrimitiveStates);
 		}
@@ -2443,7 +2443,7 @@ public:
 			const auto PrimitiveTransforms = Scene.PrimitiveData.Transforms.GetReadView();
 
 			auto View = Scene.PrimitiveData.GetIdView(Filter);
-			for (FPersistentPrimitiveIndex Id : View)
+			for (SceneData::FPrimitiveId Id : View)
 			{
 				// Maybe nice to make that part of the iterator / special iterator?
 				if (Scene.PrimitiveData.DirtyState.IsAdded(Id))
@@ -2838,10 +2838,10 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 		auto PrimitiveFlagsCompact = PrimitiveData.PrimitiveFlagsCompact.GetReadView();
 		auto PrimitiveSceneInfos = PrimitiveData.SceneInfos.GetReadView();
 
-		auto AddOrUpdateHierarchicalCPUCUlling = [&](FPersistentPrimitiveIndex PersistentPrimitiveId) -> bool
+		auto AddOrUpdateHierarchicalCPUCUlling = [&](SceneData::FPrimitiveId ScenePrimitiveId) -> bool
 		{
-			const auto& InstanceData = InstanceDatas[PersistentPrimitiveId];
-			const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneInfos[PersistentPrimitiveId];
+			const auto& InstanceData = InstanceDatas[ScenePrimitiveId];
+			const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneInfos[ScenePrimitiveId];
 
 			// TODO: move GpuLodInstanceRadius to SceneData
 			if (InstanceData.GetHeader().Flags.bHasCompressedSpatialHash && PrimitiveSceneInfo->GpuLodInstanceRadius > 0.0f)
@@ -2851,7 +2851,7 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 				if (TSharedPtr<FInstanceSceneDataImmutable, ESPMode::ThreadSafe> InstanceSceneDataImmutable = InstanceSceneDataBuffers->GetImmutable())
 				{
 					const TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem>& Hashes = InstanceSceneDataImmutable->GetCompressedInstanceSpatialHashes();
-					FPrimitiveCullingInfo& PrimitiveCullingInfo = CPUCullingInfosRW[PersistentPrimitiveId];
+					FPrimitiveCullingInfo& PrimitiveCullingInfo = CPUCullingInfosRW[ScenePrimitiveId];
 
 					// Maintain reference to avoid keep Hashes alive
 					PrimitiveCullingInfo.InstanceSceneDataImmutable = MoveTemp(InstanceSceneDataImmutable);
@@ -2879,20 +2879,20 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 			.Dirty(PrimitiveData.InstanceData);
 
 		// TODO, run async?
-		for (FPersistentPrimitiveIndex PersistentPrimitiveId : PrimitiveData.GetIdView(Filter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 		{
 			bool bWasAddedOrUpdated = false;
-			if (!PrimitiveFlagsCompact[PersistentPrimitiveId].bIsNaniteMesh)
+			if (!PrimitiveFlagsCompact[ScenePrimitiveId].bIsNaniteMesh)
 			{
-				bWasAddedOrUpdated = AddOrUpdateHierarchicalCPUCUlling(PersistentPrimitiveId);
+				bWasAddedOrUpdated = AddOrUpdateHierarchicalCPUCUlling(ScenePrimitiveId);
 				// It was an update, but it no longer is a valid (e.g., spatial hashes were removed). Sparse entries cannot be removed individually, so reset in place.
-				if (!bWasAddedOrUpdated && CPUCullingInfosRW.Contains(PersistentPrimitiveId))
+				if (!bWasAddedOrUpdated && CPUCullingInfosRW.Contains(ScenePrimitiveId))
 				{
-					CPUCullingInfosRW[PersistentPrimitiveId] = FPrimitiveCullingInfo{};
+					CPUCullingInfosRW[ScenePrimitiveId] = FPrimitiveCullingInfo{};
 				}
 			}
 			// Make sure we're not leaving any that are not supposed to have an entry in the map
-			check(bWasAddedOrUpdated || !SceneCulling.GetCullingInfo(PersistentPrimitiveId));
+			check(bWasAddedOrUpdated || !SceneCulling.GetCullingInfo(ScenePrimitiveId));
 		}
 
 		// Something has changed wrt the allocation of the bits in the bit vector, recompute the offsets as needed
@@ -2903,9 +2903,9 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 			auto OffsetFilter = PrimitiveData.MakeFilter()
 				.All(SceneCulling.CPUCullingInfos);
 
-			for (FPersistentPrimitiveIndex PersistentPrimitiveId : PrimitiveData.GetIdView(OffsetFilter))
+			for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(OffsetFilter))
 			{
-				FPrimitiveCullingInfo& PrimitiveCullingInfo = CPUCullingInfosRW[PersistentPrimitiveId];
+				FPrimitiveCullingInfo& PrimitiveCullingInfo = CPUCullingInfosRW[ScenePrimitiveId];
 				PrimitiveCullingInfo.HashGroupVisibilityOffset = Offset;
 				PrimitiveCullingInfo.HashGroupLODOffset = LODOffset;
 				Offset += PrimitiveCullingInfo.GetNumWords();

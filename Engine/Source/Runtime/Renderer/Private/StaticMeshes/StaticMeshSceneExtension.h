@@ -226,10 +226,10 @@ private:
 	using FPrimitiveSceneInfosReadView = FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneInfo*>;
 
 	/** Releases the primitive's cached mesh draw commands: state bucket references and persistent pipeline ids. The caller owns the write view. */
-	void RemoveCachedMeshDrawCommands(FCommandInfosWriteView& CommandInfosView, FPersistentPrimitiveIndex ScenePrimitiveId);
+	void RemoveCachedMeshDrawCommands(FCommandInfosWriteView& CommandInfosView, SceneData::FPrimitiveId ScenePrimitiveId);
 
 	/** Releases the primitive's whole draw state: static meshes (ids, OIT allocations), cached commands and cached ray tracing state. The caller owns the write views. */
-	void RemoveStaticMeshes(FPersistentPrimitiveIndex ScenePrimitiveId, FStaticMeshesWriteView& MeshesView, FCommandInfosWriteView& CommandInfosView, const FPrimitiveSceneInfosReadView& PrimitiveSceneInfos);
+	void RemoveStaticMeshes(SceneData::FPrimitiveId ScenePrimitiveId, FStaticMeshesWriteView& MeshesView, FCommandInfosWriteView& CommandInfosView, const FPrimitiveSceneInfosReadView& PrimitiveSceneInfos);
 
 	/** The per-primitive static meshes, keyed by persistent primitive index. */
 	FStaticMeshesArray StaticMeshes;

@@ -508,10 +508,10 @@ void FCSMSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, con
 			for (FCachedShadowMapData& CachedShadowMapData : *CachedShadowMapDatas)
 			{
 				const int32 BitmapNum = CachedShadowMapData.StaticShadowSubjectPersistentPrimitiveIdMap.Num();
-				for (FPersistentPrimitiveIndex PersistentPrimitiveIndex : ChangeSet.RemovedPrimitiveIds)
+				for (SceneData::FPrimitiveId ScenePrimitiveId : ChangeSet.RemovedPrimitiveIds)
 				{
 					// Only PostSceneUpdate sizes this bitmap, so a newer entry can be out of range; out-of-range means "not a static subject".
-					if (PersistentPrimitiveIndex.Index >= 0 && PersistentPrimitiveIndex.Index < BitmapNum && CachedShadowMapData.StaticShadowSubjectPersistentPrimitiveIdMap[PersistentPrimitiveIndex.Index] == true)
+					if (ScenePrimitiveId.Index >= 0 && ScenePrimitiveId.Index < BitmapNum && CachedShadowMapData.StaticShadowSubjectPersistentPrimitiveIdMap[ScenePrimitiveId.Index] == true)
 					{
 						CachedShadowMapData.InvalidateCachedShadow();
 						break;

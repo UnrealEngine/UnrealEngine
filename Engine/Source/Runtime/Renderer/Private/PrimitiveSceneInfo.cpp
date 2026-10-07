@@ -172,7 +172,7 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	LightList(NULL),
 	Scene(InScene),
 	NumMobileDynamicLocalLights(0),
-	ScenePrimitiveId(FScenePrimitiveId{ INDEX_NONE }),
+	ScenePrimitiveId(SceneData::FPrimitiveId{ INDEX_NONE }),
 	PrimitiveComponentInterfaceForDebuggingOnly(InAdapter.PrimitiveComponentInterface),
 	SceneData(InAdapter.SceneData),	
 	bNeedsUniformBufferUpdate(false),
@@ -531,7 +531,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 					FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index];
 					FPrimitiveSceneProxy* SceneProxy = SceneInfo->Proxy;
 
-					const FScenePrimitiveId ScenePrimitiveId = SceneInfo->GetSceneId();
+					const SceneData::FPrimitiveId ScenePrimitiveId = SceneInfo->GetSceneDataId();
 					const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[ScenePrimitiveId];
 
 #if DO_CHECK
@@ -718,7 +718,7 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(
 	}
 
 	// At this point (in AddToScene()) PrimitiveIndex has been set
-	check(SceneInfo->GetSceneId().IsValid());
+	check(SceneInfo->GetSceneDataId().IsValid());
 	OutCachedRayTracingInstance.DefaultUserData = SceneInfo->GetInstanceSceneDataOffset();
 	OutCachedRayTracingInstance.bIncrementUserDataPerInstance = true;
 
@@ -814,7 +814,7 @@ static void OnLightmapVirtualTextureDestroyed(const FVirtualTextureProducerHandl
 	PrimitiveSceneInfo->UpdateStaticLightingBuffer();
 
 	// Also need to update lightmap data inside GPUScene
-	PrimitiveSceneInfo->Scene->GPUScene.AddPrimitiveToUpdate(PrimitiveSceneInfo->GetSceneId(), EPrimitiveDirtyState::ChangedStaticLighting);
+	PrimitiveSceneInfo->Scene->GPUScene.AddPrimitiveToUpdate(PrimitiveSceneInfo->GetSceneDataId(), EPrimitiveDirtyState::ChangedStaticLighting);
 }
 
 void FPrimitiveSceneInfo::ReleaseLightmapVirtualTextureCallbacks()
@@ -896,7 +896,7 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene)
 
 		const auto SceneInfosView = Scene->PrimitiveData.SceneInfos.GetReadView();
 
-		for (FScenePrimitiveId Id : IdView)
+		for (SceneData::FPrimitiveId Id : IdView)
 		{
 			if (FPrimitiveSceneInfo* SceneInfo = SceneInfosView[Id])
 			{
@@ -957,7 +957,7 @@ bool FPrimitiveSceneInfo::RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDi
 {
 	if (Scene && IsIndexValid())
 	{
-		Scene->GPUScene.AddPrimitiveToUpdate(GetSceneId(), PrimitiveDirtyState);
+		Scene->GPUScene.AddPrimitiveToUpdate(GetSceneDataId(), PrimitiveDirtyState);
 		return true;
 	}
 

@@ -49,7 +49,7 @@ private:
 	FPrimitiveOctreeExtension& Extension;
 };
 
-FPrimitiveSceneInfoCompact::FPrimitiveSceneInfoCompact(const FScenePrimitiveDataRenderer& PrimitiveData, FPersistentPrimitiveIndex InScenePrimitiveId)
+FPrimitiveSceneInfoCompact::FPrimitiveSceneInfoCompact(const FScenePrimitiveDataRenderer& PrimitiveData, SceneData::FPrimitiveId InScenePrimitiveId)
 	: PrimitiveSceneInfo(PrimitiveData.SceneInfos[InScenePrimitiveId])
 	, Proxy(PrimitiveData.PrimitiveSceneProxies[InScenePrimitiveId])
 	, ScenePrimitiveId(InScenePrimitiveId)
@@ -104,7 +104,7 @@ void FPrimitiveOctreeExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder,
 	FPrimitiveOctreeMutationContextScope MutationScope(*OctreeRW, MutationContext);
 
 	const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 	{
 		const FOctreeElementId2 ElementId = ElementIdsRW[ScenePrimitiveId];
 		if (ElementId.IsValidId())
@@ -146,7 +146,7 @@ void FPrimitiveOctreeExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder
 		auto Filter = PrimitiveData.MakeFilter()
 			.Dirty(PrimitiveData.PrimitiveBounds);
 
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 		{
 			const FOctreeElementId2 ElementId = ElementIdsRW[ScenePrimitiveId];
 			if (ElementId.IsValidId())

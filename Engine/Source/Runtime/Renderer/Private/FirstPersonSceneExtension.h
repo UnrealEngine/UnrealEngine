@@ -40,8 +40,8 @@ public:
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 	//~ End ISceneExtension Interface.
 
-	const TArray<FPersistentPrimitiveIndex>& GetFirstPersonPrimitives() const;
-	const TArray<FPersistentPrimitiveIndex>& GetWorldSpaceRepresentationPrimitives() const;
+	const TArray<SceneData::FPrimitiveId>& GetFirstPersonPrimitives() const;
+	const TArray<SceneData::FPrimitiveId>& GetWorldSpaceRepresentationPrimitives() const;
 
 private:
 
@@ -61,8 +61,8 @@ private:
 		FFirstPersonSceneExtension& SceneExtension;
 	};
 
-	TArray<FPersistentPrimitiveIndex> FirstPersonPrimitives;
-	TArray<FPersistentPrimitiveIndex> WorldSpaceRepresentationPrimitives;
+	TArray<SceneData::FPrimitiveId> FirstPersonPrimitives;
+	TArray<SceneData::FPrimitiveId> WorldSpaceRepresentationPrimitives;
 };
 
 // First person "renderer" class, calculating the per-view bounds when a frame is rendered.

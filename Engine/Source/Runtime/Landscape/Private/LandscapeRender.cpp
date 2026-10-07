@@ -1109,7 +1109,7 @@ const TResourceArray<float>& FLandscapeRenderSystem::ComputeSectionsLODForView(c
 	// Find where the CachedSectionLODValues lie (either in the persistent map, if we have a persistent view state or in the transient one) : 
 	TResourceArray<float>* CachedSectionLODValues = nullptr;
 	SectionKeyToLODValueMap* LastShadowInvalidationSectionLODValues = nullptr;
-	TArray<FPersistentPrimitiveIndex>* PrimitivesToInvalidateForShadows = nullptr;
+	TArray<SceneData::FPrimitiveId>* PrimitivesToInvalidateForShadows = nullptr;
 	const uint32 ViewStateKey = InView.GetViewKey();
 	if (ViewStateKey != 0)
 	{
@@ -1147,7 +1147,7 @@ const TResourceArray<float>& FLandscapeRenderSystem::ComputeSectionsLODForView(c
 					LastShadowInvalidationLODValue = FinalLODSectionValue;
 					if (const FPrimitiveSceneInfo* PrimitiveSceneInfo = SectionInfo->GetPrimitiveSceneInfo())
 					{
-						PrimitivesToInvalidateForShadows->Add(PrimitiveSceneInfo->GetPersistentIndex());
+						PrimitivesToInvalidateForShadows->Add(PrimitiveSceneInfo->GetSceneDataId());
 					}
 				}
 			}
@@ -1160,7 +1160,7 @@ const TResourceArray<float>& FLandscapeRenderSystem::ComputeSectionsLODForView(c
 void FLandscapeRenderSystem::PerformShadowInvalidations(UE::Renderer::Private::IShadowInvalidatingInstances& InShadowInvalidatingInstances)
 {
 	checkf(IsInRenderingThread(), TEXT("Using IShadowInvalidatingInstances is only allowed from the rendering thread!"));
-	if (TArray<FPersistentPrimitiveIndex>* PrimitivesToInvalidateForShadows = ShadowInvalidationRequests.Find(&InShadowInvalidatingInstances))
+	if (TArray<SceneData::FPrimitiveId>* PrimitivesToInvalidateForShadows = ShadowInvalidationRequests.Find(&InShadowInvalidatingInstances))
 	{
 		InShadowInvalidatingInstances.AddPrimitives(*PrimitivesToInvalidateForShadows);
 		ShadowInvalidationRequests.Remove(&InShadowInvalidatingInstances);

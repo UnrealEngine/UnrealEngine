@@ -474,9 +474,9 @@ public:
 		/** Guards both containers: written by the parallel static-mesh bake and by game-thread materialization/destruction, consumed by the render-thread Update. */
 		FCriticalSection Lock;
 		/** Keys are identities only, never dereferenced; purged on materialization/destruction. Stale or recycled indices are tolerated at drain. */
-		TMap<const UMaterialInterface*, TSet<FPersistentPrimitiveIndex>> DependentsByInstance;
+		TMap<const UMaterialInterface*, TSet<SceneData::FPrimitiveId>> DependentsByInstance;
 		/** Primitives to rebuild in the next Update because a fallback proxy they baked has materialized. */
-		TArray<FPersistentPrimitiveIndex> PendingRebuilds;
+		TArray<SceneData::FPrimitiveId> PendingRebuilds;
 	};
 	FMaterialFallbackDependents MaterialFallbackDependents;
 
@@ -862,11 +862,11 @@ public:
 	UE_DEPRECATED(6.0, "Packed index no longer exists, use the other GetPrimitiveSceneInfo variants instead.")
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(int32 PrimitiveIndex) const final;
 	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(FPrimitiveComponentId PrimitiveId) const final;
-	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const final;
-	FPrimitiveSceneInfo& GetPrimitiveSceneInfoChecked(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const
+	virtual RENDERER_API FPrimitiveSceneInfo* GetPrimitiveSceneInfo(const SceneData::FPrimitiveId& ScenePrimitiveId) const final;
+	FPrimitiveSceneInfo& GetPrimitiveSceneInfoChecked(const SceneData::FPrimitiveId& ScenePrimitiveId) const
 	{
-		check(PersistentPrimitiveIndex.IsValid());
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = GetPrimitiveSceneInfo(PersistentPrimitiveIndex);
+		check(ScenePrimitiveId.IsValid());
+		FPrimitiveSceneInfo* PrimitiveSceneInfo = GetPrimitiveSceneInfo(ScenePrimitiveId);
 		check(PrimitiveSceneInfo);
 		return *PrimitiveSceneInfo;
 	}
@@ -1208,7 +1208,7 @@ public:
 	virtual void IncrementFrameNumber() override;
 
 	/**
-	 * Maximum used persistent Primitive Index, use to size arrays that store primitive data indexed by FPrimitiveSceneInfo::PersistentIndex.
+	 * Maximum used persistent Primitive Index, use to size arrays that store primitive data indexed by FPrimitiveSceneInfo::ScenePrimitiveId.
 	 * Only changes during UpdateAllPrimitiveSceneInfos.
 	 */
 	int32 GetMaxPersistentPrimitiveIndex() const;
@@ -1223,10 +1223,10 @@ public:
 	 * Translate a primitive component id to the persistent index of the primitive currently registered for it.
 	 * Invalid if no such primitive is in the scene. Intended for add/remove/update paths - runtime lookups should use persistent indices directly.
 	 */
-	FPersistentPrimitiveIndex GetPersistentPrimitiveIndex(FPrimitiveComponentId PrimitiveId) const
+	SceneData::FPrimitiveId GetPersistentPrimitiveIndex(FPrimitiveComponentId PrimitiveId) const
 	{
 		FPrimitiveSceneInfo* const* SceneInfo = PrimitiveComponentIdToInfoMap.Find(PrimitiveId);
-		return SceneInfo ? (*SceneInfo)->GetPersistentIndex() : FPersistentPrimitiveIndex{};
+		return SceneInfo ? (*SceneInfo)->GetSceneDataId() : SceneData::FPrimitiveId{};
 	}
 
 	bool GetForceNoPrecomputedLighting() const

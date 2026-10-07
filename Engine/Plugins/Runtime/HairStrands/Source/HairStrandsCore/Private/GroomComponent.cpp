@@ -2979,7 +2979,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 		HairGroupInstance->DeformedComponent = DeformedMeshComponent;
 		HairGroupInstance->DeformedSection = GroomAsset->GetDeformedGroupSections().IsValidIndex(GroupIt) ? GroomAsset->GetDeformedGroupSections()[GroupIt] : INDEX_NONE; 
 		HairGroupInstance->Debug.MeshComponentId = ValidatedMeshComponent ? ValidatedMeshComponent->GetPrimitiveSceneId() : FPrimitiveComponentId();
-		HairGroupInstance->Debug.CachedMeshPersistentPrimitiveIndex = FPersistentPrimitiveIndex();
+		HairGroupInstance->Debug.CachedMeshScenePrimitiveId = SceneData::FPrimitiveId();
 
 		if (RegisteredMeshComponent)
 		{

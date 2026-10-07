@@ -98,4 +98,4 @@ inline bool IsScreenSizeCulled(const FSceneView& View, const FBoxSphereBounds& B
 
 
 /** Compute the static mesh LODs for a primitive. Defined in SceneVisibility.cpp. */
-FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery);
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, SceneData::FPrimitiveId ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery);

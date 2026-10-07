@@ -1615,7 +1615,7 @@ struct FMeshDrawCommandPrimitiveIdInfo
 	FORCEINLINE FMeshDrawCommandPrimitiveIdInfo() {};
 
 	// Use this ctor for scene primitves
-	FORCEINLINE FMeshDrawCommandPrimitiveIdInfo(FPersistentPrimitiveIndex InDrawPrimitiveId, int32 InInstanceSceneDataOffset) :
+	FORCEINLINE FMeshDrawCommandPrimitiveIdInfo(SceneData::FPrimitiveId InDrawPrimitiveId, int32 InInstanceSceneDataOffset) :
 		DrawPrimitiveId(InDrawPrimitiveId.Index),
 		ScenePrimitiveId(InDrawPrimitiveId),
 		InstanceSceneDataOffset(InInstanceSceneDataOffset),
@@ -1629,7 +1629,7 @@ struct FMeshDrawCommandPrimitiveIdInfo
 
 	// Persistent index of the scene primitive this draw command was generated from, INDEX_NONE if there is none.
 	// Unlike DrawPrimitiveId this is valid for dynamic draw commands that belong to a scene primitive.
-	FPersistentPrimitiveIndex ScenePrimitiveId;
+	SceneData::FPrimitiveId ScenePrimitiveId;
 
 	// Offset to the first instance belonging to the primitive in GPU scene
 	int32 InstanceSceneDataOffset : 31;

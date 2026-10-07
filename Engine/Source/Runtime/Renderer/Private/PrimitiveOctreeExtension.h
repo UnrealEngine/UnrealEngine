@@ -21,10 +21,10 @@ public:
 	FCompactBoxSphereBounds Bounds;
 	float MinDrawDistance;
 	float MaxDrawDistance;
-	FPersistentPrimitiveIndex ScenePrimitiveId;
+	SceneData::FPrimitiveId ScenePrimitiveId;
 	FPrimitiveFlagsCompact PrimitiveFlagsCompact;
 
-	FPrimitiveSceneInfoCompact(const FScenePrimitiveDataRenderer& PrimitiveData, FPersistentPrimitiveIndex InScenePrimitiveId);
+	FPrimitiveSceneInfoCompact(const FScenePrimitiveDataRenderer& PrimitiveData, SceneData::FPrimitiveId InScenePrimitiveId);
 	FPrimitiveSceneInfoCompact() = default;
 };
 

@@ -1694,9 +1694,9 @@ namespace RuntimeVirtualTexture
 		const auto StaticMeshes = StaticMeshExtension.GetStaticMeshes().GetReadView();
 		const auto StaticMeshCommandInfos = StaticMeshExtension.GetStaticMeshCommandInfos().GetReadView();
 
-		for (TIdBasedSetBitIterator<FPersistentPrimitiveIndex, FDefaultBitArrayAllocator> BitIt(*PrimitiveSet); BitIt; ++BitIt)
+		for (TIdBasedSetBitIterator<SceneData::FPrimitiveId, FDefaultBitArrayAllocator> BitIt(*PrimitiveSet); BitIt; ++BitIt)
  		{
-			FPersistentPrimitiveIndex ScenePrimitiveId = BitIt.GetIndex();
+			SceneData::FPrimitiveId ScenePrimitiveId = BitIt.GetIndex();
 			//todo[vt]: In our case we know that frustum is an oriented box so investigate cheaper test for intersecting that
 			const FSphere SphereBounds = PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds.GetSphere();
 			if (!View->ViewFrustum.IntersectSphere(SphereBounds.Center, SphereBounds.W))

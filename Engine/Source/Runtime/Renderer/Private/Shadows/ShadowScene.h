@@ -43,7 +43,7 @@ public:
 	void DebugRender(TArrayView<FViewInfo> Views);
 	
 	// List of always invalidating primitives, if this gets too popular perhaps a TSet or some such is more appropriate for performance scaling.
-	TArrayView<FPersistentPrimitiveIndex> GetAlwaysInvalidatingPrimitives() { return AlwaysInvalidatingPrimitives; }
+	TArrayView<SceneData::FPrimitiveId> GetAlwaysInvalidatingPrimitives() { return AlwaysInvalidatingPrimitives; }
 
 	/**
 	 * Wait for any scene update task started in the PostLightsUpdate.
@@ -121,7 +121,7 @@ private:
 	mutable UE::Tasks::FTask SceneChangeUpdateTask;
 
 	// List of always invalidating primitives, if this gets too popular perhaps a TSet or some such is more appropriate for performance scaling.
-	TArray<FPersistentPrimitiveIndex> AlwaysInvalidatingPrimitives;
+	TArray<SceneData::FPrimitiveId> AlwaysInvalidatingPrimitives;
 
 	// List of primitives that are marked as "first person world-space" meaning they are to cast shadows only onto the world but not the FP geo itself
 	TArray<FPrimitiveSceneInfo*> FirstPersonWorldSpacePrimitives;

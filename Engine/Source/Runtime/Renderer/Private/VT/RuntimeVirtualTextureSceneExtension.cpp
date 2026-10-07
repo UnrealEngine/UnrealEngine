@@ -142,9 +142,9 @@ int32 FRuntimeVirtualTextureSceneExtension::FindSceneIndex(int32 RuntimeVirtualT
 	});
 }
 
-void FRuntimeVirtualTextureSceneExtension::RequestFlush(FPersistentPrimitiveIndex PersistentIndex)
+void FRuntimeVirtualTextureSceneExtension::RequestFlush(SceneData::FPrimitiveId ScenePrimitiveId)
 {
-	Data->FlushRequests.MarkDirty(PersistentIndex);
+	Data->FlushRequests.MarkDirty(ScenePrimitiveId);
 }
 
 static bool GetRuntimeVirtualTextureLODRange(TArray<FStaticMeshBatchRelevance> const& MeshRelevances, int8& OutMinLOD, int8& OutMaxLOD)
@@ -182,9 +182,9 @@ void FRuntimeVirtualTextureSceneExtension::AddUpdateLodInfoTask(FRDGBuilder& Gra
 		const auto StaticMeshes = StaticMeshExtension.GetStaticMeshes().GetReadView();
 
 		auto Filter = Scene.PrimitiveData.MakeFilter().Dirty(Scene.PrimitiveData.PendingAddStaticMeshes);
-		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Filter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Filter))
 		{
-			const FPrimitiveSceneInfo& SceneInfo = *SceneInfos[PersistentIndex];
+			const FPrimitiveSceneInfo& SceneInfo = *SceneInfos[ScenePrimitiveId];
 			FPrimitiveSceneProxy* Proxy = SceneInfo.Proxy;
 			if (!Proxy->WritesVirtualTexture())
 			{
@@ -194,7 +194,7 @@ void FRuntimeVirtualTextureSceneExtension::AddUpdateLodInfoTask(FRDGBuilder& Gra
 			FPrimitiveRuntimeVirtualTextureLodInfo LodInfo;
 
 			int8 MinLod, MaxLod;
-			if (GetRuntimeVirtualTextureLODRange(StaticMeshes[PersistentIndex].Relevances, MinLod, MaxLod))
+			if (GetRuntimeVirtualTextureLODRange(StaticMeshes[ScenePrimitiveId].Relevances, MinLod, MaxLod))
 			{
 				LodInfo.MinLod = FMath::Clamp((int32)MinLod, 0, 15);
 				LodInfo.MaxLod = FMath::Clamp((int32)MaxLod, 0, 15);
@@ -203,16 +203,16 @@ void FRuntimeVirtualTextureSceneExtension::AddUpdateLodInfoTask(FRDGBuilder& Gra
 				LodInfo.CullValue = LodInfo.CullMethod == 0 ? Proxy->GetVirtualTextureCullMips() : Proxy->GetVirtualTextureMinCoverage();
 			}
 
-			LodInfoRW[PersistentIndex] = LodInfo;
+			LodInfoRW[ScenePrimitiveId] = LodInfo;
 		}
 	});
 }
 
-FPrimitiveRuntimeVirtualTextureLodInfo FRuntimeVirtualTextureSceneExtension::GetLodInfo(FPersistentPrimitiveIndex PersistentIndex) const
+FPrimitiveRuntimeVirtualTextureLodInfo FRuntimeVirtualTextureSceneExtension::GetLodInfo(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
-	if (Data->LodInfo.Contains(PersistentIndex))
+	if (Data->LodInfo.Contains(ScenePrimitiveId))
 	{
-		return Data->LodInfo[PersistentIndex];
+		return Data->LodInfo[ScenePrimitiveId];
 	}
 
 	return FPrimitiveRuntimeVirtualTextureLodInfo();
@@ -228,14 +228,14 @@ void FRuntimeVirtualTextureSceneExtension::AddPendingFlushTask(FRDGBuilder& Grap
 	SceneData::AddSetupTask(GraphBuilder, Params, [this]
 	{
 		auto Filter = Scene.PrimitiveData.MakeFilter().Dirty(Data->FlushRequests);
-		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Filter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Filter))
 		{
-			FlushPrimitive(PersistentIndex);
+			FlushPrimitive(ScenePrimitiveId);
 		}
 	});
 }
 
-void FRuntimeVirtualTextureSceneExtension::FlushPrimitive(FPersistentPrimitiveIndex PersistentIndex) const
+void FRuntimeVirtualTextureSceneExtension::FlushPrimitive(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
 	bool bWritesRuntimeVirtualTexture = false;
 
@@ -243,17 +243,17 @@ void FRuntimeVirtualTextureSceneExtension::FlushPrimitive(FPersistentPrimitiveIn
 	for (TSparseArray<FRuntimeVirtualTextureSceneProxy*>::TConstIterator It(Data->Proxies); It; ++It)
 	{
 		const FScenePrimitiveBitArray* Entry = Data->RuntimeVirtualTextureMap.Find((*It)->RuntimeVirtualTextureId);
-		if (Entry && Entry->IsValidIndex(PersistentIndex) && (*Entry)[PersistentIndex])
+		if (Entry && Entry->IsValidIndex(ScenePrimitiveId) && (*Entry)[ScenePrimitiveId])
 		{
 			bWritesRuntimeVirtualTexture = true;
-			(*It)->Dirty(PrimitiveBounds[PersistentIndex].BoxSphereBounds, EVTInvalidatePriority::Normal);
+			(*It)->Dirty(PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds, EVTInvalidatePriority::Normal);
 		}
 	}
 
 	if (bWritesRuntimeVirtualTexture)
 	{
 		// TODO: Material cache flushing still requires the primitive proxy.
-		if (FPrimitiveSceneProxy* Proxy = Scene.PrimitiveData.PrimitiveSceneProxies[PersistentIndex])
+		if (FPrimitiveSceneProxy* Proxy = Scene.PrimitiveData.PrimitiveSceneProxies[ScenePrimitiveId])
 		{
 			if (Proxy->SupportsMaterialCache())
 			{
@@ -281,7 +281,7 @@ public:
 	{
 		auto& PrimitiveData = Extension.Scene.PrimitiveData;
 		auto PrimitiveSceneProxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
-		for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
+		for (SceneData::FPrimitiveId Id : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
 		{
 			FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[Id];
 			if (Proxy->WritesVirtualTexture())
@@ -306,7 +306,7 @@ public:
 			auto& PrimitiveData = Extension.Scene.PrimitiveData;
 			auto PrimitiveSceneProxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
 			auto FlushRequestsRW = Data.FlushRequests.GetWriteView();
-			for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
+			for (SceneData::FPrimitiveId Id : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 			{
 				FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[Id];
 				if (Proxy->WritesVirtualTexture())

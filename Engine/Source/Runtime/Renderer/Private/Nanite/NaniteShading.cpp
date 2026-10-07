@@ -1921,7 +1921,7 @@ static void ValidateShadingBinUBs(const FScene& Scene, const FNaniteShadingComma
 		if (BinId != INDEX_NONE)
 		{
 			const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : Scene.PrimitiveData.GetIdView())
+			for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView())
 			{
 				for (const FNaniteShadingBin& ShadingBin : MaterialsExtension.GetNaniteShadingBins(ScenePrimitiveId, MeshPass))
 				{

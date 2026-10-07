@@ -290,15 +290,15 @@ public:
 
 
 /**
- * BitArray indexed by FPersistentPrimitiveIndex for use in the Scene - uses persistent allocation via FDefaultBitArrayAllocator.
+ * BitArray indexed by SceneData::FPrimitiveId for use in the Scene - uses persistent allocation via FDefaultBitArrayAllocator.
  */
-using FScenePrimitiveBitArray = TIdBasedBitArray<FPersistentPrimitiveIndex, FDefaultBitArrayAllocator>;
-using FSceneRendererPrimitiveBitArray = TIdBasedBitArray<FPersistentPrimitiveIndex, SceneRenderingAllocator>;
+using FScenePrimitiveBitArray = TIdBasedBitArray<SceneData::FPrimitiveId, FDefaultBitArrayAllocator>;
+using FSceneRendererPrimitiveBitArray = TIdBasedBitArray<SceneData::FPrimitiveId, SceneRenderingAllocator>;
 
 template<typename ItemType, typename Allocator = FDefaultAllocator>
-using TPrimitiveIdBasedArray = TIdBasedArray<FPersistentPrimitiveIndex, ItemType, Allocator>;
+using TPrimitiveIdBasedArray = TIdBasedArray<SceneData::FPrimitiveId, ItemType, Allocator>;
 
-/** Array indexed by FPersistentPrimitiveIndex for per-frame renderer data, using the scene rendering allocator. */
+/** Array indexed by SceneData::FPrimitiveId for per-frame renderer data, using the scene rendering allocator. */
 template<typename ItemType>
 using TSceneRendererPrimitiveArray = TPrimitiveIdBasedArray<ItemType, SceneRenderingAllocator>;
 
@@ -329,7 +329,7 @@ using FSceneLightBitArray = TIdBasedBitArray<FLightSceneId, FDefaultBitArrayAllo
 /**
  * Stand-alone dirty-flag arrays with summary-accelerated iteration over the marked ids.
  */
-using FScenePrimitiveDirtyArray = TIdBasedDirtyArray<FPersistentPrimitiveIndex>;
+using FScenePrimitiveDirtyArray = TIdBasedDirtyArray<SceneData::FPrimitiveId>;
 using FSceneLightDirtyArray = TIdBasedDirtyArray<FLightSceneId>;
 
 class FVisibleLightInfo;

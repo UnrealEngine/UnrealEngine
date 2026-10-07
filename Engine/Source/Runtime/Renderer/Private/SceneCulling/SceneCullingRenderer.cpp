@@ -353,7 +353,7 @@ FSceneInstanceCullingQuery::FSceneInstanceCullingQuery(FSceneCullingRenderer& In
 {
 }
 
-TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCulling(const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale)
+TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCulling(const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, SceneData::FPrimitiveId ScenePrimitiveId, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale)
 {
 	const FSceneCulling::FPrimitiveCullingInfo* CullingInfoPtr = GetCullingInfo(ScenePrimitiveId);
 	if (CullingInfoPtr == nullptr)
@@ -543,7 +543,7 @@ FSceneCullingRendererHierarchicalCullingQuery::FSceneCullingRendererHierarchical
 	HashGroupMinMaxFootprints.SetNum(SceneCullingRenderer.SceneCulling.GetMaxHashGroupLODOffset());
 }
 
-const FSceneCulling::FPrimitiveCullingInfo* FSceneCullingRendererHierarchicalCullingQuery::GetCullingInfo(FPersistentPrimitiveIndex ScenePrimitiveId) const
+const FSceneCulling::FPrimitiveCullingInfo* FSceneCullingRendererHierarchicalCullingQuery::GetCullingInfo(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
 	return SceneCullingRenderer.SceneCulling.GetCullingInfo(ScenePrimitiveId);
 }

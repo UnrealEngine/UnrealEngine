@@ -32,12 +32,12 @@ void FLevelCommandSceneExtension::OnPostSceneUpdate()
 void FLevelCommandSceneExtension::RegisterPending()
 {
 	auto Filter = Scene.PrimitiveData.MakeFilter().IncludeAdded();
-	for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Filter))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Filter))
 	{
-		const FPrimitiveSceneInfo* SceneInfo = Scene.GetPrimitiveSceneInfo(PersistentIndex);
+		const FPrimitiveSceneInfo* SceneInfo = Scene.GetPrimitiveSceneInfo(ScenePrimitiveId);
 		if (SceneInfo != nullptr && SceneInfo->Proxy->ShouldNotifyOnWorldAddRemove())
 		{
-			LevelPrimitives.FindOrAdd(SceneInfo->Proxy->GetLevelName()).Add(PersistentIndex);
+			LevelPrimitives.FindOrAdd(SceneInfo->Proxy->GetLevelName()).Add(ScenePrimitiveId);
 		}
 	}
 }
@@ -68,9 +68,9 @@ void FLevelCommandSceneExtension::ProcessLevelCommands(EOp OpToProcess)
 	{
 		if (Command.Op == OpToProcess)
 		{
-			if (const TSet<FPersistentPrimitiveIndex>* Primitives = LevelPrimitives.Find(Command.Name))
+			if (const TSet<SceneData::FPrimitiveId>* Primitives = LevelPrimitives.Find(Command.Name))
 			{
-				for (FPersistentPrimitiveIndex Id : *Primitives)
+				for (SceneData::FPrimitiveId Id : *Primitives)
 				{
 					// The Remove pass runs before this update's removals are unregistered (updater PreSceneUpdate); skip them here.
 					// Not applied in the Add pass: a freed ID can be recycled by an add in the same update, setting both the deleted and added bits.
@@ -108,13 +108,13 @@ void FLevelCommandSceneExtension::ProcessLevelCommands(EOp OpToProcess)
 void FLevelCommandSceneExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	FScene& Scene = Extension->Scene;
-	for (FPersistentPrimitiveIndex Id : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().OnlyDeleted()))
+	for (SceneData::FPrimitiveId Id : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().OnlyDeleted()))
 	{
 		const FPrimitiveSceneInfo* SceneInfo = Scene.GetPrimitiveSceneInfo(Id);
 		if (SceneInfo != nullptr && SceneInfo->Proxy->ShouldNotifyOnWorldAddRemove())
 		{
 			const FName LevelName = SceneInfo->Proxy->GetLevelName();
-			if (TSet<FPersistentPrimitiveIndex>* Primitives = Extension->LevelPrimitives.Find(LevelName))
+			if (TSet<SceneData::FPrimitiveId>* Primitives = Extension->LevelPrimitives.Find(LevelName))
 			{
 				Primitives->Remove(Id);
 				if (Primitives->IsEmpty())

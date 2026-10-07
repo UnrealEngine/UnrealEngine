@@ -185,7 +185,7 @@ public:
 	/** 
 	 * Retrieves the index of the primitive in the scene's primitives array.
 	 */
-	UE_DEPRECATED(6.0, "The packed index no longer exists, use GetSceneId.")
+	UE_DEPRECATED(6.0, "The packed index no longer exists, use GetSceneDataId.")
 	inline int32 GetIndex() const { return ScenePrimitiveId.GetIndex(); }
 
 	/** True if the primitive is currently in the scene. */
@@ -203,7 +203,7 @@ public:
 	 * This index remains stable for the life-time of the primitive in the scene. It is also used for primitives in GPU-Scene.
 	 * It is managed by the FScene PrimitiveData manager and is used to index into managed SceneData arrays.
 	 */
-	FScenePrimitiveId GetSceneId() const { return ScenePrimitiveId; }
+	SceneData::FPrimitiveId GetSceneDataId() const { return ScenePrimitiveId; }
 
 	/** Releases any virtual texture producer-destroyed callbacks registered by UpdateStaticLightingBuffer. */
 	void ReleaseLightmapVirtualTextureCallbacks();
@@ -277,9 +277,9 @@ private:
 	friend class FStaticMeshSceneExtension;
 
 	/**
-	 * See GetSceneId()
+	 * See GetSceneDataId()
 	 */
-	FScenePrimitiveId ScenePrimitiveId;
+	SceneData::FPrimitiveId ScenePrimitiveId;
 
 	/** 
 	 * The IPrimitiveComponentInterface this scene info is for, useful for quickly inspecting properties on the corresponding component while debugging.

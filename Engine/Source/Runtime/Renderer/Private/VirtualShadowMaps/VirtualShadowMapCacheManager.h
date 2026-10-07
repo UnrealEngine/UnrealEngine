@@ -23,7 +23,7 @@ namespace Nanite { struct FPackedViewParams; }
 
 struct FVirtualShadowMapInstanceRange
 {
-	FPersistentPrimitiveIndex PersistentPrimitiveIndex;
+	SceneData::FPrimitiveId ScenePrimitiveId;
 	int32 InstanceSceneDataOffset;
 	int32 NumInstanceSceneDataEntries;
 	bool bMarkAsDynamic;					// If true, swaps the primitive/instance to dynamic caching
@@ -362,7 +362,7 @@ public:
 
 	UE::Renderer::Private::IShadowInvalidatingInstances* GetInvalidatingInstancesInterface();
 
-	void RequestInvalidation(FPersistentPrimitiveIndex Id) { ExplicitInvalidateRequest.MarkDirty(Id); }
+	void RequestInvalidation(SceneData::FPrimitiveId Id) { ExplicitInvalidateRequest.MarkDirty(Id); }
 
 	FRDGBufferRef UploadCachePrimitiveAsDynamic(FRDGBuilder& GraphBuilder) const;
 
@@ -385,9 +385,9 @@ private:
 	{
 	public:
 		FShadowInvalidatingInstancesImplementation(FVirtualShadowMapArrayCacheManager &InCacheManager) : CacheManager(InCacheManager) {}
-		virtual void AddPrimitive(FPersistentPrimitiveIndex PersistentPrimitiveIndex) override;
-		virtual void AddPrimitives(TConstArrayView<FPersistentPrimitiveIndex> PersistentPrimitiveIndices) override;
-		virtual void AddInstanceRange(FPersistentPrimitiveIndex PersistentPrimitiveIndex, uint32 InstanceSceneDataOffset, uint32 NumInstanceSceneDataEntries) override;
+		virtual void AddPrimitive(SceneData::FPrimitiveId ScenePrimitiveId) override;
+		virtual void AddPrimitives(TConstArrayView<SceneData::FPrimitiveId> ScenePrimitiveIds) override;
+		virtual void AddInstanceRange(SceneData::FPrimitiveId ScenePrimitiveId, uint32 InstanceSceneDataOffset, uint32 NumInstanceSceneDataEntries) override;
 
 		FVirtualShadowMapArrayCacheManager &CacheManager;
 		TArray<FVirtualShadowMapInstanceRange> PrimitiveInstancesToInvalidate;
@@ -467,7 +467,7 @@ private:
 		uint32 PageArea;
 		float LastTimeSeen;
 	};
-	TMap<FPersistentPrimitiveIndex, FLargePageAreaItem> LargePageAreaItems;
+	TMap<SceneData::FPrimitiveId, FLargePageAreaItem> LargePageAreaItems;
 
 	TArray<FString> NPFDiagnosticMessages {};
 	TMap<uint32, uint8> NPFDiagnosticTimer {};

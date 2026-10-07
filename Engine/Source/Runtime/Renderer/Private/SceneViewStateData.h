@@ -192,31 +192,31 @@ public:
 		, UpdateCount(0)
 	{}
 
-	bool IsNodeFading(FPersistentPrimitiveIndex ScenePrimitiveId) const
+	bool IsNodeFading(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
 		checkSlow(IsValidIndex(ScenePrimitiveId));
 		return PrimitiveFadingLODMap[ScenePrimitiveId];
 	}
 
-	bool IsNodeFadingOut(FPersistentPrimitiveIndex ScenePrimitiveId) const
+	bool IsNodeFadingOut(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
 		checkSlow(IsValidIndex(ScenePrimitiveId));
 		return PrimitiveFadingOutLODMap[ScenePrimitiveId];
 	}
 
-	bool IsNodeForcedVisible(FPersistentPrimitiveIndex ScenePrimitiveId) const
+	bool IsNodeForcedVisible(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
 		checkSlow(IsValidIndex(ScenePrimitiveId));
 		return ForcedVisiblePrimitiveMap[ScenePrimitiveId];
 	}
 
-	bool IsNodeForcedHidden(FPersistentPrimitiveIndex ScenePrimitiveId) const
+	bool IsNodeForcedHidden(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
 		checkSlow(IsValidIndex(ScenePrimitiveId));
 		return ForcedHiddenPrimitiveMap[ScenePrimitiveId];
 	}
 
-	bool IsValidIndex(FPersistentPrimitiveIndex ScenePrimitiveId) const
+	bool IsValidIndex(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
 		return ForcedHiddenPrimitiveMap.IsValidIndex(ScenePrimitiveId);
 	}

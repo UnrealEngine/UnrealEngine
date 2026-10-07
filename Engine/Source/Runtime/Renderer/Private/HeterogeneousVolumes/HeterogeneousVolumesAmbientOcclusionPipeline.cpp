@@ -242,7 +242,7 @@ void RenderExistenceMaskWithLiveShading(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
-	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
+	SceneData::FPrimitiveId ScenePrimitiveId,
 	FIntVector ExistenceTextureResolution,
 	// Output
 	FRDGTextureRef& ExistenceMaskTexture
@@ -292,7 +292,7 @@ void RenderExistenceMaskWithLiveShading(
 		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
-		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;
+		PassParameters->PrimitiveId = ScenePrimitiveId.Index;
 
 		// Ambient occlusion volume
 		PassParameters->VoxelResolution = ExistenceTextureResolution;
@@ -540,7 +540,7 @@ void RenderAmbientOcclusionWithLiveShadingAsFixedPoint(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
-	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
+	SceneData::FPrimitiveId ScenePrimitiveId,
 	// Intermediary data
 	FRDGTextureRef ExistenceMaskTexture,
 	FIntVector AmbientOcclusionTextureResolution,
@@ -595,7 +595,7 @@ void RenderAmbientOcclusionWithLiveShadingAsFixedPoint(
 		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
-		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;
+		PassParameters->PrimitiveId = ScenePrimitiveId.Index;
 
 		// Ambient occlusion volume
 		PassParameters->VoxelResolution = HeterogeneousVolumeInterface->GetVoxelResolution();
@@ -730,7 +730,7 @@ void RenderAmbientOcclusionWithLiveShading(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
-	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
+	SceneData::FPrimitiveId ScenePrimitiveId,
 	// Output
 	FRDGTextureRef& AmbientOcclusionTexture
 )
@@ -769,7 +769,7 @@ void RenderAmbientOcclusionWithLiveShading(
 			// Object
 			HeterogeneousVolumeInterface,
 			DefaultMaterialRenderProxy,
-			PersistentPrimitiveIndex,
+			ScenePrimitiveId,
 			// Mask
 			AmbientOcclusionTextureResolution,
 			ExistenceMaskTexture
@@ -796,7 +796,7 @@ void RenderAmbientOcclusionWithLiveShading(
 		// Object data
 		HeterogeneousVolumeInterface,
 		DefaultMaterialRenderProxy,
-		PersistentPrimitiveIndex,
+		ScenePrimitiveId,
 		DilatedExistenceMaskTexture,
 		AmbientOcclusionTextureResolution,
 		// Output

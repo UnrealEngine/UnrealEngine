@@ -80,7 +80,7 @@ void FLODHierarchySceneExtension::ClearVisibilityState(FViewInfo& View)
 #endif
 		FHLODVisibilityState& HLODState = ViewState->HLODVisibilityState;
 
-		if(HLODState.IsValidIndex(FPersistentPrimitiveIndex{ 0 }))
+		if(HLODState.IsValidIndex(SceneData::FPrimitiveId{ 0 }))
 		{
 			HLODState.PrimitiveFadingLODMap.Empty(0);
 			HLODState.PrimitiveFadingOutLODMap.Empty(0);
@@ -167,7 +167,7 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 			}
 
 			FHLODSceneNodeVisibilityState& NodeVisibility = VisibilityStates.FindOrAdd(SceneInfo->PrimitiveComponentId);
-			const FPersistentPrimitiveIndex ScenePrimitiveId = SceneInfo->GetPersistentIndex();
+			const SceneData::FPrimitiveId ScenePrimitiveId = SceneInfo->GetSceneDataId();
 			const TArray<FStaticMeshBatchRelevance>& NodeMeshRelevances = StaticMeshesView[ScenePrimitiveId].Relevances;
 
 			// Ignore already updated nodes, or those that we can't work with
@@ -251,7 +251,7 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 				}
 				else
 				{
-					checkf(0, TEXT("A HLOD Node's PersistentPrimitiveIndex was out of View.Relevancy bounds!"));
+					checkf(0, TEXT("A HLOD Node's ScenePrimitiveId was out of View.Relevancy bounds!"));
 				}
 			}
 
@@ -319,11 +319,11 @@ void FLODHierarchySceneExtension::ApplyNodeFadingToChildren(FSceneViewState* Vie
 				continue;
 			}
 
-			const FPersistentPrimitiveIndex ChildScenePrimitiveId = Child->GetPersistentIndex();
+			const SceneData::FPrimitiveId ChildScenePrimitiveId = Child->GetSceneDataId();
 
 			if (!HLODState.PrimitiveFadingLODMap.IsValidIndex(ChildScenePrimitiveId))
 			{
-				checkf(0, TEXT("A HLOD Child's PersistentPrimitiveIndex was out of FadingMap's bounds!"));
+				checkf(0, TEXT("A HLOD Child's ScenePrimitiveId was out of FadingMap's bounds!"));
 				continue;
 			}
 
@@ -365,11 +365,11 @@ void FLODHierarchySceneExtension::HideNodeChildren(FSceneViewState* ViewState, F
 					continue;
 				}
 
-				const FPersistentPrimitiveIndex ChildScenePrimitiveId = Child->GetPersistentIndex();
+				const SceneData::FPrimitiveId ChildScenePrimitiveId = Child->GetSceneDataId();
 
 				if (!HLODState.ForcedHiddenPrimitiveMap.IsValidIndex(ChildScenePrimitiveId))
 				{
-					checkf(0, TEXT("A HLOD Child's PersistentPrimitiveIndex was out of ForcedHidden's bounds!"));
+					checkf(0, TEXT("A HLOD Child's ScenePrimitiveId was out of ForcedHidden's bounds!"));
 					continue;
 				}
 

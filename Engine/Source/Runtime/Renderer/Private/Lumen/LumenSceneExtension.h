@@ -74,11 +74,11 @@ public:
 		return FLumenSceneDataIterator(*this);
 	}
 
-	TConstArrayView<int32> GetPrimitiveGroupIndices(FPersistentPrimitiveIndex PersistentIndex) const
+	TConstArrayView<int32> GetPrimitiveGroupIndices(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
-		if (PersistentIndex.IsValid() && PrimitiveGroupIndices.Contains(PersistentIndex))
+		if (ScenePrimitiveId.IsValid() && PrimitiveGroupIndices.Contains(ScenePrimitiveId))
 		{
-			return PrimitiveGroupIndices[PersistentIndex];
+			return PrimitiveGroupIndices[ScenePrimitiveId];
 		}
 		return TConstArrayView<int32>();
 	}

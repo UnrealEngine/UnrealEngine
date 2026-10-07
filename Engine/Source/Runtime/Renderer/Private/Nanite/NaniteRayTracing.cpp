@@ -1560,7 +1560,7 @@ namespace Nanite
 		check(Id != INDEX_NONE);
 
 		FInternalData* Data = Geometries[Id];
-		Data->PrimitiveId = SceneInfo->GetPersistentIndex().Index;
+		Data->PrimitiveId = SceneInfo->GetSceneDataId().Index;
 
 		VisibleGeometries.Add(Id);
 
@@ -1809,7 +1809,7 @@ namespace Nanite
 
 			if (NumInstanceSceneDataEntries > 0u)
 			{
-				LoadBalancer.Add(InstanceSceneDataOffset, NumInstanceSceneDataEntries, SceneInfo->GetPersistentIndex().Index);
+				LoadBalancer.Add(InstanceSceneDataOffset, NumInstanceSceneDataEntries, SceneInfo->GetSceneDataId().Index);
 			}
 		}
 
@@ -2286,7 +2286,7 @@ namespace Nanite
 					auto NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(Primitive->Proxy);
 					NaniteProxy->SetRayTracingDataOffset(Data.GetPrimitiveShaderDataOffset());
 
-					Primitive->Scene->GPUScene.AddPrimitiveToUpdate(Primitive->GetPersistentIndex(), EPrimitiveDirtyState::ChangedOther);
+					Primitive->Scene->GPUScene.AddPrimitiveToUpdate(Primitive->GetSceneDataId(), EPrimitiveDirtyState::ChangedOther);
 				}
 
 				ScheduledBuilds.Add(PendingBuild.GeometryId);
@@ -2403,7 +2403,7 @@ namespace Nanite
 							auto NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(Primitive->Proxy);
 							NaniteProxy->SetRayTracingDataOffset(Data.GetPrimitiveShaderDataOffset());
 
-							Primitive->Scene->GPUScene.AddPrimitiveToUpdate(Primitive->GetPersistentIndex(), EPrimitiveDirtyState::ChangedOther);
+							Primitive->Scene->GPUScene.AddPrimitiveToUpdate(Primitive->GetSceneDataId(), EPrimitiveDirtyState::ChangedOther);
 						}
 
 						ScheduledBuilds.Add(GeometryId);
@@ -5170,7 +5170,7 @@ namespace Nanite
 				auto NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(Primitive->Proxy);
 				NaniteProxy->SetRayTracingDataOffset(PrimitiveShaderDataOffset);
 
-				Primitive->Scene->GPUScene.AddPrimitiveToUpdate(Primitive->GetPersistentIndex(), EPrimitiveDirtyState::ChangedOther);
+				Primitive->Scene->GPUScene.AddPrimitiveToUpdate(Primitive->GetSceneDataId(), EPrimitiveDirtyState::ChangedOther);
 			}
 		}
 	}

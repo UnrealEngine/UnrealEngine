@@ -220,13 +220,13 @@ private:
 
 struct FGPUSceneInstanceRange
 {
-	FGPUSceneInstanceRange(FPersistentPrimitiveIndex InPrimitive, uint32 InInstanceSceneDataOffset, uint32 InNumInstanceSceneDataEntries)
+	FGPUSceneInstanceRange(SceneData::FPrimitiveId InPrimitive, uint32 InInstanceSceneDataOffset, uint32 InNumInstanceSceneDataEntries)
 		: Primitive(InPrimitive)
 		, InstanceSceneDataOffset(InInstanceSceneDataOffset)
 		, NumInstanceSceneDataEntries(InNumInstanceSceneDataEntries)
 	{}
 
-	FPersistentPrimitiveIndex Primitive;
+	SceneData::FPrimitiveId Primitive;
 	uint32 InstanceSceneDataOffset;
 	uint32 NumInstanceSceneDataEntries;
 };
@@ -255,7 +255,7 @@ public:
 	 * returns the offset to the first instance or INDEX_NONE if either the allocation failed or NumInstanceSceneDataEntries was zero.
 	 * Marks the instances as requiring update (actual update is handled later).
 	 */
-	int32 AllocateInstanceSceneDataSlots(FPersistentPrimitiveIndex PersistentPrimitiveIndex, int32 NumInstanceSceneDataEntries);
+	int32 AllocateInstanceSceneDataSlots(SceneData::FPrimitiveId ScenePrimitiveId, int32 NumInstanceSceneDataEntries);
 	
 	/**
 	 * Free the marked-for-update instance data slots for reuse.
@@ -284,7 +284,7 @@ public:
 	 * Queue the given primitive for upload to GPU at next call to Update.
 	 * May be called multiple times, dirty-flags are cumulative.
 	 */
-	void RENDERER_API AddPrimitiveToUpdate(FPersistentPrimitiveIndex PersistentPrimitiveIndex, EPrimitiveDirtyState DirtyState = EPrimitiveDirtyState::ChangedAll);
+	void RENDERER_API AddPrimitiveToUpdate(SceneData::FPrimitiveId ScenePrimitiveId, EPrimitiveDirtyState DirtyState = EPrimitiveDirtyState::ChangedAll);
 
 	// Throttled: injects force-reallocate instance updates for high-offset primitives so the normal update path
 	// relocates them lower and every extension reconciles. Called from FScene::Update. (r.GPUScene.Defrag.*)
@@ -296,8 +296,8 @@ public:
 	int32 GetNumPrimitives() const { return DynamicPrimitivesOffset; }
 	int32 GetMaxLightId() const { return NumGPULights; }
 	int32 GetNumLightmapDataItems() const { return LightmapDataAllocator.GetMaxSize(); }
-	int32 GetLightmapDataOffset(FPersistentPrimitiveIndex PersistentIndex) const;
-	int32 GetNumLightmapDataEntries(FPersistentPrimitiveIndex PersistentIndex) const;
+	int32 GetLightmapDataOffset(SceneData::FPrimitiveId ScenePrimitiveId) const;
+	int32 GetNumLightmapDataEntries(SceneData::FPrimitiveId ScenePrimitiveId) const;
 	FGPUSceneDynamicContext* GetCurrentDynamicContext() const { return CurrentDynamicContext; }
 	/**
 	 * Returns the highest instance ID that is represented in the GPU scene (which may be lower than the host allocated IDs due to various limits)

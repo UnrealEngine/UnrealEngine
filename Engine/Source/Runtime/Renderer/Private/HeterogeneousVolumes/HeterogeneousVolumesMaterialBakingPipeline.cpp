@@ -114,7 +114,7 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
+	const SceneData::FPrimitiveId& ScenePrimitiveId,
 	// Sample data
 	bool bJitter,
 	bool bLooseBounds,
@@ -161,7 +161,7 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
-		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;
+		PassParameters->PrimitiveId = ScenePrimitiveId.Index;
 
 		// Volume data
 		PassParameters->VolumeResolution = VolumeResolution;
@@ -210,7 +210,7 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
+	const SceneData::FPrimitiveId& ScenePrimitiveId,
 	// Sample data
 	bool bJitter,
 	bool bLooseBounds,
@@ -257,7 +257,7 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
-		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;
+		PassParameters->PrimitiveId = ScenePrimitiveId.Index;
 
 		// Volume data
 		PassParameters->VolumeResolution = VolumeResolution;

@@ -2455,7 +2455,7 @@ FViewInfo* FViewInfo::CreateSnapshot(EViewSnapshotType Type) const
 	return ViewSnapshotCache::Create(this, Type);
 }
 
-FInt32Range FViewInfo::GetDynamicMeshElementRange(FPersistentPrimitiveIndex ScenePrimitiveId) const
+FInt32Range FViewInfo::GetDynamicMeshElementRange(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
 	// DynamicMeshElementRanges contains valid values only for visible primitives with bDynamicRelevance.
 	if (PrimitiveVisibilityMap[ScenePrimitiveId])
@@ -5140,7 +5140,7 @@ void FSceneRenderer::UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandList
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = View.DirtyIndirectLightingCacheBufferPrimitives[Index];
 
-			FBitReference bInserted = UpdatedPrimitiveMap[PrimitiveSceneInfo->GetPersistentIndex()];
+			FBitReference bInserted = UpdatedPrimitiveMap[PrimitiveSceneInfo->GetSceneDataId()];
 			if (!bInserted)
 			{
 				IndirectLightingExtension->UpdateBufferContents(RHICmdList, PrimitiveSceneInfo);

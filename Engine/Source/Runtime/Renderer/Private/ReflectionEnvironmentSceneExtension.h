@@ -518,31 +518,31 @@ public:
 	/** Grows the per-primitive state to cover the scene's persistent primitive ids.  Render thread, outside relevance. */
 	void UpdatePrimitiveStateAllocation();
 
-	const FReflectionCaptureProxyBase* GetCachedReflectionCaptureProxy(FPersistentPrimitiveIndex PersistentIndex) const
+	const FReflectionCaptureProxyBase* GetCachedReflectionCaptureProxy(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
-		return PrimitiveStates.IsValidIndex(PersistentIndex) ? PrimitiveStates[PersistentIndex].CachedReflectionCaptureProxy : nullptr;
+		return PrimitiveStates.IsValidIndex(ScenePrimitiveId) ? PrimitiveStates[ScenePrimitiveId].CachedReflectionCaptureProxy : nullptr;
 	}
 
-	const FPlanarReflectionSceneProxy* GetCachedPlanarReflectionProxy(FPersistentPrimitiveIndex PersistentIndex) const
+	const FPlanarReflectionSceneProxy* GetCachedPlanarReflectionProxy(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
-		return PrimitiveStates.IsValidIndex(PersistentIndex) ? PrimitiveStates[PersistentIndex].CachedPlanarReflectionProxy : nullptr;
+		return PrimitiveStates.IsValidIndex(ScenePrimitiveId) ? PrimitiveStates[ScenePrimitiveId].CachedPlanarReflectionProxy : nullptr;
 	}
 
 	/** Sorted capture index of the primitive's cached capture proxy, or index 0 (the default black cubemap) when none is cached. */
-	int32 GetSingleCaptureIndex(FPersistentPrimitiveIndex PersistentIndex) const;
+	int32 GetSingleCaptureIndex(SceneData::FPrimitiveId ScenePrimitiveId) const;
 
 	/** Returns whether the primitive needs to call CacheReflectionCaptures. */
-	bool NeedsCachedReflectionCaptureUpdate(FPersistentPrimitiveIndex PersistentIndex) const;
+	bool NeedsCachedReflectionCaptureUpdate(SceneData::FPrimitiveId ScenePrimitiveId) const;
 
 	/** Caches the closest reflection capture and planar reflection for the primitive.  Returns true if either changed. */
 	bool CacheReflectionCaptures(const FPrimitiveSceneInfo* PrimitiveSceneInfo) const;
 
 	/** Flags the primitive for a cached capture refresh on the next render (e.g. after a transform change). */
-	void RequestCachedReflectionCaptureUpdate(FPersistentPrimitiveIndex PersistentIndex);
+	void RequestCachedReflectionCaptureUpdate(SceneData::FPrimitiveId ScenePrimitiveId);
 
 	/** Clears the cached capture for the primitive if it referenced ChangedProxy (or unconditionally when null). */
-	void RemoveCachedReflectionCapture(FPersistentPrimitiveIndex PersistentIndex, const FReflectionCaptureProxyBase* ChangedProxy = nullptr);
-	void RemoveCachedPlanarReflection(FPersistentPrimitiveIndex PersistentIndex, const FPlanarReflectionSceneProxy* ChangedProxy = nullptr);
+	void RemoveCachedReflectionCapture(SceneData::FPrimitiveId ScenePrimitiveId, const FReflectionCaptureProxyBase* ChangedProxy = nullptr);
+	void RemoveCachedPlanarReflection(SceneData::FPrimitiveId ScenePrimitiveId, const FPlanarReflectionSceneProxy* ChangedProxy = nullptr);
 
 	/** Bulk variants used when a capture is removed from the scene, or when the platform stops caching captures. */
 	void RemoveCachedReflectionCaptureFromAllPrimitives(const FReflectionCaptureProxyBase* ChangedProxy = nullptr);

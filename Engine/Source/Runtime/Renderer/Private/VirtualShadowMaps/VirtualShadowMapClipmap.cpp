@@ -628,16 +628,16 @@ void FVirtualShadowMapClipmap::OnPrimitiveRendered(const FPrimitiveSceneInfo* Pr
 {
 	if (PerLightCacheEntry.IsValid())
 	{
-		FPersistentPrimitiveIndex PersistentPrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+		SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 		const int32 RenderedPrimitivesMaxNum = PerLightCacheEntry->RenderedPrimitives.Num();
-		check(PersistentPrimitiveId.IsValid());
-		check(PersistentPrimitiveId.Index < RenderedPrimitivesMaxNum);
+		check(ScenePrimitiveId.IsValid());
+		check(ScenePrimitiveId.Index < RenderedPrimitivesMaxNum);
 
 		// Check previous-frame state to detect transition from hidden->visible
-		const bool bPrimitiveRevealed = !PerLightCacheEntry->RenderedPrimitives[PersistentPrimitiveId.Index];
-		
+		const bool bPrimitiveRevealed = !PerLightCacheEntry->RenderedPrimitives[ScenePrimitiveId.Index];
+
 		// update current frame-state.
-		LazyInitAndSetBitArray(RenderedPrimitives, PersistentPrimitiveId.Index, true, RenderedPrimitivesMaxNum);
+		LazyInitAndSetBitArray(RenderedPrimitives, ScenePrimitiveId.Index, true, RenderedPrimitivesMaxNum);
 
 		// update cached state (this is checked & cleared whenever a primitive is invalidating the VSM).
 		PerLightCacheEntry->OnPrimitiveRendered(PrimitiveSceneInfo, bPrimitiveRevealed);

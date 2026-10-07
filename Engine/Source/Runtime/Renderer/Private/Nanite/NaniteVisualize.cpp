@@ -512,7 +512,7 @@ void DisplayPicking(const FScene* Scene, const FNanitePickingFeedback& PickingFe
 		return;
 	}
 
-	const FPersistentPrimitiveIndex ScenePrimitiveId{ int32(PickingFeedback.PrimitiveId) };
+	const SceneData::FPrimitiveId ScenePrimitiveId{ int32(PickingFeedback.PrimitiveId) };
 	if (!Scene->PrimitiveData.IsValidIndex(ScenePrimitiveId))
 	{
 		return;
@@ -985,7 +985,7 @@ static FRDGBufferRef BuildStreamingDeficitBuffer(FRDGBuilder& GraphBuilder, cons
 	const auto StaticMeshes = Scene.GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
 
 	auto PrimitiveSceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
-	for (const FPersistentPrimitiveIndex ScenePrimitiveId : Scene.PrimitiveData.GetIdView())
+	for (const SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView())
 	{
 		const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneInfos[ScenePrimitiveId];
 		const FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;

@@ -16,23 +16,23 @@ FLightingAttachmentGroupSceneExtension::FLightingAttachmentGroupSceneExtension(F
 {
 }
 
-FLightingAttachmentGroupSceneExtension::FLightingAttachment FLightingAttachmentGroupSceneExtension::GetLightingAttachment(FPersistentPrimitiveIndex InPersistentIndex) const
+FLightingAttachmentGroupSceneExtension::FLightingAttachment FLightingAttachmentGroupSceneExtension::GetLightingAttachment(SceneData::FPrimitiveId InScenePrimitiveId) const
 {
-	if (InPersistentIndex.IsValid() && Attachments.Contains(InPersistentIndex))
+	if (InScenePrimitiveId.IsValid() && Attachments.Contains(InScenePrimitiveId))
 	{
-		return Attachments[InPersistentIndex];
+		return Attachments[InScenePrimitiveId];
 	}
 
 	return FLightingAttachment();
 }
 
-void FLightingAttachmentGroupSceneExtension::GatherLightingAttachmentGroupPrimitives(FPersistentPrimitiveIndex InPersistentIndex, TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator>& OutPrimitiveIds) const
+void FLightingAttachmentGroupSceneExtension::GatherLightingAttachmentGroupPrimitives(SceneData::FPrimitiveId InScenePrimitiveId, TArray<SceneData::FPrimitiveId, SceneRenderingAllocator>& OutPrimitiveIds) const
 {
-	OutPrimitiveIds.Add(InPersistentIndex);
+	OutPrimitiveIds.Add(InScenePrimitiveId);
 
-	if (Groups.Contains(InPersistentIndex))
+	if (Groups.Contains(InScenePrimitiveId))
 	{
-		for (FPersistentPrimitiveIndex MemberId : Groups[InPersistentIndex].Members)
+		for (SceneData::FPrimitiveId MemberId : Groups[InScenePrimitiveId].Members)
 		{
 			checkSlow(!OutPrimitiveIds.Contains(MemberId));
 			OutPrimitiveIds.Add(MemberId);
@@ -40,15 +40,15 @@ void FLightingAttachmentGroupSceneExtension::GatherLightingAttachmentGroupPrimit
 	}
 }
 
-FBoxSphereBounds FLightingAttachmentGroupSceneExtension::GetAttachmentGroupBounds(FPersistentPrimitiveIndex InPersistentIndex) const
+FBoxSphereBounds FLightingAttachmentGroupSceneExtension::GetAttachmentGroupBounds(SceneData::FPrimitiveId InScenePrimitiveId) const
 {
 	const auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
 
-	FBoxSphereBounds Bounds = PrimitiveBounds[InPersistentIndex].BoxSphereBounds;
+	FBoxSphereBounds Bounds = PrimitiveBounds[InScenePrimitiveId].BoxSphereBounds;
 
-	if (Groups.Contains(InPersistentIndex))
+	if (Groups.Contains(InScenePrimitiveId))
 	{
-		for (FPersistentPrimitiveIndex MemberId : Groups[InPersistentIndex].Members)
+		for (SceneData::FPrimitiveId MemberId : Groups[InScenePrimitiveId].Members)
 		{
 			Bounds = Bounds + PrimitiveBounds[MemberId].BoxSphereBounds;
 		}
@@ -59,35 +59,35 @@ FBoxSphereBounds FLightingAttachmentGroupSceneExtension::GetAttachmentGroupBound
 
 void FLightingAttachmentGroupSceneExtension::LinkPrimitive(FAttachmentsWriteView& AttachmentsRW, FGroupsWriteView& GroupsRW, const FPrimitiveSceneInfo& SceneInfo, FPrimitiveComponentId InAttachmentRootId)
 {
-	const FPersistentPrimitiveIndex PersistentIndex = SceneInfo.GetPersistentIndex();
+	const SceneData::FPrimitiveId ScenePrimitiveId = SceneInfo.GetSceneDataId();
 
 	if (InAttachmentRootId.IsValid())
 	{
-		FLightingAttachment& Attachment = AttachmentsRW[PersistentIndex];
+		FLightingAttachment& Attachment = AttachmentsRW[ScenePrimitiveId];
 		Attachment.RootId = InAttachmentRootId;
-		Attachment.ParentId = FPersistentPrimitiveIndex();
+		Attachment.ParentId = SceneData::FPrimitiveId();
 
 		// Attach to the group parent if one is currently registered for the root.
-		const FPersistentPrimitiveIndex ParentId = Scene.GetPersistentPrimitiveIndex(InAttachmentRootId);
-		if (ParentId.IsValid() && GroupsRW.Contains(ParentId) && GroupsRW[ParentId].bIsGroupParent)
+		const SceneData::FPrimitiveId ParentScenePrimitiveId = Scene.GetPersistentPrimitiveIndex(InAttachmentRootId);
+		if (ParentScenePrimitiveId.IsValid() && GroupsRW.Contains(ParentScenePrimitiveId) && GroupsRW[ParentScenePrimitiveId].bIsGroupParent)
 		{
-			Attachment.ParentId = ParentId;
-			GroupsRW[ParentId].Members.Add(PersistentIndex);
+			Attachment.ParentId = ParentScenePrimitiveId;
+			GroupsRW[ParentScenePrimitiveId].Members.Add(ScenePrimitiveId);
 		}
 	}
 	else if (SceneInfo.Proxy->LightAttachmentsAsGroup())
 	{
-		FLightingAttachmentGroup& Group = GroupsRW[PersistentIndex];
+		FLightingAttachmentGroup& Group = GroupsRW[ScenePrimitiveId];
 		Group.bIsGroupParent = true;
 
 		// Claim any already-registered children waiting on this root.
 		for (SceneData::FChunkBitMask::FSetBitIterator It(AttachmentsRW.GetValidMask()); It; ++It)
 		{
-			const FPersistentPrimitiveIndex ChildId { It.GetIndex() };
+			const SceneData::FPrimitiveId ChildId { It.GetIndex() };
 			FLightingAttachment& Attachment = AttachmentsRW[ChildId];
 			if (Attachment.RootId == SceneInfo.PrimitiveComponentId)
 			{
-				Attachment.ParentId = PersistentIndex;
+				Attachment.ParentId = ScenePrimitiveId;
 				Group.Members.Add(ChildId);
 			}
 		}
@@ -96,27 +96,27 @@ void FLightingAttachmentGroupSceneExtension::LinkPrimitive(FAttachmentsWriteView
 
 void FLightingAttachmentGroupSceneExtension::UnlinkPrimitive(FAttachmentsWriteView& AttachmentsRW, FGroupsWriteView& GroupsRW, const FPrimitiveSceneInfo& SceneInfo)
 {
-	const FPersistentPrimitiveIndex PersistentIndex = SceneInfo.GetPersistentIndex();
+	const SceneData::FPrimitiveId ScenePrimitiveId = SceneInfo.GetSceneDataId();
 
-	if (AttachmentsRW.Contains(PersistentIndex) && AttachmentsRW[PersistentIndex].RootId.IsValid())
+	if (AttachmentsRW.Contains(ScenePrimitiveId) && AttachmentsRW[ScenePrimitiveId].RootId.IsValid())
 	{
-		FLightingAttachment& Attachment = AttachmentsRW[PersistentIndex];
+		FLightingAttachment& Attachment = AttachmentsRW[ScenePrimitiveId];
 
 		// The parent may have unlinked (and cleared its members) earlier in the same update.
 		if (Attachment.ParentId.IsValid() && GroupsRW.Contains(Attachment.ParentId))
 		{
-			GroupsRW[Attachment.ParentId].Members.RemoveSwap(PersistentIndex);
+			GroupsRW[Attachment.ParentId].Members.RemoveSwap(ScenePrimitiveId);
 		}
 
 		Attachment = FLightingAttachment();
 	}
-	else if (GroupsRW.Contains(PersistentIndex) && GroupsRW[PersistentIndex].bIsGroupParent)
+	else if (GroupsRW.Contains(ScenePrimitiveId) && GroupsRW[ScenePrimitiveId].bIsGroupParent)
 	{
-		FLightingAttachmentGroup& Group = GroupsRW[PersistentIndex];
+		FLightingAttachmentGroup& Group = GroupsRW[ScenePrimitiveId];
 
-		for (FPersistentPrimitiveIndex MemberId : Group.Members)
+		for (SceneData::FPrimitiveId MemberId : Group.Members)
 		{
-			AttachmentsRW[MemberId].ParentId = FPersistentPrimitiveIndex();
+			AttachmentsRW[MemberId].ParentId = SceneData::FPrimitiveId();
 		}
 
 		Group = FLightingAttachmentGroup();
@@ -162,7 +162,7 @@ public:
 			{
 				// AddToScene computed the occlusion flags before the attachment root was registered.
 				// Must stay synchronous: the flags are consumed by the visibility tasks launched at the end of the scene update.
-				OcclusionFlagsRW[PrimitiveSceneInfo->GetPersistentIndex()] |= EOcclusionFlags::AllowApproximateOcclusion;
+				OcclusionFlagsRW[PrimitiveSceneInfo->GetSceneDataId()] |= EOcclusionFlags::AllowApproximateOcclusion;
 			}
 		}
 
@@ -172,7 +172,7 @@ public:
 			Extension.UnlinkPrimitive(AttachmentsRW, GroupsRW, *Item.SceneInfo);
 			Extension.LinkPrimitive(AttachmentsRW, GroupsRW, *Item.SceneInfo, Item.Payload.Value);
 
-			uint8& OcclusionFlags = OcclusionFlagsRW[Item.SceneInfo->GetPersistentIndex()];
+			uint8& OcclusionFlags = OcclusionFlagsRW[Item.SceneInfo->GetSceneDataId()];
 			if (Item.Payload.Value.IsValid())
 			{
 				OcclusionFlags |= EOcclusionFlags::AllowApproximateOcclusion;

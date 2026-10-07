@@ -170,7 +170,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 	const float DefaultDiffuseScale = ParameterStore.GetParameterValueOrDefault(Properties->DiffuseScaleBinding.GetParamMapBindableVariable(), Properties->DiffuseScale);
 
 	const float InverseExposureBlend = Properties->bOverrideInverseExposureBlend ? Properties->InverseExposureBlend : GetDefault<UNiagaraSettings>()->DefaultLightInverseExposureBlend;
-	const int32 SourcePrimitiveId = Proxy->GetPrimitiveSceneInfo()->GetPersistentIndex().Index;
+	const int32 SourcePrimitiveId = Proxy->GetPrimitiveSceneInfo()->GetSceneDataId().Index;
 
 	// Particles Source mode?
 	if (Properties->SourceMode == ENiagaraRendererSourceDataMode::Particles)

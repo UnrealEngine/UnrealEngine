@@ -32,18 +32,18 @@ public:
 	 * Requests are processed at the next scene update and IDs for removed primitives are silently skipped.
 	 * Should be called from the render thread.
 	 */
-	virtual void AddPrimitive(FPersistentPrimitiveIndex PersistentPrimitiveIndex) = 0;
+	virtual void AddPrimitive(SceneData::FPrimitiveId ScenePrimitiveId) = 0;
 
 	/**
 	 * Bulk form of AddPrimitive.
 	 */
-	virtual void AddPrimitives(TConstArrayView<FPersistentPrimitiveIndex> PersistentPrimitiveIndices) = 0;
+	virtual void AddPrimitives(TConstArrayView<SceneData::FPrimitiveId> ScenePrimitiveIds) = 0;
 
 	/**
-	 * Add a range of instances for invalidation. 
+	 * Add a range of instances for invalidation.
 	 * Should be called from the render thread.
 	 */
-	virtual void AddInstanceRange(FPersistentPrimitiveIndex PersistentPrimitiveIndex, uint32 InstanceSceneDataOffset, uint32 NumInstanceSceneDataEntries) = 0;
+	virtual void AddInstanceRange(SceneData::FPrimitiveId ScenePrimitiveId, uint32 InstanceSceneDataOffset, uint32 NumInstanceSceneDataEntries) = 0;
 };
 
 }

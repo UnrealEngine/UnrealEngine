@@ -33,23 +33,23 @@ public:
 		FPrimitiveComponentId RootId;
 
 		/** The group parent primitive. Valid iff a bLightAttachmentsAsGroup parent for RootId is currently registered. */
-		FPersistentPrimitiveIndex ParentId;
+		SceneData::FPrimitiveId ParentId;
 	};
 
 	/** The attachment state of a primitive. Returns defaults for primitives that are not lighting-attached. */
-	FLightingAttachment GetLightingAttachment(FPersistentPrimitiveIndex InPersistentIndex) const;
+	FLightingAttachment GetLightingAttachment(SceneData::FPrimitiveId InScenePrimitiveId) const;
 
 	/**
 	 * Builds an array of all primitives in the given primitive's attachment group, the primitive itself first.
 	 * Group members are only appended for registered group parents.
 	 */
-	void GatherLightingAttachmentGroupPrimitives(FPersistentPrimitiveIndex InPersistentIndex, TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator>& OutPrimitiveIds) const;
+	void GatherLightingAttachmentGroupPrimitives(SceneData::FPrimitiveId InScenePrimitiveId, TArray<SceneData::FPrimitiveId, SceneRenderingAllocator>& OutPrimitiveIds) const;
 
 	/**
 	 * Cumulative bounds of the given primitive and all primitives in its attachment group.
 	 * For anything but registered group parents this is just the primitive's own bounds.
 	 */
-	FBoxSphereBounds GetAttachmentGroupBounds(FPersistentPrimitiveIndex InPersistentIndex) const;
+	FBoxSphereBounds GetAttachmentGroupBounds(SceneData::FPrimitiveId InScenePrimitiveId) const;
 
 	/** Declares the read access a declared task needs to call the attachment queries above. */
 	SceneData::FParameters& DeclareReadAccess(SceneData::FParameters& Params) const
@@ -64,7 +64,7 @@ private:
 	struct FLightingAttachmentGroup
 	{
 		/** The primitives in the attachment group. Expected to be small. */
-		TArray<FPersistentPrimitiveIndex> Members;
+		TArray<SceneData::FPrimitiveId> Members;
 
 		/** True while the primitive is registered as a group parent. Sparse entries linger until the primitive leaves the scene. */
 		bool bIsGroupParent = false;

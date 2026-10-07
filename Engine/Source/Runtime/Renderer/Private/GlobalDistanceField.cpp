@@ -2369,7 +2369,7 @@ static void UpdateGlobalDistanceFieldCache(
 				const FPrimitiveSceneInfo* HeightfieldPrimitiveSceneInfo = DistanceFieldSceneData.HeightfieldPrimitives[HeightfieldPrimitiveIndex];
 				const FPrimitiveSceneProxy* HeightfieldPrimitiveProxy = HeightfieldPrimitiveSceneInfo->Proxy;
 				const FBoxSphereBounds& PrimitiveBounds = HeightfieldPrimitiveProxy->GetBounds();
-				const uint32 GPUSceneInstanceIndex = InstanceDataAllocations[HeightfieldPrimitiveSceneInfo->GetPersistentIndex()].InstanceSceneDataOffset;
+				const uint32 GPUSceneInstanceIndex = InstanceDataAllocations[HeightfieldPrimitiveSceneInfo->GetSceneDataId()].InstanceSceneDataOffset;
 
 				if (HeightfieldPrimitiveProxy->HeightfieldHasPendingStreaming())
 				{

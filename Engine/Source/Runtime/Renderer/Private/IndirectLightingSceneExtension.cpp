@@ -48,34 +48,34 @@ void FIndirectLightingSceneExtension::FinalizeCacheUpdates(FRHICommandListBase& 
 	Cache.FinalizeCacheUpdates(RHICmdList, &Scene, Renderer, TaskData);
 }
 
-TUniformBufferRef<FIndirectLightingCacheUniformParameters> FIndirectLightingSceneExtension::GetUniformBuffer(FPersistentPrimitiveIndex PersistentIndex) const
+TUniformBufferRef<FIndirectLightingCacheUniformParameters> FIndirectLightingSceneExtension::GetUniformBuffer(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
-	if (UniformBuffers.Contains(PersistentIndex))
+	if (UniformBuffers.Contains(ScenePrimitiveId))
 	{
-		return UniformBuffers[PersistentIndex];
+		return UniformBuffers[ScenePrimitiveId];
 	}
 	return TUniformBufferRef<FIndirectLightingCacheUniformParameters>();
 }
 
-const FIndirectLightingCacheAllocation* FIndirectLightingSceneExtension::GetAllocation(FPersistentPrimitiveIndex PersistentIndex) const
+const FIndirectLightingCacheAllocation* FIndirectLightingSceneExtension::GetAllocation(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
 	AllocationUpdateTask.Wait();
-	if (Allocations.IsValidId(PersistentIndex))
+	if (Allocations.IsValidId(ScenePrimitiveId))
 	{
-		return Allocations[PersistentIndex];
+		return Allocations[ScenePrimitiveId];
 	}
 	return nullptr;
 }
 
-bool FIndirectLightingSceneExtension::NeedsBufferUpdate(FPersistentPrimitiveIndex PersistentIndex) const
+bool FIndirectLightingSceneExtension::NeedsBufferUpdate(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
-	return BufferDirty.IsValidIndex(PersistentIndex) && BufferDirty[PersistentIndex];
+	return BufferDirty.IsValidIndex(ScenePrimitiveId) && BufferDirty[ScenePrimitiveId];
 }
 
-void FIndirectLightingSceneExtension::MarkBufferDirty(FPersistentPrimitiveIndex PersistentIndex)
+void FIndirectLightingSceneExtension::MarkBufferDirty(SceneData::FPrimitiveId ScenePrimitiveId)
 {
-	BufferDirty.PadToId(PersistentIndex);
-	BufferDirty[PersistentIndex] = true;
+	BufferDirty.PadToId(ScenePrimitiveId);
+	BufferDirty[ScenePrimitiveId] = true;
 }
 
 bool FIndirectLightingSceneExtension::HasPrecomputedLightVolumes(const FScene* Scene)
@@ -106,15 +106,15 @@ void FIndirectLightingSceneExtension::ApplyWorldOffset(const FVector& InOffset)
 	Cache.SetLightingCacheDirty(&Scene, nullptr);
 }
 
-void FIndirectLightingSceneExtension::SetAllocation(FPersistentPrimitiveIndex PersistentIndex, const FIndirectLightingCacheAllocation* Allocation)
+void FIndirectLightingSceneExtension::SetAllocation(SceneData::FPrimitiveId ScenePrimitiveId, const FIndirectLightingCacheAllocation* Allocation)
 {
-	Allocations.GetWriteView()[PersistentIndex] = Allocation;
+	Allocations.GetWriteView()[ScenePrimitiveId] = Allocation;
 }
 
 void FIndirectLightingSceneExtension::UpdateBufferContents(FRHICommandListBase& RHICmdList, const FPrimitiveSceneInfo* PrimitiveSceneInfo)
 {
-	const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
-	if (!NeedsBufferUpdate(PersistentIndex))
+	const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
+	if (!NeedsBufferUpdate(ScenePrimitiveId))
 	{
 		return;
 	}
@@ -122,7 +122,7 @@ void FIndirectLightingSceneExtension::UpdateBufferContents(FRHICommandListBase& 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateIndirectLightingCacheBuffer);
 
 	const FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;
-	const FIndirectLightingCacheAllocation* Allocation = GetAllocation(PersistentIndex);
+	const FIndirectLightingCacheAllocation* Allocation = GetAllocation(ScenePrimitiveId);
 
 	if (Scene.GetFeatureLevel() < ERHIFeatureLevel::SM5
 		&& Scene.VolumetricLightmapSceneData.HasData()
@@ -142,7 +142,7 @@ void FIndirectLightingSceneExtension::UpdateBufferContents(FRHICommandListBase& 
 		UpdateBufferContents(RHICmdList, PrimitiveSceneInfo, nullptr, nullptr, FVector(0.0f, 0.0f, 0.0f), 0, nullptr);
 	}
 
-	BufferDirty[PersistentIndex] = false;
+	BufferDirty[ScenePrimitiveId] = false;
 }
 
 void FIndirectLightingSceneExtension::UpdateBufferContents(
@@ -166,7 +166,7 @@ void FIndirectLightingSceneExtension::UpdateBufferContents(
 		VolumetricLightmapSceneData);
 
 	// Updating the contents does not mutate array state, so a ref copy avoids a per-element write scope.
-	TUniformBufferRef<FIndirectLightingCacheUniformParameters> UniformBuffer = GetUniformBuffer(PrimitiveSceneInfo->GetPersistentIndex());
+	TUniformBufferRef<FIndirectLightingCacheUniformParameters> UniformBuffer = GetUniformBuffer(PrimitiveSceneInfo->GetSceneDataId());
 	if (UniformBuffer)
 	{
 		UniformBuffer.UpdateUniformBufferImmediate(RHICmdList, Parameters);
@@ -192,9 +192,9 @@ void FIndirectLightingSceneExtension::AddAllocationUpdateTask(FRDGBuilder& Graph
 		auto Filter = Scene.PrimitiveData.MakeFilter()
 			.Dirty(Scene.PrimitiveData.PendingAddToScene);
 
-		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Filter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Filter))
 		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(PersistentIndex);
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(ScenePrimitiveId);
 			if (PrimitiveSceneInfo == nullptr)
 			{
 				continue;
@@ -212,7 +212,7 @@ void FIndirectLightingSceneExtension::AddAllocationUpdateTask(FRDGBuilder& Graph
 					PrimitiveAllocation = Cache.AllocatePrimitive(PrimitiveSceneInfo, true);
 				}
 				PrimitiveAllocation->SetDirty();
-				AllocationsRW[PersistentIndex] = PrimitiveAllocation;
+				AllocationsRW[ScenePrimitiveId] = PrimitiveAllocation;
 			}
 		}
 	});
@@ -222,12 +222,12 @@ void FIndirectLightingSceneExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBu
 {
 	FScene& Scene = Extension->Scene;
 
-	for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().OnlyDeleted()))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().OnlyDeleted()))
 	{
 		// Persistent IDs are recycled; the dirty state must not leak to the next occupant.
-		if (Extension->BufferDirty.IsValidIndex(PersistentIndex))
+		if (Extension->BufferDirty.IsValidIndex(ScenePrimitiveId))
 		{
-			Extension->BufferDirty[PersistentIndex] = false;
+			Extension->BufferDirty[ScenePrimitiveId] = false;
 		}
 	}
 }
@@ -239,7 +239,7 @@ void FIndirectLightingSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphB
 	// Pre-pad so marks from the allocation-update task and the per-frame cache update never reallocate the bit array under concurrent readers.
 	if (Scene.GetMaxPersistentPrimitiveIndex() > 0)
 	{
-		Extension->BufferDirty.PadToId(FPersistentPrimitiveIndex{ Scene.GetMaxPersistentPrimitiveIndex() - 1 });
+		Extension->BufferDirty.PadToId(SceneData::FPrimitiveId{ Scene.GetMaxPersistentPrimitiveIndex() - 1 });
 	}
 
 	// Create indirect lighting cache uniform buffers before mesh draw commands are (re)cached, as they get stored inside cached mesh commands.
@@ -251,9 +251,9 @@ void FIndirectLightingSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphB
 			.IncludeAdded()
 			.Dirty(Scene.PrimitiveData.PendingAddStaticMeshes);
 
-		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Filter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Filter))
 		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(PersistentIndex);
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(ScenePrimitiveId);
 			if (PrimitiveSceneInfo == nullptr)
 			{
 				continue;
@@ -263,7 +263,7 @@ void FIndirectLightingSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphB
 			if (Proxy->WillEverBeLit()
 				&& ((Proxy->HasStaticLighting() && Proxy->NeedsUnbuiltPreviewLighting()) || (Proxy->IsMovable() && Proxy->GetIndirectLightingCacheQuality() != ILCQ_Off) || Proxy->GetLightmapType() == ELightmapType::ForceVolumetric))
 			{
-				TUniformBufferRef<FIndirectLightingCacheUniformParameters>& UniformBuffer = UniformBuffersRW[PersistentIndex];
+				TUniformBufferRef<FIndirectLightingCacheUniformParameters>& UniformBuffer = UniformBuffersRW[ScenePrimitiveId];
 				if (!UniformBuffer)
 				{
 					FIndirectLightingCacheUniformParameters Parameters;
@@ -289,12 +289,12 @@ void FIndirectLightingSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphB
 		auto Filter = Scene.PrimitiveData.MakeFilter()
 			.Dirty(Scene.PrimitiveData.PendingAddToScene);
 
-		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Filter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Filter))
 		{
 			// Dirty bits can name IDs freed later in the same update.
-			if (Scene.GetPrimitiveSceneInfo(PersistentIndex) != nullptr)
+			if (Scene.GetPrimitiveSceneInfo(ScenePrimitiveId) != nullptr)
 			{
-				Extension->MarkBufferDirty(PersistentIndex);
+				Extension->MarkBufferDirty(ScenePrimitiveId);
 			}
 		}
 	}

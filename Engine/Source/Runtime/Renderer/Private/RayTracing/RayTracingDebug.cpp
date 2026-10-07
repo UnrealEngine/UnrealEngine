@@ -1203,10 +1203,10 @@ static void PrintTopKMostHitMessage(FRDGBuilder& GraphBuilder, const FScene& Sce
 		{
 			const uint32 PrimitiveID = HitStatsArray[HitStatsID].PrimitiveID;
 
-			FPersistentPrimitiveIndex PersistentPrimitiveIndex;
-			PersistentPrimitiveIndex.Index = PrimitiveID;
+			SceneData::FPrimitiveId ScenePrimitiveId;
+			ScenePrimitiveId.Index = PrimitiveID;
 
-			FPrimitiveSceneInfo* SceneInfo = Scene.GetPrimitiveSceneInfo(PersistentPrimitiveIndex);
+			FPrimitiveSceneInfo* SceneInfo = Scene.GetPrimitiveSceneInfo(ScenePrimitiveId);
 
 			if (SceneInfo == nullptr)
 			{

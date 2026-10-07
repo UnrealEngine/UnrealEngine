@@ -339,7 +339,7 @@ static void ProcessPrimitiveUpdate(
 	bool bIsAddOperation,
 	FDistanceFieldSceneExtension& DistanceFieldSceneData,
 	FDistanceFieldSceneExtension::FRegistrationsWriteView& RegistrationsRW,
-	FPersistentPrimitiveIndex ScenePrimitiveId,
+	SceneData::FPrimitiveId ScenePrimitiveId,
 	FPrimitiveSceneInfo* PrimitiveSceneInfo,
 	TArray<FMatrix>& InstanceLocalToWorldTmpStorage,
 	TArray<FDistanceFieldAssetMipId>& DistanceFieldAssetAdds,
@@ -537,16 +537,16 @@ void FDistanceFieldSceneExtensionUpdater::ProcessPendingOperations()
 		auto RemoveFilter = Scene.PrimitiveData.MakeFilter()
 			.Dirty(Ext.PendingRemovePrimitives);
 
-		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(RemoveFilter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(RemoveFilter))
 		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[PersistentIndex];
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 
-			if (!PrimitiveSceneInfo || !RegistrationsRW.Contains(PersistentIndex))
+			if (!PrimitiveSceneInfo || !RegistrationsRW.Contains(ScenePrimitiveId))
 			{
 				continue;
 			}
 
-			FDistanceFieldRegistration& Registration = RegistrationsRW[PersistentIndex];
+			FDistanceFieldRegistration& Registration = RegistrationsRW[ScenePrimitiveId];
 
 			if (Registration.InstanceIndices.IsEmpty())
 			{
@@ -578,9 +578,9 @@ void FDistanceFieldSceneExtensionUpdater::ProcessPendingOperations()
 		auto AddedFilter = Scene.PrimitiveData.MakeFilter()
 			.IncludeAdded();
 
-		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(AddedFilter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(AddedFilter))
 		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[PersistentIndex];
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 
 			if (!PrimitiveSceneInfo || !FDistanceFieldSceneExtension::IncludePrimitiveInSceneData(Ext.bTrackAllPrimitives, PrimitiveSceneInfo->Proxy))
 			{
@@ -598,7 +598,7 @@ void FDistanceFieldSceneExtensionUpdater::ProcessPendingOperations()
 					true,
 					Ext,
 					RegistrationsRW,
-					PersistentIndex,
+					ScenePrimitiveId,
 					PrimitiveSceneInfo,
 					InstanceLocalToPrimitiveTransforms,
 					Ext.PendingAssetAdds,
@@ -612,9 +612,9 @@ void FDistanceFieldSceneExtensionUpdater::ProcessPendingOperations()
 			.Dirty(Scene.PrimitiveData.Transforms)
 			.Dirty(Scene.PrimitiveData.PrimitiveBounds);
 
-		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(UpdateFilter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(UpdateFilter))
 		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[PersistentIndex];
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 
 			if (!PrimitiveSceneInfo || !FDistanceFieldSceneExtension::IncludePrimitiveInSceneData(Ext.bTrackAllPrimitives, PrimitiveSceneInfo->Proxy))
 			{
@@ -622,15 +622,15 @@ void FDistanceFieldSceneExtensionUpdater::ProcessPendingOperations()
 			}
 
 			// Added primitives land in the Transforms mask via seeding; they were registered above.
-			if (Scene.PrimitiveData.DirtyState.IsAdded(PersistentIndex))
+			if (Scene.PrimitiveData.DirtyState.IsAdded(ScenePrimitiveId))
 			{
 				continue;
 			}
 
-			const bool bRegistered = RegistrationsRW.Contains(PersistentIndex) && !RegistrationsRW[PersistentIndex].InstanceIndices.IsEmpty();
+			const bool bRegistered = RegistrationsRW.Contains(ScenePrimitiveId) && !RegistrationsRW[ScenePrimitiveId].InstanceIndices.IsEmpty();
 
 			// Transform dirt on unregistered primitives (e.g. hidden movers) must not re-add.
-			if (!bRegistered && !Ext.PendingUpdatePrimitives.IsDirty(PersistentIndex))
+			if (!bRegistered && !Ext.PendingUpdatePrimitives.IsDirty(ScenePrimitiveId))
 			{
 				continue;
 			}
@@ -642,7 +642,7 @@ void FDistanceFieldSceneExtensionUpdater::ProcessPendingOperations()
 
 			// Registered primitives update what was registered; only re-adds consult the proxy.
 			const bool bSupportsDistanceField = bRegistered
-				? RegistrationsRW[PersistentIndex].bSupportsDistanceFieldRepresentation
+				? RegistrationsRW[ScenePrimitiveId].bSupportsDistanceFieldRepresentation
 				// TODO: In the future all DF data should flow via state stream to scene data arrays, making this a dirty dependency as well
 				: PrimitiveSceneInfo->Proxy->SupportsDistanceFieldRepresentation();
 
@@ -652,7 +652,7 @@ void FDistanceFieldSceneExtensionUpdater::ProcessPendingOperations()
 					!bRegistered,
 					Ext,
 					RegistrationsRW,
-					PersistentIndex,
+					ScenePrimitiveId,
 					PrimitiveSceneInfo,
 					InstanceLocalToPrimitiveTransforms,
 					Ext.PendingAssetAdds,
@@ -821,14 +821,14 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldObjectBuffers(
 								const float WSign = DistanceFieldData->bMostlyTwoSided ? -1 : 1;
 								UploadObjectData[4] = FVector4f(VolumePositionExtent, WSign * ExpandSurfaceDistance);
 
-								const FPersistentPrimitiveIndex PrimIdx = PrimAndInst.ScenePrimitiveId;
-								const FPrimitiveBounds& PrimBounds = PrimitiveBounds[PrimIdx];
+								const SceneData::FPrimitiveId ScenePrimitiveId = PrimAndInst.ScenePrimitiveId;
+								const FPrimitiveBounds& PrimBounds = PrimitiveBounds[ScenePrimitiveId];
 								float MinDrawDist2 = FMath::Square(PrimBounds.MinDrawDistance);
 								// For IEEE compatible machines, float operations goes to inf if overflow
 								// In this case, it will effectively disable max draw distance culling
 								float MaxDrawDist = FMath::Max(PrimBounds.MaxCullDistance, 0.f) * GetCachedScalabilityCVars().ViewDistanceScale;
 
-								const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[PrimIdx];
+								const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[ScenePrimitiveId];
 								check(PrimAndInst.InstanceIndex < InstanceDataAllocation.NumInstanceSceneDataEntries);
 								const uint32 GPUSceneInstanceIndex = InstanceDataAllocation.InstanceSceneDataOffset + PrimAndInst.InstanceIndex;
 
@@ -1086,7 +1086,7 @@ void FDistanceFieldSceneExtension::ProcessPendingHeightFieldPrimitiveAddAndRemov
 		{
 			// Fixup indices of the primitive that is being moved
 			check(PrimitiveBeingMoved);
-			FDistanceFieldRegistration& MovedRegistration = RegistrationsRW[PrimitiveBeingMoved->GetPersistentIndex()];
+			FDistanceFieldRegistration& MovedRegistration = RegistrationsRW[PrimitiveBeingMoved->GetSceneDataId()];
 			checkf(MovedRegistration.InstanceIndices.Num() == 1, TEXT("Heightfield primitives should only have one distance field instance"));
 			MovedRegistration.InstanceIndices[0] = RemoveIndex;
 
@@ -1106,7 +1106,7 @@ void FDistanceFieldSceneExtension::ProcessPendingHeightFieldPrimitiveAddAndRemov
 
 	for (FPrimitiveSceneInfo* Primitive : Adds)
 	{
-		FDistanceFieldRegistration& Registration = RegistrationsRW[Primitive->GetPersistentIndex()];
+		FDistanceFieldRegistration& Registration = RegistrationsRW[Primitive->GetSceneDataId()];
 
 		// A primitive can reach the add list twice within one update; the first add registered it.
 		if (!Registration.InstanceIndices.IsEmpty())

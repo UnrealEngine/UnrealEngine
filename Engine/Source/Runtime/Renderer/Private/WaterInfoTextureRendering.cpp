@@ -692,7 +692,7 @@ static void AddWaterInfoTextureDraws(const FScene* Scene, const TArrayView<FWate
 	const auto InstanceDataAllocations = Scene->PrimitiveData.InstanceDataAllocations.GetReadView();
 	
 	// Compute upper bounds for mesh draw commands
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : Scene->PrimitiveData.GetIdView())
+	for (SceneData::FPrimitiveId ScenePrimitiveId : Scene->PrimitiveData.GetIdView())
 	{
 		if (PrimitiveFlagsCompact[ScenePrimitiveId].bIsNaniteMesh)
 		{
@@ -715,7 +715,7 @@ static void AddWaterInfoTextureDraws(const FScene* Scene, const TArrayView<FWate
 	}
 
 	// Collect mesh draw commands
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : Scene->PrimitiveData.GetIdView())
+	for (SceneData::FPrimitiveId ScenePrimitiveId : Scene->PrimitiveData.GetIdView())
 	{
 		if (PrimitiveFlagsCompact[ScenePrimitiveId].bIsNaniteMesh)
 		{

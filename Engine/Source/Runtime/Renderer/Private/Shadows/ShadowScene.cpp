@@ -153,7 +153,7 @@ void FShadowScene::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FSc
 	{
 		if (PrimitiveSceneInfo->Proxy->GetShadowCacheInvalidationBehavior() == EShadowCacheInvalidationBehavior::Always)
 		{
-			ShadowScene.AlwaysInvalidatingPrimitives.RemoveSwap(PrimitiveSceneInfo->GetPersistentIndex());
+			ShadowScene.AlwaysInvalidatingPrimitives.RemoveSwap(PrimitiveSceneInfo->GetSceneDataId());
 		}
 		if (ShadowScene.bEnableVirtualShadowMapFirstPersonClipmap && PrimitiveSceneInfo->Proxy->IsFirstPersonWorldSpaceRepresentation())
 		{
@@ -169,7 +169,7 @@ void FShadowScene::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FS
 	{
 		if (PrimitiveSceneInfo->Proxy->GetShadowCacheInvalidationBehavior() == EShadowCacheInvalidationBehavior::Always)
 		{
-			ShadowScene.AlwaysInvalidatingPrimitives.Add(PrimitiveSceneInfo->GetPersistentIndex());
+			ShadowScene.AlwaysInvalidatingPrimitives.Add(PrimitiveSceneInfo->GetSceneDataId());
 		}
 		if (ShadowScene.bEnableVirtualShadowMapFirstPersonClipmap && PrimitiveSceneInfo->Proxy->IsFirstPersonWorldSpaceRepresentation())
 		{

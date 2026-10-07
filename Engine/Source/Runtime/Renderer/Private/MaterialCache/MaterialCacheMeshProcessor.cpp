@@ -416,7 +416,7 @@ bool IsMaterialCacheMaterialReady(EShaderPlatform InShaderPlatform, const FPrimi
 
 			// TODO: for efficiency the GetReadView should be hoisted out, in general as data moves to scene extensions and SceneData, it shoud be built around the scene primitive ID rather than the proxy/scene info.
 			const auto StaticMeshesView = PrimitiveSceneInfo->Scene->GetExtension<FStaticMeshSceneExtension>().GetStaticMeshes().GetReadView();
-			const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshesView[PrimitiveSceneInfo->GetPersistentIndex()];
+			const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshesView[PrimitiveSceneInfo->GetSceneDataId()];
 
 			for (const FStaticMeshBatch& StaticMesh : StaticMeshesEntry.Meshes)
 			{

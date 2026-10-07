@@ -2550,7 +2550,7 @@ void PreparePathTracingHeterogeneousVolumes(
 					}
 
 					FHeterogeneousVolumesPrimitiveInstanceKey Key;
-					Key.PersistentPrimitiveIndex = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetPersistentIndex().Index;
+					Key.PersistentPrimitiveIndex = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetSceneDataId().Index;
 					Key.InstanceIndex = VolumeInstanceIndex;
 
 					TRefCountPtr<IPooledRenderTarget>& PersistentMajorantRT = PathTracingState->HeterogeneousVolumesPersistentMajorantRT.FindOrAdd(Key);

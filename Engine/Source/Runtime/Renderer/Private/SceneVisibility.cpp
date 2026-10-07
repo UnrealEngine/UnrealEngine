@@ -653,7 +653,7 @@ inline bool IsPrimitiveVisible(FViewInfo& View, const FPlane* PermutedPlanePtr, 
 	}
 }
 
-inline bool IsPrimitiveHidden(const FViewInfo& View, FPersistentPrimitiveIndex ScenePrimitiveId, FFrustumCullingFlags Flags)
+inline bool IsPrimitiveHidden(const FViewInfo& View, SceneData::FPrimitiveId ScenePrimitiveId, FFrustumCullingFlags Flags)
 {
 	// If any primitives are explicitly hidden, remove them now.
 	if (Flags.bHasHiddenPrimitives && View.HiddenPrimitivesMap[ScenePrimitiveId])
@@ -672,7 +672,7 @@ inline bool IsPrimitiveHidden(const FViewInfo& View, FPersistentPrimitiveIndex S
 
 #if RHI_RAYTRACING
 
-inline bool ShouldCullForRayTracing(const FScene& Scene, const FRayTracingSceneExtension& RayTracingSceneExtension, FViewInfo& View, FPersistentPrimitiveIndex ScenePrimitiveId, ERayTracingPrimitiveFlags PrimitiveRayTracingFlags, Experimental::FHashElementId GroupId)
+inline bool ShouldCullForRayTracing(const FScene& Scene, const FRayTracingSceneExtension& RayTracingSceneExtension, FViewInfo& View, SceneData::FPrimitiveId ScenePrimitiveId, ERayTracingPrimitiveFlags PrimitiveRayTracingFlags, Experimental::FHashElementId GroupId)
 {
 	const FRayTracingCullingParameters& RayTracingCullingParameters = View.RayTracingCullingParameters;
 
@@ -812,7 +812,7 @@ struct FRayTracingCullingHelper
 	const FRayTracingSceneExtension* const Extension = nullptr;
 	const FScenePrimitiveData::TReadViewDirect<Experimental::FHashElementId> GroupIds;
 
-	bool ShouldCull(const FScene& Scene, FViewInfo& View, FPersistentPrimitiveIndex ScenePrimitiveId) const
+	bool ShouldCull(const FScene& Scene, FViewInfo& View, SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
 		return ShouldCullForRayTracing(Scene, *Extension, View, ScenePrimitiveId, Extension->PrimitiveRayTracingFlags[ScenePrimitiveId], GroupIds[ScenePrimitiveId]);
 	}
@@ -857,7 +857,7 @@ static void UpdateAlwaysVisible(const FScene& Scene, FViewInfo& View, FFrustumCu
 					continue;
 				}
 
-				const FPersistentPrimitiveIndex ScenePrimitiveId { ChunkStartBit + IndexInChunk };
+				const SceneData::FPrimitiveId ScenePrimitiveId { ChunkStartBit + IndexInChunk };
 				if (!IsPrimitiveHidden(View, ScenePrimitiveId, Flags))
 				{
 					if (!RayTracingCullingHelper.ShouldCull(Scene, View, ScenePrimitiveId))
@@ -997,7 +997,7 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 				continue;
 			}
 
-			const FPersistentPrimitiveIndex ScenePrimitiveId { ChunkStartBit + IndexInChunk };
+			const SceneData::FPrimitiveId ScenePrimitiveId { ChunkStartBit + IndexInChunk };
 
 			// TODO: reformulate as mask operations outside the inner loop
 			bool bPrimitiveIsHidden = IsPrimitiveHidden(View, ScenePrimitiveId, Flags);
@@ -1304,7 +1304,7 @@ static void UpdatePrimitiveFading(const FScene& Scene, FViewInfo& View, FSceneVi
 
 		ForEachSetBitInChunks(View.PotentiallyFadingPrimitiveMap, PrimitiveRange.Chunks, [&](const FSceneRendererPrimitiveBitArray::FIterator& BitIt)
 		{
-			const FPersistentPrimitiveIndex ScenePrimitiveId = BitIt.GetIndex();
+			const SceneData::FPrimitiveId ScenePrimitiveId = BitIt.GetIndex();
 			bool bVisible = View.PrimitiveVisibilityMap.AccessCorrespondingBit(BitIt);
 			FPrimitiveFadingState& FadingState = ViewState->PrimitiveFadingStates.FindOrAdd(PrimitiveComponentIds[ScenePrimitiveId]);
 			UpdatePrimitiveFadingStateHelper(FadingState, View, bVisible);
@@ -1336,7 +1336,7 @@ static void UpdatePrimitiveFading(const FScene& Scene, FViewInfo& View, FSceneVi
 bool FViewInfo::UpdatePrimitiveFadingState(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bFadingIn)
 {
 	// Update distance-based visibility and fading state if it has not already been updated.
-	const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+	const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 	const FRelativeBitReference PrimitiveBit(ScenePrimitiveId.Index);
 	bool bStillFading = false;
 
@@ -1502,7 +1502,7 @@ void FRelevancePacket::Finalize()
 	FViewCommands& WriteViewCommands = const_cast<FViewCommands&>(ViewCommands);
 	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(Scene.GetFeatureLevel());
 
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : NotDrawRelevant.Prims)
+	for (SceneData::FPrimitiveId ScenePrimitiveId : NotDrawRelevant.Prims)
 	{
 		WriteView.PrimitiveVisibilityMap[ScenePrimitiveId] = false;
 	}
@@ -1582,7 +1582,7 @@ void FRelevancePacket::Finalize()
 	}
 
 	// Prepare translucent self shadow uniform buffers.
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : TranslucentSelfShadowPrimitives.Prims)
+	for (SceneData::FPrimitiveId ScenePrimitiveId : TranslucentSelfShadowPrimitives.Prims)
 	{
 		FUniformBufferRHIRef& UniformBuffer = WriteView.TranslucentSelfShadowUniformBufferMap.FindOrAdd(ScenePrimitiveId);
 
@@ -1595,7 +1595,7 @@ void FRelevancePacket::Finalize()
 	}
 }
 
-FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery)
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, SceneData::FPrimitiveId ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery)
 {
 	const FDesiredLODLevel DesiredLODLevel = PrimitiveSceneProxy->GetDesiredLODLevel_RenderThread(&View);
 	// Always perform this first, since it will also calculate culling results that are needed for rendering (not just LOD selection).
@@ -1660,7 +1660,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	float MaxDrawDistanceScale = GetCachedScalabilityCVars().ViewDistanceScale;
 	MaxDrawDistanceScale *= GetCachedScalabilityCVars().CalculateFieldOfViewDistanceScale(View.DesiredFOV);
 	
-	const auto AddEditorDynamicPrimitive = [this, &DynamicPrimitiveIndexList](FPersistentPrimitiveIndex InPersistentIndex)
+	const auto AddEditorDynamicPrimitive = [this, &DynamicPrimitiveIndexList](SceneData::FPrimitiveId InScenePrimitiveId)
 	{
 #if WITH_EDITOR
 		if (GIsEditor)
@@ -1669,27 +1669,27 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 
 			if (DynamicPrimitiveViewMasks)
 			{
-				FPlatformAtomics::InterlockedOr((volatile int8*)&DynamicPrimitiveViewMasks->EditorPrimitives[InPersistentIndex], ViewBit);
+				FPlatformAtomics::InterlockedOr((volatile int8*)&DynamicPrimitiveViewMasks->EditorPrimitives[InScenePrimitiveId], ViewBit);
 			}
 			else
 			{
-				DynamicPrimitiveIndexList.EditorPrimitives.Emplace(InPersistentIndex.Index, ViewBit);
+				DynamicPrimitiveIndexList.EditorPrimitives.Emplace(InScenePrimitiveId.Index, ViewBit);
 			}
 		}
 #endif
 	};
 
-	const auto AddDynamicPrimitive = [this, &DynamicPrimitiveIndexList](FPersistentPrimitiveIndex InPersistentIndex)
+	const auto AddDynamicPrimitive = [this, &DynamicPrimitiveIndexList](SceneData::FPrimitiveId InScenePrimitiveId)
 	{
 		++NumVisibleDynamicPrimitives;
 
 		if (DynamicPrimitiveViewMasks)
 		{
-			FPlatformAtomics::InterlockedOr((volatile int8*)&DynamicPrimitiveViewMasks->Primitives[InPersistentIndex], ViewBit);
+			FPlatformAtomics::InterlockedOr((volatile int8*)&DynamicPrimitiveViewMasks->Primitives[InScenePrimitiveId], ViewBit);
 		}
 		else
 		{
-			DynamicPrimitiveIndexList.Primitives.Emplace(InPersistentIndex.Index, ViewBit);
+			DynamicPrimitiveIndexList.Primitives.Emplace(InScenePrimitiveId.Index, ViewBit);
 		}
 	};
 
@@ -1702,17 +1702,17 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 
 	for (int32 InputPrimsIndex = 0; InputPrimsIndex < Input.Prims.Num(); ++InputPrimsIndex)
 	{
-		const FPersistentPrimitiveIndex ScenePrimitiveId = Input.Prims[InputPrimsIndex];
+		const SceneData::FPrimitiveId ScenePrimitiveId = Input.Prims[InputPrimsIndex];
 
 		if (InputPrimsIndex + 1 < Input.Prims.Num())
 		{
-			const FPersistentPrimitiveIndex NextPersistentIndex = Input.Prims[InputPrimsIndex + 1];
+			const SceneData::FPrimitiveId NextScenePrimitiveId = Input.Prims[InputPrimsIndex + 1];
 
 			// Prefetch the next primitive / proxy pair and its static mesh entries for the next loop.
-			FPlatformMisc::Prefetch(SceneInfos[NextPersistentIndex]);
-			FPlatformMisc::Prefetch(PrimitiveSceneProxies[NextPersistentIndex]);
-			FPlatformMisc::Prefetch(&StaticMeshReadContext.StaticMeshes[NextPersistentIndex]);
-			FPlatformMisc::Prefetch(&StaticMeshReadContext.StaticMeshCommandInfos[NextPersistentIndex]);
+			FPlatformMisc::Prefetch(SceneInfos[NextScenePrimitiveId]);
+			FPlatformMisc::Prefetch(PrimitiveSceneProxies[NextScenePrimitiveId]);
+			FPlatformMisc::Prefetch(&StaticMeshReadContext.StaticMeshes[NextScenePrimitiveId]);
+			FPlatformMisc::Prefetch(&StaticMeshReadContext.StaticMeshCommandInfos[NextScenePrimitiveId]);
 		}
 
 		FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
@@ -2267,7 +2267,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		// Cache the nearest reflection proxy if needed
 		{
 			const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
-			if (ReflectionExtension.NeedsCachedReflectionCaptureUpdate(PrimitiveSceneInfo->GetPersistentIndex()))
+			if (ReflectionExtension.NeedsCachedReflectionCaptureUpdate(PrimitiveSceneInfo->GetSceneDataId()))
 			{
 				// mobile should not have any outstanding reflection capture update requests at this point, except for when lighting isn't rebuilt
 				ReflectionExtension.CacheReflectionCaptures(PrimitiveSceneInfo);
@@ -2275,7 +2275,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		}
 
 		const FIndirectLightingSceneExtension* IndirectLightingExtension = Scene.GetExtensionPtr<FIndirectLightingSceneExtension>();
-		if (IndirectLightingExtension && IndirectLightingExtension->NeedsBufferUpdate(PrimitiveSceneInfo->GetPersistentIndex()))
+		if (IndirectLightingExtension && IndirectLightingExtension->NeedsBufferUpdate(PrimitiveSceneInfo->GetSceneDataId()))
 		{
 			DirtyIndirectLightingCacheBufferPrimitives.AddPrim(PrimitiveSceneInfo);
 		}
@@ -2333,14 +2333,14 @@ void FComputeAndMarkRelevance::AddPrimitives(FPrimitiveIndexList&& PrimitiveInde
 
 	else
 	{
-		for (FPersistentPrimitiveIndex Index : PrimitiveIndexList)
+		for (SceneData::FPrimitiveId Index : PrimitiveIndexList)
 		{
 			AddPrimitive(Index);
 		}
 	}
 }
 
-void FComputeAndMarkRelevance::AddPrimitive(FPersistentPrimitiveIndex Index)
+void FComputeAndMarkRelevance::AddPrimitive(SceneData::FPrimitiveId Index)
 {
 	FRelevancePacket* Packet = Packets.Last();
 
@@ -2896,7 +2896,7 @@ FGPUOcclusionPacket::FGPUOcclusionPacket(FVisibilityViewPacket& InViewPacket, co
 {}
 
 template <bool bIsParallel, typename VisitorType>
-bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusionCullResult& Result, FPersistentPrimitiveIndex Index)
+bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusionCullResult& Result, SceneData::FPrimitiveId Index)
 {
 	const uint8 OcclusionFlags = PrimitiveOcclusionFlags[Index];
 
@@ -2905,7 +2905,7 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 	const TArray<FBoxSphereBounds>* SubBounds = nullptr;
 	int32 SubIsOccludedStart = 0;
 
-	const auto SetAtomicBit = [] (FSceneRendererPrimitiveBitArray& Array, FPersistentPrimitiveIndex Index, bool Value)
+	const auto SetAtomicBit = [] (FSceneRendererPrimitiveBitArray& Array, SceneData::FPrimitiveId Index, bool Value)
 	{
 		if constexpr (bIsParallel)
 		{
@@ -3552,7 +3552,7 @@ void FGPUOcclusion::WaitForLastOcclusionQuery()
 
 ///////////////////////////////////////////////////////////////////////////////
 
-bool FGPUOcclusionParallelPacket::AddPrimitive(FPersistentPrimitiveIndex ScenePrimitiveId)
+bool FGPUOcclusionParallelPacket::AddPrimitive(SceneData::FPrimitiveId ScenePrimitiveId)
 {
 	EOcclusionFlags::Type OcclusionFlags;
 
@@ -3618,7 +3618,7 @@ FOcclusionCullResult FGPUOcclusionParallelPacket::OcclusionCullTask(FPrimitiveIn
 
 	PrimitiveIndexList.Reserve(Input.Num());
 
-	for (FPersistentPrimitiveIndex Index : Input)
+	for (SceneData::FPrimitiveId Index : Input)
 	{
 		if (OcclusionCullPrimitive<true>(RecordVisitor, Result, Index))
 		{
@@ -3791,7 +3791,7 @@ static int32 PrecomputedOcclusionCull(FVisibilityViewPacket& ViewPacket, FPrimit
 
 		ForEachSetBitInChunks(View.PrimitiveVisibilityMap, PrimitiveRange.Chunks, [&](const FSceneRendererPrimitiveBitArray::FIterator& BitIt)
 		{
-			const FPersistentPrimitiveIndex ScenePrimitiveId = BitIt.GetIndex();
+			const SceneData::FPrimitiveId ScenePrimitiveId = BitIt.GetIndex();
 
 			if ((OcclusionFlags[ScenePrimitiveId] & PrecomputedVisibilityFlags) == PrecomputedVisibilityFlags)
 			{
@@ -4135,7 +4135,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 			{
 				if (ViewState->FrozenPrimitives.Contains(PrimitiveSceneInfo->PrimitiveComponentId))
 				{
-					View.PrimitiveVisibilityMap[PrimitiveSceneInfo->GetPersistentIndex()] = true;
+					View.PrimitiveVisibilityMap[PrimitiveSceneInfo->GetSceneDataId()] = true;
 				}
 			}
 		}
@@ -4188,7 +4188,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 			FPrimitiveSceneInfo* const* InfoPtr = Scene.PrimitiveComponentIdToInfoMap.Find(ComponentId);
 			if (InfoPtr && *InfoPtr)
 			{
-				View.HiddenPrimitivesMap[(*InfoPtr)->GetPersistentIndex()] = true;
+				View.HiddenPrimitivesMap[(*InfoPtr)->GetSceneDataId()] = true;
 			}
 		}
 	}
@@ -4201,7 +4201,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 			FPrimitiveSceneInfo* const* InfoPtr = Scene.PrimitiveComponentIdToInfoMap.Find(ComponentId);
 			if (InfoPtr && *InfoPtr)
 			{
-				View.ShowOnlyPrimitivesMap[(*InfoPtr)->GetPersistentIndex()] = true;
+				View.ShowOnlyPrimitivesMap[(*InfoPtr)->GetSceneDataId()] = true;
 			}
 		}
 	}
@@ -4446,13 +4446,13 @@ FGraphEventRef FDynamicMeshElementContext::LaunchRenderThreadTask(FDynamicPrimit
 
 		for (FDynamicPrimitiveIndex PrimitiveIndex : PrimitiveIndexList.Primitives)
 		{
-			GatherDynamicMeshElementsForPrimitive(PrimitiveSceneInfos[FPersistentPrimitiveIndex { (int32)PrimitiveIndex.Index }], PrimitiveIndex.ViewMask);
+			GatherDynamicMeshElementsForPrimitive(PrimitiveSceneInfos[SceneData::FPrimitiveId { (int32)PrimitiveIndex.Index }], PrimitiveIndex.ViewMask);
 		}
 
 #if WITH_EDITOR
 		for (FDynamicPrimitiveIndex PrimitiveIndex : PrimitiveIndexList.EditorPrimitives)
 		{
-			GatherDynamicMeshElementsForEditorPrimitive(PrimitiveSceneInfos[FPersistentPrimitiveIndex { (int32)PrimitiveIndex.Index }], PrimitiveIndex.ViewMask);
+			GatherDynamicMeshElementsForEditorPrimitive(PrimitiveSceneInfos[SceneData::FPrimitiveId { (int32)PrimitiveIndex.Index }], PrimitiveIndex.ViewMask);
 		}
 #endif
 	}, TStatId{}, nullptr, ENamedThreads::GetRenderThread_Local());
@@ -4470,13 +4470,13 @@ UE::Tasks::FTask FDynamicMeshElementContext::LaunchAsyncTask(FDynamicPrimitiveIn
 
 		while (PrimitiveIndexQueue->Pop(PrimitiveIndex))
 		{
-			GatherDynamicMeshElementsForPrimitive(PrimitiveSceneInfos[FPersistentPrimitiveIndex { (int32)PrimitiveIndex.Index }], PrimitiveIndex.ViewMask);
+			GatherDynamicMeshElementsForPrimitive(PrimitiveSceneInfos[SceneData::FPrimitiveId { (int32)PrimitiveIndex.Index }], PrimitiveIndex.ViewMask);
 		}
 
 #if WITH_EDITOR
 		while (PrimitiveIndexQueue->PopEditor(PrimitiveIndex))
 		{
-			GatherDynamicMeshElementsForEditorPrimitive(PrimitiveSceneInfos[FPersistentPrimitiveIndex { (int32)PrimitiveIndex.Index }], PrimitiveIndex.ViewMask);
+			GatherDynamicMeshElementsForEditorPrimitive(PrimitiveSceneInfos[SceneData::FPrimitiveId { (int32)PrimitiveIndex.Index }], PrimitiveIndex.ViewMask);
 		}
 #endif
 	}, TaskPriority);
@@ -4518,7 +4518,7 @@ void FDynamicMeshElementContext::GatherDynamicMeshElementsForPrimitive(FPrimitiv
 		if (ViewMask & (1 << ViewIndex))
 		{
 			FDynamicPrimitive& DynamicPrimitive = DynamicPrimitives.Emplace_GetRef();
-			DynamicPrimitive.PrimitiveIndex = Primitive->GetPersistentIndex();
+			DynamicPrimitive.PrimitiveIndex = Primitive->GetSceneDataId();
 			DynamicPrimitive.ViewIndex = ViewIndex;
 			DynamicPrimitive.StartElementIndex = MeshBatchCountBefore[ViewIndex];
 			DynamicPrimitive.EndElementIndex = MeshCollector.GetMeshBatchCount(ViewIndex);
@@ -4969,7 +4969,7 @@ void FVisibilityTaskData::GatherDynamicMeshElements(FDynamicPrimitiveIndexList&&
 			{
 				const FDynamicPrimitiveIndex PrimitiveIndex = Primitives[Index];
 
-				if (!PrimitiveSceneProxies[FPersistentPrimitiveIndex { (int32)PrimitiveIndex.Index }]->SupportsParallelGDME())
+				if (!PrimitiveSceneProxies[SceneData::FPrimitiveId { (int32)PrimitiveIndex.Index }]->SupportsParallelGDME())
 				{
 					RenderThreadPrimitives.Emplace(PrimitiveIndex);
 					Primitives.RemoveAtSwap(Index, EAllowShrinking::No);
@@ -5039,7 +5039,7 @@ void FVisibilityTaskData::GatherDynamicMeshElements(const FDynamicPrimitiveViewM
 
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumPrimitives; ++PrimitiveIndex)
 	{
-		const uint8 ViewMask = DynamicPrimitiveViewMasks.Primitives[FPersistentPrimitiveIndex { PrimitiveIndex }];
+		const uint8 ViewMask = DynamicPrimitiveViewMasks.Primitives[SceneData::FPrimitiveId { PrimitiveIndex }];
 
 		if (ViewMask != 0)
 		{
@@ -5054,7 +5054,7 @@ void FVisibilityTaskData::GatherDynamicMeshElements(const FDynamicPrimitiveViewM
 
 		for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumPrimitives; ++PrimitiveIndex)
 		{
-			const uint8 ViewMask = DynamicPrimitiveViewMasks.EditorPrimitives[FPersistentPrimitiveIndex { PrimitiveIndex }];
+			const uint8 ViewMask = DynamicPrimitiveViewMasks.EditorPrimitives[SceneData::FPrimitiveId { PrimitiveIndex }];
 
 			if (ViewMask != 0)
 			{
@@ -5453,7 +5453,7 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 			const auto SceneInfos = Scene->PrimitiveData.SceneInfos.GetReadView();
 			const auto SelectedFilter = Scene->PrimitiveData.MakeFilter()
 				.Any(EditorSceneData->PrimitivesSelected);
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : Scene->PrimitiveData.GetIdView(SelectedFilter))
+			for (SceneData::FPrimitiveId ScenePrimitiveId : Scene->PrimitiveData.GetIdView(SelectedFilter))
 			{
 				const FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 

@@ -233,9 +233,9 @@ void FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(FRHICommandList& 
 
 		// Key by the persistent primitive index rather than the instance data offset, so hits on any instance of an instanced primitive resolve to the primitive's collision group.
 		const FPrimitiveSceneInfo* const PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(PrimId);
-		const uint32 PersistentPrimitiveIndex = PrimitiveSceneInfo ? uint32(PrimitiveSceneInfo->GetPersistentIndex().Index) : INDEX_NONE;
+		const uint32 ScenePrimitiveId = PrimitiveSceneInfo ? uint32(PrimitiveSceneInfo->GetSceneDataId().Index) : INDEX_NONE;
 
-		PrimIdCollisionGroupPairPtr[0] = PersistentPrimitiveIndex;
+		PrimIdCollisionGroupPairPtr[0] = ScenePrimitiveId;
 		PrimIdCollisionGroupPairPtr[1] = CollisionGroup;
 		PrimIdCollisionGroupPairPtr += 2;
 	}

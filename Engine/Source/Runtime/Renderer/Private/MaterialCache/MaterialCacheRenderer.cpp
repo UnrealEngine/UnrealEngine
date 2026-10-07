@@ -480,7 +480,7 @@ void MaterialCacheAllocateNaniteRasterPage(FSceneRendererBase* Renderer, FRDGBui
 			Batch.UVCoordinateIndex = CacheProxy->UVCoordinateIndex;
 
 			// Assign shading bin by section
-			const TConstArrayView<FNaniteShadingBin> ShadingBins = Renderer->Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetNaniteShadingBins(PrimitiveSceneInfo->GetPersistentIndex(), ENaniteMeshPass::MaterialCache);
+			const TConstArrayView<FNaniteShadingBin> ShadingBins = Renderer->Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetNaniteShadingBins(PrimitiveSceneInfo->GetSceneDataId(), ENaniteMeshPass::MaterialCache);
 			if (ShadingBins.IsValidIndex(SectionIndex))
 			{
 				Batch.ShadingBin = ShadingBins[SectionIndex].BinIndex;
@@ -538,7 +538,7 @@ struct FSceneDataContext
 
 static void MaterialCacheAllocateHardwareRasterPage(FSceneRendererBase* Renderer, const FSceneDataContext& SceneDataContext, const FGuid& TagGuid, const FMaterialCachePendingEntry& Entry, const FMaterialCachePendingPageEntry& Page, FMaterialCacheStackEntry StackEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FMaterialCacheVirtualTextureRenderProxy* CacheProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMaterialCachePrimitiveData* PrimitiveData, FMaterialCacheHardwareLayerRenderData& RenderData, FMaterialCachePageAllocation PageAllocation)
 {
-	const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = SceneDataContext.StaticMeshes[PrimitiveSceneInfo->GetPersistentIndex()];
+	const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = SceneDataContext.StaticMeshes[PrimitiveSceneInfo->GetSceneDataId()];
 
 	for (const FMaterialRenderProxy* SectionMaterial : StackEntry.SectionMaterials)
 	{
@@ -653,7 +653,7 @@ void CreatePageIndirectionBuffer(FRDGBuilder& GraphBuilder, FMaterialCacheGeneri
 	);
 }
 
-static void GetMaterialCacheDefaultMaterials(const FSceneDataContext& SceneDataContext, const FPrimitiveSceneProxy* Proxy, FPersistentPrimitiveIndex ScenePrimitiveId, FMaterialCacheStackEntry& StackEntry)
+static void GetMaterialCacheDefaultMaterials(const FSceneDataContext& SceneDataContext, const FPrimitiveSceneProxy* Proxy, SceneData::FPrimitiveId ScenePrimitiveId, FMaterialCacheStackEntry& StackEntry)
 {
 	if (Proxy->IsNaniteMesh())
 	{
@@ -764,7 +764,7 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 				else
 				{
 					FMaterialCacheStackEntry& StackEntry = Stack.Stack.Emplace_GetRef();
-					GetMaterialCacheDefaultMaterials(SceneDataContext, PrimitiveData->Proxy, PrimitiveSceneInfo->GetPersistentIndex(), StackEntry);
+					GetMaterialCacheDefaultMaterials(SceneDataContext, PrimitiveData->Proxy, PrimitiveSceneInfo->GetSceneDataId(), StackEntry);
 				}
 
 				// Do not produce pages for empty stacks
@@ -970,7 +970,7 @@ static void GetShadingBinData(const FMaterialCacheRenderData& RenderData, FMater
 		{
 			if (const FMaterialCachePrimitiveData* PrimitiveData = SceneExtension.GetPrimitiveData(AllocationSceneData->Primitives[0]))
 			{
-				BinData.PrimitiveData = PrimitiveData->Proxy->GetPrimitiveSceneInfo()->GetPersistentIndex().Index;
+				BinData.PrimitiveData = PrimitiveData->Proxy->GetPrimitiveSceneInfo()->GetSceneDataId().Index;
 			}
 		}
 	}

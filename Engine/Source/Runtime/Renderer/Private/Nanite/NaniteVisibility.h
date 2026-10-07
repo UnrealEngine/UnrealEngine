@@ -47,7 +47,7 @@ public:
 		BinIndexTranslator = InTranslator;
 	}
 
-	FORCEINLINE bool ShouldRenderCustomDepthPrimitive(FPersistentPrimitiveIndex ScenePrimitiveId) const
+	FORCEINLINE bool ShouldRenderCustomDepthPrimitive(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
 		if (!bRasterTestValid && !bShadingTestValid)
 		{

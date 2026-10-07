@@ -187,9 +187,9 @@ static const FPrimitiveSceneInfo* GetMeshSceneInfo(FSceneInterface* Scene, FHair
 
 	// Try to use the cached persistent primitive index (fast)
 	const FPrimitiveSceneInfo* PrimitiveSceneInfo = nullptr;
-	if (Instance->Debug.CachedMeshPersistentPrimitiveIndex.IsValid())
+	if (Instance->Debug.CachedMeshScenePrimitiveId.IsValid())
 	{
-		PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(Instance->Debug.CachedMeshPersistentPrimitiveIndex);
+		PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(Instance->Debug.CachedMeshScenePrimitiveId);
 		PrimitiveSceneInfo = (PrimitiveSceneInfo && PrimitiveSceneInfo->PrimitiveComponentId == Instance->Debug.MeshComponentId) ? PrimitiveSceneInfo : nullptr;
 	}
 
@@ -197,7 +197,7 @@ static const FPrimitiveSceneInfo* GetMeshSceneInfo(FSceneInterface* Scene, FHair
 	if (PrimitiveSceneInfo == nullptr)
 	{
 		PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(Instance->Debug.MeshComponentId);
-		Instance->Debug.CachedMeshPersistentPrimitiveIndex = PrimitiveSceneInfo ? PrimitiveSceneInfo->GetPersistentIndex() : FPersistentPrimitiveIndex();
+		Instance->Debug.CachedMeshScenePrimitiveId = PrimitiveSceneInfo ? PrimitiveSceneInfo->GetSceneDataId() : SceneData::FPrimitiveId();
 	}
 
 	return PrimitiveSceneInfo;

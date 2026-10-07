@@ -312,7 +312,7 @@ public:
 
 		auto MeshesRW = Extension.StaticMeshes.GetWriteView();
 		auto CommandInfosRW = Extension.StaticMeshCommandInfos.GetWriteView();
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
 		{
 			Extension.RemoveStaticMeshes(ScenePrimitiveId, MeshesRW, CommandInfosRW, SceneInfos);
 		}
@@ -453,7 +453,7 @@ void FStaticMeshSceneExtension::AddStaticMeshes(FRHICommandListBase& RHICmdList)
 	FStaticMeshesWriteView MeshesView = StaticMeshes.GetWriteView(SceneData::EWriteViewFlags::ParallelAccess);
 
 	// Note: The parallel for ditributes work over chunks, guaranteeing race-free access to each chunk (dirty mask, CoW, etc).
-	SceneData::ParallelFor::ForEachId(TEXT("AddStaticMeshes_DrawStaticElements"), IdView, [&MeshesView, &SceneInfos, this](FPersistentPrimitiveIndex ScenePrimitiveId)
+	SceneData::ParallelFor::ForEachId(TEXT("AddStaticMeshes_DrawStaticElements"), IdView, [&MeshesView, &SceneInfos, this](SceneData::FPrimitiveId ScenePrimitiveId)
 	{
 		SCOPED_NAMED_EVENT(FStaticMeshSceneExtension_AddStaticMeshes_DrawStaticElements, FColor::Magenta);
 		FPrimitiveSceneInfo* SceneInfo = SceneInfos[ScenePrimitiveId];
@@ -477,7 +477,7 @@ void FStaticMeshSceneExtension::AddStaticMeshes(FRHICommandListBase& RHICmdList)
 
 		SCOPED_NAMED_EVENT(FStaticMeshSceneExtension_AddStaticMeshes_UpdateSceneArrays, FColor::Blue);
 		FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : IdView)
+		for (SceneData::FPrimitiveId ScenePrimitiveId : IdView)
 		{
 			FPrimitiveSceneInfo* SceneInfo = SceneInfos[ScenePrimitiveId];
 			FStaticMeshes& Entry = MeshesView[ScenePrimitiveId];
@@ -526,7 +526,7 @@ void FStaticMeshSceneExtension::CacheMeshDrawCommands()
 	// arrays of distinct entries.
 	struct FItem
 	{
-		FPersistentPrimitiveIndex ScenePrimitiveId;
+		SceneData::FPrimitiveId ScenePrimitiveId;
 		FStaticMeshCommandInfos* StaticMeshCommandInfos;
 	};
 	TArray<FItem, SceneRenderingAllocator> Items;
@@ -536,7 +536,7 @@ void FStaticMeshSceneExtension::CacheMeshDrawCommands()
 	auto PrimitiveSceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 
 	FCommandInfosWriteView CommandInfosView = StaticMeshCommandInfos.GetWriteView();
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : IdView)
+	for (SceneData::FPrimitiveId ScenePrimitiveId : IdView)
 	{
 		Items.Emplace(ScenePrimitiveId, &CommandInfosView[ScenePrimitiveId]);
 	}
@@ -796,7 +796,7 @@ UE::Tasks::FTask FStaticMeshSceneExtension::LaunchCacheMeshDrawCommandsTask(FRDG
 	return CacheMeshDrawCommandsTask;
 }
 
-void FStaticMeshSceneExtension::RemoveCachedMeshDrawCommands(FCommandInfosWriteView& CommandInfosView, FPersistentPrimitiveIndex ScenePrimitiveId)
+void FStaticMeshSceneExtension::RemoveCachedMeshDrawCommands(FCommandInfosWriteView& CommandInfosView, SceneData::FPrimitiveId ScenePrimitiveId)
 {
 	checkSlow(IsInRenderingThread());
 
@@ -833,7 +833,7 @@ void FStaticMeshSceneExtension::RemoveCachedMeshDrawCommands(FCommandInfosWriteV
 	Entry.CommandInfos.Empty();
 }
 
-void FStaticMeshSceneExtension::RemoveStaticMeshes(FPersistentPrimitiveIndex ScenePrimitiveId, FStaticMeshesWriteView& MeshesView, FCommandInfosWriteView& CommandInfosView, const FPrimitiveSceneInfosReadView& PrimitiveSceneInfos)
+void FStaticMeshSceneExtension::RemoveStaticMeshes(SceneData::FPrimitiveId ScenePrimitiveId, FStaticMeshesWriteView& MeshesView, FCommandInfosWriteView& CommandInfosView, const FPrimitiveSceneInfosReadView& PrimitiveSceneInfos)
 {
 	{
 		FStaticMeshes& Entry = MeshesView[ScenePrimitiveId];
@@ -881,7 +881,7 @@ UE::Tasks::FTask FStaticMeshSceneExtension::ProcessPendingUpdates(FRDGBuilder& G
 
 		FStaticMeshesWriteView MeshesView = StaticMeshes.GetWriteView();
 		FCommandInfosWriteView CommandInfosView = StaticMeshCommandInfos.GetWriteView();
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 		{
 			if (PrimitiveData.PendingAddStaticMeshes.IsDirty(ScenePrimitiveId))
 			{
@@ -926,7 +926,7 @@ void FStaticMeshSceneExtension::UpdateStaticMeshes(TArrayView<FPrimitiveSceneInf
 	auto NeedsUpdateRW = Scene.PrimitiveData.PrimitivesNeedingStaticMeshUpdate.GetWriteView();
 	for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
 	{
-		FPersistentPrimitiveIndex ScenePrimitiveId  = SceneInfo->GetPersistentIndex();
+		SceneData::FPrimitiveId ScenePrimitiveId  = SceneInfo->GetSceneDataId();
 		if (ScenePrimitiveId.IsValid())
 		{
 			// The next scene update's re-cache pass releases and rebuilds the stale draw state.
@@ -965,7 +965,7 @@ void FStaticMeshSceneExtension::DumpMeshDrawCommandMemoryStats()
 	auto StaticMeshCommandInfosView = StaticMeshCommandInfos.GetReadView();
 
 	// Compute upper bounds for mesh draw commands
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Filter))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Filter))
 	{
 		const FStaticMeshSceneExtension::FStaticMeshCommandInfos& CommandInfosEntry = StaticMeshCommandInfosView[ScenePrimitiveId];
 		TotalStaticMeshCommandInfos += CommandInfosEntry.PerMesh.GetAllocatedSize() + CommandInfosEntry.CommandInfos.GetAllocatedSize();

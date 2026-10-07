@@ -119,7 +119,7 @@ using FUpdateOverridePreviousTransformData = TSingleValuePrimitiveUpdatePayload<
 class FScenePreUpdateChangeSet
 {
 public:
-	TConstArrayView<FPersistentPrimitiveIndex> RemovedPrimitiveIds;
+	TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds;
 	TConstArrayView<FPrimitiveSceneInfo*> RemovedPrimitiveSceneInfos;
 	FScenePrimitiveUpdates& PrimitiveUpdates;
 	const FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
@@ -132,7 +132,7 @@ public:
 class FScenePostUpdateChangeSet
 {
 public:
-	TConstArrayView<FPersistentPrimitiveIndex> AddedPrimitiveIds;
+	TConstArrayView<SceneData::FPrimitiveId> AddedPrimitiveIds;
 	TConstArrayView<FPrimitiveSceneInfo*> AddedPrimitiveSceneInfos;
 	FScenePrimitiveUpdates& PrimitiveUpdates;
 	const FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;

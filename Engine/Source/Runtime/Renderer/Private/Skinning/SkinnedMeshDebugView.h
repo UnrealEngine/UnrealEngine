@@ -11,7 +11,7 @@
 
 struct FSkinnedMeshPrimitive
 {
-	FPersistentPrimitiveIndex Index;
+	SceneData::FPrimitiveId ScenePrimitiveId;
 	uint32 BoneCount = 0;
 	uint32 InstanceCount = 0;
 };

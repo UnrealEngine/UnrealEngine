@@ -286,7 +286,7 @@ void FRenderCurveSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBui
 	const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
 	auto DatasRW = SceneData->Datas.GetWriteView();
 
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 	{
 		FPrimitiveSceneProxy* Proxy = Proxies[ScenePrimitiveId];
 		if (FRenderCurveResourceData* CurveResourceData = Proxy->GetRenderCurveResourceData())
@@ -341,7 +341,7 @@ FRenderCurveSceneExtension::FPackedRenderCurveInstanceData FRenderCurveSceneExte
 	const FBoxSphereBounds Bound = PrimitiveSceneInfo->Proxy->GetBounds();
 
 	FRenderCurveSceneExtension::FPackedRenderCurveInstanceData Out;
-	Out.PersistentIndex 		= PrimitiveSceneInfo->GetPersistentIndex().Index;
+	Out.PersistentIndex 		= PrimitiveSceneInfo->GetSceneDataId().Index;
 	Out.InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
 	Out.ClusterOffset 			= InClusterOffset;
 	Out.ClusterCount 			= CurveResourceData->Header.ClusterCount;

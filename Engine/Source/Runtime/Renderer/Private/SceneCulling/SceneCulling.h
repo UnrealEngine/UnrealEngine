@@ -213,11 +213,11 @@ public:
 	 * Scene culling info for a given primitive for CPU-side culling.
 	 * Null if the primitive has none (not allocated, or no items).
 	 */
-	const FPrimitiveCullingInfo* GetCullingInfo(FPersistentPrimitiveIndex PersistentPrimitiveIndex) const
+	const FPrimitiveCullingInfo* GetCullingInfo(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
-		if (CPUCullingInfos.Contains(PersistentPrimitiveIndex))
+		if (CPUCullingInfos.Contains(ScenePrimitiveId))
 		{
-			const FPrimitiveCullingInfo& CullingInfo = CPUCullingInfos[PersistentPrimitiveIndex];
+			const FPrimitiveCullingInfo& CullingInfo = CPUCullingInfos[ScenePrimitiveId];
 			if (CullingInfo.NumItems > 0u)
 			{
 				return &CullingInfo;
@@ -392,7 +392,7 @@ private:
 	TBitArray<> UsedChunkIdMask;
 
 	TArray<FCellBlockData> CellBlockData;
-	TArray<FPersistentPrimitiveIndex> UnCullablePrimitives;
+	TArray<SceneData::FPrimitiveId> UnCullablePrimitives;
 	int32 UncullableItemChunksOffset = INDEX_NONE;
 	int32 UncullableNumItemChunks = 0;
 	// Largest dimension length, in cells, at the finest level under which a footprint is considered "small" and should go down the direct footprint path

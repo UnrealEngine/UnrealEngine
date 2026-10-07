@@ -2023,8 +2023,8 @@ TArray<FRayTracingGeometry*> FStaticMeshSceneProxy::GetStaticRayTracingGeometrie
 static int32 GetNumInstanceSceneDataEntries(const FSceneInterface& Scene, const FPrimitiveSceneInfo* PrimitiveSceneInfo)
 {
 	const FScenePrimitiveDataEngine& SceneData = Scene.GetPrimitiveData();
-	FPersistentPrimitiveIndex Id = PrimitiveSceneInfo->GetPersistentIndex();
-	const FInstanceDataAllocation& InstanceDataAllocation = SceneData.InstanceDataAllocations[Id];
+	SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
+	const FInstanceDataAllocation& InstanceDataAllocation = SceneData.InstanceDataAllocations[ScenePrimitiveId];
 	return InstanceDataAllocation.NumInstanceSceneDataEntries;
 }
 

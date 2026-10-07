@@ -43,23 +43,23 @@ void FReflectionEnvironmentSceneExtension::UpdatePrimitiveStateAllocation()
 	PrimitiveStates.SetNum(Scene.GetMaxPersistentPrimitiveIndex());
 }
 
-bool FReflectionEnvironmentSceneExtension::NeedsCachedReflectionCaptureUpdate(FPersistentPrimitiveIndex PersistentIndex) const
+bool FReflectionEnvironmentSceneExtension::NeedsCachedReflectionCaptureUpdate(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
 	// Cached reflection captures are only consumed on mobile and desktop forward.
-	return PrimitiveStates.IsValidIndex(PersistentIndex)
-		&& PrimitiveStates[PersistentIndex].bNeedsCachedReflectionCaptureUpdate
+	return PrimitiveStates.IsValidIndex(ScenePrimitiveId)
+		&& PrimitiveStates[ScenePrimitiveId].bNeedsCachedReflectionCaptureUpdate
 		&& ShouldCacheReflectionCaptures();
 }
 
 bool FReflectionEnvironmentSceneExtension::CacheReflectionCaptures(const FPrimitiveSceneInfo* PrimitiveSceneInfo) const
 {
-	const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
-	if (!PrimitiveStates.IsValidIndex(PersistentIndex))
+	const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
+	if (!PrimitiveStates.IsValidIndex(ScenePrimitiveId))
 	{
 		return false;
 	}
 
-	FPrimitiveReflectionState& State = PrimitiveStates[PersistentIndex];
+	FPrimitiveReflectionState& State = PrimitiveStates[ScenePrimitiveId];
 
 	// do not use Scene.PrimitiveBounds here, as it may be not initialized yet
 	const FBoxSphereBounds BoxSphereBounds = PrimitiveSceneInfo->Proxy->GetBounds();
@@ -75,29 +75,29 @@ bool FReflectionEnvironmentSceneExtension::CacheReflectionCaptures(const FPrimit
 	return PreviousPlanarReflectionProxy != State.CachedPlanarReflectionProxy || PreviousReflectionCaptureProxy != State.CachedReflectionCaptureProxy;
 }
 
-int32 FReflectionEnvironmentSceneExtension::GetSingleCaptureIndex(FPersistentPrimitiveIndex PersistentIndex) const
+int32 FReflectionEnvironmentSceneExtension::GetSingleCaptureIndex(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
 	// Get index if proxy exists, otherwise fall back to index 0 which will contain the default black cubemap
-	const FReflectionCaptureProxyBase* CachedReflectionCaptureProxy = GetCachedReflectionCaptureProxy(PersistentIndex);
+	const FReflectionCaptureProxyBase* CachedReflectionCaptureProxy = GetCachedReflectionCaptureProxy(ScenePrimitiveId);
 	return CachedReflectionCaptureProxy ? CachedReflectionCaptureProxy->SortedCaptureIndex : 0;
 }
 
-void FReflectionEnvironmentSceneExtension::RequestCachedReflectionCaptureUpdate(FPersistentPrimitiveIndex PersistentIndex)
+void FReflectionEnvironmentSceneExtension::RequestCachedReflectionCaptureUpdate(SceneData::FPrimitiveId ScenePrimitiveId)
 {
-	if (PrimitiveStates.IsValidIndex(PersistentIndex))
+	if (PrimitiveStates.IsValidIndex(ScenePrimitiveId))
 	{
-		PrimitiveStates[PersistentIndex].bNeedsCachedReflectionCaptureUpdate = 1;
+		PrimitiveStates[ScenePrimitiveId].bNeedsCachedReflectionCaptureUpdate = 1;
 	}
 }
 
-void FReflectionEnvironmentSceneExtension::RemoveCachedReflectionCapture(FPersistentPrimitiveIndex PersistentIndex, const FReflectionCaptureProxyBase* ChangedProxy)
+void FReflectionEnvironmentSceneExtension::RemoveCachedReflectionCapture(SceneData::FPrimitiveId ScenePrimitiveId, const FReflectionCaptureProxyBase* ChangedProxy)
 {
-	if (!PrimitiveStates.IsValidIndex(PersistentIndex))
+	if (!PrimitiveStates.IsValidIndex(ScenePrimitiveId))
 	{
 		return;
 	}
 
-	FPrimitiveReflectionState& State = PrimitiveStates[PersistentIndex];
+	FPrimitiveReflectionState& State = PrimitiveStates[ScenePrimitiveId];
 	if (State.CachedReflectionCaptureProxy && (ChangedProxy == State.CachedReflectionCaptureProxy || ChangedProxy == nullptr))
 	{
 		State.CachedReflectionCaptureProxy = nullptr;
@@ -105,14 +105,14 @@ void FReflectionEnvironmentSceneExtension::RemoveCachedReflectionCapture(FPersis
 	}
 }
 
-void FReflectionEnvironmentSceneExtension::RemoveCachedPlanarReflection(FPersistentPrimitiveIndex PersistentIndex, const FPlanarReflectionSceneProxy* ChangedProxy)
+void FReflectionEnvironmentSceneExtension::RemoveCachedPlanarReflection(SceneData::FPrimitiveId ScenePrimitiveId, const FPlanarReflectionSceneProxy* ChangedProxy)
 {
-	if (!PrimitiveStates.IsValidIndex(PersistentIndex))
+	if (!PrimitiveStates.IsValidIndex(ScenePrimitiveId))
 	{
 		return;
 	}
 
-	FPrimitiveReflectionState& State = PrimitiveStates[PersistentIndex];
+	FPrimitiveReflectionState& State = PrimitiveStates[ScenePrimitiveId];
 	if (State.CachedPlanarReflectionProxy && (ChangedProxy == State.CachedPlanarReflectionProxy || ChangedProxy == nullptr))
 	{
 		State.CachedPlanarReflectionProxy = nullptr;
@@ -153,25 +153,25 @@ void FReflectionEnvironmentSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& G
 
 	// Primitives that moved this update may have a different closest capture; refresh the association on the next render.
 	// Runs before the add pass so added primitives still end up cached below.
-	for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().Dirty(Scene.PrimitiveData.Transforms)))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().Dirty(Scene.PrimitiveData.Transforms)))
 	{
-		Extension->RequestCachedReflectionCaptureUpdate(PersistentIndex);
+		Extension->RequestCachedReflectionCaptureUpdate(ScenePrimitiveId);
 	}
 
 	// Primitives that were added or re-added this update start from a fresh slot (persistent ids can be reused)
 	// and get their cached capture association refreshed.
 	const bool bCacheReflectionCaptures = Extension->ShouldCacheReflectionCaptures();
 	auto Filter = Scene.PrimitiveData.MakeFilter().Dirty(Scene.PrimitiveData.PendingAddToScene);
-	for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Filter))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Filter))
 	{
-		if (Extension->PrimitiveStates.IsValidIndex(PersistentIndex))
+		if (Extension->PrimitiveStates.IsValidIndex(ScenePrimitiveId))
 		{
-			Extension->PrimitiveStates[PersistentIndex] = FReflectionEnvironmentSceneExtension::FPrimitiveReflectionState();
+			Extension->PrimitiveStates[ScenePrimitiveId] = FReflectionEnvironmentSceneExtension::FPrimitiveReflectionState();
 		}
 
 		if (bCacheReflectionCaptures)
 		{
-			if (const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(PersistentIndex))
+			if (const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(ScenePrimitiveId))
 			{
 				Extension->CacheReflectionCaptures(PrimitiveSceneInfo);
 			}
@@ -697,13 +697,13 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 				// Mark all primitives as needing an update, that are affected by a capture that was updated.
 				for (FPrimitiveSceneInfo* Primitive : Scene.PrimitiveData.SceneInfos.GetReadView())
 				{
-					const FPersistentPrimitiveIndex PersistentIndex = Primitive->GetPersistentIndex();
+					const SceneData::FPrimitiveId ScenePrimitiveId = Primitive->GetSceneDataId();
 
 					// If we have been flagged as requiring update, track that we need an update, even if CacheReflectionCaptures (which clears this flag)
 					// returns false.  This handles the case where a primitive pointed to a modified reflection capture, but no longer does.  In that case,
 					// CacheReflectionCaptures() will return false, since the capture pointers will already have been nulled out, and won't change.  We
 					// need to generate new draw calls in that case, that don't use the reflection capture.
-					bool bNeedsUpdate = NeedsCachedReflectionCaptureUpdate(PersistentIndex);
+					bool bNeedsUpdate = NeedsCachedReflectionCaptureUpdate(ScenePrimitiveId);
 
 					// We need to call "CacheReflectionCaptures" for every primitive, even ones not flagged as affected by a changed capture, because it's
 					// possible a change to the size or location of a capture causes the primitive to now intersect it.
@@ -714,14 +714,14 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 
 					// Finally, if the sorted captures changed, any primitive pointing to a capture whatsoever must be updated, since the sort indices
 					// will have changed globally.
-					if (bSortedCapturesChanged && GetCachedReflectionCaptureProxy(PersistentIndex))
+					if (bSortedCapturesChanged && GetCachedReflectionCaptureProxy(ScenePrimitiveId))
 					{
 						bNeedsUpdate = true;
 					}
 
 					if (bNeedsUpdate)
 					{
-						NeedsUpdateRW.MarkDirty(PersistentIndex);
+						NeedsUpdateRW.MarkDirty(ScenePrimitiveId);
 					}
 				}
 			}

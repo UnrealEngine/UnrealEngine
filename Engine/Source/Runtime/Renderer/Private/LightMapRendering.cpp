@@ -338,7 +338,7 @@ void SetupLCIUniformBuffers(const FPrimitiveSceneProxy* PrimitiveSceneProxy, con
 		const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 		if (const FIndirectLightingSceneExtension* IndirectLightingExtension = PrimitiveSceneInfo->Scene->GetExtensionPtr<FIndirectLightingSceneExtension>())
 		{
-			IndirectLightingCacheBuffer = IndirectLightingExtension->GetUniformBuffer(PrimitiveSceneInfo->GetPersistentIndex());
+			IndirectLightingCacheBuffer = IndirectLightingExtension->GetUniformBuffer(PrimitiveSceneInfo->GetSceneDataId());
 		}
 	}
 

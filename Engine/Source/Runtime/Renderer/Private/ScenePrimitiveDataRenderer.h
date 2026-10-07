@@ -46,11 +46,11 @@ struct FPrimitiveInstanceData
 	FInstanceDataUpdateTaskInfo* UpdateTaskInfo = nullptr;
 
 	// Helper function to get the data item from the sparse data array and return null if it does not exist
-	static inline const FInstanceSceneDataBuffers* GetDataBuffers(const auto& InstanceDatas, FPersistentPrimitiveIndex PersistentPrimitiveIndex)
+	static inline const FInstanceSceneDataBuffers* GetDataBuffers(const auto& InstanceDatas, SceneData::FPrimitiveId ScenePrimitiveId)
 	{
-		if (InstanceDatas.Contains(PersistentPrimitiveIndex))
+		if (InstanceDatas.Contains(ScenePrimitiveId))
 		{
-			return InstanceDatas[PersistentPrimitiveIndex].GetDataBuffers();
+			return InstanceDatas[ScenePrimitiveId].GetDataBuffers();
 		}
 
 		return nullptr;
@@ -105,5 +105,5 @@ public:
 /**
  * Recomputes and stores the occlusion flags for a primitive.
  */
-void UpdatePrimitiveOcclusionFlags(const FScene& Scene, FPersistentPrimitiveIndex ScenePrimitiveId, FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneProxy*>& PrimitiveSceneProxies, FScenePrimitiveData::TWriteViewDirect<uint8>& OcclusionFlagsRW);
+void UpdatePrimitiveOcclusionFlags(const FScene& Scene, SceneData::FPrimitiveId ScenePrimitiveId, FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneProxy*>& PrimitiveSceneProxies, FScenePrimitiveData::TWriteViewDirect<uint8>& OcclusionFlagsRW);
 

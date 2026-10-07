@@ -64,7 +64,7 @@ private:
 	};
 
 	TArray<FLevelCommand> LevelCommands;
-	TMap<FName, TSet<FPersistentPrimitiveIndex>> LevelPrimitives;
+	TMap<FName, TSet<SceneData::FPrimitiveId>> LevelPrimitives;
 };
 
 class FLevelCommandSceneExtensionUpdater : public ISceneExtensionUpdater

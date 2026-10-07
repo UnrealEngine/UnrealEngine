@@ -48,7 +48,7 @@ static Experimental::FHashElementId FindCullingGroupId(const Experimental::TRobi
 
 #if DO_CHECK
 
-void FRayTracingSceneExtension::CheckPrimitiveRayTracingData(FPersistentPrimitiveIndex ScenePrimitiveId) const
+void FRayTracingSceneExtension::CheckPrimitiveRayTracingData(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
 	const FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[ScenePrimitiveId];
 	const FPrimitiveSceneProxy* SceneProxy = Scene.PrimitiveData.SceneInfos[ScenePrimitiveId]->Proxy;
@@ -90,7 +90,7 @@ public:
 		const auto PrimitiveRayTracingDatas = Extension.PrimitiveRayTracingDatas.GetReadView();
 		const auto PrimitiveRayTracingGroupIds = Extension.PrimitiveRayTracingGroupIds.GetReadView();
 
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
 		{
 			UnregisterRemovedPrimitive(SceneInfos[ScenePrimitiveId], PrimitiveRayTracingDatas[ScenePrimitiveId]);
 
@@ -122,7 +122,7 @@ public:
 				.Dirty(PrimitiveData.LightingChannelMask)
 				.IncludeAdded();
 
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+			for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 			{
 				const FPrimitiveSceneProxy* SceneProxy = SceneInfos[ScenePrimitiveId]->Proxy;
 
@@ -174,7 +174,7 @@ public:
 				.Dirty(PrimitiveData.InstanceData)
 				.All(Extension.RelevantToPathTracing);
 
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+			for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 			{
 				if (PrimitiveData.InstanceData.IsDirty(ScenePrimitiveId)
 					|| !Transforms[ScenePrimitiveId].Equals(Transforms.GetPreviousValue(ScenePrimitiveId), SMALL_NUMBER))
@@ -209,7 +209,7 @@ private:
 		DirtyCullingGroups.FindOrAdd(CullingGroupId.GetIndex());
 	}
 
-	void RemoveFromCullingGroup(FPersistentPrimitiveIndex ScenePrimitiveId, Experimental::FHashElementId CullingGroupId)
+	void RemoveFromCullingGroup(SceneData::FPrimitiveId ScenePrimitiveId, Experimental::FHashElementId CullingGroupId)
 	{
 		if (!CullingGroupId.IsValid())
 		{
@@ -248,7 +248,7 @@ private:
 				.Dirty(PrimitiveData.PrimitiveBounds)
 				.IncludeAdded();
 
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+			for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 			{
 				if (PrimitiveData.DirtyState.IsAdded(ScenePrimitiveId))
 				{

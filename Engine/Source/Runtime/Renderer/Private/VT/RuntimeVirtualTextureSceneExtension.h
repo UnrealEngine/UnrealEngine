@@ -75,13 +75,13 @@ public:
 	int32 FindSceneIndex(int32 RuntimeVirtualTextureId) const;
 
 	/** Request a runtime virtual texture flush for the primitive. Requests are drained in bulk once per scene update. */
-	void RequestFlush(FPersistentPrimitiveIndex PersistentIndex);
+	void RequestFlush(SceneData::FPrimitiveId ScenePrimitiveId);
 
 	/** Launch a task that rebuilds the LodInfo for all primitives with pending static mesh builds. InAddStaticMeshesTask must build the static mesh relevances the LodInfo derives from. */
 	void AddUpdateLodInfoTask(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& InAddStaticMeshesTask);
 
 	/** Get the packed LodInfo for a primitive. Returns defaults for primitives without one. */
-	FPrimitiveRuntimeVirtualTextureLodInfo GetLodInfo(FPersistentPrimitiveIndex PersistentIndex) const;
+	FPrimitiveRuntimeVirtualTextureLodInfo GetLodInfo(SceneData::FPrimitiveId ScenePrimitiveId) const;
 
 private:
 	friend class FRuntimeVirtualTextureSceneExtensionUpdater;
@@ -92,7 +92,7 @@ private:
 	void AddPendingFlushTask(FRDGBuilder& GraphBuilder);
 
 	/** Flush a live primitive using the extension's own registration (no primitive proxy access for the runtime virtual texture part). */
-	void FlushPrimitive(FPersistentPrimitiveIndex PersistentIndex) const;
+	void FlushPrimitive(SceneData::FPrimitiveId ScenePrimitiveId) const;
 
 	TUniquePtr<struct FRuntimeVirtualTextureSceneExtensionData> Data;
 };

@@ -98,7 +98,7 @@ public:
 		const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
 
 		auto PrimitiveGroupIndicesRW = Extension.PrimitiveGroupIndices.GetWriteView();
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
 		{
 			Extension.RemovePrimitive(SceneInfos[ScenePrimitiveId], PrimitiveGroupIndicesRW);
 		}
@@ -115,7 +115,7 @@ public:
 				.Dirty(PrimitiveData.IsDrawnChanged);
 
 			// Visibility toggles: removal is deliberately not gated on live groups so a still-queued add is purged too.
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+			for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 			{
 				if (PrimitiveData.DirtyState.IsAdded(ScenePrimitiveId))
 				{
@@ -151,7 +151,7 @@ public:
 				.Dirty(PrimitiveData.InstanceDataAllocations)
 				.IncludeAdded();
 
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+			for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 			{
 				FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 

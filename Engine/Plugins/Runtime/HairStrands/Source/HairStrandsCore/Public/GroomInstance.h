@@ -265,7 +265,7 @@ struct FHairGroupInstance : public FHairStrandsInstance
 		FPrimitiveSceneProxy*	Proxy = nullptr;
 		FString					MeshComponentName;
 		FPrimitiveComponentId	MeshComponentId;
-		FPersistentPrimitiveIndex CachedMeshPersistentPrimitiveIndex;
+		SceneData::FPrimitiveId CachedMeshScenePrimitiveId;
 		const UMeshComponent*	MeshComponentForDebug = nullptr;
 		const UGroomComponent*	GroomComponentForDebug = nullptr; // For debug only, shouldn't be deferred on the rendering thread
 		FTransform				RigidRestLocalToWorld = FTransform::Identity;

@@ -465,9 +465,9 @@ static void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBui
 			LumenSceneData.PrimitivesToUpdateMeshCards.Reset(Scene.PrimitiveData.GetMaxId());
 			LumenSceneData.PrimitivesToUpdateMeshCards.PadToNum(Scene.PrimitiveData.GetMaxId());
 
-			for (FPersistentPrimitiveIndex PrimitiveIndex : Scene.PrimitiveData.GetIdView())
+			for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView())
 			{
-				LumenSceneData.PrimitivesToUpdateMeshCards.Set(PrimitiveIndex);
+				LumenSceneData.PrimitivesToUpdateMeshCards.Set(ScenePrimitiveId);
 			}
 		}
 
@@ -480,7 +480,7 @@ static void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBui
 		int64 NumIndexUploads = 0;
 		{
 			auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : LumenSceneData.PrimitivesToUpdateMeshCards)
+			for (SceneData::FPrimitiveId ScenePrimitiveId : LumenSceneData.PrimitivesToUpdateMeshCards)
 			{
 				if (Scene.PrimitiveData.IsValidIndex(ScenePrimitiveId))
 				{
@@ -507,7 +507,7 @@ static void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBui
 				auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
 				const FLumenSceneExtension& LumenSceneExtension = Scene.GetExtension<FLumenSceneExtension>();
 
-				for (FPersistentPrimitiveIndex ScenePrimitiveId : LumenSceneData.PrimitivesToUpdateMeshCards)
+				for (SceneData::FPrimitiveId ScenePrimitiveId : LumenSceneData.PrimitivesToUpdateMeshCards)
 				{
 					if (Scene.PrimitiveData.IsValidIndex(ScenePrimitiveId))
 					{
@@ -801,7 +801,7 @@ static void BuildMeshCardsDataForMergedInstances(const FLumenPrimitiveGroup& Pri
 		float InstanceArea = BoxSurfaceArea(PrimitiveBounds.BoxExtent);
 		FMatrix InstanceMeshCardsLocalToWorld = PrimitiveToWorld;
 
-		if (const FInstanceSceneDataBuffers* InstanceSceneData = FPrimitiveInstanceData::GetDataBuffers(InstanceData, PrimitiveSceneInfo->GetPersistentIndex()))
+		if (const FInstanceSceneDataBuffers* InstanceSceneData = FPrimitiveInstanceData::GetDataBuffers(InstanceData, PrimitiveSceneInfo->GetSceneDataId()))
 		{
 			// Instance data must be available on CPU.
 			check(!InstanceSceneData->IsInstanceDataGPUOnly());
@@ -835,7 +835,7 @@ static void BuildMeshCardsDataForMergedInstances(const FLumenPrimitiveGroup& Pri
 			const FMeshCardsBuildData& PrimitiveMeshCardsBuildData = CardRepresentationData->MeshCardsBuildData;
 			const FMatrix PrimitiveLocalToMeshCardsLocal = PrimitiveToWorld * WorldToMeshCardsLocal;
 
-			if (const FInstanceSceneDataBuffers* InstanceSceneData = FPrimitiveInstanceData::GetDataBuffers(InstanceData, PrimitiveSceneInfo->GetPersistentIndex()))
+			if (const FInstanceSceneDataBuffers* InstanceSceneData = FPrimitiveInstanceData::GetDataBuffers(InstanceData, PrimitiveSceneInfo->GetSceneDataId()))
 			{
 				// Instance data must be available on CPU.
 				check(!InstanceSceneData->IsInstanceDataGPUOnly());
@@ -958,8 +958,8 @@ void FLumenSceneData::AddMeshCards(int32 PrimitiveGroupIndex)
 			{
 				if (ScenePrimitive->IsIndexValid())
 				{
-					MeshCardsInstance.ScenePrimitiveIndices.Add(ScenePrimitive->GetPersistentIndex());
-					PrimitivesToUpdateMeshCards.Set(ScenePrimitive->GetPersistentIndex());
+					MeshCardsInstance.ScenePrimitiveIndices.Add(ScenePrimitive->GetSceneDataId());
+					PrimitivesToUpdateMeshCards.Set(ScenePrimitive->GetSceneDataId());
 				}
 			}
 
@@ -1133,9 +1133,9 @@ void FLumenSceneData::RemoveMeshCards(int32 PrimitiveGroupIndex, bool bUpdateCul
 		}
 
 		// Update surface cache mapping
-		for (FPersistentPrimitiveIndex ScenePrimitiveIndex : MeshCardsInstance.ScenePrimitiveIndices)
+		for (SceneData::FPrimitiveId ScenePrimitiveId : MeshCardsInstance.ScenePrimitiveIndices)
 		{
-			PrimitivesToUpdateMeshCards.SetAndPad(ScenePrimitiveIndex, Scene.PrimitiveData.GetMaxId());
+			PrimitivesToUpdateMeshCards.SetAndPad(ScenePrimitiveId, Scene.PrimitiveData.GetMaxId());
 		}
 		MeshCardsInstance.ScenePrimitiveIndices.Reset();
 

@@ -174,29 +174,29 @@ void FMaterialsSceneExtension::ReloadNaniteFixedFunctionBins()
 	}
 }
 
-TConstArrayView<FNaniteShadingBin> FMaterialsSceneExtension::GetNaniteShadingBins(FPersistentPrimitiveIndex PersistentIndex, ENaniteMeshPass::Type MeshPass) const
+TConstArrayView<FNaniteShadingBin> FMaterialsSceneExtension::GetNaniteShadingBins(SceneData::FPrimitiveId ScenePrimitiveId, ENaniteMeshPass::Type MeshPass) const
 {
-	if (PrimitiveBins.Contains(PersistentIndex))
+	if (PrimitiveBins.Contains(ScenePrimitiveId))
 	{
-		return PrimitiveBins[PersistentIndex].ShadingBins[MeshPass];
+		return PrimitiveBins[ScenePrimitiveId].ShadingBins[MeshPass];
 	}
 	return {};
 }
 
-bool FMaterialsSceneExtension::GetNaniteRasterBinsRenderCustomDepth(FPersistentPrimitiveIndex PersistentIndex) const
+bool FMaterialsSceneExtension::GetNaniteRasterBinsRenderCustomDepth(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
-	return NaniteRasterBinsRenderCustomDepth.IsValidIndex(PersistentIndex) && NaniteRasterBinsRenderCustomDepth[PersistentIndex];
+	return NaniteRasterBinsRenderCustomDepth.IsValidIndex(ScenePrimitiveId) && NaniteRasterBinsRenderCustomDepth[ScenePrimitiveId];
 }
 
-void FMaterialsSceneExtension::SetNaniteRasterBinsRenderCustomDepth(FPersistentPrimitiveIndex PersistentIndex, bool bValue)
+void FMaterialsSceneExtension::SetNaniteRasterBinsRenderCustomDepth(SceneData::FPrimitiveId ScenePrimitiveId, bool bValue)
 {
-	NaniteRasterBinsRenderCustomDepth.PadToId(PersistentIndex);
-	NaniteRasterBinsRenderCustomDepth[PersistentIndex] = bValue;
+	NaniteRasterBinsRenderCustomDepth.PadToId(ScenePrimitiveId);
+	NaniteRasterBinsRenderCustomDepth[ScenePrimitiveId] = bValue;
 }
 
-void FMaterialsSceneExtension::RefreshNaniteRasterBins(FMaterialsPrimitiveBins& Bins, FPersistentPrimitiveIndex PersistentIndex, bool bShouldRenderCustomDepth)
+void FMaterialsSceneExtension::RefreshNaniteRasterBins(FMaterialsPrimitiveBins& Bins, SceneData::FPrimitiveId ScenePrimitiveId, bool bShouldRenderCustomDepth)
 {
-	if (bShouldRenderCustomDepth == GetNaniteRasterBinsRenderCustomDepth(PersistentIndex))
+	if (bShouldRenderCustomDepth == GetNaniteRasterBinsRenderCustomDepth(ScenePrimitiveId))
 	{
 		return;
 	}
@@ -214,7 +214,7 @@ void FMaterialsSceneExtension::RefreshNaniteRasterBins(FMaterialsPrimitiveBins& 
 		}
 	}
 
-	SetNaniteRasterBinsRenderCustomDepth(PersistentIndex, bShouldRenderCustomDepth);
+	SetNaniteRasterBinsRenderCustomDepth(ScenePrimitiveId, bShouldRenderCustomDepth);
 }
 
 static void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bLumenEnabled, FNaniteMaterialListContext& MaterialListContext)
@@ -440,7 +440,7 @@ UE::Tasks::FTask FMaterialsSceneExtension::CacheNaniteMaterialBins(
 	});
 }
 
-void FMaterialsSceneExtension::RemoveCachedNaniteMaterialBins(FPrimitiveBinsWriteView& BinsView, FPersistentPrimitiveIndex ScenePrimitiveId, const FPrimitiveSceneInfo* PrimitiveSceneInfo)
+void FMaterialsSceneExtension::RemoveCachedNaniteMaterialBins(FPrimitiveBinsWriteView& BinsView, SceneData::FPrimitiveId ScenePrimitiveId, const FPrimitiveSceneInfo* PrimitiveSceneInfo)
 {
 	// The callers filter on registration, only Nanite primitives register bins.
 	check(BinsView.Contains(ScenePrimitiveId));
@@ -554,7 +554,7 @@ void FMaterialsSceneExtension::MarkPrimitivesWithStaleMaterialBins()
 	auto Filter = ScenePrimitiveData.MakeFilter().All(PrimitiveBins);
 
 	int32 NumMarked = 0;
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : ScenePrimitiveData.GetIdView(Filter))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : ScenePrimitiveData.GetIdView(Filter))
 	{
 		if (ScenePrimitiveData.DirtyState.IsDeleted(ScenePrimitiveId))
 		{
@@ -612,7 +612,7 @@ ISceneExtensionRenderer* FMaterialsSceneExtension::CreateRenderer(FSceneRenderer
 	return new FRenderer(InSceneRenderer, *this);
 }
 
-void FMaterialsSceneExtension::MarkCompletedStaticMeshUpdate(const FPersistentPrimitiveIndex ScenePrimitiveId)
+void FMaterialsSceneExtension::MarkCompletedStaticMeshUpdate(const SceneData::FPrimitiveId ScenePrimitiveId)
 {
 	check(IsInRenderingThread());
 	if (Scene.PrimitiveData.IsValidIndex(ScenePrimitiveId))
@@ -916,7 +916,7 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 			.OnlyDeleted()
 			.All(SceneData->PrimitiveBins);
 
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : ScenePrimitiveData.GetIdView(Filter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : ScenePrimitiveData.GetIdView(Filter))
 		{
 			SceneData->RemoveCachedNaniteMaterialBins(BinsView, ScenePrimitiveId, SceneInfos[ScenePrimitiveId]);
 		}
@@ -925,7 +925,7 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 	{
 		FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
 		auto BinUpdateRW = SceneData->PrimitivesNeedingBinUpdate.GetWriteView();
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : SceneData->CompletedStaticMeshUpdates)
+		for (SceneData::FPrimitiveId ScenePrimitiveId : SceneData->CompletedStaticMeshUpdates)
 		{
 			// Skip ids that were freed since the mark was made, and primitives being deleted this update
 			// An ID reallocated in an *earlier* update costs the new occupant one redundant rebuild.
@@ -957,11 +957,11 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 		{
 			// Remove and free material slot data for removed primitives
 			// NOTE: Using the ID list instead of the primitive list since we're in an async task
-			for (const auto& PersistentIndex : RemovedList)
+			for (const auto& ScenePrimitiveId : RemovedList)
 			{
-				if (SceneData->PrimitiveData.IsValidIndex(PersistentIndex.Index))
+				if (SceneData->PrimitiveData.IsValidIndex(ScenePrimitiveId.Index))
 				{
-					FMaterialsSceneExtension::FPrimitiveData& Data = SceneData->PrimitiveData[PersistentIndex.Index];
+					FMaterialsSceneExtension::FPrimitiveData& Data = SceneData->PrimitiveData[ScenePrimitiveId.Index];
 					if (Data.MaterialBufferOffset != INDEX_NONE)
 					{
 						SceneData->MaterialBufferAllocator.Free(Data.MaterialBufferOffset, Data.MaterialBufferSizeDwords);
@@ -972,8 +972,8 @@ void FMaterialsSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilde
 						SceneData->HitProxyIDAllocator.Free(Data.HitProxyBufferOffset, Data.NumMaterials);
 					}
 				#endif
-		
-					SceneData->PrimitiveData.RemoveAt(PersistentIndex.Index);
+
+					SceneData->PrimitiveData.RemoveAt(ScenePrimitiveId.Index);
 				}
 			}
 
@@ -1016,23 +1016,23 @@ void FMaterialsSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuild
 						continue;
 					}
 					
-					const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
+					const int32 ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId().Index;
 					auto* NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(PrimitiveSceneInfo->Proxy);
 
 					// Error case: all Nanite meshes must have at least one material (check for errors from scene proxy creation).
 					// We handle it gracefully by enforcing one material slot in the buffer, default initialized, causing binning
 					// of *any* material index to be skipped (prevents corruption, GPU hangs/crashes)
 					const int32 NumMaterials = FMath::Max(NaniteProxy->GetMaterialMaxIndex() + 1, 1);
-					
+
 					FPrimitiveData NewData;
 					NewData.PrimitiveSceneInfo = PrimitiveSceneInfo;
 					NewData.NumMaterials = NumMaterials;
 					NewData.bHasUVDensities = NaniteProxy->HasDynamicDisplacement() || NaniteProxy->HasVoxels();
-					SceneData->PrimitiveData.EmplaceAt(PersistentIndex, NewData);
-	
+					SceneData->PrimitiveData.EmplaceAt(ScenePrimitiveId, NewData);
+
 					if (!bForceFullUpload)
 					{
-						DirtyPrimitiveList.Add(PersistentIndex);
+						DirtyPrimitiveList.Add(ScenePrimitiveId);
 					}
 				}
 			},
@@ -1092,10 +1092,10 @@ void FMaterialsSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuild
 			{
 				for (auto PrimitiveSceneInfo : AddedList)
 				{
-					const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
-					if (SceneData->PrimitiveData.IsValidIndex(PersistentIndex))
+					const int32 ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId().Index;
+					if (SceneData->PrimitiveData.IsValidIndex(ScenePrimitiveId))
 					{
-						AllocateAndStoreHitProxies(SceneData->PrimitiveData[PersistentIndex]);
+						AllocateAndStoreHitProxies(SceneData->PrimitiveData[ScenePrimitiveId]);
 					}
 				}
 			}
@@ -1130,7 +1130,7 @@ void FMaterialsSceneExtension::FUpdater::PostStaticMeshUpdate(FRDGBuilder& Graph
 		auto IdView = ScenePrimitiveData.GetIdView(Filter);
 		MaterialUpdateList.Reserve(IdView.GetUpperBoundCount());
 
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : IdView)
+		for (SceneData::FPrimitiveId ScenePrimitiveId : IdView)
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 			if (BinsView.Contains(ScenePrimitiveId))
@@ -1170,10 +1170,10 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 		Data.NumMeshPasses = 0;
 		Data.MeshPassMask = 0;
 
-		const FPersistentPrimitiveIndex PersistentIndex = Data.PrimitiveSceneInfo->GetPersistentIndex();
-		if (SceneData->PrimitiveBins.Contains(PersistentIndex))
+		const SceneData::FPrimitiveId ScenePrimitiveId = Data.PrimitiveSceneInfo->GetSceneDataId();
+		if (SceneData->PrimitiveBins.Contains(ScenePrimitiveId))
 		{
-			const FMaterialsPrimitiveBins& Bins = SceneData->PrimitiveBins[PersistentIndex];
+			const FMaterialsPrimitiveBins& Bins = SceneData->PrimitiveBins[ScenePrimitiveId];
 			uint32 MeshPassBit = 1;
 			for (const auto& PassMaterialSlots : Bins.MaterialSlots)
 			{
@@ -1200,7 +1200,7 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 
 			if (!bForceFullUpload)
 			{
-				DirtyPrimitiveList.Add(Data.PrimitiveSceneInfo->GetPersistentIndex().Index);
+				DirtyPrimitiveList.Add(Data.PrimitiveSceneInfo->GetSceneDataId().Index);
 			}
 		}
 	};
@@ -1233,10 +1233,10 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 				// Only check to reallocate space for primitives that have re-cached their material bins
 				for (auto PrimitiveSceneInfo : MaterialUpdateList)
 				{
-					const int32 Index = PrimitiveSceneInfo->GetPersistentIndex().Index;
-					if (SceneData->PrimitiveData.IsValidIndex(Index))
+					const int32 ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId().Index;
+					if (SceneData->PrimitiveData.IsValidIndex(ScenePrimitiveId))
 					{
-						AllocSpaceForPrimitive(SceneData->PrimitiveData[Index]);
+						AllocSpaceForPrimitive(SceneData->PrimitiveData[ScenePrimitiveId]);
 					}
 				}
 			}
@@ -1252,14 +1252,14 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 	auto UploadPrimitiveData = [this](const FPrimitiveData& Data)
 	{
 		static const uint32 PrimitiveSizeDwords = sizeof(FPackedPrimitiveData) / 4;
-		const int32 PersistentIndex = Data.PrimitiveSceneInfo->GetPersistentIndex().Index;
+		const int32 ScenePrimitiveId = Data.PrimitiveSceneInfo->GetSceneDataId().Index;
 
 		// Catch when/if no material buffer data is allocated for a primitive we're tracking.
 		// This should be indicative of a bug.
 		ensure(Data.MaterialBufferSizeDwords != INDEX_NONE);
 
 		check(SceneData->MaterialUploader.IsValid()); // Sanity check
-		SceneData->MaterialUploader->PrimitiveDataUploader.Add(Data.Pack(), PersistentIndex);
+		SceneData->MaterialUploader->PrimitiveDataUploader.Add(Data.Pack(), ScenePrimitiveId);
 	};
 
 	// Kick off the primitive data upload task (synced when accessing the buffer)
@@ -1277,15 +1277,15 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 			{
 				// Sort the array so we can skip duplicate entries
 				DirtyPrimitiveList.Sort();
-				int32 LastPersistentIndex = INDEX_NONE;
-				for (auto PersistentIndex : DirtyPrimitiveList)
+				int32 LastScenePrimitiveId = INDEX_NONE;
+				for (auto ScenePrimitiveId : DirtyPrimitiveList)
 				{
-					if (PersistentIndex != LastPersistentIndex &&
-						SceneData->PrimitiveData.IsValidIndex(PersistentIndex))
+					if (ScenePrimitiveId != LastScenePrimitiveId &&
+						SceneData->PrimitiveData.IsValidIndex(ScenePrimitiveId))
 					{
-						UploadPrimitiveData(SceneData->PrimitiveData[PersistentIndex]);
+						UploadPrimitiveData(SceneData->PrimitiveData[ScenePrimitiveId]);
 					}
-					LastPersistentIndex = PersistentIndex;
+					LastScenePrimitiveId = ScenePrimitiveId;
 				}
 			}
 		},
@@ -1321,9 +1321,9 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 		check(IsAligned(OutputBase, alignof(FNaniteMaterialSlot::FPacked)));
 		auto* MaterialSlotsOut = reinterpret_cast<FNaniteMaterialSlot::FPacked*>(OutputBase);
 		uint32 MeshPassBit = 1;
-		const FPersistentPrimitiveIndex PersistentIndex = Data.PrimitiveSceneInfo->GetPersistentIndex();
+		const SceneData::FPrimitiveId ScenePrimitiveId = Data.PrimitiveSceneInfo->GetSceneDataId();
 		static const TArray<FNaniteMaterialSlot> EmptyMaterialSlots;
-		const FMaterialsPrimitiveBins* Bins = SceneData->PrimitiveBins.Contains(PersistentIndex) ? &SceneData->PrimitiveBins[PersistentIndex] : nullptr;
+		const FMaterialsPrimitiveBins* Bins = SceneData->PrimitiveBins.Contains(ScenePrimitiveId) ? &SceneData->PrimitiveBins[ScenePrimitiveId] : nullptr;
 		for (int32 MeshPassIndex = 0; MeshPassIndex < ENaniteMeshPass::Num; ++MeshPassIndex)
 		{
 			const TArray<FNaniteMaterialSlot>& PassMaterialSlots = Bins ? Bins->MaterialSlots[MeshPassIndex] : EmptyMaterialSlots;
@@ -1389,11 +1389,11 @@ void FMaterialsSceneExtension::FUpdater::UpdateMaterialBuffer(FRDGBuilder& Graph
 			{
 				for (auto PrimitiveSceneInfo : MaterialUpdateList)
 				{
-					const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
+					const int32 ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId().Index;
 					// A Nanite primitive may have no entry, e.g. when added while the extension was disabled (see SetEnabled).
-					if (PrimitiveSceneInfo->Proxy->IsNaniteMesh() && SceneData->PrimitiveData.IsValidIndex(PersistentIndex))
+					if (PrimitiveSceneInfo->Proxy->IsNaniteMesh() && SceneData->PrimitiveData.IsValidIndex(ScenePrimitiveId))
 					{
-						UploadMaterialData(SceneData->PrimitiveData[PersistentIndex]);
+						UploadMaterialData(SceneData->PrimitiveData[ScenePrimitiveId]);
 					}
 				}
 			}

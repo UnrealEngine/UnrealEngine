@@ -25,9 +25,9 @@ public:
 
 	void UpdatePrimitiveSelectedState(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsSelected);
 
-	bool IsPrimitiveSelected(FPersistentPrimitiveIndex PersistentIndex) const
+	bool IsPrimitiveSelected(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
-		return PrimitivesSelected[PersistentIndex];
+		return PrimitivesSelected[ScenePrimitiveId];
 	}
 
 	FScenePrimitiveData::TDataArrayDirect<bool> PrimitivesSelected;

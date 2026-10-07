@@ -2153,9 +2153,9 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 			checkSlow(ViewIfDynamicMeshCommand && ViewIfDynamicMeshCommand->bIsViewInfo);
 			const FViewInfo* ViewInfo = (FViewInfo*)ViewIfDynamicMeshCommand;
 
-			const FPersistentPrimitiveIndex PrimitiveIndex = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetPersistentIndex();
+			const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetSceneDataId();
 
-			const FUniformBufferRHIRef* UniformBufferPtr = ViewInfo->TranslucentSelfShadowUniformBufferMap.Find(PrimitiveIndex);
+			const FUniformBufferRHIRef* UniformBufferPtr = ViewInfo->TranslucentSelfShadowUniformBufferMap.Find(ScenePrimitiveId);
 
 			FSelfShadowLightCacheElementData ElementData;
 			ElementData.LCI = MeshBatch.LCI;
@@ -2310,7 +2310,7 @@ ELightMapPolicyType FBasePassMeshProcessor::GetUniformLightMapPolicyType(ERHIFea
 		{
 			check(Scene);
 			const FIndirectLightingSceneExtension& IndirectLightingExtension = Scene->GetExtension<FIndirectLightingSceneExtension>();
-			const FIndirectLightingCacheAllocation* IndirectLightingCacheAllocation = IndirectLightingExtension.GetAllocation(PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetPersistentIndex());
+			const FIndirectLightingCacheAllocation* IndirectLightingCacheAllocation = IndirectLightingExtension.GetAllocation(PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetSceneDataId());
 			const bool bPrimitiveIsMovable = PrimitiveSceneProxy->IsMovable();
 			const bool bPrimitiveUsesILC = PrimitiveSceneProxy->GetIndirectLightingCacheQuality() != ILCQ_Off;
 

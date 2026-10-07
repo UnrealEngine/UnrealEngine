@@ -46,7 +46,7 @@ ISceneExtensionRenderer* FOwnershipVisibilitySceneExtension::CreateRenderer(FSce
 	return new FRenderer(InSceneRenderer, *this);
 }
 
-const TArray<FPersistentPrimitiveIndex>& FOwnershipVisibilitySceneExtension::GetPrimitivesWithOwnership() const
+const TArray<SceneData::FPrimitiveId>& FOwnershipVisibilitySceneExtension::GetPrimitivesWithOwnership() const
 {
 	return NanitePrimitivesWithOwnership;
 }
@@ -62,7 +62,7 @@ void FOwnershipVisibilitySceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& G
 	{
 		if (IsPrimitiveOwnershipVisibilityRelevant(PrimitiveSceneInfo->Proxy))
 		{
-			SceneExtension.NanitePrimitivesWithOwnership.RemoveSwap(PrimitiveSceneInfo->GetPersistentIndex());
+			SceneExtension.NanitePrimitivesWithOwnership.RemoveSwap(PrimitiveSceneInfo->GetSceneDataId());
 		}
 	}
 }
@@ -73,7 +73,7 @@ void FOwnershipVisibilitySceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& 
 	{
 		if (IsPrimitiveOwnershipVisibilityRelevant(PrimitiveSceneInfo->Proxy))
 		{
-			SceneExtension.NanitePrimitivesWithOwnership.Add(PrimitiveSceneInfo->GetPersistentIndex());
+			SceneExtension.NanitePrimitivesWithOwnership.Add(PrimitiveSceneInfo->GetSceneDataId());
 		}
 	}
 }
@@ -82,7 +82,7 @@ void FOwnershipVisibilitySceneExtension::FRenderer::UpdateViewData(FRDGBuilder& 
 {
 	TConstArrayView<FViewInfo*> Views = ViewDataManager.GetRegisteredPrimaryViews();
 	const int32 NumViews = Views.Num();
-	TConstArrayView<FPersistentPrimitiveIndex> OwnedPrimitiveIds = SceneExtension.GetPrimitivesWithOwnership();
+	TConstArrayView<SceneData::FPrimitiveId> OwnedPrimitiveIds = SceneExtension.GetPrimitivesWithOwnership();
 	const int32 NumOwnedPrimitives = OwnedPrimitiveIds.Num();
 
 	if (NumOwnedPrimitives == 0)
@@ -96,9 +96,9 @@ void FOwnershipVisibilitySceneExtension::FRenderer::UpdateViewData(FRDGBuilder& 
 
 		const FScene* ScenePtr = GetSceneRenderer().GetScene();
 
-		for (FPersistentPrimitiveIndex PersistentPrimitiveIndex : OwnedPrimitiveIds)
+		for (SceneData::FPrimitiveId ScenePrimitiveId : OwnedPrimitiveIds)
 		{
-			const FPrimitiveSceneProxy* SceneProxy = ScenePtr->GetPrimitiveSceneInfo(PersistentPrimitiveIndex)->Proxy;
+			const FPrimitiveSceneProxy* SceneProxy = ScenePtr->GetPrimitiveSceneInfo(ScenePrimitiveId)->Proxy;
 			const bool bIsOwnerNoSee = SceneProxy->IsOwnerNoSee();
 			const bool bIsOnlyOwnerSee = SceneProxy->IsOnlyOwnerSee();
 
@@ -110,7 +110,7 @@ void FOwnershipVisibilitySceneExtension::FRenderer::UpdateViewData(FRDGBuilder& 
 				const bool bIsOwnedByView = SceneProxy->IsOwnedBy(Views[ViewIndex]->ViewActor);
 				const bool bIsHidden = !bIsEditorView && ((bIsOwnedByView && bIsOwnerNoSee) || (!bIsOwnedByView && bIsOnlyOwnerSee));
 
-				BitArray[ViewIndex * NumPrimitivesPerView + PersistentPrimitiveIndex.Index] = bIsHidden;
+				BitArray[ViewIndex * NumPrimitivesPerView + ScenePrimitiveId.Index] = bIsHidden;
 			}
 		}
 

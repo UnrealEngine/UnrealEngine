@@ -808,7 +808,7 @@ static void RenderLightingCacheWithLiveShading(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
-	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
+	SceneData::FPrimitiveId ScenePrimitiveId,
 	// Output
 	FRDGTextureRef LightingCacheTexture
 )
@@ -839,7 +839,7 @@ static void RenderLightingCacheWithLiveShading(
 			// Object data
 			HeterogeneousVolumeInterface,
 			DefaultMaterialRenderProxy,
-			PersistentPrimitiveIndex,
+			ScenePrimitiveId,
 			LightingCacheResolution,
 			// Output
 			ExistenceMaskTexture
@@ -889,7 +889,7 @@ static void RenderLightingCacheWithLiveShading(
 
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
-		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;
+		PassParameters->PrimitiveId = ScenePrimitiveId.Index;
 
 		// Transmittance volume
 		PassParameters->VoxelResolution = HeterogeneousVolumeInterface->GetVoxelResolution();
@@ -1258,7 +1258,7 @@ void RenderSingleScatteringWithLiveShading(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
-	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
+	SceneData::FPrimitiveId ScenePrimitiveId,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	FRDGTextureRef AmbientOcclusionTexture,
@@ -1346,7 +1346,7 @@ void RenderSingleScatteringWithLiveShading(
 		FBoxSphereBounds InstanceBoxSphereBounds = HeterogeneousVolumeInterface->GetInstanceBounds();
 		PassParameters->LocalBoundsOrigin = FVector3f(InstanceBoxSphereBounds.Origin);
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
-		PassParameters->PrimitiveId = PersistentPrimitiveIndex.Index;
+		PassParameters->PrimitiveId = ScenePrimitiveId.Index;
 
 		// Volume data
 		PassParameters->VoxelResolution = HeterogeneousVolumeInterface->GetVoxelResolution();
@@ -1509,7 +1509,7 @@ static void RenderWithTransmittanceVolumePipeline(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
+	SceneData::FPrimitiveId ScenePrimitiveId,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	FRDGTextureRef AmbientOcclusionTexture,
@@ -1571,7 +1571,7 @@ static void RenderWithTransmittanceVolumePipeline(
 				// Object data
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
-				PersistentPrimitiveIndex,
+				ScenePrimitiveId,
 				// Output
 				LightingCacheTexture
 			);
@@ -1597,7 +1597,7 @@ static void RenderWithTransmittanceVolumePipeline(
 				// Object data
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
-				PersistentPrimitiveIndex,
+				ScenePrimitiveId,
 				// Transmittance acceleration
 				LightingCacheTexture,
 				AmbientOcclusionTexture,
@@ -1629,7 +1629,7 @@ static void RenderWithTransmittanceVolumePipeline(
 				// Object data
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
-				PersistentPrimitiveIndex,
+				ScenePrimitiveId,
 				// Transmittance acceleration
 				LightingCacheTexture,
 				AmbientOcclusionTexture,
@@ -1654,7 +1654,7 @@ static void RenderWithInscatteringVolumePipeline(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
+	SceneData::FPrimitiveId ScenePrimitiveId,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	FRDGTextureRef AmbientOcclusionTexture,
@@ -1720,7 +1720,7 @@ static void RenderWithInscatteringVolumePipeline(
 				// Object data
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
-				PersistentPrimitiveIndex,
+				ScenePrimitiveId,
 				// Output
 				LightingCacheTexture
 			);
@@ -1759,7 +1759,7 @@ static void RenderWithInscatteringVolumePipeline(
 				// Object data
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
-				PersistentPrimitiveIndex,
+				ScenePrimitiveId,
 				// Transmittance acceleration
 				LightingCacheTexture,
 				AmbientOcclusionTexture,
@@ -1791,7 +1791,7 @@ static void RenderWithInscatteringVolumePipeline(
 				// Object data
 				HeterogeneousVolumeInterface,
 				MaterialRenderProxy,
-				PersistentPrimitiveIndex,
+				ScenePrimitiveId,
 				// Transmittance acceleration
 				LightingCacheTexture,
 				AmbientOcclusionTexture,
@@ -1816,7 +1816,7 @@ void RenderWithLiveShading(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
+	const SceneData::FPrimitiveId& ScenePrimitiveId,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	// Output
@@ -1836,7 +1836,7 @@ void RenderWithLiveShading(
 		// Object data
 		HeterogeneousVolumeInterface,
 		MaterialRenderProxy,
-		PersistentPrimitiveIndex,
+		ScenePrimitiveId,
 		// Output
 		AmbientOcclusionTexture
 	);
@@ -1854,7 +1854,7 @@ void RenderWithLiveShading(
 			// Object data
 			HeterogeneousVolumeInterface,
 			MaterialRenderProxy,
-			PersistentPrimitiveIndex,
+			ScenePrimitiveId,
 			// Transmittance acceleration
 			LightingCacheTexture,
 			AmbientOcclusionTexture,
@@ -1878,7 +1878,7 @@ void RenderWithLiveShading(
 			// Object data
 			HeterogeneousVolumeInterface,
 			MaterialRenderProxy,
-			PersistentPrimitiveIndex,
+			ScenePrimitiveId,
 			// Transmittance acceleration
 			LightingCacheTexture,
 			AmbientOcclusionTexture,
@@ -2315,7 +2315,7 @@ bool RenderVolumetricShadowMapForLightForHeterogeneousVolumeWithLiveShading(
 		PassParameters->LocalBoundsExtent = FVector3f(InstanceBoxSphereBounds.BoxExtent);
 		const FPrimitiveSceneInfo* PrimitiveSceneInfo = VolumetricMeshBatch.Proxy->GetPrimitiveSceneInfo();
 		check(PrimitiveSceneInfo);
-		PassParameters->PrimitiveId = PrimitiveSceneInfo->GetPersistentIndex().Index;
+		PassParameters->PrimitiveId = PrimitiveSceneInfo->GetSceneDataId().Index;
 
 		PassParameters->VoxelResolution = HeterogeneousVolumeInterface->GetVoxelResolution();
 

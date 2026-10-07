@@ -159,7 +159,7 @@ inline UE::Tasks::EExtendedTaskPriority GetExtendedTaskPriority(bool bExecuteInP
 	return bExecuteInParallel ? UE::Tasks::EExtendedTaskPriority::None : UE::Tasks::EExtendedTaskPriority::Inline;
 }
 
-using FPrimitiveIndexList = TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator>;
+using FPrimitiveIndexList = TArray<SceneData::FPrimitiveId, SceneRenderingAllocator>;
 
 /**
  * The set of 64-id allocator chunk indexes for a visibility task.
@@ -185,7 +185,7 @@ FORCEINLINE void ForEachSetBitInChunks(const FSceneRendererPrimitiveBitArray& Ma
 	{
 		const int32 ChunkStartBit = ChunkIndex * SceneData::FIdAllocator::ChunkSize;
 
-		for (FSceneRendererPrimitiveBitArray::FIterator BitIt(Map, FPersistentPrimitiveIndex { ChunkStartBit }, ChunkStartBit + SceneData::FIdAllocator::ChunkSize); BitIt; ++BitIt)
+		for (FSceneRendererPrimitiveBitArray::FIterator BitIt(Map, SceneData::FPrimitiveId { ChunkStartBit }, ChunkStartBit + SceneData::FIdAllocator::ChunkSize); BitIt; ++BitIt)
 		{
 			Function(BitIt);
 		}
@@ -194,7 +194,7 @@ FORCEINLINE void ForEachSetBitInChunks(const FSceneRendererPrimitiveBitArray& Ma
 
 struct FDynamicPrimitive
 {
-	FPersistentPrimitiveIndex PrimitiveIndex;
+	SceneData::FPrimitiveId PrimitiveIndex;
 	int32 ViewIndex;
 	int32 StartElementIndex;
 	int32 EndElementIndex;
@@ -806,9 +806,9 @@ private:
 	uint8* RESTRICT MarkMasks;
 	UE::Tasks::FTask PrerequisitesTask;
 
-	FRelevancePrimSet<FPersistentPrimitiveIndex> Input;
-	FRelevancePrimSet<FPersistentPrimitiveIndex> NotDrawRelevant;
-	FRelevancePrimSet<FPersistentPrimitiveIndex> TranslucentSelfShadowPrimitives;
+	FRelevancePrimSet<SceneData::FPrimitiveId> Input;
+	FRelevancePrimSet<SceneData::FPrimitiveId> NotDrawRelevant;
+	FRelevancePrimSet<SceneData::FPrimitiveId> TranslucentSelfShadowPrimitives;
 	FRelevancePrimSet<FPrimitiveSceneInfo*> VisibleDynamicPrimitivesWithSimpleLights;
 	int32 NumVisibleDynamicPrimitives = 0;
 	int32 NumVisibleDynamicEditorPrimitives = 0;
@@ -828,12 +828,12 @@ private:
 	{
 		FPrimitiveLODMask() = default;
 
-		FPrimitiveLODMask(FPersistentPrimitiveIndex InPrimitiveIndex, const FLODMask& InLODMask)
+		FPrimitiveLODMask(SceneData::FPrimitiveId InPrimitiveIndex, const FLODMask& InLODMask)
 			: PrimitiveIndex(InPrimitiveIndex)
 			, LODMask(InLODMask)
 		{}
 
-		FPersistentPrimitiveIndex PrimitiveIndex;
+		SceneData::FPrimitiveId PrimitiveIndex;
 		FLODMask LODMask;
 	};
 
@@ -873,7 +873,7 @@ public:
 	}
 
 	void AddPrimitives(FPrimitiveIndexList&& PrimitiveIndexList);
-	void AddPrimitive(FPersistentPrimitiveIndex Index);
+	void AddPrimitive(SceneData::FPrimitiveId Index);
 
 	// Call when all primitives have been added.
 	void Finish(UE::Tasks::FTaskEvent& ComputeRelevanceTaskEvent);
@@ -981,7 +981,7 @@ class FGPUOcclusionPacket
 public:
 	FGPUOcclusionPacket(FVisibilityViewPacket& InViewPacket, const FGPUOcclusionState& InOcclusionState);
 
-	inline bool CanBeOccluded(FPersistentPrimitiveIndex ScenePrimitiveId, EOcclusionFlags::Type& OutOcclusionFlags) const
+	inline bool CanBeOccluded(SceneData::FPrimitiveId ScenePrimitiveId, EOcclusionFlags::Type& OutOcclusionFlags) const
 	{
 		OutOcclusionFlags = static_cast<EOcclusionFlags::Type>(PrimitiveOcclusionFlags[ScenePrimitiveId]);
 
@@ -1011,7 +1011,7 @@ public:
 	}
 
 	template <bool bIsParallel, typename VisitorType>
-	bool OcclusionCullPrimitive(VisitorType& Visitor, FOcclusionCullResult& Result, FPersistentPrimitiveIndex Index);
+	bool OcclusionCullPrimitive(VisitorType& Visitor, FOcclusionCullResult& Result, SceneData::FPrimitiveId Index);
 
 	//////////////////////////////////////////////////////////////////////////////
 
@@ -1192,7 +1192,7 @@ public:
 		, MaxInputSubQueries(InViewPacket.TaskConfig.OcclusionCull.Views[InViewPacket.ViewIndex].MaxQueriesPerTask)
 	{}
 
-	bool AddPrimitive(FPersistentPrimitiveIndex PrimitiveIndex);
+	bool AddPrimitive(SceneData::FPrimitiveId PrimitiveIndex);
 
 	bool IsFull() const
 	{
@@ -1210,7 +1210,7 @@ private:
 
 	const uint32 MaxInputSubQueries;
 	uint32 NumInputSubQueries = 0;
-	TChunkedArray<FPersistentPrimitiveIndex, ArrayChunkSize, SceneRenderingAllocator> Input;
+	TChunkedArray<SceneData::FPrimitiveId, ArrayChunkSize, SceneRenderingAllocator> Input;
 	FRecordVisitor RecordVisitor;
 	UE::Tasks::FTask Task;
 	bool bTaskLaunched = false;

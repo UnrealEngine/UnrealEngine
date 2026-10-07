@@ -63,7 +63,7 @@ public:
 	uint32 NumCards = 0;
 	uint32 CardLookup[Lumen::NumAxisAlignedDirections];
 
-	TArray<FPersistentPrimitiveIndex, TInlineAllocator<1>> ScenePrimitiveIndices;
+	TArray<SceneData::FPrimitiveId, TInlineAllocator<1>> ScenePrimitiveIndices;
 };
 
 namespace LumenMeshCards

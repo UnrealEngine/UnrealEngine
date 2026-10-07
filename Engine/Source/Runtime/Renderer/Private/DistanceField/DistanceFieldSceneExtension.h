@@ -37,7 +37,7 @@ class IAsyncReadRequest;
 class FPrimitiveAndInstance
 {
 public:
-	FPrimitiveAndInstance(const FMatrix& InLocalToWorld, const FBox& InWorldBounds, FPersistentPrimitiveIndex InScenePrimitiveId, int32 InInstanceIndex)
+	FPrimitiveAndInstance(const FMatrix& InLocalToWorld, const FBox& InWorldBounds, SceneData::FPrimitiveId InScenePrimitiveId, int32 InInstanceIndex)
 	: ScenePrimitiveId(InScenePrimitiveId)
 	, InstanceIndex(InInstanceIndex)
 	{
@@ -49,7 +49,7 @@ public:
 
 	FRenderBounds WorldBoundsRelativeToOrigin;
 
-	FPersistentPrimitiveIndex ScenePrimitiveId;
+	SceneData::FPrimitiveId ScenePrimitiveId;
 	int32 InstanceIndex;
 
 
@@ -260,9 +260,9 @@ public:
 	virtual void InitExtension(FScene& InScene) override;
 
 	/** The primitive's slots in the object buffers. Empty view for unregistered primitives. */
-	TConstArrayView<int32> GetPrimitiveInstanceIndices(FPersistentPrimitiveIndex PersistentIndex) const
+	TConstArrayView<int32> GetPrimitiveInstanceIndices(SceneData::FPrimitiveId ScenePrimitiveId) const
 	{
-		return Registrations.Contains(PersistentIndex) ? Registrations[PersistentIndex].InstanceIndices : TConstArrayView<int32>();
+		return Registrations.Contains(ScenePrimitiveId) ? Registrations[ScenePrimitiveId].InstanceIndices : TConstArrayView<int32>();
 	}
 	void VerifyIntegrity();
 	void ListMeshDistanceFields(bool bDumpAssetStats) const;

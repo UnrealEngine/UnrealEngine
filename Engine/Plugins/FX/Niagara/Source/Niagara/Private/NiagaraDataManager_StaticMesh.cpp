@@ -156,7 +156,7 @@ void FNiagaraDataManager_StaticMesh_RTProxy::PreTick(FNiagaraGpuComputeDataManag
 					Buffer[Slot].DistanceFieldIndex = DistanceFieldInstanceIndices.Num() > 0 ? DistanceFieldInstanceIndices[0] : INDEX_NONE;
 				
 					//TODO: if we bind GPU scene buffers we can access a bunch of data.
-					Buffer[Slot].PrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
+					Buffer[Slot].PrimitiveIndex = PrimitiveSceneInfo->GetSceneDataId().Index;
 
 					//TODO: Could pass bindless handles to vertex data etc...
 				

@@ -19,7 +19,7 @@ class FComponentVelocityData
 public:
 
 	/** Invalid while the entry lingers for trailing velocity after unregister/removal. */
-	FPersistentPrimitiveIndex ScenePrimitiveId;
+	SceneData::FPrimitiveId ScenePrimitiveId;
 	FMatrix LocalToWorld = FMatrix::Identity;
 	FMatrix PreviousLocalToWorld = FMatrix::Identity;
 	uint64 LastFrameUpdated = 0;
@@ -143,13 +143,13 @@ private:
 	 * tracking. Callers gate on ShouldPrimitiveOutputVelocity. A lingering previous transform is
 	 * inherited, giving velocity that spans render-state recreates.
 	 */
-	void UpdateTransform(FRegisteredWriteView& RegisteredRW, FPersistentPrimitiveIndex ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, const FMatrix& LocalToWorld, const FMatrix& PreviousLocalToWorld);
+	void UpdateTransform(FRegisteredWriteView& RegisteredRW, SceneData::FPrimitiveId ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, const FMatrix& LocalToWorld, const FMatrix& PreviousLocalToWorld);
 
 	/**
 	 * Unregisters a primitive if it was registered (no-op otherwise). bImmediate drops the tracked
 	 * transform entry outright; otherwise the entry lingers for trailing velocity until trimmed.
 	 */
-	void RemovePrimitive(FRegisteredWriteView& RegisteredRW, FPersistentPrimitiveIndex ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, bool bImmediate);
+	void RemovePrimitive(FRegisteredWriteView& RegisteredRW, SceneData::FPrimitiveId ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, bool bImmediate);
 
 	uint64 InternalFrameIndex = 0;
 	TMap<FPrimitiveComponentId, FComponentVelocityData> ComponentData;

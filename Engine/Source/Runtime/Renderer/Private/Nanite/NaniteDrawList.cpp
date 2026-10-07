@@ -277,7 +277,7 @@ void FNaniteMaterialListContext::Apply(FScene& Scene, Nanite::FMaterialsSceneExt
 
 	// Collect all the primitives which still have async PSO compilation for optional nanite rendering PSOs and
 	// add task to schedule a static mesh update when the PSO compilation is done.
-	TMap<FPersistentPrimitiveIndex, FPSOCompilationData, SceneRenderingSetAllocator> AsyncPSOCompileEventsPerPrimitiveSceneIndex;
+	TMap<SceneData::FPrimitiveId, FPSOCompilationData, SceneRenderingSetAllocator> AsyncPSOCompileEventsPerPrimitiveSceneIndex;
 
 	auto BinsView = MaterialsExtension.GetPrimitiveBinsWriteView();
 	for (int32 MeshPassIndex = 0; MeshPassIndex < ENaniteMeshPass::Num; ++MeshPassIndex)
@@ -290,7 +290,7 @@ void FNaniteMaterialListContext::Apply(FScene& Scene, Nanite::FMaterialsSceneExt
 		for (const FDeferredPipelines& PipelinesCommand : DeferredPipelines[MeshPassIndex])
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PipelinesCommand.PrimitiveSceneInfo;
-			FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+			SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 			Nanite::FMaterialsPrimitiveBins& Bins = BinsView[ScenePrimitiveId];
 			FNaniteVisibility::PrimitiveRasterBinType* RasterBins = Visibility.GetRasterBinReferences(PrimitiveSceneInfo);
 			FNaniteVisibility::PrimitiveShadingBinType* ShadingBins = Visibility.GetShadingBinReferences(PrimitiveSceneInfo);
@@ -398,7 +398,7 @@ void FNaniteMaterialListContext::Apply(FScene& Scene, Nanite::FMaterialsSceneExt
 
 	for (auto& Iter : AsyncPSOCompileEventsPerPrimitiveSceneIndex)
 	{
-		FPersistentPrimitiveIndex ScenePrimitiveId = Iter.Key;
+		SceneData::FPrimitiveId ScenePrimitiveId = Iter.Key;
 		FPSOCompilationData& PSOCompilationData = Iter.Value;
 
 		FFunctionGraphTask::CreateAndDispatchWhenReady(

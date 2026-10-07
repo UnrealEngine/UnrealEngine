@@ -728,7 +728,7 @@ void RenderWithLiveShading(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
+	const SceneData::FPrimitiveId& ScenePrimitiveId,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	// Output
@@ -750,7 +750,7 @@ void RenderWithPreshading(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
+	const SceneData::FPrimitiveId& ScenePrimitiveId,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	// Output
@@ -959,7 +959,7 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	const FPersistentPrimitiveIndex &PersistentPrimitiveIndex,
+	const SceneData::FPrimitiveId& ScenePrimitiveId,
 	// Sample data
 	bool bJitter,
 	bool bLooseBounds,
@@ -981,7 +981,7 @@ void ComputeHeterogeneousVolumeBakeMaterial(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
+	const SceneData::FPrimitiveId& ScenePrimitiveId,
 	// Sample data
 	bool bJitter,
 	bool bLooseBounds,
@@ -1024,7 +1024,7 @@ void RenderExistenceMaskWithLiveShading(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
-	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
+	SceneData::FPrimitiveId ScenePrimitiveId,
 	FIntVector ExistenceMaskTextureResolution,
 	// Output
 	FRDGTextureRef& ExistenceMaskTexture
@@ -1063,7 +1063,7 @@ void RenderAmbientOcclusionWithLiveShading(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* DefaultMaterialRenderProxy,
-	FPersistentPrimitiveIndex PersistentPrimitiveIndex,
+	SceneData::FPrimitiveId ScenePrimitiveId,
 	// Output
 	FRDGTextureRef& AmbientOcclusionTexture
 );

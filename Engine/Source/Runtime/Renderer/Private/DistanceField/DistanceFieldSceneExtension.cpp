@@ -93,16 +93,16 @@ void FDistanceFieldSceneExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBuild
 	const auto Registrations = Extension->Registrations.GetReadView();
 
 	// Snapshot deleted primitives' registrations while they are still alive; consumed in PostSceneUpdate.
-	for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().OnlyDeleted()))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().OnlyDeleted()))
 	{
-		if (Registrations.Contains(PersistentIndex) && !Registrations[PersistentIndex].InstanceIndices.IsEmpty())
+		if (Registrations.Contains(ScenePrimitiveId) && !Registrations[ScenePrimitiveId].InstanceIndices.IsEmpty())
 		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[PersistentIndex];
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 
 			checkf(PrimitiveSceneInfo->Proxy->SupportsDistanceFieldRepresentation() || PrimitiveSceneInfo->Proxy->SupportsHeightfieldRepresentation(),
 				TEXT("Primitive is registered in the Distance Field Scene but its proxy no longer supports a distance field or heightfield representation. This can happen if the proxy's properties have changed without recreating its render state."));
 
-			const FDistanceFieldRegistration& Registration = Registrations[PersistentIndex];
+			const FDistanceFieldRegistration& Registration = Registrations[ScenePrimitiveId];
 
 			if (Registration.bSupportsDistanceFieldRepresentation)
 			{
@@ -133,10 +133,10 @@ void FDistanceFieldSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuil
 
 		for (const auto& Item : ChangeSet.PrimitiveUpdates.GetRangeView<FUpdateDistanceFieldSceneData>())
 		{
-			const FPersistentPrimitiveIndex PersistentIndex = Item.SceneInfo->GetPersistentIndex();
-			if (Registrations.Contains(PersistentIndex) && !Registrations[PersistentIndex].InstanceIndices.IsEmpty())
+			const SceneData::FPrimitiveId ScenePrimitiveId = Item.SceneInfo->GetSceneDataId();
+			if (Registrations.Contains(ScenePrimitiveId) && !Registrations[ScenePrimitiveId].InstanceIndices.IsEmpty())
 			{
-				PendingUpdateRW.MarkDirty(PersistentIndex);
+				PendingUpdateRW.MarkDirty(ScenePrimitiveId);
 			}
 		}
 
@@ -144,26 +144,26 @@ void FDistanceFieldSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuil
 		auto IsDrawnFilter = Scene.PrimitiveData.MakeFilter()
 			.Dirty(Scene.PrimitiveData.IsDrawnChanged);
 
-		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(IsDrawnFilter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(IsDrawnFilter))
 		{
-			if (Scene.PrimitiveData.DirtyState.IsAdded(PersistentIndex))
+			if (Scene.PrimitiveData.DirtyState.IsAdded(ScenePrimitiveId))
 			{
 				continue;
 			}
 
-			const FPrimitiveSceneProxy* Proxy = SceneInfos[PersistentIndex]->Proxy;
+			const FPrimitiveSceneProxy* Proxy = SceneInfos[ScenePrimitiveId]->Proxy;
 
 			const bool bWanted = FDistanceFieldSceneExtension::IncludePrimitiveInSceneData(Extension->bTrackAllPrimitives, Proxy)
 				&& (Proxy->SupportsDistanceFieldRepresentation() || Proxy->SupportsHeightfieldRepresentation());
-			const bool bRegistered = Registrations.Contains(PersistentIndex) && !Registrations[PersistentIndex].InstanceIndices.IsEmpty();
+			const bool bRegistered = Registrations.Contains(ScenePrimitiveId) && !Registrations[ScenePrimitiveId].InstanceIndices.IsEmpty();
 
 			if (bWanted && !bRegistered)
 			{
-				PendingUpdateRW.MarkDirty(PersistentIndex);
+				PendingUpdateRW.MarkDirty(ScenePrimitiveId);
 			}
 			else if (!bWanted && bRegistered)
 			{
-				PendingRemoveRW.MarkDirty(PersistentIndex);
+				PendingRemoveRW.MarkDirty(ScenePrimitiveId);
 			}
 		}
 
@@ -174,17 +174,17 @@ void FDistanceFieldSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuil
 
 		const auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
 
-		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(ReallocFilter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : Scene.PrimitiveData.GetIdView(ReallocFilter))
 		{
-			if (Scene.PrimitiveData.DirtyState.IsAdded(PersistentIndex))
+			if (Scene.PrimitiveData.DirtyState.IsAdded(ScenePrimitiveId))
 			{
 				continue;
 			}
 
 			// The DF data only uses instance count and offset, detect those changing.
 			// TODO: an offset-only change could skip the remove+readd and instead patch the indices, ideally on the GPU.
-			const FInstanceDataAllocation& Allocation = InstanceDataAllocations[PersistentIndex];
-			const FInstanceDataAllocation& PrevAllocation = InstanceDataAllocations.GetPreviousValue(PersistentIndex);
+			const FInstanceDataAllocation& Allocation = InstanceDataAllocations[ScenePrimitiveId];
+			const FInstanceDataAllocation& PrevAllocation = InstanceDataAllocations.GetPreviousValue(ScenePrimitiveId);
 			const bool bAllocationChanged = Allocation.InstanceSceneDataOffset != PrevAllocation.InstanceSceneDataOffset
 				|| Allocation.NumInstanceSceneDataEntries != PrevAllocation.NumInstanceSceneDataEntries;
 
@@ -193,19 +193,19 @@ void FDistanceFieldSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuil
 				continue;
 			}
 
-			const FPrimitiveSceneProxy* Proxy = SceneInfos[PersistentIndex]->Proxy;
+			const FPrimitiveSceneProxy* Proxy = SceneInfos[ScenePrimitiveId]->Proxy;
 
 			const bool bWanted = FDistanceFieldSceneExtension::IncludePrimitiveInSceneData(Extension->bTrackAllPrimitives, Proxy)
 				&& (Proxy->SupportsDistanceFieldRepresentation() || Proxy->SupportsHeightfieldRepresentation());
-			const bool bRegistered = Registrations.Contains(PersistentIndex) && !Registrations[PersistentIndex].InstanceIndices.IsEmpty();
+			const bool bRegistered = Registrations.Contains(ScenePrimitiveId) && !Registrations[ScenePrimitiveId].InstanceIndices.IsEmpty();
 
 			if (bRegistered)
 			{
-				PendingRemoveRW.MarkDirty(PersistentIndex);
+				PendingRemoveRW.MarkDirty(ScenePrimitiveId);
 			}
 			if (bWanted)
 			{
-				PendingUpdateRW.MarkDirty(PersistentIndex);
+				PendingUpdateRW.MarkDirty(ScenePrimitiveId);
 			}
 		}
 	}

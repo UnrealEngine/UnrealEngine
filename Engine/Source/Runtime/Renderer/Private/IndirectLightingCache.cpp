@@ -432,7 +432,7 @@ bool FIndirectLightingCache::IndirectLightingAllowed(FScene* Scene, FSceneRender
 	return bAnyViewAllowsIndirectLightingCache;
 }
 
-void FIndirectLightingCache::ProcessPrimitiveUpdate(FScene* Scene, FViewInfo& View, FPersistentPrimitiveIndex ScenePrimitiveId, bool bAllowUnbuiltPreview, bool bAllowVolumeSample, TMap<FIntVector, FBlockUpdateInfo>& OutBlocksToUpdate, TArray<FIndirectLightingCacheAllocation*>& OutTransitionsOverTimeToUpdate, TArray<FPrimitiveSceneInfo*>& OutPrimitivesToUpdateStaticMeshes)
+void FIndirectLightingCache::ProcessPrimitiveUpdate(FScene* Scene, FViewInfo& View, SceneData::FPrimitiveId ScenePrimitiveId, bool bAllowUnbuiltPreview, bool bAllowVolumeSample, TMap<FIntVector, FBlockUpdateInfo>& OutBlocksToUpdate, TArray<FIndirectLightingCacheAllocation*>& OutTransitionsOverTimeToUpdate, TArray<FPrimitiveSceneInfo*>& OutPrimitivesToUpdateStaticMeshes)
 {
 	FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->PrimitiveData.SceneInfos[ScenePrimitiveId];
 	FIndirectLightingSceneExtension& Extension = Scene->GetExtension<FIndirectLightingSceneExtension>();
@@ -468,21 +468,21 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 
 			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
 			{
-				const bool bIndirectLightingCacheBufferWasDirty = Extension.NeedsBufferUpdate(PrimitiveSceneInfo->GetPersistentIndex());
+				const bool bIndirectLightingCacheBufferWasDirty = Extension.NeedsBufferUpdate(PrimitiveSceneInfo->GetSceneDataId());
 
 				UpdateCachePrimitive(AttachmentGroups, PrimitiveSceneInfo, false, true, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 
 				// If it was already dirty, then the primitive is already in one of the view dirty primitive list at this point.
 				if (!bIndirectLightingCacheBufferWasDirty)
 				{
-					Extension.MarkBufferDirty(PrimitiveSceneInfo->GetPersistentIndex());
+					Extension.MarkBufferDirty(PrimitiveSceneInfo->GetSceneDataId());
 
 					// Check if it is visible otherwise, it will be updated next time it is visible.
 					for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ViewIndex++)
 					{
 						FViewInfo& View = Renderer.Views[ViewIndex];
 
-						if (View.PrimitiveVisibilityMap[PrimitiveSceneInfo->GetPersistentIndex()])
+						if (View.PrimitiveVisibilityMap[PrimitiveSceneInfo->GetSceneDataId()])
 						{
 							View.DirtyIndirectLightingCacheBufferPrimitives.Push(PrimitiveSceneInfo);
 							break; // We only need to add it in one of the view list.
@@ -499,18 +499,18 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 
 				for (FSceneRendererPrimitiveBitArray::FIterator BitIt(View.PrimitiveVisibilityMap); BitIt; ++BitIt)
 				{
-					const FPersistentPrimitiveIndex ScenePrimitiveId = BitIt.GetIndex();
+					const SceneData::FPrimitiveId ScenePrimitiveId = BitIt.GetIndex();
 					// FDrawTranslucentMeshAction::AllowIndirectLightingCacheVolumeTexture doesn't allow volume samples on translucency, so we only need to support one if the primitive has at least one opaque material
 					const bool bAllowVolumeSample = View.PrimitiveViewRelevanceMap[ScenePrimitiveId].bOpaque;
 					ProcessPrimitiveUpdate(Scene, View, ScenePrimitiveId, bAllowUnbuiltPreview, bAllowVolumeSample, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 				}
 
 				// Any visible primitives with an indirect shadow need their ILC updated, since that determines the indirect shadow direction
-				for (FPersistentPrimitiveIndex IndirectShadowPrimitiveId : View.IndirectShadowPrimitives)
+				for (SceneData::FPrimitiveId IndirectShadowScenePrimitiveId : View.IndirectShadowPrimitives)
 				{
-					if (!View.PrimitiveVisibilityMap[IndirectShadowPrimitiveId])
+					if (!View.PrimitiveVisibilityMap[IndirectShadowScenePrimitiveId])
 					{
-						ProcessPrimitiveUpdate(Scene, View, IndirectShadowPrimitiveId, bAllowUnbuiltPreview, true, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
+						ProcessPrimitiveUpdate(Scene, View, IndirectShadowScenePrimitiveId, bAllowUnbuiltPreview, true, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 					}
 				}
 			}
@@ -549,7 +549,7 @@ void FIndirectLightingCache::FinalizeUpdateInternal_RenderThread(FRHICommandList
 			{
 				if (PrimitiveSceneInfo->IsIndexValid())
 				{
-					NeedsUpdateRW.MarkDirty(PrimitiveSceneInfo->GetPersistentIndex());
+					NeedsUpdateRW.MarkDirty(PrimitiveSceneInfo->GetSceneDataId());
 				}
 			}
 		}
@@ -652,7 +652,7 @@ void FIndirectLightingCache::UpdateCachePrimitive(
 	{
 		const FIndirectLightingCacheAllocation* AttachmentParentAllocation = NULL;
 
-		const FLightingAttachmentGroupSceneExtension::FLightingAttachment Attachment = AttachmentGroups.GetLightingAttachment(PrimitiveSceneInfo->GetPersistentIndex());
+		const FLightingAttachmentGroupSceneExtension::FLightingAttachment Attachment = AttachmentGroups.GetLightingAttachment(PrimitiveSceneInfo->GetSceneDataId());
 		if (Attachment.ParentId.IsValid())
 		{
 			// The attachment root id is the group parent's own component id, which keys the shared allocation.
@@ -660,8 +660,8 @@ void FIndirectLightingCache::UpdateCachePrimitive(
 		}
 
 		FIndirectLightingSceneExtension& Extension = PrimitiveSceneInfo->Scene->GetExtension<FIndirectLightingSceneExtension>();
-		const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
-		const FIndirectLightingCacheAllocation* OriginalCachedIndirectLightingCacheAllocation = Extension.GetAllocation(PersistentIndex);
+		const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
+		const FIndirectLightingCacheAllocation* OriginalCachedIndirectLightingCacheAllocation = Extension.GetAllocation(ScenePrimitiveId);
 		const FIndirectLightingCacheAllocation* NewCachedIndirectLightingCacheAllocation = OriginalCachedIndirectLightingCacheAllocation;
 
 		if (AttachmentParentAllocation)
@@ -670,7 +670,7 @@ void FIndirectLightingCache::UpdateCachePrimitive(
 			NewCachedIndirectLightingCacheAllocation = AttachmentParentAllocation;
 
 			// Don't know here if this parent ILC is or will be dirty or not. Always update.
-			Extension.MarkBufferDirty(PersistentIndex);
+			Extension.MarkBufferDirty(ScenePrimitiveId);
 		}
 		else
 		{
@@ -680,7 +680,7 @@ void FIndirectLightingCache::UpdateCachePrimitive(
 			const int32 BlockSize = bPointSample ? 1 : GLightingCacheMovableObjectAllocationSize;
 
 			// Light with the cumulative bounds of the entire attachment group
-			const bool bUpdated = UpdateCacheAllocation(AttachmentGroups.GetAttachmentGroupBounds(PrimitiveSceneInfo->GetPersistentIndex()), BlockSize, bPointSample, bUnbuiltPreview, PrimitiveAllocation, BlocksToUpdate, TransitionsOverTimeToUpdate);
+			const bool bUpdated = UpdateCacheAllocation(AttachmentGroups.GetAttachmentGroupBounds(PrimitiveSceneInfo->GetSceneDataId()), BlockSize, bPointSample, bUnbuiltPreview, PrimitiveAllocation, BlocksToUpdate, TransitionsOverTimeToUpdate);
 
 			// Cache the primitive allocation pointer in the extension for base pass rendering
 			NewCachedIndirectLightingCacheAllocation = PrimitiveAllocation;
@@ -698,13 +698,13 @@ void FIndirectLightingCache::UpdateCachePrimitive(
 
 			if (bUpdated)
 			{
-				Extension.MarkBufferDirty(PersistentIndex);
+				Extension.MarkBufferDirty(ScenePrimitiveId);
 			}
 		}
 
 		if (NewCachedIndirectLightingCacheAllocation != OriginalCachedIndirectLightingCacheAllocation)
 		{
-			Extension.SetAllocation(PersistentIndex, NewCachedIndirectLightingCacheAllocation);
+			Extension.SetAllocation(ScenePrimitiveId, NewCachedIndirectLightingCacheAllocation);
 		}
 
 		// Cached mesh draw command shader selection depends on IndirectLightingCacheAllocation existence and bPointSample value.

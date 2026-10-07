@@ -105,7 +105,7 @@ void FLightSceneInfo::AddToScene()
 			Scene->DirectionalShadowCastingLightIDs.Add(Id);
 
 			// All primitives may interact with a directional light
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : Scene->PrimitiveData.GetIdView())
+			for (SceneData::FPrimitiveId ScenePrimitiveId : Scene->PrimitiveData.GetIdView())
 			{
 				CreateLightPrimitiveInteraction(LightSceneInfoCompact, FPrimitiveSceneInfoCompact(Scene->PrimitiveData, ScenePrimitiveId));
 			}

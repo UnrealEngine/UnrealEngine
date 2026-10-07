@@ -33,27 +33,27 @@ bool FPrimitiveTeleportHistoryTest::RunTest(const FString& Parameters)
 	ComponentId.PrimIDValue = 1;
 	TMap<FPrimitiveComponentId, FComponentVelocityData> ComponentData;
 	FComponentVelocityData& History = ComponentData.FindOrAdd(ComponentId);
-	History.ScenePrimitiveId = FPersistentPrimitiveIndex{7};
+	History.ScenePrimitiveId = SceneData::FPrimitiveId{7};
 	History.PreviousLocalToWorld.SetOrigin(FVector(10.0, 0.0, 0.0));
 	History.LocalToWorld.SetOrigin(FVector(20.0, 0.0, 0.0));
 	History.bPreviousLocalToWorldValid = true;
 
 	// An ordinary remove/add must retain the preceding motion, not infer a teleport.
 	const FMatrix OriginalPrevious = History.PreviousLocalToWorld;
-	History.ScenePrimitiveId = FPersistentPrimitiveIndex{};
+	History.ScenePrimitiveId = SceneData::FPrimitiveId{};
 	TestFalse(TEXT("Ordinary removal does not reset history"), History.ResetPreviousTransformIfTeleported());
-	History.ScenePrimitiveId = FPersistentPrimitiveIndex{8};
+	History.ScenePrimitiveId = SceneData::FPrimitiveId{8};
 	TestFalse(TEXT("Ordinary recreation does not reset history"), History.ResetPreviousTransformIfTeleported());
 	TestTrue(TEXT("Ordinary recreation preserves previous matrix"), History.PreviousLocalToWorld.Equals(OriginalPrevious, 0.0));
 
 	// Teleport intent belongs to the component record, not the removed scene-info object.
 	History.bRenderTransformTeleported = true;
-	History.ScenePrimitiveId = FPersistentPrimitiveIndex{};
+	History.ScenePrimitiveId = SceneData::FPrimitiveId{};
 	TestFalse(TEXT("Absent primitive cannot consume teleport"), History.ResetPreviousTransformIfTeleported());
 	TestTrue(TEXT("Teleport remains pending while absent"), History.bRenderTransformTeleported);
 
 	FComponentVelocityData& RecreatedHistory = ComponentData.FindChecked(ComponentId);
-	RecreatedHistory.ScenePrimitiveId = FPersistentPrimitiveIndex{9};
+	RecreatedHistory.ScenePrimitiveId = SceneData::FPrimitiveId{9};
 	RecreatedHistory.LocalToWorld.SetOrigin(FVector(10000.0, 20000.0, 30000.0));
 	// A render matrix may contain shear that cannot round-trip through FTransform.
 	RecreatedHistory.LocalToWorld.M[0][1] = 0.375;
@@ -171,7 +171,7 @@ bool FPrimitiveTeleportLifecycleTest::RunTest(const FString& Parameters)
 				if (const FPrimitiveSceneInfo* SceneInfo = Scene->GetPrimitiveSceneInfo(ComponentId))
 				{
 					Result.bHasPrimitive = true;
-					Result.Current = Scene->PrimitiveData.Transforms[SceneInfo->GetPersistentIndex()];
+					Result.Current = Scene->PrimitiveData.Transforms[SceneInfo->GetSceneDataId()];
 				}
 				Result.bHasPrevious = Scene->GetExtension<FVelocitySceneExtension>()
 					.GetComponentPreviousLocalToWorld(ComponentId, Result.Previous);

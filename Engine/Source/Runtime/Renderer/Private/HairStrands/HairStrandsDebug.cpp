@@ -249,7 +249,7 @@ static void AddDebugHairPrintPass(
 				if (const FPrimitiveSceneInfo* SceneInfo = PrimitiveInfo.PrimitiveSceneProxy->GetPrimitiveSceneInfo())
 				{
 					// Matched against GPU-Scene instance primitive ids, which are persistent primitive ids.
-					InstanceData.PrimitiveID = SceneInfo->GetPersistentIndex().Index;
+					InstanceData.PrimitiveID = SceneInfo->GetSceneDataId().Index;
 				}
 
 				FHairStrandsInstance* Instance = PrimitiveInfo.PublicDataPtr->Instance;

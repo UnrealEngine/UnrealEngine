@@ -154,7 +154,7 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 
 	for (const FPrimitiveSceneInfo* SceneInfo : SkinnedPrimitives)
 	{
-		if (SceneInfo == nullptr || !SceneInfo->GetPersistentIndex().IsValid() || SceneInfo->Proxy == nullptr)
+		if (SceneInfo == nullptr || !SceneInfo->GetSceneDataId().IsValid() || SceneInfo->Proxy == nullptr)
 		{
 			continue;
 		}
@@ -167,7 +167,7 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 		}
 
 		FSkinnedMeshPrimitive& Primitive = Primitives.AddDefaulted_GetRef();
-		Primitive.Index = SceneInfo->GetPersistentIndex();
+		Primitive.ScenePrimitiveId = SceneInfo->GetSceneDataId();
 		Primitive.BoneCount = Proxy->GetMaxBoneHierarchyCount();
 		Primitive.InstanceCount = SceneInfo->GetNumInstanceSceneDataEntries();
 	}
@@ -224,8 +224,8 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 					const uint32 BoneCount = Primitive.BoneCount;
 					const uint32 InstanceCount = Primitive.InstanceCount;
 
-					check(Primitive.Index.Index != INDEX_NONE);
-					PassParameters->VSParameters.PersistentPrimitiveIndex = uint32(Primitive.Index.Index);
+					check(Primitive.ScenePrimitiveId.Index != INDEX_NONE);
+					PassParameters->VSParameters.PersistentPrimitiveIndex = uint32(Primitive.ScenePrimitiveId.Index);
 
 					SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VSParameters);
 					SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PSParameters);

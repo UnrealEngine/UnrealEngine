@@ -1844,17 +1844,17 @@ FMeshDrawCommandPrimitiveIdInfo FMeshPassProcessor::GetDrawCommandPrimitiveId(
 	const FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo,
 	const FMeshBatchElement& BatchElement) const
 {
-	FMeshDrawCommandPrimitiveIdInfo PrimitiveIdInfo = FMeshDrawCommandPrimitiveIdInfo(FPersistentPrimitiveIndex { 0 }, -1);
+	FMeshDrawCommandPrimitiveIdInfo PrimitiveIdInfo = FMeshDrawCommandPrimitiveIdInfo(SceneData::FPrimitiveId { 0 }, -1);
 
 	if (BatchElement.PrimitiveIdMode == PrimID_FromPrimitiveSceneInfo)
 	{
 		ensureMsgf(BatchElement.PrimitiveUniformBufferResource == nullptr, TEXT("PrimitiveUniformBufferResource should not be setup when PrimitiveIdMode == PrimID_FromPrimitiveSceneInfo"));
 		check(PrimitiveSceneInfo);
 		check(Scene);
-		// TODO: Plumb through FPersistentPrimitiveIndex instead of Proxy / PrimitiveSceneInfo (via BuildMeshDrawCommands)
-		FPersistentPrimitiveIndex Id = PrimitiveSceneInfo->GetPersistentIndex();
-		PrimitiveIdInfo.DrawPrimitiveId = Id.Index;
-		PrimitiveIdInfo.InstanceSceneDataOffset = Scene->PrimitiveData.InstanceDataAllocations[Id].InstanceSceneDataOffset;
+		// TODO: Plumb through SceneData::FPrimitiveId instead of Proxy / PrimitiveSceneInfo (via BuildMeshDrawCommands)
+		SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
+		PrimitiveIdInfo.DrawPrimitiveId = ScenePrimitiveId.Index;
+		PrimitiveIdInfo.InstanceSceneDataOffset = Scene->PrimitiveData.InstanceDataAllocations[ScenePrimitiveId].InstanceSceneDataOffset;
 		PrimitiveIdInfo.bIsDynamicPrimitive = 0U;
 	}
 	else if (BatchElement.PrimitiveIdMode == PrimID_DynamicPrimitiveShaderData && ViewIfDynamicMeshCommand != nullptr)
@@ -1869,7 +1869,7 @@ FMeshDrawCommandPrimitiveIdInfo FMeshPassProcessor::GetDrawCommandPrimitiveId(
 		check(BatchElement.PrimitiveIdMode == PrimID_ForceZero);
 	}
 
-	PrimitiveIdInfo.ScenePrimitiveId = PrimitiveSceneInfo ? PrimitiveSceneInfo->GetPersistentIndex() : FPersistentPrimitiveIndex();
+	PrimitiveIdInfo.ScenePrimitiveId = PrimitiveSceneInfo ? PrimitiveSceneInfo->GetSceneDataId() : SceneData::FPrimitiveId();
 
 	return PrimitiveIdInfo;
 }

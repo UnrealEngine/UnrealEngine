@@ -48,7 +48,7 @@ void FMeshMaterialShaderElementData::InitializeMeshMaterialData(const FSceneView
 
 		if (PrimitiveSceneProxy)
 		{
-			const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetPersistentIndex();
+			const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetSceneDataId();
 
 			if (ViewInfo->PrimitiveFadeUniformBufferMap.IsValidIndex(ScenePrimitiveId) && ViewInfo->PrimitiveFadeUniformBufferMap[ScenePrimitiveId])
 			{

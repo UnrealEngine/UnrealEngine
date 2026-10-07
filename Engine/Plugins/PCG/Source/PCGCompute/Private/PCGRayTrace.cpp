@@ -145,7 +145,7 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 			PrimitiveIndirections = FRDGUploadData<FUintPoint>(GraphBuilder, PrimitiveData.Num());
 			FMemory::Memset(PrimitiveIndirections.GetData(), 0xFF, PrimitiveIndirections.GetTotalSize());
 
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().All(UVCache->Cache)))
+			for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().All(UVCache->Cache)))
 			{
 				const FPCGRayTracingUVCacheExtension::FCachedEntry& Entry = CacheView[ScenePrimitiveId];
 				PrimitiveIndirections[ScenePrimitiveId.Index] = { static_cast<uint32>(PrimitiveUVCollectionMembers.Num()), Entry.NumCoordinates };
@@ -166,7 +166,7 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 					continue;
 				}
 
-				const uint32 PrimitiveId = Primitive->GetPersistentIndex().Index;
+				const uint32 PrimitiveId = Primitive->GetSceneDataId().Index;
 				MaxPrimitiveId = FMath::Max(MaxPrimitiveId, PrimitiveId);
 
 				const FRaytracingVFAttributeData VFAttributeData = Primitive->Proxy->GetRaytracingVFAttributeData(InParams.View);

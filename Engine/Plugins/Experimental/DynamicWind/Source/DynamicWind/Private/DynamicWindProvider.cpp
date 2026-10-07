@@ -3569,7 +3569,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				continue;
 			}
 
-			const uint32 PrimitiveId = uint32(PrimitiveSceneInfo->GetPersistentIndex().Index);
+			const uint32 PrimitiveId = uint32(PrimitiveSceneInfo->GetSceneDataId().Index);
 			PrimitiveAssetEntries.Emplace(FPrimitiveAssetEntry{ PrimitiveId, AssetId });
 			TotalInstances += PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
 			MaxPrimitiveId  = FMath::Max(MaxPrimitiveId, PrimitiveId);

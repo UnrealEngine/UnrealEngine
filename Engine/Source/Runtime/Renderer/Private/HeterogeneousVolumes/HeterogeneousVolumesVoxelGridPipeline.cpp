@@ -2198,7 +2198,7 @@ void RasterizeVolumesIntoFrustumVoxelGrid(
 
 			const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 			// GPU-Scene keys primitive data by the persistent primitive id.
-			const int32 PrimitiveId = PrimitiveSceneInfo->GetPersistentIndex().Index;
+			const int32 PrimitiveId = PrimitiveSceneInfo->GetSceneDataId().Index;
 			const FBoxSphereBounds PrimitiveBounds = HeterogeneousVolumeInterface->GetBounds();
 			const FMaterial& Material = MaterialRenderProxy->GetMaterialWithFallback(View.GetFeatureLevel(), MaterialRenderProxy);
 
@@ -2677,7 +2677,7 @@ void RasterizeVolumesIntoOrthoVoxelGrid(
 
 				const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 				// GPU-Scene keys primitive data by the persistent primitive id.
-				const int32 PrimitiveId = PrimitiveSceneInfo->GetPersistentIndex().Index;
+				const int32 PrimitiveId = PrimitiveSceneInfo->GetSceneDataId().Index;
 				const FBoxSphereBounds PrimitiveBounds = HeterogeneousVolumeInterface->GetBounds();
 				const FMaterial& Material = MaterialRenderProxy->GetMaterialWithFallback(View.GetFeatureLevel(), MaterialRenderProxy);
 

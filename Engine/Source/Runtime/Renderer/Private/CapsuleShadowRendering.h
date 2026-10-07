@@ -42,7 +42,7 @@ private:
 	friend class FCapsuleShadowSceneExtensionRenderer;
 
 	/** Potential capsule shadow casters registered to the scene. Only maintained while capsule indirect shadows are enabled. */
-	TArray<FPersistentPrimitiveIndex> DynamicIndirectCasterPrimitives;
+	TArray<SceneData::FPrimitiveId> DynamicIndirectCasterPrimitives;
 	bool bTrackingCasters = false;
 };
 

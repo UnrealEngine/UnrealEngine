@@ -224,7 +224,7 @@ private:
 	/** Internal helper to determine if indirect lighting is enabled at all */
 	bool IndirectLightingAllowed(FScene* Scene, FSceneRenderer& Renderer) const;
 
-	void ProcessPrimitiveUpdate(FScene* Scene, FViewInfo& View, FPersistentPrimitiveIndex ScenePrimitiveId, bool bAllowUnbuiltPreview, bool bAllowVolumeSample, TMap<FIntVector, FBlockUpdateInfo>& OutBlocksToUpdate, TArray<FIndirectLightingCacheAllocation*>& OutTransitionsOverTimeToUpdate, TArray<FPrimitiveSceneInfo*>& OutPrimitivesToUpdateStaticMeshes);
+	void ProcessPrimitiveUpdate(FScene* Scene, FViewInfo& View, SceneData::FPrimitiveId ScenePrimitiveId, bool bAllowUnbuiltPreview, bool bAllowVolumeSample, TMap<FIntVector, FBlockUpdateInfo>& OutBlocksToUpdate, TArray<FIndirectLightingCacheAllocation*>& OutTransitionsOverTimeToUpdate, TArray<FPrimitiveSceneInfo*>& OutPrimitivesToUpdateStaticMeshes);
 
 	/** Internal helper to perform the work of updating the cache primitives.  Can be done on any thread as a task */
 	void UpdateCachePrimitivesInternal(FScene* Scene, FSceneRenderer& Renderer, bool bAllowUnbuiltPreview, TMap<FIntVector, FBlockUpdateInfo>& OutBlocksToUpdate, TArray<FIndirectLightingCacheAllocation*>& OutTransitionsOverTimeToUpdate, TArray<FPrimitiveSceneInfo*>& OutPrimitivesToUpdateStaticMeshes);
@@ -365,11 +365,11 @@ public:
 	void StartUpdateCachePrimitivesTask(FSceneRenderer& Renderer, bool bAllowUnbuiltPreview, FILCUpdatePrimTaskData& OutTaskData);
 	void FinalizeCacheUpdates(FRHICommandListBase& RHICmdList, FSceneRenderer& Renderer, FILCUpdatePrimTaskData& TaskData);
 
-	TUniformBufferRef<FIndirectLightingCacheUniformParameters> GetUniformBuffer(FPersistentPrimitiveIndex PersistentIndex) const;
-	const FIndirectLightingCacheAllocation* GetAllocation(FPersistentPrimitiveIndex PersistentIndex) const;
+	TUniformBufferRef<FIndirectLightingCacheUniformParameters> GetUniformBuffer(SceneData::FPrimitiveId ScenePrimitiveId) const;
+	const FIndirectLightingCacheAllocation* GetAllocation(SceneData::FPrimitiveId ScenePrimitiveId) const;
 
-	bool NeedsBufferUpdate(FPersistentPrimitiveIndex PersistentIndex) const;
-	void MarkBufferDirty(FPersistentPrimitiveIndex PersistentIndex);
+	bool NeedsBufferUpdate(SceneData::FPrimitiveId ScenePrimitiveId) const;
+	void MarkBufferDirty(SceneData::FPrimitiveId ScenePrimitiveId);
 
 	/** Registration of the precomputed light volumes the cache interpolates from; adding/removing dirties the cache for re-interpolation. */
 	void AddPrecomputedLightVolume(const FPrecomputedLightVolume* Volume);
@@ -394,7 +394,7 @@ private:
 	friend class FIndirectLightingSceneExtensionUpdater;
 	friend class FIndirectLightingCache;
 
-	void SetAllocation(FPersistentPrimitiveIndex PersistentIndex, const FIndirectLightingCacheAllocation* Allocation);
+	void SetAllocation(SceneData::FPrimitiveId ScenePrimitiveId, const FIndirectLightingCacheAllocation* Allocation);
 
 	/** Links/allocates unbuilt-preview allocations for added and bounds-dirty primitives; launched from the updater's PostSceneUpdate. */
 	void AddAllocationUpdateTask(FRDGBuilder& GraphBuilder);

@@ -915,13 +915,13 @@ void FLumenSceneExtension::AddPrimitive(FPrimitiveSceneInfo* InPrimitive)
 			// We copy this flag over when creating per-view lumen scene data, validate that it's still the same
 			check(LumenSceneData->bTrackAllPrimitives == DefaultLumenSceneData->bTrackAllPrimitives);
 
-			LumenSceneData->PrimitivesToUpdateMeshCards.SetAndPad(InPrimitive->GetPersistentIndex(), Scene.PrimitiveData.GetMaxId());
+			LumenSceneData->PrimitivesToUpdateMeshCards.SetAndPad(InPrimitive->GetSceneDataId(), Scene.PrimitiveData.GetMaxId());
 
 			if (Proxy->IsVisibleInLumenScene())
 			{
 				ensure(!LumenSceneData->PendingAddOperations.Contains(InPrimitive));
 				ensure(!LumenSceneData->PendingUpdateOperations.Contains(InPrimitive));
-				ensure(GetPrimitiveGroupIndices(InPrimitive->GetPersistentIndex()).Num() == 0);
+				ensure(GetPrimitiveGroupIndices(InPrimitive->GetSceneDataId()).Num() == 0);
 				LumenSceneData->PendingAddOperations.Add(InPrimitive);
 			}
 		}
@@ -945,7 +945,7 @@ void FLumenSceneExtension::UpdatePrimitive(FPrimitiveSceneInfo* InPrimitive)
 
 	if (DefaultLumenSceneData->bTrackAllPrimitives
 		&& InPrimitive->Proxy->IsVisibleInLumenScene()
-		&& GetPrimitiveGroupIndices(InPrimitive->GetPersistentIndex()).Num() > 0)
+		&& GetPrimitiveGroupIndices(InPrimitive->GetSceneDataId()).Num() > 0)
 	{
 		for (FLumenSceneDataIterator LumenSceneData = GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
 		{
@@ -964,7 +964,7 @@ void FLumenSceneExtension::InvalidateSurfaceCacheForPrimitive(FPrimitiveSceneInf
 
 	if (DefaultLumenSceneData->bTrackAllPrimitives
 		&& InPrimitive->Proxy->IsVisibleInLumenScene()
-		&& GetPrimitiveGroupIndices(InPrimitive->GetPersistentIndex()).Num() > 0)
+		&& GetPrimitiveGroupIndices(InPrimitive->GetSceneDataId()).Num() > 0)
 	{
 		for (FLumenSceneDataIterator LumenSceneData = GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
 		{
@@ -985,7 +985,7 @@ void FLumenSceneExtension::RemovePrimitive(FPrimitiveSceneInfo* InPrimitive, FSc
 	if (DefaultLumenSceneData->bTrackAllPrimitives
 		&& Proxy->IsVisibleInLumenScene())
 	{
-		const FPersistentPrimitiveIndex ScenePrimitiveId = InPrimitive->GetPersistentIndex();
+		const SceneData::FPrimitiveId ScenePrimitiveId = InPrimitive->GetSceneDataId();
 		const TConstArrayView<int32> RemovedGroupIndices = GetPrimitiveGroupIndices(ScenePrimitiveId);
 
 		for (FLumenSceneDataIterator LumenSceneData = GetLumenSceneDataIterator(); LumenSceneData; ++LumenSceneData)
@@ -1180,7 +1180,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 
 		for (FPrimitiveSceneInfo* ScenePrimitiveInfo : LumenSceneData->PendingAddOperations)
 		{
-			FPersistentPrimitiveIndex ScenePrimitiveId = ScenePrimitiveInfo->GetPersistentIndex();
+			SceneData::FPrimitiveId ScenePrimitiveId = ScenePrimitiveInfo->GetSceneDataId();
 			FInstanceDataAllocation InstanceDataAllocation = InstanceDataAllocations[ScenePrimitiveId];
 			const int32 NumInstances = InstanceDataAllocation.NumInstanceSceneDataEntries;
 			const FInstanceSceneDataBuffers* InstanceData = FPrimitiveInstanceData::GetDataBuffers(InstanceDatas, ScenePrimitiveId);
@@ -1213,7 +1213,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 				}
 			}
 
-			LumenSceneData->PrimitivesToUpdateMeshCards.SetAndPad(ScenePrimitiveInfo->GetPersistentIndex(), Scene->PrimitiveData.GetMaxId());
+			LumenSceneData->PrimitivesToUpdateMeshCards.SetAndPad(ScenePrimitiveInfo->GetSceneDataId(), Scene->PrimitiveData.GetMaxId());
 
 			if (bAnyInstanceValid)
 			{
@@ -1450,7 +1450,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 		for (TSet<FPrimitiveSceneInfo*>::TIterator It(LumenSceneData->PendingUpdateOperations); It; ++It)
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = *It;
-			const TConstArrayView<int32> PrimitiveGroupIndices = LumenSceneExtension.GetPrimitiveGroupIndices(PrimitiveSceneInfo->GetPersistentIndex());
+			const TConstArrayView<int32> PrimitiveGroupIndices = LumenSceneExtension.GetPrimitiveGroupIndices(PrimitiveSceneInfo->GetSceneDataId());
 
 			if (PrimitiveGroupIndices.Num() > 0)
 			{
@@ -1524,7 +1524,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 		for (TSet<FPrimitiveSceneInfo*>::TIterator It(LumenSceneData->PendingSurfaceCacheInvalidationOperations); It; ++It)
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = *It;
-			const TConstArrayView<int32> PrimitiveGroupIndices = LumenSceneExtension.GetPrimitiveGroupIndices(PrimitiveSceneInfo->GetPersistentIndex());
+			const TConstArrayView<int32> PrimitiveGroupIndices = LumenSceneExtension.GetPrimitiveGroupIndices(PrimitiveSceneInfo->GetSceneDataId());
 
 			if (PrimitiveGroupIndices.Num() > 0)
 			{

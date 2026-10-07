@@ -200,7 +200,7 @@ static FORCEINLINE bool IsNanitePrimitiveVisible(const FNaniteVisibilityQuery* Q
 	{
 		bPrimitiveVisible = false;
 
-		const FBoxSphereBounds& ProxyBounds = SceneInfo->Scene->PrimitiveData.PrimitiveBounds[SceneInfo->GetPersistentIndex()].BoxSphereBounds; // World space bounds
+		const FBoxSphereBounds& ProxyBounds = SceneInfo->Scene->PrimitiveData.PrimitiveBounds[SceneInfo->GetSceneDataId()].BoxSphereBounds; // World space bounds
 
 		for (const FConvexVolume& View : Query->Views)
 		{
@@ -295,7 +295,7 @@ static void PerformNaniteVisibility(const FNaniteVisibility::PrimitiveMapType& P
 		// NOTE: This makes the assumption that the visibility test doesn't occlusion cull
 		if (Nanite::GetSupportsCustomDepthRendering() && References.bWritesCustomDepthStencil && bPrimitiveVisible)
 		{
-			const FPersistentPrimitiveIndex ScenePrimitiveId = References.SceneInfo->GetPersistentIndex();
+			const SceneData::FPrimitiveId ScenePrimitiveId = References.SceneInfo->GetSceneDataId();
 			Query->VisibleCustomDepthPrimitives.PadToId(ScenePrimitiveId);
 			Query->VisibleCustomDepthPrimitives[ScenePrimitiveId] = true;
 		}

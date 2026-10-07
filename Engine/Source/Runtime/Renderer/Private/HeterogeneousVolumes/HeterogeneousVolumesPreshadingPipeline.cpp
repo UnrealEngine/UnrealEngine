@@ -1469,7 +1469,7 @@ void BuildMajorantTexture(
 	// Collect material and object information
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy = HeterogeneousVolumeInterface->GetPrimitiveSceneProxy();
 	const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
-	const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex();
+	const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 
 	// Create baked material grids
 	const uint32 NumMips = 1;
@@ -1510,7 +1510,7 @@ void BuildMajorantTexture(
 		// Object data
 		HeterogeneousVolumeInterface,
 		MaterialRenderProxy,
-		PersistentPrimitiveIndex,
+		ScenePrimitiveId,
 		// Sample data
 		bJitter,
 		bLooseBounds,
@@ -1572,7 +1572,7 @@ void BuildMajorantTexture(
 	// Collect material and object information
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy = HeterogeneousVolumeInterface->GetPrimitiveSceneProxy();
 	const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
-	const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex();
+	const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 
 	// Create baked material grids
 	const uint32 NumMips = 1;
@@ -1608,7 +1608,7 @@ void BuildMajorantTexture(
 		// Object data
 		HeterogeneousVolumeInterface,
 		MaterialRenderProxy,
-		PersistentPrimitiveIndex,
+		ScenePrimitiveId,
 		// Sample data
 		bJitter,
 		bLooseBounds,
@@ -1673,7 +1673,7 @@ void BuildPreshadingGrid(
 	// Collect material and object information
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy = HeterogeneousVolumeInterface->GetPrimitiveSceneProxy();
 	const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
-	const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex();
+	const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 
 	// Create baked material grids
 	const uint32 NumMips = 1;
@@ -1702,7 +1702,7 @@ void BuildPreshadingGrid(
 		// Object data
 		HeterogeneousVolumeInterface,
 		MaterialRenderProxy,
-		PersistentPrimitiveIndex,
+		ScenePrimitiveId,
 		// Sample data
 		bJitter,
 		bLooseBounds,
@@ -1783,7 +1783,7 @@ void BuildPreshadingGrid(
 	// Collect material and object information
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy = HeterogeneousVolumeInterface->GetPrimitiveSceneProxy();
 	const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
-	const FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex();
+	const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 
 	// Create baked material grids
 	const uint32 NumMips = 1;
@@ -1813,7 +1813,7 @@ void BuildPreshadingGrid(
 		// Object data
 		HeterogeneousVolumeInterface,
 		MaterialRenderProxy,
-		PersistentPrimitiveIndex,
+		ScenePrimitiveId,
 		// Sample data
 		bJitter,
 		bLooseBounds,
@@ -1869,7 +1869,7 @@ void RenderWithPreshading(
 	// Object data
 	const IHeterogeneousVolumeInterface* HeterogeneousVolumeInterface,
 	const FMaterialRenderProxy* MaterialRenderProxy,
-	const FPersistentPrimitiveIndex& PersistentPrimitiveIndex,
+	const SceneData::FPrimitiveId& ScenePrimitiveId,
 	// Transmittance acceleration
 	FRDGTextureRef LightingCacheTexture,
 	// Output

@@ -1124,9 +1124,9 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 #if RHI_RAYTRACING
 	if (SceneData->SkinningCache)
 	{
-		for (FPersistentPrimitiveIndex PersistentIndex : ChangeSet.RemovedPrimitiveIds)
+		for (SceneData::FPrimitiveId ScenePrimitiveId : ChangeSet.RemovedPrimitiveIds)
 		{
-			SceneData->SkinningCache->RemovePrimitive(GraphBuilder, PersistentIndex.Index);
+			SceneData->SkinningCache->RemovePrimitive(GraphBuilder, ScenePrimitiveId.Index);
 		}
 	}
 #endif
@@ -1138,11 +1138,11 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 
 			// Remove and free transform data for removed primitives
 			// NOTE: Using the ID list instead of the primitive list since we're in an async task
-			for (FPersistentPrimitiveIndex PersistentIndex : RemovedList)
+			for (SceneData::FPrimitiveId ScenePrimitiveId : RemovedList)
 			{
-				if (SceneData->HeaderDatas.IsValidIndex(PersistentIndex.Index))
+				if (SceneData->HeaderDatas.IsValidIndex(ScenePrimitiveId.Index))
 				{
-					FSkinningSceneExtension::FHeaderData& Data = SceneData->HeaderDatas[PersistentIndex.Index];
+					FSkinningSceneExtension::FHeaderData& Data = SceneData->HeaderDatas[ScenePrimitiveId.Index];
 
 					auto FreeAllocatorSlots = [this](const FHeaderData& FreeData)
 					{
@@ -1174,7 +1174,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 						if (FBatchHeaderEntry* BatchEntry = SceneData->BatchHeaderDatas.Find(BatchKey))
 						{
 							check(BatchEntry->PrimitiveIndices.Num() > 0);
-							BatchEntry->PrimitiveIndices.RemoveSingleSwap(PersistentIndex.Index);
+							BatchEntry->PrimitiveIndices.RemoveSingleSwap(ScenePrimitiveId.Index);
 
 							if (BatchEntry->PrimitiveIndices.IsEmpty())
 							{
@@ -1188,20 +1188,20 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 					{
 						FreeAllocatorSlots(Data);
 
-						SceneData->AllocatedHeaderDataIndices.Remove(PersistentIndex.Index);
+						SceneData->AllocatedHeaderDataIndices.Remove(ScenePrimitiveId.Index);
 
 						if (Data.bIsInstanced)
 						{
-							SceneData->UnbatchedInstancedHeaderDataIndices.Remove(PersistentIndex.Index);
+							SceneData->UnbatchedInstancedHeaderDataIndices.Remove(ScenePrimitiveId.Index);
 						}
 					}
 
 					if (Data.bVertexFactoryDirty)
 					{
-						SceneData->VertexFactoryUpdateList.Remove(PersistentIndex.Index);
+						SceneData->VertexFactoryUpdateList.Remove(ScenePrimitiveId.Index);
 					}
 
-					SceneData->HeaderDatas.RemoveAt(PersistentIndex.Index);
+					SceneData->HeaderDatas.RemoveAt(ScenePrimitiveId.Index);
 				}
 			}
 
@@ -1237,7 +1237,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 		ChangeSet.PrimitiveUpdates.ForEachUpdateCommand(ESceneUpdateCommandFilter::Updated, EPrimitiveUpdateDirtyFlags::InstanceData,
 			[Cache](const FPrimitiveUpdateCommand& Command)
 			{
-				Cache->MarkInstancesDirty(Command.GetSceneInfo()->GetPersistentIndex().Index);
+				Cache->MarkInstancesDirty(Command.GetSceneInfo()->GetSceneDataId().Index);
 			});
 	}
 #endif
@@ -1265,7 +1265,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 				const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
 				const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
 
-				for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
+				for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 				{
 					if (!Proxies[ScenePrimitiveId]->IsSkinnedMesh())
 					{
@@ -1496,7 +1496,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			// Finally, update meshes that are new to the scene or were invalidated for other reasons.
 			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : UpdatedSceneInfoList)
 			{
-				const int32 PrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
+				const int32 PrimitiveIndex = PrimitiveSceneInfo->GetSceneDataId().Index;
 				if (SceneData->HeaderDatas.IsValidIndex(PrimitiveIndex))
 				{
 					FHeaderData& HeaderData = SceneData->HeaderDatas[PrimitiveIndex];
@@ -1756,7 +1756,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			{
 				for (auto& Data : SceneData->HeaderDatas)
 				{
-					const int32 HeaderDataIndex = Data.PrimitiveSceneInfo->GetPersistentIndex().Index;
+					const int32 HeaderDataIndex = Data.PrimitiveSceneInfo->GetSceneDataId().Index;
 					if (SceneData->HeaderDatas.IsValidIndex(HeaderDataIndex))
 					{
 						AllocSpaceForPrimitive(HeaderDataIndex);
@@ -1766,9 +1766,9 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			else
 			{
 				// Only check to reallocate space for primitives that have requested an update
-				for (int32 PersistentIndex : AllocationUpdateList)
+				for (int32 ScenePrimitiveId : AllocationUpdateList)
 				{
-					AllocSpaceForPrimitive(PersistentIndex);
+					AllocSpaceForPrimitive(ScenePrimitiveId);
 					bHasUpdates = true;
 				}
 			}
@@ -1790,14 +1790,14 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 	auto UploadHeaderData = [this](FHeaderData& Data)
 	{
-		const int32 PersistentIndex = Data.PrimitiveSceneInfo->GetPersistentIndex().Index;
+		const int32 ScenePrimitiveId = Data.PrimitiveSceneInfo->GetSceneDataId().Index;
 
 		// Catch when/if no transform buffer data is allocated for a primitive we're tracking.
 		// This should be indicative of a bug (ref-pose fallback primitives intentionally have none).
 		ensure(Data.bRefPoseFallback || Data.TransformBufferCount != 0);
 
 		check(SceneData->Uploader.IsValid()); // Sanity check
-		SceneData->Uploader->HeaderDataUploader.Add(Data.Pack(), PersistentIndex);
+		SceneData->Uploader->HeaderDataUploader.Add(Data.Pack(), ScenePrimitiveId);
 
 		uint32 BatchIdx = 0xFFFFFFFFu;
 		if (Data.bIsBatched)
@@ -1807,12 +1807,12 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				BatchIdx = BatchEntry->BatchIndex;
 			}
 		}
-		SceneData->Uploader->PrimitiveToBatchUploader.Add(BatchIdx, PersistentIndex);
+		SceneData->Uploader->PrimitiveToBatchUploader.Add(BatchIdx, ScenePrimitiveId);
 
 		if (!Data.bVertexFactoryDirty)
 		{
 			Data.bVertexFactoryDirty = 1;
-			SceneData->VertexFactoryUpdateList.Emplace(PersistentIndex);
+			SceneData->VertexFactoryUpdateList.Emplace(ScenePrimitiveId);
 		}
 	};
 
@@ -2262,7 +2262,7 @@ void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBui
 
 		Cache->UpdateInstanceGroups([&PrimitiveData = SceneData->Scene.PrimitiveData](int32 PrimitiveIndex)
 		{
-			return FPrimitiveInstanceData::GetDataBuffers(PrimitiveData.InstanceData, FPersistentPrimitiveIndex{ PrimitiveIndex });
+			return FPrimitiveInstanceData::GetDataBuffers(PrimitiveData.InstanceData, SceneData::FPrimitiveId{ PrimitiveIndex });
 		});
 
 		// Overlaps the rest of the scene update until PerformSkinningSceneUpdate.
@@ -2294,7 +2294,7 @@ void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBui
 
 					Cache->SelectRayTracingLODs(RangeIndex, [&InstanceDatas](int32 PrimitiveIndex)
 					{
-						return FPrimitiveInstanceData::GetDataBuffers(InstanceDatas, FPersistentPrimitiveIndex{ PrimitiveIndex });
+						return FPrimitiveInstanceData::GetDataBuffers(InstanceDatas, SceneData::FPrimitiveId{ PrimitiveIndex });
 					});
 				}));
 		}
@@ -2863,13 +2863,13 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 					continue;
 				}
 
-				const int32 ParentPersistentIndex = ParentSceneInfo->GetPersistentIndex().Index;
-				if (!HeaderDatas.IsValidIndex(ParentPersistentIndex))
+				const int32 ParentScenePrimitiveId = ParentSceneInfo->GetSceneDataId().Index;
+				if (!HeaderDatas.IsValidIndex(ParentScenePrimitiveId))
 				{
 					continue;
 				}
 
-				const FHeaderData& ParentHeader = HeaderDatas[ParentPersistentIndex];
+				const FHeaderData& ParentHeader = HeaderDatas[ParentScenePrimitiveId];
 				Resolved.ParentHeader = &ParentHeader;
 				Resolved.ParentSceneInfo = ParentSceneInfo;
 
@@ -2945,7 +2945,7 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 					SetMaxTransformCountAndBoneIndex(ResetHeader, 0, 0);
 					SetCurrentTransformSlotAndInstanceId(ResetHeader, 0, RESOLVE_ATTACHMENT_INVALID_PARENT_ID);
 					ResetHeader.ChildInstanceId  = ChildInstanceSceneDataOffset + ChildInstanceIndex;
-					ResetHeader.ChildPrimitiveId = ChildSceneInfo->GetPersistentIndex().Index;
+					ResetHeader.ChildPrimitiveId = ChildSceneInfo->GetSceneDataId().Index;
 					continue;
 				}
 
@@ -2966,7 +2966,7 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 				SetMaxTransformCountAndBoneIndex(BlockHeader, ParentHeader.MaxTransformCount, Resolved.TransformBoneIndex);
 				SetCurrentTransformSlotAndInstanceId(BlockHeader, ParentHeader.CurrentTransformSlot, ParentGpuInstanceId);
 				BlockHeader.ChildInstanceId = ChildGPUSceneInstanceId;
-				BlockHeader.ChildPrimitiveId = ChildSceneInfo->GetPersistentIndex().Index;
+				BlockHeader.ChildPrimitiveId = ChildSceneInfo->GetSceneDataId().Index;
 
 				BlockHeader.LocalOffsetTranslation[0] = Socket.Translation.X;
 				BlockHeader.LocalOffsetTranslation[1] = Socket.Translation.Y;

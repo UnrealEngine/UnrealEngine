@@ -84,7 +84,7 @@ void FVelocitySceneExtension::StartFrame()
 	}
 }
 
-void FVelocitySceneExtension::UpdateTransform(FRegisteredWriteView& RegisteredRW, FPersistentPrimitiveIndex ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, const FMatrix& LocalToWorld, const FMatrix& PreviousLocalToWorld)
+void FVelocitySceneExtension::UpdateTransform(FRegisteredWriteView& RegisteredRW, SceneData::FPrimitiveId ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, const FMatrix& LocalToWorld, const FMatrix& PreviousLocalToWorld)
 {
 	check(ScenePrimitiveId.IsValid());
 
@@ -105,7 +105,7 @@ void FVelocitySceneExtension::UpdateTransform(FRegisteredWriteView& RegisteredRW
 
 void FVelocitySceneExtension::UpdatePrimitiveVelocityState(FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsBeingMoved)
 {
-	const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+	const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 
 	if (bIsBeingMoved)
 	{
@@ -137,7 +137,7 @@ void FVelocitySceneExtension::UpdatePrimitiveVelocityState(FPrimitiveSceneInfo* 
 			{
 				// Move-end may arrive after the teleport command but before its transform is applied.
 				// Drop the old history without discarding the pending teleport.
-				VelocityData->ScenePrimitiveId = FPersistentPrimitiveIndex{};
+				VelocityData->ScenePrimitiveId = SceneData::FPrimitiveId{};
 				VelocityData->bPreviousLocalToWorldValid = false;
 			}
 			else
@@ -148,7 +148,7 @@ void FVelocitySceneExtension::UpdatePrimitiveVelocityState(FPrimitiveSceneInfo* 
 	}
 }
 
-void FVelocitySceneExtension::RemovePrimitive(FRegisteredWriteView& RegisteredRW, FPersistentPrimitiveIndex ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, bool bImmediate)
+void FVelocitySceneExtension::RemovePrimitive(FRegisteredWriteView& RegisteredRW, SceneData::FPrimitiveId ScenePrimitiveId, FPrimitiveComponentId PrimitiveComponentId, bool bImmediate)
 {
 	if (RegisteredRW[ScenePrimitiveId])
 	{
@@ -163,7 +163,7 @@ void FVelocitySceneExtension::RemovePrimitive(FRegisteredWriteView& RegisteredRW
 		{
 			if (FComponentVelocityData* VelocityData = ComponentData.Find(PrimitiveComponentId))
 			{
-				VelocityData->ScenePrimitiveId = FPersistentPrimitiveIndex{};
+				VelocityData->ScenePrimitiveId = SceneData::FPrimitiveId{};
 			}
 		}
 	}
@@ -179,7 +179,7 @@ void FVelocitySceneExtensionUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, c
 		.OnlyDeleted()
 		.All(Extension->RegisteredPrimitives);
 
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 	{
 		Extension->RemovePrimitive(RegisteredRW, ScenePrimitiveId, PrimitiveComponentIds[ScenePrimitiveId], false);
 	}
@@ -194,7 +194,7 @@ void FVelocitySceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, 
 	const auto PrimitiveComponentIds = PrimitiveData.PrimitiveComponentIds.GetReadView();
 	auto RegisteredRW = Extension->RegisteredPrimitives.GetWriteView();
 
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 	{
 		if (FVelocitySceneExtension::ShouldPrimitiveOutputVelocity(Proxies[ScenePrimitiveId], Scene.GetShaderPlatform()))
 		{
@@ -208,7 +208,7 @@ void FVelocitySceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, 
 	// Register this update's transform changes; Transforms is CoW-enabled (see InitExtension) so the pre-update
 	// value is available here. Same-value rewrites (the AddToScene bounds refresh, world-offset marks) and added
 	// primitives (no CoW snapshot, so previous falls through to current) compare equal and are skipped.
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().Dirty(PrimitiveData.Transforms)))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().Dirty(PrimitiveData.Transforms)))
 	{
 		const FMatrix& LocalToWorld = Transforms[ScenePrimitiveId];
 		const FMatrix& PreviousLocalToWorld = Transforms.GetPreviousValue(ScenePrimitiveId);

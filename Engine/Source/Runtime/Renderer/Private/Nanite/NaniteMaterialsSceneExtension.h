@@ -76,7 +76,7 @@ public:
 	struct FLifetimeTag { };
 	TWeakPtr<FLifetimeTag> GetLifetimeToken() const { return LifetimeToken; }
 
-	void MarkCompletedStaticMeshUpdate(const FPersistentPrimitiveIndex ScenePrimitiveId);
+	void MarkCompletedStaticMeshUpdate(const SceneData::FPrimitiveId ScenePrimitiveId);
 
 #if WITH_EDITOR
 	FRDGBufferRef CreateHitProxyIDBuffer(FRDGBuilder& GraphBuilder) const;
@@ -102,13 +102,13 @@ public:
 
 	void ReloadNaniteFixedFunctionBins();
 
-	TConstArrayView<FNaniteShadingBin> GetNaniteShadingBins(FPersistentPrimitiveIndex PersistentIndex, ENaniteMeshPass::Type MeshPass) const;
+	TConstArrayView<FNaniteShadingBin> GetNaniteShadingBins(SceneData::FPrimitiveId ScenePrimitiveId, ENaniteMeshPass::Type MeshPass) const;
 	auto GetPrimitiveBinsWriteView() { return PrimitiveBins.GetWriteView(); }
 	const auto& GetPrimitiveBins() const { return PrimitiveBins; }
-	bool ContainsPrimitiveBins(FPersistentPrimitiveIndex PersistentIndex) const { return PrimitiveBins.Contains(PersistentIndex); }
-	void RefreshNaniteRasterBins(FMaterialsPrimitiveBins& Bins, FPersistentPrimitiveIndex PersistentIndex, bool bShouldRenderCustomDepth);
-	bool GetNaniteRasterBinsRenderCustomDepth(FPersistentPrimitiveIndex PersistentIndex) const;
-	void SetNaniteRasterBinsRenderCustomDepth(FPersistentPrimitiveIndex PersistentIndex, bool bValue);
+	bool ContainsPrimitiveBins(SceneData::FPrimitiveId ScenePrimitiveId) const { return PrimitiveBins.Contains(ScenePrimitiveId); }
+	void RefreshNaniteRasterBins(FMaterialsPrimitiveBins& Bins, SceneData::FPrimitiveId ScenePrimitiveId, bool bShouldRenderCustomDepth);
+	bool GetNaniteRasterBinsRenderCustomDepth(SceneData::FPrimitiveId ScenePrimitiveId) const;
+	void SetNaniteRasterBinsRenderCustomDepth(SceneData::FPrimitiveId ScenePrimitiveId, bool bValue);
 
 	/** The task that caches the bins this update; consumers that read bins or pipelines must wait on it. */
 	const UE::Tasks::FTask& GetCacheMaterialBinsTask() const { return TaskHandles[CacheMaterialBinsTask]; }
@@ -129,7 +129,7 @@ private:
 	);
 
 	/** Removes Nanite raster and shading bin information for a primitive from the scene. */
-	void RemoveCachedNaniteMaterialBins(FPrimitiveBinsWriteView& BinsView, FPersistentPrimitiveIndex ScenePrimitiveId, const FPrimitiveSceneInfo* PrimitiveSceneInfo);
+	void RemoveCachedNaniteMaterialBins(FPrimitiveBinsWriteView& BinsView, SceneData::FPrimitiveId ScenePrimitiveId, const FPrimitiveSceneInfo* PrimitiveSceneInfo);
 
 #if WITH_EDITOR
 	/**

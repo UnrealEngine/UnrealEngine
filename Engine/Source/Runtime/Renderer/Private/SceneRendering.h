@@ -214,12 +214,12 @@ public:
 class FMobileCSMSubjectPrimitives
 {
 public:
-	using FSubjectPrimitiveSet = TIdBasedDirtyArray<FPersistentPrimitiveIndex, SceneRenderingAllocator>;
+	using FSubjectPrimitiveSet = TIdBasedDirtyArray<SceneData::FPrimitiveId, SceneRenderingAllocator>;
 
 	/** Adds a subject primitive; the bit set deduplicates repeated adds. */
-	void AddSubjectPrimitive(FPersistentPrimitiveIndex PersistentIndex)
+	void AddSubjectPrimitive(SceneData::FPrimitiveId ScenePrimitiveId)
 	{
-		ShadowSubjectPrimitives.Set(PersistentIndex);
+		ShadowSubjectPrimitives.Set(ScenePrimitiveId);
 	}
 
 	/** Returns the set of subject primitives. */
@@ -1066,7 +1066,7 @@ struct FRayTracingCullingParameters
 
 struct FPrimitiveInstanceRange
 {
-	FPersistentPrimitiveIndex ScenePrimitiveId;
+	SceneData::FPrimitiveId ScenePrimitiveId;
 	int32 InstanceSceneDataOffset;
 	int32 NumInstances;
 };
@@ -1163,7 +1163,7 @@ public:
 	UE::FMutex DirtyIndirectLightingCacheBufferPrimitivesMutex; 
 
 	/** Maps a single primitive to it's per view translucent self shadow uniform buffer. */
-	TMap<FPersistentPrimitiveIndex, FUniformBufferRHIRef, SceneRenderingSetAllocator> TranslucentSelfShadowUniformBufferMap;
+	TMap<SceneData::FPrimitiveId, FUniformBufferRHIRef, SceneRenderingSetAllocator> TranslucentSelfShadowUniformBufferMap;
 
 	/** View dependent global distance field clipmap info. */
 	FGlobalDistanceFieldInfo& GlobalDistanceFieldInfo = *Allocator.Create<FGlobalDistanceFieldInfo>();
@@ -1466,7 +1466,7 @@ public:
 	const FTexture2DResource* FFTBloomKernelTexture = nullptr;
 	const FTexture2DResource* FilmGrainTexture = nullptr;
 
-	TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> IndirectShadowPrimitives;
+	TArray<SceneData::FPrimitiveId, SceneRenderingAllocator> IndirectShadowPrimitives;
 
 	FLensDistortionLUT LensDistortionLUT;
 
@@ -1781,7 +1781,7 @@ public:
 
 	// Get the range in DynamicMeshElements[] for a given ScenePrimitiveId
 	// @return range (start is inclusive, end is exclusive)
-	FInt32Range GetDynamicMeshElementRange(FPersistentPrimitiveIndex ScenePrimitiveId) const;
+	FInt32Range GetDynamicMeshElementRange(SceneData::FPrimitiveId ScenePrimitiveId) const;
 
 	/** Get scene textures or config from the view family associated with this view */
 	const FSceneTexturesConfig& GetSceneTexturesConfig() const;

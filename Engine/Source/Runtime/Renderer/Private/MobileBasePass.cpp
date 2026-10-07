@@ -734,7 +734,7 @@ void TMobileBasePassPSPolicyParamType<LightMapPolicyType>::GetShaderBindings(
 			FRHIUniformBuffer* ReflectionUB = GDefaultMobileReflectionCaptureUniformBuffer.GetUniformBufferRHI();
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy ? PrimitiveSceneProxy->GetPrimitiveSceneInfo() : nullptr;
 			const FReflectionCaptureProxyBase* CachedReflectionCaptureProxy = PrimitiveSceneInfo
-				? Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetCachedReflectionCaptureProxy(PrimitiveSceneInfo->GetPersistentIndex())
+				? Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetCachedReflectionCaptureProxy(PrimitiveSceneInfo->GetSceneDataId())
 				: nullptr;
 			if (CachedReflectionCaptureProxy)
 			{

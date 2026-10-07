@@ -769,7 +769,7 @@ void FCurveSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphB
 						continue;
 					}
 
-					const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
+					const int32 PersistentIndex = PrimitiveSceneInfo->GetSceneDataId().Index;
 					if (!ensureMsgf(PersistentIndex != INDEX_NONE, TEXT("FCurveSkinningSceneExtension: pending registration's PSI has no PersistentIndex.")))
 					{
 						continue;
@@ -974,7 +974,7 @@ void FCurveSkinningSceneExtension::FRenderer::AddDebugPass(FRDGBuilder& GraphBui
 	ShaderPrint::SetEnabled(true);
 
 	// Build per-instance list from extension's header data.
-	// Key insight: AllocatedHeaderDataIndices stores FPersistentPrimitiveIndex::Index values
+	// Key insight: AllocatedHeaderDataIndices stores SceneData::FPrimitiveId::Index values
 	// which are the same indices LoadCurveSkinningHeader() uses to address the GPU header buffer.
 	// InstanceSceneDataOffset is used by the debug shader to fetch LocalToWorld for WS transform.
 	struct FInstanceDesc { uint32 PrimIndex; uint32 UniqueGroomIndex; uint32 InstanceSceneDataOffset; uint32 Pad; };

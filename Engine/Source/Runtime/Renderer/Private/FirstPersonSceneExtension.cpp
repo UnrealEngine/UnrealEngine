@@ -25,12 +25,12 @@ ISceneExtensionRenderer* FFirstPersonSceneExtension::CreateRenderer(FSceneRender
 	return new FFirstPersonSceneExtensionRenderer(InSceneRenderer, *this);
 }
 
-const TArray<FPersistentPrimitiveIndex>& FFirstPersonSceneExtension::GetFirstPersonPrimitives() const
+const TArray<SceneData::FPrimitiveId>& FFirstPersonSceneExtension::GetFirstPersonPrimitives() const
 {
 	return FirstPersonPrimitives;
 }
 
-const TArray<FPersistentPrimitiveIndex>& FFirstPersonSceneExtension::GetWorldSpaceRepresentationPrimitives() const
+const TArray<SceneData::FPrimitiveId>& FFirstPersonSceneExtension::GetWorldSpaceRepresentationPrimitives() const
 {
 	return WorldSpaceRepresentationPrimitives;
 }
@@ -41,7 +41,7 @@ void FFirstPersonSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuil
 	const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
 
 	// Iterate over removed primitives and remove them from the respective first person primitive lists.
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
 	{
 		const FPrimitiveSceneProxy* Proxy = Proxies[ScenePrimitiveId];
 		if (Proxy->IsFirstPerson())
@@ -61,7 +61,7 @@ void FFirstPersonSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBui
 	const auto Proxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
 
 	// Iterate over added primitives and add them to the respective first person primitive lists.
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 	{
 		const FPrimitiveSceneProxy* Proxy = Proxies[ScenePrimitiveId];
 		if (Proxy->IsFirstPerson())
@@ -92,7 +92,7 @@ void FFirstPersonSceneExtensionRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 
 	const bool bHasWorldSpaceRepresentationPrimitives = !SceneExtension.GetWorldSpaceRepresentationPrimitives().IsEmpty();
 	FBoxSphereBounds WorldSpaceRepresentationBounds = FBoxSphereBounds(ForceInit);
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : SceneExtension.GetWorldSpaceRepresentationPrimitives())
+	for (SceneData::FPrimitiveId ScenePrimitiveId : SceneExtension.GetWorldSpaceRepresentationPrimitives())
 	{
 		WorldSpaceRepresentationBounds = SafeBoundsUnion(WorldSpaceRepresentationBounds, PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds);
 	}
@@ -114,7 +114,7 @@ void FFirstPersonSceneExtensionRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	}
 
 	// Iterate over all first person primitives, get the bounds and then compute conservative bounds for each view.
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : SceneExtension.GetFirstPersonPrimitives())
+	for (SceneData::FPrimitiveId ScenePrimitiveId : SceneExtension.GetFirstPersonPrimitives())
 	{
 		const FBoxSphereBounds Bounds = PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds;
 

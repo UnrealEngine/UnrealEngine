@@ -776,7 +776,7 @@ namespace EditorSceneExtensionImpl
 		const FPrimitiveSceneProxy& Proxy,
 		const FInstanceDataAllocation& InstanceDataAllocation,
 		const FScenePrimitiveData::TReadViewSparse<FPrimitiveInstanceData>& InstanceDatas,
-		FPersistentPrimitiveIndex ScenePrimitiveId,
+		SceneData::FPrimitiveId ScenePrimitiveId,
 		bool bHasSelectedComponents)
 	{
 		check(Proxy.IsNaniteMesh());
@@ -977,7 +977,7 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 				const auto PrimitiveFlags = ScenePrimitiveData.PrimitiveFlagsCompact.GetReadView();
 				auto RelevantPrimitivesRW = SceneData->RelevantPrimitives.GetWriteView();
 
-				for (FPersistentPrimitiveIndex ScenePrimitiveId : ScenePrimitiveData.GetIdView(ScenePrimitiveData.MakeFilter().IncludeAdded()))
+				for (SceneData::FPrimitiveId ScenePrimitiveId : ScenePrimitiveData.GetIdView(ScenePrimitiveData.MakeFilter().IncludeAdded()))
 				{
 					if (PrimitiveFlags[ScenePrimitiveId].bIsNaniteMesh)
 					{
@@ -993,9 +993,9 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 				return;
 			}
 
-			TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> PrimitiveIds;
+			TArray<SceneData::FPrimitiveId, SceneRenderingAllocator> PrimitiveIds;
 			PrimitiveIds.Reserve(RelevantIds.GetUpperBoundCount());
-			for (FPersistentPrimitiveIndex ScenePrimitiveId : RelevantIds)
+			for (SceneData::FPrimitiveId ScenePrimitiveId : RelevantIds)
 			{
 				PrimitiveIds.Add(ScenePrimitiveId);
 			}
@@ -1011,7 +1011,7 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 				10,
 				[&Proxies, &InstanceDataAllocations, &InstanceDatas, &PrimitiveIds, bHasSelectedComponents](FBuildContext& Context, int32 PrimitiveIndex)
 				{
-					const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveIds[PrimitiveIndex];
+					const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveIds[PrimitiveIndex];
 					AccumulatePrimitive(Context, *Proxies[ScenePrimitiveId], InstanceDataAllocations[ScenePrimitiveId], InstanceDatas, ScenePrimitiveId, bHasSelectedComponents);
 				},
 				bEnableAsync ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread

@@ -293,7 +293,7 @@ void FSplineMeshSceneExtension::DefragTexture()
 	const auto InstanceDataAllocations = PrimitiveData.InstanceDataAllocations.GetReadView();
 	auto SlotsRW = RegisteredPrimitives.GetWriteView();
 
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().All(RegisteredPrimitives)))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().All(RegisteredPrimitives)))
 	{
 		FPrimitiveSlot& Slot = SlotsRW[ScenePrimitiveId];
 		AllocTextureSpace(InstanceDataAllocations[ScenePrimitiveId], *Proxies[ScenePrimitiveId], Slot.NumSplines, Slot);
@@ -355,7 +355,7 @@ void FSplineMeshSceneUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FS
 		.All(SceneData->RegisteredPrimitives);
 
 	auto RegisteredPrimitives = SceneData->RegisteredPrimitives.GetReadView();
-	for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
+	for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(Filter))
 	{
 		SceneData->FreeTextureSpace(RegisteredPrimitives[ScenePrimitiveId]);
 	}
@@ -384,7 +384,7 @@ void FSplineMeshSceneUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 		auto SlotsRW = SceneData->RegisteredPrimitives.GetWriteView();
 
 		// Register added spline mesh primitives and request updates for their splines.
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 		{
 			// TODO: Drive this via state-stream instead of proxy roundtrip
 			if (Proxies[ScenePrimitiveId]->IsSplineMesh())
@@ -402,7 +402,7 @@ void FSplineMeshSceneUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 			.Dirty(PrimitiveData.InstanceDataAllocations)
 			.All(SceneData->RegisteredPrimitives);
 
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : PrimitiveData.GetIdView(UpdatedFilter))
+		for (SceneData::FPrimitiveId ScenePrimitiveId : PrimitiveData.GetIdView(UpdatedFilter))
 		{
 			// Added primitives were already requested by the registration loop above.
 			if (PrimitiveData.DirtyState.IsAdded(ScenePrimitiveId))

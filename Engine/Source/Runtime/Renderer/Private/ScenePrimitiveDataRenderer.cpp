@@ -61,7 +61,7 @@ FInstanceDataBufferHeader FPrimitiveInstanceData::GetHeader() const
 }
 
 
-void UpdatePrimitiveOcclusionFlags(const FScene& Scene, FPersistentPrimitiveIndex ScenePrimitiveId, FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneProxy*>& PrimitiveSceneProxies, FScenePrimitiveData::TWriteViewDirect<uint8>& OcclusionFlagsRW)
+void UpdatePrimitiveOcclusionFlags(const FScene& Scene, SceneData::FPrimitiveId ScenePrimitiveId, FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneProxy*>& PrimitiveSceneProxies, FScenePrimitiveData::TWriteViewDirect<uint8>& OcclusionFlagsRW)
 {
 	check(ScenePrimitiveId.IsValid());
 

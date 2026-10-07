@@ -782,7 +782,7 @@ void LumenScene::AddCardCaptureDraws(
 	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : SceneInfoPrimitives)
 	{
 		checkSlow(PrimitiveSceneInfo);
-		const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+		const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 		if (PrimitiveSceneInfo->Proxy->AffectsDynamicIndirectLighting()
 			&& WorldSpaceCardBox.Intersect(PrimitiveSceneInfo->Proxy->GetBounds().GetBox())
 			&& !PrimitiveSceneInfo->Proxy->IsNaniteMesh())
@@ -812,7 +812,7 @@ void LumenScene::AddCardCaptureDraws(
 					PrimitiveSceneInfo = *Found;
 				}
 			}
-			const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+			const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 
 			if (PrimitiveSceneInfo->Proxy->IsNaniteMesh())
 			{

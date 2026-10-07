@@ -3,7 +3,7 @@
 #pragma once
 
 #include "SceneExtensions.h"
-#include "PrimitiveSceneInfo.h" // FPersistentPrimitiveIndex
+#include "PrimitiveSceneInfo.h" // SceneData::FPrimitiveId
 
 class FRDGBuffer;
 
@@ -25,7 +25,7 @@ public:
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 	//~ End ISceneExtension Interface.
 
-	const TArray<FPersistentPrimitiveIndex>& GetPrimitivesWithOwnership() const;
+	const TArray<SceneData::FPrimitiveId>& GetPrimitivesWithOwnership() const;
 	int32 GetMaxPersistentPrimitiveIndex() const;
 
 private:
@@ -65,7 +65,7 @@ private:
 		FRDGBuffer* OwnershipHiddenPrimitivesBitArrayBuffer = nullptr;
 	};
 
-	TArray<FPersistentPrimitiveIndex> NanitePrimitivesWithOwnership;
+	TArray<SceneData::FPrimitiveId> NanitePrimitivesWithOwnership;
 };
 
 } // namespace Nanite

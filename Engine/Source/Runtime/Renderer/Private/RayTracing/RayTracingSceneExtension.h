@@ -41,7 +41,7 @@ public:
 	{
 		FBoxSphereBounds Bounds;
 		float MinDrawDistance = 0.0f;
-		TArray<FPersistentPrimitiveIndex> Primitives;
+		TArray<SceneData::FPrimitiveId> Primitives;
 	};
 
 	explicit FRayTracingSceneExtension(FScene& InScene);
@@ -83,7 +83,7 @@ public:
 	FScenePrimitiveData::TDataArrayDirect<Experimental::FHashElementId> PrimitiveRayTracingGroupIds;
 
 #if DO_CHECK
-	void CheckPrimitiveRayTracingData(FPersistentPrimitiveIndex ScenePrimitiveId) const;
+	void CheckPrimitiveRayTracingData(SceneData::FPrimitiveId ScenePrimitiveId) const;
 #endif
 
 private:

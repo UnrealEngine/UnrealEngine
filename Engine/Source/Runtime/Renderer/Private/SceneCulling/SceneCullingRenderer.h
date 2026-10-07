@@ -219,11 +219,11 @@ public:
 	/**
 	 * returns true if the primitive has per instance culling info & therefore requires culling to be run for each view (including shadow views).
 	 */
-	bool HasCullingInfo(FPersistentPrimitiveIndex ScenePrimitiveId) const { return GetCullingInfo(ScenePrimitiveId) != nullptr; }
+	bool HasCullingInfo(SceneData::FPrimitiveId ScenePrimitiveId) const { return GetCullingInfo(ScenePrimitiveId) != nullptr; }
 
 	/**
 	 */
-	const FSceneCulling::FPrimitiveCullingInfo* GetCullingInfo(FPersistentPrimitiveIndex ScenePrimitiveId) const;
+	const FSceneCulling::FPrimitiveCullingInfo* GetCullingInfo(SceneData::FPrimitiveId ScenePrimitiveId) const;
 
 	bool IsVisible(const FSceneCulling::FPrimitiveCullingInfo& PrimitiveCullingInfo, int32 SubIndex) const
 	{ 
@@ -244,7 +244,7 @@ public:
 	 * Returns a set valid FLODMask with the tight LOD range otherwise.
 	 * Thread safe in the case that no two threads call with the same primitive.
 	 */
-	TOptional<FLODMask> ComputeCulling(const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, FPersistentPrimitiveIndex ScenePrimitiveId, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale);
+	TOptional<FLODMask> ComputeCulling(const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, SceneData::FPrimitiveId ScenePrimitiveId, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale);
 
 private:
 	FSceneCullingRenderer& SceneCullingRenderer;
