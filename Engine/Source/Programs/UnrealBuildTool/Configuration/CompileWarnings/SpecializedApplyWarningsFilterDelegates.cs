@@ -10,25 +10,6 @@ namespace UnrealBuildTool
 	internal static class SpecializedFilters
 	{
 		/// <summary>
-		///  Specialized filter to enforce Android as an excluded platform, at a specific toolchain version, at a specific C++ standard.
-		/// </summary>
-		/// <param name="context">The context in which to evaluate the applicability of the filter.</param>
-		/// <returns>True if the ApplyWarnings will apply, false otherwise.</returns>
-		[ApplyWarningsFilterDelegate(nameof(AndroidNDKR26ToolChainVersionExclusion))]
-		internal static bool AndroidNDKR26ToolChainVersionExclusion(CompilerWarningsToolChainContext context)
-		{
-			if (context._toolChainVersion == null)
-			{
-				return false;
-			}
-
-			bool versionMin = context._toolChainVersion >= new VersionNumber(17);
-			bool bIsAndroidClang17 = context._toolChainVersion == new VersionNumber(17, 0, 2) && context._compileEnvironment.Platform == UnrealTargetPlatform.Android;
-
-			return versionMin && !bIsAndroidClang17 && context._compileEnvironment.CppStandard < CppStandardVersion.Latest;
-		}
-
-		/// <summary>
 		/// Specialized filter to enforce Android as an excluded platform, at a specific toolchain version.
 		/// </summary>
 		/// <param name="context">The context in which to evaluate the applicability of the filter.</param>

@@ -541,7 +541,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None && CompilerVersionGreaterOrEqual(11, 0, 0))
+			if (CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
 			{
 				// Validate PCH inputs by content if mtime check fails
 				Arguments.Add("-Xclang -fno-pch-timestamp"); // This is needed to prevent check on timestamp stored inside pch
@@ -643,10 +643,7 @@ namespace UnrealBuildTool
 		protected virtual void GetCompileArguments_PCH(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			Arguments.Add("-x c++-header");
-			if (CompilerVersionGreaterOrEqual(11, 0, 0))
-			{
-				Arguments.Add("-fpch-instantiate-templates");
-			}
+			Arguments.Add("-fpch-instantiate-templates");
 			GetCppStandardCompileArgument(CompileEnvironment, Arguments);
 		}
 
@@ -1138,8 +1135,6 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add("-Xclang -analyzer-config -Xclang mode=shallow");
 			}
-
-			VersionNumber ClangVersion = new(Info.ClangVersion.Major, Info.ClangVersion.Minor, Info.ClangVersion.Build);
 
 			if (CompileEnvironment.StaticAnalyzerCheckers.Count > 0)
 			{

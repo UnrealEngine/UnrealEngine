@@ -481,50 +481,6 @@ namespace UnrealBuildTool.Tests
 						baseWarnings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Default;
 					}
 
-					// AndroidNDKR26ToolChainVersionExclusion
-					{
-						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
-						baseWarnings.InvalidUnevaluatedStringWarningLevel = WarningLevel.Off;
-						CppCompileEnvironment androidCompileEnvironment = new(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
-
-						// Exclusion cases
-						{
-							VersionNumber newVersionNumber = new(17, 0, 2);
-							args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-							Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-shadow"));
-
-							newVersionNumber = new VersionNumber(16);
-							args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-							Assert.IsFalse(args.Any());
-
-							newVersionNumber = new VersionNumber(17, 1);
-							androidCompileEnvironment.CppStandard = CppStandardVersion.Latest;
-							args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-							Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-shadow"));
-						}
-
-						// Inclusion cases
-						{
-							VersionNumber newVersionNumber = new(17, 1);
-							androidCompileEnvironment.CppStandard = CppStandardVersion.Cpp20;
-
-							args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-							Assert.IsTrue(args.Contains("-Wno-invalid-unevaluated-string"));
-
-							newVersionNumber = new VersionNumber(17, 0, 2);
-
-							args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-
-							Assert.IsTrue(args.Contains("-Wno-invalid-unevaluated-string"));
-						}
-
-						baseWarnings.InvalidUnevaluatedStringWarningLevel = WarningLevel.Default;
-					}
-
 					// UnusedValueClangToolChainAttribute
 					{
 						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;

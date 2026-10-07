@@ -30,16 +30,6 @@ namespace UnrealBuildTool
 		ConfigShipping,
 
 		/// <summary>
-		/// Filter ID for <see cref="ToolChainVersionConstrainedFilterAttribute"/>, specifically for <see cref="VersionNumber"/> 14.0 as a min, with no upper bound.
-		/// </summary>
-		Version14Min,
-
-		/// <summary>
-		/// Filter ID for <see cref="ToolChainVersionConstrainedFilterAttribute"/>, specifically for <see cref="VersionNumber"/> 16.0 as a min, with no upper bound.
-		/// </summary>
-		Version16Min,
-
-		/// <summary>
 		/// Filter ID for <see cref="ToolChainVersionConstrainedFilterAttribute"/>, specifically for <see cref="VersionNumber"/> 18.0 as a min, with no upper bound.
 		/// </summary>
 		Version18Min,

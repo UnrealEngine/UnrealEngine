@@ -59,7 +59,6 @@ namespace UnrealBuildTool
 		protected bool IsDynamicDebuggingEnabled => Target.WindowsPlatform.bDynamicDebugging
 			&& Target.WindowsPlatform.Compiler.IsMSVC()
 			&& !(Target.WindowsPlatform.bAllowRadLinker)
-			&& !(Target.WindowsPlatform.Environment != null && Target.WindowsPlatform.Environment.CompilerVersion < new VersionNumber(14, 44, 34918))
 			&& !(Target.bAllowLTCG || Target.bPGOOptimize || Target.bPGOProfile)
 			&& !(Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.DebugGame)
 			&& !(Target.Architecture == UnrealArch.Arm64ec)
@@ -84,10 +83,6 @@ namespace UnrealBuildTool
 				if (Target.WindowsPlatform.bAllowRadLinker)
 				{
 					Lines.Add($" * Target.{nameof(Target.WindowsPlatform)}.{nameof(Target.WindowsPlatform.bAllowRadLinker)} is enabled");
-				}
-				if (Target.WindowsPlatform.Environment != null && Target.WindowsPlatform.Environment.CompilerVersion < new VersionNumber(14, 44, 34918))
-				{
-					Lines.Add($" * MSVC compiler version {Target.WindowsPlatform.Environment.CompilerVersion} older than 14.44.34918");
 				}
 				if (Target.bAllowLTCG || Target.bPGOOptimize || Target.bPGOProfile)
 				{
@@ -301,7 +296,7 @@ namespace UnrealBuildTool
 				// and warnings are disabled to allow compiler toolchains to be upgraded separately.
 				Arguments.Add("/imsvc " + Utils.MakePathSafeToUseWithCommandLine(IncludePathString));
 			}
-			else if (Compiler.IsMSVC() && Compiler >= WindowsCompiler.VisualStudio2022 && bSystemInclude)
+			else if (Compiler.IsMSVC() && bSystemInclude)
 			{
 				if (!Arguments.Contains("/external:W0"))
 				{
@@ -443,12 +438,6 @@ namespace UnrealBuildTool
 			// Prevents the compiler from searching for include files in directories specified in the PATH and INCLUDE environment variables
 			Arguments.Add("/X");
 
-			// Workaround for MSVC 14.31 compiler crash
-			if (EnvVars.Compiler.IsMSVC() && EnvVars.ToolChainVersion < new VersionNumber(14, 43) && EnvVars.ToolChainVersion >= new VersionNumber(14, 31))
-			{
-				Arguments.Add("/d2ssa-cfg-question-");
-			}
-
 			// @todo clang: Clang on Windows doesn't respect "#pragma warning (error: ####)", and we're not passing "/WX", so warnings are not
 			// treated as errors when compiling on Windows using Clang right now.
 
@@ -565,11 +554,8 @@ namespace UnrealBuildTool
 					Arguments.Add($"/analyze:ruleset\"{NormalizeCommandLinePath(Ruleset)}\"");
 				}
 
-				if (Target.WindowsPlatform.Compiler >= WindowsCompiler.VisualStudio2022)
-				{
-					// Ignore warnings in external headers
-					Arguments.Add("/analyze:external-");
-				}
+				// Ignore warnings in external headers
+				Arguments.Add("/analyze:external-");
 
 				// Report functions that use a LOT of stack space. You can lower this value if you
 				// want more aggressive checking for functions that use a lot of stack memory.
@@ -1105,10 +1091,6 @@ namespace UnrealBuildTool
 					{
 						MinCpuArchX64 = MinimumCpuArchitectureX64.AVX10_1;
 					}
-					if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_1 && EnvVars.CompilerVersion < new VersionNumber(14, 42))
-					{
-						MinCpuArchX64 = MinimumCpuArchitectureX64.AVX512;
-					}
 
 					Arguments.Add($"/arch:{MinCpuArchX64}".Replace('_', '.'));
 				}
@@ -1119,10 +1101,6 @@ namespace UnrealBuildTool
 					if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_2 && ClangVersion < new VersionNumber(20, 1))
 					{
 						MinCpuArchX64 = MinimumCpuArchitectureX64.AVX10_1;
-					}
-					if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_1 && ClangVersion < new VersionNumber(18, 1))
-					{
-						MinCpuArchX64 = MinimumCpuArchitectureX64.AVX512;
 					}
 
 					if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX)
@@ -1253,8 +1231,6 @@ namespace UnrealBuildTool
 
 				if (Target.WindowsPlatform.Compiler.IsClang())
 				{
-					VersionNumber ClangVersion = Target.WindowsPlatform.Compiler == WindowsCompiler.Intel ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
-
 					// https://clang.llvm.org/docs/UsersManual.html#cmdoption-gline-tables-only
 					if (CompileEnvironment.bDebugLineTablesOnly)
 					{
@@ -1278,9 +1254,9 @@ namespace UnrealBuildTool
 					}
 
 					// https://clang.llvm.org/docs/UsersManual.html#cmdoption-feliminate-unused-debug-types
-					// Intel ICX 2024.2 does not have this option, but reports Clang 19, so turn it off here
+					// Intel ICX 2024.2 does not have this option, so turn it off here
 					// It also doesn't appear to be supported for Windows Arm64
-					if (ClangVersion >= new VersionNumber(19) && !Target.WindowsPlatform.Compiler.IsIntel() && !CompileEnvironment.bDebugLineTablesOnly && Target.WindowsPlatform.Architecture.bIsX64)
+					if (!Target.WindowsPlatform.Compiler.IsIntel() && !CompileEnvironment.bDebugLineTablesOnly && Target.WindowsPlatform.Architecture.bIsX64)
 					{
 						Arguments.Add("-fno-eliminate-unused-debug-types");
 					}

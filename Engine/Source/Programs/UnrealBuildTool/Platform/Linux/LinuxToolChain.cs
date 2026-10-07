@@ -575,10 +575,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (CompilerVersionGreaterOrEqual(12, 0, 0))
-			{
-				Arguments.Add("-fbinutils-version=2.36");
-			}
+			Arguments.Add("-fbinutils-version=2.36");
 
 			if (CompileEnvironment.Architecture == UnrealArch.Arm64)
 			{
@@ -1597,9 +1594,7 @@ namespace UnrealBuildTool
 			string? InternalSdkPath = UEBuildPlatform.GetSDK(UnrealTargetPlatform.Linux)!.GetInternalSDKPath();
 			if (InternalSdkPath != null)
 			{
-				// starting with clang 16.x the directory naming changed to include major version only
-				string ClangVersionString = (Info.ClangVersion.Major >= 16) ? Info.ClangVersion.Major.ToString() : Info.ClangVersion.ToString();
-				ExtraArguments.Add($"-isystem {System.IO.Path.Combine(InternalSdkPath, "lib", "clang", ClangVersionString, "include").Replace("\\", "/", StringComparison.Ordinal)}");
+				ExtraArguments.Add($"-isystem {System.IO.Path.Combine(InternalSdkPath, "lib", "clang", Info.ClangVersion.Major.ToString(), "include").Replace("\\", "/", StringComparison.Ordinal)}");
 				ExtraArguments.Add($"-isystem {System.IO.Path.Combine(InternalSdkPath, "usr", "include").Replace("\\", "/", StringComparison.Ordinal)}");
 			}
 		}

@@ -75,9 +75,7 @@ namespace UnrealBuildTool
 				FileReference ClangPath = FileReference.Combine(BaseLinuxPath, "bin", $"clang++{BuildHostPlatform.Current.BinarySuffix}");
 				ClangToolChainInfo CompilerToolChainInfo = new ClangToolChainInfo(BaseLinuxPath, ClangPath, null!, Logger);
 
-				// starting with clang 16.x the directory naming changed to include major version only
-				string ClangVersionString = (CompilerToolChainInfo.ClangVersion.Major >= 16) ? CompilerToolChainInfo.ClangVersion.Major.ToString() : CompilerToolChainInfo.ClangVersion.ToString();
-				DirectoryReference SystemPath = DirectoryReference.Combine(BaseLinuxPath, "lib", "clang", ClangVersionString, "include");
+				DirectoryReference SystemPath = DirectoryReference.Combine(BaseLinuxPath, "lib", "clang", CompilerToolChainInfo.ClangVersion.Major.ToString(), "include");
 				CrossCompilingArguments.Add(GetSystemIncludePathArgument(SystemPath, CrossCompileEnvironment));
 			}
 

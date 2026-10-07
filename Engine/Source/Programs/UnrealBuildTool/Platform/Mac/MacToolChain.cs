@@ -270,13 +270,6 @@ namespace UnrealBuildTool
 		{
 			base.GetLinkArguments_Global(LinkEnvironment, Arguments);
 
-			// Temporary workaround for linker warning with Xcode 14:
-			//		'ld: warning: could not create compact unwind for _inflate_fast: registers 27 not saved contiguously in frame'
-			if (CompilerVersionLessThan(14, 0, 0))
-			{
-				Arguments.Add("-Wl,-fatal_warnings");
-			}
-
 			if (LinkEnvironment.bIsBuildingDLL)
 			{
 				Arguments.Add("-dynamiclib");

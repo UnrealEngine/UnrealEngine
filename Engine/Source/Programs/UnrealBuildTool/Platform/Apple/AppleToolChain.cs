@@ -519,19 +519,15 @@ namespace UnrealBuildTool
 			Arguments.Add("-Wno-single-bit-bitfield-constant-conversion");
 
 			// Various new warning from Xcode16.3. Disable for now.
-			VersionNumber AppleClangVersion = ((AppleToolChainInfo)Info).AppleClangVersion;
-			if (AppleClangVersion >= new VersionNumber(17))
-			{
-				// "implicit conversion loses integer precision:" in many files
-				Arguments.Add("-Wno-shorten-64-to-32");
-				
-				// clang17 is detecting some uses of cxx-extensions,
-				// such as: "error: variable length arrays in C++ are a Clang extension" 
-				Arguments.Add("-Wno-vla-extension");
-				
-				// From Engine/Plugins/Runtime/Metasound/Source/MetasoundFrontend/Public/MetasoundPrimitives/Time/AudioBuffers.h
-				Arguments.Add("-Wno-extra-qualification");
-			}
+			// "implicit conversion loses integer precision:" in many files
+			Arguments.Add("-Wno-shorten-64-to-32");
+
+			// clang17 is detecting some uses of cxx-extensions,
+			// such as: "error: variable length arrays in C++ are a Clang extension"
+			Arguments.Add("-Wno-vla-extension");
+
+			// From Engine/Plugins/Runtime/Metasound/Source/MetasoundFrontend/Public/MetasoundPrimitives/Time/AudioBuffers.h
+			Arguments.Add("-Wno-extra-qualification");
 		}
 
 		/// <inheritdoc/>
@@ -975,13 +971,6 @@ namespace UnrealBuildTool
 			base.GetLinkArguments_Global(LinkEnvironment, Arguments);
 
 			Arguments.Add($"-isysroot \"{NormalizeCommandLinePath(Settings.GetSDKPath(LinkEnvironment.Architecture), LinkEnvironment.RootPaths)}\"");
-
-			VersionNumber AppleClangVersion = ((AppleToolChainInfo)Info).AppleClangVersion;
-			// Temp solution for UE-191350
-			if (AppleClangVersion >= new VersionNumber(15) && AppleClangVersion < new VersionNumber(16))
-			{
-				Arguments.Add("-ld_classic");
-			}
 
 			if (!LinkEnvironment.bIsBuildingDLL)
 			{

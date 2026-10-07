@@ -599,10 +599,7 @@ namespace UnrealBuildTool
 			if (CompileEnvironment.Configuration == CppConfiguration.Debug)
 			{
 				Arguments.Add("-fno-omit-frame-pointer");   // Disable removing the save/restore frame pointer for better debugging
-				if (CompilerVersionGreaterOrEqual(3, 6, 0))
-				{
-					Arguments.Add(" -fno-function-sections");    // Improve breakpoint location
-				}
+				Arguments.Add("-fno-function-sections");    // Improve breakpoint location
 			}
 
 			// Some switches interfere with on-device debugging
