@@ -57,10 +57,12 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Adds a file to the assembly cache.
+		/// Adds a file to the assembly cache, replacing a file already cached for the same name if this one is newer, or
+		/// regardless if <paramref name="replaceExisting"/> is set.
 		/// </summary>
 		/// <param name="assemblyPath"></param>
-		public static void AddFileToAssemblyCache(string assemblyPath)
+		/// <param name="replaceExisting">Whether to replace a file already cached for the same name that is not older</param>
+		public static void AddFileToAssemblyCache(string assemblyPath, bool replaceExisting = false)
 		{
 			// Ignore any reference assemblies
 			string? directory = Path.GetFileName(Path.GetDirectoryName(assemblyPath));
@@ -75,8 +77,8 @@ namespace EpicGames.Core
 			{
 				if (!s_assemblyLocationCache.TryAdd(assemblyName, assemblyPath))
 				{
-					// We already have this assembly in our cache. Only replace it if the discovered file is newer (to avoid stale assemblies breaking stuff).
-					if (assemblyLastWriteTime > s_assemblyWriteTimes[assemblyName])
+					// We already have this assembly in our cache. Unless asked to, only replace it if the discovered file is newer (to avoid stale assemblies breaking stuff).
+					if (replaceExisting || assemblyLastWriteTime > s_assemblyWriteTimes[assemblyName])
 					{
 						s_assemblyLocationCache[assemblyName] = assemblyPath;
 						s_assemblyWriteTimes[assemblyName] = assemblyLastWriteTime;

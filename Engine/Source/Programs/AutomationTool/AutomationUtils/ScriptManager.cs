@@ -1,17 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.IO;
 using System.Reflection;
-using System.Diagnostics;
-using UnrealBuildTool;
 using EpicGames.Core;
-using System.Threading.Tasks;
-using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
-
-using static AutomationTool.CommandUtils;
 
 namespace AutomationTool
 {
@@ -104,16 +97,14 @@ namespace AutomationTool
 					}
 				}
 			}
-
 		}
 
 		/// <summary>
-		/// Loads all precompiled assemblies (DLLs that end with *Scripts.dll).
+		/// Loads the given script module assemblies, then initializes the platforms, commands and build products they provide.
 		/// </summary>
-		/// <param name="AssemblyPaths"></param>
-		/// <param name="Logger"></param>
-		/// <returns>List of compiled assemblies</returns>
-		public static void LoadScriptAssemblies(IEnumerable<FileReference> AssemblyPaths, ILogger Logger)
+		/// <param name="AssemblyPaths">The script assemblies to load and initialize</param>
+		/// <param name="Logger">Logger for output</param>
+		internal static void LoadScriptAssemblies(IEnumerable<FileReference> AssemblyPaths, ILogger Logger)
 		{
 			foreach (FileReference AssemblyLocation in AssemblyPaths)
 			{
@@ -121,7 +112,9 @@ namespace AutomationTool
 				Logger.LogDebug("Loading script DLL: {AssemblyLocation}", AssemblyLocation);
 				try
 				{
-					AssemblyUtils.AddFileToAssemblyCache(AssemblyLocation.FullName);
+					// Other modules' outputs hold copies of it with the same timestamp, and whichever the cache found first would
+					// otherwise be loaded; its own output is the directory BuildProducts must list
+					AssemblyUtils.AddFileToAssemblyCache(AssemblyLocation.FullName, replaceExisting: true);
 					// Add a resolver for the Assembly directory, so that its dependencies may be found alongside it
 					AssemblyUtils.InstallRecursiveAssemblyResolver(AssemblyLocation.Directory.FullName);
 					Assembly Assembly = AppDomain.CurrentDomain.Load(AssemblyName.GetAssemblyName(AssemblyLocation.FullName));
