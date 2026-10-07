@@ -528,10 +528,23 @@ FModularTestExecutor::~FModularTestExecutor()
 	Cleanup();
 }
 
-void FModularTestExecutor::SetDiscoveryFailures(TSet<FString> Companions, TSet<FString> Plugins)
+void FModularTestExecutor::SetDiscoveryFailures(TSet<FString> Companions, TSet<FString> Plugins, const TMap<FString, TSet<FString>>& InFoldedClaimantsByCompanion)
 {
 	DiscoveryFailedCompanions = MoveTemp(Companions);
 	DiscoveryFailedPlugins = MoveTemp(Plugins);
+	FoldedClaimantsByCompanion = InFoldedClaimantsByCompanion;
+
+	// A discovery failure blames only the elected owner, so the failed companion's claimants need the fan-out run-time failures get.
+	if (bTestDependenciesEnabled)
+	{
+		for (const FString& FailedCompanion : DiscoveryFailedCompanions)
+		{
+			if (const TSet<FString>* FoldedClaimants = FoldedClaimantsByCompanion.Find(FailedCompanion))
+			{
+				DiscoveryFailedPlugins.Append(*FoldedClaimants);
+			}
+		}
+	}
 
 	FailedCompanions = DiscoveryFailedCompanions;
 	FailedPlugins = DiscoveryFailedPlugins;
@@ -618,16 +631,50 @@ bool FModularTestExecutor::ShouldSkipForUnsatisfiedPrereq(const FString& Compani
 	return false;
 }
 
-void FModularTestExecutor::RecordPrereqSuiteFailure(const FString& Companion, const FString& PluginName, bool bTestDependenciesEnabled, TSet<FString>& OutFailedCompanions, TSet<FString>& OutFailedPlugins)
+void FModularTestExecutor::RecordFailedPlugin(const FString& PluginName, const FString& Companion, const TMap<FString, TSet<FString>>& FoldedClaimantsByCompanion, TSet<FString>& OutFailedPlugins)
+{
+	if (PluginName.IsEmpty())
+	{
+		return;
+	}
+
+	OutFailedPlugins.Add(PluginName);
+
+	if (const TSet<FString>* FoldedClaimants = FoldedClaimantsByCompanion.Find(Companion))
+	{
+		OutFailedPlugins.Append(*FoldedClaimants);
+	}
+}
+
+bool FModularTestExecutor::ShouldSkipForFailedPluginDependency(const TSet<FString>* Deps, const TSet<FString>& InFailedPlugins, FString& OutFailedDep)
+{
+	if (!Deps)
+	{
+		return false;
+	}
+
+	for (const FString& FailedPlugin : InFailedPlugins)
+	{
+		if (Deps->Contains(FailedPlugin))
+		{
+			OutFailedDep = FailedPlugin;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FModularTestExecutor::RecordPrereqSuiteFailure(const FString& Companion, const FString& PluginName, bool bTestDependenciesEnabled, const TMap<FString, TSet<FString>>& FoldedClaimantsByCompanion, TSet<FString>& OutFailedCompanions, TSet<FString>& OutFailedPlugins)
 {
 	if (!Companion.IsEmpty())
 	{
 		OutFailedCompanions.Add(Companion);
 	}
 
-	if (bTestDependenciesEnabled && !PluginName.IsEmpty())
+	if (bTestDependenciesEnabled)
 	{
-		OutFailedPlugins.Add(PluginName);
+		RecordFailedPlugin(PluginName, Companion, FoldedClaimantsByCompanion, OutFailedPlugins);
 	}
 }
 
@@ -662,19 +709,8 @@ bool FModularTestExecutor::ShouldSkipEntireBucket(const FModularTestBucket& Buck
 			continue;
 		}
 
-		const TSet<FString>* Deps = DepMap.Find(BucketTest->GetPluginName());
-		bool bThisTestSkips = false;
-		if (Deps)
-		{
-			for (const FString& FailedPlugin : FailedPlugins)
-			{
-				if (Deps->Contains(FailedPlugin))
-				{
-					bThisTestSkips = true;
-					break;
-				}
-			}
-		}
+		FString UnusedFailedDep;
+		const bool bThisTestSkips = ShouldSkipForFailedPluginDependency(DepMap.Find(BucketTest->GetPluginName()), FailedPlugins, UnusedFailedDep);
 
 		if (!bThisTestSkips)
 		{
@@ -1084,28 +1120,15 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 
 			if (bTestDependenciesEnabled)
 			{
-				const TSet<FString>* Deps = FModularTestRegistry::Get().GetPluginDependencies().Find(Test->GetPluginName());
-				if (Deps)
+				FString FailedDep;
+				if (ShouldSkipForFailedPluginDependency(FModularTestRegistry::Get().GetPluginDependencies().Find(Test->GetPluginName()), FailedPlugins, FailedDep))
 				{
-					FString FailedDep;
-					for (const FString& FailedPlugin : FailedPlugins)
-					{
-						if (Deps->Contains(FailedPlugin))
-						{
-							FailedDep = FailedPlugin;
-							break;
-						}
-					}
-					if (!FailedDep.IsEmpty())
-					{
-						bCurrentSkipFromFailure = true;
-						CurrentSkipReason = FString::Printf(TEXT("dependency '%ls' failed"), *FailedDep);
-						UE_LOGF(LogModularTest, Display, "SKIP: %ls - dependency '%ls' failed",
-							*Test->GetDisplayName().ToString(), *FailedDep);
-						FailedPlugins.Add(Test->GetPluginName());
-						bSkipped = true;
-						return;
-					}
+					bCurrentSkipFromFailure = true;
+					CurrentSkipReason = FString::Printf(TEXT("dependency '%ls' failed"), *FailedDep);
+					UE_LOGF(LogModularTest, Display, "SKIP: %ls - dependency '%ls' failed", *Test->GetDisplayName().ToString(), *FailedDep);
+					RecordFailedPlugin(Test->GetPluginName(), BucketCompanion, FoldedClaimantsByCompanion, FailedPlugins);
+					bSkipped = true;
+					return;
 				}
 			}
 			FString UnsatisfiedPrereqCompanion;
@@ -1712,7 +1735,7 @@ void FModularTestExecutor::ReportSuiteTeardownErrors(UModularTestSuite* Suite, c
 	}
 
 	// Teardown failure cascades like a test failure: a prerequisite that leaks on teardown can poison dependents.
-	RecordPrereqSuiteFailure(Companion, PluginName, bTestDependenciesEnabled, FailedCompanions, FailedPlugins);
+	RecordPrereqSuiteFailure(Companion, PluginName, bTestDependenciesEnabled, FoldedClaimantsByCompanion, FailedCompanions, FailedPlugins);
 
 	EmitLivePhaseEvent(EModularTestPhaseEventType::PhaseCompleted, TEXT("SuiteTeardown"), LiveTeardownPluginName, LiveTeardownBucketKey, LiveTeardownSuiteDisplayName, TeardownDurationSeconds, EModularTestPhaseOutcome::Failed);
 
@@ -1806,7 +1829,7 @@ void FModularTestExecutor::FinishAndReport()
 			++NumFailed;
 			if (const TSharedRef<FModularTestBucket>* HotBucket = Buckets.Find(CurrentHotBucketKey))
 			{
-				RecordPrereqSuiteFailure((*HotBucket)->TestCompanion, (*HotBucket)->PluginName, bTestDependenciesEnabled, FailedCompanions, FailedPlugins);
+				RecordPrereqSuiteFailure((*HotBucket)->TestCompanion, (*HotBucket)->PluginName, bTestDependenciesEnabled, FoldedClaimantsByCompanion, FailedCompanions, FailedPlugins);
 			}
 			LogModularTestResult(SkipTestName, TEXT("fail"), Info.Duration);
 			EmitEndAndReport(MoveTemp(Info));
@@ -1908,17 +1931,17 @@ void FModularTestExecutor::FinishAndReport()
 		++NumPassed;
 	}
 
+	const TSharedRef<FModularTestBucket>* HotBucket = Buckets.Find(CurrentHotBucketKey);
+	const FString HotBucketCompanion = HotBucket ? (*HotBucket)->TestCompanion : FString();
+
 	if (bTestDependenciesEnabled && !Info.bSuccessful)
 	{
-		FailedPlugins.Add(Test->GetPluginName());
+		RecordFailedPlugin(Test->GetPluginName(), HotBucketCompanion, FoldedClaimantsByCompanion, FailedPlugins);
 	}
 
-	if (!Info.bSuccessful)
+	if (!Info.bSuccessful && HotBucket)
 	{
-		if (const TSharedRef<FModularTestBucket>* HotBucket = Buckets.Find(CurrentHotBucketKey))
-		{
-			FailedCompanions.Add((*HotBucket)->TestCompanion);
-		}
+		FailedCompanions.Add(HotBucketCompanion);
 	}
 
 	LogModularTestResult(TestName, Outcome, Info.Duration);
@@ -2113,7 +2136,7 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 			// CurrentHotBucketKey is the failing bucket here.
 			if (const TSharedRef<FModularTestBucket>* HotBucket = Buckets.Find(CurrentHotBucketKey))
 			{
-				RecordPrereqSuiteFailure((*HotBucket)->TestCompanion, (*HotBucket)->PluginName, bTestDependenciesEnabled, FailedCompanions, FailedPlugins);
+				RecordPrereqSuiteFailure((*HotBucket)->TestCompanion, (*HotBucket)->PluginName, bTestDependenciesEnabled, FoldedClaimantsByCompanion, FailedCompanions, FailedPlugins);
 			}
 		}
 		else if (Suite->ShouldSkipTests())
@@ -2165,7 +2188,7 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 				{
 					if (const TSharedRef<FModularTestBucket>* TeardownBucket = Buckets.Find(LifecycleTest->GetBucketKey()))
 					{
-						RecordPrereqSuiteFailure((*TeardownBucket)->TestCompanion, (*TeardownBucket)->PluginName, bTestDependenciesEnabled, FailedCompanions, FailedPlugins);
+						RecordPrereqSuiteFailure((*TeardownBucket)->TestCompanion, (*TeardownBucket)->PluginName, bTestDependenciesEnabled, FoldedClaimantsByCompanion, FailedCompanions, FailedPlugins);
 					}
 				}
 			}

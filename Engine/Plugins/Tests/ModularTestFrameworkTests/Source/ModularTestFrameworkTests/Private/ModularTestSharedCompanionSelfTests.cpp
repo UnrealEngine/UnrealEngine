@@ -3,6 +3,8 @@
 #include "ModularTestSharedCompanionSelfTests.h"
 
 #include "ModularTestConfig.h"
+#include "ModularTestExecutor.h"
+#include "ModularTestRegistry.h"
 #include "ModularTestRunner.h"
 
 #if WITH_MODULAR_TEST_RUNNER
@@ -59,6 +61,14 @@ static FString OwnerOf(const FModularTestCompanionOwners& Owners, const TCHAR* R
 static FString ResolveRefAsName(const FModularTestUnresolvedPluginRef& CompanionRef)
 {
 	return CompanionRef.ToString();
+}
+
+// A spec asserting a claimant is NOT marked proves nothing unless the pipeline really folded that claimant first.
+static bool IsClaimantFolded(const TMap<FString, TSet<FString>>& FoldedClaimantsByCompanion, const TCHAR* Companion, const TCHAR* Claimant)
+{
+	const TSet<FString>* FoldedClaimants = FoldedClaimantsByCompanion.Find(Companion);
+
+	return FoldedClaimants && FoldedClaimants->Contains(Claimant);
 }
 
 } // namespace UE::MTF::SharedCompanionSelfTests
@@ -450,6 +460,258 @@ void USelfTest_SharedCompanionClaims_Spec::Define()
 			const TSet<FString> Blamed = FModularTestRunner::CollectParentsBlamedForFailedCompanions(Configs, TSet<FString>(), OwnerByCompanion, ResolveRefAsName);
 
 			TEST_ASSERT_EQUAL_INT(TEXT("No parent is blamed"), Blamed.Num(), 0);
+		});
+	});
+
+	Describe(TEXT("Shared companion failure fan-out"), [this]()
+	{
+		auto MakeSharedClaimConfigs = []()
+		{
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, TEXT("AlphaParent"), MakeEntry(TEXT("SharedTests"), { TEXT("UNarrowSuite") }, TEXT("")));
+			AddParent(Configs, TEXT("ZuluParent"), MakeEntry(TEXT("SharedTests"), {}, TEXT("")));
+
+			return Configs;
+		};
+
+		const TArray<FString> SharedClaimants = { TEXT("AlphaParent"), TEXT("ZuluParent") };
+
+		auto FoldSharedClaim = [MakeSharedClaimConfigs, SharedClaimants]()
+		{
+			TMap<FString, FModularTestConfig> Configs = MakeSharedClaimConfigs();
+			FModularTestCompanionOwners OwnerByCompanion;
+
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, SharedClaimants, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			return FModularTestRunner::BuildFoldedClaimantsByCompanion(OwnerByCompanion);
+		};
+
+		// A claimant that lost the election stamps none of its own tests, so the fan-out is the only thing that can mark it failed.
+		It(TEXT("marks the folded claimant failed when its companion fails"), [this, FoldSharedClaim]()
+		{
+			const TMap<FString, TSet<FString>> FoldedClaimantsByCompanion = FoldSharedClaim();
+
+			TEST_REQUIRE_TRUE(TEXT("AlphaParent is folded under SharedTests"), IsClaimantFolded(FoldedClaimantsByCompanion, TEXT("SharedTests"), TEXT("AlphaParent")));
+
+			TSet<FString> FailedPlugins;
+			FModularTestExecutor::RecordFailedPlugin(TEXT("ZuluParent"), TEXT("SharedTests"), FoldedClaimantsByCompanion, FailedPlugins);
+
+			TEST_ASSERT_TRUE(TEXT("The owner is recorded"), FailedPlugins.Contains(TEXT("ZuluParent")));
+			TEST_ASSERT_TRUE(TEXT("The folded claimant is recorded"), FailedPlugins.Contains(TEXT("AlphaParent")));
+		});
+
+		// Keying on the owner would union its companions' claimants, so a private companion's failure would skip an unrelated claimant.
+		It(TEXT("does not mark a claimant when a different companion of the same owner fails"), [this]()
+		{
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, TEXT("AlphaParent"), MakeEntry(TEXT("SharedTests"), { TEXT("UNarrowSuite") }, TEXT("")));
+			AddParent(Configs, TEXT("ZuluParent"), MakeEntry(TEXT("SharedTests"), {}, TEXT("")));
+			AddParent(Configs, TEXT("ZuluParent"), MakeEntry(TEXT("PrivateTests"), {}, TEXT("")));
+
+			FModularTestCompanionOwners OwnerByCompanion;
+			const TArray<FString> ClaimingParents = { TEXT("AlphaParent"), TEXT("ZuluParent") };
+
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, ClaimingParents, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			TEST_REQUIRE_EQUAL_STRING(TEXT("ZuluParent owns the shared companion"), OwnerOf(OwnerByCompanion, TEXT("SharedTests")), TEXT("ZuluParent"));
+			TEST_REQUIRE_EQUAL_STRING(TEXT("ZuluParent also owns the private companion"), OwnerOf(OwnerByCompanion, TEXT("PrivateTests")), TEXT("ZuluParent"));
+
+			const TMap<FString, TSet<FString>> FoldedClaimantsByCompanion = FModularTestRunner::BuildFoldedClaimantsByCompanion(OwnerByCompanion);
+
+			TEST_REQUIRE_TRUE(TEXT("AlphaParent is folded under SharedTests"), IsClaimantFolded(FoldedClaimantsByCompanion, TEXT("SharedTests"), TEXT("AlphaParent")));
+
+			TSet<FString> FailedPlugins;
+			FModularTestExecutor::RecordFailedPlugin(TEXT("ZuluParent"), TEXT("PrivateTests"), FoldedClaimantsByCompanion, FailedPlugins);
+
+			TEST_ASSERT_TRUE(TEXT("The owner is recorded"), FailedPlugins.Contains(TEXT("ZuluParent")));
+			TEST_ASSERT_FALSE(TEXT("The other companion's claimant escapes"), FailedPlugins.Contains(TEXT("AlphaParent")));
+		});
+
+		// One level is correct, not a gap: a claimant's own companions did not fail, so its claimants keep running.
+		It(TEXT("does not cascade through a claimant to the companions that claimant owns"), [this]()
+		{
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, TEXT("AlphaParent"), MakeEntry(TEXT("SharedTests"), { TEXT("UNarrowSuite") }, TEXT("")));
+			AddParent(Configs, TEXT("ZuluParent"), MakeEntry(TEXT("SharedTests"), {}, TEXT("")));
+			AddParent(Configs, TEXT("AlphaParent"), MakeEntry(TEXT("OtherTests"), {}, TEXT("")));
+			AddParent(Configs, TEXT("BravoParent"), MakeEntry(TEXT("OtherTests"), { TEXT("UOtherSuite") }, TEXT("")));
+
+			FModularTestCompanionOwners OwnerByCompanion;
+			const TArray<FString> ClaimingParents = { TEXT("AlphaParent"), TEXT("BravoParent"), TEXT("ZuluParent") };
+
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, ClaimingParents, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			const TMap<FString, TSet<FString>> FoldedClaimantsByCompanion = FModularTestRunner::BuildFoldedClaimantsByCompanion(OwnerByCompanion);
+
+			TEST_REQUIRE_TRUE(TEXT("AlphaParent is folded under SharedTests"), IsClaimantFolded(FoldedClaimantsByCompanion, TEXT("SharedTests"), TEXT("AlphaParent")));
+			TEST_REQUIRE_TRUE(TEXT("BravoParent is folded under OtherTests"), IsClaimantFolded(FoldedClaimantsByCompanion, TEXT("OtherTests"), TEXT("BravoParent")));
+
+			TSet<FString> FailedPlugins;
+			FModularTestExecutor::RecordFailedPlugin(TEXT("ZuluParent"), TEXT("SharedTests"), FoldedClaimantsByCompanion, FailedPlugins);
+
+			TEST_ASSERT_TRUE(TEXT("The failed companion's claimant is recorded"), FailedPlugins.Contains(TEXT("AlphaParent")));
+			TEST_ASSERT_FALSE(TEXT("A claimant of the untouched companion escapes"), FailedPlugins.Contains(TEXT("BravoParent")));
+		});
+
+		It(TEXT("marks every claimant folded into one companion, not just the first"), [this]()
+		{
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, TEXT("AlphaParent"), MakeEntry(TEXT("SharedTests"), { TEXT("UNarrowSuite") }, TEXT("")));
+			AddParent(Configs, TEXT("BravoParent"), MakeEntry(TEXT("SharedTests"), { TEXT("UOtherSuite") }, TEXT("")));
+			AddParent(Configs, TEXT("ZuluParent"), MakeEntry(TEXT("SharedTests"), {}, TEXT("")));
+
+			FModularTestCompanionOwners OwnerByCompanion;
+			const TArray<FString> ClaimingParents = { TEXT("AlphaParent"), TEXT("BravoParent"), TEXT("ZuluParent") };
+
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, ClaimingParents, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			TEST_REQUIRE_EQUAL_STRING(TEXT("The unconstrained claimant owns it"), OwnerOf(OwnerByCompanion, TEXT("SharedTests")), TEXT("ZuluParent"));
+
+			TSet<FString> FailedPlugins;
+			FModularTestExecutor::RecordFailedPlugin(TEXT("ZuluParent"), TEXT("SharedTests"), FModularTestRunner::BuildFoldedClaimantsByCompanion(OwnerByCompanion), FailedPlugins);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The owner and both claimants are recorded"), FailedPlugins.Num(), 3);
+			TEST_ASSERT_TRUE(TEXT("First claimant recorded"), FailedPlugins.Contains(TEXT("AlphaParent")));
+			TEST_ASSERT_TRUE(TEXT("Second claimant recorded"), FailedPlugins.Contains(TEXT("BravoParent")));
+		});
+
+		It(TEXT("records only itself for a companion with nothing folded under it"), [this]()
+		{
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, TEXT("SoloParent"), MakeEntry(TEXT("SoloTests"), {}, TEXT("")));
+
+			FModularTestCompanionOwners OwnerByCompanion;
+			const TArray<FString> ClaimingParents = { TEXT("SoloParent") };
+
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, ClaimingParents, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			TEST_REQUIRE_EQUAL_STRING(TEXT("The sole claimant owns it"), OwnerOf(OwnerByCompanion, TEXT("SoloTests")), TEXT("SoloParent"));
+
+			TSet<FString> FailedPlugins;
+			FModularTestExecutor::RecordFailedPlugin(TEXT("SoloParent"), TEXT("SoloTests"), FModularTestRunner::BuildFoldedClaimantsByCompanion(OwnerByCompanion), FailedPlugins);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Nothing fans out"), FailedPlugins.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("The failing plugin is recorded"), FailedPlugins.Contains(TEXT("SoloParent")));
+		});
+
+		// This funnels the suite-teardown and setup-failure paths, so it has to fan out as well as the per-test path.
+		It(TEXT("fans a prerequisite suite failure out to the folded claimant"), [this, FoldSharedClaim]()
+		{
+			const TMap<FString, TSet<FString>> FoldedClaimantsByCompanion = FoldSharedClaim();
+
+			TEST_REQUIRE_TRUE(TEXT("AlphaParent is folded under SharedTests"), IsClaimantFolded(FoldedClaimantsByCompanion, TEXT("SharedTests"), TEXT("AlphaParent")));
+
+			TSet<FString> FailedCompanions;
+			TSet<FString> FailedPlugins;
+			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("SharedTests"), TEXT("ZuluParent"), true, FoldedClaimantsByCompanion, FailedCompanions, FailedPlugins);
+
+			TEST_ASSERT_TRUE(TEXT("The companion is recorded"), FailedCompanions.Contains(TEXT("SharedTests")));
+			TEST_ASSERT_TRUE(TEXT("The owner is recorded"), FailedPlugins.Contains(TEXT("ZuluParent")));
+			TEST_ASSERT_TRUE(TEXT("The folded claimant is recorded"), FailedPlugins.Contains(TEXT("AlphaParent")));
+		});
+
+		It(TEXT("records neither the owner nor its claimant when -TestDependencies is off"), [this, FoldSharedClaim]()
+		{
+			const TMap<FString, TSet<FString>> FoldedClaimantsByCompanion = FoldSharedClaim();
+
+			TEST_REQUIRE_TRUE(TEXT("AlphaParent is folded under SharedTests"), IsClaimantFolded(FoldedClaimantsByCompanion, TEXT("SharedTests"), TEXT("AlphaParent")));
+
+			TSet<FString> FailedCompanions;
+			TSet<FString> FailedPlugins;
+			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("SharedTests"), TEXT("ZuluParent"), false, FoldedClaimantsByCompanion, FailedCompanions, FailedPlugins);
+
+			TEST_ASSERT_TRUE(TEXT("The companion gate stays live"), FailedCompanions.Contains(TEXT("SharedTests")));
+			TEST_ASSERT_EQUAL_INT(TEXT("No plugin is recorded"), FailedPlugins.Num(), 0);
+		});
+
+		// The blamed set is assigned wholesale here, so without its own fan-out a discovery failure gates nothing the owner folded.
+		It(TEXT("fans a discovery failure out to the failed companion's claimants"), [this, FoldSharedClaim]()
+		{
+			const TMap<FString, TSet<FString>> FoldedClaimantsByCompanion = FoldSharedClaim();
+
+			TEST_REQUIRE_TRUE(TEXT("AlphaParent is folded under SharedTests"), IsClaimantFolded(FoldedClaimantsByCompanion, TEXT("SharedTests"), TEXT("AlphaParent")));
+
+			FModularTestExecutor Executor;
+			Executor.SetTestDependenciesEnabled(true);
+			Executor.SetDiscoveryFailures({ TEXT("SharedTests") }, { TEXT("ZuluParent") }, FoldedClaimantsByCompanion);
+
+			TEST_ASSERT_TRUE(TEXT("The blamed owner is recorded"), Executor.GetFailedPlugins().Contains(TEXT("ZuluParent")));
+			TEST_ASSERT_TRUE(TEXT("The folded claimant is recorded from a discovery failure"), Executor.GetFailedPlugins().Contains(TEXT("AlphaParent")));
+		});
+
+		It(TEXT("leaves a discovery failure unfanned when test dependencies are off"), [this, FoldSharedClaim]()
+		{
+			const TMap<FString, TSet<FString>> FoldedClaimantsByCompanion = FoldSharedClaim();
+
+			TEST_REQUIRE_TRUE(TEXT("AlphaParent is folded under SharedTests"), IsClaimantFolded(FoldedClaimantsByCompanion, TEXT("SharedTests"), TEXT("AlphaParent")));
+
+			FModularTestExecutor Executor;
+			Executor.SetDiscoveryFailures({ TEXT("SharedTests") }, { TEXT("ZuluParent") }, FoldedClaimantsByCompanion);
+
+			TEST_ASSERT_TRUE(TEXT("The blamed owner is still recorded"), Executor.GetFailedPlugins().Contains(TEXT("ZuluParent")));
+			TEST_ASSERT_FALSE(TEXT("The claimant is untouched with the flag off"), Executor.GetFailedPlugins().Contains(TEXT("AlphaParent")));
+		});
+
+		// The downward contract -TestDependencies promises: a dependent of a losing claimant must still be gated by its failure.
+		It(TEXT("gates a dependent of the folded claimant when the companion fails"), [this, FoldSharedClaim]()
+		{
+			const TMap<FString, TSet<FString>> FoldedClaimantsByCompanion = FoldSharedClaim();
+
+			TEST_REQUIRE_TRUE(TEXT("AlphaParent is folded under SharedTests"), IsClaimantFolded(FoldedClaimantsByCompanion, TEXT("SharedTests"), TEXT("AlphaParent")));
+
+			TSet<FString> FailedPlugins;
+			FModularTestExecutor::RecordFailedPlugin(TEXT("ZuluParent"), TEXT("SharedTests"), FoldedClaimantsByCompanion, FailedPlugins);
+
+			TMap<FString, TSet<FString>> PluginDependencies;
+			PluginDependencies.FindOrAdd(TEXT("DependentParent")).Add(TEXT("AlphaParent"));
+
+			FString FailedDep;
+			const bool bSkip = FModularTestExecutor::ShouldSkipForFailedPluginDependency(PluginDependencies.Find(TEXT("DependentParent")), FailedPlugins, FailedDep);
+
+			TEST_ASSERT_TRUE(TEXT("The dependent is gated"), bSkip);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Gated on the claimant it depends on"), FailedDep, TEXT("AlphaParent"));
+		});
+
+		It(TEXT("does not gate a dependent of neither the owner nor the claimant"), [this, FoldSharedClaim]()
+		{
+			const TMap<FString, TSet<FString>> FoldedClaimantsByCompanion = FoldSharedClaim();
+
+			TSet<FString> FailedPlugins;
+			FModularTestExecutor::RecordFailedPlugin(TEXT("ZuluParent"), TEXT("SharedTests"), FoldedClaimantsByCompanion, FailedPlugins);
+
+			TEST_REQUIRE_TRUE(TEXT("The fan-out really marked the claimant"), FailedPlugins.Contains(TEXT("AlphaParent")));
+
+			TMap<FString, TSet<FString>> PluginDependencies;
+			PluginDependencies.FindOrAdd(TEXT("DependentParent")).Add(TEXT("UnrelatedParent"));
+
+			FString FailedDep;
+			const bool bSkip = FModularTestExecutor::ShouldSkipForFailedPluginDependency(PluginDependencies.Find(TEXT("DependentParent")), FailedPlugins, FailedDep);
+
+			TEST_ASSERT_FALSE(TEXT("The dependent runs"), bSkip);
+			TEST_ASSERT_TRUE(TEXT("No dependency is named"), FailedDep.IsEmpty());
+		});
+
+		It(TEXT("never gates a plugin with no dependency entry"), [this]()
+		{
+			const TSet<FString> FailedPlugins = { TEXT("ZuluParent") };
+
+			FString FailedDep;
+			const bool bSkip = FModularTestExecutor::ShouldSkipForFailedPluginDependency(nullptr, FailedPlugins, FailedDep);
+
+			TEST_ASSERT_FALSE(TEXT("A plugin with no dependencies runs"), bSkip);
+			TEST_ASSERT_TRUE(TEXT("No dependency is named"), FailedDep.IsEmpty());
+		});
+
+		It(TEXT("gates on the one declared dependency that failed"), [this]()
+		{
+			const TSet<FString> Deps = { TEXT("AlphaParent"), TEXT("BravoParent") };
+			const TSet<FString> FailedPlugins = { TEXT("BravoParent"), TEXT("UnrelatedParent") };
+
+			FString FailedDep;
+			const bool bSkip = FModularTestExecutor::ShouldSkipForFailedPluginDependency(&Deps, FailedPlugins, FailedDep);
+
+			TEST_ASSERT_TRUE(TEXT("The dependent is gated"), bSkip);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Names the dependency that failed"), FailedDep, TEXT("BravoParent"));
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER

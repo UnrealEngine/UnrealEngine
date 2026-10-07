@@ -269,6 +269,9 @@ struct FModularTestRunner
 	// Pinned owners survive a later pass so a dependency widens the existing owner instead of registering the same companion twice.
 	MODULARTESTRUNNER_API static void MergeSharedCompanionClaims(TMap<FString, FModularTestConfig>& InOutConfigs, TConstArrayView<FString> ClaimingParents, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, FModularTestCompanionOwners& InOutOwners);
 
+	// Keyed by companion, not by owner: an owner's other companions did not fail, so their claimants must not share the verdict.
+	MODULARTESTRUNNER_API static TMap<FString, TSet<FString>> BuildFoldedClaimantsByCompanion(const FModularTestCompanionOwners& Owners);
+
 	// OutDiscoveryParents also carries parents whose every claim was gated out, which still hold those companions against unmount.
 	MODULARTESTRUNNER_API static TMultiMap<FString, FString> BuildDiscoveryPairs(const TMap<FString, FModularTestConfig>& Configs, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, const FModularTestCompanionOwners& Owners, TArray<FString>& OutDiscoveryParents);
 

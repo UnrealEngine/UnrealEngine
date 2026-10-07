@@ -3872,18 +3872,19 @@ void USelfTest_TestConfig_Spec::Define()
 		{
 			TSet<FString> FailedCompanions;
 			TSet<FString> FailedPlugins;
+			const TMap<FString, TSet<FString>> NoFoldedClaimants;
 
-			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("SceneGraphTests"), TEXT("SceneGraph"), false, FailedCompanions, FailedPlugins);
+			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("SceneGraphTests"), TEXT("SceneGraph"), false, NoFoldedClaimants, FailedCompanions, FailedPlugins);
 			TEST_ASSERT_TRUE(TEXT("Companion recorded when -TestDependencies is off"), FailedCompanions.Contains(TEXT("SceneGraphTests")));
 			TEST_ASSERT_FALSE(TEXT("Plugin not recorded when -TestDependencies is off"), FailedPlugins.Contains(TEXT("SceneGraph")));
 
-			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("EntityFrameworkTests"), TEXT("EntityFramework"), true, FailedCompanions, FailedPlugins);
+			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("EntityFrameworkTests"), TEXT("EntityFramework"), true, NoFoldedClaimants, FailedCompanions, FailedPlugins);
 			TEST_ASSERT_TRUE(TEXT("Companion recorded when -TestDependencies is on"), FailedCompanions.Contains(TEXT("EntityFrameworkTests")));
 			TEST_ASSERT_TRUE(TEXT("Plugin recorded when -TestDependencies is on"), FailedPlugins.Contains(TEXT("EntityFramework")));
 
 			const int32 CompanionsBefore = FailedCompanions.Num();
 			const int32 PluginsBefore = FailedPlugins.Num();
-			FModularTestExecutor::RecordPrereqSuiteFailure(FString(), FString(), true, FailedCompanions, FailedPlugins);
+			FModularTestExecutor::RecordPrereqSuiteFailure(FString(), FString(), true, NoFoldedClaimants, FailedCompanions, FailedPlugins);
 			TEST_ASSERT_EQUAL_INT(TEXT("Empty companion is not recorded"), FailedCompanions.Num(), CompanionsBefore);
 			TEST_ASSERT_EQUAL_INT(TEXT("Empty plugin is not recorded"), FailedPlugins.Num(), PluginsBefore);
 		});
@@ -3892,7 +3893,8 @@ void USelfTest_TestConfig_Spec::Define()
 		{
 			TSet<FString> FailedCompanions;
 			TSet<FString> FailedPlugins;
-			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("ModularTestFrameworkTests"), TEXT("ModularTestFramework"), true, FailedCompanions, FailedPlugins);
+			const TMap<FString, TSet<FString>> NoFoldedClaimants;
+			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("ModularTestFrameworkTests"), TEXT("ModularTestFramework"), true, NoFoldedClaimants, FailedCompanions, FailedPlugins);
 
 			TMap<FString, TSet<FString>> CompanionDependencies;
 			CompanionDependencies.FindOrAdd(TEXT("SceneGraphTests")).Add(TEXT("ModularTestFrameworkTests"));

@@ -367,6 +367,23 @@ void FModularTestRunner::MergeSharedCompanionClaims(TMap<FString, FModularTestCo
 	}
 }
 
+TMap<FString, TSet<FString>> FModularTestRunner::BuildFoldedClaimantsByCompanion(const FModularTestCompanionOwners& Owners)
+{
+	TMap<FString, TSet<FString>> FoldedClaimantsByCompanion;
+
+	for (const TPair<FString, FModularTestCompanionOwner>& Ownership : Owners)
+	{
+		if (Ownership.Value.FoldedClaimants.IsEmpty())
+		{
+			continue;
+		}
+
+		FoldedClaimantsByCompanion.Add(Ownership.Key, Ownership.Value.FoldedClaimants);
+	}
+
+	return FoldedClaimantsByCompanion;
+}
+
 TMultiMap<FString, FString> FModularTestRunner::BuildDiscoveryPairs(const TMap<FString, FModularTestConfig>& Configs, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, const FModularTestCompanionOwners& Owners, TArray<FString>& OutDiscoveryParents)
 {
 	TMultiMap<FString, FString> DiscoveryPairs;
@@ -1059,7 +1076,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 
 	UE::MTF::Private::GRegisteredExecutor = MakeShared<FModularTestExecutor>();
 	UE::MTF::Private::GRegisteredExecutor->SetTestDependenciesEnabled(State->Params.bTestDependencies);
-	UE::MTF::Private::GRegisteredExecutor->SetDiscoveryFailures(MoveTemp(DiscoveryFailedCompanions), MoveTemp(DiscoveryFailedPlugins));
+	UE::MTF::Private::GRegisteredExecutor->SetDiscoveryFailures(MoveTemp(DiscoveryFailedCompanions), MoveTemp(DiscoveryFailedPlugins), FModularTestRunner::BuildFoldedClaimantsByCompanion(State->OwnerByCompanion));
 
 	int32 TotalTests = 0;
 	int32 TotalSuitePhases = 0;
