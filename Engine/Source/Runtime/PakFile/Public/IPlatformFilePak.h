@@ -81,6 +81,7 @@ namespace UE::PakFile::Private
 	template<bool bInAllowDuplicateKeys = false>
 	struct FPakEntryFilenameSetKeyFuncs;
 }
+namespace UE::PakFile { class FPakDebugInfoProvider; }
 namespace UE::IoStore { class IFileIoDispatcherBackend; }
 struct FIoContainerHeader;
 
@@ -2103,6 +2104,7 @@ class FPakPlatformFile : public IPlatformFile
 
 	template<bool bInAllowDuplicateKeys>
 	friend struct UE::PakFile::Private::FPakEntryFilenameSetKeyFuncs;
+	friend class UE::PakFile::FPakDebugInfoProvider;
 
 	struct FPakListDeferredEntry
 	{

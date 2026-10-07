@@ -7,6 +7,7 @@
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "IoDispatcherFileBackendTypes.h"
+#include "IoStoreDebugInfoProvider.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoStore.h"
 #include "Containers/Array.h"
@@ -133,6 +134,9 @@ private:
 class FFileIoStore final
 	: public FRunnable
 	, public UE::IoStore::IFileIoDispatcherBackend
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	, public UE::IoStore::FIoStoreDebugInfoProvider
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 {
 public:
 	FFileIoStore(TUniquePtr<IPlatformFileIoStore>&& PlatformImpl);
@@ -174,6 +178,9 @@ private:
 	void CompleteDispatcherRequest(FFileIoStoreResolvedRequest* ResolvedRequest);
 	void FinalizeCompressedBlock(FFileIoStoreCompressedBlock* CompressedBlock);
 	void StopThread();
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	virtual void GatherMountInfo(UE::IoDispatcherDebug::FMountInfoBuilder& Builder) const override;
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 
 	uint64 ReadBufferSize = 0;
 	TSharedPtr<const FIoDispatcherBackendContext> BackendContext;

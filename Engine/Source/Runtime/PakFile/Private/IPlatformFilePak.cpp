@@ -55,6 +55,7 @@
 #include "PakFile.h"
 #include "PakFile.inl"
 #include "PakIntervalTree.inl"
+#include "PakDebugInfoProvider.h"
 
 DEFINE_LOG_CATEGORY(LogPakFile);
 
@@ -4605,6 +4606,10 @@ FPakPlatformFile::~FPakPlatformFile()
 {
 	UE_LOGF(LogPakFile, Log, "Destroying PakPlatformFile");
 
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	UE::PakFile::UnregisterDebugProvider(*this);
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
+
 	FTSTicker::RemoveTicker(RetireReadersHandle);
 
 	UE::FEncryptionKeyManager::Get().OnKeyAdded().RemoveAll(this);
@@ -5769,6 +5774,10 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 	// Inner is required.
 	check(Inner != NULL);
 	LowerLevel = Inner;
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	UE::PakFile::RegisterDebugProvider(*this);
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 
 	RetireReadersHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("RetirePakReaders"), 1.0f, [this](float){ this->ReleaseOldReaders(); return true; });
 

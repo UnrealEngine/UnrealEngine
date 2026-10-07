@@ -29,6 +29,7 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
+#include "IoStoreDebugInfoProvider.h"
 #include "IoStoreSharedMappedFileRegion.h"
 #include "Serialization/MemoryReader.h"
 #include "Templates/UnrealTemplate.h"
@@ -707,6 +708,10 @@ public:
 #if !UE_BUILD_SHIPPING
 	void							GetChunkIds(TArray<FIoChunkId>& Out) const;
 #endif
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	/** Caller must hold GetLock(). */
+	void							GatherMountInfo(UE::IoDispatcherDebug::FMountInfoBuilder& Builder) const;
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 
 private:
 	TArray<FUniqueContainer>		MountedContainers;
@@ -828,6 +833,23 @@ bool FFileIoStore::Unmount(const TCHAR* TocPath)
 	return true;
 }
 
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+void FFileIoStore::GatherMountInfo(UE::IoDispatcherDebug::FMountInfoBuilder& Builder) const
+{
+	for (const FUniqueContainer& Container : MountedContainers)
+	{
+		UE::IoDispatcherDebug::FMountFileRecord Record;
+		Record.Path = Container->BaseFilePath + TEXT(".utoc");
+		Record.Type = UE::IoDispatcherDebug::EMountFileType::IoStoreToc;
+		Record.State = UE::IoDispatcherDebug::EMountState::Mounted;
+		Record.Order = Container->MountOrder;
+		Record.Details.Emplace(TEXT("ContainerId"), LexToString(Container->ContainerId));
+		Record.Details.Emplace(TEXT("Flags"), LexToString(Container->ContainerFlags));
+		Builder.AddFile(MoveTemp(Record));
+	}
+}
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
+
 void FFileIoStore::ReopenAllFileHandles()
 {
 	FWriteScopeLock _(RwLock);
@@ -918,6 +940,9 @@ using FRequestAllocator = TSingleThreadedSlabAllocator<FResolvedRequest>;
 ////////////////////////////////////////////////////////////////////////////////
 class FFileIoDispatcherBackend final
 	: public IFileIoDispatcherBackend
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	, public FIoStoreDebugInfoProvider
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 {
 	using FSharedBackendContext				= TSharedPtr<const FIoDispatcherBackendContext>;
 public:
@@ -946,6 +971,11 @@ public:
 	virtual TIoStatusOr<FIoMappedRegion>	OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options) override;
 	virtual const TCHAR*					GetName() const { return TEXT("File"); }
 
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	// UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider
+	virtual void							GatherMountInfo(UE::IoDispatcherDebug::FMountInfoBuilder& Builder) const override;
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
+
 private:
 	void									HandleSignatureError(FIoRequestImpl& DispatcherRequest, uint32 FailedBlockIndex);
 
@@ -966,14 +996,32 @@ FFileIoDispatcherBackend::FFileIoDispatcherBackend()
 		IoStore.GetChunkIds(Out);
 	});
 #endif //!UE_BUILD_SHIPPING
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	RegisterDebugInfoProvider();
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 }
 
 FFileIoDispatcherBackend::~FFileIoDispatcherBackend()
 {
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	UnregisterDebugInfoProvider();
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
+
 #if !UE_BUILD_SHIPPING
 	IIoDebugCommands::Get().UnregisterIoStore(GetName());
 #endif //!UE_BUILD_SHIPPING
 }
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+void FFileIoDispatcherBackend::GatherMountInfo(UE::IoDispatcherDebug::FMountInfoBuilder& Builder) const
+{
+	Builder.AddProperty(TEXT("Backend"), TEXT("FileIoDispatcherBackend"));
+
+	FReadScopeLock ReadScope(IoStore.GetLock());
+	IoStore.GatherMountInfo(Builder);
+}
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 
 TIoStatusOr<FIoContainerHeader> FFileIoDispatcherBackend::Mount(
 	const TCHAR* TocPath, 

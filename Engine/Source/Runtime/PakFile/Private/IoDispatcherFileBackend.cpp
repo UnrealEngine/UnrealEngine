@@ -1506,15 +1506,45 @@ FFileIoStore::FFileIoStore(TUniquePtr<IPlatformFileIoStore>&& InPlatformImpl)
 		}
 	});
 #endif //!UE_BUILD_SHIPPING
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	RegisterDebugInfoProvider();
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 }
 
 FFileIoStore::~FFileIoStore()
 {
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	UnregisterDebugInfoProvider();
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
+
 #if !UE_BUILD_SHIPPING
 	IIoDebugCommands::Get().UnregisterIoStore(GetName());
 #endif //!UE_BUILD_SHIPPING
 	StopThread();
 }
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+void FFileIoStore::GatherMountInfo(UE::IoDispatcherDebug::FMountInfoBuilder& Builder) const
+{
+	Builder.AddProperty(TEXT("Backend"), TEXT("FileIoStore"));
+
+	FReadScopeLock _(IoStoreReadersLock);
+	for (const TUniquePtr<FFileIoStoreReader>& Reader : IoStoreReaders)
+	{
+		const FFileIoStoreContainerFile* ContainerFile = Reader->GetContainerFile();
+
+		UE::IoDispatcherDebug::FMountFileRecord Record;
+		Record.Path = ContainerFile->FilePath + TEXT(".utoc");
+		Record.Type = UE::IoDispatcherDebug::EMountFileType::IoStoreToc;
+		Record.State = UE::IoDispatcherDebug::EMountState::Mounted;
+		Record.Order = Reader->GetOrder();
+		Record.Details.Emplace(TEXT("ContainerId"), LexToString(Reader->GetContainerId()));
+		Record.Details.Emplace(TEXT("Flags"), LexToString(ContainerFile->ContainerFlags));
+		Builder.AddFile(MoveTemp(Record));
+	}
+}
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 
 void FFileIoStore::Initialize(TSharedRef<const FIoDispatcherBackendContext> InContext)
 {
