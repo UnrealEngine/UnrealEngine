@@ -122,7 +122,11 @@ Discovery uses the existing UBA trace channel (`/tmp/UbaTrace_<channel>`, or
 `$UBA_TRACE_CHANNEL_DIR/UbaTrace_<channel>` when that variable is set). It
 deliberately ignores `TMPDIR`, which soong, UBA's detoured child processes and
 desktop launchers each set differently; a visualizer opened from the dock and
-a build started from a shell must meet at the same file. The trace data itself is read directly from the producer's
+a build started from a shell must meet at the same file. A listed trace whose
+format version this visualizer cannot read (a newer UbaHost/UbaCli than the
+visualizer binary) is reported once on the console and on the empty screen,
+its tab dot turns red, and auto-switching skips it instead of retrying it and
+leaving the other traces unattached. The trace data itself is read directly from the producer's
 shared-memory mapping, acquired through UBA's fd-transfer socket. Reader and
 producer must have access to the same Linux environment/channel directory.
 The reader uses the actual mapping capacity, retries initializing traces, ignores

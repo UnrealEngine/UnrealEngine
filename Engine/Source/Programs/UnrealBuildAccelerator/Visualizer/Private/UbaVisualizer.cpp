@@ -2940,7 +2940,7 @@ namespace uba
 
 	void Visualizer::PaintEmptyScreen(PaintContext& context)
 	{
-		StringBuffer<> str[2];
+		StringBuffer<> str[3];
 		if (!m_fileName.IsEmpty())
 		{
 			str[0].Append(TCV("Loading trace file"));
@@ -2956,8 +2956,9 @@ namespace uba
 			else
 				str[0].Append(TCV("No trace active"));
 		}
+		u32 rows = GetIncompatibleTraceText(str[2]) ? 3u : 2u;
 		context.SetFont(m_popupFont);
-		DrawCenteredText(context, str, 2, nullptr);
+		DrawCenteredText(context, str, rows, nullptr);
 	}
 
 	void Visualizer::FinishIncompatible()

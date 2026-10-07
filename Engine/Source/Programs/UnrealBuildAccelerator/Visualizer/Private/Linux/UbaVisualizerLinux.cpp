@@ -1679,6 +1679,28 @@ namespace uba
 						frames=savedFrames;dirty=true;
 						if(!pendingRearms||!idleClears){Error("Regression: paint must re-arm only while card layout is pending");return 1;}
 					}
+					{
+						// A listed trace this build cannot read must be explained and must
+						// not be the one auto-switching keeps trying.
+						Visualizer::TraceTab tab;tab.name=tab.label=TC("incompatible-regression");tab.key=TC("named:incompatible-regression");tab.live=true;tab.incompatibleVersion=TraceVersion+1;
+						view->m_traceTabs.push_back(tab);view->m_pendingAutoTraceKey=tab.key;
+						StringBuffer<> text;bool explained=view->GetIncompatibleTraceText(text)&&text.Contains(TC("Rebuild UbaVisualizer"));
+						// The loaded fixture is a retained file trace, which rightly holds the
+						// view; the switching rule under test is the listener's, with no
+						// current trace. The real key and file name are restored afterwards.
+						TString savedKey=view->m_currentTraceKey;StringBuffer<> savedFile;savedFile.Append(view->m_fileName);
+						bool savedPinned=view->m_selectionPinned,savedHold=view->m_holdTraceForReplay;
+						view->m_currentTraceKey.clear();view->m_fileName.Clear();view->m_selectionPinned=false;view->m_holdTraceForReplay=false;view->CloseContextMenu(false);
+						{SCOPED_FUTEX(view->m_activeTracesLock,lock);view->m_activeTraces.clear();view->m_activeTraces.push_back(tab.name);}
+						view->RefreshTraceTabs(true);
+						bool released=view->m_pendingAutoTraceKey.empty()&&view->m_currentTraceKey.empty();
+						{SCOPED_FUTEX(view->m_activeTracesLock,lock);view->m_activeTraces.clear();}
+						view->m_currentTraceKey=savedKey;view->m_fileName.Clear().Append(savedFile);view->m_selectionPinned=savedPinned;view->m_holdTraceForReplay=savedHold;
+						view->RefreshTraceTabs(false);
+						for(auto it=view->m_traceTabs.begin();it!=view->m_traceTabs.end();)if(it->key==tab.key)it=view->m_traceTabs.erase(it);else ++it;
+						if(!explained){Error("Regression: incompatible live traces must be explained on the empty screen");return 1;}
+						if(!released){Error("Regression: an incompatible live trace must not stay pending and block auto-switching");return 1;}
+					}
 					if(useX11&&!TestX11Icon())return 1;
 					if(useX11&&!TestX11Clipboard())return 1;
 					if(!RunInteractionTests())return 1;
@@ -1862,10 +1884,11 @@ namespace uba
 		void LinuxView::MarkSettingsDirty(){host.QueueSettingsSave();}
 		void LinuxView::PaintEmptyScreen(PaintContext& c)
 		{
-			StringBuffer<> lines[2];
+			StringBuffer<> lines[3];
 			lines[0].Append(m_listenChannel.count?TC("Listening for Linux UBA traces"):TC("No trace loaded"));
 			lines[1].Append(TC("Open a trace with -file=/path/build.uba"));
-			c.SetFont(m_popupFont);DrawCenteredText(c,lines,2,nullptr);
+			u32 rows=GetIncompatibleTraceText(lines[2])?3u:2u;
+			c.SetFont(m_popupFont);DrawCenteredText(c,lines,rows,nullptr);
 		}
 		void LinuxView::ExecutePlatformMenuCommand(u32 command)
 		{

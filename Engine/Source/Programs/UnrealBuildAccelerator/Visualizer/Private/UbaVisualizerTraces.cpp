@@ -93,13 +93,18 @@ namespace uba
 			{
 				TString key = pending->key;
 				if (ActivateTraceTab(key)) { m_pendingAutoTraceKey.clear(); changed = true; }
+				// A still-initializing trace is retried next poll. One this build can
+				// never read must not hold the pending slot and block every other trace.
+				else if (auto* retry = FindTraceTab(key); !retry || retry->incompatibleVersion) m_pendingAutoTraceKey.clear();
 			}
-			else if (m_fileName.IsEmpty() && (!current || (!current->live && !current->retained)))
+			if (m_pendingAutoTraceKey.empty() && m_fileName.IsEmpty() && (!current || (!current->live && !current->retained)))
 			{
 				for (auto& name : live)
 				{
 					TString key = TraceKey(name, false);
-					if ((!current || key != current->key) && ToView(name).EndsWith(filter.data) && ActivateTraceTab(key, current && current->finished)) { changed = true; break; }
+					if (current && key == current->key) continue;
+					if (auto* candidate = FindTraceTab(key); candidate && candidate->incompatibleVersion) continue;
+					if (ToView(name).EndsWith(filter.data) && ActivateTraceTab(key, current && current->finished)) { changed = true; break; }
 				}
 			}
 		}
@@ -136,7 +141,20 @@ namespace uba
 			TraceReader reader(m_logger); TraceView view;
 			auto clear = MakeGuard([&]() { view.Clear(); });
 			bool ok = data ? reader.StartReadRetained(view, data, false) : file ? reader.ReadFile(view, name.c_str(), true) : reader.StartReadNamed(view, name.c_str(), true, !requireLive);
-			if (!ok || view.version < TraceReadCompatibilityVersion || view.version > TraceVersion) return false;
+			if (!ok) return false;
+			if (view.version < TraceReadCompatibilityVersion || view.version > TraceVersion)
+			{
+				// A producer built against a newer or older trace format is not a
+				// transient failure. Remember it so the tab row, the empty screen
+				// and the console explain the gap, and so auto-switching stops
+				// retrying this trace and moves on to the others.
+				if (tab->incompatibleVersion != view.version)
+					m_logger.Warning(TC("Cannot open trace %s: it uses trace version %u, this UbaVisualizer supports %u to %u. Rebuild UbaVisualizer to match the build."),
+						name.c_str(), view.version, TraceReadCompatibilityVersion, TraceVersion);
+				tab->incompatibleVersion = view.version;
+				return false;
+			}
+			tab->incompatibleVersion = 0;
 			if (requireLive && view.finished) return false;
 			data = reader.RetainData(!file && !view.finished);
 			if (!data) return false;
@@ -287,7 +305,7 @@ namespace uba
 			RECT pin{Max(int(r.left), int(r.right) - side), r.top, r.right, r.bottom};
 			bool current = tab.key == m_currentTraceKey, hover = m_traceButtonSelected == m_traceButtons.size();
 			context.FillRect(r, current || hover ? m_traceButtonSelectedBrush : m_traceButtonBrush);
-			context.SetTextColor(tab.errors ? m_textErrorColor : tab.live ? m_memColor : m_mutedColor);
+			context.SetTextColor(tab.errors || tab.incompatibleVersion ? m_textErrorColor : tab.live ? m_memColor : m_mutedColor);
 			context.Text(r.left + 6, r.top + 3, TCV("\u2022"), &r);
 			RECT label{r.left + 18, r.top, pin.left - 4, r.bottom};
 			context.SetTextColor(current ? m_textColor : m_mutedColor);
@@ -336,6 +354,17 @@ namespace uba
 				result.traceButtonSelected = i; result.tracePinSelected = inside(m_traceButtons[i].pinRect); result.section = 0; return true;
 			}
 		return false;
+	}
+
+	bool Visualizer::GetIncompatibleTraceText(StringBufferBase& out) const
+	{
+		u32 count = 0, version = 0;
+		for (auto& tab : m_traceTabs)
+			if (tab.incompatibleVersion && tab.live) { ++count; version = tab.incompatibleVersion; }
+		if (!count) return false;
+		out.Appendf(TC("%u live trace%s use%s trace version %u; this UbaVisualizer reads %u to %u. Rebuild UbaVisualizer."),
+			count, count == 1 ? TC("") : TC("s"), count == 1 ? TC("s") : TC(""), version, TraceReadCompatibilityVersion, TraceVersion);
+		return true;
 	}
 
 	bool Visualizer::HandleTraceControl()

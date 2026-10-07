@@ -644,7 +644,7 @@ namespace uba
 			Visualizer::PaintEmptyScreen(context);
 		else
 		{
-			StringBuffer<> str[2];
+			StringBuffer<> str[3];
 			if (m_listenChannel.count)
 			{
 				str[0].Appendf(TC("Listening for new sessions on channel '%s'"), m_listenChannel.data);
@@ -655,8 +655,9 @@ namespace uba
 						str[1].Appendf(TC("Filtering by '_%s%u'"), ownerInfo.id, ownerInfo.pid);
 				}
 			}
+			u32 rows = GetIncompatibleTraceText(str[2]) ? 3u : 2u;
 			context.SetFont(m_popupFont);
-			Visualizer::DrawCenteredText(context, str, 2, nullptr);
+			Visualizer::DrawCenteredText(context, str, rows, nullptr);
 		}
 	}
 

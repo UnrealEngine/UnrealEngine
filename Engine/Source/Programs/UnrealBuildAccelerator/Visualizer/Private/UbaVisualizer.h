@@ -70,8 +70,11 @@ namespace uba
 			int labelWidth = -1, labelFontHeight = 0;
 			bool file = false, live = false, finished = false;
 			u32 errors = 0;
+			u32 incompatibleVersion = 0; // Trace format this reader cannot open; 0 when readable or not yet known.
 			std::shared_ptr<TraceReader::RetainedData> retained;
 		};
+		// Explains live traces that are listed but cannot be opened by this build.
+		bool GetIncompatibleTraceText(StringBufferBase& out) const;
 		TraceTab* FindTraceTab(StringView key);
 		void RegisterCurrentTrace();
 		bool RefreshTraceTabs(bool autoSwitch = true);
