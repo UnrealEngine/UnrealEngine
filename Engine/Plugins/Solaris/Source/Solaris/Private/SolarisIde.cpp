@@ -28,6 +28,7 @@
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "SolBuildDiagnostic_Internal.h" // for MakeSolDiagnosticFromGlitch()
+#include "VerseAssetReflection.h"
 #include "VerseExportMetadataInjection.h"
 #include "VersePathInjection.h"
 #include "Verse/VersePathRegistry.h"
@@ -155,6 +156,8 @@ struct AUTORTFM_DISABLE FAssetUsageVisitor : public uLang::SAstVisitor
 	void ProcessDataDefinition(const uLang::CDataDefinition& DataDefinition);
 	void ProcessTypeAlias(const uLang::CTypeAlias& TypeAlias);
 	void AddUsedAsset(const uLang::CUTF8String& AssetPathString);
+	// Records the asset package /<MountPoint>/<PackageRelativePath> as a used asset if the asset registry holds a redirector there.
+	bool TryAddRedirectorAsset(const uLang::CAstPackage& AliasPackage, const uLang::CUTF8String& PackageRelativePath);
 
 	bool TryPushNewDefinition(const uLang::CUTF8String& PackageName, const uLang::CUTF8StringBuilder& VersePath, const uLang::CAstNode& AstNode)
 	{
@@ -260,6 +263,7 @@ private:
 	const uLang::TSRef<uLang::CSemanticProgram>& SemanticProgram;
 	const uLang::CClass* LinkerImportAttrClass;
 	const uLang::CClass* PreloadAttrClass;
+	const uLang::CClass* DeprecatedAttrClass;
 
 	// Track the current package we're visiting
 	const uLang::CAstPackage* CurrentPackage = nullptr;
@@ -304,6 +308,7 @@ FAssetUsageVisitor::FAssetUsageVisitor(const uLang::TSRef<uLang::CSemanticProgra
 {
 	LinkerImportAttrClass = SemanticProgram->_import_as_attribute.Get();
 	PreloadAttrClass = SemanticProgram->_preload.Get();
+	DeprecatedAttrClass = SemanticProgram->_deprecatedClass;
 }
 
 void FAssetUsageVisitor::VisitElement(uLang::CAstNode& AstNode)
@@ -451,6 +456,25 @@ void FAssetUsageVisitor::VisitElement(uLang::CAstNode& AstNode)
 				{
 					bProcessingDefinition = true;
 					ProcessTypeAlias(TypeAlias);
+				}
+			}
+			break;
+		}
+		case uLang::EAstNodeType::Identifier_TypeAlias:
+		{
+			const uLang::CExprIdentifierTypeAlias& TypeAliasIdentifier = static_cast<const uLang::CExprIdentifierTypeAlias&>(AstNode);
+			const uLang::CTypeAlias& TypeAlias = TypeAliasIdentifier._TypeAlias;
+			if (uLang::CAstNode* TypeAliasDefinitionNode = TypeAlias.GetAstNode())
+			{
+				const uLang::CAstPackage* Package = TypeAlias._EnclosingScope.GetPackage();
+				const uLang::CUTF8String& PackageName = Package->_Name;
+				TypeAlias.GetPath(VersePathBuilder, '.', uLang::EPathMode::Default);
+				if (TryPushNewDefinition(PackageName, VersePathBuilder, *TypeAliasDefinitionNode))
+				{
+					bProcessingDefinition = true;
+					ProcessTypeAlias(TypeAlias);
+					// The generic walk below only covers the identifier's own children, so walk the alias definition to reach the aliased type.
+					TypeAliasDefinitionNode->VisitChildren(*this);
 				}
 			}
 			break;
@@ -700,6 +724,26 @@ void FAssetUsageVisitor::ProcessDataDefinition(const uLang::CDataDefinition& Dat
 			}
 		}
 	}
+
+	// Asset aliases emitted for redirectors (`OldName_asset:mesh = Folder.NewName_asset`) only reference the destination,
+	// so the redirector itself has to be found through the alias name, like the class aliases in ProcessTypeAlias.
+	const uLang::CAstPackage* DefinitionPackage = DataDefinition._EnclosingScope.GetPackage();
+	if (DefinitionPackage && DefinitionPackage->_bEnableAssetRedirectorReflection && DataDefinition.HasAttributeClass(DeprecatedAttrClass, *SemanticProgram))
+	{
+		uLang::CUTF8StringBuilder RelativePathBuilder;
+		DataDefinition._EnclosingScope.GetScopePath(RelativePathBuilder, '/', uLang::EPathMode::PackageRelative);
+
+		FString AssetName = FULangConversionUtils::ULangStrToFString(DataDefinition.AsNameCString());
+		AssetName.RemoveFromEnd(Verse::AssetReflection::ToString(Verse::AssetReflection::ESuffix::Asset));
+
+		if (RelativePathBuilder.IsFilled())
+		{
+			RelativePathBuilder.Append('/');
+		}
+		RelativePathBuilder.Append(FULangConversionUtils::FStringToULangStr(AssetName).ToStringView());
+
+		TryAddRedirectorAsset(*DefinitionPackage, RelativePathBuilder.MoveToString());
+	}
 }
 
 void FAssetUsageVisitor::ProcessTypeAlias(const uLang::CTypeAlias& TypeAlias)
@@ -726,20 +770,34 @@ void FAssetUsageVisitor::ProcessTypeAlias(const uLang::CTypeAlias& TypeAlias)
 					VisitElement(*TargetClassDefinitionNode);
 				}
 
-				const TCHAR PathSeparator('/');
-				const FString PackagePathWithRoot = FULangConversionUtils::ULangStrToFString(TypeAlias.GetPath(PathSeparator, uLang::CScope::EPathMode::PackageRelativeWithRoot));
-				const FString SubAsset = FPaths::GetBaseFilename(PackagePathWithRoot);
-				const FString FullPath = FString::Format(TEXT("/{0}.{1}"), { *PackagePathWithRoot, *SubAsset });
-
-				// Check that this asset is a redirector file.
-				if (const FAssetData DataAsset = FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(FullPath); DataAsset.IsRedirector())
-				{
-					// Add redirector asset as dependency
-					AddUsedAsset(FULangConversionUtils::FStringToULangStr(FullPath));
-				}
+				TryAddRedirectorAsset(*AliasPackage, TypeAlias.GetPath('/', uLang::EPathMode::PackageRelative));
 			}
 		}
 	}
+}
+
+bool FAssetUsageVisitor::TryAddRedirectorAsset(const uLang::CAstPackage& AliasPackage, const uLang::CUTF8String& PackageRelativePath)
+{
+	// Asset reflection names the asset package after the content mount point (see GetVerseNameAndPathForPackage), so the
+	// mount point is recovered from the package name. The Verse root module name is not guaranteed to match it.
+	const FString MountPointName = Verse::FPackageName::GetMountPointName(*FULangConversionUtils::ULangStrToFString(AliasPackage._Name));
+	const FString RedirectorPackageName = FString::Format(TEXT("/{0}/{1}"), { *MountPointName, *FULangConversionUtils::ULangStrToFString(PackageRelativePath) });
+
+	// The alias is named after the redirector object itself (see FInstancedAssetQueryOutput::AddRedirectorFragment).
+	const FString RedirectorAssetName = FPackageName::GetShortName(RedirectorPackageName);
+	const FTopLevelAssetPath ObjectPath = FTopLevelAssetPath(FName(*RedirectorPackageName), FName(*RedirectorAssetName));
+	const FAssetData RedirectorAsset = FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+	if (!RedirectorAsset.IsValid() || !RedirectorAsset.IsRedirector())
+	{
+		UE_LOGF(LogSolarisIde, Verbose, "Redirector alias '%ls' in package '%ls': '%ls' is invalid or not a redirector.",
+			*FULangConversionUtils::ULangStrToFString(PackageRelativePath), *FULangConversionUtils::ULangStrToFString(AliasPackage._Name), *ObjectPath.ToString());
+		return false;
+	}
+
+	UE_LOGF(LogSolarisIde, Verbose, "Redirector alias '%ls' in package '%ls': Recorded redirector '%ls'.",
+		*FULangConversionUtils::ULangStrToFString(PackageRelativePath), *FULangConversionUtils::ULangStrToFString(AliasPackage._Name), *ObjectPath.ToString());
+	AddUsedAsset(FULangConversionUtils::FStringToULangStr(RedirectorAsset.GetObjectPathString()));
+	return true;
 }
 
 void FAssetUsageVisitor::AddUsedAsset(const uLang::CUTF8String& AssetPathString)
