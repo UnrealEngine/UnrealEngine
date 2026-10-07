@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "HAL/ExceptionHandling.h"
+#include "HAL/PlatformCrashContext.h"
 
 IMPLEMENT_APPLICATION( DsymExporter, "DsymExporter" )
 
@@ -12,7 +13,7 @@ IMPLEMENT_APPLICATION( DsymExporter, "DsymExporter" )
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
 	FPlatformMisc::SetGracefulTerminationHandler();
-	FPlatformMisc::SetCrashHandler(nullptr);
+	FPlatformCrashContext::SetHandler(nullptr);
 	
 	GEngineLoop.PreInit( ArgC, ArgV );
 

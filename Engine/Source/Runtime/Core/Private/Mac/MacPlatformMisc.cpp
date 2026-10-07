@@ -2010,7 +2010,7 @@ CGDisplayModeRef FMacPlatformMiscEx::GetSupportedDisplayMode(CGDirectDisplayID D
 }
 
 /** Global pointer to crash handler */
-void (* GCrashHandlerPointer)(const FGenericCrashContext& Context) = NULL;
+UE::HAL::FCrashHandlerFunction GCrashHandlerPointer = nullptr;
 
 /**
  * Good enough default crash reporter.
@@ -2173,7 +2173,7 @@ void FMacPlatformMisc::SetGracefulTerminationHandler()
 	sigaction(SIGHUP, &Action, NULL);	//  this should actually cause the server to just re-read configs (restart?)
 }
 
-void FMacPlatformMisc::SetCrashHandler(void (* CrashHandler)(const FGenericCrashContext& Context))
+void FMacCrashContext::SetHandler(UE::HAL::FCrashHandlerFunction CrashHandler)
 {
 	SCOPED_AUTORELEASE_POOL;
 	

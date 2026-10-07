@@ -652,7 +652,7 @@ jmethodID FJavaWrapper::AndroidThunkJava_ReleaseWifiManagerMulticastLock;
 jmethodID FJavaWrapper::AndroidThunkJava_OnAudioFocusChangedListenersUpdated;
 
 //Game-specific crash reporter
-void EngineCrashHandler(const FGenericCrashContext& GenericContext)
+void EngineCrashHandler(FGenericCrashContext& GenericContext)
 {
 	const FAndroidCrashContext& Context = static_cast<const FAndroidCrashContext&>(GenericContext);
 
@@ -2168,7 +2168,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* InJavaVM, void* InReserved)
 	if (!FPlatformMisc::IsDebuggerPresent() || GAlwaysReportCrash)
 	{
 		// disable crash handler.. getting better stack traces from system for now
-		//FPlatformMisc::SetCrashHandler(EngineCrashHandler);
+		//FPlatformCrashContext::SetHandler(EngineCrashHandler);
 	}
 
 	// Cache path to external storage

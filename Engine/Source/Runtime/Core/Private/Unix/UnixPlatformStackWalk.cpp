@@ -702,7 +702,8 @@ void FUnixPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SI
 	{
 		FUnixCrashContext CrashContext(ECrashContextType::Crash, TEXT(""));
 		CrashContext.InitFromSignal(0, nullptr, nullptr);
-		CrashContext.FirstCrashHandlerFrame = static_cast<uint64*>(__builtin_return_address(0));
+		// Our return address is the frame the caller wants the dump to start at
+		CrashContext.ErrorFrame = __builtin_return_address(0);
 		FGenericPlatformStackWalk::StackWalkAndDump(HumanReadableString, HumanReadableStringSize, IgnoreCount, &CrashContext);
 	}
 	else
@@ -711,7 +712,7 @@ void FUnixPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SI
 	}
 }
 
-void FUnixPlatformStackWalk::StackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, void* ProgramCounter, void* Context)
+void FUnixPlatformStackWalk::StackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, const void* ProgramCounter, void* Context)
 {
 	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
 	{
@@ -754,7 +755,8 @@ void FUnixPlatformStackWalk::StackWalkAndDumpEx(ANSICHAR* HumanReadableString, S
 	{
 		FUnixCrashContext CrashContext(HandlingType, TEXT(""));
 		CrashContext.InitFromSignal(0, nullptr, nullptr);
-		CrashContext.FirstCrashHandlerFrame = static_cast<uint64*>(__builtin_return_address(0));
+		// Our return address is the frame the caller wants the dump to start at
+		CrashContext.ErrorFrame = __builtin_return_address(0);
 		FPlatformStackWalk::StackWalkAndDump(HumanReadableString, HumanReadableStringSize, IgnoreCount, &CrashContext);
 	}
 	else
@@ -766,7 +768,7 @@ void FUnixPlatformStackWalk::StackWalkAndDumpEx(ANSICHAR* HumanReadableString, S
 	GHandlingEnsure = false;
 }
 
-void FUnixPlatformStackWalk::StackWalkAndDumpEx(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, void* ProgramCounter, uint32 Flags, void* Context)
+void FUnixPlatformStackWalk::StackWalkAndDumpEx(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, const void* ProgramCounter, uint32 Flags, void* Context)
 {
 	const bool bHandlingEnsure = (Flags & EStackWalkFlags::FlagsUsedWhenHandlingEnsure) == EStackWalkFlags::FlagsUsedWhenHandlingEnsure;
 	GHandlingEnsure = bHandlingEnsure;
@@ -790,29 +792,48 @@ void FUnixPlatformStackWalk::StackWalkAndDumpEx(ANSICHAR* HumanReadableString, S
 
 namespace
 {
-	uint32 OverwriteBacktraceWithRealCallstack(uint64* BackTrace, uint32 Size, uint64* FirstCrashHandlerFrame)
+	/**
+	 * ErrorFrame names the frame the dump is about, so it is kept.  It can fail to match when the unwinder does not
+	 * surface the interrupted PC, so FirstCrashHandlerFrame names the crash handling scaffolding as a fallback and is
+	 * culled.
+	 */
+	uint32 OverwriteBacktraceWithRealCallstack(uint64* BackTrace, uint32 Size, const uint64* FirstCrashHandlerFrame, const void* ErrorFrame)
 	{
-		if (!GFullCrashCallstack && Size && FirstCrashHandlerFrame != nullptr)
+		if (GFullCrashCallstack || Size == 0)
 		{
-			for (int i = 0; i < Size - 1; i++)
+			return Size;
+		}
+
+		// A null frame is a legitimate "not known" rather than an address to look for, and must not be searched for
+		int32 FirstFrameToKeep = ErrorFrame != nullptr
+			? MakeArrayView(BackTrace, static_cast<int32>(Size)).IndexOfByKey(reinterpret_cast<uint64>(ErrorFrame))
+			: INDEX_NONE;
+
+		if (FirstFrameToKeep == INDEX_NONE && FirstCrashHandlerFrame != nullptr)
+		{
+			const int32 ScaffoldingFrame = MakeArrayView(BackTrace, static_cast<int32>(Size)).IndexOfByKey(reinterpret_cast<uint64>(FirstCrashHandlerFrame));
+
+			// Culling every frame would leave nothing to report, so leave the backtrace alone instead
+			if (ScaffoldingFrame != INDEX_NONE && ScaffoldingFrame + 1 < static_cast<int32>(Size))
 			{
-				if (FirstCrashHandlerFrame == reinterpret_cast<uint64*>(BackTrace[i]))
-				{
-					i++;
-					uint64* OverwriteBackTrace = BackTrace;
-
-					for (int j = i; j < Size; j++)
-					{
-						*OverwriteBackTrace = BackTrace[j];
-						OverwriteBackTrace++;
-					}
-
-					return Size - i;
-				}
+				FirstFrameToKeep = ScaffoldingFrame + 1;
 			}
 		}
 
-		return Size;
+		if (FirstFrameToKeep == INDEX_NONE || FirstFrameToKeep == 0)
+		{
+			return Size;
+		}
+
+		uint64* OverwriteBackTrace = BackTrace;
+
+		for (uint32 Index = static_cast<uint32>(FirstFrameToKeep); Index < Size; Index++)
+		{
+			*OverwriteBackTrace = BackTrace[Index];
+			OverwriteBackTrace++;
+		}
+
+		return Size - static_cast<uint32>(FirstFrameToKeep);
 	}
 }
 
@@ -831,7 +852,8 @@ uint32 FUnixPlatformStackWalk::CaptureStackBackTrace( uint64* BackTrace, uint32 
 
 	if (UnixContext)
 	{
-		return OverwriteBacktraceWithRealCallstack(BackTrace, Size, UnixContext->FirstCrashHandlerFrame);
+		return OverwriteBacktraceWithRealCallstack(BackTrace, Size, UnixContext->FirstCrashHandlerFrame,
+			UnixContext->ErrorFrame);
 	}
 
 	return (uint32)Size;

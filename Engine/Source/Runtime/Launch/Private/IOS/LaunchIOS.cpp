@@ -686,7 +686,7 @@ int32	FAppEntry::gLaunchLocalNotificationFireDate;
 
 FString GSavedCommandLine;
 
-void EngineCrashHandler(const FGenericCrashContext& GenericContext)
+void EngineCrashHandler(FGenericCrashContext& GenericContext)
 {
 	const FIOSCrashContext& Context = static_cast<const FIOSCrashContext&>(GenericContext);
 	Context.ReportCrash();
@@ -740,7 +740,7 @@ int main(int argc, char *argv[])
 	if (FParse::Param(FCommandLine::Get(), TEXT("EnableIOSCrashDump")))
 #endif
 	{
-		FPlatformMisc::SetCrashHandler(EngineCrashHandler);
+		FPlatformCrashContext::SetHandler(EngineCrashHandler);
 	}
     
 	@autoreleasepool {

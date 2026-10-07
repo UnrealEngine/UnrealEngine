@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "HAL/PlatformCrashContext.h"
 #include "Logging/LogMacros.h"
 #include "RequiredProgramMainCPPInclude.h"
 
@@ -66,7 +67,7 @@ static CommandLineArguments GSavedCommandLine;
 - (void)runGameThread:(id)Arg
 {
 	FPlatformMisc::SetGracefulTerminationHandler();
-	FPlatformMisc::SetCrashHandler(nullptr);
+	FPlatformCrashContext::SetHandler(nullptr);
 	RunUnrealMultiUserServer(GSavedCommandLine.ArgC, GSavedCommandLine.ArgV);
 }
 

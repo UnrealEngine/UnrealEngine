@@ -94,8 +94,6 @@ struct FMacPlatformMisc : public FApplePlatformMisc
 	static CORE_API uint32 GetCPUInfo();
 
 	static CORE_API void SetGracefulTerminationHandler();
-	
-	static CORE_API void SetCrashHandler(void (* CrashHandler)(const FGenericCrashContext& Context));
 
 	/** @return Get the name of the platform specific file manager (Finder) */
 	static CORE_API FText GetFileManagerName();

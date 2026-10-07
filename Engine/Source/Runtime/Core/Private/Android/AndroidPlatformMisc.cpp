@@ -1241,7 +1241,7 @@ void DefaultCrashHandler(const FAndroidCrashContext& Context)
 }
 
 /** Global pointer to crash handler */
-void (* GCrashHandlerPointer)(const FGenericCrashContext& Context) = NULL;
+UE::HAL::FCrashHandlerFunction GCrashHandlerPointer = nullptr;
 static std::atomic<FAndroidSignalHandlerDiagnosticCallback> GSignalHandlerDiagnosticCallback{ nullptr };
 static std::atomic<bool> GSignalHandlerDiagnosticRegistrationClosed{ false };
 static_assert(std::atomic<FAndroidSignalHandlerDiagnosticCallback>::is_always_lock_free,
@@ -1825,7 +1825,7 @@ void FAndroidMisc::TriggerCrashHandler(ECrashContextType InType, const TCHAR* In
 	}
 }
 
-void FAndroidMisc::SetCrashHandler(void(*CrashHandler)(const FGenericCrashContext& Context))
+void FAndroidCrashContext::SetHandler(UE::HAL::FCrashHandlerFunction CrashHandler)
 {
 #if ANDROID_HAS_RTSIGNALS
 	UE_LOGF(LogAndroid, Log, "Setting Crash Handler = %p", CrashHandler);
@@ -1844,6 +1844,20 @@ void FAndroidMisc::SetCrashHandler(void(*CrashHandler)(const FGenericCrashContex
 	FThreadCallstackSignalHandler::Init();
 #endif
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FAndroidMisc::SetCrashHandler(void (*CrashHandler)(const FGenericCrashContext& Context))
+{
+	// The generic shim wraps any non-null handler in an adapter, which would hide the -1 sentinel from SetHandler.
+	if (reinterpret_cast<PTRINT>(CrashHandler) == -1)
+	{
+		FAndroidCrashContext::SetHandler(reinterpret_cast<UE::HAL::FCrashHandlerFunction>(CrashHandler));
+		return;
+	}
+
+	FGenericPlatformMisc::SetCrashHandler(CrashHandler);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FAndroidMisc::SetSignalHandlerDiagnosticCallback(FAndroidSignalHandlerDiagnosticCallback Callback)
 {

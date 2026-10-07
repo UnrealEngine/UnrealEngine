@@ -416,6 +416,11 @@ struct FGPUBreadcrumbCrashData
 	{}
 };
 
+namespace UE::HAL
+{
+	using FCrashHandlerFunction = void(*)(FGenericCrashContext& Context);
+}
+
 /**
  *	Contains a runtime crash's properties that are common for all platforms.
  *	This may change in the future.
@@ -492,6 +497,14 @@ public:
 
 	/** Initializes crash context related platform specific data that can be impossible to obtain after a crash. */
 	CORE_API static void Initialize();
+
+	/**
+	 * Installs handler for the unexpected (due to error) termination of the program, including (but not limited to)
+	 * crashes.  No-op on some platforms including Windows.
+	 */
+	static void SetHandler(UE::HAL::FCrashHandlerFunction CrashHandler)
+	{
+	}
 
 	/** Initialized crash context, using a crash context (e.g. shared from another process). */
 	CORE_API static void InitializeFromContext(const FSessionContext& Context, const TCHAR* EnabledPlugins, const TCHAR* EngineData, const TCHAR* GameData, const TCHAR* FilePathData, const FGPUBreadcrumbsSharedContext* GPUBreadcrumbs);
@@ -759,7 +772,7 @@ public:
 	 * @param ErrorProgramCounter The program counter of where the occur occurred in the callstack being captured
 	 * @param Context Optional thread context information
 	 */
-	CORE_API void CapturePortableCallStack(void* ErrorProgramCounter, void* Context);
+	CORE_API void CapturePortableCallStack(const void* ErrorProgramCounter, void* Context);
 
 	/**
 	 * Generate raw call stack for crash report (image base + offset) for a different thread

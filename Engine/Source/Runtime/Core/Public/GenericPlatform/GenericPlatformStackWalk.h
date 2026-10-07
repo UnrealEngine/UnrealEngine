@@ -231,9 +231,9 @@ struct FGenericPlatformStackWalk
 	 *
 	 * @param	HumanReadableString	String to concatenate information with
 	 * @param	HumanReadableStringSize size of string in characters
-	 * @param	IgnoreCount			Number of stack entries to ignore (some are guaranteed to be in the stack walking code)
-	 * @param	Context				Optional thread context information
-	 */ 
+	 * @param	IgnoreCount Number of stack entries to ignore
+	 * @param	Context Optional thread context information.  Underlying type varies by platform.
+	 */
 	CORE_API FORCENOINLINE static void StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, void* Context = nullptr );  // FORCENOINLINE so it can be counted during StackTrace
 
 	/**
@@ -242,10 +242,10 @@ struct FGenericPlatformStackWalk
 	 *
 	 * @param	HumanReadableString	String to concatenate information with
 	 * @param	HumanReadableStringSize size of string in characters
-	 * @param	ProgramCounter		Instruction address that should be at the top of the stack
-	 * @param	Context				Optional thread context information
-	 */ 
-	static CORE_API void StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, void* ProgramCounter, void* Context = nullptr );
+	 * @param	ProgramCounter Instruction address that should be at the top of the stack
+	 * @param	Context Optional thread context information.  Underlying type varies by platform.
+	 */
+	static CORE_API void StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, const void* ProgramCounter, void* Context = nullptr );
 
 	/**
 	 * Walks the stack and updates the Stack array with the symbol information for each line in the stack.
@@ -292,7 +292,7 @@ struct FGenericPlatformStackWalk
 	 * @param   Flags				Used to pass additional information (see StackWalkFlags)
 	 * @param	Context				Optional thread context information
 	 */ 
-	static CORE_API void StackWalkAndDumpEx( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, void* ProgramCounter, uint32 Flags, void* Context = nullptr );
+	static CORE_API void StackWalkAndDumpEx( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, const void* ProgramCounter, uint32 Flags, void* Context = nullptr );
 
 	/**
 	 * Returns the number of modules loaded by the currently running process.

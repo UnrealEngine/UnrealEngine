@@ -67,19 +67,18 @@ namespace UnixStdinTerminal
 /**
  * Game-specific crash reporter
  */
-void CommonUnixCrashHandler(const FGenericCrashContext& GenericContext)
+void CommonUnixCrashHandler(FGenericCrashContext& GenericContext)
 {
 	// at this point we should already be using malloc crash handler (see PlatformCrashHandler)
 
-	const FUnixCrashContext& Context = static_cast< const FUnixCrashContext& >( GenericContext );
+	FUnixCrashContext& Context = static_cast<FUnixCrashContext&>(GenericContext);
 	printf("CommonUnixCrashHandler: Signal=%d\n", Context.Signal);
 
 	/** This is the last place to gather memory stats */
 	FGenericCrashContext::SetMemoryStats(FPlatformMemory::GetStats());
 
-	// better than having mutable fields?
-	const_cast< FUnixCrashContext& >(Context).CaptureStackTrace(Context.ErrorFrame);
-	const_cast< FUnixCrashContext& >(Context).CaptureAllThreadContexts();
+	Context.CaptureStackTrace(Context.ErrorFrame);
+	Context.CaptureAllThreadContexts();
 	if (GLog)
 	{
 		GLog->Panic();
@@ -318,7 +317,7 @@ int CommonUnixMain(int argc, char *argv[], int (*RealMain)(const TCHAR * Command
 			}
 #endif
 
-			FPlatformMisc::SetCrashHandler(CommonUnixCrashHandler);
+			FPlatformCrashContext::SetHandler(CommonUnixCrashHandler);
 			GIsGuarded = 1;
 			// Run the guarded code.
 			ErrorLevel = RealMain( *GSavedCommandLine );
