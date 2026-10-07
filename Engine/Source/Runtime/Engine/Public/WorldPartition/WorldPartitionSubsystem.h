@@ -11,12 +11,16 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Misc/Guid.h"
+#include "Templates/SubclassOf.h"
 #include "WorldPartitionSubsystem.generated.h"
 
 class UGameInstance;
 class ULevel;
 class ULevelStreaming;
 class UWorldPartition;
+class UWorldPartitionRuntimeHash;
+class UWorldPartitionRuntimeHashSet;
+class URuntimePartition;
 class UActorDescContainer;
 class UWorldPartitionLevelStreamingDynamic;
 class FWorldPartitionActorDesc;
@@ -145,6 +149,55 @@ public:
 
 	static ENGINE_API bool IsRunningConvertWorldPartitionCommandlet();
 
+	/**
+	 * Returns the runtime hash of the world of this subsystem, or None when that world isn't partitioned.
+	 * Its editable properties, such as the grids of a spatial hash, can be changed through editor properties.
+	 * Treat the runtime partitions array of a WorldPartitionRuntimeHashSet as read-only, and change runtime partitions through this subsystem.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API UWorldPartitionRuntimeHash* GetRuntimeHash() const;
+
+	/**
+	 * Converts the runtime hash of the world of this subsystem to another class, such as WorldPartitionRuntimeHashSet or WorldPartitionRuntimeSpatialHash, keeping what the conversion supports.
+	 * The world must be an editor world, outside Play In Editor. Undoable.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API void SetRuntimeHashClass(TSubclassOf<UWorldPartitionRuntimeHash> RuntimeHashClass);
+
+	/** Returns the runtime partition names of the world of this subsystem, in declaration order. The runtime hash must be a WorldPartitionRuntimeHashSet. */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API TArray<FName> GetRuntimePartitionNames() const;
+
+	/**
+	 * Returns the main partition of a runtime partition of the world of this subsystem. Edits to its editor properties also update its HLOD partitions.
+	 * The runtime hash must be a WorldPartitionRuntimeHashSet, and the runtime partition must exist.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API URuntimePartition* GetRuntimePartition(FName Name) const;
+
+	/**
+	 * Adds a runtime partition to the world of this subsystem and returns its main partition, created with default values, without the default HLOD setups that a new world's main partition gets.
+	 * The world must be an editor world, outside Play In Editor, and its runtime hash a WorldPartitionRuntimeHashSet. Undoable.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API URuntimePartition* AddRuntimePartition(FName Name, TSubclassOf<URuntimePartition> PartitionClass);
+
+	/**
+	 * Removes a runtime partition from the world of this subsystem; the last one can't be removed.
+	 * Actors still assigned to it are reported as invalid runtime grid errors, and stream with the default (first) partition until reassigned.
+	 * The world must be an editor world, outside Play In Editor, and its runtime hash a WorldPartitionRuntimeHashSet. Undoable.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API void RemoveRuntimePartition(FName Name);
+
+	/**
+	 * Renames a runtime partition of the world of this subsystem. HLODs must be rebuilt.
+	 * Actors still assigned to the old name are reported as invalid runtime grid errors, and stream with the default (first) partition until reassigned.
+	 * The world must be an editor world, outside Play In Editor, and its runtime hash a WorldPartitionRuntimeHashSet. Undoable.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API void RenameRuntimePartition(FName Name, FName NewName);
+
 	// When enabled, returns a linear loading range scaling ramp to boost initial PIE availability, at the cost of popping. When disabled, the values are 1.f
 	const FDynamicLoadingRangeScales& GetDynamicLoadingRangeScales() const { return LoadingRangeScales; }
 
@@ -152,6 +205,12 @@ public:
 
 private:
 	ENGINE_API FWorldPartitionActorFilter GetWorldPartitionActorFilterInternal(const FString& InWorldPackage, EWorldPartitionActorFilterType InFilterTypes, TSet<FString>& InOutVisitedPackageStack) const;
+
+	/** Returns the World Partition of the world of this subsystem, or nullptr with the reason when that world isn't partitioned. */
+	UWorldPartition* GetWorldPartitionWithReason(FText& OutReason) const;
+
+	/** Returns the runtime hash of the world of this subsystem as a runtime hash set, or nullptr with the reason when it isn't one. */
+	UWorldPartitionRuntimeHashSet* GetRuntimeHashSetWithReason(FText& OutReason) const;
 #endif
 
 protected:

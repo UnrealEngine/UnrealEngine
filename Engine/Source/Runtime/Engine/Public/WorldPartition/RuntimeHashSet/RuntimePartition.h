@@ -17,7 +17,7 @@ enum class ERuntimePartitionCellBoundsMethod : uint8
 	UseMinContentCellBounds
 };
 
-UCLASS(MinimalAPI, Abstract, EditInlineNew, CollapseCategories)
+UCLASS(MinimalAPI, Abstract, EditInlineNew, CollapseCategories, BlueprintType)
 class URuntimePartition : public UObject
 {
 	GENERATED_UCLASS_BODY()

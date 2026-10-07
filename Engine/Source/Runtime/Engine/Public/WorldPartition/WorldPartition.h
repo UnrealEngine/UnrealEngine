@@ -178,6 +178,12 @@ public:
 	/** Returns whether streaming can be enabled, which needs world settings that support it. */
 	ENGINE_API bool CanEnableStreaming(FText& OutReason) const;
 
+	/** Converts the runtime hash to the given class, keeping what the conversion supports. Does nothing if the class is unchanged or CanSetRuntimeHashClass refuses it. Undoable. */
+	ENGINE_API void SetRuntimeHashClass(const UClass* InRuntimeHashClass);
+
+	/** Returns whether the runtime hash can be converted to the given class: there must be a runtime hash, and the class must be a non-abstract runtime hash class. */
+	ENGINE_API bool CanSetRuntimeHashClass(const UClass* InRuntimeHashClass, FText& OutReason) const;
+
 	ENGINE_API void OnEnableStreamingChanged();
 	ENGINE_API void OnEnableLoadingInEditorChanged();
 

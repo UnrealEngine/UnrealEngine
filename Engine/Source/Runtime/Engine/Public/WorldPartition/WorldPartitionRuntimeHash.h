@@ -205,7 +205,7 @@ struct FFixedGridInfo
 };
 #endif
 
-UCLASS(Abstract, Config=Engine, AutoExpandCategories=(WorldPartition), Within=WorldPartition, MinimalAPI)
+UCLASS(Abstract, Config=Engine, AutoExpandCategories=(WorldPartition), Within=WorldPartition, MinimalAPI, BlueprintType)
 class UWorldPartitionRuntimeHash : public UObject
 {
 	GENERATED_UCLASS_BODY()

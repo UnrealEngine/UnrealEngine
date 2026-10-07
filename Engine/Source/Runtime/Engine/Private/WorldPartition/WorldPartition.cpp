@@ -540,6 +540,12 @@ void UWorldPartition::PostTransacted(const FTransactionObjectEvent& TransactionE
 	{
 		OnEnableStreamingChanged();
 	}
+
+	// Undo and redo only restore the runtime hash pointer, so listeners must be told as in SetRuntimeHashClass
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo && TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(UWorldPartition, RuntimeHash)))
+	{
+		WorldPartitionChangedEvent.Broadcast(GetWorld());
+	}
 }
 
 void UWorldPartition::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -1678,6 +1684,37 @@ bool UWorldPartition::CanEnableStreaming(FText& OutReason) const
 	if (!SupportsStreaming())
 	{
 		OutReason = FText::Format(LOCTEXT("StreamingNotSupported", "The world settings of '{0}' don't support World Partition streaming."), FText::FromString(GetNameSafe(GetTypedOuter<UWorld>())));
+		return false;
+	}
+
+	return true;
+}
+
+void UWorldPartition::SetRuntimeHashClass(const UClass* InRuntimeHashClass)
+{
+	FText Reason;
+	if (CanSetRuntimeHashClass(InRuntimeHashClass, Reason) && (RuntimeHash->GetClass() != InRuntimeHashClass))
+	{
+		const FScopedTransaction Transaction(LOCTEXT("EditorWorldPartitionSetRuntimeHashClass", "Set WorldPartition Runtime Hash Class"));
+
+		SetFlags(RF_Transactional);
+		Modify();
+		RuntimeHash = UWorldPartitionRuntimeHash::ConvertWorldPartitionHash(RuntimeHash, InRuntimeHashClass);
+		WorldPartitionChangedEvent.Broadcast(GetWorld());
+	}
+}
+
+bool UWorldPartition::CanSetRuntimeHashClass(const UClass* InRuntimeHashClass, FText& OutReason) const
+{
+	if (!RuntimeHash)
+	{
+		OutReason = FText::Format(LOCTEXT("NoRuntimeHashToConvert", "The World Partition of world '{0}' has no runtime hash to convert."), FText::FromString(GetNameSafe(GetTypedOuter<UWorld>())));
+		return false;
+	}
+
+	if (!InRuntimeHashClass || !InRuntimeHashClass->IsChildOf<UWorldPartitionRuntimeHash>() || InRuntimeHashClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		OutReason = LOCTEXT("RuntimeHashClassNotConcrete", "The runtime hash class must be a non-abstract WorldPartitionRuntimeHash class.");
 		return false;
 	}
 

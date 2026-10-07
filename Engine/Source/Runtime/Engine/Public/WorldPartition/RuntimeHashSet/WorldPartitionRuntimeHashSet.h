@@ -253,12 +253,44 @@ public:
 
 	const URuntimePartition* ResolveRuntimePartitionForHLODLayer(FName GridName, const FSoftObjectPath& HLODLayerPath) const;
 
+#if WITH_EDITOR
+	/** Returns the names of the runtime partitions, in declaration order. */
+	ENGINE_API TArray<FName> GetRuntimePartitionNames() const;
+
+	/** Returns the main partition of the named runtime partition, or nullptr if there's none. */
+	ENGINE_API URuntimePartition* GetRuntimePartition(FName InName) const;
+
+	/** Returns whether a runtime partition can be added: the name must be valid and unused, and the class must be a non-abstract runtime partition class usable as a main partition. */
+	ENGINE_API bool CanAddRuntimePartition(FName InName, const UClass* InPartitionClass, FText& OutReason) const;
+
+	/** Adds a runtime partition whose main partition is a new object of the given class, with default values. Returns nullptr when CanAddRuntimePartition refuses. Undoable. */
+	ENGINE_API URuntimePartition* AddRuntimePartition(FName InName, const UClass* InPartitionClass);
+
+	/** Returns whether the runtime partition exists and isn't the last one. */
+	ENGINE_API bool CanRemoveRuntimePartition(FName InName, FText& OutReason) const;
+
+	/** Returns false when CanRemoveRuntimePartition refuses. Undoable. */
+	ENGINE_API bool RemoveRuntimePartition(FName InName);
+
+	/** Returns whether the runtime partition exists and the new name is valid and unused. */
+	ENGINE_API bool CanRenameRuntimePartition(FName InName, FName InNewName, FText& OutReason) const;
+
+	/** Returns false when CanRenameRuntimePartition refuses. Undoable. */
+	ENGINE_API bool RenameRuntimePartition(FName InName, FName InNewName);
+
+	/** Brings the HLOD partitions in sync after a change to a main partition. Does nothing for other partitions. */
+	ENGINE_API void OnRuntimePartitionChanged(const URuntimePartition* InRuntimePartition);
+#endif
+
 private:
 	void FixupHLODSetup(FRuntimePartitionDesc& RuntimePartition);
 
 #if WITH_EDITOR
 	/** Records the HLOD partitions in the current transaction, before changes that FixupHLODSetup makes to them. */
 	static void ModifyHLODPartitions(const FRuntimePartitionDesc& RuntimePartition);
+
+	int32 FindRuntimePartitionIndex(FName InName) const;
+	void UpdateHLODPartitionsFromMainLayer(FRuntimePartitionDesc& RuntimePartitionDesc);
 #endif
 
 	void RemoveIrrelevantCells(FRuntimePartitionStreamingData& StreamingData);

@@ -38,6 +38,8 @@
 
 #if WITH_EDITOR
 #include "WorldPartition/WorldPartitionHelpers.h"
+#include "WorldPartition/RuntimeHashSet/RuntimePartition.h"
+#include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "Editor/IEditorViewportProvider.h"
 #include "LevelUtils.h"
@@ -467,6 +469,119 @@ bool UWorldPartitionSubsystem::IsRunningConvertWorldPartitionCommandlet()
 	static UClass* WorldPartitionConvertCommandletClass = FindObject<UClass>(nullptr, TEXT("/Script/WorldPartitionEditor.WorldPartitionConvertCommandlet"), EFindObjectFlags::ExactClass);
 	check(WorldPartitionConvertCommandletClass);
 	return GetRunningCommandletClass() && GetRunningCommandletClass()->IsChildOf(WorldPartitionConvertCommandletClass);
+}
+
+UWorldPartition* UWorldPartitionSubsystem::GetWorldPartitionWithReason(FText& OutReason) const
+{
+	UWorldPartition* WorldPartition = GetWorld()->GetWorldPartition();
+	if (!WorldPartition)
+	{
+		OutReason = FText::Format(LOCTEXT("NotPartitioned", "World '{0}' is not partitioned."), FText::FromString(GetWorld()->GetName()));
+	}
+	return WorldPartition;
+}
+
+UWorldPartitionRuntimeHashSet* UWorldPartitionSubsystem::GetRuntimeHashSetWithReason(FText& OutReason) const
+{
+	const UWorldPartition* WorldPartition = GetWorldPartitionWithReason(OutReason);
+	if (!WorldPartition)
+	{
+		return nullptr;
+	}
+
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = Cast<UWorldPartitionRuntimeHashSet>(WorldPartition->RuntimeHash);
+	if (!RuntimeHashSet)
+	{
+		const UClass* RuntimeHashClass = WorldPartition->RuntimeHash ? WorldPartition->RuntimeHash->GetClass() : nullptr;
+		OutReason = FText::Format(LOCTEXT("NotRuntimeHashSet", "Runtime partitions require a WorldPartitionRuntimeHashSet, but the runtime hash of world '{0}' is {1}."), FText::FromString(GetWorld()->GetName()), FText::FromString(GetNameSafe(RuntimeHashClass)));
+	}
+	return RuntimeHashSet;
+}
+
+UWorldPartitionRuntimeHash* UWorldPartitionSubsystem::GetRuntimeHash() const
+{
+	const UWorldPartition* WorldPartition = GetWorldPartition();
+	return WorldPartition ? WorldPartition->RuntimeHash.Get() : nullptr;
+}
+
+void UWorldPartitionSubsystem::SetRuntimeHashClass(TSubclassOf<UWorldPartitionRuntimeHash> RuntimeHashClass)
+{
+	FText Reason;
+	UWorldPartition* WorldPartition = GetWorldPartitionWithReason(Reason);
+	if (WorldPartition && WorldPartition->CanChangeSetup(Reason) && WorldPartition->CanSetRuntimeHashClass(RuntimeHashClass, Reason))
+	{
+		WorldPartition->SetRuntimeHashClass(RuntimeHashClass);
+		return;
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+}
+
+TArray<FName> UWorldPartitionSubsystem::GetRuntimePartitionNames() const
+{
+	FText Reason;
+	if (const UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason))
+	{
+		return RuntimeHashSet->GetRuntimePartitionNames();
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return TArray<FName>();
+}
+
+URuntimePartition* UWorldPartitionSubsystem::GetRuntimePartition(FName Name) const
+{
+	FText Reason;
+	if (const UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason))
+	{
+		if (URuntimePartition* RuntimePartition = RuntimeHashSet->GetRuntimePartition(Name))
+		{
+			return RuntimePartition;
+		}
+		Reason = FText::Format(LOCTEXT("RuntimePartitionNotFound", "Runtime partition '{0}' not found."), FText::FromName(Name));
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return nullptr;
+}
+
+URuntimePartition* UWorldPartitionSubsystem::AddRuntimePartition(FName Name, TSubclassOf<URuntimePartition> PartitionClass)
+{
+	FText Reason;
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && GetWorldPartition()->CanChangeSetup(Reason) && RuntimeHashSet->CanAddRuntimePartition(Name, PartitionClass, Reason))
+	{
+		return RuntimeHashSet->AddRuntimePartition(Name, PartitionClass);
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return nullptr;
+}
+
+void UWorldPartitionSubsystem::RemoveRuntimePartition(FName Name)
+{
+	FText Reason;
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && GetWorldPartition()->CanChangeSetup(Reason) && RuntimeHashSet->CanRemoveRuntimePartition(Name, Reason))
+	{
+		RuntimeHashSet->RemoveRuntimePartition(Name);
+		return;
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+}
+
+void UWorldPartitionSubsystem::RenameRuntimePartition(FName Name, FName NewName)
+{
+	FText Reason;
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetRuntimeHashSetWithReason(Reason);
+	if (RuntimeHashSet && GetWorldPartition()->CanChangeSetup(Reason) && RuntimeHashSet->CanRenameRuntimePartition(Name, NewName, Reason))
+	{
+		RuntimeHashSet->RenameRuntimePartition(Name, NewName);
+		return;
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
 }
 
 #endif

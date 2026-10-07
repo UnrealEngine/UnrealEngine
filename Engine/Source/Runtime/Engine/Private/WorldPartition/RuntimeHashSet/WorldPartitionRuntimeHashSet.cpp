@@ -18,7 +18,13 @@
 #include "Misc/HashBuilder.h"
 #include "UObject/UObjectGlobalsInternal.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeHashSet)
+
+#define LOCTEXT_NAMESPACE "WorldPartitionRuntimeHashSet"
 
 static bool GRuntimeHashSetWorldAssetStreamingIncludeHLODFlagInCellHash = true;
 static FAutoConsoleVariableRef CVarRuntimeHashSetWorldAssetStreamingIncludeHLODFlagInCellHash(
@@ -1146,15 +1152,7 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 			ModifyHLODPartitions(RuntimePartitionDesc);
 		}
 
-		FixupHLODSetup(RuntimePartitionDesc);
-
-		for (const FRuntimePartitionHLODSetup& HLODSetup : RuntimePartitionDesc.HLODSetups)
-		{
-			if (HLODSetup.PartitionLayer)
-			{
-				HLODSetup.PartitionLayer->UpdateHLODRuntimePartitionFrom(RuntimePartitionDesc.MainLayer);
-			}
-		}
+		UpdateHLODPartitionsFromMainLayer(RuntimePartitionDesc);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UWorldPartitionRuntimeHashSet, RuntimePartitions))
 	{
@@ -1162,6 +1160,196 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 		{
 			// Reapply the default values as we need at least a main partition
 			SetDefaultValues();
+		}
+	}
+}
+
+TArray<FName> UWorldPartitionRuntimeHashSet::GetRuntimePartitionNames() const
+{
+	TArray<FName> Names;
+	Names.Reserve(RuntimePartitions.Num());
+	for (const FRuntimePartitionDesc& RuntimePartitionDesc : RuntimePartitions)
+	{
+		Names.Add(RuntimePartitionDesc.Name);
+	}
+	return Names;
+}
+
+URuntimePartition* UWorldPartitionRuntimeHashSet::GetRuntimePartition(FName InName) const
+{
+	const int32 RuntimePartitionIndex = FindRuntimePartitionIndex(InName);
+	return RuntimePartitionIndex != INDEX_NONE ? RuntimePartitions[RuntimePartitionIndex].MainLayer.Get() : nullptr;
+}
+
+static bool IsValidRuntimePartitionName(FName InName, FText& OutReason)
+{
+	// Grid names are parsed on '.' and ':' separators, and None resolves to the default partition
+	const FString NameString = InName.ToString();
+	if (InName.IsNone() || NameString.Contains(TEXT(".")) || NameString.Contains(TEXT(":")))
+	{
+		OutReason = FText::Format(LOCTEXT("InvalidRuntimePartitionName", "'{0}' isn't a valid runtime partition name: it must not be None or contain '.' or ':'."), FText::FromString(NameString));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::CanAddRuntimePartition(FName InName, const UClass* InPartitionClass, FText& OutReason) const
+{
+	if (!InPartitionClass || !InPartitionClass->IsChildOf<URuntimePartition>() || InPartitionClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		OutReason = LOCTEXT("RuntimePartitionClassNotConcrete", "The partition class must be a non-abstract RuntimePartition class.");
+		return false;
+	}
+
+	// The details panel doesn't offer these classes, such as the persistent partition, for a main partition
+	if (InPartitionClass->HasAnyClassFlags(CLASS_HideDropDown))
+	{
+		OutReason = FText::Format(LOCTEXT("RuntimePartitionClassHidden", "{0} can't be used as a main partition."), FText::FromString(InPartitionClass->GetName()));
+		return false;
+	}
+
+	if (!IsValidRuntimePartitionName(InName, OutReason))
+	{
+		return false;
+	}
+
+	if (FindRuntimePartitionIndex(InName) != INDEX_NONE)
+	{
+		OutReason = FText::Format(LOCTEXT("RuntimePartitionExists", "Runtime partition '{0}' already exists."), FText::FromName(InName));
+		return false;
+	}
+
+	return true;
+}
+
+URuntimePartition* UWorldPartitionRuntimeHashSet::AddRuntimePartition(FName InName, const UClass* InPartitionClass)
+{
+	FText Reason;
+	if (!CanAddRuntimePartition(InName, InPartitionClass, Reason))
+	{
+		return nullptr;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddRuntimePartition", "Add Runtime Partition"));
+	Modify();
+
+	FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions.AddDefaulted_GetRef();
+	RuntimePartitionDesc.Name = InName;
+	RuntimePartitionDesc.MainLayer = NewObject<URuntimePartition>(this, InPartitionClass, NAME_None, RF_Transactional);
+	RuntimePartitionDesc.MainLayer->Name = InName;
+	// Same defaults as the main partition of a new world, rather than the bare class defaults the details panel would leave
+	RuntimePartitionDesc.MainLayer->SetDefaultValues();
+
+	UpdateHLODPartitionsFromMainLayer(RuntimePartitionDesc);
+
+	return RuntimePartitionDesc.MainLayer;
+}
+
+bool UWorldPartitionRuntimeHashSet::CanRemoveRuntimePartition(FName InName, FText& OutReason) const
+{
+	if (FindRuntimePartitionIndex(InName) == INDEX_NONE)
+	{
+		OutReason = FText::Format(LOCTEXT("RuntimePartitionNotFound", "Runtime partition '{0}' not found."), FText::FromName(InName));
+		return false;
+	}
+
+	// The details panel resets an emptied array to a default main partition, which would silently replace the removed settings
+	if (RuntimePartitions.Num() == 1)
+	{
+		OutReason = FText::Format(LOCTEXT("LastRuntimePartition", "Runtime partition '{0}' is the last runtime partition and can't be removed."), FText::FromName(InName));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::RemoveRuntimePartition(FName InName)
+{
+	FText Reason;
+	if (!CanRemoveRuntimePartition(InName, Reason))
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveRuntimePartition", "Remove Runtime Partition"));
+	Modify();
+	RuntimePartitions.RemoveAt(FindRuntimePartitionIndex(InName));
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::CanRenameRuntimePartition(FName InName, FName InNewName, FText& OutReason) const
+{
+	if (FindRuntimePartitionIndex(InName) == INDEX_NONE)
+	{
+		OutReason = FText::Format(LOCTEXT("RuntimePartitionNotFound", "Runtime partition '{0}' not found."), FText::FromName(InName));
+		return false;
+	}
+
+	if (!IsValidRuntimePartitionName(InNewName, OutReason))
+	{
+		return false;
+	}
+
+	if ((InNewName != InName) && (FindRuntimePartitionIndex(InNewName) != INDEX_NONE))
+	{
+		OutReason = FText::Format(LOCTEXT("RuntimePartitionExists", "Runtime partition '{0}' already exists."), FText::FromName(InNewName));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionRuntimeHashSet::RenameRuntimePartition(FName InName, FName InNewName)
+{
+	FText Reason;
+	if (!CanRenameRuntimePartition(InName, InNewName, Reason))
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RenameRuntimePartition", "Rename Runtime Partition"));
+	Modify();
+
+	FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions[FindRuntimePartitionIndex(InName)];
+	RuntimePartitionDesc.Name = InNewName;
+	if (RuntimePartitionDesc.MainLayer)
+	{
+		RuntimePartitionDesc.MainLayer->Modify();
+		RuntimePartitionDesc.MainLayer->Name = InNewName;
+	}
+	return true;
+}
+
+void UWorldPartitionRuntimeHashSet::OnRuntimePartitionChanged(const URuntimePartition* InRuntimePartition)
+{
+	for (FRuntimePartitionDesc& RuntimePartitionDesc : RuntimePartitions)
+	{
+		if (RuntimePartitionDesc.MainLayer == InRuntimePartition)
+		{
+			Modify();
+			// The details panel notifies this hash after the partition, so the HLOD partitions must be recorded here, before they change
+			ModifyHLODPartitions(RuntimePartitionDesc);
+			UpdateHLODPartitionsFromMainLayer(RuntimePartitionDesc);
+			return;
+		}
+	}
+}
+
+int32 UWorldPartitionRuntimeHashSet::FindRuntimePartitionIndex(FName InName) const
+{
+	return RuntimePartitions.IndexOfByPredicate([InName](const FRuntimePartitionDesc& RuntimePartitionDesc) { return RuntimePartitionDesc.Name == InName; });
+}
+
+void UWorldPartitionRuntimeHashSet::UpdateHLODPartitionsFromMainLayer(FRuntimePartitionDesc& RuntimePartitionDesc)
+{
+	FixupHLODSetup(RuntimePartitionDesc);
+
+	for (const FRuntimePartitionHLODSetup& HLODSetup : RuntimePartitionDesc.HLODSetups)
+	{
+		if (HLODSetup.PartitionLayer)
+		{
+			HLODSetup.PartitionLayer->UpdateHLODRuntimePartitionFrom(RuntimePartitionDesc.MainLayer);
 		}
 	}
 }
@@ -1516,4 +1704,6 @@ const FGuid* UWorldPartitionRuntimeHashSet::GetCustomHLODActorSourceCellOverride
 {
 	return CustomHLODActorToSourceCellsMap.Find(InActorGuid);
 }
+
+#undef LOCTEXT_NAMESPACE
 
