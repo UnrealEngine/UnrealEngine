@@ -88,6 +88,10 @@
 #include "UObject/ObjectKey.h"
 #include "UObject/Stack.h"
 #include "UObject/UnrealType.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "MovieSceneFolder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelSequenceEditorSubsystem)
 
@@ -1892,6 +1896,116 @@ TSubclassOf<UMovieSceneCustomBinding> ULevelSequenceEditorSubsystem::GetCustomBi
 	return nullptr;
 }
 
+namespace
+{
+	/** Reports a failure on the executing script frame. Does not unwind: callers must return immediately afterwards. */
+	void RaiseScriptingError(const FString& Message)
+	{
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(Message);
+		}
+		else
+		{
+			FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
+		}
+	}
+
+	/** Raises every paste refusal, or a generic error when the paste failed without reporting one. */
+	void RaisePasteErrors(const TArray<FNotificationInfo>& PasteErrors, const TCHAR* PastedKind)
+	{
+		if (PasteErrors.IsEmpty())
+		{
+			RaiseScriptingError(FString::Printf(TEXT("No %s were pasted. Check the destination and clipboard text."), PastedKind));
+		}
+		for (const FNotificationInfo& PasteError : PasteErrors)
+		{
+			RaiseScriptingError(PasteError.Text.Get().ToString());
+		}
+	}
+
+	bool IsFolderInMovieScene(const UMovieSceneFolder* Folder, const UMovieScene* MovieScene)
+	{
+		return IsValid(Folder) && Folder->GetTypedOuter<UMovieScene>() == MovieScene;
+	}
+
+	/** The focused movie scene of the open Sequencer; raises and returns null when there is none. */
+	UMovieScene* GetFocusedMovieSceneOrRaise(const TSharedPtr<ISequencer>& Sequencer)
+	{
+		if (!Sequencer)
+		{
+			RaiseScriptingError(TEXT("No level sequence is open in Sequencer"));
+			return nullptr;
+		}
+		const UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+		UMovieScene* MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+		if (!MovieScene)
+		{
+			RaiseScriptingError(TEXT("Sequencer has no focused movie scene"));
+		}
+		return MovieScene;
+	}
+
+	bool CanEditBinding(const FMovieSceneBindingProxy& Binding, const UMovieSceneSequence* Sequence, UMovieScene* MovieScene)
+	{
+		if (Binding.Sequence.Get() != Sequence || !Binding.BindingID.IsValid()
+			|| !MovieScene->FindPossessable(Binding.BindingID))
+		{
+			RaiseScriptingError(TEXT("The actor binding must be a possessable in the focused level sequence"));
+			return false;
+		}
+		return true;
+	}
+
+	bool CanEditActors(const TArray<AActor*>& Actors, TSharedRef<ISequencer> Sequencer)
+	{
+		const UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+		const UWorld* PlaybackWorld = IsValid(PlaybackContext) ? PlaybackContext->GetWorld() : nullptr;
+		if (!IsValid(PlaybackWorld))
+		{
+			RaiseScriptingError(TEXT("A valid sequencer playback world is required"));
+			return false;
+		}
+		for (const AActor* Actor : Actors)
+		{
+			if (!IsValid(Actor))
+			{
+				RaiseScriptingError(TEXT("All actors must be valid"));
+				return false;
+			}
+			if (Actor->GetWorld() != PlaybackWorld)
+			{
+				RaiseScriptingError(TEXT("All actors must belong to the sequencer playback world"));
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool CanRemoveActorsFromBinding(const TArray<AActor*>& Actors, TSharedRef<ISequencer> Sequencer, const FGuid& BindingID)
+	{
+		if (Actors.IsEmpty())
+		{
+			RaiseScriptingError(TEXT("At least one actor to remove is required"));
+			return false;
+		}
+		const TArrayView<TWeakObjectPtr<>> BoundObjects = Sequencer->FindObjectsInCurrentSequence(BindingID);
+		for (const AActor* Actor : Actors)
+		{
+			const bool bIsBound = BoundObjects.ContainsByPredicate([Actor](const TWeakObjectPtr<>& BoundObject)
+			{
+				return BoundObject.Get() == Actor;
+			});
+			if (!bIsBound)
+			{
+				RaiseScriptingError(TEXT("All actors to remove must be bound to the target binding"));
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
 bool ULevelSequenceEditorSubsystem::ChangeActorTemplateClass(const FMovieSceneBindingProxy& ObjectBinding, TSubclassOf<AActor> ActorClass)
 {
 	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
@@ -1960,9 +2074,18 @@ void ULevelSequenceEditorSubsystem::CopyFolders(const TArray<UMovieSceneFolder*>
 void ULevelSequenceEditorSubsystem::CopyFolders(const TArray<UMovieSceneFolder*>&Folders, FString &FoldersExportedText, FString &ObjectsExportedText, FString &TracksExportedText)
 {
 	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
+	const UMovieScene* MovieScene = GetFocusedMovieSceneOrRaise(Sequencer);
+	if (!MovieScene)
 	{
 		return;
+	}
+	for (const UMovieSceneFolder* Folder : Folders)
+	{
+		if (!IsFolderInMovieScene(Folder, MovieScene))
+		{
+			RaiseScriptingError(TEXT("All folders must belong to the focused level sequence"));
+			return;
+		}
 	}
 
 	FSequencerUtilities::CopyFolders(Sequencer.ToSharedRef(), Folders, FoldersExportedText, TracksExportedText, ObjectsExportedText);
@@ -1977,6 +2100,18 @@ void ULevelSequenceEditorSubsystem::CopyFolders(const TArray<UMovieSceneFolder*>
 
 bool ULevelSequenceEditorSubsystem::PasteFolders(const FString& InTextToImport, FMovieScenePasteFoldersParams PasteFoldersParams, TArray<UMovieSceneFolder*>& OutFolders)
 {
+	const UMovieScene* DestinationMovieScene = PasteFoldersParams.Sequence ? PasteFoldersParams.Sequence->GetMovieScene() : nullptr;
+	if (!DestinationMovieScene)
+	{
+		RaiseScriptingError(TEXT("A destination sequence is required"));
+		return false;
+	}
+	if (PasteFoldersParams.ParentFolder && !IsFolderInMovieScene(PasteFoldersParams.ParentFolder, DestinationMovieScene))
+	{
+		RaiseScriptingError(TEXT("The parent folder must belong to the destination level sequence"));
+		return false;
+	}
+
 	FString TextToImport = InTextToImport;
 	if (TextToImport.IsEmpty())
 	{
@@ -1986,10 +2121,7 @@ bool ULevelSequenceEditorSubsystem::PasteFolders(const FString& InTextToImport, 
 	TArray<FNotificationInfo> PasteErrors;
 	if (!FSequencerUtilities::PasteFolders(TextToImport, PasteFoldersParams, OutFolders, PasteErrors))
 	{
-		for (FNotificationInfo PasteError : PasteErrors)
-		{
-			FFrame::KismetExecutionMessage(*PasteError.Text.Get().ToString(), ELogVerbosity::Error);
-		}
+		RaisePasteErrors(PasteErrors, TEXT("folders"));
 		return false;
 	}
 
@@ -2005,6 +2137,22 @@ void ULevelSequenceEditorSubsystem::CopySections(const TArray<UMovieSceneSection
 
 bool ULevelSequenceEditorSubsystem::PasteSections(const FString& InTextToImport, FMovieScenePasteSectionsParams PasteSectionsParams, TArray<UMovieSceneSection*>& OutSections)
 {
+	bool bHasDestination = PasteSectionsParams.Tracks.ContainsByPredicate([](const UMovieSceneTrack* Track) { return Track != nullptr; });
+	for (const FMovieScenePasteDecorationTarget& Target : PasteSectionsParams.DecorationTargets)
+	{
+		if (!Target.Container && !Target.PreferredDecoration)
+		{
+			RaiseScriptingError(TEXT("A decoration target requires a container or a decoration"));
+			return false;
+		}
+		bHasDestination = true;
+	}
+	if (!bHasDestination)
+	{
+		RaiseScriptingError(TEXT("A destination track or decoration is required"));
+		return false;
+	}
+
 	FString TextToImport = InTextToImport;
 	if (TextToImport.IsEmpty())
 	{
@@ -2014,10 +2162,7 @@ bool ULevelSequenceEditorSubsystem::PasteSections(const FString& InTextToImport,
 	TArray<FNotificationInfo> PasteErrors;
 	if (!FSequencerUtilities::PasteSections(TextToImport, PasteSectionsParams, OutSections, PasteErrors))
 	{
-		for (FNotificationInfo PasteError : PasteErrors)
-		{
-			FFrame::KismetExecutionMessage(*PasteError.Text.Get().ToString(), ELogVerbosity::Error);
-		}
+		RaisePasteErrors(PasteErrors, TEXT("sections"));
 		return false;
 	}
 
@@ -2033,6 +2178,22 @@ void ULevelSequenceEditorSubsystem::CopyTracks(const TArray<UMovieSceneTrack*>& 
 
 bool ULevelSequenceEditorSubsystem::PasteTracks(const FString& InTextToImport, FMovieScenePasteTracksParams PasteTracksParams, TArray<UMovieSceneTrack*>& OutTracks)
 {
+	for (const FMovieSceneBindingProxy& Binding : PasteTracksParams.Bindings)
+	{
+		const UMovieSceneSequence* BindingSequence = Binding.Sequence.Get();
+		const UMovieScene* BindingMovieScene = BindingSequence ? BindingSequence->GetMovieScene() : nullptr;
+		if (!BindingMovieScene || !BindingMovieScene->FindBinding(Binding.BindingID))
+		{
+			RaiseScriptingError(TEXT("The destination binding must belong to its level sequence"));
+			return false;
+		}
+	}
+	if (!PasteTracksParams.Sequence && PasteTracksParams.Bindings.IsEmpty())
+	{
+		RaiseScriptingError(TEXT("A destination sequence or binding is required"));
+		return false;
+	}
+
 	FString TextToImport = InTextToImport;
 	if (TextToImport.IsEmpty())
 	{
@@ -2042,10 +2203,7 @@ bool ULevelSequenceEditorSubsystem::PasteTracks(const FString& InTextToImport, F
 	TArray<FNotificationInfo> PasteErrors;
 	if (!FSequencerUtilities::PasteTracks(TextToImport, PasteTracksParams, OutTracks, PasteErrors))
 	{
-		for (FNotificationInfo PasteError : PasteErrors)
-		{
-			FFrame::KismetExecutionMessage(*PasteError.Text.Get().ToString(), ELogVerbosity::Error);
-		}
+		RaisePasteErrors(PasteErrors, TEXT("tracks"));
 		return false;
 	}
 
@@ -2055,9 +2213,18 @@ bool ULevelSequenceEditorSubsystem::PasteTracks(const FString& InTextToImport, F
 void ULevelSequenceEditorSubsystem::CopyBindings(const TArray<FMovieSceneBindingProxy>& Bindings, FString& ExportedText)
 {
 	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
+	const UMovieScene* MovieScene = GetFocusedMovieSceneOrRaise(Sequencer);
+	if (!MovieScene)
 	{
 		return;
+	}
+	for (const FMovieSceneBindingProxy& Binding : Bindings)
+	{
+		if (Binding.Sequence.Get() != Sequencer->GetFocusedMovieSceneSequence() || !MovieScene->FindBinding(Binding.BindingID))
+		{
+			RaiseScriptingError(TEXT("All copied bindings must belong to the focused level sequence"));
+			return;
+		}
 	}
 
 	TArray<UMovieSceneFolder*> Folders;
@@ -2068,9 +2235,18 @@ void ULevelSequenceEditorSubsystem::CopyBindings(const TArray<FMovieSceneBinding
 bool ULevelSequenceEditorSubsystem::PasteBindings(const FString& InTextToImport, FMovieScenePasteBindingsParams PasteBindingsParams, TArray<FMovieSceneBindingProxy>& OutObjectBindings)
 {
 	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
+	const UMovieScene* MovieScene = GetFocusedMovieSceneOrRaise(Sequencer);
+	if (!MovieScene)
 	{
 		return false;
+	}
+	for (const FMovieSceneBindingProxy& Binding : PasteBindingsParams.Bindings)
+	{
+		if (Binding.Sequence.Get() != Sequencer->GetFocusedMovieSceneSequence() || !MovieScene->FindBinding(Binding.BindingID))
+		{
+			RaiseScriptingError(TEXT("All destination bindings must belong to the focused level sequence"));
+			return false;
+		}
 	}
 
 	FString TextToImport = InTextToImport;
@@ -2082,10 +2258,7 @@ bool ULevelSequenceEditorSubsystem::PasteBindings(const FString& InTextToImport,
 	TArray<FNotificationInfo> PasteErrors;
 	if (!FSequencerUtilities::PasteBindings(TextToImport, Sequencer.ToSharedRef(), PasteBindingsParams, OutObjectBindings, PasteErrors))
 	{
-		for (FNotificationInfo PasteError : PasteErrors)
-		{
-			FFrame::KismetExecutionMessage(*PasteError.Text.Get().ToString(), ELogVerbosity::Error);
-		}
+		RaisePasteErrors(PasteErrors, TEXT("bindings"));
 		return false;
 	}
 
@@ -2098,6 +2271,10 @@ void ULevelSequenceEditorSubsystem::SnapSectionsToTimelineUsingSourceTimecode(co
 	{
 		FSequencerUtilities::SnapSectionsToTimelineUsingSourceTimecode(Sequencer.ToSharedRef(), Sections);
 	}
+	else
+	{
+		RaiseScriptingError(TEXT("No level sequence is open in Sequencer"));
+	}
 }
 
 void ULevelSequenceEditorSubsystem::SyncSectionsUsingSourceTimecode(const TArray<UMovieSceneSection*>& Sections)
@@ -2105,6 +2282,10 @@ void ULevelSequenceEditorSubsystem::SyncSectionsUsingSourceTimecode(const TArray
 	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
 	{
 		FSequencerUtilities::SyncSectionsUsingSourceTimecode(Sequencer.ToSharedRef(), Sections);
+	}
+	else
+	{
+		RaiseScriptingError(TEXT("No level sequence is open in Sequencer"));
 	}
 }
 
@@ -2132,7 +2313,8 @@ bool ULevelSequenceEditorSubsystem::BakeTransformWithSettings(const TArray<FMovi
 
 void ULevelSequenceEditorSubsystem::FixActorReferences()
 {
-	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
+	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (GetFocusedMovieSceneOrRaise(Sequencer))
 	{
 		FSequencerUtilities::FixActorReferences(Sequencer.ToSharedRef());
 	}
@@ -2140,7 +2322,11 @@ void ULevelSequenceEditorSubsystem::FixActorReferences()
 
 void ULevelSequenceEditorSubsystem::AddActorsToBinding(const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding)
 {
-	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
+	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	UMovieScene* MovieScene = GetFocusedMovieSceneOrRaise(Sequencer);
+	if (MovieScene
+		&& CanEditBinding(ObjectBinding, Sequencer->GetFocusedMovieSceneSequence(), MovieScene)
+		&& CanEditActors(Actors, Sequencer.ToSharedRef()))
 	{
 		FSequencerUtilities::AddActorsToBinding(Sequencer.ToSharedRef(), Actors, ObjectBinding);
 	}
@@ -2148,7 +2334,11 @@ void ULevelSequenceEditorSubsystem::AddActorsToBinding(const TArray<AActor*>& Ac
 
 void ULevelSequenceEditorSubsystem::ReplaceBindingWithActors(const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding)
 {
-	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
+	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	UMovieScene* MovieScene = GetFocusedMovieSceneOrRaise(Sequencer);
+	if (MovieScene
+		&& CanEditBinding(ObjectBinding, Sequencer->GetFocusedMovieSceneSequence(), MovieScene)
+		&& CanEditActors(Actors, Sequencer.ToSharedRef()))
 	{
 		FSequencerUtilities::ReplaceBindingWithActors(Sequencer.ToSharedRef(), Actors, ObjectBinding);
 	}
@@ -2156,7 +2346,12 @@ void ULevelSequenceEditorSubsystem::ReplaceBindingWithActors(const TArray<AActor
 
 void ULevelSequenceEditorSubsystem::RemoveActorsFromBinding(const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding)
 {
-	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
+	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	UMovieScene* MovieScene = GetFocusedMovieSceneOrRaise(Sequencer);
+	if (MovieScene
+		&& CanEditBinding(ObjectBinding, Sequencer->GetFocusedMovieSceneSequence(), MovieScene)
+		&& CanEditActors(Actors, Sequencer.ToSharedRef())
+		&& CanRemoveActorsFromBinding(Actors, Sequencer.ToSharedRef(), ObjectBinding.BindingID))
 	{
 		FSequencerUtilities::RemoveActorsFromBinding(Sequencer.ToSharedRef(), Actors, ObjectBinding);
 	}
@@ -2164,7 +2359,9 @@ void ULevelSequenceEditorSubsystem::RemoveActorsFromBinding(const TArray<AActor*
 
 void ULevelSequenceEditorSubsystem::RemoveAllBindings(const FMovieSceneBindingProxy& ObjectBinding)
 {
-	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
+	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	UMovieScene* MovieScene = GetFocusedMovieSceneOrRaise(Sequencer);
+	if (MovieScene && CanEditBinding(ObjectBinding, Sequencer->GetFocusedMovieSceneSequence(), MovieScene))
 	{
 		FSequencerUtilities::RemoveAllBindings(Sequencer.ToSharedRef(), ObjectBinding);
 	}
@@ -2172,7 +2369,9 @@ void ULevelSequenceEditorSubsystem::RemoveAllBindings(const FMovieSceneBindingPr
 
 void ULevelSequenceEditorSubsystem::RemoveInvalidBindings(const FMovieSceneBindingProxy& ObjectBinding)
 {
-	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
+	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	UMovieScene* MovieScene = GetFocusedMovieSceneOrRaise(Sequencer);
+	if (MovieScene && CanEditBinding(ObjectBinding, Sequencer->GetFocusedMovieSceneSequence(), MovieScene))
 	{
 		FSequencerUtilities::RemoveInvalidBindings(Sequencer.ToSharedRef(), ObjectBinding);
 	}
@@ -2644,34 +2843,61 @@ void ULevelSequenceEditorSubsystem::RebindComponentInternal(const FName& Compone
 		return;
 	}
 
+	UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	if (!FocusedMovieScene)
+	{
+		return;
+	}
+
+	// The selection can hold actor and spawnable bindings alongside the components; only the components are rebound.
 	TArray<FMovieSceneBindingProxy> BindingProxies;
 	for (const FGuid& ObjectBinding : ObjectBindings)
 	{
-		FMovieSceneBindingProxy BindingProxy(ObjectBinding, Sequencer->GetFocusedMovieSceneSequence());
-		BindingProxies.Add(BindingProxy);
+		const FMovieScenePossessable* Possessable = FocusedMovieScene->FindPossessable(ObjectBinding);
+		const UClass* PossessedClass = Possessable ? Possessable->GetPossessedObjectClass() : nullptr;
+		if (Possessable && Possessable->GetParent().IsValid() && PossessedClass && PossessedClass->IsChildOf(UActorComponent::StaticClass()))
+		{
+			BindingProxies.Add(FMovieSceneBindingProxy(ObjectBinding, FocusedSequence));
+		}
 	}
 
-	RebindComponent(BindingProxies, ComponentName);
+	if (!BindingProxies.IsEmpty())
+	{
+		RebindComponent(BindingProxies, ComponentName);
+	}
 }
 
 void ULevelSequenceEditorSubsystem::RebindComponent(const TArray<FMovieSceneBindingProxy>& PossessableBindings, const FName& ComponentName)
 {
 	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
-	{
-		return;
-	}
-
-	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
-	if (!Sequence)
-	{
-		return;
-	}
-
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	UMovieScene* MovieScene = GetFocusedMovieSceneOrRaise(Sequencer);
 	if (!MovieScene)
 	{
 		return;
+	}
+	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
+
+	if (ComponentName.IsNone())
+	{
+		RaiseScriptingError(TEXT("A component name is required"));
+		return;
+	}
+	for (const FMovieSceneBindingProxy& Binding : PossessableBindings)
+	{
+		if (!CanEditBinding(Binding, Sequence, MovieScene))
+		{
+			return;
+		}
+		const FMovieScenePossessable* Possessable = MovieScene->FindPossessable(Binding.BindingID);
+		const FGuid ParentID = Possessable->GetParent();
+		if (!ParentID.IsValid() || !MovieScene->FindBinding(ParentID)
+			|| !Possessable->GetPossessedObjectClass()
+			|| !Possessable->GetPossessedObjectClass()->IsChildOf(UActorComponent::StaticClass()))
+		{
+			RaiseScriptingError(TEXT("All component bindings must have an actor parent"));
+			return;
+		}
 	}
 
 	FScopedTransaction RebindComponent(LOCTEXT("RebindComponent", "Rebind Component"));

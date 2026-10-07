@@ -294,7 +294,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	UE_API void ReplaceBindingWithActors(const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding);
 
-	/** Removes the given actors from the binding */
+	/** Removes the given actors from the binding. Raises an error when the list is empty or any actor is not bound to it. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	UE_API void RemoveActorsFromBinding(const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding);
 
