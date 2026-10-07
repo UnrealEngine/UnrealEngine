@@ -3394,9 +3394,17 @@ void UNiagaraComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	
 	if (bNeedsReinitialize)
 	{
-		ReinitializeSystem();
+		// Don't let an edit start a component that has auto activate disabled, it picks up the change when next activated
+		if (IsActive() || bAutoActivate)
+		{
+			ReinitializeSystem();
+		}
+		else
+		{
+			DestroyInstanceNotComponent();
+		}
 	}
-	
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
