@@ -6556,7 +6556,12 @@ FResult FOnDemandInstallCache::FlushCas(FCacheState& CacheState)
 void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status)
 {
 	uint64 EncodedSize = 0;
-	if (Status == EIoErrorCode::Ok && !Request->IsCancelled())
+	// FIoRequest::Cancel can land after the read completed Ok; cancelled requests skip CreateBuffer, so they must not complete as Ok
+	if (Request->IsCancelled())
+	{
+		Status = EIoErrorCode::Cancelled;
+	}
+	else if (Status == EIoErrorCode::Ok)
 	{
 		FChunkRequest& ChunkRequest = FChunkRequest::GetRef(*Request);
 		const FOnDemandChunkInfo& ChunkInfo = ChunkRequest.ChunkInfo;
