@@ -5,7 +5,11 @@
 #include "MovieSceneBindingProxy.h"
 #include "MovieScenePossessable.h"
 #include "MovieSceneSequence.h"
+#include "Containers/Set.h"
 #include "MovieScene.h"
+#include "MovieSceneFolder.h"
+#include "MovieSceneObjectBindingID.h"
+#include "MovieSceneSequenceID.h"
 #include "MovieSceneSpawnable.h"
 #include "Bindings/MovieSceneSpawnableBinding.h"
 #include "MovieSceneBindingReferences.h"
@@ -16,6 +20,88 @@
 #include "Engine/Engine.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneBindingExtensions)
+
+namespace UE::MovieScene::Private
+{
+	/** Returns the binding's movie scene, or reports an error and returns null when the proxy does not resolve to a binding in it. */
+	UMovieScene* GetResolvedBindingMovieScene(const FMovieSceneBindingProxy& InBinding)
+	{
+		UMovieScene* MovieScene = InBinding.Sequence ? InBinding.Sequence->GetMovieScene() : nullptr;
+		if (!MovieScene || !InBinding.BindingID.IsValid() || !MovieScene->FindBinding(InBinding.BindingID))
+		{
+			FFrame::KismetExecutionMessage(TEXT("Cannot find the requested movie scene binding"), ELogVerbosity::Error);
+			return nullptr;
+		}
+		return MovieScene;
+	}
+
+	void RemoveBindingFromFolders(TArrayView<UMovieSceneFolder* const> Folders, const FGuid& BindingID)
+	{
+		for (UMovieSceneFolder* Folder : Folders)
+		{
+			if (Folder)
+			{
+				if (Folder->GetChildObjectBindings().Contains(BindingID))
+				{
+					Folder->Modify();
+					Folder->RemoveChildObjectBinding(BindingID);
+				}
+				RemoveBindingFromFolders(Folder->GetChildFolders(), BindingID);
+			}
+		}
+	}
+
+	/** Removes a binding together with its child possessables, its tags and its folder entries. Returns whether the binding itself was removed. */
+	bool RemoveBindingAndDependents(UMovieSceneSequence* Sequence, UMovieScene* MovieScene, const FGuid& BindingID, TSet<FGuid>& VisitedBindings)
+	{
+		bool bAlreadyVisited = false;
+		VisitedBindings.Add(BindingID, &bAlreadyVisited);
+		if (bAlreadyVisited)
+		{
+			return true;
+		}
+
+		TArray<FGuid> ChildIDs;
+		for (int32 Index = 0; Index < MovieScene->GetPossessableCount(); ++Index)
+		{
+			const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(Index);
+			if (Possessable.GetParent() == BindingID)
+			{
+				ChildIDs.Add(Possessable.GetGuid());
+			}
+		}
+		for (const FGuid& ChildID : ChildIDs)
+		{
+			RemoveBindingAndDependents(Sequence, MovieScene, ChildID, VisitedBindings);
+		}
+
+		const UE::MovieScene::FFixedObjectBindingID FixedID(BindingID, MovieSceneSequenceID::Root);
+		TArray<FName> TagNames;
+		for (const TPair<FName, FMovieSceneObjectBindingIDs>& Pair : MovieScene->AllTaggedBindings())
+		{
+			for (const FMovieSceneObjectBindingID& ID : Pair.Value.IDs)
+			{
+				if (ID.ReinterpretAsFixed() == FixedID)
+				{
+					TagNames.Add(Pair.Key);
+					break;
+				}
+			}
+		}
+		for (const FName& TagName : TagNames)
+		{
+			MovieScene->UntagBinding(TagName, FixedID);
+		}
+
+#if WITH_EDITORONLY_DATA
+		RemoveBindingFromFolders(MovieScene->GetRootFolders(), BindingID);
+#endif
+
+		Sequence->UnbindPossessableObjects(BindingID);
+
+		return MovieScene->RemovePossessable(BindingID) || MovieScene->RemoveSpawnable(BindingID);
+	}
+}
 
 bool UMovieSceneBindingExtensions::IsValid(const FMovieSceneBindingProxy& InBinding)
 {
@@ -45,8 +131,7 @@ FGuid UMovieSceneBindingExtensions::GetId(const FMovieSceneBindingProxy& InBindi
 
 FText UMovieSceneBindingExtensions::GetDisplayName(const FMovieSceneBindingProxy& InBinding)
 {
-	UMovieScene* MovieScene = InBinding.Sequence ? InBinding.Sequence->GetMovieScene() : nullptr;
-	if (MovieScene && InBinding.BindingID.IsValid())
+	if (UMovieScene* MovieScene = UE::MovieScene::Private::GetResolvedBindingMovieScene(InBinding))
 	{
 		return MovieScene->GetObjectDisplayName(InBinding.BindingID);
 	}
@@ -56,14 +141,18 @@ FText UMovieSceneBindingExtensions::GetDisplayName(const FMovieSceneBindingProxy
 
 void UMovieSceneBindingExtensions::SetDisplayName(const FMovieSceneBindingProxy& InBinding, const FText& InDisplayName)
 {
-	UMovieScene* MovieScene = InBinding.Sequence ? InBinding.Sequence->GetMovieScene() : nullptr;
-	if (MovieScene && InBinding.BindingID.IsValid())
+	UMovieScene* MovieScene = UE::MovieScene::Private::GetResolvedBindingMovieScene(InBinding);
+	if (!MovieScene)
 	{
-#if WITH_EDITORONLY_DATA
-		MovieScene->Modify();
-		MovieScene->SetObjectDisplayName(InBinding.BindingID, InDisplayName);
-#endif
+		return;
 	}
+
+#if WITH_EDITORONLY_DATA
+	MovieScene->Modify();
+	MovieScene->SetObjectDisplayName(InBinding.BindingID, InDisplayName);
+#else
+	FFrame::KismetExecutionMessage(TEXT("Binding display names require editor-only movie scene data"), ELogVerbosity::Error);
+#endif
 }
 
 FString UMovieSceneBindingExtensions::GetName(const FMovieSceneBindingProxy& InBinding)
@@ -144,7 +233,7 @@ void UMovieSceneBindingExtensions::SetSortingOrder(const FMovieSceneBindingProxy
 
 TArray<UMovieSceneTrack*> UMovieSceneBindingExtensions::GetTracks(const FMovieSceneBindingProxy& InBinding)
 {
-	UMovieScene* MovieScene = InBinding.GetMovieScene();
+	UMovieScene* MovieScene = UE::MovieScene::Private::GetResolvedBindingMovieScene(InBinding);
 	if (MovieScene)
 	{
 		if (const FMovieSceneBinding* Binding = MovieScene->FindBinding(InBinding.BindingID))
@@ -163,29 +252,53 @@ void UMovieSceneBindingExtensions::RemoveTrack(const FMovieSceneBindingProxy& In
 		return;
 	}
 
-	UMovieScene* MovieScene = InBinding.GetMovieScene();
-	if (TrackToRemove && MovieScene)
+	UMovieScene* MovieScene = UE::MovieScene::Private::GetResolvedBindingMovieScene(InBinding);
+	if (!MovieScene)
 	{
-		MovieScene->RemoveTrack(*TrackToRemove);
+		return;
+	}
+
+	const FMovieSceneBinding* Binding = MovieScene->FindBinding(InBinding.BindingID);
+	if (!Binding->GetTracks().Contains(TrackToRemove))
+	{
+		FFrame::KismetExecutionMessage(TEXT("Track is not attached to the requested binding"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!MovieScene->RemoveTrack(*TrackToRemove))
+	{
+		FFrame::KismetExecutionMessage(TEXT("Failed to remove the binding track"), ELogVerbosity::Error);
 	}
 }
 
 void UMovieSceneBindingExtensions::Remove(const FMovieSceneBindingProxy& InBinding)
 {
-	UMovieScene* MovieScene = InBinding.GetMovieScene();
+	UMovieScene* MovieScene = UE::MovieScene::Private::GetResolvedBindingMovieScene(InBinding);
 	if (MovieScene)
 	{
-		if (!MovieScene->RemovePossessable(InBinding.BindingID))
+		if (!MovieScene->FindPossessable(InBinding.BindingID) && !MovieScene->FindSpawnable(InBinding.BindingID))
 		{
-			MovieScene->RemoveSpawnable(InBinding.BindingID);
+			FFrame::KismetExecutionMessage(TEXT("Failed to remove the movie scene binding"), ELogVerbosity::Error);
+			return;
 		}
+
+		InBinding.Sequence->Modify();
+		MovieScene->Modify();
+		TSet<FGuid> VisitedBindings;
+		UE::MovieScene::Private::RemoveBindingAndDependents(InBinding.Sequence, MovieScene, InBinding.BindingID, VisitedBindings);
 	}
 }
 
 TArray<UMovieSceneTrack*> UMovieSceneBindingExtensions::FindTracksByType(const FMovieSceneBindingProxy& InBinding, TSubclassOf<UMovieSceneTrack> TrackType)
 {
-	UMovieScene* MovieScene   = InBinding.GetMovieScene();
+	UMovieScene* MovieScene   = UE::MovieScene::Private::GetResolvedBindingMovieScene(InBinding);
 	UClass*      DesiredClass = TrackType.Get();
+
+	if (MovieScene && (!DesiredClass || !DesiredClass->IsChildOf(UMovieSceneTrack::StaticClass())))
+	{
+		FFrame::KismetExecutionMessage(TEXT("FindTracksByType requires a movie scene track class"), ELogVerbosity::Error);
+		return TArray<UMovieSceneTrack*>();
+	}
 
 	if (MovieScene)
 	{
@@ -216,7 +329,7 @@ TArray<UMovieSceneTrack*> UMovieSceneBindingExtensions::FindTracksByExactType(co
 
 UMovieSceneTrack* UMovieSceneBindingExtensions::AddTrack(const FMovieSceneBindingProxy& InBinding, TSubclassOf<UMovieSceneTrack> TrackType)
 {
-	UMovieScene* MovieScene   = InBinding.GetMovieScene();
+	UMovieScene* MovieScene   = UE::MovieScene::Private::GetResolvedBindingMovieScene(InBinding);
 	UClass*      DesiredClass = TrackType.Get();
 
 	if (MovieScene)
@@ -239,7 +352,7 @@ TArray<FMovieSceneBindingProxy> UMovieSceneBindingExtensions::GetChildPossessabl
 {
 	TArray<FMovieSceneBindingProxy> Result;
 
-	UMovieScene* MovieScene = InBinding.GetMovieScene();
+	UMovieScene* MovieScene = UE::MovieScene::Private::GetResolvedBindingMovieScene(InBinding);
 	if (MovieScene)
 	{
 		FMovieSceneSpawnable* Spawnable = MovieScene->FindSpawnable(InBinding.BindingID);
