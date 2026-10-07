@@ -20,6 +20,8 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Misc/FeedbackContext.h"
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "EngineLogs.h"
 #include "UAFTestVars.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -192,7 +194,12 @@ TEST_CASE("OutputBinding::InstanceOverridesOnlyReachInternalAndLocal", "[UAF][un
 		TArray<FVariableOverrides::FOverride> Values;
 		Values.Emplace("Value", FAnimNextParamType::GetType<float>(), reinterpret_cast<uint8*>(&OverrideValue));
 		Overrides->Collection.Emplace(Asset, MoveTemp(Values));
-		TUniquePtr<FUAFAssetInstance> Instance = FOutputBindingTestFixture::CreateInstance(Asset, nullptr, Overrides);
+		TUniquePtr<FUAFAssetInstance> Instance;
+		{
+			// Input and Output overrides are rejected with an expected error
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogAnimation, ELogVerbosity::Fatal);
+			Instance = FOutputBindingTestFixture::CreateInstance(Asset, nullptr, Overrides);
+		}
 		const FAnimNextVariableReference Reference = FAnimNextVariableReference::FromNameUnqualified("Value", Asset);
 		float Value = 0.0f;
 		REQUIRE(Instance->GetVariable(Reference, Value) == EPropertyBagResult::Success);
@@ -309,7 +316,11 @@ TEST_CASE("OutputBinding::RigVMContextBindingKeepsWritableMemoryOffDefaults", "[
 		CAPTURE(Scope);
 		UUAFSharedVariables* Asset = FOutputBindingTestFixture::CreateAsset(Scope);
 		FUAFRigVMEntry NoContext;
-		FOutputBindingTestFixture::BindExternals(NoContext, Asset, nullptr, nullptr);
+		{
+			// Output variables without an output context fail to bind with an expected error
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogAnimation, ELogVerbosity::Fatal);
+			FOutputBindingTestFixture::BindExternals(NoContext, Asset, nullptr, nullptr);
+		}
 		CHECK((NoContext.VM != nullptr) == (Scope == EUAFVariableScope::Input));
 
 		TSharedPtr<FUAFInputVariableContext> Inputs = FUAFInputVariableContext::Create();
