@@ -256,6 +256,11 @@ public:
 private:
 	void FixupHLODSetup(FRuntimePartitionDesc& RuntimePartition);
 
+#if WITH_EDITOR
+	/** Records the HLOD partitions in the current transaction, before changes that FixupHLODSetup makes to them. */
+	static void ModifyHLODPartitions(const FRuntimePartitionDesc& RuntimePartition);
+#endif
+
 	void RemoveIrrelevantCells(FRuntimePartitionStreamingData& StreamingData);
 
 	/** Array of runtime partition descriptors */
