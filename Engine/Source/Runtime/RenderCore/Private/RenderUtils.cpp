@@ -750,7 +750,11 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeDiffuseMipCount(
 	4,
 	TEXT("Number of tail mips of an ambient lighting volume capture cubemap reserved for its diffuse irradiance result (default 4, Bounded in [1,4] mapping to a resolution in from 1x1 to 8x8).\n")
 	TEXT("Changing this at runtime recaptures every ambient lighting volume contributing diffuse when in editor."),
-	ECVF_RenderThreadSafe
+#if WITH_EDITOR
+	ECVF_RenderThreadSafe // We can toggle this cvar only when using the editor which can retrigger capture for the affect cube map
+#else
+	ECVF_RenderThreadSafe | ECVF_ReadOnly
+#endif
 	);
 
 int32 GetAmbientLightingVolumeDiffuseMipCount()
