@@ -853,6 +853,8 @@ namespace AutomationScripts
 					}
 					if (RelativePath != null)
 					{
+						RelativePath = RelativePath.Replace('\\', '/');
+
 						DirectoryReference InputDir = DirectoryReference.Combine(ProjectContentRoot, RelativePath);
 						if (Directory.Exists(InputDir.FullName)==false)
 						{
@@ -2393,12 +2395,12 @@ namespace AutomationScripts
 								var PathParts = PathStr.Split('"');
 								if (PathParts.Length == 3)
 								{
-									var RelativePath = PathParts[1];
+									var RelativePath = PathParts[1].Replace('\\', '/');
 									SC.StageFiles(StagedFileType.NonUFS, DirectoryReference.Combine(ProjectContentRoot, RelativePath), StageFilesSearch.AllDirectories);
 								}
 								else if (PathParts.Length == 1)
 								{
-									var RelativePath = PathParts[0];
+									var RelativePath = PathParts[0].Replace('\\', '/');
 									SC.StageFiles(StagedFileType.UFS, DirectoryReference.Combine(ProjectContentRoot, RelativePath), StageFilesSearch.AllDirectories, StagedDirectoryReference.Combine(StageContentRoot, RelativePath));
 								}
 							}
