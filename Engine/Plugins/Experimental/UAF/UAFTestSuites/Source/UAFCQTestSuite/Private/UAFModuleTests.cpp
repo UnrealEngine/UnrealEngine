@@ -567,7 +567,6 @@ TEST_CLASS(FUAFSystemTests, "Animation.UAF.System")
 			.Then(TEXT("Spawn BP actor in editor level"), [&]()
 			{
 				// Our test mesh is not really valid for use, so suppress some warnings here
-				TestRunner->AddExpectedError(TEXT("Could not write to skeletal mesh component"), EAutomationExpectedErrorFlags::Contains, 4);
 				TestRunner->AddExpectedError(TEXT("Error generating CanonicalBoneSet for SkeletalMesh"));
 				TestRunner->AddExpectedError(TEXT("Skeletal Mesh asset '")); // SkeletalMesh_0' has no render data
 
