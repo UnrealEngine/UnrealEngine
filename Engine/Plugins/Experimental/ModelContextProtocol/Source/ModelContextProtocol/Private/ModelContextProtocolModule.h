@@ -28,6 +28,7 @@ public:
 	[[nodiscard]] virtual FModelContextProtocolServer* GetServer() override;
 	virtual void StartServer(uint32 Port, const FString& UrlPath) override;
 	virtual void StopServer() override;
+	virtual void AutoStartServer() override;
 
 	virtual void SetAnalyticsProvider(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider) override;
 	[[nodiscard]] virtual TSharedPtr<IAnalyticsProviderET> GetAnalyticsProvider() const override;
@@ -54,8 +55,6 @@ public:
 	bool IsToolsetRegistrySubscriptionBound() const { return ToolsetRegistryAdapterManager.IsToolsetRegistrySubscriptionBound(); }
 
 protected:
-
-	void AutoStartServer();
 
 	FDelegateHandle PostEngineInitHandle;
 	FOnRefreshTools OnRefreshToolsDelegate;

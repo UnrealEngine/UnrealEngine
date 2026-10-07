@@ -78,6 +78,9 @@ public:
 	/** Creates and starts the MCP HTTP server on the specified port and URL path. Callers resolve the port and path explicitly (typically via UE::ModelContextProtocol::GetServerPortNumber / GetServerUrlPath) so configured settings are never silently bypassed. */
 	virtual void StartServer(uint32 Port, const FString& UrlPath) = 0;
 
+	/** Starts the server if enabled by settings or the command line, leaving a running server untouched. Applications using bAutoStartServerExternallyManaged need to call this by themselves. */
+	virtual void AutoStartServer() = 0;
+
 	/** Stops and destroys the MCP HTTP server. */
 	virtual void StopServer() = 0;
 

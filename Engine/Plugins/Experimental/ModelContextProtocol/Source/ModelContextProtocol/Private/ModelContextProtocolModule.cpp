@@ -12,6 +12,7 @@
 #include "HAL/IConsoleManager.h"
 #include "IAnalyticsProviderET.h"
 #include "Misc/CoreDelegates.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace UE::ModelContextProtocol::Private
 {
@@ -251,6 +252,13 @@ void FModelContextProtocolModule::StartupModule()
 
 	ToolsetRegistryAdapterManager.Initialize();
 
+	// Commandlets have no external startup flow and must still honor explicit command-line startup.
+	if (GetDefault<UModelContextProtocolSettings>()->bAutoStartServerExternallyManaged && !IsRunningCommandlet())
+	{
+		UE_LOGF(LogModelContextProtocol, Log, "MCP auto-start is externally managed; waiting for AutoStartServer().");
+		return;
+	}
+
 	if (GIsRunning)
 	{
 		AutoStartServer();
@@ -263,7 +271,7 @@ void FModelContextProtocolModule::StartupModule()
 
 void FModelContextProtocolModule::AutoStartServer()
 {
-	if (!UE::ModelContextProtocol::ShouldAutoStartServer())
+	if ((Server && Server->IsRunning()) || !UE::ModelContextProtocol::ShouldAutoStartServer())
 	{
 		return;
 	}
