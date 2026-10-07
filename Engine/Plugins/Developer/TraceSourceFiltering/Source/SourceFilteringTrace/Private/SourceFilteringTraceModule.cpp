@@ -24,9 +24,13 @@ void FSourceFilteringTraceModule::TraceFilterClasses()
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
+	// Only on-disk assets: including in-memory assets would gather the tags of every loaded object, and loaded filter
+	// classes are traced by the loop over all classes below anyway.
 	TArray<FAssetData> Filters;
-	TMultiMap<FName, FString> TagValues = { { FBlueprintTags::NativeParentClassPath, FObjectPropertyBase::GetExportPath(UDataSourceFilter::StaticClass()) } };
-	AssetRegistryModule.Get().GetAssetsByTagValues(TagValues, Filters);
+	FARFilter Filter;
+	Filter.TagsAndValues.Add(FBlueprintTags::NativeParentClassPath, FObjectPropertyBase::GetExportPath(UDataSourceFilter::StaticClass()));
+	Filter.bIncludeOnlyOnDiskAssets = true;
+	AssetRegistryModule.Get().GetAssets(Filter, Filters);
 
 	for (const FAssetData& AssetData : Filters)
 	{
