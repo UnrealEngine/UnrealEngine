@@ -2,6 +2,7 @@
 
 using System.Data.Common;
 using HordeServer.Analytics;
+using HordeServer.Configuration;
 using HordeServer.Plugins;
 
 namespace HordeServer
@@ -21,6 +22,7 @@ namespace HordeServer
 		/// Connection string for the ClickHouse database.
 		/// Example: "Host=localhost;Port=8123;Database=horde_telemetry"
 		/// </summary>
+		[Sensitive]
 		public string ConnectionString { get; set; } = String.Empty;
 
 		/// <summary>

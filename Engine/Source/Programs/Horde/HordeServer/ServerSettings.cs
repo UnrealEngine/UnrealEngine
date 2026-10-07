@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using EpicGames.Horde.Server;
 using EpicGames.Horde.Utilities;
+using HordeServer.Configuration;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Logging;
 
@@ -70,12 +71,14 @@ namespace HordeServer
 		/// <summary>
 		/// Connection string for the Mongo database
 		/// </summary>
+		[Sensitive]
 		public string? MongoConnectionString { get; set; }
 
 		/// <summary>
 		/// MongoDB connection string
 		/// </summary>
 		[Obsolete("Use MongoConnectionString instead")]
+		[Sensitive]
 		public string? DatabaseConnectionString
 		{
 			get => MongoConnectionString;
@@ -258,6 +261,7 @@ namespace HordeServer
 		/// configure your OIDC client as a public client (using PKCE flow without a client secret) instead of a confidential client.
 		/// These tools utilize the EpicGames.OIDC library which only supports public clients with authorization code flow + PKCE.
 		/// </summary>
+		[Sensitive]
 		public string? OidcClientSecret { get; set; }
 
 		/// <summary>
@@ -455,10 +459,12 @@ namespace HordeServer
 		/// Setting it to null will disable Redis use and connection
 		/// See format at https://stackexchange.github.io/StackExchange.Redis/Configuration.html
 		/// </summary>
+		[Sensitive]
 		public string? RedisConnectionString { get; set; }
 
 		/// <inheritdoc cref="RedisConnectionString"/>
 		[Obsolete("Use RedisConnectionString instead")]
+		[Sensitive]
 		public string? RedisConnectionConfig
 		{
 			get => RedisConnectionString;

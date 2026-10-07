@@ -7,3 +7,9 @@ namespace HordeServer.Configuration;
 /// </summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class ResolveSecretAttribute : Attribute;
+
+/// <summary>
+/// Marks a property whose value must not be shown outside the server, eg. through the debug endpoints. Properties with <see cref="ResolveSecretAttribute"/> are treated as sensitive too.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class SensitiveAttribute : Attribute;

@@ -123,6 +123,7 @@ namespace HordeServer.Configuration
 		readonly Dictionary<string, IConfigSource> _sources;
 		readonly IPluginCollection _pluginCollection;
 		readonly JsonSerializerOptions _jsonOptions;
+		readonly JsonSerializerOptions _redactingJsonOptions;
 		readonly RedisKey _snapshotKey = "config-v2";
 		readonly IEnumerable<IDefaultAclModifier> _defaultAclModifiers;
 		readonly IHealthMonitor _health;
@@ -174,6 +175,9 @@ namespace HordeServer.Configuration
 				}
 			}
 			_jsonOptions.Converters.Add(pluginConfigConverter);
+
+			_redactingJsonOptions = JsonUtils.CreateRedactingSerializerOptions(_jsonOptions);
+			_redactingJsonOptions.Converters.Add(new ConfigResourceSerializer(false));
 
 			_ticker = clock.AddSharedTicker<ConfigService>(_tickInterval, TickSharedAsync, logger);
 
@@ -781,6 +785,14 @@ namespace HordeServer.Configuration
 		internal byte[] Serialize(GlobalConfig config)
 		{
 			return JsonSerializer.SerializeToUtf8Bytes(config, _jsonOptions);
+		}
+
+		/// <summary>
+		/// Serializes the config for showing outside the server, with sensitive values redacted and without config resource data
+		/// </summary>
+		internal byte[] SerializeRedacted(GlobalConfig config)
+		{
+			return JsonSerializer.SerializeToUtf8Bytes(config, _redactingJsonOptions);
 		}
 
 		internal GlobalConfig? Deserialize(byte[] data, bool withData)

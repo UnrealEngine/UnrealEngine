@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using HordeServer.Configuration;
 using HordeServer.Plugins;
 
 namespace HordeServer
@@ -16,6 +17,7 @@ namespace HordeServer
 		/// Bound from environment/secrets rather than globals.json: globals.json is a Perforce
 		/// file, and this key is forwarded to every agent that runs a Lore job.
 		/// </summary>
+		[Sensitive]
 		public string ApiKey { get; set; } = String.Empty;
 
 		/// <summary>

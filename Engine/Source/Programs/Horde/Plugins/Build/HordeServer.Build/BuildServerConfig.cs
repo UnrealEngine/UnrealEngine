@@ -6,6 +6,7 @@ using EpicGames.Horde;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Perforce;
+using HordeServer.Configuration;
 using HordeServer.Plugins;
 
 namespace HordeServer
@@ -58,6 +59,7 @@ namespace HordeServer
 		/// <summary>
 		/// The Jira service account API token
 		/// </summary>
+		[Sensitive]
 		public string? JiraApiToken { get; set; }
 
 		/// <summary>
@@ -93,16 +95,19 @@ namespace HordeServer
 		/// <summary>
 		/// Bot token for interacting with Slack (xoxb-*)
 		/// </summary>
+		[Sensitive]
 		public string? SlackToken { get; set; }
 
 		/// <summary>
 		/// Token for opening a socket to slack (xapp-*)
 		/// </summary>
+		[Sensitive]
 		public string? SlackSocketToken { get; set; }
 
 		/// <summary>
 		/// Admin user token for Slack (xoxp-*). This is only required when using the admin endpoints to invite users.
 		/// </summary>
+		[Sensitive]
 		public string? SlackAdminToken { get; set; }
 
 		/// <summary>

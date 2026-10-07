@@ -4,6 +4,7 @@ using System.Security.Claims;
 using EpicGames.Horde.Acls;
 using EpicGames.Horde.Secrets;
 using HordeServer.Acls;
+using HordeServer.Configuration;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
@@ -22,6 +23,7 @@ namespace HordeServer.Secrets
 		/// <summary>
 		/// Key/value pairs associated with this secret
 		/// </summary>
+		[Sensitive]
 		public Dictionary<string, string> Data { get; set; } = new Dictionary<string, string>();
 
 		/// <summary>

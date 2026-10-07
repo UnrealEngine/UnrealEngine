@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using HordeServer.Configuration;
+
 namespace HordeServer.Secrets.Providers
 {
 	/// <summary>
@@ -29,6 +31,7 @@ namespace HordeServer.Secrets.Providers
 		/// More information on this token can be found in the API documentation for <see href="https://developer.hashicorp.com/vault/api-docs#authentication">X-Vault-Token</see>
 		/// </remarks>
 		/// </summary>
+		[Sensitive]
 		public string? PreSharedKey { get; set; }
 
 		/// <summary>

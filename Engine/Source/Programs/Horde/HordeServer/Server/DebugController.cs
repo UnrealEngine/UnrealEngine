@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
@@ -35,6 +36,8 @@ namespace HordeServer.Server
 	public class DebugController : HordeControllerBase
 	{
 		private static readonly Random s_random = new();
+		private static readonly JsonSerializerOptions s_redactingJsonOptions = JsonUtils.CreateRedactingSerializerOptions(JsonUtils.DefaultSerializerOptions);
+		private static readonly string[] s_sensitiveEnvVarFragments = ["SECRET", "PASSWORD", "TOKEN", "KEY", "CREDENTIAL", "CONNECTION"];
 
 		private readonly IMongoService _mongoService;
 		private readonly ConfigService _configService;
@@ -78,11 +81,18 @@ namespace HordeServer.Server
 			{
 				if (pair != null)
 				{
-					content.AppendLine(HttpUtility.HtmlEncode($"{pair.Value.Key}={pair.Value.Value}"));
+					string key = pair.Value.Key.ToString() ?? String.Empty;
+					string? value = IsSensitiveEnvVar(key) ? JsonUtils.RedactValue(pair.Value.Value?.ToString()) : pair.Value.Value?.ToString();
+					content.AppendLine(HttpUtility.HtmlEncode($"{key}={value}"));
 				}
 			}
 			content.Append("</pre></body></html>");
 			return new ContentResult { ContentType = "text/html", StatusCode = (int)HttpStatusCode.OK, Content = content.ToString() };
+		}
+
+		static bool IsSensitiveEnvVar(string name)
+		{
+			return s_sensitiveEnvVarFragments.Any(x => name.Contains(x, StringComparison.OrdinalIgnoreCase));
 		}
 
 		/// <summary>
@@ -105,14 +115,15 @@ namespace HordeServer.Server
 		/// </summary>
 		[HttpGet]
 		[Route("/api/v1/debug/appsettings")]
-		public ActionResult<object> GetAppSettings()
+		public ActionResult GetAppSettings()
 		{
 			if (!_globalConfig.Value.Authorize(ServerAclAction.Debug, User))
 			{
 				return Forbid(ServerAclAction.Debug);
 			}
 
-			return _globalConfig.Value.ServerSettings;
+			byte[] data = JsonSerializer.SerializeToUtf8Bytes(_globalConfig.Value.ServerSettings, s_redactingJsonOptions);
+			return File(data, "application/json");
 		}
 
 		/// <summary>
@@ -120,17 +131,15 @@ namespace HordeServer.Server
 		/// </summary>
 		[HttpGet]
 		[Route("/api/v1/debug/config")]
-		public ActionResult<object> GetConfig()
+		public ActionResult GetConfig()
 		{
 			if (!_globalConfig.Value.Authorize(ServerAclAction.Debug, User))
 			{
 				return Forbid(ServerAclAction.Debug);
 			}
 
-			// Duplicate the config, so we can redact stuff that we don't want to return through the browser
-			byte[] data = _configService.Serialize(_globalConfig.Value);
-			GlobalConfig config = _configService.Deserialize(data, false)!;
-			return config;
+			byte[] data = _configService.SerializeRedacted(_globalConfig.Value);
+			return File(data, "application/json");
 		}
 
 		/// <summary>

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using HordeServer.Analytics;
+using HordeServer.Configuration;
 using HordeServer.Plugins;
 
 namespace HordeServer
@@ -16,6 +17,7 @@ namespace HordeServer
 		/// Connection string for the ODBC connector.
 		/// </summary>
 		/// <remarks>Not ';' terminated.</remarks>
+		[Sensitive]
 		public string ODBCConnectionString { get; set; } = String.Empty;
 
 		/// <summary>

@@ -11,6 +11,7 @@ using EpicGames.Core;
 using EpicGames.Horde.Acls;
 using EpicGames.Horde.Storage;
 using HordeServer.Acls;
+using HordeServer.Configuration;
 using HordeServer.Plugins;
 using HordeServer.Storage.ObjectStores;
 using HordeServer.Utilities;
@@ -330,6 +331,7 @@ namespace HordeServer.Storage
 		public string? AwsRegion { get; set; }
 
 		/// <inheritdoc/>
+		[Sensitive]
 		public string? AzureConnectionString { get; set; }
 
 		/// <inheritdoc/>
@@ -339,6 +341,7 @@ namespace HordeServer.Storage
 		public string? RelayServer { get; set; }
 
 		/// <inheritdoc/>
+		[Sensitive]
 		public string? RelayToken { get; set; }
 
 		/// <inheritdoc/>
