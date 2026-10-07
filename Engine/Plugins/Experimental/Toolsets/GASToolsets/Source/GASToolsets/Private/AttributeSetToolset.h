@@ -2,8 +2,10 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
+#include "UObject/ScriptInterface.h"
 
 #include "AttributeSetToolset.generated.h"
 
@@ -63,7 +65,6 @@ public:
 	/**
 	 * Returns the gameplay attributes defined on a specific AttributeSet class.
 	 * @param ClassName The UClass name to look up, e.g. "UMyHealthSet".
-	 *   Raises a script error if the class is not found or is not an AttributeSet subclass.
 	 * @return A list of attribute descriptors defined on the class.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "AttributeSets")

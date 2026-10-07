@@ -16,6 +16,7 @@ public class GASToolsets : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"GameplayAbilities",
+			"GameplayAbilitiesEditor",
 			"GameplayTags",
 			"GameplayTagsEditor",
 			"Kismet",
