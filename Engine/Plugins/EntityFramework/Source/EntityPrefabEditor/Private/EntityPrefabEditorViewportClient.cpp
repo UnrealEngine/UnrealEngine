@@ -143,8 +143,16 @@ FEntityPrefabEditorViewportClient::FEntityPrefabEditorViewportClient(const TShar
 	EngineShowFlags.DisableAdvancedFeatures();
 	EngineShowFlags.SelectionOutline = true;
 
+	const UEntityPrefabEditorSettings* EditorSettings = GetDefault<UEntityPrefabEditorSettings>();
+
 	// Set if the grid will be drawn
-	DrawHelper.bDrawGrid = GetDefault<UEntityPrefabEditorSettings>()->bShowGridByDefault;
+	DrawHelper.bDrawGrid = EditorSettings->bShowGridByDefault;
+
+	// Lumen show flags are per-viewport and can be toggled through the Show menu (Lighting Features).
+	// Seed them from the user's configured defaults - off unless opted in, since Lumen costs significant
+	// memory per preview viewport.
+	EngineShowFlags.SetLumenGlobalIllumination(EditorSettings->bEnableLumenGIByDefault);
+	EngineShowFlags.SetLumenReflections(EditorSettings->bEnableLumenReflectionsByDefault);
 
 	// The level editor fully supports mode tools and isn't doing any incompatible stuff with the Widget
 	ModeTools->SetWidgetMode(UE::Widget::WM_Translate);
@@ -164,13 +172,7 @@ void FEntityPrefabEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Can
 {
 	const FEngineShowFlags EngineShowFlagsBackup = EngineShowFlags;
 
-	const UEntityPrefabEditorSettings* EditorSettings = GetDefault<UEntityPrefabEditorSettings>();
-	const bool bAllowLumenGI = EditorSettings->bAllowLumenGI;
-	const bool bAllowLumenReflections = EditorSettings->bAllowLumenReflections;
-
-	EngineShowFlags.SetLumenGlobalIllumination(bAllowLumenGI);
-	EngineShowFlags.SetLumenReflections(bAllowLumenReflections);
-	if (bAllowLumenGI || bAllowLumenReflections)
+	if (EngineShowFlags.LumenGlobalIllumination || EngineShowFlags.LumenReflections)
 	{
 		EngineShowFlags.SetTemporalAA(true); // Lumen needs this flag to properly converge
 	}

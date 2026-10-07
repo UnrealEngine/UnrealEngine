@@ -6,8 +6,8 @@
 
 UEntityPrefabEditorSettings::UEntityPrefabEditorSettings()
 	: bShowGridByDefault(true)
-	, bAllowLumenGI(false)
-	, bAllowLumenReflections(false)
+	, bEnableLumenGIByDefault(false)
+	, bEnableLumenReflectionsByDefault(false)
 	, bShowParentRowsWhenFiltered(true)
 	, bExpandNewRows(true)
 	, bShowComponentsInOutliner(true)

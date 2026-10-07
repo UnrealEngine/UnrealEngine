@@ -95,7 +95,7 @@ void FEntityPrefabEditorModule::StartupModule()
 
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
-		SettingsModule->RegisterSettings("Editor", "Plugins", "Entity Prefab Editor",
+		SettingsModule->RegisterSettings("Editor", "ContentEditors", "EntityPrefabEditor",
 			LOCTEXT("EntityPrefabEditorSettingsName", "Entity Prefab Editor"),
 			LOCTEXT("EntityPrefabEditorSettingsDescription", "Configure Entity Prefab Editor."),
 			GetMutableDefault<UEntityPrefabEditorSettings>()
@@ -126,7 +126,7 @@ void FEntityPrefabEditorModule::ShutdownModule()
 {
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
-		SettingsModule->UnregisterSettings("Editor", "Plugins", "Entity Prefab Editor");
+		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "EntityPrefabEditor");
 	}
 
 	if (EntityClassTypeActions && FModuleManager::Get().IsModuleLoaded("AssetTools"))

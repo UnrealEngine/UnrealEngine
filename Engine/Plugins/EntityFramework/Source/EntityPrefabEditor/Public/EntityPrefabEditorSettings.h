@@ -20,11 +20,11 @@ public:
 	UPROPERTY(config, EditAnywhere, Category="Grid")
 	bool bShowGridByDefault;
 
-	UPROPERTY(config, EditAnywhere, Category = GlobalIllumination, meta = (ToolTip = "Allows Lumen Global Illumination in entity prefab editor viewports. This improves visuals and helps with setting up lighting in prefabs at the cost of memory and performance."))
-	bool bAllowLumenGI;
+	UPROPERTY(config, EditAnywhere, Category = "Lumen", meta = (DisplayName = "Enable Lumen GI by Default", ToolTip = "Enables Lumen Global Illumination by default in new entity prefab editor viewports. It can be toggled per viewport in the Show menu (Lighting Features). Lumen improves visuals and helps with setting up lighting in prefabs at the cost of memory and performance."))
+	bool bEnableLumenGIByDefault;
 
-	UPROPERTY(config, EditAnywhere, Category = Reflections, meta = (ToolTip = "Allows Lumen Reflections in entity prefab editor viewports. This improves visuals and helps with setting up lighting in prefabs at the cost of memory and performance."))
-	bool bAllowLumenReflections;
+	UPROPERTY(config, EditAnywhere, Category = "Lumen", meta = (DisplayName = "Enable Lumen Reflections by Default", ToolTip = "Enables Lumen Reflections by default in new entity prefab editor viewports. It can be toggled per viewport in the Show menu (Lighting Features). Lumen improves visuals and helps with setting up lighting in prefabs at the cost of memory and performance."))
+	bool bEnableLumenReflectionsByDefault;
 
 	UPROPERTY(config, EditAnywhere, Category = "Outliner")
 	bool bShowParentRowsWhenFiltered;
