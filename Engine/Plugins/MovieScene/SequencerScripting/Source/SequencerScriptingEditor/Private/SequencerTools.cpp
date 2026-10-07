@@ -376,6 +376,16 @@ bool USequencerToolsFunctionLibrary::ExportLevelSequenceFBX(const FSequencerExpo
 		return false;
 	}
 
+	if (const UMovieScene* MovieScene = InParams.Sequence ? InParams.Sequence->GetMovieScene() : nullptr)
+	{
+		const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
+		if (!PlaybackRange.HasLowerBound() || !PlaybackRange.HasUpperBound() || PlaybackRange.IsEmpty())
+		{
+			FFrame::KismetExecutionMessage(TEXT("The level sequence needs a non-empty, bounded playback range"), ELogVerbosity::Error);
+			return false;
+		}
+	}
+
 	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(InParams.World, RootSequence, Settings, OutActor);
 
 	bool bSuccess = ExportFBXInternal(InParams, Player);
@@ -411,6 +421,20 @@ static USkeletalMeshComponent* GetSkelMeshComponent(IMovieScenePlayer* Player, c
 	return nullptr;
 }
 
+namespace SequencerToolsPrivate
+{
+	bool IsBindingInSequence(const ULevelSequence* Sequence, const FMovieSceneBindingProxy& Binding)
+	{
+		const UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+		if (Binding.Sequence != Sequence || !Binding.BindingID.IsValid() || !MovieScene || !MovieScene->FindBinding(Binding.BindingID))
+		{
+			FFrame::KismetExecutionMessage(TEXT("The binding does not belong to the level sequence"), ELogVerbosity::Error);
+			return false;
+		}
+		return true;
+	}
+}
+
 bool USequencerToolsFunctionLibrary::ExportAnimSequence(UWorld* World, ULevelSequence* Sequence, UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, bool bCreateLink)
 {
 	FCheckCanCompleteDelegate EmptyDelegate;
@@ -419,11 +443,12 @@ bool USequencerToolsFunctionLibrary::ExportAnimSequence(UWorld* World, ULevelSeq
 
 bool USequencerToolsFunctionLibrary::ExportAnimSequenceWaitForDelegate(UWorld* World, ULevelSequence* Sequence, UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, bool bCreateLink, const FCheckCanCompleteDelegate Delegate)
 {
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
-	if (Binding.Sequence != Sequence || !AnimSequence)
+	if (!AnimSequence || !SequencerToolsPrivate::IsBindingInSequence(Sequence, Binding))
 	{
 		return false;
 	}
+
+	UMovieScene* MovieScene = Sequence->GetMovieScene();
 
 	ALevelSequenceActor* OutActor;
 	FMovieSceneSequencePlaybackSettings Settings;
@@ -534,7 +559,7 @@ void USequencerToolsFunctionLibrary::ClearLinkedAnimSequences(ULevelSequence* Le
 
 bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,  UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions,const FMovieSceneBindingProxy& Binding)
 {
-	if (!Sequence || !AnimSequence || !ExportOptions || Binding.Sequence != Sequence)
+	if (!Sequence || !AnimSequence || !ExportOptions || !SequencerToolsPrivate::IsBindingInSequence(Sequence, Binding))
 	{
 		return false;
 	}
