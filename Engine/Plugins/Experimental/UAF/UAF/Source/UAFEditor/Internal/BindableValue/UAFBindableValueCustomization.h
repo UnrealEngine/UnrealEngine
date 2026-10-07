@@ -95,22 +95,6 @@ private:
 	// Whether the return type of the binding requires coercion to target value type
 	bool IsBindingCoerced() const;
 
-	template<typename T = FBindableValueBase, typename FuncType>
-	static void ForEachBindableValue(const TSharedPtr<IPropertyHandle>& InHandle, FuncType&& Func)
-	{
-		if (InHandle.IsValid())
-		{
-			InHandle->EnumerateRawData([&Func](void* RawData, const int32, const int32) -> bool
-			{
-				if (RawData == nullptr)
-				{
-					return true;
-				}
-				return Func(*static_cast<T*>(RawData));
-			});
-		}
-	}
-
 	static bool FirstBindableHasBinding(const TSharedPtr<IPropertyHandle>& InHandle)
 	{
 		bool bResult = false;
@@ -138,43 +122,48 @@ private:
 		}
 	}
 
-	// Applies Mutate to a copy of the single bindable and, only when Mutate reports a change, writes it back via
-	// formatted string so undo / pin-default text round-trip correctly (a direct raw-data write is silently re-imported).
+	// Applies Mutate to a copy of each selected bindable.
+	// When Mutate reports a change for any of them, every copy is written back as text in one call.
+	// This gives one undo step and one notification, and each selected object keeps its own values.
+	// Nothing is written when a selected object has no data, because SetPerObjectValues stops at that object.
 	template <typename BindableType>
 	void ApplyBindableViaFormattedString(TFunctionRef<bool(BindableType*)> Mutate)
 	{
-		if (!PropertyHandle.IsValid())
+		const UScriptStruct* StructType = GetBindableValueScriptStruct();
+		if (!PropertyHandle.IsValid() || StructType == nullptr)
 		{
 			return;
 		}
-		
-		check(IsBindableA<BindableType>());
 
-		FString TextValue;
+		check(StructType->IsChildOf(BindableType::StaticStruct()));
+
+		TArray<FString> PerObjectValues;
 		bool bApply = false;
-		ForEachConstBindableValue<BindableType>(PropertyHandle, [&Mutate, &TextValue, &bApply](const FBindableValueBase& Bindable) -> bool
+		bool bHasMissingData = false;
+		PropertyHandle->EnumerateConstRawData([StructType, &Mutate, &PerObjectValues, &bApply, &bHasMissingData](const void* RawData, const int32, const int32) -> bool
 		{
-			UScriptStruct* StructType = BindableType::StaticStruct();
-			FStructOnScope CopyBuf(BindableType::StaticStruct());
-			StructType->CopyScriptStruct(CopyBuf.GetStructMemory(), &Bindable);
-
-			if (Mutate(reinterpret_cast<BindableType*>(CopyBuf.GetStructMemory())))
+			if (RawData == nullptr)
 			{
-				FStructOnScope DefaultBuf(StructType);
-				StructType->ExportText(TextValue, CopyBuf.GetStructMemory(), DefaultBuf.GetStructMemory(), nullptr, 0, nullptr, true);
-				bApply = true;
+				bHasMissingData = true;
+				return false;
 			}
-			return false;
+
+			FString& TextValue = PerObjectValues.AddDefaulted_GetRef();
+			FStructOnScope CopyBuf(StructType);
+			StructType->CopyScriptStruct(CopyBuf.GetStructMemory(), RawData);
+			bApply |= Mutate(reinterpret_cast<BindableType*>(CopyBuf.GetStructMemory()));
+			StructType->ExportText(TextValue, CopyBuf.GetStructMemory(), CopyBuf.GetStructMemory(), nullptr, 0, nullptr, true);
+			return true;
 		});
 
-		if (bApply)
+		if (bApply && !bHasMissingData)
 		{
-			PropertyHandle->SetValueFromFormattedString(TextValue);
+			PropertyHandle->SetPerObjectValues(PerObjectValues);
 		}
 	};
-	
-	// Stamps InEnumClass onto every selected FBindableEnum (write-all across a multi-object selection).
-	void StampEnumClassOnSelection(UEnum* InEnumClass);
+
+	// Sets InBinding on every selected bindable, and InEnumClass on every selected FBindableEnum when it is not null.
+	void ApplyBinding(const FUAFPropertyBinding& InBinding, UEnum* InEnumClass);
 
 	FText GetBindingDisplayName() const;
 	FText BuildBindingTooltip(const FUAFPropertyBinding& InBinding) const;

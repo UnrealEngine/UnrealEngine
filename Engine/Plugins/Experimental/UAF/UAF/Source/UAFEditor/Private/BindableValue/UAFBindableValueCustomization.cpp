@@ -6,6 +6,7 @@
 #include "DetailWidgetRow.h"
 #include "HAL/IConsoleManager.h"
 #include "PropertyHandle.h"
+#include "ScopedTransaction.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Styling/AppStyle.h"
@@ -214,18 +215,44 @@ FText FBindableValueCustomization::BuildBindingTooltip(const FUAFPropertyBinding
 	return FText::FromString(Builder.ToString());
 }
 
-void FBindableValueCustomization::StampEnumClassOnSelection(UEnum* InEnumClass)
+void FBindableValueCustomization::ApplyBinding(const FUAFPropertyBinding& InBinding, UEnum* InEnumClass)
 {
-	if (!PropertyHandle.IsValid() || InEnumClass == nullptr)
+	const FScopedTransaction Transaction(LOCTEXT("SetBindingTransaction", "Set Binding"));
+
+	// Any cross-asset variable source needs promotion, not only shared-variables assets:
+	// a Local variable of a module/system picked (or dropped) here would otherwise bind
+	// but never resolve at runtime
+	const UUAFRigVMAsset* SourceVariableAsset = Cast<UUAFRigVMAsset>(InBinding.SourceVariable.GetObject());
+	if (SourceVariableAsset && CurrentRigVMAsset.IsValid() && SourceVariableAsset != CurrentRigVMAsset.Get())
 	{
-		return;
+		// Promote variable to public if necessary
+		UncookedOnly::FUtils::EnsureVariableIsPublic(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(SourceVariableAsset), InBinding.SourceVariable.GetName());
+		// Introduce shared variables reference if required
+		if (const UUAFSharedVariables* SourceSharedVariables = Cast<UUAFSharedVariables>(SourceVariableAsset))
+		{
+			UncookedOnly::FUtils::EnsureSharedVariableDependency(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(CurrentRigVMAsset.Get()), SourceSharedVariables);
+		}
 	}
 
-	ForEachBindableValue<FBindableEnum>(PropertyHandle, [InEnumClass](FBindableEnum& Bindable) -> bool
+	// Promote function to public if necessary
+	const UObject* SourceFunctionOwner = InBinding.SourceFunction.GetObject();
+	if (SourceFunctionOwner && SourceFunctionOwner != CurrentRigVMAsset.Get())
 	{
-		Bindable.SetEnumClass(InEnumClass);
+		UncookedOnly::FUtils::EnsureFunctionIsPublic(InBinding.SourceFunction);
+	}
+
+	const bool bSetEnumClass = InEnumClass != nullptr && IsBindableA<FBindableEnum>();
+	ApplyBindableViaFormattedString<FBindableValueBase>([&InBinding, InEnumClass, bSetEnumClass](FBindableValueBase* Bindable) -> bool
+	{
+		if (bSetEnumClass)
+		{
+			static_cast<FBindableEnum*>(Bindable)->SetEnumClass(InEnumClass);
+		}
+		Bindable->SetBinding(InBinding);
 		return true;
 	});
+
+	RefreshDetailsView();
 }
 
 const FBindableValueBase* FBindableValueCustomization::GetFirstBindable() const
@@ -510,11 +537,12 @@ void FBindableValueCustomization::HandleRemoveBinding()
 		return;
 	}
 
-	FBindableCustomizationUtils::ApplyBindingEdit(PropertyHandle, LOCTEXT("ClearBindingTransaction", "Clear Binding"), []()
+	const FScopedTransaction Transaction(LOCTEXT("ClearBindingTransaction", "Clear Binding"));
+	ApplyBindableViaFormattedString<FBindableValueBase>([](FBindableValueBase* Bindable) -> bool
 	{
-	}, [](void* InData)
-	{
-		static_cast<FBindableValueBase*>(InData)->ClearBinding();
+		const bool bHadBinding = Bindable->HasBinding();
+		Bindable->ClearBinding();
+		return bHadBinding;
 	});
 
 	RefreshDetailsView();
@@ -612,21 +640,9 @@ TSharedRef<SWidget> FBindableValueCustomization::BuildConstantValueWidget()
 					Handle->GetValue(Value);
 					return Value;
 				})
-				.OnEnumSelectionChanged_Lambda([Handle = PropertyHandle, StructType = BindableType](int32 NewValue, ESelectInfo::Type)
+				.OnEnumSelectionChanged_Lambda([Handle = ConstantValueHandle](int32 NewValue, ESelectInfo::Type)
 				{
-					FString TextValue;
-					ForEachConstBindableValue<FBindableEnum>(Handle,
-						[&TextValue, NewValue, StructType](const FBindableEnum& BindableEnum) -> bool
-						{
-							FStructOnScope CopyBuf(StructType);
-							StructType->CopyScriptStruct(CopyBuf.GetStructMemory(), &BindableEnum);
-							static_cast<FBindableEnum*>(static_cast<void*>(CopyBuf.GetStructMemory()))->SetConstantValue(NewValue);
-
-							StructType->ExportText(TextValue, CopyBuf.GetStructMemory(), CopyBuf.GetStructMemory(), nullptr, 0, nullptr, /*bAllowNativeOverride=*/true);
-							return false;
-						});
-
-					Handle->SetValueFromFormattedString(TextValue);
+					Handle->SetValue(NewValue);
 				});
 		}
 	}
@@ -842,40 +858,6 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 
 	const FAnimNextParamType TargetParamType = GetBindableParamType();
 
-	// Sets a binding by modifying raw data directly and firing a property change notification
-	auto SetBindingDirect = [this](TSharedPtr<IPropertyHandle> Handle, const FUAFPropertyBinding& InBinding)
-	{
-		FBindableCustomizationUtils::ApplyBindingEdit(Handle, LOCTEXT("SetBindingTransaction", "Set Binding"), [this, &InBinding]()
-		{
-			// Any cross-asset variable source needs promotion, not only shared-variables assets:
-			// a Local variable of a module/system picked (or dropped) here would otherwise bind
-			// but never resolve at runtime
-			const UUAFRigVMAsset* SourceVariableAsset = Cast<UUAFRigVMAsset>(InBinding.SourceVariable.GetObject());
-			if (SourceVariableAsset && CurrentRigVMAsset.IsValid() && SourceVariableAsset != CurrentRigVMAsset.Get())
-			{
-				// Promote variable to public if necessary
-				UncookedOnly::FUtils::EnsureVariableIsPublic(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(SourceVariableAsset), InBinding.SourceVariable.GetName());
-				// Introduce shared variables reference if required
-				if (const UUAFSharedVariables* SourceSharedVariables = Cast<UUAFSharedVariables>(SourceVariableAsset))
-				{
-					UncookedOnly::FUtils::EnsureSharedVariableDependency(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(CurrentRigVMAsset.Get()), SourceSharedVariables);
-				}
-			}
-
-			// Promote function to public if necessary
-			const UObject* SourceFunctionOwner = InBinding.SourceFunction.GetObject();
-			if (SourceFunctionOwner && SourceFunctionOwner != CurrentRigVMAsset.Get())
-			{
-				UncookedOnly::FUtils::EnsureFunctionIsPublic(InBinding.SourceFunction);
-			}
-		}, [&InBinding](void* InData)
-		{
-			static_cast<FBindableValueBase*>(InData)->SetBinding(InBinding);
-		});
-
-		RefreshDetailsView();
-	};
-
 	FVariablePickerArgs PickerArgs;
 	{
 		if (TargetParamType.IsValid() && ShouldApplyPickerTypeFilter(BindableStructType, bHasRequiredBindingMetadataTag))
@@ -896,28 +878,20 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 		}
 
 		// Write a Variable binding.
-		PickerArgs.OnVariablePicked = FOnVariablePicked::CreateSPLambda(this, [this, SetBindingDirect](const FAnimNextSoftVariableReference& SoftRef, const FAnimNextParamType& Type)
+		PickerArgs.OnVariablePicked = FOnVariablePicked::CreateSPLambda(this, [this](const FAnimNextSoftVariableReference& SoftRef, const FAnimNextParamType& Type)
 		{
-			// Stamp EnumClass on the raw data BEFORE the notify from SetBindingDirect fires any post-edit notifies
-			if (IsBindableA<FBindableEnum>() && Type.IsValid())
-			{
-				StampEnumClassOnSelection(const_cast<UEnum*>(Cast<UEnum>(Type.GetValueTypeObject())));
-			}
+			UEnum* EnumClass = Type.IsValid() ? const_cast<UEnum*>(Cast<UEnum>(Type.GetValueTypeObject())) : nullptr;
 
 			FUAFPropertyBinding NewBinding;
 			NewBinding.SourceType = EUAFBindingSourceType::Variable;
 			NewBinding.SourceVariable = FAnimNextVariableReference(SoftRef);
-			SetBindingDirect(PropertyHandle, NewBinding);
-
+			ApplyBinding(NewBinding, EnumClass);
 		});
 
 		// Write a SubProperty binding.
-		PickerArgs.OnSubPropertyVariablePicked = FOnSubPropertyVariablePicked::CreateSPLambda(this, [this, SetBindingDirect](const FAnimNextSoftVariableReference& TopVarRef, const TArray<FName>& SubPropertyPath, const FAnimNextParamType& LeafType)
+		PickerArgs.OnSubPropertyVariablePicked = FOnSubPropertyVariablePicked::CreateSPLambda(this, [this](const FAnimNextSoftVariableReference& TopVarRef, const TArray<FName>& SubPropertyPath, const FAnimNextParamType& LeafType)
 		{
-			if (IsBindableA<FBindableEnum>() && LeafType.IsValid())
-			{
-				StampEnumClassOnSelection(const_cast<UEnum*>(Cast<UEnum>(LeafType.GetValueTypeObject())));
-			}
+			UEnum* EnumClass = LeafType.IsValid() ? const_cast<UEnum*>(Cast<UEnum>(LeafType.GetValueTypeObject())) : nullptr;
 
 			FUAFPropertyBinding NewBinding;
 			NewBinding.SourceType = EUAFBindingSourceType::SubProperty;
@@ -926,7 +900,7 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 			{
 				NewBinding.SubPropertyPath.AddPathSegment(Seg);
 			}
-			SetBindingDirect(PropertyHandle, NewBinding);
+			ApplyBinding(NewBinding, EnumClass);
 
 			FSlateApplication::Get().DismissAllMenus();
 		});
@@ -985,19 +959,16 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 		.TargetType(TargetParamType)
 		.BindableStruct(BindableStructType)
 		.UsingAsset(CurrentRigVMAsset)
-		.OnBindingDropped(SBindableValueDropTarget::FOnBindingDropped::CreateSPLambda(this, [this, SetBindingDirect, BindableStructType](const FUAFPropertyBinding& InBinding)
+		.OnBindingDropped(SBindableValueDropTarget::FOnBindingDropped::CreateSPLambda(this, [this](const FUAFPropertyBinding& InBinding)
 		{
-			// Sync up enum class as pre-change
+			UEnum* EnumClass = nullptr;
 			if (IsBindableA<FBindableEnum>())
 			{
 				const FAnimNextParamType SourceType = UncookedOnly::BindingPropertyUtils::Validation::GetBindingValueType(InBinding);
-				if (UEnum* EnumClass = const_cast<UEnum*>(Cast<UEnum>(SourceType.GetValueTypeObject())))
-				{
-					StampEnumClassOnSelection(EnumClass);
-				}
+				EnumClass = const_cast<UEnum*>(Cast<UEnum>(SourceType.GetValueTypeObject()));
 			}
 
-			SetBindingDirect(PropertyHandle, InBinding);
+			ApplyBinding(InBinding, EnumClass);
 		}))
 		[
 			SNew(SHorizontalBox)
@@ -1149,7 +1120,7 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 							]
 						]
 					]
-					.OnGetMenuContent_Lambda([this, PickerArgs, SetBindingDirect, TargetParamType]() -> TSharedRef<SWidget>
+					.OnGetMenuContent_Lambda([this, PickerArgs, TargetParamType]() -> TSharedRef<SWidget>
 					{
 						TSharedRef<SWidgetSwitcher> Switcher = SNew(SWidgetSwitcher);
 
@@ -1174,7 +1145,7 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 							{
 								return UncookedOnly::BindingPropertyUtils::Validation::CanFunctionBindToType(InHeader, TargetParamType);
 							})
-							.OnRigVMFunctionPicked(FOnRigVMFunctionPicked::CreateSPLambda(this, [this, Handle = PropertyHandle, SetBindingDirect, WeakAsset = CurrentRigVMAsset](const FRigVMGraphFunctionHeader& InHeader)
+							.OnRigVMFunctionPicked(FOnRigVMFunctionPicked::CreateSPLambda(this, [this](const FRigVMGraphFunctionHeader& InHeader)
 							{
 								if (!InHeader.IsValid())
 								{
@@ -1187,7 +1158,7 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 									FUAFPropertyBinding NewBinding;
 									NewBinding.SourceType = EUAFBindingSourceType::Function;
 									NewBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(InHeader, Asset);
-									SetBindingDirect(Handle, NewBinding);
+									ApplyBinding(NewBinding, nullptr);
 								}
 							}))
 						];
@@ -1361,7 +1332,7 @@ void FBindableValueCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> 
 			})));
 	}
 
-	// All other types: intentionally empty -- suppresses ConstantValue and Binding as separate child rows.
+	// All other types: intentionally empty, which hides the ConstantValue child row.
 }
 
 } // namespace UE::UAF::Editor

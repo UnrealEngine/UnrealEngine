@@ -11,6 +11,7 @@
 #include "PropertyBindingDataView.h"
 #include "PropertyBindingPath.h"
 #include "StructUtils/PropertyBag.h"
+#include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UnrealType.h"
 #include "Variables/UAFVariableTypeConversion.h"
 
@@ -360,11 +361,12 @@ FTransform FBindableTransform::GetValue(FUAFAssetInstance* Instance) const
 
 int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 {
-	if (!Binding.IsValid() || !Instance)
+	const FUAFPropertyBinding* OptBinding = GetBinding();
+	if (!OptBinding || !Instance)
 	{
 		return ConstantValue;
 	}
-	const FUAFPropertyBinding& ResolvedBinding = *Binding;
+	const FUAFPropertyBinding& ResolvedBinding = *OptBinding;
 
 	// ConstantValue's property is the typed target for the sub-property and function sources
 	static const FProperty* CachedProp = FBindableEnum::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBindableEnum, ConstantValue));
@@ -446,7 +448,8 @@ void FBindableStruct::GetValueToMem(
 	void*                OutMem) const
 {
 	// No binding or null instance: copy ConstantValue
-	if (!Binding.IsValid() || !Instance)
+	const FUAFPropertyBinding* OptBinding = GetBinding();
+	if (!OptBinding || !Instance)
 	{
 		if (ensureMsgf(!ConstantValue.IsValid() || ConstantValue.GetScriptStruct() == ExpectedStruct,
 			TEXT("FBindableStruct::GetValue type mismatch: expected %s, ConstantValue is %s"),
@@ -465,7 +468,7 @@ void FBindableStruct::GetValueToMem(
 		return;
 	}
 
-	const FUAFPropertyBinding& ResolvedBinding = *Binding;
+	const FUAFPropertyBinding& ResolvedBinding = *OptBinding;
 
 	// Helper: fall back to ConstantValue or zero-init
 	auto CopyConstantOrInit = [this, ExpectedStruct, OutMem]()
@@ -918,20 +921,22 @@ FAnimNextParamType FBindableValueBase::GetBindableValueType(const UScriptStruct*
 
 bool FBindableValueBase::Serialize(FArchive& Ar)
 {
-	bool bHasBinding = Binding.IsValid();
-	Ar << bHasBinding;
+	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 
-	if (bHasBinding)
+	if (Ar.IsLoading() && Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::UAFBindableValueBindingInstancedStruct)
 	{
-		if (Ar.IsLoading())
+		bool bHasBinding = false;
+		Ar << bHasBinding;
+
+		if (bHasBinding)
 		{
-			Binding = MakeUnique<FUAFPropertyBinding>();
+			FUAFPropertyBinding& LegacyBinding = Binding.InitializeAs();
+			FUAFPropertyBinding::StaticStruct()->SerializeItem(Ar, &LegacyBinding, nullptr);
 		}
-		FUAFPropertyBinding::StaticStruct()->SerializeItem(Ar, Binding.Get(), nullptr);
-	}
-	else if (Ar.IsLoading())
-	{
-		Binding.Reset();
+		else
+		{
+			Binding.Reset();
+		}
 	}
 
 	return false; // returning false tells UE to continue with default property serialization for remaining members
@@ -941,45 +946,8 @@ bool FBindableValueBase::Serialize(FArchive& Ar)
 // FBindableValueBase — text export/import helpers
 //------------------------------------------------------------------------------
 
-static const TCHAR* BindingPropertyName = TEXT("__Binding");
-
-// IMPORTANT: __Binding must ALWAYS be exported, even when no binding is set.
-//
-// The RigVM controller's SetPinDefaultValue (RigVMController.cpp) compares the new text
-// against the pin's stored default value. For FBindable types with native import/export,
-// the pin has no sub-pins and the comparison happens on the full struct text. When the
-// editor customization modifies a binding (via direct raw data mutation + NotifyPostChange),
-// the notification chain exports the struct to text and calls SetPinDefaultValue. The
-// exported text must DIFFER from the pin's stored text so the controller detects the change:
-//     if(InPin->GetDefaultValue() != ClampedDefaultValue)  // RigVMController.cpp
-//
-// Without __Binding=(), clearing a binding produces the same text as the stored (pre-binding)
-// value, and the change is silently lost -- the pin default is never updated.
-//
-// DO NOT remove this always-export behavior without updating the editor binding customization
-// (UAFBindableValueCustomization.cpp) to use a different change-detection mechanism.
-void FBindableValueBase::ExportBindingText(FString& ValueStr, const FUAFPropertyBinding* InBinding, int32 PortFlags)
-{
-	FString BindingText;
-	if (InBinding)
-	{
-		FUAFPropertyBinding::StaticStruct()->ExportText(BindingText, InBinding, nullptr, nullptr, PortFlags, nullptr, true);
-	}
-	else
-	{
-		BindingText = TEXT("()");
-	}
-
-	// Insert __Binding=(...) or __Binding=() before the closing )
-	if (ValueStr.Len() > 0 && ValueStr[ValueStr.Len() - 1] == TCHAR(')'))
-	{
-		// Only add comma separator if there are existing properties between the parens (more than just "()")
-		const bool bHasExistingContent = ValueStr.Len() > 2;
-		ValueStr.InsertAt(ValueStr.Len() - 1, FString::Printf(TEXT("%s%s=%s"),
-			bHasExistingContent ? TEXT(",") : TEXT(""),
-			BindingPropertyName, *BindingText));
-	}
-}
+// Text saved before the binding became a reflected property holds it in this field.
+static const TCHAR* LegacyBindingFieldName = TEXT("__Binding");
 
 namespace UE::UAF::Private
 {
@@ -1116,16 +1084,19 @@ namespace UE::UAF::Private
 	}
 }
 
-/** 
- *  Creates a copy of THIS struct's text (up to its matching ')') with its own top-level __Binding=(...) stripped out.
- *  The Buffer may contain text for sibling properties — only the first (...) is copied. 
- */
-static FString RemoveBindingFromText(const TCHAR* Buffer)
+// Imports the value of a legacy __Binding field.
+// "()" is the marker for no binding.
+// Errors go to ErrorText, or to GLog when ErrorText is null.
+static void ImportLegacyBindingText(const FString& BindingText, TInstancedStruct<FUAFPropertyBinding>& OutBinding, int32 PortFlags, FOutputDevice* ErrorText)
 {
-	FString Text = FString::ConstructFromPtrSize(Buffer, UE::UAF::Private::GetStructTextLength(Buffer));
-	FString Unused;
-	UE::UAF::Private::ExtractTopLevelField(Text, BindingPropertyName, Unused);
-	return Text;
+	if (BindingText == TEXT("()"))
+	{
+		OutBinding.Reset();
+		return;
+	}
+
+	FUAFPropertyBinding& ImportedBinding = OutBinding.InitializeAs();
+	FUAFPropertyBinding::StaticStruct()->ImportText(*BindingText, &ImportedBinding, nullptr, PortFlags, ErrorText != nullptr ? ErrorText : GLog, TEXT("FUAFPropertyBinding"), /*bAllowNativeOverride=*/false);
 }
 
 /** Advances Buffer past the outermost (...) struct text. */
@@ -1159,7 +1130,7 @@ static bool IsPlainValueText(TNotNull<const UScriptStruct*> BindableStruct, cons
 	const TCHAR* FieldNameStart = FAsciiSet::Skip(Buffer + 1, WhitespaceCharacters);
 	TStringBuilder<64> FieldNameText;
 	const TCHAR* FieldNameEnd = FPropertyHelpers::ReadToken(FieldNameStart, FieldNameText);
-	if (FieldNameEnd == nullptr || FieldNameEnd == FieldNameStart || FieldNameText.ToView() == BindingPropertyName)
+	if (FieldNameEnd == nullptr || FieldNameEnd == FieldNameStart || FieldNameText.ToView() == LegacyBindingFieldName)
 	{
 		return false;
 	}
@@ -1226,83 +1197,51 @@ static const TCHAR* ImportPlainValueText(FBindableStruct& Bindable, TNotNull<con
 	return Result;
 }
 
-bool FBindableValueBase::ImportBindingText(const TCHAR*& Buffer, TUniquePtr<FUAFPropertyBinding>& OutBinding, int32 PortFlags)
+bool FBindableValueBase::ImportBindableText(TNonNullPtr<const UScriptStruct> InStruct, const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
 {
-	// Only THIS struct's own top-level __Binding counts: the Buffer may continue with sibling properties of a parent
-	// struct, and nested bindables (e.g. inside container elements) carry their own __Binding.
-	FString StructText = FString::ConstructFromPtrSize(Buffer, UE::UAF::Private::GetStructTextLength(Buffer));
-	FString BindingText;
+	using namespace UE::UAF::Private;
 
-	// __Binding=() is the empty marker emitted by ExportBindingText when no binding is set.
-	// Treat it as no-binding rather than importing a default-constructed FUAFPropertyBinding.
-	if (UE::UAF::Private::ExtractTopLevelField(StructText, BindingPropertyName, BindingText) && BindingText != TEXT("()"))
-	{
-		OutBinding = MakeUnique<FUAFPropertyBinding>();
-		FUAFPropertyBinding::StaticStruct()->ImportText(*BindingText,
-			OutBinding.Get(),
-			nullptr,
-			PortFlags,
-			GLog,
-			TEXT("FUAFPropertyBinding"),
-			/*bAllowNativeOverride=*/false);
-	}
-	else
-	{
-		OutBinding.Reset();
-	}
-	return true;
-}
+	auto StructNameGetter = [InStruct]() { return InStruct->GetName(); };
 
-bool FBindableValueBase::ExportTextItem(FString& ValueStr, const FBindableValueBase& DefaultValue,
-	UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
-{
-	// Pass `this` as both Value and Defaults to force ALL UPROPERTYs to be exported.
-	// FProperty::ExportText_Direct unconditionally exports when Data==Delta (pointer equality).
-	// This avoids two issues:
-	// 1. The self-comparison issue when callers pass Data as both value and default
-	//    (e.g. FRigVMMemoryStorageStruct::GetDataAsString).
-	// 2. Properties whose value happens to match a default-constructed instance being omitted
-	//    (e.g. FBindableEnum::ConstantValue == 0 matching the default int32 value).
-	FBindableValueBase::StaticStruct()->ExportText(ValueStr,
-		this,
-		this,
-		Parent,
-		PortFlags,
-		ExportRootScope,
-		/*bAllowNativeOverride=*/false);
-	ExportBindingText(ValueStr, Binding.Get(), PortFlags);
+	Buffer = FAsciiSet::Skip(Buffer, WhitespaceCharacters);
+
+	if (*Buffer == TCHAR('('))
+	{
+		// Only this struct's own top-level __Binding counts.
+		// The Buffer may continue with sibling properties of a parent struct, and nested bindables carry their own __Binding.
+		const int32 StructTextLength = GetStructTextLength(Buffer);
+		FString StructText = FString::ConstructFromPtrSize(Buffer, StructTextLength);
+		FString LegacyBindingText;
+		if (ExtractTopLevelField(StructText, LegacyBindingFieldName, LegacyBindingText))
+		{
+			// Import the text without the legacy field, which is not a property, then import the binding on its own.
+			if (InStruct->ImportText(*StructText, this, Parent, PortFlags, ErrorText, StructNameGetter, /*bAllowNativeOverride=*/false) == nullptr)
+			{
+				Buffer = nullptr;
+				return true;
+			}
+
+			ImportLegacyBindingText(LegacyBindingText, Binding, PortFlags, ErrorText);
+			Buffer += StructTextLength;
+			return true;
+		}
+	}
+
+	Buffer = InStruct->ImportText(Buffer, this, Parent, PortFlags, ErrorText, StructNameGetter, /*bAllowNativeOverride=*/false);
 	return true;
 }
 
 bool FBindableValueBase::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags,
 	UObject* Parent, FOutputDevice* ErrorText)
 {
-	ImportBindingText(Buffer, Binding, PortFlags);
-	// Import from a clean copy without __Binding to avoid "Unknown property" warnings
-	// (the RigVM pin validation treats any import warning as an error and rejects the value).
-	FString CleanText = RemoveBindingFromText(Buffer);
-	const TCHAR* CleanPtr = *CleanText;
-	const TCHAR* Result = FBindableValueBase::StaticStruct()->ImportText(CleanPtr, this, Parent, PortFlags, ErrorText,
-		TEXT("FBindableValueBase"), /*bAllowNativeOverride=*/false);
-	if (Result)
-	{
-		AdvancePastStructText(Buffer);
-	}
-	return Result != nullptr;
+	return ImportBindableText(FBindableValueBase::StaticStruct(), Buffer, PortFlags, Parent, ErrorText);
 }
 
 //------------------------------------------------------------------------------
-// Per-type ExportTextItem/ImportTextItem implementations
+// Per-type ImportTextItem implementations
 //------------------------------------------------------------------------------
 
 #define IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(StructType) \
-	bool StructType::ExportTextItem(FString& ValueStr, const StructType& DefaultValue, \
-		UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const \
-	{ \
-		StructType::StaticStruct()->ExportText(ValueStr, this, this, Parent, PortFlags, ExportRootScope, /*bAllowNativeOverride=*/false); \
-		ExportBindingText(ValueStr, Binding.Get(), PortFlags); \
-		return true; \
-	} \
 	bool StructType::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, \
 		UObject* Parent, FOutputDevice* ErrorText) \
 	{ \
@@ -1319,16 +1258,7 @@ bool FBindableValueBase::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags,
 			Buffer = Result; \
 			return true; \
 		} \
-		ImportBindingText(Buffer, Binding, PortFlags); \
-		FString CleanText = RemoveBindingFromText(Buffer); \
-		const TCHAR* CleanPtr = *CleanText; \
-		const TCHAR* Result = StructType::StaticStruct()->ImportText(CleanPtr, this, Parent, PortFlags, ErrorText, \
-			TEXT(#StructType), /*bAllowNativeOverride=*/false); \
-		if (Result) \
-		{ \
-			AdvancePastStructText(Buffer); \
-		} \
-		return Result != nullptr; \
+		return ImportBindableText(StructType::StaticStruct(), Buffer, PortFlags, Parent, ErrorText); \
 	}
 
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableBool)
@@ -1349,41 +1279,34 @@ IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableObject)
 
 namespace UE::UAF::Private
 {
-	static const TCHAR* BindableContainerValuesFieldName = TEXT("Values");
-}
+	// Text saved before the container used the default text export holds the constant's value text in this field.
+	static const TCHAR* LegacyBindableContainerValuesFieldName = TEXT("Values");
 
-// Text form: (ContainerType=..,ValueType=..,ValueTypeObject=..,Values=<value text>,__Binding=(..)). The bag itself is not
-// exported: its text names a generated layout struct that a new session cannot resolve, so the layout travels as the
-// declared type and the values as the value property's own text.
-bool FBindableContainer::ExportTextItem(FString& ValueStr, const FBindableContainer& DefaultValue,
-	UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
-{
-	ValueStr += TEXT("(");
-	bool bFirst = true;
+	// Name of FInstancedPropertyBag's protected Value property.
+	static const TCHAR* PropertyBagValueFieldName = TEXT("Value");
 
-	// Write out ContainerType, ValueType, & ValueTypeObject via property iteration.
-	for (TFieldIterator<FProperty> It(FBindableContainer::StaticStruct()); It; ++It)
+	// Imports the text "(Value=<layout struct path>(...))" that the default export writes for a bag into InOutBag.
+	// The layout struct is generated, and its name hashes the property IDs, so the path may not resolve in this session.
+	// The path is skipped and the values are read into InOutBag's own layout instead.
+	static bool ImportContainerBagText(FString BagText, FInstancedPropertyBag& InOutBag, UObject* Parent, int32 PortFlags, FOutputDevice* ErrorText)
 	{
-		if (It->GetFName() == GET_MEMBER_NAME_CHECKED(FBindableContainer, ConstantValue))
+		FString InstancedStructText;
+		if (!ExtractTopLevelField(BagText, PropertyBagValueFieldName, InstancedStructText))
 		{
-			continue;
+			return true;
 		}
-		ValueStr += bFirst ? TEXT("") : TEXT(",");
-		bFirst = false;
-		ValueStr += It->GetName() + TEXT("=");
-		It->ExportTextItem_InContainer(ValueStr, this, nullptr, Parent, PortFlags, ExportRootScope);
-	}
 
-	// Write out constant value
-	if (const FProperty* ValueProperty = GetValueProperty())
-	{
-		ValueStr += FString::Printf(TEXT("%s%s="), bFirst ? TEXT("") : TEXT(","), UE::UAF::Private::BindableContainerValuesFieldName);
-		ValueProperty->ExportTextItem_Direct(ValueStr, GetConstantValueMemory(), nullptr, Parent, PortFlags, ExportRootScope);
-	}
-	ValueStr += TEXT(")");
+		// A struct path without values is "None", which means the bag held no value
+		const int32 ValuesStart = InstancedStructText.Find(TEXT("("));
+		const UPropertyBag* BagStruct = InOutBag.GetPropertyBagStruct();
+		if (ValuesStart == INDEX_NONE || BagStruct == nullptr)
+		{
+			return true;
+		}
 
-	ExportBindingText(ValueStr, Binding.Get(), PortFlags);
-	return true;
+		const TCHAR* ValuesPtr = *InstancedStructText + ValuesStart;
+		return BagStruct->ImportText(ValuesPtr, InOutBag.GetMutableValue().GetMemory(), Parent, PortFlags, ErrorText, BagStruct->GetName()) != nullptr;
+	}
 }
 
 bool FBindableContainer::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
@@ -1392,10 +1315,16 @@ bool FBindableContainer::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, U
 	// declared type takes the text's type.
 	const FAnimNextParamType DeclaredType = GetValueType();
 
-	ImportBindingText(Buffer, Binding, PortFlags);
-	FString CleanText = RemoveBindingFromText(Buffer);
-	FString ValuesText;
-	const bool bHasValues = UE::UAF::Private::ExtractTopLevelField(CleanText, UE::UAF::Private::BindableContainerValuesFieldName, ValuesText);
+	// Only this struct's own top-level fields count: the Buffer may continue with sibling properties of a parent struct
+	FString CleanText = FString::ConstructFromPtrSize(Buffer, UE::UAF::Private::GetStructTextLength(Buffer));
+	FString LegacyBindingText;
+	const bool bHasLegacyBinding = UE::UAF::Private::ExtractTopLevelField(CleanText, LegacyBindingFieldName, LegacyBindingText);
+	FString LegacyValuesText;
+	const bool bHasLegacyValues = UE::UAF::Private::ExtractTopLevelField(CleanText, UE::UAF::Private::LegacyBindableContainerValuesFieldName, LegacyValuesText);
+
+	// The constant is imported after the type fields because its bag must be rebuilt from them first
+	FString ConstantValueText;
+	const bool bHasConstantValue = UE::UAF::Private::ExtractTopLevelField(CleanText, GET_MEMBER_NAME_STRING_CHECKED(FBindableContainer, ConstantValue), ConstantValueText);
 
 	const TCHAR* CleanPtr = *CleanText;
 	if (FBindableContainer::StaticStruct()->ImportText(CleanPtr, this, Parent, PortFlags, ErrorText, TEXT("FBindableContainer"), /*bAllowNativeOverride=*/false) == nullptr)
@@ -1405,14 +1334,25 @@ bool FBindableContainer::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, U
 		return false;
 	}
 
-	// Read the values as the text's type
-	ResetConstantValue();
-	bool bImportedValues = true;
-	if (bHasValues)
+	if (bHasLegacyBinding)
 	{
+		ImportLegacyBindingText(LegacyBindingText, Binding, PortFlags, ErrorText);
+	}
+
+	// Read the values as the text's type.
+	// Delta text leaves out a constant that matches the defaults, and then the current constant is kept.
+	bool bImportedValues = true;
+	if (bHasConstantValue)
+	{
+		ResetConstantValue();
+		bImportedValues = UE::UAF::Private::ImportContainerBagText(MoveTemp(ConstantValueText), ConstantValue, Parent, PortFlags, ErrorText);
+	}
+	else if (bHasLegacyValues)
+	{
+		ResetConstantValue();
 		if (const FProperty* ValueProperty = GetValueProperty())
 		{
-			const TCHAR* ValuesPtr = *ValuesText;
+			const TCHAR* ValuesPtr = *LegacyValuesText;
 			bImportedValues = ValueProperty->ImportText_Direct(ValuesPtr, GetMutableConstantValueMemory(), Parent, PortFlags, ErrorText) != nullptr;
 		}
 	}
@@ -1427,6 +1367,12 @@ bool FBindableContainer::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, U
 				*DeclaredType.ToString());
 		}
 	}
+	// A container with no declared type takes the text's type even when the text leaves out the constant, so rebuild the bag for it
+	else if (GetValueProperty() == nullptr && !TryConvertConstantValue())
+	{
+		UE_LOGF(LogAnimation, Warning, "FBindableContainer: the constant can't convert to the pasted type %ls; it was reset.",
+			*GetValueType().ToString());
+	}
 
 	if (!bImportedValues)
 	{
@@ -1435,73 +1381,6 @@ bool FBindableContainer::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, U
 	AdvancePastStructText(Buffer);
 	return true;
 }
-
-//------------------------------------------------------------------------------
-// Per-type Identical implementations (WithIdentical)
-//
-// Delta serialization compares each struct property against defaults to decide
-// whether to write a property tag. Without WithIdentical, the comparison only
-// checks UPROPERTYs and misses the non-UPROPERTY Binding. When ConstantValue
-// is at its default, the struct appears "identical" and the property tag is
-// skipped -- silently dropping the binding on save.
-//------------------------------------------------------------------------------
-
-bool FBindableValueBase::BindingsIdentical(const FBindableValueBase* Other, const UScriptStruct* ConcreteStruct, uint32 PortFlags) const
-{
-	if (!Other)
-	{
-		return false;
-	}
-
-	// Compare binding presence
-	if (HasBinding() != Other->HasBinding())
-	{
-		return false;
-	}
-
-	// Compare binding contents
-	if (HasBinding())
-	{
-		if (!FUAFPropertyBinding::StaticStruct()->CompareScriptStruct(Binding.Get(), Other->Binding.Get(), PortFlags))
-		{
-			return false;
-		}
-	}
-
-	// Compare all UPROPERTYs (ConstantValue, EnumClass, StructClass, etc.)
-	for (TFieldIterator<FProperty> It(ConcreteStruct); It; ++It)
-	{
-		if (!It->Identical_InContainer(this, Other, 0, PortFlags))
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
-#define IMPLEMENT_BINDABLE_IDENTICAL(StructType) \
-	bool StructType::Identical(const StructType* Other, uint32 PortFlags) const \
-	{ \
-		return BindingsIdentical(Other, StructType::StaticStruct(), PortFlags); \
-	}
-
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableBool)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableFloat)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableDouble)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableInt32)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableInt64)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableByte)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableName)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableVector)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableQuat)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableTransform)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableEnum)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableStruct)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableObject)
-IMPLEMENT_BINDABLE_IDENTICAL(FBindableContainer)
-
-#undef IMPLEMENT_BINDABLE_IDENTICAL
 
 #if WITH_SERIALIZE_FROM_MISMATCHED_TAG
 /**

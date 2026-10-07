@@ -481,6 +481,7 @@ void UUAFRigVMAssetEditorData::HandlePackageDone()
 		UpgradeDataInterfaces();
 	}
 
+	UpgradeLegacyBindableTextOnLoad();
 	ReStampStaleFunctionReferencesOnLoad();
 
 	RecompileVM();
@@ -488,8 +489,71 @@ void UUAFRigVMAssetEditorData::HandlePackageDone()
 
 namespace
 {
-// Rewrites pin defaults at the granularity of a whole function reference or bindable: deeper sub-pins would
-// split the value, and a bindable's binding only exists in the default text of the bindable pin itself.
+// Rewrites pin defaults at the granularity of a whole bindable, because deeper sub-pins would split the value.
+// A struct pin without sub-pins is rewritten whole, as its text can hold nested bindables.
+void UpgradeLegacyBindableTextInPin(URigVMController* InController, URigVMPin* InPin)
+{
+	if (InPin->IsExecuteContext())
+	{
+		return;
+	}
+
+	const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InPin->GetCPPTypeObject());
+	const bool bAtomicValue = ScriptStruct != nullptr && !InPin->IsArray()
+		&& (ScriptStruct->IsChildOf(FBindableValueBase::StaticStruct())
+			|| InPin->GetSubPins().IsEmpty());
+	if (!bAtomicValue)
+	{
+		for (URigVMPin* SubPin : InPin->GetSubPins())
+		{
+			UpgradeLegacyBindableTextInPin(InController, SubPin);
+		}
+		return;
+	}
+
+	const FString DefaultValue = InPin->GetDefaultValue();
+	if (!DefaultValue.Contains(TEXT("__Binding")))
+	{
+		return;
+	}
+
+	// Importing reads the legacy field and exporting writes the current format, so the value needs no edit.
+	// Values that point at invalid data can't be read, and they are reset by the rewrite.
+	// PPF_CheckReferences makes the import warn about each object reference that can't be resolved.
+	FInstancedStruct Value;
+	Value.InitializeAs(ScriptStruct);
+	{
+		FRigVMPinDefaultValueImportErrorContext ErrorPipe(ELogVerbosity::Verbose);
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ErrorPipe.GetMaxVerbosity());
+		if (ScriptStruct->ImportText(*DefaultValue, Value.GetMutableMemory(), nullptr, PPF_SerializedAsImportText | PPF_CheckReferences, &ErrorPipe, ScriptStruct->GetName()) == nullptr)
+		{
+			// Text that can't be parsed at all is kept as it is.
+			return;
+		}
+
+		if (ErrorPipe.NumErrors > 0)
+		{
+			UE_LOGF(LogAnimation, Warning, "Upgrading the legacy bindable text in pin '%ls': the import reported %d errors, and the values it could not read were reset.",
+				*InPin->GetPathName(), ErrorPipe.NumErrors);
+		}
+	}
+
+	FString NewDefaultValue;
+	// Passing the value as its own defaults forces a full export: pointer-equal defaults disable
+	// per-property delta omission (see FProperty::ExportText_Direct).
+	ScriptStruct->ExportText(NewDefaultValue, Value.GetMemory(), Value.GetMemory(), nullptr, PPF_SerializedAsImportText, nullptr);
+
+	// A legacy __Binding field has no sub-pin, so it lives in the pin's own text.
+	// RigVM only replaces that text when the new value has a member without a sub-pin, so clear it first.
+	if (!InPin->GetSubPins().IsEmpty())
+	{
+		InController->SetPinDefaultValue(InPin, TEXT("()"), true, false, false, true);
+	}
+
+	InController->SetPinDefaultValue(InPin, NewDefaultValue, true, false, false, true);
+}
+
+// Rewrites pin defaults at the granularity of a whole function reference or bindable, because deeper sub-pins would split the value.
 void ReStampStaleFunctionReferencesInPin(URigVMController* InController, URigVMPin* InPin)
 {
 	using namespace UE::UAF::UncookedOnly;
@@ -538,6 +602,29 @@ void ReStampStaleFunctionReferencesInPin(URigVMController* InController, URigVMP
 		InController->SetPinDefaultValue(InPin, NewDefaultValue, true, false, false, true);
 	}
 }
+}
+
+void UUAFRigVMAssetEditorData::UpgradeLegacyBindableTextOnLoad()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::UpgradeLegacyBindableTextOnLoad);
+
+	// Bindables saved before their binding became a reflected property hold it in a legacy __Binding text field.
+	// This runs during load, which cannot dirty the package, so the asset heals on disk at its next save.
+	for (URigVMGraph* Graph : GetAllModels())
+	{
+		if (URigVMController* Controller = GetRigVMClient()->GetOrCreateController(Graph))
+		{
+			FRigVMControllerNotifGuard NotifGuard(Controller);
+
+			for (URigVMNode* Node : Graph->GetNodes())
+			{
+				for (URigVMPin* Pin : Node->GetPins())
+				{
+					UpgradeLegacyBindableTextInPin(Controller, Pin);
+				}
+			}
+		}
+	}
 }
 
 void UUAFRigVMAssetEditorData::ReStampStaleFunctionReferencesOnLoad()
@@ -1257,15 +1344,16 @@ void UUAFRigVMAssetEditorData::ForEachVariableReference(UE::UAF::UncookedOnly::F
 	});
 
 	// Bindable-value bindings (pin-default structs, UPROPERTYs, etc.) hold the reference inside FUAFPropertyBinding.
-	ForEachBindingProperty<FUAFPropertyBinding>([&InVisitor](const FUAFPropertyBinding& InBinding, const FUAFBindingSite& InBindingSite)
+	ForEachBindingProperty<FBindableValueBase>([&InVisitor](const FBindableValueBase& InBindable, const FUAFBindingSite& InBindingSite)
 	{
-		if (InBinding.SourceType == EUAFBindingSourceType::Function || InBinding.SourceVariable.IsNone() || InBindingSite.GetOwningObject() == nullptr)
+		const FUAFPropertyBinding* Binding = InBindable.GetBinding();
+		if (Binding == nullptr || Binding->SourceType == EUAFBindingSourceType::Function || Binding->SourceVariable.IsNone() || InBindingSite.GetOwningObject() == nullptr)
 		{
 			return;
 		}
 
 		FUAFVariableReferenceSite Site;
-		Site.Reference = InBinding.SourceVariable;
+		Site.Reference = Binding->SourceVariable;
 		Site.OwningObject = InBindingSite.GetOwningObject();
 		Site.ReferencePath = InBindingSite.PropertyPath;
 		Site.OwningBindable = InBindingSite.GetOwningBindable();
@@ -1360,15 +1448,21 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 	});
 
 	// Variable / sub-property bindings, and bindable-hosted function sources.
-	ForEachBindingProperty<FUAFPropertyBinding>([&ReportBindingDiagnostic, ThisAsset](const FUAFPropertyBinding& InBinding, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FBindableValueBase>([&ReportBindingDiagnostic, ThisAsset](const FBindableValueBase& InBindable, const FUAFBindingSite& InSite)
 	{
-		const FAnimNextParamType TargetType = FBindableValueBase::GetBindableValueType(InSite.GetBindableType(), InSite.GetOwningBindable());
+		const FUAFPropertyBinding* Binding = InBindable.GetBinding();
+		if (Binding == nullptr)
+		{
+			return;
+		}
+
+		const FAnimNextParamType TargetType = FBindableValueBase::GetBindableValueType(InSite.GetBindableType(), &InBindable);
 		FName ResolvedFunctionName;
-		const EBindingValidationResult ValidationResult = BindingPropertyUtils::Validation::ValidatePropertyBinding(InBinding, TargetType, ThisAsset, &ResolvedFunctionName);
+		const EBindingValidationResult ValidationResult = BindingPropertyUtils::Validation::ValidatePropertyBinding(*Binding, TargetType, ThisAsset, &ResolvedFunctionName);
 		if (ValidationResult != EBindingValidationResult::Valid)
 		{
 			// Prefer the resolved name if available otherwise fall back to the binding's stored (bind-time) label
-			const FString SourceLabel = ResolvedFunctionName.IsNone() ? InBinding.GetSourceLabel() : ResolvedFunctionName.ToString();
+			const FString SourceLabel = ResolvedFunctionName.IsNone() ? Binding->GetSourceLabel() : ResolvedFunctionName.ToString();
 			const FText MessageText = FText::Format(LOCTEXT("BindingInvalid", "Binding '{0}' on {1}: {2}"), FText::FromString(SourceLabel), FText::FromString(InSite.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
 			ReportBindingDiagnostic(InSite, MessageText);
 		}
@@ -1377,7 +1471,10 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 	// Backwards compat for standalone function calls (trait CallFunction, StateTree-task/condition)
 	ForEachBindingProperty<FAnimNextFunctionReference>([&ReportBindingDiagnostic, ThisAsset](const FAnimNextFunctionReference& InReference, const FUAFBindingSite& InSite)
 	{
-		if (InSite.GetOwningBindable() != nullptr || InReference.IsNone())
+		// A binding's function source is validated with its binding above
+		const FProperty* SiteProperty = InSite.GetProperty();
+		const bool bIsBindingSource = SiteProperty != nullptr && SiteProperty->GetOwnerStruct() == FUAFPropertyBinding::StaticStruct();
+		if (bIsBindingSource || InReference.IsNone())
 		{
 			return;
 		}

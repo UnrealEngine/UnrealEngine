@@ -3,14 +3,18 @@
 #include "CoreMinimal.h"
 #include "TestHarness.h"
 
+#include "AnimNextFunctionReference.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFPropertyBinding.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
+#include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "EngineLogs.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "UObject/Class.h"
+#include "UObject/UE5MainStreamObjectVersion.h"
 #include "UAFTestVars.h"
 #include "Variables/AnimNextVariableReference.h"
 
@@ -60,68 +64,72 @@ BindableType BinaryRoundTrip(const BindableType& Source)
 // Text serialization helpers
 // ---------------------------------------------------------------------------
 
+// Exports InValue the way a struct property does, with InDefault as the delta defaults.
+template<typename BindableType>
+FString ExportStructText(const BindableType& InValue, const BindableType& InDefault)
+{
+	FString Text;
+	BindableType::StaticStruct()->ExportText(Text, &InValue, &InDefault, nullptr, 0, nullptr);
+	return Text;
+}
+
 template<typename BindableType>
 BindableType TextRoundTrip(const BindableType& Source)
 {
 	// Export
-	FString Text;
-	BindableType Default;
-	Source.ExportTextItem(Text, Default, nullptr, 0, nullptr);
+	const FString Text = ExportStructText(Source, BindableType());
 
 	// Import
 	BindableType Dest;
 	const TCHAR* Buffer = *Text;
 	const bool bImported = Dest.ImportTextItem(Buffer, 0, nullptr, nullptr);
 	REQUIRE(bImported);
+	REQUIRE(Buffer != nullptr);
 	return Dest;
 }
 
 // ---------------------------------------------------------------------------
-// Editor-style text injection helper (mimics SetBindingViaText)
+// Editor-style text injection helper (mimics ApplyBindableViaFormattedString)
 // ---------------------------------------------------------------------------
 
-/** Mimics the editor flow: set binding on raw data, export, import back. */
+/** Mimics the editor flow: set binding on a copy, export, import back. */
 template<typename BindableType>
 BindableType EditorStyleSetBinding(const BindableType& Source, const FUAFPropertyBinding& InBinding)
 {
-	// Step 1: Copy source and set binding (like EnumerateRawData + SetBinding)
+	// Step 1: Copy source and set binding on the copy
 	BindableType WithBinding = Source;
 	WithBinding.SetBinding(InBinding);
 
-	// Step 2: Export to text (like GetValueAsFormattedString → ExportTextItem)
-	FString TextValue;
-	BindableType Default;
-	WithBinding.ExportTextItem(TextValue, Default, nullptr, 0, nullptr);
+	// Step 2: Export the copy against itself
+	const FString TextValue = ExportStructText(WithBinding, WithBinding);
 
-	// Step 3: Import back (like SetValueFromFormattedString → ImportText_Direct)
+	// Step 3: Import back (like SetPerObjectValues -> ImportText)
 	BindableType Dest;
 	const TCHAR* Buffer = *TextValue;
 	const bool bImported = Dest.ImportTextItem(Buffer, 0, nullptr, nullptr);
 	REQUIRE(bImported);
+	REQUIRE(Buffer != nullptr);
 	return Dest;
 }
 
 /** Mimics the editor flow: copy struct, clear binding on copy, export, import back.
- *  This matches the real editor path: EnumerateRawData + ClearBinding + NotifyPostChange.
- *  The exported text will contain __Binding=() (the always-emit empty marker), and ImportTextItem
- *  treats that as no-binding. */
+ *  The exported text will contain Binding=None, and ImportTextItem treats that as no-binding. */
 template<typename BindableType>
 BindableType EditorStyleClearBinding(const BindableType& Source)
 {
-	// Step 1: Copy source and clear binding (like EnumerateRawData + ClearBinding on a copy)
+	// Step 1: Copy source and clear binding on the copy
 	BindableType WithCleared = Source;
 	WithCleared.ClearBinding();
 
-	// Step 2: Export to text (like GetValueAsFormattedString -> ExportTextItem)
-	FString TextValue;
-	BindableType Default;
-	WithCleared.ExportTextItem(TextValue, Default, nullptr, 0, nullptr);
+	// Step 2: Export the copy against itself
+	const FString TextValue = ExportStructText(WithCleared, WithCleared);
 
-	// Step 3: Import back (like SetValueFromFormattedString -> ImportText_Direct)
+	// Step 3: Import back (like SetPerObjectValues -> ImportText)
 	BindableType Dest;
 	const TCHAR* Buffer = *TextValue;
 	const bool bImported = Dest.ImportTextItem(Buffer, 0, nullptr, nullptr);
 	REQUIRE(bImported);
+	REQUIRE(Buffer != nullptr);
 	return Dest;
 }
 
@@ -267,7 +275,7 @@ TEST_CASE("FBindableObject.BinarySerialize.WithBinding", "[UAF][unit][MustPass]"
 }
 
 // ===========================================================================
-// Text ExportTextItem/ImportTextItem round-trip tests
+// Text export/ImportTextItem round-trip tests
 // ===========================================================================
 
 TEST_CASE("FBindableBool.TextSerialize.WithBinding", "[UAF][unit][MustPass]")
@@ -283,12 +291,11 @@ TEST_CASE("FBindableBool.TextSerialize.NoBinding", "[UAF][unit][MustPass]")
 {
 	FBindableBool Src(true);
 
-	FString Text;
-	FBindableBool Default;
-	Src.ExportTextItem(Text, Default, nullptr, 0, nullptr);
-	// __Binding=() must ALWAYS be emitted (even without a binding) so that the RigVM
-	// controller's text comparison detects binding state changes. See ExportBindingText.
-	CHECK(Text.Contains(TEXT("__Binding=()")));
+	// Editor and RigVM memory export a value against itself, so an empty binding is still exported
+	// and importing the text clears a stale binding
+	const FString Text = ExportStructText(Src, Src);
+	CHECK(Text.Contains(TEXT("Binding=None")));
+	CHECK_FALSE(Text.Contains(TEXT("__Binding")));
 
 	FBindableBool Dst = TextRoundTrip(Src);
 	CHECK(Dst.GetConstantValue() == true);
@@ -406,7 +413,7 @@ TEST_CASE("FBindableObject.TextSerialize.WithBinding", "[UAF][unit][MustPass]")
 }
 
 // ===========================================================================
-// Editor-style set/clear binding tests (mimics SetBindingViaText flow)
+// Editor-style set/clear binding tests (mimics ApplyBindableViaFormattedString)
 // ===========================================================================
 
 TEST_CASE("FBindableBool.EditorSetBinding", "[UAF][unit][MustPass]")
@@ -516,8 +523,7 @@ template<typename BindableType>
 BindableType SelfComparisonRoundTrip(const BindableType& Source)
 {
 	// Simulate GetDataAsString(Data, Data): export with self as default
-	FString Text;
-	Source.ExportTextItem(Text, Source, nullptr, 0, nullptr);
+	const FString Text = ExportStructText(Source, Source);
 
 	// Verify the text is well-formed (no leading comma after opening paren)
 	CHECK_FALSE(Text.StartsWith(TEXT("(,")));
@@ -527,6 +533,7 @@ BindableType SelfComparisonRoundTrip(const BindableType& Source)
 	const TCHAR* Buffer = *Text;
 	const bool bImported = Dest.ImportTextItem(Buffer, 0, nullptr, nullptr);
 	REQUIRE(bImported);
+	REQUIRE(Buffer != nullptr);
 	return Dest;
 }
 
@@ -615,6 +622,50 @@ TEST_CASE("FBindableTransform.EditorClearBinding", "[UAF][unit][MustPass]")
 	CHECK_FALSE(Dst.HasBinding());
 }
 
+// The editor clears a binding by importing unbound text into memory that already holds a binding.
+TEST_CASE("FBindableBool.ImportTextItem.UnboundTextClearsExistingBinding", "[UAF][unit][MustPass]")
+{
+	const FBindableBool Src(true);
+	const FString Text = ExportStructText(Src, Src);
+	REQUIRE(Text.Contains(TEXT("Binding=None")));
+
+	FBindableBool Dst(false);
+	Dst.SetBinding(MakeTestBinding());
+	const TCHAR* Buffer = *Text;
+	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	REQUIRE(Buffer != nullptr);
+	CHECK(Dst.GetConstantValue() == true);
+	CHECK_FALSE(Dst.HasBinding());
+}
+
+TEST_CASE("FBindableTransform.ImportTextItem.UnboundTextClearsExistingBinding", "[UAF][unit][MustPass]")
+{
+	const FBindableTransform Src(FTransform(FQuat::Identity, FVector(1.0, 2.0, 3.0)));
+	const FString Text = ExportStructText(Src, Src);
+	REQUIRE(Text.Contains(TEXT("Binding=None")));
+
+	FBindableTransform Dst;
+	Dst.SetBinding(MakeTestBinding());
+	const TCHAR* Buffer = *Text;
+	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	REQUIRE(Buffer != nullptr);
+	CHECK(Dst.GetConstantValue().GetTranslation() == FVector(1.0, 2.0, 3.0));
+	CHECK_FALSE(Dst.HasBinding());
+}
+
+TEST_CASE("FBindableBool.ImportTextItem.LegacyUnboundTextClearsExistingBinding", "[UAF][unit][MustPass]")
+{
+	const FString Legacy = TEXT("(ConstantValue=True,__Binding=())");
+
+	FBindableBool Dst(false);
+	Dst.SetBinding(MakeTestBinding());
+	const TCHAR* Buffer = *Legacy;
+	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	REQUIRE(Buffer != nullptr);
+	CHECK(Dst.GetConstantValue() == true);
+	CHECK_FALSE(Dst.HasBinding());
+}
+
 // ===========================================================================
 // FBindableEnum zero-value tests — validates that enum values whose underlying
 // int is 0 survive text serialization. Previously ConstantValue=0 was omitted
@@ -623,26 +674,6 @@ TEST_CASE("FBindableTransform.EditorClearBinding", "[UAF][unit][MustPass]")
 // exported text contains the ConstantValue field.
 // ===========================================================================
 
-TEST_CASE("FBindableEnum.TextSerialize.ZeroValueIsExported", "[UAF][unit][MustPass]")
-{
-	FBindableEnum Src(EUAFTestEnum::ValueA); // ValueA == 0
-
-	FString Text;
-	FBindableEnum Default;
-	Src.ExportTextItem(Text, Default, nullptr, 0, nullptr);
-
-	// The exported text must explicitly contain ConstantValue=0, not omit it
-	CHECK(Text.Contains(TEXT("ConstantValue=0")));
-	CHECK(Text.Contains(TEXT("EnumClass=")));
-
-	// Verify round-trip import also works
-	FBindableEnum Dst;
-	const TCHAR* Buffer = *Text;
-	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
-	CHECK(Dst.GetConstantValue() == static_cast<int32>(EUAFTestEnum::ValueA));
-	CHECK(Dst.GetEnumClass() == StaticEnum<EUAFTestEnum>());
-}
-
 TEST_CASE("FBindableEnum.TextSerialize.ZeroValueOverwritesNonZero", "[UAF][unit][MustPass]")
 {
 	// Export ValueA (== 0), then import into a struct that already has ValueB (== 1).
@@ -650,9 +681,7 @@ TEST_CASE("FBindableEnum.TextSerialize.ZeroValueOverwritesNonZero", "[UAF][unit]
 	// the destination at ValueB — proving the bug.
 	FBindableEnum Src(EUAFTestEnum::ValueA);
 
-	FString Text;
-	FBindableEnum Default;
-	Src.ExportTextItem(Text, Default, nullptr, 0, nullptr);
+	const FString Text = ExportStructText(Src, Src);
 
 	FBindableEnum Dst(EUAFTestEnum::ValueB);
 	const TCHAR* Buffer = *Text;
@@ -666,8 +695,7 @@ TEST_CASE("FBindableEnum.SelfComparisonExport.ZeroValueIsExported", "[UAF][unit]
 	// The RigVM path passes Data as both value and default
 	FBindableEnum Src(EUAFTestEnum::ValueA); // ValueA == 0
 
-	FString Text;
-	Src.ExportTextItem(Text, Src, nullptr, 0, nullptr);
+	const FString Text = ExportStructText(Src, Src);
 
 	CHECK_FALSE(Text.StartsWith(TEXT("(,")));
 	CHECK(Text.Contains(TEXT("ConstantValue=0")));
@@ -681,9 +709,9 @@ TEST_CASE("FBindableEnum.SelfComparisonExport.ZeroValueIsExported", "[UAF][unit]
 }
 
 // ===========================================================================
-// Sibling binding isolation tests — when multiple FBindableXxx members are
+// Legacy sibling binding isolation tests — when multiple FBindableXxx members are
 // inside the same parent struct, ImportTextItem receives the full remaining
-// buffer. A member MUST NOT pick up __Binding from a later sibling.
+// buffer. A member MUST NOT pick up the legacy __Binding field from a later sibling.
 // ===========================================================================
 
 TEST_CASE("FBindableBool.ImportTextItem.DoesNotPickUpSiblingBinding", "[UAF][unit][MustPass]")
@@ -774,12 +802,23 @@ TEST_CASE("FBindableFloat.ImportTextItem.BindingFirstIsNotPlainValue", "[UAF][un
 {
 	FBindableFloat Src;
 	Src.SetBinding(MakeTestBinding());
-	FString Exported;
-	Src.ExportTextItem(Exported, FBindableFloat(), nullptr, 0, nullptr);
-	const int32 BindingIndex = Exported.Find(TEXT("__Binding="));
+	const FString Exported = ExportStructText(Src, FBindableFloat());
+	const int32 BindingIndex = Exported.Find(TEXT("Binding="));
 	REQUIRE(BindingIndex != INDEX_NONE);
 
 	const FString Buffer = TEXT("(") + Exported.Mid(BindingIndex) + TEXT(",NextProp=(ConstantValue=0)");
+	const TCHAR* Ptr = *Buffer;
+
+	FBindableFloat Dst(0.5f);
+	REQUIRE(Dst.ImportTextItem(Ptr, 0, nullptr, nullptr));
+	CHECK(Dst.HasBinding());
+	CHECK(Dst.GetConstantValue() == 0.5f);
+	CHECK(FString(Ptr).StartsWith(TEXT(",NextProp=")));
+}
+
+TEST_CASE("FBindableFloat.ImportTextItem.LegacyBindingFirstIsNotPlainValue", "[UAF][unit][MustPass]")
+{
+	const FString Buffer = TEXT("(__Binding=(SourceType=Variable,SourceVariable=(Name=\"FloatVal\"))),NextProp=(ConstantValue=0)");
 	const TCHAR* Ptr = *Buffer;
 
 	FBindableFloat Dst(0.5f);
@@ -980,40 +1019,35 @@ TEST_CASE("FUAFBindableMismatchNewFormat.ImportText.PlainValues", "[UAF][unit][M
 // ===========================================================================
 // Binding-clear change detection tests -- verifies that the RigVM controller's
 // SetPinDefaultValue text comparison (RigVMController.cpp) can detect when a
-// binding is set or cleared. This is the bug that the always-emit __Binding=()
-// behavior in ExportBindingText was introduced to fix.
+// binding is set or cleared.
 // ===========================================================================
 
 TEST_CASE("FBindableFloat.TextSerialize.BindingClearProducesDifferentText", "[UAF][unit][MustPass]")
 {
-	FBindableFloat Default;
-
 	// 1. Export with no binding
 	FBindableFloat Unbound(42.5f);
-	FString UnboundText;
-	Unbound.ExportTextItem(UnboundText, Default, nullptr, 0, nullptr);
+	const FString UnboundText = ExportStructText(Unbound, Unbound);
 
 	// 2. Set a binding and export
 	FBindableFloat Bound(42.5f);
 	Bound.SetBinding(MakeTestBinding());
-	FString BoundText;
-	Bound.ExportTextItem(BoundText, Default, nullptr, 0, nullptr);
+	const FString BoundText = ExportStructText(Bound, Bound);
 
 	// 3. Clear the binding and export
 	FBindableFloat Cleared(42.5f);
 	Cleared.SetBinding(MakeTestBinding());
 	Cleared.ClearBinding();
-	FString ClearedText;
-	Cleared.ExportTextItem(ClearedText, Default, nullptr, 0, nullptr);
+	const FString ClearedText = ExportStructText(Cleared, Cleared);
 
 	// Bound text differs from unbound (binding is visible in exported text)
 	CHECK(BoundText != UnboundText);
 	// Cleared text differs from bound (clearing is detectable by text comparison)
 	CHECK(ClearedText != BoundText);
-	// Cleared text contains the empty binding marker
-	CHECK(ClearedText.Contains(TEXT("__Binding=()")));
-	// Unbound also has the empty marker (always-emit behavior)
-	CHECK(UnboundText.Contains(TEXT("__Binding=()")));
+	// Cleared and unbound are the same state, so they export the same empty binding
+	CHECK(ClearedText == UnboundText);
+	CHECK(ClearedText.Contains(TEXT("Binding=None")));
+	CHECK(BoundText.Contains(TEXT("Binding=/Script/UAF.UAFPropertyBinding(")));
+	CHECK_FALSE(BoundText.Contains(TEXT("__Binding")));
 }
 
 TEST_CASE("FBindableFloat.TextSerialize.HashStability", "[UAF][unit][MustPass]")
@@ -1021,11 +1055,387 @@ TEST_CASE("FBindableFloat.TextSerialize.HashStability", "[UAF][unit][MustPass]")
 	FBindableFloat Src(42.5f);
 	FBindableFloat Default;
 
-	FString Text1, Text2;
-	Src.ExportTextItem(Text1, Default, nullptr, 0, nullptr);
-	Src.ExportTextItem(Text2, Default, nullptr, 0, nullptr);
+	const FString Text1 = ExportStructText(Src, Default);
+	const FString Text2 = ExportStructText(Src, Default);
 
 	CHECK(GetTypeHash(Text1) == GetTypeHash(Text2));
+}
+
+// ===========================================================================
+// Binding storage tests -- the binding is a reflected TInstancedStruct property.
+// Binary data saved before FUE5MainStreamObjectVersion::UAFBindableValueBindingInstancedStruct
+// stores a bool and the binding before the tagged properties. Legacy text stores a __Binding field.
+// ===========================================================================
+
+namespace
+{
+
+constexpr int32 LegacyBindableVersion = FUE5MainStreamObjectVersion::UAFBindableValueBindingInstancedStruct - 1;
+
+FUAFPropertyBinding MakeTestSubPropertyBinding()
+{
+	FUAFPropertyBinding Binding = MakeTestBinding();
+	Binding.SourceType = EUAFBindingSourceType::SubProperty;
+	REQUIRE(Binding.SubPropertyPath.FromString(TEXT("Vec.X")));
+	return Binding;
+}
+
+FUAFPropertyBinding MakeTestFunctionBinding()
+{
+	FRigVMGraphFunctionHeader Header;
+	Header.Name = TEXT("TestFunction");
+	Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid(1, 2, 3, 4));
+
+	FUAFPropertyBinding Binding;
+	Binding.SourceType = EUAFBindingSourceType::Function;
+	Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(Header, nullptr);
+	return Binding;
+}
+
+bool AreBindingsIdentical(const FUAFPropertyBinding* InA, const FUAFPropertyBinding* InB)
+{
+	return InA != nullptr && InB != nullptr && FUAFPropertyBinding::StaticStruct()->CompareScriptStruct(InA, InB, PPF_None);
+}
+
+/** Writes the layout used before the binding became a reflected property: a bool, the binding, then the tagged properties. */
+template<typename BindableType>
+TArray<uint8> WriteLegacyBinary(const BindableType& InConstant, const FUAFPropertyBinding* InBinding)
+{
+	TArray<uint8> Buffer;
+	FMemoryWriter MemWriter(Buffer);
+	FObjectAndNameAsStringProxyArchive Writer(MemWriter, false);
+
+	bool bHasBinding = InBinding != nullptr;
+	Writer << bHasBinding;
+	if (InBinding != nullptr)
+	{
+		FUAFPropertyBinding Binding = *InBinding;
+		FUAFPropertyBinding::StaticStruct()->SerializeItem(Writer, &Binding, nullptr);
+	}
+
+	// Delta against a default instance, so the empty Binding member writes no tag, as in legacy data
+	BindableType Constant = InConstant;
+	Constant.ClearBinding();
+	BindableType Defaults;
+	UScriptStruct* Struct = BindableType::StaticStruct();
+	Struct->SerializeTaggedProperties(Writer, reinterpret_cast<uint8*>(&Constant), Struct, reinterpret_cast<uint8*>(&Defaults));
+	return Buffer;
+}
+
+/** Reads a legacy blob, either with an older bindable version or with no bindable version recorded at all. */
+template<typename BindableType>
+void ReadLegacyBinary(const TArray<uint8>& InBuffer, bool bInHasBindableVersion, BindableType& OutBindable)
+{
+	FMemoryReader MemReader(InBuffer);
+	if (bInHasBindableVersion)
+	{
+		MemReader.SetCustomVersion(FUE5MainStreamObjectVersion::GUID, LegacyBindableVersion, FName(TEXT("UE5-Main")));
+	}
+	else
+	{
+		// Keep every other version current, so only the bindable takes its legacy path
+		const FCustomVersionContainer CurrentVersions = FCurrentCustomVersions::GetAll();
+		FCustomVersionContainer Versions;
+		for (const FCustomVersion& Version : CurrentVersions.GetAllVersions())
+		{
+			if (Version.Key != FUE5MainStreamObjectVersion::GUID)
+			{
+				Versions.SetVersion(Version.Key, Version.Version, Version.GetFriendlyName());
+			}
+		}
+		MemReader.SetCustomVersions(Versions);
+	}
+
+	FObjectAndNameAsStringProxyArchive Reader(MemReader, false);
+	BindableType::StaticStruct()->SerializeItem(Reader, &OutBindable, nullptr);
+}
+
+template<typename BindableType>
+BindableType ImportTextChecked(const FString& InText)
+{
+	BindableType Dest;
+	const TCHAR* Buffer = *InText;
+	Dest.ImportTextItem(Buffer, 0, nullptr, nullptr);
+	REQUIRE(Buffer != nullptr);
+	return Dest;
+}
+
+} // anonymous namespace
+
+TEST_CASE("FBindableFloat.LegacyBinary.OlderVersion.ReadsBinding", "[UAF][unit][MustPass]")
+{
+	const FUAFPropertyBinding Binding = MakeTestBinding();
+	const TArray<uint8> Buffer = WriteLegacyBinary(FBindableFloat(42.5f), &Binding);
+
+	FBindableFloat Dst;
+	ReadLegacyBinary(Buffer, /*bInHasBindableVersion*/true, Dst);
+	CHECK(Dst.GetConstantValue() == 42.5f);
+	CHECK(AreBindingsIdentical(Dst.GetBinding(), &Binding));
+}
+
+TEST_CASE("FBindableFloat.LegacyBinary.NoVersion.ReadsBinding", "[UAF][unit][MustPass]")
+{
+	const FUAFPropertyBinding Binding = MakeTestFunctionBinding();
+	const TArray<uint8> Buffer = WriteLegacyBinary(FBindableFloat(42.5f), &Binding);
+
+	FBindableFloat Dst;
+	ReadLegacyBinary(Buffer, /*bInHasBindableVersion*/false, Dst);
+	CHECK(Dst.GetConstantValue() == 42.5f);
+	CHECK(AreBindingsIdentical(Dst.GetBinding(), &Binding));
+}
+
+TEST_CASE("FBindableBool.LegacyBinary.Unbound.ClearsExistingBinding", "[UAF][unit][MustPass]")
+{
+	const TArray<uint8> Buffer = WriteLegacyBinary(FBindableBool(true), nullptr);
+
+	FBindableBool Dst;
+	Dst.SetBinding(MakeTestBinding());
+	ReadLegacyBinary(Buffer, /*bInHasBindableVersion*/true, Dst);
+	CHECK(Dst.GetConstantValue() == true);
+	CHECK_FALSE(Dst.HasBinding());
+}
+
+TEST_CASE("FBindableStruct.LegacyBinary.OlderVersion.ReadsBindingAndConstant", "[UAF][unit][MustPass]")
+{
+	FUAFNestedTestStruct Constant;
+	Constant.Vec = FVector(1.0, 2.0, 3.0);
+	const FUAFPropertyBinding Binding = MakeTestSubPropertyBinding();
+	const TArray<uint8> Buffer = WriteLegacyBinary(FBindableStruct(Constant), &Binding);
+
+	FBindableStruct Dst;
+	ReadLegacyBinary(Buffer, /*bInHasBindableVersion*/true, Dst);
+	CHECK(Dst.GetStructClass() == FUAFNestedTestStruct::StaticStruct());
+	const FUAFNestedTestStruct* Loaded = Dst.GetConstantValue().GetPtr<FUAFNestedTestStruct>();
+	REQUIRE(Loaded != nullptr);
+	CHECK(Loaded->Vec.Equals(FVector(1.0, 2.0, 3.0)));
+	CHECK(AreBindingsIdentical(Dst.GetBinding(), &Binding));
+}
+
+TEST_CASE("FBindableFloat.NewFormat.RoundTripsEachBindingSource", "[UAF][unit][MustPass]")
+{
+	const FUAFPropertyBinding Bindings[] = { MakeTestBinding(), MakeTestSubPropertyBinding(), MakeTestFunctionBinding() };
+	for (const FUAFPropertyBinding& Binding : Bindings)
+	{
+		FBindableFloat Src(42.5f);
+		Src.SetBinding(Binding);
+
+		const FBindableFloat BinaryDst = BinaryRoundTrip(Src);
+		CHECK(BinaryDst.GetConstantValue() == 42.5f);
+		CHECK(AreBindingsIdentical(BinaryDst.GetBinding(), &Binding));
+
+		const FBindableFloat TextDst = TextRoundTrip(Src);
+		CHECK(TextDst.GetConstantValue() == 42.5f);
+		CHECK(AreBindingsIdentical(TextDst.GetBinding(), &Binding));
+	}
+}
+
+TEST_CASE("FBindableStruct.NewFormat.NestedBindableRoundTrips", "[UAF][unit][MustPass]")
+{
+	const FUAFPropertyBinding OuterBinding = MakeTestFunctionBinding();
+	const FUAFPropertyBinding InnerBinding = MakeTestBinding();
+
+	FUAFBindableMismatchNewFormat Inner;
+	Inner.FloatVal.SetConstantValue(1.5f);
+	Inner.FloatVal.SetBinding(InnerBinding);
+
+	FBindableStruct Src(Inner);
+	Src.SetBinding(OuterBinding);
+
+	const FBindableStruct Results[] = { BinaryRoundTrip(Src), TextRoundTrip(Src) };
+	for (const FBindableStruct& Dst : Results)
+	{
+		CHECK(AreBindingsIdentical(Dst.GetBinding(), &OuterBinding));
+		const FUAFBindableMismatchNewFormat* DstInner = Dst.GetConstantValue().GetPtr<FUAFBindableMismatchNewFormat>();
+		REQUIRE(DstInner != nullptr);
+		CHECK(DstInner->FloatVal.GetConstantValue() == 1.5f);
+		CHECK(AreBindingsIdentical(DstInner->FloatVal.GetBinding(), &InnerBinding));
+		CHECK_FALSE(DstInner->bBoolVal.HasBinding());
+	}
+}
+
+TEST_CASE("FBindableStruct.LegacyText.NestedBindingStaysWithItsBindable", "[UAF][unit][MustPass]")
+{
+	// The nested __Binding comes first, so a parser that takes the first match would give it to the outer bindable
+	const FString Legacy = TEXT("(ConstantValue=/Script/UAFTestData.UAFBindableMismatchNewFormat(FloatVal=(ConstantValue=1.500000,__Binding=(SourceType=Variable,SourceVariable=(Name=\"InnerVar\")))),__Binding=())");
+	const FBindableStruct Dst = ImportTextChecked<FBindableStruct>(Legacy);
+
+	CHECK_FALSE(Dst.HasBinding());
+	const FUAFBindableMismatchNewFormat* Inner = Dst.GetConstantValue().GetPtr<FUAFBindableMismatchNewFormat>();
+	REQUIRE(Inner != nullptr);
+	CHECK(Inner->FloatVal.GetConstantValue() == 1.5f);
+	REQUIRE(Inner->FloatVal.GetBinding() != nullptr);
+	CHECK(Inner->FloatVal.GetBinding()->SourceVariable.GetName() == FName(TEXT("InnerVar")));
+}
+
+TEST_CASE("FBindableStruct.LegacyText.OuterBindingWithNestedMarkerAndSibling", "[UAF][unit][MustPass]")
+{
+	const FString Legacy = TEXT("(ConstantValue=/Script/UAFTestData.UAFBindableMismatchNewFormat(FloatVal=(ConstantValue=1.500000,__Binding=())),__Binding=(SourceType=Variable,SourceVariable=(Name=\"OuterVar\"))),Sibling=(ConstantValue=0,__Binding=(SourceType=Variable,SourceVariable=(Name=\"SiblingVar\")))");
+
+	FBindableStruct Dst;
+	const TCHAR* Buffer = *Legacy;
+	Dst.ImportTextItem(Buffer, 0, nullptr, nullptr);
+	REQUIRE(Buffer != nullptr);
+	CHECK(FCString::Strncmp(Buffer, TEXT(",Sibling="), 9) == 0);
+
+	REQUIRE(Dst.GetBinding() != nullptr);
+	CHECK(Dst.GetBinding()->SourceVariable.GetName() == FName(TEXT("OuterVar")));
+	const FUAFBindableMismatchNewFormat* Inner = Dst.GetConstantValue().GetPtr<FUAFBindableMismatchNewFormat>();
+	REQUIRE(Inner != nullptr);
+	CHECK(Inner->FloatVal.GetConstantValue() == 1.5f);
+	CHECK_FALSE(Inner->FloatVal.HasBinding());
+}
+
+TEST_CASE("FBindableFloat.LegacyText.ReExportsInNewFormat", "[UAF][unit][MustPass]")
+{
+	const FString Legacy = TEXT("(ConstantValue=42.500000,__Binding=(SourceType=Variable,SourceVariable=(Name=\"FloatVal\")))");
+	const FBindableFloat Imported = ImportTextChecked<FBindableFloat>(Legacy);
+	REQUIRE(Imported.GetBinding() != nullptr);
+
+	const FString Text = ExportStructText(Imported, Imported);
+	CHECK_FALSE(Text.Contains(TEXT("__Binding")));
+	CHECK(Text.Contains(TEXT("Binding=/Script/UAF.UAFPropertyBinding(")));
+
+	const FBindableFloat ReImported = ImportTextChecked<FBindableFloat>(Text);
+	CHECK(ReImported.GetConstantValue() == 42.5f);
+	CHECK(AreBindingsIdentical(ReImported.GetBinding(), Imported.GetBinding()));
+}
+
+TEST_CASE("FBindableContainer.LegacyText.ReadsBindingAndValues", "[UAF][unit][MustPass]")
+{
+	const FString Legacy = TEXT("(ContainerType=Array,ValueType=Float,ValueTypeObject=None,Values=(1.000000,2.000000),__Binding=(SourceType=Variable,SourceVariable=(Name=\"FloatVal\")))");
+
+	FBindableContainer Dst = FBindableContainer::Make<TArray<float>>();
+	const TCHAR* Buffer = *Legacy;
+	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	REQUIRE(Dst.GetBinding() != nullptr);
+	CHECK(Dst.GetBinding()->SourceVariable.GetName() == FName(TEXT("FloatVal")));
+
+	const TArray<float>* Values = Dst.GetConstantValuePtr<TArray<float>>();
+	REQUIRE(Values != nullptr);
+	REQUIRE(Values->Num() == 2);
+	CHECK((*Values)[0] == 1.0f);
+	CHECK((*Values)[1] == 2.0f);
+}
+
+TEST_CASE("FBindableContainer.LegacyText.EmptyBindingClearsExistingBinding", "[UAF][unit][MustPass]")
+{
+	FBindableContainer Source = FBindableContainer::Make<TArray<float>>();
+	const FString Text = ExportStructText(Source, Source);
+	REQUIRE(Text.Contains(TEXT("Binding=None")));
+	const FString Legacy = Text.Replace(TEXT("Binding=None"), TEXT("__Binding=()"));
+
+	FBindableContainer Dst = FBindableContainer::Make<TArray<float>>();
+	Dst.SetBinding(MakeTestBinding());
+	const TCHAR* Buffer = *Legacy;
+	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	CHECK_FALSE(Dst.HasBinding());
+}
+
+// The bag's layout struct name hashes its property IDs, so text from another session or a loaded value can name a struct that doesn't exist here.
+TEST_CASE("FBindableContainer.Text.UnresolvableBagStructPath", "[UAF][unit][MustPass]")
+{
+	FBindableContainer Source = FBindableContainer::Make<TArray<float>>();
+	Source.SetConstantValue(TArray<float>{ 1.0f, 2.0f });
+	const FString Text = ExportStructText(Source, Source);
+
+	const FString BagPrefix = TEXT("ConstantValue=(Value=");
+	const int32 PathStart = Text.Find(BagPrefix);
+	REQUIRE(PathStart != INDEX_NONE);
+	const int32 PathEnd = Text.Find(TEXT("("), ESearchCase::CaseSensitive, ESearchDir::FromStart, PathStart + BagPrefix.Len());
+	REQUIRE(PathEnd != INDEX_NONE);
+	const FString Unresolvable = Text.Left(PathStart + BagPrefix.Len()) + TEXT("/Engine/Transient.PropertyBag_0") + Text.Mid(PathEnd);
+
+	FBindableContainer Dst;
+	const TCHAR* Buffer = *Unresolvable;
+	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	CHECK(Dst.GetValueType() == Source.GetValueType());
+	const TArray<float>* Values = Dst.GetConstantValuePtr<TArray<float>>();
+	REQUIRE(Values != nullptr);
+	CHECK(*Values == TArray<float>{ 1.0f, 2.0f });
+}
+
+// Delta text leaves out a constant that matches the defaults, so the import keeps the current constant.
+TEST_CASE("FBindableContainer.Text.OmittedConstantKeepsCurrentValue", "[UAF][unit][MustPass]")
+{
+	FBindableContainer Default = FBindableContainer::Make<TArray<float>>();
+	Default.SetConstantValue(TArray<float>{ 1.0f, 2.0f });
+	FBindableContainer Source = Default;
+	Source.SetBinding(MakeTestBinding());
+	const FString Text = ExportStructText(Source, Default);
+	REQUIRE_FALSE(Text.Contains(TEXT("ConstantValue")));
+
+	FBindableContainer Dst = FBindableContainer::Make<TArray<float>>();
+	Dst.SetConstantValue(TArray<float>{ 5.0f });
+	const TCHAR* Buffer = *Text;
+	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	CHECK(Dst.HasBinding());
+	const TArray<float>* Values = Dst.GetConstantValuePtr<TArray<float>>();
+	REQUIRE(Values != nullptr);
+	CHECK(*Values == TArray<float>{ 5.0f });
+}
+
+// A container with no declared type takes the text's type, so it needs a constant of that type even when the text leaves the constant out.
+TEST_CASE("FBindableContainer.Text.OmittedConstantBuildsConstantForTextType", "[UAF][unit][MustPass]")
+{
+	const FString Text = TEXT("(ContainerType=Array,ValueType=Float,ValueTypeObject=None)");
+
+	FBindableContainer Dst;
+	const TCHAR* Buffer = *Text;
+	REQUIRE(Dst.ImportTextItem(Buffer, 0, nullptr, nullptr));
+	CHECK(Dst.GetValueType() == FAnimNextParamType::GetType<TArray<float>>());
+	CHECK(Dst.GetValueProperty() != nullptr);
+	const TArray<float>* Values = Dst.GetConstantValuePtr<TArray<float>>();
+	REQUIRE(Values != nullptr);
+	CHECK(Values->IsEmpty());
+}
+
+TEST_CASE("FBindableFloat.CopyAndCompare.IncludeBinding", "[UAF][unit][MustPass]")
+{
+	const UScriptStruct* Struct = FBindableFloat::StaticStruct();
+
+	FBindableFloat Bound(42.5f);
+	Bound.SetBinding(MakeTestBinding());
+
+	FBindableFloat Copied(Bound);
+	FBindableFloat ReflectedCopy;
+	Struct->CopyScriptStruct(&ReflectedCopy, &Bound);
+	CHECK(AreBindingsIdentical(Copied.GetBinding(), Bound.GetBinding()));
+	CHECK(AreBindingsIdentical(ReflectedCopy.GetBinding(), Bound.GetBinding()));
+	CHECK(Copied.GetBinding() != Bound.GetBinding());
+	CHECK(Struct->CompareScriptStruct(&Copied, &Bound, PPF_None));
+	CHECK(Struct->CompareScriptStruct(&ReflectedCopy, &Bound, PPF_None));
+
+	// Values that only differ in their binding must not compare as identical
+	FBindableFloat Unbound(42.5f);
+	CHECK_FALSE(Struct->CompareScriptStruct(&Unbound, &Bound, PPF_None));
+	FBindableFloat OtherSource(42.5f);
+	OtherSource.SetBinding(MakeTestFunctionBinding());
+	CHECK_FALSE(Struct->CompareScriptStruct(&OtherSource, &Bound, PPF_None));
+
+	Copied.ClearBinding();
+	CHECK(Bound.HasBinding());
+}
+
+TEST_CASE("FBindableFloat.DeltaSerialization.KeepsBindingWhenConstantIsDefault", "[UAF][unit][MustPass]")
+{
+	// The outer struct skips members that match its defaults, so a binding alone must make the bindable differ
+	FUAFBindableMismatchNewFormat Src;
+	Src.FloatVal.SetBinding(MakeTestBinding());
+	FUAFBindableMismatchNewFormat Defaults;
+	UScriptStruct* Struct = FUAFBindableMismatchNewFormat::StaticStruct();
+
+	TArray<uint8> Buffer;
+	FMemoryWriter MemWriter(Buffer);
+	FObjectAndNameAsStringProxyArchive Writer(MemWriter, false);
+	Struct->SerializeTaggedProperties(Writer, reinterpret_cast<uint8*>(&Src), Struct, reinterpret_cast<uint8*>(&Defaults));
+
+	FUAFBindableMismatchNewFormat Dst;
+	FMemoryReader MemReader(Buffer);
+	FObjectAndNameAsStringProxyArchive Reader(MemReader, false);
+	Struct->SerializeTaggedProperties(Reader, reinterpret_cast<uint8*>(&Dst), Struct, reinterpret_cast<uint8*>(&Defaults));
+
+	CHECK(AreBindingsIdentical(Dst.FloatVal.GetBinding(), Src.FloatVal.GetBinding()));
+	CHECK_FALSE(Dst.bBoolVal.HasBinding());
 }
 
 // ===========================================================================

@@ -5,6 +5,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
 #include "AnimNextEdGraphNode.h"
+#include "BindingPropertyUtils.h"
 #include "Editor/RigVMGraphDetailCustomization.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "InstancedPropertyBagStructureDataProvider.h"
@@ -585,7 +586,7 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 				else
 				{
 					const FProperty* Property = PinnedPropertyHandle->GetProperty();
-					const FString ValueStr = FRigVMStruct::ExportToFullyQualifiedText(Property, (uint8*)InRawData, false);
+					const FString ValueStr = UncookedOnly::BindingPropertyUtils::ExportPinDefaultText(Property, static_cast<const uint8*>(InRawData));
 					Controller->SetPinDefaultValue(PinPath, ValueStr);
 				}
 

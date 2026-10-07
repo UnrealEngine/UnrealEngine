@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/NonNullPointer.h"
 #include "StructUtils/PropertyBag.h"
 #include "Param/ParamType.h"
 #include "BindableValue/UAFPropertyBinding.h"
@@ -24,61 +25,41 @@ struct FAnimNextParamType;
  *   - If Instance is null or no binding is set, returns ConstantValue (the fallback).
  *   - Otherwise resolves the binding against the given FUAFAssetInstance, falling back
  *     to ConstantValue on failure.
- *
  */
 USTRUCT(MinimalAPI)
 struct FBindableValueBase
 {
 	GENERATED_BODY()
 
-	FBindableValueBase() = default;
-	~FBindableValueBase() = default;
-
-	FBindableValueBase(const FBindableValueBase& Other)
-		: Binding(Other.Binding ? MakeUnique<FUAFPropertyBinding>(*Other.Binding) : nullptr)
-	{}
-
-	FBindableValueBase& operator=(const FBindableValueBase& Other)
-	{
-		if (this != &Other)
-		{
-			Binding = Other.Binding ? MakeUnique<FUAFPropertyBinding>(*Other.Binding) : nullptr;
-		}
-		return *this;
-	}
-
-	FBindableValueBase(FBindableValueBase&&) = default;
-	FBindableValueBase& operator=(FBindableValueBase&&) = default;
-
 	bool HasBinding() const { return Binding.IsValid(); }
 	const FUAFPropertyBinding* GetBinding() const
 	{
-		return Binding.Get();
+		return Binding.GetPtr();
 	}
-	
+
 	void SetBinding(const FUAFPropertyBinding& InBinding)
 	{
-		if (Binding.IsValid())
+		if (FUAFPropertyBinding* ExistingBinding = Binding.GetMutablePtr())
 		{
 			// Overwrite existing binding
-			*Binding.Get() = InBinding;
+			*ExistingBinding = InBinding;
 		}
 		else
 		{
-			Binding = MakeUnique<FUAFPropertyBinding>(InBinding);
+			Binding.InitializeAs(InBinding);
 		}
 	}
 
 	void SetBinding(FUAFPropertyBinding&& InBinding)
 	{
-		if (Binding.IsValid())
+		if (FUAFPropertyBinding* ExistingBinding = Binding.GetMutablePtr())
 		{
 			// Overwrite existing binding
-			*Binding.Get() = MoveTemp(InBinding);
+			*ExistingBinding = MoveTemp(InBinding);
 		}
 		else
 		{
-			Binding = MakeUnique<FUAFPropertyBinding>(MoveTemp(InBinding));
+			Binding.InitializeAs(MoveTemp(InBinding));
 		}
 	}
 
@@ -91,34 +72,21 @@ struct FBindableValueBase
 	static UAF_API FAnimNextParamType GetBindableValueType(const UScriptStruct* InBindableStruct, const FBindableValueBase* InBindableInstance);
 
 	/**
-	 * Custom serialization is required because the Binding field is stored as a TUniquePtr<FUAFPropertyBinding>,
-	 * which is not supported by UPROPERTY serialization. Three serialization paths are needed:
-	 *   - Serialize(FArchive&): binary path (WithSerializer trait)
-	 *   - ExportTextItem/ImportTextItem: text path (WithExportTextItem/WithImportTextItem traits),
-	 *     used by RigVM text round-trip and property copy/paste
-	 * The binding is exported as a __Binding=(...) pseudo-property appended to the struct's text.
+	 * Serialize(FArchive&) reads the legacy binary binding, which older data stores before the tagged properties.
+	 * ImportTextItem also reads the legacy __Binding=(...) text field.
 	 * Each concrete subclass must declare its own TStructOpsTypeTraits (UE does not inherit traits).
 	 */
 	UAF_API bool Serialize(FArchive& Ar);
-	UAF_API bool ExportTextItem(FString& ValueStr, const FBindableValueBase& DefaultValue,
-		UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
 	UAF_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags,
 		UObject* Parent, FOutputDevice* ErrorText);
 
-	/**
-	 * Compares this bindable value against Other, including the non-UPROPERTY Binding.
-	 * Without this, delta serialization skips the struct when all UPROPERTYs match defaults,
-	 * silently dropping the binding. Called by per-type Identical() via DECLARE_BINDABLE_IDENTICAL.
-	 */
-	UAF_API bool BindingsIdentical(const FBindableValueBase* Other, const UScriptStruct* ConcreteStruct, uint32 PortFlags) const;
-
 protected:
-	/** Shared helpers for text serialization — called by concrete subclasses via IMPLEMENT_BINDABLE_TEXT_SERIALIZATION. */
-	UAF_API static void ExportBindingText(FString& ValueStr, const FUAFPropertyBinding* InBinding, int32 PortFlags);
-	UAF_API static bool ImportBindingText(const TCHAR*& Buffer, TUniquePtr<FUAFPropertyBinding>& OutBinding, int32 PortFlags);
+	/** Shared text import helper for the concrete subclasses. InStruct is the concrete type of this bindable. */
+	bool ImportBindableText(TNonNullPtr<const UScriptStruct> InStruct, const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 
-	/** Optional binding. Null = no binding; non-null = GetValue() resolves from a UAF variable at runtime. */
-	TUniquePtr<FUAFPropertyBinding> Binding;
+	/** Optional binding. Empty = no binding; set = GetValue() resolves from the binding source at runtime. */
+	UPROPERTY(meta = (Hidden))
+	TInstancedStruct<FUAFPropertyBinding> Binding;
 };
 
 // Forward-declare the shared resolution helper so the friend declaration in the macro below is valid.
@@ -129,26 +97,15 @@ namespace UE::UAF::Private
 }
 
 /**
- * Declares ExportTextItem/ImportTextItem on a concrete FBindableXxx type.
+ * Declares ImportTextItem on a concrete FBindableXxx type.
  * Also grants friend access to the shared ResolveBindableValue helper (uses GET_MEMBER_NAME_CHECKED on ConstantValue).
  * Place inside the struct body. Implementation is provided by IMPLEMENT_BINDABLE_TEXT_SERIALIZATION in the .cpp.
  */
 #define DECLARE_BINDABLE_TEXT_SERIALIZATION(StructType) \
 	template<typename T, typename BT> \
 	friend T UE::UAF::Private::ResolveBindableValue(const BT&, FUAFAssetInstance*); \
-	bool ExportTextItem(FString& ValueStr, const StructType& DefaultValue, \
-		UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const; \
 	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, \
 		UObject* Parent, FOutputDevice* ErrorText);
-
-/**
- * Declares Identical() on a concrete FBindableXxx type, delegating to the base BindingsIdentical helper.
- * Required so that delta serialization includes the non-UPROPERTY binding in its comparison.
- * Place inside the struct body alongside DECLARE_BINDABLE_TEXT_SERIALIZATION.
- */
-#define DECLARE_BINDABLE_IDENTICAL(StructType) \
-	bool Identical(const StructType* Other, uint32 PortFlags) const;
-	
 
 /* Only compiled in editor runtime at the moment, in case we need it for save/runtime serialization this should be removed */
 #ifndef WITH_SERIALIZE_FROM_MISMATCHED_TAG
@@ -174,9 +131,6 @@ namespace UE::UAF::Private
 		enum \
 		{ \
 			WithSerializer = true, \
-			WithCopy = true, \
-			WithIdentical = true, \
-			WithExportTextItem = true, \
 			WithImportTextItem = true, \
 			WithStructuredSerializeFromMismatchedTag = WITH_SERIALIZE_FROM_MISMATCHED_TAG, \
 			__VA_ARGS__ \
@@ -189,8 +143,6 @@ struct TStructOpsTypeTraits<FBindableValueBase> : public TStructOpsTypeTraitsBas
 	enum
 	{
 		WithSerializer = true,
-		WithCopy = true,
-		WithExportTextItem = true,
 		WithImportTextItem = true,
 	};
 };
@@ -204,7 +156,6 @@ struct FBindableBool : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableBool)
-	DECLARE_BINDABLE_IDENTICAL(FBindableBool)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableBool() = default;
@@ -232,7 +183,6 @@ struct FBindableFloat : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableFloat)
-	DECLARE_BINDABLE_IDENTICAL(FBindableFloat)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableFloat() = default;
@@ -259,7 +209,6 @@ struct FBindableDouble : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableDouble)
-	DECLARE_BINDABLE_IDENTICAL(FBindableDouble)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableDouble() = default;
@@ -286,7 +235,6 @@ struct FBindableInt32 : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableInt32)
-	DECLARE_BINDABLE_IDENTICAL(FBindableInt32)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableInt32() = default;
@@ -313,7 +261,6 @@ struct FBindableInt64 : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableInt64)
-	DECLARE_BINDABLE_IDENTICAL(FBindableInt64)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableInt64() = default;
@@ -340,7 +287,6 @@ struct FBindableByte : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableByte)
-	DECLARE_BINDABLE_IDENTICAL(FBindableByte)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableByte() = default;
@@ -367,7 +313,6 @@ struct FBindableName : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableName)
-	DECLARE_BINDABLE_IDENTICAL(FBindableName)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableName() = default;
@@ -394,7 +339,6 @@ struct FBindableVector : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableVector)
-	DECLARE_BINDABLE_IDENTICAL(FBindableVector)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableVector() = default;
@@ -421,7 +365,6 @@ struct FBindableQuat : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableQuat)
-	DECLARE_BINDABLE_IDENTICAL(FBindableQuat)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableQuat() = default;
@@ -448,7 +391,6 @@ struct FBindableTransform : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableTransform)
-	DECLARE_BINDABLE_IDENTICAL(FBindableTransform)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableTransform() = default;
@@ -487,7 +429,6 @@ struct FBindableEnum : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableEnum)
-	DECLARE_BINDABLE_IDENTICAL(FBindableEnum)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableEnum() = default;
@@ -587,7 +528,6 @@ struct FBindableStruct : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableStruct)
-	DECLARE_BINDABLE_IDENTICAL(FBindableStruct)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableStruct() = default;
@@ -665,7 +605,6 @@ struct FBindableObject : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableObject)
-	DECLARE_BINDABLE_IDENTICAL(FBindableObject)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableObject() = default;
@@ -733,7 +672,6 @@ struct FBindableContainer : public FBindableValueBase
 {
 	GENERATED_BODY()
 	DECLARE_BINDABLE_TEXT_SERIALIZATION(FBindableContainer)
-	DECLARE_BINDABLE_IDENTICAL(FBindableContainer)
 	DECLARE_BINDABLE_SERIALIZE_FROM_MISMATCHED_TAG()
 
 	FBindableContainer() = default;
@@ -821,7 +759,8 @@ private:
 	UPROPERTY()
 	TObjectPtr<const UObject> ValueTypeObject = nullptr;
 
-	// Holds exactly one property of the declared type. Exported not as a bag but as the inner property.
+	// Holds exactly one property of the declared type.
+	// Its text import ignores the bag's layout struct and reads the values into a bag of the imported type.
 	UPROPERTY(EditAnywhere, Category = "Value")
 	FInstancedPropertyBag ConstantValue;
 };

@@ -775,6 +775,9 @@ protected:
 	// Re-stamps function references saved with a legacy variant Guid, in instanced data and graph pin defaults
 	UE_API void ReStampStaleFunctionReferencesOnLoad();
 
+	// Rewrites graph pin defaults that hold legacy bindable text in the current format
+	UE_API void UpgradeLegacyBindableTextOnLoad();
+
 	// Conditionally calls PatchFunctionReferencesOnLoad and PatchFunctionsOnLoad on the RigVMClient
 	void ConditionalPatchFunctionsOnLoad();
 

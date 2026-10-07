@@ -42,11 +42,19 @@ namespace UE::UAF::Tests
 			InEditorData.Initialize(/*bRecompileVM*/ false);
 		}
 
+		// Reports each bound bindable's binding with the bindable's site, as variable rename and replace do
 		static void ForEachPropertyBinding(
 			const UUAFRigVMAssetEditorData& InEditorData,
 			TFunctionRef<void(const FUAFPropertyBinding&, const UE::UAF::UncookedOnly::FUAFBindingSite&)> InVisitor)
 		{
-			InEditorData.ForEachBindingProperty<FUAFPropertyBinding>(InVisitor);
+			InEditorData.ForEachBindingProperty<FBindableValueBase>(
+				[&InVisitor](const FBindableValueBase& InBindable, const UE::UAF::UncookedOnly::FUAFBindingSite& InSite)
+				{
+					if (const FUAFPropertyBinding* Binding = InBindable.GetBinding())
+					{
+						InVisitor(*Binding, InSite);
+					}
+				});
 		}
 
 		static bool MutateBindableAtSite(
@@ -119,8 +127,7 @@ namespace UE::UAF::AnimNode::Tests
 			FString PropertyPath;
 		};
 
-		// Collects every FUAFPropertyBinding the editor data reports. That is the match type variable
-		// rename and replace uses, so it is the one worth asserting on.
+		// Collects every binding the editor data reports, the same way variable rename and replace find them
 		TArray<FReportedBinding> CollectPropertyBindings(const UUAFRigVMAssetEditorData& InEditorData)
 		{
 			TArray<FReportedBinding> Reported;
