@@ -1834,6 +1834,11 @@ class FMaterialValidationToolkit : public FAssetEditorToolkit, public FGCObject,
 	static const FName TabId_Changelists;
 
 public:
+	virtual ~FMaterialValidationToolkit() override
+	{
+		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	}
+
 	// Begin FGCObject overrides.
 	virtual FString GetReferencerName() const override
 	{
@@ -1953,6 +1958,14 @@ public:
 			];
 	}
 
+	/** Create the table widgets that display the group data. */
+	void CreateTables()
+	{
+		MaterialTable = MaterialValidation::CreateMaterialTable(EditGroup, MaterialValidation::FOnRowItemSelect::CreateSP(this, &FMaterialValidationToolkit::OnRowItemSelect));
+		MaterialInstanceTable = MaterialValidation::CreateMaterialInstanceTable();
+		ExperimentsTable = MaterialValidation::CreateExperimentsTable();
+	}
+
 	/** Populate the toolkit layout. */
 	void Initialize(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UMaterialValidationGroup* InGroup)
 	{
@@ -1966,10 +1979,7 @@ public:
 		DetailsView = PropertyEditorModule.CreateDetailView(Args);
 		DetailsView->SetObject(EditGroup);
 
-		MaterialTable = MaterialValidation::CreateMaterialTable(EditGroup, MaterialValidation::FOnRowItemSelect::CreateSP(this, &FMaterialValidationToolkit::OnRowItemSelect));
-
-		MaterialInstanceTable = MaterialValidation::CreateMaterialInstanceTable();
-		ExperimentsTable = MaterialValidation::CreateExperimentsTable();
+		CreateTables();
 		ChangelistsTab = MaterialValidation::CreateChangelistTab();
 
 		const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("MaterialValidationGroupLayout_v7")
@@ -1992,6 +2002,31 @@ public:
 			);
 
 		InitAssetEditor(Mode, InitToolkitHost, GetToolkitFName(), Layout, true /*bCreateDefaultStandaloneMenu*/, true /*bCreateDefaultToolbar*/, EditGroup);
+
+		FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FMaterialValidationToolkit::OnObjectPropertyChanged);
+	}
+
+	/** Refresh the tables when the group data changes, such as after calling UpdateMaterials() or UpdatePermutations() */
+	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InEvent)
+	{
+		if (InObject != EditGroup || InEvent.ChangeType == EPropertyChangeType::Interactive)
+		{
+			return;
+		}
+
+		CreateTables();
+
+		// Swap the new widgets into any open tabs. Closed tabs pick them up when next spawned.
+		auto SetTabContent = [this](FName InTabId, TSharedRef<SWidget> InContent)
+		{
+			if (TSharedPtr<SDockTab> Tab = GetTabManager()->FindExistingLiveTab(InTabId))
+			{
+				Tab->SetContent(InContent);
+			}
+		};
+		SetTabContent(TabId_Materials, MaterialTable.ToSharedRef());
+		SetTabContent(TabId_MaterialInstances, MaterialInstanceTable.ToSharedRef());
+		SetTabContent(TabId_Experiments, ExperimentsTable.ToSharedRef());
 	}
 
 	/** Apply selected material to the material instances table. */

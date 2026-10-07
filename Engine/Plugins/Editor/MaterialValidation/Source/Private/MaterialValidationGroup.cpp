@@ -145,11 +145,17 @@ void UMaterialValidationGroup::UpdateMaterials()
 {
 	UMaterialValidationLibrary::RemoveInvalidMaterialsFromGroup(this);
 	UMaterialValidationLibrary::AddMissingMaterialsToGroup(this);
+
+	// Broadcast the change so that open editors can refresh.
+	PostEditChange();
 }
 
 void UMaterialValidationGroup::UpdatePermutations()
 {
 	UMaterialValidationLibrary::UpdateMaterialPermutationsInGroup(this);
+
+	// Broadcast the change so that open editors can refresh.
+	PostEditChange();
 }
 
 /** Return a hash built for a material or material instance which will match for all instances that generate the same shader permutations. */
