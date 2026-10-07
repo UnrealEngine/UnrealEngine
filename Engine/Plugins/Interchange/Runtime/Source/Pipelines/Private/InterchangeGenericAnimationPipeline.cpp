@@ -790,7 +790,13 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 
 		FFrameRate FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(SampleRate);
 
-		const double SequenceLength = FMath::Max<double>(StopTime - StartTime, MINIMUM_ANIMATION_LENGTH);
+		// Don't clamp this to MINIMUM_ANIMATION_LENGTH: The check below is about whether the timings we got from the
+		// source are aligned to frame borders, and a clamped length can look misaligned even when the start and stop
+		// times both sit exactly on a frame border. A source that describes a static pose (e.g. a UsdSkelAnimation
+		// prim with no time samples at all) gives us a zero-length range, which is aligned at any frame rate, but
+		// MINIMUM_ANIMATION_LENGTH (1/30s) is not a whole number of frames at e.g. 24fps. We'd emit a message about
+		// an adjustment that then doesn't change anything, as neither the start nor the stop time need adjusting
+		const double SequenceLength = FMath::Max<double>(StopTime - StartTime, 0.0);
 
 		const float SubFrame = FrameRate.AsFrameTime(SequenceLength).GetSubFrame();
 

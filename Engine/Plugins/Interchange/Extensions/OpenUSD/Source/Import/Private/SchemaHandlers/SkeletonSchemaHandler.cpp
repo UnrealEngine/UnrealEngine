@@ -29,6 +29,7 @@
 
 #include "InterchangeCommonAnimationPayload.h"
 
+#include "Animation/AnimTypes.h"
 #include "Async/ParallelFor.h"
 #include "InterchangeBoneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -561,9 +562,15 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		double BakeFrequency = FirstQuery->TimeDescription.BakeFrequency;
 		double RangeStartSeconds = FirstQuery->TimeDescription.RangeStartSecond;
 		double RangeStopSeconds = FirstQuery->TimeDescription.RangeStopSecond;
-		double SectionLengthSeconds = RangeStopSeconds - RangeStartSeconds;
 		double StartTimeCode = RangeStartSeconds * TimeCodesPerSecond;
-		const int32 NumBakedFrames = FMath::RoundToInt(FMath::Max(SectionLengthSeconds * TimeCodesPerSecond + 1.0, 1.0));
+
+		// This has to derive the transform count exactly the way UInterchangeAnimSequenceFactory will when it
+		// consumes this payload, or it discards all our bone tracks with an "unexpected number of Baked Transforms"
+		// warning. Two things matter: the count is driven by the bake frequency the factory asked us for (which is
+		// the pipeline's sample rate, and does not have to be the stage's timeCodesPerSecond), and lengths below
+		// MINIMUM_ANIMATION_LENGTH are rounded up to it, so even an empty range still yields two keys
+		const double SectionLengthSeconds = FMath::Max<double>(RangeStopSeconds - RangeStartSeconds, MINIMUM_ANIMATION_LENGTH);
+		const int32 NumBakedFrames = FMath::RoundToInt32(SectionLengthSeconds * BakeFrequency) + 1;
 		double TimeCodeIncrement = (1.0 / BakeFrequency) * TimeCodesPerSecond;
 
 		// Bake all joint transforms via USD into arrays for each separate joint (in whatever order SkelQuery gives us)
