@@ -42,6 +42,7 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 #include "VertexConnectedComponents.h"
+#include "Algo/Count.h"
 #include "Util/ColorConstants.h"
 #include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
 
@@ -1270,29 +1271,37 @@ bool FGeometryCollectionEngineConversion::AppendSkeletalMesh(const USkeletalMesh
 		return TestName;
 	};
 
-	// add transforms for the separated geometry components. 
+	// add transforms for the separated geometry components (except those with no triangle at all)
+	const int32 NumGeometryComponents = Algo::CountIf(ComponentsSourceIndices, [](const TArray<FIntVector>& ComponentSourceIndices)
+	{
+		return !ComponentSourceIndices.IsEmpty();
+	});
+
 	int32 SplitMeshIndex = 1;
 	TArray<int32> ComponentToTransformGroupIndex;
 	ComponentToTransformGroupIndex.Init(INDEX_NONE, ComponentsSourceIndices.Num());
-	int32 ComponentTransformBaseIndex = GeometryCollection.AddElements(ComponentsSourceIndices.Num(), FTransformCollection::TransformGroup);
+	int32 ComponentTransformIndex = GeometryCollection.AddElements(NumGeometryComponents, FTransformCollection::TransformGroup);
 	for (int ComponentIndex = 0; ComponentIndex < ComponentsSourceIndices.Num(); ComponentIndex++)
 	{
-		FString BaseName("SplitMesh");
-
-		int32 ComponentTransformIndex = ComponentTransformBaseIndex + ComponentIndex;
-		Parent[ComponentTransformIndex] = RootIndex;
-		if (RootIndex != INDEX_NONE)
+		if (!ComponentsSourceIndices[ComponentIndex].IsEmpty())
 		{
-			Children[RootIndex].Add(ComponentTransformIndex);
-			BaseName = FString::Printf(TEXT("%s_SplitMesh"), *InSkeletalMesh->GetName());
-		}
+			FString BaseName("SplitMesh");
 
-		BoneName[ComponentTransformIndex] = MakeUnique(BaseName, SplitMeshIndex);
-		LocalSpaceTransform[ComponentTransformIndex] = FTransform3f::Identity;
-		SimulationType[ComponentTransformIndex] = FGeometryCollection::ESimulationTypes::FST_None;
-		BoneColor[ComponentTransformIndex] = FLinearColor::MakeRandomColor();
-		ComponentToTransformGroupIndex[ComponentIndex] = ComponentTransformIndex;
-		SplitMeshIndex++;
+			Parent[ComponentTransformIndex] = RootIndex;
+			if (RootIndex != INDEX_NONE)
+			{
+				Children[RootIndex].Add(ComponentTransformIndex);
+				BaseName = FString::Printf(TEXT("%s_SplitMesh"), *InSkeletalMesh->GetName());
+			}
+
+			BoneName[ComponentTransformIndex] = MakeUnique(BaseName, SplitMeshIndex);
+			LocalSpaceTransform[ComponentTransformIndex] = FTransform3f::Identity;
+			SimulationType[ComponentTransformIndex] = FGeometryCollection::ESimulationTypes::FST_None;
+			BoneColor[ComponentTransformIndex] = FLinearColor::MakeRandomColor();
+			ComponentToTransformGroupIndex[ComponentIndex] = ComponentTransformIndex;
+			SplitMeshIndex++;
+			ComponentTransformIndex++;
+		}
 	}
 
 	TArray<FTransform> ComponentTransform;
