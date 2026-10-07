@@ -123,20 +123,25 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
+#include "Misc/Char.h"
+#include "Misc/CString.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigUtilities.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/CoreMisc.h"
 #include "Misc/DataValidation.h"
 #include "Misc/FileHelper.h"
 #include "Misc/LocalTimestampDirectoryVisitor.h"
 #include "Misc/NetworkVersion.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #include "Misc/PathViews.h"
 #include "Misc/RedirectCollector.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "PackageHelperFunctions.h"
@@ -11774,6 +11779,172 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	BroadcastCookStarted();
 }
 
+namespace UE::Cook::Private
+{
+
+/**
+ * Sets the -Match switch (e.g. Match "TargetPlatform=") on the process command line to NewValue: removes every copy of the
+ * switch, as readers take the first match and would pick up a stale copy, then appends the switch with NewValue. An empty
+ * NewValue only removes the switch.
+ */
+static bool TrySetCommandLineValue(const TCHAR* Match, FStringView NewValue)
+{
+	const TCHAR* CommandLine = FCommandLine::Get();
+	const FString Switch = FString(TEXT("-")) + Match;
+
+	TStringBuilder<4096> NewCommandLine;
+	bool bFoundSwitch = false;
+	const TCHAR* CopyStart = CommandLine;
+	const TCHAR* Search = FCString::Strifind(CommandLine, *Switch, true);
+	while (Search)
+	{
+		// Only accept a match at the start of a switch, so e.g. "OutputDir=" does not hit -ShaderOutputDir=.
+		if (Search != CommandLine && !FChar::IsWhitespace(Search[-1]))
+		{
+			Search = FCString::Strifind(Search + Switch.Len(), *Switch, true);
+			continue;
+		}
+
+		// Parsed by hand rather than with FParse::Value, which skips whitespace after the '=' and would treat the
+		// next switch as the value of an empty one.
+		const TCHAR* ValueEnd = Search + Switch.Len();
+		if (*ValueEnd == TEXT('"'))
+		{
+			const TCHAR* ClosingQuote = FCString::Strchr(ValueEnd + 1, TEXT('"'));
+			ValueEnd = ClosingQuote ? ClosingQuote + 1 : ValueEnd + FCString::Strlen(ValueEnd);
+		}
+		else
+		{
+			ValueEnd += FCString::Strcspn(ValueEnd, TEXT(" \t\r\n"));
+		}
+
+		NewCommandLine << FStringView(CopyStart, UE_PTRDIFF_TO_INT32(Search - CopyStart));
+		CopyStart = ValueEnd + FCString::Strspn(ValueEnd, TEXT(" \t"));
+		bFoundSwitch = true;
+		Search = FCString::Strifind(ValueEnd, *Switch, true);
+	}
+
+	if (bFoundSwitch)
+	{
+		NewCommandLine << CopyStart;
+		if (!FCommandLine::Set(*NewCommandLine))
+		{
+			UE_LOGF(LogCook, Error, "Failed to update -%ls%.*ls on the command line.", Match, NewValue.Len(), NewValue.GetData());
+			return false;
+		}
+	}
+
+	if (!NewValue.IsEmpty())
+	{
+		TStringBuilder<256> NewSwitch;
+		NewSwitch << TEXT(' ') << Switch;
+		int32 SpaceIndex;
+		if (NewValue.FindChar(TEXT(' '), SpaceIndex))
+		{
+			NewSwitch << TEXT('"') << NewValue << TEXT('"');
+		}
+		else
+		{
+			NewSwitch << NewValue;
+		}
+		FCommandLine::Append(*NewSwitch);
+	}
+
+	return true;
+}
+
+/**
+ * Resolves the target platform names from the cook command file and makes them the process-wide active target
+ * platforms. Fails if any name is unknown or unavailable (e.g. its SDK failed validation).
+ *
+ * The active target platforms are updated by rewriting -TargetPlatform= on the command line and invalidating the
+ * TargetPlatformManager. CookWorkers inherit the director's command line and reject session platforms that differ
+ * from their active target platforms, however TPM.Invalidate is needed for other engine systems such as shader compilation 
+ * and mesh builds that use TPM's GetActiveTargetPlatforms
+ */
+static bool TryApplyCommandFileTargetPlatforms(TConstArrayView<FString> PlatformNames,
+	TArray<ITargetPlatform*>& OutTargetPlatforms)
+{
+	ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
+	OutTargetPlatforms.Reset();
+
+	for (const FString& PlatformName : PlatformNames)
+	{
+		ITargetPlatform* TargetPlatform = TPM.FindTargetPlatform(PlatformName);
+		if (!TargetPlatform)
+		{
+			UE_LOGF(LogCook, Error, "Unknown or unavailable target platform '%ls' in cook command file.", *PlatformName);
+			return false;
+		}
+		OutTargetPlatforms.AddUnique(TargetPlatform);
+	}
+
+	if (OutTargetPlatforms.IsEmpty())
+	{
+		UE_LOGF(LogCook, Error, "No target platforms specified in cook command file TargetPlatform token.");
+		return false;
+	}
+
+	const TArray<ITargetPlatform*>& ActiveTargetPlatforms = TPM.GetActiveTargetPlatforms();
+	bool bMatchesActiveTargetPlatforms = true;
+	for (int32 Index = 0; Index < OutTargetPlatforms.Num(); ++Index)
+	{
+		if (!ActiveTargetPlatforms.Contains(OutTargetPlatforms[Index]))
+		{
+			bMatchesActiveTargetPlatforms = false;
+			break;
+		}
+	}
+	
+	// This is so that we can avoid doing an unnecessary TPM.Invalidate() 
+	if (bMatchesActiveTargetPlatforms && ActiveTargetPlatforms.Num() == OutTargetPlatforms.Num())
+	{
+		return true;
+	}
+
+	TArray<FString> ResolvedPlatformNames;
+	for (const ITargetPlatform* TargetPlatform : OutTargetPlatforms)
+	{
+		ResolvedPlatformNames.Add(TargetPlatform->PlatformName());
+	}
+
+	if (!TrySetCommandLineValue(TEXT("TargetPlatform="), FString::Join(ResolvedPlatformNames, TEXT("+"))))
+	{
+		return false;
+	}
+
+	TPM.Invalidate();
+
+	// Invalidate rediscovers the platforms, which can replace the instances found above (see RemapTargetPlatforms).
+	OutTargetPlatforms.Reset();
+	for (const FString& PlatformName : ResolvedPlatformNames)
+	{
+		ITargetPlatform* TargetPlatform = TPM.FindTargetPlatform(PlatformName);
+		if (!TargetPlatform)
+		{
+			UE_LOGF(LogCook, Error, "Target platform '%ls' is no longer available after invalidating the target platforms.", *PlatformName);
+			OutTargetPlatforms.Reset();
+			return false;
+		}
+		OutTargetPlatforms.Add(TargetPlatform);
+	}
+
+	TStringBuilder<256> ActivePlatformNames;
+	for (const ITargetPlatform* TargetPlatform : TPM.GetActiveTargetPlatforms())
+	{
+		if (ActivePlatformNames.Len() > 0)
+		{
+			ActivePlatformNames << TEXT('+');
+		}
+		ActivePlatformNames << TargetPlatform->PlatformName();
+	}
+	UE_LOGF(LogCook, Display, "Active target platforms after applying the cook command file: %ls", *ActivePlatformNames);
+
+	return true;
+}
+
+} // namespace UE::Cook::Private
+
 const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::BlockOnPrebootCookGate(bool& bOutAbortCook,
 	const FCookByTheBookStartupOptions& CookByTheBookStartupOptions,
 	TOptional<FCookByTheBookStartupOptions>& ModifiedStartupOptions)
@@ -11924,17 +12095,93 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 					{
 						FCommandLine::Append(TEXT(" -CookIncremental"));
 					}
-					else if (Token.StartsWith(TEXTVIEW("-GameFeaturesetName")))
+					else if (Token.StartsWith(TEXTVIEW("-GameFeaturesetName=")))
 					{
-						FString TokenValue = " ";
-						TokenValue.Append(Token);
-						FCommandLine::Append(*TokenValue);
+						// Replaced rather than appended: readers take the first match, so a game feature set on the prewarmed
+						// engine's command line would otherwise win over the ticket's.
+						FString NewGameFeaturesetName(Token.RightChop(TEXTVIEW("-GameFeaturesetName=").Len()));
+						NewGameFeaturesetName.TrimQuotesInline();
+						if (UE::Cook::Private::TrySetCommandLineValue(TEXT("GameFeaturesetName="), NewGameFeaturesetName))
+						{
+							UE_LOGF(LogCook, Display, "Received GameFeaturesetName token in cook command file, using game feature set '%ls'.",
+								*NewGameFeaturesetName);
+						}
+						else
+						{
+							UE_LOGF(LogCook, Error, "Invalid GameFeaturesetName token in cook command file: %.*ls, exiting cook.", Token.Len(), Token.GetData());
+							bOutAbortCook = true;
+						}
 					}
 					else if (Token.StartsWith(TEXTVIEW("-PostContentOptionsFile")))
 					{
 						FString TokenValue = " ";
 						TokenValue.Append(Token);
 						FCommandLine::Append(*TokenValue);
+					}
+					else if (Token.StartsWith(TEXTVIEW("-TargetPlatform=")))
+					{
+						TArray<FString> PlatformNames;
+						FString(Token.RightChop(TEXTVIEW("-TargetPlatform=").Len())).ParseIntoArray(PlatformNames, TEXT("+"), true);
+
+						TArray<ITargetPlatform*> TargetPlatforms;
+						if (UE::Cook::Private::TryApplyCommandFileTargetPlatforms(PlatformNames, TargetPlatforms))
+						{
+							MarkModified();
+							ModifiedStartupOptions->TargetPlatforms = MoveTemp(TargetPlatforms);
+							for (const ITargetPlatform* TargetPlatform : ModifiedStartupOptions->TargetPlatforms)
+							{
+								UE_LOGF(LogCook, Display, "Received TargetPlatform token in cook command file, cooking for '%ls'.", *TargetPlatform->PlatformName());
+							}
+						}
+						else
+						{
+							UE_LOGF(LogCook, Error, "Invalid TargetPlatform token in cook command file: %.*ls, exiting cook.", Token.Len(), Token.GetData());
+							bOutAbortCook = true;
+						}
+					}
+					else if (Token.StartsWith(TEXTVIEW("-OutputDir=")))
+					{
+						FString NewOutputDirectory(Token.RightChop(TEXTVIEW("-OutputDir=").Len()));
+						// The command file is split on whitespace regardless of quotes, so a quoted path containing spaces
+						// arrives cut short; reject it rather than cooking to the truncated path.
+						const bool bIsTruncatedQuotedPath = NewOutputDirectory.StartsWith(TEXT("\""))
+							&& (NewOutputDirectory.Len() < 2 || !NewOutputDirectory.EndsWith(TEXT("\"")));
+						NewOutputDirectory.TrimQuotesInline();
+						if (!bIsTruncatedQuotedPath && !NewOutputDirectory.IsEmpty()
+							&& UE::Cook::Private::TrySetCommandLineValue(TEXT("OutputDir="), NewOutputDirectory))
+						{
+							OutputDirectoryOverride = MoveTemp(NewOutputDirectory);
+							UE_LOGF(LogCook, Display, "Received OutputDir token in cook command file, cooking to '%ls'.", *OutputDirectoryOverride);
+						}
+						else
+						{
+							UE_LOGF(LogCook, Error, "Invalid OutputDir token in cook command file: %.*ls (paths with spaces are not supported), exiting cook.", Token.Len(), Token.GetData());
+							bOutAbortCook = true;
+						}
+					}
+					else if (Token.StartsWith(TEXTVIEW("-CacheShaderFormat=")))
+					{
+						// An empty value removes the startup engine's -CacheShaderFormat, so all of the target's formats are cached.
+						// GetCmdLineFilterShaderFormats caches the switch on first use, but it is only called from
+						// BeginCacheForCookedPlatformData, which does not run before this gate.
+						const FStringView NewShaderFormat = Token.RightChop(TEXTVIEW("-CacheShaderFormat=").Len());
+						if (UE::Cook::Private::TrySetCommandLineValue(TEXT("CacheShaderFormat="), NewShaderFormat))
+						{
+							if (NewShaderFormat.IsEmpty())
+							{
+								UE_LOGF(LogCook, Display, "Received empty CacheShaderFormat token in cook command file, caching all shader formats.");
+							}
+							else
+							{
+								UE_LOGF(LogCook, Display, "Received CacheShaderFormat token in cook command file, caching shader format '%.*ls'.",
+									NewShaderFormat.Len(), NewShaderFormat.GetData());
+							}
+						}
+						else
+						{
+							UE_LOGF(LogCook, Error, "Invalid CacheShaderFormat token in cook command file: %.*ls, exiting cook.", Token.Len(), Token.GetData());
+							bOutAbortCook = true;
+						}
 					}
 					else
 					{

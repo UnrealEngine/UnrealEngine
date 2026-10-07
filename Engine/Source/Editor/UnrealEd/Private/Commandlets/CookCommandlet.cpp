@@ -79,6 +79,32 @@ FAutoConsoleVariableRef AllowContentValidationCVar(
 	bAllowContentValidation,
 	TEXT("True to allow content validation to run during cook (if requested), or false to disable it."));
 
+#if ENABLE_COOK_STATS
+/**
+ * Must be called after StartCookByTheBook to refresh target platforms, because the cook command
+ * file read by UCookOnTheFlyServer::BlockOnPrebootCookGate can replace the platforms passed on the command line.
+ */
+static void RecordCookStatsTargetPlatforms(const UCookOnTheFlyServer& CookOnTheFlyServer)
+{
+	// GetSessionPlatforms asserts if the cook was aborted before selecting session platforms; 
+	// keep the command line platforms in that case.
+	if (!CookOnTheFlyServer.IsInSession())
+	{
+		return;
+	}
+
+	DetailedCookStats::TargetPlatforms.Reset();
+	for (const ITargetPlatform* TargetPlatform : CookOnTheFlyServer.GetSessionPlatforms())
+	{
+		if (!DetailedCookStats::TargetPlatforms.IsEmpty())
+		{
+			DetailedCookStats::TargetPlatforms += TEXT("+");
+		}
+		DetailedCookStats::TargetPlatforms += TargetPlatform->PlatformName();
+	}
+}
+#endif
+
 }
 
 UCookCommandlet::UCookCommandlet( const FObjectInitializer& ObjectInitializer )
@@ -581,6 +607,7 @@ void UCookCommandlet::RunCookByTheBookList(UCookOnTheFlyServer* CookOnTheFlyServ
 	StartupOptions.bCookList = true;
 
 	CookOnTheFlyServer->StartCookByTheBook(StartupOptions);
+	COOK_STAT(UE::Cook::RecordCookStatsTargetPlatforms(*CookOnTheFlyServer));
 	CookOnTheFlyServer->RunCookList(CookListOptions);
 }
 
@@ -610,6 +637,7 @@ void UCookCommandlet::RunCookByTheBookCook(UCookOnTheFlyServer* CookOnTheFlyServ
 			COOK_STAT(FScopedDurationTimer StartCookByTheBookTimer(DetailedCookStats::StartCookByTheBookTimeSec));
 			CookOnTheFlyServer->StartCookByTheBook(StartupOptions);
 		}
+		COOK_STAT(UE::Cook::RecordCookStatsTargetPlatforms(*CookOnTheFlyServer));
 		DECLARE_SCOPE_CYCLE_COUNTER(TEXT("CookByTheBook.MainLoop"), STAT_CookByTheBook_MainLoop, STATGROUP_LoadTime);
 		while (CookOnTheFlyServer->IsInSession())
 		{
