@@ -10,6 +10,7 @@
 #include "Engine/GameViewportClient.h"
 #include "FolderTreeItem.h"
 #include "Framework/Application/SlateApplication.h"
+#include "ComponentTreeItem.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -1039,6 +1040,40 @@ void SSceneOutliner::RemoveItemFromTree(FSceneOutlinerTreeItemRef ReferenceItem)
 		PendingTreeItemMap_Removal.Remove(Item->GetID());
 
 		TreeItemMap.Remove(Item->GetID());
+		PendingTreeItemMap.Remove(Item->GetID());
+
+		// Re-home children so they are not orphaned from the tree along with the removed item
+		// (e.g. an actor item removed by world partition unloading while its attach children
+		// remain listed). This must happen after the item is removed from both maps so that
+		// parent resolution cannot return or resurrect the removed item.
+		if (!Item->GetChildren().IsEmpty())
+		{
+			TArray<TWeakPtr<ISceneOutlinerTreeItem>> Children = Item->GetChildren().Array();
+			for (const TWeakPtr<ISceneOutlinerTreeItem>& WeakChild : Children)
+			{
+				if (FSceneOutlinerTreeItemPtr Child = WeakChild.Pin())
+				{
+					// Component items live and die with their owning actor: re-homing one would
+					// force-recreate the item being removed through its owner resolution
+					if (Child->IsA<FComponentTreeItem>())
+					{
+						continue;
+					}
+
+					FSceneOutlinerTreeItemRef ChildRef = Child.ToSharedRef();
+					Item->RemoveChild(ChildRef);
+
+					if (FSceneOutlinerTreeItemPtr NewParent = EnsureParentForItem(ChildRef); NewParent.IsValid() && NewParent->GetID() != Item->GetID())
+					{
+						NewParent->AddChild(ChildRef);
+					}
+					else
+					{
+						RootTreeItems.AddUnique(Child);
+					}
+				}
+			}
+		}
 
 		Mode->OnItemRemoved(Item);
 	}
@@ -1056,9 +1091,17 @@ FSceneOutlinerTreeItemPtr SSceneOutliner::EnsureParentForItem(FSceneOutlinerTree
 		else
 		{
 			// Try to find the parent in the pending items
-			Parent = Mode->GetHierarchy()->FindOrCreateParentItem(*Item, PendingTreeItemMap, /*bCreate=*/true);				
+			Parent = Mode->GetHierarchy()->FindOrCreateParentItem(*Item, PendingTreeItemMap, /*bCreate=*/true);
 			if (Parent.IsValid())
 			{
+				// The second pass may resolve to an item already in the tree (e.g. created while
+				// processing an earlier item); adding it again would trip the fatal duplicate
+				// check in AddUnfilteredItemToTree
+				if (const FSceneOutlinerTreeItemPtr* ExistingParent = TreeItemMap.Find(Parent->GetID()))
+				{
+					return *ExistingParent;
+				}
+
 				AddUnfilteredItemToTree(Parent.ToSharedRef());
 
 				return Parent;

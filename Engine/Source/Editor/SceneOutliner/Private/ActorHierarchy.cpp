@@ -129,6 +129,19 @@ FActorHierarchy::~FActorHierarchy()
 	Folders.OnFolderDeleted.RemoveAll(this);
 }
 
+// Some conditions keep actors alive after removing them from their level (e.g. actors still referenced by loaded
+// actors, transactions). Such actors must be represented by their unloaded actor desc item, not by an actor item.
+static bool IsActorInLevelActorList(const AActor* InActor)
+{
+	// Fast path: an actor with registered components is part of the world
+	if (InActor->HasActorRegisteredAllComponents())
+	{
+		return true;
+	}
+	const ULevel* Level = InActor->GetLevel();
+	return Level && Level->Actors.Contains(InActor);
+}
+
 FSceneOutlinerTreeItemPtr FActorHierarchy::FindOrCreateParentItem(const ISceneOutlinerTreeItem& Item, const TMap<FSceneOutlinerTreeItemID, FSceneOutlinerTreeItemPtr>& Items, bool bCreate)
 {
 	if (Item.IsA<FWorldTreeItem>())
@@ -145,6 +158,34 @@ FSceneOutlinerTreeItemPtr FActorHierarchy::FindOrCreateParentItem(const ISceneOu
 				if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(ParentActor))
 				{
 					return *ParentItem;
+				}
+
+				// A live attach parent is not necessarily loaded; parent to the unloaded actor desc item in that case.
+				if (!IsActorInLevelActorList(ParentActor) &&
+					IsValid(ParentActor)) // Deleted but unsaved actors (still in memory) must not be represented by an unloaded actor desc item however (matches CreateUnloadedItems)
+				{
+					if (UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(ParentActor))
+					{
+						if (const FWorldPartitionActorDescInstance* ParentDesc = WorldPartition->GetActorDescInstance(ParentActor->GetActorGuid()))
+						{
+							if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(FActorDescTreeItem::ComputeTreeItemID(ParentDesc->GetGuid(), ParentDesc->GetContainerInstance())))
+							{
+								return *ParentItem;
+							}
+							if (bCreate && IsShowingUnloadedActors())
+							{
+								if (FSceneOutlinerTreeItemPtr NewParentItem = Mode->CreateItemFor<FActorDescTreeItem>(FActorDescTreeItem(ParentDesc->GetGuid(), ParentDesc->GetContainerInstance())))
+								{
+									return NewParentItem;
+								}
+							}
+						}
+					}
+
+					// No usable desc item yet: never create an actor item for an out-of-level actor. Return null
+					// so the caller can retry against its pending items (see EnsureParentForItem) - when an actor
+					// unloads, its desc item is queued in the same batch and may not have been added to the tree yet.
+					return nullptr;
 				}
 				// If Parent can be listed in SceneOutliner return nullptr so it gets created
 				else if (ParentActor->IsListedInSceneOutliner())
@@ -298,8 +339,9 @@ FSceneOutlinerTreeItemPtr FActorHierarchy::FindOrCreateParentItem(const ISceneOu
 				{
 					if (const FWorldPartitionActorDescInstance* ParentActorDesc = ContainerInstance->GetActorDescInstance(ParentActorGuid))
 					{
-						// If parent actor is loaded
-						if (AActor* ParentActor = ParentActorDesc->GetActor())
+						// If parent actor is loaded (a live actor is not necessarily in the level, see above)
+						AActor* ParentActor = ParentActorDesc->GetActor();
+						if (ParentActor && IsActorInLevelActorList(ParentActor))
 						{
 							// Find loaded parent actor node (from the object ptr)
 							if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(ParentActor))
@@ -311,16 +353,21 @@ FSceneOutlinerTreeItemPtr FActorHierarchy::FindOrCreateParentItem(const ISceneOu
 								return bCreate ? CreateItemForActor(ParentActor, true) : nullptr;
 							}
 						}
-
-						// Find unloaded parent actor node (from the guid)
-						if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(FActorDescTreeItem::ComputeTreeItemID(ParentActorGuid, ContainerInstance)))
+						// Deleted but unsaved actors (still in memory) must not be
+						// represented by an unloaded actor desc item (matches CreateUnloadedItems)
+						else if (!ParentActor || IsValid(ParentActor))
 						{
-							return *ParentItem;
-						}
-						else
-						{
+							// Find unloaded parent actor node (from the guid)
+							if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(FActorDescTreeItem::ComputeTreeItemID(ParentActorGuid, ContainerInstance)))
+							{
+								return *ParentItem;
+							}
+							// Terminate identically in both EnsureParentForItem passes: falling through on
+							// only one pass lets the second pass force-create a duplicate world item and
+							// trip the fatal duplicate check in AddUnfilteredItemToTree.
 							return bCreate ? Mode->CreateItemFor<FActorDescTreeItem>(FActorDescTreeItem(ParentActorGuid, ContainerInstance)) : nullptr;
 						}
+						// Deleted (unsaved) parent: fall through to the world fallback (identical in both passes)
 					}
 				}
 			}
