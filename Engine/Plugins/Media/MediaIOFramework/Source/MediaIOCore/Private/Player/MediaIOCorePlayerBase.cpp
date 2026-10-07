@@ -1256,7 +1256,8 @@ TSharedPtr<FMediaIOCoreTextureSampleBase> FMediaIOCorePlayerBase::AcquireJITRPro
 	Args.Timecode = FApp::GetTimecode();
 
 	Args.Time = CurrentTime;
-	Args.EvaluationOffsetInSeconds = GetEvaluationOffsetInSeconds();
+	// With platform time evaluation, CurrentTime already includes the Time Delay, so the sample pickers must not subtract it again.
+	Args.EvaluationOffsetInSeconds = EvaluationType == EMediaIOSampleEvaluationType::PlatformTime ? 0.0 : GetEvaluationOffsetInSeconds();
 	Args.Converter = CreateTextureSampleConverter();
 	Args.FrameRate = VideoFrameRate;
 

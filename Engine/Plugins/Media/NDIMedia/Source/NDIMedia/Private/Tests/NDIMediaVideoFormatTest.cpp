@@ -4,30 +4,12 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "HAL/IConsoleManager.h"
 #include "MediaIOCoreEncodeTime.h"
-#include "MediaPlayer.h"
-#include "MediaTexture.h"
-#include "Misc/Guid.h"
-#include "NDIMediaAPI.h"
-#include "NDIMediaModule.h"
-#include "NDIMediaSource.h"
-#include "Player/NDISourceSettings.h"
-#include "Player/NDIStreamReceiver.h"
-#include "Player/NDIStreamReceiverManager.h"
-#include "RenderingThread.h"
-#include "RHICommandList.h"
-#include "Tests/NDIMediaTestRuntime.h"
-#include "TextureResource.h"
-#include "UObject/Package.h"
-#include "UObject/StrongObjectPtr.h"
+#include "Tests/NDIMediaTestPlayback.h"
 
 /**
  * Plays every video frame format the NDI player accepts through a UMediaPlayer and a UMediaTexture, with and without
  * Just-In-Time Rendering and Burn Frame Timecode, and reads the texture back.
- *
- * The frames come from a fake receive function table instead of the network, so the test is deterministic and needs
- * no sender. Everything from the stream receiver on is the code a real stream goes through.
  */
 namespace UE::NDIMedia::VideoFormat::Tests
 {
@@ -223,179 +205,6 @@ namespace UE::NDIMedia::VideoFormat::Tests
 		return Frame;
 	}
 
-	/** A frame the fake receiver delivers on every capture. */
-	struct FFakeSource
-	{
-		TArray<uint8> Frame;
-		NDIlib_FourCC_video_type_e FourCC = NDIlib_FourCC_video_type_UYVY;
-		int32 Stride = 0;
-		int64 Timestamp = 0;
-	};
-
-	/** The source the next receiver instance created through the fake table reads from. */
-	FFakeSource* PendingSource = nullptr;
-
-	NDIlib_recv_instance_t FakeRecvCreate(const NDIlib_recv_create_v3_t*)
-	{
-		return reinterpret_cast<NDIlib_recv_instance_t>(PendingSource);
-	}
-
-	void FakeRecvConnect(NDIlib_recv_instance_t, const NDIlib_source_t*)
-	{
-	}
-
-	void FakeRecvDestroy(NDIlib_recv_instance_t)
-	{
-	}
-
-	NDIlib_frame_type_e FakeRecvCaptureV2(NDIlib_recv_instance_t InInstance, NDIlib_video_frame_v2_t* OutVideo, NDIlib_audio_frame_v2_t*, NDIlib_metadata_frame_t*, uint32_t)
-	{
-		FFakeSource* Source = reinterpret_cast<FFakeSource*>(InInstance);
-		if (!Source || !OutVideo)
-		{
-			return NDIlib_frame_type_none;
-		}
-
-		// A new timestamp each time, so the receiver treats every capture as a new frame.
-		*OutVideo = NDIlib_video_frame_v2_t(Width, Height, Source->FourCC, 30, 1, 0.0f, NDIlib_frame_format_type_progressive,
-			SourceNDITimecode, Source->Frame.GetData(), Source->Stride, nullptr, ++Source->Timestamp);
-		return NDIlib_frame_type_video;
-	}
-
-	NDIlib_frame_type_e FakeRecvCaptureV3(NDIlib_recv_instance_t, NDIlib_video_frame_v2_t*, NDIlib_audio_frame_v3_t*, NDIlib_metadata_frame_t*, uint32_t)
-	{
-		return NDIlib_frame_type_none;
-	}
-
-	void FakeRecvFreeVideo(NDIlib_recv_instance_t, const NDIlib_video_frame_v2_t*)
-	{
-	}
-
-	void FakeRecvFreeAudio(NDIlib_recv_instance_t, const NDIlib_audio_frame_v2_t*)
-	{
-	}
-
-	void FakeRecvFreeMetadata(NDIlib_recv_instance_t, const NDIlib_metadata_frame_t*)
-	{
-	}
-
-	bool FakeRecvSendMetadata(NDIlib_recv_instance_t, const NDIlib_metadata_frame_t*)
-	{
-		return false;
-	}
-
-	void FakeRecvGetPerformance(NDIlib_recv_instance_t, NDIlib_recv_performance_t* OutTotal, NDIlib_recv_performance_t* OutDropped)
-	{
-		if (OutTotal)
-		{
-			*OutTotal = NDIlib_recv_performance_t();
-		}
-		if (OutDropped)
-		{
-			*OutDropped = NDIlib_recv_performance_t();
-		}
-	}
-
-	int FakeRecvGetNoConnections(NDIlib_recv_instance_t)
-	{
-		return 1;
-	}
-
-	/**
-	 * A runtime library whose receive functions deliver the pending source's frame.
-	 * Must outlive every receiver created with it.
-	 */
-	class FFakeLibrary
-	{
-	public:
-		FFakeLibrary()
-			: Library(MakeShared<FNDIMediaRuntimeLibrary>(FString()))
-		{
-			// Only the functions the stream receiver calls with frame sync off are set, so any other call fails on a null pointer
-			// instead of reaching the real runtime with a fake instance.
-			FMemory::Memzero(Table);
-			Table.recv_create_v3 = &FakeRecvCreate;
-			Table.recv_connect = &FakeRecvConnect;
-			Table.recv_destroy = &FakeRecvDestroy;
-			Table.recv_capture_v2 = &FakeRecvCaptureV2;
-			Table.recv_capture_v3 = &FakeRecvCaptureV3;
-			Table.recv_free_video_v2 = &FakeRecvFreeVideo;
-			Table.recv_free_audio_v2 = &FakeRecvFreeAudio;
-			Table.recv_free_metadata = &FakeRecvFreeMetadata;
-			Table.recv_send_metadata = &FakeRecvSendMetadata;
-			Table.recv_get_performance = &FakeRecvGetPerformance;
-			Table.recv_get_no_connections = &FakeRecvGetNoConnections;
-			Library->Lib = &Table;
-		}
-
-		~FFakeLibrary()
-		{
-			// The table is not a loaded runtime, so the library must not destroy it.
-			Library->Lib = nullptr;
-		}
-
-		TSharedPtr<FNDIMediaRuntimeLibrary> Library;
-
-	private:
-		NDIlib_v5 Table;
-	};
-
-	/** A fake source played into a media texture, torn down even if the test times out. */
-	struct FPlayback
-	{
-		~FPlayback()
-		{
-			if (MediaTexture)
-			{
-				MediaTexture->SetMediaPlayer(nullptr);
-			}
-
-			if (MediaPlayer)
-			{
-				MediaPlayer->Close();
-			}
-
-			if (Receiver)
-			{
-				Receiver->Shutdown();
-			}
-		}
-
-		// Declared first so it is destroyed last.
-		FFakeLibrary FakeLibrary;
-		FFakeSource Source;
-		TSharedPtr<FNDIStreamReceiver> Receiver;
-		TStrongObjectPtr<UNDIMediaSource> MediaSource;
-		TStrongObjectPtr<UMediaPlayer> MediaPlayer;
-		TStrongObjectPtr<UMediaTexture> MediaTexture;
-
-		/** Failures of the last check, reported if the output never matches. */
-		TArray<FString> Failures;
-	};
-
-	/** Reads the media texture's output back. Returns false if it has none yet. */
-	bool ReadBack(UMediaTexture* InTexture, TArray<FLinearColor>& OutPixels, FIntPoint& OutSize)
-	{
-		FTextureResource* Resource = InTexture->GetResource();
-		if (!Resource)
-		{
-			return false;
-		}
-
-		ENQUEUE_RENDER_COMMAND(NDIMediaVideoFormatTestReadBack)(
-			[Resource, &OutPixels, &OutSize](FRHICommandListImmediate& RHICmdList)
-			{
-				if (FRHITexture* Texture = Resource->TextureRHI.GetReference())
-				{
-					OutSize = Texture->GetSizeXY();
-					RHICmdList.ReadSurfaceData(Texture, FIntRect(FIntPoint::ZeroValue, OutSize), OutPixels, FReadSurfaceDataFlags());
-				}
-			});
-		FlushRenderingCommands();
-
-		return !OutPixels.IsEmpty();
-	}
-
 	bool IsNear(const FLinearColor& InActual, const FLinearColor& InExpected, bool bInCheckAlpha)
 	{
 		// Clamped, so codes outside the nominal range, such as the UYVY burn-in's black at code 0, count as black.
@@ -519,6 +328,7 @@ void FNDIMediaVideoFormatTest::GetTests(TArray<FString>& OutBeautifiedNames, TAr
 
 bool FNDIMediaVideoFormatTest::RunTest(const FString& Parameters)
 {
+	using namespace UE::NDIMedia::Tests;
 	using namespace UE::NDIMedia::VideoFormat::Tests;
 
 	TArray<FString> Parts;
@@ -532,71 +342,24 @@ bool FNDIMediaVideoFormatTest::RunTest(const FString& Parameters)
 	const bool bJustInTimeRendering = Parts[1] == TEXT("JITR");
 	const bool bBurnIn = Parts[2] == TEXT("BurnIn");
 
-	// The player factory only plays ndi:// URLs while the runtime is loaded, even though the frames come from the fake table.
-	if (!UE::NDIMedia::Tests::GetLoadedRuntimeOrSkip(*this))
-	{
-		return true;
-	}
-
-	// The fake table has no frame sync functions, which the receiver calls when frame sync is on.
-	const IConsoleVariable* UseFrameSync = IConsoleManager::Get().FindConsoleVariable(TEXT("NDIMediaReceiver.UseFrameSync"));
-	if (UseFrameSync && UseFrameSync->GetBool())
-	{
-		AddWarning(TEXT("Skipped: the test does not cover NDIMediaReceiver.UseFrameSync."));
-		return true;
-	}
-
-	FNDIMediaModule* Module = FNDIMediaModule::Get();
-	if (!TestNotNull(TEXT("NDIMedia module is loaded"), Module))
-	{
-		return false;
-	}
-
-	// Constructing the fake library from an empty path is what keeps it from loading a second runtime.
-	AddExpectedMessage(TEXT("Specified Path is empty"), ELogVerbosity::Warning);
-	// The source is not on the network, which the media source reports when it is opened.
-	AddExpectedMessage(TEXT("that is not currently available"), ELogVerbosity::Warning);
-
 	const TSharedRef<FPlayback> Playback = MakeShared<FPlayback>();
-	Playback->Source.Frame = BuildFrame(*Format, Playback->Source.Stride);
-	Playback->Source.FourCC = Format->FourCC;
+	FFakeSource& Source = Playback->Source;
+	TArray<TArray<uint8>> Frames;
+	Frames.Add(BuildFrame(*Format, Source.Stride));
+	Source.SetFrames(MoveTemp(Frames));
+	Source.FourCC = Format->FourCC;
+	Source.Width = Width;
+	Source.Height = Height;
+	Source.NDITimecode = SourceNDITimecode;
 
-	const FString SourceName = FString::Printf(TEXT("UE NDIMedia Video Format Test %s"), *FGuid::NewGuid().ToString());
-
-	// A receiver registered for the source name is the one the player uses when it opens that source.
-	FNDISourceSettings SourceSettings;
-	SourceSettings.SourceName = SourceName;
-	Playback->Receiver = MakeShared<FNDIStreamReceiver>(Playback->FakeLibrary.Library);
-	PendingSource = &Playback->Source;
-	const bool bReceiverInitialized = Playback->Receiver->Initialize(SourceSettings, FNDIStreamReceiver::ECaptureMode::Manual);
-	PendingSource = nullptr;
-	if (!TestTrue(TEXT("Fake receiver connects"), bReceiverInitialized)
-		|| !TestTrue(TEXT("Fake receiver is registered"), Module->GetStreamReceiverManager().AddReceiver(Playback->Receiver)))
+	const EOpenResult OpenResult = OpenFakeSource(*this, *Playback, [bJustInTimeRendering, bBurnIn](UNDIMediaSource& InMediaSource)
 	{
-		return false;
-	}
-
-	Playback->MediaSource.Reset(NewObject<UNDIMediaSource>(GetTransientPackage()));
-	UNDIMediaSource* MediaSource = Playback->MediaSource.Get();
-	MediaSource->bAutoDetectInput = true;
-	MediaSource->MediaConfiguration.bIsInput = true;
-	MediaSource->MediaConfiguration.MediaConnection.Device.DeviceName = FName(*SourceName);
-	MediaSource->MediaConfiguration.MediaConnection.Device.DeviceIdentifier = 1;
-	MediaSource->MediaConfiguration.MediaConnection.PortIdentifier = 0;
-	MediaSource->MediaConfiguration.MediaConnection.Protocol = TEXT("ndi");
-	MediaSource->bRenderJIT = bJustInTimeRendering;
-	MediaSource->EvaluationType = EMediaIOSampleEvaluationType::PlatformTime;
-	MediaSource->bEncodeTimecodeInTexel = bBurnIn;
-	MediaSource->bLogDropFrame = false;
-
-	Playback->MediaPlayer.Reset(NewObject<UMediaPlayer>(GetTransientPackage()));
-	Playback->MediaTexture.Reset(NewObject<UMediaTexture>(GetTransientPackage()));
-	Playback->MediaTexture->SetMediaPlayer(Playback->MediaPlayer.Get());
-	Playback->MediaTexture->UpdateResource();
-
-	if (!TestTrue(TEXT("Player opens the fake source"), Playback->MediaPlayer->OpenSource(MediaSource)))
+		InMediaSource.bRenderJIT = bJustInTimeRendering;
+		InMediaSource.bEncodeTimecodeInTexel = bBurnIn;
+	});
+	if (OpenResult != EOpenResult::Opened)
 	{
-		return false;
+		return OpenResult == EOpenResult::Skipped;
 	}
 
 	// The timecode as FMediaIOCoreEncodeTime draws it in the simplest format, to compare every format against.
