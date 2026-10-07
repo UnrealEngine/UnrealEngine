@@ -423,6 +423,10 @@ struct FNiagaraFunctionSignature
 	UPROPERTY()
 	uint32 bReadFunction : 1;
 
+	/** Reads the output buffer in place. Used with bWriteFunction without requiring an input buffer. */
+	UPROPERTY()
+	uint32 bReadFromOutput : 1;
+
 	/** Whether or not this function should show up in normal usage. */
 	UPROPERTY()
 	uint32 bSoftDeprecatedFunction : 1;
@@ -486,6 +490,7 @@ struct FNiagaraFunctionSignature
 		, bSupportsGPU(true)
 		, bWriteFunction(false)
 		, bReadFunction(false)
+		, bReadFromOutput(false)
 		, bSoftDeprecatedFunction(false)
 		, bIsCompileTagGenerator(false)
 		, bHidden(false)
@@ -509,6 +514,7 @@ struct FNiagaraFunctionSignature
 		, bSupportsGPU(true)
 		, bWriteFunction(false)
 		, bReadFunction(false)
+		, bReadFromOutput(false)
 		, bSoftDeprecatedFunction(false)
 		, bIsCompileTagGenerator(false)
 		, bHidden(false)

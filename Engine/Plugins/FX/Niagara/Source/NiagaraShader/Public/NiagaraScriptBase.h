@@ -134,6 +134,10 @@ struct FSimulationStageMetaData
 	UPROPERTY()
 	TArray<FName> InputDataInterfaces;
 
+	/** Data interfaces whose output buffer is read in place by this stage. */
+	UPROPERTY()
+	TArray<FName> OutputReadDataInterfaces;
+
 	/** The number of iterations for the stage. */
 	UPROPERTY()
 	int32 NumIterations = 1;

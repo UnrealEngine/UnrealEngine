@@ -138,6 +138,7 @@ bool operator==(const FSimulationStageMetaData& Lhs, const FSimulationStageMetaD
 		&& Lhs.ParticleIterationStateRange == Rhs.ParticleIterationStateRange
 		&& Lhs.OutputDestinations == Rhs.OutputDestinations
 		&& Lhs.InputDataInterfaces == Rhs.InputDataInterfaces
+		&& Lhs.OutputReadDataInterfaces == Rhs.OutputReadDataInterfaces
 		&& Lhs.NumIterations == Rhs.NumIterations
 		&& Lhs.NumIterationsBinding == Rhs.NumIterationsBinding
 		&& Lhs.GpuDispatchType == Rhs.GpuDispatchType

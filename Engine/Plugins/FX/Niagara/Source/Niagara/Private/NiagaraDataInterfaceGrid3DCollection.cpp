@@ -18,6 +18,7 @@
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/TextureRenderTargetVolume.h"
+#include "HAL/IConsoleManager.h"
 #include "RHIStaticStates.h"
 #include "RenderGraphUtils.h"
 #include "TextureResource.h"
@@ -62,6 +63,14 @@ static FAutoConsoleVariableRef CVarNiagaraGrid3DOverrideFormat(
 	GNiagaraGrid3DOverrideFormat,
 	TEXT("Optional override for all grids to use this format.\n"),
 	ECVF_Default
+);
+
+static TAutoConsoleVariable<int32> CVarNiagaraGrid3DClearSparseWrites(
+	TEXT("fx.Niagara.Grid3D.ClearSparseWrites"),
+	1,
+	TEXT("Clear sparse write-only Grid3DCollection stages when clearing is requested.\n")
+	TEXT("1 enables sparse clearing (default). 0 restores the legacy behavior that preserves all aliased destination buffers."),
+	ECVF_RenderThreadSafe
 );
 
 static constexpr EPixelFormatCapabilities GNDIGrid3DFomatCaps = EPixelFormatCapabilities::TypedUAVLoad | EPixelFormatCapabilities::TypedUAVStore | EPixelFormatCapabilities::Texture3D;
@@ -163,6 +172,7 @@ struct FNiagaraGridCollection3DDIFunctionVersion
 	{
 		InitialVersion = 0,
 		AddGetOutputGridValue,
+		TrackOutputGridReads,
 
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
@@ -942,12 +952,9 @@ void UNiagaraDataInterfaceGrid3DCollection::GetFunctionsInternal(TArray<FNiagara
 
 	}
 
-	// GetOutputGrid* functions - read from OutputGrid UAV (destination buffer) for in-place iterative solvers (e.g. RBGS-SOR).
-	// NOTE: bWriteFunction is set to true even though these functions only READ from the OutputGrid. This is intentional:
-	// bWriteFunction adds the DI to OutputDestinations, which makes IsOutputStage()=true so PreStage/PostStage fire.
-	// Crucially, bReadFunction is NOT set, so the DI is NOT added to InputDataInterfaces, meaning IsInputStage()=false.
-	// This causes BeginSimulate to receive RequiresBuffering=false, which sets DestinationData=CurrentData (single buffer).
-	// If we used bReadFunction instead, it would force double-buffering, defeating the purpose of these functions.
+	// Output-grid reads participate in output stages without requiring double buffering.
+	// Track them separately from writes so in-place solver data survives a pre-stage clear.
+
 	{
 		FNiagaraFunctionSignature Sig;
 		Sig.Name = GetOutputGridFloatValueFunctionName;
@@ -963,6 +970,7 @@ void UNiagaraDataInterfaceGrid3DCollection::GetFunctionsInternal(TArray<FNiagara
 		Sig.bSupportsCPU = false;
 		Sig.bSupportsGPU = true;
 		Sig.bWriteFunction = true;
+		Sig.bReadFromOutput = true;
 		Sig.Description = NSLOCTEXT("Niagara", "NiagaraDataInterfaceGridColl3D_GetOutputGridFloat", "Gets a float value from the current OutputGrid (destination buffer) by Attribute name. Use for in-place iterative solvers like Red-Black Gauss-Seidel.");
 		OutFunctions.Add(Sig);
 	}
@@ -982,6 +990,7 @@ void UNiagaraDataInterfaceGrid3DCollection::GetFunctionsInternal(TArray<FNiagara
 		Sig.bSupportsCPU = false;
 		Sig.bSupportsGPU = true;
 		Sig.bWriteFunction = true;
+		Sig.bReadFromOutput = true;
 		Sig.Description = NSLOCTEXT("Niagara", "NiagaraDataInterfaceGridColl3D_GetOutputGridVector2", "Gets a Vector2 value from the current OutputGrid (destination buffer) by Attribute name. Use for in-place iterative solvers like Red-Black Gauss-Seidel.");
 		OutFunctions.Add(Sig);
 	}
@@ -1001,6 +1010,7 @@ void UNiagaraDataInterfaceGrid3DCollection::GetFunctionsInternal(TArray<FNiagara
 		Sig.bSupportsCPU = false;
 		Sig.bSupportsGPU = true;
 		Sig.bWriteFunction = true;
+		Sig.bReadFromOutput = true;
 		Sig.Description = NSLOCTEXT("Niagara", "NiagaraDataInterfaceGridColl3D_GetOutputGridVector", "Gets a Vector3 value from the current OutputGrid (destination buffer) by Attribute name. Use for in-place iterative solvers like Red-Black Gauss-Seidel.");
 		OutFunctions.Add(Sig);
 	}
@@ -1020,6 +1030,7 @@ void UNiagaraDataInterfaceGrid3DCollection::GetFunctionsInternal(TArray<FNiagara
 		Sig.bSupportsCPU = false;
 		Sig.bSupportsGPU = true;
 		Sig.bWriteFunction = true;
+		Sig.bReadFromOutput = true;
 		Sig.Description = NSLOCTEXT("Niagara", "NiagaraDataInterfaceGridColl3D_GetOutputGridVector4", "Gets a Vector4 value from the current OutputGrid (destination buffer) by Attribute name. Use for in-place iterative solvers like Red-Black Gauss-Seidel.");
 		OutFunctions.Add(Sig);
 	}
@@ -4187,14 +4198,10 @@ void FNiagaraDataInterfaceProxyGrid3DCollectionProxy::PreStage(const FNDIGpuComp
 			ProxyData->DestinationData &&
 			(ElementCount.X != ProxyData->NumCells.X || ElementCount.Y != ProxyData->NumCells.Y || ElementCount.Z != ProxyData->NumCells.Z))
 		{
-			// When the grid is in single-buffer mode (DestinationData == CurrentData), clearing
-			// the destination would destroy the only copy of the data. This happens when the grid
-			// is an output but not an input for a stage (e.g. only GetOutputGrid* + Set* are used,
-			// no read functions), so BeginSimulate receives RequiresBuffering=false and reuses the
-			// same buffer for both read and write. Skip the clear in this case.
-			// #todo(dmp): surface this as a per-instance editor warning in GetFeedback so users
-			// know ClearBeforeNonIterationStage has no effect when the grid is in single-buffer mode.
-			if (ProxyData->DestinationData != ProxyData->CurrentData)
+			// Preserve aliased data only when this stage reads it in place. Sparse write-only
+			// stages must clear stale values even when they reuse the current buffer.
+			const bool bReadsOutputGrid = SimStageData.StageMetaData->OutputReadDataInterfaces.Contains(GetSourceDIName());
+			if (ProxyData->DestinationData != ProxyData->CurrentData || (CVarNiagaraGrid3DClearSparseWrites.GetValueOnRenderThread() != 0 && !bReadsOutputGrid))
 			{
 				AddClearUAVPass(GraphBuilder, ProxyData->DestinationData->GetOrCreateUAV(GraphBuilder), FVector4f(ForceInitToZero));
 			}

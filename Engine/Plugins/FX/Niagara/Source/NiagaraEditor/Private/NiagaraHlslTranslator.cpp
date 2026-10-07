@@ -5067,6 +5067,7 @@ void TNiagaraHlslTranslator<GraphBridge>::EnterFunction(const FString& Name, FNi
 	TArray<FName> Entries;
 	ActiveStageWriteTargets.Push(Entries);
 	ActiveStageReadTargets.Push(Entries);
+	ActiveStageOutputReadTargets.Push(Entries);
 	//May need some more heavy and scoped symbol tracking?
 
 	//Add new scope for pin reuse.
@@ -5099,6 +5100,15 @@ void TNiagaraHlslTranslator<GraphBridge>::ExitFunction()
 		for (const FName& Entry : Entries)
 		{
 			ActiveStageReadTargets.Top().AddUnique(Entry);
+		}
+	}
+
+	Entries = ActiveStageOutputReadTargets.Pop();
+	if (ActiveStageOutputReadTargets.Num())
+	{
+		for (const FName& Entry : Entries)
+		{
+			ActiveStageOutputReadTargets.Top().AddUnique(Entry);
 		}
 	}
 }
@@ -9484,6 +9494,15 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleDataInterfaceCall(FNiagaraScript
 			ActiveStageReadTargets.Top().AddUnique(Info.Name);
 		}
 	}
+	if (InMatchingSignature.bReadFromOutput && CompilationOutput.ScriptData.SimulationStageMetaData.Num() > 1 && TranslationStages[ActiveStageIdx].SimulationStageIndex != -1)
+	{
+		const int32 SourceSimStage = TranslationStages[ActiveStageIdx].SimulationStageIndex;
+		CompilationOutput.ScriptData.SimulationStageMetaData[SourceSimStage].OutputReadDataInterfaces.AddUnique(Info.Name);
+		if (ActiveStageOutputReadTargets.Num() > 0)
+		{
+			ActiveStageOutputReadTargets.Top().AddUnique(Info.Name);
+		}
+	}
 }
 
 template<typename GraphBridge>
@@ -9725,6 +9744,7 @@ void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsa
 
 				FunctionBody.StageWriteTargets = ActiveStageWriteTargets.Top();
 				FunctionBody.StageReadTargets = ActiveStageReadTargets.Top();
+				FunctionBody.StageOutputReadTargets = ActiveStageOutputReadTargets.Top();
 			}
 
 			ExitFunction();
@@ -9746,6 +9766,13 @@ void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsa
 				const int32 SourceSimStage = TranslationStages[ActiveStageIdx].SimulationStageIndex;
 				CompilationOutput.ScriptData.SimulationStageMetaData[SourceSimStage].InputDataInterfaces.AddUnique(Entry);
 				ActiveStageReadTargets.Top().AddUnique(Entry);
+			}
+
+			for (const FName& Entry : FuncBody->StageOutputReadTargets)
+			{
+				const int32 SourceSimStage = TranslationStages[ActiveStageIdx].SimulationStageIndex;
+				CompilationOutput.ScriptData.SimulationStageMetaData[SourceSimStage].OutputReadDataInterfaces.AddUnique(Entry);
+				ActiveStageOutputReadTargets.Top().AddUnique(Entry);
 			}
 		}
 	}
@@ -9778,6 +9805,7 @@ void TNiagaraHlslTranslator<GraphBridge>::RegisterFunctionCall(ENiagaraScriptUsa
 
 				FunctionBody.StageWriteTargets = ActiveStageWriteTargets.Top();
 				FunctionBody.StageReadTargets = ActiveStageReadTargets.Top();
+				FunctionBody.StageOutputReadTargets = ActiveStageOutputReadTargets.Top();
 
 				for (const FNiagaraCustomHlslInclude& FileInclude : InCustomHlslIncludeFilePaths)
 				{

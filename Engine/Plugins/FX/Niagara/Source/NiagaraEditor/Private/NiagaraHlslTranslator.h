@@ -282,12 +282,14 @@ protected:
 		TArray<int32> StageIndices;
 		TArray<FName> StageWriteTargets;
 		TArray<FName> StageReadTargets;
+		TArray<FName> StageOutputReadTargets;
 	};
 
 	TMap<FNiagaraFunctionSignature, FNiagaraFunctionBody> Functions;
 	TArray<FNiagaraCustomHlslInclude> FunctionIncludeFilePaths;
 	TArray<TArray<FName>> ActiveStageWriteTargets;
 	TArray<TArray<FName>> ActiveStageReadTargets;
+	TArray<TArray<FName>> ActiveStageOutputReadTargets;
 
 	void GenerateFunctionCall(ENiagaraScriptUsage ScriptUsage, FNiagaraFunctionSignature& FunctionSignature, TArrayView<const int32> Inputs, TArray<int32>& Outputs);
 	FString GetFunctionIncludeStatement(const FNiagaraCustomHlslInclude& Include);

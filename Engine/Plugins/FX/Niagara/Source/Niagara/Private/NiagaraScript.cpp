@@ -3867,6 +3867,15 @@ void UNiagaraScript::SyncAliases(const FNiagaraAliasContext& ResolveAliasesConte
 				InputDI = FNiagaraUtilities::ResolveAliases(Var, ResolveAliasesContext).GetName();
 			}
 		}
+
+		for (FName& OutputReadDI : SimStageMetaData.OutputReadDataInterfaces)
+		{
+			if (!OutputReadDI.IsNone())
+			{
+				FNiagaraVariable Var(FNiagaraTypeDefinition(UNiagaraDataInterface::StaticClass()), OutputReadDI);
+				OutputReadDI = FNiagaraUtilities::ResolveAliases(Var, ResolveAliasesContext).GetName();
+			}
+		}
 	}
 
 	// Also handle any data set mappings...
