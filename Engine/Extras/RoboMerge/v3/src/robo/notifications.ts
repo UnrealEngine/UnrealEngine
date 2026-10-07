@@ -663,6 +663,10 @@ export class BotNotifications implements BotEventHandler {
 			}
 			text += `Blockage caused by \`${blockage.owner}\` commit!`
 		}
+		else if (blockage.failure.kind === 'Disallowed files') {
+			// no details are posted for this kind, so the description is the whole explanation
+			text = `${channelPing}: ${blockage.failure.description}`
+		}
 		else {
 			text = `${channelPing}, please resolve the following ${issue}:`
 		}														
