@@ -5539,6 +5539,11 @@ void FD3D12CommandContext::BuildAccelerationStructuresInternal(TConstArrayView<D
 	}
 }
 
+void FD3D12CommandContext::DispatchRaysInternal(const D3D12_DISPATCH_RAYS_DESC& DispatchDesc)
+{
+	RayTracingCommandList()->DispatchRays(&DispatchDesc);
+}
+
 #if WITH_NVAPI
 void FD3D12CommandContext::BuildAccelerationStructuresInternalEx(const TArrayView<NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX> DescArray)
 {
@@ -6895,7 +6900,7 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		}
 		else
 		{
-			CommandContext.RayTracingCommandList()->DispatchRays(&DispatchDesc);
+			CommandContext.DispatchRaysInternal(DispatchDesc);
 		}
 	}
 
