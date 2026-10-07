@@ -35,8 +35,13 @@ int32 UMLDeformerMorphModelInstance::GetExternalMorphSetID() const
 	return ExternalMorphSetID;
 }
 
-void UMLDeformerMorphModelInstance::BeginDestroy()
+void UMLDeformerMorphModelInstance::Release()
 {
+	if (ExternalMorphSetID == -1)
+	{
+		return;
+	}
+
 	// Try to unregister the morph target and morph target set.
 	if (SkeletalMeshComponent)
 	{
@@ -52,6 +57,12 @@ void UMLDeformerMorphModelInstance::BeginDestroy()
 		}
 	}
 
+	ExternalMorphSetID = -1;
+}
+
+void UMLDeformerMorphModelInstance::BeginDestroy()
+{
+	Release();
 	Super::BeginDestroy();
 }
 

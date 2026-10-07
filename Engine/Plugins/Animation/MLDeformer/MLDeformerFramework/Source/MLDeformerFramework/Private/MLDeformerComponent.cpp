@@ -149,7 +149,9 @@ void UMLDeformerComponent::ReleaseModelInstance()
 {
 	if (ModelInstance && IsValid(ModelInstance))
 	{
-		ModelInstance->ConditionalBeginDestroy(); // Force destruction immediately instead of waiting for the next GC.
+		// Unregister things like external morph sets right away, instead of waiting for the next GC.
+		ModelInstance->Release();
+		ModelInstance->MarkAsGarbage();
 		ModelInstance = nullptr;
 	}
 }

@@ -61,6 +61,13 @@ public:
 	virtual void PostMLDeformerComponentInit() {}
 
 	/**
+	 * Release anything this instance registered outside of itself, such as external morph target sets.
+	 * This is called right before the instance is released by the ML deformer component, so this cleanup does not have to wait for garbage collection.
+	 * Implementations must be safe to call multiple times, as it is also called from BeginDestroy.
+	 */
+	virtual void Release() {}
+
+	/**
 	 * Update the deformer instance.
 	 * If you use a neural network, this should provide inputs to the neural network.
 	 * @param DeltaTime The delta time since the last frame, in seconds.

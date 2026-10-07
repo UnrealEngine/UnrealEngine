@@ -29,6 +29,7 @@ public:
 	// UMLDeformerModelInstance overrides.
 	UE_API virtual void Init(USkeletalMeshComponent* SkelMeshComponent) override;
 	UE_API virtual void PostMLDeformerComponentInit() override;
+	UE_API virtual void Release() override;
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void HandleZeroModelWeight() override;
 	UE_API virtual bool IsValidForDataProvider() const override;
