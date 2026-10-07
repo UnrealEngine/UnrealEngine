@@ -4124,6 +4124,7 @@ void USelfTest_TestConfig_Spec::Define()
 				TMultiMap<FString, FString> PluginToTestCompanion;
 				TMap<FString, FModularTestConfig> Configs;
 				FModularTestResolvedNameCache ResolvedNameCache;
+				FModularTestCompanionOwners OwnerByCompanion;
 			};
 			TSharedRef<FExpandState> State = MakeShared<FExpandState>();
 			State->PluginToTestCompanion.Add(TEXT("ModularTestRunnerEditor"), TEXT("ModularTestRunnerUITests"));
@@ -4137,7 +4138,7 @@ void USelfTest_TestConfig_Spec::Define()
 			// Enable the deferred local resolver to test the async path
 			TSharedPtr<FScopedCVar<bool>> DeferCompletionOverride = MakeShared<FScopedCVar<bool>>(TEXT("ModularTest.LocalResolver.DeferCompletion"), true, "MTFSelfTests");
 
-			FModularTestRunner::ExpandWithDependencies(State->PluginNames, State->PluginToTestCompanion, State->ResolvedNameCache, State->Configs, nullptr,
+			FModularTestRunner::ExpandWithDependencies(State->PluginNames, State->PluginToTestCompanion, State->ResolvedNameCache, State->Configs, State->OwnerByCompanion, nullptr,
 				[this, Done, State, DeferCompletionOverride = MoveTemp(DeferCompletionOverride)]() mutable
 				{
 					DeferCompletionOverride.Reset();
@@ -4171,6 +4172,106 @@ void USelfTest_TestConfig_Spec::Define()
 					TEST_ASSERT_EQUAL_INT(TEXT("Seed PluginToTestCompanion entry preserved (no duplicate)"), SeedCompanions.Num(), 1);
 
 					TEST_ASSERT_TRUE(TEXT("PluginNames expanded to include dep"), State->PluginNames.Contains(TEXT("ModularTestFramework")));
+
+					Done();
+				});
+		});
+
+		// A seed that loses every companion to another owner has no discovery pair, so only the preserve keeps it registered to hold that companion against unmount.
+		LatentIt(TEXT("ExpandWithDependencies keeps a seed parent whose every claim was gated out"), [this](TFunction<void()> Done)
+		{
+			struct FGatedSeedState
+			{
+				TArray<FString> PluginNames = { TEXT("GatedSeedParent"), TEXT("OwnerSeedParent") };
+				TMultiMap<FString, FString> PluginToTestCompanion;
+				TMap<FString, FModularTestConfig> Configs;
+				FModularTestResolvedNameCache ResolvedNameCache;
+				FModularTestCompanionOwners OwnerByCompanion;
+			};
+
+			TSharedRef<FGatedSeedState> State = MakeShared<FGatedSeedState>();
+
+			State->PluginToTestCompanion.Add(TEXT("OwnerSeedParent"), TEXT("SharedCompanionTests"));
+
+			FModularTestRunner::ExpandWithDependencies(State->PluginNames, State->PluginToTestCompanion, State->ResolvedNameCache, State->Configs, State->OwnerByCompanion, nullptr,
+				[this, Done, State]() mutable
+				{
+					TEST_ASSERT_TRUE(TEXT("Owner seed parent is kept"), State->PluginNames.Contains(TEXT("OwnerSeedParent")));
+					TEST_ASSERT_TRUE(TEXT("Gated-out seed parent is kept"), State->PluginNames.Contains(TEXT("GatedSeedParent")));
+
+					Done();
+				});
+		});
+
+		// The dependency pass runs after the main pass has already registered, so re-electing an owner there would register the companion twice.
+		LatentIt(TEXT("ExpandWithDependencies folds a dependency's claim into a companion the main pass already owns"), [this](TFunction<void()> Done)
+		{
+			struct FDepClaimState
+			{
+				TArray<FString> PluginNames = { TEXT("ModularTestRunnerEditor") };
+				TMultiMap<FString, FString> PluginToTestCompanion;
+				TMap<FString, FModularTestConfig> Configs;
+				FModularTestResolvedNameCache ResolvedNameCache;
+				FModularTestCompanionOwners OwnerByCompanion;
+			};
+			TSharedRef<FDepClaimState> State = MakeShared<FDepClaimState>();
+			State->PluginToTestCompanion.Add(TEXT("ModularTestRunnerEditor"), TEXT("ModularTestRunnerUITests"));
+
+			FModularTestConfig SeedConfig;
+			FModularTestConfigEntry SeedConfigEntry;
+			SeedConfigEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ModularTestRunnerUITests"));
+			SeedConfig.Entries.Add(MoveTemp(SeedConfigEntry));
+			State->Configs.Add(TEXT("ModularTestRunnerEditor"), MoveTemp(SeedConfig));
+
+			FModularTestConfig MainPassConfig;
+			FModularTestConfigEntry MainPassEntry;
+			MainPassEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("/Alt/ModularTestFrameworkTests"));
+			MainPassEntry.Suites.Add(TEXT("UScopedSuite"));
+			MainPassConfig.Entries.Add(MoveTemp(MainPassEntry));
+			State->Configs.Add(TEXT("MainPassParent"), MoveTemp(MainPassConfig));
+			FModularTestCompanionOwner& MainPassOwner = State->OwnerByCompanion.FindOrAdd(TEXT("ModularTestFrameworkTests"));
+			MainPassOwner.OwnerName = TEXT("MainPassParent");
+			MainPassOwner.OwnerRef = FModularTestUnresolvedPluginRef(TEXT("/Alt/ModularTestFrameworkTests"));
+
+			FModularTestRunner::ExpandWithDependencies(State->PluginNames, State->PluginToTestCompanion, State->ResolvedNameCache, State->Configs, State->OwnerByCompanion, nullptr,
+				[this, Done, State]() mutable
+				{
+					TArray<FString> DepCompanions;
+					State->PluginToTestCompanion.MultiFind(TEXT("ModularTestFramework"), DepCompanions);
+
+					TEST_ASSERT_FALSE(TEXT("Dependency does not re-register a companion the main pass owns"), DepCompanions.Contains(TEXT("ModularTestFrameworkTests")));
+					const FModularTestCompanionOwner* Ownership = State->OwnerByCompanion.Find(TEXT("ModularTestFrameworkTests"));
+
+					TEST_ASSERT_EQUAL_STRING(TEXT("Ownership stays with the main pass"), Ownership ? Ownership->OwnerName : FString(), TEXT("MainPassParent"));
+
+					const FModularTestConfig* MainPassParentConfig = State->Configs.Find(TEXT("MainPassParent"));
+					TEST_ASSERT_TRUE(TEXT("Main pass config survives"), MainPassParentConfig != nullptr);
+
+					const FModularTestConfigEntry* MainPassParentEntry = MainPassParentConfig ? MainPassParentConfig->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("/Alt/ModularTestFrameworkTests"))) : nullptr;
+					TEST_ASSERT_TRUE(TEXT("Main pass entry survives"), MainPassParentEntry != nullptr);
+					TEST_ASSERT_TRUE(TEXT("Dependency's unconstrained scope folded into the existing owner"), MainPassParentEntry && MainPassParentEntry->Suites.IsEmpty());
+
+					// The dependency owns nothing after the fold, but still claims the companion and must keep shielding it from unmount.
+					TEST_ASSERT_TRUE(TEXT("Fully gated-out dependency is still kept in the plugin list"), State->PluginNames.Contains(TEXT("ModularTestFramework")));
+
+					Done();
+				});
+		});
+
+		// The shared-companion merge only runs on what this returns, so RunAll registering straight off the registry would bypass it.
+		LatentIt(TEXT("DiscoverTestCompanions under RunAll returns parent configs carrying their companion entries"), [this](TFunction<void()> Done)
+		{
+			FModularTestRunParams RunAllParams;
+			RunAllParams.bRunAll = true;
+
+			FModularTestRunner::DiscoverTestCompanions(RunAllParams,
+				[this, Done](TMap<FString, FModularTestConfig> Configs) mutable
+				{
+					TEST_ASSERT_TRUE(TEXT("RunAll produced parent configs"), Configs.Num() > 0);
+
+					const FModularTestConfig* FrameworkConfig = Configs.Find(TEXT("ModularTestFramework"));
+					TEST_ASSERT_TRUE(TEXT("ModularTestFramework is one of them"), FrameworkConfig != nullptr);
+					TEST_ASSERT_TRUE(TEXT("Its companion entry is present for the merge to act on"), FrameworkConfig && FrameworkConfig->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests"))) != nullptr);
 
 					Done();
 				});

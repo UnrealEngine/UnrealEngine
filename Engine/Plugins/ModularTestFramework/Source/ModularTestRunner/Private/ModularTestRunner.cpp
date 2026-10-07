@@ -228,6 +228,7 @@ struct FExpandWithDepsContext
 	TMultiMap<FString, FString>* InOutPluginToTestCompanion;
 	FModularTestResolvedNameCache* InOutResolvedNameCache;
 	TMap<FString, FModularTestConfig>* InOutDepConfigs;
+	FModularTestCompanionOwners* InOutOwnerByCompanion;
 	TMap<FString, TSet<FString>>* OutPluginDeps;
 	TFunction<void()> OnComplete;
 	TFunction<bool()> IsCancelled;
@@ -283,23 +284,44 @@ static void ProcessNextDep(TSharedRef<FExpandWithDepsContext> Ctx)
 
 				const TArray<FString> LoadedCompanionResolvedNames = UE::MTF::GetResolvedPluginNames(LoadedCompanions);
 
-				auto ContinueAfterCompanionsMounted = [Ctx, DepName, Config = MoveTemp(Config), LoadedCompanionResolvedNames]() mutable
+				TMap<FModularTestUnresolvedPluginRef, FString> LoadedCompanionNames;
+				LoadedCompanionNames.Reserve(LoadedCompanions.Num());
+				for (const TPair<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& LoadedCompanion : LoadedCompanions)
+				{
+					LoadedCompanionNames.Add(LoadedCompanion.Key, LoadedCompanion.Value->GetResolvedName());
+				}
+
+				auto ContinueAfterCompanionsMounted = [Ctx, DepName, Config = MoveTemp(Config), LoadedCompanionNames = MoveTemp(LoadedCompanionNames)]() mutable
 				{
 					if (Ctx->IsCancelled && Ctx->IsCancelled())
 					{
 						return;
 					}
 
-					TMultiMap<FString, FString> DepMap;
-					for (const FString& LoadedCompanion : LoadedCompanionResolvedNames)
+					Ctx->InOutDepConfigs->Add(DepName, MoveTemp(Config.GetValue()));
+
+					// An unconstrained dependency claim widens an owner the user scoped explicitly; this over-runs, never under-runs.
+					FModularTestRunner::MergeSharedCompanionClaims(*Ctx->InOutDepConfigs, MakeArrayView(&DepName, 1), LoadedCompanionNames, *Ctx->InOutOwnerByCompanion);
+
+					// Scoped to this dependency so only its own claims yield pairs; a seed owner keeps the companion.
+					TMap<FString, FModularTestConfig> DepOnlyConfigs;
+					DepOnlyConfigs.Add(DepName, Ctx->InOutDepConfigs->FindChecked(DepName));
+
+					TArray<FString> DepDiscoveryParents;
+					const TMultiMap<FString, FString> DepMap = FModularTestRunner::BuildDiscoveryPairs(DepOnlyConfigs, LoadedCompanionNames, *Ctx->InOutOwnerByCompanion, DepDiscoveryParents);
+
+					for (const TPair<FString, FString>& DepPair : DepMap)
 					{
-						DepMap.Add(DepName, LoadedCompanion);
-						Ctx->InOutPluginToTestCompanion->Add(DepName, LoadedCompanion);
+						Ctx->InOutPluginToTestCompanion->Add(DepPair.Key, DepPair.Value);
+					}
+
+					// Keeps a dependency whose every claim was gated out, which still holds those companions against unmount.
+					for (const FString& DepDiscoveryParent : DepDiscoveryParents)
+					{
+						Ctx->InOutPluginNames->AddUnique(DepDiscoveryParent);
 					}
 
 					Ctx->RunDeferredDiscovery(DepMap);
-
-					Ctx->InOutDepConfigs->Add(DepName, MoveTemp(Config.GetValue()));
 
 					ProcessNextDep(Ctx);
 				};
@@ -314,10 +336,14 @@ static void ProcessNextDep(TSharedRef<FExpandWithDepsContext> Ctx)
 	// Queue exhausted — topo sort and complete.
 	TArray<FString> SortedDeps = Ctx->AllDeps.Array();
 	UE::MTF::TopoSortPlugins(SortedDeps, Ctx->AllDeps, Ctx->OutPluginDeps);
+
+	// A parent whose every claim was gated out owns no companion here, but still holds them against unmount.
+	const TArray<FString> PreservedNames = *Ctx->InOutPluginNames;
+
 	Ctx->InOutPluginNames->Reset();
 	for (const FString& Dep : SortedDeps)
 	{
-		if (Ctx->InOutPluginToTestCompanion->Contains(Dep))
+		if (Ctx->InOutPluginToTestCompanion->Contains(Dep) || PreservedNames.Contains(Dep))
 		{
 			Ctx->InOutPluginNames->Add(Dep);
 		}
@@ -334,7 +360,7 @@ static void ProcessNextDep(TSharedRef<FExpandWithDepsContext> Ctx)
 
 } // namespace UE::MTF::Private
 
-void FModularTestRunner::ExpandWithDependencies(TArray<FString>& InOutPluginNames, TMultiMap<FString, FString>& InOutPluginToTestCompanion, FModularTestResolvedNameCache& InOutResolvedNameCache, TMap<FString, FModularTestConfig>& InOutDepConfigs, TMap<FString, TSet<FString>>* OutPluginDeps, TFunction<void()> OnComplete, TFunction<bool()> IsCancelled)
+void FModularTestRunner::ExpandWithDependencies(TArray<FString>& InOutPluginNames, TMultiMap<FString, FString>& InOutPluginToTestCompanion, FModularTestResolvedNameCache& InOutResolvedNameCache, TMap<FString, FModularTestConfig>& InOutDepConfigs, FModularTestCompanionOwners& InOutOwnerByCompanion, TMap<FString, TSet<FString>>* OutPluginDeps, TFunction<void()> OnComplete, TFunction<bool()> IsCancelled)
 {
 	IPluginManager& PluginManager = IPluginManager::Get();
 	const TArray<FString> OriginalNames = InOutPluginNames;
@@ -381,10 +407,14 @@ void FModularTestRunner::ExpandWithDependencies(TArray<FString>& InOutPluginName
 	{
 		TArray<FString> SortedDeps = AllDeps.Array();
 		UE::MTF::TopoSortPlugins(SortedDeps, AllDeps, OutPluginDeps);
+
+		// A parent whose every claim was gated out owns no companion here, but still holds them against unmount.
+		const TArray<FString> PreservedNames = InOutPluginNames;
+
 		InOutPluginNames.Reset();
 		for (const FString& Dep : SortedDeps)
 		{
-			if (InOutPluginToTestCompanion.Contains(Dep))
+			if (InOutPluginToTestCompanion.Contains(Dep) || PreservedNames.Contains(Dep))
 			{
 				InOutPluginNames.Add(Dep);
 			}
@@ -398,6 +428,7 @@ void FModularTestRunner::ExpandWithDependencies(TArray<FString>& InOutPluginName
 	Ctx->InOutPluginToTestCompanion = &InOutPluginToTestCompanion;
 	Ctx->InOutResolvedNameCache = &InOutResolvedNameCache;
 	Ctx->InOutDepConfigs = &InOutDepConfigs;
+	Ctx->InOutOwnerByCompanion = &InOutOwnerByCompanion;
 	Ctx->OutPluginDeps = OutPluginDeps;
 	Ctx->OnComplete = MoveTemp(OnComplete);
 	Ctx->IsCancelled = MoveTemp(IsCancelled);

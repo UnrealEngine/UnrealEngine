@@ -207,7 +207,214 @@ void VisitForSortPriority(const FString& PluginName, const TMap<FString, FModula
 	VisitStates[PluginName] = ESortVisitState::Done;
 }
 
+static bool IsUnconstrainedEntry(const FModularTestConfigEntry& Entry)
+{
+	return Entry.Suites.IsEmpty() && Entry.TagFilter.IsEmpty();
+}
+
+static FModularTestConfigEntry* FindMutableEntry(FModularTestConfig& Config, const FModularTestUnresolvedPluginRef& Companion)
+{
+	return Config.Entries.FindByPredicate(
+		[&Companion](const FModularTestConfigEntry& Entry)
+		{
+			return Entry.TestPlugin == Companion;
+		});
+}
+
+static const FModularTestConfigEntry* FindEntryForCompanion(const FModularTestConfig& Config, const FString& ResolvedCompanion, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames)
+{
+	return Config.Entries.FindByPredicate(
+		[&ResolvedCompanion, &LoadedCompanionNames](const FModularTestConfigEntry& Entry)
+		{
+			const FString* EntryCompanion = LoadedCompanionNames.Find(Entry.TestPlugin);
+
+			return EntryCompanion && *EntryCompanion == ResolvedCompanion;
+		});
+}
+
+// An empty Suites list or TagFilter already admits everything, so a union with one can only widen to unconstrained.
+// Suites and TagFilter widen independently, so the result is a superset of the claimants' own suite/tag pairings.
+static void UnionEntryScope(FModularTestConfigEntry& InOutOwnerEntry, const FModularTestConfigEntry& ClaimantEntry)
+{
+	if (InOutOwnerEntry.Suites.IsEmpty() || ClaimantEntry.Suites.IsEmpty())
+	{
+		InOutOwnerEntry.Suites.Reset();
+	}
+	else
+	{
+		for (const FString& Suite : ClaimantEntry.Suites)
+		{
+			InOutOwnerEntry.Suites.AddUnique(Suite);
+		}
+	}
+
+	if (InOutOwnerEntry.TagFilter.IsEmpty() || ClaimantEntry.TagFilter.IsEmpty())
+	{
+		InOutOwnerEntry.TagFilter.Reset();
+	}
+	else if (!InOutOwnerEntry.TagFilter.Equals(ClaimantEntry.TagFilter, ESearchCase::CaseSensitive))
+	{
+		InOutOwnerEntry.TagFilter = FString::Printf(TEXT("(%ls) OR (%ls)"), *InOutOwnerEntry.TagFilter, *ClaimantEntry.TagFilter);
+	}
+}
+
+// The widest claimant owns the companion so the surviving registration is the one whose scope already covers the others.
+static FString ElectCompanionOwner(const TMap<FString, FModularTestConfig>& Configs, const FString& ResolvedCompanion, const TArray<FString>& SortedClaimants, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames)
+{
+	for (const FString& Claimant : SortedClaimants)
+	{
+		const FModularTestConfig* Config = Configs.Find(Claimant);
+		const FModularTestConfigEntry* Entry = Config ? FindEntryForCompanion(*Config, ResolvedCompanion, LoadedCompanionNames) : nullptr;
+
+		if (Entry && IsUnconstrainedEntry(*Entry))
+		{
+			return Claimant;
+		}
+	}
+
+	return SortedClaimants[0];
+}
+
 } // namespace UE::MTF::Private
+
+void FModularTestRunner::MergeSharedCompanionClaims(TMap<FString, FModularTestConfig>& InOutConfigs, TConstArrayView<FString> ClaimingParents, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, FModularTestCompanionOwners& InOutOwners)
+{
+	TArray<FString> SortedParents(ClaimingParents.GetData(), ClaimingParents.Num());
+	SortedParents.Sort();
+
+	// Grouped by resolved name, so a companion named one way by one parent and another way by the next is a single claim.
+	TMap<FString, TArray<FString>> ClaimantsByCompanion;
+
+	for (const FString& ParentName : SortedParents)
+	{
+		const FModularTestConfig* Config = InOutConfigs.Find(ParentName);
+
+		if (!Config)
+		{
+			continue;
+		}
+
+		for (const FModularTestConfigEntry& Entry : Config->Entries)
+		{
+			// An unmounted companion must never be pinned: its owner could not discover it, and that would block a claimant that can.
+			if (const FString* ResolvedCompanion = LoadedCompanionNames.Find(Entry.TestPlugin))
+			{
+				ClaimantsByCompanion.FindOrAdd(*ResolvedCompanion).AddUnique(ParentName);
+			}
+		}
+	}
+
+	for (const TPair<FString, TArray<FString>>& Claim : ClaimantsByCompanion)
+	{
+		const FString& ResolvedCompanion = Claim.Key;
+		const TArray<FString>& Claimants = Claim.Value;
+
+		FModularTestCompanionOwner& Ownership = InOutOwners.FindOrAdd(ResolvedCompanion);
+
+		if (Ownership.OwnerName.IsEmpty())
+		{
+			const FString ElectedName = UE::MTF::Private::ElectCompanionOwner(InOutConfigs, ResolvedCompanion, Claimants, LoadedCompanionNames);
+
+			const FModularTestConfig* ElectedConfig = InOutConfigs.Find(ElectedName);
+			const FModularTestConfigEntry* ElectedEntry = ElectedConfig ? UE::MTF::Private::FindEntryForCompanion(*ElectedConfig, ResolvedCompanion, LoadedCompanionNames) : nullptr;
+
+			// Recording a name without its ref would leave a later pass unable to find the entry and silently skip the fold.
+			if (!ElectedEntry)
+			{
+				continue;
+			}
+
+			Ownership.OwnerName = ElectedName;
+			Ownership.OwnerRef = ElectedEntry->TestPlugin;
+		}
+
+		const FString OwnerName = Ownership.OwnerName;
+
+		// Finding the owner's entry by its recorded ref keeps a later pass from needing the spelling in its own resolved map.
+		FModularTestConfig* OwnerConfig = InOutConfigs.Find(OwnerName);
+		FModularTestConfigEntry* OwnerEntry = OwnerConfig ? UE::MTF::Private::FindMutableEntry(*OwnerConfig, Ownership.OwnerRef) : nullptr;
+
+		if (!OwnerEntry)
+		{
+			continue;
+		}
+
+		for (const FString& Claimant : Claimants)
+		{
+			// Folding a claimant twice would regrow the owner's TagFilter and key the tag cache on a fresh equivalent string.
+			if (Claimant == OwnerName || Ownership.FoldedClaimants.Contains(Claimant))
+			{
+				continue;
+			}
+
+			const FModularTestConfig* ClaimantConfig = InOutConfigs.Find(Claimant);
+			const FModularTestConfigEntry* ClaimantEntry = ClaimantConfig ? UE::MTF::Private::FindEntryForCompanion(*ClaimantConfig, ResolvedCompanion, LoadedCompanionNames) : nullptr;
+
+			if (!ClaimantEntry)
+			{
+				continue;
+			}
+
+			UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Companion '%ls' is also claimed by '%ls'; folding its scope into owner '%ls' so it registers once.", *ResolvedCompanion, *Claimant, *OwnerName);
+
+			UE::MTF::Private::UnionEntryScope(*OwnerEntry, *ClaimantEntry);
+
+			Ownership.FoldedClaimants.Add(Claimant);
+		}
+	}
+}
+
+TMultiMap<FString, FString> FModularTestRunner::BuildDiscoveryPairs(const TMap<FString, FModularTestConfig>& Configs, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, const FModularTestCompanionOwners& Owners, TArray<FString>& OutDiscoveryParents)
+{
+	TMultiMap<FString, FString> DiscoveryPairs;
+	TArray<FString> GatedOutParents;
+
+	for (const TPair<FString, FModularTestConfig>& Pair : Configs)
+	{
+		for (const FModularTestConfigEntry& Entry : Pair.Value.Entries)
+		{
+			const FString* ResolvedCompanion = LoadedCompanionNames.Find(Entry.TestPlugin);
+
+			if (!ResolvedCompanion)
+			{
+				continue;
+			}
+
+			const FModularTestCompanionOwner* Ownership = Owners.Find(*ResolvedCompanion);
+			const FString OwnerName = Ownership ? Ownership->OwnerName : FString();
+
+			// Every loaded companion is elected an owner before this runs, so a missing one would silently drop its tests.
+			if (OwnerName.IsEmpty())
+			{
+				UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] No owner was elected for companion '%ls'; '%ls' is not discovering it and its tests will not run.", **ResolvedCompanion, *Pair.Key);
+
+				continue;
+			}
+
+			if (OwnerName != Pair.Key)
+			{
+				UE_LOGF(LogModularTest, Display, "[ModularTestRunner] '%ls' does not discover companion '%ls'; owner '%ls' registers it for this run.", *Pair.Key, **ResolvedCompanion, *OwnerName);
+
+				GatedOutParents.AddUnique(Pair.Key);
+				continue;
+			}
+
+			// Two of the owner's entries can spell one companion differently, and a repeated pair would discover it twice.
+			DiscoveryPairs.AddUnique(Pair.Key, *ResolvedCompanion);
+		}
+	}
+
+	// GetKeys, not GenerateKeyArray: a multimap key repeats per pair, and a parent listed twice registers twice.
+	DiscoveryPairs.GetKeys(OutDiscoveryParents);
+
+	// A gated-out parent still claims the companion in config; dropping it here would let unmount free a companion it needs.
+	for (const FString& GatedOutParent : GatedOutParents)
+	{
+		OutDiscoveryParents.AddUnique(GatedOutParent);
+	}
+
+	return DiscoveryPairs;
+}
 
 void FModularTestRunner::AssignSortPriorities(const TArray<FString>& SeedPlugins, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, TMap<FString, int32>& OutNameToPriority)
 {
@@ -461,6 +668,7 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 	{
 		TMultiMap<FString, FString> AllDiscoveryMap;
 		TArray<FString> PluginNames;
+		FModularTestCompanionOwners OwnerByCompanion;
 	};
 	TSharedRef<FDiscoverTestsCtx> Ctx = MakeShared<FDiscoverTestsCtx>();
 
@@ -497,6 +705,21 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 					return;
 				}
 
+				TMap<FModularTestUnresolvedPluginRef, FString> LoadedCompanionNames;
+				LoadedCompanionNames.Reserve(LoadedTestCompanions.Num());
+				for (const TPair<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& LoadedCompanion : LoadedTestCompanions)
+				{
+					LoadedCompanionNames.Add(LoadedCompanion.Key, LoadedCompanion.Value->GetResolvedName());
+				}
+
+				TArray<FString> ClaimingParents;
+				InOutTestConfigs.GetKeys(ClaimingParents);
+
+				// Electing after the load keeps a companion that never mounted from being pinned to an owner that cannot discover it.
+				MergeSharedCompanionClaims(InOutTestConfigs, ClaimingParents, LoadedCompanionNames, Ctx->OwnerByCompanion);
+
+				Ctx->AllDiscoveryMap = BuildDiscoveryPairs(InOutTestConfigs, LoadedCompanionNames, Ctx->OwnerByCompanion, Ctx->PluginNames);
+
 				for (const TPair<FString, FModularTestConfig>& Pair : InOutTestConfigs)
 				{
 					for (const FModularTestConfigEntry& Entry : Pair.Value.Entries)
@@ -504,8 +727,6 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 						// Note: This is checking LoadedTestCompanions rather than InOutResolvedNameCache, as we expect this plugin to be in the set that was just loaded
 						if (const TSharedRef<IModularTestResolvedPluginHandle>* ResolvedHandle = LoadedTestCompanions.Find(Entry.TestPlugin))
 						{
-							Ctx->AllDiscoveryMap.Add(Pair.Key, (*ResolvedHandle)->GetResolvedName());
-
 							if (const FString ResolvedDependsOnCompanion = InOutResolvedNameCache.ResolvePluginName(Entry.DependsOnCompanion);
 								!ResolvedDependsOnCompanion.IsEmpty())
 							{
@@ -519,13 +740,11 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 
 				RunDeferredDiscovery(Ctx->AllDiscoveryMap);
 
-				Ctx->AllDiscoveryMap.GetKeys(Ctx->PluginNames);
-
 				TMap<FString, TSet<FString>>* DepMapOut = bFindDependencies ? &FModularTestRegistry::Get().GetMutablePluginDependencies() : nullptr;
 
 				if (bFindDependencies && Ctx->PluginNames.Num() > 0)
 				{
-					ExpandWithDependencies(Ctx->PluginNames, Ctx->AllDiscoveryMap, InOutResolvedNameCache, InOutTestConfigs, DepMapOut,
+					ExpandWithDependencies(Ctx->PluginNames, Ctx->AllDiscoveryMap, InOutResolvedNameCache, InOutTestConfigs, Ctx->OwnerByCompanion, DepMapOut,
 						[Ctx, OnComplete]() mutable
 						{
 							OnComplete(MoveTemp(Ctx->PluginNames));
@@ -568,8 +787,22 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 
 	const FModularTestConfig* OwnerConfig = Configs.Find(Bucket.PluginName);
 
-	const FModularTestUnresolvedPluginRef UnresolvedTestCompanion = ResolvedNameCache.UnresolvePluginName(Bucket.TestCompanion);
-	const FModularTestConfigEntry* MatchingEntry = OwnerConfig ? OwnerConfig->FindMatchingEntry(UnresolvedTestCompanion) : nullptr;
+	// Resolving forward matches the entry the scope fold widened; the unresolve cache holds one ref per plugin and can hand back a different parent's spelling.
+	const FModularTestConfigEntry* MatchingEntry = nullptr;
+
+	if (OwnerConfig && !Bucket.TestCompanion.IsEmpty())
+	{
+		MatchingEntry = OwnerConfig->Entries.FindByPredicate(
+			[&ResolvedNameCache, &Bucket](const FModularTestConfigEntry& Entry)
+			{
+				return ResolvedNameCache.ResolvePluginName(Entry.TestPlugin) == Bucket.TestCompanion;
+			});
+	}
+
+	if (OwnerConfig && !MatchingEntry)
+	{
+		MatchingEntry = OwnerConfig->FindMatchingEntry(ResolvedNameCache.UnresolvePluginName(Bucket.TestCompanion));
+	}
 
 	if (OwnerConfig)
 	{

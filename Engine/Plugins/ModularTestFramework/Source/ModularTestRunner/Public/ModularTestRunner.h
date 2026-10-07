@@ -128,6 +128,20 @@ struct FModularTestRunParams
 	FModularTestRunOverrides Overrides;
 };
 
+/** The parent that registers one mounted companion, and the claimants already folded into its entry. */
+struct FModularTestCompanionOwner
+{
+	FString OwnerName;
+
+	// The ref the owner spelled the companion with, so a later pass can find that entry without its own resolved map.
+	FModularTestUnresolvedPluginRef OwnerRef;
+
+	TSet<FString> FoldedClaimants;
+};
+
+/** Keyed by resolved companion name, so two spellings of the same plugin cannot each claim it. */
+using FModularTestCompanionOwners = TMap<FString, FModularTestCompanionOwner>;
+
 /** One registered parent, paired with the caller ref that produced it. Refs stay in the caller's unresolved space. */
 struct FModularTestRegisteredParentRecord
 {
@@ -252,10 +266,17 @@ struct FModularTestRunner
 
 	MODULARTESTRUNNER_API static void SortByDependencyOrder(TArray<FString>& InOutPluginNames, TMap<FString, TSet<FString>>* OutPluginDeps = nullptr);
 
+	// Pinned owners survive a later pass so a dependency widens the existing owner instead of registering the same companion twice.
+	MODULARTESTRUNNER_API static void MergeSharedCompanionClaims(TMap<FString, FModularTestConfig>& InOutConfigs, TConstArrayView<FString> ClaimingParents, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, FModularTestCompanionOwners& InOutOwners);
+
+	// OutDiscoveryParents also carries parents whose every claim was gated out, which still hold those companions against unmount.
+	MODULARTESTRUNNER_API static TMultiMap<FString, FString> BuildDiscoveryPairs(const TMap<FString, FModularTestConfig>& Configs, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, const FModularTestCompanionOwners& Owners, TArray<FString>& OutDiscoveryParents);
+
 	// Callers must pre-populate InOutPluginToTestCompanion with seed plugin -> companion entries; ExpandWithDependencies only adds transitive-dep entries.
+	// InOutOwners must already hold the seed pass's elections: this only merges {DepName}, so an empty map lets a dependency own a companion the seeds discover and register it twice.
 	// OnComplete fires on the game thread after all transitive dependency companions are loaded and discovered.
 	// All ref parameters must remain valid until OnComplete fires.
-	MODULARTESTRUNNER_API static void ExpandWithDependencies(TArray<FString>& InOutPluginNames, TMultiMap<FString, FString>& InOutPluginToTestCompanion, FModularTestResolvedNameCache& InOutResolvedNameCache, TMap<FString, FModularTestConfig>& InOutDepConfigs, TMap<FString, TSet<FString>>* OutPluginDeps, TFunction<void()> OnComplete, TFunction<bool()> IsCancelled = {});
+	MODULARTESTRUNNER_API static void ExpandWithDependencies(TArray<FString>& InOutPluginNames, TMultiMap<FString, FString>& InOutPluginToTestCompanion, FModularTestResolvedNameCache& InOutResolvedNameCache, TMap<FString, FModularTestConfig>& InOutDepConfigs, FModularTestCompanionOwners& InOutOwners, TMap<FString, TSet<FString>>* OutPluginDeps, TFunction<void()> OnComplete, TFunction<bool()> IsCancelled = {});
 
 	// Depth-first pre-order walk over the TestConfig-references graph rooted at SeedPlugins.
 	// Each TestConfig entry's TestPlugin is looked up in Configs to recurse before assigning a priority to the entry itself.
