@@ -4719,7 +4719,25 @@ void FPhysicsAssetEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISk
 			}
 			else
 			{
-				SharedData->SetSelected(SelectedElements);
+				// The tree reports its selection in an arbitrary order but the widget is anchored to the last selected element,
+				// so keep the existing order for anything that is still selected and append newly selected elements after it.
+				TArray<FPhysicsAssetEditorSharedData::FSelection> OrderedSelectedElements;
+				OrderedSelectedElements.Reserve(SelectedElements.Num());
+
+				for (const FPhysicsAssetEditorSharedData::FSelection& PreviouslySelectedElement : SharedData->SelectedObjects->SelectedElements())
+				{
+					if (SelectedElements.Contains(PreviouslySelectedElement))
+					{
+						OrderedSelectedElements.Add(PreviouslySelectedElement);
+					}
+				}
+
+				for (const FPhysicsAssetEditorSharedData::FSelection& SelectedElement : SelectedElements)
+				{
+					OrderedSelectedElements.AddUnique(SelectedElement);
+				}
+
+				SharedData->SetSelected(OrderedSelectedElements);
 			}
 
 			if(!bBoneSelected)
