@@ -30,7 +30,6 @@
 #include "Templates/EnableIf.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/IntegralConstant.h"
-#include "Templates/IsClass.h"
 #include "Traits/IsContiguousContainer.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "HAL/PlatformMath.h"

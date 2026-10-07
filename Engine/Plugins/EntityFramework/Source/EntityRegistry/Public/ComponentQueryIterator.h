@@ -4,7 +4,6 @@
 
 #include "SceneGraph.null_component_query_iterator.gen.h"
 #include "SceneGraph.slow_component_array_copy_query_iterator.gen.h"
-#include "Templates/IsClass.h"
 #include "VerseField.h"
 #include "VerseInteropMacros.h"
 #include "VerseVM/VVMNativeFunction.h"
@@ -45,3 +44,7 @@ private:
 }
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsClass_DeprecatedIncludeOrder.h"
+#endif

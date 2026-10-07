@@ -662,7 +662,7 @@ FIngestAssetCreator::FAssetCreationResult FIngestAssetCreator::CheckCreatedTakeS
 template<typename ArrayElement>
 int32 FindArrayIndexByTakeId(const TArray<ArrayElement>& InArray, int32 InTakeId)
 {
-	static_assert(TIsClass<ArrayElement>::Value, "Array element must be a struct/class");
+	static_assert(std::is_class_v<ArrayElement>, "Array element must be a struct/class");
 	static_assert(std::is_integral_v<decltype(ArrayElement::TakeId)>, "Array element must contain TakeId member");
 
 	return InArray.IndexOfByPredicate([InTakeId](const ArrayElement& InElem)

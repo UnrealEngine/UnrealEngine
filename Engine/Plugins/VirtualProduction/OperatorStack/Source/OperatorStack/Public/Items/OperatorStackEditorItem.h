@@ -4,7 +4,6 @@
 
 #include "Concepts/BaseStructureProvider.h"
 #include "Items/OperatorStackEditorItemType.h"
-#include "Templates/IsClass.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/Class.h"
@@ -194,3 +193,7 @@ protected:
 
 typedef TSharedPtr<FOperatorStackEditorItem> FOperatorStackEditorItemPtr;
 typedef TWeakPtr<FOperatorStackEditorItem> FOperatorStackEditorItemPtrWeak;
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsClass_DeprecatedIncludeOrder.h"
+#endif

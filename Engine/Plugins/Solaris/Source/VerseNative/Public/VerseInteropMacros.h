@@ -539,7 +539,7 @@ namespace _Verse_Private___
 			using namespace _Verse_Private___; \
 			using ThisType = std::remove_reference_t<decltype(*this)>; \
 			\
-			static_assert(TIsClass<ThisType>::Value, "It's expected that this block of code be placed inside a struct."); \
+			static_assert(std::is_class_v<ThisType>, "It's expected that this block of code be placed inside a struct."); \
 			static_assert(TIsExpectedType<ThisType, struct VStructName>::Value, "It's expected that the implementing struct be named `" #VStructName "`"); \
 			static_assert(TIsIsDefaultConstructable<ThisType>::Value, "It's expected that the implementing struct defines a default constructor."); \
 			return ensureAlways(bDeferredCppStructOps) && ensureAlways(Registrar::bRegistered); \
@@ -552,7 +552,7 @@ namespace _Verse_Private___
 			using namespace _Verse_Private___; \
 			using ThisType = std::remove_reference_t<decltype(*this)>; \
 			\
-			static_assert(TIsClass<ThisType>::Value, "It's expected that this block of code be placed inside a class."); \
+			static_assert(std::is_class_v<ThisType>, "It's expected that this block of code be placed inside a class."); \
 			static_assert(TIsExpectedType<ThisType, class VClassName>::Value, "It's expected that the implementing class be named `" #VClassName "`"); \
 			static_assert(TPointerIsConvertibleFromTo<ThisType, SuperVName>::Value, "It's expected that the implementing class is a sub-class of `" #SuperVName "`"); \
 			static_assert(TIsIsDefaultConstructable<ThisType>::Value, "It's expected that the implementing class defines a default constructor."); \
@@ -631,7 +631,7 @@ namespace _Verse_Private___
 		using namespace _Verse_Private___;							\
 		using ThisType = std::remove_reference_t<decltype(*this)>;	\
 																	\
-		static_assert(TIsClass<ThisType>::Value, "It's expected that this block of code be placed inside a class."); \
+		static_assert(std::is_class_v<ThisType>, "It's expected that this block of code be placed inside a class."); \
 		static_assert(TIsExpectedType<ThisType, class VClassName>::Value, "It's expected that the implementing class be named `" #VClassName "`"); \
 		static_assert(TPointerIsConvertibleFromTo<ThisType, SuperVName>::Value, "It's expected that the implementing class is a sub-class of `" #SuperVName "`"); \
 		static_assert(TIsIsDefaultConstructable<ThisType>::Value, "It's expected that the implementing class defines a default constructor."); \

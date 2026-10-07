@@ -215,7 +215,6 @@
 #include "Templates/Greater.h"
 #include "Templates/IntegralConstant.h"
 #include "Templates/Invoke.h"
-#include "Templates/IsClass.h"
 #include "Templates/IsPODType.h"
 #include "Templates/IsTriviallyCopyAssignable.h"
 #include "Templates/IsTriviallyCopyConstructible.h"
