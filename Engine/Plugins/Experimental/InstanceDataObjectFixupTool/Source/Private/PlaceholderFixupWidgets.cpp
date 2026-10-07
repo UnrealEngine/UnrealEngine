@@ -29,16 +29,21 @@
 #include "Entity.h"
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
+#include "EntityPrefabToolkit.h"
 #include "EntityTypedElementSupport.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "GameFramework/Actor.h"
+#include "ILevelEditor.h"
 #include "InstanceDataObjectFixupDataStorageFactory.h"
 #include "InstanceDataObjectFixupToolUtils.h"
+#include "ISceneOutliner.h"
+#include "LevelEditor.h"
 #include "LevelEditorSubsystem.h"
 #include "LevelEntity.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/NotNull.h"
+#include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "SceneGraphUtil.h"
 #include "Settings/EditorStyleSettings.h"
@@ -523,6 +528,28 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		DeleteAllPlaceholdersOfType(DataStorage, PlaceholderFixupHierarchy, ClassTypeRow, PlaceholderClass);
 	}
 
+	// Brings the most recently used level editor outliner to the front of its tab stack if it is open.
+	void BringLevelEditorOutlinerToFront()
+	{
+		FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+		if (!LevelEditorModule)
+		{
+			return;
+		}
+
+		const TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetLevelEditorInstance().Pin();
+		const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule->GetLevelEditorTabManager();
+		if (!LevelEditor || !LevelEditorTabManager)
+		{
+			return;
+		}
+
+		if (const TSharedPtr<ISceneOutliner> Outliner = LevelEditor->GetMostRecentlyUsedSceneOutliner())
+		{
+			LevelEditorTabManager->TryInvokeTab(FTabId(Outliner->GetOutlinerIdentifier()));
+		}
+	}
+
 	// Opens (or focuses) the prefab editor and selects the given component (if any) and the given entity.
 	void NavigateToPlaceholderInPrefab(verse::entity* EntityToSelect, verse::component* ComponentToSelect = nullptr)
 	{
@@ -547,8 +574,16 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 			return;
 		}
 
-		UTypedElementSelectionSet* SelectionSet =
-			static_cast<FAssetEditorToolkit*>(EditorInstance)->GetEditorModeManager().GetEditorSelectionSet();
+		FAssetEditorToolkit* EditorToolkit = static_cast<FAssetEditorToolkit*>(EditorInstance);
+
+		// Brings the prefab editor's outliner to the front of its tab stack if it is open.
+		if (const TSharedPtr<FTabManager> TabManager = EditorToolkit->GetTabManager();
+			TabManager && TabManager->FindExistingLiveTab(FTabId(FEntityPrefabToolkit::OutlinerTabID)))
+		{
+			TabManager->TryInvokeTab(FEntityPrefabToolkit::OutlinerTabID);
+		}
+
+		UTypedElementSelectionSet* SelectionSet = EditorToolkit->GetEditorModeManager().GetEditorSelectionSet();
 		if (!SelectionSet)
 		{
 			return;
@@ -687,6 +722,7 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 				{
 					SelectionSet->SetSelection(TArray<FTypedElementHandle>{ SelectionHandle }, FTypedElementSelectionOptions());
 					SelectionSet->NotifyPendingChanges();
+					BringLevelEditorOutlinerToFront();
 				}
 			}			
 		}		
