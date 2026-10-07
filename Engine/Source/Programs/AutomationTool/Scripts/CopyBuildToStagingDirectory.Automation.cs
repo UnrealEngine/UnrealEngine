@@ -493,8 +493,16 @@ namespace AutomationScripts
 			}
 		}
 
-		static public void RunUnrealPak(FileReference ProjectPath, string Arguments, string Scenario)
+		static public void RunUnrealPak(ProjectParams Params, string Arguments, string Scenario)
 		{
+			FileReference ProjectPath = Params.RawProjectPath;
+
+			// Forward the DDC graph so UnrealPak uses the same cache configuration as the rest of BuildCookRun
+			if (Params.HasDDCGraph)
+			{
+				Arguments += " -ddc=" + Params.DDCGraph;
+			}
+
 			// Invoke UnrealPak with the project argument first on the commandline to make it use project-specific configs.
 			// This will also use use the project specific Saved directory instead of the program Saved directory.
 			Arguments = MakePathSafeToUseWithCommandLine(ProjectPath.FullName) + " " + Arguments;
@@ -1011,7 +1019,7 @@ namespace AutomationScripts
 
 				try
 				{
-					RunUnrealPak(Params.RawProjectPath, Arguments, "ZenAutoLaunch");
+					RunUnrealPak(Params, Arguments, "ZenAutoLaunch");
 				}
 				catch (Exception Ex)
 				{
@@ -2345,7 +2353,7 @@ namespace AutomationScripts
 							UnrealPakParams += $" -CustomConfig={SC.CustomConfig}";
 						}
 
-						RunUnrealPak(Params.RawProjectPath, UnrealPakParams, "MakeBinaryConfig");
+						RunUnrealPak(Params, UnrealPakParams, "MakeBinaryConfig");
 
 						SC.StageFile(StagedFileType.UFS, OutputFile, StagedFileReference.Combine(SC.RelativeProjectRootForStage, "Config", OutputFile.GetFileName()));
 
@@ -2363,7 +2371,7 @@ namespace AutomationScripts
 										UnrealPakParamsExtraBinary += $" -CustomConfig={SC.CustomConfig}";
 									}
 
-									RunUnrealPak(Params.RawProjectPath, UnrealPakParamsExtraBinary, "MakeBinaryConfig");
+									RunUnrealPak(Params, UnrealPakParamsExtraBinary, "MakeBinaryConfig");
 									SC.StageFile(StagedFileType.UFS, OutputExtraBinary, StagedFileReference.Combine(SC.RelativeProjectRootForStage, "Config", OutputExtraBinary.GetFileName()));
 								}
 							}
@@ -3695,7 +3703,7 @@ namespace AutomationScripts
 				return;
 			}
 			string Arguments = GetCreateSinglePakArguments(PakResponseFile, OutputLocation, null, null, Params.Compressed, null, null, null, null, null, Params.Unattended);
-			RunUnrealPak(Params.RawProjectPath, Arguments, "CrashReportClient");
+			RunUnrealPak(Params, Arguments, "CrashReportClient");
 		}
 
 		/// <summary>
@@ -4822,7 +4830,7 @@ namespace AutomationScripts
 					Params.Unattended
 				);
 				Arguments.AppendFormat("{0} -CreateMultiple={1}", CommonArguments, CommandUtils.MakePathSafeToUseWithCommandLine(PakCommandsFileName));
-				RunUnrealPak(Params.RawProjectPath, Arguments.ToString(), "CreateMultiplePaks");
+				RunUnrealPak(Params, Arguments.ToString(), "CreateMultiplePaks");
 			}
 
 			if (IoStoreCommands.Count > 0 || bHasOplogChunkAssignment)
@@ -5472,7 +5480,7 @@ namespace AutomationScripts
 				CommandletParams += " -unattended";
 			}
 
-			RunUnrealPak(Params.RawProjectPath, CommandletParams, "CreateIoStoreContainers");
+			RunUnrealPak(Params, CommandletParams, "CreateIoStoreContainers");
 		}
 
 		/// <summary>
