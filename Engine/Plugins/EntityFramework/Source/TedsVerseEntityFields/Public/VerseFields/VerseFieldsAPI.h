@@ -81,6 +81,7 @@ namespace UE::EntityEditor::VerseFields
 	/**
 	 * Whether this value was added to its owner rather than inherited through archetype initialization.
 	 * An absent override record preserves the existing permissive behavior and returns true.
+	 * Cooked packages don't save the override record, so their values are judged by archetype instead.
 	 * Independent of field registration and whether an access setting was authored.
 	 */
 	UE_API bool IsFieldDeclaredHere(const UObject& ValueObject);

@@ -16,6 +16,7 @@
 #include "UObject/Class.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
+#include "UObject/Package.h"
 #include "VerseFields/VerseFieldsColumns.h"
 #include "VerseFields/VerseFieldsInternal.h"
 #include "VerseFields/VerseFieldsRelations.h"
@@ -343,6 +344,14 @@ namespace UE::EntityEditor::VerseFields
 
 	bool IsFieldDeclaredHere(const UObject& ValueObject)
 	{
+		// Cooked packages are saved without overridable serialization data. Use the archetype here instead
+		const UPackage* Package = ValueObject.GetPackage();
+		if (Package && Package->bIsCookedForEditor)
+		{
+			const UObject* Archetype = ValueObject.GetArchetype();
+			return Archetype == nullptr || Archetype->HasAnyFlags(RF_ClassDefaultObject);
+		}
+
 		if (const FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(&ValueObject))
 		{
 			return Overrides->WasAdded();
