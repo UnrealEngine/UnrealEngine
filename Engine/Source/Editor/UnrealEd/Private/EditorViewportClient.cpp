@@ -420,7 +420,6 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	, CurrentGestureDragDelta(FVector::ZeroVector)
 	, CurrentGestureRotDelta(FRotator::ZeroRotator)
 	, GestureMoveForwardBackwardImpulse(0.0f)
-	, bForceAudioRealtime(false)
 	, RealTimeUntilFrameNumber(0)
 	, bIsRealtime(false)
 	, bShowStats(false)

@@ -986,12 +986,36 @@ public:
 	/** Determines whether this viewport is currently allowed to use Absolute Movement */
 	UNREALED_API bool IsUsingAbsoluteTranslation(bool bAlsoCheckAbsoluteRotation = false) const;
 
-	bool IsForcedRealtimeAudio() const { return bForceAudioRealtime; }
+	bool IsForcedRealtimeAudio() const { return !ForcedAudioRealtimeOwners.IsEmpty(); }
 
-	/** true to force realtime audio to be true, false to stop forcing it */
+	/**
+	 * Forces realtime audio on until every owner that added it has removed it.
+	 * Adding the same owner more than once has no extra effect.
+	 *
+	 * @param Owner	The name of the system forcing realtime audio.
+	 */
+	void AddForcedAudioRealtime(FName Owner)
+	{
+		ForcedAudioRealtimeOwners.Add(Owner);
+	}
+
+	/** Stops forcing realtime audio for the given owner. */
+	void RemoveForcedAudioRealtime(FName Owner)
+	{
+		ForcedAudioRealtimeOwners.Remove(Owner);
+	}
+
+	UE_DEPRECATED(6.0, "Use AddForcedAudioRealtime and RemoveForcedAudioRealtime so that systems forcing realtime audio do not clear each other's override.")
 	void SetForcedAudioRealtime(bool bShouldForceAudioRealtime)
 	{
-		bForceAudioRealtime = bShouldForceAudioRealtime;
+		if (bShouldForceAudioRealtime)
+		{
+			AddForcedAudioRealtime(NAME_None);
+		}
+		else
+		{
+			RemoveForcedAudioRealtime(NAME_None);
+		}
 	}
 
 	/** @return true if a mouse button is down and it's movement being tracked for operations inside the viewport */
@@ -1898,8 +1922,8 @@ protected:
 
 	float GestureMoveForwardBackwardImpulse;
 
-	/** If true, force this viewport to use real time audio regardless of other settings */
-	bool bForceAudioRealtime;
+	/** Systems forcing this viewport to use real time audio regardless of other settings */
+	TSet<FName> ForcedAudioRealtimeOwners;
 
 	/** Overrides bIsRealtime until GFrameCounter is >= this number. Used to force viewports to draw a number of frames even if they are otherwise non-realtime viewports. */
 	uint64 RealTimeUntilFrameNumber;

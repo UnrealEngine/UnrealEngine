@@ -74,6 +74,8 @@ private:
 	TMap<FString, TWeakObjectPtr<UMediaSource>> MapFileToMediaSource;
 	/** Caches if real time viewports are enabled. */
 	bool bIsRealTimeViewportsEnabled = false;
+	/** True if the level viewports force audio on for a playing media plate. */
+	bool bIsAudioRealtimeForced = false;
 	/** Stores what we have aded to the placement module. */
 	TArray<TOptional<FPlacementModeID>> PlaceActors;
 
@@ -120,6 +122,11 @@ private:
 	 * Enables real time viewports so media plates can update in the editor.
 	 */
 	void ForceRealTimeViewports(const bool bEnable);
+
+	/**
+	 * Forces level editor audio on while a media plate plays audio, since muting the level editor zeroes the editor volume.
+	 */
+	void ForceAudioRealtimeViewports(const bool bEnable);
 
 	/**
 	 * Handle adding the menu extender for the actors.

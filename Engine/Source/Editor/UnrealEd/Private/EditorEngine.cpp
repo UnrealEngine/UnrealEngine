@@ -1859,7 +1859,7 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// Look for realtime flags.
 	bool IsRealtime = false;
 
-	// False while the level editor is muted, unless the audio focus viewport forces audio on (Sequencer playback)
+	// False while the level editor is muted, unless the audio focus viewport forces audio on (Sequencer or media plate playback)
 	bool bIsLevelEditorAudioEnabled = GetDefault<ULevelEditorMiscSettings>()->bEnableRealTimeAudio;
 
 	// By default we tick the editor world.  
@@ -1941,7 +1941,6 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// tell viewportclient it has audio focus
 	if (AudioFocusViewportClient)
 	{
-		// Sequencer forces audio on while playing or scrubbing so its tracks, anim notifies and FX are heard while muted
 		if (AudioFocusViewportClient->IsForcedRealtimeAudio())
 		{
 			bIsLevelEditorAudioEnabled = true;

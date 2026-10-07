@@ -8,6 +8,7 @@
 #include "IPlacementModeModule.h"
 #include "ISequencerModule.h"
 #include "LevelEditor.h"
+#include "LevelEditorViewport.h"
 #include "MaterialList.h"
 #include "Materials/Material.h"
 #include "MediaPlate.h"
@@ -15,6 +16,7 @@
 #include "MediaPlateCustomization.h"
 #include "MediaPlateEditorStyle.h"
 #include "MediaPlateResourceCustomization.h"
+#include "MediaPlayer.h"
 #include "MediaSoundComponent.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
@@ -97,6 +99,7 @@ void FMediaPlateEditorModule::ShutdownModule()
 void FMediaPlateEditorModule::Tick(float DeltaTime)
 {
 	bool bIsMediaPlatePlaying = false;
+	bool bIsMediaPlateAudible = false;
 
 	// Loop through all our plates.
 	for (int Index = 0; Index < ActiveMediaPlates.Num(); ++Index)
@@ -119,6 +122,15 @@ void FMediaPlateEditorModule::Tick(float DeltaTime)
 			if (MediaPlate->IsMediaPlatePlaying())
 			{
 				bIsMediaPlatePlaying = true;
+
+				// IsMediaPlatePlaying stays true while paused, after the end of the media and after a failed open,
+				// and Enable Audio does not mean the media has an audio track.
+				const UMediaPlayer* MediaPlayer = MediaPlate->GetMediaPlayer();
+				if (SoundComponent != nullptr && MediaPlayer != nullptr && MediaPlayer->IsPlaying()
+					&& MediaPlayer->GetSelectedTrack(EMediaPlayerTrack::Audio) != INDEX_NONE)
+				{
+					bIsMediaPlateAudible = true;
+				}
 			}
 		}
 
@@ -132,6 +144,7 @@ void FMediaPlateEditorModule::Tick(float DeltaTime)
 
 	// Is anything playing?
 	ForceRealTimeViewports(bIsMediaPlatePlaying);
+	ForceAudioRealtimeViewports(bIsMediaPlateAudible);
 }
 
 void FMediaPlateEditorModule::MediaPlateStartedPlayback(TObjectPtr<UMediaPlateComponent> MediaPlate)
@@ -334,6 +347,33 @@ void FMediaPlateEditorModule::ForceRealTimeViewports(const bool bEnable)
 						Viewport.RemoveRealtimeOverride(SystemDisplayName, false);
 					}
 				}
+			}
+		}
+	}
+}
+
+void FMediaPlateEditorModule::ForceAudioRealtimeViewports(const bool bEnable)
+{
+	// Applied every tick while enabled, since viewports created during playback (e.g. by a layout change) start without it.
+	if (bEnable || bIsAudioRealtimeForced)
+	{
+		bIsAudioRealtimeForced = bEnable;
+
+		static const FName ForcedAudioRealtimeOwner("MediaPlate");
+		for (FLevelEditorViewportClient* LevelViewportClient : GEditor->GetLevelViewportClients())
+		{
+			if (LevelViewportClient == nullptr)
+			{
+				continue;
+			}
+
+			if (bEnable)
+			{
+				LevelViewportClient->AddForcedAudioRealtime(ForcedAudioRealtimeOwner);
+			}
+			else
+			{
+				LevelViewportClient->RemoveForcedAudioRealtime(ForcedAudioRealtimeOwner);
 			}
 		}
 	}

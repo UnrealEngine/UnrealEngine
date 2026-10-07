@@ -250,6 +250,8 @@ namespace UE
 		bEvaluateOnUndo,
 		TEXT("Enable/disable Sequencer evaluating on undo/redo"));
 
+	static const FName ForcedAudioRealtimeOwner("Sequencer");
+
 		struct FDeferredSignedObjectChangeHandler : UE::MovieScene::IDeferredSignedObjectChangeHandler
 		{
 			FDeferredSignedObjectChangeHandler()
@@ -971,7 +973,7 @@ void FSequencer::Close()
 
 			if (IsLevelEditorSequencer() && LevelVC->AllowsCinematicControl())
 			{
-				LevelVC->SetForcedAudioRealtime(false);
+				LevelVC->RemoveForcedAudioRealtime(UE::Sequencer::ForcedAudioRealtimeOwner);
 			}
 		}
 	}
@@ -4873,7 +4875,14 @@ void FSequencer::SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatu
 
 			if (IsLevelEditorSequencer())
 			{
-				LevelVC->SetForcedAudioRealtime(bForceLevelEditorAudio);
+				if (bForceLevelEditorAudio)
+				{
+					LevelVC->AddForcedAudioRealtime(UE::Sequencer::ForcedAudioRealtimeOwner);
+				}
+				else
+				{
+					LevelVC->RemoveForcedAudioRealtime(UE::Sequencer::ForcedAudioRealtimeOwner);
+				}
 			}
 		}
 	}
