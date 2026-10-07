@@ -1893,6 +1893,12 @@ bool FGenericPlatformMisc::UseRenderThread()
 		return false;
 	}
 
+	// The cooker never renders; its render commands run inline on the game thread, as on dedicated servers.
+	if (IsRunningCookCommandlet() && !IsAllowCommandletRendering())
+	{
+		return false;
+	}
+
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	// disable rendering thread when LLM wants to so that memory is attributer better
