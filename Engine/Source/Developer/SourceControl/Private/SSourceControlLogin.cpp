@@ -12,6 +12,7 @@
 #include "SourceControlHelpers.h"
 #include "SourceControlModule.h"
 #include "SourceControlOperations.h"
+#include "SourceControlProviders.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
@@ -106,7 +107,7 @@ void SSourceControlLogin::Construct(const FArguments& InArgs)
 						.Padding(0)
 						[
 							SNew(SBox)
-							.WidthOverride(984.0f)
+							.WidthOverride(784.0f)
 							.HeightOverride(250.0f)
 							[
 								MessageLogModule.CreateLogListingWidget(MessageLogListing)
@@ -143,7 +144,18 @@ void SSourceControlLogin::Construct(const FArguments& InArgs)
   							.TextStyle( FAppStyle::Get(), "DialogButtonText" )
 							.Text(LOCTEXT("AcceptSettings", "Accept Settings"))
 							.OnClicked( this, &SSourceControlLogin::OnAcceptSettings )
-							.IsEnabled( this, &SSourceControlLogin::IsAcceptSettingsEnabled )
+							.IsEnabled( this, &SSourceControlLogin::AreLoginControlsEnabled )
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(FMargin(5.0f, 0.0f))
+						[
+							SNew(SButton)
+							.VAlign(VAlign_Center)
+							.TextStyle( FAppStyle::Get(), "DialogButtonText" )
+							.Text(LOCTEXT("TestSettings", "Test Settings"))
+							.OnClicked( this, &SSourceControlLogin::OnTestSettings )
+							.IsEnabled( this, &SSourceControlLogin::AreLoginControlsEnabled )
 						]
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
@@ -165,33 +177,49 @@ void SSourceControlLogin::Construct(const FArguments& InArgs)
 
 void SSourceControlLogin::RefreshSettings()
 {
+	// Switching provider closes the previous connection, so nothing is connected until the user tries again
+	ConnectionState = ELoginConnectionState::Disconnected;
+
+	// Switching provider changes the content to the provider provided widget
 	FSourceControlModule& SourceControlModule = FSourceControlModule::Get();
 	SettingsBorder->SetContent(SourceControlModule.GetProvider().MakeSettingsWidget());
 }
 
 FReply SSourceControlLogin::OnAcceptSettings()
 {
-	ConnectionState = ELoginConnectionState::Connecting;
-
-	//Increase the tick frequency during login if needed
-	if ( ParentWindowPtr.IsValid() && ( FSlateApplication::Get().GetActiveModalWindow() == ParentWindowPtr.Pin() ) )
-	{
-		ActiveTimerHandle = RegisterActiveTimer( 0.f, FWidgetActiveTimerDelegate::CreateSP( this, &SSourceControlLogin::TickSourceControlModule ) );
-	}
-
-	FSourceControlModule& SourceControlModule = FSourceControlModule::Get();
-	ECommandResult::Type Result = SourceControlModule.GetProvider().Login(FString(), EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateSP(this, &SSourceControlLogin::SourceControlOperationComplete));
-	if (Result == ECommandResult::Succeeded)
-	{
-		SaveSettingsToDisk();
-	}
-	else if(Result == ECommandResult::Failed)
-	{
-		DisplayConnectionError();
-		ConnectionState = ELoginConnectionState::Disconnected;
-	}
+	BeginLogin(/*bInCloseOnComplete*/true);
 
 	return FReply::Handled();
+}
+
+FReply SSourceControlLogin::OnTestSettings()
+{
+	BeginLogin(/*bInCloseOnComplete*/false);
+
+	return FReply::Handled();
+}
+
+void SSourceControlLogin::BeginLogin(bool bInCloseOnComplete)
+{
+	ConnectionState = ELoginConnectionState::Connecting;
+
+	// Increase the tick frequency during login if needed
+	if ( ParentWindowPtr.IsValid() && ( FSlateApplication::Get().GetActiveModalWindow() == ParentWindowPtr.Pin() ) )
+	{
+		ActiveTimerHandle = RegisterActiveTimer( 0.f, FWidgetActiveTimerDelegate::CreateSPLambda(this,
+			[](double InCurrentTime, float InDeltaTime) -> EActiveTimerReturnType
+			{
+				FSourceControlModule::Get().Tick();
+				return EActiveTimerReturnType::Continue;
+			})
+		);
+	}
+
+	// Login() always calls the completion delegate, including when it fails to dispatch the command
+	FSourceControlModule& SourceControlModule = FSourceControlModule::Get();
+	SourceControlModule.GetProvider().Login(FString(), EConcurrency::Asynchronous,
+		FSourceControlOperationComplete::CreateSP(this, &SSourceControlLogin::SourceControlOperationComplete, bInCloseOnComplete)
+	);
 }
 
 bool SSourceControlLogin::ConfirmDisableSourceControl() const
@@ -212,7 +240,7 @@ FReply SSourceControlLogin::OnDisableSourceControl()
 	}
 
 	FSourceControlModule& SourceControlModule = FSourceControlModule::Get();
-	SourceControlModule.SetProvider("None");
+	SourceControlModule.SetProvider(SourceControlProviders::GetDefaultProviderName());
 	if(ParentWindowPtr.IsValid())
 	{
 		ParentWindowPtr.Pin()->RequestDestroyWindow();
@@ -224,25 +252,39 @@ FReply SSourceControlLogin::OnDisableSourceControl()
 	return FReply::Handled();
 }
 
-void SSourceControlLogin::SourceControlOperationComplete(const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
+void SSourceControlLogin::SourceControlOperationComplete(const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult, bool bInCloseOnComplete)
 {
+	FSourceControlModule& SourceControlModule = FSourceControlModule::Get();
+
 	if(InResult == ECommandResult::Succeeded)
 	{
 		ConnectionState = ELoginConnectionState::Connected;
-		FSourceControlModule& SourceControlModule = FSourceControlModule::Get();
 		SourceControlModule.SaveSettings();
 		DisplayConnectionSuccess();
-		SourceControlLoginClosed.ExecuteIfBound(true);
-		if(ParentWindowPtr.IsValid())
-		{
-			ParentWindowPtr.Pin()->RequestDestroyWindow();
-		}
 	}
 	else
 	{
 		ConnectionState = ELoginConnectionState::Disconnected;
 		TSharedRef<FConnect, ESPMode::ThreadSafe> ConnectOperation = StaticCastSharedRef<FConnect>(InOperation);
 		DisplayConnectionError(ConnectOperation->GetErrorText());
+	}
+
+	// Suspend the active timer until there's another login attempt
+	auto PinnedActiveTimer = ActiveTimerHandle.Pin();
+	if ( PinnedActiveTimer.IsValid() )
+	{
+		UnRegisterActiveTimer( PinnedActiveTimer.ToSharedRef() );
+	}
+
+	// If the user wants to accept these settings, keep them whether or not the connection succeeded
+	if (bInCloseOnComplete)
+	{
+		SaveSettingsToDisk();
+		SourceControlLoginClosed.ExecuteIfBound(SourceControlModule.GetProvider().IsAvailable());
+		if(ParentWindowPtr.IsValid())
+		{
+			ParentWindowPtr.Pin()->RequestDestroyWindow();
+		}
 	}
 }
 
@@ -257,20 +299,13 @@ void SSourceControlLogin::DisplayConnectionError(const FText& InErrorText)
 	{
 		SourceControlLog.Error(FText::Format(LOCTEXT("ConnectionErrorFormat", "Connection Error: {0}"), InErrorText));
 	}
-	
-	SourceControlLog.Notify();
 
-	// Suspend the active timer until there's another login attempt
-	auto PinnedActiveTimer = ActiveTimerHandle.Pin();
-	if ( PinnedActiveTimer.IsValid() )
-	{
-		UnRegisterActiveTimer( PinnedActiveTimer.ToSharedRef() );
-	}
+	SourceControlLog.Notify();
 }
 
 void SSourceControlLogin::DisplayConnectionSuccess() const
 {
-	FNotificationInfo Info( LOCTEXT("ConnectionSuccessful", "Connection to revision control was successful!") );
+	FNotificationInfo Info(LOCTEXT("ConnectionSuccessful", "Connection to revision control was successful!"));
 	Info.bFireAndForget = true;
 	Info.bUseSuccessFailIcons = true;
 	TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
@@ -285,36 +320,30 @@ EVisibility SSourceControlLogin::GetThrobberVisibility() const
 
 bool SSourceControlLogin::AreControlsEnabled() const
 {
-	return ConnectionState == ELoginConnectionState::Disconnected;
+	return ConnectionState != ELoginConnectionState::Connecting;
 }
 
-bool SSourceControlLogin::IsAcceptSettingsEnabled() const
+bool SSourceControlLogin::AreLoginControlsEnabled() const
 {
 	FSourceControlModule& SourceControlModule = FSourceControlModule::Get();
-	return AreControlsEnabled() && SourceControlModule.GetProvider().GetName() != "None";
+	return AreControlsEnabled() && SourceControlModule.GetProvider().GetName() != SourceControlProviders::GetDefaultProviderName();
 }
 
 EVisibility SSourceControlLogin::GetSettingsVisibility() const
 {
 	FSourceControlModule& SourceControlModule = FSourceControlModule::Get();
-	return SourceControlModule.GetProvider().GetName() == "None" ? EVisibility::Collapsed : EVisibility::Visible;
+	return SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetDefaultProviderName() ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
 EVisibility SSourceControlLogin::GetDisabledTextVisibility() const
 {
 	FSourceControlModule& SourceControlModule = FSourceControlModule::Get();
-	return SourceControlModule.GetProvider().GetName() == "None" ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-EActiveTimerReturnType SSourceControlLogin::TickSourceControlModule( double InCurrentTime, float InDeltaTime )
-{
-	FSourceControlModule::Get().Tick();
-	return EActiveTimerReturnType::Continue;
+	return SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetDefaultProviderName() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 void SSourceControlLogin::SaveSettingsToDisk() const
 {
-	check(::IsInGameThread());
+	check(IsInGameThread());
 	GConfig->Flush(false, USourceControlHelpers::GetSettingsIni());
 }
 

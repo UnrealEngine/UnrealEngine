@@ -36,7 +36,7 @@ public:
 	/** A reference to the parent window */
 	SLATE_ARGUMENT(TSharedPtr<SWindow>, ParentWindow)
 
-	/** Callback to be called when the "Disable Revision Control" button is pressed. */
+	/** Callback to be called when the window is closed. */
 	SLATE_ARGUMENT(FSourceControlLoginClosed, OnSourceControlLoginClosed)
 
 	SLATE_END_ARGS()
@@ -45,21 +45,22 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-	/**
-	 * Refresh the displayed settings. Usually called when a provider is changed.
-	 */
+	/** Refresh the displayed settings. Usually called when a provider is changed. */
 	void RefreshSettings();
 
 private:
 
-	/** Ticks the source control module (only necessary if the login window is modal) */
-	EActiveTimerReturnType TickSourceControlModule( double InCurrentTime, float InDeltaTime );
-
 	/** Delegate called when the user clicks the 'Accept Settings' button */
 	FReply OnAcceptSettings();
 
+	/** Delegate called when the user clicks the 'Test Settings' button */
+	FReply OnTestSettings();
+
 	/** Delegate called when the user clicks the 'Disable Source Control' button */
 	FReply OnDisableSourceControl();
+
+	/** Begins an asynchronous login attempt, closing the window once it completes if bInCloseOnComplete is set */
+	void BeginLogin(bool bInCloseOnComplete);
 
 	/** Called when a connection attempt fails */
 	void DisplayConnectionError(const FText& InErrorText = FText());
@@ -68,13 +69,13 @@ private:
 	void DisplayConnectionSuccess() const;
 
 	/** Delegate called form the source control system when a login attempt has completed */
-	void SourceControlOperationComplete(const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult);
+	void SourceControlOperationComplete(const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult, bool bInCloseOnComplete);
 
 	/** Delegate to determine control enabled state */
 	bool AreControlsEnabled() const;
 
-	/** Delegate to determine 'accept settings' button enabled state */
-	bool IsAcceptSettingsEnabled() const;
+	/** Delegate to determine the enabled state of the buttons that start a login attempt */
+	bool AreLoginControlsEnabled() const;
 
 	/** Delegate to determine visibility of the throbber */
 	EVisibility GetThrobberVisibility() const;
