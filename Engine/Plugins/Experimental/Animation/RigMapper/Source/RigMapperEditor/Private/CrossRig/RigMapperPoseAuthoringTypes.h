@@ -66,8 +66,16 @@ struct FRigMapperAuthoringExampleReplay
 /** Persisted separately from the runtime definition. Preview objects never belong to this data. */
 struct FRigMapperPoseAuthoringSession
 {
-	static constexpr int32 SchemaVersion = 1;
+	/** 2: an empty PostProcessAnimBlueprint means no post-process (schema 1 ran the mesh's own). */
+	static constexpr int32 SchemaVersion = 2;
 
+	/**
+	 * Version whose semantics the data currently has. Set by the reader, raised to SchemaVersion only
+	 * by migration, and written back by the serializer so unmigrated data keeps its old version.
+	 * Migration is all-or-nothing and only migrated sessions are edited, so one version always
+	 * describes every field.
+	 */
+	int32 LoadedSchemaVersion = SchemaVersion;
 	FGuid GroupId = FGuid::NewGuid();
 	FString DefinitionPath;
 	FString Label = TEXT("Pose mapping");

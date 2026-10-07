@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CrossRig/RigMapperAuthoringSetupResolver.h"
 #include "CrossRig/RigMapperPoseAuthoringDriver.h"
 #include "CrossRig/RigMapperPoseAuthoringTypes.h"
 #include "CrossRig/RigMapperPoseAuthoringViewModel.h"
@@ -172,6 +173,24 @@ bool FRigMapperPoseAuthoringAssetDeformationTest::RunTest(const FString& Paramet
 	Settings[0].ControlRig = FSoftObjectPath(RigFolder + TEXT("Fortnite_Legacy_Face_CtrlRig.Fortnite_Legacy_Face_CtrlRig"));
 	Settings[1].Mesh = FSoftObjectPath(ModernFolder + TEXT("M_MED_Jonesy3L_Head.M_MED_Jonesy3L_Head"));
 	Settings[1].ControlRig = FSoftObjectPath(RigFolder + TEXT("Fortnite_3L_Face_CtrlRig.Fortnite_3L_Face_CtrlRig"));
+	// The mesh-defaults cache is keyed by path and outlives this temporary /Game mount; runs before the unmount above.
+	ON_SCOPE_EXIT
+	{
+		UE::RigMapper::PoseAuthoring::InvalidateMeshDefaults(Settings[0].Mesh);
+		UE::RigMapper::PoseAuthoring::InvalidateMeshDefaults(Settings[1].Mesh);
+	};
+	// The wizard fills in the mesh's own post-process AnimBlueprint; an empty field now runs none.
+	// Drop any entry cached for this path before the remount, then read the mesh just loaded. Both
+	// checks are non-fatal so the Legacy rig is still exercised; they name the cause of a later
+	// 3Lateral deformation failure.
+	UE::RigMapper::PoseAuthoring::InvalidateMeshDefaults(Settings[1].Mesh);
+	if (TestNotNull(TEXT("3Lateral mesh loads from the test content"), Cast<USkeletalMesh>(Settings[1].Mesh.TryLoad())))
+	{
+		Settings[1].PostProcessAnimBlueprint =
+			UE::RigMapper::PoseAuthoring::DiscoverMeshDefaults(Settings[1].Mesh).PostProcessAnimBlueprint;
+		TestFalse(TEXT("3Lateral mesh has a post-process AnimBlueprint (its RigLogic deformation runs there)"),
+			Settings[1].PostProcessAnimBlueprint.IsNull());
+	}
 
 	FRigMapperPoseAuthoringScene Scene;
 	Scene.SetActive(false);

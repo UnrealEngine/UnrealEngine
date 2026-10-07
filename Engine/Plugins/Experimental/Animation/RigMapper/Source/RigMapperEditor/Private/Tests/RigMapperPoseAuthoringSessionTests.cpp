@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CrossRig/RigMapperAuthoringSetupResolver.h"
 #include "CrossRig/RigMapperPoseAuthoringSessionIO.h"
 #include "CrossRig/RigMapperPoseAuthoringTypes.h"
 #include "CrossRig/RigMapperPoseAuthoringViewModel.h"
@@ -191,6 +192,32 @@ bool FRigMapperPoseSessionRoundTripTest::RunTest(const FString& Parameters)
 		FRigMapperPoseAuthoringSessionIO::Deserialize(JsonString(LegacyObject.ToSharedRef()), Restored, Error));
 	TestEqual(TEXT("Missing replay collection clears prior replay state"), Restored.ExampleReplays.Num(), 0);
 	TestEqual(TEXT("Legacy fitting evidence preserved"), Restored.Examples.Num(), 1);
+	TestEqual(TEXT("Current sessions report the current schema"), Restored.LoadedSchemaVersion,
+		FRigMapperPoseAuthoringSession::SchemaVersion);
+	LegacyObject->SetNumberField(TEXT("SchemaVersion"), 1);
+	TestTrue(TEXT("Schema-1 sessions still load"),
+		FRigMapperPoseAuthoringSessionIO::Deserialize(JsonString(LegacyObject.ToSharedRef()), Restored, Error));
+	TestEqual(TEXT("Schema-1 sessions are flagged for post-process migration"), Restored.LoadedSchemaVersion, 1);
+	const TFunction<int32(const FRigMapperPoseAuthoringSession&)> WrittenVersion =
+		[this, &Error](const FRigMapperPoseAuthoringSession& InSession)
+	{
+		FString Written;
+		TSharedPtr<FJsonObject> WrittenObject;
+		if (!TestTrue(TEXT("Session reserializes"), FRigMapperPoseAuthoringSessionIO::Serialize(InSession, Written, Error))
+			|| !TestTrue(TEXT("Reserialized session parses"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Written), WrittenObject)))
+		{
+			return -1;
+		}
+		return static_cast<int32>(WrittenObject->GetNumberField(TEXT("SchemaVersion")));
+	};
+	// Relabeling unmigrated data as current would make its empty post-process fields mean "none" forever.
+	TestEqual(TEXT("An unmigrated schema-1 session is saved as schema 1"), WrittenVersion(Restored), 1);
+	TestTrue(TEXT("Migration reports a schema-1 session"), UE::RigMapper::PoseAuthoring::MigrateSessionToCurrentSchema(Restored).bWasOlder);
+	TestEqual(TEXT("Migration marks the session current"), Restored.LoadedSchemaVersion, FRigMapperPoseAuthoringSession::SchemaVersion);
+	TestEqual(TEXT("Explicit post-process values are untouched by migration"),
+		Restored.Source.Settings.PostProcessAnimBlueprint.ToString(), Original.Source.Settings.PostProcessAnimBlueprint.ToString());
+	TestEqual(TEXT("A migrated session is saved as the current schema"), WrittenVersion(Restored), FRigMapperPoseAuthoringSession::SchemaVersion);
+	TestFalse(TEXT("A current session needs no migration"), UE::RigMapper::PoseAuthoring::MigrateSessionToCurrentSchema(Restored).bWasOlder);
 	FRigMapperPoseAuthoringSession Empty;
 	TestTrue(TEXT("Default empty session serializes"), FRigMapperPoseAuthoringSessionIO::Serialize(Empty, Json, Error));
 	TestTrue(TEXT("Default empty session deserializes"), FRigMapperPoseAuthoringSessionIO::Deserialize(Json, Restored, Error));
@@ -232,8 +259,12 @@ bool FRigMapperPoseSessionRejectJsonTest::RunTest(const FString& Parameters)
 	Reject(TEXT("[]"), TEXT("Wrong root type"));
 	Reject(Mutate([](const TSharedRef<FJsonObject>& Root)
 	{
-		Root->SetNumberField(TEXT("SchemaVersion"), 2);
+		Root->SetNumberField(TEXT("SchemaVersion"), FRigMapperPoseAuthoringSession::SchemaVersion + 1);
 	}), TEXT("Future schema"));
+	Reject(Mutate([](const TSharedRef<FJsonObject>& Root)
+	{
+		Root->SetNumberField(TEXT("SchemaVersion"), 0);
+	}), TEXT("Unknown old schema"));
 	Reject(Mutate([](const TSharedRef<FJsonObject>& Root)
 	{
 		Root->SetStringField(TEXT("Rule"), TEXT("Unknown"));

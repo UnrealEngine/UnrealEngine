@@ -363,7 +363,7 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildRigCard(bool bSource)
 			]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(STextBlock).Text(LOCTEXT("PostProcess", "Optional post-process AnimBlueprint override"))
+				SNew(STextBlock).Text(LOCTEXT("PostProcess", "Post-process AnimBlueprint"))
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f)
 			[
@@ -389,8 +389,8 @@ TSharedRef<SWidget> SRigMapperPosePairsPanel::BuildRigCard(bool bSource)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 8.0f)
 			[
 				SNew(STextBlock).AutoWrapText(true)
-				.Text(LOCTEXT("DeformSetup", "Uses the mesh's deformation setup by default. A PoseAsset replaces post-processing "
-					"for raw/control posing. These options affect only this session, never the mesh asset."))
+				.Text(LOCTEXT("DeformSetup", "Assets attached to the mesh are selected automatically; an empty field runs nothing. "
+					"Use a post-process AnimBlueprint or a PoseAsset, not both. These options affect only this session, never the mesh asset."))
 			]
 		];
 }

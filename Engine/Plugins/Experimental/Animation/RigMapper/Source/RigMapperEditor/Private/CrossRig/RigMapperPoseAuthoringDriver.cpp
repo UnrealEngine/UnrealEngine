@@ -528,7 +528,7 @@ bool FRigMapperPoseAuthoringDriver::Initialize(FAdvancedPreviewScene& InScene,
 		}
 		if (!InSettings.PostProcessAnimBlueprint.IsNull())
 		{
-			OutError = TEXT("Choose a PoseAsset or a post-process override, not both; applying both could deform the face twice.");
+			OutError = TEXT("Choose a PoseAsset or a post-process AnimBlueprint, not both; applying both could deform the face twice.");
 			return false;
 		}
 	}
@@ -546,7 +546,7 @@ bool FRigMapperPoseAuthoringDriver::Initialize(FAdvancedPreviewScene& InScene,
 		}
 		if (!PostProcessClass || PostProcessClass->HasAnyClassFlags(CLASS_Abstract))
 		{
-			OutError = TEXT("The post-process override must be a compiled, concrete Animation Blueprint.");
+			OutError = TEXT("The post-process AnimBlueprint must be compiled and concrete.");
 			return false;
 		}
 	}
@@ -565,7 +565,8 @@ bool FRigMapperPoseAuthoringDriver::Initialize(FAdvancedPreviewScene& InScene,
 	{
 		NewState.Component->SetOverridePostProcessAnimBP(PostProcessClass, false);
 	}
-	NewState.Component->SetDisablePostProcessBlueprint(DeformationPoseAsset != nullptr);
+	// Runs exactly what the settings name: an empty post-process field means none, not the mesh's own.
+	NewState.Component->SetDisablePostProcessBlueprint(DeformationPoseAsset != nullptr || !PostProcessClass);
 	NewState.Scene = &InScene;
 	InScene.AddComponent(NewState.Component, FTransform::Identity);
 	NewState.Component->InitAnim(true);
@@ -658,9 +659,12 @@ bool FRigMapperPoseAuthoringDriver::Initialize(FAdvancedPreviewScene& InScene,
 		NewState.Warning = FString::Printf(
 			TEXT("%d declared raw curves. Metadata does not prove a deformation path; verify a known expression on this mesh. %s"),
 			NewState.Baseline.Channels.Num(),
+			// Decide by what was selected: the engine still creates the mesh's own post-process instance
+			// when it is disabled, so an existing instance alone does not mean it runs.
 			NewState.PoseAsset ? TEXT("Explicit PoseAsset deformation is active.")
+				: !PostProcessClass ? TEXT("No post-process AnimBlueprint is selected; RigLogic meshes need one to deform.")
 				: NewState.Component->GetPostProcessInstance() ? TEXT("A post-process instance is active.")
-				: TEXT("No post-process instance is active; RigLogic meshes may need an explicit override."));
+				: TEXT("The selected post-process AnimBlueprint did not create an instance; check that it is compatible with this mesh."));
 	}
 	else if (InSettings.Provider == ERigMapperAuthoringProvider::AnimationFrame)
 	{

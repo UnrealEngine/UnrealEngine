@@ -221,21 +221,110 @@ namespace UE::RigMapper::PoseAuthoring
 		{
 			InOutSettings.ControlRig.Reset();
 		}
-		// Post-process is never copied into the override field: the driver inherits the mesh ABP
-		// when the override is empty, and a copied value would collide with a later PoseAsset pick
-		// (both fields set = rejected) without the user ever choosing an override.
-		// PoseAsset likewise fills only for providers that support it (Animation Frame rejects it).
+		// An empty post-process field runs none, so the mesh's own AnimBlueprint is filled in here. It wins over an attached PoseAsset because both set is
+		// rejected and the post-process is what the mesh runs at game time.
+		if (InOutSettings.PoseAsset.IsNull() && InOutSettings.PostProcessAnimBlueprint.IsNull())
+		{
+			InOutSettings.PostProcessAnimBlueprint = Defaults.PostProcessAnimBlueprint;
+		}
+		// PoseAsset fills only for providers that support it (Animation Frame rejects it).
 		if (InOutSettings.Provider != ERigMapperAuthoringProvider::AnimationFrame
-			&& InOutSettings.PoseAsset.IsNull() && Defaults.PostProcessAnimBlueprint.IsNull()
-			&& InOutSettings.PostProcessAnimBlueprint.IsNull())
+			&& InOutSettings.PoseAsset.IsNull() && InOutSettings.PostProcessAnimBlueprint.IsNull())
 		{
 			InOutSettings.PoseAsset = Defaults.PoseAsset;
 		}
 	}
 
+	/**
+	 * Discovery only resolves meshes already in memory. Code that acts on defaults loads the mesh
+	 * first; quietly, because a missing mesh simply has no defaults. Null for a non-mesh object.
+	 */
+	static USkeletalMesh* LoadMeshQuietly(const FSoftObjectPath& InMeshPath)
+	{
+		if (InMeshPath.IsNull())
+		{
+			return nullptr;
+		}
+		if (UObject* Resolved = InMeshPath.ResolveObject())
+		{
+			return Cast<USkeletalMesh>(Resolved);
+		}
+		return LoadObject<USkeletalMesh>(nullptr, *InMeshPath.ToString(), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	static bool NeedsPostProcessMigration(const FRigMapperAuthoringRigSettings& InSettings)
+	{
+		return !InSettings.Mesh.IsNull() && InSettings.PostProcessAnimBlueprint.IsNull() && InSettings.PoseAsset.IsNull();
+	}
+
+	ERigMapperPostProcessMigration MigrateImplicitPostProcess(FRigMapperAuthoringRigSettings& InOutSettings)
+	{
+		if (!NeedsPostProcessMigration(InOutSettings))
+		{
+			return ERigMapperPostProcessMigration::Unchanged;
+		}
+		if (!LoadMeshQuietly(InOutSettings.Mesh))
+		{
+			return ERigMapperPostProcessMigration::MeshNotInspectable;
+		}
+		// Same rule as RefreshInheritedAssets: read defaults from the mesh just loaded, never from an
+		// older cache entry. A wrong "Unchanged" here would be saved as "no post-process".
+		InvalidateMeshDefaultsCache(InOutSettings.Mesh);
+		InOutSettings.PostProcessAnimBlueprint = DiscoverMeshDefaults(InOutSettings.Mesh).PostProcessAnimBlueprint;
+		return InOutSettings.PostProcessAnimBlueprint.IsNull()
+			? ERigMapperPostProcessMigration::Unchanged
+			: ERigMapperPostProcessMigration::Filled;
+	}
+
+	FRigMapperSessionMigration MigrateSessionToCurrentSchema(FRigMapperPoseAuthoringSession& InOutSession)
+	{
+		FRigMapperSessionMigration Result;
+		if (InOutSession.LoadedSchemaVersion >= FRigMapperPoseAuthoringSession::SchemaVersion)
+		{
+			return Result;
+		}
+		Result.bWasOlder = true;
+		TArray<FRigMapperAuthoringRigSettings*> AllSettings = { &InOutSession.Source.Settings, &InOutSession.Target.Settings };
+		for (FRigMapperAuthoringExampleReplay& Replay : InOutSession.ExampleReplays)
+		{
+			AllSettings.Add(&Replay.SourceSettings);
+			AllSettings.Add(&Replay.TargetSettings);
+		}
+		// Inspect before mutating. One version describes the whole session, so it is either fully
+		// migrated or left untouched at its old version; a half-migrated session would mix both meanings
+		// of an empty post-process field, and later edits saved under the old version would be misread.
+		for (const FRigMapperAuthoringRigSettings* Settings : AllSettings)
+		{
+			if (NeedsPostProcessMigration(*Settings) && !LoadMeshQuietly(Settings->Mesh))
+			{
+				Result.UninspectableMeshes.AddUnique(Settings->Mesh.ToString());
+			}
+		}
+		if (!Result.UninspectableMeshes.IsEmpty())
+		{
+			return Result;
+		}
+		for (FRigMapperAuthoringRigSettings* Settings : AllSettings)
+		{
+			if (MigrateImplicitPostProcess(*Settings) == ERigMapperPostProcessMigration::Filled)
+			{
+				++Result.FilledCount;
+			}
+		}
+		InOutSession.LoadedSchemaVersion = FRigMapperPoseAuthoringSession::SchemaVersion;
+		return Result;
+	}
+
 	void RefreshInheritedAssets(FRigMapperAuthoringRigSettings& InOutSettings, const FSoftObjectPath& InPreviousMesh)
 	{
-		// Read previous defaults while the cache still holds them.
+		// Both meshes must be in memory: an unresolved previous mesh would hide which values were its
+		// auto-filled defaults, and they would carry over to the new mesh as if the user had chosen them.
+		LoadMeshQuietly(InOutSettings.Mesh);
+		if (InPreviousMesh != InOutSettings.Mesh)
+		{
+			LoadMeshQuietly(InPreviousMesh);
+		}
+		// Read the previous mesh's defaults before its cache entry is dropped below.
 		const FRigMapperAuthoringMeshDefaults Previous = InPreviousMesh == InOutSettings.Mesh
 			? FRigMapperAuthoringMeshDefaults()
 			: DiscoverMeshDefaults(InPreviousMesh);
@@ -271,7 +360,7 @@ namespace UE::RigMapper::PoseAuthoring
 		}
 		if (!InSettings.PoseAsset.IsNull() && !InSettings.PostProcessAnimBlueprint.IsNull())
 		{
-			OutError = TEXT("Choose a PoseAsset or a post-process override, not both; applying both could deform the face twice.");
+			OutError = TEXT("Choose a PoseAsset or a post-process AnimBlueprint, not both; applying both could deform the face twice.");
 			return false;
 		}
 		if (InSettings.Provider == ERigMapperAuthoringProvider::AnimationFrame)
@@ -304,45 +393,48 @@ namespace UE::RigMapper::PoseAuthoring
 		return true;
 	}
 
+	static FString DescribeAssetLine(const TCHAR* InLabel, const FSoftObjectPath& InValue, const FSoftObjectPath& InMeshDefault)
+	{
+		if (InValue.IsNull())
+		{
+			return FString::Printf(TEXT("%s: none"), InLabel);
+		}
+		return FString::Printf(TEXT("%s: %s%s"), InLabel, *InValue.GetAssetName(),
+			InValue == InMeshDefault ? TEXT(" (from mesh)") : TEXT(""));
+	}
+
 	FString DescribeDeformationSetup(const FRigMapperAuthoringRigSettings& InSettings)
 	{
+		if (InSettings.Mesh.IsNull())
+		{
+			return FString();
+		}
 		const FRigMapperAuthoringMeshDefaults Defaults = DiscoverMeshDefaults(InSettings.Mesh);
 		TArray<FString> Lines;
-		if (!InSettings.PostProcessAnimBlueprint.IsNull())
-		{
-			const bool bInherited = InSettings.PostProcessAnimBlueprint == Defaults.PostProcessAnimBlueprint;
-			Lines.Add(bInherited
-				? TEXT("Using the mesh post-process AnimBlueprint.")
-				: TEXT("Using an explicit post-process AnimBlueprint override."));
-		}
-		else if (!Defaults.PostProcessAnimBlueprint.IsNull())
-		{
-			if (!InSettings.PoseAsset.IsNull())
-			{
-				Lines.Add(TEXT("Mesh post-process AnimBlueprint is available; it is unused while a PoseAsset is selected."));
-			}
-			else
-			{
-				Lines.Add(TEXT("Using the mesh post-process AnimBlueprint."));
-			}
-		}
-		if (!InSettings.PoseAsset.IsNull())
-		{
-			Lines.Add(TEXT("Using a PoseAsset. This replaces post-processing for raw/control posing."));
-		}
-		else if (Defaults.AttachedPoseAssetCount > 1)
-		{
-			Lines.Add(TEXT("Multiple compatible PoseAssets are attached to the mesh; choose one."));
-		}
+		Lines.Add(DescribeAssetLine(TEXT("Post-process"), InSettings.PostProcessAnimBlueprint, Defaults.PostProcessAnimBlueprint));
+		Lines.Add(DescribeAssetLine(TEXT("PoseAsset"), InSettings.PoseAsset, Defaults.PoseAsset));
 		if (InSettings.Provider == ERigMapperAuthoringProvider::ControlCurves)
 		{
-			if (!InSettings.ControlRig.IsNull() && InSettings.ControlRig == Defaults.ControlRig)
+			// Preflight and the driver fall back to the mesh default rig when the field is empty; show that rig.
+			const FSoftObjectPath& EffectiveRig = InSettings.ControlRig.IsNull() ? Defaults.ControlRig : InSettings.ControlRig;
+			Lines.Add(DescribeAssetLine(TEXT("Control Rig"), EffectiveRig, Defaults.ControlRig));
+		}
+		// PoseAsset hints only where following them yields a valid setup: Animation Frame rejects any
+		// PoseAsset, and a PoseAsset next to a post-process is rejected, so that case says to clear it first.
+		const bool bPoseAssetSupported = InSettings.Provider != ERigMapperAuthoringProvider::AnimationFrame;
+		if (bPoseAssetSupported && InSettings.PoseAsset.IsNull() && Defaults.AttachedPoseAssetCount > 0)
+		{
+			if (!InSettings.PostProcessAnimBlueprint.IsNull())
 			{
-				Lines.Add(TEXT("Using the mesh default Control Rig."));
+				Lines.Add(Defaults.AttachedPoseAssetCount == 1
+					? FString::Printf(TEXT("The mesh also has PoseAsset %s attached. To use it instead, clear the post-process "
+						"and pick it in the PoseAsset field."), *Defaults.PoseAsset.GetAssetName())
+					: FString::Printf(TEXT("The mesh also has %d compatible PoseAssets attached. To use one instead, clear the "
+						"post-process and pick it in the PoseAsset field."), Defaults.AttachedPoseAssetCount));
 			}
-			else if (InSettings.ControlRig.IsNull() && !Defaults.ControlRig.IsNull())
+			else if (Defaults.AttachedPoseAssetCount > 1)
 			{
-				Lines.Add(TEXT("Start Posing will use the mesh default Control Rig."));
+				Lines.Add(TEXT("Multiple compatible PoseAssets are attached to the mesh; choose one."));
 			}
 		}
 		return FString::Join(Lines, TEXT("\n"));

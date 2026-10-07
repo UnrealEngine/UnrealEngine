@@ -49,12 +49,17 @@ namespace UE::RigMapper::PoseAuthoringIO::Private
 
 		bool Session(const TSharedRef<FJsonObject>& Object, FRigMapperPoseAuthoringSession& Value)
 		{
-			double Version = FRigMapperPoseAuthoringSession::SchemaVersion;
+			// Writes the version the data still has: an unmigrated schema-1 session stays schema 1, so a
+			// later load still migrates it instead of reading its empty post-process fields as "none".
+			double Version = Value.LoadedSchemaVersion;
 			FString GroupId = Value.GroupId.ToString(EGuidFormats::DigitsWithHyphens);
-			if (!Number(Object, TEXT("SchemaVersion"), Version) || Version != FRigMapperPoseAuthoringSession::SchemaVersion)
+			// Schema 1 differs only in what an empty post-process field means; MigrateImplicitPostProcess upgrades it.
+			if (!Number(Object, TEXT("SchemaVersion"), Version)
+				|| (Version != FRigMapperPoseAuthoringSession::SchemaVersion && Version != 1.0))
 			{
 				return Fail(TEXT("Unsupported or missing SchemaVersion."));
 			}
+			Value.LoadedSchemaVersion = static_cast<int32>(Version);
 			if (!String(Object, TEXT("GroupId"), GroupId)
 				|| !FGuid::ParseExact(GroupId, EGuidFormats::DigitsWithHyphens, Value.GroupId) || !Value.GroupId.IsValid())
 			{

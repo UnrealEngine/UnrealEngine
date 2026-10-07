@@ -3,6 +3,7 @@
 #include "CrossRig/RigMapperPoseAuthoringViewModel.h"
 
 #include "Animation/DebugSkelMeshComponent.h"
+#include "CrossRig/RigMapperAuthoringSetupResolver.h"
 #include "CrossRig/RigMapperPoseAuthoringDriver.h"
 #include "CrossRig/RigMapperPoseAuthoringSessionIO.h"
 #include "CrossRig/RigMapperPoseMappingService.h"
@@ -1297,13 +1298,30 @@ bool FRigMapperPoseAuthoringViewModel::LoadSession(const FString& InFilename)
 	{
 		return SetError(TEXT("This session belongs to a different RigMapper definition. Open that definition before loading it."));
 	}
+	const UE::RigMapper::PoseAuthoring::FRigMapperSessionMigration Migration =
+		UE::RigMapper::PoseAuthoring::MigrateSessionToCurrentSchema(Loaded);
+	if (!Migration.UninspectableMeshes.IsEmpty())
+	{
+		// Editing an unmigrated session would save the user's empty post-process choices under the old
+		// meaning; refuse instead, leaving the file and the current session untouched.
+		return SetError(FString::Printf(TEXT("This session uses an older format and must be upgraded, but these paths could not "
+			"be loaded as skeletal meshes: %s. Restore them and load the session again."),
+			*FString::Join(Migration.UninspectableMeshes, TEXT(", "))));
+	}
 	if (!RestoreSession(MoveTemp(Loaded)))
 	{
 		return false;
 	}
 	SessionFilename = InFilename;
-	bDirty = false;
+	// Filled fields differ from the file; keep the session dirty so the upgrade is saved rather than
+	// re-derived from whatever post-process the mesh has on the next load.
+	bDirty = Migration.FilledCount > 0;
 	Status = TEXT("Session restored. Review the mapping against the current graph before committing.");
+	if (Migration.FilledCount > 0)
+	{
+		Status += FString::Printf(TEXT(" It used an older format: %d empty post-process field(s) were set to the mesh's own "
+			"AnimBlueprint. Save Session to keep this."), Migration.FilledCount);
+	}
 	return true;
 }
 
