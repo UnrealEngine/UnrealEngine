@@ -3,8 +3,8 @@
 #include "ExecutionManager.h"
 #include "ExecutionManagerTestUtils.h"
 #include "EntityTestUtils.h"
-#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopedCVar.h"
 
 #define LOCTEXT_NAMESPACE "ExecutionManagerTest"
 
@@ -846,6 +846,81 @@ namespace FExecutionManagerTest
 				ExecutionManager->Unregister(Successor);
 				ExecutionManager->Unregister(SourceConnector);
 			});
+
+			It("DeferredSignalsAreDeliveredBeforeTheFirstNodeRuns", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S and A are placed, and G (RunAfter A, gated by S) registers afterwards and stays pending
+				// until the next Execute places it in A's non signalable graph, which runs at step 2.
+				// The signal deferred on G meanwhile must be delivered before that run,
+				// so G runs at that Execute, not the next.
+				FUpdateDependencies Deps;
+				int  FuncGRunCount = 0;
+
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+				FUpdateConnector Anchor = ExecutionManager->RegisterFunction([](float DT) {}, Deps);
+
+				// Settle: place the source and the anchor
+				ExecutionManager->Execute();
+
+				Deps.RunAfter.Add(Anchor);
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector ConnectorG = ExecutionManager->RegisterFunction([&FuncGRunCount](float DT)
+				{
+					FuncGRunCount++;
+				}, Deps);
+
+				// G is pending: the signal is deferred
+				ExecutionManager->Signal(SourceConnector);
+
+				// Placement, delivery, then step 2 runs the anchor's graph with G signaled
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the gated node placed by this Execute to consume last frame's signal now"), FuncGRunCount, 1);
+
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the signal to be consumed once"), FuncGRunCount, 1);
+
+				ExecutionManager->Unregister(ConnectorG);
+				ExecutionManager->Unregister(Anchor);
+				ExecutionManager->Unregister(SourceConnector);
+			});
+
+			It("DeferredSignalsReachAPlacedNodeAFrameLateOnFallback", [this]()
+			{
+				// Fallback order: Execute delivers the deferred signals after the non signalable graphs ran,
+				// so G, placed by that Execute into A's graph, consumes last frame's signal only at the next Execute.
+				FScopedCVar<int32> FallbackDeliveryCVar(TEXT("EntityFrameWork.Execution.DeliverDeferredSignalsBeforeGraphs"), 0);
+
+				EXECUTION_MANAGER_TEST_HARNESS
+				FUpdateDependencies Deps;
+				int  FuncGRunCount = 0;
+
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+				FUpdateConnector Anchor = ExecutionManager->RegisterFunction([](float DT) {}, Deps);
+				ExecutionManager->Execute();
+
+				Deps.RunAfter.Add(Anchor);
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector ConnectorG = ExecutionManager->RegisterFunction([&FuncGRunCount](float DT)
+				{
+					FuncGRunCount++;
+				}, Deps);
+
+				ExecutionManager->Signal(SourceConnector);
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the delivery after the graphs to leave the placed gated node unrun this Execute"), FuncGRunCount, 0);
+
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the gated node to consume the signal at the next Execute"), FuncGRunCount, 1);
+
+				ExecutionManager->Unregister(ConnectorG);
+				ExecutionManager->Unregister(Anchor);
+				ExecutionManager->Unregister(SourceConnector);
+			});
 		});
 
 		Describe("SignalSerials", [this]()
@@ -1136,8 +1211,8 @@ namespace FExecutionManagerTest
 			It("PendingRegistrationInsideExecuteIsNotAGatingLoss", [this]()
 			{
 				EXECUTION_MANAGER_TEST_HARNESS
-				// A node registered from inside a running node has its dependencies wired only at the drain
-				// that ends the run: until then it is neither gated nor un-gated, and a poller must not read
+				// A node registered from inside a running node has its dependencies wired only at the next
+				// Execute's drain: until then it is neither gated nor un-gated, and a poller must not read
 				// that limbo as a lost gating (a full refresh on every poll)
 				FUpdateDependencies Deps;
 				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
@@ -1168,12 +1243,15 @@ namespace FExecutionManagerTest
 					}
 				}, Deps);
 
-				// The registrar registers the gated node mid-run, the poller reads it, and the drain that
-				// ends the run wires and places it
+				// The registrar registers the gated node mid-run and the poller reads it while it is pending
 				ExecutionManager->Execute();
 
 				ENTITY_TEST_EQUAL(TEXT("Expecting the poller to have read the pending registration"), bPolled, true);
 				ENTITY_TEST_EQUAL(TEXT("Expecting a pending registration to need no update"), bPolledNeedsUpdate, false);
+				ENTITY_TEST_EQUAL(TEXT("Expecting a registration still pending after the Execute to need no update"), ExecutionManager->NeedsUpdate(GatedConnector), false);
+
+				// The next Execute's drain wires and places the gated node
+				ExecutionManager->Execute();
 				ENTITY_TEST_EQUAL(TEXT("Expecting the placed gated node to need no update"), ExecutionManager->NeedsUpdate(GatedConnector), false);
 
 				ExecutionManager->Signal(SourceConnector);
@@ -1196,6 +1274,40 @@ namespace FExecutionManagerTest
 				ExecutionManager->Unregister(SourceConnector);
 
 				ENTITY_TEST_EQUAL(TEXT("Expecting a zero serial on a disconnected connector"), ExecutionManager->GetSignalSerial(SourceConnector), uint64(0));
+			});
+
+			It("ContinueDoesNotRestampADeferredSignal", [this]()
+			{
+#if DO_CHECK
+				// This Continue runs with a deferred signal pending, the case ValidateDeferredSignalsInContinue checks.
+				FScopedCVar<int32> ValidateInContinueCVar(TEXT("EntityFrameWork.Execution.ValidateDeferredSignalsInContinue"), 1);
+#endif // DO_CHECK
+
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S is placed and a root continuation is suspended by a settling Execute,
+				// then G (gated by S) registers and stays pending.
+				// Nothing is placed between two Executes, so a Continue has no deferred signal to deliver
+				// and must leave G's stamp alone: a deferred signal stamps the serial at raise and at delivery,
+				// never per Continue (see NeedsUpdate).
+				FUpdateDependencies Deps;
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+				FUpdateConnector Continuation1 = ExecutionManager->RegisterContinuation("Cont1", Deps);
+				ExecutionManager->Execute();
+
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector ConnectorG = ExecutionManager->RegisterFunction([](float DT) {}, Deps);
+
+				ExecutionManager->Signal(SourceConnector);
+				const uint64 DeferredSerial = ExecutionManager->GetSignalSerial(ConnectorG);
+				ENTITY_TEST_NOT_EQUAL(TEXT("Expecting the deferred signal to stamp the pending node"), DeferredSerial, uint64(0));
+
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting a Continue to leave a deferred signal's serial untouched"), ExecutionManager->GetSignalSerial(ConnectorG), DeferredSerial);
+
+				ExecutionManager->Unregister(ConnectorG);
+				ExecutionManager->Unregister(Continuation1);
+				ExecutionManager->Unregister(SourceConnector);
 			});
 		});
 
@@ -1500,15 +1612,7 @@ namespace FExecutionManagerTest
 					// legacy path dirties every subgraph on any registration, and the resulting
 					// full rebuild reclassifies the target as a side effect. bIncrementalInsert is
 					// set from the cvar at manager construction, so set it before the harness.
-					IConsoleVariable* IncrementalInsertsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"));
-					ENTITY_TEST_NOT_NULL(TEXT("IncrementalNodeInserts cvar must exist"), IncrementalInsertsCVar);
-					if (!IncrementalInsertsCVar)
-					{
-						return;
-					}
-					const int32 SavedIncrementalInserts = IncrementalInsertsCVar->GetInt();
-					IncrementalInsertsCVar->Set(1);
-					ON_SCOPE_EXIT{ IncrementalInsertsCVar->Set(SavedIncrementalInserts); };
+					FScopedCVar<int32> IncrementalInsertsCVar(TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"), 1);
 
 					EXECUTION_MANAGER_TEST_HARNESS
 					// K -> T live in their own graph, away from the root graph: a newly registered
@@ -2094,6 +2198,43 @@ namespace FExecutionManagerTest
 				ENTITY_TEST_EQUAL(TEXT("Function1 should not be executed"), Func1Order, 0);	
 
 				ExecutionManager->Unregister(Continuation1);				
+			});
+
+			It("MidFrameSignalIsDeliveredAtTheNextExecute", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// A node registered and signaled from a running node is placed by the next Execute's drain,
+				// and its signal is delivered at that Execute's step 1, not before.
+				int FRuns = 0;
+				FUpdateConnector ConnectorG;
+				FUpdateConnector ConnectorF;
+				FUpdateConnector Registrar = ExecutionManager->RegisterFunction([&](float DT)
+					{
+						if (!ConnectorG.IsConnected())
+						{
+							// G is ordered into the registrar's own graph and F is gated by G
+							FUpdateDependencies GDeps;
+							GDeps.RunAfter.Add(Registrar);
+							ConnectorG = ExecutionManager->RegisterSyncNode("G", true, GDeps);
+							FUpdateDependencies FDeps;
+							FDeps.SignaledBy.Add(ConnectorG);
+							ConnectorF = ExecutionManager->RegisterFunction([&FRuns](float DT) { FRuns++; }, FDeps);
+							ExecutionManager->Signal(ConnectorG);
+						}
+					}, FUpdateDependencies());
+
+				// G and F are registered and G is signaled mid-frame
+				ExecutionManager->Execute();
+				ENTITY_TEST_EQUAL(TEXT("Expecting G to be registered by the registrar run"), ConnectorG.IsConnected(), true);
+				ENTITY_TEST_EQUAL(TEXT("Expecting F not to run before the signal is delivered"), FRuns, 0);
+
+				// The next Execute places G and F at its drain and delivers the signal at step 1, which reaches F
+				ExecutionManager->Execute();
+				ENTITY_TEST_EQUAL(TEXT("Expecting F to run once at the next Execute"), FRuns, 1);
+
+				ExecutionManager->Unregister(ConnectorF);
+				ExecutionManager->Unregister(ConnectorG);
+				ExecutionManager->Unregister(Registrar);
 			});
 
 			It("UnregistrationOfASignaledNodeBeforeAContinuation", [this]()
@@ -4042,15 +4183,7 @@ namespace FExecutionManagerTest
 			// must always be preceded by the rebuild; this pins that ordering.
 			It("DirtyGraphRemovalChurnAcrossFlushes", [this]()
 			{
-				IConsoleVariable* ValidateCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"));
-				ENTITY_TEST_NOT_NULL(TEXT("ValidateOnRegistration cvar must exist"), ValidateCVar);
-				if (!ValidateCVar)
-				{
-					return;
-				}
-				const int32 SavedValidate = ValidateCVar->GetInt();
-				ValidateCVar->Set(1);
-				ON_SCOPE_EXIT{ ValidateCVar->Set(SavedValidate); };
+				FScopedCVar<int32> ValidateOnRegistrationCVar(TEXT("EntityFrameWork.Execution.ValidateOnRegistration"), 1);
 
 				EXECUTION_MANAGER_TEST_HARNESS
 
@@ -4092,15 +4225,7 @@ namespace FExecutionManagerTest
 			It("MidFrameRegistrationDefersToNextExecute", [this]()
 			{
 				// bIncrementalInsert is set from the cvar at manager construction, so set it before the harness.
-				IConsoleVariable* IncrementalInsertsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"));
-				ENTITY_TEST_NOT_NULL(TEXT("IncrementalNodeInserts cvar must exist"), IncrementalInsertsCVar);
-				if (!IncrementalInsertsCVar)
-				{
-					return;
-				}
-				const int32 SavedIncrementalInserts = IncrementalInsertsCVar->GetInt();
-				IncrementalInsertsCVar->Set(1);
-				ON_SCOPE_EXIT{ IncrementalInsertsCVar->Set(SavedIncrementalInserts); };
+				FScopedCVar<int32> IncrementalInsertsCVar(TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"), 1);
 
 				EXECUTION_MANAGER_TEST_HARNESS
 				FUpdateDependencies Deps;
@@ -4156,15 +4281,7 @@ namespace FExecutionManagerTest
 				// still pending. A window insert (Strategy B) into the placed graph in the same
 				// drain walks those RunAfter edges; the pending node belongs to no subgraph yet,
 				// so the insert bookkeeping must skip it.
-				IConsoleVariable* IncrementalInsertsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"));
-				ENTITY_TEST_NOT_NULL(TEXT("IncrementalNodeInserts cvar must exist"), IncrementalInsertsCVar);
-				if (!IncrementalInsertsCVar)
-				{
-					return;
-				}
-				const int32 SavedIncrementalInserts = IncrementalInsertsCVar->GetInt();
-				IncrementalInsertsCVar->Set(1);
-				ON_SCOPE_EXIT{ IncrementalInsertsCVar->Set(SavedIncrementalInserts); };
+				FScopedCVar<int32> IncrementalInsertsCVar(TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"), 1);
 
 				EXECUTION_MANAGER_TEST_HARNESS
 				FUpdateDependencies Deps;

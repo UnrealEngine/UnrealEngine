@@ -250,9 +250,7 @@ void UWorldExecutionSubsystem::FlushPhysicsTransforms(const UWorld* World)
 	}
 
 	// TransformComputation first so the pushes read finalized hierarchy transforms. Run, not Continue: a query issued
-	// while a graph is executing must not deliver the frame's deferred signals early, or a node registered this frame
-	// would consume its signal before the next Execute observed the pre-signal state (e.g. an overlap detector would
-	// never see a body that was added and moved in the same frame at its spawn pose).
+	// while a graph is executing must not flush the signaled graphs mid-run (see FExecutionManager::RunStandAloneGraph).
 	// A graph already running (the query came from one of its own nodes) is skipped: the query sees what was pushed so far.
 	const float DeltaSeconds = World->GetDeltaSeconds();
 	if (Subsystem->TransformComputation)

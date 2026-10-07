@@ -5,6 +5,7 @@
 #include "ExecutionManagerTestUtils.h"
 #include "EntityTestUtils.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopedCVar.h"
 #include "Templates/NonNullPointer.h"
 #include "VerseExecutionTestSuite.h"
 #include "Utils/ContentScopeRepository.h"
@@ -433,11 +434,12 @@ namespace FExecutionPhaseTest
 						ExecutionManager->Unregister(Host);
 					});
 
-				It("RunKeepsDeferredSignalsForTheNextExecute", [this]()
+				It("RunFromANonSignalableGraphSeesLastFrameDeferredSignals", [this]()
 					{
-						// A node registered and signaled in the same frame keeps its signal until the next Execute delivers it
-						// at its step 2. A Run of a stand alone graph issued from a node running at step 1 (the way a physics
-						// query flushes the transform graphs) must not deliver that signal early the way Continue would.
+						// A node registered and signaled in the same frame keeps its signal deferred until the next Execute,
+						// which delivers it at its top, before any node runs.
+						// A Run of a stand alone graph issued from a node running at step 2 (the way a physics query flushes
+						// the transform graphs) therefore sees last frame's signal, while Run itself delivers nothing.
 						FStandAloneExecutionPhase* Phase = TrackPhase(FStandAloneExecutionPhase::Create(FName("RunPhase")));
 						FUpdateConnector& Source = TrackConnector(ExecutionManager->RegisterSyncNode(FName("RunSource"), /*bSignalable*/true, FUpdateDependencies()));
 						ExecutionManager->Execute();
@@ -446,27 +448,125 @@ namespace FExecutionPhaseTest
 						uint32 GatedRunsSeenByRunner = 0;
 						FUpdateDependencies GatedDeps;
 						GatedDeps.SignaledBy.Add(Source);
-						FUpdateConnector& Gated = TrackConnector(Phase->RegisterFunction([&GatedRuns](float DT)
+						TrackConnector(Phase->RegisterFunction([&GatedRuns](float DT)
 							{
 								GatedRuns++;
 							}, GatedDeps));
-						// A floating root node runs at step 1 of the next Execute, before the deferred signals are
-						// delivered at step 2; it runs the stand alone graph on demand and records what it saw
+						// A floating root node runs at step 2 of the next Execute.
+						// It runs the stand alone graph on demand and records what it saw.
 						FUpdateConnector& Runner = TrackConnector(ExecutionManager->RegisterFunction([Phase, &GatedRuns, &GatedRunsSeenByRunner](float DT)
 							{
 								Phase->Run(DT);
 								GatedRunsSeenByRunner = GatedRuns;
 							}, FUpdateDependencies()));
-						// Signaled while the gated node is still unplaced: the signal is deferred to the next Execute
+						// Signaled while the gated node is still pending: the signal is deferred to the next Execute
 						ExecutionManager->Signal(Source);
 
-						// Execute places both nodes at its top, runs the runner at step 1 (Run: gated node still unsignaled), then
-						// delivers the deferred signal at step 2; the stand alone graph itself is not run by Execute
+						// Execute places both nodes at its top and delivers the deferred signal right after,
+						// then runs the runner at step 2, whose Run consumes the signal.
+						// The stand alone graph itself is not run by Execute.
 						ExecutionManager->Execute();
-						ENTITY_TEST_EQUAL("Run from a step 1 node must not deliver the deferred signal early", GatedRunsSeenByRunner, 0);
+						ENTITY_TEST_EQUAL("Run from a non signalable graph's node sees last frame's deferred signal", GatedRunsSeenByRunner, 1);
+						ENTITY_TEST_EQUAL("The gated node ran once, through the on-demand Run", GatedRuns, 1);
+
+						// The signal was consumed by the Run: an explicit Continue has nothing left to run
+						Phase->Continue(0.0f);
+						ENTITY_TEST_EQUAL("Continue after the on-demand Run does not run the gated node again", GatedRuns, 1);
+					});
+
+				It("RunLeavesASameFrameDeferredSignalForTheNextExecute", [this]()
+					{
+						// A node registered and signaled from a running node stays pending for the rest of the frame.
+						// A Run issued right after from that node delivers nothing:
+						// the gated node does not run and its serial holds.
+						// The next Execute delivers the signal at step 1 and stamps the node again.
+						FStandAloneExecutionPhase* Phase = TrackPhase(FStandAloneExecutionPhase::Create(FName("SameFrameRunPhase")));
+						FUpdateConnector& Source = TrackConnector(ExecutionManager->RegisterSyncNode(FName("SameFrameRunSource"), /*bSignalable*/true, FUpdateDependencies()));
+						ExecutionManager->Execute();
+
+						uint32 GatedRuns = 0;
+						uint32 GatedRunsSeenByRunner = 0;
+						uint64 SerialAfterSignal = 0;
+						uint64 SerialAfterRun = 0;
+						uint64 SerialSeenNextFrame = 0;
+						FUpdateConnector* Gated = nullptr;
+						// A floating root node runs at step 2 of every Execute.
+						// Its first run registers and signals the gated node, then runs the stand alone graph.
+						// Its second run reads the serial the step 1 delivery left, then runs the graph again.
+						TrackConnector(ExecutionManager->RegisterFunction([this, Phase, &Source, &Gated, &GatedRuns, &GatedRunsSeenByRunner, &SerialAfterSignal, &SerialAfterRun, &SerialSeenNextFrame](float DT)
+							{
+								if (Gated == nullptr)
+								{
+									// Gated by Source, never signaled here, so it runs only when signaled directly
+									FUpdateDependencies GatedDeps;
+									GatedDeps.SignaledBy.Add(Source);
+									Gated = &TrackConnector(Phase->RegisterFunction([&GatedRuns](float DT)
+										{
+											GatedRuns++;
+										}, GatedDeps));
+									// Signaled directly, as a transform set signals its node.
+									// A mid-run registration wires its SignaledBy edge only at the next drain,
+									// so a signal on Source would not reach it yet.
+									ExecutionManager->Signal(*Gated);
+									SerialAfterSignal = ExecutionManager->GetSignalSerial(*Gated);
+									Phase->Run(DT);
+									SerialAfterRun = ExecutionManager->GetSignalSerial(*Gated);
+								}
+								else
+								{
+									SerialSeenNextFrame = ExecutionManager->GetSignalSerial(*Gated);
+									Phase->Run(DT);
+								}
+								GatedRunsSeenByRunner = GatedRuns;
+							}, FUpdateDependencies()));
+
+						ExecutionManager->Execute();
+						ENTITY_TEST_NOT_EQUAL("The signal stamps the pending gated node", SerialAfterSignal, uint64(0));
+						ENTITY_TEST_EQUAL("Run leaves the serial of the deferred signal untouched", SerialAfterRun, SerialAfterSignal);
+						ENTITY_TEST_EQUAL("Run from the registering node does not run the still pending gated node", GatedRunsSeenByRunner, 0);
+						ENTITY_TEST_EQUAL("The gated node does not run in the frame that registered it", GatedRuns, 0);
+
+						// The next Execute places the gated node and delivers its signal at step 1, ahead of the runner
+						ExecutionManager->Execute();
+						ENTITY_TEST_NOT_EQUAL("The step 1 delivery stamps the placed gated node again", SerialSeenNextFrame, SerialAfterSignal);
+						ENTITY_TEST_NOT_EQUAL("The runner sees the delivered signal before its Run", SerialSeenNextFrame, uint64(0));
+						ENTITY_TEST_EQUAL("The Run of the runner consumes the delivered signal once", GatedRuns, 1);
+
+						Phase->Continue(0.0f);
+						ENTITY_TEST_EQUAL("Continue after the delivery does not run the gated node again", GatedRuns, 1);
+					});
+
+				It("RunFromANonSignalableGraphMissesLastFrameDeferredSignalsOnFallback", [this]()
+					{
+						// Fallback order: Execute delivers the deferred signals after the non signalable graphs ran,
+						// so a Run issued from one of their nodes still sees the gated node unsignaled.
+						FScopedCVar<int32> FallbackDeliveryCVar(TEXT("EntityFrameWork.Execution.DeliverDeferredSignalsBeforeGraphs"), 0);
+
+						FStandAloneExecutionPhase* Phase = TrackPhase(FStandAloneExecutionPhase::Create(FName("FallbackRunPhase")));
+						FUpdateConnector& Source = TrackConnector(ExecutionManager->RegisterSyncNode(FName("FallbackRunSource"), /*bSignalable*/true, FUpdateDependencies()));
+						ExecutionManager->Execute();
+
+						uint32 GatedRuns = 0;
+						uint32 GatedRunsSeenByRunner = 0;
+						FUpdateDependencies GatedDeps;
+						GatedDeps.SignaledBy.Add(Source);
+						TrackConnector(Phase->RegisterFunction([&GatedRuns](float DT)
+							{
+								GatedRuns++;
+							}, GatedDeps));
+						FUpdateConnector& Runner = TrackConnector(ExecutionManager->RegisterFunction([Phase, &GatedRuns, &GatedRunsSeenByRunner](float DT)
+							{
+								Phase->Run(DT);
+								GatedRunsSeenByRunner = GatedRuns;
+							}, FUpdateDependencies()));
+						ExecutionManager->Signal(Source);
+
+						// Execute places both nodes, runs the runner at step 2 ahead of the delivery, then delivers
+						ExecutionManager->Execute();
+						ENTITY_TEST_EQUAL("Run from a non signalable graph's node misses last frame's deferred signal", GatedRunsSeenByRunner, 0);
 						ENTITY_TEST_EQUAL("Execute does not run a stand alone graph on its own", GatedRuns, 0);
 
-						// The deferred signal was delivered at step 2: an explicit Continue now runs the gated node once
+						// The signal was delivered after the graphs ran: an explicit Continue now runs the gated node once
 						Phase->Continue(0.0f);
 						ENTITY_TEST_EQUAL("Continue after the delivery runs the gated node once", GatedRuns, 1);
 					});

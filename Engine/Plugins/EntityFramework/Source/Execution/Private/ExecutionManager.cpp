@@ -98,6 +98,22 @@ static FAutoConsoleVariableRef CVarAllowDisconnectedSubGraphs(
 	TEXT("Keep a subgraph whole when node removal disconnects it internally (self-containment, not connectivity, is the correctness invariant; components re-partition naturally at the next rebuild). Set 0 to run a BFS split check on removal and dirty the subgraph for a full rebuild when it disconnects."),
 	ECVF_Default);
 
+static int32 GDeliverDeferredSignalsBeforeGraphs = 1;
+static FAutoConsoleVariableRef CVarDeliverDeferredSignalsBeforeGraphs(
+	TEXT("EntityFrameWork.Execution.DeliverDeferredSignalsBeforeGraphs"),
+	GDeliverDeferredSignalsBeforeGraphs,
+	TEXT("Execute delivers the signals deferred for nodes awaiting placement before any graph runs (1), or after the non signalable graphs ran (0, Execute's previous order, kept as a fallback)."),
+	ECVF_Default);
+
+#if DO_CHECK
+static int32 GValidateDeferredSignalsInContinue = 0;
+static FAutoConsoleVariableRef CVarValidateDeferredSignalsInContinue(
+	TEXT("EntityFrameWork.Execution.ValidateDeferredSignalsInContinue"),
+	GValidateDeferredSignalsInContinue,
+	TEXT("Continue ensures that every deferred signal still targets a node awaiting placement (1), or skips the check (0). DO_CHECK builds only. Inactive while DeliverDeferredSignalsBeforeGraphs is 0."),
+	ECVF_Default);
+#endif // DO_CHECK
+
 
 
 
@@ -3561,9 +3577,38 @@ bool FExecutionManager::Execute(float DT)
 	// @todo-ec : add support for interval management
 	// @todo-ec : add support for multithreaded execution
 
+	// Delivers the signals deferred for nodes awaiting placement, at step 1 by default so no graph runs ahead of them.
+	auto DeliverDeferredSignals = [this]()
+	{
+		if (!SignaledConnectors.IsEmpty())
+		{
+			TArray<FUpdateConnectorWeak> ConnectorsToSignal(MoveTemp(SignaledConnectors));
+			// The container was moved out wholesale, so reset every back-index up front before re-signaling.
+			// Still-unplaced nodes re-defer and receive fresh slots.
+			for (FUpdateConnector& Connector : ConnectorsToSignal)
+			{
+				if (Connector.UpdateNode)
+				{
+					Connector.UpdateNode->DeferredSignalIndex = INDEX_NONE;
+				}
+			}
+			for (FUpdateConnector& Connector : ConnectorsToSignal)
+			{
+				Signal(Connector);
+			}
+		}
+	};
+	const bool bDeliverDeferredSignalsBeforeGraphs = !!GDeliverDeferredSignalsBeforeGraphs;
+
+	// 1. Deliver the deferred signals
+	if (bDeliverDeferredSignalsBeforeGraphs)
+	{
+		DeliverDeferredSignals();
+	}
+
 	bool bAllGraphHaveFinishExecuting = true;
 
-	// 1. Start by executing any non signalable graphs
+	// 2. Execute the non signalable graphs
 	for (FExecutionSubGraph* Graph : NonSignalableGraphs)
 	{
 		checkf(Graph, TEXT("Expecting a valid graph"));
@@ -3579,23 +3624,10 @@ bool FExecutionManager::Execute(float DT)
 		bAllGraphHaveFinishExecuting &= RunGraph(*Graph, nullptr, DT);
 	}
 
-	// 2. Trigger all pending signals
-	if (!SignaledConnectors.IsEmpty())
+	// Fallback delivery point (EntityFrameWork.Execution.DeliverDeferredSignalsBeforeGraphs=0)
+	if (!bDeliverDeferredSignalsBeforeGraphs)
 	{
-		TArray<FUpdateConnectorWeak> ConnectorsToSignal(MoveTemp(SignaledConnectors));
-		// The container was moved out wholesale; reset every back-index up front, then
-		// re-signal (still-unplaced nodes re-defer and receive fresh slots).
-		for (FUpdateConnector& Connector : ConnectorsToSignal)
-		{
-			if (Connector.UpdateNode)
-			{
-				Connector.UpdateNode->DeferredSignalIndex = INDEX_NONE;
-			}
-		}
-		for (FUpdateConnector& Connector : ConnectorsToSignal)
-		{
-			Signal(Connector);
-		}
+		DeliverDeferredSignals();
 	}
 
 	// 3. Now execute any signaled graphs. Continue refuses re-entry while this iterator is live
@@ -3635,16 +3667,9 @@ bool FExecutionManager::Execute(float DT)
 		checkf(SignaledGraphs.IsEmpty(), TEXT("Expecting all signaled graphs to be executed"));
 	}
 
-	// Requeued before the pending-operation and removal drains: subgraph destruction (Strategy D
-	// absorption, empty-graph compaction) scrubs this list, so kept graphs must already be back in it
+	// Requeued for the next frame: the next drain's subgraph destruction scrubs this list,
+	// so kept graphs must already be back in it
 	SignaledGraphs.Append(KeptSignaledGraphs);
-
-	if (bAllGraphHaveFinishExecuting)
-	{
-		// @todo-ec: Once per run for now, still pondering the implications
-		ExecutePendingOperations();
-		FlushPendingRemovals();
-	}
 
 	return bAllGraphHaveFinishExecuting;
 }
@@ -3782,9 +3807,26 @@ bool FExecutionManager::Continue(const FUpdateConnector& FromConnector, float DT
 	checkf(!FromGraph->bIsRunning, TEXT("Continue on '%s' would re-enter its graph, which is already running (Continue called from inside one of the graph's own nodes)"), *FromNode->GetName());
 	checkf(!bFlushingSignaledGraphs, TEXT("Continue on '%s' while the signaled graphs are being flushed (Continue called from a signaled graph's node): the flush iteration cannot be mutated re-entrantly"), *FromNode->GetName());
 
+	// No step 1 here (Execute delivers the deferred signals): a deferred signal targets a node awaiting placement,
+	// and nothing is placed between two Executes (ExecutePendingOperations and the rebuild run in Execute only),
+	// so the signal keeps waiting for the next Execute's step 1.
+	// Re-signaling it here would restamp its serial at every Continue,
+	// on top of the stamps at raise and at delivery (see NeedsUpdate).
+	// A placement path added outside Execute must deliver the deferred signals of the nodes it places.
+#if DO_CHECK
+	if (GValidateDeferredSignalsInContinue && GDeliverDeferredSignalsBeforeGraphs)
+	{
+		for (const FUpdateConnectorWeak& DeferredSignal : SignaledConnectors)
+		{
+			ensureMsgf(!DeferredSignal.UpdateNode || !DeferredSignal.UpdateNode->SubGraph || DeferredSignal.UpdateNode->SubGraph->bStaging,
+				TEXT("Continue found a deferred signal on placed node '%s', placed after the last step 1 delivery"), *DeferredSignal.UpdateNode->GetName());
+		}
+	}
+#endif // DO_CHECK
+
 	bool bAllGraphHaveFinishExecuting = true;
 
-	// 1. check if this graph is a non signalable one
+	// 2. check if this graph is a non signalable one
 	if (!FromGraph->bIsSignalable)
 	{
 		for (FExecutionSubGraph* Graph : NonSignalableGraphs)
@@ -3809,25 +3851,6 @@ bool FExecutionManager::Continue(const FUpdateConnector& FromConnector, float DT
 
 			// All non signalable graph should have been ran in the execute, just need to continue the specified one
 			break;
-		}
-	}
-
-	// 2. Trigger all pending signals
-	if (!SignaledConnectors.IsEmpty())
-	{
-		TArray<FUpdateConnectorWeak> ConnectorsToSignal(MoveTemp(SignaledConnectors));
-		// The container was moved out wholesale; reset every back-index up front, then
-		// re-signal (still-unplaced nodes re-defer and receive fresh slots).
-		for (FUpdateConnector& Connector : ConnectorsToSignal)
-		{
-			if (Connector.UpdateNode)
-			{
-				Connector.UpdateNode->DeferredSignalIndex = INDEX_NONE;
-			}
-		}
-		for (FUpdateConnector& Connector : ConnectorsToSignal)
-		{
-			Signal(Connector);
 		}
 	}
 
@@ -3885,16 +3908,9 @@ bool FExecutionManager::Continue(const FUpdateConnector& FromConnector, float DT
 		checkf(SignaledGraphs.IsEmpty(), TEXT("Expecting all signaled graphs to be executed"));
 	}
 
-	// Requeued before any drain (mirrors Execute): subgraph destruction scrubs this list, so kept
-	// graphs must already be back in it
+	// Requeued for the next frame: the next drain's subgraph destruction scrubs this list,
+	// so kept graphs must already be back in it
 	SignaledGraphs.Append(KeptSignaledGraphs);
-
-	if (bAllGraphHaveFinishExecuting)
-	{
-		// @todo-ec: Once per run for now, still pondering the implications
-		// @todo-ec: Track pending operations per subgraph so we can do it as we're executing
-		//ExecutePendingOperations();
-	}
 
 	checkf(!FromGraph, TEXT("Expecting to have found the node to continue by this time"));
 

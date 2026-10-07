@@ -1352,11 +1352,19 @@ namespace FEntityTest
 						TEST_PHYS_TASK(Task, 4.0f);
 					});
 
-				It("StationaryListenerSeesSameFrameAddedMoverExit", [this]()
+				It("StationaryListenerIgnoresSameFrameAddedAndMovedMover", [this]()
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_StationaryListenerSeesSameFrameAddedMoverExit, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_StationaryListenerIgnoresSameFrameAddedAndMovedMover, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 6.0f);
+					});
+
+				It("OverlapListenerIgnoresSameFrameAddedAndMovedMover", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_OverlapListenerIgnoresSameFrameAddedAndMovedMover, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 6.0f);
 					});
 

@@ -75,7 +75,8 @@ TestPhysicsHook<epic_internal> := module:
         Test_CollisionEventsFreeFall
         Test_SameFrameMoveVisibleToOverlapQuery
         Test_SameFrameMoveVisibleToSweepQuery
-        Test_StationaryListenerSeesSameFrameAddedMoverExit
+        Test_StationaryListenerIgnoresSameFrameAddedAndMovedMover
+        Test_OverlapListenerIgnoresSameFrameAddedAndMovedMover
         Test_MoverSeesOwnSameFrameAddedExit
         Test_StationaryListenerSeesPlacedMoverExit
         Test_LateListenerSeesPlacedMoverExit
@@ -121,7 +122,8 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_CollisionEventsFreeFall => "Test_CollisionEventsFreeFall"
             physics_test.Test_SameFrameMoveVisibleToOverlapQuery => "Test_SameFrameMoveVisibleToOverlapQuery"
             physics_test.Test_SameFrameMoveVisibleToSweepQuery => "Test_SameFrameMoveVisibleToSweepQuery"
-            physics_test.Test_StationaryListenerSeesSameFrameAddedMoverExit => "Test_StationaryListenerSeesSameFrameAddedMoverExit"
+            physics_test.Test_StationaryListenerIgnoresSameFrameAddedAndMovedMover => "Test_StationaryListenerIgnoresSameFrameAddedAndMovedMover"
+            physics_test.Test_OverlapListenerIgnoresSameFrameAddedAndMovedMover => "Test_OverlapListenerIgnoresSameFrameAddedAndMovedMover"
             physics_test.Test_MoverSeesOwnSameFrameAddedExit => "Test_MoverSeesOwnSameFrameAddedExit"
             physics_test.Test_StationaryListenerSeesPlacedMoverExit => "Test_StationaryListenerSeesPlacedMoverExit"
             physics_test.Test_LateListenerSeesPlacedMoverExit => "Test_LateListenerSeesPlacedMoverExit"
@@ -527,8 +529,10 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_SameFrameMoveVisibleToOverlapQuery()
                 physics_test.Test_SameFrameMoveVisibleToSweepQuery =>
                     set Result = Test_SameFrameMoveVisibleToSweepQuery()
-                physics_test.Test_StationaryListenerSeesSameFrameAddedMoverExit =>
-                    set Result = Test_StationaryListenerSeesSameFrameAddedMoverExit()
+                physics_test.Test_StationaryListenerIgnoresSameFrameAddedAndMovedMover =>
+                    set Result = Test_StationaryListenerIgnoresSameFrameAddedAndMovedMover()
+                physics_test.Test_OverlapListenerIgnoresSameFrameAddedAndMovedMover =>
+                    set Result = Test_OverlapListenerIgnoresSameFrameAddedAndMovedMover()
                 physics_test.Test_MoverSeesOwnSameFrameAddedExit =>
                     set Result = Test_MoverSeesOwnSameFrameAddedExit()
                 physics_test.Test_StationaryListenerSeesPlacedMoverExit =>
@@ -922,6 +926,13 @@ TestPhysicsHook<epic_internal> := module:
         # ----------------------------------------------------------------------
 
         @experimental
+        var EntityEnteredCount<private>:int = 0
+
+        @experimental
+        Test_OnEntityEntered<private>(EnteredEntity:entity):void =
+            set EntityEnteredCount += 1
+
+        @experimental
         var EntityExitedCount<private>:int = 0
 
         @experimental
@@ -941,7 +952,7 @@ TestPhysicsHook<epic_internal> := module:
                 set Elapsed += 0.1
 
         @experimental
-        Test_StationaryListenerSeesSameFrameAddedMoverExit<epic_internal>()<suspends>:test_physics_result =
+        Test_StationaryListenerIgnoresSameFrameAddedAndMovedMover<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -950,16 +961,48 @@ TestPhysicsHook<epic_internal> := module:
                 AwayPos:vector3 = ListenerPos + vector3{Left:=500.0}
                 ListenerMesh := Init_Sphere(Sim, ListenerPos)
                 ListenerMesh.Body.SetGravityEnabled(false)
+                set EntityEnteredCount = 0
                 set EntityExitedCount = 0
+                set TestEventListeners += array{ ListenerMesh.EntityEnteredEvent.Subscribe(Test_OnEntityEntered) }
                 set TestEventListeners += array{ ListenerMesh.EntityExitedEvent.Subscribe(Test_OnEntityExited) }
+                Sleep(0.0)
+                # Same frame: add a sphere on top of the listener, then move it away, no sleep in between
+                # The next frame start delivers the mover's deferred transform signal ahead of the detector's query,
+                # so the detector never sees the spawn pose: no enter, hence no exit
+                MoverMesh := Init_Sphere(Sim, ListenerPos)
+                MoverMesh.Body.SetGravityEnabled(false)
+                if (EntityEnteredCount + EntityExitedCount > 0) then return Fail("Setup: an event fired before the mover was moved (entered {EntityEnteredCount}, exited {EntityExitedCount})")
+                MoverMesh.Entity.SetGlobalTransform(transform{Translation:=AwayPos})
+                SawExit:logic = AwaitEntityExited(0.5)
+                if (SawExit? or EntityEnteredCount > 0) then return Fail("The stationary listener saw the mover at its spawn pose (entered {EntityEnteredCount}, exited {EntityExitedCount})")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        @experimental
+        Test_OverlapListenerIgnoresSameFrameAddedAndMovedMover<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # The has_collision twin of Test_StationaryListenerIgnoresSameFrameAddedAndMovedMover.
+                # The overlap detector flushes the transform pushes before its query too,
+                # so it reads the mover away and never at its spawn pose.
+                ListenerPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                AwayPos:vector3 = ListenerPos + vector3{Left:=500.0}
+                ListenerMesh := Init_Sphere(Sim, ListenerPos)
+                ListenerMesh.Body.SetGravityEnabled(false)
+                ListenerMesh.Body.SetCollidable(true)
+                set OverlapHistory = array{}
+                set TestEventListeners += array{ ListenerMesh.Body.GetBeginOverlapEvent().Subscribe(Test_Overlap_Entered) }
+                set TestEventListeners += array{ ListenerMesh.Body.GetEndOverlapEvent().Subscribe(Test_Overlap_Exited) }
                 Sleep(0.0)
                 # Same frame: add a sphere on top of the listener, then move it away, no sleep in between
                 MoverMesh := Init_Sphere(Sim, ListenerPos)
                 MoverMesh.Body.SetGravityEnabled(false)
-                if (EntityExitedCount > 0) then return Fail("Setup: an exit fired before the mover was moved")
+                MoverMesh.Body.SetCollidable(true)
+                if (OverlapHistory.Length > 0) then return Fail("Setup: an overlap event fired before the mover was moved")
                 MoverMesh.Entity.SetGlobalTransform(transform{Translation:=AwayPos})
-                SawExit:logic = AwaitEntityExited(2.0)
-                if (not SawExit?) then return Fail("The stationary listener never saw the same-frame-added mover exit (count {EntityExitedCount})")
+                Sleep(0.5)
+                if (OverlapHistory.Length > 0) then return Fail("The overlap listener saw {OverlapHistory.Length} event(s) for a mover it should never have seen at its spawn pose")
                 return Succeed()
             return Fail("Failed to find simulation entity")
 

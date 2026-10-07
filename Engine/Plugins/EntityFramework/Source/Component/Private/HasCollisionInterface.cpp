@@ -12,6 +12,7 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/OverlapResult.h"
 #include "EventsData.h"
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "Listenable.h"
 #include "MeshEntityComponent.h"
@@ -175,6 +176,9 @@ namespace verse
 			{
 				return;
 			}
+
+			// Flush pending scene-graph transform pushes so the query sees moves made earlier this frame
+			UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
 
 			//
 			// NOTE: The following is adapted from FVersePhysicsScene::OverlapRigidBody,
