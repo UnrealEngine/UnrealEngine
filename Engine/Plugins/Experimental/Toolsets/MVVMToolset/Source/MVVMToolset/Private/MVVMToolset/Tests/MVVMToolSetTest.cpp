@@ -12,6 +12,7 @@
 #include "MVVMTestFixtures.h"
 #include "MVVMToolset/MVVMToolset.h"
 #include "ScopedTransaction.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "Serialization/ObjectWriter.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
@@ -23,6 +24,7 @@
 
 BEGIN_DEFINE_SPEC(FMVVMTest_WorkingPath,
 	"AIAssistant.Toolsets.MVVM.WorkingPath", MVVMToolSetTest::Flags)
+	TUniquePtr<FTestAssetSandbox> Sandbox;
 	UWidgetBlueprint* WidgetBlueprint = nullptr;
 	UBlueprint* ViewModel = nullptr;
 	int32 TestCounter = 0;
@@ -31,13 +33,23 @@ END_DEFINE_SPEC(FMVVMTest_WorkingPath)
 
 void FMVVMTest_WorkingPath::Define()
 {
+	// Shared by every test; each creates its assets under names no other test uses
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("MVVMToolSetTest"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
 	BeforeEach([this]()
 	{
-		MVVMToolSetTest::RegisterTestMountPoint();
 		FString ViewModelName = FString::Printf(TEXT("VM_WorkingPath_%d"), TestCounter);
-		ViewModel = UMVVMToolset::CreateViewModel(ViewModelName, MVVMToolSetTest::TestMountPoint, nullptr);
+		ViewModel = UMVVMToolset::CreateViewModel(ViewModelName, Sandbox->Folder(), nullptr);
 		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_WorkingPath_%d"), TestCounter++);
-		WidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		WidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
 		Handler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 		
 		if (IsValid(WidgetBlueprint) && IsValid(ViewModel))
@@ -57,7 +69,6 @@ void FMVVMTest_WorkingPath::Define()
 		Handler.Reset();
 		WidgetBlueprint = nullptr;
 		ViewModel = nullptr;
-		MVVMToolSetTest::UnregisterTestMountPoint();
 	});
 
 	// ---- CreateViewModel ----
@@ -70,7 +81,7 @@ void FMVVMTest_WorkingPath::Define()
 	It("CreateViewModel with native parent class succeeds", [this]()
 	{
 		FString Name = FString::Printf(TEXT("VM_CustomParent_%d"), TestCounter);
-		UBlueprint* CustomViewModel = UMVVMToolset::CreateViewModel(Name, MVVMToolSetTest::TestMountPoint, UMVVMTestBaseViewModel::StaticClass());
+		UBlueprint* CustomViewModel = UMVVMToolset::CreateViewModel(Name, Sandbox->Folder(), UMVVMTestBaseViewModel::StaticClass());
 		TestNotNull(TEXT("ViewModel created with custom parent"), CustomViewModel);
 	});
 
@@ -129,7 +140,7 @@ void FMVVMTest_WorkingPath::Define()
 
 	It("ListViewModels includes the created ViewModel", [this]()
 	{
-		TArray<UClass*> ViewModels = UMVVMToolset::ListViewModels(MVVMToolSetTest::TestMountPoint);
+		TArray<UClass*> ViewModels = UMVVMToolset::ListViewModels(Sandbox->Folder());
 		TestTrue(TEXT("At least one ViewModel found"), ViewModels.Num() > 0);
 	});
 	
@@ -177,7 +188,7 @@ void FMVVMTest_WorkingPath::Define()
 	It("AddViewModelToWidget makes native ViewModel visible via ListWidgetViewModels", [this]()
 	{
 		FString FreshName = FString::Printf(TEXT("WWidgetBlueprint_NoVM_%d"), TestCounter);
-		UWidgetBlueprint* FreshWidget = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(FreshName);
+		UWidgetBlueprint* FreshWidget = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FreshName);
 		TestNotNull(TEXT("Fresh widget created"), FreshWidget);
 		if (!IsValid(FreshWidget))
 		{
@@ -197,7 +208,7 @@ void FMVVMTest_WorkingPath::Define()
 	It("ListWidgetViewModels returns empty for widget with no ViewModels assigned", [this]()
 	{
 		FString FreshName = FString::Printf(TEXT("WWidgetBlueprint_NoVM_%d"), TestCounter);
-		UWidgetBlueprint* FreshWidget = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(FreshName);
+		UWidgetBlueprint* FreshWidget = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FreshName);
 		TestNotNull(TEXT("Fresh widget created"), FreshWidget);
 		if (!IsValid(FreshWidget))
 		{
@@ -237,7 +248,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_BindDest_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -266,7 +277,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_BindDestList_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -296,7 +307,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_BindIdCheck_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -330,7 +341,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_BindTextDirect_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -368,7 +379,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_BindTextConv_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -429,7 +440,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_BindUniq_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -468,7 +479,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_RemoveTest_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -504,7 +515,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_RemoveSelective_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -547,7 +558,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_EnableDisable_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -588,7 +599,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_Compile_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -629,7 +640,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_ReEnable_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -671,7 +682,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_EnableSelective_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -1135,7 +1146,7 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		FString VM2Name = FString::Printf(TEXT("VM_ConversionDirect_%d"), TestCounter);
-		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel2 = UMVVMToolset::CreateViewModel(VM2Name, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel2) || !IsValid(ViewModel2->SkeletonGeneratedClass))
 		{
 			AddInfo(TEXT("Skipped: [Could not create second ViewModel]"));
@@ -1446,15 +1457,26 @@ void FMVVMTest_WorkingPath::Define()
 
 BEGIN_DEFINE_SPEC(FMVVMTest_Errors,
 	"AIAssistant.Toolsets.MVVM.Errors", MVVMToolSetTest::Flags)
+	TUniquePtr<FTestAssetSandbox> Sandbox;
 	int32 TestCounter = 0;
 	TUniquePtr<UE::ToolsetRegistry::FToolCallExceptionHandler> Handler;
 END_DEFINE_SPEC(FMVVMTest_Errors)
 
 void FMVVMTest_Errors::Define()
 {
+	// Shared by every test; each creates its assets under names no other test uses
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("MVVMToolSetTest"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
 	BeforeEach([this]()
 	{
-		MVVMToolSetTest::RegisterTestMountPoint();
 		Handler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 		// Tool failures raise a script error; the logged text is ignored here and asserted via GetException().
 		AddExpectedError(TEXT("Failed to"), EAutomationExpectedErrorFlags::Contains, -1);
@@ -1463,7 +1485,6 @@ void FMVVMTest_Errors::Define()
 	AfterEach([this]()
 	{
 		Handler.Reset();
-		MVVMToolSetTest::UnregisterTestMountPoint();
 	});
 
 	// ---- CreateViewModel errors ----
@@ -1476,7 +1497,7 @@ void FMVVMTest_Errors::Define()
 
 	It("CreateViewModel with non-ViewModel parent class returns null", [this]()
 	{
-		UBlueprint* BadVM = UMVVMToolset::CreateViewModel(TEXT("VM_BadParent"), MVVMToolSetTest::TestMountPoint, UObject::StaticClass());
+		UBlueprint* BadVM = UMVVMToolset::CreateViewModel(TEXT("VM_BadParent"), Sandbox->Folder(), UObject::StaticClass());
 		TestNull(TEXT("Null on incompatible parent"), BadVM);
 	});
 
@@ -1494,7 +1515,7 @@ void FMVVMTest_Errors::Define()
 	It("AddViewModelProperty with invalid type string returns false", [this]()
 	{
 		FString ViewModelName = FString::Printf(TEXT("VM_InvalidType_%d"), TestCounter++);
-		UBlueprint* ViewModel = UMVVMToolset::CreateViewModel(ViewModelName, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel = UMVVMToolset::CreateViewModel(ViewModelName, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel))
 		{
 			AddInfo(TEXT("Skipped: [Invalid Test ViewModel Blueprint]"));
@@ -1511,7 +1532,7 @@ void FMVVMTest_Errors::Define()
 	It("AddViewModelProperty with duplicate name returns false", [this]()
 	{
 		FString ViewModelName = FString::Printf(TEXT("VM_Duplicate_Property_%d"), TestCounter++);
-		UBlueprint* ViewModel = UMVVMToolset::CreateViewModel(ViewModelName, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel = UMVVMToolset::CreateViewModel(ViewModelName, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel))
 		{
 			AddInfo(TEXT("Skipped: [Invalid Test ViewModel Blueprint]"));
@@ -1531,7 +1552,7 @@ void FMVVMTest_Errors::Define()
 	It("AddViewModelToWidget with null widget does not crash", [this]()
 	{
 		FString ViewModelName = FString::Printf(TEXT("VM_NullWidget_%d"), TestCounter++);
-		UBlueprint* ViewModel = UMVVMToolset::CreateViewModel(ViewModelName, MVVMToolSetTest::TestMountPoint, nullptr);
+		UBlueprint* ViewModel = UMVVMToolset::CreateViewModel(ViewModelName, Sandbox->Folder(), nullptr);
 		if (!IsValid(ViewModel))
 		{
 			AddInfo(TEXT("Skipped: [Invalid Test ViewModel Blueprint]"));
@@ -1546,7 +1567,7 @@ void FMVVMTest_Errors::Define()
 	It("AddViewModelToWidget with null class does not crash", [this]()
 	{
 		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_NullClass_%d"), TestCounter++);
-		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
 		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
 		if (!IsValid(LocalWidgetBlueprint))
 		{
@@ -1585,7 +1606,7 @@ void FMVVMTest_Errors::Define()
 	It("CreateViewBinding with unresolvable property path returns invalid GUID", [this]()
 	{
 		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_BadPath_%d"), TestCounter++);
-		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
 		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
 		if (!IsValid(LocalWidgetBlueprint))
 		{
@@ -1603,9 +1624,9 @@ void FMVVMTest_Errors::Define()
 	It("CreateViewBinding with unknown ConversionName returns invalid GUID and adds no binding", [this]()
 	{
 		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_BadConversion_%d"), TestCounter);
-		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
-		UBlueprint* SourceViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_BadConversionSrc_%d"), TestCounter), MVVMToolSetTest::TestMountPoint, nullptr);
-		UBlueprint* DestinationViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_BadConversionDst_%d"), TestCounter++), MVVMToolSetTest::TestMountPoint, nullptr);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
+		UBlueprint* SourceViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_BadConversionSrc_%d"), TestCounter), Sandbox->Folder(), nullptr);
+		UBlueprint* DestinationViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_BadConversionDst_%d"), TestCounter++), Sandbox->Folder(), nullptr);
 		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
 		if (!IsValid(LocalWidgetBlueprint) || !IsValid(SourceViewModel) || !IsValid(DestinationViewModel))
 		{
@@ -1641,7 +1662,7 @@ void FMVVMTest_Errors::Define()
 	It("RemoveWidgetViewBinding with bogus binding ID returns false", [this]()
 	{
 		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_RemoveErr_%d"), TestCounter++);
-		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
 		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
 		if (!IsValid(LocalWidgetBlueprint))
 		{
@@ -1669,7 +1690,7 @@ void FMVVMTest_Errors::Define()
 	It("SetWidgetViewBindingEnabled with bogus binding ID returns false", [this]()
 	{
 		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_SetEnabledErr_%d"), TestCounter++);
-		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
 		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
 		if (!IsValid(LocalWidgetBlueprint))
 		{
@@ -1697,7 +1718,7 @@ void FMVVMTest_Errors::Define()
 	It("SetBindingMode with bogus binding ID returns false", [this]()
 	{
 		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_SetModeErr_%d"), TestCounter++);
-		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
 		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
 		if (!IsValid(LocalWidgetBlueprint))
 		{
@@ -1729,7 +1750,7 @@ void FMVVMTest_Errors::Define()
 	It("ListBindableWidgetProperties with null widget blueprint returns empty array", [this]()
 	{
 		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_ListBindablePropsErr_%d"), TestCounter++);
-		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
 		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
 		if (!IsValid(LocalWidgetBlueprint))
 		{
@@ -1750,7 +1771,7 @@ void FMVVMTest_Errors::Define()
 	It("ListBindableWidgetProperties with null widget returns empty array", [this]()
 	{
 		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_ListBindablePropsErr2_%d"), TestCounter++);
-		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
 		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
 		if (!IsValid(LocalWidgetBlueprint))
 		{
@@ -1810,7 +1831,7 @@ void FMVVMTest_Errors::Define()
 	It("ListBindingConversionOptions with an unresolvable property path returns a default-constructed result and raises no error", [this]()
 	{
 		FString WidgetBlueprintName = FString::Printf(TEXT("WWidgetBlueprint_ConversionBadPath_%d"), TestCounter++);
-		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(WidgetBlueprintName);
+		UWidgetBlueprint* LocalWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), WidgetBlueprintName);
 		TestNotNull(TEXT("WidgetBlueprint created"), LocalWidgetBlueprint);
 		if (!IsValid(LocalWidgetBlueprint))
 		{

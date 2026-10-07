@@ -73,9 +73,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_HappyPath)
 
 void FUMGToolSetTest_HappyPath::Define()
 {
-	BeforeEach([this]()
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
 	{
 		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
 		FString BPName = FString::Printf(TEXT("WBP_HappyPath_%d"), TestCounter++);
 		BP = UUMGToolSet::CreateWidgetBlueprint(
 			UMGToolSetTest::TestMountPoint, BPName,
@@ -85,7 +95,6 @@ void FUMGToolSetTest_HappyPath::Define()
 	AfterEach([this]()
 	{
 		BP = nullptr;
-		UMGToolSetTest::UnregisterTestMountPoint();
 	});
 
 	// ---- CreateWidgetBlueprint ----
@@ -552,9 +561,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_Errors)
 
 void FUMGToolSetTest_Errors::Define()
 {
-	BeforeEach([this]()
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
 	{
 		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
 		FString BPName = FString::Printf(TEXT("WBP_Errors_%d"), TestCounter++);
 		BP = UUMGToolSet::CreateWidgetBlueprint(
 			UMGToolSetTest::TestMountPoint, BPName,
@@ -564,7 +583,6 @@ void FUMGToolSetTest_Errors::Define()
 	AfterEach([this]()
 	{
 		BP = nullptr;
-		UMGToolSetTest::UnregisterTestMountPoint();
 	});
 
 	It("AddWidget null class raises error", [this]()
@@ -693,9 +711,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_Resilience)
 
 void FUMGToolSetTest_Resilience::Define()
 {
-	BeforeEach([this]()
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
 	{
 		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
 		FString BPName = FString::Printf(TEXT("WBP_Resilience_%d"), TestCounter++);
 		BP = UUMGToolSet::CreateWidgetBlueprint(
 			UMGToolSetTest::TestMountPoint, BPName,
@@ -705,7 +733,6 @@ void FUMGToolSetTest_Resilience::Define()
 	AfterEach([this]()
 	{
 		BP = nullptr;
-		UMGToolSetTest::UnregisterTestMountPoint();
 	});
 
 	It("Stale pointer after RemoveWidget is handled", [this]()
@@ -806,9 +833,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_BugFixes)
 
 void FUMGToolSetTest_BugFixes::Define()
 {
-	BeforeEach([this]()
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
 	{
 		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
 		FString BPName = FString::Printf(TEXT("WBP_BugFixes_%d"), TestCounter++);
 		BP = UUMGToolSet::CreateWidgetBlueprint(
 			UMGToolSetTest::TestMountPoint, BPName,
@@ -818,7 +855,6 @@ void FUMGToolSetTest_BugFixes::Define()
 	AfterEach([this]()
 	{
 		BP = nullptr;
-		UMGToolSetTest::UnregisterTestMountPoint();
 	});
 
 	It("Fix1: AddWidget rejects abstract class with error", [this]()
@@ -1097,9 +1133,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_UIComponents)
 
 void FUMGToolSetTest_UIComponents::Define()
 {
-	BeforeEach([this]()
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
 	{
 		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
 		FString BPName = FString::Printf(TEXT("WBP_UIComp_%d"), TestCounter++);
 		BP = UUMGToolSet::CreateWidgetBlueprint(
 			UMGToolSetTest::TestMountPoint, BPName,
@@ -1115,7 +1161,6 @@ void FUMGToolSetTest_UIComponents::Define()
 	{
 		BP = nullptr;
 		WidgetName = NAME_None;
-		UMGToolSetTest::UnregisterTestMountPoint();
 	});
 
 	// Helper: find the FUMGWidgetInfo for WidgetName inside a GetWidgets result.
@@ -1441,9 +1486,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_BindWidget)
 
 void FUMGToolSetTest_BindWidget::Define()
 {
-	BeforeEach([this]()
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
 	{
 		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
 		FString BPName = FString::Printf(TEXT("WBP_BindWidget_%d"), TestCounter++);
 		BP = UUMGToolSet::CreateWidgetBlueprint(
 			UMGToolSetTest::TestMountPoint, BPName,
@@ -1453,7 +1508,6 @@ void FUMGToolSetTest_BindWidget::Define()
 	AfterEach([this]()
 	{
 		BP = nullptr;
-		UMGToolSetTest::UnregisterTestMountPoint();
 	});
 
 	It("AddWidget accepts BindWidget name with compatible class", [this]()
@@ -1525,9 +1579,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_BindToEventProperty)
 
 void FUMGToolSetTest_BindToEventProperty::Define()
 {
-	BeforeEach([this]()
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
 	{
 		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
 		FString BPName = FString::Printf(TEXT("WBP_BindEvent_%d"), TestCounter++);
 		BP = UUMGToolSet::CreateWidgetBlueprint(
 			UMGToolSetTest::TestMountPoint, BPName,
@@ -1537,7 +1601,6 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 	AfterEach([this]()
 	{
 		BP = nullptr;
-		UMGToolSetTest::UnregisterTestMountPoint();
 	});
 
 	// ---- Happy paths ----
@@ -1684,9 +1747,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidget)
 
 void FUMGToolSetTest_ReplaceWidget::Define()
 {
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
+	{
+		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
 	BeforeEach([this]()
 		{
-			UMGToolSetTest::RegisterTestMountPoint();
 			FString BPName = FString::Printf(TEXT("WBP_Replace_%d"), TestCounter++);
 			BP = UUMGToolSet::CreateWidgetBlueprint(
 				UMGToolSetTest::TestMountPoint, BPName,
@@ -1707,7 +1780,6 @@ void FUMGToolSetTest_ReplaceWidget::Define()
 		{
 			BP = nullptr;
 			TemplateBP = nullptr;
-			UMGToolSetTest::UnregisterTestMountPoint();
 		});
 
 	It("Replaces a UserWidget instance with another template", [this]()
@@ -1801,9 +1873,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithChild)
 
 void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 {
-	BeforeEach([this]()
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
 	{
 		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
 		FString BPName = FString::Printf(TEXT("WBP_RepChild_%d"), TestCounter++);
 		BP = UUMGToolSet::CreateWidgetBlueprint(
 			UMGToolSetTest::TestMountPoint, BPName,
@@ -1813,7 +1895,6 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 	AfterEach([this]()
 	{
 		BP = nullptr;
-		UMGToolSetTest::UnregisterTestMountPoint();
 	});
 
 	// ---- Happy paths ----
@@ -1992,9 +2073,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithNamedSlot)
 
 void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 {
-	BeforeEach([this]()
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
 	{
 		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
 		FString BPName = FString::Printf(TEXT("WBP_RepNamedSlot_%d"), TestCounter++);
 		BP = UUMGToolSet::CreateWidgetBlueprint(
 			UMGToolSetTest::TestMountPoint, BPName,
@@ -2004,7 +2095,6 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 	AfterEach([this]()
 	{
 		BP = nullptr;
-		UMGToolSetTest::UnregisterTestMountPoint();
 	});
 
 	// ---- Happy paths ----
@@ -2178,9 +2268,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_WrapWidgets)
 
 void FUMGToolSetTest_WrapWidgets::Define()
 {
-	BeforeEach([this]()
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
 	{
 		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
 		FString BPName = FString::Printf(TEXT("WBP_Wrap_%d"), TestCounter++);
 		BP = UUMGToolSet::CreateWidgetBlueprint(
 			UMGToolSetTest::TestMountPoint, BPName,
@@ -2190,7 +2290,6 @@ void FUMGToolSetTest_WrapWidgets::Define()
 	AfterEach([this]()
 	{
 		BP = nullptr;
-		UMGToolSetTest::UnregisterTestMountPoint();
 	});
 
 	// ---- Happy Path ----
@@ -2556,10 +2655,19 @@ END_DEFINE_SPEC(FUMGToolSetTest_CompileErrors)
 
 void FUMGToolSetTest_CompileErrors::Define()
 {
-	It("CompileWidgetBlueprint returns false when BindWidget requirements are missing", [this]()
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
 	{
 		UMGToolSetTest::RegisterTestMountPoint();
-		ON_SCOPE_EXIT { UMGToolSetTest::UnregisterTestMountPoint(); };
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
+	It("CompileWidgetBlueprint returns false when BindWidget requirements are missing", [this]()
+	{
 
 		// Use test parent class with mandatory BindWidget requirements
 		UClass* TestParent = UUMGTestWidgetWithBindings::StaticClass();
@@ -2589,8 +2697,6 @@ void FUMGToolSetTest_CompileErrors::Define()
 
 	It("CompileWidgetBlueprint error message contains BindWidget property names", [this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
-		ON_SCOPE_EXIT { UMGToolSetTest::UnregisterTestMountPoint(); };
 
 		UClass* TestParent = UUMGTestWidgetWithBindings::StaticClass();
 
@@ -2628,8 +2734,6 @@ void FUMGToolSetTest_CompileErrors::Define()
 
 	It("CompileWidgetBlueprint returns true for simple valid blueprint", [this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
-		ON_SCOPE_EXIT { UMGToolSetTest::UnregisterTestMountPoint(); };
 
 		FString BPName = FString::Printf(TEXT("WBP_CompileOk_%d"), TestCounter++);
 		UWidgetBlueprint* BP = UUMGToolSet::CreateWidgetBlueprint(
@@ -2646,8 +2750,6 @@ void FUMGToolSetTest_CompileErrors::Define()
 
 	It("CompileWidgetBlueprint returns true after second compile on valid BP", [this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
-		ON_SCOPE_EXIT { UMGToolSetTest::UnregisterTestMountPoint(); };
 
 		// Verify that clearing bIsNewlyCreated doesn't break normal compilation
 		FString BPName = FString::Printf(TEXT("WBP_ReCompile_%d"), TestCounter++);

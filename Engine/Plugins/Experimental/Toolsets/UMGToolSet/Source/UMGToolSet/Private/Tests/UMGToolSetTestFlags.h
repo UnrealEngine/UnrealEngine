@@ -4,10 +4,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Engine/Engine.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
+#include "Templates/UniquePtr.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 
 namespace UMGToolSetTest
 {
@@ -16,23 +15,29 @@ namespace UMGToolSetTest
 		EAutomationTestFlags::ProductFilter |
 		EAutomationTestFlags::CriticalPriority;
 
-	/** Shared mount point for transient test assets. */
-	static const FString TestMountPoint = TEXT("/Automation/UMGToolSetTest/");
+	/** The sandbox's name, which names its mounted root. */
+	constexpr const TCHAR* SandboxName = TEXT("UMGToolSetTest");
 
-	/** Registers a transient mount point for test assets. */
-	inline void RegisterTestMountPoint()
+	/** Folder, with a trailing slash, that test assets are created in while a mount point is registered. */
+	static const FString TestMountPoint = FString(TEXT("/")) + SandboxName + TEXT("/");
+
+	inline TUniquePtr<FTestAssetSandbox>& TestSandbox()
 	{
-		FPackageName::RegisterMountPoint(*TestMountPoint, FPaths::AutomationTransientDir());
+		static TUniquePtr<FTestAssetSandbox> Sandbox;
+		return Sandbox;
 	}
 
-	/** Unregisters the transient mount point and forces GC. */
+	/** Mounts TestMountPoint as a fresh sandbox for test assets. */
+	inline void RegisterTestMountPoint()
+	{
+		TestSandbox().Reset();
+		TestSandbox() = MakeUnique<FTestAssetSandbox>(SandboxName);
+	}
+
+	/** Deletes the sandbox's assets and unmounts it. */
 	inline void UnregisterTestMountPoint()
 	{
-		FPackageName::UnRegisterMountPoint(*TestMountPoint, FPaths::AutomationTransientDir());
-		if (GEngine)
-		{
-			GEngine->ForceGarbageCollection(true);
-		}
+		TestSandbox().Reset();
 	}
 }
 

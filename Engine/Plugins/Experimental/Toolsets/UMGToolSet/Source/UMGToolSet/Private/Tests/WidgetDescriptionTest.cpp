@@ -55,17 +55,26 @@ void FWidgetDescriptionTest::TeardownFixture()
 
 void FWidgetDescriptionTest::Define()
 {
+	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
+	BeforeAll([this]()
+	{
+		UMGToolSetTest::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UMGToolSetTest::UnregisterTestMountPoint();
+	});
+
 	Describe("Walker", [this]()
 	{
 		BeforeEach([this]()
 		{
-			UMGToolSetTest::RegisterTestMountPoint();
 			BuildFixture();
 		});
 		AfterEach([this]()
 		{
 			TeardownFixture();
-			UMGToolSetTest::UnregisterTestMountPoint();
 		});
 
 		It("walks depth-first in child-slot order", [this]()
@@ -197,13 +206,11 @@ void FWidgetDescriptionTest::Define()
 	{
 		BeforeEach([this]()
 		{
-			UMGToolSetTest::RegisterTestMountPoint();
 			BuildFixture();
 		});
 		AfterEach([this]()
 		{
 			TeardownFixture();
-			UMGToolSetTest::UnregisterTestMountPoint();
 		});
 
 		It("emits a non-CDO property value (TextBlock.Justification when set to non-default)", [this]()
@@ -253,13 +260,11 @@ void FWidgetDescriptionTest::Define()
 	{
 		BeforeEach([this]()
 		{
-			UMGToolSetTest::RegisterTestMountPoint();
 			BuildFixture();
 		});
 		AfterEach([this]()
 		{
 			TeardownFixture();
-			UMGToolSetTest::UnregisterTestMountPoint();
 		});
 
 		It("returns 2 for the standard fixture (Border > VBox > TextBlock)", [this]()
@@ -309,13 +314,11 @@ void FWidgetDescriptionTest::Define()
 	{
 		BeforeEach([this]()
 		{
-			UMGToolSetTest::RegisterTestMountPoint();
 			BuildFixture();
 		});
 		AfterEach([this]()
 		{
 			TeardownFixture();
-			UMGToolSetTest::UnregisterTestMountPoint();
 		});
 
 		It("GetWidgetDescriptionFull returns non-empty for valid WBP", [this]()
