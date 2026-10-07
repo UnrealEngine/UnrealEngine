@@ -2280,6 +2280,30 @@ void FAllocationsProvider::EditMarkAllocationAsHeap(uint32 ThreadId, double Time
 	}
 #endif
 
+	// If the allocation was a regular alloc until now, we cannot just mark it as heap. There is no timestamp support.
+	// Instead, we free the regular alloc and then we emit a new "alloc" event.
+	// Only the new allocation is marked as heap.
+	const FAllocationItem* LiveAlloc = RootHeap.LiveAllocs->FindRef(Address); // alloc owned by LiveAllocs
+	if (LiveAlloc && Time > LiveAlloc->StartTime)
+	{
+		const uint32 AllocCallstackId = (CallstackId != 0) ? CallstackId : LiveAlloc->AllocCallstackId;
+		const uint64 AllocSize = LiveAlloc->GetSize();
+		const uint32 AllocAlignment = LiveAlloc->GetAlignment();
+		const TagIdType AllocTag = LiveAlloc->Tag;
+
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Free", ThreadId, Time, Address);
+		FreeInternal(ThreadId, Time, CallstackId, Address, RootHeap.HeapSpec->Id);
+
+		// We make sure the new allocation retains the tag from the original.
+		const uint8 Tracker = 0; // the tracker used by AllocInternal
+		TagTracker.PushTagFromPtr(ThreadId, Tracker, AllocTag);
+
+		INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
+		AllocInternal(ThreadId, Time, AllocCallstackId, Address, AllocSize, AllocAlignment, RootHeap.HeapSpec->Id);
+
+		TagTracker.PopTagFromPtr(ThreadId, Tracker);
+	}
+
 	// Remove the allocation from the Live allocs.
 	FAllocationItem* Alloc = RemoveLiveAlloc(RootHeap, Address); // we take ownership of Alloc
 
@@ -2373,6 +2397,8 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 		}
 	}
 #endif
+
+	AdvanceTimelines(Time);
 
 	// Remove the heap allocation from the Live allocs.
 	FAllocationItem* Alloc = RemoveLiveHeap(RootHeap, Address); // we take ownership of Alloc
@@ -2496,16 +2522,13 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 			}
 		}
 
+		const uint32 AllocCallstackId = (CallstackId != 0) ? CallstackId : Alloc->AllocCallstackId;
 		const uint64 AllocSize = Alloc->GetSize();
 		const uint32 AllocAlignment = Alloc->GetAlignment();
-		const uint32 AllocCallstackId = Alloc->AllocCallstackId;
 		const TagIdType AllocTag = Alloc->Tag;
 
 		// We cannot just unmark the allocation as heap. There is no timestamp support.
 		// Instead, we free the "heap" alloc and then we emit a new "alloc" event.
-		// Also we make sure the new allocation retains the tag from the original.
-		const uint8 Tracker = 1;
-		TagTracker.PushTagFromPtr(ThreadId, Tracker, AllocTag);
 
 		Alloc->SetEndEventIndex(ConsumeEvent(RootHeap, Time));
 		Alloc->SetEndTime(Time);
@@ -2514,7 +2537,12 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 
 		StoreFreedAlloc(RootHeap, Alloc); // SbTree takes ownership of "heap" Alloc
 		Alloc = nullptr;
+
 		IncSampleU32(ETimelineU32::FreeEvents);
+
+		// We make sure the new allocation retains the tag from the original.
+		const uint8 Tracker = 0; // the tracker used by AllocInternal
+		TagTracker.PushTagFromPtr(ThreadId, Tracker, AllocTag);
 
 		INSIGHTS_WATCH_INDIRECT_API_LOGF("Alloc", ThreadId, Time, Address);
 		AllocInternal(ThreadId, Time, AllocCallstackId, Address, AllocSize, AllocAlignment, RootHeap.HeapSpec->Id);
