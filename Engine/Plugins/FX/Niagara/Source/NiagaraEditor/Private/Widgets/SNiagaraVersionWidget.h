@@ -58,6 +58,7 @@ public:
 	// End of FNotifyHook
 
 	//~ Begin FEditorUndoClient interface
+	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjects) const override;
 	NIAGARAEDITOR_API virtual void PostUndo(bool bSuccess) override;
 	NIAGARAEDITOR_API virtual void PostRedo(bool bSuccess) override;
 	// End of FEditorUndoClient
@@ -68,6 +69,9 @@ public:
 protected:
 	NIAGARAEDITOR_API virtual FText GetInfoHeaderText() const;
 	NIAGARAEDITOR_API virtual void ExecuteSaveAsAssetAction(FNiagaraAssetVersion AssetVersion);
+
+	/** The asset that owns the version data, so edits to it can be recorded for undo. */
+	virtual UObject* GetVersionedUObject() const { return nullptr; }
 	
 private:
 	FNiagaraVersionedObject* VersionedObject = nullptr;

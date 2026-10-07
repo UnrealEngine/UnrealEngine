@@ -19,6 +19,11 @@ void SNiagaraScriptVersionWidget::Construct(const FArguments& InArgs, UNiagaraSc
 	SNiagaraVersionWidget::Construct(InArgs, InScript, InMetadata);
 }
 
+UObject* SNiagaraScriptVersionWidget::GetVersionedUObject() const
+{
+	return Script;
+}
+
 FText SNiagaraScriptVersionWidget::GetInfoHeaderText() const
 {
 	if (Script->IsVersioningEnabled())

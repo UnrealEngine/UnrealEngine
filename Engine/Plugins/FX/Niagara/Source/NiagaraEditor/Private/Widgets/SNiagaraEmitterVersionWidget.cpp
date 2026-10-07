@@ -17,6 +17,11 @@ void SNiagaraEmitterVersionWidget::Construct(const FArguments& InArgs, UNiagaraE
 	BasePackageName = InBasePackageName;
 }
 
+UObject* SNiagaraEmitterVersionWidget::GetVersionedUObject() const
+{
+	return Emitter;
+}
+
 FText SNiagaraEmitterVersionWidget::GetInfoHeaderText() const
 {
 	if (Emitter == nullptr)

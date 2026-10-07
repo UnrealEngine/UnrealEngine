@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailsView.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraActions.h"
 #include "NiagaraVersionMetaData.h"
@@ -216,7 +217,13 @@ void SNiagaraVersionWidget::NotifyPostChange(const FPropertyChangedEvent& Proper
 	// update script data from details view changes
 	TSharedPtr<FNiagaraVersionDataAccessor> ObjectData = VersionedObject->GetVersionDataAccessor(SelectedVersion);
 	check(ObjectData);
-	
+
+	// The details view edits a transient copy, so record the owning asset in the open transaction before writing back.
+	if (UObject* VersionedUObject = GetVersionedUObject())
+	{
+		VersionedUObject->Modify();
+	}
+
 	ObjectData->GetVersionChangeDescription() = VersionMetadata->ChangeDescription;
 	ObjectData->IsDeprecated() = VersionMetadata->bDeprecated;
 	ObjectData->GetDeprecationMessage() = VersionMetadata->DeprecationMessage;
@@ -240,11 +247,49 @@ void SNiagaraVersionWidget::NotifyPostChange(const FPropertyChangedEvent& Proper
 	OnVersionDataChanged.ExecuteIfBound(&PropertyChangedEvent, SelectedVersion);
 }
 
+bool SNiagaraVersionWidget::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjects) const
+{
+	const UObject* VersionedUObject = GetVersionedUObject();
+	if (VersionedUObject == nullptr)
+	{
+		return true;
+	}
+
+	for (const TPair<UObject*, FTransactionObjectEvent>& TransactionObjectPair : TransactionObjects)
+	{
+		for (const UObject* Object = TransactionObjectPair.Key; Object != nullptr; Object = Object->GetOuter())
+		{
+			if (Object == VersionedUObject)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void SNiagaraVersionWidget::PostUndo(bool bSuccess)
 {
 	if (VersionListWidget)
 	{
 		VersionListWidget->RefreshAllActions(true);
+	}
+
+	if (VersionedObject == nullptr || VersionMetadata == nullptr)
+	{
+		return;
+	}
+
+	// The details view shows a copy of the version data, so re-read it; the selected version may have been undone entirely.
+	TSharedPtr<FNiagaraVersionDataAccessor> ObjectData = VersionedObject->GetVersionDataAccessor(SelectedVersion);
+	if (ObjectData.IsValid())
+	{
+		VersionInListSelected(ObjectData->GetObjectVersion());
+	}
+	else if (VersionListWidget)
+	{
+		// Selecting the item re-runs VersionInListSelected via the list's selection callback.
+		VersionListWidget->SelectItemByName(FName(FormatVersionLabel(VersionedObject->GetExposedVersion()).ToString()));
 	}
 }
 

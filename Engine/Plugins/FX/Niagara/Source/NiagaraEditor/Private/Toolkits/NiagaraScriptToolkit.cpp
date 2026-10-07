@@ -200,6 +200,7 @@ void FNiagaraScriptToolkit::Initialize( const EToolkitMode::Type Mode, const TSh
 	OriginalNiagaraScript.Version = ScriptVersion;
 	// No need to reset loader or versioning on the transient package, there should never be any set
 	EditedNiagaraScript.Script = (UNiagaraScript*)StaticDuplicateObject(InputScript, GetTransientPackage(), NAME_None, ~RF_Standalone, UNiagaraScript::StaticClass());
+	EditedNiagaraScript.Script->SetFlags(RF_Transactional);
 	EditedNiagaraScript.Script->OnVMScriptCompiled().AddSP(this, &FNiagaraScriptToolkit::OnVMScriptCompiled);
 	EditedNiagaraScript.Version = ScriptVersion;
 
@@ -226,7 +227,7 @@ void FNiagaraScriptToolkit::Initialize( const EToolkitMode::Type Mode, const TSh
 	ParameterDefinitionsPanelViewModel->Init(UIContext);
 
 	OnEditedScriptGraphChangedHandle = ScriptViewModel->GetGraphViewModel()->GetGraph()->AddOnGraphNeedsRecompileHandler(
-		FOnGraphChanged::FDelegate::CreateRaw(this, &FNiagaraScriptToolkit::OnEditedScriptGraphChanged));
+		FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraScriptToolkit::OnEditedScriptGraphChanged));
 
 	DetailsScriptSelection = MakeShareable(new FNiagaraObjectSelection());
 	DetailsScriptSelection->SetSelectedObject(EditedNiagaraScript.Script, &EditedNiagaraScript.Version);
@@ -343,8 +344,12 @@ void FNiagaraScriptToolkit::Initialize( const EToolkitMode::Type Mode, const TSh
 
 void FNiagaraScriptToolkit::InitViewWithVersionedData()
 {
-	// remove old listeners
-	ScriptViewModel->GetGraphViewModel()->GetGraph()->RemoveOnGraphNeedsRecompileHandler(OnEditedScriptGraphChangedHandle);
+	// remove old listeners; the previous graph is garbage if undo just removed its version
+	UNiagaraGraph* PreviousGraph = ScriptViewModel->GetGraphViewModel()->GetGraph();
+	if (IsValid(PreviousGraph))
+	{
+		PreviousGraph->RemoveOnGraphNeedsRecompileHandler(OnEditedScriptGraphChangedHandle);
+	}
 
 	// reinitialize the ui with the new version data
 	const FSimpleDelegate RefreshParameterPanelDelegate = ParameterPanelViewModel.IsValid() ? FSimpleDelegate::CreateSP(ParameterPanelViewModel.ToSharedRef(), &INiagaraImmutableParameterPanelViewModel::Refresh) : FSimpleDelegate();
@@ -361,7 +366,10 @@ void FNiagaraScriptToolkit::InitViewWithVersionedData()
 	{
 		InputPreviewPanel->RemoveDelegates();
 	}
-	
+
+	// Selected script variables belong to the previous version's graph, which may have just been undone.
+	ScriptViewModel->GetVariableSelection()->ClearSelectedObjects();
+
 	ScriptViewModel->Initialize(EditedNiagaraScript, OriginalNiagaraScript);
 	ScriptViewModel->GetGraphViewModel()->SetDisplayName(GetGraphEditorDisplayName());
 	if (ParameterPanelViewModel)
@@ -397,9 +405,9 @@ void FNiagaraScriptToolkit::InitViewWithVersionedData()
 		InputPreviewPanel->Refresh();
 	}	
 
-	// add listeners
+	// add listeners; weak so a binding left on an undone graph can't outlive this toolkit
 	OnEditedScriptGraphChangedHandle = ScriptViewModel->GetGraphViewModel()->GetGraph()->AddOnGraphNeedsRecompileHandler(
-        FOnGraphChanged::FDelegate::CreateRaw(this, &FNiagaraScriptToolkit::OnEditedScriptGraphChanged));
+        FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraScriptToolkit::OnEditedScriptGraphChanged));
 
 	RegenerateMenusAndToolbars();	
 	UpdateModuleStats();
@@ -998,14 +1006,16 @@ bool FNiagaraScriptToolkit::MatchesContext(const FTransactionContext& InContext,
 {
 	const auto* Graph = ScriptViewModel->GetGraphViewModel()->GetGraph();
 	UNiagaraScriptSourceBase* Source = EditedNiagaraScript.GetScriptData() ? EditedNiagaraScript.Script->GetSource(EditedNiagaraScript.Version) : nullptr;
-	if (Graph || Source)
+	const UNiagaraScript* EditedScript = EditedNiagaraScript.Script;
+	if (Graph || Source || EditedScript)
 	{
 		for (const TPair<UObject*, FTransactionObjectEvent>& TransactionObjectPair : TransactionObjects)
 		{
 			UObject* Object = TransactionObjectPair.Key;
 			while (Object != nullptr)
 			{
-				if (Object == Graph || Object == Source)
+				// Version data and per-version properties live on the edited script itself, not its graph or source.
+				if (Object == Graph || Object == Source || Object == EditedScript)
 				{
 					return true;
 				}
@@ -1028,6 +1038,12 @@ void FNiagaraScriptToolkit::PostUndo(bool bSuccess)
 		{
 			EditedNiagaraScript.Version = FGuid();
 		}
+	}
+
+	// The script details customization holds a raw pointer into VersionData, which undo may have reallocated.
+	if (DetailsView)
+	{
+		DetailsView->ForceRefresh();
 	}
 	PromptVersioningWarning();
 }

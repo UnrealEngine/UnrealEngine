@@ -17,6 +17,7 @@ public:
 protected:
 	NIAGARAEDITOR_API virtual FText GetInfoHeaderText() const override;
 	NIAGARAEDITOR_API virtual void ExecuteSaveAsAssetAction(FNiagaraAssetVersion AssetVersion) override;
+	virtual UObject* GetVersionedUObject() const override;
 
 private:
 	UNiagaraEmitter* Emitter = nullptr;
