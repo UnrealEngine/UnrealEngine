@@ -13,7 +13,7 @@
 namespace Verse
 {
 template <typename T>
-struct AUTORTFM_DISABLE TWeakBarrier
+struct TWeakBarrier
 {
 	static constexpr bool bIsVValue = std::is_same_v<T, VValue>;
 	static constexpr bool bIsAux = IsTAux<T>;
@@ -137,45 +137,30 @@ private:
 		}
 		if constexpr (bIsAux)
 		{
-			if (void* Aux = Value.GetPtr())
+			if (!FHeap::IsMarked(Value.GetPtr()))
 			{
-				if (FHeap::IsMarked(Aux))
-				{
-					return Aux;
-				}
-				else
-				{
-					return FAccessContext(Context).RunAuxWeakReadBarrierUnmarkedWhenActive(Aux);
-				}
-			}
-			else
-			{
-				return nullptr;
+				FAccessContext(Context).RunAuxWeakReadBarrierUnmarkedWhenActive(Value.GetPtr());
 			}
 		}
 		else if constexpr (bIsVValue)
 		{
 			if (VCell* Cell = Value.ExtractCell())
 			{
-				if (FHeap::IsMarked(Cell))
-				{
-					return VValue(*Cell);
-				}
-				else
+				if (!FHeap::IsMarked(Cell))
 				{
 					// Delay construction of the context (which does the expensive TLS lookup), until we actually need the mark stack to do marking.
 					Cell = FAccessContext(Context).RunWeakReadBarrierUnmarkedWhenActive(Cell);
-					return Cell ? VValue(*Cell) : VValue();
+					if (Cell)
+					{
+						return *Cell;
+					}
+					else
+					{
+						return VValue();
+					}
 				}
 			}
-			else if (UObject* Object = Value.ExtractUObject())
-			{
-				V_DIE("TWeakBarrier for UObjects is unimplemented.");
-			}
-			else
-			{
-				return Value;
-			}
+			return Value;
 		}
 		else
 		{

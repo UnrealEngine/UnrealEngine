@@ -391,7 +391,7 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 		GetImpl()->RunWriteBarrier(Cell);
 	}
 
-	void RunWriteBarrierNonNull(VCell* Cell) const
+	void RunWriteBarrierNonNull(const VCell* Cell) const
 	{
 		GetImpl()->RunWriteBarrierNonNull(Cell);
 	}
@@ -401,6 +401,11 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 		GetImpl()->RunWriteBarrierNonNullDuringMarking(Cell);
 	}
 
+	void RunWriteBarrierDuringMarking(VCell* Cell) const
+	{
+		GetImpl()->RunWriteBarrierDuringMarking(Cell);
+	}
+
 	VCell* RunWeakReadBarrier(VCell* Cell) const
 	{
 		return GetImpl()->RunWeakReadBarrier(Cell);
@@ -408,7 +413,8 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 
 	VCell* RunWeakReadBarrierUnmarkedWhenActive(VCell* Cell) const
 	{
-		return GetImpl()->RunWeakReadBarrierUnmarkedWhenActive(Cell);
+		return GetImpl()->RunWeakReadBarrierUnmarkedWhenActive(Cell,
+			[this](const VCell* Cell) { GetImpl()->MarkStack.MarkNonNull(Cell); });
 	}
 
 	void RunAuxWriteBarrier(void* Aux) const
@@ -416,7 +422,7 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 		GetImpl()->RunAuxWriteBarrier(Aux);
 	}
 
-	void RunAuxWriteBarrierNonNull(void* Aux) const
+	void RunAuxWriteBarrierNonNull(const void* Aux) const
 	{
 		GetImpl()->RunAuxWriteBarrierNonNull(Aux);
 	}
@@ -426,6 +432,11 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 		GetImpl()->RunAuxWriteBarrierNonNullDuringMarking(Aux);
 	}
 
+	void RunAuxWriteBarrierDuringMarking(void* Aux) const
+	{
+		GetImpl()->RunAuxWriteBarrierDuringMarking(Aux);
+	}
+
 	void* RunAuxWeakReadBarrier(void* Aux) const
 	{
 		return GetImpl()->RunAuxWeakReadBarrier(Aux);
@@ -433,7 +444,8 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 
 	void* RunAuxWeakReadBarrierUnmarkedWhenActive(void* Aux) const
 	{
-		return GetImpl()->RunAuxWeakReadBarrierUnmarkedWhenActive(Aux);
+		return GetImpl()->RunWeakReadBarrierUnmarkedWhenActive(Aux,
+			[this](const void* Aux) { GetImpl()->MarkStack.MarkAuxNonNull(Aux); });
 	}
 
 	FTransaction* CurrentTransaction() const

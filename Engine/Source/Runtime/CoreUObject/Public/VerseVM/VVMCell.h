@@ -84,7 +84,7 @@ struct AUTORTFM_DISABLE VCell
 	VCell(const VCell&) = delete;
 	VCell& operator=(const VCell&) = delete;
 
-	COREUOBJECT_API VCell(FAllocationContext Context, VEmergentType* EmergentType);
+	COREUOBJECT_API VCell(FAllocationContext Context, const VEmergentType* EmergentType);
 
 	AUTORTFM_ENABLE VEmergentType* GetEmergentType() const;
 	AUTORTFM_ENABLE const VCppClassInfo* GetCppClassInfo() const;
