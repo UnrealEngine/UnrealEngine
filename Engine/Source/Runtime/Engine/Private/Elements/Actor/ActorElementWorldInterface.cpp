@@ -191,9 +191,9 @@ bool UActorElementWorldInterface::FindSuitableTransformAlongPath(const FTypedEle
 			{
 				Params.AddIgnoredActor(Actor);
 
-				TArray<AActor*> ChildActors;
-				Actor->GetAllChildActors(ChildActors);
-				Params.AddIgnoredActors(ChildActors);
+				TArray<AActor*> AttachedActors;
+				Actor->GetAttachedActors(AttachedActors, /*bResetArray*/ false, /*bRecursivelyIncludeAttachedActors*/ true);
+				Params.AddIgnoredActors(AttachedActors);
 			}
 
 			return UActorElementWorldInterface::FindSuitableTransformAlongPath_WorldSweep(World, InPathStart, InPathEnd, InTestShape, InElementsToIgnore, Params, OutSuitableTransform);
@@ -239,9 +239,9 @@ bool UActorElementWorldInterface::AddIgnoredElementToCollisionQueryParams(const 
 
 	if (bAlsoIgnoreSubElements)
 	{
-		TArray<AActor*> ChildActors;
-		Actor->GetAllChildActors(ChildActors);
-		IgnoredSourceObjects.Append(ChildActors);
+		TArray<AActor*> AttachedActors;
+		Actor->GetAttachedActors(AttachedActors, /*bResetArray*/ false, /*bRecursivelyIncludeAttachedActors*/ true);
+		IgnoredSourceObjects.Append(AttachedActors);
 	}
 
 	InOutParams.AddIgnoredSourceObjects(IgnoredSourceObjects);
@@ -260,9 +260,7 @@ bool UActorElementWorldInterface::GetPrimitiveIdsToIgnore(const FTypedElementHan
 
 	if (bAlsoIgnoreSubElements)
 	{
-		TArray<AActor*> ChildActors;
-		Actor->GetAllChildActors(ChildActors);
-		ActorsToCollect.Append(ChildActors);
+		Actor->GetAttachedActors(ActorsToCollect, /*bResetArray*/ false, /*bRecursivelyIncludeAttachedActors*/ true);
 	}
 
 	bool bAddedAny = false;
