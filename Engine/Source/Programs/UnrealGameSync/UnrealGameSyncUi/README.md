@@ -50,6 +50,11 @@ visualizer. Install those tools separately; ushell and UBA are taken from the se
 workspace. macOS may ask to allow Terminal automation the first time ushell is opened.
 Generate Projects generates VS Code project files.
 
+**Zen** opens ZenDashboard from the workspace. It is not checked in, so the first click
+builds it with `RunUAT BuildTarget -Target=ZenDashboard`, the same as the editor's Zen
+status bar does. The build appears in the log panel and the dashboard opens when it
+succeeds. Later clicks open the built copy directly; rebuild after syncing engine changes.
+
 When opening **ushell**, UGS looks for locally synced AutoSDKs in your Perforce workspaces
 on this host and in common sibling SDK folders. It recognizes the host's AutoSDK setup
 scripts, including an `AutoSDK` subfolder inside a workspace. If exactly one root is found

@@ -1060,7 +1060,7 @@ async function pollJob() {
 			stats.files = job.fileCount;
 			stats.approximate = false;
 		}
-		document.getElementById("jobdescription").textContent = job.running ? job.description + "…" : job.description;
+		document.getElementById("jobdescription").textContent = job.running ? job.description + "…" : (job.result || job.description);
 		// hasProject too: pollJob runs on its own timer, and would otherwise re-enable the button a second
 		// after the empty state disabled it.
 		document.getElementById("syncbutton").disabled = job.running || !state.hasProject;
@@ -1575,6 +1575,27 @@ async function generateProjectFiles() {
 	pollJob();
 }
 
+/*
+ * Opens ZenDashboard. When it has not been built yet the server starts a UAT build as a job instead and
+ * opens the dashboard when that succeeds, so follow it in the log panel like a sync.
+ */
+async function launchZenDashboard() {
+	const response = await fetch("api/tools/zendashboard", { method: "POST" });
+	const body = await response.json().catch(() => ({}));
+	if (!response.ok) {
+		document.getElementById("jobdescription").textContent = body.error || "Could not launch ZenDashboard";
+		return;
+	}
+	if (body.building) {
+		document.getElementById("log").textContent = "";
+		resetJobCounter();
+		pollJob();
+	} else {
+		document.getElementById("jobdescription").textContent = "ZenDashboard launched.";
+	}
+}
+
+document.getElementById("toolzen").addEventListener("click", (e) => { e.preventDefault(); launchZenDashboard(); });
 document.getElementById("toolvscode").addEventListener("click", (e) => { e.preventDefault(); launchTool("vscode"); });
 document.getElementById("toolushell").addEventListener("click", (e) => { e.preventDefault(); launchTool("ushell"); });
 document.getElementById("tooluba").addEventListener("click", (e) => { e.preventDefault(); launchTool("uba"); });

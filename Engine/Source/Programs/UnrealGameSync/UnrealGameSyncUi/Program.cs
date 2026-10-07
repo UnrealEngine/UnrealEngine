@@ -35,7 +35,11 @@ namespace UnrealGameSyncUi
 		// A single sync/build job at a time, mirroring the WinForms client. Output is buffered for the log panel.
 		static readonly object s_jobLock = new object();
 		static Process? s_jobProcess;
+		// Includes draining redirected output and any post-process callback. Access under s_jobLock.
+		static Task? s_jobCompletion;
+		static CancellationTokenSource? s_jobCancellation;
 		static string s_jobDescription = String.Empty;
+		static string? s_jobResult;
 		static int s_jobChange;
 		static readonly ConcurrentQueue<string> s_jobLog = new ConcurrentQueue<string>();
 		// Counted as lines arrive: the log buffer is capped, so counting its contents stalls at the cap.
@@ -99,7 +103,14 @@ namespace UnrealGameSyncUi
 
 			WebApplication app = builder.Build();
 			app.UseDefaultFiles();
-			app.UseStaticFiles();
+			// The static file middleware sends ETag and Last-Modified but no Cache-Control, which lets the
+			// browser reuse a page for a tenth of its age without asking - days, for a ugs.js that had not
+			// changed in weeks - so a rebuilt UI kept running the old script. no-cache makes every load
+			// revalidate, which costs a 304 when nothing changed.
+			app.UseStaticFiles(new StaticFileOptions
+			{
+				OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache"
+			});
 
 			WorkspaceRegistry registry = app.Services.GetRequiredService<WorkspaceRegistry>();
 			File.WriteAllText(projectListMarker.FullName, String.Empty);
@@ -152,7 +163,7 @@ namespace UnrealGameSyncUi
 					{
 						lock (s_jobLock)
 						{
-							if (s_jobProcess != null && !s_jobProcess.HasExited)
+							if (s_jobCompletion != null && !s_jobCompletion.IsCompleted)
 							{
 								context.Response.StatusCode = StatusCodes.Status409Conflict;
 							}
@@ -362,7 +373,7 @@ namespace UnrealGameSyncUi
 				Task<string?> removeTask;
 				lock (s_jobLock)
 				{
-					if (s_jobProcess != null && !s_jobProcess.HasExited)
+					if (s_jobCompletion != null && !s_jobCompletion.IsCompleted)
 					{
 						return Results.Conflict(new { Error = "Wait for the running job to finish or cancel it before removing a project." });
 					}
@@ -621,6 +632,12 @@ namespace UnrealGameSyncUi
 					: Results.Json(new { Installed = false, result.Log, result.Error }, statusCode: 500);
 			});
 
+			// Opens ZenDashboard, the same way the editor's Zen status bar does: launch the binary when it is
+			// there, otherwise build it with UAT first. It is not checked in for any platform, so the first
+			// click in a workspace builds it; that runs as a job so its output reaches the log panel, and the
+			// dashboard opens once the build succeeds.
+			app.MapPost("/api/tools/zendashboard", LaunchZenDashboard);
+
 			// Opens the workspace in a local tool, the equivalent of the WinForms link row.
 			app.MapPost("/api/launch", async (UserWorkspaceSettings settings, LaunchRequest request, HttpContext context, ILoggerFactory loggerFactory) =>
 			{
@@ -702,34 +719,25 @@ namespace UnrealGameSyncUi
 			{
 				bool running;
 				string description;
+				string? result;
 				lock (s_jobLock)
 				{
-					running = s_jobProcess != null && !s_jobProcess.HasExited;
+					running = s_jobCompletion != null && !s_jobCompletion.IsCompleted;
 					description = s_jobDescription;
+					result = s_jobResult;
 				}
 				return Results.Json(new
 				{
 					Running = running,
 					Description = description,
+					Result = result,
 					Change = s_jobChange,
 					FileCount = s_jobFileCount,
 					Lines = s_jobLog.ToArray()
 				});
 			});
 
-			app.MapPost("/api/job/cancel", () =>
-			{
-				lock (s_jobLock)
-				{
-					if (s_jobProcess != null && !s_jobProcess.HasExited)
-					{
-						s_jobProcess.Kill(true);
-						s_jobLog.Enqueue("*** Cancelled by user ***");
-						return Results.Json(new { Cancelled = true });
-					}
-				}
-				return Results.Json(new { Cancelled = false });
-			});
+			app.MapPost("/api/job/cancel", () => Results.Json(new { Cancelled = CancelJob() }));
 
 			string url = $"http://127.0.0.1:{port}/";
 			WorkspaceRegistry.ActiveWorkspace? opened = registry.Current;
@@ -955,11 +963,12 @@ namespace UnrealGameSyncUi
 
 
 
-		private static bool TryStartProcessJob(string exe, List<string> args, string description, UserWorkspaceSettings settings, out string? error)
+		/// <param name="onExit">Returns the final status after the process exits and its output drains. Not called on cancellation.</param>
+		private static bool TryStartProcessJob(string exe, List<string> args, string description, UserWorkspaceSettings settings, out string? error, Func<int, string>? onExit = null)
 		{
 			lock (s_jobLock)
 			{
-				if (s_jobProcess != null && !s_jobProcess.HasExited)
+				if (s_jobCompletion != null && !s_jobCompletion.IsCompleted)
 				{
 					error = $"'{s_jobDescription}' is already running.";
 					return false;
@@ -968,6 +977,7 @@ namespace UnrealGameSyncUi
 				s_jobLog.Clear();
 				s_jobFileCount = 0;
 				s_jobDescription = description;
+				s_jobResult = null;
 				// Only a sync has a target changelist. Clearing it here keeps a later job - generating project
 				// files, say - from being reported against the change the last sync was aimed at.
 				s_jobChange = 0;
@@ -986,8 +996,8 @@ namespace UnrealGameSyncUi
 
 				Process process = new Process();
 				process.StartInfo = startInfo;
-				process.OutputDataReceived += (sender, e) => AppendJobLine(e.Data);
-				process.ErrorDataReceived += (sender, e) => AppendJobLine(e.Data);
+				process.OutputDataReceived += AppendProcessJobLine;
+				process.ErrorDataReceived += AppendProcessJobLine;
 
 				try
 				{
@@ -995,70 +1005,130 @@ namespace UnrealGameSyncUi
 				}
 				catch (Exception ex)
 				{
+					process.Dispose();
 					error = $"Unable to run '{exe}': {ex.Message}";
 					return false;
 				}
 
+				s_jobProcess = process;
+				s_jobCancellation = new CancellationTokenSource();
+				s_jobLog.Enqueue($"> {exe} {String.Join(' ', args)}");
 				process.BeginOutputReadLine();
 				process.BeginErrorReadLine();
-				s_jobProcess = process;
-				s_jobLog.Enqueue($"> {exe} {String.Join(' ', args)}");
+				s_jobCompletion = CompleteJobAsync(process, s_jobCancellation.Token, onExit);
 				error = null;
 				return true;
 			}
 		}
 
 		private static bool TryStartJob(UserWorkspaceSettings settings, List<string> ugsArgs, string description, out string? error)
+			=> TryStartProcessJob(s_ugsPath, ugsArgs, description, settings, out error);
+
+		private static bool CancelJob()
 		{
 			lock (s_jobLock)
 			{
-				if (s_jobProcess != null && !s_jobProcess.HasExited)
+				if (s_jobProcess == null || s_jobCompletion == null || s_jobCompletion.IsCompleted)
 				{
-					error = $"'{s_jobDescription}' is already running.";
 					return false;
 				}
-
-				s_jobLog.Clear();
-				s_jobFileCount = 0;
-				s_jobDescription = description;
-				// Only a sync has a target changelist. Clearing it here keeps a later job - generating project
-				// files, say - from being reported against the change the last sync was aimed at.
-				s_jobChange = 0;
-
-				ProcessStartInfo startInfo = new ProcessStartInfo(s_ugsPath)
+				// Cancellation also ends an output drain after the parent process has already exited.
+				AppendJobLine("*** Cancelled by user ***");
+				s_jobCancellation?.Cancel();
+				// Cancelling the drain can synchronously complete and dispose the job.
+				Process? process = s_jobProcess;
+				if (process == null)
 				{
-					WorkingDirectory = settings.RootDir.FullName,
-					RedirectStandardOutput = true,
-					RedirectStandardError = true,
-					UseShellExecute = false
-				};
-				foreach (string arg in ugsArgs)
-				{
-					startInfo.ArgumentList.Add(arg);
+					return true;
 				}
-
-				Process process = new Process();
-				process.StartInfo = startInfo;
-				process.OutputDataReceived += (sender, e) => AppendJobLine(e.Data);
-				process.ErrorDataReceived += (sender, e) => AppendJobLine(e.Data);
-
 				try
 				{
-					process.Start();
+					if (!process.HasExited)
+					{
+						process.Kill(true);
+					}
 				}
-				catch (Exception ex)
+				catch (InvalidOperationException) when (process.HasExited)
 				{
-					error = $"Unable to run '{s_ugsPath}': {ex.Message}";
-					return false;
+					// It exited between the check and Kill.
+				}
+				return true;
+			}
+		}
+
+		private static async Task CompleteJobAsync(Process process, CancellationToken cancellationToken, Func<int, string>? onExit = null)
+		{
+			TaskCompletionSource exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			void OnExited(object? sender, EventArgs args) => exited.TrySetResult();
+			try
+			{
+				// Wait for the parent independently of its pipes. A compiler server or daemon may
+				// inherit them, so only the final output drain has a deadline, never the build itself.
+				process.Exited += OnExited;
+				process.EnableRaisingEvents = true;
+				if (process.HasExited)
+				{
+					exited.TrySetResult();
+				}
+				await exited.Task;
+				using CancellationTokenSource drainCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+				drainCancellation.CancelAfter(TimeSpan.FromSeconds(2));
+				try
+				{
+					await process.WaitForExitAsync(drainCancellation.Token);
+				}
+				catch (OperationCanceledException) when (drainCancellation.IsCancellationRequested)
+				{
+					process.CancelOutputRead();
+					process.CancelErrorRead();
+					if (!cancellationToken.IsCancellationRequested)
+					{
+						AppendJobLine("Stopped waiting for output from child processes after the job exited.");
+					}
 				}
 
-				process.BeginOutputReadLine();
-				process.BeginErrorReadLine();
-				s_jobProcess = process;
+				string result = cancellationToken.IsCancellationRequested
+					? $"{s_jobDescription} cancelled."
+					: onExit?.Invoke(process.ExitCode) ?? (process.ExitCode == 0
+						? $"{s_jobDescription} completed."
+						: $"{s_jobDescription} failed (exit code {process.ExitCode}).");
+				SetJobResult(result);
+			}
+			catch (Exception ex)
+			{
+				SetJobResult($"Job completion failed: {ex.Message}");
+			}
+			finally
+			{
+				process.Exited -= OnExited;
+				lock (s_jobLock)
+				{
+					s_jobProcess = null;
+					s_jobCancellation?.Dispose();
+					s_jobCancellation = null;
+				}
+				process.Dispose();
+			}
+		}
 
-				s_jobLog.Enqueue($"> {s_ugsPath} {String.Join(' ', ugsArgs)}");
-				error = null;
-				return true;
+		private static void SetJobResult(string result)
+		{
+			lock (s_jobLock)
+			{
+				s_jobResult = result;
+				AppendJobLine(result);
+			}
+		}
+
+		private static void AppendProcessJobLine(object sender, DataReceivedEventArgs args)
+		{
+			lock (s_jobLock)
+			{
+				// Ignore any in-flight output from the previous job after its drain timed out.
+				if (ReferenceEquals(sender, s_jobProcess))
+				{
+					AppendJobLine(args.Data);
+				}
 			}
 		}
 
@@ -1188,15 +1258,157 @@ namespace UnrealGameSyncUi
 
 			// The visualizer follows WAYLAND_DISPLAY, then DISPLAY, so either kind of session starts it
 			// directly. Only a headless one has nothing for it to open a window on.
-			if (OperatingSystem.IsLinux() && String.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
-				&& String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+			error = GetGraphicalSessionError("UbaVisualizer");
+			if (error != null)
 			{
-				error = "UbaVisualizer needs a graphical session, but neither WAYLAND_DISPLAY nor DISPLAY is set.";
 				return null;
 			}
 
-			error = null;
 			return (visualizer.FullName, OperatingSystem.IsMacOS() ? Array.Empty<string>() : new[] { "-listen" });
+		}
+
+		private static IResult LaunchZenDashboard(UserWorkspaceSettings settings)
+		{
+			// POST actions are serialized by s_actionLock. Check before looking for the binary:
+			// an active build may already have created it but still be linking or packaging it.
+			lock (s_jobLock)
+			{
+				if (s_jobCompletion != null && !s_jobCompletion.IsCompleted)
+				{
+					return Results.Conflict(new { Error = $"'{s_jobDescription}' is already running." });
+				}
+			}
+
+			string? unavailable = GetGraphicalSessionError("ZenDashboard");
+			if (unavailable != null)
+			{
+				return Results.BadRequest(new { Error = unavailable });
+			}
+
+			string platform = OperatingSystem.IsMacOS() ? "Mac" : "Linux";
+			FileReference buildMarker = FileReference.Combine(UserSettings.GetConfigDir(settings.RootDir), $"ZenDashboard-{platform}.building");
+			if (!FileReference.Exists(buildMarker) && TryGetZenDashboardCommand(settings, out (string Exe, string[] Args) command))
+			{
+				return TryStartDetached(command.Exe, command.Args, settings.RootDir.FullName, out string? launchError)
+					? Results.Json(new { Launched = command.Exe })
+					: Results.Json(new { Error = launchError }, statusCode: 500);
+			}
+
+			FileReference runUat = FileReference.Combine(settings.RootDir, "Engine", "Build", "BatchFiles", "RunUAT.sh");
+			if (!FileReference.Exists(runUat))
+			{
+				return Results.Conflict(new { Error = $"{runUat} does not exist yet; sync the workspace first." });
+			}
+
+			// A failed/cancelled build can leave a partial Linux executable or Mac bundle. Keep
+			// this marker until a successful build, including across a restart of the UI server.
+			try
+			{
+				UserSettings.CreateConfigDir(buildMarker.Directory);
+				File.WriteAllText(buildMarker.FullName, String.Empty);
+			}
+			catch (Exception ex)
+			{
+				return Results.Json(new { Error = $"Could not prepare the ZenDashboard build: {ex.Message}" }, statusCode: 500);
+			}
+
+			List<string> args = new List<string> { runUat.FullName, "BuildTarget", "-Target=ZenDashboard", $"-Platform={platform}" };
+			// RunUAT.sh needs bash; /bin/sh may be dash and lose the bundled dotnet PATH.
+			bool started = TryStartProcessJob("/bin/bash", args, "Building ZenDashboard", settings, out string? error, exitCode =>
+			{
+				if (exitCode != 0)
+				{
+					return $"ZenDashboard build failed (exit code {exitCode}).";
+				}
+				if (!TryGetZenDashboardCommand(settings, out (string Exe, string[] Args) built))
+				{
+					return "The build succeeded but did not produce ZenDashboard where it was expected.";
+				}
+				FileReference.Delete(buildMarker);
+				return TryStartDetached(built.Exe, built.Args, settings.RootDir.FullName, out string? launchError)
+					? "ZenDashboard launched."
+					: launchError!;
+			});
+			return started
+				? Results.Json(new { Building = true, Command = String.Join(' ', args) })
+				: Results.Conflict(new { Error = error });
+		}
+
+		/// <summary>
+		/// Finds the ZenDashboard that BuildTarget produces, at the path FZenDashboardLauncher expects: the
+		/// app bundle on macOS, the bare executable on Linux. Always the Development configuration.
+		/// </summary>
+		private static bool TryGetZenDashboardCommand(UserWorkspaceSettings settings, out (string Exe, string[] Args) command)
+		{
+			if (OperatingSystem.IsMacOS())
+			{
+				DirectoryReference app = DirectoryReference.Combine(settings.RootDir, "Engine", "Binaries", "Mac", "ZenDashboard.app");
+				command = ("/usr/bin/open", new[] { "-n", "-a", app.FullName });
+				// UBT can leave an incomplete app bundle behind after a failed or cancelled build.
+				return FileReference.Exists(FileReference.Combine(app, "Contents", "MacOS", "ZenDashboard"));
+			}
+
+			FileReference exe = FileReference.Combine(settings.RootDir, "Engine", "Binaries", "Linux", "ZenDashboard");
+			command = (exe.FullName, Array.Empty<string>());
+			return FileReference.Exists(exe);
+		}
+
+		/// <summary>
+		/// Starts a GUI tool and leaves it running on its own, checking launch errors from the macOS helper.
+		/// </summary>
+		private static bool TryStartDetached(string exe, string[] args, string workingDirectory, out string? error)
+		{
+			try
+			{
+				ProcessStartInfo startInfo = new ProcessStartInfo(exe)
+				{
+					WorkingDirectory = workingDirectory,
+					UseShellExecute = false,
+					RedirectStandardError = exe == "/usr/bin/open"
+				};
+				foreach (string arg in args)
+				{
+					startInfo.ArgumentList.Add(arg);
+				}
+				using Process? process = Process.Start(startInfo);
+				if (process == null)
+				{
+					error = $"Could not launch {exe}: no process was started.";
+					return false;
+				}
+				if (startInfo.RedirectStandardError)
+				{
+					// open exits after launching the app; starting the helper alone does not mean it succeeded.
+					string launchError = process.StandardError.ReadToEnd();
+					process.WaitForExit();
+					if (process.ExitCode != 0)
+					{
+						error = $"Could not launch {exe} (exit code {process.ExitCode}): {launchError.Trim()}";
+						return false;
+					}
+				}
+				error = null;
+				return true;
+			}
+			catch (Exception ex)
+			{
+				error = $"Could not launch {exe}: {ex.Message}";
+				return false;
+			}
+		}
+
+		/// <summary>
+		/// Explains why a GUI tool cannot open a window here, or returns null when it can. macOS always has a
+		/// window server; a Linux session started over SSH may have neither WAYLAND_DISPLAY nor DISPLAY.
+		/// </summary>
+		private static string? GetGraphicalSessionError(string tool)
+		{
+			if (OperatingSystem.IsLinux() && String.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+				&& String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+			{
+				return $"{tool} needs a graphical session, but neither WAYLAND_DISPLAY nor DISPLAY is set.";
+			}
+			return null;
 		}
 
 		private static string? FindOnPath(string exe)
