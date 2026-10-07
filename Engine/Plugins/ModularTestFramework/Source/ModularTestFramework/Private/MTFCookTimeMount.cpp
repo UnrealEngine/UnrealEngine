@@ -20,7 +20,9 @@ namespace UE::MTF
 	// VNI to cook. Requiring CanContainVerse too keeps this to plugins that actually publish a VNI package.
 	static bool NeedsCookTimeVniMount(const IPlugin& Plugin)
 	{
-		return Plugin.CanContainVerse() && IsTestCompanionPlugin(Plugin);
+		return Plugin.CanContainVerse()
+			&& !Plugin.GetDescriptor().Modules.IsEmpty()
+			&& IsTestCompanionPlugin(Plugin);
 	}
 
 	static TArray<FString> GetCookTimeMountPluginNames()
