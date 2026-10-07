@@ -14,6 +14,8 @@
 #include "MeshPartitionEditorUtils.h"			// MeshPartition::EditorUtils::FPIEPathFixer
 #include "MeshPartitionClusterRegistry.h"		// MeshPartition::FClusterRegistry
 #include "IPIEAuthorizer.h"
+#include "ToolsetCore/ToolsetProvider.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 #include "MeshPartitionEditorSubsystem.generated.h"
 
@@ -23,6 +25,7 @@ class FAsyncCompilationNotification;
 
 namespace UE::MeshPartition
 {
+class AMeshPartition;
 class UMeshPartitionEditorComponent;
 class UModifierComponent;
 class APreviewSection;
@@ -65,8 +68,12 @@ struct FOnChangedEventInfo
 	const TMap<EChangeType, TSet<FBox>>& ChangedBounds;
 };
 
+/**
+ * Editor-side Mesh Partition services: preview/interactive section builds, PIE support, and authoring
+ * operations such as creating new Mesh Partitions.
+ */
 UCLASS(MinimalAPI)
-class UMeshPartitionEditorSubsystem : public UEditorSubsystem, public FTickableEditorObject, public MeshPartition::IMeshPartitionCompilerInterface, public IPIEAuthorizer
+class UMeshPartitionEditorSubsystem : public UEditorSubsystem, public FTickableEditorObject, public MeshPartition::IMeshPartitionCompilerInterface, public IPIEAuthorizer, public IToolsetProvider
 {
 	GENERATED_BODY()
 public:
@@ -86,6 +93,12 @@ public:
 	UE_API virtual void Deinitialize() override;
 
 	static UE_API UMeshPartitionEditorSubsystem* Get();
+
+	// Begin IToolsetProvider implementation
+	// Tools operate on the live subsystem (caches, builders, PIE state), not on the class default object.
+	virtual bool UsesInstanceDispatch() const override { return true; }
+	UE_API virtual UObject* ResolveToolDispatchTarget() const override;
+	// End IToolsetProvider implementation
 
 	static MeshPartition::FModifierGraphCache* GetGraphCache()
 	{
@@ -166,6 +179,32 @@ public:
 
 	UE_API int32 CountMeshPartitions(UWorld* World);
 
+	/**
+	* Create a rectangular Mesh Partition, partitioned into a grid of sections.
+	*
+	* @param MeshSize                  World space size of the generated mesh in X/Y.
+	* @param MeshResolution            Number of quads in X/Y for the whole generated mesh.
+	* @param SectionsResolution        Number of sections in X/Y. If either component is <= 0, the section layout is computed automatically from MaxTrianglesPerSection.
+	* @param MaxTrianglesPerSection    Maximum number of triangles per section, only used when SectionsResolution is computed automatically.
+	* @param LocationVolumesResolution Number of location volumes in X/Y to spawn and attach to the Mesh Partition. Zero (default) spawns none.
+	* @param Transform                 Placement of the generated mesh (centered on the transform origin).
+	* @param bSaveAndUnload            Save and unload sections as they are created. Requires a saved, world partitioned level. Resets the undo buffer.
+	* @param ExistingMeshPartition     If set, the generated sections are added to this Mesh Partition instead of spawning a new one.
+	* @param World                     World in which to create the Mesh Partition. Defaults to the world of ExistingMeshPartition, or the editor world.
+	* @return The created (or existing) Mesh Partition, or nullptr on failure. Errors are reported as script errors (raised as exceptions in Python).
+	*/
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"), Category="MeshPartition")
+	UE_API AMeshPartition* CreateRectangleMeshPartition(
+		FVector2D MeshSize,
+		FIntPoint MeshResolution,
+		FIntPoint SectionsResolution = FIntPoint(),
+		int32 MaxTrianglesPerSection = 500000,
+		FIntPoint LocationVolumesResolution = FIntPoint(),
+		const FTransform& Transform = FTransform(),
+		bool bSaveAndUnload = false,
+		AMeshPartition* ExistingMeshPartition = nullptr,
+		UWorld* World = nullptr);
+
 	void TrackGarbagePreviewSection(MeshPartition::APreviewSection* InPreviewSectionToDestroy);
 	void OnPostGC();
 
@@ -211,6 +250,9 @@ private:
 	// The editor does not GC incrementally nor at memory pressure and garbage preview section mesh data
 	// can represent a significant amount of memory over time.
 	int64 EstimatedGarbagePreviewSectionTotalMB = 0.;
+
+	// Keeps this class registered as a toolset while the subsystem is alive.
+	TUniquePtr<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
 };
 } // namespace UE::MeshPartition
 
