@@ -1230,14 +1230,31 @@ void FNiagaraEditorModule::StartupModule()
 
 			bool FoundParameterCollection = false;
 			bool FoundParameterDefinitions = false;
+			// Batches contain many assets of the same few classes; resolve each class once (IsInstanceOf has to find the class)
+			struct FClassResult
+			{
+				bool bIsParameterCollection;
+				bool bIsParameterDefinitions;
+			};
+			TMap<FTopLevelAssetPath, FClassResult> ClassResults;
 			for (const FAssetData& Asset : InAssets)
 			{
-				if (!FoundParameterCollection && Asset.IsInstanceOf(UNiagaraParameterCollection::StaticClass()))
+				FClassResult Result;
+				if (const FClassResult* CachedResult = ClassResults.Find(Asset.AssetClassPath))
+				{
+					Result = *CachedResult;
+				}
+				else
+				{
+					Result = { Asset.IsInstanceOf(UNiagaraParameterCollection::StaticClass()), Asset.IsInstanceOf(UNiagaraParameterDefinitions::StaticClass()) };
+					ClassResults.Add(Asset.AssetClassPath, Result);
+				}
+				if (!FoundParameterCollection && Result.bIsParameterCollection)
 				{
 					FoundParameterCollection = true;
 					continue;
 				}
-				else if (!FoundParameterDefinitions && Asset.IsInstanceOf(UNiagaraParameterDefinitions::StaticClass()))
+				else if (!FoundParameterDefinitions && Result.bIsParameterDefinitions)
 				{
 					FoundParameterDefinitions = true;
 					continue;
