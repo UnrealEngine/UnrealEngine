@@ -41,6 +41,7 @@ public:
 	FOnDemandContainerLoadTask(
 		FString InContainerName,
 		FString InDirectoryPath,
+		const TMap<FGuid, FAES::FAESKey>& InEncryptionKeys,
 		const FContainerLoadCloudContext& InCloudContext);
 
 	/**
@@ -81,6 +82,7 @@ private:
 	FString ContainerName;          // bare base ("pakchunk100iad-WindowsClient")
 	FString DisplayContainerName;   // with extension ("pakchunk100iad-WindowsClient.uondemandtoc")
 	FString DirectoryPath;
+	TMap<FGuid, FAES::FAESKey> EncryptionKeys;
 	FContainerLoadCloudContext CloudContext;
 
 	// Per-container assets built in LoadFromView and consumed by

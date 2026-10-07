@@ -52,6 +52,24 @@ struct FIoStoreAssetInfo
 	uint64 InclusiveCompressedSize = 0;
 
 	FIoStoreAssetInfo() = default;
+
+	/** True when this entry came from a .uondemandtoc rather than a .utoc. */
+	bool IsOnDemandContainer() const { return ContainerName.EndsWith(TEXT(".uondemandtoc")); }
+};
+
+/**
+ * Which container variant to follow when a dependency exists in BOTH a .utoc and
+ * its same-named .uondemandtoc twin. Purely a tie-breaker: a dependency present in
+ * only one of the two always resolves to that one.
+ *
+ * The two files carry different metadata for the same chunks -- the .utoc has the
+ * directory index (file names, container flags) and the .uondemandtoc has the tag
+ * sets -- so which one you follow changes what the dependency view can show.
+ */
+enum class EContainerVariantPreference : uint8
+{
+	Utoc,
+	OnDemandToc,
 };
 
 /**
@@ -180,11 +198,32 @@ public:
 	const TMap<FPackageId, TArray<FAssetDependency>>& GetPackageIdToReferencers() const { return Assets.GetPackageIdToReferencers(); }
 	TSharedPtr<FIoContainerMetaReader> GetMetaReader() const { return MetaReader; }
 
+	/**
+	 * Find an asset by its PackageId, preferring the given container variant when the
+	 * chunk exists in both a .utoc and its .uondemandtoc twin. Thread-safe.
+	 */
+	TSharedPtr<FIoStoreAssetInfo> FindAssetByPackageId(
+		const FPackageId& PackageId,
+		EContainerVariantPreference Preference);
+
 	/** Find an asset by its PackageId. Thread-safe (locks internally). */
 	TSharedPtr<FIoStoreAssetInfo> FindAssetByPackageId(const FPackageId& PackageId);
 
 	/** Find an asset by its ChunkId. Thread-safe (locks internally). */
 	TSharedPtr<FIoStoreAssetInfo> FindAssetByChunkId(const FIoChunkId& ChunkId);
+
+	/**
+	 * Container-variant tie-breaker; see FAssetCollection::ResolvePreferredVariant.
+	 * Thread-safe (locks internally), matching FindAssetByPackageId — it reads
+	 * ContainerChunkMaps, which Empty() clears when a second build is loaded.
+	 */
+	TSharedPtr<FIoStoreAssetInfo> ResolvePreferredVariant(
+		const TSharedPtr<FIoStoreAssetInfo>& InAsset,
+		EContainerVariantPreference Preference) const
+	{
+		FScopeLock Lock(&Assets.GetDataLock());
+		return Assets.ResolvePreferredVariant(InAsset, Preference);
+	}
 
 	/** Source of currently-loaded data (path or "cloud: <namespace>/<bucket>/<buildid>"). Thread-safe. */
 	FString GetLoadedBuildSource() const
@@ -229,10 +268,10 @@ private:
 	static EOnDemandTocFormat DetectOnDemandTocFormat(const FString& TocFilename);
 
 	/** Load + process all containers from a single V1 (MemoryMapped) on-demand TOC. */
-	void LoadOnDemandTocV1(const FString& TocFile, const FString& DirectoryPath);
+	void LoadOnDemandTocV1(const FString& TocFile, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys);
 
 	/** Load + process all containers from a single V2 (Partitions) on-demand TOC. */
-	void LoadOnDemandTocV2(const FString& TocFile, const FString& DirectoryPath);
+	void LoadOnDemandTocV2(const FString& TocFile, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys);
 
 	/**
 	 * Per-container processing shared between V1 and V2.
@@ -242,7 +281,7 @@ private:
 	 * in both. Defined in the .cpp because all callers live there.
 	 */
 	template<typename ContainerViewT>
-	void ProcessOnDemandContainerView(const ContainerViewT& ContainerView, const FString& DirectoryPath);
+	void ProcessOnDemandContainerView(const ContainerViewT& ContainerView, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys);
 
 	FString FindDirectoryWithTocFiles(const FString& RootDirectory);
 

@@ -70,6 +70,7 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	// Create root node
 	RootNode = MakeShared<FGraphNode>();
 	RootNode->AssetInfo = RootAsset;
+	RootNode->DisplayName = DisplayNameFor(RootAsset);
 	RootNode->Position = FVector2D(0, 0);
 	RootNode->Size = FVector2D(NodeWidth, NodeHeight);
 	RootNode->bIsRoot = true;
@@ -141,13 +142,13 @@ void SDependencyGraphPanel::CreateDependencyNodes(TSharedPtr<FGraphNode> ParentN
 	// Process hard dependencies
 	for (const FAssetDependency& Dependency : ParentAsset->HardDependencies)
 	{
-		const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(Dependency.PackageId);
-		if (!DepAssetPtr || !DepAssetPtr->IsValid())
+		TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = LookupAsset(Dependency.PackageId);
+		if (!DepAssetPtr.IsValid())
 		{
 			continue;
 		}
 
-		TSharedPtr<FIoStoreAssetInfo> DepAsset = *DepAssetPtr;
+		TSharedPtr<FIoStoreAssetInfo> DepAsset = DepAssetPtr;
 		TSharedPtr<FGraphNode>* ExistingNodePtr = CreatedNodes.Find(Dependency.PackageId);
 
 		if (ExistingNodePtr)
@@ -160,6 +161,7 @@ void SDependencyGraphPanel::CreateDependencyNodes(TSharedPtr<FGraphNode> ParentN
 			// Create new node
 			TSharedPtr<FGraphNode> DepNode = MakeShared<FGraphNode>();
 			DepNode->AssetInfo = DepAsset;
+			DepNode->DisplayName = DisplayNameFor(DepAsset);
 			DepNode->Position = FVector2D(ChildX, CurrentY);
 			DepNode->Size = FVector2D(NodeWidth, NodeHeight);
 
@@ -182,13 +184,13 @@ void SDependencyGraphPanel::CreateDependencyNodes(TSharedPtr<FGraphNode> ParentN
 	// Process soft dependencies
 	for (const FAssetDependency& Dependency : ParentAsset->SoftDependencies)
 	{
-		const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(Dependency.PackageId);
-		if (!DepAssetPtr || !DepAssetPtr->IsValid())
+		TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = LookupAsset(Dependency.PackageId);
+		if (!DepAssetPtr.IsValid())
 		{
 			continue;
 		}
 
-		TSharedPtr<FIoStoreAssetInfo> DepAsset = *DepAssetPtr;
+		TSharedPtr<FIoStoreAssetInfo> DepAsset = DepAssetPtr;
 		TSharedPtr<FGraphNode>* ExistingNodePtr = CreatedNodes.Find(Dependency.PackageId);
 
 		if (ExistingNodePtr)
@@ -201,6 +203,7 @@ void SDependencyGraphPanel::CreateDependencyNodes(TSharedPtr<FGraphNode> ParentN
 			// Create new node
 			TSharedPtr<FGraphNode> DepNode = MakeShared<FGraphNode>();
 			DepNode->AssetInfo = DepAsset;
+			DepNode->DisplayName = DisplayNameFor(DepAsset);
 			DepNode->Position = FVector2D(ChildX, CurrentY);
 			DepNode->Size = FVector2D(NodeWidth, NodeHeight);
 
@@ -251,13 +254,13 @@ void SDependencyGraphPanel::CreateReferencerNodes(TSharedPtr<FGraphNode> ChildNo
 	// Process all referencers
 	for (const FAssetDependency& Referencer : *Referencers)
 	{
-		const TSharedPtr<FIoStoreAssetInfo>* RefAssetPtr = LookupAsset(Referencer.PackageId);
-		if (!RefAssetPtr || !RefAssetPtr->IsValid())
+		TSharedPtr<FIoStoreAssetInfo> RefAssetPtr = LookupAsset(Referencer.PackageId);
+		if (!RefAssetPtr.IsValid())
 		{
 			continue;
 		}
 
-		TSharedPtr<FIoStoreAssetInfo> RefAsset = *RefAssetPtr;
+		TSharedPtr<FIoStoreAssetInfo> RefAsset = RefAssetPtr;
 		TSharedPtr<FGraphNode>* ExistingNodePtr = CreatedNodes.Find(Referencer.PackageId);
 
 		if (ExistingNodePtr)
@@ -278,6 +281,7 @@ void SDependencyGraphPanel::CreateReferencerNodes(TSharedPtr<FGraphNode> ChildNo
 			// Create new node
 			TSharedPtr<FGraphNode> RefNode = MakeShared<FGraphNode>();
 			RefNode->AssetInfo = RefAsset;
+			RefNode->DisplayName = DisplayNameFor(RefAsset);
 			RefNode->Position = FVector2D(ParentX, CurrentY);
 			RefNode->Size = FVector2D(NodeWidth, NodeHeight);
 
@@ -383,6 +387,7 @@ void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoSto
 		{
 			TSharedPtr<FGraphNode> Node = MakeShared<FGraphNode>();
 			Node->AssetInfo = Asset;
+			Node->DisplayName = DisplayNameFor(Asset);
 			Node->Size = FVector2D(NodeWidth, NodeHeight);
 
 			if (SelectedAsset.IsValid() && Asset == SelectedAsset)
@@ -583,6 +588,13 @@ void SDependencyGraphPanel::RebuildGraphContainers(const TArray<TSharedPtr<FIoSt
 
 		TSharedPtr<FGraphNode> SourceNode = *SourceNodePtr;
 
+		// Resolve targets in the source's own container type rather than the "Follow:" preference: a
+		// .utoc and its .uondemandtoc twin list the same packages, so resolving to the other type would
+		// count a dependency inside the pair as an edge to the twin.
+		const EContainerVariantPreference SourcePreference = SourceAssets[0]->IsOnDemandContainer()
+			? EContainerVariantPreference::OnDemandToc
+			: EContainerVariantPreference::Utoc;
+
 		// Count dependencies to other containers
 		TMap<FString, int32> HardDepsToContainer;
 		TMap<FString, int32> SoftDepsToContainer;
@@ -592,10 +604,10 @@ void SDependencyGraphPanel::RebuildGraphContainers(const TArray<TSharedPtr<FIoSt
 			// Count hard dependencies
 			for (const FAssetDependency& Dep : SourceAsset->HardDependencies)
 			{
-				const TSharedPtr<FIoStoreAssetInfo>* TargetAssetPtr = LookupAsset(Dep.PackageId);
-				if (TargetAssetPtr && TargetAssetPtr->IsValid())
+				TSharedPtr<FIoStoreAssetInfo> TargetAssetPtr = LookupAsset(Dep.PackageId, SourcePreference);
+				if (TargetAssetPtr.IsValid())
 				{
-					const FString& TargetContainer = (*TargetAssetPtr)->ContainerName;
+					const FString& TargetContainer = TargetAssetPtr->ContainerName;
 					if (TargetContainer != SourceContainer)
 					{
 						HardDepsToContainer.FindOrAdd(TargetContainer)++;
@@ -606,10 +618,10 @@ void SDependencyGraphPanel::RebuildGraphContainers(const TArray<TSharedPtr<FIoSt
 			// Count soft dependencies
 			for (const FAssetDependency& Dep : SourceAsset->SoftDependencies)
 			{
-				const TSharedPtr<FIoStoreAssetInfo>* TargetAssetPtr = LookupAsset(Dep.PackageId);
-				if (TargetAssetPtr && TargetAssetPtr->IsValid())
+				TSharedPtr<FIoStoreAssetInfo> TargetAssetPtr = LookupAsset(Dep.PackageId, SourcePreference);
+				if (TargetAssetPtr.IsValid())
 				{
-					const FString& TargetContainer = (*TargetAssetPtr)->ContainerName;
+					const FString& TargetContainer = TargetAssetPtr->ContainerName;
 					if (TargetContainer != SourceContainer)
 					{
 						SoftDepsToContainer.FindOrAdd(TargetContainer)++;
@@ -954,7 +966,9 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 	FVector2D ScreenPos = GetNodeScreenPosition(Node);
 	FVector2D ScreenSize = Node->Size * ZoomLevel;
 
-	// Determine node color - Green for selected, Blue for matched, Red for all others
+	// Selection and regex-match colors deliberately take precedence over the
+	// container-variant color below: the search highlight is what the user is actively
+	// looking for, so it must never be masked by the variant tint.
 	FLinearColor NodeColor;
 	if (Node == SelectedNode)
 	{
@@ -964,9 +978,13 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 	{
 		NodeColor = FLinearColor(0.0f, 0.4f, 0.9f); // Blue for search matches
 	}
+	else if (Node->AssetInfo.IsValid() && Node->AssetInfo->IsOnDemandContainer())
+	{
+		NodeColor = FLinearColor(0.55f, 0.15f, 0.7f); // Purple for .uondemandtoc content
+	}
 	else
 	{
-		NodeColor = FLinearColor(0.7f, 0.0f, 0.0f); // Red for all other nodes
+		NodeColor = FLinearColor(0.7f, 0.0f, 0.0f); // Red for .utoc / resident content
 	}
 
 	// Draw node background
@@ -1003,7 +1021,7 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 	FontInfo.Size = FMath::Max(8.0f, 10.0f * ZoomLevel);
 
 	// Extract just the filename from the full path
-	FString FullPath = Node->AssetInfo->FileName;
+	FString FullPath = Node->DisplayName;
 	FString NodeText = FPaths::GetCleanFilename(FullPath);
 
 	// Remove extension if present
@@ -1340,7 +1358,7 @@ FText SDependencyGraphPanel::GetTooltipText() const
 			TEXT("Compressed: %.2f MB\n")
 			TEXT("Hard Dependencies: %d\n")
 			TEXT("Soft Dependencies: %d"),
-			*Asset->FileName,
+			*HoveredNode->DisplayName,
 			*ChunkIdStr,
 			*PackageIdStr,
 			*Asset->ContainerName,
@@ -1399,7 +1417,7 @@ void SDependencyGraphPanel::PerformSearch()
 		else if (Node->AssetInfo.IsValid())
 		{
 			// Match against filename
-			FRegexMatcher FilenameMatcher(Pattern, Node->AssetInfo->FileName);
+			FRegexMatcher FilenameMatcher(Pattern, Node->DisplayName);
 			if (FilenameMatcher.FindNext())
 			{
 				bMatches = true;
@@ -1859,7 +1877,7 @@ void SDependencyGraphPanel::CopyTreeToClipboardHelper(TSharedPtr<FGraphNode> Nod
 			FString ChunkIdStr;
 			Node->AssetInfo->ChunkId.ToString(ChunkIdStr);
 			SelectedNodeInfo = FString::Printf(TEXT("[SELECTED] %s (0x%s) %s\n"),
-				*Node->AssetInfo->FileName,
+				*Node->DisplayName,
 				*ChunkIdStr,
 				*Node->AssetInfo->ContainerName);
 		}
@@ -1989,7 +2007,7 @@ void SDependencyGraphPanel::CopyNodeAssetToClipboard()
 			TEXT("Partition: %d\n")
 			TEXT("Hard Dependencies: %d\n")
 			TEXT("Soft Dependencies: %d"),
-			*Asset->FileName,
+			*RightClickedNode->DisplayName,
 			*ChunkIdStr,
 			*PackageIdStr,
 			*Asset->ContainerName,
@@ -2008,13 +2026,13 @@ void SDependencyGraphPanel::CopyNodeAssetToClipboard()
 			for (const FAssetDependency& HardDep : Asset->HardDependencies)
 			{
 				// Try to find the dependency asset to get its chunk ID
-				const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(HardDep.PackageId);
-				if (DepAssetPtr && DepAssetPtr->IsValid())
+				TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = LookupAsset(HardDep.PackageId);
+				if (DepAssetPtr.IsValid())
 				{
 					FString DepChunkIdStr;
-					(*DepAssetPtr)->ChunkId.ToString(DepChunkIdStr);
+					DepAssetPtr->ChunkId.ToString(DepChunkIdStr);
 					AssetText += FString::Printf(TEXT("  - %s (0x%s)\n"),
-						*(*DepAssetPtr)->FileName,
+						*(DisplayNameResolver ? DisplayNameResolver(DepAssetPtr) : DepAssetPtr->FileName),
 						*DepChunkIdStr);
 				}
 				else
@@ -2032,13 +2050,13 @@ void SDependencyGraphPanel::CopyNodeAssetToClipboard()
 			for (const FAssetDependency& SoftDep : Asset->SoftDependencies)
 			{
 				// Try to find the dependency asset to get its chunk ID
-				const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(SoftDep.PackageId);
-				if (DepAssetPtr && DepAssetPtr->IsValid())
+				TSharedPtr<FIoStoreAssetInfo> DepAssetPtr = LookupAsset(SoftDep.PackageId);
+				if (DepAssetPtr.IsValid())
 				{
 					FString DepChunkIdStr;
-					(*DepAssetPtr)->ChunkId.ToString(DepChunkIdStr);
+					DepAssetPtr->ChunkId.ToString(DepChunkIdStr);
 					AssetText += FString::Printf(TEXT("  - %s (0x%s)\n"),
-						*(*DepAssetPtr)->FileName,
+						*(DisplayNameResolver ? DisplayNameResolver(DepAssetPtr) : DepAssetPtr->FileName),
 						*DepChunkIdStr);
 				}
 				else
@@ -2091,7 +2109,7 @@ void SDependencyGraphPanel::BuildTreeTextRecursive(TSharedPtr<FGraphNode> Node, 
 
 		NodeInfo = FString::Printf(TEXT("%s%s (0x%s) %s\n"),
 			*IndentStr,
-			*Node->AssetInfo->FileName,
+			*Node->DisplayName,
 			*ChunkIdStr,
 			*Node->AssetInfo->ContainerName);
 	}
@@ -2217,7 +2235,7 @@ void SDependencyGraphPanel::BuildReferencerTreeTextRecursive(TSharedPtr<FGraphNo
 				PathNode->AssetInfo->ChunkId.ToString(ChunkIdStr);
 				OutText += FString::Printf(TEXT("%s%s (0x%s) %s\n"),
 					*IndentStr,
-					*PathNode->AssetInfo->FileName,
+					*PathNode->DisplayName,
 					*ChunkIdStr,
 					*PathNode->AssetInfo->ContainerName);
 			}

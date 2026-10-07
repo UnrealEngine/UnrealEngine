@@ -113,6 +113,42 @@ MaxConcurrentContainerLoads=20
 - **Mid-range systems** (16 GB RAM): 20 (default)
 - **Low-end systems** (8 GB RAM): 10-15
 
+## Encrypted containers
+
+A container with a non-zero `EncryptionKeyGuid` is only readable with the AES key registered under that GUID.
+Keys come from:
+
+1. Every `crypto.json` found (recursively) under the load directory.
+2. For cloud builds, a `crypto.json` located through `+CryptoJsonSearchPath=` templates in the `[IoStoreDependencyViewer]`
+   section of `Engine.ini` (see `PackagedConfig/DefaultEngine.ini`); the match is copied into
+   `<download dir>/<platform>/Metadata/` and then loaded as in 1.
+3. The command line, which applies to `-path`, `-ini`, cloud (`-namespace/-bucket/-BuildId`), GUI and `-Script` loads:
+   - `-cryptokeys=<file>[+<file>...]` - keychain files in the UnrealPak/IoStore `crypto.json` format. Paths that
+     contain `+` (build-share paths) work: a `+` only splits where the text before it is an existing file.
+   - `-cryptokey=<GUID>:<base64 key>[,<GUID>:<base64 key>...]` - inline keys, e.g. a module key from Content Service.
+     Each key must decode to exactly 32 bytes. The viewer removes these arguments before the engine logs its
+     command line, but they stay visible in the OS process list; prefer `-cryptokeys` for shared machines.
+
+A command-line key replaces a `crypto.json` key with the same GUID. An invalid `-cryptokeys` file or `-cryptokey`
+entry fails the run with exit code 1. Only key GUIDs are logged, never key bytes.
+
+```bash
+IoStoreDependencyViewer.exe -ExportDeps -path=<module dir> -cryptokeys=<module>/crypto.json -output=deps.json -unattended
+IoStoreDependencyViewer.exe -ExportDeps -path=<module dir> -cryptokey=<GUID>:<base64 key> -output=deps.json -unattended
+```
+
+Keychain file format: keys listed under `SecondaryEncryptionKeys` keep their `Guid`. The engine's keychain loader
+stores the primary `EncryptionKey` under the zero GUID only, so a per-container key must either be listed under
+`SecondaryEncryptionKeys` or carry a `Guid` field on `EncryptionKey` (the viewer registers it under both GUIDs).
+
+```json
+{
+    "SecondaryEncryptionKeys": [
+        { "Name": "module", "Guid": "<32 hex digits>", "Key": "<base64 of 32 bytes>" }
+    ]
+}
+```
+
 ## Notes
 
 - This tool does NOT modify any engine or game code

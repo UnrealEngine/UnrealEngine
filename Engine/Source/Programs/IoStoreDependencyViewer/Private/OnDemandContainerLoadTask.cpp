@@ -8,9 +8,11 @@
 FOnDemandContainerLoadTask::FOnDemandContainerLoadTask(
 	FString InContainerName,
 	FString InDirectoryPath,
+	const TMap<FGuid, FAES::FAESKey>& InEncryptionKeys,
 	const FContainerLoadCloudContext& InCloudContext)
 	: ContainerName(MoveTemp(InContainerName))
 	, DirectoryPath(MoveTemp(InDirectoryPath))
+	, EncryptionKeys(InEncryptionKeys)
 	, CloudContext(InCloudContext)
 {
 	// Display name carries the source extension so the GUI / JSON / clipboard
@@ -48,7 +50,7 @@ FIoBuffer FOnDemandContainerLoadTask::FetchHeaderViaSiblingZen(const FIoChunkId&
 	TUniquePtr<FIoStoreReaderZenBuild> TempZenReader = MakeUnique<FIoStoreReaderZenBuild>();
 	FIoStatus TempStatus = TempZenReader->Initialize(
 		ContainerPath,
-		TMap<FGuid, FAES::FAESKey>(),
+		EncryptionKeys,
 		CloudContext.ZenExePath,
 		CloudContext.OidcExePath,
 		CloudContext.CloudNamespace,

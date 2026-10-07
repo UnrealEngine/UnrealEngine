@@ -8,9 +8,112 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
-#include "Misc/KeyChainUtilities.h"
+#include "Dom/JsonObject.h"
+#include "Misc/Base64.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogIoStoreConfig, Log, All);
+
+namespace
+{
+	bool DecodeAesKey(const FString& KeyBase64, FAES::FAESKey& OutKey)
+	{
+		TArray<uint8> KeyBytes;
+		if (!FBase64::Decode(KeyBase64, KeyBytes) || KeyBytes.Num() != FAES::FAESKey::KeySize)
+		{
+			return false;
+		}
+		FMemory::Memcpy(OutKey.Key, KeyBytes.GetData(), FAES::FAESKey::KeySize);
+		return true;
+	}
+
+	// -cryptokeys and -cryptokey differ by one letter, so an inline key is easy to pass to the
+	// file-list switch by mistake. The value then fails to resolve as a path and would be
+	// echoed verbatim into OutError, which the caller logs at Error verbosity. Redact anything
+	// shaped like key material before it can reach a log. A Windows path keeps its drive letter
+	// because "D" does not parse as a GUID.
+	FString RedactIfKeyLike(const FString& Value)
+	{
+		int32 ColonIndex = INDEX_NONE;
+		if (Value.FindChar(TEXT(':'), ColonIndex))
+		{
+			FGuid Parsed;
+			const FString GuidPart = Value.Left(ColonIndex);
+			if (FGuid::Parse(GuidPart, Parsed))
+			{
+				return GuidPart + TEXT(":<redacted>");
+			}
+		}
+
+		FAES::FAESKey Unused;
+		if (DecodeAesKey(Value, Unused))
+		{
+			return TEXT("<redacted>");
+		}
+
+		return Value;
+	}
+
+	bool AddUniqueKey(const FGuid& Guid, const FAES::FAESKey& Key, TMap<FGuid, FAES::FAESKey>& InOutKeys, FString& OutError)
+	{
+		if (const FAES::FAESKey* ExistingKey = InOutKeys.Find(Guid))
+		{
+			if (!(*ExistingKey == Key))
+			{
+				OutError = FString::Printf(TEXT("GUID %s is given more than once with different keys"), *Guid.ToString());
+				return false;
+			}
+			return true;
+		}
+		InOutKeys.Add(Guid, Key);
+		return true;
+	}
+
+	// Build-share paths contain '+' (e.g. "++Fortnite+Main-CL-<cl>"), so a '+' only separates files where the text
+	// before it names an existing file.
+	bool SplitKeyChainFileList(const FString& FileList, TArray<FString>& OutFiles, FString& OutError)
+	{
+		TArray<FString> Segments;
+		FileList.ParseIntoArray(Segments, TEXT("+"), /*InCullEmpty*/ false);
+
+		FString Pending;
+		bool bHasPending = false;
+		for (const FString& Segment : Segments)
+		{
+			if (bHasPending)
+			{
+				Pending += TEXT("+");
+				Pending += Segment;
+			}
+			else
+			{
+				Pending = Segment;
+				bHasPending = true;
+			}
+
+			if (!Pending.IsEmpty() && FPaths::FileExists(Pending))
+			{
+				OutFiles.Add(Pending);
+				bHasPending = false;
+			}
+		}
+
+		if (bHasPending && !Pending.IsEmpty())
+		{
+			OutError = FString::Printf(TEXT("Cannot read keychain file '%s'"), *RedactIfKeyLike(Pending));
+			return false;
+		}
+		return true;
+	}
+
+	TMap<FGuid, FAES::FAESKey>& GetMutableCommandLineEncryptionKeys()
+	{
+		static TMap<FGuid, FAES::FAESKey> CommandLineKeys;
+		return CommandLineKeys;
+	}
+}
 
 namespace IoStoreConfig
 {
@@ -331,40 +434,27 @@ namespace IoStoreConfig
 		{
 			UE_LOGF(LogIoStoreConfig, Display, "  Loading: %ls", *CryptoFile);
 
-			// Use the refactored KeyChainUtilities::LoadKeyChainFromFileEx without signing keys
-			// (signing keys require engine crypto system which isn't initialized in standalone tools)
-			FKeyChain KeyChain;
-			KeyChainUtilities::FKeyChainLoadResult Result = KeyChainUtilities::LoadKeyChainFromFileEx(
-				CryptoFile,
-				KeyChain,
-				KeyChainUtilities::EKeyChainLoadFlags::None  // Don't load signing keys
-			);
-
-			if (!Result.IsOk())
+			TMap<FGuid, FAES::FAESKey> FileKeys;
+			FString Error;
+			if (!LoadKeyChainFile(CryptoFile, FileKeys, Error))
 			{
-				UE_LOGF(LogIoStoreConfig, Warning, "    Failed to load: %ls", *Result.ErrorMessage);
+				UE_LOGF(LogIoStoreConfig, Warning, "    Failed to load: %ls", *Error);
 				continue;
 			}
 
-			// Convert FKeyChain to TMap<FGuid, FAES::FAESKey>
-			const TMap<FGuid, FNamedAESKey>& EncryptionKeys = KeyChain.GetEncryptionKeys();
-			for (const auto& Pair : EncryptionKeys)
+			for (const TPair<FGuid, FAES::FAESKey>& Pair : FileKeys)
 			{
-				const FGuid& Guid = Pair.Key;
-				const FNamedAESKey& NamedKey = Pair.Value;
-
-				// Check for duplicate keys with different values (warning)
-				if (OutKeys.Contains(Guid))
+				if (const FAES::FAESKey* ExistingKey = OutKeys.Find(Pair.Key))
 				{
-					if (FMemory::Memcmp(OutKeys[Guid].Key, NamedKey.Key.Key, sizeof(FAES::FAESKey::Key)) != 0)
+					if (!(*ExistingKey == Pair.Value))
 					{
-						UE_LOGF(LogIoStoreConfig, Warning, "    Key GUID %ls found in multiple crypto.json files with different values! Using first occurrence.", *Guid.ToString());
+						UE_LOGF(LogIoStoreConfig, Warning, "    Key GUID %ls found in multiple crypto.json files with different values! Using first occurrence.", *Pair.Key.ToString());
 					}
 				}
 				else
 				{
-					OutKeys.Add(Guid, NamedKey.Key);
-					UE_LOGF(LogIoStoreConfig, Display, "    Loaded key: %ls (Name: %ls)", *Guid.ToString(), *NamedKey.Name);
+					OutKeys.Add(Pair.Key, Pair.Value);
+					UE_LOGF(LogIoStoreConfig, Display, "    Loaded key: %ls", *Pair.Key.ToString());
 					TotalKeysLoaded++;
 				}
 			}
@@ -372,6 +462,228 @@ namespace IoStoreConfig
 
 		UE_LOGF(LogIoStoreConfig, Display, "Successfully loaded %d unique encryption key(s) from %d file(s)", TotalKeysLoaded, CryptoFiles.Num());
 		return TotalKeysLoaded > 0;
+	}
+
+	bool LoadKeyChainFile(const FString& FilePath, TMap<FGuid, FAES::FAESKey>& OutKeys, FString& OutError)
+	{
+		OutKeys.Empty();
+
+		FString JsonText;
+		if (!FFileHelper::LoadFileToString(JsonText, *FilePath))
+		{
+			OutError = FString::Printf(TEXT("Cannot read keychain file '%s'"), *RedactIfKeyLike(FilePath));
+			return false;
+		}
+
+		TSharedPtr<FJsonObject> RootObject;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JsonText), RootObject) || !RootObject.IsValid())
+		{
+			OutError = FString::Printf(TEXT("Keychain file '%s' is not valid JSON"), *FilePath);
+			return false;
+		}
+
+		TMap<FGuid, FAES::FAESKey> FileKeys;
+
+		const TSharedPtr<FJsonObject>* PrimaryKeyObject = nullptr;
+		if (RootObject->TryGetObjectField(TEXT("EncryptionKey"), PrimaryKeyObject))
+		{
+			FString KeyBase64;
+			// Matches LoadKeyChainFromFileEx, which treats an empty primary key as "no primary key".
+			if ((*PrimaryKeyObject)->TryGetStringField(TEXT("Key"), KeyBase64) && !KeyBase64.IsEmpty())
+			{
+				FAES::FAESKey Key;
+				if (!DecodeAesKey(KeyBase64, Key))
+				{
+					OutError = FString::Printf(TEXT("Keychain file '%s': EncryptionKey.Key is not base64 of %d bytes"), *FilePath, FAES::FAESKey::KeySize);
+					return false;
+				}
+				FileKeys.Add(FGuid(), Key);
+
+				FString GuidText;
+				if ((*PrimaryKeyObject)->TryGetStringField(TEXT("Guid"), GuidText) && !GuidText.IsEmpty())
+				{
+					FGuid Guid;
+					if (FGuid::Parse(GuidText, Guid))
+					{
+						FileKeys.Add(Guid, Key);
+					}
+					else
+					{
+						UE_LOGF(LogIoStoreConfig, Warning, "Keychain file '%ls': EncryptionKey.Guid is not a valid GUID; the key is registered under the zero GUID only", *FilePath);
+					}
+				}
+			}
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* SecondaryKeyArray = nullptr;
+		if (RootObject->TryGetArrayField(TEXT("SecondaryEncryptionKeys"), SecondaryKeyArray))
+		{
+			for (int32 EntryIndex = 0; EntryIndex < SecondaryKeyArray->Num(); ++EntryIndex)
+			{
+				const TSharedPtr<FJsonObject>* EntryObject = nullptr;
+				FString GuidText;
+				FString KeyBase64;
+				FGuid Guid;
+				FAES::FAESKey Key;
+				if (!(*SecondaryKeyArray)[EntryIndex]->TryGetObject(EntryObject)
+					|| !(*EntryObject)->TryGetStringField(TEXT("Guid"), GuidText)
+					|| !FGuid::Parse(GuidText, Guid))
+				{
+					OutError = FString::Printf(TEXT("Keychain file '%s': SecondaryEncryptionKeys[%d] has no valid Guid"), *FilePath, EntryIndex);
+					return false;
+				}
+				if (!(*EntryObject)->TryGetStringField(TEXT("Key"), KeyBase64) || !DecodeAesKey(KeyBase64, Key))
+				{
+					OutError = FString::Printf(TEXT("Keychain file '%s': SecondaryEncryptionKeys[%d] (GUID %s) Key is not base64 of %d bytes"),
+						*FilePath, EntryIndex, *Guid.ToString(), FAES::FAESKey::KeySize);
+					return false;
+				}
+				if (!AddUniqueKey(Guid, Key, FileKeys, OutError))
+				{
+					OutError = FString::Printf(TEXT("Keychain file '%s': %s"), *FilePath, *OutError);
+					return false;
+				}
+			}
+		}
+
+		OutKeys = MoveTemp(FileKeys);
+		return true;
+	}
+
+	bool ParseInlineCryptoKeys(const FString& KeySpec, TMap<FGuid, FAES::FAESKey>& OutKeys, FString& OutError)
+	{
+		OutKeys.Empty();
+
+		TArray<FString> Entries;
+		KeySpec.ParseIntoArray(Entries, TEXT(","), /*InCullEmpty*/ false);
+		if (Entries.IsEmpty())
+		{
+			OutError = TEXT("-cryptokey has no keys; expected <GUID>:<base64 key>[,<GUID>:<base64 key>...]");
+			return false;
+		}
+
+		TMap<FGuid, FAES::FAESKey> ParsedKeys;
+		for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
+		{
+			FString GuidText;
+			FString KeyBase64;
+			if (!Entries[EntryIndex].Split(TEXT(":"), &GuidText, &KeyBase64))
+			{
+				OutError = FString::Printf(TEXT("-cryptokey entry %d is not <GUID>:<base64 key>"), EntryIndex);
+				return false;
+			}
+
+			FGuid Guid;
+			if (!FGuid::Parse(GuidText.TrimStartAndEnd(), Guid))
+			{
+				OutError = FString::Printf(TEXT("-cryptokey entry %d has an invalid GUID"), EntryIndex);
+				return false;
+			}
+
+			FAES::FAESKey Key;
+			if (!DecodeAesKey(KeyBase64.TrimStartAndEnd(), Key))
+			{
+				OutError = FString::Printf(TEXT("-cryptokey entry %d (GUID %s): key is not base64 of %d bytes"),
+					EntryIndex, *Guid.ToString(), FAES::FAESKey::KeySize);
+				return false;
+			}
+
+			if (!AddUniqueKey(Guid, Key, ParsedKeys, OutError))
+			{
+				OutError = FString::Printf(TEXT("-cryptokey: %s"), *OutError);
+				return false;
+			}
+		}
+
+		OutKeys = MoveTemp(ParsedKeys);
+		return true;
+	}
+
+	bool SetCommandLineEncryptionKeys(const FString& KeyChainFiles, const FString& InlineKeys, FString& OutError)
+	{
+		TMap<FGuid, FAES::FAESKey>& CommandLineKeys = GetMutableCommandLineEncryptionKeys();
+		CommandLineKeys.Empty();
+
+		TMap<FGuid, FAES::FAESKey> Keys;
+
+		TArray<FString> Files;
+		if (!SplitKeyChainFileList(KeyChainFiles, Files, OutError))
+		{
+			return false;
+		}
+		for (const FString& File : Files)
+		{
+			TMap<FGuid, FAES::FAESKey> FileKeys;
+			if (!LoadKeyChainFile(File, FileKeys, OutError))
+			{
+				return false;
+			}
+			for (const TPair<FGuid, FAES::FAESKey>& Pair : FileKeys)
+			{
+				// Every keychain has a primary key under the zero GUID, so differing primaries across files are
+				// expected; only a clash on a real GUID is ambiguous.
+				const FAES::FAESKey* ExistingKey = Keys.Find(Pair.Key);
+				if (!Pair.Key.IsValid() && ExistingKey && !(*ExistingKey == Pair.Value))
+				{
+					UE_LOGF(LogIoStoreConfig, Warning, "-cryptokeys file %ls has a different primary key; keeping the earlier file's key for the zero GUID", *File);
+					continue;
+				}
+				if (!AddUniqueKey(Pair.Key, Pair.Value, Keys, OutError))
+				{
+					OutError = FString::Printf(TEXT("-cryptokeys '%s': %s"), *File, *OutError);
+					return false;
+				}
+				UE_LOGF(LogIoStoreConfig, Display, "Loaded key %ls from -cryptokeys file %ls", *Pair.Key.ToString(), *File);
+			}
+		}
+
+		if (!InlineKeys.IsEmpty())
+		{
+			TMap<FGuid, FAES::FAESKey> ParsedKeys;
+			if (!ParseInlineCryptoKeys(InlineKeys, ParsedKeys, OutError))
+			{
+				return false;
+			}
+			for (const TPair<FGuid, FAES::FAESKey>& Pair : ParsedKeys)
+			{
+				// An explicit zero-GUID key overrides the keychain files' primary key.
+				const FAES::FAESKey* ExistingKey = Keys.Find(Pair.Key);
+				if (!Pair.Key.IsValid() && ExistingKey && !(*ExistingKey == Pair.Value))
+				{
+					UE_LOGF(LogIoStoreConfig, Warning, "-cryptokey zero-GUID key replaces the primary key from -cryptokeys");
+					Keys.Add(Pair.Key, Pair.Value);
+				}
+				else if (!AddUniqueKey(Pair.Key, Pair.Value, Keys, OutError))
+				{
+					OutError = FString::Printf(TEXT("-cryptokey: %s"), *OutError);
+					return false;
+				}
+				UE_LOGF(LogIoStoreConfig, Display, "Loaded key %ls from -cryptokey", *Pair.Key.ToString());
+			}
+		}
+
+		CommandLineKeys = MoveTemp(Keys);
+		return true;
+	}
+
+	const TMap<FGuid, FAES::FAESKey>& GetCommandLineEncryptionKeys()
+	{
+		return GetMutableCommandLineEncryptionKeys();
+	}
+
+	void MergeEncryptionKeys(const TMap<FGuid, FAES::FAESKey>& Overrides, TMap<FGuid, FAES::FAESKey>& InOutKeys)
+	{
+		for (const TPair<FGuid, FAES::FAESKey>& Pair : Overrides)
+		{
+			if (const FAES::FAESKey* ExistingKey = InOutKeys.Find(Pair.Key))
+			{
+				if (!(*ExistingKey == Pair.Value))
+				{
+					UE_LOGF(LogIoStoreConfig, Warning, "Command-line key %ls replaces the crypto.json key with the same GUID", *Pair.Key.ToString());
+				}
+			}
+			InOutKeys.Add(Pair.Key, Pair.Value);
+		}
 	}
 
 	bool ParseDownloadIni(const FString& IniPath, FCloudBuildConfig& OutConfig)

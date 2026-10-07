@@ -10,6 +10,9 @@
 class FIoContainerMetaReader;
 struct FIoStoreAssetInfo;
 struct FAssetDependency;
+// Defined in IoStoreLoader.h, which includes this header -- forward-declared here to
+// keep the include one-directional.
+enum class EContainerVariantPreference : uint8;
 
 /**
  * Cross-container result store for the IoStoreDependencyViewer loader.
@@ -71,7 +74,8 @@ public:
 	 * (ContainerName, ChunkId) ascending and rebuild last-wins — the
 	 * lexicographically last container (e.g. ".utoc" beats ".o.utoc") becomes
 	 * the canonical asset for the packageId, and cross-container dep size
-	 * fallback is stable.
+	 * fallback is stable. Also drops duplicate referencer entries, which arise
+	 * when several containers list the same package.
 	 *
 	 * Run once after all container loads finish, before ComputeInclusiveSizes.
 	 */
@@ -91,6 +95,20 @@ public:
 	// the GUI / CLI export / script runner / dep-graph panel call sites remain
 	// unchanged.
 	// ------------------------------------------------------------------------
+
+	/**
+	 * Tie-breaker for chunks that exist in both a .utoc and its same-named
+	 * .uondemandtoc twin: return the variant of InAsset that lives in the preferred
+	 * container type. Returns InAsset unchanged when it is already the preferred
+	 * variant or when no twin exists, so a chunk present in only one of the pair
+	 * always resolves to the one that exists.
+	 *
+	 * Resolved by swapping the container-name extension and re-looking up the same
+	 * ChunkId in ContainerChunkMaps, so it costs one map lookup and no extra storage.
+	 */
+	TSharedPtr<FIoStoreAssetInfo> ResolvePreferredVariant(
+		const TSharedPtr<FIoStoreAssetInfo>& InAsset,
+		EContainerVariantPreference Preference) const;
 
 	FCriticalSection& GetDataLock() const { return DataLock; }
 

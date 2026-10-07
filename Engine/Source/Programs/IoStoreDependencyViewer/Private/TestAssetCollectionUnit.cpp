@@ -273,6 +273,95 @@ namespace AssetCollectionTest
 			bRightInclusive,
 			FString::Printf(TEXT("got InclusiveSize=%llu, expected %llu"), Root->InclusiveSize, Expected));
 	}
+	// Twin resolution the Container Dependencies graph relies on: from either side of a
+	// .utoc/.uondemandtoc pair, a package in the pair resolves back into the same pair, and
+	// a package with no twin resolves to the container that has it.
+	static void RunVariantResolveTest(FTestResult& Result)
+	{
+		UE_LOGF(LogAssetCollectionTest, Display, "--- Test: ResolvePreferredVariant twin resolution ---");
+
+		FAssetCollection Collection;
+		const uint64 PairedPkg = 0x3000;
+		const uint64 UtocOnlyPkg = 0x3001;
+
+		TArray<TSharedPtr<FIoStoreAssetInfo>> UtocAssets;
+		UtocAssets.Add(MakeAsset(PairedPkg, TEXT("pakchunk1-WindowsClient.utoc"), 10, 10));
+		RegisterContainer(Collection, TEXT("pakchunk1-WindowsClient.utoc"), MoveTemp(UtocAssets));
+
+		TArray<TSharedPtr<FIoStoreAssetInfo>> OnDemandAssets;
+		OnDemandAssets.Add(MakeAsset(PairedPkg, TEXT("pakchunk1-WindowsClient.uondemandtoc"), 10, 10));
+		RegisterContainer(Collection, TEXT("pakchunk1-WindowsClient.uondemandtoc"), MoveTemp(OnDemandAssets));
+
+		TArray<TSharedPtr<FIoStoreAssetInfo>> OtherAssets;
+		OtherAssets.Add(MakeAsset(UtocOnlyPkg, TEXT("pakchunk2-WindowsClient.utoc"), 10, 10));
+		RegisterContainer(Collection, TEXT("pakchunk2-WindowsClient.utoc"), MoveTemp(OtherAssets));
+
+		Collection.Canonicalize();
+
+		const TSharedPtr<FIoStoreAssetInfo> Paired = FindCanonicalAsset(Collection, PairedPkg);
+		const TSharedPtr<FIoStoreAssetInfo> UtocOnly = FindCanonicalAsset(Collection, UtocOnlyPkg);
+		Result.Report(TEXT("Canonical assets exist"), Paired.IsValid() && UtocOnly.IsValid(), TEXT("PackageIdToAsset.Find returned null"));
+		if (!Paired.IsValid() || !UtocOnly.IsValid()) return;
+
+		// Pins the Canonicalize ordering that the whole twin-loading feature rests on. The
+		// .utoc entry must win the collapse because its directory index is the only source of
+		// file names for a twinned container -- the .uondemandtoc has none. The resolve
+		// assertions below pass either way (resolving to the variant you are already on is a
+		// no-op), so without this the ordering is untested and a sort change would silently
+		// send ~26% of a real build back to exporting as Chunk_<hex>.
+		Result.Report(TEXT("Canonical variant of a twinned pair is the .utoc one"),
+			Paired->ContainerName == TEXT("pakchunk1-WindowsClient.utoc"),
+			Paired->ContainerName);
+
+		const TSharedPtr<FIoStoreAssetInfo> AsOnDemand = Collection.ResolvePreferredVariant(Paired, EContainerVariantPreference::OnDemandToc);
+		Result.Report(TEXT("Paired package resolves to the .uondemandtoc twin"),
+			AsOnDemand.IsValid() && AsOnDemand->ContainerName == TEXT("pakchunk1-WindowsClient.uondemandtoc"),
+			AsOnDemand.IsValid() ? AsOnDemand->ContainerName : TEXT("null"));
+
+		const TSharedPtr<FIoStoreAssetInfo> AsUtoc = Collection.ResolvePreferredVariant(AsOnDemand, EContainerVariantPreference::Utoc);
+		Result.Report(TEXT("Paired package resolves back to the .utoc twin"),
+			AsUtoc.IsValid() && AsUtoc->ContainerName == TEXT("pakchunk1-WindowsClient.utoc"),
+			AsUtoc.IsValid() ? AsUtoc->ContainerName : TEXT("null"));
+
+		const TSharedPtr<FIoStoreAssetInfo> NoTwin = Collection.ResolvePreferredVariant(UtocOnly, EContainerVariantPreference::OnDemandToc);
+		Result.Report(TEXT("Package without a twin keeps its own container"), NoTwin == UtocOnly,
+			NoTwin.IsValid() ? NoTwin->ContainerName : TEXT("null"));
+
+		// The .uondemandtoc twin registered last; the chunk map must still agree with PackageIdToAsset.
+		const TSharedPtr<FIoStoreAssetInfo>* ByChunk = Collection.GetChunkIdToAsset().Find(MakeChunkId(PairedPkg));
+		Result.Report(TEXT("ChunkIdToAsset picks the same variant as PackageIdToAsset, independent of load order"),
+			ByChunk && *ByChunk == Paired,
+			ByChunk && ByChunk->IsValid() ? (*ByChunk)->ContainerName : TEXT("null"));
+	}
+
+	// Each container listing a package adds the same referencer edges; Canonicalize keeps
+	// the first of each (PackageId, hard/soft) pair in order.
+	static void RunReferencerDedupeTest(FTestResult& Result)
+	{
+		UE_LOGF(LogAssetCollectionTest, Display, "--- Test: Canonicalize drops duplicate referencers ---");
+
+		FAssetCollection Collection;
+		const FPackageId Target = MakePackageId(0x4000);
+		const FPackageId RefA = MakePackageId(0x4001);
+		const FPackageId RefB = MakePackageId(0x4002);
+
+		TArray<FAssetDependency>& Referencers = Collection.GetMutablePackageIdToReferencersForResolve().FindOrAdd(Target);
+		Referencers.Emplace(RefA, false);
+		Referencers.Emplace(RefA, false);
+		Referencers.Emplace(RefA, true);
+		Referencers.Emplace(RefB, false);
+		Referencers.Emplace(RefA, false);
+
+		Collection.Canonicalize();
+
+		const TArray<FAssetDependency>* After = Collection.GetPackageIdToReferencers().Find(Target);
+		const bool bDeduped = After && After->Num() == 3
+			&& (*After)[0].PackageId == RefA && !(*After)[0].bIsSoftReference
+			&& (*After)[1].PackageId == RefA && (*After)[1].bIsSoftReference
+			&& (*After)[2].PackageId == RefB && !(*After)[2].bIsSoftReference;
+		Result.Report(TEXT("Referencers deduplicated by (PackageId, hard/soft), order kept"), bDeduped,
+			FString::Printf(TEXT("got %d entries"), After ? After->Num() : -1));
+	}
 } // namespace AssetCollectionTest
 
 bool RunTestAssetCollectionUnit()
@@ -286,6 +375,8 @@ bool RunTestAssetCollectionUnit()
 	AssetCollectionTest::RunCanonicalizeTest(Result);
 	AssetCollectionTest::RunSameContainerInclusiveSizeTest(Result);
 	AssetCollectionTest::RunCrossContainerFallbackTest(Result);
+	AssetCollectionTest::RunVariantResolveTest(Result);
+	AssetCollectionTest::RunReferencerDedupeTest(Result);
 
 	UE_LOGF(LogAssetCollectionTest, Display, "========================================");
 	UE_LOGF(LogAssetCollectionTest, Display, "Summary: %d passed, %d failed", Result.NumPassed, Result.NumFailed);

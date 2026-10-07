@@ -41,10 +41,12 @@ namespace
 	// in one place.
 	const FString DecryptionKeyWarning =
 		TEXT("Container is encrypted but no decryption key is available.\n")
-		TEXT("If this is a cloud build, ensure crypto.json search paths are configured in Engine.ini:\n")
+		TEXT("Supply it with -cryptokeys=<crypto.json>[+<file>...] or -cryptokey=<GUID>:<base64 key>[,...],\n")
+		TEXT("or place a crypto.json in the load directory. For cloud builds, crypto.json search paths can be\n")
+		TEXT("configured in Engine.ini:\n")
 		TEXT("[IoStoreDependencyViewer]\n")
 		TEXT("+CryptoJsonSearchPath=<path_template>\n")
-		TEXT("See IoStoreDependencyViewer.ini.example for configuration details.");
+		TEXT("See README.md (Encrypted containers) for details.");
 
 	// Reads only FIoStoreTocHeader off the front of a .utoc.
 	//

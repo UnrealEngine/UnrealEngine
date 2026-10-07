@@ -66,6 +66,15 @@ TSharedPtr<FIoStoreAssetInfo> FIoStoreLoader::FindAssetByPackageId(const FPackag
 	return Found ? *Found : nullptr;
 }
 
+TSharedPtr<FIoStoreAssetInfo> FIoStoreLoader::FindAssetByPackageId(
+	const FPackageId& PackageId,
+	EContainerVariantPreference Preference)
+{
+	FScopeLock Lock(&Assets.GetDataLock());
+	const TSharedPtr<FIoStoreAssetInfo>* Found = Assets.GetPackageIdToAsset().Find(PackageId);
+	return Found ? Assets.ResolvePreferredVariant(*Found, Preference) : nullptr;
+}
+
 TSharedPtr<FIoStoreAssetInfo> FIoStoreLoader::FindAssetByChunkId(const FIoChunkId& ChunkId)
 {
 	FScopeLock Lock(&Assets.GetDataLock());
@@ -342,34 +351,40 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Using MaxConcurrentContainerLoads = %d", MaxConcurrentContainerLoads);
 
-	// Filter TOC files - skip ones with corresponding .uondemandtoc (game client behavior)
-	TArray<FString> FilteredTocFiles;
-	if (TocFiles.Num() > 0)
+	// Load every .utoc, including ones that also have a .uondemandtoc twin. The client
+	// mounts only one of the pair, but the two files describe the same chunks with
+	// DIFFERENT metadata -- the .utoc carries the directory index (file names, container
+	// flags, partition count), the .uondemandtoc carries the tag sets -- so a tool that
+	// reports build contents has to read both or it silently drops whichever side it
+	// skipped. Duplicate chunkIds across containers are already an expected shape here;
+	// see FAssetCollection::Canonicalize.
+	int32 ShadowedTocCount = 0;
+	for (const FString& TocFile : TocFiles)
 	{
-		for (const FString& TocFile : TocFiles)
+		if (PlatformFile.FileExists(*FPaths::ChangeExtension(TocFile, TEXT(".uondemandtoc"))))
 		{
-			FString OnDemandTocPath = FPaths::ChangeExtension(TocFile, TEXT(".uondemandtoc"));
-			if (PlatformFile.FileExists(*OnDemandTocPath))
-			{
-				UE_LOGF(LogIoStoreDependencyViewer, Display, "Skipping %ls (on-demand TOC exists: %ls)",
-					*FPaths::GetCleanFilename(TocFile), *FPaths::GetCleanFilename(OnDemandTocPath));
-				continue;
-			}
-			FilteredTocFiles.Add(TocFile);
+			++ShadowedTocCount;
 		}
 	}
+	if (ShadowedTocCount > 0)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Display,
+			"%d of %d .utoc file(s) also have a .uondemandtoc twin; loading both variants of each",
+			ShadowedTocCount, TocFiles.Num());
+	}
 
-	const int32 TotalTocs = FilteredTocFiles.Num();
+	const int32 TotalTocs = TocFiles.Num();
 	if (TotalTocs == 0)
 	{
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "No standard containers to load after filtering");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "No standard containers to load");
 	}
 
 	// Load encryption keys from crypto.json files (if present)
 	TMap<FGuid, FAES::FAESKey> EncryptionKeys;
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Searching for crypto.json files in: %ls", *DirectoryPath);
 	bool bKeysLoaded = IoStoreConfig::LoadEncryptionKeysFromDirectory(DirectoryPath, EncryptionKeys);
-	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loaded %d encryption key(s) from crypto.json", EncryptionKeys.Num());
+	IoStoreConfig::MergeEncryptionKeys(IoStoreConfig::GetCommandLineEncryptionKeys(), EncryptionKeys);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loaded %d encryption key(s) from crypto.json and the command line", EncryptionKeys.Num());
 
 	int32 ErrorCount = 0;
 	int32 WarningCount = 0;
@@ -463,7 +478,7 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 		{
 			while (NextTocIndex < TotalTocs && ActiveTasks.Num() < MaxConcurrentContainerLoads)
 			{
-				const FString& TocFile = FilteredTocFiles[NextTocIndex++];
+				const FString& TocFile = TocFiles[NextTocIndex++];
 				UE::Tasks::FTask Task = CreateLoadTask(TocFile);
 				AllContainerTasks.Add(Task);
 				ActiveTasks.Add(Task);
@@ -817,7 +832,7 @@ FIoStoreLoader::EOnDemandTocFormat FIoStoreLoader::DetectOnDemandTocFormat(const
 }
 
 template<typename ContainerViewT>
-void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& ContainerView, const FString& DirectoryPath)
+void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& ContainerView, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys)
 {
 	// Snapshot of the cloud config for the on-demand task's sibling-zen fetch
 	// fallback. Same shape as the .utoc CreateLoadTask path.
@@ -834,12 +849,13 @@ void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& Containe
 	FOnDemandContainerLoadTask Task(
 		FString(ContainerView.Header.ContainerName()),
 		DirectoryPath,
+		EncryptionKeys,
 		CloudContext);
 
 	Task.LoadFromView(ContainerView, Assets, MetaReader);
 }
 
-void FIoStoreLoader::LoadOnDemandTocV1(const FString& TocFile, const FString& DirectoryPath)
+void FIoStoreLoader::LoadOnDemandTocV1(const FString& TocFile, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys)
 {
 	using namespace UE::IoStore::Serialization;
 	using namespace UE::IoStore::Serialization::V1;
@@ -870,11 +886,11 @@ void FIoStoreLoader::LoadOnDemandTocV1(const FString& TocFile, const FString& Di
 			continue;
 		}
 
-		ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath);
+		ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath, EncryptionKeys);
 	}
 }
 
-void FIoStoreLoader::LoadOnDemandTocV2(const FString& TocFile, const FString& DirectoryPath)
+void FIoStoreLoader::LoadOnDemandTocV2(const FString& TocFile, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys)
 {
 	using namespace UE::IoStore::Serialization;
 	using namespace UE::IoStore::Serialization::V2;
@@ -905,7 +921,7 @@ void FIoStoreLoader::LoadOnDemandTocV2(const FString& TocFile, const FString& Di
 			continue;
 		}
 
-		ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath);
+		ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath, EncryptionKeys);
 	}
 }
 
@@ -928,16 +944,16 @@ bool FIoStoreLoader::LoadOnDemandContainers(const FString& DirectoryPath, const 
 
 	for (const FString& TocFile : OnDemandTocFiles)
 	{
-		UE::Tasks::FTask Task = UE::Tasks::Launch(TEXT("LoadOnDemandTOC"), [this, TocFile, DirectoryPath]()
+		UE::Tasks::FTask Task = UE::Tasks::Launch(TEXT("LoadOnDemandTOC"), [this, TocFile, DirectoryPath, &EncryptionKeys]()
 		{
 			const EOnDemandTocFormat Format = DetectOnDemandTocFormat(TocFile);
 			switch (Format)
 			{
 			case EOnDemandTocFormat::V1_MemoryMapped:
-				LoadOnDemandTocV1(TocFile, DirectoryPath);
+				LoadOnDemandTocV1(TocFile, DirectoryPath, EncryptionKeys);
 				break;
 			case EOnDemandTocFormat::V2_Partitions:
-				LoadOnDemandTocV2(TocFile, DirectoryPath);
+				LoadOnDemandTocV2(TocFile, DirectoryPath, EncryptionKeys);
 				break;
 			default:
 				UE_LOGF(LogIoStoreDependencyViewer, Warning,
@@ -1082,6 +1098,30 @@ static TSharedPtr<FJsonObject> BuildAssetJsonObject(const FIoStoreAssetInfo& Ass
 	return AssetObj;
 }
 
+// deps.json keys assets by ChunkId, so a chunk listed by both a .utoc and its .uondemandtoc twin
+// keeps one entry. Tag sets exist only on the .uondemandtoc side, so fold the twin's tags in.
+static TSharedPtr<FJsonObject> BuildChunkAssetJsonObject(const FAssetCollection& InAssets, const TSharedPtr<FIoStoreAssetInfo>& Asset)
+{
+	TSharedPtr<FJsonObject> AssetObj = BuildAssetJsonObject(*Asset);
+	const TSharedPtr<FIoStoreAssetInfo> Twin = InAssets.ResolvePreferredVariant(Asset,
+		Asset->IsOnDemandContainer() ? EContainerVariantPreference::Utoc : EContainerVariantPreference::OnDemandToc);
+	if (Twin != Asset && !Twin->Tags.IsEmpty())
+	{
+		TArray<FString> Tags = Asset->Tags;
+		for (const FString& TwinTag : Twin->Tags)
+		{
+			Tags.AddUnique(TwinTag);
+		}
+		TArray<TSharedPtr<FJsonValue>> TagArray;
+		for (const FString& AssetTag : Tags)
+		{
+			TagArray.Add(MakeShared<FJsonValueString>(AssetTag));
+		}
+		AssetObj->SetArrayField(TEXT("tags"), TagArray);
+	}
+	return AssetObj;
+}
+
 static TSharedPtr<FJsonObject> BuildDependencyJsonObject(
 	const FIoStoreAssetInfo& Asset,
 	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& InPackageIdToAsset)
@@ -1142,6 +1182,13 @@ bool FIoStoreLoader::ExportAssetsToJsonSync(const FString& OutputPath)
 		return false;
 	}
 
+	// Deliberately emits BOTH variants of a twinned container, unlike the deps export. This is
+	// a JSON array, so duplicate ChunkIds can coexist, and each entry carries its own
+	// containerName, sizes and tags -- which is the point: comparing a chunk's .utoc and
+	// .uondemandtoc metadata side by side is what this export is for. The deps export collapses
+	// to one entry per ChunkId only because its JSON is keyed by ChunkId and an object cannot
+	// hold duplicate keys. So the two exports legitimately report different entry counts, and
+	// anything summing sizes from this file must group by containerName first.
 	TArray<TSharedPtr<FJsonValue>> AssetArray;
 	for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets.GetAllAssets())
 	{
@@ -1198,14 +1245,27 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 	{
 		// Iterate AllAssets so deps.json mirrors assets.json coverage. Chunks without
 		// package data (failed/empty container header) get empty hard/soft dep arrays.
+		// Both maps are keyed by ChunkId, and a .utoc/.uondemandtoc twin pair shares every
+		// ChunkId, so emit only the canonical variant of each pair -- otherwise the second
+		// write silently overwrites the first and the exported count claims ~64% more
+		// entries than the file holds. BuildChunkAssetJsonObject already folds the other
+		// variant's tags in, so nothing is lost by skipping it.
+		int32 NumExported = 0;
 		for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets.GetAllAssets())
 		{
 			if (!Asset.IsValid())
 				continue;
 
-			AssetsMap->SetObjectField(LexToString(Asset->ChunkId), BuildAssetJsonObject(*Asset));
+			if (Assets.GetChunkIdToAsset().FindRef(Asset->ChunkId) != Asset)
+				continue;
+
+			AssetsMap->SetObjectField(LexToString(Asset->ChunkId), BuildChunkAssetJsonObject(Assets, Asset));
 			DepsMap->SetObjectField(LexToString(Asset->ChunkId), BuildDependencyJsonObject(*Asset, Assets.GetPackageIdToAsset()));
+			++NumExported;
 		}
+		UE_LOGF(LogIoStoreDependencyViewer, Display,
+			"Exporting %d chunk(s) (%d asset entries collapsed to their canonical container variant)",
+			NumExported, Assets.GetAllAssets().Num() - NumExported);
 
 		RootObj->SetObjectField(TEXT("assets"), AssetsMap);
 		RootObj->SetObjectField(TEXT("dependencies"), DepsMap);
@@ -1253,7 +1313,7 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 			const TSharedPtr<FIoStoreAssetInfo>& Asset = *AssetPtr;
 			int32 CurrentDepth = ChunkDepths[CurrentChunkId];
 
-			AssetsMap->SetObjectField(LexToString(CurrentChunkId), BuildAssetJsonObject(*Asset));
+			AssetsMap->SetObjectField(LexToString(CurrentChunkId), BuildChunkAssetJsonObject(Assets, Asset));
 
 			if (Depth == -1 || CurrentDepth < Depth)
 			{
@@ -1580,10 +1640,17 @@ bool FIoStoreLoader::BeginExportDepsToJson(const FString& OutputPath, const FStr
 		{
 			// Iterate AllAssets so deps.json mirrors assets.json coverage. Chunks without
 			// package data (failed/empty container header) get empty hard/soft dep arrays.
+			// Canonical-variant filter must match ExportDepsToJsonSync: both maps are keyed
+			// by ChunkId and a .utoc/.uondemandtoc twin pair shares every ChunkId, so without
+			// it whichever variant comes later in AllAssets wins the slot -- which is not
+			// necessarily the canonical one, so this GUI export could emit the .uondemandtoc
+			// entry (no directory index, hence no file names) while the CLI export emitted
+			// the .utoc one for the same build.
 			for (const TSharedPtr<FIoStoreAssetInfo>& Asset : Assets.GetAllAssets())
 			{
 				if (!Asset.IsValid()) continue;
-				AssetsMap->SetObjectField(LexToString(Asset->ChunkId), BuildAssetJsonObject(*Asset));
+				if (Assets.GetChunkIdToAsset().FindRef(Asset->ChunkId) != Asset) continue;
+				AssetsMap->SetObjectField(LexToString(Asset->ChunkId), BuildChunkAssetJsonObject(Assets, Asset));
 				DepsMap->SetObjectField(LexToString(Asset->ChunkId), BuildDependencyJsonObject(*Asset, Assets.GetPackageIdToAsset()));
 			}
 			RootObj->SetObjectField(TEXT("assets"), AssetsMap);
@@ -1625,7 +1692,7 @@ bool FIoStoreLoader::BeginExportDepsToJson(const FString& OutputPath, const FStr
 				const TSharedPtr<FIoStoreAssetInfo>& Asset = *AssetPtr;
 				int32 CurrentDepth = ChunkDepths[CurrentChunkId];
 
-				AssetsMap->SetObjectField(LexToString(CurrentChunkId), BuildAssetJsonObject(*Asset));
+				AssetsMap->SetObjectField(LexToString(CurrentChunkId), BuildChunkAssetJsonObject(Assets, Asset));
 
 				if (Depth == -1 || CurrentDepth < Depth)
 				{

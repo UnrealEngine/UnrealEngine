@@ -27,3 +27,6 @@ bool RunTestZenReaderIntegration();
 
 // Partial download test: drives the same load path as the -ExportDeps -partial CLI
 bool RunTestPartialDownload();
+
+// Offline unit tests for -cryptokeys / -cryptokey parsing and keychain loading
+bool RunTestCryptoKeysUnit();

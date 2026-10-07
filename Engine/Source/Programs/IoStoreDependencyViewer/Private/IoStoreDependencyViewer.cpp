@@ -17,14 +17,85 @@
 #include "Serialization/JsonWriter.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Optional.h"
 
 DEFINE_LOG_CATEGORY(LogIoStoreDependencyViewer);
 
 IMPLEMENT_APPLICATION(IoStoreDependencyViewer, "IoStoreDependencyViewer");
 
+namespace
+{
+	// PreInit writes the whole command line to the log (FApp::PrintStartupLogMessages), so -cryptokey arguments
+	// are removed from ArgV before PreInit sees them. Accepts any '-' / '/' switch prefix and both
+	// "-cryptokey=<value>" and "-cryptokey <value>". Returns the values joined with ',', or unset if there
+	// were none.
+	TOptional<FString> ExtractInlineCryptoKeyArgs(int32& ArgC, TCHAR* ArgV[])
+	{
+		constexpr FStringView SwitchName = TEXTVIEW("cryptokey");
+		TOptional<FString> InlineKeys;
+		int32 KeptArgC = 0;
+		// Pointers lifted out of ArgV. They have to go back into the unused tail slots below:
+		// on platforms without a TCHAR wmain, INT32_MAIN_INT32_ARGC_TCHAR_ARGV (Platform.h)
+		// wraps main(), new[]s every ArgV entry, passes ArgC to tchar_main BY VALUE, and then
+		// delete[]s ArgV[0..its own ArgC). Compacting without restoring would leave duplicate
+		// pointers in the tail (double free) and never free the removed ones (a leak that also
+		// keeps the AES key text resident).
+		TArray<TCHAR*, TInlineAllocator<4>> RemovedArgs;
+		for (int32 ArgIndex = 0; ArgIndex < ArgC; ++ArgIndex)
+		{
+			const FStringView Arg(ArgV[ArgIndex]);
+			FStringView Name = Arg;
+			while (Name.StartsWith(TEXT('-')) || Name.StartsWith(TEXT('/')))
+			{
+				Name.RightChopInline(1);
+			}
+
+			const FStringView AfterName = Name.RightChop(SwitchName.Len());
+			const bool bIsInlineKeySwitch = ArgIndex > 0
+				&& Name.Len() < Arg.Len()
+				&& Name.StartsWith(SwitchName, ESearchCase::IgnoreCase)
+				&& (AfterName.IsEmpty() || AfterName.StartsWith(TEXT('=')));
+			if (!bIsInlineKeySwitch)
+			{
+				ArgV[KeptArgC++] = ArgV[ArgIndex];
+				continue;
+			}
+
+			RemovedArgs.Add(ArgV[ArgIndex]);
+
+			FStringView Value = AfterName.RightChop(1);
+			if (AfterName.IsEmpty() && ArgIndex + 1 < ArgC)
+			{
+				Value = FStringView(ArgV[++ArgIndex]);
+				RemovedArgs.Add(ArgV[ArgIndex]);
+			}
+			if (InlineKeys.IsSet())
+			{
+				InlineKeys.GetValue() += TEXT(',');
+				InlineKeys.GetValue() += Value;
+			}
+			else
+			{
+				InlineKeys.Emplace(Value);
+			}
+		}
+		// Park the removed pointers in the now-unused tail so ArgV still owns every original
+		// pointer exactly once, whatever ArgC the caller's cleanup loop uses.
+		for (int32 RemovedIndex = 0; RemovedIndex < RemovedArgs.Num(); ++RemovedIndex)
+		{
+			ArgV[KeptArgC + RemovedIndex] = RemovedArgs[RemovedIndex];
+		}
+
+		ArgC = KeptArgC;
+		return InlineKeys;
+	}
+}
+
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
 	FTaskTagScope Scope(ETaskTag::EGameThread);
+
+	const TOptional<FString> InlineCryptoKeys = ExtractInlineCryptoKeyArgs(ArgC, ArgV);
 
 	// Initialize core
 	int32 PreInitResult = GEngineLoop.PreInit(ArgC, ArgV);
@@ -103,6 +174,10 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -namespace=<ns> -bucket=<bucket> -BuildId=<id>  Download from cloud then export");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    [-DownloadPath=<dir>]  Where to download (default: <project>/CookedBuild/IoStoreDependencyViewer/CLIDownload)");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    [-partial]             Use partial/metadata-only download");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -cryptokeys=<file>[+<file>...]    AES keys from keychain crypto.json file(s)");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -cryptokey=<GUID>:<base64 key>[,<GUID>:<base64 key>...]  Inline AES key(s)");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Both also apply to GUI and -Script loads, and win over crypto.json keys found in the load");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    directory that have the same GUID.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 
 		// Skip GUI mode and let the function fall through to the shared shutdown sequence
@@ -118,8 +193,24 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	FString ScriptPath;
 	FParse::Value(FCommandLine::Get(), TEXT("Script="), ScriptPath);
 
+	FString CryptoKeyFiles;
+	FParse::Value(FCommandLine::Get(), TEXT("cryptokeys="), CryptoKeyFiles, /*bShouldStopOnSeparator*/ false);
+	FString CryptoKeyError;
+	bool bCryptoKeysValid = IoStoreConfig::SetCommandLineEncryptionKeys(CryptoKeyFiles, InlineCryptoKeys.Get(FString()), CryptoKeyError);
+	if (bCryptoKeysValid && InlineCryptoKeys.IsSet() && InlineCryptoKeys->IsEmpty())
+	{
+		CryptoKeyError = TEXT("-cryptokey has no value; expected <GUID>:<base64 key>[,<GUID>:<base64 key>...]");
+		bCryptoKeysValid = false;
+	}
+
+	if (!bCryptoKeysValid)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Invalid encryption key argument: %ls", *CryptoKeyError);
+		ExitCode = 1;
+		bRunGuiMode = false;
+	}
 	// Check for test mode
-	if (FParse::Param(FCommandLine::Get(), TEXT("TestOnDemandToc")))
+	else if (FParse::Param(FCommandLine::Get(), TEXT("TestOnDemandToc")))
 	{
 		FString TestPath = InitialPath.IsEmpty() ? TEXT("D:\\Fortnite4\\CookedBuild\\WindowsClient\\FortniteGame\\Content\\Paks") : InitialPath;
 		TestOnDemandTocLoading(TestPath);
@@ -199,6 +290,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		extern bool RunTestAssetCollectionUnit();
 		bool bSuccess = RunTestAssetCollectionUnit();
 		ExitCode = bSuccess ? 0 : 1;
+		bRunGuiMode = false;
+	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("TestCryptoKeysUnit")))
+	{
+		ExitCode = RunTestCryptoKeysUnit() ? 0 : 1;
 		bRunGuiMode = false;
 	}
 	// CLI: List buckets for a namespace

@@ -109,6 +109,53 @@ namespace IoStoreConfig
 	bool LoadEncryptionKeysFromDirectory(const FString& DirectoryPath, TMap<FGuid, FAES::FAESKey>& OutKeys);
 
 	/**
+	 * Load the AES keys from a keychain file (the UnrealPak/IoStore crypto.json format), validating every entry
+	 * instead of asserting as KeyChainUtilities::LoadKeyChainFromFileEx does.
+	 * The primary EncryptionKey is registered under the zero GUID and, if it has a valid Guid field, under that GUID too,
+	 * so it matches containers encrypted with a non-zero EncryptionKeyGuid. SecondaryEncryptionKeys keep their GUIDs.
+	 * @param FilePath - Keychain file to read
+	 * @param OutKeys - Receives the file's keys (emptied first)
+	 * @param OutError - Reason for failure. Never contains key material: a value shaped like an
+	 *                   inline key is redacted before being reported, since -cryptokeys and
+	 *                   -cryptokey are one letter apart and the caller logs this at Error.
+	 * @return false if the file can't be read or parsed, or any entry is invalid
+	 */
+	bool LoadKeyChainFile(const FString& FilePath, TMap<FGuid, FAES::FAESKey>& OutKeys, FString& OutError);
+
+	/**
+	 * Parse inline keys of the form <GUID>:<base64 key>[,<GUID>:<base64 key>...].
+	 * Each key must decode to exactly FAES::FAESKey::KeySize bytes.
+	 * @param KeySpec - Comma-separated key list
+	 * @param OutKeys - Receives the parsed keys (emptied first)
+	 * @param OutError - Reason for failure; identifies entries by index and never contains key material
+	 * @return false if the list is empty or any entry is invalid
+	 */
+	bool ParseInlineCryptoKeys(const FString& KeySpec, TMap<FGuid, FAES::FAESKey>& OutKeys, FString& OutError);
+
+	/**
+	 * Set the keys supplied on the command line (-cryptokeys / -cryptokey). Every container load merges these over
+	 * the keys it finds in the load directory. Call before starting any load; replaces previously set keys.
+	 * @param KeyChainFiles - '+'-separated keychain file paths (may be empty); a '+' that is part of an existing
+	 *                        file's path is not treated as a separator
+	 * @param InlineKeys - ParseInlineCryptoKeys format (may be empty)
+	 * @param OutError - Reason for failure. Never contains key material: a value shaped like an
+	 *                   inline key is redacted before being reported, since -cryptokeys and
+	 *                   -cryptokey are one letter apart and the caller logs this at Error.
+	 * Differing primary (zero-GUID) keys across files keep the first file's; an inline zero-GUID key replaces it.
+	 * @return false if any file or key is invalid, or a non-zero GUID is given twice with different keys. No keys are set.
+	 */
+	bool SetCommandLineEncryptionKeys(const FString& KeyChainFiles, const FString& InlineKeys, FString& OutError);
+
+	/** Keys set by SetCommandLineEncryptionKeys. */
+	const TMap<FGuid, FAES::FAESKey>& GetCommandLineEncryptionKeys();
+
+	/**
+	 * Add Overrides to InOutKeys. An override replaces an existing key with the same GUID; a differing replaced key
+	 * is logged by GUID.
+	 */
+	void MergeEncryptionKeys(const TMap<FGuid, FAES::FAESKey>& Overrides, TMap<FGuid, FAES::FAESKey>& InOutKeys);
+
+	/**
 	 * Parameters for loading a cloud build. Can be populated from download.ini or from CLI args.
 	 */
 	struct FCloudBuildConfig

@@ -272,6 +272,9 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 	GraphViewModeOptions.Add(MakeShared<FString>(TEXT("All Assets")));
 	GraphViewModeOptions.Add(MakeShared<FString>(TEXT("Container Dependencies")));
 
+	ContainerVariantOptions.Add(MakeShared<FString>(TEXT(".utoc")));
+	ContainerVariantOptions.Add(MakeShared<FString>(TEXT(".uondemandtoc")));
+
 	// Build file menu bar
 	FMenuBarBuilder MenuBarBuilder(nullptr);
 	MenuBarBuilder.AddPullDownMenu(
@@ -555,6 +558,31 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 						[
 							SNew(STextBlock)
 							.Text(this, &SIoStoreDependencyViewer::GetCurrentGraphViewModeText)
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(10.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("ContainerVariantLabel", "Follow:"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(4.0f, 0.0f)
+					[
+						SAssignNew(ContainerVariantComboBox, SComboBox<TSharedPtr<FString>>)
+						.OptionsSource(&ContainerVariantOptions)
+						.OnGenerateWidget(this, &SIoStoreDependencyViewer::OnGenerateContainerVariantWidget)
+						.OnSelectionChanged(this, &SIoStoreDependencyViewer::OnContainerVariantChanged)
+						.ToolTipText(LOCTEXT("ContainerVariantTooltip",
+							"Tie-breaker for chunks that exist in both a .utoc and its .uondemandtoc twin. "
+							"A dependency present in only one of the pair always resolves to that one."))
+						.Content()
+						[
+							SNew(STextBlock)
+							.Text(this, &SIoStoreDependencyViewer::GetCurrentContainerVariantText)
 						]
 					]
 					+ SHorizontalBox::Slot()
@@ -1230,7 +1258,7 @@ void SIoStoreDependencyViewer::UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo
 		TEXT("Hard Dependencies: %d\n")
 		TEXT("Soft Dependencies: %d\n")
 		TEXT("Referencers: %d"),
-		*AssetInfo->FileName,
+		*GetDisplayFileNameLocked(AssetInfo),
 		*AssetInfo->ContainerName,
 		AssetInfo->PackageId.IsValid() ? *LexToString(AssetInfo->PackageId) : TEXT("N/A"),
 		*LexToString(AssetInfo->ChunkId),
@@ -1303,6 +1331,19 @@ void SIoStoreDependencyViewer::BuildDependencyGraph(TSharedPtr<FIoStoreAssetInfo
 	{
 		return;
 	}
+
+	// Rebound each time because the panel borrows the loader's maps and the loader can
+	// be replaced between loads.
+	GraphPanel->SetVariantResolver(
+		[WeakLoader = TWeakPtr<FIoStoreLoader>(Loader)](
+			const TSharedPtr<FIoStoreAssetInfo>& InAsset, EContainerVariantPreference Preference)
+		{
+			TSharedPtr<FIoStoreLoader> PinnedLoader = WeakLoader.Pin();
+			return PinnedLoader.IsValid() ? PinnedLoader->ResolvePreferredVariant(InAsset, Preference) : InAsset;
+		});
+	GraphPanel->SetDisplayNameResolver(
+		[this](const TSharedPtr<FIoStoreAssetInfo>& InAsset) { return GetDisplayFileNameLocked(InAsset); });
+	GraphPanel->SetContainerVariantPreference(ContainerVariantPreference);
 
 	switch (CurrentGraphViewMode)
 	{
@@ -1628,6 +1669,67 @@ void SIoStoreDependencyViewer::CopySoftDepsToClipboard()
 // Asset list row / selection
 // ============================================================================
 
+FString SIoStoreDependencyViewer::GetDisplayFileNameLocked(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo) const
+{
+	// GetPackageIdToAsset requires the caller to hold DataLock: Canonicalize() empties and
+	// rebuilds that map, and the asset list can be populated while a load is still running.
+	if (!Loader.IsValid())
+	{
+		return AssetInfo.IsValid() ? AssetInfo->FileName : FString();
+	}
+	FScopeLock Lock(&Loader->GetDataLock());
+	return GetDisplayFileName(AssetInfo, &Loader->GetPackageIdToAsset());
+}
+
+FString SIoStoreDependencyViewer::GetDisplayFileName(
+	const TSharedPtr<FIoStoreAssetInfo>& AssetInfo,
+	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* PackageIdToAsset)
+{
+	// Returns by value, not a reference into PackageIdToAsset: a load in flight can rehash or
+	// Empty() that map, which would dangle a returned reference.
+	if (!AssetInfo.IsValid())
+	{
+		return FString();
+	}
+
+	// Both load paths fall back to this exact form when a container cannot name a chunk
+	// (ContainerLoadTask.cpp and OnDemandContainerLoadTask.h).
+	auto IsPlaceholder = [](const FString& Name)
+	{
+		return Name.IsEmpty() || Name.StartsWith(TEXT("Chunk_"));
+	};
+
+	if (!IsPlaceholder(AssetInfo->FileName) || !PackageIdToAsset || !AssetInfo->PackageId.IsValid())
+	{
+		return AssetInfo->FileName;
+	}
+
+	// Canonicalize puts the .utoc entry here, and that is the variant carrying the
+	// directory-index name -- see FAssetCollection::Canonicalize.
+	if (const TSharedPtr<FIoStoreAssetInfo>* Canonical = PackageIdToAsset->Find(AssetInfo->PackageId))
+	{
+		if (Canonical->IsValid() && !IsPlaceholder((*Canonical)->FileName))
+		{
+			return (*Canonical)->FileName;
+		}
+	}
+
+	return AssetInfo->FileName;
+}
+
+FLinearColor SIoStoreDependencyViewer::GetContainerVariantColor(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo)
+{
+	// Matches the graph panel's variant tints (SDependencyGraphPanel node colors) so the
+	// tree and the lists read as one scheme. Unresolved rows stay neutral.
+	if (!AssetInfo.IsValid())
+	{
+		return FLinearColor(0.7f, 0.7f, 0.7f);
+	}
+	return AssetInfo->IsOnDemandContainer()
+		? FLinearColor(0.78f, 0.55f, 1.0f)   // Purple-ish for .uondemandtoc
+		: FLinearColor(1.0f, 0.62f, 0.55f);  // Salmon for .utoc / resident
+}
+
 TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForAssetList(TSharedPtr<FIoStoreAssetInfo> AssetInfo, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	FString Subtitle = FString::Printf(
@@ -1658,7 +1760,7 @@ TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForAssetList(TShare
 				SNew(STextBlock)
 				.Text(FText::FromString(Subtitle))
 				.Font(FAppStyle::GetFontStyle("SmallFont"))
-				.ColorAndOpacity(FLinearColor(0.7f, 0.7f, 0.7f))
+				.ColorAndOpacity(GetContainerVariantColor(AssetInfo))
 			]
 		];
 }
@@ -1688,7 +1790,8 @@ void SIoStoreDependencyViewer::OnAssetListSelectionChanged(TSharedPtr<FIoStoreAs
 	{
 		UpdateAssetInfoPanel(AssetInfo);
 		BuildDependencyGraph(AssetInfo);
-		StatusText->SetText(FText::FromString(FString::Printf(TEXT("Selected: %s"), *AssetInfo->FileName)));
+		StatusText->SetText(FText::FromString(FString::Printf(TEXT("Selected: %s"),
+			*GetDisplayFileNameLocked(AssetInfo))));
 	}
 	else
 	{
@@ -1710,8 +1813,10 @@ TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForDependencyList(T
 			];
 	}
 
-	TSharedPtr<FIoStoreAssetInfo> DepAsset = Loader.IsValid() ? Loader->FindAssetByPackageId(Dependency->PackageId) : nullptr;
-	FString DisplayName = DepAsset.IsValid() ? DepAsset->FileName : Dependency->PackageName;
+	TSharedPtr<FIoStoreAssetInfo> DepAsset = Loader.IsValid() ? Loader->FindAssetByPackageId(Dependency->PackageId, ContainerVariantPreference) : nullptr;
+	FString DisplayName = DepAsset.IsValid()
+		? GetDisplayFileNameLocked(DepAsset)
+		: Dependency->PackageName;
 
 	// Append "  [excl MB | incl MB]" so users can compare dep weights inline
 	// without selecting each one. Skipped when the dep is unresolved (no entry
@@ -1735,6 +1840,7 @@ TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForDependencyList(T
 			SNew(STextBlock)
 			.Text(FText::FromString(DisplayName))
 			.ToolTipText(FText::FromString(TooltipText))
+			.ColorAndOpacity(GetContainerVariantColor(DepAsset))
 		];
 }
 
@@ -1745,7 +1851,7 @@ void SIoStoreDependencyViewer::OnDependencyListSelectionChanged(TSharedPtr<FAsse
 		return;
 	}
 
-	TSharedPtr<FIoStoreAssetInfo> DepAsset = Loader.IsValid() ? Loader->FindAssetByPackageId(Dependency->PackageId) : nullptr;
+	TSharedPtr<FIoStoreAssetInfo> DepAsset = Loader.IsValid() ? Loader->FindAssetByPackageId(Dependency->PackageId, ContainerVariantPreference) : nullptr;
 	if (DepAsset.IsValid() && AssetListView.IsValid())
 	{
 		if (!CurrentSearchText.IsEmpty() && SearchBox.IsValid())
@@ -1851,6 +1957,43 @@ FText SIoStoreDependencyViewer::GetCurrentGraphViewModeText() const
 	default:
 		return FText::FromString(TEXT("Selected Asset Dependencies"));
 	}
+}
+
+void SIoStoreDependencyViewer::OnContainerVariantChanged(TSharedPtr<FString> NewVariant, ESelectInfo::Type SelectInfo)
+{
+	if (!NewVariant.IsValid())
+	{
+		return;
+	}
+
+	ContainerVariantPreference = (*NewVariant == TEXT(".uondemandtoc"))
+		? EContainerVariantPreference::OnDemandToc
+		: EContainerVariantPreference::Utoc;
+
+	if (GraphPanel.IsValid())
+	{
+		GraphPanel->SetContainerVariantPreference(ContainerVariantPreference);
+	}
+
+	// The dependency / referencer lists resolve each row through the preference, so
+	// they have to be rebuilt rather than just redrawn.
+	if (CurrentSelectedAsset.IsValid())
+	{
+		UpdateAssetInfoPanel(CurrentSelectedAsset);
+		BuildDependencyGraph(CurrentSelectedAsset);
+	}
+}
+
+TSharedRef<SWidget> SIoStoreDependencyViewer::OnGenerateContainerVariantWidget(TSharedPtr<FString> InItem)
+{
+	return SNew(STextBlock).Text(FText::FromString(*InItem));
+}
+
+FText SIoStoreDependencyViewer::GetCurrentContainerVariantText() const
+{
+	return FText::FromString(ContainerVariantPreference == EContainerVariantPreference::OnDemandToc
+		? TEXT(".uondemandtoc")
+		: TEXT(".utoc"));
 }
 
 // ============================================================================

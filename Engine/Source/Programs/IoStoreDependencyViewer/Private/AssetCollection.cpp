@@ -7,6 +7,8 @@
 #include "IO/IoContainerMeta.h"
 #include "IO/IoStore.h"
 #include "Async/ParallelFor.h"
+#include "Misc/PathViews.h"
+#include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
 
 namespace
@@ -259,8 +261,48 @@ void FAssetCollection::ProcessContainerHeader(
 	}
 }
 
+TSharedPtr<FIoStoreAssetInfo> FAssetCollection::ResolvePreferredVariant(
+	const TSharedPtr<FIoStoreAssetInfo>& InAsset,
+	EContainerVariantPreference Preference) const
+{
+	if (!InAsset.IsValid())
+	{
+		return InAsset;
+	}
+
+	const bool bIsOnDemand = InAsset->IsOnDemandContainer();
+	const bool bWantOnDemand = (Preference == EContainerVariantPreference::OnDemandToc);
+	if (bIsOnDemand == bWantOnDemand)
+	{
+		return InAsset;
+	}
+
+	// ContainerChunkMaps is keyed by the display name including extension, so the twin
+	// is the same base name under the other extension. Built on the stack because the
+	// Container Dependencies graph resolves every dependency edge of the build through here.
+	TStringBuilder<256> TwinName;
+	TwinName << FPathViews::GetBaseFilenameWithPath(InAsset->ContainerName) << (bWantOnDemand ? TEXTVIEW(".uondemandtoc") : TEXTVIEW(".utoc"));
+	const FStringView TwinNameView = TwinName.ToView();
+
+	if (const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>* TwinMap = ContainerChunkMaps.FindByHash(GetTypeHash(TwinNameView), TwinNameView))
+	{
+		if (const TSharedPtr<FIoStoreAssetInfo>* Twin = TwinMap->Find(InAsset->ChunkId))
+		{
+			return *Twin;
+		}
+	}
+
+	return InAsset;
+}
+
 void FAssetCollection::Canonicalize()
 {
+	// Mutating methods take DataLock (class contract). This one rebuilds ChunkIdToAsset and
+	// compacts PackageIdToReferencers in place, and the GUI reads both through locked
+	// accessors while a load is still in flight, so without this those readers would be
+	// unprotected against the Empty()/Reserve()/Add() churn below.
+	FScopeLock Lock(&DataLock);
+
 	// Container load tasks complete in non-deterministic order (especially in
 	// partial-download mode where header fetches vary by network latency), so
 	// the natural last-writer-wins .Add inside ProcessContainerHeader yielded
@@ -276,6 +318,14 @@ void FAssetCollection::Canonicalize()
 	//    this, runs would deterministically drop dep edges for any chunkId
 	//    whose raw-payload container sorts after its rich one.
 	//  - ExportAssetsToJsonSync — JSON output is byte-stable across runs.
+	//  - .utoc / .uondemandtoc twins — LOAD-BEARING, do not reorder without reading this.
+	//    Both variants of a twinned container are loaded and share every ChunkId, so this
+	//    sort decides which one wins every ChunkId- and PackageId-keyed collapse.
+	//    ".uondemandtoc" < ".utoc" ('o' < 't'), so the .utoc entry is the lex-last writer
+	//    and wins — which is required, because its directory index is the only source of
+	//    file names for those chunks (the .uondemandtoc carries none). Reversing this
+	//    sends ~26% of a real build back to exporting as Chunk_<hex>, silently.
+	//    Pinned by RunVariantResolveTest in TestAssetCollectionUnit.cpp.
 	// Invalid shared_ptr entries sort to the end (treated as greater than valid).
 	// ChunkId comparison uses FIoChunkId::operator< (memcmp-based, no allocation).
 	AllAssets.Sort([](const TSharedPtr<FIoStoreAssetInfo>& A, const TSharedPtr<FIoStoreAssetInfo>& B)
@@ -290,12 +340,35 @@ void FAssetCollection::Canonicalize()
 	});
 	PackageIdToAsset.Empty();
 	PackageIdToAsset.Reserve(AllAssets.Num());
+	// ChunkIdToAsset was filled in container-load order; rebuild it last-wins in the same sorted
+	// order so a chunk in several containers resolves to the same entry the flat deps export writes.
+	ChunkIdToAsset.Empty();
+	ChunkIdToAsset.Reserve(AllAssets.Num());
 	for (const TSharedPtr<FIoStoreAssetInfo>& Asset : AllAssets)
 	{
-		if (Asset.IsValid() && Asset->PackageId.IsValid())
+		if (!Asset.IsValid())
+		{
+			continue;
+		}
+		ChunkIdToAsset.Add(Asset->ChunkId, Asset);
+		if (Asset->PackageId.IsValid())
 		{
 			PackageIdToAsset.Add(Asset->PackageId, Asset);
 		}
+	}
+
+	// Every container that lists a package (a .utoc and its .uondemandtoc twin, a .o.utoc)
+	// contributes the same referencer edges from its header, so keep the first of each.
+	TSet<TPair<FPackageId, bool>> SeenReferencers;
+	for (TPair<FPackageId, TArray<FAssetDependency>>& Entry : PackageIdToReferencers)
+	{
+		SeenReferencers.Reset();
+		Entry.Value.RemoveAll([&SeenReferencers](const FAssetDependency& Referencer)
+		{
+			bool bAlreadySeen = false;
+			SeenReferencers.Add(TPair<FPackageId, bool>(Referencer.PackageId, Referencer.bIsSoftReference), &bAlreadySeen);
+			return bAlreadySeen;
+		});
 	}
 }
 

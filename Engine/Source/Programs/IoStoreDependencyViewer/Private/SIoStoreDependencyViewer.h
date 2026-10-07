@@ -83,6 +83,21 @@ public:
 	void SetAutoCloseProgressDialogs(bool bAutoClose) { bAutoCloseProgressDialogs = bAutoClose; }
 	bool GetAutoCloseProgressDialogs() const { return bAutoCloseProgressDialogs; }
 
+	/**
+	 * File name to show for an asset. A .uondemandtoc container has no directory index, so
+	 * its chunks only ever get the "Chunk_<hex>" placeholder; the real name lives on the
+	 * .utoc twin, which shares the PackageId. Following the on-demand variant would
+	 * otherwise re-display the very placeholders this change exists to remove, so fall back
+	 * to the canonical entry's name while still showing the followed variant's own data.
+	 * Static and public so the graph panel labels nodes the same way the lists do.
+	 */
+	static FString GetDisplayFileName(
+		const TSharedPtr<FIoStoreAssetInfo>& AssetInfo,
+		const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* PackageIdToAsset);
+
+	/** GetDisplayFileName against this widget's loader, taking the loader's DataLock. */
+	FString GetDisplayFileNameLocked(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo) const;
+
 private:
 	// Menu actions
 	FReply OnLoadDirectoryClicked();
@@ -112,6 +127,14 @@ private:
 	void OnGraphViewModeChanged(TSharedPtr<FString> NewMode, ESelectInfo::Type SelectInfo);
 	TSharedRef<SWidget> OnGenerateGraphViewModeWidget(TSharedPtr<FString> InItem);
 	FText GetCurrentGraphViewModeText() const;
+
+	void OnContainerVariantChanged(TSharedPtr<FString> NewVariant, ESelectInfo::Type SelectInfo);
+	TSharedRef<SWidget> OnGenerateContainerVariantWidget(TSharedPtr<FString> InItem);
+	FText GetCurrentContainerVariantText() const;
+
+	/** Row tint for a resolved asset's container variant (.utoc vs .uondemandtoc). */
+	static FLinearColor GetContainerVariantColor(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo);
+
 	void OnGraphSearchTextChanged(const FText& InText);
 
 	// UI update functions
@@ -163,6 +186,11 @@ private:
 	TSharedPtr<SCheckBox> SearchIncludeTagsCheckBox;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> GraphViewModeComboBox;
 	TArray<TSharedPtr<FString>> GraphViewModeOptions;
+	// Which container variant dependencies follow when a chunk exists in both a
+	// .utoc and its .uondemandtoc twin. Tie-breaker only.
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> ContainerVariantComboBox;
+	TArray<TSharedPtr<FString>> ContainerVariantOptions;
+	EContainerVariantPreference ContainerVariantPreference = EContainerVariantPreference::Utoc;
 
 	// Loader — owns all data and loading/export operations
 	TSharedPtr<FIoStoreLoader> Loader;

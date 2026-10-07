@@ -11,6 +11,11 @@
 struct FGraphNode
 {
 	TSharedPtr<FIoStoreAssetInfo> AssetInfo;
+	// Resolved once at node-creation time, which runs under the loader's DataLock. Painting,
+	// tooltips and search read this instead of looking the name up in the loader's borrowed
+	// maps: OnPaint runs every frame including while a load is rebuilding those maps, so a
+	// lookup there would race with Canonicalize()'s Empty() and the worker threads' Add().
+	FString DisplayName;
 	FVector2D Position;
 	FVector2D Size;
 	TArray<TWeakPtr<FGraphNode>> HardDependencies;
@@ -106,8 +111,26 @@ public:
 	 * whole map on every selection (a million-entry TMap copy used to dominate selection
 	 * latency). Pass nullptr to clear.
 	 */
+	// Invariant for all three borrowed accessors below: the panel reads the loader's maps on
+	// the game thread only, between loads. A load in flight can Empty() them underneath it.
 	void SetPackageIdToAssetMap(const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* InMap) { PackageIdToAssetPtr = InMap; }
 	void SetReferencerMap(const TMap<FPackageId, TArray<FAssetDependency>>* InReferencerMap) { PackageIdToReferencersPtr = InReferencerMap; }
+
+	/**
+	 * Resolves a canonical asset to the variant in the preferred container type. Bound by
+	 * the owner (which holds the FAssetCollection) so the panel stays decoupled from it.
+	 */
+	/**
+	 * Resolves an asset's display name while holding the loader's DataLock. Bound by the owner
+	 * so user-triggered paths (clipboard copy) can resolve a name safely; node labels use the
+	 * cached FGraphNode::DisplayName instead and need no lookup at all.
+	 */
+	using FDisplayNameResolver = TFunction<FString(const TSharedPtr<FIoStoreAssetInfo>&)>;
+	void SetDisplayNameResolver(FDisplayNameResolver InResolver) { DisplayNameResolver = MoveTemp(InResolver); }
+
+	using FVariantResolver = TFunction<TSharedPtr<FIoStoreAssetInfo>(const TSharedPtr<FIoStoreAssetInfo>&, EContainerVariantPreference)>;
+	void SetVariantResolver(FVariantResolver InResolver) { VariantResolver = MoveTemp(InResolver); }
+	void SetContainerVariantPreference(EContainerVariantPreference InPreference) { ContainerVariantPreference = InPreference; }
 
 private:
 	/** Recursively create nodes for dependencies */
@@ -132,11 +155,45 @@ private:
 	/** Get screen space position for a node */
 	FVector2D GetNodeScreenPosition(TSharedPtr<FGraphNode> Node) const;
 
-	/** Null-safe lookup against the bound asset map (returns nullptr when no map is bound). */
-	const TSharedPtr<FIoStoreAssetInfo>* LookupAsset(const FPackageId& PackageId) const
+	/**
+	 * Node label for an asset. Following the .uondemandtoc variant would otherwise show
+	 * "Chunk_<hex>" everywhere, since only the .utoc twin carries directory-index names.
+	 */
+	FString DisplayNameFor(const TSharedPtr<FIoStoreAssetInfo>& InAsset) const
 	{
-		return PackageIdToAssetPtr ? PackageIdToAssetPtr->Find(PackageId) : nullptr;
+		return SIoStoreDependencyViewer::GetDisplayFileName(InAsset, PackageIdToAssetPtr);
 	}
+
+	/**
+	 * Null-safe lookup against the bound asset map, with the container-variant
+	 * tie-breaker applied. Returns by value (not a pointer into the map) because the
+	 * preferred variant lives in a different map than the canonical entry.
+	 */
+	TSharedPtr<FIoStoreAssetInfo> LookupAsset(const FPackageId& PackageId) const
+	{
+		return LookupAsset(PackageId, ContainerVariantPreference);
+	}
+
+	TSharedPtr<FIoStoreAssetInfo> LookupAsset(const FPackageId& PackageId, EContainerVariantPreference Preference) const
+	{
+		if (!PackageIdToAssetPtr)
+		{
+			return nullptr;
+		}
+		const TSharedPtr<FIoStoreAssetInfo>* Found = PackageIdToAssetPtr->Find(PackageId);
+		if (!Found || !Found->IsValid())
+		{
+			return nullptr;
+		}
+		// The resolver returns its input when the asset is already the preferred variant; checking here
+		// first keeps the TFunction and weak-pointer pin off the per-edge path of the container graph.
+		const bool bIsPreferredVariant = (*Found)->IsOnDemandContainer() == (Preference == EContainerVariantPreference::OnDemandToc);
+		return (VariantResolver && !bIsPreferredVariant) ? VariantResolver(*Found, Preference) : *Found;
+	}
+
+	FVariantResolver VariantResolver;
+	FDisplayNameResolver DisplayNameResolver;
+	EContainerVariantPreference ContainerVariantPreference = EContainerVariantPreference::Utoc;
 
 	/** All nodes in the graph */
 	TArray<TSharedPtr<FGraphNode>> AllNodes;
