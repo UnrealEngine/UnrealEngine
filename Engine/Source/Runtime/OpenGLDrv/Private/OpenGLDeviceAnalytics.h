@@ -1974,6 +1974,19 @@ static const uint16 RHIDeviceAnalyticsOpenGLSchemaVersion = 1;
 	M(C, SpvExt_, QCOM_tile_shading,                             5190) \
 	M(C, SpvExt_, VALVE_mixed_float_dot_product,                 5191)
 
+// Value bits: bit 0 = TexStorage3D accepted the format, bit 1 = CompressedTexSubImage3D then accepted an upload.
+#define GL_DEVICE_ANALYTICS_KEYS_TEX3D_STORAGE(M, C) \
+	M(C, GL_COMPRESSED_RGBA_ASTC_4x4_KHR,               4,  4,  6000) \
+	M(C, GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR,       4,  4,  6001) \
+	M(C, GL_COMPRESSED_RGBA_ASTC_6x6_KHR,               6,  6,  6002) \
+	M(C, GL_COMPRESSED_SRGB8_ALPHA8_ASTC_6x6_KHR,       6,  6,  6003) \
+	M(C, GL_COMPRESSED_RGBA_ASTC_8x8_KHR,               8,  8,  6004) \
+	M(C, GL_COMPRESSED_SRGB8_ALPHA8_ASTC_8x8_KHR,       8,  8,  6005) \
+	M(C, GL_COMPRESSED_RGBA_ASTC_10x10_KHR,             10, 10, 6006) \
+	M(C, GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x10_KHR,     10, 10, 6007) \
+	M(C, GL_COMPRESSED_RGBA_ASTC_12x12_KHR,             12, 12, 6008) \
+	M(C, GL_COMPRESSED_SRGB8_ALPHA8_ASTC_12x12_KHR,     12, 12, 6009)
+
 #define GL_EMIT(C, Name, Enum, Num, Type) \
 	C(Name, Num)
 #define GL_EMIT_INDEXED3(C, Name, Enum, Num) \
@@ -1988,15 +2001,18 @@ static const uint16 RHIDeviceAnalyticsOpenGLSchemaVersion = 1;
 	C(Name, Num)
 #define GL_EMIT_GLOBAL(C, Prefix, Name, Field, Num) \
 	C(RHI_CONCAT(Prefix, Name), Num)
+#define GL_EMIT_TEX3D_STORAGE(C, Format, BlockWidth, BlockHeight, Num) \
+	C(Tex3DStorage_##Format, Num)
 
 #define GL_DEVICE_ANALYTICS_KEYS_ALL(C) \
-	RHI_DEVICE_ANALYTICS_KEYS_GLOBALS  (GL_EMIT_GLOBAL,     C) \
-	GL_DEVICE_ANALYTICS_KEYS           (GL_EMIT,            C) \
-	GL_DEVICE_ANALYTICS_KEYS_INDEXED3  (GL_EMIT_INDEXED3,   C) \
-	GL_DEVICE_ANALYTICS_KEYS_EXT       (GL_EMIT_EXT,        C) \
-	GL_DEVICE_ANALYTICS_KEYS_COMPRESSED(GL_EMIT_COMPRESSED, C) \
-	GL_DEVICE_ANALYTICS_KEYS_SPV_EXT   (GL_EMIT_EXT,        C) \
-	GL_DEVICE_ANALYTICS_KEYS_FMT_CAPS  (GL_EMIT_FMT_CAPS,   C)
+	RHI_DEVICE_ANALYTICS_KEYS_GLOBALS     (GL_EMIT_GLOBAL,        C) \
+	GL_DEVICE_ANALYTICS_KEYS              (GL_EMIT,               C) \
+	GL_DEVICE_ANALYTICS_KEYS_INDEXED3     (GL_EMIT_INDEXED3,      C) \
+	GL_DEVICE_ANALYTICS_KEYS_EXT          (GL_EMIT_EXT,           C) \
+	GL_DEVICE_ANALYTICS_KEYS_COMPRESSED   (GL_EMIT_COMPRESSED,    C) \
+	GL_DEVICE_ANALYTICS_KEYS_SPV_EXT      (GL_EMIT_EXT,           C) \
+	GL_DEVICE_ANALYTICS_KEYS_FMT_CAPS     (GL_EMIT_FMT_CAPS,      C) \
+	GL_DEVICE_ANALYTICS_KEYS_TEX3D_STORAGE(GL_EMIT_TEX3D_STORAGE, C)
 
 #define GL_ISSUE_ENUM(Name, Num) Name = (Num),
 enum class EOpenGLDeviceAnalyticsKey : uint32
@@ -2020,5 +2036,6 @@ inline constexpr uint32 GOpenGLDeviceAnalyticsKeyValues[] =
 #undef GL_EMIT_COMPRESSED
 #undef GL_EMIT_FMT_CAPS
 #undef GL_EMIT_GLOBAL
+#undef GL_EMIT_TEX3D_STORAGE
 
 }

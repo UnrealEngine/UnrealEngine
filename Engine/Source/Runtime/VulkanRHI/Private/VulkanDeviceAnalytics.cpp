@@ -635,6 +635,36 @@ static void DumpFormats(VkPhysicalDevice PhysicalDevice, FRHIDeviceAnalytics& Ou
 	VK_DEVICE_ANALYTICS_KEYS_FORMATS(VKA_EMIT_FORMAT, PhysicalDevice)
 }
 
+// Returns bit 0 if a 3D image of the format is supported with no create flags, and bit 1 if it is also supported as 2D-array compatible.
+static int32 ProbeImage3DFormat(VkPhysicalDevice PhysicalDevice, const VkFormat Format)
+{
+	constexpr VkImageUsageFlags Usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+	constexpr VkImageCreateFlags CreateFlags[] = { 0, VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT };
+
+	int32 Bits = 0;
+	int32 Bit = 1;
+	for (const VkImageCreateFlags Flags : CreateFlags)
+	{
+		VkImageFormatProperties Properties = {};
+		if (VulkanRHI::vkGetPhysicalDeviceImageFormatProperties(PhysicalDevice, Format, VK_IMAGE_TYPE_3D, VK_IMAGE_TILING_OPTIMAL, Usage, Flags, &Properties) == VK_SUCCESS)
+		{
+			Bits |= Bit;
+		}
+		Bit <<= 1;
+	}
+	return Bits;
+}
+
+static void DumpImage3DFormats(VkPhysicalDevice PhysicalDevice, FRHIDeviceAnalytics& Out)
+{
+	#define VKA_EMIT_IMAGE3D_FORMAT(PhysicalDevice, Prefix, Name, Num) \
+		Out.Add(EKey::RHI_CONCAT(Prefix, Name), ProbeImage3DFormat(PhysicalDevice, Name));
+
+	VK_DEVICE_ANALYTICS_KEYS_IMAGE3D_FORMATS(VKA_EMIT_IMAGE3D_FORMAT, PhysicalDevice)
+
+	#undef VKA_EMIT_IMAGE3D_FORMAT
+}
+
 // separate functions to save up on codegen
 static bool MapKnownDeviceExtension(const uint32 ExtensionNameHash, EKey& OutKey)
 {
@@ -779,6 +809,7 @@ static void BuildAll(FVulkanDynamicRHI const& RHI, FRHIDeviceAnalytics& Out)
 	DumpQueueFamilies(PhysicalDevice, Out);
 	DumpCoreFeaturesAndProperties(PhysicalDevice, DeviceProperties, DeviceExtensions, Out);
 	DumpFormats(PhysicalDevice, Out);
+	DumpImage3DFormats(PhysicalDevice, Out);
 #if PLATFORM_ANDROID
 	DumpArmGpuInfo(Out);
 #endif

@@ -5,6 +5,15 @@
 #include "OpenGLDrvPrivate.h"
 #include "RenderingThread.h"
 #include "Hash/Fnv.h"
+#include "Misc/ScopeExit.h"
+
+#if PLATFORM_ANDROID
+#include "Android/AndroidEGL.h"
+
+extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
+#endif
+
+extern bool GDisableOpenGLDebugOutput;
 
 namespace RHI::DeviceAnalytics
 {
@@ -136,6 +145,117 @@ static void ProbeFormatCaps(FRHIDeviceAnalytics& Out, const EKey Key, const GLen
 #else
 
 #define GL_DEVICE_ANALYTICS_PROBE_FMT_CAPS(Out, Name, Target, Format, Num) // glGetInternalformativ is not supported
+
+#endif
+
+#if PLATFORM_ANDROID
+
+// Returns bit 0 if TexStorage3D accepted the format and bit 1 if a CompressedTexSubImage3D upload then succeeded.
+static uint32 ProbeTexture3DStorageFormat(const GLenum Format, const GLsizei BlockWidth, const GLsizei BlockHeight)
+{
+	constexpr GLsizei BlockBytes = 16; // ASTC blocks are 128 bits at every block size
+	constexpr GLsizei NumBlocksXY = 2;
+	constexpr GLsizei Depth = 2;
+	const GLsizei Width = NumBlocksXY * BlockWidth;
+	const GLsizei Height = NumBlocksXY * BlockHeight;
+
+	GLuint Texture = 0;
+	glGenTextures(1, &Texture);
+	glBindTexture(GL_TEXTURE_3D, Texture);
+
+	uint32 Bits = 0;
+	FOpenGL::TexStorage3D(GL_TEXTURE_3D, 1, Format, Width, Height, Depth, GL_RGBA, GL_UNSIGNED_BYTE);
+	if (glGetError() == GL_NO_ERROR)
+	{
+		Bits |= 1u;
+
+		TArray<uint8> BlockData;
+		BlockData.SetNumZeroed(NumBlocksXY * NumBlocksXY * Depth * BlockBytes);
+		FOpenGL::CompressedTexSubImage3D(GL_TEXTURE_3D, 0, 0, 0, 0, Width, Height, Depth, Format, BlockData.Num(), BlockData.GetData());
+		if (glGetError() == GL_NO_ERROR)
+		{
+			Bits |= 2u;
+		}
+	}
+
+	glDeleteTextures(1, &Texture);
+	return Bits;
+}
+
+// Format queries and extension strings can't be trusted here: some drivers advertise ASTC HDR yet reject ASTC volumes.
+static void DumpTexture3DStorage(FRHIDeviceAnalytics& Out)
+{
+#if USE_ANDROID_EGL_NO_ERROR_CONTEXT
+	// XR apps may get a KHR_no_error context (see AndroidEGL.cpp), where rejected calls are undefined behavior and glGetError reports nothing.
+	if (AndroidThunkCpp_IsXRImmersiveHMDApplication())
+	{
+		return;
+	}
+#endif
+
+	// KHR_debug may deliver messages after the probe, past the debug output guard below, unless delivery is synchronous.
+	const bool bForceSynchronousDebugOutput = IsOGLDebugOutputEnabled() && glDebugMessageCallbackKHR != nullptr && !glIsEnabled(GL_DEBUG_OUTPUT_SYNCHRONOUS_KHR);
+	if (bForceSynchronousDebugOutput)
+	{
+		glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS_KHR);
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bForceSynchronousDebugOutput)
+		{
+			glDisable(GL_DEBUG_OUTPUT_SYNCHRONOUS_KHR);
+		}
+	};
+
+	// A pending error would read as an unsupported format, so drain it and skip the probe if the queue never empties (e.g. GL_CONTEXT_LOST).
+	constexpr int32 MaxStaleErrors = 16;
+	int32 NumStaleErrors = 0;
+	GLenum FirstStaleError = GL_NO_ERROR;
+	GLenum Error = glGetError();
+	while (Error != GL_NO_ERROR && NumStaleErrors < MaxStaleErrors)
+	{
+		FirstStaleError = NumStaleErrors == 0 ? Error : FirstStaleError;
+		++NumStaleErrors;
+		Error = glGetError();
+	}
+
+	if (NumStaleErrors > 0)
+	{
+		UE_LOGF(LogRHI, Log, "Device analytics found %d pending GL error(s) before the 3D texture storage probe, first was 0x%x.", NumStaleErrors, FirstStaleError);
+	}
+	if (Error != GL_NO_ERROR)
+	{
+		UE_LOGF(LogRHI, Log, "Skipping the 3D texture storage probe because GL errors are still pending (0x%x).", Error);
+		return;
+	}
+
+	// The probe raises GL errors on purpose; keep the debug callback from reporting them.
+	TGuardValue<bool> DisableDebugOutput(GDisableOpenGLDebugOutput, true);
+
+	GLint PreviousTexture = 0;
+	glGetIntegerv(GL_TEXTURE_BINDING_3D, &PreviousTexture);
+	GLint PreviousUnpackBuffer = 0;
+	glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &PreviousUnpackBuffer);
+	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+
+	#define GL_DEVICE_ANALYTICS_PROBE_TEX3D_STORAGE(Out, Format, BlockWidth, BlockHeight, Num) \
+		Out.Add(EKey::Tex3DStorage_##Format, static_cast<int32>(ProbeTexture3DStorageFormat(Format, BlockWidth, BlockHeight)));
+
+	GL_DEVICE_ANALYTICS_KEYS_TEX3D_STORAGE(GL_DEVICE_ANALYTICS_PROBE_TEX3D_STORAGE, Out)
+
+	#undef GL_DEVICE_ANALYTICS_PROBE_TEX3D_STORAGE
+
+	// Restore the raw GL bindings so the RHI's cached state stays valid.
+	glBindTexture(GL_TEXTURE_3D, PreviousTexture);
+	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, PreviousUnpackBuffer);
+}
+
+#else
+
+// Desktop FOpenGL::TexStorage3D can silently fall back to glTexImage3D, which would make the result ambiguous.
+static void DumpTexture3DStorage(FRHIDeviceAnalytics& Out)
+{
+}
 
 #endif
 
@@ -322,6 +442,7 @@ static void PopulateOpenGLDeviceAnalytics_GLThread(FRHIDeviceAnalytics& Out)
 	GL_DEVICE_ANALYTICS_KEYS_INDEXED3(GL_DEVICE_ANALYTICS_PROBE_INDEXED3, Out)
 	GL_DEVICE_ANALYTICS_KEYS_FMT_CAPS(GL_DEVICE_ANALYTICS_PROBE_FMT_CAPS, Out)
 
+	DumpTexture3DStorage(Out);
 	DumpCompressedFormats(Out);
 	DumpExtensions(Out);
 	DumpSpirvExtensions(Out);

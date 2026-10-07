@@ -1340,6 +1340,24 @@ static const uint16 RHIDeviceAnalyticsVulkanSchemaVersion = 1;
   M(C, Layer_, LAYER_EOS_Overlay,                                          3932) \
   M(C, Layer_, LAYER_EOS_overlay_64,                                       3933)
 
+// 3D image support for compressed formats, from vkGetPhysicalDeviceImageFormatProperties.
+// Value bits: bit 0 = supported with no create flags, bit 1 = supported with VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT (as the RHI creates volumes).
+#define VK_DEVICE_ANALYTICS_KEYS_IMAGE3D_FORMATS(M, C) \
+	M(C, Image3D_, VK_FORMAT_ASTC_4x4_UNORM_BLOCK,       6000) \
+	M(C, Image3D_, VK_FORMAT_ASTC_4x4_SRGB_BLOCK,        6001) \
+	M(C, Image3D_, VK_FORMAT_ASTC_6x6_UNORM_BLOCK,       6002) \
+	M(C, Image3D_, VK_FORMAT_ASTC_6x6_SRGB_BLOCK,        6003) \
+	M(C, Image3D_, VK_FORMAT_ASTC_8x8_UNORM_BLOCK,       6004) \
+	M(C, Image3D_, VK_FORMAT_ASTC_8x8_SRGB_BLOCK,        6005) \
+	M(C, Image3D_, VK_FORMAT_ASTC_10x10_UNORM_BLOCK,     6006) \
+	M(C, Image3D_, VK_FORMAT_ASTC_10x10_SRGB_BLOCK,      6007) \
+	M(C, Image3D_, VK_FORMAT_ASTC_12x12_UNORM_BLOCK,     6008) \
+	M(C, Image3D_, VK_FORMAT_ASTC_12x12_SRGB_BLOCK,      6009) \
+	M(C, Image3D_, VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK,    6010) \
+	M(C, Image3D_, VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK,     6011) \
+	M(C, Image3D_, VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK,  6012) \
+	M(C, Image3D_, VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK,   6013)
+
 #if PLATFORM_ANDROID
 // ARM libgpuinfo, Android only
 #define VK_DEVICE_ANALYTICS_KEYS_LIBGPUINFO(M, C) \
@@ -1421,6 +1439,7 @@ static const uint16 RHIDeviceAnalyticsVulkanSchemaVersion = 1;
 	VK_DEVICE_ANALYTICS_KEYS_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT            (VKA_EMIT, C) \
 	VK_DEVICE_ANALYTICS_KEYS_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT          (VKA_EMIT, C) \
 	VK_DEVICE_ANALYTICS_KEYS_FORMATS                                           (VKA_EMIT_FORMAT, C) \
+	VK_DEVICE_ANALYTICS_KEYS_IMAGE3D_FORMATS                                   (VKA_EMIT, C) \
 	VK_DEVICE_ANALYTICS_KEYS_EXT_DEVICE                                        (VKA_EMIT, C) \
 	VK_DEVICE_ANALYTICS_KEYS_EXT_INSTANCE                                      (VKA_EMIT, C) \
 	VK_DEVICE_ANALYTICS_KEYS_LAYERS                                            (VKA_EMIT, C) \
