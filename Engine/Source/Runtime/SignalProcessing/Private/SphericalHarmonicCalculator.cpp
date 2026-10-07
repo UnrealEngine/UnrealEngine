@@ -96,7 +96,10 @@ namespace Audio
   
 		static float SHBasisFunction_ACN_4(const FTrigCache& T)
 		{
-			return 0.645497f * T.CosElevation * T.SinAzimuthOrder[2];
+			const float C = T.CosElevation;
+			const float P22 = 3.f * C * C;
+			constexpr float N2_2 = 0.645497f;
+			return N2_2 * P22 * T.SinAzimuthOrder[2];
 		}
 	
 		static float SHBasisFunction_ACN_5(const FTrigCache& T)
@@ -138,21 +141,24 @@ namespace Audio
 		{
 			const float C = T.CosElevation;
 			const float P33 = C * C * C;        
-			constexpr float N3_3 = 2.092034f;  
+			constexpr float N3_3 = 2.0916501f;  
 			return -N3_3 * P33 * T.SinAzimuthOrder[3];
 		}
 
 		static float SHBasisFunction_ACN_10(const FTrigCache& T)
 		{
-			constexpr float N3D_3_2 = 0.0963537f;		
-			return  N3D_3_2 * T.CosElevation * T.SinAzimuthOrder[2];
+			const float S = T.SinElevation;
+			const float C = T.CosElevation;
+			const float P32 = 15.f * S * C * C;
+			constexpr float N3_2 = 0.3415650f;
+			return N3_2 * P32 * T.SinAzimuthOrder[2];
 		}
 
 		static float SHBasisFunction_ACN_11(const FTrigCache& T)
 		{
-			const float S= T.SinElevation;
-			const float P31 = 3.f * S* T.CosElevation;
-			constexpr float N3_1 = 1.145644f;
+			const float S = T.SinElevation;
+			const float P31 = 1.5f * (5.f * S * S - 1.f) * T.CosElevation;
+			constexpr float N3_1 = 1.0801234f;
 			return -N3_1 * P31 * T.SinAzimuthOrder[1];
 		}
 
@@ -165,17 +171,18 @@ namespace Audio
 
 		static float SHBasisFunction_ACN_13(const FTrigCache& T)
 		{
-			const float S= T.SinElevation;
-			const float P31 = 3.f * S* T.CosElevation;  
-			constexpr float N3_1 = 1.145644f;  
+			const float S = T.SinElevation;
+			const float P31 = 1.5f * (5.f * S * S - 1.f) * T.CosElevation;
+			constexpr float N3_1 = 1.0801234f;
 			return -N3_1 * P31 * T.CosAzimuthOrder[1];
 		}
 
 		static float SHBasisFunction_ACN_14(const FTrigCache& T)
 		{
+			const float S = T.SinElevation;
 			const float C = T.CosElevation;
-			const float P32 = 3.f * C * C;
-			constexpr float N3_2 = 1.207615f;
+			const float P32 = 15.f * S * C * C;
+			constexpr float N3_2 = 0.3415650f;
 			return N3_2 * P32 * T.CosAzimuthOrder[2];
 		}
 
@@ -183,7 +190,7 @@ namespace Audio
 		{
 			const float C = T.CosElevation;
 			const float P33 = C * C * C;
-			constexpr float N3_3 = 2.092034f;
+			constexpr float N3_3 = 2.0916501f;
 			return -N3_3 * P33 * T.CosAzimuthOrder[3];
 		}
 
@@ -193,8 +200,10 @@ namespace Audio
 
 		static float SHBasisFunction_ACN_16(const FTrigCache& T)
 		{
-			constexpr float N3D_4_4 = 0.0059603f;
-			return N3D_4_4 * T.CosElevation * T.SinAzimuthOrder[4];
+			const float C = T.CosElevation;
+			const float P44 = C * C * C * C;
+			constexpr float N4_4 = 2.218528f;
+			return N4_4 * P44 * T.SinAzimuthOrder[4];
 		}
 
 		static float SHBasisFunction_ACN_17(const FTrigCache& T)
@@ -208,8 +217,11 @@ namespace Audio
 
 		static float SHBasisFunction_ACN_18(const FTrigCache& T)
 		{
-			constexpr float N3D_4_2 = 0.0630783f;		
-			return N3D_4_2 * T.CosElevation * T.SinAzimuthOrder[2];
+			const float S = T.SinElevation;
+			const float S2  = S*S;
+			const float P42 = -0.5f * (105.f * S2*S2 - 120.f * S2 + 15.f);
+			constexpr float N4_2 = 0.2236068f;
+			return  N4_2 * P42 * T.SinAzimuthOrder[2];
 		}
 
 		static float SHBasisFunction_ACN_19(const FTrigCache& T)
@@ -268,14 +280,17 @@ namespace Audio
 		{
 			const float C = T.CosElevation;
 			const float P55  = -945.f * C*C*C*C*C;
-			constexpr float N5_5 = 0.0024619f;
+			constexpr float N5_5 = 0.0024622368f;
 			return  N5_5 * P55 * T.SinAzimuthOrder[5];
 		}
 
 		static float SHBasisFunction_ACN_26(const FTrigCache& T)
 		{
-			constexpr float N3D_5_4 = 0.0012290f;
-			return N3D_5_4 * T.CosElevation * T.SinAzimuthOrder[4];
+			const float S = T.SinElevation;
+			const float S2 = S*S;
+			const float P54 = 945.f * S * (1.f - S2) * (1.f - S2);
+			constexpr float N5_4 = 0.007786274f;
+			return N5_4 * P54 * T.SinAzimuthOrder[4];
 		}
 
 		static float SHBasisFunction_ACN_27(const FTrigCache& T)
@@ -289,8 +304,11 @@ namespace Audio
 
 		static float SHBasisFunction_ACN_28(const FTrigCache& T)
 		{
-			constexpr float N3D_5_2 = 0.0413065f;		
-			return N3D_5_2 * T.CosElevation * T.SinAzimuthOrder[2];
+			const float S = T.SinElevation;
+			const float x2 = S*S;
+			const float P52 = 52.5f * S* (3.f * x2 - 1.f) * (1.f - x2);
+			constexpr float N5_2 = 0.161835f;
+			return N5_2 * P52 * T.SinAzimuthOrder[2];
 		}
 
 		static float SHBasisFunction_ACN_29(const FTrigCache& T)
@@ -351,7 +369,7 @@ namespace Audio
 		{
 			const float C = T.CosElevation;
 			const float P55 = -945.f * C * C * C * C * C;
-			constexpr float N5_5 = 0.00246216f;
+			constexpr float N5_5 = 0.0024622368f;
 			return N5_5 * P55 * T.CosAzimuthOrder[5];
 		}
 
@@ -361,8 +379,10 @@ namespace Audio
 
 		static float SHBasisFunction_ACN_36(const FTrigCache& T)
 		{
-			constexpr float N3D_6_6 = 0.0000657f;
-			return N3D_6_6 * T.CosElevation * T.SinAzimuthOrder[6];
+			const float S = T.SinElevation;
+			const float P66  = 10395.f * FMath::Pow(1.f - S*S, 3);
+			constexpr float N6_6 = 0.00023297976f;
+			return N6_6 * P66 * T.SinAzimuthOrder[6];
 		}
 	
 		static float SHBasisFunction_ACN_37(const FTrigCache& T)
@@ -370,14 +390,18 @@ namespace Audio
 			const float S  = T.SinElevation;
 			const float C   = T.CosElevation;
 			const float P65 = -10395.f * S * C * C * C * C * C;
-			constexpr float N6_5 = 0.00080696f;
+			constexpr float N6_5 = 0.0008070656f;
 			return N6_5 * P65 * T.SinAzimuthOrder[5];
 		}
 	
 		static float SHBasisFunction_ACN_38(const FTrigCache& T)
 		{
-			constexpr float N3D_6_4 = 0.0010679f;
-			return N3D_6_4 * T.CosElevation * T.SinAzimuthOrder[4];
+			const float S = T.SinElevation;
+			const float S2 = S * S;
+			const float OneMinusS2 = 1.f - S2;
+			const float P64 = 0.5f * (10395.f * S2 - 945.f) * OneMinusS2 * OneMinusS2;
+			constexpr float N6_4 = 0.0037854730f;
+			return N6_4 * P64 * T.SinAzimuthOrder[4];
 		}
 
 		static float SHBasisFunction_ACN_39(const FTrigCache& T)
@@ -392,8 +416,13 @@ namespace Audio
 
 		static float SHBasisFunction_ACN_40(const FTrigCache& T)
 		{
-			constexpr float N3D_6_2 = 0.0350935f;
-			return N3D_6_2 * T.CosElevation * T.SinAzimuthOrder[2];
+			const float S = T.SinElevation;
+			const float S2 = S * S;
+			const float S4 = S2 * S2;
+			const float S6 = S4 * S2;
+			const float P62 = (-3465.f * S6 + 5355.f * S4 - 1995.f * S2 +  105.f) * 0.125f;
+			constexpr float N6_2 = 0.1244032f;
+			return N6_2 * P62 * T.SinAzimuthOrder[2];
 		}
 
 		static float SHBasisFunction_ACN_41(const FTrigCache& T)
@@ -452,7 +481,7 @@ namespace Audio
 			const float S2 = S * S;
 			const float OneMinusS2 = 1.f - S2;
 			const float P64 = 0.5f * (10395.f * S2 - 945.f) * OneMinusS2 * OneMinusS2;
-			constexpr float N6_4 = 0.003785f;
+			constexpr float N6_4 = 0.0037854730f;
 			return N6_4 * P64 * T.CosAzimuthOrder[4];
 		}
 	
@@ -461,7 +490,7 @@ namespace Audio
 			const float S = T.SinElevation;
 			const float C = T.CosElevation;
 			const float P65 = -10395.f * S * C * C * C * C * C;
-			constexpr float N6_5 = 0.0008070657f;  
+			constexpr float N6_5 = 0.0008070656f;  
 			return N6_5 * P65 * T.CosAzimuthOrder[5];
 		}
 
@@ -469,7 +498,7 @@ namespace Audio
 		{
 			const float S = T.SinElevation;
 			const float P66  = 10395.f * FMath::Pow(1.f - S*S, 3);
-			constexpr float N6_6 = 0.00023317f;
+			constexpr float N6_6 = 0.00023297976f;
 			return N6_6 * P66 * T.CosAzimuthOrder[6];
 		}
 
@@ -487,8 +516,11 @@ namespace Audio
 	
 		static float SHBasisFunction_ACN_50(const FTrigCache& T)
 		{
-			constexpr float N3D_7_6 = 0.0000196f;
-			return N3D_7_6 * T.CosElevation * T.SinAzimuthOrder[6];
+			const float S = T.SinElevation;
+			const float OneMinusS2 = 1.f - S*S;
+			const float P76 = 135135.f * S * OneMinusS2 * OneMinusS2 * OneMinusS2;
+			constexpr float N7_6 = 0.829055f / 11944.359359455508f;  
+			return N7_6 * P76 * T.SinAzimuthOrder[6];
 		}
 
 		static float SHBasisFunction_ACN_51(const FTrigCache& T)
@@ -502,8 +534,13 @@ namespace Audio
 
 		static float SHBasisFunction_ACN_52(const FTrigCache& T)
 		{
-			constexpr float N3D_7_4 = 0.0005990f;
-			return N3D_7_4 * T.CosElevation * T.SinAzimuthOrder[4];
+			const float S = T.SinElevation;
+			const float X2 = S * S;
+			const float OneMinusX2 = 1.f - X2;
+			const float A = (360360.f * S * X2 - 83160.f * S) * 0.0625f;
+			const float P74  = OneMinusX2 * OneMinusX2 * A;
+			constexpr float N7_4 = 0.0021235300f;  
+			return N7_4 * P74 * T.SinAzimuthOrder[4];
 		}
 
 		static float SHBasisFunction_ACN_53(const FTrigCache& T)
@@ -513,14 +550,17 @@ namespace Audio
 			const float X2 = S * S;
 			const float P7 = (90090.f * X2 * X2 - 41580.f * X2 +  1890.f) * 0.0625f;
 			const float P73  = C * C * C * P7;
-			constexpr float N7_3 = 0.0140849f;
+			constexpr float N7_3 = 0.0140859042f;
 			return -N7_3 * P73 * T.SinAzimuthOrder[3];;
 		}
 
 		static float SHBasisFunction_ACN_54(const FTrigCache& T)
 		{
-			constexpr float N3D_7_2 = 0.0280973f;
-			return N3D_7_2 * T.CosElevation * T.SinAzimuthOrder[2];
+			const float S = T.SinElevation;
+			const float X2 = S*S;
+			const float P72 = 0.125f * (9009.f * S*X2*X2 - 6930.f * S*X2 + 945.f * S) * (1.f - X2);
+			constexpr float N7_2 = 0.0996024f;
+			return N7_2 * P72 * T.SinAzimuthOrder[2];
 		}
 
 		static constexpr float N7_1_CAL = 0.731924f;  
@@ -561,8 +601,8 @@ namespace Audio
 		{
 			const float S = T.SinElevation;
 			const float X2 = S*S;
-			const float P72 = 0.125f * (945.f * S*X2*X2 -1575.f * S*X2 +  525.f * S) * (1.f - X2);
-			constexpr float N7_2 = 1.0159443f;  
+			const float P72 = 0.125f * (9009.f * S*X2*X2 - 6930.f * S*X2 + 945.f * S) * (1.f - X2);
+			constexpr float N7_2 = 0.0996024f;
 			return N7_2 * P72 * T.CosAzimuthOrder[2];
 		}
 
@@ -573,7 +613,7 @@ namespace Audio
 			const float X2  = S*S;
 			const float P7 = (90090.f * X2 * X2 - 41580.f * X2 +  1890.f) * 0.0625f;
 			const float P73 = C * C * C * P7;
-			constexpr float N7_3 = 1.127530f / 80.05332f;  
+			constexpr float N7_3 = 0.0140859042f;  
 			return -N7_3 * P73 * T.CosAzimuthOrder[3];
 		}
 
@@ -584,7 +624,7 @@ namespace Audio
 			const float OneMinusX2 = 1.f - X2;
 			const float A = (360360.f * S * X2 - 83160.f * S) * 0.0625f;
 			const float P74  = OneMinusX2 * OneMinusX2 * A;
-			constexpr float N7_4 = 0.00212334f;  
+			constexpr float N7_4 = 0.0021235300f;  
 			return N7_4 * P74 * T.CosAzimuthOrder[4];
 		}
 
