@@ -290,26 +290,26 @@ namespace PerfSummaries
 			// Output HTML
 			if (bWriteHtml)
 			{
-				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
 				string outputDirectory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(htmlFileName));
 				string outputMapFilename = System.IO.Path.Combine(outputDirectory, destImageFilename);
+				bool bSourceImageExists = File.Exists(sourceImagePath);
 
 				// Skip the copy if the output file already exists
 				if (!File.Exists(outputMapFilename))
 				{
-					if (File.Exists(sourceImagePath))
+					if (!bSourceImageExists)
 					{
-						// Copy the file to the reports folder and reset attributes to ensure it's not readonly if the source is
-						//					File.Copy(sourceImagePath, outputMapFilename);
-						//					File.SetAttributes(outputMapFilename, FileAttributes.Normal);
-						CopyAndResizeImage(sourceImagePath, outputMapFilename, (int)imageWidth, (int)imageHeight);
-					}
-					else
-					{
+						// Omit the section rather than display a broken image
 						Console.WriteLine("[Warning] Can't find source map image: " + sourceImagePath);
+						return null;
 					}
+					// Copy the file to the reports folder and reset attributes to ensure it's not readonly if the source is
+					//					File.Copy(sourceImagePath, outputMapFilename);
+					//					File.SetAttributes(outputMapFilename, FileAttributes.Normal);
+					CopyAndResizeImage(sourceImagePath, outputMapFilename, (int)imageWidth, (int)imageHeight);
 				}
 
+				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
 				Rectangle imageRegion = new Rectangle(0, 0, (int)imageWidth, (int)imageHeight);
 
 				GenerateImageSection(csvStats, htmlSection, imageRegion, destImageFilename);
@@ -337,11 +337,13 @@ namespace PerfSummaries
 						string outputTrimMapFilename = System.IO.Path.Combine(outputDirectory, croppedImageName);
 
 						// Skip the copy if the output file already exists
-						if (!File.Exists(outputTrimMapFilename))
+						bool bHasCroppedImage = File.Exists(outputTrimMapFilename);
+						if (!bHasCroppedImage)
 						{
-							if (File.Exists(sourceImagePath))
+							if (bSourceImageExists)
 							{
 								CopyAndTrimImage(sourceImagePath, outputTrimMapFilename, (int)imageWidth, (int)imageHeight, subRegion);
+								bHasCroppedImage = File.Exists(outputTrimMapFilename);
 							}
 							else
 							{
@@ -349,7 +351,10 @@ namespace PerfSummaries
 							}
 						}
 
-						GenerateImageSection(csvStats, htmlSection, subRegion, croppedImageName);
+						if (bHasCroppedImage)
+						{
+							GenerateImageSection(csvStats, htmlSection, subRegion, croppedImageName);
+						}
 					}
 				}
 			}
