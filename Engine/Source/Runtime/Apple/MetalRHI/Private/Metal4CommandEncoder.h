@@ -347,10 +347,6 @@ private:
 	// Chain position for the currently-open render encoder. 
 	EMetal4RenderEncoderChainPosition CurrentChainPosition = EMetal4RenderEncoderChainPosition::Standalone;
 
-	// CB ended with a Suspending/R|S chain encoder — CB-level commands are illegal until the
-	// chain's Resuming closer; WriteTimestamp must skip CB-level writes.
-	bool bEndedSuspendedChainEncoder = false;
-
 	MTL4RenderCommandEncoderPtr RenderCommandEncoder = nullptr;
 
 	// Render encoder ended from the RHI's point of view (hidden from IsRenderCommandEncoderActive);
@@ -360,6 +356,16 @@ private:
 	// Picks the render-stage timestamp: a Fragment write on an encoder with no draws is never
 	// written (reads back 0), and a Vertex write after draws lands before earlier Fragment writes.
 	bool bRenderEncoderHasDraws = false;
+
+	// A timestamp taken with no encoder open borrows an encoder edge instead of a CB-level write,
+	// which would run as its own GPU pass: begins wait for the next encoder's start, ends take the
+	// previous encoder's end.
+	TArray<int32, TInlineAllocator<8>> PendingPlaceholders;
+	int32 LastEncoderEndAnchor = INDEX_NONE;
+	// Writes a timestamp on the open encoder and returns its query index, or INDEX_NONE if none was written.
+	int32 WriteEncoderTimestamp(uint64* Target = nullptr);
+	void WriteEncoderBeginAnchor();
+	void WriteEncoderEndAnchor();
 	void CloseParkedRenderEncoder();
 	MTL4ComputeCommandEncoderPtr ComputeCommandEncoder = nullptr;
 

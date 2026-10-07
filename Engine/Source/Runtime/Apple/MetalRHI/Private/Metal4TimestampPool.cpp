@@ -24,7 +24,7 @@ FMetal4TimestampPool::FMetal4TimestampPool(FMetalDevice& InDevice)
 		static bool bLoggedWarning = false;
 		if (!bLoggedWarning)
 		{
-			UE_LOGF(LogMetal, Warning, "MTL4 queryTimestampFrequency() returned 0; all GPU timestamps will resolve to 0.");
+			UE_LOGF(LogMetal, Warning, "MTL4 queryTimestampFrequency() returned 0; GPU timings will be unavailable (timestamps fall back to CPU time).");
 			bLoggedWarning = true;
 		}
 	}
@@ -114,88 +114,109 @@ void FMetal4TimestampPool::ResolveQueries(TArray<FMetal4TimestampQuery>& Queries
 	MTL_SCOPED_AUTORELEASE_POOL;
 	FScopeLock Lock(&Mutex);
 
+	TArray<uint64, TInlineAllocator<64>> Values;
+	Values.SetNumZeroed(Queries.Num());
+
 	// Resolve contiguous runs in one resolveCounterRange call each. Queries append in
 	// reservation order, so same-heap consecutive indices are the common case.
 	int32 RunStart = 0;
 	while (RunStart < Queries.Num())
 	{
-		if (!Queries[RunStart].Heap)
+		MTL4::CounterHeap* Heap = Queries[RunStart].Heap;
+		if (!Heap)
 		{
-			*Queries[RunStart].Target = 0;
 			++RunStart;
 			continue;
 		}
 
 		int32 RunEnd = RunStart + 1;
 		while (RunEnd < Queries.Num()
-			&& Queries[RunEnd].Heap == Queries[RunStart].Heap
+			&& Queries[RunEnd].Heap == Heap
 			&& Queries[RunEnd].Index == Queries[RunEnd - 1].Index + 1)
 		{
 			++RunEnd;
 		}
+		const int32 RunLength = RunEnd - RunStart;
 
-		NS::Data* Data = Queries[RunStart].Heap->resolveCounterRange(NS::Range::Make(Queries[RunStart].Index, RunEnd - RunStart));
+		NS::Data* Data = Heap->resolveCounterRange(NS::Range::Make(Queries[RunStart].Index, RunLength));
 		if (Data)
 		{
-			check(Data->length() >= (RunEnd - RunStart) * sizeof(MTL4::TimestampHeapEntry));
+			check(Data->length() >= RunLength * sizeof(MTL4::TimestampHeapEntry));
 			// resolveCounterRange returns immutable NSData (often _NSInlineData) with no mutableBytes selector.
 			static const SEL BytesSelector = sel_registerName("bytes");
 			const void* RawBytes = reinterpret_cast<const void* (*)(const void*, SEL)>(objc_msgSend)(Data, BytesSelector);
 			const MTL4::TimestampHeapEntry* Entries = reinterpret_cast<const MTL4::TimestampHeapEntry*>(RawBytes);
 			for (int32 QueryIdx = RunStart; QueryIdx < RunEnd; ++QueryIdx)
 			{
-				*Queries[QueryIdx].Target = FMath::TruncToInt64(static_cast<double>(Entries[QueryIdx - RunStart].timestamp) * TicksToCycles);
+				Values[QueryIdx] = FMath::TruncToInt64(static_cast<double>(Entries[QueryIdx - RunStart].timestamp) * TicksToCycles);
 			}
+		}
+
+		// The run's values are copied out, so its page can be recycled once all of its queries have resolved.
+		FHeapPage* Page = PageLookup.FindChecked(Heap);
+		check(Page->Outstanding >= uint32(RunLength));
+		Page->Outstanding -= RunLength;
+		if (Page->Outstanding == 0 && Page->bRetired)
+		{
+			RecyclePage(Page);
 		}
 
 		RunStart = RunEnd;
 	}
 
-	// The GPU profiler drops a 0 timestamp, which leaves the matching breadcrumb scope open forever.
-	// Borrow the nearest written timestamp in this command buffer for skipped or unwritten slots.
+	// Values holds raw reads. Placeholders take their source's value. Relaxed timestamps grouped with a neighbour
+	// can read back 0, as can a failed write; those borrow the nearest earlier value in this command buffer.
 	uint64 LastWritten = 0;
+	uint64 FirstWritten = 0;
 	int32 NumLeadingUnwritten = 0;
-	for (const FMetal4TimestampQuery& Query : Queries)
+	for (int32 QueryIdx = 0; QueryIdx < Queries.Num(); ++QueryIdx)
 	{
-		if (*Query.Target != 0)
+		const FMetal4TimestampQuery& Query = Queries[QueryIdx];
+		uint64 Value = Values[QueryIdx];
+		if (!Query.Heap && Query.Index < uint32(Queries.Num()))
 		{
-			LastWritten = *Query.Target;
+			Value = Values[Query.Index];
+		}
+
+		if (Value != 0)
+		{
+			FirstWritten = FirstWritten != 0 ? FirstWritten : Value;
+			LastWritten = Value;
+			LastResolvedTimestamp = FMath::Max(LastResolvedTimestamp, Value);
 		}
 		else if (LastWritten != 0)
 		{
-			*Query.Target = LastWritten;
+			Value = LastWritten;
 		}
 		else
 		{
 			++NumLeadingUnwritten;
-		}
-	}
-	if (NumLeadingUnwritten > 0 && NumLeadingUnwritten < Queries.Num())
-	{
-		const uint64 FirstWritten = *Queries[NumLeadingUnwritten].Target;
-		for (int32 QueryIdx = 0; QueryIdx < NumLeadingUnwritten; ++QueryIdx)
-		{
-			*Queries[QueryIdx].Target = FirstWritten;
-		}
-	}
-
-	// Recycle pages whose queries have all resolved.
-	for (const FMetal4TimestampQuery& Query : Queries)
-	{
-		if (!Query.Heap)
-		{
 			continue;
 		}
 
-		FHeapPage** PagePtr = PageLookup.Find(Query.Heap);
-		check(PagePtr);
-		FHeapPage* Page = *PagePtr;
-		check(Page->Outstanding > 0);
-		Page->Outstanding--;
-
-		if (Page->bRetired && Page->Outstanding == 0)
+		if (Query.Target)
 		{
-			RecyclePage(Page);
+			*Query.Target = Value;
+		}
+	}
+
+	// The GPU profiler drops a 0 timestamp, which leaves the matching breadcrumb scope open forever. Leading
+	// unwritten queries take the first written value; with nothing written, the latest time on the queue.
+	// Timestamps are in CPU cycles, so before anything has resolved the current time stands in, and is kept so
+	// later command buffers stay in order.
+	if (NumLeadingUnwritten > 0)
+	{
+		if (FirstWritten == 0 && LastResolvedTimestamp == 0)
+		{
+			LastResolvedTimestamp = FPlatformTime::Cycles64();
+		}
+		const uint64 LeadingValue = FirstWritten != 0 ? FirstWritten : LastResolvedTimestamp;
+		for (int32 QueryIdx = 0; QueryIdx < NumLeadingUnwritten; ++QueryIdx)
+		{
+			if (uint64* Target = Queries[QueryIdx].Target)
+			{
+				*Target = LeadingValue;
+			}
 		}
 	}
 

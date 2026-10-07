@@ -14,9 +14,13 @@ class FMetalDevice;
 
 struct FMetal4TimestampQuery
 {
-	// Null for a write that was skipped; ResolveQueries fills its target from a neighbouring query.
+	static constexpr uint32 NoSource = ~0u;
+
+	// Null for a placeholder: no GPU write, the value is borrowed from the query at Index.
 	MTL4::CounterHeap* Heap = nullptr;
-	uint32 Index = 0;
+	// Heap slot of a real query, or the source query index of a placeholder (NoSource if none).
+	uint32 Index = NoSource;
+	// Null for an anchor: a real query that only exists to be borrowed from.
 	uint64* Target = nullptr;
 };
 
@@ -32,7 +36,8 @@ public:
 
 	// Resolve all queries of a completed command buffer and write converted values
 	// into their targets. Must only be called after GPU completion (interrupt thread).
-	// Targets never resolve to 0 unless every query in the command buffer is unwritten.
+	// Placeholders take their source query's value; anything unwritten borrows a neighbour in the command
+	// buffer, or the latest time on the queue when the command buffer has none.
 	void ResolveQueries(TArray<FMetal4TimestampQuery>& Queries);
 
 private:
@@ -56,4 +61,7 @@ private:
 	TArray<FHeapPage*> FreePages;
 
 	double TicksToCycles = 0.0;
+
+	// Guarded by Mutex. Command buffers resolve in completion order, so this is the latest timestamp handed out.
+	uint64 LastResolvedTimestamp = 0;
 };

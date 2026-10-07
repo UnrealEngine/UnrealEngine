@@ -91,10 +91,17 @@ public:
 		CounterSamples.Add(CounterSample);
 	}
 
-	// Metal 4 only: queue a reserved heap slot for resolve after this CB completes.
-	void AddTimestampQuery(const FMetal4TimestampQuery& Query)
+	// Metal 4 only: queue a timestamp query for resolve after this CB completes. Returns its index.
+	int32 AddTimestampQuery(const FMetal4TimestampQuery& Query)
 	{
-		Metal4TimestampQueries.Add(Query);
+		return Metal4TimestampQueries.Add(Query);
+	}
+
+	// Metal 4 only: point a recorded placeholder at the query it borrows its value from.
+	void SetTimestampQueryAlias(int32 PlaceholderIndex, int32 SourceIndex)
+	{
+		check(!Metal4TimestampQueries[PlaceholderIndex].Heap);
+		Metal4TimestampQueries[PlaceholderIndex].Index = uint32(SourceIndex);
 	}
 
 	void SetBeginWorkTimestamp(uint64_t* Timestamp)

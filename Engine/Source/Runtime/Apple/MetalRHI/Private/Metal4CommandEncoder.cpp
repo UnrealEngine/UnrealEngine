@@ -154,8 +154,8 @@ void FMetal4CommandEncoder::StartCommandBuffer(void)
 
 	EncoderNum = 0;
 
-	// Fresh CB has no chain state.
-	bEndedSuspendedChainEncoder = false;
+	PendingPlaceholders.Reset();
+	LastEncoderEndAnchor = INDEX_NONE;
 }
 
 void FMetal4CommandEncoder::EndCommandBuffer(IRHICommandContext* Context)
@@ -163,18 +163,21 @@ void FMetal4CommandEncoder::EndCommandBuffer(IRHICommandContext* Context)
 	check(CommandBuffer);
 	check(Metal4CommandBuffer);
 
-	if (RenderCommandEncoder)
+	if (IsAnyCommandEncoderActive())
 	{
-		RenderCommandEncoder->endEncoding();
-		RenderCommandEncoder = nullptr;
-		bRenderEncoderParked = false;
+		EndEncoding();
 	}
+	CloseParkedRenderEncoder();
 
-	if (ComputeCommandEncoder)
+	// Placeholders with no later encoder ran no GPU work after them; the last encoder's end is their time.
+	if (LastEncoderEndAnchor != INDEX_NONE)
 	{
-		ComputeCommandEncoder->endEncoding();
-		ComputeCommandEncoder = nullptr;
+		for (int32 PlaceholderIndex : PendingPlaceholders)
+		{
+			CommandBuffer->SetTimestampQueryAlias(PlaceholderIndex, LastEncoderEndAnchor);
+		}
 	}
+	PendingPlaceholders.Reset();
 
 	RingBuffer.Commit(CommandBuffer);
 
@@ -184,27 +187,53 @@ void FMetal4CommandEncoder::EndCommandBuffer(IRHICommandContext* Context)
 
 void FMetal4CommandEncoder::WriteTimestamp(EMetal4TimestampStage Stage, uint64* Target)
 {
-	FMetal4TimestampPool* Pool = Device.GetTimestampPool();
-	if (!Pool || !CommandBuffer || !Metal4CommandBuffer || !Target)
+	if (!Device.GetTimestampPool() || !CommandBuffer || !Metal4CommandBuffer || !Target)
 	{
 		return;
 	}
 
-	if (!RenderCommandEncoder && !ComputeCommandEncoder && bEndedSuspendedChainEncoder)
+	if (RenderCommandEncoder || ComputeCommandEncoder)
 	{
-		CommandBuffer->AddTimestampQuery({nullptr, 0, Target});
+		if (WriteEncoderTimestamp(Target) == INDEX_NONE)
+		{
+			CommandBuffer->AddTimestampQuery({nullptr, FMetal4TimestampQuery::NoSource, Target});
+		}
 		return;
+	}
+
+	const int32 PlaceholderIndex = CommandBuffer->AddTimestampQuery({nullptr, FMetal4TimestampQuery::NoSource, Target});
+	if (Stage == EMetal4TimestampStage::Bottom && LastEncoderEndAnchor != INDEX_NONE)
+	{
+		// An end takes the previous encoder's end. If its scope began since that encoder, the begin is the innermost
+		// pending placeholder and shares that time: the scope ran no GPU work.
+		CommandBuffer->SetTimestampQueryAlias(PlaceholderIndex, LastEncoderEndAnchor);
+		if (PendingPlaceholders.Num() > 0)
+		{
+			CommandBuffer->SetTimestampQueryAlias(PendingPlaceholders.Pop(EAllowShrinking::No), LastEncoderEndAnchor);
+		}
+	}
+	else
+	{
+		// Begins, and ends before any encoder in this CB, wait for the next encoder's start.
+		PendingPlaceholders.Add(PlaceholderIndex);
+	}
+}
+
+int32 FMetal4CommandEncoder::WriteEncoderTimestamp(uint64* Target)
+{
+	FMetal4TimestampPool* Pool = Device.GetTimestampPool();
+	if (!Pool || (!RenderCommandEncoder && !ComputeCommandEncoder))
+	{
+		return INDEX_NONE;
 	}
 
 	MTL4::CounterHeap* Heap = nullptr;
 	uint32 Index = 0;
 	if (!Pool->ReserveTimestamp(Heap, Index))
 	{
-		CommandBuffer->AddTimestampQuery({nullptr, 0, Target});
-		return;
+		return INDEX_NONE;
 	}
 
-	// CB-level writeTimestampIntoHeap has no granularity parameter; this only affects encoder-level writes.
 	const MTL4::TimestampGranularity Granularity = CVarMetal4PreciseTimestamps.GetValueOnAnyThread()
 		? MTL4::TimestampGranularityPrecise
 		: MTL4::TimestampGranularityRelaxed;
@@ -216,16 +245,39 @@ void FMetal4CommandEncoder::WriteTimestamp(EMetal4TimestampStage Stage, uint64* 
 		const MTL::RenderStages RenderStage = bRenderEncoderHasDraws ? MTL::RenderStageFragment : MTL::RenderStageVertex;
 		RenderCommandEncoder->writeTimestamp(Granularity, RenderStage, Heap, Index);
 	}
-	else if (ComputeCommandEncoder)
+	else
 	{
 		ComputeCommandEncoder->writeTimestamp(Granularity, Heap, Index);
 	}
-	else
+
+	return CommandBuffer->AddTimestampQuery({Heap, Index, Target});
+}
+
+void FMetal4CommandEncoder::WriteEncoderBeginAnchor()
+{
+	if (PendingPlaceholders.Num() == 0)
 	{
-		Metal4CommandBuffer->writeTimestampIntoHeap(Heap, Index);
+		return;
 	}
 
-	CommandBuffer->AddTimestampQuery({Heap, Index, Target});
+	const int32 Anchor = WriteEncoderTimestamp();
+	if (Anchor != INDEX_NONE)
+	{
+		for (int32 PlaceholderIndex : PendingPlaceholders)
+		{
+			CommandBuffer->SetTimestampQueryAlias(PlaceholderIndex, Anchor);
+		}
+		PendingPlaceholders.Reset();
+	}
+}
+
+void FMetal4CommandEncoder::WriteEncoderEndAnchor()
+{
+	const int32 Anchor = WriteEncoderTimestamp();
+	if (Anchor != INDEX_NONE)
+	{
+		LastEncoderEndAnchor = Anchor;
+	}
 }
 
 MTL::RenderCommandEncoder* FMetal4CommandEncoder::GetRenderCommandEncoder(void)
@@ -264,6 +316,7 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding()
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4));
 	bRenderEncoderHasDraws = false;
 	check(IsRenderCommandEncoderActive());
+	WriteEncoderBeginAnchor();
 
 	for (NS::String* Group : DebugGroups)
 	{
@@ -297,6 +350,7 @@ MTLParallelRenderCommandEncoderPtr FMetal4CommandEncoder::BeginParallelRenderCom
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4));
 	bRenderEncoderHasDraws = false;
 	check(IsRenderCommandEncoderActive());
+	WriteEncoderBeginAnchor();
 
 	for (NS::String* Group : DebugGroups)
 	{
@@ -334,6 +388,7 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4));
 	bRenderEncoderHasDraws = false;
 	check(IsRenderCommandEncoderActive());
+	WriteEncoderBeginAnchor();
 
 	for (NS::String* Group : DebugGroups)
 	{
@@ -440,6 +495,7 @@ void FMetal4CommandEncoder::BeginRenderCommandEncoding(MTL4::RenderPassDescripto
 	RenderCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->renderCommandEncoder(RenderPassDesc4, Options));
 	bRenderEncoderHasDraws = false;
 	check(IsRenderCommandEncoderActive());
+	WriteEncoderBeginAnchor();
 
 	for (NS::String* Group : DebugGroups)
 	{
@@ -475,6 +531,7 @@ void FMetal4CommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType Type)
 	ComputeCommandEncoder = NS::RetainPtr(Metal4CommandBuffer->computeCommandEncoder());
 
 	check(ComputeCommandEncoder);
+	WriteEncoderBeginAnchor();
 
 	// Fresh encoder: barriers cached for a prior encoder don't apply.
 	InvalidateBatchedBarriers();
@@ -792,6 +849,7 @@ void FMetal4CommandEncoder::CloseParkedRenderEncoder()
 {
 	if (bRenderEncoderParked)
 	{
+		WriteEncoderEndAnchor();
 		RenderCommandEncoder->endEncoding();
 		RenderCommandEncoder = nullptr;
 		bRenderEncoderParked = false;
@@ -1049,13 +1107,10 @@ void FMetal4CommandEncoder::EndEncoding(bool bParkRenderEncoder)
 		}
 		else
 		{
+			WriteEncoderEndAnchor();
 			RenderCommandEncoder->endEncoding();
 			RenderCommandEncoder = nullptr;
 		}
-
-		// CB now sits in a suspended render-pass state until the chain's Resuming closer.
-		bEndedSuspendedChainEncoder = (CurrentChainPosition == EMetal4RenderEncoderChainPosition::Suspending
-									   || CurrentChainPosition == EMetal4RenderEncoderChainPosition::ResumingAndSuspending);
 
 		// Reset chain-position state so the next render encoder begin doesn't inherit the prior chain's classification.
 		CurrentChainPosition = EMetal4RenderEncoderChainPosition::Standalone;
@@ -1069,6 +1124,7 @@ void FMetal4CommandEncoder::EndEncoding(bool bParkRenderEncoder)
 			ComputeCommandEncoder->popDebugGroup();
 		}
 
+		WriteEncoderEndAnchor();
 		ComputeCommandEncoder->endEncoding();
 		ComputeCommandEncoder = nullptr;
 	}
