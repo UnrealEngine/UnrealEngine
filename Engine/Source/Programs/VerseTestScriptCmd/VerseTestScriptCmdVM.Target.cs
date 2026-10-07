@@ -10,6 +10,7 @@ public class VerseTestScriptCmdVMTarget : VerseTestScriptCmdTarget
 		// Use the new VM (= don't use the BPVM)
 		bUseVerseBPVM = false;
 		bUseAutoRTFMCompiler = true;
+		AutoRTFM.EnableModuleDefaults = true;
 
 		bEnableTrace = true;
 

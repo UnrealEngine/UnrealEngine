@@ -8,6 +8,7 @@ public class VerseRuntimeTestsVMTarget : VerseRuntimeTestsTarget
 	{
 		bUseVerseBPVM = false;
 		bUseAutoRTFMCompiler = true;
+		AutoRTFM.EnableModuleDefaults = true;
 
 		// Enable low-level memory tracking for testing purposes.
 		GlobalDefinitions.Add("LLM_ENABLED_IN_CONFIG=1");

@@ -52,6 +52,7 @@ public class VerseCLRTarget : TargetRules
 		bUseLoggingInShipping = true;
 
 		bUseAutoRTFMCompiler = true;
+		AutoRTFM.EnableModuleDefaults = true;
 
 		bWithGCBarrier = true;
 	}

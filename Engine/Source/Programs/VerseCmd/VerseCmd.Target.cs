@@ -44,6 +44,7 @@ public class VerseCmdTarget : TargetRules
 
 		bUseLoggingInShipping = true;
 		bUseAutoRTFMCompiler = true;
+		AutoRTFM.EnableModuleDefaults = true;
 		bUseVerseBPVM = false;
 	}
 }

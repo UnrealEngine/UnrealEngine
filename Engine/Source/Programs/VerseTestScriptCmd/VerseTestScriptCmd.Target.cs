@@ -80,5 +80,6 @@ public class VerseTestScriptCmdTarget : TargetRules
 		bUseLoggingInShipping = true;
 
 		bUseAutoRTFMCompiler = true;
+		AutoRTFM.EnableModuleDefaults = true;
 	}
 }

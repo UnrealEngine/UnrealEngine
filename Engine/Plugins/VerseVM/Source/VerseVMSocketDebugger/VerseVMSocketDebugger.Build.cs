@@ -24,6 +24,6 @@ public class VerseVMSocketDebugger : ModuleRules
 
 		SetupVerse();
 
-		AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
 	}
 }
