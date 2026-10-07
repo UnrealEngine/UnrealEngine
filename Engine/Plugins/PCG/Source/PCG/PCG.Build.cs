@@ -16,6 +16,8 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"DeveloperSettings",
 					"Engine",
+					"Entity",
+					"VerseTags",
 					"Foliage",
 					"GeometryAlgorithms",
 					"GeometryCore",
@@ -31,6 +33,10 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"Component",
+					"EntityLevel",
+					"VerseEngine",
+					"VerseNative",
 					"PCGCompute",
 					"Renderer",
 					"VerseTags",
@@ -43,6 +49,8 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
+						"AssetRegistry",
+						"EntityEditor",
 						"EditorFramework",
 						"PropertyEditor",
 						"UnrealEd",

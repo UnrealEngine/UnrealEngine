@@ -44,6 +44,7 @@
 #include "AssetEditorMode/PCGAssetEditorToolRegistry.h"
 #include "AssetEditorMode/Tools/PCGAssetEditorInteractiveTool.h"
 #include "ChangeTracking/PCGActorTracker.h"
+#include "ChangeTracking/PCGEntityTracker.h"
 #include "ChangeTracking/PCGComponentChangeHandler.h"
 #include "ChangeTracking/PCGEditorToolTracker.h"
 #include "ChangeTracking/PCGLandscapeTracker.h"
@@ -1206,6 +1207,7 @@ void FPCGEditorModule::RegisterTrackerFactories()
 {
 	FPCGChangeTrackingRegistry& TrackingRegistry = FPCGModule::GetMutableChangeTrackingRegistry();
 	TrackingRegistry.RegisterTrackerFactory(FPCGActorTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGActorTracker::MakeInstance));
+	TrackingRegistry.RegisterTrackerFactory(FPCGEntityTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGEntityTracker::MakeInstance));
 	TrackingRegistry.RegisterTrackerFactory(FPCGLandscapeTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGLandscapeTracker::MakeInstance));
 	TrackingRegistry.RegisterTrackerFactory(FPCGMiscTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGMiscTracker::MakeInstance));
 
@@ -1216,6 +1218,7 @@ void FPCGEditorModule::RegisterTrackerFactories()
 void FPCGEditorModule::UnregisterTrackerFactories()
 {
 	FPCGChangeTrackingRegistry& TrackingRegistry = FPCGModule::GetMutableChangeTrackingRegistry();
+	TrackingRegistry.UnregisterTrackerFactory(FPCGEntityTracker::GetName());
 	TrackingRegistry.UnregisterTrackerFactory(FPCGActorTracker::GetName());
 	TrackingRegistry.UnregisterTrackerFactory(FPCGLandscapeTracker::GetName());
 	TrackingRegistry.UnregisterTrackerFactory(FPCGMiscTracker::GetName());
