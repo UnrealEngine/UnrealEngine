@@ -9,7 +9,6 @@
 #include "HAL/RunnableThread.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "HAL/PlatformCrashContext.h"
 #include "GenericPlatform/GenericApplication.h"
 
 #include "TestDirectoryWatcher.h"
@@ -24,40 +23,39 @@ DEFINE_LOG_CATEGORY(LogTestPAL);
 
 IMPLEMENT_APPLICATION(TestPAL, "TestPAL");
 
-#define ARG_PROC_TEST                     "proc"
-#define ARG_PROC_TEST_CHILD               "proc-child"
-#define ARG_PROC_KILLTREE_TEST            "proc-killtree"
-#define ARG_PROC_KILLTREE_TEST_CHILD      "proc-killtree-child"
-#define ARG_PROC_KILLTREE_TEST_GRANDCHILD "proc-killtree-grandchild"
-#define ARG_PROC_OPENPROCESS_TEST         "proc-openprocess"
-#define ARG_CASE_SENSITIVITY_TEST         "case"
-#define ARG_MESSAGEBOX_TEST               "messagebox"
-#define ARG_DIRECTORY_WATCHER_TEST        "dirwatcher"
-#define ARG_THREAD_SINGLETON_TEST         "threadsingleton"
-#define ARG_SYSINFO_TEST                  "sysinfo"
-#define ARG_CRASH_TEST                    "crash"
-#define ARG_ENSURE_TEST                   "ensure"
-#define ARG_STRINGPRECISION_TEST          "stringprecision"
-#define ARG_DSO_TEST                      "dso"
-#define ARG_GET_ALLOCATION_SIZE_TEST      "getallocationsize"
-#define ARG_MALLOC_THREADING_TEST         "mallocthreadtest"
-#define ARG_MALLOC_REPLAY                 "mallocreplay"
-#define ARG_THREAD_PRIO_TEST              "threadpriotest"
-#define ARG_INLINE_CALLSTACK_TEST         "inline"
-#define ARG_STRINGS_ALLOCATION_TEST       "stringsallocation"
-#define ARG_CREATEGUID_TEST               "createguid"
-#define ARG_THREADSTACK_TEST              "threadstack"
-#define ARG_STACKWALK_IGNORECOUNT_TEST    "stackwalk"
-#define ARG_EXEC_PROCESS_TEST             "exec-process"
-#define ARG_FORK_TEST                     "fork"
-#define ARG_CMDLINE_PARSE_TEST            "cmdline"
+#define ARG_PROC_TEST						"proc"
+#define ARG_PROC_TEST_CHILD					"proc-child"
+#define ARG_PROC_KILLTREE_TEST				"proc-killtree"
+#define ARG_PROC_KILLTREE_TEST_CHILD		"proc-killtree-child"
+#define ARG_PROC_KILLTREE_TEST_GRANDCHILD	"proc-killtree-grandchild"
+#define ARG_PROC_OPENPROCESS_TEST			"proc-openprocess"
+#define ARG_CASE_SENSITIVITY_TEST			"case"
+#define ARG_MESSAGEBOX_TEST					"messagebox"
+#define ARG_DIRECTORY_WATCHER_TEST			"dirwatcher"
+#define ARG_THREAD_SINGLETON_TEST			"threadsingleton"
+#define ARG_SYSINFO_TEST					"sysinfo"
+#define ARG_CRASH_TEST						"crash"
+#define ARG_ENSURE_TEST						"ensure"
+#define ARG_STRINGPRECISION_TEST			"stringprecision"
+#define ARG_DSO_TEST						"dso"
+#define ARG_GET_ALLOCATION_SIZE_TEST		"getallocationsize"
+#define ARG_MALLOC_THREADING_TEST			"mallocthreadtest"
+#define ARG_MALLOC_REPLAY					"mallocreplay"
+#define ARG_THREAD_PRIO_TEST				"threadpriotest"
+#define ARG_INLINE_CALLSTACK_TEST			"inline"
+#define ARG_STRINGS_ALLOCATION_TEST			"stringsallocation"
+#define ARG_CREATEGUID_TEST					"createguid"
+#define ARG_THREADSTACK_TEST				"threadstack"
+#define ARG_EXEC_PROCESS_TEST				"exec-process"
+#define ARG_FORK_TEST						"fork"
+#define ARG_CMDLINE_PARSE_TEST				"cmdline"
 // Test that it is possible to replace a file open (for reading) in one Unreal process by another
 // Consists of two parts
 //    file-keep-open  - the instance that will open the file in one instance and will keep it so
 //    file-replace-open - the instance that will attempt to replace
-#define ARG_CMDLINE_FILE_KEEP_OPEN        "file-keep-open"
-#define ARG_CMDLINE_FILE_REPLACE_OPEN     "file-replace-open"
-#define ARG_CMDLINE_FILE_DELETE_MAPPED    "file-delete-mapped" // self-contained test, opens a mapped file and tries to delete it
+#define ARG_CMDLINE_FILE_KEEP_OPEN			"file-keep-open"
+#define ARG_CMDLINE_FILE_REPLACE_OPEN		"file-replace-open"
+#define ARG_CMDLINE_FILE_DELETE_MAPPED		"file-delete-mapped"	// self-contained test, opens a mapped file and tries to delete it
 
 namespace TestPAL
 {
@@ -69,7 +67,7 @@ namespace TestPAL
  */
 int32 ProcRunAsChild(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -104,7 +102,7 @@ int32 ProcRunAsChild(const TCHAR* CommandLine)
  */
 int32 ProcRunAsParent(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -129,7 +127,7 @@ int32 ProcRunAsParent(const TCHAR* CommandLine)
  */
 int32 ProcKillTreeRunAsGrandchild(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -152,7 +150,7 @@ int32 ProcKillTreeRunAsGrandchild(const TCHAR* CommandLine)
  */
 int32 ProcKillTreeRunAsChild(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -218,7 +216,7 @@ int32 ProcKillTreeRunAsChild(const TCHAR* CommandLine)
  */
 int32 ProcKillTreeRunAsParent(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -395,7 +393,7 @@ int32 ProcKillTreeRunAsParent(const TCHAR* CommandLine)
  */
 int32 ProcOpenProcessTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -507,7 +505,7 @@ void TestCaseInsensitiveFile(const FString & Filename, const FString & WrongFile
  */
 int32 CaseTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 	
 	GEngineLoop.PreInit(CommandLine);
@@ -531,7 +529,7 @@ int32 CaseTest(const TCHAR* CommandLine)
  */
 int32 MessageBoxTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -600,7 +598,7 @@ struct FSingletonTestingThread : public FRunnable
  */
 int32 ThreadSingletonTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -651,7 +649,7 @@ static float ToMB(uint64 Value)
  */
 int32 SysInfoTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -710,7 +708,7 @@ int32 SysInfoTest(const TCHAR* CommandLine)
  */
 int32 CrashTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -755,7 +753,7 @@ int32 CrashTest(const TCHAR* CommandLine)
  */
 int32 EnsureTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -876,7 +874,7 @@ int32 EnsureTest(const TCHAR* CommandLine)
  */
 int32 StringPrecisionTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -906,7 +904,7 @@ int32 StringPrecisionTest(const TCHAR* CommandLine)
  */
 int32 DynamicLibraryTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -979,7 +977,7 @@ int32 DynamicLibraryTest(const TCHAR* CommandLine)
  */
 int32 GetAllocationSizeTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -1083,7 +1081,7 @@ int32 GetAllocationSizeTest(const TCHAR* CommandLine)
  */
 int32 StringsAllocationTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -1159,7 +1157,7 @@ struct FCreateGuidThread : public FRunnable
  */
 int32 CreateGuidTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -1351,7 +1349,7 @@ struct FMemoryAllocatingThread : public FRunnable
  */
 int32 MallocThreadingTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -1465,14 +1463,7 @@ void ReplayMallocFile(const FString& ReplayFileName, uint64 OperationToStopAfter
 	// skip the first line since it contains column headers
 	{
 		char DummyBuffer[4096];
-
-		// Reading on past a failure here would leave the stream position indeterminate for every operation below
-		if (fgets(DummyBuffer, sizeof(DummyBuffer), ReplayFile) == nullptr)
-		{
-			UE_LOGF(LogTestPAL, Error, "Replay file '%ls' is empty or could not be read.", *ReplayFileName);
-			fclose(ReplayFile);
-			return;
-		}
+		fgets(DummyBuffer, sizeof(DummyBuffer), ReplayFile);
 	}
 
 	double WallTimeDuration = 0.0;
@@ -1560,9 +1551,6 @@ void ReplayMallocFile(const FString& ReplayFileName, uint64 OperationToStopAfter
 		}
 	}
 
-	// Nothing below reads the file, and the wait for Ctrl-C is unbounded
-	fclose(ReplayFile);
-
 	UE_LOGF(LogTestPAL, Display, "Replayed %llu operations in %f seconds, waiting for Ctrl-C to proceed further. You can now examine heap/process state.", OperationNumber, WallTimeDuration);
 
 	while(!IsEngineExitRequested())
@@ -1576,7 +1564,7 @@ void ReplayMallocFile(const FString& ReplayFileName, uint64 OperationToStopAfter
  */
 int32 MallocReplayTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -1684,7 +1672,7 @@ struct FThreadPrioTester : public FRunnable
  */
 int32 ThreadPriorityTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -1877,7 +1865,7 @@ end:
 
 int32 InlineCallstacksTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -1966,7 +1954,7 @@ struct FThreadStackTest : public FRunnable
 
 int32 ThreadTraceTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -1995,107 +1983,12 @@ int32 ThreadTraceTest(const TCHAR* CommandLine)
 	return 0;
 }
 
-#if PLATFORM_LINUX
-
-namespace TestPAL::StackWalk
-{
-	
-namespace
-{
-	
-volatile int32 GPreventTailCall = 0;
-
-/** Returns true if the first line of the dump belongs to ExpectedFunction. */
-bool IsFirstFrame(const ANSICHAR* StackTrace, const ANSICHAR* ExpectedFunction)
-{
-	const ANSICHAR* FirstLineEnd = FCStringAnsi::Strstr(StackTrace, LINE_TERMINATOR_ANSI);
-	const ANSICHAR* Found = FCStringAnsi::Strstr(StackTrace, ExpectedFunction);
-	return Found != nullptr && (FirstLineEnd == nullptr || Found < FirstLineEnd);
-}
-
-bool CheckDump(const ANSICHAR* Description, const ANSICHAR* StackTrace, const ANSICHAR* ExpectedFunction)
-{
-	const bool bPassed = IsFirstFrame(StackTrace, ExpectedFunction);
-	UE_LOGF(LogTestPAL, Display, "***** %s: expected first frame %s - %s ******\n%s",
-		Description, ExpectedFunction, bPassed ? "PASSED" : "FAILED", StackTrace);
-	return bPassed;
-}
-
-FORCENOINLINE int32 Inner()
-{
-	const SIZE_T StackTraceSize = 65536;
-	static ANSICHAR StackTrace[StackTraceSize];
-	int32 NumFailures = 0;
-
-	StackTrace[0] = 0;
-	FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 0);
-	NumFailures += CheckDump("StackWalkAndDump IgnoreCount=0", StackTrace, "::Inner()") ? 0 : 1;
-
-	StackTrace[0] = 0;
-	FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 1);
-	NumFailures += CheckDump("StackWalkAndDump IgnoreCount=1", StackTrace, "::Middle()") ? 0 : 1;
-
-	StackTrace[0] = 0;
-	FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 2);
-	NumFailures += CheckDump("StackWalkAndDump IgnoreCount=2", StackTrace, "::Outer()") ? 0 : 1;
-
-	StackTrace[0] = 0;
-	FPlatformStackWalk::StackWalkAndDumpEx(StackTrace, StackTraceSize, 0, FGenericPlatformStackWalk::EStackWalkFlags::FlagsUsedWhenHandlingEnsure);
-	NumFailures += CheckDump("StackWalkAndDumpEx IgnoreCount=0", StackTrace, "::Inner()") ? 0 : 1;
-
-	StackTrace[0] = 0;
-	FPlatformStackWalk::StackWalkAndDumpEx(StackTrace, StackTraceSize, 1, FGenericPlatformStackWalk::EStackWalkFlags::FlagsUsedWhenHandlingEnsure);
-	NumFailures += CheckDump("StackWalkAndDumpEx IgnoreCount=1", StackTrace, "::Middle()") ? 0 : 1;
-
-	return NumFailures + GPreventTailCall;
-}
-
-FORCENOINLINE int32 Middle()
-{
-	return Inner() + GPreventTailCall;
-}
-
-FORCENOINLINE int32 Outer()
-{
-	return Middle() + GPreventTailCall;
-}
-
-} // namespace
-
-} // namespace TestPAL::StackWalk
-
-#endif // PLATFORM_LINUX
-
-int32 StackWalkIgnoreCountTest(const TCHAR* CommandLine)
-{
-	// Only Linux anchors the dump on the caller's own address, which is what makes IgnoreCount mean the same thing
-	// regardless of how many frames the stack walker itself contributes.  The other platforms still count frames, so
-	// what they report depends on whether the compiler left those frames in place, and Mac additionally reports mangled
-	// names for programs.  Asserting either here would be asserting a toolchain, not an IgnoreCount.
-#if PLATFORM_LINUX
-	FPlatformCrashContext::SetHandler(nullptr);
-	FPlatformMisc::SetGracefulTerminationHandler();
-
-	GEngineLoop.PreInit(CommandLine);
-
-	const int32 NumFailures = TestPAL::StackWalk::Outer();
-	UE_LOGF(LogTestPAL, Display, "StackWalk IgnoreCount test: %d failure(s)", NumFailures);
-
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
-
-	return NumFailures == 0 ? 0 : 1;
-#else
-	return 0;
-#endif
-}
-
 int32 ForkTest(const TCHAR* CommandLine)
 {
 	// Only supported on Linux
 	if (PLATFORM_LINUX)
 	{
-		FPlatformCrashContext::SetHandler(nullptr);
+		FPlatformMisc::SetCrashHandler(NULL);
 		FPlatformMisc::SetGracefulTerminationHandler();
 
 		GEngineLoop.PreInit(CommandLine);
@@ -2141,7 +2034,7 @@ int32 ExecProcessTest(const TCHAR *CommandLine)
 	FString Exe;
 	FString Params;
 
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -2179,7 +2072,7 @@ int32 ExecProcessTest(const TCHAR *CommandLine)
  */
 int32 FileKeepOpenTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -2225,7 +2118,7 @@ int32 FileKeepOpenTest(const TCHAR* CommandLine)
  */
 int32 FileReplaceOpenTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -2275,7 +2168,7 @@ int32 FileReplaceOpenTest(const TCHAR* CommandLine)
  */
 int32 FileDeleteMappedTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -2348,7 +2241,7 @@ int32 FileDeleteMappedTest(const TCHAR* CommandLine)
 int32 CmdlineParseTest(const TCHAR *CommandLine)
 {
 	int32 NotOk = 0;	// zero when everything has passed so far
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
@@ -2500,10 +2393,6 @@ int32 MultiplexedMain(int32 ArgC, char* ArgV[])
 		{
 			return ThreadTraceTest(*TestPAL::CommandLine);
 		}
-		else if (!FCStringAnsi::Strcmp(ArgV[IdxArg], ARG_STACKWALK_IGNORECOUNT_TEST))
-		{
-			return StackWalkIgnoreCountTest(*TestPAL::CommandLine);
-		}
 		else if (!FCStringAnsi::Strcmp(ArgV[IdxArg], ARG_EXEC_PROCESS_TEST))
 		{
 			return ExecProcessTest(*TestPAL::CommandLine);
@@ -2532,7 +2421,7 @@ int32 MultiplexedMain(int32 ArgC, char* ArgV[])
 #endif
 	}
 
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 	
 	GEngineLoop.PreInit(*TestPAL::CommandLine);
@@ -2560,7 +2449,6 @@ int32 MultiplexedMain(int32 ArgC, char* ArgV[])
 	UE_LOGF(LogTestPAL, Warning, "  %s: test string allocations.", ARG_STRINGS_ALLOCATION_TEST);
 	UE_LOGF(LogTestPAL, Warning, "  %s: test CreateGuid.", ARG_CREATEGUID_TEST);
 	UE_LOGF(LogTestPAL, Warning, "  %s: test ThreadWalkStackAndDump and CaptureThreadBackTrace.", ARG_THREADSTACK_TEST);
-	UE_LOGF(LogTestPAL, Warning, "  %s: test that StackWalkAndDump(Ex) IgnoreCount skips exactly that many frames above the caller.", ARG_STACKWALK_IGNORECOUNT_TEST);
 	UE_LOGF(LogTestPAL, Warning, "  %s: test ExecProcess. Possible options: [-exe=executable] [-params=parameters]", ARG_EXEC_PROCESS_TEST);
 	UE_LOGF(LogTestPAL, Warning, "  %s: test replacing open files. Start the instance with %s and pass -file argument so it runs and keeps it open. This file is intended to be the target for '%s' test.", 
 		ARG_CMDLINE_FILE_KEEP_OPEN, ARG_CMDLINE_FILE_KEEP_OPEN, ARG_CMDLINE_FILE_REPLACE_OPEN);

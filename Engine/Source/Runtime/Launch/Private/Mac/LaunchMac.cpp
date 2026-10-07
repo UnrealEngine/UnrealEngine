@@ -53,7 +53,7 @@ void LogCrashCallstack(const FMacCrashContext& Context)
 /**
  * Minimal Crash Handler that logs the callstack
  */
-void EngineMinimalCrashHandler(FGenericCrashContext& GenericContext)
+void EngineMinimalCrashHandler(const FGenericCrashContext& GenericContext)
 {
     LogCrashCallstack(static_cast<const FMacCrashContext&>( GenericContext ));
 }
@@ -61,7 +61,7 @@ void EngineMinimalCrashHandler(FGenericCrashContext& GenericContext)
 /**
  * Full crash handler that logs the callstack and calls a project-overridable crash handler client
  */
-void EngineFullCrashHandler(FGenericCrashContext& GenericContext)
+void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
 {
     const FMacCrashContext& Context = static_cast<const FMacCrashContext&>( GenericContext );
     LogCrashCallstack(Context);
@@ -281,7 +281,7 @@ void EngineFullCrashHandler(FGenericCrashContext& GenericContext)
 	}
 	else
 	{
-		FPlatformCrashContext::SetHandler(bIsBuildMachine ? EngineMinimalCrashHandler : EngineFullCrashHandler);
+		FPlatformMisc::SetCrashHandler(bIsBuildMachine ? EngineMinimalCrashHandler : EngineFullCrashHandler);
 		GIsGuarded = 1;
 		// Run the guarded code.
 		GGuardedMainErrorLevel = GuardedMain( *GSavedCommandLine );

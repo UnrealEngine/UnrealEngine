@@ -1747,7 +1747,7 @@ FString FGenericCrashContext::DumpLog(const FString& CrashFolderAbsolute)
 	return LogDstAbsolute;
 }
 
-void FGenericCrashContext::CapturePortableCallStack(const void* ErrorProgramCounter, void* Context)
+void FGenericCrashContext::CapturePortableCallStack(void* ErrorProgramCounter, void* Context)
 {
 	// Capture the stack trace
 	static const int StackTraceMaxDepth = 100;

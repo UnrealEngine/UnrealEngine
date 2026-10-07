@@ -7,7 +7,6 @@
 #include "Algo/ForEach.h"
 #include "Async/MappedFileHandle.h"
 #include "Async/ParallelFor.h"
-#include "HAL/PlatformCrashContext.h"
 #include "HAL/PlatformFileManager.h"
 #include "Hash/CityHash.h"
 #include "Serialization/Archive.h"
@@ -683,7 +682,7 @@ namespace
 
 	int RealMain(const FString& CommandLine)
 	{
-		FPlatformCrashContext::SetHandler(nullptr);
+		FPlatformMisc::SetCrashHandler(nullptr);
 		FPlatformMisc::SetGracefulTerminationHandler();
 
 		GEngineLoop.PreInit(*CommandLine);

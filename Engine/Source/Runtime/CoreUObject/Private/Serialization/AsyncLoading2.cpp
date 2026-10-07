@@ -5276,7 +5276,7 @@ public:
 	void FlushLoadingFromParallelLoadingThread(FAsyncLoadingThreadState2& ThreadState, TConstArrayView<int32> RequestIds);
 	void WarnAboutPotentialSyncLoadStall(FAsyncLoadingSyncLoadContext* SyncLoadContext);
 #if ALT2_DUMP_STATE_ON_HANG
-	FORCENOINLINE void DumpThreadStacks();
+	void DumpThreadStacks();
 	void DumpLoaderState(FAsyncLoadingSyncLoadContext* SyncLoadContext, bool bDumpThreadStacks);
 
 	/** Exposes the stall-detector state dump on demand, for debugging live hangs and for automation tests. */
@@ -13945,7 +13945,7 @@ void FAsyncLoadingThread2::DumpThreadStacks()
 		Buffer[0] = '\0';
 		if (T.ThreadId == SelfThreadId)
 		{
-			FPlatformStackWalk::StackWalkAndDump(Buffer.GetData(), BufferSize, /*IgnoreCount*/ 1);
+			FPlatformStackWalk::StackWalkAndDump(Buffer.GetData(), BufferSize, /*IgnoreCount*/ 0);
 		}
 		else
 		{

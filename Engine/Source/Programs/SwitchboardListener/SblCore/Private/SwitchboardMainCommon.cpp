@@ -7,7 +7,6 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/ExceptionHandling.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "HAL/PlatformCrashContext.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/ThreadingBase.h"
@@ -300,8 +299,8 @@ int32 SwitchboardListenerMainWrapper()
 		__try
 #endif
 		{
-			// SetHandler(nullptr) sets up default behavior for Linux and Mac interfacing with CrashReportClient
-			FPlatformCrashContext::SetHandler(nullptr);
+			// SetCrashHandler(nullptr) sets up default behavior for Linux and Mac interfacing with CrashReportClient
+			FPlatformMisc::SetCrashHandler(nullptr);
 			GIsGuarded = true;
 			ExitCode = SwitchboardListenerMain();
 			GIsGuarded = false;

@@ -156,8 +156,6 @@ void FUnixCrashContext::InitFromDiagnostics(const void* InAddress)
 			break;
 		}
 	}
-
-	ErrorFrame = InAddress;
 }
 
 volatile sig_atomic_t GEnteredSignalHandler = 0;
@@ -300,7 +298,7 @@ void FUnixCrashContext::GenerateReport(const FString & DiagnosticsPath) const
 	}
 }
 
-void FUnixCrashContext::CaptureStackTrace(const void* ErrorProgramCounter)
+void FUnixCrashContext::CaptureStackTrace(void* ErrorProgramCounter)
 {
 	// Only do work the first time this function is called - this is mainly a carry over from Windows where it can be called multiple times, left intact for extra safety.
 	if (!bCapturedBacktrace)
@@ -1089,7 +1087,7 @@ void DefaultCrashHandler(const FUnixCrashContext & Context)
 }
 
 /** Global pointer to crash handler */
-UE::HAL::FCrashHandlerFunction GCrashHandlerPointer = nullptr;
+void (* GCrashHandlerPointer)(const FGenericCrashContext & Context) = NULL;
 
 extern int32 CORE_API GMaxNumberFileMappingCache;
 
@@ -1127,27 +1125,6 @@ namespace
 		}
 
 		return &AnsiInternalBuffer[Index + 1];
-	}
-
-	/**
-	 * The PC the signal interrupted, which is where the error actually occurred.  Windows takes the equivalent from
-	 * ExceptionRecord->ExceptionAddress; on Unix it has to come out of the signal's machine context.  Null on
-	 * architectures we cannot read it from, leaving the backtrace to be trimmed against FirstCrashHandlerFrame.
-	 */
-	void* GetInterruptedProgramCounter(ucontext_t* Context)
-	{
-		if (Context == nullptr)
-		{
-			return nullptr;
-		}
-
-#ifdef __x86_64__ // architecture-specific
-		return reinterpret_cast<void*>(Context->uc_mcontext.gregs[REG_RIP]);
-#elif defined(__aarch64__)
-		return reinterpret_cast<void*>(Context->uc_mcontext.pc);
-#else
-		return nullptr;
-#endif
 	}
 }
 
@@ -1204,7 +1181,7 @@ void PlatformCrashHandler(int32 Signal, siginfo_t* Info, void* Context)
 		}
 
 		ErrorMessage = *DefaultErrorMessage;
-		ErrorProgramCounter = GetInterruptedProgramCounter(static_cast<ucontext_t*>(Context));
+		ErrorProgramCounter = __builtin_return_address(0);
 	}
 	else
 	{
@@ -1246,8 +1223,8 @@ void ThreadStackWalker(int32 Signal, siginfo_t* Info, void* Context)
 	{
 		if (ThreadStackData->bCaptureCallStack)
 		{
-			// This handler + the kernel's sigreturn trampoline.
-			constexpr int32 IgnoreCount = 2;
+			// One for the pthread frame and one for siqueue
+			int32 IgnoreCount = 2;
 			FPlatformStackWalk::StackWalkAndDump(ThreadStackData->CallStack, ThreadStackData->CallStackSize, IgnoreCount);
 		}
 		else
@@ -1329,7 +1306,7 @@ uint64 FRunnableThreadUnix::GetCrashHandlerStackSize()
 // Defined in UnixPlatformMemory.cpp. Allows settings a specific signal to maintain its default handler rather then ignoring it
 extern int32 GSignalToDefault;
 
-void FUnixCrashContext::SetHandler(UE::HAL::FCrashHandlerFunction CrashHandler)
+void FUnixPlatformMisc::SetCrashHandler(void (* CrashHandler)(const FGenericCrashContext & Context))
 {
 	GCrashHandlerPointer = CrashHandler;
 

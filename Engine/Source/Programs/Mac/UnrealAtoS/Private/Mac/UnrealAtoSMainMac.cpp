@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "HAL/ExceptionHandling.h"
-#include "HAL/PlatformCrashContext.h"
 
 IMPLEMENT_APPLICATION( UnrealAtoS, "UnrealAtoS" )
 
@@ -13,7 +12,7 @@ IMPLEMENT_APPLICATION( UnrealAtoS, "UnrealAtoS" )
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
 	FPlatformMisc::SetGracefulTerminationHandler();
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(nullptr);
 	
 	GEngineLoop.PreInit( ArgC, ArgV );
 

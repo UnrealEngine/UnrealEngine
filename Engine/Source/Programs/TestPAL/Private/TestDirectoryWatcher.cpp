@@ -9,7 +9,6 @@
 #include "LaunchEngineLoop.h"	// GEngineLoop
 #include "Modules/ModuleManager.h"
 #include "TestPALLog.h"
-#include "HAL/PlatformCrashContext.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -111,7 +110,7 @@ static void DoCommand(IDirectoryWatcher *DirectoryWatcher, const FString& Comman
  */
 int32 DirectoryWatcherTest(const TCHAR* CommandLine)
 {
-	FPlatformCrashContext::SetHandler(nullptr);
+	FPlatformMisc::SetCrashHandler(NULL);
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);

@@ -16,14 +16,14 @@ extern int32 ReportCrash(const FUnixCrashContext& Context);	// FIXME: handle exp
 /**
  * Because crash reporters can crash, too
  */
-void CrashReporterCrashHandler(FGenericCrashContext& GenericContext)
+void CrashReporterCrashHandler(const FGenericCrashContext& GenericContext)
 {
 	// at this point we should already be using malloc crash handler (see PlatformCrashHandler)
 
-	FUnixCrashContext& Context = static_cast<FUnixCrashContext&>(GenericContext);
+	const FUnixCrashContext& Context = static_cast< const FUnixCrashContext& >( GenericContext );
 
 	printf("CrashHandler: Signal=%d\n", Context.Signal);
-	Context.CaptureStackTrace(Context.ErrorFrame);
+	const_cast< FUnixCrashContext& >(Context).CaptureStackTrace(Context.FirstCrashHandlerFrame);
 	if (GLog)
 	{
 		GLog->Panic();
@@ -47,7 +47,7 @@ void CrashReporterCrashHandler(FGenericCrashContext& GenericContext)
 int main(int argc, const char *argv[])
 {
 	FPlatformMisc::SetGracefulTerminationHandler();
-	FPlatformCrashContext::SetHandler(CrashReporterCrashHandler);
+	FPlatformMisc::SetCrashHandler(CrashReporterCrashHandler);
 
 	FString SavedCommandLine;
 

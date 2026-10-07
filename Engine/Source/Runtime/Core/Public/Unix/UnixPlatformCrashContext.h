@@ -54,17 +54,12 @@ struct FUnixCrashContext : public FGenericCrashContext
 	/** Fake siginfo used when handling ensure(), etc */
 	static CORE_API __thread siginfo_t	FakeSiginfoForDiagnostics;
 
-	/**
-	 * The PC of the first function used when handling a crash, culled from the backtrace along with everything below
-	 * it.  Only used as a fallback, for when ErrorFrame is null or does not appear in the backtrace at all.
-	 */
+	/** The PC of the first function used when handling a crash. Used to figure out the number of frames to ignore */
 	uint64* FirstCrashHandlerFrame = nullptr;
 
-	/**
-	 * The PC of where the error being reported occurred.  Frames above this are from crash-handling and should not be
-	 * included in any reported stack-traces.
-	 */
-	const void* ErrorFrame = nullptr;
+	/** The PC of where the error being reported occurred. Note that this could be different
+	 * from FirstCrashHandlerFrame */
+	void* ErrorFrame = nullptr;
 
 	FUnixCrashContext(ECrashContextType InType, const TCHAR* InErrorMessage)
 		:	FGenericCrashContext(InType, InErrorMessage)
@@ -79,12 +74,6 @@ struct FUnixCrashContext : public FGenericCrashContext
 	}
 
 	CORE_API ~FUnixCrashContext();
-
-	/**
-	 * Installs handler for the unexpected (due to error) termination of the program, including (but not limited to)
-	 * crashes.  Passing null installs the signal handlers without a game-specific callback.
-	 */
-	static CORE_API void SetHandler(UE::HAL::FCrashHandlerFunction CrashHandler);
 
 	/**
 	 * Inits the crash context from data provided by a signal handler.
@@ -106,7 +95,7 @@ struct FUnixCrashContext : public FGenericCrashContext
 	 * Populates crash context stack trace and a few related fields for the calling thread
 	 *
 	 */
-	CORE_API void CaptureStackTrace(const void* ErrorProgramCounter);
+	CORE_API void CaptureStackTrace(void* ErrorProgramCounter);
 
 	/**
 	 * Populates crash context stack trace and a few related fields for another thread
@@ -126,6 +115,11 @@ struct FUnixCrashContext : public FGenericCrashContext
 	 * Sets whether this crash represents a non-crash event like an ensure
 	 */
 	void SetType(ECrashContextType InType) { Type = InType; }
+
+	/**
+	 * Sets the FirstCrashHandlerFrame only if it has not been set before
+	 */
+	CORE_API void SetFirstCrashHandlerFrame(uint64* ProgramCounter);
 
 	CORE_API virtual void GetPortableCallStack(const uint64* StackFrames, int32 NumStackFrames, TArray<FCrashStackFrame>& OutCallStack) const override;
 

@@ -46,11 +46,12 @@ static LONG WINAPI UnrealConsoleCrashHandler(EXCEPTION_POINTERS* ExceptionInfo)
 #include "Windows/HideWindowsPlatformTypes.h"
 #elif PLATFORM_UNIX
 #include "Unix/UnixPlatformCrashContext.h"
-static void UnrealConsoleCrashHandler(FGenericCrashContext& GenericContext)
+static void UnrealConsoleCrashHandler(const FGenericCrashContext& GenericContext)
 {
 	static ANSICHAR StackTrace[65536];
 	StackTrace[0] = 0;
-	FPlatformStackWalk::StackWalkAndDump(StackTrace, sizeof(StackTrace), 0, &GenericContext);
+	FPlatformStackWalk::StackWalkAndDump(StackTrace, sizeof(StackTrace), 0,
+		const_cast<FGenericCrashContext*>(&GenericContext));
 	const FUnixCrashContext& Context = static_cast<const FUnixCrashContext&>(GenericContext);
 	fprintf(stderr, "\n=== UnrealConsole Crash ===\nSignal: %d\n%s\n", Context.Signal, StackTrace);
 	fflush(stderr);
@@ -59,11 +60,12 @@ static void UnrealConsoleCrashHandler(FGenericCrashContext& GenericContext)
 #elif PLATFORM_MAC
 #include "Mac/MacPlatformCrashContext.h"
 #include "unistd.h"
-static void UnrealConsoleCrashHandler(FGenericCrashContext& GenericContext)
+static void UnrealConsoleCrashHandler(const FGenericCrashContext& GenericContext)
 {
 	static ANSICHAR StackTrace[65536];
 	StackTrace[0] = 0;
-	FPlatformStackWalk::StackWalkAndDump(StackTrace, sizeof(StackTrace), 0, &GenericContext);
+	FPlatformStackWalk::StackWalkAndDump(StackTrace, sizeof(StackTrace), 0,
+		const_cast<FGenericCrashContext*>(&GenericContext));
 	const FMacCrashContext& Context = static_cast<const FMacCrashContext&>(GenericContext);
 	fprintf(stderr, "\n=== UnrealConsole Crash ===\nSignal: %d\n%s\n", Context.Signal, StackTrace);
 	fflush(stderr);
@@ -76,7 +78,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 #if PLATFORM_WINDOWS
 	::SetUnhandledExceptionFilter(UnrealConsoleCrashHandler);
 #elif PLATFORM_UNIX || PLATFORM_MAC
-	FPlatformCrashContext::SetHandler(UnrealConsoleCrashHandler);
+	FPlatformMisc::SetCrashHandler(UnrealConsoleCrashHandler);
 #endif
 
 	FTaskTagScope Scope(ETaskTag::EGameThread);

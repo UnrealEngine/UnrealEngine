@@ -6,7 +6,6 @@
 #include "Common/TcpListener.h"
 #include "HAL/ExceptionHandling.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/PlatformCrashContext.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
@@ -199,8 +198,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		__try
 #endif
 		{
-			// SetHandler(nullptr) sets up default behavior for Linux and Mac interfacing with CrashReportClient
-			FPlatformCrashContext::SetHandler(nullptr);
+			// SetCrashHandler(nullptr) sets up default behavior for Linux and Mac interfacing with CrashReportClient
+			FPlatformMisc::SetCrashHandler(nullptr);
 			GIsGuarded = true;
 			ExitCode = RunSwitchboardListenerHelper(ArgC, ArgV);
 			GIsGuarded = false;

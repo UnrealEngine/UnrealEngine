@@ -4,7 +4,6 @@
 
 #include "RequiredProgramMainCPPInclude.h"
 
-#include "HAL/PlatformCrashContext.h"
 #include "Misc/App.h"
 #include "Misc/OutputDeviceError.h"
 #include "Http.h"
@@ -412,8 +411,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	__try
 #endif
 	{
-		// SetHandler(nullptr) sets up default behavior for Linux and Mac interfacing with CrashReportClient
-		FPlatformCrashContext::SetHandler(nullptr);
+		// SetCrashHandler(nullptr) sets up default behavior for Linux and Mac interfacing with CrashReportClient
+		FPlatformMisc::SetCrashHandler(nullptr);
 		GIsGuarded = 1;
 		ReturnCode = BuildPatchToolMain(ArgC, ArgV);
 		GIsGuarded = 0;

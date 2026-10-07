@@ -5,7 +5,6 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreDelegates.h"
-#include "HAL/PlatformCrashContext.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeRWLock.h"
@@ -2272,25 +2271,6 @@ void FGenericPlatformMisc::PlatformPreInit()
 {
 	FGenericCrashContext::Initialize();
 }
-
-namespace
-{
-	void (*GDeprecatedCrashHandler)(const FGenericCrashContext& Context) = nullptr;
-
-	/** Adapts the old const-qualified handler signature; the types differ, so they cannot be cast between. */
-	void DeprecatedCrashHandlerAdapter(FGenericCrashContext& Context)
-	{
-		GDeprecatedCrashHandler(Context);
-	}
-}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FGenericPlatformMisc::SetCrashHandler(void (*CrashHandler)(const FGenericCrashContext& Context))
-{
-	GDeprecatedCrashHandler = CrashHandler;
-	FPlatformCrashContext::SetHandler(CrashHandler ? &DeprecatedCrashHandlerAdapter : nullptr);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FString FGenericPlatformMisc::GetOperatingSystemId()
 {

@@ -78,8 +78,6 @@ struct FIOSCrashContext : public FApplePlatformCrashContext
 	/** Constructor */
 	CORE_API FIOSCrashContext(ECrashContextType InType, const TCHAR* InErrorMessage);
 
-	static CORE_API void SetHandler(UE::HAL::FCrashHandlerFunction CrashHandler);
-
 	/** Copies the PLCrashReporter minidump */
 	CORE_API void CopyMinidump(char const* OutputPath, char const* InputPath) const;
 

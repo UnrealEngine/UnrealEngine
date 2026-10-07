@@ -3,7 +3,6 @@
 #include "VerseCLR.h"
 #include "AutoRTFM/AutoRTFMUE.h"
 #include "AutoRTFM/AutoRTFMTestingUE.h"
-#include "HAL/PlatformCrashContext.h"
 #include "ISolarisIde.h"
 #include "ISolarisModule.h"
 #include "IVerseModule.h"
@@ -320,8 +319,8 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
     // Causes FApp:IsUnattended()=true, which prevents the crash reporter from popping up a dialog.
     GIsAutomationTesting = true;
 
-    // SetHandler(nullptr) sets up default behavior for Linux and Mac interfacing with CrashReportClient
-    FPlatformCrashContext::SetHandler(nullptr);
+    // SetCrashHandler(nullptr) sets up default behavior for Linux and Mac interfacing with CrashReportClient
+    FPlatformMisc::SetCrashHandler(nullptr);
 
     GIsGuarded = true;
     return GuardedMain(argc, argv);

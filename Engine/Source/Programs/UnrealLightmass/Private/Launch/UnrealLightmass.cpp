@@ -468,13 +468,13 @@ void SendSwarmCriticalErrorMessage()
 
 #elif PLATFORM_LINUX
 
-static void UnrealLightmassUnixCrashHandler(FGenericCrashContext& GenericContext)
+static void UnrealLightmassUnixCrashHandler(const FGenericCrashContext& GenericContext)
 {
 	const uint32 DumpCallstackSize = 2047;
 	ANSICHAR DumpCallstack[DumpCallstackSize] = { 0 };
-	FUnixCrashContext& Context = static_cast<FUnixCrashContext&>(GenericContext);
+	const FUnixCrashContext& Context = static_cast< const FUnixCrashContext& >( GenericContext );
 
-	FPlatformStackWalk::StackWalkAndDump(DumpCallstack, DumpCallstackSize, Context.ErrorFrame, &Context);
+	FPlatformStackWalk::StackWalkAndDump(DumpCallstack, DumpCallstackSize, 2);
 
 	GSwarm->SendTextMessage(TEXT("\n=== Lightmass crashed (Signal=%d): ==="), Context.Signal);
 	GSwarm->SendTextMessage(TEXT("Callstack:\n%s"), UTF8_TO_TCHAR(DumpCallstack));
@@ -530,7 +530,7 @@ int main(int argc, ANSICHAR* argv[])
 #if PLATFORM_LINUX
 	else
 	{
-		FPlatformCrashContext::SetHandler(Lightmass::UnrealLightmassUnixCrashHandler);
+		FPlatformMisc::SetCrashHandler(Lightmass::UnrealLightmassUnixCrashHandler);
 
 		GIsGuarded = true;
 		// Run the guarded code.

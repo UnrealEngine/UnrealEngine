@@ -25,6 +25,7 @@ struct FUnixPlatformMisc : public FGenericPlatformMisc
 	static CORE_API void PlatformInit();
 	static CORE_API void PlatformTearDown();
 	static CORE_API void SetGracefulTerminationHandler();
+	static CORE_API void SetCrashHandler(void (* CrashHandler)(const FGenericCrashContext& Context));
 	static CORE_API int32 GetMaxPathLength();
 
 	static CORE_API FString GetEnvironmentVariable(const TCHAR* VariableName);

@@ -2869,7 +2869,7 @@ void FSlateApplication::TryDumpNavigationConfig(TSharedPtr<FNavigationConfig> In
 		const uint32 DumpCallstackSize = 65535;
 		ANSICHAR DumpCallstack[DumpCallstackSize] = { 0 };
 		FString ScriptStack = FFrame::GetScriptCallstack(true /* bReturnEmpty */);
-		FPlatformStackWalk::StackWalkAndDump(DumpCallstack, DumpCallstackSize, 1);
+		FPlatformStackWalk::StackWalkAndDump(DumpCallstack, DumpCallstackSize, 0);
 		UE_LOGF(LogSlate, Log, "--- Navigation Config Changing Callstack ---");
 		UE_LOGF(LogSlate, Log, "Script Stack:\n%ls", *ScriptStack);
 		UE_LOGF(LogSlate, Log, "Callstack:\n%s", DumpCallstack);

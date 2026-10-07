@@ -1988,7 +1988,7 @@ bool FIOSPlatformMisc::RequestDeviceCheckToken(TFunction<void(const TArray<uint8
 	return false;
 }
 
-UE::HAL::FCrashHandlerFunction GCrashHandlerPointer = nullptr;
+void (*GCrashHandlerPointer)(const FGenericCrashContext& Context) = NULL;
 
 // good enough default crash reporter
 static void DefaultCrashHandler(FIOSCrashContext const& Context)
@@ -2225,7 +2225,7 @@ void FIOSPlatformMisc::SetGracefulTerminationHandler()
     sigaction(SIGHUP, &Action, NULL);
 }
 
-void FIOSCrashContext::SetHandler(UE::HAL::FCrashHandlerFunction CrashHandler)
+void FIOSPlatformMisc::SetCrashHandler(void (* CrashHandler)(const FGenericCrashContext& Context))
 {
     SCOPED_AUTORELEASE_POOL;
     
