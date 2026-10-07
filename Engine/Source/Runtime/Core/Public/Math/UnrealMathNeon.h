@@ -510,10 +510,10 @@ FORCEINLINE VectorRegister4Float VectorLoadFloat2(const float* Ptr)
 }
 
 /**
- * Loads 3 floats from unaligned memory and leaves W undefined.
+ * Loads 3 doubles from unaligned memory and sets W=0.
  *
- * @param Ptr	Unaligned memory pointer to the 3 floats
- * @return		VectorRegister4Float(Ptr[0], Ptr[1], Ptr[2], 0.0f)
+ * @param Ptr	Unaligned memory pointer to the 3 doubles
+ * @return		VectorRegister4Double(Ptr[0], Ptr[1], Ptr[2], 0.0)
  */
 FORCEINLINE VectorRegister4Double VectorLoadFloat3(const double* Ptr)
 {
@@ -524,10 +524,10 @@ FORCEINLINE VectorRegister4Double VectorLoadFloat3(const double* Ptr)
 }
 
 /**
- * Loads 3 FLOATs from unaligned memory and sets W=1.
+ * Loads 3 doubles from unaligned memory and sets W=1.
  *
- * @param Ptr	Unaligned memory pointer to the 3 FLOATs
- * @return		VectorRegister4Float(Ptr[0], Ptr[1], Ptr[2], 1.0f)
+ * @param Ptr	Unaligned memory pointer to the 3 doubles
+ * @return		VectorRegister4Double(Ptr[0], Ptr[1], Ptr[2], 1.0)
  */
 FORCEINLINE VectorRegister4Double VectorLoadFloat3_W1(const double* Ptr)
 {
