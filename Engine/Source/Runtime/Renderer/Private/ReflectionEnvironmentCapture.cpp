@@ -253,21 +253,6 @@ TAutoConsoleVariable<float> CVarReflectionCaptureRuntimeSmoothBlendTime(
 	TEXT("its newly-rendered cubemap, after the new content is fully rendered.  0 collapses the fade to a pop.\n")
 );
 
-/**
- * Mip map used by a Roughness of 0, counting down from the lowest resolution mip (MipCount - 1).  
- * This has been tweaked along with ReflectionCaptureRoughnessMipScale to make good use of the resolution in each mip, especially the highest resolution mips.
- * This value is duplicated in ReflectionEnvironmentShared.usf!
- */
-float ReflectionCaptureRoughestMip = 1;
-
-/** 
- * Scales the log2 of Roughness when computing which mip to use for a given roughness.
- * Larger values make the higher resolution mips sharper.
- * This has been tweaked along with ReflectionCaptureRoughnessMipScale to make good use of the resolution in each mip, especially the highest resolution mips.
- * This value is duplicated in ReflectionEnvironmentShared.usf!
- */
-float ReflectionCaptureRoughnessMipScale = 1.2f;
-
 // Chaos addition
 static TAutoConsoleVariable<int32> CVarReflectionCaptureStaticSceneOnly(
 	TEXT("r.chaos.ReflectionCaptureStaticSceneOnly"),
