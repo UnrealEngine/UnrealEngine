@@ -12,6 +12,8 @@
 #include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeLock.h"
 #include "UObject/ReferencerFinder.h"
 #endif
 
@@ -23,6 +25,24 @@ TAutoConsoleVariable<bool> CVarPackageReloadEnableFastPath(
 	ECVF_Default);
 #endif
 
+#if WITH_EDITOR
+static bool UseFastPath()
+{
+	// The fast path relies on FReferencerFinder finding weak and soft referencers, which it can only do with its serialization based search.
+	if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("UObject.UseSerializeToFindWeakReferencers")); ensure(CVar))
+	{
+		if (!CVar->GetBool())
+		{
+			return false;
+		}
+	}
+
+	// The fast path needs to be enabled.
+	const bool bFastPathEnabled = CVarPackageReloadEnableFastPath.GetValueOnAnyThread();
+	return bFastPathEnabled;
+}
+#endif
+
 class FPackageReferencersHelper
 {
 #if WITH_EDITOR
@@ -32,16 +52,29 @@ class FPackageReferencersHelper
 	TSet<TWeakObjectPtr<UObject>> PotentialReferencerObjects;
 
 	/**
+	 * Guards PotentialReferencerObjects, as OnObjectConstructed is broadcast from whichever thread constructs the object
+	 * (eg, the async loading thread creating exports, while the game thread constructs objects during the same load flush).
+	 */
+	FCriticalSection PotentialReferencerObjectsCS;
+
+	/**
 	 * Callback handles.
 	 */
 	FDelegateHandle OnObjectsReplacedHandle;
 	FDelegateHandle OnObjectConstructedHandle;
 
 	/**
+	 * Whether the fast path is used for this reload, decided once on construction.
+	 */
+	bool bUseFastPath = false;
+
+	/**
 	 * Callback to be called when one or more UObjects are replaced with others.
 	 */
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
 	{
+		FScopeLock PotentialReferencerObjectsLock(&PotentialReferencerObjectsCS);
+		
 		for (const TPair<UObject*, UObject*>& Pair : OldToNewInstanceMap)
 		{
 			if (Pair.Key && Pair.Value)
@@ -59,26 +92,35 @@ class FPackageReferencersHelper
 
 	/**
 	 * Callback to be called when a new UObject is constructed.
+	 * @note can be called from game thread or async loading thread.
 	 */
 	void OnObjectConstructed(UObject* InObject)
 	{
 		TWeakObjectPtr<UObject> Object = MakeWeakObjectPtr<UObject>(InObject);
-		PotentialReferencerObjects.Add(Object);
+		
+		{
+			FScopeLock PotentialReferencerObjectsLock(&PotentialReferencerObjectsCS);
+			PotentialReferencerObjects.Add(Object);
+		} // lock
 	}
 
 	/**
 	 * Recursively retrieve all objects that reference any object in the InReferencedObjects.
 	 */
-	static void RecursiveRetrieveReferencers(const TArray<UObject*>& InReferencedObjects, TSet<TWeakObjectPtr<UObject>>& OutReferencingObjects)
+	void RecursiveRetrieveReferencers(const TArray<UObject*>& InReferencedObjects)
 	{
 		TArray<UObject*> FoundReferencerObjects = FReferencerFinder::GetAllReferencers(InReferencedObjects, nullptr, EReferencerFinderFlags::None);
 
 		// Convert them into weak pointers to deal with objects that get GC'd during the reload operation.
-		OutReferencingObjects.Reserve(OutReferencingObjects.Num() + FoundReferencerObjects.Num());
-		for (UObject* ReferencerObject : FoundReferencerObjects)
 		{
-			OutReferencingObjects.Emplace(MakeWeakObjectPtr(ReferencerObject));
-		}
+			FScopeLock PotentialReferencerObjectsLock(&PotentialReferencerObjectsCS);
+			
+			PotentialReferencerObjects.Reserve(PotentialReferencerObjects.Num() + FoundReferencerObjects.Num());
+			for (UObject* ReferencerObject : FoundReferencerObjects)
+			{
+				PotentialReferencerObjects.Emplace(MakeWeakObjectPtr(ReferencerObject));
+			}
+		} // lock
 	}
 #endif
 
@@ -86,7 +128,9 @@ public:
 	FPackageReferencersHelper(const TArrayView<FReloadPackageData>& InPackagesToReload)
 	{
 #if WITH_EDITOR
-		if (CVarPackageReloadEnableFastPath.GetValueOnAnyThread())
+		bUseFastPath = UseFastPath();
+
+		if (bUseFastPath)
 		{
 			OnObjectsReplacedHandle = FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FPackageReferencersHelper::OnObjectsReplaced);
 			OnObjectConstructedHandle = FCoreUObjectDelegates::OnObjectConstructed.AddRaw(this, &FPackageReferencersHelper::OnObjectConstructed);
@@ -104,7 +148,7 @@ public:
 			}
 
 			// Collect all other objects that reference any of them.
-			RecursiveRetrieveReferencers(ObjectsToReload, PotentialReferencerObjects);
+			RecursiveRetrieveReferencers(ObjectsToReload);
 		}
 #endif
 	}
@@ -129,15 +173,26 @@ public:
 	void ForEachObject(TFunctionRef<void(UObject*)> Operation)
 	{
 #if WITH_EDITOR
-		if (CVarPackageReloadEnableFastPath.GetValueOnAnyThread())
+		if (bUseFastPath)
 		{
-			for (TWeakObjectPtr<UObject> Object : PotentialReferencerObjects)
+			TArray<UObject*> PotentialReferencers;
+		
 			{
-				UObject* PotentialReferencer = Object.Get();
-				if (PotentialReferencer != nullptr)
+				FScopeLock PotentialReferencerObjectsLock(&PotentialReferencerObjectsCS);
+
+				PotentialReferencers.Reserve(PotentialReferencerObjects.Num());
+				for (const TWeakObjectPtr<UObject>& Object : PotentialReferencerObjects)
 				{
-					Operation(PotentialReferencer);
+					if (UObject* PotentialReferencer = Object.Get())
+					{
+						PotentialReferencers.Add(PotentialReferencer);
+					}
 				}
+			} // lock
+
+			for (UObject* PotentialReferencer : PotentialReferencers)
+			{
+				Operation(PotentialReferencer);
 			}
 		}
 		else
