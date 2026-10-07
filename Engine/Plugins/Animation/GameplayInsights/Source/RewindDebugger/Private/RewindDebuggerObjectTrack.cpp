@@ -22,10 +22,17 @@
 namespace RewindDebugger
 {
 
+// ReadProvider takes an FName, so the name is built once instead of on every call.
+static const FName& GetGameplayProviderName()
+{
+	static const FName Name(TEXT("GameplayProvider"));
+	return Name;
+}
+
 // check if an object is or is a subclass of a type by name, based on Insights traced type info
 static bool GetTypeHierarchyNames(const RewindDebugger::FObjectId InObjectId, const TraceServices::IAnalysisSession& InSession, TArray<const TCHAR*>& OutTypeNames)
 {
-	const IGameplayProvider* GameplayProvider = InSession.ReadProvider<IGameplayProvider>("GameplayProvider");
+	const IGameplayProvider* GameplayProvider = InSession.ReadProvider<IGameplayProvider>(GetGameplayProviderName());
 	if (GameplayProvider == nullptr)
 	{
 		return false;
@@ -116,7 +123,7 @@ TSharedPtr<SEventTimelineView::FTimelineEventData> FRewindDebuggerObjectTrack::G
 
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	const TraceServices::IAnalysisSession* Session = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
-	const IGameplayProvider* GameplayProvider = Session != nullptr ? Session->ReadProvider<IGameplayProvider>("GameplayProvider") : nullptr;
+	const IGameplayProvider* GameplayProvider = Session != nullptr ? Session->ReadProvider<IGameplayProvider>(GetGameplayProviderName()) : nullptr;
 	if (GameplayProvider == nullptr)
 	{
 		return nullptr;
@@ -196,7 +203,7 @@ bool FRewindDebuggerObjectTrack::HandleDoubleClickInternal()
 
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 	{
-		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(GetGameplayProviderName());
 		if (GameplayProvider == nullptr)
 		{
 			return false;
@@ -337,7 +344,7 @@ FText FRewindDebuggerObjectTrack::GetDisplayNameInternal() const
 		// A session swap can leave a track alive with no session to read; answering from the cached name without validating it lets the next query re-resolve.
 		IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 		const TraceServices::IAnalysisSession* Session = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
-		const IGameplayProvider* GameplayProvider = Session != nullptr ? Session->ReadProvider<IGameplayProvider>("GameplayProvider") : nullptr;
+		const IGameplayProvider* GameplayProvider = Session != nullptr ? Session->ReadProvider<IGameplayProvider>(GetGameplayProviderName()) : nullptr;
 		if (GameplayProvider == nullptr)
 		{
 			return FText::FromString(ObjectName);
@@ -633,7 +640,7 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 		return false;
 	}
 
-	const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+	const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(GetGameplayProviderName());
 	if (GameplayProvider == nullptr)
 	{
 		return false;
