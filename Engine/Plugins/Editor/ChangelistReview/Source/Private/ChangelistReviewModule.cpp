@@ -8,6 +8,10 @@
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
 
+THIRD_PARTY_INCLUDES_START
+#include <p4/signaler.h>
+THIRD_PARTY_INCLUDES_END
+
 #define LOCTEXT_NAMESPACE "ChangelistReviewModule"
 
 static const FName SourceControlReviewTabName = FName(TEXT("SourceControlChangelistReview"));
@@ -71,6 +75,11 @@ static bool IsFileInReview(const FString& File)
 
 void FChangelistReviewModule::StartupModule()
 {
+#if !PLATFORM_WINDOWS
+	// This module's own p4api copy re-runs the Signaler constructor, undoing PerforceSourceControl's Disable().
+	signaler.Disable();
+#endif // !PLATFORM_WINDOWS
+
 	UToolMenu* SourceControlMenu = UToolMenus::Get()->ExtendMenu("StatusBar.ToolBar.SourceControl");
 	FToolMenuSection& Section = SourceControlMenu->AddSection("SourceControlActions", LOCTEXT("SourceControlMenuHeadingActions", "Actions"));
 	

@@ -8,10 +8,19 @@
 #include "PerforceSourceControlOperations.h"
 #include "PerforceSourceControlSettings.h"
 
+THIRD_PARTY_INCLUDES_START
+#include <p4/signaler.h>
+THIRD_PARTY_INCLUDES_END
+
 #define LOCTEXT_NAMESPACE "PerforceSourceControl"
 
 void FPerforceSourceControlModule::StartupModule()
 {
+#if !PLATFORM_WINDOWS
+	// Each connection registers with the process-wide p4api signaler, whose list is unsynchronized outside Windows.
+	signaler.Disable();
+#endif // !PLATFORM_WINDOWS
+
 	// Register our operations
 	IPerforceSourceControlWorker::RegisterWorkers();
 
