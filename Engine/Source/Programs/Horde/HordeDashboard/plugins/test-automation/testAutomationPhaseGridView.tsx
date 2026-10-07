@@ -885,17 +885,24 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                             <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
                                 <Stack horizontal verticalAlign='center' style={{}}>
                                     <TooltipHost content={`Open test issue tracker (${` ${unacknowledgedCount > 0 ? unacknowledgedCount + ' new ':''}`}${knownIssueCount > 0? knownIssueCount + ' known ':''})`}>
-                                        <IconButton
-                                            key={`ts-${knownIssueCount}-${unacknowledgedCount}`}
-                                            className={eventStyles.defaultButton}
-                                            style={{ fontSize: 19, height: 28, width: 'auto', borderRadius: 4, color: failureButtonTextColor, backgroundColor: testIssueColor(unacknowledgedCount > 0) }}
-                                            iconProps={{iconName: 'Bug'}}
-                                            onClick={() => { handler.setSearchParam('issues', '1') }}
-                                        >
+                                        <Stack key={`ts-${knownIssueCount}-${unacknowledgedCount}`} horizontal verticalAlign='center'
+                                            style={{ height: 28, borderRadius: 4, overflow: 'hidden', cursor: 'pointer' }}
+                                            onClick={() => { handler.setSearchParam('issues', '1') }}>
+                                            <Stack horizontalAlign='center' verticalAlign='center' style={{ width: 28, height: 28, color: failureButtonTextColor, backgroundColor: testIssueColor(unacknowledgedCount > 0) }}>
+                                                <FontIcon style={{ fontSize: 19 }} iconName='Bug' />
+                                            </Stack>
+                                            {/* one chip split vertically: new on top, known at the bottom */}
                                             {(!!knownIssueCount || !!unacknowledgedCount) &&
-                                                <Text style={{fontSize: 12, fontWeight: 800, color: 'inherit'}}>{`${(knownIssueCount + unacknowledgedCount)}${unacknowledgedCount > 0? '*' : ''}`}</Text>
+                                                <Stack style={{ width: 24 }}>
+                                                    {[{ count: unacknowledgedCount, isNew: true }, { count: knownIssueCount, isNew: false }].map(({ count, isNew }) =>
+                                                        <Stack key={isNew ? 'new' : 'known'} horizontalAlign='center' verticalAlign='center'
+                                                            style={{ height: 14, backgroundColor: count > 0 ? testIssueColor(isNew) : (dashboard.darktheme ? '#ffffff0f' : '#0000000f') }}>
+                                                            <Text style={{ fontSize: 10, lineHeight: '14px', fontWeight: 600, color: count > 0 ? failureButtonTextColor : undefined, opacity: count > 0 ? 1 : 0.5 }}>{count}</Text>
+                                                        </Stack>
+                                                    )}
+                                                </Stack>
                                             }
-                                        </IconButton>
+                                        </Stack>
                                     </TooltipHost>
                                 </Stack>
                             </Stack>

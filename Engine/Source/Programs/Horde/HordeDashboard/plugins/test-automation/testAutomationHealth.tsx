@@ -79,7 +79,7 @@ const onRenderIssuesExplainCard = (item: TestHealthItem): JSX.Element => {
     return <Stack style={{pointerEvents: 'none', padding: 10}} tokens={{childrenGap: 5}}>
                 {!!item.unacknowledgedIssues.length &&
                     <Stack style={{padding: '2px 5px', borderRadius: 5, fontWeight: 600, backgroundColor: testIssueColor(true)}} horizontal>
-                        <Stack grow>(*)New &nbsp;</Stack><Stack horizontalAlign="end">{item.unacknowledgedIssues.length}</Stack>
+                        <Stack grow>New &nbsp;</Stack><Stack horizontalAlign="end">{item.unacknowledgedIssues.length}</Stack>
                     </Stack>
                 }
                 {!!item.knownIssues.length &&
@@ -91,22 +91,23 @@ const onRenderIssuesExplainCard = (item: TestHealthItem): JSX.Element => {
 }
 
 const renderIssuesBadge = (item: TestHealthItem): JSX.Element => {
-    const totalIssues = item.unacknowledgedIssues.length + item.knownIssues.length;
-    const issuesText = `${totalIssues}${item.unacknowledgedIssues.length > 0 ? '*' : ''}`;
-    const StatusCardProps: IPlainCardProps | undefined = totalIssues > 0? {
+    const newCount = item.unacknowledgedIssues.length;
+    const knownCount = item.knownIssues.length;
+    const StatusCardProps: IPlainCardProps | undefined = (newCount + knownCount) > 0? {
         onRenderPlainCard: onRenderIssuesExplainCard,
         renderData: item,
         directionalHint: DirectionalHint.rightCenter,
         calloutProps: { isBeakVisible: true }
     } : { onRenderPlainCard: () => null /** empty card */ };
-    return <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false}>
-                <Stack
-                    style={{
-                        backgroundColor: totalIssues > 0? testIssueColor(item.unacknowledgedIssues.length > 0) : healthBadgeBackground(),
-                        padding: 3, borderRadius: 4, height: 24, width: 80, cursor: 'inherit'
-                    }}
-                    horizontal verticalAlign="center" horizontalAlign="center" grow>
-                    <Text style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', color: totalIssues > 0? badgeLightTextColor() : undefined}}>{issuesText}</Text>
+    // one chip split vertically: new on top, known at the bottom
+    const renderHalf = (count: number, color: string | undefined): JSX.Element =>
+        <Stack horizontalAlign="center" verticalAlign="center" style={{ height: 12, backgroundColor: count > 0 ? color : healthBadgeBackground() }}>
+            <Text style={{ fontSize: 10, lineHeight: 12, fontWeight: 600, color: count > 0 ? badgeLightTextColor() : undefined, opacity: count > 0 ? 1 : 0.5 }}>{count}</Text>
+        </Stack>;
+    return <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false} styles={{host: {width: '100%'}}}>
+                <Stack style={{ borderRadius: 4, overflow: 'hidden', height: 24, width: '100%', cursor: 'inherit' }}>
+                    {renderHalf(newCount, testIssueColor(true))}
+                    {renderHalf(knownCount, testIssueColor(false))}
                 </Stack>
             </HoverCard>
 }
@@ -207,14 +208,14 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
         {
             key: 'issues',
             name: 'Issues',
-            minWidth: 80,
-            maxWidth: 80,
+            minWidth: 38,
+            maxWidth: 38,
             isResizable: true,
             isCollapsible: true,
             isSorted: false,
             isSortedDescending: true,
             onRender: (item: TestHealthItem) => {
-                return <Stack onClick={() => onClickItem(item, TestHealthDetailsType.Issues)} style={{cursor: 'pointer', width: 80}} horizontal>{renderIssuesBadge(item)}</Stack>
+                return <Stack onClick={() => onClickItem(item, TestHealthDetailsType.Issues)} style={{cursor: 'pointer', width: '100%'}} horizontal>{renderIssuesBadge(item)}</Stack>
             },
             onColumnClick: (_, column) => onClickColumn(column),
             compare: (a: TestHealthItem, b: TestHealthItem) => (a.knownIssues.length + a.unacknowledgedIssues.length) - (b.knownIssues.length + b.unacknowledgedIssues.length)

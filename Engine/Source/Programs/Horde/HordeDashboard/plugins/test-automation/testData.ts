@@ -1768,8 +1768,10 @@ export class TestDataHandler {
         /// Update uniform commit dates
         const date = this.commitIdDates.get(session.commitId);
         const rdate = session.start;
+        // unset (epoch/invalid) start dates must not win as the earliest, but an entry must always exist (graphs assume it)
+        const bValid = rdate.getTime() > 0;
         // Use the earliest date for summary, otherwise gets confusing when a CL spans days
-        if (!date || date.getTime() > rdate.getTime()) {
+        if (!date || (bValid && (!(date.getTime() > 0) || date.getTime() > rdate.getTime()))) {
             this.commitIdDates.set(session.commitId, rdate);
         }
     }

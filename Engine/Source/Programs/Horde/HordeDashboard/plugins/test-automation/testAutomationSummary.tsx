@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IComboBoxOption, Link } from "@fluentui/react";
-import { useState, useEffect, useCallback, memo } from "react";
+import { DefaultButton, FontIcon, IconButton, mergeStyles, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IComboBoxOption, Link } from "@fluentui/react";
+import { useState, useEffect, useCallback } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus, TestTagRef } from "./testData";
 import { TestOutcome } from './api';
@@ -12,6 +12,9 @@ import { projectStore } from 'horde/backend/ProjectStore';
 import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, getTestUniqueMetaIdentifiers, StreamSelector, styles, TestViewType, testViewIcons } from "./testAutomationCommon";
 import { TestHistoryGraph } from "./testHistoryGraph";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
+import { issueStyles } from "./testAutomationIssueContext";
+import { testIssueHandler } from "./testIssue";
+import { testIssueColor } from "./testAutomationIssueList";
 
 type SessionCallback = (session: TestSessionResult) => void;
 type HistorySessionCallback = (test: TestNameRef, onClick: SessionCallback) => void;
@@ -194,7 +197,10 @@ const TestHistoryModal: React.FC<{ test: TestNameRef, handler: TestDataHandler, 
         </Modal>
 }
 
-const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, TestSessionResult][], metaKeyMask: string[] | undefined, handler: TestDataHandler, onDetailsClick: SessionCallback, onHistoryClick: HistorySessionCallback }> = memo(({ test, sessions, metaKeyMask, handler, onDetailsClick, onHistoryClick }) => {
+const MAX_FAILING_CHIPS = 3;
+const MIN_DAYS_BEHIND_CALLOUT = 2;
+
+const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, TestSessionResult][], metaKeyMask: string[] | undefined, handler: TestDataHandler, onDetailsClick: SessionCallback, onHistoryClick: HistorySessionCallback }> = observer(({ test, sessions, metaKeyMask, handler, onDetailsClick, onHistoryClick }) => {
     const [expanded, setExpanded] = useState(userStorage.getItem(StoreKey.SummaryExpandedCards, () => new Map<string, boolean>()).get(test) ?? false);
 
     const expandCard = useCallback((bExpand) => {
@@ -202,9 +208,8 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
         setExpanded(bExpand);
     }, [test]);
  
-    const { hordeClasses, modeColors } = getHordeStyling();
     const statusColors = getStatusColors();
- 
+
     const styles = mergeStyleSets({
        metaitem: {
             selectors: {
@@ -218,6 +223,8 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
     const colorA = dashboard.darktheme ? "#181A1B" : "#e8e8e8";
     const colorB = dashboard.darktheme ? "#242729" : "#f8f8f8";
  
+    const outOfSyncColor = statusColors.get(StatusColor.Warnings)!;
+
     const metaElements: JSX.Element[] = [];
     const onRenderStatusCard = (session: TestSessionResult): JSX.Element => {
         return <Stack key={`test_summary_hover_${test.id}`} style={{pointerEvents: 'none'}}>
@@ -236,9 +243,39 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
     const commonMetaString  = sessions.map(([meta,]) => meta).find(() => true)?.getCommonValues(commonKeys)?.join(" / ");
     const maskMetaString  = sessions.map(([meta,]) => meta).find(() => true)?.getCommonValues(metaKeyMask)?.join(" / ");
  
+    const failingMetas: { name: string, meta: MetadataRef, session: TestSessionResult }[] = [];
+    const outOfSyncMetas: { name: string, session: TestSessionResult, daysBehind: number }[] = [];
+
+    // unknown (missing or epoch) dates yield undefined so they never produce a bogus gap
+    const getCommitTime = (session: TestSessionResult): number | undefined => {
+        const time = (handler.commitIdDates.get(session.commitId) ?? session.start)?.getTime();
+        return time > 0 ? time : undefined;
+    };
+    const latestTime = sessions.filter(([, s]) => s.commitOrder === latestCommit.order).map(([, s]) => getCommitTime(s)).find(t => !!t);
+
+    // prefer the Platform value as row label when unique among all the test's metadata
+    const allPlatformCounts = new Map<string, number>();
+    sessions.forEach(([meta,]) => {
+        const platform = meta.getValue("Platform");
+        if (platform) allPlatformCounts.set(platform, (allPlatformCounts.get(platform) ?? 0) + 1);
+    });
+
     sessions.forEach(([meta, session]) => {
         const metaName = meta.getValuesExcept(commonKeys).join(" / ") || (meta.getValues().findLast(() => true) ?? test.name);
-    
+        const bOutOfSync = session.commitOrder < latestCommit.order;
+        const time = getCommitTime(session);
+        const daysBehind = bOutOfSync && latestTime && time ? Math.max(0, Math.floor((latestTime - time) / 86400000)) : 0;
+        const bShowWarning = bOutOfSync && daysBehind >= MIN_DAYS_BEHIND_CALLOUT;
+        const platform = meta.getValue("Platform");
+        const rowLabel = platform && allPlatformCounts.get(platform) === 1 ? platform : metaName;
+
+        if (session.phasesFailedCount + session.phasesUnspecifiedCount > 0) {
+            failingMetas.push({ name: metaName, meta: meta, session: session });
+        }
+        if (bOutOfSync) {
+            outOfSyncMetas.push({ name: metaName, session: session, daysBehind: daysBehind });
+        }
+
         const sessionTotalCount = session.phasesSucceededCount + session.phasesFailedCount + session.phasesUnspecifiedCount;
         testUnspecified += session.phasesUnspecifiedCount;
         testFailed += session.phasesFailedCount;
@@ -248,11 +285,11 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
     
         let dateString = "";
     
-        let date = handler.commitIdDates.get(session.id);      
+        let date = handler.commitIdDates.get(session.commitId);      
         if (!date) {
             date = session.start;
         }               
-        if (date) {
+        if (date?.getTime() > 0) {
             dateString = getShortNiceTime(date, false, false)
         }
     
@@ -281,11 +318,12 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
                         </Stack>
                         <Stack horizontal>
                             <Stack style={{ width: 163 }}>
-                                <Text variant="xSmall" style={{ fontWeight: fontWeight, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }} title={metaName}>{metaName}</Text>
+                                <Text variant="xSmall" style={{ fontWeight: fontWeight, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }} title={metaName}>{rowLabel}</Text>
                             </Stack>
                             <Stack horizontal style={{ width: 50, paddingLeft: 3 }} verticalFill verticalAlign="center" tokens={{ childrenGap: 4 }}>
                                 <Text variant="xSmall" style={{ fontWeight: fontWeight }}>{session.commitId}</Text>
                                 {session.commitId === latestCommit.id && <FontIcon style={{ fontSize: 11, color: color }} iconName="Star" />}
+                                {bShowWarning && <FontIcon style={{ fontSize: 11, color: outOfSyncColor }} iconName="Warning" title={`${daysBehind}d behind latest commit ${latestCommit.id}`} />}
                             </Stack>
                             <Stack style={{ width: 60 }} horizontalAlign="end">
                                 <Text variant="xSmall" style={{ fontWeight: fontWeight }}>{dateString}</Text>
@@ -315,44 +353,115 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
         }
     ]
  
-    return <Stack className={hordeClasses.raised} style={{ cursor: "pointer", height: "fit-content", backgroundColor: dashboard.darktheme ? "#242729" : modeColors.background, padding: 12, width: 335 }} onClick={() => expandCard(!expanded)}>
-            <Stack horizontal verticalAlign="center" >
-                <Stack className="horde-no-darktheme" style={{ paddingTop: 1, paddingRight: 4 }}>
-                    <FontIcon style={{ fontSize: 13 }} iconName={expanded ? "ChevronDown" : "ChevronRight"} />
+    // unique failures by error fingerprint of the latest results, and the ones covered by known issues
+    testIssueHandler.subscribeToIndexUpdate();
+    const latestFingerprints = new Set<string>();
+    sessions.forEach(([, session]) => session.errorFingerprints?.keys().forEach(fp => latestFingerprints.add(fp)));
+    const { knownIssues, unacknowledgedFingerprints } = latestFingerprints.size
+        ? testIssueHandler.matchKnownIssues(test.id, latestFingerprints)
+        : { knownIssues: [], unacknowledgedFingerprints: [] };
+
+    // one compact chip split vertically: new on top, known at the bottom
+    const renderIssueHalf = (count: number, color: string | undefined): JSX.Element =>
+        <Stack horizontalAlign="center" verticalAlign="center"
+            style={{ height: 13, backgroundColor: count > 0 ? color : (dashboard.darktheme ? "#ffffff0f" : "#0000000f") }}>
+            <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: count > 0 ? (dashboard.darktheme ? "#ffffffe0" : "#ffffff") : undefined, opacity: count > 0 ? 1 : 0.5 }}>{count}</Text>
+        </Stack>;
+
+    // prefer the Platform value as chip label when unique among failing metadata
+    const platformCounts = new Map<string, number>();
+    failingMetas.forEach(m => {
+        const platform = m.meta.getValue("Platform");
+        if (platform) platformCounts.set(platform, (platformCounts.get(platform) ?? 0) + 1);
+    });
+    const getChipLabel = (m: { name: string, meta: MetadataRef }): string => {
+        const platform = m.meta.getValue("Platform");
+        return platform && platformCounts.get(platform) === 1 ? platform : m.name;
+    };
+
+    const failingChips = failingMetas.slice(0, MAX_FAILING_CHIPS);
+    const failingOverflow = failingMetas.slice(MAX_FAILING_CHIPS);
+    const failureColor = statusColors.get(StatusColor.Failure)!;
+
+    // unspecified is worse than failed
+    const worstColor = (items: { session: TestSessionResult }[]): string =>
+        items.some(m => m.session.phasesUnspecifiedCount > 0) ? statusColors.get(StatusColor.Unspecified)! : failureColor;
+
+    const describeFailure = (session: TestSessionResult): string => [
+        session.phasesUnspecifiedCount > 0 ? `${session.phasesUnspecifiedCount} ${statusTexts.get(TestOutcome.Unspecified)}` : undefined,
+        session.phasesFailedCount > 0 ? `${session.phasesFailedCount} ${statusTexts.get(TestOutcome.Failure)}` : undefined
+    ].filter(s => !!s).join(", ");
+
+    const renderChip = (key: string, text: string, borderColor: string, title: string, onClick?: () => void): JSX.Element => {
+        return <span key={key} className={mergeStyles(issueStyles.linkTagSmall)} title={title}
+            style={{ borderColor: borderColor, fontSize: 11, padding: "1px 5px", cursor: onClick ? "pointer" : "default", whiteSpace: 'nowrap' }}
+            onClick={onClick ? (ev) => { ev.stopPropagation(); onClick(); } : undefined}><span className="text">{text}</span></span>;
+    }
+
+    const maxDaysBehind = outOfSyncMetas.reduce((max, m) => Math.max(max, m.daysBehind), 0);
+    const outOfSyncTitle = outOfSyncMetas.map(m => `${m.name}: ${m.session.commitId} (${m.daysBehind}d behind)`).join("\n") + `\nLatest: ${latestCommit.id}`;
+
+    return <Stack style={{ cursor: "pointer", padding: "6px 8px", borderBottom: `1px solid ${dashboard.darktheme ? "#2f3336" : "#e0e0e0"}` }} onClick={() => expandCard(!expanded)}>
+            <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 12 }}>
+                <Stack horizontal verticalAlign="center" style={{ width: 300 }}>
+                    <Stack className="horde-no-darktheme" style={{ paddingTop: 1, paddingRight: 4 }}>
+                        <FontIcon style={{ fontSize: 13 }} iconName={expanded ? "ChevronDown" : "ChevronRight"} />
+                    </Stack>
+                    <Text style={{ maxWidth: 270, fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }} title={`${test.name} - ${commonMetaString}`}>{test.name}{maskMetaString && <span style={{ fontSize: 11 }}> - {maskMetaString}</span>}</Text>
                 </Stack>
-                <Stack>
-                    <Text style={{maxWidth: 240, fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}  title={`${test.name} - ${commonMetaString}`}>{test.name}{maskMetaString && <span style={{fontSize: 11}}> - {maskMetaString}</span>}</Text>
+
+                <Stack style={{ width: 240 }}>
+                    {StatusBar(testStack, 240, 10, statusColors.get(StatusColor.Success)!, { margin: '3px !important' })}
+                    <Stack horizontal style={{ marginLeft: '5px' }} tokens={{ childrenGap: 3 }}>
+                        {!!testUnspecified && <Text variant="xSmall" style={{ color: statusColors.get(StatusColor.Unspecified), minWidth: `${testUnspecifiedFactor * 100}%` }} title={`${testUnspecified} ${statusTexts.get(TestOutcome.Unspecified)}`}> {testUnspecified}</Text>}
+                        {!!testFailed && <Text variant="xSmall" style={{ color: failureColor, minWidth: `${testFailedFactor * 100}%` }} title={`${testFailed} ${statusTexts.get(TestOutcome.Failure)}`}> {testFailed}</Text>}
+                    </Stack>
                 </Stack>
-        
-                <Stack grow />        
-        
-                <Stack horizontalAlign="end">
+
+                <Stack horizontal tokens={{ childrenGap: 4 }}>
                     <DefaultButton style={{ minWidth: 25, fontSize: 10, padding: 1, height: 20 }} title="Grid Phase view" onClick={(ev) => {
                         ev.stopPropagation();
                         handler.setSearchParam('grid', test.id);
                     }}><FontIcon style={{ fontSize: 15 }} iconName="TimelineMatrixView"/></DefaultButton>
-                </Stack>
-
-                <Stack horizontalAlign="end">
                     <DefaultButton style={{ minWidth: 25, fontSize: 10, padding: 1, height: 20 }} title="History view" onClick={(ev) => {
                         ev.stopPropagation();
                         onHistoryClick(test, onDetailsClick);
                     }}><FontIcon style={{ fontSize: 15 }} iconName="Timeline"/></DefaultButton>
                 </Stack>
-            </Stack>
-            <Stack style={{ paddingTop: 4 }}>
-                {StatusBar(testStack, 308, 10, statusColors.get(StatusColor.Success)!, { margin: '3px !important' })}
-                <Stack horizontal style={{marginLeft: '5px'}} tokens={{childrenGap: 3}}>                    
-                    {!!testUnspecified && <Text variant="xSmall" style={{color: statusColors.get(StatusColor.Unspecified), minWidth: `${testUnspecifiedFactor*100}%`}} title={`${testUnspecified} ${statusTexts.get(TestOutcome.Unspecified)}`}> {testUnspecified}</Text>}
-                    {!!testFailed && <Text variant="xSmall" style={{color: statusColors.get(StatusColor.Failure), minWidth: `${testFailedFactor*100}%`}} title={`${testFailed} ${statusTexts.get(TestOutcome.Failure)}`}> {testFailed}</Text>}
+
+                {(knownIssues.length > 0 || unacknowledgedFingerprints.length > 0) &&
+                    <Stack style={{ width: 28 }}>
+                        <Stack style={{ borderRadius: 4, overflow: 'hidden', cursor: 'pointer' }}
+                            onClick={(ev) => {
+                                ev.stopPropagation();
+                                // open the phase grid view on its test issues
+                                handler.setSearchParam('grid', test.id);
+                                handler.setSearchParam('issues', '1');
+                            }}
+                            title={`Issues:\n${unacknowledgedFingerprints.length} New\n${knownIssues.length} Known`}>
+                            {renderIssueHalf(unacknowledgedFingerprints.length, testIssueColor(true))}
+                            {renderIssueHalf(knownIssues.length, testIssueColor(false))}
+                        </Stack>
+                    </Stack>
+                }
+
+                <Stack grow horizontal wrap verticalAlign="center" tokens={{ childrenGap: 4 }}>
+                    {failingChips.map(m => renderChip(`fail_${m.session.id}`, getChipLabel(m), worstColor([m]), describeFailure(m.session), () => onDetailsClick(m.session)))}
+                    {failingOverflow.length > 0 && renderChip("fail_more", `+${failingOverflow.length}`, worstColor(failingOverflow), failingOverflow.map(m => `${m.name}: ${describeFailure(m.session)}`).join("\n"))}
+                    {maxDaysBehind >= MIN_DAYS_BEHIND_CALLOUT &&
+                        <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 3 }} title={outOfSyncTitle}>
+                            <FontIcon style={{ fontSize: 11, color: outOfSyncColor }} iconName="Warning" />
+                            <Text variant="xSmall" style={{ color: outOfSyncColor }}>{outOfSyncMetas.filter(m => m.daysBehind >= MIN_DAYS_BEHIND_CALLOUT).length} behind {latestCommit.id} - up to {maxDaysBehind}d</Text>
+                        </Stack>
+                    }
                 </Stack>
-            </Stack>        
+            </Stack>
             {!!expanded &&
-                <Stack style={{ paddingLeft: 8 }} tokens={{ childrenGap: 4 }}>
+                <Stack style={{ paddingLeft: 20, paddingTop: 6 }} tokens={{ childrenGap: 4 }}>
                     {metaElements}
                 </Stack>
             }
-            </Stack>
+        </Stack>
 });
 
 const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestNameRef[], selectedTags: TestTagRef[] | undefined, handler: TestDataHandler): [[TestNameRef, [MetadataRef, TestSessionStatus][]][], [TestNameRef, [MetadataRef, TestSessionStatus][]][], Map<string, string[]>] => {
@@ -427,6 +536,19 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
         }
     }, []);
 
+    // fetch known test issues for the tests that have error fingerprints, like the health view
+    useEffect(() => {
+        const status = handler.selectedStatusStream;
+        if (!status) return;
+        const tests = handler.filteredTests.filter(test => {
+            const testSessions = status.tests.get(test)?.sessions;
+            return handler.filteredMetadata.some(meta => !!testSessions?.get(meta)?.getLastSession()?.errorFingerprints?.size);
+        });
+        if (tests.length) {
+            testIssueHandler.query(tests);
+        }
+    }, [handler.filterUpdated, handler.selectedStatusStream, handler.selectedStatusStream?.tests.size]);
+
     const testStatus = handler.selectedStatusStream;
     if (!testStatus?.tests.size) {
         return null;
@@ -448,7 +570,7 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
             historyState.onClick = onDetailsClick;
         }
 
-        return <TestSummaryCard key={`test_summary_${test.id}`}
+        return <TestSummaryRow key={`test_summary_${test.id}`}
                     test={test}
                     sessions={sessions.map(([meta, status]) => [meta, status.getLastSession()] as [MetadataRef, TestSessionResult])}
                     metaKeyMask={testMetaKeys.get(test.name)} handler={handler}
@@ -487,7 +609,7 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
                             </Stack>
                         </Stack>
                         <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 4 }}>
-                            <Stack wrap horizontal style={{ width: "100%" }} tokens={{ childrenGap: 12 }}>
+                            <Stack style={{ width: "100%" }}>
                                 {failingTests}
                             </Stack>
                         </Stack>
@@ -501,7 +623,7 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
                             </Stack>
                         </Stack>
                         <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 4 }}>
-                            <Stack wrap horizontal style={{ width: "100%" }} tokens={{ childrenGap: 12 }}>
+                            <Stack style={{ width: "100%" }}>
                                 {passingTests}
                             </Stack>
                         </Stack>
