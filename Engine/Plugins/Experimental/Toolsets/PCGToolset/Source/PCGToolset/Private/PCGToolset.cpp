@@ -6,10 +6,12 @@
 #include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGGraphExecutionInspection.h"
+#include "PCGModule.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "PCGSubgraph.h"
 #include "PCGVolume.h"
+#include "PCGVolumeLite.h"
 #include "Data/DataView/PCGDataView.h"
 #include "Data/DataView/PCGDataViewData.h"
 #include "Data/DataView/PCGDataViewNativeJsonConverters.h"
@@ -326,12 +328,14 @@ FPCGGraphInstanceInfo UPCGToolset::SpawnGraphInstance(UPCGGraph* Graph, const FS
 		return {};
 	}
 
+	UClass* VolumeClass = FPCGModule::ShouldUsePCGVolumeLite() ? APCGVolumeLite::StaticClass() : APCGVolume::StaticClass();
+
 	FActorSpawnParameters ActorSpawnParams;
 	const FName ActorName(Name);
-	ActorSpawnParams.Name = MakeUniqueObjectName(World, APCGVolume::StaticClass(), ActorName, EUniqueObjectNameOptions::UniversallyUnique);
+	ActorSpawnParams.Name = MakeUniqueObjectName(World, VolumeClass, ActorName, EUniqueObjectNameOptions::UniversallyUnique);
 	ActorSpawnParams.InitialActorLabel = Name;
 
-	APCGVolume* PCGVolume = World->SpawnActor<APCGVolume>(Transform.GetLocation(), Transform.Rotator(), ActorSpawnParams);
+	APCGVolume* PCGVolume = World->SpawnActor<APCGVolume>(VolumeClass, Transform.GetLocation(), Transform.Rotator(), ActorSpawnParams);
 	if (!PCGVolume)
 	{
 		UKismetSystemLibrary::RaiseScriptError("Error: Spawning PCGVolume in the world failed");

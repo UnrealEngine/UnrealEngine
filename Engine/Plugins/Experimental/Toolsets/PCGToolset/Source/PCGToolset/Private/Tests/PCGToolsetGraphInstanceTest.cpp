@@ -4,10 +4,14 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "PCGComponent.h"
+#include "PCGComponentLite.h"
 #include "PCGGraph.h"
+#include "PCGModule.h"
 #include "PCGToolset.h"
 #include "PCGVolume.h"
+#include "PCGVolumeLite.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/ValueOrError.h"
 #include "Tests/PCGToolsetTestFixture.h"
@@ -145,6 +149,48 @@ void FPCGToolsetGraphInstanceSpec::Define()
 			}
 			TestTrue(TEXT("Spawned actor in editor world"), bFoundInWorld);
 		});
+
+		for (const bool bUseLite : {false, true})
+		{
+			It(bUseLite ? TEXT("spawns a PCG Volume Lite when the module option is on") : TEXT("spawns a legacy PCG Volume when the module option is off"), [this, bUseLite]()
+			{
+				if (!TestNotNull(TEXT("World"), World.Get()))
+				{
+					return;
+				}
+
+				const bool bPreviousUseLite = FPCGModule::ShouldUsePCGVolumeLite();
+				ON_SCOPE_EXIT
+				{
+					FPCGModule::SetUsePCGVolumeLite(bPreviousUseLite);
+				};
+				FPCGModule::SetUsePCGVolumeLite(bUseLite);
+
+				FPCGGraphInstanceInfo Info;
+				ExceptionHandler->CaptureErrorsIn([&]()
+				{
+					Info = UPCGToolset::SpawnGraphInstance(
+						Graph.Get(), TEXT("AutoSpawnPolicyVol"), FTransform::Identity, FString());
+				});
+				SpawnedVolume.Reset(Info.Actor);
+
+				if (!TestNotNull(TEXT("Spawned actor"), SpawnedVolume.Get()))
+				{
+					return;
+				}
+
+				UClass* ExpectedVolumeClass = bUseLite ? APCGVolumeLite::StaticClass() : APCGVolume::StaticClass();
+				UClass* ExpectedComponentClass = bUseLite ? UPCGComponentLite::StaticClass() : UPCGComponent::StaticClass();
+				TestTrue(TEXT("Volume class"), SpawnedVolume->GetClass() == ExpectedVolumeClass);
+
+				UPCGComponentBase* Component = SpawnedVolume->GetPCGComponentBase();
+				if (TestNotNull(TEXT("PCG component"), Component))
+				{
+					TestTrue(TEXT("Component class"), Component->GetClass() == ExpectedComponentClass);
+					TestEqual(TEXT("Component graph"), Component->GetGraph(), Graph.Get());
+				}
+			});
+		}
 	});
 
 	Describe(TEXT("GetGraphInstanceParams"), [this]()
