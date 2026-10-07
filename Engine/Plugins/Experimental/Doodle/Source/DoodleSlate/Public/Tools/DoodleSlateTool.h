@@ -54,7 +54,7 @@ struct FSlateTool
 {
 	~FSlateTool() = default;
 
-	template<typename InToolType> requires CSlateTool<typename TDecay<InToolType>::Type> && UE::CNotCVRefTo<InToolType, FSlateTool>
+	template<UE::CNotCVRefTo<FSlateTool> InToolType> requires CSlateTool<typename TDecay<InToolType>::Type>
 	FSlateTool(InToolType&& InTool)
 		: Impl(MakeUnique<TSlateToolImpl<typename TDecay<InToolType>::Type>>(Forward<InToolType>(InTool)))
 	{
