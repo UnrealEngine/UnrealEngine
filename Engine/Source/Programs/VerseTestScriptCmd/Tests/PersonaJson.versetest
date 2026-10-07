@@ -479,6 +479,48 @@ assert:
     Logger.IntData = 19
     Logger.FloatData = 13.0
 
+# Field names that aren't indices of the list of types
+assert:
+    not FromJson["\{\"2\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+
+assert:
+    not FromJson["\{\"-1\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+
+assert:
+    not FromJson["\{\"4294967295\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+
+# Field names that a strtoull-style parse would alias to an index of the list
+assert:
+    not FromJson["\{\"-18446744073709551615\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+
+assert:
+    not FromJson["\{\"+1\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+
+assert:
+    not FromJson["\{\"0x1\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+
+assert:
+    not FromJson["\{\" 1\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+
+assert:
+    not FromJson["\{\"\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+
+# Field names with leading zeros are decimal, not octal: "0010" is index 10, not 8
+assert:
+    X := FromJson["\{\"0010\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":7.0\}\}", (int_wrapper, int_wrapper, int_wrapper, int_wrapper, int_wrapper, int_wrapper, int_wrapper, int_wrapper, float_wrapper, int_wrapper, float_wrapper)]
+    X.Length = 11
+    not X[8]?
+    Y := UnsafeCast(X[10]?, float_wrapper)
+    Y.Data = 7.0
+
+# Non-ASCII digits (here U+0663, Arabic-Indic three) aren't indices
+assert:
+    not FromJson["\{\"٣\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+
+# Two names for one index are an error, not a silent overwrite
+assert:
+    not FromJson["\{\"0\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":1\},\"00\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":2\}\}", (int_wrapper, float_wrapper)]
+
 # Recursive types
 int_cons := class<concrete>:
   Head:int = 0

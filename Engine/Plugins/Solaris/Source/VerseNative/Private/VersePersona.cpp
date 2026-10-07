@@ -2,13 +2,13 @@
 
 #include "VersePersona.h"
 
+#include "Algo/AllOf.h"
 #include "AutoRTFM.h"
 #include "Containers/UnrealString.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 
-#include "Misc/DefaultValueHelper.h"
 #include "Misc/ScopeExit.h"
 
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -969,12 +969,22 @@ TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson Cust
 #endif
 	for (auto&& [FieldName, FieldJsonValue] : (*JsonObject)->Values)
 	{
-		decltype(Types.Num()) I;
-		if (!FDefaultValueHelper::ParseInt(*FieldName, I))
+		// A field name is a decimal index: ASCII digits only, so no sign, whitespace or radix prefix,
+		// and leading zeros don't make it octal. Atoi64 saturates on overflow, so the range check
+		// also rejects names too large for an int64.
+		if (FieldName.IsEmpty() || !Algo::AllOf(FieldName.ToView(), [](TCHAR Char) { return Char >= TEXT('0') && Char <= TEXT('9'); }))
 		{
 			return {};
 		}
-		if (I >= Types.Num())
+		const int64 Index = FCString::Atoi64(*FieldName);
+		if (Index >= Types.Num())
+		{
+			return {};
+		}
+		const auto I = static_cast<decltype(Types.Num())>(Index);
+		// Leading zeros give an index several names, so a second value for one element is an error
+		// rather than a race on map iteration order.
+		if (Result[I].IsSet())
 		{
 			return {};
 		}
