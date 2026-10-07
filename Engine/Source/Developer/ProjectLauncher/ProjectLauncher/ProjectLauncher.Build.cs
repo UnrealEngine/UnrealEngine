@@ -33,8 +33,9 @@ public class ProjectLauncher : ModuleRules
 		// loaded at the end of module startup, so the extensions are available wherever the launcher is
 		DynamicallyLoadedModuleNames.Add("CommonLaunchExtensions");
 
-		// the internal extensions module only exists in Restricted source trees
-		if (System.IO.Directory.Exists(System.IO.Path.Combine(EngineDirectory, "Restricted", "NotForLicensees", "Source", "Developer", "ProjectLauncher", "InternalLaunchExtensions")))
+		// the internal extensions module only exists in Restricted source trees; test targets link
+		// everything into one unrestricted binary, which may not reference a restricted module
+		if (!Target.IsTestTarget && System.IO.Directory.Exists(System.IO.Path.Combine(EngineDirectory, "Restricted", "NotForLicensees", "Source", "Developer", "ProjectLauncher", "InternalLaunchExtensions")))
 		{
 			DynamicallyLoadedModuleNames.Add("InternalLaunchExtensions");
 		}
