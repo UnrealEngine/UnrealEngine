@@ -927,6 +927,8 @@ private:
 		UVerseClass* VerseClass, 
 		const FVniTypeDesc* ClassDesc);
 
+	const FAssetType* FindAssetTypeForClass(const FTopLevelAssetPath& AssetClassPath) const;
+
 	const FAssetType* FindAssetType(
 		FGeneratorContext& Ctx,
 		const FAssetData& Asset,
@@ -1671,17 +1673,14 @@ void FKnownAssetTypesImpl::ReflectAssetsForModule(
 	}
 }
 
-// Given an FAssetData instance, return the FArrayType 
-const Verse::AssetReflection::FAssetType* FKnownAssetTypesImpl::FindAssetType(
-	FGeneratorContext& Ctx,
-	const FAssetData& Asset,
-	const FAssetData& RedirectorTarget) const
+// Given an asset class path, return the FAssetType of that class or of its nearest known superclass
+const Verse::AssetReflection::FAssetType* FKnownAssetTypesImpl::FindAssetTypeForClass(const FTopLevelAssetPath& AssetClassPath) const
 {
-	const FAssetType* AssetType = TranslationMap.Find(Asset.AssetClassPath);
+	const FAssetType* AssetType = TranslationMap.Find(AssetClassPath);
 	if (!AssetType)
 	{
 		// If this class is unknown see if any of its superclasses are known
-		UClass* Class = FindObject<UClass>(Asset.AssetClassPath);
+		UClass* Class = FindObject<UClass>(AssetClassPath);
 		if (Class)
 		{
 			// Only allow this for compiled-in classes not BPGCs since those have unpredictable lifetimes
@@ -1701,12 +1700,21 @@ const Verse::AssetReflection::FAssetType* FKnownAssetTypesImpl::FindAssetType(
 			}
 		}
 	}
+	return AssetType;
+}
+
+// Given an FAssetData instance, return the FArrayType
+const Verse::AssetReflection::FAssetType* FKnownAssetTypesImpl::FindAssetType(
+	FGeneratorContext& Ctx,
+	const FAssetData& Asset,
+	const FAssetData& RedirectorTarget) const
+{
+	const FAssetType* AssetType = FindAssetTypeForClass(Asset.AssetClassPath);
 
 	// Is this a redirector?
 	if (Ctx.bAllowRedirectorReflection && (AssetType == nullptr) && Asset.IsRedirector())
 	{
-		const FTopLevelAssetPath RedirectedAssetPath(RedirectorTarget.AssetClassPath);
-		AssetType = TranslationMap.Find(RedirectedAssetPath);
+		AssetType = FindAssetTypeForClass(RedirectorTarget.AssetClassPath);
 	}
 	return AssetType;
 }
