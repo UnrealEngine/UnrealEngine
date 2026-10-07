@@ -35,8 +35,8 @@ namespace UE::NNEEditor::Private
 		int ButtonIndex,
 		const FSlateBrush* Icon)
 	{
-		return SNew(SHorizontalBox)
-			+ 
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+			+
 			SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(FMargin(5.0f, 0.0f))
@@ -45,24 +45,25 @@ namespace UE::NNEEditor::Private
 					.IsChecked(CheckBoxes.ToSharedRef(), &FMultiCheckBoxPlatforms::GetCheckBoxState, ButtonIndex)
 					.OnCheckStateChanged(CheckBoxes.ToSharedRef(), &FMultiCheckBoxPlatforms::SetCheckBoxState, ButtonIndex)
 					.ToolTipText(FText::FromString(TEXT("Enables cooking and usage for this platform.")))
-			]
-			+ 
-			SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(FMargin(5.0f, 2.0f))
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			[
-				SNew(SBox)
-					.WidthOverride(20.f)
-					.HeightOverride(20.f)
-					[
-						SNew(SImage)
-							.Image(Icon)
-					]
-			]
-			+ 
-			SHorizontalBox::Slot()
+			];
+		if (Icon)
+		{
+			Row->AddSlot()
+				.AutoWidth()
+				.Padding(FMargin(5.0f, 2.0f))
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+						.WidthOverride(20.f)
+						.HeightOverride(20.f)
+						[
+							SNew(SImage)
+								.Image(Icon)
+						]
+				];
+		}
+		Row->AddSlot()
 			.AutoWidth()
 			.Padding(FMargin(5.0f, 0.0f))
 			.VAlign(VAlign_Center)
@@ -70,6 +71,7 @@ namespace UE::NNEEditor::Private
 				SNew(STextBlock)
 					.Text(DisplayName)
 			];
+		return Row;
 	}
 
 	void FModelDataEditorToolkit::InitEditor(const TArray<UNNEModelData*>& InModels)
@@ -131,17 +133,17 @@ namespace UE::NNEEditor::Private
 			}
 			AllPlatformGuids.Sort([](const FGuid& A, const FGuid& B)
 				{
-					FString AName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(A).IniPlatformName.ToString();
-					FString BName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(B).IniPlatformName.ToString();
-					if (!AName.IsEmpty() && !BName.IsEmpty())
+					const FName& AName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(A).IniPlatformName;
+					const FName& BName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(B).IniPlatformName;
+					if (!AName.IsNone() && !BName.IsNone())
 					{
-						return AName < BName;
+						return AName.Compare(BName) < 0;
 					}
-					if (AName.IsEmpty() && BName.IsEmpty())
+					if (AName.IsNone() && BName.IsNone())
 					{
 						return A < B;
 					}
-					return !AName.IsEmpty();
+					return !AName.IsNone();
 				});
 
 			TSharedPtr<FMultiCheckBoxPlatforms> CurrentPlatformCheckBoxes = MakeShared<FMultiCheckBoxPlatforms>(Models, AllPlatformGuids, RuntimeName);
@@ -152,13 +154,9 @@ namespace UE::NNEEditor::Private
 			{
 				const FGuid& PlatformGuid = AllPlatformGuids[PlatformIndex];
 				const FDataDrivenPlatformInfo& PlatformInfo = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(PlatformGuid);
-				FString PlatformName = PlatformInfo.IniPlatformName.ToString();
-				if (PlatformName.IsEmpty())
-				{
-					PlatformName = PlatformGuid.ToString();
-				}
+				const FString PlatformName = PlatformInfo.IniPlatformName.IsNone() ? TEXT("Unknown") : PlatformInfo.IniPlatformName.ToString();
 				const FText DisplayName = FText::FromString(PlatformName);
-				const FSlateBrush* Icon = FAppStyle::GetBrush(PlatformInfo.GetIconStyleName(EPlatformIconSize::Normal));
+				const FSlateBrush* Icon = PlatformInfo.IniPlatformName.IsNone() ? nullptr : FAppStyle::GetBrush(PlatformInfo.GetIconStyleName(EPlatformIconSize::Normal));
 				PlatformsListBox->AddSlot()[ MakePlatformRow(CurrentPlatformCheckBoxes, DisplayName, PlatformIndex, Icon) ];
 			}
 
@@ -650,11 +648,8 @@ namespace UE::NNEEditor::Private
 		}
 		else
 		{
-			PlatformName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(AllElements[ButtonIndex]).IniPlatformName.ToString();
-			if (PlatformName.IsEmpty())
-			{
-				PlatformName = TEXT("an unknown platform");
-			}
+			const FName& IniName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(AllElements[ButtonIndex]).IniPlatformName;
+			PlatformName = IniName.IsNone() ? TEXT("an unknown platform") : IniName.ToString();
 		}
 		const FString TransactionDescription = FString::Printf(TEXT("%s %s on %s"),
 			bButtonSelected ? TEXT("Enable") : TEXT("Disable"), *PlatformName, *RuntimeName);
