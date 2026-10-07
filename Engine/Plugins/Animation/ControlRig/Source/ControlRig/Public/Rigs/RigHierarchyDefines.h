@@ -1491,6 +1491,7 @@ struct FRigControlModifiedContext
 	float LocalTime;
 	FName EventName;
 	bool bConstraintUpdate = false;
+	bool bSettingsOrShapeChange = false;
 };
 
 USTRUCT(BlueprintType)
