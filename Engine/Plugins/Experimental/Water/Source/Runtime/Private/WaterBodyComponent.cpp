@@ -1818,23 +1818,33 @@ void UWaterBodyComponent::PostLoad()
 #if WITH_EDITOR
 	RegisterOnUpdateWavesData(GetWaterWaves(), /* bRegister = */true);
 
+	const static auto CreateMarkWaterBodyComponentPackageDirtyAction = [](UWaterBodyComponent* InWaterBodyComponent)
+	{
+		TWeakObjectPtr<UWaterBodyComponent> WeakWaterBodyComponent = InWaterBodyComponent;
+
+		return FActionToken::Create(
+			LOCTEXT("MapCheck_MarkWaterBodyComponentPackageDirty", "Mark WaterBodyComponent package Dirty"),
+			LOCTEXT("MapCheck_MarkWaterBodyComponentPackageDirty_Desc", "Marks the WaterBodyComponent's package dirty."),
+			FOnActionTokenExecuted::CreateLambda([WeakWaterBodyComponent]()
+				{
+					if (WeakWaterBodyComponent.IsValid())
+					{
+						WeakWaterBodyComponent->MarkPackageDirty();
+					}
+				}
+			),
+			/*bInSingleUse = */true
+		);
+	};
+
 	if (IsTemplate() && ((OwningWaterZone != nullptr) || (!OwningWaterZone.GetAssetName().IsEmpty())))
 	{
-		TWeakObjectPtr<UWaterBodyComponent> WaterBodyComponent = this;
-
 		FMessageLog("MapCheck").Warning()
 			->AddToken(FUObjectToken::Create(this))
 			->AddToken(FTextToken::Create(FText::Format(
 				LOCTEXT("MapCheck_Warning_WaterZoneReferenceInCDO", "WaterBodyComponent contains a reference to {0} but is a template object. Please use the following action to mark the package dirty then save it."),
 				FText::FromString(OwningWaterZone.GetLongPackageName()))))
-			->AddToken(FActionToken::Create(LOCTEXT("MapCheck_MarkWaterBodyComponentPackageDirty", "Mark WaterBodyComponent package Dirty"), LOCTEXT("MapCheck_MarkWaterBodyComponentPackageDirty_Desc", "Marks the WaterBodyComponent's package dirty."),
-				FOnActionTokenExecuted::CreateLambda([WaterBodyComponent]()
-			{
-				if (WaterBodyComponent.IsValid())
-				{
-					WaterBodyComponent->MarkPackageDirty();
-				}
-			}), /*bInSingleUse = */true));
+			->AddToken(CreateMarkWaterBodyComponentPackageDirtyAction(this));
 
 		FMessageLog("MapCheck").Open(EMessageSeverity::Warning);
 		
@@ -1860,7 +1870,41 @@ void UWaterBodyComponent::PostLoad()
 		bNotifyModifiedPackage = true;
 	}
 
+	bool bShouldUpdateWaterBodyRenderData = false;
 	if (GetLinkerCustomVersion(FWaterCustomVersion::GUID) < FWaterCustomVersion::RebuildWaterMeshDataTSetChange)
+	{
+		bShouldUpdateWaterBodyRenderData = true;
+	}
+
+	// Regenerate water info meshes from older data that was saved without a valid mesh description
+	// due to an issue that caused the mesh's transactional source bulk data to be marked as garbage.
+	if (AffectsWaterInfo())
+	{
+		const static auto HasInvalidMeshDescription = [](UWaterBodyInfoMeshComponent* InfoMeshComponent)
+		{
+			const UStaticMesh* InfoMesh = IsValid(InfoMeshComponent) ? InfoMeshComponent->GetStaticMesh() : nullptr;
+			return IsValid(InfoMesh) && !InfoMesh->IsMeshDescriptionValid(0);
+		};
+
+		bool bHasInvalidMeshDescription = HasInvalidMeshDescription(GetWaterInfoMeshComponent());
+		bHasInvalidMeshDescription |= HasInvalidMeshDescription(GetDilatedWaterInfoMeshComponent());
+
+		if (bHasInvalidMeshDescription)
+		{
+			// Treat invalid mesh descriptions as an error since the static mesh will log an error on load before we can regenerate it,	
+			// so the cook will fail regardless until the package is re-saved.
+			FMessageLog("MapCheck").Error()
+				->AddToken(FUObjectToken::Create(this))
+				->AddToken(FTextToken::Create(LOCTEXT("MapCheck_Error_InvalidMeshDescription", "WaterBodyComponent was saved without a valid mesh description. Please use the following action to mark the package dirty then save it.")))
+				->AddToken(CreateMarkWaterBodyComponentPackageDirtyAction(this));
+
+			FMessageLog("MapCheck").Open(EMessageSeverity::Error);
+
+			bShouldUpdateWaterBodyRenderData = true;
+		}
+	}
+
+	if (bShouldUpdateWaterBodyRenderData)
 	{
 		UpdateWaterBodyRenderData();
 

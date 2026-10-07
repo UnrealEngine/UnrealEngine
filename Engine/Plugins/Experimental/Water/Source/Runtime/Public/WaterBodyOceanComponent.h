@@ -34,6 +34,9 @@ public:
 	/** Rebuilds the ocean mesh to completely fill the zone to which it belongs. */
 	UFUNCTION(CallInEditor, Category = Water)
 	UE_API void FillWaterZoneWithOcean();
+	
+	UE_API void FillWaterZoneWithOcean(bool bModify);
+
 #endif // WITH_EDITOR
 
 protected:

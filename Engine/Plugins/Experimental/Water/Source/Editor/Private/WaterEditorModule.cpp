@@ -324,7 +324,7 @@ void FWaterEditorModule::OnLevelActorAddedToWorld(AActor* Actor)
 			check(WaterBodyActor->GetWaterBodyComponent());
 			if (UWaterBodyOceanComponent* OceanComponent = Cast<UWaterBodyOceanComponent>(WaterBodyActor->GetWaterBodyComponent()))
 			{
-				OceanComponent->FillWaterZoneWithOcean();
+				OceanComponent->FillWaterZoneWithOcean(/*bModify = */false);
 			}
 		}
 	}

@@ -31,7 +31,7 @@ namespace
 	static TAutoConsoleVariable<bool> CVarEnableDeterministicOceanCollisionComponentNames(
 		TEXT("r.Water.EnableDeterministicOceanCollisionComponentNames"),
 		true,
-		TEXT("When enabled, old ocean collision components are trashed and new components are generated with deterministic, consistent object names. This is required for them to be net adressable"),
+		TEXT("When enabled, old ocean collision components are trashed and new components are generated with deterministic, consistent object names. This is required for them to be net addressable"),
 		ECVF_Default);
 }
 
@@ -109,6 +109,16 @@ void UWaterBodyOceanComponent::SetOceanExtent(const FVector2D& NewExtents)
 
 void UWaterBodyOceanComponent::FillWaterZoneWithOcean()
 {
+	FillWaterZoneWithOcean(/*bModify = */true);
+}
+
+void UWaterBodyOceanComponent::FillWaterZoneWithOcean(bool bModify)
+{
+	if (bModify)
+	{
+		Modify();
+	}
+
 	if (const AWaterZone* WaterZone = GetWaterZone())
 	{
 		OceanExtents = WaterZone->GetZoneExtent();
@@ -503,7 +513,7 @@ void UWaterBodyOceanComponent::OnPostRegisterAllComponents()
 		{
 			// Trigger a rebuild of the render data manually since this doesn't occur on load anymore. 
 			// The mesh extent will be out of sync for old oceans so ensure they rebuild now:
-			FillWaterZoneWithOcean();
+			FillWaterZoneWithOcean(/*bModify = */false);
 		}
 	}
 #endif // WITH_EDITOR
@@ -528,7 +538,7 @@ void UWaterBodyOceanComponent::OnPostActorCreated()
 	if (UWorld* World = GetWorld(); World && World->IsGameWorld() == false)
 	{
 		UpdateWaterZones();
-		FillWaterZoneWithOcean();
+		FillWaterZoneWithOcean(/*bModify = */false);
 	}
 #endif // WITH_EDITOR
 }
