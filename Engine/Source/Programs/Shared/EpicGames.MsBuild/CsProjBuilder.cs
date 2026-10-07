@@ -8,6 +8,7 @@ using System.IO;
 using System.IO.Hashing;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -539,20 +540,28 @@ namespace EpicGames.MsBuild
 			return new string(chars, 0, p);
 		}
 
-		private static async Task<FileReference> WriteCsPropertiesAsync(IEnumerable<FileReference> projects, CsProjBuildHook hook, CancellationToken cancellationToken)
+		/// <summary>
+		/// Writes a project referencing every project to build, so that one 'dotnet build' builds them all. It lives in
+		/// the writable engine directory, in a directory of its own, since building it writes beside it.
+		/// </summary>
+		private static async Task<FileReference> WriteScriptBuildProjectAsync(IEnumerable<FileReference> projects, CsProjBuildHook hook, CancellationToken cancellationToken)
 		{
-			FileReference projectPath = FileReference.Combine(hook.EngineDirectory, "Intermediate", "Build", "EpicGames.ScriptBuild.props");
+			FileReference projectPath = FileReference.Combine(hook.WritableEngineDirectory, "Intermediate", "Build",
+				$"EpicGames.ScriptBuild.{GetEngineDirectoryHash(hook)}", "EpicGames.ScriptBuild.csproj");
 
-			XNamespace ns = XNamespace.Get("http://schemas.microsoft.com/developer/msbuild/2003");
 			XDocument document = new(
-				new XElement(ns + "Project",
-					new XAttribute("ToolsVersion", "Current"),
-					new XElement(ns + "ItemGroup",
+				new XElement("Project",
+					new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+					new XElement("Import", new XAttribute("Project", @"$(EngineDir)\Source\Programs\Shared\UnrealEngine.csproj.props")),
+					new XElement("PropertyGroup",
+						new XElement("EnableDefaultItems", "false")
+					),
+					new XElement("ItemGroup",
 						projects.Order().Select(project =>
-							new XElement(ns + "ProjectReference",
+							new XElement("ProjectReference",
 								new XAttribute("Include", project),
 								new XAttribute("PrivateAssets", "All"),
-								new XElement(ns + "Private", "false")
+								new XElement("Private", "false")
 							)
 						)
 					)
@@ -571,6 +580,7 @@ namespace EpicGames.MsBuild
 			{
 				await document.SaveAsync(writer, cancellationToken);
 			}
+			DirectoryReference.CreateDirectory(projectPath.Directory);
 			await FileReference.WriteAllTextIfDifferentAsync(projectPath, output.ToString(), cancellationToken);
 
 			return projectPath;
@@ -704,8 +714,8 @@ namespace EpicGames.MsBuild
 				}
 			}
 
-			string propsFilename = $"{hostAssembly.GetFileNameWithoutExtension()}.HostAssemblies.props";
-			FileReference file = FileReference.Combine(hook.EngineDirectory, "Intermediate", "Build", propsFilename);
+			string propsFilename = $"{hostAssembly.GetFileNameWithoutExtension()}.HostAssemblies.{GetEngineDirectoryHash(hook)}.props";
+			FileReference file = FileReference.Combine(hook.WritableEngineDirectory, "Intermediate", "Build", propsFilename);
 			string contents = new XElement("Project", new XElement("ItemGroup", items.Values)).ToString();
 			DirectoryReference.CreateDirectory(file.Directory);
 			FileReference.WriteAllTextIfDifferent(file, contents);
@@ -771,7 +781,17 @@ namespace EpicGames.MsBuild
 		/// <param name="hook">Interface to fetch data about the building environment</param>
 		internal static string GetBuildMutexName(CsProjBuildHook hook)
 		{
-			return $"Global\\CsProj_{Sha1Hash.Compute(Encoding.Default.GetBytes(hook.EngineDirectory.FullName))}";
+			return $"Global\\CsProj_{GetEngineDirectoryHash(hook)}";
+		}
+
+		/// <summary>
+		/// Identifies the engine being built for. Files generated for it are named with this, because an installed
+		/// engine's writable directory is shared with every other installed engine.
+		/// </summary>
+		/// <param name="hook">Interface to fetch data about the building environment</param>
+		private static string GetEngineDirectoryHash(CsProjBuildHook hook)
+		{
+			return $"{XxHash3.HashToUInt64(MemoryMarshal.AsBytes(hook.EngineDirectory.FullName.AsSpan())):x16}";
 		}
 
 		private static async Task<bool> RunDotnetBuildAsync(IEnumerable<FileReference> projects, Dictionary<string, string> globalProperties, CsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
@@ -797,8 +817,7 @@ namespace EpicGames.MsBuild
 			FileReference buildProject;
 			if (projects.Count() > 1)
 			{
-				buildProject = FileReference.Combine(hook.EngineDirectory, "Source", "Programs", "Shared", "EpicGames.ScriptBuild");
-				await WriteCsPropertiesAsync(projects, hook, cancellationToken);
+				buildProject = await WriteScriptBuildProjectAsync(projects, hook, cancellationToken);
 			}
 			else
 			{

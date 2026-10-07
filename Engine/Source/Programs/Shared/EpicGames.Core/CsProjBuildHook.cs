@@ -84,5 +84,11 @@ namespace EpicGames.Core
 		/// Unreal engine directory
 		/// </summary>
 		DirectoryReference EngineDirectory { get; }
+
+		/// <summary>
+		/// Directory for files generated while building. An installed engine's directory is read-only, so for one this
+		/// is a per-user directory, shared by every installed engine.
+		/// </summary>
+		DirectoryReference WritableEngineDirectory { get; }
 	}
 }

@@ -57,7 +57,6 @@
   <Project Path="EpicGames.Perforce/EpicGames.Perforce.csproj" />
   <Project Path="EpicGames.ProjectStore/EpicGames.ProjectStore.csproj" />
   <Project Path="EpicGames.Redis/EpicGames.Redis.csproj" />
-  <Project Path="EpicGames.ScriptBuild/EpicGames.ScriptBuild.csproj" />
   <Project Path="EpicGames.Serialization/EpicGames.Serialization.csproj" />
   <Project Path="EpicGames.Slack/EpicGames.Slack.csproj" />
   <Project Path="EpicGames.SourceGenerators.Annotations/EpicGames.SourceGenerators.Annotations.csproj" />
