@@ -4,7 +4,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "StateStream/ExponentialHeightFogStateStreamHandle.h"
 #include "UObject/ObjectMacros.h"
 #include "Components/SceneComponent.h"
 #include "Rendering/ExponentialHeightFogData.h"
@@ -347,10 +346,6 @@ protected:
 
 	ENGINE_API void AddFogIfNeeded();
 
-	#if WITH_STATE_STREAM_ACTOR
-	FExponentialHeightFogHandle Handle;
-	#endif
-
 public:
 	//~ Begin UObject Interface
 #if WITH_EDITOR
@@ -359,6 +354,49 @@ public:
 #endif // WITH_EDITOR
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
+};
+
+struct FExponentialHeightFogDynamicState
+{
+	float FogDensity = 0.0f;
+	float FogHeightFalloff = 0.0f;
+	FExponentialHeightFogData SecondFogData;
+	FLinearColor FogInscatteringLuminance = FLinearColor::White;
+	FLinearColor SkyAtmosphereAmbientContributionColorScale = FLinearColor::White;
+	TObjectPtr<UTextureCube> InscatteringColorCubemap;
+	float SkyLightCaptureAffectsHeightFogRoughness = 0.0f;
+	float SkyLightCaptureAffectsHeightFogStrength = 0.0f;
+	float InscatteringColorCubemapAngle = 0.0f;
+	FLinearColor InscatteringTextureTint = FLinearColor::White;
+	float FullyDirectionalInscatteringColorDistance = 0.0f;
+	float NonDirectionalInscatteringColorDistance = 0.0f;
+	float DirectionalInscatteringExponent = 0.0f;
+	float DirectionalInscatteringStartDistance = 0.0f;
+	FLinearColor DirectionalInscatteringLuminance = FLinearColor::White;
+	float FogMaxOpacity = 0.0f;
+	float StartDistance = 0.0f;
+	float EndDistance = 0.0f;
+	float FogCutoffDistance = 0.0f;
+	bool bEnableVolumetricFog = false;
+	float VolumetricFogScatteringDistribution = 0.0f;
+	FColor VolumetricFogAlbedo = FColor::White;
+	FLinearColor VolumetricFogEmissive = FLinearColor::White;
+	float VolumetricFogExtinctionScale = 0.0f;
+	float VolumetricFogDistance = 0.0f;
+	float VolumetricFogStartDistance = 0.0f;
+	float VolumetricFogNearFadeInDistance = 0.0f;
+	float VolumetricFogStaticLightingScatteringIntensity = 0.0f;
+	bool bOverrideLightColorsWithFogInscatteringColors = false;
+	bool bEnableFSSS = false;
+	float FSSSSceneColorScatteringAmountScale = 1.0f;
+	float FSSSSceneColorScatteringAmountPower = 1.0f;
+	float FSSSSpreadScale = 0.1f;
+	float FSSSBlurControl = 0.5f;
+	uint8 bHoldout : 1 = false;
+	uint8 bRenderInMainPass : 1 = false;
+	uint8 bVisibleInReflectionCaptures : 1 = false;
+	uint8 bVisibleInRealTimeSkyCaptures : 1 = false;
+	float Height = 0.0f;
 };
 
 

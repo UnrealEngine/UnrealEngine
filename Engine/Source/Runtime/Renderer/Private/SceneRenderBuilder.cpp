@@ -172,7 +172,6 @@ static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily,
 				FMatrix YawRotation = UE::Math::TRotationMatrix<double>::Make(FRotator(0.0, Rotate, 0.0));
 				InitOptions.ViewRotationMatrix = YawRotation * InitOptions.ViewRotationMatrix;
 
-#if !WITH_STATE_STREAM // TODO: Fix. ViewActor does not exist on render side
 				// And optionally orbit the position around the player
 				if (CVarSplitScreenDebugOrbit.GetValueOnGameThread() && InitOptions.ViewActor)
 				{
@@ -180,7 +179,6 @@ static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily,
 					InitOptions.ViewOrigin = YawRotation.GetTransposed().TransformVector(InitOptions.ViewOrigin - TargetTranslation) + TargetTranslation;
 					InitOptions.ViewLocation = InitOptions.ViewOrigin;
 				}
-#endif
 			}
 
 			// Convert adjusted matrix back to a rotation

@@ -8,7 +8,6 @@
 #include "UObject/UObjectGlobals.h"
 #include "ComponentInstanceDataCache.h"
 #include "Components/ActorComponent.h"
-#include "TransformStateStreamHandle.h"
 
 #include "SceneComponent.generated.h"
 
@@ -371,15 +370,6 @@ public:
 	
 	/** Get the RelativeRotationCache.  */
 	inline const FRotationConversionCache& GetRelativeRotationCache() const { return RelativeRotationCache; }
-
-
-#if WITH_STATE_STREAM_ACTOR
-protected:
-	FTransformHandle TransformHandle;
-
-public:
-	ENGINE_API FTransformHandle& GetOrCreateTransformHandle();
-#endif
 
 private:
 	UFUNCTION()

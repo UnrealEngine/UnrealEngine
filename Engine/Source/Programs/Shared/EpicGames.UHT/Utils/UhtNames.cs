@@ -23,9 +23,6 @@ namespace EpicGames.UHT.Utils
 		public const string BlueprintSetter = "BlueprintSetter";
 		public const string CallInEditor = "CallInEditor";
 		public const string BlueprintType = "BlueprintType";
-		public const string StateStreamStaticState = "StateStreamStaticState";
-		public const string StateStreamDynamicState = "StateStreamDynamicState";
-		public const string StateStreamHandle = "StateStreamHandle";
 		public const string CannotImplementInterfaceInBlueprint = "CannotImplementInterfaceInBlueprint";
 		public const string Category = "Category";
 		public const string ClassGroupNames = "ClassGroupNames";

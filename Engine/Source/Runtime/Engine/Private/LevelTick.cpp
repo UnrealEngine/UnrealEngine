@@ -8,7 +8,6 @@
 #include "Async/ParallelFor.h"
 #include "Misc/TimeGuard.h"
 #include "GameFramework/WorldSettings.h"
-#include "StateStreamManager.h"
 #include "UObject/UObjectStats.h"
 #include "EngineStats.h"
 #include "RenderingThread.h"
@@ -1125,10 +1124,6 @@ void UWorld::SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(EndOfFrameUpdates);
 	CSV_SCOPED_SET_WAIT_STAT(EndOfFrameUpdates);
 
-#if WITH_STATE_STREAM
-	FStateStreamLaneScope LaneScope(StateStreamManager, LaneId);
-#endif
-
 	const bool bAsyncInTick = Location == EEndOfFrameUpdateLocation::Async && bInTick;
 
 	if (!bAsyncInTick)
@@ -1332,10 +1327,6 @@ void UWorld::StartAsyncSendAllEndOfFrameUpdates()
 
 void UWorld::FinishAsyncSendAllEndOfFrameUpdates()
 {
-#if WITH_STATE_STREAM
-	FStateStreamLaneScope LaneScope(StateStreamManager, LaneId);
-#endif
-
 	if (!EndOfFrameUpdateContexts.IsEmpty())
 	{
 		Scene->GetSkeletalMeshUpdater()->EndAsyncPushCommands();
@@ -1512,10 +1503,6 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	{
 		return;
 	}
-
-#if WITH_STATE_STREAM
-	FStateStreamLaneScope LaneScope(StateStreamManager, LaneId);
-#endif
 
 	UE::Stats::FThreadIdleStats::BeginCriticalPath();
 
@@ -2055,11 +2042,6 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 		});
 
 	FWorldDelegates::OnWorldTickEnd.Broadcast(this, TickType, DeltaSeconds);
-
-#if WITH_STATE_STREAM
-	StateStreamManager->Game_EndTick(RealTimeSeconds, LaneId);
-	StateStreamManager->Game_BeginTick(LaneId);
-#endif
 
 	UE::Stats::FThreadIdleStats::EndCriticalPath();
 }

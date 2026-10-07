@@ -266,12 +266,6 @@ FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinned
 		}
 		else
 		{
-			// TODO: This should run outside of statestream as well because otherwise resources are leaked and an assert happens inside
-			// SkeletalMeshUpdater. But since there are enqueued commands accessing the NaniteMeshObject, then I don't know if this will work on game thread
-			#if WITH_STATE_STREAM
-			NaniteMeshObject->ReleaseResources();
-			#endif
-
 			delete NaniteMeshObject;
 		}
 	}

@@ -5,7 +5,6 @@
 #include "EngineDefines.h"
 #include "Rendering/SkyAtmosphereCommonData.h"
 
-struct FSkyAtmosphereDynamicState;
 class FSkyAtmosphereRenderSceneInfo;
 class USkyAtmosphereComponent;
 
@@ -18,7 +17,6 @@ public:
 
 	// Initialization constructor.
 	ENGINE_API FSkyAtmosphereSceneProxy(const USkyAtmosphereComponent* InComponent);
-	ENGINE_API FSkyAtmosphereSceneProxy(const FSkyAtmosphereDynamicState& Ds);
 	ENGINE_API ~FSkyAtmosphereSceneProxy();
 
 	FLinearColor GetSkyLuminanceFactor() const { return SkyLuminanceFactor; }
@@ -55,8 +53,6 @@ private:
 
 	bool OverrideAtmosphericLight[NUM_ATMOSPHERE_LIGHTS];
 	FVector OverrideAtmosphericLightDirection[NUM_ATMOSPHERE_LIGHTS];
-
-	friend class FSkyAtmosphereStateStreamImpl;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

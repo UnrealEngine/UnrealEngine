@@ -49,7 +49,6 @@
 #include "Animation/AnimTrace.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "Animation/AnimSubsystem_SharedLinkedAnimLayers.h"
-#include "TransformStateStream.h"
 #include "UObject/Stack.h"
 #if WITH_EDITOR
 #include "Engine/PoseWatch.h"
@@ -4861,11 +4860,6 @@ void USkeletalMeshComponent::RefreshMorphTargets()
 
 void USkeletalMeshComponent::SendRenderDynamicData_Concurrent()
 {
-#if WITH_STATE_STREAM_ACTOR
-	if (true)
-		return;
-#endif
-
 	Super::SendRenderDynamicData_Concurrent();
 
 #if WITH_EDITOR

@@ -31,7 +31,6 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "HAL/PlatformFile.h"
 #include "Misc/OutputDeviceFile.h"
 #include "Math/ColorList.h"
-#include "StateStreamManager.h"
 #include "Stats/StatsData.h"
 #include "Stats/StatsFile.h"
 #include "Stats/StatsMisc.h"
@@ -16299,11 +16298,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 			WorldContext.World()->InitWorld();
 		}
 	}
-
-#if WITH_STATE_STREAM
-	FStateStreamLaneScope LaneScope(NewWorld->GetStateStreamManager(), NewWorld->GetLaneId());
-#endif
-
+	
 	// Handle pending level.
 	if( Pending )
 	{

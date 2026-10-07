@@ -6,15 +6,10 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "RenderGraphBuilder.h"
 
-#if WITH_STATE_STREAM
-#define SKELETAL_MESH_UPDATER_CHECK_THREAD_ACCESS check(IsInParallelRenderingThread());
-#else
 // Producers (Create/Update/Release) and PopFromQueue are synchronized via OpQueueLock (FRWLock).
 // Producers take a shared lock; PopFromQueue takes an exclusive lock.
 // No thread restriction needed - generic workers can safely produce ops.
 #define SKELETAL_MESH_UPDATER_CHECK_THREAD_ACCESS
-#endif
-
 
 int32 GSkeletalMeshDynamicDataPoolBudget = 4 * 1024;
 static FAutoConsoleVariableRef CVarSkeletalMeshDynamicDataPoolSize(
@@ -321,7 +316,6 @@ FSkeletalMeshUpdater::FSkeletalMeshUpdater(FSceneInterface* InScene, FGPUSkinCac
 	, GPUSkinCache(InGPUSkinCache)
 	, Channels(FSkeletalMeshUpdateChannel::GetChannels())
 {
-#if !WITH_STATE_STREAM
 	DelegateHandle = UE::RenderCommandPipe::GetStopRecordingDelegate().AddLambda([this] (const FRenderCommandPipeBitArray&)
 	{
 		if (bInAsyncPushCommandsRegion)
@@ -351,7 +345,6 @@ FSkeletalMeshUpdater::FSkeletalMeshUpdater(FSceneInterface* InScene, FGPUSkinCac
 			});
 		}
 	});
-#endif
 }
 
 void FSkeletalMeshUpdater::Shutdown()

@@ -10,7 +10,6 @@
 #include "Misc/ConfigCacheIni.h"
 #include "DepthRendering.h"
 #include "SceneHitProxyRendering.h"
-#include "StateStream/ExponentialHeightFogStateStream.h"
 #include "VelocityRendering.h"
 #include "BasePassRendering.h"
 #include "MobileBasePassRendering.h"
@@ -19,6 +18,7 @@
 #include "Shadows/CSMSceneExtension.h"
 #include "Containers/AllocatorFixedSizeFreeList.h"
 #include "MaterialShared.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "HAL/LowLevelMemTracker.h"
 
 int32 GUnbuiltPreviewShadowsInGame = 1;

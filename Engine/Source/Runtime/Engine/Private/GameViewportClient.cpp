@@ -2115,35 +2115,6 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 		MyWorld->FXSystem->DrawDebug(SceneCanvas);
 	}
 
-#if WITH_STATE_STREAM
-	if (IStateStreamManager* Manager = MyWorld->GetStateStreamManager())
-	{
-		class FStateStreamDebugRenderer : public IStateStreamDebugRenderer
-		{
-		public:
-			FStateStreamDebugRenderer(FViewport* V, UCanvas* C) : Viewport(V), Canvas(C) {}
-
-			virtual void DrawText(const FStringView& Text, const FColor& Color) override
-			{
-				Canvas->SetDrawColor(Color);
-				Canvas->DrawText(GEngine->GetSmallFont(), Text, 100, Y);
-				Y += 20;
-			}
-
-			virtual void DrawText(uint32 InX, uint32 InY, const FStringView& Text, const FColor& Color) override
-			{
-				Canvas->SetDrawColor(Color);
-				Canvas->DrawText(GEngine->GetSmallFont(), Text, InX, InY);
-			}
-
-			uint32 Y = 200;
-			FViewport* Viewport;
-			UCanvas* Canvas;
-		} StateStreamDebugRenderer(InViewport, DebugCanvasObject);
-		Manager->Game_DebugRender(StateStreamDebugRenderer, 0);
-	}
-#endif
-
 	// Render the UI.
 	if (FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender())
 	{

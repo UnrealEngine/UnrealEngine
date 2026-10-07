@@ -10,7 +10,6 @@
 #include "Materials/Material.h"
 #include "Misc/ConfigCacheIni.h"
 #include "RenderUtils.h"
-#include "StateStream/StaticMeshStateStream.h"
 #include "UObject/ObjectSaveContext.h"
 #include "SceneInterface.h"
 #include "UObject/Package.h"
@@ -68,10 +67,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshComponent)
 
 #define LOCTEXT_NAMESPACE "StaticMeshComponent"
-
-#if WITH_STATE_STREAM_ACTOR
-constexpr bool UseStaticMeshStateStream = true;
-#endif
 
 DECLARE_MEMORY_STAT( TEXT( "StaticMesh VxColor Inst Mem" ), STAT_InstVertexColorMemory, STATGROUP_MemoryStaticMesh );
 DECLARE_MEMORY_STAT( TEXT( "StaticMesh PreCulled Index Memory" ), STAT_StaticMeshPreCulledIndexMemory, STATGROUP_MemoryStaticMesh );
@@ -894,10 +889,6 @@ void UStaticMeshComponent::OnRegister()
 
 void UStaticMeshComponent::OnUnregister()
 {
-#if WITH_STATE_STREAM_ACTOR
-	MeshHandle = {};
-#endif
-
 	if (UMeshPaintVirtualTexture* BoundTexture = MeshPaintTextureResourceUpdatedHandleTexture.Get())
 	{
 		BoundTexture->GetOnResourceUpdated().RemoveAll(this);
@@ -931,34 +922,7 @@ void UStaticMeshComponent::CreateRenderState_Concurrent(FRegisterComponentContex
 	{
 		UpdateMaterialCacheTextures();
 	}
-
-#if WITH_STATE_STREAM_ACTOR
-	if (UseStaticMeshStateStream)
-	{
-		FStaticMeshStaticState Ss;
-		FStaticMeshDynamicState Ds;
-		Ds.SetTransform(GetOrCreateTransformHandle());
-		Ds.SetMesh(StaticMesh);
-		Ds.SetOverrideMaterials(OverrideMaterials);
-		Ds.SetOnlyOwnerSee(bOnlyOwnerSee);
-		Ds.SetOwnerNoSee(bOwnerNoSee);
-		if(bOnlyOwnerSee || bOwnerNoSee || bUseViewOwnerDepthPriorityGroup)
-		{
-			TArray<uint32> Owners;
-			// Make a list of the actors which directly or indirectly own the InComponent.
-			for(const AActor* CurrentOwner = GetOwner();CurrentOwner;CurrentOwner = CurrentOwner->GetOwner())
-			{
-				Owners.Add(CurrentOwner->GetUniqueID());
-			}
-			Ds.SetOwners(Owners);
-		}
-		MeshHandle = GetWorld()->GetStateStream<IStaticMeshStateStream>().Game_CreateInstance(Ss, Ds);
-		bRenderStateCreated = true;
-		return;
-	}
-#else
 	Super::CreateRenderState_Concurrent(Context);
-#endif
 }
 
 void UStaticMeshComponent::OnCreatePhysicsState()
@@ -2423,15 +2387,6 @@ void UStaticMeshComponent::SetStaticMeshInternal(UStaticMesh* NewMesh)
 {
 	MARK_PROPERTY_DIRTY_FROM_NAME(UStaticMeshComponent, StaticMesh, this);
 	StaticMesh = NewMesh;
-
-#if WITH_STATE_STREAM_ACTOR
-	if (UseStaticMeshStateStream)
-	{
-		FStaticMeshDynamicState Ds;
-		Ds.SetMesh(StaticMesh);
-		MeshHandle.Update(Ds);
-	}
-#endif
 
 	NotifyIfStaticMeshChanged();
 }

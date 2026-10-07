@@ -38,7 +38,6 @@
 #include "Particles/ParticleSystemReplay.h"
 #include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
 #include "SceneInterface.h"
-#include "StateStream/ParticleSystemStateStream.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/UObjectIterator.h"
 #include "UnrealEngine.h"
@@ -85,10 +84,6 @@ DEFINE_STAT(STAT_ParticlesOverview_RT_CNC);
 const FGuid FParticleSystemCustomVersion::GUID(0x4A56EB40, 0x10F511DC, 0x92D3347E, 0xB2C96AE7);
 // Register the custom version with core
 FCustomVersionRegistration GRegisterParticleSystemCustomVersion(FParticleSystemCustomVersion::GUID, FParticleSystemCustomVersion::LatestVersion, TEXT("ParticleSystemVer"));
-
-#if WITH_STATE_STREAM_ACTOR
-constexpr bool UseParticleSystemStateStream = true;
-#endif
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -991,14 +986,6 @@ void UParticleSystemComponent::CreateRenderState_Concurrent(FRegisterComponentCo
 	LLM_SCOPE(ELLMTag::Particles);
 	SCOPE_CYCLE_COUNTER(STAT_ParticleSystemComponent_CreateRenderState_Concurrent);
 	SCOPE_CYCLE_COUNTER(STAT_ParticlesOverview_GT_CNC);
-
-#if WITH_STATE_STREAM_ACTOR
-	if (UseParticleSystemStateStream)
-	{
-		bRenderStateCreated = true;
-		return;
-	}
-#endif
 
 	ForceAsyncWorkCompletion(ENSURE_AND_STALL, false, true);
 	check( GetWorld() );
@@ -3039,18 +3026,6 @@ void UParticleSystemComponent::ActivateSystem(bool bFlagAsJustAttached)
 		Template = nullptr;
 	}
 
-#if WITH_STATE_STREAM_ACTOR
-	if (UseParticleSystemStateStream)
-	{
-		FParticleSystemStaticState Ss;
-		FParticleSystemDynamicState Ds;
-		Ds.SetSystemAsset(Template);
-		Ds.SetTransform(GetOrCreateTransformHandle());
-		ParticleSystemHandle = GetWorld()->GetStateStream<IParticleSystemStateStream>().Game_CreateInstance(Ss, Ds);
-		return;
-	}
-#endif
-
 	bOldPositionValid = false;
 	OldPosition = FVector::ZeroVector;
 	PartSysVelocity = FVector::ZeroVector;
@@ -3305,14 +3280,6 @@ void UParticleSystemComponent::DeactivateSystem()
 	UWorld* World = GetWorld();
 	FInGameScopedCycleCounter InGameCycleCounter(World, EInGamePerfTrackers::VFXSignificance, EInGamePerfTrackerThreads::GameThread, bIsManagingSignificance);
 	SCOPE_CYCLE_COUNTER(STAT_ParticlesOverview_GT);
-
-#if WITH_STATE_STREAM_ACTOR
-	if (UseParticleSystemStateStream)
-	{
-		ParticleSystemHandle = {};
-		return;
-	}
-#endif
 
 	if (IsTemplate() == true)
 	{

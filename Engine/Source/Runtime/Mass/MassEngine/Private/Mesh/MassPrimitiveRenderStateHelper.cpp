@@ -178,11 +178,7 @@ void FMassPrimitiveRenderStateHelper::InitializeSceneProxyDescDynamicProperties(
 	UObject const* AdditionalStatObjectPtr = AdditionalStatObject();
 	SceneProxyDesc.StatId = AdditionalStatObjectPtr ? AdditionalStatObjectPtr->GetStatID(true) : TStatId();
 	SceneProxyDesc.Owner = GetOwner();
-#if !WITH_STATE_STREAM
 	SceneProxyDesc.World = GetWorld();
-#else
-	SceneProxyDesc.World = nullptr;
-#endif // !WITH_STATE_STREAM
 
 	// Refresh from the fragment so a recreation picks up runtime custom-data changes, not the construction-time snapshot.
 	CustomPrimitiveData = GetRenderPrimitiveFragment().CustomPrimitiveData;

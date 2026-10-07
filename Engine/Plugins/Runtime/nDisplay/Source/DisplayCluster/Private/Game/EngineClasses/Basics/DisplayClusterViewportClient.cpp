@@ -49,12 +49,6 @@
 #include "Render/Viewport/IDisplayClusterViewportManager.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrame.h"
 
-#if WITH_STATE_STREAM
-#include "StateStreamDebugRenderer.h"
-#include "StateStreamManager.h"
-#endif
-
-
 // Debug feature to synchronize and force all external resources to be transferred cross GPU at the end of graph execution.
 // May be useful for testing cross GPU synchronization logic.
 int32 GDisplayClusterForceCopyCrossGPU = 0;
@@ -702,35 +696,6 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 	{
 		MyWorld->FXSystem->DrawDebug(SceneCanvas);
 	}
-
-#if WITH_STATE_STREAM
-	if (IStateStreamManager* Manager = MyWorld->GetStateStreamManager())
-	{
-		class FStateStreamDebugRenderer : public IStateStreamDebugRenderer
-		{
-		public:
-			FStateStreamDebugRenderer(FViewport* V, UCanvas* C) : Viewport(V), Canvas(C) {}
-
-			virtual void DrawText(const FStringView& Text, const FColor& Color) override
-			{
-				Canvas->SetDrawColor(Color);
-				Canvas->DrawText(GEngine->GetSmallFont(), Text, 100, Y);
-				Y += 20;
-			}
-
-			virtual void DrawText(uint32 InX, uint32 InY, const FStringView& Text, const FColor& Color) override
-			{
-				Canvas->SetDrawColor(Color);
-				Canvas->DrawText(GEngine->GetSmallFont(), Text, InX, InY);
-			}
-
-			uint32 Y = 200;
-			FViewport* Viewport;
-			UCanvas* Canvas;
-		} StateStreamDebugRenderer(InViewport, DebugCanvasObject);
-		Manager->Game_DebugRender(StateStreamDebugRenderer);
-	}
-#endif
 
 	{
 		//ensure canvas has been flushed before rendering UI

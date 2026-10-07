@@ -100,12 +100,10 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/CountersTrace.h"
-#include "StateStream/SkinnedMeshStateStreamImpl.h"
-#include "StateStream/StaticMeshStateStreamImpl.h"
 #include "StateStreamCreator.h"
-#include "StateStreamManagerImpl.h"
+#include "StateStreamManager.h"
+#include "StateStreamTypeId.h"
 #include "SceneCulling/SceneCulling.h"
-#include "TransformStateStreamImpl.h"
 #include "InstanceCulling/InstanceCullingOcclusionQuery.h"
 #include "ComputeWorkerInterface.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
@@ -1087,16 +1085,6 @@ template<class T>
 void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 {
 	check(InPrimitives.Num() > 0);
-	
-#if WITH_STATE_STREAM
-	if (IsInGameThread() || IsInParallelGameThread())
-	{
-		if (UObject* PrimitiveObject = ToUObject(InPrimitives.Last()))
-		{
-			GetRendererModule().DebugLogRenderProxies(PrimitiveObject->GetClass()->GetFName(), InPrimitives.Num());
-		}
-	}
-#endif
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	// If detailed per-tag asset memory stats are active, don't batch primitives, so the memory tags can be independent
@@ -3886,12 +3874,10 @@ void FScene::ReleaseUnusedPersistentSBTs()
 void FScene::EndFrame(FRHICommandListImmediate& RHICmdList)
 {
 	// Performs a final update of any queued scene primitives in the case where the scene wasn't rendered to avoid a build-up of queued data that is never flushed.
-#if !WITH_STATE_STREAM
 	if (LastUpdateFrameCounter != GFrameCounterRenderThread)
 	{
 		UpdateAllPrimitiveSceneInfos(RHICmdList);
 	}
-#endif
 
 #if RHI_RAYTRACING
 	ReleaseUnusedPersistentSBTs();
@@ -3936,23 +3922,7 @@ void FScene::Release()
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
 	FScene* Scene = this;
-
-#if WITH_STATE_STREAM
-	if (FStateStreamManagerImpl* StateStreamManager = static_cast<FStateStreamManagerImpl*>(World->GetStateStreamManager()))
-	{
-		ENQUEUE_RENDER_COMMAND(FReleaseStateStream)(
-			[Scene, StateStreamManager](FRHICommandListImmediate& RHICmdList)
-			{
-				//StateStreamManager->Render_Exit();
-				//GetRendererModule().FreeStateStream(StateStreamManager);
-				if (FSkeletalMeshUpdater* Smu = Scene->SkeletalMeshUpdater)
-				{
-					Smu->Shutdown();
-				}
-			});
-	}
-	else
-#endif
+	
 	if (SkeletalMeshUpdater)
 	{
 		SkeletalMeshUpdater->Shutdown();

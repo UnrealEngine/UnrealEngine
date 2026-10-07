@@ -170,13 +170,6 @@
 	#define WITH_TEXT_ARCHIVE_SUPPORT WITH_EDITORONLY_DATA
 #endif
 
-// Statestream is WIP and is the system that is going to enable full decoupling of game and render updates
-// Set in .target.cs to enable
-#ifndef WITH_STATE_STREAM
-	#define WITH_STATE_STREAM 0
-#endif
-
-
 /*----------------------------------------------------------------------------
 	Optional bridge options coming from UBT, do not modify directly!
 	If UBT doesn't set the value, it is assumed to be 0, and we set that here.

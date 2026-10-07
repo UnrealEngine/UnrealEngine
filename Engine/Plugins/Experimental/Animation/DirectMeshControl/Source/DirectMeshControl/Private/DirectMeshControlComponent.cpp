@@ -32,10 +32,6 @@ namespace
 
 void UDirectMeshControlComponent::SendRenderDynamicData_Concurrent()
 {
-#if WITH_STATE_STREAM_ACTOR
-	return;
-#endif
-
 	USkeletalMesh* SkeletalMeshPtr = GetSkeletalMeshAsset();
 	
 #if WITH_EDITOR

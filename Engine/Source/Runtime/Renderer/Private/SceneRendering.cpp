@@ -5376,14 +5376,6 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 			UE::Stats::FThreadIdleStats::EndCriticalPath();
 
 			GetNaniteVisualizationData().Pick(World);
-
-		#if WITH_STATE_STREAM
-			ENQUEUE_RENDER_COMMAND(UpdateStateStream)([StateStreamManager = static_cast<FStateStreamManagerImpl*>(World->GetStateStreamManager()), RealTimeSeconds = World->RealTimeSeconds] (FRHICommandListImmediate&)
-			{
-				StateStreamManager->Render_Update(RealTimeSeconds);
-				StateStreamManager->Render_GarbageCollect(true);
-			});
-		#endif
 		}
 	}
 

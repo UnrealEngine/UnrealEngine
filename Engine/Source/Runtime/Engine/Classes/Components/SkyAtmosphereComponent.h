@@ -8,7 +8,6 @@
 #include "GameFramework/Info.h"
 #include "Misc/Guid.h"
 #include "RenderResource.h"
-#include "StateStream/SkyAtmosphereStateStreamHandle.h"
 
 #include "SkyAtmosphereComponent.generated.h"
 
@@ -311,10 +310,6 @@ protected:
 	 * when a map contains the deprecated AtmosphericFogComponent.
 	 */
 	void SetDummyStaticLightingGUIDs();
-
-	#if WITH_STATE_STREAM_ACTOR
-	FSkyAtmosphereHandle Handle;
-	#endif
 };
 
 

@@ -119,11 +119,6 @@ void FRenderThreadCommandPipe::EnqueueAndLaunch(FRenderCommandList* CommandList)
 
 void FRenderThreadCommandPipe::EnqueueAndLaunch(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function, const FRenderCommandTag& Tag)
 {
-#if WITH_STATE_STREAM
-	if (RenderCommandStateStream_AddCommand(Function, Tag))
-		return;
-#endif
-
 	UE::TScopeLock Lock(Mutex);
 	const bool bWasEmpty = Context->CommandList.Enqueue(FRenderCommandFunctionVariant(TInPlaceType<TUniqueFunction<void(FRHICommandListImmediate&)>>(), MoveTemp(Function)), Tag);
 

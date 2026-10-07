@@ -277,9 +277,7 @@ void FFastGeoPrimitiveComponent::InitializeSceneProxyDescDynamicProperties()
 	UObject const* AdditionalStatObjectPtr = AdditionalStatObject();
 	SceneProxyDesc.StatId = AdditionalStatObjectPtr ? AdditionalStatObjectPtr->GetStatID(true) : TStatId();
 	SceneProxyDesc.Owner = GetOwnerContainer();
-#if !WITH_STATE_STREAM
 	SceneProxyDesc.World = GetWorld();
-#endif
 	SceneProxyDesc.CustomPrimitiveData = &CustomPrimitiveData;
 	SceneProxyDesc.Scene = GetScene();
 #if WITH_EDITOR

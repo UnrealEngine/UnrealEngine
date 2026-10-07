@@ -250,7 +250,7 @@ void FCompositeCoreSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily,
 				return true;
 			}
 
-			// Target actor unique ID (stays correct under WITH_STATE_STREAM, where FSceneViewOwner hides its pointer).
+			// Target actor unique ID .
 			if (const AActor* TargetActor = Filter.TargetViewActor.Get())
 			{
 				const uint32 TargetActorId = TargetActor->GetUniqueID();

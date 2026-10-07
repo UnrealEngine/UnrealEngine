@@ -27,12 +27,6 @@
 // The number of lights to consider for sky/atmospheric light scattering
 #define NUM_ATMOSPHERE_LIGHTS 2
 
-// Enables StateStream for actor/component system
-// Set in .target.cs to enable
-#ifndef WITH_STATE_STREAM_ACTOR
-	#define WITH_STATE_STREAM_ACTOR 0
-#endif
-
 /*-----------------------------------------------------------------------------
 	Size of the world.
 -----------------------------------------------------------------------------*/

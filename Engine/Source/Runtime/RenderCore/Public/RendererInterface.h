@@ -42,7 +42,6 @@ class FViewInfo;
 template<typename ShaderType, typename PointerTableType> class TShaderRefBase;
 class FSceneUniformBuffer;
 class ISceneRenderer;
-class IStateStreamManager;
 class ISceneRenderBuilder;
 class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;
@@ -242,11 +241,6 @@ public:
 	 * pointers to FSceneInterface should subscribe to this and null out their references to the removed scenes.
 	 */
 	virtual FSceneRemovedEvent::RegistrationType& GetSceneRemovedEvent() = 0;
-
-#if WITH_STATE_STREAM
-	virtual IStateStreamManager* GetStateStreamManager() = 0;
-	virtual void DebugLogRenderProxies(FName Type, uint32 Num) = 0;
-#endif
 
 	/**
 	 * Updates static draw lists for the given set of materials for each allocated scene.

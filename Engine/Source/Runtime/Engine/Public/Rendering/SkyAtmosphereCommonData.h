@@ -9,10 +9,7 @@
 #include "CoreMinimal.h"
 
 
-struct FSkyAtmosphereDynamicState;
 class USkyAtmosphereComponent;
-
-
 
 struct FAtmosphereSetup
 {
@@ -46,7 +43,6 @@ struct FAtmosphereSetup
 	float TransmittanceMinLightElevationAngle;
 
 	ENGINE_API FAtmosphereSetup(const USkyAtmosphereComponent& SkyAtmosphereComponent);
-	ENGINE_API FAtmosphereSetup(const FSkyAtmosphereDynamicState& Ds);
 
 	template<typename T> void InternalInit(const T& SkyAtmosphereComponent);
 

@@ -18,7 +18,6 @@
 #include "BoneContainer.h"
 #include "ClothingSystemRuntimeTypes.h"
 #include "Rendering/SkinWeightProfile.h"
-#include "StateStream/SkinnedMeshStateStreamHandle.h"
 #include "Async/RecursiveMutex.h"
 #include "Misc/ScopeLock.h"
 
@@ -483,10 +482,6 @@ private:
 	 * This should be populated by derived classes to avoid children copying invalid transforms through i.e. leader pose/copy pose.
 	 */
 	TBitArray<> ValidMeshPoseTransforms;
-
-#if WITH_STATE_STREAM_ACTOR
-	FSkinnedMeshHandle MeshHandle;
-#endif
 
 protected:
 	/** Array of bone visibilities (containing one of the values in EBoneVisibilityStatus for each bone).  A bone is only visible if it is *exactly* 1 (BVS_Visible) */

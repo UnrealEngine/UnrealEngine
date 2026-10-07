@@ -168,24 +168,6 @@ namespace EpicGames.UHT.Parsers
 		{
 			SetMetaData(specifierContext, "SparseClassDataType", value);
 		}
-
-		[UhtSpecifier(Extends = UhtTableNames.Default, ValueType = UhtSpecifierValueType.None, When = UhtSpecifierWhen.Immediate)]
-		private static void StateStreamStaticStateSpecifier(UhtSpecifierContext specifierContext)
-		{
-			SetMetaData(specifierContext, "StateStreamStaticState", true);
-		}
-
-		[UhtSpecifier(Extends = UhtTableNames.Default, ValueType = UhtSpecifierValueType.None, When = UhtSpecifierWhen.Immediate)]
-		private static void StateStreamDynamicStateSpecifier(UhtSpecifierContext specifierContext)
-		{
-			SetMetaData(specifierContext, "StateStreamDynamicState", true);
-		}
-
-		[UhtSpecifier(Extends = UhtTableNames.Default, ValueType = UhtSpecifierValueType.None, When = UhtSpecifierWhen.Immediate)]
-		private static void StateStreamHandleSpecifier(UhtSpecifierContext specifierContext)
-		{
-			SetMetaData(specifierContext, "StateStreamHandle", true);
-		}
 		#endregion
 
 		#region Validators

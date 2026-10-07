@@ -338,9 +338,7 @@ void FMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties()
 	UObject const* AdditionalStatObjectPtr = GetUEAsset();
 	SceneProxyDesc.StatId = AdditionalStatObjectPtr ? AdditionalStatObjectPtr->GetStatID(true) : TStatId();
 	SceneProxyDesc.Owner = GetMeshComponent();
-#if !WITH_STATE_STREAM
 	SceneProxyDesc.World = GetWorld();
-#endif
 	SceneProxyDesc.CustomPrimitiveData = GetMeshComponentChecked()->GetCustomPrimitiveDataForWrite();
 	SceneProxyDesc.Scene = GetScene();
 #if WITH_EDITOR

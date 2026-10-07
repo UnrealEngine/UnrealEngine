@@ -20,7 +20,6 @@
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "FXSystemComponent.h"
-#include "StateStreamManager.h"
 #include "Stats/StatsMisc.h"
 #include "Misc/ScopedSlowTask.h"
 #include "SceneInterface.h"
@@ -960,10 +959,6 @@ UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UWorld::~UWorld()
 {
-#if WITH_STATE_STREAM
-	check(!StateStreamManager);
-#endif
-
 	if (PerfTrackers)
 	{
 		delete PerfTrackers;
@@ -1698,28 +1693,12 @@ void UWorld::FinishDestroy()
 
 		ReleasePhysicsScene();
 
-#if WITH_STATE_STREAM
-		StateStreamManager->Game_DestroyLane(LaneId);
-#endif
-
 		if (Scene)
 		{
 			Scene->Release();
 			Scene = NULL;
-
-#if WITH_STATE_STREAM
-			StateStreamManager = nullptr;
-#endif
-
 		}
 	}
-
-#if WITH_STATE_STREAM
-	if (StateStreamManager)
-	{
-		StateStreamManager = nullptr;
-	}
-#endif
 
 	// Clear GWorld pointer if it's pointing to this object.
 	if( GWorld == this )
@@ -2585,14 +2564,6 @@ void UWorld::InitWorld(const InitializationValues IVS)
 		GetRendererModule().AllocateScene(this, bRequiresHitProxies, IVS.bCreateFXSystem);
 #endif
 	}
-
-#if WITH_STATE_STREAM
-	static_assert(!UE_SERVER, "State streams require the Renderer module, which dedicated servers do not want to link.");
-	StateStreamManager = GetRendererModule().GetStateStreamManager();
-	LaneId = StateStreamManager->Game_CreateLane();
-	StateStreamManager->Game_SetLaneUserData(LaneId, Scene);
-	StateStreamManager->Game_BeginTick(LaneId);
-#endif
 
 	// Prepare AI systems
 	if (WorldSettings)
@@ -5008,14 +4979,6 @@ void UWorld::InternalUpdateStreamingState()
 	});
 }
 
-#if WITH_STATE_STREAM
-void* UWorld::InternalGetStateStream(uint32 Id)
-{
-	check(StateStreamManager);
-	return StateStreamManager->Game_GetStreamPointer(Id);
-}
-#endif
-
 bool UWorld::CanAddLoadedLevelToWorld(ULevel* Level) const
 {
 	check(!IsLevelMakingVisible(Level))
@@ -6066,11 +6029,6 @@ void UWorld::InitializeActorsForPlay(const FURL& InURL, bool bResetTime, FRegist
 	SCOPED_BOOT_TIMING("UWorld::InitializeActorsForPlay");
 	double StartTime = FPlatformTime::Seconds();
 
-
-#if WITH_STATE_STREAM
-	FStateStreamLaneScope LaneScope(StateStreamManager, LaneId);
-#endif
-
 	// Don't reset time for seamless world transitions.
 	if (bResetTime)
 	{
@@ -6489,13 +6447,6 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 
 	// Tell actors to remove their components from the scene.
 	ClearWorldComponents();
-
-#if WITH_STATE_STREAM
-	if (StateStreamManager)
-	{
-		StateStreamManager->Game_EndTick(RealTimeSeconds, LaneId);
-	}
-#endif
 
 	if (bCleanupResources && PersistentLevel)
 	{
@@ -10311,10 +10262,6 @@ void UWorld::RecreateScene(bool bBroadcastChange)
 
 		IRendererModule& RendererModule = GetRendererModule();
 		RendererModule.AllocateScene(this, bRequiresHitProxies, bCreateFXSystem);
-		
-#if WITH_STATE_STREAM
-		StateStreamManager->Game_SetLaneUserData(LaneId, Scene);
-#endif
 
 		for (ULevel* Level : Levels)
 		{

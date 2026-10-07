@@ -71,11 +71,9 @@ struct FPrimitiveSceneDesc
 	const FMatrix& GetRenderMatrix() const { return RenderMatrix; }
 	FVector GetActorPositionForRenderer() { return AttachmentRootPosition; }
 	
-	#if !WITH_STATE_STREAM
 	UE_DEPRECATED(5.6, "World should not be used by rendering")
 	UWorld* GetWorld() { return World; }
 	UWorld*  World = nullptr;
-	#endif
 
 	FBoxSphereBounds GetBounds() { return Bounds; }
 	FBoxSphereBounds GetLocalBounds() { return LocalBounds; }

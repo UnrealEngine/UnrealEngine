@@ -6,9 +6,6 @@
 
 #include "CoreMinimal.h"
 #include "Misc/CoreMisc.h"
-#include "StateStreamCreator.h"
-#include "StateStreamDebugRenderer.h"
-#include "StateStreamManagerImpl.h"
 #include "Stats/Stats.h"
 #include "Modules/ModuleManager.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -88,54 +85,6 @@ static FAutoConsoleVariableRef CVarBindTileMeshDrawingDummyRenderTarget(
 	TEXT("Enable binding of a dummy render target for tile mesh drawing to workaround driver bugs.")
 );
 
-#if WITH_STATE_STREAM
-class FRendererModule::FRendererStateStreamManager : public FStateStreamManagerImpl
-{
-public:
-	virtual void Game_DebugRender(IStateStreamDebugRenderer& Renderer, uint32 LaneId) override
-	{
-		FStateStreamManagerImpl::Game_DebugRender(Renderer, LaneId);
-
-		TStringBuilder<1024> DebugLine;
-
-		FScopeLock Lock(&ProxyTypeAndCountLock);
-		const int32 NumElementCounts = ProxyTypeAndCount.Num();
-		if (NumElementCounts == 0)
-		{
-			return;
-		}
-		const float NumElementColumns = FMath::Min(10.0f, NumElementCounts);
-		const int32 NumElementRows = FMath::CeilToInt32(NumElementCounts / NumElementColumns);
-
-		// Display the number of elements
-		DebugLine.Reset();
-		DebugLine.Appendf(TEXT("Num Render proxies = %d"), NumElementCounts);
-		Renderer.DrawText(*DebugLine, FColor::Blue);
-
-		// Display per element informations
-		auto ElementIterator = ProxyTypeAndCount.CreateConstIterator();
-		for (int32 ColumnIndex = 0; ColumnIndex < NumElementColumns; ++ColumnIndex)
-		{
-			DebugLine.Reset();
-			//DebugLine.Appendf(TEXT("%s : "), *DebugName);
-			for (int32 RowIndex = 0; RowIndex < NumElementRows; ++RowIndex)
-			{
-				if (ElementIterator)
-				{
-					DebugLine.Appendf(TEXT("[%s | %d]"), *ElementIterator.Key().ToString(), ElementIterator.Value());
-					//UE_LOGF(LogTemp, Log, "%ls : [%ls | %d]", *DebugName, *ElementIterator.Key(), ElementIterator.Value());
-					++ElementIterator;
-				}
-			}
-			Renderer.DrawText(*DebugLine, FColor::Orange);
-		}
-	}
-
-	FCriticalSection ProxyTypeAndCountLock;
-	TMap<FName, uint32> ProxyTypeAndCount;
-};
-#endif
-
 void FRendererModule::StartupModule()
 {
 #if MESH_DRAW_COMMAND_STATS
@@ -195,13 +144,6 @@ void FRendererModule::StartupModule()
 #endif
 		});
 	}
-
-#if WITH_STATE_STREAM
-	StateStreamManager = new FRendererStateStreamManager();
-	FStateStreamCreator::RegisterStateStreams(FStateStreamRegisterContext{*StateStreamManager});
-	//uint32 RenderCommandsLane = StateStreamManager->Game_CreateLane(); // Create the lane that non-tick based render commands can be stored in
-	//check(RenderCommandsLane == 0);(void)RenderCommandsLane;
-#endif
 }
 
 void FRendererModule::ShutdownModule()
@@ -211,10 +153,6 @@ void FRendererModule::ShutdownModule()
 #endif
 
 	UnregisterStopRenderingThreadDelegate(StopRenderingThreadDelegate);
-
-#if WITH_STATE_STREAM
-	delete StateStreamManager;
-#endif
 
 #if RHI_RAYTRACING
 	Nanite::GRayTracingManager.Shutdown();
@@ -257,19 +195,6 @@ void FRendererModule::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCl
 	});
 
 }
-
-#if WITH_STATE_STREAM
-IStateStreamManager* FRendererModule::GetStateStreamManager()
-{
-	return StateStreamManager;
-}
-
-void FRendererModule::DebugLogRenderProxies(FName Type, uint32 Num)
-{
-	FScopeLock Lock(&StateStreamManager->ProxyTypeAndCountLock);
-	StateStreamManager->ProxyTypeAndCount.FindOrAdd(Type, 0) += Num;
-}
-#endif
 
 void FRendererModule::InitializeSystemTextures(FRHICommandListImmediate& RHICmdList)
 {

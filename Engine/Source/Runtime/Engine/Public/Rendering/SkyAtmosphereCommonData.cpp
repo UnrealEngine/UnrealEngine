@@ -8,7 +8,6 @@
 
 #include "Components/SkyAtmosphereComponent.h"
 #include "ColorManagement/ColorSpace.h"
-#include "StateStream/SkyAtmosphereStateStream.h"
 
 //PRAGMA_DISABLE_OPTIMIZATION
 
@@ -16,15 +15,6 @@ const float FAtmosphereSetup::CmToSkyUnit = 0.00001f;			// Centimeters to Kilome
 const float FAtmosphereSetup::SkyUnitToCm = 1.0f / 0.00001f;	// Kilometers to Centimeters
 
 FTentDistribution GetTentDistribution(const USkyAtmosphereComponent& SkyAtmosphereComponent) { return SkyAtmosphereComponent.OtherTentDistribution; }
-FTentDistribution GetTentDistribution(const FSkyAtmosphereDynamicState& Ds)
-{
-	FTentDistribution D;
-	D.TipAltitude = Ds.OtherTentDistributionTipAltitude;
-	D.TipValue = Ds.OtherTentDistributionTipValue;
-	D.Width = Ds.OtherTentDistributionWidth;
-	return D;
-}
-
 
 void FAtmosphereSetup::ComputeAtmosphereVersion()
 {
@@ -149,11 +139,6 @@ template<typename T> void FAtmosphereSetup::InternalInit(const T& SkyAtmosphereC
 FAtmosphereSetup::FAtmosphereSetup(const USkyAtmosphereComponent& SkyAtmosphereComponent)
 {
 	InternalInit(SkyAtmosphereComponent);
-}
-
-FAtmosphereSetup::FAtmosphereSetup(const FSkyAtmosphereDynamicState& Ds)
-{
-	InternalInit(Ds);
 }
 
 void FAtmosphereSetup::ApplyWorldOffset(const FVector& InOffset)

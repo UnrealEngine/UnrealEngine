@@ -3779,10 +3779,7 @@ void FParticleMeshEmitterInstance::GetResourceSizeEx(FResourceSizeEx& Cumulative
  */
 void FParticleMeshEmitterInstance::SetMeshMaterials( const TArray<UMaterialInterface*>& InMaterials )
 {
-	#if !WITH_STATE_STREAM
 	check(IsInGameThread());
-	#endif
-
 	CurrentMaterials = InMaterials;
 }
 

@@ -1,0 +1,160 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "StateStreamDefinitions.h"
+#include "StateStreamTypeId.h"
+#include "Templates/RefCounting.h"
+
+#include <atomic>
+
+namespace UE::StateStream
+{
+
+class IStateStreamDebugRenderer;
+
+/** One closed snapshot of a state stream, shared by its producer's chain and the consumer reading it. */
+class FStateStreamTick : public UE::Private::FQueryableRefCountedObject
+{
+public:
+	/** Time the producer closed this tick at, which interpolation targets */
+	StateStreamTime TickTime = 0;
+
+	/** Monotonic index of this tick within its stream */
+	uint32 TickIndex = 0;
+};
+
+/** Producer side of one state stream: the tick boundaries its lane's producer drives. */
+class IProducerProxy
+{
+public:
+	/** Open the tick that writes land in */
+	virtual void OpenCurrentTick() = 0;
+
+	/** Close the current tick, stamped with Time. Returns it type-erased for publication (no RenderCore needed), or null if the stream publishes none. */
+	virtual TRefCountPtr<FStateStreamTick> CloseCurrentTick(StateStreamTime Time) = 0;
+
+	/** Free the ticks, entities and component data older than what the consumer still retains */
+	virtual void ReclaimRetiredTicks() {}
+
+	/** True when the stream already retains as many ticks as it may, so its lane fuses instead of closing */
+	virtual bool IsAtTickCap() const { return false; }
+
+	/** Keep the current tick open past a close. Marks the newest closed tick as fused past, so a consumer
+	 *  running ahead of it holds there instead of asserting. */
+	virtual void FuseCurrentTick() {}
+
+	/** Draw the producer data */
+	virtual void RenderDebugData(IStateStreamDebugRenderer& Renderer) {}
+
+	/** Leak backstop (see ~TStateStreamHandle): a still-valid handle died while its stream is alive */
+	virtual void OnRemoveHandle(uint32 HandleId) {}
+
+	virtual ~IProducerProxy() = default;
+};
+
+/** Consumer side of one state stream: interpolating and retiring the ticks it received. */
+class IConsumerProxy
+{
+public:
+	/** Adopt a tick returned by IProducerProxy::CloseCurrentTick as this stream's valid tick */
+	virtual void SetPublishedTick(const TRefCountPtr<FStateStreamTick>& Tick) {}
+
+	/** Interpolate at Time whatever this frame has not interpolated yet. Repeat calls within one frame must pass
+	 *  the same Time. */
+	virtual void InterpolateFrameData(StateStreamTime Time) = 0;
+
+	/** Run the query systems registered on the stream */
+	virtual void ExecuteRegisteredSystems() {}
+
+	/** Release the ticks interpolation no longer needs. Ends the frame: the next InterpolateFrameData starts a new one. */
+	virtual void GarbageCollectData() = 0;
+
+	virtual ~IConsumerProxy() = default;
+};
+
+/** A state stream bound to one lane. Owned by its manager, and kept in memory by its entity handles until
+ *  the last one goes, so a handle outliving the manager never dangles. */
+class IStateStream
+{
+public:
+	/** Taken by every entity handle. A handle's pointer stays valid until it releases this. */
+	void AddReference() { NumReferences.fetch_add(1, std::memory_order_relaxed); }
+
+	/** Frees the stream when it drops the last reference */
+	void ReleaseReference()
+	{
+		if (NumReferences.fetch_sub(1, std::memory_order_acq_rel) == 1)
+		{
+			delete this;
+		}
+	}
+
+	/** Handle operations no-op from then on. Kept apart from ReleaseOwnership because the owner tears down
+	 *  before every consumer lets go of the manager, and those consumers still read the stream. */
+	void DisableHandleAccess()
+	{
+		bHandleAccessDisabled.store(true, std::memory_order_release);
+	}
+
+	/** Called once by the manager as it goes, disabling handle access if its owner has not already */
+	void ReleaseOwnership()
+	{
+		DisableHandleAccess();
+		ReleaseReference();
+	}
+
+	/** True once nothing may write to the stream anymore: handles only keep it in memory */
+	bool IsHandleAccessDisabled() const { return bHandleAccessDisabled.load(std::memory_order_acquire); }
+
+	/** Get the state stream id */
+	virtual uint32 GetStreamId() = 0;
+
+	/** Get the state stream debug name */
+	virtual const TCHAR* GetDebugName() const { return TEXT("Unknown"); }
+
+	/** Producer-side proxy, driven by the lane's producer */
+	virtual IProducerProxy& GetProducerProxy() = 0;
+
+	/** Consumer-side proxy of a consumer type, driven by the consumer of that type. Created by the first call,
+	 *  which may come from any thread; from then on it holds back the producer's reclaim until it collects. */
+	virtual IConsumerProxy& GetConsumerProxy(uint32 ConsumerTypeId) = 0;
+
+	/** Stop the proxy of a consumer type from holding back reclaim, once no consumer of that type is left */
+	virtual void RetireConsumerProxy(uint32 ConsumerTypeId) = 0;
+
+	/** Consumer type whose proxy retains the oldest tick, or INDEX_NONE when no live proxy exists */
+	virtual int32 GetSlowestConsumerTypeId() const = 0;
+
+	/** Lane this stream is bound to, set once at registration */
+	void SetLaneId(uint32 InLaneId)
+	{
+		BoundLaneId = InLaneId;
+#if DO_CHECK
+		ProducerThreadValidator = UE::StateStream::Private::GetProducerThreadValidator(InLaneId);
+#endif
+	}
+
+	/** Get the lane id */
+	uint32 GetLaneId() const { return BoundLaneId; }
+
+protected:
+	/** Only ReleaseReference deletes a stream */
+	virtual ~IStateStream() = default;
+
+	// Not named LaneId, so implementers can take a LaneId parameter without shadowing it (C4458).
+	uint32 BoundLaneId = 0;
+
+#if DO_CHECK
+	/** Threads the bound lane allows to write this stream, or null to allow only the tick's opening thread */
+	UE::StateStream::FThreadValidator ProducerThreadValidator = nullptr;
+#endif
+
+private:
+	/** The owner's reference plus one per entity handle */
+	std::atomic<int32> NumReferences = 1;
+
+	std::atomic<bool> bHandleAccessDisabled = false;
+};
+
+}

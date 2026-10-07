@@ -1,0 +1,261 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "StateStreamConsumer.h"
+
+#include "Async/UniqueLock.h"
+#include "Math/UnrealMathUtility.h"
+#include "Misc/Optional.h"
+#include "StateStreamInterface.h"
+#include "StateStreamManager.h"
+
+namespace UE::StateStream
+{
+	void FConsumerFrameTime::PublishLaneTime(uint32 LaneId, TConstArrayView<FPublishedProducerTick> Batch)
+	{
+		// A batch held for a late consumer can mix closes, so it only reaches as far as its oldest tick.
+		TOptional<StateStreamTime> BatchTime;
+		for (const FPublishedProducerTick& Published : Batch)
+		{
+			if (Published.Tick)
+			{
+				BatchTime = BatchTime.IsSet() ? FMath::Min(BatchTime.GetValue(), Published.Tick->TickTime) : Published.Tick->TickTime;
+			}
+		}
+
+		if (!BatchTime.IsSet())
+		{
+			return;
+		}
+
+		UE::TUniqueLock Lock(LaneTimesLock);
+		LaneTimes.Add(LaneId, BatchTime.GetValue());
+
+		StateStreamTime Target = BatchTime.GetValue();
+		for (const TPair<uint32, StateStreamTime>& LaneTime : LaneTimes)
+		{
+			Target = FMath::Min(Target, LaneTime.Value);
+		}
+		Time.store(Target, std::memory_order_relaxed);
+	}
+
+	void FConsumerFrameTime::RemoveLane(uint32 LaneId)
+	{
+		UE::TUniqueLock Lock(LaneTimesLock);
+		LaneTimes.Remove(LaneId);
+	}
+
+	FStateStreamConsumer::FStateStreamConsumer(TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> InManager, uint32 InConsumerTypeId)
+	:	Manager(MoveTemp(InManager))
+	,	ConsumerTypeId(InConsumerTypeId)
+	,	FrameTime(MakeShared<FConsumerFrameTime, ESPMode::ThreadSafe>())
+	{
+		check(Manager.IsValid());
+		check(ConsumerTypeId < Private::MaxConsumerTypes);
+
+#if DO_CHECK
+		ConsumerThreadValidator = Private::GetConsumerThreadValidator(ConsumerTypeId);
+#endif
+	}
+
+	FStateStreamConsumer::~FStateStreamConsumer()
+	{
+		Shutdown();
+	}
+
+	void FStateStreamConsumer::Shutdown()
+	{
+		Manager->CancelConsumerReservations(*this);
+
+		// Release every stream so no producer keeps a pointer to this consumer.
+		const TArray<IStateStream*> ReleasedStreams = MoveTemp(ConsumedStreams);
+		ConsumedStreamIds.Reset();
+		ReleaseConsumedStreams(ReleasedStreams);
+	}
+
+	void FStateStreamConsumer::AddStateStreams(TConstArrayView<uint32> StreamIds)
+	{
+		for (uint32 StreamId : StreamIds)
+		{
+			checkf(!IsConsumingStream(StreamId), TEXT("State stream consumer already reads stream %u"), StreamId);
+		}
+
+		// Claim first: claiming asserts no other consumer of this type reads these streams, so a conflicting
+		// subscription fails before this consumer starts reading streams another one owns.
+		for (IStateStream* Stream : Manager->ClaimConsumerStreams(StreamIds, *this))
+		{
+			const int32 StreamId = static_cast<int32>(Stream->GetStreamId());
+			if (ConsumedStreamIds.Num() <= StreamId)
+			{
+				ConsumedStreamIds.SetNum(StreamId + 1, false);
+			}
+			ConsumedStreamIds[StreamId] = true;
+			ConsumedStreams.Add(Stream);
+			ProducerLanes.AddUnique(Stream->GetLaneId());
+		}
+	}
+
+	void FStateStreamConsumer::ReserveStateStreams(TConstArrayView<uint32> StreamIds)
+	{
+		Manager->ReserveConsumerStreams(StreamIds, *this);
+	}
+
+	void FStateStreamConsumer::RemoveStateStreams(TConstArrayView<uint32> StreamIds)
+	{
+		TArray<IStateStream*> ReleasedStreams;
+		for (uint32 StreamId : StreamIds)
+		{
+			checkf(IsConsumingStream(StreamId), TEXT("State stream consumer does not read stream %u"), StreamId);
+			ConsumedStreamIds[static_cast<int32>(StreamId)] = false;
+
+			const int32 Index = ConsumedStreams.IndexOfByPredicate([StreamId](IStateStream* Stream) { return Stream->GetStreamId() == StreamId; });
+			ReleasedStreams.Add(ConsumedStreams[Index]);
+			ConsumedStreams.RemoveAt(Index);
+		}
+		ReleaseConsumedStreams(ReleasedStreams);
+	}
+
+	void FStateStreamConsumer::ReleaseConsumedStreams(TConstArrayView<IStateStream*> Streams)
+	{
+		if (Streams.IsEmpty())
+		{
+			return;
+		}
+		Manager->ReleaseConsumerStreams(Streams, *this);
+
+		TArray<uint32, TInlineAllocator<2>> ReleasedLanes;
+		for (IStateStream* Stream : Streams)
+		{
+			const uint32 LaneId = Stream->GetLaneId();
+			const bool bIsLaneStillRead = ConsumedStreams.ContainsByPredicate([LaneId](IStateStream* Consumed) { return Consumed->GetLaneId() == LaneId; });
+			if (!bIsLaneStillRead && ProducerLanes.Remove(LaneId) > 0)
+			{
+				FrameTime->RemoveLane(LaneId);
+				ReleasedLanes.Add(LaneId);
+			}
+		}
+
+		// After the release, so no producer can queue another tick of these streams behind the purge. Ticks of a
+		// lane still read are dropped one by one: applying them would race the stream's next consumer of this type.
+		UE::TUniqueLock Lock(PendingBatchesLock);
+		PendingBatches.RemoveAll([&ReleasedLanes](const FPendingBatch& Batch) { return ReleasedLanes.Contains(Batch.LaneId); });
+		for (FPendingBatch& Batch : PendingBatches)
+		{
+			Batch.Ticks.RemoveAll([Streams](const FPublishedProducerTick& Published) { return Streams.Contains(Published.Stream); });
+		}
+	}
+
+	void FStateStreamConsumer::PublishProducerTicks(uint32 LaneId, TArray<FPublishedProducerTick>&& Batch)
+	{
+		// Retargeted under the lock that queues the batch: BeginConsumerFrame reads the target before taking the
+		// batches, so it never sees a target ahead of them.
+		UE::TUniqueLock Lock(PendingBatchesLock);
+		FrameTime->PublishLaneTime(LaneId, Batch);
+		PendingBatches.Add(FPendingBatch{LaneId, MoveTemp(Batch)});
+	}
+
+	void FStateStreamConsumer::SetInterpolationTime(StateStreamTime Time)
+	{
+		FrameTime->Time.store(Time, std::memory_order_relaxed);
+	}
+
+	StateStreamTime FStateStreamConsumer::GetInterpolationTime() const
+	{
+		return FrameTime->Time.load(std::memory_order_relaxed);
+	}
+
+	void FStateStreamConsumer::ApplyPublishedTicks(uint32 InConsumerTypeId, TArrayView<FPublishedProducerTick> Batch)
+	{
+		for (FPublishedProducerTick& Published : Batch)
+		{
+			if (Published.Stream)
+			{
+				Published.Stream->GetConsumerProxy(InConsumerTypeId).SetPublishedTick(Published.Tick);
+			}
+		}
+	}
+
+	void FStateStreamConsumer::ApplyPublishedBatch(uint32 LaneId, TArrayView<FPublishedProducerTick> Batch)
+	{
+		// Releasing a lane's last stream purges its batches and a reserved stream is claimed before the next frame,
+		// so only a misrouted override delivery can fail this.
+		checkSlow(ProducerLanes.Contains(LaneId));
+
+		ApplyPublishedTicks(ConsumerTypeId, Batch);
+	}
+
+	void FStateStreamConsumer::OpenConsumerFrame()
+	{
+		CheckConsumerThread(TEXT("Consumer frame"));
+
+		if (bIsFrameOpen)
+		{
+			return;
+		}
+		bIsFrameOpen = true;
+
+#if DO_CHECK
+		FrameThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
+#endif
+
+		FrameInterpolationTime = GetInterpolationTime();
+
+		// Interpolation reads the valid tick these batches publish. Apply outside the lock so a producer
+		// closing a tick never waits on this frame.
+		TArray<FPendingBatch> Batches;
+		{
+			UE::TUniqueLock Lock(PendingBatchesLock);
+			Batches = MoveTemp(PendingBatches);
+		}
+
+		for (FPendingBatch& Batch : Batches)
+		{
+			ApplyPublishedBatch(Batch.LaneId, Batch.Ticks);
+		}
+	}
+
+	void FStateStreamConsumer::BeginConsumerFrame(StateStreamTime Time)
+	{
+		checkf(!bIsFrameOpen || Time == FrameInterpolationTime,
+			TEXT("Consumer frame already opened by a partial interpolation at another time"));
+		SetInterpolationTime(Time);
+		BeginConsumerFrame();
+	}
+
+	void FStateStreamConsumer::BeginConsumerFrame()
+	{
+		OpenConsumerFrame();
+
+		for (IStateStream* Stream : ConsumedStreams)
+		{
+			Stream->GetConsumerProxy(ConsumerTypeId).InterpolateFrameData(FrameInterpolationTime);
+		}
+	}
+
+	void FStateStreamConsumer::ExecuteRegisteredSystems()
+	{
+		CheckConsumerThread(TEXT("ExecuteRegisteredSystems"));
+
+		for (IStateStream* Stream : ConsumedStreams)
+		{
+			Stream->GetConsumerProxy(ConsumerTypeId).ExecuteRegisteredSystems();
+		}
+	}
+
+	void FStateStreamConsumer::EndConsumerFrame()
+	{
+		CheckConsumerThread(TEXT("EndConsumerFrame"));
+
+		// Inline, never as an async task: garbage collection is only safe once every reader of this frame
+		// is done (see TConsumerProxy::GarbageCollectData).
+		for (IStateStream* Stream : ConsumedStreams)
+		{
+			Stream->GetConsumerProxy(ConsumerTypeId).GarbageCollectData();
+		}
+
+		bIsFrameOpen = false;
+
+#if DO_CHECK
+		FrameThreadId.store(0, std::memory_order_relaxed);
+#endif
+	}
+}

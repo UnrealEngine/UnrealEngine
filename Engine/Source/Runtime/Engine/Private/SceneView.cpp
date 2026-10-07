@@ -764,19 +764,15 @@ FViewMatrices::FViewMatrices(const FMinimalInitializer& Initializer) : FViewMatr
 
 FSceneViewOwner::FSceneViewOwner(const AActor* InActor)
 	: ActorUniqueId(InActor ? InActor->GetUniqueID() : 0)
-#if !WITH_STATE_STREAM
 	, Actor(InActor)
-#endif
 {
 }
 
-#if !WITH_STATE_STREAM
 void FSceneViewOwner::operator=(const AActor* InActor)
 {
 	Actor = InActor;
 	ActorUniqueId = InActor ? InActor->GetUniqueID() : 0;
 }
-#endif
 
 void FSceneView::SetupViewFrustum()
 {
