@@ -34,6 +34,10 @@
 		{
 			"Name": "TweeningUtils",
 			"Enabled": true
+		},
+		{
+			"Name": "KnowledgeBase",
+			"Enabled": true
 		}
 	],
 	"Modules" :
@@ -50,6 +54,11 @@
 		},
 		{
 			"Name" : "ControlRigEditor",
+			"Type" : "Editor",
+			"LoadingPhase" : "PostEngineInit"
+		},
+		{
+			"Name" : "ControlRigKnowledgeBase",
 			"Type" : "Editor",
 			"LoadingPhase" : "PostEngineInit"
 		}

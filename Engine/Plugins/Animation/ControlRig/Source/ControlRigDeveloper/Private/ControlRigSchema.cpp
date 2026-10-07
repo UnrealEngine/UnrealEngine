@@ -48,11 +48,16 @@ bool UControlRigSchema::ShouldUnfoldStruct(URigVMController* InController, const
 	return true;
 }
 
+bool UControlRigSchema::IsModuleOnlyUnitStruct(const UScriptStruct* InStruct)
+{
+	return InStruct == FRigUnit_ConnectorExecution::StaticStruct() ||
+		InStruct == FRigUnit_GetCandidates::StaticStruct() ||
+		InStruct == FRigUnit_DiscardMatches::StaticStruct();
+}
+
 bool UControlRigSchema::SupportsUnitFunction_NoLock(URigVMController* InController, const FRigVMFunction* InUnitFunction, FRigVMRegistryHandle& InRegistry) const
 {
-	if (InUnitFunction->Struct == FRigUnit_ConnectorExecution::StaticStruct() ||
-		InUnitFunction->Struct == FRigUnit_GetCandidates::StaticStruct() ||
-		InUnitFunction->Struct == FRigUnit_DiscardMatches::StaticStruct())
+	if (IsModuleOnlyUnitStruct(InUnitFunction->Struct))
 	{
 		if (InController)
 		{

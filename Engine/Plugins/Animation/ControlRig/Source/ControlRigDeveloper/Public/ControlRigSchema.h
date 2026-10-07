@@ -25,6 +25,9 @@ public:
 	UE_API virtual bool SupportsUnitFunction_NoLock(URigVMController* InController, const FRigVMFunction* InUnitFunction, FRigVMRegistryHandle& InRegistry) const override;
 
 	UE_API virtual TOptional<FName> GetVariableNameForPromotedPin(URigVMController* InController, const URigVMPin* InPin) const override;
+
+	/** True for a unit only a rig module may place; SupportsUnitFunction_NoLock needs the controller's blueprint to decide. */
+	static UE_API bool IsModuleOnlyUnitStruct(const UScriptStruct* InStruct);
 };
 
 #undef UE_API
