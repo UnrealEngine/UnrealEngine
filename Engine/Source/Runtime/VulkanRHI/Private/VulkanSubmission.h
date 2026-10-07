@@ -188,6 +188,9 @@ protected:
 	// Used DescriptorPoolSetContainers that can be cleaned up on completion
 	TArray<FVulkanDescriptorPoolSetContainer*> DescriptorPoolSetContainers;
 
+	// Bindless descriptors that only live as long as these command buffers, freed on completion
+	TArray<FRHIDescriptorHandle> TransientDescriptors;
+
 	// Used by RHIRunOnQueue
 	TFunction<void(VkQueue)> PreExecuteCallback;
 

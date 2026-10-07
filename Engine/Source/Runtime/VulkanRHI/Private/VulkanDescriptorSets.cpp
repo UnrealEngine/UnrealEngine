@@ -3,6 +3,7 @@
 #include "VulkanDescriptorSets.h"
 #include "VulkanDevice.h"
 #include "VulkanBindlessDescriptorManager.h"
+#include "VulkanContext.h"
 
 TAutoConsoleVariable<int32> GDynamicGlobalUBs(
 	TEXT("r.Vulkan.DynamicGlobalUBs"),
@@ -545,11 +546,30 @@ bool FVulkanDescriptorSetWriter::WriteBindlessUniformBuffer(FVulkanDevice& Devic
 	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
 		BindlessUBIndices[DescriptorIndex] = UniformBuffer->GetBindlessHandle().GetIndex();
+		BindlessUniformBlockBindings[DescriptorIndex] = 0;
 		return true;
 	}
 	else
 	{
 		const VulkanRHI::FVulkanAllocation& Allocation = UniformBuffer->GetAllocation();
 		return WriteUniformBuffer(DescriptorIndex, Allocation.GetBufferHandle(), Allocation.HandleId, UniformBuffer->GetOffset(), UniformBuffer->GetSize());
+	}
+}
+
+bool FVulkanDescriptorSetWriter::WriteBindlessUniformBlock(uint32 DescriptorIndex, VkDeviceAddress Address)
+{
+	BindlessUniformBlockBindings[DescriptorIndex] = Address;
+	return true;
+}
+
+void FVulkanDescriptorSetWriter::UpdateBindlessUniformBlockDescriptors(FVulkanCommandListContext& Context)
+{
+	for (int32 DescriptorIndex = 0; DescriptorIndex < BindlessUniformBlockBindings.Num(); ++DescriptorIndex)
+	{
+		const VkDeviceAddress BindingAddress = BindlessUniformBlockBindings[DescriptorIndex];
+		if (BindingAddress != 0)
+		{
+			BindlessUBIndices[DescriptorIndex] = Context.AllocateTransientUniformBlockDescriptor(BindingAddress).GetIndex();
+		}
 	}
 }

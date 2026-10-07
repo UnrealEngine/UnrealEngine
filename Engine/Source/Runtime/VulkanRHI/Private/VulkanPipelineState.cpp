@@ -129,7 +129,9 @@ void FVulkanCommonPipelineDescriptorState::CreateDescriptorWriteInfos()
 
 		if (bUseBindless)
 		{
-			DSWriter[Set].BindlessUBIndices.SetNum(StageInfo.Types.Num());
+			const int32 NumUniformBuffers = StageInfo.Types.Num();
+			DSWriter[Set].BindlessUBIndices.SetNumZeroed(NumUniformBuffers);
+			DSWriter[Set].BindlessUniformBlockBindings.SetNumZeroed(NumUniformBuffers);
 		}
 		else
 		{
@@ -341,6 +343,8 @@ void FVulkanComputePipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCom
 
 	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
+		DSWriter[ShaderStage::EStage::Compute].UpdateBindlessUniformBlockDescriptors(Context);
+
 		uint64 GlobalAddressOrFirstBinding = DSWriter[ShaderStage::EStage::Compute].BindlessUBIndices[0];
 		if (Header.PackedGlobalsSize > 0)
 		{
@@ -660,6 +664,8 @@ void FVulkanGraphicsPipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCo
 				continue;
 			}
 
+			DSWriter[Stage].UpdateBindlessUniformBlockDescriptors(Context);
+
 			uint64 GlobalAddressOrFirstBinding = DSWriter[Stage].BindlessUBIndices[0];
 			if (Header.PackedGlobalsSize > 0)
 			{
@@ -887,9 +893,23 @@ void FVulkanCommonPipelineDescriptorState::SetUniformBlock(uint8 DescriptorSet, 
 	FVulkanBuffer* VulkanBuffer = ResourceCast(SRV->GetBuffer());
 	const VulkanRHI::FVulkanAllocation& Allocation = VulkanBuffer->GetCurrentAllocation();
 
-	const uint32 ViewOffset = VulkanBuffer->GetOffset() + SRV->GetDesc().Buffer.SRV.OffsetInBytes;
+	const uint32 SRVOffset = SRV->GetDesc().Buffer.SRV.OffsetInBytes;
+	const uint32 ViewOffset = VulkanBuffer->GetOffset() + SRVOffset;
 
-	if (GetDescriptorType(DescriptorSet, BindingIndex) == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
+	if (bUseBindless)
+	{
+		// Bindless layouts have no dynamic offset slots, so the offset is folded into the descriptor.
+		if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
+		{
+			const VkDeviceAddress Address = VulkanBuffer->GetDeviceAddress() + SRVOffset + InDynamicOffset;
+			MarkDirty(DSWriter[DescriptorSet].WriteBindlessUniformBlock(BindingIndex, Address));
+		}
+		else
+		{
+			MarkDirty(DSWriter[DescriptorSet].WriteUniformBuffer(BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset + InDynamicOffset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE));
+		}
+	}
+	else if (GetDescriptorType(DescriptorSet, BindingIndex) == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
 	{
 		SetDynamicUniformBuffer(DescriptorSet, BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, InDynamicOffset);
 	}

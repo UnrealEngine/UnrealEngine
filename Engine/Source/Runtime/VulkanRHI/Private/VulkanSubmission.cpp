@@ -11,6 +11,7 @@
 #include "VulkanSubmission.h"
 #include "VulkanQueue.h"
 #include "VulkanDescriptorSets.h"
+#include "VulkanBindlessDescriptorManager.h"
 
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
@@ -55,6 +56,7 @@ void FVulkanPayload::Merge(FVulkanPayload& OtherPayload)
 	}
 
 	DescriptorPoolSetContainers.Append(MoveTemp(OtherPayload.DescriptorPoolSetContainers));
+	TransientDescriptors.Append(MoveTemp(OtherPayload.TransientDescriptors));
 
 	checkf(OtherPayload.CommandBuffers.IsEmpty() || (OtherPayload.CommandBuffers[0]->GetCommandBufferType() != EVulkanCommandBufferType::Primary),
 		TEXT("Merging payloads should only be used on Secondary or Parallel command buffers."));
@@ -646,6 +648,11 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 	for (FVulkanDescriptorPoolSetContainer* DescriptorPoolSetContainer : Payload->DescriptorPoolSetContainers)
 	{
 		Device->GetDescriptorPoolsManager().ReleasePoolSet(*DescriptorPoolSetContainer);
+	}
+
+	for (FRHIDescriptorHandle DescriptorHandle : Payload->TransientDescriptors)
+	{
+		Device->GetBindlessDescriptorManager()->FreeDescriptor(DescriptorHandle);
 	}
 
 	struct FQueryResult

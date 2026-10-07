@@ -321,6 +321,12 @@ void FVulkanCommandListContext::ReleasePendingState()
 FVulkanCommandListContext::~FVulkanCommandListContext()
 {
 	ReleasePendingState();
+
+	// Only left over when the context was never finalized, so there is no payload to retire them with
+	for (auto& Pair : TransientUniformBlockDescriptors)
+	{
+		Device.GetDeferredDeletionQueue().EnqueueBindlessHandle(Pair.Value);
+	}
 }
 
 void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInfo& InRenderPassInfo, FVulkanDynamicRenderingInfo& OutRenderingInfo)
@@ -674,6 +680,15 @@ void FVulkanCommandListContext::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 		check(TypedDescriptorPoolSets.Num() == 0);
 	}
 
+	// The forced rebind below rewrites every slot that used a transient descriptor, so the ones written so far retire with the payload.
+	if (TransientUniformBlockDescriptors.Num())
+	{
+		TArray<FRHIDescriptorHandle> ValueArray;
+		TransientUniformBlockDescriptors.GenerateValueArray(ValueArray);
+		GetPayload(EPhase::Signal).TransientDescriptors.Append(MoveTemp(ValueArray));
+		TransientUniformBlockDescriptors.Reset();
+	}
+
 	// Holds unreferenced views that do not outlive the context. Descriptor state can survive this reset, so force the
 	// resource table walk to re-record the bindings and rewrite them at the current offsets.
 	ResetUniformBlockOffsets();
@@ -685,7 +700,21 @@ void FVulkanCommandListContext::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 	FVulkanContextCommon::Finalize(OutPayloads);
 }
 
+FRHIDescriptorHandle FVulkanCommandListContext::AllocateTransientUniformBlockDescriptor(VkDeviceAddress Address)
+{
+	if (FRHIDescriptorHandle* ExistingHandle = TransientUniformBlockDescriptors.Find(Address))
+	{
+		return *ExistingHandle;
+	}
 
+	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+	const FRHIDescriptorHandle DescriptorHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::CBV);
+
+	// Uniform block views always leave a full PLATFORM_MAX_UNIFORM_BUFFER_RANGE addressable past the bound offset (see ValidateUniformBlockBind).
+	BindlessDescriptorManager->UpdateDescriptor({}, DescriptorHandle, Address, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, true);
+	TransientUniformBlockDescriptors.Add(Address, DescriptorHandle);
+	return DescriptorHandle;
+}
 
 void FVulkanCommandListContext::AcquirePoolSetContainer()
 {
