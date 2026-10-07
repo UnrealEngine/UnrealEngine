@@ -423,6 +423,14 @@ void OpenSanitizerVisitor::emitWriteCall(Instruction& StoreInst, Value* Pointer,
 		return;
 	}
 
+	// Writes made by the compiler's own instrumentation happen in both open and
+	// closed code by design and are never rolled back, so they are not a
+	// mixed-write hazard.
+	if (IsInstrumentationWrite(StoreInst, Pointer))
+	{
+		return;
+	}
+
 	IRBuilder<> Builder(&StoreInst);
 
 	Value* const RawPointer = Builder.CreateBitCast(Pointer, Ty.Ptr);

@@ -147,6 +147,14 @@ void ClosedInstrumentationVisitor::emitRecordWriteCall(Instruction& StoreInst, V
 		return;
 	}
 
+	// Writes made by the compiler's own instrumentation are neither recorded nor
+	// rolled back: a coverage counter must keep counting the part of an
+	// execution a transaction later aborts.
+	if (IsInstrumentationWrite(StoreInst, Pointer))
+	{
+		return;
+	}
+
 	IRBuilder<> Builder(&StoreInst);
 	SmallVector<OperandBundleDef, 1> Bundles = GetFuncletBundle(StoreInst);
 
@@ -519,7 +527,7 @@ void ClosedInstrumentationVisitor::visitStoreInst(StoreInst& SI)
 
 void ClosedInstrumentationVisitor::visitAtomicCmpXchgInst(AtomicCmpXchgInst& I)
 {
-	if (!I.getMetadata(LLVMContext::MD_nosanitize))
+	if (!IsInstrumentationWrite(I, I.getPointerOperand()))
 	{
 		UnsupportedInstruction(I, Import.AtomicHazard(), "atomic exchange is not transactionally safe");
 	}
@@ -527,7 +535,7 @@ void ClosedInstrumentationVisitor::visitAtomicCmpXchgInst(AtomicCmpXchgInst& I)
 
 void ClosedInstrumentationVisitor::visitAtomicRMWInst(AtomicRMWInst& I)
 {
-	if (!I.getMetadata(LLVMContext::MD_nosanitize))
+	if (!IsInstrumentationWrite(I, I.getPointerOperand()))
 	{
 		UnsupportedInstruction(I, Import.AtomicHazard(), "atomic read-modify-write is not transactionally safe");
 	}

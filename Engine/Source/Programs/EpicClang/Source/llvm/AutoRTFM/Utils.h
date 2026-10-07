@@ -72,6 +72,18 @@ bool IsFromAllocationFn(Value* V, GetTLIFn GetTLI);
 // from the heap.
 bool IsAllocationFn(CallBase* const CB, GetTLIFn GetTLI);
 
+// Returns true if the write that I makes through Ptr was emitted by the
+// compiler's own instrumentation rather than by the program. Such a write
+// carries !nosanitize (gcov, SanitizerCoverage and clang's sanitizer checks
+// tag theirs) or addresses an InstrProf counter or MC/DC bitmap, which
+// -fprofile-instr-generate emits untagged, directly or through the
+// bias-relocated address of -runtime-counter-relocation.
+//
+// Clang also tags the array cookie it writes for AddressSanitizer, so that
+// store is skipped as well. This only matters for memory from an allocator
+// AutoRTFM cannot recognize as returning fresh memory, and is accepted.
+bool IsInstrumentationWrite(const Instruction& I, Value* Ptr);
+
 // Returns all CallBase users that directly call F (i.e. F is the call target,
 // not an argument). Useful for iterating over the call sites of an intrinsic.
 SmallVector<CallBase*, 8> GetDirectCallers(Function& F);

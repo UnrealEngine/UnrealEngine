@@ -26,6 +26,8 @@
 #include "llvm/IR/IntrinsicsAArch64.h"
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/PatternMatch.h"
+#include "llvm/ProfileData/InstrProf.h"
 
 namespace llvm::AutoRTFM {
 
@@ -266,6 +268,43 @@ bool IsAllocationFn(CallBase* const CB, GetTLIFn GetTLI)
 	return false;
 }
 
+// Returns the global variable that Ptr addresses, if any. Besides the pointer
+// arithmetic getUnderlyingObject follows, this looks through the integer form
+// InstrProf uses for runtime counter relocation: inttoptr(ptrtoint(Counter) + Bias).
+// The walk is bounded because an unreachable block may hold a cyclic chain.
+static const GlobalVariable* GetUnderlyingGlobal(Value* Ptr)
+{
+	using namespace PatternMatch;
+	for (unsigned Depth = 0; Depth < 6; ++Depth)
+	{
+		Value* const Object = getUnderlyingObject(Ptr);
+		Value* Base = nullptr;
+		if (!match(Object, m_IntToPtr(m_c_Add(m_PtrToInt(m_Value(Base)), m_Value()))))
+		{
+			return dyn_cast<GlobalVariable>(Object);
+		}
+		Ptr = Base;
+	}
+	return nullptr;
+}
+
+bool IsInstrumentationWrite(const Instruction& I, Value* Ptr)
+{
+	if (I.getMetadata(LLVMContext::MD_nosanitize))
+	{
+		return true;
+	}
+
+	const GlobalVariable* const GV = GetUnderlyingGlobal(Ptr);
+	if (!GV)
+	{
+		return false;
+	}
+
+	const StringRef Name = GV->getName();
+	return Name.starts_with(getInstrProfCountersVarPrefix()) || Name.starts_with(getInstrProfBitmapVarPrefix());
+}
+
 IntrinsicInstWrites WritesForIntrinsicInst(IntrinsicInst& I, GetTLIFn GetTLI)
 {
 	if (I.doesNotAccessMemory() || I.onlyReadsMemory())
@@ -273,11 +312,10 @@ IntrinsicInstWrites WritesForIntrinsicInst(IntrinsicInst& I, GetTLIFn GetTLI)
 		return DoesNotWrite{};
 	}
 
-	if (isa<AtomicMemIntrinsic>(&I))
+	if (AtomicMemIntrinsic* const AMI = dyn_cast<AtomicMemIntrinsic>(&I))
 	{
-		if (I.getMetadata(LLVMContext::MD_nosanitize))
+		if (IsInstrumentationWrite(I, AMI->getRawDest()))
 		{
-			// Treat sanitizer writes as transparent.
 			return DoesNotWrite{};
 		}
 

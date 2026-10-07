@@ -707,9 +707,19 @@ The visitor replaces stores with a `autortfm_record_write_N` fast-path call for
 the one, two, four and eight byte cases, a generic `autortfm_record_write` for
 other sizes, and `autortfm_record_masked_write` for masked vector stores. It
 skips stack allocas and freshly heap-allocated memory, which need no rollback
-record. Memory intrinsics become their `autortfm_` equivalents, and atomic
+record, and writes made by the compiler's own instrumentation, since a coverage
+counter must keep counting the part of an execution a transaction later aborts.
+An instrumentation write is one carrying `!nosanitize`, which gcov,
+SanitizerCoverage and clang's sanitizer checks put on the memory operations
+they emit, or one addressing an InstrProf counter or MC/DC bitmap, which
+`-fprofile-instr-generate` emits untagged; the bias-relocated address form of
+`-runtime-counter-relocation` is looked through. Clang also tags the array
+cookie it writes for AddressSanitizer, which is therefore skipped too; this
+only matters for memory from an allocator AutoRTFM does not recognize as fresh
+and is an accepted exposure. Memory intrinsics become their `autortfm_` equivalents, and atomic
 compare-exchange and read-modify-write instructions are flagged as unsupported
-because they are a transactional hazard. Under
+because they are a transactional hazard, unless they are instrumentation
+writes by the same test. Under
 `-autortfm-enable-redirection-instrumentation` loads and stores additionally
 route through the redirected-heap handlers. Calls are deferred and then
 rewired, with known-safe runtime and sanitizer functions skipped, internal-mode
@@ -787,7 +797,7 @@ variant.
 `OpenSanitizerVisitor` over every non-declaration function to insert
 `autortfm_sanitizer_open_write(ptr, size)` before writes. Unlike the closed
 visitor it only monitors writes, adds calls rather than replacing instructions,
-and skips stack allocas and fresh allocations.
+and skips stack allocas, fresh allocations and instrumentation writes.
 
 An instruction is instrumented when `ComputeInstructionModes` places it in an
 `open` or `disable` region and it is not inside a no-sanitize bracket. The base mode the visitor is given decides
