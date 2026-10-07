@@ -97,11 +97,11 @@ void FEntityTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::FRewindDe
 
 TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FEntityTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
-	const TraceServices::IAnalysisSession* Session = IRewindDebugger::Instance()->GetAnalysisSession();
-	if (Session)
+	const TSharedPtr<const TraceServices::IAnalysisSession> Session = IRewindDebugger::Instance()->GetAnalysisSessionAsShared();
+	if (Session.IsValid())
 	{
 		const IMassTraceProvider& Provider = ReadMassTraceProvider(*Session);
-		Cache->Update(Provider, *Session);
+		Cache->Update(Provider, Session.ToSharedRef());
 	}
 
 	return MakeShared<FEntityTrack>(InObjectId.GetMainId(), Cache);
@@ -109,14 +109,14 @@ TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FEntityTrackCreator::CreateTrac
 
 bool FEntityTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
-	const TraceServices::IAnalysisSession* Session = IRewindDebugger::Instance()->GetAnalysisSession();
-	if (!Session)
+	const TSharedPtr<const TraceServices::IAnalysisSession> Session = IRewindDebugger::Instance()->GetAnalysisSessionAsShared();
+	if (!Session.IsValid())
 	{
 		return false;
 	}
 
 	const IMassTraceProvider& Provider = ReadMassTraceProvider(*Session);
-	Cache->Update(Provider, *Session);
+	Cache->Update(Provider, Session.ToSharedRef());
 	return Cache->GetEntityEvents(InObjectId.GetMainId()).Num() > 0;
 }
 
@@ -136,18 +136,29 @@ FEntityTrack::FEntityTrack(const uint64 InEntityId, TSharedRef<FEntityEventCache
 
 bool FEntityTrack::UpdateInternal()
 {
-	// Always update the details view scrub time, even when throttling timeline rebuilds
+	// Always update the details view scrub time, even when skipping the timeline rebuild.
 	if (DetailsView.IsValid())
 	{
 		DetailsView->SetScrubTime(IRewindDebugger::Instance()->GetScrubTime());
 	}
 
-	TicksSinceEventRebuild++;
-	if (TicksSinceEventRebuild <= 10)
+	const TSharedPtr<const TraceServices::IAnalysisSession> Session = IRewindDebugger::Instance()->GetAnalysisSessionAsShared();
+	if (!Session.IsValid())
+	{
+		// Clear the timeline of a session that went away, and rebuild once a session is available again.
+		EventData->EventPoints.Reset();
+		EventData->EventWindows.Reset();
+		RebuildGate.Invalidate();
+		return false;
+	}
+
+	const IMassTraceProvider& Provider = ReadMassTraceProvider(*Session);
+	Cache->Update(Provider, Session.ToSharedRef());
+
+	if (!RebuildGate.ShouldRebuild(Cache->GetVersion()))
 	{
 		return false;
 	}
-	TicksSinceEventRebuild = 0;
 
 	EventData->EventPoints.Reset();
 	EventData->EventWindows.Reset();
@@ -158,17 +169,9 @@ bool FEntityTrack::UpdateInternal()
 		return false;
 	}
 
-	const TraceServices::IAnalysisSession* Session = IRewindDebugger::Instance()->GetAnalysisSession();
-	if (Session == nullptr)
-	{
-		return false;
-	}
-
 	const TRange<double> ViewRange = IRewindDebugger::Instance()->GetCurrentViewRange();
 	const double StartTime = ViewRange.GetLowerBoundValue();
 	const double EndTime = ViewRange.GetUpperBoundValue();
-
-	const IMassTraceProvider& Provider = ReadMassTraceProvider(*Session);
 
 	double WindowStart = -1.0;
 	uint64 CurrentArchetypeID = 0;

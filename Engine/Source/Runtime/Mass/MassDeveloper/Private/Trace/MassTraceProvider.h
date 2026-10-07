@@ -131,7 +131,7 @@ private:
 	/** Closed regions */
 	TArray<FRegionLane> Lanes;
 
-	/** Counter incremented each time region data changes during analysis */
+	/** Counter incremented each time region data or entity events are added during analysis */
 	uint64 UpdateCounter = 0;
 
 	static constexpr uint32 MaxWarningMessages = 100;

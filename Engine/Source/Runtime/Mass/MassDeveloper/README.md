@@ -17,7 +17,7 @@ Editor- and Program-only trace-analysis tooling. It has no in-tree tests and its
 
 - The entire module - including every public type in `Public/Trace/MassTraceTypes.h` - compiles to an empty stub unless `UE_MASS_TRACE_ANALYSIS_ENABLED` is 1, which `IsMassTraceAnalysisEnabled` sets only for Desktop Editor or Program targets. The macro is always defined (1 or 0); consumers must `#if`-guard every reference to this module's types, or they break non-editor/non-desktop builds.
 - The supported entry points are the free functions in `UE::Mass::Trace` (`ReadMassTraceProvider`, `EditMassTraceProvider`, `GetProviderName`, `SetupMassTraceAnalysis`). `FMassTraceProvider`/`FMassTraceAnalyzer` are private. Hold a `TraceServices` read/edit scope lock for the access; the provider mutates as analysis streams in.
-- `GetUpdateCounter()` is the change-detection signal for UI: it increments when region data changes during a live analysis, so widgets can poll rather than re-read every tick.
+- `GetUpdateCounter()` is the change-detection signal for UI: it increments when region data or entity events are added during a live analysis, so widgets can poll rather than re-read every tick.
 - `FEntityEventRecord` carries two non-interchangeable time domains: `Time` (recording/elapsed time, freezes on pause - the Rewind Debugger scrub domain) and `ProfileTime` (wall-clock, for frame-index resolution). New event-consuming UI must pick the right one deliberately.
 
 ## Testing

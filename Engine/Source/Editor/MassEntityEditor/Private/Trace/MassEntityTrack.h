@@ -4,6 +4,7 @@
 
 #include "IRewindDebuggerTrackCreator.h"
 #include "MassEntityEventCache.h"
+#include "RewindDebuggerRebuildGate.h"
 #include "RewindDebuggerTrack.h"
 #include "SEventTimelineView.h"
 
@@ -48,7 +49,12 @@ private:
 	TSharedRef<FEntityEventCache> Cache;
 
 	mutable TSharedPtr<SEventTimelineView::FTimelineEventData> EventData;
-	mutable int32 TicksSinceEventRebuild = 0;
+
+	/**
+	 * Rebuilds the timeline when the view range or the recording changes,
+	 * or when the cache version, passed as the extra key, changes.
+	 */
+	RewindDebugger::FRewindDebuggerRebuildGate RebuildGate{ ERewindDebuggerInputs::ViewRange | ERewindDebuggerInputs::RecordingData };
 
 	TSharedPtr<SMassEntityDetailsView> DetailsView;
 

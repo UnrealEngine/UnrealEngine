@@ -173,6 +173,8 @@ void FMassTraceProvider::BulkAddEntity(const double RecordingTime, const double 
 		Row.Entity = Entities[Index];
 		EntityEvents.EmplaceBack(Row);
 	}
+
+	UpdateCounter++;
 }
 
 void FMassTraceProvider::BulkMoveEntity(const double RecordingTime, const double ProfileTime, const TConstArrayView<uint64> Entities, const TConstArrayView<uint64> ArchetypeIDs)
@@ -190,6 +192,8 @@ void FMassTraceProvider::BulkMoveEntity(const double RecordingTime, const double
 		Row.Entity = Entities[Index];
 		EntityEvents.EmplaceBack(Row);
 	}
+
+	UpdateCounter++;
 }
 
 void FMassTraceProvider::BulkDestroyEntity(const double RecordingTime, const double ProfileTime, const TConstArrayView<uint64> Entities)
@@ -207,6 +211,8 @@ void FMassTraceProvider::BulkDestroyEntity(const double RecordingTime, const dou
 		Row.Entity = Entities[Index];
 		EntityEvents.EmplaceBack(Row);
 	}
+
+	UpdateCounter++;
 }
 
 void FMassTraceProvider::AppendRegionBegin(const TCHAR* Name, const uint64 ID, const double Time)

@@ -164,7 +164,7 @@ public:
 	virtual void EnumerateLanes(TFunctionRef<void(const FRegionLane&, const int32)> Callback) const = 0;
 
 	/**
-	 * @return A monotonically increasing counter that that changes each time new data is added to the provider.
+	 * @return A monotonically increasing counter that changes each time new data is added to the provider.
 	 * This can be used to detect when to update any (UI-)state dependent on the provider during analysis.
 	 */
 	virtual uint64 GetUpdateCounter() const = 0;
