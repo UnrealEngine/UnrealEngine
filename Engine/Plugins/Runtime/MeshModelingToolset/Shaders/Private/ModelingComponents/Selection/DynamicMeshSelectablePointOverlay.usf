@@ -41,7 +41,7 @@ void PointOverlayVS(FPointOverlayVertexShaderInput In, out FPointOverlayInterpol
 	const bool bPlusY = (In.InstancedQuadVertexIndex & 1u) != 0u;
 
 	const float InstancedQuadHalfSizePixels = MaxPointSizePixels * 0.5f;
-	const float2 InstancedQuadHalfSizeClip = InstancedQuadHalfSizePixels / max(UnscaledViewSize, float2(1.0f, 1.0f)) * 2.0f;
+	const float2 InstancedQuadHalfSizeClip = InstancedQuadHalfSizePixels / max(ViewSize, float2(1.0f, 1.0f)) * 2.0f;
 
 	const float4 PointCenterClipPosition = mul(float4(In.PointPosition, 1.0f), LocalToClip);
 	if (PointCenterClipPosition.w <= 1e-6f

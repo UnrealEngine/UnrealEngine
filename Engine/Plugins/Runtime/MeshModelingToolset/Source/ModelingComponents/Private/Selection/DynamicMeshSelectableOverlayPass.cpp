@@ -26,9 +26,9 @@ namespace UE::Geometry
 namespace DynamicMeshSelectableOverlayPassLocals
 {
 
-static constexpr float UnselectedPointSizePixels = 8.0f;
-static constexpr float SelectedPointSizePixels = 8.0f;
-static constexpr float LineWidthPixels = 1.5f;
+static constexpr float UnselectedPointSizeUnscaledPixels = 8.0f;
+static constexpr float SelectedPointSizeUnscaledPixels = 8.0f;
+static constexpr float LineWidthUnscaledPixels = 1.5f;
 
 static TAutoConsoleVariable<float> CVarLineWidthMultiplier(
 	TEXT("modeling.Selection.Visualizer.LineWidthMultiplier"), 1.0f,
@@ -96,11 +96,9 @@ static bool TryMakeCommonParameters(
 		LocalToWorld * FTranslationMatrix(InView.ViewMatrices.GetPreViewTranslation());
 	OutCommon.LocalToClip = FMatrix44f(LocalToTranslatedWorld * InView.ViewMatrices.GetTranslatedWorldToClip());
 
-	const FIntPoint UnscaledViewRectSize = PixelSpace.UnscaledViewRect.Size();
 	const FIntPoint ViewSize = PixelSpace.ViewRect.Size();
 	const FVector2D ProjectionJitter = InView.ViewMatrices.GetTemporalAAJitter();
 
-	OutCommon.UnscaledViewSize = FVector2f((float)UnscaledViewRectSize.X, (float)UnscaledViewRectSize.Y);
 	OutCommon.ViewSize = FVector2f((float)ViewSize.X, (float)ViewSize.Y);
 	OutCommon.ViewRectMin = PixelSpace.ViewRect.Min;
 	OutCommon.SceneDepthJitterPixels = FVector2f(
@@ -160,20 +158,20 @@ static void SetOverlayViewport(FRHICommandList& InOutRHICmdList, const FIntPoint
 
 using namespace DynamicMeshSelectableOverlayPassLocals;
 
-float GetDynamicMeshSelectableMaxPointSizePixels()
+float GetDynamicMeshSelectableMaxPointSizePixels(const FDynamicMeshSelectionPixelSpace& InPixelSpace)
 {
 	check(IsInRenderingThread());
 
 	const float SizeMultiplier = FMath::Max(0.0f, CVarPointSizeMultiplier.GetValueOnRenderThread());
-	return FMath::Max(UnselectedPointSizePixels, SelectedPointSizePixels) * SizeMultiplier;
+	return InPixelSpace.UnscaledToViewPixels(FMath::Max(UnselectedPointSizeUnscaledPixels, SelectedPointSizeUnscaledPixels) * SizeMultiplier);
 }
 
-float GetDynamicMeshSelectableLineWidthPixels()
+float GetDynamicMeshSelectableLineWidthPixels(const FDynamicMeshSelectionPixelSpace& InPixelSpace)
 {
 	check(IsInRenderingThread());
 
 	const float SizeMultiplier = FMath::Max(0.0f, CVarLineWidthMultiplier.GetValueOnRenderThread());
-	return LineWidthPixels * SizeMultiplier;
+	return InPixelSpace.UnscaledToViewPixels(LineWidthUnscaledPixels * SizeMultiplier);
 }
 
 void AddDynamicMeshSelectablePointOverlayPass(
@@ -205,7 +203,8 @@ void AddDynamicMeshSelectablePointOverlayPass(
 		return;
 	}
 
-	const float MaxPointSizePixels = GetDynamicMeshSelectableMaxPointSizePixels();
+	const FDynamicMeshSelectionPixelSpace& PixelSpace = InOverlayInputs.VisibilityBuffer.PixelSpace;
+	const float MaxPointSizePixels = GetDynamicMeshSelectableMaxPointSizePixels(PixelSpace);
 
 	FPointOverlayPassParameters* PassParameters = InOutGraphBuilder.AllocParameters<FPointOverlayPassParameters>();
 	PassParameters->VS.Common = Common;
@@ -213,8 +212,8 @@ void AddDynamicMeshSelectablePointOverlayPass(
 
 	PassParameters->PS.Common = Common;
 	PassParameters->PS.MaxPointSizePixels = MaxPointSizePixels;
-	PassParameters->PS.UnselectedPointSizePixels = UnselectedPointSizePixels * SizeMultiplier;
-	PassParameters->PS.SelectedPointSizePixels = SelectedPointSizePixels * SizeMultiplier;
+	PassParameters->PS.UnselectedPointSizePixels = PixelSpace.UnscaledToViewPixels(UnselectedPointSizeUnscaledPixels * SizeMultiplier);
+	PassParameters->PS.SelectedPointSizePixels = PixelSpace.UnscaledToViewPixels(SelectedPointSizeUnscaledPixels * SizeMultiplier);
 	PassParameters->PS.VisibleSelectableMask = InOutGraphBuilder.CreateSRV(InVisibleSelectableMask);
 
 	PassParameters->VertexPositionPerPoint = InVertexPositionPerPoint;
@@ -343,7 +342,7 @@ void AddDynamicMeshSelectableLineOverlayPass(
 
 	FLineOverlayPassParameters* PassParameters = InOutGraphBuilder.AllocParameters<FLineOverlayPassParameters>();
 	PassParameters->VS.Common = Common;
-	PassParameters->VS.LineWidthPixels = LineWidthPixels * SizeMultiplier;
+	PassParameters->VS.LineWidthPixels = InOverlayInputs.VisibilityBuffer.PixelSpace.UnscaledToViewPixels(LineWidthUnscaledPixels * SizeMultiplier);
 	PassParameters->VS.bDrawSelected = 0u;
 
 	PassParameters->PS.Common = Common;

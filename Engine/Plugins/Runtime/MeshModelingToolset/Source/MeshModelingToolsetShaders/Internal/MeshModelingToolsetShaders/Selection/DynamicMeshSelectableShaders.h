@@ -183,7 +183,6 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
 
-		SHADER_PARAMETER(FVector2f, UnscaledViewSize)
 		SHADER_PARAMETER(float, LineWidthPixels)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -200,7 +199,6 @@ public:
 		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
 		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, Region)
 
-		SHADER_PARAMETER(FVector2f, UnscaledViewSize)
 		SHADER_PARAMETER(float, LineWidthPixels)
 
 		SHADER_PARAMETER(uint32, NumSelectables)
@@ -275,7 +273,6 @@ class FDynamicMeshSelectableOverlayLayerCount : SHADER_PERMUTATION_SPARSE_INT("O
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOverlayCommonParameters, )
 	SHADER_PARAMETER(FMatrix44f, LocalToClip)
-	SHADER_PARAMETER(FVector2f, UnscaledViewSize)
 	SHADER_PARAMETER(FVector2f, ViewSize)
 	SHADER_PARAMETER(FIntPoint, ViewRectMin)
 	SHADER_PARAMETER(FVector2f, SceneDepthJitterPixels)

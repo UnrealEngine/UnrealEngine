@@ -15,7 +15,6 @@ uint NumPoints;
 uint NumSelectables;
 uint bIncludeOccluded;
 
-float2 UnscaledViewSize;
 float LineWidthPixels;
 uint bSelectableIndexIsLineIndex;
 
@@ -152,8 +151,8 @@ void SelectableEdgeRegionTestVS(FSelectableEdgeRegionTestVertexShaderInput In, o
 
 	FLineQuadVertex QuadVertex;
 	if (!TryExpandLineQuadVertex(
-		In.InstancedQuadVertexIndex, In.LineStartPosition, In.LineEndPosition, Occlusion_LocalToClip, UnscaledViewSize, Occlusion_ViewSize,
-		LineWidthPixels, QuadVertex))
+		In.InstancedQuadVertexIndex, In.LineStartPosition, In.LineEndPosition, Occlusion_LocalToClip, Occlusion_ViewSize, LineWidthPixels,
+		QuadVertex))
 	{
 		Out.Position = CulledClipPosition;
 		return;
@@ -182,7 +181,7 @@ void SelectableEdgeRegionTestPS(FSelectableEdgeRegionTestInterpolants In, out fl
 
 	const FLineFragment Fragment = EvaluateLineFragment(
 		In.Position.xy, In.LineStartAndEndPixels, In.LineStartAndEndClipW, In.LineStartLocalPosition, In.LineEndLocalPosition,
-		UnscaledViewSize, Occlusion_ViewSize, LineWidthPixels);
+		LineWidthPixels);
 	if (Fragment.Coverage <= 0.0f)
 	{
 		return;
@@ -191,7 +190,7 @@ void SelectableEdgeRegionTestPS(FSelectableEdgeRegionTestInterpolants In, out fl
 	const float2 NoJitterPixels = float2(0.0f, 0.0f);
 	if (bIncludeOccluded == 0u
 		&& IsLineFragmentOccluded(
-			Fragment.LinePixelPosition, Fragment.LineLocalPosition, UnscaledViewSize, Occlusion_ViewSize, NoJitterPixels, VisibilityTriangleIndex))
+			Fragment.LinePixelPosition, Fragment.LineLocalPosition, Occlusion_ViewSize, NoJitterPixels, VisibilityTriangleIndex))
 	{
 		return;
 	}

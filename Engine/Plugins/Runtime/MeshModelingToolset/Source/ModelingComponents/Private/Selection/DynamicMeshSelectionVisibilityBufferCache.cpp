@@ -17,16 +17,10 @@ namespace UE::Geometry
 namespace DynamicMeshSelectionVisibilityBufferCacheLocals
 {
 
-[[nodiscard]] static FVector2D ViewportToViewPixelPosition(const FVector2D& InViewportPosition, const FDynamicMeshSelectionPixelSpace& InPixelSpace)
-{
-	const FVector2D PixelScale = FVector2D(InPixelSpace.ViewRect.Size()) / FVector2D(InPixelSpace.UnscaledViewRect.Size());
-	return (InViewportPosition - FVector2D(InPixelSpace.UnscaledViewRect.Min)) * PixelScale;
-}
-
 [[nodiscard]] static FIntRect MakeRegionBounds(const FBox2D& InViewportBounds, const FDynamicMeshSelectionPixelSpace& InPixelSpace)
 {
-	const FVector2D PixelMin = ViewportToViewPixelPosition(InViewportBounds.Min, InPixelSpace);
-	const FVector2D PixelMax = ViewportToViewPixelPosition(InViewportBounds.Max, InPixelSpace);
+	const FVector2D PixelMin = InPixelSpace.ViewportToViewPixelPosition(InViewportBounds.Min);
+	const FVector2D PixelMax = InPixelSpace.ViewportToViewPixelPosition(InViewportBounds.Max);
 
 	const FIntPoint ViewSize = InPixelSpace.ViewRect.Size();
 	return FIntRect(
@@ -43,7 +37,7 @@ namespace DynamicMeshSelectionVisibilityBufferCacheLocals
 	ViewPixelPolygon.Reserve(InViewportPolygon.Num());
 	for (const FVector2D& ViewportPosition : InViewportPolygon)
 	{
-		ViewPixelPolygon.Add(FVector2f(ViewportToViewPixelPosition(ViewportPosition, InPixelSpace)));
+		ViewPixelPolygon.Add(FVector2f(InPixelSpace.ViewportToViewPixelPosition(ViewportPosition)));
 	}
 	return ViewPixelPolygon;
 }

@@ -35,8 +35,8 @@ enum class EDynamicMeshSelectableLineSelectionRule : uint8
 	AllSelectables
 };
 
-float GetDynamicMeshSelectableMaxPointSizePixels();
-float GetDynamicMeshSelectableLineWidthPixels();
+float GetDynamicMeshSelectableMaxPointSizePixels(const FDynamicMeshSelectionPixelSpace& InPixelSpace);
+float GetDynamicMeshSelectableLineWidthPixels(const FDynamicMeshSelectionPixelSpace& InPixelSpace);
 
 void AddDynamicMeshSelectablePointOverlayPass(
 	FRDGBuilder& InOutGraphBuilder,

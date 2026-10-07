@@ -407,7 +407,7 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 		FDynamicMeshSelectableRegionTestInputs RegionTestInputs;
 		RegionTestInputs.NumSelectables = InNumSelectables;
 		RegionTestInputs.RegionBounds = FIntRect(FIntPoint::ZeroValue, InOverlayInputs.VisibilityBuffer.PixelSpace.ViewRect.Size());
-		RegionTestInputs.RegionBounds.InflateRect(FMath::CeilToInt(GetDynamicMeshSelectableMaxPointSizePixels() * 0.5f));
+		RegionTestInputs.RegionBounds.InflateRect(FMath::CeilToInt(GetDynamicMeshSelectableMaxPointSizePixels(InOverlayInputs.VisibilityBuffer.PixelSpace) * 0.5f));
 
 		FRDGBufferRef VisibleSelectableMask = InOutGraphBuilder.CreateBuffer(
 			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1, FMath::DivideAndRoundUp(InNumSelectables, 32))),

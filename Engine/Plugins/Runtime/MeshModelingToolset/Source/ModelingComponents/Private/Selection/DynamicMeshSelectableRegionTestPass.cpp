@@ -263,17 +263,14 @@ void AddDynamicMeshSelectableEdgeRegionTestPass(
 
 	const FDynamicMeshSelectableOcclusionParameters Occlusion =
 		GetDynamicMeshSelectableOcclusionParameters(InOutGraphBuilder, InVisibilityBuffer);
-	const FVector2f UnscaledViewSize(InVisibilityBuffer.PixelSpace.UnscaledViewRect.Size());
-	const float OverlayLineWidthPixels = GetDynamicMeshSelectableLineWidthPixels();
+	const float OverlayLineWidthPixels = GetDynamicMeshSelectableLineWidthPixels(InVisibilityBuffer.PixelSpace);
 
 	FEdgeRegionTestPassParameters* PassParameters = InOutGraphBuilder.AllocParameters<FEdgeRegionTestPassParameters>();
 	PassParameters->VS.Occlusion = Occlusion;
-	PassParameters->VS.UnscaledViewSize = UnscaledViewSize;
 	PassParameters->VS.LineWidthPixels = OverlayLineWidthPixels;
 
 	PassParameters->PS.Occlusion = Occlusion;
 	PassParameters->PS.Region = MakeRegionParameters(InOutGraphBuilder, InRegionTestInputs);
-	PassParameters->PS.UnscaledViewSize = UnscaledViewSize;
 	PassParameters->PS.LineWidthPixels = OverlayLineWidthPixels;
 	PassParameters->PS.NumSelectables = (uint32)InRegionTestInputs.NumSelectables;
 	PassParameters->PS.bSelectableIndexIsLineIndex = bInSelectableIndexIsLineIndex ? 1u : 0u;
