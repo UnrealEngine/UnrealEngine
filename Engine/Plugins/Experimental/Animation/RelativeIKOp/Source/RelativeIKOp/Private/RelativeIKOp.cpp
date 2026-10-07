@@ -380,7 +380,24 @@ void FIKRetargetRelativeIKOp::Run(
 		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, IntersectDeltas, FloorWeights, InvSourceScale, Settings.bSolveWithPropDamping);
 		
 		// Mark damping initialized after first solve/apply
-		bPropDampingInitialized = true;
+		if (Settings.bSolveWithPropDamping && !bPropDampingInitialized)
+		{
+			// Allow runtime settings to force pins fixed
+			for (int32 PinIdx = 0; PinIdx < PinBoneData.Num(); ++PinIdx)
+			{
+				FRelativePinBoneData& PinData = PinBoneData[PinIdx];
+				const int32 NodeIdx = PinNodeFrameIndex[PinIdx];
+				if (NodeIdx == INDEX_NONE)
+				{
+					continue;
+				}
+				if (NodeFrameData[NodeIdx].bIsDamped)
+				{
+					bPropDampingInitialized = true;
+					break;
+				}
+			}
+		}
 	}
 
 #if WITH_EDITOR
@@ -1150,9 +1167,10 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			// We allow floor node weight to affect baked data now
 			NodeFrameData[NodeIdx].Weight = Settings.GroundConstraintWeight;
 		}
-		
+		NodeFrameData[NodeIdx].bIsDamped = false;
 		// Use source transforms for props (not retargeted for now)
 		const bool bAttachBone = GraphData.Nodes[NodeIdx].bAttachBone;
+		NodeFrameData[NodeIdx].bAccumulateDelta = bAttachBone;
 		if (bAttachBone)
 		{
 			// Use base-scale w/ small (0.01-0.1 -> 0-1 lerp) to mask low-scale "invis" props/weapons
@@ -1162,9 +1180,8 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			const double WeightModifier = FMath::Clamp(LinearMapScale, 0.0, 1.0);
 			NodeFrameData[NodeIdx].Weight *= WeightModifier;
 			NodeFrameData[NodeIdx].TargetOffsetTfm = NodeFrameData[NodeIdx].SourceOffsetTfm;
+			NodeFrameData[NodeIdx].bIsDamped = Settings.bSolveWithPropDamping && (WeightModifier>=1.0);
 		}
-		NodeFrameData[NodeIdx].bAccumulateDelta = bAttachBone;
-		NodeFrameData[NodeIdx].bIsDamped = bAttachBone && Settings.bSolveWithPropDamping;
 		
 		// Set up resolved bone chain info for bone if it exists
 		// TODO: Potentially only set this up for actual IKGoal targets

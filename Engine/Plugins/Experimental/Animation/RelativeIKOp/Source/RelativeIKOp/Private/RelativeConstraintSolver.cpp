@@ -1199,8 +1199,9 @@ void UpdateConstraintNodeDeltas(
 		{
 			// Damping needs fast accumulation to handle proportion diffs
 			// TODO: Find a generalization/better way to estimate fixed offsets for proportion differences
-			const FVector AccumWeight = (bSolveWithPropDamping) ? FVector::OneVector : BlendWeight;
-			OutDeltaData[TargetNodeIdx].AccumDeltaPos += AccumWeight * PosDelta;
+			const FVector AccumWeight = (NodeFrameData[TargetNodeIdx].bIsDamped) ? FVector::OneVector : BlendWeight;
+			// IntersectDelta is only 0.25 added into damping posit for smoothness
+			OutDeltaData[TargetNodeIdx].AccumDeltaPos += AccumWeight * (PosDelta+0.25*OutDeltaData[TargetNodeIdx].PrevIntersectDelta);
 			OutDeltaData[TargetNodeIdx].AccumDeltaScale += ScaleDelta;
 		}
 	}
