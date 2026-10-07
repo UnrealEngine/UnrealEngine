@@ -8,6 +8,7 @@
 #include "Apple/ApplePlatformSymbolication.h"
 #include "Containers/StringConv.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProperties.h"
 #include "Misc/Paths.h"
 #include "CoreGlobals.h"
 #include "Apple/AppleStringUtils.h"
@@ -104,8 +105,25 @@ int32 FApplePlatformCrashContext::ReportCrash() const
 		AppendEscapedXMLString(EscapedStack, FString(MinidumpCallstackInfo));
 		FCString::Strncpy(const_cast<TCHAR*>(CallstackProperty), *EscapedStack, UE_ARRAY_COUNT(CallstackProperty));
 		
-		FUTF8ToTCHAR_Convert::Convert(GErrorHist, UE_ARRAY_COUNT(GErrorHist) - 1, MinidumpCallstackInfo, FCStringAnsi::Strlen(MinidumpCallstackInfo));
-		CreateExceptionInfoString(Signal, Info);
+		// Asserts and GPU crashes reach here through the deliberate fault in RaiseException, with their message in GErrorHist.
+		const bool bHasErrorMessage = GetType() == ECrashContextType::Assert || GetType() == ECrashContextType::GPUCrash;
+		if (!bHasErrorMessage)
+		{
+			// A signal crash must not inherit text left behind by an earlier ensure.
+			GErrorHist[0] = TEXT('\0');
+		}
+
+		// Append so log parsers find the message directly above the callstack; programs already dumped it when the assert fired.
+		if (!bHasErrorMessage || !FPlatformProperties::AllowsCallStackDumpDuringAssert())
+		{
+			const int32 ErrorHistLen = FCString::Strlen(GErrorHist);
+			FUTF8ToTCHAR_Convert::Convert(GErrorHist + ErrorHistLen, UE_ARRAY_COUNT(GErrorHist) - 1 - ErrorHistLen, MinidumpCallstackInfo, FCStringAnsi::Strlen(MinidumpCallstackInfo) + 1);
+		}
+
+		if (!bHasErrorMessage)
+		{
+			CreateExceptionInfoString(Signal, Info);
+		}
 	}
 	
 	return 0;

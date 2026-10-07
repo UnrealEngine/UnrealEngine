@@ -95,7 +95,8 @@ void FMacErrorOutputDevice::HandleError()
 	GErrorHist[UE_ARRAY_COUNT(GErrorHist)-1]=0;
 
 	// Dump the error and flush the log.
-	UE_LOGF(LogMac, Log, "=== Critical error: ===" LINE_TERMINATOR_ANSI "%ls" LINE_TERMINATOR_ANSI, GErrorExceptionDescription);
+	// Same prefix as Unix, so log parsers can anchor a signal crash's callstack on this line.
+	UE_LOGF(LogMac, Log, "=== Critical error: ===" LINE_TERMINATOR_ANSI "%ls%ls" LINE_TERMINATOR_ANSI, *GErrorExceptionDescription ? TEXT("Unhandled Exception: ") : TEXT(""), GErrorExceptionDescription);
 	UE_LOGF(LogMac, Log, "%ls", GErrorHist);
     
     GLog->Panic();
