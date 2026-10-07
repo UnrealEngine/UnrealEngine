@@ -5104,6 +5104,8 @@ namespace
 void MoveScopedResults(UE::AssetDataGather::FResults& InResults, const UE::AssetDataGather::FGatherScope& GatherScope,
 	UE::AssetDataGather::FResults& OutResults)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(MoveScopedResults);
+
 	TSet<FName> ScopePackages;
 	ScopePackages.Reserve(GatherScope.Packages.Num());
 	for (FName Package : GatherScope.Packages)
@@ -5111,8 +5113,26 @@ void MoveScopedResults(UE::AssetDataGather::FResults& InResults, const UE::Asset
 		ScopePackages.Add(Package);
 	}
 
-	auto IsPackageInScope = [&GatherScope, &ScopePackages](FName PackageName) -> bool
+	// The source maps can hold many thousands of pending results, and this is called for every synchronous scan, so
+	// avoid converting each package name to a string unless directories were requested, and remember the answer per
+	// package since the asset and dependency maps hold mostly the same packages.
+	const bool bHasRecursiveDirectories = !GatherScope.RecursiveDirectories.IsEmpty();
+	TMap<FName, bool> PackageInDirectoriesCache;
+	auto IsPackageInScope = [&GatherScope, &ScopePackages, bHasRecursiveDirectories, &PackageInDirectoriesCache](FName PackageName) -> bool
 		{
+			if (ScopePackages.Contains(PackageName))
+			{
+				return true;
+			}
+			if (!bHasRecursiveDirectories)
+			{
+				return false;
+			}
+			if (const bool* bCachedInDirectories = PackageInDirectoriesCache.Find(PackageName))
+			{
+				return *bCachedInDirectories;
+			}
+			bool bInDirectories = false;
 			TStringBuilder<NAME_SIZE> PackageNameStr;
 			PackageName.ToString(PackageNameStr);
 			FStringView PackageNameView = PackageNameStr.ToView();
@@ -5120,13 +5140,32 @@ void MoveScopedResults(UE::AssetDataGather::FResults& InResults, const UE::Asset
 			{
 				if (FPathViews::IsParentPathOf(RequestedDir, PackageNameView))
 				{
-					return true;
+					bInDirectories = true;
+					break;
 				}
 			}
-			return ScopePackages.Contains(PackageName);
+			PackageInDirectoriesCache.Add(PackageName, bInDirectories);
+			return bInDirectories;
 		};
-	auto MoveScopedMap = [&IsPackageInScope](auto& SourceMap, auto& DestMap)
+	auto MoveScopedMap = [&IsPackageInScope, &ScopePackages, bHasRecursiveDirectories](auto& SourceMap, auto& DestMap)
 		{
+			if (!bHasRecursiveDirectories)
+			{
+				// Only specific packages were requested; skip iterating the whole map when none of them are in it.
+				bool bAnyInMap = false;
+				for (FName Package : ScopePackages)
+				{
+					if (SourceMap.Contains(Package))
+					{
+						bAnyInMap = true;
+						break;
+					}
+				}
+				if (!bAnyInMap)
+				{
+					return;
+				}
+			}
 			for (auto It = SourceMap.CreateIterator(); It; ++It)
 			{
 				if (IsPackageInScope(It->Key))
@@ -7785,6 +7824,9 @@ void FAssetRegistryImpl::AssetSearchDataGathered(Impl::FEventContext& EventConte
 	TSet<FTopLevelAssetPath> MissingClasses;
 	bool bInterrupted = false;
 	int64 IterationCounter = 0;
+	// Assets of the same directory are usually gathered together, so remember the last mount check
+	FName LastVerifiedPackagePath;
+	bool bLastVerifiedPackagePathMounted = false;
 
 	// Add the found assets
 	for (TMultiMap<FName, TUniquePtr<FAssetData>>::TIterator Iter(AssetResults); Iter && !bInterrupted; ++Iter)
@@ -7817,8 +7859,13 @@ void FAssetRegistryImpl::AssetSearchDataGathered(Impl::FEventContext& EventConte
 		const FName PackagePath = BackgroundResult->PackagePath;
 		if (bVerifyMountPointAfterGather)
 		{
-			PackagePath.ToString(PackagePathString);
-			if (!Utils::IsPathMounted(PackagePathString, *MountPointsForVerifyAfterGather, PackageRoot))
+			if (PackagePath.IsNone() || PackagePath != LastVerifiedPackagePath)
+			{
+				PackagePath.ToString(PackagePathString);
+				bLastVerifiedPackagePathMounted = Utils::IsPathMounted(PackagePathString, *MountPointsForVerifyAfterGather, PackageRoot);
+				LastVerifiedPackagePath = PackagePath;
+			}
+			if (!bLastVerifiedPackagePathMounted)
 			{
 				UE_LOGF(LogAssetRegistry, Display,
 					"AssetRegistry: An asset has been loaded with an invalid mount point: '%ls', Mount Point: '%ls'. Ignoring the asset.",
