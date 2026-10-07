@@ -123,8 +123,8 @@ static bool ShouldEnableMobilePreviewHalfPrecision(EShaderPlatform ShaderPlatfor
 	if (FDataDrivenShaderPlatformInfo::GetIsLanguageD3D(ShaderPlatform))
 	{
 		// Android and iOS always display previews with half float.
-		FName PreviewPlatformName;
-		if (UObject::OnGetPreviewPlatform.IsBound() && UObject::OnGetPreviewPlatform.Execute(PreviewPlatformName))
+		const FName PreviewPlatformName = UObject::ActivePreviewPlatformName.Load();
+		if (PreviewPlatformName != NAME_None)
 		{
 			static const FName NAME_Android(TEXT("Android"));
 			static const FName NAME_IOS(TEXT("IOS"));

@@ -206,7 +206,23 @@ static UPackage*			GObjTransientPkg								= NULL;
 	static FUObjectAnnotationSparse<FPropagatedEditChangeAnnotation, true> PropagatedEditChangeAnnotation;
 	UObject::FAssetRegistryTag::FOnGetObjectAssetRegistryTagsWithContext UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext;
 	UObject::FAssetRegistryTagMetadata::FOnGetObjectAssetRegistryTagMetadata UObject::FAssetRegistryTagMetadata::OnGetExtraObjectTagMetadata;
-	UObject::FOnGetPreviewPlatform UObject::OnGetPreviewPlatform;
+	FAtomicName UObject::ActivePreviewPlatformName;
+
+	// This delegate was always assumed to be bound/unbound only by the editor, not by user code.
+	// Preserve compatibility for legacy readers, not custom preview-platform providers.
+	// Bind once for legacy callers; this callback never accesses editor-engine state.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UObject::FOnGetPreviewPlatform UObject::OnGetPreviewPlatform = UObject::FOnGetPreviewPlatform::CreateLambda([](FName& OutName)
+	{
+		const FName PreviewPlatformName = UObject::ActivePreviewPlatformName.Load();
+		if (!PreviewPlatformName.IsNone())
+		{
+			OutName = PreviewPlatformName;
+			return true;
+		}
+		return false;
+	});
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
 UObject::UObject( EStaticConstructor, EObjectFlags InFlags )
@@ -3163,10 +3179,10 @@ private:
 			}
 		}
 #if WITH_EDITOR
-		else if (bIsPerPlatformConfig && UObject::OnGetPreviewPlatform.IsBound())
+		else if (bIsPerPlatformConfig)
 		{
-			FName PreviewPlatform;
-			if (UObject::OnGetPreviewPlatform.Execute(PreviewPlatform))
+			const FName PreviewPlatform = UObject::ActivePreviewPlatformName.Load();
+			if (PreviewPlatform != NAME_None)
 			{
 				FString PreviewPlatformStr = PreviewPlatform.ToString();
 				ConfigPlatform = FName(*PreviewPlatformStr);

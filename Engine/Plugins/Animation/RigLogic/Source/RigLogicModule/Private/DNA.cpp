@@ -781,8 +781,8 @@ void UDNA::Serialize(FArchive& Ar)
 					// (cached at reader construction by ResolveDNAConfigForHost) and the
 					// FRigLogicConfiguration the live FRigLogic instance was built with
 					// (FRigLogic stores its own copy, untouched by PreSave). Both are
-					// already resolved to scalar values, so GetDefault() is safe and
-					// race-free (no GetValue() -> OnGetPreviewPlatform read).
+					// already resolved to scalar values, so GetDefault() avoids applying
+					// the editor's global preview-platform override.
 					const FDNAConfig& HostDNAConfig = DNAReader->GetConfig();
 					const FRigLogicConfiguration& HostRigLogicConfig = RigLogic->GetConfiguration();
 

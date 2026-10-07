@@ -667,9 +667,6 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	// The AssetRegistry module is needed early in initialization functions so load it here rather than in Init
 	FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 
-	// Callback to get the preview platform is used for PerPlatformConfig classes
-	UObject::OnGetPreviewPlatform.BindUObject(this, &UEditorEngine::GetPreviewPlatformName);
-
 #if ENABLE_ACTOR_PRIMITIVE_COLOR_HANDLER
 	if (HasAnyFlags(RF_ClassDefaultObject) && ExactCast<UEditorEngine>(this))
 	{
@@ -1665,6 +1662,12 @@ void UEditorEngine::LoadDefaultEditorModules()
 
 void UEditorEngine::PreExit()
 {
+	if (GEditor == this)
+	{
+		check(IsInGameThread());
+		UObject::ActivePreviewPlatformName.Store(NAME_None);
+	}
+
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		// Cleanup GWorld before final GC Purge
@@ -1723,7 +1726,6 @@ void UEditorEngine::FinishDestroy()
 		}
 
 		// Unregister events
-		UObject::OnGetPreviewPlatform.Unbind();
 		FEditorDelegates::MapChange.RemoveAll(this);
 		FCoreDelegates::ModalMessageDialog.Unbind();
 		FCoreUObjectDelegates::ShouldLoadOnTop.Unbind();
@@ -6870,6 +6872,8 @@ static void PreviewPlatformChangePost()
 
 void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings, bool bCompileShaders)
 {
+	check(IsInGameThread());
+
 	// Get the requested preview platform, make sure it is valid.
 	EShaderPlatform ShaderPlatform = NewPreviewPlatform.ShaderPlatform;
 	if (ShaderPlatform != GMaxRHIShaderPlatform && NewPreviewPlatform.PreviewShaderFormatName != NAME_None && !HasTargetPlatformSettingsForShaderFormat(NewPreviewPlatform.PreviewShaderFormatName))
@@ -6914,6 +6918,17 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 
 		// Record the new preview platform
 		PreviewPlatform = NewPreviewPlatform;
+
+		if (GEditor == this)
+		{
+			// Resolve the virtual API on the game thread and publish before per-platform config reloads.
+			FName ActivePlatformName = NAME_None;
+			if (!GetPreviewPlatformName(ActivePlatformName))
+			{
+				ActivePlatformName = NAME_None;
+			}
+			UObject::ActivePreviewPlatformName.Store(ActivePlatformName);
+		}
 
 		// Initially set preview as disabled in case shader compilation crashes
 		if (bCompileShaders)
