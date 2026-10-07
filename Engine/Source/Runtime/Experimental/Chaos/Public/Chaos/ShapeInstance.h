@@ -163,6 +163,9 @@ namespace Chaos
 		const FCollisionData& GetCollisionData() const;
 		void SetCollisionData(const FCollisionData& Data);
 
+		UE_INTERNAL FRealSingle GetManifoldCacheRetentionOverride() const;
+		UE_INTERNAL void SetManifoldCacheRetentionOverride(const FRealSingle InOverride);
+
 		const FMaterialData& GetMaterialData() const;
 		void SetMaterialData(const FMaterialData& Data);
 
@@ -286,6 +289,14 @@ namespace Chaos
 		void SetUserData(void* InUserData)
 		{
 			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InUserData](FCollisionData& Data) { Data.UserData = InUserData; });
+		}
+
+		UE_INTERNAL FRealSingle GetManifoldCacheRetentionOverride() const { return CollisionData.Read().ManifoldCacheRetentionOverride; }
+		UE_INTERNAL void SetManifoldCacheRetentionOverride(const FRealSingle InOverride)
+		{
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
+			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InOverride](FCollisionData& Data) { Data.ManifoldCacheRetentionOverride = InOverride; });
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
 		}
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1027,6 +1038,20 @@ namespace Chaos
 	inline void FPerShapeData::SetUserData(void* InUserData)
 	{
 		DownCast([InUserData](auto& ShapeInstance) { ShapeInstance.SetUserData(InUserData); });
+	}
+
+	inline FRealSingle FPerShapeData::GetManifoldCacheRetentionOverride() const
+	{
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		return DownCast([](const auto& ShapeInstance) -> FRealSingle { return ShapeInstance.GetManifoldCacheRetentionOverride(); });
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+	}
+
+	inline void FPerShapeData::SetManifoldCacheRetentionOverride(const FRealSingle InOverride)
+	{
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		DownCast([InOverride](auto& ShapeInstance) { ShapeInstance.SetManifoldCacheRetentionOverride(InOverride); });
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 	}
 
 	inline FCollisionFilterData FPerShapeData::GetQueryData() const
