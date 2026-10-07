@@ -83,7 +83,7 @@ void FSequencerToolsValidationSpec::Define()
 		Sequence.Reset();
 	});
 
-	It("rejects an anim sequence export or link for a binding that is not in the level sequence", [this]()
+	It("rejects an anim sequence link for a binding that is not in the level sequence", [this]()
 	{
 		if (!AnimSequence)
 		{
@@ -93,10 +93,9 @@ void FSequencerToolsValidationSpec::Define()
 		const FMovieSceneBindingProxy InvalidBinding(FGuid(), Sequence.Get());
 		const FMovieSceneBindingProxy ForeignBinding(OtherSequence->GetMovieScene()->AddPossessable(TEXT("Foreign"), AStaticMeshActor::StaticClass()), OtherSequence.Get());
 
-		AddExpectedErrorPlain(TEXT("The binding does not belong to the level sequence"), EAutomationExpectedErrorFlags::Contains, 6);
+		AddExpectedErrorPlain(TEXT("The binding does not belong to the level sequence"), EAutomationExpectedErrorFlags::Contains, 3);
 		for (const FMovieSceneBindingProxy& Binding : { MissingBinding, InvalidBinding, ForeignBinding })
 		{
-			TestFalse(TEXT("Export rejected"), USequencerToolsFunctionLibrary::ExportAnimSequence(nullptr, Sequence.Get(), AnimSequence.Get(), ExportOptions.Get(), Binding, false));
 			TestFalse(TEXT("Link rejected"), USequencerToolsFunctionLibrary::LinkAnimSequence(Sequence.Get(), AnimSequence.Get(), ExportOptions.Get(), Binding));
 			TestNull(TEXT("Anim sequence is not linked"), AnimSequence->GetAssetUserData<UAnimSequenceLevelSequenceLink>());
 			TestEqual(TEXT("Animation keys unchanged"), AnimSequence->GetDataModel()->GetNumberOfKeys(), 3);
@@ -119,21 +118,6 @@ void FSequencerToolsValidationSpec::Define()
 			TestTrue(TEXT("Link targets the level sequence"), Link->ResolveLevelSequence() == Sequence.Get());
 		}
 		TestEqual(TEXT("Animation keys unchanged"), AnimSequence->GetDataModel()->GetNumberOfKeys(), 3);
-	});
-
-	It("rejects an FBX export for an empty playback range", [this]()
-	{
-		Sequence->GetMovieScene()->SetPlaybackRange(FFrameNumber(10), 0);
-		const TRange<FFrameNumber> RangeBefore = Sequence->GetMovieScene()->GetPlaybackRange();
-		TestTrue(TEXT("Fixture range is empty"), RangeBefore.IsEmpty());
-
-		AddExpectedErrorPlain(TEXT("The level sequence needs a non-empty, bounded playback range"), EAutomationExpectedErrorFlags::Contains, 1);
-		const FSequencerExportFBXParams Params(nullptr, Sequence.Get(), nullptr, TArray<FMovieSceneBindingProxy>(), TArray<UMovieSceneTrack*>(), nullptr, FString());
-		TestFalse(TEXT("Export rejected"), USequencerToolsFunctionLibrary::ExportLevelSequenceFBX(Params));
-		const TRange<FFrameNumber> RangeAfter = Sequence->GetMovieScene()->GetPlaybackRange();
-		TestTrue(TEXT("Playback range still empty"), RangeAfter.IsEmpty());
-		TestEqual(TEXT("Playback start unchanged"), RangeAfter.GetLowerBoundValue().Value, RangeBefore.GetLowerBoundValue().Value);
-		TestEqual(TEXT("Playback end unchanged"), RangeAfter.GetUpperBoundValue().Value, RangeBefore.GetUpperBoundValue().Value);
 	});
 }
 

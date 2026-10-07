@@ -12,6 +12,16 @@
 #include "MVVM/Selection/Selection.h"
 #include "IKeyArea.h"
 #include "LevelSequence.h"
+#include "LevelSequenceEditorScriptingAccess.h"
+#include "Factories/LevelSequenceFactoryNew.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "IAssetTools.h"
+#include "PackageTools.h"
+#include "Math/UnrealMathUtility.h"
+#include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
+#include "UObject/NameTypes.h"
+#include "UObject/UObjectGlobals.h"
 #include "Channels/MovieSceneChannel.h"
 #include "Channels/MovieSceneChannelProxy.h"
 
@@ -40,6 +50,8 @@ namespace
 	static TWeakPtr<ISequencer> CurrentSequencer;
 }
 
+using UE::LevelSequenceEditor::Private::RaiseScriptingError;
+
 bool ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(ULevelSequence* LevelSequence)
 {
 	if (LevelSequence)
@@ -57,6 +69,56 @@ ULevelSequence* ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence()
 		return Cast<ULevelSequence>(CurrentSequencer.Pin()->GetRootMovieSceneSequence());
 	}
 	return nullptr;
+}
+
+ULevelSequence* ULevelSequenceEditorBlueprintLibrary::CreateLevelSequence(const FString& PackagePath, const FString& AssetName)
+{
+	if (PackagePath.IsEmpty() || AssetName.IsEmpty())
+	{
+		RaiseScriptingError(PackagePath.IsEmpty() ? TEXT("Package path is empty") : TEXT("Asset name is empty"));
+		return nullptr;
+	}
+
+	const FString PackageName = PackagePath / AssetName;
+	if (UPackageTools::SanitizePackageName(PackageName) != PackageName)
+	{
+		RaiseScriptingError(TEXT("Package path or asset name would be changed by package-name sanitization"));
+		return nullptr;
+	}
+	FText InvalidReason;
+	if (!FName::IsValidXName(AssetName, INVALID_OBJECTNAME_CHARACTERS, &InvalidReason))
+	{
+		RaiseScriptingError(FString::Printf(TEXT("Asset name '%s' is not a valid object name: %s"), *AssetName, *InvalidReason.ToString()));
+		return nullptr;
+	}
+	if (!FPackageName::IsValidLongPackageName(PackageName, false, &InvalidReason))
+	{
+		RaiseScriptingError(FString::Printf(TEXT("'%s' is not a package path under a mounted content root: %s"), *PackageName, *InvalidReason.ToString()));
+		return nullptr;
+	}
+	const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *PackageName, *AssetName);
+	IAssetTools& AssetTools = IAssetTools::Get();
+	if (!AssetTools.AllPassWritableFolderFilter({ PackageName }) || !AssetTools.IsObjectPathAllowed(ObjectPath)
+		|| !AssetTools.GetFolderPermissionList()->PassesStartsWithFilter(FPackageName::GetLongPackagePath(PackageName)))
+	{
+		RaiseScriptingError(FString::Printf(TEXT("Asset path '%s' is not writable in this editor"), *PackageName));
+		return nullptr;
+	}
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	if (AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath)).IsValid() || FindObject<UObject>(nullptr, *ObjectPath)
+		|| FindPackage(nullptr, *PackageName) || FPackageName::DoesPackageExist(PackageName))
+	{
+		RaiseScriptingError(FString::Printf(TEXT("An asset already exists at '%s'"), *PackageName));
+		return nullptr;
+	}
+
+	ULevelSequenceFactoryNew* Factory = NewObject<ULevelSequenceFactoryNew>();
+	ULevelSequence* Sequence = Cast<ULevelSequence>(AssetTools.CreateAsset(AssetName, PackagePath, ULevelSequence::StaticClass(), Factory));
+	if (!Sequence)
+	{
+		RaiseScriptingError(FString::Printf(TEXT("Failed to create Level Sequence '%s' at '%s'"), *AssetName, *PackagePath));
+	}
+	return Sequence;
 }
 
 ULevelSequence* ULevelSequenceEditorBlueprintLibrary::GetFocusedLevelSequence()
@@ -289,6 +351,13 @@ FMovieSceneSequencePlaybackParams ULevelSequenceEditorBlueprintLibrary::GetLocal
 
 void ULevelSequenceEditorBlueprintLibrary::SetPlaybackSpeed(float NewPlaybackSpeed)
 {
+	// A negative speed plays in reverse; zero would never advance the playhead.
+	if (!FMath::IsFinite(NewPlaybackSpeed) || NewPlaybackSpeed == 0.f)
+	{
+		RaiseScriptingError(TEXT("Playback speed must be non-zero and finite"));
+		return;
+	}
+
 	if (CurrentSequencer.IsValid())
 	{
 		CurrentSequencer.Pin()->SetPlaybackSpeed(NewPlaybackSpeed);
@@ -516,10 +585,14 @@ TArray<FMovieSceneBindingProxy> ULevelSequenceEditorBlueprintLibrary::GetSelecte
 	TArray<FMovieSceneBindingProxy> OutSelectedBindings;
 	if (CurrentSequencer.IsValid())
 	{
+		UMovieSceneSequence* Sequence = CurrentSequencer.Pin()->GetFocusedMovieSceneSequence();
+		if (!Sequence)
+		{
+			return OutSelectedBindings;
+		}
+
 		TArray<FGuid> OutSelectedGuids;
 		CurrentSequencer.Pin()->GetSelectedObjects(OutSelectedGuids);
-
-		UMovieSceneSequence* Sequence = CurrentSequencer.Pin()->GetFocusedMovieSceneSequence();
 
 		for (const FGuid& SelectedGuid : OutSelectedGuids)
 		{

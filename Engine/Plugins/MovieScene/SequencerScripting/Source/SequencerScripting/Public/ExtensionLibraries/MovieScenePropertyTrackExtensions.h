@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "ToolsetCore/ToolsetProvider.h"
 
 #include "MovieScenePropertyTrackExtensions.generated.h"
 
@@ -16,7 +17,7 @@ class UMovieSceneObjectPropertyTrack;
  * Function library containing methods that should be hoisted onto UMovieScenePropertyTrack for scripting
  */
 UCLASS()
-class UMovieScenePropertyTrackExtensions : public UBlueprintFunctionLibrary
+class UMovieScenePropertyTrackExtensions : public UBlueprintFunctionLibrary, public IToolsetProvider
 {
 	GENERATED_BODY()
 
@@ -29,7 +30,7 @@ public:
 	 * @param InPropertyName The property name
 	 * @param InPropertyPath The property path
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta = (ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void SetPropertyNameAndPath(UMovieScenePropertyTrack* Track, const FName& InPropertyName, const FString& InPropertyPath);
 
 	/**
@@ -84,7 +85,7 @@ public:
 	 * @param Track        The track to use
 	 * @param InEnum The enum to set
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta = (ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void SetByteTrackEnum(UMovieSceneByteTrack* Track, UEnum* InEnum);
 
 	/**

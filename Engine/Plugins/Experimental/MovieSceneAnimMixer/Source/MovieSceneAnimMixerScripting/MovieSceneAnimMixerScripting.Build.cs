@@ -10,8 +10,10 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Core",
+					"AsyncFunctionResult",
 					"MovieScene",
 					"MovieSceneTracks",
+					"ToolsetCore",
 				}
 			);
 
@@ -19,10 +21,13 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"CoreUObject",
+					"AssetRegistry",
+					"AssetTools",
 					"Engine",
 					"LevelSequenceEditor",
 					"LevelSequence",
 					"MovieSceneAnimMixer",
+					"MovieSceneAnimMixerEditor",
 					"Sequencer",
 					"SequencerScripting",
 					"UAF",

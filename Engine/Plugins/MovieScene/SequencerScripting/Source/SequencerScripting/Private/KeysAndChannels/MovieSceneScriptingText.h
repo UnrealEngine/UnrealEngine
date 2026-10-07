@@ -6,6 +6,7 @@
 #include "Channels/MovieSceneTextChannel.h"
 #include "KeyParams.h"
 #include "MovieSceneTimeUnit.h"
+#include "SequencerScriptingAccess.h"
 #include "MovieSceneScriptingText.generated.h"
 
 class UMovieSceneScriptingChannel;
@@ -42,6 +43,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Time (Text)"))
 	void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		SetTimeInChannel(KeyHandle, OwningSequence, OwningSection, NewFrameNumber, TimeUnit, SubFrame);
 	}
 
@@ -62,6 +67,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Value (Text)"))
 	void SetValue(const FText& InNewValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		SetValueInChannel(KeyHandle, OwningSection, InNewValue);
 	}
 };
@@ -74,6 +83,12 @@ class UMovieSceneScriptingTextChannel : public UMovieSceneScriptingChannel
 	using Impl = TMovieSceneScriptingChannel<FMovieSceneTextChannel, UMovieSceneScriptingTextKey, FText>;
 
 public:
+	/** Checks the owning sequence and section, raising on failure; bRequireWritable also rejects read-only owners. */
+	bool CheckScriptingAccess(bool bRequireWritable) const
+	{
+		return UE::SequencerScripting::CheckScriptingChannelAccess(OwningSequence.Get(), OwningSection.Get(), bRequireWritable);
+	}
+
 	/**
 	 * Add a key to this channel. This initializes a new key and returns a reference to it.
 	 * @param	InTime			The frame this key should go on. Respects TimeUnit to determine if it is a display rate frame or a tick resolution frame.
@@ -85,15 +100,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Add Key (Text)"))
 	UMovieSceneScriptingTextKey* AddKey(const FFrameNumber& InTime, FText NewValue, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return nullptr;
+		}
 		return Impl::AddKeyInChannel(ChannelHandle, OwningSequence, OwningSection,InTime, NewValue, SubFrame, TimeUnit, EMovieSceneKeyInterpolation::Auto);
 	}
 
 	/**
-	 * Removes the specified key. Does nothing if the key is not specified or the key belongs to another channel.
+	 * Removes the specified key. Raises a script error if the channel is not writable or the key belongs to another channel; a null key does nothing.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Key (Text)"))
 	virtual void RemoveKey(UMovieSceneScriptingKey* Key)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::RemoveKeyFromChannel(ChannelHandle, Key);
 	}
 
@@ -105,6 +128,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys (Text)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeys() const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		return Impl::GetKeysInChannel(ChannelHandle, OwningSequence, OwningSection);
 	}
 
@@ -117,6 +144,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys By Index (Text)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeysByIndex(const TArray<int32>& Indices) const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		return Impl::GetKeysInChannelByIndex(ChannelHandle, OwningSequence, OwningSection, Indices);
 	}
 
@@ -127,6 +158,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Default (Text)"))
 	void SetDefault(FText InDefaultValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::SetDefaultInChannel(ChannelHandle, OwningSequence, OwningSection, InDefaultValue);
 	}
 
@@ -137,6 +172,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Default (Text)"))
 	FText GetDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		TOptional<FText> DefaultValue = Impl::GetDefaultFromChannel(ChannelHandle);
 		return DefaultValue.IsSet() ? DefaultValue.GetValue() : FText();
 	}
@@ -147,6 +186,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Default (Text)"))
 	void RemoveDefault()
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::RemoveDefaultFromChannel(ChannelHandle, OwningSequence, OwningSection);
 	}
 
@@ -156,6 +199,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Has Default (Text)"))
 	bool HasDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return false;
+		}
 		return Impl::GetDefaultFromChannel(ChannelHandle).IsSet();
 	}
 
@@ -171,6 +218,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Transform (Text)"))
 	void Transform(FFrameNumber OffsetFrame, double Scale, FFrameNumber PivotFrame, FSequencerScriptingRange ScriptingRange, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::TransformKeysInChannel(ChannelHandle, OwningSequence, OwningSection, OffsetFrame, Scale, PivotFrame, ScriptingRange, TimeUnit);
 	}
 

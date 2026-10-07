@@ -1,9 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
+#include "Containers/UnrealString.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
-#include "KeysAndChannels/MovieSceneScriptingBool.h"
 #include "Evaluation/MovieSceneTimeTransform.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "MovieScene.h"
+#include "MovieSceneSection.h"
+#include "Animation/AnimSequenceBase.h"
+#include "SequencerScriptingAccess.h"
+#include "SequencerScriptingFrameConversion.h"
+#include "KeysAndChannels/MovieSceneScriptingBool.h"
 #include "KeysAndChannels/MovieSceneScriptingByte.h"
 #include "KeysAndChannels/MovieSceneScriptingInteger.h"
 #include "KeysAndChannels/MovieSceneScriptingFloat.h"
@@ -14,18 +21,100 @@
 #include "KeysAndChannels/MovieSceneScriptingActorReference.h"
 #include "KeysAndChannels/MovieSceneScriptingObjectPath.h"
 #include "KeysAndChannels/MovieSceneScriptingParticle.h"
+#include "Math/Range.h"
+#include "Misc/FrameNumber.h"
+#include "Misc/FrameRate.h"
 #include "Sections/MovieSceneSubSection.h"
+#include "Sections/MovieSceneCameraCutSection.h"
+#include "MovieSceneBindingProxy.h"
+#include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
+#include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "Trace/Trace.inl"
 #include "UObject/Package.h" // IWYU pragma: keep
+#include "UObject/Stack.h"
+
+#if WITH_EDITOR
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
+#include "IAssetTools.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSectionExtensions)
 
+namespace
+{
+	/** Access check for an already null-checked section: the owning asset must be visible and, when bRequireWritable is set, writable and unlocked. */
+	bool CheckSectionAccess(const UMovieSceneSection* Section, bool bRequireWritable)
+	{
+		return UE::SequencerScripting::CheckObjectAccessForScripting(Section, bRequireWritable, TEXT("A live section is required"));
+	}
+
+	UMovieScene* GetAccessibleSectionMovieScene(UMovieSceneSection* Section, bool bRequireWritable, const TCHAR* NullMessage)
+	{
+		if (!UE::SequencerScripting::CheckObjectAccessForScripting(Section, bRequireWritable, NullMessage))
+		{
+			return nullptr;
+		}
+
+		UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
+		if (!MovieScene)
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Section does not belong to a movie scene"));
+			return nullptr;
+		}
+		return MovieScene;
+	}
+}
+
+void UMovieSceneSectionExtensions::SetCameraCutBinding(UMovieSceneCameraCutSection* Section, const FMovieSceneBindingProxy& CameraBinding, UMovieSceneSequence* RootSequence)
+{
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Section, true, TEXT("A camera cut section is required")))
+	{
+		return;
+	}
+	UMovieSceneSequence* Destination = Section->GetTypedOuter<UMovieSceneSequence>();
+	UMovieSceneSequence* Source = CameraBinding.Sequence.Get();
+	if (!Destination || !Source || !Source->GetMovieScene() || !Source->GetMovieScene()->FindBinding(CameraBinding.BindingID))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The camera binding and section must belong to valid sequences"));
+		return;
+	}
+	FString Error;
+	if (!UE::SequencerScripting::IsAssetAccessibleForScripting(Source, false, Error))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(Error);
+		return;
+	}
+	if (Source != Destination && !RootSequence)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("A root sequence is required for a cross-sequence camera binding"));
+		return;
+	}
+	if (RootSequence && !UE::SequencerScripting::IsAssetAccessibleForScripting(RootSequence, false, Error))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(Error);
+		return;
+	}
+	const FMovieSceneObjectBindingID BindingID = Source == Destination
+		? UMovieSceneSequenceExtensions::GetBindingID(Destination, CameraBinding)
+		: UMovieSceneSequenceExtensions::GetPortableBindingID(RootSequence, Destination, CameraBinding);
+	if (!BindingID.IsValid())
+	{
+		// Both resolvers raise their own error before returning an invalid ID.
+		return;
+	}
+
+	Section->Modify();
+	Section->SetCameraBindingID(BindingID);
+}
 
 bool UMovieSceneSectionExtensions::HasStartFrame(UMovieSceneSection* Section)
 {
-	if (!Section)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Section, false, TEXT("Cannot call HasStartFrame on a null section")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call HasStartFrame on a null section"), ELogVerbosity::Error);
 		return false;
 	}
 
@@ -34,28 +123,20 @@ bool UMovieSceneSectionExtensions::HasStartFrame(UMovieSceneSection* Section)
 
 int32 UMovieSceneSectionExtensions::GetStartFrame(UMovieSceneSection* Section)
 {
-	if (!Section)
+	UMovieScene* MovieScene = GetAccessibleSectionMovieScene(Section, false, TEXT("Cannot call GetStartFrame on a null section"));
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetStartFrame on a null section"), ELogVerbosity::Error);
 		return -1;
 	}
 
 	if (!Section->HasStartFrame())
 	{
-		FFrame::KismetExecutionMessage(TEXT("Section does not have a start frame"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Section does not have a start frame"));
 		return -1;
 	}
 
-	UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
-	if (MovieScene)
-	{
-		FFrameRate DisplayRate = MovieScene->GetDisplayRate();
-		return ConvertFrameTime(UE::MovieScene::DiscreteInclusiveLower(Section->GetRange()), MovieScene->GetTickResolution(), DisplayRate).FloorToFrame().Value;
-	}
-	else
-	{
-		return -1;
-	}
+	FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+	return ConvertFrameTime(UE::MovieScene::DiscreteInclusiveLower(Section->GetRange()), MovieScene->GetTickResolution(), DisplayRate).FloorToFrame().Value;
 }
 
 float UMovieSceneSectionExtensions::GetStartFrameSeconds(UMovieSceneSection* Section)
@@ -63,6 +144,11 @@ float UMovieSceneSectionExtensions::GetStartFrameSeconds(UMovieSceneSection* Sec
 	if (!Section)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call GetStartFrameSeconds on a null section"), ELogVerbosity::Error);
+		return -1.f;
+	}
+
+	if (!CheckSectionAccess(Section, false))
+	{
 		return -1.f;
 	}
 
@@ -84,9 +170,8 @@ float UMovieSceneSectionExtensions::GetStartFrameSeconds(UMovieSceneSection* Sec
 
 bool UMovieSceneSectionExtensions::HasEndFrame(UMovieSceneSection* Section)
 {
-	if (!Section)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Section, false, TEXT("Cannot call HasEndFrame on a null section")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call HasEndFrame on a null section"), ELogVerbosity::Error);
 		return false;
 	}
 
@@ -96,28 +181,20 @@ bool UMovieSceneSectionExtensions::HasEndFrame(UMovieSceneSection* Section)
 
 int32 UMovieSceneSectionExtensions::GetEndFrame(UMovieSceneSection* Section)
 {
-	if (!Section)
+	UMovieScene* MovieScene = GetAccessibleSectionMovieScene(Section, false, TEXT("Cannot call GetEndFrame on a null section"));
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetEndFrame on a null section"), ELogVerbosity::Error);
 		return -1;
 	}
 
 	if (!Section->HasEndFrame())
 	{
-		FFrame::KismetExecutionMessage(TEXT("Section does not have an end frame"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Section does not have an end frame"));
 		return -1;
 	}
 
-	UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
-	if (MovieScene)
-	{
-		FFrameRate DisplayRate = MovieScene->GetDisplayRate();
-		return ConvertFrameTime(UE::MovieScene::DiscreteExclusiveUpper(Section->GetRange()), MovieScene->GetTickResolution(), DisplayRate).FloorToFrame().Value;
-	}
-	else
-	{
-		return -1;
-	}
+	FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+	return ConvertFrameTime(UE::MovieScene::DiscreteExclusiveUpper(Section->GetRange()), MovieScene->GetTickResolution(), DisplayRate).FloorToFrame().Value;
 }
 
 float UMovieSceneSectionExtensions::GetEndFrameSeconds(UMovieSceneSection* Section)
@@ -125,6 +202,11 @@ float UMovieSceneSectionExtensions::GetEndFrameSeconds(UMovieSceneSection* Secti
 	if (!Section)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call GetEndFrameSeconds on a null section"), ELogVerbosity::Error);
+		return -1.f;
+	}
+
+	if (!CheckSectionAccess(Section, false))
+	{
 		return -1.f;
 	}
 
@@ -152,6 +234,11 @@ bool UMovieSceneSectionExtensions::GetAutoSizeHasStartFrame(UMovieSceneSection* 
 		return false;
 	}
 
+	if (!CheckSectionAccess(Section, false))
+	{
+		return false;
+	}
+
 	TOptional<TRange<FFrameNumber>> AutoSizeRange = Section->GetAutoSizeRange();
 	return AutoSizeRange.IsSet() && AutoSizeRange->GetLowerBound().IsClosed();
 }
@@ -161,6 +248,11 @@ int32 UMovieSceneSectionExtensions::GetAutoSizeStartFrame(UMovieSceneSection* Se
 	if (!Section)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call GetAutoSizeStartFrame on a null section"), ELogVerbosity::Error);
+		return -1;
+	}
+
+	if (!CheckSectionAccess(Section, false))
+	{
 		return -1;
 	}
 
@@ -189,6 +281,11 @@ float UMovieSceneSectionExtensions::GetAutoSizeStartFrameSeconds(UMovieSceneSect
 		return -1.f;
 	}
 
+	if (!CheckSectionAccess(Section, false))
+	{
+		return -1.f;
+	}
+
 	TOptional<TRange<FFrameNumber>> AutoSizeRange = Section->GetAutoSizeRange();
 	if (!AutoSizeRange.IsSet() || AutoSizeRange->GetLowerBound().IsOpen())
 	{
@@ -214,6 +311,11 @@ bool UMovieSceneSectionExtensions::GetAutoSizeHasEndFrame(UMovieSceneSection* Se
 		return false;
 	}
 
+	if (!CheckSectionAccess(Section, false))
+	{
+		return false;
+	}
+
 	TOptional<TRange<FFrameNumber>> AutoSizeRange = Section->GetAutoSizeRange();
 	return AutoSizeRange.IsSet() && AutoSizeRange->GetUpperBound().IsClosed();
 }
@@ -223,6 +325,11 @@ int32 UMovieSceneSectionExtensions::GetAutoSizeEndFrame(UMovieSceneSection* Sect
 	if (!Section)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call GetAutoSizeEndFrame on a null section"), ELogVerbosity::Error);
+		return -1;
+	}
+
+	if (!CheckSectionAccess(Section, false))
+	{
 		return -1;
 	}
 
@@ -251,6 +358,11 @@ float UMovieSceneSectionExtensions::GetAutoSizeEndFrameSeconds(UMovieSceneSectio
 		return -1.f;
 	}
 
+	if (!CheckSectionAccess(Section, false))
+	{
+		return -1.f;
+	}
+
 	TOptional<TRange<FFrameNumber>> AutoSizeRange = Section->GetAutoSizeRange();
 	if (!AutoSizeRange.IsSet() || AutoSizeRange->GetUpperBound().IsOpen())
 	{
@@ -270,30 +382,35 @@ float UMovieSceneSectionExtensions::GetAutoSizeEndFrameSeconds(UMovieSceneSectio
 
 void UMovieSceneSectionExtensions::SetRange(UMovieSceneSection* Section, int32 StartFrame, int32 EndFrame)
 {
-	if (!Section)
+	UMovieScene* MovieScene = GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot call SetRange on a null section"));
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetRange on a null section"), ELogVerbosity::Error);
 		return;
 	}
 
-	UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
-	if (MovieScene)
+	if (StartFrame > EndFrame)
 	{
-		FFrameRate DisplayRate = MovieScene->GetDisplayRate();
-
-		TRange<FFrameNumber> NewRange;
-		NewRange.SetLowerBound(TRangeBound<FFrameNumber>::Inclusive(ConvertFrameTime(StartFrame, DisplayRate, MovieScene->GetTickResolution()).FrameNumber));
-		NewRange.SetUpperBound(TRangeBound<FFrameNumber>::Exclusive(ConvertFrameTime(EndFrame, DisplayRate, MovieScene->GetTickResolution()).FrameNumber));
-
-		if (NewRange.GetLowerBound().IsOpen() || NewRange.GetUpperBound().IsOpen() || NewRange.GetLowerBoundValue() <= NewRange.GetUpperBoundValue())
-		{
-			Section->SetRange(NewRange);
-		}
-		else
-		{
-			FFrame::KismetExecutionMessage(TEXT("Invalid range specified"), ELogVerbosity::Error);
-		}
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Invalid range specified"));
+		return;
 	}
+
+	FFrameNumber StartTick;
+	FFrameNumber EndTick;
+	if (!UE::SequencerScripting::Private::TryConvertDisplayFrameToTicks(StartFrame, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution(), StartTick)
+		|| !UE::SequencerScripting::Private::TryConvertDisplayFrameToTicks(EndFrame, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution(), EndTick))
+	{
+		return;
+	}
+	TRange<FFrameNumber> NewRange;
+	NewRange.SetLowerBound(TRangeBound<FFrameNumber>::Inclusive(StartTick));
+	NewRange.SetUpperBound(TRangeBound<FFrameNumber>::Exclusive(EndTick));
+
+	if (NewRange.GetLowerBoundValue() > NewRange.GetUpperBoundValue())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Invalid range specified"));
+		return;
+	}
+	Section->SetRange(NewRange);
 }
 
 void UMovieSceneSectionExtensions::SetRangeSeconds(UMovieSceneSection* Section, float StartTime, float EndTime)
@@ -301,6 +418,11 @@ void UMovieSceneSectionExtensions::SetRangeSeconds(UMovieSceneSection* Section, 
 	if (!Section)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call SetRangeSeconds on a null section"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!CheckSectionAccess(Section, true))
+	{
 		return;
 	}
 
@@ -332,6 +454,11 @@ void UMovieSceneSectionExtensions::SetStartFrame(UMovieSceneSection* Section, in
 		return;
 	}
 
+	if (!CheckSectionAccess(Section, true))
+	{
+		return;
+	}
+
 	UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
 	if (MovieScene)
 	{
@@ -349,6 +476,11 @@ void UMovieSceneSectionExtensions::SetStartFrameSeconds(UMovieSceneSection* Sect
 		return;
 	}
 
+	if (!CheckSectionAccess(Section, true))
+	{
+		return;
+	}
+
 	UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
 	if (MovieScene)
 	{
@@ -358,29 +490,32 @@ void UMovieSceneSectionExtensions::SetStartFrameSeconds(UMovieSceneSection* Sect
 
 void UMovieSceneSectionExtensions::SetStartFrameBounded(UMovieSceneSection* Section, bool bIsBounded)
 {
-	if (!Section)
+	UMovieScene* MovieScene = GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot call SetStartFrameBounded on a null section"));
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetStartFrameBounded on a null section"), ELogVerbosity::Error);
 		return;
 	}
 
-	UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
-	if (MovieScene)
+	TRangeBound<FFrameNumber> NewBound;
+	if (bIsBounded)
 	{
-		if (bIsBounded)
+		int32 NewFrameNumber = 0;
+		if (!MovieScene->GetPlaybackRange().GetLowerBound().IsOpen())
 		{
-			int32 NewFrameNumber = 0;
-			if (!MovieScene->GetPlaybackRange().GetLowerBound().IsOpen())
-			{
-				NewFrameNumber = MovieScene->GetPlaybackRange().GetLowerBoundValue().Value;
-			}
-
-			Section->SectionRange.Value.SetLowerBound(TRangeBound<FFrameNumber>(FFrameNumber(NewFrameNumber)));
+			NewFrameNumber = MovieScene->GetPlaybackRange().GetLowerBoundValue().Value;
 		}
-		else
+		NewBound = TRangeBound<FFrameNumber>(FFrameNumber(NewFrameNumber));
+	}
+	if (NewBound != Section->SectionRange.Value.GetLowerBound())
+	{
+		if (NewBound.IsClosed() && Section->SectionRange.Value.GetUpperBound().IsClosed()
+			&& NewBound.GetValue() > Section->SectionRange.Value.GetUpperBoundValue())
 		{
-			Section->SectionRange.Value.SetLowerBound(TRangeBound<FFrameNumber>());
+			UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The playback range start lies after the section's end"));
+			return;
 		}
+		Section->Modify();
+		Section->SectionRange.Value.SetLowerBound(NewBound);
 	}
 }
 
@@ -389,6 +524,11 @@ void UMovieSceneSectionExtensions::SetEndFrame(UMovieSceneSection* Section, int3
 	if (!Section)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call SetEndFrame on a null section"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!CheckSectionAccess(Section, true))
+	{
 		return;
 	}
 
@@ -409,6 +549,11 @@ void UMovieSceneSectionExtensions::SetEndFrameSeconds(UMovieSceneSection* Sectio
 		return;
 	}
 
+	if (!CheckSectionAccess(Section, true))
+	{
+		return;
+	}
+
 	UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
 	if (MovieScene)
 	{
@@ -418,30 +563,229 @@ void UMovieSceneSectionExtensions::SetEndFrameSeconds(UMovieSceneSection* Sectio
 
 void UMovieSceneSectionExtensions::SetEndFrameBounded(UMovieSceneSection* Section, bool bIsBounded)
 {
-	if (!Section)
+	UMovieScene* MovieScene = GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot call SetEndFrameBounded on a null section"));
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetEndFrameBounded on a null section"), ELogVerbosity::Error);
 		return;
 	}
 
-	UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
-	if (MovieScene)
+	TRangeBound<FFrameNumber> NewBound;
+	if (bIsBounded)
 	{
-		if (bIsBounded)
+		int32 NewFrameNumber = 0;
+		if (!MovieScene->GetPlaybackRange().GetUpperBound().IsOpen())
 		{
-			int32 NewFrameNumber = 0;
-			if (!MovieScene->GetPlaybackRange().GetUpperBound().IsOpen())
-			{
-				NewFrameNumber = MovieScene->GetPlaybackRange().GetUpperBoundValue().Value;
-			}
-
-			Section->SectionRange.Value.SetUpperBound(TRangeBound<FFrameNumber>(FFrameNumber(NewFrameNumber)));
+			NewFrameNumber = MovieScene->GetPlaybackRange().GetUpperBoundValue().Value;
 		}
-		else
+		NewBound = TRangeBound<FFrameNumber>(FFrameNumber(NewFrameNumber));
+	}
+	if (NewBound != Section->SectionRange.Value.GetUpperBound())
+	{
+		if (NewBound.IsClosed() && Section->SectionRange.Value.GetLowerBound().IsClosed()
+			&& NewBound.GetValue() < Section->SectionRange.Value.GetLowerBoundValue())
 		{
-			Section->SectionRange.Value.SetUpperBound(TRangeBound<FFrameNumber>());
+			UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The playback range end lies before the section's start"));
+			return;
+		}
+		Section->Modify();
+		Section->SectionRange.Value.SetUpperBound(NewBound);
+	}
+}
+
+int32 UMovieSceneSectionExtensions::GetPreRollFrames(UMovieSceneSection* Section)
+{
+	if (!GetAccessibleSectionMovieScene(Section, false, TEXT("Cannot call GetPreRollFrames on a null section")))
+	{
+		return 0;
+	}
+
+	return Section->GetPreRollFrames();
+}
+
+void UMovieSceneSectionExtensions::SetPreRollFrames(UMovieSceneSection* Section, int32 InPreRollFrames)
+{
+	if (!GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot call SetPreRollFrames on a null section")))
+	{
+		return;
+	}
+
+	if (InPreRollFrames < 0)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Pre-roll frames must be non-negative"));
+		return;
+	}
+
+	Section->Modify();
+	Section->SetPreRollFrames(InPreRollFrames);
+}
+
+int32 UMovieSceneSectionExtensions::GetPostRollFrames(UMovieSceneSection* Section)
+{
+	if (!GetAccessibleSectionMovieScene(Section, false, TEXT("Cannot call GetPostRollFrames on a null section")))
+	{
+		return 0;
+	}
+
+	return Section->GetPostRollFrames();
+}
+
+void UMovieSceneSectionExtensions::SetPostRollFrames(UMovieSceneSection* Section, int32 InPostRollFrames)
+{
+	if (!GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot call SetPostRollFrames on a null section")))
+	{
+		return;
+	}
+
+	if (InPostRollFrames < 0)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Post-roll frames must be non-negative"));
+		return;
+	}
+
+	Section->Modify();
+	Section->SetPostRollFrames(InPostRollFrames);
+}
+
+FOptionalMovieSceneBlendType UMovieSceneSectionExtensions::GetBlendType(UMovieSceneSection* Section)
+{
+	if (!GetAccessibleSectionMovieScene(Section, false, TEXT("Cannot call GetBlendType on a null section")))
+	{
+		return {};
+	}
+
+	return Section->GetBlendType();
+}
+
+void UMovieSceneSectionExtensions::SetBlendType(UMovieSceneSection* Section, EMovieSceneBlendType InBlendType)
+{
+	if (!GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot call SetBlendType on a null section")))
+	{
+		return;
+	}
+
+	if (!Section->GetSupportedBlendTypes().Contains(InBlendType))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Blend type is not supported by this section"));
+		return;
+	}
+
+	Section->Modify();
+	Section->SetBlendType(InBlendType);
+}
+
+EMovieSceneCompletionMode UMovieSceneSectionExtensions::GetCompletionMode(UMovieSceneSection* Section)
+{
+	if (!GetAccessibleSectionMovieScene(Section, false, TEXT("Cannot call GetCompletionMode on a null section")))
+	{
+		return EMovieSceneCompletionMode::ProjectDefault;
+	}
+
+	return Section->GetCompletionMode();
+}
+
+void UMovieSceneSectionExtensions::SetCompletionMode(UMovieSceneSection* Section, EMovieSceneCompletionMode InCompletionMode)
+{
+	if (!GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot call SetCompletionMode on a null section")))
+	{
+		return;
+	}
+
+	Section->Modify();
+	Section->SetCompletionMode(InCompletionMode);
+}
+
+void UMovieSceneSectionExtensions::SetSectionRowIndex(UMovieSceneSection* Section, int32 RowIndex)
+{
+	if (!GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot set row index on a null section")))
+	{
+		return;
+	}
+	if (RowIndex < 0)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Row index must be non-negative"));
+		return;
+	}
+	if (Section->GetRowIndex() != RowIndex)
+	{
+		Section->Modify();
+		Section->SetRowIndex(RowIndex);
+	}
+}
+
+int32 UMovieSceneSectionExtensions::GetSectionRowIndex(UMovieSceneSection* Section)
+{
+	if (!GetAccessibleSectionMovieScene(Section, false, TEXT("Cannot get row index on a null section")))
+	{
+		return INDEX_NONE;
+	}
+	return Section->GetRowIndex();
+}
+
+void UMovieSceneSectionExtensions::SetSkeletalAnimation(UMovieSceneSkeletalAnimationSection* Section, const FString& AnimationAssetPath)
+{
+	if (!GetAccessibleSectionMovieScene(Section, true, TEXT("Cannot set animation on a null section")))
+	{
+		return;
+	}
+	if (AnimationAssetPath.IsEmpty())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Animation asset path is empty"));
+		return;
+	}
+
+	FString ObjectPath = AnimationAssetPath;
+	int32 LastSlash = INDEX_NONE;
+	int32 LastDot = INDEX_NONE;
+	ObjectPath.FindLastChar(TEXT('/'), LastSlash);
+	if (!ObjectPath.FindLastChar(TEXT('.'), LastDot) || LastDot < LastSlash)
+	{
+		const FString AssetName = ObjectPath.Mid(LastSlash + 1);
+		ObjectPath += TEXT(".");
+		ObjectPath += AssetName;
+	}
+#if WITH_EDITOR
+	if (!IAssetTools::Get().IsObjectPathAllowed(ObjectPath))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Animation asset path is not allowed in this editor"));
+		return;
+	}
+	// Reject a hidden asset from its registry entry, so it is never loaded into memory.
+	const FAssetData RegisteredAnimation = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+	if (RegisteredAnimation.IsValid() && !IAssetTools::Get().IsAssetVisible(RegisteredAnimation))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The animation asset is not visible in this editor"));
+		return;
+	}
+#endif
+	UAnimSequenceBase* Animation = LoadObject<UAnimSequenceBase>(nullptr, *ObjectPath);
+	if (!Animation)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Animation not found: %s"), *AnimationAssetPath));
+		return;
+	}
+	FString AccessError;
+	if (!UE::SequencerScripting::IsAssetAccessibleForScripting(Animation, false, AccessError))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(AccessError);
+		return;
+	}
+#if WITH_EDITOR
+	if (GEditor && Section->GetTypedOuter<UMovieSceneSequence>())
+	{
+		FAssetReferenceFilterContext Context;
+		Context.AddReferencingAsset(Section->GetTypedOuter<UMovieSceneSequence>());
+		const TSharedPtr<IAssetReferenceFilter> ReferenceFilter = GEditor->MakeAssetReferenceFilter(Context);
+		FText FailureReason;
+		if (ReferenceFilter && !ReferenceFilter->PassesFilter(FAssetData(Animation), &FailureReason))
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(FailureReason.IsEmpty() ? TEXT("Animation asset reference is not allowed") : FailureReason.ToString());
+			return;
 		}
 	}
+#endif
+
+	Section->Modify();
+	Section->Params.Animation = Animation;
 }
 
 template<>
@@ -649,6 +993,14 @@ int32 UMovieSceneSectionExtensions::GetParentSequenceFrame(UMovieSceneSubSection
 	if (InSubSection == nullptr || ParentSequence == nullptr)
 	{
 		UE_LOGF(LogMovieScene, Error, "UMovieSceneSectionExtension::GetParentSequenceFrame failed because either sub section or parent sequence is null! SubSection: %ls ParentSequence: %ls", InSubSection ? *InSubSection->GetFullName() : TEXT("None"), ParentSequence ? *ParentSequence->GetFullName() : TEXT("None"));
+		return InFrame;
+	}
+
+	FString AccessError;
+	if (!UE::SequencerScripting::IsObjectAccessibleForScripting(InSubSection, false, AccessError)
+		|| !UE::SequencerScripting::IsObjectAccessibleForScripting(ParentSequence, false, AccessError))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(AccessError);
 		return InFrame;
 	}
 

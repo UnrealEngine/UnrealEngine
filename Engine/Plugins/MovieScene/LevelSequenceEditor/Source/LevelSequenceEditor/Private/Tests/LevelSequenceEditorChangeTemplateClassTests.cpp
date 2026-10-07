@@ -105,7 +105,10 @@ bool FLevelSequenceEditorChangeTemplateClassTests::RunTest(const FString& Parame
 	}
 	const TSharedRef<const UE::MovieScene::FSharedPlaybackState> PlaybackState = Sequencer->GetSharedPlaybackState();
 
-	// A null class is rejected without touching the template.
+	// Each of the two rejections below logs its script message followed by an empty script call stack.
+	AddExpectedErrorPlain(TEXT("Script call stack"), EAutomationExpectedErrorFlags::Contains, 2);
+
+	// A null class is rejected with a script error, without touching the template.
 	{
 		const FGuid SpawnableID = AddStaticMeshSpawnable(*Sequencer, *MovieScene);
 		if (!TestTrue(TEXT("Spawnable created"), SpawnableID.IsValid()))
@@ -115,13 +118,14 @@ bool FLevelSequenceEditorChangeTemplateClassTests::RunTest(const FString& Parame
 		UObject* PreviousTemplate = MovieSceneHelpers::GetObjectTemplate(LevelSequence.Get(), SpawnableID, PlaybackState);
 		TestNotNull(TEXT("Spawnable has a template"), PreviousTemplate);
 
+		AddExpectedErrorPlain(TEXT("An actor template class is required"), EAutomationExpectedErrorFlags::Contains, 1);
 		const bool bChanged = Subsystem->ChangeActorTemplateClass(FMovieSceneBindingProxy(SpawnableID, LevelSequence.Get()), nullptr);
 		TestFalse(TEXT("Null class is rejected"), bChanged);
 		TestEqual(TEXT("Null class leaves the template unchanged"),
 			MovieSceneHelpers::GetObjectTemplate(LevelSequence.Get(), SpawnableID, PlaybackState), PreviousTemplate);
 	}
 
-	// A binding from a sequence other than the focused one is rejected.
+	// A binding from a sequence other than the focused one is rejected with a script error.
 	{
 		const FGuid SpawnableID = AddStaticMeshSpawnable(*Sequencer, *MovieScene);
 		if (!TestTrue(TEXT("Spawnable created"), SpawnableID.IsValid()))
@@ -132,6 +136,7 @@ bool FLevelSequenceEditorChangeTemplateClassTests::RunTest(const FString& Parame
 		TStrongObjectPtr<ULevelSequence> OtherSequence(NewObject<ULevelSequence>(GetTransientPackage(), NAME_None, RF_Transient));
 		OtherSequence->Initialize();
 
+		AddExpectedErrorPlain(TEXT("The binding must belong to the focused level sequence"), EAutomationExpectedErrorFlags::Contains, 1);
 		const bool bChanged = Subsystem->ChangeActorTemplateClass(FMovieSceneBindingProxy(SpawnableID, OtherSequence.Get()), ACameraActor::StaticClass());
 		TestFalse(TEXT("Binding from another sequence is rejected"), bChanged);
 		TestEqual(TEXT("Focused sequence template is unchanged"),

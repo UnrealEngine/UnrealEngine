@@ -1,16 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExtensionLibraries/MovieScenePropertyTrackExtensions.h"
+#include "SequencerScriptingAccess.h"
 #include "Tracks/MovieSceneByteTrack.h"
 #include "Tracks/MovieSceneObjectPropertyTrack.h"
+#include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScenePropertyTrackExtensions)
 
 void UMovieScenePropertyTrackExtensions::SetPropertyNameAndPath(UMovieScenePropertyTrack* Track, const FName& InPropertyName, const FString& InPropertyPath)
 {
-	if (!Track)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call SetPropertyNameAndPath on a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetPropertyNameAndPath on a null track"), ELogVerbosity::Error);
+		return;
+	}
+	if (InPropertyName.IsNone() || InPropertyPath.IsEmpty())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Property name and path must be non-empty"));
 		return;
 	}
 
@@ -83,9 +89,8 @@ UClass* UMovieScenePropertyTrackExtensions::GetObjectPropertyClass(UMovieSceneOb
 
 void UMovieScenePropertyTrackExtensions::SetByteTrackEnum(UMovieSceneByteTrack* Track, UEnum* InEnum)
 {
-	if (!Track)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call SetByteTrackEnum on a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetByteTrackEnum on a null track"), ELogVerbosity::Error);
 		return;
 	}
 

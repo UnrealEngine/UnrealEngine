@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "ToolsetCore/ToolsetProvider.h"
 
 #include "MovieSceneDecorationContainerExtensions.generated.h"
 
@@ -17,30 +18,38 @@ class UMovieSceneSequence;
  * Exposes the generic decoration API for discovering, adding, and removing decorations on any container.
  */
 UCLASS()
-class UMovieSceneDecorationContainerExtensions : public UBlueprintFunctionLibrary
+class UMovieSceneDecorationContainerExtensions : public UBlueprintFunctionLibrary, public IToolsetProvider
 {
 	GENERATED_BODY()
 
 public:
 
 	// Get all decoration classes that can be added to this container
-	UFUNCTION(BlueprintPure, Category = "Sequencer|Decorations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Decorations", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UClass*> GetCompatibleDecorations(UMovieSceneDecorationContainerObject* Container);
 
 	// Get all decorations currently on this container
-	UFUNCTION(BlueprintPure, Category = "Sequencer|Decorations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Decorations", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UObject*> GetDecorations(UMovieSceneDecorationContainerObject* Container);
 
 	// Find a decoration of a specific class on this container, or nullptr if not present
-	UFUNCTION(BlueprintPure, Category = "Sequencer|Decorations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Decorations", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API UObject* FindDecoration(UMovieSceneDecorationContainerObject* Container, TSubclassOf<UObject> DecorationClass);
 
 	// Add a decoration by class. Returns the decoration (existing or newly created).
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Decorations", meta=(ScriptMethod))
 	static UE_API UObject* AddDecoration(UMovieSceneDecorationContainerObject* Container, TSubclassOf<UObject> DecorationClass);
 
+	/**
+	 * Add a decoration and initialize its hosted section when the provider has none. A provider may decline to
+	 * create a section, in which case the decoration is still returned and its sections are empty. A provider that
+	 * creates a section but does not register it is an error: the call raises, and a decoration it added is removed.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API UObject* AddDecorationWithSections(UMovieSceneDecorationContainerObject* Container, TSubclassOf<UObject> DecorationClass);
+
 	// Remove a decoration by class
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Decorations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Decorations", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void RemoveDecoration(UMovieSceneDecorationContainerObject* Container, TSubclassOf<UObject> DecorationClass);
 
 	/**
@@ -51,7 +60,7 @@ public:
 	 * This wrapper does the C++-side interface cast + dispatch. Returns an
 	 * empty array if the decoration does not implement the interface.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Decorations")
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Decorations", meta=(AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UMovieSceneSection*> GetDecorationSections(UObject* Decoration);
 
 	/**
@@ -95,7 +104,7 @@ public:
 	 * set_editor_property, rather than going through the channel proxy.
 	 * Returns nullptr if no host section can be resolved.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Sequencer|Decorations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Decorations", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API UMovieSceneSection* GetDecorationHostSection(UObject* Decoration);
 
 	/**
@@ -124,13 +133,13 @@ public:
 	 *     name "RootMotionSource" (displayed "Source")
 	 *     name "Space"            (displayed "Space")
 	 *
-	 * Returns an empty array if no host section can be resolved, and logs a script
+	 * Returns an empty array if no host section can be resolved, and raises a script
 	 * error when that happens. Note this differs from GetDecorationSections, which
 	 * treats "no sections" as a normal, non-error result - so avoid calling this one
 	 * to probe whether an arbitrary decoration has channels, or an automation harness
 	 * will see script errors on a legitimate path.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Decorations")
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Decorations", meta=(AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UMovieSceneScriptingChannel*> GetDecorationChannels(UObject* Decoration);
 };
 

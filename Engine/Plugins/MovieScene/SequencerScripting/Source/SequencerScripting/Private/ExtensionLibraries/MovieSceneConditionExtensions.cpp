@@ -5,19 +5,43 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
 #include "Conditions/MovieSceneCondition.h"
+#include "SequencerScriptingAccess.h"
+#include "UObject/Class.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneConditionExtensions)
 
-namespace UE::MovieScene::Private
+namespace
 {
+	bool CanAccessConditionOwner(const UObject* Object, bool bRequireWritable)
+	{
+		FString Error;
+		if (!UE::SequencerScripting::IsObjectAccessibleForScripting(Object, bRequireWritable, Error))
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(Error);
+			return false;
+		}
+		return true;
+	}
+
 	// Scripting creates conditions directly rather than through the condition class picker, so it applies the
-	// same class filter the picker does. The filter is an editor concept; without the editor every class is allowed.
+	// same editor class filter, in addition to requiring a concrete, current class.
 	bool IsConditionClassAllowedForScripting(TSubclassOf<UMovieSceneCondition> ConditionClass)
 	{
+		if (ConditionClass && ConditionClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Condition class %s is abstract"), *ConditionClass->GetName()));
+			return false;
+		}
+		if (ConditionClass && ConditionClass->HasAnyClassFlags(CLASS_Deprecated | CLASS_NewerVersionExists))
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Condition class %s is deprecated or superseded"), *ConditionClass->GetName()));
+			return false;
+		}
+
 #if WITH_EDITOR
 		if (ConditionClass && !UMovieScene::IsConditionClassAllowed(ConditionClass))
 		{
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Condition class %s is not allowed in this editor"), *ConditionClass->GetName()), ELogVerbosity::Error);
+			UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Condition class %s is not allowed in this editor"), *ConditionClass->GetName()));
 			return false;
 		}
 #endif
@@ -31,7 +55,11 @@ UMovieSceneCondition* UMovieSceneConditionExtensions::GetSectionCondition(UMovie
 {
 	if (!Section)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot get condition on a null section"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot get condition on a null section"));
+		return nullptr;
+	}
+	if (!CanAccessConditionOwner(Section, false))
+	{
 		return nullptr;
 	}
 	return Section->ConditionContainer.Condition;
@@ -41,11 +69,15 @@ void UMovieSceneConditionExtensions::SetSectionCondition(UMovieSceneSection* Sec
 {
 	if (!Section)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot set condition on a null section"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot set condition on a null section"));
+		return;
+	}
+	if (!CanAccessConditionOwner(Section, true))
+	{
 		return;
 	}
 
-	if (!UE::MovieScene::Private::IsConditionClassAllowedForScripting(ConditionClass))
+	if (!IsConditionClassAllowedForScripting(ConditionClass))
 	{
 		return;
 	}
@@ -65,7 +97,11 @@ void UMovieSceneConditionExtensions::ClearSectionCondition(UMovieSceneSection* S
 {
 	if (!Section)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot clear condition on a null section"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot clear condition on a null section"));
+		return;
+	}
+	if (!CanAccessConditionOwner(Section, true))
+	{
 		return;
 	}
 
@@ -79,7 +115,11 @@ UMovieSceneCondition* UMovieSceneConditionExtensions::GetTrackCondition(UMovieSc
 {
 	if (!Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot get condition on a null track"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot get condition on a null track"));
+		return nullptr;
+	}
+	if (!CanAccessConditionOwner(Track, false))
+	{
 		return nullptr;
 	}
 	return Track->ConditionContainer.Condition;
@@ -89,11 +129,15 @@ void UMovieSceneConditionExtensions::SetTrackCondition(UMovieSceneTrack* Track, 
 {
 	if (!Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot set condition on a null track"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot set condition on a null track"));
+		return;
+	}
+	if (!CanAccessConditionOwner(Track, true))
+	{
 		return;
 	}
 
-	if (!UE::MovieScene::Private::IsConditionClassAllowedForScripting(ConditionClass))
+	if (!IsConditionClassAllowedForScripting(ConditionClass))
 	{
 		return;
 	}
@@ -113,7 +157,11 @@ void UMovieSceneConditionExtensions::ClearTrackCondition(UMovieSceneTrack* Track
 {
 	if (!Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot clear condition on a null track"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot clear condition on a null track"));
+		return;
+	}
+	if (!CanAccessConditionOwner(Track, true))
+	{
 		return;
 	}
 
@@ -127,7 +175,11 @@ UMovieSceneCondition* UMovieSceneConditionExtensions::GetTrackRowCondition(UMovi
 {
 	if (!Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot get track row condition on a null track"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot get track row condition on a null track"));
+		return nullptr;
+	}
+	if (!CanAccessConditionOwner(Track, false))
+	{
 		return nullptr;
 	}
 
@@ -143,11 +195,15 @@ void UMovieSceneConditionExtensions::SetTrackRowCondition(UMovieSceneTrack* Trac
 {
 	if (!Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot set track row condition on a null track"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot set track row condition on a null track"));
+		return;
+	}
+	if (!CanAccessConditionOwner(Track, true))
+	{
 		return;
 	}
 
-	if (!UE::MovieScene::Private::IsConditionClassAllowedForScripting(ConditionClass))
+	if (!IsConditionClassAllowedForScripting(ConditionClass))
 	{
 		return;
 	}
@@ -169,7 +225,11 @@ void UMovieSceneConditionExtensions::ClearTrackRowCondition(UMovieSceneTrack* Tr
 {
 	if (!Track)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot clear track row condition on a null track"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot clear track row condition on a null track"));
+		return;
+	}
+	if (!CanAccessConditionOwner(Track, true))
+	{
 		return;
 	}
 

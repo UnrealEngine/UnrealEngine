@@ -1,0 +1,88 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "MovieSceneBoneMatchData.h"
+#include "UObject/NameTypes.h"
+
+class UMovieSceneAnimationMixerTrack;
+class UMovieSceneSection;
+struct FMovieSceneBoneMatchDiagnostics;
+struct FMovieSceneMixerPoseScriptingResult;
+
+class UMovieSceneRootMotionSettingsDecoration;
+
+/**
+ * Root-motion evaluations that report failure through OutError instead of logging or raising, so both the
+ * synchronous script functions and the asynchronous tool functions can choose how to surface it.
+ */
+namespace UE::MovieSceneAnimMixerScripting::Private
+{
+	/**
+	 * The write operations assume non-null arguments and that the caller has already checked access. They return
+	 * false, with the reason in OutError, when the section is not on a mixer track, no Sequencer is focused on the
+	 * section's sequence, or the evaluation produced nothing usable; nothing is changed in that case.
+	 */
+	bool TrySetBoneMatch(
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		UMovieSceneSection* TargetSection,
+		FName BoneName,
+		UMovieSceneSection* ReferenceSection,
+		EBoneMatchTimeMode TimeMode,
+		bool bMatchLocationX,
+		bool bMatchLocationY,
+		bool bMatchLocationZ,
+		bool bMatchRotationX,
+		bool bMatchRotationY,
+		bool bMatchRotationZ,
+		EBoneMatchRotationReference RotationReference,
+		FString& OutError);
+
+	bool TryClearBoneMatch(
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		UMovieSceneSection* Section,
+		FString& OutError);
+
+	bool TryRecenterRootTransform(
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		UMovieSceneSection* Section,
+		FString& OutError);
+
+	/**
+	 * Returns false, with the reason in OutError, when the match could not be evaluated: missing inputs, a section
+	 * outside a mixer track, or no Sequencer focused on the section's sequence. Returns true once the match was
+	 * evaluated, including when OutDiagnostics.bIsValid is false.
+	 */
+	bool TryComputeBoneMatchDiagnostics(
+		UMovieSceneSection* TargetSection,
+		FName BoneName,
+		UMovieSceneSection* ReferenceSection,
+		EBoneMatchTimeMode TimeMode,
+		bool bMatchLocationX,
+		bool bMatchLocationY,
+		bool bMatchLocationZ,
+		bool bMatchRotationX,
+		bool bMatchRotationY,
+		bool bMatchRotationZ,
+		EBoneMatchRotationReference RotationReference,
+		FMovieSceneBoneMatchDiagnostics& OutDiagnostics,
+		FString& OutError);
+
+	/**
+	 * Returns false, with the reason in OutError, when the pose could not be evaluated: a track outside a sequence
+	 * or no Sequencer focused on the track's sequence. Returns true once the pose was evaluated, including when
+	 * OutPose.bIsValid is false.
+	 */
+	bool TryEvaluateMixerPose(
+		UMovieSceneAnimationMixerTrack* Track,
+		double Frame,
+		const TArray<FName>& BoneNames,
+		const TArray<UMovieSceneSection*>& IncludeOnlySections,
+		const TArray<UMovieSceneSection*>& ExcludeSections,
+		int32 MaxRow,
+		bool bSkipRootMotionConversion,
+		FMovieSceneMixerPoseScriptingResult& OutPose,
+		FString& OutError);
+}

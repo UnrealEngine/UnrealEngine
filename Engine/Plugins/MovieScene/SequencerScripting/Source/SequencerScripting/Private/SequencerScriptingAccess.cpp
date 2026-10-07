@@ -1,0 +1,304 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SequencerScriptingAccess.h"
+
+#include "Kismet/KismetSystemLibrary.h"
+#include "MovieScene.h"
+#include "MovieSceneSection.h"
+#include "MovieSceneSequence.h"
+#include "UObject/Stack.h"
+
+#if WITH_EDITOR
+#include "AssetRegistry/AssetData.h"
+#include "Containers/Map.h"
+#include "CoreGlobals.h"
+#include "Delegates/IDelegateInstance.h"
+#include "IAssetTools.h"
+#include "Misc/NamePermissionList.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/Object.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+namespace
+{
+	// One cached asset policy decision. The names and package flags it was taken under are kept so an asset that was
+	// renamed, moved to another package, or flagged cooked since is evaluated again.
+	struct FAssetAccessEntry
+	{
+		FName PackageName;
+		FName ObjectName;
+		uint32 PackageFlags = 0;
+		bool bAccessible = false;
+		FString Error;
+	};
+
+	// Caches the asset policy decision per asset and access mode for the current frame. It is cleared when the frame
+	// advances and whenever a permission list that IAssetTools consults changes. Game thread only.
+	class FAssetAccessCache
+	{
+	public:
+		const FAssetAccessEntry* Find(const UObject& Asset, bool bRequireWritable)
+		{
+			BindPermissionLists();
+			if (CachedFrame != GFrameCounter)
+			{
+				Invalidate();
+				CachedFrame = GFrameCounter;
+			}
+
+			const FAssetAccessEntry* Entry = Entries[bRequireWritable ? 1 : 0].Find(TWeakObjectPtr<const UObject>(&Asset));
+			if (Entry && Entry->PackageName == Asset.GetPackage()->GetFName() && Entry->ObjectName == Asset.GetFName()
+				&& Entry->PackageFlags == Asset.GetPackage()->GetPackageFlags())
+			{
+				return Entry;
+			}
+			return nullptr;
+		}
+
+		void Add(const UObject& Asset, bool bRequireWritable, bool bAccessible, const FString& Error)
+		{
+			FAssetAccessEntry& Entry = Entries[bRequireWritable ? 1 : 0].FindOrAdd(TWeakObjectPtr<const UObject>(&Asset));
+			Entry.PackageName = Asset.GetPackage()->GetFName();
+			Entry.ObjectName = Asset.GetFName();
+			Entry.PackageFlags = Asset.GetPackage()->GetPackageFlags();
+			Entry.bAccessible = bAccessible;
+			Entry.Error = Error;
+		}
+
+		void Invalidate()
+		{
+			Entries[0].Reset();
+			Entries[1].Reset();
+		}
+
+		void Shutdown()
+		{
+			for (const TPair<TWeakPtr<FPathPermissionList>, FDelegateHandle>& Binding : BoundLists)
+			{
+				if (TSharedPtr<FPathPermissionList> List = Binding.Key.Pin())
+				{
+					List->OnFilterChanged().Remove(Binding.Value);
+				}
+			}
+			BoundLists.Reset();
+			bBound = false;
+			Invalidate();
+		}
+
+	private:
+		void BindPermissionLists()
+		{
+			if (bBound)
+			{
+				return;
+			}
+			bBound = true;
+			IAssetTools& AssetTools = IAssetTools::Get();
+			Bind(AssetTools.GetFolderPermissionList());
+			Bind(AssetTools.GetWritableFolderPermissionList());
+			Bind(AssetTools.GetAssetClassPathPermissionList(EAssetClassAction::ViewAsset));
+		}
+
+		void Bind(const TSharedRef<FPathPermissionList>& List)
+		{
+			BoundLists.Emplace(List, List->OnFilterChanged().AddRaw(this, &FAssetAccessCache::Invalidate));
+		}
+
+		TMap<TWeakObjectPtr<const UObject>, FAssetAccessEntry> Entries[2];
+		TArray<TPair<TWeakPtr<FPathPermissionList>, FDelegateHandle>> BoundLists;
+		uint64 CachedFrame = MAX_uint64;
+		bool bBound = false;
+	};
+
+	FAssetAccessCache& GetAssetAccessCache()
+	{
+		static FAssetAccessCache Cache;
+		return Cache;
+	}
+
+	bool ComputeAssetAccess(const UObject& Asset, bool bRequireWritable, FString& OutError)
+	{
+		IAssetTools& AssetTools = IAssetTools::Get();
+		if (!AssetTools.IsObjectPathAllowed(Asset.GetPathName()))
+		{
+			OutError = TEXT("The owning asset path is not allowed in this editor");
+			return false;
+		}
+
+		// Visibility and writability only consult the class and package path, so registry tags are not needed.
+		const FAssetData AssetData(&Asset, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering);
+		if (!AssetTools.IsAssetVisible(AssetData))
+		{
+			OutError = TEXT("The owning asset is not visible in this editor");
+			return false;
+		}
+		if (bRequireWritable && AssetTools.IsAssetReadOnly(AssetData))
+		{
+			OutError = TEXT("The owning asset is read-only in this editor");
+			return false;
+		}
+		return true;
+	}
+}
+#endif
+
+namespace UE::SequencerScripting
+{
+	void InvalidateAssetAccessCache()
+	{
+#if WITH_EDITOR
+		if (IsInGameThread())
+		{
+			GetAssetAccessCache().Invalidate();
+		}
+#endif
+	}
+
+	void ShutdownAssetAccessCache()
+	{
+#if WITH_EDITOR
+		if (IsInGameThread())
+		{
+			GetAssetAccessCache().Shutdown();
+		}
+#endif
+	}
+
+	void RaiseScriptingChannelError(const FString& Message)
+	{
+#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING) || WITH_EDITOR
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(Message);
+			return;
+		}
+#endif
+		FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
+	}
+
+	bool CheckObjectAccessForScripting(const UObject* Object, bool bRequireWritable, const TCHAR* NullMessage)
+	{
+		if (!Object)
+		{
+			RaiseScriptingChannelError(NullMessage);
+			return false;
+		}
+
+		FString Error;
+		if (!IsObjectAccessibleForScripting(Object, bRequireWritable, Error))
+		{
+			RaiseScriptingChannelError(Error);
+			return false;
+		}
+		return true;
+	}
+
+	bool CheckScriptingChannelAccess(const UMovieSceneSequence* Sequence, const UMovieSceneSection* Section, bool bRequireWritable)
+	{
+		if (!Sequence || !Section)
+		{
+			RaiseScriptingChannelError(TEXT("A live sequence and section are required for channel access"));
+			return false;
+		}
+		const UMovieScene* MovieScene = Sequence->GetMovieScene();
+		if (!MovieScene || Section->GetTypedOuter<UMovieScene>() != MovieScene)
+		{
+			RaiseScriptingChannelError(TEXT("The channel section does not belong to its owning sequence"));
+			return false;
+		}
+		FString Error;
+		if (!IsObjectAccessibleForScripting(Section, bRequireWritable, Error))
+		{
+			RaiseScriptingChannelError(Error);
+			return false;
+		}
+		const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+		const FFrameRate TickResolution = MovieScene->GetTickResolution();
+		if (DisplayRate.Numerator <= 0 || DisplayRate.Denominator <= 0 || TickResolution.Numerator <= 0 || TickResolution.Denominator <= 0)
+		{
+			RaiseScriptingChannelError(TEXT("The sequence display rate and tick resolution must be positive"));
+			return false;
+		}
+		return true;
+	}
+
+	bool IsAssetAccessibleForScripting(const UObject* Object, bool bRequireWritable, FString& OutError)
+	{
+		OutError.Reset();
+#if WITH_EDITOR
+		// Runtime-created scenes and transient scripting objects have no asset policy to consult.
+		if (!Object || Object->GetOutermost() == GetTransientPackage())
+		{
+			return true;
+		}
+
+		const UObject* Asset = Object;
+		while (Asset && !Asset->IsAsset())
+		{
+			Asset = Asset->GetOuter();
+		}
+		// An object in a real package that is not itself an asset (not public, or transient) is judged by its own package.
+		if (!Asset)
+		{
+			Asset = Object;
+		}
+
+		if (!IsInGameThread())
+		{
+			return ComputeAssetAccess(*Asset, bRequireWritable, OutError);
+		}
+
+		FAssetAccessCache& Cache = GetAssetAccessCache();
+		if (const FAssetAccessEntry* Entry = Cache.Find(*Asset, bRequireWritable))
+		{
+			OutError = Entry->Error;
+			return Entry->bAccessible;
+		}
+		const bool bAccessible = ComputeAssetAccess(*Asset, bRequireWritable, OutError);
+		Cache.Add(*Asset, bRequireWritable, bAccessible, OutError);
+		return bAccessible;
+#else
+		return true;
+#endif
+	}
+
+	bool IsObjectAccessibleForScripting(const UObject* Object, bool bRequireWritable, FString& OutError)
+	{
+		if (!IsAssetAccessibleForScripting(Object, bRequireWritable, OutError))
+		{
+			return false;
+		}
+		if (!bRequireWritable || !Object)
+		{
+			return true;
+		}
+
+		const UMovieSceneSection* Section = Cast<const UMovieSceneSection>(Object);
+		if (!Section)
+		{
+			Section = Object->GetTypedOuter<UMovieSceneSection>();
+		}
+		if (Section && Section->IsLocked())
+		{
+			OutError = TEXT("The owning section is locked and read-only");
+			return false;
+		}
+
+#if WITH_EDITORONLY_DATA
+		const UMovieScene* MovieScene = Cast<const UMovieScene>(Object);
+		if (!MovieScene)
+		{
+			const UMovieSceneSequence* Sequence = Cast<const UMovieSceneSequence>(Object);
+			MovieScene = Sequence ? Sequence->GetMovieScene() : Object->GetTypedOuter<UMovieScene>();
+		}
+		if (MovieScene && MovieScene->IsReadOnly())
+		{
+			OutError = TEXT("The owning movie scene is read-only");
+			return false;
+		}
+#endif
+		return true;
+	}
+}

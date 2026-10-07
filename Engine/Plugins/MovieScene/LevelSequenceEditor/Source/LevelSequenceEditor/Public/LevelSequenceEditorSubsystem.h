@@ -7,15 +7,22 @@
 
 #include "MovieSceneTimeUnit.h"
 #include "Containers/SortedMap.h"
+#include "Containers/UnrealString.h"
 #include "UObject/StructOnScope.h"
 #include "UniversalObjectLocator.h"
 #include "UniversalObjectLocatorResolveParams.h"
 #include "Misc/NotifyHook.h"
 #include "MovieSceneTrack.h"
+#include "SequencerCurveEditorObject.h"
+#include "LevelSequenceEditorOutlinerTypes.h"
+#include "ToolsetCore/ToolsetProvider.h"
 #include "LevelSequenceEditorSubsystem.generated.h"
 
 #define UE_API LEVELSEQUENCEEDITOR_API
 
+class UAsyncFunctionResultVoid;
+class ULevelSequence;
+class UMovieSceneSubSection;
 class FUICommandList;
 class ISequencer;
 class UMovieSceneTrack;
@@ -51,6 +58,25 @@ class UMovieSceneCustomBinding;
 class IMenu;
 class UMovieSceneTrackRowMetadataHelper;
 class SWidget;
+
+/** Clipboard payloads for folders and the objects and tracks they contain. */
+USTRUCT(meta = (ScriptType))
+struct FMovieSceneFolderClipboardText
+{
+	GENERATED_BODY()
+
+	/** Folder hierarchy accepted by PasteFoldersFromText. */
+	UPROPERTY(VisibleAnywhere, Category = "Level Sequence Editor")
+	FString FoldersExportedText;
+
+	/** Contained bindings accepted by PasteBindingsFromText. */
+	UPROPERTY(VisibleAnywhere, Category = "Level Sequence Editor")
+	FString ObjectsExportedText;
+
+	/** Contained tracks accepted by PasteTracksFromText. */
+	UPROPERTY(VisibleAnywhere, Category = "Level Sequence Editor")
+	FString TracksExportedText;
+};
 
 USTRUCT(BlueprintType)
 struct FMovieSceneScriptingParams
@@ -103,18 +129,164 @@ public:
 * Subsystem for level sequence editor related utilities to scripts
 */
 UCLASS(MinimalAPI)
-class ULevelSequenceEditorSubsystem : public UEditorSubsystem
+class ULevelSequenceEditorSubsystem : public UEditorSubsystem, public IToolsetProvider
 {
 	GENERATED_BODY()
 
 public:
 
+	/** List addressable nodes in tree order, including their current labels and types. Nodes that share a path with another node are omitted. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetOutlinerNodes();
+
+	/** List the unique node paths in tree order; paths shared by several nodes are omitted. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FString> GetOutlinerPaths();
+
+	/** Expand or collapse paths atomically. Missing or ambiguous paths raise an error. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API int32 SetNodesExpandedByPath(const TArray<FString>& Paths, bool bExpanded);
+
+	/** Read expansion state; missing or ambiguous paths raise an error. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API bool IsNodeExpandedByPath(const FString& Path);
+
+	/** Expand or collapse every row that has a path, including rows whose path is ambiguous, returning the number updated. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API int32 ExpandAllOutlinerNodes(bool bExpanded = true);
+
+	/** Snapshot the whole hierarchy in tree order, with parent indices into the returned array. Entries whose path another node shares are flagged and cannot be resolved. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerTreeNode> GetOutlinerTree();
+
+	/** Get immediate children with a unique path, optionally matching a node type name. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetOutlinerChildren(const FLevelSequenceOutlinerNodeHandle& Node, const FString& TypeFilter = TEXT(""));
+
+	/** Collect unique sections from these nodes and their descendants without changing selection. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<UMovieSceneSection*> GetSectionsForNodes(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes);
+
+	/** Get selected nodes that have a unique path. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetOutlinerSelection();
+
+	/** Clears selection when Nodes is empty. All handles must resolve before selection changes. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API bool SetOutlinerSelection(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes);
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API FString GetNodeLabel(const FLevelSequenceOutlinerNodeHandle& Node);
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API bool SetNodeExpanded(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bExpanded);
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API bool IsNodeExpanded(const FLevelSequenceOutlinerNodeHandle& Node);
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API bool SetNodeMuted(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bMuted);
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API bool SetNodeSolo(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bSoloed);
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetMutedNodes();
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetSoloedNodes();
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API bool SetNodeDeactivated(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bDeactivated);
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetDeactivatedNodes();
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API bool SetNodeLocked(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bLocked);
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetLockedNodes();
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API bool SetNodePinned(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bPinned);
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetPinnedNodes();
+
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
+	virtual bool UsesInstanceDispatch() const override { return true; }
+	UE_API virtual UObject* ResolveToolDispatchTarget() const override;
+	UE_API virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 
 	UE_API void OnSequencerCreated(TSharedRef<ISequencer> InSequencer);
 
 	UE_API void OnSequencerClosed(TSharedRef<ISequencer> InSequencer);
+
+	/** Resolve a binding in the active editor's focused sequence context. Cross-sequence bindings require unique instances in the root hierarchy. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<UObject*> GetBoundObjectsForBinding(const FMovieSceneBindingProxy& Binding);
+
+	/** Add all actors in the Sequencer playback world whose labels match the supplied names. Raises an error when no actors match. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API TArray<FMovieSceneBindingProxy> AddActorsByName(const TArray<FString>& ActorNames);
+
+	/** Wait for a complete editor world tick after this call. TimeoutSeconds must be positive. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* WaitForEvaluationAsync(double TimeoutSeconds = 10.0);
+
+	/** Open a sequence and wait for its first editor world evaluation. Fails for sequences hidden from scripting in this editor. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* OpenLevelSequenceAsync(ULevelSequence* Sequence);
+
+	/** Close the current sequence and wait for the editor world to tick. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* CloseLevelSequenceAsync();
+
+	/** Refresh the current sequence and wait for the editor world to tick. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* RefreshCurrentLevelSequenceAsync();
+
+	/** Start playback and wait for the editor world to evaluate. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* PlayAsync();
+
+	/** Pause playback and wait for the stopped pose to evaluate. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* PauseAsync();
+
+	/** Move the global playhead to a frame of the root sequence, in its display rate, after pending structure changes settle, then wait for the pose to evaluate. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* SetPlayheadFrameAsync(int32 Frame);
+
+	/** Evaluate the current sequence and wait for bound skeletal meshes to refresh. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* ForceUpdateAsync();
+
+	/** Restore captured pre-animated state and wait for the editor world to tick. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* RestorePreAnimatedStateAsync();
+
+	/** Set camera-cut viewport locking and wait for evaluation. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* SetLockCameraCutToViewportAsync(bool bLock);
+
+	/**
+	 * Play to a frame of the focused sequence, in its local display-rate time, and wait for the final pose.
+	 * Fails if playback stops at another frame. Pauses playback and fails if the focused sequence changes,
+	 * the tool call is canceled, or playback is still running after TimeoutSeconds (for example in loop mode).
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* PlayToFrameAsync(int32 Frame, double TimeoutSeconds = 120.0);
+
+	/** Focus a sub-sequence and wait for its editor world evaluation. Fails for sub-sequences hidden from scripting in this editor. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* FocusLevelSequenceAsync(UMovieSceneSubSection* SubSection);
+
+	/** Focus the parent sequence and wait for its editor world evaluation. Fails when the parent is hidden from scripting in this editor. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API UAsyncFunctionResultVoid* FocusParentSequenceAsync();
 
 	/** Retrieve the scripting layer */
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
@@ -123,6 +295,42 @@ public:
 	/** Retrieve the curve editor */
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
 	UE_API USequencerCurveEditorObject* GetCurveEditor();
+
+	/** Open the Curve Editor for the active Sequencer. Requires an active Sequencer. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void OpenCurveEditor();
+
+	/** Close the Curve Editor for the active Sequencer. Requires an active Sequencer. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void CloseCurveEditor();
+
+	/** Report whether the active Sequencer's Curve Editor is open. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API bool IsCurveEditorOpen();
+
+	/** Return channel proxies containing selected Curve Editor keys. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API TArray<FSequencerChannelProxy> GetCurveEditorChannelsWithSelectedKeys();
+
+	/** Return selected key indices for a channel proxy in the active Curve Editor. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API TArray<int32> GetCurveEditorSelectedKeys(const FSequencerChannelProxy& Channel);
+
+	/** Add the specified key indices to the active Curve Editor selection. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void SelectCurveEditorKeys(const FSequencerChannelProxy& Channel, const TArray<int32>& Indices);
+
+	/** Clear the active Curve Editor's selected keys. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void EmptyCurveEditorSelection();
+
+	/** Show or hide a channel's curve in the active Curve Editor. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void ShowCurve(const FSequencerChannelProxy& Channel, bool bShowCurve);
+
+	/** Report whether a channel's curve is displayed in the active Curve Editor. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API bool IsCurveShown(const FSequencerChannelProxy& Channel);
 
 	/** Called when the global time changes in the active sequencer */
 	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
@@ -149,54 +357,58 @@ public:
 	FOnLevelSequenceEndScrubbingEvent OnEndScrubbingEvent;
 
 	/** Add existing actors to Sequencer. Tracks will be automatically added based on default track settings. */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API TArray<FMovieSceneBindingProxy> AddActors(const TArray<AActor*>& Actors);
 
 	/** Add a new binding to this sequence that will spawn the specified object. */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	UE_API FMovieSceneBindingProxy AddSpawnableFromInstance(UMovieSceneSequence* Sequence, UObject* ObjectToSpawn);
 
 	/** Add a new binding to this sequence that will spawn the specified class. */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	UE_API FMovieSceneBindingProxy AddSpawnableFromClass(UMovieSceneSequence* Sequence, UClass* ClassToSpawn);
 
 	/** Create a cine camera actor and add it to Sequencer */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	UE_API FMovieSceneBindingProxy CreateCamera(bool bSpawnable, ACineCameraActor*& OutActor);
 
+	/** Create a cine camera in the active Sequencer and return its binding. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API FMovieSceneBindingProxy CreateCameraBinding(bool bSpawnable);
+
 	/** 
 	* Convert to spawnable. If there are multiple objects assigned to the possessable, multiple spawnables will be created. 
 	* For level sequences, the bindings created will be custom bindings of type UMovieSceneSpawnableActorBinding.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API TArray<FMovieSceneBindingProxy> ConvertToSpawnable(const FMovieSceneBindingProxy& ObjectBinding);
 
 	/** Convert to possessable. If there are multiple objects assigned to the spawnable. */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API FMovieSceneBindingProxy ConvertToPossessable(const FMovieSceneBindingProxy& ObjectBinding);
 
-	/** Convert to a custom binding of the given binding type*/
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	/** Convert to a custom binding of the given binding type. Raises an error when the binding cannot be converted, including when it already uses that type. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API FMovieSceneBindingProxy ConvertToCustomBinding(const FMovieSceneBindingProxy& ObjectBinding, UPARAM(meta = (AllowAbstract = "false")) TSubclassOf<UMovieSceneCustomBinding> BindingType);
 
 	/** In the case that the given binding proxy holds custom bindings, returns an array of the binding objects so properties can be accessed. */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Read"))
 	UE_API TArray<UMovieSceneCustomBinding*> GetCustomBindingObjects(const FMovieSceneBindingProxy& ObjectBinding);
 
 	/** Returns all of the bindings in the sequence of the given custom type. */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Read"))
 	UE_API TArray<FMovieSceneBindingProxy> GetCustomBindingsOfType(TSubclassOf<UMovieSceneCustomBinding> CustomBindingType);
 
 	/* Returns the custom binding type for the given binding, or nullptr for possessables*/
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Read"))
 	UE_API TSubclassOf<UMovieSceneCustomBinding> GetCustomBindingType(const FMovieSceneBindingProxy& ObjectBinding);
 
 	/* Sets the actor class for the spawnable or replaceable template, in the case those binding types support templates. */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API bool ChangeActorTemplateClass(const FMovieSceneBindingProxy& ObjectBinding, TSubclassOf<AActor> ActorClass);
 
 	/* Save the default state of the spawnable. */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API void SaveDefaultSpawnableState(const FMovieSceneBindingProxy& ObjectBinding);
 
 	/** 
@@ -207,6 +419,10 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	UE_API void CopyFolders(const TArray<UMovieSceneFolder*>& Folders, FString& FoldersExportedText, FString& ObjectsExportedText, FString& TracksExportedText);
+
+	/** Copy folders of the focused sequence to the clipboard and return all three text payloads. Raises when no Sequencer is open or a folder belongs elsewhere. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API FMovieSceneFolderClipboardText CopyFoldersToText(const TArray<UMovieSceneFolder*>& Folders);
 
 	UE_DEPRECATED(5.5, "CopyFolders now gathers objects and tracks within the folders. Please use CopyFolders that outputs ObjectsExportedText and TracksExportedText")
 	UE_API void CopyFolders(const TArray<UMovieSceneFolder*>& Folders, FString& FoldersExportedText);
@@ -228,6 +444,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	UE_API void CopySections(const TArray<UMovieSceneSection*>& Sections, FString& ExportedText);
 
+	/** Copy sections to the clipboard and return the text accepted by PasteSectionsFromText. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API FString CopySectionsToText(const TArray<UMovieSceneSection*>& Sections);
+
 	/**
 	 * Paste sections
 	 * Paste sections from the given TextToImport string (used in conjunction with CopySections).
@@ -244,6 +464,10 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	UE_API void CopyTracks(const TArray<UMovieSceneTrack*>& Tracks, FString& ExportedText);
+
+	/** Copy tracks to the clipboard and return the text accepted by PasteTracksFromText. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API FString CopyTracksToText(const TArray<UMovieSceneTrack*>& Tracks);
 
 	/**
 	 * Paste tracks
@@ -262,6 +486,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	UE_API void CopyBindings(const TArray<FMovieSceneBindingProxy>& Bindings, FString& ExportedText);
 
+	/** Copy bindings of the focused sequence to the clipboard and return the text accepted by PasteBindingsFromText. Raises when no Sequencer is open or a binding belongs elsewhere. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API FString CopyBindingsToText(const TArray<FMovieSceneBindingProxy>& Bindings);
+
 	/**
 	 * Paste bindings
 	 * Paste bindings from the given TextToImport string (used in conjunction with CopyBindings).
@@ -269,6 +497,22 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	UE_API bool PasteBindings(const FString& TextToImport, FMovieScenePasteBindingsParams PasteBindingsParams, TArray<FMovieSceneBindingProxy>& OutObjectBindings);
+
+	/** Paste bindings and return the new objects, raising a script error if nothing was pasted. Empty text uses the clipboard. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API TArray<FMovieSceneBindingProxy> PasteBindingsFromText(const FString& TextToImport, FMovieScenePasteBindingsParams PasteBindingsParams);
+
+	/** Paste tracks and return the new objects, raising a script error if nothing was pasted. Empty text uses the clipboard. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API TArray<UMovieSceneTrack*> PasteTracksFromText(const FString& TextToImport, FMovieScenePasteTracksParams PasteTracksParams);
+
+	/** Paste sections and return the new objects, raising a script error if nothing was pasted. Empty text uses the clipboard. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API TArray<UMovieSceneSection*> PasteSectionsFromText(const FString& TextToImport, FMovieScenePasteSectionsParams PasteSectionsParams);
+
+	/** Paste folders and return the new objects, raising a script error if nothing was pasted. Empty text uses the clipboard. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API TArray<UMovieSceneFolder*> PasteFoldersFromText(const FString& TextToImport, FMovieScenePasteFoldersParams PasteFoldersParams);
 
 	/** Snap sections to timeline using source timecode */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
@@ -279,35 +523,35 @@ public:
 	UE_API void SyncSectionsUsingSourceTimecode(const TArray<UMovieSceneSection*>& Sections);
 
 	/** Bake transform */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	UE_API bool BakeTransformWithSettings(const TArray<FMovieSceneBindingProxy>& ObjectBindings, const FBakingAnimationKeySettings& InSettings, const FMovieSceneScriptingParams& Params = FMovieSceneScriptingParams());
 
 	/** Attempts to automatically fix up broken actor references in the current scene */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API void FixActorReferences();
 
 	/** Assigns the given actors to the binding */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API void AddActorsToBinding(const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding);
 
 	/** Replaces the binding with the given actors */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API void ReplaceBindingWithActors(const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding);
 
 	/** Removes the given actors from the binding. Raises an error when the list is empty or any actor is not bound to it. */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API void RemoveActorsFromBinding(const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding);
 
 	/** Remove all bound actors from this track */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API void RemoveAllBindings(const FMovieSceneBindingProxy& ObjectBinding);
 
 	/** Remove missing objects bound to this track */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API void RemoveInvalidBindings(const FMovieSceneBindingProxy& ObjectBinding);
 
 	/** Rebind the component binding to the requested component */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode = "Write"))
 	UE_API void RebindComponent(const TArray<FMovieSceneBindingProxy>& ComponentBindings, const FName& ComponentName);
 
 	// Refreshes the binding details when the bindings change in the menu

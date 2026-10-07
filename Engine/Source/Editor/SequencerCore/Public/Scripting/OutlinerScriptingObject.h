@@ -28,58 +28,58 @@ public:
 	SEQUENCERCORE_API void Initialize(UE::Sequencer::TViewModelPtr<UE::Sequencer::FOutlinerViewModel> InOutliner);
 
 	UFUNCTION(BlueprintCallable, Category="Sequencer Editor")
-	FSequencerViewModelScriptingStruct GetRootNode() const;
+	SEQUENCERCORE_API FSequencerViewModelScriptingStruct GetRootNode() const;
 
 	UFUNCTION(BlueprintCallable, Category="Sequencer Editor")
-	TArray<FSequencerViewModelScriptingStruct> GetChildren(FSequencerViewModelScriptingStruct Node, FName TypeName = NAME_None) const;
+	SEQUENCERCORE_API TArray<FSequencerViewModelScriptingStruct> GetChildren(FSequencerViewModelScriptingStruct Node, FName TypeName = NAME_None) const;
 
 	UFUNCTION(BlueprintCallable, Category="Sequencer Editor")
-	TArray<FSequencerViewModelScriptingStruct> GetSelection() const;
+	SEQUENCERCORE_API TArray<FSequencerViewModelScriptingStruct> GetSelection() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	void SetSelection(const TArray<FSequencerViewModelScriptingStruct>& InSelection);
+	SEQUENCERCORE_API void SetSelection(const TArray<FSequencerViewModelScriptingStruct>& InSelection);
 
 	// Mute
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	TArray<FSequencerViewModelScriptingStruct> GetMuteNodes();
+	SEQUENCERCORE_API TArray<FSequencerViewModelScriptingStruct> GetMuteNodes();
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	void SetMuteNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInMuted);
+	SEQUENCERCORE_API void SetMuteNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInMuted);
 
 	// Solo
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	TArray<FSequencerViewModelScriptingStruct> GetSoloNodes();
+	SEQUENCERCORE_API TArray<FSequencerViewModelScriptingStruct> GetSoloNodes();
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	void SetSoloNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInSoloed);
+	SEQUENCERCORE_API void SetSoloNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInSoloed);
 
 	// Deactivated
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	TArray<FSequencerViewModelScriptingStruct> GetDeactivatedNodes();
+	SEQUENCERCORE_API TArray<FSequencerViewModelScriptingStruct> GetDeactivatedNodes();
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	void SetDeactivatedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInDeactivated);
+	SEQUENCERCORE_API void SetDeactivatedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInDeactivated);
 
 	// Locked
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	TArray<FSequencerViewModelScriptingStruct> GetLockedNodes();
+	SEQUENCERCORE_API TArray<FSequencerViewModelScriptingStruct> GetLockedNodes();
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	void SetLockedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInLocked);
+	SEQUENCERCORE_API void SetLockedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInLocked);
 
 	// Pinned
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	TArray<FSequencerViewModelScriptingStruct> GetPinnedNodes();
+	SEQUENCERCORE_API TArray<FSequencerViewModelScriptingStruct> GetPinnedNodes();
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	void SetPinnedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInPinned);
+	SEQUENCERCORE_API void SetPinnedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInPinned);
 
 	// Expansion
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	void SetExpansion(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bExpanded);
+	SEQUENCERCORE_API void SetExpansion(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bExpanded);
 
 	UFUNCTION(BlueprintPure, Category = "Sequencer Editor")
-	bool IsExpanded(FSequencerViewModelScriptingStruct InNode) const;
+	SEQUENCERCORE_API bool IsExpanded(FSequencerViewModelScriptingStruct InNode) const;
 
 protected:
 

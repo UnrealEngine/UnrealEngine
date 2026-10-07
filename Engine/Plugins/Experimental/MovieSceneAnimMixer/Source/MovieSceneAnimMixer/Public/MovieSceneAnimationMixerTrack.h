@@ -340,6 +340,13 @@ public:
 	/** Insert a new empty layer at the specified index, shifting existing layers down */
 	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* InsertLayer(int32 InsertIndex);
 
+	/**
+	 * Remove the layer at the specified index together with what it holds: its child track, its sections and the
+	 * transitions between them. Layers above it move down one row. Returns false, changing nothing, when the index
+	 * is out of range.
+	 */
+	MOVIESCENEANIMMIXER_API bool RemoveLayer(int32 LayerIndex);
+
 	// Transition Section Management
 
 	/**
@@ -397,6 +404,9 @@ public:
 	TInstancedStruct<FMovieSceneMixedAnimationTarget> MixedAnimationTarget;
 
 private:
+	/** Make the row of every section, decoration section and child track follow the position of its layer, from StartIndex on. */
+	void RefreshLayerRowIndices(int32 StartIndex);
+
 #if WITH_EDITOR
 	/** Handle when a transition section is moved - adjusts from/to sections and constrains row changes */
 	EMovieSceneSectionMovedResult HandleTransitionSectionMoved(UMovieSceneAnimTransitionSectionBase& TransitionSection);

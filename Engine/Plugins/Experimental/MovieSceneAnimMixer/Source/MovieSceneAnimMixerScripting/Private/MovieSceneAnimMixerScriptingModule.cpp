@@ -5,6 +5,11 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "KeysAndChannels/MovieSceneScriptingByte.h"
+#include "MovieSceneAnimMixerLayerExtensions.h"
+#include "MovieSceneRootMotionDecorationExtensions.h"
+#include "MovieSceneAnimMixerTrackExtensions.h"
+#include "MovieSceneAnimMixerTransitionExtensions.h"
+#include "MovieSceneDecorationContainerExtensions.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
@@ -16,6 +21,12 @@ IMPLEMENT_MODULE(FMovieSceneAnimMixerScriptingModule, MovieSceneAnimMixerScripti
 
 void FMovieSceneAnimMixerScriptingModule::StartupModule()
 {
+	RootMotionToolsetRegistration.Emplace(UMovieSceneRootMotionDecorationExtensions::StaticClass());
+	TrackToolsetRegistration.Emplace(UMovieSceneAnimMixerTrackExtensions::StaticClass());
+	LayerToolsetRegistration.Emplace(UMovieSceneAnimMixerLayerExtensions::StaticClass());
+	TransitionToolsetRegistration.Emplace(UMovieSceneAnimMixerTransitionExtensions::StaticClass());
+	DecorationToolsetRegistration.Emplace(UMovieSceneDecorationContainerExtensions::StaticClass());
+
 	// FMovieSceneByteChannelDefaultOnly is defined by the MovieSceneAnimMixer module, so the
 	// core SequencerScripting channel list cannot know about it. Register an additive callback
 	// that contributes its scripting wrappers whenever channels are gathered for a section,
@@ -52,4 +63,9 @@ void FMovieSceneAnimMixerScriptingModule::StartupModule()
 void FMovieSceneAnimMixerScriptingModule::ShutdownModule()
 {
 	UMovieSceneSectionExtensions::RemoveGetCustomChannelsFunction(CustomChannelsHandle);
+	RootMotionToolsetRegistration.Reset();
+	DecorationToolsetRegistration.Reset();
+	TransitionToolsetRegistration.Reset();
+	LayerToolsetRegistration.Reset();
+	TrackToolsetRegistration.Reset();
 }

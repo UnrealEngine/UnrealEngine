@@ -6,6 +6,7 @@
 #include "MovieSceneCaptureDialogModule.h"
 #include "MovieSceneBindingProxy.h"
 #include "MovieSceneTrack.h"
+#include "ToolsetCore/ToolsetProvider.h"
 #include "SequencerTools.generated.h"
 
 #define UE_API SEQUENCERSCRIPTINGEDITOR_API
@@ -115,10 +116,11 @@ struct FSequencerExportFBXParams
  * gets wrapped by UObjects that have an easier API to work with. This UObject provides access to these wrapper UObjects where needed. 
  */
 UCLASS(MinimalAPI, Transient, meta=(ScriptName="SequencerTools"))
-class USequencerToolsFunctionLibrary : public UBlueprintFunctionLibrary
+class USequencerToolsFunctionLibrary : public UBlueprintFunctionLibrary, public IToolsetProvider
 {
 	GENERATED_BODY()
 public:
+	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 
 	/**
 	* Attempts to render a sequence to movie based on the specified settings. This will automatically detect
@@ -167,26 +169,29 @@ public:
 
 public:
 
-	/*
-	 * Export Passed in Bindings and Tracks to FBX
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | FBX")
+	/** Export bindings and tracks to an FBX file. */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | FBX", meta=(AICallable, AIAccessMode="Write"))
 	static UE_API bool ExportLevelSequenceFBX(const FSequencerExportFBXParams& InParams);
 	
-	/*
+	/**
 	 * Export Passed in Binding as an Anim Sequence. Note use this when you want to export without an open Level Sequence in Sequencer, and
 	 * know that all spawnables that may be dynamically created and destroyed will be valid. If the spawnable won't be fully created and you have
 	 * an open Sequencer use UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer instead.
 	 *
-	 * @InWorld World to export
-	 * @InSequence Sequence to export
-	 * @AnimSequence The AnimSequence to save into.
-	 * @ExportOption The export options for the sequence.
-	 * @InBinding Binding to export that has a skelmesh component on it
-	 * @InAnimSequenceFilename File to create
-	 * @bCreateLink If true will create a link between the animation sequence and the level sequence
+	 * The animation asset must be writable, as must ExportOptions when provided. The binding must belong to Sequence.
+	 * The exported range is the sequence's playback range, which must be non-empty and bounded, unless ExportOptions
+	 * enables a custom time range; that range must then have a positive display rate and an end frame at or after its start.
+	 * Creating a link also requires a writable sequence.
+	 *
+	 * @param World World in which to evaluate the sequence.
+	 * @param Sequence Source level sequence.
+	 * @param AnimSequence Existing animation asset to overwrite.
+	 * @param ExportOptions Animation export settings, or null to use the default settings. A class default object is copied, never modified.
+	 * @param Binding Skeletal-mesh binding owned by Sequence.
+	 * @param bCreateLink Whether to add reciprocal links after a successful export.
+	 * @return True if export succeeds; false, with a script error, if validation or export fails.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation", meta=(AICallable, AIAccessMode="Write"))
 	static UE_API bool ExportAnimSequence(UWorld* World, ULevelSequence*  Sequence, UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, bool bCreateLink);
 	
 	/*
@@ -195,15 +200,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
 	static UE_API bool ExportAnimSequenceWaitForDelegate(UWorld* World, ULevelSequence* Sequence, UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, bool bCreateLink, const FCheckCanCompleteDelegate Delegate);
 
-	/*
+	/**
 	 * Links a LevelSequence's SkeletalMesh binding to an existing anim sequence.
-	 *
-	 * @InSequence Sequence to link from
-	 * @AnimSequence The AnimSequence to link to.
-	 * @ExportOption The export options that should be used when baking the LevelSequence.
-	 * @InBinding Binding that has a skelmesh component on it
+	 * Both assets must be writable, and the binding must belong to the sequence.
+	 * @param Sequence Level sequence to link from.
+	 * @param AnimSequence Animation asset to link to.
+	 * @param ExportOptions Settings to use when the link triggers an animation update, or null to use the default settings.
+	 * @param Binding Binding owned by Sequence.
+	 * @return True if reciprocal links are created or updated; false if validation or linking fails.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation", meta=(AICallable, AIAccessMode="Write"))
 	static UE_API bool LinkAnimSequence(ULevelSequence* Sequence, UAnimSequence* AnimSequence, const UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding);
 
 	/*
@@ -214,35 +220,37 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
 	static UE_API void ClearLinkedAnimSequences(ULevelSequence* InLevelSequence);
 
-	/*
+	/**
 	 * Get the link to the level sequence if it exists on this anim sequence
-	 *
-	 * @InAnimSequence AnimSequence to get links from
-	 * @return Returns the link object if it exists, nullptr if it doesn't
-	*/
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	 * @param InAnimSequence Animation asset to inspect.
+	 * @return The link, or nullptr when a valid asset has no link or access is denied.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation", meta=(AICallable, AIAccessMode="Read"))
 	static UE_API UAnimSequenceLevelSequenceLink* GetLevelSequenceLinkFromAnimSequence(UAnimSequence* InAnimSequence);
 
-	/*
+	/**
 	 * Get the links to the anim sequences if they exist on this level sequence
-	 *
-	 * @InLevelSequence LevelSequence to get links from
-	 * @return Returns the link object if it exists, nullptr if it doesn't
-	*/
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	 * @param InLevelSequence Level sequence to inspect.
+	 * @return The links, or nullptr when a valid asset has no links or access is denied.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation", meta=(AICallable, AIAccessMode="Read"))
 	static UE_API ULevelSequenceAnimSequenceLink* GetAnimSequenceLinkFromLevelSequence(ULevelSequence* InLevelSequence);
 
-	/*
-	 * Import FBX onto Passed in Bindings
+	/**
+	 * Import animation and cameras from an FBX file onto bindings of a level sequence, as one undoable transaction.
+	 * The sequence and World must be writable and the sequence's movie scene must not be read-only. Every binding must
+	 * belong to InSequence; child bindings of the passed bindings are imported too.
 	 *
-	 * @InWorld World to import to
-	 * @InSequence InSequence to import
-	 * @InBindings InBindings to import
-	 * @InImportFBXSettings Settings to control import.
-	 * @InImportFileName Path to fbx file to import from
-	 * @InPlayer Player to bind to
+	 * @param InWorld World used to resolve and spawn bound objects.
+	 * @param InSequence Level sequence to import into.
+	 * @param InBindings Bindings, owned by InSequence, that receive the imported data.
+	 * @param InImportFBXSettings Settings that control the import.
+	 * @param InImportFilename Path to an existing FBX file to import from.
+	 * @param ActorContext Optional level sequence actor in InWorld that plays InSequence. Its sequence player is used for the import;
+	 *        when null, a temporary player is created and destroyed afterwards.
+	 * @return True if the import succeeds; false, with a script error, if validation or the import fails.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | FBX")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | FBX", meta=(AICallable, AIAccessMode="Write"))
 	static UE_API bool ImportLevelSequenceFBX(UWorld* InWorld, ULevelSequence* InSequence, const TArray<FMovieSceneBindingProxy>& InBindings, UMovieSceneUserImportFBXSettings* InImportFBXSettings, const FString& InImportFilename, ALevelSequenceActor* ActorContext = nullptr);
 
 public:

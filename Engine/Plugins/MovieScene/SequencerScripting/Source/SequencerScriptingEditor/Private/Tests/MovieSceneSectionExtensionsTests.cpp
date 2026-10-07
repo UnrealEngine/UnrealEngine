@@ -1,0 +1,962 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ExtensionLibraries/MovieSceneSectionEasingExtensions.h"
+#include "ExtensionLibraries/MovieSceneSectionExtensions.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Animation/AnimSequence.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "Blueprint/BlueprintExceptionInfo.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "CoreTypes.h"
+#include "Delegates/IDelegateInstance.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/TransBuffer.h"
+#include "IAssetTools.h"
+#include "LevelSequence.h"
+#include "Math/Range.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/CoreMisc.h"
+#include "Misc/FrameNumber.h"
+#include "Misc/FrameRate.h"
+#include "Misc/Guid.h"
+#include "Misc/NamePermissionList.h"
+#include "Modules/ModuleManager.h"
+#include "MovieScene.h"
+#include "MovieSceneBindingProxy.h"
+#include "MovieSceneSection.h"
+#include "ScopedTransaction.h"
+#include "Sections/MovieSceneBoolSection.h"
+#include "Sections/MovieSceneCameraCutSection.h"
+#include "Sections/MovieSceneSubSection.h"
+#include "Sections/MovieSceneSkeletalAnimationSection.h"
+#include "SequencerScriptingAccess.h"
+#include "SequencerScriptingTestErrorCapture.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UnrealTemplate.h"
+#include "ToolsetCore/ToolsetProvider.h"
+#include "Tracks/MovieSceneBoolTrack.h"
+#include "Tracks/MovieSceneCameraCutTrack.h"
+#include "Tracks/MovieSceneFloatTrack.h"
+#include "Tracks/MovieSceneSkeletalAnimationTrack.h"
+#include "Tracks/MovieSceneSubTrack.h"
+#include "UObject/Class.h"
+#include "UObject/NameTypes.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/Package.h"
+#include "UObject/Script.h"
+#include "UObject/Stack.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+
+namespace UE::SequencerScripting::Tests
+{
+
+	struct FSectionAssetFixture
+	{
+		FSectionAssetFixture()
+			: AssetTools(FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get())
+			, Owner(*FGuid::NewGuid().ToString())
+			, FolderPath(FString::Printf(TEXT("/Game/Automation/SectionPermissions/%s"), *Owner.ToString()))
+		{
+			UPackage* Package = CreatePackage(*(FolderPath + TEXT("/Sequence")));
+			Sequence.Reset(NewObject<ULevelSequence>(Package, "Sequence", RF_Public | RF_Standalone));
+			Sequence->Initialize();
+			Track.Reset(Sequence->GetMovieScene()->AddTrack<UMovieSceneBoolTrack>());
+			if (Track)
+			{
+				Section.Reset(Track->CreateNewSection());
+			}
+			if (Section)
+			{
+				Track->AddSection(*Section.Get());
+				UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+			}
+		}
+
+		~FSectionAssetFixture()
+		{
+			AssetTools.GetFolderPermissionList()->UnregisterOwner(Owner);
+			AssetTools.GetWritableFolderPermissionList()->UnregisterOwner(Owner);
+			Sequence->ClearFlags(RF_Public | RF_Standalone);
+			Sequence->GetOutermost()->SetDirtyFlag(false);
+		}
+
+		IAssetTools& AssetTools;
+		FName Owner;
+		FString FolderPath;
+		TStrongObjectPtr<ULevelSequence> Sequence;
+		TStrongObjectPtr<UMovieSceneBoolTrack> Track;
+		TStrongObjectPtr<UMovieSceneSection> Section;
+	};
+
+	class FSelectiveAnimationReferenceFilter final : public IAssetReferenceFilter
+	{
+	public:
+		explicit FSelectiveAnimationReferenceFilter(const FString& InDeniedPath)
+			: DeniedPath(InDeniedPath)
+		{
+		}
+
+		virtual bool PassesFilter(const FAssetData& AssetData, FText* OutOptionalFailureReason = nullptr) const override
+		{
+			if (AssetData.GetSoftObjectPath().ToString() != DeniedPath)
+			{
+				return true;
+			}
+			if (OutOptionalFailureReason)
+			{
+				*OutOptionalFailureReason = FText::FromString(TEXT("Rejected animation reference for section test"));
+			}
+			return false;
+		}
+
+	private:
+		FString DeniedPath;
+	};
+
+	struct FScopedSelectiveAnimationReferences
+	{
+		FScopedSelectiveAnimationReferences(const UObject* InSourceSequence, const FString& InDeniedPath)
+			: Original(GEditor->OnMakeAssetReferenceFilter())
+			, SourcePath(InSourceSequence->GetPathName())
+			, DeniedPath(InDeniedPath)
+		{
+			GEditor->OnMakeAssetReferenceFilter().BindLambda(
+				[this](const FAssetReferenceFilterContext& Context) -> TSharedPtr<IAssetReferenceFilter>
+				{
+					for (const FAssetReferenceFilterReferencerInfo& Referencer : Context.GetReferencingAssets())
+					{
+						bSawSourceSequence |= Referencer.Data.GetSoftObjectPath().ToString() == SourcePath;
+					}
+					return MakeShared<FSelectiveAnimationReferenceFilter>(DeniedPath);
+				});
+		}
+
+		~FScopedSelectiveAnimationReferences()
+		{
+			GEditor->OnMakeAssetReferenceFilter() = Original;
+		}
+
+		UEditorEngine::FOnMakeAssetReferenceFilter Original;
+		FString SourcePath;
+		FString DeniedPath;
+		bool bSawSourceSequence = false;
+	};
+}
+
+BEGIN_DEFINE_SPEC(FMovieSceneSectionExtensionsSpec, "AI.Sequencer.MovieSceneSectionExtensions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+	TStrongObjectPtr<ULevelSequence> Sequence;
+	TStrongObjectPtr<UMovieSceneBoolTrack> Track;
+	TStrongObjectPtr<UMovieSceneSection> Section;
+	UMovieScene::FIsTrackClassAllowedEvent PreviousClassFilter;
+END_DEFINE_SPEC(FMovieSceneSectionExtensionsSpec)
+
+void FMovieSceneSectionExtensionsSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		// A project's track class filter must not make track creation fail underneath the specs or their asset fixture.
+		PreviousClassFilter = UMovieScene::IsTrackClassAllowedEvent;
+		UMovieScene::IsTrackClassAllowedEvent.BindLambda([](UClass*)
+		{
+			return true;
+		});
+		Sequence.Reset(NewObject<ULevelSequence>(GetTransientPackage(), NAME_None, RF_Transactional));
+		Sequence->Initialize();
+		UMovieScene* MovieScene = Sequence->GetMovieScene();
+		MovieScene->SetDisplayRate(FFrameRate(24, 1));
+		MovieScene->SetTickResolutionDirectly(FFrameRate(24000, 1));
+		MovieScene->SetPlaybackRange(FFrameNumber(2000), 10000);
+		Track.Reset(MovieScene->AddTrack<UMovieSceneBoolTrack>());
+		if (TestNotNull(TEXT("Track"), Track.Get()))
+		{
+			Section.Reset(Track->CreateNewSection());
+			if (TestNotNull(TEXT("Section"), Section.Get()))
+			{
+				Track->AddSection(*Section.Get());
+			}
+		}
+	});
+
+	AfterEach([this]()
+	{
+		Section.Reset();
+		Track.Reset();
+		Sequence.Reset();
+		UMovieScene::IsTrackClassAllowedEvent = PreviousClassFilter;
+	});
+
+	It("exposes reviewed static section tools", [this]()
+	{
+		UClass* LibraryClass = UMovieSceneSectionExtensions::StaticClass();
+		TestTrue(TEXT("Provider interface"), LibraryClass->ImplementsInterface(UToolsetProvider::StaticClass()));
+		const TArray<FString> ReadNames = { TEXT("GetChannelNames"), TEXT("GetChannelKeys"), TEXT("GetChannelKeysByIndex"), TEXT("EvaluateChannelKeys"),
+			TEXT("GetStartFrame"), TEXT("GetEndFrame"), TEXT("HasStartFrame"), TEXT("HasEndFrame"),
+			TEXT("GetPreRollFrames"), TEXT("GetPostRollFrames"), TEXT("GetBlendType"), TEXT("GetCompletionMode"), TEXT("GetSectionRowIndex"),
+			TEXT("GetNumericChannels"), TEXT("GetKeys"), TEXT("GetKeyTime"), TEXT("GetFloatKeyValue"), TEXT("GetDoubleKeyValue"), TEXT("HasDefault"), TEXT("GetFloatDefault"), TEXT("GetDoubleDefault") };
+		const TArray<FString> WriteNames = { TEXT("SetCameraCutBinding"), TEXT("RemoveChannelKeyAtFrame"), TEXT("SetRange"), TEXT("SetStartFrameBounded"), TEXT("SetEndFrameBounded"),
+			TEXT("SetPreRollFrames"), TEXT("SetPostRollFrames"), TEXT("SetBlendType"), TEXT("SetCompletionMode"),
+			TEXT("SetSectionRowIndex"), TEXT("SetSkeletalAnimation"),
+			TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("RemoveKey"), TEXT("SetKeyTime"), TEXT("SetFloatKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey") };
+		const TArray<FString> PythonOnlyNames = { TEXT("SetCameraCutBinding"), TEXT("GetChannelNames"), TEXT("GetChannelKeys"), TEXT("GetChannelKeysByIndex"), TEXT("EvaluateChannelKeys"), TEXT("RemoveChannelKeyAtFrame"), TEXT("GetPreRollFrames"), TEXT("SetPreRollFrames"), TEXT("GetPostRollFrames"),
+			TEXT("SetPostRollFrames"), TEXT("GetBlendType"), TEXT("SetBlendType"), TEXT("GetCompletionMode"), TEXT("SetCompletionMode"),
+			TEXT("SetSectionRowIndex"), TEXT("GetSectionRowIndex"), TEXT("SetSkeletalAnimation"),
+			TEXT("GetNumericChannels"), TEXT("AddFloatKey"), TEXT("AddDoubleKey"), TEXT("GetKeys"), TEXT("RemoveKey"), TEXT("GetKeyTime"), TEXT("SetKeyTime"), TEXT("GetFloatKeyValue"), TEXT("SetFloatKeyValue"), TEXT("GetDoubleKeyValue"), TEXT("SetDoubleKeyValue"), TEXT("HasDefault"), TEXT("GetFloatDefault"), TEXT("GetDoubleDefault"), TEXT("SetFloatDefault"), TEXT("SetDoubleDefault"), TEXT("RemoveDefault"), TEXT("AddBoolKey"), TEXT("AddIntegerKey"), TEXT("AddStringKey") };
+		int32 ToolCount = 0;
+		for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
+		{
+			if (Function->HasMetaData("AICallable"))
+			{
+				++ToolCount;
+				const bool bRead = ReadNames.Contains(Function->GetName());
+				const bool bPythonOnly = PythonOnlyNames.Contains(Function->GetName());
+				TestTrue(TEXT("Approved section method"), bRead || WriteNames.Contains(Function->GetName()));
+				TestTrue(TEXT("Static"), Function->HasAnyFunctionFlags(FUNC_Static));
+				TestEqual(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable), !bPythonOnly);
+				TestTrue(TEXT("Python exposure"), Function->HasMetaData(bPythonOnly ? "PythonCallable" : "ScriptMethod"));
+				TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"), bRead ? FString(TEXT("Read")) : FString(TEXT("Write")));
+			}
+		}
+		TestEqual(TEXT("Tool count"), ToolCount, 44);
+	});
+
+	It("converts display frames to tick bounds and permits an empty range", [this]()
+	{
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 21);
+		TestEqual(TEXT("Tick start"), Section->GetRange().GetLowerBoundValue().Value, 10000);
+		TestEqual(TEXT("Tick end"), Section->GetRange().GetUpperBoundValue().Value, 21000);
+		TestTrue(TEXT("Start inclusive"), Section->GetRange().GetLowerBound().IsInclusive());
+		TestTrue(TEXT("End exclusive"), Section->GetRange().GetUpperBound().IsExclusive());
+		TestEqual(TEXT("Display start"), UMovieSceneSectionExtensions::GetStartFrame(Section.Get()), 10);
+		TestEqual(TEXT("Display end"), UMovieSceneSectionExtensions::GetEndFrame(Section.Get()), 21);
+		Section->SetRange(TRange<FFrameNumber>(FFrameNumber(10500), FFrameNumber(21999)));
+		TestEqual(TEXT("Floor converted start"), UMovieSceneSectionExtensions::GetStartFrame(Section.Get()), 10);
+		TestEqual(TEXT("Floor converted end"), UMovieSceneSectionExtensions::GetEndFrame(Section.Get()), 21);
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 8, 8);
+		TestEqual(TEXT("Empty start"), Section->GetRange().GetLowerBoundValue().Value, 8000);
+		TestEqual(TEXT("Empty end"), Section->GetRange().GetUpperBoundValue().Value, 8000);
+	});
+
+	It("rejects an inverted range without changing the section", [this]()
+	{
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+		const TRange<FFrameNumber> OriginalRange = Section->GetRange();
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneSectionExtensions::SetRange(Section.Get(), 20, 10);
+		});
+		TestTrue(TEXT("One range error"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("Invalid range specified")));
+		TestTrue(TEXT("Range retained"), Section->GetRange() == OriginalRange);
+	});
+
+	It("rejects a range whose frames overflow the tick resolution", [this]()
+	{
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+		const TRange<FFrameNumber> OriginalRange = Section->GetRange();
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneSectionExtensions::SetRange(Section.Get(), 0, 2000000000);
+			UMovieSceneSectionExtensions::SetRange(Section.Get(), -2000000000, 0);
+		});
+		TestEqual(TEXT("One error per overflowing range"), Errors.Num(), 2);
+		TestTrue(TEXT("Overflow diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, TEXT("The frame range is too large for the sequence tick resolution")));
+		TestTrue(TEXT("Range unchanged"), Section->GetRange() == OriginalRange);
+	});
+
+	It("returns false without an error when no key is at the requested frame", [this]()
+	{
+		const TArray<FString> Names = UMovieSceneSectionExtensions::GetChannelNames(Section.Get());
+		if (!TestEqual(TEXT("One bool channel"), Names.Num(), 1))
+		{
+			return;
+		}
+		bool bRemoved = true;
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, &Names, &bRemoved]()
+		{
+			bRemoved = UMovieSceneSectionExtensions::RemoveChannelKeyAtFrame(Section.Get(), FName(*Names[0]), 5);
+		});
+		TestFalse(TEXT("Missing key is not removed"), bRemoved);
+		TestEqual(TEXT("Missing key raises nothing"), Errors.Num(), 0);
+	});
+
+	It("returns false when key removal is rejected by a locked section", [this]()
+	{
+		const TArray<FString> Names = UMovieSceneSectionExtensions::GetChannelNames(Section.Get());
+		if (!TestEqual(TEXT("One bool channel"), Names.Num(), 1))
+		{
+			return;
+		}
+		CastChecked<UMovieSceneBoolSection>(Section.Get())->GetChannel().GetData().AddKey(FFrameNumber(5000), true);
+		Section->SetIsLocked(true);
+		bool bRemoved = true;
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, &Names, &bRemoved]()
+		{
+			bRemoved = UMovieSceneSectionExtensions::RemoveChannelKeyAtFrame(Section.Get(), FName(*Names[0]), 5);
+		});
+		Section->SetIsLocked(false);
+		TestFalse(TEXT("Locked key is not removed"), bRemoved);
+		TestTrue(TEXT("Locked section diagnostic"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("The owning section is locked and read-only")));
+		TestEqual(TEXT("Key retained"), CastChecked<UMovieSceneBoolSection>(Section.Get())->GetChannel().GetNumKeys(), 1);
+	});
+
+	It("raises when a camera binding cannot be resolved for the destination sequence", [this]()
+	{
+		TStrongObjectPtr<ULevelSequence> Source(NewObject<ULevelSequence>(GetTransientPackage(), NAME_None, RF_Transactional));
+		Source->Initialize();
+		const FGuid CameraGuid = Source->GetMovieScene()->AddPossessable(TEXT("Camera"), UObject::StaticClass());
+		const FMovieSceneBindingProxy CameraBinding(CameraGuid, Source.Get());
+		UMovieSceneCameraCutTrack* CutTrack = Cast<UMovieSceneCameraCutTrack>(Sequence->GetMovieScene()->AddCameraCutTrack(UMovieSceneCameraCutTrack::StaticClass()));
+		if (!TestNotNull(TEXT("Camera cut track"), CutTrack))
+		{
+			return;
+		}
+		UMovieSceneCameraCutSection* CutSection = Cast<UMovieSceneCameraCutSection>(CutTrack->CreateNewSection());
+		if (!TestNotNull(TEXT("Camera cut section"), CutSection))
+		{
+			return;
+		}
+		CutTrack->AddSection(*CutSection);
+		const FMovieSceneObjectBindingID OriginalBinding = CutSection->GetCameraBindingID();
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, CutSection, &CameraBinding]()
+		{
+			UMovieSceneSectionExtensions::SetCameraCutBinding(CutSection, CameraBinding, Sequence.Get());
+		});
+		TestEqual(TEXT("One resolution error"), Errors.Num(), 1);
+		TestTrue(TEXT("Hierarchy diagnostic"), UE::SequencerScripting::Tests::HasError(Errors, TEXT("Root Sequence")));
+		TestTrue(TEXT("Camera binding unchanged"), CutSection->GetCameraBindingID() == OriginalBinding);
+	});
+
+	It("opens bounds and restores playback bounds", [this]()
+	{
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+		UMovieSceneSectionExtensions::SetStartFrameBounded(Section.Get(), false);
+		UMovieSceneSectionExtensions::SetEndFrameBounded(Section.Get(), false);
+		TestFalse(TEXT("Start open"), UMovieSceneSectionExtensions::HasStartFrame(Section.Get()));
+		TestFalse(TEXT("End open"), UMovieSceneSectionExtensions::HasEndFrame(Section.Get()));
+		{
+			const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+			{
+				TestEqual(TEXT("Open start default"), UMovieSceneSectionExtensions::GetStartFrame(Section.Get()), -1);
+				TestEqual(TEXT("Open end default"), UMovieSceneSectionExtensions::GetEndFrame(Section.Get()), -1);
+			});
+			TestEqual(TEXT("Two open-bound errors"), Errors.Num(), 2);
+			if (Errors.Num() == 2)
+			{
+				TestTrue(TEXT("Open start diagnostic"), Errors[0].Contains(TEXT("Section does not have a start frame")));
+				TestTrue(TEXT("Open end diagnostic"), Errors[1].Contains(TEXT("Section does not have an end frame")));
+			}
+		}
+		UMovieSceneSectionExtensions::SetStartFrameBounded(Section.Get(), true);
+		UMovieSceneSectionExtensions::SetEndFrameBounded(Section.Get(), true);
+		TestTrue(TEXT("Start bounded"), UMovieSceneSectionExtensions::HasStartFrame(Section.Get()));
+		TestTrue(TEXT("End bounded"), UMovieSceneSectionExtensions::HasEndFrame(Section.Get()));
+		TestEqual(TEXT("Playback start restored"), Section->GetRange().GetLowerBoundValue().Value, 2000);
+		TestEqual(TEXT("Playback end restored"), Section->GetRange().GetUpperBoundValue().Value, 12000);
+		TestTrue(TEXT("Start inclusive"), Section->GetRange().GetLowerBound().IsInclusive());
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 6, 7);
+		UMovieSceneSectionExtensions::SetStartFrameBounded(Section.Get(), true);
+		UMovieSceneSectionExtensions::SetEndFrameBounded(Section.Get(), true);
+		TestEqual(TEXT("Bounded start resets again"), Section->GetRange().GetLowerBoundValue().Value, 2000);
+		TestEqual(TEXT("Bounded end resets again"), Section->GetRange().GetUpperBoundValue().Value, 12000);
+	});
+
+	It("returns safe results and diagnostics for null and orphan sections", [this]()
+	{
+		const TStrongObjectPtr<UMovieSceneBoolSection> Orphan(NewObject<UMovieSceneBoolSection>(GetTransientPackage()));
+		Orphan->SetRange(TRange<FFrameNumber>(FFrameNumber(1), FFrameNumber(2)));
+		const TRange<FFrameNumber> OriginalRange = Orphan->GetRange();
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, &Orphan]()
+		{
+			TestFalse(TEXT("Null has start"), UMovieSceneSectionExtensions::HasStartFrame(nullptr));
+			TestFalse(TEXT("Null has end"), UMovieSceneSectionExtensions::HasEndFrame(nullptr));
+			TestEqual(TEXT("Null get start"), UMovieSceneSectionExtensions::GetStartFrame(nullptr), -1);
+			TestEqual(TEXT("Null get end"), UMovieSceneSectionExtensions::GetEndFrame(nullptr), -1);
+			UMovieSceneSectionExtensions::SetRange(nullptr, 1, 2);
+			UMovieSceneSectionExtensions::SetStartFrameBounded(nullptr, true);
+			UMovieSceneSectionExtensions::SetEndFrameBounded(nullptr, true);
+			TestTrue(TEXT("Standalone section has start"), UMovieSceneSectionExtensions::HasStartFrame(Orphan.Get()));
+			TestTrue(TEXT("Standalone section has end"), UMovieSceneSectionExtensions::HasEndFrame(Orphan.Get()));
+			TestEqual(TEXT("Orphan get start"), UMovieSceneSectionExtensions::GetStartFrame(Orphan.Get()), -1);
+			TestEqual(TEXT("Orphan get end"), UMovieSceneSectionExtensions::GetEndFrame(Orphan.Get()), -1);
+			UMovieSceneSectionExtensions::SetRange(Orphan.Get(), 1, 2);
+			UMovieSceneSectionExtensions::SetStartFrameBounded(Orphan.Get(), true);
+			UMovieSceneSectionExtensions::SetEndFrameBounded(Orphan.Get(), true);
+		});
+		TestEqual(TEXT("One error per invalid call"), Errors.Num(), 12);
+		for (int32 Index = 0; Index < Errors.Num(); ++Index)
+		{
+			TestTrue(TEXT("Null or orphan diagnostic"), Errors[Index].Contains(Index < 7
+				? TEXT("on a null section")
+				: TEXT("Section does not belong to a movie scene")));
+		}
+		TestTrue(TEXT("Orphan unchanged"), Orphan->GetRange() == OriginalRange);
+	});
+
+	for (bool bLockSection : { true, false })
+	{
+		It(bLockSection ? TEXT("rejects range edits on locked sections") : TEXT("rejects range edits on read-only scenes"), [this, bLockSection]()
+		{
+			UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+			const TRange<FFrameNumber> OriginalRange = Section->GetRange();
+			if (bLockSection)
+			{
+				Section->SetIsLocked(true);
+			}
+			else
+			{
+				Sequence->GetMovieScene()->SetReadOnly(true);
+			}
+			const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+			{
+				UMovieSceneSectionExtensions::SetRange(Section.Get(), 30, 40);
+				UMovieSceneSectionExtensions::SetStartFrameBounded(Section.Get(), false);
+				UMovieSceneSectionExtensions::SetEndFrameBounded(Section.Get(), false);
+			});
+			TestEqual(TEXT("Three read-only errors"), Errors.Num(), 3);
+			TestTrue(TEXT("Read-only diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, bLockSection
+				? TEXT("The owning section is locked and read-only")
+				: TEXT("The owning movie scene is read-only")));
+			TestTrue(TEXT("Range unchanged"), Section->GetRange() == OriginalRange);
+		});
+	}
+
+	for (bool bHidden : { true, false })
+	{
+		It(bHidden ? TEXT("denies reads and writes on hidden assets") : TEXT("allows reads but denies writes on read-only assets"), [this, bHidden]()
+		{
+			UE::SequencerScripting::Tests::FSectionAssetFixture Asset;
+			const TRange<FFrameNumber> OriginalRange = Asset.Section->GetRange();
+			Asset.Sequence->GetOutermost()->SetDirtyFlag(false);
+			TSharedRef<FPathPermissionList> Permissions = bHidden
+				? Asset.AssetTools.GetFolderPermissionList()
+				: Asset.AssetTools.GetWritableFolderPermissionList();
+			Permissions->AddDenyListItem(Asset.Owner, Asset.FolderPath);
+			const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, &Asset, bHidden]()
+			{
+				TestEqual(TEXT("Read start"), UMovieSceneSectionExtensions::GetStartFrame(Asset.Section.Get()), bHidden ? -1 : 10);
+				TestEqual(TEXT("Read end"), UMovieSceneSectionExtensions::GetEndFrame(Asset.Section.Get()), bHidden ? -1 : 20);
+				TestEqual(TEXT("Has start"), UMovieSceneSectionExtensions::HasStartFrame(Asset.Section.Get()), !bHidden);
+				TestEqual(TEXT("Has end"), UMovieSceneSectionExtensions::HasEndFrame(Asset.Section.Get()), !bHidden);
+				UMovieSceneSectionExtensions::SetRange(Asset.Section.Get(), 30, 40);
+				UMovieSceneSectionExtensions::SetStartFrameBounded(Asset.Section.Get(), false);
+				UMovieSceneSectionExtensions::SetEndFrameBounded(Asset.Section.Get(), false);
+			});
+			TestEqual(TEXT("Permission errors"), Errors.Num(), bHidden ? 7 : 3);
+			TestTrue(TEXT("Permission diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, bHidden
+				? TEXT("The owning asset is not visible in this editor")
+				: TEXT("The owning asset is read-only in this editor")));
+			TestTrue(TEXT("Range unchanged"), Asset.Section->GetRange() == OriginalRange);
+			TestFalse(TEXT("Package stays clean"), Asset.Sequence->GetOutermost()->IsDirty());
+		});
+	}
+
+	It("allows a skeletal animation reference and rejects a filtered one without mutation", [this]()
+	{
+		UE::SequencerScripting::Tests::FSectionAssetFixture Asset;
+		UMovieSceneSkeletalAnimationTrack* SkeletalTrack = Asset.Sequence->GetMovieScene()->AddTrack<UMovieSceneSkeletalAnimationTrack>();
+		UMovieSceneSkeletalAnimationSection* SkeletalSection = CastChecked<UMovieSceneSkeletalAnimationSection>(SkeletalTrack->CreateNewSection());
+		SkeletalTrack->AddSection(*SkeletalSection);
+
+		UPackage* AllowedPackage = CreatePackage(*(Asset.FolderPath + TEXT("/AllowedAnim")));
+		UPackage* DeniedPackage = CreatePackage(*(Asset.FolderPath + TEXT("/DeniedAnim")));
+		const TStrongObjectPtr<UAnimSequence> Allowed(NewObject<UAnimSequence>(AllowedPackage, TEXT("AllowedAnim"), RF_Public | RF_Standalone));
+		const TStrongObjectPtr<UAnimSequence> Denied(NewObject<UAnimSequence>(DeniedPackage, TEXT("DeniedAnim"), RF_Public | RF_Standalone));
+		{
+			UE::SequencerScripting::Tests::FScopedSelectiveAnimationReferences Filter(Asset.Sequence.Get(), Denied->GetPathName());
+			UMovieSceneSectionExtensions::SetSkeletalAnimation(SkeletalSection, Allowed->GetPathName());
+			TestEqual(TEXT("Allowed animation assigned"), SkeletalSection->Params.Animation.Get(), static_cast<UAnimSequenceBase*>(Allowed.Get()));
+			Asset.Sequence->GetOutermost()->SetDirtyFlag(false);
+			const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([SkeletalSection, &Denied]()
+			{
+				UMovieSceneSectionExtensions::SetSkeletalAnimation(SkeletalSection, Denied->GetPathName());
+			});
+			TestTrue(TEXT("Reference policy diagnostic"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("Rejected animation reference")));
+			TestEqual(TEXT("Original animation retained"), SkeletalSection->Params.Animation.Get(), static_cast<UAnimSequenceBase*>(Allowed.Get()));
+			TestFalse(TEXT("Denied reference did not dirty sequence"), Asset.Sequence->GetOutermost()->IsDirty());
+			TestTrue(TEXT("Reference filter received source sequence"), Filter.bSawSourceSequence);
+		}
+		Allowed->ClearFlags(RF_Public | RF_Standalone);
+		Denied->ClearFlags(RF_Public | RF_Standalone);
+		AllowedPackage->SetDirtyFlag(false);
+		DeniedPackage->SetDirtyFlag(false);
+	});
+
+	for (bool bLockSection : { true, false })
+	{
+		It(bLockSection ? TEXT("rejects single-bound and seconds edits on locked sections") : TEXT("rejects single-bound and seconds edits on read-only scenes"), [this, bLockSection]()
+		{
+			UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+			const TRange<FFrameNumber> OriginalRange = Section->GetRange();
+			if (bLockSection)
+			{
+				Section->SetIsLocked(true);
+			}
+			else
+			{
+				Sequence->GetMovieScene()->SetReadOnly(true);
+			}
+			const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+			{
+				UMovieSceneSectionExtensions::SetStartFrame(Section.Get(), 12);
+				UMovieSceneSectionExtensions::SetStartFrameSeconds(Section.Get(), 0.5f);
+				UMovieSceneSectionExtensions::SetEndFrame(Section.Get(), 30);
+				UMovieSceneSectionExtensions::SetEndFrameSeconds(Section.Get(), 2.f);
+				UMovieSceneSectionExtensions::SetRangeSeconds(Section.Get(), 0.f, 3.f);
+			});
+			TestEqual(TEXT("One error per write"), Errors.Num(), 5);
+			TestTrue(TEXT("Read-only diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, bLockSection
+				? TEXT("The owning section is locked and read-only")
+				: TEXT("The owning movie scene is read-only")));
+			TestTrue(TEXT("Range unchanged"), Section->GetRange() == OriginalRange);
+		});
+	}
+
+	for (bool bHidden : { true, false })
+	{
+		It(bHidden ? TEXT("denies seconds, single-bound and auto-size access on hidden assets") : TEXT("denies seconds and single-bound writes on read-only assets"), [this, bHidden]()
+		{
+			UE::SequencerScripting::Tests::FSectionAssetFixture Asset;
+			const TRange<FFrameNumber> OriginalRange = Asset.Section->GetRange();
+			Asset.Sequence->GetOutermost()->SetDirtyFlag(false);
+			TSharedRef<FPathPermissionList> Permissions = bHidden
+				? Asset.AssetTools.GetFolderPermissionList()
+				: Asset.AssetTools.GetWritableFolderPermissionList();
+			Permissions->AddDenyListItem(Asset.Owner, Asset.FolderPath);
+			const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Asset, bHidden]()
+			{
+				if (bHidden)
+				{
+					UMovieSceneSectionExtensions::GetStartFrameSeconds(Asset.Section.Get());
+					UMovieSceneSectionExtensions::GetEndFrameSeconds(Asset.Section.Get());
+					UMovieSceneSectionExtensions::GetAutoSizeHasStartFrame(Asset.Section.Get());
+					UMovieSceneSectionExtensions::GetAutoSizeStartFrame(Asset.Section.Get());
+					UMovieSceneSectionExtensions::GetAutoSizeStartFrameSeconds(Asset.Section.Get());
+					UMovieSceneSectionExtensions::GetAutoSizeHasEndFrame(Asset.Section.Get());
+					UMovieSceneSectionExtensions::GetAutoSizeEndFrame(Asset.Section.Get());
+					UMovieSceneSectionExtensions::GetAutoSizeEndFrameSeconds(Asset.Section.Get());
+				}
+				UMovieSceneSectionExtensions::SetStartFrame(Asset.Section.Get(), 12);
+				UMovieSceneSectionExtensions::SetStartFrameSeconds(Asset.Section.Get(), 0.5f);
+				UMovieSceneSectionExtensions::SetEndFrame(Asset.Section.Get(), 30);
+				UMovieSceneSectionExtensions::SetEndFrameSeconds(Asset.Section.Get(), 2.f);
+				UMovieSceneSectionExtensions::SetRangeSeconds(Asset.Section.Get(), 0.f, 3.f);
+			});
+			TestEqual(TEXT("Permission errors"), Errors.Num(), bHidden ? 13 : 5);
+			TestTrue(TEXT("Permission diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, bHidden
+				? TEXT("The owning asset is not visible in this editor")
+				: TEXT("The owning asset is read-only in this editor")));
+			TestTrue(TEXT("Range unchanged"), Asset.Section->GetRange() == OriginalRange);
+			TestFalse(TEXT("Package stays clean"), Asset.Sequence->GetOutermost()->IsDirty());
+		});
+	}
+
+	It("converts the parent sequence frame of a sub-section and denies hidden hierarchies", [this]()
+	{
+		TStrongObjectPtr<ULevelSequence> Child(NewObject<ULevelSequence>(GetTransientPackage(), NAME_None, RF_Transactional));
+		Child->Initialize();
+		UMovieSceneSubTrack* SubTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneSubTrack>();
+		UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(SubTrack->CreateNewSection());
+		if (!TestNotNull(TEXT("Sub-section"), SubSection))
+		{
+			return;
+		}
+		Child->GetMovieScene()->SetDisplayRate(FFrameRate(24, 1));
+		Child->GetMovieScene()->SetTickResolutionDirectly(FFrameRate(24000, 1));
+		SubSection->SetSequence(Child.Get());
+		// The sub-section starts at parent frame 10, so child frame 5 plays at parent frame 15.
+		SubSection->SetRange(TRange<FFrameNumber>(FFrameNumber(10000), FFrameNumber(20000)));
+		SubTrack->AddSection(*SubSection);
+		int32 ParentFrame = -1;
+		const TArray<FString> VisibleErrors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, SubSection, &ParentFrame]()
+		{
+			ParentFrame = UMovieSceneSectionExtensions::GetParentSequenceFrame(SubSection, 5, Sequence.Get());
+		});
+		TestEqual(TEXT("Visible hierarchy raises nothing"), VisibleErrors.Num(), 0);
+		TestEqual(TEXT("Child frame maps to the parent frame"), ParentFrame, 15);
+
+		UE::SequencerScripting::Tests::FSectionAssetFixture Asset;
+		UMovieSceneSubTrack* HiddenTrack = Asset.Sequence->GetMovieScene()->AddTrack<UMovieSceneSubTrack>();
+		UMovieSceneSubSection* HiddenSubSection = Cast<UMovieSceneSubSection>(HiddenTrack->CreateNewSection());
+		if (!TestNotNull(TEXT("Hidden sub-section"), HiddenSubSection))
+		{
+			return;
+		}
+		HiddenSubSection->SetSequence(Child.Get());
+		HiddenTrack->AddSection(*HiddenSubSection);
+		Asset.AssetTools.GetFolderPermissionList()->AddDenyListItem(Asset.Owner, Asset.FolderPath);
+		int32 Frame = 0;
+		const TArray<FString> HiddenErrors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Asset, HiddenSubSection, &Frame]()
+		{
+			Frame = UMovieSceneSectionExtensions::GetParentSequenceFrame(HiddenSubSection, 7, Asset.Sequence.Get());
+		});
+		TestEqual(TEXT("Hidden hierarchy returns the input frame"), Frame, 7);
+		TestTrue(TEXT("Hidden diagnostic"), UE::SequencerScripting::Tests::IsSingleError(HiddenErrors, TEXT("The owning asset is not visible in this editor")));
+	});
+
+	It("reads and writes roll frames, blend type, completion mode and row index", [this]()
+	{
+		UMovieSceneFloatTrack* FloatTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneFloatTrack>();
+		UMovieSceneSection* FloatSection = FloatTrack->CreateNewSection();
+		FloatTrack->AddSection(*FloatSection);
+		UMovieSceneSectionExtensions::SetPreRollFrames(FloatSection, 5);
+		UMovieSceneSectionExtensions::SetPostRollFrames(FloatSection, 7);
+		TestEqual(TEXT("Pre-roll"), UMovieSceneSectionExtensions::GetPreRollFrames(FloatSection), 5);
+		TestEqual(TEXT("Post-roll"), UMovieSceneSectionExtensions::GetPostRollFrames(FloatSection), 7);
+		UMovieSceneSectionExtensions::SetBlendType(FloatSection, EMovieSceneBlendType::Additive);
+		TestTrue(TEXT("Blend type"), UMovieSceneSectionExtensions::GetBlendType(FloatSection) == EMovieSceneBlendType::Additive);
+		UMovieSceneSectionExtensions::SetCompletionMode(FloatSection, EMovieSceneCompletionMode::KeepState);
+		TestEqual(TEXT("Completion mode"), UMovieSceneSectionExtensions::GetCompletionMode(FloatSection), EMovieSceneCompletionMode::KeepState);
+		UMovieSceneSectionExtensions::SetSectionRowIndex(FloatSection, 2);
+		TestEqual(TEXT("Row index"), UMovieSceneSectionExtensions::GetSectionRowIndex(FloatSection), 2);
+
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([FloatSection]()
+		{
+			UMovieSceneSectionExtensions::SetPreRollFrames(FloatSection, -1);
+			UMovieSceneSectionExtensions::SetPostRollFrames(FloatSection, -1);
+			UMovieSceneSectionExtensions::SetSectionRowIndex(FloatSection, -1);
+		});
+		TestEqual(TEXT("Negative inputs raise"), Errors.Num(), 3);
+		TestEqual(TEXT("Pre-roll retained"), UMovieSceneSectionExtensions::GetPreRollFrames(FloatSection), 5);
+		TestEqual(TEXT("Post-roll retained"), UMovieSceneSectionExtensions::GetPostRollFrames(FloatSection), 7);
+		TestEqual(TEXT("Row retained"), UMovieSceneSectionExtensions::GetSectionRowIndex(FloatSection), 2);
+	});
+
+	It("rejects a blend type the section does not support", [this]()
+	{
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneSectionExtensions::SetBlendType(Section.Get(), EMovieSceneBlendType::Additive);
+		});
+		TestTrue(TEXT("Unsupported blend diagnostic"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("Blend type is not supported by this section")));
+	});
+
+	for (bool bHidden : { true, false })
+	{
+		It(bHidden ? TEXT("denies roll, blend, completion and row access on hidden assets") : TEXT("denies roll, blend, completion and row writes on read-only assets"), [this, bHidden]()
+		{
+			UE::SequencerScripting::Tests::FSectionAssetFixture Asset;
+			Asset.Sequence->GetOutermost()->SetDirtyFlag(false);
+			TSharedRef<FPathPermissionList> Permissions = bHidden
+				? Asset.AssetTools.GetFolderPermissionList()
+				: Asset.AssetTools.GetWritableFolderPermissionList();
+			Permissions->AddDenyListItem(Asset.Owner, Asset.FolderPath);
+			const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Asset, bHidden]()
+			{
+				if (bHidden)
+				{
+					UMovieSceneSectionExtensions::GetPreRollFrames(Asset.Section.Get());
+					UMovieSceneSectionExtensions::GetPostRollFrames(Asset.Section.Get());
+					UMovieSceneSectionExtensions::GetBlendType(Asset.Section.Get());
+					UMovieSceneSectionExtensions::GetCompletionMode(Asset.Section.Get());
+					UMovieSceneSectionExtensions::GetSectionRowIndex(Asset.Section.Get());
+				}
+				UMovieSceneSectionExtensions::SetPreRollFrames(Asset.Section.Get(), 4);
+				UMovieSceneSectionExtensions::SetPostRollFrames(Asset.Section.Get(), 4);
+				UMovieSceneSectionExtensions::SetBlendType(Asset.Section.Get(), EMovieSceneBlendType::Absolute);
+				UMovieSceneSectionExtensions::SetCompletionMode(Asset.Section.Get(), EMovieSceneCompletionMode::KeepState);
+				UMovieSceneSectionExtensions::SetSectionRowIndex(Asset.Section.Get(), 1);
+			});
+			TestEqual(TEXT("Permission errors"), Errors.Num(), bHidden ? 10 : 5);
+			TestTrue(TEXT("Permission diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, bHidden
+				? TEXT("The owning asset is not visible in this editor")
+				: TEXT("The owning asset is read-only in this editor")));
+			TestEqual(TEXT("Pre-roll unchanged"), Asset.Section->GetPreRollFrames(), 0);
+			TestFalse(TEXT("Package stays clean"), Asset.Sequence->GetOutermost()->IsDirty());
+		});
+	}
+
+	It("reads and writes ease durations and rejects negative values", [this]()
+	{
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 0, 100);
+		UMovieSceneSectionEasingExtensions::SetEaseInDuration(Section.Get(), 10);
+		UMovieSceneSectionEasingExtensions::SetEaseOutDuration(Section.Get(), 20);
+		TestEqual(TEXT("Ease in"), UMovieSceneSectionEasingExtensions::GetEaseInDuration(Section.Get()), 10);
+		TestEqual(TEXT("Ease out"), UMovieSceneSectionEasingExtensions::GetEaseOutDuration(Section.Get()), 20);
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneSectionEasingExtensions::SetEaseInDuration(Section.Get(), -1);
+			UMovieSceneSectionEasingExtensions::SetEaseOutDuration(Section.Get(), -1);
+			TestEqual(TEXT("Null ease in"), UMovieSceneSectionEasingExtensions::GetEaseInDuration(nullptr), 0);
+		});
+		TestEqual(TEXT("Negative and null raise"), Errors.Num(), 3);
+		TestEqual(TEXT("Ease in retained"), UMovieSceneSectionEasingExtensions::GetEaseInDuration(Section.Get()), 10);
+		TestEqual(TEXT("Ease out retained"), UMovieSceneSectionEasingExtensions::GetEaseOutDuration(Section.Get()), 20);
+	});
+
+	for (bool bHidden : { true, false })
+	{
+		It(bHidden ? TEXT("denies ease reads and writes on hidden assets") : TEXT("denies ease writes on read-only assets"), [this, bHidden]()
+		{
+			UE::SequencerScripting::Tests::FSectionAssetFixture Asset;
+			Asset.Sequence->GetOutermost()->SetDirtyFlag(false);
+			TSharedRef<FPathPermissionList> Permissions = bHidden
+				? Asset.AssetTools.GetFolderPermissionList()
+				: Asset.AssetTools.GetWritableFolderPermissionList();
+			Permissions->AddDenyListItem(Asset.Owner, Asset.FolderPath);
+			const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Asset, bHidden]()
+			{
+				if (bHidden)
+				{
+					UMovieSceneSectionEasingExtensions::GetEaseInDuration(Asset.Section.Get());
+					UMovieSceneSectionEasingExtensions::GetEaseOutDuration(Asset.Section.Get());
+				}
+				UMovieSceneSectionEasingExtensions::SetEaseInDuration(Asset.Section.Get(), 3);
+				UMovieSceneSectionEasingExtensions::SetEaseOutDuration(Asset.Section.Get(), 3);
+			});
+			TestEqual(TEXT("Permission errors"), Errors.Num(), bHidden ? 4 : 2);
+			TestTrue(TEXT("Permission diagnostic"), UE::SequencerScripting::Tests::AllErrorsContain(Errors, bHidden
+				? TEXT("The owning asset is not visible in this editor")
+				: TEXT("The owning asset is read-only in this editor")));
+			TestFalse(TEXT("Manual ease-in not set"), Asset.Section->Easing.bManualEaseIn);
+			TestFalse(TEXT("Package stays clean"), Asset.Sequence->GetOutermost()->IsDirty());
+		});
+	}
+
+	for (bool bHiddenDestination : { true, false })
+	{
+		It(bHiddenDestination ? TEXT("denies camera binding edits on hidden destination sequences") : TEXT("denies camera binding edits on read-only destination sequences"), [this, bHiddenDestination]()
+		{
+			UE::SequencerScripting::Tests::FSectionAssetFixture Asset;
+			UMovieSceneCameraCutTrack* CutTrack = Cast<UMovieSceneCameraCutTrack>(Asset.Sequence->GetMovieScene()->AddCameraCutTrack(UMovieSceneCameraCutTrack::StaticClass()));
+			UMovieSceneCameraCutSection* CutSection = CutTrack ? Cast<UMovieSceneCameraCutSection>(CutTrack->CreateNewSection()) : nullptr;
+			if (!TestNotNull(TEXT("Camera cut section"), CutSection))
+			{
+				return;
+			}
+			CutTrack->AddSection(*CutSection);
+			const FGuid CameraGuid = Asset.Sequence->GetMovieScene()->AddPossessable(TEXT("Camera"), UObject::StaticClass());
+			const FMovieSceneBindingProxy CameraBinding(CameraGuid, Asset.Sequence.Get());
+			const FMovieSceneObjectBindingID OriginalBinding = CutSection->GetCameraBindingID();
+			Asset.Sequence->GetOutermost()->SetDirtyFlag(false);
+			TSharedRef<FPathPermissionList> Permissions = bHiddenDestination
+				? Asset.AssetTools.GetFolderPermissionList()
+				: Asset.AssetTools.GetWritableFolderPermissionList();
+			Permissions->AddDenyListItem(Asset.Owner, Asset.FolderPath);
+			const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([CutSection, &CameraBinding]()
+			{
+				UMovieSceneSectionExtensions::SetCameraCutBinding(CutSection, CameraBinding);
+			});
+			TestTrue(TEXT("Permission diagnostic"), UE::SequencerScripting::Tests::IsSingleError(Errors, bHiddenDestination
+				? TEXT("The owning asset is not visible in this editor")
+				: TEXT("The owning asset is read-only in this editor")));
+			TestTrue(TEXT("Camera binding unchanged"), CutSection->GetCameraBindingID() == OriginalBinding);
+			TestFalse(TEXT("Package stays clean"), Asset.Sequence->GetOutermost()->IsDirty());
+		});
+	}
+
+	It("denies a camera binding sourced from a hidden sequence", [this]()
+	{
+		UE::SequencerScripting::Tests::FSectionAssetFixture Asset;
+		const FGuid CameraGuid = Asset.Sequence->GetMovieScene()->AddPossessable(TEXT("Camera"), UObject::StaticClass());
+		const FMovieSceneBindingProxy CameraBinding(CameraGuid, Asset.Sequence.Get());
+		UMovieSceneCameraCutTrack* CutTrack = Cast<UMovieSceneCameraCutTrack>(Sequence->GetMovieScene()->AddCameraCutTrack(UMovieSceneCameraCutTrack::StaticClass()));
+		UMovieSceneCameraCutSection* CutSection = CutTrack ? Cast<UMovieSceneCameraCutSection>(CutTrack->CreateNewSection()) : nullptr;
+		if (!TestNotNull(TEXT("Camera cut section"), CutSection))
+		{
+			return;
+		}
+		CutTrack->AddSection(*CutSection);
+		const FMovieSceneObjectBindingID OriginalBinding = CutSection->GetCameraBindingID();
+		Asset.AssetTools.GetFolderPermissionList()->AddDenyListItem(Asset.Owner, Asset.FolderPath);
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this, CutSection, &CameraBinding]()
+		{
+			UMovieSceneSectionExtensions::SetCameraCutBinding(CutSection, CameraBinding, Sequence.Get());
+		});
+		TestTrue(TEXT("Source visibility diagnostic"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("The owning asset is not visible in this editor")));
+		TestTrue(TEXT("Camera binding unchanged"), CutSection->GetCameraBindingID() == OriginalBinding);
+	});
+
+	It("assigns a skeletal animation from a short asset path", [this]()
+	{
+		UE::SequencerScripting::Tests::FSectionAssetFixture Asset;
+		UMovieSceneSkeletalAnimationTrack* SkeletalTrack = Asset.Sequence->GetMovieScene()->AddTrack<UMovieSceneSkeletalAnimationTrack>();
+		UMovieSceneSkeletalAnimationSection* SkeletalSection = CastChecked<UMovieSceneSkeletalAnimationSection>(SkeletalTrack->CreateNewSection());
+		SkeletalTrack->AddSection(*SkeletalSection);
+		UPackage* AnimPackage = CreatePackage(*(Asset.FolderPath + TEXT("/ShortPathAnim")));
+		const TStrongObjectPtr<UAnimSequence> Anim(NewObject<UAnimSequence>(AnimPackage, TEXT("ShortPathAnim"), RF_Public | RF_Standalone));
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([&SkeletalSection, &Anim]()
+		{
+			UMovieSceneSectionExtensions::SetSkeletalAnimation(SkeletalSection, Anim->GetOutermost()->GetName());
+		});
+		TestEqual(TEXT("Short path raises nothing"), Errors.Num(), 0);
+		TestEqual(TEXT("Short path resolves the animation"), SkeletalSection->Params.Animation.Get(), static_cast<UAnimSequenceBase*>(Anim.Get()));
+		Anim->ClearFlags(RF_Public | RF_Standalone);
+		AnimPackage->SetDirtyFlag(false);
+	});
+
+	It("reports a missing or path-denied skeletal animation without mutation", [this]()
+	{
+		UE::SequencerScripting::Tests::FSectionAssetFixture Asset;
+		UMovieSceneSkeletalAnimationTrack* SkeletalTrack = Asset.Sequence->GetMovieScene()->AddTrack<UMovieSceneSkeletalAnimationTrack>();
+		UMovieSceneSkeletalAnimationSection* SkeletalSection = CastChecked<UMovieSceneSkeletalAnimationSection>(SkeletalTrack->CreateNewSection());
+		SkeletalTrack->AddSection(*SkeletalSection);
+		UPackage* DeniedPackage = CreatePackage(*(Asset.FolderPath + TEXT("/PathDeniedAnim")));
+		const TStrongObjectPtr<UAnimSequence> Denied(NewObject<UAnimSequence>(DeniedPackage, TEXT("PathDeniedAnim"), RF_Public | RF_Standalone));
+		Asset.Sequence->GetOutermost()->SetDirtyFlag(false);
+
+		AddExpectedErrorPlain(TEXT("Failed to find object"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedErrorPlain(TEXT("Failed to load"), EAutomationExpectedErrorFlags::Contains, -1);
+		const TArray<FString> MissingErrors = UE::SequencerScripting::Tests::CaptureScriptErrors([&Asset, SkeletalSection]()
+		{
+			UMovieSceneSectionExtensions::SetSkeletalAnimation(SkeletalSection, Asset.FolderPath + TEXT("/PathDeniedAnim.MissingAnim"));
+			UMovieSceneSectionExtensions::SetSkeletalAnimation(SkeletalSection, FString());
+		});
+		TestEqual(TEXT("Missing and empty paths raise"), MissingErrors.Num(), 2);
+		TestTrue(TEXT("Not-found diagnostic"), UE::SequencerScripting::Tests::HasError(MissingErrors, TEXT("Animation not found")));
+		TestTrue(TEXT("Empty-path diagnostic"), UE::SequencerScripting::Tests::HasError(MissingErrors, TEXT("Animation asset path is empty")));
+
+		const FString DeniedPrefix = Asset.FolderPath + TEXT("/PathDeniedAnim");
+		IAssetTools::Get().RegisterIsObjectPathAllowedDelegate(Asset.Owner, FIsObjectPathAllowed::CreateLambda(
+			[DeniedPrefix](const FString& Path, FText*) { return !Path.StartsWith(DeniedPrefix); }));
+		UE::SequencerScripting::InvalidateAssetAccessCache();
+		const TArray<FString> DeniedErrors = UE::SequencerScripting::Tests::CaptureScriptErrors([SkeletalSection, &Denied]()
+		{
+			UMovieSceneSectionExtensions::SetSkeletalAnimation(SkeletalSection, Denied->GetPathName());
+		});
+		IAssetTools::Get().UnregisterIsObjectPathAllowedDelegate(Asset.Owner);
+		UE::SequencerScripting::InvalidateAssetAccessCache();
+		TestTrue(TEXT("Path diagnostic"), UE::SequencerScripting::Tests::IsSingleError(DeniedErrors, TEXT("Animation asset path is not allowed in this editor")));
+		TestNull(TEXT("No animation assigned"), SkeletalSection->Params.Animation.Get());
+		TestFalse(TEXT("Package stays clean"), Asset.Sequence->GetOutermost()->IsDirty());
+		Denied->ClearFlags(RF_Public | RF_Standalone);
+		DeniedPackage->SetDirtyFlag(false);
+	});
+
+	It("moves single bounds and seconds-based ranges to the requested times", [this]()
+	{
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+		UMovieSceneSectionExtensions::SetStartFrame(Section.Get(), 12);
+		TestEqual(TEXT("Start frame"), UMovieSceneSectionExtensions::GetStartFrame(Section.Get()), 12);
+		TestEqual(TEXT("End frame untouched"), UMovieSceneSectionExtensions::GetEndFrame(Section.Get()), 20);
+		UMovieSceneSectionExtensions::SetEndFrame(Section.Get(), 30);
+		TestEqual(TEXT("End frame"), UMovieSceneSectionExtensions::GetEndFrame(Section.Get()), 30);
+		TestEqual(TEXT("Start frame retained"), UMovieSceneSectionExtensions::GetStartFrame(Section.Get()), 12);
+		UMovieSceneSectionExtensions::SetStartFrameSeconds(Section.Get(), 1.f);
+		TestEqual(TEXT("Start seconds"), UMovieSceneSectionExtensions::GetStartFrameSeconds(Section.Get()), 1.f, 0.001f);
+		TestEqual(TEXT("Start tick"), Section->GetRange().GetLowerBoundValue().Value, 24000);
+		UMovieSceneSectionExtensions::SetEndFrameSeconds(Section.Get(), 2.f);
+		TestEqual(TEXT("End seconds"), UMovieSceneSectionExtensions::GetEndFrameSeconds(Section.Get()), 2.f, 0.001f);
+		TestTrue(TEXT("End exclusive"), Section->GetRange().GetUpperBound().IsExclusive());
+		UMovieSceneSectionExtensions::SetRangeSeconds(Section.Get(), 0.5f, 1.5f);
+		TestEqual(TEXT("Range start tick"), Section->GetRange().GetLowerBoundValue().Value, 12000);
+		TestEqual(TEXT("Range end tick"), Section->GetRange().GetUpperBoundValue().Value, 36000);
+	});
+
+	It("reports no auto-size bounds for a section without an auto-size range", [this]()
+	{
+		TestFalse(TEXT("No auto-size start"), UMovieSceneSectionExtensions::GetAutoSizeHasStartFrame(Section.Get()));
+		TestFalse(TEXT("No auto-size end"), UMovieSceneSectionExtensions::GetAutoSizeHasEndFrame(Section.Get()));
+	});
+
+	It("assigns a camera binding from the same sequence to the camera cut section", [this]()
+	{
+		const FGuid CameraGuid = Sequence->GetMovieScene()->AddPossessable(TEXT("Camera"), UObject::StaticClass());
+		const FMovieSceneBindingProxy CameraBinding(CameraGuid, Sequence.Get());
+		UMovieSceneCameraCutTrack* CutTrack = Cast<UMovieSceneCameraCutTrack>(Sequence->GetMovieScene()->AddCameraCutTrack(UMovieSceneCameraCutTrack::StaticClass()));
+		UMovieSceneCameraCutSection* CutSection = CutTrack ? Cast<UMovieSceneCameraCutSection>(CutTrack->CreateNewSection()) : nullptr;
+		if (!TestNotNull(TEXT("Camera cut section"), CutSection))
+		{
+			return;
+		}
+		CutTrack->AddSection(*CutSection);
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([CutSection, &CameraBinding]()
+		{
+			UMovieSceneSectionExtensions::SetCameraCutBinding(CutSection, CameraBinding);
+		});
+		TestEqual(TEXT("Assignment raises nothing"), Errors.Num(), 0);
+		TestTrue(TEXT("Camera binding assigned"), CutSection->GetCameraBindingID().IsValid());
+		TestEqual(TEXT("Camera binding guid"), CutSection->GetCameraBindingID().GetGuid(), CameraGuid);
+	});
+
+	It("rejects bounding a section edge to a playback bound that would invert its range", [this]()
+	{
+		// The playback range is [2, 12) display frames (ticks 2000 to 12000).
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 0, 1);
+		TRange<FFrameNumber> OriginalRange = Section->GetRange();
+		TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneSectionExtensions::SetStartFrameBounded(Section.Get(), true);
+		});
+		TestTrue(TEXT("Start diagnostic"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("The playback range start lies after the section's end")));
+		TestTrue(TEXT("Range unchanged after the start request"), Section->GetRange() == OriginalRange);
+
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 30, 40);
+		OriginalRange = Section->GetRange();
+		Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([this]()
+		{
+			UMovieSceneSectionExtensions::SetEndFrameBounded(Section.Get(), true);
+		});
+		TestTrue(TEXT("End diagnostic"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("The playback range end lies before the section's start")));
+		TestTrue(TEXT("Range unchanged after the end request"), Section->GetRange() == OriginalRange);
+
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 3, 8);
+		UMovieSceneSectionExtensions::SetStartFrameBounded(Section.Get(), true);
+		TestEqual(TEXT("A consistent bound is applied"), Section->GetRange().GetLowerBoundValue().Value, 2000);
+		TestEqual(TEXT("The other bound is untouched"), Section->GetRange().GetUpperBoundValue().Value, 8000);
+	});
+
+	It("rejects a skeletal animation in a hidden folder before loading it", [this]()
+	{
+		UE::SequencerScripting::Tests::FSectionAssetFixture Asset;
+		UMovieSceneSkeletalAnimationTrack* SkeletalTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneSkeletalAnimationTrack>();
+		UMovieSceneSkeletalAnimationSection* SkeletalSection = SkeletalTrack ? Cast<UMovieSceneSkeletalAnimationSection>(SkeletalTrack->CreateNewSection()) : nullptr;
+		if (!TestNotNull(TEXT("Skeletal section"), SkeletalSection))
+		{
+			return;
+		}
+		SkeletalTrack->AddSection(*SkeletalSection);
+		UPackage* HiddenPackage = CreatePackage(*(Asset.FolderPath + TEXT("/HiddenAnim")));
+		const TStrongObjectPtr<UAnimSequence> Hidden(NewObject<UAnimSequence>(HiddenPackage, TEXT("HiddenAnim"), RF_Public | RF_Standalone));
+		// The registry entry is what the check reads, so the asset is rejected without being loaded.
+		FAssetRegistryModule::AssetCreated(Hidden.Get());
+		Asset.AssetTools.GetFolderPermissionList()->AddDenyListItem(Asset.Owner, Asset.FolderPath);
+		const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([SkeletalSection, &Hidden]()
+		{
+			UMovieSceneSectionExtensions::SetSkeletalAnimation(SkeletalSection, Hidden->GetPathName());
+		});
+		TestTrue(TEXT("Hidden diagnostic"), UE::SequencerScripting::Tests::IsSingleError(Errors, TEXT("The animation asset is not visible in this editor")));
+		TestNull(TEXT("No animation assigned"), SkeletalSection->Params.Animation.Get());
+		FAssetRegistryModule::AssetDeleted(Hidden.Get());
+		Hidden->ClearFlags(RF_Public | RF_Standalone);
+		HiddenPackage->SetDirtyFlag(false);
+	});
+
+	It("records range and bound edits in the caller's transaction", [this]()
+	{
+		if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
+		{
+			return;
+		}
+		UMovieSceneSectionExtensions::SetRange(Section.Get(), 10, 20);
+		const TRange<FFrameNumber> OriginalRange = Section->GetRange();
+		// Keeps the original undo buffer referenced while the guard swaps it out.
+		const TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+		const TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+		TestBuffer->Initialize(1024 * 1024);
+		TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+		{
+			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneSectionExtensionsTests", "EditRange", "Edit section range"));
+			UMovieSceneSectionExtensions::SetRange(Section.Get(), 30, 40);
+			UMovieSceneSectionExtensions::SetStartFrameBounded(Section.Get(), false);
+			UMovieSceneSectionExtensions::SetEndFrameBounded(Section.Get(), false);
+		}
+		TestFalse(TEXT("Edited start open"), Section->HasStartFrame());
+		TestFalse(TEXT("Edited end open"), Section->HasEndFrame());
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Range restored"), Section->GetRange() == OriginalRange);
+		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
+		TestFalse(TEXT("Redo start open"), Section->HasStartFrame());
+		TestFalse(TEXT("Redo end open"), Section->HasEndFrame());
+	});
+}
+
+#endif

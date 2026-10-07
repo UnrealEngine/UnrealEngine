@@ -1661,8 +1661,14 @@ UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::InsertLayer(int3
 	// Insert at the specified position
 	Layers.Insert(NewLayer, InsertIndex);
 
-	// Update row indices for all layers from InsertIndex onwards
-	for (int32 LayerIndex = InsertIndex; LayerIndex < Layers.Num(); ++LayerIndex)
+	RefreshLayerRowIndices(InsertIndex);
+
+	return NewLayer;
+}
+
+void UMovieSceneAnimationMixerTrack::RefreshLayerRowIndices(int32 StartIndex)
+{
+	for (int32 LayerIndex = StartIndex; LayerIndex < Layers.Num(); ++LayerIndex)
 	{
 		UMovieSceneAnimationMixerLayer* Layer = Layers[LayerIndex];
 		if (!Layer)
@@ -1706,8 +1712,40 @@ UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::InsertLayer(int3
 			}
 		}
 	}
+}
 
-	return NewLayer;
+bool UMovieSceneAnimationMixerTrack::RemoveLayer(int32 LayerIndex)
+{
+	if (!Layers.IsValidIndex(LayerIndex))
+	{
+		return false;
+	}
+
+	Modify();
+
+	if (UMovieSceneAnimationMixerLayer* Layer = Layers[LayerIndex])
+	{
+		if (UMovieSceneTrack* ChildTrack = Layer->GetChildTrack())
+		{
+			RemoveChildTrack(ChildTrack);
+		}
+
+		// The public section removal cleans the layer up and cascades to transitions, so work from a copy and skip
+		// sections a cascade has already taken out.
+		TArray<TObjectPtr<UMovieSceneSection>> SectionsToRemove = Layer->GetSections();
+		for (UMovieSceneSection* Section : SectionsToRemove)
+		{
+			if (Section && GetAllSections().Contains(Section))
+			{
+				UMovieSceneTrack::RemoveSection(*Section);
+			}
+		}
+	}
+
+	Layers.RemoveAt(LayerIndex);
+	RefreshLayerRowIndices(LayerIndex);
+	InvalidateAccumulatedOffsetCache();
+	return true;
 }
 
 void UMovieSceneAnimationMixerTrack::InvalidateAccumulatedOffsetCache()

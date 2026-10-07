@@ -3,11 +3,14 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "ToolsetCore/ToolsetProvider.h"
 #include "Math/Transform.h"
 #include "MovieSceneBoneMatchData.h"
 
 #include "MovieSceneRootMotionDecorationExtensions.generated.h"
 
+class UAsyncFunctionResultVoid;
 class UMovieSceneAnimationMixerTrack;
 class UMovieSceneRootMotionSettingsDecoration;
 class UMovieSceneSection;
@@ -167,6 +170,38 @@ struct FMovieSceneMixerPoseScriptingResult
 	TArray<FName> MissingBoneNames;
 };
 
+/** Completes with the bone match diagnostics once the editor world has evaluated. */
+UCLASS(MinimalAPI)
+class UMovieSceneBoneMatchDiagnosticsAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintReadOnly, Category = "Sequencer|AnimMixer")
+	FMovieSceneBoneMatchDiagnostics Value;
+
+	bool SetValue(FMovieSceneBoneMatchDiagnostics InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
+
+/** Completes with the mixer pose once the editor world has evaluated. */
+UCLASS(MinimalAPI)
+class UMovieSceneMixerPoseAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintReadOnly, Category = "Sequencer|AnimMixer")
+	FMovieSceneMixerPoseScriptingResult Value;
+
+	bool SetValue(FMovieSceneMixerPoseScriptingResult InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
+
 /**
  * Function library for root-motion operations that require evaluating the
  * sequence in the editor (bone matching, re-centering). The mode/keep-state/
@@ -184,11 +219,12 @@ struct FMovieSceneMixerPoseScriptingResult
  * Settings must be the decoration hosted by the Section passed alongside it; a
  * mismatched pair is rejected with an error and leaves both decorations unchanged.
  *
- * All three functions return false on failure and report the reason. Treat false as
- * "check the log" rather than mapping it to a specific cause.
+ * The functions that write return false on failure and report the reason through a
+ * script error. Treat false as "check the log" rather than mapping it to a specific
+ * cause. The *Async variants report the reason through the result's Error instead.
  */
 UCLASS()
-class UMovieSceneRootMotionDecorationExtensions : public UBlueprintFunctionLibrary
+class UMovieSceneRootMotionDecorationExtensions : public UBlueprintFunctionLibrary, public IToolsetProvider
 {
 	GENERATED_BODY()
 
@@ -278,7 +314,7 @@ public:
 	 * Read the bone match stored on this decoration: its settings, the MatchTransform applied at runtime,
 	 * and whether it is valid. Does not evaluate anything and needs no active sequencer.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Sequencer|AnimMixer|RootMotion")
+	UFUNCTION(BlueprintPure, Category = "Sequencer|AnimMixer|RootMotion", meta=(AICallable, AIAccessMode="Read"))
 	static UE_API FMovieSceneBoneMatchScriptingData GetBoneMatch(UMovieSceneRootMotionSettingsDecoration* Settings);
 
 	/**
@@ -325,6 +361,72 @@ public:
 		const TArray<UMovieSceneSection*>& ExcludeSections,
 		int32 MaxRow = -1,
 		bool bSkipRootMotionConversion = false);
+
+	/** SetBoneMatch with completion after the editor world has evaluated the resulting state. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API UAsyncFunctionResultVoid* SetBoneMatchAsync(
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		UMovieSceneSection* TargetSection,
+		FName BoneName,
+		UMovieSceneSection* ReferenceSection,
+		EBoneMatchTimeMode TimeMode,
+		bool bMatchLocationX = true,
+		bool bMatchLocationY = true,
+		bool bMatchLocationZ = false,
+		bool bMatchRotationX = false,
+		bool bMatchRotationY = false,
+		bool bMatchRotationZ = true,
+		EBoneMatchRotationReference RotationReference = EBoneMatchRotationReference::MatchedBone);
+
+	/** ClearBoneMatch with completion after the editor world has evaluated the resulting state. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API UAsyncFunctionResultVoid* ClearBoneMatchAsync(
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		UMovieSceneSection* Section);
+
+	/** RecenterRootTransform with completion after the editor world has evaluated the resulting state. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API UAsyncFunctionResultVoid* RecenterRootTransformAsync(
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		UMovieSceneSection* Section);
+
+	/**
+	 * ComputeBoneMatchDiagnostics, evaluated after the next editor world tick so edits made just before the call
+	 * are reflected. Changes nothing. A match that
+	 * was evaluated but could not be computed still completes, with bIsValid false and the partial evaluation
+	 * that explains it. The result fails for missing arguments, inaccessible sections, or when no Sequencer is
+	 * focused on the section's sequence.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API UMovieSceneBoneMatchDiagnosticsAsyncResult* ComputeBoneMatchDiagnosticsAsync(
+		UMovieSceneSection* TargetSection,
+		FName BoneName,
+		UMovieSceneSection* ReferenceSection,
+		EBoneMatchTimeMode TimeMode,
+		bool bMatchLocationX = true,
+		bool bMatchLocationY = true,
+		bool bMatchLocationZ = false,
+		bool bMatchRotationX = false,
+		bool bMatchRotationY = false,
+		bool bMatchRotationZ = true,
+		EBoneMatchRotationReference RotationReference = EBoneMatchRotationReference::MatchedBone);
+
+	/**
+	 * EvaluateMixerPose, evaluated after the next editor world tick so edits made just before the call are
+	 * reflected. Changes nothing. An empty evaluation
+	 * still completes, with bIsValid false. The result fails for a missing or inaccessible track, or when no
+	 * Sequencer is focused on the track's sequence.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API UMovieSceneMixerPoseAsyncResult* EvaluateMixerPoseAsync(
+		UMovieSceneAnimationMixerTrack* Track,
+		double Frame,
+		const TArray<FName>& BoneNames,
+		const TArray<UMovieSceneSection*>& IncludeOnlySections,
+		const TArray<UMovieSceneSection*>& ExcludeSections,
+		int32 MaxRow = -1,
+		bool bSkipRootMotionConversion = false);
+
 };
 
 #undef UE_API

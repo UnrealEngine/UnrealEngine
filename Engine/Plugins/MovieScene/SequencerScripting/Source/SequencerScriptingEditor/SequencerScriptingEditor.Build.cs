@@ -23,6 +23,7 @@ public class SequencerScriptingEditor : ModuleRules
 			new string[]
 			{
 				"Core",
+				"ToolsetCore",
 				"TimeManagement",
 				"MovieScene",
 				"MovieSceneCaptureDialog",
@@ -37,7 +38,10 @@ public class SequencerScriptingEditor : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"AssetTools",
+				"AssetRegistry",
 				"Engine",
+				"Json",
 				"Kismet",
 				"PythonScriptPlugin",
 				"Slate",

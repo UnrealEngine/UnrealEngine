@@ -7,6 +7,7 @@
 #include "Channels/MovieSceneByteChannel.h"
 #include "KeyParams.h"
 #include "MovieSceneTimeUnit.h"
+#include "SequencerScriptingAccess.h"
 
 #include "MovieSceneScriptingByte.generated.h"
 
@@ -38,7 +39,14 @@ public:
 	* @param TimeUnit		Should the NewFrameNumber be interpreted as Display Rate frames or in Tick Resolution?
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Time (Enum)"))
-	void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) { SetTimeInChannel(KeyHandle, OwningSequence, OwningSection, NewFrameNumber, TimeUnit, SubFrame); }
+	void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
+	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
+		SetTimeInChannel(KeyHandle, OwningSequence, OwningSection, NewFrameNumber, TimeUnit, SubFrame);
+	}
 
 	/**
 	* Gets the value for this key from the owning channel.
@@ -57,6 +65,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Value (Enum)"))
 	void SetValue(uint8 InNewValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		SetValueInChannel(KeyHandle, OwningSection, InNewValue);
 	}
 };
@@ -69,6 +81,12 @@ class UMovieSceneScriptingByteChannel : public UMovieSceneScriptingChannel
 	using Impl = TMovieSceneScriptingChannel<FMovieSceneByteChannel, UMovieSceneScriptingByteKey, uint8>;
 	
 public:
+	/** Checks the owning sequence and section, raising on failure; bRequireWritable also rejects read-only owners. */
+	bool CheckScriptingAccess(bool bRequireWritable) const
+	{
+		return UE::SequencerScripting::CheckScriptingChannelAccess(OwningSequence.Get(), OwningSection.Get(), bRequireWritable);
+	}
+
 	/**
 	* Add a key to this channel. This initializes a new key and returns a reference to it.
 	* @param	InTime			The frame this key should go on. Respects TimeUnit to determine if it is a display rate frame or a tick resolution frame.
@@ -81,15 +99,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Add Key (Enum)"))
 	UMovieSceneScriptingByteKey* AddKey(const FFrameNumber& InTime, uint8 NewValue, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate, EMovieSceneKeyInterpolation InInterpolation = EMovieSceneKeyInterpolation::Auto)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return nullptr;
+		}
 		return Impl::AddKeyInChannel(ChannelHandle, OwningSequence, OwningSection, InTime, NewValue, SubFrame, TimeUnit, InInterpolation);
 	}
 
 	/**
-	* Removes the specified key. Does nothing if the key is not specified or the key belongs to another channel.
+	* Removes the specified key. Raises a script error if the channel is not writable or the key belongs to another channel; a null key does nothing.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Key (Enum)"))
 	virtual void RemoveKey(UMovieSceneScriptingKey* Key)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::RemoveKeyFromChannel(ChannelHandle, Key);
 	}
 
@@ -101,6 +127,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys (Enum)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeys() const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		return Impl::GetKeysInChannel(ChannelHandle, OwningSequence, OwningSection);
 	}
 
@@ -113,6 +143,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys By Index (Enum)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeysByIndex(const TArray<int32>& Indices) const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		return Impl::GetKeysInChannelByIndex(ChannelHandle, OwningSequence, OwningSection, Indices);
 	}
 
@@ -123,6 +157,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Default (Enum)"))
 	void SetDefault(uint8 InDefaultValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::SetDefaultInChannel(ChannelHandle, OwningSequence, OwningSection, InDefaultValue);
 	}
 
@@ -133,6 +171,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Default (Enum)"))
 	uint8 GetDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return 0;
+		}
 		TOptional<uint8> DefaultValue = Impl::GetDefaultFromChannel(ChannelHandle);
 		return DefaultValue.IsSet() ? DefaultValue.GetValue() : 0;
 	}
@@ -143,6 +185,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Default (Enum)"))
 	void RemoveDefault()
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::RemoveDefaultFromChannel(ChannelHandle, OwningSequence, OwningSection);
 	}
 
@@ -152,6 +198,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Has Default (Enum)"))
 	bool HasDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return false;
+		}
 		return Impl::GetDefaultFromChannel(ChannelHandle).IsSet();
 	}
 
@@ -161,8 +211,9 @@ public:
 	* up the value via the channel's associated UEnum.
 	*
 	* @return true on success; false if the channel handle is invalid, the channel has
-	*         no associated enum, the name does not resolve, or the resolved enum value
-	*         does not fit in the channel's uint8 storage.
+	*         no associated enum, the name does not resolve, the resolved enum value
+	*         does not fit in the channel's uint8 storage, or the channel is not writable
+	*         (the last case also raises a script error).
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Default By Name (Enum)"))
 	bool SetDefaultByName(FName EnumValueName)
@@ -187,6 +238,10 @@ public:
 		// different entry (256 -> 0, 300 -> 44) while still reporting success, and
 		// GetDefaultName() would then report the wrong name or NAME_None.
 		if (Value < 0 || Value > static_cast<int64>(MAX_uint8))
+		{
+			return false;
+		}
+		if (!CheckScriptingAccess(true))
 		{
 			return false;
 		}
@@ -223,6 +278,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Transform (Enum)"))
 	void Transform(FFrameNumber OffsetFrame, double Scale, FFrameNumber PivotFrame, FSequencerScriptingRange ScriptingRange, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::TransformKeysInChannel(ChannelHandle, OwningSequence, OwningSection, OffsetFrame, Scale, PivotFrame, ScriptingRange, TimeUnit);
 	}
 

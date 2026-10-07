@@ -7,6 +7,7 @@
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "KeyParams.h"
 #include "MovieSceneTimeUnit.h"
+#include "SequencerScriptingAccess.h"
 
 #include "MovieSceneScriptingDouble.generated.h"
 
@@ -40,7 +41,14 @@ public:
 	* @param TimeUnit		Should the NewFrameNumber be interpreted as Display Rate frames or in Tick Resolution?
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Time (Double)"))
-	void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) { SetTimeInChannel(KeyHandle, OwningSequence, OwningSection, NewFrameNumber, TimeUnit, SubFrame); }
+	void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
+	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
+		SetTimeInChannel(KeyHandle, OwningSequence, OwningSection, NewFrameNumber, TimeUnit, SubFrame);
+	}
 
 	/**
 	* Gets the value for this key from the owning channel.
@@ -59,6 +67,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Value (Double)"))
 	void SetValue(double InNewValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.Value = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -81,6 +93,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetInterpolationMode(ERichCurveInterpMode InNewValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.InterpMode = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -103,6 +119,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetTangentMode(ERichCurveTangentMode InNewValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.TangentMode = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -125,6 +145,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetArriveTangent(float InNewValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.ArriveTangent = InNewValue;
@@ -148,6 +172,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetLeaveTangent(float InNewValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.LeaveTangent = InNewValue;
@@ -171,6 +199,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetTangentWeightMode(ERichCurveTangentWeightMode InNewValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.TangentWeightMode = InNewValue;
@@ -194,6 +226,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetArriveTangentWeight(float InNewValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.ArriveTangentWeight = InNewValue;
@@ -217,6 +253,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetLeaveTangentWeight(float InNewValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.LeaveTangentWeight = InNewValue;
@@ -232,6 +272,12 @@ class UMovieSceneScriptingDoubleChannel : public UMovieSceneScriptingChannel
 	using Impl = TMovieSceneScriptingChannel<FMovieSceneDoubleChannel, UMovieSceneScriptingDoubleKey, double>;
 
 public:
+	/** Checks the owning sequence and section, raising on failure; bRequireWritable also rejects read-only owners. */
+	bool CheckScriptingAccess(bool bRequireWritable) const
+	{
+		return UE::SequencerScripting::CheckScriptingChannelAccess(OwningSequence.Get(), OwningSection.Get(), bRequireWritable);
+	}
+
 	/**
 	* Add a key to this channel. This initializes a new key and returns a reference to it.
 	* @param	InTime			The frame this key should go on. Respects TimeUnit to determine if it is a display rate frame or a tick resolution frame.
@@ -244,15 +290,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Add Key (Double)"))
 	UMovieSceneScriptingDoubleKey* AddKey(const FFrameNumber& InTime, double NewValue, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate, EMovieSceneKeyInterpolation InInterpolation = EMovieSceneKeyInterpolation::Auto)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return nullptr;
+		}
 		return Impl::AddKeyInChannel(ChannelHandle, OwningSequence, OwningSection, InTime, NewValue, SubFrame, TimeUnit, InInterpolation);
 	}
 
 	/**
-	* Removes the specified key. Does nothing if the key is not specified or the key belongs to another channel.
+	* Removes the specified key. Raises a script error if the channel is not writable or the key belongs to another channel; a null key does nothing.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Key (Double)"))
 	virtual void RemoveKey(UMovieSceneScriptingKey* Key)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::RemoveKeyFromChannel(ChannelHandle, Key);
 	}
 
@@ -264,6 +318,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys (Double)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeys() const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		return Impl::GetKeysInChannel(ChannelHandle, OwningSequence, OwningSection);
 	}
 
@@ -276,6 +334,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys By Index (Double)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeysByIndex(const TArray<int32>& Indices) const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		return Impl::GetKeysInChannelByIndex(ChannelHandle, OwningSequence, OwningSection, Indices);
 	}
 	/**
@@ -284,6 +346,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Num Keys (Double)"))
 	int32 GetNumKeys() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return 0;
+		}
 		return ChannelHandle.Get() ? ChannelHandle.Get()->GetNumKeys() : 0;
 	}
 
@@ -295,6 +361,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Evaluate Keys (Double)"))
 	TArray<double> EvaluateKeys(FSequencerScriptingRange Range, FFrameRate FrameRate) const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		return Impl::EvaluateKeysInChannel(ChannelHandle, OwningSequence, Range, FrameRate);
 	}
 
@@ -306,6 +376,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Compute Effective Range (Double)"))
 	FSequencerScriptingRange ComputeEffectiveRange() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		return Impl::ComputeEffectiveRangeInChannel(ChannelHandle, OwningSequence);
 	}
 
@@ -315,6 +389,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	ERichCurveExtrapolation GetPreInfinityExtrapolation() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return ERichCurveExtrapolation::RCCE_None;
+		}
 		FMovieSceneDoubleChannel* Channel = ChannelHandle.Get();
 		if (Channel)
 		{
@@ -332,9 +410,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetPreInfinityExtrapolation(ERichCurveExtrapolation InExtrapolation)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleChannel* Channel = ChannelHandle.Get();
 		if (Channel)
 		{
+			OwningSection->Modify();
 			Channel->PreInfinityExtrap = InExtrapolation;
 			return;
 		}
@@ -348,6 +431,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	ERichCurveExtrapolation GetPostInfinityExtrapolation() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return ERichCurveExtrapolation::RCCE_None;
+		}
 		FMovieSceneDoubleChannel* Channel = ChannelHandle.Get();
 		if (Channel)
 		{
@@ -365,9 +452,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetPostInfinityExtrapolation(ERichCurveExtrapolation InExtrapolation)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleChannel* Channel = ChannelHandle.Get();
 		if (Channel)
 		{
+			OwningSection->Modify();
 			Channel->PostInfinityExtrap = InExtrapolation;
 			return;
 		}
@@ -382,6 +474,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Default (Double)"))
 	void SetDefault(double InDefaultValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::SetDefaultInChannel(ChannelHandle, OwningSequence, OwningSection, InDefaultValue);
 	}
 
@@ -392,6 +488,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Default (Double)"))
 	double GetDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return 0.0;
+		}
 		TOptional<double> DefaultValue = Impl::GetDefaultFromChannel(ChannelHandle);
 		return DefaultValue.IsSet() ? DefaultValue.GetValue() : 0.f;
 	}
@@ -402,6 +502,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Default (Double)"))
 	void RemoveDefault()
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::RemoveDefaultFromChannel(ChannelHandle, OwningSequence, OwningSection);
 	}
 
@@ -411,6 +515,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Has Default (Double)"))
 	bool HasDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return false;
+		}
 		return Impl::GetDefaultFromChannel(ChannelHandle).IsSet();
 	}
 
@@ -426,6 +534,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Transform (Double)"))
 	void Transform(FFrameNumber OffsetFrame, double Scale, FFrameNumber PivotFrame, FSequencerScriptingRange ScriptingRange, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::TransformKeysInChannel(ChannelHandle, OwningSequence, OwningSection, OffsetFrame, Scale, PivotFrame, ScriptingRange, TimeUnit);
 	}
 

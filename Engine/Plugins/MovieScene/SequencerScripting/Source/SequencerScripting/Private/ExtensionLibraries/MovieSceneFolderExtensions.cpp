@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExtensionLibraries/MovieSceneFolderExtensions.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "MovieSceneBindingProxy.h"
 #include "MovieSceneFolder.h"
-#include "Containers/Set.h"
 #include "MovieSceneSequence.h"
+#include "MovieSceneTrack.h"
 #include "MovieScene.h"
+#include "SequencerScriptingAccess.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneFolderExtensions)
 
-namespace UE::MovieScene::Private
+namespace
 {
-	/** Returns true if Candidate is Folder or any folder below it. Folders already visited are skipped so a corrupt hierarchy terminates. */
+	// Returns true if Candidate is Folder or any folder below it. Folders already visited are skipped so a corrupt hierarchy terminates.
 	bool IsFolderOrDescendant(const UMovieSceneFolder* Folder, const UMovieSceneFolder* Candidate, TSet<const UMovieSceneFolder*>& VisitedFolders)
 	{
 		if (Folder == Candidate)
@@ -35,13 +38,105 @@ namespace UE::MovieScene::Private
 		}
 		return false;
 	}
+
+	bool IsFolderObjectAccessible(const UObject* Object, bool bRequireWritable, const TCHAR* NullMessage)
+	{
+		if (!Object)
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(NullMessage);
+			return false;
+		}
+
+		FString Error;
+		if (!UE::SequencerScripting::IsObjectAccessibleForScripting(Object, bRequireWritable, Error))
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(Error);
+			return false;
+		}
+		return true;
+	}
+
+	bool IsFolderHierarchyAccessible(
+		TArrayView<UMovieSceneFolder* const> Folders,
+		bool bRequireWritable,
+		TSet<const UMovieSceneFolder*>& ActiveFolders,
+		TSet<const UMovieSceneFolder*>& CompletedFolders,
+		TSet<const UMovieScene*>& CheckedMovieScenes)
+	{
+		for (UMovieSceneFolder* Folder : Folders)
+		{
+			if (Folder)
+			{
+				if (ActiveFolders.Contains(Folder))
+				{
+					UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot modify a folder hierarchy containing a cycle"));
+					return false;
+				}
+				if (CompletedFolders.Contains(Folder))
+				{
+					continue;
+				}
+				// The access policy is decided by the owning asset and movie scene, which every folder of one scene shares.
+				const UMovieScene* OwningMovieScene = Folder->GetTypedOuter<UMovieScene>();
+				if (!OwningMovieScene || !CheckedMovieScenes.Contains(OwningMovieScene))
+				{
+					if (!IsFolderObjectAccessible(Folder, bRequireWritable, TEXT("Cannot access a null folder")))
+					{
+						return false;
+					}
+					if (OwningMovieScene)
+					{
+						CheckedMovieScenes.Add(OwningMovieScene);
+					}
+				}
+				ActiveFolders.Add(Folder);
+				if (!IsFolderHierarchyAccessible(Folder->GetChildFolders(), bRequireWritable, ActiveFolders, CompletedFolders, CheckedMovieScenes))
+				{
+					return false;
+				}
+				ActiveFolders.Remove(Folder);
+				CompletedFolders.Add(Folder);
+			}
+		}
+		return true;
+	}
+
+	bool IsFolderHierarchyAccessible(TArrayView<UMovieSceneFolder* const> Folders, bool bRequireWritable)
+	{
+		TSet<const UMovieSceneFolder*> ActiveFolders;
+		TSet<const UMovieSceneFolder*> CompletedFolders;
+		TSet<const UMovieScene*> CheckedMovieScenes;
+		return IsFolderHierarchyAccessible(Folders, bRequireWritable, ActiveFolders, CompletedFolders, CheckedMovieScenes);
+	}
+
+	// A folder only references children owned by its own movie scene, so it never exposes content from another package.
+	bool IsOwnedByFolderMovieScene(const UMovieSceneFolder* Folder, const UObject* Child, const TCHAR* ChildKind)
+	{
+		if (Child->GetTypedOuter<UMovieScene>() != Folder->GetTypedOuter<UMovieScene>())
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Cannot add a %s owned by a different movie scene"), ChildKind));
+			return false;
+		}
+		return true;
+	}
+
+	bool AreFolderParentsWritable(UMovieSceneFolder* Folder)
+	{
+#if WITH_EDITORONLY_DATA
+		// Adding a child removes it from every folder in the scene, and those removals call Modify even when absent.
+		if (UMovieScene* MovieScene = Folder->GetTypedOuter<UMovieScene>())
+		{
+			return IsFolderHierarchyAccessible(MovieScene->GetRootFolders(), true);
+		}
+#endif
+		return true;
+	}
 }
 
 FName UMovieSceneFolderExtensions::GetFolderName(UMovieSceneFolder* Folder)
 {
-	if (!Folder)
+	if (!IsFolderObjectAccessible(Folder, false, TEXT("Cannot call GetFolderName on a null folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetFolderName on a null folder"), ELogVerbosity::Error);
 		return FName();
 	}
 
@@ -50,9 +145,8 @@ FName UMovieSceneFolderExtensions::GetFolderName(UMovieSceneFolder* Folder)
 
 bool UMovieSceneFolderExtensions::SetFolderName(UMovieSceneFolder* Folder, FName InFolderName)
 {
-	if (!Folder)
+	if (!IsFolderObjectAccessible(Folder, true, TEXT("Cannot call SetFolderName on a null folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetFolderName on a null folder"), ELogVerbosity::Error);
 		return false;
 	}
 
@@ -62,9 +156,8 @@ bool UMovieSceneFolderExtensions::SetFolderName(UMovieSceneFolder* Folder, FName
 
 FColor UMovieSceneFolderExtensions::GetFolderColor(UMovieSceneFolder* Folder)
 {
-	if (!Folder)
+	if (!IsFolderObjectAccessible(Folder, false, TEXT("Cannot call GetFolderColor on a null folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetFolderColor on a null folder"), ELogVerbosity::Error);
 		return FColor();
 	}
 
@@ -77,9 +170,8 @@ FColor UMovieSceneFolderExtensions::GetFolderColor(UMovieSceneFolder* Folder)
 
 bool UMovieSceneFolderExtensions::SetFolderColor(UMovieSceneFolder* Folder, FColor InFolderColor)
 {
-	if (!Folder)
+	if (!IsFolderObjectAccessible(Folder, true, TEXT("Cannot call SetFolderColor on a null folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetFolderColor on a null folder"), ELogVerbosity::Error);
 		return false;
 	}
 
@@ -92,34 +184,45 @@ bool UMovieSceneFolderExtensions::SetFolderColor(UMovieSceneFolder* Folder, FCol
 
 TArray<UMovieSceneFolder*> UMovieSceneFolderExtensions::GetChildFolders(UMovieSceneFolder* Folder)
 {
-	if (!Folder)
+	if (!IsFolderObjectAccessible(Folder, false, TEXT("Cannot call GetChildFolders on a null folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetChildFolders on a null folder"), ELogVerbosity::Error);
 		return TArray<UMovieSceneFolder*>();
 	}
 
 	TArray<UMovieSceneFolder*> Result(Folder->GetChildFolders());
+	for (UMovieSceneFolder* ChildFolder : Result)
+	{
+		if (ChildFolder && !IsFolderObjectAccessible(ChildFolder, false, TEXT("Cannot access a null child folder")))
+		{
+			return {};
+		}
+	}
 	return Result;
 }
 
 bool UMovieSceneFolderExtensions::AddChildFolder(UMovieSceneFolder* TargetFolder, UMovieSceneFolder* FolderToAdd)
 {
-	if (!TargetFolder)
+	if (!IsFolderObjectAccessible(TargetFolder, true, TEXT("Cannot call AddChildFolder with a null parent folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddChildFolder with a null parent folder"), ELogVerbosity::Error);
 		return false;
 	}
 
-	if (!FolderToAdd)
+	if (!IsFolderObjectAccessible(FolderToAdd, false, TEXT("Cannot call AddChildFolder with a null child folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddChildFolder with a null child folder"), ELogVerbosity::Error);
 		return false;
 	}
 
 	TSet<const UMovieSceneFolder*> VisitedFolders;
-	if (UE::MovieScene::Private::IsFolderOrDescendant(FolderToAdd, TargetFolder, VisitedFolders))
+	if (IsFolderOrDescendant(FolderToAdd, TargetFolder, VisitedFolders))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot add a folder to itself or one of its descendants"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot add a folder to itself or one of its descendants"));
+		return false;
+	}
+
+	if (!IsOwnedByFolderMovieScene(TargetFolder, FolderToAdd, TEXT("folder"))
+		|| !IsFolderHierarchyAccessible(MakeArrayView(&FolderToAdd, 1), false)
+		|| !AreFolderParentsWritable(TargetFolder))
+	{
 		return false;
 	}
 
@@ -129,15 +232,13 @@ bool UMovieSceneFolderExtensions::AddChildFolder(UMovieSceneFolder* TargetFolder
 
 bool UMovieSceneFolderExtensions::RemoveChildFolder(UMovieSceneFolder* TargetFolder, UMovieSceneFolder* FolderToRemove)
 {
-	if (!TargetFolder)
+	if (!IsFolderObjectAccessible(TargetFolder, true, TEXT("Cannot call RemoveChildFolder with a null parent folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveChildFolder with a null parent folder"), ELogVerbosity::Error);
 		return false;
 	}
 
-	if (!FolderToRemove)
+	if (!IsFolderObjectAccessible(FolderToRemove, false, TEXT("Cannot call RemoveChildFolder with a null child folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveChildFolder with a null child folder"), ELogVerbosity::Error);
 		return false;
 	}
 	
@@ -147,44 +248,51 @@ bool UMovieSceneFolderExtensions::RemoveChildFolder(UMovieSceneFolder* TargetFol
 
 TArray<UMovieSceneTrack*> UMovieSceneFolderExtensions::GetChildTracks(UMovieSceneFolder* Folder)
 {
-	if (!Folder)
+	if (!IsFolderObjectAccessible(Folder, false, TEXT("Cannot call GetChildTracks with a null folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetChildTracks with a null folder"), ELogVerbosity::Error);
 		return TArray<UMovieSceneTrack*>();
 	}
 
+	for (UMovieSceneTrack* ChildTrack : Folder->GetChildTracks())
+	{
+		if (ChildTrack && !IsFolderObjectAccessible(ChildTrack, false, TEXT("Cannot access a null child track")))
+		{
+			return {};
+		}
+	}
 	return Folder->GetChildTracks();
 }
 
 bool UMovieSceneFolderExtensions::AddChildTrack(UMovieSceneFolder* Folder, UMovieSceneTrack* InTrack)
 {
-	if (!Folder)
+	if (!IsFolderObjectAccessible(Folder, true, TEXT("Cannot call AddChildTrack with a null folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddChildTrack with a null folder"), ELogVerbosity::Error);
 		return false;
 	}
 
-	if (!InTrack)
+	if (!IsFolderObjectAccessible(InTrack, false, TEXT("Cannot call AddChildTrack with a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddChildTrack with a null track"), ELogVerbosity::Error);
 		return false;
 	}
-	
+
+	if (!IsOwnedByFolderMovieScene(Folder, InTrack, TEXT("track")) || !AreFolderParentsWritable(Folder))
+	{
+		return false;
+	}
+
 	Folder->AddChildTrack(InTrack);
 	return true;
 }
 
 bool UMovieSceneFolderExtensions::RemoveChildTrack(UMovieSceneFolder* Folder, UMovieSceneTrack* InTrack)
 {
-	if (!Folder)
+	if (!IsFolderObjectAccessible(Folder, true, TEXT("Cannot call RemoveChildTrack with a null folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveChildTrack with a null folder"), ELogVerbosity::Error);
 		return false;
 	}
 
-	if (!InTrack)
+	if (!IsFolderObjectAccessible(InTrack, false, TEXT("Cannot call RemoveChildTrack with a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveChildTrack with a null track"), ELogVerbosity::Error);
 		return false;
 	}
 
@@ -194,9 +302,8 @@ bool UMovieSceneFolderExtensions::RemoveChildTrack(UMovieSceneFolder* Folder, UM
 
 TArray<FMovieSceneBindingProxy> UMovieSceneFolderExtensions::GetChildObjectBindings(UMovieSceneFolder* Folder)
 {
-	if (!Folder)
+	if (!IsFolderObjectAccessible(Folder, false, TEXT("Cannot call GetChildObjectBindings with a null folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetChildObjectBindings with a null folder"), ELogVerbosity::Error);
 		return TArray<FMovieSceneBindingProxy>();
 	}
 
@@ -206,14 +313,14 @@ TArray<FMovieSceneBindingProxy> UMovieSceneFolderExtensions::GetChildObjectBindi
 	UMovieScene* MovieScene = Cast<UMovieScene>(Folder->GetOuter());
 	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetChildObjectBindings on a folder without an owning movie scene"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot call GetChildObjectBindings on a folder without an owning movie scene"));
 		return TArray<FMovieSceneBindingProxy>();
 	}
 
 	UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(MovieScene->GetOuter());
 	if (!Sequence)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetChildObjectBindings on a movie scene without an owning sequence"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot call GetChildObjectBindings on a movie scene without an owning sequence"));
 		return TArray<FMovieSceneBindingProxy>();
 	}
 
@@ -227,15 +334,24 @@ TArray<FMovieSceneBindingProxy> UMovieSceneFolderExtensions::GetChildObjectBindi
 
 bool UMovieSceneFolderExtensions::AddChildObjectBinding(UMovieSceneFolder* Folder, FMovieSceneBindingProxy InObjectBinding)
 {
-	if (!Folder)
+	if (!IsFolderObjectAccessible(Folder, true, TEXT("Cannot call AddChildObjectBinding with a null folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddChildObjectBinding with a null folder"), ELogVerbosity::Error);
 		return false;
 	}
 
 	if (!InObjectBinding.BindingID.IsValid())
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddChildObjectBinding with an invalid binding GUID"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot call AddChildObjectBinding with an invalid binding GUID"));
+		return false;
+	}
+
+	if (InObjectBinding.Sequence && !IsFolderObjectAccessible(InObjectBinding.Sequence, false, TEXT("Cannot access a null binding sequence")))
+	{
+		return false;
+	}
+
+	if (!AreFolderParentsWritable(Folder))
+	{
 		return false;
 	}
 
@@ -245,15 +361,19 @@ bool UMovieSceneFolderExtensions::AddChildObjectBinding(UMovieSceneFolder* Folde
 
 bool UMovieSceneFolderExtensions::RemoveChildObjectBinding(UMovieSceneFolder* Folder, const FMovieSceneBindingProxy InObjectBinding)
 {
-	if (!Folder)
+	if (!IsFolderObjectAccessible(Folder, true, TEXT("Cannot call RemoveChildObjectBinding with a null folder")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveChildObjectBinding with a null folder"), ELogVerbosity::Error);
 		return false;
 	}
 
 	if (!InObjectBinding.BindingID.IsValid())
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveChildObjectBinding with an invalid binding GUID"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot call RemoveChildObjectBinding with an invalid binding GUID"));
+		return false;
+	}
+
+	if (InObjectBinding.Sequence && !IsFolderObjectAccessible(InObjectBinding.Sequence, false, TEXT("Cannot access a null binding sequence")))
+	{
 		return false;
 	}
 

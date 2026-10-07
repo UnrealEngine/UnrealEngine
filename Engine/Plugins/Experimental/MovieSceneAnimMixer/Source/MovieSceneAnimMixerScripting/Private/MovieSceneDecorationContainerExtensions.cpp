@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieSceneDecorationContainerExtensions.h"
+#include "MovieSceneAnimMixerScriptingPermissions.h"
 #include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "Decorations/MovieSceneDecorationContainer.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "IMovieSceneModule.h"
 #include "MovieSceneAnimMixerScriptingErrors.h"
@@ -54,51 +57,186 @@ namespace UE::MovieScene::Private
 	}
 }
 
+namespace
+{
+	enum class EDecorationSectionCreation : uint8
+	{
+		Created,
+		Declined,
+		NotRegistered,
+	};
+
+	bool CheckContainerArgument(const UObject* Container, bool bRequireWritable)
+	{
+		if (!Container)
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Cannot access a null container (Container)"));
+			return false;
+		}
+		return UE::MovieSceneAnimMixerScripting::Private::CheckDecorationObjectAccess(Container, bRequireWritable);
+	}
+
+	bool CheckDecorationArgument(const UObject* Decoration, bool bRequireWritable)
+	{
+		if (!Decoration)
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Cannot access a null decoration (Decoration)"));
+			return false;
+		}
+		return UE::MovieSceneAnimMixerScripting::Private::CheckDecorationObjectAccess(Decoration, bRequireWritable);
+	}
+
+	bool CheckDecorationClassArgument(const UClass* DecorationClass)
+	{
+		if (!DecorationClass)
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Cannot access a null class (DecorationClass)"));
+			return false;
+		}
+		return UE::MovieSceneAnimMixerScripting::Private::CheckDecorationClassAccess(DecorationClass);
+	}
+
+	// Some decorations add a companion decoration to the owning track when they are added, so the track is recorded too.
+	void ModifyOwningTrack(UMovieSceneDecorationContainerObject* Container)
+	{
+		UMovieSceneTrack* OwningTrack = Cast<UMovieSceneTrack>(Container);
+		if (!OwningTrack)
+		{
+			OwningTrack = Container->GetTypedOuter<UMovieSceneTrack>();
+		}
+		if (OwningTrack)
+		{
+			OwningTrack->Modify();
+		}
+	}
+
+	// Only notify a sequencer that is actually editing the sequence the decoration lives in. The current
+	// sequencer may be showing an unrelated Level Sequence, or be drilled into a different subsequence,
+	// in which case refreshing it does nothing useful and the mutated sequence still wouldn't be refreshed.
+	void NotifyFocusedSequenceStructureChanged(const UObject* Decoration)
+	{
+		if (UMovieSceneSequence* OwningSequence = Decoration->GetTypedOuter<UMovieSceneSequence>())
+		{
+			if (TSharedPtr<ISequencer> SequencerPtr = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer())
+			{
+				if (SequencerPtr->GetFocusedMovieSceneSequence() == OwningSequence)
+				{
+					SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+				}
+			}
+		}
+	}
+
+	// Creates a section on the provider and registers it, in one undo step. The outermost transaction is
+	// cancelled on failure; a nested call leaves cancellation to the transaction's owner.
+	EDecorationSectionCreation CreateAndRegisterDecorationSection(
+		UObject* Decoration, IMovieSceneSectionProviderDecoration& Provider, UMovieSceneSection*& OutSection)
+	{
+		OutSection = nullptr;
+
+		// The transaction has to be open BEFORE the section object is created, not just
+		// around the list mutation: object creation is itself transactional state. Opening
+		// it afterwards would let undo roll the section list back while leaving the freshly
+		// created UMovieSceneSection orphaned, and a redo would re-add a list entry whose
+		// creation was never recorded.
+		const bool bOwnsTransaction = !GEditor || !GEditor->IsTransactionActive();
+		FScopedTransaction Transaction(LOCTEXT("ScriptAddDecorationSection", "Add Decoration Section"));
+		Decoration->Modify();
+
+		UMovieSceneSection* NewSection = Provider.CreateNewSection();
+		if (!NewSection)
+		{
+			// Some provider decorations only create sections under specific
+			// conditions, so a declined creation is not necessarily an error.
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+			return EDecorationSectionCreation::Declined;
+		}
+
+		Provider.AddSection(NewSection);
+
+		// AddSection returns void and its base implementation is an empty no-op, so a
+		// provider that overrides CreateNewSection but not AddSection silently declines
+		// to register. Confirm the section actually landed rather than trusting the call.
+		//
+		// The cancel below is a best-effort unwind, not a rollback: UTransBuffer::Cancel
+		// only discards the undo record, and the section is only known to be absent from
+		// GetSections().
+		if (!Provider.GetSections().Contains(NewSection))
+		{
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+			return EDecorationSectionCreation::NotRegistered;
+		}
+
+		// The new section contributes channels, so cached channel proxies and the outliner
+		// must be invalidated to pick up the post-add channel set.
+		if (UMovieSceneSection* OuterSection = Decoration->GetTypedOuter<UMovieSceneSection>())
+		{
+			OuterSection->InvalidateChannelProxy();
+		}
+		NewSection->InvalidateChannelProxy();
+		NotifyFocusedSequenceStructureChanged(Decoration);
+
+		OutSection = NewSection;
+		return EDecorationSectionCreation::Created;
+	}
+}
+
 TArray<UClass*> UMovieSceneDecorationContainerExtensions::GetCompatibleDecorations(UMovieSceneDecorationContainerObject* Container)
 {
-	if (!Container)
+	if (!CheckContainerArgument(Container, false))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetCompatibleDecorations on a null container"), ELogVerbosity::Error);
-		return TArray<UClass*>();
+		return {};
 	}
 
 	TSet<UClass*> ClassSet;
 	IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(Container, ClassSet);
-	return ClassSet.Array();
+	TArray<UClass*> Result;
+	for (UClass* DecorationClass : ClassSet)
+	{
+		if (UE::MovieSceneAnimMixerScripting::Private::IsClassVisible(DecorationClass))
+		{
+			Result.Add(DecorationClass);
+		}
+	}
+	return Result;
 }
 
 TArray<UObject*> UMovieSceneDecorationContainerExtensions::GetDecorations(UMovieSceneDecorationContainerObject* Container)
 {
-	if (!Container)
+	if (!CheckContainerArgument(Container, false))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetDecorations on a null container"), ELogVerbosity::Error);
-		return TArray<UObject*>();
+		return {};
 	}
 
 	TArray<UObject*> Result;
 	Result.Reserve(Container->GetDecorationEntries().Num());
 	Container->ForEachObjectDecoration([&Result](UObject* const InDecoration)
 		{
-			Result.Add(InDecoration);
+			if (IsValid(InDecoration)
+				&& UE::MovieSceneAnimMixerScripting::Private::IsClassVisible(InDecoration->GetClass()))
+			{
+				Result.Add(InDecoration);
+			}
 		});
 	return Result;
 }
 
 UObject* UMovieSceneDecorationContainerExtensions::FindDecoration(UMovieSceneDecorationContainerObject* Container, TSubclassOf<UObject> DecorationClass)
 {
-	if (!Container)
+	if (!CheckContainerArgument(Container, false) || !CheckDecorationClassArgument(DecorationClass.Get()))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call FindDecoration on a null container"), ELogVerbosity::Error);
 		return nullptr;
 	}
 
-	if (DecorationClass.Get() == nullptr)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call FindDecoration with a null class"), ELogVerbosity::Error);
-		return nullptr;
-	}
-
-	return Container->FindDecoration(DecorationClass);
+	UObject* Result = Container->FindDecoration(DecorationClass);
+	return Result && UE::MovieSceneAnimMixerScripting::Private::IsClassVisible(Result->GetClass())
+		? Result : nullptr;
 }
 
 UObject* UMovieSceneDecorationContainerExtensions::AddDecoration(UMovieSceneDecorationContainerObject* Container, TSubclassOf<UObject> DecorationClass)
@@ -117,27 +255,27 @@ UObject* UMovieSceneDecorationContainerExtensions::AddDecoration(UMovieSceneDeco
 		return nullptr;
 	}
 
+	if (!CheckDecorationObjectAccess(Container, true) || !CheckDecorationClassAccess(DecorationClass.Get()))
+	{
+		return nullptr;
+	}
+
 	if (UObject* ExistingDecoration = Container->FindDecoration(DecorationClass))
 	{
 		return ExistingDecoration;
 	}
 
+	const bool bOwnsTransaction = !GEditor || !GEditor->IsTransactionActive();
 	FScopedTransaction Transaction(LOCTEXT("ScriptAddDecoration", "Add Decoration"));
 	Container->Modify();
-	// Some decorations add a companion decoration to the owning track when they are added, so the track is recorded too.
-	UMovieSceneTrack* OwningTrack = Cast<UMovieSceneTrack>(Container);
-	if (!OwningTrack)
-	{
-		OwningTrack = Container->GetTypedOuter<UMovieSceneTrack>();
-	}
-	if (OwningTrack)
-	{
-		OwningTrack->Modify();
-	}
+	ModifyOwningTrack(Container);
 	UObject* Decoration = Container->GetOrCreateDecoration(DecorationClass);
 	if (!Decoration)
 	{
-		Transaction.Cancel();
+		if (bOwnsTransaction)
+		{
+			Transaction.Cancel();
+		}
 		RaiseScriptError(TEXT("Unable to add the requested decoration"));
 		return nullptr;
 	}
@@ -148,15 +286,79 @@ UObject* UMovieSceneDecorationContainerExtensions::AddDecoration(UMovieSceneDeco
 	{
 		HostSection->InvalidateChannelProxy();
 	}
+	NotifyFocusedSequenceStructureChanged(Decoration);
+	return Decoration;
+}
 
-	if (UMovieSceneSequence* OwningSequence = Decoration->GetTypedOuter<UMovieSceneSequence>())
+UObject* UMovieSceneDecorationContainerExtensions::AddDecorationWithSections(UMovieSceneDecorationContainerObject* Container, TSubclassOf<UObject> DecorationClass)
+{
+	if (!CheckContainerArgument(Container, true) || !CheckDecorationClassArgument(DecorationClass.Get()))
 	{
-		if (TSharedPtr<ISequencer> SequencerPtr = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer())
+		return nullptr;
+	}
+
+	if (DecorationClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated))
+	{
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The decoration class must be nonabstract and not deprecated"));
+		return nullptr;
+	}
+
+	// One undo step removes the decoration together with the section created for it. Failure cancels the
+	// transaction only when this call opened it; a caller's transaction keeps its earlier edits undoable.
+	const bool bOwnsTransaction = !GEditor || !GEditor->IsTransactionActive();
+	FScopedTransaction Transaction(LOCTEXT("ScriptAddDecorationWithSections", "Add Decoration With Sections"));
+	UObject* Decoration = Container->FindDecoration(DecorationClass);
+	const bool bCreatedDecoration = !Decoration;
+	if (bCreatedDecoration)
+	{
+		Container->Modify();
+		ModifyOwningTrack(Container);
+		Decoration = Container->GetOrCreateDecoration(DecorationClass);
+		if (!Decoration)
 		{
-			if (SequencerPtr->GetFocusedMovieSceneSequence() == OwningSequence)
+			if (bOwnsTransaction)
 			{
-				SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+				Transaction.Cancel();
 			}
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("Unable to add the requested decoration"));
+			return nullptr;
+		}
+	}
+
+	// A section-level decoration contributes channels to its host section, so the cached proxy is
+	// stale until Sequencer is told about the new structure.
+	UMovieSceneSection* HostSection = UE::MovieScene::Private::ResolveDecorationHostSection(Decoration);
+	if (bCreatedDecoration)
+	{
+		if (HostSection)
+		{
+			HostSection->InvalidateChannelProxy();
+		}
+		NotifyFocusedSequenceStructureChanged(Decoration);
+	}
+
+	IMovieSceneSectionProviderDecoration* Provider = Cast<IMovieSceneSectionProviderDecoration>(Decoration);
+	if (Provider && Provider->GetSections().IsEmpty())
+	{
+		UMovieSceneSection* NewSection = nullptr;
+		if (CreateAndRegisterDecorationSection(Decoration, *Provider, NewSection) == EDecorationSectionCreation::NotRegistered)
+		{
+			// A decoration this call created is removed again; one the caller already had is left as it was.
+			if (bCreatedDecoration)
+			{
+				Container->RemoveDecoration(DecorationClass);
+				if (HostSection)
+				{
+					HostSection->InvalidateChannelProxy();
+				}
+				NotifyFocusedSequenceStructureChanged(Container);
+			}
+			if (bOwnsTransaction)
+			{
+				Transaction.Cancel();
+			}
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("The decoration did not register the section it created"));
+			return nullptr;
 		}
 	}
 	return Decoration;
@@ -164,29 +366,32 @@ UObject* UMovieSceneDecorationContainerExtensions::AddDecoration(UMovieSceneDeco
 
 void UMovieSceneDecorationContainerExtensions::RemoveDecoration(UMovieSceneDecorationContainerObject* Container, TSubclassOf<UObject> DecorationClass)
 {
-	if (!Container)
+	if (!CheckContainerArgument(Container, true) || !CheckDecorationClassArgument(DecorationClass.Get()))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveDecoration on a null container"), ELogVerbosity::Error);
 		return;
 	}
 
-	if (DecorationClass.Get() == nullptr)
+	if (UObject* Existing = Container->FindDecoration(DecorationClass))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveDecoration with a null class"), ELogVerbosity::Error);
-		return;
-	}
+		// A section-level decoration contributes channels to its host section's cached proxy.
+		UMovieSceneSection* HostSection = UE::MovieScene::Private::ResolveDecorationHostSection(Existing);
 
-	Container->RemoveDecoration(DecorationClass);
+		FScopedTransaction Transaction(LOCTEXT("ScriptRemoveDecoration", "Remove Decoration"));
+		Container->Modify();
+		Container->RemoveDecoration(DecorationClass);
+		if (HostSection)
+		{
+			HostSection->InvalidateChannelProxy();
+		}
+		NotifyFocusedSequenceStructureChanged(Container);
+	}
 }
 
 TArray<UMovieSceneSection*> UMovieSceneDecorationContainerExtensions::GetDecorationSections(UObject* Decoration)
 {
-	if (!Decoration)
+	if (!CheckDecorationArgument(Decoration, false))
 	{
-		FFrame::KismetExecutionMessage(
-			TEXT("Cannot call GetDecorationSections on a null decoration"),
-			ELogVerbosity::Error);
-		return TArray<UMovieSceneSection*>();
+		return {};
 	}
 
 	IMovieSceneSectionProviderDecoration* Provider = Cast<IMovieSceneSectionProviderDecoration>(Decoration);
@@ -200,7 +405,7 @@ TArray<UMovieSceneSection*> UMovieSceneDecorationContainerExtensions::GetDecorat
 	TArray<UMovieSceneSection*> Result;
 	for (const TObjectPtr<UMovieSceneSection>& Section : Provider->GetSections())
 	{
-		if (Section)
+		if (FString AccessError; Section && UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(Section, false, AccessError))
 		{
 			Result.Add(Section);
 		}
@@ -218,6 +423,11 @@ UMovieSceneSection* UMovieSceneDecorationContainerExtensions::CreateAndAddDecora
 		return nullptr;
 	}
 
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckDecorationObjectAccess(Decoration, true))
+	{
+		return nullptr;
+	}
+
 	IMovieSceneSectionProviderDecoration* Provider = Cast<IMovieSceneSectionProviderDecoration>(Decoration);
 	if (!Provider)
 	{
@@ -226,106 +436,44 @@ UMovieSceneSection* UMovieSceneDecorationContainerExtensions::CreateAndAddDecora
 		return nullptr;
 	}
 
-	// The transaction has to be open BEFORE the section object is created, not just
-	// around the list mutation: object creation is itself transactional state. Opening
-	// it afterwards would let undo roll the section list back while leaving the freshly
-	// created UMovieSceneSection orphaned, and a redo would re-add a list entry whose
-	// creation was never recorded.
-	//
-	// The mutation needs the same transaction + Modify() treatment as the other mutating
-	// entry points in this plugin (SetBoneMatch/ClearBoneMatch/RecenterRootTransform);
-	// without it a script-driven add isn't undoable and doesn't dirty the owning package.
-	FScopedTransaction Transaction(LOCTEXT("ScriptAddDecorationSection", "Add Decoration Section"));
-	Decoration->Modify();
-
-	UMovieSceneSection* NewSection = Provider->CreateNewSection();
-	if (!NewSection)
-	{
-		// Some provider decorations only create sections under specific
-		// conditions, so a declined creation is not necessarily an error.
-		Transaction.Cancel();
-		return nullptr;
-	}
-
-	Provider->AddSection(NewSection);
-
-	// AddSection returns void and its base implementation is an empty no-op, so a
-	// provider that overrides CreateNewSection but not AddSection silently declines
-	// to register. Confirm the section actually landed rather than trusting the call -
-	// otherwise this would hand back a section that belongs to nothing and report
-	// success.
-	//
-	// The cancel below is a best-effort unwind, not a rollback: UTransBuffer::Cancel
-	// only discards the undo record. Modify() has already dirtied the package, and
-	// AddSection ran to completion - all we have established is that the section is
-	// absent from GetSections(), not that the provider left everything else alone.
-	// Returning nullptr is still the right outcome: an unregistered section is not
-	// evaluated by anything, so handing it back would be worse than reporting failure.
-	if (!Provider->GetSections().Contains(NewSection))
+	UMovieSceneSection* NewSection = nullptr;
+	if (CreateAndRegisterDecorationSection(Decoration, *Provider, NewSection) == EDecorationSectionCreation::NotRegistered)
 	{
 		FFrame::KismetExecutionMessage(
 			TEXT("CreateAndAddDecorationSection: the decoration did not register the new section; returning null rather than an orphaned section"),
 			ELogVerbosity::Error);
-		Transaction.Cancel();
-		return nullptr;
 	}
-
-	// The new section contributes channels, so cached proxies and the outliner are stale
-	// until they're told. Without this a script-driven add leaves previously-fetched
-	// channel proxies and the Sequencer UI showing the pre-add channel set.
-	if (UMovieSceneSection* OuterSection = Decoration->GetTypedOuter<UMovieSceneSection>())
-	{
-		OuterSection->InvalidateChannelProxy();
-	}
-	NewSection->InvalidateChannelProxy();
-
-	// Only notify a sequencer that is actually editing the sequence we just mutated.
-	// The current sequencer may be showing an unrelated Level Sequence, or be drilled
-	// into a different subsequence, in which case refreshing it does nothing useful and
-	// the mutated sequence still wouldn't be refreshed.
-	if (UMovieSceneSequence* OwningSequence = Decoration->GetTypedOuter<UMovieSceneSequence>())
-	{
-		if (TSharedPtr<ISequencer> SequencerPtr = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer())
-		{
-			if (SequencerPtr->GetFocusedMovieSceneSequence() == OwningSequence)
-			{
-				SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
-			}
-		}
-	}
-
 	return NewSection;
 }
 
 UMovieSceneSection* UMovieSceneDecorationContainerExtensions::GetDecorationHostSection(UObject* Decoration)
 {
-	if (!Decoration)
+	if (!CheckDecorationArgument(Decoration, false))
 	{
-		FFrame::KismetExecutionMessage(
-			TEXT("Cannot call GetDecorationHostSection on a null decoration"),
-			ELogVerbosity::Error);
 		return nullptr;
 	}
-	return UE::MovieScene::Private::ResolveDecorationHostSection(Decoration);
+	UMovieSceneSection* HostSection = UE::MovieScene::Private::ResolveDecorationHostSection(Decoration);
+	return !HostSection || UE::MovieSceneAnimMixerScripting::Private::CheckDecorationObjectAccess(HostSection, false)
+		? HostSection : nullptr;
 }
 
 TArray<UMovieSceneScriptingChannel*> UMovieSceneDecorationContainerExtensions::GetDecorationChannels(UObject* Decoration)
 {
-	if (!Decoration)
+	if (!CheckDecorationArgument(Decoration, false))
 	{
-		FFrame::KismetExecutionMessage(
-			TEXT("Cannot call GetDecorationChannels on a null decoration"),
-			ELogVerbosity::Error);
-		return TArray<UMovieSceneScriptingChannel*>();
+		return {};
 	}
 
 	UMovieSceneSection* HostSection = UE::MovieScene::Private::ResolveDecorationHostSection(Decoration);
 	if (!HostSection)
 	{
-		FFrame::KismetExecutionMessage(
-			TEXT("GetDecorationChannels: could not resolve a host section for this decoration"),
-			ELogVerbosity::Error);
-		return TArray<UMovieSceneScriptingChannel*>();
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(
+			TEXT("GetDecorationChannels: could not resolve a host section for this decoration"));
+		return {};
+	}
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckDecorationObjectAccess(HostSection, false))
+	{
+		return {};
 	}
 
 	// Decoration channels live on the host section's combined proxy, so the full set comes

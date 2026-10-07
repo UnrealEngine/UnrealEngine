@@ -591,13 +591,11 @@ bool FMovieSceneAnimMixerChangeTransitionHardeningTest::RunTest(const FString& P
 	// Moving the second section clear of the first leaves no overlap for a replacement transition.
 	To->SetRange(TRange<FFrameNumber>(FFrameNumber(Length * 2), FFrameNumber(Length * 3)));
 
-	AddExpectedError(TEXT("failed to create new transition"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedError(TEXT("Script call stack"), EAutomationExpectedErrorFlags::Contains, 1);
 	UMovieSceneAnimTransitionSectionBase* Changed = nullptr;
 	TestErrors(*this, TEXT("Failed change"), CaptureErrors([&Changed, Transition]()
 	{
 		Changed = UMovieSceneAnimMixerTransitionExtensions::ChangeTransitionType(Transition, UMovieSceneAnimCrossfadeTransitionSection::StaticClass());
-	}), {});
+	}), { TEXT("failed to create new transition") });
 	TestNull(TEXT("The change fails"), Changed);
 	TestTrue(TEXT("The original transition stays on the track"), Fixture.Track->GetAllSections().Contains(Transition));
 	TestTrue(TEXT("The original transition keeps its type"), Transition->GetClass() == UMovieSceneAnimInertialDeadBlendTransitionSection::StaticClass());

@@ -358,8 +358,8 @@ UK2Node_FunctionEntry* USequencerDirectorToolset::CreateDynamicBindingResolver(
 	}
 
 	// Mark the blueprint structurally modified so the next compile picks up
-	// the new function. The agent is expected to call compile_blueprint via
-	// BlueprintToolset after authoring the body; that's what populates
+	// the new function. The agent is expected to call BlueprintToolset.CompileBlueprint
+	// after authoring the body; that's what populates
 	// DynamicBinding->CompiledFunctionName.
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 
@@ -436,7 +436,7 @@ UK2Node_FunctionEntry* USequencerDirectorToolset::CreateConditionEndpoint(
 	if (!Condition && Existing)
 	{
 		FFrame::KismetExecutionMessage(
-			TEXT("CreateConditionEndpoint: host already carries a non-director-blueprint condition. Clear it via SequencerConditionTools first."),
+			TEXT("CreateConditionEndpoint: host already carries a non-director-blueprint condition. Clear it via MovieSceneConditionExtensions.ClearSectionCondition or ClearTrackCondition first."),
 			ELogVerbosity::Error);
 		return nullptr;
 	}
@@ -560,7 +560,7 @@ UK2Node_FunctionEntry* USequencerDirectorToolset::CreateConditionEndpoint(
 		}
 	}
 
-	// The agent authors the bool-returning body, then BlueprintToolset.compile_blueprint
+	// The agent authors the bool-returning body, then BlueprintToolset.CompileBlueprint
 	// populates DirectorBlueprintConditionData.CompiledFunctionName; without that the
 	// condition is skipped at runtime.
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);

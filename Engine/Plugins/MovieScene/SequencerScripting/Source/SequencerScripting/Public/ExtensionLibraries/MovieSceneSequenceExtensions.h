@@ -7,6 +7,7 @@
 #include "MovieSceneObjectBindingID.h" // for EMovieSceneObjectBindingSpace
 #include "MovieSceneTrack.h"
 #include "MovieSceneTimeUnit.h"
+#include "ToolsetCore/ToolsetProvider.h"
 #include "MovieSceneSequenceExtensions.generated.h"
 
 class UMovieScene;
@@ -23,10 +24,13 @@ template <typename T> class TSubclassOf;
 #define UE_API SEQUENCERSCRIPTING_API
 
 /**
- * Function library containing methods that should be hoisted onto UMovieSceneSequences for scripting purposes
+ * Reads and edits sequence tracks, bindings, root folders, frame rates and playback bounds.
+ * Playback frames use the sequence display rate with an inclusive start and exclusive end.
+ * Timing changes do not wait for pose evaluation. Selected tools obey the owning asset's
+ * editor access policy; writes also respect scene read-only state.
  */
 UCLASS()
-class UMovieSceneSequenceExtensions : public UBlueprintFunctionLibrary
+class UMovieSceneSequenceExtensions : public UBlueprintFunctionLibrary, public IToolsetProvider
 {
 	GENERATED_BODY()
 public:
@@ -60,12 +64,13 @@ public:
 	static UE_API void SetPlayableDirectly(UMovieSceneSequence* Sequence, bool bPlayableDirectly);
 
 	/**
-	 * Get all tracks
+	 * Get the sequence's root tracks, including its camera-cut track.
+	 * Tracks attached to object bindings are not included.
 	 *
 	 * @param Sequence        The sequence to use
 	 * @return An array containing all tracks in this sequence
 	 */
-	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UMovieSceneTrack*> GetTracks(UMovieSceneSequence* Sequence);
 
 	/**
@@ -89,23 +94,25 @@ public:
 	static UE_API TArray<UMovieSceneTrack*> FindTracksByExactType(UMovieSceneSequence* Sequence, TSubclassOf<UMovieSceneTrack> TrackType);
 
 	/**
-	 * Add a new track of the specified type
+	 * Add a sequence-level track of the specified concrete type. Camera-cut
+	 * tracks occupy the sequence's dedicated camera-cut slot.
 	 *
 	 * @param Sequence        The sequence to use
 	 * @param TrackType     A UMovieSceneTrack class type to create
 	 * @return The newly created track, if successful
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DeterminesOutputType = "TrackType"))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DeterminesOutputType = "TrackType", AICallable, AIAccessMode="Write"))
 	static UE_API UMovieSceneTrack* AddTrack(UMovieSceneSequence* Sequence, TSubclassOf<UMovieSceneTrack> TrackType);
 
 	/**
-	 * Removes a track
+	 * Remove a root or binding track owned by this sequence. Returns false for
+	 * a track this sequence does not contain, including a stale camera-cut track.
 	 *
 	 * @param Sequence        The sequence to use
 	 * @param Track           The track to remove
 	 * @return Whether the track was successfully removed
 	 */
-	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API bool RemoveTrack(UMovieSceneSequence* Sequence, UMovieSceneTrack* Track);
 
 	/**
@@ -114,7 +121,7 @@ public:
 	 * @param Sequence        The sequence to use
 	 * @return The display rate that this sequence is displayed as
 	 */
-	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API FFrameRate GetDisplayRate(UMovieSceneSequence* Sequence);
 
 	/**
@@ -123,7 +130,7 @@ public:
 	 * @param Sequence        The sequence to use
 	 * @param DisplayRate The display rate that this sequence is displayed as
 	 */
-	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void SetDisplayRate(UMovieSceneSequence* Sequence, FFrameRate DisplayRate);
 
 	/**
@@ -132,7 +139,7 @@ public:
 	 * @param Sequence        The sequence to use
 	 * @return The tick resolution of the sequence, defining the smallest unit of time representable on this sequence
 	 */
-	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API FFrameRate GetTickResolution(UMovieSceneSequence* Sequence);
 
 	/**
@@ -141,7 +148,7 @@ public:
 	 * @param Sequence        The sequence to use
 	 * @param TickResolution The tick resolution of the sequence, defining the smallest unit of time representable on this sequence
 	 */
-	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void SetTickResolution(UMovieSceneSequence* Sequence, FFrameRate TickResolution);
 
 	/**
@@ -190,7 +197,7 @@ public:
 	 * @param Sequence        The sequence within which to get the playback start
 	 * @return Playback start of this sequence
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API int32 GetPlaybackStart(UMovieSceneSequence* Sequence);
 
 	/**
@@ -208,7 +215,7 @@ public:
 	 * @param Sequence        The sequence within which to get the playback end
 	 * @return Playback end of this sequence
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API int32 GetPlaybackEnd(UMovieSceneSequence* Sequence);
 
 	/**
@@ -226,7 +233,7 @@ public:
 	 * @param Sequence        The sequence within which to set the playback start
 	 * @param StartFrame      The desired start frame for this sequence
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void SetPlaybackStart(UMovieSceneSequence* Sequence, int32 StartFrame);
 
 	/**
@@ -244,8 +251,12 @@ public:
 	 * @param Sequence        The sequence within which to set the playback end
 	 * @param EndFrame        The desired end frame for this sequence
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void SetPlaybackEnd(UMovieSceneSequence* Sequence, int32 EndFrame);
+
+	/** Set both playback bounds atomically in display-rate frames. The start is inclusive and the end is exclusive; an equal pair is an empty range. */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod, AICallable, AIAccessMode="Write"))
+	static UE_API void SetPlaybackRange(UMovieSceneSequence* Sequence, int32 StartFrame, int32 EndFrame);
 
 	/**
 	 * Set playback end of this sequence in seconds
@@ -271,7 +282,7 @@ public:
 	 * @param Sequence The sequence within which to get the view range start
 	 * @return The view range start time in seconds for this sequence
 	 */
-	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod, DevelopmentOnly))
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod, DevelopmentOnly, AICallable, AIAccessMode="Read"))
 	static UE_API double GetViewRangeStart(UMovieSceneSequence* InSequence);
 
 	/**
@@ -289,7 +300,7 @@ public:
 	 * @param Sequence The sequence within which to get the view range end
 	 * @return The view range end time in seconds for this sequence
 	 */
-	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod, DevelopmentOnly))
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod, DevelopmentOnly, AICallable, AIAccessMode="Read"))
 	static UE_API double GetViewRangeEnd(UMovieSceneSequence* InSequence);
 
 	/**
@@ -307,7 +318,7 @@ public:
 	 * @param Sequence The sequence within which to get the work range start
 	 * @return The work range start time in seconds for this sequence
 	 */
-	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod, DevelopmentOnly))
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod, DevelopmentOnly, AICallable, AIAccessMode="Read"))
 	static UE_API double GetWorkRangeStart(UMovieSceneSequence* InSequence);
 
 	/**
@@ -325,8 +336,16 @@ public:
 	 * @param Sequence The sequence within which to get the work range end
 	 * @return The work range end time in seconds for this sequence
 	 */
-	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod, DevelopmentOnly))
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod, DevelopmentOnly, AICallable, AIAccessMode="Read"))
 	static UE_API double GetWorkRangeEnd(UMovieSceneSequence* InSequence);
+
+	/** Set both view range bounds atomically in seconds. Requires finite bounds with start before end. */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod, AICallable, AIAccessMode="Write"))
+	static UE_API void SetViewRange(UMovieSceneSequence* Sequence, double StartTimeInSeconds, double EndTimeInSeconds);
+
+	/** Set both work range bounds atomically in seconds. Requires finite bounds with start before end. */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod, AICallable, AIAccessMode="Write"))
+	static UE_API void SetWorkRange(UMovieSceneSequence* Sequence, double StartTimeInSeconds, double EndTimeInSeconds);
 
 	/**
 	 * Set the evaluation type for this sequence
@@ -334,7 +353,7 @@ public:
 	 * @param Sequence The sequence within which to set the evaluation type
 	 * @param InEvaluationType The evaluation type to set for this sequence
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void SetEvaluationType(UMovieSceneSequence* InSequence, EMovieSceneEvaluationType InEvaluationType);
 
 	/**
@@ -343,7 +362,7 @@ public:
 	 * @param Sequence The sequence within which to get the evaluation type
 	 * @return The evaluation type for this sequence
 	 */
-	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API EMovieSceneEvaluationType GetEvaluationType(UMovieSceneSequence* InSequence);
 
 	/**
@@ -352,7 +371,7 @@ public:
 	 * @param Sequence The sequence within which to set the clock source
 	 * @param InClockSource The clock source to set for this sequence
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void SetClockSource(UMovieSceneSequence* InSequence, EUpdateClockSource InClockSource);
 
 	/**
@@ -361,7 +380,7 @@ public:
 	 * @param Sequence The sequence within which to get the clock source
 	 * @return The clock source for this sequence
 	 */
-	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API EUpdateClockSource GetClockSource(UMovieSceneSequence* InSequence);
 
 	/**
@@ -374,13 +393,15 @@ public:
 	static UE_API UMovieSceneClock* GetCustomClock(UMovieSceneSequence* InSequence);
 
 	/**
-	 * Attempt to locate a binding in this sequence by its name
+	 * Find a binding by its exact internal possessable or spawnable name, which
+	 * can differ from the binding's display name. Returns an invalid proxy on a
+	 * miss; an empty name is an error.
 	 *
 	 * @param Sequence        The sequence within which to find the binding
-	 * @param Name            The display name of the binding to look up
+	 * @param Name            The internal possessable or spawnable name to match exactly
 	 * @return A unique identifier for the binding, or invalid
 	 */
-	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API FMovieSceneBindingProxy FindBindingByName(UMovieSceneSequence* Sequence, FString Name);
 
 	/**
@@ -399,7 +420,7 @@ public:
 	 * @param Sequence        The sequence to get bindings for
 	 * @return An array of unique identifiers for all the bindings in this sequence
 	 */
-	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API TArray<FMovieSceneBindingProxy> GetBindings(UMovieSceneSequence* Sequence);
 
 	/**
@@ -473,7 +494,7 @@ public:
 	 * @param Binding The binding proxy to generate the binding id from
 	 * @return The binding's id
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API FMovieSceneObjectBindingID GetBindingID(UMovieSceneSequence* Sequence, const FMovieSceneBindingProxy& InBinding);
 
 
@@ -487,7 +508,7 @@ public:
 	 * @param Binding The target binding to create the ID from
 	 * @return The binding's id
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API FMovieSceneObjectBindingID GetPortableBindingID(UMovieSceneSequence* RootSequence, UMovieSceneSequence* DestinationSequence, const FMovieSceneBindingProxy& InBinding);
 
 	/**
@@ -507,7 +528,7 @@ public:
 	 * @param Sequence	The sequence to retrieve folders from
 	 * @return The folders contained within the given sequence
 	 */
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UMovieSceneFolder*> GetRootFoldersInSequence(UMovieSceneSequence* Sequence);
 
 	/**
@@ -517,7 +538,7 @@ public:
 	 * @param NewFolderName		The name to give the added folder
 	 * @return The newly created folder
 	 */
-	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API UMovieSceneFolder* AddRootFolderToSequence(UMovieSceneSequence* Sequence, FString NewFolderName);
 
 	/**
@@ -526,7 +547,7 @@ public:
 	 * @param Sequence			The sequence That the folder belongs to
 	 * @param Folder			The folder to remove
 	 */
-	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void RemoveRootFolderFromSequence(UMovieSceneSequence* Sequence, UMovieSceneFolder* Folder);
 
 public:
@@ -546,9 +567,10 @@ public:
 	/*
 	 * Get the marks and mark ranges for this sequence
 	 *
+	 * @param TimeUnit The units for returned frame positions: sequence display rate or tick resolution.
 	 * @return Return the user marks and mark ranges
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Get Marks and Mark Ranges"))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Get Marks and Mark Ranges", AICallable, AIAccessMode="Read"))
 	static UE_API TArray<FMovieSceneMarkedFrame> GetMarkedFramesFromSequence(UMovieSceneSequence* Sequence, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	/*
@@ -633,11 +655,11 @@ public:
 	 * @param StartFrame The start frame for the new mark or mark range
 	 * @param EndFrame The exclusive end frame for the new mark or mark range - the range covers [StartFrame, EndFrame)
 	 *                 (equal to StartFrame for a single-frame mark, and an EndFrame before StartFrame is swapped with it)
-	 * @param TimeUnit The time unit to use for the start and end frames
+	 * @param TimeUnit The units for the start and end frames: sequence display rate or tick resolution.
 	 * @param Label The label for the new mark or mark range, or empty to generate a unique one
 	 * @return The sorted index of the newly added mark or mark range
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Add Mark or Mark Range from Frames"))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Add Mark or Mark Range from Frames", AICallable, AIAccessMode="Write"))
 	static UE_API int32 AddMarkedFrameRangeToSequence(UMovieSceneSequence* Sequence
 		, FFrameNumber StartFrame
 		, FFrameNumber EndFrame
@@ -682,13 +704,13 @@ public:
 	 *
 	 * @DeleteIndex The index to the user mark or mark range to delete
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Delete Mark or Mark Range"))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Delete Mark or Mark Range", AICallable, AIAccessMode="Write"))
 	static UE_API void DeleteMarkedFrame(UMovieSceneSequence* Sequence, int32 DeleteIndex);
 
 	/*
 	 * Delete all user marks and mark ranges
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Delete All Marks and Mark Ranges"))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Delete All Marks and Mark Ranges", AICallable, AIAccessMode="Write"))
 	static UE_API void DeleteMarkedFrames(UMovieSceneSequence* Sequence);
 
 	/*
@@ -702,7 +724,7 @@ public:
 	 *
 	 * @InLabel The label to the user mark or mark range to find
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Find Mark or Mark Range By Label"))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Find Mark or Mark Range By Label", AICallable, AIAccessMode="Read"))
 	static UE_API int32 FindMarkedFrameByLabel(UMovieSceneSequence* Sequence, const FString& InLabel);
 
 	/*
@@ -759,7 +781,7 @@ public:
 	 *
 	 * @bInLocked Whether the movie scene playback range should be locked
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void SetPlaybackRangeLocked(UMovieSceneSequence* Sequence, bool bInLocked);
 
 	/*
@@ -767,8 +789,16 @@ public:
 	 *
 	 * @return Whether the movie scene playback range is locked
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API bool IsPlaybackRangeLocked(UMovieSceneSequence* Sequence);
+
+	/** Find the first binding ID stored under a tag, or an invalid ID when absent. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API FMovieSceneObjectBindingID FindBindingByTag(UMovieSceneSequence* Sequence, FName TagName);
+
+	/** Copy all binding IDs stored under a tag. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API TArray<FMovieSceneObjectBindingID> FindBindingsByTag(UMovieSceneSequence* Sequence, FName TagName);
 
 	/*
 	 * Set marks and mark ranges locked

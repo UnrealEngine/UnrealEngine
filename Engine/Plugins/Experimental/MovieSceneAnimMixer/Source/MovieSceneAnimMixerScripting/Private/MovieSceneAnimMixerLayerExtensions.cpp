@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieSceneAnimMixerLayerExtensions.h"
+#include "MovieSceneAnimMixerScriptingPermissions.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneSection.h"
 
@@ -8,9 +9,8 @@
 
 FText UMovieSceneAnimMixerLayerExtensions::GetDisplayName(UMovieSceneAnimationMixerLayer* Layer)
 {
-	if (!Layer)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetDisplayName on a null layer"), ELogVerbosity::Error);
 		return FText::GetEmpty();
 	}
 
@@ -23,22 +23,24 @@ FText UMovieSceneAnimMixerLayerExtensions::GetDisplayName(UMovieSceneAnimationMi
 
 void UMovieSceneAnimMixerLayerExtensions::SetDisplayName(UMovieSceneAnimationMixerLayer* Layer, const FText& InName)
 {
-	if (!Layer)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, true))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetDisplayName on a null layer"), ELogVerbosity::Error);
 		return;
 	}
 
 #if WITH_EDITORONLY_DATA
-	Layer->SetDisplayName(InName);
+	if (!Layer->GetDisplayName().EqualTo(InName))
+	{
+		Layer->Modify();
+		Layer->SetDisplayName(InName);
+	}
 #endif
 }
 
 int32 UMovieSceneAnimMixerLayerExtensions::GetLayerIndex(UMovieSceneAnimationMixerLayer* Layer)
 {
-	if (!Layer)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetLayerIndex on a null layer"), ELogVerbosity::Error);
 		return INDEX_NONE;
 	}
 
@@ -47,9 +49,8 @@ int32 UMovieSceneAnimMixerLayerExtensions::GetLayerIndex(UMovieSceneAnimationMix
 
 TArray<UMovieSceneSection*> UMovieSceneAnimMixerLayerExtensions::GetSections(UMovieSceneAnimationMixerLayer* Layer)
 {
-	if (!Layer)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetSections on a null layer"), ELogVerbosity::Error);
 		return TArray<UMovieSceneSection*>();
 	}
 
@@ -63,9 +64,8 @@ TArray<UMovieSceneSection*> UMovieSceneAnimMixerLayerExtensions::GetSections(UMo
 
 bool UMovieSceneAnimMixerLayerExtensions::IsEmpty(UMovieSceneAnimationMixerLayer* Layer)
 {
-	if (!Layer)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call IsEmpty on a null layer"), ELogVerbosity::Error);
 		return true;
 	}
 

@@ -4,14 +4,14 @@
 #include "Tracks/MovieSceneEventTrack.h"
 #include "Sections/MovieSceneEventRepeaterSection.h"
 #include "Sections/MovieSceneEventTriggerSection.h"
+#include "SequencerScriptingAccess.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneEventTrackExtensions)
 
 UMovieSceneEventRepeaterSection* UMovieSceneEventTrackExtensions::AddEventRepeaterSection(UMovieSceneEventTrack* Track)
 {
-	if (!Track)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call AddEventRepeaterSection on a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddEventRepeaterSection on a null track"), ELogVerbosity::Error);
 		return nullptr;
 	}
 
@@ -29,9 +29,8 @@ UMovieSceneEventRepeaterSection* UMovieSceneEventTrackExtensions::AddEventRepeat
 
 UMovieSceneEventTriggerSection* UMovieSceneEventTrackExtensions::AddEventTriggerSection(UMovieSceneEventTrack* Track)
 {
-	if (!Track)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call AddEventTriggerSection on a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddEventTriggerSection on a null track"), ELogVerbosity::Error);
 		return nullptr;
 	}
 

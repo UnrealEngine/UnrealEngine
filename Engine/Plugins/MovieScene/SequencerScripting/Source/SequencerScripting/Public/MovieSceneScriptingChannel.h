@@ -11,9 +11,29 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "MovieScene.h"
+#include "SequencerScriptingAccess.h"
 #include "MovieSceneScriptingChannel.generated.h"
 
 #define UE_API SEQUENCERSCRIPTING_API
+
+namespace UE::SequencerScripting::Private
+{
+	/**
+	 * Rates for channel and key time conversion, read from the movie scene without the scripting getters'
+	 * per-call access check. Channel methods check access before converting; key time reads do not.
+	 */
+	inline FFrameRate GetChannelDisplayRate(const UMovieSceneSequence* Sequence)
+	{
+		const UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+		return MovieScene ? MovieScene->GetDisplayRate() : FFrameRate();
+	}
+
+	inline FFrameRate GetChannelTickResolution(const UMovieSceneSequence* Sequence)
+	{
+		const UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+		return MovieScene ? MovieScene->GetTickResolution() : FFrameRate();
+	}
+}
 
 UCLASS(abstract, BlueprintType, MinimalAPI)
 class UMovieSceneScriptingKey : public UObject
@@ -28,6 +48,13 @@ public:
 	* @return					 The FrameTime of this key which combines both the frame number and the sub-frame it is on. Sub-frame will be zero if you request Tick Resolution.
 	*/
 	virtual FFrameTime GetTime(EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) const PURE_VIRTUAL(UMovieSceneScriptingKey::GetTime, return FFrameTime(););
+
+	/** Checks the owning sequence and section, raising on failure; bRequireWritable also rejects read-only owners. */
+	bool CheckScriptingAccess(bool bRequireWritable) const
+	{
+		return UE::SequencerScripting::CheckScriptingChannelAccess(OwningSequence.Get(), OwningSection.Get(), bRequireWritable);
+	}
+
 public:
 	FKeyHandle KeyHandle;
 	TWeakObjectPtr<UMovieSceneSequence> OwningSequence;
@@ -86,7 +113,7 @@ struct TMovieSceneScriptingChannel
 			FFrameNumber KeyTime = InTime;
 			if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
 			{
-				KeyTime = FFrameRate::TransformTime(FFrameTime(KeyTime, SubFrame), UMovieSceneSequenceExtensions::GetDisplayRate(Sequence.Get()), UMovieSceneSequenceExtensions::GetTickResolution(Sequence.Get())).RoundToFrame();
+				KeyTime = FFrameRate::TransformTime(FFrameTime(KeyTime, SubFrame), UE::SequencerScripting::Private::GetChannelDisplayRate(Sequence.Get()), UE::SequencerScripting::Private::GetChannelTickResolution(Sequence.Get())).RoundToFrame();
 			}
 
 			if (Section.IsValid())
@@ -124,6 +151,13 @@ struct TMovieSceneScriptingChannel
 			return;
 		}
 
+		ScriptingKeyType* TypedKey = Cast<ScriptingKeyType>(Key);
+		if (!TypedKey || TypedKey->ChannelHandle.Get() != ChannelHandle.Get())
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The key does not belong to this channel"));
+			return;
+		}
+
 		ChannelType* Channel = ChannelHandle.Get();
 		if (Channel)
 		{
@@ -131,7 +165,7 @@ struct TMovieSceneScriptingChannel
 			Channel->GetKeys(TRange<FFrameNumber>(), nullptr, &ExistingKeys);
 			if (!ExistingKeys.Contains(Key->KeyHandle))
 			{
-				FFrame::KismetExecutionMessage(TEXT("The key is no longer present in this channel"), ELogVerbosity::Error);
+				UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The key is no longer present in this channel"));
 				return;
 			}
 
@@ -230,7 +264,7 @@ struct TMovieSceneScriptingChannel
 		if (Channel)
 		{
 			UMovieSceneSequence* MovieSceneSequence = Sequence.Get();
-			FFrameRate Resolution = UMovieSceneSequenceExtensions::GetTickResolution(MovieSceneSequence);
+			FFrameRate Resolution = UE::SequencerScripting::Private::GetChannelTickResolution(MovieSceneSequence);
 			TRange<FFrameNumber> SpecifiedRange = ScriptingRange.ToNative(Resolution);
 			if (SpecifiedRange.HasLowerBound() && SpecifiedRange.HasUpperBound())
 			{
@@ -262,7 +296,7 @@ struct TMovieSceneScriptingChannel
 		ChannelType* Channel = ChannelHandle.Get();
 		if (Channel)
 		{
-			ScriptingRange = FSequencerScriptingRange::FromNative(Channel->ComputeEffectiveRange(), UMovieSceneSequenceExtensions::GetTickResolution(Sequence.Get()));
+			ScriptingRange = FSequencerScriptingRange::FromNative(Channel->ComputeEffectiveRange(), UE::SequencerScripting::Private::GetChannelTickResolution(Sequence.Get()));
 		}
 		else
 		{
@@ -385,7 +419,7 @@ struct TMovieSceneScriptingChannel
 		FFrameNumber PivotFrame = InPivotFrame;
 
 		UMovieSceneSequence* MovieSceneSequence = Sequence.Get();
-		FFrameRate Resolution = UMovieSceneSequenceExtensions::GetTickResolution(MovieSceneSequence);
+		FFrameRate Resolution = UE::SequencerScripting::Private::GetChannelTickResolution(MovieSceneSequence);
 		TRange<FFrameNumber> Range = ScriptingRange.ToNative(Resolution);
 
 		if (Range.IsEmpty())
@@ -395,8 +429,8 @@ struct TMovieSceneScriptingChannel
 
 		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
 		{
-			FFrameRate DisplayRate = UMovieSceneSequenceExtensions::GetDisplayRate(Sequence.Get());
-			FFrameRate TickResolution = UMovieSceneSequenceExtensions::GetTickResolution(Sequence.Get());
+			FFrameRate DisplayRate = UE::SequencerScripting::Private::GetChannelDisplayRate(Sequence.Get());
+			FFrameRate TickResolution = UE::SequencerScripting::Private::GetChannelTickResolution(Sequence.Get());
 
 			OffsetFrame = FFrameRate::TransformTime(OffsetFrame, DisplayRate, TickResolution).RoundToFrame();
 			PivotFrame = FFrameRate::TransformTime(PivotFrame, DisplayRate, TickResolution).RoundToFrame();
@@ -446,7 +480,7 @@ struct TMovieSceneScriptingKey
 			// The KeyTime is always going to be in Tick Resolution space, but the user may desire it in Play Rate /w a Subframe.
 			if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
 			{
-				FFrameTime DisplayRateTime = FFrameRate::TransformTime(KeyTime, UMovieSceneSequenceExtensions::GetTickResolution(Sequence.Get()), UMovieSceneSequenceExtensions::GetDisplayRate(Sequence.Get()));
+				FFrameTime DisplayRateTime = FFrameRate::TransformTime(KeyTime, UE::SequencerScripting::Private::GetChannelTickResolution(Sequence.Get()), UE::SequencerScripting::Private::GetChannelDisplayRate(Sequence.Get()));
 				return DisplayRateTime;
 			}
 
@@ -481,7 +515,7 @@ struct TMovieSceneScriptingKey
 		// Keys are always stored in Tick Resolution so we need to potentially convert their values.
 		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
 		{
-			KeyFrameNumber = FFrameRate::TransformTime(FFrameTime(NewFrameNumber, SubFrame), UMovieSceneSequenceExtensions::GetDisplayRate(Sequence.Get()), UMovieSceneSequenceExtensions::GetTickResolution(Sequence.Get())).RoundToFrame();
+			KeyFrameNumber = FFrameRate::TransformTime(FFrameTime(NewFrameNumber, SubFrame), UE::SequencerScripting::Private::GetChannelDisplayRate(Sequence.Get()), UE::SequencerScripting::Private::GetChannelTickResolution(Sequence.Get())).RoundToFrame();
 		}
 
 		ChannelType* Channel = ChannelHandle.Get();

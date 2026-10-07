@@ -8,6 +8,7 @@
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "KeyParams.h"
 #include "MovieSceneTimeUnit.h"
+#include "SequencerScriptingAccess.h"
 
 #include "MovieSceneScriptingFloat.generated.h"
 
@@ -165,6 +166,10 @@ public:
 	}
 	virtual void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		SetTimeInChannel(KeyHandle, OwningSequence, OwningSection, NewFrameNumber, TimeUnit, SubFrame);
 	}
 	virtual float GetValue() const override
@@ -173,6 +178,10 @@ public:
 	}
 	virtual void SetValue(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.Value = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -183,6 +192,10 @@ public:
 	}
 	virtual void SetInterpolationMode(ERichCurveInterpMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.InterpMode = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -193,6 +206,10 @@ public:
 	}
 	virtual void SetTangentMode(ERichCurveTangentMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.TangentMode = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -203,6 +220,10 @@ public:
 	}
 	virtual void SetArriveTangent(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.ArriveTangent = InNewValue;
@@ -214,6 +235,10 @@ public:
 	}
 	virtual void SetLeaveTangent(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.LeaveTangent = InNewValue;
@@ -225,6 +250,10 @@ public:
 	}
 	virtual void SetTangentWeightMode(ERichCurveTangentWeightMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.TangentWeightMode = InNewValue;
@@ -236,6 +265,10 @@ public:
 	}
 	virtual void SetArriveTangentWeight(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.ArriveTangentWeight = InNewValue;
@@ -247,6 +280,10 @@ public:
 	}
 	virtual void SetLeaveTangentWeight(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.LeaveTangentWeight = InNewValue;
@@ -265,6 +302,10 @@ public:
 	}
 	virtual void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		SetTimeInChannel(KeyHandle, OwningSequence, OwningSection, NewFrameNumber, TimeUnit, SubFrame);
 	}
 	virtual float GetValue() const override
@@ -273,6 +314,10 @@ public:
 	}
 	virtual void SetValue(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.Value = (double)InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -283,6 +328,10 @@ public:
 	}
 	virtual void SetInterpolationMode(ERichCurveInterpMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.InterpMode = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -293,6 +342,10 @@ public:
 	}
 	virtual void SetTangentMode(ERichCurveTangentMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.TangentMode = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -303,6 +356,10 @@ public:
 	}
 	virtual void SetArriveTangent(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.ArriveTangent = InNewValue;
@@ -314,6 +371,10 @@ public:
 	}
 	virtual void SetLeaveTangent(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.LeaveTangent = InNewValue;
@@ -325,6 +386,10 @@ public:
 	}
 	virtual void SetTangentWeightMode(ERichCurveTangentWeightMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.TangentWeightMode = InNewValue;
@@ -336,6 +401,10 @@ public:
 	}
 	virtual void SetArriveTangentWeight(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.ArriveTangentWeight = InNewValue;
@@ -347,6 +416,10 @@ public:
 	}
 	virtual void SetLeaveTangentWeight(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.LeaveTangentWeight = InNewValue;
@@ -363,6 +436,12 @@ class UMovieSceneScriptingFloatChannel : public UMovieSceneScriptingChannel
 	using DoubleImpl = TMovieSceneScriptingChannel<FMovieSceneDoubleChannel, UMovieSceneScriptingDoubleAsFloatKey, double>;
 
 public:
+	/** Checks the owning sequence and section, raising on failure; bRequireWritable also rejects read-only owners. */
+	bool CheckScriptingAccess(bool bRequireWritable) const
+	{
+		return UE::SequencerScripting::CheckScriptingChannelAccess(OwningSequence.Get(), OwningSection.Get(), bRequireWritable);
+	}
+
 	/**
 	* Add a key to this channel. This initializes a new key and returns a reference to it.
 	* @param	InTime			The frame this key should go on. Respects TimeUnit to determine if it is a display rate frame or a tick resolution frame.
@@ -375,6 +454,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Add Key (Float)"))
 	UMovieSceneScriptingFloatKey* AddKey(const FFrameNumber& InTime, float NewValue, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate, EMovieSceneKeyInterpolation InInterpolation = EMovieSceneKeyInterpolation::Auto)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return nullptr;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::AddKeyInChannel(FloatChannelHandle, OwningSequence, OwningSection, InTime, NewValue, SubFrame, TimeUnit, InInterpolation);
@@ -387,11 +470,15 @@ public:
 	}
 
 	/**
-	* Removes the specified key. Does nothing if the key is not specified or the key belongs to another channel.
+	* Removes the specified key. Raises a script error if the channel is not writable or the key belongs to another channel; a null key does nothing.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Key (Float)"))
 	virtual void RemoveKey(UMovieSceneScriptingKey* Key)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			FloatImpl::RemoveKeyFromChannel(FloatChannelHandle, Key);
@@ -410,6 +497,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys (Float)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeys() const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::GetKeysInChannel(FloatChannelHandle, OwningSequence, OwningSection);
@@ -429,6 +520,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys By Index (Float)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeysByIndex(const TArray<int32>& Indices) const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::GetKeysInChannelByIndex(FloatChannelHandle, OwningSequence, OwningSection, Indices);
@@ -445,6 +540,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Num Keys (Float)"))
 	int32 GetNumKeys() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return 0;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatChannelHandle.Get()->GetNumKeys();
@@ -467,6 +566,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Evaluate Keys (Float)"))
 	TArray<float> EvaluateKeys(FSequencerScriptingRange Range, FFrameRate FrameRate) const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::EvaluateKeysInChannel(FloatChannelHandle, OwningSequence, Range, FrameRate);
@@ -489,6 +592,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Compute Effective Range (Float)"))
 	FSequencerScriptingRange ComputeEffectiveRange() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::ComputeEffectiveRangeInChannel(FloatChannelHandle, OwningSequence);
@@ -505,6 +612,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	ERichCurveExtrapolation GetPreInfinityExtrapolation() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return ERichCurveExtrapolation::RCCE_None;
+		}
 		FMovieSceneFloatChannel* FloatChannel = FloatChannelHandle.Get();
 		if (FloatChannel)
 		{
@@ -528,9 +639,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetPreInfinityExtrapolation(ERichCurveExtrapolation InExtrapolation)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatChannel* FloatChannel = FloatChannelHandle.Get();
 		if (FloatChannel)
 		{
+			OwningSection->Modify();
 			FloatChannel->PreInfinityExtrap = InExtrapolation;
 			return;
 		}
@@ -538,6 +654,7 @@ public:
 		FMovieSceneDoubleChannel* DoubleChannel = DoubleChannelHandle.Get();
 		if (DoubleChannel)
 		{
+			OwningSection->Modify();
 			DoubleChannel->PreInfinityExtrap = InExtrapolation;
 			return;
 		}
@@ -551,6 +668,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	ERichCurveExtrapolation GetPostInfinityExtrapolation() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return ERichCurveExtrapolation::RCCE_None;
+		}
 		FMovieSceneFloatChannel* FloatChannel = FloatChannelHandle.Get();
 		if (FloatChannel)
 		{
@@ -574,9 +695,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetPostInfinityExtrapolation(ERichCurveExtrapolation InExtrapolation)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatChannel* FloatChannel = FloatChannelHandle.Get();
 		if (FloatChannel)
 		{
+			OwningSection->Modify();
 			FloatChannel->PostInfinityExtrap = InExtrapolation;
 			return;
 		}
@@ -584,6 +710,7 @@ public:
 		FMovieSceneDoubleChannel* DoubleChannel = DoubleChannelHandle.Get();
 		if (DoubleChannel)
 		{
+			OwningSection->Modify();
 			DoubleChannel->PostInfinityExtrap = InExtrapolation;
 			return;
 		}
@@ -598,6 +725,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Default (Float)"))
 	void SetDefault(float InDefaultValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			FloatImpl::SetDefaultInChannel(FloatChannelHandle, OwningSequence, OwningSection, InDefaultValue);
@@ -616,6 +747,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Default (Float)"))
 	float GetDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return 0.f;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			TOptional<float> DefaultValue = FloatImpl::GetDefaultFromChannel(FloatChannelHandle);
@@ -634,6 +769,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Default (Float)"))
 	void RemoveDefault()
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			FloatImpl::RemoveDefaultFromChannel(FloatChannelHandle, OwningSequence, OwningSection);
@@ -650,6 +789,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Has Default (Float)"))
 	bool HasDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return false;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::GetDefaultFromChannel(FloatChannelHandle).IsSet();
@@ -672,6 +815,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Transform (Float)"))
 	void Transform(FFrameNumber OffsetFrame, double Scale, FFrameNumber PivotFrame, FSequencerScriptingRange ScriptingRange, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			FloatImpl::TransformKeysInChannel(FloatChannelHandle, OwningSequence, OwningSection, OffsetFrame, Scale, PivotFrame, ScriptingRange, TimeUnit);

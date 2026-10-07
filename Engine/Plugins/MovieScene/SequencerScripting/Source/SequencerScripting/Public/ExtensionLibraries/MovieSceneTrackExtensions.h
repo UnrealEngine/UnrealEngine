@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "ToolsetCore/ToolsetProvider.h"
 
 #include "MovieSceneTrackExtensions.generated.h"
 
@@ -14,10 +15,11 @@ class UMovieSceneSection;
 #define UE_API SEQUENCERSCRIPTING_API
 
 /**
- * Function library containing methods that should be hoisted onto UMovieSceneTracks for scripting
+ * Creates, lists, and removes sections owned by movie scene tracks.
+ * Section operations reject invalid inputs and inaccessible assets; transactions are caller-owned.
  */
 UCLASS()
-class UMovieSceneTrackExtensions : public UBlueprintFunctionLibrary
+class UMovieSceneTrackExtensions : public UBlueprintFunctionLibrary, public IToolsetProvider
 {
 	GENERATED_BODY()
 
@@ -29,7 +31,7 @@ public:
 	 * @param Track        The track to use
 	 * @param InName The name for this track
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly, AICallable, AIAccessMode="Write"))
 	static UE_API void SetDisplayName(UMovieSceneTrack* Track, const FText& InName);
 
 	/**
@@ -38,7 +40,7 @@ public:
 	 * @param Track        The track to use
 	 * @return This track's display name
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly, AICallable, AIAccessMode="Read"))
 	static UE_API FText GetDisplayName(UMovieSceneTrack* Track);
 
 	/**
@@ -66,27 +68,27 @@ public:
 	 * Add a new section to this track
 	 *
 	 * @param Track        The track to use
-	 * @return The newly create section if successful
+	 * @return The newly created, track-owned section. Raises a script error if creation fails.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API UMovieSceneSection* AddSection(UMovieSceneTrack* Track);
 
 	/**
 	 * Access all this track's sections
 	 *
 	 * @param Track        The track to use
-	 * @return An array of this track's sections
+	 * @return This track's sections in native order, or an empty array when the track has none.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UMovieSceneSection*> GetSections(UMovieSceneTrack* Track);
 
 	/**
 	 * Remove the specified section
 	 *
 	 * @param Track        The track to remove the section from, if present
-	 * @param Section      The section to remove
+	 * @param Section      A non-null section owned by Track. Removing an already removed section is a no-op.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void RemoveSection(UMovieSceneTrack* Track, UMovieSceneSection* Section);
 
 	/**
@@ -131,7 +133,7 @@ public:
 	 * @param Track        The track to get the section to key for
 	 * @return The section to key for the requested track
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly, AICallable, AIAccessMode="Read"))
 	static UE_API UMovieSceneSection* GetSectionToKey(UMovieSceneTrack* Track);
  
 	/**

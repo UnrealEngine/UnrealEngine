@@ -24,6 +24,7 @@ public class SequencerScripting : ModuleRules
 			new string[]
 			{
 				"Core",
+				"ToolsetCore",
 				"TimeManagement",
 				"MovieScene",
                 "MovieSceneTracks",
@@ -35,6 +36,7 @@ public class SequencerScripting : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
+				"Json",
 				"Slate",
 				"SlateCore",
                 "LevelSequence",
@@ -48,5 +50,10 @@ public class SequencerScripting : ModuleRules
 				
 			}
 		);
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "AssetTools", "AssetRegistry", "UnrealEd" });
+		}
 	}
 }

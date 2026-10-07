@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
+#include "MovieSceneBinding.h"
 #include "MovieSceneBindingProxy.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
 #include "MovieScenePossessable.h"
 #include "MovieSceneSequence.h"
 #include "MovieScene.h"
+#include "Math/UnrealMathUtility.h"
 #include "MovieSceneFolder.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
@@ -13,16 +15,69 @@
 #include "SequencerScriptingRange.h"
 #include "MovieSceneBindingReferences.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
+#include "SequencerScriptingAccess.h"
+#include "SequencerScriptingFrameConversion.h"
+#include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSequenceExtensions)
 
-namespace UE::MovieScene::Private
+namespace
 {
+	// Resolves the movie scene of a sequence after applying the owning asset's editor access policy.
+	// Raises and returns null for a null or inaccessible sequence.
+	UMovieScene* GetAccessibleSequenceStructureMovieScene(UMovieSceneSequence* Sequence, bool bRequireWritable, const TCHAR* Context = TEXT("sequence structure"))
+	{
+		if (!Sequence)
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Cannot access %s on a null sequence"), Context));
+			return nullptr;
+		}
+
+		FString Error;
+		if (!UE::SequencerScripting::IsObjectAccessibleForScripting(Sequence, bRequireWritable, Error))
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(Error);
+			return nullptr;
+		}
+
+		return Sequence->GetMovieScene();
+	}
+
+	UMovieScene* GetAccessibleSequenceTimingMovieScene(UMovieSceneSequence* Sequence, bool bRequireWritable)
+	{
+		return GetAccessibleSequenceStructureMovieScene(Sequence, bRequireWritable, TEXT("sequence timing"));
+	}
+
+	// Applies the access policy to a sequence that the caller has already null-checked, or that it handles
+	// as null itself: a null sequence passes.
+	bool CheckSequenceAccess(const UMovieSceneSequence* Sequence, bool bRequireWritable)
+	{
+		FString Error;
+		if (Sequence && !UE::SequencerScripting::IsObjectAccessibleForScripting(Sequence, bRequireWritable, Error))
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(Error);
+			return false;
+		}
+		return true;
+	}
+
+	// As CheckSequenceAccess, but only for the owning asset's policy so a read-only movie scene can still be toggled.
+	bool CheckSequenceAssetAccess(const UMovieSceneSequence* Sequence, bool bRequireWritable)
+	{
+		FString Error;
+		if (Sequence && !UE::SequencerScripting::IsAssetAccessibleForScripting(Sequence, bRequireWritable, Error))
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(Error);
+			return false;
+		}
+		return true;
+	}
+
 	bool IsValidTimingFrameRate(const FFrameRate& FrameRate, const TCHAR* Name)
 	{
 		if (FrameRate.Numerator <= 0 || FrameRate.Denominator <= 0)
 		{
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s must have a positive numerator and denominator"), Name), ELogVerbosity::Error);
+			UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("%s must have a positive numerator and denominator"), Name));
 			return false;
 		}
 		return true;
@@ -87,25 +142,17 @@ void UMovieSceneSequenceExtensions::SetPlayableDirectly(UMovieSceneSequence* Seq
 
 TArray<UMovieSceneTrack*> UMovieSceneSequenceExtensions::GetTracks(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, false);
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetTracks on a null sequence"), ELogVerbosity::Error);
-		return TArray<UMovieSceneTrack*>();
+		return {};
 	}
 
-	TArray<UMovieSceneTrack*> Tracks;
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene)
+	TArray<UMovieSceneTrack*> Tracks = MovieScene->GetTracks();
+	if (UMovieSceneTrack* CameraCutTrack = MovieScene->GetCameraCutTrack())
 	{
-		Tracks = MovieScene->GetTracks();
-
-		if (UMovieSceneTrack* CameraCutTrack = MovieScene->GetCameraCutTrack())
-		{
-			Tracks.AddUnique(CameraCutTrack);
-		}
+		Tracks.AddUnique(CameraCutTrack);
 	}
-
 	return Tracks;
 }
 
@@ -114,6 +161,11 @@ TArray<UMovieSceneTrack*> UMovieSceneSequenceExtensions::FindTracksByType(UMovie
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call FindTracksByType on a null sequence"), ELogVerbosity::Error);
+		return TArray<UMovieSceneTrack*>();
+	}
+
+	if (!CheckSequenceAccess(Sequence, false))
+	{
 		return TArray<UMovieSceneTrack*>();
 	}
 
@@ -146,6 +198,11 @@ TArray<UMovieSceneTrack*> UMovieSceneSequenceExtensions::FindTracksByExactType(U
 		return TArray<UMovieSceneTrack*>();
 	}
 
+	if (!CheckSequenceAccess(Sequence, false))
+	{
+		return TArray<UMovieSceneTrack*>();
+	}
+
 	UMovieScene* MovieScene   = GetMovieScene(Sequence);
 	UClass*      DesiredClass = TrackType.Get();
 
@@ -169,46 +226,46 @@ TArray<UMovieSceneTrack*> UMovieSceneSequenceExtensions::FindTracksByExactType(U
 
 UMovieSceneTrack* UMovieSceneSequenceExtensions::AddTrack(UMovieSceneSequence* Sequence, TSubclassOf<UMovieSceneTrack> TrackType)
 {
-	if (!Sequence)
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, true);
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddTrack on a null sequence"), ELogVerbosity::Error);
+		return nullptr;
+	}
+	UClass* TrackClass = TrackType.Get();
+	if (!TrackClass || !TrackClass->IsChildOf(UMovieSceneTrack::StaticClass())
+		|| TrackClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("AddTrack requires a concrete movie scene track class"));
 		return nullptr;
 	}
 
 	// @todo: sequencer-python: track type compatibility with sequence. Currently that's really only loosely defined by track editors, which is not sufficient here.
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene)
+	UMovieSceneTrack* NewTrack = nullptr;
+	if (TrackClass->IsChildOf(UMovieSceneCameraCutTrack::StaticClass()))
 	{
-		if (TrackType->IsChildOf(UMovieSceneCameraCutTrack::StaticClass()))
-		{
-			return MovieScene->AddCameraCutTrack(TrackType);
-		}
-		else
-		{
-			return MovieScene->AddTrack(TrackType);
-		}
+		NewTrack = MovieScene->AddCameraCutTrack(TrackType);
 	}
-
-	return nullptr;
+	else
+	{
+		NewTrack = MovieScene->AddTrack(TrackType);
+	}
+	if (!NewTrack)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Failed to add a track of this type to the sequence"));
+	}
+	return NewTrack;
 }
 
 bool UMovieSceneSequenceExtensions::RemoveTrack(UMovieSceneSequence* Sequence, UMovieSceneTrack* Track)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveTrack on a null sequence"), ELogVerbosity::Error);
-		return false;
-	}
-
-	if (!Track)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveTrack on a null track"), ELogVerbosity::Error);
-		return false;
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, true);
 	if (!MovieScene)
 	{
+		return false;
+	}
+	if (!Track)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot call RemoveTrack on a null track"));
 		return false;
 	}
 
@@ -235,66 +292,39 @@ bool UMovieSceneSequenceExtensions::RemoveTrack(UMovieSceneSequence* Sequence, U
 		}
 		return false;
 	}
-
 	return MovieScene->RemoveTrack(*Track);
 }
 
 
 FFrameRate UMovieSceneSequenceExtensions::GetDisplayRate(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetDisplayRate on a null sequence"), ELogVerbosity::Error);
-		return FFrameRate();
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
 	return MovieScene ? MovieScene->GetDisplayRate() : FFrameRate();
 }
 
 void UMovieSceneSequenceExtensions::SetDisplayRate(UMovieSceneSequence* Sequence, FFrameRate DisplayRate)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetDisplayRate on a null sequence"), ELogVerbosity::Error);
-		return;
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene)
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, true);
+	if (MovieScene && IsValidTimingFrameRate(DisplayRate, TEXT("Display rate")))
 	{
 		MovieScene->Modify();
-
 		MovieScene->SetDisplayRate(DisplayRate);
 	}
 }
 
 FFrameRate UMovieSceneSequenceExtensions::GetTickResolution(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetTickResolution on a null sequence"), ELogVerbosity::Error);
-		return FFrameRate();
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
 	return MovieScene ? MovieScene->GetTickResolution() : FFrameRate();
 }
 
 void UMovieSceneSequenceExtensions::SetTickResolution(UMovieSceneSequence* Sequence, FFrameRate TickResolution)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetTickResolution on a null sequence"), ELogVerbosity::Error);
-		return;
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene && UE::MovieScene::Private::IsValidTimingFrameRate(TickResolution, TEXT("Requested tick resolution"))
-		&& UE::MovieScene::Private::IsValidTimingFrameRate(MovieScene->GetTickResolution(), TEXT("Current tick resolution")))
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, true);
+	if (MovieScene && IsValidTimingFrameRate(TickResolution, TEXT("Requested tick resolution"))
+		&& IsValidTimingFrameRate(MovieScene->GetTickResolution(), TEXT("Current tick resolution")))
 	{
 		MovieScene->Modify();
-
 		UE::MovieScene::TimeHelpers::MigrateFrameTimes(MovieScene->GetTickResolution(), TickResolution, MovieScene);
 	}
 }
@@ -304,6 +334,11 @@ void UMovieSceneSequenceExtensions::SetTickResolutionDirectly(UMovieSceneSequenc
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call SetTickResolutionDirectly on a null sequence"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!CheckSequenceAccess(Sequence, true))
+	{
 		return;
 	}
 
@@ -348,6 +383,11 @@ FSequencerScriptingRange UMovieSceneSequenceExtensions::GetPlaybackRange(UMovieS
 		return FSequencerScriptingRange();
 	}
 
+	if (!CheckSequenceAccess(Sequence, false))
+	{
+		return FSequencerScriptingRange();
+	}
+
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
 	if (MovieScene)
 	{
@@ -361,21 +401,13 @@ FSequencerScriptingRange UMovieSceneSequenceExtensions::GetPlaybackRange(UMovieS
 
 int32 UMovieSceneSequenceExtensions::GetPlaybackStart(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
+	if (MovieScene && HasValidTimingFrameRates(MovieScene))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetPlaybackStart on a null sequence"), ELogVerbosity::Error);
-		return -1;
+		return ConvertFrameTime(UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()),
+			MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).FloorToFrame().Value;
 	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene && UE::MovieScene::Private::HasValidTimingFrameRates(MovieScene))
-	{
-		return ConvertFrameTime(UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()), MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).FloorToFrame().Value;
-	}
-	else
-	{
-		return -1;
-	}
+	return -1;
 }
 
 float UMovieSceneSequenceExtensions::GetPlaybackStartSeconds(UMovieSceneSequence* Sequence)
@@ -383,6 +415,11 @@ float UMovieSceneSequenceExtensions::GetPlaybackStartSeconds(UMovieSceneSequence
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call GetPlaybackStartSeconds on a null sequence"), ELogVerbosity::Error);
+		return -1.f;
+	}
+
+	if (!CheckSequenceAccess(Sequence, false))
+	{
 		return -1.f;
 	}
 
@@ -398,21 +435,13 @@ float UMovieSceneSequenceExtensions::GetPlaybackStartSeconds(UMovieSceneSequence
 
 int32 UMovieSceneSequenceExtensions::GetPlaybackEnd(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
+	if (MovieScene && HasValidTimingFrameRates(MovieScene))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetPlaybackEnd on a null sequence"), ELogVerbosity::Error);
-		return -1;
+		return ConvertFrameTime(UE::MovieScene::DiscreteExclusiveUpper(MovieScene->GetPlaybackRange()),
+			MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).FloorToFrame().Value;
 	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene && UE::MovieScene::Private::HasValidTimingFrameRates(MovieScene))
-	{
-		return ConvertFrameTime(UE::MovieScene::DiscreteExclusiveUpper(MovieScene->GetPlaybackRange()), MovieScene->GetTickResolution(), MovieScene->GetDisplayRate()).FloorToFrame().Value;
-	}
-	else
-	{
-		return -1;
-	}
+	return -1;
 }
 
 float UMovieSceneSequenceExtensions::GetPlaybackEndSeconds(UMovieSceneSequence* Sequence)
@@ -420,6 +449,11 @@ float UMovieSceneSequenceExtensions::GetPlaybackEndSeconds(UMovieSceneSequence* 
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call GetPlaybackEndSeconds on a null sequence"), ELogVerbosity::Error);
+		return -1.f;
+	}
+
+	if (!CheckSequenceAccess(Sequence, false))
+	{
 		return -1.f;
 	}
 
@@ -435,18 +469,13 @@ float UMovieSceneSequenceExtensions::GetPlaybackEndSeconds(UMovieSceneSequence* 
 
 void UMovieSceneSequenceExtensions::SetPlaybackStart(UMovieSceneSequence* Sequence, int32 StartFrame)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetPlaybackStart on a null sequence"), ELogVerbosity::Error);
-		return;
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene && UE::MovieScene::Private::HasValidTimingFrameRates(MovieScene))
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, true);
+	FFrameNumber NewStart;
+	if (MovieScene && HasValidTimingFrameRates(MovieScene)
+		&& UE::SequencerScripting::Private::TryConvertDisplayFrameToTicks(StartFrame, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution(), NewStart))
 	{
 		TRange<FFrameNumber> NewRange = MovieScene->GetPlaybackRange();
-		NewRange.SetLowerBoundValue(ConvertFrameTime(StartFrame, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).FrameNumber);
-
+		NewRange.SetLowerBoundValue(NewStart);
 		MovieScene->SetPlaybackRange(NewRange);
 	}
 }
@@ -456,6 +485,11 @@ void UMovieSceneSequenceExtensions::SetPlaybackStartSeconds(UMovieSceneSequence*
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call SetPlaybackStartSeconds on a null sequence"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!CheckSequenceAccess(Sequence, true))
+	{
 		return;
 	}
 
@@ -471,20 +505,40 @@ void UMovieSceneSequenceExtensions::SetPlaybackStartSeconds(UMovieSceneSequence*
 
 void UMovieSceneSequenceExtensions::SetPlaybackEnd(UMovieSceneSequence* Sequence, int32 EndFrame)
 {
-	if (!Sequence)
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, true);
+	FFrameNumber NewEnd;
+	if (MovieScene && HasValidTimingFrameRates(MovieScene)
+		&& UE::SequencerScripting::Private::TryConvertDisplayFrameToTicks(EndFrame, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution(), NewEnd))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetPlaybackEnd on a null sequence"), ELogVerbosity::Error);
+		TRange<FFrameNumber> NewRange = MovieScene->GetPlaybackRange();
+		NewRange.SetUpperBoundValue(NewEnd);
+		MovieScene->SetPlaybackRange(NewRange);
+	}
+}
+
+void UMovieSceneSequenceExtensions::SetPlaybackRange(UMovieSceneSequence* Sequence, int32 StartFrame, int32 EndFrame)
+{
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, true);
+	if (!MovieScene || !HasValidTimingFrameRates(MovieScene))
+	{
+		return;
+	}
+	if (StartFrame > EndFrame)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Playback start must not exceed playback end"));
 		return;
 	}
 
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene && UE::MovieScene::Private::HasValidTimingFrameRates(MovieScene))
+	const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+	FFrameNumber NewStart;
+	FFrameNumber NewEnd;
+	if (!UE::SequencerScripting::Private::TryConvertDisplayFrameToTicks(StartFrame, DisplayRate, TickResolution, NewStart)
+		|| !UE::SequencerScripting::Private::TryConvertDisplayFrameToTicks(EndFrame, DisplayRate, TickResolution, NewEnd))
 	{
-		TRange<FFrameNumber> NewRange = MovieScene->GetPlaybackRange();
-		NewRange.SetUpperBoundValue(ConvertFrameTime(EndFrame, MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).FrameNumber);
-
-		MovieScene->SetPlaybackRange(NewRange);
+		return;
 	}
+	MovieScene->SetPlaybackRange(TRange<FFrameNumber>(NewStart, NewEnd));
 }
 
 void UMovieSceneSequenceExtensions::SetPlaybackEndSeconds(UMovieSceneSequence* Sequence, float EndTime)
@@ -492,6 +546,11 @@ void UMovieSceneSequenceExtensions::SetPlaybackEndSeconds(UMovieSceneSequence* S
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call SetPlaybackEndSeconds on a null sequence"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!CheckSequenceAccess(Sequence, true))
+	{
 		return;
 	}
 
@@ -513,6 +572,11 @@ void UMovieSceneSequenceExtensions::SetViewRangeStart(UMovieSceneSequence* Seque
 		return;
 	}
 
+	if (!CheckSequenceAccess(Sequence, true))
+	{
+		return;
+	}
+
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
 	if (MovieScene)
 	{
@@ -524,13 +588,7 @@ void UMovieSceneSequenceExtensions::SetViewRangeStart(UMovieSceneSequence* Seque
 
 double UMovieSceneSequenceExtensions::GetViewRangeStart(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetViewRangeStart on a null sequence"), ELogVerbosity::Error);
-		return 0;
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
 	if (MovieScene)
 	{
 #if WITH_EDITORONLY_DATA
@@ -548,6 +606,11 @@ void UMovieSceneSequenceExtensions::SetViewRangeEnd(UMovieSceneSequence* Sequenc
 		return;
 	}
 
+	if (!CheckSequenceAccess(Sequence, true))
+	{
+		return;
+	}
+
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
 	if (MovieScene)
 	{
@@ -559,13 +622,7 @@ void UMovieSceneSequenceExtensions::SetViewRangeEnd(UMovieSceneSequence* Sequenc
 
 double UMovieSceneSequenceExtensions::GetViewRangeEnd(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetViewRangeEnd on a null sequence"), ELogVerbosity::Error);
-		return 0;
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
 	if (MovieScene)
 	{
 #if WITH_EDITORONLY_DATA
@@ -583,6 +640,11 @@ void UMovieSceneSequenceExtensions::SetWorkRangeStart(UMovieSceneSequence* Seque
 		return;
 	}
 
+	if (!CheckSequenceAccess(Sequence, true))
+	{
+		return;
+	}
+
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
 	if (MovieScene)
 	{
@@ -594,13 +656,7 @@ void UMovieSceneSequenceExtensions::SetWorkRangeStart(UMovieSceneSequence* Seque
 
 double UMovieSceneSequenceExtensions::GetWorkRangeStart(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetWorkRangeStart on a null sequence"), ELogVerbosity::Error);
-		return 0;
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
 	if (MovieScene)
 	{
 #if WITH_EDITORONLY_DATA
@@ -618,6 +674,11 @@ void UMovieSceneSequenceExtensions::SetWorkRangeEnd(UMovieSceneSequence* Sequenc
 		return;
 	}
 
+	if (!CheckSequenceAccess(Sequence, true))
+	{
+		return;
+	}
+
 	UMovieScene* MovieScene = GetMovieScene(Sequence);
 	if (MovieScene)
 	{
@@ -629,13 +690,7 @@ void UMovieSceneSequenceExtensions::SetWorkRangeEnd(UMovieSceneSequence* Sequenc
 
 double UMovieSceneSequenceExtensions::GetWorkRangeEnd(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetWorkRangeEnd on a null sequence"), ELogVerbosity::Error);
-		return 0;
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
 	if (MovieScene)
 	{
 #if WITH_EDITORONLY_DATA
@@ -645,15 +700,49 @@ double UMovieSceneSequenceExtensions::GetWorkRangeEnd(UMovieSceneSequence* Seque
 	return 0;
 }
 
-void UMovieSceneSequenceExtensions::SetEvaluationType(UMovieSceneSequence* Sequence, EMovieSceneEvaluationType InEvaluationType)
+void UMovieSceneSequenceExtensions::SetViewRange(UMovieSceneSequence* Sequence, double StartTimeInSeconds, double EndTimeInSeconds)
 {
-	if (!Sequence)
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, true);
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetEvaluationType on a null sequence"), ELogVerbosity::Error);
 		return;
 	}
+	if (!FMath::IsFinite(StartTimeInSeconds) || !FMath::IsFinite(EndTimeInSeconds) || StartTimeInSeconds >= EndTimeInSeconds)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The view range requires finite bounds with start before end"));
+		return;
+	}
+#if WITH_EDITORONLY_DATA
+	MovieScene->Modify();
+	MovieScene->SetViewRange(StartTimeInSeconds, EndTimeInSeconds);
+#else
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Timeline editor ranges require editor-only sequence data"));
+#endif
+}
 
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+void UMovieSceneSequenceExtensions::SetWorkRange(UMovieSceneSequence* Sequence, double StartTimeInSeconds, double EndTimeInSeconds)
+{
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, true);
+	if (!MovieScene)
+	{
+		return;
+	}
+	if (!FMath::IsFinite(StartTimeInSeconds) || !FMath::IsFinite(EndTimeInSeconds) || StartTimeInSeconds >= EndTimeInSeconds)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The work range requires finite bounds with start before end"));
+		return;
+	}
+#if WITH_EDITORONLY_DATA
+	MovieScene->Modify();
+	MovieScene->SetWorkingRange(StartTimeInSeconds, EndTimeInSeconds);
+#else
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Timeline editor ranges require editor-only sequence data"));
+#endif
+}
+
+void UMovieSceneSequenceExtensions::SetEvaluationType(UMovieSceneSequence* Sequence, EMovieSceneEvaluationType InEvaluationType)
+{
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, true);
 	if (MovieScene)
 	{
 		MovieScene->Modify();
@@ -663,13 +752,7 @@ void UMovieSceneSequenceExtensions::SetEvaluationType(UMovieSceneSequence* Seque
 
 EMovieSceneEvaluationType UMovieSceneSequenceExtensions::GetEvaluationType(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetEvaluationType on a null sequence"), ELogVerbosity::Error);
-		return EMovieSceneEvaluationType::WithSubFrames;
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
 	if (MovieScene)
 	{
 		return MovieScene->GetEvaluationType();
@@ -680,13 +763,7 @@ EMovieSceneEvaluationType UMovieSceneSequenceExtensions::GetEvaluationType(UMovi
 
 void UMovieSceneSequenceExtensions::SetClockSource(UMovieSceneSequence* Sequence, EUpdateClockSource InClockSource)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetClockSource on a null sequence"), ELogVerbosity::Error);
-		return;
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, true);
 	if (MovieScene)
 	{
 		MovieScene->Modify();
@@ -696,13 +773,7 @@ void UMovieSceneSequenceExtensions::SetClockSource(UMovieSceneSequence* Sequence
 
 EUpdateClockSource UMovieSceneSequenceExtensions::GetClockSource(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetClockSource on a null sequence"), ELogVerbosity::Error);
-		return EUpdateClockSource::Tick;
-	}
-
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
+	UMovieScene* MovieScene = GetAccessibleSequenceTimingMovieScene(Sequence, false);
 	if (MovieScene)
 	{
 		return MovieScene->GetClockSource();
@@ -719,6 +790,11 @@ UMovieSceneClock* UMovieSceneSequenceExtensions::GetCustomClock(UMovieSceneSeque
 		return nullptr;
 	}
 
+	if (!CheckSequenceAccess(InSequence, false))
+	{
+		return nullptr;
+	}
+
 	UMovieScene* MovieScene = GetMovieScene(InSequence);
 	if (MovieScene)
 	{
@@ -730,34 +806,35 @@ UMovieSceneClock* UMovieSceneSequenceExtensions::GetCustomClock(UMovieSceneSeque
 
 FMovieSceneBindingProxy UMovieSceneSequenceExtensions::FindBindingByName(UMovieSceneSequence* Sequence, FString Name)
 {
-	if (!Sequence)
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, false);
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call FindBindingByName on a null sequence"), ELogVerbosity::Error);
-		return FMovieSceneBindingProxy();
+		return {};
+	}
+	if (Name.IsEmpty())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot find a binding with an empty name"));
+		return {};
 	}
 
-	UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene)
+	for (int32 Index = 0; Index < MovieScene->GetPossessableCount(); ++Index)
 	{
-		for (int32 Index = 0; Index < MovieScene->GetPossessableCount(); ++Index)
+		const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(Index);
+		if (Possessable.GetName() == Name)
 		{
-			const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(Index);
-			if (Possessable.GetName() == Name)
-			{
-				return FMovieSceneBindingProxy(Possessable.GetGuid(), Sequence);
-			}
-		}
-
-		for (int32 Index = 0; Index < MovieScene->GetSpawnableCount(); ++Index)
-		{
-			const FMovieSceneSpawnable& Spawnable = MovieScene->GetSpawnable(Index);
-			if (Spawnable.GetName() == Name)
-			{
-				return FMovieSceneBindingProxy(Spawnable.GetGuid(), Sequence);
-			}
+			return FMovieSceneBindingProxy(Possessable.GetGuid(), Sequence);
 		}
 	}
-	return FMovieSceneBindingProxy();
+
+	for (int32 Index = 0; Index < MovieScene->GetSpawnableCount(); ++Index)
+	{
+		const FMovieSceneSpawnable& Spawnable = MovieScene->GetSpawnable(Index);
+		if (Spawnable.GetName() == Name)
+		{
+			return FMovieSceneBindingProxy(Spawnable.GetGuid(), Sequence);
+		}
+	}
+	return {};
 }
 
 FMovieSceneBindingProxy UMovieSceneSequenceExtensions::FindBindingById(UMovieSceneSequence* Sequence, FGuid BindingId)
@@ -765,6 +842,11 @@ FMovieSceneBindingProxy UMovieSceneSequenceExtensions::FindBindingById(UMovieSce
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call FindBindingById on a null sequence"), ELogVerbosity::Error);
+		return FMovieSceneBindingProxy();
+	}
+
+	if (!CheckSequenceAccess(Sequence, false))
+	{
 		return FMovieSceneBindingProxy();
 	}
 
@@ -782,23 +864,17 @@ FMovieSceneBindingProxy UMovieSceneSequenceExtensions::FindBindingById(UMovieSce
 
 TArray<FMovieSceneBindingProxy> UMovieSceneSequenceExtensions::GetBindings(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
+	const UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, false);
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetBindings on a null sequence"), ELogVerbosity::Error);
-		return TArray<FMovieSceneBindingProxy>();
+		return {};
 	}
 
 	TArray<FMovieSceneBindingProxy> AllBindings;
-
-	const UMovieScene* MovieScene = GetMovieScene(Sequence);
-	if (MovieScene)
+	for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
 	{
-		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
-		{
-			AllBindings.Emplace(Binding.GetObjectGuid(), Sequence);
-		}
+		AllBindings.Emplace(Binding.GetObjectGuid(), Sequence);
 	}
-
 	return AllBindings;
 }
 
@@ -807,6 +883,11 @@ TArray<FMovieSceneBindingProxy> UMovieSceneSequenceExtensions::GetSpawnables(UMo
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call GetSpawnables on a null sequence"), ELogVerbosity::Error);
+		return TArray<FMovieSceneBindingProxy>();
+	}
+
+	if (!CheckSequenceAccess(Sequence, false))
+	{
 		return TArray<FMovieSceneBindingProxy>();
 	}
 
@@ -842,6 +923,11 @@ TArray<FMovieSceneBindingProxy> UMovieSceneSequenceExtensions::GetPossessables(U
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call GetPossessables on a null sequence"), ELogVerbosity::Error);
+		return TArray<FMovieSceneBindingProxy>();
+	}
+
+	if (!CheckSequenceAccess(Sequence, false))
+	{
 		return TArray<FMovieSceneBindingProxy>();
 	}
 
@@ -881,6 +967,11 @@ FMovieSceneBindingProxy UMovieSceneSequenceExtensions::AddPossessable(UMovieScen
 		return FMovieSceneBindingProxy();
 	}
 
+	if (!CheckSequenceAccess(Sequence, true))
+	{
+		return FMovieSceneBindingProxy();
+	}
+
 	if (!ObjectToPossess)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call AddPossessable on a null object"), ELogVerbosity::Error);
@@ -896,6 +987,11 @@ FMovieSceneBindingProxy UMovieSceneSequenceExtensions::AddSpawnableFromInstance(
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call AddSpawnableFromInstance on a null sequence"), ELogVerbosity::Error);
+		return FMovieSceneBindingProxy();
+	}
+
+	if (!CheckSequenceAccess(Sequence, true))
+	{
 		return FMovieSceneBindingProxy();
 	}
 
@@ -921,6 +1017,11 @@ FMovieSceneBindingProxy UMovieSceneSequenceExtensions::AddSpawnableFromClass(UMo
 		return FMovieSceneBindingProxy();
 	}
 
+	if (!CheckSequenceAccess(Sequence, true))
+	{
+		return FMovieSceneBindingProxy();
+	}
+
 	if (!ClassToSpawn)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call AddSpawnableFromClass on a null class"), ELogVerbosity::Error);
@@ -936,6 +1037,11 @@ TArray<UObject*> UMovieSceneSequenceExtensions::LocateBoundObjects(UMovieSceneSe
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call LocateBoundObjects on a null sequence"), ELogVerbosity::Error);
+		return TArray<UObject*>();
+	}
+
+	if (!CheckSequenceAccess(Sequence, false))
+	{
 		return TArray<UObject*>();
 	}
 
@@ -964,9 +1070,13 @@ TArray<UObject*> UMovieSceneSequenceExtensions::LocateBoundObjects(UMovieSceneSe
 
 FMovieSceneObjectBindingID UMovieSceneSequenceExtensions::GetBindingID(UMovieSceneSequence* Sequence, const FMovieSceneBindingProxy& InBinding)
 {
+	if (!CheckSequenceAccess(Sequence, false) || !CheckSequenceAccess(InBinding.Sequence, false))
+	{
+		return FMovieSceneObjectBindingID();
+	}
 	if (!InBinding.BindingID.IsValid())
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot get a binding ID for an invalid binding GUID"), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot get a binding ID for an invalid binding GUID"));
 		return FMovieSceneObjectBindingID();
 	}
 	return UE::MovieScene::FRelativeObjectBindingID(InBinding.BindingID);
@@ -976,7 +1086,12 @@ FMovieSceneObjectBindingID UMovieSceneSequenceExtensions::GetPortableBindingID(U
 {
 	if (!RootSequence || !DestinationSequence || !InBinding.Sequence)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Invalid sequence specified."), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Invalid sequence specified."));
+		return FMovieSceneObjectBindingID();
+	}
+
+	if (!CheckSequenceAccess(RootSequence, false) || !CheckSequenceAccess(DestinationSequence, false) || !CheckSequenceAccess(InBinding.Sequence, false))
+	{
 		return FMovieSceneObjectBindingID();
 	}
 
@@ -1009,7 +1124,7 @@ FMovieSceneObjectBindingID UMovieSceneSequenceExtensions::GetPortableBindingID(U
 	// If we have no hierarchy, the supplied RootSequence does not have any sub-sequences so the callee has given us bogus parameters
 	if (!Hierarchy)
 	{
-		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Root Sequence ('%s') does not have any sub-sequences."), *RootSequence->GetPathName()), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Root Sequence ('%s') does not have any sub-sequences."), *RootSequence->GetPathName()));
 		return FMovieSceneObjectBindingID();
 	}
 
@@ -1038,13 +1153,13 @@ FMovieSceneObjectBindingID UMovieSceneSequenceExtensions::GetPortableBindingID(U
 
 	if (!DestinationSequenceID.IsSet())
 	{
-		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Unable to locate DestinationSequence ('%s') within Root Sequence hierarchy ('%s')."), *DestinationSequence->GetPathName(), *RootSequence->GetPathName()), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Unable to locate DestinationSequence ('%s') within Root Sequence hierarchy ('%s')."), *DestinationSequence->GetPathName(), *RootSequence->GetPathName()));
 		return FMovieSceneObjectBindingID();
 	}
 
 	if (!TargetSequenceID.IsSet())
 	{
-		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Unable to locate Sequence for InBinding ('%s') within Root Sequence hierarchy ('%s')."), *InBinding.Sequence->GetPathName(), *RootSequence->GetPathName()), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Unable to locate Sequence for InBinding ('%s') within Root Sequence hierarchy ('%s')."), *InBinding.Sequence->GetPathName(), *RootSequence->GetPathName()));
 		return FMovieSceneObjectBindingID();
 	}
 
@@ -1077,95 +1192,77 @@ FMovieSceneBindingProxy UMovieSceneSequenceExtensions::ResolveBindingID(UMovieSc
 
 TArray<UMovieSceneFolder*> UMovieSceneSequenceExtensions::GetRootFoldersInSequence(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, false);
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetRootFoldersInSequence on a null sequence"), ELogVerbosity::Error);
-		return TArray<UMovieSceneFolder*>();
+		return {};
 	}
-
-	TArray<UMovieSceneFolder*> Result;
 
 #if WITH_EDITORONLY_DATA
-	UMovieScene* Scene = Sequence->GetMovieScene();
-	if (Scene)
-	{
-		Result = Scene->GetRootFolders();
-	}
+	return TArray<UMovieSceneFolder*>(MovieScene->GetRootFolders());
 #else
-	FFrame::KismetExecutionMessage(TEXT("Root folders require editor-only movie scene data"), ELogVerbosity::Error);
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Root folders require editor-only movie scene data"));
+	return {};
 #endif
-
-	return Result;
 }
 
 UMovieSceneFolder* UMovieSceneSequenceExtensions::AddRootFolderToSequence(UMovieSceneSequence* Sequence, FString NewFolderName)
 {
-	if (!Sequence)
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, true);
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddRootFolderToSequence on a null sequence"), ELogVerbosity::Error);
 		return nullptr;
 	}
-
-	UMovieSceneFolder* NewFolder = nullptr;
-	
-#if WITH_EDITORONLY_DATA
-	
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
-	if (MovieScene)
+	if (NewFolderName.IsEmpty())
 	{
-		MovieScene->Modify();
-		NewFolder = NewObject<UMovieSceneFolder>(MovieScene, NAME_None, RF_Transactional);
-		NewFolder->SetFolderName(FName(*NewFolderName));
-		MovieScene->AddRootFolder(NewFolder);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot add a root folder with an empty name"));
+		return nullptr;
 	}
-#else
-	FFrame::KismetExecutionMessage(TEXT("Root folders require editor-only movie scene data"), ELogVerbosity::Error);
-#endif
-
+#if WITH_EDITORONLY_DATA
+	UMovieSceneFolder* NewFolder = NewObject<UMovieSceneFolder>(MovieScene, NAME_None, RF_Transactional);
+	MovieScene->Modify();
+	NewFolder->SetFolderName(FName(*NewFolderName));
+	MovieScene->AddRootFolder(NewFolder);
 	return NewFolder;
+#else
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Root folders require editor-only movie scene data"));
+	return nullptr;
+#endif
 }
 
 void UMovieSceneSequenceExtensions::RemoveRootFolderFromSequence(UMovieSceneSequence* Sequence, UMovieSceneFolder* Folder)
 {
-	if (!Sequence || !Folder)
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, true);
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveRootFolderFromSequence on a null sequence or folder"), ELogVerbosity::Error);
 		return;
 	}
-
-	UMovieScene* FolderMovieScene = Folder->GetTypedOuter<UMovieScene>();
-	if (FolderMovieScene != Sequence->GetMovieScene())
+	if (!Folder)
 	{
-		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("The folder '%s' does not belong to sequence '%s'"),
-			*Folder->GetFolderName().ToString(), *Sequence->GetName()), ELogVerbosity::Error);
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot remove a null root folder"));
 		return;
 	}
-
+	if (Folder->GetTypedOuter<UMovieScene>() != MovieScene)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Folder does not belong to the given sequence"));
+		return;
+	}
 #if WITH_EDITORONLY_DATA
-	if (FolderMovieScene)
+	if (!MovieScene->GetRootFolders().Contains(Folder))
 	{
-		FolderMovieScene->Modify();
-		const int32 NumFoldersRemoved = FolderMovieScene->RemoveRootFolder(Folder);
-		if (NumFoldersRemoved == 0)
-		{
-			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("The specified folder '%s' is not a root folder"),
-				*Folder->GetFolderName().ToString()), ELogVerbosity::Error);
-		}
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The specified folder is not a root folder"));
+		return;
 	}
+	MovieScene->Modify();
+	MovieScene->RemoveRootFolder(Folder);
 #else
-	FFrame::KismetExecutionMessage(TEXT("Root folders require editor-only movie scene data"), ELogVerbosity::Error);
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Root folders require editor-only movie scene data"));
 #endif
 }
 
 TArray<FMovieSceneMarkedFrame> UMovieSceneSequenceExtensions::GetMarkedFramesFromSequence(UMovieSceneSequence* Sequence, EMovieSceneTimeUnit TimeUnit)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetMarkedFrames on a null sequence"), ELogVerbosity::Error);
-		return TArray<FMovieSceneMarkedFrame>();
-	}
-
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, false, TEXT("sequence markers"));
 	if (MovieScene)
 	{
 		TArray<FMovieSceneMarkedFrame> MarkedFrames = MovieScene->GetMarkedFrames();
@@ -1217,6 +1314,11 @@ int32 UMovieSceneSequenceExtensions::AddMarkedFrameToSequence(UMovieSceneSequenc
 		return INDEX_NONE;
 	}
 
+	if (!CheckSequenceAccess(Sequence, true))
+	{
+		return INDEX_NONE;
+	}
+
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	if (MovieScene)
 	{
@@ -1246,9 +1348,8 @@ int32 UMovieSceneSequenceExtensions::AddMarkedFrameRangeToSequence(UMovieSceneSe
 	, EMovieSceneTimeUnit TimeUnit
 	, const FString& Label)
 {
-	if (!Sequence)
+	if (!GetAccessibleSequenceStructureMovieScene(Sequence, true, TEXT("sequence markers")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddMarkedFrameRange on a null sequence"), ELogVerbosity::Error);
 		return INDEX_NONE;
 	}
 
@@ -1267,6 +1368,11 @@ void UMovieSceneSequenceExtensions::SetMarkedFrameRange(UMovieSceneSequence* Seq
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call SetMarkedFrameRange on a null sequence"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!CheckSequenceAccess(Sequence, true))
+	{
 		return;
 	}
 
@@ -1295,6 +1401,11 @@ void UMovieSceneSequenceExtensions::SetMarkedFrameComment(UMovieSceneSequence* S
 		return;
 	}
 
+	if (!CheckSequenceAccess(Sequence, true))
+	{
+		return;
+	}
+
 	UMovieScene* const MovieScene = Sequence->GetMovieScene();
 	if (MovieScene && MovieScene->GetMarkedFrames().IsValidIndex(MarkIndex))
 	{
@@ -1312,6 +1423,11 @@ void UMovieSceneSequenceExtensions::SetMarkedFrameColor(UMovieSceneSequence* Seq
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call SetMarkedFrameColor on a null sequence"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!CheckSequenceAccess(Sequence, true))
+	{
 		return;
 	}
 
@@ -1336,6 +1452,11 @@ void UMovieSceneSequenceExtensions::SetMarkedFrameInSequence(UMovieSceneSequence
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call SetMarkedFrameInSequence on a null sequence"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!CheckSequenceAccess(Sequence, true))
+	{
 		return;
 	}
 
@@ -1364,13 +1485,7 @@ void UMovieSceneSequenceExtensions::SetMarkedFrameInSequence(UMovieSceneSequence
 
 void UMovieSceneSequenceExtensions::DeleteMarkedFrame(UMovieSceneSequence* Sequence, int32 DeleteIndex)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call DeleteMarkedFrame on a null sequence"), ELogVerbosity::Error);
-		return;
-	}
-
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, true, TEXT("sequence markers"));
 	if (MovieScene && MovieScene->GetMarkedFrames().IsValidIndex(DeleteIndex))
 	{
 		MovieScene->Modify();
@@ -1381,13 +1496,7 @@ void UMovieSceneSequenceExtensions::DeleteMarkedFrame(UMovieSceneSequence* Seque
 
 void UMovieSceneSequenceExtensions::DeleteMarkedFrames(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call DeleteMarkedFrames on a null sequence"), ELogVerbosity::Error);
-		return;
-	}
-
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, true, TEXT("sequence markers"));
 	if (MovieScene)
 	{
 		MovieScene->Modify();
@@ -1404,6 +1513,11 @@ void UMovieSceneSequenceExtensions::SortMarkedFrames(UMovieSceneSequence* Sequen
 		return;
 	}
 
+	if (!CheckSequenceAccess(Sequence, true))
+	{
+		return;
+	}
+
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	if (MovieScene)
 	{
@@ -1413,13 +1527,7 @@ void UMovieSceneSequenceExtensions::SortMarkedFrames(UMovieSceneSequence* Sequen
 
 int32 UMovieSceneSequenceExtensions::FindMarkedFrameByLabel(UMovieSceneSequence* Sequence, const FString& InLabel)
 {
-	if (!Sequence)
-	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call FindMarkedFrameByLabel on a null sequence"), ELogVerbosity::Error);
-		return INDEX_NONE;
-	}
-
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, false, TEXT("sequence markers"));
 	if (MovieScene)
 	{
 		return MovieScene->FindMarkedFrameByLabel(InLabel);
@@ -1432,6 +1540,11 @@ int32 UMovieSceneSequenceExtensions::FindMarkedFrameByFrameNumberInSequence(UMov
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call FindMarkedFrameByFrameNumber on a null sequence"), ELogVerbosity::Error);
+		return INDEX_NONE;
+	}
+
+	if (!CheckSequenceAccess(Sequence, false))
+	{
 		return INDEX_NONE;
 	}
 
@@ -1456,6 +1569,11 @@ int32 UMovieSceneSequenceExtensions::FindSingleMarkedFrame(UMovieSceneSequence* 
 		return INDEX_NONE;
 	}
 
+	if (!CheckSequenceAccess(Sequence, false))
+	{
+		return INDEX_NONE;
+	}
+
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	if (MovieScene)
 	{
@@ -1474,6 +1592,11 @@ int32 UMovieSceneSequenceExtensions::FindNextMarkedFrameInSequence(UMovieSceneSe
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call FindNextMarkedFrame on a null sequence"), ELogVerbosity::Error);
+		return INDEX_NONE;
+	}
+
+	if (!CheckSequenceAccess(Sequence, false))
+	{
 		return INDEX_NONE;
 	}
 
@@ -1498,6 +1621,11 @@ void UMovieSceneSequenceExtensions::SetReadOnly(UMovieSceneSequence* Sequence, b
 		return;
 	}
 
+	if (!CheckSequenceAssetAccess(Sequence, true))
+	{
+		return;
+	}
+
 #if WITH_EDITORONLY_DATA
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	if (MovieScene)
@@ -1515,6 +1643,11 @@ bool UMovieSceneSequenceExtensions::IsReadOnly(UMovieSceneSequence* Sequence)
 		return false;
 	}
 
+	if (!CheckSequenceAssetAccess(Sequence, false))
+	{
+		return false;
+	}
+
 #if WITH_EDITORONLY_DATA
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	if (MovieScene)
@@ -1529,15 +1662,13 @@ bool UMovieSceneSequenceExtensions::IsReadOnly(UMovieSceneSequence* Sequence)
 
 void UMovieSceneSequenceExtensions::SetPlaybackRangeLocked(UMovieSceneSequence* Sequence, bool bInLocked)
 {
-	if (!Sequence)
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, true, TEXT("playback range lock"));
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetPlaybackRangeLocked on a null sequence"), ELogVerbosity::Error);
 		return;
 	}
-
 #if WITH_EDITORONLY_DATA
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
-	if (MovieScene && MovieScene->IsPlaybackRangeLocked() != bInLocked)
+	if (MovieScene->IsPlaybackRangeLocked() != bInLocked)
 	{
 		MovieScene->Modify();
 		MovieScene->SetPlaybackRangeLocked(bInLocked);
@@ -1547,22 +1678,48 @@ void UMovieSceneSequenceExtensions::SetPlaybackRangeLocked(UMovieSceneSequence* 
 
 bool UMovieSceneSequenceExtensions::IsPlaybackRangeLocked(UMovieSceneSequence* Sequence)
 {
-	if (!Sequence)
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, false, TEXT("playback range lock"));
+	if (!MovieScene)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call IsPlaybackRangeLocked on a null sequence"), ELogVerbosity::Error);
 		return false;
 	}
-
 #if WITH_EDITORONLY_DATA
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
-	if (MovieScene)
-	{
-
-		return MovieScene->IsPlaybackRangeLocked();
-	}
-#endif
-
+	return MovieScene->IsPlaybackRangeLocked();
+#else
 	return false;
+#endif
+}
+
+FMovieSceneObjectBindingID UMovieSceneSequenceExtensions::FindBindingByTag(UMovieSceneSequence* Sequence, FName TagName)
+{
+	if (!GetAccessibleSequenceStructureMovieScene(Sequence, false, TEXT("binding tags")))
+	{
+		return FMovieSceneObjectBindingID();
+	}
+	if (TagName.IsNone())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Tag name is empty"));
+		return FMovieSceneObjectBindingID();
+	}
+
+	// A missing tag is an expected result, so the lookup uses the tag map directly rather than the
+	// sequence's warning-logging FindBindingByTag.
+	const TArray<FMovieSceneObjectBindingID>& Bindings = Sequence->FindBindingsByTag(TagName);
+	return Bindings.Num() > 0 ? Bindings[0] : FMovieSceneObjectBindingID();
+}
+
+TArray<FMovieSceneObjectBindingID> UMovieSceneSequenceExtensions::FindBindingsByTag(UMovieSceneSequence* Sequence, FName TagName)
+{
+	if (!GetAccessibleSequenceStructureMovieScene(Sequence, false, TEXT("binding tags")))
+	{
+		return {};
+	}
+	if (TagName.IsNone())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Tag name is empty"));
+		return {};
+	}
+	return Sequence->FindBindingsByTag(TagName);
 }
 
 void UMovieSceneSequenceExtensions::SetMarkedFramesLocked(UMovieSceneSequence* Sequence, bool bInLocked)
@@ -1570,6 +1727,11 @@ void UMovieSceneSequenceExtensions::SetMarkedFramesLocked(UMovieSceneSequence* S
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call SetMarkedFramesLocked on a null sequence"), ELogVerbosity::Error);
+		return;
+	}
+
+	if (!CheckSequenceAccess(Sequence, true))
+	{
 		return;
 	}
 
@@ -1587,6 +1749,11 @@ bool UMovieSceneSequenceExtensions::AreMarkedFramesLocked(UMovieSceneSequence* S
 	if (!Sequence)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call AreMarkedFramesLocked on a null sequence"), ELogVerbosity::Error);
+		return false;
+	}
+
+	if (!CheckSequenceAccess(Sequence, false))
+	{
 		return false;
 	}
 
