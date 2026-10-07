@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Algo/AnyOf.h"
+#include "Concepts/ScopedEnum.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Misc/TVariant.h"
@@ -295,13 +296,11 @@ namespace UE::Json
 	TryGetField(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InFieldName, ValueType& OutValue);
 
 	// Enum
-	template <typename EnumType>
-	typename TEnableIf<TIsEnumClass<EnumType>::Value, bool>::Type
-	TryGet(const TSharedPtr<FJsonValue>& InJsonValue, EnumType& OutValue, const TMap<FString, EnumType>& InNameToValue = {});
+	template <UE::CScopedEnum EnumType>
+	bool TryGet(const TSharedPtr<FJsonValue>& InJsonValue, EnumType& OutValue, const TMap<FString, EnumType>& InNameToValue = {});
 
-	template <typename EnumType>
-	constexpr typename TEnableIf<TIsEnumClass<EnumType>::Value, bool>::Type
-	TryGetField(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InFieldName, EnumType& OutValue, const TMap<FString, EnumType>& InNameToValue = {});
+	template <UE::CScopedEnum EnumType>
+	constexpr bool TryGetField(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InFieldName, EnumType& OutValue, const TMap<FString, EnumType>& InNameToValue = {});
 
 	// String
 	template <typename ValueType>
@@ -457,21 +456,19 @@ namespace UE::Json
 
 	// Optional
 	template <typename ValueType>
-	constexpr typename TEnableIf<!TIsEnumClass<ValueType>::Value, bool>::Type
-	TryGet(const TSharedPtr<FJsonValue>& InJsonValue, TOptional<ValueType>& OutValue);
+		requires (!UE::CScopedEnum<ValueType>)
+	constexpr bool TryGet(const TSharedPtr<FJsonValue>& InJsonValue, TOptional<ValueType>& OutValue);
 
 	template <typename ValueType>
-	typename TEnableIf<!TIsEnumClass<ValueType>::Value, bool>::Type
-	TryGetField(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InFieldName, TOptional<ValueType>& OutValue);
+		requires (!UE::CScopedEnum<ValueType>)
+	bool TryGetField(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InFieldName, TOptional<ValueType>& OutValue);
 
 	// Optional Enum
-	template <typename EnumType>
-	constexpr typename TEnableIf<TIsEnumClass<EnumType>::Value, bool>::Type
-	TryGet(const TSharedPtr<FJsonValue>& InJsonValue, TOptional<EnumType>& OutValue, const TMap<FString, EnumType>& InNameToValue = {});
+	template <UE::CScopedEnum EnumType>
+	constexpr bool TryGet(const TSharedPtr<FJsonValue>& InJsonValue, TOptional<EnumType>& OutValue, const TMap<FString, EnumType>& InNameToValue = {});
 
-	template <typename EnumType>
-	constexpr typename TEnableIf<TIsEnumClass<EnumType>::Value, bool>::Type
-	TryGetField(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InFieldName, TOptional<EnumType>& OutValue, const TMap<FString, EnumType>& InNameToValue = {});
+	template <UE::CScopedEnum EnumType>
+	constexpr bool TryGetField(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InFieldName, TOptional<EnumType>& OutValue, const TMap<FString, EnumType>& InNameToValue = {});
 
 	// Optional UniqueObj
 	template <typename ValueType>

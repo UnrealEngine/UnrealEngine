@@ -6,6 +6,7 @@
 
 // IWYU pragma: begin_exports
 
+#include "Concepts/ScopedEnum.h"
 #include "HAL/Platform.h"
 #include "Templates/EnableIf.h"
 #include "Templates/NonNullPointer.h"
@@ -209,7 +210,7 @@ struct AUTORTFM_DISABLE FNativeConverter
 		return VValue::Char32(Char32);
 	}
 
-	template <typename EnumType, typename = typename TEnableIf<TIsEnumClass<EnumType>::Value>::Type>
+	template <UE::CScopedEnum EnumType>
 	static VValue ToVValue(FAllocationContext Context, EnumType Enumerator)
 	{
 		// We crash when this fails because VNI should make sure only valid enumerators get generated
@@ -416,9 +417,8 @@ struct AUTORTFM_DISABLE FNativeConverter
 		return {FOpResult::Return};
 	}
 
-	template <class EnumType>
-	static typename TEnableIf<TIsEnumClass<EnumType>::Value, FOpResult>::Type
-	FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<EnumType>& OutNative)
+	template <UE::CScopedEnum EnumType>
+	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<EnumType>& OutNative)
 	{
 		V_REQUIRE_CONCRETE(Value);
 		V_DIE_UNLESS(Value.IsEnumerator());

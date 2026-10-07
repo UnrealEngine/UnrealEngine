@@ -62,7 +62,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Templates/TypeCompatibleBytes.h"
 #include "Traits/IsContiguousContainer.h"
 #include "Misc/CString.h"
-#include "Templates/IsEnumClass.h"
 #include "GenericPlatform/GenericPlatformProperties.h"
 #include "HAL/PlatformProperties.h"
 #include "Misc/EngineVersionBase.h"
@@ -309,6 +308,7 @@ MONOLITHIC_HEADER_BOILERPLATE()
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#include "Templates/IsEnumClass_DeprecatedIncludeOrder.h"
 #include "Templates/IsFloatingPoint_DeprecatedIncludeOrder.h"
 #include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"

@@ -216,7 +216,6 @@
 #include "Templates/IntegralConstant.h"
 #include "Templates/Invoke.h"
 #include "Templates/IsClass.h"
-#include "Templates/IsEnumClass.h"
 #include "Templates/IsPODType.h"
 #include "Templates/IsTriviallyCopyAssignable.h"
 #include "Templates/IsTriviallyCopyConstructible.h"
@@ -248,6 +247,7 @@
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#include "Templates/IsEnumClass_DeprecatedIncludeOrder.h"
 #include "Templates/IsFloatingPoint_DeprecatedIncludeOrder.h"
 #include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"

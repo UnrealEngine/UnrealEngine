@@ -39,7 +39,6 @@
 #include "Templates/IsTriviallyCopyAssignable.h"
 #include "Math/NumericLimits.h"
 #include "Serialization/Archive.h"
-#include "Templates/IsEnumClass.h"
 #include "HAL/PlatformProperties.h"
 #include "GenericPlatform/GenericPlatformProperties.h"
 #include "Misc/Compression.h"

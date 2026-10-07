@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Cloud/MetaHumanServiceRequest.h"
+#include "Concepts/ScopedEnum.h"
 #include "Containers/StaticArray.h"
 #include "Templates/PimplPtr.h"
 #include "MetaHumanTypes.h"
@@ -14,7 +15,7 @@ namespace UE::MetaHuman
 	class FFaceTextureSynthesisServiceRequest;
 	class FBodyTextureSynthesisServiceRequest;
 
-	template<typename EnumType UE_REQUIRES(TIsEnumClass<EnumType>::Value)>
+	template<UE::CScopedEnum EnumType>
 	class THighFrequencyData : public TSharedFromThis<THighFrequencyData<EnumType>, ESPMode::ThreadSafe>
 	{
 	public:
@@ -36,7 +37,7 @@ namespace UE::MetaHuman
 		FHighFrequencyDataArray HighFrequencyDataArray;
 	};
 
-	template<typename EnumType UE_REQUIRES(TIsEnumClass<EnumType>::Value)>
+	template<UE::CScopedEnum EnumType>
 	struct TTextureRequestParams
 	{
 		EnumType Type;

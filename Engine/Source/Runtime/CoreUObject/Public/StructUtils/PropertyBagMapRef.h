@@ -4,6 +4,7 @@
 
 #include "Concepts/BaseStructureProvider.h"
 #include "Concepts/DerivedFrom.h"
+#include "Concepts/ScopedEnum.h"
 #include "StructUtils/PropertyBag.h"
 
 #include <type_traits>
@@ -248,7 +249,7 @@ public:
 
 private:
 
-	template <typename T, typename TEnableIf<TIsEnumClass<T>::Value>::Type* = nullptr>
+	template <UE::CScopedEnum T>
 	static EPropertyBagResult CheckType(FPropertyBagPropertyDesc InDesc, const T InValue)
 	{
 		if (!InDesc.ContainerTypes.IsEmpty())
@@ -349,7 +350,7 @@ private:
 	}
 
 	template <typename T>
-		requires (!TIsEnumClass<T>::Value && !TModels_V<CBaseStructureProvider, T> && !UE::CDerivedFrom<std::remove_pointer_t<T>, UObject>)
+		requires (!UE::CScopedEnum<T> && !TModels_V<CBaseStructureProvider, T> && !UE::CDerivedFrom<std::remove_pointer_t<T>, UObject>)
 	static EPropertyBagResult CheckType(FPropertyBagPropertyDesc InDesc, const T InValue)
 	{
 		if (!InDesc.ContainerTypes.IsEmpty())

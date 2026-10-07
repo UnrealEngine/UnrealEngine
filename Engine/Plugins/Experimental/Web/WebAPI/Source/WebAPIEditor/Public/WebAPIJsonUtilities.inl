@@ -27,9 +27,8 @@ namespace UE::Json
 	}
 
 	// Enum
-	template <typename EnumType>
-	typename TEnableIf<TIsEnumClass<EnumType>::Value, bool>::Type
-	TryGet(
+	template <UE::CScopedEnum EnumType>
+	bool TryGet(
 		const TSharedPtr<FJsonValue>& InJsonValue,
 		EnumType& OutValue,
 		const TMap<FString, EnumType>& InNameToValue)
@@ -88,9 +87,8 @@ namespace UE::Json
 		return bResult;
 	}
 
-	template <typename EnumType>
-	constexpr typename TEnableIf<TIsEnumClass<EnumType>::Value, bool>::Type
-	TryGetField(
+	template <UE::CScopedEnum EnumType>
+	constexpr bool TryGetField(
 		const TSharedPtr<FJsonObject>& InJsonObject,
 		const FString& InFieldName,
 		EnumType& OutValue,
@@ -244,8 +242,8 @@ namespace UE::Json
 
 	// Optional
 	template <typename ValueType>
-	constexpr typename TEnableIf<!TIsEnumClass<ValueType>::Value, bool>::Type
-	TryGet(const TSharedPtr<FJsonValue>& InJsonValue, TOptional<ValueType>& OutValue)
+		requires (!UE::CScopedEnum<ValueType>)
+	constexpr bool TryGet(const TSharedPtr<FJsonValue>& InJsonValue, TOptional<ValueType>& OutValue)
 	{
 		ValueType Value;
 		if(TryGet<ValueType>(InJsonValue, Value))
@@ -257,8 +255,8 @@ namespace UE::Json
 	}
 
 	template <typename ValueType>
-	typename TEnableIf<!TIsEnumClass<ValueType>::Value, bool>::Type
-	TryGetField(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InFieldName, TOptional<ValueType>& OutValue)
+		requires (!UE::CScopedEnum<ValueType>)
+	bool TryGetField(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InFieldName, TOptional<ValueType>& OutValue)
 	{
 		if(const TSharedPtr<FJsonValue> JsonField = InJsonObject->TryGetField(InFieldName))
 		{
@@ -273,9 +271,8 @@ namespace UE::Json
 	}
 
 	// Optional Enum
-	template <typename EnumType>
-	constexpr typename TEnableIf<TIsEnumClass<EnumType>::Value, bool>::Type
-	TryGet(const TSharedPtr<FJsonValue>& InJsonValue, TOptional<EnumType>& OutValue, const TMap<FString, EnumType>& InNameToValue)
+	template <UE::CScopedEnum EnumType>
+	constexpr bool TryGet(const TSharedPtr<FJsonValue>& InJsonValue, TOptional<EnumType>& OutValue, const TMap<FString, EnumType>& InNameToValue)
 	{
 		EnumType Value;
 		if(TryGet<TDecay<EnumType>>(InJsonValue, Value, InNameToValue))
@@ -286,9 +283,8 @@ namespace UE::Json
 		return true;
 	}
 
-	template <typename EnumType>
-	constexpr typename TEnableIf<TIsEnumClass<EnumType>::Value, bool>::Type
-	TryGetField(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InFieldName, TOptional<EnumType>& OutValue, const TMap<FString, EnumType>& InNameToValue)
+	template <UE::CScopedEnum EnumType>
+	constexpr bool TryGetField(const TSharedPtr<FJsonObject>& InJsonObject, const FString& InFieldName, TOptional<EnumType>& OutValue, const TMap<FString, EnumType>& InNameToValue)
 	{
 		if(const TSharedPtr<FJsonValue> JsonField = InJsonObject->TryGetField(InFieldName))
 		{

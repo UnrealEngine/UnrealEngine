@@ -47,7 +47,6 @@
 #include "Templates/IsTriviallyCopyAssignable.h"
 #include "Templates/MemoryOps.h"
 #include "Containers/ContainerAllocationPolicies.h"
-#include "Templates/IsEnumClass.h"
 #include "HAL/PlatformProperties.h"
 #include "Misc/EngineVersionBase.h"
 #include "Internationalization/TextNamespaceFwd.h"
@@ -152,6 +151,7 @@
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsArithmetic_DeprecatedIncludeOrder.h"
+#include "Templates/IsEnumClass_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

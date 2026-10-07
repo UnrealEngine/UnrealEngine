@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Algo/Transform.h"
+#include "Concepts/ScopedEnum.h"
 #include "Internationalization/Text.h"
 #include "MetasoundLog.h"
 #include "MetasoundPolymorphic.h"
@@ -310,7 +311,7 @@ namespace Metasound
 			}
 
 			// if this is a scoped enum make sure the underlying type will fit in the serialized type
-			if constexpr (TIsEnumClass<EnumType>::Value)
+			if constexpr (UE::CScopedEnum<EnumType>)
 			{
 				constexpr bool SerializedIsSigned = std::is_signed_v<SerializedType>;
 				constexpr bool UnderlyingIsSigned = std::is_signed_v<UnderlyingType>;

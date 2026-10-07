@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/ScopedEnum.h"
 #include "Containers/Array.h"
 #include "Containers/EnumAsByteFwd.h"
 #include "CoreTypes.h"
@@ -13,7 +14,6 @@
 #include "Serialization/StructuredArchiveNameHelpers.h"
 #include "Serialization/StructuredArchiveSlotBase.h"
 #include "Templates/EnableIf.h"
-#include "Templates/IsEnumClass.h"
 
 #if !WITH_TEXT_ARCHIVE_SUPPORT
 	#define UE_API FORCEINLINE
@@ -92,10 +92,7 @@ public:
 		Value = (T)Tmp;
 	}
 
-	template <
-		typename EnumType,
-		std::enable_if_t<TIsEnumClass<EnumType>::Value, int> = 0
-	>
+	template <UE::CScopedEnum EnumType>
 	UE_FORCEINLINE_HINT void operator<<(EnumType& Value)
 	{
 		*this << (__underlying_type(EnumType)&)Value;
@@ -475,3 +472,7 @@ UE_FORCEINLINE_HINT void operator<<(FStructuredArchiveSlot Slot, TArray<uint8>& 
 #endif
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsEnumClass_DeprecatedIncludeOrder.h"
+#endif

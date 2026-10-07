@@ -3,25 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Templates/AndOrNot.h"
 
-namespace UE::Core::Private::IsEnumClass
-{
-	template <typename T>
-	struct TIsEnumConvertibleToInt
-	{
-		static char (&Resolve(int))[2];
-		static char Resolve(...);
+UE_DEPRECATED_HEADER(6.0, "Templates/IsEnumClass.h has been deprecated, please include Concepts/ScopedEnum.h and use the UE::CScopedEnum concept instead.")
 
-		enum { Value = sizeof(Resolve(T())) - 1 };
-	};
-}
-
-/**
- * Traits class which tests if a type is an enum class.
- */
-template <typename T>
-struct TIsEnumClass
-{ 
-	enum { Value = ::TAndValue<__is_enum(T), ::TNot<::UE::Core::Private::IsEnumClass::TIsEnumConvertibleToInt<T>>>::Value };
-};
+#include "Templates/IsEnumClass_DeprecatedIncludeOrder.h"

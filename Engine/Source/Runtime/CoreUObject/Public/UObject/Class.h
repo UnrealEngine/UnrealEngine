@@ -8,6 +8,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "Concepts/GetTypeHashable.h"
+#include "Concepts/ScopedEnum.h"
 #include "Concepts/StaticClassProvider.h"
 #include "Concepts/StaticStructProvider.h"
 #include "Concepts/StructSerializableWithDefaults.h"
@@ -3409,12 +3410,10 @@ public:
 		return EnumClass->GetValueOrBitfieldAsString((int64)EnumeratorValue);
 	}
 
-	// TEnumAsByte produces a warning if you use it with EnumClass, so this UE_REQUIRES keeps this overload
+	// TEnumAsByte produces a warning if you use it with EnumClass, so this constraint keeps this overload
 	// from being matched in that case
-	template<
-		typename EnumType
-		UE_REQUIRES(!TIsEnumClass<EnumType>::Value)
-	>
+	template <typename EnumType>
+		requires (!UE::CScopedEnum<EnumType>)
 	UE_FORCEINLINE_HINT static FString GetValueOrBitfieldAsString(const TEnumAsByte<EnumType> EnumeratorValue)
 	{
 		return GetValueOrBitfieldAsString(EnumeratorValue.GetValue());

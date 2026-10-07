@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AutoRTFM/Defines.h"
+#include "Concepts/ScopedEnum.h"
 #include "CoreFwd.h"
 #include "CoreTypes.h"
 #include "Containers/EnumAsByteFwd.h"
@@ -18,7 +19,6 @@
 #include "Serialization/ArchiveSavePackageData.h"
 #include "Templates/EnableIf.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
-#include "Templates/IsEnumClass.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
 #include "Templates/UnrealTemplate.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
@@ -2420,15 +2420,13 @@ inline FArchive& operator<<(FArchive& Ar, TEnumAsByte<TEnum>& Value)
 * @param Ar The archive to serialize from or to.
 * @param Value The value to serialize.
 */
-template <
-	typename EnumType,
-	std::enable_if_t<TIsEnumClass<EnumType>::Value, int> = 0
->
+template <UE::CScopedEnum EnumType>
 UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, EnumType& Value)
 {
 	return Ar << (__underlying_type(EnumType)&)Value;
 }
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsEnumClass_DeprecatedIncludeOrder.h"
 #include "Templates/IsSigned_DeprecatedIncludeOrder.h"
 #endif

@@ -8,11 +8,10 @@
 #include "Misc/DateTime.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/NameTypes.h"
+#include "Concepts/ScopedEnum.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
-#include "Templates/EnableIf.h"
-#include "Templates/IsEnumClass.h"
 #include "Delegates/IntegerSequence.h"
 
 #define UE_API SQLITECORE_API
@@ -149,12 +148,12 @@ public:
 	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const uint64 InValue);
 	UE_API bool SetBindingValueByName(const TCHAR* InBindingName, const FDateTime InValue);
 	UE_API bool SetBindingValueByIndex(const int32 InBindingIndex, const FDateTime InValue);
-	template <typename EnumType, typename = typename TEnableIf<TIsEnumClass<EnumType>::Value>::Type>
+	template <UE::CScopedEnum EnumType>
 	bool SetBindingValueByName(const TCHAR* InBindingName, const EnumType InValue)
 	{
 		return SetBindingValueByIndex(GetBindingIndexByName(InBindingName), InValue);
 	}
-	template <typename EnumType, typename = typename TEnableIf<TIsEnumClass<EnumType>::Value>::Type>
+	template <UE::CScopedEnum EnumType>
 	bool SetBindingValueByIndex(const int32 InBindingIndex, const EnumType InValue)
 	{
 		return SetBindingValueByIndex(InBindingIndex, (__underlying_type(EnumType))InValue);
@@ -253,12 +252,12 @@ public:
 	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, uint64& OutValue) const;
 	UE_API bool GetColumnValueByName(const TCHAR* InColumnName, FDateTime& OutValue) const;
 	UE_API bool GetColumnValueByIndex(const int32 InColumnIndex, FDateTime& OutValue) const;
-	template <typename EnumType, typename = typename TEnableIf<TIsEnumClass<EnumType>::Value>::Type>
+	template <UE::CScopedEnum EnumType>
 	bool GetColumnValueByName(const TCHAR* InColumnName, EnumType& InValue) const
 	{
 		return GetColumnValueByIndex(GetColumnIndexByName(InColumnName), InValue);
 	}
-	template <typename EnumType, typename = typename TEnableIf<TIsEnumClass<EnumType>::Value>::Type>
+	template <UE::CScopedEnum EnumType>
 	bool GetColumnValueByIndex(const int32 InColumnIndex, EnumType& InValue) const
 	{
 		return GetColumnValueByIndex(InColumnIndex, (__underlying_type(EnumType)&)InValue);
@@ -548,3 +547,8 @@ private:
 } // namespace SQLitePreparedStatementImpl
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#include "Templates/IsEnumClass_DeprecatedIncludeOrder.h"
+#endif
