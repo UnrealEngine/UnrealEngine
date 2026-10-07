@@ -2,11 +2,14 @@
 
 #include "Widgets/SObjectTrackingFilterPanel.h"
 
-#include "Features/IModularFeatures.h"
-#include "Insights/SpatialProfiler/ISpatialPlotViewExtender.h"
+#include "Styling/AppStyle.h"
 #include "ViewModels/ObjectTrackingSpatialPlotViewExtender.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SObjectTrackingCategoryCustomization.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -14,8 +17,9 @@
 
 void SObjectTrackingFilterPanel::Construct(const FArguments& InArgs)
 {
-	// Capture only the layer name; the extender itself is resolved live on demand (see ResolveExtender).
-	ExtenderLayerName = InArgs._Extender ? InArgs._Extender->GetLayerName() : FName();
+	// Extender is kept as a raw pointer. It lives as long as the module is loaded, and Insights doesn't unload modules until shutdown.
+	Extender = InArgs._Extender;
+	check(Extender);
 
 	ChildSlot
 	[
@@ -90,6 +94,22 @@ void SObjectTrackingFilterPanel::Construct(const FArguments& InArgs)
 		[
 			SAssignNew(EventContainer, SVerticalBox)
 		]
+
+		// Reset all per-category render customizations.
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
+		.Padding(4.0f, 12.0f, 4.0f, 4.0f)
+		[
+			SNew(SButton)
+			.Text(LOCTEXT("ResetCustomizations", "Reset all customizations"))
+			.ToolTipText(LOCTEXT("ResetCustomizationsTooltip", "Reset every category's render customization back to its default"))
+			.OnClicked_Lambda([this]()
+			{
+				Extender->ResetAllCategoryRenderSettings();
+				return FReply::Handled();
+			})
+		]
 	];
 
 	RebuildDynamicFilters();
@@ -99,35 +119,12 @@ void SObjectTrackingFilterPanel::Tick(const FGeometry& AllottedGeometry, const d
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
-	if (FObjectTrackingSpatialPlotViewExtender* Extender = ResolveExtender())
+	// Rebuild only when the actual set of categories/event types changes (not every frame as objects move).
+	const uint32 FilterSetSerial = Extender->GetFilterSetSerial();
+	if (FilterSetSerial != CachedFilterSetSerial)
 	{
-		// Rebuild only when the actual set of categories/event types changes (not every frame as objects move).
-		const uint32 FilterSetSerial = Extender->GetFilterSetSerial();
-		if (FilterSetSerial != CachedFilterSetSerial)
-		{
-			RebuildDynamicFilters();
-		}
+		RebuildDynamicFilters();
 	}
-}
-
-FObjectTrackingSpatialPlotViewExtender* SObjectTrackingFilterPanel::ResolveExtender() const
-{
-	if (ExtenderLayerName.IsNone())
-	{
-		return nullptr;
-	}
-
-	using namespace UE::Insights::SpatialProfiler;
-	const TArray<ISpatialPlotViewExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<ISpatialPlotViewExtender>(SpatialPlotViewExtenderFeatureName);
-	for (ISpatialPlotViewExtender* Extender : Extenders)
-	{
-		if (Extender && Extender->GetLayerName() == ExtenderLayerName)
-		{
-			// Layer names are unique across registered extenders, so this is our concrete type.
-			return static_cast<FObjectTrackingSpatialPlotViewExtender*>(Extender);
-		}
-	}
-	return nullptr;
 }
 
 void SObjectTrackingFilterPanel::RebuildDynamicFilters()
@@ -140,39 +137,61 @@ void SObjectTrackingFilterPanel::RebuildDynamicFilters()
 	CategoryContainer->ClearChildren();
 	EventContainer->ClearChildren();
 
-	FObjectTrackingSpatialPlotViewExtender* Extender = ResolveExtender();
-
 	int32 CategoryCount = 0;
-	if (Extender)
-	{
-		CachedFilterSetSerial = Extender->GetFilterSetSerial();
+	CachedFilterSetSerial = Extender->GetFilterSetSerial();
 
-		Extender->EnumerateCategories([this, &CategoryCount](const FString& Category)
-		{
-			++CategoryCount;
-			CategoryContainer->AddSlot()
-			.AutoHeight()
-			.Padding(20.0f, 2.0f, 4.0f, 2.0f)
+	Extender->EnumerateCategories([this, &CategoryCount](const FString& Category)
+	{
+		++CategoryCount;
+		CategoryContainer->AddSlot()
+		.AutoHeight()
+		.Padding(20.0f, 2.0f, 4.0f, 2.0f)
+		[
+			SNew(SHorizontalBox)
+
+			// Visibility toggle + category name.
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
 			[
 				SNew(SCheckBox)
 				.IsChecked_Lambda([this, Category]()
 				{
-					FObjectTrackingSpatialPlotViewExtender* E = ResolveExtender();
-					return (E && E->IsCategoryVisible(Category)) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					return Extender->IsCategoryVisible(Category) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				})
 				.OnCheckStateChanged_Lambda([this, Category](ECheckBoxState InState)
 				{
-					if (FObjectTrackingSpatialPlotViewExtender* E = ResolveExtender())
-					{
-						E->SetCategoryVisible(Category, InState == ECheckBoxState::Checked);
-					}
+					Extender->SetCategoryVisible(Category, InState == ECheckBoxState::Checked);
 				})
 				[
 					SNew(STextBlock).Text(FText::FromString(Category))
 				]
-			];
-		});
-	}
+			]
+
+			// Render customization (pencil) button.
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+				.HasDownArrow(false)
+				.ToolTipText(LOCTEXT("CustomizeCategoryTooltip", "Customize how this category is rendered"))
+				.OnGetMenuContent_Lambda([this, Category]()
+				{
+					return SNew(SObjectTrackingCategoryCustomization)
+						.Extender(Extender)
+						.Category(Category);
+				})
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Edit"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+		];
+	});
 
 	if (CategoryCount == 0)
 	{
@@ -185,34 +204,27 @@ void SObjectTrackingFilterPanel::RebuildDynamicFilters()
 	}
 
 	int32 EventCount = 0;
-	if (Extender)
+	Extender->EnumerateEventTypes([this, &EventCount](const FString& EventType)
 	{
-		Extender->EnumerateEventTypes([this, &EventCount](const FString& EventType)
-		{
-			++EventCount;
-			EventContainer->AddSlot()
-			.AutoHeight()
-			.Padding(20.0f, 2.0f, 4.0f, 2.0f)
+		++EventCount;
+		EventContainer->AddSlot()
+		.AutoHeight()
+		.Padding(20.0f, 2.0f, 4.0f, 2.0f)
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([this, EventType]()
+			{
+				return Extender->IsEventTypeVisible(EventType) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([this, EventType](ECheckBoxState InState)
+			{
+				Extender->SetEventTypeVisible(EventType, InState == ECheckBoxState::Checked);
+			})
 			[
-				SNew(SCheckBox)
-				.IsChecked_Lambda([this, EventType]()
-				{
-					FObjectTrackingSpatialPlotViewExtender* E = ResolveExtender();
-					return (E && E->IsEventTypeVisible(EventType)) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-				})
-				.OnCheckStateChanged_Lambda([this, EventType](ECheckBoxState InState)
-				{
-					if (FObjectTrackingSpatialPlotViewExtender* E = ResolveExtender())
-					{
-						E->SetEventTypeVisible(EventType, InState == ECheckBoxState::Checked);
-					}
-				})
-				[
-					SNew(STextBlock).Text(FText::FromString(EventType))
-				]
-			];
-		});
-	}
+				SNew(STextBlock).Text(FText::FromString(EventType))
+			]
+		];
+	});
 
 	if (EventCount == 0)
 	{
@@ -227,36 +239,27 @@ void SObjectTrackingFilterPanel::RebuildDynamicFilters()
 
 ECheckBoxState SObjectTrackingFilterPanel::GetShowTrailsState() const
 {
-	FObjectTrackingSpatialPlotViewExtender* Extender = ResolveExtender();
-	return (Extender && Extender->GetShowTrails()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return Extender->GetShowTrails() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void SObjectTrackingFilterPanel::OnShowTrailsChanged(ECheckBoxState InState)
 {
-	if (FObjectTrackingSpatialPlotViewExtender* Extender = ResolveExtender())
-	{
-		Extender->SetShowTrails(InState == ECheckBoxState::Checked);
-	}
+	Extender->SetShowTrails(InState == ECheckBoxState::Checked);
 }
 
 bool SObjectTrackingFilterPanel::IsTrailLengthEnabled() const
 {
-	FObjectTrackingSpatialPlotViewExtender* Extender = ResolveExtender();
-	return Extender && Extender->GetShowTrails();
+	return Extender->GetShowTrails();
 }
 
 float SObjectTrackingFilterPanel::GetTrailLength() const
 {
-	FObjectTrackingSpatialPlotViewExtender* Extender = ResolveExtender();
-	return Extender ? Extender->GetTrailLengthSeconds() : 0.0f;
+	return Extender->GetTrailLengthSeconds();
 }
 
 void SObjectTrackingFilterPanel::OnTrailLengthChanged(float InValue)
 {
-	if (FObjectTrackingSpatialPlotViewExtender* Extender = ResolveExtender())
-	{
-		Extender->SetTrailLengthSeconds(InValue);
-	}
+	Extender->SetTrailLengthSeconds(InValue);
 }
 
 #undef LOCTEXT_NAMESPACE

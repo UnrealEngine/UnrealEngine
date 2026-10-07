@@ -8,9 +8,11 @@ namespace UnrealBuildTool.Rules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
+					"AppFramework",
 					"ApplicationCore",
 					"Core",
 					"CoreUObject",
+					"GeometryCore",
 					"InputCore",
 					"Slate",
 					"SlateCore",

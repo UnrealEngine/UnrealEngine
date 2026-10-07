@@ -2,15 +2,27 @@
 
 #include "ViewModels/ObjectTrackingSpatialPlotViewExtender.h"
 
+#include "Algo/AnyOf.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Hash/Fnv.h"
 #include "IObjectTrackingProvider.h"
 #include "Insights/ViewModels/TooltipDrawState.h"
+#include "Spatial/PointHashGrid3.h"
+#include "UObject/Class.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SObjectTrackingFilterPanel.h"
 
 #define LOCTEXT_NAMESPACE "ObjectTrackingSpatialPlotViewExtender"
+
+namespace UE::ObjectTrackingInsights::Private
+{
+	// Cell size of the reference-location hash grid (50m). Queries iterate the cells overlapping their search radius.
+	constexpr double RefLocationGridCellSize = 5000.0;
+
+	// Reference categories with more locations than this get a hash grid; smaller ones are scanned directly.
+	constexpr int32 RefLocationGridMinLocations = 10;
+}
 
 static FLinearColor HashStringToColor(const TCHAR* InString)
 {
@@ -35,6 +47,150 @@ static FLinearColor GetEventColor(const TCHAR* InEventName)
 	return HashStringToColor(InEventName);
 }
 
+// Appends the outline points of InShape centered on InCenter. InSize is the square side length or the circle radius.
+static void BuildMarkerShapePoints(EObjectTrackingMarkerShape InShape, const FVector2D& InCenter, float InSize, TArray<FVector2D>& OutPoints)
+{
+	switch (InShape)
+	{
+	case EObjectTrackingMarkerShape::Square:
+	{
+		const double Half = InSize * 0.5;
+		OutPoints.Add(InCenter + FVector2D(-Half, -Half));
+		OutPoints.Add(InCenter + FVector2D( Half, -Half));
+		OutPoints.Add(InCenter + FVector2D( Half,  Half));
+		OutPoints.Add(InCenter + FVector2D(-Half,  Half));
+		OutPoints.Add(InCenter + FVector2D(-Half, -Half)); // close the loop
+		break;
+	}
+	case EObjectTrackingMarkerShape::Circle:
+	{
+		const double Radius = InSize;
+		constexpr int32 NumSegments = 32;
+		OutPoints.Reserve(NumSegments + 1);
+		for (int32 SegmentIndex = 0; SegmentIndex <= NumSegments; ++SegmentIndex)
+		{
+			const double Angle = 2.0 * UE_DOUBLE_PI * (static_cast<double>(SegmentIndex) / static_cast<double>(NumSegments));
+			OutPoints.Add(InCenter + FVector2D(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius));
+		}
+		break;
+	}
+	case EObjectTrackingMarkerShape::None:
+	default:
+		break;
+	}
+}
+
+const FObjectTrackingCategoryRenderSettings* FObjectTrackingSpatialPlotViewExtender::FindCategoryRenderSettings(const TCHAR* InCategory) const
+{
+	return CategoryRenderSettings.FindByHash(GetTypeHash(FStringView(InCategory)), InCategory);
+}
+
+FLinearColor FObjectTrackingSpatialPlotViewExtender::ResolveObjectColor(uint64 InWorldId, double InCurrentTime, uint64 InObjectId,
+	const TCHAR* InCategory, const FVector& InLocation, FRefLocationsCache& RefLocationsCache) const
+{
+	const FObjectTrackingCategoryRenderSettings* Settings = FindCategoryRenderSettings(InCategory);
+
+	if (!Settings || Settings->ColorMode == EObjectTrackingCategoryColorMode::Auto)
+	{
+		return GetCategoryColor(InCategory);
+	}
+
+	if (Settings->ColorMode == EObjectTrackingCategoryColorMode::Manual)
+	{
+		return Settings->ManualColor;
+	}
+
+	// DistanceFromCategory: color by distance to the nearest object of the reference category.
+	const FString& RefCategory = Settings->DistanceReferenceCategory;
+
+	const float DistanceMax = Settings->DistanceMax;
+
+	if (RefCategory.IsEmpty() || !ObjectTrackingProvider || DistanceMax <= 0.0f)
+	{
+		return Settings->ColorFar;
+	}
+
+	// Populate the reference-category location list on first use (session read scope is already held by the caller).
+	FRefCategoryLocations* RefLocations = RefLocationsCache.Find(RefCategory);
+	if (!RefLocations)
+	{
+		RefLocations = &RefLocationsCache.Add(RefCategory);
+		ObjectTrackingProvider->EnumerateObjectsAtTime(InWorldId, InCurrentTime,
+			[this, InWorldId, InCurrentTime, &RefCategory, RefLocations](const FTrackedObjectInfo& RefInfo)
+		{
+			if (RefCategory.Equals(RefInfo.Category))
+			{
+				const TOptional<FVector> RefLoc = ObjectTrackingProvider->GetObjectLocationAtTime(InWorldId, RefInfo.Id, InCurrentTime);
+				if (RefLoc.IsSet())
+				{
+					RefLocations->Locations.Add({ RefInfo.Id, RefLoc.GetValue() });
+				}
+			}
+		});
+
+		if (RefLocations->Locations.Num() > UE::ObjectTrackingInsights::Private::RefLocationGridMinLocations)
+		{
+			RefLocations->Grid = MakeUnique<FRefLocationGrid>(UE::ObjectTrackingInsights::Private::RefLocationGridCellSize, INDEX_NONE);
+			RefLocations->Grid->Reserve(RefLocations->Locations.Num());
+			for (int32 Index = 0; Index < RefLocations->Locations.Num(); ++Index)
+			{
+				RefLocations->Grid->InsertPointUnsafe(Index, RefLocations->Locations[Index].Location);
+			}
+		}
+	}
+
+	if (RefLocations->Locations.IsEmpty())
+	{
+		return Settings->ColorFar;
+	}
+
+	// Nearest search within DistanceMax. The object itself is skipped so a category can reference itself (distance to
+	// its nearest sibling).
+	const TArray<FRefObjectLocation>& Locations = RefLocations->Locations;
+	int32 NearestIndex = INDEX_NONE;
+	double NearestDistSq = 0.0;
+	if (RefLocations->Grid)
+	{
+		const TPair<int32, double> Nearest = RefLocations->Grid->FindNearestInRadius(InLocation, DistanceMax,
+			[&Locations, &InLocation](const int32& Index) { return FVector::DistSquared(InLocation, Locations[Index].Location); },
+			[&Locations, InObjectId](const int32& Index) { return Locations[Index].ObjectId == InObjectId; });
+		NearestIndex = Nearest.Key;
+		NearestDistSq = Nearest.Value;
+	}
+	else
+	{
+		// Too few locations to be worth a grid: scan them directly.
+		NearestDistSq = FMath::Square(static_cast<double>(DistanceMax));
+		for (int32 Index = 0; Index < Locations.Num(); ++Index)
+		{
+			if (Locations[Index].ObjectId != InObjectId)
+			{
+				const double DistSq = FVector::DistSquared(InLocation, Locations[Index].Location);
+				if (DistSq <= NearestDistSq)
+				{
+					NearestIndex = Index;
+					NearestDistSq = DistSq;
+				}
+			}
+		}
+	}
+
+	if (NearestIndex == INDEX_NONE)
+	{
+		// No reference object other than this one within range.
+		return Settings->ColorFar;
+	}
+
+	const double NearestDist = FMath::Sqrt(NearestDistSq);
+	const float DistanceMin = FMath::Min(Settings->DistanceMin, DistanceMax);
+	const float Range = DistanceMax - DistanceMin;
+	// Min == Max degenerates to a hard step at DistanceMax.
+	const float Alpha = Range > 0.0f
+		? FMath::Clamp((static_cast<float>(NearestDist) - DistanceMin) / Range, 0.0f, 1.0f)
+		: (NearestDist < DistanceMax ? 0.0f : 1.0f);
+	return FMath::Lerp(Settings->ColorNear, Settings->ColorFar, Alpha);
+}
+
 void FObjectTrackingSpatialPlotViewExtender::OnBeginSession(const TraceServices::IAnalysisSession& InAnalysisSession)
 {
 	AnalysisSession = &InAnalysisSession;
@@ -46,10 +202,20 @@ void FObjectTrackingSpatialPlotViewExtender::OnBeginSession(const TraceServices:
 	TrailLengthSeconds = 10.0f;
 	CategoryVisibility.Empty();
 	EventTypeVisibility.Empty();
+
+	// Per-category render customization is persisted for the local user; load it once and keep it across sessions.
+	if (!bRenderSettingsLoaded)
+	{
+		UE::ObjectTrackingInsights::RenderSettings::Load(CategoryRenderSettings);
+		bRenderSettingsLoaded = true;
+	}
 }
 
 void FObjectTrackingSpatialPlotViewExtender::OnEndSession()
 {
+	// Safety net for any in-memory edit whose commit never came through.
+	SaveCategoryRenderSettings();
+
 	AnalysisSession = nullptr;
 	ObjectTrackingProvider = nullptr;
 	CachedCurrentTraceTime = 0.0;
@@ -89,8 +255,11 @@ void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(
 	{
 		const uint64 WorldId = World.WorldId;
 
+		// Scratch cache of reference-category locations, shared across this world's objects (see ResolveObjectColor).
+		FRefLocationsCache RefLocationsCache;
+
 		// Object position dots (filtered by category).
-		ObjectTrackingProvider->EnumerateObjectsAtTime(WorldId, CurrentTime, [this, WorldId, CurrentTime, &InCallback, &NextMarkerId](const FTrackedObjectInfo& Info)
+		ObjectTrackingProvider->EnumerateObjectsAtTime(WorldId, CurrentTime, [this, WorldId, CurrentTime, &InCallback, &NextMarkerId, &RefLocationsCache](const FTrackedObjectInfo& Info)
 		{
 			if (!IsCategoryVisibleByName(Info.Category))
 			{
@@ -108,7 +277,7 @@ void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(
 			Marker.Id = ++NextMarkerId;
 			// Pack everything the tooltip/clipboard needs into Label (the host never renders marker labels).
 			Marker.Label = FText::Format(LOCTEXT("ObjectMarkerFmt", "{1}: {0}"), FText::FromString(Info.Name), FText::FromString(Info.Category));
-			Marker.Color = GetCategoryColor(Info.Category);
+			Marker.Color = ResolveObjectColor(WorldId, CurrentTime, Info.Id, Info.Category, Location.GetValue(), RefLocationsCache);
 			Marker.Position = FVector2D(Location->X, Location->Y);
 
 			InCallback(Marker);
@@ -139,7 +308,17 @@ void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(
 
 void FObjectTrackingSpatialPlotViewExtender::EnumeratePolylines(TFunctionRef<void(const UE::Insights::SpatialProfiler::FSpatialPlotPolyline&)> InCallback)
 {
-	if (!bShowTrails || !ObjectTrackingProvider || !AnalysisSession)
+	if (!ObjectTrackingProvider || !AnalysisSession)
+	{
+		return;
+	}
+
+	const bool bHasAnyMarkerWithShape = Algo::AnyOf(CategoryRenderSettings, [](const TPair<FString, FObjectTrackingCategoryRenderSettings>& Pair)
+	{
+		return Pair.Value.MarkerShape != EObjectTrackingMarkerShape::None && Pair.Value.ShapeSize > 0.0f;
+	});
+
+	if (!bShowTrails && !bHasAnyMarkerWithShape)
 	{
 		return;
 	}
@@ -149,31 +328,66 @@ void FObjectTrackingSpatialPlotViewExtender::EnumeratePolylines(TFunctionRef<voi
 	const double CurrentTime = CachedCurrentTraceTime;
 	const double TrailStartTime = CurrentTime - static_cast<double>(TrailLengthSeconds);
 
-	// Trails for objects in every world active
+	// Trails and shapes for objects in every world active
 	ObjectTrackingProvider->EnumerateWorldsAtTime(CurrentTime, [this, CurrentTime, TrailStartTime, &InCallback](const FObjectTrackingWorldInfo& World)
 	{
 		const uint64 WorldId = World.WorldId;
 
-		ObjectTrackingProvider->EnumerateObjectsAtTime(WorldId, CurrentTime, [this, WorldId, CurrentTime, TrailStartTime, &InCallback](const FTrackedObjectInfo& Info)
+		// Scratch cache of reference-category locations, shared across this world's objects (see ResolveObjectColor).
+		FRefLocationsCache RefLocationsCache;
+
+		ObjectTrackingProvider->EnumerateObjectsAtTime(WorldId, CurrentTime, [this, WorldId, CurrentTime, TrailStartTime, &InCallback, &RefLocationsCache](const FTrackedObjectInfo& Info)
 		{
 			if (!IsCategoryVisibleByName(Info.Category))
 			{
 				return;
 			}
 
-			UE::Insights::SpatialProfiler::FSpatialPlotPolyline Polyline;
-			Polyline.Id = Info.Id;
-			Polyline.Color = GetCategoryColor(Info.Category).CopyWithNewOpacity(0.6f);
-			Polyline.Thickness = 2.0f;
-
-			ObjectTrackingProvider->EnumerateObjectUpdates(WorldId, Info.Id, TrailStartTime, CurrentTime, [&Polyline](const FTrackedObjectUpdate& Update)
+			const FObjectTrackingCategoryRenderSettings* Settings = FindCategoryRenderSettings(Info.Category);
+			const bool bHasShape = Settings && Settings->MarkerShape != EObjectTrackingMarkerShape::None && Settings->ShapeSize > 0.0f;
+			if (!bHasShape && !bShowTrails)
 			{
-				Polyline.Points.Add(FVector2D(Update.Location.X, Update.Location.Y));
-			});
+				return;
+			}
 
-			if (Polyline.Points.Num() >= 2)
+			// Color trails/shapes by the object's current-time color, matching its dot.
+			const TOptional<FVector> CurrentLocation = ObjectTrackingProvider->GetObjectLocationAtTime(WorldId, Info.Id, CurrentTime);
+			const FLinearColor ObjectColor = CurrentLocation.IsSet()
+				? ResolveObjectColor(WorldId, CurrentTime, Info.Id, Info.Category, CurrentLocation.GetValue(), RefLocationsCache)
+				: GetCategoryColor(Info.Category);
+
+			// Marker shape outline, centered on the object, drawn in world units (independent of trails).
+			if (bHasShape && CurrentLocation.IsSet())
 			{
-				InCallback(Polyline);
+				UE::Insights::SpatialProfiler::FSpatialPlotPolyline Shape;
+				Shape.Id = Info.Id;
+				Shape.Color = ObjectColor.CopyWithNewOpacity(0.8f);
+				Shape.Thickness = 1.5f;
+				BuildMarkerShapePoints(Settings->MarkerShape, FVector2D(CurrentLocation->X, CurrentLocation->Y), Settings->ShapeSize, Shape.Points);
+
+				if (Shape.Points.Num() >= 2)
+				{
+					InCallback(Shape);
+				}
+			}
+
+			// Movement trail.
+			if (bShowTrails)
+			{
+				UE::Insights::SpatialProfiler::FSpatialPlotPolyline Polyline;
+				Polyline.Id = Info.Id;
+				Polyline.Color = ObjectColor.CopyWithNewOpacity(0.6f);
+				Polyline.Thickness = 2.0f;
+
+				ObjectTrackingProvider->EnumerateObjectUpdates(WorldId, Info.Id, TrailStartTime, CurrentTime, [&Polyline](const FTrackedObjectUpdate& Update)
+				{
+					Polyline.Points.Add(FVector2D(Update.Location.X, Update.Location.Y));
+				});
+
+				if (Polyline.Points.Num() >= 2)
+				{
+					InCallback(Polyline);
+				}
 			}
 		});
 	});
@@ -192,24 +406,53 @@ TOptional<UE::Insights::SpatialProfiler::FSpatialPlotLegend> FObjectTrackingSpat
 
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
-	// First count tracked objects per category to show counts in the legend
+	// Count objects per category to show counts in the legend.
 	const double CurrentTime = CachedCurrentTraceTime;
-	TMap<FString, int32> CountByCategory;
+	TMap<FStringView, int32> CountByCategory;
 	ObjectTrackingProvider->EnumerateWorldsAtTime(CurrentTime, [this, CurrentTime, &CountByCategory](const FObjectTrackingWorldInfo& World)
 	{
 		ObjectTrackingProvider->EnumerateObjectsAtTime(World.WorldId, CurrentTime, [&CountByCategory](const FTrackedObjectInfo& Info)
 		{
-			CountByCategory.FindOrAdd(FString(Info.Category))++;
+			CountByCategory.FindOrAdd(Info.Category)++;
 		});
 	});
 
-	ObjectTrackingProvider->EnumerateCategories([&Legend, &CountByCategory](const TCHAR* Category)
+	ObjectTrackingProvider->EnumerateCategories([this, &Legend, &CountByCategory](const TCHAR* Category)
 	{
+		const FText CategoryLabel = FText::Format(LOCTEXT("LegendCategoryFmt", "{0} ({1})"),
+			FText::FromString(Category),
+			FText::AsNumber(CountByCategory.FindRef(Category)));
+
+		const FObjectTrackingCategoryRenderSettings* Settings = FindCategoryRenderSettings(Category);
+		const EObjectTrackingCategoryColorMode ColorMode = Settings ? Settings->ColorMode : EObjectTrackingCategoryColorMode::Auto;
+
 		UE::Insights::SpatialProfiler::FSpatialPlotLegendEntry Entry;
-		Entry.Color = GetCategoryColor(Category);
-		Entry.Label = FText::Format(LOCTEXT("LegendCategoryFmt", "{0} ({1})"),
-			FText::FromString(FString(Category)),
-			FText::AsNumber(CountByCategory.FindRef(FString(Category))));
+		Entry.Label = CategoryLabel;
+
+		switch (ColorMode)
+		{
+		case EObjectTrackingCategoryColorMode::Manual:
+			Entry.Color = Settings->ManualColor;
+			break;
+		case EObjectTrackingCategoryColorMode::DistanceFromCategory:
+		{
+			// Single entry whose swatch is a near->far gradient. Keep the count in parentheses (like other entries),
+			// and the distance reference in brackets.
+			const FText ReferenceText = Settings->DistanceReferenceCategory.IsEmpty()
+				? LOCTEXT("LegendCategoryDistNone", "(none)")
+				: FText::FromString(Settings->DistanceReferenceCategory);
+
+			Entry.Color = Settings->ColorNear;
+			Entry.GradientEndColor = Settings->ColorFar;
+			Entry.Label = FText::Format(LOCTEXT("LegendCategoryDistFmt", "{0} [dist to {1}]"), CategoryLabel, ReferenceText);
+			break;
+		}
+		case EObjectTrackingCategoryColorMode::Auto:
+		default:
+			Entry.Color = GetCategoryColor(Category);
+			break;
+		}
+
 		Legend.Entries.Add(MoveTemp(Entry));
 	});
 
@@ -353,6 +596,50 @@ void FObjectTrackingSpatialPlotViewExtender::SetCategoryVisible(const FString& I
 {
 	CategoryVisibility.Add(InCategory, bInVisible);
 	FilterChangeSerial++;
+}
+
+const FObjectTrackingCategoryRenderSettings& FObjectTrackingSpatialPlotViewExtender::GetCategoryRenderSettings(const FString& InCategory) const
+{
+	if (const FObjectTrackingCategoryRenderSettings* Settings = CategoryRenderSettings.Find(InCategory))
+	{
+		return *Settings;
+	}
+	static const FObjectTrackingCategoryRenderSettings DefaultSettings;
+	return DefaultSettings;
+}
+
+void FObjectTrackingSpatialPlotViewExtender::SetCategoryRenderSettings(const FString& InCategory, const FObjectTrackingCategoryRenderSettings& InSettings)
+{
+	// If nothing changed, no need to save the default settings or update rendering
+	if (FObjectTrackingCategoryRenderSettings::StaticStruct()->CompareScriptStruct(&GetCategoryRenderSettings(InCategory), &InSettings, PPF_None))
+	{
+		return;
+	}
+
+	CategoryRenderSettings.Add(InCategory, InSettings);
+	bRenderSettingsDirty = true;
+	FilterChangeSerial++;
+}
+
+void FObjectTrackingSpatialPlotViewExtender::SaveCategoryRenderSettings()
+{
+	// Stay dirty when the write fails so a later save (e.g. OnEndSession) retries.
+	if (bRenderSettingsDirty && UE::ObjectTrackingInsights::RenderSettings::Save(CategoryRenderSettings))
+	{
+		bRenderSettingsDirty = false;
+	}
+}
+
+void FObjectTrackingSpatialPlotViewExtender::ResetAllCategoryRenderSettings()
+{
+	if (CategoryRenderSettings.IsEmpty())
+	{
+		return;
+	}
+	CategoryRenderSettings.Empty();
+	bRenderSettingsDirty = true;
+	FilterChangeSerial++;
+	SaveCategoryRenderSettings();
 }
 
 void FObjectTrackingSpatialPlotViewExtender::EnumerateEventTypes(TFunctionRef<void(const FString&)> InCallback) const

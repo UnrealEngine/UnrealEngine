@@ -4,8 +4,14 @@
 
 #include "Insights/SpatialProfiler/ISpatialPlotViewExtender.h"
 #include "IObjectTrackingProvider.h"
+#include "ObjectTrackingRenderSettings.h"
 
 class FTooltipDrawState;
+
+namespace UE::Geometry
+{
+	template<typename PointDataType, typename RealType> class TPointHashGrid3;
+}
 
 class FObjectTrackingSpatialPlotViewExtender : public UE::Insights::SpatialProfiler::ISpatialPlotViewExtender
 {
@@ -56,9 +62,53 @@ public:
 	bool IsEventTypeVisible(const FString& InEventType) const;
 	void SetEventTypeVisible(const FString& InEventType, bool bInVisible);
 
+	/** Per-category render settings. */
+	const FObjectTrackingCategoryRenderSettings& GetCategoryRenderSettings(const FString& InCategory) const;
+
+	/**
+	 * Updates a category's render customization. Changes are applied live, in memory, but not saved.
+	 * To persist changes, see: SaveCategoryRenderSettings().
+	 */
+	void SetCategoryRenderSettings(const FString& InCategory, const FObjectTrackingCategoryRenderSettings& InSettings);
+
+	/** Persists the render customization if it has unsaved changes. */
+	void SaveCategoryRenderSettings();
+
+	/** Clears all persisted per-category render customization, reverting every category to its defaults. */
+	void ResetAllCategoryRenderSettings();
+
 private:
 	bool IsCategoryVisibleByName(const TCHAR* InCategory) const;
 	bool IsEventTypeVisibleByName(const TCHAR* InEventType) const;
+
+	/** Render-settings override for a category by name (no FString allocation), or nullptr when it uses defaults. */
+	const FObjectTrackingCategoryRenderSettings* FindCategoryRenderSettings(const TCHAR* InCategory) const;
+
+	struct FRefObjectLocation
+	{
+		uint64 ObjectId;
+		FVector Location;
+	};
+	/** Point data is an index into FRefCategoryLocations::Locations. */
+	using FRefLocationGrid = UE::Geometry::TPointHashGrid3<int32, double>;
+
+	struct FRefCategoryLocations
+	{
+		TArray<FRefObjectLocation> Locations;
+
+		/** Hash grid over Locations, or null when there are too few locations to be worth one. Held by pointer because the grid is not movable. */
+		TUniquePtr<FRefLocationGrid> Grid;
+	};
+	using FRefLocationsCache = TMap<FString, FRefCategoryLocations>;
+
+	/**
+	 * Resolves the draw color for a single object given its category's render settings.
+	 * RefLocationsCache is a per-world, per-enumeration scratch map (reference-category name -> object locations at
+	 * CurrentTime, plus a spatial grid over them) populated lazily so each reference category is enumerated at most once
+	 * per world per enumeration pass.
+	 */
+	FLinearColor ResolveObjectColor(uint64 InWorldId, double InCurrentTime, uint64 InObjectId, const TCHAR* InCategory,
+		const FVector& InLocation, FRefLocationsCache& RefLocationsCache) const;
 
 	const TraceServices::IAnalysisSession* AnalysisSession = nullptr;
 	const IObjectTrackingProvider* ObjectTrackingProvider = nullptr;
@@ -76,4 +126,10 @@ private:
 	// Visibility overrides keyed by string; absence means visible (default on).
 	TMap<FString, bool> CategoryVisibility;
 	TMap<FString, bool> EventTypeVisibility;
+
+	// Render customization settings for each category (default when not in the map)
+	// Persisted to Insights settings ini
+	TMap<FString, FObjectTrackingCategoryRenderSettings> CategoryRenderSettings;
+	bool bRenderSettingsLoaded = false;
+	bool bRenderSettingsDirty = false;
 };

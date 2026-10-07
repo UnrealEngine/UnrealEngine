@@ -19,7 +19,6 @@ public:
 	{}
 		/**
 		 * Source extender for this panel.
-		 * The panel re-resolves the live extender on demand from the stored layer name
 		 */
 		SLATE_ARGUMENT(FObjectTrackingSpatialPlotViewExtender*, Extender)
 	SLATE_END_ARGS()
@@ -39,12 +38,7 @@ private:
 	// Dynamic category / event filter lists
 	void RebuildDynamicFilters();
 
-	/** Resolves the live extender from the modular-feature registry by layer name, or nullptr if unregistered. */
-	FObjectTrackingSpatialPlotViewExtender* ResolveExtender() const;
-
-	// The panel does not store the extender pointer (the extender is a module member that can be destroyed while
-	// this widget is still alive). It records the extender's layer name and re-resolves the extender on demand.
-	FName ExtenderLayerName;
+	FObjectTrackingSpatialPlotViewExtender* Extender = nullptr;
 
 	TSharedPtr<SVerticalBox> CategoryContainer;
 	TSharedPtr<SVerticalBox> EventContainer;
