@@ -115,7 +115,10 @@ void FStaticMeshSourceModel::CreateSubObjects(UStaticMesh* InOwner)
 		// Currently there is a restriction on creating UObjects on a thread while garbage collection is taking place,
 		// so use a GCScopeGuard to prevent it happening at the same time.
 		FGCScopeGuard Guard;
-		StaticMeshDescriptionBulkData = NewObject<UStaticMeshDescriptionBulkData>(InOwner, NAME_None, RF_Transactional);
+		StaticMeshDescriptionBulkData = NewObject<UStaticMeshDescriptionBulkData>(InOwner);
+		// Set after construction so an open transaction does not record the creation. Undoing that would mark the bulk data
+		// as garbage while the owner may still reference it.
+		StaticMeshDescriptionBulkData->SetFlags(RF_Transactional);
 
 		// OK to clear the async flag immediately here, because the UObject* has already been assigned directly to a UPROPERTY.
 		StaticMeshDescriptionBulkData->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
@@ -431,7 +434,10 @@ void FStaticMeshSourceModel::SerializeBulkData(FArchive& Ar, UObject* Owner)
 		{
 			// For now, we assume that serialization will only occur on the game thread
 			ensure(IsInGameThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread());
-			StaticMeshDescriptionBulkData = NewObject<UStaticMeshDescriptionBulkData>(Owner, NAME_None, RF_Transactional);
+			StaticMeshDescriptionBulkData = NewObject<UStaticMeshDescriptionBulkData>(Owner);
+			// Set after construction so an open transaction does not record the creation. Undoing that would mark the bulk data
+			// as garbage while the owner may still reference it.
+			StaticMeshDescriptionBulkData->SetFlags(RF_Transactional);
 		}
 	}
 

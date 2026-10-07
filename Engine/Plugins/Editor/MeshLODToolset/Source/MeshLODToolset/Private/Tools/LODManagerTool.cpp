@@ -556,6 +556,7 @@ namespace LODManagerHelper
 				}
 			}
 
+			StaticMesh.SetFlags(RF_Transactional);
 			StaticMesh.Modify();
 
 			// was the high res moved or deleted?

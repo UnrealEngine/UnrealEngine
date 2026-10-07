@@ -76,7 +76,10 @@ void FSkeletalMeshSourceModel::Initialize(USkeletalMesh* InOwner)
 		// Currently there is a restriction on creating UObjects on a thread while garbage collection is taking place,
 		// so use a GCScopeGuard to prevent it happening at the same time.
 		FGCScopeGuard Guard;
-		MeshDescriptionBulkData = NewObject<USkeletalMeshDescriptionBulkData>(InOwner, NAME_None, RF_Transactional);
+		MeshDescriptionBulkData = NewObject<USkeletalMeshDescriptionBulkData>(InOwner);
+		// Set after construction so an open transaction does not record the creation. Undoing that would mark the bulk data
+		// as garbage while the owner may still reference it.
+		MeshDescriptionBulkData->SetFlags(RF_Transactional);
 		MeshDescriptionBulkData->Initialize();
 	}
 
