@@ -34,6 +34,8 @@ struct FOnDemandTocPatchOptions
 	bool bSkipSigning = false;
 	/** Keep the original on-demand container TOC next to the patched one, with the extension .ubackup. */
 	bool bKeepBackup = false;
+	/** Also write an empty container file (.ucas) next to the patched container TOC. */
+	bool bWriteEmptyContainerFile = true;
 };
 
 /**

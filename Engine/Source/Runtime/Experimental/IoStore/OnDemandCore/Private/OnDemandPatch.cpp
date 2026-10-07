@@ -5,6 +5,7 @@
 #include "HAL/FileManager.h"
 #include "IO/IoStore.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -159,6 +160,15 @@ TIoStatusOr<FOnDemandTocPatchResult> PatchOnDemandContainerToc(
 		if (TIoStatusOr<uint64> WriteResult = FIoStoreTocResource::Write(PatchedUTocPath, PatchedToc, CompressionBlockSize, PartitionSize, ContainerSettings); !WriteResult.IsOk())
 		{
 			return WriteResult.Status();
+		}
+
+		if (Options.bWriteEmptyContainerFile)
+		{
+			const FString UCasPath = FPaths::ChangeExtension(PatchedUTocPath, TEXT(".ucas"));
+			if (!FFileHelper::SaveArrayToFile(TArray<uint8>(), *UCasPath))
+			{
+				return FIoStatusBuilder(EIoErrorCode::WriteError) << TEXT("Failed to write '") << UCasPath << TEXT("'");
+			}
 		}
 	}
 
