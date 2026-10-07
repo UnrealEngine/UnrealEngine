@@ -307,6 +307,8 @@ namespace PrivateEditorSelection
 static USelection* GActorSelection = nullptr;
 static USelection* GComponentSelection = nullptr;
 static USelection* GObjectSelection = nullptr;
+// Set once DestroySelectionSets has run, so a late getter call returns null rather than re-creating the sets
+static bool bSelectionSetsDestroyed = false;
 
 void InitSelectionSets()
 {
@@ -337,6 +339,17 @@ void InitSelectionSets()
 	};
 }
 
+// Create the selection sets on first use, so headless editors that never select (UnrealConsole) don't need them
+// created up front, at the cost of a branch in each GetSelected* function. Not after DestroySelectionSets: shutdown
+// may be past the UObject system, and nothing would tear new sets down again.
+void EnsureSelectionSets()
+{
+	if (!GActorSelection && !bSelectionSetsDestroyed)
+	{
+		InitSelectionSets();
+	}
+}
+
 void DestroySelectionSets()
 {
 	// We may be destroyed after the UObject system has already shutdown, which would mean that these instances 
@@ -364,6 +377,7 @@ void DestroySelectionSets()
 	GActorSelection = nullptr;
 	GComponentSelection = nullptr;
 	GObjectSelection = nullptr;
+	bSelectionSetsDestroyed = true;
 }
 
 } // namespace PrivateEditorSelection
@@ -746,6 +760,7 @@ int32 UEditorEngine::GetSelectedActorCount() const
 
 USelection* UEditorEngine::GetSelectedActors() const
 {
+	PrivateEditorSelection::EnsureSelectionSets();
 	return PrivateEditorSelection::GActorSelection;
 }
 
@@ -796,11 +811,13 @@ FSelectedEditableComponentIterator UEditorEngine::GetSelectedEditableComponentIt
 
 USelection* UEditorEngine::GetSelectedComponents() const
 {
+	PrivateEditorSelection::EnsureSelectionSets();
 	return PrivateEditorSelection::GComponentSelection;
 }
 
 USelection* UEditorEngine::GetSelectedObjects() const
 {
+	PrivateEditorSelection::EnsureSelectionSets();
 	return PrivateEditorSelection::GObjectSelection;
 }
 
@@ -1005,8 +1022,10 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 		return FString();
 	});
 
-	// Create selection sets.
-	PrivateEditorSelection::InitSelectionSets();
+	// Create selection sets, unless something during init already asked for them. This is the editor's own creation
+	// point, so it also applies to an editor engine created after a previous one destroyed them.
+	PrivateEditorSelection::bSelectionSetsDestroyed = false;
+	PrivateEditorSelection::EnsureSelectionSets();
 
 	// Set slate options
 	FMultiBoxSettings::UseSmallToolBarIcons = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateStatic(&GetSmallToolBarIcons));
@@ -5081,12 +5100,16 @@ void UEditorEngine::OnPostSaveWorld(UWorld* World, FObjectPostSaveContext Object
 
 					WorldPackage->SetDirtyFlag(false);
 
-					// Update the editor's MRU level list if we were asked to do that for this level
-					IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>( "MainFrame" );
-
-					if ( MainFrameModule.GetMRUFavoritesList() )
+					// Update the editor's MRU level list if we were asked to do that for this level. The list belongs to the
+					// main frame, which is UI, so skip it where editor UI isn't brought up (e.g. UnrealConsole).
+					if (FSlateApplication::ShouldInitializeEditorUI())
 					{
-						MainFrameModule.GetMRUFavoritesList()->AddMRUItem(WorldPackage->GetName());
+						IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>( "MainFrame" );
+
+						if ( MainFrameModule.GetMRUFavoritesList() )
+						{
+							MainFrameModule.GetMRUFavoritesList()->AddMRUItem(WorldPackage->GetName());
+						}
 					}
 
 					FEditorDirectories::Get().SetLastDirectory(ELastDirectory::UNR, FPaths::GetPath(Filename)); // Save path as default for next time.
