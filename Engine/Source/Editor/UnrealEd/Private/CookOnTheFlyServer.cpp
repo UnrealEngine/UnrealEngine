@@ -7069,7 +7069,13 @@ bool UCookOnTheFlyServer::IsIncremental() const
 
 TArray<const ITargetPlatform*> UCookOnTheFlyServer::GetSessionPlatforms() const
 {
-	return PlatformManager ? PlatformManager->GetSessionPlatforms() : TArray<const ITargetPlatform*>();
+	// ICookInfo promises an empty array outside of a session, which includes CookOnTheFly before any platform has
+	// been requested. FPlatformManager::GetSessionPlatforms asserts in that state, so check for a session first.
+	if (!PlatformManager || !IsInSession())
+	{
+		return TArray<const ITargetPlatform*>();
+	}
+	return PlatformManager->GetSessionPlatforms();
 }
 
 FString UCookOnTheFlyServer::GetCookOutputFolder(const ITargetPlatform* TargetPlatform) const
