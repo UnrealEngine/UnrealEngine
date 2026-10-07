@@ -12,6 +12,7 @@
 #include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
@@ -135,7 +136,7 @@ public:
 	UE_FORCEINLINE_HINT void AddObjectReferencer(UObject* InObject)
 	{
 		bool bIsAlreadyInSet = false;
-		ObjectReferencerSet.Add(InObject, &bIsAlreadyInSet);
+		ObjectReferencerSet.Add(FObjectKey(InObject), &bIsAlreadyInSet);
 		if (!bIsAlreadyInSet)
 		{
 			ObjectReferencers.Add(InObject);
@@ -162,7 +163,7 @@ private:
 	const UPackage* NewPackage;
 	TMap<TObjectPtr<UObject>, TObjectPtr<UObject>> RepointedObjects;
 	TArray<TWeakObjectPtr<UObject>> ObjectReferencers;
-	TSet<TWeakObjectPtr<UObject>> ObjectReferencerSet;
+	TSet<FObjectKey> ObjectReferencerSet;
 };
 
 /**
