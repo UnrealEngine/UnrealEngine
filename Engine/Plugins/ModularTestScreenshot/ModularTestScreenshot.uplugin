@@ -1,0 +1,35 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Modular Test Screenshot",
+	"Description": "Optional screenshot capture and comparison utilities for the Modular Test Framework. Test companions that need to capture or compare a client viewport should depend on this.",
+	"Category": "Testing",
+	"IsExperimentalVersion": true,
+	"EnabledByDefault": false,
+	"TestPlugin": true,
+	"ExplicitlyLoaded": true,
+	"CanContainContent": false,
+	"TestConfig":
+	{
+		"TestPlugin": "ModularTestScreenshotTests"
+	},
+	"Modules": [
+		{
+			"Name": "ModularTestScreenshot",
+			"Type": "DeveloperTool",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ModularTestScreenshotCompare",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "ModularTestFramework",
+			"Enabled": true
+		}
+	]
+}

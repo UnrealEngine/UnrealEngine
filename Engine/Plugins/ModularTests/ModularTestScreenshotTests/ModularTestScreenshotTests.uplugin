@@ -1,0 +1,30 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Modular Test Screenshot Tests",
+	"Description": "Test companion for ModularTestScreenshot: proves a client capture reaches disk and that a comparison verdict can fail a test.",
+	"Category": "Testing",
+	"IsExperimentalVersion": true,
+	"EnabledByDefault": false,
+	"TestPlugin": true,
+	"ExplicitlyLoaded": true,
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "ModularTestScreenshotTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "ModularTestFramework",
+			"Enabled": true
+		},
+		{
+			"Name": "ModularTestScreenshot",
+			"Enabled": true
+		}
+	]
+}
