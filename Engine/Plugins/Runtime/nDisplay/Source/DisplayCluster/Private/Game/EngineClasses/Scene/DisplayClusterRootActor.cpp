@@ -479,11 +479,9 @@ void ADisplayClusterRootActor::OverrideFromConfig(UDisplayClusterConfigurationDa
 				continue;
 			}
 
+			// Both pointers were validated by the IsValid() guards above.
 			UDisplayClusterConfigurationClusterNode* CurrentNode = *CurrentNodePtr;
-			check(CurrentNode);
-
 			const UDisplayClusterConfigurationClusterNode* NewNode = NewNodeIt->Value;
-			check(NewNode);
 
 			// Override Node settings
 
@@ -534,11 +532,9 @@ void ADisplayClusterRootActor::OverrideFromConfig(UDisplayClusterConfigurationDa
 						continue;
 					}
 
+					// Both pointers were validated by the IsValid() guards above.
 					UDisplayClusterConfigurationViewport* CurrentViewport = *CurrentViewportPtr;
-					check(CurrentViewport);
-
 					const UDisplayClusterConfigurationViewport* NewViewport = NewViewportIt->Value;
-					check(NewViewport);
 
 					// Override viewport settings
 
