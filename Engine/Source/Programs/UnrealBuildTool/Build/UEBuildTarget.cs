@@ -3636,8 +3636,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		void WriteAutoRTFMModuleDefaultsFiles(UEToolChain TargetToolChain, CppCompileEnvironment GlobalCompileEnvironment, TargetMakefileBuilder MakefileBuilder)
 		{
-			// One line per (module, owned directory) pair, built once and shared. Sorted later so the contents
-			// are byte-stable, which the Unreal Build Accelerator cache keys off.
+			AutoRTFMRootPathTables RootPathTables = new(GlobalCompileEnvironment.RootPaths, Rules.ProjectFile?.Directory, Modules.Values.Select(x => x.Rules.ExtraRootPath));
+
+			// One line per (module, owned directory, spelling), built once and shared. Sorted later so the
+			// contents are byte-stable, which the Unreal Build Accelerator cache keys off.
 			Dictionary<UEBuildModule, List<string>> ModuleToLines = new();
 			Dictionary<string, UEBuildModule> DirectoryToOwner = new(StringComparer.OrdinalIgnoreCase);
 			foreach (UEBuildModule Module in Modules.Values)
@@ -3660,7 +3662,7 @@ namespace UnrealBuildTool
 
 					// Listed even when absent, since UHT, VNI and FilesToGenerate write their directories after the
 					// makefile is built and the declarations there must still be covered.
-					Lines.Add($"{Mode} {Module.Name} \"{TargetToolChain.NormalizeCommandLinePath(Directory, GlobalCompileEnvironment.RootPaths)}\"");
+					Lines.AddRange(GetAutoRTFMModuleDefaultsLines(TargetToolChain, RootPathTables, Mode, Module.Name, Directory));
 				}
 				ModuleToLines.Add(Module, Lines);
 			}
@@ -3672,10 +3674,17 @@ namespace UnrealBuildTool
 			List<string> UnownedThirdPartyLines = new(UnownedThirdPartyDirectories.Count);
 			foreach (DirectoryReference Directory in UnownedThirdPartyDirectories)
 			{
-				UnownedThirdPartyLines.Add($"{UnownedThirdPartyMode} {Directory.GetDirectoryName()} \"{TargetToolChain.NormalizeCommandLinePath(Directory, GlobalCompileEnvironment.RootPaths)}\"");
+				UnownedThirdPartyLines.AddRange(GetAutoRTFMModuleDefaultsLines(TargetToolChain, RootPathTables, UnownedThirdPartyMode, Directory.GetDirectoryName(), Directory));
 			}
 
-			AddAutoRTFMIncludePathLines(TargetToolChain, GlobalCompileEnvironment, ModuleToLines, DirectoryToOwner, UnownedThirdPartyDirectories);
+			AddAutoRTFMIncludePathLines(TargetToolChain, RootPathTables, ModuleToLines, DirectoryToOwner, UnownedThirdPartyDirectories);
+
+			// In every file, since their directories are put on every module's include path whatever its
+			// dependencies, so a module can reach their headers without depending on them.
+			List<UEBuildModule> ModulesIncludedByEveryModule = UEBuildModuleCPP.GetModulesIncludedByEveryModule(Rules)
+				.Select(Name => Modules.GetValueOrDefault(Name))
+				.OfType<UEBuildModule>()
+				.ToList();
 
 			foreach (UEBuildModuleCPP Module in Modules.Values.OfType<UEBuildModuleCPP>())
 			{
@@ -3688,7 +3697,7 @@ namespace UnrealBuildTool
 
 				SortedSet<string> Lines = new(StringComparer.Ordinal);
 				Lines.UnionWith(UnownedThirdPartyLines);
-				foreach (UEBuildModule Visible in VisibleModules)
+				foreach (UEBuildModule Visible in VisibleModules.Concat(ModulesIncludedByEveryModule))
 				{
 					if (ModuleToLines.TryGetValue(Visible, out List<string>? VisibleLines))
 					{
@@ -3728,7 +3737,7 @@ namespace UnrealBuildTool
 		///
 		/// See Engine/Source/Runtime/AutoRTFM/Documentation/ModuleDefaults.md.
 		/// </summary>
-		void AddAutoRTFMIncludePathLines(UEToolChain TargetToolChain, CppCompileEnvironment GlobalCompileEnvironment,
+		void AddAutoRTFMIncludePathLines(UEToolChain TargetToolChain, AutoRTFMRootPathTables RootPathTables,
 			Dictionary<UEBuildModule, List<string>> ModuleToLines, Dictionary<string, UEBuildModule> DirectoryToOwner,
 			HashSet<DirectoryReference> UnownedThirdPartyDirectories)
 		{
@@ -3773,7 +3782,7 @@ namespace UnrealBuildTool
 					if (FindOwningDirectory(Directory, DirectoryToOwner) is DirectoryReference OwnedDirectory)
 					{
 						UEBuildModule Owner = DirectoryToOwner[OwnedDirectory.FullName];
-						ModuleToLines[Module].Add($"{GetAutoRTFMPublishedModeName(Owner.Rules.AutoRTFM.DefaultMode)} {Owner.Name} \"{TargetToolChain.NormalizeCommandLinePath(OwnedDirectory, GlobalCompileEnvironment.RootPaths)}\"");
+						ModuleToLines[Module].AddRange(GetAutoRTFMModuleDefaultsLines(TargetToolChain, RootPathTables, GetAutoRTFMPublishedModeName(Owner.Rules.AutoRTFM.DefaultMode), Owner.Name, OwnedDirectory));
 						continue;
 					}
 
@@ -3828,7 +3837,84 @@ namespace UnrealBuildTool
 
 			foreach ((DirectoryReference Directory, UEBuildModule Module, string Mode) in Claims)
 			{
-				ModuleToLines[Module].Add($"{Mode} {Module.Name} \"{TargetToolChain.NormalizeCommandLinePath(Directory, GlobalCompileEnvironment.RootPaths)}\"");
+				ModuleToLines[Module].AddRange(GetAutoRTFMModuleDefaultsLines(TargetToolChain, RootPathTables, Mode, Module.Name, Directory));
+			}
+		}
+
+		/// <summary>
+		/// The .adm lines that declare a directory at a mode, one for each of its spellings.
+		/// </summary>
+		static IEnumerable<string> GetAutoRTFMModuleDefaultsLines(UEToolChain ToolChain, AutoRTFMRootPathTables RootPathTables, string Mode, string ModuleName, DirectoryReference Directory)
+		{
+			return RootPathTables.GetSpellings(ToolChain, Directory).Select(Spelling => $"{Mode} {ModuleName} \"{Spelling}\"");
+		}
+
+		/// <summary>
+		/// Spells each .adm directory to match the include-path arguments of the compile environments that
+		/// reach it. A subdirectory of the project directory is written once through the project root,
+		/// which every compile environment reaching it maps, while a subdirectory of an ExtraRootPath is
+		/// written both through that root and by its host path.
+		/// See Engine/Source/Runtime/AutoRTFM/Documentation/ModuleDefaults.md.
+		/// </summary>
+		internal sealed class AutoRTFMRootPathTables
+		{
+			/// <summary>
+			/// The global table, with the project root when the target has a project.
+			/// </summary>
+			readonly CppRootPaths PrimaryRootPaths;
+
+			/// <summary>
+			/// Each distinct extra root, with the primary table extended by it alone.
+			/// </summary>
+			readonly List<(DirectoryReference Root, CppRootPaths RootPaths)> ExtraRootPaths = new();
+
+			/// <summary>
+			/// Constructor
+			/// </summary>
+			/// <param name="GlobalRootPaths">The global compile environment's root paths</param>
+			/// <param name="ProjectDirectory">The project directory, or null for a target with no project</param>
+			/// <param name="ModuleExtraRootPaths">The ExtraRootPath of every module in the target</param>
+			public AutoRTFMRootPathTables(CppRootPaths GlobalRootPaths, DirectoryReference? ProjectDirectory, IEnumerable<(string id, string path)?> ModuleExtraRootPaths)
+			{
+				PrimaryRootPaths = new(GlobalRootPaths);
+				if (ProjectDirectory != null)
+				{
+					PrimaryRootPaths[CppRootPathFolder.Project] = ProjectDirectory;
+				}
+
+				foreach ((string id, string path) ExtraRootPath in ModuleExtraRootPaths.OfType<(string id, string path)>().Distinct())
+				{
+					DirectoryReference? Root = DirectoryReference.FromString(ExtraRootPath.path);
+					if (Root != null)
+					{
+						CppRootPaths WithExtra = new(PrimaryRootPaths);
+						WithExtra.AddExtraPath(ExtraRootPath);
+						ExtraRootPaths.Add((Root, WithExtra));
+					}
+				}
+			}
+
+			/// <summary>
+			/// Every distinct spelling of a directory, the primary one first.
+			/// </summary>
+			/// <param name="ToolChain">The toolchain whose normalizer writes the include-path arguments</param>
+			/// <param name="Directory">The directory to spell</param>
+			/// <returns>The distinct spellings of the directory</returns>
+			public List<string> GetSpellings(UEToolChain ToolChain, DirectoryReference Directory)
+			{
+				List<string> Spellings = new(1) { ToolChain.NormalizeCommandLinePath(Directory, PrimaryRootPaths) };
+				foreach ((DirectoryReference Root, CppRootPaths RootPaths) in ExtraRootPaths)
+				{
+					if (Directory.IsUnderDirectory(Root))
+					{
+						string Spelling = ToolChain.NormalizeCommandLinePath(Directory, RootPaths);
+						if (!Spellings.Contains(Spelling, StringComparer.Ordinal))
+						{
+							Spellings.Add(Spelling);
+						}
+					}
+				}
+				return Spellings;
 			}
 		}
 

@@ -1,6 +1,6 @@
 # AutoRTFM Compiler Design
 
-Last updated: 2026-09-09
+Last updated: 2026-10-06
 
 AutoRTFM's compiler instrumentation is implemented across Clang and LLVM. This
 document covers the compilation pipeline, where the code lives, and the
@@ -261,8 +261,20 @@ enable Core "../Intermediate/Build/Win64/AutoRTFMEngineTests/Inc/Core"
 The directories are spelled exactly as UnrealBuildTool spells the include-path
 arguments, because both go through the same normalizer, and under Unreal Build
 Accelerator's virtual filesystem both become `Z:/UEVFS/...` paths for that same
-reason. The filenames the compiler reports do not all share that spelling,
-though. A file the compiler opened itself keeps the relative name it was found
+reason. That filesystem can give one directory more than one spelling. A path
+under the project directory is `Z:/UEVFS/<Project>/...` in a compile environment
+that maps the project root and `Z:/UEVFS/Root/...` in one that does not, and a
+path under a module's extra root is `Z:/UEVFS/<Id>/...` where its host path
+would otherwise appear. Nothing in such a path says that it names the same
+directory as another, so UnrealBuildTool writes each directory the way the
+compile environments that reach it spell it. Every compile environment whose
+include paths reach into the project directory maps the project root, so a
+directory there is written once, through that root. A directory under an extra
+root can be reached both ways and is written once for each, which the compiler
+accepts because a directory may be listed more than once at the same mode.
+
+The filenames the compiler reports do not all share the spelling of the include
+path they were found through, though. A file the compiler opened itself keeps the relative name it was found
 through, whereas a file that reached this translation unit through a precompiled
 header carries the absolute name `ASTWriter` recorded for it. `NormalizePath`
 therefore resolves a relative path against the compiler's working directory,

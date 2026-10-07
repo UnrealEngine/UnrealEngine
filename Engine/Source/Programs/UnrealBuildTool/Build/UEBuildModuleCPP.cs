@@ -134,6 +134,18 @@ namespace UnrealBuildTool
 		public bool bCreatePerModuleFile;
 
 		/// <summary>
+		/// The engine runtime modules whose Public and Internal directories are put on the include path of every
+		/// module, whatever its dependencies say. Instrumentation needs them because the PerModuleInline file
+		/// includes the instrumentation entry points into every module, and those headers include Core's.
+		/// </summary>
+		/// <param name="Target">The target being built</param>
+		/// <returns>The module names, in the order their directories are added</returns>
+		internal static IReadOnlyList<string> GetModulesIncludedByEveryModule(ReadOnlyTargetRules Target)
+		{
+			return Target.WindowsPlatform.bEnableInstrumentation ? ["Instrumentation", "Core"] : [];
+		}
+
+		/// <summary>
 		/// The Verse source code directory associated with this module if any
 		/// </summary>
 		public override DirectoryReference? VerseDirectory => AssociatedVerseDirectory?.Location;
@@ -787,12 +799,10 @@ namespace UnrealBuildTool
 				GeneratedCPPCompileEnvironment = new(CppCompileEnvironment);
 			}
 
-			if (Target.WindowsPlatform.bEnableInstrumentation)
+			foreach (string IncludedModuleName in GetModulesIncludedByEveryModule(Target))
 			{
-				CppCompileEnvironment.UserIncludePaths.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Instrumentation", "Public"));
-				CppCompileEnvironment.UserIncludePaths.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Instrumentation", "Internal"));
-				CppCompileEnvironment.UserIncludePaths.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Core", "Public"));
-				CppCompileEnvironment.UserIncludePaths.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Core", "Internal"));
+				CppCompileEnvironment.UserIncludePaths.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime", IncludedModuleName, "Public"));
+				CppCompileEnvironment.UserIncludePaths.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime", IncludedModuleName, "Internal"));
 			}
 
 			// The operator new/delete overrides need to exist in all modules.
