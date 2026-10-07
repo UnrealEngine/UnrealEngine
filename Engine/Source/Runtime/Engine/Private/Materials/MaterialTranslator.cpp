@@ -98,7 +98,7 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0xDD970089, 0xEFC543D6, 0x9F724198, 0xBDFD992F);
+static FGuid const GMaterialIRTranslationDDCVersion(0xFE83EE8C, 0x2DC5482B, 0x84E41FDB, 0xD09C3FAB);
 
 static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
 	TEXT("r.Material.Translator.EnableDumpIRGraph"),
