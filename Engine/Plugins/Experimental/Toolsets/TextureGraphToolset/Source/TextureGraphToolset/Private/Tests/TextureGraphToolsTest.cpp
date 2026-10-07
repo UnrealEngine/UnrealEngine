@@ -9,6 +9,7 @@
 #include "TG_Node.h"
 #include "TG_OutputSettings.h"
 #include "TG_Pin.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "Tests/TextureGraphToolsetTestFixture.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -67,12 +68,11 @@ void FCreateTextureGraphSpec::Define()
 	{
 		It(TEXT("creates a TextureGraph asset at the requested path"), [this]()
 		{
-			TextureGraphToolsetTest::FAssetSandbox Sandbox;
-			UTextureGraph* Graph = UTextureGraphTools::CreateTextureGraph(
-				TextureGraphToolsetTest::FAssetSandbox::GetDefaultPath(), TEXT("TG_CreateTest"));
-			if (TestNotNull(TEXT("Graph created"), Graph))
+			FTestAssetSandbox Sandbox(TEXT("TextureGraphToolsetTest"));
+			UTextureGraph* Graph = UTextureGraphTools::CreateTextureGraph(Sandbox.Folder(), TEXT("TG_CreateTest"));
+			TestNotNull(TEXT("Graph created"), Graph);
+			if (Graph)
 			{
-				Sandbox.Track(Graph);
 				TestEqual(TEXT("Asset name"), Graph->GetName(), TEXT("TG_CreateTest"));
 			}
 		});
@@ -84,9 +84,8 @@ void FCreateTextureGraphSpec::Define()
 		{
 			TestNull(TEXT("empty FolderPath"), UTextureGraphTools::CreateTextureGraph(TEXT(""), TEXT("AnyName")));
 
-			TextureGraphToolsetTest::FAssetSandbox Sandbox;
-			TestNull(TEXT("empty AssetName"), UTextureGraphTools::CreateTextureGraph(
-				TextureGraphToolsetTest::FAssetSandbox::GetDefaultPath(), TEXT("")));
+			FTestAssetSandbox Sandbox(TEXT("TextureGraphToolsetTest"));
+			TestNull(TEXT("empty AssetName"), UTextureGraphTools::CreateTextureGraph(Sandbox.Folder(), TEXT("")));
 		});
 	});
 }

@@ -5,10 +5,6 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "EditorAssetLibrary.h"
-#include "HAL/FileManager.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 #include "PCGGraph.h"
 #include "Templates/UniquePtr.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -27,55 +23,6 @@ namespace PCGToolsetTest
 		return NewObject<UPCGGraph>(GetTransientPackage(), Name);
 	}
 
-	/* RAII for tests that need a saved UPCGGraph asset path. Registers /Automation/ on the
-	 * project's automation-transient dir so CreateAsset resolves to a writable location, and
-	 * unregisters + deletes tracked assets on destruction.
-	 */
-	class FAssetSandbox
-	{
-	public:
-		static const TCHAR* GetMountPoint() { return TEXT("/Automation/"); }
-		static const TCHAR* GetDefaultPath() { return TEXT("/Automation/PCG"); }
-
-		FAssetSandbox()
-		{
-			MountDir = FPaths::AutomationTransientDir() / TEXT("PCG");
-			/* Wipe leftovers from a prior run that crashed or whose DeleteAsset was soft-blocked.
-			 * Without this, a second run can collide with a stale .uasset and CreateAsset returns
-			 * the old object instead of a fresh one.
-			 */
-			IFileManager::Get().DeleteDirectory(*MountDir, /*RequireExists=*/false, /*Tree=*/true);
-			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
-			FPackageName::RegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		~FAssetSandbox()
-		{
-			for (const FString& Path : Created)
-			{
-				UEditorAssetLibrary::DeleteAsset(Path);
-			}
-			FPackageName::UnRegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		FAssetSandbox(const FAssetSandbox&) = delete;
-		FAssetSandbox& operator=(const FAssetSandbox&) = delete;
-
-		/* Track an asset for deletion in the destructor. Records the package name (e.g.
-		 * "/Automation/PCG/AutoTestCreate") since that's the form DeleteAsset expects.
-		 */
-		void Track(const UObject* Asset)
-		{
-			if (Asset && Asset->GetPackage())
-			{
-				Created.Add(Asset->GetPackage()->GetName());
-			}
-		}
-
-	private:
-		TArray<FString> Created;
-		FString MountDir;
-	};
 }  // namespace PCGToolsetTest
 
 /* Drops the standard ExceptionHandler storage + assertion helpers into a BEGIN_DEFINE_SPEC

@@ -5,11 +5,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "EditorAssetLibrary.h"
 #include "Expressions/TG_Expression.h"
-#include "HAL/FileManager.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 #include "TextureGraph.h"
 #include "TextureGraphTools.h"
 #include "TG_Node.h"
@@ -69,53 +65,6 @@ namespace TextureGraphToolsetTest
 		Instance->SetParent(Parent);
 		return Instance;
 	}
-
-	/**
-	 * RAII for tests that need real saved asset paths. Registers /Automation/TG/ over a temp
-	 * directory so CreateAsset resolves to a writable location. Call Track() after each
-	 * successful CreateAsset so the destructor can delete both the on-disk file and the
-	 * in-memory package via UEditorAssetLibrary::DeleteAsset.
-	 */
-	class FAssetSandbox
-	{
-	public:
-		static const TCHAR* GetMountPoint() { return TEXT("/Automation/TG/"); }
-		static const TCHAR* GetDefaultPath() { return TEXT("/Automation/TG"); }
-
-		FAssetSandbox()
-		{
-			MountDir = FPaths::AutomationTransientDir() / TEXT("TG");
-			// Wipe leftover files from a prior crashed run (where DeleteAsset couldn't be called).
-			IFileManager::Get().DeleteDirectory(*MountDir, false, true);
-			IFileManager::Get().MakeDirectory(*MountDir, true);
-			FPackageName::RegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		~FAssetSandbox()
-		{
-			for (const FString& Path : Tracked)
-			{
-				UEditorAssetLibrary::DeleteAsset(Path);
-			}
-			FPackageName::UnRegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		/** Track an asset for deletion on destruction. Records the package path. */
-		void Track(const UObject* Asset)
-		{
-			if (Asset && Asset->GetPackage())
-			{
-				Tracked.Add(Asset->GetPackage()->GetName());
-			}
-		}
-
-		FAssetSandbox(const FAssetSandbox&) = delete;
-		FAssetSandbox& operator=(const FAssetSandbox&) = delete;
-
-	private:
-		TArray<FString> Tracked;
-		FString MountDir;
-	};
 
 }  // namespace TextureGraphToolsetTest
 

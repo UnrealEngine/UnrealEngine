@@ -13,6 +13,7 @@
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
 #include "StructUtils/PropertyBag.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "Tests/PCGToolsetTestFixture.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -41,16 +42,15 @@ void FPCGToolsetGraphSpec::Define()
 	{
 		It(TEXT("creates a saved asset at the requested path"), [this]()
 		{
-			PCGToolsetTest::FAssetSandbox Sandbox;
+			FTestAssetSandbox Sandbox(TEXT("PCGToolsetTest"));
 			UPCGGraph* Graph = nullptr;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Graph = UPCGToolset::CreateGraph(
-					TEXT("AutoTestCreate"), PCGToolsetTest::FAssetSandbox::GetDefaultPath());
+				Graph = UPCGToolset::CreateGraph(TEXT("AutoTestCreate"), Sandbox.Folder());
 			});
-			if (TestNotNull(TEXT("Graph created"), Graph))
+			TestNotNull(TEXT("Graph created"), Graph);
+			if (Graph)
 			{
-				Sandbox.Track(Graph);
 				TestEqual(TEXT("Asset name"), Graph->GetName(), TEXT("AutoTestCreate"));
 			}
 		});
