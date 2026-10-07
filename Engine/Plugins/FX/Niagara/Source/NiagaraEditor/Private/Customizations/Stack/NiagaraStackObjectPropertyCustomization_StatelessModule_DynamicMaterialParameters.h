@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/StaticBitArray.h"
 #include "Customizations/NiagaraStackObjectPropertyCustomization.h"
+#include "UObject/ObjectKey.h"
 
 #define UE_API NIAGARAEDITOR_API
 
@@ -13,6 +14,7 @@ class UNiagaraStackPropertyRow;
 class FDetailTreeNode;
 struct FExpressionInput;
 class FMenuBuilder;
+class UMaterial;
 
 class FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters
 	: public FNiagaraStackObjectPropertyCustomization
@@ -28,7 +30,21 @@ public:
 	UE_API virtual void GenerateContextMenuActions(UNiagaraStackPropertyRow* PropertyRow, FMenuBuilder& MenuBuilder) const override;
 
 private:
-	UE_API TOptional<FText> TryGetDisplayNameForDynamicMaterialParameter(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const;
+	/** Name widget text resolved against the renderer materials it was last built from. */
+	struct FNameWidgetCache
+	{
+		TArray<FObjectKey> MaterialKeys;
+		FText DisplayName;
+		FText ToolTip;
+		bool bResolved = false;
+	};
+
+	FText GetCachedDisplayName(TSharedRef<FNameWidgetCache> Cache, TWeakPtr<FNiagaraEmitterHandleViewModel> WeakEmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const;
+	FText GetCachedToolTip(TSharedRef<FNameWidgetCache> Cache, TWeakPtr<FNiagaraEmitterHandleViewModel> WeakEmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const;
+	void UpdateNameWidgetCache(FNameWidgetCache& Cache, TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const;
+
+	static TArray<UMaterial*> GetMaterials(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel);
+	UE_API FText GetDisplayNameForDynamicMaterialParameter(TConstArrayView<UMaterial*> Materials, int32 ParameterIndex, int32 ParameterChannel) const;
 	UE_API TOptional<float> TryGetDefaultValueForDynamicMaterialParameter(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const;
 
 	UE_API void GetChannelUsedBitMask(FExpressionInput* Input, TStaticBitArray<4>& ChannelUsedMask) const;

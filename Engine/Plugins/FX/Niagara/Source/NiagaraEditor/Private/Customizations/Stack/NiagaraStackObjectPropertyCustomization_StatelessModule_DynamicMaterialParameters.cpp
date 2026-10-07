@@ -50,35 +50,74 @@ TOptional<TSharedPtr<SWidget>> FNiagaraStackObjectPropertyCustomization_Stateles
 		return TOptional<TSharedPtr<SWidget>>();	
 	}
 	
-	TWeakPtr<FDetailTreeNode> ParentNode = DetailTreeNode->GetParentNode();
-	TSharedPtr<IDetailPropertyRow> PropertyRow = DetailTreeNode->GetRow();
-
 	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = StackPropertyRow->GetSystemViewModel();
 	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = SystemViewModel->GetEmitterHandleViewModelForEmitter(StackPropertyRow->GetEmitterViewModel()->GetEmitter());
 
-	TOptional<FText> DisplayName = TryGetDisplayNameForDynamicMaterialParameter(EmitterHandleViewModel, ParameterIndex, ParameterChannel);
+	// Renderer changes don't regenerate stack rows, so the text is bound and re-resolved when the renderer materials change
+	TSharedRef<FNameWidgetCache> NameCache = MakeShared<FNameWidgetCache>();
+	TWeakPtr<FNiagaraEmitterHandleViewModel> WeakEmitterHandleViewModel = EmitterHandleViewModel;
 
-	if(DisplayName.IsSet())
-	{
-		TOptional<float> MaterialDefault = TryGetDefaultValueForDynamicMaterialParameter(EmitterHandleViewModel, ParameterIndex, ParameterChannel);
-
-		TSharedPtr<SWidget> Widget = SNew(STextBlock)
-			.Text(DisplayName.GetValue())
-			.ToolTipText(MaterialDefault.IsSet()
-				? FText::FormatOrdered(LOCTEXT("MaterialDefaultTooltipFormat", "Material Default: {0}"), FText::AsNumber(MaterialDefault.GetValue()))
-				: FText::GetEmpty());
-		return Widget;
-	}
-
-	return TOptional<TSharedPtr<SWidget>>();
+	TSharedPtr<SWidget> Widget = SNew(STextBlock)
+		.Text(this, &FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GetCachedDisplayName, NameCache, WeakEmitterHandleViewModel, ParameterIndex, ParameterChannel)
+		.ToolTipText(this, &FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GetCachedToolTip, NameCache, WeakEmitterHandleViewModel, ParameterIndex, ParameterChannel);
+	return Widget;
 }
 
-TOptional<FText> FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::TryGetDisplayNameForDynamicMaterialParameter(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const
+FText FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GetCachedDisplayName(TSharedRef<FNameWidgetCache> Cache, TWeakPtr<FNiagaraEmitterHandleViewModel> WeakEmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const
+{
+	UpdateNameWidgetCache(*Cache, WeakEmitterHandleViewModel.Pin(), ParameterIndex, ParameterChannel);
+	return Cache->DisplayName;
+}
+
+FText FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GetCachedToolTip(TSharedRef<FNameWidgetCache> Cache, TWeakPtr<FNiagaraEmitterHandleViewModel> WeakEmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const
+{
+	UpdateNameWidgetCache(*Cache, WeakEmitterHandleViewModel.Pin(), ParameterIndex, ParameterChannel);
+	return Cache->ToolTip;
+}
+
+void FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::UpdateNameWidgetCache(FNameWidgetCache& Cache, TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const
+{
+	if (!EmitterHandleViewModel.IsValid())
+	{
+		return;
+	}
+
+	TArray<UMaterial*> Materials = GetMaterials(EmitterHandleViewModel);
+	TArray<FObjectKey> MaterialKeys;
+	MaterialKeys.Reserve(Materials.Num());
+	for (UMaterial* Material : Materials)
+	{
+		MaterialKeys.Add(FObjectKey(Material));
+	}
+
+	if (Cache.bResolved && Cache.MaterialKeys == MaterialKeys)
+	{
+		return;
+	}
+
+	Cache.MaterialKeys = MoveTemp(MaterialKeys);
+	Cache.bResolved = true;
+
+	Cache.DisplayName = GetDisplayNameForDynamicMaterialParameter(Materials, ParameterIndex, ParameterChannel);
+
+	TOptional<float> MaterialDefault = NiagaraDynamicMaterialParameterUtils::GetDynamicParameterDefaultValue(Materials, ParameterIndex, ParameterChannel);
+	Cache.ToolTip = MaterialDefault.IsSet() ? FText::FormatOrdered(LOCTEXT("MaterialDefaultTooltipFormat", "Material Default: {0}"), FText::AsNumber(MaterialDefault.GetValue())) : FText::GetEmpty();
+}
+
+TArray<UMaterial*> FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GetMaterials(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel)
 {
 	UNiagaraStatelessEmitter* OwningStatelessEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetStatelessEmitter();
+	if (OwningStatelessEmitter == nullptr)
+	{
+		return TArray<UMaterial*>();
+	}
+
 	FNiagaraEmitterInstance* ThisEmitterInstance = EmitterHandleViewModel->GetEmitterViewModel()->GetSimulation().Pin().Get();
-	TArray<UMaterial*> Materials = NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRenderers(OwningStatelessEmitter->GetRenderers(), ThisEmitterInstance);
-	
+	return NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRenderers(OwningStatelessEmitter->GetRenderers(), ThisEmitterInstance);
+}
+
+FText FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GetDisplayNameForDynamicMaterialParameter(TConstArrayView<UMaterial*> Materials, int32 ParameterIndex, int32 ParameterChannel) const
+{
 	TMap<UMaterialExpressionDynamicParameter*, TStaticBitArray<4>> DynamicParameterExpressionToOutputMaskMap;
 	TArray<FExpressionInput*> ExpressionInputsToProcess;
 	
@@ -161,10 +200,11 @@ TOptional<FText> FNiagaraStackObjectPropertyCustomization_StatelessModule_Dynami
 		}
 	}
 	
-	// Return the final dynamic param UI name.
+	// Unbound parameters use the same label as the standard module.
+	const FString UnboundParameterLabel = FString::Printf(TEXT("Param%d-%d"), ParameterChannel, ParameterIndex);
 	if (bAnyDynamicParametersFound == false)
 	{
-		return FText::FromString("(No material found using dynamic params)");
+		return FText::FromString(UnboundParameterLabel + TEXT(" (No material found using dynamic params)"));
 	}
 	else if (ParameterName != NAME_None)
 	{
@@ -186,15 +226,12 @@ TOptional<FText> FNiagaraStackObjectPropertyCustomization_StatelessModule_Dynami
 		}
 	}
 
-	return TOptional<FText>();
+	return FText::FromString(UnboundParameterLabel + TEXT(" (Parameter not used in materials.)"));
 }
 
 TOptional<float> FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::TryGetDefaultValueForDynamicMaterialParameter(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const
 {
-	UNiagaraStatelessEmitter* OwningStatelessEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetStatelessEmitter();
-	FNiagaraEmitterInstance* ThisEmitterInstance = EmitterHandleViewModel->GetEmitterViewModel()->GetSimulation().Pin().Get();
-	TArray<UMaterial*> Materials = NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRenderers(OwningStatelessEmitter->GetRenderers(), ThisEmitterInstance);
-	return NiagaraDynamicMaterialParameterUtils::GetDynamicParameterDefaultValue(Materials, ParameterIndex, ParameterChannel);
+	return NiagaraDynamicMaterialParameterUtils::GetDynamicParameterDefaultValue(GetMaterials(EmitterHandleViewModel), ParameterIndex, ParameterChannel);
 }
 
 void FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GenerateContextMenuActions(UNiagaraStackPropertyRow* StackPropertyRow, FMenuBuilder& MenuBuilder) const

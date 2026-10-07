@@ -11,6 +11,11 @@ TArray<UMaterial*> NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRendere
 	TArray<UMaterial*> ResultMaterials;
 	for (UNiagaraRendererProperties* RenderProperties : Renderers)
 	{
+		if (RenderProperties == nullptr || !RenderProperties->GetIsEnabled())
+		{
+			continue;
+		}
+
 		TArray<UMaterialInterface*> UsedMaterialInterfaces;
 		RenderProperties->GetUsedMaterials(EmitterInstance, UsedMaterialInterfaces);
 		for (UMaterialInterface* UsedMaterialInterface : UsedMaterialInterfaces)

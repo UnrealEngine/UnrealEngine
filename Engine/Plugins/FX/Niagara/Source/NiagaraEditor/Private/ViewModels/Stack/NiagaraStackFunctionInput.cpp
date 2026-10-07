@@ -1223,31 +1223,6 @@ void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraSt
 FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& InArg) const
 {
 	//~ Begin helper functions
-	auto GetMaterialsFromEmitter = [](const FVersionedNiagaraEmitter& InEmitter, const FNiagaraEmitterInstance* InEmitterInstance)->TArray<UMaterial*> {
-		TArray<UMaterial*> ResultMaterials;
-		if (InEmitter.Emitter != nullptr)
-		{
-			for (UNiagaraRendererProperties* RenderProperties : InEmitter.GetEmitterData()->GetRenderers())
-			{
-				TArray<UMaterialInterface*> UsedMaterialInteraces;
-				RenderProperties->GetUsedMaterials(InEmitterInstance, UsedMaterialInteraces);
-				for (UMaterialInterface* UsedMaterialInterface : UsedMaterialInteraces)
-				{
-					if (UsedMaterialInterface != nullptr)
-					{
-						UMaterial* UsedMaterial = UsedMaterialInterface->GetBaseMaterial();
-						if (UsedMaterial != nullptr)
-						{
-							ResultMaterials.AddUnique(UsedMaterial);
-							break;
-						}
-					}
-				}
-			}
-		}
-		return ResultMaterials;
-	};
-
 	auto GetChannelUsedBitMask =
 		[](FExpressionInput* Input, TStaticBitArray<4>& ChannelUsedMask)
 		{
@@ -1308,8 +1283,11 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 	if (ThisEmitterViewModel.IsValid())
 	{
 		FNiagaraEmitterInstance* ThisEmitterInstance = ThisEmitterViewModel->GetSimulation().Pin().Get();
-		Materials = GetMaterialsFromEmitter(ThisEmitterViewModel->GetEmitter(), ThisEmitterInstance);
-	} 
+		if (ThisEmitterViewModel->GetEmitter().Emitter != nullptr)
+		{
+			Materials = NiagaraDynamicMaterialParameterUtils::GetMaterialsFromRenderers(ThisEmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers(), ThisEmitterInstance);
+		}
+	}
 
 	// Determine the MaterialDynamicParam name to display inline based on the friendly names for each UMaterialExpressionDynamicParameter in the graph, and whether each UMaterialExpressionDynamicParameter pin is linked.
 	// For each graph; traverse every expression, and for each expression check ExpressionInputs; if an input of ExpressionInputs is recording a link to a UMaterialExpressionDynamicParameter, record this in DynamicParameterExpressionToOutputMaskMap.
