@@ -559,11 +559,15 @@ void FRendererModule::DrawTileMesh(FCanvasRenderContext& RenderContext, FMeshPas
 						TexCreate_DepthStencilTargetable);
 
 					FRDGTextureRef DepthStencilSink = GraphBuilder.CreateTexture(DepthStencilSinkDesc, TEXT("DrawTileMesh.DepthStencilSink"));
+
+					// Fast clear for depth tests to work not cause black pixel due to uninitialised depth texture.
+					AddClearDepthStencilPass(GraphBuilder, DepthStencilSink);
+
 					PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 						DepthStencilSink,
-						ERenderTargetLoadAction::ENoAction,
-						ERenderTargetLoadAction::EClear,
-						FExclusiveDepthStencil::DepthNop_StencilWrite);
+						ERenderTargetLoadAction::ELoad,
+						ERenderTargetLoadAction::ELoad,
+						FExclusiveDepthStencil::DepthRead_StencilWrite);
 				}
 
 				PassParameters->TranslucentBasePass = CreateTranslucentBasePassUniformBuffer(GraphBuilder, Scene, View);
