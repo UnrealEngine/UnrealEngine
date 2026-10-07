@@ -40,6 +40,9 @@ public:
 
 	uint64 GetTimelinesModCount() const override { return TimelinesModCount; }
 
+	const TCHAR* FindString(uint32 StringID) const override;
+	void EnumerateStrings(TFunctionRef<void(uint32, const TCHAR*)> Callback) const override;
+
 	int32 GetNumCommandLists() const override;
 	const FCommandListInstance& GetCommandList(uint32 ID) const override;
 	int32 GetNumCommandListTimelines() const override;
@@ -70,8 +73,33 @@ public:
 	const FInterruptWakeUp& GetInterruptWakeUp(uint32 ID) const override;
 	const TEventTimeline* GetInterruptTimeline() const override;
 
+	uint64 GetMaterialCacheModCount() const override;
+
+	int32 GetNumMaterialCacheEvents() const override;
+	const FMaterialCacheEvent& GetMaterialCacheEvent(uint32 ID) const override;
+
+	int32 GetNumUniformBuffers() const override;
+	const FUniformBufferInstance& GetUniformBuffer(uint32 ID) const override;
+	TConstArrayView<uint32> GetUniformBuffersAtAddress(uint64 Address) const override;
+
+	int32 GetNumMaterialProxies() const override;
+	const FMaterialProxyInstance& GetMaterialProxy(uint32 ID) const override;
+	TConstArrayView<uint32> GetMaterialProxiesAtAddress(uint64 Address) const override;
+
+	int32 GetNumPrimitiveSceneInfos() const override;
+	const FPrimitiveSceneInfoRecord& GetPrimitiveSceneInfo(uint32 ID) const override;
+
+	int32 GetNumMaterialUpdates() const override;
+	const FMaterialUpdateRecord& GetMaterialUpdate(uint32 ID) const override;
+	uint32 FindMaterialUpdate(uint64 UpdateID) const override;
+
+	int32 GetNumNaniteStaleBinScans() const override;
+	const FNaniteStaleBinScanRecord& GetNaniteStaleBinScan(uint32 ID) const override;
+
 	/////////////////////////////////////////
 	// IEditableRenderTraceProvider methods.
+
+	const TCHAR* AddString(uint32 StringID, FStringView String) override;
 
 	TPair<uint32, FCommandListInstance&> AddCommandList(uint64 AppID, double Timestamp, ECommandListType Type) override;
 	FCommandListInstance& EditCommandList(uint32 ID) override;
@@ -103,6 +131,24 @@ public:
 	FInterruptWakeUp& EditInterruptWakeUp(uint32 ID) override;
 	TEventTimeline& EditInterruptTimeline() override;
 
+	TPair<uint32, FMaterialCacheEvent&> AddMaterialCacheEvent(EMaterialCacheEventType Type, uint32 ThreadID, double Timestamp) override;
+	FMaterialCacheEvent& EditMaterialCacheEvent(uint32 ID) override;
+
+	TPair<uint32, FUniformBufferInstance&> AddUniformBuffer(uint64 Address, double Timestamp, bool bCreateObserved) override;
+	FUniformBufferInstance& EditUniformBuffer(uint32 ID) override;
+
+	TPair<uint32, FMaterialProxyInstance&> AddMaterialProxy(uint64 Address, double Timestamp, bool bCreateObserved) override;
+	FMaterialProxyInstance& EditMaterialProxy(uint32 ID) override;
+
+	TPair<uint32, FPrimitiveSceneInfoRecord&> AddPrimitiveSceneInfo(uint64 Address, double Timestamp, bool bAddObserved) override;
+	FPrimitiveSceneInfoRecord& EditPrimitiveSceneInfo(uint32 ID) override;
+
+	TPair<uint32, FMaterialUpdateRecord&> AddMaterialUpdate(uint64 UpdateID, double Timestamp, bool bBeginObserved) override;
+	FMaterialUpdateRecord& EditMaterialUpdate(uint32 ID) override;
+
+	TPair<uint32, FNaniteStaleBinScanRecord&> AddNaniteStaleBinScan(uint64 ScanID, uint32 ThreadID, double Timestamp) override;
+	FNaniteStaleBinScanRecord& EditNaniteStaleBinScan(uint32 ID) override;
+
 private:
 	struct FThreadTimeline
 	{
@@ -116,6 +162,8 @@ private:
 	};
 
 	TraceServices::IAnalysisSession& Session;
+
+	TMap<uint32, const TCHAR*> Strings;
 
 	TArray<FCommandListInstance> CommandLists;
 	TArray<TUniquePtr<TEventTimeline>> CommandListTimelines;
@@ -138,6 +186,17 @@ private:
 
 	TArray<FInterruptWakeUp> InterruptWakeUps;
 	TUniquePtr<TEventTimeline> InterruptTimeline;
+
+	TArray<FMaterialCacheEvent> MaterialCacheEvents;
+	TArray<FUniformBufferInstance> UniformBuffers;
+	TMap<uint64, TArray<uint32>> UniformBuffersByAddress;
+	TArray<FMaterialProxyInstance> MaterialProxies;
+	TMap<uint64, TArray<uint32>> MaterialProxiesByAddress;
+	TArray<FPrimitiveSceneInfoRecord> PrimitiveSceneInfos;
+	TArray<FMaterialUpdateRecord> MaterialUpdates;
+	TMap<uint64, uint32> MaterialUpdatesByID;
+	TArray<FNaniteStaleBinScanRecord> NaniteStaleBinScans;
+	uint64 MaterialCacheModCount = 0;
 
 	mutable TraceServices::FProviderLock Lock;
 

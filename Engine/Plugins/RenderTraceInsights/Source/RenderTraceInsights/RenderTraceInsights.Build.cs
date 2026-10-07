@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 				"RHI",
 				"SlateCore",
 				"Slate",
+				"SQLiteCore",
 				"TraceLog",
 				"TraceAnalysis",
 				"TraceServices",

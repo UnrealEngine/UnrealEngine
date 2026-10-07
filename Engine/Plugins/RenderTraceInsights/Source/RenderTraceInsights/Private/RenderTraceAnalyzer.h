@@ -28,7 +28,7 @@ private:
 		Packet_CommandListDetach,
 		Packet_CommandListFinishRecording,
 		Packet_CommandListDestroyed,
-		Packet_RDGPassNameSpec,
+		Packet_StringSpec,
 		Packet_BeginExecuteRDGPass,
 		Packet_EndExecuteRDGPass,
 		Packet_BeginExecuteDispatchPass,
@@ -62,6 +62,72 @@ private:
 		Packet_ProcessInterruptQueueEnter,
 		Packet_InterruptQueueFenceSignaled,
 		Packet_ProcessInterruptQueueExit,
+		Packet_UniformBufferCreated,
+		Packet_UniformBufferDestroyed,
+		Packet_MaterialRenderProxyCreated,
+		Packet_MaterialRenderProxyDestroyed,
+		Packet_MaterialUniformExpressionCacheInvalidated,
+		Packet_MaterialUniformBufferReleased,
+		Packet_MaterialUniformExpressionsEvaluated,
+		Packet_PrimitiveAddedToScene,
+		Packet_PrimitiveRemovedFromScene,
+		Packet_NaniteShadingBinRegistered,
+		Packet_NaniteShadingBinUnregistered,
+		Packet_MeshDrawCommandsCached,
+		Packet_MeshDrawCommandsMaterial,
+		Packet_MeshDrawCommandsRemoved,
+		Packet_MaterialUpdateBegin,
+		Packet_MaterialUpdateMaterial,
+		Packet_MaterialUpdateComponentDirtied,
+		Packet_MaterialUpdateComponentMaterial,
+		Packet_MaterialUpdateShaderMapsApplied,
+		Packet_MaterialUpdateEnd,
+		Packet_MaterialUpdateInstanceRecached,
+		Packet_SceneUpdateEnqueued,
+		Packet_SceneUpdateExecuted,
+		Packet_MaterialUpdateStaticMeshComponentSelected,
+		Packet_MaterialUpdateStaticMeshComponentMaterial,
+		Packet_MaterialUpdateStaticMeshesQueued,
+		Packet_NaniteStaleBinScan,
+		Packet_NaniteStaleShadingBin,
+		Packet_NaniteStaleBinPrimitiveMarked,
+	};
+
+	// Identifies a Nanite shading bin registration. A primitive can register the same bin more than once (e.g. from two material
+	// sections using the same pipeline), so each key maps to a list of registrations.
+	struct FNaniteBinKey
+	{
+		uint64 PrimitiveAddress;
+		int32 BinID;
+		uint8 MeshPass;
+
+		bool operator==(const FNaniteBinKey& Other) const
+		{
+			return PrimitiveAddress == Other.PrimitiveAddress && BinID == Other.BinID && MeshPass == Other.MeshPass;
+		}
+
+		friend uint32 GetTypeHash(const FNaniteBinKey& Key)
+		{
+			return HashCombineFast(GetTypeHash(Key.PrimitiveAddress), HashCombineFast(GetTypeHash(Key.BinID), GetTypeHash(Key.MeshPass)));
+		}
+	};
+
+	// The instances a consumer captured when it was registered. Releases use these instead of resolving addresses again, because the
+	// buffer, proxy or scene info may have been destroyed in the meantime, and its address reused. Consumers are paired with their releases
+	// by these IDs, so a release must carry the same ones as its registration.
+	struct FConsumerReference
+	{
+		uint32 PrimitiveID = INVALID_EVENT_ID;
+		uint32 UniformBufferID = INVALID_EVENT_ID;
+		uint32 ProxyID = INVALID_EVENT_ID;
+		int32 SerialNumber = INDEX_NONE;
+	};
+
+	struct FMeshDrawCommandsState
+	{
+		uint32 NumCommands = 0;
+		uint32 NumStaticMeshes = 0;
+		TArray<FConsumerReference, TInlineAllocator<4>> Materials;
 	};
 
 	struct FLiveTranslateJob
@@ -90,7 +156,27 @@ private:
 	uint32 PendingInterruptWakeUpID = INVALID_EVENT_ID;
 	double FinalTimestamp = 0.0;
 	uint64 LastThreadProviderModCount = 0;
-	TMap<uint32, const TCHAR*> PassNameLookup;
+
+	// Material uniform buffer history state, keyed by address in the traced process.
+	TMap<uint64, uint32> LiveUniformBuffers;
+	TMap<uint64, uint32> LiveMaterialProxies;
+	TMap<uint64, uint32> LivePrimitiveSceneInfos;
+	TMap<FNaniteBinKey, TArray<FConsumerReference, TInlineAllocator<1>>> LiveNaniteRegistrations;
+	TMap<uint64, FMeshDrawCommandsState> LiveMeshDrawCommands;
+	bool bWarnedAboutRecacheWithoutRemoval = false;
+	bool bWarnedAboutNullReference = false;
+	TMap<uint32, uint32> LastInvalidationEvents;
+
+	// Where each scene update attributed to a material update is stored: the update record and the index in its SceneUpdates.
+	TMap<uint64, TPair<uint32, int32>> AttributedSceneUpdates;
+
+	// Stale Nanite bin scans by traced scan ID, and the stale bin events of each scan by bin, used to describe the marked primitives.
+	TMap<uint64, uint32> NaniteStaleBinScansByID;
+	TMap<TPair<uint32, FNaniteBinKey>, uint32> NaniteStaleBinEvents;
+
+	// Primitives marked by a scan whose Nanite bins haven't been rebuilt yet, by scene info address. The rebuild unregisters all of the
+	// primitive's bins before registering new ones, so the unregistrations until the next registration are attributed to the scan.
+	TMap<uint64, uint32> PendingStaleBinRebuilds;
 
 	void BeginCmdListExecute(uint64 CmdListAppID, uint32 PermanentPassID, double Timestamp);
 	void EndRDGPassExecute(uint32 PermanentPassID, double Timestamp);
@@ -104,11 +190,26 @@ private:
 	FPlatformPayload* FindPlatformPayload(uint64 PayloadID, const TCHAR* EventName, uint32 ThreadID);
 	bool CacheThreadIDs();
 
+	uint32 ResolveUniformBuffer(uint64 Address, double Timestamp);
+	uint32 ResolveMaterialProxy(uint64 Address, double Timestamp);
+	uint32 ResolvePrimitiveSceneInfo(uint64 Address, double Timestamp);
+	uint32 ResolveMaterialUpdate(uint64 UpdateID, double Timestamp);
+	void LinkUniformBufferEvent(uint32 UniformBufferID, uint32 EventID);
+	void LinkMaterialProxyEvent(uint32 ProxyID, uint32 EventID);
+	int32 GetLastProxySerialNumber(uint32 ProxyID) const;
+
+	// Returns false, and warns once, for an instance ID resolved from a null address in an event which requires one.
+	bool IsValidReference(uint32 ID, const TCHAR* EventName);
+	void AddMeshDrawCommandsEvent(EMaterialCacheEventType Type, uint32 ThreadID, double Timestamp, const FMeshDrawCommandsState& State, const FConsumerReference& Reference);
+	void AddMaterialUpdateComponent(TArray<FMaterialUpdateComponent>& Components, const FEventData& EventData, uint32 ThreadID, double Timestamp);
+	void AddMaterialUpdateUsedMaterial(TArray<FMaterialUpdateComponent>& Components, const FEventData& EventData);
+
 #define DECLARE_EVENT_PROCESSING_FUNC(EventName) void Process##EventName(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 	DECLARE_EVENT_PROCESSING_FUNC(CommandListCreated);
 	DECLARE_EVENT_PROCESSING_FUNC(CommandListDetach);
 	DECLARE_EVENT_PROCESSING_FUNC(CommandListFinishRecording);
 	DECLARE_EVENT_PROCESSING_FUNC(CommandListDestroyed);
+	DECLARE_EVENT_PROCESSING_FUNC(StringSpec);
 	DECLARE_EVENT_PROCESSING_FUNC(AddDispatchPassCommandList);
 	DECLARE_EVENT_PROCESSING_FUNC(SubmitCommandLists);
 	DECLARE_EVENT_PROCESSING_FUNC(SplitTranslateJob);
@@ -138,12 +239,40 @@ private:
 	DECLARE_EVENT_PROCESSING_FUNC(ProcessInterruptQueueEnter);
 	DECLARE_EVENT_PROCESSING_FUNC(InterruptQueueFenceSignaled);
 	DECLARE_EVENT_PROCESSING_FUNC(ProcessInterruptQueueExit);
+	DECLARE_EVENT_PROCESSING_FUNC(UniformBufferCreated);
+	DECLARE_EVENT_PROCESSING_FUNC(UniformBufferDestroyed);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialRenderProxyCreated);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialRenderProxyDestroyed);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUniformExpressionCacheInvalidated);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUniformBufferReleased);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUniformExpressionsEvaluated);
+	DECLARE_EVENT_PROCESSING_FUNC(PrimitiveAddedToScene);
+	DECLARE_EVENT_PROCESSING_FUNC(PrimitiveRemovedFromScene);
+	DECLARE_EVENT_PROCESSING_FUNC(NaniteShadingBinRegistered);
+	DECLARE_EVENT_PROCESSING_FUNC(NaniteShadingBinUnregistered);
+	DECLARE_EVENT_PROCESSING_FUNC(MeshDrawCommandsCached);
+	DECLARE_EVENT_PROCESSING_FUNC(MeshDrawCommandsMaterial);
+	DECLARE_EVENT_PROCESSING_FUNC(MeshDrawCommandsRemoved);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUpdateBegin);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUpdateMaterial);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUpdateComponentDirtied);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUpdateComponentMaterial);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUpdateShaderMapsApplied);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUpdateEnd);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUpdateInstanceRecached);
+	DECLARE_EVENT_PROCESSING_FUNC(SceneUpdateEnqueued);
+	DECLARE_EVENT_PROCESSING_FUNC(SceneUpdateExecuted);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUpdateStaticMeshComponentSelected);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUpdateStaticMeshComponentMaterial);
+	DECLARE_EVENT_PROCESSING_FUNC(MaterialUpdateStaticMeshesQueued);
+	DECLARE_EVENT_PROCESSING_FUNC(NaniteStaleBinScan);
+	DECLARE_EVENT_PROCESSING_FUNC(NaniteStaleShadingBin);
+	DECLARE_EVENT_PROCESSING_FUNC(NaniteStaleBinPrimitiveMarked);
 #undef DECLARE_EVENT_PROCESSING_FUNC
 
 	// These are shared between regular and dispatch RDG passes so they have different signatures from the other event processing methods.
 	void ProcessBeginExecuteRDGPass(const FEventData& EventData, uint32 ThreadID, double Timestamp, bool bIsDispatch);
 	void ProcessEndExecuteRDGPass(const FEventData& EventData, uint32 ThreadID, double Timestamp, bool bIsDispatch);
-	void ProcessRDGPassNameSpec(const FEventData& EventData, uint32 ThreadID, double Timestamp);
 };
 
 } //namespace RenderTraceInsights

@@ -24,5 +24,15 @@
 				"UnrealInsights"
 			]
 		}
+	],
+	"Plugins": [
+		{
+			"Name": "SQLiteCore",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor",
+				"Program"
+			]
+		}
 	]
 }

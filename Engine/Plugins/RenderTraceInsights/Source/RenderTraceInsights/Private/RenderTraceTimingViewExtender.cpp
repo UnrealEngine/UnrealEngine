@@ -18,6 +18,8 @@ void FRenderTraceTimingViewExtender::OnBeginSession(UE::Insights::Timing::ITimin
 		return;
 	}
 
+	TimingProfilerSession = &InSession;
+
 	FPerSessionData* PerSessionData = PerSessionDataMap.Find(&InSession);
 	if(PerSessionData == nullptr)
 	{
@@ -46,6 +48,11 @@ void FRenderTraceTimingViewExtender::OnEndSession(UE::Insights::Timing::ITimingV
 	}
 
 	PerSessionDataMap.Remove(&InSession);
+
+	if (TimingProfilerSession == &InSession)
+	{
+		TimingProfilerSession = nullptr;
+	}
 }
 
 void FRenderTraceTimingViewExtender::Tick(UE::Insights::Timing::ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession)

@@ -389,12 +389,380 @@ struct FInterruptWakeUp
 	TArray<FInterruptFenceSignaledEvent, TInlineAllocator<2>> SignalEvents;
 };
 
+// Material uniform buffer history, recorded by the MaterialCache render trace channel.
+//
+// Uniform buffers, material render proxies and primitive scene infos are identified by their address in the traced process.
+// Addresses are reused after deallocation, so each object gets one instance per lifetime, and several instances can share an
+// address. Instance IDs and event IDs are indices into the provider's arrays.
+//
+// Names are kept both as the trace's string IDs (see IRenderTraceProvider::FindString), which exports use to avoid duplicating
+// the strings, and as the resolved strings for display. A string ID of 0 means no name was traced. The strings are resolved when the
+// record is created, so a string which wasn't known yet at that point leaves the resolved name null even though its ID is set.
+
+enum class EMaterialCacheEventType : uint8
+{
+	UniformBufferCreated,
+	UniformBufferDestroyed,
+	MaterialProxyCreated,
+	MaterialProxyDestroyed,
+	CacheInvalidated,
+	UniformBufferReleased,
+	ExpressionsEvaluated,
+	NaniteBinRegistered,
+	NaniteBinUnregistered,
+	MeshDrawCommandsCached,
+	MeshDrawCommandsRemoved,
+	NaniteStaleBinFound,
+	NaniteStaleBinPrimitiveMarked
+};
+
+// Must be kept in sync with RenderTracing::ENaniteShadingPipelineKind in PrimitiveTracing.h.
+enum class ENaniteShadingPipelineKind : uint8
+{
+	Triangle,
+	Voxel,
+	Curve
+};
+
+// One traced event, linked to every instance it concerns. Which fields are set depends on the type.
+struct FMaterialCacheEvent
+{
+	FMaterialCacheEvent(EMaterialCacheEventType InType, uint32 InThreadID, double InTimestamp)
+		: Type(InType)
+		, ThreadID(InThreadID)
+		, Timestamp(InTimestamp)
+	{}
+
+	EMaterialCacheEventType Type;
+	uint32 ThreadID;
+	double Timestamp;
+
+	uint32 ProxyID = INVALID_EVENT_ID;
+	uint32 PrimitiveID = INVALID_EVENT_ID;
+
+	// For evaluations, the buffers after and before the evaluation. For every other type, the buffer the event concerns is in UniformBufferID.
+	uint32 UniformBufferID = INVALID_EVENT_ID;
+	uint32 UniformBufferVSID = INVALID_EVENT_ID;
+	uint32 PreviousUniformBufferID = INVALID_EVENT_ID;
+	uint32 PreviousUniformBufferVSID = INVALID_EVENT_ID;
+
+	// The proxy's serial number after an invalidation or evaluation, or the one captured by a consumer.
+	int32 SerialNumber = INDEX_NONE;
+
+	// Consumer events only: the last serial number traced for the proxy when the event happened. Invalidations which don't recreate
+	// the uniform buffers aren't traced, so this can lag behind the proxy's actual serial number.
+	int32 ProxySerialNumber = INDEX_NONE;
+
+	uint64 UpdateID = 0;
+	uint32 CallstackID = 0;
+
+	// Released buffers link to the invalidation which released them, and the invalidation lists the buffers it released.
+	uint32 InvalidationEventID = INVALID_EVENT_ID;
+	TArray<uint32> ReleasedUniformBufferIDs;
+
+	// Stale Nanite bin scans: the scan record for the scan's own events, and for the Nanite bin unregistrations done by the rebuild of the
+	// primitives it marked. For stale bins, UniformBufferID is the buffer the bin's pipeline references and CurrentUniformBufferID the
+	// proxy's buffer at the time of the scan.
+	uint32 StaleBinScanID = INVALID_EVENT_ID;
+	uint32 CurrentUniformBufferID = INVALID_EVENT_ID;
+
+	uint64 MaterialAddress = 0;
+	uint64 ShaderMapAddress = 0;
+	uint64 LayoutAddress = 0;
+	uint64 LayoutVSAddress = 0;
+
+	int32 BinID = INDEX_NONE;
+	uint32 RefCount = 0;
+	uint32 NumCommands = 0;
+	uint32 NumStaticMeshes = 0;
+	uint16 BinIndex = 0xffffu;
+	uint8 MeshPass = 0;
+	uint8 MaterialSectionIndex = 0;
+	ENaniteShadingPipelineKind PipelineKind = ENaniteShadingPipelineKind::Triangle;
+	uint8 FeatureLevel = 0xffu;
+	bool bIsVS = false;
+};
+
+struct FUniformBufferInstance
+{
+	FUniformBufferInstance(uint64 InAddress, uint32 InAddressInstanceIndex, double InCreateTime, bool bInCreateObserved)
+		: Address(InAddress)
+		, AddressInstanceIndex(InAddressInstanceIndex)
+		, CreateTime(InCreateTime)
+		, bCreateObserved(bInCreateObserved)
+	{}
+
+	uint64 Address;
+	uint32 AddressInstanceIndex;
+
+	// Without a create event, CreateTime is the first time the buffer was seen rather than its creation time.
+	double CreateTime;
+	double DestroyTime = 0.0;
+	bool bCreateObserved;
+	bool bDestroyed = false;
+	bool bDestroyObserved = false;
+
+	// The proxy which owns the buffer, taken from the evaluation which assigned it, or from a release if that wasn't traced.
+	uint32 OwnerProxyID = INVALID_EVENT_ID;
+	uint32 AssignEventID = INVALID_EVENT_ID;
+
+	// The first event after which the owner no longer references the buffer: an invalidation release or a replacing evaluation.
+	uint32 ReleaseEventID = INVALID_EVENT_ID;
+
+	TArray<uint32> EventIDs;
+};
+
+struct FMaterialProxyInstance
+{
+	FMaterialProxyInstance(uint64 InAddress, uint32 InAddressInstanceIndex, double InCreateTime, bool bInCreateObserved)
+		: Address(InAddress)
+		, AddressInstanceIndex(InAddressInstanceIndex)
+		, CreateTime(InCreateTime)
+		, bCreateObserved(bInCreateObserved)
+	{}
+
+	uint64 Address;
+	uint32 AddressInstanceIndex;
+
+	// Resolved from NameID when the creation was analyzed, allocated with IAnalysisSession::StoreString. Null if the creation wasn't traced
+	// (NameID is 0) or the string wasn't known yet at that point (NameID is set).
+	const TCHAR* Name = nullptr;
+	uint32 NameID = 0;
+
+	double CreateTime;
+	double DestroyTime = 0.0;
+	bool bCreateObserved;
+	bool bDestroyed = false;
+	bool bDestroyObserved = false;
+
+	uint32 NumRecreations = 0;
+	int32 LastSerialNumber = INDEX_NONE;
+
+	// Every buffer assigned to the proxy by an evaluation, in assignment order, plus the buffers whose assignment wasn't traced but which
+	// the proxy released, in release order.
+	TArray<uint32> UniformBufferIDs;
+	TArray<uint32> EventIDs;
+};
+
+// A primitive scene info from being added to a scene until it's removed. Recreating a primitive's render state produces a new scene info
+// with the same PrimitiveComponentId. In traces from engines which remove and add the same scene info again (e.g. on transform updates),
+// each addition produces a new record.
+struct FPrimitiveSceneInfoRecord
+{
+	FPrimitiveSceneInfoRecord(uint64 InAddress, double InAddTime, bool bInAddObserved)
+		: Address(InAddress)
+		, AddTime(InAddTime)
+		, bAddObserved(bInAddObserved)
+	{}
+
+	uint64 Address;
+	uint64 SceneProxyAddress = 0;
+	uint64 SceneAddress = 0;
+	uint32 PrimitiveComponentId = 0;
+
+	// Resolved from the name IDs when the addition was analyzed, allocated with IAnalysisSession::StoreString. Null if the addition wasn't
+	// traced (the ID is 0) or the string wasn't known yet at that point (the ID is set).
+	const TCHAR* OwnerName = nullptr;
+	const TCHAR* ResourceName = nullptr;
+	uint32 OwnerNameID = 0;
+	uint32 ResourceNameID = 0;
+
+	double AddTime;
+	double RemoveTime = 0.0;
+	bool bAddObserved;
+	bool bRemoved = false;
+	bool bIsNanite = false;
+};
+
+struct FMaterialUpdateMaterial
+{
+	double Timestamp = 0.0;
+	uint32 ThreadID = 0;
+	uint64 MaterialAddress = 0;
+	uint64 MaterialInterfaceAddress = 0;
+
+	// Resolved from NameID when the event was analyzed, allocated with IAnalysisSession::StoreString. Null if no name was traced (NameID is
+	// 0) or the string wasn't known yet at that point (NameID is set).
+	const TCHAR* Name = nullptr;
+	uint32 NameID = 0;
+};
+
+struct FMaterialUpdateUsedMaterial
+{
+	uint64 MaterialInterfaceAddress = 0;
+	const TCHAR* Name = nullptr;
+	uint32 NameID = 0;
+};
+
+// A component whose render state was marked dirty by a material update, or whose cached mesh draw commands and Nanite shading bins were
+// selected for an in-place rebuild by UpdateStaticMeshesForMaterials().
+struct FMaterialUpdateComponent
+{
+	double Timestamp = 0.0;
+	uint32 ThreadID = 0;
+	uint64 ComponentInterfaceAddress = 0;
+
+	// Zero for components which aren't UObjects, e.g. FastGeo components.
+	uint64 ComponentObjectAddress = 0;
+
+	uint64 SceneProxyAddress = 0;
+
+	// Only traced for components selected for the static mesh update.
+	uint64 PrimitiveSceneInfoAddress = 0;
+
+	uint32 PrimitiveComponentId = 0;
+	const TCHAR* Name = nullptr;
+	uint32 NameID = 0;
+
+	// What the component reported from GetUsedMaterials() when it was dirtied or selected.
+	TArray<FMaterialUpdateUsedMaterial> UsedMaterials;
+};
+
+// Must be kept in sync with RenderTracing::EMaterialUpdateSource in MaterialTracing.h.
+enum class EMaterialUpdateSource : uint8
+{
+	ShaderCompile,
+	UpdateContext
+};
+
+// Must be kept in sync with RenderTracing::EMaterialUpdateRefreshMode in MaterialTracing.h.
+enum class EMaterialUpdateRefreshMode : uint8
+{
+	None,
+	StaticDrawLists,
+	RecreateRenderStates,
+	ReregisterComponents
+};
+
+// A material instance whose uniform expressions were recached by an FMaterialUpdateContext.
+struct FMaterialUpdateInstance
+{
+	double Timestamp = 0.0;
+	uint32 ThreadID = 0;
+	uint64 InstanceAddress = 0;
+	uint64 ParentAddress = 0;
+	uint64 RenderProxyAddress = 0;
+
+	// The render proxy instance, which receives the invalidations caused by the recache.
+	uint32 ProxyID = INVALID_EVENT_ID;
+
+	const TCHAR* Name = nullptr;
+	uint32 NameID = 0;
+	bool bHasStaticPermutationResource = false;
+};
+
+// A scene update enqueued on the game thread while an FMaterialUpdateContext was active. In an ended context which recreates render
+// states (RecreateRenderStates or ReregisterComponents), the first one is the render state teardown done by the context's global
+// component context and the last one the recreation. In other contexts, they're unrelated scene updates enqueued while it was active.
+struct FMaterialUpdateSceneUpdate
+{
+	uint64 SceneUpdateID = 0;
+	uint32 NumScenes = 0;
+
+	double EnqueueTime = 0.0;
+	uint32 EnqueueThreadID = 0;
+
+	// When the rendering thread finished processing the pending primitive additions and removals.
+	bool bExecuted = false;
+	double ExecuteTime = 0.0;
+	uint32 ExecuteThreadID = 0;
+};
+
+// A material update, from the game thread starting it to the render thread invalidating the affected proxies. Material updates are
+// identified by an ID which is never reused, so unlike the other objects they have a single record.
+struct FMaterialUpdateRecord
+{
+	FMaterialUpdateRecord(uint64 InUpdateID, double InBeginTime, bool bInBeginObserved)
+		: UpdateID(InUpdateID)
+		, BeginTime(InBeginTime)
+		, bBeginObserved(bInBeginObserved)
+	{}
+
+	uint64 UpdateID;
+
+	// Without a begin event, BeginTime is the first time the update was seen.
+	double BeginTime;
+	bool bBeginObserved;
+	uint32 BeginThreadID = 0;
+	uint32 CallstackID = 0;
+	EMaterialUpdateSource Source = EMaterialUpdateSource::ShaderCompile;
+
+	// FMaterialUpdateContext::EOptions flags, 0 for shader compilation updates.
+	uint32 Options = 0;
+
+	// Only FMaterialUpdateContext updates have an end, which comes after the render state recreation done by the component contexts.
+	bool bEndObserved = false;
+	double EndTime = 0.0;
+	uint32 EndThreadID = 0;
+	EMaterialUpdateRefreshMode RefreshMode = EMaterialUpdateRefreshMode::None;
+
+	// False if the context didn't process the materials because they weren't compiled for an active shader platform. The component
+	// contexts still recreate the render state in that case.
+	bool bProcessed = false;
+
+	// When the render thread applied the new shader maps, before invalidating the proxies which use them.
+	bool bShaderMapsApplied = false;
+	double ShaderMapsAppliedTime = 0.0;
+	uint32 ShaderMapsAppliedThreadID = 0;
+	uint32 NumAppliedMaterials = 0;
+	uint8 FeatureLevelMask = 0;
+
+	// When the rendering thread marked the components selected for the static mesh update. Their cached mesh draw commands and Nanite
+	// shading bins are removed and rebuilt by the next scene update.
+	bool bStaticMeshesQueued = false;
+	double StaticMeshesQueuedTime = 0.0;
+	uint32 StaticMeshesQueuedThreadID = 0;
+	uint32 NumStaticMeshPrimitives = 0;
+
+	TArray<FMaterialUpdateMaterial> Materials;
+
+	// Components dirtied by a shader compilation update.
+	TArray<FMaterialUpdateComponent> Components;
+
+	// Components selected by UpdateStaticMeshesForMaterials() for an FMaterialUpdateContext update.
+	TArray<FMaterialUpdateComponent> StaticMeshComponents;
+
+	TArray<FMaterialUpdateInstance> RecachedInstances;
+	TArray<FMaterialUpdateSceneUpdate> SceneUpdates;
+
+	// Invalidation and release events which carry this update's ID.
+	TArray<uint32> InvalidationEventIDs;
+	TArray<uint32> ReleaseEventIDs;
+};
+
+// A scan for Nanite shading bins whose pipelines reference a released material uniform buffer, done by the editor's safety net
+// (r.Nanite.MaterialBins.RefreshStaleMaterialUB) at the start of a scene update, after a buffer was released. The marked primitives'
+// Nanite bins are rebuilt later in the same scene update, which releases the stale bins.
+struct FNaniteStaleBinScanRecord
+{
+	FNaniteStaleBinScanRecord(uint64 InScanID, uint32 InThreadID, double InTimestamp)
+		: ScanID(InScanID)
+		, ThreadID(InThreadID)
+		, Timestamp(InTimestamp)
+	{}
+
+	uint64 ScanID;
+	uint32 ThreadID;
+	double Timestamp;
+
+	// FMaterialRenderProxy::GetReleasedUniformBufferSerialNumber() when the scan started.
+	uint32 ReleasedSerialNumber = 0;
+
+	// NaniteStaleBinFound and NaniteStaleBinPrimitiveMarked events.
+	TArray<uint32> StaleBinEventIDs;
+	TArray<uint32> MarkedPrimitiveEventIDs;
+};
+
 class IRenderTraceProvider : public TraceServices::IProvider
 {
 public:
 	using TEventTimeline = TraceServices::TMonotonicTimeline<FRenderTraceEvent>;
 
 	virtual uint64 GetTimelinesModCount() const = 0;
+
+	// Strings interned by the traced process (StringSpec events), by string ID. Returns null for unknown IDs.
+	virtual const TCHAR* FindString(uint32 StringID) const = 0;
+	virtual void EnumerateStrings(TFunctionRef<void(uint32 /*StringID*/, const TCHAR* /*String*/)> Callback) const = 0;
 
 	// Note: none of the accessor methods which take an item ID do explicit bounds checking. If an invalid ID is passed, the TArray
 	// operator[] will assert if checks are enabled, but otherwise garbage will be returned.
@@ -435,11 +803,40 @@ public:
 	virtual int32 GetNumInterruptWakeUps() const = 0;
 	virtual const FInterruptWakeUp& GetInterruptWakeUp(uint32 ID) const = 0;
 	virtual const TEventTimeline* GetInterruptTimeline() const = 0;
+
+	// Material uniform buffer history. Incremented whenever any of the data below changes.
+	virtual uint64 GetMaterialCacheModCount() const = 0;
+
+	virtual int32 GetNumMaterialCacheEvents() const = 0;
+	virtual const FMaterialCacheEvent& GetMaterialCacheEvent(uint32 ID) const = 0;
+
+	virtual int32 GetNumUniformBuffers() const = 0;
+	virtual const FUniformBufferInstance& GetUniformBuffer(uint32 ID) const = 0;
+	virtual TConstArrayView<uint32> GetUniformBuffersAtAddress(uint64 Address) const = 0;
+
+	virtual int32 GetNumMaterialProxies() const = 0;
+	virtual const FMaterialProxyInstance& GetMaterialProxy(uint32 ID) const = 0;
+	virtual TConstArrayView<uint32> GetMaterialProxiesAtAddress(uint64 Address) const = 0;
+
+	virtual int32 GetNumPrimitiveSceneInfos() const = 0;
+	virtual const FPrimitiveSceneInfoRecord& GetPrimitiveSceneInfo(uint32 ID) const = 0;
+
+	virtual int32 GetNumMaterialUpdates() const = 0;
+	virtual const FMaterialUpdateRecord& GetMaterialUpdate(uint32 ID) const = 0;
+
+	// Returns the record ID for a traced update ID, or INVALID_EVENT_ID.
+	virtual uint32 FindMaterialUpdate(uint64 UpdateID) const = 0;
+
+	virtual int32 GetNumNaniteStaleBinScans() const = 0;
+	virtual const FNaniteStaleBinScanRecord& GetNaniteStaleBinScan(uint32 ID) const = 0;
 };
 
 class IEditableRenderTraceProvider : public IRenderTraceProvider, public TraceServices::IEditableProvider
 {
 public:
+	// Stores a copy of the string for the lifetime of the session and returns it.
+	virtual const TCHAR* AddString(uint32 StringID, FStringView String) = 0;
+
 	virtual TPair<uint32, FCommandListInstance&> AddCommandList(uint64 AppID, double Timestamp, ECommandListType Type) = 0;
 	virtual FCommandListInstance& EditCommandList(uint32 ID) = 0;
 	virtual void EnumerateCommandListsForEdit(TFunctionRef<void(uint32, FCommandListInstance&)> Callback) = 0;
@@ -469,6 +866,25 @@ public:
 	virtual TPair<uint32, FInterruptWakeUp&> AddInterruptWakeUp(uint32 ThreadID, double Timestamp) = 0;
 	virtual FInterruptWakeUp& EditInterruptWakeUp(uint32 ID) = 0;
 	virtual TEventTimeline& EditInterruptTimeline() = 0;
+
+	// The Edit methods count as modifications for GetMaterialCacheModCount().
+	virtual TPair<uint32, FMaterialCacheEvent&> AddMaterialCacheEvent(EMaterialCacheEventType Type, uint32 ThreadID, double Timestamp) = 0;
+	virtual FMaterialCacheEvent& EditMaterialCacheEvent(uint32 ID) = 0;
+
+	virtual TPair<uint32, FUniformBufferInstance&> AddUniformBuffer(uint64 Address, double Timestamp, bool bCreateObserved) = 0;
+	virtual FUniformBufferInstance& EditUniformBuffer(uint32 ID) = 0;
+
+	virtual TPair<uint32, FMaterialProxyInstance&> AddMaterialProxy(uint64 Address, double Timestamp, bool bCreateObserved) = 0;
+	virtual FMaterialProxyInstance& EditMaterialProxy(uint32 ID) = 0;
+
+	virtual TPair<uint32, FPrimitiveSceneInfoRecord&> AddPrimitiveSceneInfo(uint64 Address, double Timestamp, bool bAddObserved) = 0;
+	virtual FPrimitiveSceneInfoRecord& EditPrimitiveSceneInfo(uint32 ID) = 0;
+
+	virtual TPair<uint32, FMaterialUpdateRecord&> AddMaterialUpdate(uint64 UpdateID, double Timestamp, bool bBeginObserved) = 0;
+	virtual FMaterialUpdateRecord& EditMaterialUpdate(uint32 ID) = 0;
+
+	virtual TPair<uint32, FNaniteStaleBinScanRecord&> AddNaniteStaleBinScan(uint64 ScanID, uint32 ThreadID, double Timestamp) = 0;
+	virtual FNaniteStaleBinScanRecord& EditNaniteStaleBinScan(uint32 ID) = 0;
 };
 
 RENDERTRACEINSIGHTS_API FName GetRenderTraceProviderName();

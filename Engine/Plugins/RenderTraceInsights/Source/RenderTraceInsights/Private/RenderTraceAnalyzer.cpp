@@ -39,7 +39,7 @@ void FRenderTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	ROUTE_EVENT(CommandListDetach);
 	ROUTE_EVENT(CommandListFinishRecording);
 	ROUTE_EVENT(CommandListDestroyed);
-	ROUTE_EVENT(RDGPassNameSpec);
+	ROUTE_EVENT(StringSpec);
 	ROUTE_EVENT(BeginExecuteRDGPass);
 	ROUTE_EVENT(EndExecuteRDGPass);
 	ROUTE_EVENT(BeginExecuteDispatchPass);
@@ -73,6 +73,35 @@ void FRenderTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	ROUTE_EVENT(ProcessInterruptQueueEnter);
 	ROUTE_EVENT(InterruptQueueFenceSignaled);
 	ROUTE_EVENT(ProcessInterruptQueueExit);
+	ROUTE_EVENT(UniformBufferCreated);
+	ROUTE_EVENT(UniformBufferDestroyed);
+	ROUTE_EVENT(MaterialRenderProxyCreated);
+	ROUTE_EVENT(MaterialRenderProxyDestroyed);
+	ROUTE_EVENT(MaterialUniformExpressionCacheInvalidated);
+	ROUTE_EVENT(MaterialUniformBufferReleased);
+	ROUTE_EVENT(MaterialUniformExpressionsEvaluated);
+	ROUTE_EVENT(PrimitiveAddedToScene);
+	ROUTE_EVENT(PrimitiveRemovedFromScene);
+	ROUTE_EVENT(NaniteShadingBinRegistered);
+	ROUTE_EVENT(NaniteShadingBinUnregistered);
+	ROUTE_EVENT(MeshDrawCommandsCached);
+	ROUTE_EVENT(MeshDrawCommandsMaterial);
+	ROUTE_EVENT(MeshDrawCommandsRemoved);
+	ROUTE_EVENT(MaterialUpdateBegin);
+	ROUTE_EVENT(MaterialUpdateMaterial);
+	ROUTE_EVENT(MaterialUpdateComponentDirtied);
+	ROUTE_EVENT(MaterialUpdateComponentMaterial);
+	ROUTE_EVENT(MaterialUpdateShaderMapsApplied);
+	ROUTE_EVENT(MaterialUpdateEnd);
+	ROUTE_EVENT(MaterialUpdateInstanceRecached);
+	ROUTE_EVENT(SceneUpdateEnqueued);
+	ROUTE_EVENT(SceneUpdateExecuted);
+	ROUTE_EVENT(MaterialUpdateStaticMeshComponentSelected);
+	ROUTE_EVENT(MaterialUpdateStaticMeshComponentMaterial);
+	ROUTE_EVENT(MaterialUpdateStaticMeshesQueued);
+	ROUTE_EVENT(NaniteStaleBinScan);
+	ROUTE_EVENT(NaniteStaleShadingBin);
+	ROUTE_EVENT(NaniteStaleBinPrimitiveMarked);
 
 #undef ROUTE_EVENT
 }
@@ -482,14 +511,14 @@ void FRenderTraceAnalyzer::ProcessCommandListDestroyed(const FEventData& EventDa
 	LiveCommandLists.Remove(CmdListID);
 }
 
-void FRenderTraceAnalyzer::ProcessRDGPassNameSpec(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessStringSpec(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
-	const uint32 NameID = EventData.GetValue<uint32>("NameID");
+	const uint32 StringID = EventData.GetValue<uint32>("StringID");
 
-	FString Name;
-	EventData.GetString("Name", Name);
+	FString InternedString;
+	EventData.GetString("String", InternedString);
 
-	PassNameLookup.Add(NameID, Session.StoreString(Name));
+	Provider.AddString(StringID, InternedString);
 }
 
 void FRenderTraceAnalyzer::ProcessBeginExecuteRDGPass(const FEventData& EventData, uint32 ThreadID, double Timestamp, bool bIsDispatch)
@@ -499,17 +528,16 @@ void FRenderTraceAnalyzer::ProcessBeginExecuteRDGPass(const FEventData& EventDat
 	
 	const TCHAR* Name = TEXT("UNKNOWN");
 
-	// A name ID of 0 means that pass names were disabled in the build which produced the trace. We don't need to warn about that.
+	// A string ID of 0 means that pass names were disabled in the build which produced the trace. We don't need to warn about that.
 	if(NameID > 0)
 	{
-		const TCHAR* const* FoundName = PassNameLookup.Find(NameID);
-		if(FoundName)
+		if (const TCHAR* FoundName = Provider.FindString(NameID))
 		{
-			Name = *FoundName;
+			Name = FoundName;
 		}
 		else
 		{
-			UE_LOGF(LogRenderTrace, Warning, "Got unknown name ID %u for RDG pass %llx.", NameID, PassID);
+			UE_LOGF(LogRenderTrace, Warning, "Got unknown string ID %u for RDG pass %llx.", NameID, PassID);
 		}
 	}
 
@@ -1499,6 +1527,926 @@ void FRenderTraceAnalyzer::ProcessProcessInterruptQueueExit(const FEventData& Ev
 	EndPendingInterruptWakeUp(Timestamp, ExitStatus);
 }
 
+uint32 FRenderTraceAnalyzer::ResolveUniformBuffer(uint64 Address, double Timestamp)
+{
+	if (Address == 0)
+	{
+		return INVALID_EVENT_ID;
+	}
+
+	if (const uint32* LiveID = LiveUniformBuffers.Find(Address))
+	{
+		return *LiveID;
+	}
+
+	// A consumer can still reference a buffer after it's destroyed, which is exactly what we want to be able to see, so prefer the
+	// last instance at this address over inventing a new one.
+	const TConstArrayView<uint32> Instances = Provider.GetUniformBuffersAtAddress(Address);
+	if (!Instances.IsEmpty())
+	{
+		return Instances.Last();
+	}
+
+	// The buffer was created before tracing started.
+	const uint32 NewID = Provider.AddUniformBuffer(Address, Timestamp, false).Key;
+	LiveUniformBuffers.Add(Address, NewID);
+	return NewID;
+}
+
+uint32 FRenderTraceAnalyzer::ResolveMaterialProxy(uint64 Address, double Timestamp)
+{
+	if (Address == 0)
+	{
+		return INVALID_EVENT_ID;
+	}
+
+	if (const uint32* LiveID = LiveMaterialProxies.Find(Address))
+	{
+		return *LiveID;
+	}
+
+	// Same as for uniform buffers: consumers can outlive the proxy they reference.
+	const TConstArrayView<uint32> Instances = Provider.GetMaterialProxiesAtAddress(Address);
+	if (!Instances.IsEmpty())
+	{
+		return Instances.Last();
+	}
+
+	const uint32 NewID = Provider.AddMaterialProxy(Address, Timestamp, false).Key;
+	LiveMaterialProxies.Add(Address, NewID);
+	return NewID;
+}
+
+uint32 FRenderTraceAnalyzer::ResolvePrimitiveSceneInfo(uint64 Address, double Timestamp)
+{
+	if (Address == 0)
+	{
+		return INVALID_EVENT_ID;
+	}
+
+	if (const uint32* LiveID = LivePrimitiveSceneInfos.Find(Address))
+	{
+		return *LiveID;
+	}
+
+	// The scene info was added to the scene before tracing started.
+	const uint32 NewID = Provider.AddPrimitiveSceneInfo(Address, Timestamp, false).Key;
+	LivePrimitiveSceneInfos.Add(Address, NewID);
+	return NewID;
+}
+
+uint32 FRenderTraceAnalyzer::ResolveMaterialUpdate(uint64 UpdateID, double Timestamp)
+{
+	if (UpdateID == 0)
+	{
+		return INVALID_EVENT_ID;
+	}
+
+	const uint32 ExistingID = Provider.FindMaterialUpdate(UpdateID);
+	if (ExistingID != INVALID_EVENT_ID)
+	{
+		return ExistingID;
+	}
+
+	// The update started before tracing did.
+	return Provider.AddMaterialUpdate(UpdateID, Timestamp, false).Key;
+}
+
+void FRenderTraceAnalyzer::LinkUniformBufferEvent(uint32 UniformBufferID, uint32 EventID)
+{
+	if (UniformBufferID == INVALID_EVENT_ID)
+	{
+		return;
+	}
+
+	// An evaluation can reference the same buffer as both the previous and the new one, but it should only be listed once.
+	TArray<uint32>& EventIDs = Provider.EditUniformBuffer(UniformBufferID).EventIDs;
+	if (EventIDs.IsEmpty() || EventIDs.Last() != EventID)
+	{
+		EventIDs.Add(EventID);
+	}
+}
+
+void FRenderTraceAnalyzer::LinkMaterialProxyEvent(uint32 ProxyID, uint32 EventID)
+{
+	if (ProxyID != INVALID_EVENT_ID)
+	{
+		Provider.EditMaterialProxy(ProxyID).EventIDs.Add(EventID);
+	}
+}
+
+bool FRenderTraceAnalyzer::IsValidReference(uint32 ID, const TCHAR* EventName)
+{
+	if (ID != INVALID_EVENT_ID)
+	{
+		return true;
+	}
+
+	// The engine never traces these events with a null proxy, buffer or scene info, so the trace is malformed. Drop the event rather than
+	// index with an invalid ID.
+	if (!bWarnedAboutNullReference)
+	{
+		bWarnedAboutNullReference = true;
+		UE_LOGF(LogRenderTrace, Warning, "Got a %ls event with a null material proxy, uniform buffer or scene info, ignoring it. Further occurrences won't be reported.", EventName);
+	}
+	return false;
+}
+
+int32 FRenderTraceAnalyzer::GetLastProxySerialNumber(uint32 ProxyID) const
+{
+	return ProxyID != INVALID_EVENT_ID ? Provider.GetMaterialProxy(ProxyID).LastSerialNumber : INDEX_NONE;
+}
+
+void FRenderTraceAnalyzer::ProcessUniformBufferCreated(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint64 Address = EventData.GetValue<uint64>("UniformBufferID");
+
+	if (const uint32* StaleID = LiveUniformBuffers.Find(Address))
+	{
+		// We missed the destruction of the previous buffer at this address, close it here.
+		FUniformBufferInstance& StaleBuffer = Provider.EditUniformBuffer(*StaleID);
+		StaleBuffer.bDestroyed = true;
+		StaleBuffer.DestroyTime = Timestamp;
+	}
+
+	const TPair<uint32, FUniformBufferInstance&> NewBuffer = Provider.AddUniformBuffer(Address, Timestamp, true);
+	LiveUniformBuffers.Add(Address, NewBuffer.Key);
+
+	const uint32 EventID = Provider.AddMaterialCacheEvent(EMaterialCacheEventType::UniformBufferCreated, ThreadID, Timestamp).Key;
+	Provider.EditMaterialCacheEvent(EventID).UniformBufferID = NewBuffer.Key;
+	LinkUniformBufferEvent(NewBuffer.Key, EventID);
+}
+
+void FRenderTraceAnalyzer::ProcessUniformBufferDestroyed(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint64 Address = EventData.GetValue<uint64>("UniformBufferID");
+
+	uint32 BufferID;
+	if (const uint32* LiveID = LiveUniformBuffers.Find(Address))
+	{
+		BufferID = *LiveID;
+	}
+	else
+	{
+		BufferID = Provider.AddUniformBuffer(Address, Timestamp, false).Key;
+	}
+
+	LiveUniformBuffers.Remove(Address);
+
+	FUniformBufferInstance& Buffer = Provider.EditUniformBuffer(BufferID);
+	Buffer.bDestroyed = true;
+	Buffer.bDestroyObserved = true;
+	Buffer.DestroyTime = Timestamp;
+
+	const uint32 EventID = Provider.AddMaterialCacheEvent(EMaterialCacheEventType::UniformBufferDestroyed, ThreadID, Timestamp).Key;
+	Provider.EditMaterialCacheEvent(EventID).UniformBufferID = BufferID;
+	LinkUniformBufferEvent(BufferID, EventID);
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialRenderProxyCreated(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint64 Address = EventData.GetValue<uint64>("MaterialRenderProxyID");
+
+	if (const uint32* StaleID = LiveMaterialProxies.Find(Address))
+	{
+		FMaterialProxyInstance& StaleProxy = Provider.EditMaterialProxy(*StaleID);
+		StaleProxy.bDestroyed = true;
+		StaleProxy.DestroyTime = Timestamp;
+	}
+
+	const TPair<uint32, FMaterialProxyInstance&> NewProxy = Provider.AddMaterialProxy(Address, Timestamp, true);
+	NewProxy.Value.NameID = EventData.GetValue<uint32>("MaterialNameID");
+	NewProxy.Value.Name = Provider.FindString(NewProxy.Value.NameID);
+	LiveMaterialProxies.Add(Address, NewProxy.Key);
+
+	const uint32 EventID = Provider.AddMaterialCacheEvent(EMaterialCacheEventType::MaterialProxyCreated, ThreadID, Timestamp).Key;
+	Provider.EditMaterialCacheEvent(EventID).ProxyID = NewProxy.Key;
+	LinkMaterialProxyEvent(NewProxy.Key, EventID);
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialRenderProxyDestroyed(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint64 Address = EventData.GetValue<uint64>("MaterialRenderProxyID");
+
+	uint32 ProxyID;
+	if (const uint32* LiveID = LiveMaterialProxies.Find(Address))
+	{
+		ProxyID = *LiveID;
+	}
+	else
+	{
+		ProxyID = Provider.AddMaterialProxy(Address, Timestamp, false).Key;
+	}
+
+	LiveMaterialProxies.Remove(Address);
+	LastInvalidationEvents.Remove(ProxyID);
+
+	FMaterialProxyInstance& Proxy = Provider.EditMaterialProxy(ProxyID);
+	Proxy.bDestroyed = true;
+	Proxy.bDestroyObserved = true;
+	Proxy.DestroyTime = Timestamp;
+
+	const uint32 EventID = Provider.AddMaterialCacheEvent(EMaterialCacheEventType::MaterialProxyDestroyed, ThreadID, Timestamp).Key;
+	Provider.EditMaterialCacheEvent(EventID).ProxyID = ProxyID;
+	LinkMaterialProxyEvent(ProxyID, EventID);
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUniformExpressionCacheInvalidated(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 ProxyID = ResolveMaterialProxy(EventData.GetValue<uint64>("MaterialRenderProxyID"), Timestamp);
+	if (!IsValidReference(ProxyID, TEXT("MaterialUniformExpressionCacheInvalidated")))
+	{
+		return;
+	}
+
+	const int32 SerialNumber = EventData.GetValue<int32>("SerialNumber");
+
+	const TPair<uint32, FMaterialCacheEvent&> NewEvent = Provider.AddMaterialCacheEvent(EMaterialCacheEventType::CacheInvalidated, ThreadID, Timestamp);
+	NewEvent.Value.ProxyID = ProxyID;
+	NewEvent.Value.SerialNumber = SerialNumber;
+	NewEvent.Value.UpdateID = EventData.GetValue<uint64>("UpdateID");
+	NewEvent.Value.CallstackID = EventData.GetValue<uint32>("CallstackId");
+
+	FMaterialProxyInstance& Proxy = Provider.EditMaterialProxy(ProxyID);
+	Proxy.LastSerialNumber = SerialNumber;
+	++Proxy.NumRecreations;
+
+	const uint64 UpdateID = NewEvent.Value.UpdateID;
+	const uint32 EventID = NewEvent.Key;
+	LinkMaterialProxyEvent(ProxyID, EventID);
+	LastInvalidationEvents.Add(ProxyID, EventID);
+
+	const uint32 UpdateRecordID = ResolveMaterialUpdate(UpdateID, Timestamp);
+	if (UpdateRecordID != INVALID_EVENT_ID)
+	{
+		Provider.EditMaterialUpdate(UpdateRecordID).InvalidationEventIDs.Add(EventID);
+	}
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUniformBufferReleased(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 ProxyID = ResolveMaterialProxy(EventData.GetValue<uint64>("MaterialRenderProxyID"), Timestamp);
+	const uint32 BufferID = ResolveUniformBuffer(EventData.GetValue<uint64>("UniformBufferID"), Timestamp);
+	if (!IsValidReference(ProxyID, TEXT("MaterialUniformBufferReleased")) || !IsValidReference(BufferID, TEXT("MaterialUniformBufferReleased")))
+	{
+		return;
+	}
+
+	const int32 SerialNumber = EventData.GetValue<int32>("SerialNumber");
+
+	// Releases are emitted right after the invalidation which caused them, with the same serial number.
+	uint32 InvalidationEventID = INVALID_EVENT_ID;
+	if (const uint32* LastInvalidationID = LastInvalidationEvents.Find(ProxyID))
+	{
+		if (Provider.GetMaterialCacheEvent(*LastInvalidationID).SerialNumber == SerialNumber)
+		{
+			InvalidationEventID = *LastInvalidationID;
+		}
+	}
+
+	const uint32 EventID = Provider.AddMaterialCacheEvent(EMaterialCacheEventType::UniformBufferReleased, ThreadID, Timestamp).Key;
+	{
+		FMaterialCacheEvent& Event = Provider.EditMaterialCacheEvent(EventID);
+		Event.ProxyID = ProxyID;
+		Event.UniformBufferID = BufferID;
+		Event.SerialNumber = SerialNumber;
+		Event.FeatureLevel = EventData.GetValue<uint8>("FeatureLevel");
+		Event.bIsVS = EventData.GetValue<bool>("bIsVS");
+		Event.InvalidationEventID = InvalidationEventID;
+	}
+
+	if (InvalidationEventID != INVALID_EVENT_ID)
+	{
+		FMaterialCacheEvent& InvalidationEvent = Provider.EditMaterialCacheEvent(InvalidationEventID);
+		InvalidationEvent.ReleasedUniformBufferIDs.Add(BufferID);
+
+		// Copy these so that the release can be displayed without looking up its invalidation.
+		const uint64 UpdateID = InvalidationEvent.UpdateID;
+		const uint32 CallstackID = InvalidationEvent.CallstackID;
+		FMaterialCacheEvent& Event = Provider.EditMaterialCacheEvent(EventID);
+		Event.UpdateID = UpdateID;
+		Event.CallstackID = CallstackID;
+
+		const uint32 UpdateRecordID = ResolveMaterialUpdate(UpdateID, Timestamp);
+		if (UpdateRecordID != INVALID_EVENT_ID)
+		{
+			Provider.EditMaterialUpdate(UpdateRecordID).ReleaseEventIDs.Add(EventID);
+		}
+	}
+
+	FUniformBufferInstance& Buffer = Provider.EditUniformBuffer(BufferID);
+	if (Buffer.OwnerProxyID == INVALID_EVENT_ID)
+	{
+		// The assignment wasn't traced (the buffer existed before the trace), so the release is the first time the proxy is seen owning
+		// it. List it with the proxy's buffers anyway: it's often the one a stale pointer refers to.
+		Buffer.OwnerProxyID = ProxyID;
+		Provider.EditMaterialProxy(ProxyID).UniformBufferIDs.AddUnique(BufferID);
+	}
+	if (Buffer.ReleaseEventID == INVALID_EVENT_ID)
+	{
+		Buffer.ReleaseEventID = EventID;
+	}
+
+	LinkUniformBufferEvent(BufferID, EventID);
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUniformExpressionsEvaluated(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 ProxyID = ResolveMaterialProxy(EventData.GetValue<uint64>("MaterialRenderProxyID"), Timestamp);
+	const uint32 BufferID = ResolveUniformBuffer(EventData.GetValue<uint64>("UniformBufferID"), Timestamp);
+	const uint32 BufferVSID = ResolveUniformBuffer(EventData.GetValue<uint64>("UniformBufferVSID"), Timestamp);
+	const uint32 PreviousBufferID = ResolveUniformBuffer(EventData.GetValue<uint64>("PreviousUniformBufferID"), Timestamp);
+	const uint32 PreviousBufferVSID = ResolveUniformBuffer(EventData.GetValue<uint64>("PreviousUniformBufferVSID"), Timestamp);
+	if (!IsValidReference(ProxyID, TEXT("MaterialUniformExpressionsEvaluated")))
+	{
+		return;
+	}
+
+	const int32 SerialNumber = EventData.GetValue<int32>("SerialNumber");
+	const uint8 FeatureLevel = EventData.GetValue<uint8>("FeatureLevel");
+
+	const uint32 EventID = Provider.AddMaterialCacheEvent(EMaterialCacheEventType::ExpressionsEvaluated, ThreadID, Timestamp).Key;
+	{
+		FMaterialCacheEvent& Event = Provider.EditMaterialCacheEvent(EventID);
+		Event.ProxyID = ProxyID;
+		Event.UniformBufferID = BufferID;
+		Event.UniformBufferVSID = BufferVSID;
+		Event.PreviousUniformBufferID = PreviousBufferID;
+		Event.PreviousUniformBufferVSID = PreviousBufferVSID;
+		Event.SerialNumber = SerialNumber;
+		Event.FeatureLevel = FeatureLevel;
+		Event.MaterialAddress = EventData.GetValue<uint64>("MaterialID");
+		Event.ShaderMapAddress = EventData.GetValue<uint64>("ShaderMapID");
+		Event.LayoutAddress = EventData.GetValue<uint64>("UniformBufferLayoutID");
+		Event.LayoutVSAddress = EventData.GetValue<uint64>("UniformBufferVSLayoutID");
+		// Only captured when the evaluation released a previous buffer.
+		Event.CallstackID = EventData.GetValue<uint32>("CallstackId");
+	}
+
+	Provider.EditMaterialProxy(ProxyID).LastSerialNumber = SerialNumber;
+	LinkMaterialProxyEvent(ProxyID, EventID);
+
+	auto UpdateBuffers = [this, ProxyID, EventID](uint32 NewID, uint32 PreviousID)
+	{
+		if (NewID == PreviousID)
+		{
+			// Updated in place, or no buffer at all.
+			LinkUniformBufferEvent(NewID, EventID);
+			return;
+		}
+
+		if (NewID != INVALID_EVENT_ID)
+		{
+			FUniformBufferInstance& NewBuffer = Provider.EditUniformBuffer(NewID);
+			if (NewBuffer.AssignEventID == INVALID_EVENT_ID)
+			{
+				NewBuffer.OwnerProxyID = ProxyID;
+				NewBuffer.AssignEventID = EventID;
+			}
+
+			TArray<uint32>& ProxyBuffers = Provider.EditMaterialProxy(ProxyID).UniformBufferIDs;
+			ProxyBuffers.AddUnique(NewID);
+			LinkUniformBufferEvent(NewID, EventID);
+		}
+
+		if (PreviousID != INVALID_EVENT_ID)
+		{
+			FUniformBufferInstance& PreviousBuffer = Provider.EditUniformBuffer(PreviousID);
+			if (PreviousBuffer.ReleaseEventID == INVALID_EVENT_ID)
+			{
+				PreviousBuffer.ReleaseEventID = EventID;
+			}
+			LinkUniformBufferEvent(PreviousID, EventID);
+		}
+	};
+
+	UpdateBuffers(BufferID, PreviousBufferID);
+	UpdateBuffers(BufferVSID, PreviousBufferVSID);
+}
+
+void FRenderTraceAnalyzer::ProcessPrimitiveAddedToScene(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint64 Address = EventData.GetValue<uint64>("PrimitiveSceneInfoID");
+
+	if (const uint32* PreviousID = LivePrimitiveSceneInfos.Find(Address))
+	{
+		// Either the scene info was added again without a traced removal, or its address was reused.
+		FPrimitiveSceneInfoRecord& PreviousRecord = Provider.EditPrimitiveSceneInfo(*PreviousID);
+		if (!PreviousRecord.bRemoved)
+		{
+			PreviousRecord.bRemoved = true;
+			PreviousRecord.RemoveTime = Timestamp;
+		}
+	}
+
+	const TPair<uint32, FPrimitiveSceneInfoRecord&> NewRecord = Provider.AddPrimitiveSceneInfo(Address, Timestamp, true);
+	NewRecord.Value.SceneProxyAddress = EventData.GetValue<uint64>("SceneProxyID");
+	NewRecord.Value.SceneAddress = EventData.GetValue<uint64>("SceneID");
+	NewRecord.Value.PrimitiveComponentId = EventData.GetValue<uint32>("PrimitiveComponentId");
+	NewRecord.Value.OwnerNameID = EventData.GetValue<uint32>("OwnerNameID");
+	NewRecord.Value.ResourceNameID = EventData.GetValue<uint32>("ResourceNameID");
+	NewRecord.Value.OwnerName = Provider.FindString(NewRecord.Value.OwnerNameID);
+	NewRecord.Value.ResourceName = Provider.FindString(NewRecord.Value.ResourceNameID);
+	NewRecord.Value.bIsNanite = EventData.GetValue<bool>("bIsNanite");
+	LivePrimitiveSceneInfos.Add(Address, NewRecord.Key);
+
+	// Cached commands still recorded for this address belong to a previous scene info whose removal wasn't traced, i.e. they leaked. Forget
+	// them without emitting removals, so that their consumers stay open and show up as holders, and the new scene info starts clean.
+	LiveMeshDrawCommands.Remove(Address);
+}
+
+void FRenderTraceAnalyzer::ProcessPrimitiveRemovedFromScene(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	// The record stays live, because the scene info releases its consumers after this event, and they need to find it.
+	const uint32 RecordID = ResolvePrimitiveSceneInfo(EventData.GetValue<uint64>("PrimitiveSceneInfoID"), Timestamp);
+	if (!IsValidReference(RecordID, TEXT("PrimitiveRemovedFromScene")))
+	{
+		return;
+	}
+
+	FPrimitiveSceneInfoRecord& Record = Provider.EditPrimitiveSceneInfo(RecordID);
+	Record.bRemoved = true;
+	Record.RemoveTime = Timestamp;
+
+	PendingStaleBinRebuilds.Remove(EventData.GetValue<uint64>("PrimitiveSceneInfoID"));
+
+	if (!Record.bAddObserved)
+	{
+		Record.SceneProxyAddress = EventData.GetValue<uint64>("SceneProxyID");
+		Record.PrimitiveComponentId = EventData.GetValue<uint32>("PrimitiveComponentId");
+	}
+}
+
+void FRenderTraceAnalyzer::ProcessNaniteShadingBinRegistered(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint64 PrimitiveAddress = EventData.GetValue<uint64>("PrimitiveSceneInfoID");
+	const uint32 PrimitiveID = ResolvePrimitiveSceneInfo(PrimitiveAddress, Timestamp);
+	const uint32 ProxyID = ResolveMaterialProxy(EventData.GetValue<uint64>("MaterialRenderProxyID"), Timestamp);
+	const uint32 BufferID = ResolveUniformBuffer(EventData.GetValue<uint64>("UniformBufferID"), Timestamp);
+	const int32 SerialNumber = EventData.GetValue<int32>("SerialNumber");
+	const int32 BinID = EventData.GetValue<int32>("BinId");
+	const uint8 MeshPass = EventData.GetValue<uint8>("MeshPass");
+
+	const uint32 EventID = Provider.AddMaterialCacheEvent(EMaterialCacheEventType::NaniteBinRegistered, ThreadID, Timestamp).Key;
+	{
+		FMaterialCacheEvent& Event = Provider.EditMaterialCacheEvent(EventID);
+		Event.PrimitiveID = PrimitiveID;
+		Event.ProxyID = ProxyID;
+		Event.UniformBufferID = BufferID;
+		Event.SerialNumber = SerialNumber;
+		Event.ProxySerialNumber = GetLastProxySerialNumber(ProxyID);
+		Event.BinID = BinID;
+		Event.BinIndex = EventData.GetValue<uint16>("BinIndex");
+		Event.RefCount = EventData.GetValue<uint32>("RefCount");
+		Event.MeshPass = MeshPass;
+		Event.MaterialSectionIndex = EventData.GetValue<uint8>("MaterialSectionIndex");
+		Event.PipelineKind = static_cast<ENaniteShadingPipelineKind>(EventData.GetValue<uint8>("PipelineKind"));
+	}
+
+	LinkUniformBufferEvent(BufferID, EventID);
+	LinkMaterialProxyEvent(ProxyID, EventID);
+
+	LiveNaniteRegistrations.FindOrAdd(FNaniteBinKey{ PrimitiveAddress, BinID, MeshPass }).Add(FConsumerReference{ PrimitiveID, BufferID, ProxyID, SerialNumber });
+
+	// A registration ends the rebuild of a primitive marked by a stale bin scan.
+	PendingStaleBinRebuilds.Remove(PrimitiveAddress);
+}
+
+void FRenderTraceAnalyzer::ProcessNaniteShadingBinUnregistered(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint64 PrimitiveAddress = EventData.GetValue<uint64>("PrimitiveSceneInfoID");
+	const int32 BinID = EventData.GetValue<int32>("BinId");
+	const uint8 MeshPass = EventData.GetValue<uint8>("MeshPass");
+
+	// Use the instances captured at registration. Only resolve the addresses if the registration happened before tracing started.
+	FConsumerReference Reference;
+	const FNaniteBinKey Key{ PrimitiveAddress, BinID, MeshPass };
+	TArray<FConsumerReference, TInlineAllocator<1>>* Registrations = LiveNaniteRegistrations.Find(Key);
+	if (Registrations && !Registrations->IsEmpty())
+	{
+		Reference = Registrations->Pop();
+		if (Registrations->IsEmpty())
+		{
+			LiveNaniteRegistrations.Remove(Key);
+		}
+	}
+	else
+	{
+		Reference.PrimitiveID = ResolvePrimitiveSceneInfo(PrimitiveAddress, Timestamp);
+		Reference.UniformBufferID = ResolveUniformBuffer(EventData.GetValue<uint64>("UniformBufferID"), Timestamp);
+		Reference.ProxyID = ResolveMaterialProxy(EventData.GetValue<uint64>("MaterialRenderProxyID"), Timestamp);
+		Reference.SerialNumber = EventData.GetValue<int32>("SerialNumber");
+	}
+
+	const uint32 EventID = Provider.AddMaterialCacheEvent(EMaterialCacheEventType::NaniteBinUnregistered, ThreadID, Timestamp).Key;
+	{
+		FMaterialCacheEvent& Event = Provider.EditMaterialCacheEvent(EventID);
+		Event.PrimitiveID = Reference.PrimitiveID;
+		Event.ProxyID = Reference.ProxyID;
+		Event.UniformBufferID = Reference.UniformBufferID;
+		Event.SerialNumber = EventData.GetValue<int32>("SerialNumber");
+		Event.ProxySerialNumber = GetLastProxySerialNumber(Reference.ProxyID);
+		Event.BinID = BinID;
+		Event.BinIndex = EventData.GetValue<uint16>("BinIndex");
+		Event.RefCount = EventData.GetValue<uint32>("RefCount");
+		Event.MeshPass = MeshPass;
+
+		if (const uint32* ScanRecordID = PendingStaleBinRebuilds.Find(PrimitiveAddress))
+		{
+			Event.StaleBinScanID = *ScanRecordID;
+		}
+	}
+
+	LinkUniformBufferEvent(Reference.UniformBufferID, EventID);
+	LinkMaterialProxyEvent(Reference.ProxyID, EventID);
+}
+
+void FRenderTraceAnalyzer::AddMeshDrawCommandsEvent(EMaterialCacheEventType Type, uint32 ThreadID, double Timestamp, const FMeshDrawCommandsState& State, const FConsumerReference& Reference)
+{
+	const uint32 EventID = Provider.AddMaterialCacheEvent(Type, ThreadID, Timestamp).Key;
+	{
+		FMaterialCacheEvent& Event = Provider.EditMaterialCacheEvent(EventID);
+		Event.PrimitiveID = Reference.PrimitiveID;
+		Event.ProxyID = Reference.ProxyID;
+		Event.UniformBufferID = Reference.UniformBufferID;
+		Event.SerialNumber = Reference.SerialNumber;
+		Event.ProxySerialNumber = GetLastProxySerialNumber(Reference.ProxyID);
+		Event.NumCommands = State.NumCommands;
+		Event.NumStaticMeshes = State.NumStaticMeshes;
+	}
+
+	LinkUniformBufferEvent(Reference.UniformBufferID, EventID);
+	LinkMaterialProxyEvent(Reference.ProxyID, EventID);
+}
+
+void FRenderTraceAnalyzer::ProcessMeshDrawCommandsCached(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	// The per-material events which follow carry the actual references, this only starts a new set of cached commands.
+	const uint64 PrimitiveAddress = EventData.GetValue<uint64>("PrimitiveSceneInfoID");
+	FMeshDrawCommandsState& State = LiveMeshDrawCommands.FindOrAdd(PrimitiveAddress);
+
+	// Caching replaces the primitive's previous commands. Without a traced removal in between, close the previous set here, otherwise
+	// its consumers would look like they hold their buffers until the end of the trace. Only do that for commands cached for the same scene
+	// info record: commands of an earlier record at this address leaked, and must stay open.
+	const uint32* CurrentRecordID = LivePrimitiveSceneInfos.Find(PrimitiveAddress);
+	const bool bSameRecord = CurrentRecordID && !State.Materials.IsEmpty() && State.Materials[0].PrimitiveID == *CurrentRecordID;
+	if (bSameRecord)
+	{
+		if (!bWarnedAboutRecacheWithoutRemoval)
+		{
+			bWarnedAboutRecacheWithoutRemoval = true;
+			UE_LOGF(LogRenderTrace, Warning, "Mesh draw commands of scene info %llx were cached again without a traced removal, closing the previous set "
+				"at the new caching time. Further occurrences won't be reported.", PrimitiveAddress);
+		}
+
+		for (const FConsumerReference& Reference : State.Materials)
+		{
+			AddMeshDrawCommandsEvent(EMaterialCacheEventType::MeshDrawCommandsRemoved, ThreadID, Timestamp, State, Reference);
+		}
+	}
+
+	State.NumCommands = EventData.GetValue<uint32>("NumCommands");
+	State.NumStaticMeshes = EventData.GetValue<uint32>("NumStaticMeshes");
+	State.Materials.Reset();
+}
+
+void FRenderTraceAnalyzer::ProcessMeshDrawCommandsMaterial(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint64 PrimitiveAddress = EventData.GetValue<uint64>("PrimitiveSceneInfoID");
+
+	FConsumerReference Reference;
+	Reference.PrimitiveID = ResolvePrimitiveSceneInfo(PrimitiveAddress, Timestamp);
+	Reference.ProxyID = ResolveMaterialProxy(EventData.GetValue<uint64>("MaterialRenderProxyID"), Timestamp);
+	Reference.UniformBufferID = ResolveUniformBuffer(EventData.GetValue<uint64>("UniformBufferID"), Timestamp);
+	Reference.SerialNumber = EventData.GetValue<int32>("SerialNumber");
+
+	FMeshDrawCommandsState& State = LiveMeshDrawCommands.FindOrAdd(PrimitiveAddress);
+	State.Materials.Add(Reference);
+
+	AddMeshDrawCommandsEvent(EMaterialCacheEventType::MeshDrawCommandsCached, ThreadID, Timestamp, State, Reference);
+}
+
+void FRenderTraceAnalyzer::ProcessMeshDrawCommandsRemoved(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint64 PrimitiveAddress = EventData.GetValue<uint64>("PrimitiveSceneInfoID");
+
+	// The removal doesn't say which materials were used, so it's attributed to the ones recorded when the commands were cached, and to
+	// the scene info record they were cached for.
+	FMeshDrawCommandsState State;
+	if (LiveMeshDrawCommands.RemoveAndCopyValue(PrimitiveAddress, State))
+	{
+		State.NumCommands = EventData.GetValue<uint32>("NumCommands");
+		for (const FConsumerReference& Reference : State.Materials)
+		{
+			AddMeshDrawCommandsEvent(EMaterialCacheEventType::MeshDrawCommandsRemoved, ThreadID, Timestamp, State, Reference);
+		}
+	}
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUpdateBegin(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint64 UpdateID = EventData.GetValue<uint64>("UpdateID");
+
+	uint32 RecordID = Provider.FindMaterialUpdate(UpdateID);
+	if (RecordID == INVALID_EVENT_ID)
+	{
+		RecordID = Provider.AddMaterialUpdate(UpdateID, Timestamp, true).Key;
+	}
+
+	FMaterialUpdateRecord& Update = Provider.EditMaterialUpdate(RecordID);
+	Update.BeginTime = Timestamp;
+	Update.bBeginObserved = true;
+	Update.BeginThreadID = ThreadID;
+	Update.CallstackID = EventData.GetValue<uint32>("CallstackId");
+
+	// Traces from before update contexts were traced don't have these fields, and default to the shader compilation source.
+	Update.Source = static_cast<EMaterialUpdateSource>(EventData.GetValue<uint8>("Source"));
+	Update.Options = EventData.GetValue<uint32>("Options");
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUpdateEnd(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 RecordID = ResolveMaterialUpdate(EventData.GetValue<uint64>("UpdateID"), Timestamp);
+	if (RecordID == INVALID_EVENT_ID)
+	{
+		return;
+	}
+
+	FMaterialUpdateRecord& Update = Provider.EditMaterialUpdate(RecordID);
+	Update.bEndObserved = true;
+	Update.EndTime = Timestamp;
+	Update.EndThreadID = ThreadID;
+	Update.RefreshMode = static_cast<EMaterialUpdateRefreshMode>(EventData.GetValue<uint8>("RefreshMode"));
+	Update.bProcessed = EventData.GetValue<bool>("bProcessed");
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUpdateInstanceRecached(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 RecordID = ResolveMaterialUpdate(EventData.GetValue<uint64>("UpdateID"), Timestamp);
+	if (RecordID == INVALID_EVENT_ID)
+	{
+		return;
+	}
+
+	const uint64 RenderProxyAddress = EventData.GetValue<uint64>("MaterialRenderProxyID");
+	const uint32 ProxyID = ResolveMaterialProxy(RenderProxyAddress, Timestamp);
+
+	FMaterialUpdateInstance& Instance = Provider.EditMaterialUpdate(RecordID).RecachedInstances.AddDefaulted_GetRef();
+	Instance.Timestamp = Timestamp;
+	Instance.ThreadID = ThreadID;
+	Instance.InstanceAddress = EventData.GetValue<uint64>("MaterialInstanceID");
+	Instance.ParentAddress = EventData.GetValue<uint64>("ParentID");
+	Instance.RenderProxyAddress = RenderProxyAddress;
+	Instance.ProxyID = ProxyID;
+	Instance.NameID = EventData.GetValue<uint32>("NameID");
+	Instance.Name = Provider.FindString(Instance.NameID);
+	Instance.bHasStaticPermutationResource = EventData.GetValue<bool>("bHasStaticPermutationResource");
+}
+
+void FRenderTraceAnalyzer::ProcessSceneUpdateEnqueued(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	// Scene updates enqueued outside of an update context, e.g. by global component contexts created for other reasons, have no update ID.
+	const uint32 RecordID = ResolveMaterialUpdate(EventData.GetValue<uint64>("UpdateID"), Timestamp);
+	if (RecordID == INVALID_EVENT_ID)
+	{
+		return;
+	}
+
+	FMaterialUpdateRecord& Update = Provider.EditMaterialUpdate(RecordID);
+	const uint64 SceneUpdateID = EventData.GetValue<uint64>("SceneUpdateID");
+	const int32 Index = Update.SceneUpdates.AddDefaulted();
+	FMaterialUpdateSceneUpdate& SceneUpdate = Update.SceneUpdates[Index];
+	SceneUpdate.SceneUpdateID = SceneUpdateID;
+	SceneUpdate.NumScenes = EventData.GetValue<uint32>("NumScenes");
+	SceneUpdate.EnqueueTime = Timestamp;
+	SceneUpdate.EnqueueThreadID = ThreadID;
+
+	AttributedSceneUpdates.Add(SceneUpdateID, TPair<uint32, int32>(RecordID, Index));
+}
+
+void FRenderTraceAnalyzer::ProcessSceneUpdateExecuted(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	TPair<uint32, int32> Location;
+	if (!AttributedSceneUpdates.RemoveAndCopyValue(EventData.GetValue<uint64>("SceneUpdateID"), Location))
+	{
+		return;
+	}
+
+	FMaterialUpdateSceneUpdate& SceneUpdate = Provider.EditMaterialUpdate(Location.Key).SceneUpdates[Location.Value];
+	SceneUpdate.bExecuted = true;
+	SceneUpdate.ExecuteTime = Timestamp;
+	SceneUpdate.ExecuteThreadID = ThreadID;
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUpdateStaticMeshComponentSelected(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 RecordID = ResolveMaterialUpdate(EventData.GetValue<uint64>("UpdateID"), Timestamp);
+	if (RecordID == INVALID_EVENT_ID)
+	{
+		return;
+	}
+
+	TArray<FMaterialUpdateComponent>& Components = Provider.EditMaterialUpdate(RecordID).StaticMeshComponents;
+	AddMaterialUpdateComponent(Components, EventData, ThreadID, Timestamp);
+	Components.Last().PrimitiveSceneInfoAddress = EventData.GetValue<uint64>("PrimitiveSceneInfoID");
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUpdateStaticMeshComponentMaterial(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 RecordID = ResolveMaterialUpdate(EventData.GetValue<uint64>("UpdateID"), Timestamp);
+	if (RecordID != INVALID_EVENT_ID)
+	{
+		AddMaterialUpdateUsedMaterial(Provider.EditMaterialUpdate(RecordID).StaticMeshComponents, EventData);
+	}
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUpdateStaticMeshesQueued(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 RecordID = ResolveMaterialUpdate(EventData.GetValue<uint64>("UpdateID"), Timestamp);
+	if (RecordID == INVALID_EVENT_ID)
+	{
+		return;
+	}
+
+	FMaterialUpdateRecord& Update = Provider.EditMaterialUpdate(RecordID);
+	Update.bStaticMeshesQueued = true;
+	Update.StaticMeshesQueuedTime = Timestamp;
+	Update.StaticMeshesQueuedThreadID = ThreadID;
+	Update.NumStaticMeshPrimitives = EventData.GetValue<uint32>("NumPrimitives");
+}
+
+void FRenderTraceAnalyzer::ProcessNaniteStaleBinScan(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint64 ScanID = EventData.GetValue<uint64>("ScanID");
+	const TPair<uint32, FNaniteStaleBinScanRecord&> NewScan = Provider.AddNaniteStaleBinScan(ScanID, ThreadID, Timestamp);
+	NewScan.Value.ReleasedSerialNumber = EventData.GetValue<uint32>("ReleasedSerialNumber");
+	NaniteStaleBinScansByID.Add(ScanID, NewScan.Key);
+}
+
+void FRenderTraceAnalyzer::ProcessNaniteStaleShadingBin(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32* ScanRecordID = NaniteStaleBinScansByID.Find(EventData.GetValue<uint64>("ScanID"));
+	if (!ScanRecordID)
+	{
+		return;
+	}
+
+	const uint32 ProxyID = ResolveMaterialProxy(EventData.GetValue<uint64>("MaterialRenderProxyID"), Timestamp);
+	const uint32 BufferID = ResolveUniformBuffer(EventData.GetValue<uint64>("UniformBufferID"), Timestamp);
+	const uint32 CurrentBufferID = ResolveUniformBuffer(EventData.GetValue<uint64>("CurrentUniformBufferID"), Timestamp);
+	const int32 BinID = EventData.GetValue<int32>("BinId");
+	const uint8 MeshPass = EventData.GetValue<uint8>("MeshPass");
+
+	const uint32 EventID = Provider.AddMaterialCacheEvent(EMaterialCacheEventType::NaniteStaleBinFound, ThreadID, Timestamp).Key;
+	{
+		FMaterialCacheEvent& Event = Provider.EditMaterialCacheEvent(EventID);
+		Event.ProxyID = ProxyID;
+		Event.UniformBufferID = BufferID;
+		Event.CurrentUniformBufferID = CurrentBufferID;
+		Event.SerialNumber = EventData.GetValue<int32>("SerialNumber");
+		Event.ProxySerialNumber = GetLastProxySerialNumber(ProxyID);
+		Event.BinID = BinID;
+		Event.BinIndex = EventData.GetValue<uint16>("BinIndex");
+		Event.RefCount = EventData.GetValue<uint32>("RefCount");
+		Event.MeshPass = MeshPass;
+		Event.StaleBinScanID = *ScanRecordID;
+	}
+
+	LinkUniformBufferEvent(BufferID, EventID);
+	LinkMaterialProxyEvent(ProxyID, EventID);
+
+	Provider.EditNaniteStaleBinScan(*ScanRecordID).StaleBinEventIDs.Add(EventID);
+	NaniteStaleBinEvents.Add(TPair<uint32, FNaniteBinKey>(*ScanRecordID, FNaniteBinKey{ 0, BinID, MeshPass }), EventID);
+}
+
+void FRenderTraceAnalyzer::ProcessNaniteStaleBinPrimitiveMarked(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32* ScanRecordID = NaniteStaleBinScansByID.Find(EventData.GetValue<uint64>("ScanID"));
+	if (!ScanRecordID)
+	{
+		return;
+	}
+
+	const uint64 PrimitiveAddress = EventData.GetValue<uint64>("PrimitiveSceneInfoID");
+	const int32 BinID = EventData.GetValue<int32>("BinId");
+	const uint8 MeshPass = EventData.GetValue<uint8>("MeshPass");
+
+	// The scan collects stale bin IDs across mesh passes, so a primitive can be marked for a bin of another pass with the same ID. Those
+	// marks have no stale bin, and are left without a proxy and buffer.
+	uint32 ProxyID = INVALID_EVENT_ID;
+	uint32 BufferID = INVALID_EVENT_ID;
+	if (const uint32* StaleBinEventID = NaniteStaleBinEvents.Find(TPair<uint32, FNaniteBinKey>(*ScanRecordID, FNaniteBinKey{ 0, BinID, MeshPass })))
+	{
+		const FMaterialCacheEvent& StaleBinEvent = Provider.GetMaterialCacheEvent(*StaleBinEventID);
+		ProxyID = StaleBinEvent.ProxyID;
+		BufferID = StaleBinEvent.UniformBufferID;
+	}
+
+	const uint32 PrimitiveID = ResolvePrimitiveSceneInfo(PrimitiveAddress, Timestamp);
+	const uint32 EventID = Provider.AddMaterialCacheEvent(EMaterialCacheEventType::NaniteStaleBinPrimitiveMarked, ThreadID, Timestamp).Key;
+	{
+		FMaterialCacheEvent& Event = Provider.EditMaterialCacheEvent(EventID);
+		Event.PrimitiveID = PrimitiveID;
+		Event.ProxyID = ProxyID;
+		Event.UniformBufferID = BufferID;
+		Event.BinID = BinID;
+		Event.MeshPass = MeshPass;
+		Event.StaleBinScanID = *ScanRecordID;
+	}
+
+	LinkUniformBufferEvent(BufferID, EventID);
+	LinkMaterialProxyEvent(ProxyID, EventID);
+
+	Provider.EditNaniteStaleBinScan(*ScanRecordID).MarkedPrimitiveEventIDs.Add(EventID);
+	PendingStaleBinRebuilds.Add(PrimitiveAddress, *ScanRecordID);
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUpdateMaterial(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 RecordID = ResolveMaterialUpdate(EventData.GetValue<uint64>("UpdateID"), Timestamp);
+	if (RecordID == INVALID_EVENT_ID)
+	{
+		return;
+	}
+
+	FMaterialUpdateMaterial& Material = Provider.EditMaterialUpdate(RecordID).Materials.AddDefaulted_GetRef();
+	Material.Timestamp = Timestamp;
+	Material.ThreadID = ThreadID;
+	Material.MaterialAddress = EventData.GetValue<uint64>("MaterialID");
+	Material.MaterialInterfaceAddress = EventData.GetValue<uint64>("MaterialInterfaceID");
+	Material.NameID = EventData.GetValue<uint32>("NameID");
+	Material.Name = Provider.FindString(Material.NameID);
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUpdateComponentDirtied(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 RecordID = ResolveMaterialUpdate(EventData.GetValue<uint64>("UpdateID"), Timestamp);
+	if (RecordID == INVALID_EVENT_ID)
+	{
+		return;
+	}
+
+	AddMaterialUpdateComponent(Provider.EditMaterialUpdate(RecordID).Components, EventData, ThreadID, Timestamp);
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUpdateComponentMaterial(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 RecordID = ResolveMaterialUpdate(EventData.GetValue<uint64>("UpdateID"), Timestamp);
+	if (RecordID != INVALID_EVENT_ID)
+	{
+		AddMaterialUpdateUsedMaterial(Provider.EditMaterialUpdate(RecordID).Components, EventData);
+	}
+}
+
+void FRenderTraceAnalyzer::AddMaterialUpdateComponent(TArray<FMaterialUpdateComponent>& Components, const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	FMaterialUpdateComponent& Component = Components.AddDefaulted_GetRef();
+	Component.Timestamp = Timestamp;
+	Component.ThreadID = ThreadID;
+	Component.ComponentInterfaceAddress = EventData.GetValue<uint64>("ComponentInterfaceID");
+	Component.ComponentObjectAddress = EventData.GetValue<uint64>("ComponentObjectID");
+	Component.SceneProxyAddress = EventData.GetValue<uint64>("SceneProxyID");
+	Component.PrimitiveComponentId = EventData.GetValue<uint32>("PrimitiveComponentId");
+	Component.NameID = EventData.GetValue<uint32>("NameID");
+	Component.Name = Provider.FindString(Component.NameID);
+}
+
+void FRenderTraceAnalyzer::AddMaterialUpdateUsedMaterial(TArray<FMaterialUpdateComponent>& Components, const FEventData& EventData)
+{
+	// The used materials are emitted right after the component they belong to, so search from the end.
+	const uint64 ComponentAddress = EventData.GetValue<uint64>("ComponentInterfaceID");
+	for (int32 ComponentIndex = Components.Num() - 1; ComponentIndex >= 0; --ComponentIndex)
+	{
+		if (Components[ComponentIndex].ComponentInterfaceAddress == ComponentAddress)
+		{
+			FMaterialUpdateUsedMaterial& UsedMaterial = Components[ComponentIndex].UsedMaterials.AddDefaulted_GetRef();
+			UsedMaterial.MaterialInterfaceAddress = EventData.GetValue<uint64>("MaterialInterfaceID");
+			UsedMaterial.NameID = EventData.GetValue<uint32>("NameID");
+			UsedMaterial.Name = Provider.FindString(UsedMaterial.NameID);
+			return;
+		}
+	}
+
+	UE_LOGF(LogRenderTrace, Warning, "Got a used material for unknown component %llx in material update %llu, ignoring.",
+		ComponentAddress, EventData.GetValue<uint64>("UpdateID"));
+}
+
+void FRenderTraceAnalyzer::ProcessMaterialUpdateShaderMapsApplied(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 RecordID = ResolveMaterialUpdate(EventData.GetValue<uint64>("UpdateID"), Timestamp);
+	if (RecordID == INVALID_EVENT_ID)
+	{
+		return;
+	}
+
+	FMaterialUpdateRecord& Update = Provider.EditMaterialUpdate(RecordID);
+	Update.bShaderMapsApplied = true;
+	Update.ShaderMapsAppliedTime = Timestamp;
+	Update.ShaderMapsAppliedThreadID = ThreadID;
+	Update.NumAppliedMaterials = EventData.GetValue<uint32>("NumMaterials");
+	Update.FeatureLevelMask = EventData.GetValue<uint8>("FeatureLevelMask");
+}
+
 bool FRenderTraceAnalyzer::CacheThreadIDs()
 {
 	// If everything is cached there's nothing we need to do.
@@ -1594,6 +2542,7 @@ bool FRenderTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	DISPATCH_EVENT(CommandListDetach);
 	DISPATCH_EVENT(CommandListFinishRecording);
 	DISPATCH_EVENT(CommandListDestroyed);
+	DISPATCH_EVENT(StringSpec);
 	DISPATCH_EVENT(AddDispatchPassCommandList);
 	DISPATCH_EVENT(SubmitCommandLists);
 	DISPATCH_EVENT(SplitTranslateJob);
@@ -1623,8 +2572,36 @@ bool FRenderTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	DISPATCH_EVENT(ProcessInterruptQueueEnter);
 	DISPATCH_EVENT(InterruptQueueFenceSignaled);
 	DISPATCH_EVENT(ProcessInterruptQueueExit);
+	DISPATCH_EVENT(UniformBufferCreated);
+	DISPATCH_EVENT(UniformBufferDestroyed);
+	DISPATCH_EVENT(MaterialRenderProxyCreated);
+	DISPATCH_EVENT(MaterialRenderProxyDestroyed);
+	DISPATCH_EVENT(MaterialUniformExpressionCacheInvalidated);
+	DISPATCH_EVENT(MaterialUniformBufferReleased);
+	DISPATCH_EVENT(MaterialUniformExpressionsEvaluated);
+	DISPATCH_EVENT(PrimitiveAddedToScene);
+	DISPATCH_EVENT(PrimitiveRemovedFromScene);
+	DISPATCH_EVENT(NaniteShadingBinRegistered);
+	DISPATCH_EVENT(NaniteShadingBinUnregistered);
+	DISPATCH_EVENT(MeshDrawCommandsCached);
+	DISPATCH_EVENT(MeshDrawCommandsMaterial);
+	DISPATCH_EVENT(MeshDrawCommandsRemoved);
+	DISPATCH_EVENT(MaterialUpdateBegin);
+	DISPATCH_EVENT(MaterialUpdateMaterial);
+	DISPATCH_EVENT(MaterialUpdateComponentDirtied);
+	DISPATCH_EVENT(MaterialUpdateComponentMaterial);
+	DISPATCH_EVENT(MaterialUpdateShaderMapsApplied);
+	DISPATCH_EVENT(MaterialUpdateEnd);
+	DISPATCH_EVENT(MaterialUpdateInstanceRecached);
+	DISPATCH_EVENT(SceneUpdateEnqueued);
+	DISPATCH_EVENT(SceneUpdateExecuted);
+	DISPATCH_EVENT(MaterialUpdateStaticMeshComponentSelected);
+	DISPATCH_EVENT(MaterialUpdateStaticMeshComponentMaterial);
+	DISPATCH_EVENT(MaterialUpdateStaticMeshesQueued);
+	DISPATCH_EVENT(NaniteStaleBinScan);
+	DISPATCH_EVENT(NaniteStaleShadingBin);
+	DISPATCH_EVENT(NaniteStaleBinPrimitiveMarked);
 
-	case Packet_RDGPassNameSpec: ProcessRDGPassNameSpec(EventData, ThreadID, Timestamp); break;
 	case Packet_BeginExecuteRDGPass: ProcessBeginExecuteRDGPass(EventData, ThreadID, Timestamp, false); break;
 	case Packet_BeginExecuteDispatchPass: ProcessBeginExecuteRDGPass(EventData, ThreadID, Timestamp, true); break;
 	case Packet_EndExecuteRDGPass: ProcessEndExecuteRDGPass(EventData, ThreadID, Timestamp, false); break;

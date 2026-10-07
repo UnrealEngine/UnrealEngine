@@ -404,5 +404,229 @@ FRenderTraceProvider::TEventTimeline& FRenderTraceProvider::EditInterruptTimelin
 	return *InterruptTimeline;
 }
 
+uint64 FRenderTraceProvider::GetMaterialCacheModCount() const
+{
+	ReadAccessCheck();
+	return MaterialCacheModCount;
+}
+
+int32 FRenderTraceProvider::GetNumMaterialCacheEvents() const
+{
+	ReadAccessCheck();
+	return MaterialCacheEvents.Num();
+}
+
+const FMaterialCacheEvent& FRenderTraceProvider::GetMaterialCacheEvent(uint32 ID) const
+{
+	ReadAccessCheck();
+	return MaterialCacheEvents[ID];
+}
+
+int32 FRenderTraceProvider::GetNumUniformBuffers() const
+{
+	ReadAccessCheck();
+	return UniformBuffers.Num();
+}
+
+const FUniformBufferInstance& FRenderTraceProvider::GetUniformBuffer(uint32 ID) const
+{
+	ReadAccessCheck();
+	return UniformBuffers[ID];
+}
+
+TConstArrayView<uint32> FRenderTraceProvider::GetUniformBuffersAtAddress(uint64 Address) const
+{
+	ReadAccessCheck();
+	const TArray<uint32>* Instances = UniformBuffersByAddress.Find(Address);
+	return Instances ? TConstArrayView<uint32>(*Instances) : TConstArrayView<uint32>();
+}
+
+int32 FRenderTraceProvider::GetNumMaterialProxies() const
+{
+	ReadAccessCheck();
+	return MaterialProxies.Num();
+}
+
+const FMaterialProxyInstance& FRenderTraceProvider::GetMaterialProxy(uint32 ID) const
+{
+	ReadAccessCheck();
+	return MaterialProxies[ID];
+}
+
+TConstArrayView<uint32> FRenderTraceProvider::GetMaterialProxiesAtAddress(uint64 Address) const
+{
+	ReadAccessCheck();
+	const TArray<uint32>* Instances = MaterialProxiesByAddress.Find(Address);
+	return Instances ? TConstArrayView<uint32>(*Instances) : TConstArrayView<uint32>();
+}
+
+int32 FRenderTraceProvider::GetNumPrimitiveSceneInfos() const
+{
+	ReadAccessCheck();
+	return PrimitiveSceneInfos.Num();
+}
+
+const FPrimitiveSceneInfoRecord& FRenderTraceProvider::GetPrimitiveSceneInfo(uint32 ID) const
+{
+	ReadAccessCheck();
+	return PrimitiveSceneInfos[ID];
+}
+
+TPair<uint32, FMaterialCacheEvent&> FRenderTraceProvider::AddMaterialCacheEvent(EMaterialCacheEventType Type, uint32 ThreadID, double Timestamp)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	const uint32 ID = MaterialCacheEvents.Num();
+	FMaterialCacheEvent& NewEvent = MaterialCacheEvents.Emplace_GetRef(Type, ThreadID, Timestamp);
+	return TPair<uint32, FMaterialCacheEvent&>(ID, NewEvent);
+}
+
+FMaterialCacheEvent& FRenderTraceProvider::EditMaterialCacheEvent(uint32 ID)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	return MaterialCacheEvents[ID];
+}
+
+TPair<uint32, FUniformBufferInstance&> FRenderTraceProvider::AddUniformBuffer(uint64 Address, double Timestamp, bool bCreateObserved)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	const uint32 ID = UniformBuffers.Num();
+	TArray<uint32>& AddressInstances = UniformBuffersByAddress.FindOrAdd(Address);
+	FUniformBufferInstance& NewBuffer = UniformBuffers.Emplace_GetRef(Address, AddressInstances.Num(), Timestamp, bCreateObserved);
+	AddressInstances.Add(ID);
+	return TPair<uint32, FUniformBufferInstance&>(ID, NewBuffer);
+}
+
+FUniformBufferInstance& FRenderTraceProvider::EditUniformBuffer(uint32 ID)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	return UniformBuffers[ID];
+}
+
+TPair<uint32, FMaterialProxyInstance&> FRenderTraceProvider::AddMaterialProxy(uint64 Address, double Timestamp, bool bCreateObserved)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	const uint32 ID = MaterialProxies.Num();
+	TArray<uint32>& AddressInstances = MaterialProxiesByAddress.FindOrAdd(Address);
+	FMaterialProxyInstance& NewProxy = MaterialProxies.Emplace_GetRef(Address, AddressInstances.Num(), Timestamp, bCreateObserved);
+	AddressInstances.Add(ID);
+	return TPair<uint32, FMaterialProxyInstance&>(ID, NewProxy);
+}
+
+FMaterialProxyInstance& FRenderTraceProvider::EditMaterialProxy(uint32 ID)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	return MaterialProxies[ID];
+}
+
+TPair<uint32, FPrimitiveSceneInfoRecord&> FRenderTraceProvider::AddPrimitiveSceneInfo(uint64 Address, double Timestamp, bool bAddObserved)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	const uint32 ID = PrimitiveSceneInfos.Num();
+	FPrimitiveSceneInfoRecord& NewRecord = PrimitiveSceneInfos.Emplace_GetRef(Address, Timestamp, bAddObserved);
+	return TPair<uint32, FPrimitiveSceneInfoRecord&>(ID, NewRecord);
+}
+
+FPrimitiveSceneInfoRecord& FRenderTraceProvider::EditPrimitiveSceneInfo(uint32 ID)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	return PrimitiveSceneInfos[ID];
+}
+
+int32 FRenderTraceProvider::GetNumMaterialUpdates() const
+{
+	ReadAccessCheck();
+	return MaterialUpdates.Num();
+}
+
+const FMaterialUpdateRecord& FRenderTraceProvider::GetMaterialUpdate(uint32 ID) const
+{
+	ReadAccessCheck();
+	return MaterialUpdates[ID];
+}
+
+uint32 FRenderTraceProvider::FindMaterialUpdate(uint64 UpdateID) const
+{
+	ReadAccessCheck();
+	const uint32* ID = MaterialUpdatesByID.Find(UpdateID);
+	return ID ? *ID : INVALID_EVENT_ID;
+}
+
+TPair<uint32, FMaterialUpdateRecord&> FRenderTraceProvider::AddMaterialUpdate(uint64 UpdateID, double Timestamp, bool bBeginObserved)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	const uint32 ID = MaterialUpdates.Num();
+	FMaterialUpdateRecord& NewUpdate = MaterialUpdates.Emplace_GetRef(UpdateID, Timestamp, bBeginObserved);
+	MaterialUpdatesByID.Add(UpdateID, ID);
+	return TPair<uint32, FMaterialUpdateRecord&>(ID, NewUpdate);
+}
+
+FMaterialUpdateRecord& FRenderTraceProvider::EditMaterialUpdate(uint32 ID)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	return MaterialUpdates[ID];
+}
+
+int32 FRenderTraceProvider::GetNumNaniteStaleBinScans() const
+{
+	ReadAccessCheck();
+	return NaniteStaleBinScans.Num();
+}
+
+const FNaniteStaleBinScanRecord& FRenderTraceProvider::GetNaniteStaleBinScan(uint32 ID) const
+{
+	ReadAccessCheck();
+	return NaniteStaleBinScans[ID];
+}
+
+TPair<uint32, FNaniteStaleBinScanRecord&> FRenderTraceProvider::AddNaniteStaleBinScan(uint64 ScanID, uint32 ThreadID, double Timestamp)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	const uint32 ID = NaniteStaleBinScans.Num();
+	FNaniteStaleBinScanRecord& NewScan = NaniteStaleBinScans.Emplace_GetRef(ScanID, ThreadID, Timestamp);
+	return TPair<uint32, FNaniteStaleBinScanRecord&>(ID, NewScan);
+}
+
+FNaniteStaleBinScanRecord& FRenderTraceProvider::EditNaniteStaleBinScan(uint32 ID)
+{
+	EditAccessCheck();
+	++MaterialCacheModCount;
+	return NaniteStaleBinScans[ID];
+}
+
+const TCHAR* FRenderTraceProvider::FindString(uint32 StringID) const
+{
+	ReadAccessCheck();
+	const TCHAR* const* FoundString = Strings.Find(StringID);
+	return FoundString ? *FoundString : nullptr;
+}
+
+void FRenderTraceProvider::EnumerateStrings(TFunctionRef<void(uint32, const TCHAR*)> Callback) const
+{
+	ReadAccessCheck();
+	for (const TPair<uint32, const TCHAR*>& Pair : Strings)
+	{
+		Callback(Pair.Key, Pair.Value);
+	}
+}
+
+const TCHAR* FRenderTraceProvider::AddString(uint32 StringID, FStringView String)
+{
+	EditAccessCheck();
+	const TCHAR* StoredString = Session.StoreString(String);
+	Strings.Add(StringID, StoredString);
+	return StoredString;
+}
+
 } //namespace RenderTraceInsights
 } //namespace UE

@@ -25,6 +25,9 @@ public:
 	virtual void ExtendFilterMenu(UE::Insights::Timing::ITimingViewSession& InSession, FMenuBuilder& InMenuBuilder) override;
 	//~ End UE::Insights::Timing::ITimingViewExtender interface
 
+	// The timing view of the Timing Insights tab, used to show times selected in the object views. Null if the tab isn't open.
+	UE::Insights::Timing::ITimingViewSession* GetTimingProfilerSession() const { return TimingProfilerSession; }
+
 private:
 	struct FPerSessionData
 	{
@@ -33,6 +36,8 @@ private:
 
 	// The data we host per-session
 	TMap<UE::Insights::Timing::ITimingViewSession*, FPerSessionData> PerSessionDataMap;
+
+	UE::Insights::Timing::ITimingViewSession* TimingProfilerSession = nullptr;
 };
 
 } //namespace RenderTraceInsights
