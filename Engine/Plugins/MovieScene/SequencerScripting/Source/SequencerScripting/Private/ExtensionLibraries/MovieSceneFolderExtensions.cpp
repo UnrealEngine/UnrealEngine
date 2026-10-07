@@ -3,10 +3,39 @@
 #include "ExtensionLibraries/MovieSceneFolderExtensions.h"
 #include "MovieSceneBindingProxy.h"
 #include "MovieSceneFolder.h"
+#include "Containers/Set.h"
 #include "MovieSceneSequence.h"
 #include "MovieScene.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneFolderExtensions)
+
+namespace UE::MovieScene::Private
+{
+	/** Returns true if Candidate is Folder or any folder below it. Folders already visited are skipped so a corrupt hierarchy terminates. */
+	bool IsFolderOrDescendant(const UMovieSceneFolder* Folder, const UMovieSceneFolder* Candidate, TSet<const UMovieSceneFolder*>& VisitedFolders)
+	{
+		if (Folder == Candidate)
+		{
+			return true;
+		}
+
+		bool bAlreadyVisited = false;
+		VisitedFolders.Add(Folder, &bAlreadyVisited);
+		if (bAlreadyVisited)
+		{
+			return false;
+		}
+
+		for (const UMovieSceneFolder* ChildFolder : Folder->GetChildFolders())
+		{
+			if (ChildFolder && IsFolderOrDescendant(ChildFolder, Candidate, VisitedFolders))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
 
 FName UMovieSceneFolderExtensions::GetFolderName(UMovieSceneFolder* Folder)
 {
@@ -84,6 +113,13 @@ bool UMovieSceneFolderExtensions::AddChildFolder(UMovieSceneFolder* TargetFolder
 	if (!FolderToAdd)
 	{
 		FFrame::KismetExecutionMessage(TEXT("Cannot call AddChildFolder with a null child folder"), ELogVerbosity::Error);
+		return false;
+	}
+
+	TSet<const UMovieSceneFolder*> VisitedFolders;
+	if (UE::MovieScene::Private::IsFolderOrDescendant(FolderToAdd, TargetFolder, VisitedFolders))
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot add a folder to itself or one of its descendants"), ELogVerbosity::Error);
 		return false;
 	}
 
@@ -168,7 +204,18 @@ TArray<FMovieSceneBindingProxy> UMovieSceneFolderExtensions::GetChildObjectBindi
 
 	// Attempt to get the sequence reference from the folder
 	UMovieScene* MovieScene = Cast<UMovieScene>(Folder->GetOuter());
+	if (!MovieScene)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot call GetChildObjectBindings on a folder without an owning movie scene"), ELogVerbosity::Error);
+		return TArray<FMovieSceneBindingProxy>();
+	}
+
 	UMovieSceneSequence* Sequence = Cast<UMovieSceneSequence>(MovieScene->GetOuter());
+	if (!Sequence)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot call GetChildObjectBindings on a movie scene without an owning sequence"), ELogVerbosity::Error);
+		return TArray<FMovieSceneBindingProxy>();
+	}
 
 	for (FGuid ID : Folder->GetChildObjectBindings())
 	{
@@ -186,13 +233,14 @@ bool UMovieSceneFolderExtensions::AddChildObjectBinding(UMovieSceneFolder* Folde
 		return false;
 	}
 
-	if (InObjectBinding.BindingID.IsValid())
+	if (!InObjectBinding.BindingID.IsValid())
 	{
-		Folder->AddChildObjectBinding(InObjectBinding.BindingID);
-		return true;
+		FFrame::KismetExecutionMessage(TEXT("Cannot call AddChildObjectBinding with an invalid binding GUID"), ELogVerbosity::Error);
+		return false;
 	}
 
-	return false;
+	Folder->AddChildObjectBinding(InObjectBinding.BindingID);
+	return true;
 }
 
 bool UMovieSceneFolderExtensions::RemoveChildObjectBinding(UMovieSceneFolder* Folder, const FMovieSceneBindingProxy InObjectBinding)
@@ -203,12 +251,13 @@ bool UMovieSceneFolderExtensions::RemoveChildObjectBinding(UMovieSceneFolder* Fo
 		return false;
 	}
 
-	if (InObjectBinding.BindingID.IsValid())
+	if (!InObjectBinding.BindingID.IsValid())
 	{
-		Folder->RemoveChildObjectBinding(InObjectBinding.BindingID);
-		return true;
+		FFrame::KismetExecutionMessage(TEXT("Cannot call RemoveChildObjectBinding with an invalid binding GUID"), ELogVerbosity::Error);
+		return false;
 	}
 
-	return false;
+	Folder->RemoveChildObjectBinding(InObjectBinding.BindingID);
+	return true;
 }
 
