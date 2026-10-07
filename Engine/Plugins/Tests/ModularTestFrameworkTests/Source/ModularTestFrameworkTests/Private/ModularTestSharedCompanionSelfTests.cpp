@@ -56,6 +56,11 @@ static FString OwnerOf(const FModularTestCompanionOwners& Owners, const TCHAR* R
 	return Ownership ? Ownership->OwnerName : FString();
 }
 
+static FString ResolveRefAsName(const FModularTestUnresolvedPluginRef& CompanionRef)
+{
+	return CompanionRef.ToString();
+}
+
 } // namespace UE::MTF::SharedCompanionSelfTests
 
 #endif // WITH_MODULAR_TEST_RUNNER
@@ -393,6 +398,58 @@ void USelfTest_SharedCompanionClaims_Spec::Define()
 			TEST_ASSERT_TRUE(TEXT("Shared companion is not dropped while the other claimant remains"), Plan.DroppableCompanions.IsEmpty());
 			TEST_REQUIRE_EQUAL_INT(TEXT("One parent result"), Plan.ParentResults.Num(), 1);
 			TEST_ASSERT_TRUE(TEXT("Owner still unmounts"), Plan.ParentResults[0].Outcome == EModularTestUnmountOutcome::Unmounted);
+		});
+
+		// A claimant that lost the election never discovered the companion, so blaming it drops it and frees the companion it still holds.
+		It(TEXT("blames only the elected owner when a shared companion fails discovery"), [this, MakePureDuplicateConfigs, ClaimingParents]()
+		{
+			TMap<FString, FModularTestConfig> Configs = MakePureDuplicateConfigs();
+			FModularTestCompanionOwners OwnerByCompanion;
+
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, ClaimingParents, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			TEST_REQUIRE_EQUAL_STRING(TEXT("ZuluParent won the owner election"), OwnerOf(OwnerByCompanion, TEXT("SharedTests")), TEXT("ZuluParent"));
+
+			const TSet<FString> FailedCompanions = { TEXT("SharedTests") };
+			const TSet<FString> Blamed = FModularTestRunner::CollectParentsBlamedForFailedCompanions(Configs, FailedCompanions, OwnerByCompanion, ResolveRefAsName);
+
+			TEST_ASSERT_TRUE(TEXT("The owner is blamed for the companion it discovered"), Blamed.Contains(TEXT("ZuluParent")));
+			TEST_ASSERT_FALSE(TEXT("The gated-out claimant is not blamed"), Blamed.Contains(TEXT("AlphaParent")));
+		});
+
+		// Blame follows the companion a parent owns, not every companion it names, or one clean companion costs it the others it claims.
+		It(TEXT("does not blame a parent for a failed companion another parent owns"), [this]()
+		{
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, TEXT("AlphaParent"), MakeEntry(TEXT("OwnTests"), {}, TEXT("")));
+			AddParent(Configs, TEXT("AlphaParent"), MakeEntry(TEXT("SharedTests"), { TEXT("UNarrowSuite") }, TEXT("")));
+			AddParent(Configs, TEXT("ZuluParent"), MakeEntry(TEXT("SharedTests"), {}, TEXT("")));
+
+			FModularTestCompanionOwners OwnerByCompanion;
+			const TArray<FString> BothParents = { TEXT("AlphaParent"), TEXT("ZuluParent") };
+
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, BothParents, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			TEST_REQUIRE_EQUAL_STRING(TEXT("AlphaParent owns its own companion"), OwnerOf(OwnerByCompanion, TEXT("OwnTests")), TEXT("AlphaParent"));
+			TEST_REQUIRE_EQUAL_STRING(TEXT("ZuluParent owns the shared companion"), OwnerOf(OwnerByCompanion, TEXT("SharedTests")), TEXT("ZuluParent"));
+
+			const TSet<FString> FailedCompanions = { TEXT("SharedTests") };
+			const TSet<FString> Blamed = FModularTestRunner::CollectParentsBlamedForFailedCompanions(Configs, FailedCompanions, OwnerByCompanion, ResolveRefAsName);
+
+			TEST_ASSERT_FALSE(TEXT("A parent owning a healthy companion escapes blame for one it only claims"), Blamed.Contains(TEXT("AlphaParent")));
+			TEST_ASSERT_TRUE(TEXT("The failed companion's owner is still blamed"), Blamed.Contains(TEXT("ZuluParent")));
+		});
+
+		It(TEXT("blames nobody when no companion failed discovery"), [this, MakePureDuplicateConfigs, ClaimingParents]()
+		{
+			TMap<FString, FModularTestConfig> Configs = MakePureDuplicateConfigs();
+			FModularTestCompanionOwners OwnerByCompanion;
+
+			FModularTestRunner::MergeSharedCompanionClaims(Configs, ClaimingParents, MakeLoadedNames(Configs), OwnerByCompanion);
+
+			const TSet<FString> Blamed = FModularTestRunner::CollectParentsBlamedForFailedCompanions(Configs, TSet<FString>(), OwnerByCompanion, ResolveRefAsName);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("No parent is blamed"), Blamed.Num(), 0);
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER

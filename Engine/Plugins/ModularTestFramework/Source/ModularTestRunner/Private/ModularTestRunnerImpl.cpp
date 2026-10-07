@@ -54,6 +54,9 @@ struct FDiscoveryState
 	FMTFProgressScope ProgressScope;
 	bool bCancelled = false;
 
+	// Needed past discovery so a companion's failure is blamed on its elected owner rather than on every parent that claims it.
+	FModularTestCompanionOwners OwnerByCompanion;
+
 	// Set by RunTests: a cancel before dispatch must then close the run it started.
 	bool bDispatchesRun = false;
 
@@ -416,6 +419,34 @@ TMultiMap<FString, FString> FModularTestRunner::BuildDiscoveryPairs(const TMap<F
 	return DiscoveryPairs;
 }
 
+TSet<FString> FModularTestRunner::CollectParentsBlamedForFailedCompanions(const TMap<FString, FModularTestConfig>& Configs, const TSet<FString>& FailedCompanions, const FModularTestCompanionOwners& Owners, TFunctionRef<FString(const FModularTestUnresolvedPluginRef&)> ResolveCompanionName)
+{
+	TSet<FString> BlamedParents;
+
+	for (const TPair<FString, FModularTestConfig>& Parent : Configs)
+	{
+		for (const FModularTestConfigEntry& Entry : Parent.Value.Entries)
+		{
+			const FString ResolvedCompanion = ResolveCompanionName(Entry.TestPlugin);
+
+			if (!FailedCompanions.Contains(ResolvedCompanion))
+			{
+				continue;
+			}
+
+			// A claimant that lost the election was never asked to discover this companion, so its failure is not that claimant's.
+			const FModularTestCompanionOwner* Ownership = Owners.Find(ResolvedCompanion);
+
+			if (Ownership && Ownership->OwnerName == Parent.Key)
+			{
+				BlamedParents.Add(Parent.Key);
+			}
+		}
+	}
+
+	return BlamedParents;
+}
+
 void FModularTestRunner::AssignSortPriorities(const TArray<FString>& SeedPlugins, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, TMap<FString, int32>& OutNameToPriority)
 {
 	OutNameToPriority.Reset();
@@ -649,7 +680,7 @@ void FModularTestRunner::ListLoadedTests()
 	UE::MTF::Private::GRegisteredExecutor->ListLoadedTests();
 }
 
-void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies, TFunction<void(TArray<FString>)> OnComplete, TFunction<bool()> IsCancelled)
+void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies, FModularTestCompanionOwners& OutOwnerByCompanion, TFunction<void(TArray<FString>)> OnComplete, TFunction<bool()> IsCancelled)
 {
 	FModularTestRegistry::Get().Clear();
 	UE::MTF::ClearActiveTestCompanionPlugins();
@@ -668,12 +699,11 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 	{
 		TMultiMap<FString, FString> AllDiscoveryMap;
 		TArray<FString> PluginNames;
-		FModularTestCompanionOwners OwnerByCompanion;
 	};
 	TSharedRef<FDiscoverTestsCtx> Ctx = MakeShared<FDiscoverTestsCtx>();
 
 	LoadTestCompanions(TestCompanionNames, InOutResolvedNameCache,
-		[Ctx, &InOutTestConfigs, &InOutResolvedNameCache, bFindDependencies, OnComplete = MoveTemp(OnComplete), IsCancelled = MoveTemp(IsCancelled)]
+		[Ctx, &InOutTestConfigs, &InOutResolvedNameCache, bFindDependencies, &OutOwnerByCompanion, OnComplete = MoveTemp(OnComplete), IsCancelled = MoveTemp(IsCancelled)]
 		(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadedTestCompanions) mutable
 		{
 			if (IsCancelled && IsCancelled())
@@ -698,7 +728,7 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 				}
 			}
 
-			auto ContinueAfterCompanionsMounted = [Ctx, &InOutTestConfigs, &InOutResolvedNameCache, bFindDependencies, OnComplete, IsCancelled, LoadedTestCompanions = MoveTemp(LoadedTestCompanions)]() mutable
+			auto ContinueAfterCompanionsMounted = [Ctx, &InOutTestConfigs, &InOutResolvedNameCache, bFindDependencies, &OutOwnerByCompanion, OnComplete, IsCancelled, LoadedTestCompanions = MoveTemp(LoadedTestCompanions)]() mutable
 			{
 				if (IsCancelled && IsCancelled())
 				{
@@ -716,9 +746,9 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 				InOutTestConfigs.GetKeys(ClaimingParents);
 
 				// Electing after the load keeps a companion that never mounted from being pinned to an owner that cannot discover it.
-				MergeSharedCompanionClaims(InOutTestConfigs, ClaimingParents, LoadedCompanionNames, Ctx->OwnerByCompanion);
+				MergeSharedCompanionClaims(InOutTestConfigs, ClaimingParents, LoadedCompanionNames, OutOwnerByCompanion);
 
-				Ctx->AllDiscoveryMap = BuildDiscoveryPairs(InOutTestConfigs, LoadedCompanionNames, Ctx->OwnerByCompanion, Ctx->PluginNames);
+				Ctx->AllDiscoveryMap = BuildDiscoveryPairs(InOutTestConfigs, LoadedCompanionNames, OutOwnerByCompanion, Ctx->PluginNames);
 
 				for (const TPair<FString, FModularTestConfig>& Pair : InOutTestConfigs)
 				{
@@ -744,7 +774,7 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 
 				if (bFindDependencies && Ctx->PluginNames.Num() > 0)
 				{
-					ExpandWithDependencies(Ctx->PluginNames, Ctx->AllDiscoveryMap, InOutResolvedNameCache, InOutTestConfigs, Ctx->OwnerByCompanion, DepMapOut,
+					ExpandWithDependencies(Ctx->PluginNames, Ctx->AllDiscoveryMap, InOutResolvedNameCache, InOutTestConfigs, OutOwnerByCompanion, DepMapOut,
 						[Ctx, OnComplete]() mutable
 						{
 							OnComplete(MoveTemp(Ctx->PluginNames));
@@ -981,10 +1011,15 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 				if (const FString* Reason = ReasonsByCompanion.Find(Companion))
 				{
 					UE::MTF::RecordCompanionFailureReason(Entry.TestPlugin.ToString(), *Reason);
-					DiscoveryFailedPlugins.Add(Config.Key);
 				}
 			}
 		}
+
+		DiscoveryFailedPlugins = FModularTestRunner::CollectParentsBlamedForFailedCompanions(State->Configs, DiscoveryFailedCompanions, State->OwnerByCompanion,
+			[&State](const FModularTestUnresolvedPluginRef& CompanionRef)
+			{
+				return State->ResolvedNameCache.ResolvePluginName(CompanionRef);
+			});
 
 		PluginNames.RemoveAll([&DiscoveryFailedPlugins](const FString& PluginName)
 		{
@@ -1590,7 +1625,7 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 
 					State->Configs = MoveTemp(Configs);
 
-					DiscoverTests(State->Configs, State->ResolvedNameCache, State->Params.bTestDependencies,
+					DiscoverTests(State->Configs, State->ResolvedNameCache, State->Params.bTestDependencies, State->OwnerByCompanion,
 						[State](TArray<FString> PluginNames) mutable
 						{
 							if (State->bCancelled)

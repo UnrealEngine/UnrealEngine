@@ -203,9 +203,9 @@ struct FModularTestRunner
 	/**
 	 * Discover tests and call OnComplete with the sorted resolved plugin list. May span multiple frames
 	 * if a registered IModularTestResolver calls its OnComplete callback asynchronously.
-	 * InOutTestConfigs and InOutResolvedNameCache must remain valid until OnComplete fires.
+	 * InOutTestConfigs, InOutResolvedNameCache and OutOwnerByCompanion must remain valid until OnComplete fires.
 	 */
-	MODULARTESTRUNNER_API static void DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies, TFunction<void(TArray<FString>)> OnComplete, TFunction<bool()> IsCancelled = {});
+	MODULARTESTRUNNER_API static void DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies, FModularTestCompanionOwners& OutOwnerByCompanion, TFunction<void(TArray<FString>)> OnComplete, TFunction<bool()> IsCancelled = {});
 
 	/**
 	 * Joins every registered IModularTestDiscoveryProvider's OnTestCompanionsMounted before calling
@@ -271,6 +271,9 @@ struct FModularTestRunner
 
 	// OutDiscoveryParents also carries parents whose every claim was gated out, which still hold those companions against unmount.
 	MODULARTESTRUNNER_API static TMultiMap<FString, FString> BuildDiscoveryPairs(const TMap<FString, FModularTestConfig>& Configs, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, const FModularTestCompanionOwners& Owners, TArray<FString>& OutDiscoveryParents);
+
+	// Only the elected owner was asked to discover a companion, so a claimant that lost the election is never blamed for its failure.
+	MODULARTESTRUNNER_API static TSet<FString> CollectParentsBlamedForFailedCompanions(const TMap<FString, FModularTestConfig>& Configs, const TSet<FString>& FailedCompanions, const FModularTestCompanionOwners& Owners, TFunctionRef<FString(const FModularTestUnresolvedPluginRef&)> ResolveCompanionName);
 
 	// Callers must pre-populate InOutPluginToTestCompanion with seed plugin -> companion entries; ExpandWithDependencies only adds transitive-dep entries.
 	// InOutOwners must already hold the seed pass's elections: this only merges {DepName}, so an empty map lets a dependency own a companion the seeds discover and register it twice.
