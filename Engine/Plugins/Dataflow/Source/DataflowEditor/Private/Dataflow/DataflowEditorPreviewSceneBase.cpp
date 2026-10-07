@@ -3,6 +3,7 @@
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "AssetEditorModeManager.h"
 #include "Dataflow/DataflowEditor.h"
+#include "Dataflow/DataflowContent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Selection.h"
@@ -41,6 +42,15 @@ namespace UE::Dataflow::Private
 		DataStorage->AddColumn<FVisibleInEditorColumn>(Row);
 		DataStorage->AddColumn<FTableRowParentColumn>(Row);
 		DataStorage->AddColumn<FDataflowSceneTypeColumn>(Row);
+	}
+}
+
+namespace UE::Dataflow
+{
+	FName GetSceneOwnerTagValue(const UDataflowBaseContent* EditorContent)
+	{
+		const UObject* DataflowOwner = EditorContent ? EditorContent->GetDataflowOwner().Get() : nullptr;
+		return DataflowOwner ? FName("DataflowOwner", DataflowOwner->GetUniqueID()) : NAME_None;
 	}
 }
 
@@ -206,7 +216,7 @@ void FDataflowPreviewSceneBase::AddSceneObject(UObject* SceneObject, const bool 
 			}
 			
 			UE::Dataflow::Private::AddObjectColumns(DataStorage, Row, bIsConstruction);
-			DataStorage->AddColumn<FDataflowSceneObjectTag>(Row, GetEditorContent()->GetDataflowOwner()->GetFName());
+			DataStorage->AddColumn<FDataflowSceneObjectTag>(Row, UE::Dataflow::GetSceneOwnerTagValue(GetEditorContent()));
 		}
 	}
 }
@@ -226,7 +236,7 @@ void FDataflowPreviewSceneBase::AddSceneStruct(void* SceneStruct, const TWeakObj
 			}
 
 			UE::Dataflow::Private::AddObjectColumns(DataStorage, Row, bIsConstruction);
-			DataStorage->AddColumn<FDataflowSceneStructTag>(Row, GetEditorContent()->GetDataflowOwner()->GetFName());
+			DataStorage->AddColumn<FDataflowSceneStructTag>(Row, UE::Dataflow::GetSceneOwnerTagValue(GetEditorContent()));
 		}
 	}
 }

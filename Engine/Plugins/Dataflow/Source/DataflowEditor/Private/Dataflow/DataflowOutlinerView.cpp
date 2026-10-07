@@ -36,10 +36,11 @@ TSharedPtr<ISceneOutliner> FDataflowOutlinerView::CreateWidget()
 	using namespace UE::Editor::Outliner;
 
 	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	const FName SceneOwnerTagValue = UE::Dataflow::GetSceneOwnerTagValue(GetEditorContent());
 	
 	const UE::Editor::DataStorage::FQueryDescription RowQueryDescription = 
 		Select()
-		.Where(TColumn<FDataflowSceneObjectTag>(GetEditorContent()->GetDataflowOwner().GetFName()) || TColumn<FDataflowSceneStructTag>(GetEditorContent()->GetDataflowOwner().GetFName()) )
+		.Where(TColumn<FDataflowSceneObjectTag>(SceneOwnerTagValue) || TColumn<FDataflowSceneStructTag>(SceneOwnerTagValue) )
 		.Compile();
 		
 	const TMap<TWeakObjectPtr<const UScriptStruct>, FTedsOutlinerColumnParams> ColumnParams
@@ -102,13 +103,13 @@ TSharedPtr<ISceneOutliner> FDataflowOutlinerView::CreateWidget()
 		LOCTEXT("FilterDataflowElementsDisplayName", "Dataflow Elements"),
 		Storage->RegisterQuery(
 			Select()
-			.Where(TColumn<FDataflowSceneStructTag>(GetEditorContent()->GetDataflowOwner().GetFName()))
+			.Where(TColumn<FDataflowSceneStructTag>(SceneOwnerTagValue))
 			.Compile())));
 	Params.Filters.Add(MakeShared<FTedsOutlinerFilter>("Dataflow Components",
 		LOCTEXT("FilterDataflowComponentsDisplayName", "Dataflow Components"),
 		Storage->RegisterQuery(
 			Select()
-			.Where(TColumn<FDataflowSceneObjectTag>(GetEditorContent()->GetDataflowOwner().GetFName()))
+			.Where(TColumn<FDataflowSceneObjectTag>(SceneOwnerTagValue))
 			.Compile())));
 
 	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, &Params](SSceneOutliner* Outliner)
@@ -183,4 +184,4 @@ void FDataflowOutlinerView::AddReferencedObjects(FReferenceCollector& Collector)
 	FDataflowNodeView::AddReferencedObjects(Collector);
 }
 
-#undef LOCTEXT_NAMESPACE
+#undef LOCTEXT_NAMESPACE
