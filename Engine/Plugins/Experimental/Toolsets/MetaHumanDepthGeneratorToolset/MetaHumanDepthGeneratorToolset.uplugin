@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "MetaHumanDepthGeneratorToolset",
+	"FriendlyName": "MetaHuman Depth Generator Toolset",
 	"Description": "Toolset exposing MetaHuman stereo depth generation for footage capture data to the AI Assistant.",
 	"Category": "Other",
 	"EditorOnly": true,

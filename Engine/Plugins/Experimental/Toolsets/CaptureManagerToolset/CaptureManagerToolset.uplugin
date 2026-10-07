@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "CaptureManagerToolset",
+	"FriendlyName": "Capture Manager Toolset",
 	"Description": "Toolset for ingesting Capture Manager takes (mono/stereo video, LiveLink Face, take archives, calibration) via the AI Assistant.",
 	"Category": "Other",
 	"EditorOnly": true,
