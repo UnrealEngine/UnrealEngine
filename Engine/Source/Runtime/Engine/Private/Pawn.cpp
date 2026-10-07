@@ -18,6 +18,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "GameFramework/PawnMovementComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 #include "DisplayDebugHelpers.h"
 #include "GameFramework/MovementInterface.h"
@@ -42,6 +44,12 @@ FOnPawnBeginPlay APawn::OnPawnBeginPlay;
 namespace UE::Gameplay::CVars
 {
 	extern bool bAlwaysNotifyClientOnControllerChange;
+
+	static bool bIsPawnPushBased = false;
+	static FAutoConsoleVariableRef CVarIsPawnPushBased(
+		TEXT("Pawn.IsPushBased"), bIsPawnPushBased,
+		TEXT("If true, APawn's replicated properties use push-based networking and must be marked dirty when changed."),
+		ECVF_ReadOnly);
 }
 
 APawn::APawn(const FObjectInitializer& ObjectInitializer)
@@ -322,7 +330,14 @@ float APawn::GetDefaultHalfHeight() const
 void APawn::SetRemoteViewPitch(double NewRemoteViewPitch)
 {
 	// Compress pitch to a 16-bit short
-	RemoteViewPitch16 = FRotator::CompressAxisToShort(NewRemoteViewPitch);
+	const uint16 CompressedRemoteViewPitch = FRotator::CompressAxisToShort(NewRemoteViewPitch);
+	if (UE::Gameplay::CVars::bIsPawnPushBased)
+	{
+		COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(APawn, RemoteViewPitch16, CompressedRemoteViewPitch, this);
+		return;
+	}
+
+	RemoteViewPitch16 = CompressedRemoteViewPitch;
 }
 
 
@@ -658,7 +673,14 @@ void APawn::SetPlayerState(APlayerState* NewPlayerState)
 		FSetPlayerStatePawn(PlayerState, nullptr);
 	}
 
-	PlayerState = NewPlayerState;
+	if (UE::Gameplay::CVars::bIsPawnPushBased)
+	{
+		COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(APawn, PlayerState, NewPlayerState, this);
+	}
+	else
+	{
+		PlayerState = NewPlayerState;
+	}
 
 	if (PlayerState)
 	{
@@ -1304,19 +1326,30 @@ void APawn::GetLifetimeReplicatedProps( TArray< FLifetimeProperty > & OutLifetim
 {
 	Super::GetLifetimeReplicatedProps( OutLifetimeProps );
 
-	DOREPLIFETIME( APawn, PlayerState ); 
-	DOREPLIFETIME( APawn, Controller );
+	FDoRepLifetimeParams Params;
+	Params.bIsPushBased = UE::Gameplay::CVars::bIsPawnPushBased;
+
+	DOREPLIFETIME_WITH_PARAMS_FAST(APawn, PlayerState, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(APawn, Controller, Params);
 
 	// Deprecated RemoteViewPitch, still loaded for old replays
+	Params.Condition = COND_ReplayOnly;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	DOREPLIFETIME_CONDITION( APawn, RemoteViewPitch, COND_ReplayOnly );
+	DOREPLIFETIME_WITH_PARAMS_FAST(APawn, RemoteViewPitch, Params);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	DOREPLIFETIME_CONDITION( APawn, RemoteViewPitch16, 	COND_SkipOwner );
+	Params.Condition = COND_SkipOwner;
+	DOREPLIFETIME_WITH_PARAMS_FAST(APawn, RemoteViewPitch16, Params);
 }
 
 void APawn::SetController(AController* InController)
 {
+	if (UE::Gameplay::CVars::bIsPawnPushBased)
+	{
+		COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(APawn, Controller, InController, this);
+		return;
+	}
+
 	Controller = InController;
 }
 

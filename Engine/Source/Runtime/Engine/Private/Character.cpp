@@ -14,7 +14,9 @@
 #include "Engine/CollisionProfile.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/Core/PropertyConditions/PropertyConditions.h"
+#include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 #include "DisplayDebugHelpers.h"
 #include "Engine/Canvas.h"
@@ -37,6 +39,12 @@ FName ACharacter::CapsuleComponentName(TEXT("CollisionCylinder"));
 // CVars
 namespace CharacterCVars
 {
+	static bool bIsCharacterPushBased = false;
+	static FAutoConsoleVariableRef CVarIsCharacterPushBased(
+		TEXT("Character.IsPushBased"), bIsCharacterPushBased,
+		TEXT("If true, ACharacter's replicated properties use push-based networking and must be marked dirty when changed."),
+		ECVF_ReadOnly);
+
 	// Allows characters to include acceleration in the data replicated to sim proxies
 	int32 EnableCharacterAccelerationReplication = 0;
 	static FAutoConsoleVariableRef CVarEnableCharacterAccelerationReplication(
@@ -352,6 +360,12 @@ bool ACharacter::JumpIsAllowedInternal() const
 
 void ACharacter::SetProxyIsJumpForceApplied(const bool bInProxyIsJumpForceApplied)
 {
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(ACharacter, bProxyIsJumpForceApplied, bInProxyIsJumpForceApplied, this);
+		return;
+	}
+
 	bProxyIsJumpForceApplied = bInProxyIsJumpForceApplied;
 }
 
@@ -362,6 +376,12 @@ bool ACharacter::IsCrouched() const
 
 void ACharacter::SetIsCrouched(const bool bInIsCrouched)
 {
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(ACharacter, bIsCrouched, bInIsCrouched, this);
+		return;
+	}
+
 	bIsCrouched = bInIsCrouched;
 }
 
@@ -430,6 +450,12 @@ void ACharacter::OnRep_IsCrouched()
 
 void ACharacter::SetProxyCharacterMovementActive(bool bInActive)
 {
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(ACharacter, bProxyIsCharacterMovementActive, bInActive, this);
+		return;
+	}
+
 	bProxyIsCharacterMovementActive = bInActive;
 }
 
@@ -1269,26 +1295,53 @@ void ACharacter::SetBase(FMovementBaseInterfaceData* MovementBaseInterfaceData, 
 
 void ACharacter::SetReplicatedServerLastTransformUpdateTimeStamp(float InReplicatedServerLastTransformUpdateTimeStamp)
 {
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(ACharacter, ReplicatedServerLastTransformUpdateTimeStamp, InReplicatedServerLastTransformUpdateTimeStamp, this);
+		return;
+	}
+
 	ReplicatedServerLastTransformUpdateTimeStamp = InReplicatedServerLastTransformUpdateTimeStamp; 
 }
 
 void ACharacter::SetReplayLastTransformUpdateTimeStamp(float InReplayLastTransformUpdateTimeStamp)
 {
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(ACharacter, ReplayLastTransformUpdateTimeStamp, InReplayLastTransformUpdateTimeStamp, this);
+		return;
+	}
+
 	ReplayLastTransformUpdateTimeStamp = InReplayLastTransformUpdateTimeStamp;
 }
 
 FBasedMovementInfo& ACharacter::GetReplicatedBasedMovement_Mutable()
 {
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		MARK_PROPERTY_DIRTY_FROM_NAME(ACharacter, ReplicatedBasedMovement, this);
+	}
+
 	return ReplicatedBasedMovement;
 }
 
 void ACharacter::SetReplicatedBasedMovement(const FBasedMovementInfo& InReplicatedBasedMovement)
 {
 	ReplicatedBasedMovement = InReplicatedBasedMovement;
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		MARK_PROPERTY_DIRTY_FROM_NAME(ACharacter, ReplicatedBasedMovement, this);
+	}
 }
 
 void ACharacter::SetReplicatedMovementMode(const uint8 InReplicatedMovementMode)
 {
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(ACharacter, ReplicatedMovementMode, InReplicatedMovementMode, this);
+		return;
+	}
+
 	ReplicatedMovementMode = InReplicatedMovementMode; 
 }
 
@@ -1331,6 +1384,12 @@ FVector ACharacter::GetReplicatedGravityDirection() const
 
 void ACharacter::SetReplicatedGravityDirection(const FVector& InReplicatedGravityDirection)
 {
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(ACharacter, ReplicatedGravityDirection, InReplicatedGravityDirection, this);
+		return;
+	}
+
 	ReplicatedGravityDirection = InReplicatedGravityDirection;
 }
 
@@ -1776,11 +1835,20 @@ FAnimMontageInstance * ACharacter::GetRootMotionAnimMontageInstance() const
 
 FRepRootMotionMontage& ACharacter::GetRepRootMotion_Mutable()
 {
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		MARK_PROPERTY_DIRTY_FROM_NAME(ACharacter, RepRootMotion, this);
+	}
+
 	return RepRootMotion;
 }
 void ACharacter::SetRepRootMotion(const FRepRootMotionMontage& InRepRootMotion)
 {
 	RepRootMotion = InRepRootMotion;
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		MARK_PROPERTY_DIRTY_FROM_NAME(ACharacter, RepRootMotion, this);
+	}
 }
 
 void ACharacter::OnRep_RootMotion()
@@ -2142,16 +2210,25 @@ void ACharacter::GetLifetimeReplicatedProps( TArray< FLifetimeProperty > & OutLi
 	DISABLE_REPLICATED_PROPERTY(ACharacter, JumpMaxHoldTime);
 	DISABLE_REPLICATED_PROPERTY(ACharacter, JumpMaxCount);
 
-	DOREPLIFETIME_CONDITION( ACharacter, RepRootMotion,						COND_SimulatedOnly );
-	DOREPLIFETIME_CONDITION( ACharacter, ReplicatedBasedMovement,			COND_SimulatedOnly );
-	DOREPLIFETIME_CONDITION( ACharacter, ReplicatedServerLastTransformUpdateTimeStamp, COND_SimulatedOnlyNoReplay );
-	DOREPLIFETIME_CONDITION( ACharacter, ReplicatedMovementMode,			COND_SimulatedOnly );
-	DOREPLIFETIME_CONDITION( ACharacter, bIsCrouched,						COND_SimulatedOnly );
-	DOREPLIFETIME_CONDITION( ACharacter, bProxyIsCharacterMovementActive,	COND_SimulatedOnly );
-	DOREPLIFETIME_CONDITION( ACharacter, bProxyIsJumpForceApplied,			COND_SimulatedOnly );
-	DOREPLIFETIME_CONDITION( ACharacter, AnimRootMotionTranslationScale,	COND_SimulatedOnly );
-	DOREPLIFETIME_CONDITION( ACharacter, ReplicatedGravityDirection,		COND_SimulatedOnly );
-	DOREPLIFETIME_CONDITION( ACharacter, ReplayLastTransformUpdateTimeStamp, COND_ReplayOnly );
+	FDoRepLifetimeParams Params;
+	Params.bIsPushBased = CharacterCVars::bIsCharacterPushBased;
+	Params.Condition = COND_SimulatedOnly;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ACharacter, RepRootMotion, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ACharacter, ReplicatedBasedMovement, Params);
+
+	Params.Condition = COND_SimulatedOnlyNoReplay;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ACharacter, ReplicatedServerLastTransformUpdateTimeStamp, Params);
+
+	Params.Condition = COND_SimulatedOnly;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ACharacter, ReplicatedMovementMode, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ACharacter, bIsCrouched, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ACharacter, bProxyIsCharacterMovementActive, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ACharacter, bProxyIsJumpForceApplied, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ACharacter, AnimRootMotionTranslationScale, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ACharacter, ReplicatedGravityDirection, Params);
+
+	Params.Condition = COND_ReplayOnly;
+	DOREPLIFETIME_WITH_PARAMS_FAST(ACharacter, ReplayLastTransformUpdateTimeStamp, Params);
 }
 
 bool ACharacter::IsPlayingRootMotion() const
@@ -2179,6 +2256,12 @@ bool ACharacter::IsPlayingNetworkedRootMotionMontage() const
 
 void ACharacter::SetAnimRootMotionTranslationScale(float InAnimRootMotionTranslationScale)
 {
+	if (CharacterCVars::bIsCharacterPushBased)
+	{
+		COMPARE_ASSIGN_AND_MARK_PROPERTY_DIRTY(ACharacter, AnimRootMotionTranslationScale, InAnimRootMotionTranslationScale, this);
+		return;
+	}
+
 	AnimRootMotionTranslationScale = InAnimRootMotionTranslationScale;
 }
 
