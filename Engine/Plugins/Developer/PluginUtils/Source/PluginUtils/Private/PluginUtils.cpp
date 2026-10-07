@@ -480,9 +480,9 @@ namespace PluginUtils
 			return nullptr;
 		}
 
-		const FString PluginRootFolder = Plugin->CanContainContent() ? Plugin->GetMountedAssetPath() : FString();
+		const FString PluginRootFolder = Plugin->CanContainContent() || Plugin->CanContainVerse() ? Plugin->GetMountedAssetPath() : FString();
 
-		LoadParams.bOutAlreadyLoaded = !bIsNewPlugin && Plugin->IsEnabled() && (PluginRootFolder.IsEmpty() || FPackageName::MountPointExists(PluginRootFolder));
+		LoadParams.bOutAlreadyLoaded = !bIsNewPlugin && Plugin->IsMounted() && (PluginRootFolder.IsEmpty() || FPackageName::MountPointExists(PluginRootFolder));
 
 		// Enable this plugin in the project
 		if (LoadParams.bEnablePluginInProject)
