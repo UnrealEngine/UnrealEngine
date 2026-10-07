@@ -7,6 +7,7 @@
 #include "MVVMBlueprintViewModelContext.h"
 #include "Types/MVVMConversionFunctionValue.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "MVVMEditorSubsystem.generated.h"
 
@@ -25,10 +26,13 @@ struct FMVVMBlueprintPropertyPath;
 struct FMVVMBlueprintViewBinding;
 template <typename T> class TSubclassOf;
 
+class FWidgetBlueprintEditor;
+class UBlueprint;
 class UEdGraph;
 class UK2Node_CallFunction;
 class UMVVMBlueprintViewEvent;
 class UMVVMBlueprintViewCondition;
+class UUserWidget;
 class UWidgetBlueprint;
 
 /** */
@@ -190,6 +194,104 @@ public:
 
 	UE_API FGuid GetFirstBindingThatUsesViewModel(const UWidgetBlueprint* WidgetBlueprint, FGuid ViewModelId) const;
 	static UE_API FString GetDefaultViewModelName(const UClass* ViewModelClass);
+
+	// ----- Designer-time binding preview (panel-level eye toggle in View Bindings) -----
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnBlueprintPreviewActiveChanged, const UWidgetBlueprint* /*WidgetBlueprint*/);
+
+	/** Fires when SetBlueprintPreviewActive changes the active state for any WBP. */
+	FOnBlueprintPreviewActiveChanged OnBlueprintPreviewActiveChanged;
+
+	/**
+	 * True when design-time preview is active for this WBP. Always false while the per-user
+	 * Enable Design-Time View Model Preview setting is off; otherwise falls back to the project-setting
+	 * default for WBPs the user hasn't toggled.
+	 */
+	UE_API bool IsBlueprintPreviewActive(const UWidgetBlueprint* WidgetBlueprint) const;
+
+	/**
+	 * Toggle design-time preview for this WBP. Drives the compiled design-time view (on) or
+	 * uninitializes it and rebuilds the preview (off), and broadcasts OnBlueprintPreviewActiveChanged.
+	 * No-ops while the per-user Enable Design-Time View Model Preview setting is off.
+	 */
+	UE_API void SetBlueprintPreviewActive(const UWidgetBlueprint* WidgetBlueprint, bool bActive);
+
+	/**
+	 * Re-sync open WBP editors after the per-user Enable Design-Time View Model Preview setting changes: applies
+	 * or clears the preview for every WBP whose local toggle is on and broadcasts
+	 * OnBlueprintPreviewActiveChanged for each.
+	 */
+	UE_API void NotifyDesignerPreviewUserSettingChanged();
+
+	/** Get or allocate the transient design-time view-model instance for (WidgetBlueprint, ViewModelGuid). Cached for the editor session. */
+	UE_API UObject* GetOrCreatePreviewViewModel(
+		const UWidgetBlueprint* WidgetBlueprint,
+		FGuid ViewModelGuid,
+		UClass* ViewModelClass,
+		UUserWidget* DesignTimeWidget);
+
+	/** Drop the cached preview view-model instances for the given WBP (or all, when WidgetBlueprint is null). Used on Blueprint recompile and on WBP editor close. */
+	UE_API void InvalidatePreviewViewModels(const UWidgetBlueprint* WidgetBlueprint);
+
+	/** Set the design-time UUserWidget the canvas hooks supply us with. Cleared on tab close. */
+	UE_API void SetDesignTimePreviewWidget(const UWidgetBlueprint* WidgetBlueprint, UUserWidget* DesignTimeWidget);
+
+	/** Get the registered design-time UUserWidget (or nullptr if none is bound). */
+	UE_API UUserWidget* GetDesignTimePreviewWidget(const UWidgetBlueprint* WidgetBlueprint) const;
+
+	/** Register the FWidgetBlueprintEditor that owns this WBP so the preview can request preview rebuilds. */
+	UE_API void SetWidgetBlueprintEditor(const UWidgetBlueprint* WidgetBlueprint, TSharedPtr<FWidgetBlueprintEditor> BlueprintEditor);
+
+	/** Resolve the FWidgetBlueprintEditor previously registered for this WBP, or null if none. */
+	UE_API TSharedPtr<FWidgetBlueprintEditor> GetWidgetBlueprintEditor(const UWidgetBlueprint* WidgetBlueprint) const;
+
+	/**
+	 * True when the authored view (bindings, viewmodels, events, conditions) changed since the
+	 * WBP's last successful compile. The preview shows "compile to preview" instead of presenting
+	 * last-compiled results as fresh. Value-only edits never trip this.
+	 */
+	UE_API bool IsPreviewStale(const UWidgetBlueprint* WidgetBlueprint) const;
+
+	/**
+	 * Re-drive the compiled-view preview of every WBP whose preview is active, on the next editor
+	 * tick. Called after Blueprint reinstancing so live previews never keep executing against
+	 * replaced classes (e.g. a viewmodel blueprint recompile while the designer is open).
+	 */
+	UE_API void RefreshActivePreviews();
+
+	/** Drop cached preview view-models that reinstancing replaced, and re-drive previews only if it touched them. */
+	UE_API void HandleObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
+
+private:
+	void HandleBlueprintViewAuthoringChanged(TWeakObjectPtr<const UWidgetBlueprint> WeakWidgetBlueprint);
+	void HandleWidgetBlueprintCompiled(UBlueprint* Blueprint);
+	void BindPreviewStaleTracking(const UWidgetBlueprint* WidgetBlueprint);
+	void UnbindPreviewStaleTracking(const UWidgetBlueprint* WidgetBlueprint);
+
+private:
+	struct FPreviewViewModelKey
+	{
+		TWeakObjectPtr<const UWidgetBlueprint> WidgetBlueprint;
+		FGuid ViewModelGuid;
+
+		bool operator==(const FPreviewViewModelKey& Other) const
+		{
+			return WidgetBlueprint == Other.WidgetBlueprint && ViewModelGuid == Other.ViewModelGuid;
+		}
+		friend uint32 GetTypeHash(const FPreviewViewModelKey& Key)
+		{
+			return HashCombine(GetTypeHash(Key.WidgetBlueprint), GetTypeHash(Key.ViewModelGuid));
+		}
+	};
+
+	TMap<TWeakObjectPtr<const UWidgetBlueprint>, bool> PreviewActiveByBlueprint;
+	// Strong handles: the transient preview view-models are owned by this cache (outered to the
+	// subsystem) so GC can never silently reset the preview; released by explicit invalidation.
+	TMap<FPreviewViewModelKey, TStrongObjectPtr<UObject>> PreviewViewModelCache;
+	TMap<TWeakObjectPtr<const UWidgetBlueprint>, TWeakObjectPtr<UUserWidget>> DesignTimePreviewWidgets;
+	TMap<TWeakObjectPtr<const UWidgetBlueprint>, TWeakPtr<FWidgetBlueprintEditor>> RegisteredBlueprintEditors;
+	TSet<TWeakObjectPtr<const UWidgetBlueprint>> StalePreviewBlueprints;
+	bool bRefreshActivePreviewsPending = false;
 
 private:
 	mutable TUniquePtr<UE::MVVM::ConversionFunctionLibrary::FCollection> ConversionFunctionCollection;

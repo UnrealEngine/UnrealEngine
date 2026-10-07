@@ -572,6 +572,40 @@ public:
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<FString> ListWidgetViewEvents(UWidgetBlueprint* WidgetBlueprint);
 
+	/*
+	Turns the View Bindings design-time preview on or off for a WidgetBlueprint, exactly like the
+	eye toggle on the View Bindings panel toolbar. The WidgetBlueprint's designer must be open for
+	the canvas to update; the state is stored either way. No-ops while the per-user Enable
+	Design-Time View Model Preview editor preference is off.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param bActive - True to enable the design-time preview, false to disable it.
+	@return True if the preview state matches bActive after the call.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static bool SetWidgetPreviewActive(UWidgetBlueprint* WidgetBlueprint, bool bActive);
+
+	/*
+	Reads the View Bindings design-time preview toggle state for a WidgetBlueprint.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@return True when the design-time preview is active.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
+	static bool GetWidgetPreviewActive(UWidgetBlueprint* WidgetBlueprint);
+
+	/*
+	Exports a property value from the live design-time preview widget of an open WidgetBlueprint
+	designer. Use after SetWidgetPreviewActive to assert what the binding preview wrote to the canvas.
+
+	@param WidgetBlueprint - WidgetBlueprint whose designer is open
+	@param WidgetName - Name of the widget in the tree to read from; None reads from the preview UUserWidget itself.
+	@param PropertyName - Name of the property to export.
+	@return The property value as exported text; empty on failure (a script error is raised).
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
+	static FString ReadPreviewWidgetProperty(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, FName PropertyName);
+
 	//~ Begin UToolsetDefinition
 	// Hides CreateViewModel (authors a new asset) when the host is restricted.
 	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;

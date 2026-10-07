@@ -283,7 +283,7 @@ public:
 	struct FContextSourceInfo
 	{
 		// View info will only be set if a user widget was found that has the same class/name in it's view
-		const UMVVMView* View = nullptr;
+		UMVVMView* View = nullptr;
 		FMVVMView_SourceKey SourceKey;
 
 		// User Widget will always be valid if Source is valid or if the View is valid
@@ -662,6 +662,7 @@ public:
 	UE_API virtual void Construct(UUserWidget* UserWidget) override;
 	UE_API virtual void Destruct(UUserWidget* UserWidget) override;
 #if WITH_EDITOR
+	UE_API virtual void InitializeInEditor(UUserWidget* UserWidget) override;
 	UE_API virtual void BeginDestroy() override;
 #endif
 	//~ End UWidgetBlueprintGeneratedClassExtension
@@ -798,10 +799,20 @@ public:
 #endif
 
 private:
+	UE_API void LoadBindingLibrary();
+
 #if WITH_EDITOR
 	UE_API void HandleBlueprintCompiled();
 	UE_API void ReloadIfDirty() const;
 	std::atomic<bool> BindingLibraryDirty = false;
+
+	/**
+	 * A design-time (designer canvas) view attached via InitializeInEditor holds the binding
+	 * library loaded outside the Construct/Destruct ViewCounter pairing - design-time widgets
+	 * never Destruct (GC-only teardown), so while set the library must not unload when the
+	 * runtime counter reaches zero.
+	 */
+	bool bLibraryLoadedForDesignTime = false;
 #endif
 
 private:

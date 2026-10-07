@@ -9,6 +9,7 @@
 #include "Bindings/MVVMBindingHelper.h"
 #include "Bindings/MVVMConversionFunctionHelper.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "Editor/EditorEngine.h"
@@ -1249,4 +1250,86 @@ TArray<FString> UMVVMToolset::ListWidgetViewEvents(UWidgetBlueprint* WidgetBluep
 	}
 
 	return OutEventProperties;
+}
+
+bool UMVVMToolset::SetWidgetPreviewActive(UWidgetBlueprint* WidgetBlueprint, bool bActive)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to set preview active. Invalid widget blueprint."));
+		return false;
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to set preview active. UMVVMEditorSubsystem not loaded."));
+		return false;
+	}
+
+	MVVMEditorSubsystem->SetBlueprintPreviewActive(WidgetBlueprint, bActive);
+	return MVVMEditorSubsystem->IsBlueprintPreviewActive(WidgetBlueprint) == bActive;
+}
+
+bool UMVVMToolset::GetWidgetPreviewActive(UWidgetBlueprint* WidgetBlueprint)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to get preview state. Invalid widget blueprint."));
+		return false;
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to get preview state. UMVVMEditorSubsystem not loaded."));
+		return false;
+	}
+
+	return MVVMEditorSubsystem->IsBlueprintPreviewActive(WidgetBlueprint);
+}
+
+FString UMVVMToolset::ReadPreviewWidgetProperty(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, FName PropertyName)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to read preview property. Invalid widget blueprint."));
+		return FString();
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to read preview property. UMVVMEditorSubsystem not loaded."));
+		return FString();
+	}
+
+	UUserWidget* DesignTimeWidget = MVVMEditorSubsystem->GetDesignTimePreviewWidget(WidgetBlueprint);
+	if (!IsValid(DesignTimeWidget))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to read preview property. No design-time preview widget for '%s' - is its designer open?"), *WidgetBlueprint->GetName()));
+		return FString();
+	}
+
+	UObject* Container = DesignTimeWidget;
+	if (!WidgetName.IsNone())
+	{
+		Container = DesignTimeWidget->GetWidgetFromName(WidgetName);
+		if (!IsValid(Container))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to read preview property. Widget '%s' not found on the preview widget."), *WidgetName.ToString()));
+			return FString();
+		}
+	}
+
+	const FProperty* Property = Container->GetClass()->FindPropertyByName(PropertyName);
+	if (!Property)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to read preview property. Property '%s' not found on '%s'."), *PropertyName.ToString(), *Container->GetClass()->GetName()));
+		return FString();
+	}
+
+	FString Out;
+	Property->ExportText_InContainer(0, Out, Container, nullptr, nullptr, PPF_None);
+	return Out;
 }

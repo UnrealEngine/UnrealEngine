@@ -61,6 +61,13 @@ using FRecursiveDetctionElement = TTuple<const UObject*, FMVVMViewClass_BindingK
 TArray<FRecursiveDetctionElement> RecursiveDetector;
 } // namespace
 
+bool UMVVMView::IsDesignTimeView() const
+{
+	const UUserWidget* UserWidget = GetUserWidget();
+	return UserWidget && UserWidget->IsDesignTime();
+}
+
+
 void UMVVMView::ConstructView(const UMVVMViewClass* InGeneratedViewClass)
 {
 	ensure(GeneratedViewClass == nullptr);
@@ -194,22 +201,28 @@ void UMVVMView::InitializeSources()
 		InitializeSourceBindingsCommon();
 	}
 
-	const TArrayView<const TObjectPtr<UMVVMViewClassExtension>> ClassExtensions = GeneratedViewClass->GetViewClassExtensions();
-	check(ClassExtensions.Num() == Extensions.Num());
-	for (int32 Index = 0; Index < ClassExtensions.Num(); ++Index)
+	// Design time never ran Construct, so the per-view Extensions copies don't exist and the
+	// view-class-extension callbacks (runtime widget behaviors) must not run.
+	if (!IsDesignTimeView())
 	{
-		ClassExtensions[Index]->OnSourcesInitialized(GetUserWidget(), this, Extensions[Index]);
-	}
-
-	if (GeneratedViewClass->DoesInitializeBindingsOnConstruct())
-	{
+		const TArrayView<const TObjectPtr<UMVVMViewClassExtension>> ClassExtensions = GeneratedViewClass->GetViewClassExtensions();
+		check(ClassExtensions.Num() == Extensions.Num());
 		for (int32 Index = 0; Index < ClassExtensions.Num(); ++Index)
 		{
-			ClassExtensions[Index]->OnBindingsInitialized(GetUserWidget(), this, Extensions[Index]);
+			ClassExtensions[Index]->OnSourcesInitialized(GetUserWidget(), this, Extensions[Index]);
+		}
+
+		if (GeneratedViewClass->DoesInitializeBindingsOnConstruct())
+		{
+			for (int32 Index = 0; Index < ClassExtensions.Num(); ++Index)
+			{
+				ClassExtensions[Index]->OnBindingsInitialized(GetUserWidget(), this, Extensions[Index]);
+			}
 		}
 	}
 
-	if (GeneratedViewClass->DoesListenToViewModelCollectionChanged())
+	// No global collection exists at design time (no game instance) - skip the lookup outright.
+	if (GeneratedViewClass->DoesListenToViewModelCollectionChanged() && !IsDesignTimeView())
 	{
 		if (UMVVMViewModelCollectionObject* Collection = UE::MVVM::Private::GetGlobalCollection(GetUserWidget()))
 		{
@@ -235,14 +248,19 @@ void UMVVMView::UninitializeSources()
 		UninitializeBindings();
 	}
 
-	const TArrayView<const TObjectPtr<UMVVMViewClassExtension>> ClassExtensions = GeneratedViewClass->GetViewClassExtensions();
-	check(ClassExtensions.Num() == Extensions.Num());
-	for (int32 Index = 0; Index < ClassExtensions.Num(); ++Index)
+	// See InitializeSources: no per-view Extensions copies exist at design time.
+	if (!IsDesignTimeView())
 	{
-		ClassExtensions[Index]->OnSourcesUninitialized(GetUserWidget(), this, Extensions[Index]);
+		const TArrayView<const TObjectPtr<UMVVMViewClassExtension>> ClassExtensions = GeneratedViewClass->GetViewClassExtensions();
+		check(ClassExtensions.Num() == Extensions.Num());
+		for (int32 Index = 0; Index < ClassExtensions.Num(); ++Index)
+		{
+			ClassExtensions[Index]->OnSourcesUninitialized(GetUserWidget(), this, Extensions[Index]);
+		}
 	}
 
-	if (GeneratedViewClass->DoesListenToViewModelCollectionChanged())
+	// Mirrors InitializeSources: nothing was registered at design time.
+	if (GeneratedViewClass->DoesListenToViewModelCollectionChanged() && !IsDesignTimeView())
 	{
 		if (UMVVMViewModelCollectionObject* Collection = UE::MVVM::Private::GetGlobalCollection(GetUserWidget()))
 		{
@@ -464,11 +482,15 @@ void UMVVMView::InitializeBindings()
 
 	InitializeSourceBindingsCommon();
 
-	const TArrayView<const TObjectPtr<UMVVMViewClassExtension>> ClassExtensions = GeneratedViewClass->GetViewClassExtensions();
-	check(ClassExtensions.Num() == Extensions.Num());
-	for (int32 Index = 0; Index < ClassExtensions.Num(); ++Index)
+	// See InitializeSources: no per-view Extensions copies exist at design time.
+	if (!IsDesignTimeView())
 	{
-		ClassExtensions[Index]->OnBindingsInitialized(GetUserWidget(), this, Extensions[Index]);
+		const TArrayView<const TObjectPtr<UMVVMViewClassExtension>> ClassExtensions = GeneratedViewClass->GetViewClassExtensions();
+		check(ClassExtensions.Num() == Extensions.Num());
+		for (int32 Index = 0; Index < ClassExtensions.Num(); ++Index)
+		{
+			ClassExtensions[Index]->OnBindingsInitialized(GetUserWidget(), this, Extensions[Index]);
+		}
 	}
 }
 
@@ -477,7 +499,8 @@ void UMVVMView::InitializeSourceBindingsCommon()
 {
 	ensure(bHasDefaultTickBinding == false);
 
-	if (ValidSources != 0) // If one source is property initialized, we assumed that at least one binding was registered.
+	// Design time forces Immediate execution and never registers with the binding subsystem.
+	if (ValidSources != 0 && !IsDesignTimeView()) // If one source is property initialized, we assumed that at least one binding was registered.
 	{
 		static IConsoleVariable* CVarDefaultExecutionMode = IConsoleManager::Get().FindConsoleVariable(TEXT("MVVM.DefaultExecutionMode"));
 		bHasDefaultTickBinding = ensure(CVarDefaultExecutionMode) ? (EMVVMExecutionMode)CVarDefaultExecutionMode->GetInt() == EMVVMExecutionMode::Tick : false;
@@ -503,11 +526,15 @@ void UMVVMView::UninitializeBindings()
 
 	bBindingsInitialized = false;
 
-	const TArrayView<const TObjectPtr<UMVVMViewClassExtension>> ClassExtensions = GeneratedViewClass->GetViewClassExtensions();
-	check(ClassExtensions.Num() == Extensions.Num());
-	for (int32 Index = 0; Index < ClassExtensions.Num(); ++Index)
+	// See InitializeSources: no per-view Extensions copies exist at design time.
+	if (!IsDesignTimeView())
 	{
-		ClassExtensions[Index]->OnBindingsUninitialized(GetUserWidget(), this, Extensions[Index]);
+		const TArrayView<const TObjectPtr<UMVVMViewClassExtension>> ClassExtensions = GeneratedViewClass->GetViewClassExtensions();
+		check(ClassExtensions.Num() == Extensions.Num());
+		for (int32 Index = 0; Index < ClassExtensions.Num(); ++Index)
+		{
+			ClassExtensions[Index]->OnBindingsUninitialized(GetUserWidget(), this, Extensions[Index]);
+		}
 	}
 
 	const TArrayView<const FMVVMViewClass_Source> ClassSources = GeneratedViewClass->GetSources();
@@ -610,7 +637,9 @@ void UMVVMView::InitializeSourceBindings(FMVVMView_SourceKey SourceKey, bool bRu
 			}
 		}
 
-		if (ClassSource.HasTickBindings())
+		// The binding subsystem stores raw view pointers and a design-time view is reclaimed by
+		// GC only (no Destruct); design time forces Immediate execution instead of registering.
+		if (ClassSource.HasTickBindings() && !IsDesignTimeView())
 		{
 			++NumberOfSourceWithTickBinding;
 			if (NumberOfSourceWithTickBinding == 1 && !bHasDefaultTickBinding)
@@ -619,7 +648,9 @@ void UMVVMView::InitializeSourceBindings(FMVVMView_SourceKey SourceKey, bool bRu
 			}
 		}
 	}
-	else if (!ClassSource.IsOptional())
+	// Sources whose creation mode needs game state skip quietly at design time; that must not
+	// spam the message log on every designer preview rebuild.
+	else if (!ClassSource.IsOptional() && !IsDesignTimeView())
 	{
 		UE::MVVM::FMessageLog Log(GetUserWidget());
 		Log.Error(FText::Format(LOCTEXT("InitializeBindingFailInvalidSource", "The source '{0}' is invalid and could not initialize the bindings.")
@@ -667,7 +698,8 @@ void UMVVMView::UninitializeSourceBindings(FMVVMViewClass_SourceKey SourceKey, c
 			));
 		}
 
-		if (ClassSource.HasTickBindings())
+		// Mirrors InitializeSourceBindings: design time never registered with the subsystem.
+		if (ClassSource.HasTickBindings() && !IsDesignTimeView())
 		{
 			--NumberOfSourceWithTickBinding;
 			check(NumberOfSourceWithTickBinding >= 0);
@@ -852,7 +884,9 @@ void UMVVMView::ExecuteBindingInternal(const FMVVMViewClass_SourceBinding& Sourc
 	const FMVVMViewClass_Binding& ClassBinding = GeneratedViewClass->GetBinding(SourceBinding.GetBindingKey());
 	if (ensure(ClassBinding.IsOneWay()))
 	{
-		const EMVVMExecutionMode ExecutionMode = ClassBinding.GetExecuteMode();
+		// Design time forces Immediate: Delayed/Tick would register with UMVVMBindingSubsystem,
+		// which stores raw view pointers a GC-only-reclaimed design-time view can't guarantee.
+		const EMVVMExecutionMode ExecutionMode = IsDesignTimeView() ? EMVVMExecutionMode::Immediate : ClassBinding.GetExecuteMode();
 		if (ExecutionMode == EMVVMExecutionMode::Immediate)
 		{
 			// Test for recursivity
@@ -1048,7 +1082,9 @@ bool UMVVMView::SetSourceInternal(FMVVMViewClass_SourceKey ClassSourceKey, TScri
 		Log.Error(FText::Format(LOCTEXT("SetViewModelCannotBeEvalaute", "The new viewmodel {0} cannot be evaluated again."), FText::FromName(ClassSource.GetName())));
 		return false;
 	}
-	else if (!bForDynamicSource && !ClassSource.CanBeSet())
+	// The designer preview injects transient view-model instances into every source, including
+	// ones that don't author a public setter; allow that at design time only.
+	else if (!bForDynamicSource && !ClassSource.CanBeSet() && !IsDesignTimeView())
 	{
 		UE::MVVM::FMessageLog Log(GetUserWidget());
 		Log.Error(FText::Format(LOCTEXT("SetViewModelCannotBeSet", "The new viewmodel {0} cannot be set."), FText::FromName(ClassSource.GetName())));
@@ -1062,6 +1098,22 @@ bool UMVVMView::SetSourceInternal(FMVVMViewClass_SourceKey ClassSourceKey, TScri
 		Log.Error(LOCTEXT("SetViewModelInvalidValueType", "The new viewmodel is not of the expected type."));
 		UE_LOGF(LogMVVM, Error, "The viewmodel name '%ls' is invalid for the view '%ls'", *ClassSource.GetName().ToString(), *GetFullName());
 		return false;
+	}
+
+	if (!bForDynamicSource && ClassSource.IsContextReference() && ClassSource.IsViewModel())
+	{
+		FMVVMViewClass_Source::FContextSourceInfo OwnerInfo = ClassSource.GetContextSourceInfo(GetUserWidget());
+		if (OwnerInfo.View && OwnerInfo.View != this && OwnerInfo.UserWidget == GetUserWidget() && !OwnerInfo.View->GetViewClass()->GetSource(OwnerInfo.SourceKey.GetIndex()).IsContextReference())
+		{
+			if (!OwnerInfo.View->SetSourceInternal(FMVVMViewClass_SourceKey(OwnerInfo.SourceKey.GetIndex()), NewValue, false))
+			{
+				return false;
+			}
+			if (ViewSource.Source == NewValue.GetObject())
+			{
+				return true;
+			}
+		}
 	}
 
 	UObject* PreviousValue = ViewSource.Source;
@@ -1223,6 +1275,13 @@ void UMVVMView::HandleViewModelCollectionChanged()
 void UMVVMView::InitializeEvents()
 {
 	if (bEventsInitialized)
+	{
+		return;
+	}
+
+	// Events wire widget blueprint functions to viewmodel delegates - out of scope for the
+	// designer canvas preview, which only shows bound values.
+	if (IsDesignTimeView())
 	{
 		return;
 	}

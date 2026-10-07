@@ -4,7 +4,11 @@
 
 #include "Bindings/MVVMBindingHelper.h"
 #include "Bindings/MVVMConversionFunctionHelper.h"
+#include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "Designer/MVVMDesignerPreview.h"
+#include "MVVMBlueprintViewBinding.h"
+#include "WidgetBlueprintEditor.h"
 #include "BlueprintActionDatabase.h"
 #include "BlueprintActionFilter.h"
 #include "BlueprintNodeSpawner.h"
@@ -26,9 +30,11 @@
 #include "MVVMBlueprintViewEvent.h"
 #include "MVVMBlueprintViewCondition.h"
 #include "MVVMDeveloperProjectSettings.h"
+#include "MVVMEditorUserSettings.h"
 #include "MVVMSubsystem.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "ScopedTransaction.h"
+#include "TimerManager.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ScopedSlowTask.h"
@@ -2204,6 +2210,403 @@ FGuid UMVVMEditorSubsystem::GetFirstBindingThatUsesViewModel(const UWidgetBluepr
 		}
 	}
 	return FGuid();
+}
+
+// ----- Designer-time binding preview --------------------------------------------------
+
+bool UMVVMEditorSubsystem::IsBlueprintPreviewActive(const UWidgetBlueprint* WidgetBlueprint) const
+{
+	if (!GetDefault<UMVVMEditorUserSettings>()->bEnableDesignTimeViewModelPreview)
+	{
+		return false;
+	}
+	if (!WidgetBlueprint)
+	{
+		return false;
+	}
+	if (const bool* Found = PreviewActiveByBlueprint.Find(WidgetBlueprint))
+	{
+		return *Found;
+	}
+	return GetDefault<UMVVMDeveloperProjectSettings>()->bDesignerPreviewActiveByDefault;
+}
+
+void UMVVMEditorSubsystem::SetBlueprintPreviewActive(const UWidgetBlueprint* WidgetBlueprint, bool bActive)
+{
+	if (!GetDefault<UMVVMEditorUserSettings>()->bEnableDesignTimeViewModelPreview)
+	{
+		return;
+	}
+	if (!WidgetBlueprint)
+	{
+		return;
+	}
+
+	// Only an effective state change records a per-WBP override; a no-op call must not detach
+	// the WBP from mid-session changes to the project-level default.
+	const bool bWasActive = IsBlueprintPreviewActive(WidgetBlueprint);
+	if (bWasActive == bActive)
+	{
+		return;
+	}
+	PreviewActiveByBlueprint.Add(WidgetBlueprint, bActive);
+
+	if (UUserWidget* DesignTimeWidget = GetDesignTimePreviewWidget(WidgetBlueprint))
+	{
+		if (bActive)
+		{
+			// A WBP never compiled with a view returns false and the rows show "compile to preview".
+			UE::MVVM::FMVVMDesignerPreview::EditorDriveCompiledView(WidgetBlueprint, DesignTimeWidget);
+		}
+		else
+		{
+			// Stop listening to the transient view-models before the rebuild, then restore the
+			// authored canvas: setter-based writes can't be cleanly inverted, so rebuild the
+			// preview from archetype. RefreshPreview synchronously destroys + recreates;
+			// OnWidgetPreviewReady then re-fires the apply path, which the module handler gates
+			// on IsBlueprintPreviewActive (now false).
+			UE::MVVM::FMVVMDesignerPreview::EditorReleaseCompiledView(DesignTimeWidget);
+			if (TSharedPtr<FWidgetBlueprintEditor> Editor = GetWidgetBlueprintEditor(WidgetBlueprint))
+			{
+				Editor->RefreshPreview();
+			}
+		}
+	}
+
+	OnBlueprintPreviewActiveChanged.Broadcast(WidgetBlueprint);
+}
+
+void UMVVMEditorSubsystem::NotifyDesignerPreviewUserSettingChanged()
+{
+	const bool bUserEnabled = GetDefault<UMVVMEditorUserSettings>()->bEnableDesignTimeViewModelPreview;
+	for (const TPair<TWeakObjectPtr<const UWidgetBlueprint>, TWeakPtr<FWidgetBlueprintEditor>>& Pair : RegisteredBlueprintEditors)
+	{
+		const UWidgetBlueprint* WidgetBlueprint = Pair.Key.Get();
+		if (!WidgetBlueprint)
+		{
+			continue;
+		}
+
+		// Only WBPs whose local toggle (or the project default) is on flip effective state with the
+		// user setting; IsBlueprintPreviewActive can't answer this since it already folds in the gate.
+		const bool* Found = PreviewActiveByBlueprint.Find(WidgetBlueprint);
+		const bool bLocallyActive = Found ? *Found : GetDefault<UMVVMDeveloperProjectSettings>()->bDesignerPreviewActiveByDefault;
+		if (!bLocallyActive)
+		{
+			continue;
+		}
+
+		if (bUserEnabled)
+		{
+			if (UUserWidget* DesignTimeWidget = GetDesignTimePreviewWidget(WidgetBlueprint))
+			{
+				UE::MVVM::FMVVMDesignerPreview::EditorDriveCompiledView(WidgetBlueprint, DesignTimeWidget);
+			}
+		}
+		else
+		{
+			// Same clean-off path as SetBlueprintPreviewActive: stop the compiled view, then rebuild
+			// the preview from archetype so no written values linger; the re-apply on
+			// OnWidgetPreviewReady no-ops while gated off.
+			UE::MVVM::FMVVMDesignerPreview::EditorReleaseCompiledView(GetDesignTimePreviewWidget(WidgetBlueprint));
+			if (TSharedPtr<FWidgetBlueprintEditor> Editor = Pair.Value.Pin())
+			{
+				Editor->RefreshPreview();
+			}
+		}
+		OnBlueprintPreviewActiveChanged.Broadcast(WidgetBlueprint);
+	}
+
+	// Reinstancing is ignored while the opt-in is off, so nothing cached may outlive it.
+	if (!bUserEnabled)
+	{
+		InvalidatePreviewViewModels(nullptr);
+	}
+}
+
+UObject* UMVVMEditorSubsystem::GetOrCreatePreviewViewModel(const UWidgetBlueprint* WidgetBlueprint, FGuid ViewModelGuid, UClass* ViewModelClass, UUserWidget* DesignTimeWidget)
+{
+	if (!WidgetBlueprint || !ViewModelGuid.IsValid() || !ViewModelClass || !DesignTimeWidget)
+	{
+		return nullptr;
+	}
+	if (ViewModelClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		return nullptr;
+	}
+
+	const FPreviewViewModelKey Key{ WidgetBlueprint, ViewModelGuid };
+	if (TStrongObjectPtr<UObject>* Found = PreviewViewModelCache.Find(Key))
+	{
+		UObject* Cached = Found->Get();
+		// Reparenting a view-model context keeps its guid but changes its class; a cached
+		// instance of the old class is a miss, not a hit.
+		if (Cached && Cached->GetClass() == ViewModelClass)
+		{
+			return Cached;
+		}
+		PreviewViewModelCache.Remove(Key);
+	}
+
+	// Outered to the subsystem, not the design-time widget: the instance must outlive preview
+	// rebuilds (values persist across widget-property edits) and its lifetime is exactly this
+	// cache's - a strong handle plus explicit invalidation on recompile and editor close.
+	UObject* NewInstance = NewObject<UObject>(this, ViewModelClass, NAME_None, RF_Transient);
+	if (NewInstance)
+	{
+		PreviewViewModelCache.Add(Key, TStrongObjectPtr<UObject>(NewInstance));
+	}
+	return NewInstance;
+}
+
+void UMVVMEditorSubsystem::InvalidatePreviewViewModels(const UWidgetBlueprint* WidgetBlueprint)
+{
+	if (WidgetBlueprint == nullptr)
+	{
+		PreviewViewModelCache.Reset();
+	}
+	else
+	{
+		for (TMap<FPreviewViewModelKey, TStrongObjectPtr<UObject>>::TIterator It(PreviewViewModelCache); It; ++It)
+		{
+			if (It.Key().WidgetBlueprint == WidgetBlueprint)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	// The strong cache handles are the only intended owners of the transient view-models and the
+	// per-WBP bookkeeping uses weak keys; sweep entries whose WBP is gone so long editor sessions
+	// don't accumulate dead entries.
+	for (TMap<FPreviewViewModelKey, TStrongObjectPtr<UObject>>::TIterator It(PreviewViewModelCache); It; ++It)
+	{
+		if (!It.Key().WidgetBlueprint.IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (TMap<TWeakObjectPtr<const UWidgetBlueprint>, bool>::TIterator It(PreviewActiveByBlueprint); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (TMap<TWeakObjectPtr<const UWidgetBlueprint>, TWeakObjectPtr<UUserWidget>>::TIterator It(DesignTimePreviewWidgets); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (TMap<TWeakObjectPtr<const UWidgetBlueprint>, TWeakPtr<FWidgetBlueprintEditor>>::TIterator It(RegisteredBlueprintEditors); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (TSet<TWeakObjectPtr<const UWidgetBlueprint>>::TIterator It(StalePreviewBlueprints); It; ++It)
+	{
+		if (!It->IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void UMVVMEditorSubsystem::SetDesignTimePreviewWidget(const UWidgetBlueprint* WidgetBlueprint, UUserWidget* DesignTimeWidget)
+{
+	if (!WidgetBlueprint)
+	{
+		return;
+	}
+
+	if (DesignTimeWidget)
+	{
+		DesignTimePreviewWidgets.Add(WidgetBlueprint, DesignTimeWidget);
+	}
+	else
+	{
+		DesignTimePreviewWidgets.Remove(WidgetBlueprint);
+	}
+}
+
+UUserWidget* UMVVMEditorSubsystem::GetDesignTimePreviewWidget(const UWidgetBlueprint* WidgetBlueprint) const
+{
+	if (const TWeakObjectPtr<UUserWidget>* Found = DesignTimePreviewWidgets.Find(WidgetBlueprint))
+	{
+		return Found->Get();
+	}
+	return nullptr;
+}
+
+void UMVVMEditorSubsystem::SetWidgetBlueprintEditor(const UWidgetBlueprint* WidgetBlueprint, TSharedPtr<FWidgetBlueprintEditor> BlueprintEditor)
+{
+	if (!WidgetBlueprint)
+	{
+		return;
+	}
+	if (BlueprintEditor.IsValid())
+	{
+		RegisteredBlueprintEditors.Add(WidgetBlueprint, BlueprintEditor);
+		BindPreviewStaleTracking(WidgetBlueprint);
+	}
+	else
+	{
+		UnbindPreviewStaleTracking(WidgetBlueprint);
+		RegisteredBlueprintEditors.Remove(WidgetBlueprint);
+	}
+}
+
+bool UMVVMEditorSubsystem::IsPreviewStale(const UWidgetBlueprint* WidgetBlueprint) const
+{
+	return WidgetBlueprint && StalePreviewBlueprints.Contains(WidgetBlueprint);
+}
+
+void UMVVMEditorSubsystem::RefreshActivePreviews()
+{
+	// Coalesce and defer to the next tick: this is called from OnObjectsReplaced, in the middle
+	// of Blueprint reinstancing, when the object graph isn't safe to execute bindings against.
+	if (bRefreshActivePreviewsPending || !GEditor)
+	{
+		return;
+	}
+	bRefreshActivePreviewsPending = true;
+
+	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		bRefreshActivePreviewsPending = false;
+		// Enumerate every registered WBP editor, not the explicit-toggle map: a WBP whose preview
+		// is active purely through the project default has no map entry but still needs re-driving.
+		for (const TPair<TWeakObjectPtr<const UWidgetBlueprint>, TWeakPtr<FWidgetBlueprintEditor>>& Pair : RegisteredBlueprintEditors)
+		{
+			const UWidgetBlueprint* WidgetBlueprint = Pair.Key.Get();
+			if (!WidgetBlueprint || !IsBlueprintPreviewActive(WidgetBlueprint))
+			{
+				continue;
+			}
+			if (UUserWidget* DesignTimeWidget = GetDesignTimePreviewWidget(WidgetBlueprint))
+			{
+				UE::MVVM::FMVVMDesignerPreview::EditorReleaseCompiledView(DesignTimeWidget);
+				UE::MVVM::FMVVMDesignerPreview::EditorDriveCompiledView(WidgetBlueprint, DesignTimeWidget);
+			}
+		}
+	}));
+}
+
+void UMVVMEditorSubsystem::HandleObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap)
+{
+	if (!GetDefault<UMVVMEditorUserSettings>()->bEnableDesignTimeViewModelPreview)
+	{
+		return;
+	}
+
+	bool bPreviewAffected = false;
+	for (TMap<FPreviewViewModelKey, TStrongObjectPtr<UObject>>::TIterator It(PreviewViewModelCache); It; ++It)
+	{
+		UObject* Cached = It.Value().Get();
+		if (!Cached || ReplacementMap.Contains(Cached) || ReplacementMap.Contains(Cached->GetClass()))
+		{
+			It.RemoveCurrent();
+			bPreviewAffected = true;
+		}
+	}
+
+	// A replaced widget class can be a nested child WBP anywhere in a preview hierarchy.
+	if (!bPreviewAffected)
+	{
+		for (const TPair<UObject*, UObject*>& Pair : ReplacementMap)
+		{
+			const UClass* ReplacedClass = Cast<UClass>(Pair.Key);
+			if (ReplacedClass && ReplacedClass->IsChildOf<UUserWidget>())
+			{
+				bPreviewAffected = true;
+				break;
+			}
+		}
+	}
+
+	if (bPreviewAffected)
+	{
+		RefreshActivePreviews();
+	}
+}
+
+void UMVVMEditorSubsystem::HandleBlueprintViewAuthoringChanged(TWeakObjectPtr<const UWidgetBlueprint> WeakWidgetBlueprint)
+{
+	if (WeakWidgetBlueprint.IsValid())
+	{
+		StalePreviewBlueprints.Add(WeakWidgetBlueprint);
+	}
+}
+
+void UMVVMEditorSubsystem::HandleWidgetBlueprintCompiled(UBlueprint* Blueprint)
+{
+	// A successful compile makes the compiled view current again; OnCompiled also fires for
+	// failed compiles, which leave the generated class at its old contents, so those must keep
+	// the stale flag. The compiled event also fires when a view was created for the first time
+	// (the delegates below may not have existed at bind time), so re-bind to pick those up.
+	if (const UWidgetBlueprint* WidgetBlueprint = Cast<UWidgetBlueprint>(Blueprint))
+	{
+		if (Blueprint->Status == BS_UpToDate || Blueprint->Status == BS_UpToDateWithWarnings)
+		{
+			StalePreviewBlueprints.Remove(WidgetBlueprint);
+		}
+		if (RegisteredBlueprintEditors.Contains(WidgetBlueprint))
+		{
+			BindPreviewStaleTracking(WidgetBlueprint);
+		}
+	}
+}
+
+void UMVVMEditorSubsystem::BindPreviewStaleTracking(const UWidgetBlueprint* WidgetBlueprint)
+{
+	UWidgetBlueprint* MutableWidgetBlueprint = const_cast<UWidgetBlueprint*>(WidgetBlueprint);
+	MutableWidgetBlueprint->OnCompiled().RemoveAll(this);
+	MutableWidgetBlueprint->OnCompiled().AddUObject(this, &UMVVMEditorSubsystem::HandleWidgetBlueprintCompiled);
+
+	// Binding, viewmodel, and condition edits make the compiled preview stale until the next
+	// compile. Widget or view-model property VALUE edits don't route through these, so live value
+	// updates never trip the flag. Events don't run at design time, so their edits are ignored.
+	if (UMVVMBlueprintView* View = GetView(WidgetBlueprint))
+	{
+		TWeakObjectPtr<const UWidgetBlueprint> WeakWidgetBlueprint = WidgetBlueprint;
+		View->OnBindingsUpdated.RemoveAll(this);
+		View->OnBindingsAdded.RemoveAll(this);
+		View->OnViewModelsUpdated.RemoveAll(this);
+		View->OnConditionsUpdated.RemoveAll(this);
+		View->OnBindingsUpdated.AddUObject(this, &UMVVMEditorSubsystem::HandleBlueprintViewAuthoringChanged, WeakWidgetBlueprint);
+		View->OnBindingsAdded.AddUObject(this, &UMVVMEditorSubsystem::HandleBlueprintViewAuthoringChanged, WeakWidgetBlueprint);
+		View->OnViewModelsUpdated.AddUObject(this, &UMVVMEditorSubsystem::HandleBlueprintViewAuthoringChanged, WeakWidgetBlueprint);
+		View->OnConditionsUpdated.AddUObject(this, &UMVVMEditorSubsystem::HandleBlueprintViewAuthoringChanged, WeakWidgetBlueprint);
+	}
+}
+
+void UMVVMEditorSubsystem::UnbindPreviewStaleTracking(const UWidgetBlueprint* WidgetBlueprint)
+{
+	UWidgetBlueprint* MutableWidgetBlueprint = const_cast<UWidgetBlueprint*>(WidgetBlueprint);
+	MutableWidgetBlueprint->OnCompiled().RemoveAll(this);
+	if (UMVVMBlueprintView* View = GetView(WidgetBlueprint))
+	{
+		View->OnBindingsUpdated.RemoveAll(this);
+		View->OnBindingsAdded.RemoveAll(this);
+		View->OnViewModelsUpdated.RemoveAll(this);
+		View->OnConditionsUpdated.RemoveAll(this);
+	}
+	// The stale flag deliberately survives unbind: the authored-vs-compiled mismatch outlives the
+	// editor tab, so a close-and-reopen in the same session keeps showing "compile to preview".
+	// The weak-keyed set sweeps entries whose WBP actually goes away.
+}
+
+TSharedPtr<FWidgetBlueprintEditor> UMVVMEditorSubsystem::GetWidgetBlueprintEditor(const UWidgetBlueprint* WidgetBlueprint) const
+{
+	if (const TWeakPtr<FWidgetBlueprintEditor>* Found = RegisteredBlueprintEditors.Find(WidgetBlueprint))
+	{
+		return Found->Pin();
+	}
+	return nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

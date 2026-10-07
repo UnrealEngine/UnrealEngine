@@ -7,7 +7,9 @@
 #include "IDetailsView.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMDeveloperProjectSettings.h"
+#include "Editor.h"
 #include "MVVMEditorSubsystem.h"
+#include "MVVMEditorUserSettings.h"
 #include "MVVMViewBindingMenuContext.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "WidgetBlueprintEditor.h"
@@ -693,6 +695,7 @@ void SBindingsPanel::RegisterSettingsMenu()
 						, FUIAction(FExecuteAction::CreateSP(BindingsListRef, &SBindingsList::SetBindingsExpansion, false))
 						, EUserInterfaceActionType::Button
 					);
+
 				}
 			}
 		}));
@@ -952,6 +955,55 @@ TSharedRef<SWidget> SBindingsPanel::GenerateEditViewWidget()
 			SearchTextWidget
 		];
 
+	// Design-time preview toggle - reuses the level-visible eye icon for state. Toggles the
+	// global preview state on this WBP via UMVVMEditorSubsystem, which paints the AccentBlue
+	// canvas frame via the registered designer extension and reveals the per-row indicators.
+	// Hidden until the user opts in via the per-user Enable Design-Time View Model Preview editor preference.
+	BindingPanelToolBar->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.Visibility_Lambda([]()
+			{
+				return GetDefault<UMVVMEditorUserSettings>()->bEnableDesignTimeViewModelPreview ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			.OnClicked_Lambda([this]() -> FReply
+			{
+				UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
+				UMVVMWidgetBlueprintExtension_View* ExtensionPtr = MVVMExtension.Get();
+				const UWidgetBlueprint* WidgetBlueprint = ExtensionPtr ? ExtensionPtr->GetWidgetBlueprint() : nullptr;
+				if (Subsystem && WidgetBlueprint)
+				{
+					Subsystem->SetBlueprintPreviewActive(WidgetBlueprint, !Subsystem->IsBlueprintPreviewActive(WidgetBlueprint));
+				}
+				return FReply::Handled();
+			})
+			.ToolTipText_Lambda([this]()
+			{
+				UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
+				UMVVMWidgetBlueprintExtension_View* ExtensionPtr = MVVMExtension.Get();
+				const UWidgetBlueprint* WidgetBlueprint = ExtensionPtr ? ExtensionPtr->GetWidgetBlueprint() : nullptr;
+				const bool bActive = Subsystem && WidgetBlueprint && Subsystem->IsBlueprintPreviewActive(WidgetBlueprint);
+				return bActive
+					? LOCTEXT("DisableDesignerPreviewTooltip", "Disable design-time binding preview")
+					: LOCTEXT("EnableDesignerPreviewTooltip", "Enable design-time binding preview");
+			})
+			[
+				SNew(SImage)
+				.Image_Lambda([this]() -> const FSlateBrush*
+				{
+					UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
+					UMVVMWidgetBlueprintExtension_View* ExtensionPtr = MVVMExtension.Get();
+					const UWidgetBlueprint* WidgetBlueprint = ExtensionPtr ? ExtensionPtr->GetWidgetBlueprint() : nullptr;
+					const bool bActive = Subsystem && WidgetBlueprint && Subsystem->IsBlueprintPreviewActive(WidgetBlueprint);
+					return bActive ? FAppStyle::GetBrush("Level.VisibleIcon16x") : FAppStyle::GetBrush("Level.NotVisibleIcon16x");
+				})
+			]
+		];
+
 	TSharedRef<SWidget> FilterWidget = SNullWidget::NullWidget;
 	if (BindingsList && IsFilterModeEnabled())
 	{
@@ -1171,6 +1223,7 @@ EVisibility SBindingsPanel::GetVisibility(bool bVisibleWithBindings) const
 			return bVisibleWithBindings ? EVisibility::Visible : EVisibility::Collapsed;
 		}
 	}
+
 	return bVisibleWithBindings ? EVisibility::Collapsed : EVisibility::Visible;
 }
 

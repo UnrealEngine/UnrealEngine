@@ -69,6 +69,10 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 
 	UObject* Result = nullptr;
 	const bool bOptional = IsOptional();
+	// Design-time (designer-canvas preview): creation modes that need game state (resolver,
+	// global collection, context reference) skip quietly, and unresolved paths must not spam
+	// the message log - the preview rebuilds on every property edit. Folds away in cooked builds.
+	const bool bDesignTime = InUserWidget->IsDesignTime();
 
 	auto GetInstanceObjectFromProperty = [&]() -> bool
 	{
@@ -94,7 +98,7 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 			{
 				if (ensure(FieldPath.IsValid()))
 				{
-					if (!GetInstanceObjectFromProperty())
+					if (!GetInstanceObjectFromProperty() && !bDesignTime)
 					{
 						UE::MVVM::FMessageLog Log(InUserWidget);
 						Log.Error(FText::Format(LOCTEXT("CreateInstanceInvalidStaticInstance", "The source '{0}' was not found for the static view model at initialization."), FText::FromName(PropertyName)));
@@ -114,6 +118,11 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 	}
 	else if (IsContextReference())
 	{
+		if (bDesignTime)
+		{
+			return nullptr;
+		}
+
 		UE::MVVM::FMessageLog Log(InUserWidget);
 
 		if (ExpectedSourceType.Get() != nullptr)
@@ -147,6 +156,11 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 	}
 	else if (Resolver)
 	{
+		if (bDesignTime)
+		{
+			return nullptr;
+		}
+
 		Result = Resolver->CreateInstance(ExpectedSourceType.Get(), InUserWidget, InView);
 		if (!Result && !bOptional)
 		{
@@ -163,6 +177,11 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 	}
 	else if (GlobalViewModelInstance.IsValid())
 	{
+		if (bDesignTime)
+		{
+			return nullptr;
+		}
+
 		UMVVMViewModelCollectionObject* Collection = nullptr;
 		UMVVMViewModelBase* FoundViewModelInstance = UE::MVVM::Private::GetGlobalCollectionViewModel(InUserWidget, GlobalViewModelInstance, Collection);
 
@@ -186,7 +205,7 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 	}
 	else if (FieldPath.IsValid())
 	{
-		if (!GetInstanceObjectFromProperty())
+		if (!GetInstanceObjectFromProperty() && !bDesignTime)
 		{
 			UE::MVVM::FMessageLog Log(InUserWidget);
 			Log.Error(FText::Format(LOCTEXT("CreateInstanceInvalidBinding", "The source '{0}' was evaluated to be invalid at initialization."), FText::FromName(PropertyName)));
@@ -255,7 +274,7 @@ FMVVMViewClass_Source::FContextSourceInfo FMVVMViewClass_Source::GetContextSourc
 		// that are themselves inherited pairs. The self exclusion in the predicate only matters on
 		// the originating widget, where this source's own view is part of the search.
 		TArray<UUserWidgetExtension*> AllViews = ContextWidget->GetExtensions(UMVVMView::StaticClass());
-		auto MakeResult = [ContextWidget](const UMVVMView* InView, int32 InFoundIndex)
+		auto MakeResult = [ContextWidget](UMVVMView* InView, int32 InFoundIndex)
 		{
 			FContextSourceInfo Result;
 			Result.View = InView;
@@ -265,11 +284,11 @@ FMVVMViewClass_Source::FContextSourceInfo FMVVMViewClass_Source::GetContextSourc
 			return Result;
 		};
 
-		const UMVVMView* FallbackView = nullptr;
+		UMVVMView* FallbackView = nullptr;
 		int32 FallbackIndex = INDEX_NONE;
 		for (UUserWidgetExtension* Extension : AllViews)
 		{
-			const UMVVMView* View = CastChecked<UMVVMView>(Extension);
+			UMVVMView* View = CastChecked<UMVVMView>(Extension);
 			if (View->GetViewClass())
 			{
 				const int32 FoundIndex = View->GetViewClass()->GetSources().IndexOfByPredicate(
@@ -843,6 +862,71 @@ void UMVVMViewClass::Initialize(UUserWidget* UserWidget)
 	}
 }
 
+#if WITH_EDITOR
+void UMVVMViewClass::InitializeInEditor(UUserWidget* UserWidget)
+{
+	// Design-time (designer canvas) counterpart of Initialize. The view is attached dormant -
+	// ConstructView only sets up state; the editor's binding-preview feature explicitly drives
+	// InitializeSources/InitializeBindings when its toggle turns on, so a design-time widget
+	// stays inert (and free) while the preview is off.
+	// UUserWidget::Initialize can run more than once for the same design-time widget; unlike
+	// the runtime path, tolerate an already-attached view instead of asserting.
+	if (UserWidget->GetExtension<UMVVMView>() == nullptr)
+	{
+		// The compiled binding library resolves its property paths in Construct's ViewCounter
+		// pairing, which design-time views bypass; load it here (once per class instance) and
+		// keep it loaded - see bLibraryLoadedForDesignTime. Registering for compile
+		// notifications keeps the resolved properties from dangling when a source blueprint
+		// (e.g. the viewmodel) recompiles while the designer is open.
+		if (!bLibraryLoadedForDesignTime)
+		{
+			if (ViewCounter == 0)
+			{
+				LoadBindingLibrary();
+			}
+			bLibraryLoadedForDesignTime = true;
+
+			if (GEditor && !BlueprintCompiledHandle.IsValid())
+			{
+				FModelViewViewModelModule& Module = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
+				BlueprintCompiledHandle = Module.OnBlueprintCompiled.AddUObject(this, &UMVVMViewClass::HandleBlueprintCompiled);
+			}
+		}
+
+		UMVVMView* View = UserWidget->AddExtension<UMVVMView>();
+		if (ensure(View))
+		{
+			View->SetFlags(RF_Transient);
+			View->ConstructView(this);
+		}
+	}
+}
+#endif
+
+void UMVVMViewClass::LoadBindingLibrary()
+{
+	BindingLibrary.Load();
+
+	// Fixup the FieldIds
+	for (const FMVVMViewClass_Source& Source : Sources)
+	{
+		const TArrayView<const FMVVMViewClass_FieldId> SourceFieldIds = Source.GetFieldIds();
+		if (SourceFieldIds.Num() > 0)
+		{
+			const UClass* SourceClass = CastChecked<UClass>(Source.GetSourceClass());
+			check(SourceClass->ImplementsInterface(UNotifyFieldValueChanged::StaticClass()));
+			TScriptInterface<INotifyFieldValueChanged> Interface = SourceClass->GetDefaultObject();
+
+			for (const FMVVMViewClass_FieldId& SourceFieldId : SourceFieldIds)
+			{
+				UE::FieldNotification::FFieldId FieldId = Interface->GetFieldNotificationDescriptor().GetField(SourceClass, SourceFieldId.GetName());
+				const_cast<FMVVMViewClass_FieldId&>(SourceFieldId).FieldIndex = FieldId.GetIndex();
+			}
+		}
+	}
+}
+
+
 void UMVVMViewClass::Construct(UUserWidget* UserWidget)
 {
 	++ViewCounter;
@@ -850,32 +934,22 @@ void UMVVMViewClass::Construct(UUserWidget* UserWidget)
 
 	if (ViewCounter == 1)
 	{
-		BindingLibrary.Load();
-
-		// Fixup the FieldIds
-		for (const FMVVMViewClass_Source& Source : Sources)
+#if WITH_EDITOR
+		// Already loaded (and kept loaded) by a design-time view.
+		if (!bLibraryLoadedForDesignTime)
+#endif
 		{
-			const TArrayView<const FMVVMViewClass_FieldId> SourceFieldIds = Source.GetFieldIds();
-			if (SourceFieldIds.Num() > 0)
-			{
-				const UClass* SourceClass = CastChecked<UClass>(Source.GetSourceClass());
-				check(SourceClass->ImplementsInterface(UNotifyFieldValueChanged::StaticClass()));
-				TScriptInterface<INotifyFieldValueChanged> Interface = SourceClass->GetDefaultObject();
-
-				for (const FMVVMViewClass_FieldId& SourceFieldId : SourceFieldIds)
-				{
-					UE::FieldNotification::FFieldId FieldId = Interface->GetFieldNotificationDescriptor().GetField(SourceClass, SourceFieldId.GetName());
-					const_cast<FMVVMViewClass_FieldId&>(SourceFieldId).FieldIndex = FieldId.GetIndex();
-				}
-			}
+			LoadBindingLibrary();
 		}
 	}
 
 #if WITH_EDITOR
-	if (GEditor)
+	// One tracked registration per class instance; the handler only sets a dirty flag, so views
+	// beyond the first need no additional entries.
+	if (GEditor && !BlueprintCompiledHandle.IsValid())
 	{
 		FModelViewViewModelModule& Module = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
-		Module.OnBlueprintCompiled.AddUObject(this, &UMVVMViewClass::HandleBlueprintCompiled);
+		BlueprintCompiledHandle = Module.OnBlueprintCompiled.AddUObject(this, &UMVVMViewClass::HandleBlueprintCompiled);
 	}
 #endif
 }
@@ -910,14 +984,24 @@ void UMVVMViewClass::Destruct(UUserWidget* UserWidget)
 	ensure(ViewCounter >= 0);
 	if (ViewCounter == 0)
 	{
-		BindingLibrary.Unload();
+#if WITH_EDITOR
+		// A design-time view may still be alive on the designer canvas (GC-only teardown);
+		// keep the library loaded while it holds the design-time load.
+		if (!bLibraryLoadedForDesignTime)
+#endif
+		{
+			BindingLibrary.Unload();
+		}
 	}
 
 #if WITH_EDITOR
-	if (GEditor && BlueprintCompiledHandle.IsValid())
+	// Keep listening while any runtime view or the design-time hold still needs the library
+	// marked dirty on compiles; only the last consumer removes the registration.
+	if (GEditor && BlueprintCompiledHandle.IsValid() && ViewCounter == 0 && !bLibraryLoadedForDesignTime)
 	{
 		FModelViewViewModelModule& Module = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
 		Module.OnBlueprintCompiled.Remove(BlueprintCompiledHandle);
+		BlueprintCompiledHandle.Reset();
 	}
 #endif
 }
@@ -925,9 +1009,14 @@ void UMVVMViewClass::Destruct(UUserWidget* UserWidget)
 #if WITH_EDITOR
 void UMVVMViewClass::BeginDestroy()
 {
-	if (GEditor && BlueprintCompiledHandle.IsValid())
+	// Remove from the module delegate the registration was added to; the module can already be
+	// gone during shutdown, in which case its delegate died with it.
+	if (BlueprintCompiledHandle.IsValid())
 	{
-		GEditor->OnBlueprintCompiled().Remove(BlueprintCompiledHandle);
+		if (FModelViewViewModelModule* Module = FModuleManager::GetModulePtr<FModelViewViewModelModule>("ModelViewViewModel"))
+		{
+			Module->OnBlueprintCompiled.Remove(BlueprintCompiledHandle);
+		}
 		BlueprintCompiledHandle.Reset();
 	}
 	Super::BeginDestroy();
@@ -936,7 +1025,7 @@ void UMVVMViewClass::BeginDestroy()
 void UMVVMViewClass::HandleBlueprintCompiled()
 {
 	// do not keep property alive of potential dead BP class.
-	if (ViewCounter > 0)
+	if (ViewCounter > 0 || bLibraryLoadedForDesignTime)
 	{
 		BindingLibraryDirty.store(true, std::memory_order_relaxed);
 	}
@@ -978,6 +1067,11 @@ UMVVMViewClass::FToStringArgs UMVVMViewClass::FToStringArgs::All()
 FString UMVVMViewClass::ToString(FToStringArgs Args) const
 {
 	bool bPreviousLoad = ViewCounter > 0;
+#if WITH_EDITOR
+	// A design-time view can hold the library loaded while ViewCounter == 0; the debug dump must
+	// not load/unload around that hold or the preview evaluates against an unloaded library.
+	bPreviousLoad = bPreviousLoad || bLibraryLoadedForDesignTime;
+#endif
 	if (!bPreviousLoad)
 	{
 		const_cast<UMVVMViewClass*>(this)->BindingLibrary.Load();

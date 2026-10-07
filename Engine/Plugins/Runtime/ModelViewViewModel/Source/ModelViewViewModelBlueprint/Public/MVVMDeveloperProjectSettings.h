@@ -237,6 +237,10 @@ public:
 	UPROPERTY()
 	bool bAllowWidgetInConditionSource = false;
 
+	/** Default state of the View Bindings panel's design-time preview toggle the first time a WBP editor opens; the per-WBP override is transient and lost on UE restart. */
+	UPROPERTY(EditAnywhere, config, Category = "Designer Preview")
+	bool bDesignerPreviewActiveByDefault = false;
+
 private:
 	/** MVVM Generated function permission list */
 	FPathPermissionList GeneratedFunctionPermissions;
