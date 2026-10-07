@@ -4,6 +4,7 @@
 	MaterialExpressions.cpp - Material expressions implementation.
 =============================================================================*/
 
+#include "Algo/Count.h"
 #include "Algo/Find.h"
 #include "Field/FieldSystemTypes.h"
 #include "Misc/MessageDialog.h"
@@ -6693,87 +6694,275 @@ FSubstrateOperator* UMaterialExpressionGetMaterialAttributes::SubstrateGenerateM
 void UMaterialExpressionGetMaterialAttributes::PreEditChange(FProperty* PropertyAboutToChange)
 {
 	// Backup attribute array so we can re-connect pins
-	PreEditAttributeGetTypes.Empty();
-	for (const FGuid& AttributeID : AttributeGetTypes)
-	{
-		PreEditAttributeGetTypes.Add(AttributeID);
-	};
+	PreEditAttributeGetTypes = AttributeGetTypes;
 
 	Super::PreEditChange(PropertyAboutToChange);
 }
 
-void UMaterialExpressionGetMaterialAttributes::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+// Visits the inputs reading from the outputs of Expression, with the object owning each input
+static void ForEachInputConnectedTo(UMaterialExpression* Expression, TFunctionRef<void(UObject&, FExpressionInput&)> Visit)
 {
-	if (PropertyChangedEvent.MemberProperty && GraphNode)
+	TConstArrayView<TObjectPtr<UMaterialExpression>> OwnerExpressions;
+	if (Expression->Material)
 	{
-		if (PreEditAttributeGetTypes.Num() < AttributeGetTypes.Num())
+		OwnerExpressions = Expression->Material->GetExpressions();
+	}
+	else if (Expression->Function)
+	{
+		OwnerExpressions = Expression->Function->GetExpressions();
+	}
+
+	for (UMaterialExpression* OwnerExpression : OwnerExpressions)
+	{
+		// Expressions whose class was removed can be null
+		if (!OwnerExpression)
 		{
-			// Attribute type added so default out type
-			AttributeGetTypes.Last() = FMaterialAttributeDefinitionMap::GetDefaultID();
+			continue;
+		}
 
-			// Attempt to find a valid attribute that's not already listed
-			const TArray<FGuid>& OrderedVisibleAttributes = FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList();
-			for (const FGuid& AttributeID : OrderedVisibleAttributes)
-			{
-				if (PreEditAttributeGetTypes.Find(AttributeID) == INDEX_NONE)
-				{
-					 AttributeGetTypes.Last() = AttributeID;
-					 break;
-				}
-			}
-		
-			// Copy final defaults to new output
-			FString AttributeName = FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeGetTypes.Last(), Material).ToString();
-			Outputs.Add(FExpressionOutput(*AttributeName, 0, 0, 0, 0, 0));
-
-			GraphNode->ReconstructNode();
-		}	 
-		else if (PreEditAttributeGetTypes.Num() > AttributeGetTypes.Num())
+		for (FExpressionInputIterator It{ OwnerExpression }; It; ++It)
 		{
-			if (AttributeGetTypes.Num() == 0)
+			if (It->Expression == Expression)
 			{
-				// All attribute types removed
-				while (Outputs.Num() > 1)
-				{
-					Outputs.Pop();
-					GraphNode->RemovePinAt(Outputs.Num(), EGPD_Output);
-				}
+				Visit(*OwnerExpression, *It.Input);
 			}
-			else
+		}
+	}
+
+	if (Expression->Material)
+	{
+		for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
+		{
+			FExpressionInput* Input = Expression->Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(PropertyIndex));
+			if (Input && Input->Expression == Expression)
 			{
-				// Attribute type removed
-				int32 RemovedInputIndex = INDEX_NONE;
-
-				for (int32 Attribute = 0; Attribute < AttributeGetTypes.Num(); ++Attribute)
-				{
-					// A mismatched attribute type means a middle pin was removed
-					if (AttributeGetTypes[Attribute] != PreEditAttributeGetTypes[Attribute])
-					{
-						RemovedInputIndex = Attribute + 1;
-						Outputs.RemoveAt(RemovedInputIndex);
-						break;
-					}
-				};
-
-				if (RemovedInputIndex == INDEX_NONE)
-				{
-					Outputs.Pop();
-					RemovedInputIndex = Outputs.Num();
-				}
-
-				GraphNode->RemovePinAt(RemovedInputIndex, EGPD_Output);
+				Visit(*Expression->Material, *Input);
 			}
+		}
+	}
+}
+
+/**
+ * Matches the pins of a node built from an attribute list across an edit of that list, by attribute rather than by position.
+ * Pin 0 is the node's fixed pin and pin i + 1 belongs to attribute i. Pins without a match are INDEX_NONE.
+ * EditedAttributeIndex is the element changed from the details panel, or INDEX_NONE, e.g. when a script sets the whole list.
+ */
+template <typename AttributeType>
+static void MatchAttributePins(const TArray<AttributeType>& Attributes, const TArray<AttributeType>& PreEditAttributes, int32 EditedAttributeIndex, TArray<int32>& OutNewToOldPin, TArray<int32>& OutOldToNewPin)
+{
+	OutNewToOldPin.Init(INDEX_NONE, Attributes.Num() + 1);
+	OutOldToNewPin.Init(INDEX_NONE, PreEditAttributes.Num() + 1);
+	OutNewToOldPin[0] = 0;
+	OutOldToNewPin[0] = 0;
+	for (int32 Attribute = 0; Attribute < Attributes.Num(); ++Attribute)
+	{
+		for (int32 PreEditAttribute = 0; PreEditAttribute < PreEditAttributes.Num(); ++PreEditAttribute)
+		{
+			if (OutOldToNewPin[PreEditAttribute + 1] == INDEX_NONE && PreEditAttributes[PreEditAttribute] == Attributes[Attribute])
+			{
+				OutNewToOldPin[Attribute + 1] = PreEditAttribute + 1;
+				OutOldToNewPin[PreEditAttribute + 1] = Attribute + 1;
+				break;
+			}
+		}
+	}
+
+	// An attribute changed from the details panel keeps its pin and connections
+	const int32 EditedPinIndex = EditedAttributeIndex + 1;
+	if (Attributes.Num() == PreEditAttributes.Num() && Attributes.IsValidIndex(EditedAttributeIndex) &&
+		OutNewToOldPin[EditedPinIndex] == INDEX_NONE && OutOldToNewPin[EditedPinIndex] == INDEX_NONE)
+	{
+		OutNewToOldPin[EditedPinIndex] = EditedPinIndex;
+		OutOldToNewPin[EditedPinIndex] = EditedPinIndex;
+	}
+}
+
+/**
+ * Removes the repeated attributes an edit added, keeping the first ones. Older versions allowed repeats, so an attribute
+ * can stay listed as many times as it was before the edit.
+ */
+template <typename AttributeType>
+static void RemoveAddedRepeatedAttributes(UMaterialExpression* Expression, TArray<AttributeType>& Attributes, const TArray<AttributeType>& PreEditAttributes)
+{
+	const int32 NumAttributes = Attributes.Num();
+	TMap<AttributeType, int32> NumKept;
+	for (int32 Index = 0; Index < Attributes.Num(); )
+	{
+		const AttributeType& Attribute = Attributes[Index];
+		const int32 NumAllowed = FMath::Max(1, (int32)Algo::Count(PreEditAttributes, Attribute));
+		int32& NumKeptForAttribute = NumKept.FindOrAdd(Attribute);
+		if (NumKeptForAttribute == NumAllowed)
+		{
+			Attributes.RemoveAt(Index);
+			continue;
+		}
+		++NumKeptForAttribute;
+		++Index;
+	}
+
+	if (Attributes.Num() != NumAttributes)
+	{
+		UE_LOGF(LogMaterial, Warning, "%ls: removed %d repeated attributes, which can't be added.", *Expression->GetPathName(), NumAttributes - Attributes.Num());
+	}
+}
+
+// Reorders Items to match the new pins, where item i belongs to pin i + FirstPinIndex. Items of new pins are default constructed.
+template <typename ItemType>
+static void RemapPinItems(TArray<ItemType>& Items, const TArray<int32>& NewToOldPin, int32 FirstPinIndex)
+{
+	TArray<ItemType> NewItems;
+	NewItems.SetNum(NewToOldPin.Num() - FirstPinIndex);
+	for (int32 Index = 0; Index < NewItems.Num(); ++Index)
+	{
+		const int32 OldPinIndex = NewToOldPin[Index + FirstPinIndex];
+		if (OldPinIndex != INDEX_NONE && Items.IsValidIndex(OldPinIndex - FirstPinIndex))
+		{
+			NewItems[Index] = MoveTemp(Items[OldPinIndex - FirstPinIndex]);
+		}
+	}
+	Items = MoveTemp(NewItems);
+}
+
+// Moves inputs reading the outputs of Expression to the new output of the same attribute, or disconnects them if it was removed. Changed inputs are recorded for undo.
+static void RemapInputsReadingOutputs(UMaterialExpression* Expression, const TArray<int32>& OldToNewPin)
+{
+	// Skip the scan over the whole material when every existing output kept its position, e.g. when attributes were only appended
+	bool bAnyOutputMoved = false;
+	for (int32 OldPinIndex = 0; OldPinIndex < OldToNewPin.Num(); ++OldPinIndex)
+	{
+		if (OldToNewPin[OldPinIndex] != OldPinIndex)
+		{
+			bAnyOutputMoved = true;
+			break;
+		}
+	}
+
+	if (!bAnyOutputMoved)
+	{
+		return;
+	}
+
+	ForEachInputConnectedTo(Expression, [&OldToNewPin](UObject& Owner, FExpressionInput& Input)
+	{
+		const int32 NewPinIndex = OldToNewPin.IsValidIndex(Input.OutputIndex) ? OldToNewPin[Input.OutputIndex] : INDEX_NONE;
+		if (NewPinIndex == Input.OutputIndex)
+		{
+			return;
+		}
+
+		Owner.Modify();
+		if (NewPinIndex == INDEX_NONE)
+		{
+			Input.Expression = nullptr;
 		}
 		else
 		{
-			// Type changed, update pin names
-			for (int i = 1; i < Outputs.Num(); ++i)
-			{
-				Outputs[i].OutputName = *FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeGetTypes[i-1], Material).ToString();
-			}
-
-			GraphNode->ReconstructNode();
+			Input.OutputIndex = NewPinIndex;
 		}
+	});
+}
+
+// Removes the graph pins of removed attributes and points the others at their new position, so that ReconstructNode carries their links over
+static void RemapGraphPins(UEdGraphNode* GraphNode, const TArray<int32>& OldToNewPin, EEdGraphPinDirection PinDirection)
+{
+	GraphNode->Modify();
+
+	// Pins are looked up by position, so collect them all before removing any
+	TArray<UEdGraphPin*> OldGraphPins;
+	for (int32 OldPinIndex = 0; OldPinIndex < OldToNewPin.Num(); ++OldPinIndex)
+	{
+		OldGraphPins.Add(GraphNode->GetPinWithDirectionAt(OldPinIndex, PinDirection));
+	}
+
+	for (int32 OldPinIndex = 0; OldPinIndex < OldGraphPins.Num(); ++OldPinIndex)
+	{
+		if (UEdGraphPin* GraphPin = OldGraphPins[OldPinIndex])
+		{
+			if (OldToNewPin[OldPinIndex] == INDEX_NONE)
+			{
+				GraphPin->BreakAllPinLinks();
+				GraphNode->RemovePin(GraphPin);
+			}
+			else
+			{
+				GraphPin->SourceIndex = OldToNewPin[OldPinIndex];
+			}
+		}
+	}
+}
+
+static void SetPinName(FExpressionInput& Pin, FName Name)
+{
+	Pin.InputName = Name;
+}
+
+static void SetPinName(FExpressionOutput& Pin, FName Name)
+{
+	Pin.OutputName = Name;
+}
+
+/**
+ * Updates Pins after AttributeTypes was edited, so that it holds the material attributes pin followed by one pin per attribute type.
+ * Pins follow their attribute type, so connections stay on the same attribute when scripts add, remove or reorder several types at once.
+ */
+template <typename ExpressionPinType>
+static void SyncMaterialAttributePins(UMaterialExpression* Expression, TArray<FGuid>& AttributeTypes, const TArray<FGuid>& PreEditAttributeTypes, int32 EditedAttributeIndex, TArray<ExpressionPinType>& Pins, EEdGraphPinDirection PinDirection)
+{
+	// Entries added from the details panel are default initialized, so give them a default type. Keep types set by scripts.
+	for (FGuid& AttributeID : AttributeTypes)
+	{
+		if (!AttributeID.IsValid())
+		{
+			AttributeID = FMaterialAttributeDefinitionMap::GetDefaultID();
+
+			// Attempt to find a valid attribute that's not already listed
+			for (const FGuid& VisibleAttributeID : FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList())
+			{
+				if (!PreEditAttributeTypes.Contains(VisibleAttributeID) && !AttributeTypes.Contains(VisibleAttributeID))
+				{
+					AttributeID = VisibleAttributeID;
+					break;
+				}
+			}
+		}
+	}
+
+	RemoveAddedRepeatedAttributes(Expression, AttributeTypes, PreEditAttributeTypes);
+
+	// Nothing to update when the edit left the attribute list as it was
+	if (AttributeTypes == PreEditAttributeTypes && Pins.Num() == AttributeTypes.Num() + 1)
+	{
+		return;
+	}
+
+	TArray<int32> NewToOldPin;
+	TArray<int32> OldToNewPin;
+	MatchAttributePins(AttributeTypes, PreEditAttributeTypes, EditedAttributeIndex, NewToOldPin, OldToNewPin);
+
+	RemapPinItems(Pins, NewToOldPin, 0);
+	for (int32 PinIndex = 1; PinIndex < Pins.Num(); ++PinIndex)
+	{
+		SetPinName(Pins[PinIndex], FName(*FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeTypes[PinIndex - 1], Expression->Material).ToString()));
+	}
+
+	if (PinDirection == EGPD_Output)
+	{
+		RemapInputsReadingOutputs(Expression, OldToNewPin);
+	}
+
+	if (UEdGraphNode* GraphNode = Expression->GraphNode)
+	{
+		RemapGraphPins(GraphNode, OldToNewPin, PinDirection);
+		GraphNode->ReconstructNode();
+	}
+}
+
+void UMaterialExpressionGetMaterialAttributes::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialExpressionGetMaterialAttributes, AttributeGetTypes))
+	{
+		const int32 EditedAttributeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
+		SyncMaterialAttributePins(this, AttributeGetTypes, PreEditAttributeGetTypes, EditedAttributeIndex, Outputs, EGPD_Output);
 	}
 
 	Super::PostEditChangeProperty( PropertyChangedEvent );
@@ -7086,85 +7275,17 @@ void UMaterialExpressionSetMaterialAttributes::GetExpressionToolTip(TArray<FStri
 void UMaterialExpressionSetMaterialAttributes::PreEditChange(FProperty* PropertyAboutToChange)
 {
 	// Backup attribute array so we can re-connect pins
-	PreEditAttributeSetTypes.Empty();
-	for (const FGuid& AttributeID : AttributeSetTypes)
-	{
-		PreEditAttributeSetTypes.Add(AttributeID);
-	};
+	PreEditAttributeSetTypes = AttributeSetTypes;
 
 	Super::PreEditChange(PropertyAboutToChange);
 }
 
 void UMaterialExpressionSetMaterialAttributes::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (PropertyChangedEvent.MemberProperty && GraphNode)
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialExpressionSetMaterialAttributes, AttributeSetTypes))
 	{
-		if (PreEditAttributeSetTypes.Num() < AttributeSetTypes.Num())
-		{
-			// Attribute type added so default out type
-			AttributeSetTypes.Last() = FMaterialAttributeDefinitionMap::GetDefaultID();
-
-			// Attempt to find a valid attribute that's not already listed
-			const TArray<FGuid>& OrderedVisibleAttributes = FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList();
-			for (const FGuid& AttributeID : OrderedVisibleAttributes)
-			{
-				if (PreEditAttributeSetTypes.Find(AttributeID) == INDEX_NONE)
-				{
-					 AttributeSetTypes.Last() = AttributeID;
-					 break;
-				}
-			}
-		
-			// Copy final defaults to new input
-			Inputs.Add(FExpressionInput());
-			Inputs.Last().InputName = FName(*FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeSetTypes.Last(), Material).ToString());
-			GraphNode->ReconstructNode();
-		}	 
-		else if (PreEditAttributeSetTypes.Num() > AttributeSetTypes.Num())
-		{
-			if (AttributeSetTypes.Num() == 0)
-			{
-				// All attribute types removed
-				while (Inputs.Num() > 1)
-				{
-					Inputs.Pop();
-					GraphNode->RemovePinAt(Inputs.Num(), EGPD_Input);
-				}
-			}
-			else
-			{
-				// Attribute type removed
-				int32 RemovedInputIndex = INDEX_NONE;
-
-				for (int32 Attribute = 0; Attribute < AttributeSetTypes.Num(); ++Attribute)
-				{
-					// A mismatched attribute type means a middle pin was removed
-					if (AttributeSetTypes[Attribute] != PreEditAttributeSetTypes[Attribute])
-					{
-						RemovedInputIndex = Attribute + 1;
-						Inputs.RemoveAt(RemovedInputIndex);
-						break;
-					}
-				};
-
-				if (RemovedInputIndex == INDEX_NONE)
-				{
-					Inputs.Pop();
-					RemovedInputIndex = Inputs.Num();
-				}
-
-				GraphNode->RemovePinAt(RemovedInputIndex, EGPD_Input);
-			}
-		}
-		else
-		{
-			// Type changed, update pin names
-			for (int i = 1; i < Inputs.Num(); ++i)
-			{
-				Inputs[i].InputName = FName(*FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeSetTypes[i - 1], Material).ToString());
-			}
-			GraphNode->ReconstructNode();
-		}
+		const int32 EditedAttributeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
+		SyncMaterialAttributePins(this, AttributeSetTypes, PreEditAttributeSetTypes, EditedAttributeIndex, Inputs, EGPD_Input);
 	}
 
 	Super::PostEditChangeProperty( PropertyChangedEvent );
@@ -23937,7 +24058,8 @@ const FMaterialAggregateAttribute* UMaterialExpressionAggregate::GetAggregateAtt
 
 static bool IsAggregateAttributeEnabled(const UMaterial* Material, const UMaterialAggregate* Aggregate, int AttributeIndex, const TArray<FName>& UsedAttributeNames)
 {
-	if (Aggregate == MaterialAttributesAggregate::Get())
+	// Expressions in material functions have no material, and edits made without a graph node can reach here
+	if (Aggregate == MaterialAttributesAggregate::Get() && Material)
 	{
 		EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(AttributeIndex);
 		if (Property <= MP_CustomizedUVs7 && Property >= MP_CustomizedUVs0 + Material->NumCustomizedUVs)
@@ -24043,6 +24165,9 @@ void UMaterialExpressionAggregate::PreEditChange(FProperty* PropertyAboutToChang
 	PreEditData.Aggregate = GetAggregate();
 	PreEditData.AttributeNames = AttributeNames;
 	PreEditData.Entries = Entries;
+
+	// Records this node for undo, along with the expressions reading it that PostEditChangeProperty updates
+	Super::PreEditChange(PropertyAboutToChange);
 }
 
 static FName PickAvailableAttribute(const UMaterial* Material, const UMaterialAggregate* Aggregate, const TArray<FName>& AttributeNames)
@@ -24061,11 +24186,25 @@ static FName PickAvailableAttribute(const UMaterial* Material, const UMaterialAg
 }
 void UMaterialExpressionAggregate::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-    // Early-out if there’s no graph node or no property change to handle
-    if (!GraphNode || !PropertyChangedEvent.MemberProperty)
+    // Entries and outputs must stay in sync with AttributeNames even without a graph node, e.g. when a script edits a material that isn't open in the material editor
+    const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+    if (MemberPropertyName != GET_MEMBER_NAME_CHECKED(UMaterialExpressionAggregate, Kind) &&
+        MemberPropertyName != GET_MEMBER_NAME_CHECKED(UMaterialExpressionAggregate, UserAggregate) &&
+        MemberPropertyName != GET_MEMBER_NAME_CHECKED(UMaterialExpressionAggregate, AttributeNames))
     {
         Super::PostEditChangeProperty(PropertyChangedEvent);
         return;
+    }
+
+    // Assets saved after script edits made without a graph node can have entries and outputs out of sync
+    if (Entries.Num() != PreEditData.AttributeNames.Num() || Outputs.Num() != PreEditData.AttributeNames.Num() + 1)
+    {
+        Entries.SetNum(PreEditData.AttributeNames.Num());
+        Outputs.SetNum(PreEditData.AttributeNames.Num() + 1);
+        if (GraphNode)
+        {
+            GraphNode->ReconstructNode();
+        }
     }
 
     const UMaterialAggregate* Aggregate = GetAggregate();
@@ -24075,67 +24214,51 @@ void UMaterialExpressionAggregate::PostEditChangeProperty(FPropertyChangedEvent&
     {
         AttributeNames.Empty();
     }
-    
-    // Handle newly added attributes
-    if (AttributeNames.Num() > PreEditData.AttributeNames.Num())
+
+    // Entries added from the details panel are empty, so pick an attribute for them. Drop attributes the aggregate doesn't have, e.g. set by a script.
+    for (int32 i = 0; i < AttributeNames.Num(); )
     {
-        for (int32 i = 0; i < AttributeNames.Num(); )
+        if (AttributeNames[i] == NAME_None)
         {
-            if (AttributeNames[i] == NAME_None)
-            {
-                AttributeNames[i] = PickAvailableAttribute(Material, Aggregate, AttributeNames);
-                if (AttributeNames[i] == NAME_None)
-                {
-                    AttributeNames.RemoveAt(i);
-                    continue;
-                }
-                Entries.EmplaceAt(i);
-                Outputs.Emplace();
-            }
-            ++i;
+            AttributeNames[i] = PickAvailableAttribute(Material, Aggregate, AttributeNames);
         }
+        if (!Aggregate || Aggregate->FindAttributeIndexByName(AttributeNames[i]) == INDEX_NONE)
+        {
+            AttributeNames.RemoveAt(i);
+            continue;
+        }
+        ++i;
     }
-    // Handle removed attributes
-    else if (AttributeNames.Num() < PreEditData.AttributeNames.Num())
+    RemoveAddedRepeatedAttributes(this, AttributeNames, PreEditData.AttributeNames);
+
+    // Pins follow their attribute, so connections stay on the same attribute when scripts add, remove or reorder several attributes at once
+    if (PreEditData.Aggregate != Aggregate || AttributeNames != PreEditData.AttributeNames)
     {
-        int32 CurrIndex = 0, PrevIndex = 0;
+        const int32 EditedAttributeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
+        TArray<int32> NewToOldPin;
+        TArray<int32> OldToNewPin;
+        MatchAttributePins(AttributeNames, PreEditData.AttributeNames, EditedAttributeIndex, NewToOldPin, OldToNewPin);
 
-        // Remove entries/pins for any attributes dropped from the list
-        for (; CurrIndex < AttributeNames.Num(); ++PrevIndex)
+        RemapPinItems(Entries, NewToOldPin, 1);
+        RemapPinItems(Outputs, NewToOldPin, 0);
+        RemapInputsReadingOutputs(this, OldToNewPin);
+
+        if (GraphNode)
         {
-            if (PrevIndex >= PreEditData.AttributeNames.Num() ||
-                AttributeNames[CurrIndex] != PreEditData.AttributeNames[PrevIndex])
-            {
-                Entries.RemoveAt(CurrIndex);
-
-                int PinIndex = CurrIndex + 1;
-                Outputs.RemoveAt(PinIndex);
-                GraphNode->RemovePinAt(PinIndex, EGPD_Input);
-                GraphNode->RemovePinAt(PinIndex, EGPD_Output);
-
-                continue;
-            }
-            ++CurrIndex;
-        }
-
-        // Clean up any leftover old entries beyond the new list size
-        for (; PrevIndex < PreEditData.AttributeNames.Num(); ++PrevIndex)
-        {
-            Entries.Pop();
-            Outputs.Pop();
-            GraphNode->RemovePinAt(Outputs.Num(), EGPD_Input);
-            GraphNode->RemovePinAt(Outputs.Num(), EGPD_Output);
+            RemapGraphPins(GraphNode, OldToNewPin, EGPD_Input);
+            RemapGraphPins(GraphNode, OldToNewPin, EGPD_Output);
+            GraphNode->ReconstructNode();
         }
     }
 
-    // Update each entry’s index to match the aggregate’s attribute ordering
-    for (int i = 0; i < AttributeNames.Num(); ++i)
+    // Update each entry’s index to match the aggregate’s attribute ordering. Without an aggregate, AttributeNames is empty.
+    if (Aggregate)
     {
-        Entries[i].AttributeIndex = Aggregate->FindAttributeIndexByName(AttributeNames[i]);
+        for (int i = 0; i < AttributeNames.Num(); ++i)
+        {
+            Entries[i].AttributeIndex = Aggregate->FindAttributeIndexByName(AttributeNames[i]);
+        }
     }
-
-    // Rebuild the node to reflect any pin/entry changes
-    GraphNode->ReconstructNode();
 
     Super::PostEditChangeProperty(PropertyChangedEvent);
 }
