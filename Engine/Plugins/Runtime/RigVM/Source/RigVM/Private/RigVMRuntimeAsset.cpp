@@ -8,6 +8,7 @@
 #include "Misc/StringOutputDevice.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/UObjectHash.h"
 
 #if WITH_EDITOR
 #include "EdGraphSchema_K2.h"
@@ -151,15 +152,21 @@ void URigVMRuntimeAsset::PostLoad()
 #if WITH_EDITORONLY_DATA
 	if (EditorAsset)
 	{
-		// Migrate any existing-on-disk source asset that was previously saved with RF_Public on the
-		// editor subobject. Going forward we only want RF_Transactional so the cooker can drop it
-		// from non-editor cooks via the (now editor-only) URigVMEditorAsset class.
-		constexpr EObjectFlags RequiredFlags = RF_Transactional;
-		if ((EditorAsset->GetFlags() & RequiredFlags) != RequiredFlags)
+		if (!EditorAsset->HasAnyFlags(RF_Transactional))
 		{
-			EditorAsset->SetFlags(RequiredFlags);
+			EditorAsset->SetFlags(RF_Transactional);
 		}
-		EditorAsset->ClearFlags(RF_Public);
+
+		// Assets saved before the editor asset was created non-public have it, and its subobjects, marked RF_Public.
+		// Clear the flag so the cooker doesn't harvest them into cooked packages.
+		TArray<UObject*> EditorAssetObjects;
+		EditorAssetObjects.Add(EditorAsset);
+		GetObjectsWithOuter(EditorAsset, EditorAssetObjects, EGetObjectsFlags::IncludeNestedObjects);
+		for (UObject* EditorAssetObject : EditorAssetObjects)
+		{
+			EditorAssetObject->ClearFlags(RF_Public);
+		}
+
 		EditorAsset->PostLoad();
 	}
 #endif
