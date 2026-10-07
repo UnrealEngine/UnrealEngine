@@ -84,6 +84,14 @@ protected:
 	virtual bool SetupRequest() = 0;
 	virtual bool StartThreadedRequestImpl() = 0;
 	bool PreCheck() const;
+	/**
+	 * Set a header even when the request is in flight. Only for the http implementation itself, e.g. to
+	 * set Content-Length from the final (possibly compressed) payload in StartThreadedRequestImpl().
+	 */
+	virtual void SetHeaderWithoutInProgressCheck(const FString& HeaderName, const FString& HeaderValue);
+	virtual void RemoveHeader(const FString& HeaderName);
+	void SnapshotRequestContentForCompression();
+	bool IsGzipContentEncodingRequested() const;
 
 	/**
 	 * Finish the request when it's not in http manager
@@ -125,6 +133,16 @@ protected:
 	bool SetContentFromStreamDefaultImpl(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream);
 	bool OpenRequestPayloadDefaultImpl();
 	void CloseRequestPayloadDefaultImpl();
+
+	/**
+	 * Gzip compress the payload if Content-Encoding: gzip is set, then set Content-Length from the payload which will
+	 * actually be sent. Must be called right before the platform implementation hands the body to the native API.
+	 */
+	void PrepareRequestBody();
+	/** Size of the body which will actually be uploaded, after any compression. Called on the http thread */
+	virtual uint64 GetContentLengthToSend() const;
+	/** Return false if the native API sets Content-Length itself, so PrepareRequestBody() doesn't add a duplicate */
+	virtual bool ShouldSetContentLengthHeader() const { return true; }
 
 	void LogFailure() const;
 	void LogRequest() const;
@@ -207,6 +225,14 @@ protected:
 	/** Payload to use with the request. Typically for POST, PUT, or PATCH */
 	TUniquePtr<FRequestPayload> RequestPayload;
 
+	/**
+	 * Original (pre-compression) content, snapshotted on game thread in PreProcess() when Content-Encoding: gzip
+	 * is configured. Never written by the HTTP thread, so GetContent()/GetContentLength() can safely read it
+	 * from the game thread while Compress() runs concurrently on the HTTP thread.
+	 * Empty when gzip compression is not configured.
+	 */
+	TArray<uint8> OriginalRequestContent;
+
 	/** Options for this request. */
 	TMap<const FName, FString> Options;
 
@@ -217,4 +243,7 @@ protected:
 	double TimeStartedWaitingInQueue = 0.0;
 
 	EHttpRequestPriority Priority = EHttpRequestPriority::Normal;
+
+	/** Flag to prevent double-compression on retry: set to true after successful compression */
+	bool bRequestBodyCompressed = false;
 };

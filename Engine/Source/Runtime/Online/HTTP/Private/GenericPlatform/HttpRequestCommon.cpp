@@ -18,6 +18,13 @@ TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly(
 	ECVF_SaveForNextBoot
 );
 
+TAutoConsoleVariable<bool> CVarHttpAlwaysSetContentLengthEnabled(
+	TEXT("http.AlwaysSetContentLengthEnabled"),
+	false,
+	TEXT("Always set Content-Length header even if there is no content to upload when do the http request"),
+	ECVF_SaveForNextBoot
+);
+
 FString FHttpRequestCommon::GetURLParameter(const FString& ParameterName) const
 {
 	FString ReturnValue;
@@ -36,7 +43,17 @@ void FHttpRequestCommon::SetHeader(const FString& HeaderName, const FString& Hea
 		return;
 	}
 
+	SetHeaderWithoutInProgressCheck(HeaderName, HeaderValue);
+}
+
+void FHttpRequestCommon::SetHeaderWithoutInProgressCheck(const FString& HeaderName, const FString& HeaderValue)
+{
 	RequestHeaders.Add(HeaderName, HeaderValue);
+}
+
+void FHttpRequestCommon::RemoveHeader(const FString& HeaderName)
+{
+	RequestHeaders.Remove(HeaderName);
 }
 
 FString FHttpRequestCommon::GetHeader(const FString& HeaderName) const
@@ -203,6 +220,8 @@ bool FHttpRequestCommon::PreProcess()
 		return false;
 	}
 
+	SnapshotRequestContentForCompression();
+
 	StartTotalTimeoutTimer();
 
 	UE_LOGF(LogHttp, Verbose, "%p: Verb='%ls' URL='%ls'", this, *GetVerb(), *GetURL());
@@ -215,6 +234,45 @@ void FHttpRequestCommon::PostProcess()
 	CleanupRequest();
 }
 
+bool FHttpRequestCommon::IsGzipContentEncodingRequested() const
+{
+	const FString* ContentEncodingPtr = RequestHeaders.Find(FHttpConstants::HEADER_CONTENT_ENCODING);
+	return ContentEncodingPtr && ContentEncodingPtr->Equals(FHttpConstants::MEDIAENCODING_GZIP, ESearchCase::IgnoreCase);
+}
+
+void FHttpRequestCommon::SnapshotRequestContentForCompression()
+{
+	// Called on game thread in PreProcess(), before the request is queued for the HTTP thread.
+	// Compress() runs on the HTTP thread and overwrites RequestPayload->GetContent(). By snapshotting here,
+	// GetContent()/GetContentLength() can safely return OriginalRequestContent from any thread without racing
+	// against Compress().
+	//
+	// On retry, bRequestBodyCompressed is true (ClearInCaseOfRetry() intentionally does not reset it) and
+	// RequestPayload->GetContent() now returns compressed data. Skip re-snapshotting so OriginalRequestContent
+	// keeps the correct original (pre-compression) bytes from the first ProcessRequest() call.
+	if (bRequestBodyCompressed)
+	{
+		// The caller no longer asks for gzip, e.g. changed Content-Encoding before reusing a finished request, so go
+		// back to sending the original bytes rather than compressed ones without a matching header
+		if (!IsGzipContentEncodingRequested())
+		{
+			RequestPayload = MakeUnique<FRequestPayloadInMemory>(MoveTemp(OriginalRequestContent));
+			OriginalRequestContent.Empty();
+			bRequestBodyCompressed = false;
+		}
+		return;
+	}
+	if (!RequestPayload.IsValid() || RequestPayload->IsStream())
+	{
+		return;
+	}
+	// A payload the caller already gzipped is never modified by PrepareRequestBody(), so no snapshot is needed
+	if (IsGzipContentEncodingRequested() && !RequestPayload->IsGzipCompressed())
+	{
+		OriginalRequestContent = RequestPayload->GetContent();
+	}
+}
+
 void FHttpRequestCommon::ClearInCaseOfRetry()
 {
 	bActivityTimedOut = false;
@@ -222,6 +280,8 @@ void FHttpRequestCommon::ClearInCaseOfRetry()
 	bCanceled = false;
 	EffectiveURL = GetURL();
 	ResponseCommon.Reset();
+	// DO NOT reset bRequestBodyCompressed - it prevents double-compression on retry
+	// Once a payload is compressed for gzip transmission, it stays compressed across all retries
 }
 
 void FHttpRequestCommon::FinishRequestNotInHttpManager()
@@ -678,12 +738,18 @@ float FHttpRequestCommon::GetElapsedTime() const
 
 bool FHttpRequestCommon::StartThreadedRequest()
 {
+	PrepareRequestBody();
 	if (!StartThreadedRequestImpl())
 	{
 		return false;
 	}
 	LogRequest();
 	return true;
+}
+
+uint64 FHttpRequestCommon::GetContentLengthToSend() const
+{
+	return RequestPayload.IsValid() ? RequestPayload->GetContentLength() : 0;
 }
 
 void FHttpRequestCommon::StartWaitingInQueue()
@@ -757,11 +823,19 @@ FString FHttpRequestCommon::GetContentType() const
 
 uint64 FHttpRequestCommon::GetContentLength() const
 {
+	if (!OriginalRequestContent.IsEmpty())
+	{
+		return (uint64)OriginalRequestContent.Num();
+	}
 	return RequestPayload.IsValid() ? RequestPayload->GetContentLength() : 0;
 }
 
 const TArray<uint8>& FHttpRequestCommon::GetContent() const
 {
+	if (!OriginalRequestContent.IsEmpty())
+	{
+		return OriginalRequestContent;
+	}
 	static const TArray<uint8> EmptyContent;
 	return RequestPayload.IsValid() ? RequestPayload->GetContent() : EmptyContent;
 }
@@ -784,7 +858,9 @@ bool FHttpRequestCommon::SetContentDefaultImpl(TArray<uint8>&& ContentPayload)
 		return false;
 	}
 
+	OriginalRequestContent.Empty();
 	RequestPayload = MakeUnique<FRequestPayloadInMemory>(MoveTemp(ContentPayload));
+	bRequestBodyCompressed = false;
 	return true;
 }
 
@@ -798,7 +874,25 @@ bool FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl(const FString& File
 		return false;
 	}
 
+	OriginalRequestContent.Empty();
 	RequestPayload = MakeUnique<FRequestPayloadInFileStream>(*Filename);
+	bRequestBodyCompressed = false;
+	return true;
+}
+
+bool FHttpRequestCommon::SetContentFromStreamDefaultImpl(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream)
+{
+	UE_LOGF(LogHttp, Verbose, "FHttpRequestCommon::SetContentFromStreamDefaultImpl() - %ls", *Stream->GetArchiveName());
+
+	if (CompletionStatus == EHttpRequestStatus::Processing)
+	{
+		UE_LOGF(LogHttp, Warning, "FHttpRequestCommon::SetContentFromStreamDefaultImpl() - attempted to set content on a request that is inflight");
+		return false;
+	}
+
+	OriginalRequestContent.Empty();
+	RequestPayload = MakeUnique<FRequestPayloadInFileStream>(Stream);
+	bRequestBodyCompressed = false;
 	return true;
 }
 
@@ -819,21 +913,9 @@ bool FHttpRequestCommon::SetContentAsStringDefaultImpl(const FString& ContentStr
 	TArray<uint8> Buffer;
 	Buffer.SetNumUninitialized(Utf8Length);
 	FPlatformString::Convert((UTF8CHAR*)Buffer.GetData(), Buffer.Num(), *ContentString, ContentString.Len());
+	OriginalRequestContent.Empty();
 	RequestPayload = MakeUnique<FRequestPayloadInMemory>(MoveTemp(Buffer));
-	return true;
-}
-
-bool FHttpRequestCommon::SetContentFromStreamDefaultImpl(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream)
-{
-	UE_LOGF(LogHttp, Verbose, "FHttpRequestCommon::SetContentFromStreamDefaultImpl() - %ls", *Stream->GetArchiveName());
-
-	if (CompletionStatus == EHttpRequestStatus::Processing)
-	{
-		UE_LOGF(LogHttp, Warning, "FHttpRequestCommon::SetContentFromStreamDefaultImpl() - attempted to set content on a request that is inflight");
-		return false;
-	}
-
-	RequestPayload = MakeUnique<FRequestPayloadInFileStream>(Stream);
+	bRequestBodyCompressed = false;
 	return true;
 }
 
@@ -975,4 +1057,57 @@ void FHttpRequestCommon::OnFinishRequest(bool bSucceeded)
 	}
 
 	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), ResponseCommon, bSucceeded);
+}
+
+void FHttpRequestCommon::PrepareRequestBody()
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpRequestCommon_PrepareRequestBody);
+
+	// bRequestBodyCompressed prevents double-compression on retry. Only compress if Content-Encoding: gzip header is
+	// explicitly set by caller. Streamed payloads are sent as-is, e.g. a file the caller already compressed
+	if (!bRequestBodyCompressed
+		&& RequestPayload.IsValid()
+		&& !RequestPayload->IsStream()
+		&& RequestPayload->GetContentLength() != 0
+		&& IsGzipContentEncodingRequested())
+	{
+		// Callers which predate built-in compression may already gzip the payload themselves
+		if (RequestPayload->IsGzipCompressed())
+		{
+			UE_LOGF(LogHttp, Verbose, "%p: Request body is already gzip compressed, skipping compression", this);
+		}
+		else if (RequestPayload->Compress())
+		{
+			bRequestBodyCompressed = true;
+		}
+		else
+		{
+			UE_LOGF(LogHttp, Warning, "%p: Failed to compress request body, removing Content-Encoding header", this);
+			RemoveHeader(FHttpConstants::HEADER_CONTENT_ENCODING);
+		}
+	}
+
+	if (!ShouldSetContentLengthHeader())
+	{
+		return;
+	}
+
+	// content-length should be present http://www.w3.org/Protocols/rfc2616/rfc2616-sec4.html#sec4.4
+	// Always overwrite rather than only filling in a missing header: the value must match the payload actually sent,
+	// which may have been compressed, or replaced with different content since a previous run of a reused request.
+	const uint64 ContentLength = GetContentLengthToSend();
+	if (ContentLength != 0 || CVarHttpAlwaysSetContentLengthEnabled.GetValueOnAnyThread())
+	{
+		SetHeaderWithoutInProgressCheck(FHttpConstants::HEADER_CONTENT_LENGTH, FString::Printf(TEXT("%llu"), ContentLength));
+	}
+	else
+	{
+		// No body: drop a non-zero value left over from a previous run of a reused request, but keep an explicit 0
+		// set by the caller, which some servers require for requests like an empty POST
+		const FString ExistingContentLength = GetHeader(FHttpConstants::HEADER_CONTENT_LENGTH);
+		if (!ExistingContentLength.IsEmpty() && ExistingContentLength != TEXT("0"))
+		{
+			RemoveHeader(FHttpConstants::HEADER_CONTENT_LENGTH);
+		}
+	}
 }

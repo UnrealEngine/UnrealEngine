@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
 #include "HAL/PlatformMath.h"
+#include "HttpPackage.h"
 #include "Templates/SharedPointer.h"
 
 class FArchive;
@@ -46,6 +47,20 @@ public:
 
 	/** Close the upload payload when the http request don't need to use it anymore */
 	virtual void Close() = 0;
+
+PACKAGE_SCOPE:
+	/** Returns true if the payload is backed by a stream (e.g. file), false if fully buffered in memory */
+	virtual bool IsStream() const = 0;
+	/**
+	 * Compress the payload in-place. Returns true if compression succeeded, false if unsupported or failed.
+	 * Called from the HTTP thread. Callers are responsible for ensuring no concurrent reads of GetContent().
+	 */
+	virtual bool Compress() { return false; }
+	/**
+	 * Returns true if the payload already starts with a gzip header, e.g. user code compressed it before
+	 * setting Content-Encoding: gzip. Used to avoid double-compressing such payloads.
+	 */
+	virtual bool IsGzipCompressed() const { return false; }
 };
 
 class FRequestPayloadInFileStream : public FRequestPayload
@@ -61,6 +76,9 @@ public:
 	virtual size_t FillOutputBuffer(TArrayView<uint8> OutputBuffer, size_t SizeAlreadySent) override;
 	virtual bool Open() override;
 	virtual void Close() override;
+
+PACKAGE_SCOPE:
+	virtual bool IsStream() const override { return true; }
 
 private:
 	FString Filename;
@@ -81,6 +99,12 @@ public:
 	virtual size_t FillOutputBuffer(TArrayView<uint8> OutputBuffer, size_t SizeAlreadySent) override;
 	virtual bool Open() override;
 	virtual void Close() override;
+
+PACKAGE_SCOPE:
+	virtual bool IsStream() const override { return false; }
+	virtual bool Compress() override;
+	virtual bool IsGzipCompressed() const override;
+
 private:
 	TArray<uint8> Buffer;
 };

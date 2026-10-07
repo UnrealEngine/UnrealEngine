@@ -11,6 +11,8 @@ from rest_framework.parsers import FileUploadParser
 import time
 import json
 import logging
+import gzip
+import io
 
 logger = logging.getLogger('django')
 
@@ -107,7 +109,25 @@ def mock_latency(request, latency):
 
 @api_view(['POST'])
 def post_echo_body(request):
-    return JsonResponse(request.data)
+    # Return the raw request body (handles both JSON and compressed payloads)
+    return HttpResponse(request.body, content_type=request.headers.get('Content-Type', 'application/octet-stream'))
+
+@api_view(['POST'])
+def post_gzip_echo_body(request):
+    # Requires Content-Encoding: gzip header
+    content_encoding = request.headers.get('Content-Encoding', '')
+    if 'gzip' not in content_encoding:
+        return HttpResponse('Content-Encoding: gzip header is required', status=400, content_type='text/plain')
+
+    if request.body:
+        # Decompress the gzip body
+        try:
+            decompressed = gzip.decompress(request.body)
+            return HttpResponse(decompressed, content_type='text/plain')
+        except Exception as e:
+            logger.error(f"Failed to decompress gzip body: {e}")
+            return HttpResponse(f"Failed to decompress gzip body: {e}", status=400, content_type='text/plain')
+    return HttpResponse(b'', content_type='text/plain')
 
 @api_view(['GET', 'POST', 'DELETE', 'PUT'])
 def mock_status(request, status_code):

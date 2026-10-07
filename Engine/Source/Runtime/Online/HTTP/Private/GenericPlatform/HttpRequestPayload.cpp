@@ -6,6 +6,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "HAL/FileManager.h"
 #include "Http.h"
+#include "Misc/Compression.h"
 
 bool FGenericPlatformHttp::IsURLEncoded(const TArray<uint8>& Payload)
 {
@@ -143,6 +144,41 @@ uint64 FRequestPayloadInMemory::GetContentLength() const
 const TArray<uint8>& FRequestPayloadInMemory::GetContent() const
 {
 	return Buffer;
+}
+
+bool FRequestPayloadInMemory::Compress()
+{
+	if (Buffer.IsEmpty())
+	{
+		return false;
+	}
+
+	int64 CompressedBound = 0;
+	if (!FCompression::CompressMemoryBound(NAME_Gzip, CompressedBound, (int64)Buffer.Num()) || CompressedBound <= 0 || CompressedBound > INT32_MAX)
+	{
+		return false;
+	}
+
+	TArray<uint8> Compressed;
+	Compressed.SetNumUninitialized((int32)CompressedBound);
+	int64 CompressedSize = CompressedBound;
+
+	if (!FCompression::CompressMemory(NAME_Gzip, Compressed.GetData(), CompressedSize, Buffer.GetData(), (int64)Buffer.Num()))
+	{
+		return false;
+	}
+
+	Compressed.SetNum((int32)CompressedSize, EAllowShrinking::No);
+	Buffer = MoveTemp(Compressed);
+	return true;
+}
+
+bool FRequestPayloadInMemory::IsGzipCompressed() const
+{
+	// RFC 1952: ID1=0x1f, ID2=0x8b, CM=8 (deflate, the only defined method). A gzip member is at least
+	// 18 bytes (10 byte header + 8 byte CRC32/ISIZE trailer).
+	constexpr int32 GzipMinSize = 18;
+	return Buffer.Num() >= GzipMinSize && Buffer[0] == 0x1f && Buffer[1] == 0x8b && Buffer[2] == 0x08;
 }
 
 bool FRequestPayloadInMemory::IsURLEncoded() const

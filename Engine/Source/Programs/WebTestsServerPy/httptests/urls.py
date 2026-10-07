@@ -17,4 +17,5 @@ urlpatterns = [
     path("httptests/mock_latency/<int:latency>/", views.mock_latency, name="mock_latency"),
     path("httptests/mock_status/<int:status_code>/", views.mock_status, name="mock_status"),
     path("httptests/post_echo_body", views.post_echo_body, name="post_echo_body"),
+    path("httptests/post_gzip_echo_body", views.post_gzip_echo_body, name="post_gzip_echo_body"),
 ]

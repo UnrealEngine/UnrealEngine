@@ -35,6 +35,14 @@ struct FHttpConstants
 	static UE_API const TCHAR* const HEADER_ACCEPT_ENCODING;
 	/** Authorization */
 	static UE_API const TCHAR* const HEADER_AUTHORIZATION;
+	/** 
+	 * Content-Encoding, use with caution for request content encoding: make sure web server actually 
+	 * support to decode it and be malicious payload proof. When MEDIAENCODING_GZIP(gzip) is set in request 
+	 * header, the request payload will be compressed in http thread, so it doesn't need to be compressed
+	 * by user code in advance. In-memory payloads which already start with a gzip header, and streamed payloads
+	 * (file or archive), are sent as-is.
+	 */
+	static UE_API const TCHAR* const HEADER_CONTENT_ENCODING;
 	/** Content-Length */
 	static UE_API const TCHAR* const HEADER_CONTENT_LENGTH;
 	/** Content-Type */

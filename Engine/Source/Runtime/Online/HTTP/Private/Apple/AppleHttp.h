@@ -39,7 +39,6 @@ public:
 	virtual void SetContentAsString(const FString& ContentString) override;
 	virtual bool SetContentAsStreamedFile(const FString& Filename) override;
 	virtual bool SetContentFromStream(TSharedRef<FArchive> Stream) override;
-	virtual void SetHeader(const FString& HeaderName, const FString& HeaderValue) override;
 	virtual void AppendToHeader(const FString& HeaderName, const FString& AdditionalHeaderValue) override;
 	virtual bool ProcessRequest() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -93,6 +92,10 @@ private:
 	 * @return true if the request was started
 	 */
 	virtual bool SetupRequest() override;
+
+	virtual void SetHeaderWithoutInProgressCheck(const FString& HeaderName, const FString& HeaderValue) override;
+	virtual uint64 GetContentLengthToSend() const override;
+	virtual void RemoveHeader(const FString& HeaderName) override;
 
 	/**
 	 * Copy the in-memory payload into the native request body. Must be called right before the native task is

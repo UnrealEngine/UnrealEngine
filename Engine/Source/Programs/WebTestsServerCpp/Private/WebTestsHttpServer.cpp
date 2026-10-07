@@ -373,6 +373,74 @@ static bool HandlePostEchoBody(const FHttpServerRequest& Request, const FHttpRes
 	return true;
 }
 
+// POST /webtests/httptests/post_gzip_echo_body
+// Requires Content-Encoding: gzip header. Decompresses gzip-compressed request body and returns decompressed content
+static bool HandlePostGzipEchoBody(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+{
+	// Check if Content-Encoding header indicates gzip
+	const TArray<FString>* ContentEncodingValues = Request.Headers.Find(TEXT("Content-Encoding"));
+	bool bIsGzipEncoded = ContentEncodingValues && ContentEncodingValues->ContainsByPredicate([](const FString& V){ return V.Contains(TEXT("gzip")); });
+
+	// This endpoint requires gzip encoding
+	if (!bIsGzipEncoded)
+	{
+		FString ErrorMsg = TEXT("Content-Encoding: gzip header is required");
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(*ErrorMsg, TEXT("text/plain"));
+		Response->Code = EHttpServerResponseCodes::BadRequest;
+		LogRequest(Request, 400);
+		OnComplete(MoveTemp(Response));
+		return true;
+	}
+
+	LogRequest(Request, 200);
+	TArray<uint8> ResponseBody = Request.Body;
+
+	// Decompress the gzip body
+	if (Request.Body.Num() > 0)
+	{
+		// Read the ISIZE field from gzip footer (last 4 bytes, little-endian)
+		// Gzip format: [header][compressed_data][footer with CRC32(4) + ISIZE(4)]
+		int32 UncompressedSize = 0;
+		if (Request.Body.Num() >= 4)
+		{
+			const uint8* Footer = Request.Body.GetData() + Request.Body.Num() - 4;
+			UncompressedSize = Footer[0] | (Footer[1] << 8) | (Footer[2] << 16) | (Footer[3] << 24);
+		}
+
+		if (UncompressedSize <= 0 || UncompressedSize > 100 * 1024 * 1024) // Safety check: max 100MB
+		{
+			FString ErrorMsg = FString::Printf(TEXT("Invalid gzip ISIZE: %d bytes"), UncompressedSize);
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(*ErrorMsg, TEXT("text/plain"));
+			Response->Code = EHttpServerResponseCodes::BadRequest;
+			LogRequest(Request, 400);
+			OnComplete(MoveTemp(Response));
+			return true;
+		}
+
+		// Decompress using the exact size from gzip footer
+		TArray<uint8> DecompressedBody;
+		DecompressedBody.SetNumUninitialized(UncompressedSize);
+
+		if (!FCompression::UncompressMemory(NAME_Gzip, DecompressedBody.GetData(), UncompressedSize, Request.Body.GetData(), (int64)Request.Body.Num()))
+		{
+			// If decompression fails, return error
+			FString ErrorMsg = FString::Printf(TEXT("Failed to decompress gzip body (compressed size: %d bytes, expected decompressed size: %d bytes)"), Request.Body.Num(), UncompressedSize);
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(*ErrorMsg, TEXT("text/plain"));
+			Response->Code = EHttpServerResponseCodes::BadRequest;
+			LogRequest(Request, 400);
+			OnComplete(MoveTemp(Response));
+			return true;
+		}
+
+		ResponseBody = MoveTemp(DecompressedBody);
+	}
+
+	TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(MoveTemp(ResponseBody), TEXT("text/plain"));
+	Response->Code = EHttpServerResponseCodes::Ok;
+	OnComplete(MoveTemp(Response));
+	return true;
+}
+
 // ---------------------------------------------------------------------------
 // Public entry point
 // ---------------------------------------------------------------------------
@@ -431,6 +499,9 @@ void StartHttpServer(uint32 Port)
 	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/post_echo_body")),
 		EVerb::VERB_POST,
 		FHttpRequestHandler::CreateStatic(&HandlePostEchoBody));
+	Router->BindRoute(FHttpPath(TEXT("/webtests/httptests/post_gzip_echo_body")),
+		EVerb::VERB_POST,
+		FHttpRequestHandler::CreateStatic(&HandlePostGzipEchoBody));
 
 	FHttpServerModule::Get().StartAllListeners();
 	UE_LOGF(LogHttpServer, Display, "HTTP server listening on http://0.0.0.0:%d/", Port);

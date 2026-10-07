@@ -468,12 +468,20 @@ FAppleHttpRequest::~FAppleHttpRequest()
     [Session release];
 }
 
-void FAppleHttpRequest::SetHeader(const FString& HeaderName, const FString& HeaderValue)
+void FAppleHttpRequest::SetHeaderWithoutInProgressCheck(const FString& HeaderName, const FString& HeaderValue)
 {
 	SCOPED_AUTORELEASE_POOL;
 	[Request setValue: HeaderValue.GetNSString() forHTTPHeaderField: HeaderName.GetNSString()];
 
-	FHttpRequestCommon::SetHeader(HeaderName, HeaderValue);
+	FHttpRequestCommon::SetHeaderWithoutInProgressCheck(HeaderName, HeaderValue);
+}
+
+void FAppleHttpRequest::RemoveHeader(const FString& HeaderName)
+{
+	SCOPED_AUTORELEASE_POOL;
+	[Request setValue:nil forHTTPHeaderField: HeaderName.GetNSString()];
+
+	FHttpRequestCommon::RemoveHeader(HeaderName);
 }
 
 void FAppleHttpRequest::AppendToHeader(const FString& HeaderName, const FString& AdditionalHeaderValue)
@@ -529,6 +537,15 @@ uint64 FAppleHttpRequest::GetContentLength() const
 	return ContentBytesLength;
 }
 
+uint64 FAppleHttpRequest::GetContentLengthToSend() const
+{
+	if (StreamedContentSource.IsType<FNoStreamSource>())
+	{
+		return FHttpRequestCommon::GetContentLengthToSend();
+	}
+	return ContentBytesLength;
+}
+
 void FAppleHttpRequest::SetContent(TArray<uint8>&& ContentPayload)
 {
 	if (SetContentDefaultImpl(MoveTemp(ContentPayload)))
@@ -561,6 +578,10 @@ bool FAppleHttpRequest::SetContentAsStreamedFile(const FString& Filename)
 	}
 
 	Request.HTTPBody = nil;
+	// Drop the in-memory payload state so it isn't compressed or reported in place of the stream
+	RequestPayload.Reset();
+	OriginalRequestContent.Empty();
+	bRequestBodyCompressed = false;
 
 	if (IPlatformFile::GetPlatformPhysical().FileExists(*PlatformFilename))
 	{
@@ -591,6 +612,10 @@ bool FAppleHttpRequest::SetContentFromStream(TSharedRef<FArchive> Stream)
 	}
 
 	Request.HTTPBody = nil;
+	// Drop the in-memory payload state so it isn't compressed or reported in place of the stream
+	RequestPayload.Reset();
+	OriginalRequestContent.Empty();
+	bRequestBodyCompressed = false;
 	ContentBytesLength = Stream->TotalSize();
 	StreamedContentSource.Emplace<TSharedRef<FArchive>>(MoveTemp(Stream));
 
@@ -635,6 +660,8 @@ bool FAppleHttpRequest::ProcessRequest()
 
 		FHttpModule::Get().GetHttpManager().AddRequest(SharedThis(this));
 
+		// This mode doesn't go through FHttpRequestCommon::StartThreadedRequest(), so prepare the body here
+		PrepareRequestBody();
 		SetNativeRequestBodyFromPayload();
 
 		// for background sessions we must use the download/upload APIs instead of the dataTask ones
@@ -683,13 +710,6 @@ bool FAppleHttpRequest::SetupRequest()
 
 	Request.URL = [NSURL URLWithString: URL.GetNSString()];
 
-	// set the content-length and user-agent (it is possible that the OS ignores this value)
-	if(GetContentLength() > 0)
-	{
-		UE_LOGF(LogHttp, VeryVerbose, "Setting content length: %lld", GetContentLength());
-		SetHeader(TEXT("Content-Length"), FString::Printf(TEXT("%llu"), GetContentLength()));
-	}
-
 	PostProcess();
 
 	LastReportedBytesWritten = 0;
@@ -723,6 +743,7 @@ bool FAppleHttpRequest::SetupRequest()
 		SetFailureReason(EHttpFailureReason::Other);
 		return false;
 	}
+	// FNoStreamSource: Request.HTTPBody is set in StartThreadedRequest() after compression
 	
 	return true;
 }

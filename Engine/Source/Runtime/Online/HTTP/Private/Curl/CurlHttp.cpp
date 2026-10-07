@@ -28,13 +28,6 @@ TAutoConsoleVariable<bool> CVarHttpCurlAllowHTTP2(
 	ECVF_Default
 );
 
-TAutoConsoleVariable<bool> CVarHttpAlwaysSetContentLengthEnabled(
-	TEXT("http.AlwaysSetContentLengthEnabled"),
-	false,
-	TEXT("Always set Content-Length header even if there is no content to upload when do the http request"),
-	ECVF_SaveForNextBoot
-);
-
 extern TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled;
 
 TAutoConsoleVariable<bool> CVarHttpCurlDebugCallbackSkipDataEventsEnabled(
@@ -868,15 +861,6 @@ bool FCurlHttpRequest::SetupRequest()
 
 	UE_LOGF(LogHttp, Verbose, "%p: Custom headers are %ls", this, RequestHeaders.Num() ? TEXT("present") : TEXT("NOT present"));
 	UE_LOGF(LogHttp, Verbose, "%p: Payload size=%llu", this, RequestPayload->GetContentLength());
-
-	// content-length should be present http://www.w3.org/Protocols/rfc2616/rfc2616-sec4.html#sec4.4
-	if (GetHeader(TEXT("Content-Length")).IsEmpty())
-	{
-		if (RequestPayload->GetContentLength() != 0 || CVarHttpAlwaysSetContentLengthEnabled.GetValueOnAnyThread())
-		{
-			SetHeader(TEXT("Content-Length"), FString::Printf(TEXT("%llu"), RequestPayload->GetContentLength()));
-		}
-	}
 
 	// Remove "Expect: 100-continue" since this is supposed to cause problematic behavior on Amazon ELB (and WinInet doesn't send that either)
 	// (also see http://www.iandennismiller.com/posts/curl-http1-1-100-continue-and-multipartform-data-post.html , http://the-stickman.com/web-development/php-and-curl-disabling-100-continue-header/ )

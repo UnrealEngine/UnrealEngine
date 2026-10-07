@@ -15,6 +15,7 @@ const TCHAR* const FHttpConstants::VERB_PUT{ TEXT("PUT") };
 const TCHAR* const FHttpConstants::HEADER_ACCEPT{ TEXT("Accept") };
 const TCHAR* const FHttpConstants::HEADER_ACCEPT_ENCODING{ TEXT("Accept-Encoding") };
 const TCHAR* const FHttpConstants::HEADER_AUTHORIZATION{ TEXT("Authorization") };
+const TCHAR* const FHttpConstants::HEADER_CONTENT_ENCODING{ TEXT("Content-Encoding") };
 const TCHAR* const FHttpConstants::HEADER_CONTENT_LENGTH{ TEXT("Content-Length") };
 const TCHAR* const FHttpConstants::HEADER_CONTENT_TYPE{ TEXT("Content-Type") };
 const TCHAR* const FHttpConstants::HEADER_DATE{ TEXT("Date") };

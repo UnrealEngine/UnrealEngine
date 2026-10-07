@@ -16,7 +16,9 @@
 #include "HttpServerModule.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Compression.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeExit.h"
@@ -3681,6 +3683,519 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module while request is 
 	// HttpRequest is still alive here, so its destructor will fire after the platform HTTP library is shut down.
 	ShutdownModule();
 	HttpRequest.Reset(); // release our ref; destructor fires here with platform HTTP library already shut down
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can compress request body with Content-Encoding: gzip", HTTP_TAG)
+{
+	FString OriginalPayload = TEXT("This is test payload data that will be compressed. ");
+	for (int i = 0; i < 50; ++i)
+	{
+		OriginalPayload += TEXT("This is test payload data that will be compressed. ");
+	}
+	// SetContentAsString converts TCHAR to UTF-8, so measure the UTF-8 byte count
+	FTCHARToUTF8 Utf8(*OriginalPayload);
+	const int32 OriginalPayloadSize = Utf8.Length();
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetHeader(TEXT("Content-Encoding"), TEXT("gzip"));
+	HttpRequest->SetContentAsString(OriginalPayload);
+
+	// The important check: when Content-Encoding: gzip is set, the actual payload sent to the
+	// server should be compressed (much smaller than the original). The server echoes it back,
+	// and we verify the response is smaller than the original.
+	HttpRequest->OnProcessRequestComplete().BindLambda([OriginalPayloadSize](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+
+		// When Content-Encoding: gzip is applied, the payload sent should be compressed
+		// (typically much smaller). The server echoes back what it received (the compressed bytes).
+		const TArray<uint8>& ResponseBody = HttpResponse->GetContent();
+		CHECK(ResponseBody.Num() > 0);
+		// Compressed data should be noticeably smaller than 5KB original
+		CHECK(ResponseBody.Num() < OriginalPayloadSize);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can send request with Content-Encoding: gzip and receive response", HTTP_TAG)
+{
+	FString OriginalPayload = TEXT("This is test payload data that will be compressed and decompressed. ");
+	for (int i = 0; i < 50; ++i)
+	{
+		OriginalPayload += TEXT("This is test payload data that will be compressed and decompressed. ");
+	}
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("POST"));
+	// Use /post_gzip_echo_body which decompresses the gzip body and returns the original payload
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_gzip_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetHeader(TEXT("Content-Encoding"), TEXT("gzip"));
+	HttpRequest->SetContentAsString(OriginalPayload);
+
+	// The test verifies that when Content-Encoding: gzip is set, the HTTP layer compresses the request body
+	// The server's /post_gzip_echo_body route decompresses the gzip body and echoes back the original payload
+	HttpRequest->OnProcessRequestComplete().BindLambda([OriginalPayload](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+
+		// The response is the decompressed payload (sent as UTF-8)
+		const TArray<uint8>& ResponseBody = HttpResponse->GetContent();
+
+		// Verify the content matches the original by comparing UTF-8 bytes
+		FTCHARToUTF8 OriginalUtf8(*OriginalPayload);
+		CHECK(ResponseBody.Num() == OriginalUtf8.Length());
+		CHECK(FMemory::Memcmp(ResponseBody.GetData(), (const uint8*)OriginalUtf8.Get(), ResponseBody.Num()) == 0);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry request with Content-Encoding: gzip should not double-compress", HTTP_TAG)
+{
+	DisableWarningsInThisTest(); // for: Retry 1 on ... with response 429, HttpRetry: Resetting log verbosity
+
+	// This test only makes sense when the retry system is enabled
+	if (!bRetryEnabled)
+	{
+		return;
+	}
+
+	FString OriginalPayload = TEXT("This is test payload data that will be compressed. ");
+	for (int i = 0; i < 50; ++i)
+	{
+		OriginalPayload += TEXT("This is test payload data that will be compressed. ");
+	}
+
+	// Create request via retry manager with TooManyRequests (429) as a retryable status code
+	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
+		1/*InRetryLimitCountOverride*/,
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting()/*InRetryTimeoutRelativeSecondsOverride unused*/,
+		{EHttpResponseCodes::TooManyRequests}/*InRetryResponseCodes*/
+	);
+
+	HttpRequest->SetVerb(TEXT("POST"));
+	// First attempt uses /mock_status/429 to trigger retry
+	HttpRequest->SetURL(UrlMockStatus(EHttpResponseCodes::TooManyRequests));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetHeader(TEXT("Content-Encoding"), TEXT("gzip"));
+	HttpRequest->SetContentAsString(OriginalPayload);
+
+	// When retrying, switch to the actual gzip endpoint so the server decompresses and echoes back
+	// If double-compression happened, decompression will fail (400 response)
+	// If no double-compression, decompression succeeds (200 response with original content)
+	++ExpectingExtraCallbacks;
+	HttpRequest->OnRequestWillRetry().BindLambda([this](FHttpRequestPtr Request, FHttpResponsePtr /*Response*/, float /*LockoutPeriod*/) {
+		--ExpectingExtraCallbacks;
+		Request->SetURL(FString::Format(TEXT("{0}/post_gzip_echo_body"), { *UrlHttpTests() }));
+	});
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([OriginalPayload](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+
+		// After retry, the request should go to /post_gzip_echo_body which decompresses and echoes back.
+		// If double-compression occurred on retry, the server would partially decompress the data,
+		// resulting in wrong response size (silent data corruption).
+		// The fix ensures the body is not re-compressed on retry, so the server gets single-compressed data.
+		const TArray<uint8>& ResponseBody = HttpResponse->GetContent();
+		FTCHARToUTF8 OriginalUtf8(*OriginalPayload);
+		CHECK(ResponseBody.Num() == OriginalUtf8.Length());
+		CHECK(FMemory::Memcmp(ResponseBody.GetData(), (const uint8*)OriginalUtf8.Get(), ResponseBody.Num()) == 0);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Reused http request with Content-Encoding: gzip should compress new payload", HTTP_TAG)
+{
+	FString FirstPayload = TEXT("First payload: this is test data that will be gzip compressed for the first request. ");
+	for (int i = 0; i < 50; ++i)
+	{
+		FirstPayload += TEXT("First payload: this is test data that will be gzip compressed for the first request. ");
+	}
+
+	FString SecondPayload = TEXT("Second payload: entirely different content for the reused request, also gzip compressed. ");
+	for (int i = 0; i < 50; ++i)
+	{
+		SecondPayload += TEXT("Second payload: entirely different content for the reused request, also gzip compressed. ");
+	}
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_gzip_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetHeader(TEXT("Content-Encoding"), TEXT("gzip"));
+	HttpRequest->SetContentAsString(FirstPayload);
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([this, FirstPayload, SecondPayload](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+
+		// Server decompresses and echoes back — verify it matches the first payload
+		const TArray<uint8>& FirstResponseBody = HttpResponse->GetContent();
+		FTCHARToUTF8 FirstUtf8(*FirstPayload);
+		CHECK(FirstResponseBody.Num() == FirstUtf8.Length());
+		CHECK(FMemory::Memcmp(FirstResponseBody.GetData(), (const uint8*)FirstUtf8.Get(), FirstResponseBody.Num()) == 0);
+
+		// Reuse the same request object with a different payload
+		HttpRequest->SetContentAsString(SecondPayload);
+
+		HttpRequest->OnProcessRequestComplete().BindLambda([this, SecondPayload](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+			CHECK(bSucceeded);
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 200);
+
+			// Server decompresses and echoes back — verify it matches the second payload
+			const TArray<uint8>& SecondResponseBody = HttpResponse->GetContent();
+			FTCHARToUTF8 SecondUtf8(*SecondPayload);
+			CHECK(SecondResponseBody.Num() == SecondUtf8.Length());
+			CHECK(FMemory::Memcmp(SecondResponseBody.GetData(), (const uint8*)SecondUtf8.Get(), SecondResponseBody.Num()) == 0);
+
+			bQuitRequested = true;
+		});
+		HttpRequest->ProcessRequest();
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Http request GetContent and GetContentLength return original content when using gzip", HTTP_TAG)
+{
+	FString OriginalPayload = TEXT("Original test payload for GetContent/GetContentLength verification with gzip compression. ");
+	for (int i = 0; i < 20; ++i)
+	{
+		OriginalPayload += TEXT("Original test payload for GetContent/GetContentLength verification with gzip compression. ");
+	}
+
+	FTCHARToUTF8 OriginalUtf8(*OriginalPayload);
+	TArray<uint8> ExpectedContent((const uint8*)OriginalUtf8.Get(), OriginalUtf8.Length());
+	const uint64 ExpectedLength = (uint64)ExpectedContent.Num();
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_gzip_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetHeader(TEXT("Content-Encoding"), TEXT("gzip"));
+	HttpRequest->SetContentAsString(OriginalPayload);
+
+	// Checkpoint 1: before ProcessRequest - must return original (uncompressed) content
+	CHECK(HttpRequest->GetContentLength() == ExpectedLength);
+	CHECK(HttpRequest->GetContent().Num() == ExpectedContent.Num());
+	if (HttpRequest->GetContent().Num() == ExpectedContent.Num())
+	{
+		CHECK(FMemory::Memcmp(HttpRequest->GetContent().GetData(), ExpectedContent.GetData(), ExpectedContent.Num()) == 0);
+	}
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([this, ExpectedContent, ExpectedLength](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+
+		// Checkpoint 3: in completion callback (after HTTP thread has run PrepareRequestBody)
+		// GetContent and GetContentLength must still return original (uncompressed) values
+		CHECK(HttpRequest->GetContentLength() == ExpectedLength);
+		CHECK(HttpRequest->GetContent().Num() == ExpectedContent.Num());
+		if (HttpRequest->GetContent().Num() == ExpectedContent.Num())
+		{
+			CHECK(FMemory::Memcmp(HttpRequest->GetContent().GetData(), ExpectedContent.GetData(), ExpectedContent.Num()) == 0);
+		}
+
+		bQuitRequested = true;
+	});
+
+	HttpRequest->ProcessRequest();
+
+	// Checkpoint 2: sleep briefly to increase the chance that Compress() has run on the HTTP thread,
+	// verifying that OriginalRequestContent (snapshotted on game thread) is unaffected.
+	FPlatformProcess::Sleep(0.02f);
+	CHECK(HttpRequest->GetContentLength() == ExpectedLength);
+	CHECK(HttpRequest->GetContent().Num() == ExpectedContent.Num());
+	if (HttpRequest->GetContent().Num() == ExpectedContent.Num())
+	{
+		CHECK(FMemory::Memcmp(HttpRequest->GetContent().GetData(), ExpectedContent.GetData(), ExpectedContent.Num()) == 0);
+	}
+}
+
+TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Http request GetContent and GetContentLength return original content when request is retried with gzip", HTTP_TAG)
+{
+	FString OriginalPayload = TEXT("Retry test payload for gzip. ");
+	for (int i = 0; i < 20; ++i)
+	{
+		OriginalPayload += TEXT("Retry test payload for gzip. ");
+	}
+
+	FTCHARToUTF8 OriginalUtf8(*OriginalPayload);
+	TArray<uint8> ExpectedContent((const uint8*)OriginalUtf8.Get(), OriginalUtf8.Length());
+	const uint64 ExpectedLength = (uint64)ExpectedContent.Num();
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_gzip_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetHeader(TEXT("Content-Encoding"), TEXT("gzip"));
+	HttpRequest->SetContentAsString(OriginalPayload);
+
+	// Track whether this is the first completion callback so we can trigger a retry once.
+	TSharedRef<bool> bFirstCallback = MakeShared<bool>(true);
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([this, ExpectedContent, ExpectedLength, bFirstCallback](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+
+		// GetContent/GetContentLength must always return original (uncompressed) values, even after retry.
+		CHECK(HttpRequest->GetContentLength() == ExpectedLength);
+		CHECK(HttpRequest->GetContent().Num() == ExpectedContent.Num());
+		if (HttpRequest->GetContent().Num() == ExpectedContent.Num())
+		{
+			CHECK(FMemory::Memcmp(HttpRequest->GetContent().GetData(), ExpectedContent.GetData(), ExpectedContent.Num()) == 0);
+		}
+
+		if (*bFirstCallback)
+		{
+			*bFirstCallback = false;
+			// Retry the same request. This calls PreProcess() -> SnapshotRequestContentForCompression() again.
+			// Without a guard, OriginalRequestContent would be overwritten with already-compressed data,
+			// causing GetContent() to return compressed bytes from this point on.
+			HttpRequest->ProcessRequest();
+
+			// Sleep briefly so the HTTP thread has a chance to run Compress() on the retried request.
+			FPlatformProcess::Sleep(0.02f);
+			CHECK(HttpRequest->GetContentLength() == ExpectedLength);
+			CHECK(HttpRequest->GetContent().Num() == ExpectedContent.Num());
+			if (HttpRequest->GetContent().Num() == ExpectedContent.Num())
+			{
+				CHECK(FMemory::Memcmp(HttpRequest->GetContent().GetData(), ExpectedContent.GetData(), ExpectedContent.Num()) == 0);
+			}
+		}
+		else
+		{
+			bQuitRequested = true;
+		}
+	});
+
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request with Content-Encoding: gzip should not compress payload already compressed by user code", HTTP_TAG)
+{
+	FString OriginalPayload = TEXT("Payload compressed by user code before being set on the request. ");
+	for (int i = 0; i < 50; ++i)
+	{
+		OriginalPayload += TEXT("Payload compressed by user code before being set on the request. ");
+	}
+
+	FTCHARToUTF8 OriginalUtf8(*OriginalPayload);
+	TArray<uint8> OriginalContent((const uint8*)OriginalUtf8.Get(), OriginalUtf8.Length());
+
+	int64 CompressedBound = 0;
+	REQUIRE(FCompression::CompressMemoryBound(NAME_Gzip, CompressedBound, (int64)OriginalContent.Num()));
+	TArray<uint8> PreCompressedContent;
+	PreCompressedContent.SetNumUninitialized((int32)CompressedBound);
+	int64 CompressedSize = CompressedBound;
+	REQUIRE(FCompression::CompressMemory(NAME_Gzip, PreCompressedContent.GetData(), CompressedSize, OriginalContent.GetData(), (int64)OriginalContent.Num()));
+	PreCompressedContent.SetNum((int32)CompressedSize);
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_gzip_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetHeader(TEXT("Content-Encoding"), TEXT("gzip"));
+	HttpRequest->SetContent(PreCompressedContent);
+
+	// The server decompresses exactly once. If the http layer compressed the payload again, the server would
+	// echo back the user's gzip bytes instead of the original content.
+	HttpRequest->OnProcessRequestComplete().BindLambda([OriginalContent, PreCompressedContent](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+
+		const TArray<uint8>& ResponseBody = HttpResponse->GetContent();
+		CHECK(ResponseBody == OriginalContent);
+
+		// The request content is still what user code set
+		CHECK(HttpRequest->GetContentLength() == (uint64)PreCompressedContent.Num());
+		CHECK(HttpRequest->GetContent() == PreCompressedContent);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Reused http request with smaller payload should update Content-Length", HTTP_TAG)
+{
+	FString FirstPayload;
+	for (int i = 0; i < 100; ++i)
+	{
+		FirstPayload += TEXT("First payload which is much longer than the second one. ");
+	}
+	const FString SecondPayload = TEXT("Second payload");
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetContentAsString(FirstPayload);
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([this, FirstPayload, SecondPayload](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+		CHECK(HttpResponse->GetContentAsString() == FirstPayload);
+
+		// A Content-Length left over from the first run would make the server wait for bytes which never arrive
+		HttpRequest->SetContentAsString(SecondPayload);
+		HttpRequest->OnProcessRequestComplete().BindLambda([this, SecondPayload](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+			CHECK(bSucceeded);
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 200);
+			CHECK(HttpResponse->GetContentAsString() == SecondPayload);
+			bQuitRequested = true;
+		});
+		HttpRequest->ProcessRequest();
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Reused http request with empty payload should not send stale Content-Length", HTTP_TAG)
+{
+	FString FirstPayload;
+	for (int i = 0; i < 100; ++i)
+	{
+		FirstPayload += TEXT("First payload which will be replaced by an empty one. ");
+	}
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetContentAsString(FirstPayload);
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([this, FirstPayload](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+		CHECK(HttpResponse->GetContentAsString() == FirstPayload);
+
+		// A Content-Length left over from the first run would make the server wait for bytes which never arrive
+		HttpRequest->SetContent(TArray<uint8>());
+		HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+			CHECK(bSucceeded);
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 200);
+			CHECK(HttpResponse->GetContent().IsEmpty());
+			CHECK(HttpRequest->GetHeader(TEXT("Content-Length")).IsEmpty());
+			bQuitRequested = true;
+		});
+		HttpRequest->ProcessRequest();
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request with Content-Encoding: gzip should send streamed payload as-is", HTTP_TAG)
+{
+	FString OriginalPayload;
+	for (int i = 0; i < 50; ++i)
+	{
+		OriginalPayload += TEXT("File content compressed by user code before being streamed. ");
+	}
+
+	FTCHARToUTF8 OriginalUtf8(*OriginalPayload);
+	TArray<uint8> OriginalContent((const uint8*)OriginalUtf8.Get(), OriginalUtf8.Length());
+
+	int64 CompressedBound = 0;
+	REQUIRE(FCompression::CompressMemoryBound(NAME_Gzip, CompressedBound, (int64)OriginalContent.Num()));
+	TArray<uint8> PreCompressedContent;
+	PreCompressedContent.SetNumUninitialized((int32)CompressedBound);
+	int64 CompressedSize = CompressedBound;
+	REQUIRE(FCompression::CompressMemory(NAME_Gzip, PreCompressedContent.GetData(), CompressedSize, OriginalContent.GetData(), (int64)OriginalContent.Num()));
+	PreCompressedContent.SetNum((int32)CompressedSize);
+
+	FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestStreamUploadPreCompressed.gz");
+	REQUIRE(FFileHelper::SaveArrayToFile(PreCompressedContent, *Filename));
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_gzip_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetHeader(TEXT("Content-Encoding"), TEXT("gzip"));
+	HttpRequest->SetContentAsStreamedFile(Filename);
+
+	// The server requires Content-Encoding: gzip and decompresses exactly once, so the original content only comes back
+	// if the header was kept and the stream was sent unmodified
+	HttpRequest->OnProcessRequestComplete().BindLambda([OriginalContent, Filename](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+		CHECK(HttpResponse->GetContent() == OriginalContent);
+		IFileManager::Get().Delete(*Filename);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request with lowercase content-encoding: gzip header should compress payload", HTTP_TAG)
+{
+	FString OriginalPayload;
+	for (int i = 0; i < 50; ++i)
+	{
+		OriginalPayload += TEXT("Header names are case-insensitive, so this payload should still be compressed. ");
+	}
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_gzip_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetHeader(TEXT("content-encoding"), TEXT("gzip"));
+	HttpRequest->SetContentAsString(OriginalPayload);
+
+	// The server rejects a body which isn't gzip, so the original content only comes back if it was compressed
+	HttpRequest->OnProcessRequestComplete().BindLambda([OriginalPayload](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+		CHECK(HttpResponse->GetContentAsString() == OriginalPayload);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Reused http request should send original payload after Content-Encoding: gzip is removed", HTTP_TAG)
+{
+	FString OriginalPayload;
+	for (int i = 0; i < 50; ++i)
+	{
+		OriginalPayload += TEXT("Payload first sent compressed, then sent as-is once gzip is no longer requested. ");
+	}
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_gzip_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+	HttpRequest->SetHeader(TEXT("Content-Encoding"), TEXT("gzip"));
+	HttpRequest->SetContentAsString(OriginalPayload);
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([this, OriginalPayload](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+		CHECK(HttpResponse->GetContentAsString() == OriginalPayload);
+
+		// Keep the content but stop asking for gzip. The server echoes the raw body, so leftover compressed bytes from
+		// the first run would come back instead of the original payload
+		HttpRequest->SetHeader(TEXT("Content-Encoding"), TEXT("identity"));
+		HttpRequest->SetURL(FString::Format(TEXT("{0}/post_echo_body"), { *UrlHttpTests() }));
+		HttpRequest->OnProcessRequestComplete().BindLambda([this, OriginalPayload](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+			CHECK(bSucceeded);
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 200);
+			CHECK(HttpResponse->GetContentAsString() == OriginalPayload);
+			CHECK(HttpRequest->GetContentLength() == (uint64)FTCHARToUTF8(*OriginalPayload).Length());
+			bQuitRequested = true;
+		});
+		HttpRequest->ProcessRequest();
+	});
+	HttpRequest->ProcessRequest();
 }
 
 #if UE_HTTP_SUPPORT_UNIX_SOCKET
