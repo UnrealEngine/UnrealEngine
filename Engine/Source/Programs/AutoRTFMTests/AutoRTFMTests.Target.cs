@@ -43,6 +43,7 @@ public class AutoRTFMTestsTarget : TargetRules
 		if (!bGenerateProjectFiles)
 		{
 			 bUseAutoRTFMCompiler = true;
+			 AutoRTFM.EnableModuleDefaults = true;
 		}
 
 		// Match FortniteServer FName settings.
