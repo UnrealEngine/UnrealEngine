@@ -127,6 +127,14 @@ struct TMovieSceneScriptingChannel
 		ChannelType* Channel = ChannelHandle.Get();
 		if (Channel)
 		{
+			TArray<FKeyHandle> ExistingKeys;
+			Channel->GetKeys(TRange<FFrameNumber>(), nullptr, &ExistingKeys);
+			if (!ExistingKeys.Contains(Key->KeyHandle))
+			{
+				FFrame::KismetExecutionMessage(TEXT("The key is no longer present in this channel"), ELogVerbosity::Error);
+				return;
+			}
+
 			if (Key->OwningSection.IsValid())
 			{
 				Key->OwningSection->Modify();

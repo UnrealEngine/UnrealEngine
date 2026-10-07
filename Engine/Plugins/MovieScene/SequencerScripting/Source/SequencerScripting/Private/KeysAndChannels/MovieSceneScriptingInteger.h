@@ -180,7 +180,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Interpolate Linear Keys (Integer)"))
 	void SetInterpolateLinearKeys(bool bInInterpolateLinearKeys)
 	{
-		ChannelHandle.Get()->bInterpolateLinearKeys = bInInterpolateLinearKeys;
+		if (FMovieSceneIntegerChannel* Channel = ChannelHandle.Get())
+		{
+			Channel->bInterpolateLinearKeys = bInInterpolateLinearKeys;
+			return;
+		}
+
+		FFrame::KismetExecutionMessage(TEXT("Invalid ChannelHandle for MovieSceneScriptingChannel, failed to set interpolate linear keys."), ELogVerbosity::Error);
 	}
 
 	/**
@@ -189,7 +195,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Interpolate Linear Keys (Integer)"))
 	bool GetInterpolateLinearKeys() const
 	{
-		return ChannelHandle.Get()->bInterpolateLinearKeys;
+		if (const FMovieSceneIntegerChannel* Channel = ChannelHandle.Get())
+		{
+			return Channel->bInterpolateLinearKeys;
+		}
+
+		FFrame::KismetExecutionMessage(TEXT("Invalid ChannelHandle for MovieSceneScriptingChannel, failed to get interpolate linear keys."), ELogVerbosity::Error);
+		return false;
 	}
 
 	/**
