@@ -4,15 +4,18 @@
 
 #include "Containers/Set.h"
 #include "Math/Vector.h"
+#include "Misc/Optional.h"
 #include "PrimitiveComponentId.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 
 struct FCollisionQueryParams;
+class FEditorViewportClient;
 class FSceneView;
 struct FViewportCursorLocation;
 class UObject;
+class UTypedElementSelectionSet;
 class UWorld;
 
 namespace UE::Positioning
@@ -139,5 +142,38 @@ namespace UE::Positioning
 		TFunctionRef<void(TSet<FPrimitiveComponentId>&)> GatherIgnorePrimitiveIds,
 		TSharedPtr<FDepthCapture>& InOutDepthCapture,
 		FObjectPositioningTraceResult& TraceResultInOut);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	struct UE_EXPERIMENTAL(6.0, "This may change or be removed") FMoveSelectionToCursorParams
+	{
+		/**
+		 * If neither the physics trace nor the depth fallback finds anything under the cursor, intersect the cursor ray
+		 *  with the horizontal plane at this Z before falling back to the default position in front of the camera.
+		 *  Only used in perspective views.
+		 */
+		TOptional<double> GroundPlaneZ;
+
+		/**
+		 * Rotate the selection about the pivot so that the up axis of the gizmo's local frame matches the normal of the
+		 *  surface. Only applied to physics trace hits, since the fallbacks don't have a surface normal.
+		 */
+		bool bAlignToSurfaceNormal = false;
+	};
+
+	/**
+	 * Moves the manipulable elements of the selection so that the viewport's gizmo pivot lands on the surface under
+	 *  the mouse cursor. Falls back to a position in front of the camera when nothing is hit (like drag-and-drop).
+	 *
+	 * @param InViewportClient Viewport whose cursor, view and mode tools (for the pivot) are used
+	 * @param InSelectionSet Selection to move; the elements that end up moving are excluded from the trace
+	 * @param InParams Optional parameters
+	 * @return true if anything was moved
+	 */
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(6.0, "This may change or be removed")
+	UNREALED_API bool MoveSelectionToCursor(
+		FEditorViewportClient& InViewportClient,
+		const UTypedElementSelectionSet& InSelectionSet,
+		const FMoveSelectionToCursorParams& InParams = FMoveSelectionToCursorParams());
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 }

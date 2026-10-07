@@ -6,6 +6,8 @@
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "DragAndDrop/Widgets/ViewportDropHandler.h"
+#include "Editor/ObjectPositioning.h"
+#include "EditorModeManager.h"
 #include "EditorViewportCommands.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Entity.h" // Needed for the compatibility provider.
@@ -18,6 +20,8 @@
 #include "PreviewProfileController.h"
 #include "ToolMenus.h"
 #include "PrefabEditorViewportContextColumns.h"
+#include "ScopedTransaction.h"
+#include "Settings/LevelEditorViewportSettings.h"
 #include "Viewports.h"
 
 #define LOCTEXT_NAMESPACE "EntityPrefabViewport"
@@ -154,6 +158,42 @@ void SEntityPrefabViewport::BindCommands()
 		FExecuteAction::CreateSP(this, &SEntityPrefabViewport::OnToggleMaximizeMode),
 		FCanExecuteAction::CreateSP(this, &SEntityPrefabViewport::CanToggleMaximizeMode),
 		FIsActionChecked::CreateSP(this, &SEntityPrefabViewport::IsMaximized));
+
+	CommandList->MapAction(
+		Commands.MoveSelectionToCursor,
+		FExecuteAction::CreateSPLambda(this, [this]()
+		{
+			const FEditorModeTools* ModeTools = Client->GetModeTools();
+			const UTypedElementSelectionSet* SelectionSet = ModeTools ? ModeTools->GetEditorSelectionSet() : nullptr;
+			// We'll keep the selection check here instead of inside CanExecuteAction because it may feel
+			//  unexpected for the command to propagate up just because selection changed.
+			if (!SelectionSet)
+			{
+				return;
+			}
+
+			const FSnapToSurfaceSettings& SnapToSurface = GetDefault<ULevelEditorViewportSettings>()->SnapToSurface;
+			UE::Positioning::FMoveSelectionToCursorParams Params;
+			Params.bAlignToSurfaceNormal = SnapToSurface.bEnabled && SnapToSurface.bSnapRotation;
+
+			// When grid visualization is on, use ground plane as fallback
+			if (Client->IsSetShowGridChecked())
+			{
+				Params.GroundPlaneZ = 0.0;
+			}
+
+			const FScopedTransaction Transaction(LOCTEXT("MoveSelectionToCursor", "Move Selection to Cursor"));
+			if (UE::Positioning::MoveSelectionToCursor(*Client, *SelectionSet, Params) && ViewportClient.IsValid())
+			{
+				ViewportClient->RedrawAllViewportsIntoThisScene();
+			}
+		}),
+		FCanExecuteAction::CreateSPLambda(this, [this]()
+		{
+			// Need to check hover because viewport could have keyboard focus while mouse is elsewhere.
+			const TSharedPtr<FEntityPrefabToolkit> Toolkit = AssetEditorToolkitPtr.Pin();
+			return IsHovered() && Client.IsValid() && Toolkit && Toolkit->IsEditingEnabled();
+		}));
 }
 
 TSharedRef<FEditorViewportClient> SEntityPrefabViewport::MakeEditorViewportClient()

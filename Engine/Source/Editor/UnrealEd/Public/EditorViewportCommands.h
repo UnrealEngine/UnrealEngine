@@ -273,7 +273,10 @@ public:
 	TSharedPtr< FUICommandInfo > FocusAndClipViewportToSelection;
 	TSharedPtr< FUICommandInfo > FocusOutlinerToSelection;
 	TSharedPtr< FUICommandInfo > FocusOutlinerToContextFolder;
-	
+
+	/** Moves the selection so that the gizmo lands on the surface under the mouse cursor. */
+	TSharedPtr< FUICommandInfo > MoveSelectionToCursor;
+
 	TSharedPtr<FUICommandInfo> UseOrthographicClippingPlanes;
 	TSharedPtr<FUICommandInfo> DismissOrthographicClippingPlanes;
 

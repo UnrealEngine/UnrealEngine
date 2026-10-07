@@ -2,18 +2,26 @@
 
 #include "Editor/ObjectPositioning.h"
 
+#include "ActorFactories/ActorFactory.h" // FindActorAlignmentRotation
+#include "CollisionQueryParams.h"
 #include "Components/ModelComponent.h"
 #include "Components/ShapeComponent.h"
 #include "Editor.h" // GEditor
 #include "Editor/EditorPerProjectUserSettings.h"
+#include "EditorModeManager.h"
 #include "EditorViewportClient.h" // FViewportCursorLocation
+#include "Elements/Framework/TypedElementList.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "GameFramework/Volume.h"
 #include "LandscapeComponent.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneView.h"
 #include "Settings/LevelEditorViewportSettings.h"
+#include "Subsystems/EditorElementSubsystem.h"
 #include "Subsystems/PlacementSubsystem.h"
+#include "UnrealWidgetFwd.h"
 
 namespace ObjectPositioningLocals
 {
@@ -385,4 +393,167 @@ bool UE::Positioning::ConditionallyApplyDepthDropFallback(
 	}
 
 	return false;
+}
+
+bool UE::Positioning::MoveSelectionToCursor(
+	FEditorViewportClient& InViewportClient,
+	const UTypedElementSelectionSet& InSelectionSet,
+	const FMoveSelectionToCursorParams& InParams)
+{
+	FViewport* Viewport = InViewportClient.Viewport;
+	FEditorModeTools* ModeTools = InViewportClient.GetModeTools();
+	UWorld* World = InViewportClient.GetWorld();
+	if (!Viewport || !ModeTools || !World)
+	{
+		return false;
+	}
+
+	const FTypedElementListRef ElementsToMove = UEditorElementSubsystem::GetEditorManipulableElements(
+		UEditorElementSubsystem::GetEditorNormalizedSelectionSet(InSelectionSet), UE::Widget::WM_Translate, World);
+	if (ElementsToMove->Num() == 0)
+	{
+		return false;
+	}
+
+	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
+		Viewport,
+		InViewportClient.GetScene(),
+		InViewportClient.EngineShowFlags)
+		.SetRealtimeUpdate(InViewportClient.IsRealtime()));
+	const FSceneView* View = InViewportClient.CalcSceneView(&ViewFamily);
+	if (!View)
+	{
+		return false;
+	}
+
+	const FViewportCursorLocation Cursor(View, &InViewportClient, Viewport->GetMouseX(), Viewport->GetMouseY());
+
+	// Elements that don't move don't get ignored. This seems useful (e.g. so that if you lock terrain and
+	//  selected everything in a region, you could still move along terrain).
+	FCollisionQueryParams CollisionQueryParams;
+	ElementsToMove->ForEachElement<ITypedElementWorldInterface>(
+		[&CollisionQueryParams](const TTypedElement<ITypedElementWorldInterface>& InElement)
+	{
+		InElement.AddIgnoredElementToCollisionQueryParams(CollisionQueryParams, /*bAlsoIgnoreSubElements*/ true);
+		return true;
+	});
+
+	FObjectPositioningTraceResult TraceResult = TraceWorldForPositionWithDefault(Cursor, *View, &CollisionQueryParams);
+
+	TSharedPtr<FDepthCapture> DepthCapture;
+	const bool bUsedDepthFallback = ConditionallyApplyDepthDropFallback(Cursor, *View, World,
+		[&ElementsToMove](TSet<FPrimitiveComponentId>& OutPrimitiveIds)
+		{
+			ElementsToMove->ForEachElement<ITypedElementWorldInterface>(
+				[&OutPrimitiveIds](const TTypedElement<ITypedElementWorldInterface>& InElement)
+				{
+					InElement.GetPrimitiveIdsToIgnore(OutPrimitiveIds, /*bAlsoIgnoreSubElements*/ true);
+					return true;
+				});
+		},
+		DepthCapture, TraceResult);
+
+	const bool bIsPerspective = View->IsPerspectiveProjection();
+
+	// If we didn't get any hits (including the depth fallback), then consider intersecting with
+	//  the ground plane before using default placement. Not done in ortho views, where the plane would
+	//  only change the depth along the view axis, which the user can't see.
+	bool bUsedGroundPlaneFallback = false;
+	if (TraceResult.State == FObjectPositioningTraceResult::Default && InParams.GroundPlaneZ.IsSet() && bIsPerspective)
+	{
+		const FVector RayOrigin = Cursor.GetOrigin();
+		const FVector RayDirection = Cursor.GetDirection();
+		if (!FMath::IsNearlyZero(RayDirection.Z))
+		{
+			const double DistanceAlongRay = (InParams.GroundPlaneZ.GetValue() - RayOrigin.Z) / RayDirection.Z;
+
+			// The cap keeps rays near the horizon from sending the selection out of the world.
+			if (DistanceAlongRay > 0.0 && DistanceAlongRay <= HALF_WORLD_MAX)
+			{
+				TraceResult.State = FObjectPositioningTraceResult::HitSuccess;
+				TraceResult.Location = RayOrigin + RayDirection * DistanceAlongRay;
+				TraceResult.SurfaceNormal = FVector::UpVector;
+				TraceResult.HitObject = nullptr;
+				bUsedGroundPlaneFallback = true;
+			}
+		}
+	}
+
+	const FVector PivotLocation = ModeTools->PivotLocation;
+	if (TraceResult.State == FObjectPositioningTraceResult::Default && !bIsPerspective)
+	{
+		// If we failed to hit anything in ortho (and so we are using the default), we want to preserve
+		//  the value along the collapsed axis rather than setting it to something arbitrary.
+		switch (InViewportClient.GetViewportType())
+		{
+		case LVT_OrthoXY:
+		case LVT_OrthoNegativeXY:
+			TraceResult.Location.Z = PivotLocation.Z;
+			break;
+		case LVT_OrthoXZ:
+		case LVT_OrthoNegativeXZ:
+			TraceResult.Location.Y = PivotLocation.Y;
+			break;
+		case LVT_OrthoYZ:
+		case LVT_OrthoNegativeYZ:
+			TraceResult.Location.X = PivotLocation.X;
+			break;
+		default:
+		{
+			const FVector RayOrigin = Cursor.GetOrigin();
+			const FVector RayDirection = Cursor.GetDirection();
+			TraceResult.Location = RayOrigin + RayDirection * FVector::DotProduct(PivotLocation - RayOrigin, RayDirection);
+			break;
+		}
+		}
+	}
+
+	if (TraceResult.State == FObjectPositioningTraceResult::Failed)
+	{
+		// Shouldn't really happen, since we use default
+		return ensure(false);
+	}
+
+	const bool bHasSurfaceNormal = TraceResult.State == FObjectPositioningTraceResult::HitSuccess 
+		&& !bUsedDepthFallback && !bUsedGroundPlaneFallback;
+	FQuat DeltaRotation = FQuat::Identity;
+	if (InParams.bAlignToSurfaceNormal && bHasSurfaceNormal)
+	{
+		const FQuat GizmoRotation = ModeTools->GetLocalCoordinateSystem().ToQuat();
+		// TODO: This helper isn't actually actor specific, so it should get moved into ObjectPositioning
+		DeltaRotation = FindActorAlignmentRotation(GizmoRotation, FVector::UpVector, TraceResult.SurfaceNormal) * GizmoRotation.Inverse();
+	}
+
+	const FVector TargetLocation = TraceResult.Location;
+
+	// Perform the actual move
+	bool bAnyMoved = false;
+	ElementsToMove->ForEachElement<ITypedElementWorldInterface>(
+		[&PivotLocation, &TargetLocation, &DeltaRotation, &bAnyMoved](const TTypedElement<ITypedElementWorldInterface>& InElement)
+	{
+		FTransform ElementTransform;
+		if (InElement.GetWorldTransform(ElementTransform))
+		{
+			FVector OffsetFromGizmo = ElementTransform.GetLocation() - PivotLocation;
+			OffsetFromGizmo = DeltaRotation.RotateVector(OffsetFromGizmo);
+			ElementTransform.SetLocation(TargetLocation + OffsetFromGizmo);
+
+			ElementTransform.SetRotation(DeltaRotation * ElementTransform.GetRotation());
+
+			InElement.NotifyMovementStarted();
+			bAnyMoved |= InElement.SetWorldTransform(ElementTransform);
+			InElement.NotifyMovementEnded();
+		}
+		return true;
+	});
+
+	if (!bAnyMoved)
+	{
+		return false;
+	}
+
+	ModeTools->SetPivotLocation(TargetLocation, /*bIncGridBase*/ false);
+	InViewportClient.Invalidate();
+
+	return true;
 }

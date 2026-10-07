@@ -99,6 +99,9 @@
 #include "ToolMenus.h"
 #include "Bookmarks/IBookmarkTypeTools.h"
 #include "Editor/EditorPerformanceSettings.h"
+#include "Editor/ObjectPositioning.h"
+#include "EditorModeManager.h"
+#include "Settings/LevelEditorViewportSettings.h"
 #include "UnrealWidget.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "WorldPartition/WorldPartition.h"
@@ -1701,6 +1704,36 @@ void SLevelViewport::BindCommands()
 			)
 		);
 	}
+
+	UICommandListRef.MapAction(
+		FEditorViewportCommands::Get().MoveSelectionToCursor,
+		FExecuteAction::CreateSPLambda(this, [this]()
+		{
+			const FEditorModeTools* ModeTools = LevelViewportClient->GetModeTools();
+			const UTypedElementSelectionSet* SelectionSet = ModeTools ? ModeTools->GetEditorSelectionSet() : nullptr;
+			// We'll keep the selection check here instead of inside CanExecuteAction because it may feel
+			//  unexpected for the command to propagate up just because selection changed.
+			if (!SelectionSet)
+			{
+				return;
+			}
+
+			const FSnapToSurfaceSettings& SnapToSurface = GetDefault<ULevelEditorViewportSettings>()->SnapToSurface;
+			UE::Positioning::FMoveSelectionToCursorParams Params;
+			Params.bAlignToSurfaceNormal = SnapToSurface.bEnabled && SnapToSurface.bSnapRotation;
+
+			const FScopedTransaction Transaction(LOCTEXT("MoveSelectionToCursor", "Move Selection to Cursor"));
+			if (UE::Positioning::MoveSelectionToCursor(*LevelViewportClient, *SelectionSet, Params))
+			{
+				GEditor->RebuildAlteredBSP();
+				GEditor->RedrawLevelEditingViewports();
+			}
+		}),
+		FCanExecuteAction::CreateSPLambda(this, [this]()
+		{
+			// Need to check hover because viewport could have keyboard focus while mouse is elsewhere.
+			return IsHovered();
+		}));
 
 	if ( ParentLevelEditor.IsValid() )
 	{

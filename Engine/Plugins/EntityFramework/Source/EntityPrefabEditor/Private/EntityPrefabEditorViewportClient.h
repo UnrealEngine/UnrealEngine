@@ -37,6 +37,7 @@ public:
 	virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override;
 	virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
 	virtual void SetWidgetMode(UE::Widget::EWidgetMode NewMode) override;
+	virtual void RedrawAllViewportsIntoThisScene() override;
 	// End: FEditorViewportClient interface
 
 	// Need this setter because our viewport widget actually gets constructed after we do,
@@ -62,8 +63,6 @@ protected:
 	virtual bool InputWidgetDelta(FViewport* InViewport, EAxisList::Type CurrentAxis, FVector& Drag, FRotator& Rot, FVector& Scale) override;
 	virtual bool BeginTransform(const FGizmoState& InState) override;
 	virtual bool EndTransform(const FGizmoState& InState) override;
-
-	virtual void RedrawAllViewportsIntoThisScene() override;
 
 private:
 
