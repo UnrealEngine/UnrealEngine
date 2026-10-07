@@ -1455,9 +1455,9 @@ void UMaterial::OverrideTexture(const UTexture* InTextureToOverride, UTexture* O
 				{
 					const FMaterialTextureParameterInfo& Parameter = Parameters[ParameterIndex];
 
-					// Evaluate the expression in terms of this material instance.
-					UTexture* Texture = NULL;
-					Parameter.GetGameThreadTextureValue(this, *Resource, Texture);
+					// Evaluate the expression the same way as the render thread, where a base material proxy has no texture parameter values and every slot uses its own default texture.
+					// The named parameter default can differ from the slot default when several parameters share a name with different default textures.
+					UTexture* Texture = GetIndexedTexture<UTexture>(*Resource, Parameter.TextureIndex);
 					if (Texture != NULL && Texture == InTextureToOverride)
 					{
 						// Override this texture!

@@ -2530,17 +2530,8 @@ void UMaterialInstance::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTextures
 void UMaterialInstance::OverrideTexture(const UTexture* InTextureToOverride, UTexture* OverrideTexture, ERHIFeatureLevel::Type InFeatureLevel)
 {
 #if WITH_EDITOR
-	FMaterialResource* SourceMaterialResource = nullptr;
-	if (bHasStaticPermutationResource)
-	{
-		SourceMaterialResource = GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
-	}
-	else
-	{
-		//@todo - this isn't handling chained MIC's correctly, where a parent in the chain has static parameters
-		UMaterial* Material = GetMaterial();
-		SourceMaterialResource = Material->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
-	}
+	// Resolves through the parent chain to the resource this instance renders with, including a parent's static permutation resource.
+	FMaterialResource* SourceMaterialResource = GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
 
 	if (SourceMaterialResource)
 	{
@@ -2553,9 +2544,15 @@ void UMaterialInstance::OverrideTexture(const UTexture* InTextureToOverride, UTe
 			{
 				const FMaterialTextureParameterInfo& Parameter = Parameters[i];
 
-				// Evaluate the expression in terms of this material instance.
-				UTexture* Texture = NULL;
-				Parameter.GetGameThreadTextureValue(this, *SourceMaterialResource, Texture);
+				// Evaluate the expression in terms of this material instance, the same way as FMaterialRenderContext::GetTextureParameterValue.
+				// Only values set on the instance chain are taken by name, otherwise use this slot's own default texture.
+				// The named default can differ from the slot default when several parameters share a name with different default textures.
+				UTexture* Texture = nullptr;
+				if (Parameter.ParameterInfo.Name.IsNone() || !GetTextureParameterValue(Parameter.ParameterInfo, Texture, /*bOveriddenOnly*/ true))
+				{
+					Texture = Cast<UTexture>(SourceMaterialResource->GetMatDefaultTextureAtIdx(Parameter.TextureIndex));
+				}
+
 				if (Texture != NULL && Texture == InTextureToOverride)
 				{
 					// Override this texture!
