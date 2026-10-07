@@ -260,6 +260,7 @@ protected:
 	APPFRAMEWORK_API void UpdateColorPick();
 	APPFRAMEWORK_API void UpdateColorPickMouseUp();
 
+	UE_DEPRECATED(6.0, "BeginAnimation is deprecated. The color picker no longer animates its color.")
 	APPFRAMEWORK_API void BeginAnimation(FLinearColor Start, FLinearColor End);
 
 	UE_DEPRECATED(5.6, "HideSmallTrash is deprecated. The delete button for theme colors is managed by the SThemeColorBlocksBar widget.")
@@ -296,9 +297,6 @@ protected:
 	APPFRAMEWORK_API TSharedRef<SWidget> MakeColorPreviewBox() const;
 
 private:
-
-	// Callback for the active timer to animate the color post-construct
-	APPFRAMEWORK_API EActiveTimerReturnType AnimatePostConstruct(double InCurrentTime, float InDeltaTime);
 
 	/** Clears the one-shot focus target after the picker window first activates. */
 	void HandleInitialFocusWindowActivated();
@@ -449,20 +447,11 @@ private:
 	/** The old color to be changed in HSV */
 	FLinearColor OldColor;
 	
-	/** Color end point to animate to */
-	FLinearColor ColorEnd;
-
-	/** Color start point to animate from */
-	FLinearColor ColorBegin;
-
 	/** Holds the color picker's mode. */
 	EColorPickerModes CurrentMode;
 
 	/** Holds the color picker's hex mode. */
 	EColorPickerHexMode HexMode;
-
-	/** Time, used for color animation */
-	float CurrentTime;
 
 	/** The max time allowed for updating before we shut off auto-updating */
 	static APPFRAMEWORK_API const double MAX_ALLOWED_UPDATE_TIME;

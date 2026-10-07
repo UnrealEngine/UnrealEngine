@@ -77,8 +77,6 @@ void SColorPicker::Construct( const FArguments& InArgs )
 	bClampValue = InArgs._ClampValue;
 	OptionalOwningDetailsView = InArgs._OptionalOwningDetailsView.Get().IsValid() ? InArgs._OptionalOwningDetailsView.Get() : nullptr;
 
-	RegisterActiveTimer( 0.f, FWidgetActiveTimerDelegate::CreateSP( this, &SColorPicker::AnimatePostConstruct ) );
-
 	// We need a parent window to set the close callback
 	if (ParentWindowPtr.IsValid())
 	{
@@ -92,8 +90,6 @@ void SColorPicker::Construct( const FArguments& InArgs )
 
 	NewColorPreviewImageVisibility = EVisibility::Hidden;
 	OldColorPreviewImageVisibility = EVisibility::Hidden;
-
-	BeginAnimation(FLinearColor(ForceInit), CurrentColorHSV);
 
 	if (FPaths::FileExists(GEditorPerProjectIni))
 	{
@@ -494,36 +490,6 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-EActiveTimerReturnType SColorPicker::AnimatePostConstruct( double InCurrentTime, float InDeltaTime )
-{
-	static const float AnimationTime = 0.25f;
-
-	EActiveTimerReturnType TickReturnVal = EActiveTimerReturnType::Continue;
-	if ( CurrentTime < AnimationTime )
-	{
-		CurrentColorHSV = FMath::Lerp( ColorBegin, ColorEnd, CurrentTime / AnimationTime );
-		if ( CurrentColorHSV.R < 0.f )
-		{
-			CurrentColorHSV.R += 360.f;
-		}
-		else if ( CurrentColorHSV.R > 360.f )
-		{
-			CurrentColorHSV.R -= 360.f;
-		}
-
-		CurrentTime += InDeltaTime;
-		if ( CurrentTime >= AnimationTime )
-		{
-			CurrentColorHSV = ColorEnd;
-			TickReturnVal = EActiveTimerReturnType::Stop;
-		}
-
-		CurrentColorRGB = CurrentColorHSV.HSVToLinearRGB();
-	}
-
-	return TickReturnVal;
-}
-
 void SColorPicker::GenerateInlineColorPickerContent()
 {
 	TSharedRef<SWidget> AlphaSlider = SNullWidget::NullWidget;
@@ -666,20 +632,7 @@ void SColorPicker::UpdateColorPick()
 
 void SColorPicker::BeginAnimation( FLinearColor Start, FLinearColor End )
 {
-	ColorEnd = End;
-	ColorBegin = Start;
-	CurrentTime = 0.f;
-	
-	// wraparound with hue
-	float HueDif = FMath::Abs(ColorBegin.R - ColorEnd.R);
-	if (FMath::Abs(ColorBegin.R + 360.f - ColorEnd.R) < HueDif)
-	{
-		ColorBegin.R += 360.f;
-	}
-	else if (FMath::Abs(ColorBegin.R - 360.f - ColorEnd.R) < HueDif)
-	{
-		ColorBegin.R -= 360.f;
-	}
+	// Deprecated function
 }
 
 
@@ -1047,7 +1000,6 @@ void SColorPicker::HandleThemeBarColorSelected(FLinearColor NewValue)
 		NewValue.A = 1.0f;
 	}
 
-	BeginAnimation(CurrentColorHSV, NewValue);
 	SetNewTargetColorHSV(NewValue, true);
 }
 
