@@ -12,6 +12,7 @@
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "MovieScene.h"
+#include "MovieSceneAnimMixerScriptingErrors.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
@@ -116,6 +117,19 @@ namespace UE::MovieScene::Private
 		return Context;
 	}
 
+	// Settings must be the decoration hosted by Section; a mismatched pair would write one
+	// section's match data into another section's decoration.
+	static bool CheckSettingsBelongToSection(const UMovieSceneRootMotionSettingsDecoration* Settings, const UMovieSceneSection* Section, const TCHAR* CallerName)
+	{
+		if (Settings->GetTypedOuter<UMovieSceneSection>() != Section)
+		{
+			UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(
+				FString::Printf(TEXT("%s: Settings must be the root motion settings decoration of the given section"), CallerName));
+			return false;
+		}
+		return true;
+	}
+
 	// Scripting takes and reports frames in the sequence's display rate; the bake and the bone match
 	// data work in tick resolution.
 	static FFrameTime DisplayFrameToTickTime(const UMovieScene* MovieScene, double DisplayFrame)
@@ -158,6 +172,10 @@ bool UMovieSceneRootMotionDecorationExtensions::SetBoneMatch(
 	if (BoneName.IsNone())
 	{
 		FFrame::KismetExecutionMessage(TEXT("SetBoneMatch: BoneName is empty"), ELogVerbosity::Error);
+		return false;
+	}
+	if (!Private::CheckSettingsBelongToSection(Settings, TargetSection, TEXT("SetBoneMatch")))
+	{
 		return false;
 	}
 
@@ -263,6 +281,10 @@ bool UMovieSceneRootMotionDecorationExtensions::ClearBoneMatch(
 		FFrame::KismetExecutionMessage(TEXT("ClearBoneMatch: Section is null"), ELogVerbosity::Error);
 		return false;
 	}
+	if (!Private::CheckSettingsBelongToSection(Settings, Section, TEXT("ClearBoneMatch")))
+	{
+		return false;
+	}
 
 	const Private::FRootMotionEditorContext EditorContext =
 		Private::ResolveEditorContextForSection(Section, TEXT("ClearBoneMatch"));
@@ -341,6 +363,10 @@ bool UMovieSceneRootMotionDecorationExtensions::RecenterRootTransform(
 	if (!Section)
 	{
 		FFrame::KismetExecutionMessage(TEXT("RecenterRootTransform: Section is null"), ELogVerbosity::Error);
+		return false;
+	}
+	if (!Private::CheckSettingsBelongToSection(Settings, Section, TEXT("RecenterRootTransform")))
+	{
 		return false;
 	}
 

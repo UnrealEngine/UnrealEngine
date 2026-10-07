@@ -99,6 +99,8 @@ UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimMixerTransitionExtensions::
 	UMovieSceneAnimTransitionSectionBase* NewTransition = MixerTrack->CreateTransitionSectionOfType(FromSection, ToSection, NewTransitionClass);
 	if (!NewTransition)
 	{
+		// The original transition goes back so a failed change leaves the sections' transition intact.
+		MixerTrack->UMovieSceneTrack::AddSection(*Transition);
 		FFrame::KismetExecutionMessage(TEXT("ChangeTransitionType: failed to create new transition (sections may no longer overlap)"), ELogVerbosity::Error);
 		return nullptr;
 	}

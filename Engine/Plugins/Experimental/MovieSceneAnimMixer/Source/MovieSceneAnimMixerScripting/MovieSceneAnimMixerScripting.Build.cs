@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"LevelSequenceEditor",
+					"LevelSequence",
 					"MovieSceneAnimMixer",
 					"Sequencer",
 					"SequencerScripting",

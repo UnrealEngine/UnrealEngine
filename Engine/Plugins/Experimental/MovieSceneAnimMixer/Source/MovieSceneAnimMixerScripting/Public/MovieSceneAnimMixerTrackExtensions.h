@@ -44,7 +44,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|AnimMixer", meta=(ScriptMethod))
 	static UE_API UMovieSceneAnimationMixerLayer* InsertLayer(UMovieSceneAnimationMixerTrack* Track, int32 Index);
 
-	// Add a skeletal animation to a specific layer at the given start frame
+	// Add a skeletal animation to a specific layer at the given start frame. Existing layers may contain animation sections, but not a child track.
+	// Raises an error when no object binding owns the track.
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|AnimMixer", meta=(ScriptMethod))
 	static UE_API UMovieSceneSection* AddAnimation(UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex, FFrameNumber StartFrame, UAnimSequenceBase* AnimSequence);
 

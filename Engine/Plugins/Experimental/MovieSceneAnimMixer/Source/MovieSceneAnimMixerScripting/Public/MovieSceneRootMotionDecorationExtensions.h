@@ -181,11 +181,10 @@ struct FMovieSceneMixerPoseScriptingResult
  * Sections inside a subsequence are supported, but drill into it first - the bake
  * uses the playhead, which is in the focused sequence's local space.
  *
- * Callers are responsible for passing a Settings decoration that actually belongs
- * to the Section they pass alongside it. That pairing is NOT validated: mismatching
- * them writes the result into the unrelated decoration and still reports success.
+ * Settings must be the decoration hosted by the Section passed alongside it; a
+ * mismatched pair is rejected with an error and leaves both decorations unchanged.
  *
- * All three functions return false on failure and log the reason. Treat false as
+ * All three functions return false on failure and report the reason. Treat false as
  * "check the log" rather than mapping it to a specific cause.
  */
 UCLASS()

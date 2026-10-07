@@ -5,11 +5,13 @@
 #include "Decorations/MovieSceneDecorationContainer.h"
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "IMovieSceneModule.h"
+#include "MovieSceneAnimMixerScriptingErrors.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "ISequencer.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
+#include "MovieSceneTrack.h"
 #include "ScopedTransaction.h"
 #include "Templates/SubclassOf.h"
 
@@ -101,19 +103,63 @@ UObject* UMovieSceneDecorationContainerExtensions::FindDecoration(UMovieSceneDec
 
 UObject* UMovieSceneDecorationContainerExtensions::AddDecoration(UMovieSceneDecorationContainerObject* Container, TSubclassOf<UObject> DecorationClass)
 {
+	using namespace UE::MovieSceneAnimMixerScripting::Private;
+
 	if (!Container)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddDecoration on a null container"), ELogVerbosity::Error);
+		RaiseScriptError(TEXT("Cannot call AddDecoration on a null container"));
 		return nullptr;
 	}
 
 	if (DecorationClass.Get() == nullptr)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call AddDecoration with a null class"), ELogVerbosity::Error);
+		RaiseScriptError(TEXT("Cannot call AddDecoration with a null class"));
 		return nullptr;
 	}
 
-	return Container->GetOrCreateDecoration(DecorationClass);
+	if (UObject* ExistingDecoration = Container->FindDecoration(DecorationClass))
+	{
+		return ExistingDecoration;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ScriptAddDecoration", "Add Decoration"));
+	Container->Modify();
+	// Some decorations add a companion decoration to the owning track when they are added, so the track is recorded too.
+	UMovieSceneTrack* OwningTrack = Cast<UMovieSceneTrack>(Container);
+	if (!OwningTrack)
+	{
+		OwningTrack = Container->GetTypedOuter<UMovieSceneTrack>();
+	}
+	if (OwningTrack)
+	{
+		OwningTrack->Modify();
+	}
+	UObject* Decoration = Container->GetOrCreateDecoration(DecorationClass);
+	if (!Decoration)
+	{
+		Transaction.Cancel();
+		RaiseScriptError(TEXT("Unable to add the requested decoration"));
+		return nullptr;
+	}
+
+	// A section-level decoration contributes channels to its host section. The cached proxy is
+	// invalidated before Sequencer is told about the new structure.
+	if (UMovieSceneSection* HostSection = UE::MovieScene::Private::ResolveDecorationHostSection(Decoration))
+	{
+		HostSection->InvalidateChannelProxy();
+	}
+
+	if (UMovieSceneSequence* OwningSequence = Decoration->GetTypedOuter<UMovieSceneSequence>())
+	{
+		if (TSharedPtr<ISequencer> SequencerPtr = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer())
+		{
+			if (SequencerPtr->GetFocusedMovieSceneSequence() == OwningSequence)
+			{
+				SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+			}
+		}
+	}
+	return Decoration;
 }
 
 void UMovieSceneDecorationContainerExtensions::RemoveDecoration(UMovieSceneDecorationContainerObject* Container, TSubclassOf<UObject> DecorationClass)
