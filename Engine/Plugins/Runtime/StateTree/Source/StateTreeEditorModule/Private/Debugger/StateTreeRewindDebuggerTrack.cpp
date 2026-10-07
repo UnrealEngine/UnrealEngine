@@ -175,6 +175,24 @@ bool FRewindDebuggerTrack::UpdateInternal()
 	{
 		const UStateTree* StateTree = Descriptor->StateTree.Get();
 
+		if (const IStateTreeTraceProvider* Provider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
+		{
+			uint32 ResolveGeneration = 0;
+			{
+				TraceServices::FProviderReadScopeLock ProviderReadScope(*Provider);
+				ResolveGeneration = Provider->GetResolveGeneration();
+			}
+
+			// A resolve can replay events older than the last read time, so read the instance again from the start.
+			if (ResolveGeneration != LastResolveGeneration)
+			{
+				LastResolveGeneration = ResolveGeneration;
+				EventCollection = FInstanceEventCollection(EventCollection.InstanceId);
+				LastTraceReadTime = 0;
+				LastUpdateScrubTime = TNumericLimits<double>::Lowest();
+			}
+		}
+
 		ReadTrace(*Session
 			, RewindDebugger->CurrentTraceTime()
 			, /*ITraceReader*/this

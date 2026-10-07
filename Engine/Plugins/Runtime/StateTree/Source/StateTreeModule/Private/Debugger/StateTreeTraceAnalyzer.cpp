@@ -63,21 +63,33 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 				WeakStateTree = FindObject<UStateTree>(nullptr, *ObjectPathName);
 			}
 
-			if (const UStateTree* StateTree = WeakStateTree.Get())
+			const FStateTreeIndex16 AssetDebugId(EventData.GetValue<uint16>("AssetDebugId"));
+			const uint32 CompiledDataHash = EventData.GetValue<uint32>("CompiledDataHash");
+			const UStateTree* StateTree = WeakStateTree.Get();
+			// An asset still waiting for serialization or PostLoad is handled as not loaded,
+			// so it resolves once the load completes.
+			if (StateTree != nullptr && StateTree->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
 			{
-				const uint32 CompiledDataHash = EventData.GetValue<uint32>("CompiledDataHash");
-				if (StateTree->LastCompiledEditorDataHash == CompiledDataHash)
-				{
-					Provider.AppendAssetDebugId(StateTree, FStateTreeIndex16(EventData.GetValue<uint16>("AssetDebugId")));
-				}
-				else
+				StateTree = nullptr;
+			}
+
+			if (StateTree != nullptr && StateTree->LastCompiledEditorDataHash == CompiledDataHash)
+			{
+				Provider.AppendAssetDebugId(StateTree, AssetDebugId);
+			}
+			// Otherwise record it for the game thread to load, compile and resolve,
+			// since a PostLoad in progress can also leave a different hash.
+			// The provider holds its instances until then.
+			else if (!Provider.AppendUnresolvedAsset(AssetDebugId, ObjectPathName, CompiledDataHash))
+			{
+				if (StateTree != nullptr)
 				{
 					UE_LOGF(LogStateTree, Warning, "Traces are not using the same StateTree asset version as the current asset.");
 				}
-			}
-			else
-			{
-				UE_LOGF(LogStateTree, Warning, "Unable to find StateTree asset: %ls : %ls", *ObjectPathName, *ObjectName);
+				else
+				{
+					UE_LOGF(LogStateTree, Warning, "Unable to find StateTree asset: %ls : %ls", *ObjectPathName, *ObjectName);
+				}
 			}
 			break;
 		}
@@ -96,20 +108,10 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 		}
 	case RouteId_InstanceFrame:
 		{
-			TWeakObjectPtr<const UStateTree> WeakStateTree;
-			if (Provider.GetAssetFromDebugId(FStateTreeIndex16(EventData.GetValue<uint16>("AssetDebugId")), WeakStateTree))
-			{
-				const FStateTreeTraceInstanceFrameEvent Event(WorldTime, EStateTreeTraceEventType::Push, WeakStateTree.Get());
-			
-				Provider.AppendEvent(FStateTreeInstanceDebugId(EventData.GetValue<uint32>("InstanceId"), EventData.GetValue<uint32>("InstanceSerial")),
-					Context.EventTime.AsSeconds(EventData.GetValue<uint64>("Cycle")),
-					FStateTreeTraceEventVariantType(TInPlaceType<FStateTreeTraceInstanceFrameEvent>(), Event));
-			}
-			else
-			{
-				UE_LOGF(LogStateTree, Error, "Instance frame event refers to an asset Id that wasn't added previously.");
-			}
-
+			Provider.AppendInstanceFrameEvent(FStateTreeInstanceDebugId(EventData.GetValue<uint32>("InstanceId"), EventData.GetValue<uint32>("InstanceSerial")),
+				Context.EventTime.AsSeconds(EventData.GetValue<uint64>("Cycle")),
+				WorldTime,
+				FStateTreeIndex16(EventData.GetValue<uint16>("AssetDebugId")));
 			break;
 		}
 	case RouteId_Phase:
@@ -220,56 +222,16 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 		}
 	case RouteId_ActiveStates:
 		{
-			FStateTreeTraceActiveStatesEvent Event(WorldTime);
-
 			TArray<FStateTreeStateHandle> ActiveStates(EventData.GetArrayView<uint16>("ActiveStates"));
 			TArray<uint16> AssetDebugIds(EventData.GetArrayView<uint16>("AssetDebugIds"));
 
 			if (ensureMsgf(ActiveStates.Num() == AssetDebugIds.Num(), TEXT("Each state is expected to have a matching asset id")))
 			{
-				FStateTreeInstanceDebugId InstanceDebugId(EventData.GetValue<uint32>("InstanceId"), EventData.GetValue<uint32>("InstanceSerial"));
-				TWeakObjectPtr<const UStateTree> WeakStateTree;
-
-				// If empty, we create the event with an empty list of states for the main StateTree.
-				if (ActiveStates.IsEmpty())
-				{
-					if (Provider.GetAssetFromInstanceId(InstanceDebugId, WeakStateTree))
-					{
-						FStateTreeTraceActiveStates::FAssetActiveStates& NewPair = Event.ActiveStates.PerAssetStates.Emplace_GetRef();
-						NewPair.WeakStateTree = WeakStateTree;
-					}
-				}
-				else
-				{
-					FStateTreeIndex16 LastAssetDebugId;
-					FStateTreeTraceActiveStates::FAssetActiveStates* AssetActiveStates = nullptr;
-					for (int Index = 0; Index < ActiveStates.Num(); ++Index)
-					{
-						FStateTreeIndex16 AssetDebugId(AssetDebugIds[Index]);
-						if (AssetDebugId != LastAssetDebugId)
-						{
-							if (Provider.GetAssetFromDebugId(AssetDebugId, WeakStateTree))
-							{
-								FStateTreeTraceActiveStates::FAssetActiveStates& NewPair = Event.ActiveStates.PerAssetStates.Emplace_GetRef();
-								NewPair.WeakStateTree = WeakStateTree;
-								AssetActiveStates = &NewPair;
-								LastAssetDebugId = AssetDebugId;
-							}
-							else
-							{
-								UE_LOGF(LogStateTree, Error, "Instance frame event refers to an asset Id that wasn't added previously.");
-								continue;
-							}
-						}
-
-						check(AssetActiveStates != nullptr);
-						AssetActiveStates->ActiveStates.Push(ActiveStates[Index]);
-					}
-				}
-
-				Provider.AppendEvent(InstanceDebugId,
+				Provider.AppendActiveStatesEvent(FStateTreeInstanceDebugId(EventData.GetValue<uint32>("InstanceId"), EventData.GetValue<uint32>("InstanceSerial")),
 					Context.EventTime.AsSeconds(EventData.GetValue<uint64>("Cycle")),
-					FStateTreeTraceEventVariantType(TInPlaceType<FStateTreeTraceActiveStatesEvent>(), Event));
+					WorldTime,
+					MoveTemp(ActiveStates),
+					MoveTemp(AssetDebugIds));
 			}
 			break;
 		}

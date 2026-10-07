@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -283,6 +283,12 @@ struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceRe
 	}
 
 	/**
+	 * Indicates whether the Rewind Debugger drives the scrub time,
+	 * which it does for the sessions it owns except while PIE simulates.
+	 */
+	UE_API bool IsScrubDrivenByRewindDebugger() const;
+
+	/**
 	 * Indicates whether the analysis session was started and not stopped yet.
 	 */
 	bool IsAnalysisSessionActive() const
@@ -497,6 +503,15 @@ private:
 
 	/** Last time in the recording that we use to fetch events and we will use for the next read. */
 	double LastTraceReadTime = 0;
+
+	/** Provider resolve generation seen at the last read, so a resolve by any consumer triggers reading the trace again. */
+	uint32 LastResolveGeneration = 0;
+
+	/**
+	 * Set while the trace is read again up to the previous read point after an asset resolve,
+	 * since those events are history.
+	 */
+	bool bSkipBreakpoints = false;
 
 	/** Combined information regarding current scrub time (e.g. frame index, event collection index, etc.) */
 	UE::StateTreeDebugger::FScrubState ScrubState;

@@ -74,6 +74,9 @@ private:
 
 	/** Last scrub time used to rebuild the event data. */
 	double LastUpdateScrubTime = 0;
+
+	/** Provider resolve generation the event collection was read with. */
+	uint32 LastResolveGeneration = 0;
 };
 
 } // UE::StateTreeDebugger

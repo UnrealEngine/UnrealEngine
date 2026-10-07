@@ -129,6 +129,55 @@ void FStateTreeDebugger::Tick(const float DeltaTime)
 		}
 	}
 
+	// Follow the Rewind Debugger session, live or a loaded recording, when nothing else is being analyzed.
+	// Polled since the Rewind Debugger can select another session or clear the current one without opening a session.
+	if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
+	{
+		const TSharedPtr<const TraceServices::IAnalysisSession> RewindDebuggerSession = RewindDebugger->GetAnalysisSessionAsShared();
+		if (RewindDebuggerSession.IsValid()
+			&& (!IsAnalysisSessionActive() || (bIsExternalSessionAnalysis && AnalysisSession != RewindDebuggerSession)))
+		{
+			RequestAnalysisOfLatestTrace();
+		}
+	}
+
+	// The provider holds events for instances of assets not yet loaded,
+	// so load and resolve them here for every analyzed session, including the ones the Rewind Debugger is not driving.
+	if (IsAnalysisSessionActive())
+	{
+		const uint32 ResolveGeneration = FStateTreeTraceProvider::LoadAndResolveUnresolvedAssets(*AnalysisSession);
+		// While paused the reset waits, so the data shown at the pause stays intact until the session resumes.
+		if (ResolveGeneration != LastResolveGeneration && !IsAnalysisSessionPaused())
+		{
+			// A resolve, here or by the Rewind Debugger, replayed events older than the last read time.
+			// Empty the collections in place, so their instances are not announced again, and read the trace from the start.
+			// The read back up to the previous read point skips breakpoints, and the regular sync below continues from there.
+			LastResolveGeneration = ResolveGeneration;
+			const double PreviousTraceReadTime = LastTraceReadTime;
+			for (UE::StateTreeDebugger::FInstanceEventCollection& EventCollection : EventCollections)
+			{
+				// The read below only covers the timelines of InstanceRootAsset,
+				// so collections of other root assets keep their events.
+				const TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> Descriptor = GetDescriptor(EventCollection.InstanceId);
+				if (Descriptor.IsValid() && Descriptor->StateTree == InstanceRootAsset)
+				{
+					EventCollection = UE::StateTreeDebugger::FInstanceEventCollection(EventCollection.InstanceId);
+				}
+			}
+			LastTraceReadTime = 0;
+			LastProcessedRecordedWorldTime = 0;
+
+			if (StateTreeAsset.IsValid() && PreviousTraceReadTime > 0)
+			{
+				TGuardValue<bool> SkipBreakpointsGuard(bSkipBreakpoints, true);
+				ReadTrace(PreviousTraceReadTime);
+			}
+
+			// The scrub state indexes into the selected collection, so bind it again once refilled.
+			SetScrubStateCollection(GetMutableEventCollection(SelectedInstanceId));
+		}
+	}
+
 	// QOL: try to select an instance by default
 	if (GetSelectedInstanceId().IsInvalid() && IsAnalysisSessionActive())
 	{
@@ -186,6 +235,7 @@ void FStateTreeDebugger::StopSessionAnalysis()
 	}
 
 	CurrentFrameStateTreeAsset.Reset();
+	LastResolveGeneration = 0;
 	bIsExternalSessionAnalysis = false;
 	bSessionAnalysisActive = false;
 	bSessionAnalysisPaused = false;
@@ -330,6 +380,12 @@ void FStateTreeDebugger::RequestAnalysisOfLatestTrace()
 }
 
 
+bool FStateTreeDebugger::IsScrubDrivenByRewindDebugger() const
+{
+	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+	return bIsExternalSessionAnalysis && RewindDebugger != nullptr && !RewindDebugger->IsPIESimulating();
+}
+
 bool FStateTreeDebugger::TryStartNewLiveSessionAnalysis(const float RetryPollingDuration)
 {
 	// RewindDebugger manages its session analysis without using the unreal insights module
@@ -343,6 +399,14 @@ bool FStateTreeDebugger::TryStartNewLiveSessionAnalysis(const float RetryPolling
 			bSessionAnalysisActive = true;
 			AnalysisDuration = 0;
 			LastTraceReadTime = 0;
+
+			// Each Rewind Debugger session, live or a loaded recording, is a new trace,
+			// so treat it like a selected session and let the view drop the tracks of the previous one.
+			UpdateAnalysisTransitionType(EAnalysisSourceType::SelectedSession);
+			SetScrubStateCollection(nullptr);
+			// The Rewind Debugger only broadcasts its scrub time when it changes, so start from its current one.
+			SetScrubTime(RewindDebugger->GetScrubTime());
+			OnNewSession.ExecuteIfBound();
 			return true;
 		}
 	}
@@ -822,6 +886,7 @@ void FStateTreeDebugger::ReadTrace(const double ScrubTime)
 {
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
+		const double PreviousTraceReadTime = LastTraceReadTime;
 		UE::StateTreeDebugger::ReadTrace(
 			*Session
 			, ScrubTime
@@ -830,6 +895,15 @@ void FStateTreeDebugger::ReadTrace(const double ScrubTime)
 			, LastTraceReadTime);
 
 		SendNotifications();
+
+		// The scrub time of a Rewind Debugger session only changes when it scrubs,
+		// so refresh the scrub state for the events just read.
+		if (LastTraceReadTime != PreviousTraceReadTime && IsScrubDrivenByRewindDebugger())
+		{
+			ScrubState.SetScrubTime(ScrubState.GetScrubTime(), /*bForceRefresh*/true);
+			OnScrubStateChanged.ExecuteIfBound(ScrubState);
+			RefreshActiveStates();
+		}
 	}
 }
 
@@ -876,6 +950,7 @@ bool FStateTreeDebugger::EvaluateBreakpoints(const FStateTreeInstanceDebugId Ins
 	if (StateTreeAsset == nullptr // asset is required to properly match state handles
 		|| CurrentFrameStateTreeAsset != StateTreeAsset // ignore events from a different asset (required for linked statetree)
 		|| HitBreakpoint.IsSet() // only consider first hit breakpoint in the frame
+		|| bSkipBreakpoints // history read again after an asset resolve
 		|| Breakpoints.IsEmpty()
 		|| (SelectedInstanceId.IsValid() && InstanceId != SelectedInstanceId)) // ignore events not for the selected instances
 	{

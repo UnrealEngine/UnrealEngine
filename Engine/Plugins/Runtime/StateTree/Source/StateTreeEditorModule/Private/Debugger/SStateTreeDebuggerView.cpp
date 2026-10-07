@@ -752,8 +752,10 @@ void SStateTreeDebuggerView::Tick(const FGeometry& AllottedGeometry, const doubl
 
 	MaxTrackRecordingDuration = FMath::Max(MaxTrackRecordingDuration, MaxTrackRecordingDuration);
 
-	if ((Debugger->IsAnalysisSessionActive() && !Debugger->IsAnalysisSessionPaused())
-		|| bHasMoreRecentData)
+	// While the Rewind Debugger scrubs, the view must not move the scrub time to the latest data.
+	if (!Debugger->IsScrubDrivenByRewindDebugger()
+		&& ((Debugger->IsAnalysisSessionActive() && !Debugger->IsAnalysisSessionPaused())
+			|| bHasMoreRecentData))
 	{
 		// When no events are processed this frame we force timeline to progress to make UI feel more responsive,
 		// This is useful when debugging a live recording where events are produced in realtime and can't be read faster from a saved recording.

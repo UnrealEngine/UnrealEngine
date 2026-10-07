@@ -19,7 +19,8 @@ void FStateTreeTraceModule::GetModuleInfo(TraceServices::FModuleInfo& OutModuleI
 void FStateTreeTraceModule::OnAnalysisBegin(TraceServices::IAnalysisSession& InSession)
 {
 	const TSharedPtr<FStateTreeTraceProvider> Provider = MakeShared<FStateTreeTraceProvider>(InSession);
-	InSession.AddProvider(FStateTreeTraceProvider::ProviderName, Provider);
+	// Registered as editable too so the game thread can resolve assets it loads on demand through IEditableStateTreeTraceProvider.
+	InSession.AddProvider(FStateTreeTraceProvider::ProviderName, Provider, Provider);
 	InSession.AddAnalyzer(new FStateTreeTraceAnalyzer(InSession, *Provider));
 }
 
