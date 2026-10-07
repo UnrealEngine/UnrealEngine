@@ -171,29 +171,30 @@ esac
 
 # ----------------------------------------------------------------------- icon
 
+# gtk-update-icon-cache refuses to index a theme directory without an index.theme, and GNOME will not
+# find the icons. A per-user hicolor theme usually does not exist yet, so write a minimal one. Both the
+# UGS icon and the tool icons below go into it.
+if [ ! -f "$PREFIX/share/icons/hicolor/index.theme" ]; then
+	mkdir -p "$PREFIX/share/icons/hicolor"
+	{
+		echo "[Icon Theme]"
+		echo "Name=Hicolor"
+		echo "Comment=Fallback icon theme"
+		echo "Directories=16x16/apps,22x22/apps,24x24/apps,32x32/apps,48x48/apps,64x64/apps,128x128/apps,256x256/apps"
+		for size in 16 22 24 32 48 64 128 256; do
+			echo
+			echo "[${size}x${size}/apps]"
+			echo "Size=$size"
+			echo "Context=Applications"
+			echo "Type=Fixed"
+		done
+	} > "$PREFIX/share/icons/hicolor/index.theme"
+fi
+
 # The Unreal icon ships as a Windows .ico. Several Linux ICO loaders decode its 32-bit DIB entries
 # incorrectly (producing noise), so take the embedded PNG entry and scale that instead.
 ICON_SRC="$UGS_DIR/UnrealGameSync/Resources/Icon.ico"
 if [ -f "$ICON_SRC" ]; then
-	# gtk-update-icon-cache refuses to index a theme directory without an index.theme, and GNOME will
-	# not find the icon. A per-user hicolor theme usually does not exist yet, so write a minimal one.
-	if [ ! -f "$PREFIX/share/icons/hicolor/index.theme" ]; then
-		mkdir -p "$PREFIX/share/icons/hicolor"
-		{
-			echo "[Icon Theme]"
-			echo "Name=Hicolor"
-			echo "Comment=Fallback icon theme"
-			echo "Directories=16x16/apps,22x22/apps,24x24/apps,32x32/apps,48x48/apps,64x64/apps,128x128/apps,256x256/apps"
-			for size in 16 22 24 32 48 64 128 256; do
-				echo
-				echo "[${size}x${size}/apps]"
-				echo "Size=$size"
-				echo "Context=Applications"
-				echo "Type=Fixed"
-			done
-		} > "$PREFIX/share/icons/hicolor/index.theme"
-	fi
-
 	ICON_SRC="$ICON_SRC" PREFIX="$PREFIX" python3 - <<'PYTHON'
 import os, struct, pathlib
 
@@ -247,7 +248,30 @@ fi
 
 DESKTOP_DIR="$PREFIX/share/applications"
 mkdir -p "$DESKTOP_DIR"
-cat > "$DESKTOP_DIR/unrealgamesync.desktop" <<EOF
+
+# GNOME matches a window to this entry for its dock icon. Under X11 StartupWMClass does it: ugs-app
+# passes --class=UnrealGameSync. A native Wayland Chrome ignores --class and derives the app_id from
+# the --app URL's host and path and the profile instead - chrome-127.0.0.1__-Default, whatever the
+# port - and GNOME matches that against the entry's file name. So when ugs-app will pick Google Chrome
+# (it takes the first browser in this same order), name the entry after that app_id and both kinds of
+# session match the one entry, pinned or not. Other Chromium browsers brand the prefix differently and
+# are not verified, so they keep the plain name and match under X11 only.
+DESKTOP_ID="unrealgamesync"
+for browser in chromium chromium-browser google-chrome microsoft-edge brave-browser; do
+	if command -v "$browser" > /dev/null 2>&1; then
+		[ "$browser" = "google-chrome" ] && DESKTOP_ID="chrome-127.0.0.1__-Default"
+		break
+	fi
+done
+OTHER_DESKTOP_IDS=()
+for id in unrealgamesync chrome-127.0.0.1__-Default; do
+	if [ "$id" != "$DESKTOP_ID" ]; then
+		OTHER_DESKTOP_IDS+=("$id")
+		rm -f "$DESKTOP_DIR/$id.desktop"
+	fi
+done
+
+cat > "$DESKTOP_DIR/$DESKTOP_ID.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=UnrealGameSync
@@ -261,34 +285,190 @@ Keywords=ugs;unreal;perforce;sync;
 StartupNotify=true
 StartupWMClass=UnrealGameSync
 EOF
-chmod 644 "$DESKTOP_DIR/unrealgamesync.desktop"
+chmod 644 "$DESKTOP_DIR/$DESKTOP_ID.desktop"
+
+# ----------------------------------------------------------- tool desktop entries
+
+# GNOME takes a window's dock icon from the desktop entry it matches - the Wayland app_id against the
+# entry's file name, or the X11 WM_CLASS against StartupWMClass - and ignores the icon the window sets.
+# The tools UGS opens ship no desktop entries, so they show a generic gear. These entries exist to be
+# matched: NoDisplay keeps them out of the application grid, since the tools are opened from UGS and
+# ZenDashboard is only there once UGS has built it.
+#   ZenDashboard   SDL3 uses the executable name as the app_id: ZenDashboard.
+#   UbaVisualizer  Sets app_id com.epicgames.UbaVisualizer on Wayland, WM_CLASS UbaVisualizer on X11.
+#   SubmitTool     SDL uses the executable name: SubmitTool. Launched from P4V after UGS installs it.
+ZEN_ICON_SRC="$WORKSPACE_ROOT/Engine/Source/Programs/ZenDashboard/Resources/Linux/ZenDashboard.png"
+UBA_ICON_SRC="$WORKSPACE_ROOT/Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Windows/UbaVisualizer.ico"
+SUBMIT_ICON_DIR="$WORKSPACE_ROOT/Engine/Source/Programs/SubmitTool/Private/Platforms/Windows/Resources/SubmitTool"
+
+ZEN_ICON_SRC="$ZEN_ICON_SRC" UBA_ICON_SRC="$UBA_ICON_SRC" SUBMIT_ICON_DIR="$SUBMIT_ICON_DIR" PREFIX="$PREFIX" python3 - <<'PYTHON'
+import os, struct, pathlib, zlib
+
+prefix = pathlib.Path(os.environ["PREFIX"])
+
+def install(name, size, png):
+    directory = prefix / f"share/icons/hicolor/{size}x{size}/apps"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{name}.png").write_bytes(png)
+
+def encode_png(width, height, rgba_rows):
+    def chunk(kind, payload):
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+    raw = b"".join(b"\0" + row for row in rgba_rows)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+# ZenDashboard ships a 256px PNG for Linux; scale it when GdkPixbuf is there, as for the UGS icon.
+zen = pathlib.Path(os.environ["ZEN_ICON_SRC"])
+if zen.is_file():
+    install("zendashboard", 256, zen.read_bytes())
+    try:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        for size in (16, 22, 24, 32, 48, 64, 128):
+            directory = prefix / f"share/icons/hicolor/{size}x{size}/apps"
+            directory.mkdir(parents=True, exist_ok=True)
+            GdkPixbuf.Pixbuf.new_from_file_at_size(str(zen), size, size).savev(
+                str(directory / "zendashboard.png"), "png", [], [])
+    except Exception:
+        pass
+    print("Installed ZenDashboard icon")
+else:
+    print(f"NOTE: {zen} not found; ZenDashboard keeps the generic icon.")
+
+# The UbaVisualizer icon has only 32-bit DIB entries, which is what the ICO loaders get wrong, so decode
+# them here the way the visualizer does for its X11 icon: a BITMAPINFOHEADER whose height counts the
+# colour and mask planes together, then bottom-up BGRA rows. The alpha makes the mask redundant.
+uba = pathlib.Path(os.environ["UBA_ICON_SRC"])
+installed = []
+if uba.is_file():
+    data = uba.read_bytes()
+    _, _, count = struct.unpack_from("<HHH", data, 0)
+    for i in range(count):
+        _, _, _, _, _, _, size, offset = struct.unpack_from("<BBBBHHII", data, 6 + i * 16)
+        if data[offset:offset + 4] == b"\x89PNG":
+            width, height = struct.unpack(">II", data[offset + 16:offset + 24])
+            png = data[offset:offset + size]
+        else:
+            header, width, height2, _, bits, compression = struct.unpack_from("<IiiHHI", data, offset)
+            height = height2 // 2
+            if header != 40 or bits != 32 or compression != 0 or width != height:
+                continue
+            stride = width * 4
+            pixels = offset + header
+            rows = []
+            for y in range(height - 1, -1, -1):
+                bgra = data[pixels + y * stride:pixels + (y + 1) * stride]
+                rgba = bytearray(bgra)
+                rgba[0::4], rgba[2::4] = bgra[2::4], bgra[0::4]
+                rows.append(bytes(rgba))
+            png = encode_png(width, height, rows)
+        if width in (16, 22, 24, 32, 48, 64, 128, 256):
+            install("ubavisualizer", width, png)
+            installed.append(width)
+if installed:
+    print("Installed UbaVisualizer icon at " + ", ".join(f"{s}px" for s in sorted(installed)))
+else:
+    print(f"NOTE: no usable icon in {uba}; UbaVisualizer keeps the generic icon.")
+
+# SubmitTool already has PNGs at six sizes; reuse them without an ICO decoder or image library.
+submit = pathlib.Path(os.environ["SUBMIT_ICON_DIR"])
+installed = []
+for size in (16, 24, 32, 48, 128, 256):
+    source = submit / f"icon_{size}x{size}.png"
+    if source.is_file():
+        install("submittool", size, source.read_bytes())
+        installed.append(size)
+if installed:
+    print("Installed SubmitTool icon at " + ", ".join(f"{s}px" for s in installed))
+else:
+    print(f"NOTE: no icons in {submit}; SubmitTool keeps the generic icon.")
+PYTHON
+
+cat > "$DESKTOP_DIR/ZenDashboard.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Zen Dashboard
+Comment=Inspect and manage the local Unreal Zen Storage Server
+Exec=$WORKSPACE_ROOT/Engine/Binaries/Linux/ZenDashboard
+Icon=zendashboard
+Terminal=false
+Categories=Development;
+NoDisplay=true
+StartupWMClass=ZenDashboard
+EOF
+
+cat > "$DESKTOP_DIR/com.epicgames.UbaVisualizer.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=UBA Visualizer
+Comment=Follow Unreal Build Accelerator builds
+Exec=$WORKSPACE_ROOT/Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer -listen
+Icon=ubavisualizer
+Terminal=false
+Categories=Development;
+NoDisplay=true
+StartupWMClass=UbaVisualizer
+EOF
+
+cat > "$DESKTOP_DIR/SubmitTool.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Submit Tool
+Comment=Review and submit Perforce changelists
+Exec="$HOME/.config/UnrealGameSync/Tools/SubmitTool/Linux/SubmitTool.sh"
+Icon=submittool
+Terminal=false
+Categories=Development;
+NoDisplay=true
+StartupWMClass=SubmitTool
+EOF
+chmod 644 "$DESKTOP_DIR/ZenDashboard.desktop" "$DESKTOP_DIR/com.epicgames.UbaVisualizer.desktop" "$DESKTOP_DIR/SubmitTool.desktop"
 
 command -v update-desktop-database > /dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" || true
 command -v gtk-update-icon-cache > /dev/null 2>&1 && \
 	gtk-update-icon-cache -f -t "$PREFIX/share/icons/hicolor" > /dev/null 2>&1 || true
-echo "Installed desktop entry: $DESKTOP_DIR/unrealgamesync.desktop"
+echo "Installed desktop entries: $DESKTOP_ID, ZenDashboard, com.epicgames.UbaVisualizer, SubmitTool -> $DESKTOP_DIR"
 
-if [ "$PIN_TO_DOCK" = "1" ] && command -v gsettings > /dev/null 2>&1; then
+# Pins with --pin, and also keeps an existing pin working when the entry was renamed above: a favorite
+# pointing at the old name would otherwise be dropped from the dock along with the file.
+if command -v gsettings > /dev/null 2>&1; then
 	current="$(gsettings get org.gnome.shell favorite-apps 2>/dev/null || echo "[]")"
-	case "$current" in
-		*unrealgamesync.desktop*) echo "Already pinned to the dock." ;;
-		*)
-			updated="$(python3 - "$current" <<'PYTHON'
+	result="$(python3 - "$current" "$PIN_TO_DOCK" "$DESKTOP_ID.desktop" "${OTHER_DESKTOP_IDS[@]/%/.desktop}" <<'PYTHON'
 import ast, sys
-apps = ast.literal_eval(sys.argv[1])
-apps.append("unrealgamesync.desktop")
-print(str(apps))
+current, pin, entry, others = sys.argv[1], sys.argv[2] == "1", sys.argv[3], sys.argv[4:]
+apps = ast.literal_eval(current) if current.startswith("[") else []
+updated = []
+for app in apps:
+    app = entry if app in others else app
+    # Keep one, in case both names were pinned.
+    if app not in updated:
+        updated.append(app)
+if pin and entry not in updated:
+    updated.append(entry)
+if updated == apps:
+    print("unchanged")
+elif any(app in others for app in apps):
+    print("migrated")
+else:
+    print("pinned")
+print(str(updated))
 PYTHON
 )"
-			# Guarded: gsettings ships with glib, so the binary check above passes on desktops with no
-			# org.gnome.shell schema, and an unguarded failure would take the summary below down with it.
-			if gsettings set org.gnome.shell favorite-apps "$updated" 2>/dev/null; then
-				echo "Pinned to the dock."
-			else
-				echo "NOTE: could not pin to the dock (org.gnome.shell schema not available)."
-			fi
-			;;
-	esac
+	status="$(echo "$result" | head -n 1)"
+	updated="$(echo "$result" | tail -n 1)"
+	if [ "$status" != "unchanged" ]; then
+		# Guarded: gsettings ships with glib, so the binary check above passes on desktops with no
+		# org.gnome.shell schema, and an unguarded failure would take the summary below down with it.
+		if gsettings set org.gnome.shell favorite-apps "$updated" 2>/dev/null; then
+			[ "$status" = "pinned" ] && echo "Pinned to the dock." || echo "Updated the dock pin to $DESKTOP_ID.desktop."
+		else
+			echo "NOTE: could not update the dock (org.gnome.shell schema not available)."
+		fi
+	elif [ "$PIN_TO_DOCK" = "1" ]; then
+		echo "Already pinned to the dock."
+	fi
 fi
 
 # ---------------------------------------------------------------------- restart
@@ -325,7 +505,11 @@ for pid in $(pgrep -f "$UI_BIN" 2>/dev/null || true); do
 	# pgrep -f matches any command line that merely contains the path, so an editor, a grep or a shell
 	# one-liner mentioning it all show up here - and killing those would be a nasty surprise. Only act on
 	# a pid whose executable really is this binary.
-	if [ "$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)" != "$(readlink -f "$UI_BIN" 2>/dev/null || true)" ]; then
+	# The kernel reports the path already resolved, but with " (deleted)" appended once the file has been
+	# replaced - which is exactly what the build above does whenever it relinks the apphost, so without
+	# stripping it a server running the previous build is never restarted.
+	running_exe="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+	if [ "${running_exe% (deleted)}" != "$(readlink -f "$UI_BIN" 2>/dev/null || true)" ]; then
 		continue
 	fi
 
