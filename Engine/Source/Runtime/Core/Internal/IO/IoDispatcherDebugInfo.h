@@ -112,7 +112,7 @@ public:
 	{
 	}
 
-	CORE_API void AddFile(FMountFileRecord&& Record);
+	CORE_API void AddFile(FMountFileRecord Record);
 	CORE_API void AddProperty(FString Key, FString Value);
 
 private:

@@ -9,7 +9,7 @@ namespace UE::IoDispatcherDebug
 
 const FName IIoDispatcherDebugInfoProvider::FeatureName("IoDispatcherDebugInfoProvider");
 
-void FMountInfoBuilder::AddFile(FMountFileRecord&& Record)
+void FMountInfoBuilder::AddFile(FMountFileRecord Record)
 {
 	MountInfo.Files.Add(MoveTemp(Record));
 }
