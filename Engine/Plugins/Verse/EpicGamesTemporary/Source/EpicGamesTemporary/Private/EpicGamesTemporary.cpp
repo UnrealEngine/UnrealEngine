@@ -13,9 +13,11 @@
 
 #include "EpicGamesTemporary.gen.h"
 #include "EpicGamesTemporary.SpatialMath.gen.h"
+#include "EpicGamesTemporary.SpatialMath.SpatialMathInternal.gen.h"
 
 #include "EpicGamesTemporary.gen.ipp"
 #include "EpicGamesTemporary.SpatialMath.gen.ipp"
+#include "EpicGamesTemporary.SpatialMath.SpatialMathInternal.gen.ipp"
 
 #include "AutoRTFM.h"
 
@@ -60,10 +62,10 @@ TArray<FVerseValue> verse::Temporary::SortBy(TArray<FVerseValue> const& Array, T
 namespace verse
 {
 
-namespace SpatialMath
+namespace SpatialMathInternal
 {
 
-void InternalFromUnrealEngineVector3(vector3 const& InVector3, FVVector3& OutVector3)
+void FromUnrealEngineVector3(vector3 const& InVector3, FVVector3& OutVector3)
 {
 	OutVector3.Forward = InVector3.X;
 	// Only flipping the sign when the value is != 0 as we do not want to introduce unnecessary -0.0
@@ -71,26 +73,26 @@ void InternalFromUnrealEngineVector3(vector3 const& InVector3, FVVector3& OutVec
 	OutVector3.Up = InVector3.Z;
 }
 
-void InternalFromScalarUnrealEngineVector3(vector3 const& InVector3, FVVector3& OutVector3)
+void FromScalarUnrealEngineVector3(vector3 const& InVector3, FVVector3& OutVector3)
 {
 	OutVector3.Forward = InVector3.X;
 	OutVector3.Left = InVector3.Y;
 	OutVector3.Up = InVector3.Z;
 }
 
-void InternalFromUnrealEngineRotation(rotation const& InRotation, FVRotation& OutRotation)
+void FromUnrealEngineRotation(rotation const& InRotation, FVRotation& OutRotation)
 {
 	OutRotation.Quaternion = InRotation.Quaternion;
 }
 
-void InternalFromUnrealEngineTransform(transform const& InTransform, FVTransform& OutTransform)
+void FromUnrealEngineTransform(transform const& InTransform, FVTransform& OutTransform)
 {
-	InternalFromUnrealEngineVector3(InTransform.Translation, OutTransform.Translation);
-	InternalFromUnrealEngineRotation(InTransform.Rotation, OutTransform.Rotation);
-	InternalFromScalarUnrealEngineVector3(InTransform.Scale, OutTransform.Scale);
+	FromUnrealEngineVector3(InTransform.Translation, OutTransform.Translation);
+	FromUnrealEngineRotation(InTransform.Rotation, OutTransform.Rotation);
+	FromScalarUnrealEngineVector3(InTransform.Scale, OutTransform.Scale);
 }
 
-void InternalFromVerseVector3(FVVector3 const& InVector3, vector3& OutVector3)
+void FromVerseVector3(FVVector3 const& InVector3, vector3& OutVector3)
 {
 	OutVector3.X = InVector3.Forward;
 	// Only flipping the sign when the value is != 0 as we do not want to introduce unnecessary -0.0
@@ -98,25 +100,25 @@ void InternalFromVerseVector3(FVVector3 const& InVector3, vector3& OutVector3)
 	OutVector3.Z = InVector3.Up;
 }
 
-void InternalFromScalarVerseVector3(FVVector3 const& InVector3, vector3& OutVector3)
+void FromScalarVerseVector3(FVVector3 const& InVector3, vector3& OutVector3)
 {
 	OutVector3.X = InVector3.Forward;
 	OutVector3.Y = InVector3.Left;
 	OutVector3.Z = InVector3.Up;
 }
 
-void InternalFromVerseRotation(FVRotation const& InRotation, rotation& OutRotation)
+void FromVerseRotation(FVRotation const& InRotation, rotation& OutRotation)
 {
 	OutRotation.Quaternion = InRotation.Quaternion;
 }
 
-void InternalFromVerseTransform(FVTransform const& InTransform, transform& OutTransform)
+void FromVerseTransform(FVTransform const& InTransform, transform& OutTransform)
 {
-	InternalFromVerseVector3(InTransform.Translation, OutTransform.Translation);
-	InternalFromVerseRotation(InTransform.Rotation, OutTransform.Rotation);
-	InternalFromScalarVerseVector3(InTransform.Scale, OutTransform.Scale);
+	FromVerseVector3(InTransform.Translation, OutTransform.Translation);
+	FromVerseRotation(InTransform.Rotation, OutTransform.Rotation);
+	FromScalarVerseVector3(InTransform.Scale, OutTransform.Scale);
 }
 
-} // namespace SpatialMath
+} // namespace SpatialMathInternal
 
 } // namespace verse

@@ -106631,7 +106631,6 @@
     <File Name="Engine/Plugins/TraceUtilities/Content/Slate/UnrealInsights_16.svg" Hash="c4e2dd5846361f4dcd78a0cb8918c0105da567ce" />
     <File Name="Engine/Plugins/Verse/EpicGamesEngineRestricted/Source/EpicGamesEngineRestricted/Verse/EpicGamesRestricted.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/EpicGamesEngineRestricted/Source/EpicGamesEngineRestricted/Verse/Network/Network.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Plugins/Verse/EpicGamesTemporary/Source/EpicGamesTemporary/Verse/SpatialMath/SpatialMath.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/UnrealEngineExperimental/Source/UnrealEngineExperimental/Verse/Curves/Curves.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/UnrealEngineExperimental/Source/UnrealEngineExperimental/Verse/Diagnostics/Diagnostics.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/UnrealEngineExperimental/Source/UnrealEngineExperimental/Verse/Testing/Testing.vmodule" Hash="adc83b19e793491b1c6ea0fd8b46cd9f32e592fc" />
