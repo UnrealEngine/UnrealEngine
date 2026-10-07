@@ -12,6 +12,7 @@
 #include "Editor.h"
 #include "EditorToolsetHelpers.h"
 #include "Engine/Blueprint.h"
+#include "Engine/Level.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Factories/BlueprintFactory.h"
@@ -20,12 +21,13 @@
 #include "IAssetTools.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
 #include "SubobjectData.h"
 #include "SubobjectDataHandle.h"
 #include "SubobjectDataSubsystem.h"
 #include "Subsystems/EditorActorSubsystem.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -42,13 +44,25 @@ BEGIN_DEFINE_SPEC(FActorToolsetSpec, "AIAssistant.Toolsets.EditorToolset.ActorTo
 		return ExceptionHandler.GetException();
 	}
 
+	// Where Blueprint fixtures are created
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+
+	// Actors are spawned here rather than into the open level, so the user's level isn't dirtied
+	UWorld* TestWorld = nullptr;
+
+	// Set by the one test that places an actor in the user's open level, so AfterEach can undo the
+	// dirtying that causes
+	TWeakObjectPtr<UPackage> PlacedLevelPackage;
+	bool bPlacedLevelPackageWasDirty = false;
+	TWeakObjectPtr<UPackage> PlacedExternalActorPackage;
+
 	TArray<TStrongObjectPtr<AActor>> SpawnedActors;
 
 	// Spawns a plain actor with a real, registered root SceneComponent (mirroring what the
 	// editor's "place actor" flow gives an empty actor), tracked for destruction in AfterEach.
 	AActor* SpawnTestActor(const FVector& Location = FVector::ZeroVector)
 	{
-		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		UWorld* World = TestWorld;
 		if (!World)
 		{
 			return nullptr;
@@ -73,7 +87,7 @@ BEGIN_DEFINE_SPEC(FActorToolsetSpec, "AIAssistant.Toolsets.EditorToolset.ActorTo
 	// non-zero, deterministic actor bounds or a real StaticMeshComponent property to diff.
 	AStaticMeshActor* SpawnStaticMeshActor(const FVector& Location = FVector::ZeroVector)
 	{
-		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		UWorld* World = TestWorld;
 		if (!World)
 		{
 			return nullptr;
@@ -86,20 +100,17 @@ BEGIN_DEFINE_SPEC(FActorToolsetSpec, "AIAssistant.Toolsets.EditorToolset.ActorTo
 		return Actor;
 	}
 
-	// Creates a transient Blueprint asset fixture, matching the pattern already used by
-	// FObjectToolsetSpec ("a Blueprint lists its CDO's defaults"): AssetTools.CreateAsset with a
-	// UBlueprintFactory, at /Engine/Transient, left undeleted for the test process's lifetime.
+	// Creates a Blueprint asset fixture in the sandbox: AssetTools.CreateAsset with a UBlueprintFactory.
 	UBlueprint* CreateTestBlueprint(
 		const FString& NamePrefix, UClass* ParentClass, EBlueprintType Type = BPTYPE_Normal)
 	{
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-		const FString Name = FString::Printf(
-			TEXT("BP_ActorToolsetTestFixture_%s_%s"), *NamePrefix, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		const FString Name = FTestAssetSandbox::UniqueName(*FString::Printf(TEXT("BP_ActorToolsetTestFixture_%s"), *NamePrefix));
 		UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
 		Factory->ParentClass = ParentClass;
 		Factory->BlueprintType = Type;
 		return Cast<UBlueprint>(
-			AssetTools.CreateAsset(Name, TEXT("/Engine/Transient"), UBlueprint::StaticClass(), Factory));
+			AssetTools.CreateAsset(Name, Sandbox->Folder(), UBlueprint::StaticClass(), Factory));
 	}
 
 	AActor* GetBlueprintCdo(UBlueprint* Blueprint)
@@ -115,6 +126,22 @@ void FActorToolsetSpec::Define()
 {
 	using namespace UE::EditorToolset::Testing;
 
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("ActorToolsetSpecTemp"));
+		TestWorld = UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld=*/ false);
+	});
+
+	AfterAll([this]()
+	{
+		if (TestWorld)
+		{
+			TestWorld->DestroyWorld(/*bInformEngineOfWorld=*/ false);
+			TestWorld = nullptr;
+		}
+		Sandbox.Reset();
+	});
+
 	AfterEach([this]()
 	{
 		for (const TStrongObjectPtr<AActor>& Actor : SpawnedActors)
@@ -125,6 +152,20 @@ void FActorToolsetSpec::Define()
 			}
 		}
 		SpawnedActors.Reset();
+
+		if (UPackage* ExternalPackage = PlacedExternalActorPackage.Get())
+		{
+			ExternalPackage->ClearDirtyFlag();
+		}
+		if (UPackage* LevelPackage = PlacedLevelPackage.Get())
+		{
+			if (!bPlacedLevelPackageWasDirty)
+			{
+				LevelPackage->ClearDirtyFlag();
+			}
+		}
+		PlacedLevelPackage.Reset();
+		PlacedExternalActorPackage.Reset();
 	});
 
 	Describe(TEXT("GetLabel/SetLabel"), [this]()
@@ -643,11 +684,19 @@ void FActorToolsetSpec::Define()
 			{
 				return;
 			}
+			// This places into the user's open level, so note its state to restore it afterward
+			UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
+			if (ULevel* CurrentLevel = EditorWorld ? EditorWorld->GetCurrentLevel() : nullptr)
+			{
+				PlacedLevelPackage = CurrentLevel->GetOutermost();
+				bPlacedLevelPackageWasDirty = CurrentLevel->GetOutermost()->IsDirty();
+			}
 			AActor* Actor = Eas->SpawnActorFromClass(AActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, true);
 			if (!TestNotNull(TEXT("Actor spawned"), Actor))
 			{
 				return;
 			}
+			PlacedExternalActorPackage = Actor->GetExternalPackage();
 			SpawnedActors.Add(TStrongObjectPtr<AActor>(Actor));
 			const FBox Bounds = UActorToolset::GetActorBounds(Actor);
 			TestTrue(TEXT("Bounds is valid"), Bounds.IsValid != 0);

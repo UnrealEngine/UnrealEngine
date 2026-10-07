@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DataAsset.h"
+#include "Engine/Level.h"
 #include "Engine/PrimaryAssetLabel.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -15,11 +16,12 @@
 #include "IAssetTools.h"
 #include "Materials/MaterialAggregate.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
 #include "ObjectToolset.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -44,23 +46,33 @@ BEGIN_DEFINE_SPEC(FObjectToolsetSpec, "AIAssistant.Toolsets.EditorToolset.Object
 		return Result;
 	}
 
-	// The name is unique per run because the Blueprint is RF_Standalone and never collected, so a
-	// fixed name collides on a second run in the same editor.
+	// Where Blueprint fixtures are created
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+
 	UBlueprint* CreateBlueprint(UClass* ParentClass)
 	{
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-		const FString Name = FString::Printf(
-			TEXT("BP_ObjectToolsetTestFixture_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		const FString Name = FTestAssetSandbox::UniqueName(TEXT("BP_ObjectToolsetTestFixture"));
 		UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
 		Factory->ParentClass = ParentClass;
 		return Cast<UBlueprint>(
-			AssetTools.CreateAsset(Name, TEXT("/Engine/Transient"), UBlueprint::StaticClass(), Factory));
+			AssetTools.CreateAsset(Name, Sandbox->Folder(), UBlueprint::StaticClass(), Factory));
 	}
 
 END_DEFINE_SPEC(FObjectToolsetSpec)
 
 void FObjectToolsetSpec::Define()
 {
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("ObjectToolsetSpecTemp"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
 	Describe(TEXT("GetClass"), [this]()
 	{
 		It(TEXT("returns the class of an object instance"), [this]()
@@ -166,12 +178,7 @@ void FObjectToolsetSpec::Define()
 
 		It(TEXT("a Blueprint lists its CDO's defaults"), [this]()
 		{
-			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-			const FString Name = FString::Printf(
-				TEXT("BP_ObjectToolsetTestFixture_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-			UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
-			UBlueprint* Blueprint = Cast<UBlueprint>(
-				AssetTools.CreateAsset(Name, TEXT("/Engine/Transient"), UBlueprint::StaticClass(), Factory));
+			UBlueprint* Blueprint = CreateBlueprint(AActor::StaticClass());
 			if (TestNotNull(TEXT("Blueprint created"), Blueprint))
 			{
 				const FString Listing = UObjectToolset::ListProperties(Blueprint);
@@ -243,13 +250,27 @@ void FObjectToolsetSpec::Define()
 			UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 			if (TestNotNull(TEXT("Editor world available"), World))
 			{
+				// This spawns into the user's open level, so restore its dirty state afterward
+				UPackage* LevelPackage = World->GetCurrentLevel()->GetOutermost();
+				const bool bLevelWasDirty = LevelPackage->IsDirty();
+
 				AActor* Actor = World->SpawnActor<AActor>();
+				UPackage* ExternalActorPackage = Actor->GetExternalPackage();
 				const FString Error = CaptureError([&]()
 				{
 					UObjectToolset::SetProperties(Actor, TEXT("{}"));
 				});
 				TestTrue(TEXT("No level-instance error"), Error.IsEmpty());
 				Actor->Destroy();
+
+				if (ExternalActorPackage)
+				{
+					ExternalActorPackage->ClearDirtyFlag();
+				}
+				if (!bLevelWasDirty)
+				{
+					LevelPackage->ClearDirtyFlag();
+				}
 			}
 		});
 
