@@ -23,6 +23,11 @@
 #include "Components/StaticMeshComponent.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartition.h" // MeshPartition::AMeshPartition
+#include "MeshPartitionRectangleGenerator.h" // MeshPartition::FMegaMeshRectangleGenerator
+#include "PackageSourceControlHelper.h" // FPackageSourceControlHelper
+#include "Misc/PackageName.h" // FPackageName
+#include "ScopedTransaction.h" // FScopedTransaction
+#include "Kismet/KismetSystemLibrary.h" // UKismetSystemLibrary::RaiseScriptError
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -127,6 +132,8 @@ void UMeshPartitionEditorSubsystem::Initialize(FSubsystemCollectionBase& InColle
 		UWorldPartition::OnPrepareEditorGameWorldForPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE);
 		UWorldPartition::OnShutdownEditorGameWorldForPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::OnShutdownEditorGameWorldForPIE);
 #endif // WITH_EDITOR
+
+		ToolsetRegistration = MakeUnique<UE::Toolset::FToolsetRegistration>(GetClass());
 	}
 
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UMeshPartitionEditorSubsystem::OnPostGC);
@@ -134,6 +141,8 @@ void UMeshPartitionEditorSubsystem::Initialize(FSubsystemCollectionBase& InColle
 
 void UMeshPartitionEditorSubsystem::Deinitialize()
 {
+	ToolsetRegistration.Reset();
+
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 
 	if (bIsTickable)
@@ -161,6 +170,12 @@ void UMeshPartitionEditorSubsystem::Deinitialize()
 UMeshPartitionEditorSubsystem* UMeshPartitionEditorSubsystem::Get()
 {
 	return GEditor ? GEditor->GetEditorSubsystem<UMeshPartitionEditorSubsystem>() : nullptr;
+}
+
+UObject* UMeshPartitionEditorSubsystem::ResolveToolDispatchTarget() const
+{
+	// weird function seems to be called only on the CDO, so get the singleton instance rather than returning `this`.
+	return UMeshPartitionEditorSubsystem::Get();
 }
 
 void UMeshPartitionEditorSubsystem::BuildPlaceholderCompiledSection(MeshPartition::ACompiledSection* CompiledSection)
@@ -246,6 +261,125 @@ int32 UMeshPartitionEditorSubsystem::CountMeshPartitions(UWorld* World)
 		}
 	}
 	return MeshPartitionCount;
+}
+
+AMeshPartition* UMeshPartitionEditorSubsystem::CreateRectangleMeshPartition(
+	FVector2D MeshSize,
+	FIntPoint MeshResolution,
+	FIntPoint SectionsResolution,
+	int32 MaxTrianglesPerSection,
+	FIntPoint LocationVolumesResolution,
+	const FTransform& Transform,
+	bool bSaveAndUnload,
+	AMeshPartition* ExistingMeshPartition,
+	UWorld* World)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMeshPartitionEditorSubsystem::CreateRectangleMeshPartition);
+
+	auto ReportError = [](const FString& Message)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CreateRectangleMeshPartition: %s"), *Message));
+	};
+
+	if (ExistingMeshPartition && !IsValid(ExistingMeshPartition))
+	{
+		ReportError(TEXT("ExistingMeshPartition is not valid."));
+		return nullptr;
+	}
+
+	if (!World)
+	{
+		World = ExistingMeshPartition ? ExistingMeshPartition->GetWorld()
+			: (GEditor ? GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>()->GetEditorWorld() : nullptr);
+	}
+
+	if (!World)
+	{
+		ReportError(TEXT("No valid world."));
+		return nullptr;
+	}
+
+	if (MeshSize.X <= 0. || MeshSize.Y <= 0.)
+	{
+		ReportError(FString::Printf(TEXT("MeshSize must be positive (got %s)."), *MeshSize.ToString()));
+		return nullptr;
+	}
+
+	if (MeshResolution.X <= 0 || MeshResolution.Y <= 0)
+	{
+		ReportError(FString::Printf(TEXT("MeshResolution must be positive (got %s)."), *MeshResolution.ToString()));
+		return nullptr;
+	}
+
+	// Automatic section layout
+	if (SectionsResolution.X <= 0 || SectionsResolution.Y <= 0)
+	{
+		SectionsResolution = FRectangleGeneratorUtils::ComputeSectionResolution(MeshResolution, MaxTrianglesPerSection);
+		if (SectionsResolution.X <= 0 || SectionsResolution.Y <= 0)
+		{
+			ReportError(FString::Printf(TEXT("Failed to compute a section layout (MaxTrianglesPerSection: %d)."), MaxTrianglesPerSection));
+			return nullptr;
+		}
+	}
+
+	// Every section must contain at least one quad
+	if (SectionsResolution.X > MeshResolution.X || SectionsResolution.Y > MeshResolution.Y)
+	{
+		ReportError(FString::Printf(TEXT("SectionsResolution %s exceeds MeshResolution %s."), *SectionsResolution.ToString(), *MeshResolution.ToString()));
+		return nullptr;
+	}
+
+	if (bSaveAndUnload)
+	{
+		if (!World->GetWorldPartition())
+		{
+			ReportError(TEXT("bSaveAndUnload requires a world partitioned level."));
+			return nullptr;
+		}
+
+		if (FPackageName::IsTempPackage(World->GetPackage()->GetName()))
+		{
+			ReportError(TEXT("The current level must be saved before using bSaveAndUnload."));
+			return nullptr;
+		}
+	}
+
+	FMegaMeshRectangleGeneratorParams Params;
+	Params.MeshResolution = MeshResolution;
+	Params.MeshSize = MeshSize;
+	Params.SectionsResolution = SectionsResolution;
+	Params.bSaveAndUnload = bSaveAndUnload;
+	Params.LocationVolumesResolution = LocationVolumesResolution;
+
+	FMegaMeshRectangleGenerator RectangleGenerator(Params, *World, Transform, ExistingMeshPartition);
+
+	bool bSucceeded = false;
+	{
+		// Save-and-unload writes packages and unloads actors, which isn't reversible by undo.
+		// Skip the transaction and reset the undo buffer afterwards instead (we do this in the tools as well).
+		TOptional<FScopedTransaction> Transaction;
+		if (!bSaveAndUnload)
+		{
+			Transaction.Emplace(NSLOCTEXT("MegaMeshEditorSubsystem", "CreateRectangleMeshPartitionTransaction", "Create Mesh Partition Rectangle"));
+		}
+
+		FPackageSourceControlHelper SourceControlHelper;
+		bSucceeded = RectangleGenerator.Generate(&SourceControlHelper);
+	}
+
+	if (bSaveAndUnload && GEditor)
+	{
+		GEditor->ResetTransaction(NSLOCTEXT("MegaMeshEditorSubsystem", "CreateRectangleMeshPartitionResetTransaction", "Create Mesh Partition Rectangle (Save and Unload)"));
+	}
+
+	if (!bSucceeded)
+	{
+		const FText& ErrorText = RectangleGenerator.GetErrorText();
+		ReportError(FString::Printf(TEXT("Generation failed or was cancelled. %s"), *ErrorText.ToString()));
+		return nullptr;
+	}
+
+	return ExistingMeshPartition ? ExistingMeshPartition : RectangleGenerator.GetMegaMesh();
 }
 
 void UMeshPartitionEditorSubsystem::TrackGarbagePreviewSection(MeshPartition::APreviewSection* InGarbagePreviewSection)
