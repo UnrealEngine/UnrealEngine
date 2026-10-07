@@ -32,6 +32,7 @@ namespace UE::AIAssistant
 {
 	class FConversationReadyExecutor;
 	class FSpyWebApplication;
+	class FToolCallToolset;
 	struct FAgentEnvironment;
 	class FWebApi;
 	class FProjectIdSubscription;
@@ -56,6 +57,65 @@ namespace UE::AIAssistant
 			Error,
 			Complete,
 		};
+
+		/**
+		 * The conversation a call belongs to, or unset once the scheduler has dropped its
+		 * record. A finished call still answers until its whole round is evicted, so this
+		 * says who made a call, not whether it is still running - ask GetActiveToolCalls
+		 * for that.
+		 */
+		AIASSISTANT_API TOptional<FString> FindToolCallConversation(
+			const FString& ToolCallId) const;
+
+		/** This conversation's calls that have not finished, in dispatch order. */
+		AIASSISTANT_API TArray<FToolCallScheduler::FActiveToolCall> GetActiveToolCalls(
+			const FString& ConversationId) const;
+
+		/** Ask one call's tool to stop. Cooperative: a tool that never polls runs on. */
+		AIASSISTANT_API void RequestCancelToolCall(const FString& ToolCallId);
+
+		/**
+		 * Whether this conversation made this call and its tool is still running.
+		 *
+		 * Answers for a call the scheduler no longer has a record of, which is what a page
+		 * reset leaves behind: the record goes, the tool does not. Without this such a call
+		 * reads as one that never existed, and the agent is told to stop waiting for an
+		 * outcome that is still coming.
+		 *
+		 * @param ConversationId The conversation asking. A call another one made reads as
+		 *        absent, so one conversation cannot see another's work.
+		 * @param ToolCallId The call to look up.
+		 * @return True only when both match a tool that has not settled.
+		 */
+		AIASSISTANT_API bool HasRunningToolCall(
+			const FString& ConversationId, const FString& ToolCallId) const;
+
+		/**
+		 * Whether a kept tool call result can actually be read back by id, which needs the
+		 * tool that reads it to be offered to the agent rather than filtered out of its
+		 * schema. False means a result has to travel in the message instead.
+		 *
+		 * Holding the toolset is taken as proof that it is the one the registry answers
+		 * "ToolCalls" with, which rests on two things together: nothing ever withdraws this
+		 * toolset, so its entry stays once registered, and the registry refuses to register
+		 * another over a valid one at the same name. An application of its own is what keeps
+		 * it valid, so for as long as this one holds it the entry is both present and
+		 * unreplaceable. Withdrawing it anywhere would break that and leave this answering
+		 * for a toolset the agent cannot reach. What holding it does not settle is whether
+		 * its tools are offered to the agent, so that is what gets asked.
+		 */
+		bool CanFetchToolCallResults() const;
+
+		/**
+		 * Attach to the toolset that lets the agent manage its own running calls, which is
+		 * shared with every other application on the same registry and registered with it
+		 * on behalf of the first.
+		 *
+		 * Separate from construction because the toolset holds a weak pointer back here,
+		 * which does not exist until this is owned by a shared reference. Does nothing when
+		 * already attached.
+		 */
+		AIASSISTANT_API void RegisterToolCallToolset();
 
 	public:
 		// This *must* be constructed using MakeShared.
@@ -296,17 +356,43 @@ namespace UE::AIAssistant
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.
 		TSet<FString> ProcessedToolCallIds;
-		// Tool calls whose tool is still running. A tool outlives the page that started it,
-		// so this deliberately survives a page reset, where it is what tells the abandon
-		// path that the tool will answer for itself. On a user's stop it means the opposite:
-		// the answer is owed now, and the tool's own result is dropped when it lands.
-		TSet<FString> RunningToolCallIds;
+		// The conversation of each tool call whose tool is still running. A tool outlives the
+		// page that started it, so this deliberately survives a page reset, where it is what
+		// tells the abandon path that the tool will answer for itself. On a user's stop it
+		// means the opposite: the answer is owed now, so the tool's own result does not go
+		// to the conversation when it lands - it is kept for GetResult instead.
+		//
+		// The conversation is carried alongside because a reset takes the scheduler's records
+		// with it, and this is then the only thing left that knows whose call an id was. The
+		// ToolCalls tools answer only for their caller's conversation, so an id they cannot
+		// place is one they must refuse.
+		TMap<FString, FString> RunningToolCallConversations;
 		// Tool calls already answered as aborted while their tool kept running. The tool's
 		// own result arrives later and would be a second response to the same call, so it
-		// is dropped instead. An id is removed when that result lands, and for the same
-		// reason as RunningToolCallIds this survives a page reset: the answer it is there to
+		// is kept for GetResult rather than posted - and lost only when nothing is offered
+		// that could read it back. An id is removed when that result lands, and for the same
+		// reason as the map above this survives a page reset: the answer it is there to
 		// suppress was already posted, and the tool outlives the page that asked for it.
 		TSet<FString> AbortedToolCallIds;
+		// Tool calls the agent asked to stop through ToolCalls.Cancel or CancelAll. A stop
+		// means the tool's partial changes are kept rather than rolled back as a failure's
+		// would be, and that has to hold however long the tool takes to notice. The
+		// scheduler's record says the same thing while it lasts, but a page reset drains it,
+		// so this is what carries the answer across one. An id is removed when the tool
+		// settles; one whose tool never settles stays, as in AbortedToolCallIds.
+		TSet<FString> AgentStoppedToolCallIds;
+		// Tool calls their blocking window answered, so the tool is still out and will
+		// report for itself. Kept here rather than read off the scheduler's record, because
+		// a page reset inside the window drains that record before the window expires: the
+		// window's answer would then look like the tool's own, and the call would be retired
+		// while its tool was still running. An id is removed when the tool lands.
+		TSet<FString> WindowAnsweredToolCallIds;
+		// The toolset answering for this application's calls, shared with every other
+		// application on the same registry. Held so this one can detach from it; once the
+		// last application has, the toolset reads as invalid and the registry stops offering
+		// it. It stays registered through all of that - CanFetchToolCallResults above and
+		// the handover of kept results in AttachShared both depend on nothing withdrawing it.
+		TSharedPtr<FToolCallToolset> ToolCallToolset;
 		// True only while ResetPageState drains the scheduler. Drain forces every unfinished
 		// call to Canceled, the state a user's stop also produces, so this is what keeps a
 		// navigation from being reported to the agent as a stop.

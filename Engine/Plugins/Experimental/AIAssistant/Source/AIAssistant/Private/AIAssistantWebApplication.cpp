@@ -22,6 +22,7 @@
 #include "AIAssistantWebJavaScriptExecutor.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
 #include "AIAssistantMessages.h"
+#include "AIAssistantToolCallToolset.h"
 #include "AIAssistantToolResponse.h"
 
 
@@ -176,7 +177,9 @@ namespace UE::AIAssistant
 			{
 				return TEXT("Tool call aborted: the assistant page was reset");
 			}
-			return TEXT("Tool call aborted: user stopped generation");
+			// Worded without a culprit because the record does not carry one: the user's
+			// stop and the agent stopping one of its own calls arrive here identically.
+			return TEXT("Tool call aborted: it was stopped before it finished");
 		}
 	}
 
@@ -219,11 +222,24 @@ namespace UE::AIAssistant
 
 	TSharedPtr<FWebApplication> FWebApplication::Create(TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory, const FString& DevOptionsRawJson, FWebHostServices HostServices)
 	{
-		return MakeShareable(new FWebApplication(MoveTemp(WebApiFactory), DevOptionsRawJson, MoveTemp(HostServices)));
+		const TSharedPtr<FWebApplication> Application = MakeShareable(
+			new FWebApplication(MoveTemp(WebApiFactory), DevOptionsRawJson, MoveTemp(HostServices)));
+		// After construction: the toolset holds a weak pointer back here, which cannot be
+		// taken until a shared reference owns it.
+		Application->RegisterToolCallToolset();
+		return Application;
 	}
 
 	FWebApplication::~FWebApplication()
 	{
+		// Detached rather than simply dropped: the toolset is shared with any other live
+		// application, so it has to be told this one is going. Once the last of them has,
+		// it reads as invalid and the registry stops offering it - it is never unregistered.
+		if (ToolCallToolset)
+		{
+			ToolCallToolset->Detach(*this);
+			ToolCallToolset.Reset();
+		}
 		OnShutdown.Broadcast();
 	}
 
@@ -600,7 +616,7 @@ namespace UE::AIAssistant
 
 		// Copied because the continuation below outlives this call and captures the id.
 		const FName ToolCallId = Record.ToolCallId;
-		RunningToolCallIds.Add(ToolCallId.ToString());
+		RunningToolCallConversations.Add(ToolCallId.ToString(), Record.ConversationId.ToString());
 
 		FToolCallContent ToolCall;
 		ToolCall.Name = Record.ToolName;
@@ -622,19 +638,29 @@ namespace UE::AIAssistant
 				{
 					return;
 				}
-				// A stopped call still in this set has a tool that has not reported yet, so
-				// this answer is its blocking window's rather than the tool's. Retiring the
-				// record on it would hand the call's concurrency slot to the next one while
-				// this tool is still editing, so OnToolCallSettled retires it instead, once
-				// the tool really finishes.
-				if (This->AbortedToolCallIds.Contains(ToolCallId.ToString()))
+				// Answered by something other than its tool - its blocking window, or the
+				// user's stop - so the tool is still out and the record stays until
+				// OnToolCallSettled retires it once the tool really lands. That is what
+				// lets the agent still see and stop a backgrounded call, and what keeps a
+				// stopped call's slot held while its tool may still be editing: retiring it
+				// here would start the next call beside it, over the same edits.
+				//
+				// Both have to be asked, and both are answered from this object rather than
+				// from the scheduler's record: a page reset drains that record, and after
+				// one neither the window's answer nor the stop's would still be readable
+				// there.
+				const bool bWindowAnswered =
+					This->WindowAnsweredToolCallIds.Contains(ToolCallId.ToString());
+				const bool bStopAnswered =
+					This->AbortedToolCallIds.Contains(ToolCallId.ToString());
+				if (bWindowAnswered || bStopAnswered)
 				{
 					return;
 				}
 				// Paired with the Add above rather than left to OnToolCallSettled, which
 				// ProcessToolCallContent's early returns never reach. The set is never
 				// cleared wholesale, so an id dropped here would stay for good.
-				This->RunningToolCallIds.Remove(ToolCallId.ToString());
+				This->RunningToolCallConversations.Remove(ToolCallId.ToString());
 				// Always the game thread: FBackgroundableToolCall settles the answer
 				// inside RunOnGameThread, and the scheduler is game-thread only.
 				// The scheduler only needs to know whether the round may continue;
@@ -659,7 +685,7 @@ namespace UE::AIAssistant
 			return;
 		}
 		const FString ToolCallId = Record.ToolCallId.ToString();
-		const bool bToolStillRunning = RunningToolCallIds.Contains(ToolCallId);
+		const bool bToolStillRunning = RunningToolCallConversations.Contains(ToolCallId);
 
 		// A page reset is not a request to be answered. The tool outlives the page and
 		// posts its own result, and the conversation takes one response per call.
@@ -836,13 +862,19 @@ namespace UE::AIAssistant
 		// Answered, so it must not be dispatched again if the conversation is re-fetched
 		// before the tool lands.
 		ProcessedToolCallIds.Add(ToolCallId);
-		// Told before the answer is posted, so the record reads as Backgrounded while this
-		// answer is posted rather than as a call still inside its blocking window. It does
-		// not stay that way: settling the window's own answer completes the record on the
-		// way back out of here, so a later stop has nothing left to cancel.
+		// Recorded here as well as on the record, because a page reset inside the window
+		// drains the record before this runs and the dispatch continuation would then read
+		// the window's answer as the tool's own.
+		WindowAnsweredToolCallIds.Add(ToolCallId);
+		// Told before the answer is posted, so the record reads as Backgrounded rather than
+		// as a call still inside its blocking window. It stays that way until its tool
+		// lands: the slot is given up here, but the call remains something the agent can
+		// ask after, and stop, by id. A user's stop deliberately passes it by - see
+		// RequestStopGeneration.
 		ToolCallScheduler.NotifyWindowExpired(FName(*ToolCallId));
 		AddUserMessageToConversation(
-			CreateBackgroundedToolResponseMessage(ToolName, ToolCallId, ConversationId))
+			CreateBackgroundedToolResponseMessage(
+				ToolName, ToolCallId, ConversationId, CanFetchToolCallResults()))
 			.Next([ToolName, ToolCallId](
 				const TValueOrError<FConversationId, FString>& Delivery)
 			{
@@ -864,13 +896,26 @@ namespace UE::AIAssistant
 		bool bWasBackgrounded)
 	{
 		const bool bWasAborted = AbortedToolCallIds.Remove(ToolCallId) > 0;
+		const bool bAgentStopped = AgentStoppedToolCallIds.Remove(ToolCallId) > 0;
+		// Read before the record is retired below, which completes it. Three answers to the
+		// same question, because a stop reaches this point by three different routes: a
+		// user's stop of a call still inside its window went through Answer, which recorded
+		// it; a stop the agent asked for is in the set above; and the record itself says so
+		// while it lasts, which covers a stop that has not been answered at all yet. Between
+		// them a stop means the same thing however it was asked for and whatever has
+		// happened to the record since.
+		const TOptional<EToolCallState> SchedulerState =
+			ToolCallScheduler.GetState(FName(*ToolCallId));
+		const bool bWasStopped = bWasAborted
+			|| bAgentStopped
+			|| (SchedulerState.IsSet() && *SchedulerState == EToolCallState::Canceling);
 
 		if (Scope)
 		{
 			// A cancelled call keeps what it already changed. Stopping the agent asks it to
 			// stop working, not to undo its work; rejecting the pending changes is how that
 			// is asked for, and it is the user's decision rather than this path's.
-			const bool bKeepChanges = !ToolResult.HasError() || bWasAborted;
+			const bool bKeepChanges = !ToolResult.HasError() || bWasStopped;
 			if (!bKeepChanges)
 			{
 				Scope->Abort();
@@ -887,28 +932,68 @@ namespace UE::AIAssistant
 
 		ProcessedToolCallIds.Add(ToolCallId);
 
-		// Already answered as aborted when the user asked to stop. The conversation takes
-		// one response per call, so this result has nowhere to go: posting it would put a
-		// user message in the conversation after the stop, and the frontend answers a user
-		// message by starting another generation - the stop would undo itself. The update
-		// that message carries also clears the conversation's cancellation, which lets
-		// Dispatch run that generation's tool calls instead of vetoing them. The log line is
-		// where a late outcome can be read until there is somewhere to keep it.
-		if (bWasAborted)
+		// Kept only for a call answered without its result, and only when something can
+		// read it back - exactly the cases where the message below leaves it out. An
+		// ordinary call's result went to the conversation when it finished, so a second
+		// copy would buy the agent nothing.
+		//
+		// Kept on the toolset rather than here. This application is the shorter-lived of
+		// the two: a reconnect replaces it while the conversation, and the message saying
+		// the result is kept under this id, carry on.
+		const bool bResultCanBeFetched = CanFetchToolCallResults();
+		if ((bWasBackgrounded || bWasStopped) && bResultCanBeFetched)
 		{
-			UE_LOGF(LogAIAssistant, Verbose,
-				"Cancelled tool call '%ls' (id %ls) finished after it was answered; keeping "
-				"its changes and dropping its result",
-				*ToolName, *ToolCallId);
-			if (bWasBackgrounded)
+			ToolCallToolset->RecordOutcome(
+				ConversationId, ToolCallId, ToolName, ToolResult);
+		}
+
+		if (bWasBackgrounded)
+		{
+			// Paired with the Add in Dispatch. Unconditional because the set is never
+			// cleared wholesale, so an id left here would stay for good.
+			RunningToolCallConversations.Remove(ToolCallId);
+			// Paired with the Add in OnToolCallBackgrounded. The tool has landed, so the
+			// window's answer has nothing left to stand in for.
+			WindowAnsweredToolCallIds.Remove(ToolCallId);
+			// The only place a call answered by anything other than its tool is retired.
+			// The dispatch continuation returns early for both of them - the window's and
+			// the stop's - so a record that is still holding its slot is let go here and
+			// nowhere else. Removing this would leave a stopped call's slot held for good.
+			//
+			// Guarded because the record may already be terminal or gone: a page reset
+			// drains the scheduler, and a tool that settles before its window leaves the
+			// continuation to do it.
+			if (SchedulerState.IsSet() && !IsTerminalToolCallState(*SchedulerState))
 			{
-				// Its blocking window settled the answer while it kept running, so the
-				// dispatch continuation left the record alone to hold its slot. The tool is
-				// what the slot was being held for, and it has finished.
-				RunningToolCallIds.Remove(ToolCallId);
 				ToolCallScheduler.NotifyToolSettled(
 					FName(*ToolCallId), TValueOrError<FString, FString>(MakeValue(FString())));
 			}
+		}
+
+		// Already answered as aborted when a stop reached it while its tool was still
+		// running, and the conversation takes one response per call. Posting into it would
+		// put a user message in after that answer: the frontend answers a user message by
+		// starting another generation, so a user's stop would undo itself, and the update
+		// that message carries clears the conversation's cancellation so Dispatch stops
+		// vetoing that generation's calls.
+		//
+		// Both stops arrive here the same way, through Answer - the user's, and the agent's
+		// on a call still inside its blocking window, which CancelRecord answers because it
+		// had not been answered yet. The one that does not is a call the agent stops after
+		// it backgrounded: the window answered that one, so Answer leaves it alone, it is
+		// not aborted, and its outcome is still owed and falls through to the report below.
+		// A user's stop cannot reach a backgrounded call at all. What the tool produced is
+		// kept above whenever anything can read it back, which is the same condition the
+		// message would have used to decide whether to carry it.
+		if (bWasAborted)
+		{
+			UE_LOGF(LogAIAssistant, Verbose,
+				"Stopped tool call '%ls' (id %ls) finished after it was answered; keeping "
+				"its changes%ls",
+				*ToolName, *ToolCallId,
+				bResultCanBeFetched
+					? TEXT(" and its result for the agent to ask after by id")
+					: TEXT(", with no tool offered that could read its result back"));
 			return;
 		}
 
@@ -923,13 +1008,23 @@ namespace UE::AIAssistant
 			TEXT("Tool call '%s' settled as backgrounded with backgrounding disabled"),
 			*ToolName);
 
+		// Reported even when the user stopped the generation this call was made in. Doing so
+		// is answered as a message, which starts another generation, so a tool landing after
+		// a stop can set the conversation going again. That is accepted rather than guarded
+		// against: holding the report back needs the editor to know the stop still stands
+		// when the tool lands, minutes later, and it cannot. The conversation's cancellation
+		// is cleared by the re-fetch the frontend makes immediately after a stop, and nothing
+		// marks a resume, so every test for it is wrong in one direction or the other -
+		// reporting into a stopped conversation, or silently dropping a report the agent was
+		// told to expect. Reporting is the one that loses nothing.
 		UE_LOGF(LogAIAssistant, Verbose,
 			"Backgrounded tool call '%ls' (id %ls) finished; delivering its outcome to "
 			"conversation '%ls'",
 			*ToolName, *ToolCallId, *ConversationId);
 		AddUserMessageToConversation(
 			CreateBackgroundedToolOutcomeMessage(
-				ToolName, ToolCallId, ConversationId, ToolResult))
+				ToolName, ToolCallId, ConversationId, ToolResult,
+				CanFetchToolCallResults()))
 			.Next([ToolName, ToolCallId](
 				const TValueOrError<FConversationId, FString>& Delivery)
 			{
@@ -974,9 +1069,81 @@ namespace UE::AIAssistant
 			"Stop generating requested for conversation: %ls",
 			*ConversationId.Id);
 
-		// Every call the conversation still has in flight, not just the ones that have yet
-		// to start: a running tool is asked to stop through its own cancellation token.
-		ToolCallScheduler.RequestCancelConversation(FName(*ConversationId.Id));
+		// Every call the generation is still waiting on, not just the ones that have yet to
+		// start: a running tool is asked to stop through its own cancellation token. Calls
+		// already backgrounded are left alone - the conversation is not waiting on those,
+		// and they are the agent's to stop.
+		ToolCallScheduler.RequestStopGeneration(FName(*ConversationId.Id));
+	}
+
+	TOptional<FString> FWebApplication::FindToolCallConversation(
+		const FString& ToolCallId) const
+	{
+		// Looked up rather than interned. The id comes from the agent, and a name the table
+		// has never seen cannot key a record, so making one would add an entry the global
+		// name table never gives back - once per id the agent imagines.
+		const TOptional<FName> ConversationId =
+			ToolCallScheduler.GetConversationId(FName(*ToolCallId, FNAME_Find));
+		return ConversationId.IsSet()
+			? TOptional<FString>(ConversationId->ToString())
+			: TOptional<FString>();
+	}
+
+	TArray<FToolCallScheduler::FActiveToolCall> FWebApplication::GetActiveToolCalls(
+		const FString& ConversationId) const
+	{
+		return ToolCallScheduler.GetActiveCalls(FName(*ConversationId));
+	}
+
+	bool FWebApplication::CanFetchToolCallResults() const
+	{
+		// Registered is not the same as offered: a project's allow-list can leave the
+		// toolset registered but every tool in it filtered out, and a message that sends
+		// the agent to an id it has no tool to read is worse than one carrying the result.
+		return ToolCallToolset
+			&& ToolCallToolset->IsToolEnabled(TEXT("ToolCalls.GetResult"));
+	}
+
+	bool FWebApplication::HasRunningToolCall(
+		const FString& ConversationId, const FString& ToolCallId) const
+	{
+		const FString* Conversation = RunningToolCallConversations.Find(ToolCallId);
+		return Conversation && *Conversation == ConversationId;
+	}
+
+	void FWebApplication::RequestCancelToolCall(const FString& ToolCallId)
+	{
+		// Remembered here as well as asked of the scheduler, because the record is not
+		// always still there to ask by the time the tool settles: a page reset drains it,
+		// and what the tool had already changed would then be rolled back as an ordinary
+		// failure's would be.
+		//
+		// Only for a call whose tool actually started. One stopped while still queued never
+		// runs, so nothing ever settles for it and nothing would take its id back out
+		// again; it also has no changes for the answer to protect.
+		if (RunningToolCallConversations.Contains(ToolCallId))
+		{
+			AgentStoppedToolCallIds.Add(ToolCallId);
+		}
+		// Looked up, not interned; see FindToolCallConversation.
+		ToolCallScheduler.RequestCancel(FName(*ToolCallId, FNAME_Find));
+	}
+
+	void FWebApplication::RegisterToolCallToolset()
+	{
+		if (ToolCallToolset)
+		{
+			return;
+		}
+		ToolCallToolset = FToolCallToolset::AttachShared(GetToolsetRegistry(), SharedThis(this));
+		if (!ToolCallToolset)
+		{
+			// A toolset that fails to register is simply absent from the agent's schema,
+			// which reads as the tools never having been written.
+			UE_LOGF(LogAIAssistant, Warning,
+				"Could not register the tool call toolset; the agent will not be able to "
+				"see or stop its running tool calls");
+		}
 	}
 
 	bool FWebApplication::IsConversationCancelled(const FString& ConversationId) const
@@ -1279,6 +1446,11 @@ namespace UE::AIAssistant
 		AgentEnvironmentUpdateGeneration = 0;
 		ProcessedMessageIds.Empty();
 		ProcessedToolCallIds.Empty();
+		// Kept results are not cleared here, and are not this object's to clear: they live
+		// on the shared toolset, which outlives both this page and this application. A
+		// backgrounded call's result is held there instead of in the conversation, so
+		// dropping it on a reload would destroy the only copy while leaving the message
+		// promising it sitting in a conversation that survives.
 		CancelledConversationIds.Empty();
 		MaybeWebApi.Reset();
 		StagingBackend.Reset();

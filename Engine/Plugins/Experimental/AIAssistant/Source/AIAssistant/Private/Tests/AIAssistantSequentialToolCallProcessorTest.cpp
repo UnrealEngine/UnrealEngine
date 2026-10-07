@@ -272,7 +272,7 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 			FString AToolCallId = MakeToolCallId(1, 1);
 			auto ExpectedAbort = CreateToolResponseMessage(
 				A.Name, AToolCallId, TEXT("conv"),
-				MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
+				MakeError(FString(TEXT("Tool call aborted: it was stopped before it finished"))));
 			(void)TestEqual(TEXT("AbortResponseContent"),
 				Spy->AddMessageCalls[0].ToJson(true),
 				ExpectedAbort.ToJson(true));
@@ -316,7 +316,7 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 			const FAddMessageToConversationOptions ExpectedRunningAbort =
 				CreateToolResponseMessage(
 					B.Name, MakeToolCallId(1, 2), TEXT("conv"),
-					MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
+					MakeError(FString(TEXT("Tool call aborted: it was stopped before it finished"))));
 			(void)TestEqual(TEXT("RunningCallAbortContent"),
 				Spy->AddMessageCalls[0].ToJson(true),
 				ExpectedRunningAbort.ToJson(true));
@@ -324,7 +324,7 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 			const FAddMessageToConversationOptions ExpectedPendingAbort =
 				CreateToolResponseMessage(
 					C.Name, MakeToolCallId(1, 3), TEXT("conv"),
-					MakeError(FString(TEXT("Tool call aborted: user stopped generation"))));
+					MakeError(FString(TEXT("Tool call aborted: it was stopped before it finished"))));
 			(void)TestEqual(TEXT("PendingCallAbortContent"),
 				Spy->AddMessageCalls[1].ToJson(true),
 				ExpectedPendingAbort.ToJson(true));

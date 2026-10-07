@@ -32,6 +32,12 @@ namespace UE::ModelContextProtocol::Private
 		return UE::ToolsetRegistry::FToolsetRegistry::Get();
 	}
 
+	// Whether this server offers `Toolset` to its clients at all. Some toolsets answer only for the host that dispatched the call, reached through the id of the call that invoked them; our clients dispatch calls of their own carrying no such id, so every tool in one of those could only refuse. Those are left out of registration, of `list_toolsets`, and of `describe_toolset`, rather than offered as tools that cannot work.
+	bool IsOfferedToClients(const UE::ToolsetRegistry::FToolset& Toolset)
+	{
+		return Toolset.AnswersUnattributedCalls();
+	}
+
 	// Cap recursive walks. Reflection-generated schemas are well under this; the cap protects the editor stack from arbitrary schemas reaching the API-exported `MakeMcpResultFromToolsetJson`.
 	constexpr int32 MaxSchemaWalkDepth = 64;
 
@@ -525,6 +531,10 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 	// Walk every toolset schema once: cache per-tool `outputSchema` under its qualified name; in eager mode also create + register an MCP adapter per tool.
 	ToolsetRegistry->ForEachToolset([this, bToolSearch](const FString& ToolsetName, const UE::ToolsetRegistry::FToolset& Toolset)
 	{
+		if (!UE::ModelContextProtocol::Private::IsOfferedToClients(Toolset))
+		{
+			return;
+		}
 		RegisterToolsFromSchema(ToolsetName, Toolset.GetJsonSchema(), /*bRegisterAsAdapter=*/!bToolSearch);
 	});
 
@@ -555,9 +565,12 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 		})));
 
 		int32 ToolsetCount = 0;
-		ToolsetRegistry->ForEachToolset([&ToolsetCount](const FString&, const UE::ToolsetRegistry::FToolset&)
+		ToolsetRegistry->ForEachToolset([&ToolsetCount](const FString&, const UE::ToolsetRegistry::FToolset& Toolset)
 		{
-			ToolsetCount++;
+			if (UE::ModelContextProtocol::Private::IsOfferedToClients(Toolset))
+			{
+				ToolsetCount++;
+			}
 		});
 
 		UE_LOGF(LogModelContextProtocol, Log, "Tool search enabled: registered %d meta-tools (%d toolsets discoverable via list_toolsets)", MetaTools.Num(), ToolsetCount);
@@ -606,6 +619,17 @@ void FToolsetRegistryToolAdapterManager::NotifyClientsToolsListChanged()
 
 TSharedPtr<IModelContextProtocolTool> FToolsetRegistryToolAdapterManager::ResolveToolsetTool(const FString& ToolsetName, const FString& ToolName) const
 {
+	// Resolved as absent when it is not ours to offer, which is also how it reads in the
+	// catalog: a name reached by guessing rather than by listing gets the same answer.
+	if (UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry())
+	{
+		const TSharedPtr<UE::ToolsetRegistry::FToolset> Toolset = ToolsetRegistry->Find(ToolsetName);
+		if (Toolset.IsValid() && !UE::ModelContextProtocol::Private::IsOfferedToClients(*Toolset))
+		{
+			return nullptr;
+		}
+	}
+
 	const FString QualifiedName = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(ToolsetName, ToolName);
 	// Tool-search mode does not register toolset tools with the MCP module, so the dispatched tool's `outputSchema` is not reachable via `Module->FindTool`. Use the cache populated at `RegisterTools` time.
 	const TSharedPtr<FJsonObject> DispatchedOutputSchema = CachedOutputSchemas.FindRef(QualifiedName);
@@ -624,6 +648,10 @@ FString FToolsetRegistryToolAdapterManager::GetToolsetCatalogText() const
 	ToolsetRegistry->ForEachToolset(
 		[&Result](const FString& Name, const UE::ToolsetRegistry::FToolset& Toolset)
 		{
+			if (!UE::ModelContextProtocol::Private::IsOfferedToClients(Toolset))
+			{
+				return;
+			}
 			Result += FString::Printf(TEXT("- %s"), *Name);
 			FString Description = Toolset.GetToolsetDescription();
 			if (!Description.IsEmpty())
@@ -644,14 +672,19 @@ TValueOrError<FString, FString> FToolsetRegistryToolAdapterManager::GetToolsetSc
 		return MakeError(TEXT("ToolsetRegistry not available."));
 	}
 
+	// Answered as absent when it is not ours to offer, which is also how it reads in the
+	// catalog: a name reached by guessing rather than by listing gets the same answer.
 	TSharedPtr<UE::ToolsetRegistry::FToolset> Toolset = ToolsetRegistry->Find(ToolsetName);
-	if (!Toolset.IsValid())
+	if (!Toolset.IsValid() || !UE::ModelContextProtocol::Private::IsOfferedToClients(*Toolset))
 	{
 		TArray<FString> Names;
 		ToolsetRegistry->ForEachToolset(
-			[&Names](const FString& Name, const UE::ToolsetRegistry::FToolset&)
+			[&Names](const FString& Name, const UE::ToolsetRegistry::FToolset& Candidate)
 			{
-				Names.Add(Name);
+				if (UE::ModelContextProtocol::Private::IsOfferedToClients(Candidate))
+				{
+					Names.Add(Name);
+				}
 			});
 		return MakeError(FString::Printf(
 			TEXT("Toolset '%s' not found. Available toolsets: %s"),

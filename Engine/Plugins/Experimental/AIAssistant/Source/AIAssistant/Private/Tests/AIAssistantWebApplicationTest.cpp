@@ -27,6 +27,7 @@
 #include "AIAssistantConfig.h"
 #include "AIAssistantMessageUtils.h"
 #include "AIAssistantMessages.h"
+#include "AIAssistantToolCallToolset.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebApplication.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
@@ -382,9 +383,28 @@ namespace UE::AIAssistant
 			App.StagingBackend = MoveTemp(Backend);
 		}
 
-		static const TSet<FString>& GetRunningToolCallIds(const FWebApplication& App)
+		static const TMap<FString, FString>& GetRunningToolCallConversations(
+			const FWebApplication& App)
 		{
-			return App.RunningToolCallIds;
+			return App.RunningToolCallConversations;
+		}
+
+		// The toolset the application registered, so a test can drive the same instance
+		// the application records its kept results on. Null until RegisterToolCallToolset.
+		static TSharedPtr<FToolCallToolset> GetToolCallToolset(const FWebApplication& App)
+		{
+			return App.ToolCallToolset;
+		}
+
+		// Leaves the application with no tool able to read a kept result back, which is
+		// what a failed toolset registration leaves behind.
+		static void DetachToolCallToolset(FWebApplication& App)
+		{
+			if (App.ToolCallToolset)
+			{
+				App.ToolCallToolset->Detach(App);
+				App.ToolCallToolset.Reset();
+			}
 		}
 	};
 
@@ -2244,6 +2264,10 @@ namespace UE::AIAssistant
 		WebApplication->SetRegistry(Registry);
 		if (!TestTrue(TEXT("Initialized"), Tracker->EnsureInitialized())) return;
 		WebApplication->bCallBaseAddUserMessageToConversation = false;
+		// As Create does in the editor. Without it a backgrounded call's result has no tool
+		// to read it back, and the outcome message carries the result inline instead - a
+		// different shape from the one this spec is about.
+		WebApplication->RegisterToolCallToolset();
 
 		Backend = MakeShared<FFakeStagingBackend>();
 		FAIAssistantWebApplicationAccessor::SetStagingBackend(*WebApplication, Backend);
@@ -2338,8 +2362,8 @@ namespace UE::AIAssistant
 				return;
 			}
 			TestTrue(TEXT("NoCallsTrackedAsRunning"),
-				FAIAssistantWebApplicationAccessor::GetRunningToolCallIds(*WebApplication)
-					.IsEmpty());
+				FAIAssistantWebApplicationAccessor::GetRunningToolCallConversations(
+					*WebApplication).IsEmpty());
 		});
 
 		It(TEXT("answers a tool call normally when it settles inside the blocking window"), [this]
@@ -2548,7 +2572,7 @@ namespace UE::AIAssistant
 			TestEqual(TEXT("ResponsesForTheCall"), ResponsesForTheCall, 1);
 		});
 
-		It(TEXT("blames the user's stop when a call is cancelled rather than reset"), [this]
+		It(TEXT("names no culprit when a call is cancelled rather than reset"), [this]
 		{
 			AddToolCall(TEXT("SpreadJelly"));
 			WebApplication->ProcessMessage(
@@ -2582,7 +2606,7 @@ namespace UE::AIAssistant
 					return;
 				}
 				TestEqual(TEXT("AbandonedReason"), Abandoned->ErrorMessage.Get(FString()),
-					FString(TEXT("Tool call aborted: user stopped generation")));
+					FString(TEXT("Tool call aborted: it was stopped before it finished")));
 				AnsweredIds.Add(Abandoned->ToolCallId);
 			}
 			TestTrue(TEXT("RunningCallAnswered"),
@@ -2688,12 +2712,13 @@ namespace UE::AIAssistant
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 		});
 
-		It(TEXT("keeps a stopped call's slot when its window expires before its tool"), [this]
+		It(TEXT("holds a stopped call's slot until its tool settles"), [this]
 		{
-			// The window answering for a call the user already stopped is not a
-			// backgrounding: its tool is still editing, so the next call waits for it rather
-			// than opening a second staging scope over the same edits. A second conversation
-			// because a stop cancels the queued calls in its own.
+			// Stopping is cooperative, so a stopped tool may still be editing - for as long
+			// as it likes, window or no window. Handing its slot on would start the next
+			// call beside it, over the same edits. Only the tool actually settling says the
+			// edits are finished. A second conversation, because a stop cancels the queued
+			// calls in its own.
 			AddToolCall(TEXT("SpreadJelly"));
 			WebApplication->ProcessMessage(
 				MakeAgentToolCallMessage(1, {
@@ -2715,14 +2740,165 @@ namespace UE::AIAssistant
 			FTSTicker::GetCoreTicker().Tick(10.0f);
 
 			TestEqual(
-				TEXT("StillWaitingWhileTheStoppedToolRuns"),
+				TEXT("StillHeldWhileTheStoppedToolRuns"),
 				WebApplication->ProcessToolCallContentCalls.Num(), 1);
 
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 
 			TestEqual(
-				TEXT("DispatchedOnceTheStoppedToolFinished"),
+				TEXT("HandedOnOnceTheStoppedToolFinished"),
 				WebApplication->ProcessToolCallContentCalls.Num(), 2);
+		});
+
+		It(TEXT("leaves a backgrounded tool running when the user stops generating"), [this]
+		{
+			// Stop ends the generation, not the work the agent put in the background. The
+			// conversation was answered for this call when its window expired and has moved
+			// on; the tool may have been running since an earlier turn, so stopping a
+			// follow-up question must not kill it. The agent stops those itself.
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+			const UE::ToolsetRegistry::FToolCancellationToken Token =
+				SandwichToolset->LastToolCallContext.CancellationToken;
+			if (!TestTrue(TEXT("ToolWasHandedAToken"), Token.IsValid()))
+			{
+				return;
+			}
+
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			TestFalse(TEXT("UntrippedWhileBackgrounded"), Token->IsCanceled());
+
+			WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+
+			TestFalse(TEXT("StillUntrippedAfterTheStop"), Token->IsCanceled());
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("still reports a backgrounded call's outcome after the user stops"), [this]
+		{
+			// The stop never reached this call, so nothing about it was answered by the
+			// stop and its outcome is still owed. Reporting does start another generation,
+			// because the frontend answers a message with one - accepted, because the
+			// alternative needs the editor to know the stop still stands when the tool
+			// lands, and nothing tells it that.
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			TestEqual(TEXT("OutcomeStillReported"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1);
+		});
+
+		It(TEXT("keeps a backgrounded call's changes when the agent stops it"), [this]
+		{
+			// The same rule as a stop inside the blocking window: stopping asks the tool to
+			// stop working, not to undo what it already did.
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			WebApplication->RequestCancelToolCall(MakeToolCallId(1, 1));
+			ToolCallPromise->SetValue(
+				MakeError(TEXT("CancelledError: the tool call was canceled")));
+
+			TestEqual(TEXT("AbortCount"), Backend->AbortCount, 0);
+			TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 1);
+		});
+
+		It(TEXT("keeps a stopped call's changes when the page resets before its tool lands"),
+			[this]
+		{
+			// A stop has to mean the same thing however long the tool takes to notice it.
+			// The reset drains the record that would otherwise say the call was stopping, so
+			// without the id being remembered the tool's error reads as an ordinary failure
+			// and takes the rollback path that a failure deserves and a stop does not.
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			WebApplication->RequestCancelToolCall(MakeToolCallId(1, 1));
+			WebApplication->OnBeforeNavigation(
+				TEXT("https://localhost/other"), FWebNavigationRequest());
+			ToolCallPromise->SetValue(
+				MakeError(TEXT("CancelledError: the tool call was canceled")));
+
+			TestEqual(TEXT("AbortCount"), Backend->AbortCount, 0);
+			TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 1);
+		});
+
+		It(TEXT("carries the result inline when no tool is registered to fetch it"), [this]
+		{
+			// Keeping the result out of the message is a saving only while something can
+			// read it back. With no toolset registered there is nothing to ask, so holding
+			// it back would lose it outright - including the error of a failed call.
+			FAIAssistantWebApplicationAccessor::DetachToolCallToolset(*WebApplication);
+
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			ToolCallPromise->SetValue(MakeError(TEXT("Sandwich caught fire, somehow")));
+
+			if (!TestEqual(TEXT("OneOutcomeMessage"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+			{
+				return;
+			}
+			const FMessageContent& Content =
+				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
+			const FTextMessageContent* Text = Content.Content.TryGet<FTextMessageContent>();
+			if (!TestNotNull(TEXT("Text"), Text) || !Text)
+			{
+				return;
+			}
+			TestTrue(TEXT("CarriesTheError"),
+				Text->Text.Contains(TEXT("Sandwich caught fire")));
+		});
+
+		It(TEXT("reports a backgrounded call the agent stopped"), [this]
+		{
+			// Suppressing the report exists to stop a user's Stop undoing itself: a user
+			// message posted after it restarts generation and clears the cancellation. An
+			// agent stopping one of its own calls cancels no conversation, so that reason
+			// does not apply - and the agent was promised a report it would otherwise have
+			// to poll for.
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			// The agent's own stop, which is what RequestCancelToolCall does for it.
+			WebApplication->RequestCancelToolCall(MakeToolCallId(1, 1));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			TestEqual(TEXT("OutcomeStillReported"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1);
 		});
 
 		It(TEXT("reports a backgrounded call's failure as hidden context"), [this]
@@ -2743,7 +2919,11 @@ namespace UE::AIAssistant
 			const FTextMessageContent* Text = Content.Content.TryGet<FTextMessageContent>();
 			if (!TestNotNull(TEXT("Text"), Text)) return;
 			(void)TestTrue(TEXT("SaysItFailed"), Text->Text.Contains(TEXT("failed")));
-			(void)TestTrue(TEXT("CarriesTheError"),
+			TestTrue(TEXT("NamesTheCall"),
+				Text->Text.Contains(MakeToolCallId(1, 1)));
+			// The error itself is kept for the agent to fetch by id rather than pushed into
+			// the conversation, which a large result would otherwise flood.
+			TestFalse(TEXT("WithoutTheError"),
 				Text->Text.Contains(TEXT("Sandwich caught fire")));
 		});
 
@@ -3667,6 +3847,981 @@ void FAIAssistantWebApplicationTestDispatchAssetsDropped::Define()
 			WebApi->TestExpectAsyncFunctionCall(
 				*this, nullptr, TEXT("consumeDragAndDropPayload"),
 				TEXT(R"json({"assets":[]})json")).IsValid());
+	});
+}
+
+BEGIN_DEFINE_SPEC(
+	FAIAssistantToolCallToolsetSpec,
+	"AIAssistant.Assistant.ToolCallToolset",
+	AIAssistantTest::Flags)
+
+	TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> Registry;
+	TOptional<FSpyWebApplicationWithTracker> Tracker;
+	TSharedPtr<FSpyWebApplication> WebApplication;
+	TSharedPtr<FFakeToolset> SandwichToolset;
+	TSharedPtr<FToolCallToolset> Toolset;
+	// The call a test settles to make a tool land. The other fake tool is only ever left in
+	// flight, so its promise is held by RegisteredToolCalls for teardown and nothing else.
+	TSharedPtr<TPromise<TValueOrError<FString, FString>>> PeanutButterCall;
+
+	TArray<TTuple<FString, TSharedPtr<TPromise<TValueOrError<FString, FString>>>>>
+		RegisteredToolCalls;
+
+	// What one of the toolset's tools answered: its parsed JSON, or the error it failed with.
+	struct FToolAnswer
+	{
+		TSharedPtr<FJsonObject> Json;
+		TOptional<FString> Error;
+	};
+
+	void BuildApplication(FWebHostServices HostServices = FWebHostServices());
+	void TearDownApplication();
+
+	// Register a fake tool the scheduler can dispatch, leaving its promise unresolved so the
+	// call stays in flight until a test settles it.
+	TSharedPtr<TPromise<TValueOrError<FString, FString>>> AddToolCall(const FString& ToolName);
+
+	// Dispatch one fake tool call into a conversation. MessageIndex also indexes the call's
+	// id, so each one is distinguishable.
+	void DispatchCall(
+		int MessageIndex, const FString& ToolName, const FString& ConversationId);
+
+	// Run one of the toolset's tools as though CallerToolCallId had invoked it.
+	FToolAnswer Invoke(
+		const FString& ToolName, const FString& JsonInput, const FString& CallerToolCallId);
+
+	// The ids in a "toolCalls" or "canceled" array, so an assertion reads as a set of ids.
+	TArray<FString> IdsIn(const TSharedPtr<FJsonObject>& Json, const FString& Field);
+
+END_DEFINE_SPEC(FAIAssistantToolCallToolsetSpec)
+
+TSharedPtr<TPromise<TValueOrError<FString, FString>>>
+FAIAssistantToolCallToolsetSpec::AddToolCall(const FString& ToolName)
+{
+	TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise =
+		SandwichToolset->AddFakeToolCall(ToolName);
+	RegisteredToolCalls.Emplace(ToolName, Promise);
+	return Promise;
+}
+
+void FAIAssistantToolCallToolsetSpec::BuildApplication(FWebHostServices HostServices)
+{
+	TearDownApplication();
+
+	Registry = UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
+	SandwichToolset = MakeShared<FFakeToolset>(TEXT("Sandwich"));
+	// Both tools exist before the toolset is registered: the registry takes the schema as it
+	// stands, so a tool added afterwards is never found and its call fails before it runs.
+	PeanutButterCall = AddToolCall(TEXT("SpreadPeanutButter"));
+	AddToolCall(TEXT("SpreadJelly"));
+	Registry->RegisterToolset(SandwichToolset);
+
+	Tracker.Emplace(
+		*this, FString(R"({"EnableToolCallBackgrounding": true})"), MoveTemp(HostServices));
+	WebApplication = Tracker->WebApplication;
+	WebApplication->SetRegistry(Registry);
+
+	// Registered as production does, rather than built standalone: the application only
+	// keeps a settled call's result when it has a toolset able to read one back, and it
+	// records onto that toolset. A separate instance would be invoked by these tests and
+	// written to by nothing, so every answer that depends on a kept result would be wrong.
+	//
+	// Before the initialization check, which returns early on failure: an It still runs
+	// after a failed BeforeEach, so leaving this null turns that failure into a crash.
+	WebApplication->RegisterToolCallToolset();
+	Toolset = FAIAssistantWebApplicationAccessor::GetToolCallToolset(*WebApplication);
+	if (!TestTrue(TEXT("ToolsetRegistered"), Toolset.IsValid()))
+	{
+		return;
+	}
+
+	if (!TestTrue(TEXT("Initialized"), Tracker->EnsureInitialized()))
+	{
+		return;
+	}
+	WebApplication->bCallBaseAddUserMessageToConversation = false;
+
+}
+
+void FAIAssistantToolCallToolsetSpec::TearDownApplication()
+{
+	if (SandwichToolset)
+	{
+		// An unset TPromise checks when it is destroyed, and these tests deliberately
+		// leave calls in flight.
+		for (const TTuple<FString, TSharedPtr<TPromise<TValueOrError<FString, FString>>>>&
+				Registered : RegisteredToolCalls)
+		{
+			if (!SandwichToolset->ToolResultsByName.Find(Registered.Key))
+			{
+				Registered.Value->EmplaceValue(MakeError(TEXT("canceled")));
+			}
+		}
+	}
+	RegisteredToolCalls.Empty();
+	PeanutButterCall.Reset();
+	Toolset.Reset();
+	WebApplication.Reset();
+	Tracker.Reset();
+	Registry.Reset();
+	SandwichToolset.Reset();
+}
+
+void FAIAssistantToolCallToolsetSpec::DispatchCall(
+	int MessageIndex, const FString& ToolName, const FString& ConversationId)
+{
+	WebApplication->ProcessMessage(
+		MakeAgentToolCallMessage(MessageIndex, {
+			MakeToolCallContent(
+				TEXT("Sandwich.") + ToolName, TEXT("{}"),
+				MakeTuple(MessageIndex, 1))}),
+		ConversationId);
+}
+
+FAIAssistantToolCallToolsetSpec::FToolAnswer FAIAssistantToolCallToolsetSpec::Invoke(
+	const FString& ToolName, const FString& JsonInput, const FString& CallerToolCallId)
+{
+	// Every failure leaves Error set, never both fields empty: callers guard on Error and
+	// then dereference Json, so a failure that left both unset would crash the run instead
+	// of failing the test that caused it.
+	FToolAnswer Answer;
+	if (!Toolset)
+	{
+		Answer.Error = TEXT("The fixture has no toolset; BuildApplication did not finish.");
+		AddError(*Answer.Error);
+		return Answer;
+	}
+
+	UE::ToolsetRegistry::FToolCallContext Context;
+	Context.ToolCallId = CallerToolCallId;
+	TFuture<TValueOrError<FString, FString>> Future =
+		Toolset->ExecuteTool(ToolName, JsonInput, MoveTemp(Context));
+	if (!Future.IsReady())
+	{
+		Answer.Error = TEXT("The toolset answered asynchronously; these tools answer inline.");
+		AddError(*Answer.Error);
+		return Answer;
+	}
+
+	const TValueOrError<FString, FString>& Result = Future.Get();
+	if (Result.HasError())
+	{
+		Answer.Error = Result.GetError();
+		return Answer;
+	}
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Result.GetValue());
+	if (!FJsonSerializer::Deserialize(Reader, Answer.Json) || !Answer.Json.IsValid())
+	{
+		Answer.Json.Reset();
+		Answer.Error = FString::Printf(
+			TEXT("A tool answered with something that is not JSON: %s"), *Result.GetValue());
+		AddError(*Answer.Error);
+	}
+	return Answer;
+}
+
+TArray<FString> FAIAssistantToolCallToolsetSpec::IdsIn(
+	const TSharedPtr<FJsonObject>& Json, const FString& Field)
+{
+	TArray<FString> Ids;
+	const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+	if (!Json.IsValid() || !Json->TryGetArrayField(Field, Entries) || !Entries)
+	{
+		return Ids;
+	}
+	for (const TSharedPtr<FJsonValue>& Entry : *Entries)
+	{
+		if (const TSharedPtr<FJsonObject>* Object = nullptr; Entry->TryGetObject(Object))
+		{
+			FString Id;
+			if ((*Object)->TryGetStringField(TEXT("id"), Id))
+			{
+				Ids.Add(Id);
+			}
+			continue;
+		}
+		Ids.Add(Entry->AsString());
+	}
+	return Ids;
+}
+
+void FAIAssistantToolCallToolsetSpec::Define()
+{
+	BeforeEach([this] { BuildApplication(); });
+	AfterEach([this] { TearDownApplication(); });
+
+	It(TEXT("advertises every tool it dispatches, with the fields the service requires"), [this]
+	{
+		// The schema is written by hand here rather than generated from reflection, so
+		// nothing but this keeps it in step with what the tools actually are. A missing
+		// field is rejected for the whole environment schema, taking down every other
+		// toolset with it rather than only this one.
+		//
+		// A caller is dispatched up front because every tool refuses before it is dispatched
+		// at all unless its caller names a conversation. Invoked without one, each tool
+		// fails on that first and the unknown-tool branch is never reached, so the check
+		// below that advertised and dispatched are the same set would pass for anything.
+		if (!TestTrue(TEXT("HasToolset"), Toolset.IsValid()))
+		{
+			return;
+		}
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		const FString Caller = MakeToolCallId(1, 1);
+
+		const TSharedPtr<FJsonObject> Schema = Toolset->GetJsonSchema().GetJsonObject();
+		if (!TestTrue(TEXT("HasSchema"), Schema.IsValid()))
+		{
+			return;
+		}
+		for (const TCHAR* Field : {TEXT("name"), TEXT("version"), TEXT("description")})
+		{
+			TestTrue(
+				FString::Printf(TEXT("Toolset has %s"), Field),
+				Schema->HasTypedField<EJson::String>(Field));
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
+		if (!TestTrue(TEXT("HasTools"),
+			Schema->TryGetArrayField(TEXT("tools"), Tools) && Tools != nullptr))
+		{
+			return;
+		}
+		TestTrue(TEXT("AdvertisesSomeTools"), Tools->Num() > 0);
+		for (const TSharedPtr<FJsonValue>& Entry : *Tools)
+		{
+			const TSharedPtr<FJsonObject> Tool = Entry->AsObject();
+			if (!TestTrue(TEXT("ToolIsAnObject"), Tool.IsValid()))
+			{
+				return;
+			}
+			const FString Name = Tool->GetStringField(TEXT("name"));
+			TestTrue(Name + TEXT(" has description"),
+				Tool->HasTypedField<EJson::String>(TEXT("description")));
+			TestTrue(Name + TEXT(" has inputSchema"),
+				Tool->HasTypedField<EJson::Object>(TEXT("inputSchema")));
+			TestTrue(Name + TEXT(" has outputSchema"),
+				Tool->HasTypedField<EJson::Object>(TEXT("outputSchema")));
+			TestTrue(Name + TEXT(" has annotations"),
+				Tool->HasTypedField<EJson::Object>(TEXT("annotations")));
+
+			// Advertised and dispatched have to be the same set. A tool this toolset knows
+			// either answers or refuses on its arguments; one it does not know says so
+			// instead, which is what the agent would hit for a tool only the schema has.
+			FString ToolsetName;
+			FString ShortName;
+			Name.Split(TEXT("."), &ToolsetName, &ShortName);
+			const FToolAnswer Answer = Invoke(ShortName, TEXT("{}"), Caller);
+			TestFalse(
+				Name + TEXT(" is dispatched"),
+				Answer.Error.IsSet() && Answer.Error->Contains(TEXT("Unknown tool")));
+		}
+	});
+
+	It(TEXT("answers only for the host that dispatched the call"), [this]
+	{
+		// What keeps these tools out of the editor's MCP server, which shares this registry
+		// and whose clients dispatch calls carrying no tool call id to answer for.
+		if (!TestTrue(TEXT("Toolset"), Toolset.IsValid()))
+		{
+			return;
+		}
+		TestFalse(TEXT("AnswersUnattributedCalls"), Toolset->AnswersUnattributedCalls());
+	});
+
+	It(TEXT("reaches its tools through the registry the application installed it in"), [this]
+	{
+		// Dispatched through the registry by its registered name, which is how the agent
+		// reaches it. Every other test here invokes the toolset directly, so this is the
+		// one that fails if the application's registration leaves it out of the schema.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+
+		UE::ToolsetRegistry::FToolCallContext Context;
+		Context.ToolCallId = MakeToolCallId(2, 1);
+		TFuture<TValueOrError<FString, FString>> Future =
+			Registry->ExecuteTool(TEXT("ToolCalls.ListRunning"), TEXT("{}"), MoveTemp(Context));
+		if (!TestTrue(TEXT("AnsweredInline"), Future.IsReady()))
+		{
+			return;
+		}
+		TestFalse(TEXT("TheRegistryFoundTheTool"), Future.Get().HasError());
+	});
+
+	It(TEXT("keeps its tools reachable once the application that registered it has gone"), [this]
+	{
+		// A reconnect builds the replacement application before releasing the one it
+		// replaces, so two are briefly live at once. The name a toolset registers under is
+		// global: one toolset per application means the replacement's registration is
+		// refused, and the agent loses these tools when the original lets go.
+		//
+		// The original has to be gone before this asks anything. While it is still alive its
+		// own registration answers, so a query made then passes either way and the test
+		// would pin nothing.
+		FSpyWebApplicationWithTracker Replacement(*this, FString());
+		Replacement.WebApplication->SetRegistry(Registry);
+		if (!TestTrue(TEXT("ReplacementInitialized"), Replacement.EnsureInitialized()))
+		{
+			return;
+		}
+		Replacement.WebApplication->bCallBaseAddUserMessageToConversation = false;
+		Replacement.WebApplication->RegisterToolCallToolset();
+
+		WebApplication.Reset();
+		Tracker.Reset();
+
+		// A call the replacement made, so the caller id can only resolve through it.
+		Replacement.WebApplication->ProcessMessage(
+			MakeAgentToolCallMessage(1, {
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1))}),
+			TEXT("conv-1"));
+
+		UE::ToolsetRegistry::FToolCallContext Context;
+		Context.ToolCallId = MakeToolCallId(1, 1);
+		TFuture<TValueOrError<FString, FString>> Future =
+			Registry->ExecuteTool(TEXT("ToolCalls.ListRunning"), TEXT("{}"), MoveTemp(Context));
+		if (!TestTrue(TEXT("AnsweredInline"), Future.IsReady()))
+		{
+			return;
+		}
+		TestFalse(TEXT("StillReachable"), Future.Get().HasError());
+	});
+
+	It(TEXT("keeps a recorded result when it is replaced with no application in common"),
+		[this]
+	{
+		// Backgrounded, so its result is kept here instead of being delivered to the
+		// conversation, and the message announcing it names only the id.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+		PeanutButterCall->EmplaceValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+		// Released before the replacement exists, which is what closing the assistant tab
+		// and reopening it does. With every application gone the toolset reads as invalid,
+		// so the registry stops offering it and the replacement cannot be handed the same
+		// one - it builds its own, and has to be given what this one recorded.
+		Toolset.Reset();
+		WebApplication.Reset();
+		Tracker.Reset();
+
+		// Asked about while nothing is attached, because the registry is the only thing
+		// still holding the toolset the results are on: an entry dropped for reading as
+		// invalid would take them with it, and the replacement below would find nothing to
+		// take over from. Both of the ways the registry is read are exercised.
+		TestFalse(TEXT("NotOfferedWhileDetached"), Registry->Find(TEXT("ToolCalls")).IsValid());
+		for (const UE::ToolsetRegistry::FToolsetJsonSchema& Schema :
+			Registry->GetToolsetJsonSchemas())
+		{
+			TestNotEqual(TEXT("NotInTheSchema"), Schema.GetToolsetName(), FString(TEXT("ToolCalls")));
+		}
+
+		FSpyWebApplicationWithTracker Replacement(*this, FString());
+		Replacement.WebApplication->SetRegistry(Registry);
+		if (!TestTrue(TEXT("ReplacementInitialized"), Replacement.EnsureInitialized()))
+		{
+			return;
+		}
+		Replacement.WebApplication->bCallBaseAddUserMessageToConversation = false;
+		Replacement.WebApplication->RegisterToolCallToolset();
+		Toolset =
+			FAIAssistantWebApplicationAccessor::GetToolCallToolset(*Replacement.WebApplication);
+		if (!TestTrue(TEXT("ReplacementRegistered"), Toolset.IsValid()))
+		{
+			return;
+		}
+
+		// A call of the replacement's own, reopening the same conversation: the caller's id
+		// is what resolves both the application to ask and the conversation to answer for.
+		Replacement.WebApplication->ProcessMessage(
+			MakeAgentToolCallMessage(2, {
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadJelly"), TEXT("{}"), MakeTuple(2, 1))}),
+			TEXT("conv-1"));
+
+		const FToolAnswer Answer = Invoke(
+			TEXT("GetResult"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
+			MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestTrue(TEXT("Finished"), Answer.Json->GetBoolField(TEXT("finished")));
+		TestTrue(TEXT("Succeeded"), Answer.Json->GetBoolField(TEXT("succeeded")));
+		TestEqual(TEXT("Result"), Answer.Json->GetStringField(TEXT("result")),
+			FFakeToolset::SUCCESSFUL_RESULT);
+	});
+
+	It(TEXT("leaves a toolset that still has an application holding its own results"), [this]
+	{
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+		PeanutButterCall->EmplaceValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+		// Withdrawn so the next attach cannot confirm this toolset through the registry,
+		// which is the one path on which a replacement takes its predecessor's results.
+		// Reached in earnest when a destroyed registry's address is reused while one of its
+		// applications is still alive - not something a test can arrange, so the condition
+		// is made rather than waited for. The application is still attached either way,
+		// which is what has to stop the results being taken.
+		TestTrue(TEXT("Unregistered"), Registry->UnregisterToolset(Toolset));
+
+		FSpyWebApplicationWithTracker Second(*this, FString());
+		Second.WebApplication->SetRegistry(Registry);
+		if (!TestTrue(TEXT("SecondInitialized"), Second.EnsureInitialized()))
+		{
+			return;
+		}
+		Second.WebApplication->bCallBaseAddUserMessageToConversation = false;
+		Second.WebApplication->RegisterToolCallToolset();
+		TestTrue(TEXT("SecondBuiltItsOwn"),
+			FAIAssistantWebApplicationAccessor::GetToolCallToolset(*Second.WebApplication)
+				!= Toolset);
+
+		// Still answered by the toolset that recorded it, for the application that made it.
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+		const FToolAnswer Answer = Invoke(
+			TEXT("GetResult"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
+			MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestEqual(TEXT("Result"), Answer.Json->GetStringField(TEXT("result")),
+			FFakeToolset::SUCCESSFUL_RESULT);
+	});
+
+	It(TEXT("lists the conversation's unfinished calls with their names and states"), [this]
+	{
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+
+		// Invoked as the queued call, which is how the agent reaches these tools: from a
+		// call of its own in the same conversation.
+		const FToolAnswer Answer =
+			Invoke(TEXT("ListRunning"), TEXT("{}"), MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		const TArray<FString> Ids = IdsIn(Answer.Json, TEXT("toolCalls"));
+		if (!TestTrue(TEXT("ListsTheRunningCall"), Ids.Contains(MakeToolCallId(1, 1))))
+		{
+			return;
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+		if (!TestTrue(TEXT("HasEntries"),
+			Answer.Json->TryGetArrayField(TEXT("toolCalls"), Entries) && Entries != nullptr))
+		{
+			return;
+		}
+		const TSharedPtr<FJsonObject> Entry = (*Entries)[0]->AsObject();
+		if (!TestTrue(TEXT("EntryIsAnObject"), Entry.IsValid()))
+		{
+			return;
+		}
+		TestEqual(TEXT("Name"), Entry->GetStringField(TEXT("name")),
+			FString(TEXT("Sandwich.SpreadPeanutButter")));
+		TestEqual(TEXT("State"), Entry->GetStringField(TEXT("state")), FString(TEXT("Running")));
+	});
+
+	It(TEXT("gives a second registry a toolset of its own"), [this]
+	{
+		// Sharing is per registry, so an application on another one must not be handed the
+		// first registry's toolset: its agent would get tools answering for applications
+		// that are not on its registry at all.
+		//
+		// This does not cover the address-reuse guard in AttachShared. Both registries are
+		// alive here, so they cannot share an address and the cache holds no entry for the
+		// second - the fresh-registration path is the only one taken, and the identity
+		// check would not be missed if it went. Reproducing that needs a registry destroyed
+		// and a new one allocated over it, which a test cannot ask for.
+		const TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> SecondRegistry =
+			UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
+		SecondRegistry->RegisterToolset(SandwichToolset);
+
+		FSpyWebApplicationWithTracker Second(*this, FString());
+		Second.WebApplication->SetRegistry(SecondRegistry);
+		if (!TestTrue(TEXT("SecondInitialized"), Second.EnsureInitialized()))
+		{
+			return;
+		}
+		Second.WebApplication->bCallBaseAddUserMessageToConversation = false;
+		Second.WebApplication->RegisterToolCallToolset();
+
+		// Registered in its own right, not borrowed from the first registry.
+		TestTrue(TEXT("SecondRegistryHasTheToolset"),
+			SecondRegistry->Find(TEXT("ToolCalls")).IsValid());
+		TestTrue(TEXT("FirstRegistryStillHasItsOwn"),
+			Registry->Find(TEXT("ToolCalls")).IsValid());
+	});
+
+	It(TEXT("stops a sibling from inside a call the scheduler is still dispatching"), [this]
+	{
+		// The re-entrant path, which invoking the toolset directly never reaches: Pump ->
+		// Dispatch -> the tool -> Cancel -> RequestCancel -> Pump, all before the outer
+		// Pump has returned. The scheduler is built for it - PumpOnce finishes reading
+		// DispatchOrder before it dispatches anything, works from its own copy, re-finds
+		// each record by id, and hands the sink a record by value - but nothing exercised
+		// it until here.
+		// Left unresolved so the first call is genuinely still out when the second cancels
+		// it; a tool that answers inline would never be in flight to cancel.
+		const TSharedPtr<TPromise<TValueOrError<FString, FString>>> StillRunning =
+			MakeShared<TPromise<TValueOrError<FString, FString>>>();
+
+		FWebHostServices HostServices;
+		HostServices.ExecuteTool =
+			[this, StillRunning](const FString& ToolName, const FString&,
+				UE::ToolsetRegistry::FToolCallContext Context)
+			{
+				if (ToolName != TEXT("Sandwich.SpreadJelly"))
+				{
+					return StillRunning->GetFuture();
+				}
+				// Cancels the sibling while this call is still being dispatched.
+				Registry->ExecuteTool(
+					TEXT("ToolCalls.CancelAll"), TEXT("{}"), MoveTemp(Context));
+				return MakeFulfilledPromise<TValueOrError<FString, FString>>(
+					MakeValue(FFakeToolset::SUCCESSFUL_RESULT)).GetFuture();
+			};
+		BuildApplication(MoveTemp(HostServices));
+		if (!TestTrue(TEXT("HasToolset"), Toolset.IsValid()))
+		{
+			StillRunning->SetValue(MakeValue(FString()));
+			return;
+		}
+
+		// Backgrounded first, so it is still in flight and its slot is free for the call
+		// that cancels it.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+
+		// The cancel landed on the sibling, and the scheduler came back from the nesting
+		// with its records intact.
+		const TArray<FToolCallScheduler::FActiveToolCall> Active =
+			WebApplication->GetActiveToolCalls(TEXT("conv-1"));
+		const FToolCallScheduler::FActiveToolCall* Sibling = Active.FindByPredicate(
+			[](const FToolCallScheduler::FActiveToolCall& Call)
+			{
+				return Call.ToolCallId == FName(*MakeToolCallId(1, 1));
+			});
+		if (TestNotNull(TEXT("SiblingStillHeld"), Sibling) && Sibling)
+		{
+			TestEqual(TEXT("SiblingWasStopped"), Sibling->State, EToolCallState::Canceling);
+		}
+
+		StillRunning->SetValue(MakeValue(FString()));
+	});
+
+	It(TEXT("lists a backgrounded call, which is the one these tools exist for"), [this]
+	{
+		// The shape the editor actually produces. One call at a time is the default, so a
+		// tool only ever runs while every other call in its conversation is either waiting
+		// for a slot or has given one up by being backgrounded - never Running beside it.
+		// Backgrounding the first call is what frees the slot the caller then runs in.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+
+		const FToolAnswer Answer =
+			Invoke(TEXT("ListRunning"), TEXT("{}"), MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+		if (!TestTrue(TEXT("HasEntries"),
+			Answer.Json->TryGetArrayField(TEXT("toolCalls"), Entries) && Entries != nullptr))
+		{
+			return;
+		}
+		if (!TestEqual(TEXT("OnlyTheBackgroundedCall"), Entries->Num(), 1))
+		{
+			return;
+		}
+		const TSharedPtr<FJsonObject> Entry = (*Entries)[0]->AsObject();
+		if (!TestTrue(TEXT("EntryIsAnObject"), Entry.IsValid()))
+		{
+			return;
+		}
+		TestEqual(TEXT("Id"), Entry->GetStringField(TEXT("id")), MakeToolCallId(1, 1));
+		TestEqual(TEXT("State"), Entry->GetStringField(TEXT("state")),
+			FString(TEXT("Backgrounded")));
+	});
+
+	It(TEXT("leaves the calling tool out of the list"), [this]
+	{
+		// Reporting the caller invites the agent to stop the call it is waiting on.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+
+		const FToolAnswer Answer =
+			Invoke(TEXT("ListRunning"), TEXT("{}"), MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		// The sibling has to be there for the caller's absence to mean anything: an empty
+		// listing, or one that failed, leaves the caller absent too.
+		const TArray<FString> Ids = IdsIn(Answer.Json, TEXT("toolCalls"));
+		TestTrue(TEXT("SiblingIsListed"), Ids.Contains(MakeToolCallId(1, 1)));
+		TestFalse(TEXT("CallerIsAbsent"), Ids.Contains(MakeToolCallId(2, 1)));
+	});
+
+	It(TEXT("refuses to answer when it was not invoked by a scheduled tool call"), [this]
+	{
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+
+		// No caller id, so there is no conversation to answer for. Guessing one would let
+		// it list or stop work that is not its own.
+		const FToolAnswer Answer = Invoke(TEXT("ListRunning"), TEXT("{}"), FString());
+
+		TestTrue(TEXT("Failed"), Answer.Error.IsSet());
+	});
+
+	It(TEXT("reports a finished call's result by id"), [this]
+	{
+		// Backgrounded first, because that is the call whose result is kept here: one
+		// answered inside its window carries its result in the conversation instead.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+
+		PeanutButterCall->EmplaceValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+		const FToolAnswer Answer = Invoke(
+			TEXT("GetResult"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
+			MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestTrue(TEXT("Finished"), Answer.Json->GetBoolField(TEXT("finished")));
+		TestTrue(TEXT("Succeeded"), Answer.Json->GetBoolField(TEXT("succeeded")));
+		TestEqual(TEXT("Result"), Answer.Json->GetStringField(TEXT("result")),
+			FFakeToolset::SUCCESSFUL_RESULT);
+	});
+
+	It(TEXT("reports a call still running after a page reset as unfinished"), [this]
+	{
+		// The reset drains the scheduler while the tool carries on, so the record that would
+		// say the call is running is gone. Answering that nothing is kept would send the
+		// agent away from an outcome that is still coming.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+		WebApplication->OnBeforeNavigation(
+			TEXT("https://localhost/other"), FWebNavigationRequest());
+
+		// Asked by a call of the reloaded page's own, in the conversation that carries on.
+		// Each fake tool answers once - a second call of the same one is answered inline as
+		// unknown, which would settle this caller before it could ask anything.
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+		const FToolAnswer Answer = Invoke(
+			TEXT("GetResult"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
+			MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestFalse(TEXT("NotFinished"), Answer.Json->GetBoolField(TEXT("finished")));
+		TestTrue(TEXT("SaysWhy"), Answer.Json->HasTypedField<EJson::String>(TEXT("detail")));
+	});
+
+	It(TEXT("reports a call still running when the page reset came before its window"),
+		[this]
+	{
+		// The reset first, the window after. The drain leaves the record terminal, so the
+		// window's answer cannot be recorded on it, and the dispatch continuation would
+		// read that as the tool's own result and retire a call whose tool is still running.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		WebApplication->OnBeforeNavigation(
+			TEXT("https://localhost/other"), FWebNavigationRequest());
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+		const FToolAnswer Answer = Invoke(
+			TEXT("GetResult"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
+			MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestFalse(TEXT("NotFinished"), Answer.Json->GetBoolField(TEXT("finished")));
+		TestTrue(TEXT("SaysWhy"), Answer.Json->HasTypedField<EJson::String>(TEXT("detail")));
+	});
+
+	It(TEXT("says a call still running after a page reset can no longer be stopped"), [this]
+	{
+		// Its record carried the cancellation source, so the reset left nothing to stop it
+		// with. Refusing as "not running in this conversation" would be the wrong answer to
+		// a call that is running and was this conversation's.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+		WebApplication->OnBeforeNavigation(
+			TEXT("https://localhost/other"), FWebNavigationRequest());
+
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+		const FToolAnswer Answer = Invoke(
+			TEXT("Cancel"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
+			MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestFalse(TEXT("NotCanceled"), Answer.Json->GetBoolField(TEXT("canceled")));
+		TestTrue(TEXT("SaysWhy"), Answer.Json->HasTypedField<EJson::String>(TEXT("reason")));
+	});
+
+	It(TEXT("refuses an id another conversation is still running after a page reset"), [this]
+	{
+		// The conversation is carried alongside the id for exactly this: one conversation
+		// must not learn about another's work, however its record was lost.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-other"));
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+		WebApplication->OnBeforeNavigation(
+			TEXT("https://localhost/other"), FWebNavigationRequest());
+
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+		const FToolAnswer Answer = Invoke(
+			TEXT("Cancel"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
+			MakeToolCallId(2, 1));
+
+		TestTrue(TEXT("Refused"), Answer.Error.IsSet());
+	});
+
+	It(TEXT("reports an unfinished call as unfinished, with a null result"), [this]
+	{
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+
+		const FToolAnswer Answer = Invoke(
+			TEXT("GetResult"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
+			MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestFalse(TEXT("NotFinished"), Answer.Json->GetBoolField(TEXT("finished")));
+		TestTrue(TEXT("ResultIsNull"),
+			Answer.Json->HasTypedField<EJson::Null>(TEXT("result")));
+	});
+
+	It(TEXT("reports a call that ended before its tool ran as finished, with no result"), [this]
+	{
+		// A queued call the user stopped never reached its tool, so no result was kept for
+		// it and none is coming. Refusing the id would tell the agent it had named someone
+		// else's call, when the call is its own and simply has nothing to show.
+		//
+		// Both calls in one round, so the second is still queued when the stop arrives.
+		WebApplication->ProcessMessage(
+			MakeAgentToolCallMessage(1, {
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadJelly"), TEXT("{}"), MakeTuple(1, 2))}),
+			TEXT("conv-1"));
+		WebApplication->OnStopGenerating(MakeConversationId(TEXT("conv-1")));
+
+		const FToolAnswer Answer = Invoke(
+			TEXT("GetResult"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 2)),
+			MakeToolCallId(1, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestTrue(TEXT("Finished"), Answer.Json->GetBoolField(TEXT("finished")));
+		TestTrue(TEXT("ResultIsNull"),
+			Answer.Json->HasTypedField<EJson::Null>(TEXT("result")));
+	});
+
+	It(TEXT("refuses to report on an id this conversation never made"), [this]
+	{
+		// Answering "not finished" would be indistinguishable from a call still running,
+		// leaving the agent waiting on work that does not exist.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+
+		const FToolAnswer Answer = Invoke(
+			TEXT("GetResult"),
+			TEXT(R"({"toolCallId":"no-such-call"})"),
+			MakeToolCallId(1, 1));
+
+		TestTrue(TEXT("Failed"), Answer.Error.IsSet());
+	});
+
+	It(TEXT("refuses a tool call id from another conversation"), [this]
+	{
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-2"));
+
+		const FToolAnswer Answer = Invoke(
+			TEXT("Cancel"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(2, 1)),
+			MakeToolCallId(1, 1));
+
+		TestTrue(TEXT("Failed"), Answer.Error.IsSet());
+	});
+
+	It(TEXT("refuses to stop the calling tool"), [this]
+	{
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+
+		const FToolAnswer Answer = Invoke(
+			TEXT("Cancel"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
+			MakeToolCallId(1, 1));
+
+		TestTrue(TEXT("Failed"), Answer.Error.IsSet());
+	});
+
+	It(TEXT("asks a named call in the conversation to stop"), [this]
+	{
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		const UE::ToolsetRegistry::FToolCancellationToken Token =
+			SandwichToolset->LastToolCallContext.CancellationToken;
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+		if (!TestTrue(TEXT("RunningCallHasAToken"), Token.IsValid()))
+		{
+			return;
+		}
+
+		const FToolAnswer Answer = Invoke(
+			TEXT("Cancel"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
+			MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestTrue(TEXT("Canceled"), Answer.Json->GetBoolField(TEXT("canceled")));
+		TestTrue(TEXT("ToolWasAskedToStop"), Token->IsCanceled());
+	});
+
+	It(TEXT("stops a call already stopping without asking its scheduler twice"), [this]
+	{
+		// The agent can stop the same call as often as it likes. A second ask is not a
+		// second stop, and passing it on would be an illegal transition out of Canceling.
+		//
+		// That is what the name pins, and it is checked rather than assumed: the scheduler
+		// logs `cannot move from Canceling to Canceling` on that edge, and an unexpected
+		// warning fails the test unless it was declared with AddExpectedMessage. None is
+		// declared here, so forwarding the second ask turns this red.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+
+		const FString Arguments =
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1));
+		const FToolAnswer First =
+			Invoke(TEXT("Cancel"), Arguments, MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("FirstStopSucceeded"), First.Error.IsSet()))
+		{
+			return;
+		}
+		TestTrue(TEXT("FirstCanceled"), First.Json->GetBoolField(TEXT("canceled")));
+
+		const FToolAnswer Answer =
+			Invoke(TEXT("Cancel"), Arguments, MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestTrue(TEXT("StillCanceled"), Answer.Json->GetBoolField(TEXT("canceled")));
+	});
+
+	It(TEXT("says a call it is asked to stop has already finished"), [this]
+	{
+		// A finished call is one this conversation made, so refusing the id would read as
+		// having named the wrong call. Answered instead, so the agent goes and reads the
+		// result rather than asking again. Backgrounded first, so there is a kept result
+		// for it to go and read.
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+		PeanutButterCall->EmplaceValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+		const FToolAnswer Answer = Invoke(
+			TEXT("Cancel"),
+			FString::Printf(TEXT(R"({"toolCallId":"%s"})"), *MakeToolCallId(1, 1)),
+			MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestFalse(TEXT("NotCanceled"), Answer.Json->GetBoolField(TEXT("canceled")));
+		TestTrue(TEXT("SaysWhy"), Answer.Json->HasTypedField<EJson::String>(TEXT("reason")));
+	});
+
+	It(TEXT("leaves a backgrounded call from the caller's own round alone"), [this]
+	{
+		// A round of [StartBuild, CancelAll] at one call at a time. The build outlasts its
+		// window and gives up its slot, which is the only reason the stop dispatches at
+		// all - so reading "backgrounded" as work the agent means to stop would have this
+		// round kill the build it asked for in the same breath.
+		WebApplication->ProcessMessage(
+			MakeAgentToolCallMessage(1, {
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadJelly"), TEXT("{}"), MakeTuple(1, 2))}),
+			TEXT("conv-1"));
+		FTSTicker::GetCoreTicker().Tick(10.0f);
+
+		const FToolAnswer Answer =
+			Invoke(TEXT("CancelAll"), TEXT("{}"), MakeToolCallId(1, 2));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestFalse(TEXT("LeftTheBackgroundedRoundMateAlone"),
+			IdsIn(Answer.Json, TEXT("canceled")).Contains(MakeToolCallId(1, 1)));
+	});
+
+	It(TEXT("leaves a round-mate that has not started alone"), [this]
+	{
+		// A round of [CancelAll, StartBuild] at one call at a time: StartBuild is still
+		// queued, and the agent asked for it in the same breath as the stop. Aborting it
+		// would throw away a request the agent had just made.
+		WebApplication->ProcessMessage(
+			MakeAgentToolCallMessage(1, {
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadJelly"), TEXT("{}"), MakeTuple(1, 2))}),
+			TEXT("conv-1"));
+
+		const FToolAnswer Answer =
+			Invoke(TEXT("CancelAll"), TEXT("{}"), MakeToolCallId(1, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		TestFalse(TEXT("LeftTheUnstartedRoundMateAlone"),
+			IdsIn(Answer.Json, TEXT("canceled")).Contains(MakeToolCallId(1, 2)));
+	});
+
+	It(TEXT("asks every call in the conversation except the caller to stop"), [this]
+	{
+		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
+		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
+
+		const FToolAnswer Answer =
+			Invoke(TEXT("CancelAll"), TEXT("{}"), MakeToolCallId(2, 1));
+		if (!TestFalse(TEXT("NoError"), Answer.Error.IsSet()))
+		{
+			return;
+		}
+		const TArray<FString> Canceled = IdsIn(Answer.Json, TEXT("canceled"));
+		TestTrue(TEXT("StoppedTheOtherCall"), Canceled.Contains(MakeToolCallId(1, 1)));
+		TestFalse(TEXT("LeftTheCallerAlone"), Canceled.Contains(MakeToolCallId(2, 1)));
 	});
 }
 

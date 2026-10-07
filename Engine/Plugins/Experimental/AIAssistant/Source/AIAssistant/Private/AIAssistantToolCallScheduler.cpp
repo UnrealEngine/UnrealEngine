@@ -177,6 +177,9 @@ namespace UE::AIAssistant
 		{
 			return;
 		}
+		// Set before the answer, which re-enters the sink: the slot is free from the moment
+		// the window takes over the answering, not from whenever that answer lands.
+		Record->bWindowExpired = true;
 		Answer(*Record);
 		Pump();
 	}
@@ -219,17 +222,30 @@ namespace UE::AIAssistant
 		Pump();
 	}
 
-	void FToolCallScheduler::RequestCancelConversation(FName ConversationId)
+	void FToolCallScheduler::RequestStopGeneration(FName ConversationId)
 	{
 		const TArray<FName> Active = GetActiveToolCallIds(ConversationId);
 		for (const FName ToolCallId : Active)
 		{
 			// Re-found each time: the sink can be re-entrant, so a record pointer must
 			// not be held across the previous cancellation.
-			if (FToolCallRecord* Record = Records.Find(ToolCallId))
+			FToolCallRecord* Record = Records.Find(ToolCallId);
+			if (!Record)
 			{
-				CancelRecord(*Record);
+				continue;
 			}
+			// A backgrounded call is not part of the generation being stopped. It was
+			// answered when its window expired, the conversation moved on, and it may have
+			// been running since an earlier turn - stopping a follow-up question should not
+			// kill a build started two turns ago. The agent stops those itself.
+			//
+			// One already stopping is left alone too; asking twice is an illegal edge.
+			if (Record->State == EToolCallState::Backgrounded
+				|| Record->State == EToolCallState::Canceling)
+			{
+				continue;
+			}
+			CancelRecord(*Record);
 		}
 		Pump();
 	}
@@ -298,6 +314,29 @@ namespace UE::AIAssistant
 				&& !IsTerminalToolCallState(Record->State))
 			{
 				Active.Add(ToolCallId);
+			}
+		}
+		return Active;
+	}
+
+	TOptional<FName> FToolCallScheduler::GetConversationId(FName ToolCallId) const
+	{
+		const FToolCallRecord* Record = Records.Find(ToolCallId);
+		return Record ? TOptional<FName>(Record->ConversationId) : TOptional<FName>();
+	}
+
+	TArray<FToolCallScheduler::FActiveToolCall> FToolCallScheduler::GetActiveCalls(
+		FName ConversationId) const
+	{
+		TArray<FActiveToolCall> Active;
+		for (const FName ToolCallId : DispatchOrder)
+		{
+			const FToolCallRecord* Record = Records.Find(ToolCallId);
+			if (Record
+				&& Record->ConversationId == ConversationId
+				&& !IsTerminalToolCallState(Record->State))
+			{
+				Active.Add({ToolCallId, Record->RoundId, Record->ToolName, Record->State});
 			}
 		}
 		return Active;
@@ -421,7 +460,8 @@ namespace UE::AIAssistant
 		for (const TPair<FName, FToolCallRecord>& Pair : Records)
 		{
 			if (Pair.Value.State == EToolCallState::Running
-				|| Pair.Value.State == EToolCallState::Canceling)
+				|| (Pair.Value.State == EToolCallState::Canceling
+					&& !Pair.Value.bWindowExpired))
 			{
 				++Count;
 			}

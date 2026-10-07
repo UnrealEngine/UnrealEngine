@@ -48,6 +48,18 @@ namespace UE::AIAssistant
 		FString ArgumentsRawJson;
 		EToolCallState State = EToolCallState::Pending;
 		bool bAnswered = false;
+		/**
+		 * Set once the call's blocking window has answered it, which is narrower than the
+		 * window elapsing: a call stopped inside its window was answered by the stop, and
+		 * this stays false however long its tool then runs.
+		 *
+		 * The call keeps running from here: the slot it held is given up for the next one,
+		 * and the record stays until the tool itself settles so a stop can still reach it.
+		 * Survives the move to Canceling, which is what keeps a stop from taking the slot
+		 * back - and why a call stopped inside its window, which still owes its slot, must
+		 * not have this set.
+		 */
+		bool bWindowExpired = false;
 		/** Set once the tool settles, whether it succeeded or failed. */
 		TOptional<TValueOrError<FString, FString>> Result;
 		/**
@@ -144,8 +156,15 @@ namespace UE::AIAssistant
 		/** Cancel one call. Unknown ids and terminal calls are ignored. */
 		void RequestCancel(FName ToolCallId);
 
-		/** Cancel every non-terminal call in one conversation. */
-		void RequestCancelConversation(FName ConversationId);
+		/**
+		 * Stop the generation this conversation is in: cancel the calls it is still waiting
+		 * on, which is every one not yet answered.
+		 *
+		 * Backgrounded calls are left running. They were answered when their window
+		 * expired, so the conversation is not waiting on them and may be several turns
+		 * past; stopping one is the agent's to ask for, through its own tools.
+		 */
+		void RequestStopGeneration(FName ConversationId);
 
 		/** Force every call terminal, answering any that were not. For teardown. */
 		void Drain();
@@ -155,6 +174,22 @@ namespace UE::AIAssistant
 
 		/** Ids of this conversation's calls that have not reached a terminal state. */
 		TArray<FName> GetActiveToolCallIds(FName ConversationId) const;
+
+		/** The conversation the call belongs to, or unset when no record is held for that id. */
+		TOptional<FName> GetConversationId(FName ToolCallId) const;
+
+		/** One in-flight call, as much of it as something outside the scheduler needs. */
+		struct FActiveToolCall
+		{
+			FName ToolCallId;
+			/** The agent message the call arrived in, so callers can tell siblings apart. */
+			FName RoundId;
+			FString ToolName;
+			EToolCallState State = EToolCallState::Pending;
+		};
+
+		/** This conversation's calls that have not reached a terminal state, in dispatch order. */
+		TArray<FActiveToolCall> GetActiveCalls(FName ConversationId) const;
 
 		/** How many calls may be Running at once. Defaults to one. */
 		void SetMaxConcurrentCalls(int32 InMaxConcurrentCalls);
@@ -186,13 +221,11 @@ namespace UE::AIAssistant
 		 * tool settles: cancellation is cooperative, so the tool may still be editing, and
 		 * starting the next one beside it would run two staging scopes over the same edits.
 		 *
-		 * Canceling means one thing here - a call stopped inside its blocking window - and
-		 * that rests on when a backgrounded call is retired. A call whose window expires is
-		 * answered and settled in the same step, reaching a terminal state before a stop can
-		 * reach it, so Backgrounded and Canceling never describe the same call. Code that
-		 * lets a backgrounded call outlive its window, so that a stop can still signal its
-		 * tool, owes this a way to tell the two apart: a backgrounded call has already given
-		 * its slot up, and stopping it must not take one back.
+		 * A backgrounded call holds nothing: letting the next one start is what backgrounding
+		 * is for. A stop reaches calls in both states, so Canceling on its own does not say
+		 * whether a slot is still owed; bWindowExpired is what separates a call stopped
+		 * inside its blocking window, which keeps its slot, from a backgrounded call that
+		 * gave its slot up before the stop arrived and must not take one back.
 		 */
 		int32 CountOccupiedSlots() const;
 

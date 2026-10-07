@@ -51,9 +51,26 @@ namespace UE::ToolsetRegistry
 		/// Returns a description of what this toolset does and when it should be used.
 		virtual FString GetToolsetDescription() const = 0;
 
-		/// Whether this handler still refers to live backing state. Invalid handlers are removed
-		/// from the registry; unlike disabling a toolset, this releases its registered name.
+		/// Whether this handler still refers to live backing state. An invalid handler is left
+		/// out of Find() and of the generated schemas, and the next RegisterToolset under its
+		/// name replaces it instead of being refused as a duplicate - so, unlike disabling a
+		/// toolset, going invalid releases the registered name. The entry itself is not pruned:
+		/// an invalid handler stays registered, and so stays referenced by the registry, until
+		/// a replacement takes its place.
 		virtual bool IsValid() const
+		{
+			return true;
+		}
+
+		/// Whether this toolset's tools answer a call that no host attributed to itself.
+		/// True for most: a tool that acts on the editor does not care who asked.
+		///
+		/// False for a toolset whose every answer is drawn from the dispatching host's own
+		/// state, reached through the id of the tool call that invoked it. A consumer that
+		/// serves callers from outside that host - the editor's MCP server, whose clients
+		/// dispatch unattributed calls - leaves such a toolset out of what it offers, since
+		/// every tool in it could only refuse.
+		virtual bool AnswersUnattributedCalls() const
 		{
 			return true;
 		}

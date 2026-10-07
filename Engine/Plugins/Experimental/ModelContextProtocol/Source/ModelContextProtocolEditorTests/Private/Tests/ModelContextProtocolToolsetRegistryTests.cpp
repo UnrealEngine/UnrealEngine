@@ -33,12 +33,64 @@ static const FString ListToolsetsToolName = UE::ModelContextProtocol::ListToolse
 static const FString DescribeToolsetToolName = UE::ModelContextProtocol::DescribeToolsetName;
 static const FString CallToolToolName = UE::ModelContextProtocol::CallToolName;
 
+static const FString AttributedOnlyToolsetName = TEXT("ModelContextProtocolEditorTestsAttributedOnly");
+static const FString AttributedOnlyToolName = AttributedOnlyToolsetName + TEXT(".Inspect");
+
+// A toolset that answers only for the host that dispatched the call. Registered alongside the mock so the tests below can tell what this server offers its clients from what the registry merely holds.
+class FAttributedOnlyToolset : public UE::ToolsetRegistry::FToolset
+{
+public:
+	virtual FString GetToolsetName() const override { return AttributedOnlyToolsetName; }
+	virtual FString GetToolsetVersion() const override { return TEXT("1.0"); }
+	virtual FString GetToolsetDescription() const override { return TEXT("Answers only for the host that dispatched the call."); }
+	virtual bool AnswersUnattributedCalls() const override { return false; }
+
+protected:
+	virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(const FString&, const FString&, UE::ToolsetRegistry::FToolCallContext) override
+	{
+		return MakeFulfilledPromise<TValueOrError<FString, FString>>(MakeError(FString(TEXT("This tool only runs as part of its host's tool call.")))).GetFuture();
+	}
+
+	virtual UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override
+	{
+		TSharedRef<FJsonObject> InputSchema = MakeShared<FJsonObject>();
+		InputSchema->SetStringField(TEXT("type"), TEXT("object"));
+		InputSchema->SetObjectField(TEXT("properties"), MakeShared<FJsonObject>());
+
+		// Fully formed, not just enough for this spec. The registry is the editor's global
+		// one, so registering fires OnToolsetRegistered and any open assistant rebuilds its
+		// agent environment from it - and the service rejects the whole environment schema
+		// if a toolset in it is missing these, which would take every toolset down for the
+		// agent, not just this one.
+		TSharedRef<FJsonObject> OutputSchema = MakeShared<FJsonObject>();
+		OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
+
+		TSharedRef<FJsonObject> Annotations = MakeShared<FJsonObject>();
+		Annotations->SetStringField(TEXT("accessMode"), TEXT("read"));
+
+		TSharedRef<FJsonObject> Tool = MakeShared<FJsonObject>();
+		Tool->SetStringField(TEXT("name"), AttributedOnlyToolName);
+		Tool->SetStringField(TEXT("description"), TEXT("Reports what the dispatching host has in flight."));
+		Tool->SetObjectField(TEXT("inputSchema"), InputSchema);
+		Tool->SetObjectField(TEXT("outputSchema"), OutputSchema);
+		Tool->SetObjectField(TEXT("annotations"), Annotations);
+
+		TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+		Schema->SetStringField(TEXT("name"), GetToolsetName());
+		Schema->SetStringField(TEXT("version"), GetToolsetVersion());
+		Schema->SetStringField(TEXT("description"), GetToolsetDescription());
+		Schema->SetArrayField(TEXT("tools"), {MakeShared<FJsonValueObject>(Tool)});
+		return UE::ToolsetRegistry::FToolsetJsonSchema(Schema);
+	}
+};
+
 BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AIAssistant.ModelContextProtocol.ToolsetRegistry", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;
 	TUniquePtr<UE::ModelContextProtocol::Tests::FModelContextProtocolServerGuard> ServerGuard;
 	bool bSavedEnableToolSearch = false;
 	TSharedPtr<FMockAnalyticsProviderET> MockAnalyticsProvider;
 	TSharedPtr<IAnalyticsProviderET> PreviousAnalyticsProvider;
+	TSharedPtr<FAttributedOnlyToolset> AttributedOnlyToolset;
 
 	int32 CountRecordedToolCallEvents(const FString& QualifiedToolName) const
 	{
@@ -174,6 +226,12 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AIAssistant.ModelC
 		bSavedEnableToolSearch = Settings->bEnableToolSearch;
 		Settings->bEnableToolSearch = bEnableToolSearch;
 		UToolsetRegistry::RegisterToolsetClass(UMockToolsetDefinition::StaticClass());
+		// Registered before the refresh below, which is what reads the registry to decide what to offer.
+		if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
+		{
+			AttributedOnlyToolset = MakeShared<FAttributedOnlyToolset>();
+			TestTrue("Attributed-only toolset should register", Registry->RegisterToolset(AttributedOnlyToolset));
+		}
 		IModelContextProtocolModule::GetChecked().RefreshTools();
 	}
 
@@ -181,6 +239,14 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AIAssistant.ModelC
 	{
 		GetMutableDefault<UModelContextProtocolSettings>()->bEnableToolSearch = bSavedEnableToolSearch;
 		UToolsetRegistry::UnregisterToolsetClass(UMockToolsetDefinition::StaticClass());
+		if (AttributedOnlyToolset)
+		{
+			if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
+			{
+				Registry->UnregisterToolset(AttributedOnlyToolset);
+			}
+			AttributedOnlyToolset.Reset();
+		}
 		IModelContextProtocolModule::GetChecked().RefreshTools();
 	}
 END_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests)
@@ -266,6 +332,56 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 									}
 									TestTrue("Should find Greet tool from ToolsetRegistry", bFoundGreet);
 									TestTrue("Should find Add tool from ToolsetRegistry", bFoundAdd);
+								}
+							}
+						}
+					}
+					CleanupSession(Done);
+				}, SessionId);
+			}));
+		});
+
+		LatentIt("should omit a toolset that answers only for its own host from tools/list", [this](const FDoneDelegate& Done)
+		{
+			// Its own test rather than an assertion inside the listing test above, so that it
+			// reports on the filter alone and not on whether the mock toolset arrived.
+			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+			{
+				if (SessionId.IsEmpty())
+				{
+					Done.Execute();
+					return;
+				}
+
+				TSharedRef<FJsonObject> ListRequest = MakeJsonRpcRequest(TEXT("tools/list"), MakeShared<FJsonValueNumber>(20));
+				SendJsonRpcRequest(ListRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
+				{
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					{
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonResponse(Response);
+						if (TestTrue("Should parse response", JsonResponse.IsValid()))
+						{
+							const TSharedPtr<FJsonObject>* ResultObject;
+							if (TestTrue("Should have result", JsonResponse->TryGetObjectField(TEXT("result"), ResultObject)))
+							{
+								const TArray<TSharedPtr<FJsonValue>>* ToolsArray;
+								if (TestTrue("Should have tools array", (*ResultObject)->TryGetArrayField(TEXT("tools"), ToolsArray)))
+								{
+									bool bFoundAttributedOnly = false;
+									for (const TSharedPtr<FJsonValue>& ToolValue : *ToolsArray)
+									{
+										const TSharedPtr<FJsonObject>* ToolObject;
+										if (ToolValue->TryGetObject(ToolObject))
+										{
+											FString ToolName;
+											(*ToolObject)->TryGetStringField(TEXT("name"), ToolName);
+											if (ToolName == AttributedOnlyToolName)
+											{
+												bFoundAttributedOnly = true;
+											}
+										}
+									}
+									TestFalse("Should omit a toolset that answers only for its own host", bFoundAttributedOnly);
 								}
 							}
 						}
@@ -558,6 +674,59 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 										if ((*ContentObject)->TryGetStringField(TEXT("text"), Text))
 										{
 											TestTrue("Should list mock toolset name", Text.Contains(TEXT("MockToolsetDefinition")));
+										}
+									}
+								}
+							}
+						}
+					}
+					CleanupSession(Done);
+				}, SessionId);
+			}));
+		});
+
+		LatentIt("should omit a toolset that answers only for its own host from list_toolsets",
+			[this](const FDoneDelegate& Done)
+		{
+			// Its own test for the same reason as the tools/list one: the catalog test above
+			// also asserts the mock toolset is present, which this must not depend on.
+			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+			{
+				if (SessionId.IsEmpty())
+				{
+					Done.Execute();
+					return;
+				}
+
+				TSharedRef<FJsonObject> CallParams = MakeShared<FJsonObject>();
+				CallParams->SetStringField(TEXT("name"), ListToolsetsToolName);
+				CallParams->SetObjectField(TEXT("arguments"), MakeShared<FJsonObject>());
+
+				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(21), CallParams);
+				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
+				{
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					{
+						// Every step is asserted, not just followed. This test passes by finding
+						// a name absent, so a response it could not read would otherwise look
+						// exactly like the filter working.
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
+						if (TestTrue("Should parse response", JsonResponse.IsValid()))
+						{
+							const TSharedPtr<FJsonObject>* ResultObject;
+							if (TestTrue("Should have result", JsonResponse->TryGetObjectField(TEXT("result"), ResultObject)))
+							{
+								const TArray<TSharedPtr<FJsonValue>>* ContentArray;
+								if (TestTrue("Should have content", (*ResultObject)->TryGetArrayField(TEXT("content"), ContentArray))
+									&& TestTrue("Content should have at least 1 element", ContentArray->Num() >= 1))
+								{
+									const TSharedPtr<FJsonObject>* ContentObject;
+									if (TestTrue("Content should be an object", (*ContentArray)[0]->TryGetObject(ContentObject)))
+									{
+										FString Text;
+										if (TestTrue("Content should have text", (*ContentObject)->TryGetStringField(TEXT("text"), Text)))
+										{
+											TestFalse("Should omit a toolset that answers only for its own host", Text.Contains(AttributedOnlyToolsetName));
 										}
 									}
 								}

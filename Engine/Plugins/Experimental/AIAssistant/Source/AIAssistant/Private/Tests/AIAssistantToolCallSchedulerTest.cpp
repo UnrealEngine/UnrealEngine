@@ -585,12 +585,12 @@ namespace UE::AIAssistant
 			});
 		});
 
-		Describe(TEXT("RequestCancelConversation"), [this]
+		Describe(TEXT("RequestStopGeneration"), [this]
 		{
-			It(TEXT("cancels every active call in the conversation"), [this]
+			It(TEXT("cancels every call the generation is still waiting on"), [this]
 			{
 				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
-				Fixture->Scheduler.RequestCancelConversation(ConversationOne);
+				Fixture->Scheduler.RequestStopGeneration(ConversationOne);
 
 				TestEqual(TEXT("AnswerCount"), Fixture->Sink.Answers.Num(), 2);
 				TestEqual(
@@ -599,11 +599,59 @@ namespace UE::AIAssistant
 					FString(TEXT("Canceled")));
 			});
 
+			It(TEXT("leaves a backgrounded call running"), [this]
+			{
+				// The conversation was answered for it when its window expired and has
+				// moved on, so it is not part of the generation being stopped - it may
+				// have been running since an earlier turn. The agent stops those itself.
+				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a")});
+				Fixture->Scheduler.NotifyWindowExpired(TEXT("call-a"));
+				Fixture->Scheduler.RequestStopGeneration(ConversationOne);
+
+				TestEqual(
+					TEXT("State"),
+					Fixture->StateOf(TEXT("call-a")),
+					FString(TEXT("Backgrounded")));
+				const TOptional<bool> Tripped = Fixture->Sink.TokenTripped(TEXT("call-a"));
+				if (!TestTrue(TEXT("HasToken"), Tripped.IsSet()))
+				{
+					return;
+				}
+				TestFalse(TEXT("Untripped"), *Tripped);
+			});
+
+			It(TEXT("hands the slot on when a backgrounded call is stopped"), [this]
+			{
+				// A backgrounded call gave its slot up when its window expired, so stopping
+				// it must not take one back. Otherwise every later call in the conversation
+				// queues behind a tool that may never honour its token.
+				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a")});
+				Fixture->Scheduler.NotifyWindowExpired(TEXT("call-a"));
+				Fixture->Scheduler.RequestCancel(TEXT("call-a"));
+
+				// Asserted, not assumed: a backgrounded call holds no slot either way, so
+				// without this the next call would dispatch even if the stop had been
+				// ignored, and the exclusion this test is about would go unexercised.
+				const TOptional<EToolCallState> State =
+					Fixture->Scheduler.GetState(TEXT("call-a"));
+				if (!TestTrue(TEXT("StillHeld"), State.IsSet()))
+				{
+					return;
+				}
+				TestEqual(TEXT("Stopping"), *State, EToolCallState::Canceling);
+
+				Fixture->EnqueueRound(RoundTwo, ConversationOne, {TEXT("call-b")});
+
+				TestEqual(
+					TEXT("NextCallDispatched"),
+					Fixture->Sink.CountDispatches(TEXT("call-b")), 1);
+			});
+
 			It(TEXT("leaves another conversation's calls untouched"), [this]
 			{
 				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a")});
 				Fixture->EnqueueRound(RoundTwo, ConversationTwo, {TEXT("call-b")});
-				Fixture->Scheduler.RequestCancelConversation(ConversationOne);
+				Fixture->Scheduler.RequestStopGeneration(ConversationOne);
 
 				TestEqual(TEXT("OtherAnswers"), Fixture->Sink.CountAnswers(TEXT("call-b")), 0);
 			});
@@ -612,7 +660,7 @@ namespace UE::AIAssistant
 			{
 				Fixture->Scheduler.SetMaxConcurrentCalls(2);
 				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a"), TEXT("call-b")});
-				Fixture->Scheduler.RequestCancelConversation(ConversationOne);
+				Fixture->Scheduler.RequestStopGeneration(ConversationOne);
 
 				const TOptional<bool> First = Fixture->Sink.TokenTripped(TEXT("call-a"));
 				const TOptional<bool> Second = Fixture->Sink.TokenTripped(TEXT("call-b"));
@@ -631,7 +679,7 @@ namespace UE::AIAssistant
 				Fixture->Scheduler.SetMaxConcurrentCalls(2);
 				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a")});
 				Fixture->EnqueueRound(RoundTwo, ConversationTwo, {TEXT("call-b")});
-				Fixture->Scheduler.RequestCancelConversation(ConversationOne);
+				Fixture->Scheduler.RequestStopGeneration(ConversationOne);
 
 				const TOptional<bool> Other = Fixture->Sink.TokenTripped(TEXT("call-b"));
 				if (!TestTrue(TEXT("OtherDispatched"), Other.IsSet()))
@@ -645,7 +693,7 @@ namespace UE::AIAssistant
 			{
 				Fixture->EnqueueRound(RoundOne, ConversationOne, {TEXT("call-a")});
 				Fixture->SettleSucceeded(TEXT("call-a"));
-				Fixture->Scheduler.RequestCancelConversation(ConversationOne);
+				Fixture->Scheduler.RequestStopGeneration(ConversationOne);
 
 				TestEqual(TEXT("AnswerCount"), Fixture->Sink.CountAnswers(TEXT("call-a")), 1);
 			});
