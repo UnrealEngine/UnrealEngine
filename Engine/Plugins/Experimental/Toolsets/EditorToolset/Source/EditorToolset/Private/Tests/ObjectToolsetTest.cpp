@@ -248,7 +248,7 @@ void FObjectToolsetSpec::Define()
 		It(TEXT("does not raise for an actor outside any level instance"), [this]()
 		{
 			UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-			if (TestNotNull(TEXT("Editor world available"), World))
+			if (TestNotNull(TEXT("Editor world available"), World) && World)
 			{
 				// This spawns into the user's open level, so restore its dirty state afterward
 				UPackage* LevelPackage = World->GetCurrentLevel()->GetOutermost();

@@ -680,7 +680,7 @@ void FActorToolsetSpec::Define()
 			// bounds - not a mesh - is what produces the exact box below;
 			// SpawnTestActor's manually-created SceneComponent root does not get one.
 			UEditorActorSubsystem* Eas = GEditor ? GEditor->GetEditorSubsystem<UEditorActorSubsystem>() : nullptr;
-			if (!TestNotNull(TEXT("EditorActorSubsystem available"), Eas))
+			if (!TestNotNull(TEXT("EditorActorSubsystem available"), Eas) || !Eas)
 			{
 				return;
 			}
