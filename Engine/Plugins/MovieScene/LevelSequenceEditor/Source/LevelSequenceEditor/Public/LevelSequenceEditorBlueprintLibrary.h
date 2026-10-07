@@ -207,15 +207,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
 	static UE_API TArray<int32> GetSelectedMarkedFrames();
 
-	/** Select tracks */
+	/** Adds tracks from the focused sequence to the selection without clearing it. Raises an error when no Sequencer is open, or without selecting anything when any track is invalid or foreign. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void SelectTracks(const TArray<UMovieSceneTrack*>& Tracks);
 
-	/** Select sections */
+	/** Adds sections from the focused sequence to the selection without clearing it. Raises an error when no Sequencer is open, or without selecting anything when any section is invalid or foreign. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void SelectSections(const TArray<UMovieSceneSection*>& Sections);
 
-	/** Select channels */
+	/** Adds channels to the selection without clearing it. A channel name matches a channel of the section or the label of the outliner node that contains it. Raises an error when no Sequencer is open, or without selecting anything when any section is foreign or any name matches nothing. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void SelectChannels(const TArray<FSequencerChannelProxy>& Channels);
 
@@ -223,11 +223,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void SelectKeys(const FSequencerChannelProxy& Channel, const TArray<int32>& Indices);
 
-	/** Select folders */
+	/** Adds folders from the focused sequence to the selection without clearing it. Raises an error when no Sequencer is open, or without selecting anything when any folder is invalid or foreign. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void SelectFolders(const TArray<UMovieSceneFolder*>& Folders);
 
-	/** Select bindings */
+	/** Adds bindings of the focused sequence to the selection without clearing it. Raises an error when no Sequencer is open, or without selecting anything when any binding is invalid or foreign. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void SelectBindings(const TArray<FMovieSceneBindingProxy>& ObjectBindings);
 
@@ -330,7 +330,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void SetTrackFilterEnabled(const FText& TrackFilterName, bool bEnabled);
 
-	/** Sets the specified track filter to be on or off */
+	/** Sets the specified track filter to be on or off by display name, ignoring case. Raises an error when no Sequencer is open or no filter has that name. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void SetTrackFilterActive(const FText& TrackFilterName, bool bActive);
 
