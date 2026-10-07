@@ -33,13 +33,33 @@ namespace UE::Mass::Toolset::Private
 
 	bool ValidateTraitClassOrRaise(const UClass* TraitClass, const TCHAR* FunctionName)
 	{
-		if (TraitClass != nullptr)
+		if (TraitClass == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s: TraitClass is null. Pass a concrete UMassEntityTraitBase subclass."), FunctionName));
+			return false;
+		}
+
+		if (TraitClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s: TraitClass '%s' is abstract. Pass a concrete UMassEntityTraitBase subclass."),
+				FunctionName, *TraitClass->GetName()));
+			return false;
+		}
+
+		return true;
+	}
+
+	bool ValidateNoPieSessionOrRaise(const TCHAR* FunctionName)
+	{
+		if (!GEditor || !GEditor->IsPlayingSessionInEditor())
 		{
 			return true;
 		}
 
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("%s: TraitClass is null. Pass a concrete UMassEntityTraitBase subclass."), FunctionName));
+			TEXT("%s: not supported while a PIE session is active."), FunctionName));
 		return false;
 	}
 }
@@ -87,7 +107,8 @@ UMassEntityTraitBase* UMassEntityConfigTools::AddTrait(UMassEntityConfigAsset* C
 {
 	using namespace UE::Mass::Toolset::Private;
 
-	if (!ValidateConfigOrRaise(Config, TEXT("AddTrait")) || !ValidateTraitClassOrRaise(TraitClass, TEXT("AddTrait")))
+	if (!ValidateConfigOrRaise(Config, TEXT("AddTrait")) || !ValidateTraitClassOrRaise(TraitClass, TEXT("AddTrait"))
+		|| !ValidateNoPieSessionOrRaise(TEXT("AddTrait")))
 	{
 		return nullptr;
 	}
@@ -100,7 +121,8 @@ bool UMassEntityConfigTools::RemoveTrait(UMassEntityConfigAsset* Config, TSubcla
 {
 	using namespace UE::Mass::Toolset::Private;
 
-	if (!ValidateConfigOrRaise(Config, TEXT("RemoveTrait")) || !ValidateTraitClassOrRaise(TraitClass, TEXT("RemoveTrait")))
+	if (!ValidateConfigOrRaise(Config, TEXT("RemoveTrait")) || !ValidateTraitClassOrRaise(TraitClass, TEXT("RemoveTrait"))
+		|| !ValidateNoPieSessionOrRaise(TEXT("RemoveTrait")))
 	{
 		return false;
 	}
@@ -113,7 +135,7 @@ void UMassEntityConfigTools::SetParentConfig(UMassEntityConfigAsset* Config, UMa
 {
 	using namespace UE::Mass::Toolset::Private;
 
-	if (!ValidateConfigOrRaise(Config, TEXT("SetParentConfig")))
+	if (!ValidateConfigOrRaise(Config, TEXT("SetParentConfig")) || !ValidateNoPieSessionOrRaise(TEXT("SetParentConfig")))
 	{
 		return;
 	}

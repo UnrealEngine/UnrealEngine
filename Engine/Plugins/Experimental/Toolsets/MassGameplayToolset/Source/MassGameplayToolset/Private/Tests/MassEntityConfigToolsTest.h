@@ -29,3 +29,15 @@ public:
 	{
 	}
 };
+
+// Abstract trait class used only to verify that AddTrait/RemoveTrait reject non-concrete classes.
+UCLASS(Abstract, Hidden)
+class UMassConfigToolsTestTraitAbstract : public UMassEntityTraitBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override
+	{
+	}
+};

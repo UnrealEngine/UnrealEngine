@@ -15,12 +15,13 @@ Exposes one `UToolsetDefinition` subclass, `UMassEntityConfigTools`, whose stati
 - Tools deliberately split mutation from persistence. They transact and dirty the package, but trait *property* editing goes through the generic `ObjectTools` and saving/creation through `AssetTools`/`DataAssetTools`. Do not add property setters or save logic here; that duplicates the generic toolsets.
 - A resolved/inherited trait is owned by the parent config, not the queried one. `GetCombinedTraits` reports the owner via `FMassConfigTraitRef::OwningConfig`; edits must be saved against that owner, or they are written to the wrong package.
 - Argument validation reports failures via `UKismetSystemLibrary::RaiseScriptError` (surfaced to the agent as a tool exception by the registry's exception handler), not by returning error codes or asserting. A null-config call returns an empty result and raises; do not treat the empty result as success.
-- `ValidateConfig` builds the entity template in the editor world and is a cheap pre-PIE smoke check: duplicate-element entries are warnings, an empty result is not a guarantee, and the structured per-trait detail is compiled out unless `WITH_MASSENTITY_DEBUG && WITH_EDITORONLY_DATA`. Structural edits do not hot-apply; a config changed during PIE takes effect only after PIE restarts.
+- `ValidateConfig` builds the entity template in the editor world and is a cheap pre-PIE smoke check: duplicate-element entries are warnings, an empty result is not a guarantee, and the structured per-trait detail is compiled out unless `WITH_MASSENTITY_DEBUG && WITH_EDITORONLY_DATA`. Structural edits (`AddTrait`, `RemoveTrait`, `SetParentConfig`) raise if a PIE session is active - the entity template is cached per config and won't pick up the change until PIE restarts, so the edit is rejected up front rather than silently applied.
 
 ## Testing
 
 - One Automation Spec, `Private/Tests/MassEntityConfigToolsTest.cpp`, registered under `AIAssistant.Toolsets.MassGameplayToolset` (EditorContext, `WITH_DEV_AUTOMATION_TESTS`). It drives the static tools directly and asserts the raise-on-bad-argument paths via `FToolCallExceptionHandler`.
 - The `ValidateConfig` buildable-config case self-skips when no editor world is available, so the template-validation path is not covered in a worldless runner; the raise paths are. Test traits (`UMassConfigToolsTestTraitA/B`) override `BuildTemplate` as empty no-ops because the base is `PURE_VIRTUAL`.
+- The PIE-active raise on `AddTrait`/`RemoveTrait`/`SetParentConfig` is untested: `IsPlayingSessionInEditor` depends on private editor session state that a spec can't fake without a real PIE session. Same gap exists for the equivalent guard in `MVVMToolset`.
 
 ## Dependencies
 

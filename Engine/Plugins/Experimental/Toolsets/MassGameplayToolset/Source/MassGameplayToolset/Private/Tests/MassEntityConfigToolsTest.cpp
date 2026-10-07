@@ -230,6 +230,20 @@ void FMassEntityConfigToolsSpec::Define()
 			TestTrue(TEXT("error mentions TraitClass"),
 				ExceptionHandler->GetException().Contains(TEXT("TraitClass")));
 		});
+
+		It(TEXT("Abstract trait class raises"), [this]()
+		{
+			UMassEntityConfigAsset* Config = MakeConfig({});
+			AddExpectedMessagePlain(TEXT("AddTrait: TraitClass 'MassConfigToolsTestTraitAbstract' is abstract"),
+				ELogVerbosity::Warning);
+			ExceptionHandler->CaptureErrorsIn([Config]()
+			{
+				UMassEntityConfigTools::AddTrait(Config, UMassConfigToolsTestTraitAbstract::StaticClass());
+			});
+			TestTrue(TEXT("error mentions abstract"),
+				ExceptionHandler->GetException().Contains(TEXT("abstract")));
+			TestEqual(TEXT("nothing added"), UMassEntityConfigTools::GetTraits(Config).Num(), 0);
+		});
 	});
 
 	Describe(TEXT("RemoveTrait"), [this]()
@@ -279,6 +293,31 @@ void FMassEntityConfigToolsSpec::Define()
 			});
 			TestTrue(TEXT("error names the function"),
 				ExceptionHandler->GetException().Contains(TEXT("RemoveTrait")));
+		});
+
+		It(TEXT("Null trait class raises"), [this]()
+		{
+			UMassEntityConfigAsset* Config = MakeConfig({ UMassConfigToolsTestTraitA::StaticClass() });
+			AddExpectedMessagePlain(TEXT("RemoveTrait: TraitClass is null"), ELogVerbosity::Warning);
+			ExceptionHandler->CaptureErrorsIn([Config]()
+			{
+				UMassEntityConfigTools::RemoveTrait(Config, nullptr);
+			});
+			TestTrue(TEXT("error mentions TraitClass"),
+				ExceptionHandler->GetException().Contains(TEXT("TraitClass")));
+		});
+
+		It(TEXT("Abstract trait class raises"), [this]()
+		{
+			UMassEntityConfigAsset* Config = MakeConfig({ UMassConfigToolsTestTraitA::StaticClass() });
+			AddExpectedMessagePlain(TEXT("RemoveTrait: TraitClass 'MassConfigToolsTestTraitAbstract' is abstract"),
+				ELogVerbosity::Warning);
+			ExceptionHandler->CaptureErrorsIn([Config]()
+			{
+				UMassEntityConfigTools::RemoveTrait(Config, UMassConfigToolsTestTraitAbstract::StaticClass());
+			});
+			TestTrue(TEXT("error mentions abstract"),
+				ExceptionHandler->GetException().Contains(TEXT("abstract")));
 		});
 	});
 
