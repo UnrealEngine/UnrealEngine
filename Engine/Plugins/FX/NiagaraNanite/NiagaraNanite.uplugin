@@ -19,11 +19,7 @@
 		{
 			"Name": "NiagaraNaniteEditor",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64",
-				"Mac"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "NiagaraNanite",
