@@ -349,7 +349,7 @@ public:
 		{
 			return CreateNode<FStateGraphNodeFunction>(NodeName, FStateGraphNodeFunctionStart::CreateRaw(Object, Function, Forward<ArgsTypes>(Args)...));
 		}
-	}
+	} //-V591
 
 	/** Create a new function node for lambdas tied to objects. */
 	template<UE::CClass ObjectType, typename FunctionType, typename... ArgsTypes>
@@ -364,7 +364,7 @@ public:
 		{
 			return CreateNode<FStateGraphNodeFunction>(NodeName, FStateGraphNodeFunctionStart::CreateWeakLambda(Object, Function, Forward<ArgsTypes>(Args)...));
 		}
-	}
+	} //-V591
 
 	/** Create a new function node for lambas and static methods. */
 	template<typename FunctionType, typename... ArgsTypes>
