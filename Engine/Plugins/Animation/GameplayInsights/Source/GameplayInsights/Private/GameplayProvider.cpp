@@ -8,7 +8,7 @@
 #include "Model/AsyncEnumerateTask.h"
 #include "Styling/SlateIconFinder.h"
 
-FName FGameplayProvider::ProviderName("GameplayProvider");
+const FName IGameplayProvider::ProviderName("GameplayProvider");
 
 #define LOCTEXT_NAMESPACE "GameplayProvider"
 

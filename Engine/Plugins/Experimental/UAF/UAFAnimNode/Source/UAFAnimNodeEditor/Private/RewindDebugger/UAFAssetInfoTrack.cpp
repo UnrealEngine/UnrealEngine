@@ -576,7 +576,7 @@ bool FUAFAssetCurveTrack::UpdateInternal()
 	}
 	
 	const FUAFAnimNodeProvider* UAFAnimNodeProvider = AnalysisSession->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider");
-	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 
 	bool bChanged = false;
 
@@ -665,7 +665,7 @@ TSharedPtr<SWidget> FUAFAssetCurveTrack::GetTimelineViewInternal()
 bool FUAFAssetCurveTrack::HandleDoubleClickInternal()
 {
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
-	const IGameplayProvider* GameplayProvider = AnalysisSession ? AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider") : nullptr;
+	const IGameplayProvider* GameplayProvider = AnalysisSession ? AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName) : nullptr;
 	if (GameplayProvider == nullptr)
 	{
 		return false;
@@ -790,7 +790,7 @@ void FUAFAssetInfoDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 	}
 
 	const FUAFAnimNodeProvider* UAFAnimNodeProvider = AnalysisSession->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider");
-	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 	const IAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<IAnimationProvider>("AnimationProvider");
 	if (UAFAnimNodeProvider == nullptr || GameplayProvider == nullptr || AnimationProvider == nullptr)
 	{

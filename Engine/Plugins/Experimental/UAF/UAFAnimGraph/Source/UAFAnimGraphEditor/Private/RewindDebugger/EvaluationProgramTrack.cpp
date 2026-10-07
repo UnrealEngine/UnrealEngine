@@ -141,7 +141,7 @@ bool FEvaluationProgramTrack::UpdateInternal()
 
 					if (bFrameFound)
 					{
-						const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+						const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 						TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 						Data->EvaluationProgramTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime, [DetailsObject, GameplayProvider](double InStartTime, double InEndTime, uint32 InDepth, const TArray<uint8>& VariableData)
 						{

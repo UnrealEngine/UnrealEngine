@@ -585,7 +585,7 @@ void FRewindDebuggerVLog::CollectRedirectedOwnerIds()
 	const TraceServices::IAnalysisSession* Session = RewindDebugger != nullptr ? RewindDebugger->GetAnalysisSession() : nullptr;
 	if (Session != nullptr)
 	{
-		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
+		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName))
 		{
 			TraceServices::FProviderReadScopeLock GameplayReadScope(*GameplayProvider);
 			const double CurrentTime = RewindDebugger->CurrentTraceTime();

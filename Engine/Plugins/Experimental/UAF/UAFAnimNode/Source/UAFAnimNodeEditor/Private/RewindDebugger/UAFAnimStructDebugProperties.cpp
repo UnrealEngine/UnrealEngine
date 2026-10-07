@@ -189,7 +189,7 @@ static FText GetTracedObjectTypeName(uint64 ObjectId)
 		return FText::GetEmpty();
 	}
 
-	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 	if (GameplayProvider == nullptr)
 	{
 		return FText::GetEmpty();
@@ -258,7 +258,7 @@ void FUAFAnimStructDebugPropertiesCustomization::CustomizeChildren(TSharedRef<IP
 		return;
 	}
 
-	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 	const IAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<IAnimationProvider>("AnimationProvider");
 	const FUAFAnimNodeProvider* UAFAnimNodeProvider = AnalysisSession->ReadProvider<FUAFAnimNodeProvider>("UAFAnimNodeProvider");
 	if (GameplayProvider == nullptr || AnimationProvider == nullptr || UAFAnimNodeProvider == nullptr)

@@ -56,7 +56,7 @@ void FRewindDebuggerForRigVM::Update(float DeltaTime, IRewindDebugger* RewindDeb
 		// Session scope required only for RigVMProvider
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 
-		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 		if (!GameplayProvider)
 		{
 			return;

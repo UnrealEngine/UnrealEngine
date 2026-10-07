@@ -414,7 +414,7 @@ namespace UE::UAF::LayeringEditor
 				const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 				if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 				{
-					if (const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider"))
+					if (const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName))
 					{
 						TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 						const FObjectInfo& LayerStackObjectInfo = GameplayProvider->GetObjectInfo(LayerStackInstanceID);

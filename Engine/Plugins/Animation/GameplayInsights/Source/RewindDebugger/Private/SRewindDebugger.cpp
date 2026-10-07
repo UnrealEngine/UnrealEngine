@@ -250,7 +250,7 @@ TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 	{
 		if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 		{
-			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 			if (GameplayProvider)
 			{
 				// Gather allowed type names from settings outside the provider lock

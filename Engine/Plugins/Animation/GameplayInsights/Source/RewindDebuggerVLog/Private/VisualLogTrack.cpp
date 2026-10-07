@@ -249,7 +249,7 @@ TOptional<double> FVisualLogCategoryTrack::GetStepFrameTimeInternal(const EStepM
 		return {};
 	}
 
-	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 	if (GameplayProvider == nullptr)
 	{
 		return {};

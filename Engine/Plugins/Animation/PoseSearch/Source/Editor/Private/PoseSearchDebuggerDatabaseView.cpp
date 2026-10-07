@@ -36,7 +36,7 @@ UPoseSearchDatabase* ResolveDatabaseFromId(uint64 DatabaseId)
 	UPoseSearchDatabase* Database = nullptr;
 	if (const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession())
 	{
-		if (const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider"))
+		if (const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName))
 		{
 			FString PathName;
 			{

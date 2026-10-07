@@ -381,7 +381,7 @@ bool FRewindDebugger::ShouldDiscardRootObjectId(const FString& InObjectName) con
 	// Only a recording that positively disagrees discards the identity.
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
+		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName))
 		{
 			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 			if (const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(RootObjectId.GetMainId()))
@@ -404,7 +404,7 @@ void FRewindDebugger::AppendCrossWorldCounterparts(TArray<RewindDebugger::FObjec
 
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
+		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName))
 		{
 			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 			UE::RewindDebugger::AppendCounterpartsFromProvider(*GameplayProvider, CurrentTraceTime(), InOutObjectIds);
@@ -420,7 +420,7 @@ void FRewindDebugger::GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutT
 
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
+		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName))
 		{
 			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
@@ -935,7 +935,7 @@ void FRewindDebugger::Step(const int32 InNumberOfFrames)
 
 		if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 		{
-			if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
+			if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName))
 			{
 				bool bEventFound = false;
 				double ElapsedTime = 0;
@@ -1063,7 +1063,7 @@ void FRewindDebugger::SetCurrentScrubTime(const double Time, const EAutoScrollCh
 
 void FRewindDebugger::GetScrubTimeInformation(double InDebugTime, FScrubTimeInformation& InOutTimeInformation, uint16 InRecordingIndex, const TraceServices::IAnalysisSession* AnalysisSession)
 {
-	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 
 	if (GameplayProvider)
 	{
@@ -1447,7 +1447,7 @@ void FRewindDebugger::Tick(float DeltaTime)
 	{
 		double RecordingDurationValue = 0;
 
-		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider"))
+		if (const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName))
 		{
 			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
@@ -1699,7 +1699,7 @@ void FRewindDebugger::MakeOtherWorldsMenu(UToolMenu* Menu)
 
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 	{
-		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 		if (GameplayProvider == nullptr)
 		{
 			return;
@@ -1803,7 +1803,7 @@ void FRewindDebugger::MakeWorldsMenu(UToolMenu* Menu)
 
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 	{
-		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 		if (GameplayProvider == nullptr)
 		{
 			return;
@@ -2124,7 +2124,7 @@ TSharedPtr<SWidget> FRewindDebugger::BuildTrackContextMenu() const
 		// build a list of class hierarchy names to make it easier for extensions to enable menu entries by type
 		if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 		{
-			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 			if (GameplayProvider == nullptr)
 			{
 				return UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::TrackContextMenuName, FToolMenuContext(MenuContext));

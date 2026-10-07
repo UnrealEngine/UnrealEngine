@@ -108,7 +108,7 @@ bool FFieldNotifyTrack::HandleDoubleClickInternal()
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 	{
-		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 		TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 
 		//const FObjectInfo& AssetInfo = GameplayProvider->GetObjectInfo(GetId());

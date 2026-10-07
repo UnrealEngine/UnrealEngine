@@ -37,7 +37,7 @@ FText FAnimNextModuleTrack::GetDisplayNameInternal() const
 {
 	if (DisplayNameCache.IsEmpty())
 	{
-		const IGameplayProvider* GameplayProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<IGameplayProvider>("GameplayProvider");
+		const IGameplayProvider* GameplayProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 
 		if (InstanceId != 0 && GameplayProvider)
 		{
@@ -158,7 +158,7 @@ bool FAnimNextModuleTrack::UpdateInternal()
 					{
 						Data->VariablesTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime, [UAFProvider, DetailsObject, AnalysisSession, this](double InStartTime, double InEndTime, uint32 InDepth, const FPropertyVariableData& VariableListData)
 						{
-							const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+							const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 							if (VariableListData.ValueType == EPropertyVariableDataType::PropertyBag)
 							{
 								// First look up property description
@@ -227,7 +227,7 @@ bool FAnimNextModuleTrack::HandleDoubleClickInternal()
 	{
 		FString AssetPath;
 		{
-			const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+			const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 			const FUAFProvider* AnimNextProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FUAFProvider>("UAFProvider");
 
 			TraceServices::FProviderReadScopeLock AnimNextProviderReadScope(*AnimNextProvider);

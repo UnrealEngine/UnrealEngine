@@ -490,7 +490,7 @@ bool FDebuggerTrack::UpdateInternal()
 		}
 
 		TMap<int32, FText, TInlineSetAllocator<64>> SearchIdNames;
-		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 
 		TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 		TraceServices::FProviderReadScopeLock PoseSearchProviderReadScope(*PoseSearchProvider);

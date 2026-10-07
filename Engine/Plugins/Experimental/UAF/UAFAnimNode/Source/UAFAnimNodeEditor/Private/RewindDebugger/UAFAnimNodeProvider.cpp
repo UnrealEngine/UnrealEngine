@@ -82,7 +82,7 @@ void FUAFAnimNodeProvider::AppendAnimNodeValue(double ProfileTime, double Record
 	ValueData.Type = Type;
 	if (StructType != 0)
 	{
-		if (const IGameplayProvider* GameplayProvider = Session.ReadProvider<IGameplayProvider>("GameplayProvider"))
+		if (const IGameplayProvider* GameplayProvider = Session.ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName))
 		{
 			GameplayProvider->BeginRead();
 			const FClassInfo& StructInfo = GameplayProvider->GetClassInfo(StructType);

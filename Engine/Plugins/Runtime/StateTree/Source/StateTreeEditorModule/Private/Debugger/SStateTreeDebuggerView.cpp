@@ -599,7 +599,7 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 							// Then if possible we traverse its outer chain until the last outer before the level or world.
 							if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())
 							{
-								const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+								const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 								TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 								const FClassInfo* LevelClass = GameplayProvider->FindClassInfo(TEXT("/Script/Engine.Level"));
 								const FClassInfo* WorldClass = GameplayProvider->FindClassInfo(TEXT("/Script/Engine.World"));

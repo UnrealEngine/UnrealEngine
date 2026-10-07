@@ -164,7 +164,7 @@ FString URewindDebuggerToolset::ListObjects(const FString& ClassName)
 		return SerializeJsonObject(Root);
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 	if (!Provider)
 	{
 		UE_LOGF(LogRewindDebuggerToolset, Log, "ListObjects: GameplayProvider not available");
@@ -221,7 +221,7 @@ FString URewindDebuggerToolset::GetObjectEvents(int64 ObjectId, double StartTime
 		return SerializeJsonObject(Root);
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 	if (!Provider)
 	{
 		UE_LOGF(LogRewindDebuggerToolset, Log, "GetObjectEvents: GameplayProvider not available");
@@ -267,7 +267,7 @@ FString URewindDebuggerToolset::GetObjectProperties(int64 ObjectId, double Time)
 		return TEXT("{}");
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 	if (!Provider)
 	{
 		UE_LOGF(LogRewindDebuggerToolset, Log, "GetObjectProperties: GameplayProvider not available");
@@ -339,7 +339,7 @@ FString URewindDebuggerToolset::GetSelectedObject()
 		return SerializeJsonObject(Root);
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 	if (!Provider)
 	{
 		UE_LOGF(LogRewindDebuggerToolset, Log, "GetSelectedObject: GameplayProvider not available");
@@ -396,7 +396,7 @@ FString URewindDebuggerToolset::SelectObject(int64 ObjectId)
 		return SerializeJsonObject(Root);
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 	if (!Provider)
 	{
 		UE_LOGF(LogRewindDebuggerToolset, Log, "SelectObject: GameplayProvider not available");
@@ -521,7 +521,7 @@ FString URewindDebuggerToolset::ListObjectTraceEvents(
 		return SerializeJsonArray(EmptyArray);
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 	if (!Provider)
 	{
 		UE_LOGF(LogRewindDebuggerToolset, Log, "ListObjectTraceEvents: GameplayProvider not available");
@@ -642,7 +642,7 @@ FString URewindDebuggerToolset::GetTraceEventDetails(const FString& Source, cons
 		return SerializeJsonObject(Root);
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 	if (!Provider)
 	{
 		UE_LOGF(LogRewindDebuggerToolset, Log, "GetTraceEventDetails: GameplayProvider not available");

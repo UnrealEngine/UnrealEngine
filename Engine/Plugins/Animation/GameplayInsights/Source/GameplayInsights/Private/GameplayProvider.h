@@ -25,8 +25,6 @@ extern thread_local FProviderLock::FThreadLocalState GGameplayProviderLockState;
 class FGameplayProvider : public IGameplayProvider
 {
 public:
-	static FName ProviderName;
-
 	explicit FGameplayProvider(TraceServices::IAnalysisSession& InSession);
 
 	//~ IProvider

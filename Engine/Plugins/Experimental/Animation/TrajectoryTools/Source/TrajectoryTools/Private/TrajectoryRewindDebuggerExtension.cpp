@@ -141,7 +141,7 @@ void FRewindDebuggerTrajectory::UpdateState(IRewindDebugger* RewindDebugger)
 	const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession();
 	if (Session)
 	{
-		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
+		const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 		const IAnimationProvider* AnimationProvider = Session->ReadProvider<IAnimationProvider>("AnimationProvider");
 
 		if (GameplayProvider && AnimationProvider)

@@ -534,7 +534,7 @@ bool SDebuggerView::UpdateNodeSelection()
 
 		TArray<FCachedSearchEntry> CachedEntries;
 		{
-			const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+			const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 			TraceServices::FProviderReadScopeLock ProviderReadScope(*GameplayProvider);
 			for (const FTraceMotionMatchingStateMessage& MotionMatchingState : MotionMatchingStates)
 			{

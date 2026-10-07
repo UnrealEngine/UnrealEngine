@@ -184,6 +184,9 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnObjectEndPlay, uint64 /*ObjectId*/, do
 class IGameplayProvider : public TraceServices::IProvider, public TraceServices::IEditableProvider
 {
 public:
+	/** Name the provider is registered under in the analysis session, to pass to IAnalysisSession::ReadProvider */
+	static GAMEPLAYINSIGHTS_API const FName ProviderName;
+
 	typedef TraceServices::ITimeline<FObjectEventMessage> ObjectEventsTimeline;
 	typedef TraceServices::ITimeline<FObjectPropertiesMessage> ObjectPropertiesTimeline;
 	typedef TraceServices::ITimeline<FRecordingInfoMessage> RecordingInfoTimeline;

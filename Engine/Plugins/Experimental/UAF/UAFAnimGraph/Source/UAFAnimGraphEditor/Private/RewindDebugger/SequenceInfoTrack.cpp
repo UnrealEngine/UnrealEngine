@@ -325,7 +325,7 @@ bool FSequenceInfoTrack::UpdateInternal()
 		
 					if (bFrameFound)
 					{
-						const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+						const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 						TraceServices::FProviderReadScopeLock GameplayProviderReadScope(*GameplayProvider);
 
 						Data->EvaluationProgramTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime,

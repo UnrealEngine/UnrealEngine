@@ -359,7 +359,7 @@ namespace UE::UAF::Editor
 
 		const double CurrentTraceTime = RewindDebugger->CurrentTraceTime();
 
-		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>(IGameplayProvider::ProviderName);
 		const FUAFProvider* UAFProvider = AnalysisSession->ReadProvider<FUAFProvider>("UAFProvider");
 		if (!GameplayProvider || !UAFProvider)
 		{
