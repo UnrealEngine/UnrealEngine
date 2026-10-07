@@ -26,8 +26,6 @@ namespace UnrealToolbox
 	/// </summary>
 	public sealed partial class App : Application, IToolboxPluginHost, IAsyncDisposable
 	{
-		const string TrayIconToolTipTitle = "Unreal Toolbox";
-
 		internal readonly record struct RuntimeFeatures(
 			bool SelfUpdateEnabled,
 			bool HordeAgentEnabled,
@@ -35,6 +33,7 @@ namespace UnrealToolbox
 			bool UnrealGameSyncMarketplaceEnabled);
 
 		readonly ServiceProvider _serviceProvider;
+		readonly PreReleaseViewModel _preReleaseViewModel;
 		readonly ToolboxSentry.Operation? _startupTrace;
 		readonly JsonConfig<GeneralSettings> _generalConfig;
 		readonly ILogger _logger;
@@ -86,6 +85,8 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton(diagnostics);
 			serviceCollection.AddLogging(builder => builder.AddProvider(new ToolboxLoggerProvider(Log.Logger, diagnostics)));
 			serviceCollection.AddSingleton(deployConfig.Current.SelfUpdate);
+			serviceCollection.AddSingleton(sp => new PreReleaseViewModel(deployConfig.Current.SelfUpdate, deployConfig.Current.Telemetry,
+				FileReference.Combine(Program.DataDir, "PreRelease.json"), sp.GetRequiredService<ILogger<PreReleaseViewModel>>(), deployConfig.Current.PreRelease));
 			serviceCollection.AddSingleton<IToolboxTelemetry>(sp => ToolboxTelemetryFactory.Create(deployConfig.Current.Telemetry, sp.GetRequiredService<ILoggerFactory>()));
 			serviceCollection.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, GetAppVersion(), deployConfig.Current.Telemetry.BuildChannel));
 			serviceCollection.AddSingleton<ToolboxDiagnosticsInfoProvider>();
@@ -193,6 +194,7 @@ namespace UnrealToolbox
 
 			_serviceProvider = serviceCollection.BuildServiceProvider();
 			_logger = _serviceProvider.GetRequiredService<ILogger<App>>();
+			_preReleaseViewModel = _serviceProvider.GetRequiredService<PreReleaseViewModel>();
 			ToolboxStartupDiagnostics.LogStartup(_logger, deployConfig.Current, runtimeFeatures);
 			IToolboxTelemetry telemetry = _serviceProvider.GetRequiredService<IToolboxTelemetry>();
 			_telemetryEventBuilder = _serviceProvider.GetRequiredService<ToolboxTelemetryEventBuilder>();
@@ -282,7 +284,7 @@ namespace UnrealToolbox
 			_busyIcon = (WindowIcon)Resources["StatusBusy"]!;
 			_pausedIcon = (WindowIcon)Resources["StatusPaused"]!;
 			_errorIcon = (WindowIcon)Resources["StatusError"]!;
-			TrayIcon.GetIcons(this)![0].ToolTipText = TrayIconToolTipTitle;
+			TrayIcon.GetIcons(this)![0].ToolTipText = _preReleaseViewModel.WindowTitle;
 
 			try
 			{
@@ -947,7 +949,7 @@ namespace UnrealToolbox
 		{
 			Window window = new Window
 			{
-				Title = title,
+				Title = _preReleaseViewModel.GetWindowTitle(title),
 				Icon = _normalIcon,
 				// Minimum chrome padding so plugin content never sits flush against the window edges; content may add more.
 				Padding = new Thickness(16),
@@ -1104,8 +1106,8 @@ namespace UnrealToolbox
 				_ => _normalIcon
 			};
 			trayIcon.ToolTipText = messages.Count == 0
-				? TrayIconToolTipTitle
-				: $"{TrayIconToolTipTitle}\n{String.Join("\n", messages)}";
+				? _preReleaseViewModel.WindowTitle
+				: $"{_preReleaseViewModel.WindowTitle}\n{String.Join("\n", messages)}";
 		}
 	}
 }

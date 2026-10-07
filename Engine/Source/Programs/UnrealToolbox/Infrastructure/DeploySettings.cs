@@ -34,6 +34,13 @@ namespace UnrealToolbox
 		public string ToolId { get; set; } = "unreal-toolbox";
 	}
 
+	class PreReleaseDeploySettings
+	{
+		public string SourceNote { get; set; } = String.Empty;
+		public string SupportUrl { get; set; } = String.Empty;
+		public string ReleaseGuidance { get; set; } = String.Empty;
+	}
+
 	class TelemetryDeploySettings
 	{
 		public bool Enabled { get; set; } = false;
@@ -107,6 +114,7 @@ namespace UnrealToolbox
 		public ToolExtensionCommandDeploySettings? Query { get; set; }
 		public List<ToolExtensionCommandDeploySettings> PreInstall { get; set; } = new List<ToolExtensionCommandDeploySettings>();
 		public ToolExtensionCommandDeploySettings? Install { get; set; }
+		public ToolExtensionCommandDeploySettings? Update { get; set; }
 		public ToolExtensionCommandDeploySettings? Uninstall { get; set; }
 	}
 
@@ -144,6 +152,7 @@ namespace UnrealToolbox
 		public GitHubMarketplaceDeploySettings GitHubMarketplace { get; set; } = new GitHubMarketplaceDeploySettings();
 		public UnrealGameSyncMarketplaceDeploySettings UnrealGameSyncMarketplace { get; set; } = new UnrealGameSyncMarketplaceDeploySettings();
 		public SelfUpdateDeploySettings SelfUpdate { get; set; } = new SelfUpdateDeploySettings();
+		public PreReleaseDeploySettings? PreRelease { get; set; } = new PreReleaseDeploySettings();
 		public TelemetryDeploySettings Telemetry { get; set; } = new TelemetryDeploySettings();
 		public SentryDeploySettings? Sentry { get; set; } = new SentryDeploySettings();
 		public ToolExtensionsDeploySettings ToolExtensions { get; set; } = new ToolExtensionsDeploySettings();

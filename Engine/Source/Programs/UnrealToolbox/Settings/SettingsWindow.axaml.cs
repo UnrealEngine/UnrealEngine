@@ -2,8 +2,10 @@
 
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using UnrealToolbox.Plugins.Tools;
 
 namespace UnrealToolbox
@@ -19,27 +21,44 @@ namespace UnrealToolbox
 		const string AboutTag = "UnrealToolbox.About";
 
 		readonly IServiceProvider? _serviceProvider;
+		readonly ILogger<SettingsWindow>? _logger;
+		readonly PreReleaseViewModel? _preReleaseViewModel;
+		readonly Func<bool> _getSystemAnimationsEnabled;
+		readonly DispatcherTimer _animationPreferenceTimer;
 		readonly Dictionary<string, IToolboxPlugin> _typeToPlugin = new Dictionary<string, IToolboxPlugin>();
 		readonly Dictionary<IToolboxPlugin, Control> _pluginPages = new Dictionary<IToolboxPlugin, Control>();
 
 		AboutPage? _aboutPage;
 		GeneralSettingsPage? _generalSettingsPage;
+		bool _animationPreferenceQueryFailed;
 
 		public SettingsWindow()
 			: this(null!)
 		{ }
 
-		public SettingsWindow(IServiceProvider serviceProvider)
+		public SettingsWindow(IServiceProvider serviceProvider, Func<bool>? getSystemAnimationsEnabled = null, DispatcherTimer? animationPreferenceTimer = null)
 		{
 			InitializeComponent();
 			ConfigureRestrictedIcons();
 
+			_getSystemAnimationsEnabled = getSystemAnimationsEnabled ?? SystemAnimationSettings.AreAnimationsEnabled;
+			_animationPreferenceTimer = animationPreferenceTimer ?? new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+			_animationPreferenceTimer.Tick += OnAnimationPreferenceChanged;
 			_serviceProvider = serviceProvider;
+			_logger = _serviceProvider?.GetService<ILogger<SettingsWindow>>();
+			_preReleaseViewModel = _serviceProvider?.GetService<PreReleaseViewModel>();
+			_preReleaseBadge.DataContext = _preReleaseViewModel;
+			if (_preReleaseBadge.Flyout is Flyout { Content: Control explanation })
+			{
+				explanation.DataContext = _preReleaseViewModel;
+			}
+			Title = _preReleaseViewModel?.WindowTitle ?? Title;
 			_aboutNavItem.DataContext = _serviceProvider?.GetService<SelfUpdateViewModel>();
 			_aboutNavItem.Tag = AboutTag;
 			_navView.SelectionChanged += NavView_SelectionChanged;
 
 			Activated += OnActivated;
+			Deactivated += OnDeactivated;
 
 			Refresh();
 		}
@@ -107,6 +126,12 @@ namespace UnrealToolbox
 
 		void OnActivated(object? sender, EventArgs e)
 		{
+			// Avalonia raises Activated before setting IsActive.
+			SetPreReleaseAnimationEnabled(_preReleaseViewModel?.IsPreRelease == true && GetSystemAnimationsEnabled());
+			if (_preReleaseViewModel?.IsPreRelease == true && !_animationPreferenceQueryFailed)
+			{
+				_animationPreferenceTimer.Start();
+			}
 			if (_serviceProvider != null)
 			{
 				bool updated = false;
@@ -119,6 +144,62 @@ namespace UnrealToolbox
 					Refresh();
 				}
 			}
+		}
+
+		void OnDeactivated(object? sender, EventArgs e)
+		{
+			_animationPreferenceTimer.Stop();
+			SetPreReleaseAnimationEnabled(false);
+		}
+
+		protected override void OnOpened(EventArgs e)
+		{
+			base.OnOpened(e);
+			Dispatcher.UIThread.Post(() =>
+			{
+				if (IsVisible && _preReleaseViewModel?.ShouldShowIntroduction == true)
+				{
+					_preReleaseBadge.Flyout?.ShowAt(_preReleaseBadge);
+				}
+			}, DispatcherPriority.Loaded);
+		}
+
+		void PreReleaseFlyout_Opened(object? sender, EventArgs e) => _preReleaseViewModel?.MarkIntroductionShown();
+
+		void PreReleaseDismiss_Click(object? sender, RoutedEventArgs e) => _preReleaseBadge.Flyout?.Hide();
+
+		void OnAnimationPreferenceChanged(object? sender, EventArgs e)
+		{
+			UpdatePreReleaseAnimation();
+		}
+
+		void UpdatePreReleaseAnimation()
+		{
+			SetPreReleaseAnimationEnabled(IsActive && _preReleaseViewModel?.IsPreRelease == true && GetSystemAnimationsEnabled());
+		}
+
+		bool GetSystemAnimationsEnabled()
+		{
+			if (_animationPreferenceQueryFailed)
+			{
+				return false;
+			}
+			try
+			{
+				return _getSystemAnimationsEnabled();
+			}
+			catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException or AccessViolationException))
+			{
+				_animationPreferenceQueryFailed = true;
+				_animationPreferenceTimer.Stop();
+				_logger?.LogWarning(exception, "Unable to read system animation preferences. The Pre-Release glow is disabled for this window");
+				return false;
+			}
+		}
+
+		internal void SetPreReleaseAnimationEnabled(bool enabled)
+		{
+			_preReleaseGlow.Classes.Set("pulsing", enabled && _preReleaseViewModel?.IsPreRelease == true);
 		}
 
 		public void ShowPage(ToolboxPage page)
@@ -280,6 +361,9 @@ namespace UnrealToolbox
 
 		protected override void OnClosed(EventArgs e)
 		{
+			_animationPreferenceTimer.Stop();
+			_animationPreferenceTimer.Tick -= OnAnimationPreferenceChanged;
+			SetPreReleaseAnimationEnabled(false);
 			// Avalonia doesn't dispose UserControls; without this, pages that subscribe to
 			// long-lived services (e.g. ToolsSettingsPage → ToolsWindowViewModel → IToolCatalog,
 			// or GeneralSettingsPage → IHordeClientProvider) would be kept alive by those
