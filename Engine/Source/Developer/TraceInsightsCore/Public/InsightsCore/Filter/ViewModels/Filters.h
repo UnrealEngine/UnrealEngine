@@ -472,6 +472,7 @@ public:
 	UE_API void RegisterTabSpawner();
 	UE_API void UnregisterTabSpawner();
 	UE_API TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args);
+	UE_API bool CanSpawnTab(const FSpawnTabArgs& Args) const;
 
 	const TArray<TSharedPtr<FFilterGroupOperator>>& GetFilterGroupOperators() const { return FilterStorage.GetFilterGroupOperators(); }
 

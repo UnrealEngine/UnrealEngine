@@ -143,10 +143,19 @@ TSharedRef<SDockTab> FFilterService::SpawnTab(const FSpawnTabArgs& Args)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool FFilterService::CanSpawnTab(const FSpawnTabArgs& Args) const
+{
+	// The tab has no content of its own, so it cannot be spawned by layout restore.
+	return PendingWidget.IsValid();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FFilterService::RegisterTabSpawner()
 {
 	FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FilterConfiguratorTabId,
-		FOnSpawnTab::CreateRaw(this, &FFilterService::SpawnTab))
+		FOnSpawnTab::CreateRaw(this, &FFilterService::SpawnTab),
+		FCanSpawnTab::CreateRaw(this, &FFilterService::CanSpawnTab))
 		.SetDisplayName(LOCTEXT("FilterConfiguratorTabTitle", "Filter Configurator"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
 		.SetIcon(FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.ClassicFilterConfig"));

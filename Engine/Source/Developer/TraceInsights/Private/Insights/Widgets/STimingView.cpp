@@ -167,10 +167,6 @@ namespace UE::Insights::TimingProfiler
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint32 STimingView::TimingViewId = 0;
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 STimingView::STimingView()
 	: bScrollableTracksOrderIsDirty(false)
 	, FrameSharedState(MakeShared<FFrameSharedState>(this))
@@ -187,7 +183,6 @@ STimingView::STimingView()
 	, EdgeFrameCountY(0)
 	, WhiteBrush(FInsightsStyle::Get().GetBrush("WhiteBrush"))
 	, MainFont(FAppStyle::Get().GetFontStyle("SmallFont"))
-	, QuickFindTabId(TEXT("InsightsQuickFind"), TimingViewId++)
 {
 	DefaultTimeMarker->SetName(TEXT(""));
 	DefaultTimeMarker->SetColor(FLinearColor(0.85f, 0.5f, 0.03f, 0.5f));
@@ -237,6 +232,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, ThreadTimingSharedState.Get());
 	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, FrameSharedState.Get());
 
+	CloseQuickFindTab();
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(QuickFindTabId);
 }
 
@@ -469,8 +465,10 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 
 	BindCommands();
 
+	QuickFindTabId = FName(TEXT("InsightsQuickFind_") + ViewName.ToString());
 	FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(QuickFindTabId,
-		FOnSpawnTab::CreateSP(this, &STimingView::SpawnQuickFindTab))
+		FOnSpawnTab::CreateSP(this, &STimingView::SpawnQuickFindTab),
+		FCanSpawnTab::CreateSP(this, &STimingView::CanSpawnQuickFindTab))
 		.SetDisplayName(LOCTEXT("QuickFindTabTitle", "Quick Find"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
 		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Find"));
@@ -6116,6 +6114,14 @@ TSharedRef<SDockTab> STimingView::SpawnQuickFindTab(const FSpawnTabArgs& Args)
 	QuickFindWidgetWeakPtr = QuickFindWidgetSharedPtr;
 	QuickFindWidgetSharedPtr.Reset();
 	return DockTab;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::CanSpawnQuickFindTab(const FSpawnTabArgs& Args) const
+{
+	// The tab has no content of its own, so it cannot be spawned by layout restore.
+	return QuickFindWidgetSharedPtr.IsValid();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

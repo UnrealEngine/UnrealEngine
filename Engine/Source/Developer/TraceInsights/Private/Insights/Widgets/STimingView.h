@@ -642,6 +642,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void ClearFilters();
 
 	TSharedRef<SDockTab> SpawnQuickFindTab(const FSpawnTabArgs& Args);
+	bool CanSpawnQuickFindTab(const FSpawnTabArgs& Args) const;
 	void PopulateTrackSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
 	void PopulateTimerNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
 	void PopulateRegionNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
@@ -890,8 +891,7 @@ protected:
 	TSharedPtr<FFilterConfigurator> FilterConfigurator;
 	// Temporary custom filter to run timer search queries from context menus.
 	TSharedPtr<FFilterConfigurator> CustomFilterConfigurator;
-	static uint32 TimingViewId;
-	const FName QuickFindTabId;
+	FName QuickFindTabId;
 	bool bUpdateFilters = true;
 	bool bIsSimplifiedMode = false;
 	bool bAutoNavToFirstData = true;
