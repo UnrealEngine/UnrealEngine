@@ -15524,9 +15524,12 @@ private:
 #endif
             }
             SExprArgs CalleeArgs;
-            CalleeArgs.ArchetypeInstantiationContext = ExprArgs.ArchetypeInstantiationContext == ArchetypeInstantiationArgument ?
-                ConstructorInvocationCallee :
-                NotInArchetypeInstantiationContext;
+            if (ExprArgs.ArchetypeInstantiationContext == ArchetypeInstantiationArgument)
+            {
+                ULANG_ASSERT(_Context._Scope->GetKind() == CScope::EKind::ControlScope);
+                ULANG_ASSERT(static_cast<const CControlScope *>(_Context._Scope)->AsCaptureScopeNullable());
+                CalleeArgs.ArchetypeInstantiationContext = ConstructorInvocationCallee;
+            }
             CalleeArgs.ReadWriteContext = EReadWriteContext::Partial;
             if (ExprArgs.AnalysisContext == EAnalysisContext::ContextAlreadyAnalyzed)
             {
@@ -18034,12 +18037,9 @@ private:
         }
         else
         {
-            SExprArgs DefinitionArgs;
-            DefinitionArgs.ArchetypeInstantiationContext = ArchetypeInstantiationArgument;
             if (TSPtr<CExpressionBase> NewValue = AnalyzeExpressionAst(
                 Definition->Value().AsRef(),
-                ExprCtx.WithResultIsUsed(NegativeMemberValueType).With(ExprCtx.AllowedEffects.With(EEffect::suspends, false)),
-                DefinitionArgs))
+                ExprCtx.WithResultIsUsed(NegativeMemberValueType).With(ExprCtx.AllowedEffects.With(EEffect::suspends, false))))
             {
                 Definition->SetValue(Move(NewValue.AsRef()));
             }
