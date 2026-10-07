@@ -15,7 +15,3 @@
 
 // Total uint4 count of the per view instance constant buffer array (192 uint4 = 3072 bytes).
 #define ALV_INSTANCE_DATA_UINT4_COUNT	(ALV_MAX_INSTANCE_COUNT * ALV_UINT4_PER_INSTANCE)
-
-// ALVs diffuse capture is stored from the 8x8x6 cubebmap bottom mips in the ReflectionCubemap array.
-// This matches GDiffuseIrradianceResultMips.
-#define AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT	4

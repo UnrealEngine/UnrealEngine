@@ -2207,12 +2207,12 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 					{
 						if (CVarDiffuseIrradianceReference.GetValueOnRenderThread())
 						{
-							// Uses exhaustive convolution to 8x8 cube map mips and below and write them into ConvolvedCapture.
+							// Uses exhaustive convolution and write into ConvolvedCapture reserved diffuse mips.
 							ComputeDiffuseIrradianceReference(GraphBuilder, Inputs.Renderer->ShaderPlatform, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, ConvolvedCapture);
 						}
 						else
 						{
-							// Generates Spherical Harmonics from 32x32 mip, then evaluates that for the 8x8 cube map mips and below and write them into ConvolvedCapture.
+							// Generates Spherical Harmonics from 32x32 mip, then write into ConvolvedCapture reserved diffuse mips.
 							ComputeDiffuseIrradiance(GraphBuilder, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, nullptr, ConvolvedCapture);
 						}
 					}

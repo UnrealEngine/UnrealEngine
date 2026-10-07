@@ -339,6 +339,9 @@ RENDERCORE_API bool IsForwardShadingEnabled(const FStaticShaderPlatform Platform
 /** Return true if all forward shaded material should blend the interpolated sky boxes for higher quality. */
 RENDERCORE_API bool ForwardShadingForcesSkyLightCubemapBlending(const FStaticShaderPlatform Platform);
 
+/** Number of tail mips of an ambient lighting volume capture cubemap reserved for its diffuse irradiance result. See r.AmbientLightingVolume.DiffuseMipCount. */
+RENDERCORE_API int32 GetAmbientLightingVolumeDiffuseMipCount();
+
 /** Return true the sky light capture can affect the height fog. */
 RENDERCORE_API bool SupportsSkyLightCaptureAffectsHeightFogInScattering(const FStaticShaderPlatform Platform);
 

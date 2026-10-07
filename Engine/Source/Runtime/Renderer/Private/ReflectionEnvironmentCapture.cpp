@@ -7,7 +7,6 @@
 #include "ReflectionEnvironmentCapture.h"
 #include "CoreMinimal.h"
 
-#include "AmbientLightingVolumeDefinitions.h"
 #include "AmbientLightingVolumeSceneProxy.h"
 #include "CommonRenderResources.h"
 #include "Components/ActorComponent.h"
@@ -300,7 +299,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCubeShaderParameters, )
 	SHADER_PARAMETER(int32, SourceMipIndex)
 	SHADER_PARAMETER(int32, MipIndex)
 	SHADER_PARAMETER(int32, NumMips)
-	SHADER_PARAMETER(int32, FilterRemapMipsToIgnoreLowerDiffuseMips)
+	SHADER_PARAMETER(int32, ReservedDiffuseMipCount)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -522,7 +521,7 @@ void CreateCubeMips(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDG
 			PassParameters->MipIndex = MipIndex;
 			PassParameters->NumMips = NumMips;
 			PassParameters->SvPositionToUVScale = FVector2f(1.0f / MipSize, 1.0f / MipSize);
-			PassParameters->FilterRemapMipsToIgnoreLowerDiffuseMips = 0;
+			PassParameters->ReservedDiffuseMipCount = 0;
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(CubemapTexture, ERenderTargetLoadAction::ENoAction, MipIndex, CubeFace);
 
 			FPixelShaderUtils::AddFullscreenPass(
@@ -582,12 +581,16 @@ FRDGTexture* FilterCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMa
 	FRDGTexture* FilteredCubemapTexture = GraphBuilder.CreateTexture(SourceTexture->Desc, TEXT("FilteredCubemapTexture"));
 
 	const int32 NumMips = SourceTexture->Desc.NumMips;
-	check(!bALVWithDiffuseInLowerMip || NumMips > AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT);
-	const int32 NumMipsClamped = bALVWithDiffuseInLowerMip ? NumMips - AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT : NumMips;
+
+	// Ambient lighting volumes contributing diffuse store irradiance in the bottom mips (see GetAmbientLightingVolumeDiffuseMipCount), so those are
+	// skipped here and the specular convolution is remapped to the mips above them by the shader.
+	const int32 ReservedDiffuseMipCount = bALVWithDiffuseInLowerMip ? GetAmbientLightingVolumeDiffuseMipCount() : 0;
+	check(NumMips > ReservedDiffuseMipCount);
+	const int32 NumSpecularMips = NumMips - ReservedDiffuseMipCount;
 
 	TShaderMapRef<FCubeFilterPS> PixelShader(ShaderMap);
 
-	for (int32 MipIndex = 0; MipIndex < NumMipsClamped; MipIndex++)
+	for (int32 MipIndex = 0; MipIndex < NumSpecularMips; MipIndex++)
 	{
 		const int32 MipSize = 1 << (NumMips - MipIndex - 1);
 		const FIntRect ViewRect(0, 0, MipSize, MipSize);
@@ -601,7 +604,7 @@ FRDGTexture* FilterCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMa
 			PassParameters->MipIndex = MipIndex;
 			PassParameters->NumMips = NumMips;
 			PassParameters->SvPositionToUVScale = FVector2f(1.0f / MipSize, 1.0f / MipSize);
-			PassParameters->FilterRemapMipsToIgnoreLowerDiffuseMips = bALVWithDiffuseInLowerMip ? 1 : 0;
+			PassParameters->ReservedDiffuseMipCount = ReservedDiffuseMipCount;
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(FilteredCubemapTexture, ERenderTargetLoadAction::ENoAction, MipIndex, CubeFace);
 
 			FPixelShaderUtils::AddFullscreenPass(
@@ -638,7 +641,7 @@ void ConvolveCubeMap(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, uin
 			PassParameters->MipIndex = MipIndex;
 			PassParameters->NumMips = NumMips;
 			PassParameters->SvPositionToUVScale = FVector2f(1.0f / MipSize, 1.0f / MipSize);
-			PassParameters->FilterRemapMipsToIgnoreLowerDiffuseMips = 0;
+			PassParameters->ReservedDiffuseMipCount = 0;
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(RDGDstRenderTarget, ERenderTargetLoadAction::ENoAction, MipIndex, CubeFace);
 
 			FPixelShaderUtils::AddFullscreenPass(
@@ -1335,12 +1338,12 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 
 			if (CVarDiffuseReference && CVarDiffuseReference->GetValueOnAnyThread())
 			{
-				// Uses exhaustive convolution to 8x8 cube map mips and below and write them into ConvolvedCapture.
+				// Uses exhaustive convolution and write into ConvolvedCapture reserved diffuse mips.
 				ComputeDiffuseIrradianceReference(GraphBuilder, Scene.GetShaderPlatform(), ShaderMap, ScratchCube, ConvolvedCapture);
 			}
 			else
 			{
-				// Generates Spherical Harmonics from 32x32 mip, then evaluates that for the 8x8 cube map mips and below and write them into ConvolvedCapture.
+				// Generates Spherical Harmonics from 32x32 mip, then write into ConvolvedCapture reserved diffuse mips.
 				ComputeDiffuseIrradiance(GraphBuilder, ShaderMap, ScratchCube, nullptr, ConvolvedCapture);
 			}
 		}
@@ -1382,6 +1385,54 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 	});
 }
 
+void FReflectionEnvironmentSceneExtension::RefreshAllAmbientLightingVolumeWithDiffuseCapture()
+{
+	TArray<const UAmbientLightingVolumeComponent*> SharedSlotsToReset;
+
+	for (UAmbientLightingVolumeComponent* Comp : ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread)
+	{
+		if (!IsValid(Comp) || !Comp->SceneProxy || !Comp->SceneProxy->bSceneCaptureContributesDiffuse)
+		{
+			continue;
+		}
+
+		if (Comp->SceneProxy->FillMode == EReflectionCaptureFillMode::RuntimeCubemapCopy)
+		{
+			// Queue a renew for source cubemap.
+			ReflectionSceneData.PendingCubemapFills.AddUnique(Comp);
+			// Its shared slot must also be marked unfilled on the render thread,
+			SharedSlotsToReset.Add(Comp);
+		}
+		else
+		{
+			// Queue a new scene capture.
+			Comp->RefreshCapture();
+		}
+	}
+
+	if (SharedSlotsToReset.Num() > 0)
+	{
+		ENQUEUE_RENDER_COMMAND(ResetAmbientLightingVolumeSharedCubemapFills)(
+			[this, SharedSlotsToReset = MoveTemp(SharedSlotsToReset)](FRHICommandListImmediate& RHICmdList)
+		{
+			// ReflectionSceneData has scene lifetime so this is safe.
+			FReflectionEnvironmentSceneData& RenderThreadSceneData = ReflectionSceneData;
+
+			// Components are only used as keys, and should not be dereferenced
+			for (const UAmbientLightingVolumeComponent* ComponentKey : SharedSlotsToReset)
+			{
+				if (const FCaptureComponentSceneState* State = RenderThreadSceneData.AllocatedAmbientLightingVolumeState.Find(ComponentKey))
+				{
+					if (FReflectionEnvironmentSceneData::FSharedCubemapSlot* SharedSlot = !State->SharedCubemapHash.IsZero() ? RenderThreadSceneData.SharedCubemapSlots.Find(State->SharedCubemapHash) : nullptr)
+					{
+						SharedSlot->bFilled = false;
+					}
+				}
+			}
+		});
+	}
+}
+
 /**
  * Allocates reflection captures in the scene's reflection cubemap array and updates them by recapturing the scene.
  * Existing captures will only be uploaded. Must be called from the game thread.
@@ -1389,6 +1440,21 @@ static void DispatchCubemapCaptureFill(FScene& Scene, FAmbientLightingVolumeScen
 void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent*>& NewBakedCaptures, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick)
 {
 	const bool bIsEditorScene = Scene.bIsEditorScene;
+
+#if WITH_EDITOR
+	const int32 NewDiffuseMipCount = GetAmbientLightingVolumeDiffuseMipCount();
+	if (ReflectionSceneData.AmbientLightingVolumeDiffuseMipCountGameThread == INDEX_NONE)
+	{
+		// Initialisation
+		ReflectionSceneData.AmbientLightingVolumeDiffuseMipCountGameThread = NewDiffuseMipCount;
+	}
+	else if (ReflectionSceneData.AmbientLightingVolumeDiffuseMipCountGameThread != NewDiffuseMipCount)
+	{
+		// Recapture all ALVs contributing diffuse when r.AmbientLightingVolume.DiffuseMipCount changes.
+		ReflectionSceneData.AmbientLightingVolumeDiffuseMipCountGameThread = NewDiffuseMipCount;
+		RefreshAllAmbientLightingVolumeWithDiffuseCapture();
+	}
+#endif
 
 	UAmbientLightingVolumeComponent* RuntimeCaptureToUpdate = nullptr;
 	int32 RuntimeCaptureTimesliceFirst = 0;
@@ -3224,7 +3290,7 @@ void ComputeSpecifiedCubemapColorScale(
 				PassParameters->MipIndex = MipIndex;
 				PassParameters->NumMips = NumMips;
 				PassParameters->SvPositionToUVScale = FVector2f(1.0f / MipSize, 1.0f / MipSize);
-				PassParameters->FilterRemapMipsToIgnoreLowerDiffuseMips = 0;
+				PassParameters->ReservedDiffuseMipCount = 0;
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(ReflectionMaxLuminanceCubeTexture, ERenderTargetLoadAction::ENoAction, MipIndex, CubeFace);
 
 				FPixelShaderUtils::AddFullscreenPass(

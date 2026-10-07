@@ -745,6 +745,19 @@ static FAutoConsoleVariableRef CVarForwardShading(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 	); 
 
+static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeDiffuseMipCount(
+	TEXT("r.AmbientLightingVolume.DiffuseMipCount"),
+	4,
+	TEXT("Number of tail mips of an ambient lighting volume capture cubemap reserved for its diffuse irradiance result (default 4, Bounded in [1,4] mapping to a resolution in from 1x1 to 8x8).\n")
+	TEXT("Changing this at runtime recaptures every ambient lighting volume contributing diffuse when in editor."),
+	ECVF_RenderThreadSafe
+	);
+
+int32 GetAmbientLightingVolumeDiffuseMipCount()
+{
+	return FMath::Clamp(CVarAmbientLightingVolumeDiffuseMipCount.GetValueOnAnyThread(), 1, 4);
+}
+
 static TAutoConsoleVariable<int32> CVarGBufferDiffuseSampleOcclusion(
 	TEXT("r.GBufferDiffuseSampleOcclusion"), 0,
 	TEXT("Whether the gbuffer contain occlusion information for individual diffuse samples."),

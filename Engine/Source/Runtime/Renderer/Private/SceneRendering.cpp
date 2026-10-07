@@ -2111,6 +2111,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	}
 
 	ViewUniformShaderParameters.ReflectionCubemapMaxMip = FMath::FloorLog2(UReflectionCaptureComponent::GetReflectionCaptureSize());
+	ViewUniformShaderParameters.AmbientLightingVolumeDiffuseMipCount = GetAmbientLightingVolumeDiffuseMipCount();
 
 	ViewUniformShaderParameters.ShowDecalsMask = Family->EngineShowFlags.Decals ? 1.0f : 0.0f;
 

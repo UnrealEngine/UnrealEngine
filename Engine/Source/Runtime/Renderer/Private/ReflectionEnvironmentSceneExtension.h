@@ -343,6 +343,13 @@ public:
 
 	/** Game thread tracking of what size cubemaps are in the cubemap array. */
 	int32 ReflectionCaptureSizeGameThread;
+
+	/**
+	 * Game thread tracking of the r.AmbientLightingVolume.DiffuseMipCount last value. INDEX_NONE when not initialised. 
+	 * When it changes, every volume contributing diffuse is captured again to respect the new mip layout.
+	 */
+	int32 AmbientLightingVolumeDiffuseMipCountGameThread;
+
 	int32 DesiredReflectionCaptureSizeGameThread;
 
 	/** Singleton actor used for runtime captures.  A scene capture is used, as these are more optimized than the editor reflection capture logic. */
@@ -393,6 +400,7 @@ public:
 		CubemapArray(InShaderPlatform),
 		MaxAllocatedReflectionCubemapsGameThread(0),
 		ReflectionCaptureSizeGameThread(0),
+		AmbientLightingVolumeDiffuseMipCountGameThread(INDEX_NONE),
 		DesiredReflectionCaptureSizeGameThread(0),
 		RuntimeCaptureTimesliceComponent(nullptr),
 		RuntimeCaptureTimesliceFaceCount_GT(0),
@@ -550,6 +558,8 @@ public:
 
 private:
 	friend class FReflectionEnvironmentSceneExtensionUpdater;
+
+	void RefreshAllAmbientLightingVolumeWithDiffuseCapture();
 
 	// Mutable so CacheReflectionCaptures can refresh the cache from the const scene access relevance tasks have.
 	mutable TPrimitiveIdBasedArray<FPrimitiveReflectionState> PrimitiveStates;

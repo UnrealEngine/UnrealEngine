@@ -20,19 +20,10 @@
 #include "CommonRenderResources.h"
 #include "PixelShaderUtils.h"
 #include "GenerateMips.h"
-#include "AmbientLightingVolumeDefinitions.h"
+#include "RenderUtils.h"
 
 // For non-reference implementation, Mipmap size diffuse irradiance SH is computed from
 static const int32 GDiffuseIrradianceCubemapSize = 32;
-
-// For reference implementation, Mipmap index diffuse irradiance cube map is computed from (relative to lowest mip, so 0 == 1x1 mip, 3 == 8x8 mip).
-// In testing, no visual difference was noted between using the 32x32 and 8x8 mip.
-static const int32 GDiffuseIrradianceReferenceMip = 3;
-
-// The number of tail mips diffuse irradiance is written back to.
-static const int32 GDiffuseIrradianceResultMips = 4;
-
-static_assert(GDiffuseIrradianceResultMips == AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT);
 
 int32 GetDiffuseConvolutionSourceMip(FRDGTexture* Texture)
 {
@@ -284,7 +275,8 @@ void ComputeDiffuseIrradiance(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shade
 			return;
 		}
 
-		for (int32 MipLog2 = 0; MipLog2 < FMath::Min(GDiffuseIrradianceResultMips, LightingNumMips); MipLog2++)
+		const int32 DiffuseMipCount = GetAmbientLightingVolumeDiffuseMipCount();
+		for (int32 MipLog2 = 0; MipLog2 < FMath::Min(DiffuseMipCount, LightingNumMips); MipLog2++)
 		{
 			int32 MipSize = 1 << MipLog2;
 
@@ -306,12 +298,14 @@ void ComputeDiffuseIrradiance(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shade
 
 void ComputeDiffuseIrradianceReference(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FGlobalShaderMap* ShaderMap, FRDGTexture* LightingSource, FRDGTexture* LightingDest)
 {
-	
-	const int32 SourceMipLog2 = FMath::Clamp(GDiffuseIrradianceReferenceMip, 0, LightingSource->Desc.NumMips - 1);
+	const int32 DiffuseMipCount = GetAmbientLightingVolumeDiffuseMipCount();
+	const int32 DiffuseReferenceMipLevel = DiffuseMipCount - 1;
+
+	const int32 SourceMipLog2 = FMath::Clamp(DiffuseReferenceMipLevel, 0, LightingSource->Desc.NumMips - 1);
 	int32 SourceMipSize = 1 << SourceMipLog2;
 	int32 SourceNumMips = LightingSource->Desc.NumMips;
 
-	const int32 DestMipLog2 = FMath::Min(GDiffuseIrradianceResultMips - 1, LightingDest->Desc.NumMips - 1);		// Log2 size of max mip actually written to
+	const int32 DestMipLog2 = FMath::Min(DiffuseReferenceMipLevel, LightingDest->Desc.NumMips - 1);		// Log2 size of max mip actually written to
 	int32 DestMipSize = 1 << DestMipLog2;
 	int32 DestNumMips = LightingDest->Desc.NumMips;
 

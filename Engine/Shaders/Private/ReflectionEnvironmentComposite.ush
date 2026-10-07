@@ -189,17 +189,18 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 			{
 			#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && DIFFUSE_FROM_CAPTURE
 				// Make sure specular reflection never sample the bottom of the mip chain for ambient lighting volume captures because it is reserved for diffuse.
-				// And Roughness 1 must land on the last specular mip (NumMips - 1 - DIFFUSE_MIP).
+				// And Roughness 1 must land on the last specular mip (ReflectionCubemapMaxMip - AmbientLightingVolumeDiffuseMipCount).
 				if (bIsAmbientLightingVolumeCapture && bCaptureContributesDiffuse)
 				{
 					CaptureSpecularMip = ComputeReflectionCaptureMipFromRoughness(Roughness,
-						View.ReflectionCubemapMaxMip - (AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT - 1 - REFLECTION_CAPTURE_ROUGHEST_MIP));
+						View.ReflectionCubemapMaxMip - (View.AmbientLightingVolumeDiffuseMipCount - 1 - REFLECTION_CAPTURE_ROUGHEST_MIP));
 				}
 			#endif
 				float4 Sample = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedSpecularCaptureVector, CaptureArrayIndex), CaptureSpecularMip);
 
 			#if DIFFUSE_FROM_CAPTURE
-				float CaptureDiffuseMip = View.ReflectionCubemapMaxMip - (AMBIENTLIGHTINGVOLUME_DIFFUSE_MIP_COUNT - 1);
+				// Diffuse irradiance is stored at the bottom mip chain, we sample the largest size available.
+				float CaptureDiffuseMip = View.ReflectionCubemapMaxMip - (View.AmbientLightingVolumeDiffuseMipCount - 1);
 				half3 DiffuseSample = ReflectionStruct.ReflectionCubemap.SampleLevel(ReflectionStruct.ReflectionCubemapSampler, float4(ProjectedDiffuseCaptureVector, CaptureArrayIndex), CaptureDiffuseMip).rgb;
 
 				// Smooth blend on refresh.  PositionLow.w packs the source cubemap array index (integer part) and the
