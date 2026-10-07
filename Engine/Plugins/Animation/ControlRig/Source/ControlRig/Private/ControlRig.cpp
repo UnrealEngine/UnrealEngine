@@ -3033,7 +3033,9 @@ void UControlRig::HandleHierarchyModified(ERigHierarchyNotification InNotificati
 		{
 			if(FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InSubject.ElementKey))
 			{
-				ControlModified().Broadcast(this, ControlElement, FRigControlModifiedContext(EControlRigSetKey::Never));
+				FRigControlModifiedContext Context(EControlRigSetKey::Never);
+				Context.bSettingsOrShapeChange = true;
+				ControlModified().Broadcast(this, ControlElement, Context);
 			}
 			break;
 		}

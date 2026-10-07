@@ -747,6 +747,11 @@ void UTransformableControlHandle::OnControlModified(
 		return;
 	}
 
+	if (InContext.bSettingsOrShapeChange)
+	{
+		return;
+	}
+
 	const bool bThisControl = InControl->GetFName() == ControlName;
 	const EHandleEvent Event = InContext.bConstraintUpdate ? EHandleEvent::GlobalTransformUpdated : EHandleEvent::LocalTransformUpdated;
 	if (Event == EHandleEvent::LocalTransformUpdated && !bThisControl)
