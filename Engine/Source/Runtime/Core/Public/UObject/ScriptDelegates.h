@@ -552,6 +552,19 @@ public:
 	}
 
 	/**
+	 * Checks whether this delegate should be dropped when saving: like IsCompactable, but also true when the bound
+	 * object is marked as garbage, so the saved invocation list matches what garbage elimination would leave
+	 * behind whether or not a garbage collect has run since the object was marked.
+	 *
+	 * @return  True if the delegate must not be serialized
+	 */
+	inline bool IsCompactableForNonRefSave() const
+	{
+		FReadAccessScope ReadScope = GetReadAccessScope();
+		return FunctionName == NAME_None || !Object.IsValid();
+	}
+
+	/**
 	 * Unbinds this delegate
 	 */
 	void Unbind()
@@ -1492,11 +1505,24 @@ private:
 			// Don't do this in place because we don't want to require a write lock
 			typedef TArray<UnicastDelegateType, TInlineAllocator<4>> FInlineInvocationList;
 			FInlineInvocationList CompactedList;
-			for (const UnicastDelegateType& Delegate : D.InvocationList)
+			if (Ar.IsObjectReferenceCollector())
 			{
-				if (!Delegate.IsCompactable())
+				for (const UnicastDelegateType& Delegate : D.InvocationList)
 				{
-					CompactedList.Add(Delegate);
+					if (!Delegate.IsCompactable())
+					{
+						CompactedList.Add(Delegate);
+					}
+				}
+			}
+			else
+			{
+				for (const UnicastDelegateType& Delegate : D.InvocationList)
+				{
+					if (!Delegate.IsCompactableForNonRefSave())
+					{
+						CompactedList.Add(Delegate);
+					}
 				}
 			}
 			SerializeInvocationListWithSchema(Ar, CompactedList UE_IF_DYNAMIC_DELEGATE_PAYLOADS(, TargetSchema));
@@ -1519,8 +1545,15 @@ public:
 
 		if (UnderlyingArchive.IsSaving())
 		{
-			// When saving the delegate, clean up the list to make sure there are no bad object references
-			D.CompactInvocationList();
+			if (!UnderlyingArchive.IsObjectReferenceCollector())
+			{
+				// When saving the delegate for non-reference-collection, clean up the list to make sure there are no bad object references
+				D.CompactInvocationListForNonRefSave();
+			}
+			else
+			{
+				D.CompactInvocationList();
+			}
 		}
 
 		Slot << D.InvocationList;
@@ -1716,6 +1749,18 @@ protected:
 	{
 		InvocationList.RemoveAllSwap([](const UnicastDelegateType& Delegate){
 			return Delegate.IsCompactable();
+		});
+	}
+
+	/**
+	 * Cleans up any delegates in our invocation list that have expired or whose bound object is marked as garbage (performance is O(N)).
+	 * Used when saving to an archive that is not collecting references: garbage elimination would drop those bindings at the next
+	 * garbage collect, so keeping them would make the saved list depend on whether a collect has already run.
+	 */
+	void CompactInvocationListForNonRefSave() const
+	{
+		InvocationList.RemoveAllSwap([](const UnicastDelegateType& Delegate){
+			return Delegate.IsCompactableForNonRefSave();
 		});
 	}
 
