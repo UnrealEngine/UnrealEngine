@@ -149,6 +149,18 @@ public:
 
 			// Collect all other objects that reference any of them.
 			RecursiveRetrieveReferencers(ObjectsToReload);
+
+			// Collect the objects themselves too since FReferencerFinder never reports the referencees themselves as referencers,
+			// but objects in one reloaded package can reference objects in another.
+			{
+				FScopeLock PotentialReferencerObjectsLock(&PotentialReferencerObjectsCS);			
+
+				PotentialReferencerObjects.Reserve(PotentialReferencerObjects.Num() + ObjectsToReload.Num());
+				for (UObject* ObjectToReload : ObjectsToReload)
+				{
+					PotentialReferencerObjects.Emplace(MakeWeakObjectPtr(ObjectToReload));
+				}
+			}
 		}
 #endif
 	}
