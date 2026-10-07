@@ -625,6 +625,9 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			Config.bExcludeSuperProperties = true;
 			Config.bExtractArrays = Parameters.ContainerExtractorBehavior != EPCGContainerExtractorBehavior::FlattenLastAndDiscardNested;
 			Config.bDiscardLeafStructProperty = Parameters.StructExtractorBehavior == EPCGStructExtractorBehavior::ExtractRootOnly;
+#if WITH_EDITOR
+			Config.bApplyUserPropertyAccessRestriction = true;
+#endif // WITH_EDITOR
 			Config.MaxStructDepth = 0;
 			// Can only get exposed properties and visible if requested
 			if (Parameters.bPropertyNeedsToBeVisible)
@@ -920,6 +923,9 @@ bool PCGPropertyHelpers::ExtractAttributeSetToContainers(const UPCGParamData* In
 	// @todo_pcg: Support arrays
 	Config.bExtractArrays = false;
 	Config.MaxContainersNum = 1; // Do not support more than 1 container deep.
+#if WITH_EDITOR
+	Config.bApplyUserPropertyAccessRestriction = true;
+#endif // WITH_EDITOR
 	TArray<FPCGSettingsOverridableParam> AllProperties = PCGSettingsHelpers::GetAllOverridableParams(InStruct, Config);
 	
 	// Keep track of all the matched attributes and ambiguities.

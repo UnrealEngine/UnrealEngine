@@ -112,7 +112,10 @@ namespace PCGSettingsHelpers
 				bool bValid = true;
 
 #if WITH_EDITOR
-				bValid = PCGPropertyHelpers::IsPropertyAccessAllowed(InClass, Property);
+				if (InConfig.bApplyUserPropertyAccessRestriction)
+				{
+					bValid &= PCGPropertyHelpers::IsPropertyAccessAllowed(InClass, Property);
+				}
 
 				auto HasMetadata = [Property](const TArray<FName>& InValues, bool bIsConjunction) -> bool
 				{

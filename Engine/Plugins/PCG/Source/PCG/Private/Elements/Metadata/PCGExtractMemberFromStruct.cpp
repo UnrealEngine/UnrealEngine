@@ -144,6 +144,9 @@ void PCGExtractMemberFromStruct::ExtractMemberFromStruct(const PCGExtractMemberF
 			Config.MaxStructDepth = 0;
 			Config.bExtractArrays = true;
 			Config.bDiscardLeafStructProperty = false;
+#if WITH_EDITOR
+			Config.bApplyUserPropertyAccessRestriction = true;
+#endif // WITH_EDITOR
 			
 			const UScriptStruct* Struct = PropertyChain.IsEmpty() ? CastChecked<UScriptStruct>(AccessorDesc.ValueTypeObject) : CastFieldChecked<FStructProperty>(PropertyChain.Last())->Struct;
 

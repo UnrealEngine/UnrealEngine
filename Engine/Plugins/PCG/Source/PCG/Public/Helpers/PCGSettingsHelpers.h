@@ -160,6 +160,9 @@ namespace PCGSettingsHelpers
 		// If the exclude values is a conjunction (all values need to be present to discard), or disjunction (any values needs to be present to discard)
 		UE_DEPRECATED(5.8, "Replaced by custom logic in ShouldKeepPropertyFunc")
 		bool bExcludeMetadataIsConjunction = false;
+
+		// Discard properties rejected by the user property access restriction.
+		bool bApplyUserPropertyAccessRestriction = false;
 #endif // WITH_EDITOR
 
 		UE_DEPRECATED(5.8, "Replaced by custom logic in ShouldKeepPropertyFunc")
