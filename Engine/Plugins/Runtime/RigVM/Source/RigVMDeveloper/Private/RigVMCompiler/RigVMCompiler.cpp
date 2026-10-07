@@ -1929,7 +1929,7 @@ bool FRigVMCompilerWorkData::RemapInstructionAt(
 	const FRigVMFunctionCompilationData* InCompilationData,
 	FRigVMByteCode& InNewByteCode,
 	const FRigVMInstructionArray& InNewInstructions,
-	const URigVMFunctionReferenceNode* InFunctionReferenceNode,
+	const FRigVMCallstack& InFunctionReferenceCallstack,
 	const TFunction<int32(const int32&)>& InRemapInstructionIndex,
 	const TFunction<FRigVMOperand(const FRigVMOperand&)>& InRemapOperand,
 	const TFunction<int32(const int32&)>& InRemapBranchIndex,
@@ -1996,19 +1996,23 @@ bool FRigVMCompilerWorkData::RemapInstructionAt(
 			if (Callstack->Num() > 1)
 			{
 				FRigVMCallstack InstructionCallstack;
-				InstructionCallstack.Stack = *Callstack;
-				if (InFunctionReferenceNode)
+				if (InFunctionReferenceCallstack.Num() > 0)
 				{
-					InstructionCallstack.Stack[0] = TWeakObjectPtr<UObject>(const_cast<URigVMFunctionReferenceNode*>(InFunctionReferenceNode));
+					InstructionCallstack = InFunctionReferenceCallstack;
+					InstructionCallstack.Stack.Append(&(*Callstack)[1], Callstack->Num() - 1);
+				}
+				else
+				{
+					InstructionCallstack.Stack = *Callstack;
 				}
 				InNewByteCode.SetSubject(NewInstruction.Index, InstructionCallstack.GetCallPath(), InstructionCallstack.GetStack());
 			}
 		}
 
 		// also store the instruction for the subject so that profiling can determine the cost of functions.
-		if (InFunctionReferenceNode)
+		if (const UObject* FunctionReferenceNode = InFunctionReferenceCallstack.Last())
 		{
-			InNewByteCode.AddInstructionForSubject(const_cast<URigVMFunctionReferenceNode*>(InFunctionReferenceNode), NewInstruction.Index);
+			InNewByteCode.AddInstructionForSubject(const_cast<UObject*>(FunctionReferenceNode), NewInstruction.Index);
 		}
 	}
 
@@ -4406,7 +4410,7 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 				InFunctionCompilationData,
 				ByteCode,
 				Instructions,
-				nullptr,
+				FRigVMCallstack(),
 				RemapInstructionIndex,
 				RemapOperandForByteCode,
 				RemapBranchInfoIndex,
@@ -6314,7 +6318,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 				FunctionCompilationData,
 				ByteCode,
 				Instructions,
-				FunctionReferenceNode,
+				FuncRefCallstack,
 				RemapInstructionIndex,
 				RemapOperand,
 				RemapBranchIndex,
