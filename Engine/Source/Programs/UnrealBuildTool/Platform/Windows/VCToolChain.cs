@@ -3684,6 +3684,12 @@ namespace UnrealBuildTool
 			return SourceArguments.Where(Argument => Argument.StartsWith('/') && !PGOIgnoredLinkerSwitch.Any(Switch => Argument.StartsWith(Switch, StringComparison.OrdinalIgnoreCase)));
 		}
 
+		// PGO metadata sidecars are shared by every binary linked against the same profile, and binaries are linked in parallel
+		// (e.g. merged modules), so writes must be serialized.
+		// TODO: Each binary still redundantly rewrites the same sidecars; this is cheap for monolithic and merged-module builds but
+		// scales with binary count for fully modular builds. Consider writing them once per target instead.
+		private static readonly Lock PGOMetadataLock = new();
+
 		protected virtual void AddPGOLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments)
 		{
 			bool bPGOOptimize = LinkEnvironment.bPGOOptimize;
@@ -3696,7 +3702,10 @@ namespace UnrealBuildTool
 				VersionNumber CompilerVersion = EnvVars.Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
 				string[] CompilerVersionLines = { EnvVars.Compiler.ToString(), CompilerVersion.ToString() };
 				FileReference CompilerVersionFile = WindowsPGOMetadata.GetCompilerInfoFile(LinkEnvironment.PGOProfileFile);
-				Utils.WriteFileIfChanged(CompilerVersionFile, CompilerVersionLines, Logger);
+				lock (PGOMetadataLock)
+				{
+					Utils.WriteFileIfChanged(CompilerVersionFile, CompilerVersionLines, Logger);
+				}
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsMSVC())
@@ -3712,7 +3721,10 @@ namespace UnrealBuildTool
 					if (bPGOProfile)
 					{
 						// save the latest linker arguments for /GENPROFILE alongside the PGO data
-						Utils.WriteFileIfChanged(PGOProfileLinkArgsFile, PGOArguments, Logger);
+						lock (PGOMetadataLock)
+						{
+							Utils.WriteFileIfChanged(PGOProfileLinkArgsFile, PGOArguments, Logger);
+						}
 					}
 					else if (bPGOOptimize && Target.WindowsPlatform.bIgnoreStalePGOData && FileReference.Exists(PGOProfileLinkArgsFile))
 					{
