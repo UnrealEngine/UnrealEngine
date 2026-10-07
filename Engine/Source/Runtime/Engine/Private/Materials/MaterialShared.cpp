@@ -6,6 +6,7 @@
 
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"
+#include "MaterialTracing.h"
 #include "ShaderCompilerCore.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Stats/StatsMisc.h"
@@ -5177,6 +5178,9 @@ void FMaterial::GetShaderTypes(const FPlatformTypeLayoutParameters& LayoutParams
 #endif
 
 FMaterialUpdateContext::FMaterialUpdateContext(uint32 Options, EShaderPlatform InShaderPlatform)
+#if UE_RENDER_TRACING_ENABLED
+	: TraceScope(Options)
+#endif
 {
 	bool bReregisterComponents = (Options & EOptions::ReregisterComponents) != 0;
 	bool bRecreateRenderStates = ((Options & EOptions::RecreateRenderStates) != 0) && FApp::CanEverRender();
@@ -5193,6 +5197,19 @@ FMaterialUpdateContext::FMaterialUpdateContext(uint32 Options, EShaderPlatform I
 	{
 		ComponentRecreateRenderStateContext = MakeUnique<FGlobalComponentRecreateRenderStateContext>();
 	}
+
+#if UE_RENDER_TRACING_ENABLED
+	// Set here rather than in the destructor because the component contexts recreate the render state even if the destructor returns early.
+	if (ComponentReregisterContext)
+	{
+		TraceScope.RefreshMode = static_cast<uint8>(RenderTracing::EMaterialUpdateRefreshMode::ReregisterComponents);
+	}
+	else if (ComponentRecreateRenderStateContext)
+	{
+		TraceScope.RefreshMode = static_cast<uint8>(RenderTracing::EMaterialUpdateRefreshMode::RecreateRenderStates);
+	}
+#endif
+
 	if (bSyncWithRenderingThread)
 	{
 		FlushRenderingCommands();
@@ -5240,6 +5257,8 @@ FMaterialUpdateContext::~FMaterialUpdateContext()
 		return;
 	}
 
+	IF_RENDER_TRACING_ENABLED(TraceScope.bProcessed = true);
+
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
 	// Flush rendering commands even though we already did so in the constructor.
@@ -5263,7 +5282,28 @@ FMaterialUpdateContext::~FMaterialUpdateContext()
 			UMaterial* Material = *It;
 			MaterialResourcesToUpdate.Append(Material->MaterialResources);
 		}
+
+		IF_RENDER_TRACING_ENABLED(TraceScope.RefreshMode = static_cast<uint8>(RenderTracing::EMaterialUpdateRefreshMode::StaticDrawLists));
 	}
+
+#if UE_RENDER_TRACING_ENABLED
+	// The materials updated by the context. In StaticDrawLists mode they also select the primitives whose cached draw commands are rebuilt. The
+	// static permutation resources added by UpdateInstance() below aren't traced because they never widen that selection: the dependencies of an
+	// instance always include its base material.
+	if (TraceScope.UpdateID != 0)
+	{
+		for (const UMaterial* Material : UpdatedMaterials)
+		{
+			for (const FMaterialResource* MaterialResource : Material->MaterialResources)
+			{
+				if (MaterialResource)
+				{
+					RenderTracing::MaterialUpdateMaterial(TraceScope.UpdateID, *MaterialResource);
+				}
+			}
+		}
+	}
+#endif
 
 	// Go through all loaded material instances and recompile their static permutation resources if needed
 	// This is necessary since the parent UMaterial stores information about how it should be rendered, (eg bUsesDistortion)
@@ -5319,6 +5359,9 @@ FMaterialUpdateContext::~FMaterialUpdateContext()
 				MaterialResourcesToUpdate.Append(MI->StaticPermutationMaterialResources);
 			}
 		}
+
+		IF_RENDER_TRACING_ENABLED(RenderTracing::MaterialUpdateInstanceRecached(TraceScope.UpdateID, *MI));
+
 		InstancesToUpdate.Remove(MI);
 	};
 
@@ -5951,7 +5994,7 @@ void FMaterialResourceProxyReader::Initialize(
 
 typedef TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>> FMaterialsToUpdateMap;
 
-void SetShaderMapsOnMaterialResources_RenderThread(FRHICommandListImmediate& RHICmdList, FMaterialsToUpdateMap& MaterialsToUpdate)
+void SetShaderMapsOnMaterialResources_RenderThread(FRHICommandListImmediate& RHICmdList, FMaterialsToUpdateMap& MaterialsToUpdate, uint64 MaterialUpdateID)
 {
 	SCOPE_CYCLE_COUNTER(STAT_Scene_SetShaderMapsOnMaterialResources_RT);
 
@@ -5969,6 +6012,8 @@ void SetShaderMapsOnMaterialResources_RenderThread(FRHICommandListImmediate& RHI
 		bUpdateFeatureLevel[Material->GetFeatureLevel()] = true;
 	}
 
+	IF_RENDER_TRACING_ENABLED(RenderTracing::MaterialUpdateShaderMapsApplied(MaterialUpdateID, MaterialsToUpdate.Num(), bUpdateFeatureLevel));
+
 	// Iterate through all loaded material render proxies and recache their uniform expressions if needed
 	// This search does not scale well, but is only used when uploading async shader compile results
 	for (int32 FeatureLevelIndex = 0; FeatureLevelIndex < UE_ARRAY_COUNT(bUpdateFeatureLevel); ++FeatureLevelIndex)
@@ -5985,7 +6030,7 @@ void SetShaderMapsOnMaterialResources_RenderThread(FRHICommandListImmediate& RHI
 				// Using ContainsByHash so we can pass a raw-ptr to TMap method that wants a TRefCountPtr
 				if (Material && Material->GetRenderingThreadShaderMap() && MaterialsToUpdate.ContainsByHash(GetTypeHash(Material), Material))
 				{
-					MaterialProxy->CacheUniformExpressions(RHICmdList, true);
+					MaterialProxy->CacheUniformExpressions(RHICmdList, true, MaterialUpdateID);
 				}
 			}
 		}
@@ -6002,7 +6047,7 @@ bool UE::MaterialInterface::Private::AreShaderMapUpdatesComplete()
 	return GPendingMaterialShaderMapUpdates.Load() == 0;
 }
 
-void FMaterial::SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>>& MaterialsToUpdate)
+void FMaterial::SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>>& MaterialsToUpdate, uint64 MaterialUpdateID)
 {
     // Proxies can register after this point, so a snapshot of their parents cannot protect the later render-thread scan.
 	++GPendingMaterialShaderMapUpdates;
@@ -6011,6 +6056,7 @@ void FMaterial::SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMateri
 	{
 		FMaterial* Material = It.Key;
 		const TRefCountPtr<FMaterialShaderMap>& ShaderMap = It.Value;
+		IF_RENDER_TRACING_ENABLED(RenderTracing::MaterialUpdateMaterial(MaterialUpdateID, *Material));
 		Material->GameThreadShaderMap = ShaderMap;
 		if (LIKELY(Material->GameThreadShaderMap))
 		{
@@ -6024,9 +6070,9 @@ void FMaterial::SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMateri
 	}
 
 	ENQUEUE_RENDER_COMMAND(FSetShaderMapOnMaterialResources)(
-	[InMaterialsToUpdate = MaterialsToUpdate](FRHICommandListImmediate& RHICmdList) mutable
+	[InMaterialsToUpdate = MaterialsToUpdate, MaterialUpdateID](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		SetShaderMapsOnMaterialResources_RenderThread(RHICmdList, InMaterialsToUpdate);
+		SetShaderMapsOnMaterialResources_RenderThread(RHICmdList, InMaterialsToUpdate, MaterialUpdateID);
 		// Release resource references before allowing their owners to finish destruction.
 		InMaterialsToUpdate.Empty();
 		--GPendingMaterialShaderMapUpdates;

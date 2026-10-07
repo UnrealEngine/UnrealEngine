@@ -8,6 +8,7 @@
 #include "RHIUniformBufferLayoutInitializer.h"
 #include "Stats/Stats.h"
 #include "RHIGlobals.h"
+#include "RHITracing.h"
 
 UE::TConsumeAllMpmcQueue<FRHIResource*> PendingDeletes;
 UE::TConsumeAllMpmcQueue<FRHIResource*> PendingDeletesWithLifetimeExtension;
@@ -464,11 +465,21 @@ FRHIUniformBufferLayout::FRHIUniformBufferLayout(const FRHIUniformBufferLayoutIn
 {
 }
 
+FRHIUniformBuffer::FRHIUniformBuffer(const FRHIUniformBufferLayout* InLayout)
+	: FRHIResource(RRT_UniformBuffer)
+	, Layout(InLayout)
+	, LayoutConstantBufferSize(InLayout->ConstantBufferSize)
+{
+	IF_RENDER_TRACING_ENABLED(RenderTracing::UniformBufferCreated(*this));
+}
+
 FRHIUniformBuffer::~FRHIUniformBuffer()
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	UE::RHI::UniformBufferContentMap::Remove(this);
 #endif
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::UniformBufferDestroyed(*this));
 }
 
 static bool GRHIUniformBufferContentMapEnable = false;

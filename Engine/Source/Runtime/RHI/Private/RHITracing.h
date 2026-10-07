@@ -26,6 +26,9 @@ void SetTranslateContext(const FRHICommandListBase& CmdList, const IRHIComputeCo
 void FinalizeTranslateJob(const void* TranslateJobID, bool bParallel, bool bUsingSubCmdLists);
 void SubmitTranslateJobs(TConstArrayView<void*> TranslateJobIDs, uint64 SubmissionID);
 
+void UniformBufferCreated(const FRHIUniformBuffer& Buffer);
+void UniformBufferDestroyed(const FRHIUniformBuffer& Buffer);
+
 }
 
 #endif

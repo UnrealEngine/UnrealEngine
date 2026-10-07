@@ -3,6 +3,7 @@
 #include "RHITracing.h"
 #include "Trace/Trace.inl"
 #include "HAL/PlatformTime.h"
+#include "RHIResources.h"
 
 #if UE_RENDER_TRACING_ENABLED
 
@@ -76,6 +77,14 @@ UE_TRACE_EVENT_END()
 RENDER_TRACE_EVENT_BEGIN(SubmitTranslateJobs)
 	UE_TRACE_EVENT_FIELD(uint64[], TranslateJobIDs)
 	UE_TRACE_EVENT_FIELD(uint64, SubmissionID)
+UE_TRACE_EVENT_END()
+
+RENDER_TRACE_EVENT_BEGIN(UniformBufferCreated)
+	UE_TRACE_EVENT_FIELD(uint64, UniformBufferID)
+UE_TRACE_EVENT_END()
+
+RENDER_TRACE_EVENT_BEGIN(UniformBufferDestroyed)
+	UE_TRACE_EVENT_FIELD(uint64, UniformBufferID)
 UE_TRACE_EVENT_END()
 
 namespace RenderTracing
@@ -257,6 +266,28 @@ void SubmitTranslateJobs(TConstArrayView<void*> TranslateJobIDs, uint64 Submissi
 	RENDER_TRACE_LOG(SubmitTranslateJobs)
 		<< RENDER_TRACE_ARRAY_VALUE(SubmitTranslateJobs, TranslateJobIDs, TranslateJobIDs, uint64)
 		<< RENDER_TRACE_VALUE(SubmitTranslateJobs, SubmissionID, SubmissionID);
+}
+
+void UniformBufferCreated(const FRHIUniformBuffer& Buffer)
+{
+	if (!IsEnabled(ERenderTracingChannels::MaterialCache))
+	{
+		return;
+	}
+
+	RENDER_TRACE_LOG(UniformBufferCreated)
+		<< RENDER_TRACE_VALUE(UniformBufferCreated, UniformBufferID, ToTraceID(&Buffer));
+}
+
+void UniformBufferDestroyed(const FRHIUniformBuffer& Buffer)
+{
+	if (!IsEnabled(ERenderTracingChannels::MaterialCache))
+	{
+		return;
+	}
+
+	RENDER_TRACE_LOG(UniformBufferDestroyed)
+		<< RENDER_TRACE_VALUE(UniformBufferDestroyed, UniformBufferID, ToTraceID(&Buffer));
 }
 
 }

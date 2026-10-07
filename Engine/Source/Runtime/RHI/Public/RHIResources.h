@@ -1267,11 +1267,7 @@ public:
 	FRHIUniformBuffer() = delete;
 
 	/** Initialization constructor. */
-	FRHIUniformBuffer(const FRHIUniformBufferLayout* InLayout)
-	: FRHIResource(RRT_UniformBuffer)
-	, Layout(InLayout)
-	, LayoutConstantBufferSize(InLayout->ConstantBufferSize)
-	{}
+	RHI_API FRHIUniformBuffer(const FRHIUniformBufferLayout* InLayout);
 
 	/** @return The number of bytes in the uniform buffer. */
 	uint32 GetSize() const

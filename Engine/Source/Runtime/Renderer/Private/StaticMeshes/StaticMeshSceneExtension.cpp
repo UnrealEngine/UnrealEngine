@@ -11,6 +11,7 @@
 #include "ODSC/ODSCManager.h"
 #include "PrimitiveDrawingUtils.h"
 #include "PrimitiveSceneProxy.h"
+#include "PrimitiveTracing.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ScenePrivate.h"
 #include "SceneData/ParallelFor.h"
@@ -741,6 +742,16 @@ void FStaticMeshSceneExtension::CacheMeshDrawCommands()
 		bAnyLooseParameterBuffers = DrawListContext.HasAnyLooseParameterBuffers();
 	}
 
+#if UE_RENDER_TRACING_ENABLED
+	if (RenderTracing::IsEnabled(ERenderTracingChannels::MaterialCache))
+	{
+		for (const FItem& Item : Items)
+		{
+			RenderTracing::MeshDrawCommandsCached(Scene, *PrimitiveSceneInfos[Item.ScenePrimitiveId], StaticMeshesReadView[Item.ScenePrimitiveId].Meshes, Item.StaticMeshCommandInfos->CommandInfos.Num());
+		}
+	}
+#endif
+
 #if DO_GUARD_SLOW
 	{
 		static int32 LogCount = 0;
@@ -796,11 +807,13 @@ UE::Tasks::FTask FStaticMeshSceneExtension::LaunchCacheMeshDrawCommandsTask(FRDG
 	return CacheMeshDrawCommandsTask;
 }
 
-void FStaticMeshSceneExtension::RemoveCachedMeshDrawCommands(FCommandInfosWriteView& CommandInfosView, SceneData::FPrimitiveId ScenePrimitiveId)
+void FStaticMeshSceneExtension::RemoveCachedMeshDrawCommands(FCommandInfosWriteView& CommandInfosView, SceneData::FPrimitiveId ScenePrimitiveId, const FPrimitiveSceneInfo& PrimitiveSceneInfo)
 {
 	checkSlow(IsInRenderingThread());
 
 	FStaticMeshCommandInfos& Entry = CommandInfosView[ScenePrimitiveId];
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::MeshDrawCommandsRemoved(PrimitiveSceneInfo, Entry.CommandInfos.Num()));
 
 	for (int32 CommandIndex = 0; CommandIndex < Entry.CommandInfos.Num(); ++CommandIndex)
 	{
@@ -860,7 +873,7 @@ void FStaticMeshSceneExtension::RemoveStaticMeshes(SceneData::FPrimitiveId Scene
 		Entry.Relevances.Empty();
 	}
 
-	RemoveCachedMeshDrawCommands(CommandInfosView, ScenePrimitiveId);
+	RemoveCachedMeshDrawCommands(CommandInfosView, ScenePrimitiveId, *PrimitiveSceneInfos[ScenePrimitiveId]);
 #if RHI_RAYTRACING
 	// Note: When moved to its own scene extension, remove friend class FStaticMeshSceneExtension decl in FPrimitiveSceneInfo
 	PrimitiveSceneInfos[ScenePrimitiveId]->RemoveCachedRayTracingPrimitives();
@@ -890,7 +903,7 @@ UE::Tasks::FTask FStaticMeshSceneExtension::ProcessPendingUpdates(FRDGBuilder& G
 			else
 			{
 				// Re-cache only: the meshes stay and just the commands derived from them are rebuilt.
-				RemoveCachedMeshDrawCommands(CommandInfosView, ScenePrimitiveId);
+				RemoveCachedMeshDrawCommands(CommandInfosView, ScenePrimitiveId, *SceneInfos[ScenePrimitiveId]);
 			}
 		}
 	}

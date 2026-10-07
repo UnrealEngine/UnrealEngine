@@ -42,6 +42,7 @@
 #include "PSOPrecacheSettings.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialTracing.h"
 #include "ObjectCacheContext.h"
 #include "AutoRTFM.h"
 
@@ -320,13 +321,18 @@ void UpdateAllPrimitiveSceneInfosForScenes(TSet<FSceneInterface*> ScenesToUpdate
 	{
 		UE::RenderCommandPipe::FSyncScope SyncScope;
 
+		uint64 SceneUpdateID = 0;
+		IF_RENDER_TRACING_ENABLED(SceneUpdateID = RenderTracing::SceneUpdateEnqueued(ScenesToUpdateAllPrimitiveSceneInfos.Num()));
+
 		ENQUEUE_RENDER_COMMAND(UpdateAllPrimitiveSceneInfosCmd)(
-			[ScenesToUpdateAllPrimitiveSceneInfos](FRHICommandListImmediate& RHICmdList)
+			[ScenesToUpdateAllPrimitiveSceneInfos, SceneUpdateID](FRHICommandListImmediate& RHICmdList)
 			{
 				for (FSceneInterface* Scene : ScenesToUpdateAllPrimitiveSceneInfos)
 				{
 					Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
 				}
+
+				IF_RENDER_TRACING_ENABLED(RenderTracing::SceneUpdateExecuted(SceneUpdateID));
 			}
 		);
 	}

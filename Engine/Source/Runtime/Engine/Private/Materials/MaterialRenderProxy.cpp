@@ -2,6 +2,7 @@
 
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialCachedData.h"
+#include "MaterialTracing.h"
 #include "Engine/Texture.h"
 #include "EngineModule.h"
 #include "ExternalTexture.h"
@@ -465,6 +466,12 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 	FMaterialShaderMap* ShaderMap = Context.Material.GetRenderingThreadShaderMap();
 	const FUniformExpressionSet& UniformExpressionSet = ShaderMap->GetUniformExpressionSet();
 
+#if UE_RENDER_TRACING_ENABLED
+	// Captured before the buffers can be replaced below, only to be traced as IDs. They may have been released by the time we emit the event.
+	const FRHIUniformBuffer* PreviousUniformBuffer = OutUniformExpressionCache.UniformBuffer.GetReference();
+	const FRHIUniformBuffer* PreviousUniformBufferVS = OutUniformExpressionCache.UniformBufferVS.GetReference();
+#endif
+
 	// Initialize this to null, and set it to its final value (ShaderMap) at the end of the function.  The goal is to increase the timing window where
 	// we can detect thread safety bugs where the uniform expression cache is accessed while the expressions are being evaluated.  Bugs will typically
 	// manifest as an assert in FMaterialShader::GetShaderBindings, called from various mesh draw command generation logic.
@@ -637,6 +644,8 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 	OutUniformExpressionCache.CachedUniformExpressionShaderMap = ShaderMap;
 
 	++UniformExpressionCacheSerialNumber;
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::MaterialUniformExpressionsEvaluated(*this, Context.Material, *ShaderMap, PreviousUniformBuffer, PreviousUniformBufferVS, OutUniformExpressionCache));
 }
 
 void FMaterialRenderProxy::EvaluateParameterCollections(FRHICommandListBase& RHICmdList, FUniformExpressionCache& OutUniformExpressionCache, const FMaterialRenderContext& Context, FUniformExpressionCacheAsyncUpdater* Updater) const
@@ -648,7 +657,7 @@ void FMaterialRenderProxy::EvaluateParameterCollections(FRHICommandListBase& RHI
 	OutUniformExpressionCache.ParameterCollections = UniformExpressionSet.ParameterCollections;
 }
 
-void FMaterialRenderProxy::CacheUniformExpressions(FRHICommandListBase& RHICmdList, bool bRecreateUniformBuffer)
+void FMaterialRenderProxy::CacheUniformExpressions(FRHICommandListBase& RHICmdList, bool bRecreateUniformBuffer, uint64 MaterialUpdateID)
 {
 	// Register the render proxy's as a render resource so it can receive notifications to free the uniform buffer.
 	InitResource(RHICmdList);
@@ -669,7 +678,7 @@ void FMaterialRenderProxy::CacheUniformExpressions(FRHICommandListBase& RHICmdLi
 	DeferredUniformExpressionCacheRequests.Add(this);
 	DeferredUniformExpressionCacheRequestsMutex.Unlock();
 
-	InvalidateUniformExpressionCache(bRecreateUniformBuffer);
+	InvalidateUniformExpressionCache(bRecreateUniformBuffer, MaterialUpdateID);
 
 	if (!GDeferUniformExpressionCaching)
 	{
@@ -683,16 +692,21 @@ void FMaterialRenderProxy::CacheUniformExpressions_GameThread(bool bRecreateUnif
 	{
 		UE_LOGF(LogMaterial, VeryVerbose, "Caching uniform expressions for material: %ls", *GetFriendlyName());
 
+		// Recaches requested within a material update context are attributed to it, including the ones requested through virtual calls such as
+		// UMaterialInterface::RecacheUniformExpressions(), which can't carry the ID.
+		uint64 MaterialUpdateID = 0;
+		IF_RENDER_TRACING_ENABLED(MaterialUpdateID = FMaterialUpdateContext::GetActiveTraceUpdateID());
+
 		FMaterialRenderProxy* RenderProxy = this;
 		ENQUEUE_RENDER_COMMAND(FCacheUniformExpressionsCommand)(
-			[RenderProxy, bRecreateUniformBuffer](FRHICommandListImmediate& RHICmdList)
+			[RenderProxy, bRecreateUniformBuffer, MaterialUpdateID](FRHICommandListImmediate& RHICmdList)
 		{
-			RenderProxy->CacheUniformExpressions(RHICmdList, bRecreateUniformBuffer);
+			RenderProxy->CacheUniformExpressions(RHICmdList, bRecreateUniformBuffer, MaterialUpdateID);
 		});
 	}
 }
 
-void FMaterialRenderProxy::InvalidateUniformExpressionCache(bool bRecreateUniformBuffer)
+void FMaterialRenderProxy::InvalidateUniformExpressionCache(bool bRecreateUniformBuffer, uint64 MaterialUpdateID)
 {
 	GUniformExpressionCacheAsyncUpdateTask.Wait();
 
@@ -719,6 +733,16 @@ void FMaterialRenderProxy::InvalidateUniformExpressionCache(bool bRecreateUnifor
 	}
 
 	++UniformExpressionCacheSerialNumber;
+
+#if UE_RENDER_TRACING_ENABLED
+	// Recreation releases the uniform buffers. Without it, the next evaluation updates them in place, unless it replaces them (layout mismatch,
+	// vertex shader buffer no longer needed), which MaterialUniformExpressionsEvaluated() records through the previous buffer IDs.
+	if (bRecreateUniformBuffer)
+	{
+		RenderTracing::MaterialUniformExpressionCacheInvalidated(MaterialUpdateID, *this);
+	}
+#endif
+
 	for (int32 i = 0; i < ERHIFeatureLevel::Num; ++i)
 	{
 		UniformExpressionCache[i].CachedUniformExpressionShaderMap = nullptr;
@@ -768,6 +792,7 @@ FMaterialRenderProxy::FMaterialRenderProxy(FString InMaterialName)
 	, bHasVirtualTextureCallbacks(false)
 	, bHasMaterialCacheCallbacks(false)
 {
+	IF_RENDER_TRACING_ENABLED(RenderTracing::MaterialRenderProxyCreated(*this));
 }
 
 FMaterialRenderProxy::~FMaterialRenderProxy()
@@ -795,6 +820,8 @@ FMaterialRenderProxy::~FMaterialRenderProxy()
 		TagProvider->RemoveTagSceneInvalidationCallbacks(this);
 		bHasMaterialCacheCallbacks = false;
 	}
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::MaterialRenderProxyDestroyed(*this));
 
 	DeletedFlag = -1;
 }

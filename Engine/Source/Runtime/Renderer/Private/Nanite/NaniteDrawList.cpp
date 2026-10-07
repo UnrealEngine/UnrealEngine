@@ -9,6 +9,7 @@
 #include "ScenePrivate.h"
 #include "MeshPassProcessor.inl"
 #include "NaniteMaterialsSceneExtension.h"
+#include "PrimitiveTracing.h"
 
 int32 GNaniteAllowProgrammableDistances = 1;
 static FAutoConsoleVariableRef CVarNaniteAllowProgrammableDistances(
@@ -356,12 +357,14 @@ void FNaniteMaterialListContext::Apply(FScene& Scene, Nanite::FMaterialsSceneExt
 					{
 						const FNaniteShadingPipeline& TriangleShadingPipeline = MaterialSectionData.TriangleShadingPipeline;
 						const FNaniteShadingBin TriangleShadingBin = ShadingPipelines.Register(TriangleShadingPipeline);
+						IF_RENDER_TRACING_ENABLED(RenderTracing::NaniteShadingBinRegistered(*PrimitiveSceneInfo, ShadingPipelines, TriangleShadingBin, MeshPassIndex, MaterialSectionIndex, RenderTracing::ENaniteShadingPipelineKind::Triangle));
 
 						FNaniteShadingBin VoxelShadingBin;
 						const FNaniteShadingPipeline& VoxelShadingPipeline = MaterialSectionData.VoxelShadingPipeline;
 						if (VoxelShadingPipeline.ComputeShader)
 						{
 							VoxelShadingBin = ShadingPipelines.Register(VoxelShadingPipeline);
+							IF_RENDER_TRACING_ENABLED(RenderTracing::NaniteShadingBinRegistered(*PrimitiveSceneInfo, ShadingPipelines, VoxelShadingBin, MeshPassIndex, MaterialSectionIndex, RenderTracing::ENaniteShadingPipelineKind::Voxel));
 						}
 					
 						FNaniteShadingBin CurveShadingBin;
@@ -369,6 +372,7 @@ void FNaniteMaterialListContext::Apply(FScene& Scene, Nanite::FMaterialsSceneExt
 						if (CurveShadingPipeline.ComputeShader)
 						{
 							CurveShadingBin = ShadingPipelines.Register(CurveShadingPipeline);
+							IF_RENDER_TRACING_ENABLED(RenderTracing::NaniteShadingBinRegistered(*PrimitiveSceneInfo, ShadingPipelines, CurveShadingBin, MeshPassIndex, MaterialSectionIndex, RenderTracing::ENaniteShadingPipelineKind::Curve));
 						}
 
 						AddShadingBin(Bins, *PrimitiveSceneInfo, TriangleShadingBin, VoxelShadingBin, CurveShadingBin, ENaniteMeshPass::Type(MeshPassIndex), uint8(MaterialSectionIndex));

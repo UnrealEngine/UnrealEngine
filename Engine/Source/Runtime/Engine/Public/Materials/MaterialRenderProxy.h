@@ -124,8 +124,9 @@ public:
 
 	/**
 	 * Caches uniform expressions for efficient runtime evaluation.
+	 * MaterialUpdateID - render tracing ID of the material update which caused this, or 0.
 	 */
-	ENGINE_API void CacheUniformExpressions(FRHICommandListBase& RHICmdList, bool bRecreateUniformBuffer);
+	ENGINE_API void CacheUniformExpressions(FRHICommandListBase& RHICmdList, bool bRecreateUniformBuffer, uint64 MaterialUpdateID = 0);
 
 	/** Cancels an in-flight cache operation. */
 	ENGINE_API void CancelCacheUniformExpressions();
@@ -140,8 +141,9 @@ public:
 
 	/**
 	 * Invalidates the uniform expression cache.
+	 * MaterialUpdateID - render tracing ID of the material update which caused this, or 0.
 	 */
-	ENGINE_API void InvalidateUniformExpressionCache(bool bRecreateUniformBuffer);
+	ENGINE_API void InvalidateUniformExpressionCache(bool bRecreateUniformBuffer, uint64 MaterialUpdateID = 0);
 
 	ENGINE_API void UpdateUniformExpressionCacheIfNeeded(ERHIFeatureLevel::Type InFeatureLevel) const;
 	ENGINE_API const FMaterial* UpdateUniformExpressionCacheIfNeeded(FRHICommandListBase& RHICmdList, ERHIFeatureLevel::Type InFeatureLevel) const;

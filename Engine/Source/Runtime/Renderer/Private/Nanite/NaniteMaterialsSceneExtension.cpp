@@ -13,6 +13,7 @@
 #include "LogRenderer.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "PrimitiveTracing.h"
 #include "Async/ParallelFor.h"
 #include "Misc/App.h"
 
@@ -474,6 +475,7 @@ void FMaterialsSceneExtension::RemoveCachedNaniteMaterialBins(FPrimitiveBinsWrit
 		for (int32 ShadingBinIndex = 0; ShadingBinIndex < NanitePassShadingBins.Num(); ++ShadingBinIndex)
 		{
 			const FNaniteShadingBin& ShadingBin = NanitePassShadingBins[ShadingBinIndex];
+			IF_RENDER_TRACING_ENABLED(RenderTracing::NaniteShadingBinUnregistered(*PrimitiveSceneInfo, PassShadingPipelines, ShadingBin, MeshPassIndex));
 			PassShadingPipelines.Unregister(ShadingBin);
 		}
 
@@ -510,6 +512,10 @@ void FMaterialsSceneExtension::MarkPrimitivesWithStaleMaterialBins()
 	}
 	LastReleasedUniformBufferSerialNumber = ReleasedSerialNumber;
 
+#if UE_RENDER_TRACING_ENABLED
+	const uint64 TraceScanID = RenderTracing::NaniteStaleBinScan(ReleasedSerialNumber);
+#endif
+
 	SCOPED_NAMED_EVENT(FMaterialsSceneExtension_MarkStaleNaniteMaterialBins, FColor::Orange);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_MarkStaleNaniteMaterialBins);
 
@@ -528,7 +534,8 @@ void FMaterialsSceneExtension::MarkPrimitivesWithStaleMaterialBins()
 		for (auto Iter = PipelineMap.begin(); Iter != PipelineMap.end(); ++Iter)
 		{
 			const FNaniteShadingPipelines::FShadingId ShadingId = Iter.GetElementId();
-			const FNaniteShadingPipeline* ShadingPipeline = PipelineMap.GetByElementId(ShadingId).Value.ShadingPipeline.Get();
+			const FNaniteShadingEntry& ShadingEntry = PipelineMap.GetByElementId(ShadingId).Value;
+			const FNaniteShadingPipeline* ShadingPipeline = ShadingEntry.ShadingPipeline.Get();
 
 			// Passes other than the base pass never populate MaterialUB, so they have nothing to go stale.
 			if (ShadingPipeline == nullptr || ShadingPipeline->MaterialUB == nullptr || ShadingPipeline->MaterialProxy == nullptr)
@@ -536,9 +543,11 @@ void FMaterialsSceneExtension::MarkPrimitivesWithStaleMaterialBins()
 				continue;
 			}
 
-			if (ShadingPipeline->MaterialUB != ShadingPipeline->MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer)
+			const FRHIUniformBuffer* CurrentUniformBuffer = ShadingPipeline->MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer.GetReference();
+			if (ShadingPipeline->MaterialUB != CurrentUniformBuffer)
 			{
 				StaleBinIds.Add(ShadingId.GetIndex());
+				IF_RENDER_TRACING_ENABLED(RenderTracing::NaniteStaleShadingBin(TraceScanID, MeshPassIndex, ShadingId.GetIndex(), ShadingEntry, CurrentUniformBuffer));
 			}
 		}
 	}
@@ -552,6 +561,9 @@ void FMaterialsSceneExtension::MarkPrimitivesWithStaleMaterialBins()
 	// holding bins is rare enough to not be worth a reverse mapping.
 	FScenePrimitiveDataRenderer& ScenePrimitiveData = Scene.PrimitiveData;
 	auto Filter = ScenePrimitiveData.MakeFilter().All(PrimitiveBins);
+#if UE_RENDER_TRACING_ENABLED
+	const auto TraceSceneInfos = ScenePrimitiveData.SceneInfos.GetReadView();
+#endif
 
 	int32 NumMarked = 0;
 	for (SceneData::FPrimitiveId ScenePrimitiveId : ScenePrimitiveData.GetIdView(Filter))
@@ -570,6 +582,7 @@ void FMaterialsSceneExtension::MarkPrimitivesWithStaleMaterialBins()
 				if (StaleBinIds.Contains(ShadingBin.BinId))
 				{
 					PrimitivesNeedingBinUpdate.MarkDirty(ScenePrimitiveId);
+					IF_RENDER_TRACING_ENABLED(RenderTracing::NaniteStaleBinPrimitiveMarked(TraceScanID, *TraceSceneInfos[ScenePrimitiveId], MeshPassIndex, ShadingBin.BinId));
 					++NumMarked;
 					bMarked = true;
 					break;

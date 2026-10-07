@@ -4,7 +4,10 @@
 
 #include "Trace/Trace.h"
 #include "Containers/ArrayView.h"
+#include "Containers/StringFwd.h"
 #include "Misc/EnumClassFlags.h"
+
+class FName;
 
 #define UE_RENDER_TRACING_ENABLED UE_TRACE_ENABLED && !IS_PROGRAM && !UE_BUILD_SHIPPING
 
@@ -34,6 +37,7 @@ enum class ERenderTracingChannels : uint64
 	RHICmdLists = 1 << 1,
 	RHITranslation = 1 << 2,
 	RHISubmission = 1 << 3,
+	MaterialCache = 1 << 4,
 
 	Submission = RDGPasses | RHICmdLists | RHITranslation | RHISubmission,
 
@@ -41,13 +45,49 @@ enum class ERenderTracingChannels : uint64
 };
 ENUM_CLASS_FLAGS(ERenderTracingChannels);
 
-
 namespace RenderTracing
 {
 
+extern RHI_API ERenderTracingChannels GRenderTracingChannels;
+
 void Initialize();
 
-RHI_API bool IsEnabled(ERenderTracingChannels ChannelMask);
+inline bool IsEnabled(ERenderTracingChannels ChannelMask)
+{
+	return UE_TRACE_CHANNELEXPR_IS_ENABLED(RenderTraceChannel) && EnumHasAnyFlags(GRenderTracingChannels, ChannelMask);
+}
+
+// Pointers are reused after deallocation, so an ID is only valid between the creation and destruction events of the object it refers to.
+inline uint64 ToTraceID(const void* Pointer)
+{
+	return reinterpret_cast<uintptr_t>(Pointer);
+}
+
+// The top 8 bits of an InternString() key identify how the remaining 56 bits were derived, so that keys produced by
+// different methods can't collide with each other. Every prefix in use is listed below; add new ones here.
+static constexpr uint64 StringKeyBits = 56;
+static constexpr uint64 StringKeyPayloadMask = (1ull << StringKeyBits) - 1;
+static constexpr uint32 InvalidStringID = 0;
+
+// Address of an immortal string.
+static constexpr uint64 StringKeyStaticAddress = 0x00ull << StringKeyBits;
+// Hash of the string contents.
+static constexpr uint64 StringKeyContentHash = 0x01ull << StringKeyBits;
+// UObject index and serial number.
+static constexpr uint64 StringKeyUObject = 0x02ull << StringKeyBits;
+// FName display index and number.
+static constexpr uint64 StringKeyFName = 0x03ull << StringKeyBits;
+
+RHI_API uint32 InternString(uint64 Key, const TCHAR* String, int32 Length = -1);
+RHI_API uint32 InternString(uint64 Key, FStringView String);
+RHI_API uint32 InternString(FStringView String);
+RHI_API uint32 InternStaticString(const TCHAR* String);
+
+// Returns the ID previously assigned to Key, or InvalidStringID. Lets callers skip building an expensive string when it's already interned.
+RHI_API uint32 FindInternedString(uint64 Key);
+
+// Only builds the name string the first time a name is seen.
+RHI_API uint32 InternName(FName Name);
 
 }
 

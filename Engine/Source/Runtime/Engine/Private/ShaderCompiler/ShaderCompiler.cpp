@@ -6,6 +6,7 @@
 
 #include "ShaderCompiler.h"
 #include "ShaderCompiler/ShaderCompilerInternal.h"
+#include "Materials/MaterialTracing.h"
 #include "ShaderCompilerPrivate.h"
 #include "AsyncCompilationHelpers.h"
 #include "AssetCompilingManager.h"
@@ -2400,7 +2401,10 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 
 	if (MaterialsToUpdate.Num() > 0)
 	{
-		FMaterial::SetShaderMapsOnMaterialResources(MaterialsToUpdate);
+		uint64 MaterialUpdateID = 0;
+		IF_RENDER_TRACING_ENABLED(MaterialUpdateID = RenderTracing::BeginMaterialUpdate(RenderTracing::EMaterialUpdateSource::ShaderCompile, 0));
+
+		FMaterial::SetShaderMapsOnMaterialResources(MaterialsToUpdate, MaterialUpdateID);
 
 		for (const auto& It : MaterialsToUpdate)
 		{
@@ -2410,7 +2414,7 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 		if (FApp::CanEverRender())
 		{
 			// This empties MaterialsToUpdate, see the comment inside the function for the reason.
-			PropagateMaterialChangesToPrimitives(MaterialsToUpdate);
+			PropagateMaterialChangesToPrimitives(MaterialsToUpdate, MaterialUpdateID);
 
 			FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 		}
@@ -2420,7 +2424,7 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 #endif // WITH_EDITOR
 }
 
-void FShaderCompilingManager::PropagateMaterialChangesToPrimitives(TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>>& MaterialsToUpdate)
+void FShaderCompilingManager::PropagateMaterialChangesToPrimitives(TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>>& MaterialsToUpdate, uint64 MaterialUpdateID)
 {
 	// don't perform any work if no compiling
 	if (!AllowShaderCompiling())
@@ -2440,8 +2444,13 @@ void FShaderCompilingManager::PropagateMaterialChangesToPrimitives(TMap<TRefCoun
 			UpdatedMaterials.Add(UpdatedMaterial->GetMaterialInterface());
 		}
 
+#if UE_RENDER_TRACING_ENABLED
+		TArray<UMaterialInterface*> TracedUsedMaterials;
+#endif
+
 		for (IPrimitiveComponent* PrimitiveComponent : ObjectCacheScope.GetContext().GetPrimitivesAffectedByMaterials(UpdatedMaterials))
 		{
+			IF_RENDER_TRACING_ENABLED(RenderTracing::MaterialUpdateComponentDirtied(MaterialUpdateID, *PrimitiveComponent, TracedUsedMaterials));
 			PrimitiveComponent->MarkRenderStateDirty();
 		}
 	}

@@ -34,6 +34,7 @@
 #include "Materials/MaterialInstance.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
+#include "PrimitiveTracing.h"
 #include "PrimitiveDrawingUtils.h"
 #include "PrecomputedLightVolume.h"
 #include "PrecomputedVolumetricLightmap.h"
@@ -4718,6 +4719,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	const TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> &AddedPrimitiveSceneInfos = SceneUpdateChangeSetStorage.AddedPrimitiveSceneInfos;
 	const TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> &RemovedPrimitiveSceneInfos = SceneUpdateChangeSetStorage.RemovedPrimitiveSceneInfos;
 
+	IF_RENDER_TRACING_ENABLED(RenderTracing::PrimitivesRemovedFromScene(RemovedPrimitiveSceneInfos));
+
 	FSceneExtensionsUpdaters& SceneExtensionsUpdaters = *GraphBuilder.AllocObject<FSceneExtensionsUpdaters>(*this);
 
 	UpdateLights(GraphBuilder, SceneExtensionsUpdaters, Parameters);
@@ -4881,6 +4884,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				PendingAddToSceneRW.MarkDirty(ScenePrimitiveId);
 				QueueAddStaticMeshes(PrimitiveSceneInfo);
 			}
+
+			IF_RENDER_TRACING_ENABLED(RenderTracing::PrimitivesAddedToScene(*this, AddedPrimitiveSceneInfos));
 		}
 	}
 
@@ -5549,6 +5554,10 @@ void UpdateStaticMeshesForMaterials(const TArray<const FMaterial*>& MaterialReso
 	FObjectCacheContextScope ObjectCacheScope;
 
 	TMap<FScene*, TArray<FPrimitiveSceneInfo*>> UsedPrimitives;
+
+	// Only set when called by a traced FMaterialUpdateContext.
+	uint64 MaterialUpdateID = 0;
+	IF_RENDER_TRACING_ENABLED(MaterialUpdateID = FMaterialUpdateContext::GetActiveTraceUpdateID());
 	
 	for (IPrimitiveComponent* PrimitiveComponent: ObjectCacheScope.GetContext().GetPrimitiveComponents())
 	{		
@@ -5584,6 +5593,7 @@ void UpdateStaticMeshesForMaterials(const TArray<const FMaterial*>& MaterialReso
 							FScene* Scene = SceneInfo->Scene;
 							TArray<FPrimitiveSceneInfo*>& SceneInfos = UsedPrimitives.FindOrAdd(Scene);
 							SceneInfos.Add(SceneInfo);
+							IF_RENDER_TRACING_ENABLED(RenderTracing::MaterialUpdateStaticMeshComponentSelected(MaterialUpdateID, *PrimitiveComponent, UsedMaterials));
 							break;
 						}
 					}
@@ -5595,7 +5605,7 @@ void UpdateStaticMeshesForMaterials(const TArray<const FMaterial*>& MaterialReso
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
 	ENQUEUE_RENDER_COMMAND(FUpdateStaticMeshesForMaterials)(
-	[UsedPrimitives = MoveTemp(UsedPrimitives)](FRHICommandListImmediate& RHICmdList) mutable
+	[UsedPrimitives = MoveTemp(UsedPrimitives), MaterialUpdateID](FRHICommandListImmediate& RHICmdList) mutable
 	{
 		// Defer the caching until the next render tick, to make sure that all render components queued
 		// for re-creation are processed. Otherwise, we may end up caching mesh commands from stale data.
@@ -5608,6 +5618,16 @@ void UpdateStaticMeshesForMaterials(const TArray<const FMaterial*>& MaterialReso
 			TArray<FPrimitiveSceneInfo*>& SceneInfoArray = SceneInfos.Value;
 			SceneInfos.Key->GetExtension<FStaticMeshSceneExtension>().UpdateStaticMeshes(SceneInfoArray);
 		}
+
+#if UE_RENDER_TRACING_ENABLED
+		int32 NumPrimitives = 0;
+		for (const TPair<FScene*, TArray<FPrimitiveSceneInfo*>>& SceneInfos : UsedPrimitives)
+		{
+			NumPrimitives += SceneInfos.Value.Num();
+		}
+
+		RenderTracing::MaterialUpdateStaticMeshesQueued(MaterialUpdateID, NumPrimitives);
+#endif
 	});
 }
 

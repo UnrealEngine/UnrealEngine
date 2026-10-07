@@ -41,6 +41,7 @@
 #include "Shader/Preshader.h"
 #include "Shader/ShaderTypes.h"
 #include "RenderUtils.h"
+#include "RenderTracing.h"
 
 #include <atomic>
 
@@ -2292,8 +2293,8 @@ public:
 	inline uint32 GetRefCount() const { return 0u; }
 #endif
 
-	/** Sets shader maps on the specified materials without blocking. */
-	ENGINE_API static void SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>>& MaterialsToUpdate);
+	/** Sets shader maps on the specified materials without blocking. MaterialUpdateID is the render tracing ID of the material update which caused this, or 0. */
+	ENGINE_API static void SetShaderMapsOnMaterialResources(const TMap<TRefCountPtr<FMaterial>, TRefCountPtr<FMaterialShaderMap>>& MaterialsToUpdate, uint64 MaterialUpdateID = 0);
 
 	ENGINE_API static void DeferredDelete(FMaterial* Material);
 
@@ -3621,6 +3622,27 @@ protected:
  */
 class FMaterialUpdateContext
 {
+#if UE_RENDER_TRACING_ENABLED
+	/**
+	 * Traces the update and attributes the uniform buffer recreations requested while it's active. Must be declared before the component contexts,
+	 * so that it's destroyed after them and the render state recreation they do on destruction is traced as part of the update.
+	 */
+	class FTraceScope
+	{
+	public:
+		explicit FTraceScope(uint32 Options);
+		~FTraceScope();
+		UE_NONCOPYABLE(FTraceScope);
+
+		uint64 UpdateID = 0;
+		/** RenderTracing::EMaterialUpdateRefreshMode. */
+		uint8 RefreshMode = 0;
+		bool bProcessed = false;
+	};
+
+	FTraceScope TraceScope;
+#endif
+
 	/** UMaterial parents of any UMaterialInterfaces updated within this context. */
 	TSet<UMaterial*> UpdatedMaterials;
 	/** Materials updated within this context. */
@@ -3684,6 +3706,14 @@ public:
 	ENGINE_API void AddMaterialInterface(UMaterialInterface* Instance);
 
 	inline const TSet<UMaterialInterface*>& GetUpdatedMaterials() const { return UpdatedMaterialInterfaces; }
+
+#if UE_RENDER_TRACING_ENABLED
+	/**
+	 * Returns the trace ID of the most recently created traced update context which is still alive, or 0 if there's none or the caller isn't on the
+	 * game thread.
+	 */
+	static ENGINE_API uint64 GetActiveTraceUpdateID();
+#endif
 };
 
 /**
