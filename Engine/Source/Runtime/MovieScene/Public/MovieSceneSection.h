@@ -44,7 +44,6 @@ class IMovieScenePlayer;
 class UMovieSceneEntitySystemLinker;
 class UObject;
 class UMovieSceneTrack;
-class FMovieSceneClipboard;
 enum class ECookOptimizationFlags;
 struct FEasingComponentData;
 struct FFrame;
@@ -234,13 +233,6 @@ enum class EMovieSceneTransformChannel : uint32
 	Weight = 0x200,
 
 	All = Translation | Rotation | Scale | Weight,
-};
-
-/** A channel a section creates for a paste, and the metadata group the channel proxy puts it in. */
-struct FMovieSceneChannelToCreate
-{
-	FName ChannelName;
-	FName GroupName;
 };
 
 /**
@@ -717,35 +709,6 @@ public:
 
 #if WITH_EDITOR
 	MOVIESCENE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-
-	/**
-	 * Returns the channels this section creates for a paste of Clipboard.
-	 *
-	 * ChannelName equals the name of one clipboard key track, so the created channel is that key track's destination.
-	 * GroupName is the metadata group of the created channel, so the outliner shows it under the category node of that name.
-	 */
-	virtual TArray<FMovieSceneChannelToCreate> GetChannelsToCreateForPaste(const FMovieSceneClipboard& Clipboard) const
-	{
-		return TArray<FMovieSceneChannelToCreate>();
-	}
-
-	/**
-	 * Creates the channels named in ChannelNames and rebuilds the channel proxy. Undo removes the channels.
-	 *
-	 * @return The names of the channels this call created. A name whose channel already existed is left out.
-	 */
-	virtual TArray<FName> CreateChannelsForPaste(TConstArrayView<FName> ChannelNames)
-	{
-		return TArray<FName>();
-	}
-
-	/**
-	 * Removes the channels named in ChannelNames and rebuilds the channel proxy. ChannelNames holds names that
-	 * CreateChannelsForPaste returned. A channel that holds a key is kept.
-	 */
-	virtual void RemoveChannelsForPaste(TConstArrayView<FName> ChannelNames)
-	{
-	}
 
 	MOVIESCENE_API virtual void PostPaste();
 #endif

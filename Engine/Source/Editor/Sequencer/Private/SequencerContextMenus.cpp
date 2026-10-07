@@ -49,11 +49,8 @@
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
-#include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/ViewModels/ViewModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
-#include "MVVM/Extensions/ISectionOwnerExtension.h"
-#include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "Algo/AnyOf.h"
@@ -1823,36 +1820,7 @@ TSharedRef<FPasteContextMenu> FPasteContextMenu::CreateMenu(TWeakPtr<FSequencer>
 
 TArray<TSharedPtr<UE::Sequencer::FChannelGroupModel>> KeyAreaNodesBuffer;
 
-FPasteContextMenu::FKeyAreaPaste::FKeyAreaPaste(const TSharedRef<const FMovieSceneClipboard>& InClipboard)
-	: Reconciler(InClipboard)
-{
-}
-
-bool FPasteContextMenu::FKeyAreaPaste::CanPaste()
-{
-	// A channel to create gives the regathered group an exact name match, so the reconciler pastes once it exists
-	const bool bCreatesExactMatch = !ChannelsToCreate.IsEmpty();
-
-	return Reconciler.Reconcile() || bCreatesExactMatch;
-}
-
-bool FPasteContextMenu::FKeyAreaPaste::CanAutoPaste()
-{
-	// A channel to create is named as a clipboard key track, and the key area's node shows it once it exists, so the
-	// regathered group holds an exact name match. One exact name match in a group sets the reconciler's auto paste,
-	// whatever the other tracks of the clipboard match
-	const bool bCreatesExactMatch = !ChannelsToCreate.IsEmpty();
-	const bool bReconcilerCanAutoPaste = Reconciler.Reconcile() && Reconciler.CanAutoPaste();
-
-	return bReconcilerCanAutoPaste || bCreatesExactMatch;
-}
-
-void FPasteContextMenu::GatherPasteDestinationsForNode(
-	const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode,
-	UMovieSceneSection* InSection,
-	const FName& CurrentScope,
-	const TArray<FMovieSceneChannelToCreate>& SectionChannelsToCreate,
-	TMap<FName, FKeyAreaPaste>& Map)
+void FPasteContextMenu::GatherPasteDestinationsForNode(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode, UMovieSceneSection* InSection, const FName& CurrentScope, TMap<FName, FSequencerClipboardReconciler>& Map)
 {
 	using namespace UE::Sequencer;
 
@@ -1879,13 +1847,13 @@ void FPasteContextMenu::GatherPasteDestinationsForNode(
 		ThisScope = *ThisScopeString;
 	}
 
-	FKeyAreaPaste* KeyAreaPaste = Map.Find(ThisScope);
-	if (!KeyAreaPaste)
+	FSequencerClipboardReconciler* Reconciler = Map.Find(ThisScope);
+	if (!Reconciler)
 	{
-		KeyAreaPaste = &Map.Emplace(ThisScope, Args.Clipboard.ToSharedRef());
+		Reconciler = &Map.Add(ThisScope, FSequencerClipboardReconciler(Args.Clipboard.ToSharedRef()));
 	}
 
-	FSequencerClipboardPasteGroup Group = KeyAreaPaste->Reconciler.AddDestinationGroup();
+	FSequencerClipboardPasteGroup Group = Reconciler->AddDestinationGroup();
 	for (const TSharedPtr<FChannelGroupModel>& KeyAreaNode : KeyAreaNodesBuffer)
 	{
 		TSharedPtr<FChannelModel> Channel = KeyAreaNode->GetChannel(InSection);
@@ -1895,110 +1863,13 @@ void FPasteContextMenu::GatherPasteDestinationsForNode(
 		}
 	}
 
-	// Join a created channel to the key areas of the section owner node and of the category node named as its group, so
-	// its key areas are the nodes the section layout shows it under. A track row that does not hold InSection, and a
-	// category below such a row, do not show the channel
-	const TViewModelPtr<ISectionOwnerExtension> SectionOwner = InNode.ImplicitCast();
-	const TViewModelPtr<FCategoryGroupModel> Category = InNode.ImplicitCast();
-	const TViewModelPtr<ISectionOwnerExtension> OwnerOfNode = InNode.AsModel()->FindAncestorOfType<ISectionOwnerExtension>(true);
-	const bool bNodeShowsSection = OwnerOfNode && OwnerOfNode->GetSections().Contains(InSection);
-	for (const FMovieSceneChannelToCreate& ChannelToCreate : SectionChannelsToCreate)
-	{
-		const bool bIsShownUnderNode = bNodeShowsSection && (SectionOwner || (Category && Category->GetCategoryName() == ChannelToCreate.GroupName));
-		if (bIsShownUnderNode)
-		{
-			KeyAreaPaste->ChannelsToCreate.Add({ InSection, ChannelToCreate.ChannelName });
-		}
-	}
-
 	// Add children
 	for (const TViewModelPtr<IOutlinerExtension>& Child : InNode.AsModel()->GetChildrenOfType<IOutlinerExtension>())
 	{
-		GatherPasteDestinationsForNode(Child, InSection, ThisScope, SectionChannelsToCreate, Map);
+		GatherPasteDestinationsForNode(Child, InSection, ThisScope, Map);
 	}
 }
 
-
-TMap<UMovieSceneSection*, TArray<FName>> FPasteContextMenu::GroupChannelNamesBySection(const TArray<FChannelToCreate>& Channels)
-{
-	TMap<UMovieSceneSection*, TArray<FName>> ChannelNamesBySection;
-	for (const FChannelToCreate& Channel : Channels)
-	{
-		if (UMovieSceneSection* Section = Channel.WeakSection.Get())
-		{
-			ChannelNamesBySection.FindOrAdd(Section).Add(Channel.ChannelName);
-		}
-	}
-
-	return ChannelNamesBySection;
-}
-
-TArray<FPasteContextMenu::FChannelToCreate> FPasteContextMenu::CreateChannels(const TArray<FChannelToCreate>& ChannelsToCreate)
-{
-	TArray<FChannelToCreate> CreatedChannels;
-	for (const TPair<UMovieSceneSection*, TArray<FName>>& Pair : GroupChannelNamesBySection(ChannelsToCreate))
-	{
-		for (const FName& CreatedChannelName : Pair.Key->CreateChannelsForPaste(Pair.Value))
-		{
-			CreatedChannels.Add({ Pair.Key, CreatedChannelName });
-		}
-	}
-
-	if (CreatedChannels.IsEmpty())
-	{
-		return CreatedChannels;
-	}
-
-	RebuildLayoutForChannelChange();
-
-	return CreatedChannels;
-}
-
-void FPasteContextMenu::RemoveChannels(const TArray<FChannelToCreate>& CreatedChannels)
-{
-	for (const TPair<UMovieSceneSection*, TArray<FName>>& Pair : GroupChannelNamesBySection(CreatedChannels))
-	{
-		Pair.Key->RemoveChannelsForPaste(Pair.Value);
-	}
-
-	RebuildLayoutForChannelChange();
-}
-
-void FPasteContextMenu::RebuildLayoutForChannelChange()
-{
-	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	// Flush the queued signed object signals, so every track model rebuilds its layout now and the destinations gathered
-	// next hold the created or removed channel. The flush covers every queued signal and runs inside an outer defer scope too.
-	{
-		UE::MovieScene::FScopedSignedObjectModifyDefer ForceLayoutRebuild(true);
-	}
-
-	// Schedule a curve editor recreate when none is pending, so the curve view shows the channel change once per paste
-	const bool bRecreateCurveEditorPending = GEditor->GetTimerManager()->IsTimerActive(RecreateCurveEditorTimer);
-	if (!bRecreateCurveEditorPending)
-	{
-		TWeakPtr<FSequencer> WeakSequencerForTick = Sequencer;
-		RecreateCurveEditorTimer = GEditor->GetTimerManager()->SetTimerForNextTick([WeakSequencerForTick]()
-		{
-			if (TSharedPtr<FSequencer> PinnedSequencer = WeakSequencerForTick.Pin())
-			{
-				PinnedSequencer->RecreateCurveEditor();
-			}
-		});
-	}
-
-	// Gather every destination again, so each key area holds the channel models of the new layout and lists a removed
-	// channel as one to create again
-	for (FPasteDestination& Destination : PasteDestinations)
-	{
-		GatherDestinationKeyAreaPastes(Destination);
-	}
-}
 
 void FPasteContextMenu::Setup()
 {
@@ -2039,19 +1910,25 @@ void FPasteContextMenu::Setup()
 				}
 
 				FPasteDestination& Destination = PasteDestinations[PasteDestinations.AddDefaulted()];
-				Destination.bRequiresAutoPaste = true;
 
 				for (UMovieSceneSection* Section : SectionOwner->GetSections())
 				{
 					if (Section)
 					{
-						Destination.Sources.Add({ Node, Section });
+						GatherPasteDestinationsForNode(Node, Section, NAME_None, Destination.Reconcilers);
 					}
 				}
 
-				GatherDestinationKeyAreaPastes(Destination);
+				// Reconcile and remove invalid pastes
+				for (auto It = Destination.Reconcilers.CreateIterator(); It; ++It)
+				{
+					if (!It.Value().Reconcile() || !It.Value().CanAutoPaste())
+					{
+						It.RemoveCurrent();
+					}
+				}
 
-				if (!Destination.KeyAreaPastes.Num())
+				if (!Destination.Reconcilers.Num())
 				{
 					PasteDestinations.RemoveAt(PasteDestinations.Num() - 1, EAllowShrinking::No);
 				}
@@ -2060,7 +1937,7 @@ void FPasteContextMenu::Setup()
 			int32 ExactMatchCount = 0;
 			for (int32 PasteDestinationIndex = 0; PasteDestinationIndex < PasteDestinations.Num(); ++PasteDestinationIndex)
 			{
-				if (PasteDestinations[PasteDestinationIndex].KeyAreaPastes.Num() == 1)
+				if (PasteDestinations[PasteDestinationIndex].Reconcilers.Num() == 1)
 				{
 					++ExactMatchCount;
 				}
@@ -2135,45 +2012,20 @@ void FPasteContextMenu::Setup()
 		for (TSharedPtr<FSectionModel> Section : Pair.Value)
 		{
 			FViewModelPtr Model = Section->FindAncestorOfTypes({ISectionOwnerExtension::ID, IOutlinerExtension::ID});
-			Destination.Sources.Add({ Model.ImplicitCast(), Section->GetSection() });
+			GatherPasteDestinationsForNode(Model.ImplicitCast(), Section->GetSection(), NAME_None, Destination.Reconcilers);
 		}
 
-		GatherDestinationKeyAreaPastes(Destination);
-
-		if (!Destination.KeyAreaPastes.Num())
+		// Reconcile and remove invalid pastes
+		for (auto It = Destination.Reconcilers.CreateIterator(); It; ++It)
+		{
+			if (!It.Value().Reconcile())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		if (!Destination.Reconcilers.Num())
 		{
 			PasteDestinations.RemoveAt(PasteDestinations.Num() - 1, EAllowShrinking::No);
-		}
-	}
-}
-
-void FPasteContextMenu::GatherDestinationKeyAreaPastes(FPasteDestination& Destination)
-{
-	Destination.KeyAreaPastes.Reset();
-
-	// When the clipboard holds one key track group, collect the channels each section creates, so the reconciler can
-	// match them by name
-	const bool bClipboardHoldsOneKeyTrackGroup = Args.Clipboard->GetKeyTrackGroups().Num() == 1;
-
-	for (const FPasteDestination::FSource& Source : Destination.Sources)
-	{
-		UMovieSceneSection* Section = Source.WeakSection.Get();
-		if (!Section)
-		{
-			continue;
-		}
-
-		const TArray<FMovieSceneChannelToCreate> SectionChannelsToCreate = bClipboardHoldsOneKeyTrackGroup ? Section->GetChannelsToCreateForPaste(*Args.Clipboard) : TArray<FMovieSceneChannelToCreate>();
-		GatherPasteDestinationsForNode(Source.Node, Section, NAME_None, SectionChannelsToCreate, Destination.KeyAreaPastes);
-	}
-
-	// Remove the key areas the clipboard cannot be pasted into
-	for (auto It = Destination.KeyAreaPastes.CreateIterator(); It; ++It)
-	{
-		const bool bIsValidPaste = Destination.bRequiresAutoPaste ? It.Value().CanAutoPaste() : It.Value().CanPaste();
-		if (!bIsValidPaste)
-		{
-			It.RemoveCurrent();
 		}
 	}
 }
@@ -2215,18 +2067,17 @@ void FPasteContextMenu::AddPasteMenuForTrackType(FMenuBuilder& MenuBuilder, int3
 	// Copy a reference to the context menu by value into each lambda handler to ensure the type stays alive until the menu is closed
 	TSharedRef<FPasteContextMenu> Shared = AsShared();
 
-	for (const TPair<FName, FKeyAreaPaste>& Pair : PasteDestinations[DestinationIndex].KeyAreaPastes)
+	for (auto& Pair : PasteDestinations[DestinationIndex].Reconcilers)
 	{
 		MenuBuilder.AddMenuEntry(
 			FText::FromName(Pair.Key),
 			FText(),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([Shared, DestinationIndex, KeyAreaName = Pair.Key](){
+				FExecuteAction::CreateLambda([=](){ 
 				TSet<FSequencerSelectedKey> NewSelection;
 				Shared->BeginPasteInto();
-				constexpr bool bRequireAutoPaste = false;
-				const bool bAnythingPasted = Shared->PasteInto(DestinationIndex, KeyAreaName, bRequireAutoPaste, NewSelection);
+				const bool bAnythingPasted = Shared->PasteInto(DestinationIndex, Pair.Key, NewSelection); 
 				Shared->EndPasteInto(bAnythingPasted, NewSelection);
 				})
 			)
@@ -2243,27 +2094,18 @@ bool FPasteContextMenu::AutoPaste()
 	bool bAnythingPasted = false;
 	for (int32 PasteDestinationIndex = 0; PasteDestinationIndex < PasteDestinations.Num(); ++PasteDestinationIndex)
 	{
-		// PasteInto gathers the key areas again when it creates or removes a channel, so iterate a copy of their names
-		TArray<FName> KeyAreaNames;
-		PasteDestinations[PasteDestinationIndex].KeyAreaPastes.GenerateKeyArray(KeyAreaNames);
-
-		for (const FName& KeyAreaName : KeyAreaNames)
+		for (auto& Pair : PasteDestinations[PasteDestinationIndex].Reconcilers)
 		{
-			FKeyAreaPaste* KeyAreaPaste = PasteDestinations[PasteDestinationIndex].KeyAreaPastes.Find(KeyAreaName);
-			const bool bCanAutoPaste = KeyAreaPaste && KeyAreaPaste->CanAutoPaste();
-			if (!bCanAutoPaste)
+			if (Pair.Value.CanAutoPaste())
 			{
-				continue;
-			}
-
-			constexpr bool bRequireAutoPaste = true;
-			if (PasteInto(PasteDestinationIndex, KeyAreaName, bRequireAutoPaste, NewSelection))
-			{
-				bAnythingPasted = true;
-
-				if (bPasteFirstOnly)
+				if (PasteInto(PasteDestinationIndex, Pair.Key, NewSelection))
 				{
-					break;
+					bAnythingPasted = true;
+
+					if (bPasteFirstOnly)
+					{
+						break;
+					}
 				}
 			}
 		}
@@ -2319,70 +2161,25 @@ void FPasteContextMenu::EndPasteInto(bool bAnythingPasted, const TSet<FSequencer
 	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 }
 
-bool FPasteContextMenu::PasteInto(
-	int32 DestinationIndex,
-	FName KeyAreaName,
-	bool bRequireAutoPaste,
-	TSet<FSequencerSelectedKey>& NewSelection)
+bool FPasteContextMenu::PasteInto(int32 DestinationIndex, FName KeyAreaName, TSet<FSequencerSelectedKey>& NewSelection)
 {
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	const bool bIsValidDestination = Sequencer.IsValid() && PasteDestinations.IsValidIndex(DestinationIndex);
-	if (!bIsValidDestination)
+	if (!Sequencer.IsValid())
 	{
 		return false;
 	}
 
-	FKeyAreaPaste* KeyAreaPaste = PasteDestinations[DestinationIndex].KeyAreaPastes.Find(KeyAreaName);
-	if (!KeyAreaPaste)
-	{
-		return false;
-	}
+	FSequencerClipboardReconciler& Reconciler = PasteDestinations[DestinationIndex].Reconcilers[KeyAreaName];
 
-	// Create the channels of this key area alone, then find the key area again in the gathered layout, so the paste
-	// writes into the created channels by exact name. When nothing was created, the key area is unchanged and the paste
-	// writes into the channels it holds
-	const TArray<FChannelToCreate> ChannelsToCreate = KeyAreaPaste->ChannelsToCreate;
-	const TArray<FChannelToCreate> CreatedChannels = ChannelsToCreate.IsEmpty() ? TArray<FChannelToCreate>() : CreateChannels(ChannelsToCreate);
-	const bool bCreatedChannels = !CreatedChannels.IsEmpty();
-	if (bCreatedChannels)
-	{
-		KeyAreaPaste = PasteDestinations[DestinationIndex].KeyAreaPastes.Find(KeyAreaName);
-	}
+	FSequencerPasteEnvironment PasteEnvironment;
+	PasteEnvironment.TickResolution = Sequencer->GetFocusedTickResolution();
+	PasteEnvironment.CardinalTime = Args.PasteAtTime;
+	PasteEnvironment.TimeTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().LinearTransform;
+	PasteEnvironment.OnKeyPasted = [&](FKeyHandle Handle, TSharedPtr<UE::Sequencer::FChannelModel> Channel){
+		NewSelection.Add(FSequencerSelectedKey(*Channel->GetSection(), Channel, Handle));
+	};
 
-	// Check the reconciler over the rebuilt layout, since a created channel is in the key area's group now
-	const bool bReconcilerCanPaste = KeyAreaPaste && KeyAreaPaste->Reconciler.Reconcile();
-	const bool bReconcilerCanAutoPaste = bReconcilerCanPaste && KeyAreaPaste->Reconciler.CanAutoPaste();
-	const bool bCanPaste = bReconcilerCanPaste && (!bRequireAutoPaste || bReconcilerCanAutoPaste);
-
-	// Every pasted key reports its channel, so a created channel outside PastedChannels received no key
-	bool bPasted = false;
-	TSet<TTuple<UMovieSceneSection*, FName>> PastedChannels;
-	if (bCanPaste)
-	{
-		FSequencerPasteEnvironment PasteEnvironment;
-		PasteEnvironment.TickResolution = Sequencer->GetFocusedTickResolution();
-		PasteEnvironment.CardinalTime = Args.PasteAtTime;
-		PasteEnvironment.TimeTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().LinearTransform;
-		PasteEnvironment.OnKeyPasted = [&NewSelection, &PastedChannels](FKeyHandle Handle, TSharedPtr<UE::Sequencer::FChannelModel> Channel){
-			NewSelection.Add(FSequencerSelectedKey(*Channel->GetSection(), Channel, Handle));
-			PastedChannels.Add(MakeTuple(Channel->GetSection(), Channel->GetKeyArea()->GetName()));
-		};
-
-		bPasted = KeyAreaPaste->Reconciler.Paste(PasteEnvironment);
-	}
-
-	// Remove the created channels that received no key, so no empty channel outlives the paste. The layout rebuild
-	// recycles the channel model of every channel that still exists, so the keys in NewSelection stay selectable
-	const TArray<FChannelToCreate> EmptyCreatedChannels = CreatedChannels.FilterByPredicate([&PastedChannels](const FChannelToCreate& CreatedChannel)
-	{
-		return !PastedChannels.Contains(MakeTuple(CreatedChannel.WeakSection.Get(), CreatedChannel.ChannelName));
-	});
-	if (!EmptyCreatedChannels.IsEmpty())
-	{
-		RemoveChannels(EmptyCreatedChannels);
-	}
-
-	return bPasted;
+	return Reconciler.Paste(PasteEnvironment);
 }
 
 
