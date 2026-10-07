@@ -11,6 +11,8 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescChildEntries.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodes/UAFAnimNodeDescAsset.h"
+#include "UAF/AnimNodes/UAFAnimNodeDescAssetNode.h"
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
@@ -73,6 +75,13 @@ public:
 					return MakeAnimNode<FUAFAnimTreeNode>(Context, Asset);
 				});
 
+		AnimNodeDescAssetPath = FUAFAnimNodeFactory::RegisterAsset(UUAFAnimNodeDescAsset::StaticClass(),
+			[](UObject* Object, FUAFAnimGraphUpdateContext& Context)
+				{
+					const UUAFAnimNodeDescAsset* Asset = CastChecked<UUAFAnimNodeDescAsset>(Object);
+					return MakeAnimNode<FUAFAnimNodeDescAssetNode>(Context, Asset);
+				});
+
 		// Register a built-on-the-fly system that runs a single anim node and writes its pose to the system output
 		// (used to realize modifier-stack entries as systems).
 		{
@@ -95,12 +104,14 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		FUAFAnimNodeFactory::UnregisterAsset(AnimNodeDescAssetPath);
 		FUAFAnimNodeFactory::UnregisterAsset(UAFAnimTreePath);
 		FUAFAnimNodeFactory::UnregisterAsset(SequencePath);
 		FUAFGraphFactoryAssetAnimNodeFactory::UnregisterStruct(SequenceStructPath);
 	}
 
 private:
+	FTopLevelAssetPath AnimNodeDescAssetPath;
 	FTopLevelAssetPath UAFAnimTreePath;
 	FTopLevelAssetPath SequencePath;
 	FTopLevelAssetPath SequenceStructPath;
