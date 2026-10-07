@@ -11,6 +11,7 @@
 #include "VerseVM/VVMBytecodeEmitter.h"
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMInt.h"
+#include "VerseVM/VVMNativeRational.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMRef.h"
@@ -1477,6 +1478,46 @@ void FVerseVMMathOpsTestFixture::Define()
 					check(VInt::Eq(Context, Denominator, VInt(Context, 329)));
 				}
 			});
+		});
+	});
+
+	Describe("FVerseRational", [this]() {
+		// Verse code can't produce a zero denominator, but text import and the editor can, and it must not trap or assert.
+		It("Prints a zero denominator as written", [this]() {
+			TUtf8StringBuilder<32> Builder;
+			FVerseRational{5, 0}.AppendToString(Builder);
+			TestTrue("5/0", FUtf8StringView(Builder) == UTF8TEXTVIEW("5/0"));
+			Builder.Reset();
+			FVerseRational{0, 0}.AppendToString(Builder);
+			TestTrue("0/0", FUtf8StringView(Builder) == UTF8TEXTVIEW("0/0"));
+		});
+		It("Compares and hashes 0/0", [this]() {
+			TestTrue("0/0 = 0/0", FVerseRational{0, 0} == FVerseRational{0, 0});
+			TestTrue("0/0 <> 1/0", !(FVerseRational{0, 0} == FVerseRational{1, 0}));
+			TestTrue("hash 0/0", GetTypeHash(FVerseRational{0, 0}) == GetTypeHash(FVerseRational{0, 0}));
+			TestTrue("0/0 unordered", !(FNormalizedVerseRational(0, 0) < FNormalizedVerseRational(1)) && !(FNormalizedVerseRational(1) < FNormalizedVerseRational(0, 0)));
+		});
+		It("Orders rationals exactly", [this]() {
+			// The products of these terms overflow an int64, so cross-multiplication can't order them.
+			TestTrue("(INT64_MAX-1)/3 < INT64_MAX/2", FNormalizedVerseRational(INT64_MAX - 1, 3) < FNormalizedVerseRational(INT64_MAX, 2));
+			TestTrue("-INT64_MAX/2 < -INT64_MAX/3", FNormalizedVerseRational(-INT64_MAX, 2) < FNormalizedVerseRational(-INT64_MAX, 3));
+			TestTrue("INT64_MAX/3 not < (INT64_MAX-1)/3", !(FNormalizedVerseRational(INT64_MAX, 3) < FNormalizedVerseRational(INT64_MAX - 1, 3)));
+
+			// Normalization leaves these with negative denominators, as their magnitudes don't fit in an int64.
+			const FNormalizedVerseRational TwoPow63(INT64_MIN, -1);
+			const FNormalizedVerseRational TwoPow63Over3(INT64_MIN, -3);
+			const FNormalizedVerseRational OneOverTwoPow63(-1, INT64_MIN);
+			const FNormalizedVerseRational MinusThreeOverTwoPow63(3, INT64_MIN);
+			TestTrue("INT64_MAX < 2^63", FNormalizedVerseRational(INT64_MAX) < TwoPow63);
+			TestTrue("2^63 not < INT64_MAX", !(TwoPow63 < FNormalizedVerseRational(INT64_MAX)));
+			TestTrue("2^63 not < 2^63", !(TwoPow63 < TwoPow63));
+			TestTrue("INT64_MAX/3 < 2^63/3", FNormalizedVerseRational(INT64_MAX, 3) < TwoPow63Over3);
+			TestTrue("2^63/3 < 2^63", TwoPow63Over3 < TwoPow63);
+			TestTrue("0 < 1/2^63", FNormalizedVerseRational(0) < OneOverTwoPow63);
+			TestTrue("1/2^63 < 1/INT64_MAX", OneOverTwoPow63 < FNormalizedVerseRational(1, INT64_MAX));
+			TestTrue("-3/2^63 < 0", MinusThreeOverTwoPow63 < FNormalizedVerseRational(0));
+			TestTrue("-3/2^63 < 1/2^63", MinusThreeOverTwoPow63 < OneOverTwoPow63);
+			TestTrue("-1 < -3/2^63", FNormalizedVerseRational(-1) < MinusThreeOverTwoPow63);
 		});
 	});
 }

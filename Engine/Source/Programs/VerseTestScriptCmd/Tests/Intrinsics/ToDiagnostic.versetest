@@ -66,6 +66,24 @@ assert{TestSignedRationalToDiagnosticString[11]}
 assert{TestSignedRationalToDiagnosticString[13]}
 assert{TestSignedRationalToDiagnosticString[1645333507]}
 
+# The reduced rational is printed, so one that reduces to a whole number prints without a denominator.
+assert{TestDiagnosticString[10/2, "5"]}
+assert{TestDiagnosticString[-10/2, "-5"]}
+assert{TestDiagnosticString[10/-2, "-5"]}
+assert{TestDiagnosticString[-10/-2, "5"]}
+assert{TestDiagnosticString[6/6, "1"]}
+
+# Rationals whose reduced terms don't fit in an int64.
+assert:
+    MinInt:int = -9223372036854775808
+    MinusOne:int = -1
+    TestDiagnosticString[MinInt / MinusOne, "9223372036854775808"]
+    TestDiagnosticString[MinusOne / MinInt, "1/9223372036854775808"]
+    TestDiagnosticString[MinInt / -3, "9223372036854775808/3"]
+    TestDiagnosticString[-3 / MinInt, "3/9223372036854775808"]
+    TestDiagnosticString[MinInt / 3, "-9223372036854775808/3"]
+    TestDiagnosticString[3 / MinInt, "-3/9223372036854775808"]
+
 # Floats
 
 TestSignedFloatToDiagnosticString(Value:float, ExpectedString:string)<reads><decides>:void=

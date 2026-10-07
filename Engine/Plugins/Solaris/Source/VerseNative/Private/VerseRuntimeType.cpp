@@ -960,13 +960,7 @@ void Private::AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, do
 
 void Private::AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, const FVerseRational& R, uint32 RecursionDepth)
 {
-	FVerseRational ReducedR = R.ReduceAndNormalizeSigns();
-	Builder << ReducedR.Numerator;
-	if (R.Numerator && R.Denominator != 1)
-	{
-		Builder << UTF8TEXT('/');
-		Builder << ReducedR.Denominator;
-	}
+	R.AppendToString(Builder);
 }
 
 void Private::AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, const verse::string& S, uint32 RecursionDepth)

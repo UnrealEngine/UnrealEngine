@@ -48,3 +48,19 @@ assert:
         Map[TestThirdInt] = 3
         Map[TestQuarterInt] = 4
         Map[TestFifthInt] = 5
+
+# Rationals are only reduced when they are compared, hashed or printed. Reducing terms whose
+# quotient does not fit in an int64 (INT64_MIN / -1) must not trap.
+assert:
+    MinInt:int = -9223372036854775808
+    MinusOne:int = -1
+    MinOverMinusOne:rational = MinInt / MinusOne
+    MinusOneOverMin:rational = MinusOne / MinInt
+    MinOverMinusOne = MinOverMinusOne
+    MinusOneOverMin = MinusOneOverMin
+    MinOverMinusOne <> MinusOneOverMin
+    MinOverMinusOne <> MinInt
+    MinusOneOverMin <> MinusOne
+    Map:[rational]int = map{MinOverMinusOne => 1, MinusOneOverMin => 2}
+    Map[MinOverMinusOne] = 1
+    Map[MinusOneOverMin] = 2

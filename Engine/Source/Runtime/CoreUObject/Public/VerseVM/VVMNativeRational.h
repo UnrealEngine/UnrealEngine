@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StringFwd.h"
 #include "HAL/Platform.h"
 #include "Serialization/StructuredArchive.h"
 #include "Templates/TypeHash.h"
@@ -22,7 +23,11 @@ struct FVerseRational
 	UPROPERTY(EditAnywhere, Category = Rational)
 	int64 Denominator{1};
 
-	FNormalizedVerseRational ReduceAndNormalizeSigns() const;
+	COREUOBJECT_API FNormalizedVerseRational ReduceAndNormalizeSigns() const;
+
+	// Appends the reduced rational as the VerseVM prints its unbounded rationals: N, or N/D with D > 1.
+	// A malformed rational with a zero denominator is appended as written, N/0.
+	COREUOBJECT_API void AppendToString(FUtf8StringBuilderBase& Builder) const;
 
 	friend bool operator==(const FVerseRational& A, const FVerseRational& B);
 
@@ -95,8 +100,7 @@ struct FNormalizedVerseRational
 
 	friend bool operator==(const FNormalizedVerseRational& A, const FNormalizedVerseRational& B) { return A.Numerator == B.Numerator && A.Denominator == B.Denominator; }
 	friend bool operator!=(const FNormalizedVerseRational& A, const FNormalizedVerseRational& B) { return !(A == B); }
-	// Technically there is the potential to overflow an int64 here due to int64*int64 multiplication, but this is mirrored in VRational, is already present elsewhere in previous uses of this rational, and would ultimately be superseded by VRational using VInt::Mul
-	friend bool operator<(const FNormalizedVerseRational& A, const FNormalizedVerseRational& B) { return A.Denominator == B.Denominator ? A.Numerator < B.Numerator : A.Numerator * B.Denominator < B.Numerator * A.Denominator; }
+	friend COREUOBJECT_API bool operator<(const FNormalizedVerseRational& A, const FNormalizedVerseRational& B);
 	friend bool operator<=(const FNormalizedVerseRational& A, const FNormalizedVerseRational& B) { return !(B < A); }
 	friend bool operator>(const FNormalizedVerseRational& A, const FNormalizedVerseRational& B) { return B < A; }
 	friend bool operator>=(const FNormalizedVerseRational& A, const FNormalizedVerseRational& B) { return !(A < B); }
@@ -109,36 +113,6 @@ private:
 
 	int64 Denominator;
 };
-
-inline FNormalizedVerseRational FVerseRational::ReduceAndNormalizeSigns() const
-{
-	int64 A = Numerator;
-	int64 B = Denominator;
-	while (B)
-	{
-		int64 Remainder = A % B;
-		A = B;
-		B = Remainder;
-	}
-
-	// Avoid overflow dividing INT64_MIN / -1.
-	if ((Numerator == INT64_MIN || Denominator == INT64_MIN) && A == -1)
-	{
-		A = 1;
-	}
-
-	FNormalizedVerseRational Result;
-	Result.Numerator = Numerator / A;
-	Result.Denominator = Denominator / A;
-
-	if (Result.Denominator < 0 && Result.Numerator != INT64_MIN && Result.Denominator != INT64_MIN)
-	{
-		Result.Numerator = -Result.Numerator;
-		Result.Denominator = -Result.Denominator;
-	}
-
-	return Result;
-}
 
 inline bool operator==(const FVerseRational& A, const FVerseRational& B)
 {
