@@ -123,24 +123,38 @@ struct FModularTestRunParams
 	 *  cmdline value (read from Automation.TestTagGlobalFilter CVar) via AND. Empty = no per-run filter. */
 	FString TagFilter;
 
+	/** Scope requested per named plugin ref, as a standalone test config file spells it. Narrows what that
+	 *  plugin's own resolved entries contribute. Entries with no Suites and no TagFilter narrow nothing. */
+	FModularTestConfig RequestedScope;
+
 	/** Knob overrides applied for exactly this run: pushed at registration, before discovery evaluates
 	 *  opt-out gates, and released when the run ends - completion, cancel, refusal, or replacement. */
 	FModularTestRunOverrides Overrides;
 };
 
-/** The parent that registers one mounted companion, and the claimants already folded into its entry. */
+/** The parent that discovers one mounted companion, and every parent claiming it. */
 struct FModularTestCompanionOwner
 {
 	FString OwnerName;
 
-	// The ref the owner spelled the companion with, so a later pass can find that entry without its own resolved map.
-	FModularTestUnresolvedPluginRef OwnerRef;
-
-	TSet<FString> FoldedClaimants;
+	// Caller order, owner included: each test goes to the first of these whose entry admits it. Appended before the
+	// election, so a companion whose owner election found no usable entry still lists its claimants with OwnerName empty.
+	TArray<FString> ClaimantsInClaimOrder;
 };
 
 /** Keyed by resolved companion name, so two spellings of the same plugin cannot each claim it. */
 using FModularTestCompanionOwners = TMap<FString, FModularTestCompanionOwner>;
+
+/** One bucket, the tests the partition gave it, and the dispatch band its companion sorts into. */
+struct FModularTestBucketPlan
+{
+	TSharedRef<FModularTestBucket> Bucket;
+	TArray<FString> TestPaths;
+	TArray<UModularTest*> TestObjects;
+	TArray<FString> InnerSpecPaths;
+	FString SuiteDisplayName;
+	int32 BandBase = 0;
+};
 
 /** One registered parent, paired with the caller ref that produced it. Refs stay in the caller's unresolved space. */
 struct FModularTestRegisteredParentRecord
@@ -205,7 +219,9 @@ struct FModularTestRunner
 	 * if a registered IModularTestResolver calls its OnComplete callback asynchronously.
 	 * InOutTestConfigs, InOutResolvedNameCache and OutOwnerByCompanion must remain valid until OnComplete fires.
 	 */
-	MODULARTESTRUNNER_API static void DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies, FModularTestCompanionOwners& OutOwnerByCompanion, TFunction<void(TArray<FString>)> OnComplete, TFunction<bool()> IsCancelled = {});
+	// ParentsInCallerOrder decides which claimant gets first pick of a shared companion, so it must be the caller's
+	// request order and not the config map's iteration order; parents it omits are appended behind the ones it names.
+	MODULARTESTRUNNER_API static void DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies, FModularTestCompanionOwners& OutOwnerByCompanion, TConstArrayView<FString> ParentsInCallerOrder, TFunction<void(TArray<FString>)> OnComplete, TFunction<bool()> IsCancelled = {});
 
 	/**
 	 * Joins every registered IModularTestDiscoveryProvider's OnTestCompanionsMounted before calling
@@ -262,15 +278,49 @@ struct FModularTestRunner
 	 * Discover test companion configs and call OnComplete with the results. May span multiple frames
 	 * if a registered IModularTestResolver calls its OnComplete callback asynchronously.
 	 */
-	MODULARTESTRUNNER_API static void DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete, TFunction<bool()> IsCancelled = {});
+	// OutParentsInCallerOrder receives each resolved parent in the order Params.PluginNames named its refs; it must
+	// outlive OnComplete. Without it a caller has no sound way to recover that order from the returned map.
+	MODULARTESTRUNNER_API static void DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete, TFunction<bool()> IsCancelled = {}, TArray<FString>* OutParentsInCallerOrder = nullptr);
+
+	// Unset when the two scopes share no suite: a filter that selects nothing must run nothing rather than widen back to everything.
+	MODULARTESTRUNNER_API static TOptional<FModularTestConfigEntry> NarrowEntryToScope(const FModularTestConfigEntry& ResolvedEntry, const FModularTestConfigEntry& ScopeEntry);
+
+	// ScopeEntry is the caller's request for the ref that resolved to ParentName; null leaves the resolved config untouched.
+	// Narrowing happens before the merge so two refs landing on one parent cannot inherit each other's scope.
+	// OutUnhonouredScopeReasons collects what the merge could not honour - a parent narrowed away to nothing, or a second
+	// ref's tag filter it cannot express. The caller records them, so a superseded run cannot write into its replacement.
+	MODULARTESTRUNNER_API static void AddScopedConfigForParent(TMap<FString, FModularTestConfig>& InOutConfigsByParent, const FString& ParentName, const FModularTestConfigEntry* ScopeEntry, const FModularTestConfig& ResolvedConfig, TArray<FString>* OutUnhonouredScopeReasons = nullptr);
+
+	/** Expands a standalone test config file into the plugins to run and the scope each named ref asked for. */
+	MODULARTESTRUNNER_API static void ApplyTestConfigFileToRunParams(FModularTestConfig FileConfig, FModularTestRunParams& InOutParams);
 
 	MODULARTESTRUNNER_API static void SortByDependencyOrder(TArray<FString>& InOutPluginNames, TMap<FString, TSet<FString>>* OutPluginDeps = nullptr);
 
-	// Pinned owners survive a later pass so a dependency widens the existing owner instead of registering the same companion twice.
+	// Pinned owners survive a later pass so a dependency discovers through the existing owner instead of mounting the same companion twice.
+	// Claim order follows ClaimingParents, which is the caller's order; the owner election is by scope width and does not reorder it.
 	MODULARTESTRUNNER_API static void MergeSharedCompanionClaims(TMap<FString, FModularTestConfig>& InOutConfigs, TConstArrayView<FString> ClaimingParents, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, FModularTestCompanionOwners& InOutOwners);
 
-	// Keyed by companion, not by owner: an owner's other companions did not fail, so their claimants must not share the verdict.
-	MODULARTESTRUNNER_API static TMap<FString, TSet<FString>> BuildFoldedClaimantsByCompanion(const FModularTestCompanionOwners& Owners);
+	// Only the owner discovers a companion, so every other claimant needs the owner's discovered classes copied onto its own registration.
+	MODULARTESTRUNNER_API static void MirrorOwnerRegistrationsToClaimants(const FModularTestCompanionOwners& Owners);
+
+	// Keyed on the companion so every claimant's slice of it shares one band; a dependent sorts into a later band and
+	// therefore cannot run against a prerequisite that is only half-executed.
+	MODULARTESTRUNNER_API static int32 ComputeBucketBandBase(int32 CompanionPriority, int32 EnvRank);
+
+	// Every claimant of a companion except the one that discovered it. A discovery failure yields no tests for any of
+	// them, and only the owner is blamed for it, so these are the names that failure has to reach by fan-out.
+	MODULARTESTRUNNER_API static TMap<FString, TSet<FString>> BuildNonOwnerClaimantsByCompanion(const FModularTestCompanionOwners& Owners);
+
+	// The claim step discovery performs: orders the parents, then merges. Kept composed so the order a run actually
+	// claims in is reachable from a test, not only the ordering rule in isolation.
+	MODULARTESTRUNNER_API static void MergeSharedCompanionClaimsInCallerOrder(TMap<FString, FModularTestConfig>& InOutConfigs, TConstArrayView<FString> ParentsInCallerOrder, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, FModularTestCompanionOwners& InOutOwners);
+
+	// Claim order is the caller's: parents ParentsInCallerOrder names come first, then whatever dependency expansion added.
+	MODULARTESTRUNNER_API static TArray<FString> OrderClaimingParents(const TMap<FString, FModularTestConfig>& Configs, TConstArrayView<FString> ParentsInCallerOrder);
+
+	// The whole registration pipeline behind one call so production and the self-tests exercise the same wiring:
+	// mirror, sort priorities, buckets, tag registration, partition, band. Zero-test buckets are returned, not dropped.
+	MODULARTESTRUNNER_API static TArray<FModularTestBucketPlan> BuildBucketRegistrationPlans(const TArray<FString>& PluginNames, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params, const FModularTestCompanionOwners& Owners);
 
 	// OutDiscoveryParents also carries parents whose every claim was gated out, which still hold those companions against unmount.
 	MODULARTESTRUNNER_API static TMultiMap<FString, FString> BuildDiscoveryPairs(const TMap<FString, FModularTestConfig>& Configs, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, const FModularTestCompanionOwners& Owners, TArray<FString>& OutDiscoveryParents);

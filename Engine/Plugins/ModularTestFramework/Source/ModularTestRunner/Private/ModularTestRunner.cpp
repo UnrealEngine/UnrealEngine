@@ -51,12 +51,18 @@ void FModularTestRunner::NotifyDiscoveryProvidersOfMountedCompanions(const TArra
 	}
 }
 
-void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete, TFunction<bool()> IsCancelled)
+void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete, TFunction<bool()> IsCancelled, TArray<FString>* OutParentsInCallerOrder)
 {
 	if (Params.PluginNames.IsEmpty() && Params.bRunAll)
 	{
 		TMap<FString, FModularTestConfig> Result = FModularTestConfigRegistry::Get().AllByParent();
 		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] RunAll - %d plugin(s) with TestConfig.", Result.Num());
+
+		// A bulk sweep has no caller order to honour, so registry order is the claim order; stated here rather than left empty.
+		if (OutParentsInCallerOrder)
+		{
+			Result.GetKeys(*OutParentsInCallerOrder);
+		}
 		if (Result.IsEmpty())
 		{
 			UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] No plugins with TestConfig matched the request.");
@@ -74,19 +80,43 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 
 	// Capture inputs needed in the waterfall callback
 	TArray<FModularTestUnresolvedPluginRef> RequestedPluginNames = Params.PluginNames;
+	FModularTestConfig RequestedScope = Params.RequestedScope;
 	const TFunction<bool()> IsCancelledForCompletion = IsCancelled;
 
 	UE::MTF::Private::RunResolvePluginTestConfigsWaterfall(
 		Params.PluginNames,
-		[RequestedPluginNames = MoveTemp(RequestedPluginNames), OnComplete = MoveTemp(OnComplete), IsCancelledForCompletion](TArray<FModularTestResolvedConfigResult> ConfigResults) mutable
+		[RequestedPluginNames = MoveTemp(RequestedPluginNames), RequestedScope = MoveTemp(RequestedScope), OutParentsInCallerOrder, OnComplete = MoveTemp(OnComplete), IsCancelledForCompletion](TArray<FModularTestResolvedConfigResult> ConfigResults) mutable
 		{
 			// A superseded run's own deferred resolver completion must not record into the run that replaced it.
 			const bool bStaleRun = IsCancelledForCompletion && IsCancelledForCompletion();
 
 			TMap<FString, FModularTestConfig> Result;
 
-			for (FModularTestResolvedConfigResult& ConfigResult : ConfigResults)
+			// The waterfall answers grouped by resolver, so its order is not the caller's. Parent order decides which
+			// claimant gets first pick of a shared companion, so rebuild the caller's order before recording anything.
+			TArray<int32> OrderedResultIndices;
+			OrderedResultIndices.Reserve(ConfigResults.Num());
+
+			for (const FModularTestUnresolvedPluginRef& Requested : RequestedPluginNames)
 			{
+				const int32 FoundIndex = ConfigResults.IndexOfByPredicate([&Requested](const FModularTestResolvedConfigResult& Candidate) { return Candidate.UnresolvedName == Requested; });
+
+				if (FoundIndex != INDEX_NONE)
+				{
+					OrderedResultIndices.AddUnique(FoundIndex);
+				}
+			}
+
+			// A resolver can answer for a ref the caller never named; appending keeps it rather than dropping it.
+			for (int32 ResultIndex = 0; ResultIndex < ConfigResults.Num(); ++ResultIndex)
+			{
+				OrderedResultIndices.AddUnique(ResultIndex);
+			}
+
+			for (int32 ResultIndex : OrderedResultIndices)
+			{
+				FModularTestResolvedConfigResult& ConfigResult = ConfigResults[ResultIndex];
+
 				if (!ConfigResult.HandleOrError.HasValue())
 				{
 					const FString Reason = ConfigResult.HandleOrError.GetError().ToString();
@@ -102,21 +132,21 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 				const IModularTestResolvedConfigHandle& Handle = *ConfigResult.HandleOrError.GetValue();
 				const FModularTestConfig& Config = Handle.GetTestConfig();
 
-				// Merge if this parent key is already present (handles multiple companion inputs mapping to the same parent).
-				if (FModularTestConfig* Existing = Result.Find(Handle.GetParentName()))
+				// The caller's scope is keyed by the ref it named, not by the parent that ref resolved to.
+				const FModularTestConfigEntry* ScopeEntry = RequestedScope.FindMatchingEntry(ConfigResult.UnresolvedName);
+
+				TArray<FString> UnhonouredScopeReasons;
+				FModularTestRunner::AddScopedConfigForParent(Result, Handle.GetParentName(), ScopeEntry, Config, &UnhonouredScopeReasons);
+
+				if (!bStaleRun && !UnhonouredScopeReasons.IsEmpty())
 				{
-					for (const FModularTestConfigEntry& Entry : Config.Entries)
-					{
-						const bool bAlreadyPresent = Existing->Entries.ContainsByPredicate([&Entry](const FModularTestConfigEntry& E) { return E.TestPlugin == Entry.TestPlugin; });
-						if (!bAlreadyPresent)
-						{
-							Existing->Entries.Add(Entry);
-						}
-					}
+					UE::MTF::RecordCompanionFailureReason(ConfigResult.UnresolvedName.ToString(), FString::Join(UnhonouredScopeReasons, TEXT("; ")));
 				}
-				else
+
+				// Recorded here because only this loop knows which ref asked for which parent; the returned map cannot say.
+				if (OutParentsInCallerOrder && Result.Contains(Handle.GetParentName()))
 				{
-					Result.Add(Handle.GetParentName(), Config);
+					OutParentsInCallerOrder->AddUnique(Handle.GetParentName());
 				}
 			}
 

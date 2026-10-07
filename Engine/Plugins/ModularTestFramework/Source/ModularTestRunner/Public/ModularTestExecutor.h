@@ -41,7 +41,7 @@ public:
 	/** Enables runtime dep-cascade skipping. When true, if a test's plugin dependency fails, dependents skip. */
 	MODULARTESTRUNNER_API void SetTestDependenciesEnabled(bool bEnabled);
 
-	MODULARTESTRUNNER_API void SetDiscoveryFailures(TSet<FString> Companions, TSet<FString> Plugins, const TMap<FString, TSet<FString>>& InFoldedClaimantsByCompanion);
+	MODULARTESTRUNNER_API void SetDiscoveryFailures(TSet<FString> Companions, TSet<FString> Plugins, const TMap<FString, TSet<FString>>& InNonOwnerClaimantsByCompanion);
 
 	const TSet<FString>& GetFailedPlugins() const { return FailedPlugins; }
 
@@ -49,12 +49,13 @@ public:
 	 *  parents). A failed prereq takes precedence over a self-skipped one; bOutPrereqFailed reports which. */
 	static MODULARTESTRUNNER_API bool ShouldSkipForUnsatisfiedPrereq(const FString& Companion, const TMap<FString, TSet<FString>>& CompanionDependencies, const TSet<FString>& InFailedCompanions, const TSet<FString>& InSkippedCompanions, FString& OutPrereq, bool& bOutPrereqFailed);
 
-	/** Records a failed prerequisite suite: companion always (the "Then" gate is always live), plugin and its folded claimants only under -TestDependencies. */
-	static MODULARTESTRUNNER_API void RecordPrereqSuiteFailure(const FString& Companion, const FString& PluginName, bool bTestDependenciesEnabled, const TMap<FString, TSet<FString>>& FoldedClaimantsByCompanion, TSet<FString>& OutFailedCompanions, TSet<FString>& OutFailedPlugins);
+	/** Records a failed prerequisite suite: companion always (the "Then" gate is always live), plugin only under -TestDependencies. */
+	static MODULARTESTRUNNER_API void RecordPrereqSuiteFailure(const FString& Companion, const FString& PluginName, bool bTestDependenciesEnabled, TSet<FString>& OutFailedCompanions, TSet<FString>& OutFailedPlugins);
 
-	/** Records PluginName plus every claimant folded into Companion, which register no tests of their own and so are never recorded directly.
-	 *  A claimant is recorded whatever suite or tag failed, because the fold keeps only the claimant names and not the scopes they asked for. */
-	static MODULARTESTRUNNER_API void RecordFailedPlugin(const FString& PluginName, const FString& Companion, const TMap<FString, TSet<FString>>& FoldedClaimantsByCompanion, TSet<FString>& OutFailedPlugins);
+	/** Records only PluginName: every claimant registers its own slice, so each is recorded by its own failures.
+	 *  Residual: a claimant whose slice ended up empty registers nothing and so is never recorded, and a dependent
+	 *  declaring a plugin dependency on it under -TestDependencies no longer skips when a sibling slice fails. */
+	static MODULARTESTRUNNER_API void RecordFailedPlugin(const FString& PluginName, TSet<FString>& OutFailedPlugins);
 
 	/** True when any of Deps failed; OutFailedDep names one. A null Deps never gates. */
 	static MODULARTESTRUNNER_API bool ShouldSkipForFailedPluginDependency(const TSet<FString>* Deps, const TSet<FString>& InFailedPlugins, FString& OutFailedDep);
@@ -212,8 +213,9 @@ private:
 
 	bool bTestDependenciesEnabled = false;
 
-	// Snapshotted at discovery: the registry's copy is cleared by the next discovery, which would silently disarm a live run's fan-out.
-	TMap<FString, TSet<FString>> FoldedClaimantsByCompanion;
+	// Snapshotted at discovery: the next discovery clears the owners map this was built from, and the discovery-failure
+	// fan-out below still has to name these claimants after that.
+	TMap<FString, TSet<FString>> NonOwnerClaimantsByCompanion;
 
 	TSet<FString> FailedPlugins;
 	TSet<FString> FailedCompanions;

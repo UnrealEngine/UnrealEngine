@@ -57,6 +57,9 @@ struct FDiscoveryState
 	// Needed past discovery so a companion's failure is blamed on its elected owner rather than on every parent that claims it.
 	FModularTestCompanionOwners OwnerByCompanion;
 
+	// The caller's request order, resolved to parents: it decides which claimant gets first pick of a shared companion.
+	TArray<FString> ParentsInCallerOrder;
+
 	// Set by RunTests: a cancel before dispatch must then close the run it started.
 	bool bDispatchesRun = false;
 
@@ -215,15 +218,6 @@ static bool IsUnconstrainedEntry(const FModularTestConfigEntry& Entry)
 	return Entry.Suites.IsEmpty() && Entry.TagFilter.IsEmpty();
 }
 
-static FModularTestConfigEntry* FindMutableEntry(FModularTestConfig& Config, const FModularTestUnresolvedPluginRef& Companion)
-{
-	return Config.Entries.FindByPredicate(
-		[&Companion](const FModularTestConfigEntry& Entry)
-		{
-			return Entry.TestPlugin == Companion;
-		});
-}
-
 static const FModularTestConfigEntry* FindEntryForCompanion(const FModularTestConfig& Config, const FString& ResolvedCompanion, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames)
 {
 	return Config.Entries.FindByPredicate(
@@ -235,41 +229,30 @@ static const FModularTestConfigEntry* FindEntryForCompanion(const FModularTestCo
 		});
 }
 
-// An empty Suites list or TagFilter already admits everything, so a union with one can only widen to unconstrained.
-// Suites and TagFilter widen independently, so the result is a superset of the claimants' own suite/tag pairings.
-static void UnionEntryScope(FModularTestConfigEntry& InOutOwnerEntry, const FModularTestConfigEntry& ClaimantEntry)
+static bool HasUnconstrainedEntryForCompanion(const FModularTestConfig& Config, const FString& ResolvedCompanion, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames)
 {
-	if (InOutOwnerEntry.Suites.IsEmpty() || ClaimantEntry.Suites.IsEmpty())
+	for (const FModularTestConfigEntry& Entry : Config.Entries)
 	{
-		InOutOwnerEntry.Suites.Reset();
-	}
-	else
-	{
-		for (const FString& Suite : ClaimantEntry.Suites)
+		const FString* EntryCompanion = LoadedCompanionNames.Find(Entry.TestPlugin);
+
+		if (EntryCompanion && *EntryCompanion == ResolvedCompanion && IsUnconstrainedEntry(Entry))
 		{
-			InOutOwnerEntry.Suites.AddUnique(Suite);
+			return true;
 		}
 	}
 
-	if (InOutOwnerEntry.TagFilter.IsEmpty() || ClaimantEntry.TagFilter.IsEmpty())
-	{
-		InOutOwnerEntry.TagFilter.Reset();
-	}
-	else if (!InOutOwnerEntry.TagFilter.Equals(ClaimantEntry.TagFilter, ESearchCase::CaseSensitive))
-	{
-		InOutOwnerEntry.TagFilter = FString::Printf(TEXT("(%ls) OR (%ls)"), *InOutOwnerEntry.TagFilter, *ClaimantEntry.TagFilter);
-	}
+	return false;
 }
 
-// The widest claimant owns the companion so the surviving registration is the one whose scope already covers the others.
+// The widest claimant owns the companion so the one discovery pass is run by the parent least likely to be gated out of it.
 static FString ElectCompanionOwner(const TMap<FString, FModularTestConfig>& Configs, const FString& ResolvedCompanion, const TArray<FString>& SortedClaimants, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames)
 {
 	for (const FString& Claimant : SortedClaimants)
 	{
 		const FModularTestConfig* Config = Configs.Find(Claimant);
-		const FModularTestConfigEntry* Entry = Config ? FindEntryForCompanion(*Config, ResolvedCompanion, LoadedCompanionNames) : nullptr;
 
-		if (Entry && IsUnconstrainedEntry(*Entry))
+		// A claimant can hold several entries for one companion; it is unconstrained if any of them is.
+		if (Config && HasUnconstrainedEntryForCompanion(*Config, ResolvedCompanion, LoadedCompanionNames))
 		{
 			return Claimant;
 		}
@@ -282,13 +265,11 @@ static FString ElectCompanionOwner(const TMap<FString, FModularTestConfig>& Conf
 
 void FModularTestRunner::MergeSharedCompanionClaims(TMap<FString, FModularTestConfig>& InOutConfigs, TConstArrayView<FString> ClaimingParents, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, FModularTestCompanionOwners& InOutOwners)
 {
-	TArray<FString> SortedParents(ClaimingParents.GetData(), ClaimingParents.Num());
-	SortedParents.Sort();
-
 	// Grouped by resolved name, so a companion named one way by one parent and another way by the next is a single claim.
+	// Built in the caller's order: that order decides which claimant gets first pick of the companion's tests.
 	TMap<FString, TArray<FString>> ClaimantsByCompanion;
 
-	for (const FString& ParentName : SortedParents)
+	for (const FString& ParentName : ClaimingParents)
 	{
 		const FModularTestConfig* Config = InOutConfigs.Find(ParentName);
 
@@ -314,74 +295,153 @@ void FModularTestRunner::MergeSharedCompanionClaims(TMap<FString, FModularTestCo
 
 		FModularTestCompanionOwner& Ownership = InOutOwners.FindOrAdd(ResolvedCompanion);
 
+		// Recorded before the election so the claim order is the caller's, not the order the election happens to visit.
+		TArray<FString> NewClaimants;
+
+		for (const FString& Claimant : Claimants)
+		{
+			const int32 CountBeforeAdd = Ownership.ClaimantsInClaimOrder.Num();
+			Ownership.ClaimantsInClaimOrder.AddUnique(Claimant);
+
+			if (Ownership.ClaimantsInClaimOrder.Num() != CountBeforeAdd)
+			{
+				NewClaimants.Add(Claimant);
+			}
+		}
+
 		if (Ownership.OwnerName.IsEmpty())
 		{
-			const FString ElectedName = UE::MTF::Private::ElectCompanionOwner(InOutConfigs, ResolvedCompanion, Claimants, LoadedCompanionNames);
+			TArray<FString> SortedClaimants = Claimants;
+			SortedClaimants.Sort();
+
+			const FString ElectedName = UE::MTF::Private::ElectCompanionOwner(InOutConfigs, ResolvedCompanion, SortedClaimants, LoadedCompanionNames);
 
 			const FModularTestConfig* ElectedConfig = InOutConfigs.Find(ElectedName);
 			const FModularTestConfigEntry* ElectedEntry = ElectedConfig ? UE::MTF::Private::FindEntryForCompanion(*ElectedConfig, ResolvedCompanion, LoadedCompanionNames) : nullptr;
 
-			// Recording a name without its ref would leave a later pass unable to find the entry and silently skip the fold.
+			// A name whose entry cannot be found would own a companion it has no way to discover.
 			if (!ElectedEntry)
 			{
 				continue;
 			}
 
 			Ownership.OwnerName = ElectedName;
-			Ownership.OwnerRef = ElectedEntry->TestPlugin;
 		}
 
 		const FString OwnerName = Ownership.OwnerName;
 
-		// Finding the owner's entry by its recorded ref keeps a later pass from needing the spelling in its own resolved map.
-		FModularTestConfig* OwnerConfig = InOutConfigs.Find(OwnerName);
-		FModularTestConfigEntry* OwnerEntry = OwnerConfig ? UE::MTF::Private::FindMutableEntry(*OwnerConfig, Ownership.OwnerRef) : nullptr;
-
-		if (!OwnerEntry)
+		for (const FString& Claimant : NewClaimants)
 		{
-			continue;
-		}
-
-		for (const FString& Claimant : Claimants)
-		{
-			// Folding a claimant twice would regrow the owner's TagFilter and key the tag cache on a fresh equivalent string.
-			if (Claimant == OwnerName || Ownership.FoldedClaimants.Contains(Claimant))
+			if (Claimant == OwnerName)
 			{
 				continue;
 			}
 
-			const FModularTestConfig* ClaimantConfig = InOutConfigs.Find(Claimant);
-			const FModularTestConfigEntry* ClaimantEntry = ClaimantConfig ? UE::MTF::Private::FindEntryForCompanion(*ClaimantConfig, ResolvedCompanion, LoadedCompanionNames) : nullptr;
-
-			if (!ClaimantEntry)
-			{
-				continue;
-			}
-
-			UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Companion '%ls' is also claimed by '%ls'; folding its scope into owner '%ls' so it registers once.", *ResolvedCompanion, *Claimant, *OwnerName);
-
-			UE::MTF::Private::UnionEntryScope(*OwnerEntry, *ClaimantEntry);
-
-			Ownership.FoldedClaimants.Add(Claimant);
+			UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Companion '%ls' is also claimed by '%ls'; owner '%ls' discovers it once and the claimants split its tests.", *ResolvedCompanion, *Claimant, *OwnerName);
 		}
 	}
 }
 
-TMap<FString, TSet<FString>> FModularTestRunner::BuildFoldedClaimantsByCompanion(const FModularTestCompanionOwners& Owners)
+void FModularTestRunner::MergeSharedCompanionClaimsInCallerOrder(TMap<FString, FModularTestConfig>& InOutConfigs, TConstArrayView<FString> ParentsInCallerOrder, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, FModularTestCompanionOwners& InOutOwners)
 {
-	TMap<FString, TSet<FString>> FoldedClaimantsByCompanion;
+	MergeSharedCompanionClaims(InOutConfigs, OrderClaimingParents(InOutConfigs, ParentsInCallerOrder), LoadedCompanionNames, InOutOwners);
+}
+
+TArray<FString> FModularTestRunner::OrderClaimingParents(const TMap<FString, FModularTestConfig>& Configs, TConstArrayView<FString> ParentsInCallerOrder)
+{
+	// Every caller fills this, RunAll included, so an empty list beside a populated map means one dropped the order.
+	ensureMsgf(!ParentsInCallerOrder.IsEmpty() || Configs.IsEmpty(), TEXT("No claim order supplied for %d configured parent(s); first pick of a shared companion falls back to map order."), Configs.Num());
+
+	TArray<FString> Ordered;
+	Ordered.Reserve(Configs.Num());
+
+	for (const FString& ParentName : ParentsInCallerOrder)
+	{
+		if (Configs.Contains(ParentName))
+		{
+			Ordered.AddUnique(ParentName);
+		}
+	}
+
+	// Dependency expansion adds parents the caller never named; they ask after everyone who did.
+	TArray<FString> ConfiguredParents;
+	Configs.GetKeys(ConfiguredParents);
+
+	for (const FString& ParentName : ConfiguredParents)
+	{
+		Ordered.AddUnique(ParentName);
+	}
+
+	return Ordered;
+}
+
+void FModularTestRunner::MirrorOwnerRegistrationsToClaimants(const FModularTestCompanionOwners& Owners)
+{
+	FModularTestRegistry& Registry = FModularTestRegistry::Get();
 
 	for (const TPair<FString, FModularTestCompanionOwner>& Ownership : Owners)
 	{
-		if (Ownership.Value.FoldedClaimants.IsEmpty())
+		const FString& ResolvedCompanion = Ownership.Key;
+
+		// Snapshot before registering: AddDiscoveredTest can rehash the registration map and invalidate the owner's row.
+		TArray<TSubclassOf<UModularTest>> DiscoveredClasses;
+
+		if (const FModularTestRegistration* OwnerRegistration = Registry.FindRegistration(Ownership.Value.OwnerName))
+		{
+			for (const FRegisteredTestClass& Registered : OwnerRegistration->TestClasses)
+			{
+				if (Registered.TestCompanion == ResolvedCompanion)
+				{
+					DiscoveredClasses.Add(TSubclassOf<UModularTest>(Registered.TestClass.Get()));
+				}
+			}
+		}
+
+		if (DiscoveredClasses.IsEmpty())
 		{
 			continue;
 		}
 
-		FoldedClaimantsByCompanion.Add(Ownership.Key, Ownership.Value.FoldedClaimants);
+		for (const FString& Claimant : Ownership.Value.ClaimantsInClaimOrder)
+		{
+			if (Claimant == Ownership.Value.OwnerName)
+			{
+				continue;
+			}
+
+			for (const TSubclassOf<UModularTest>& TestClass : DiscoveredClasses)
+			{
+				Registry.AddDiscoveredTest(Claimant, ResolvedCompanion, TestClass);
+			}
+		}
+	}
+}
+
+TMap<FString, TSet<FString>> FModularTestRunner::BuildNonOwnerClaimantsByCompanion(const FModularTestCompanionOwners& Owners)
+{
+	TMap<FString, TSet<FString>> NonOwnerClaimantsByCompanion;
+
+	for (const TPair<FString, FModularTestCompanionOwner>& Ownership : Owners)
+	{
+		TSet<FString> NonOwnerClaimants;
+
+		for (const FString& Claimant : Ownership.Value.ClaimantsInClaimOrder)
+		{
+			if (Claimant != Ownership.Value.OwnerName)
+			{
+				NonOwnerClaimants.Add(Claimant);
+			}
+		}
+
+		if (NonOwnerClaimants.IsEmpty())
+		{
+			continue;
+		}
+
+		NonOwnerClaimantsByCompanion.Add(Ownership.Key, MoveTemp(NonOwnerClaimants));
 	}
 
-	return FoldedClaimantsByCompanion;
+	return NonOwnerClaimantsByCompanion;
 }
 
 TMultiMap<FString, FString> FModularTestRunner::BuildDiscoveryPairs(const TMap<FString, FModularTestConfig>& Configs, const TMap<FModularTestUnresolvedPluginRef, FString>& LoadedCompanionNames, const FModularTestCompanionOwners& Owners, TArray<FString>& OutDiscoveryParents)
@@ -413,7 +473,7 @@ TMultiMap<FString, FString> FModularTestRunner::BuildDiscoveryPairs(const TMap<F
 
 			if (OwnerName != Pair.Key)
 			{
-				UE_LOGF(LogModularTest, Display, "[ModularTestRunner] '%ls' does not discover companion '%ls'; owner '%ls' registers it for this run.", *Pair.Key, **ResolvedCompanion, *OwnerName);
+				UE_LOGF(LogModularTest, Display, "[ModularTestRunner] '%ls' does not discover companion '%ls'; owner '%ls' discovers it once for every claimant.", *Pair.Key, **ResolvedCompanion, *OwnerName);
 
 				GatedOutParents.AddUnique(Pair.Key);
 				continue;
@@ -565,6 +625,98 @@ static bool IsEmptyRunFailure(bool bRunAll)
 	return bRequestedCompanionsMissing || !FModularTestRegistry::Get().GetDiscoveryErrors().IsEmpty();
 }
 
+TOptional<FModularTestConfigEntry> FModularTestRunner::NarrowEntryToScope(const FModularTestConfigEntry& ResolvedEntry, const FModularTestConfigEntry& ScopeEntry)
+{
+	FModularTestConfigEntry Narrowed = ResolvedEntry;
+	Narrowed.TagFilter = ComposeTagFilter(ScopeEntry.TagFilter, ResolvedEntry.TagFilter);
+
+	if (ScopeEntry.Suites.IsEmpty())
+	{
+		return Narrowed;
+	}
+
+	if (ResolvedEntry.Suites.IsEmpty())
+	{
+		Narrowed.Suites = ScopeEntry.Suites;
+		return Narrowed;
+	}
+
+	Narrowed.Suites.Reset();
+
+	for (const FString& Suite : ResolvedEntry.Suites)
+	{
+		if (DoesEntryAllowSuite(ScopeEntry, Suite))
+		{
+			Narrowed.Suites.AddUnique(Suite);
+		}
+	}
+
+	if (Narrowed.Suites.IsEmpty())
+	{
+		UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] '%ls' asked for suites [%ls] but '%ls' only offers [%ls]; it contributes no tests.", *ScopeEntry.TestPlugin.ToString(), *FString::Join(ScopeEntry.Suites, TEXT(", ")), *ResolvedEntry.TestPlugin.ToString(), *FString::Join(ResolvedEntry.Suites, TEXT(", ")));
+
+		return {};
+	}
+
+	return Narrowed;
+}
+
+void FModularTestRunner::AddScopedConfigForParent(TMap<FString, FModularTestConfig>& InOutConfigsByParent, const FString& ParentName, const FModularTestConfigEntry* ScopeEntry, const FModularTestConfig& ResolvedConfig, TArray<FString>* OutUnhonouredScopeReasons)
+{
+	FModularTestConfig Scoped = ResolvedConfig;
+
+	if (ScopeEntry)
+	{
+		Scoped.Entries.Reset();
+
+		for (const FModularTestConfigEntry& ResolvedEntry : ResolvedConfig.Entries)
+		{
+			TOptional<FModularTestConfigEntry> Narrowed = NarrowEntryToScope(ResolvedEntry, *ScopeEntry);
+
+			if (Narrowed.IsSet())
+			{
+				Scoped.Entries.Add(MoveTemp(*Narrowed));
+			}
+		}
+
+		// Dropping the parent without a reason lets a mistyped suite name reach MaybeExitOnEmptyTests as a clean empty sweep.
+		if (Scoped.Entries.IsEmpty())
+		{
+			if (OutUnhonouredScopeReasons)
+			{
+				OutUnhonouredScopeReasons->Add(FString::Printf(TEXT("the requested scope selected none of the entries '%s' offers"), *ParentName));
+			}
+
+			return;
+		}
+	}
+
+	FModularTestConfig* Existing = InOutConfigsByParent.Find(ParentName);
+
+	if (!Existing)
+	{
+		InOutConfigsByParent.Add(ParentName, MoveTemp(Scoped));
+		return;
+	}
+
+	// Two refs can ask for different slices of one companion, and one (Suites, TagFilter) pair cannot express the
+	// union of two. Both entries are kept and the registration partition decides which tests each one takes.
+	for (FModularTestConfigEntry& ScopedEntry : Scoped.Entries)
+	{
+		Existing->Entries.Add(MoveTemp(ScopedEntry));
+	}
+}
+
+void FModularTestRunner::ApplyTestConfigFileToRunParams(FModularTestConfig FileConfig, FModularTestRunParams& InOutParams)
+{
+	for (const FModularTestConfigEntry& Entry : FileConfig.Entries)
+	{
+		InOutParams.PluginNames.AddUnique(Entry.TestPlugin);
+	}
+
+	InOutParams.RequestedScope = MoveTemp(FileConfig);
+}
+
 TUniquePtr<FModularTestFilter> FModularTestRunParams::CreateNameFilter(const FString& TestNameFilter, bool bIsRunAll)
 {
 	const FModularTestFilter::FPredicate FilterDelegate = FModularTestFilter::FPredicate::CreateLambda([Filter = TestNameFilter, bIsRunAll](const FModularTestFilterCandidate& Candidate)
@@ -697,7 +849,7 @@ void FModularTestRunner::ListLoadedTests()
 	UE::MTF::Private::GRegisteredExecutor->ListLoadedTests();
 }
 
-void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies, FModularTestCompanionOwners& OutOwnerByCompanion, TFunction<void(TArray<FString>)> OnComplete, TFunction<bool()> IsCancelled)
+void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutTestConfigs, FModularTestResolvedNameCache& InOutResolvedNameCache, bool bFindDependencies, FModularTestCompanionOwners& OutOwnerByCompanion, TConstArrayView<FString> ParentsInCallerOrder, TFunction<void(TArray<FString>)> OnComplete, TFunction<bool()> IsCancelled)
 {
 	FModularTestRegistry::Get().Clear();
 	UE::MTF::ClearActiveTestCompanionPlugins();
@@ -720,7 +872,7 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 	TSharedRef<FDiscoverTestsCtx> Ctx = MakeShared<FDiscoverTestsCtx>();
 
 	LoadTestCompanions(TestCompanionNames, InOutResolvedNameCache,
-		[Ctx, &InOutTestConfigs, &InOutResolvedNameCache, bFindDependencies, &OutOwnerByCompanion, OnComplete = MoveTemp(OnComplete), IsCancelled = MoveTemp(IsCancelled)]
+		[Ctx, &InOutTestConfigs, &InOutResolvedNameCache, bFindDependencies, &OutOwnerByCompanion, ParentsInCallerOrder = TArray<FString>(ParentsInCallerOrder), OnComplete = MoveTemp(OnComplete), IsCancelled = MoveTemp(IsCancelled)]
 		(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadedTestCompanions) mutable
 		{
 			if (IsCancelled && IsCancelled())
@@ -745,7 +897,7 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 				}
 			}
 
-			auto ContinueAfterCompanionsMounted = [Ctx, &InOutTestConfigs, &InOutResolvedNameCache, bFindDependencies, &OutOwnerByCompanion, OnComplete, IsCancelled, LoadedTestCompanions = MoveTemp(LoadedTestCompanions)]() mutable
+			auto ContinueAfterCompanionsMounted = [Ctx, &InOutTestConfigs, &InOutResolvedNameCache, bFindDependencies, &OutOwnerByCompanion, ParentsInCallerOrder = MoveTemp(ParentsInCallerOrder), OnComplete, IsCancelled, LoadedTestCompanions = MoveTemp(LoadedTestCompanions)]() mutable
 			{
 				if (IsCancelled && IsCancelled())
 				{
@@ -759,11 +911,8 @@ void FModularTestRunner::DiscoverTests(TMap<FString, FModularTestConfig>& InOutT
 					LoadedCompanionNames.Add(LoadedCompanion.Key, LoadedCompanion.Value->GetResolvedName());
 				}
 
-				TArray<FString> ClaimingParents;
-				InOutTestConfigs.GetKeys(ClaimingParents);
-
 				// Electing after the load keeps a companion that never mounted from being pinned to an owner that cannot discover it.
-				MergeSharedCompanionClaims(InOutTestConfigs, ClaimingParents, LoadedCompanionNames, OutOwnerByCompanion);
+				MergeSharedCompanionClaimsInCallerOrder(InOutTestConfigs, ParentsInCallerOrder, LoadedCompanionNames, OutOwnerByCompanion);
 
 				Ctx->AllDiscoveryMap = BuildDiscoveryPairs(InOutTestConfigs, LoadedCompanionNames, OutOwnerByCompanion, Ctx->PluginNames);
 
@@ -827,60 +976,92 @@ struct FBucketRegistration
 	FString SuiteDisplayName;
 };
 
+// Companion-relative, so a test claimed under one parent's path is recognized under every other claimant's path.
+static FString MakeCompanionClaimKey(const FString& TestCompanion, const FString& PathTail)
+{
+	return TestCompanion + TEXT("|") + PathTail;
+}
+
 // The entry/suite/tag/name filtering RegisterWithAutomation uses; reads only, callers register from the result.
-static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBucket& Bucket, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params, const FString& GlobalTagFilter, TMap<FString, TSet<FString>>& TagPatternCache, bool bApplyTagFilters)
+// InOutClaimedTests carries the partition across buckets: a test an earlier claimant took is not offered again.
+static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBucket& Bucket, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params, const FString& GlobalTagFilter, TMap<FString, TSet<FString>>& TagPatternCache, bool bApplyTagFilters, TSet<FString>& InOutClaimedTests)
 {
 	FBucketRegistration Result;
 
 	const FModularTestConfig* OwnerConfig = Configs.Find(Bucket.PluginName);
 
-	// Resolving forward matches the entry the scope fold widened; the unresolve cache holds one ref per plugin and can hand back a different parent's spelling.
-	const FModularTestConfigEntry* MatchingEntry = nullptr;
+	// Two refs can land on one parent and name one companion, each asking for a different slice, so every entry
+	// naming this companion gets a say. Resolving forward matches the claimant's own entry; the unresolve cache
+	// holds one ref per plugin and can hand back a different parent's spelling.
+	TArray<const FModularTestConfigEntry*> MatchingEntries;
 
 	if (OwnerConfig && !Bucket.TestCompanion.IsEmpty())
 	{
-		MatchingEntry = OwnerConfig->Entries.FindByPredicate(
-			[&ResolvedNameCache, &Bucket](const FModularTestConfigEntry& Entry)
+		for (const FModularTestConfigEntry& Entry : OwnerConfig->Entries)
+		{
+			if (ResolvedNameCache.ResolvePluginName(Entry.TestPlugin) == Bucket.TestCompanion)
 			{
-				return ResolvedNameCache.ResolvePluginName(Entry.TestPlugin) == Bucket.TestCompanion;
-			});
+				MatchingEntries.Add(&Entry);
+			}
+		}
 	}
 
-	if (OwnerConfig && !MatchingEntry)
+	if (OwnerConfig && MatchingEntries.IsEmpty())
 	{
-		MatchingEntry = OwnerConfig->FindMatchingEntry(ResolvedNameCache.UnresolvePluginName(Bucket.TestCompanion));
+		if (const FModularTestConfigEntry* UnresolvedMatch = OwnerConfig->FindMatchingEntry(ResolvedNameCache.UnresolvePluginName(Bucket.TestCompanion)))
+		{
+			MatchingEntries.Add(UnresolvedMatch);
+		}
 	}
 
 	if (OwnerConfig)
 	{
-		if (!MatchingEntry)
+		if (MatchingEntries.IsEmpty())
 		{
 			UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] Skipping bucket (%ls / %ls) - parent has TestConfig but no matching entry.", *Bucket.PluginName, *Bucket.TestCompanion);
 			return Result;
 		}
 
 		const FString SuiteClassName = Bucket.Suite.IsValid() ? Bucket.Suite->GetClass()->GetName() : FString();
-		if (!FModularTestRunner::DoesEntryAllowSuite(*MatchingEntry, SuiteClassName))
+
+		MatchingEntries.RemoveAll([&SuiteClassName](const FModularTestConfigEntry* Entry) { return !FModularTestRunner::DoesEntryAllowSuite(*Entry, SuiteClassName); });
+
+		if (MatchingEntries.IsEmpty())
 		{
-			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Skipping bucket (%ls / %ls / %ls) - entry does not allow this suite.", *Bucket.PluginName, *Bucket.TestCompanion, *SuiteClassName);
+			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Skipping bucket (%ls / %ls / %ls) - no entry allows this suite.", *Bucket.PluginName, *Bucket.TestCompanion, *SuiteClassName);
 			return Result;
 		}
 	}
 
-	TSet<FString> BucketAllowedPaths;
-	bool bBucketHasTagFilter = false;
+	// One gate per surviving entry; null admits everything. A test runs if any one of them takes it.
+	TArray<const TSet<FString>*> EntryTagGates;
 	bool bPositiveTagFilter = false;
 
-	const FString EffectiveFilter = bApplyTagFilters ? ComposeTagFilter(GlobalTagFilter, MatchingEntry ? MatchingEntry->TagFilter : Params.TagFilter) : FString();
-
 	// An entry-authored TagFilter is static config, not an invoker request; only the invoker's own filter may force-run opt-outs.
-	const FString InvokerTagFilter = bApplyTagFilters ? ComposeTagFilter(GlobalTagFilter, MatchingEntry ? FString() : Params.TagFilter) : FString();
+	const FString InvokerTagFilter = bApplyTagFilters ? ComposeTagFilter(GlobalTagFilter, MatchingEntries.IsEmpty() ? Params.TagFilter : FString()) : FString();
 
-	if (!EffectiveFilter.IsEmpty())
 	{
-		TSet<FString>* CachedPaths = TagPatternCache.Find(EffectiveFilter);
-		if (!CachedPaths)
+		TArray<FString> EntryFilters;
+
+		if (MatchingEntries.IsEmpty())
 		{
+			EntryFilters.Add(bApplyTagFilters ? ComposeTagFilter(GlobalTagFilter, Params.TagFilter) : FString());
+		}
+		else
+		{
+			for (const FModularTestConfigEntry* Entry : MatchingEntries)
+			{
+				EntryFilters.Add(bApplyTagFilters ? ComposeTagFilter(GlobalTagFilter, Entry->TagFilter) : FString());
+			}
+		}
+
+		for (const FString& EffectiveFilter : EntryFilters)
+		{
+			if (EffectiveFilter.IsEmpty() || TagPatternCache.Contains(EffectiveFilter))
+			{
+				continue;
+			}
+
 			TArray<FString> Matched;
 			FAutomationTestFramework::Get().GetTestFullNamesMatchingTagPattern(Matched, EffectiveFilter);
 
@@ -892,14 +1073,48 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 			}
 
 			UE_LOGF(LogModularTest, Display, "[ModularTestRunner] TagFilter '%ls' matched %d test paths.", *EffectiveFilter, NewCacheEntry.Num());
-
-			CachedPaths = &NewCacheEntry;
 		}
 
-		BucketAllowedPaths.Append(*CachedPaths);
-		bBucketHasTagFilter = true;
-		bPositiveTagFilter = IsPositiveTagFilter(InvokerTagFilter);
+		// Gates are taken only once the cache has stopped growing: TMap relocates its values on Add, so a pointer
+		// captured while another entry's filter was still uncached would dangle.
+		for (const FString& EffectiveFilter : EntryFilters)
+		{
+			if (EffectiveFilter.IsEmpty())
+			{
+				EntryTagGates.Add(nullptr);
+				continue;
+			}
+
+			EntryTagGates.Add(TagPatternCache.Find(EffectiveFilter));
+			bPositiveTagFilter = IsPositiveTagFilter(InvokerTagFilter);
+		}
 	}
+
+	auto IsAdmittedByAnyEntry = [&EntryTagGates](const FString& FullPath)
+	{
+		for (const TSet<FString>* AllowedPaths : EntryTagGates)
+		{
+			if (!AllowedPaths || AllowedPaths->Contains(FullPath))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	};
+
+	auto IsTagFilterMatch = [&EntryTagGates](const FString& FullPath)
+	{
+		for (const TSet<FString>* AllowedPaths : EntryTagGates)
+		{
+			if (AllowedPaths && AllowedPaths->Contains(FullPath))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	};
 
 	Result.SuiteDisplayName = Bucket.Suite.Get() ? Bucket.Suite->GetDisplayName().ToString() : TEXT("Default");
 
@@ -924,18 +1139,28 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 			int32 AcceptedInThisSpec = 0;
 			for (const FString& InnerPath : SpecInnerPaths)
 			{
-				FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *Result.SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
-				const bool bTagFilterMatched = bPositiveTagFilter && BucketAllowedPaths.Contains(FullPath);
+				const FString PathTail = FString::Printf(TEXT("%ls.%ls.%ls"), *Result.SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
+				FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls"), *Bucket.PluginName, *PathTail);
+				const bool bTagFilterMatched = bPositiveTagFilter && IsTagFilterMatch(FullPath);
 
 				if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath, bTagFilterMatched }))
 				{
 					continue;
 				}
 
-				if (bBucketHasTagFilter && !BucketAllowedPaths.Contains(FullPath))
+				if (!IsAdmittedByAnyEntry(FullPath))
 				{
 					continue;
 				}
+
+				const FString ClaimKey = MakeCompanionClaimKey(Bucket.TestCompanion, PathTail);
+
+				if (InOutClaimedTests.Contains(ClaimKey))
+				{
+					continue;
+				}
+
+				InOutClaimedTests.Add(ClaimKey);
 
 				Result.TestPaths.Add(MoveTemp(FullPath));
 				Result.TestObjects.Add(Test);
@@ -951,18 +1176,28 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 		else
 		{
 			FString TestDisplayName = Test->GetDisplayName().ToString();
-			FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Bucket.PluginName, *Result.SuiteDisplayName, *TestDisplayName);
-			const bool bTagFilterMatched = bPositiveTagFilter && BucketAllowedPaths.Contains(FullPath);
+			const FString PathTail = FString::Printf(TEXT("%ls.%ls"), *Result.SuiteDisplayName, *TestDisplayName);
+			FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls"), *Bucket.PluginName, *PathTail);
+			const bool bTagFilterMatched = bPositiveTagFilter && IsTagFilterMatch(FullPath);
 
 			if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath, bTagFilterMatched }))
 			{
 				continue;
 			}
 
-			if (bBucketHasTagFilter && !BucketAllowedPaths.Contains(FullPath))
+			if (!IsAdmittedByAnyEntry(FullPath))
 			{
 				continue;
 			}
+
+			const FString ClaimKey = MakeCompanionClaimKey(Bucket.TestCompanion, PathTail);
+
+			if (InOutClaimedTests.Contains(ClaimKey))
+			{
+				continue;
+			}
+
+			InOutClaimedTests.Add(ClaimKey);
 
 			Result.TestPaths.Add(MoveTemp(FullPath));
 			Result.TestObjects.Add(Test);
@@ -971,6 +1206,87 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 	}
 
 	return Result;
+}
+
+// Mirrors GetTags() into FAutomation for every candidate path before filtering: the tag partition queries that map.
+static void RegisterBucketTestTags(TConstArrayView<FModularTestBucket> Buckets)
+{
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+
+	for (const FModularTestBucket& Bucket : Buckets)
+	{
+		const FString SuiteDisplayName = Bucket.Suite.Get() ? Bucket.Suite->GetDisplayName().ToString() : TEXT("Default");
+
+		for (const TStrongObjectPtr<UModularTest>& TestPtr : Bucket.Tests)
+		{
+			UModularTest* Test = TestPtr.Get();
+
+			if (!Test)
+			{
+				continue;
+			}
+
+			const FString TagString = Test->GetTags();
+
+			if (UModularSpec* Spec = Cast<UModularSpec>(Test))
+			{
+				TArray<FString> SpecInnerPaths;
+				Spec->EnumerateTestPaths(SpecInnerPaths);
+
+				for (const FString& InnerPath : SpecInnerPaths)
+				{
+					const FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
+					Framework.UnregisterAutomationTestTags(FullPath);
+					Framework.RegisterAutomationTestTags(FullPath, TagString, /*bImmutable=*/true);
+				}
+			}
+			else
+			{
+				const FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *Test->GetDisplayName().ToString());
+				Framework.UnregisterAutomationTestTags(FullPath);
+				Framework.RegisterAutomationTestTags(FullPath, TagString, /*bImmutable=*/true);
+			}
+		}
+	}
+}
+
+// Visits in claim order so the parent that asked first picks first, but returns in bucket order: registration order and sort priorities must not depend on who won a claim.
+// The claim is settled here, at registration: a later run-time gate on the claiming plugin skips a test another claimant would have run.
+static TArray<FBucketRegistration> CollectPartitionedBucketRegistrations(TConstArrayView<FModularTestBucket> Buckets, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params, const FModularTestCompanionOwners& Owners, const FString& GlobalTagFilter, TMap<FString, TSet<FString>>& TagPatternCache, bool bApplyTagFilters)
+{
+	TArray<int32> ClaimRanks;
+	ClaimRanks.Reserve(Buckets.Num());
+
+	for (const FModularTestBucket& Bucket : Buckets)
+	{
+		const FModularTestCompanionOwner* Ownership = Owners.Find(Bucket.TestCompanion);
+		const int32 ClaimRank = Ownership ? Ownership->ClaimantsInClaimOrder.IndexOfByKey(Bucket.PluginName) : INDEX_NONE;
+
+		// A bucket whose parent never claimed this companion picks last rather than silently outranking a real claimant.
+		ClaimRanks.Add(ClaimRank == INDEX_NONE ? MAX_int32 : ClaimRank);
+	}
+
+	TArray<int32> VisitOrder;
+	VisitOrder.Reserve(Buckets.Num());
+
+	for (int32 BucketIndex = 0; BucketIndex < Buckets.Num(); ++BucketIndex)
+	{
+		VisitOrder.Add(BucketIndex);
+	}
+
+	VisitOrder.StableSort([&ClaimRanks](int32 LeftIndex, int32 RightIndex) { return ClaimRanks[LeftIndex] < ClaimRanks[RightIndex]; });
+
+	TArray<FBucketRegistration> Registrations;
+	Registrations.SetNum(Buckets.Num());
+
+	TSet<FString> ClaimedTests;
+
+	for (int32 BucketIndex : VisitOrder)
+	{
+		Registrations[BucketIndex] = CollectRegisterableBucketTests(Buckets[BucketIndex], Configs, ResolvedNameCache, Params, GlobalTagFilter, TagPatternCache, bApplyTagFilters, ClaimedTests);
+	}
+
+	return Registrations;
 }
 
 // Suites inheriting the project environment run first, on the session the pool prewarmed for that map; suites declaring their own map travel the pool away, so they run after.
@@ -995,6 +1311,13 @@ static int32 ComputeSuiteEnvRank(UModularTestSuite* Suite)
 
 	return 0;
 }
+
+constexpr int32 PhaseStride = 3;
+constexpr int32 NumEnvRanks = 2;
+constexpr int32 SetupPhaseOffset = 0;
+constexpr int32 BodyPhaseOffset = 1;
+constexpr int32 TeardownPhaseOffset = 2;
+static_assert(TeardownPhaseOffset < PhaseStride, "Phase offsets must stay below the stride or adjacent companion bands collide.");
 
 // Synchronous scheduling phase, extracted from RegisterWithAutomation.
 // Runs after all async discovery work completes.
@@ -1057,11 +1380,8 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		return;
 	}
 
-	TMap<FString, int32> NameToPriority;
-	FModularTestRunner::AssignSortPriorities(PluginNames, State->Configs, State->ResolvedNameCache, NameToPriority);
-
-	TArray<FModularTestBucket> AllBuckets = FModularTestScheduler::BuildBuckets(PluginNames, State->Configs);
-	if (AllBuckets.IsEmpty())
+	TArray<FModularTestBucketPlan> BucketPlans = FModularTestRunner::BuildBucketRegistrationPlans(PluginNames, State->Configs, State->ResolvedNameCache, State->Params, State->OwnerByCompanion);
+	if (BucketPlans.IsEmpty())
 	{
 		UE::MTF::Private::GActiveDiscovery.Reset();
 		UE::MTF::Private::GRegisteredParentRecords.Reset();
@@ -1076,50 +1396,10 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 
 	UE::MTF::Private::GRegisteredExecutor = MakeShared<FModularTestExecutor>();
 	UE::MTF::Private::GRegisteredExecutor->SetTestDependenciesEnabled(State->Params.bTestDependencies);
-	UE::MTF::Private::GRegisteredExecutor->SetDiscoveryFailures(MoveTemp(DiscoveryFailedCompanions), MoveTemp(DiscoveryFailedPlugins), FModularTestRunner::BuildFoldedClaimantsByCompanion(State->OwnerByCompanion));
+	UE::MTF::Private::GRegisteredExecutor->SetDiscoveryFailures(MoveTemp(DiscoveryFailedCompanions), MoveTemp(DiscoveryFailedPlugins), FModularTestRunner::BuildNonOwnerClaimantsByCompanion(State->OwnerByCompanion));
 
 	int32 TotalTests = 0;
 	int32 TotalSuitePhases = 0;
-
-	// Mirror GetTags() into FAutomation for every candidate FullPath BEFORE filtering.
-	// GetTestFullNamesMatchingTagPattern below queries FAutomation's tag map; entries must be present.
-	{
-		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
-		for (FModularTestBucket& Bucket : AllBuckets)
-		{
-			const FString SuiteDisplayName = Bucket.Suite.Get() ? Bucket.Suite->GetDisplayName().ToString() : TEXT("Default");
-			for (const TStrongObjectPtr<UModularTest>& TestPtr : Bucket.Tests)
-			{
-				UModularTest* Test = TestPtr.Get();
-				if (!Test)
-				{
-					continue;
-				}
-
-				const FString TagString = Test->GetTags();
-
-				if (UModularSpec* Spec = Cast<UModularSpec>(Test))
-				{
-					TArray<FString> SpecInnerPaths;
-					Spec->EnumerateTestPaths(SpecInnerPaths);
-					for (const FString& InnerPath : SpecInnerPaths)
-					{
-						const FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
-						Framework.UnregisterAutomationTestTags(FullPath);
-						Framework.RegisterAutomationTestTags(FullPath, TagString, /*bImmutable=*/true);
-					}
-				}
-				else
-				{
-					const FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Bucket.PluginName, *SuiteDisplayName, *Test->GetDisplayName().ToString());
-					Framework.UnregisterAutomationTestTags(FullPath);
-					Framework.RegisterAutomationTestTags(FullPath, TagString, /*bImmutable=*/true);
-				}
-			}
-		}
-	}
-
-	TMap<FString, TSet<FString>> TagPatternCache;
 
 	const FString GlobalTagFilter = ReadGlobalTagFilter();
 
@@ -1129,51 +1409,27 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Global tag filter '%ls' is %ls.", *GlobalTagFilter, Classification);
 	}
 
-	constexpr int32 PhaseStride = 3;
-	constexpr int32 NumEnvRanks = 2;
-	constexpr int32 SetupPhaseOffset = 0;
-	constexpr int32 BodyPhaseOffset = 1;
-	constexpr int32 TeardownPhaseOffset = 2;
-	static_assert(TeardownPhaseOffset < PhaseStride, "Phase offsets must stay below the stride or adjacent companion bands collide.");
-
-	for (FModularTestBucket& Bucket : AllBuckets)
+	for (FModularTestBucketPlan& Plan : BucketPlans)
 	{
-		FBucketRegistration Registration = CollectRegisterableBucketTests(Bucket, State->Configs, State->ResolvedNameCache, State->Params, GlobalTagFilter, TagPatternCache, /*bApplyTagFilters=*/true);
-
-		if (Registration.TestPaths.IsEmpty())
+		if (Plan.TestPaths.IsEmpty())
 		{
 			continue;
 		}
 
-		const FString& SuiteDisplayName = Registration.SuiteDisplayName;
-		const FString BucketKey = Bucket.MakeKey();
+		const TSharedRef<FModularTestBucket>& SharedBucket = Plan.Bucket;
+		const FString& SuiteDisplayName = Plan.SuiteDisplayName;
+		const FString BucketKey = SharedBucket->MakeKey();
+		const int32 BucketSortPriority = Plan.BandBase + BodyPhaseOffset;
 
-		const int32* FoundPriority = NameToPriority.Find(Bucket.TestCompanion);
-		const int32 CompanionPriority = FoundPriority ? *FoundPriority : 0;
+		UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Companion '%ls' suite '%ls' dispatch band %d, sort priority %d (%d test(s)).", *SharedBucket->TestCompanion, *SuiteDisplayName, Plan.BandBase, BucketSortPriority, Plan.TestPaths.Num());
 
-		// Env rank subdivides the companion band so same-environment suites run adjacent; companion order stays authoritative across bands.
-		const int32 EnvRank = ComputeSuiteEnvRank(Bucket.Suite.Get());
-		checkf(EnvRank >= 0 && EnvRank < NumEnvRanks, TEXT("Env rank %d out of range [0, %d); companion bands would collide."), EnvRank, NumEnvRanks);
-		const int32 BucketBandBase = (CompanionPriority * NumEnvRanks + EnvRank) * PhaseStride;
-		const int32 BucketSortPriority = BucketBandBase + BodyPhaseOffset;
-
-		if (FoundPriority)
-		{
-			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Companion '%ls' suite '%ls' env rank %d dispatch band %d (tests %d).", *Bucket.TestCompanion, *SuiteDisplayName, EnvRank, BucketBandBase, BucketSortPriority);
-		}
-		else
-		{
-			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Companion '%ls' absent from sort graph; suite '%ls' env rank %d dispatch band %d (tests %d).", *Bucket.TestCompanion, *SuiteDisplayName, EnvRank, BucketBandBase, BucketSortPriority);
-		}
-
-		const FString FirstAcceptedTags = Registration.TestObjects[0]->GetTags();
+		const FString FirstAcceptedTags = Plan.TestObjects[0]->GetTags();
 
 		// Wildcard so a mixed-context bucket doesn't context-skip its lifecycle entries; the suite's gate still governs setup.
 		const EMTFTestContext LifecycleContext = EMTFTestContext::None;
 
-		TSharedRef<FModularTestBucket> SharedBucket = MakeShared<FModularTestBucket>(MoveTemp(Bucket));
-		UE::MTF::Private::GRegisteredExecutor->RegisterBucket(BucketKey, SharedBucket, Registration.TestPaths, Registration.TestObjects, Registration.InnerSpecPaths, BucketSortPriority);
-		TotalTests += Registration.TestPaths.Num();
+		UE::MTF::Private::GRegisteredExecutor->RegisterBucket(BucketKey, SharedBucket, Plan.TestPaths, Plan.TestObjects, Plan.InnerSpecPaths, BucketSortPriority);
+		TotalTests += Plan.TestPaths.Num();
 
 		const FString SetupPath = FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteSetup"), *SharedBucket->PluginName, *SuiteDisplayName);
 		const FString TeardownPath = FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteTeardown"), *SharedBucket->PluginName, *SuiteDisplayName);
@@ -1186,7 +1442,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		TeardownTest->InitializeLifecycle(EModularSuiteLifecyclePhase::SuiteTeardown, BucketKey, FirstAcceptedTags, LifecycleContext);
 		TeardownTest->SetPluginName(SharedBucket->PluginName);
 
-		if (UE::MTF::Private::GRegisteredExecutor->RegisterSuiteLifecycle(BucketKey, SetupTest, SetupPath, BucketBandBase + SetupPhaseOffset, TeardownTest, TeardownPath, BucketBandBase + TeardownPhaseOffset))
+		if (UE::MTF::Private::GRegisteredExecutor->RegisterSuiteLifecycle(BucketKey, SetupTest, SetupPath, Plan.BandBase + SetupPhaseOffset, TeardownTest, TeardownPath, Plan.BandBase + TeardownPhaseOffset))
 		{
 			FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
 			Framework.UnregisterAutomationTestTags(SetupPath);
@@ -1251,6 +1507,54 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 
 } // namespace UE::MTF::Private
 
+int32 FModularTestRunner::ComputeBucketBandBase(int32 CompanionPriority, int32 EnvRank)
+{
+	return (CompanionPriority * UE::MTF::Private::NumEnvRanks + EnvRank) * UE::MTF::Private::PhaseStride;
+}
+
+TArray<FModularTestBucketPlan> FModularTestRunner::BuildBucketRegistrationPlans(const TArray<FString>& PluginNames, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params, const FModularTestCompanionOwners& Owners)
+{
+	// Only the elected owner discovered each companion, so the other claimants have no classes to build buckets from yet.
+	MirrorOwnerRegistrationsToClaimants(Owners);
+
+	TMap<FString, int32> NameToPriority;
+	AssignSortPriorities(PluginNames, Configs, ResolvedNameCache, NameToPriority);
+
+	TArray<FModularTestBucket> AllBuckets = FModularTestScheduler::BuildBuckets(PluginNames, Configs);
+
+	UE::MTF::Private::RegisterBucketTestTags(AllBuckets);
+
+	TMap<FString, TSet<FString>> TagPatternCache;
+	TArray<UE::MTF::Private::FBucketRegistration> Registrations = UE::MTF::Private::CollectPartitionedBucketRegistrations(AllBuckets, Configs, ResolvedNameCache, Params, Owners, ReadGlobalTagFilter(), TagPatternCache, /*bApplyTagFilters=*/true);
+
+	TArray<FModularTestBucketPlan> Plans;
+	Plans.Reserve(AllBuckets.Num());
+
+	for (int32 BucketIndex = 0; BucketIndex < AllBuckets.Num(); ++BucketIndex)
+	{
+		FModularTestBucket& Bucket = AllBuckets[BucketIndex];
+		UE::MTF::Private::FBucketRegistration& Registration = Registrations[BucketIndex];
+
+		const int32* FoundPriority = NameToPriority.Find(Bucket.TestCompanion);
+		const int32 CompanionPriority = FoundPriority ? *FoundPriority : 0;
+
+		// Env rank subdivides the companion band so same-environment suites run adjacent; companion order stays authoritative across bands.
+		const int32 EnvRank = UE::MTF::Private::ComputeSuiteEnvRank(Bucket.Suite.Get());
+		checkf(EnvRank >= 0 && EnvRank < UE::MTF::Private::NumEnvRanks, TEXT("Env rank %d out of range [0, %d); companion bands would collide."), EnvRank, UE::MTF::Private::NumEnvRanks);
+
+		FModularTestBucketPlan& Plan = Plans.Emplace_GetRef(FModularTestBucketPlan{ MakeShared<FModularTestBucket>(MoveTemp(Bucket)) });
+
+		// Keyed on the companion, not the claiming parent: that is what keeps a partitioned prerequisite from being observed half-run.
+		Plan.BandBase = ComputeBucketBandBase(CompanionPriority, EnvRank);
+		Plan.TestPaths = MoveTemp(Registration.TestPaths);
+		Plan.TestObjects = MoveTemp(Registration.TestObjects);
+		Plan.InnerSpecPaths = MoveTemp(Registration.InnerSpecPaths);
+		Plan.SuiteDisplayName = MoveTemp(Registration.SuiteDisplayName);
+	}
+
+	return Plans;
+}
+
 TArray<FString> FModularTestRunner::AssembleRegisteredParents(const TArray<FString>& PluginNames, const TArray<FModularTestBucket>& Buckets, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, const FModularTestRunParams& Params)
 {
 	if (PluginNames.IsEmpty())
@@ -1259,11 +1563,12 @@ TArray<FString> FModularTestRunner::AssembleRegisteredParents(const TArray<FStri
 	}
 
 	TMap<FString, TSet<FString>> TagPatternCache;
+	TSet<FString> ClaimedTests;
 
 	int32 TotalTests = 0;
 	for (const FModularTestBucket& Bucket : Buckets)
 	{
-		const UE::MTF::Private::FBucketRegistration Registration = UE::MTF::Private::CollectRegisterableBucketTests(Bucket, Configs, ResolvedNameCache, Params, FString(), TagPatternCache, /*bApplyTagFilters=*/false);
+		const UE::MTF::Private::FBucketRegistration Registration = UE::MTF::Private::CollectRegisterableBucketTests(Bucket, Configs, ResolvedNameCache, Params, FString(), TagPatternCache, /*bApplyTagFilters=*/false, ClaimedTests);
 		TotalTests += Registration.TestPaths.Num();
 	}
 
@@ -1642,7 +1947,7 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 
 					State->Configs = MoveTemp(Configs);
 
-					DiscoverTests(State->Configs, State->ResolvedNameCache, State->Params.bTestDependencies, State->OwnerByCompanion,
+					DiscoverTests(State->Configs, State->ResolvedNameCache, State->Params.bTestDependencies, State->OwnerByCompanion, State->ParentsInCallerOrder,
 						[State](TArray<FString> PluginNames) mutable
 						{
 							if (State->bCancelled)
@@ -1653,7 +1958,8 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 						},
 						[State]() { return State->bCancelled; });
 				},
-				[State]() { return State->bCancelled; });
+				[State]() { return State->bCancelled; },
+				&State->ParentsInCallerOrder);
 		},
 		[State]() { return State->bCancelled; });
 }

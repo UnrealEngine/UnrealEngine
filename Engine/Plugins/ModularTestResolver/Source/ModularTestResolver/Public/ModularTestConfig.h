@@ -90,7 +90,8 @@ struct FModularTestConfig
 	UE_API bool IsValid() const;
 
 	// First entry whose TestPlugin matches TestCompanion, or null.
-	// Parser rejects duplicates so first-match is unambiguous.
+	// The parser rejects duplicates, so first-match is unambiguous for an authored config. A config the runner merged
+	// from several refs can repeat a TestPlugin; callers that must see every slice have to walk Entries themselves.
 	UE_API const FModularTestConfigEntry* FindMatchingEntry(const FModularTestUnresolvedPluginRef& TestCompanion) const;
 
 	// Parse a "TestConfig" JSON value (either a single entry object, or an array of entries) into OutConfig.

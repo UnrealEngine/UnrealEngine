@@ -298,10 +298,7 @@ static void BootstrapFromCommandLine()
 				TOptional<FModularTestConfig> FileConfig = FModularTestDiscovery::LoadTestConfigFromFile(RunValue);
 				if (FileConfig.IsSet())
 				{
-					for (const FModularTestConfigEntry& Entry : FileConfig->Entries)
-					{
-						Params.PluginNames.AddUnique(Entry.TestPlugin);
-					}
+					FModularTestRunner::ApplyTestConfigFileToRunParams(MoveTemp(*FileConfig), Params);
 
 					UE_LOGF(LogModularTest, Display, "[ModularTest.Run] Expanded %ls to %d target(s).", *RunValue, Params.PluginNames.Num());
 				}

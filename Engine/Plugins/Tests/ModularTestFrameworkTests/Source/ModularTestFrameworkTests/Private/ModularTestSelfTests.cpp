@@ -32,6 +32,7 @@
 #include "AutomationWorkerMessages.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
@@ -3763,6 +3764,586 @@ void USelfTest_TestConfig_Spec::Define()
 		});
 	});
 
+	Describe(TEXT("File scope narrowing"), [this]()
+	{
+		// MTF's own capture drops warning logs unless bCaptureWarningLogs is on, so AddExpectedError cannot see one.
+		struct FScopedWarningSink : FOutputDevice
+		{
+			explicit FScopedWarningSink(const TCHAR* InNeedle)
+				: Needle(InNeedle)
+			{
+				GLog->AddOutputDevice(this);
+			}
+
+			virtual ~FScopedWarningSink()
+			{
+				GLog->RemoveOutputDevice(this);
+			}
+
+			virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+			{
+				if (Verbosity == ELogVerbosity::Warning && FCString::Strifind(Message, *Needle) != nullptr)
+				{
+					++MatchCount;
+				}
+			}
+
+			// The redirector can hand records to devices off the logging thread, so drain it before reading the tally.
+			int32 FlushAndCountMatches()
+			{
+				GLog->FlushThreadedLogs();
+				return MatchCount;
+			}
+
+			FString Needle;
+			int32 MatchCount = 0;
+		};
+
+		It(TEXT("ANDs the file TagFilter onto the resolved entry's own filter"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.TagFilter = TEXT("[Smoke]");
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+			ScopeEntry.TagFilter = TEXT("[Critical]");
+
+			TEST_REQUIRE_FALSE(TEXT("Resolved entry carries a filter to compose onto"), ResolvedEntry.TagFilter.IsEmpty());
+
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_REQUIRE_TRUE(TEXT("Entry survives the scope"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_STRING(TEXT("File filter ANDs onto the entry filter"), Narrowed->TagFilter, TEXT("([Critical]) AND ([Smoke])"));
+		});
+
+		It(TEXT("uses the file TagFilter alone when the resolved entry has none"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+			ScopeEntry.TagFilter = TEXT("[Critical]");
+
+			TEST_REQUIRE_TRUE(TEXT("Resolved entry starts unfiltered"), ResolvedEntry.TagFilter.IsEmpty());
+
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_REQUIRE_TRUE(TEXT("Entry survives the scope"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_STRING(TEXT("File filter stands alone"), Narrowed->TagFilter, TEXT("[Critical]"));
+		});
+
+		It(TEXT("intersects the file Suites with a resolved entry that lists suites"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite"), TEXT("UBarSuite") };
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+			ScopeEntry.Suites = { TEXT("UBarSuite"), TEXT("UBazSuite") };
+
+			TEST_REQUIRE_TRUE(TEXT("Resolved entry allows UFooSuite before narrowing"), FModularTestRunner::DoesEntryAllowSuite(ResolvedEntry, TEXT("UFooSuite")));
+
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_REQUIRE_TRUE(TEXT("Entry survives the scope"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_INT(TEXT("Only the shared suite survives"), Narrowed->Suites.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("Shared suite stays allowed"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UBarSuite")));
+			TEST_ASSERT_FALSE(TEXT("Suite only the resolved entry listed is dropped"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UFooSuite")));
+			TEST_ASSERT_FALSE(TEXT("Suite only the file listed is not added"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UBazSuite")));
+		});
+
+		It(TEXT("takes the file Suites when the resolved entry lists none"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+			ScopeEntry.Suites = { TEXT("UBarSuite") };
+
+			TEST_REQUIRE_TRUE(TEXT("Resolved entry allows UFooSuite before narrowing"), FModularTestRunner::DoesEntryAllowSuite(ResolvedEntry, TEXT("UFooSuite")));
+
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_REQUIRE_TRUE(TEXT("Entry survives the scope"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_INT(TEXT("File list becomes the allow-list"), Narrowed->Suites.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("File suite allowed"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UBarSuite")));
+			TEST_ASSERT_FALSE(TEXT("Everything the file did not name is excluded"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UFooSuite")));
+		});
+
+		It(TEXT("drops the entry and warns when the file and the resolved entry share no suite"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite") };
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+			ScopeEntry.Suites = { TEXT("UBarSuite") };
+
+			TEST_REQUIRE_TRUE(TEXT("Resolved entry allows its own suite before narrowing"), FModularTestRunner::DoesEntryAllowSuite(ResolvedEntry, TEXT("UFooSuite")));
+
+			FScopedWarningSink Sink(TEXT("contributes no tests"));
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_ASSERT_FALSE(TEXT("A suite filter that selects nothing runs nothing"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_INT(TEXT("The drop is announced once in the log"), Sink.FlushAndCountMatches(), 1);
+		});
+
+		It(TEXT("leaves an entry untouched when the file asks for neither Suites nor TagFilter"), [this]()
+		{
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite") };
+			ResolvedEntry.TagFilter = TEXT("[Smoke]");
+			ResolvedEntry.DependsOnCompanion = FModularTestUnresolvedPluginRef(TEXT("CompanionB"));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("PluginUnderTest"));
+
+			TOptional<FModularTestConfigEntry> Narrowed = FModularTestRunner::NarrowEntryToScope(ResolvedEntry, ScopeEntry);
+
+			TEST_REQUIRE_TRUE(TEXT("Entry survives the scope"), Narrowed.IsSet());
+			TEST_ASSERT_EQUAL_STRING(TEXT("TestPlugin preserved"), Narrowed->TestPlugin.ToString(), TEXT("CompanionA"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("TagFilter preserved verbatim"), Narrowed->TagFilter, TEXT("[Smoke]"));
+			TEST_ASSERT_EQUAL_INT(TEXT("Suites preserved"), Narrowed->Suites.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("Declared suite still allowed"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UFooSuite")));
+			TEST_ASSERT_FALSE(TEXT("Allow-list not widened"), FModularTestRunner::DoesEntryAllowSuite(*Narrowed, TEXT("UBarSuite")));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Then prerequisite preserved"), Narrowed->DependsOnCompanion.ToString(), TEXT("CompanionB"));
+		});
+
+		It(TEXT("keeps a duplicate companion entry instead of discarding it"), [this]()
+		{
+			FModularTestConfig FirstResolved;
+			FirstResolved.SourceLabel = TEXT("fixture://first");
+
+			FModularTestConfigEntry FirstEntry;
+			FirstEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			FirstEntry.Suites = { TEXT("UFooSuite") };
+			FirstResolved.Entries.Add(FirstEntry);
+
+			FModularTestConfig SecondResolved;
+			SecondResolved.SourceLabel = TEXT("fixture://second");
+
+			FModularTestConfigEntry DuplicateEntry;
+			DuplicateEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			SecondResolved.Entries.Add(DuplicateEntry);
+
+			FModularTestConfigEntry SecondEntry;
+			SecondEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionB"));
+			SecondResolved.Entries.Add(SecondEntry);
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), nullptr, FirstResolved);
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), nullptr, SecondResolved);
+
+			const FModularTestConfig* Merged = ConfigsByParent.Find(TEXT("SharedParent"));
+			TEST_REQUIRE_TRUE(TEXT("Parent present"), Merged != nullptr);
+			TEST_ASSERT_EQUAL_INT(TEXT("Duplicate companion kept alongside the new one"), Merged->Entries.Num(), 3);
+			TEST_ASSERT_EQUAL_STRING(TEXT("First config keeps the source label"), Merged->SourceLabel, TEXT("fixture://first"));
+
+			const FModularTestConfigEntry* KeptFirst = Merged->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("CompanionA")));
+			TEST_REQUIRE_TRUE(TEXT("First entry kept"), KeptFirst != nullptr);
+			TEST_ASSERT_TRUE(TEXT("First entry scope still runs"), FModularTestRunner::DoesEntryAllowSuite(*KeptFirst, TEXT("UFooSuite")));
+			TEST_ASSERT_FALSE(TEXT("The first entry is not widened by the duplicate"), FModularTestRunner::DoesEntryAllowSuite(*KeptFirst, TEXT("UBarSuite")));
+			TEST_ASSERT_TRUE(TEXT("The duplicate keeps its own open entry rather than being dropped"), Merged->Entries[1].Suites.IsEmpty());
+		});
+
+		// Every other record site in the waterfall completion is stale-guarded; an unguarded one lets a superseded run
+		// drop a failure reason into the run that replaced it.
+		LatentIt(TEXT("does not record a narrowed-away scope for a run that was superseded"), [this](TFunction<void()> Done)
+		{
+			struct FStaleScopeState
+			{
+				~FStaleScopeState()
+				{
+					IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+					UE::MTF::ResetCompanionFailureReasons();
+				}
+
+				UE::MTF::SelfTests::FMTFSelfTestResolverIsolation Isolation;
+				TSharedRef<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver> Resolver = MakeShared<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver>();
+			};
+			TSharedRef<FStaleScopeState> State = MakeShared<FStaleScopeState>();
+
+			// Kept outside State: the handler lives on the resolver State owns, so capturing State there cycles and the real resolvers never come back.
+			TSharedRef<bool> WentStale = MakeShared<bool>(false);
+
+			FModularTestConfig ResolvedConfig;
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("StaleScopeCompanion"));
+			ResolvedEntry.Suites = { TEXT("UOfferedSuite") };
+			ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("StaleScopeRef"));
+			ScopeEntry.Suites = { TEXT("USuiteTheParentDoesNotOffer") };
+
+			// Non-vacuity: the very inputs the stale run carries do produce a reason when a live run merges them.
+			TMap<FString, FModularTestConfig> ProbeConfigs;
+			TArray<FString> ProbeReasons;
+			{
+				FScopedWarningSink ProbeSink(TEXT("contributes no tests"));
+				FModularTestRunner::AddScopedConfigForParent(ProbeConfigs, TEXT("StaleScopeParent"), &ScopeEntry, ResolvedConfig, &ProbeReasons);
+			}
+			// Bound before the first require: an early return that skips Done hangs the spec until timeout.
+			ON_SCOPE_EXIT
+			{
+				Done();
+			};
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("These inputs really do narrow the parent away"), ProbeReasons.Num(), 1);
+
+			State->Resolver->OnResolvePluginTestConfigs = [WentStale, ResolvedConfig](TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()>)
+			{
+				TArray<FModularTestResolvedConfigResult> Results;
+
+				for (const FModularTestUnresolvedPluginRef& Requested : PluginsToResolve)
+				{
+					const TSharedRef<IModularTestResolvedConfigHandle> Handle = MakeShared<FBasicModularTestResolvedConfigHandle>(TEXT("StaleScopeResolved"), TEXT("StaleScopeParent"), ResolvedConfig, TWeakPtr<IModularTestResolver>());
+					Results.Add({ Requested, MakeValue(Handle) });
+				}
+
+				// Superseded between the resolver answering and the completion running, which is the race the guard covers.
+				*WentStale = true;
+
+				OnComplete(MoveTemp(Results));
+			};
+
+			IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, &State->Resolver.Get());
+
+			FModularTestRunParams Params;
+			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("StaleScopeRef")));
+			Params.RequestedScope.Entries.Add(ScopeEntry);
+
+			UE::MTF::ResetCompanionFailureReasons();
+			FScopedWarningSink Sink(TEXT("contributes no tests"));
+
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, State, WentStale](TMap<FString, FModularTestConfig> Result) mutable
+			{
+				TEST_REQUIRE_TRUE(TEXT("The run really was superseded before its completion ran"), *WentStale);
+
+				FString StaleReason;
+				TEST_ASSERT_FALSE(TEXT("A superseded run records nothing into the run that replaced it"), UE::MTF::FindCompanionFailureReason(TEXT("StaleScopeRef"), StaleReason));
+			},
+			[WentStale]() { return *WentStale; });
+		});
+
+		// Ref, scope key and resolved parent are three different names here, so a lookup keyed on the parent cannot pass.
+		LatentIt(TEXT("applies a file scope keyed by the ref the caller named, not by the parent that ref resolves to"), [this](TFunction<void()> Done)
+		{
+			struct FScopeKeyingState
+			{
+				~FScopeKeyingState()
+				{
+					IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+				}
+
+				// Declared first so it isolates before Resolver registers, and restores after Resolver is unregistered.
+				UE::MTF::SelfTests::FMTFSelfTestResolverIsolation Isolation;
+				TSharedRef<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver> Resolver = MakeShared<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver>();
+			};
+			TSharedRef<FScopeKeyingState> State = MakeShared<FScopeKeyingState>();
+
+			State->Resolver->OnResolvePluginTestConfigs = [](TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()>)
+			{
+				FModularTestConfig ResolvedConfig;
+
+				FModularTestConfigEntry ResolvedEntry;
+				ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingCompanion"));
+				ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+				TArray<FModularTestResolvedConfigResult> Results;
+
+				for (const FModularTestUnresolvedPluginRef& Requested : PluginsToResolve)
+				{
+					const TSharedRef<IModularTestResolvedConfigHandle> Handle = MakeShared<FBasicModularTestResolvedConfigHandle>(TEXT("ScopeKeyingResolved"), TEXT("ScopeKeyingParent"), ResolvedConfig, TWeakPtr<IModularTestResolver>());
+					Results.Add({ Requested, MakeValue(Handle) });
+				}
+
+				OnComplete(MoveTemp(Results));
+			};
+
+			IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, &State->Resolver.Get());
+
+			FModularTestRunParams Params;
+			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingRef")));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingRef"));
+			ScopeEntry.Suites = { TEXT("UScopedSuite") };
+			Params.RequestedScope.Entries.Add(MoveTemp(ScopeEntry));
+
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, Done, State](TMap<FString, FModularTestConfig> Result) mutable
+			{
+				// A TEST_REQUIRE below returns early, and a latent spec that never calls Done hangs instead of reporting.
+				ON_SCOPE_EXIT
+				{
+					Done();
+				};
+
+				const FModularTestConfig* Config = Result.Find(TEXT("ScopeKeyingParent"));
+
+				TEST_REQUIRE_TRUE(TEXT("The ref resolved to a parent spelled differently from itself"), Config != nullptr);
+
+				const FModularTestConfigEntry* Entry = Config->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingCompanion")));
+
+				TEST_REQUIRE_TRUE(TEXT("The companion entry survives the scope"), Entry != nullptr);
+				TEST_ASSERT_TRUE(TEXT("The scope keyed on the ref reached the resolved parent's entry"), FModularTestRunner::DoesEntryAllowSuite(*Entry, TEXT("UScopedSuite")));
+				TEST_ASSERT_FALSE(TEXT("Suites the ref did not name are excluded"), FModularTestRunner::DoesEntryAllowSuite(*Entry, TEXT("UOtherSuite")));
+			});
+		});
+
+		// Keying on the resolved parent would make this scope apply; keying on the caller's ref leaves the entry open.
+		LatentIt(TEXT("ignores a file scope keyed by the resolved parent name the caller never asked for"), [this](TFunction<void()> Done)
+		{
+			struct FParentKeyedScopeState
+			{
+				~FParentKeyedScopeState()
+				{
+					IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+				}
+
+				UE::MTF::SelfTests::FMTFSelfTestResolverIsolation Isolation;
+				TSharedRef<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver> Resolver = MakeShared<UE::MTF::SelfTests::FMTFSelfTestFallbackResolver>();
+			};
+			TSharedRef<FParentKeyedScopeState> State = MakeShared<FParentKeyedScopeState>();
+
+			State->Resolver->OnResolvePluginTestConfigs = [](TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete, TFunction<bool()>)
+			{
+				FModularTestConfig ResolvedConfig;
+
+				FModularTestConfigEntry ResolvedEntry;
+				ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingCompanion"));
+				ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+				TArray<FModularTestResolvedConfigResult> Results;
+
+				for (const FModularTestUnresolvedPluginRef& Requested : PluginsToResolve)
+				{
+					const TSharedRef<IModularTestResolvedConfigHandle> Handle = MakeShared<FBasicModularTestResolvedConfigHandle>(TEXT("ScopeKeyingResolved"), TEXT("ScopeKeyingParent"), ResolvedConfig, TWeakPtr<IModularTestResolver>());
+					Results.Add({ Requested, MakeValue(Handle) });
+				}
+
+				OnComplete(MoveTemp(Results));
+			};
+
+			IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, &State->Resolver.Get());
+
+			FModularTestRunParams Params;
+			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingRef")));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingParent"));
+			ScopeEntry.Suites = { TEXT("UScopedSuite") };
+			Params.RequestedScope.Entries.Add(MoveTemp(ScopeEntry));
+
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, Done, State](TMap<FString, FModularTestConfig> Result) mutable
+			{
+				// A TEST_REQUIRE below returns early, and a latent spec that never calls Done hangs instead of reporting.
+				ON_SCOPE_EXIT
+				{
+					Done();
+				};
+
+				const FModularTestConfig* Config = Result.Find(TEXT("ScopeKeyingParent"));
+
+				TEST_REQUIRE_TRUE(TEXT("The parent still resolves"), Config != nullptr);
+
+				const FModularTestConfigEntry* Entry = Config->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("ScopeKeyingCompanion")));
+
+				TEST_REQUIRE_TRUE(TEXT("The companion entry is present"), Entry != nullptr);
+				TEST_ASSERT_TRUE(TEXT("A scope keyed on the parent is not applied"), Entry->Suites.IsEmpty());
+			});
+		});
+
+		// Dropping the parent silently is how a mistyped suite name reaches MaybeExitOnEmptyTests as a clean, green, empty sweep.
+		It(TEXT("reports a reason when a scope narrows a parent's every entry away"), [this]()
+		{
+			FModularTestConfig ResolvedConfig;
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite") };
+			ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("TypoedRef"));
+			ScopeEntry.Suites = { TEXT("USuiteThatDoesNotExist") };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			TArray<FString> UnhonouredScopeReasons;
+			FScopedWarningSink Sink(TEXT("contributes no tests"));
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("ResolvedParent"), &ScopeEntry, ResolvedConfig, &UnhonouredScopeReasons);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The narrowed-away entry really was dropped"), Sink.FlushAndCountMatches(), 1);
+			TEST_ASSERT_TRUE(TEXT("The parent contributes nothing"), ConfigsByParent.IsEmpty());
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The drop is reported to the caller, which records it under the run's stale guard"), UnhonouredScopeReasons.Num(), 1);
+			TEST_ASSERT_FALSE(TEXT("The reason says something"), UnhonouredScopeReasons[0].IsEmpty());
+		});
+
+		// A pure merge helper must not reach the process-global failure store itself; a superseded run would write into its replacement.
+		It(TEXT("records nothing globally when a scope is narrowed away"), [this]()
+		{
+			UE::MTF::ResetCompanionFailureReasons();
+			ON_SCOPE_EXIT
+			{
+				UE::MTF::ResetCompanionFailureReasons();
+			};
+
+			FModularTestConfig ResolvedConfig;
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite") };
+			ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("TypoedRef"));
+			ScopeEntry.Suites = { TEXT("USuiteThatDoesNotExist") };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			TArray<FString> UnhonouredScopeReasons;
+			FScopedWarningSink Sink(TEXT("contributes no tests"));
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("ResolvedParent"), &ScopeEntry, ResolvedConfig, &UnhonouredScopeReasons);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The drop really happened"), UnhonouredScopeReasons.Num(), 1);
+
+			FString Reason;
+			TEST_ASSERT_FALSE(TEXT("Nothing reached the global failure store"), UE::MTF::FindCompanionFailureReason(TEXT("TypoedRef"), Reason));
+		});
+
+		It(TEXT("reports nothing when the scope leaves at least one entry standing"), [this]()
+		{
+			FModularTestConfig ResolvedConfig;
+			FModularTestConfigEntry ResolvedEntry;
+			ResolvedEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			ResolvedEntry.Suites = { TEXT("UFooSuite") };
+			ResolvedConfig.Entries.Add(MoveTemp(ResolvedEntry));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("GoodRef"));
+			ScopeEntry.Suites = { TEXT("UFooSuite") };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			TArray<FString> UnhonouredScopeReasons;
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("ResolvedParent"), &ScopeEntry, ResolvedConfig, &UnhonouredScopeReasons);
+
+			TEST_REQUIRE_TRUE(TEXT("The parent survived the scope"), ConfigsByParent.Contains(TEXT("ResolvedParent")));
+			TEST_ASSERT_EQUAL_INT(TEXT("A surviving parent reports nothing"), UnhonouredScopeReasons.Num(), 0);
+		});
+
+		// One (Suites, TagFilter) pair cannot express (X AND [Smoke]) OR Y, so the two refs keep separate entries.
+		It(TEXT("keeps both entries when two refs resolve to one parent and name one companion"), [this]()
+		{
+			FModularTestConfig FirstResolved;
+			FModularTestConfigEntry FirstEntry;
+			FirstEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			FirstResolved.Entries.Add(MoveTemp(FirstEntry));
+
+			FModularTestConfig SecondResolved = FirstResolved;
+
+			FModularTestConfigEntry FirstScope;
+			FirstScope.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("FirstRef"));
+			FirstScope.Suites = { TEXT("USuiteX") };
+			FirstScope.TagFilter = TEXT("[Smoke]");
+
+			FModularTestConfigEntry SecondScope;
+			SecondScope.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("SecondRef"));
+			SecondScope.Suites = { TEXT("USuiteY") };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			TArray<FString> UnhonouredScopeReasons;
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), &FirstScope, FirstResolved, &UnhonouredScopeReasons);
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), &SecondScope, SecondResolved, &UnhonouredScopeReasons);
+
+			const FModularTestConfig* Merged = ConfigsByParent.Find(TEXT("SharedParent"));
+			TEST_REQUIRE_TRUE(TEXT("The parent is present"), Merged != nullptr);
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both refs keep an entry instead of one overwriting the other"), Merged->Entries.Num(), 2);
+
+			TEST_ASSERT_TRUE(TEXT("The first ref's entry keeps its own suite"), FModularTestRunner::DoesEntryAllowSuite(Merged->Entries[0], TEXT("USuiteX")));
+			TEST_ASSERT_FALSE(TEXT("And is not widened by the second"), FModularTestRunner::DoesEntryAllowSuite(Merged->Entries[0], TEXT("USuiteY")));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The first ref's filter is intact"), Merged->Entries[0].TagFilter, TEXT("[Smoke]"));
+
+			TEST_ASSERT_TRUE(TEXT("The second ref's entry keeps its own suite"), FModularTestRunner::DoesEntryAllowSuite(Merged->Entries[1], TEXT("USuiteY")));
+			TEST_ASSERT_FALSE(TEXT("And is not narrowed by the first"), FModularTestRunner::DoesEntryAllowSuite(Merged->Entries[1], TEXT("USuiteX")));
+			TEST_ASSERT_TRUE(TEXT("The second ref asked for no filter and still has none"), Merged->Entries[1].TagFilter.IsEmpty());
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Nothing is unhonoured, so nothing is reported"), UnhonouredScopeReasons.Num(), 0);
+		});
+
+		// Deleting the RequestedScope assignment leaves the plugin list correct and the whole feature inert, so pin both halves.
+		It(TEXT("carries a test config file's scope onto the run params, not just its plugin list"), [this]()
+		{
+			const FString TempPath = FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("MTF_ScopeWiring.testconfig.json"));
+			const FString ArrayJson = TEXT(R"json([{ "TestPlugin": "AlphaPlugin", "TagFilter": "[Smoke]" }, { "TestPlugin": "BetaPlugin", "Suites": ["UBarSuite"] }])json");
+			TEST_REQUIRE_TRUE(TEXT("Fixture file written"), FFileHelper::SaveStringToFile(ArrayJson, *TempPath));
+			ON_SCOPE_EXIT
+			{
+				IFileManager::Get().Delete(*TempPath);
+			};
+
+			TOptional<FModularTestConfig> FileConfig = FModularTestDiscovery::LoadTestConfigFromFile(TempPath);
+			TEST_REQUIRE_TRUE(TEXT("Fixture parses"), FileConfig.IsSet());
+
+			FModularTestRunParams Params;
+			FModularTestRunner::ApplyTestConfigFileToRunParams(MoveTemp(*FileConfig), Params);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Both entries become run targets"), Params.PluginNames.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("First target named"), Params.PluginNames.Contains(FModularTestUnresolvedPluginRef(TEXT("AlphaPlugin"))));
+
+			const FModularTestConfigEntry* AlphaScope = Params.RequestedScope.FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("AlphaPlugin")));
+			const FModularTestConfigEntry* BetaScope = Params.RequestedScope.FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("BetaPlugin")));
+
+			TEST_REQUIRE_TRUE(TEXT("The file's scope reached the run params"), AlphaScope != nullptr && BetaScope != nullptr);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The first entry's TagFilter survived"), AlphaScope->TagFilter, TEXT("[Smoke]"));
+			TEST_ASSERT_TRUE(TEXT("The second entry's suite survived"), FModularTestRunner::DoesEntryAllowSuite(*BetaScope, TEXT("UBarSuite")));
+			TEST_ASSERT_FALSE(TEXT("And narrows, rather than admitting everything"), FModularTestRunner::DoesEntryAllowSuite(*BetaScope, TEXT("UFooSuite")));
+		});
+
+		It(TEXT("keeps each ref's scope to itself when two refs resolve to one parent"), [this]()
+		{
+			FModularTestConfig AlphaResolved;
+			FModularTestConfigEntry AlphaEntry;
+			AlphaEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionA"));
+			AlphaResolved.Entries.Add(AlphaEntry);
+
+			FModularTestConfig BetaResolved;
+			FModularTestConfigEntry BetaEntry;
+			BetaEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("CompanionB"));
+			BetaResolved.Entries.Add(BetaEntry);
+
+			FModularTestConfigEntry AlphaScope;
+			AlphaScope.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("AlphaRef"));
+			AlphaScope.TagFilter = TEXT("[Critical]");
+
+			FModularTestConfigEntry BetaScope;
+			BetaScope.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("BetaRef"));
+			BetaScope.Suites = { TEXT("UBarSuite") };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), &AlphaScope, AlphaResolved);
+			FModularTestRunner::AddScopedConfigForParent(ConfigsByParent, TEXT("SharedParent"), &BetaScope, BetaResolved);
+
+			const FModularTestConfig* Merged = ConfigsByParent.Find(TEXT("SharedParent"));
+			TEST_REQUIRE_TRUE(TEXT("Both refs landed on one parent"), Merged != nullptr);
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both companions present to compare"), Merged->Entries.Num(), 2);
+
+			const FModularTestConfigEntry* Alpha = Merged->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("CompanionA")));
+			const FModularTestConfigEntry* Beta = Merged->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("CompanionB")));
+			TEST_REQUIRE_TRUE(TEXT("Both entries found"), Alpha != nullptr && Beta != nullptr);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("First ref's filter lands on its own entry"), Alpha->TagFilter, TEXT("[Critical]"));
+			TEST_ASSERT_TRUE(TEXT("Second ref's suite list did not reach the first entry"), Alpha->Suites.IsEmpty());
+
+			TEST_ASSERT_TRUE(TEXT("Second ref's suite lands on its own entry"), FModularTestRunner::DoesEntryAllowSuite(*Beta, TEXT("UBarSuite")));
+			TEST_ASSERT_FALSE(TEXT("Second entry is narrowed, not open"), FModularTestRunner::DoesEntryAllowSuite(*Beta, TEXT("UFooSuite")));
+			TEST_ASSERT_TRUE(TEXT("First ref's filter did not reach the second entry"), Beta->TagFilter.IsEmpty());
+		});
+	});
+
 	Describe(TEXT("Then gate"), [this]()
 	{
 		It(TEXT("ShouldSkipForUnsatisfiedPrereq skips a dependent whose prerequisite failed"), [this]()
@@ -3872,19 +4453,17 @@ void USelfTest_TestConfig_Spec::Define()
 		{
 			TSet<FString> FailedCompanions;
 			TSet<FString> FailedPlugins;
-			const TMap<FString, TSet<FString>> NoFoldedClaimants;
-
-			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("SceneGraphTests"), TEXT("SceneGraph"), false, NoFoldedClaimants, FailedCompanions, FailedPlugins);
+			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("SceneGraphTests"), TEXT("SceneGraph"), false, FailedCompanions, FailedPlugins);
 			TEST_ASSERT_TRUE(TEXT("Companion recorded when -TestDependencies is off"), FailedCompanions.Contains(TEXT("SceneGraphTests")));
 			TEST_ASSERT_FALSE(TEXT("Plugin not recorded when -TestDependencies is off"), FailedPlugins.Contains(TEXT("SceneGraph")));
 
-			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("EntityFrameworkTests"), TEXT("EntityFramework"), true, NoFoldedClaimants, FailedCompanions, FailedPlugins);
+			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("EntityFrameworkTests"), TEXT("EntityFramework"), true, FailedCompanions, FailedPlugins);
 			TEST_ASSERT_TRUE(TEXT("Companion recorded when -TestDependencies is on"), FailedCompanions.Contains(TEXT("EntityFrameworkTests")));
 			TEST_ASSERT_TRUE(TEXT("Plugin recorded when -TestDependencies is on"), FailedPlugins.Contains(TEXT("EntityFramework")));
 
 			const int32 CompanionsBefore = FailedCompanions.Num();
 			const int32 PluginsBefore = FailedPlugins.Num();
-			FModularTestExecutor::RecordPrereqSuiteFailure(FString(), FString(), true, NoFoldedClaimants, FailedCompanions, FailedPlugins);
+			FModularTestExecutor::RecordPrereqSuiteFailure(FString(), FString(), true, FailedCompanions, FailedPlugins);
 			TEST_ASSERT_EQUAL_INT(TEXT("Empty companion is not recorded"), FailedCompanions.Num(), CompanionsBefore);
 			TEST_ASSERT_EQUAL_INT(TEXT("Empty plugin is not recorded"), FailedPlugins.Num(), PluginsBefore);
 		});
@@ -3893,8 +4472,7 @@ void USelfTest_TestConfig_Spec::Define()
 		{
 			TSet<FString> FailedCompanions;
 			TSet<FString> FailedPlugins;
-			const TMap<FString, TSet<FString>> NoFoldedClaimants;
-			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("ModularTestFrameworkTests"), TEXT("ModularTestFramework"), true, NoFoldedClaimants, FailedCompanions, FailedPlugins);
+			FModularTestExecutor::RecordPrereqSuiteFailure(TEXT("ModularTestFrameworkTests"), TEXT("ModularTestFramework"), true, FailedCompanions, FailedPlugins);
 
 			TMap<FString, TSet<FString>> CompanionDependencies;
 			CompanionDependencies.FindOrAdd(TEXT("SceneGraphTests")).Add(TEXT("ModularTestFrameworkTests"));
@@ -4205,8 +4783,8 @@ void USelfTest_TestConfig_Spec::Define()
 				});
 		});
 
-		// The dependency pass runs after the main pass has already registered, so re-electing an owner there would register the companion twice.
-		LatentIt(TEXT("ExpandWithDependencies folds a dependency's claim into a companion the main pass already owns"), [this](TFunction<void()> Done)
+		// The dependency pass runs after the main pass has already registered, so re-electing an owner there would mount the companion twice.
+		LatentIt(TEXT("ExpandWithDependencies leaves the pinned owner's scope alone when a dependency claims its companion"), [this](TFunction<void()> Done)
 		{
 			struct FDepClaimState
 			{
@@ -4233,7 +4811,6 @@ void USelfTest_TestConfig_Spec::Define()
 			State->Configs.Add(TEXT("MainPassParent"), MoveTemp(MainPassConfig));
 			FModularTestCompanionOwner& MainPassOwner = State->OwnerByCompanion.FindOrAdd(TEXT("ModularTestFrameworkTests"));
 			MainPassOwner.OwnerName = TEXT("MainPassParent");
-			MainPassOwner.OwnerRef = FModularTestUnresolvedPluginRef(TEXT("/Alt/ModularTestFrameworkTests"));
 
 			FModularTestRunner::ExpandWithDependencies(State->PluginNames, State->PluginToTestCompanion, State->ResolvedNameCache, State->Configs, State->OwnerByCompanion, nullptr,
 				[this, Done, State]() mutable
@@ -4251,9 +4828,12 @@ void USelfTest_TestConfig_Spec::Define()
 
 					const FModularTestConfigEntry* MainPassParentEntry = MainPassParentConfig ? MainPassParentConfig->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("/Alt/ModularTestFrameworkTests"))) : nullptr;
 					TEST_ASSERT_TRUE(TEXT("Main pass entry survives"), MainPassParentEntry != nullptr);
-					TEST_ASSERT_TRUE(TEXT("Dependency's unconstrained scope folded into the existing owner"), MainPassParentEntry && MainPassParentEntry->Suites.IsEmpty());
+					TEST_ASSERT_TRUE(TEXT("The dependency's unconstrained claim does not widen the pinned owner"), MainPassParentEntry && FModularTestRunner::DoesEntryAllowSuite(*MainPassParentEntry, TEXT("UScopedSuite")));
+					TEST_ASSERT_FALSE(TEXT("The pinned owner keeps the scope it authored"), MainPassParentEntry && FModularTestRunner::DoesEntryAllowSuite(*MainPassParentEntry, TEXT("UOtherSuite")));
 
-					// The dependency owns nothing after the fold, but still claims the companion and must keep shielding it from unmount.
+					// The dependency takes whatever the pinned owner's scope leaves, and claims the companion against unmount either way.
+					const FModularTestCompanionOwner* Claimed = State->OwnerByCompanion.Find(TEXT("ModularTestFrameworkTests"));
+					TEST_ASSERT_TRUE(TEXT("The dependency is recorded as a later claimant"), Claimed && Claimed->ClaimantsInClaimOrder.Contains(TEXT("ModularTestFramework")));
 					TEST_ASSERT_TRUE(TEXT("Fully gated-out dependency is still kept in the plugin list"), State->PluginNames.Contains(TEXT("ModularTestFramework")));
 
 					Done();
@@ -4277,6 +4857,50 @@ void USelfTest_TestConfig_Spec::Define()
 
 					Done();
 				});
+		});
+
+		// The caller's scope is keyed by the ref it named, so it has to survive a waterfall that answers under a parent name.
+		LatentIt(TEXT("RequestedScope narrows what the resolved parent contributes"), [this](TFunction<void()> Done)
+		{
+			FModularTestConfigRegistry::Get().EnsureBuilt();
+
+			const FModularTestConfig* Registered = FModularTestConfigRegistry::Get().FindByParentPlugin(TEXT("ModularTestFramework"));
+			const FModularTestConfigEntry* UnscopedEntry = Registered ? Registered->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests"))) : nullptr;
+
+			TEST_ASSERT_TRUE(TEXT("Parent entry is unconstrained before the scope applies"), UnscopedEntry && UnscopedEntry->Suites.IsEmpty() && UnscopedEntry->TagFilter.IsEmpty());
+
+			if (!UnscopedEntry)
+			{
+				Done();
+				return;
+			}
+
+			FModularTestRunParams Params;
+			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("ModularTestFramework")));
+
+			FModularTestConfigEntry ScopeEntry;
+			ScopeEntry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("ModularTestFramework"));
+			ScopeEntry.Suites = { TEXT("UDefaultModularTestSuite") };
+			ScopeEntry.TagFilter = TEXT("[Smoke]");
+			Params.RequestedScope.Entries.Add(MoveTemp(ScopeEntry));
+
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, Done](TMap<FString, FModularTestConfig> Result) mutable
+			{
+				const FModularTestConfig* Config = Result.Find(TEXT("ModularTestFramework"));
+				TEST_ASSERT_TRUE(TEXT("Parent still resolves"), Config != nullptr);
+
+				const FModularTestConfigEntry* Entry = Config ? Config->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests"))) : nullptr;
+				TEST_ASSERT_TRUE(TEXT("Companion entry survives the scope"), Entry != nullptr);
+
+				if (Entry)
+				{
+					TEST_ASSERT_EQUAL_STRING(TEXT("File TagFilter reached the resolved entry"), Entry->TagFilter, TEXT("[Smoke]"));
+					TEST_ASSERT_TRUE(TEXT("File suite allowed"), FModularTestRunner::DoesEntryAllowSuite(*Entry, TEXT("UDefaultModularTestSuite")));
+					TEST_ASSERT_FALSE(TEXT("Suites the file did not name are excluded"), FModularTestRunner::DoesEntryAllowSuite(*Entry, TEXT("UFooSuite")));
+				}
+
+				Done();
+			});
 		});
 
 		It(TEXT("registered tests carry their source TestCompanion"), [this]()
