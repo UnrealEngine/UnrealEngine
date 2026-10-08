@@ -7,13 +7,12 @@
 
 #pragma once
 #include "CoreMinimal.h"
-#include "Components/ActorComponent.h"
 #include "Chaos/SimCallbackObject.h"
+#include "Components/ActorComponent.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/DataAsset.h"
-
+#include "Engine/TimerHandle.h"
 #include "NetworkPhysicsSettingsComponent.generated.h"
-
 
 class FNetworkPhysicsSettingsComponentAsync;
 
@@ -819,6 +818,15 @@ private:
 	/** Callback for pawn controller changes to register/unregister as focal particle */
 	UFUNCTION()
 	void OnControllerChanged(APawn* InPawn, AController* OldController, AController* NewController);
+
+	/** On a client the controller and the role replicate separately. If the controller arrives first, check the role again on the next tick */
+	void ScheduleFocalPointRegistrationRetry();
+	void RetryFocalPointRegistration();
+	void ClearFocalPointRegistrationRetry();
+
+	FTimerHandle FocalPointRegistrationRetryHandle;
+	/** Real seconds of retry left. Only time between two checks counts, so a world pause does not use it up */
+	double FocalPointRegistrationRetrySecondsLeft = 0.0;
 
 public:
 	/** Get the settings, on the game thread */

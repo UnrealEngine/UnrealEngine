@@ -65,17 +65,24 @@ private:
 // ------------------------------- Async -------------------------------
 
 
+/** One focal particle registration or unregistration, queued on the game thread */
+struct FPhysicsReplicationLODFocalPointChange
+{
+	Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
+	bool bRegister = false;
+};
+
 struct FPhysicsReplicationLODAsyncInput : public Chaos::FSimCallbackInput
 {
 	TOptional<bool> bEnabled;
-	TArray<Chaos::FConstPhysicsObjectHandle> PhysicsObjectsToRegister;
-	TArray<Chaos::FConstPhysicsObjectHandle> PhysicsObjectsToUnregister;
+
+	/** Registrations and unregistrations in call order. One list, so that the last call for a physics object wins */
+	TArray<FPhysicsReplicationLODFocalPointChange> FocalPointChanges;
 
 	void Reset()
 	{
 		bEnabled.Reset();
-		PhysicsObjectsToRegister.Reset();
-		PhysicsObjectsToUnregister.Reset();
+		FocalPointChanges.Reset();
 	}
 };
 

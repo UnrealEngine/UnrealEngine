@@ -6,17 +6,22 @@
 =============================================================================*/
 
 #include "Physics/NetworkPhysicsSettingsComponent.h"
-#include "Engine/Engine.h"
 #include "Chaos/Declares.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
-#include "PBDRigidsSolver.h"
-#include "PhysicsReplication.h"
 #include "Components/PrimitiveComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "EngineLogs.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/App.h"
+#include "PBDRigidsSolver.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
-#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
-#include "GameFramework/Pawn.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "PhysicsReplication.h"
+#include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkPhysicsSettingsComponent)
 
@@ -27,6 +32,12 @@ namespace PhysicsReplicationCVars
 		int32 SimProxyRepMode = -1;
 		static FAutoConsoleVariableRef CVarSimProxyRepMode(TEXT("np2.Resim.SimProxyRepMode"), SimProxyRepMode, TEXT("All actors with a NetworkPhysicsSettingsComponent and that are running resimulation and is ROLE_SimulatedProxy will change their physics replication mode. -1 = Disabled, 0 = Default, 1 = PredictiveInterpolation, 2 = Resimulation"));
 	}
+}
+
+namespace PhysicsReplicationLODCVars
+{
+	// Defined in PhysicsReplicationLOD.cpp.
+	extern float FocalPointRegistrationRetrySeconds;
 }
 
 /** Static Initialization*/
@@ -131,6 +142,8 @@ void UNetworkPhysicsSettingsComponent::OnUnregister()
 	{
 		OwnerPawn->ReceiveControllerChangedDelegate.RemoveDynamic(this, &ThisClass::OnControllerChanged);
 	}
+
+	ClearFocalPointRegistrationRetry();
 	UnregisterFromPhysicsReplicationLOD();
 
 	if (SettingsDataAsset)
@@ -242,13 +255,89 @@ void UNetworkPhysicsSettingsComponent::OnControllerChanged(APawn* InPawn, AContr
 		return;
 	}
 
-	if (NewController != nullptr && Owner->GetLocalRole() == ENetRole::ROLE_AutonomousProxy)
-	{
-		Owner->RegisterAsFocalPointInPhysicsReplicationLOD();
-	}
-	else
+	ClearFocalPointRegistrationRetry();
+
+	if (NewController == nullptr)
 	{
 		UnregisterFromPhysicsReplicationLOD();
+		return;
+	}
+
+	if (Owner->GetLocalRole() == ENetRole::ROLE_AutonomousProxy)
+	{
+		Owner->RegisterAsFocalPointInPhysicsReplicationLOD();
+		return;
+	}
+
+	UnregisterFromPhysicsReplicationLOD();
+
+	// When a pawn is possessed again, the client can receive its own player controller before the role changes back to
+	// ROLE_AutonomousProxy. No other path registers the focal particle after that, so check the role again on the next ticks.
+	// IsLocalController() is true for every player controller on a client, so require a ULocalPlayer. 
+	// A recorded controller during demo playback, or an AI controller, never makes this client autonomous.
+	const APlayerController* NewPlayerController = Cast<APlayerController>(NewController);
+	if (PhysicsReplicationLODCVars::FocalPointRegistrationRetrySeconds > 0.0f
+		&& Owner->GetLocalRole() == ENetRole::ROLE_SimulatedProxy
+		&& NewPlayerController != nullptr
+		&& NewPlayerController->GetLocalPlayer() != nullptr)
+	{
+		FocalPointRegistrationRetrySecondsLeft = PhysicsReplicationLODCVars::FocalPointRegistrationRetrySeconds;
+		ScheduleFocalPointRegistrationRetry();
+	}
+}
+
+void UNetworkPhysicsSettingsComponent::ScheduleFocalPointRegistrationRetry()
+{
+	if (UWorld* World = GetWorld())
+	{
+		FocalPointRegistrationRetryHandle = World->GetTimerManager().SetTimerForNextTick(this, &ThisClass::RetryFocalPointRegistration);
+	}
+}
+
+void UNetworkPhysicsSettingsComponent::RetryFocalPointRegistration()
+{
+	FocalPointRegistrationRetryHandle.Invalidate();
+
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (OwnerPawn == nullptr || OwnerPawn->GetController() == nullptr)
+	{
+		// The controller is gone again. OnControllerChanged has already handled it.
+		return;
+	}
+
+	if (OwnerPawn->GetLocalRole() == ENetRole::ROLE_AutonomousProxy)
+	{
+		if (GetSettings().GeneralSettings.bFocalParticleInPhysicsReplicationLOD)
+		{
+			OwnerPawn->RegisterAsFocalPointInPhysicsReplicationLOD();
+		}
+		return;
+	}
+
+	// The gap is network time, so count real undilated seconds. The timer does not tick while the world is paused,
+	// so only the time between two checks counts, and a pause does not use up the budget.
+	FocalPointRegistrationRetrySecondsLeft -= FApp::GetDeltaTime();
+	if (FocalPointRegistrationRetrySecondsLeft > 0.0)
+	{
+		ScheduleFocalPointRegistrationRetry();
+		return;
+	}
+
+	// Giving up leaves every replicated actor on this client in the LOD outer zone, so make it visible.
+	UE_LOGF(LogPhysics, Warning, "[ReplicationLOD] %ls has a controller but no ROLE_AutonomousProxy role after %.2f s. It is not registered as a focal particle. Raise p.ReplicationLOD.FocalPointRegistrationRetrySeconds if this repeats.",
+		*GetNameSafe(OwnerPawn), PhysicsReplicationLODCVars::FocalPointRegistrationRetrySeconds);
+}
+
+void UNetworkPhysicsSettingsComponent::ClearFocalPointRegistrationRetry()
+{
+	FocalPointRegistrationRetrySecondsLeft = 0.0;
+	if (FocalPointRegistrationRetryHandle.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(FocalPointRegistrationRetryHandle);
+		}
+		FocalPointRegistrationRetryHandle.Invalidate();
 	}
 }
 

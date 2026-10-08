@@ -25,6 +25,9 @@ namespace PhysicsReplicationLODCVars
 	bool bTransitionModeDebugLog = false;
 	static FAutoConsoleVariableRef CVarTransitionModeDebugLog(TEXT("p.ReplicationLOD.TransitionMode.DebugLog"), bTransitionModeDebugLog, TEXT("When enabled, log per-particle LOD-transition decisions each regular frame and SimulationDecay during resim."));
 
+	float FocalPointRegistrationRetrySeconds = 5.0f;
+	static FAutoConsoleVariableRef CVarFocalPointRegistrationRetrySeconds(TEXT("p.ReplicationLOD.FocalPointRegistrationRetrySeconds"), FocalPointRegistrationRetrySeconds, TEXT("When a client receives its own player controller for a pawn before the ROLE_AutonomousProxy role, for how many real seconds to check the role again on each tick before giving up the focal particle registration. Time while the world is paused does not count. 0 = Do not check again."));
+
 	float MinimumBaseDistance = -1.0f;
 	static FAutoConsoleVariableRef CVarMinimumBaseDistance(TEXT("p.ReplicationLOD.MinimumBaseDistance"), MinimumBaseDistance, TEXT("Override the minimum distance in the physics replication LODs Base Distance. Negative value disables the override and project settings will apply."));
 
@@ -124,7 +127,7 @@ void FPhysicsReplicationLOD::RegisterFocalPoint_External(Chaos::FConstPhysicsObj
 		// Marshal registration over to physics thread
 		if (FPhysicsReplicationLODAsyncInput* AsyncInput = PhysicsReplicationLODAsync->GetProducerInputData_External())
 		{
-			AsyncInput->PhysicsObjectsToRegister.Add(PhysicsObject);
+			AsyncInput->FocalPointChanges.Add({ PhysicsObject, /*bRegister*/ true });
 		}
 	}
 }
@@ -136,7 +139,7 @@ void FPhysicsReplicationLOD::UnregisterFocalPoint_External(Chaos::FConstPhysicsO
 		// Marshal deregistration over to physics thread
 		if (FPhysicsReplicationLODAsyncInput* AsyncInput = PhysicsReplicationLODAsync->GetProducerInputData_External())
 		{
-			AsyncInput->PhysicsObjectsToUnregister.Add(PhysicsObject);
+			AsyncInput->FocalPointChanges.Add({ PhysicsObject, /*bRegister*/ false });
 		}
 	}
 }
@@ -247,14 +250,17 @@ void FPhysicsReplicationLODAsync::ConsumeAsyncInput()
 		}
 
 		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		for (Chaos::FConstPhysicsObjectHandle PhysicsObject : AsyncInput->PhysicsObjectsToRegister)
+		// Apply in call order. An unregister followed by a register in the same input must leave the particle registered.
+		for (const FPhysicsReplicationLODFocalPointChange& Change : AsyncInput->FocalPointChanges)
 		{
-			RegisterFocalPoint_Internal(PhysicsObject);
-		}
-
-		for (Chaos::FConstPhysicsObjectHandle PhysicsObject : AsyncInput->PhysicsObjectsToUnregister)
-		{
-			UnregisterFocalPoint_Internal(PhysicsObject);
+			if (Change.bRegister)
+			{
+				RegisterFocalPoint_Internal(Change.PhysicsObject);
+			}
+			else
+			{
+				UnregisterFocalPoint_Internal(Change.PhysicsObject);
+			}
 		}
 	}
 }
