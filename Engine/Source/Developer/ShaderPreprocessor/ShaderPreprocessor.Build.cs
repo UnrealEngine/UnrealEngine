@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-[FileSetWatch("ShaderCacheCode", "**/*.h", "**/*.cpp", "**/*.c")]
+[FileSetWatch("ShaderCacheCode", "**/*.h", "**/*.cpp", "Private/stb_preprocess/*.c")]
 public class ShaderPreprocessor : ModuleRules
 {
 	public ShaderPreprocessor(ReadOnlyTargetRules Target) : base(Target)
@@ -12,7 +12,7 @@ public class ShaderPreprocessor : ModuleRules
 				"Core",
 				"RenderCore",
 			}
-			);
+		);
 
 		PrivateDefinitions.Add("STB_CONFIG=../StbConfig.h");
 

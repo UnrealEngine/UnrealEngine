@@ -26,13 +26,21 @@
 #define MDBG()
 #endif
 
-// Unreal 5.2+ assumes SSE 4.2 is available on x64 processors
-#if (defined(_M_X64) || defined(__amd64__) || defined(__x86_64__)) && !defined(_M_ARM64EC)
-#include <immintrin.h>
+#ifndef PREPROCESSOR_USE_SSE4_2
+// User did not explicitly request or disable SSE4.2 support, ask compiler if it is available.
+// Note: MSVC does not have a preprocessor define for SSE4.2 specifically (though support is implied for AVX and above)
+// When targetting SSE4.2 only with MSVC, one need to define PREPROCESSOR_USE_SSE4_2=1
+#if (defined(__SSE4_2__) || (defined(_MSC_VER) && defined(__AVX__))) && !defined(_M_ARM64EC)
 #define PREPROCESSOR_USE_SSE4_2 1
-#define SSE_READ_PADDING 16
 #else
 #define PREPROCESSOR_USE_SSE4_2 0
+#endif
+#endif
+
+#if PREPROCESSOR_USE_SSE4_2
+#include <immintrin.h>
+#define SSE_READ_PADDING 16
+#else
 #define SSE_READ_PADDING 0
 #endif
 
@@ -625,20 +633,6 @@ static int do_error(parse_state* ps, char* text, ...)
 
 #define do_error_char(ps, text, c, ...) do_error(ps, text, error_char(c).buf, ##__VA_ARGS__)
 
-static int do_error_explicit(parse_state* ps, int code, int line_number, char* text, ...)
-{
-	int err;
-	va_list va;
-
-	if (pp_result_mode[code] == PP_RESULT_MODE_no_warning)
-		return 0;
-
-	va_start(va, text);
-	err = error_explicit_v(ps, code, line_number, text, va);
-	va_end(va);
-	return err;
-}
-
 static void error_supplement(parse_state* cs, int code, int line_number, char* text, ...)
 {
 	va_list va;
@@ -1165,23 +1159,6 @@ static const char* preprocessor_skip_whitespace_simple(const char* s)
 	while (char_is_nonnewline_whitespace(*s))
 		++s;
 	return s;
-}
-
-// This is used when trimming macro arguments of leading whitespace
-static char* preprocessor_skip_whitespace_fast(char* s)
-{
-	// same as preprocessor_skip_whitespace, but doesn't need to count newlines
-	for (;;)
-	{
-		while (char_is_whitespace(*s))
-			++s;
-
-		// handle backslash continuation
-		if (s[0] == '\\' && char_is_newline(s[1]))
-			s += 2;
-		else
-			return s;
-	}
 }
 
 // This is used when trimming macro arguments of trailing whitespace
@@ -2256,7 +2233,6 @@ static void preprocess_string_inner(parse_state* cs, int in_macro_expansion, con
 			{
 				if (cs->last_output_filename == cs->filename && cs->dest_line_number < cs->src_line_number && cs->src_line_number < cs->dest_line_number + 12)
 				{
-					int n = cs->src_line_number - cs->dest_line_number;
 					while (cs->dest_line_number < cs->src_line_number)
 					{
 						arrput(cs->dest, '\n');
@@ -4189,6 +4165,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 			// p points to first newline or non-whitespace character after '#'
 			switch (*p)
 			{
+				case 0:
 				case '\r':
 				case '\n':
 					// empty directive; just skip it, let regular code copy the newline
@@ -4240,14 +4217,19 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 
 		case HASH_line:
 		{
-			// parse line number and file name and apply these to the parser state. this will trigger a line directive to be emitted with the correct format.
+			// Parse the line number and optional file name, and apply them to the parser state; the change of line
+			// or file makes the main loop emit a line directive in the output. Nothing is applied until the whole
+			// directive has parsed, so a malformed one changes nothing and is reported against its own line.
+			const char* path_end;
+			const char* newline;
+			char* number_end = NULL;
+			long long int line_number;
 
 			p = preprocessor_skip_whitespace_simple(p);
 			if (strlen(p) == 0)
 				goto line_done;
 
-			char* number_end = NULL;
-			long long int line_number = strtoll(p, &number_end, 10);
+			line_number = strtoll(p, &number_end, 10);
 			// The line number must be a positive value in [0, INT_MAX).
 			if (!number_end || number_end == p || line_number < 0 || line_number >= INT_MAX)
 			{
@@ -4255,41 +4237,43 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 				goto line_done;
 			}
 
+			p = preprocessor_skip_whitespace_simple(number_end);
+			path_end = p;
+
+			// file path next. optional - nothing more to parse if it isn't there.
+			if (!char_is_end_of_line(*p))
+			{
+				// file path should be surrounded by quotes.
+				if (!char_is_quote(*p++))
+				{
+					do_error_code(cs, PP_RESULT_malformed_line_filename, "Malformed #line file name");
+					goto line_done;
+				}
+
+				// find end of file path
+				path_end = p;
+				while (*path_end != '"' && !char_is_end_of_line(*path_end))
+					path_end++;
+
+				if (*path_end != '"' || path_end - p <= 0)
+				{
+					do_error_code(cs, PP_RESULT_malformed_line_filename, "Malformed #line file name");
+					goto line_done;
+				}
+			}
+
+			// The number applies to the line after the directive. The regular code would count the directive's own
+			// newline, numbering that line one too high, so consume the newline here instead. The output then gets
+			// the line directive at the start of the next line, followed directly by that line, so downstream
+			// compilers see the same numbering.
+			newline = cs->src + cs->src_offset;
+			if (*newline != 0)
+				cs->src_offset += newline_char_count(newline[0], newline[1]);
 			cs->src_line_number = (int)line_number;
 
-			p = preprocessor_skip_whitespace_simple(number_end);
-
-			// file path next. optional - we're done if nothing provided.
-			if (char_is_end_of_line(*p))
-				goto line_done;
-
-			// file path should be surrounded by quotes.
-			if (!char_is_quote(*p++))
-			{
-				do_error_code(cs, PP_RESULT_malformed_line_filename, "Malformed #line file name");
-				goto line_done;
-			}
-
-			// find end of file path
-			const char* path_end = p;
-			while (*path_end != '"' && !char_is_end_of_line(*path_end))
-				path_end++;
-
-			if (*path_end != '"')
-			{
-				do_error_code(cs, PP_RESULT_malformed_line_filename, "Malformed #line file name");
-				goto line_done;
-			}
-
-			ptrdiff_t len = path_end - p;
-			if (len <= 0)
-			{
-				do_error_code(cs, PP_RESULT_malformed_line_filename, "Malformed #line file name");
-				goto line_done;
-			}
-
 			// apply new file path
-			cs->filename = stb_arena_alloc_string_length(&c->macro_arena, p, len);
+			if (path_end != p)
+				cs->filename = stb_arena_alloc_string_length(&c->macro_arena, p, path_end - p);
 
 		line_done:
 			// every exit above lands here; the directive may have been long enough that
@@ -4803,7 +4787,6 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 		for (;;)
 		{
 			const char* q;
-			const char* hash_location;
 			p = scan_to_directive(p, &newlines);  // fast scanner that skips non-directive content
 
 			if (*p == 0)
@@ -4822,7 +4805,6 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 			}
 
 			STB_COMMON_ASSERT(*p == '#');
-			hash_location = p;
 			q = p + 1;
 			cs->src_line_number += newlines;
 			c->num_disabled_lines += newlines;

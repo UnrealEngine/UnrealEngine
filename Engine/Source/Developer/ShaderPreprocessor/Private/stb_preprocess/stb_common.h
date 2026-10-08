@@ -48,3 +48,11 @@
 #else
 #error "You must define both or neither of STB_COMMON_ASSERT/STB_COMMON_ASSERTF"
 #endif
+
+// The following macro can be defined to override the seed source for stb_ds hash tables:
+// STB_LCG_NEXT()     -- returns a size_t seed, called each time a hash table is created
+// By default (if not specified) a fixed seed is used, which is thread safe and deterministic. If adversarial input
+// is a concern, define it to return random values (see the notes in stb_ds.h).
+#if !defined(STB_LCG_NEXT)
+#define STB_LCG_NEXT() (0x31415926u)
+#endif

@@ -28,3 +28,8 @@ void StbAssertFailed(const char* File, int Line, const char* Expression, const c
 	do { if (!(expr)) { StbAssertFailed(__FILE__, __LINE__, #expr, ""); } } while (0)
 #define STB_COMMON_ASSERTF(expr, fmt, ...) \
 	do { if (!(expr)) { StbAssertFailed(__FILE__, __LINE__, #expr, fmt, ##__VA_ARGS__); } } while (0)
+
+// Unreal's x64 minimum spec includes SSE 4.2 - so force usage on x86-64
+#if defined(__SSE4_2__) || (defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC))
+#define PREPROCESSOR_USE_SSE4_2 1
+#endif
