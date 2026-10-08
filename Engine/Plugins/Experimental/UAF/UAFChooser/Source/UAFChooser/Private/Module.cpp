@@ -23,6 +23,7 @@
 #include "Traits/BlendSmoother.h"
 #include "Traits/BlendStackTrait.h"
 #include "UAF/UAFAssetFactory.h"
+#include "IChooserParameterRandomize.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
 
 namespace UE::UAF::Chooser
@@ -41,7 +42,13 @@ public:
 			{ UProxyAsset::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 		};
 
+		static UScriptStruct* const AllowedStructTypes[] =
+		{
+			FChooserRandomizationContext::StaticStruct(),
+		};
+
 		FRigVMRegistry::Get().RegisterObjectTypes(AllowedObjectTypes);
+		FRigVMRegistry::Get().RegisterStructTypes(AllowedStructTypes);
 
 		{
 			// Register Chooser Player factory
