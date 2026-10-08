@@ -159,6 +159,9 @@ public:
 		: Result(InResult) {}
 	bool IsComplete() const;
 
+	// The result a native coroutine returns to suspend the calling task.
+	static FVerseResult Suspend();
+
 private:
 	ECoroutineResult Result;
 };
@@ -186,6 +189,9 @@ public:
 	bool IsComplete() const { return Kind == Resume; }
 
 	bool IsError() const { return Kind == Error; }
+
+	// The result a native coroutine returns to suspend the calling task.
+	static FVerseResult Suspend() { return {Yield}; }
 };
 #endif
 
@@ -221,6 +227,19 @@ public:
 
 #if WITH_VERSE_BPVM
 	TVerseCall(const TVerseCall&) = default;
+	TVerseCall& operator=(const TVerseCall&) = default;
+
+	TVerseCall(TVerseCall&& Other)
+		: _Callee(Other._Callee)
+	{
+		Other._Callee = nullptr;
+	}
+	TVerseCall& operator=(TVerseCall&& Other)
+	{
+		_Callee = Other._Callee;
+		Other._Callee = nullptr;
+		return *this;
+	}
 #else
 	TVerseCall(const TVerseCall& Other)
 		: _Scope(Other._Scope)
@@ -231,6 +250,20 @@ public:
 	{
 		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
 		_Scope = Other._Scope;
+		return *this;
+	}
+
+	TVerseCall(TVerseCall&& Other)
+		: _Scope(MoveTemp(Other._Scope))
+	{
+		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
+		Other._Task.ResetTransactionallyIfClosed();
+	}
+	TVerseCall& operator=(TVerseCall&& Other)
+	{
+		_Task.SetTransactionallyIfClosed(Verse::FAccessContextPromise(), Other._Task.Get());
+		Other._Task.ResetTransactionallyIfClosed();
+		_Scope = MoveTemp(Other._Scope);
 		return *this;
 	}
 #endif
@@ -471,7 +504,7 @@ void TVerseCall<TResult>::ClearDefer() const
 template <typename TResult>
 FVerseResult TVerseCall<TResult>::Suspend(verse::FExecutionContext ExecContext) const
 {
-	return {FVerseResult::Yield};
+	return FVerseResult::Suspend();
 }
 
 template <typename TResult>

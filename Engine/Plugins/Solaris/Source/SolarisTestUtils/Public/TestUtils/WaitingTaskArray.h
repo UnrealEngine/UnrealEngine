@@ -22,23 +22,26 @@ struct FWaitingTask
 
 struct FWaitingTaskArray : public FGCObject
 {
-	int32 Push(TVerseCall<void> Awaiter, int64 TicksRemaining)
+	int32 Push(verse::FExecutionContext ExecContext, TVerseCall<void> Awaiter, int64 TicksRemaining)
 	{
 		UE::TScopeLock Lock(Mutex);
 
 		// Repurpose a previously deallocated task if possible.
-		for (int Index = 0; Index < Tasks.Num(); ++Index)
+		for (int32 Index = 0; Index < Tasks.Num(); ++Index)
 		{
 			if (Tasks[Index].Awaiter == nullptr)
 			{
+				Awaiter.Defer(ExecContext, [this, Index] { Deallocate(Index); });
 				Tasks[Index] = FWaitingTask(MoveTemp(Awaiter), TicksRemaining);
 				return Index;
 			}
 		}
 
 		// Create a new task.
+		const int32 Index = Tasks.Num();
+		Awaiter.Defer(ExecContext, [this, Index] { Deallocate(Index); });
 		Tasks.Emplace(MoveTemp(Awaiter), TicksRemaining);
-		return Tasks.Num() - 1;
+		return Index;
 	}
 
 	void Deallocate(int32 Index)
@@ -65,10 +68,8 @@ struct FWaitingTaskArray : public FGCObject
 			return Call.Return(ExecContext);
 		}
 
-		int32 TaskIndex = Push(Call, NumberOfTicks);
-		Call.Defer(ExecContext, [this, TaskIndex] { Deallocate(TaskIndex); });
-
-		return Call.Suspend(ExecContext);
+		Push(ExecContext, MoveTemp(Call), NumberOfTicks);
+		return FVerseResult::Suspend();
 	}
 
 	void TickOnce()

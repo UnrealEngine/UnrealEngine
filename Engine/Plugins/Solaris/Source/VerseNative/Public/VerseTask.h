@@ -85,12 +85,12 @@ private:
 public:
 	FVerseResult Await(TVerseCall<FVerseValue> Call)
 	{
-		return AwaitImpl(Call);
+		return AwaitImpl(MoveTemp(Call));
 	}
 
 	FVerseResult Cancel(TVerseCall<void> Call)
 	{
-		return CancelImpl(Call);
+		return CancelImpl(MoveTemp(Call));
 	}
 
 	VERSENATIVE_API void Cancel();
@@ -341,10 +341,15 @@ void TVerseCall<TResult>::ClearDefer() const
 	}
 }
 
+inline FVerseResult FVerseResult::Suspend()
+{
+	return ECoroutineResult::Suspend;
+}
+
 template<typename TResult>
 FVerseResult TVerseCall<TResult>::Suspend(verse::FExecutionContext ExecContext) const
 {
-	return ECoroutineResult::Suspend;
+	return FVerseResult::Suspend();
 }
 
 template<typename TResult>

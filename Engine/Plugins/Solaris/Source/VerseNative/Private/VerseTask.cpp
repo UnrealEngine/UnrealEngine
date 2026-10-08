@@ -112,10 +112,10 @@ FVerseResult task::AwaitImpl(TVerseCall<FVerseValue> Call)
 
 	// Note that this mechanism is similar to `event::CommonWait()`
 
-	SuspendedAwaits.Add(Call);
-	Call.Defer(ExecContext, [this, Call] { SuspendedAwaits.Remove(Call); });
+	Call.Defer(ExecContext, [this, Callee = Call._Callee] { SuspendedAwaits.Remove(TVerseCall<FVerseValue>(Callee)); });
+	SuspendedAwaits.Add(MoveTemp(Call));
 
-	return Call.Suspend(ExecContext);
+	return FVerseResult::Suspend();
 }
 
 
@@ -283,7 +283,7 @@ void task::PhaseToComplete()
 	// Note that this mechanism is similar to `event::Signal()`
 	while (SuspendedAwaits.Num())
 	{
-		TVerseCall<FVerseValue> AwaitCall = SuspendedAwaits[0];
+		TVerseCall<FVerseValue> AwaitCall = MoveTemp(SuspendedAwaits[0]);
 		SuspendedAwaits.RemoveAt(0);
 
 		AwaitCall.Return(ExecContext, ReturnValue);

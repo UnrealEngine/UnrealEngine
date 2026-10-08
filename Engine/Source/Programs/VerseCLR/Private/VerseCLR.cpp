@@ -566,7 +566,7 @@ void VerseCLR::DebugBreak()
 FVerseResult VerseCLR::NextTick(TVerseCall<void> Call)
 {
     Call.AddRef();
-    CmdRunner::ExecuteFunctionCommand::CallsToTick.Enqueue(Call);
-    return Call.Suspend(FExecutionContext::GetActiveContext());
+    CmdRunner::ExecuteFunctionCommand::CallsToTick.Enqueue(MoveTemp(Call));
+    return FVerseResult::Suspend();
 }
 }

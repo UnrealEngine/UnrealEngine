@@ -79,7 +79,7 @@ protected:
 public:
 	FVerseResult Await(TVerseCall<FVerseValue> Call)
 	{
-		return AwaitImpl(Call);
+		return AwaitImpl(MoveTemp(Call));
 	}
 
 	UFUNCTION(Verse = (verse_callable, override, no_rollback))
@@ -111,7 +111,7 @@ protected:
 	FVersePredictsID GetPredictsContextID() const;
 
 private:
-	void RemoveAwaitCall(TVerseCall<FVerseValue> Awaiter);
+	void RemoveAwaitCall(const TVerseCall<FVerseValue>& Awaiter);
 
 	// Notify all registered ListenersChanged callbacks that the listener set has changed.
 	void NotifyListenersChanged();

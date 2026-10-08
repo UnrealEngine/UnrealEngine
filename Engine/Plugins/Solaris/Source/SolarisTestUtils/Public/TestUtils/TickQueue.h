@@ -13,10 +13,10 @@ public:
 		Empty();
 	}
 
-    void Enqueue(TVerseCall<void>& Call)
+    void Enqueue(TVerseCall<void>&& Call)
     {
         Call.AddRef();
-        Queue.Enqueue(Call);
+        Queue.Enqueue(MoveTemp(Call));
     }
 
     bool Dequeue(TVerseCall<void>& Call)

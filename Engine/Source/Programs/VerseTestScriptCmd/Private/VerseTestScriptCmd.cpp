@@ -8745,8 +8745,8 @@ bool TestCanCallerAccessEpicInternalFromNative()
 FVerseResult NextTick(TVerseCall<void> Call)
 {
     verse::CoroUtils::LogEvent(">");
-    GState.TickQueue.Enqueue(Call);
-    return Call.Suspend(FExecutionContext::GetActiveContext());
+    GState.TickQueue.Enqueue(MoveTemp(Call));
+    return FVerseResult::Suspend();
 }
 
 TArray<verse::string> DebugStackTrace()
@@ -8835,7 +8835,7 @@ TOptional<EVerseTrue> IsAutoRTFMRetryEnabled()
 FVerseResult RunGCFull(TVerseCall<void> Call)
 {
     GState.NextTickGC = SState::ENextTickGC::Full;
-    return NextTick(Call);
+    return NextTick(MoveTemp(Call));
 }
 
 TOptional<EVerseTrue> IsUObject(const FVerseValue& Value)

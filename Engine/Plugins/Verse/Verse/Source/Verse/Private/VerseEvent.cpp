@@ -118,11 +118,11 @@ FVerseResult event::AwaitImpl(TVerseCall<FVerseValue> Call)
 
 	const FExecutionContext& ActiveContext = FExecutionContext::GetActiveContext();
 
-	SuspendedAwaits.Add(Call);
 	Call.Defer(ActiveContext, [this, Call] { RemoveAwaitCall(Call); });
+	SuspendedAwaits.Add(MoveTemp(Call));
 	NotifyListenersChanged();
 
-	return Call.Suspend(ActiveContext);
+	return FVerseResult::Suspend();
 }
 
 void event::SubscribeInternal(TNonNullPtr<event_subscription> Subscription, TVerseFunction<void(FVerseValue const&)> Callback)
@@ -261,7 +261,7 @@ void event::Signal(FVerseValue const& Arguments)
 		// Pop `Await()` tasks in FIFO order (so order encountered in code can direct order triggered).
 		do
 		{
-			TVerseCall<FVerseValue> Awaiter = Frame.Awaits.GetData()[0];
+			TVerseCall<FVerseValue> Awaiter = MoveTemp(Frame.Awaits.GetData()[0]);
 			Frame.Awaits.RemoveAt(0);
 			Awaiter.Return(ExecContext, Arguments);
 		} while (bDuringSignal && Frame.Awaits.Num() > 0);
@@ -314,7 +314,7 @@ void event::NotifyListenersChanged()
 	OnListenersChanged.Broadcast(*this);
 }
 
-void event::RemoveAwaitCall(TVerseCall<FVerseValue> Call)
+void event::RemoveAwaitCall(const TVerseCall<FVerseValue>& Call)
 {
 	SuspendedAwaits.Remove(Call);
 

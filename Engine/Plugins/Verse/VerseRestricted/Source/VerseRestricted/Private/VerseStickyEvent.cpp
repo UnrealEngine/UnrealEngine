@@ -41,7 +41,7 @@ FVerseResult verse::sticky_event::AwaitImpl(TVerseCall<FVerseValue> Call)
 		return Call.Return(FExecutionContext::GetActiveContext(), SignalArg);
 	}
 
-	return Super::AwaitImpl(Call);
+	return Super::AwaitImpl(MoveTemp(Call));
 }
 
 //-------------------------------------------------------------------------------------------------

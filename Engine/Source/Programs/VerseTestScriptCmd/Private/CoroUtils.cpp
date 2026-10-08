@@ -43,7 +43,7 @@ FVerseResult OverrideSleepCall(TVerseCall<void> Call, double Seconds)
     // Round up so that a zero-second sleep still waits a single tick, matching the "next update"
     // the world timer manager would otherwise give it.
     const int64 NumberOfTicks = FMath::Max<int64>(1, FMath::CeilToInt64(Seconds / GSecondsPerTick));
-    return GWaitingTasks->WaitTicks(Call, NumberOfTicks);
+    return GWaitingTasks->WaitTicks(MoveTemp(Call), NumberOfTicks);
 }
 
 #endif // UE_VERSE_SIMULATION_OVERRIDES
@@ -95,7 +95,7 @@ bool CoroUtils::HasActiveContentScope() { return FContentScopeGuard::IsActive();
 
 FVerseResult CoroUtils::WaitTicks(TVerseCall<void> Call, int64 NumberOfTicks)
 {
-    return GWaitingTasks->WaitTicks(Call, NumberOfTicks);
+    return GWaitingTasks->WaitTicks(MoveTemp(Call), NumberOfTicks);
 }
 
 void CoroUtils::Tick(int64 NumberOfTicks)

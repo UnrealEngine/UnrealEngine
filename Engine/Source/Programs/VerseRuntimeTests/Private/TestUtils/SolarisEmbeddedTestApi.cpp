@@ -1029,7 +1029,7 @@ int64 CoroUtils::GetNumActiveCoroutines()
 
 FVerseResult CoroUtils::WaitTicks(TVerseCall<void> Call, int64 NumberOfTicks)
 {
-	return GWaitingTasks->WaitTicks(Call, NumberOfTicks);
+	return GWaitingTasks->WaitTicks(MoveTemp(Call), NumberOfTicks);
 }
 
 void CoroUtils::Tick(int64 NumberOfTicks)
