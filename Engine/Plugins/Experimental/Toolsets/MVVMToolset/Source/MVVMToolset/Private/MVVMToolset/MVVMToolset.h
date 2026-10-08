@@ -473,6 +473,9 @@ public:
 	If ConversionName is given, that conversion function is used, even if the property types already match (e.g. to format a FText).
 	Otherwise, if there is a type mismatch, an existing conversion function will try to be used.
 
+	Property paths resolve against each segment's declared type, so a field that only exists on a subclass of an intermediate
+	object's declared type won't resolve. Bind to the intermediate object and cast inside a conversion function instead.
+
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@param SourceContext - Source object that contains the source property.
 		Can be the following:
@@ -495,6 +498,7 @@ public:
 
 	/*
 	List Available Conversion functions for a WidgetBlueprint that bind a Source Property to a Destination Property
+	Includes Pure and Const functions on the WidgetBlueprint itself once it has been compiled.
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@return the FMVVMViewConversionFunctionDescription for available conversion functions.
 	*/
