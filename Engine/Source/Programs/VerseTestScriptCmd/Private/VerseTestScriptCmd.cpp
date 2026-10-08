@@ -1651,13 +1651,16 @@ bool RunBytecodeChecks(const FString& Disassembly, const TArray<CUTF8String>& Ch
     return true;
 }
 
-void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewParent,
-                                  const CUTF8String& MacroName,
-                                  Verse::Vst::Macro& MacroNode,
-                                  const CUTF8String& ParentModuleName,
-                                  const CUTF8String& ParentPackageName,
-                                  const CUTF8String& ParentPackageVersePath,
-                                  const SBuildContext& BuildContext)
+// Builds the `<decides>` thunk function for an evaluation assert macro, appends it to NewParent, and returns
+// the SAssert record needed to execute it later. Returns unset on a malformed macro (a glitch is reported).
+uLang::TOptional<SAssert> MakeEvaluationAssert(Verse::Vst::TNodeRef<Verse::Vst::Node> NewParent,
+                                               const CUTF8String& MacroName,
+                                               Verse::Vst::Macro& MacroNode,
+                                               const CUTF8String& AssertFunctionName,
+                                               const CUTF8String& ParentModuleName,
+                                               const CUTF8String& ParentPackageName,
+                                               const CUTF8String& ParentPackageVersePath,
+                                               const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
 
@@ -1673,7 +1676,7 @@ void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewPare
         BuildContext._Diagnostics->AppendGlitch(
             SGlitchResult(EDiagnostic::ErrSemantic_Internal, "'assert' macro must have exactly 1 clause."),
             SGlitchLocus(&MacroNode));
-        return;
+        return {};
     }
 
     const TNodeRef<Clause> AssertThunkBody =
@@ -1696,9 +1699,6 @@ void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewPare
     {
         // Move the assert condition to an if expression that converts false|any to false|true.
         // if(<condition>) {return true } else {return false}
-
-        // Create a function that contains the assert clause as its body.
-        const CUTF8String AssertFunctionName("assert%d", GState.Asserts.Num());
 
         const auto AssertThunkCall = TNodeRef<PrePostCall>::New(
             TNodeRef<Identifier>::New(AssertFunctionName, MacroNode.Whence()), MacroNode.Whence());
@@ -1750,16 +1750,39 @@ void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewPare
             ULANG_ASSERT(MacroName == "assert_success_or_runtime_error");
             AssertType = EAssertType::AssertSuccessOrRuntimeError;
         }
-        GState.Asserts.Add(SAssert{AssertOptions,
-                                   ExpectedRuntimeError,
-                                   AssertType,
-                                   MacroNode.Whence(),
-                                   ParentPackageName,
-                                   ParentPackageVersePath,
-                                   ParentModuleName,
-                                   AssertFunctionName,
-                                   Move(BytecodeChecks)});
         NewParent->AppendChild(AssertThunkDef);
+        return SAssert{AssertOptions,
+                       ExpectedRuntimeError,
+                       AssertType,
+                       MacroNode.Whence(),
+                       ParentPackageName,
+                       ParentPackageVersePath,
+                       ParentModuleName,
+                       AssertFunctionName,
+                       Move(BytecodeChecks)};
+    }
+    return {};
+}
+
+void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewParent,
+                                  const CUTF8String& MacroName,
+                                  Verse::Vst::Macro& MacroNode,
+                                  const CUTF8String& ParentModuleName,
+                                  const CUTF8String& ParentPackageName,
+                                  const CUTF8String& ParentPackageVersePath,
+                                  const SBuildContext& BuildContext)
+{
+    const CUTF8String AssertFunctionName("assert%d", GState.Asserts.Num());
+    if (uLang::TOptional<SAssert> Assert = MakeEvaluationAssert(NewParent,
+                                                                MacroName,
+                                                                MacroNode,
+                                                                AssertFunctionName,
+                                                                ParentModuleName,
+                                                                ParentPackageName,
+                                                                ParentPackageVersePath,
+                                                                BuildContext))
+    {
+        GState.Asserts.Add(Move(*Assert));
     }
 }
 
@@ -3177,6 +3200,136 @@ bool ParseStringLiteralArray(const Verse::Vst::Node& MaybeArrayMacro,
     return true;
 }
 
+// ---- test_package support ----------------------------------------------------------------------
+// A `test_package` is an ordinary cumulative package (built by `build_packages{}`) that houses `assert:`
+// blocks. Each assert becomes a synthesized `<decides>` function inside the package, compiled through the
+// normal package pipeline, and run after each build that recompiled anything.
+
+struct FRegisteredTestPackage
+{
+    uLang::CUTF8String Name;
+    ::TArray<SAssert> Asserts; // one per assert block; run after each build (see RunTestPackages)
+};
+
+struct FPendingTestPackage
+{
+    FVersePackageContainer Container; // overlaid onto the cumulative packages at the next build
+    ::TArray<SAssert> Asserts;        // registered on the scope so they run after each build
+};
+
+// Builds the FVersePackageContainer for a test_package by assembling a `Package { Snippet { ... } }` VST --
+// the author's definitions plus a synthesized `__tests := module:` of `<decides>` assert thunks -- and
+// handing it to MakeVersePackageContainer.
+// Fills OutAsserts with the SAssert run after each build. Reports a glitch and returns unset if the
+// body has no asserts or uses an unsupported `assert_bytecode`.
+TOptional<FVersePackageContainer> MakeTestPackage(const Verse::Vst::Clause& Body,
+                                                  const uLang::CUTF8String& PackageName,
+                                                  const uLang::CUTF8String& PackageVersePath,
+                                                  uLang::EVerseScope Scope,
+                                                  const ::TArray<uLang::CUTF8String>& Dependencies,
+                                                  const uLang::SBuildContext& BuildContext,
+                                                  const Verse::Vst::Node& ErrorLocus,
+                                                  ::TArray<SAssert>& OutAsserts)
+{
+    using namespace Verse::Vst;
+    ::TArray<TNodeRef<Node>> Usings;
+    ::TArray<TNodeRef<Node>> Asserts;
+    ::TArray<TNodeRef<Node>> OtherDefs;
+    for (const TNodeRef<Node>& Child : Body.GetChildren())
+    {
+        if (Child->IsA<Comment>())
+        {
+            continue;
+        }
+        if (IsMacroIdentifier(*Child, "using"))
+        {
+            Usings.Add(Child);
+            continue;
+        }
+        if (const Macro* ChildMacro = Child->AsNullable<Macro>())
+        {
+            const Identifier* MacroId = ChildMacro->GetName()->AsNullable<Identifier>();
+            if (MacroId && IsEvaluationAssertMacroName(MacroId->GetSourceText()))
+            {
+                if (MacroId->GetSourceText() == "assert_bytecode")
+                {
+                    ReportErrorAndDetailCorrectUsage(
+                        "`assert_bytecode` is not supported inside `test_package`; bytecode checks require the Verse "
+                        "VM while `incremental_compilation` requires the BPVM.",
+                        BuildContext,
+                        ErrorLocus);
+                    return {};
+                }
+                Asserts.Add(Child);
+                continue;
+            }
+        }
+        OtherDefs.Add(Child);
+    }
+
+    if (Asserts.IsEmpty())
+    {
+        ReportErrorAndDetailCorrectUsage("`test_package` must contain at least one `assert` (or "
+                                         "`assert_runtime_error` / `assert_success_or_runtime_error`).",
+                                         BuildContext,
+                                         ErrorLocus);
+        return {};
+    }
+
+    // Build `__tests := module:` holding one `<decides>` thunk per assert, mirroring how the test script
+    // itself assembles `__TestScript` (see CTestScriptVstFilter::Filter).
+    const Verse::SLocus Whence = Body.Whence();
+    TNodeRef<Clause> TestsModuleBody = TNodeRef<Clause>::New(Whence, Clause::EForm::HasSemicolonOrNewline);
+    for (int32 Index = 0; Index < Asserts.Num(); ++Index)
+    {
+        Macro& AssertMacro = Asserts[Index]->As<Macro>();
+        const CUTF8String MacroName = AssertMacro.GetName()->As<Identifier>().GetSourceText();
+        if (uLang::TOptional<SAssert> Assert = MakeEvaluationAssert(TestsModuleBody,
+                                                                    MacroName,
+                                                                    AssertMacro,
+                                                                    CUTF8String("__assert%d", Index),
+                                                                    "__tests",
+                                                                    PackageName,
+                                                                    PackageVersePath,
+                                                                    BuildContext))
+        {
+            OutAsserts.Add(MoveTemp(*Assert));
+        }
+    }
+    TNodeRef<Macro> TestsModule =
+        TNodeRef<Macro>::New(Whence, TNodeRef<Identifier>::New("module", Whence), ClauseArray{TestsModuleBody});
+    TNodeRef<Definition> TestsModuleDef =
+        TNodeRef<Definition>::New(Whence, TNodeRef<Identifier>::New("__tests", Whence), TestsModule);
+
+    // Assemble a `Package { Snippet { <author defs> __tests } }` VST
+    // then let MakeVersePackageContainer do container construction
+    TNodeRef<Package> TestPackage = TNodeRef<Package>::New(PackageName);
+    TestPackage->SetWhence(Whence);
+    TestPackage->_VersePath = PackageVersePath;
+    TestPackage->_VerseScope = Scope;
+    for (const CUTF8String& Dependency : Dependencies)
+    {
+        TestPackage->_DependencyPackages.Add(Dependency);
+    }
+
+    TNodeRef<Snippet> TestSnippet = TNodeRef<Snippet>::New(CUTF8String("%s.verse", PackageName.AsCString()));
+    TestSnippet->SetWhence(Whence);
+    for (const TNodeRef<Node>& Using : Usings)
+    {
+        Using->RemoveFromParent();
+        TestSnippet->AppendChild(Using);
+    }
+    for (const TNodeRef<Node>& Def : OtherDefs)
+    {
+        Def->RemoveFromParent();
+        TestSnippet->AppendChild(Def);
+    }
+    TestSnippet->AppendChild(TestsModuleDef);
+    TestPackage->AppendChild(TestSnippet);
+
+    return MakeVersePackageContainer(*TestPackage);
+}
+
 #if WITH_VERSE_BPVM
 const char* IncrementalOutcomeName(ISolarisModule::EPackageIncrementalOutcome Outcome)
 {
@@ -3265,6 +3418,10 @@ struct FIncrementalScope
     // Statistics reported by the last build_packages()
     FIncrementalStatistics LastStatistics;
     int32 BuildCount = 0;
+
+    // Registered test_packages. Test packages run after any build_packages() that recompiled anything.
+    // Redeclaring a test_package with the same name replaces its entry (like a redeclared vpackage).
+    ::TArray<FRegisteredTestPackage> TestPackages;
 
     explicit FIncrementalScope(TSharedRef<ISolarisIde> InIde) : Ide(MoveTemp(InIde)) {}
 };
@@ -3785,6 +3942,86 @@ AUTORTFM_DISABLE void CheckExpectedUsedAssets(const FIncrementalScope& Scope,
                                              Scope.BuildCount,
                                              ErrorBuilder.AsCString())),
             SGlitchLocus(&ErrorLocus));
+    }
+}
+
+// Defined with the deferred test-script assert machinery below.
+AUTORTFM_DISABLE bool ExecuteAssertMethod(const SAssert& Assert, const CUTF8String& SourceFilePath);
+
+// Overlays a built test_package onto the scope so build_packages{} compiles it like any other package,
+// and registers its asserts to run after each build. A redeclaration replaces the prior entry by name.
+void OverlayTestPackage(FIncrementalScope& Scope, FPendingTestPackage&& Pending)
+{
+    const FString PackageName = Pending.Container.Name;
+
+    int32 ExistingPackage = INDEX_NONE;
+    for (int32 Index = 0; Index < Scope.CumulativePackages.Num(); ++Index)
+    {
+        if (Scope.CumulativePackages[Index].Name == PackageName)
+        {
+            ExistingPackage = Index;
+            break;
+        }
+    }
+    if (ExistingPackage == INDEX_NONE)
+    {
+        Scope.CumulativePackages.Add(MoveTemp(Pending.Container));
+    }
+    else
+    {
+        Scope.CumulativePackages[ExistingPackage] = MoveTemp(Pending.Container);
+    }
+
+    FRegisteredTestPackage Registered{FULangConversionUtils::FStringToULangStr(PackageName), MoveTemp(Pending.Asserts)};
+    int32 ExistingRegistration = INDEX_NONE;
+    for (int32 Index = 0; Index < Scope.TestPackages.Num(); ++Index)
+    {
+        if (Scope.TestPackages[Index].Name == Registered.Name)
+        {
+            ExistingRegistration = Index;
+            break;
+        }
+    }
+    if (ExistingRegistration == INDEX_NONE)
+    {
+        Scope.TestPackages.Add(MoveTemp(Registered));
+    }
+    else
+    {
+        Scope.TestPackages[ExistingRegistration] = MoveTemp(Registered);
+    }
+}
+
+// Runs every registered test_package's asserts against the most recent build. Called after a build that
+// recompiled at least one package; a <decides> failure is reported as a test failure. The SAssert records
+// were built once (at declaration), so this just locates and invokes each compiled `__tests` function.
+AUTORTFM_DISABLE void
+RunTestPackages(FIncrementalScope& Scope, const uLang::SBuildContext& BuildContext, const Verse::Vst::Node& ErrorLocus)
+{
+    if (Scope.TestPackages.IsEmpty())
+    {
+        return;
+    }
+    // The enclosing test-script BuildAll blocks Verse execution while it compiles; the packages these
+    // asserts touch finished building above, so execution is safe here.
+    const bool bVerseWasBlocked = verse::FExecutionContext::SetBlockExecution(false);
+    ON_SCOPE_EXIT { verse::FExecutionContext::SetBlockExecution(bVerseWasBlocked); };
+
+    for (const FRegisteredTestPackage& Package : Scope.TestPackages)
+    {
+        for (const SAssert& Assert : Package.Asserts)
+        {
+            if (!ExecuteAssertMethod(Assert, GState.CurrentSourceFilePath))
+            {
+                ++GState.NumErrors;
+                BuildContext._Diagnostics->AppendGlitch(
+                    SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                                  uLang::CUTF8String("test_package `%s`: couldn't find compiled assert `%s`.",
+                                                     Package.Name.AsCString(),
+                                                     Assert.AssertFunctionName.AsCString())),
+                    SGlitchLocus(&ErrorLocus));
+            }
+        }
     }
 }
 #endif // WITH_VERSE_BPVM
@@ -5662,6 +5899,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 //       expected_used_assets(array{"P0"}): array{ ... }   # assert P0's used-asset set
                 //       expected_diagnostics := array{ "2009" }           # assert the phase's diagnostic codes
                 //       expected_statistics := array{ "classes=1" }       # assert the phase's build statistics
+                //       test_package(T, ?Dependencies:=("P0")): assert: ... # run asserts against each build
                 //
                 //       vpackage(P0, /A, ?Scope:=InternalUser): snippet: ... # redeclare = overlay/edit
                 //       build_packages{}
@@ -5672,6 +5910,9 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 // expected_* asserts against the most recent build. Un-redeclared packages carry their prior source
                 // forward. One IDE lives for the whole scope so the Compiled Package Registry persists between builds
                 // -- that persistence is what makes compilation incremental.
+                //
+                // A `test_package(...)` houses `assert`-family blocks; it compiles like any package and its asserts
+                // run after each `build_packages{}` that recompiled anything (see the test_package handling below).
                 const char* UsageMessage =
                     "Invalid usage. Correct usage: `incremental_compilation { <stmt>... }` where each statement is a "
                     "`vpackage(...)` declaration, a `build_packages{}` (or `build_packages{simulate_process_restart}`) "
@@ -5681,7 +5922,8 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     ", `expected_diagnostics := array{\"2009\", ...}`"
                     ", `expected_statistics := array{\"classes=1\", ...}`"
                     ", `expected_persistent_weak_maps(array{\"P0\", ...}): array{\"Mod/Global\", ...}`"
-                    ". Each `expected_*` asserts "
+                    ", or a `test_package(Name, ?Dependencies:=(...)): <asserts>` declaration"
+                    ". Each `expected_*` runs "
                     "against the most recent `build_packages{}`.";
                 TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
                 ++GState.NumIncrementalCompilationCommands;
@@ -5719,10 +5961,12 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     // ExpectDiagnostics: diagnostic reference codes; ExpectStatistics: "<name>=<count>"
                     // ExpectPersistentWeakMaps: full Verse weak-map paths of TargetPackages
                     ::TArray<FName> ExpectedNames;
+                    ::TArray<FPendingTestPackage> TestPackages; // Build: test_package declarations this phase
                     const Verse::Vst::Node* ErrorLocus = nullptr;
                 };
                 ::TArray<FIncrementalStep> Steps;
                 ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>> PendingVPackages;
+                ::TArray<FPendingTestPackage> PendingTestPackages;
                 bool bParseError = false;
                 bool bSawBuild = false;
 
@@ -5734,12 +5978,149 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         continue;
                     }
 
+                    if (IsMacroIdentifier(*Child, "test_package"))
+                    {
+                        const Verse::Vst::Macro& TestPackageMacro = Child->As<Verse::Vst::Macro>();
+                        if (TestPackageMacro.GetChildCount() != 3)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`test_package(Name, ?Dependencies:=(...)): <snippet>` is malformed.",
+                                BuildContext,
+                                *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::Clause& SettingsClause = *TestPackageMacro.GetClause(0);
+                        if (SettingsClause.GetChildCount() < 1 ||
+                            !SettingsClause.GetChildren()[0]->IsA<Verse::Vst::Identifier>())
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`test_package` requires a package name as its first argument.", BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+
+                        const CUTF8String PackageName =
+                            SettingsClause.GetChildren()[0]->As<Verse::Vst::Identifier>().GetSourceText();
+                        const CUTF8String PackageVersePath("/%s", PackageName.AsCString());
+                        uLang::EVerseScope PackageScope = uLang::EVerseScope::InternalUser;
+                        ::TArray<CUTF8String> Dependencies;
+                        for (int32 ArgIndex = 1; ArgIndex < SettingsClause.GetChildCount(); ++ArgIndex)
+                        {
+                            TOptional<SNamedArgument> NamedArgument =
+                                ProcessNamedArgument(SettingsClause.GetChildren()[ArgIndex], BuildContext);
+                            if (!NamedArgument)
+                            {
+                                bParseError = true;
+                                break;
+                            }
+                            const CUTF8String& ArgName = NamedArgument->_Name->GetSourceText();
+                            if (ArgName == "Dependencies")
+                            {
+                                const Verse::Vst::Parens* DepParens =
+                                    NamedArgument->_Value->AsNullable<Verse::Vst::Parens>();
+                                if (!DepParens)
+                                {
+                                    ReportErrorAndDetailCorrectUsage(
+                                        "`test_package` `?Dependencies` must be a parenthesized list, e.g. "
+                                        "`?Dependencies:=(\"P0\", \"P1\")`.",
+                                        BuildContext,
+                                        *NamedArgument->_Value);
+                                    bParseError = true;
+                                    break;
+                                }
+                                for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& DepNode : DepParens->GetChildren())
+                                {
+                                    if (const Verse::Vst::Identifier* DepId =
+                                            DepNode->AsNullable<Verse::Vst::Identifier>())
+                                    {
+                                        Dependencies.Add(DepId->GetSourceText());
+                                    }
+                                    else if (const Verse::Vst::StringLiteral* DepStr =
+                                                 DepNode->AsNullable<Verse::Vst::StringLiteral>())
+                                    {
+                                        Dependencies.Add(DepStr->GetSourceText());
+                                    }
+                                    else
+                                    {
+                                        ReportErrorAndDetailCorrectUsage(
+                                            "`test_package` `?Dependencies` entries must be "
+                                            "package names (identifiers or string "
+                                            "literals).",
+                                            BuildContext,
+                                            *DepNode);
+                                        bParseError = true;
+                                        break;
+                                    }
+                                }
+                                if (bParseError)
+                                {
+                                    break;
+                                }
+                            }
+                            else if (ArgName == "Scope")
+                            {
+                                const Verse::Vst::Identifier* ScopeId =
+                                    NamedArgument->_Value->AsNullable<Verse::Vst::Identifier>();
+                                const TOptional<EVerseScope> ParsedScope =
+                                    ScopeId ? ToVerseScope(ScopeId->GetSourceText()) : TOptional<EVerseScope>{};
+                                if (!ParsedScope)
+                                {
+                                    ReportErrorAndDetailCorrectUsage(
+                                        "`test_package` `?Scope` must be one of PublicAPI, InternalAPI, PublicUser, or "
+                                        "InternalUser.",
+                                        BuildContext,
+                                        *NamedArgument->_Value);
+                                    bParseError = true;
+                                    break;
+                                }
+                                PackageScope = *ParsedScope;
+                            }
+                            else
+                            {
+                                ReportErrorAndDetailCorrectUsage(
+                                    uLang::CUTF8String("Unknown `test_package` named argument `%s`. Known arguments: "
+                                                       "Dependencies, Scope.",
+                                                       ArgName.AsCString()),
+                                    BuildContext,
+                                    *NamedArgument->_Name);
+                                bParseError = true;
+                                break;
+                            }
+                        }
+                        if (bParseError)
+                        {
+                            break;
+                        }
+
+                        FPendingTestPackage Pending;
+                        TOptional<FVersePackageContainer> Container = MakeTestPackage(*TestPackageMacro.GetClause(1),
+                                                                                      PackageName,
+                                                                                      PackageVersePath,
+                                                                                      PackageScope,
+                                                                                      Dependencies,
+                                                                                      BuildContext,
+                                                                                      *Child,
+                                                                                      Pending.Asserts);
+                        if (!Container)
+                        {
+                            // MakeTestPackage reported the specific glitch.
+                            bParseError = true;
+                            break;
+                        }
+                        Pending.Container = MoveTemp(*Container);
+                        PendingTestPackages.Add(MoveTemp(Pending));
+                        continue;
+                    }
+
                     if (IsMacroIdentifier(*Child, "build_packages"))
                     {
                         FIncrementalStep Step;
                         Step.Kind = FIncrementalStep::EKind::Build;
                         Step.VPackages = MoveTemp(PendingVPackages);
                         PendingVPackages.Reset();
+                        Step.TestPackages = MoveTemp(PendingTestPackages);
+                        PendingTestPackages.Reset();
                         Step.ErrorLocus = &*Child;
 
                         const Verse::Vst::Macro& BuildMacro = Child->As<Verse::Vst::Macro>();
@@ -5987,10 +6368,11 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         "`incremental_compilation` needs at least one `build_packages{}`.", BuildContext, MacroNode);
                     return;
                 }
-                if (!PendingVPackages.IsEmpty())
+                if (!PendingVPackages.IsEmpty() || !PendingTestPackages.IsEmpty())
                 {
-                    ReportErrorAndDetailCorrectUsage("`vpackage(...)` declared after the last `build_packages{}` is "
-                                                     "never built; add a trailing `build_packages{}`.",
+                    ReportErrorAndDetailCorrectUsage("`vpackage(...)` or `test_package(...)` declared after the last "
+                                                     "`build_packages{}` is never built; add a trailing "
+                                                     "`build_packages{}`.",
                                                      BuildContext,
                                                      MacroNode);
                     return;
@@ -6000,15 +6382,39 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 FIncrementalScope Scope(
                     ISolarisModule::Get().MakeDevEnvironment(GetDefaultIdeConfig(ESolIdeFlags::WithAssetUsage)));
 
-                for (const FIncrementalStep& Step : Steps)
+                for (FIncrementalStep& Step : Steps)
                 {
                     bool bAbortScope = false;
                     switch (Step.Kind)
                     {
                     case FIncrementalStep::EKind::Build:
+                        // test_packages are first-class packages: overlay them so this phase compiles them too.
+                        for (FPendingTestPackage& TestPkg : Step.TestPackages)
+                        {
+                            OverlayTestPackage(Scope, MoveTemp(TestPkg));
+                        }
                         // A build failure means there is nothing coherent to assert against, so abort
                         bAbortScope =
                             !AdvanceIncrementalPhase(Scope, Step.VPackages, Step.BuildOptions, BuildContext, MacroNode);
+                        if (!bAbortScope)
+                        {
+                            // Run the registered test_packages' <test*> entrypoints, unless nothing was rebuilt
+                            // (an empty rebuild set means no behaviour could have changed since the last run).
+                            bool bAnyRecompiled = false;
+                            for (const ::TPair<FName, ISolarisModule::EPackageIncrementalOutcome>& Outcome :
+                                 Scope.LastOutcomes)
+                            {
+                                if (Outcome.Value == ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled)
+                                {
+                                    bAnyRecompiled = true;
+                                    break;
+                                }
+                            }
+                            if (bAnyRecompiled)
+                            {
+                                RunTestPackages(Scope, BuildContext, *Step.ErrorLocus);
+                            }
+                        }
                         break;
                     case FIncrementalStep::EKind::ExpectRebuildSet:
                         CheckExpectedRebuildSet(Scope, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
@@ -6601,30 +7007,16 @@ void ProcessAssertOptions(const TArray<uLang::CUTF8String>& AssertOptions, const
     }
 }
 
-AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
+// Executes a single evaluation assert against the currently loaded Verse runtime and reports pass/fail
+// through GState. Returns false if the assert's container class couldn't be found (BPVM builds only).
+AUTORTFM_DISABLE bool ExecuteAssertMethod(const SAssert& Assert, const CUTF8String& SourceFilePath)
 {
-    bool bRunDisabledTests = uLang::CommandLine::Get()._Switches.Contains("-run-disabled-tests");
-
-    for (auto& S : uLang::CommandLine::Get()._Switches)
-    {
-        GLog->Logf(TEXT("bRunDisabledTests '%i' %s"), bRunDisabledTests, ANSI_TO_TCHAR(*S));
-    }
-
-    if (!bRunDisabledTests && IsTestDisabled(SourceFilePath.ToStringView()))
-    {
-        GLog->Logf(TEXT("****** Test is disabled. Please fix this test ASAP: '%s' ******"),
-                   ANSI_TO_TCHAR(*SourceFilePath));
-        return true;
-    }
-
     // We don't have an actual UWorld to use as the outer for our FContentScope, so we
     // synthesize an empty placeholder object.
     static UPlaceholderObjectForContentScope* PlaceholderObject = UPlaceholderObjectForContentScope::MakeRooted();
 
-    // Call each assert method
-    for (int32_t AssertIndex = 0; AssertIndex < GState.Asserts.Num(); ++AssertIndex)
     {
-        TGuardValue<uLang::TOptional<SAssert>> CurrentAssert(GState.CurrentAssert, GState.Asserts[AssertIndex]);
+        TGuardValue<uLang::TOptional<SAssert>> CurrentAssert(GState.CurrentAssert, Assert);
 
         const CUTF8String DecoratedString("(%s/%s:)%s",
                                           *GState.CurrentAssert->PackageVersePath,
@@ -6664,11 +7056,11 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
         // `assert_bytecode` compiles its block into a function and verifies the disassembled bytecode against
         // the `# CHECK:` directives embedded in the block. If the bytecode matches, the block is then *also*
         // executed and checked exactly like a plain `assert` (so it must succeed at runtime).
-        if (GState.Asserts[AssertIndex]._AssertType == EAssertType::AssertBytecode)
+        if (Assert._AssertType == EAssertType::AssertBytecode)
         {
 #if WITH_VERSE_BPVM
             // Bytecode disassembly comparison is only meaningful on the Verse VM; skip these under the BPVM.
-            continue;
+            return true;
 #else
             ++GState.NumAssertBytecodeCommands;
 
@@ -6684,21 +7076,20 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                                       BytecodeFunction.Function->Procedure.Get().StaticCast<Verse::VProcedure>());
 
             CUTF8String CheckError;
-            if (!RunBytecodeChecks(DisassemblyText, GState.Asserts[AssertIndex].BytecodeChecks, CheckError))
+            if (!RunBytecodeChecks(DisassemblyText, Assert.BytecodeChecks, CheckError))
             {
                 // Bytecode didn't match the CHECKs; report it and don't bother executing the block.
                 ReportError(AssertLocus, CheckError.AsCString());
                 ++GState.NumErrors;
-                continue;
+                return true;
             }
             // Bytecode matched - fall through to execute and result-check the block like a plain `assert`.
 #endif // WITH_VERSE_BPVM
         }
 
         // Suppress messages from stdout when executing assert_runtime_error.
-        bool bSuppressVerseErrorLogs =
-            GState.Asserts[AssertIndex]._AssertType == EAssertType::AssertRuntimeError ||
-            GState.Asserts[AssertIndex]._AssertType == EAssertType::AssertSuccessOrRuntimeError;
+        bool bSuppressVerseErrorLogs = Assert._AssertType == EAssertType::AssertRuntimeError ||
+                                       Assert._AssertType == EAssertType::AssertSuccessOrRuntimeError;
 
         if (bSuppressVerseErrorLogs)
         {
@@ -6709,7 +7100,7 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                       "Software Transactional Memory is out of sync before: %s",
                       SourceFilePath.AsCString());
 
-        ProcessAssertOptions(GState.Asserts[AssertIndex]._AssertOptions, true);
+        ProcessAssertOptions(Assert._AssertOptions, true);
 
         verse::FExecutionContext ExecContext = verse::FExecutionContext::GetActiveContext();
 
@@ -6874,7 +7265,7 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
         TraceLog("TRACE: Purging garbage.");
         IncrementalPurgeGarbage(false);
 
-        ProcessAssertOptions(GState.Asserts[AssertIndex]._AssertOptions, false);
+        ProcessAssertOptions(Assert._AssertOptions, false);
 
         if (bSuppressVerseErrorLogs)
         {
@@ -6882,7 +7273,7 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
         }
 
         bool bResultIsUnexpected = false;
-        switch (GState.Asserts[AssertIndex]._AssertType)
+        switch (Assert._AssertType)
         {
         case EAssertType::AssertRuntimeError: {
             ++GState.NumAssertRuntimeErrorCommands;
@@ -6891,12 +7282,11 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                           "Software Transactional Memory is out of sync after runtime error: %s",
                           SourceFilePath.AsCString());
 
-            const ::TOptional<Verse::ERuntimeDiagnostic> ExpectedRuntimeError =
-                GState.Asserts[AssertIndex]._ExpectedRuntimeError;
+            const ::TOptional<Verse::ERuntimeDiagnostic> ExpectedRuntimeError = Assert._ExpectedRuntimeError;
 
             if (WrappedResult.IsSet())
             {
-                ReportError(GState.Asserts[AssertIndex]._Locus, "Expected runtime error but got a result.");
+                ReportError(Assert._Locus, "Expected runtime error but got a result.");
                 bResultIsUnexpected = true;
             }
             else if (ExpectedRuntimeError.IsSet())
@@ -6906,7 +7296,7 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                 if (!GState.LastRuntimeError.IsSet())
                 {
                     ReportError(
-                        GState.Asserts[AssertIndex]._Locus,
+                        Assert._Locus,
                         CUTF8String("Expected runtime error %s but none was reported.", ExpectedName).AsCString());
                     bResultIsUnexpected = true;
                 }
@@ -6914,7 +7304,7 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                 {
                     const Verse::SRuntimeDiagnosticInfo& Actual =
                         Verse::GetRuntimeDiagnosticInfo(GState.LastRuntimeError->Diagnostic);
-                    ReportError(GState.Asserts[AssertIndex]._Locus,
+                    ReportError(Assert._Locus,
                                 CUTF8String("Expected runtime error %s but got %s: %s",
                                             ExpectedName,
                                             Actual.Name,
@@ -6929,7 +7319,7 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
         case EAssertType::Assert: {
             // `assert_bytecode` has already counted itself and been bytecode-checked above; here it is just
             // executed and result-checked like a plain `assert`.
-            if (GState.Asserts[AssertIndex]._AssertType == EAssertType::Assert)
+            if (Assert._AssertType == EAssertType::Assert)
             {
                 ++GState.NumAssertCommands;
             }
@@ -6940,7 +7330,7 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                 {
                     const Verse::SRuntimeDiagnosticInfo& Info =
                         Verse::GetRuntimeDiagnosticInfo(GState.LastRuntimeError->Diagnostic);
-                    ReportError(GState.Asserts[AssertIndex]._Locus,
+                    ReportError(Assert._Locus,
                                 CUTF8String("Expected result but encountered runtime error: %s (%s)",
                                             Info.Name,
                                             TCHAR_TO_UTF8(*GState.LastRuntimeError->Message))
@@ -6948,7 +7338,7 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                 }
                 else
                 {
-                    ReportError(GState.Asserts[AssertIndex]._Locus, "Expected result but encountered runtime error.");
+                    ReportError(Assert._Locus, "Expected result but encountered runtime error.");
                 }
                 bResultIsUnexpected = true;
                 break;
@@ -6961,7 +7351,7 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
             ::TOptional<EVerseTrue> Result = WrappedResult.GetValue();
             if (!Result)
             {
-                ReportError(GState.Asserts[AssertIndex]._Locus, "Assertion failed.");
+                ReportError(Assert._Locus, "Assertion failed.");
                 bResultIsUnexpected = true;
             }
 
@@ -6974,7 +7364,7 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                 ::TOptional<EVerseTrue> Result = WrappedResult.GetValue();
                 if (!Result)
                 {
-                    ReportError(GState.Asserts[AssertIndex]._Locus, "Assertion failed.");
+                    ReportError(Assert._Locus, "Assertion failed.");
                     bResultIsUnexpected = true;
                 }
             }
@@ -7061,6 +7451,34 @@ AUTORTFM_DISABLE ::TOptional<TSharedRef<ISolIdeSourceProject>> CreateSourceProje
     }
 
     return MaybeSourceProject;
+}
+
+AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
+{
+    bool bRunDisabledTests = uLang::CommandLine::Get()._Switches.Contains("-run-disabled-tests");
+
+    for (auto& S : uLang::CommandLine::Get()._Switches)
+    {
+        GLog->Logf(TEXT("bRunDisabledTests '%i' %s"), bRunDisabledTests, ANSI_TO_TCHAR(*S));
+    }
+
+    if (!bRunDisabledTests && IsTestDisabled(SourceFilePath.ToStringView()))
+    {
+        GLog->Logf(TEXT("****** Test is disabled. Please fix this test ASAP: '%s' ******"),
+                   ANSI_TO_TCHAR(*SourceFilePath));
+        return true;
+    }
+
+    // Call each assert method
+    for (const SAssert& Assert : GState.Asserts)
+    {
+        if (!ExecuteAssertMethod(Assert, SourceFilePath))
+        {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 AUTORTFM_DISABLE uLang::TSRef<uLang::CSourceProject>
