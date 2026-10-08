@@ -10,6 +10,7 @@
 #include "DataStorage/MapKey.h"
 #include "Deletion/DeletionOperationSystem.h"
 #include "Editor.h"
+#include "Editor/UnrealEdEngine.h"
 #include "EditorModeManager.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Columns/TedsVersePathRegistryColumns.h"
@@ -58,6 +59,7 @@
 #include "TedsRowQueryResultsNode.h"
 #include "TedsTableViewerUtils.h"
 #include "Toolkits/AssetEditorToolkit.h"
+#include "UnrealEdGlobals.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectHash.h"
@@ -449,6 +451,12 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 			TArray<RowHandle> UnhandledRows;
 			DeletePlaceholdersViaDeletionOperations(DataStorage, PlaceholderRows, UnhandledRows);
 			DeleteSubobjectPlaceholders(DataStorage, *Compatibility, UnhandledRows);
+		}
+
+		// Refresh the details panels so they rebuild their component trees.
+		if (GUnrealEd)
+		{
+			GUnrealEd->UpdateFloatingPropertyWindows(/*bForceRefresh*/ true, /*bNotifyActorSelectionChanged*/ false);
 		}
 	}
 
