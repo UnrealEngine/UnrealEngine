@@ -435,7 +435,10 @@ bool UTextureRenderTarget::UpdateTexture(UTexture* InTexture, EConstructTextureF
 		InTexture->CompressionSettings = CompressionSettingsForTexture;
 		InTexture->SRGB = ReadImage.GammaSpace == EGammaSpace::sRGB;
 
-		InTexture->PostEditChange();
+		if ((InFlags & CTF_SkipPostEdit) == 0)
+		{
+			InTexture->PostEditChange();
+		}
 	}
 
 	return true;
@@ -466,7 +469,9 @@ UTexture* UTextureRenderTarget::ConstructTexture(UObject* InOuter, const FString
 	check(TextureUClass != nullptr);
 	UTexture* Result = NewObject<UTexture>(InOuter, TextureUClass, FName(*InNewTextureName), InObjectFlags);
 
-	verify(UpdateTexture(Result, InFlags, InAlphaOverride, /*InOnTextureChangingDelegate = */[](UTexture*) {}, OutErrorMessage));
+	// Do not start an async texture build until all construction settings have been applied.
+	// The caller may also need to change settings before issuing its own PostEditChange.
+	verify(UpdateTexture(Result, static_cast<EConstructTextureFlags>(InFlags | CTF_SkipPostEdit), InAlphaOverride, /*InOnTextureChangingDelegate = */[](UTexture*) {}, OutErrorMessage));
 
 	// if render target gamma used was 1.0 then disable SRGB for the static texture
 	// note: UTextureRenderTarget2D also has an explicit SRGB flag in the UTexture parent class
