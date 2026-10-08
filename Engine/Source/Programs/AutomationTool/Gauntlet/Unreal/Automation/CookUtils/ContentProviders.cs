@@ -80,7 +80,7 @@ namespace Gauntlet
 		public override ContentFolder GetCookedContent()
 		{
 			ContentFolder CookedContent = base.GetCookedContent();
-			CookedContent.SubFolders[0].Files = ["GlobalShaderCache-VULKAN_SM6.bin"];
+			CookedContent.SubFolders[0].Files = ["GlobalShaderCache-VULKAN_SM6_LINUX.bin"];
 
 			return CookedContent;
 		}
