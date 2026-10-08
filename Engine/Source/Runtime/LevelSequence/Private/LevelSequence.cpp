@@ -391,7 +391,21 @@ void ULevelSequence::PostLoad()
 		DirectorBlueprint->OnCompiled().RemoveAll(this);
 		DirectorBlueprint->OnCompiled().AddUObject(this, &ULevelSequence::OnDirectorRecompiled);
 
-		const int32 RenameFlags = REN_AllowPackageLinkerMismatch | REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors;
+		ERenameFlags RenameFlags = REN_AllowPackageLinkerMismatch | REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors;
+
+		// When this sequence is a duplicate being post-loaded, the duplicated director still points at the source
+		// sequence's generated classes until its own PostDuplicate regenerates them, so renaming those would rename
+		// the source's classes. The regenerated classes take their names from the renamed blueprint instead.
+		const UPackage* Package = GetPackage();
+		const auto IsInOtherPackage = [Package](const UClass* Class)
+		{
+			return Class && Class->GetPackage() != Package;
+		};
+		if (IsInOtherPackage(DirectorBlueprint->GeneratedClass) || IsInOtherPackage(DirectorBlueprint->SkeletonGeneratedClass))
+		{
+			RenameFlags |= REN_SkipGeneratedClasses;
+		}
+
 		if (DirectorBlueprint->Rename(*GetDirectorBlueprintName(), nullptr, (RenameFlags | REN_Test)))
 		{
 			DirectorBlueprint->Rename(*GetDirectorBlueprintName(), nullptr, RenameFlags);
