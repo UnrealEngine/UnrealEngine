@@ -15,6 +15,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraph.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "ToolMenuSection.h"
 #include "ToolMenu.h"
@@ -32,10 +33,25 @@
 
 static const float CDefaultWireThickness = 1.5f;
 
+namespace UE::Dataflow::Private
+{
+	static bool bAlwaysPurgeOnModification = true;
+	static FAutoConsoleVariableRef CVarAlwaysPurgeOnModification(
+		TEXT("p.Dataflow.Editor.AlwaysPurgeOnModification"),
+		bAlwaysPurgeOnModification,
+		TEXT("When enabled, any graph change purges and recreates all the node widgets rather than refreshing the affected ones in place. "
+			"Purging loses a click in progress when a node changes mid-click.[def:true]"));
+}
+
 int32 UDataflowSchema::CurrentCacheRefreshID = 0;
 
 UDataflowSchema::UDataflowSchema()
 {
+}
+
+bool UDataflowSchema::ShouldAlwaysPurgeOnModification() const
+{
+	return UE::Dataflow::Private::bAlwaysPurgeOnModification;
 }
 
 void UDataflowSchema::GetContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const

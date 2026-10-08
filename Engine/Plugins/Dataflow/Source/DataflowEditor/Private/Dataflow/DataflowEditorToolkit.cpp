@@ -384,6 +384,32 @@ namespace UE::Dataflow::Private
 		return OutSeverity;
 	}
 
+	/**
+	 * Refreshes the node widgets in place rather than purging them with NotifyGraphChanged, unless the schema asks for purges
+	 * (see p.Dataflow.Editor.AlwaysPurgeOnModification).
+	 * Property changes and the evaluations they trigger can run mid-click (a details field commits when the graph takes its focus),
+	 * and purging would destroy the clicked node widget before mouse up, turning the click into a deselection.
+	 */
+	void RefreshGraphNodes(SDataflowGraphEditor& GraphEditor)
+	{
+		if (UEdGraph* const EdGraph = GraphEditor.GetCurrentGraph())
+		{
+			const UEdGraphSchema* const Schema = EdGraph->GetSchema();
+			if (!Schema || Schema->ShouldAlwaysPurgeOnModification())
+			{
+				GraphEditor.NotifyGraphChanged();
+				return;
+			}
+
+			for (UEdGraphNode* const EdNode : EdGraph->Nodes)
+			{
+				if (EdNode)
+				{
+					GraphEditor.RefreshNode(*EdNode);
+				}
+			}
+		}
+	}
 }
 
 FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor)
@@ -1870,7 +1896,7 @@ void FDataflowEditorToolkit::OnPropertyValueChanged(const FPropertyChangedEvent&
 			}
 
 			// Refresh graph display to display nodes with warning/error
-			GraphEditor->NotifyGraphChanged();
+			UE::Dataflow::Private::RefreshGraphNodes(*GraphEditor);
 		}
 	}
 
@@ -2600,7 +2626,10 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 						if (ToolKit)
 						{
 							ToolKit->bViewsNeedRefresh = true;
-							ToolKit->GraphEditor->NotifyGraphChanged();
+							if (ToolKit->GraphEditor)
+							{
+								UE::Dataflow::Private::RefreshGraphNodes(*ToolKit->GraphEditor);
+							}
 						}
 						if (TSharedPtr<const FDataflowNode> Node = WeakNode.Pin())
 						{
