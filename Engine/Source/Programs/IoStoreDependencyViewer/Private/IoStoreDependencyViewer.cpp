@@ -163,6 +163,15 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Per-asset entries also carry hard_missing / soft_missing arrays listing");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    deps that point outside the loaded build (cook-completeness).");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Partial loads (-ExportAssets and -ExportDeps):");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  Both exit 1 if a container failed to load, because the export still writes and");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  an asset count cannot tell a whole build from part of one. Detection is at");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  container granularity: a container that loads but drops individual chunks is");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  logged, not counted.");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -AllowPartialLoad      Exit 0 anyway. Every export carries a containerLoad object");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "                         (complete, containersAttempted/Loaded/Failed, failureReasons)");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "                         so a consumer can still tell which it got.");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "CLI - Download Build (no export):");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -DownloadBuild -namespace=<ns> -bucket=<name> -BuildId=<id> [-DownloadPath=<dir>]");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Downloads a cloud build to disk and exits. -DownloadPath overrides the");
@@ -295,6 +304,14 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	else if (FParse::Param(FCommandLine::Get(), TEXT("TestCryptoKeysUnit")))
 	{
 		ExitCode = RunTestCryptoKeysUnit() ? 0 : 1;
+		bRunGuiMode = false;
+	}
+	// Pins that a container this tool cannot read is reported as a failure rather than
+	// disappearing into an asset count that still looks like a whole build.
+	else if (FParse::Param(FCommandLine::Get(), TEXT("TestContainerLoadUnit")))
+	{
+		extern bool RunTestContainerLoadUnit();
+		ExitCode = RunTestContainerLoadUnit() ? 0 : 1;
 		bRunGuiMode = false;
 	}
 	// CLI: List buckets for a namespace
@@ -626,7 +643,27 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 					{
 						bExported = Loader->ExportDepsToJsonSync(OutputFile, RootPackage, Depth);
 					}
-					ExitCode = bExported ? 0 : 1;
+
+					// A load that rejected containers still exports, and the file looks complete.
+					// Fail the run unless the caller said a partial export is what they wanted,
+					// so a script cannot mistake half a build for all of it.
+					const FContainerLoadStats LoadStats = Loader->GetContainerLoadStats();
+					const bool bAllowPartial = FParse::Param(FCommandLine::Get(), TEXT("AllowPartialLoad"));
+					if (!LoadStats.IsComplete() && !bAllowPartial)
+					{
+						// Failed of Attempted, not "covers X of Y": a .uondemandtoc counts as one
+						// failure when any container inside it fails, so Loaded understates what
+						// the export actually holds and would read as a coverage figure.
+						UE_LOGF(LogIoStoreDependencyViewer, Error,
+							"%d of %d containers failed to load; see the PARTIAL LOAD reasons above. "
+							"Pass -AllowPartialLoad to accept this, or use a build this tool can read in full.",
+							LoadStats.Failed, LoadStats.Attempted);
+						ExitCode = 1;
+					}
+					else
+					{
+						ExitCode = bExported ? 0 : 1;
+					}
 				}
 				else
 				{

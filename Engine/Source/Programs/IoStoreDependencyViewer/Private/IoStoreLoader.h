@@ -13,6 +13,9 @@
 #include "IO/IoContainerHeader.h"
 #include <atomic>
 
+// Only ever named through TSharedPtr in this header; the definition is a .cpp concern.
+class FJsonObject;
+
 class FIoContainerMetaReader;
 class FIoStoreReaderAdapter;
 
@@ -88,6 +91,68 @@ struct FLoadingProgressCallbacks
 	/** Create callbacks that log to console (for CLI / headless mode) */
 	static FLoadingProgressCallbacks CreateConsoleCallbacks();
 };
+
+/**
+ * Outcome of a container-load pass.
+ *
+ * A load that rejects containers still produces assets from the ones it accepted, so an asset
+ * count cannot tell a complete read from a partial one. Seen on a Main build where all 90 .utoc
+ * files were rejected as a newer TOC version and the 51 .uondemandtoc files still yielded 1.9M
+ * assets, which reported -- and exported -- as success.
+ */
+struct FContainerLoadStats
+{
+	/**
+	 * Every .utoc plus every .uondemandtoc the load found, unfiltered -- a .utoc with a
+	 * .uondemandtoc twin is counted once for each, because both variants are loaded.
+	 */
+	int32 Attempted = 0;
+
+	/** Derived as Attempted - Failed once both passes have finished; not counted independently. */
+	int32 Loaded = 0;
+
+	int32 Failed = 0;
+
+	/** Failure text -> container count, so one version gap reports once, not ninety times. */
+	TMap<FString, int32> FailureReasons;
+
+	/** Set when a load pass reaches its summary. See IsComplete. */
+	bool bFinished = false;
+
+	/**
+	 * Needs bFinished as well as Failed == 0. Failed only accrues as containers finish, so
+	 * without it a pass reports complete for its whole duration -- and a load refused before it
+	 * reached any container (a partial cloud download, say) would report complete forever.
+	 */
+	bool IsComplete() const { return bFinished && Failed == 0; }
+
+	void Reset()
+	{
+		Attempted = 0;
+		Loaded = 0;
+		Failed = 0;
+		bFinished = false;
+		FailureReasons.Reset();
+	}
+};
+
+/**
+ * Every FContainerLoadStats failure reason recorded for a .uondemandtoc starts with this, so the
+ * five of them stay recognisable as one family. Build the reason strings from it rather than
+ * retyping the phrase.
+ */
+inline const TCHAR* const OnDemandFailureReasonPrefix = TEXT("On-demand container");
+
+/**
+ * Substring of the failure reason recorded when a container's TOC version is outside what this
+ * build can read. Produced by FContainerLoadTask::Run in ContainerLoadTask.cpp -- reword it there
+ * and here together, and TestContainerLoadUnit will fail loudly if they drift apart.
+ *
+ * Named because two tests key off it: this is the one container failure that says nothing about
+ * the build or the fetch path, only about the age of the binary reading it, so it is the only
+ * failure TestCliPartialDownload excuses under -AllowPartialLoad.
+ */
+inline const TCHAR* const UnreadableTocVersionReason = TEXT("built by a newer engine than this tool");
 
 /** Current state of the loader's async operation */
 enum class ELoaderState : uint8
@@ -193,6 +258,21 @@ public:
 
 	FCriticalSection& GetDataLock() const { return Assets.GetDataLock(); }
 	const TArray<TSharedPtr<FIoStoreAssetInfo>>& GetAllAssets() const { return Assets.GetAllAssets(); }
+
+	/**
+	 * Outcome of the last container-load pass. Check this before trusting an asset count.
+	 *
+	 * By value, and guarded by its own lock rather than GetDataLock() like the rest of this
+	 * section: the load writes these from background container tasks, so a reference would let a
+	 * paint-thread reader walk FailureReasons while FindOrAdd rehashes it.
+	 */
+	FContainerLoadStats GetContainerLoadStats() const;
+
+	/**
+	 * Stamp the container-load outcome onto an export's root object. Every export carries it so a
+	 * consumer can tell a whole-build file from a partial one without re-running the load.
+	 */
+	void AddContainerLoadStatsToJson(const TSharedPtr<FJsonObject>& RootObj) const;
 	const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& GetChunkIdToAsset() const { return Assets.GetChunkIdToAsset(); }
 	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& GetPackageIdToAsset() const { return Assets.GetPackageIdToAsset(); }
 	const TMap<FPackageId, TArray<FAssetDependency>>& GetPackageIdToReferencers() const { return Assets.GetPackageIdToReferencers(); }
@@ -288,6 +368,25 @@ private:
 	/** Helper: build FLoadingProgressCallbacks that write to ActiveProgress (for async path). */
 	FLoadingProgressCallbacks MakeAsyncProgressCallbacks();
 
+	/**
+	 * Count one failed container against ContainerLoadStats, under ContainerLoadStatsLock. The
+	 * parallel pass, the sequential header-retry pass and the on-demand pass all route through
+	 * here, because a site that increments the fields directly is easy to forget -- which is how
+	 * the retry pass went uncounted.
+	 *
+	 * On-demand coverage stops at the TOC and at the per-container read: a container that bails
+	 * inside FOnDemandContainerLoadTask::LoadFromView (chunk-count mismatch, header fetch failed)
+	 * is still only logged, because LoadFromView returns void. Giving it a status is the way to
+	 * close that, and it belongs with the on-demand task rather than here.
+	 *
+	 * GroupedReason is the map key, so a reason that embeds a container name or path gets one
+	 * entry per container instead of one per cause. Keep it container-independent where the cause
+	 * is. The parallel .utoc pass knowingly does not: it forwards the task's raw error message,
+	 * which groups for the version rejections (the 90-of-90 case) and stays per-container for the
+	 * ones that carry an FIoStatus path, which is the honest split for those.
+	 */
+	void RecordContainerFailure(const FString& GroupedReason);
+
 	// ========================================================================
 	// Data
 	// ========================================================================
@@ -299,6 +398,13 @@ private:
 
 	// IoStore readers — live for the lifetime of the loaded build
 	TArray<TSharedPtr<FIoStoreReaderAdapter>> IoStoreAdapters;
+
+	// Written from the parallel container tasks and the parallel on-demand tasks. The rule is
+	// "hold ContainerLoadStatsLock for any read or write", not "go through RecordContainerFailure"
+	// -- Reset, Attempted and the Loaded derivation take the lock directly.
+	FContainerLoadStats ContainerLoadStats;
+	mutable FCriticalSection ContainerLoadStatsLock;
+
 	TSharedPtr<FIoContainerMetaReader> MetaReader;
 
 	// Tasks whose header read failed during parallel load so the orchestrator can

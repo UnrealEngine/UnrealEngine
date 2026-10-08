@@ -97,6 +97,13 @@ void FIoStoreLoader::ClearData()
 	IoStoreAdapters.Empty();
 	MetaReader.Reset();
 
+	// The data these describe is gone, so leaving them would have GetContainerLoadStats() report
+	// the cleared build's outcome as if it were the current one.
+	{
+		FScopeLock Lock(&ContainerLoadStatsLock);
+		ContainerLoadStats.Reset();
+	}
+
 	// Clean up PartCache directory before resetting parameters
 	// Zen really struggles with processing stale PartCache files, so delete them on clear
 	if (!BaseDownloadDirectory.IsEmpty())
@@ -292,6 +299,15 @@ bool FIoStoreLoader::LoadMetaData(const FString& DirectoryPath)
 
 bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath, const FLoadingProgressCallbacks& Callbacks)
 {
+	// Before the first early return, not next to the counting below: this function can bail on a
+	// partial cloud download without attempting a container, and GetContainerLoadStats() promises
+	// the outcome of the LAST pass -- stale numbers from a previous build would be read as this
+	// build's, which is the misreporting the stats exist to prevent.
+	{
+		FScopeLock Lock(&ContainerLoadStatsLock);
+		ContainerLoadStats.Reset();
+	}
+
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
 	// Find all .utoc files
@@ -390,6 +406,15 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 	int32 WarningCount = 0;
 	FCriticalSection ErrorCountLock;
 
+	// ErrorCount used to live and die inside this function, feeding only a progress-status
+	// suffix, so a load that rejected every container still reported success. Mirror it into
+	// ContainerLoadStats, which outlives the pass and reaches the summary, exports and exit code.
+	// On-demand TOCs add themselves to Attempted in LoadOnDemandContainers.
+	{
+		FScopeLock Lock(&ContainerLoadStatsLock);
+		ContainerLoadStats.Attempted = TotalTocs;
+	}
+
 	if (TotalTocs > 0)
 	{
 		TArray<UE::Tasks::FTask> AllContainerTasks;
@@ -427,6 +452,11 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 						FScopeLock Lock(&ErrorCountLock);
 						ErrorCount++;
 					}
+					// Keyed on the message, so the version-mismatch strings -- which name no
+					// container -- collapse to one line however many containers hit them. The
+					// strings that embed an FIoStatus carry a file path and so stay per-container;
+					// that is the honest outcome for a failure that really is per-container.
+					RecordContainerFailure(ErrorMsg);
 					if (Callbacks.OnError)
 					{
 						Callbacks.OnError(Task->GetContainerName(), ErrorMsg);
@@ -565,14 +595,25 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 			}
 			if (Callbacks.OnTick) { Callbacks.OnTick(); }
 
-			// Helper: report a container-scoped error in the outer scope
-			auto ReportRetryError = [&Callbacks, &ErrorCount, &ErrorCountLock]
-				(const FString& ContainerName, const FString& ErrorMsg)
+			// Helper: report a container-scoped error in the outer scope.
+			//
+			// A container only reaches this pass when FContainerLoadTask::Run returned false with
+			// an empty ErrorMsg, so the parallel pass above has NOT counted it. Count it here or
+			// a header that never loads leaves Failed at 0, IsComplete() true, and the export and
+			// exit code claiming a whole build.
+			//
+			// No container can be counted twice, and that depends on ContainerLoadTask.cpp: every
+			// path there that fills OutErrorMessage returns before Adapter is assigned, and this
+			// pass is only reachable with a valid Adapter. If a future error path sets the message
+			// after constructing the adapter, that container would be counted here and above.
+			auto ReportRetryError = [this, &Callbacks, &ErrorCount, &ErrorCountLock]
+				(const FString& ContainerName, const FString& ErrorMsg, const FString& GroupedReason)
 			{
 				{
 					FScopeLock Lock(&ErrorCountLock);
 					ErrorCount++;
 				}
+				RecordContainerFailure(GroupedReason);
 				if (Callbacks.OnError)
 				{
 					Callbacks.OnError(ContainerName, ErrorMsg);
@@ -588,7 +629,8 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 				if (!Failed.IsValid() || !Failed->GetAdapter().IsValid())
 				{
 					const FString Name = Failed.IsValid() ? Failed->GetContainerName() : TEXT("<unknown>");
-					ReportRetryError(Name, TEXT("Adapter missing; cannot retry"));
+					ReportRetryError(Name, TEXT("Adapter missing; cannot retry"),
+						TEXT("Container reader was missing at the retry pass, so the header could never be read."));
 					continue;
 				}
 
@@ -610,7 +652,8 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 						TEXT("Failed to load container header for %s after all retries. Dependency data will be missing for this container."),
 						*Failed->GetContainerName());
 					UE_LOGF(LogIoStoreDependencyViewer, Error, "%ls", *ErrorMsg);
-					ReportRetryError(Failed->GetContainerName(), ErrorMsg);
+					ReportRetryError(Failed->GetContainerName(), ErrorMsg,
+						TEXT("Container header could not be read after all retries. Dependency data is missing for these containers."));
 				}
 			}
 
@@ -766,14 +809,62 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Computing inclusive dep sizes...");
 	Assets.ComputeInclusiveSizes();
 
+	// Derived here, after both the resident and on-demand passes have finished counting. bFinished
+	// goes up with it, so IsComplete() only starts answering once there is an answer to give.
+	{
+		FScopeLock Lock(&ContainerLoadStatsLock);
+		ContainerLoadStats.Loaded = FMath::Max(0, ContainerLoadStats.Attempted - ContainerLoadStats.Failed);
+		ContainerLoadStats.bFinished = true;
+	}
+
+	// One snapshot for the whole summary, so the progress text, the log line and the grouped
+	// reasons below cannot disagree with each other.
+	const FContainerLoadStats FinalStats = GetContainerLoadStats();
+
+	// Three-way, not two: "nothing to load" is neither complete nor partial, and reporting it as
+	// a partial load would print "0 of 0 containers failed" and an Error for a directory that
+	// simply held no containers.
+	const bool bNothingAttempted = FinalStats.Attempted == 0;
+
 	if (Callbacks.OnProgressText)
 	{
-		Callbacks.OnProgressText(FString::Printf(
-			TEXT("Complete! Loaded %d total assets."), Assets.GetAllAssets().Num()));
+		if (bNothingAttempted)
+		{
+			Callbacks.OnProgressText(TEXT("No containers found to load."));
+		}
+		else
+		{
+			// Failed of Attempted, matching the CLI error: "Loaded of Attempted" would read as a
+			// coverage figure, and Loaded is not one (a .uondemandtoc counts as a single failure
+			// however many of its containers still contributed assets).
+			Callbacks.OnProgressText(FinalStats.IsComplete()
+				? FString::Printf(TEXT("Complete! Loaded %d total assets."), Assets.GetAllAssets().Num())
+				: FString::Printf(TEXT("PARTIAL! Loaded %d assets; %d of %d containers failed."),
+					Assets.GetAllAssets().Num(), FinalStats.Failed, FinalStats.Attempted));
+		}
 	}
 	if (Callbacks.OnTick) { Callbacks.OnTick(); }
 
-	UE_LOGF(LogIoStoreDependencyViewer, Display, "All loading complete");
+	if (bNothingAttempted)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Warning,
+			"No containers found to load in this directory (no .utoc and no .uondemandtoc files).");
+	}
+	else if (FinalStats.IsComplete())
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "All loading complete");
+	}
+	else
+	{
+		// Error, not Warning: the asset count above looks like a whole build and is not one.
+		UE_LOGF(LogIoStoreDependencyViewer, Error,
+			"PARTIAL LOAD: %d of %d containers failed. The %d assets loaded cover only part of this build.",
+			FinalStats.Failed, FinalStats.Attempted, Assets.GetAllAssets().Num());
+		for (const TPair<FString, int32>& Reason : FinalStats.FailureReasons)
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "  %d container(s): %ls", Reason.Value, *Reason.Key);
+		}
+	}
 	if (Callbacks.OnLoadComplete)
 	{
 		Callbacks.OnLoadComplete();
@@ -867,12 +958,14 @@ void FIoStoreLoader::LoadOnDemandTocV1(const FString& TocFile, const FString& Di
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to load V1 on-demand TOC %ls: %ls",
 			*TocFile, *MaybeReader.Status().ToString());
+		RecordContainerFailure(FString(OnDemandFailureReasonPrefix) + TEXT(": TOC (V1/MemoryMapped) could not be read."));
 		return;
 	}
 
 	FOnDemandTocReader Reader = MaybeReader.ConsumeValueOrDie();
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "V1 on-demand TOC loaded: %d containers", Reader.Containers().Num());
 
+	bool bAnyContainerFailed = false;
 	for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
 	{
 		FOnDemandTocStorage Storage;
@@ -883,10 +976,18 @@ void FIoStoreLoader::LoadOnDemandTocV1(const FString& TocFile, const FString& Di
 		{
 			UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to read V1 container: %ls",
 				*MaybeContainerView.Status().ToString());
+			bAnyContainerFailed = true;
 			continue;
 		}
 
 		ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath, EncryptionKeys);
+	}
+
+	// One failure per TOC file, not per inner container: Attempted counts TOC files, so counting
+	// inner containers here would let Failed exceed Attempted and make Loaded meaningless.
+	if (bAnyContainerFailed)
+	{
+		RecordContainerFailure(FString(OnDemandFailureReasonPrefix) + TEXT(": one or more containers inside a V1/MemoryMapped TOC could not be read."));
 	}
 }
 
@@ -902,12 +1003,14 @@ void FIoStoreLoader::LoadOnDemandTocV2(const FString& TocFile, const FString& Di
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to load V2 on-demand TOC %ls: %ls",
 			*TocFile, *MaybeReader.Status().ToString());
+		RecordContainerFailure(FString(OnDemandFailureReasonPrefix) + TEXT(": TOC (V2/Partitions) could not be read."));
 		return;
 	}
 
 	FOnDemandTocReader Reader = MaybeReader.ConsumeValueOrDie();
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "V2 on-demand TOC loaded: %d containers", Reader.Containers().Num());
 
+	bool bAnyContainerFailed = false;
 	for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
 	{
 		FOnDemandTocStorage Storage;
@@ -918,10 +1021,17 @@ void FIoStoreLoader::LoadOnDemandTocV2(const FString& TocFile, const FString& Di
 		{
 			UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to read V2 container: %ls",
 				*MaybeContainerView.Status().ToString());
+			bAnyContainerFailed = true;
 			continue;
 		}
 
 		ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath, EncryptionKeys);
+	}
+
+	// One failure per TOC file, not per inner container: see LoadOnDemandTocV1.
+	if (bAnyContainerFailed)
+	{
+		RecordContainerFailure(FString(OnDemandFailureReasonPrefix) + TEXT(": one or more containers inside a V2/Partitions TOC could not be read."));
 	}
 }
 
@@ -939,6 +1049,14 @@ bool FIoStoreLoader::LoadOnDemandContainers(const FString& DirectoryPath, const 
 	}
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d .uondemandtoc files", OnDemandTocFiles.Num());
+
+	// On-demand TOCs are containers too, and on a cosmetics-heavy build they hold most of the
+	// assets. Leaving them out of Attempted would let a build whose every .uondemandtoc was
+	// unreadable still report complete -- the mirror image of the .utoc case these stats exist for.
+	{
+		FScopeLock Lock(&ContainerLoadStatsLock);
+		ContainerLoadStats.Attempted += OnDemandTocFiles.Num();
+	}
 
 	TArray<UE::Tasks::FTask> OnDemandTasks;
 
@@ -959,6 +1077,8 @@ bool FIoStoreLoader::LoadOnDemandContainers(const FString& DirectoryPath, const 
 				UE_LOGF(LogIoStoreDependencyViewer, Warning,
 					"Skipping on-demand TOC %ls: unsupported or unrecognized format (header signature/version invalid).",
 					*TocFile);
+				RecordContainerFailure(FString(OnDemandFailureReasonPrefix) +
+					TEXT(": TOC format is unsupported or unrecognized (header signature/version invalid)."));
 				break;
 			}
 		});
@@ -1168,6 +1288,49 @@ static TSharedPtr<FJsonObject> BuildDependencyJsonObject(
 	return DepObj;
 }
 
+void FIoStoreLoader::RecordContainerFailure(const FString& GroupedReason)
+{
+	FScopeLock Lock(&ContainerLoadStatsLock);
+	ContainerLoadStats.Failed++;
+	ContainerLoadStats.FailureReasons.FindOrAdd(GroupedReason)++;
+}
+
+FContainerLoadStats FIoStoreLoader::GetContainerLoadStats() const
+{
+	FScopeLock Lock(&ContainerLoadStatsLock);
+	return ContainerLoadStats;
+}
+
+void FIoStoreLoader::AddContainerLoadStatsToJson(const TSharedPtr<FJsonObject>& RootObj) const
+{
+	if (!RootObj.IsValid())
+	{
+		return;
+	}
+
+	// Snapshot rather than reading the member: BeginExportAssetsToJson calls this from its
+	// background task, so iterating FailureReasons in place could race a load writing it.
+	const FContainerLoadStats Stats = GetContainerLoadStats();
+
+	TSharedPtr<FJsonObject> StatsObj = MakeShared<FJsonObject>();
+	StatsObj->SetNumberField(TEXT("containersAttempted"), Stats.Attempted);
+	StatsObj->SetNumberField(TEXT("containersLoaded"), Stats.Loaded);
+	StatsObj->SetNumberField(TEXT("containersFailed"), Stats.Failed);
+	StatsObj->SetBoolField(TEXT("complete"), Stats.IsComplete());
+
+	TArray<TSharedPtr<FJsonValue>> ReasonArray;
+	for (const TPair<FString, int32>& Reason : Stats.FailureReasons)
+	{
+		TSharedPtr<FJsonObject> ReasonObj = MakeShared<FJsonObject>();
+		ReasonObj->SetStringField(TEXT("reason"), Reason.Key);
+		ReasonObj->SetNumberField(TEXT("containerCount"), Reason.Value);
+		ReasonArray.Add(MakeShared<FJsonValueObject>(ReasonObj));
+	}
+	StatsObj->SetArrayField(TEXT("failureReasons"), ReasonArray);
+
+	RootObj->SetObjectField(TEXT("containerLoad"), StatsObj);
+}
+
 // ============================================================================
 // ExportAssetsToJsonSync
 // ============================================================================
@@ -1200,6 +1363,7 @@ bool FIoStoreLoader::ExportAssetsToJsonSync(const FString& OutputPath)
 
 	TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
 	RootObj->SetArrayField(TEXT("assets"), AssetArray);
+	AddContainerLoadStatsToJson(RootObj);
 
 	TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateFileWriter(*OutputPath));
 	if (!FileArchive)
@@ -1401,6 +1565,11 @@ bool FIoStoreLoader::ExportDepsToJsonSync(const FString& OutputPath, const FStri
 		RootObj->SetObjectField(TEXT("assets"), AssetsMap);
 	}
 
+	// Outside the branch above: a -root subgraph taken from a partial load needs the marker more
+	// than a flat table does, because an absent dependency there is indistinguishable from one
+	// that was never in the build.
+	AddContainerLoadStatsToJson(RootObj);
+
 	TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateFileWriter(*OutputPath));
 	if (!FileArchive)
 	{
@@ -1591,6 +1760,7 @@ bool FIoStoreLoader::BeginExportAssetsToJson(const FString& OutputPath)
 	{
 		TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
 		RootObj->SetArrayField(TEXT("assets"), AssetArray);
+		Self->AddContainerLoadStatsToJson(RootObj);
 
 		TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateFileWriter(*OutputPath));
 		if (FileArchive)
@@ -1768,6 +1938,11 @@ bool FIoStoreLoader::BeginExportDepsToJson(const FString& OutputPath, const FStr
 			RootObj->SetObjectField(TEXT("dependencyTree"), BuildTree(RootAsset->ChunkId, 0));
 			RootObj->SetObjectField(TEXT("assets"), AssetsMap);
 		}
+
+		// Outside the branch above, for the same reason as ExportDepsToJsonSync: a -root subgraph
+		// from a partial load is the output where a missing dependency is least distinguishable
+		// from an absent one.
+		AddContainerLoadStatsToJson(RootObj);
 	}
 	// Lock released — file I/O happens on background thread
 

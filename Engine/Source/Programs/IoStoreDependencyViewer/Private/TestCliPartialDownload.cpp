@@ -2,6 +2,10 @@
 
 #include "IoStoreDependencyViewer.h"
 
+// For UnreadableTocVersionReason: the partial-load assertion below matches the loader's own
+// reason strings, so it takes the phrase from the loader rather than repeating it.
+#include "IoStoreLoader.h"
+
 // PlatformFileManager.h only forward-declares IPlatformFile; the definition this file needs for
 // FileExists/DeleteFile/FileSize is in GenericPlatformFile.h.
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -104,6 +108,39 @@ namespace
 		return FCString::Atoi64(*Output.Mid(NumberStart, SuffixPos - NumberStart));
 	}
 
+	/**
+	 * Collects the child's "PARTIAL LOAD: ..." line and the grouped "<N> container(s): <reason>"
+	 * lines that follow it, so this test's own log carries the counts and reasons -- nothing else
+	 * echoes the child's stdout.
+	 *
+	 * Read from stdout rather than from the export's containerLoad object on purpose. The export
+	 * for a real build is gigabytes, and loading it to an FString and through a JSON DOM to reach
+	 * one small object would cost many times that in memory. The sibling parsers in this file
+	 * read the child's log for the same reason.
+	 *
+	 * Does not stop at the first non-matching line: the child's container tasks share one pipe,
+	 * so an unrelated log line can land between the summary and its reasons.
+	 */
+	void ExtractPartialLoadReport(const FString& Output, TArray<FString>& OutLines)
+	{
+		TArray<FString> AllLines;
+		Output.ParseIntoArrayLines(AllLines, /*bCullEmpty*/ true);
+
+		bool bInReport = false;
+		for (const FString& Line : AllLines)
+		{
+			if (Line.Contains(TEXT("PARTIAL LOAD:"), ESearchCase::CaseSensitive))
+			{
+				bInReport = true;
+				OutLines.Add(Line.TrimStartAndEnd());
+			}
+			else if (bInReport && Line.Contains(TEXT("container(s): "), ESearchCase::CaseSensitive))
+			{
+				OutLines.Add(Line.TrimStartAndEnd());
+			}
+		}
+	}
+
 	// Pulls both counts out of "Resolved <N> out of <M> dependency names". Both are needed: a run that
 	// resolves none of a large total is a failure that a presence check on the line would miss.
 	bool ParseResolvedDependencyCounts(const FString& Output, int64& OutResolved, int64& OutTotal)
@@ -176,7 +213,11 @@ bool RunTestPartialDownload()
 
 	// -stdout so the child's log comes back through the pipe rather than only its log file.
 	const FString Params = FString::Printf(
-		TEXT("-ExportDeps -partial -namespace=\"%s\" -bucket=\"%s\" -BuildId=\"%s\" -DownloadPath=\"%s\" -output=\"%s\" -stdout -unattended -nopause"),
+		// -AllowPartialLoad: this test's subject is on-demand chunk fetching, which the
+		// .uondemandtoc side provides. Resident containers this binary cannot read (a newer
+		// TOC version, say) must not fail the run, but the partial state is reported below
+		// rather than ignored.
+		TEXT("-ExportDeps -partial -AllowPartialLoad -namespace=\"%s\" -bucket=\"%s\" -BuildId=\"%s\" -DownloadPath=\"%s\" -output=\"%s\" -stdout -unattended -nopause"),
 		*Namespace, *Bucket, *BuildId, *DownloadPath, *OutputPath);
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -219,6 +260,61 @@ bool RunTestPartialDownload()
 	{
 		UE_LOGF(LogPartialDownloadTest, Error, "CLI returned %d", ReturnCode);
 		bPassed = false;
+	}
+
+	// -AllowPartialLoad makes the child exit 0 on any container failure, so ReturnCode no longer
+	// says whether the run covered the build; the CLI's PARTIAL LOAD report is what does. Without
+	// this a run reading a fraction of the containers would look identical to one reading all of
+	// them, the exact confusion that made a 90-of-90 rejection read as success.
+	//
+	// The flag is a blanket; this test's tolerance is not, and it is an allow-list rather than a
+	// deny-list. The ONLY excusable failure is a container whose TOC version this binary cannot
+	// read -- that says nothing about the build or the fetch path. Everything else is a fetch or
+	// I/O failure, which in -partial mode is exactly what this test covers: resident .utoc
+	// containers pull their header chunks through Zen too, so "header could not be read after all
+	// retries" is a fetch failure even though it names no on-demand TOC.
+	{
+		TArray<FString> PartialLoadLines;
+		ExtractPartialLoadReport(StdOut, PartialLoadLines);
+		if (PartialLoadLines.Num() > 0)
+		{
+			UE_LOGF(LogPartialDownloadTest, Warning,
+				"  Container load was NOT complete. The on-demand assertions below still apply, "
+				"but this run does not cover every container:");
+
+			int32 ReasonLinesSeen = 0;
+			for (const FString& Line : PartialLoadLines)
+			{
+				UE_LOGF(LogPartialDownloadTest, Warning, "    %ls", *Line);
+
+				// Only the grouped reason lines carry a reason; the first entry is the
+				// "PARTIAL LOAD: N of M containers failed" header, which names none.
+				if (!Line.Contains(TEXT("container(s): "), ESearchCase::CaseSensitive))
+				{
+					continue;
+				}
+				++ReasonLinesSeen;
+
+				if (!Line.Contains(UnreadableTocVersionReason, ESearchCase::CaseSensitive))
+				{
+					UE_LOGF(LogPartialDownloadTest, Error,
+						"Containers failed for a reason other than an unreadable TOC version. "
+						"-AllowPartialLoad excuses a build this binary is too old to read, not a "
+						"failure to fetch or parse content, which is what this test covers.");
+					bPassed = false;
+				}
+			}
+
+			// The allow-list can only excuse a reason it actually read. A partial load whose
+			// reasons did not come back through the pipe is unexplained, not excused.
+			if (ReasonLinesSeen == 0)
+			{
+				UE_LOGF(LogPartialDownloadTest, Error,
+					"The CLI reported a partial load but no grouped reason lines were captured, "
+					"so the failures could not be checked against the one excusable cause.");
+				bPassed = false;
+			}
+		}
 	}
 	if (LoadedAssets <= 0)
 	{
