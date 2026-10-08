@@ -8818,6 +8818,7 @@ private:
                 && !ParamsInfo._Function->GetReturnTypeAst()
                 && ParamAst->ValueDomain())
             {
+                // AnalyzeInvokeType relies on this rule to recognize type arguments given to a type that is not parametric.
                 AppendGlitch(
                     *ParamAst->ValueDomain(),
                     EDiagnostic::ErrSemantic_Unimplemented,
@@ -14969,12 +14970,41 @@ private:
             const CTypeBase* ArgumentType = Argument->GetResultType(*_Program);
             if (!Constrain(ArgumentType, NegativeType))
             {
-                AppendGlitch(
-                    Invocation,
-                    EDiagnostic::ErrSemantic_IncompatibleArgument,
-                    CUTF8String("This type predicate expects a value of type %s, but this argument is an incompatible value of type %s.",
-                        NegativeType->AsCode().AsCString(),
-                        ArgumentType->AsCode().AsCString()));
+                // Mirrors the parameter rule in AnalyzeParam(TSRef<CExprDefinition>, SParamsInfo&): a parametric type is a function
+                // without a specified return type whose explicit parameters must each be of type `type`, so an argument that is a type
+                // or a tuple of types has the shape of a parametric type's argument list.
+                const CNormalType& ArgumentNormalType = ArgumentType->GetNormalType();
+                bool bArgumentIsTypes = ArgumentNormalType.IsA<CTypeType>();
+                if (const CTupleType* ArgumentTupleType = ArgumentNormalType.AsNullable<CTupleType>())
+                {
+                    bArgumentIsTypes = ArgumentTupleType->Num() > 0;
+                    for (const CTypeBase* ElementType : ArgumentTupleType->GetElements())
+                    {
+                        if (!ElementType->GetNormalType().IsA<CTypeType>())
+                        {
+                            bArgumentIsTypes = false;
+                            break;
+                        }
+                    }
+                }
+                const CClass* NegativeClass = NegativeType->GetNormalType().AsNullable<CClass>();
+                if (bArgumentIsTypes && NegativeClass && !NegativeClass->IsParametric())
+                {
+                    AppendGlitch(
+                        Invocation,
+                        EDiagnostic::ErrSemantic_TypeArgumentsForNonParametricType,
+                        CUTF8String("%s is not a parametric type, so it cannot be given type arguments.",
+                            NegativeType->AsCode().AsCString()));
+                }
+                else
+                {
+                    AppendGlitch(
+                        Invocation,
+                        EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        CUTF8String("This type predicate expects a value of type %s, but this argument is an incompatible value of type %s.",
+                            NegativeType->AsCode().AsCString(),
+                            ArgumentType->AsCode().AsCString()));
+                }
             }
         }
         else
