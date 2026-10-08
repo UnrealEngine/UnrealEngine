@@ -239,7 +239,11 @@ UWorldPartitionRuntimeCell* UWorldPartitionRuntimeHash::CreateRuntimeCell(UClass
 	// Use given outer if provided, else use hash as outer
 	UObject* Outer = InOuter ? InOuter : this;
 	UWorldPartitionRuntimeCell* RuntimeCell = NewObject<UWorldPartitionRuntimeCell>(Outer, CellClass, *CellObjectName);
-	RuntimeCell->RuntimeCellData = NewObject<UWorldPartitionRuntimeCellData>(RuntimeCell, CellDataClass);
+	// Named explicitly in a cook: a cell re-created in place while the cook generates streaming more than once keeps the data object
+	// of its previous generation as an inner, so an automatic name would count up with each generation and the saved name would
+	// depend on it. The editor and PIE keep the automatic name, since a cell instance there may be created beside a live one.
+	const FName CellDataName = IsRunningCookCommandlet() ? FName(TEXT("RuntimeCellData")) : NAME_None;
+	RuntimeCell->RuntimeCellData = NewObject<UWorldPartitionRuntimeCellData>(RuntimeCell, CellDataClass, CellDataName);
 	return RuntimeCell;
 }
 
