@@ -13,10 +13,10 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="EpicGames.BuildScripts.Tests" />
-    <ProjectReference Include="..\AutomationTool\BuildGraph\BuildGraph.Automation.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\AutomationTool\AutomationUtils\AutomationUtils.Automation.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\Shared\EpicGames.BuildGraph\EpicGames.BuildGraph.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\AutomationTool\BuildGraph\BuildGraph.Automation.csproj" />
+    <ProjectReference Include="..\AutomationTool\AutomationUtils\AutomationUtils.Automation.csproj" />
+    <ProjectReference Include="..\Shared\EpicGames.BuildGraph\EpicGames.BuildGraph.csproj" />
+    <ProjectReference Include="..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
+    <ProjectReference Include="..\UnrealBuildTool\UnrealBuildTool.csproj" />
   </ItemGroup>
 </Project>

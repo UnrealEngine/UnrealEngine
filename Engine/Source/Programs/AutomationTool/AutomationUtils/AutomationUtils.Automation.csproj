@@ -34,14 +34,14 @@
   </ItemGroup>
   
   <ItemGroup>
-    <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\..\Shared\EpicGames.Build\EpicGames.Build.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
+    <ProjectReference Include="..\..\Shared\EpicGames.Build\EpicGames.Build.csproj" />
+    <ProjectReference Include="..\..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
     <ProjectReference Include="..\..\Shared\EpicGames.LogMatchers\EpicGames.LogMatchers.csproj" />
     <ProjectReference Include="..\..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" />
     <ProjectReference Include="..\..\Shared\EpicGames.OpenTelemetry.Exporters\EpicGames.OpenTelemetry.Exporters.csproj" />
-    <ProjectReference Include="..\..\Shared\EpicGames.ParallelZip\EpicGames.ParallelZip.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\..\Shared\EpicGames.ProjectStore\EpicGames.ProjectStore.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\..\Shared\EpicGames.ParallelZip\EpicGames.ParallelZip.csproj" />
+    <ProjectReference Include="..\..\Shared\EpicGames.ProjectStore\EpicGames.ProjectStore.csproj" />
+    <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" />
   </ItemGroup>
 </Project>

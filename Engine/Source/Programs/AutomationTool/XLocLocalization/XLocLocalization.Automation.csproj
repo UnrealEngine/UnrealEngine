@@ -15,11 +15,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\AutomationUtils\AutomationUtils.Automation.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\Localization\Localization.Automation.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
+    <ProjectReference Include="..\AutomationUtils\AutomationUtils.Automation.csproj" />
+    <ProjectReference Include="..\Localization\Localization.Automation.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="System.ServiceModel.Http" PrivateAssets="all" />
+    <PackageReference Include="System.ServiceModel.Http" />
   </ItemGroup>
 </Project>

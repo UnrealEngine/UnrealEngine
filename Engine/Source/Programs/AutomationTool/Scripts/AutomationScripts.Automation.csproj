@@ -19,16 +19,16 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\Shared\EpicGames.Build\EpicGames.Build.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\..\Shared\EpicGames.IoStore\EpicGames.IoStore.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\..\Shared\EpicGames.ProjectStore\EpicGames.ProjectStore.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\AutomationUtils\AutomationUtils.Automation.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\Localization\Localization.Automation.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\..\Shared\EpicGames.Build\EpicGames.Build.csproj" />
+    <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
+    <ProjectReference Include="..\..\Shared\EpicGames.IoStore\EpicGames.IoStore.csproj" />
+    <ProjectReference Include="..\..\Shared\EpicGames.ProjectStore\EpicGames.ProjectStore.csproj" />
+    <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" />
+    <ProjectReference Include="..\AutomationUtils\AutomationUtils.Automation.csproj" />
+    <ProjectReference Include="..\Localization\Localization.Automation.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.VisualStudio.OLE.Interop" />
-    <PackageReference Include="AWSSDK.S3" PrivateAssets="all" />
+    <PackageReference Include="AWSSDK.S3" />
   </ItemGroup>
 </Project>

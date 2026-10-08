@@ -70,24 +70,24 @@
   <Import Project="../../../../Platforms/*/Source/Programs/AutomationTool/Gauntlet/*.Gauntlet.targets" Condition="'$(OS)' == 'Windows_NT'" />
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
     <ProjectReference Include="..\..\Shared\EpicGames.Images\EpicGames.Images.csproj" />
     <ProjectReference Include="..\..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
     <ProjectReference Include="..\..\Shared\EpicGames.LogMatchers\EpicGames.LogMatchers.csproj" />
-    <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\AutomationUtils\AutomationUtils.Automation.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\Scripts\AutomationScripts.Automation.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\Win\Win.Automation.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\XLocLocalization\XLocLocalization.Automation.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\Localization\Localization.Automation.csproj" PrivateAssets="All" />
-    <ProjectReference Include="..\Android\Android.Automation.csproj" PrivateAssets="All" />
+    <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" />
+    <ProjectReference Include="..\AutomationUtils\AutomationUtils.Automation.csproj" />
+    <ProjectReference Include="..\Scripts\AutomationScripts.Automation.csproj" />
+    <ProjectReference Include="..\Win\Win.Automation.csproj" />
+    <ProjectReference Include="..\XLocLocalization\XLocLocalization.Automation.csproj" />
+    <ProjectReference Include="..\Localization\Localization.Automation.csproj" />
+    <ProjectReference Include="..\Android\Android.Automation.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Appium.WebDriver" />
-    <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" PrivateAssets="all" />
+    <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" />
     <PackageReference Include="Microsoft.IdentityModel.Tokens" />
-    <PackageReference Include="MySql.Data"  PrivateAssets="all" />
-    <PackageReference Include="Newtonsoft.Json" PrivateAssets="all" />
+    <PackageReference Include="MySql.Data" />
+    <PackageReference Include="Newtonsoft.Json" />
     <!-- Only used through Appium.WebDriver. Referenced directly so that it resolves to the pinned version rather than the lowest one Appium.WebDriver allows. -->
     <PackageReference Include="Selenium.WebDriver" />
   </ItemGroup>
