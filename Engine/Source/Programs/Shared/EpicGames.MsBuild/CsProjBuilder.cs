@@ -541,9 +541,12 @@ namespace EpicGames.MsBuild
 		}
 
 		/// <summary>
-		/// Writes a project referencing every project to build, so that one 'dotnet build' builds them all. It lives in
-		/// the writable engine directory, in a directory of its own, since building it writes beside it.
+		/// Writes a project referencing every project to build, so that one 'dotnet build' builds them all.
 		/// </summary>
+		/// <remarks>
+		/// It references none of its dependencies' output assemblies to prevent version conflicts from being
+		/// reported spuriously.
+		/// </remarks>
 		private static async Task<FileReference> WriteScriptBuildProjectAsync(IEnumerable<FileReference> projects, CsProjBuildHook hook, CancellationToken cancellationToken)
 		{
 			FileReference projectPath = FileReference.Combine(hook.WritableEngineDirectory, "Intermediate", "Build",
@@ -560,6 +563,7 @@ namespace EpicGames.MsBuild
 						projects.Order().Select(project =>
 							new XElement("ProjectReference",
 								new XAttribute("Include", project),
+								new XAttribute("ReferenceOutputAssembly", "false"),
 								new XAttribute("PrivateAssets", "All"),
 								new XElement("Private", "false")
 							)
