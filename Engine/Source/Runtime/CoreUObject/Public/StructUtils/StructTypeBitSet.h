@@ -706,14 +706,16 @@ struct FStructTracker
 	UE_API FDeadMarkSweepCounts MarkStructTypesDeadIf(TFunctionRef<bool(const UStruct&)> InPredicate);
 
 	/**
-	 * Visits every available registered type that still resolves, enumerating under WriteLock, so the walk cannot
-	 * race a concurrent registration - the exclusion a caller-side Num/GetStructType loop would owe (see the class
-	 * doc).
+	 * Visits every registered type that still resolves, quarantined entries included, enumerating under WriteLock,
+	 * so the walk cannot race a concurrent registration - the exclusion a caller-side Num/GetStructType loop would
+	 * owe (see the class doc).
+	 * Quarantined entries are visited because their indices stay live in bitsets: a registration of the same type
+	 * hands the quarantined index back, so a caller keying cleanup on this walk must see them.
 	 * The visitor runs under WriteLock, and its WriteLock rules for caller-supplied callables apply (see the class
 	 * doc), so collect under the walk and act after it.
-	 * @param InVisitor - invoked with each available entry's index and type.
+	 * @param InVisitor - invoked with each resolving entry's index and type.
 	 */
-	UE_API void ForEachAvailableStructType(TFunctionRef<void(int32 StructTypeIndex, const UStruct& StructType)> InVisitor) const;
+	UE_API void ForEachRegisteredStructType(TFunctionRef<void(int32 StructTypeIndex, const UStruct& StructType)> InVisitor) const;
 
 	/**
 	 * Sets the callable consulted before a quarantined index is revived: given the reincarnated type and the index,

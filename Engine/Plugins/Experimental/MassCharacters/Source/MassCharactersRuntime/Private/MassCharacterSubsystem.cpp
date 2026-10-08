@@ -288,26 +288,18 @@ void UMassCharacterSubsystem::UnregisterCharacterComponent(UMassCharacterCompone
 	if (CharacterComponent->GetEntityHandle().IsValid())
 	{
 		// the entity has already been created. Destroy!
-		const FMassEntityTemplate* EntityTemplate = nullptr;
-		AActor* AgentActor = CharacterComponent->GetOwner();
-		UWorld* World = AgentActor ? AgentActor->GetWorld() : nullptr;
-		if (ensure(World) && CharacterComponent->EntityConfigAsset)
-		{
-			const FMassEntityConfig& EntityConfig = CharacterComponent->EntityConfigAsset->GetConfig();
-			EntityTemplate = &EntityConfig.GetEntityTemplateChecked(*World);
-		}
-
 		FMassEntityHandle Entity = CharacterComponent->GetEntityHandle();
 		// Clearing the entity before it become invalid as the clear contains notifications
 		CharacterComponent->ClearEntityHandle();
 
-		// Destroy the entity
+		// Destroy the entity.
+		// The template is not needed for destruction, and a module unload can have already dropped it.
 		if (EntityManager->RequiresDeferredCommands())
 		{
 			// need to request via command buffer since we can't move entities while processing is happening
 			EntityManager->Defer().DestroyEntity(Entity);
 		}
-		else if (ensure(EntityTemplate))
+		else
 		{
 			SpawnerSystem->DestroyEntities(TArrayView<FMassEntityHandle>(&Entity, 1));
 		}
@@ -617,10 +609,21 @@ void UMassCharacterSubsystem::HandlePendingInitialization()
 	{
 		const FMassEntityTemplateID EntityTemplateID = EntitiesPerTemplateID.Key;
 		const TSharedRef<FMassEntityTemplate>* EntityTemplatePtr = SpawnerSystem->GetTemplateRegistryInstance().FindTemplateFromTemplateID(EntityTemplateID);
-		check(EntityTemplatePtr);
-		const FMassEntityTemplate& EntityTemplate = EntityTemplatePtr->Get();
-	
 		TArray<UMassCharacterComponent*>& CharacterComponents = EntitiesPerTemplateID.Value;
+		if (!ensureMsgf(EntityTemplatePtr
+			, TEXT("character entities pending for template %s, which is no longer registered (dropped by a module unload?)")
+			, *EntityTemplateID.ToString()))
+		{
+			// nothing can spawn these anymore; aborting them empties the queue, which the cleanup below then removes
+			for (UMassCharacterComponent* Component : CharacterComponents)
+			{
+				Component->LeaveIrisFilter(this);
+				Component->EntityCreationAborted();
+			}
+			CharacterComponents.Reset();
+			continue;
+		}
+		const FMassEntityTemplate& EntityTemplate = EntityTemplatePtr->Get();
 
 		// Decided components move to the front so the index-parallel loops below stay aligned. Deferred
 		// ones are carried over to a later phase.

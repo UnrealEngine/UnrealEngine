@@ -63,7 +63,7 @@ struct FLedger_SystemTrackerSweepDeadMarksWrapper : FSystemTrackerSweepTestBase
 		AITEST_NOT_NULL("The sacrificial subsystem class is expected to exist", SubsystemClass);
 		AITEST_NOT_NULL("The sacrificial wrapper struct is expected to exist", WrapperStruct);
 
-		AITEST_TRUE("The sacrificial package is expected to be Mass-relevant", EnsureFodderPackageIsMassRelevant(FodderPackage->GetFName()));
+		AITEST_TRUE("The sacrificial package is expected to be Mass-relevant", RestoreFodderPackageLedgerRecord(FodderPackage->GetFName()));
 
 		FStructTracker& SystemTracker = FMassSystemBitSetStructTrackerWrapper::StructTracker;
 		const int32 WrapperIndex = FMassSystemBitSet::GetTypeIndex(TNotNull<const UScriptStruct*>(WrapperStruct));
@@ -141,7 +141,7 @@ struct FLedger_SystemTrackerSweepRepeatKeepsQuarantine : FSystemTrackerSweepTest
 		// the establishing sweep: whatever this process did before, the state the repeat below runs against is
 		// dead-marked once this returns
 		AITEST_TRUE("The sacrificial package is expected to be Mass-relevant for the establishing sweep"
-			, EnsureFodderPackageIsMassRelevant(FodderPackage->GetFName()));
+			, RestoreFodderPackageLedgerRecord(FodderPackage->GetFName()));
 		AITEST_TRUE("The establishing unload broadcast is expected to run"
 			, UnloadingModule::BroadcastUnloadFor(FName(UnloadingModule::ScriptPackagePath)));
 		AITEST_FALSE("The establishing sweep is expected to leave the wrapper's index quarantined"
@@ -149,7 +149,7 @@ struct FLedger_SystemTrackerSweepRepeatKeepsQuarantine : FSystemTrackerSweepTest
 		AITEST_FALSE("The establishing sweep is expected to leave no resolved registry entry", RegistryHasEntryFor(SubsystemClass));
 
 		AITEST_TRUE("The sacrificial package is expected to be Mass-relevant for the repeat sweep"
-			, EnsureFodderPackageIsMassRelevant(FodderPackage->GetFName()));
+			, RestoreFodderPackageLedgerRecord(FodderPackage->GetFName()));
 		AITEST_TRUE("The repeat unload broadcast is expected to run"
 			, UnloadingModule::BroadcastUnloadFor(FName(UnloadingModule::ScriptPackagePath)));
 
@@ -181,7 +181,7 @@ struct FLedger_MisbehavingParticipantCompaction : FSystemTrackerSweepTestBase
 
 		AITEST_NOT_NULL("The sacrificial module is expected to load", UnloadingModule::LoadTestTypesModule());
 		const FName FodderPackageName(UnloadingModule::ScriptPackagePath);
-		AITEST_TRUE("The sacrificial package is expected to be Mass-relevant", EnsureFodderPackageIsMassRelevant(FodderPackageName));
+		AITEST_TRUE("The sacrificial package is expected to be Mass-relevant", RestoreFodderPackageLedgerRecord(FodderPackageName));
 
 		int32 VictimStagesSeen = 0;
 		bool bVictimSawOnlySafePoint = true;

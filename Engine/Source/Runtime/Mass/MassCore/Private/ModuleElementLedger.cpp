@@ -1626,6 +1626,11 @@ bool IsParticipantRegistrationCurrent(const FModuleUnloadParticipantHandle& Hand
 	return false;
 }
 
+bool IsRetiredAtExit()
+{
+	return FModuleElementLedger::IsRetiredAtExit();
+}
+
 void RegisterTrackedBaseClass(TNotNull<const UClass*> BaseClass)
 {
 	FModuleElementLedger::Get().RegisterTrackedBaseClass(BaseClass);

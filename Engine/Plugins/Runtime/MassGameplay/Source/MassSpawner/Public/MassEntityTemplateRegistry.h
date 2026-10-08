@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "Mass/ModuleUnloadTypes.h"
 #include "MassEntityTemplate.h"
 #include "MassTranslator.h"
 #include "MassEntityTemplateRegistry.generated.h"
@@ -432,6 +433,8 @@ private:
 /** 
  * Represents a repository storing all the FMassEntityTemplate that have been created and registered as part of FMassEntityConfig
  * processing or via custom code (like we do in InstancedActors plugin).
+ * Takes part in module-unload sweeps as a manifest participant, dropping templates of unloading element types (see
+ * DropTemplatesOfUnloadingTypes); the participant is registered by Initialize and released by ShutDown or destruction.
  */
 struct FMassEntityTemplateRegistry
 {
@@ -440,9 +443,17 @@ struct FMassEntityTemplateRegistry
 
 	MASSSPAWNER_API explicit FMassEntityTemplateRegistry(UObject* InOwner = nullptr);
 
-	/** Initializes and stores the EntityManager the templates will be associated with. Needs to be called before any template operations.
-	 *  Note that the function will only let users set the EntityManager once. Once it's set the subsequent calls will
-	 *  have no effect. If attempting to set a different EntityManaget an ensure will trigger. */
+	MASSSPAWNER_API ~FMassEntityTemplateRegistry();
+
+	/** The unload participant's callback binds this instance, so a copy's destructor would unregister the original's participant. */
+	UE_NONCOPYABLE(FMassEntityTemplateRegistry);
+
+	/** Initializes and stores the EntityManager the templates will be associated with.
+	 *  Needs to be called before any template operations.
+	 *  Note that the function will only let users set the EntityManager once.
+	 *  Once it's set the subsequent calls will have no effect.
+	 *  If attempting to set a different EntityManager an ensure will trigger.
+	 *  Game thread only. */
 	MASSSPAWNER_API void Initialize(const TSharedPtr<FMassEntityManager>& InEntityManager);
 
 	MASSSPAWNER_API void ShutDown();
@@ -457,7 +468,8 @@ struct FMassEntityTemplateRegistry
 	MASSSPAWNER_API const TSharedRef<FMassEntityTemplate>* FindTemplateFromTemplateID(FMassEntityTemplateID TemplateID) const;
 
 	/**
-	 * Adds a template based on TemplateData
+	 * Adds a template based on TemplateData.
+	 * Game thread only.
 	 */
 	MASSSPAWNER_API const TSharedRef<FMassEntityTemplate>& FindOrAddTemplate(FMassEntityTemplateID TemplateID, FMassEntityTemplateData&& TemplateData);
 
@@ -466,9 +478,27 @@ struct FMassEntityTemplateRegistry
 	FMassEntityManager& GetEntityManagerChecked() { check(EntityManager); return *EntityManager; }
 
 protected:
+	/**
+	 * Registers this registry as a manifest unload participant (DropTemplatesOfUnloadingTypes) unless
+	 * UnloadParticipantHandle is already current; Initialize and FindOrAddTemplate's add path re-attempt through this call.
+	 * Game thread only, like every entry point that reaches it.
+	 */
+	MASSSPAWNER_API void RegisterUnloadParticipant();
+
+	/**
+	 * Drops every hosted template whose composition carries an element type of an unloading package, so an ID-keyed
+	 * lookup misses instead of handing out a template built on invalidated types.
+	 * Template copies held outside the registry are the holders' problem and are not reached.
+	 * Not detected: a template whose ObjectInitializers came from a dying module while its composition holds only
+	 * surviving types - the initializer closures carry no provenance to match against.
+	 */
+	void DropTemplatesOfUnloadingTypes(const UE::Mass::FModuleUnloadContext& Context);
+
 	static MASSSPAWNER_API TMap<const UScriptStruct*, FStructToTemplateBuilderDelegate> StructBasedBuilders;
 
 	TMap<FMassEntityTemplateID, TSharedRef<FMassEntityTemplate>> TemplateIDToTemplateMap;
+
+	UE::Mass::FModuleUnloadParticipantHandle UnloadParticipantHandle;
 
 	/** 
 	 * EntityManager the hosted templates are associated with. Storing instead of fetching at runtime to ensure all 

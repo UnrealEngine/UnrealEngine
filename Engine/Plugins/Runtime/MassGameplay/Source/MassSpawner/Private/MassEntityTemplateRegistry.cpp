@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityTemplateRegistry.h"
+#include "Algo/AnyOf.h"
 #include "MassWorldUtils.h"
 #include "MassCommonTypes.h"
 #include "MassSpawnerTypes.h"
 #include "Mass/EntityManager.h"
+#include "Mass/ModuleElementLedger.h"
 #include "Engine/World.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Mass/ArchetypeCompositionTypes.h"
@@ -50,10 +52,90 @@ FMassEntityTemplateRegistry::FMassEntityTemplateRegistry(UObject* InOwner)
 {
 }
 
+FMassEntityTemplateRegistry::~FMassEntityTemplateRegistry()
+{
+	UE::Mass::ModuleElementLedger::UnregisterUnloadParticipant(UnloadParticipantHandle);
+}
+
+void FMassEntityTemplateRegistry::RegisterUnloadParticipant()
+{
+	// same check-then-register idiom as UMassObserverRegistry::RegisterUnloadParticipant, without the lock
+	checkf(IsInGameThread(), TEXT("the registry, its template map and this registration latch are game-thread-owned"));
+	if (UE::Mass::ModuleElementLedger::IsParticipantRegistrationCurrent(UnloadParticipantHandle))
+	{
+		return;
+	}
+	if (UE::Mass::ModuleElementLedger::IsRetiredAtExit())
+	{
+		return;
+	}
+	UnloadParticipantHandle.Reset();
+
+	// Never parked: a dropped entry's solely-owned InitialFragmentValues must destruct while the dying types are valid.
+	// Mid-phase application is safe: every template-map reader is game-thread code like the broadcast, so the drop
+	// is ordered with the readers rather than concurrent, and it destroys only template-owned data.
+	const auto ApplyDuringBroadcast = [this](const UE::Mass::FModuleUnloadContext& Context, const TSharedRef<const UE::Mass::FModuleUnloadManifest>&)
+	{
+		DropTemplatesOfUnloadingTypes(Context);
+		return UE::Mass::EModuleUnloadDisposition::Applied;
+	};
+	const auto NoParkedWorkDeadline = [](UE::Mass::EModuleUnloadDeadline) {};
+	UnloadParticipantHandle = UE::Mass::ModuleElementLedger::RegisterManifestUnloadParticipant(
+		ApplyDuringBroadcast, NoParkedWorkDeadline, TEXT("MassEntityTemplateRegistry"));
+}
+
+void FMassEntityTemplateRegistry::DropTemplatesOfUnloadingTypes(const UE::Mass::FModuleUnloadContext& Context)
+{
+	if (TemplateIDToTemplateMap.IsEmpty())
+	{
+		return;
+	}
+
+	if (Context.bAffectedSetsComplete == false)
+	{
+		// a package the ledger never saw registering contributes no affected set; IsAffected's package-name
+		// fallback carries that path
+		UE_LOGF(LogMass, Log, "ModuleUnload: affected sets incomplete; matching entity templates against the tracker's types");
+	}
+
+	// Indices are resolved inside the locked walk: the broadcast can run mid-phase, where a lock-free lookup would
+	// race worker-thread registration.
+	// Quarantined entries count too: a same-type registration hands the quarantined index back to later templates.
+	TArray<int32, TInlineAllocator<16>> DyingIndices;
+	UE::Mass::FElementBitSetBaseStructTrackerWrapper::StructTracker.ForEachRegisteredStructType(
+		[&Context, &DyingIndices](const int32 Index, const UStruct& Type)
+		{
+			const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(&Type);
+			if (ScriptStruct && Context.IsAffected(ScriptStruct))
+			{
+				DyingIndices.Add(Index);
+			}
+		});
+	// a type the tracker never saw cannot be in any composition
+	if (DyingIndices.IsEmpty())
+	{
+		return;
+	}
+
+	for (TMap<FMassEntityTemplateID, TSharedRef<FMassEntityTemplate>>::TIterator It = TemplateIDToTemplateMap.CreateIterator(); It; ++It)
+	{
+		const FMassElementBitSet& Elements = It->Value->GetCompositionDescriptor().GetElementsBitSet();
+		const bool bCarriesDyingType = Algo::AnyOf(DyingIndices
+			, [&Elements](const int32 DyingIndex) { return Elements.IsBitSet(DyingIndex); });
+		if (bCarriesDyingType)
+		{
+			UE_LOGF(LogMass, Log, "ModuleUnload: dropped entity template %ls (%ls) - its composition carries unloading element types"
+				, *It->Value->GetTemplateName(), *It->Key.ToString());
+			It.RemoveCurrent();
+		}
+	}
+}
+
 void FMassEntityTemplateRegistry::ShutDown()
 {
 	TemplateIDToTemplateMap.Reset();
 	EntityManager = nullptr;
+	UE::Mass::ModuleElementLedger::UnregisterUnloadParticipant(UnloadParticipantHandle);
 }
 
 UWorld* FMassEntityTemplateRegistry::GetWorld() const 
@@ -75,6 +157,7 @@ void FMassEntityTemplateRegistry::Initialize(const TSharedPtr<FMassEntityManager
 	}
 
 	EntityManager = InEntityManager;
+	RegisterUnloadParticipant();
 }
 
 void FMassEntityTemplateRegistry::DebugReset()
@@ -98,6 +181,9 @@ const TSharedRef<FMassEntityTemplate>& FMassEntityTemplateRegistry::FindOrAddTem
 		return *ExistingTemplate;
 	}
 
+	// ledger retirement redraws its generation, so after a revival Initialize's handle is stale; re-registering
+	// before an insertion covers the whole map again, not just the new entry
+	RegisterUnloadParticipant();
 	return TemplateIDToTemplateMap.Add(TemplateID, FMassEntityTemplate::MakeFinalTemplate(*EntityManager, MoveTemp(TemplateData), TemplateID));
 }
 

@@ -52,7 +52,7 @@ struct FLedger_ElementTrackerSweepDeadMarksElementTypes : UE::Mass::Test::FFodde
 		AITEST_NOT_NULL("The sacrificial fragment type is expected to exist", FodderFragment);
 		AITEST_NOT_NULL("The sacrificial tag type is expected to exist", FodderTag);
 
-		AITEST_TRUE("The sacrificial package is expected to be Mass-relevant", EnsureFodderPackageIsMassRelevant(FodderPackage->GetFName()));
+		AITEST_TRUE("The sacrificial package is expected to be Mass-relevant", RestoreFodderPackageLedgerRecord(FodderPackage->GetFName()));
 
 		FStructTracker& ElementTracker = UE::Mass::FElementBitSetBaseStructTrackerWrapper::StructTracker;
 		const int32 FragmentIndex = FMassFragmentBitSet::GetTypeIndex(TNotNull<const UScriptStruct*>(FodderFragment));
@@ -136,14 +136,14 @@ struct FLedger_ElementTrackerSweepRepeatKeepsQuarantine : UE::Mass::Test::FFodde
 		// the establishing sweep: whatever this process did before, the state the repeat below runs against is
 		// dead-marked once this returns
 		AITEST_TRUE("The sacrificial package is expected to be Mass-relevant for the establishing sweep"
-			, EnsureFodderPackageIsMassRelevant(FodderPackage->GetFName()));
+			, RestoreFodderPackageLedgerRecord(FodderPackage->GetFName()));
 		AITEST_TRUE("The establishing unload broadcast is expected to run"
 			, UnloadingModule::BroadcastUnloadFor(FName(UnloadingModule::ScriptPackagePath)));
 		AITEST_FALSE("The establishing sweep is expected to leave the fragment's index quarantined"
 			, ElementTracker.IsStructTypeAvailable(FragmentIndex));
 
 		AITEST_TRUE("The sacrificial package is expected to be Mass-relevant for the repeat sweep"
-			, EnsureFodderPackageIsMassRelevant(FodderPackage->GetFName()));
+			, RestoreFodderPackageLedgerRecord(FodderPackage->GetFName()));
 		AITEST_TRUE("The repeat unload broadcast is expected to run"
 			, UnloadingModule::BroadcastUnloadFor(FName(UnloadingModule::ScriptPackagePath)));
 		AITEST_FALSE("The repeat sweep is expected to leave the quarantine standing"

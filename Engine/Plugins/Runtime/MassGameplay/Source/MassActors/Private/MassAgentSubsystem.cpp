@@ -229,26 +229,18 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 		if (AgentComp.GetEntityHandle().IsValid())
 		{
 			// the entity has already been created. Destroy!
-			const FMassEntityTemplate* EntityTemplate = nullptr;
-			AActor* AgentActor = AgentComp.GetOwner();
-			UWorld* World = AgentActor ? AgentActor->GetWorld() : nullptr;
-			if (ensure(World))
-			{
-				const FMassEntityConfig& EntityConfig = AgentComp.GetEntityConfig();
-				EntityTemplate = &EntityConfig.GetEntityTemplateChecked(*World);
-			}
-
 			FMassEntityHandle Entity = AgentComp.GetEntityHandle();
 			// Clearing the entity before it become invalid as the clear contains notifications
 			AgentComp.ClearEntityHandle();
 
-			// Destroy the entity
+			// Destroy the entity.
+			// The template is not needed for destruction, and a module unload can have already dropped it.
 			if (EntityManager->RequiresDeferredCommands())
 			{
 				// need to request via command buffer since we can't move entities while processing is happening
 				EntityManager->Defer().DestroyEntity(Entity);
 			}
-			else if (ensure(EntityTemplate))
+			else
 			{
 				SpawnerSystem->DestroyEntities(TArrayView<FMassEntityHandle>(&Entity, 1));
 			}
@@ -332,7 +324,17 @@ void UMassAgentSubsystem::HandlePendingInitialization()
 		{
 			const FMassEntityTemplateID EntityTemplateID = Data.Get<0>();
 			const TSharedRef<FMassEntityTemplate>* EntityTemplatePtr = SpawnerSystem->GetTemplateRegistryInstance().FindTemplateFromTemplateID(EntityTemplateID);
-			check(EntityTemplatePtr);
+			if (!ensureMsgf(EntityTemplatePtr
+				, TEXT("agent entities pending for template %s, which is no longer registered (dropped by a module unload?)")
+				, *EntityTemplateID.ToString()))
+			{
+				// the queue is dropped below, so its components must leave the pending state with it
+				for (UMassAgentComponent* AgentComp : Data.Get<1>().AgentComponents)
+				{
+					AgentComp->EntityCreationAborted();
+				}
+				continue;
+			}
 			const FMassEntityTemplate& EntityTemplate = EntityTemplatePtr->Get();
 		
 			TArray<TObjectPtr<UMassAgentComponent>>& AgentComponents = Data.Get<1>().AgentComponents;
@@ -373,9 +375,14 @@ void UMassAgentSubsystem::HandlePendingInitialization()
 		const FMassEntityTemplateID EntityTemplateID = Data.Get<0>();
 		const TSharedRef<FMassEntityTemplate>* EntityTemplatePtr = SpawnerSystem->GetTemplateRegistryInstance().FindTemplateFromTemplateID(EntityTemplateID);
 
-		if (!ensure(EntityTemplatePtr))
+		if (!ensureMsgf(EntityTemplatePtr, TEXT("puppets pending for template %s, which is no longer registered (dropped by a module unload?)")
+			, *EntityTemplateID.ToString()))
 		{
-			// note that this condition is temporary, we'll be switched to a `check` once we set up characters
+			// the queue is dropped below, so its puppets must leave the pending state with it
+			for (UMassAgentComponent* AgentComp : Data.Get<1>().AgentComponents)
+			{
+				AgentComp->PuppetInitializationAborted();
+			}
 			continue;
 		}
 		const FMassEntityTemplate& EntityTemplate = EntityTemplatePtr->Get();

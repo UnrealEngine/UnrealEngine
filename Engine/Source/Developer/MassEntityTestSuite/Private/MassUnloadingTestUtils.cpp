@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassUnloadingTestUtils.h"
+#include "Mass/ModuleElementLedger.h"
+#include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
@@ -61,6 +63,21 @@ bool BroadcastUnloadFor(const FName ScriptPackagePathName)
 void BroadcastRegisteredFor(const FName InModuleName)
 {
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PostCDO);
+}
+
+bool RestoreFodderPackageLedgerRecord(const FName FodderPackageName)
+{
+	if (ModuleElementLedger::IsPackageMassRelevant(FodderPackageName) == false)
+	{
+		BroadcastRegisteredFor(ModuleName);
+	}
+	return ModuleElementLedger::IsPackageMassRelevant(FodderPackageName);
+}
+
+void SuppressSparseElementGapReport(FAutomationTestBase& TestRunner)
+{
+	TestRunner.AddExpectedMessagePlain(TEXT("entities holding the dying types purely as sparse elements are not purged")
+		, EAutomationExpectedMessageFlags::Contains, -1);
 }
 
 } // namespace UE::Mass::Test::UnloadingModule

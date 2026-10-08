@@ -130,7 +130,7 @@ private:
 	void DeclineMassEntity(TNotNull<UMassCharacterSubsystem*> CharacterSubsystem);
 
 	// Entity lifecycle, driven by UMassCharacterSubsystem. ClearEntityHandle and EntityCreationAborted
-	// only run from UnregisterCharacterComponent, after OnUnregister has left the grid filter.
+	// only run after LeaveIrisFilter.
 	void SetEntityHandle(const FMassEntityHandle NewHandle);
 	void ClearEntityHandle();
 	void SetPendingEntityCreation();

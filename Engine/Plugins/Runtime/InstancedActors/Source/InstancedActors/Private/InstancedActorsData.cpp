@@ -504,7 +504,18 @@ void UInstancedActorsData::SpawnEntities()
 	FConstStructView SpawnDataView = FConstStructView::Make(SpawnData);
 	TArray<FMassEntityHandle> SpawnedEntities;
 	MassSpawnerSubsystem->SpawnEntities(EntityTemplateID, NumValidInstances, SpawnDataView, UInstancedActorsInitializerProcessor::StaticClass(), SpawnedEntities);
-	check(SpawnedEntities.Num() == NumValidInstances);
+	if (SpawnedEntities.IsEmpty())
+	{
+		// the template did not resolve - a module unload legitimately drops templates of unloading element types;
+		// InstanceTransforms stays so a later spawn can recover the data
+		UE_LOGF(LogInstancedActors, Warning, "%hs: %ls template %ls did not resolve; %d instances left unspawned"
+			, __FUNCTION__, *GetDebugName(/*bCompact*/ true), *EntityTemplateID.ToString(), NumValidInstances);
+		Entities.Reset();
+		return;
+	}
+	// a partial batch means entity storage ran out of capacity
+	checkf(SpawnedEntities.Num() == NumValidInstances, TEXT("%s: expected %d spawned entities, got %d")
+		, *GetDebugName(), NumValidInstances, SpawnedEntities.Num());
 
 	checkSlow(Algo::CountIf(Entities, [](const auto& EntityHandle)
 		{ return EntityHandle.IsValid(); }) == NumValidInstances);
@@ -561,10 +572,17 @@ void UInstancedActorsData::DespawnEntities()
 	//       be preserved so that once we re-spawn, destroyed entities will simply be skipped.
 	//       If RemoveDestroyedInstanceEntities is called again, it will see the entities have already been removed
 	//       and simply skip them.
-	checkf(InstanceTransforms.IsEmpty(), TEXT("Expected %s InstanceTransforms to have been cleared after having seeding ISMCs in BeginPlay"), *GetDebugName());
-	checkf(NumInstances >= Entities.Num(), TEXT("%s has somehow gained more entities that it's source InstanceTransforms"), *GetDebugName());
-	InstanceTransforms.SetNumZeroed(NumInstances);
-	NumValidInstances = 0;
+	//
+	// A non-empty InstanceTransforms means SpawnEntities never consumed it (its template did not resolve): the
+	// transforms are still the authoritative local-space source, so both the reconstruction and the back-to-local
+	// conversion below must be skipped, or the manager location would be subtracted twice.
+	const bool bReconstructInstanceTransforms = InstanceTransforms.IsEmpty();
+	if (bReconstructInstanceTransforms)
+	{
+		checkf(NumInstances >= Entities.Num(), TEXT("%s has somehow gained more entities that it's source InstanceTransforms"), *GetDebugName());
+		InstanceTransforms.SetNumZeroed(NumInstances);
+		NumValidInstances = 0;
+	}
 
 	FMassEntityQuery InstancedActorLocationQuery(MassEntityManager.AsShared());
 	InstancedActorLocationQuery.AddRequirement<FInstancedActorsFragment>(EMassFragmentAccess::ReadOnly);
@@ -577,25 +595,28 @@ void UInstancedActorsData::DespawnEntities()
 	// Gated by a CVar (default on) so the deferral - and the coupled per-life re-init in CreateEntityTemplate - can be disabled together if the deferred teardown ever proves unsafe.
 	const bool bDeferDestruction = UE::InstancedActors::CVars::bDeferDespawnEntityDestructionWhenLocked && !MassEntityManager.CanMutateSynchronously();
 	FMassExecutionContext ExecutionContext(MassEntityManager);
-	for (FMassArchetypeEntityCollection& Collection : EntityCollectionsToDestroy)
+	if (bReconstructInstanceTransforms)
 	{
-		InstancedActorLocationQuery.ForEachEntityChunk(Collection, ExecutionContext, [this, &WorldToLocalTranslation, &ManagerTransform](FMassExecutionContext& Context)
-			{
-				TConstArrayView<FInstancedActorsFragment> InstancedActorFragments = Context.GetFragmentView<FInstancedActorsFragment>();
-				TConstArrayView<FTransformFragment> TransformsList = Context.GetFragmentView<FTransformFragment>();
-				check(TransformsList.GetTypeSize() == sizeof(FTransform));
-
-				// Re-build InstanceTransforms, being careful to put transforms back into the right index it was created from
-				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		for (FMassArchetypeEntityCollection& Collection : EntityCollectionsToDestroy)
+		{
+			InstancedActorLocationQuery.ForEachEntityChunk(Collection, ExecutionContext, [this, &WorldToLocalTranslation, &ManagerTransform](FMassExecutionContext& Context)
 				{
-					FInstancedActorsInstanceIndex InstanceIndex = InstancedActorFragments[EntityIt].InstanceIndex;
-					InstanceTransforms[InstanceIndex.GetIndex()] = TransformsList[EntityIt].GetTransform();
+					TConstArrayView<FInstancedActorsFragment> InstancedActorFragments = Context.GetFragmentView<FInstancedActorsFragment>();
+					TConstArrayView<FTransformFragment> TransformsList = Context.GetFragmentView<FTransformFragment>();
+					check(TransformsList.GetTypeSize() == sizeof(FTransform));
 
-					checkf(UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransforms[InstanceIndex.GetIndex()]), TEXT("Found Mass entity with unexpected Scale 0 'invalid' transform"));
+					// Re-build InstanceTransforms, being careful to put transforms back into the right index it was created from
+					for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+					{
+						FInstancedActorsInstanceIndex InstanceIndex = InstancedActorFragments[EntityIt].InstanceIndex;
+						InstanceTransforms[InstanceIndex.GetIndex()] = TransformsList[EntityIt].GetTransform();
 
-					++NumValidInstances;
-				}
-			});
+						checkf(UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransforms[InstanceIndex.GetIndex()]), TEXT("Found Mass entity with unexpected Scale 0 'invalid' transform"));
+
+						++NumValidInstances;
+					}
+				});
+		}
 	}
 
 	if (bDeferDestruction)
@@ -690,27 +711,33 @@ void UInstancedActorsData::DespawnEntities()
 
 	Entities.Reset();
 
-	checkSlow(NumValidInstances == Algo::CountIf(InstanceTransforms, [](const FTransform& InstanceTransform)
-		{ return UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform); }));
-
-	// Convert gathered transforms back to local space
-	if (bApplyManagerTranslationOnly)
+	// Skipped together with the reconstruction: the checkSlow is a post-reconstruction invariant (on the skip path
+	// NumValidInstances keeps the pre-spawn value, which a sub-1 ScaleEntityCount on first init legitimately holds
+	// below the valid-transform count), and unconsumed transforms are already local.
+	if (bReconstructInstanceTransforms)
 	{
-		for (FTransform& InstanceTransform : InstanceTransforms)
+		checkSlow(NumValidInstances == Algo::CountIf(InstanceTransforms, [](const FTransform& InstanceTransform)
+			{ return UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform); }));
+
+		// Convert gathered transforms back to local space
+		if (bApplyManagerTranslationOnly)
 		{
-			if (UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform))
+			for (FTransform& InstanceTransform : InstanceTransforms)
 			{
-				InstanceTransform.AddToTranslation(WorldToLocalTranslation);
+				if (UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform))
+				{
+					InstanceTransform.AddToTranslation(WorldToLocalTranslation);
+				}
 			}
 		}
-	}
-	else
-	{
-		for (FTransform& InstanceTransform : InstanceTransforms)
+		else
 		{
-			if (UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform))
+			for (FTransform& InstanceTransform : InstanceTransforms)
 			{
-				InstanceTransform.SetToRelativeTransform(ManagerTransform);
+				if (UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform))
+				{
+					InstanceTransform.SetToRelativeTransform(ManagerTransform);
+				}
 			}
 		}
 	}

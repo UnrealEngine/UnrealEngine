@@ -270,6 +270,13 @@ namespace UE::Mass::ModuleElementLedger
 	 * to re-register. False with no ledger. Meaningful only for handles registered through this surface.
 	 */
 	MASSCORE_API bool IsParticipantRegistrationCurrent(const FModuleUnloadParticipantHandle& Handle);
+
+	/**
+	 * @return whether the OnPreExit retirement has happened.
+	 * Registration latches outside MassCore stand down on it: once it is set, registering would only revive a
+	 * retired ledger, on every call.
+	 */
+	MASSCORE_API bool IsRetiredAtExit();
 } // namespace UE::Mass::ModuleElementLedger
 
 namespace UE::Mass

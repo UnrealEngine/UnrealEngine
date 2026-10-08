@@ -70,7 +70,13 @@ TSharedPtr<FMassEntityManager::FEntityCreationContext> UMassSpawnerSubsystem::Sp
 	check(TemplateID.IsValid());
 
 	const TSharedRef<FMassEntityTemplate>* EntityTemplate = TemplateRegistryInstance.FindTemplateFromTemplateID(TemplateID);
-	checkf(EntityTemplate, TEXT("SpawnEntities: TemplateID must have been registered!"));
+	if (EntityTemplate == nullptr)
+	{
+		// a registered ID stops resolving when a module unload drops the template from the registry
+		UE_VLOG_UELOGF(this, LogMassSpawner, Warning, "%hs: template %ls is not registered (never was, or dropped by a module unload); spawning nothing"
+			, __FUNCTION__, *TemplateID.ToString());
+		return {};
+	}
 
 	return DoSpawning(EntityTemplate->Get(), NumberToSpawn, SpawnData, InitializerClass, OutEntities);
 }
