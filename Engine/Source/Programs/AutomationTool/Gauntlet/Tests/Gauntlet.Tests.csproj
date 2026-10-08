@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\..\Shared\UnrealEngine.csproj.props" />
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="MSTest.TestAdapter" />
+    <PackageReference Include="MSTest.TestFramework" />
+    <PackageReference Include="coverlet.collector">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Gauntlet.Automation.csproj" />
+    <ProjectReference Include="..\..\AutomationUtils\AutomationUtils.Automation.csproj" />
+  </ItemGroup>
+
+  <!-- Mirrors Gauntlet.Automation.csproj's Restricted glob (see that file) so internal-only Gauntlet
+       tests under Engine/Restricted/*/Source/Programs/AutomationTool/Gauntlet/Tests/ are still
+       compiled and run here. -->
+  <ItemGroup>
+    <Compile Include="../../../../../Restricted/*/Source/Programs/AutomationTool/Gauntlet/Tests/**/*.cs">
+      <Link>$([System.Text.RegularExpressions.Regex]::Replace(%(FullPath), '^.+?[\\/]AutomationTool[\\/]Gauntlet[\\/]Tests[\\/]', ''))</Link>
+    </Compile>
+  </ItemGroup>
+
+</Project>

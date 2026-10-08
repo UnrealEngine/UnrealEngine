@@ -22,6 +22,11 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <!-- Tests/ is a separate MSTest project (Gauntlet.Tests.csproj) nested under this directory;
+       exclude it from this project's implicit **/*.cs glob. -->
+  <ItemGroup>
+    <Compile Remove="Tests/**/*.cs" />
+  </ItemGroup>
   <!-- Note: InternalsVisibleTo for AutomationTool.Tests is emitted from Properties/AssemblyInfo.cs
        via [assembly: InternalsVisibleTo("AutomationTool.Tests")]. GenerateAssemblyInfo=false in
        this project disables MSBuild-driven attribute generation, so an <InternalsVisibleTo>
@@ -41,6 +46,10 @@
        messier directory structure for these few files -->
       <Link>$([System.Text.RegularExpressions.Regex]::Replace(%(FullPath), '^.+?[\\/]AutomationTool[\\/]Gauntlet[\\/]', ''))</Link>
     </Compile>
+    <!-- Tests/ under Restricted is its own MSTest project territory (see Gauntlet.Tests.csproj's
+     matching Restricted glob) - exclude it here same as the local Tests/ exclusion above, otherwise
+     these get double-compiled into this non-test project, which has no MSTest package reference. -->
+    <Compile Remove="../../../../Restricted/*/Source/Programs/AutomationTool/Gauntlet/Tests/**/*.cs" />
   </ItemGroup>
 
   <!-- The following two ItemGroups will glob all UAT plugin's Gauntlet source
