@@ -180,7 +180,10 @@ UNearestNeighborModelInstance* UNearestNeighborTrainingModel::CreateModelInstanc
 
 void UNearestNeighborTrainingModel::DestroyModelInstance(UNearestNeighborModelInstance* ModelInstance)
 {
-	ModelInstance->ConditionalBeginDestroy();
+	if (ModelInstance)
+	{
+		ModelInstance->MarkAsGarbage();
+	}
 }
 
 void UNearestNeighborTrainingModel::SetNewCustomSampler()

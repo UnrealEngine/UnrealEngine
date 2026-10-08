@@ -974,7 +974,7 @@ SDataHierarchyEditor::~SDataHierarchyEditor()
 		SourceRootViewModel->OnSyncPropagated().Unbind();
 		SourceRootViewModel->OnSectionsChanged().Unbind();
 		SourceRootViewModel.Reset();
-		SourceRoot->ConditionalBeginDestroy();
+		SourceRoot->MarkAsGarbage();
 		SourceRoot = nullptr;
 	}
 }

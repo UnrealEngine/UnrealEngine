@@ -133,7 +133,7 @@ namespace UE::NearestNeighborModel
 		{
 			TrainingModel->Init(this);
 			TrainingModel->UpdateAvailableDevices();
-			TrainingModel->ConditionalBeginDestroy();
+			TrainingModel->MarkAsGarbage();
 		}
 	}
 	

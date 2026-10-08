@@ -599,7 +599,7 @@ void AEntityProxyActor::PrepareEntityDuplication()
 	if (DuplicatedEntity)
 	{
 		// Destroy any previously created duplicated entity
-		DuplicatedEntity->ConditionalBeginDestroy();
+		DuplicatedEntity->MarkAsGarbage();
 		DuplicatedEntity = nullptr;
 	}
 

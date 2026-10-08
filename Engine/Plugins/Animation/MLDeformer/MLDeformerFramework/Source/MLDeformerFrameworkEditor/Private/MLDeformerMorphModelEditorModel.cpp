@@ -758,9 +758,12 @@ namespace UE::MLDeformer
 		MorphModel->UpdateStatistics();
 
 		// Remove the morph targets again, as we don't need them anymore.
+		// They keep their deterministic names on the skeletal mesh until GC, so move them to the transient package
+		// first to leave those names free for the next InitEngineMorphTargets call.
 		for (UMorphTarget* MorphTarget : MorphTargets)
 		{
-			MorphTarget->ConditionalBeginDestroy();
+			MorphTarget->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			MorphTarget->MarkAsGarbage();
 		}
 
 		// Update the editor actor skel mesh components for all the ones that also have an ML Deformer on it.

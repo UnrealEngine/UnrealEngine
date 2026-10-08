@@ -1492,7 +1492,7 @@ void UEntityElementWorldInterface::CopyElements(TArrayView<const FTypedElementHa
 
 	for (verse::entity* DuplicatedEntity : EntityElementsCopy->Entities)
 	{
-		DuplicatedEntity->ConditionalBeginDestroy();
+		DuplicatedEntity->MarkAsGarbage();
 	}
 
 }

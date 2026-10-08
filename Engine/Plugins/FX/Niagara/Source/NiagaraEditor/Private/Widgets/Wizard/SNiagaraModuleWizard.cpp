@@ -121,7 +121,7 @@ TArray<const UNiagaraNodeFunctionCall*> SNiagaraModuleWizard::AddModulesToStack(
 			FunctionHierarchyRoot->SetValuesFromClipboardFunctionInputs(ModuleInputs->FunctionInputs);
 		}
 		FunctionHierarchyRoot->Finalize();
-		FunctionHierarchyRoot->ConditionalBeginDestroy();
+		FunctionHierarchyRoot->MarkAsGarbage();
 		SystemViewModel->NotifyDataObjectChanged(TArray<UObject*>(), ENiagaraDataObjectChange::Unknown);
 	
 		FNiagaraStackGraphUtilities::RelayoutGraph(*OutputNode->GetGraph());

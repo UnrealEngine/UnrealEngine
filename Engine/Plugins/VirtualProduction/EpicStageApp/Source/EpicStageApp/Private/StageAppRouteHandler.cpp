@@ -1061,7 +1061,7 @@ void FStageAppRouteHandler::HandleWebSocketStageAppClientObjectDestroy(const FRe
 			{
 				BoundObjectIt.RemoveCurrentSwap();
 				BoundObject->RemoveFromRoot();
-				BoundObject->ConditionalBeginDestroy();
+				BoundObject->MarkAsGarbage();
 				return;
 			}
 		}
@@ -1090,7 +1090,7 @@ void FStageAppRouteHandler::HandleClientDisconnected(FGuid ClientId)
 		for (UObject* BoundObject : *ClientBoundObjects)
 		{
 			BoundObject->RemoveFromRoot();
-			BoundObject->ConditionalBeginDestroy();
+			BoundObject->MarkAsGarbage();
 		}
 
 		BoundObjectsByClientId.Remove(ClientId);

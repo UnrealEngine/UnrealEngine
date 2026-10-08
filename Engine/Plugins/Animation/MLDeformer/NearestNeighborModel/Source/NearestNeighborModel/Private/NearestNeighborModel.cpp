@@ -1890,7 +1890,7 @@ void UNearestNeighborModel::ClearOptimizedNetwork()
 {
 	if (OptimizedNetwork)
 	{
-		OptimizedNetwork->ConditionalBeginDestroy();
+		OptimizedNetwork->MarkAsGarbage();
 		OptimizedNetwork = nullptr;
 		NetworkLastWriteTime = 0;
 		NetworkLastWriteArchitectureString = FString();
@@ -1926,7 +1926,7 @@ bool UNearestNeighborModel::LoadOptimizedNetworkFromFile(const FString& Filename
 		else
 		{
 			UE_LOGF(LogNearestNeighborModel, Error, "Failed to load Network file '%ls'!", *FullPath);
-			Result->ConditionalBeginDestroy();
+			Result->MarkAsGarbage();
 		}
 	}
 	else
@@ -1940,7 +1940,10 @@ void UNearestNeighborModel::RemoveAllSections()
 {
 	for (TObjectPtr<UNearestNeighborModelSection>& Section : Sections)
 	{
-		Section->ConditionalBeginDestroy();
+		if (Section)
+		{
+			Section->MarkAsGarbage();
+		}
 	}
 	Sections.Empty();
 }

@@ -226,6 +226,6 @@ void TChaosVDObjectPool<ObjectType>::DestroyUObject(UObject* Object)
 	}
 	else
 	{
-		Object->ConditionalBeginDestroy();
+		Object->MarkAsGarbage();
 	}
 }

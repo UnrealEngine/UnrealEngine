@@ -198,8 +198,8 @@ namespace UE::DetailPoseModel
 			Task.EnterProgressFrame();
 		}
 
-		SkelMeshComponent->ConditionalBeginDestroy();
-		ModelInstance->ConditionalBeginDestroy();
+		SkelMeshComponent->MarkAsGarbage();
+		ModelInstance->MarkAsGarbage();
 	}
 
 	void FDetailPoseEditorModel::CalculateDetailPoseDeltas(

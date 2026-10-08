@@ -31,7 +31,7 @@ namespace Generator
 		{
 			if (Expression)
 			{
-				Expression->ConditionalBeginDestroy();
+				Expression->MarkAsGarbage();
 				Expression = nullptr;
 			}
 		}

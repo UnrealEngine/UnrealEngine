@@ -24,7 +24,7 @@ void ULearningAgentsNeuralNetwork::ResetNetwork()
 {
 	if (NeuralNetworkData)
 	{
-		NeuralNetworkData->ConditionalBeginDestroy();
+		NeuralNetworkData->MarkAsGarbage();
 		NeuralNetworkData = nullptr;
 	}
 	

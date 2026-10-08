@@ -400,7 +400,7 @@ void UVCamOutputProviderBase::DestroyUMG()
 		UMGWidget->ResetEditorTargetViewport();
 #endif
 
-		UMGWidget->ConditionalBeginDestroy();
+		UMGWidget->MarkAsGarbage();
 		UMGWidget = nullptr;
 	}
 }

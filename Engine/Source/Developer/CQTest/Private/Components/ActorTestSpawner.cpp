@@ -50,7 +50,7 @@ namespace
 		{
 			if (UObject* Obj = InSpawnedObjects[Index].Get())
 			{
-				Obj->ConditionalBeginDestroy();
+				Obj->MarkAsGarbage();
 			}
 		}
 

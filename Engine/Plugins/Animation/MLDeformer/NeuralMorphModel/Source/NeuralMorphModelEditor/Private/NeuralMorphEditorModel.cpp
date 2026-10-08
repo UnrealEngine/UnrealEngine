@@ -108,7 +108,7 @@ namespace UE::NeuralMorphModel
 		{
 			TrainingModel->Init(this);
 			TrainingModel->UpdateAvailableDevices();
-			TrainingModel->ConditionalBeginDestroy();
+			TrainingModel->MarkAsGarbage();
 		}
 	}
 
@@ -154,7 +154,7 @@ namespace UE::NeuralMorphModel
 		if (!NeuralNet->Load(NetworkFilename))
 		{
 			UE_LOGF(LogNeuralMorphModel, Error, "Failed to load neural morph network from file '%ls'!", *NetworkFilename);
-			NeuralNet->ConditionalBeginDestroy();
+			NeuralNet->MarkAsGarbage();
 
 			// Restore the deltas to the ones before training started.
 			GetMorphModel()->SetMorphTargetDeltas(MorphTargetDeltasBackup);
@@ -163,7 +163,7 @@ namespace UE::NeuralMorphModel
 
 		if (NeuralNet->IsEmpty())
 		{
-			NeuralNet->ConditionalBeginDestroy();
+			NeuralNet->MarkAsGarbage();
 			NeuralNet = nullptr;
 		}
 

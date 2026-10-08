@@ -62,7 +62,7 @@ void UVCamOutputMediaOutput::StopCapturing()
 	if (MediaCapture)
 	{
 		MediaCapture->StopCapture(false);
-		MediaCapture->ConditionalBeginDestroy();
+		MediaCapture->MarkAsGarbage();
 		MediaCapture = nullptr;
 	}
 }

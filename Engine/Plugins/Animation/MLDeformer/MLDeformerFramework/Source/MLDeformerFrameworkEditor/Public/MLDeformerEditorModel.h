@@ -757,7 +757,7 @@ namespace UE::MLDeformer
 		 * {
 		 *     TrainingModel->Init(this);
 		 *     TrainingModel->UpdateAvailableDevices();
-		 *     TrainingModel->ConditionalBeginDestroy();
+		 *     TrainingModel->MarkAsGarbage();
 		 * }
 		 * </code>
 		 * 

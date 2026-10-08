@@ -78,7 +78,7 @@ UNeuralMorphMLPLayer* UNeuralMorphMLP::LoadNetworkLayer(FArchive& FileReader)
 	if (FileReader.IsError())
 	{
 		UE_LOGF(LogNeuralMorphModel, Error, "Failed to load a layer header for the network!");
-		Layer->ConditionalBeginDestroy();
+		Layer->MarkAsGarbage();
 		return nullptr;
 	}
 
@@ -92,7 +92,7 @@ UNeuralMorphMLPLayer* UNeuralMorphMLP::LoadNetworkLayer(FArchive& FileReader)
 	if (FileReader.IsError())
 	{
 		UE_LOGF(LogNeuralMorphModel, Error, "Failed to load layer weights of the network!");
-		Layer->ConditionalBeginDestroy();
+		Layer->MarkAsGarbage();
 		return nullptr;
 	}
 
@@ -101,7 +101,7 @@ UNeuralMorphMLPLayer* UNeuralMorphMLP::LoadNetworkLayer(FArchive& FileReader)
 	if (FileReader.IsError())
 	{
 		UE_LOGF(LogNeuralMorphModel, Error, "Failed to load layer biases of the network!");
-		Layer->ConditionalBeginDestroy();
+		Layer->MarkAsGarbage();
 		return nullptr;
 	}
 
@@ -409,14 +409,14 @@ void UNeuralMorphNetwork::Empty()
 
 	if (MainModelData)
 	{
-		MainModelData->ConditionalBeginDestroy();
+		MainModelData->MarkAsGarbage();
 		MainModelData = nullptr;
 		MainModel.Reset();
 	}
 
 	if (GroupModelData)
 	{
-		GroupModelData->ConditionalBeginDestroy();
+		GroupModelData->MarkAsGarbage();
 		GroupModelData = nullptr;
 		GroupModel.Reset();
 	}

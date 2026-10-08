@@ -2131,16 +2131,13 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 
 bool UMoverComponent::RemoveMovementMode(FName ModeName)
 {
-	TObjectPtr<UBaseMovementMode>* ModeToRemove = MovementModes.Find(ModeName);
+	// The removed mode is not marked as garbage: callers may add the same instance back (e.g. remove then re-add,
+	// or AddMovementModeFromObject replacing a mode with itself), and GC would then null it out of MovementModes.
+	// Once neither this component nor the simulation references it, GC reclaims it.
 	const bool ModeRemoved = MovementModes.Remove(ModeName) > 0;
-	if (ModeRemoved && ModeToRemove)
+	if (ModeRemoved && Simulation)
 	{
-		if (Simulation)
-		{
-			Simulation->UnregisterMovementMode({ ModeName });
-		}
-
-		ModeToRemove->Get()->ConditionalBeginDestroy();
+		Simulation->UnregisterMovementMode({ ModeName });
 	}
 	
 	return ModeRemoved; 

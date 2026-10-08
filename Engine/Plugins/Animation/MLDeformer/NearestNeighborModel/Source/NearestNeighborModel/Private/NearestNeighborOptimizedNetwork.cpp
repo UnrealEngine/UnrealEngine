@@ -123,7 +123,7 @@ void UNearestNeighborOptimizedNetwork::Empty()
 {
 	if (ModelData)
 	{
-		ModelData->ConditionalBeginDestroy();
+		ModelData->MarkAsGarbage();
 		ModelData = nullptr;
 		Model.Reset();
 	}

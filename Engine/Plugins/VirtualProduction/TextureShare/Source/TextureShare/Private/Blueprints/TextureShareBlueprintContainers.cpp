@@ -110,7 +110,7 @@ bool UTextureShare::RemoveTextureShareObject(const FString& InShareName)
 
 	if (TextureShareObjects.IsValidIndex(Index) && IsValid(TextureShareObjects[Index]))
 	{
-		TextureShareObjects[Index]->ConditionalBeginDestroy();
+		TextureShareObjects[Index]->MarkAsGarbage();
 		TextureShareObjects.RemoveAt(Index);
 
 		return true;
