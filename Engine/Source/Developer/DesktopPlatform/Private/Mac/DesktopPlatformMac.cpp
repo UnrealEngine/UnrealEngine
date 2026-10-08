@@ -514,10 +514,14 @@ bool FDesktopPlatformMac::RegisterEngineInstallation(const FString &RootDir, FSt
 		FString ConfigPath = FString(FPlatformProcess::ApplicationSettingsDir()) / FString(TEXT("UnrealEngine")) / FString(TEXT("Install.ini"));
 		ConfigFile.Read(ConfigPath);
 
-		OutIdentifier = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensInBraces);
-		ConfigFile.AddToSection(TEXT("Installations"), *OutIdentifier, RootDir);
+		const FString NewIdentifier = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensInBraces);
+		ConfigFile.AddToSection(TEXT("Installations"), *NewIdentifier, RootDir);
 
-		ConfigFile.Write(ConfigPath);
+		if (ConfigFile.Write(ConfigPath))
+		{
+			OutIdentifier = NewIdentifier;
+			bRes = true;
+		}
 	}
 	return bRes;
 }
@@ -545,14 +549,23 @@ void FDesktopPlatformMac::EnumerateEngineInstallations(TMap<FString, FString> &O
 	ConfigFile.Read(ConfigPath);
 
 	const FConfigSection *Section = ConfigFile.FindOrAddConfigSection(TEXT("Installations"));
-	// Remove invalid entries
+	// Source builds may be registered before Launch Services discovers an editor app.
+	TArray<FString> UniqueDirectories;
+	OutInstallations.GenerateValueArray(UniqueDirectories);
 	TArray<FName> KeysToRemove;
 	for (const TPair<FName, FConfigValue>& It : *Section)
 	{
 		const FString& EngineDir = It.Value.GetValue();
-		if (EngineDir.Contains("Unreal Engine.app/Contents/") || EngineDir.Contains("Epic Games Launcher.app/Contents/") || EngineDir.Contains("/Users/Shared/UnrealEngine/Launcher") || !IFileManager::Get().DirectoryExists(*EngineDir))
+		if (EngineDir.Contains("Unreal Engine.app/Contents/") || EngineDir.Contains("Epic Games Launcher.app/Contents/") || EngineDir.Contains("/Users/Shared/UnrealEngine/Launcher") || !IFileManager::Get().DirectoryExists(*EngineDir) || UniqueDirectories.Contains(EngineDir))
 		{
 			KeysToRemove.Add(It.Key);
+		}
+		else if (IsValidRootDirectory(EngineDir))
+		{
+			FGuid IdGuid;
+			const FString EngineId = FGuid::Parse(It.Key.ToString(), IdGuid) ? IdGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces) : It.Key.ToString();
+			OutInstallations.Add(EngineId, EngineDir);
+			UniqueDirectories.Add(EngineDir);
 		}
 	}
 	for (FName Key : KeysToRemove)
@@ -595,9 +608,10 @@ void FDesktopPlatformMac::EnumerateEngineInstallations(TMap<FString, FString> &O
 			}
 		}
 
-		ConfigFile.Write(ConfigPath);
 		CFRelease(AllApps);
 	}
+
+	ConfigFile.Write(ConfigPath);
 
 	IFileManager::Get().Delete(*UProjectPath);
 }

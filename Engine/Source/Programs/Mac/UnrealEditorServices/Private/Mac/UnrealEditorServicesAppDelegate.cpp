@@ -122,7 +122,7 @@ static void PresentErrorMessage(NSString* Message)
 	FDesktopPlatformModule::Get()->EnumerateEngineInstallations(Installations);
 	if (Installations.Num() == 0)
 	{
-		FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, TEXT("Unreal Engine is not installed"), TEXT("Error"));
+		PresentErrorMessage(@"Unreal Engine is not installed");
 		return TEXT("");
 	}
 
@@ -219,27 +219,20 @@ static void PresentErrorMessage(NSString* Message)
 		return FileDefaultEnginePath;
 	}
 
-	TMap<FString, FString> Installations;
-	FDesktopPlatformModule::Get()->EnumerateEngineInstallations(Installations);
-
-	// Now, read EngineAssociation from .uproject file and use the build that the project is associated with if it's installed
+	// Resolving the project association may register its containing engine.
 	FString EngineAssociation;
-	if (FDesktopPlatformModule::Get()->GetEngineIdentifierForProject([FileURL path], EngineAssociation))
+	FString EngineRootDir;
+	if (FDesktopPlatformModule::Get()->GetEngineIdentifierForProject([FileURL path], EngineAssociation)
+		&& FDesktopPlatformModule::Get()->GetEngineRootDirFromIdentifier(EngineAssociation, EngineRootDir))
 	{
-		for (TMap<FString, FString>::TConstIterator Iter(Installations); Iter; ++Iter)
-		{
-			if (Iter.Key() == EngineAssociation)
-			{
-				return Iter.Value().GetNSString();
-			}
-		}
+		return EngineRootDir.GetNSString();
 	}
 
 	// The build this file is associated with is not installed, so ask user to select one
 	FString EngineID = [self showEngineSelectionWindowForURL:FileURL];
-	if (!EngineID.IsEmpty())
+	if (!EngineID.IsEmpty() && FDesktopPlatformModule::Get()->GetEngineRootDirFromIdentifier(EngineID, EngineRootDir))
 	{
-		return Installations[EngineID].GetNSString();
+		return EngineRootDir.GetNSString();
 	}
 
 	return nil;
@@ -337,7 +330,7 @@ static void PresentErrorMessage(NSString* Message)
 			FString SourceDir = FPaths::GetPath(FString([FileURL path])) / TEXT("Source");
 			if(!IPlatformFile::GetPlatformPhysical().DirectoryExists(*SourceDir))
 			{
-				FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, TEXT("This project does not have any source code. You need to add C++ source files to the project from the Editor before you can generate project files."), TEXT("Error"));
+				PresentErrorMessage(@"This project does not have any source code. You need to add C++ source files to the project from the Editor before you can generate project files.");
 				return;
 			}
 
@@ -504,7 +497,7 @@ static void PresentErrorMessage(NSString* Message)
 		FString EngineID = [self showEngineSelectionWindowForURL:FileURL];
 		if (!EngineID.IsEmpty() && !FDesktopPlatformModule::Get()->SetEngineIdentifierForProject([FileURL path], EngineID))
 		{
-			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, TEXT("Couldn't set association for project. Check the file is writeable."), TEXT("Error"));
+			PresentErrorMessage(@"Couldn't set association for project. Check the file is writeable.");
 		}
 	}
 }
