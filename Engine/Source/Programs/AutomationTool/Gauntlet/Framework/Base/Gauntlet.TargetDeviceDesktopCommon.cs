@@ -69,6 +69,12 @@ namespace Gauntlet
 		public bool LastCleanRelocatedArtifactPaths { get; protected set; }
 
 		/// <summary>
+		/// Whether the last install passed Gauntlet's -userdir, which moves the engine's Saved/ under UserDir.
+		/// Defaults to true to match the default CanAlterCommandArgs, and for installs that never call SetDefaultCommandLineArguments.
+		/// </summary>
+		private bool bAppUsesUserDir = true;
+
+		/// <summary>
 		/// Optional directory staged builds are installed to if the requested build is not already on the same volume
 		/// </summary>
 		[AutoParam]
@@ -254,10 +260,30 @@ namespace Gauntlet
 			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Config, Path.Combine(BaseDirectory, "Saved", "Config"));
 			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Content, Path.Combine(BaseDirectory, "Content"));
 			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.PersistentDownloadDir, Path.Combine(BaseDirectory, "Saved", "PersistentDownloadDir"));
-			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Profiling, Path.Combine(BaseDirectory, "Saved", "Profiling"));
 			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Saved, Path.Combine(BaseDirectory, "Saved"));
 			// Folders that are located in User dir instead of build dir
 			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Demos, Path.Combine(UserDir, "Saved", "Demos"));
+			// The engine writes Saved/Profiling under UserDir when Gauntlet passes -userdir, otherwise under the project's Saved/
+			LocalDirectoryMappings.Add(EIntendedBaseCopyDirectory.Profiling, GetProfilingDirectory(Path.Combine(BaseDirectory, "Saved")));
+		}
+
+		private string GetProfilingDirectory(string BaseSavedDirectory)
+		{
+			return Path.Combine(bAppUsesUserDir ? Path.Combine(UserDir, "Saved") : BaseSavedDirectory, "Profiling");
+		}
+
+		/// <summary>
+		/// Records whether the install being configured passes -userdir, and re-points the Profiling mapping to match.
+		/// </summary>
+		internal void SetAppUsesUserDir(bool bUsesUserDir)
+		{
+			bAppUsesUserDir = bUsesUserDir;
+
+			// Create*Install populates mappings before the command line is built, so update the existing entry
+			if (LocalDirectoryMappings.TryGetValue(EIntendedBaseCopyDirectory.Saved, out string BaseSavedDirectory))
+			{
+				LocalDirectoryMappings[EIntendedBaseCopyDirectory.Profiling] = GetProfilingDirectory(BaseSavedDirectory);
+			}
 		}
 
 		public abstract IAppInstance Run(IAppInstall Install);
@@ -474,6 +500,9 @@ namespace Gauntlet
 					RunOptions |= CommandUtils.ERunOptions.NoStdOutRedirect;
 				}
 			}
+
+			// Same condition as the -userdir append above, so the Profiling mapping follows what the engine was actually given
+			DesktopDevice.SetAppUsesUserDir(CanAlterCommandArgs && !string.IsNullOrEmpty(UserDir));
 
 			if(Globals.IsRunningDev && AppConfig.OverlayExecutable.GetOverlay(ExecutablePath, out string OverlayExecutable))
 			{

@@ -147,6 +147,12 @@ namespace UE
 		public bool EnableStereoTestVariants = false;
 
 		/// <summary>
+		/// Directories from the editor's own output to copy into the test artifacts, as a comma separated list of EIntendedBaseCopyDirectory names.
+		/// </summary>
+		[AutoParam]
+		public string ArchiveArtifacts = "";
+
+		/// <summary>
 		/// Used for having the editor and any client communicate. Immutable: every role of this test node must be
 		/// given the same id, and roles are not all re-launched together on a retry.
 		/// </summary>
@@ -384,6 +390,34 @@ namespace UE
 				AppConfig.CommandLine += string.Format(" -LogCmds=\"{0}\"", LogCmdsString);
 			}
 		}
+
+		/// <summary>
+		/// Adds every directory named by ArchiveArtifacts to a role's additional artifact directories.
+		/// </summary>
+		/// <param name="Role">Role where artifacts will be archived from</param>
+		public void ApplyArchiveArtifactsToRole(UnrealTestRole Role)
+		{
+			if (Role == null || string.IsNullOrWhiteSpace(ArchiveArtifacts))
+			{
+				return;
+			}
+
+			foreach (string Name in ArchiveArtifacts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+			{
+				if (Enum.TryParse(Name, /*ignoreCase*/ true, out EIntendedBaseCopyDirectory Directory))
+				{
+					if (!Role.AdditionalArtifactDirectories.Contains(Directory))
+					{
+						Role.AdditionalArtifactDirectories.Add(Directory);
+					}
+				}
+				else
+				{
+					Log.Warning("-ArchiveArtifacts: '{Name}' is not a known artifact directory and will be ignored. Valid names are {Valid}.",
+						Name, string.Join(", ", Enum.GetNames<EIntendedBaseCopyDirectory>()));
+				}
+			}
+		}
 	}
 
 	/// <summary>
@@ -414,6 +448,8 @@ namespace UE
 			// Tests in the editor only require a single role
 			UnrealTestRole EditorRole = Config.RequireRole(Config.CookedEditor ? UnrealTargetRole.CookedEditor : UnrealTargetRole.Editor);
 			EditorRole.CommandLineParams.AddRawCommandline("-NoWatchdog -stdout -CrashForUAT");
+
+			Config.ApplyArchiveArtifactsToRole(EditorRole);
 
 			return Config;
 		}
@@ -453,6 +489,10 @@ namespace UE
 				EditorRole.CommandLineParams.Add("nullrhi");
 			}
 
+			// Applied to the editor role only.
+			// The client is a device role whose whole output directory is archived anyway.
+			Config.ApplyArchiveArtifactsToRole(EditorRole);
+
 			// target tests also require a client
 			Config.RequireRole(UnrealTargetRole.Client);
 			return Config;
@@ -480,6 +520,30 @@ namespace UE
 		public AutomationNodeBase(Gauntlet.UnrealTestContext InContext)
 			: base(InContext)
 		{
+		}
+
+		/// <inheritdoc/>
+		protected override void OnTestSessionReportReady(ITestReport Report, TestResult Result)
+		{
+			TestSessionReportSinks.NotifyAll(Result, () =>
+			{
+				IEnumerable<string> RoleOutputPaths = RoleResults == null
+					? Enumerable.Empty<string>()
+					: RoleResults.Where(R => R.Artifacts != null && R.Artifacts.AppInstance != null)
+						.Select(R => R.Artifacts.AppInstance.ArtifactPath);
+
+				return new TestSessionReportContext()
+				{
+					Report = Report,
+					Result = Result,
+					TestNode = this,
+					TestDataKey = GetCachedConfiguration().HordeTestDataKey,
+					RoleData = MakeSinkRoleReportData(),
+					ArtifactPath = ArtifactPath,
+					JsonReportPath = GetJsonReportPath(),
+					RoleOutputPaths = RoleOutputPaths.ToArray()
+				};
+			});
 		}
 
 	
@@ -705,28 +769,30 @@ namespace UE
 			base.TickTest();
 		}
 
+		/// <summary>
+		/// The json report the editor exports, or null when this test exports none.
+		/// </summary>
+		private string GetJsonReportPath()
+		{
+			return GetCachedConfiguration() is AutomationTestConfig Config && !string.IsNullOrEmpty(Config.ReportExportPath)
+				? Path.Combine(Config.ReportExportPath, "index.json")
+				: null;
+		}
+
 		private UnrealAutomatedTestPassResults GetTestPassResults(UnrealLog InLog)
 		{
 			if (TestPassResults == null)
 			{
-				string AutomationReportPath = string.Empty;
-				if (GetCachedConfiguration() is AutomationTestConfig Config)
+				string JsonReportFile = GetJsonReportPath();
+				if (JsonReportFile != null && File.Exists(JsonReportFile))
 				{
-					AutomationReportPath = Config.ReportExportPath;
-					if (!string.IsNullOrEmpty(AutomationReportPath))
+					try
 					{
-						string JsonReportFile = Path.Combine(AutomationReportPath, "index.json");
-						if (File.Exists(JsonReportFile))
-						{
-							try
-							{
-								TestPassResults = UnrealAutomatedTestPassResults.LoadFromJson(JsonReportFile);
-							}
-							catch (Exception Ex)
-							{
-								Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "Failed to load Json report. {Exception}", Ex);
-							}
-						}
+						TestPassResults = UnrealAutomatedTestPassResults.LoadFromJson(JsonReportFile);
+					}
+					catch (Exception Ex)
+					{
+						Log.Warning(KnownLogEvents.Gauntlet_TestEvent, "Failed to load Json report. {Exception}", Ex);
 					}
 				}
 				

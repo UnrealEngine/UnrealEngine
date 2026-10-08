@@ -1702,6 +1702,24 @@ namespace Gauntlet
 			{
 				Log.Warning("Failed to submit results to dashboard. {Exception}", Ex);
 			}
+
+			try
+			{
+				OnTestSessionReportReady(Report, GetTestResult());
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning("Failed to notify test session report sinks. {Exception}", Ex);
+			}
+		}
+
+		/// <summary>
+		/// Hands the finished session to any registered ITestSessionReportSink.
+		/// </summary>
+		/// <param name="Report">The report built for this session, or null if none was.</param>
+		/// <param name="Result">The end result of the test.</param>
+		protected virtual void OnTestSessionReportReady(ITestReport Report, TestResult Result)
+		{
 		}
 
 		/// <summary>
@@ -2356,6 +2374,34 @@ namespace Gauntlet
 			HordeReport.TestDataCollection HordeTestDataCollection = new HordeReport.TestDataCollection();
 			HordeTestDataCollection.AddNewTestReport(Report, GetHordeTestDataKey_legacy());
 			HordeTestDataCollection.WriteToJson(HordeTestDataFilePath, !AutomationTool.Automation.IsBuildMachine);
+		}
+
+		/// <summary>
+		/// Describes the session for report sinks: which role was under test, on what platform, and when the session started.
+		/// </summary>
+		/// <returns>Role data for the main required role, or null if it could not be determined.</returns>
+		protected virtual RoleReportData MakeSinkRoleReportData()
+		{
+			try
+			{
+				UnrealTargetRole MainRoleType = GetCachedConfiguration().GetMainRequiredRole().Type;
+				UnrealTestRoleContext RoleContext = Context.GetRoleContext(MainRoleType);
+
+				return new RoleReportData()
+				{
+					SessionStartTime = SessionStartTime,
+					RoleType = MainRoleType.ToString(),
+					Platform = RoleContext.Platform,
+					Configuration = RoleContext.Configuration,
+					ProjectName = Context.BuildInfo.ProjectName,
+					HordeArtifactsDir = GetCachedConfiguration().HordeArtifactPath
+				};
+			}
+			catch (Exception Ex)
+			{
+				Log.Warning("Could not build role data for report sinks; they will run without platform or session start time. {Exception}", Ex.Message);
+				return null;
+			}
 		}
 
 		/// <summary>

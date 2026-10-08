@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Gauntlet
@@ -17,6 +18,26 @@ namespace Gauntlet
 
 		/// <summary>Path to the json report the session was built from, if there was one.</summary>
 		public string JsonReportPath { get; set; }
+
+		/// <summary>The node that ran the session. May be null.</summary>
+		public ITestNode TestNode { get; set; }
+
+		/// <summary>The Horde test data key the session was reported under, if any.</summary>
+		public string TestDataKey { get; set; }
+
+		/// <summary>Role data for the session, when the caller had it to hand. May be null.</summary>
+		public RoleReportData RoleData { get; set; }
+
+		/// <summary>The session's Gauntlet artifact directory, when the caller had it. May be null.</summary>
+		public string ArtifactPath { get; set; }
+
+		/// <summary>Where each role actually wrote, before archiving. Never null; may be empty.</summary>
+		public IReadOnlyList<string> RoleOutputPaths { get; set; } = Array.Empty<string>();
+
+		/// <summary>
+		/// True when Report was invented by MinimalHordeReportGenerator because the node produced none rather than built from a real test pass.
+		/// </summary>
+		public bool ReportWasSynthesized { get; set; }
 	}
 
 	/// <summary>
@@ -37,50 +58,88 @@ namespace Gauntlet
 	/// </summary>
 	public static class TestSessionReportSinks
 	{
-		public static void NotifyAll(ITestReport Report, ITestNode TestNode, TestResult Result,
-			string JsonReportPath, string TestDataKey, RoleReportData RoleData)
+		/// <summary>
+		/// Notifies all sinks, building the context only when there is at least one sink and the session is not about to be retried,
+		/// so a project with no sinks pays nothing and logs nothing.
+		/// </summary>
+		/// <param name="Result">The end result of the test.</param>
+		/// <param name="CreateContext">Builds the information for the sinks to ingest.</param>
+		public static void NotifyAll(TestResult Result, Func<TestSessionReportContext> CreateContext)
 		{
 			try
 			{
-				ITestSessionReportSink[] Sinks = Utils.InterfaceHelpers.FindImplementations<ITestSessionReportSink>(true).ToArray();
+				if (Result == TestResult.WantRetry || CreateContext == null)
+				{
+					return;
+				}
+
+				ITestSessionReportSink[] Sinks = FindSinks();
 				if (Sinks.Length == 0)
 				{
 					return;
 				}
 
-				// The interface promises sinks a non-null Report.
-				if (Report == null && TestNode != null && RoleData != null)
+				TestSessionReportContext Context = CreateContext();
+				if (Context != null)
 				{
-					Report = new MinimalHordeReportGenerator(RoleData).GenerateReport(TestDataKey, TestNode, null);
-				}
-
-				if (Report == null)
-				{
-					return;
-				}
-
-				TestSessionReportContext Context = new TestSessionReportContext()
-				{
-					Report = Report,
-					Result = Result,
-					JsonReportPath = JsonReportPath
-				};
-
-				foreach (ITestSessionReportSink Sink in Sinks)
-				{
-					try
-					{
-						Sink.ReportTestSession(Context);
-					}
-					catch (Exception Ex)
-					{
-						Log.Warning("Test session report sink {Name} failed: {Exception}", Sink.GetType().Name, Ex);
-					}
+					Notify(Sinks, Context);
 				}
 			}
 			catch (Exception Ex)
 			{
 				Log.Warning("Failed to notify test session report sinks: {Exception}", Ex);
+			}
+		}
+
+		public static void NotifyAll(ITestReport Report, ITestNode TestNode, TestResult Result,
+			string JsonReportPath, string TestDataKey, RoleReportData RoleData)
+		{
+			NotifyAll(Result, () => new TestSessionReportContext()
+			{
+				Report = Report,
+				Result = Result,
+				JsonReportPath = JsonReportPath,
+				TestNode = TestNode,
+				TestDataKey = TestDataKey,
+				RoleData = RoleData
+			});
+		}
+
+		private static ITestSessionReportSink[] FindSinks()
+		{
+			return Utils.InterfaceHelpers.FindImplementations<ITestSessionReportSink>(true).ToArray();
+		}
+
+		private static void Notify(ITestSessionReportSink[] Sinks, TestSessionReportContext Context)
+		{
+			// The interface promises sinks a non-null Report.
+			if (Context.Report == null && Context.TestNode != null && Context.RoleData != null)
+			{
+				Context.Report = new MinimalHordeReportGenerator(Context.RoleData)
+					.GenerateReport(Context.TestDataKey, Context.TestNode, null);
+				Context.ReportWasSynthesized = Context.Report != null;
+			}
+
+			if (Context.Report == null)
+			{
+				return;
+			}
+
+			Context.RoleOutputPaths = (Context.RoleOutputPaths ?? Array.Empty<string>())
+				.Where(Path => !string.IsNullOrEmpty(Path))
+				.Distinct(StringComparer.OrdinalIgnoreCase)
+				.ToArray();
+
+			foreach (ITestSessionReportSink Sink in Sinks)
+			{
+				try
+				{
+					Sink.ReportTestSession(Context);
+				}
+				catch (Exception Ex)
+				{
+					Log.Warning("Test session report sink {Name} failed: {Exception}", Sink.GetType().Name, Ex);
+				}
 			}
 		}
 	}
