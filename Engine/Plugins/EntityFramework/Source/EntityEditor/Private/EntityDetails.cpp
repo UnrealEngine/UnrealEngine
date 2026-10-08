@@ -218,6 +218,38 @@ namespace EntityDetailsLocals
 		}
 		return {};
 	}
+
+	// Returns false if the editing scope of any of the entities can't construct the class, reporting why through OutOptionalFailureReason.
+	bool CanConstructClassInEntityScopes(TConstArrayView<verse::entity*> InEntities, const UE::Editor::DataStorage::RowHandle InEditingScopeRow, const UClass* InClass, FText* OutOptionalFailureReason = nullptr)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		ICoreProvider* const Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (Storage == nullptr)
+		{
+			return true;
+		}
+
+		for (const verse::entity* Entity : InEntities)
+		{
+			const RowHandle EntityRow = Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Entity));
+			const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, InEditingScopeRow, EntityRow);
+
+			if (!UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, ScopeVerseRow, InClass, EAccessResult::Full))
+			{
+				if (OutOptionalFailureReason != nullptr)
+				{
+					const FString ScopeVersePath = UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(*Storage, InEditingScopeRow, EntityRow);
+					*OutOptionalFailureReason = FText::Format(LOCTEXT("ConvertedClassNoConstructAccess", "{0} can't be constructed within the current Verse access path '{1}'."),
+						UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(InClass), FText::FromString(ScopeVersePath));
+				}
+
+				return false;
+			}
+		}
+
+		return true;
+	}
 }
 
 namespace UE::EntityDetails
@@ -1266,7 +1298,7 @@ namespace UE::EntityDetails
 	}
 
 	// Adds the asset component class to every entity that allows it, replacing an existing component of the same base class. Returns true if any entity changed.
-	static bool AddOrReplaceAssetComponent(TConstArrayView<verse::entity*> InEntities, const TSubclassOf<verse::component> InAssetComponentBaseClass, const TSubclassOf<verse::component> InAssetComponentClass, const TWeakPtr<SSubobjectEditor>& InEditor)
+	static bool AddOrReplaceAssetComponent(TConstArrayView<verse::entity*> InEntities, const TSubclassOf<verse::component> InAssetComponentBaseClass, const TSubclassOf<verse::component> InAssetComponentClass, const TWeakPtr<SSubobjectEditor>& InEditor, UE::Editor::DataStorage::RowHandle InEditingScopeRow)
 	{
 		FScopedTransaction Transaction(LOCTEXT("AddOrReplaceComponentTransaction", "Add component"));
 
@@ -1277,7 +1309,7 @@ namespace UE::EntityDetails
 
 			FEntityOwnedComponentClassFilter ClassFilter = TargetComponent != nullptr ? FEntityOwnedComponentClassFilter(TargetComponent) : FEntityOwnedComponentClassFilter(Entity);
 
-			if (!ClassFilter.IsClassAllowed(InAssetComponentClass))
+			if (!ClassFilter.IsClassAllowed(InAssetComponentClass) || !EntityDetailsLocals::CanConstructClassInEntityScopes(MakeArrayView(&Entity, 1), InEditingScopeRow, InAssetComponentClass.Get()))
 			{
 				continue;
 			}
@@ -1341,38 +1373,6 @@ namespace UE::EntityDetails
 		return true;
 	}
 
-	// Returns false if the editing scope of any of the entities can't construct the class, reporting why through OutOptionalFailureReason.
-	static bool CanConstructClassInEntityScopes(TConstArrayView<verse::entity*> InEntities, const UE::Editor::DataStorage::RowHandle InEditingScopeRow, const UClass* InClass, FText* OutOptionalFailureReason = nullptr)
-	{
-		using namespace UE::Editor::DataStorage;
-
-		ICoreProvider* const Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-		if (Storage == nullptr)
-		{
-			return true;
-		}
-
-		for (verse::entity* Entity : InEntities)
-		{
-			const RowHandle EntityRow = Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Entity));
-			const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, InEditingScopeRow, EntityRow);
-
-			if (!UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, ScopeVerseRow, InClass, EAccessResult::Full))
-			{
-				if (OutOptionalFailureReason != nullptr)
-				{
-					const FString ScopeVersePath = UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(*Storage, InEditingScopeRow, EntityRow);
-					*OutOptionalFailureReason = FText::Format(LOCTEXT("ConvertedClassNoConstructAccess", "{0} can't be constructed within the current Verse access path '{1}'."),
-						UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(InClass), FText::FromString(ScopeVersePath));
-				}
-
-				return false;
-			}
-		}
-
-		return true;
-	}
-
 	// Returns the folder of the asset being edited: the entity's map, or the prefab when the entity lives in the prefab editor's transient preview world.
 	// Returns an empty string when that asset has no content folder yet (unsaved map, transient entity).
 	static FString GetEditedAssetFolder(TNotNull<const verse::entity*> InEntity)
@@ -1396,7 +1396,7 @@ namespace UE::EntityDetails
 
 		// The generated class only exists once the conversion has finished, so its construct access can't be checked any earlier.
 		FText ConstructFailureReason;
-		if (!InEntities.IsEmpty() && !CanConstructClassInEntityScopes(InEntities, InEditingScopeRow, InAssetComponentClass.Get(), &ConstructFailureReason))
+		if (!InEntities.IsEmpty() && !EntityDetailsLocals::CanConstructClassInEntityScopes(InEntities, InEditingScopeRow, InAssetComponentClass.Get(), &ConstructFailureReason))
 		{
 			UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("ConvertedAssetComponentNoConstructAccess", "'{0}' was created but could not be added as a {1}: {2}"), FText::FromName(InConvertedAsset.AssetName), ComponentName, ConstructFailureReason));
 
@@ -1404,7 +1404,7 @@ namespace UE::EntityDetails
 		}
 
 		// The reference filter runs on the converted asset, since that is the asset the new component ends up referencing.
-		if (InEntities.IsEmpty() || !PassesAssetReferenceFilter(InEntities, InConvertedAsset) || !AddOrReplaceAssetComponent(InEntities, InAssetComponentBaseClass, InAssetComponentClass, InEditor))
+		if (InEntities.IsEmpty() || !PassesAssetReferenceFilter(InEntities, InConvertedAsset) || !AddOrReplaceAssetComponent(InEntities, InAssetComponentBaseClass, InAssetComponentClass, InEditor, InEditingScopeRow))
 		{
 			UE::SceneGraphEditorUIUtil::ShowFailureNotification(FText::Format(LOCTEXT("ConvertedAssetComponentNotAdded", "'{0}' was created but could not be added as a {1} to the selected entities."), FText::FromName(InConvertedAsset.AssetName), ComponentName));
 		}
@@ -1503,7 +1503,7 @@ namespace UE::EntityDetails
 				}
 				return false;
 			})
-			.OnDragEnter_Lambda([RepresentsEntity](const FDragDropEvent& InDragEvent)
+			.OnDragEnter_Lambda([RepresentsEntity, EditingScopeRow](const FDragDropEvent& InDragEvent)
 			{
 				TArray<verse::entity*, TInlineAllocator<1>> Entities;
 				if (RepresentsEntity(&Entities) && ensure(!Entities.IsEmpty()))
@@ -1564,7 +1564,7 @@ namespace UE::EntityDetails
 
 						FEntityOwnedComponentClassFilter ClassFilter = TargetComponent != nullptr ? FEntityOwnedComponentClassFilter(TargetComponent) : FEntityOwnedComponentClassFilter(Entity);
 						FText FailureReason;
-						if (ClassFilter.IsClassAllowed(AssetComponentClass, &FailureReason))
+						if (ClassFilter.IsClassAllowed(AssetComponentClass, &FailureReason) && EntityDetailsLocals::CanConstructClassInEntityScopes(MakeArrayView(&Entity, 1), EditingScopeRow, AssetComponentClass.Get(), &FailureReason))
 						{
 							bClassIsAllowedOnSomeEntity = true;
 							bComponentExistsOnSomeAllowedEntity = bComponentExistsOnSomeAllowedEntity || TargetComponent != nullptr;
@@ -1668,7 +1668,7 @@ namespace UE::EntityDetails
 						return FReply::Unhandled();
 					}
 
-					return AddOrReplaceAssetComponent(Entities, AssetComponentBaseClass, AssetComponentClass, Editor) ? FReply::Handled() : FReply::Unhandled();
+					return AddOrReplaceAssetComponent(Entities, AssetComponentBaseClass, AssetComponentClass, Editor, EditingScopeRow) ? FReply::Handled() : FReply::Unhandled();
 				}
 				return FReply::Unhandled();
 			});
