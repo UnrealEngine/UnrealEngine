@@ -5393,14 +5393,18 @@ void UMaterialExpressionPixelNormalWS::Build(MIR::FEmitter& Em)
 	Em.Output(0, MaterialToMIR::EmitPixelNormalWS(Em));
 }
 
+// Compatibility profile: the legacy translator silently passes through a disconnected input.
+// Strict profile reports it as an authoring error.
 void UMaterialExpressionDDX::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, Em.PartialDerivative(Em.Input(&Value), MIR::EDerivativeAxis::X));
+	const FValueRef Input = Em.IsCompatibilityProfile() ? Em.TryInput(&Value) : Em.Input(&Value);
+	Em.Output(0, Em.PartialDerivative(Input, MIR::EDerivativeAxis::X));
 }
 
 void UMaterialExpressionDDY::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, Em.PartialDerivative(Em.Input(&Value), MIR::EDerivativeAxis::Y));
+	const FValueRef Input = Em.IsCompatibilityProfile() ? Em.TryInput(&Value) : Em.Input(&Value);
+	Em.Output(0, Em.PartialDerivative(Input, MIR::EDerivativeAxis::Y));
 }
 
 static constexpr MIR::EOperator MaterialExpressionOperatorToMIR(EMaterialExpressionOperatorKind Operator)
