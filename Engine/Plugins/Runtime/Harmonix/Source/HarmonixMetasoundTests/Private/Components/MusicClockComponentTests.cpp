@@ -4,10 +4,13 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Delegates/Delegate.h"
+#include "FrameBasedMusicMap.h"
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
 #include "HarmonixMetasound/Components/MusicTimerHandle.h"
 #include "HarmonixMetasound/DataTypes/MusicTimeInterval.h"
+#include "HarmonixMidi/MidiFile.h"
 #include "Tests/AutomationEditorCommon.h"
+#include "UObject/Package.h"
 
 namespace HarmonixMetasound::MidiStream::Tests
 {
@@ -321,6 +324,49 @@ namespace HarmonixMetasound::MidiStream::Tests
 		TestHelper->WaitForTimer(OnTimerTimeout);
 
 		// Latent command, test is not over.
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMusicClockQuantizeDirectionTest, "Harmonix.Metasound.Components.MusicClockComponent.Quantize.NeverPassesTheInput", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockQuantizeDirectionTest::RunTest(const FString&)
+	{
+		using EQuantizeDirection = UFrameBasedMusicMap::EQuantizeDirection;
+
+		constexpr int32 Grid = FrameBasedMusicMap::ETripletQuantizationTicks::EighthNoteTriplet;
+		constexpr int32 TicksPerBar = MusicalTime::TicksPerQuarterNote * 4;
+
+		auto TimeAt = [](int32 Tick) { return FMusicalTime(Tick / TicksPerBar, Tick % TicksPerBar); };
+		auto TickOf = [](const FMusicalTime& Time) { return Time.Bar * TicksPerBar + Time.TickInBar; };
+
+		UWorld* World = FAutomationEditorCommonUtils::CreateNewMap();
+		UTEST_NOT_NULL("World created", World);
+
+		// Below MusicalTime::TicksPerQuarterNote, an odd tick is half a map tick, so the input is between map ticks.
+		for (int32 MapTicksPerQuarterNote : { MusicalTime::TicksPerQuarterNote, MusicalTime::TicksPerQuarterNote / 2 })
+		{
+			UMidiFile* TempoMap = NewObject<UMidiFile>(GetTransientPackage());
+			TempoMap->GetSongMaps()->EmptyAllMaps();
+			TempoMap->GetSongMaps()->Init(MapTicksPerQuarterNote);
+			TempoMap->GetSongMaps()->GetTempoMap().AddTempoInfoPoint(Harmonix::Midi::Constants::BPMToMidiTempo(120.0f), 0);
+			TempoMap->GetSongMaps()->GetBarMap().AddTimeSignatureAtBarIncludingCountIn(0, 4, 4);
+
+			const UMusicClockComponent* MusicClock = UMusicClockComponent::CreateWallClockDrivenMusicClock(World, TempoMap, false, false);
+			UTEST_EQUAL("Clock uses the tempo map's resolution", MusicClock->GetSongMaps().GetTicksPerQuarterNote(), MapTicksPerQuarterNote);
+
+			for (int32 GridTick = Grid; GridTick < 300 * TicksPerBar; GridTick += Grid)
+			{
+				const int32 Down = TickOf(MusicClock->Quantize(TimeAt(GridTick), Grid, EQuantizeDirection::Floor));
+				const int32 UpFromJustBefore = TickOf(MusicClock->Quantize(TimeAt(GridTick - 1), Grid, EQuantizeDirection::Ceiling));
+				const int32 DownFromJustBefore = TickOf(MusicClock->Quantize(TimeAt(GridTick - 1), Grid, EQuantizeDirection::Floor));
+				const int32 UpFromJustAfter = TickOf(MusicClock->Quantize(TimeAt(GridTick + 1), Grid, EQuantizeDirection::Ceiling));
+
+				UTEST_EQUAL(*FString::Printf(TEXT("TPQN %d, down from grid tick %d"), MapTicksPerQuarterNote, GridTick), Down, GridTick);
+				UTEST_EQUAL(*FString::Printf(TEXT("TPQN %d, up from just before grid tick %d"), MapTicksPerQuarterNote, GridTick), UpFromJustBefore, GridTick);
+				UTEST_EQUAL(*FString::Printf(TEXT("TPQN %d, down from just before grid tick %d"), MapTicksPerQuarterNote, GridTick), DownFromJustBefore, GridTick - Grid);
+				UTEST_EQUAL(*FString::Printf(TEXT("TPQN %d, up from just after grid tick %d"), MapTicksPerQuarterNote, GridTick), UpFromJustAfter, GridTick + Grid);
+			}
+		}
+
 		return true;
 	}
 }

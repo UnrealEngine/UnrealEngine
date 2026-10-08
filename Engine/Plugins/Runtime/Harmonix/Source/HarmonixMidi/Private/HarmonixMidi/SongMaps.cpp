@@ -559,40 +559,56 @@ void ISongMapEvaluator::GetTicksForNearestSubdivision(int32 InTick, EMidiClockSu
 FMusicalTime ISongMapEvaluator::GetMusicalTimeAtSeconds(double Seconds) const
 {
 	float InMs = static_cast<float>(Seconds * 1000.0);
-	int32 Tick = FMath::FloorToInt32(MsToTick(InMs));
-	int32 OutBarIndex;  // 0 based
-	int32 OutBeatInBar; // 1 based
-	int32 OutTickIndex; // 0 based
-	int32 OutBeatsPerBar;
-	int32 OutTicksPerBeat;
-	TickToBarBeatTickIncludingCountIn(Tick, OutBarIndex, OutBeatInBar, OutTickIndex, &OutBeatsPerBar, &OutTicksPerBeat);
-	OutBeatInBar--; // NOW 0 based
-
-	FMusicalTime Result;
-	Result.Bar = OutBarIndex;
-	Result.TicksPerBeat = OutTicksPerBeat * MusicalTime::TicksPerQuarterNote / GetTicksPerQuarterNote();
-	Result.TicksPerBar = Result.TicksPerBeat * OutBeatsPerBar;
-	Result.TickInBar = OutBeatInBar * Result.TicksPerBeat + (OutTickIndex * MusicalTime::TicksPerQuarterNote / GetTicksPerQuarterNote());
-	return Result;
+	return GetMusicalTimeAtTick(MsToTick(InMs));
 }
 
 FMusicalTime ISongMapEvaluator::GetMusicalTimeAtFractionalBar(float Bars) const
 {
-	int32 Tick = FMath::FloorToInt32(FractionalBarIncludingCountInToTick(Bars));
+	return GetMusicalTimeAtTick(FractionalBarIncludingCountInToTick(Bars));
+}
+
+FMusicalTime ISongMapEvaluator::GetMusicalTimeAtTick(float Tick) const
+{
+	const int32 WholeTick = FMath::FloorToInt32(Tick);
 	int32 OutBarIndex;  // 0 based
 	int32 OutBeatInBar; // 1 based
 	int32 OutTickIndex; // 0 based
 	int32 OutBeatsPerBar;
 	int32 OutTicksPerBeat;
-	TickToBarBeatTickIncludingCountIn(Tick, OutBarIndex, OutBeatInBar, OutTickIndex, &OutBeatsPerBar, &OutTicksPerBeat);
+	TickToBarBeatTickIncludingCountIn(WholeTick, OutBarIndex, OutBeatInBar, OutTickIndex, &OutBeatsPerBar, &OutTicksPerBeat);
 	OutBeatInBar--; // NOW 0 based
+
+	const double TicksIntoBar = (OutBeatInBar * OutTicksPerBeat + OutTickIndex) + (double(Tick) - WholeTick);
 
 	FMusicalTime Result;
 	Result.Bar = OutBarIndex;
 	Result.TicksPerBeat = OutTicksPerBeat * MusicalTime::TicksPerQuarterNote / GetTicksPerQuarterNote();
 	Result.TicksPerBar = Result.TicksPerBeat * OutBeatsPerBar;
-	Result.TickInBar = OutBeatInBar * Result.TicksPerBeat + (OutTickIndex * MusicalTime::TicksPerQuarterNote / GetTicksPerQuarterNote());
+	Result.TickInBar = FMath::FloorToInt32(TicksIntoBar * MusicalTime::TicksPerQuarterNote / GetTicksPerQuarterNote());
 	return Result;
+}
+
+int32 ISongMapEvaluator::GetTickAtMusicalTime(const FMusicalTime& MusicalTime, EMidiFileQuantizeDirection Rounding) const
+{
+	if (!MusicalTime.IsValid())
+	{
+		return BarIncludingCountInToTick(0);
+	}
+
+	int32 BeatsPerBar = 0;
+	int32 TicksPerBeat = 0;
+	const int32 BarStartTick = BarIncludingCountInToTick(MusicalTime.Bar, &BeatsPerBar, &TicksPerBeat);
+	const double TicksIntoBar = double(MusicalTime.TickInBar) * BeatsPerBar * TicksPerBeat / MusicalTime.TicksPerBar;
+
+	switch (Rounding)
+	{
+	case EMidiFileQuantizeDirection::Up:
+		return BarStartTick + FMath::CeilToInt32(TicksIntoBar);
+	case EMidiFileQuantizeDirection::Down:
+		return BarStartTick + FMath::FloorToInt32(TicksIntoBar);
+	default:
+		return BarStartTick + FMath::RoundToInt32(TicksIntoBar);
+	}
 }
 
 FString ISongMapEvaluator::GetSongLengthString() const

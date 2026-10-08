@@ -185,6 +185,8 @@ public:
 	// engine level music types
 	UE_API FMusicalTime GetMusicalTimeAtSeconds(double Seconds) const;
 	UE_API FMusicalTime GetMusicalTimeAtFractionalBar(float Bars) const;
+	UE_API FMusicalTime GetMusicalTimeAtTick(float Tick) const;
+	UE_API int32 GetTickAtMusicalTime(const FMusicalTime& MusicalTime, EMidiFileQuantizeDirection Rounding = EMidiFileQuantizeDirection::Nearest) const;
 
 protected:
 	friend struct FSongMaps;
