@@ -10,8 +10,6 @@
 	#define UE_CLANG_SUPPRESS [[clang::suppress]]
 #endif
 
-#pragma clang diagnostic warning "-Wdeprecated-declarations"
-
 #ifndef PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	#define PRAGMA_DISABLE_DEPRECATION_WARNINGS \
 		_Pragma("clang diagnostic push") \

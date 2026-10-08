@@ -63,13 +63,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <remarks>
 		/// This is a special case where we have a duplicate field for clang <see cref="CppCompileWarnings.DeprecationWarningLevel"/>.
-		/// The reason for duplication is that the clang field will be defaulted to WARNING in clang, but not for msvc which is disabled.
+		/// Unset by default, so <see cref="CppCompileWarnings.DeprecationWarningLevel"/> also controls clang-cl; when set, this takes precedence on clang-cl.
 		/// In order to ensure no change of behavior for MSVC toolchain within the clang compilation context, we will keep this in, and deprecate with assignments to the clang setting.
 		/// </remarks>
-		[XmlConfigFile(Category = "BuildConfiguration")]
+		[Obsolete("Deprecated in UE6.0 - Replace with DeprecationWarningLevel, which also controls clang-cl")]
+		[XmlConfigFile(Category = "BuildConfiguration", Deprecated = true)]
 		[CommandLine]
 		[WarningsVCClang(["-Wno-deprecated-declarations"], ["-Wdeprecated-declarations", "-Wno-error=deprecated-declarations"], ["-Wdeprecated-declarations"])]
-		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel MSVCDeprecationWarningLevel
 		{
 			get => ResolveWarning(ParentCppCompileWarnings?.MSVCDeprecationWarningLevel, _msvcDeprecationWarningLevel);

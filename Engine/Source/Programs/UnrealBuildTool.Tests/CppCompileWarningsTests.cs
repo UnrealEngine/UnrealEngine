@@ -839,5 +839,101 @@ namespace UnrealBuildTool.Tests
 				}
 			}
 		}
+
+		[TestMethod]
+		public void TestWarningsAsErrorsCommandLineArgs()
+		{
+			DirectoryReference testStubsDirectory = TestDirs.Stubs;
+
+			// Generate ephemeral TargetRules & uproject files
+			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
+			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
+			using (SafeTestFile testEditorTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = TestDirs.CreateUniqueUproject(testRootDirectory.TemporaryDirectory))
+			{
+				FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
+				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
+				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
+				CppCompileWarnings baseWarnings = new(testTargetRules, null);
+
+				// Minimum supported clang version. None of the warnings checked here are version filtered.
+				VersionNumber newVersionNumber = new(20, 1, 8);
+				IEnumerable<string> args = null!;
+
+				// Clang: Warning drops its -Wno-error=X when warnings are errors, so -Werror applies
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					CppCompileEnvironment compileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+					compileEnvironment.bDeterministic = true;
+					baseWarnings.DeterministicWarningLevel = WarningLevel.Warning;
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.SequenceEqual(["-Wdate-time", "-Wno-error=date-time"]));
+
+					compileEnvironment.bWarningsAsErrors = true;
+					args = baseWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.SequenceEqual(["-Wdate-time"]));
+
+					// Off is not promoted
+					baseWarnings.DeterministicWarningLevel = WarningLevel.Off;
+					args = baseWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.SequenceEqual(["-Wno-date-time"]));
+
+					baseWarnings.DeterministicWarningLevel = WarningLevel.Default;
+				}
+
+				// EpicClang
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
+					CppCompileEnvironment compileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+					baseWarnings.UnrealEngineWarningLevel = WarningLevel.Warning;
+
+					args = baseWarnings.GenerateEpicClangWarningCommandLineArgs(compileEnvironment, newVersionNumber);
+					Assert.IsTrue(args.SequenceEqual(["-Wunreal-engine", "-Wno-error=unreal-engine"]));
+
+					compileEnvironment.bWarningsAsErrors = true;
+					args = baseWarnings.GenerateEpicClangWarningCommandLineArgs(compileEnvironment, newVersionNumber);
+					Assert.IsTrue(args.SequenceEqual(["-Wunreal-engine"]));
+
+					baseWarnings.UnrealEngineWarningLevel = WarningLevel.Default;
+				}
+
+				// clang-cl: DeprecationWarningLevel Off keeps deprecations off with target defaults applied, including when warnings are errors
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					CppCompileWarnings defaultedWarnings = new(testTargetRules, null);
+					CppCompileWarnings.ApplyTargetDefaults(defaultedWarnings);
+					defaultedWarnings.DeprecationWarningLevel = WarningLevel.Off;
+
+					CppCompileEnvironment compileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+					compileEnvironment.bWarningsAsErrors = true;
+
+					args = defaultedWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(ClangToolChain), newVersionNumber);
+					Assert.IsTrue(args.Contains("-Wno-deprecated-declarations"));
+					Assert.IsFalse(args.Contains("-Wdeprecated-declarations"));
+
+					args = defaultedWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(VCToolChain));
+					Assert.IsTrue(args.Contains("/wd4996"));
+					Assert.IsFalse(args.Contains("-Wdeprecated-declarations"));
+				}
+
+				// MSVC
+				{
+					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
+					CppCompileEnvironment compileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+					baseWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Warning;
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(VCToolChain));
+					Assert.IsTrue(args.SequenceEqual(["/w44668"]));
+
+					compileEnvironment.bWarningsAsErrors = true;
+					args = baseWarnings.GenerateWarningCommandLineArgs(compileEnvironment, typeof(VCToolChain));
+					Assert.IsTrue(args.SequenceEqual(["/we4668"]));
+
+					baseWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Default;
+				}
+			}
+		}
 	}
-}
+}

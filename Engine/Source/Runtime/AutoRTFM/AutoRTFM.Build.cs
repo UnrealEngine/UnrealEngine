@@ -140,7 +140,6 @@ namespace UnrealBuildTool.Rules
 			CppCompileWarningSettings.DanglingWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.MSVCSwitchEnumWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.MSVCUnusedValueWarningLevel = WarningLevel.Error;
-			CppCompileWarningSettings.MSVCDeprecationWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.DeprecationWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.DeterministicWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.PCHPerformanceIssueWarningLevel = WarningLevel.Error;
