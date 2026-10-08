@@ -256,6 +256,10 @@ const OverflowChip: React.FC<{ text: string, borderColor: string, items: Overflo
 
 const MAX_FAILING_CHIPS = 3;
 const MIN_DAYS_BEHIND_CALLOUT = 2;
+// row info width puts the expanded bars in the same column as the overall bar
+const SUMMARY_ROW_INFO_WIDTH = 292;
+const SUMMARY_BAR_WIDTH = 240;
+const SUMMARY_BAR_HEIGHT = 10;
 
 const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, TestSessionResult][], metaKeyMask: string[] | undefined, handler: TestDataHandler, onDetailsClick: SessionCallback, onHistoryClick: HistorySessionCallback }> = observer(({ test, sessions, metaKeyMask, handler, onDetailsClick, onHistoryClick }) => {
     const [expanded, setExpanded] = useState(userStorage.getItem(StoreKey.SummaryExpandedCards, () => new Map<string, boolean>()).get(test) ?? false);
@@ -363,31 +367,33 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
         }
     
         metaElements.push(
-            <Stack key={`test_summary_button_${session.id}`} className="horde-no-darktheme" style={{ cursor: "pointer", backgroundColor: metaElements.length % 2 ? colorA : colorB, paddingTop: 2, paddingBottom: 2 }}
+            <Stack key={`test_summary_button_${session.id}`} className={`horde-no-darktheme ${styles.metaitem}`} style={{ cursor: "pointer", backgroundColor: metaElements.length % 2 ? colorA : colorB, paddingTop: 2, paddingBottom: 2 }}
                 onClick={(ev) => {
                     ev.stopPropagation();
                     onDetailsClick(session);
                 }}>
                 <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false}>
-                    <Stack className={styles.metaitem} horizontal verticalAlign="center">
-                        <Stack className="horde-no-darktheme" style={{ paddingLeft: 0, paddingTop: 1, paddingRight: 4 }}>
-                            <FontIcon style={{ fontSize: 11, color: color }} iconName="Square" />
+                    <Stack horizontal verticalAlign="center">
+                        <Stack horizontal verticalAlign="center" style={{ minWidth: SUMMARY_ROW_INFO_WIDTH, flexShrink: 0 }}>
+                            <Stack className="horde-no-darktheme" style={{ paddingLeft: 0, paddingTop: 1, paddingRight: 4 }}>
+                                <FontIcon style={{ fontSize: 11, color: color }} iconName="Square" />
+                            </Stack>
+                            <Stack horizontal>
+                                <Stack style={{ width: 163 }}>
+                                    <Text variant="xSmall" style={{ fontWeight: fontWeight, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }} title={metaName}>{rowLabel}</Text>
+                                </Stack>
+                                <Stack horizontal style={{ width: 50, paddingLeft: 3 }} verticalFill verticalAlign="center" tokens={{ childrenGap: 4 }}>
+                                    <Text variant="xSmall" style={{ fontWeight: fontWeight }}>{session.commitId}</Text>
+                                    {session.commitId === latestCommit.id && <FontIcon style={{ fontSize: 11, color: color }} iconName="Star" />}
+                                    {bShowWarning && <FontIcon style={{ fontSize: 11, color: outOfSyncColor }} iconName="Warning" title={`${daysBehind}d behind latest commit ${latestCommit.id}`} />}
+                                </Stack>
+                                <Stack style={{ width: 60 }} horizontalAlign="end">
+                                    <Text variant="xSmall" style={{ fontWeight: fontWeight }}>{dateString}</Text>
+                                </Stack>
+                            </Stack>
                         </Stack>
-                        <Stack horizontal>
-                            <Stack style={{ width: 163 }}>
-                                <Text variant="xSmall" style={{ fontWeight: fontWeight, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }} title={metaName}>{rowLabel}</Text>
-                            </Stack>
-                            <Stack horizontal style={{ width: 50, paddingLeft: 3 }} verticalFill verticalAlign="center" tokens={{ childrenGap: 4 }}>
-                                <Text variant="xSmall" style={{ fontWeight: fontWeight }}>{session.commitId}</Text>
-                                {session.commitId === latestCommit.id && <FontIcon style={{ fontSize: 11, color: color }} iconName="Star" />}
-                                {bShowWarning && <FontIcon style={{ fontSize: 11, color: outOfSyncColor }} iconName="Warning" title={`${daysBehind}d behind latest commit ${latestCommit.id}`} />}
-                            </Stack>
-                            <Stack style={{ width: 60 }} horizontalAlign="end">
-                                <Text variant="xSmall" style={{ fontWeight: fontWeight }}>{dateString}</Text>
-                            </Stack>
-                        </Stack>
+                        {SessionStatusBar(session, SUMMARY_BAR_WIDTH, SUMMARY_BAR_HEIGHT)}
                     </Stack>
-                    {SessionStatusBar(session, 294, 8)}
                 </HoverCard>
             </Stack>
         );
@@ -465,8 +471,8 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
                     <Text style={{ maxWidth: 270, fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }} title={`${test.name} - ${commonMetaString}`}>{test.name}{maskMetaString && <span style={{ fontSize: 11 }}> - {maskMetaString}</span>}</Text>
                 </Stack>
 
-                <Stack style={{ width: 240 }}>
-                    {StatusBar(testStack, 240, 10, statusColors.get(StatusColor.Success)!, { margin: '3px !important' })}
+                <Stack style={{ width: SUMMARY_BAR_WIDTH }}>
+                    {StatusBar(testStack, SUMMARY_BAR_WIDTH, SUMMARY_BAR_HEIGHT, statusColors.get(StatusColor.Success)!, { margin: '3px !important' })}
                     <Stack horizontal style={{ marginLeft: '5px' }} tokens={{ childrenGap: 3 }}>
                         {!!testUnspecified && <Text variant="xSmall" style={{ color: statusColors.get(StatusColor.Unspecified), minWidth: `${testUnspecifiedFactor * 100}%` }} title={`${testUnspecified} ${statusTexts.get(TestOutcome.Unspecified)}`}> {testUnspecified}</Text>}
                         {!!testFailed && <Text variant="xSmall" style={{ color: failureColor, minWidth: `${testFailedFactor * 100}%` }} title={`${testFailed} ${statusTexts.get(TestOutcome.Failure)}`}> {testFailed}</Text>}
