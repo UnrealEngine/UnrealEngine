@@ -5,7 +5,7 @@
 #include "GaussianSplatCommon.ush"
 
 uint NumSplats;
-StructuredBuffer<FShadedGaussianSplatData> ShadedGaussianSplatBuffer;
+StructuredBuffer<FPackedShadedGaussianSplatData> ShadedGaussianSplatBuffer;
 
 int2 TileSize;
 int2 TileDimension;
@@ -34,7 +34,7 @@ void MainCS(
 	for (int Index = 0; Index < NumSplatsPerTileBuffer[TileID]; ++Index)
 	{
 		int SplatIndex = SplatIndexBuffer[SplatOffset + Index];
-		FShadedGaussianSplatData SplatData = ShadedGaussianSplatBuffer[SplatIndex];
+		FShadedGaussianSplatData SplatData = UnpackShadedGaussianSplat(ShadedGaussianSplatBuffer[SplatIndex]);
 		if (SplatData.Position.w > 0)
 		{
 			// Convert position to screen space

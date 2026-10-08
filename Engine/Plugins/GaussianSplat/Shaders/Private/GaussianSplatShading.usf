@@ -19,6 +19,10 @@
 #define SH_DEGREE 3
 #endif
 
+#ifndef FRUSTUM_CULL
+#define FRUSTUM_CULL 1
+#endif
+
 struct FGaussianSplatData
 {
 	float3 Position;
@@ -51,8 +55,44 @@ float4 ColorBias;
 float PointScaleFactor;
 float OpacityScale;
 
+float OpacityThreshold;
+
 // Output
-RWStructuredBuffer<FShadedGaussianSplatData> RWShadedGaussianSplatBuffer;
+RWStructuredBuffer<FPackedShadedGaussianSplatData> RWShadedGaussianSplatBuffer;
+
+#ifndef GAUSSIAN_SPLAT_WRITE_SORT_KEYS
+#define GAUSSIAN_SPLAT_WRITE_SORT_KEYS 0
+#endif
+
+#if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
+RWBuffer<uint> RWSortKeys;
+RWBuffer<uint> RWSortValues;
+uint SortKeyFrontToBack;
+uint SortKeyBits;
+
+uint GetSortKeySentinel()
+{
+	if (SortKeyBits >= 32u)
+	{
+		return 0xFFFFFFFFu;
+	}
+	return (1u << SortKeyBits) - 1u;
+}
+
+uint ComputeSortKey(float4 ClipPosition, float ViewZ)
+{
+	if (SortKeyBits >= 32u)
+	{
+		return SortKeyFrontToBack ? asuint(ViewZ) : ~asuint(ViewZ);
+	}
+
+	const uint MaxValue = GetSortKeySentinel() - 1u;
+	const float DeviceZ = saturate(ClipPosition.z / ClipPosition.w);
+	const float Dist01 = 1.0f - DeviceZ;
+	const uint QuantizedValue = min((uint) (Dist01 * (float) MaxValue + 0.5f), MaxValue);
+	return SortKeyFrontToBack ? QuantizedValue : (MaxValue - QuantizedValue);
+}
+#endif
 
 #ifndef GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
 #define GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE 0
@@ -80,10 +120,11 @@ FGaussianSplatData UnpackQuantizedBufferData(int BufferIndex)
 
 	const uint ReadOffset = BufferIndex * BufferStride;
 	const uint4 QuantizedData = GaussianSplatBuffer.Load4(ReadOffset);
-	SplatData.Position = FGaussianSplatShared::Unpack_10_10_10(QuantizedData.x, PositionScale, PositionBias);
-	SplatData.Scale = FGaussianSplatShared::Unpack_10_10_10(QuantizedData.y, ScaleScale, ScaleBias);
-	SplatData.Rotation = FGaussianSplatShared::UnpackQuat(QuantizedData.z);
-	SplatData.Opacity = FGaussianSplatShared::Unpack_8_8_8_8(QuantizedData.w, ColorScale, ColorBias).w;
+	const uint QuantizedColor = GaussianSplatBuffer.Load(ReadOffset + FGaussianSplatShared::EQuantized_ColorOpacityOffset);
+	SplatData.Position = FGaussianSplatShared::Unpack_21_21_21(QuantizedData.xy, PositionScale, PositionBias);
+	SplatData.Scale = FGaussianSplatShared::Unpack_11_11_10_Exp(QuantizedData.z, ScaleScale, ScaleBias);
+	SplatData.Rotation = FGaussianSplatShared::UnpackQuat(QuantizedData.w);
+	SplatData.Opacity = FGaussianSplatShared::Unpack_8_8_8_8(QuantizedColor, ColorScale, ColorBias).w;
 	return SplatData;
 }
 
@@ -111,9 +152,9 @@ float3x3 ComputeCovariance3D(const float4 Rotation, const float3 Scale)
 
 bool ProjectGaussianSplat(
 	FGaussianSplatData SplatData,
-	out float4 ClipPosition,
-	out float2 Axis0,
-	out float2 Axis1
+	inout float4 ClipPosition,
+	inout float2 Axis0,
+	inout float2 Axis1
 )
 {
 	const FLWCVector3 LwcWorldPosition = MakeLWCVector3(PrimaryView.ViewTilePosition, SplatData.Position);
@@ -124,9 +165,25 @@ bool ProjectGaussianSplat(
 	{
 		const float3x3 Covariance3D = ComputeCovariance3D(SplatData.Rotation, SplatData.Scale);
 		const float3 Covariance2D = SG_CalcCovariance2D(TranslatedWorldPosition, Covariance3D);
-		return SG_DecomposeCovariance(Covariance2D, Axis0, Axis1, /* bClipAxis = */ true);
+		if (!SG_DecomposeCovariance(Covariance2D, Axis0, Axis1, /* bClipAxis = */true))
+		{
+			ClipPosition = -FLOAT_MAX;
+			Axis0 = Axis1 = 0;
+			return false;
+		}
+#if FRUSTUM_CULL
+		const float2 CenterNDC = ClipPosition.xy / ClipPosition.w;
+		const float2 ExtentNDC = 2.0f * SPLAT_RADIUS * (abs(Axis0) + abs(Axis1)) * PrimaryView.ViewSizeAndInvSize.zw;
+		if (any(CenterNDC + ExtentNDC < -1.0f) || any(CenterNDC - ExtentNDC > 1.0f))
+		{
+			ClipPosition = -FLOAT_MAX;
+			Axis0 = Axis1 = 0;
+			return false;
+		}
+#endif
+		return true;
 	}
-
+	
 	return false;
 }
 
@@ -254,15 +311,20 @@ void MainCS(
 	}
 
 	FGaussianSplatData SplatData = UnpackGaussianSplatData(DispatchThreadId);
-	SplatData.Scale *= PointScaleFactor;
-	SplatData.Position = mul(float4(SplatData.Position, 1.0f), LocalToWorld).xyz;
-	const bool bVisible = ProjectGaussianSplat(SplatData, ShadedSplatData.Position, ShadedSplatData.Axes.xy, ShadedSplatData.Axes.zw);
+	float Opacity = saturate(SplatData.Opacity * OpacityScale);
+	bool bVisible = Opacity >= OpacityThreshold;
 	if (bVisible)
 	{
-		// Project color
-		float3 WorldCameraDir = GetCameraVectorFromWorldPosition(SplatData.Position);
-		float3 LocalCameraDir = normalize(mul(float4(WorldCameraDir, 0.0), WorldToLocal).xyz);
-		ShadedSplatData.Color = float4(CalculateColor(DispatchThreadId, LocalCameraDir), saturate(SplatData.Opacity * OpacityScale));
+		SplatData.Scale *= PointScaleFactor;
+		SplatData.Position = mul(float4(SplatData.Position, 1.0f), LocalToWorld).xyz;
+		
+		bVisible = ProjectGaussianSplat(SplatData, ShadedSplatData.Position, ShadedSplatData.Axes.xy, ShadedSplatData.Axes.zw);
+		if (bVisible)
+		{
+			float3 WorldCameraDir = GetCameraVectorFromWorldPosition(SplatData.Position);
+			float3 LocalCameraDir = normalize(mul(float4(WorldCameraDir, 0.0), WorldToLocal).xyz);
+			ShadedSplatData.Color = float4(CalculateColor(DispatchThreadId, LocalCameraDir), Opacity);
+		}
 	}
 
 #if GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
@@ -278,9 +340,23 @@ void MainCS(
 
 	if (bVisible)
 	{
-		RWShadedGaussianSplatBuffer[Offset + SplatIndex] = ShadedSplatData;
+		const uint WriteIndex = Offset + SplatIndex;
+		const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
+		RWShadedGaussianSplatBuffer[WriteIndex] = PackedShadedSplatData;
+#if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
+		RWSortKeys[WriteIndex] = ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
+		RWSortValues[WriteIndex] = WriteIndex;
+#endif
 	}
 #else
-	RWShadedGaussianSplatBuffer[DispatchThreadId] = ShadedSplatData;
+	const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
+	RWShadedGaussianSplatBuffer[DispatchThreadId] = PackedShadedSplatData;
+#if GAUSSIAN_SPLAT_WRITE_SORT_KEYS
+	// Mark culled splats with sentinel value
+	RWSortKeys[DispatchThreadId] = (!bVisible || PackedShadedSplatData.ViewZ <= 0.0f)
+		? GetSortKeySentinel()
+		: ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
+	RWSortValues[DispatchThreadId] = DispatchThreadId;
+#endif
 #endif
 }

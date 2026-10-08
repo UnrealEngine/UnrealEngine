@@ -52,10 +52,11 @@ void GetBaseData_{ParameterName}(in int Index, out float3 OutPosition, out float
 	else
 	{
 		const uint4 QuantizedData = {ParameterName}_SplatData.Load4(ReadOffset);
-		OutPosition	= FGaussianSplatShared::Unpack_10_10_10(QuantizedData.x, {ParameterName}_PositionScale, {ParameterName}_PositionBias);
-		OutScale	= FGaussianSplatShared::Unpack_10_10_10(QuantizedData.y, {ParameterName}_ScaleScale, {ParameterName}_ScaleBias);
-		OutRotation	= FGaussianSplatShared::UnpackQuat(QuantizedData.z);
-		OutOpacity	= FGaussianSplatShared::Unpack_8_8_8_8(QuantizedData.w, {ParameterName}_ColorScale, {ParameterName}_ColorBias).w;
+		const uint  QuantizedColor = {ParameterName}_SplatData.Load(ReadOffset + FGaussianSplatShared::EQuantized_ColorOpacityOffset);
+		OutPosition	= FGaussianSplatShared::Unpack_21_21_21(QuantizedData.xy, {ParameterName}_PositionScale, {ParameterName}_PositionBias);
+		OutScale	= FGaussianSplatShared::Unpack_11_11_10_Exp(QuantizedData.z, {ParameterName}_ScaleScale, {ParameterName}_ScaleBias);
+		OutRotation	= FGaussianSplatShared::UnpackQuat(QuantizedData.w);
+		OutOpacity	= FGaussianSplatShared::Unpack_8_8_8_8(QuantizedColor, {ParameterName}_ColorScale, {ParameterName}_ColorBias).w;
 	}
 }
 

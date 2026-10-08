@@ -123,6 +123,10 @@ float3 SampleInverseToneCurveLUT(float3 ColorClamped, float Edge)
 #endif
 }
 
+#ifndef APPLY_INVERSE_TONE_CURVE
+#define APPLY_INVERSE_TONE_CURVE 1
+#endif // APPLY_INVERSE_TONE_CURVE
+
 void MainPS(
 	float4 SvPosition : SV_POSITION,
 	out float4 OutColor : SV_Target0)
@@ -147,10 +151,15 @@ void MainPS(
 	// Undo pre-exposure -> WCS->sRGB -> saturate (clip out-of-gamut) -> inverse LUT
 	// -> sRGB->WCS -> lerp by strength -> reapply pre-exposure.
 	const float3 Color        = Splat.rgb * View.OneOverPreExposure;
+#if APPLY_INVERSE_TONE_CURVE
 	const float3 ColorSRGB    = WorkingColorSpaceColorToSRGB(Color);
 	const float3 InversedSRGB = SampleInverseToneCurveLUT(saturate(ColorSRGB), InverseToneCurveLUTEdge);
 	const float3 Inversed     = SRGBColorToWorkingColorSpace(InversedSRGB);
 	const float3 Blended      = lerp(Color, Inversed, Strength);
+#else
+	// Fall-through implementation composites the original color
+	const float3 Blended      = Color;
+#endif
 
 	// Output alpha stays as transmittance for the ROP blend (One, SrcAlpha) /
 	// (Zero, SrcAlpha) so transmittances multiply correctly into SceneColor.

@@ -4,7 +4,7 @@
 #include "/Engine/Private/ComputeShaderUtils.ush"
 #include "GaussianSplatCommon.ush"
 
-StructuredBuffer<FShadedGaussianSplatData> ShadedGaussianSplatBuffer;
+StructuredBuffer<FPackedShadedGaussianSplatData> ShadedGaussianSplatBuffer;
 uint NumSplats;
 
 int2 TileSize;
@@ -34,7 +34,8 @@ void MainCS(
 		return;
 	}
 
-	FShadedGaussianSplatData SplatData = ShadedGaussianSplatBuffer[DispatchThreadId];
+	FPackedShadedGaussianSplatData PackedSplatData = ShadedGaussianSplatBuffer[DispatchThreadId];
+	FShadedGaussianSplatData SplatData = UnpackShadedGaussianSplat(PackedSplatData);
 	if (SplatData.Position.w > 0)
 	{
 		float2 ViewSize = PrimaryView.ViewSizeAndInvSize.xy;
@@ -66,7 +67,7 @@ void MainCS(
 				uint TileID = ComputeTileId(uint2(TileX, TileY), TileDimension);
 				InterlockedAdd(RWTileCountBuffer[TileID], 1);
 
-				float CameraDepth = SplatData.Position.w;
+				float CameraDepth = PackedSplatData.ViewZ;
 				InterlockedMin(RWMinDepthPerTileBuffer[TileID], asuint(CameraDepth));
 				InterlockedMax(RWMaxDepthPerTileBuffer[TileID], asuint(CameraDepth));
 			}

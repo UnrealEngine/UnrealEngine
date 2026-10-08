@@ -162,13 +162,12 @@ namespace NDIGaussianSplatLocal
 				const int32 Index = FMath::Clamp(RawIndex, 0, IndexClamp);
 				const uint32 ReadOffset = (Index * SplatDataStride) / sizeof(uint32);
 
-				FUintVector4 QuantizedData;
-				FMemory::Memcpy(&QuantizedData, &QuantizedFormat->Data[ReadOffset], sizeof(FUintVector4));
+				const uint32* QuantizedData = &QuantizedFormat->Data[ReadOffset];
 
-				const FVector3f Position	= FGaussianSplatShared::Unpack_10_10_10(QuantizedData.X, QuantizedFormat->PositionScaleBias[0], QuantizedFormat->PositionScaleBias[1]);
-				const FVector3f Scale		= FGaussianSplatShared::Unpack_10_10_10(QuantizedData.Y, QuantizedFormat->ScaleScaleBias[0], QuantizedFormat->ScaleScaleBias[1]);
-				const FQuat4f   Rotation	= FGaussianSplatShared::UnpackQuat(QuantizedData.Z);
-				const float     Opacity		= FGaussianSplatShared::Unpack_8_8_8_8(QuantizedData.W, QuantizedFormat->ColorScaleBias[0], QuantizedFormat->ColorScaleBias[1]).W;
+				const FVector3f Position	= FGaussianSplatShared::Unpack_21_21_21(QuantizedData[0], QuantizedData[1], QuantizedFormat->PositionScaleBias[0], QuantizedFormat->PositionScaleBias[1]);
+				const FVector3f Scale		= FGaussianSplatShared::Unpack_11_11_10_Exp(QuantizedData[2], QuantizedFormat->ScaleScaleBias[0], QuantizedFormat->ScaleScaleBias[1]);
+				const FQuat4f   Rotation	= FGaussianSplatShared::UnpackQuat(QuantizedData[3]);
+				const float     Opacity		= FGaussianSplatShared::Unpack_8_8_8_8(QuantizedData[4], QuantizedFormat->ColorScaleBias[0], QuantizedFormat->ColorScaleBias[1]).W;
 
 				OutPosition.SetAndAdvance(Position);
 				OutRotation.SetAndAdvance(Rotation);

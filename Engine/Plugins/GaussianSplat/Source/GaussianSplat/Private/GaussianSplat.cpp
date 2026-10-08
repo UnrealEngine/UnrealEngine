@@ -16,7 +16,7 @@
 #endif
 
 // Key for the gaussian derived data
-#define NIAGARAGAUSSIANSPLAT_DERIVED_DATA_VERSION TEXT("77CCBCA2E0FCC049AD97923038FD0A67")
+#define GAUSSIANSPLAT_DERIVED_DATA_VERSION TEXT("C3E96D17F40A4B2D8E71B5326A9CF0D5")
 
 namespace GaussianSplatPrivate
 {
@@ -95,7 +95,7 @@ void UGaussianSplat::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 {
 	Super::AppendToClassSchema(Context);
 
-	Context.Update(NIAGARAGAUSSIANSPLAT_DERIVED_DATA_VERSION, FCString::Strlen(NIAGARAGAUSSIANSPLAT_DERIVED_DATA_VERSION));
+	Context.Update(GAUSSIANSPLAT_DERIVED_DATA_VERSION, FCString::Strlen(GAUSSIANSPLAT_DERIVED_DATA_VERSION));
 }
 
 void UGaussianSplat::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -260,7 +260,7 @@ FString UGaussianSplat::BuildDerivedDataKey() const
 		KeySuffix.Append(LexToString(SourceHash));
 	}
 
-	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("GaussianSplat"), NIAGARAGAUSSIANSPLAT_DERIVED_DATA_VERSION, *KeySuffix);
+	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("GaussianSplat"), GAUSSIANSPLAT_DERIVED_DATA_VERSION, *KeySuffix);
 }
 
 void UGaussianSplat::BuildDerivedData()

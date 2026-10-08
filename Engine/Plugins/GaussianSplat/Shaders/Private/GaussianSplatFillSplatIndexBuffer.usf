@@ -5,7 +5,7 @@
 #include "GaussianSplatCommon.ush"
 
 uint NumSplats;
-StructuredBuffer<FShadedGaussianSplatData> ShadedGaussianSplatBuffer;
+StructuredBuffer<FPackedShadedGaussianSplatData> ShadedGaussianSplatBuffer;
 
 int2 TileSize;
 int2 TileDimension;
@@ -17,12 +17,10 @@ RWBuffer<uint> RWNumSplatsPerTileBuffer;
 RWBuffer<uint> RWSortKeyBuffer;
 RWBuffer<uint> RWSplatIndexBuffer;
 
-//uint ComputeSortKey(uint TileID, inout FShadedGaussianSplatData SplatData)
-uint ComputeSortKey(uint TileID, FShadedGaussianSplatData SplatData)
+uint ComputeSortKey(uint TileID, float Depth)
 {
 	float MinDepth = asfloat(MinDepthPerTileBuffer[TileID]);
 	float MaxDepth = asfloat(MaxDepthPerTileBuffer[TileID]);
-	float Depth = SplatData.Position.w;
 	float NormalizedDepth = (Depth - MinDepth) / max(MaxDepth - MinDepth, 1.0e-6);
 
 	// Front-to-back
@@ -44,7 +42,8 @@ void MainCS(
 		return;
 	}
 
-	FShadedGaussianSplatData SplatData = ShadedGaussianSplatBuffer[DispatchThreadId];
+	FPackedShadedGaussianSplatData PackedSplatData = ShadedGaussianSplatBuffer[DispatchThreadId];
+	FShadedGaussianSplatData SplatData = UnpackShadedGaussianSplat(PackedSplatData);
 	if (SplatData.Position.w > 0)
 	{
 		float2 ViewSize = PrimaryView.ViewSizeAndInvSize.xy;
@@ -79,7 +78,7 @@ void MainCS(
 				uint SplatIndex = 0;
 				InterlockedAdd(RWNumSplatsPerTileBuffer[TileID], 1, SplatIndex);
 
-				RWSortKeyBuffer[SplatOffset + SplatIndex] = ComputeSortKey(TileID, ShadedGaussianSplatBuffer[DispatchThreadId]);
+				RWSortKeyBuffer[SplatOffset + SplatIndex] = ComputeSortKey(TileID, PackedSplatData.ViewZ);
 				RWSplatIndexBuffer[SplatOffset + SplatIndex] = DispatchThreadId;
 			}
 		}

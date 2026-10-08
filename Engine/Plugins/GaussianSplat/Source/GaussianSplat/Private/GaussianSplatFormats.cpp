@@ -85,7 +85,7 @@ uint32 FGaussianSplatFormatQuantized::CalculateDataElements(int32 NumSplats, int
 {
 	// Position / Scale / Rotation + Coef count, where it will always be >= 1
 	uint32 DataSize;
-	DataSize = uint32(NumSplats) * (3u + uint32(SHDimension));
+	DataSize = uint32(NumSplats) * (4u + uint32(SHDimension));
 	return DataSize;
 }
 
@@ -130,6 +130,16 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 	const uint32 ElementSize = CalculateDataElements(1, SHDimension);
 	Data.SetNumUninitialized(NumSplats * ElementSize);
 
+	auto LogScale =
+		[](const FVector3f& LinearScale) -> FVector3f
+		{
+			constexpr float MinLinearScale = 1.0e-8f;
+			return FVector3f(
+				FMath::Loge(FMath::Max(LinearScale.X, MinLinearScale)),
+				FMath::Loge(FMath::Max(LinearScale.Y, MinLinearScale)),
+				FMath::Loge(FMath::Max(LinearScale.Z, MinLinearScale)));
+		};
+
 	// Gather bounds
 	{
 		FVector3f PositionMin = FVector3f(TNumericLimits<float>::Max());
@@ -149,8 +159,9 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 
 			PositionMin = PositionMin.ComponentMin(BaseData.Position);
 			PositionMax = PositionMax.ComponentMax(BaseData.Position);
-			ScaleMin = ScaleMin.ComponentMin(BaseData.Scale);
-			ScaleMax = ScaleMax.ComponentMax(BaseData.Scale);
+			const FVector3f BaseDataScale = LogScale(BaseData.Scale);
+			ScaleMin = ScaleMin.ComponentMin(BaseDataScale);
+			ScaleMax = ScaleMax.ComponentMax(BaseDataScale);
 			ColorMin = ColorMin.ComponentMin(Color);
 			ColorMax = ColorMax.ComponentMax(Color);
 
@@ -190,13 +201,26 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 			return V;
 		};
 
-	auto QuantizeVec3 =
-		[&QuantizeFloat](const uint32 NumBits, const FVector3f& Value, const FVector3f& RangeScale, const FVector3f& RangeBias, float& OutError) -> uint32
+	// Mirrors FGaussianSplatShared::Unpack_21_21_21
+	auto QuantizePosition =
+		[&QuantizeFloat](const FVector3f& Value, const FVector3f& RangeScale, const FVector3f& RangeBias, float& OutError, uint32& OutWord0, uint32& OutWord1)
+		{
+			const uint32 QX = QuantizeFloat(21, Value.X, RangeScale.X, RangeBias.X, OutError);
+			const uint32 QY = QuantizeFloat(21, Value.Y, RangeScale.Y, RangeBias.Y, OutError);
+			const uint32 QZ = QuantizeFloat(21, Value.Z, RangeScale.Z, RangeBias.Z, OutError);
+			const uint64 P = (uint64(QX) << 42) | (uint64(QY) << 21) | uint64(QZ);
+			OutWord0 = uint32(P & 0xFFFFFFFFull);
+			OutWord1 = uint32(P >> 32);
+		};
+
+	// Mirrors FGaussianSplatShared::Unpack_11_11_10_Exp
+	auto QuantizeScaleLog =
+		[&QuantizeFloat](const FVector3f& LogValue, const FVector3f& RangeScale, const FVector3f& RangeBias, float& OutError) -> uint32
 		{
 			uint32 V;
-			V  = QuantizeFloat(NumBits, Value.X, RangeScale.X, RangeBias.X, OutError) << (NumBits * 2);
-			V |= QuantizeFloat(NumBits, Value.Y, RangeScale.Y, RangeBias.Y, OutError) << (NumBits * 1);
-			V |= QuantizeFloat(NumBits, Value.Z, RangeScale.Z, RangeBias.Z, OutError) << (NumBits * 0);
+			V  = QuantizeFloat(11, LogValue.X, RangeScale.X, RangeBias.X, OutError) << 21;
+			V |= QuantizeFloat(11, LogValue.Y, RangeScale.Y, RangeBias.Y, OutError) << 10;
+			V |= QuantizeFloat(10, LogValue.Z, RangeScale.Z, RangeBias.Z, OutError) << 0;
 			return V;
 		};
 
@@ -245,24 +269,27 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 		const FVector4f Color = FVector4f(FloatData.SHData[SHDataOffset], BaseData.Opacity);
 
 		uint32 OutputOffset = iSplat * ElementSize;
-		Data[OutputOffset + 0] = QuantizeVec3(10, BaseData.Position, PositionScaleBias[0], PositionScaleBias[1], PositionError);
-		Data[OutputOffset + 1] = QuantizeVec3(10, BaseData.Scale, ScaleScaleBias[0], ScaleScaleBias[1], ScaleError);
-		Data[OutputOffset + 2] = QuantizeQuat(BaseData.Rotation, RotationError);
-		Data[OutputOffset + 3] = QuantizeVec4(8, Color, ColorScaleBias[0], ColorScaleBias[1], ColorError);
+		QuantizePosition(BaseData.Position, PositionScaleBias[0], PositionScaleBias[1], PositionError, Data[OutputOffset + 0], Data[OutputOffset + 1]);
+		Data[OutputOffset + 2] = QuantizeScaleLog(LogScale(BaseData.Scale), ScaleScaleBias[0], ScaleScaleBias[1], ScaleError);
+		Data[OutputOffset + 3] = QuantizeQuat(BaseData.Rotation, RotationError);
+		Data[OutputOffset + 4] = QuantizeVec4(8, Color, ColorScaleBias[0], ColorScaleBias[1], ColorError);
 
 		// Note: not efficient we waste a byte per coef
 		for (int32 iSHCoef = 1; iSHCoef < SHDimension; ++iSHCoef)
 		{
-			Data[(OutputOffset + 3) + iSHCoef] = QuantizeVec4(8, FloatData.SHData[SHDataOffset + iSHCoef], SHScaleBias[0], SHScaleBias[1], SHError);
+			Data[(OutputOffset + 4) + iSHCoef] = QuantizeVec4(8, FloatData.SHData[SHDataOffset + iSHCoef], SHScaleBias[0], SHScaleBias[1], SHError);
 		}
 	}
 
-	PositionScaleBias[0] = PositionScaleBias[0] / float((1 << 10) - 1);
-	ScaleScaleBias[0] = ScaleScaleBias[0] / float((1 << 10) - 1);
+	PositionScaleBias[0] = PositionScaleBias[0] / float((1 << 21) - 1);
+	ScaleScaleBias[0].X = ScaleScaleBias[0].X / float((1 << 11) - 1);
+	ScaleScaleBias[0].Y = ScaleScaleBias[0].Y / float((1 << 11) - 1);
+	ScaleScaleBias[0].Z = ScaleScaleBias[0].Z / float((1 << 10) - 1);
 	ColorScaleBias[0] = ColorScaleBias[0] / float((1 << 8) - 1);
 	SHScaleBias[0] = SHScaleBias[0] / float((1 << 8) - 1);
 
-	UE_LOGF(LogTemp, Log, "Quantization Errors: Position(%f) Scale(%f) Color(%f) Rotation(%f) SH(%f)", PositionError, ScaleError, ColorError, RotationError, SHError);
+	const float ScaleRelativeError = (FMath::Exp(ScaleError) - 1.0f) * 100.0f;
+	UE_LOGF(LogTemp, Log, "Quantization Errors: Position(%f) Scale(%.2f%%) Color(%f) Rotation(%f) SH(%f)", PositionError, ScaleRelativeError, ColorError, RotationError, SHError);
 }
 
 #endif
