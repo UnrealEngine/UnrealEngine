@@ -1137,13 +1137,7 @@ void ExtractFunctionParams(const UFunction* InFunc, TArray<FGeneratedWrappedMeth
 	{
 		const FString ParamName = InParam->GetName();
 
-		FString AuthoredParamName = ParamName;
-		if (IsBlueprintAuthoredField(InParam))
-		{
-			SanitizeBlueprintAuthoredName(AuthoredParamName);
-		}
-
-		FString PythonParamName = PythonizePropertyName(AuthoredParamName, EPythonizeNameCase::Lower);
+		FString PythonParamName = GetParameterPythonName(InParam);
 
 		FGeneratedWrappedMethodParameter& GeneratedWrappedMethodParam = OutParams.AddDefaulted_GetRef();
 		GeneratedWrappedMethodParam.ParamName = TCHARToUTF8Buffer(*PythonParamName);
@@ -3550,6 +3544,18 @@ FString GetPropertyPythonName(const FProperty* InProp)
 	}
 
 	return PythonizePropertyName(PropName, EPythonizeNameCase::Lower);
+}
+
+FString GetParameterPythonName(const FProperty* InParam)
+{
+	FString ParamName = InParam->GetName();
+
+	if (IsBlueprintAuthoredField(InParam))
+	{
+		SanitizeBlueprintAuthoredName(ParamName);
+	}
+
+	return PythonizePropertyName(ParamName, EPythonizeNameCase::Lower);
 }
 
 TArray<TTuple<FSoftObjectPath, FString>> GetDeprecatedPropertyPythonNames(const FProperty* InProp)

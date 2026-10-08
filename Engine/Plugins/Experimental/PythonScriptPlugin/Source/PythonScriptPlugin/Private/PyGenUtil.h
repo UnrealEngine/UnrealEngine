@@ -1284,6 +1284,9 @@ namespace PyGenUtil
 	/** Get the Python name of the given property */
 	FString GetPropertyPythonName(const FProperty* InProp);
 
+	/** Get the Python name of the given function parameter */
+	FString GetParameterPythonName(const FProperty* InParam);
+
 	/** Get the deprecated Python names of the given property */
 	TArray<TTuple<FSoftObjectPath, FString>> GetDeprecatedPropertyPythonNames(const FProperty* InProp);
 
