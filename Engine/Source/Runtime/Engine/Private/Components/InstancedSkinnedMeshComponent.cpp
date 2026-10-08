@@ -783,18 +783,18 @@ void UInstancedSkinnedMeshComponent::ResetBoneAttachmentDirtyState()
 	NumDirtyBoneAttachmentBindings = 0;
 }
 
-void UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanceId InstanceId, FPrimitiveInstanceId ParentInstanceId,
+int32 UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanceId InstanceId, FPrimitiveInstanceId ParentInstanceId,
 	UInstancedSkinnedMeshComponent* Parent, FName SocketName)
 {
 	if (!Parent)
 	{
-		return;
+		return INDEX_NONE;
 	}
 
 	if (!InstanceDataManager.IsValidId(InstanceId))
 	{
 		UE_LOGF(LogInstancedSkinnedMesh, Warning, "SetInstanceBoneAttachment: Invalid InstanceId.");
-		return;
+		return INDEX_NONE;
 	}
 
 	const int32 ChildIndex = InstanceDataManager.IdToIndex(InstanceId);
@@ -802,13 +802,13 @@ void UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanc
 	if (!BoneAttachmentBindings.IsValidIndex(ChildIndex))
 	{
 		UE_LOGF(LogInstancedSkinnedMesh, Error, "SetInstanceBoneAttachment: Instance index %d out of range.", ChildIndex);
-		return;
+		return INDEX_NONE;
 	}
 
 	if (!ParentInstanceId.IsValid())
 	{
 		UE_LOGF(LogInstancedSkinnedMesh, Warning, "SetInstanceBoneAttachment: Invalid ParentInstanceId.");
-		return;
+		return INDEX_NONE;
 	}
 
 	// Release old socket ref if this instance was already attached.
@@ -823,7 +823,7 @@ void UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanc
 	{
 		BoneAttachmentBindings[ChildIndex] = FBoneAttachmentBinding();
 		MarkBoneAttachmentBindingDirty(ChildIndex);
-		return;
+		return INDEX_NONE;
 	}
 
 	if (SocketIndex >= 255)
@@ -832,11 +832,13 @@ void UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanc
 		ReleaseBoneAttachmentSocket(SocketIndex);
 		BoneAttachmentBindings[ChildIndex] = FBoneAttachmentBinding();
 		MarkBoneAttachmentBindingDirty(ChildIndex);
-		return;
+		return INDEX_NONE;
 	}
 
 	BoneAttachmentBindings[ChildIndex] = FBoneAttachmentBinding(SocketIndex, ParentInstanceId);
 	MarkBoneAttachmentBindingDirty(ChildIndex);
+
+	return SocketIndex;
 }
 
 void UInstancedSkinnedMeshComponent::SetBoneAttachmentSocketLocalOffset(int32 SocketIndex, const FVector3f& Translation, const FQuat4f& Rotation)

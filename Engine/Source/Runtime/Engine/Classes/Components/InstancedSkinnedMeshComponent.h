@@ -388,9 +388,12 @@ public:
 
 	ENGINE_API bool IsEnabled() const;
 
-	/** Attach an instance to a parent instance's bone at a socket or bone. */
+	/**
+	 * Attach an instance to a parent instance's bone at a socket or bone.
+	 * Returns the set bone attachment socket index, or INDEX_NONE if the attachment could not be made.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
-	ENGINE_API void SetInstanceBoneAttachment(
+	ENGINE_API int32 SetInstanceBoneAttachment(
 		FPrimitiveInstanceId InstanceId,
 		FPrimitiveInstanceId ParentInstanceId,
 		UInstancedSkinnedMeshComponent* Parent,
