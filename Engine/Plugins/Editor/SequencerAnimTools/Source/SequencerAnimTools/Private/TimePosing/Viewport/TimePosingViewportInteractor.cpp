@@ -9,8 +9,10 @@
 #include "ControlRig.h"
 #include "ISequencer.h"
 #include "MovieScene.h"
+#include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneSignedObject.h"
+#include "MovieSceneTrack.h"
 #include "Rigs/RigHierarchy.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
@@ -50,8 +52,8 @@ namespace UE::AIE::TimePosing::Private
 
 	/**
 	 * Read the current channel values directly from the live control transform on the rig. This is
-	 * what the channels would store if we keyed right now - used by OnControlModified to compute the
-	 * post-edit delta against the pre-edit baseline without waiting for the keyframer to write the key.
+	 * what the channels would store if we keyed right now when the section is the sole absolute section -
+	 * used by OnControlModified to detect which channels moved.
 	 *
 	 * Returns false (and leaves OutValues untouched) for unsupported control types.
 	 */
@@ -141,6 +143,28 @@ namespace UE::AIE::TimePosing::Private
 		default:
 			return false;
 		}
+	}
+
+	/** @return true if InSection is absolute and no other active section on its track overlaps InFrame. */
+	static bool IsSoleAbsoluteSection(const UMovieSceneSection* InSection, FFrameNumber InFrame)
+	{
+		if (!InSection || !(InSection->GetBlendType() == EMovieSceneBlendType::Absolute))
+		{
+			return false;
+		}
+		const UMovieSceneTrack* Track = InSection->GetTypedOuter<UMovieSceneTrack>();
+		if (!Track)
+		{
+			return false;
+		}
+		for (const UMovieSceneSection* Other : Track->GetAllSections())
+		{
+			if (Other && Other != InSection && Other->IsActive() && Other->GetRange().Contains(InFrame))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	static UMovieScene* GetFocusedMovieScene(const TSharedRef<ISequencer>& InSequencer)
@@ -267,7 +291,7 @@ namespace UE::AIE::TimePosing
 		bBound = false;
 	}
 
-	UMovieSceneControlRigParameterSection* FTimePosingViewportInteractor::FindSectionToKey(const TSharedRef<ISequencer>& InSequencer, UControlRig* InRig) const
+	UMovieSceneControlRigParameterSection* FTimePosingViewportInteractor::FindSectionToKey(const TSharedRef<ISequencer>& InSequencer, UControlRig* InRig, const FName& InControlName) const
 	{
 		const UMovieScene* MovieScene = Private::GetFocusedMovieScene(InSequencer);
 		if (!MovieScene || !InRig)
@@ -283,11 +307,61 @@ namespace UE::AIE::TimePosing
 				UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(Track);
 				if (CRTrack && CRTrack->GetControlRig() == InRig)
 				{
-					return Cast<UMovieSceneControlRigParameterSection>(CRTrack->GetSectionToKey());
+					return Cast<UMovieSceneControlRigParameterSection>(CRTrack->GetSectionToKey(InControlName));
 				}
 			}
 		}
 		return nullptr;
+	}
+
+	bool FTimePosingViewportInteractor::ComputeCommittedControlDeltas(FControlSnapshot& InOutSnapshot, const UTimePosingData& InData) const
+	{
+		UMovieSceneControlRigParameterSection* Section = InOutSnapshot.WeakSection.Get();
+		if (!Section)
+		{
+			return false;
+		}
+
+		// Diff the committed section-space key against the pre-edit section value.
+		const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
+			Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+		InOutSnapshot.FullDeltas.Init(0.0, InOutSnapshot.ChannelCount);
+
+		// Looser tolerance only when no live moved-mask filters float noise (layered sections).
+		const double Tolerance = InOutSnapshot.MovedChannels.IsEmpty() ? static_cast<double>(UE_KINDA_SMALL_NUMBER) : static_cast<double>(UE_SMALL_NUMBER);
+
+		bool bAnyDelta = false;
+		for (int32 LocalIdx = 0; LocalIdx < InOutSnapshot.ChannelCount; ++LocalIdx)
+		{
+			const int32 ChannelIndex = InOutSnapshot.FirstChannelIndex + LocalIdx;
+			FMovieSceneFloatChannel* const Channel = FloatChannels.IsValidIndex(ChannelIndex) ? FloatChannels[ChannelIndex] : nullptr;
+			if (!Channel || !InOutSnapshot.PreDragValues.IsValidIndex(LocalIdx))
+			{
+				continue;
+			}
+			if (InOutSnapshot.MovedChannels.IsValidIndex(LocalIdx) && !InOutSnapshot.MovedChannels[LocalIdx])
+			{
+				continue;
+			}
+			TMovieSceneChannelData<FMovieSceneFloatValue> ChannelData = Channel->GetData();
+			const int32 KeyIndex = ChannelData.FindKey(InOutSnapshot.FrameAtStart);
+			if (KeyIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			const double ObservedDelta = static_cast<double>(ChannelData.GetValues()[KeyIndex].Value) - static_cast<double>(InOutSnapshot.PreDragValues[LocalIdx]);
+			if (FMath::IsNearlyZero(ObservedDelta, Tolerance))
+			{
+				continue;
+			}
+			const TOptional<double> FullDelta = InData.ComputeFullDelta(InOutSnapshot.FrameAtStart, ObservedDelta);
+			if (FullDelta.IsSet())
+			{
+				InOutSnapshot.FullDeltas[LocalIdx] = *FullDelta;
+				bAnyDelta = true;
+			}
+		}
+		return bAnyDelta;
 	}
 
 	void FTimePosingViewportInteractor::ApplyControlPose(FControlSnapshot& InSnapshot)
@@ -461,6 +535,7 @@ namespace UE::AIE::TimePosing
 
 		// Control poses.
 		{
+			const UTimePosingData* Data = OwningExtension ? OwningExtension->GetTool()->GetData() : nullptr;
 			TArray<FRigControlKey> ToRemove;
 			for (TPair<FRigControlKey, FControlSnapshot>& Pair : PendingControlPoses)
 			{
@@ -476,36 +551,9 @@ namespace UE::AIE::TimePosing
 					continue;
 				}
 
-				// The section changed. Apply only if a moved channel now carries a fresh key (value
-				// changed from the pre-drag baseline) at the current frame - that is the committed pose.
-				// Any other change discards the pending pose ("no unrelated changes" guard).
-				const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
-					Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-				bool bCommitted = false;
-				for (int32 LocalIdx = 0; LocalIdx < Pair.Value.ChannelCount; ++LocalIdx)
-				{
-					if (Pair.Value.FullDeltas[LocalIdx] == 0.0)
-					{
-						continue;
-					}
-					const int32 ChannelIndex = Pair.Value.FirstChannelIndex + LocalIdx;
-					FMovieSceneFloatChannel* const Channel = FloatChannels.IsValidIndex(ChannelIndex)
-						? FloatChannels[ChannelIndex] : nullptr;
-					if (!Channel)
-					{
-						continue;
-					}
-					TMovieSceneChannelData<FMovieSceneFloatValue> ChannelData = Channel->GetData();
-					const int32 KeyIndex = ChannelData.FindKey(Pair.Value.FrameAtStart);
-					if (KeyIndex != INDEX_NONE
-						&& !FMath::IsNearlyEqual((double)ChannelData.GetValues()[KeyIndex].Value, (double)Pair.Value.PreDragValues[LocalIdx]))
-					{
-						bCommitted = true;
-						break;
-					}
-				}
-
-				if (bCommitted)
+				// The section changed. Apply only if a channel now carries a moved key at the pose frame;
+				// any other change discards the pending pose.
+				if (Data && ComputeCommittedControlDeltas(Pair.Value, *Data))
 				{
 					ApplyControlPose(Pair.Value);
 				}
@@ -623,7 +671,7 @@ namespace UE::AIE::TimePosing
 		const FFrameNumber PlayheadFrame = Sequencer->GetLocalTime().Time.GetFrame();
 
 		// Evaluate every tracked CR section's float channels at the playhead - the pre-edit values (and
-		// the pre-edit section signature) OnControlModified diffs the live rig value against.
+		// the pre-edit section signature) ComputeCommittedControlDeltas diffs the committed key against.
 		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
 		{
 			TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
@@ -856,14 +904,14 @@ namespace UE::AIE::TimePosing
 		}
 		const TSharedRef<ISequencer> SequencerRef = Sequencer.ToSharedRef();
 
-		UMovieSceneControlRigParameterSection* Section = FindSectionToKey(SequencerRef, InControlRig);
+		const FName ControlName = InControlElement->GetFName();
+		UMovieSceneControlRigParameterSection* Section = FindSectionToKey(SequencerRef, InControlRig, ControlName);
 		if (!Section)
 		{
 			// Rig isn't in this Sequencer's focused movie scene (multi-Sequencer safety).
 			return;
 		}
 
-		const FName ControlName = InControlElement->GetFName();
 		const FChannelMapInfo* ChannelInfo = Section->ControlChannelMap.Find(ControlName);
 		if (!ChannelInfo)
 		{
@@ -901,14 +949,6 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
-		// Read the live (post-edit) control value and diff each channel against the baseline.
-		TArray<float> PostValues;
-		if (!Private::ReadControlValuesAsChannelValues(InControlRig, InControlElement, PostValues) ||
-			PostValues.Num() != ChannelCount)
-		{
-			return;
-		}
-
 		FControlSnapshot Snapshot;
 		Snapshot.WeakSection = Section;
 		Snapshot.FirstChannelIndex = ChannelInfo->ChannelIndex;
@@ -918,29 +958,32 @@ namespace UE::AIE::TimePosing
 		Snapshot.PreDragValues.SetNumZeroed(ChannelCount);
 		Snapshot.FullDeltas.Init(0.0, ChannelCount);
 
-		bool bAnyDelta = false;
 		for (int32 LocalIdx = 0; LocalIdx < ChannelCount; ++LocalIdx)
 		{
 			const int32 ChannelIndex = Snapshot.FirstChannelIndex + LocalIdx;
-			const float PreValue = Baseline->ChannelValues.IsValidIndex(ChannelIndex) ? Baseline->ChannelValues[ChannelIndex] : 0.0f;
-			Snapshot.PreDragValues[LocalIdx] = PreValue;
-
-			const double ObservedDelta = static_cast<double>(PostValues[LocalIdx]) - static_cast<double>(PreValue);
-			if (FMath::IsNearlyZero(ObservedDelta))
-			{
-				continue;
-			}
-			const TOptional<double> FullDelta = Data->ComputeFullDelta(Frame, ObservedDelta);
-			if (FullDelta.IsSet())
-			{
-				Snapshot.FullDeltas[LocalIdx] = *FullDelta;
-				bAnyDelta = true;
-			}
+			Snapshot.PreDragValues[LocalIdx] = Baseline->ChannelValues.IsValidIndex(ChannelIndex) ? Baseline->ChannelValues[ChannelIndex] : 0.0f;
 		}
 
-		if (!bAnyDelta)
+		// Sole absolute section: live value equals the section value, so skip edits that moved no channel.
+		TArray<float> PostValues;
+		if (Private::IsSoleAbsoluteSection(Section, Frame)
+			&& Private::ReadControlValuesAsChannelValues(InControlRig, InControlElement, PostValues)
+			&& PostValues.Num() == ChannelCount)
 		{
-			return;
+			Snapshot.MovedChannels.Init(false, ChannelCount);
+			bool bAnyMoved = false;
+			for (int32 LocalIdx = 0; LocalIdx < ChannelCount; ++LocalIdx)
+			{
+				if (!FMath::IsNearlyZero(static_cast<double>(PostValues[LocalIdx]) - static_cast<double>(Snapshot.PreDragValues[LocalIdx])))
+				{
+					Snapshot.MovedChannels[LocalIdx] = true;
+					bAnyMoved = true;
+				}
+			}
+			if (!bAnyMoved)
+			{
+				return;
+			}
 		}
 
 		// Time Posing never keys on its own; it spreads once the normal keying commits the pose key. Our
@@ -948,39 +991,13 @@ namespace UE::AIE::TimePosing
 		// apply now, in the same transaction (one undo). Otherwise defer: OnMovieSceneDataChanged applies
 		// it once the key is observed committed (autokey off + no manual key -> nothing spreads, the live
 		// change stands).
-		const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
-			Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-		bool bCommittedNow = false;
-		for (int32 LocalIdx = 0; LocalIdx < ChannelCount; ++LocalIdx)
-		{
-			if (Snapshot.FullDeltas[LocalIdx] == 0.0)
-			{
-				continue;
-			}
-			const int32 ChannelIndex = Snapshot.FirstChannelIndex + LocalIdx;
-			FMovieSceneFloatChannel* const Channel = FloatChannels.IsValidIndex(ChannelIndex) ? FloatChannels[ChannelIndex] : nullptr;
-			if (!Channel)
-			{
-				continue;
-			}
-			TMovieSceneChannelData<FMovieSceneFloatValue> ChannelData = Channel->GetData();
-			const int32 KeyIndex = ChannelData.FindKey(Frame);
-			if (KeyIndex != INDEX_NONE &&
-				!FMath::IsNearlyEqual((double)ChannelData.GetValues()[KeyIndex].Value, (double)Snapshot.PreDragValues[LocalIdx]))
-			{
-				bCommittedNow = true;
-				break;
-			}
-		}
-
-		FRigControlKey Key{ InControlRig, ControlName };
-		if (bCommittedNow)
+		if (ComputeCommittedControlDeltas(Snapshot, *Data))
 		{
 			ApplyControlPose(Snapshot);
 		}
 		else
 		{
-			PendingControlPoses.Add(Key, MoveTemp(Snapshot));
+			PendingControlPoses.Add(FRigControlKey{ InControlRig, ControlName }, MoveTemp(Snapshot));
 		}
 	}
 }
