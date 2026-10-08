@@ -1697,7 +1697,7 @@ void ULandscapeSplinesComponent::DestroyOrphanedForeignSplineMeshComponents(UWor
 				{
 					if (MeshComponent)
 					{
-						checkSlow(!MeshComponentForeignOwnersMap.FindRef(MeshComponent).IsLoaded());
+						checkSlow(!MeshComponentForeignOwnersMap.FindRef(MeshComponent).IsValid());
 						verifySlow(MeshComponentForeignOwnersMap.Remove(MeshComponent) == 1);
 						MeshComponent->DestroyComponent();
 					}
