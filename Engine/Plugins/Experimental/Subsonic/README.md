@@ -22,9 +22,9 @@ and the on-disk data layout are treated as freely breakable. The plugin carries 
 `CoreRedirects`, custom versions, `PostSerialize` migration, or deprecation shims -- see
 [Development conventions](#development-conventions).
 
-Automated coverage is thin: two CQTest classes over the collection model and asset tags. The
-generator-source playback path and the editor have no automated coverage, so changes there are
-validated by hand.
+Automated coverage is thin: CQTest classes over the collection model, asset tags, and the editor's
+event view registry (see [Testing](#testing)). The generator-source playback path and the rest of the
+editor have no automated coverage, so changes there are validated by hand.
 
 ## Concepts
 
@@ -127,7 +127,13 @@ Then:
 - Reach subscriber state through `FindDeviceSubsystem<T>(FExecutorScopeKey)`, never by reaching for
   `FAudioDeviceManager` from core.
 - Override the editor-only hooks you need: `GetDisplayInfo`, `GetEditorIcon`, `IsDataValid`,
-  `OnPostLoad`, `InitializeDefaultName`.
+  `IsPropertyVisible`, `OnPostLoad`, `InitializeDefaultName`.
+- Optionally, give the action an inline card in the Event Tree: implement
+  `ISubsonicActionEventViewCustomization` and register a factory for its struct with
+  `FSubsonicActionEventViewRegistry` in the editor module's `StartupModule`, unregistering in
+  `ShutdownModule`. Override `IsAvailable` to drop the card while the action is in a state it does not
+  present. Write through `FScopedActionEdit` so every card edit is one undo entry and follows the same
+  rebind policy as a Details edit.
 
 Full contract in `SubsonicCore/Public/SubsonicEventCollection.h`.
 
@@ -257,16 +263,18 @@ mechanism.
 
 ## Testing
 
-Coverage lives in `SubsonicEngineTest` as CQTest editor automation, registered under the
-`Audio.Subsonic` category:
+Coverage is CQTest editor automation in two modules, registered under the `Audio.Subsonic` category.
+Runtime model tests live in the `UncookedOnly` `SubsonicEngineTest` module; editor-side model tests
+live in `SubsonicEditor` under `Private/Tests`, next to the private types they cover:
 
-| Category | Covers |
-|---|---|
-| `Audio.Subsonic.Engine` | Collection creation and executor dispatch |
-| `Audio.Subsonic.Engine.CollectionAssetTags` | Event duplication semantics, asset-registry tag round-trip |
+| Category | Module | Covers |
+|---|---|---|
+| `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
+| `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
+| `Audio.Subsonic.Editor` | `SubsonicEditor` | Event view registry lookup and scoped action edit transactions |
 
-The module is `UncookedOnly` and the tests need no audio device, world, or rendering context, so they
-run in any editor target that enables the plugin. Filter on `Audio.Subsonic` to run everything.
+No test needs an audio device, world, or rendering context, so they run in any editor target that
+enables the plugin. Filter on `Audio.Subsonic` to run everything.
 
 Assert on behaviour, not log text: expected-log matching is order-dependent across a test group, so
 inserting a test can silently stop an existing one's expectations from matching.
@@ -327,6 +335,7 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | Generators, DSP chain, block reconciliation, thread ownership | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicGenerator.h` |
 | The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h` |
 | The asset editor: tree, inspector, audition, clipboard, transactions, undo | `SubsonicEditor/Private/SubsonicEventCollectionEditor.h` |
+| Inline action cards: the customization interface, scoped edits, mutation policy, registry | `SubsonicEditor/Private/SubsonicActionEventViewCustomization.h` |
 | The audition preview world and its dedicated audio device | `SubsonicEditor/Private/SubsonicPreviewScene.h` |
 | The editor collection registry, action-type scan, and per-user event favorites | `SubsonicEditor/Private/SubsonicEditorSubsystem.h` |
 | Blueprint K2 nodes: layouts, pin lifecycle, expansion | `SubsonicEditor/Private/K2Node_SubsonicParameterNodeBase.h` |

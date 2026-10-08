@@ -8,6 +8,8 @@
 #include "IPropertyUtilities.h"
 #include "InstancedStructDetails.h"
 #include "Internationalization/Internationalization.h"
+#include "Layout/Visibility.h"
+#include "Misc/Attribute.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "StructUtils/InstancedStruct.h"
@@ -37,6 +39,20 @@ namespace UE::Subsonic::Editor
 {
 	namespace CollectionViewsPrivate
 	{
+		// Asks the action ActionHandle holds whether it shows its member PropertyName (see
+		// FSubsonicEventActionBase::IsPropertyVisible). True while the handle resolves no single action.
+		bool IsActionPropertyVisible(const IPropertyHandle& ActionHandle, FName PropertyName)
+		{
+			void* ActionData = nullptr;
+			if (!ActionHandle.IsValidHandle() || ActionHandle.GetValueData(ActionData) != FPropertyAccess::Success || !ActionData)
+			{
+				return true;
+			}
+
+			const UE::Subsonic::Core::FSubsonicEventActionBase* Action = static_cast<const FInstancedStruct*>(ActionData)->GetPtr<UE::Subsonic::Core::FSubsonicEventActionBase>();
+			return !Action || Action->IsPropertyVisible(PropertyName);
+		}
+
 		void AddActionProperties(IDetailLayoutBuilder& LayoutBuilder, IDetailCategoryBuilder& CategoryBuilder, TSharedRef<IPropertyHandleArray> ActionArrayHandle, uint32 ActionIndex, bool bEnabled)
 		{
 			using namespace UE::Subsonic::Core;
@@ -74,22 +90,37 @@ namespace UE::Subsonic::Editor
 				// member marked ShowOnlyInnerProperties (a modifier-action shell's embedded modifier) is
 				// flattened one level so its fields sit alongside the action's identifier and access rows rather
 				// than behind an expander. Each field auto-expands.
-				auto AddActionFieldRow = [&CategoryBuilder, bEnabled](const TSharedPtr<IPropertyHandle>& FieldHandle)
+				auto AddActionFieldRow = [&CategoryBuilder, bEnabled](const TSharedPtr<IPropertyHandle>& FieldHandle) -> IDetailPropertyRow*
 				{
 					if (!FieldHandle.IsValid())
 					{
-						return;
+						return nullptr;
 					}
 					IDetailPropertyRow& FieldRow = CategoryBuilder.AddProperty(FieldHandle.ToSharedRef());
 					FieldRow.IsEnabled(bEnabled);
 					FieldRow.ShouldAutoExpand(true);
+					return &FieldRow;
+				};
+
+				// Asks the action whether it shows MemberName. A flattened shell's fields ask about the shell
+				// member they came from, so hiding the member hides all of them.
+				auto BindMemberVisibility = [ActionHandle](IDetailPropertyRow* Row, FName MemberName)
+				{
+					if (Row)
+					{
+						Row->Visibility(TAttribute<EVisibility>::CreateLambda([ActionHandle, MemberName]()
+						{
+							return IsActionPropertyVisible(*ActionHandle, MemberName) ? EVisibility::Visible : EVisibility::Collapsed;
+						}));
+					}
 				};
 
 				TSharedRef<FInstancedStructProvider> ActionStructProvider = MakeShared<FInstancedStructProvider>(ActionHandle);
 				ActionHandle->RemoveChildren();
 				TArray<TSharedPtr<IPropertyHandle>> ActionMemberHandles = ActionHandle->AddChildStructure(ActionStructProvider);
 
-				TArray<TSharedPtr<IPropertyHandle>> FlattenedShellHandles;
+				// Each flattened field, with the shell member it came from.
+				TArray<TPair<TSharedPtr<IPropertyHandle>, FName>> FlattenedShellHandles;
 				for (const TSharedPtr<IPropertyHandle>& MemberHandle : ActionMemberHandles)
 				{
 					if (!MemberHandle.IsValid())
@@ -105,18 +136,25 @@ namespace UE::Subsonic::Editor
 						{
 							for (uint32 ShellInnerIndex = 0; ShellInnerIndex < NumShellInner; ++ShellInnerIndex)
 							{
-								FlattenedShellHandles.Add(MemberHandle->GetChildHandle(ShellInnerIndex));
+								FlattenedShellHandles.Emplace(MemberHandle->GetChildHandle(ShellInnerIndex), MemberProperty->GetFName());
 							}
 						}
 						continue;
 					}
 
-					AddActionFieldRow(MemberHandle);
+					if (MemberProperty)
+					{
+						BindMemberVisibility(AddActionFieldRow(MemberHandle), MemberProperty->GetFName());
+					}
+					else
+					{
+						AddActionFieldRow(MemberHandle);
+					}
 				}
 
-				for (const TSharedPtr<IPropertyHandle>& FlattenedHandle : FlattenedShellHandles)
+				for (const TPair<TSharedPtr<IPropertyHandle>, FName>& Flattened : FlattenedShellHandles)
 				{
-					AddActionFieldRow(FlattenedHandle);
+					BindMemberVisibility(AddActionFieldRow(Flattened.Key), Flattened.Value);
 				}
 			}
 		}

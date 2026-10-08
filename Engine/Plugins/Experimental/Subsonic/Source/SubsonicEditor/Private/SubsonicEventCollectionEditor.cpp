@@ -32,6 +32,7 @@
 #include "SubsonicCollectionUtilities.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicEditorSubsystem.h"
+#include "SubsonicEditorUserSettings.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionClipboard.h"
 #include "SubsonicEventCollectionObjects.h"
@@ -47,9 +48,11 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -245,22 +248,6 @@ namespace UE::Subsonic::Editor
 			return Collection.GetDefinition().FindEffectiveEvent(EventName);
 		}
 
-		// Resolves an action by handle from the effective event set, so inherited action rows can
-		// display their type and info (the definition's FindAction is local-only).
-		const Core::FSubsonicEventActionDefinition* FindEffectiveAction(const USubsonicEventCollection& Collection, const Core::FActionHandle& ActionHandle)
-		{
-			if (const Core::FSubsonicEvent* Event = FindEffectiveEvent(Collection, ActionHandle.Event.EventName))
-			{
-				const TArray<Core::FSubsonicEventActionDefinition>& Actions = Event->GetActionCollection();
-				if (Actions.IsValidIndex(ActionHandle.Index))
-				{
-					return &Actions[ActionHandle.Index];
-				}
-			}
-
-			return nullptr;
-		}
-
 		// Tooltip for an action row: the reflected comment on the action's concrete struct, or a
 		// placeholder when no action type has been set on the row yet.
 		FText GetActionTooltipText(const USubsonicEventCollection& Collection, const Core::FActionHandle& ActionHandle)
@@ -368,8 +355,19 @@ namespace UE::Subsonic::Editor
 		TOptional<EItemDropZone> ToReturn;
 
 		TSharedPtr<FDragDropOperation> Op = DragDropEvent.GetOperation();
-		if (!TargetVariant.IsValid() || !Op.IsValid() || !Op->IsOfType<FActionDragDropOp>())
+		if (!TargetVariant.IsValid() || !Op.IsValid())
 		{
+			return ToReturn;
+		}
+
+		// Anything but a reorder (a Content Browser asset, say) is the row's event view to judge.
+		if (!Op->IsOfType<FActionDragDropOp>())
+		{
+			if (IsActionEventViewActive(*TargetVariant) && !TargetVariant->GetCustomizationContext().bIsReadOnly)
+			{
+				ToReturn = TargetVariant->GetCustomization()->CanAcceptRowDrop(DragDropEvent, TargetVariant->GetCustomizationContext());
+			}
+
 			return ToReturn;
 		}
 
@@ -392,6 +390,22 @@ namespace UE::Subsonic::Editor
 		using namespace EventCollectionEditorPrivate;
 
 		TSharedPtr<FDragDropOperation> Op = DragDropEvent.GetOperation();
+		if (Op.IsValid() && !Op->IsOfType<FActionDragDropOp>() && TargetVariant.IsValid()
+			&& IsActionEventViewActive(*TargetVariant) && !TargetVariant->GetCustomizationContext().bIsReadOnly)
+		{
+			const FReply Reply = TargetVariant->GetCustomization()->AcceptRowDrop(DragDropEvent, TargetVariant->GetCustomizationContext());
+			if (Reply.IsEventHandled())
+			{
+				// A header drop fills the body, so show it.
+				if (const Core::FSubsonicEventActionBase* ExpansionKey = GetActionBodyExpansionKey(*TargetVariant))
+				{
+					ActionBodyExpansionOverrides.Add(ExpansionKey, true);
+				}
+			}
+
+			return Reply;
+		}
+
 		if (Op.IsValid() && Op->IsOfType<FActionDragDropOp>() && TargetVariant.IsValid())
 		{
 			const FActionHandle& SourceAction = StaticCastSharedRef<FActionDragDropOp>(Op.ToSharedRef())->SourceAction;
@@ -421,7 +435,38 @@ namespace UE::Subsonic::Editor
 		{
 			return RowWeak.IsValid() && RowWeak.Pin()->IsHovered();
 		};
-		NewRow->SetContent(BuildRowContent(HandleVariant.ToSharedRef(), bIsInherited, bIsOverridden, MoveTemp(IsRowHovered)));
+		const TSharedRef<SWidget> RowContent = BuildRowContent(HandleVariant.ToSharedRef(), bIsInherited, bIsOverridden, MoveTemp(IsRowHovered));
+
+		const TSharedPtr<ISubsonicActionEventViewCustomization>& Customization = HandleVariant->GetCustomization();
+		if (!Customization.IsValid())
+		{
+			NewRow->SetContent(RowContent);
+			return NewRow;
+		}
+
+		// The body is built even in Advanced mode and collapsed, so switching modes or toggling the
+		// chevron never regenerates the row.
+		NewRow->SetContent(
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				RowContent
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBorder)
+				.BorderImage(&EventCollectionEditorPrivate::GetSlateBrushSafe("SubsonicEventCollection.Card.Body"))
+				.Padding(8.0f)
+				.Visibility_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+				{
+					return IsActionBodyVisible(*HandleRef) ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				[
+					Customization->BuildBody(HandleVariant->GetCustomizationContext())
+				]
+			]);
 		return NewRow;
 	}
 
@@ -442,7 +487,7 @@ namespace UE::Subsonic::Editor
 		constexpr float RowIndent = 5.f;
 		if (HandleVariant->IsAction())
 		{
-			if (const FSubsonicEventActionDefinition* Action = EventCollectionEditorPrivate::FindEffectiveAction(*Collection, HandleVariant->GetAction()))
+			if (const FSubsonicEventActionDefinition* Action = FindEffectiveAction(*Collection, HandleVariant->GetAction()))
 			{
 				if (const UScriptStruct* ActionStruct = Action->GetAction().GetScriptStruct())
 				{
@@ -512,7 +557,7 @@ namespace UE::Subsonic::Editor
 				}
 			}
 		}
-		else if (const FSubsonicEventActionDefinition* Action = EventCollectionEditorPrivate::FindEffectiveAction(*Collection, HandleVariant->GetAction()))
+		else if (const FSubsonicEventActionDefinition* Action = FindEffectiveAction(*Collection, HandleVariant->GetAction()))
 		{
 			FText ActionDisplayName = FText::FromName("None");
 			if (const UScriptStruct* ActionStruct = Action->GetAction().GetScriptStruct())
@@ -581,7 +626,7 @@ namespace UE::Subsonic::Editor
 				SNew(STextBlock).Text(ActionDisplayName)
 			];
 
-			SAssignNew(NameWidget, SHorizontalBox)
+			TSharedRef<SHorizontalBox> ActionNameBox = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 				.AutoWidth()
@@ -600,7 +645,7 @@ namespace UE::Subsonic::Editor
 				{
 					if (const USubsonicEventCollection* Collection = GetEventCollection())
 					{
-						if (const FSubsonicEventActionDefinition* Action = EventCollectionEditorPrivate::FindEffectiveAction(*Collection, HandleRef->GetAction()))
+						if (const FSubsonicEventActionDefinition* Action = FindEffectiveAction(*Collection, HandleRef->GetAction()))
 						{
 							if (const FSubsonicEventActionBase* ActionBase = Action->GetAction().GetPtr())
 							{
@@ -611,6 +656,43 @@ namespace UE::Subsonic::Editor
 					return FText();
 				})
 			];
+
+			if (const TSharedPtr<ISubsonicActionEventViewCustomization>& Customization = HandleVariant->GetCustomization())
+			{
+				const FActionEventViewContext& Context = HandleVariant->GetCustomizationContext();
+
+				ActionNameBox->AddSlot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.f, 0.f, 5.0f, 0.f)
+				[
+					SNew(SBox)
+					.Visibility_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+					{
+						return IsActionEventViewActive(*HandleRef) ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+					[
+						Customization->BuildRowExtension(Context)
+					]
+				];
+
+				ActionNameBox->AddSlot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.f, 0.f, 5.0f, 0.f)
+				[
+					SNew(SBox)
+					.Visibility_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+					{
+						return IsActionEventViewActive(*HandleRef) && !IsActionBodyVisible(*HandleRef) ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+					[
+						Customization->BuildCollapsedSummary(Context)
+					]
+				];
+			}
+
+			NameWidget = ActionNameBox;
 		}
 
 		TSharedPtr<SHorizontalBox> RowBox;
@@ -618,6 +700,43 @@ namespace UE::Subsonic::Editor
 
 		if (HandleVariant->IsAction())
 		{
+			if (HandleVariant->GetCustomization().IsValid())
+			{
+				NameBox->AddSlot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.f, 0.f, 2.0f, 0.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ContentPadding(0.0f)
+					.IsFocusable(false)
+					.ToolTipText(LOCTEXT("ToggleActionBodyExpansion_Tooltip", "Expand or collapse this action's card"))
+					.Visibility_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+					{
+						return IsActionEventViewActive(*HandleRef) ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+					.OnClicked_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+					{
+						if (const Core::FSubsonicEventActionBase* ExpansionKey = GetActionBodyExpansionKey(*HandleRef))
+						{
+							ActionBodyExpansionOverrides.Add(ExpansionKey, !IsActionBodyVisible(*HandleRef));
+						}
+						return FReply::Handled();
+					})
+					[
+						SNew(SImage)
+						.Image_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+						{
+							return IsActionBodyVisible(*HandleRef)
+								? FAppStyle::Get().GetBrush("TreeArrow_Expanded")
+								: FAppStyle::Get().GetBrush("TreeArrow_Collapsed");
+						})
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				];
+			}
+
 			// Drag grip. The row-level OnDragDetected performs the reorder; the grip is the visible
 			// affordance and shows the grab cursor on hover.
 			NameBox->AddSlot()
@@ -644,7 +763,7 @@ namespace UE::Subsonic::Editor
 				.IsChecked_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
 				{
 					const USubsonicEventCollection* CheckCollection = GetEventCollection();
-					const FSubsonicEventActionDefinition* ActionDef = CheckCollection ? EventCollectionEditorPrivate::FindEffectiveAction(*CheckCollection, HandleRef->GetAction()) : nullptr;
+					const FSubsonicEventActionDefinition* ActionDef = CheckCollection ? FindEffectiveAction(*CheckCollection, HandleRef->GetAction()) : nullptr;
 					return (ActionDef && ActionDef->IsEnabled()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				})
 				.OnCheckStateChanged_Lambda([this, HandleRef = HandleVariant.ToSharedRef()](ECheckBoxState NewState)
@@ -676,7 +795,7 @@ namespace UE::Subsonic::Editor
 
 					if (const USubsonicEventCollection* IconCollection = GetEventCollection())
 					{
-						const FSubsonicEventActionDefinition* ActionDef = EventCollectionEditorPrivate::FindEffectiveAction(*IconCollection, HandleRef->GetAction());
+						const FSubsonicEventActionDefinition* ActionDef = FindEffectiveAction(*IconCollection, HandleRef->GetAction());
 						if (!ActionDef || !ActionDef->GetAction().GetPtr())
 						{
 							return EventCollectionEditorPrivate::GetSeverityColor(Core::Validation::ESeverity::Error);
@@ -694,7 +813,7 @@ namespace UE::Subsonic::Editor
 
 					if (const USubsonicEventCollection* IconCollection = GetEventCollection())
 					{
-						if (const FSubsonicEventActionDefinition* ActionDef = EventCollectionEditorPrivate::FindEffectiveAction(*IconCollection, HandleRef->GetAction()))
+						if (const FSubsonicEventActionDefinition* ActionDef = FindEffectiveAction(*IconCollection, HandleRef->GetAction()))
 						{
 							if (const FSubsonicEventActionBase* ActionBase = ActionDef->GetAction().GetPtr())
 							{
@@ -741,7 +860,7 @@ namespace UE::Subsonic::Editor
 				}
 				if (EnableHandle->IsAction())
 				{
-					const FSubsonicEventActionDefinition* ActionDef = EventCollectionEditorPrivate::FindEffectiveAction(*EnableCollection, EnableHandle->GetAction());
+					const FSubsonicEventActionDefinition* ActionDef = FindEffectiveAction(*EnableCollection, EnableHandle->GetAction());
 					return ActionDef ? ActionDef->IsEnabled() : true;
 				}
 				return EventCollectionEditorPrivate::IsEventEnabled(*EnableCollection, EnableHandle->GetEvent().EventName);
@@ -1685,6 +1804,24 @@ namespace UE::Subsonic::Editor
 	void FEventCollectionEditor::ExpandAllEvents()
 	{
 		CollapsedEventNames.Reset();
+		for (const TSharedPtr<FHandleVariant>& RootHandle : EventTreeRootHandles)
+		{
+			if (!RootHandle.IsValid())
+			{
+				continue;
+			}
+
+			for (const TSharedPtr<FHandleVariant>& ActionRowHandle : RootHandle->GetActionRowHandles())
+			{
+				if (ActionRowHandle.IsValid() && ActionRowHandle->GetCustomization().IsValid())
+				{
+					if (const Core::FSubsonicEventActionBase* ExpansionKey = GetActionBodyExpansionKey(*ActionRowHandle))
+					{
+						ActionBodyExpansionOverrides.Add(ExpansionKey, true);
+					}
+				}
+			}
+		}
 	}
 
 	void FEventCollectionEditor::CollapseAllEvents()
@@ -1692,9 +1829,21 @@ namespace UE::Subsonic::Editor
 		CollapsedEventNames.Reset();
 		for (const TSharedPtr<FHandleVariant>& RootHandle : EventTreeRootHandles)
 		{
-			if (RootHandle.IsValid() && RootHandle->IsEvent())
+			if (!RootHandle.IsValid() || !RootHandle->IsEvent())
 			{
-				CollapsedEventNames.Add(RootHandle->GetEvent().EventName);
+				continue;
+			}
+
+			CollapsedEventNames.Add(RootHandle->GetEvent().EventName);
+			for (const TSharedPtr<FHandleVariant>& ActionRowHandle : RootHandle->GetActionRowHandles())
+			{
+				if (ActionRowHandle.IsValid() && ActionRowHandle->GetCustomization().IsValid())
+				{
+					if (const Core::FSubsonicEventActionBase* ExpansionKey = GetActionBodyExpansionKey(*ActionRowHandle))
+					{
+						ActionBodyExpansionOverrides.Add(ExpansionKey, false);
+					}
+				}
 			}
 		}
 	}
@@ -1848,9 +1997,15 @@ namespace UE::Subsonic::Editor
 		const FSubsonicEventCollectionDefinition& Definition = EventCollection->GetDefinition();
 
 		TArray<FEffectiveEventEntry> SortedEvents;
+		TSet<const Core::FSubsonicEventActionBase*> LiveActions;
 		Definition.ForEachEffectiveEvent(
-		[this, &SortedEvents](FName EventName, const FSubsonicEvent& Event, bool bIsInherited, const Core::FEventCollectionAncestorMetadata&)
+		[this, &SortedEvents, &LiveActions](FName EventName, const FSubsonicEvent& Event, bool bIsInherited, const Core::FEventCollectionAncestorMetadata&)
 		{
+			for (const FSubsonicEventActionDefinition& Action : Event.GetActionCollection())
+			{
+				LiveActions.Add(Action.GetAction().GetPtr());
+			}
+
 			const bool bPassesFilter = EventViewFilter.IsEmpty()
 				// Always surface a just-added event awaiting rename, even under an active filter, so it
 				// is visible and its row generates (the rename focus depends on the row existing).
@@ -1872,6 +2027,14 @@ namespace UE::Subsonic::Editor
 				InheritedEventNames.Add(EventName);
 			}
 		});
+
+		for (TMap<const Core::FSubsonicEventActionBase*, bool>::TIterator It = ActionBodyExpansionOverrides.CreateIterator(); It; ++It)
+		{
+			if (!LiveActions.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
 
 		// A local event whose name also exists in an ancestor is an override (not purely local).
 		for (const TPair<FName, FSubsonicEvent>& LocalEvent : Definition.GetEvents())
@@ -1905,7 +2068,23 @@ namespace UE::Subsonic::Editor
 				FHandleVariant ActionVariant;
 				const FActionHandle ActionHandle = { .Event = EventHandle, .Index = ActionIndex++ };
 				ActionVariant.Set(ActionHandle);
-				ChildHandles.Add(MakeShared<FHandleVariant>(MoveTemp(ActionVariant)));
+				const TSharedRef<FHandleVariant> ActionPtr = MakeShared<FHandleVariant>(MoveTemp(ActionVariant));
+
+				// Built after the handle exists so the row-select request can reach it.
+				const UScriptStruct* ActionStruct = ActionDefinition.GetAction().GetScriptStruct();
+				if (TSharedPtr<ISubsonicActionEventViewCustomization> Customization = FSubsonicActionEventViewRegistry::Get().MakeCustomization(ActionStruct))
+				{
+					FActionEventViewContext Context;
+					Context.ActionHandle = ActionHandle;
+					Context.bIsReadOnly = Entry.bIsInherited;
+					Context.Collection = EventCollection;
+					Context.OnMutated = FOnActionEventViewMutated::CreateSP(this, &FEventCollectionEditor::HandleActionEventViewMutated);
+					Context.OnRequestRefresh = FSimpleDelegate::CreateSP(this, &FEventCollectionEditor::RequestActionEventViewRefresh);
+					Context.OnRequestSelectRow = FSimpleDelegate::CreateSP(this, &FEventCollectionEditor::SelectActionRowInList, ActionPtr.ToWeakPtr());
+					ActionPtr->SetCustomization(MoveTemp(Customization), MoveTemp(Context));
+				}
+
+				ChildHandles.Add(ActionPtr);
 			}
 		}
 
@@ -2823,6 +3002,11 @@ namespace UE::Subsonic::Editor
 		PendingActionSelection = ActionHandle;
 		RebuildEventTree(true /* bRebuildListView */);
 
+		SelectPendingActionWhenRealized(true /* bTakeKeyboardFocus */);
+	}
+
+	void FEventCollectionEditor::SelectPendingActionWhenRealized(bool bTakeKeyboardFocus)
+	{
 		if (!EventListView.IsValid())
 		{
 			PendingActionSelection = { };
@@ -2831,7 +3015,7 @@ namespace UE::Subsonic::Editor
 
 		const double StartTime = FSlateApplication::Get().GetCurrentTime();
 		EventListView->RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda(
-			[this, StartTime](double CurrentTime, float) -> EActiveTimerReturnType
+			[this, StartTime, bTakeKeyboardFocus](double CurrentTime, float) -> EActiveTimerReturnType
 			{
 				if (PendingActionSelection.Index == INDEX_NONE)
 				{
@@ -2856,7 +3040,10 @@ namespace UE::Subsonic::Editor
 							ActionList->SetSelection(ActionRowHandles[PendingActionSelection.Index], ESelectInfo::Direct);
 							ActionList->RequestScrollIntoView(ActionRowHandles[PendingActionSelection.Index]);
 
-							FSlateApplication::Get().SetKeyboardFocus(ActionList, EFocusCause::SetDirectly);
+							if (bTakeKeyboardFocus)
+							{
+								FSlateApplication::Get().SetKeyboardFocus(ActionList, EFocusCause::SetDirectly);
+							}
 						}
 						break;
 					}
@@ -2873,6 +3060,221 @@ namespace UE::Subsonic::Editor
 
 				return EActiveTimerReturnType::Continue;
 			}));
+	}
+
+	bool FEventCollectionEditor::IsActionEventViewSimple(const FActionHandle& ActionHandle) const
+	{
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		const FSubsonicEventActionDefinition* Action = Collection ? FindEffectiveAction(*Collection, ActionHandle) : nullptr;
+		const UScriptStruct* ActionStruct = Action ? Action->GetAction().GetScriptStruct() : nullptr;
+		if (!ActionStruct)
+		{
+			return false;
+		}
+
+		return !GetDefault<USubsonicEditorUserSettings>()->AdvancedActionEventViewStructs.Contains(ActionStruct->GetFName());
+	}
+
+	bool FEventCollectionEditor::IsActionEventViewActive(const FHandleVariant& HandleVariant) const
+	{
+		return HandleVariant.IsAction()
+			&& HandleVariant.GetCustomization().IsValid()
+			&& HandleVariant.GetCustomization()->IsAvailable(HandleVariant.GetCustomizationContext())
+			&& IsActionEventViewSimple(HandleVariant.GetAction());
+	}
+
+	bool FEventCollectionEditor::IsActionBodyVisible(const FHandleVariant& HandleVariant) const
+	{
+		if (!IsActionEventViewActive(HandleVariant))
+		{
+			return false;
+		}
+
+		if (const bool* bIsExpanded = ActionBodyExpansionOverrides.Find(GetActionBodyExpansionKey(HandleVariant)))
+		{
+			return *bIsExpanded;
+		}
+
+		return HandleVariant.GetCustomization()->IsBodyExpandedByDefault(HandleVariant.GetCustomizationContext());
+	}
+
+	const Core::FSubsonicEventActionBase* FEventCollectionEditor::GetActionBodyExpansionKey(const FHandleVariant& HandleVariant) const
+	{
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		const Core::FSubsonicEventActionDefinition* Action = Collection && HandleVariant.IsAction() ? FindEffectiveAction(*Collection, HandleVariant.GetAction()) : nullptr;
+		return Action ? Action->GetAction().GetPtr() : nullptr;
+	}
+
+	void FEventCollectionEditor::SetActionEventViewMode(FName ActionStructName, ESubsonicActionEventViewMode Mode)
+	{
+		USubsonicEditorUserSettings* Settings = GetMutableDefault<USubsonicEditorUserSettings>();
+		if (Mode == ESubsonicActionEventViewMode::Simple)
+		{
+			Settings->AdvancedActionEventViewStructs.Remove(ActionStructName);
+		}
+		else
+		{
+			Settings->AdvancedActionEventViewStructs.AddUnique(ActionStructName);
+		}
+		Settings->SaveConfig();
+
+		// The menu was opened on the selected row, and Advanced hands its editing to the Details tab.
+		if (Mode == ESubsonicActionEventViewMode::Advanced)
+		{
+			ForegroundTab(EventCollectionEditorPrivate::TabName_Details);
+		}
+	}
+
+	void FEventCollectionEditor::HandleActionEventViewMutated(const FActionHandle& ActionHandle, EActionEventViewMutation Mutation)
+	{
+		if (Mutation == EActionEventViewMutation::Interactive)
+		{
+			PushActionParametersToAudition(ActionHandle);
+			return;
+		}
+
+		USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		// What USubsonicEventCollection::PostEditChangeChainProperty runs for the same edit made through
+		// a details panel, which a card write never reaches.
+		FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+		if (Mutation == EActionEventViewMutation::Structural)
+		{
+			Definition.RemoveStaleBindings(Collection->GetHandle(), true /* bPromptRemoval */);
+		}
+		Definition.BindAllParameters();
+		Collection->PropagateChangeToLoadedDescendants();
+
+		PushActionParametersToAudition(ActionHandle);
+
+		if (Mutation == EActionEventViewMutation::Structural)
+		{
+			RequestActionEventViewRefresh();
+		}
+	}
+
+	void FEventCollectionEditor::PushActionParametersToAudition(const FActionHandle& ActionHandle)
+	{
+		using namespace UE::Subsonic::Core;
+
+		if (!PreviewExecutor.IsValid())
+		{
+			return;
+		}
+
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		const FSubsonicEventActionDefinition* ActionDef = Collection->GetDefinition().FindAction(ActionHandle);
+		if (!ActionDef)
+		{
+			return;
+		}
+
+		FName SourceName;
+		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
+		FGeneratorSourceParameterStore SourceParameters;
+		if (const FSubsonicEventAction_GeneratorSourcePlay* PlayAction = ActionDef->GetAction().GetPtr<FSubsonicEventAction_GeneratorSourcePlay>())
+		{
+			SourceName = PlayAction->Name;
+			Scope = PlayAction->Scope;
+			SourceParameters = PlayAction->Context.SourceParameters;
+		}
+		else
+		{
+			return;
+		}
+
+		const FExecutorScopeKey ScopeKey(PreviewExecutor->GetExecutor());
+		USubsonicGeneratorSourceSubscriber* Subscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey);
+		if (!Subscriber)
+		{
+			return;
+		}
+
+		switch (Scope)
+		{
+			case ESubsonicExecutionScope::Global:
+				Subscriber->SetParameters(SourceName, MoveTemp(SourceParameters));
+				break;
+
+			case ESubsonicExecutionScope::Executor:
+				Subscriber->SetParameters(ScopeKey, SourceName, MoveTemp(SourceParameters));
+				break;
+
+			default:
+				checkNoEntry();
+		}
+	}
+
+	void FEventCollectionEditor::SelectActionRowInList(TWeakPtr<FHandleVariant> WeakHandle)
+	{
+		const TSharedPtr<FHandleVariant> Handle = WeakHandle.Pin();
+		if (!Handle.IsValid() || !Handle->IsAction())
+		{
+			return;
+		}
+
+		const TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>* ActionListWeak = ActionListViews.Find(Handle->GetEvent().EventName);
+		const TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> ActionList = ActionListWeak ? ActionListWeak->Pin() : nullptr;
+		if (ActionList.IsValid() && !ActionList->IsItemSelected(Handle))
+		{
+			ActionList->SetSelection(Handle, ESelectInfo::Direct);
+		}
+	}
+
+	void FEventCollectionEditor::RequestActionEventViewRefresh()
+	{
+		// Deferred: a request can arrive from inside a property-change dispatch or from a widget in the
+		// row the rebuild replaces.
+		if (bIsActionEventViewRefreshPending)
+		{
+			return;
+		}
+		bIsActionEventViewRefreshPending = true;
+
+		TWeakPtr<FEventCollectionEditor> WeakThis = SharedThis(this);
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEventCollectionEditor::RefreshActionEventViews"), 0.0f, [WeakThis](float)
+		{
+			TSharedPtr<FEventCollectionEditor> Editor = WeakThis.Pin();
+			if (Editor.IsValid())
+			{
+				Editor->bIsActionEventViewRefreshPending = false;
+			}
+
+			const USubsonicEventCollection* Collection = Editor.IsValid() ? Editor->GetEventCollection() : nullptr;
+			if (!Collection || !Editor->TreeDetailsView.IsValid())
+			{
+				return false;
+			}
+
+			Editor->RebuildEventTree(true /* bRebuildListView */);
+
+			// The rebuild allocates fresh handles, which drops the row highlight. Restoring it re-points
+			// and refreshes the Inspector; keyboard focus stays wherever the user is typing.
+			const USubsonicEventTreeDetailsView& Inspected = *Editor->TreeDetailsView;
+			if (Inspected.ActionIndex != INDEX_NONE)
+			{
+				Editor->PendingActionSelection =
+				{
+					.Event = { .Collection = Collection->GetHandle(), .EventName = Inspected.Event },
+					.Index = Inspected.ActionIndex
+				};
+				Editor->SelectPendingActionWhenRealized(false /* bTakeKeyboardFocus */);
+			}
+			else if (!Inspected.Event.IsNone())
+			{
+				Editor->SelectEventInTree(Inspected.Event);
+			}
+			return false;
+		});
 	}
 
 	void FEventCollectionEditor::AddEvent()
@@ -3053,6 +3455,50 @@ namespace UE::Subsonic::Editor
 		}
 		MenuBuilder.EndSection();
 
+		// The mode is per user and per action type, so the Advanced label names the scope it applies to.
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		if (Collection && SelectedHandle.IsValid() && SelectedHandle->IsAction() && SelectedHandle->GetCustomization().IsValid()
+			&& SelectedHandle->GetCustomization()->IsAvailable(SelectedHandle->GetCustomizationContext()))
+		{
+			const FActionHandle ActionHandle = SelectedHandle->GetAction();
+			const FSubsonicEventActionDefinition* Action = FindEffectiveAction(*Collection, ActionHandle);
+			if (const UScriptStruct* ActionStruct = Action ? Action->GetAction().GetScriptStruct() : nullptr)
+			{
+				const FName ActionStructName = ActionStruct->GetFName();
+				MenuBuilder.BeginSection("SubsonicEventTreeView", LOCTEXT("EventTreeViewSection", "View"));
+				{
+					MenuBuilder.AddMenuEntry(
+						LOCTEXT("ViewActionAsSimple", "View as Simple"),
+						LOCTEXT("ViewActionAsSimple_Tooltip", "Edit actions of this type in the card under their row."),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateSP(this, &FEventCollectionEditor::SetActionEventViewMode, ActionStructName, ESubsonicActionEventViewMode::Simple),
+							FCanExecuteAction(),
+							FIsActionChecked::CreateSPLambda(this, [this, ActionHandle]()
+							{
+								return IsActionEventViewSimple(ActionHandle);
+							})),
+						NAME_None,
+						EUserInterfaceActionType::RadioButton);
+
+					MenuBuilder.AddMenuEntry(
+						FText::Format(LOCTEXT("ViewActionAsAdvanced", "View as Advanced (all '{0}' actions)"), ActionStruct->GetDisplayNameText()),
+						LOCTEXT("ViewActionAsAdvanced_Tooltip", "Edit actions of this type in the Details tab, with every property exposed."),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateSP(this, &FEventCollectionEditor::SetActionEventViewMode, ActionStructName, ESubsonicActionEventViewMode::Advanced),
+							FCanExecuteAction(),
+							FIsActionChecked::CreateSPLambda(this, [this, ActionHandle]()
+							{
+								return !IsActionEventViewSimple(ActionHandle);
+							})),
+						NAME_None,
+						EUserInterfaceActionType::RadioButton);
+				}
+				MenuBuilder.EndSection();
+			}
+		}
+
 		return MenuBuilder.MakeWidget();
 	}
 
@@ -3139,7 +3585,7 @@ namespace UE::Subsonic::Editor
 		FSubsonicEventCollectionClipboardData ClipboardData;
 		if (SelectedHandle->IsAction())
 		{
-			if (const FSubsonicEventActionDefinition* Action = EventCollectionEditorPrivate::FindEffectiveAction(*Collection, SelectedHandle->GetAction()))
+			if (const FSubsonicEventActionDefinition* Action = FindEffectiveAction(*Collection, SelectedHandle->GetAction()))
 			{
 				ClipboardData.Actions.Add(*Action);
 				CopyActionsToClipboard(ClipboardData);
@@ -3198,7 +3644,7 @@ namespace UE::Subsonic::Editor
 			const FActionHandle ActionHandle = HandleVariant.GetAction();
 
 			FText ActionDisplayName = FText::FromName(NAME_None);
-			if (const FSubsonicEventActionDefinition* Action = EventCollectionEditorPrivate::FindEffectiveAction(*Collection, ActionHandle))
+			if (const FSubsonicEventActionDefinition* Action = FindEffectiveAction(*Collection, ActionHandle))
 			{
 				if (const UScriptStruct* ActionStruct = Action->GetAction().GetScriptStruct())
 				{
@@ -3604,8 +4050,10 @@ namespace UE::Subsonic::Editor
 		// parameters alone.
 		const FName ReferencesPropertyName = FSubsonicEventCollectionDefinition::GetCollectionReferencesPropertyName();
 		const FName ParametersPropertyName = FSubsonicEventCollectionDefinition::GetParametersPropertyName();
+		const FName ActionCollectionPropertyName = FSubsonicEvent::GetActionCollectionPropertyName();
 		bool bIsReferencesChange = false;
 		bool bIsParametersChange = false;
+		bool bIsActionChange = false;
 		if (PropertyThatChanged)
 		{
 			for (FEditPropertyChain::TDoubleLinkedListNode* Node = PropertyThatChanged->GetHead(); Node; Node = Node->GetNextNode())
@@ -3626,6 +4074,12 @@ namespace UE::Subsonic::Editor
 					&& ChainProperty->GetOwnerStruct() == FSubsonicEventCollectionDefinition::StaticStruct())
 				{
 					bIsParametersChange = true;
+				}
+
+				if (ChainProperty->GetFName() == ActionCollectionPropertyName
+					&& ChainProperty->GetOwnerStruct() == FSubsonicEvent::StaticStruct())
+				{
+					bIsActionChange = true;
 				}
 			}
 		}
@@ -3665,15 +4119,43 @@ namespace UE::Subsonic::Editor
 			});
 		}
 
+		// Inspector -> card. An edit that changes what an inspected card's rows are built from (an array
+		// element added, removed or replaced, a new Sound) regenerates the row. The collection's own
+		// PostEditChangeChainProperty has already pruned and rebound by now, so only the view follows.
+		// Scalar value sets need nothing: card widgets re-read the action every frame.
+		const EPropertyChangeType::Type StructuralChangeTypes = EPropertyChangeType::ArrayAdd
+			| EPropertyChangeType::ArrayRemove
+			| EPropertyChangeType::ArrayClear
+			| EPropertyChangeType::ArrayMove
+			| EPropertyChangeType::Duplicate;
+		const FProperty* ChangedProperty = PropertyChangedEvent.Property;
+		const bool bIsCardSourceChange = ChangedProperty && ChangedProperty->IsA<FObjectPropertyBase>();
+		if (bIsActionChange
+			&& (PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0
+			&& ((PropertyChangedEvent.ChangeType & StructuralChangeTypes) != 0 || bIsCardSourceChange)
+			&& TreeDetailsView.IsValid())
+		{
+			for (const TSharedPtr<FHandleVariant>& RootHandle : EventTreeRootHandles)
+			{
+				if (RootHandle.IsValid() && RootHandle->GetEvent().EventName == TreeDetailsView->Event)
+				{
+					const TArray<TSharedPtr<FHandleVariant>>& ActionRowHandles = RootHandle->GetActionRowHandles();
+					if (ActionRowHandles.IsValidIndex(TreeDetailsView->ActionIndex) && ActionRowHandles[TreeDetailsView->ActionIndex]->GetCustomization().IsValid())
+					{
+						RequestActionEventViewRefresh();
+					}
+					break;
+				}
+			}
+		}
+
 		// Preserve the audition-parameter live-update behavior handled by the leaf overload.
 		FNotifyHook::NotifyPostChange(PropertyChangedEvent, PropertyThatChanged);
 	}
 
 	void FEventCollectionEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
 	{
-		using namespace UE::Subsonic::Core;
-
-		if (!PreviewExecutor.IsValid() || !TreeDetailsView.IsValid() || TreeDetailsView->ActionIndex < 0)
+		if (!TreeDetailsView.IsValid() || TreeDetailsView->ActionIndex < 0)
 		{
 			return;
 		}
@@ -3691,38 +4173,7 @@ namespace UE::Subsonic::Editor
 			.Index = TreeDetailsView->ActionIndex
 		};
 
-		const FSubsonicEventActionDefinition* ActionDef = Collection->GetDefinition().FindAction(ActionHandle);
-		if (!ActionDef)
-		{
-			return;
-		}
-
-		const auto* PlayAction = ActionDef->GetAction().GetPtr<FSubsonicEventAction_GeneratorSourcePlay>();
-		if (!PlayAction)
-		{
-			return;
-		}
-
-		const FExecutorScopeKey ScopeKey(PreviewExecutor->GetExecutor());
-		USubsonicGeneratorSourceSubscriber* Subscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey);
-		if (!Subscriber)
-		{
-			return;
-		}
-
-		switch (PlayAction->Scope)
-		{
-			case ESubsonicExecutionScope::Global:
-				Subscriber->SetParameters(PlayAction->Name, PlayAction->Context.SourceParameters);
-				break;
-
-			case ESubsonicExecutionScope::Executor:
-				Subscriber->SetParameters(ScopeKey, PlayAction->Name, PlayAction->Context.SourceParameters);
-				break;
-
-			default:
-				checkNoEntry();
-		}
+		PushActionParametersToAudition(ActionHandle);
 	}
 
 	void FEventCollectionEditor::RefreshAllViews()
@@ -3752,6 +4203,10 @@ namespace UE::Subsonic::Editor
 	void FEventCollectionEditor::PostUndo(bool bSuccess)
 	{
 		FSlateApplication::Get().DismissAllMenus();
+
+		// Undo and redo free every action and allocate new ones, often at the addresses just freed, so a key
+		// that survives would attach its choice to whichever action now sits there.
+		ActionBodyExpansionOverrides.Empty();
 		RefreshAllViews();
 		SyncCollectionToRegistry();
 

@@ -6,6 +6,7 @@
 #include "IDetailsView.h"
 #include "Misc/NotifyHook.h"
 #include "Misc/TVariant.h"
+#include "SubsonicActionEventViewCustomization.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicEventCollectionViews.h"
@@ -22,6 +23,7 @@ class FUICommandList;
 class IPropertyHandle;
 class SEditableTextBox;
 struct FSoftObjectPath;
+enum class ESubsonicActionEventViewMode : uint8;
 
 
 namespace UE::Subsonic
@@ -151,11 +153,32 @@ namespace UE::Subsonic
 				// so no list view ever reads freed storage. Empty for an action handle.
 				TArray<TSharedPtr<FHandleVariant>> ActionRowHandles;
 
+				// Inline event view for an action row whose struct registered one, resolved once per
+				// rebuild; null for event handles and unregistered action types.
+				TSharedPtr<ISubsonicActionEventViewCustomization> Customization;
+				FActionEventViewContext CustomizationContext;
+
 			public:
 				const Core::FActionHandle& GetAction() const
 				{
 					checkf(IsAction(), TEXT("Must check that handle is action first"));
 					return Handle.Get<Core::FActionHandle>();
+				}
+
+				const TSharedPtr<ISubsonicActionEventViewCustomization>& GetCustomization() const
+				{
+					return Customization;
+				}
+
+				const FActionEventViewContext& GetCustomizationContext() const
+				{
+					return CustomizationContext;
+				}
+
+				void SetCustomization(TSharedPtr<ISubsonicActionEventViewCustomization> InCustomization, FActionEventViewContext InContext)
+				{
+					Customization = MoveTemp(InCustomization);
+					CustomizationContext = MoveTemp(InContext);
 				}
 
 				TArray<TSharedPtr<FHandleVariant>>& GetActionRowHandles()
@@ -242,6 +265,41 @@ namespace UE::Subsonic
 
 			// Points the Inspector at the action with the given handle and selects its row in the Event Tab.
 			void SelectActionInTree(const Core::FActionHandle& ActionHandle);
+
+			// Selects PendingActionSelection's row once its card and nested list are realized, giving up
+			// after two seconds.
+			void SelectPendingActionWhenRealized(bool bTakeKeyboardFocus);
+
+			// Whether the user's view mode for the action's struct is Simple (the default). False when the
+			// handle resolves no action type.
+			bool IsActionEventViewSimple(const Core::FActionHandle& ActionHandle) const;
+
+			// Whether the row renders its inline event view: an action row with a customization, in Simple mode.
+			bool IsActionEventViewActive(const FHandleVariant& HandleVariant) const;
+
+			// Whether the row's body shows: the view is active, and the user's toggle (or, absent one, the
+			// customization's default) has it expanded.
+			bool IsActionBodyVisible(const FHandleVariant& HandleVariant) const;
+
+			// The row's ActionBodyExpansionOverrides key. Null when the handle resolves no action.
+			const Core::FSubsonicEventActionBase* GetActionBodyExpansionKey(const FHandleVariant& HandleVariant) const;
+
+			void SetActionEventViewMode(FName ActionStructName, ESubsonicActionEventViewMode Mode);
+
+			// The mutation policy for writes made through an inline event view. Runs inside the edit's
+			// transaction, so everything it touches lands in the same undo entry.
+			void HandleActionEventViewMutated(const Core::FActionHandle& ActionHandle, EActionEventViewMutation Mutation);
+
+			// Sends a local Play action's source parameters to the running audition.
+			void PushActionParametersToAudition(const Core::FActionHandle& ActionHandle);
+
+			// Selects the row without foregrounding the Details tab, so the Inspector follows the card.
+			// Skips an already-selected row: reselecting would re-run the Inspector's synchronous refresh.
+			void SelectActionRowInList(TWeakPtr<FHandleVariant> WeakHandle);
+
+			// Rebuilds the tree and refreshes the Inspector on the next tick, restoring the inspected
+			// action row's highlight without taking keyboard focus.
+			void RequestActionEventViewRefresh();
 
 			// Moves an action into TargetHandle's event: an action handle inserts on the side of that
 			// action described (EItemDropZone::OntoItem is treated as before), an event handle appends.
@@ -399,6 +457,17 @@ namespace UE::Subsonic
 			// card has been released pin to null.
 			TMap<FName, TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>> ActionListViews;
 			TSet<FName> CollapsedEventNames;
+
+			// Per-row body expansion the user chose with the chevron, Expand / Collapse All, or a header
+			// drop, keyed by the action's instanced-struct memory: a reorder, insert or delete relocates an
+			// action without reallocating it, so the choice follows the action rather than its index, while a
+			// duplicate or paste allocates anew and starts at the default. Pruned to live addresses on every
+			// rebuild and emptied on undo / redo, which reallocate every action and can reuse a freed address
+			// for a different one. Transient; an absent row uses its customization's default.
+			TMap<const Core::FSubsonicEventActionBase*, bool> ActionBodyExpansionOverrides;
+
+			// Collapses every refresh request made before the next tick into one rebuild.
+			bool bIsActionEventViewRefreshPending = false;
 			bool bIsSyncingSelection = false;
 			FString EventViewFilter;
 

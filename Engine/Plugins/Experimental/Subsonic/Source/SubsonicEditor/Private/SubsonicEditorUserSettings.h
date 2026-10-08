@@ -32,6 +32,14 @@ enum class ESubsonicEventPickerOrganization : uint8
 	Folder
 };
 
+// How an action row with an event view customization renders: as its inline card (Simple), or as the plain
+// row with the Details tab as its editor (Advanced).
+enum class ESubsonicActionEventViewMode : uint8
+{
+	Simple,
+	Advanced
+};
+
 namespace UE::Subsonic
 {
 	/**
@@ -50,5 +58,10 @@ namespace UE::Subsonic
 		// Selected grouping for the Copy Existing Event picker tree; persists across editor sessions.
 		UPROPERTY(config)
 		ESubsonicEventPickerOrganization EventPickerOrganization = ESubsonicEventPickerOrganization::Composition;
+
+		// Action struct names the user views as Advanced, chosen from the Event Tree context menu. Every other
+		// action type is Simple.
+		UPROPERTY(config)
+		TArray<FName> AdvancedActionEventViewStructs;
 	};
 } // namespace UE::Subsonic

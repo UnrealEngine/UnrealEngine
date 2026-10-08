@@ -31,6 +31,7 @@ public class SubsonicEditor : ModuleRules
 				"ComponentVisualizers",
 				"ContentBrowser",
 				"ContentBrowserData",
+				"CQTest",
 				"EditorFramework",
 				"EditorSubsystem",
 				"EditorViewport",

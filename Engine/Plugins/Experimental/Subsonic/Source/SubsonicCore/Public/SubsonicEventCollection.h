@@ -118,6 +118,12 @@ namespace UE::Subsonic::Core
 		// implementation is a no-op.
 		virtual void IsDataValid(const FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Validation::FSubsonicDataValidationContext>& OutValidationContext) const { }
 
+		// Whether the Inspector shows the member property PropertyName. Override to hide a member that
+		// applies only to some configurations of the action, such as a parameter set for one kind of
+		// Sound. A member marked ShowOnlyInnerProperties is asked about once for every field it flattens
+		// into the Inspector. Evaluated per frame. Base implementation shows every member.
+		virtual bool IsPropertyVisible(FName PropertyName) const { return true; }
+
 		// Per-action fixup hook, invoked on load and after a paste. Override to rebuild transient
 		// state derived from referenced assets (e.g. parameter interface metadata sourced from a
 		// USoundWave field). Base implementation is a no-op.

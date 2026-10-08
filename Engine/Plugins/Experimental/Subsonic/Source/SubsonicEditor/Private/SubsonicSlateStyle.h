@@ -95,6 +95,12 @@ namespace UE::Subsonic::Editor
 				Set("SubsonicEventCollection.DataRow", DataRowStyle);
 			}
 
+			// Inline action card body: it sits directly under an action row's header, so its top corners stay
+			// square where the two meet.
+			{
+				Set("SubsonicEventCollection.Card.Body", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x15, 0x15, 0x15)), FVector4(0.0f, 0.0f, 6.0f, 6.0f), FLinearColor(FColor(0x33, 0x33, 0x33)), 1.0f));
+			}
+
 			FSlateStyleRegistry::RegisterSlateStyle(*this);
 		}
 
