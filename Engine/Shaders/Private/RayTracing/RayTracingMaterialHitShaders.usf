@@ -677,13 +677,15 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 
 	float Dither = 0.5f;
 	bool bIsLumenPayload = PackedPayload.IsLumenPayload();
+	uint GPUSceneInstanceId = 0;
 	if (bIsLumenPayload)
 	{
 		// GetRandom() must be called before SetSceneInstanceIndex because they share the same storage
 		Dither = PackedPayload.GetRandom();
+		GPUSceneInstanceId = GetGPUSceneInstanceIdFromInstanceUserData();
 
 		PackedPayload.SetGeometryNormal(GeoNormal);
-		PackedPayload.SetSceneInstanceIndex(GetInstanceUserData());
+		PackedPayload.SetSceneInstanceIndex(GPUSceneInstanceId);
 	}
 
 	if (PackedPayload.IsMinimalPayloadMode())
@@ -786,7 +788,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	// Override packed payload with custom Lumen data
 	if (bIsLumenPayload)
 	{
-		PackedPayload.SetSceneInstanceIndex(GetInstanceUserData());
+		PackedPayload.SetSceneInstanceIndex(GPUSceneInstanceId);
 		PackedPayload.SetGeometryNormal(GeoNormal);
 	#if SUBSTRATE_GBUFFER_FORMAT==1
 		// RayCone isn't used by Lumen hit-lighting. Reuse Width to pass IOR back to RGS

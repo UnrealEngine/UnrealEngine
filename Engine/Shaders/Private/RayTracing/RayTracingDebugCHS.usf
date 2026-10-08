@@ -13,15 +13,13 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(RayTracingDebugMainCHS,
 {
 	Payload.HitT = RayTCurrent();
 
-	const uint GPUSceneInstanceId = GetInstanceUserData();
-
-	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
+	const uint GPUSceneInstanceId = GetGPUSceneInstanceIdFromInstanceUserData();
 
 	Payload.GPUSceneInstanceId = GPUSceneInstanceId;
 
 	Payload.TriangleIndex = PrimitiveIndex();
 
-	Payload.WorldNormal = GetGeometryNormalFromTriangleBaseAttributes(PrimitiveIndex(), GetClusterID());
+	Payload.WorldNormal = GetGeometryNormalFromTriangleBaseAttributes(PrimitiveIndex(), GetClusterID(), GPUSceneInstanceId);
 	Payload.InstanceIndex = InstanceIndex();
 	Payload.GeometryIndex = GeometryIndex();
 #if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS

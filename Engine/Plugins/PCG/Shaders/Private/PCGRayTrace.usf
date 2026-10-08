@@ -93,7 +93,8 @@ void PCGRayTraceCommon(int InRayIndex, float3 InOrigin, float3 InDirection, floa
 			TraceResult.GeometryIndex,
 			TraceResult.PrimitiveIndex);
 
-		const FInstanceSceneData InstanceData = GetInstanceSceneData(TraceResult.InstanceID);
+		const uint GPUSceneInstanceId = DecodeRayTracingInstanceId(TraceResult.InstanceID).GPUSceneInstanceId;
+		const FInstanceSceneData InstanceData = GetInstanceSceneData(GPUSceneInstanceId);
 		const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 
 		// First uint packed into InPrimitiveUVOffsets will be the offset into the TexCoords buffer.

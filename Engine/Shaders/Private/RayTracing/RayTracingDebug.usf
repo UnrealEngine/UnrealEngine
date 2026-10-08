@@ -273,31 +273,34 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		TraceRayInlineContext
 	);
 	
-	Payload.HitT = TraceRayResult.HitT;
+	if (TraceRayResult.IsHit())
+	{
+		Payload.HitT = TraceRayResult.HitT;
 
-	const uint GPUSceneInstanceId = TraceRayResult.InstanceID;
+		const uint GPUSceneInstanceId = DecodeRayTracingInstanceId(TraceRayResult.InstanceID).GPUSceneInstanceId;
 
-	Payload.GPUSceneInstanceId = GPUSceneInstanceId;
-	Payload.TriangleIndex = TraceRayResult.PrimitiveIndex;
+		Payload.GPUSceneInstanceId = GPUSceneInstanceId;
+		Payload.TriangleIndex = TraceRayResult.PrimitiveIndex;
 
-	float3 WorldNormal;
+		float3 WorldNormal;
 #if PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS
-	WorldNormal = TraceRayResult.WorldGeometryNormal;
+		WorldNormal = TraceRayResult.WorldGeometryNormal;
 #elif PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
-	WorldNormal = GetGeometryNormalFromInlineRayTracingTriangleAttributes(RayTracingSceneMetadata, TraceRayResult);
+		WorldNormal = GetGeometryNormalFromInlineRayTracingTriangleAttributes(RayTracingSceneMetadata, TraceRayResult, GPUSceneInstanceId);
 #else // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
-	WorldNormal = 0.0f;
+		WorldNormal = 0.0f;
 #endif // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
-	Payload.WorldNormal = WorldNormal;
-	Payload.InstanceIndex = TraceRayResult.InstanceIndex;
-	Payload.GeometryIndex = TraceRayResult.GeometryIndex;
+		Payload.WorldNormal = WorldNormal;
+		Payload.InstanceIndex = TraceRayResult.InstanceIndex;
+		Payload.GeometryIndex = TraceRayResult.GeometryIndex;
 #if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-	Payload.ClusterId = TraceRayResult.ClusterID;
+		Payload.ClusterId = TraceRayResult.ClusterID;
 #endif
 
-	if (TraceRayResult.bIsFrontFace)
-	{
-		Payload.SetFrontFace();
+		if (TraceRayResult.bIsFrontFace)
+		{
+			Payload.SetFrontFace();
+		}
 	}
 #else
 	TraceRay(

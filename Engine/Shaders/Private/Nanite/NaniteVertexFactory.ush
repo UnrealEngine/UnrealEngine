@@ -1280,7 +1280,8 @@ struct FVertexFactoryInput
 FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 RayDirection, float HitT, uint HitPrimitiveIndex, uint HitClusterID, FRayTracingIntersectionAttributes HitAttributes, uint HitKind, float4 SvPosition, out float3 WorldGeoNormal)
 {
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	const uint GPUSceneInstanceId = GetInstanceUserData();
+	const FDecodedRayTracingInstanceId DecodedInstanceId = DecodeRayTracingInstanceId(GetInstanceUserData());
+	const uint GPUSceneInstanceId = DecodedInstanceId.GPUSceneInstanceId;
 	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
 
 	FVertexFactoryInput Input = (FVertexFactoryInput)0;

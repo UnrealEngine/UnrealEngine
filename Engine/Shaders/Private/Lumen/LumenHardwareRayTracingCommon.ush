@@ -421,7 +421,8 @@ struct FLumenTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 		FHitGroupRootConstants HitData = HitGroupData[HitGroupIndex];
 
 #if MEGA_LIGHTS_LIGHTING_CHANNELS
-		FInstanceSceneData InstanceData = GetInstanceSceneData(Hit.InstanceID);
+		const uint GPUSceneInstanceId = DecodeRayTracingInstanceId(Hit.InstanceID).GPUSceneInstanceId;
+		FInstanceSceneData InstanceData = GetInstanceSceneData(GPUSceneInstanceId);
 		uint PrimLightingChannelMask = GetPrimitive_LightingChannelMask(InstanceData.PrimitiveId);
 
 		if ((LightingChannelMask & PrimLightingChannelMask) == 0)
@@ -521,7 +522,8 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 
 			FHitGroupRootConstants HitData = Context.HitGroupData[HitGroupIndex];
 
-			Payload.SetGPUSceneInstanceIndex(TraceResult.InstanceID);
+			const uint GPUSceneInstanceId = DecodeRayTracingInstanceId(TraceResult.InstanceID).GPUSceneInstanceId;
+			Payload.SetGPUSceneInstanceIndex(GPUSceneInstanceId);
 
 			uint MaterialShaderIndex = HitData.UserData & LUMEN_MATERIAL_SHADER_INDEX_MASK;
 			Payload.SetMaterialShaderIndex(MaterialShaderIndex);
@@ -545,7 +547,7 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 #if PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS
 				WorldNormal = TraceResult.WorldGeometryNormal;
 #elif PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
-				WorldNormal = GetGeometryNormalFromInlineRayTracingTriangleAttributes(Context.RayTracingSceneMetadata, TraceResult);
+				WorldNormal = GetGeometryNormalFromInlineRayTracingTriangleAttributes(Context.RayTracingSceneMetadata, TraceResult, GPUSceneInstanceId);
 #else // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
 				WorldNormal = 0.0f;
 #endif // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES

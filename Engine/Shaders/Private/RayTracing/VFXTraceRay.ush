@@ -38,7 +38,7 @@ struct FVFXTracePayload
 void InitVFXTracePayloadFromHitShader(FRayTracingIntersectionAttributes Attributes, out FVFXTracePayload OutPayload)
 {
 	OutPayload.HitT = RayTCurrent();
-	OutPayload.GPUSceneInstanceId = GetInstanceUserData();
+	OutPayload.GPUSceneInstanceId = GetGPUSceneInstanceIdFromInstanceUserData();
 	OutPayload.Barycentrics = Attributes.GetBarycentrics();
 
 	//Reconstruct world position.
@@ -90,7 +90,7 @@ void VfxTraceRayInline(
 	if (TraceResult.IsHit())
 	{
 		Payload.HitT = TraceResult.HitT;
-		Payload.GPUSceneInstanceId = TraceResult.InstanceID;
+		Payload.GPUSceneInstanceId = DecodeRayTracingInstanceId(TraceResult.InstanceID).GPUSceneInstanceId;
 		Payload.Barycentrics = TraceResult.Barycentrics;
 
 #if PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS

@@ -14,7 +14,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(LumenHardwareRayTracingMaterialCHS,
 {
 	Payload.HitT = RayTCurrent();
 
-	uint GPUSceneInstanceIndex = GetInstanceUserData();
+	uint GPUSceneInstanceIndex = GetGPUSceneInstanceIdFromInstanceUserData();
 	Payload.SetGPUSceneInstanceIndex(GPUSceneInstanceIndex);
 
 	uint MaterialShaderIndex = GetHitGroupUserData() & LUMEN_MATERIAL_SHADER_INDEX_MASK;

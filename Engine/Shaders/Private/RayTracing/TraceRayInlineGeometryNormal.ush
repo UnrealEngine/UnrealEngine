@@ -73,7 +73,8 @@ float3 GetGeometryNormalFromInlineRayTracingTriangleAttributes(
 
 float3 GetGeometryNormalFromInlineRayTracingTriangleAttributes(
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,
-	FTraceRayInlineResult TraceRayResult)
+	FTraceRayInlineResult TraceRayResult,
+	uint GPUSceneInstanceIndex)
 {
 	uint ClusterID = 0;
 #if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
@@ -82,12 +83,20 @@ float3 GetGeometryNormalFromInlineRayTracingTriangleAttributes(
 
 	return GetGeometryNormalFromInlineRayTracingTriangleAttributes(
 		RayTracingSceneMetadata,
-		TraceRayResult.InstanceID,
+		GPUSceneInstanceIndex,
 		TraceRayResult.InstanceContributionToHitGroupIndex,
 		TraceRayResult.GeometryIndex,
 		TraceRayResult.PrimitiveIndex,
 		ClusterID,
 		(float3x3)TraceRayResult.WorldToObject3x4);
+}
+
+float3 GetGeometryNormalFromInlineRayTracingTriangleAttributes(
+	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,
+	FTraceRayInlineResult TraceRayResult)
+{
+	const uint GPUSceneInstanceIndex = DecodeRayTracingInstanceId(TraceRayResult.InstanceID).GPUSceneInstanceId;
+	return GetGeometryNormalFromInlineRayTracingTriangleAttributes(RayTracingSceneMetadata, TraceRayResult, GPUSceneInstanceIndex);
 }
 
 #endif // PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
