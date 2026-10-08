@@ -62,8 +62,7 @@ int32 FCodecFormatHelper::FindSupportedFormats(ID3D12Device* InD3D12Device)
 	ID3D12Device* DxDevice = InD3D12Device;
 	if (!DxDevice)
 	{
-		// Not D3D 12, nothing to do.
-		if (RHIGetInterfaceType() != ERHIInterfaceType::D3D12)
+		if (GDynamicRHI == nullptr || RHIGetInterfaceType() != ERHIInterfaceType::D3D12)
 		{
 			return 0;
 		}
