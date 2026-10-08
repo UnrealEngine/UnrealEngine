@@ -27,26 +27,14 @@ static EPerformanceStageLabel ResolveStageLabel(const UMetaHumanPerformance* Per
 
     if (Performance->InputType == EDataInputType::MonoFootage)
     {
-        if (BroadcastStageIndex == 1)
+        if (Performance->bBodyTracking)
         {
-            return Performance->bFaceTracking
-                ? EPerformanceStageLabel::FaceSolve
-                : EPerformanceStageLabel::Unknown;
+            return EPerformanceStageLabel::BodySolve;
         }
 
-        if (BroadcastStageIndex > 1)
-        {
-            if (Performance->bBodyTracking)
-            {
-                return EPerformanceStageLabel::BodySolve;
-            }
-
-            return Performance->bFaceTracking
-                ? EPerformanceStageLabel::FaceSolve
-                : EPerformanceStageLabel::Unknown;
-        }
-
-        return EPerformanceStageLabel::Unknown;
+        return Performance->bFaceTracking
+            ? EPerformanceStageLabel::FaceSolve
+            : EPerformanceStageLabel::Unknown;
     }
 
     if (Performance->SolveType == ESolveType::Preview)
