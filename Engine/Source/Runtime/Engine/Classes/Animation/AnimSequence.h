@@ -437,6 +437,12 @@ public:
 	ENGINE_API void GetBonePose(struct FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, bool bForceUseRawData = false) const;
 
 #if WITH_EDITORONLY_DATA
+	/** Evaluates this sequence as a preview base pose. Additive sequences are sampled from source data so they yield their source pose rather than
+	 *  their baked delta; without source data (CanEvaluateRawAnimationData() is false, e.g. cooked assets) the baked delta is returned. */
+	ENGINE_API void GetPreviewBasePose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const;
+#endif
+
+#if WITH_EDITORONLY_DATA
 protected:
 	ENGINE_API void UpdateCompressedCurveName(const FName& OldCurveName, const FName& NewCurveName);
 #endif

@@ -731,7 +731,8 @@ class UAnimMontage : public UAnimCompositeBase
 	TEnumAsByte<ERootMotionRootLock::Type> RootMotionRootLock;
 
 #if WITH_EDITORONLY_DATA
-	/** Preview Base pose for additive BlendSpace **/
+	/** Full-body pose the additive tracks are previewed on top of (editor only). If an additive sequence with source data is chosen, its source pose
+	 *  is used. **/
 	UPROPERTY(EditAnywhere, Category = AdditiveSettings)
 	TObjectPtr<UAnimSequence> PreviewBasePose;
 #endif // WITH_EDITORONLY_DATA

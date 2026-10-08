@@ -188,7 +188,7 @@ void FAnimSingleNodeInstanceProxy::InternalBlendSpaceEvaluatePose(class UBlendSp
 		{
 			FAnimExtractContext Context(static_cast<double>(PreviewPoseCurrentTime));
 			Context.InterpolationOverride = InterpolationOverride;
-			BlendSpace->PreviewBasePose->GetBonePose(AnimationPoseData, Context);
+			BlendSpace->PreviewBasePose->GetPreviewBasePose(AnimationPoseData, Context);
 		}
 		else
 #endif // WITH_EDITORONLY_DATA
@@ -405,7 +405,7 @@ void FAnimNode_SingleNode::Evaluate_AnyThread(FPoseContext& Output)
 #if WITH_EDITORONLY_DATA
 				if (bCanProcessAdditiveAnimationsLocal && Composite->PreviewBasePose)
 				{
-					Composite->PreviewBasePose->GetAdditiveBasePose(OutputAnimationPoseData, ExtractionContext);
+					Composite->PreviewBasePose->GetPreviewBasePose(OutputAnimationPoseData, ExtractionContext);
 				}
 				else
 #endif
@@ -456,7 +456,7 @@ void FAnimNode_SingleNode::Evaluate_AnyThread(FPoseContext& Output)
 						FAnimationPoseData LocalAnimationPoseData = { LocalSourcePose, LocalSourceCurve, LocalSourceAttributes };
 						FAnimExtractContext Context(static_cast<double>(Proxy->CurrentTime));
 						Context.InterpolationOverride = Proxy->InterpolationOverride;
-						Montage->PreviewBasePose->GetBonePose(LocalAnimationPoseData, Context);
+						Montage->PreviewBasePose->GetPreviewBasePose(LocalAnimationPoseData, Context);
 					}
 					else
 #endif // WITH_EDITORONLY_DATA

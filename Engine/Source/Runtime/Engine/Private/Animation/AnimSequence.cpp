@@ -1963,6 +1963,15 @@ void UAnimSequence::GetBonePose_Additive(FAnimationPoseData& OutAnimationPoseDat
 	UE::Anim::Attributes::ConvertToAdditive(BaseAttributes, OutAttributes);
 }
 
+#if WITH_EDITORONLY_DATA
+void UAnimSequence::GetPreviewBasePose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext) const
+{
+	// Only an additive's compressed data differs from its source pose (it holds the baked delta), so only additives need raw sampling.
+	const bool bForceUseRawData = IsValidAdditive() && CanEvaluateRawAnimationData();
+	GetBonePose(OutAnimationPoseData, ExtractionContext, bForceUseRawData);
+}
+#endif
+
 static void GetSequencePose(FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, const UAnimSequence &Seq, int32 FrameIndex, bool bForceUseRawData)
 {
 	const double Fraction = (Seq.GetNumberOfSampledKeys() > 0) ? FMath::Clamp<double>((double)FrameIndex / (double)Seq.GetNumberOfSampledKeys(), 0.0, 1.0) : 0.0;
