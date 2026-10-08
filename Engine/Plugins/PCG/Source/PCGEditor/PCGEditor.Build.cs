@@ -51,6 +51,7 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings",
 					"Entity",
 					"EntityLevel",
+					"VerseNative",
 					"EditorFramework",
 					"EditorScriptingUtilities",
 					"EditorStyle",
