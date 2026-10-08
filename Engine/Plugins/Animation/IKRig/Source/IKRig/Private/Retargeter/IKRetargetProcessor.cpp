@@ -11,6 +11,7 @@
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Retargeter/RetargetOps/CopyBasePoseOp.h"
 #include "Retargeter/RetargetOps/ScaleSourceOp.h"
 #include "Retargeter/RetargetOps/RetargetCurvesOp.h"
@@ -19,6 +20,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetProcessor)
 
 DEFINE_STAT(STAT_Anim_RetargetProcessorRun);
+
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
 #define LOCTEXT_NAMESPACE "IKRetargetProcessor"
 
@@ -1288,6 +1291,7 @@ void FIKRetargetProcessor::Initialize(const FRetargetInitParameters& Params)
 TArray<FTransform>& FIKRetargetProcessor::RunRetargeter(const FRetargetRunParameters& Params)
 {
 	SCOPE_CYCLE_COUNTER(STAT_Anim_RetargetProcessorRun);
+	CSV_SCOPED_TIMING_STAT(Animation, IKRetargetProcessorRun);
 
 	if (!ensure(Params.SourceGlobalPose))
 	{

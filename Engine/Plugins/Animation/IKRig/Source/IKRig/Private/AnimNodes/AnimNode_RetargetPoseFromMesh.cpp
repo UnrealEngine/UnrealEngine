@@ -7,10 +7,14 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_RetargetPoseFromMesh)
 
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
+
+DECLARE_CYCLE_STAT(TEXT("IK Retarget PreUpdate"), STAT_IKRetargetPreUpdate, STATGROUP_Anim);
 
 void FAnimNode_RetargetPoseFromMesh::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
@@ -74,9 +78,10 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Evaluate_AnyThread)
 	SCOPE_CYCLE_COUNTER(STAT_IKRetarget);
+	CSV_SCOPED_TIMING_STAT(Animation, IKRetargetEval);
 
 	// editor profiling
-#ifdef WITH_EDITOR
+#if WITH_EDITOR
 	double StartTime = FPlatformTime::Seconds();
 #endif
 
@@ -261,6 +266,8 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstance)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(PreUpdate)
+	SCOPE_CYCLE_COUNTER(STAT_IKRetargetPreUpdate);
+	CSV_SCOPED_TIMING_STAT(Animation, IKRetargetPreUpdate);
 
 	auto GetPoseToRetargetFromSourceMesh = [this](const USkeletalMeshComponent* TargetMeshComponent)
 	{
