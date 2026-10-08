@@ -1,9 +1,0 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
-
-#pragma once
-
-static const float GAUSSIAN_SPLAT_RADIUS = 2.0f;
-static const float GAUSSIAN_SPLAT_RADIUS_SQUARED = GAUSSIAN_SPLAT_RADIUS * GAUSSIAN_SPLAT_RADIUS;
-static const float GAUSSIAN_SPLAT_COVARIANCE_DILATION = 0.3f;
-static const float GAUSSIAN_SPLAT_MAX_SIZE_PIXELS = 4096.0f;
-static const float GAUSSIAN_SPLAT_MIN_TRANSMITTANCE = 1.0e-4f;

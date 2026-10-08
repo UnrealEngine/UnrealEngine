@@ -1,0 +1,85 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+#include "/Engine/Private/Nanite/NaniteHZBCull.ush"
+
+#include "GaussianSplatCommon.ush"
+
+// Transform
+float4x4 LocalToWorld;
+
+// Clusters
+uint NumClusters;
+float PointScaleFactor;
+StructuredBuffer<FGaussianSplatCluster> ClusterBuffer;
+
+// Output
+RWBuffer<uint> RWClusterOutputBuffer;
+RWBuffer<uint> RWClusterCount;
+
+#ifndef GAUSSIAN_SPLAT_USE_WAVE_OPS
+#define GAUSSIAN_SPLAT_USE_WAVE_OPS 0
+#endif
+
+[numthreads(THREADGROUP_SIZE_1D, 1, 1)]
+void MainCS(
+	uint3 GroupId : SV_GroupID,
+	uint GroupThreadIndex : SV_GroupIndex
+)
+{
+	const uint ClusterIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE_1D);
+	if (ClusterIndex >= NumClusters)
+	{
+		return;
+	}
+
+	const FGaussianSplatCluster Cluster = ClusterBuffer[ClusterIndex];
+
+	const float3 RelativeWorldOrigin = LocalToWorld[3].xyz;
+	const float3 TranslatedWorldOrigin = DFFastToTranslatedWorld(
+		DFFromTileOffset_Hack(MakeLWCVector3(PrimaryView.ViewTilePosition, RelativeWorldOrigin)),
+		PrimaryView.PreViewTranslation);
+
+	float4x4 LocalToTranslatedWorld = LocalToWorld;
+	LocalToTranslatedWorld[3] = float4(TranslatedWorldOrigin, LocalToWorld[3].w);
+
+	const float3 BoundsCenter = 0.5f * (Cluster.BoundsMax + Cluster.BoundsMin);
+	const float3 BoundsExtent = 0.5f * (Cluster.BoundsMax - Cluster.BoundsMin) * max(1.0f, PointScaleFactor);
+
+	const FFrustumCullData Cull = BoxCullFrustum(
+		BoundsCenter,
+		BoundsExtent,
+		LocalToTranslatedWorld,
+		PrimaryView.TranslatedWorldToClip,
+		PrimaryView.ViewToClip,
+		IsOrthoProjection(PrimaryView.ViewToClip),
+		true,
+		false);
+
+	const bool bVisible = Cull.bIsVisible;
+
+#if GAUSSIAN_SPLAT_USE_WAVE_OPS
+	const uint WaveWriteOffset  = WavePrefixCountBits(bVisible);
+	const uint WaveVisibleCount = WaveActiveCountBits(bVisible);
+
+	uint Offset = 0;
+	if (WaveIsFirstLane() && WaveVisibleCount > 0)
+	{
+		InterlockedAdd(RWClusterCount[0], WaveVisibleCount, Offset);
+	}
+	Offset = WaveReadLaneFirst(Offset);
+
+	if (bVisible)
+	{
+		RWClusterOutputBuffer[Offset + WaveWriteOffset] = ClusterIndex;
+	}
+#else
+	if (bVisible)
+	{
+		uint WriteIndex = 0;
+		InterlockedAdd(RWClusterCount[0], 1u, WriteIndex);
+		RWClusterOutputBuffer[WriteIndex] = ClusterIndex;
+	}
+#endif
+}

@@ -3,6 +3,9 @@
 #include "GaussianSplat.h"
 #include "GaussianSplatCommon.h"
 #include "GaussianSplatBuilder.h"
+#include "GaussianSplatCustomVersion.h"
+#include "GaussianSplatMortonOrder.h"
+#include "GaussianSplatClusterBuilder.h"
 #include "GaussianSplatRenderResource.h"
 
 #include "EditorFramework/AssetImportData.h"
@@ -16,7 +19,7 @@
 #endif
 
 // Key for the gaussian derived data
-#define GAUSSIANSPLAT_DERIVED_DATA_VERSION TEXT("C3E96D17F40A4B2D8E71B5326A9CF0D5")
+#define GAUSSIANSPLAT_DERIVED_DATA_VERSION TEXT("576EB31D180842E1A44F1E96E9ECA6B3")
 
 namespace GaussianSplatPrivate
 {
@@ -62,14 +65,31 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
+	Ar.UsingCustomVersion(FGaussianSplatCustomVersion::GUID);
+
 	// Serialize for targets that include editor data
 #if WITH_EDITORONLY_DATA
 	if (Ar.IsFilterEditorOnly() == false)
 	{
+		if (Ar.IsLoading())
+		{
+			ReleaseResourceAndWait();
+		}
+
 		FGaussianSplatFormatFloat& EditorData = GetEditorData();
 		EditorData.Serialize(Ar, NumSplats, GetSHDimension());
 
-		CacheDerivedData();
+		// Upgrade in-memory representation to MortonOrder version
+		if (Ar.IsLoading() && Ar.IsPersistent() && Ar.CustomVer(FGaussianSplatCustomVersion::GUID) < FGaussianSplatCustomVersion::MortonOrder)
+		{
+			GaussianSplat::SortMortonOrder(EditorData.BaseData, EditorData.SHData, GetSHDimension());
+			bUpgradedOnLoad = true;
+		}
+
+		if (Ar.IsLoading())
+		{
+			CacheDerivedData();
+		}
 	}
 #endif
 
@@ -91,6 +111,19 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 }
 
 #if WITH_EDITORONLY_DATA
+void UGaussianSplat::PostLoad()
+{
+	Super::PostLoad();
+
+	if (bUpgradedOnLoad)
+	{
+		bUpgradedOnLoad = false;
+		MarkPackageDirty();
+
+		UE_LOGF(LogTemp, Warning, "Gaussian splat asset '%ls' was built with an older version. Resave to upgrade the asset.", *GetPathName());
+	}
+}
+
 void UGaussianSplat::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 {
 	Super::AppendToClassSchema(Context);
@@ -122,11 +155,19 @@ void UGaussianSplat::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UGaussianSplat, bUseQuantizedFormat))
+	// Disable derived data build during interactive edits
+	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
 	{
+		return;
+	}
+
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UGaussianSplat, bUseQuantizedFormat) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UGaussianSplat, ClusterGrouping) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UGaussianSplat, MaxSplatsPerCluster))
+	{
+		ReleaseResourceAndWait();
 		CacheDerivedData();
-		Resource = nullptr;
 		GetOnDataChanged().Broadcast(this);
 	}
 }
@@ -188,10 +229,26 @@ TSharedPtr<FGaussianSplatRenderResource> UGaussianSplat::GetResource() const
 }
 
 #if WITH_EDITORONLY_DATA
+void UGaussianSplat::ReleaseResourceAndWait()
+{
+	if (Resource.IsValid())
+	{
+		Resource = nullptr;
+
+		if (IsInGameThread())
+		{
+			ReleaseResourcesFence.BeginFence();
+			ReleaseResourcesFence.Wait();
+		}
+	}
+}
+
 void UGaussianSplat::SetData(FGaussianSplatBuilder& InBuilder)
 {
 	Modify();
 	MarkPackageDirty();
+
+	ReleaseResourceAndWait();
 
 	FGaussianSplatFormatFloat& EditorData = GetEditorData();
 	if (InBuilder.IsValid())
@@ -215,7 +272,6 @@ void UGaussianSplat::SetData(FGaussianSplatBuilder& InBuilder)
 
 	CacheDerivedData();
 
-	Resource = nullptr;
 	GetOnDataChanged().Broadcast(this);
 }
 
@@ -228,8 +284,8 @@ void UGaussianSplat::SetUseQuantizedFormat(bool bValue)
 	Modify();
 	MarkPackageDirty();
 	bUseQuantizedFormat = bValue;
+	ReleaseResourceAndWait();
 	CacheDerivedData();
-	Resource = nullptr;
 	GetOnDataChanged().Broadcast(this);
 }
 
@@ -239,6 +295,13 @@ UGaussianSplat::FOnDataChanged& UGaussianSplat::GetOnDataChanged()
 	return OnDataChanged;
 }
 
+UScriptStruct* UGaussianSplat::GetRuntimeFormatStruct() const
+{
+	return bUseQuantizedFormat
+		? FGaussianSplatFormatQuantized::StaticStruct()
+		: FGaussianSplatFormatFloat::StaticStruct();
+}
+
 FString UGaussianSplat::BuildDerivedDataKey() const
 {
 	FString KeySuffix;
@@ -246,7 +309,9 @@ FString UGaussianSplat::BuildDerivedDataKey() const
 	// Append basic information
 	KeySuffix.AppendInt(NumSplats);
 	KeySuffix.AppendInt(SHDegree);
-	KeySuffix.Append(FGaussianSplatFormatQuantized::StaticStruct()->GetFullName());
+	KeySuffix.Append(GetRuntimeFormatStruct()->GetFullName());
+	KeySuffix.Append(UEnum::GetValueAsString(ClusterGrouping));
+	KeySuffix.AppendInt(MaxSplatsPerCluster);
 
 	// Hash the rest of the information
 	//-TODO: Not including the bounds, if everything else is the same I don't think we need to include it
@@ -265,39 +330,57 @@ FString UGaussianSplat::BuildDerivedDataKey() const
 
 void UGaussianSplat::BuildDerivedData()
 {
-	RuntimeDataStruct.InitializeAs(FGaussianSplatFormatQuantized::StaticStruct(), nullptr);
-	RuntimeDataStruct.Get<FGaussianSplatFormatQuantized>().Build(GetEditorData(), NumSplats, GetSHDimension());
+	if (NumSplats <= 0)
+	{
+		RuntimeDataStruct.InitializeAs(GetRuntimeFormatStruct(), nullptr);
+		return;
+	}
+
+	const FGaussianSplatFormatFloat& EditorData = GetEditorData();
+	const int32 SHDimension = GetSHDimension();
+
+	if (bUseQuantizedFormat)
+	{
+		RuntimeDataStruct.InitializeAs(FGaussianSplatFormatQuantized::StaticStruct(), nullptr);
+		RuntimeDataStruct.Get<FGaussianSplatFormatQuantized>().Build(EditorData, NumSplats, SHDimension);
+	}
+	else
+	{
+		RuntimeDataStruct = EditorDataStruct;
+	}
+
+	GaussianSplat::BuildClusters(
+		EditorData, NumSplats, MaxSplatsPerCluster, ClusterGrouping,
+		RuntimeDataStruct.Get<FGaussianSplatFormat>().Clusters);
+
+	// TODO: LOD Build
 }
 
 void UGaussianSplat::CacheDerivedData()
 {
-	RuntimeDataStruct = EditorDataStruct;
-
-	// If we generate derived data load / generate it
-	if (bUseQuantizedFormat)
+	if (!bUseQuantizedFormat)
 	{
-		const FString DerivedDataKey = BuildDerivedDataKey();
+		BuildDerivedData();
+		return;
+	}
 
-		TArray<uint8> DerivedDataBytes;
-		if (GetDerivedDataCacheRef().GetSynchronous(*DerivedDataKey, DerivedDataBytes, GetPathName()))
-		{
-			// We only store the compressed format right now
-			FMemoryReader Reader(DerivedDataBytes);
-			//FName FormatName;
-			//FormatName << Reader;
+	const FString DerivedDataKey = BuildDerivedDataKey();
 
-			RuntimeDataStruct.InitializeAs(FGaussianSplatFormatQuantized::StaticStruct(), nullptr);
-			RuntimeDataStruct.Get<FGaussianSplatFormat>().DerivedDataRead(Reader);
-		}
-		else
-		{
-			// Need to build the derived data
-			BuildDerivedData();
+	TArray<uint8> DerivedDataBytes;
+	if (GetDerivedDataCacheRef().GetSynchronous(*DerivedDataKey, DerivedDataBytes, GetPathName()))
+	{
+		FMemoryReader Reader(DerivedDataBytes);
 
-			FMemoryWriter Writer(DerivedDataBytes);
-			RuntimeDataStruct.Get<FGaussianSplatFormat>().DerivedDataWrite(Writer);
-			GetDerivedDataCacheRef().Put(*DerivedDataKey, DerivedDataBytes, GetPathName());
-		}
+		RuntimeDataStruct.InitializeAs(GetRuntimeFormatStruct(), nullptr);
+		RuntimeDataStruct.Get<FGaussianSplatFormat>().DerivedDataRead(Reader);
+	}
+	else
+	{
+		BuildDerivedData();
+
+		FMemoryWriter Writer(DerivedDataBytes);
+		RuntimeDataStruct.Get<FGaussianSplatFormat>().DerivedDataWrite(Writer);
+		GetDerivedDataCacheRef().Put(*DerivedDataKey, DerivedDataBytes, GetPathName());
 	}
 }
 #endif //WITH_EDITORONLY_DATA

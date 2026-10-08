@@ -36,6 +36,7 @@ public:
 	virtual void PostInitProperties() override;
 	virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITORONLY_DATA
+	virtual void PostLoad() override;
 	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif
@@ -84,6 +85,11 @@ public:
 
 private:
 #if WITH_EDITORONLY_DATA
+	UScriptStruct* GetRuntimeFormatStruct() const;
+
+	// Drops the render resource and waits for the release to complete
+	void ReleaseResourceAndWait();
+
 	// Builds the key to look up into the derived data cache
 	FString BuildDerivedDataKey() const;
 
@@ -118,10 +124,20 @@ private:
 #if WITH_EDITORONLY_DATA
 	// Compress the runtime data. PostEditChangeProperty rebuilds the derived data when this changes.
 	UPROPERTY(EditAnywhere, Category = "Splat Data")
-	bool bUseQuantizedFormat = false;
+	bool bUseQuantizedFormat = true;
+
+	// How the runtime splats are grouped into clusters for culling.
+	UPROPERTY(EditAnywhere, Category = "Splat Data")
+	EGaussianSplatClusterGrouping ClusterGrouping = EGaussianSplatClusterGrouping::Sequential;
+
+	// Maximum splats allowed per cluster.
+	UPROPERTY(EditAnywhere, Category = "Splat Data", meta = (ClampMin = "16", ClampMax = "1024"))
+	int32 MaxSplatsPerCluster = 64;
 
 	// Always FGaussianSplatFormatFloat and uses custom serialization for performance
 	FSharedStruct EditorDataStruct;
+
+	bool bUpgradedOnLoad = false;
 #endif
 	FSharedStruct RuntimeDataStruct;
 	mutable TSharedPtr<FGaussianSplatRenderResource> Resource;

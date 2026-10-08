@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#include "GaussianSplatDefinitions.h"
+
 #include "GaussianSplatCommon.generated.h"
 
 // Coordinate space used for SH evaluation.
@@ -20,9 +22,21 @@ enum class EGaussianSplatCoordinateSpace : uint8
 	RH_RDF UMETA(DisplayName = "Right Handed - X=Right Y=Down Z=Forward"),
 };
 
+// Splat cluster grouping
+UENUM()
+enum class EGaussianSplatClusterGrouping : uint8
+{
+	// Disabled
+	None UMETA(DisplayName = "None"),
+
+	// Sequential grouping
+	Sequential UMETA(DisplayName = "Sequential"),
+};
+
 namespace GaussianSplatCommon
 {
 	static constexpr int32 MaxSupportedSHDegree = 3;
+	static constexpr float SplatBoundsScale = UE_SQRT_2 * GAUSSIAN_SPLAT_RADIUS;
 
 	inline int32 GetSHDimension(int32 SHDegree)
 	{

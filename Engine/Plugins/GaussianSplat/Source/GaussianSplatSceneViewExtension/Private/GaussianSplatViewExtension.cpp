@@ -60,8 +60,8 @@ FGaussianSplatRenderProxy* CreateRenderProxy(const UGaussianSplatComponent* Comp
 	}
 
 	// Extract compression values
-	const FSharedStruct& CpuData = Resource->GetCpuData();
-	const FGaussianSplatFormatQuantized* QuantizedFormat = CpuData.GetPtr<FGaussianSplatFormatQuantized>();
+	const FSharedStruct& RuntimeData = Resource->GetRuntimeData();
+	const FGaussianSplatFormatQuantized* QuantizedFormat = RuntimeData.GetPtr<FGaussianSplatFormatQuantized>();
 	Proxy->BufferFormat = QuantizedFormat != nullptr ? 1u : 0u;
 	if (QuantizedFormat)
 	{
@@ -277,7 +277,7 @@ void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FScene
 
 void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponent* Component)
 {
-	if (!IsValid(Component->Asset) || RegisteredComponents.Contains(Component))
+	if (!Component->HasValidSplatData() || RegisteredComponents.Contains(Component))
 	{
 		return;
 	}
@@ -289,17 +289,24 @@ void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponen
 	{
 		TUniquePtr<FGaussianSplatRenderProxy> RenderProxy(CreateRenderProxy(Component));
 		TSharedPtr<FGaussianSplatRenderResource> Resource = Component->Asset->GetResource();
+		bool bDebugDisableClustering = RenderProxy->NumSplats != (Component->Asset->GetNumSplats());
 
 		ENQUEUE_RENDER_COMMAND(FAddGaussianSplatRenderProxy)(
 			[
 				WeakThis = AsWeak(),
 				UniqueID,
 				RenderProxy = MoveTemp(RenderProxy),
-				Resource
+				Resource,
+				bDebugDisableClustering
 			](FRHICommandList& RHICmdList) mutable
 			{
-				RenderProxy->GpuBuffer = Resource->GetGpuBuffer();
-				RenderProxy->GpuDataStride = Resource->GetGpuDataStride();
+				RenderProxy->GpuBuffer = Resource->GetSplatBuffer();
+				RenderProxy->GpuDataStride = Resource->GetSplatStride();
+				if (!bDebugDisableClustering)
+				{
+					RenderProxy->ClusterBuffer = Resource->GetClusterBuffer();
+					RenderProxy->NumClusters = Resource->GetNumClusters();
+				}
 
 				TSharedPtr<FGaussianSplatViewExtension> This = StaticCastWeakPtr<FGaussianSplatViewExtension>(WeakThis).Pin();
 				if (This.IsValid())

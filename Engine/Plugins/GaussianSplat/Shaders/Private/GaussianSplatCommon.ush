@@ -2,13 +2,21 @@
 
 #pragma once
 
-#include "/Plugin/GaussianSplat/Public/GaussianSplatDefinitions.ush"
+#include "/Plugin/GaussianSplat/Shared/GaussianSplatDefinitions.h"
 
 struct FShadedGaussianSplatData
 {
 	float4 Position;
 	float4 Axes;
 	float4 Color;
+};
+
+struct FGaussianSplatCluster
+{
+	float3 BoundsMin;
+	uint   SplatOffset;
+	float3 BoundsMax;
+	uint   SplatCount;
 };
 
 uint GaussianSplatPackHalf2(float2 V)

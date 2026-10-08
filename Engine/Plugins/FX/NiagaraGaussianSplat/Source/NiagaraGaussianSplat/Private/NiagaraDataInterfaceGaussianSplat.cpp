@@ -138,7 +138,7 @@ namespace NDIGaussianSplatLocal
 		const int32 NumSplats = InstanceData->Resource->GetNumSplats();
 		const int32 IndexClamp = FMath::Max(NumSplats - 1, 0);
 
-		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetCpuData();
+		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetRuntimeData();
 		if (const FGaussianSplatFormatFloat* FloatFormat = CpuSplatData.GetPtr<FGaussianSplatFormatFloat>())
 		{
 			for (int32 i = 0; i < Context.GetNumInstances(); ++i)
@@ -155,7 +155,7 @@ namespace NDIGaussianSplatLocal
 		}
 		else if (const FGaussianSplatFormatQuantized* QuantizedFormat = CpuSplatData.GetPtr<FGaussianSplatFormatQuantized>())
 		{
-			const uint32 SplatDataStride = InstanceData->Resource->GetGpuDataStride();
+			const uint32 SplatDataStride = InstanceData->Resource->GetSplatStride();
 			for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 			{
 				const int32 RawIndex = InIndex.GetAndAdvance();
@@ -194,7 +194,7 @@ namespace NDIGaussianSplatLocal
 		FNDIInputParam<FVector3f>	InDirection(Context);
 		FNDIOutputParam<FVector3f>	OutColor(Context);
 
-		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetCpuData();
+		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetRuntimeData();
 
 		const int32 NumSplats	= InstanceData->Resource->GetNumSplats();
 		const int32 IndexClamp	= FMath::Max(NumSplats - 1, 0);
@@ -234,7 +234,7 @@ namespace NDIGaussianSplatLocal
 			}
 			else if (QuantizedFormat)
 			{
-				const uint32 ReadOffset = Index * InstanceData->Resource->GetGpuDataStride();
+				const uint32 ReadOffset = Index * InstanceData->Resource->GetSplatStride();
 
 				uint32 PackedColor;
 				FMemory::Memcpy(&PackedColor, &QuantizedFormat->Data[(ReadOffset + FGaussianSplatShared::EQuantized_ColorOpacityOffset) / sizeof(uint32)], sizeof(uint32));
@@ -552,7 +552,7 @@ void UNiagaraDataInterfaceGaussianSplat::SetShaderParameters(const FNiagaraDataI
 	FInstanceData_RenderThread& InstanceData = DIProxy.PerInstanceData_RenderThread.FindChecked(Context.GetSystemInstanceID());
 
 	FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
-	FRDGBufferRef RDGBuffer = GraphBuilder.RegisterExternalBuffer(InstanceData.Resource->GetGpuBuffer());
+	FRDGBufferRef RDGBuffer = GraphBuilder.RegisterExternalBuffer(InstanceData.Resource->GetSplatBuffer());
 	FRDGBufferSRVRef RDGBufferSRV = GraphBuilder.CreateSRV(RDGBuffer);
 
 	FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<FShaderParameters>();
@@ -563,10 +563,10 @@ void UNiagaraDataInterfaceGaussianSplat::SetShaderParameters(const FNiagaraDataI
 	ShaderParameters->SHDegree			= FMath::Min(InstanceData.Resource->GetSHDegree(), InstanceData.MaxSHDegree);
 	ShaderParameters->SHCoordinateSpace = static_cast<int32>(InstanceData.Resource->GetSHCoordinateSpace());
 
-	ShaderParameters->SplatDataStride	= InstanceData.Resource->GetGpuDataStride();
+	ShaderParameters->SplatDataStride	= InstanceData.Resource->GetSplatStride();
 	ShaderParameters->SplatData			= RDGBufferSRV;
 
-	if (const FGaussianSplatFormatQuantized* QuantizedFormat = InstanceData.Resource->GetCpuData().GetPtr<FGaussianSplatFormatQuantized>())
+	if (const FGaussianSplatFormatQuantized* QuantizedFormat = InstanceData.Resource->GetRuntimeData().GetPtr<FGaussianSplatFormatQuantized>())
 	{
 		ShaderParameters->SplatFormat		= 1;
 		ShaderParameters->PositionScale		= QuantizedFormat->PositionScaleBias[0];

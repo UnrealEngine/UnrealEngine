@@ -30,18 +30,23 @@ public:
 	int32 GetSHDegree() const { return SHDegree; }
 	EGaussianSplatCoordinateSpace GetSHCoordinateSpace() const { return SHCoordinateSpace; }
 
-	uint32 GetGpuDataStride() const { return GpuDataStride; }
+	uint32 GetSplatStride() const { return SplatStride; }
 
-	static UE_API uint64 GetGpuDataStrideForFloatBuffer(int32 SHDimension);
-	static UE_API uint64 GetGpuDataStrideForQuantizedBuffer(int32 SHDimension);
+	// Zero when the asset was built without clustering
+	uint32 GetNumClusters() const { return NumClusters; }
+
+	static UE_API uint64 GetSplatStrideForFormat(int32 SHDimension, bool bQuantizedFormat);
 
 	static UE_API uint64 GetByteAddressBufferMaxInBytes();
 
-	// Get Cpu accessible data, not guaranteed to be valid
-	const FSharedStruct& GetCpuData() const { return ResourceData; }
+	// Get the runtime data struct backing both buffers, not guaranteed to be valid
+	const FSharedStruct& GetRuntimeData() const { return ResourceData; }
 
-	// Get Gpu accessible data, only valid on the render thread(s)
-	const TRefCountPtr<FRDGPooledBuffer>& GetGpuBuffer() { check(IsInRenderingThread() || IsInParallelRenderingThread()); return GpuBuffer; }
+	// Gpu accessible data, only valid on the render thread(s)
+	const TRefCountPtr<FRDGPooledBuffer>& GetSplatBuffer() { check(IsInRenderingThread() || IsInParallelRenderingThread()); return SplatBuffer; }
+
+	// Null when the asset was built without clustering
+	const TRefCountPtr<FRDGPooledBuffer>& GetClusterBuffer() { check(IsInRenderingThread() || IsInParallelRenderingThread()); return ClusterBuffer; }
 
 	// Returns a pointer to an empty resource
 	// Can be used to bind valid data to the GPU in the case of needing dummy data
@@ -52,8 +57,18 @@ public:
 	static void ReleaseEmptyResource();
 
 private:
-	// Binds a placeholder buffer
-	void InitNullRHI(FRHICommandListBase& RHICmdList);
+	// Callers outside the class pick a format through GetSplatStrideForFormat
+	static uint64 GetSplatStrideForFloatFormat(int32 SHDimension);
+	static uint64 GetSplatStrideForQuantizedFormat(int32 SHDimension);
+
+	// Allocates placeholder buffer to avoid binding failure
+	void InitNullBuffer(FRHICommandListBase& RHICmdList);
+
+	// Allocates GPU buffer for splat data
+	bool InitSplatBuffer(FRHICommandListBase& RHICmdList);
+
+	// Allocates GPU buffer for cluster data
+	void InitClusterBuffer(FRHICommandListBase& RHICmdList);
 
 	FString CreateAllocationFailureString(uint64 RequiredBytes, uint64 MaxBytes) const;
 
@@ -64,8 +79,10 @@ private:
 	FSharedStruct	ResourceData;
 	FName			AssetName;
 
-	uint32							GpuDataStride = 0;
-	TRefCountPtr<FRDGPooledBuffer>	GpuBuffer;
+	uint32							SplatStride = 0;
+	uint32							NumClusters = 0;
+	TRefCountPtr<FRDGPooledBuffer>	SplatBuffer;
+	TRefCountPtr<FRDGPooledBuffer>	ClusterBuffer;
 };
 
 #undef UE_API
