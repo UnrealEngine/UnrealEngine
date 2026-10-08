@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { action, makeObservable, observable, runInAction, when } from "mobx";
-import { TestNameRef, TestPhaseRef, TestDataVersionRegistrar, defaultQueryWeeks, MetadataRef } from "./testData";
+import { TestNameRef, TestPhaseRef, TestSessionResult, TestDataVersionRegistrar, defaultQueryWeeks, MetadataRef } from "./testData";
 import { TestPhaseOutcome, createTestIssueExternalIssue, CreateTestIssueExternalIssueRequest, getTestIssueExternalIssues } from "./api";
 import { CreateExternalIssueResponse, GetExternalIssueResponse } from "horde/backend/Api";
 import dashboard from "horde/backend/Dashboard";
@@ -559,11 +559,18 @@ class TestIssueHandler implements ITestIssueData {
         return Array.from(this.testIssuesByPhaseId.get(phaseId)).map(i => this.testIssues.get(i)).filter(i => !!i);
     }
 
-    matchKnownIssues(testId: string, fingerprints: Set<string>): { knownIssues: TestIssueType[]; unacknowledgedFingerprints: string[] } {
+    // test level match, phases are not validated (needs phase refs)
+    matchLatestFingerprints(testId: string, fingerprints: Set<string>): { knownIssues: TestIssueType[]; unacknowledged: string[] } {
+        if (!fingerprints.size) return { knownIssues: [], unacknowledged: [] };
         const knownIssues = this.getAllIssuesByTestId(testId).filter(i => i.errorFingerprints.some(f => fingerprints.has(f)));
         const knownFingerprints = new Set(knownIssues.flatMap(i => i.errorFingerprints));
-        const unacknowledgedFingerprints = Array.from(fingerprints).filter(f => !knownFingerprints.has(f));
-        return { knownIssues, unacknowledgedFingerprints };
+        return { knownIssues, unacknowledged: Array.from(fingerprints).filter(f => !knownFingerprints.has(f)) };
+    }
+
+    matchLatestSessions(testId: string, sessions: TestSessionResult[]) {
+        const fingerprints = new Set<string>();
+        sessions.forEach(session => session.errorFingerprints?.keys().forEach(fp => fingerprints.add(fp)));
+        return this.matchLatestFingerprints(testId, fingerprints);
     }
 
     getAllLatestPhaseOutcomes(phaseIds: string[], streamId?: string) {

@@ -753,14 +753,10 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
     const warningEnabled = !!metaSelectorContext.warningCursor?.length;
 
     const { knownIssueCount, unacknowledgedCount } = useMemo(() => {
-        // union of the error fingerprints across the currently displayed phase groups
-        const allFingerprints = new Set<string>();
-        metaSelectorContext.phaseGroups.forEach(g => g.errorFingerprints?.keys().forEach(f => allFingerprints.add(f)));
-
-        const { knownIssues, unacknowledgedFingerprints } = testIssueHandler.matchKnownIssues(testId, allFingerprints);
-
-        return { knownIssueCount: knownIssues.length, unacknowledgedCount: unacknowledgedFingerprints.length };
-    }, [testId, testIssueHandler.indexUpdated, metaSelectorContext.phaseGroupsUpdated]);
+        const sessions = testStatus?.getMetadataLastSessions(handler.filterState.metadata).map(([, session]) => session) ?? [];
+        const { knownIssues, unacknowledged } = testIssueHandler.matchLatestSessions(testId, sessions);
+        return { knownIssueCount: knownIssues.length, unacknowledgedCount: unacknowledged.length };
+    }, [testId, testStatus, handler.filterState.metadata, testIssueHandler.indexUpdated, metaSelectorContext.phaseGroupsUpdated]);
 
     const localListStyles = useMemo(() => {
         const styles = structuredClone(listStyles);

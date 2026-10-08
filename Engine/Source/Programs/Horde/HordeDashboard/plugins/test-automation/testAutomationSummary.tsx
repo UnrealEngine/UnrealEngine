@@ -418,11 +418,8 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
  
     // unique failures by error fingerprint of the latest results, and the ones covered by known issues
     testIssueHandler.subscribeToIndexUpdate();
-    const latestFingerprints = new Set<string>();
-    sessions.forEach(([, session]) => session.errorFingerprints?.keys().forEach(fp => latestFingerprints.add(fp)));
-    const { knownIssues, unacknowledgedFingerprints } = latestFingerprints.size
-        ? testIssueHandler.matchKnownIssues(test.id, latestFingerprints)
-        : { knownIssues: [], unacknowledgedFingerprints: [] };
+    const latestSessions = sessions.map(([, session]) => session);
+    const { knownIssues, unacknowledged: unacknowledgedFingerprints } = testIssueHandler.matchLatestSessions(test.id, latestSessions);
 
     // one compact chip split vertically: new on top, known at the bottom
     const renderIssueHalf = (count: number, color: string | undefined): JSX.Element =>

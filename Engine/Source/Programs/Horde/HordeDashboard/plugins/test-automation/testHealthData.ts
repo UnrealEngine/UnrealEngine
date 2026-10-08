@@ -156,7 +156,7 @@ export class TestHealthItem {
 
     updateIssues() {
         if (this.errorFingerprints.size) {
-            const { knownIssues, unacknowledgedFingerprints } = testIssueHandler.matchKnownIssues(this.nameRef.id, this.errorFingerprints);
+            const { knownIssues, unacknowledged: unacknowledgedFingerprints } = testIssueHandler.matchLatestFingerprints(this.nameRef.id, this.errorFingerprints);
 
             if (this.knownIssues.length !== knownIssues.length || unacknowledgedFingerprints.length !== this.unacknowledgedIssues.length) {
                 this.setUpdated();
