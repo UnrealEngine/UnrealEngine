@@ -77,7 +77,7 @@ void UVPBookmark::PostInitProperties()
 		if (GEngine)
 		{
 			// Ask the engine when the actor is loaded or destroyed
-			if (!OwnedActorRef.IsValid())
+			if (!OwnedActorRef.IsLoaded())
 			{
 				OnLevelActorAddedHandle = GEngine->OnLevelActorAdded().AddUObject(this, &UVPBookmark::OnLevelActorAdded);
 			}
