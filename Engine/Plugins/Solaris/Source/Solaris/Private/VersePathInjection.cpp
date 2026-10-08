@@ -332,6 +332,13 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessData(const uLang::CDataDefi
 	using namespace uLang;
 	check(DataDefinition);
 
+	// An <override> sets the value of a field declared elsewhere; it doesn't declare a new field,
+	// so it keeps the declaring definition's path.
+	if (DataDefinition->GetOverriddenDefinition())
+	{
+		return {};
+	}
+
 	// CDataDefinition::GetScopePath has a hardcoded `.` for the data member delimiter, which isn't 
 	// a valid verse path. We cannot change this without breaking persistence data so we generate 
 	// a grammar conforming path here until we can move FStrongVersePath into the compiler properly
