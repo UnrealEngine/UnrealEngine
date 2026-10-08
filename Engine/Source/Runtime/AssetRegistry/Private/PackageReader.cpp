@@ -262,6 +262,22 @@ bool FPackageReader::OpenPackageFile(EOpenPackageResult& OutErrorCode)
 		// else ECustomVersionDifference::Older, which is not a problem
 	}
 
+	// The package offset table locates the sections the summary has no field for. Nothing else the reader provides depends on it, so a
+	// table that cannot be read is left empty (FPackageOffsetTable::Read empties it on failure) instead of making the package unloadable.
+	if (OutErrorCode == EOpenPackageResult::Success)
+	{
+		const int64 PositionAfterSummary = Tell();
+		if (!PackageFileSummary.ReadOffsetTable(*this, OffsetTable) || IsError())
+		{
+			UE_LOGF(LogAssetRegistry, Warning,
+				"Ignoring the package offset table of %ls: OffsetTableOffset %u does not locate a readable table.",
+				*PackageFilename, PackageFileSummary.OffsetTableOffset);
+			ClearError();
+			Loader->ClearError();
+		}
+		Seek(PositionAfterSummary);
+	}
+
 	//make sure the filereader gets the correct version number (it defaults to latest version)
 	SetUEVer(PackageFileSummary.GetFileVersionUE());
 	SetLicenseeUEVer(PackageFileSummary.GetFileVersionLicenseeUE());
@@ -335,12 +351,27 @@ const FPackageFileSummary& FPackageReader::GetPackageFileSummary() const
 	return PackageFileSummary;
 }
 
+const FPackageOffsetTable& FPackageReader::GetOffsetTable() const
+{
+	return OffsetTable;
+}
+
 bool FPackageReader::GetNames(TArray<FName>& OutNames)
 {
 	if (!SerializeNameMap())
 	{
 		return false;
 	}	
+	OutNames = NameMap;
+	return true;
+}
+
+bool FPackageReader::GetNamesView(TConstArrayView<FName>& OutNames)
+{
+	if (!SerializeNameMap())
+	{
+		return false;
+	}
 	OutNames = NameMap;
 	return true;
 }
@@ -356,6 +387,26 @@ bool FPackageReader::GetImports(TArray<FObjectImport>& OutImportMap)
 }
 
 bool FPackageReader::GetExports(TArray<FObjectExport>& OutExportMap)
+{
+	if (!SerializeNameMap() || !SerializeExportMap())
+	{
+		return false;
+	}
+	OutExportMap = ExportMap;
+	return true;
+}
+
+bool FPackageReader::GetImportsView(TConstArrayView<FObjectImport>& OutImportMap)
+{
+	if (!SerializeNameMap() || !SerializeImportMap())
+	{
+		return false;
+	}
+	OutImportMap = ImportMap;
+	return true;
+}
+
+bool FPackageReader::GetExportsView(TConstArrayView<FObjectExport>& OutExportMap)
 {
 	if (!SerializeNameMap() || !SerializeExportMap())
 	{
@@ -395,6 +446,16 @@ bool FPackageReader::GetSoftObjectPaths(TArray<FSoftObjectPath>& OutSoftObjectPa
 	return true;
 }
 
+bool FPackageReader::GetSoftObjectPathsView(TConstArrayView<FSoftObjectPath>& OutSoftObjectPaths)
+{
+	if (!SerializeNameMap() || !SerializeSoftObjectPathMap())
+	{
+		return false;
+	}
+	OutSoftObjectPaths = SoftObjectPathMap;
+	return true;
+}
+
 bool FPackageReader::GetGatherableTextData(TArray<FGatherableTextData>& OutText)
 {
 	if (!SerializeGatherableTextDataMap())
@@ -410,8 +471,8 @@ bool FPackageReader::GetThumbnails(TArray<FObjectFullNameAndThumbnail>& OutThumb
 	if (!SerializeThumbnailMap())
 	{
 		return false;
-	}	
-	
+	}
+
 	OutThumbnails = ThumbnailMap;
 	return true;
 }

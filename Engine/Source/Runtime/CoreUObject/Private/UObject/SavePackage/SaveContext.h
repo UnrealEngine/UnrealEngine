@@ -23,6 +23,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
+#include "UObject/PackageStructuredMetadataFormat.h"
 #include "UObject/SavePackage.h"
 #include "UObject/SavePackage/SavePackageUtilities.h"
 #include "UObject/SoftObjectPath.h"
@@ -53,6 +54,7 @@ enum class EIllegalRefReason : uint8
 	UnsaveableClass,
 	UnsaveableOuter,
 	ExternalPackage,
+	StructuredMetadataReferenceToUnsavedObject,
 };
 
 /** Small struct to store illegal references harvested during save */
@@ -535,6 +537,17 @@ struct FHarvestedRealm
 		TextFormatTempFilename = MoveTemp(InTemp);
 	}
 
+	/** Package structured metadata harvested for this realm's file (see UObject::GetPackageStructuredMetadata); null when it has none. */
+	UE::PackageStructuredMetadata::FBuilder* GetPackageStructuredMetadata() const
+	{
+		return PackageStructuredMetadata.Get();
+	}
+
+	void SetPackageStructuredMetadata(TUniquePtr<UE::PackageStructuredMetadata::FBuilder> InBuilder)
+	{
+		PackageStructuredMetadata = MoveTemp(InBuilder);
+	}
+
 private:
 	friend class FSaveContext;
 
@@ -549,6 +562,9 @@ private:
 	/** Temp Filename for the archive. */
 	TOptional<FString> TempFilename;
 	TOptional<FString> TextFormatTempFilename;
+
+	/** Package structured metadata harvested for this realm, written into its header by SavePackageStructuredMetadata. */
+	TUniquePtr<UE::PackageStructuredMetadata::FBuilder> PackageStructuredMetadata;
 
 	/** Result of ConditionallyExcludeObjectForRealm on objects that have been tested. */
 	TMap<TObjectPtr<UObject>, EObjectExclusionCacheState> ExclusionCache;
@@ -1108,6 +1124,17 @@ public:
 	void SetCustomVersions(FCustomVersionContainer InCustomVersions)
 	{
 		CustomVersions = MoveTemp(InCustomVersions);
+	}
+
+	/** Package structured metadata of the current realm (see FHarvestedRealm::GetPackageStructuredMetadata). */
+	UE::PackageStructuredMetadata::FBuilder* GetPackageStructuredMetadata() const
+	{
+		return GetHarvestedRealm().GetPackageStructuredMetadata();
+	}
+
+	void SetPackageStructuredMetadata(TUniquePtr<UE::PackageStructuredMetadata::FBuilder> InBuilder)
+	{
+		GetHarvestedRealm().SetPackageStructuredMetadata(MoveTemp(InBuilder));
 	}
 
 	TArray<FLinkerSave*> GetLinkers() const

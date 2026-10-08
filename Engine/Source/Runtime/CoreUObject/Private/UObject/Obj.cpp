@@ -1955,6 +1955,10 @@ void UObject::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructCl
 void UObject::InjectDynamicImportsFor(const class FLinkerLoad& Linker, const struct FObjectExport& Export, TArray<struct FDynamicImport>& OutDynamicImports)
 {
 }
+
+void UObject::GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context)
+{
+}
 #endif
 
 void UObject::SerializeScriptProperties(FArchive& Ar) const

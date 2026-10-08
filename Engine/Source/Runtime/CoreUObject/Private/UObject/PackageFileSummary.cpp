@@ -8,6 +8,7 @@
 #include "Serialization/StructuredArchive.h"
 #include "UObject/Linker.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/PackageOffsetTable.h"
 #include "UObject/UObjectGlobals.h"
 
 FPackageFileSummary::FPackageFileSummary()
@@ -648,4 +649,19 @@ void FPackageFileSummary::SetPackageFlags(uint32 InPackageFlags)
 {
 	// Package summary flags should be set to false for all transient and memory-only flags
 	PackageFlags = InPackageFlags & ~(PKG_TransientFlags | PKG_InMemoryOnly);
+}
+
+bool FPackageFileSummary::ReadOffsetTable(FArchive& Ar, FPackageOffsetTable& OutTable) const
+{
+	// FPackageOffsetTable::Read replaces the table's contents; without a table OutTable is left as passed in
+	if (!HasOffsetTable())
+	{
+		return true;
+	}
+	if ((int64)OffsetTableOffset >= Ar.TotalSize())
+	{
+		return false;
+	}
+	Ar.Seek(OffsetTableOffset);
+	return OutTable.Read(Ar);
 }

@@ -13,6 +13,7 @@
 
 class FObjectInitializer;
 class FReferenceCollector;
+class FPackageStructuredMetadataContext;
 struct FAppendToClassSchemaContext;
 struct FFrame;
 struct FClassReloadVersionInfo;
@@ -2092,7 +2093,8 @@ public: \
 		, FUObjectCppClassStaticFunctions::DeclareCustomVersionsType(&TClass::DeclareCustomVersions) \
 		, FUObjectCppClassStaticFunctions::AppendToClassSchemaType(&TClass::AppendToClassSchema) \
 		, FUObjectCppClassStaticFunctions::DeclareConstructClassesType(&TClass::DeclareConstructClasses) \
-		, FUObjectCppClassStaticFunctions::InjectDynamicImportsForType(&TClass::InjectDynamicImportsFor)
+		, FUObjectCppClassStaticFunctions::InjectDynamicImportsForType(&TClass::InjectDynamicImportsFor) \
+		, FUObjectCppClassStaticFunctions::GetPackageStructuredMetadataType(&TClass::GetPackageStructuredMetadata)
 		/* UObjectCppClassStaticFunctions: Extend this macro with the address of your new static function, if it is editor-only. */
 		/* Order must match the order in the FUObjectCppClassStaticFunctions constructor. */
 
@@ -2140,6 +2142,10 @@ struct TUObjectCppClassStaticThunks
 	{
 		T::InjectDynamicImportsFor(Linker, Export, OutDynamicImports);
 	}
+	static void GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context)
+	{
+		T::GetPackageStructuredMetadata(Context);
+	}
 #endif // WITH_EDITORONLY_DATA
 #endif // UE_WITH_CONSTINIT_UOBJECT && !IS_MONOLITHIC
 };
@@ -2159,6 +2165,7 @@ public:
 	typedef void (*AppendToClassSchemaType)		(FAppendToClassSchemaContext& Context);
 	typedef void (*DeclareConstructClassesType)	(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 	typedef void (*InjectDynamicImportsForType)	(const class FLinkerLoad& Linker, const struct FObjectExport& Export, TArray<struct FDynamicImport>& OutDynamicImports);
+	typedef void (*GetPackageStructuredMetadataType)	(FPackageStructuredMetadataContext& Context);
 #endif
 	// UObjectCppClassStaticFunctions: Extend this list of types with the type of your new static function.
 
@@ -2175,6 +2182,7 @@ public:
 			&DispatchType::AddReferencedObjects
 	#if WITH_EDITORONLY_DATA
 			, &DispatchType::DeclareCustomVersions, &DispatchType::AppendToClassSchema, &DispatchType::DeclareConstructClasses, &DispatchType::InjectDynamicImportsFor
+			, &DispatchType::GetPackageStructuredMetadata
 	#endif
 		);
 	}
@@ -2186,6 +2194,7 @@ public:
 		, AppendToClassSchemaType InAppendToClassSchema
 		, DeclareConstructClassesType InDeclareConstructClasses
 		, InjectDynamicImportsForType InInjectDynamicImportsFor
+		, GetPackageStructuredMetadataType InGetPackageStructuredMetadata
 #endif
 	)
 		: AddReferencedObjects(InAddReferencedObjects)
@@ -2194,6 +2203,7 @@ public:
 		, AppendToClassSchema(InAppendToClassSchema)
 		, DeclareConstructClasses(InDeclareConstructClasses)
 		, InjectDynamicImportsFor(InInjectDynamicImportsFor)
+		, GetPackageStructuredMetadata(InGetPackageStructuredMetadata)
 #endif
 	{
 		// Null elements are not valid in this constructor
@@ -2203,6 +2213,7 @@ public:
 		check(InAppendToClassSchema);
 		check(InDeclareConstructClasses);
 		check(InInjectDynamicImportsFor);
+		check(InGetPackageStructuredMetadata);
 #endif
 		// UObjectCppClassStaticFunctions: Extend the constructor with initializers for your new static function member.
 		// Order must match the order in UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS.
@@ -2269,6 +2280,15 @@ public:
 		check(InInjectDynamicImportsFor != nullptr); // It is not valid to clear single elements (see IsInitialized). Call Reset to clear all elements.
 		InjectDynamicImportsFor = InInjectDynamicImportsFor;
 	}
+	GetPackageStructuredMetadataType GetGetPackageStructuredMetadata() const
+	{
+		return GetPackageStructuredMetadata;
+	}
+	void SetGetPackageStructuredMetadata(GetPackageStructuredMetadataType InGetPackageStructuredMetadata)
+	{
+		check(InGetPackageStructuredMetadata != nullptr); // It is not valid to clear single elements (see IsInitialized). Call Reset to clear all elements.
+		GetPackageStructuredMetadata = InGetPackageStructuredMetadata;
+	}
 #endif
 	// UObjectCppClassStaticFunctions: Extend the list of accessors for your new static function.
 
@@ -2279,6 +2299,7 @@ private:
 	AppendToClassSchemaType AppendToClassSchema = nullptr;
 	DeclareConstructClassesType DeclareConstructClasses = nullptr;
 	InjectDynamicImportsForType InjectDynamicImportsFor = nullptr;
+	GetPackageStructuredMetadataType GetPackageStructuredMetadata = nullptr;
 #endif
 	// UObjectCppClassStaticFunctions: Extend this list of members with the member for your new static function.
 

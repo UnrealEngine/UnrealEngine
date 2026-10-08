@@ -19,7 +19,9 @@
 #include "Misc/PackageName.h"
 #include "UObject/ObjectResource.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/PackageStructuredMetadataFormat.h"
 #include "UObject/SavePackage.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Engine/EngineTypes.h"
 #include "GameFramework/Actor.h"
 #include "Engine/World.h"
@@ -1443,6 +1445,99 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 			}
 		}
 	}
+
+	if ((InfoFlags & PKGINFO_StructuredMetadata) != 0)
+	{
+		Out.Logf(ELogVerbosity::Display, TEXT("--------------------------------------------"));
+		Out.Logf(ELogVerbosity::Display, TEXT("Package Structured Metadata"));
+		Out.Logf(ELogVerbosity::Display, TEXT("=========="));
+
+		// Read straight from the file like the asset registry block above; nothing needs to be loaded
+		FArchive& Loader = *Linker->GetLoader_Unsafe();
+		UE::PackageStructuredMetadata::FIndex Index;
+		const FPackageOffsetTable::FSpan SectionSpan = Linker->OffsetTable.Find(UE::PackageStructuredMetadata::SpotName);
+		if (!UE::PackageStructuredMetadata::ReadIndex(Loader, Linker->Summary, Linker->OffsetTable, Index))
+		{
+			UE_LOGF(LogPackageUtilities, Warning, "Failed to read the package structured metadata of %ls!", *LinkerName.ToString());
+		}
+		else if (!SectionSpan)
+		{
+			Out.Logf(ELogVerbosity::Display, TEXT("\t\tNo package structured metadata"));
+		}
+		else
+		{
+			// Entries and payload references are indices into the linker's tables, which the linker has already read
+			Index.SetTables(*Linker);
+			Index.SoftObjectPaths = Linker->SoftObjectPathList;
+			TArray<FName> Names;
+			Names.Reserve(Linker->NameMap.Num());
+			for (FNameEntryId NameEntry : Linker->NameMap)
+			{
+				Names.Add(FName::CreateFromDisplayId(NameEntry, 0));
+			}
+			Index.Names = Names;
+			Index.PackageName = Linker->LinkerRoot->GetFName();
+
+			if (!IsHideOffsets())
+			{
+				Out.Logf(ELogVerbosity::Display, TEXT("\t\tOffset: %" INT64_FMT ", Size: %" INT64_FMT), SectionSpan.Offset, Index.TotalSize);
+			}
+			// Entries are written grouped by object, so an object's payloads are consecutive: group them under one header per object
+			int32 ObjectCount = 0;
+			for (int32 EntryIdx = 0; EntryIdx < Index.Entries.Num(); ++EntryIdx)
+			{
+				if (EntryIdx == 0 || Index.Entries[EntryIdx].ObjectIndex != Index.Entries[EntryIdx - 1].ObjectIndex)
+				{
+					++ObjectCount;
+				}
+			}
+			Out.Logf(ELogVerbosity::Display, TEXT("Number of package structured metadata entries: %d (%d objects)"), Index.Entries.Num(), ObjectCount);
+
+			int32 ObjectIdx = 0;
+			FPackageIndex PreviousObjectIndex;
+			for (const UE::PackageStructuredMetadata::FEntry& Entry : Index.Entries)
+			{
+				if (PreviousObjectIndex.IsNull() || PreviousObjectIndex != Entry.ObjectIndex)
+				{
+					Out.Logf(ELogVerbosity::Display, TEXT("\t\t%d) %s (export %d)"),
+						ObjectIdx++, *Index.GetObjectPathWithoutPackageName(Entry), Entry.ObjectIndex.ToExport());
+					PreviousObjectIndex = Entry.ObjectIndex;
+				}
+
+				// Nothing is loaded: object references resolve only when already in memory; unresolved references are listed by path
+				TArray<FString> UnresolvedObjectPaths;
+				UE::PackageStructuredMetadata::FReadPayloadOptions ReadOptions;
+				ReadOptions.OutUnresolvedObjectPaths = &UnresolvedObjectPaths;
+
+				FString PayloadText;
+				FInstancedStruct Payload;
+				if (UE::PackageStructuredMetadata::ReadPayload(Loader, Index, Entry, Payload, ReadOptions))
+				{
+					Payload.GetScriptStruct()->ExportText(PayloadText, Payload.GetMemory(), nullptr, nullptr, PPF_None, nullptr);
+				}
+				else
+				{
+					PayloadText = TEXT("<struct not in memory, unknown, or corrupt payload>");
+				}
+
+				if (IsHideOffsets())
+				{
+					Out.Logf(ELogVerbosity::Display, TEXT("\t\t\t%s (%d bytes) %s"),
+						*Index.GetStructPath(Entry), Entry.PayloadSize, *PayloadText);
+				}
+				else
+				{
+					Out.Logf(ELogVerbosity::Display, TEXT("\t\t\t%s (%d bytes at %" INT64_FMT ") %s"),
+						*Index.GetStructPath(Entry), Entry.PayloadSize, Index.BlobStart + Entry.PayloadOffset, *PayloadText);
+				}
+
+				for (const FString& UnresolvedObjectPath : UnresolvedObjectPaths)
+				{
+					Out.Logf(ELogVerbosity::Display, TEXT("\t\t\t\tUnresolved object reference (not loaded): %s"), *UnresolvedObjectPath);
+				}
+			}
+		}
+	}
 }
 
 UPkgInfoCommandlet::UPkgInfoCommandlet(const FObjectInitializer& ObjectInitializer)
@@ -1497,6 +1592,10 @@ int32 UPkgInfoCommandlet::Main( const FString& Params )
 	if ( Switches.Contains(TEXT("assetregistry")) )
 	{
 		InfoFlags |= PKGINFO_AssetRegistry;
+	}
+	if (Switches.Contains(TEXT("structuredmetadata")))
+	{
+		InfoFlags |= PKGINFO_StructuredMetadata;
 	}
 	if (Switches.Contains(TEXT("properties")))
 	{

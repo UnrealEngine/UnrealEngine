@@ -18,6 +18,7 @@
 #endif
 
 class FArchive;
+class FPackageOffsetTable;
 struct FCompressedChunk;
 
 /*----------------------------------------------------------------------------
@@ -326,7 +327,7 @@ public:
 		return CustomVersionContainer;
 	}
 
-	void SetCustomVersionContainer(const FCustomVersionContainer& InContainer);
+	COREUOBJECT_API void SetCustomVersionContainer(const FCustomVersionContainer& InContainer);
 
 	/** Used to manually set the package file and licensee versions */
 	COREUOBJECT_API void SetFileVersions(const int32 EpicUE4, const int32 EpicUE5, const int32 LicenseeUE, const bool bInSaveUnversioned = false);
@@ -369,6 +370,12 @@ public:
 	{
 		return OffsetTableOffset > 0;
 	}
+
+	/**
+	 * Reads the package offset table at OffsetTableOffset into OutTable. Returns true and leaves OutTable untouched when the package has
+	 * none, so pass an empty table; false when the offset is outside the archive or the table is corrupt.
+	 */
+	COREUOBJECT_API bool ReadOffsetTable(FArchive& Ar, FPackageOffsetTable& OutTable) const;
 
 	/** Set the summary package flags while stripping out temporary flags (i.e. NewlyCreated, IsSaving) */
 	void SetPackageFlags(uint32 InPackageFlags);

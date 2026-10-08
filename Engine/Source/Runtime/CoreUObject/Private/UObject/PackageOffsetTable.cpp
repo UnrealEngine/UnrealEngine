@@ -10,7 +10,6 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Tests/TestHarnessAdapter.h"
-#include "UObject/PackageFileSummary.h"
 #include "UObject/SavePackage/SaveContext.h"
 
 ////////////////////////////////////////////////////////////////////////////////

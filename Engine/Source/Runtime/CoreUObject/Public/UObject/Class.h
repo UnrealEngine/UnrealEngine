@@ -4044,6 +4044,13 @@ public:
 		check(CppClassStaticFunctions.GetInjectDynamicImportsFor());
 		CppClassStaticFunctions.GetInjectDynamicImportsFor()(Linker, Export, OutDynamicImports);
 	}
+
+	/** Calls the c++ class's GetPackageStructuredMetadata static function (from the nearest native parent if this is not native) */
+	void CallGetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context) const
+	{
+		check(CppClassStaticFunctions.GetGetPackageStructuredMetadata());
+		CppClassStaticFunctions.GetGetPackageStructuredMetadata()(Context);
+	}
 #endif
 
 	/** The class default object; used for delta serialization and object initialization */

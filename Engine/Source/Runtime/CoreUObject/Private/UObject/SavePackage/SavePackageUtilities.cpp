@@ -3,6 +3,7 @@
 #include "UObject/SavePackage/SavePackageUtilities.h"
 
 #include "Algo/Sort.h"
+#include "Serialization/ArchiveUObject.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/CookTagList.h"
@@ -51,6 +52,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/SavePackage/PackageHarvester.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
@@ -1692,6 +1694,220 @@ void SaveThumbnails(UPackage* InOuter, FLinkerSave* Linker, FStructuredArchive::
 	{
 		InOuter->SetThumbnailMap(nullptr);
 	}
+#endif
+}
+
+#if WITH_EDITORONLY_DATA
+namespace Private
+{
+	/** Collects the objects a package structured metadata payload references, so they can be checked against what the package saves. */
+	class FStructuredMetadataReferenceGatherer final : public FArchiveUObject
+	{
+	public:
+		FStructuredMetadataReferenceGatherer()
+		{
+			SetIsSaving(true);
+			SetIsPersistent(true);
+			ArIsObjectReferenceCollector = true;
+			ArShouldSkipBulkData = true;
+		}
+
+		virtual FArchive& operator<<(UObject*& Obj) override
+		{
+			if (Obj)
+			{
+				Objects.AddUnique(Obj);
+			}
+			return *this;
+		}
+
+		/** Soft references (TSoftObjectPtr and TSoftClassPtr come here too) go into the soft object path table, not the imports. */
+		virtual FArchive& operator<<(FSoftObjectPath& Value) override
+		{
+			if (!Value.IsNull())
+			{
+				SoftObjectPaths.AddUnique(Value);
+			}
+			return *this;
+		}
+
+		/** Weak references are stored as the object's soft path; the object needs no import or export. */
+		virtual FArchive& operator<<(FWeakObjectPtr& Value) override
+		{
+			if (const UObject* Object = Value.Get(/*bEvenIfPendingKill*/ true))
+			{
+				SoftObjectPaths.AddUnique(FSoftObjectPath(Object));
+			}
+			return *this;
+		}
+
+		/** Names, including property tag names, go into the name map. */
+		virtual FArchive& operator<<(FName& Value) override
+		{
+			Names.AddUnique(Value);
+			return *this;
+		}
+
+		TArray<UObject*> Objects;
+		TArray<FSoftObjectPath> SoftObjectPaths;
+		TArray<FName> Names;
+	};
+}
+#endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITORONLY_DATA
+namespace Private
+{
+	/**
+	 * Whether this save writes the package offset table that locates the section. Mirrors the conditions under which
+	 * WritePackageHeader writes it, so the harvest never adds imports, custom versions or save errors for a section that
+	 * SavePackageStructuredMetadata would then drop.
+	 */
+	static bool WillWritePackageOffsetTable(const FSaveContext& SaveContext)
+	{
+#if WITH_OFFSET_TABLE
+		static const IConsoleVariable* TableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("save.PackageOffsetTableEnabled"));
+		return TableCVar && TableCVar->GetBool() && !SaveContext.IsTextFormat() && SaveContext.GetPackageWriter() == nullptr;
+#else
+		return false;
+#endif
+	}
+}
+#endif // WITH_EDITORONLY_DATA
+
+void HarvestPackageStructuredMetadata(FSaveContext& SaveContext, FPackageHarvester& Harvester)
+{
+#if WITH_EDITORONLY_DATA
+	if (SaveContext.IsCooking() || SaveContext.IsFilterEditorOnly() || !Private::WillWritePackageOffsetTable(SaveContext))
+	{
+		return;
+	}
+
+	const UPackage* Package = SaveContext.GetPackage();
+
+	// Harvest order does not matter: FBuilder::Build orders the entries by export index once BuildLinker has built the export map.
+	// FBuilder::Add has already rejected unsupported and duplicate structs.
+	TUniquePtr<UE::PackageStructuredMetadata::FBuilder> Builder = MakeUnique<UE::PackageStructuredMetadata::FBuilder>();
+	for (const TPair<TObjectPtr<UObject>, FExportData>& Pair : SaveContext.GetExports())
+	{
+		if (UObject* Export = Pair.Key)
+		{
+			FPackageStructuredMetadataContext Context(Export, Package, *Builder);
+			Export->GetClass()->CallGetPackageStructuredMetadata(Context);
+		}
+	}
+	if (Builder->IsEmpty())
+	{
+		return;
+	}
+
+	// The metadata describes what the package saves and must never widen it. A payload may only use custom versions the exports
+	// already use; a payload needing any other is left out with an ensure, before anything of it is harvested. A payload may only
+	// reference objects that are already imports or exports because some export references them: only the payload's struct type is
+	// harvested (an import per struct type), every other hard reference is checked against the tables and, when missing, reported the
+	// way ValidateImports reports private objects. Soft and weak references are added to the soft object path table, as editor-only
+	// references, and names to the name map, so header patching covers them.
+	const FCustomVersionContainer& PackageCustomVersions = Harvester.GetCustomVersions();
+	for (int32 PendingIndex = Builder->Num() - 1; PendingIndex >= 0; --PendingIndex)
+	{
+		UE::PackageStructuredMetadata::FBuilder::FPending& Pending = Builder->GetPending()[PendingIndex];
+
+		Private::FStructuredMetadataReferenceGatherer Gatherer;
+		Pending.Struct->SerializeItem(Gatherer, Pending.Value.GetMutableMemory(), /*Defaults*/ nullptr);
+		const FCustomVersion* UnrecordedVersion = nullptr;
+		for (const FCustomVersion& Version : Gatherer.GetCustomVersions().GetAllVersions())
+		{
+			if (!PackageCustomVersions.GetVersion(Version.Key))
+			{
+				UnrecordedVersion = &Version;
+				break;
+			}
+		}
+		if (UnrecordedVersion)
+		{
+			ensureMsgf(false, TEXT("Package structured metadata of %s: %s uses custom version %s, which the package's exports do not use"),
+				*GetPathNameSafe(Pending.Object), *Pending.Struct->GetPathName(), *UnrecordedVersion->GetFriendlyName().ToString());
+			Builder->RemovePending(PendingIndex);
+			continue;
+		}
+
+		UObject* StructObject = Pending.Struct;
+		Harvester << StructObject;
+		for (UObject* Referenced : Gatherer.Objects)
+		{
+			if (Referenced != Package && !SaveContext.IsIncluded(Referenced))
+			{
+				SaveContext.RecordIllegalReference(const_cast<UObject*>(Pending.Object), Referenced,
+					EIllegalRefReason::StructuredMetadataReferenceToUnsavedObject, Pending.Struct->GetStructPathName().ToString());
+			}
+		}
+		FSoftObjectPathSerializationScope EditorOnlyScope(ESoftObjectPathCollectType::EditorOnlyCollect);
+		for (FSoftObjectPath& SoftObjectPath : Gatherer.SoftObjectPaths)
+		{
+			Harvester << SoftObjectPath;
+		}
+		for (FName Name : Gatherer.Names)
+		{
+			Harvester.HarvestPackageHeaderName(Name);
+		}
+	}
+	if (Builder->IsEmpty())
+	{
+		return;
+	}
+
+	SaveContext.SetPackageStructuredMetadata(MoveTemp(Builder));
+#endif
+}
+
+void SavePackageStructuredMetadata(FSaveContext& SaveContext)
+{
+#if WITH_EDITORONLY_DATA
+	FLinkerSave* Linker = SaveContext.GetLinker();
+	UE::PackageStructuredMetadata::FBuilder* Builder = SaveContext.GetPackageStructuredMetadata();
+	if (!Builder)
+	{
+		return;
+	}
+
+	// The section is only reachable through its offset table row, so it is not written when the table is not
+	if (!Linker->Summary.HasOffsetTable())
+	{
+		UE_LOGF(LogSavePackage, Verbose,
+			"%ls: package structured metadata skipped because the package offset table is not written (save.PackageOffsetTableEnabled)",
+			*SaveContext.GetPackage()->GetName());
+		return;
+	}
+
+	// The linker's tables exist now: entries and payload references become package indices. The builder and the linker belong
+	// to the same realm, so every entry's object is one of its exports.
+	const int32 NumBuilt = Builder->Build([Linker](const UObject* Object)
+	{
+		return Linker->MapObject(Object);
+	},
+	[Linker](const FSoftObjectPath& SoftObjectPath)
+	{
+		return Linker->GetIndexInSoftObjectPathTable(SoftObjectPath);
+	},
+	[Linker](FName Name)
+	{
+		return Linker->MapName(Name.GetDisplayIndex());
+	});
+	if (NumBuilt == 0)
+	{
+		return;
+	}
+
+	constexpr int64 LargeSectionWarningBytes = 1024 * 1024;
+	if (Builder->GetPayloadBytes() > LargeSectionWarningBytes)
+	{
+		UE_LOGF(LogSavePackage, Warning,
+			"%ls: package structured metadata is %" INT64_FMT " bytes; this inflates the package header read on every load.",
+			*SaveContext.GetPackage()->GetName(), Builder->GetPayloadBytes());
+	}
+
+	FPackageOffsetTableBuilder::FSpanScope SectionSpan = Linker->OffsetTable.Open(UE::PackageStructuredMetadata::SpotName, *Linker);
+	Builder->WriteTo(*Linker);
 #endif
 }
 

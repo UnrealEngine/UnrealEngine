@@ -25,8 +25,11 @@ enum EPackageInfoFlags
 	PKGINFO_Lazy			=0x100,
 	PKGINFO_AssetRegistry	=0x200,
 	PKGINFO_Text			=0x400,
+	PKGINFO_StructuredMetadata		=0x800, // Editor-only package structured metadata (UObject::GetPackageStructuredMetadata)
 
-	PKGINFO_All			= PKGINFO_Names|PKGINFO_Imports|PKGINFO_Exports|PKGINFO_Depends|PKGINFO_Paths|PKGINFO_Thumbs|PKGINFO_Lazy|PKGINFO_AssetRegistry|PKGINFO_Text,
+	PKGINFO_All			= PKGINFO_Names|PKGINFO_Imports|PKGINFO_Exports|PKGINFO_Depends|
+						  PKGINFO_Paths|PKGINFO_Thumbs|PKGINFO_Lazy|PKGINFO_AssetRegistry|PKGINFO_Text
+						| PKGINFO_StructuredMetadata,
 };
 
 enum EPackageInfoDisplayFlags

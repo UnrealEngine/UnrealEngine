@@ -1,0 +1,65 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PackageStructuredMetadataTestAsset.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PackageStructuredMetadataTestAsset)
+
+#if WITH_TESTS
+
+#include "Serialization/Archive.h"
+#include "Serialization/CustomVersion.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/AutomationObjectVersion.h"
+#include "UObject/PackageStructuredMetadata.h"
+
+const FGuid FPackageStructuredMetadataTestAssetCustomVersion::GUID(0x66D6ADB3, 0x64174D17, 0x9F5A2D0D, 0x4BFA8EF3);
+static FCustomVersionRegistration GRegisterPackageStructuredMetadataTestAssetCustomVersion(
+	FPackageStructuredMetadataTestAssetCustomVersion::GUID, 1, TEXT("PackageStructuredMetadataTestAsset"));
+
+bool FPackageStructuredMetadataTestAssetOwnVersion::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FPackageStructuredMetadataTestAssetCustomVersion::GUID);
+	Ar << Value;
+	return true;
+}
+
+bool FPackageStructuredMetadataTestAssetVersionedDesc::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FAutomationObjectVersion::GUID);
+	Ar << Value;
+	return true;
+}
+
+#if WITH_EDITORONLY_DATA
+void UPackageStructuredMetadataTestAsset::GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context)
+{
+	Super::GetPackageStructuredMetadata(Context);
+	const UPackageStructuredMetadataTestAsset* Asset = CastChecked<UPackageStructuredMetadataTestAsset>(Context.GetObject());
+	if (!Asset->bAddNothing)
+	{
+		Context.Add(Asset->Desc);
+		Context.Add(Asset->Extra);
+	}
+	if (Asset->bAddUnrecordedVersion)
+	{
+		Context.Add(FPackageStructuredMetadataTestAssetUnrecordedVersion());
+	}
+	if (Asset->bAddReferences)
+	{
+		Context.Add(Asset->References);
+	}
+	if (Asset->bAddDescTwice)
+	{
+		Context.Add(Asset->Desc);
+	}
+	if (Asset->UnsupportedStruct)
+	{
+		// The typed overload would not compile for a struct with a native Serialize, so go through the untyped one
+		FInstancedStruct Instance;
+		Instance.InitializeAs(Asset->UnsupportedStruct);
+		Context.Add(FConstStructView(Instance));
+	}
+}
+#endif
+
+#endif // WITH_TESTS

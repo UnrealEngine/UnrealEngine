@@ -581,16 +581,22 @@ AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 		{
 			Harvester << *WorldTileInfo;
 		}
+
+		// The Editor version is used as part of the check to see if a package is too old to use the gather cache, so we always have to add it if we have gathered loc for this asset
+		// We need to set the editor custom version before we copy the version container to the summary, otherwise we may end up with corrupt assets
+		// because we later do it on the Linker when actually gathering loc data
+		if (!SaveContext.IsFilterEditorOnly())
+		{
+			Harvester.UsingCustomVersion(FEditorObjectVersion::GUID);
+			Harvester.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+		}
+
+		// Gather the editor-only package structured metadata now that every export is harvested and every custom version recorded, so
+		// payload references and versions can be checked against what the package saves, while the root scope's realms let the payload
+		// structs be imported (UObject::GetPackageStructuredMetadata)
+		UE::SavePackageUtilities::HarvestPackageStructuredMetadata(SaveContext, Harvester);
 	}
 
-	// The Editor version is used as part of the check to see if a package is too old to use the gather cache, so we always have to add it if we have gathered loc for this asset
-	// We need to set the editor custom version before we copy the version container to the summary, otherwise we may end up with corrupt assets
-	// because we later do it on the Linker when actually gathering loc data
-	if (!SaveContext.IsFilterEditorOnly())
-	{
-		Harvester.UsingCustomVersion(FEditorObjectVersion::GUID);
-		Harvester.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
-	}
 	SaveContext.SetCustomVersions(Harvester.GetCustomVersions());
 	SaveContext.SetTransientPropertyOverrides(Harvester.ReleaseTransientPropertyOverrides());
 
@@ -660,6 +666,15 @@ ESavePackageResult ValidateRealms(FSaveContext& SaveContext)
 						Reference.To ? *Reference.To->GetPathName() : TEXT("Unknown"),
 						!Reference.FormatStringArg.IsEmpty() ? *Reference.FormatStringArg : TEXT("Unknown"));
 				}
+				break;
+			case EIllegalRefReason::StructuredMetadataReferenceToUnsavedObject:
+				ErrorMessage = FString::Printf(
+					TEXT("Can't save %s: package structured metadata (%s) of export (%s) references object (%s), ")
+					TEXT("which is not saved in the package's import or export tables."),
+					SaveContext.GetFilename(),
+					*Reference.FormatStringArg,
+					Reference.From ? *Reference.From->GetPathName() : TEXT("Unknown"),
+					Reference.To ? *Reference.To->GetPathName() : TEXT("Unknown"));
 				break;
 			default:
 				ErrorMessage = FString::Printf(TEXT("Can't save %s: Unknown Illegal reference from object (%s) to object (%s)"),
@@ -2642,6 +2657,11 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	{
 		SCOPED_SAVETIMER(UPackage_Save_SaveThumbnails);
 		UE::SavePackageUtilities::SaveThumbnails(SaveContext.GetPackage(), Linker, StructuredArchiveRoot.EnterField(TEXT("Thumbnails")));
+	}
+	// Save the editor-only package structured metadata gathered during harvest
+	{
+		SCOPED_SAVETIMER(UPackage_Save_SavePackageStructuredMetadata);
+		UE::SavePackageUtilities::SavePackageStructuredMetadata(SaveContext);
 	}
 	{
 		// Save asset registry data so the editor can search for information about assets in this package

@@ -24,6 +24,7 @@
 
 struct FAssetData;
 class FAssetRegistryTagsContext;
+class FPackageStructuredMetadataContext;
 namespace UE::AssetRegistry { class FAssetRegistryImpl; }
 namespace UE::ConfigAccessTracking { struct FConfigAccessData; }
 namespace UE::Cook { class FCookEventContext; }
@@ -422,6 +423,21 @@ public:
 	 * @param OutDynamicImports  The dynamic imports to inject
 	 */
 	static COREUOBJECT_API void InjectDynamicImportsFor(const class FLinkerLoad& Linker, const struct FObjectExport& Export, TArray<struct FDynamicImport>& OutDynamicImports);
+	/**
+	 * Called through UClass::CallGetPackageStructuredMetadata by SavePackage for every export of an editor package, during the harvest pass,
+	 * after PreSave, with the object in its as-saved state. Not called when cooking, when filtering editor-only data, or when the save
+	 * does not write the package offset table that locates the section (text format, saving through a package writer, WITH_OFFSET_TABLE
+	 * off, or save.PackageOffsetTableEnabled off). Like the other static
+	 * functions above, a class opts in by declaring its own GetPackageStructuredMetadata; the export is Context.GetObject(). Add native UStruct
+	 * instances (no user-defined structs, no native Serialize) to the Context; they are stored in the package's structured metadata and can be read back WITHOUT loading the package
+	 * (see UE::PackageStructuredMetadata::FReader in UObject/PackageStructuredMetadata.h).
+	 *
+	 * The table is regenerated from scratch on every save; nothing is carried over from the previous file. A struct may only use custom
+	 * versions the package's exports already use; one that needs any other is left out with an ensure. A hard object reference
+	 * (TObjectPtr, UObject*) must point at an object the package already saves as an import or export, or the save fails; soft and
+	 * weak references have no such restriction. Keep payloads small: the whole package header is read on every editor load.
+	 */
+	static COREUOBJECT_API void GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context);
 #endif
 
 	/** After a critical error, perform any mission-critical cleanup, such as restoring the video mode or releasing hardware resources. */
