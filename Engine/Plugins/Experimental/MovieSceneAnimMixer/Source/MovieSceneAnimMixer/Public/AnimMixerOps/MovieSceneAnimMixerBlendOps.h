@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AnimMixerNodes/MovieSceneAnimMixerOpNode.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "CoreTypes.h"
 #include "EvaluationVM/EvaluationTask.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
@@ -44,15 +45,17 @@ private:
 } // namespace UE::MovieScene
 
 /** Scales the pose it wraps. Seeds a weighted average across overlapping sections. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneBlendOverwriteOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
-	float Scale = 1.0f;
+	/** How much of this contribution the average takes. Changes every frame as easing moves. */
+	UPROPERTY()
+	FBindableFloat Scale = 1.0f;
 };
 
 /**
@@ -62,13 +65,13 @@ struct FMovieSceneBlendOverwriteOpDesc : public FMovieSceneAnimMixerOpDesc
  * layer, which is why they arrive as an array rather than as a mask asset: no single asset describes
  * two masks eased against each other.
  */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneMaskedLayerBlendOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
 	/**
 	 * How much of the layer each bone takes, indexed by bone on MaskSkeleton.
@@ -93,11 +96,13 @@ struct FMovieSceneMaskedLayerBlendOpDesc : public FMovieSceneAnimMixerOpDesc
 	/** How much of the layer each named custom attribute takes, on the same terms as CurveWeights. */
 	TMap<FName, float> AttributeWeights;
 
-	float LayerWeight = 1.0f;
+	/** How much of the layer as a whole is taken, on top of the per-bone weights above. */
+	UPROPERTY()
+	FBindableFloat LayerWeight = 1.0f;
 };
 
 /** Renormalizes rotations after a run of unnormalized accumulation. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneSanitizeOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
@@ -106,13 +111,13 @@ struct FMovieSceneSanitizeOpDesc : public FMovieSceneAnimMixerOpDesc
 };
 
 /** Mirrors the pose it wraps. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneMirrorOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
 	UPROPERTY()
 	TObjectPtr<UMirrorDataTable> MirrorDataTable;
@@ -124,39 +129,45 @@ struct FMovieSceneMirrorOpDesc : public FMovieSceneAnimMixerOpDesc
  * A modifier rather than a two-input node: its own pose comes from the child it wraps, and the total
  * it blends into is whatever the contributions before it left on the stack.
  */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneAccumulateOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
-	float Scale = 0.0f;
+	/** How much of this contribution the average takes. Changes every frame as easing moves. */
+	UPROPERTY()
+	FBindableFloat Scale = 0.0f;
 };
 
 /** Applies this contribution as an additive on top of what is beneath it. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneApplyAdditiveOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
-	float Weight = 1.0f;
+	/** How strongly the additive is applied. Changes every frame as easing moves. */
+	UPROPERTY()
+	FBindableFloat Weight = 1.0f;
 };
 
 /** Blends this contribution over what is beneath it while keeping root motion authoritative. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneBlendTwoPreserveRootMotionOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
-	float Weight = 0.0f;
+	/** How much of this layer is taken over what is beneath it. Changes every frame as easing moves. */
+	UPROPERTY()
+	FBindableFloat Weight = 0.0f;
 };
 
 /**
@@ -165,19 +176,21 @@ struct FMovieSceneBlendTwoPreserveRootMotionOpDesc : public FMovieSceneAnimMixer
  * The two-input form, for a crossfade whose sides are both its own children rather than something
  * left on the stack by an earlier contribution.
  */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneBlendTwoPreserveRootMotionCombineDesc : public FMovieSceneAnimMixerCombineDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
-	float Weight = 0.0f;
+	/** Where the crossfade stands. Changes every frame while the transition runs. */
+	UPROPERTY()
+	FBindableFloat Weight = 0.0f;
 };
 
 /** Contributes the skeleton's reference pose. Used to seed a self-contained program. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneReferencePoseDesc : public UE::UAF::FUAFAnimNodeDesc
 {
 	GENERATED_BODY()
@@ -186,17 +199,21 @@ struct FMovieSceneReferencePoseDesc : public UE::UAF::FUAFAnimNodeDesc
 };
 
 /**
- * Stands in for the pose the mixer layers on top of.
- *
- * Whatever hosts the mixer grafts its own pose here: an injection site gives it the subtree that was
- * already at that point in the host graph, so the mixer blends over the gameplay animation playing
- * there rather than replacing it. Produces a reference pose only while nothing has been grafted,
- * which is the genuinely self-contained case such as a bake or a bus.
+ * Stands in for the pose the mixer layers on top of: the pose its host hands in, or a reference pose
+ * when there is none, as in a bake or a bus.
  */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneMixerBasePoseDesc : public UE::UAF::FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
+
+	/**
+	 * Whether this is the tree's base pose, and so may take the pose the tree was handed as its own.
+	 * Only the emitter that seeds a tree sets this; elsewhere a base pose has sibling contributions
+	 * beneath it instead, and keeps producing a reference pose.
+	 */
+	UPROPERTY()
+	bool bAdoptsIncomingPose = false;
 
 	MOVIESCENEANIMMIXER_API virtual UE::UAF::FUAFAnimNodePtr CreateInstance(UE::UAF::FUAFAnimGraphUpdateContext& Context) const override;
 };
@@ -218,6 +235,9 @@ struct FMovieSceneExternalPoseAnimOp : public UE::UAF::FUAFAnimOp
 
 	/** Non-owning, and only valid for the evaluation it was set for. */
 	const FAnimNextGraphLODPose* Pose = nullptr;
+
+	/** Mirrors bAdoptsIncomingPose on the description this op belongs to. */
+	bool bAdoptsIncomingPose = false;
 };
 
 /**
@@ -248,13 +268,11 @@ struct FMovieSceneReferencePoseNode : public UE::UAF::FUAFAnimNode
 };
 
 /**
- * Passes through the pose grafted beneath the mixer.
+ * Supplies the pose the mixer layers over.
  *
- * A host finds this node in the mixer's tree and calls SetChild with the subtree it displaced, which
- * is what makes the mixer layer over the host's animation instead of replacing it.
- *
- * A host that has a pose rather than a subtree, such as an anim graph handing over its output,
- * supplies it with SetExternalPose instead. With neither, this reads as a reference pose.
+ * A host finds this node in the mixer's tree and supplies its own evaluated pose with
+ * SetExternalPose, so the mixer layers over the host's animation. With none supplied, this reads
+ * as a reference pose.
  */
 struct FMovieSceneMixerBasePoseNode : public UE::UAF::FUAFModifierAnimNode
 {
@@ -276,14 +294,6 @@ struct FMovieSceneMixerBasePoseNode : public UE::UAF::FUAFModifierAnimNode
 	 */
 	MOVIESCENEANIMMIXER_API void SetExternalPose(const FAnimNextGraphLODPose* InPose);
 
-	/**
-	 * Grafts the subtree the mixer layers over, or detaches it again with null.
-	 *
-	 * Detaching leaves the modifier's placeholder beneath, so the node goes back to contributing the
-	 * external pose or a reference pose.
-	 */
-	MOVIESCENEANIMMIXER_API void SetGraftedPose(UE::UAF::FUAFAnimGraphUpdateContext& Context, const UE::UAF::FUAFAnimNodePtr& InPose);
-
 	//~ Begin FUAFAnimNode interface
 	MOVIESCENEANIMMIXER_API virtual void* GetInterface(
 		UE::UAF::FUAFAnimNodeInterfaceId Id,
@@ -298,9 +308,6 @@ private:
 	FMovieSceneExternalPoseAnimOp ExternalPoseOp;
 
 	const FAnimNextGraphLODPose* ExternalPose = nullptr;
-
-	/** Whether a host has grafted a subtree, as opposed to the placeholder the modifier base installs. */
-	bool bHasGraftedPose = false;
 
 	/** Whether the graph's own clock was put back for the pose beneath, and so owes the context a pop. */
 	bool bRestoredGraphClock = false;

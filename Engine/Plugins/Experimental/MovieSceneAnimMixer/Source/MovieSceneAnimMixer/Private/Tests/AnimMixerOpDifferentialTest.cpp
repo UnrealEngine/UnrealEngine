@@ -830,6 +830,102 @@ bool FAnimMixerDifferential_WeightedAverageChain::RunTest(const FString&)
 }
 
 /**
+ * A base pose that adopts the pose already on the evaluation stack, which is how the mixer layers
+ * over a host with no explicit external pose. Only the base pose seeded at the tree's root can adopt
+ * it, so this compares an adopting tree against one that does not.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimMixerDifferential_AdoptedIncomingPose,
+	"MovieScene.AnimMixer.Differential.AdoptedIncomingPose",
+	UE::MovieScene::Tests::GDifferentialTestFlags)
+bool FAnimMixerDifferential_AdoptedIncomingPose::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+	using namespace UE::UAF;
+
+	USkeletalMeshComponent* Component = MakeDifferentialTestMeshComponent();
+	if (!Component)
+	{
+		AddError(TEXT("No engine skeletal mesh available, so the backend could not be exercised."));
+		return false;
+	}
+
+	const FTransform AnimatedBone(FQuat(FVector::UpVector, PI / 4.0), FVector(0.0, 0.0, 17.0));
+
+	FSeededRootMotion Seed;
+	Seed.AnimatedBones.Add(1, AnimatedBone);
+
+	// Two contributions at full weight in a container, which is not divided by its accumulated weight
+	// until the run closes. The first is handed the incoming pose directly; the second reads it off the
+	// stack only if it adopts. So an adopting second contribution doubles the pose, and one that does
+	// not leaves it at once the pose.
+	auto MakeTree = [](bool bSecondAdopts)
+	{
+		FMovieSceneBlendOverwriteOpDesc Overwrite;
+		Overwrite.Scale.SetConstantValue(1.0f);
+		Overwrite.Input.InitializeAs<FMovieSceneMixerBasePoseDesc>();
+
+		FMovieSceneAnimMixerContainerSlot FirstSlot;
+		FirstSlot.Desc.InitializeAs<FMovieSceneBlendOverwriteOpDesc>(MoveTemp(Overwrite));
+
+		FMovieSceneMixerBasePoseDesc AdoptingBase;
+		AdoptingBase.bAdoptsIncomingPose = bSecondAdopts;
+
+		FMovieSceneAccumulateOpDesc Accumulate;
+		Accumulate.Scale.SetConstantValue(1.0f);
+		Accumulate.Input.InitializeAs<FMovieSceneMixerBasePoseDesc>(MoveTemp(AdoptingBase));
+
+		FMovieSceneAnimMixerContainerSlot SecondSlot;
+		SecondSlot.Desc.InitializeAs<FMovieSceneAccumulateOpDesc>(MoveTemp(Accumulate));
+
+		FMovieSceneAnimMixerContainerDesc Container;
+		Container.Slots.Add(MoveTemp(FirstSlot));
+		Container.Slots.Add(MoveTemp(SecondSlot));
+
+		FMovieSceneSanitizeOpDesc Sanitize;
+		Sanitize.Input.InitializeAs<FMovieSceneAnimMixerContainerDesc>(MoveTemp(Container));
+
+		TInstancedStruct<FUAFAnimNodeDesc> Tree;
+		Tree.InitializeAs<FMovieSceneSanitizeOpDesc>(MoveTemp(Sanitize));
+		return Tree;
+	};
+
+	FBackendResult Adopted;
+	FBackendResult NotAdopted;
+	if (!EvaluateDesc(Component, Seed, MakeTree(true), Adopted)
+		|| !EvaluateDesc(Component, Seed, MakeTree(false), NotAdopted))
+	{
+		AddError(TEXT("AdoptedIncomingPose: a tree failed to evaluate."));
+		return false;
+	}
+
+	if (Adopted.Bones.Num() <= 1 || NotAdopted.Bones.Num() <= 1)
+	{
+		AddError(TEXT("AdoptedIncomingPose: the test mesh has too few bones to compare."));
+		return false;
+	}
+
+	const FTransform TwiceTheBone(
+		AnimatedBone.GetRotation(),
+		AnimatedBone.GetTranslation() * 2.0,
+		AnimatedBone.GetScale3D() * 2.0);
+
+	if (!TransformsMatch(Adopted.Bones[1], TwiceTheBone))
+	{
+		AddError(FString::Printf(
+			TEXT("AdoptedIncomingPose: bone 1 is %s, expected the adopted pose accumulated twice, %s."),
+			*Adopted.Bones[1].ToString(), *TwiceTheBone.ToString()));
+	}
+
+	TestFalse(
+		TEXT("A base pose that does not adopt contributes nothing, so the run does not double"),
+		TransformsMatch(NotAdopted.Bones[1], TwiceTheBone));
+
+	return true;
+}
+
+/**
  * The additive and accumulate ops on the inputs that are not the ordinary two.
  *
  * Both delegate their pose work to a stock UAF op whose degenerate-input behaviour differs from the

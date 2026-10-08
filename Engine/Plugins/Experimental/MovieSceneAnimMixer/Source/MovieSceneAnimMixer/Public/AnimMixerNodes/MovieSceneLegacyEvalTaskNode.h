@@ -41,7 +41,7 @@ struct FMovieSceneLegacyEvalTaskAnimOp : public UE::UAF::FUAFAnimOp
  * NumInputs and NumOutputs describe what the task does to the pose stack. The default suits a
  * section producing a pose from nothing, which is what every shipping producer task does.
  */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneLegacyEvalTaskDesc : public UE::UAF::FUAFAnimNodeDesc
 {
 	GENERATED_BODY()

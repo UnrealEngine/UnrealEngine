@@ -6,6 +6,8 @@
 
 #include "ControlRig.h"
 #include "ControlRigObjectBinding.h"
+#include "MovieSceneAnimationMixerTrack.h"
+#include "Systems/MovieSceneRootMotionSystem.h"
 #include "Sections/MovieSceneParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
@@ -232,6 +234,117 @@ bool FAnimMixerSequenceParity_ControlRigLayer::RunTest(const FString&)
 		{
 			AddError(FString::Printf(
 				TEXT("Bone %d through the Control Rig: rotation %s against %s."),
+				Bone,
+				*TaskPose[Bone].GetRotation().ToString(),
+				*NodePose[Bone].GetRotation().ToString()));
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/**
+ * The same comparison with root motion routed to the root bone.
+ *
+ * This exercises the bracket the mixer puts around a Control Rig: the root is baked onto bone 0 of the
+ * pose beneath the rig so the rig reads it, and taken off that pose again once the rig has run. The two
+ * backends have to agree on what comes off that same pose.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimMixerSequenceParity_ControlRigLayerWithRootMotion,
+	"MovieScene.AnimMixer.SequenceParity.ControlRigLayerWithRootMotion",
+	UE::MovieScene::Tests::GSequenceParityTestFlags)
+bool FAnimMixerSequenceParity_ControlRigLayerWithRootMotion::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+
+	static const TCHAR* MannequinMeshPath = TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny.SKM_Manny");
+	static const TCHAR* MannequinRigPath = TEXT("/Game/Characters/Mannequins/Rigs/CR_Mannequin_Body.CR_Mannequin_Body_C");
+
+	if (!LoadObject<USkeletalMesh>(nullptr, MannequinMeshPath) || !LoadClass<UControlRig>(nullptr, MannequinRigPath))
+	{
+		AddError(TEXT("The mannequin mesh and Control Rig this test compares could not be loaded."));
+		return false;
+	}
+
+	FScopedAnimOpCVar RestoreCVar;
+
+	// Far enough in that the test animation has moved the root well away from where it starts.
+	constexpr int32 EvaluatedFrame = 15;
+
+	TArray<FTransform> TaskPose;
+	TArray<FTransform> NodePose;
+	{
+		FMixerSequenceFixture Fixture;
+		if (!Fixture.Setup(MannequinMeshPath))
+		{
+			AddError(Fixture.FailureReason);
+			return false;
+		}
+
+		UMovieSceneSkeletalAnimationSection* Base =
+			Fixture.AddAnimationLayer(MakeTestAnimSequence(Fixture.GetSkeleton(), 2.0f, 0), 0, 1.0f);
+		if (Base == nullptr)
+		{
+			AddError(TEXT("The base animation layer could not be added."));
+			return false;
+		}
+
+		// The base provides the root motion, and the root bone destination is what makes the root
+		// component space, which is the condition the bracket around the rig depends on.
+		if (Base->GetOrCreateDecoration<UMovieSceneRootMotionSettingsDecoration>() == nullptr
+			|| Fixture.AddRootMotionSection(EMovieSceneRootMotionDestination::RootBone) == nullptr)
+		{
+			AddError(TEXT("The root motion settings could not be added."));
+			return false;
+		}
+
+		if (!AddControlRigLayer(Fixture, MannequinRigPath, 1) || !Fixture.StartPlayer())
+		{
+			AddError(Fixture.FailureReason);
+			return false;
+		}
+
+		// A backend's first evaluation leaves the root where the animation starts, so each backend runs
+		// one that is discarded before its pose is compared.
+		Fixture.EvaluateAndReadMeshPose(false, EvaluatedFrame);
+		TaskPose = Fixture.EvaluateAndReadMeshPose(false, EvaluatedFrame);
+		Fixture.EvaluateAndReadMeshPose(true, EvaluatedFrame);
+		NodePose = Fixture.EvaluateAndReadMeshPose(true, EvaluatedFrame);
+		Fixture.Teardown();
+	}
+
+	if (TaskPose.Num() == 0 || TaskPose.Num() != NodePose.Num())
+	{
+		AddError(FString::Printf(
+			TEXT("Read back %d bones against %d."), TaskPose.Num(), NodePose.Num()));
+		return false;
+	}
+
+	// Two backends that both dropped the root would agree on an identity bone 0 and prove nothing.
+	TestFalse(TEXT("The task backend's root carries motion"),
+		TaskPose[0].GetTranslation().IsNearlyZero(GPositionTolerance)
+		&& TaskPose[0].GetRotation().Equals(FQuat::Identity, GRotationTolerance));
+
+	for (int32 Bone = 0; Bone < TaskPose.Num(); ++Bone)
+	{
+		if (!TaskPose[Bone].GetTranslation().Equals(NodePose[Bone].GetTranslation(), GPositionTolerance))
+		{
+			AddError(FString::Printf(
+				TEXT("Bone %d through the Control Rig with root motion: translation %s against %s."),
+				Bone,
+				*TaskPose[Bone].GetTranslation().ToString(),
+				*NodePose[Bone].GetTranslation().ToString()));
+			return false;
+		}
+
+		const double RotationError = 1.0 - FMath::Abs(TaskPose[Bone].GetRotation() | NodePose[Bone].GetRotation());
+		if (RotationError > GRotationTolerance)
+		{
+			AddError(FString::Printf(
+				TEXT("Bone %d through the Control Rig with root motion: rotation %s against %s."),
 				Bone,
 				*TaskPose[Bone].GetRotation().ToString(),
 				*NodePose[Bone].GetRotation().ToString()));

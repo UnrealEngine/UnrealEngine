@@ -3,16 +3,18 @@
 #pragma once
 
 #include "AnimMixerComponentTypes.h"
+#include "AnimMixerUAFRoutes.h"
 #include "CoreTypes.h"
 #include "EntitySystem/MovieSceneEntitySystem.h"
-#include "HAL/ThreadSafeBool.h"
 #include "MovieSceneAnimMixerModule.h"
 #include "MovieSceneMixedAnimationTarget.h"
 #include "Injection/IEvaluationModifier.h"
 #include "Injection/InjectionRequest.h"
 #include "Component/AnimNextComponent.h"
+#include <atomic>
 #include "MovieSceneAnimNextTargetSystem.generated.h"
 
+class UUAFAnimNodeDescAsset;
 class UUAFSystem;
 
 
@@ -35,7 +37,8 @@ struct FMovieSceneAnimMixerEvaluationModifier : public UE::UAF::IEvaluationModif
 };
 
 /**
- * Declaring a unique target for targeting an injection site on an Unreal Animation Framework module. Will find the default injection site, or one specified by name.
+ * Targets an Unreal Animation Framework system. Delivers the mixer's result by whichever route is chosen here, or
+ * by the best route the system supports when left automatic.
  */
 USTRUCT(meta=(DisplayName="UAF Module Injection"))
 struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovieSceneMixedAnimationTarget
@@ -54,14 +57,39 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovi
 	UPROPERTY()
 	FName InjectionSiteName_DEPRECATED;
 
-	// Site to use for injection. If empty will use the default one found for the actor.
+	// How the mixer's result reaches the system. Automatic picks the best route the system supports.
+	UPROPERTY(EditAnywhere, Category="Animation")
+	EMovieSceneAnimMixerUAFRoute Route = EMovieSceneAnimMixerUAFRoute::Automatic;
+
+	// The anim graph injection site to inject at, when Route is LegacyInjection. With Route Automatic, a site
+	// named here is used when the system has a site of that name.
 	UPROPERTY(EditAnywhere, Category="Animation", meta = (AllowedType = "FAnimNextAnimGraph"))
 	FAnimNextVariableReference InjectionSite;
+
+	// The override request variable the Sequencer layer to play through reads, when Route is Layer.
+	UPROPERTY(EditAnywhere, Category="Animation", meta = (EditCondition = "Route == EMovieSceneAnimMixerUAFRoute::Layer", EditConditionHides))
+	FName LayerRequest;
+
+	// The phase whose output the mixer takes over, when Route is Takeover.
+	UPROPERTY(EditAnywhere, Category="Animation", meta = (EditCondition = "Route == EMovieSceneAnimMixerUAFRoute::Takeover", EditConditionHides))
+	TEnumAsByte<ETickingGroup> TakeoverPhase = TG_PrePhysics;
 
 
 	inline friend uint32 GetTypeHash(const FMovieSceneAnimNextInjectionTarget& Target)
 	{
-		return HashCombine(GetTypeHash(FMovieSceneAnimNextInjectionTarget::StaticStruct()), GetTypeHash(Target.InjectionSite));
+		uint32 Hash = HashCombine(GetTypeHash(FMovieSceneAnimNextInjectionTarget::StaticStruct()), GetTypeHash(Target.InjectionSite));
+		Hash = HashCombine(Hash, GetTypeHash(Target.Route));
+		Hash = HashCombine(Hash, GetTypeHash(Target.LayerRequest));
+		return HashCombine(Hash, GetTypeHash(Target.TakeoverPhase.GetValue()));
+	}
+
+	// Whether two targets ask for the same delivery, which is what identifies a target on a given component
+	bool operator==(const FMovieSceneAnimNextInjectionTarget& Other) const
+	{
+		return Route == Other.Route
+			&& InjectionSite == Other.InjectionSite
+			&& LayerRequest == Other.LayerRequest
+			&& TakeoverPhase == Other.TakeoverPhase;
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -70,41 +98,46 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovi
 #endif
 
 #if WITH_EDITOR
-	virtual FText GetShortDisplayName() const override
-	{
-		if (!InjectionSite.IsNone())
-		{
-			return FText::FromName(InjectionSite.GetName());
-		}
-		return NSLOCTEXT("MovieSceneAnimNextInjectionTarget", "UAFModuleInjection", "UAF Module Injection");
-	}
+	virtual FText GetShortDisplayName() const override;
 #endif
 };
 
 struct FMovieSceneAnimNextTargetData
 {
 	TWeakObjectPtr<UUAFComponent> AnimNextComponent = nullptr;
-	UE::UAF::FInjectionSite InjectionSite;
+
+	/** The component as a key, which still identifies the target once the component is being destroyed. */
+	FObjectKey BoundComponent;
+
+	/** What the track asked for, which together with the component identifies this target. */
+	FMovieSceneAnimNextInjectionTarget Target;
+
+	/** Where the mixer's result is delivered. Exactly one delivery path runs, the one this names. */
+	UE::MovieScene::FAnimMixerUAFRoute Route;
+
+	/** The system Route was resolved from, so a component switching systems resolves again. */
+	TWeakObjectPtr<const UUAFSystem> ResolvedSystem;
+
+	/** Whether Route was resolved with the node backend on, so toggling it resolves again. */
+	bool bResolvedWithAnimOps = false;
+
+	/**
+	 * Whether the route this target resolved to is held by another target on the same component. A component
+	 * has one layer variable and one takeover, so this target delivers nothing and resolves again until it is free.
+	 */
+	bool bRouteHeldByAnotherTarget = false;
+
+#if WITH_EDITOR
+	/** The asset compile count Route was resolved at, so recompiling the system resolves again. */
+	uint32 ResolvedAtCompileCount = 0;
+#endif
+
+	/** The injected modifier, for LegacyInjection only. */
 	UE::UAF::FInjectionRequestPtr InjectionRequestHandle = nullptr;
 	TSharedPtr<FMovieSceneAnimMixerEvaluationModifier> Modifier = nullptr;
 
-	/** The authored site a node tree was last published to, so it can be cleared when the target goes. */
-	FAnimNextVariableReference PublishedSite;
-
-	/** Whether anything was published, since an unset tag is a valid site rather than an absence. */
-	bool bHasPublishedTree = false;
-
-	/**
-	 * Whether a site node in this actor's graph has reported itself, which is what says the actor
-	 * takes a node tree rather than a program.
-	 *
-	 * Written from inside the module's update, where the component holding the report is reachable,
-	 * and read on the game thread. Shared so it outlives the queued task that writes it.
-	 */
-	TSharedPtr<FThreadSafeBool> bSiteNodeReported;
-
-	/** Which form this target consumes, re-resolved each evaluation. */
-	UE::MovieScene::EAnimMixerBackend ResolvedBackend = UE::MovieScene::EAnimMixerBackend::Tasks;
+	/** The asset holding the tree the Layer route requests, kept until the tree changes. */
+	TObjectPtr<UUAFAnimNodeDescAsset> LayerAsset = nullptr;
 };
 
 // System that handles applying animation mixer evaluation tasks to an injection site in an Unreal Animation Framework module
@@ -120,32 +153,30 @@ public:
 
 	MOVIESCENEANIMMIXER_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
+	void OnLink() override;
 	void OnUnlink() override;
 
 	TArray<FMovieSceneAnimNextTargetData> CurrentTargets;
 
-	/**
-	 * Which form a target consumes, from the actor it drives rather than from a setting.
-	 *
-	 * An actor whose graph declares a mixer injection site can only take a node tree, and one
-	 * authored for the old injection can only take a program, so the two kinds work side by side.
-	 * With Sequencer.AnimMixer.UseAnimOps off no node tree is produced, so every target takes a program.
-	 */
-	UE::MovieScene::EAnimMixerBackend ResolveBackend(const FMovieSceneAnimNextTargetData& TargetData);
+	/** Stops whatever delivery a target's route runs, leaving the system as it was before the target. */
+	static void StopDelivery(FMovieSceneAnimNextTargetData& TargetData);
+
+#if WITH_EDITOR
+	/** How many asset compiles have finished while linked. A target resolved before the latest resolves again. */
+	uint32 GetCompileCount() const
+	{
+		return CompileCount.load(std::memory_order_relaxed);
+	}
+#endif
 
 private:
 
 	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
 
-	/**
-	 * Module assets a site node has reported from.
-	 *
-	 * A report only becomes readable the update after the graph runs, so the first actor using a
-	 * given module resolves to a program for one evaluation. Remembering the asset means every
-	 * later actor sharing it resolves correctly straight away.
-	 *
-	 * The weak pointer is what tells a remembered asset from a new one allocated at its address
-	 * after it was collected.
-	 */
-	TMap<FObjectKey, TWeakObjectPtr<const UUAFSystem>> NodeAuthoredModules;
+#if WITH_EDITOR
+	/** Counted from whichever thread finishes a compile, and read on the game thread. */
+	std::atomic<uint32> CompileCount = 0;
+
+	FDelegateHandle CompileFinishedHandle;
+#endif
 };

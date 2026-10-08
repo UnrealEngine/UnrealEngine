@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
+#include "Engine/EngineBaseTypes.h"
 
 #include "MovieSceneAnimMixerSettings.generated.h"
 
@@ -21,6 +22,12 @@ public:
 	// The default UAF module to use when a mixer is animating a mesh with an AnimNext component
 	UPROPERTY(Config, EditAnywhere, Category="Module")
 	TSoftObjectPtr<UUAFSystem> DefaultUAFModule = nullptr;
+
+	// Which phase the mixer takes over when a character's animation graph has nowhere to inject into.
+	// Phases after this one write over the result, so physics and movement corrections still land on
+	// top of the sequence.
+	UPROPERTY(Config, EditAnywhere, Category="Module")
+	TEnumAsByte<ETickingGroup> OutputTakeoverTickGroup = TG_PrePhysics;
 
 	MOVIESCENEANIMMIXER_API virtual FName GetCategoryName() const override;
 

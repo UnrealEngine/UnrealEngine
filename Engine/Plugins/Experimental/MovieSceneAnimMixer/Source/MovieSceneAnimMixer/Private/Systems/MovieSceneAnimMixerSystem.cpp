@@ -15,6 +15,7 @@
 #include "AnimMixerNodes/MovieSceneAnimBusReadNode.h"
 #include "MovieSceneAnimMixerModule.h"
 #include "AnimMixerNodes/MovieSceneAnimMixerContainerNode.h"
+#include "AnimMixerNodes/MovieSceneAnimMixerScopeNode.h"
 #include "AnimMixerNodes/MovieSceneDeadBlendTransitionNode.h"
 #include "AnimMixerNodes/MovieSceneLegacyEvalTaskNode.h"
 #include "MovieSceneAnimInertialDeadBlendTransitionSection.h"
@@ -531,6 +532,13 @@ struct FTaskProgramEmitter
 	}
 };
 
+/** Which section of which sequence instance a pose on the emitter's stack came from. */
+struct FDescTreeContribution
+{
+	UE::MovieScene::FInstanceHandle Instance;
+	FObjectKey Section;
+};
+
 /**
  * Turns the mixer's resolved blend decisions into a tree of anim node descriptions.
  *
@@ -546,11 +554,11 @@ struct FDescTreeEmitter
 	TArray<UE::MovieScene::FAnimMixerNodeDescPtr> Stack;
 
 	/**
-	 * The section each pose on the stack came from, so that a contribution can be matched to the node
-	 * that was built for it after the arrangement has changed. Unset for anything that is not a
-	 * section, such as the pose the mixer layers over.
+	 * Which contribution each pose on the stack came from: the sequence instance plus its section, since
+	 * the same section can be reached through different instances. Unset for anything that is not a
+	 * contribution, such as the pose the mixer layers over.
 	 */
-	TArray<FObjectKey> StackSections;
+	TArray<FDescTreeContribution> StackSections;
 
 	/** The sequence's resolved delta, which the tree advances on in place of the graph's. */
 	float SequenceDeltaTime = 0.0f;
@@ -560,23 +568,22 @@ struct FDescTreeEmitter
 		SequenceDeltaTime = InSequenceDeltaTime;
 	}
 
-	void Push(const UE::MovieScene::FAnimMixerNodeDescPtr& Desc, FObjectKey Section = FObjectKey())
+	void Push(const UE::MovieScene::FAnimMixerNodeDescPtr& Desc, FDescTreeContribution Contribution = FDescTreeContribution())
 	{
 		Stack.Push(Desc);
-		StackSections.Push(Section);
+		StackSections.Push(Contribution);
 	}
 
-	/**
-	 * Seeds the pose the mixer layers on top of.
-	 *
-	 * A task program leaves this to its consumer, which pushes the host's pose before executing. A
-	 * tree has no caller-supplied stack, so the pose beneath the mixer is a node of its own that the
-	 * host grafts onto: at an injection site that is the animation already playing there, which the
-	 * mixer must blend over rather than replace.
-	 */
+	/** Seeds the pose the mixer layers on top of, as a node of its own at the bottom of the tree. */
 	void SeedBasePose()
 	{
-		Push(MakeDesc(FMovieSceneMixerBasePoseDesc()));
+		FMovieSceneMixerBasePoseDesc BasePose;
+
+		// Seeded before anything else, so this is the tree's base pose. When the tree runs as a layer's
+		// content, that pose is the animation the layer covers.
+		BasePose.bAdoptsIncomingPose = true;
+
+		Push(MakeDesc(MoveTemp(BasePose)));
 	}
 
 	/** The tree, once the policy has finished emitting. Null if emission was not well formed. */
@@ -612,9 +619,9 @@ struct FDescTreeEmitter
 			return;
 		}
 
-		const FObjectKey Section = StackSections.Pop();
+		const FDescTreeContribution Contribution = StackSections.Pop();
 		InDesc.Input = ToInstanced(Stack.Pop());
-		Push(MakeDesc(Forward<DescType>(InDesc)), Section);
+		Push(MakeDesc(Forward<DescType>(InDesc)), Contribution);
 	}
 
 	/**
@@ -656,9 +663,9 @@ struct FDescTreeEmitter
 		}
 
 		UE::MovieScene::FAnimMixerNodeDescPtr Layer = Stack.Pop();
-		const FObjectKey LayerSection = StackSections.Pop();
+		const FDescTreeContribution LayerContribution = StackSections.Pop();
 		UE::MovieScene::FAnimMixerNodeDescPtr Base = Stack.Pop();
-		const FObjectKey BaseSection = StackSections.Pop();
+		const FDescTreeContribution BaseContribution = StackSections.Pop();
 
 		OpDesc->Input = ToInstanced(Layer);
 
@@ -667,23 +674,25 @@ struct FDescTreeEmitter
 
 		FMovieSceneAnimMixerContainerSlot BlendedSlot;
 		BlendedSlot.Desc = ToInstanced(BlendedDesc);
-		BlendedSlot.Section = LayerSection;
+		BlendedSlot.Section = LayerContribution.Section;
+		BlendedSlot.Instance = LayerContribution.Instance;
 
 		// Add to the container beneath if the run is still open. Anything wrapping that container
 		// closes the run, because the wrapper is then what sits on top.
 		if (Base.IsValid() && Base->GetPtr<FMovieSceneAnimMixerContainerDesc>() != nullptr)
 		{
 			Base->GetMutable<FMovieSceneAnimMixerContainerDesc>().Slots.Add(MoveTemp(BlendedSlot));
-			Push(Base, BaseSection);
+			Push(Base, BaseContribution);
 			return true;
 		}
 
 		FMovieSceneAnimMixerContainerSlot BaseSlot;
 		BaseSlot.Desc = ToInstanced(Base);
-		BaseSlot.Section = BaseSection;
+		BaseSlot.Section = BaseContribution.Section;
+		BaseSlot.Instance = BaseContribution.Instance;
 
 		FMovieSceneAnimMixerContainerDesc Container;
-		Container.SequenceDeltaTime = SequenceDeltaTime;
+		Container.SequenceDeltaTime.SetConstantValue(SequenceDeltaTime);
 		Container.Slots.Add(MoveTemp(BaseSlot));
 		Container.Slots.Add(MoveTemp(BlendedSlot));
 		Push(MakeDesc(MoveTemp(Container)));
@@ -737,7 +746,7 @@ struct FDescTreeEmitter
 	{
 		if (const UE::MovieScene::FAnimMixerNodeDescPtr* Transition = PreparedTransitions.Find(Entry.Get()))
 		{
-			Push(*Transition, Entry->EntityOwner);
+			Push(*Transition, FDescTreeContribution{ Entry->InstanceHandle, Entry->EntityOwner });
 			return;
 		}
 
@@ -760,7 +769,7 @@ struct FDescTreeEmitter
 				}
 			}
 		}
-		Push(Copy, Entry->EntityOwner);
+		Push(Copy, FDescTreeContribution{ Entry->InstanceHandle, Entry->EntityOwner });
 	}
 
 	void EmitMirror(UMirrorDataTable* MirrorTable)
@@ -2134,6 +2143,15 @@ namespace UE::MovieScene
 					? DescEmitter.GetRoot()
 					: nullptr;
 
+				// Walks the finished tree, since only that walk knows which contribution a description ended up under.
+				// A store's layout is a UObject, so binding waits for the game thread. The mix task only runs
+				// elsewhere when the node path was switched on after it was scheduled, and an unbound tree still
+				// carries this evaluation's values as its constants.
+				if (NewTree.IsValid() && IsInGameThread())
+				{
+					BindMixerValues(*Mixer, *NewTree);
+				}
+
 				// The program ends by writing root motion back onto the root bone, and the tree has
 				// to end the same way or it extracts the motion and never puts it back. Applied
 				// before reconciling, so both trees have the same shape.
@@ -2158,7 +2176,9 @@ namespace UE::MovieScene
 						}
 						else
 						{
-							GapDesc.Input.InitializeAs<FMovieSceneMixerBasePoseDesc>();
+							FMovieSceneMixerBasePoseDesc BasePose;
+							BasePose.bAdoptsIncomingPose = true;
+							GapDesc.Input.InitializeAs<FMovieSceneMixerBasePoseDesc>(MoveTemp(BasePose));
 						}
 
 						NewTree = MakeShared<TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>>();
@@ -3307,6 +3327,35 @@ TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::Re
 	}
 	return InTarget;
 }
+
+namespace UE::MovieScene
+{
+
+void BindMixerValues(FMovieSceneAnimMixer& Mixer, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& Tree)
+{
+	DescReconcile::BindMixerTreeValues(Tree, [&Mixer](const FMovieSceneAnimMixerContainerSlot* Slot) -> TSharedPtr<FAnimMixerValueStore>*
+		{
+			if (Slot == nullptr)
+			{
+				return &Mixer.ValueStore;
+			}
+
+			for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Mixer.WeakEntries)
+			{
+				const TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin();
+				if (Entry && Entry->EntityOwner == Slot->Section && Entry->InstanceHandle == Slot->Instance)
+				{
+					// The entry is owned by its entity, which outlives this call
+					return &Entry->ValueStore;
+				}
+			}
+
+			return nullptr;
+		});
+}
+
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 namespace UE::MovieScene
 {

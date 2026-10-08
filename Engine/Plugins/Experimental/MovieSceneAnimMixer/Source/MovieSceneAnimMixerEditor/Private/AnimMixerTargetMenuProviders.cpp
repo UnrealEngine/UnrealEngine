@@ -3,6 +3,8 @@
 #include "AnimMixerTargetMenuProviders.h"
 
 #include "AnimGraphNode_SequencerMixerTarget.h"
+#include "AnimMixerUAFRoutes.h"
+#include "AnimMixerUtils.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimInstance.h"
@@ -10,17 +12,14 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
+#include "Module/AnimNextModule.h"
+#include "MovieSceneAnimMixerModule.h"
+#include "MovieSceneAnimMixerSettings.h"
 #include "MovieSceneMixedAnimationTarget.h"
-#include "Param/ParamCompatibility.h"
-#include "Param/ParamType.h"
-#include "Param/ParamUtils.h"
-#include "Variables/SVariablePickerCombo.h"
 #include "Systems/MovieSceneAnimBlueprintTargetSystem.h"
 #include "Systems/MovieSceneAnimInstanceTargetSystem.h"
 #include "Systems/MovieSceneAnimNextTargetSystem.h"
-#include "Variables/AnimNextSoftVariableReference.h"
 #include "Variables/AnimNextVariableReference.h"
-#include "Variables/VariablePickerArgs.h"
 
 #define LOCTEXT_NAMESPACE "AnimMixerTargetMenuProviders"
 
@@ -190,49 +189,104 @@ void FAnimNextInjectionTargetMenuProvider::PopulateAnimNextTargetSubmenu(
 	TObjectPtr<UObject> BoundObject,
 	TFunction<void(TInstancedStruct<FMovieSceneMixedAnimationTarget>)> OnTargetSelected)
 {
-	using namespace UE::UAF::Editor;
+	using namespace UE::MovieScene;
 
-	// Always add a default entry that uses automatic injection site discovery
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("UAFDefaultInjectionSite", "Default"),
-		LOCTEXT("UAFDefaultInjectionSiteTooltip", "Use the default injection site on the actor's module."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([OnTargetSelected]()
-			{
-				OnTargetSelected(TInstancedStruct<FMovieSceneAnimNextInjectionTarget>::Make());
-			})
-		)
-	);
-
-	// Add an embedded variable picker for selecting a specific injection site
-	FVariablePickerArgs PickerArgs;
-	PickerArgs.OnVariablePicked = FOnVariablePicked::CreateLambda([OnTargetSelected](const FAnimNextSoftVariableReference& InVariableReference, const FAnimNextParamType& InType)
+	UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(BoundObject);
+	if (AnimNextComponent == nullptr)
 	{
-		OnTargetSelected(TInstancedStruct<FMovieSceneAnimNextInjectionTarget>::Make(InVariableReference));
-	});
+		const UActorComponent* ActorComponent = Cast<UActorComponent>(BoundObject);
+		const AActor* Actor = ActorComponent ? ActorComponent->GetOwner() : Cast<AActor>(BoundObject);
+		AnimNextComponent = Actor ? Actor->FindComponentByClass<UUAFComponent>() : nullptr;
+	}
 
-	// Filter to only show FAnimNextAnimGraph types
-	FAnimNextParamType FilterType = FAnimNextParamType::FromString(TEXT("FAnimNextAnimGraph"));
-	PickerArgs.OnFilterVariableType = FOnFilterVariableType::CreateLambda([FilterType](const FAnimNextParamType& InParamType) -> EFilterVariableResult
+	// Sequencer gives a component with no valid system the project's default one, so its routes are the ones offered
+	const UUAFSystem* System = nullptr;
+	if (FAnimMixerUtils::IsUAFModuleValid(AnimNextComponent))
 	{
-		if (FilterType.IsValid())
+		System = FAnimMixerUtils::GetUAFModule(AnimNextComponent);
+	}
+	else
+	{
+		System = GetDefault<UMovieSceneAnimMixerSettings>()->DefaultUAFModule.LoadSynchronous();
+	}
+
+	const FAnimMixerUAFRoutes Routes = GatherUAFRoutes(System);
+	const bool bNodeRoutesAvailable = ShouldUseAnimOpMixer();
+	const FText NodeRouteUnavailable = LOCTEXT("UAFNodeRouteUnavailable", "Needs Sequencer.AnimMixer.UseAnimOps, without which the mixer injects at the default injection site.");
+
+	auto AddTargetEntry = [&MenuBuilder, &OnTargetSelected](const FText& Label, const FText& Tooltip, const FMovieSceneAnimNextInjectionTarget& Target, bool bAvailable)
+	{
+		MenuBuilder.AddMenuEntry(
+			Label,
+			Tooltip,
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([OnTargetSelected, Target]()
+				{
+					OnTargetSelected(TInstancedStruct<FMovieSceneAnimNextInjectionTarget>::Make(Target));
+				}),
+				FCanExecuteAction::CreateLambda([bAvailable]()
+				{
+					return bAvailable;
+				})
+			)
+		);
+	};
+
+	FMovieSceneAnimNextInjectionTarget Automatic;
+	AddTargetEntry(
+		LOCTEXT("UAFAutomaticRoute", "Automatic"),
+		LOCTEXT("UAFAutomaticRouteTooltip", "Use the system's Sequencer layer if it has one, otherwise its default injection site, otherwise take over its output."),
+		Automatic,
+		true);
+
+	if (!Routes.LayerRequests.IsEmpty())
+	{
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("UAFLayersSection", "Sequencer Layers"));
+		for (const FAnimNextVariableReference& LayerRequest : Routes.LayerRequests)
 		{
-			if (!UE::UAF::FParamUtils::GetCompatibility(FilterType, InParamType).IsCompatibleWithDataLoss())
-			{
-				return EFilterVariableResult::Exclude;
-			}
+			FMovieSceneAnimNextInjectionTarget Layer;
+			Layer.Route = EMovieSceneAnimMixerUAFRoute::Layer;
+			Layer.LayerRequest = LayerRequest.GetName();
+			AddTargetEntry(
+				FText::FromName(LayerRequest.GetName()),
+				bNodeRoutesAvailable ? LOCTEXT("UAFLayerRouteTooltip", "Blend the sequence in through the Override Asset Slot layer that reads this request variable.") : NodeRouteUnavailable,
+				Layer,
+				bNodeRoutesAvailable);
 		}
-		return EFilterVariableResult::Include;
-	});
+		MenuBuilder.EndSection();
+	}
 
-	MenuBuilder.AddWidget(
-		SNew(SVariablePickerCombo)
-		.PickerArgs(PickerArgs)
-		.VariableName(LOCTEXT("SelectInjectionSite", "Select Injection Site...")),
-		FText(),
-		/*bNoIndent=*/ true
-	);
+	if (!Routes.InjectionSites.IsEmpty())
+	{
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("UAFInjectionSitesSection", "Injection Sites"));
+		for (const FAnimNextVariableReference& InjectionSite : Routes.InjectionSites)
+		{
+			FMovieSceneAnimNextInjectionTarget InjectionTarget;
+			InjectionTarget.Route = EMovieSceneAnimMixerUAFRoute::LegacyInjection;
+			InjectionTarget.InjectionSite = InjectionSite;
+			AddTargetEntry(
+				FText::FromName(InjectionSite.GetName()),
+				LOCTEXT("UAFInjectionRouteTooltip", "Inject the sequence into the system at this anim graph injection site."),
+				InjectionTarget,
+				true);
+		}
+		MenuBuilder.EndSection();
+	}
+
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("UAFTakeoverSection", "Output"));
+	for (const ETickingGroup Phase : Routes.TakeoverPhases)
+	{
+		FMovieSceneAnimNextInjectionTarget Takeover;
+		Takeover.Route = EMovieSceneAnimMixerUAFRoute::Takeover;
+		Takeover.TakeoverPhase = Phase;
+		AddTargetEntry(
+			FText::Format(LOCTEXT("UAFTakeoverRoute", "Take over output at {0}"), GetUAFPhaseDisplayName(Phase)),
+			bNodeRoutesAvailable ? LOCTEXT("UAFTakeoverRouteTooltip", "Replace the pose the system writes in this phase with the sequence layered over it. Later phases still write over the result.") : NodeRouteUnavailable,
+			Takeover,
+			bNodeRoutesAvailable);
+	}
+	MenuBuilder.EndSection();
 }
 
 #undef LOCTEXT_NAMESPACE

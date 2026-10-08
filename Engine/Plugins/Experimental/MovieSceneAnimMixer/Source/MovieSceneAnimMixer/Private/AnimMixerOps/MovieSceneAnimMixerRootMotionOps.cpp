@@ -1246,7 +1246,7 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneExtractRootMotionOpDesc::CreateOp() c
 	return MakeUnique<UE::MovieScene::FMovieSceneExtractRootMotionAnimOp>();
 }
 
-void FMovieSceneExtractRootMotionOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneExtractRootMotionOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
 	static_cast<UE::MovieScene::FMovieSceneExtractRootMotionAnimOp&>(Op).Source = Source;
 }
@@ -1256,7 +1256,7 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneConvertRootMotionToWorldSpaceOpDesc::
 	return MakeUnique<UE::MovieScene::FMovieSceneConvertRootMotionToWorldSpaceAnimOp>();
 }
 
-void FMovieSceneConvertRootMotionToWorldSpaceOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneConvertRootMotionToWorldSpaceOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
 	UE::MovieScene::FMovieSceneConvertRootMotionToWorldSpaceAnimOp& ConvertOp =
 		static_cast<UE::MovieScene::FMovieSceneConvertRootMotionToWorldSpaceAnimOp&>(Op);
@@ -1278,7 +1278,7 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneStoreRootTransformOpDesc::CreateOp() 
 	return MakeUnique<UE::MovieScene::FMovieSceneStoreRootTransformAnimOp>();
 }
 
-void FMovieSceneStoreRootTransformOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneStoreRootTransformOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
 	UE::MovieScene::FMovieSceneStoreRootTransformAnimOp& StoreOp =
 		static_cast<UE::MovieScene::FMovieSceneStoreRootTransformAnimOp&>(Op);
@@ -1294,7 +1294,7 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneSetRootTransformAttributeOpDesc::Crea
 	return MakeUnique<UE::MovieScene::FMovieSceneSetRootTransformAttributeAnimOp>();
 }
 
-void FMovieSceneSetRootTransformAttributeOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneSetRootTransformAttributeOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
 	static_cast<UE::MovieScene::FMovieSceneSetRootTransformAttributeAnimOp&>(Op).Transform = Transform;
 }
@@ -1304,7 +1304,7 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneSetRootBoneOpDesc::CreateOp() const
 	return MakeUnique<UE::MovieScene::FMovieSceneSetRootBoneAnimOp>();
 }
 
-void FMovieSceneSetRootBoneOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneSetRootBoneOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
 	UE::MovieScene::FMovieSceneSetRootBoneAnimOp& Typed =
 		static_cast<UE::MovieScene::FMovieSceneSetRootBoneAnimOp&>(Op);
@@ -1317,7 +1317,7 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneApplyRootMotionOverrideOpDesc::Create
 	return MakeUnique<UE::MovieScene::FMovieSceneApplyRootMotionOverrideAnimOp>();
 }
 
-void FMovieSceneApplyRootMotionOverrideOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneApplyRootMotionOverrideOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
 	UE::MovieScene::FMovieSceneApplyRootMotionOverrideAnimOp& Typed =
 		static_cast<UE::MovieScene::FMovieSceneApplyRootMotionOverrideAnimOp&>(Op);
@@ -1331,7 +1331,7 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneBakeRootAttributeToBoneOpDesc::Create
 	return MakeUnique<UE::MovieScene::FMovieSceneBakeRootAttributeToBoneAnimOp>();
 }
 
-void FMovieSceneBakeRootAttributeToBoneOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneBakeRootAttributeToBoneOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
 	static_cast<UE::MovieScene::FMovieSceneBakeRootAttributeToBoneAnimOp&>(Op).WeakRootMotionData = WeakRootMotionData;
 }

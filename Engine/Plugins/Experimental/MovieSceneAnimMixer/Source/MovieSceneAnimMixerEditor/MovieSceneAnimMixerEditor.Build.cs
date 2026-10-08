@@ -48,7 +48,10 @@ namespace UnrealBuildTool.Rules
 					"UAFUncookedOnly",
 					"UnrealEd",
 					"PropertyEditor",
-					"EditorInteractiveToolsFramework"
+					"EditorInteractiveToolsFramework",
+					"RigVM",
+					"RigVMDeveloper",
+					"UAFAnimNode"
 				}
 			);
 		}

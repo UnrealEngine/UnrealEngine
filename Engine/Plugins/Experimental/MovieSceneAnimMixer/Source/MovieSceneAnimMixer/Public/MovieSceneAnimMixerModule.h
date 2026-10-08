@@ -43,34 +43,11 @@ namespace UE::MovieScene
 	 * Whether the mixer produces a node tree at all.
 	 *
 	 * Off, every target consumes a program and nothing changes. On, every target consumes a tree
-	 * except a UAF actor set up for the old injection, which has no way to read one and so keeps its
+	 * except a UAF target whose route injects into an anim graph injection site, which can only take a
 	 * program. Publishing a tree no target reads is harmless, so the mixer produces one whenever this
 	 * is on and leaves choosing between the two forms to the target.
 	 */
 	MOVIESCENEANIMMIXER_API bool ShouldUseAnimOpMixer();
-
-	/** What is known about the graph a UAF injection target drives, which is what decides its backend. */
-	struct FAnimMixerBackendFacts
-	{
-		/** Whether a UAF module was reachable at all. Without one there is nothing to drive either way. */
-		bool bHasModule = false;
-
-		/** Whether a site node in this actor's graph has reported itself. */
-		bool bSiteReported = false;
-
-		/** Whether a site node has reported from this module before, on this or another actor. */
-		bool bModuleIsNodeAuthored = false;
-	};
-
-	/**
-	 * Which form a UAF injection target consumes.
-	 *
-	 * Separated from gathering the facts so the choice is a table rather than something spread through
-	 * a per-entity pass.
-	 */
-	MOVIESCENEANIMMIXER_API EAnimMixerBackend ResolveAnimMixerBackend(
-		bool bUseAnimOps,
-		const FAnimMixerBackendFacts& Facts);
 
 class FMovieSceneAnimMixerModule : public IModuleInterface, public IAnimGraphRuntime_SequencerMixerTargetConnector
 {

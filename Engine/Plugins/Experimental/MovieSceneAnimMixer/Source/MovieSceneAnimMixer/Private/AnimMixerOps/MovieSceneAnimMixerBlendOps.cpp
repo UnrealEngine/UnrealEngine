@@ -31,20 +31,22 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneBlendOverwriteOpDesc::CreateOp() cons
 	return MakeUnique<UE::MovieScene::FMovieSceneBlendOverwriteWithRootMotionAnimOp>();
 }
 
-void FMovieSceneBlendOverwriteOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneBlendOverwriteOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
-	static_cast<UE::MovieScene::FMovieSceneBlendOverwriteWithRootMotionAnimOp&>(Op).ScaleFactor = Scale;
+	static_cast<UE::MovieScene::FMovieSceneBlendOverwriteWithRootMotionAnimOp&>(Op).ScaleFactor = Scale.GetValue(Variables);
 }
 
 TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneMaskedLayerBlendOpDesc::CreateOp() const
 {
 	TUniquePtr<UE::MovieScene::FMovieSceneMaskedLayerBlendAnimOp> Op =
 		MakeUnique<UE::MovieScene::FMovieSceneMaskedLayerBlendAnimOp>();
-	RefreshOp(*Op);
+
+	// Built before any update has run, so there is no owner yet and the weight starts at its constant.
+	RefreshOp(*Op, nullptr);
 	return Op;
 }
 
-void FMovieSceneMaskedLayerBlendOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneMaskedLayerBlendOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
 	// The mask is re-accumulated every frame, from sections whose easing is still moving, so the op
 	// takes this frame's weights rather than keeping whichever it was built with.
@@ -55,7 +57,7 @@ void FMovieSceneMaskedLayerBlendOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
 	MaskedOp.CurveWeights = CurveWeights;
 	MaskedOp.AttributeWeights = AttributeWeights;
 	MaskedOp.MaskSkeleton = MaskSkeleton;
-	MaskedOp.LayerWeight = LayerWeight;
+	MaskedOp.LayerWeight = LayerWeight.GetValue(Variables);
 }
 
 namespace UE::MovieScene
@@ -307,7 +309,7 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneMirrorOpDesc::CreateOp() const
 	return MakeUnique<UE::UAF::FUAFMirrorAnimOp>();
 }
 
-void FMovieSceneMirrorOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneMirrorOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
 	static_cast<UE::UAF::FUAFMirrorAnimOp&>(Op).SetMirrorDataTable(MirrorDataTable);
 }
@@ -317,9 +319,9 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneAccumulateOpDesc::CreateOp() const
 	return MakeUnique<UE::MovieScene::FMovieSceneAccumulateWithRootMotionAnimOp>();
 }
 
-void FMovieSceneAccumulateOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneAccumulateOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
-	static_cast<UE::MovieScene::FMovieSceneAccumulateWithRootMotionAnimOp&>(Op).ScaleFactor = Scale;
+	static_cast<UE::MovieScene::FMovieSceneAccumulateWithRootMotionAnimOp&>(Op).ScaleFactor = Scale.GetValue(Variables);
 }
 
 TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneApplyAdditiveOpDesc::CreateOp() const
@@ -327,9 +329,9 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneApplyAdditiveOpDesc::CreateOp() const
 	return MakeUnique<UE::MovieScene::FMovieSceneApplyAdditiveWithRootMotionAnimOp>();
 }
 
-void FMovieSceneApplyAdditiveOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneApplyAdditiveOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
-	static_cast<UE::MovieScene::FMovieSceneApplyAdditiveWithRootMotionAnimOp&>(Op).AdditiveWeight = Weight;
+	static_cast<UE::MovieScene::FMovieSceneApplyAdditiveWithRootMotionAnimOp&>(Op).AdditiveWeight = Weight.GetValue(Variables);
 }
 
 TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneBlendTwoPreserveRootMotionOpDesc::CreateOp() const
@@ -337,9 +339,9 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneBlendTwoPreserveRootMotionOpDesc::Cre
 	return MakeUnique<UE::MovieScene::FMovieSceneBlendTwoPreserveRootMotionAnimOp>();
 }
 
-void FMovieSceneBlendTwoPreserveRootMotionOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneBlendTwoPreserveRootMotionOpDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
-	static_cast<UE::MovieScene::FMovieSceneBlendTwoPreserveRootMotionAnimOp&>(Op).InterpolationAlpha = Weight;
+	static_cast<UE::MovieScene::FMovieSceneBlendTwoPreserveRootMotionAnimOp&>(Op).InterpolationAlpha = Weight.GetValue(Variables);
 }
 
 TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneBlendTwoPreserveRootMotionCombineDesc::CreateOp() const
@@ -347,9 +349,9 @@ TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneBlendTwoPreserveRootMotionCombineDesc
 	return MakeUnique<UE::MovieScene::FMovieSceneBlendTwoPreserveRootMotionAnimOp>();
 }
 
-void FMovieSceneBlendTwoPreserveRootMotionCombineDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+void FMovieSceneBlendTwoPreserveRootMotionCombineDesc::RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 {
-	static_cast<UE::MovieScene::FMovieSceneBlendTwoPreserveRootMotionAnimOp&>(Op).InterpolationAlpha = Weight;
+	static_cast<UE::MovieScene::FMovieSceneBlendTwoPreserveRootMotionAnimOp&>(Op).InterpolationAlpha = Weight.GetValue(Variables);
 }
 
 UE::UAF::FUAFAnimNodePtr FMovieSceneReferencePoseDesc::CreateInstance(UE::UAF::FUAFAnimGraphUpdateContext& Context) const
@@ -395,9 +397,16 @@ void FMovieSceneExternalPoseAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueEvalu
 		ConvertCurves(Pose->Curves, PoseBundle);
 		ConvertAttributes(Pose->Attributes, PoseBundle);
 	}
+	else if (bAdoptsIncomingPose && !Evaluator.GetEvaluationStack().IsEmpty() && !Evaluator.GetEvaluationStack().Peek()->Get().IsEmpty())
+	{
+		// References the pose already on the evaluation stack instead of requiring a host to hand one in.
+		// It is copy-on-write, so the fork the mixer writes into leaves the original for the layer's blend.
+		Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef(*Evaluator.GetEvaluationStack().Peek()));
+		return;
+	}
 	else
 	{
-		// A host with nothing to contribute hands the mixer a reference pose to layer over. Left
+		// No pose beneath and nothing handed in, so the mixer layers over a reference pose. Left
 		// uninitialised the bundle carries no values at all, which every reader treats as absent
 		// rather than as the bind pose.
 		Bundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
@@ -448,10 +457,10 @@ FMovieSceneMixerBasePoseNode::FMovieSceneMixerBasePoseNode(
 {
 	InitializeAs<FMovieSceneMixerBasePoseNode>(Context);
 
-	// Nothing grafted yet, so this reads as a reference pose until a host calls SetGraftedPose with
-	// the pose it displaced.
+	// Reads as a reference pose until a host supplies its own pose via SetExternalPose.
 	InitializeModifier(Context, InDesc);
 
+	ExternalPoseOp.bAdoptsIncomingPose = InDesc.bAdoptsIncomingPose;
 	ExternalPoseOp.SetDebugOwner(this);
 	SetPostAnimOp(&ExternalPoseOp);
 }
@@ -461,20 +470,11 @@ void FMovieSceneMixerBasePoseNode::SetExternalPose(const FAnimNextGraphLODPose* 
 	ExternalPose = InPose;
 }
 
-void FMovieSceneMixerBasePoseNode::SetGraftedPose(UE::UAF::FUAFAnimGraphUpdateContext& Context, const UE::UAF::FUAFAnimNodePtr& InPose)
-{
-	SetChild(Context, InPose);
-	bHasGraftedPose = InPose.IsValid();
-
-	// A grafted subtree already produces the pose to layer over, so this node passes it through.
-	SetPostAnimOp(bHasGraftedPose ? nullptr : &ExternalPoseOp);
-}
-
 void FMovieSceneMixerBasePoseNode::PreUpdate(UE::UAF::FUAFAnimGraphUpdateContext& Context)
 {
 	UE::UAF::FUAFModifierAnimNode::PreUpdate(Context);
 
-	// The pose grafted here belongs to the host, not to the sequence, so it advances on the clock the
+	// The external pose belongs to the host, not to the sequence, so it advances on the clock the
 	// graph was running on before the mixer put the sequence's in effect. Without this a still
 	// playhead stops the host's animation dead, and playing at rate drags it along.
 	if (const FMovieSceneMixerGraphClock* GraphClock = Context.FindScoped<FMovieSceneMixerGraphClock>())
@@ -484,10 +484,7 @@ void FMovieSceneMixerBasePoseNode::PreUpdate(UE::UAF::FUAFAnimGraphUpdateContext
 	}
 
 	// The pointer only survives one evaluation cycle, so this is refreshed rather than set once.
-	if (!bHasGraftedPose)
-	{
-		ExternalPoseOp.Pose = ExternalPose;
-	}
+	ExternalPoseOp.Pose = ExternalPose;
 }
 
 void FMovieSceneMixerBasePoseNode::PostUpdate(UE::UAF::FUAFAnimGraphUpdateContext& Context)
