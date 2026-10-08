@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using AutomationTool;
+using EpicGames.Core;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Concurrent;
@@ -9,6 +10,8 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Net.NetworkInformation;
 using UnrealBuildTool;
 using static Gauntlet.RpcExecutor;
@@ -28,7 +31,7 @@ namespace Gauntlet
 		/// <summary>
 		/// If this is true, we know the target is capable of sending messages to us and has available RPCs and we no longer need to manually poll those processes for messages.
 		/// </summary>
-		public bool HasSentMessage = false;
+		public volatile bool HasSentMessage = false;
 
 		/// <summary>
 		/// Returns true if a valid numeric IP address has been set, a valid IP has been received from the game via /updateip,
@@ -78,7 +81,11 @@ namespace Gauntlet
 			HttpRequestMessage ListRpcRequest = new HttpRequestMessage(HttpMethod.Get, StatusUrl);
 			try
 			{
-				using (HttpResponseMessage RpcResponse = RpcExecutor.ExecutorClient.Send(ListRpcRequest))
+				// Bound /listrpcs only when -ListRpcsTimeoutInMilliseconds is set; otherwise use the global ExecutorClient.Timeout.
+				int ListRpcsTimeoutMs = Globals.Params.ParseValue("ListRpcsTimeoutInMilliseconds", 0);
+				bool bBoundListRpcs = ListRpcsTimeoutMs > 0 && !Globals.Params.ParseParam("NoRPCHttpTimeout");
+				using (CancellationTokenSource ListRpcsCts = bBoundListRpcs ? new CancellationTokenSource(TimeSpan.FromMilliseconds(ListRpcsTimeoutMs)) : null)
+				using (HttpResponseMessage RpcResponse = RpcExecutor.ExecutorClient.Send(ListRpcRequest, ListRpcsCts?.Token ?? CancellationToken.None))
 				{
 					string ResponseString = "";
 					using (StreamReader ResponseReader = new StreamReader(RpcResponse.Content.ReadAsStream()))
@@ -114,6 +121,63 @@ namespace Gauntlet
 				return false;
 			}
 			return AvailableRPCs.Count > 0;
+		}
+
+		private int RpcRefreshInFlight = 0;
+		private volatile bool RpcRefreshRequested = false;
+		private volatile bool bShuttingDown = false;
+
+		/// <summary>
+		/// Schedules a /listrpcs pull on a background thread and returns immediately. Repeated push-triggered
+		/// refreshes coalesce to one in-flight pull plus one pending retry. Direct UpdateAvailableRpcs callers
+		/// are not coordinated with this worker and may pull the same target concurrently (last write wins).
+		/// </summary>
+		public void QueueAvailableRpcsRefresh()
+		{
+			if (bShuttingDown)
+			{
+				return;
+			}
+
+			RpcRefreshRequested = true;
+			if (Interlocked.CompareExchange(ref RpcRefreshInFlight, 1, 0) != 0)
+			{
+				return;
+			}
+
+			Task.Run(() =>
+			{
+				try
+				{
+					while (RpcRefreshRequested && !bShuttingDown)
+					{
+						RpcRefreshRequested = false;
+						HasSentMessage = UpdateAvailableRpcs();
+					}
+				}
+				catch (Exception Ex)
+				{
+					Log.Warning(KnownLogEvents.Gauntlet, "Background RPC refresh for {TargetName} threw an unexpected exception: {ExceptionMessage}", TargetName, Ex.Message);
+				}
+				finally
+				{
+					Interlocked.Exchange(ref RpcRefreshInFlight, 0);
+					if (RpcRefreshRequested && !bShuttingDown)
+					{
+						QueueAvailableRpcsRefresh();
+					}
+				}
+			});
+		}
+
+		/// <summary>
+		/// Signals that no further background /listrpcs refreshes should start for this target. Called during
+		/// registry teardown. A pull already in flight still runs to completion and writes its result; this only
+		/// prevents new pulls and the self-reschedule.
+		/// </summary>
+		public void StopAvailableRpcsRefresh()
+		{
+			bShuttingDown = true;
 		}
 
 		// Logging Helper extensions that prepends the TargetName to the log message to help identify which process it came from
@@ -328,7 +392,7 @@ namespace Gauntlet
 			RpcTarget InTarget = GetTarget(InMessage.SenderId);
 			if (InTarget != null)
 			{
-				InTarget.HasSentMessage = InTarget.UpdateAvailableRpcs();
+				InTarget.QueueAvailableRpcsRefresh();
 			}
 		}
 
@@ -713,6 +777,9 @@ namespace Gauntlet
 			}
 			else
 			{
+				foreach (RpcTarget Target in RpcTargets.Values)
+				{
+					Target.StopAvailableRpcsRefresh();?				}
 				RpcTargets.Clear();
 				EditorTarget = null;
 				ServerTarget = null;
