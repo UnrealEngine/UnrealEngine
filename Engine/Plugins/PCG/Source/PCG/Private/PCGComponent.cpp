@@ -1172,6 +1172,9 @@ EPCGRefreshRequestResult UPCGComponent::ProcessRefreshRequest(EPCGChangeType Cha
 		return EPCGRefreshRequestResult::Handled;
 	}
 
+	// Remember grid changes while refresh is disabled so the next refresh or explicit generation can retire obsolete partitions.
+	bPendingGenerationGridChange |= !!(ChangeType & EPCGChangeType::GenerationGrid);
+
 	// If the component is tagged as not to regenerate in the editor, only exceptional cases should trigger a refresh
 	// namely: the component is deactivated.
 	// Note that the component changing its IsPartitioned state is already covered in the PostEditChangeProperty
@@ -1187,9 +1190,6 @@ EPCGRefreshRequestResult UPCGComponent::ProcessRefreshRequest(EPCGChangeType Cha
 
 		return EPCGRefreshRequestResult::Rejected;
 	}
-	
-	// Remember grid changes while refresh is disabled so the next refresh or explicit generation can retire obsolete partitions.
-	bPendingGenerationGridChange |= !!(ChangeType & EPCGChangeType::GenerationGrid);
 
 	return EPCGRefreshRequestResult::Continue;
 }

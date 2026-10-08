@@ -12,6 +12,7 @@
 #include "PCGPin.h"
 #include "PCGSubsystem.h"
 #include "Tests/PCGTestsCommon.h"
+#include "Tests/Grid/PCGPartitionedComponentTestClasses.h"
 #include "Tests/RuntimeGen/PCGRuntimeGenTestCommon.h"
 
 #include "Components/BoxComponent.h"
@@ -388,6 +389,108 @@ bool FPCGSerializedPartitionOffsetCleanupTest::RunTest(const FString&)
 		TestEqual(FString::Printf(TEXT("Adjustment %d leaves no unused serialized partitions"), AdjustmentIndex), UnusedPartitionCount, 0);
 		TestEqual(FString::Printf(TEXT("Adjustment %d retains only four active partitions"), AdjustmentIndex), PartitionCount, 4);
 	}
+
+	return true;
+}
+
+// With automatic regeneration disabled, an offset property edit must retain its pending grid change through re-registration.
+// Explicit generation must consume that change and generate on the new grid; this catches rejecting refresh before recording the grid change.
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGPartitionOffsetManualGenerationTest, FPCGTestBaseClass, "Plugins.PCG.Partitioning.OffsetManualGeneration", PCGTestsCommon::TestFlags)
+
+bool FPCGPartitionOffsetManualGenerationTest::RunTest(const FString&)
+{
+	PCGTestsCommon::FRuntimeGenTestWorldConfig Config;
+	Config.bCreateEditorWorld = true;
+	PCGTestsCommon::FRuntimeGenTestWorld Fixture(Config);
+	AActor* Owner = Fixture.Component->GetOwner();
+	TestNotNull("Component owner", Owner);
+
+	if (Owner == nullptr)
+	{
+		return false;
+	}
+
+	Fixture.Component->DestroyComponent();
+	UPCGPartitionedComponentTestDerivedLegacy* Component = NewObject<UPCGPartitionedComponentTestDerivedLegacy>(Owner, NAME_None, RF_Transient);
+	TestNotNull("Test component", Component);
+
+	if (Component == nullptr)
+	{
+		return false;
+	}
+
+	Fixture.Component = Component;
+	Owner->AddInstanceComponent(Component);
+	Component->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnDemand;
+
+	TArray<FTransform> Points = { FTransform(FVector(-50.0, -50.0, 0.0)), FTransform(FVector(50.0, 50.0, 0.0)) };
+	UPCGNode* PointsNode = PCGTestsCommon::AddCreatePointsNode(Fixture.Graph.Get(), Points);
+	TestNotNull("Points node", PointsNode);
+
+	if (PointsNode == nullptr)
+	{
+		return false;
+	}
+
+	Fixture.Graph->AddEdge(PointsNode, PCGPinConstants::DefaultOutputLabel, Fixture.Graph->GetOutputNode(), PCGPinConstants::DefaultOutputLabel);
+	Fixture.Start();
+	Component->SetIsPartitioned(true);
+	Component->GenerateLocal(/*bForce=*/true);
+
+	const auto IsGeneratedOnOffset = [&Fixture, Component](const FVector& Offset)
+	{
+		const TArray<UPCGComponent*> Locals = Fixture.GetLocalComponents();
+		if (!Component->bGenerated || Component->IsGenerating() || Component->IsRefreshInProgress() || Locals.Num() != 4)
+		{
+			return false;
+		}
+
+		for (const UPCGComponent* Local : Locals)
+		{
+			if (Local == nullptr || !Local->bGenerated || Local->IsGenerating() || Local->GetGridDescriptor(400).GetGridOffset() != Offset)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	};
+
+	if (!Fixture.TickUntil(*this, TEXT("initial partitioned generation"), [&IsGeneratedOnOffset]() { return IsGeneratedOnOffset(FVector::ZeroVector); }))
+	{
+		return false;
+	}
+
+	Component->bRegenerateInEditor = false;
+	const FVector Offset(35.0, 0.0, 0.0);
+	PCGTestsCommon::SetComponentGridCellOffset(Component, Offset, /*bNotifyChange=*/true);
+	TestTrue("Rejected automatic refresh retains the grid change", Component->HasPendingGenerationGridChange());
+	TestFalse("Offset edit does not schedule automatic refresh", Component->IsRefreshInProgress());
+
+	// Exercise the same-instance registration cycle without Blueprint reconstruction replacing the probe.
+	Component->UnregisterComponent();
+	Component->RegisterComponent();
+	TestFalse("Registration does not schedule automatic refresh", Component->IsRefreshInProgress());
+	TestTrue("Grid change survives registration until manual generation", Component->HasPendingGenerationGridChange());
+
+	Component->GenerateLocal(/*bForce=*/true);
+	TestFalse("Manual generation consumes the pending grid change", Component->HasPendingGenerationGridChange());
+
+	if (!Fixture.TickUntil(*this, TEXT("manual generation on the new grid"), [&IsGeneratedOnOffset, Offset]() { return IsGeneratedOnOffset(Offset); }))
+	{
+		return false;
+	}
+
+	int32 PartitionCount = 0;
+
+	for (TActorIterator<APCGPartitionActor> It(Fixture.World.Get()); It; ++It)
+	{
+		++PartitionCount;
+		TestEqual("Remaining partition uses the new offset", It->GetGridDescriptor().GetGridOffset(), Offset);
+		TestTrue("Remaining partition has a graph instance", It->HasGraphInstances());
+	}
+
+	TestEqual("Old partitions were replaced", PartitionCount, 4);
 
 	return true;
 }

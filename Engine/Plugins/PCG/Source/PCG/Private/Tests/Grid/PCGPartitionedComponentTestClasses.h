@@ -19,6 +19,10 @@ public:
 		: Super(InObjectInitializer)
 	{
 	}
+
+#if WITH_EDITOR
+	bool HasPendingGenerationGridChange() const { return bPendingGenerationGridChange; }
+#endif // WITH_EDITOR
 };
 
 /** Keeps local execution controllable without replacing the subsystem's partition dispatch. */
