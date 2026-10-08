@@ -24,6 +24,7 @@ public class AnimationAssistantToolset : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"PythonScriptPlugin",
 				"Slate",
 				"SlateCore",
 				"UnrealEd",

@@ -5,6 +5,8 @@
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "SequencerDirectorToolset.h"
+#include "IPythonScriptPlugin.h"
+#include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "FAnimationAssistantToolsetModule"
 
@@ -15,10 +17,24 @@ void FAnimationAssistantToolsetModule::StartupModule()
 	// init_unreal.py; C++ UToolsetDefinition subclasses must be registered
 	// here so ToolsetRegistry picks them up at runtime.
 	UToolsetRegistry::RegisterToolsetClass(USequencerDirectorToolset::StaticClass());
+
+	IPythonScriptPlugin& Python = FModuleManager::LoadModuleChecked<IPythonScriptPlugin>("PythonScriptPlugin");
+	// Admit the imported dependency before a grant can synchronously run init_unreal.py in restrictive mode.
+	const FString StartupScriptPaths[] =
+	{
+		TEXT("/ToolsetRegistry/Python/"),
+		TEXT("/AnimationAssistantToolset/Python/"),
+	};
+	Python.AddStartupScriptAllowPaths("AnimationAssistantToolset", StartupScriptPaths);
 }
 
 void FAnimationAssistantToolsetModule::ShutdownModule()
 {
+	if (IPythonScriptPlugin* Python = IPythonScriptPlugin::Get())
+	{
+		Python->RemoveStartupScriptAllowPath("AnimationAssistantToolset");
+	}
+
 	UToolsetRegistry::UnregisterToolsetClass(USequencerDirectorToolset::StaticClass());
 }
 
