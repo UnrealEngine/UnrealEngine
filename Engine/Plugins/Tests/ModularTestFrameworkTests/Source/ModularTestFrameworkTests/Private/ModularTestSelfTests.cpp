@@ -3694,6 +3694,103 @@ void USelfTest_TestConfig_Spec::Define()
 			TEST_ASSERT_EQUAL_INT(TEXT("The slice that parsed cleanly goes with it"), Config.Entries.Num(), 0);
 		});
 
+		It(TEXT("keeps four slices of one companion that differ only by tag filter"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[!JIP]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast][!JIP]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Nightly]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Four overlapping tag slices parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://four-tag-slices"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("All four survive as distinct entries"), Config.Entries.Num(), 4);
+			TEST_ASSERT_EQUAL_INT(TEXT("All four match the one companion"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests"))).Num(), 4);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Declaration order is preserved across all four"), Config.Entries[2].TagFilter, TEXT("[Fast][!JIP]"));
+		});
+
+		It(TEXT("keeps slices of two different companions independent of each other"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "BarTests", "Suites": ["UBarSuite"] },
+					{ "TestPlugin": "FooTests", "TagFilter": "[!JIP]" },
+					{ "TestPlugin": "BarTests", "TagFilter": "[Smoke]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Interleaved slices of two companions parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://two-companion-slices"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("Every entry survives"), Config.Entries.Num(), 4);
+			TEST_ASSERT_EQUAL_INT(TEXT("Foo matches only its own two slices"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests"))).Num(), 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("Bar matches only its own two slices"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("BarTests"))).Num(), 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("A companion named by no entry matches nothing"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("BazTests"))).Num(), 0);
+		});
+
+		It(TEXT("keeps a slice that repeats an identical earlier slice"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("An exact duplicate slice still parses"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://identical-slices"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("Both entries are kept rather than deduplicated at parse time"), Config.Entries.Num(), 2);
+		});
+
+		It(TEXT("rejects a sliced companion on either end of a Then edge"), [this]()
+		{
+			// Exact count, so a rejection that stops logging or takes a different path fails the test.
+			AddExpectedError(TEXT("cannot be sliced"), 2);
+
+			const FString PrerequisiteSliced = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "Then": [ { "TestPlugin": "BarTests" } ] }
+				]
+			)json");
+
+			FModularTestConfig PrerequisiteConfig;
+			TEST_ASSERT_FALSE(TEXT("A sliced prerequisite rejects the descriptor"), ParseEntriesArrayJsonForTest(PrerequisiteSliced, TEXT("fixture://sliced-prereq"), PrerequisiteConfig));
+
+			const FString DependentSliced = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "Then": [ { "TestPlugin": "BarTests" } ] },
+					{ "TestPlugin": "BarTests", "TagFilter": "[Fast]" }
+				]
+			)json");
+
+			FModularTestConfig DependentConfig;
+			TEST_ASSERT_FALSE(TEXT("A sliced dependent rejects the descriptor too"), ParseEntriesArrayJsonForTest(DependentSliced, TEXT("fixture://sliced-dependent"), DependentConfig));
+		});
+
+		It(TEXT("rejects a sliced Then companion regardless of which entry is declared first"), [this]()
+		{
+			AddExpectedError(TEXT("cannot be sliced"), 1);
+
+			const FString SliceFirst = TEXT(R"json(
+				[
+					{ "TestPlugin": "BarTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "Then": [ { "TestPlugin": "BarTests" } ] }
+				]
+			)json");
+
+			FModularTestConfig SliceFirstConfig;
+
+			// Order independence is what stops a Then duplicate banding a dependent ahead of its own prerequisite.
+			TEST_ASSERT_FALSE(TEXT("The slice declared before the Then still rejects"), ParseEntriesArrayJsonForTest(SliceFirst, TEXT("fixture://slice-before-then"), SliceFirstConfig));
+		});
+
 		It(TEXT("parses object shorthand to a single entry"), [this]()
 		{
 			const FString Json = TEXT(R"json({ "TestPlugin": "FooTests" })json");
@@ -4619,6 +4716,126 @@ void USelfTest_TestConfig_Spec::Define()
 			TSet<FString> PrereqFailed;
 			PrereqFailed.Add(TEXT("ModularTestFrameworkTests"));
 			TEST_ASSERT_FALSE(TEXT("No skip for a companion with no declared prerequisite"), FModularTestExecutor::ShouldSkipForUnsatisfiedPrereq(TEXT("CompanionWithNoThen"), CompanionDependencies, PrereqFailed, NoSkips, Prereq, bPrereqFailed));
+		});
+
+		It(TEXT("FindUnhostedPrerequisiteEdges rebuilds the edge a refused prerequisite could not resolve"), [this]()
+		{
+			// Both stores are process-global and both are consulted, so this test owns both ends of the state.
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+			UE::MTF::RecordCompanionSkipReason(TEXT("PrereqTests"), TEXT("module 'Prereq' is not built into this binary"));
+
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("DependentTests"));
+			Entry.DependsOnCompanion = FModularTestUnresolvedPluginRef(TEXT("PrereqTests"));
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")).Entries.Add(Entry);
+
+			FModularTestResolvedNameCache ResolvedNameCache;
+			ResolvedNameCache.AddResolvedName(Entry.TestPlugin, TEXT("DependentTests"));
+
+			const TArray<FModularTestUnhostedPrerequisite> Unhosted = FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, ResolvedNameCache);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("One unhosted prerequisite"), Unhosted.Num(), 1);
+
+			if (Unhosted.Num() == 1)
+			{
+				TEST_ASSERT_EQUAL_STRING(TEXT("Keyed on the dependent"), Unhosted[0].Dependent, TEXT("DependentTests"));
+				TEST_ASSERT_EQUAL_STRING(TEXT("Names the unresolved prerequisite"), Unhosted[0].PrerequisiteRef, TEXT("PrereqTests"));
+				TEST_ASSERT_FALSE(TEXT("A host refusal is not a failure"), Unhosted[0].bPrerequisiteFailed);
+			}
+		});
+
+		It(TEXT("FindUnhostedPrerequisiteEdges reports a prerequisite that failed to mount as failed, not refused"), [this]()
+		{
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+			UE::MTF::RecordCompanionFailureReason(TEXT("PrereqTests"), TEXT("resolved plugin 'Prereq' has an unloaded module 'PrereqRuntime'"));
+
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("DependentTests"));
+			Entry.DependsOnCompanion = FModularTestUnresolvedPluginRef(TEXT("PrereqTests"));
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")).Entries.Add(Entry);
+
+			FModularTestResolvedNameCache ResolvedNameCache;
+			ResolvedNameCache.AddResolvedName(Entry.TestPlugin, TEXT("DependentTests"));
+
+			// A failure with no skip reason beside it is the whole point: the failure map alone must produce the edge.
+			const TArray<FModularTestUnhostedPrerequisite> FailureOnly = FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, ResolvedNameCache);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A failure reason alone produces the edge"), FailureOnly.Num(), 1);
+
+			if (FailureOnly.Num() == 1)
+			{
+				TEST_ASSERT_TRUE(TEXT("A mount failure is carried as a failure so the dependent skips as failure-driven"), FailureOnly[0].bPrerequisiteFailed);
+			}
+
+			UE::MTF::RecordCompanionSkipReason(TEXT("PrereqTests"), TEXT("module 'Prereq' is not built into this binary"));
+
+			const TArray<FModularTestUnhostedPrerequisite> BothRecorded = FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, ResolvedNameCache);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Both reasons still produce one edge"), BothRecorded.Num(), 1);
+
+			if (BothRecorded.Num() == 1)
+			{
+				TEST_ASSERT_TRUE(TEXT("The failure outranks the refusal when both maps hold the ref"), BothRecorded[0].bPrerequisiteFailed);
+			}
+		});
+
+		It(TEXT("FindUnhostedPrerequisiteEdges produces no edge when the dependent itself never mounted"), [this]()
+		{
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+			UE::MTF::RecordCompanionSkipReason(TEXT("PrereqTests"), TEXT("module 'Prereq' is not built into this binary"));
+
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("DependentTests"));
+			Entry.DependsOnCompanion = FModularTestUnresolvedPluginRef(TEXT("PrereqTests"));
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")).Entries.Add(Entry);
+
+			// Nothing resolved at all: an edge here would key the registry on an empty dependent name.
+			FModularTestResolvedNameCache EmptyCache;
+
+			TEST_ASSERT_TRUE(TEXT("An unmounted dependent gates nothing and keys nothing"), FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, EmptyCache).IsEmpty());
+		});
+
+		It(TEXT("FindUnhostedPrerequisiteEdges leaves a prerequisite that mounted and selected nothing ungated"), [this]()
+		{
+			// Both stores are process-global and both are consulted, so this test owns both ends of the state.
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("DependentTests"));
+			Entry.DependsOnCompanion = FModularTestUnresolvedPluginRef(TEXT("PrereqTests"));
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")).Entries.Add(Entry);
+
+			FModularTestResolvedNameCache MountedCache;
+			MountedCache.AddResolvedName(Entry.TestPlugin, TEXT("DependentTests"));
+			MountedCache.AddResolvedName(Entry.DependsOnCompanion, TEXT("PrereqTests"));
+
+			// A stale reason alongside a resolved name must lose to the resolve: having mounted is what decides it.
+			UE::MTF::RecordCompanionSkipReason(TEXT("PrereqTests"), TEXT("module 'Prereq' is not built into this binary"));
+			TEST_ASSERT_TRUE(TEXT("A mounted prerequisite produces no edge even with a reason recorded"), FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, MountedCache).IsEmpty());
+
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+
+			FModularTestResolvedNameCache UnsubmittedCache;
+			UnsubmittedCache.AddResolvedName(Entry.TestPlugin, TEXT("DependentTests"));
+
+			TEST_ASSERT_TRUE(TEXT("An unresolved prerequisite with neither reason recorded produces no edge"), FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, UnsubmittedCache).IsEmpty());
 		});
 
 		It(TEXT("ShouldSkipForUnsatisfiedPrereq skips if any prerequisite failed when a companion is claimed by multiple parents"), [this]()

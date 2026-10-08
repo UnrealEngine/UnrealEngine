@@ -43,6 +43,8 @@ public:
 
 	MODULARTESTRUNNER_API void SetDiscoveryFailures(TSet<FString> Companions, TSet<FString> Plugins, const TMap<FString, TSet<FString>>& InNonOwnerClaimantsByCompanion);
 
+	MODULARTESTRUNNER_API void SetUnhostedPrerequisites(TSet<FString> Refused, TSet<FString> Failed);
+
 	const TSet<FString>& GetFailedPlugins() const { return FailedPlugins; }
 
 	/** True if ANY of Companion's "Then" prerequisites did not pass (prereq set is unioned across all declaring
@@ -222,8 +224,13 @@ private:
 	TSet<FString> DiscoveryFailedPlugins;
 	TSet<FString> DiscoveryFailedCompanions;
 
-	// Prereq companions that self-skipped; kept apart from FailedCompanions for an accurate "did not run" cascade reason.
+	// Companions that self-skipped or were refused a mount; kept apart from FailedCompanions for an accurate
+	// "did not run" cascade reason. Holds resolved names and, for the unhosted sets below, unresolved refs.
 	TSet<FString> SkippedCompanions;
+
+	// Re-seeded every pass: a refused prerequisite gates informationally, a failed one gates as failure-driven.
+	TSet<FString> UnhostedRefusedPrerequisites;
+	TSet<FString> UnhostedFailedPrerequisites;
 
 	// Buckets whose SuiteSetup already failed this run; their remaining tests skip without re-running the doomed setup.
 	TSet<FString> SetupFailedBucketsThisRun;

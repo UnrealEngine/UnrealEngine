@@ -526,6 +526,44 @@ TSet<FString> FModularTestRunner::CollectParentsBlamedForFailedCompanions(const 
 	return BlamedParents;
 }
 
+TArray<FModularTestUnhostedPrerequisite> FModularTestRunner::FindUnhostedPrerequisiteEdges(const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache)
+{
+	TArray<FModularTestUnhostedPrerequisite> UnhostedPrerequisites;
+
+	for (const TPair<FString, FModularTestConfig>& Config : Configs)
+	{
+		for (const FModularTestConfigEntry& Entry : Config.Value.Entries)
+		{
+			if (Entry.DependsOnCompanion.IsEmpty() || !ResolvedNameCache.ResolvePluginName(Entry.DependsOnCompanion).IsEmpty())
+			{
+				continue;
+			}
+
+			const FString PrerequisiteRef = Entry.DependsOnCompanion.ToString();
+			FString Reason;
+
+			// A failure outranks a refusal.
+			const bool bPrerequisiteFailed = UE::MTF::FindCompanionFailureReason(PrerequisiteRef, Reason);
+			if (!bPrerequisiteFailed && !UE::MTF::FindCompanionSkipReason(PrerequisiteRef, Reason))
+			{
+				continue;
+			}
+
+			const FString Dependent = ResolvedNameCache.ResolvePluginName(Entry.TestPlugin);
+			if (Dependent.IsEmpty())
+			{
+				continue;
+			}
+
+			UE_LOGF(LogModularTest, Display, "[ModularTestRunner] '%ls' declares prerequisite '%ls', which did not run in this setup (%ls); its tests will be skipped.", *Dependent, *PrerequisiteRef, *Reason);
+
+			UnhostedPrerequisites.Add(FModularTestUnhostedPrerequisite{ Dependent, PrerequisiteRef, bPrerequisiteFailed });
+		}
+	}
+
+	return UnhostedPrerequisites;
+}
+
 void FModularTestRunner::AssignSortPriorities(const TArray<FString>& SeedPlugins, const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache, TMap<FString, int32>& OutNameToPriority)
 {
 	OutNameToPriority.Reset();
@@ -1448,6 +1486,24 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	UE::MTF::Private::GRegisteredExecutor = MakeShared<FModularTestExecutor>();
 	UE::MTF::Private::GRegisteredExecutor->SetTestDependenciesEnabled(State->Params.bTestDependencies);
 	UE::MTF::Private::GRegisteredExecutor->SetDiscoveryFailures(MoveTemp(DiscoveryFailedCompanions), MoveTemp(DiscoveryFailedPlugins), FModularTestRunner::BuildNonOwnerClaimantsByCompanion(State->OwnerByCompanion));
+
+	TSet<FString> RefusedPrerequisites;
+	TSet<FString> FailedPrerequisites;
+	for (const FModularTestUnhostedPrerequisite& Unhosted : FModularTestRunner::FindUnhostedPrerequisiteEdges(State->Configs, State->ResolvedNameCache))
+	{
+		FModularTestRegistry::Get().GetMutableCompanionDependencies().FindOrAdd(Unhosted.Dependent).Add(Unhosted.PrerequisiteRef);
+
+		if (Unhosted.bPrerequisiteFailed)
+		{
+			FailedPrerequisites.Add(Unhosted.PrerequisiteRef);
+		}
+		else
+		{
+			RefusedPrerequisites.Add(Unhosted.PrerequisiteRef);
+		}
+	}
+
+	UE::MTF::Private::GRegisteredExecutor->SetUnhostedPrerequisites(MoveTemp(RefusedPrerequisites), MoveTemp(FailedPrerequisites));
 
 	int32 TotalTests = 0;
 	int32 TotalSuitePhases = 0;

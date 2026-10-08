@@ -167,6 +167,14 @@ struct FModularTestRegisteredParentRecord
 	FString ParentName;
 };
 
+// A "Then" prerequisite this host never mounted, so it has no resolved name for the usual edge to key on.
+struct FModularTestUnhostedPrerequisite
+{
+	FString Dependent;
+	FString PrerequisiteRef;
+	bool bPrerequisiteFailed = false;
+};
+
 enum class EModularTestUnmountOutcome : uint8
 {
 	Unmounted,
@@ -333,6 +341,10 @@ struct FModularTestRunner
 
 	// Only the elected owner was asked to discover a companion, so a claimant that lost the election is never blamed for its failure.
 	MODULARTESTRUNNER_API static TSet<FString> CollectParentsBlamedForFailedCompanions(const TMap<FString, FModularTestConfig>& Configs, const TSet<FString>& FailedCompanions, const FModularTestCompanionOwners& Owners, TFunctionRef<FString(const FModularTestUnresolvedPluginRef&)> ResolveCompanionName);
+
+	// "Then" edges whose prerequisite has no resolved name; keyed off a recorded refusal or failure, so one that
+	// mounted and merely selected nothing carries neither and stays ungating. Values are unresolved refs, not names.
+	MODULARTESTRUNNER_API static TArray<FModularTestUnhostedPrerequisite> FindUnhostedPrerequisiteEdges(const TMap<FString, FModularTestConfig>& Configs, const FModularTestResolvedNameCache& ResolvedNameCache);
 
 	// Callers must pre-populate InOutPluginToTestCompanion with seed plugin -> companion entries; ExpandWithDependencies only adds transitive-dep entries.
 	// InOutOwners must already hold the seed pass's elections: this only merges {DepName}, so an empty map lets a dependency own a companion the seeds discover and register it twice.

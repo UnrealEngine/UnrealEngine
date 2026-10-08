@@ -551,6 +551,15 @@ void FModularTestExecutor::SetDiscoveryFailures(TSet<FString> Companions, TSet<F
 	FailedPlugins = DiscoveryFailedPlugins;
 }
 
+void FModularTestExecutor::SetUnhostedPrerequisites(TSet<FString> Refused, TSet<FString> Failed)
+{
+	UnhostedRefusedPrerequisites = MoveTemp(Refused);
+	UnhostedFailedPrerequisites = MoveTemp(Failed);
+
+	SkippedCompanions.Append(UnhostedRefusedPrerequisites);
+	FailedCompanions.Append(UnhostedFailedPrerequisites);
+}
+
 bool FModularTestExecutor::HasRunFailures() const
 {
 	return NumFailed > 0 || NumXPass > 0 || NumSuiteTeardownFailed > 0 || !DiscoveryFailedCompanions.IsEmpty();
@@ -847,7 +856,8 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		RebuildBucketsForPassBoundary();
 		FailedPlugins = DiscoveryFailedPlugins;
 		FailedCompanions = DiscoveryFailedCompanions;
-		SkippedCompanions.Reset();
+		FailedCompanions.Append(UnhostedFailedPrerequisites);
+		SkippedCompanions = UnhostedRefusedPrerequisites;
 		SetupFailedBucketsThisRun.Reset();
 		DispatchedPathsThisPass.Reset();
 
