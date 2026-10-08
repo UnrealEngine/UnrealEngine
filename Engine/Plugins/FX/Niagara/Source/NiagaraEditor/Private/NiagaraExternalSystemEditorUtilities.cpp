@@ -2042,6 +2042,7 @@ void UNiagaraExternalEditUtilities::AddUserVariable(UNiagaraSystem* System, cons
 
 	if (!Variable.DefaultValue.IsValid())
 	{
+		Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "UserVariable_Add_NoDefault", "Cannot add user variable '{0}': it has no default value."), FText::FromName(Variable.Name)));
 		return;
 	}
 
