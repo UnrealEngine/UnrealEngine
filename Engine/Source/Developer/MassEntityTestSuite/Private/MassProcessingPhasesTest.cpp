@@ -2911,6 +2911,418 @@ struct FDynamicProcessorExecutionFlagsFilterTest : FReportingPhasesTestBase
 };
 IMPLEMENT_AI_LATENT_TEST(FDynamicProcessorExecutionFlagsFilterTest, "System.Mass.ProcessingPhases.DynamicProcessorExecutionFlagsFilter");
 
+/**
+ * Concurrency groups, formation and execution: RegisterPhaseGroup merges appended phases into one executable
+ * slot - executing the group's handle runs every member's processors and broadcasts every member's events in
+ * member order at the group's start and boundary - while each formation rule rejects with an invalid handle,
+ * grouped members refuse ordering edges and standalone execution, and a deferred request naming a member
+ * discards quietly.
+ */
+struct FPhaseGroupFormationAndExecutionTest : FReportingPhasesTestBase
+{
+	using Super = FReportingPhasesTestBase;
+
+	/** Pinned so the event-order assertion covers the feature's own path (queue + OnParallelExecutionDone), whatever the ambient CVar state. */
+	TGuardConsoleVariable<bool> ForcedProcessingQueue{ TEXT("mass.UseProcessingQueue"), true };
+	TGuardConsoleVariable<bool> ForcedFullyParallel{ TEXT("mass.FullyParallel"), true };
+
+	UE::Mass::FPhaseHandle MemberA;
+	UE::Mass::FPhaseHandle MemberB;
+	UE::Mass::FPhaseHandle GroupHandle;
+	UE::Mass::FPhaseHandle LonePhase;
+	TStrongObjectPtr<UMassTestProcessor_A> ProcessorA;
+	TStrongObjectPtr<UMassTestProcessor_B> ProcessorB;
+	int32 RunCountA = 0;
+	int32 RunCountB = 0;
+	TArray<FName> FirstExecutionEvents;
+	bool bGroupHandleIsGroup = false;
+	bool bBasePhaseMemberRejected = false;
+	bool bSingleThreadedMemberRejected = false;
+	bool bContractualFlushMemberRejected = false;
+	bool bCustomHostMemberRejected = false;
+	bool bOwningGroupQueryable = false;
+	bool bEdgeCarryingMemberRejected = false;
+	bool bEdgeSubjectMemberRejected = false;
+	bool bGroupedSubjectOrderingRejected = false;
+	bool bDuplicateMemberRejected = false;
+	bool bDoubleMembershipRejected = false;
+	bool bNestedGroupRejected = false;
+	bool bSeedClassCollisionRejected = false;
+	bool bGroupedOrderingRejected = false;
+	int32 QuietDiscardsBefore = 0;
+	int32 QuietDiscardsAfter = 0;
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		// canonical phases run empty - only the group under test hosts processors
+		return true;
+	}
+
+	virtual bool TrySetUp() override
+	{
+		if (Super::TrySetUp() == false)
+		{
+			return false;
+		}
+		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+		ProcessorA = TStrongObjectPtr<UMassTestProcessor_A>(NewObject<UMassTestProcessor_A>(GetTransientPackage()));
+		ProcessorA->ExecutionFunction = [this](FMassEntityManager&, FMassExecutionContext&) { ++RunCountA; };
+		ProcessorB = TStrongObjectPtr<UMassTestProcessor_B>(NewObject<UMassTestProcessor_B>(GetTransientPackage()));
+		ProcessorB->ExecutionFunction = [this](FMassEntityManager&, FMassExecutionContext&) { ++RunCountB; };
+
+		// the counting processors register as dynamics: seeds get runtime-copied at graph build, and a copy
+		// does not carry the test's ExecutionFunction
+		UE::Mass::FPhaseDescriptor DescriptorA;
+		DescriptorA.Name = TEXT("TestGroupMemberA");
+		MemberA = Coordinator.RegisterPhase(DescriptorA);
+		Coordinator.RegisterDynamicProcessor(*ProcessorA, MemberA);
+
+		UE::Mass::FPhaseDescriptor DescriptorB;
+		DescriptorB.Name = TEXT("TestGroupMemberB");
+		MemberB = Coordinator.RegisterPhase(DescriptorB);
+		Coordinator.RegisterDynamicProcessor(*ProcessorB, MemberB);
+
+		UE::Mass::FPhaseDescriptor LoneDescriptor;
+		LoneDescriptor.Name = TEXT("TestGroupLonePhase");
+		LonePhase = Coordinator.RegisterPhase(LoneDescriptor);
+
+		UE::Mass::FPhaseDescriptor SingleThreadedDescriptor;
+		SingleThreadedDescriptor.Name = TEXT("TestGroupSingleThreaded");
+		SingleThreadedDescriptor.bRunInParallelMode = false;
+		const UE::Mass::FPhaseHandle SingleThreadedPhase = Coordinator.RegisterPhase(SingleThreadedDescriptor);
+
+		UE::Mass::FPhaseDescriptor ContractualFlushDescriptor;
+		ContractualFlushDescriptor.Name = TEXT("TestGroupContractualFlush");
+		ContractualFlushDescriptor.bBoundaryFlushIsContractual = true;
+		const UE::Mass::FPhaseHandle ContractualFlushPhase = Coordinator.RegisterPhase(ContractualFlushDescriptor);
+
+		UE::Mass::FPhaseDescriptor CustomHostDescriptor;
+		CustomHostDescriptor.Name = TEXT("TestGroupCustomHost");
+		CustomHostDescriptor.GroupClass = UMassCompositeProcessor::StaticClass();
+		const UE::Mass::FPhaseHandle CustomHostPhase = Coordinator.RegisterPhase(CustomHostDescriptor);
+
+		// two phases seeding the same exact class, for the cross-member collision rule; never executed
+		UE::Mass::FPhaseDescriptor CollidingDescriptor;
+		CollidingDescriptor.Name = TEXT("TestGroupSeedCollision");
+		CollidingDescriptor.SeedProcessors.Add(NewObject<UMassTestProcessor_C>(GetTransientPackage()));
+		const UE::Mass::FPhaseHandle CollidingPhase = Coordinator.RegisterPhase(CollidingDescriptor);
+		UE::Mass::FPhaseDescriptor SecondCollidingDescriptor;
+		SecondCollidingDescriptor.Name = TEXT("TestGroupSeedCollisionPeer");
+		SecondCollidingDescriptor.SeedProcessors.Add(NewObject<UMassTestProcessor_C>(GetTransientPackage()));
+		const UE::Mass::FPhaseHandle SecondCollidingPhase = Coordinator.RegisterPhase(SecondCollidingDescriptor);
+
+		Coordinator.GetOnPhaseStart(MemberA).AddLambda([this](const float) { FirstExecutionEvents.Add(TEXT("A_start")); });
+		Coordinator.GetOnPhaseStart(MemberB).AddLambda([this](const float) { FirstExecutionEvents.Add(TEXT("B_start")); });
+		Coordinator.GetOnPhaseEnd(MemberA).AddLambda([this](const float) { FirstExecutionEvents.Add(TEXT("A_end")); });
+		Coordinator.GetOnPhaseEnd(MemberB).AddLambda([this](const float) { FirstExecutionEvents.Add(TEXT("B_end")); });
+
+		BeginTestableEnsureScope();
+		// Occurrences 0 = "seen at least once": each expectation verifies its rejection actually fired, rather
+		// than merely suppressing the message
+		GetTestRunner().AddExpectedError(TEXT("base phases cannot join groups"), EAutomationExpectedErrorFlags::Contains, 0);
+		GetTestRunner().AddExpectedError(TEXT("is registered single-threaded"), EAutomationExpectedErrorFlags::Contains, 0);
+		GetTestRunner().AddExpectedError(TEXT("declares its boundary flush contractual"), EAutomationExpectedErrorFlags::Contains, 0);
+		GetTestRunner().AddExpectedError(TEXT("registered a custom host class"), EAutomationExpectedErrorFlags::Contains, 0);
+		GetTestRunner().AddExpectedError(TEXT("carries ordering edges"), EAutomationExpectedErrorFlags::Contains, 0);
+		GetTestRunner().AddExpectedError(TEXT("duplicate member handle"), EAutomationExpectedErrorFlags::Contains, 0);
+		GetTestRunner().AddExpectedError(TEXT("already belongs to a group"), EAutomationExpectedErrorFlags::Contains, 0);
+		GetTestRunner().AddExpectedError(TEXT("groups cannot nest"), EAutomationExpectedErrorFlags::Contains, 0);
+		GetTestRunner().AddExpectedError(TEXT("appears in two members"), EAutomationExpectedErrorFlags::Contains, 0);
+		GetTestRunner().AddExpectedError(TEXT("grouped phases carry no ordering edges"), EAutomationExpectedErrorFlags::Contains, 0);
+		GetTestRunner().AddExpectedError(TEXT("belongs to a group and executes only through it"), EAutomationExpectedErrorFlags::Contains, 0);
+
+		const UE::Mass::FPhaseHandle BasePhase = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+		bBasePhaseMemberRejected = (Coordinator.RegisterPhaseGroup({ BasePhase }, TEXT("TestGroupOfBase")).IsValid() == false);
+		bSingleThreadedMemberRejected =
+			(Coordinator.RegisterPhaseGroup({ SingleThreadedPhase }, TEXT("TestGroupOfSingleThreaded")).IsValid() == false);
+		bContractualFlushMemberRejected =
+			(Coordinator.RegisterPhaseGroup({ ContractualFlushPhase }, TEXT("TestGroupOfContractual")).IsValid() == false);
+		bCustomHostMemberRejected =
+			(Coordinator.RegisterPhaseGroup({ CustomHostPhase }, TEXT("TestGroupOfCustomHosts")).IsValid() == false);
+		bDuplicateMemberRejected =
+			(Coordinator.RegisterPhaseGroup({ MemberA, MemberA }, TEXT("TestGroupOfDuplicates")).IsValid() == false);
+		bSeedClassCollisionRejected =
+			(Coordinator.RegisterPhaseGroup({ CollidingPhase, SecondCollidingPhase }, TEXT("TestGroupOfCollisions")).IsValid() == false);
+
+		// an edge in either direction blocks membership; removed after each check so the real formation succeeds.
+		// MemberA anchors an edge (caught by its own edge lists), MemberB subjects one (caught by the
+		// reverse scan over the other slots' lists)
+		Coordinator.AddPhaseOrdering(LonePhase, UE::Mass::EPhaseOrdering::After, MemberA);
+		bEdgeCarryingMemberRejected = (Coordinator.RegisterPhaseGroup({ MemberA }, TEXT("TestGroupOfAnchors")).IsValid() == false);
+		Coordinator.RemovePhaseOrdering(LonePhase, UE::Mass::EPhaseOrdering::After, MemberA);
+		Coordinator.AddPhaseOrdering(MemberB, UE::Mass::EPhaseOrdering::After, LonePhase);
+		bEdgeSubjectMemberRejected = (Coordinator.RegisterPhaseGroup({ MemberB }, TEXT("TestGroupOfSubjects")).IsValid() == false);
+		Coordinator.RemovePhaseOrdering(MemberB, UE::Mass::EPhaseOrdering::After, LonePhase);
+
+		GroupHandle = Coordinator.RegisterPhaseGroup({ MemberA, MemberB }, TEXT("TestGroup"));
+		bGroupHandleIsGroup = Coordinator.IsGroupHandle(GroupHandle);
+		if (GroupHandle.IsValid())
+		{
+			// the group's own event leads the members' at both boundaries: starts precede the graph, ends follow the flush
+			Coordinator.GetOnPhaseStart(GroupHandle).AddLambda([this](const float) { FirstExecutionEvents.Add(TEXT("Group_start")); });
+			Coordinator.GetOnPhaseEnd(GroupHandle).AddLambda([this](const float) { FirstExecutionEvents.Add(TEXT("Group_end")); });
+		}
+
+		bOwningGroupQueryable = (Coordinator.GetOwningGroup(MemberA) == GroupHandle)
+			&& (Coordinator.GetOwningGroup(LonePhase).IsValid() == false)
+			&& (Coordinator.GetOwningGroup(GroupHandle).IsValid() == false);
+		bDoubleMembershipRejected = (Coordinator.RegisterPhaseGroup({ MemberA }, TEXT("TestSecondGroup")).IsValid() == false);
+		bNestedGroupRejected = (Coordinator.RegisterPhaseGroup({ GroupHandle }, TEXT("TestGroupOfGroups")).IsValid() == false);
+		bGroupedOrderingRejected = (Coordinator.AddPhaseOrdering(LonePhase, UE::Mass::EPhaseOrdering::After, MemberA) == false);
+		bGroupedSubjectOrderingRejected = (Coordinator.AddPhaseOrdering(MemberA, UE::Mass::EPhaseOrdering::After, LonePhase) == false);
+
+#if WITH_MASSENTITY_DEBUG
+		QuietDiscardsBefore = Coordinator.DebugGetNumQuietRequestDiscards();
+#endif
+		// discards quietly at the next boundary; the standalone rejection below is the loud, direct-call variant
+		Coordinator.ExecutePhaseDeferred(MemberA);
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		if (bSetUpComplete == false)
+		{
+			return true;
+		}
+		Super::Update();
+		if (GroupHandle.IsValid())
+		{
+			const FGraphEventArray Prerequisites = { CompletionEvent };
+			CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+				.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), GroupHandle, DeltaTime);
+		}
+		if (TickIndex == 1)
+		{
+			if (CompletionEvent.IsValid())
+			{
+				CompletionEvent->Wait();
+			}
+			UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+			// the loud rejection: a member executes only through its group
+			const FGraphEventRef MemberEvent = FGraphEvent::CreateGraphEvent();
+			Coordinator.ExecutePhase(MemberA, DeltaTime, MemberEvent, ENamedThreads::GameThread);
+			MemberEvent->DispatchSubsequents();
+#if WITH_MASSENTITY_DEBUG
+			QuietDiscardsAfter = Coordinator.DebugGetNumQuietRequestDiscards();
+#endif
+		}
+		return TickIndex >= 2;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+		AITEST_TRUE_LATENT("Forming a group of two appended phases is expected to succeed", GroupHandle.IsValid());
+		AITEST_TRUE_LATENT("The formation's handle is expected to name a group", bGroupHandleIsGroup);
+		AITEST_TRUE_LATENT("A base phase is expected to get rejected as a member", bBasePhaseMemberRejected);
+		AITEST_TRUE_LATENT("A single-threaded phase is expected to get rejected as a member", bSingleThreadedMemberRejected);
+		AITEST_TRUE_LATENT("A phase declaring its boundary flush contractual is expected to get rejected as a member"
+			, bContractualFlushMemberRejected);
+		AITEST_TRUE_LATENT("A phase registered with a custom host class is expected to get rejected as a member", bCustomHostMemberRejected);
+		AITEST_TRUE_LATENT("GetOwningGroup is expected to answer the member direction and nothing else", bOwningGroupQueryable);
+		AITEST_TRUE_LATENT("A phase carrying ordering edges is expected to get rejected as a member", bEdgeCarryingMemberRejected);
+		AITEST_TRUE_LATENT("A phase subjecting an ordering edge is expected to get rejected as a member", bEdgeSubjectMemberRejected);
+		AITEST_TRUE_LATENT("A duplicated member handle is expected to get rejected", bDuplicateMemberRejected);
+		AITEST_TRUE_LATENT("A phase already in a group is expected to get rejected by a second formation", bDoubleMembershipRejected);
+		AITEST_TRUE_LATENT("A group is expected to get rejected as a member of another group", bNestedGroupRejected);
+		AITEST_TRUE_LATENT("Members seeding the same exact processor class are expected to get rejected", bSeedClassCollisionRejected);
+		AITEST_TRUE_LATENT("An ordering edge with a grouped anchor is expected to get rejected", bGroupedOrderingRejected);
+		AITEST_TRUE_LATENT("An ordering edge with a grouped subject is expected to get rejected", bGroupedSubjectOrderingRejected);
+		AITEST_EQUAL_LATENT("Member A's processor is expected to have run once per group execution", RunCountA, 3);
+		AITEST_EQUAL_LATENT("Member B's processor is expected to have run once per group execution", RunCountB, 3);
+		AITEST_EQUAL_LATENT("Each of the three group executions is expected to broadcast the group's and both members' events"
+			, FirstExecutionEvents.Num(), 18);
+		if (FirstExecutionEvents.Num() >= 6)
+		{
+			const FString FirstSix = JoinNames(TConstArrayView<FName>(FirstExecutionEvents.GetData(), 6));
+			AITEST_EQUAL_LATENT("Member events are expected in member order, the group's own event leading at both boundaries"
+				, FirstSix, FString(TEXT("Group_start, A_start, B_start, Group_end, A_end, B_end")));
+		}
+#if WITH_MASSENTITY_DEBUG
+		AITEST_EQUAL_LATENT("A deferred request naming a grouped member is expected to discard quietly"
+			, QuietDiscardsAfter, QuietDiscardsBefore + 1);
+#endif
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FPhaseGroupFormationAndExecutionTest, "System.Mass.ProcessingPhases.PhaseGroupFormationAndExecution");
+
+/**
+ * Concurrency groups, membership lifecycle: a dynamic processor registered with a member executes through the
+ * group's graph; a member removed from the group returns to standalone execution with a fresh graph while the
+ * group keeps running the rest; AddPhaseToGroup routes the rejoined member back through the group's graph;
+ * dissolving the group tombstones its slot and frees every member.
+ */
+struct FPhaseGroupMembershipLifecycleTest : FReportingPhasesTestBase
+{
+	using Super = FReportingPhasesTestBase;
+
+	/** Pinned for the same reason as the formation test: the covered execution branch must not depend on ambient CVar state. */
+	TGuardConsoleVariable<bool> ForcedProcessingQueue{ TEXT("mass.UseProcessingQueue"), true };
+	TGuardConsoleVariable<bool> ForcedFullyParallel{ TEXT("mass.FullyParallel"), true };
+
+	UE::Mass::FPhaseHandle MemberA;
+	UE::Mass::FPhaseHandle MemberB;
+	UE::Mass::FPhaseHandle GroupHandle;
+	TStrongObjectPtr<UMassTestProcessor_A> ProcessorA;
+	TStrongObjectPtr<UMassTestProcessor_B> ProcessorB;
+	TStrongObjectPtr<UMassTestProcessor_C> DynamicProcessor;
+	int32 RunCountA = 0;
+	int32 RunCountB = 0;
+	int32 DynamicRunCount = 0;
+	int32 RunCountBWhenRemoved = 0;
+	int32 RunCountBAtRejoin = 0;
+	bool bMemberRemoved = false;
+	bool bMemberRejoined = false;
+	bool bDoubleJoinRejected = false;
+	bool bGroupDissolved = false;
+	bool bGroupHandleDeadAfterDissolve = false;
+	bool bMemberListReflectsRejoin = false;
+	bool bFreedMemberAcceptsOrdering = false;
+
+	virtual bool PopulatePhasesConfig() override
+	{
+		return true;
+	}
+
+	virtual bool TrySetUp() override
+	{
+		if (Super::TrySetUp() == false)
+		{
+			return false;
+		}
+		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+		ProcessorA = TStrongObjectPtr<UMassTestProcessor_A>(NewObject<UMassTestProcessor_A>(GetTransientPackage()));
+		ProcessorA->ExecutionFunction = [this](FMassEntityManager&, FMassExecutionContext&) { ++RunCountA; };
+		ProcessorB = TStrongObjectPtr<UMassTestProcessor_B>(NewObject<UMassTestProcessor_B>(GetTransientPackage()));
+		ProcessorB->ExecutionFunction = [this](FMassEntityManager&, FMassExecutionContext&) { ++RunCountB; };
+
+		// dynamics rather than seeds: a seed's runtime copy would not carry the test's ExecutionFunction
+		UE::Mass::FPhaseDescriptor DescriptorA;
+		DescriptorA.Name = TEXT("TestLifecycleMemberA");
+		MemberA = Coordinator.RegisterPhase(DescriptorA);
+		Coordinator.RegisterDynamicProcessor(*ProcessorA, MemberA);
+
+		UE::Mass::FPhaseDescriptor DescriptorB;
+		DescriptorB.Name = TEXT("TestLifecycleMemberB");
+		MemberB = Coordinator.RegisterPhase(DescriptorB);
+		Coordinator.RegisterDynamicProcessor(*ProcessorB, MemberB);
+
+		GroupHandle = Coordinator.RegisterPhaseGroup({ MemberA, MemberB }, TEXT("TestLifecycleGroup"));
+		UMassTestStaticCounterProcessor::StaticCounter = 0;
+
+		BeginTestableEnsureScope();
+		// Occurrences 0 = "seen at least once": the expectation verifies the double-join rejection actually fired
+		GetTestRunner().AddExpectedError(TEXT("already belongs to a group"), EAutomationExpectedErrorFlags::Contains, 0);
+
+		// registered with the member, has to execute through the group's graph
+		DynamicProcessor = TStrongObjectPtr<UMassTestProcessor_C>(NewObject<UMassTestProcessor_C>(GetTransientPackage()));
+		DynamicProcessor->ExecutionFunction = [this](FMassEntityManager&, FMassExecutionContext&) { ++DynamicRunCount; };
+		Coordinator.RegisterDynamicProcessor(*DynamicProcessor, MemberA);
+		return true;
+	}
+
+	virtual bool Update() override
+	{
+		if (bSetUpComplete == false)
+		{
+			return true;
+		}
+		Super::Update();
+		UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+		if (TickIndex == 1)
+		{
+			if (CompletionEvent.IsValid())
+			{
+				CompletionEvent->Wait();
+			}
+			bMemberRemoved = Coordinator.RemovePhaseFromGroup(GroupHandle, MemberB);
+			RunCountBWhenRemoved = RunCountB;
+			// replacing a grouped member's seeds has to reach the group's graph - the one that executes them
+			Coordinator.SetPhaseSeedProcessors(MemberA, { NewObject<UMassTestStaticCounterProcessor>(GetTransientPackage()) });
+		}
+		if (TickIndex == 2)
+		{
+			if (CompletionEvent.IsValid())
+			{
+				CompletionEvent->Wait();
+			}
+			RunCountBAtRejoin = RunCountB;
+			bMemberRejoined = Coordinator.AddPhaseToGroup(GroupHandle, MemberB);
+			bDoubleJoinRejected = (Coordinator.AddPhaseToGroup(GroupHandle, MemberA) == false);
+		}
+		if (GroupHandle.IsValid() && Coordinator.IsGroupHandle(GroupHandle))
+		{
+			const FGraphEventArray Prerequisites = { CompletionEvent };
+			CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+				.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), GroupHandle, DeltaTime);
+		}
+		// the freed member drives itself only on the removal frame - it rejoins the group the frame after
+		if (TickIndex == 1 && bMemberRemoved)
+		{
+			const FGraphEventArray Prerequisites = { CompletionEvent };
+			CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+				.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), MemberB, DeltaTime);
+		}
+		if (TickIndex == 3)
+		{
+			if (CompletionEvent.IsValid())
+			{
+				CompletionEvent->Wait();
+			}
+#if WITH_MASSENTITY_DEBUG
+			// pre-dissolve evidence the accessor can actually fail on: both members are back after B's rejoin
+			bMemberListReflectsRejoin = (Coordinator.DebugGetGroupMemberIndices(GroupHandle).Num() == 2);
+#else
+			bMemberListReflectsRejoin = true;
+#endif
+			bGroupDissolved = Coordinator.UnregisterPhaseGroup(GroupHandle);
+			bGroupHandleDeadAfterDissolve = (Coordinator.IsValidHandle(GroupHandle) == false);
+			// the only direct evidence a member was freed rather than merely unreachable; removed at once so
+			// the post-dissolve standalone dispatches below stay unchained
+			bFreedMemberAcceptsOrdering = Coordinator.AddPhaseOrdering(MemberB, UE::Mass::EPhaseOrdering::After, MemberA);
+			Coordinator.RemovePhaseOrdering(MemberB, UE::Mass::EPhaseOrdering::After, MemberA);
+			// both members standalone again - one more execution each
+			for (const UE::Mass::FPhaseHandle Handle : { MemberA, MemberB })
+			{
+				const FGraphEventArray Prerequisites = { CompletionEvent };
+				CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+					.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), Handle, DeltaTime);
+			}
+		}
+		return TickIndex >= 4;
+	}
+
+	virtual void VerifyLatentResults() override
+	{
+		Super::VerifyLatentResults();
+		AITEST_TRUE_LATENT("Forming the lifecycle group is expected to succeed", GroupHandle.IsValid());
+		AITEST_TRUE_LATENT("Removing a member from the group is expected to succeed", bMemberRemoved);
+		AITEST_TRUE_LATENT("Rejoining the removed member via AddPhaseToGroup is expected to succeed", bMemberRejoined);
+		AITEST_TRUE_LATENT("AddPhaseToGroup is expected to reject a phase that is already a member", bDoubleJoinRejected);
+		AITEST_TRUE_LATENT("Dissolving the group is expected to succeed", bGroupDissolved);
+		AITEST_TRUE_LATENT("The dissolved group's handle is expected to fail validation", bGroupHandleDeadAfterDissolve);
+		AITEST_TRUE_LATENT("The group is expected to report both members again ahead of the dissolve", bMemberListReflectsRejoin);
+		AITEST_TRUE_LATENT("A freed member is expected to accept ordering edges again", bFreedMemberAcceptsOrdering);
+		// tick 0 runs the group with A and B; tick 1 removes B then runs the group (A only, replaced seed) plus
+		// B standalone; tick 2 rejoins B and runs the group with both; tick 3 runs the group with both once more,
+		// then dissolves and runs both members standalone
+		AITEST_EQUAL_LATENT("Member A's processor is expected to have run every tick - through the group, then standalone", RunCountA, 5);
+		AITEST_EQUAL_LATENT("Member B's processor is expected to have run every tick - grouped, standalone, regrouped, standalone", RunCountB, 5);
+		AITEST_EQUAL_LATENT("Member B is expected to have run through the group before its removal", RunCountBWhenRemoved, 1);
+		// B's post-rejoin executions have no standalone dispatch to come from - a grouped member's direct execution
+		// is rejected - so the increments past this count are evidence the rejoined member ran through the group
+		AITEST_EQUAL_LATENT("Member B is expected to have run twice by the time it rejoins", RunCountBAtRejoin, 2);
+		AITEST_EQUAL_LATENT("The member-registered dynamic processor is expected to have run with every group and post-group member execution"
+			, DynamicRunCount, 5);
+		AITEST_EQUAL_LATENT("A grouped member's replaced seed is expected to execute through the group, then standalone after the dissolve"
+			, UMassTestStaticCounterProcessor::StaticCounter, 4);
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FPhaseGroupMembershipLifecycleTest, "System.Mass.ProcessingPhases.PhaseGroupMembershipLifecycle");
+
 } // FMassProcessingPhasesTest
 
 UE_ENABLE_OPTIMIZATION_SHIP

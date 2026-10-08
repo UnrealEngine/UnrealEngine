@@ -129,6 +129,15 @@ struct FPhaseDescriptor
 	 */
 	bool bIsCycleStart = false;
 	bool bIsCycleEnd = false;
+
+	/**
+	 * Declares that this phase's consumers rely on its own boundary semantics - the command flush and the
+	 * buffered-observer replay at its end.
+	 * Carries no meaning to standalone execution.
+	 * It exists so RegisterPhaseGroup can reject the phase: inside a group both happen once, at the group boundary.
+	 * Fixed at registration (no setter), and inert on base phases, which cannot join groups regardless.
+	 */
+	bool bBoundaryFlushIsContractual = false;
 };
 
 /**
@@ -236,10 +245,14 @@ public:
 
 	/**
 	 * Replaces an appended phase's seed processors wholesale (see FPhaseDescriptor::SeedProcessors for the seeds' contract).
-	 * The phase's processor host is recreated and its graph rebuilds from the new set on its next execution,
-	 * so per-instance state of the previous runtime copies does not survive the replacement.
-	 * Dynamic processors are unaffected: they re-slot into the fresh host at the next graph build.
+	 * A standalone phase's host is recreated and its graph rebuilds from the new set on its next execution;
+	 * a group slot's shared host instead has the old seeds' runtime copies evicted.
+	 * Either way, per-instance state of the previous runtime copies does not survive the replacement.
+	 * Dynamic processors are unaffected: they re-slot into the rebuilt graph.
 	 * Null seeds are dropped (diagnosed, like RegisterPhase).
+	 * On a grouped member (or a group slot's own seeds) the replacement is held to the group's cross-participant
+	 * seed-class rule - a colliding replacement is rejected whole - and lands in the group's graph through
+	 * targeted eviction of the old seeds' runtime copies, so sibling members' instances and their state survive.
 	 * Base phases are not accepted - their seeds belong to Initialize.
 	 * Game thread only, between phase executions only (ensured), initialized coordinator only.
 	 * @param Phase handle of the appended phase whose seeds to replace.
@@ -281,6 +294,78 @@ public:
 	 *	the anchor itself, the edge already existed, or it would create a cycle.
 	 */
 	UE_API bool AddPhaseOrdering(FPhaseHandle Subject, EPhaseOrdering Ordering, FPhaseHandle Anchor);
+
+	/**
+	 * Forms a concurrency group from appended phases:
+	 * the members' processor graphs merge into one shared queue built and executed through the group's own phase slot,
+	 * so member processors overlap through the existing per-chunk contention machinery instead of executing phase-by-phase.
+	 * Per-chunk overlap requires both mass.UseProcessingQueue and mass.FullyParallel;
+	 * with only the former off, driver-called executions still overlap through the queue-less parallel dispatch,
+	 * and with mass.FullyParallel off the group runs single-threaded.
+	 * Members keep their handles, names, delegates and dynamic-processor registrations,
+	 * with events broadcast in member order at group start and boundary under a standalone phase's full event guarantees.
+	 * Members give up standalone execution (direct calls rejected, deferred requests quietly discarded),
+	 * per-member boundary flushes and observer replays (both happen once, at the group boundary),
+	 * per-member trace regions, and phase-level ordering - order against the group's handle instead;
+	 * processor-level name ordering still resolves over the merged graph and so can span members.
+	 * Formation rejects with a diagnosed ensure: base phases, groups, double membership, single-threaded, custom-host,
+	 * edge-carrying or bBoundaryFlushIsContractual members,
+	 * and exact seed-processor classes repeating across members (the merged build would silently drop all but one instance);
+	 * dynamic processors are not held to the class rule - a cross-member collision reproduces single-phase behavior.
+	 * Seed classes sharing exact ExecuteInGroup names across members are warned;
+	 * the other name-ordering spans (ExecuteBefore/After, dotted sub-group ancestors, dynamic processors) are not scanned.
+	 * Game thread only, between phase executions only (ensured), initialized coordinator only.
+	 * @param Members handles of the appended phases to group; at least one, no duplicates.
+	 * @param GroupName unique, non-none name for the group's phase slot.
+	 * @return handle of the group's phase slot - a regular phase handle, invalid if any rule rejected the formation.
+	 */
+	UE_API FPhaseHandle RegisterPhaseGroup(TConstArrayView<FPhaseHandle> Members, FName GroupName);
+
+	/**
+	 * Dissolves the group and tombstones its slot (RemovePhase semantics: handles to it fail from this call
+	 * on, its name frees, its edges splice).
+	 * Members return to standalone execution with their graphs marked for rebuild.
+	 * Game thread only, between phase executions only (ensured).
+	 * @return true when the group got dissolved; false on an invalid or non-group handle, or a call in a
+	 *	rejected window.
+	 */
+	UE_API bool UnregisterPhaseGroup(FPhaseHandle Group);
+
+	/**
+	 * Adds a phase to an existing group, under RegisterPhaseGroup's member rules and its cross-participant
+	 * seed-class rule.
+	 * The group's graph rebuilds with the new member's processors at its next execution.
+	 * Game thread only, between phase executions only (ensured).
+	 * @param Group handle of a live group.
+	 * @param Phase handle of the appended phase to add; every RegisterPhaseGroup member rule applies.
+	 * @return true when the phase joined; every false is a diagnosed rejection (invalid or non-group handle,
+	 *	a member-rule violation, a seed-class collision, or a call in a rejected window).
+	 */
+	UE_API bool AddPhaseToGroup(FPhaseHandle Group, FPhaseHandle Phase);
+
+	/**
+	 * Removes a member from its group: the phase returns to standalone execution with a fresh host and graph,
+	 * and its processors get evicted from the group's host.
+	 * A group may end up empty (it executes nothing).
+	 * Game thread only, between phase executions only (ensured), initialized coordinator only.
+	 * @param Group handle of a live group.
+	 * @param Phase handle of one of its members.
+	 * @return true when the phase left; every false is a diagnosed rejection (invalid handles, the phase not
+	 *	being a member of that group, an uninitialized coordinator, or a call in a rejected window).
+	 */
+	UE_API bool RemovePhaseFromGroup(FPhaseHandle Group, FPhaseHandle Phase);
+
+	/** Whether the handle names a live group slot created by RegisterPhaseGroup. */
+	UE_API bool IsGroupHandle(FPhaseHandle Handle) const;
+
+	/**
+	 * The other direction of the relation, for callers holding a handle some other system may have grouped:
+	 * ExecutePhase and AddPhaseOrdering on a member are diagnosed rejections, and this is the non-ensuring way
+	 * to ask first.
+	 * @param Phase any handle; invalid or non-member handles yield an invalid result.
+	 * @return handle of the group the phase belongs to; invalid handle when it belongs to none.
+	 */
+	UE_API FPhaseHandle GetOwningGroup(FPhaseHandle Phase) const;
 
 	/**
 	 * Removes an edge previously added with AddPhaseOrdering.
@@ -515,7 +600,7 @@ public:
 	UE_API TConstArrayView<FPhaseGraphBuildState> DebugGetProcessingGraphBuildStates() const;
 
 	/**
-	 * Number of deferred requests quietly discarded for naming a removed phase, monotonic for the coordinator's
+	 * Number of deferred requests quietly discarded for naming a removed or grouped phase, monotonic for the coordinator's
 	 * lifetime - a deterministic observation point, since the discard is otherwise visible only at Verbose log level.
 	 */
 	int32 DebugGetNumQuietRequestDiscards() const
@@ -534,6 +619,9 @@ public:
 	{
 		return DynamicProcessors;
 	}
+
+	/** Test visibility for group membership: the group's member slot indices, empty for anything but a live group slot. */
+	UE_API TConstArrayView<int32> DebugGetGroupMemberIndices(FPhaseHandle Group) const;
 #endif // WITH_MASSENTITY_DEBUG
 
 protected:
@@ -578,6 +666,18 @@ protected:
 
 		/** Set by Tombstone; the slot stays (indices are never reused) but fails handle validation and by-name lookup. */
 		bool bIsTombstoned = false;
+
+		/** Whether this slot is a concurrency group created by RegisterPhaseGroup rather than an ordinary phase. */
+		bool bIsGroup = false;
+
+		/** See FPhaseDescriptor::bBoundaryFlushIsContractual; read only by the group-membership validation. */
+		bool bBoundaryFlushIsContractual = false;
+
+		/** Group slots only: member slot indices, in registration order - the member event broadcast order. Never name a tombstoned slot. */
+		TArray<int32, TInlineAllocator<4>> GroupMemberIndices;
+
+		/** Member slots only: index of the owning group slot; INDEX_NONE when not grouped. */
+		int32 OwningGroupIndex = INDEX_NONE;
 
 		/**
 		 * Slot indices of the phases attached to this one with AddPhaseOrdering, per direction, in attachment order.
@@ -679,6 +779,75 @@ protected:
 
 	UE_API void OnPhaseStartInternal(FPhaseState& Phase, int32 PhaseIndex);
 	UE_API void OnPhaseEndInternal(FPhaseState& Phase, int32 PhaseIndex, float DeltaTime);
+
+	/** The phase's own OnPhaseEnd, then - for a group - the members' OnPhaseEnd in member order. The single end-event broadcast point. */
+	UE_API void BroadcastOnPhaseEnd(FPhaseState& Phase, float DeltaTime);
+
+	/** RegisterPhaseGroup's and AddPhaseToGroup's per-member validation: one diagnosed (ensure) rule per block. False rejects the member. */
+	UE_API bool ValidateGroupMember(FPhaseHandle Member) const;
+
+	/** True for a handle whose slot is a member of a live group - the executions such a phase gave up. */
+	bool IsGroupedMemberHandle(const FPhaseHandle Phase) const
+	{
+		return IsValidHandle(Phase) && Phases[Phase.Index]->OwningGroupIndex != INDEX_NONE;
+	}
+
+	/**
+	 * Removes the member from its owning group's list, clears its registration, evicts its processors from the
+	 * group's live host, and gives the member a fresh host and build state (its own host kept every child it
+	 * had when it joined, unregistrations and refreshes included).
+	 * A caller about to tombstone the member passes bRecreateMemberHost = false - the tombstone drops the host
+	 * outright - and a dissolving group passes bEvictFromGroupHost = false, since its own host is about to go
+	 * the same way.
+	 */
+	UE_API void LeaveGroupInternal(int32 MemberIndex, bool bRecreateMemberHost = true, bool bEvictFromGroupHost = true);
+
+	/**
+	 * The predicate-driven core of the group-host evictions: removes matching children (and their queue rooting) and pruned copies,
+	 * and dirties the graph.
+	 */
+	UE_API void EvictFromGroupHost(int32 GroupIndex, TFunctionRef<bool(const UMassProcessor*)> IsEvictable);
+
+	/**
+	 * Removes a departing member's processors from the group's live host: its seed classes' runtime copies plus
+	 * its registered dynamic instances by identity (the group's build stops gathering those once the membership
+	 * clears, so surviving copies would run in both graphs).
+	 * Runs while the membership arrays still describe the member.
+	 */
+	UE_API void EvictMemberFromGroupHost(int32 GroupIndex, int32 MemberIndex);
+
+	/**
+	 * The cross-participant seed-class rule shared by AddPhaseToGroup and SetPhaseSeedProcessors: no candidate
+	 * seed class may already seed the group slot or any member (except the participant at IgnoredIndex - the one
+	 * being replaced).
+	 * One diagnosed (ensure) rejection per collision.
+	 * False rejects the whole operation.
+	 */
+	UE_API bool ValidateSeedClassesAgainstGroup(int32 GroupIndex, TConstArrayView<UMassProcessor*> CandidateSeeds
+		, int32 IgnoredIndex, const ANSICHAR* CallerName) const;
+
+	/**
+	 * Removes the runtime copies of the given seed classes from the group's live host and its cached pruned set,
+	 * and marks the group's graph for rebuild.
+	 * The targeted counterpart of RecreateHostAndResetBuild for hosts shared with sibling members, whose
+	 * instances (and cached query state) survive.
+	 * Registered dynamic instances of the same classes are left alone.
+	 * Quiet-window only, enforced by the callers' busy gates.
+	 */
+	UE_API void EvictSeedClassesFromGroupHost(int32 GroupIndex, TConstArrayView<const UClass*> SeedClasses);
+
+	/** The one-shot suspicious-member-count warning, run by formation and by AddPhaseToGroup. */
+	UE_API void WarnOnSuspiciousGroupSize(const FPhaseState& GroupState, const ANSICHAR* CallerName);
+
+	/**
+	 * Swaps the slot's processor host for a fresh one and resets its build state - the eviction route for
+	 * processors a reuse-based rebuild would retain (UMassCompositeProcessor::UpdateProcessorsCollection reuses
+	 * existing children).
+	 * Clears the slot's processing queue too: its cached raw pointers are rooted only by the host being dropped.
+	 * With no initialized coordinator or a dead owner the host goes null instead - the defined degraded state a
+	 * later Initialize recreates from.
+	 */
+	UE_API void RecreateHostAndResetBuild(int32 PhaseIndex);
 	UE_API void OnParallelExecutionDone(FPhaseState& Phase, int32 PhaseIndex, float DeltaTime);
 	UE_API void RebuildPhaseGraphIfNeeded(FPhaseState& Phase, int32 PhaseIndex);
 	UE_API void ApplyPendingPauseToggle(bool bAtCycleStart, bool bAtCycleEnd);
@@ -817,6 +986,9 @@ protected:
 
 	/** Whether the suspicious-edge-count warning has been reported (see AddPhaseOrdering). */
 	bool bHasLoggedEdgeCountWarning = false;
+
+	/** Whether the suspicious-group-size warning has been reported (see RegisterPhaseGroup). */
+	bool bHasLoggedGroupSizeWarning = false;
 
 #if WITH_MASSENTITY_DEBUG
 	/** See DebugGetNumQuietRequestDiscards. */

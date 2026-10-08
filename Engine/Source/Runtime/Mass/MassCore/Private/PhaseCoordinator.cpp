@@ -177,6 +177,7 @@ FPhaseCoordinator::FPhaseState::FPhaseState(const FPhaseDescriptor& InDescriptor
 	, bIsCycleEnd(InDescriptor.bIsCycleEnd)
 	, bAllowParallelMode(InDescriptor.bRunInParallelMode)
 	, bRunInParallelMode(InDescriptor.bRunInParallelMode)
+	, bBoundaryFlushIsContractual(InDescriptor.bBoundaryFlushIsContractual)
 {
 }
 
@@ -363,6 +364,7 @@ void FPhaseCoordinator::RegisterPhases(TConstArrayView<FPhaseDescriptor> InPhase
 			PhaseState.bIsCycleEnd = Descriptor.bIsCycleEnd;
 			PhaseState.bAllowParallelMode = Descriptor.bRunInParallelMode;
 			PhaseState.bRunInParallelMode = Descriptor.bRunInParallelMode;
+			PhaseState.bBoundaryFlushIsContractual = Descriptor.bBoundaryFlushIsContractual;
 			GraphBuildStates[PhaseIndex]->Reset();
 		}
 	}
@@ -467,6 +469,7 @@ void FPhaseCoordinator::Initialize(UObject& InOwner, TConstArrayView<FPhaseDescr
 	bHasLoggedNullHostExecution = false;
 	bHasLoggedPhaseCountWarning = false;
 	bHasLoggedEdgeCountWarning = false;
+	bHasLoggedGroupSizeWarning = false;
 	DriverQueue = ENamedThreads::GameThread;
 	if (ScheduledTaskLifetime.IsValid() == false)
 	{
@@ -593,6 +596,19 @@ bool FPhaseCoordinator::RemovePhase(const FPhaseHandle Phase)
 	FPhaseState& PhaseState = *Phases[PhaseIndex];
 	UE_LOGF(LogMass, Verbose, "%hs: removing phase %ls (slot %d)", __FUNCTION__, *PhaseState.Name.ToString(), PhaseIndex);
 
+	// group registrations dissolve ahead of the tombstone: a removed member leaves its group, and a removed
+	// group releases its members back to standalone execution
+	if (PhaseState.OwningGroupIndex != INDEX_NONE)
+	{
+		// the tombstone below drops the member's own host, so its recreation is skipped
+		LeaveGroupInternal(PhaseIndex, /*bRecreateMemberHost=*/false);
+	}
+	// iterated over a copy so termination does not hinge on the callee shrinking the live list
+	for (const int32 MemberIndex : TArray<int32, TInlineAllocator<4>>(PhaseState.GroupMemberIndices))
+	{
+		LeaveGroupInternal(MemberIndex, /*bRecreateMemberHost=*/true, /*bEvictFromGroupHost=*/false);
+	}
+
 	// the phase's dynamic processors go with it - both the applied ones and the ones still queued.
 	// The pending-op filter also keys on processor identity: the caller-supplied phase index of a queued
 	// operation may diverge from the registered one (the apply paths re-derive it), and an op for a
@@ -667,6 +683,319 @@ bool FPhaseCoordinator::RemovePhase(const FPhaseHandle Phase)
 	return true;
 }
 
+bool FPhaseCoordinator::ValidateGroupMember(const FPhaseHandle Member) const
+{
+	if (!testableEnsureMsgf(IsValidHandle(Member)
+			, "%hs called with an invalid phase handle", __FUNCTION__))
+	{
+		return false;
+	}
+	const FPhaseState& MemberState = *Phases[Member.GetIndex()];
+	if (!testableEnsureMsgf(Member.GetIndex() >= NumBasePhases
+			, "%hs: base phases cannot join groups - their tick functions own their boundary semantics", __FUNCTION__))
+	{
+		return false;
+	}
+	if (!testableEnsureMsgf(MemberState.bIsGroup == false
+			, "%hs: %ls is a group - groups cannot nest", __FUNCTION__, *MemberState.Name.ToString()))
+	{
+		return false;
+	}
+	if (!testableEnsureMsgf(MemberState.OwningGroupIndex == INDEX_NONE
+			, "%hs: %ls already belongs to a group - a phase belongs to at most one", __FUNCTION__, *MemberState.Name.ToString()))
+	{
+		return false;
+	}
+	if (!testableEnsureMsgf(MemberState.bAllowParallelMode
+			, "%hs: %ls is registered single-threaded - it would serialize the whole group's queue. Keep it standalone "
+			"and order it against the group instead", __FUNCTION__, *MemberState.Name.ToString()))
+	{
+		return false;
+	}
+	if (!testableEnsureMsgf(MemberState.bBoundaryFlushIsContractual == false
+			, "%hs: %ls declares its boundary flush contractual - inside a group commands flush once, at the group "
+			"boundary", __FUNCTION__, *MemberState.Name.ToString()))
+	{
+		return false;
+	}
+	if (!testableEnsureMsgf(MemberState.GroupClass.Get() == nullptr
+			, "%hs: %ls registered a custom host class - the group's plain host would silently replace it while grouped"
+			, __FUNCTION__, *MemberState.Name.ToString()))
+	{
+		return false;
+	}
+	bool bHasEdges = MemberState.BeforePhases.Num() > 0 || MemberState.AfterPhases.Num() > 0;
+	for (int32 PhaseIndex = 0; PhaseIndex < Phases.Num() && bHasEdges == false; ++PhaseIndex)
+	{
+		bHasEdges = Phases[PhaseIndex]->BeforePhases.Contains(Member.GetIndex())
+			|| Phases[PhaseIndex]->AfterPhases.Contains(Member.GetIndex());
+	}
+	if (!testableEnsureMsgf(bHasEdges == false
+			, "%hs: %ls carries ordering edges - remove them first; grouped phases can be neither subjects nor anchors"
+			, __FUNCTION__, *MemberState.Name.ToString()))
+	{
+		return false;
+	}
+	return true;
+}
+
+FPhaseHandle FPhaseCoordinator::RegisterPhaseGroup(TConstArrayView<FPhaseHandle> Members, const FName GroupName)
+{
+	if (!testableEnsureMsgf(IsInGameThread()
+			, "%hs is a game-thread operation - the coordinator's phase set is game-thread state", __FUNCTION__)
+		|| !testableEnsureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
+			, "%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, "
+			"chain execution in progress: %hs"
+			, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no")
+		|| !testableEnsureMsgf(bIsInitialized && Owner.IsValid()
+			, "%hs requires an initialized coordinator (with a live owner) - the group's slot needs a processor host", __FUNCTION__)
+		|| !testableEnsureMsgf(Members.Num() > 0
+			, "%hs requires at least one member - a group may become empty later through RemovePhaseFromGroup, "
+			"but cannot be created empty", __FUNCTION__))
+	{
+		return FPhaseHandle();
+	}
+
+	TMap<const UClass*, int32> SeedClassToMember;
+	TMap<FName, int32> ExecutionGroupNameToMember;
+	TArray<FName, TInlineAllocator<2>> SpanningExecutionGroupNames;
+	for (int32 MemberOrdinal = 0; MemberOrdinal < Members.Num(); ++MemberOrdinal)
+	{
+		const FPhaseHandle Member = Members[MemberOrdinal];
+		if (ValidateGroupMember(Member) == false
+			|| !testableEnsureMsgf(Members.Slice(0, MemberOrdinal).Contains(Member) == false
+				, "%hs: duplicate member handle at position %d", __FUNCTION__, MemberOrdinal))
+		{
+			return FPhaseHandle();
+		}
+
+		for (const TObjectPtr<UMassProcessor>& Seed : Phases[Member.GetIndex()]->SeedProcessors)
+		{
+			// the merged graph build deduplicates runtime copies by exact class regardless of ShouldAllowMultipleInstances
+			const int32* OwnerOrdinal = SeedClassToMember.Find(Seed->GetClass());
+			const bool bSeedClassUnclaimed = (OwnerOrdinal == nullptr || *OwnerOrdinal == MemberOrdinal);
+			if (!testableEnsureMsgf(bSeedClassUnclaimed
+					, "%hs: seed processor class %ls appears in two members - the group's merged graph would drop "
+					"all but one instance", __FUNCTION__, *Seed->GetClass()->GetName()))
+			{
+				return FPhaseHandle();
+			}
+			SeedClassToMember.Add(Seed->GetClass(), MemberOrdinal);
+
+			const FName ExecutionGroupName = Seed->GetExecutionOrder().ExecuteInGroup;
+			if (ExecutionGroupName.IsNone() == false)
+			{
+				const int32* NameOwnerOrdinal = ExecutionGroupNameToMember.Find(ExecutionGroupName);
+				if (NameOwnerOrdinal && *NameOwnerOrdinal != MemberOrdinal)
+				{
+					// logged only once the formation succeeds - a rejected one has no group to warn about
+					SpanningExecutionGroupNames.AddUnique(ExecutionGroupName);
+				}
+				ExecutionGroupNameToMember.Add(ExecutionGroupName, MemberOrdinal);
+			}
+		}
+	}
+
+	FPhaseDescriptor GroupDescriptor;
+	GroupDescriptor.Name = GroupName;
+	const FPhaseHandle GroupHandle = RegisterPhase(GroupDescriptor);
+	if (GroupHandle.IsValid() == false)
+	{
+		return FPhaseHandle();
+	}
+
+	FPhaseState& GroupState = *Phases[GroupHandle.GetIndex()];
+	GroupState.bIsGroup = true;
+	for (const FPhaseHandle Member : Members)
+	{
+		GroupState.GroupMemberIndices.Add(Member.GetIndex());
+		Phases[Member.GetIndex()]->OwningGroupIndex = GroupHandle.GetIndex();
+	}
+
+	for (const FName SpanningName : SpanningExecutionGroupNames)
+	{
+		UE_LOGF(LogMass, Warning, "%hs: ExecuteInGroup name %ls spans members of group %ls - name-based "
+			"ordering resolves over the merged graph, so edges against it will span members."
+			, __FUNCTION__, *SpanningName.ToString(), *GroupName.ToString());
+	}
+
+	WarnOnSuspiciousGroupSize(GroupState, __FUNCTION__);
+
+	UE_LOGF(LogMass, Log, "%hs: group %ls formed with %d members", __FUNCTION__, *GroupName.ToString(), Members.Num());
+	return GroupHandle;
+}
+
+void FPhaseCoordinator::WarnOnSuspiciousGroupSize(const FPhaseState& GroupState, const ANSICHAR* CallerName)
+{
+	// merged graph builds cost quadratically in the merged processor count, and any member's dirt re-solves the
+	// whole graph - a set this large points at grouping used as a default rather than a targeted overlap
+	constexpr int32 MemberCountWarningThreshold = 16;
+	if (GroupState.GroupMemberIndices.Num() > MemberCountWarningThreshold && bHasLoggedGroupSizeWarning == false)
+	{
+		bHasLoggedGroupSizeWarning = true;
+		UE_LOGF(LogMass, Warning, "%hs: group %ls holds %d members. Logged once.", CallerName
+			, *GroupState.Name.ToString(), GroupState.GroupMemberIndices.Num());
+	}
+}
+
+void FPhaseCoordinator::LeaveGroupInternal(const int32 MemberIndex, const bool bRecreateMemberHost, const bool bEvictFromGroupHost)
+{
+	FPhaseState& MemberState = *Phases[MemberIndex];
+	const int32 GroupIndex = MemberState.OwningGroupIndex;
+	check(GroupIndex != INDEX_NONE);
+	// the member's processors leave the group's live host here, while the membership arrays still describe them;
+	// a dissolving group skips this - its host is about to be tombstoned wholesale
+	if (bEvictFromGroupHost)
+	{
+		EvictMemberFromGroupHost(GroupIndex, MemberIndex);
+	}
+	const int32 NumRemoved = Phases[GroupIndex]->GroupMemberIndices.Remove(MemberIndex);
+	checkf(Phases[GroupIndex]->bIsGroup && NumRemoved == 1
+		, TEXT("Group/member reciprocity broken: slot %d is not a group, or does not list member %d exactly once."), GroupIndex, MemberIndex);
+	MemberState.OwningGroupIndex = INDEX_NONE;
+	// the member's standalone graph went stale while the group absorbed its dirty signals - and its host kept
+	// the children it had when it joined, unregistrations and refreshes included, so it needs the fresh-host
+	// route, not just a build-state reset.
+	// A caller about to tombstone the member skips the host
+	if (bRecreateMemberHost)
+	{
+		RecreateHostAndResetBuild(MemberIndex);
+	}
+	else
+	{
+		GraphBuildStates[MemberIndex]->Reset();
+	}
+}
+
+void FPhaseCoordinator::RecreateHostAndResetBuild(const int32 PhaseIndex)
+{
+	FPhaseState& PhaseState = *Phases[PhaseIndex];
+	GraphBuildStates[PhaseIndex]->Reset();
+	// the queue's cached processors are raw pointers rooted only by the host being dropped
+	PhaseState.ProcessingQueue.SetProcessors(TConstArrayView<UMassProcessor*>());
+	if (bIsInitialized && Owner.IsValid())
+	{
+		CreatePhaseProcessorHost(PhaseState, *Owner.Get());
+	}
+	else
+	{
+		// no live owner to recreate against; a null host is the defined degraded state, and Initialize
+		// recreates hosts only when they are null
+		PhaseState.PhaseProcessor = nullptr;
+	}
+}
+
+bool FPhaseCoordinator::UnregisterPhaseGroup(const FPhaseHandle Group)
+{
+	if (!testableEnsureMsgf(IsInGameThread()
+			, "%hs is a game-thread operation - the coordinator's phase set is game-thread state", __FUNCTION__)
+		|| !testableEnsureMsgf(IsGroupHandle(Group)
+			, "%hs called with a handle that names no live group", __FUNCTION__))
+	{
+		return false;
+	}
+	// the busy-window validation is RemovePhase's
+	return RemovePhase(Group);
+}
+
+bool FPhaseCoordinator::AddPhaseToGroup(const FPhaseHandle Group, const FPhaseHandle Phase)
+{
+	if (!testableEnsureMsgf(IsInGameThread()
+			, "%hs is a game-thread operation - the coordinator's phase set is game-thread state", __FUNCTION__)
+		|| !testableEnsureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
+			, "%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, "
+			"chain execution in progress: %hs"
+			, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no")
+		|| !testableEnsureMsgf(IsGroupHandle(Group)
+			, "%hs called with a handle that names no live group", __FUNCTION__)
+		|| ValidateGroupMember(Phase) == false)
+	{
+		return false;
+	}
+
+	FPhaseState& GroupState = *Phases[Group.GetIndex()];
+	FPhaseState& NewMemberState = *Phases[Phase.GetIndex()];
+	{
+		TArray<UMassProcessor*, TInlineAllocator<4>> CandidateSeeds(NewMemberState.SeedProcessors);
+		if (ValidateSeedClassesAgainstGroup(Group.GetIndex(), CandidateSeeds, /*IgnoredIndex=*/INDEX_NONE, __FUNCTION__) == false)
+		{
+			return false;
+		}
+	}
+
+	// the same cross-member ExecuteInGroup diagnostic RegisterPhaseGroup gives a formation, deduplicated per name
+	TArray<FName, TInlineAllocator<2>> WarnedNames;
+	for (const TObjectPtr<UMassProcessor>& Seed : NewMemberState.SeedProcessors)
+	{
+		const FName ExecutionGroupName = Seed->GetExecutionOrder().ExecuteInGroup;
+		if (ExecutionGroupName.IsNone() || WarnedNames.Contains(ExecutionGroupName))
+		{
+			continue;
+		}
+		bool bSpansParticipants = GroupState.SeedProcessors.ContainsByPredicate(
+			[ExecutionGroupName](const TObjectPtr<UMassProcessor>& OtherSeed)
+			{
+				return OtherSeed->GetExecutionOrder().ExecuteInGroup == ExecutionGroupName;
+			});
+		for (int32 MemberOrdinal = 0; bSpansParticipants == false && MemberOrdinal < GroupState.GroupMemberIndices.Num(); ++MemberOrdinal)
+		{
+			bSpansParticipants = Phases[GroupState.GroupMemberIndices[MemberOrdinal]]->SeedProcessors.ContainsByPredicate(
+				[ExecutionGroupName](const TObjectPtr<UMassProcessor>& OtherSeed)
+				{
+					return OtherSeed->GetExecutionOrder().ExecuteInGroup == ExecutionGroupName;
+				});
+		}
+		if (bSpansParticipants)
+		{
+			WarnedNames.Add(ExecutionGroupName);
+			UE_LOGF(LogMass, Warning, "%hs: ExecuteInGroup name %ls spans members of group %ls - name-based "
+				"ordering resolves over the merged graph, so edges against it will span members."
+				, __FUNCTION__, *ExecutionGroupName.ToString(), *GroupState.Name.ToString());
+		}
+	}
+
+	GroupState.GroupMemberIndices.Add(Phase.GetIndex());
+	NewMemberState.OwningGroupIndex = Group.GetIndex();
+	GraphBuildStates[Group.GetIndex()]->bProcessorsNeedRebuild = true;
+	WarnOnSuspiciousGroupSize(GroupState, __FUNCTION__);
+	return true;
+}
+
+bool FPhaseCoordinator::RemovePhaseFromGroup(const FPhaseHandle Group, const FPhaseHandle Phase)
+{
+	if (!testableEnsureMsgf(IsInGameThread()
+			, "%hs is a game-thread operation - the coordinator's phase set is game-thread state", __FUNCTION__)
+		|| !testableEnsureMsgf(CurrentPhaseIndex == INDEX_NONE && bIsDrainingDeferredPhaseRequests == false && bIsExecutingAttachedPhases == false
+			, "%hs called while the coordinator is busy - executing phase index: %d, boundary drain in progress: %hs, "
+			"chain execution in progress: %hs"
+			, __FUNCTION__, CurrentPhaseIndex, bIsDrainingDeferredPhaseRequests ? "yes" : "no", bIsExecutingAttachedPhases ? "yes" : "no")
+		|| !testableEnsureMsgf(bIsInitialized && Owner.IsValid()
+			, "%hs requires an initialized coordinator (with a live owner) - the removal recreates the member's processor host"
+			, __FUNCTION__)
+		|| !testableEnsureMsgf(IsGroupHandle(Group)
+			, "%hs called with a handle that names no live group", __FUNCTION__)
+		|| !testableEnsureMsgf(IsValidHandle(Phase) && Phases[Phase.GetIndex()]->OwningGroupIndex == Group.GetIndex()
+			, "%hs: the phase is not a member of the given group", __FUNCTION__))
+	{
+		return false;
+	}
+
+	LeaveGroupInternal(Phase.GetIndex());
+	return true;
+}
+
+bool FPhaseCoordinator::IsGroupHandle(const FPhaseHandle Handle) const
+{
+	return IsValidHandle(Handle) && Phases[Handle.GetIndex()]->bIsGroup;
+}
+
+FPhaseHandle FPhaseCoordinator::GetOwningGroup(const FPhaseHandle Phase) const
+{
+	return IsGroupedMemberHandle(Phase)
+		? FPhaseHandle(Phases[Phase.GetIndex()]->OwningGroupIndex, CoordinatorSerial)
+		: FPhaseHandle();
+}
+
 inline bool FPhaseCoordinator::ValidateSeedReplacement(const FPhaseHandle Phase) const
 {
 	if (!testableEnsureMsgf(IsInGameThread()
@@ -707,6 +1036,29 @@ bool FPhaseCoordinator::SetPhaseSeedProcessors(const FPhaseHandle Phase, TConstA
 
 	const int32 PhaseIndex = Phase.GetIndex();
 	FPhaseState& PhaseState = *Phases[PhaseIndex];
+
+	// grouped participants - members and the group slot itself, whose own seeds merge into the graph too - are
+	// held to the formation-time collision rule (same rejection as RegisterPhaseGroup)
+	const int32 CollisionGroupIndex = PhaseState.bIsGroup ? PhaseIndex : PhaseState.OwningGroupIndex;
+	if (CollisionGroupIndex != INDEX_NONE
+		&& ValidateSeedClassesAgainstGroup(CollisionGroupIndex, SeedProcessors, /*IgnoredIndex=*/PhaseIndex, __FUNCTION__) == false)
+	{
+		return false;
+	}
+
+	// every old seed's runtime copy in a shared group host needs targeted eviction - the reuse-based rebuild
+	// would re-adopt it (a surviving class's copy still carries the old instance's configuration), while the
+	// fresh-host route would destroy sibling members' instances.
+	// The rebuild re-creates copies from the new seeds.
+	TArray<const UClass*, TInlineAllocator<4>> ReplacedSeedClasses;
+	if (CollisionGroupIndex != INDEX_NONE)
+	{
+		for (const TObjectPtr<UMassProcessor>& OldSeed : PhaseState.SeedProcessors)
+		{
+			ReplacedSeedClasses.AddUnique(OldSeed->GetClass());
+		}
+	}
+
 	PhaseState.SeedProcessors.Reset(SeedProcessors.Num());
 	int32 NumNullSeeds = 0;
 	for (UMassProcessor* SeedProcessor : SeedProcessors)
@@ -724,12 +1076,143 @@ bool FPhaseCoordinator::SetPhaseSeedProcessors(const FPhaseHandle Phase, TConstA
 	ensureMsgf(NumNullSeeds == 0, TEXT("%hs: ignoring %d null entries among %s's replacement seed processors")
 		, __FUNCTION__, NumNullSeeds, *PhaseState.Name.ToString());
 
-	// mirrors a base phase's Initialize-time reconfigure (fresh host, reset build state);
-	// graph rebuilds start from the host's existing children, so seed removal only lands through a fresh host
-	CreatePhaseProcessorHost(PhaseState, *Owner.Get());
-	GraphBuildStates[PhaseIndex]->Reset();
+	if (PhaseState.bIsGroup)
+	{
+		// the slot's host also carries the members' processors, so removals land through targeted eviction
+		// rather than the fresh-host route
+		EvictSeedClassesFromGroupHost(PhaseIndex, ReplacedSeedClasses);
+	}
+	else
+	{
+		// mirrors a base phase's Initialize-time reconfigure (fresh host, reset build state);
+		// graph rebuilds start from the host's existing children, so seed removal only lands through a fresh host
+		RecreateHostAndResetBuild(PhaseIndex);
+
+		// the graph these seeds execute through is the owning group's; its host is shared with the sibling
+		// members, so only the dropped classes get evicted, and the dirty flag carries the additions
+		if (PhaseState.OwningGroupIndex != INDEX_NONE)
+		{
+			EvictSeedClassesFromGroupHost(PhaseState.OwningGroupIndex, ReplacedSeedClasses);
+		}
+	}
 
 	return true;
+}
+
+bool FPhaseCoordinator::ValidateSeedClassesAgainstGroup(const int32 GroupIndex, TConstArrayView<UMassProcessor*> CandidateSeeds
+	, const int32 IgnoredIndex, const ANSICHAR* CallerName) const
+{
+	TArray<int32, TInlineAllocator<8>> ParticipantIndices;
+	if (GroupIndex != IgnoredIndex)
+	{
+		// the group slot's own seeds merge into the graph like any member's
+		ParticipantIndices.Add(GroupIndex);
+	}
+	for (const int32 MemberIndex : Phases[GroupIndex]->GroupMemberIndices)
+	{
+		if (MemberIndex != IgnoredIndex)
+		{
+			ParticipantIndices.Add(MemberIndex);
+		}
+	}
+
+	for (const UMassProcessor* Candidate : CandidateSeeds)
+	{
+		if (Candidate == nullptr)
+		{
+			continue;
+		}
+		for (const int32 ParticipantIndex : ParticipantIndices)
+		{
+			const bool bClassCollides = Phases[ParticipantIndex]->SeedProcessors.ContainsByPredicate(
+				[CandidateClass = Candidate->GetClass()](const TObjectPtr<UMassProcessor>& OtherSeed)
+				{
+					return OtherSeed->GetClass() == CandidateClass;
+				});
+			if (!testableEnsureMsgf(bClassCollides == false
+					, "%hs: seed processor class %ls already seeds %ls - the group's merged graph would drop "
+					"all but one instance", CallerName, *Candidate->GetClass()->GetName(), *Phases[ParticipantIndex]->Name.ToString()))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+void FPhaseCoordinator::EvictFromGroupHost(const int32 GroupIndex, TFunctionRef<bool(const UMassProcessor*)> IsEvictable)
+{
+	FPhaseGraphBuildState& GroupBuildState = *GraphBuildStates[GroupIndex];
+	GroupBuildState.bProcessorsNeedRebuild = true;
+
+	UMassCompositeProcessor* GroupHost = Phases[GroupIndex]->PhaseProcessor;
+	if (GroupHost == nullptr)
+	{
+		return;
+	}
+
+	TArray<const UMassProcessor*, TInlineAllocator<4>> ChildrenToRemove;
+	for (UMassProcessor* Child : GroupHost->GetChildProcessorsView())
+	{
+		if (Child && IsEvictable(Child))
+		{
+			ChildrenToRemove.Add(Child);
+		}
+	}
+	if (ChildrenToRemove.Num() > 0)
+	{
+		for (const UMassProcessor* Child : ChildrenToRemove)
+		{
+			GroupHost->RemoveChildProcessor(Child);
+		}
+		// the queue's cached raw pointers lose their rooting host slots with the removal
+		Phases[GroupIndex]->ProcessingQueue.SetProcessors(TConstArrayView<UMassProcessor*>());
+	}
+
+	// pruned copies would get merged back into the candidate set at the next build
+	GroupBuildState.LastResult.PrunedProcessors.RemoveAllSwap(
+		[&IsEvictable](const TObjectPtr<UMassProcessor>& Processor)
+		{
+			return Processor && IsEvictable(Processor);
+		});
+}
+
+void FPhaseCoordinator::EvictSeedClassesFromGroupHost(const int32 GroupIndex, TConstArrayView<const UClass*> SeedClasses)
+{
+	if (SeedClasses.IsEmpty())
+	{
+		GraphBuildStates[GroupIndex]->bProcessorsNeedRebuild = true;
+		return;
+	}
+	// registered dynamic instances may legally share a class with a seed - only the seeds' runtime copies go
+	EvictFromGroupHost(GroupIndex, [this, &SeedClasses](const UMassProcessor* Processor)
+		{
+			return SeedClasses.Contains(Processor->GetClass()) && DynamicProcessors.Contains(Processor) == false;
+		});
+}
+
+void FPhaseCoordinator::EvictMemberFromGroupHost(const int32 GroupIndex, const int32 MemberIndex)
+{
+	TArray<const UClass*, TInlineAllocator<4>> SeedClasses;
+	for (const TObjectPtr<UMassProcessor>& Seed : Phases[MemberIndex]->SeedProcessors)
+	{
+		SeedClasses.AddUnique(Seed->GetClass());
+	}
+	// the member's dynamics leave by identity: once its OwningGroupIndex clears, the group's build no longer
+	// gathers them, so copies surviving in the host would run in the group's graph and the member's both
+	TArray<const UMassProcessor*, TInlineAllocator<4>> DynamicInstances;
+	for (int32 Index = 0; Index < DynamicProcessors.Num(); ++Index)
+	{
+		if (DynamicProcessorPhaseIndices[Index] == MemberIndex)
+		{
+			DynamicInstances.Add(DynamicProcessors[Index]);
+		}
+	}
+	EvictFromGroupHost(GroupIndex, [this, &SeedClasses, &DynamicInstances](const UMassProcessor* Processor)
+		{
+			return DynamicInstances.Contains(Processor)
+				|| (SeedClasses.Contains(Processor->GetClass()) && DynamicProcessors.Contains(Processor) == false);
+		});
 }
 
 void FPhaseCoordinator::FPhaseState::Tombstone()
@@ -742,6 +1225,11 @@ void FPhaseCoordinator::FPhaseState::Tombstone()
 	// the processing queue's cached processors are raw pointers rooted only by the host - clear them with it
 	ProcessingQueue.SetProcessors(TConstArrayView<UMassProcessor*>());
 	Name = NAME_None;
+	// group registrations are the caller's to dissolve before tombstoning (see RemovePhase); cleared here so a
+	// dead slot can never present as a group or a member
+	GroupMemberIndices.Reset();
+	OwningGroupIndex = INDEX_NONE;
+	bIsGroup = false;
 	bIsTombstoned = true;
 }
 
@@ -790,7 +1278,10 @@ bool FPhaseCoordinator::AddPhaseOrdering(const FPhaseHandle Subject, const EPhas
 		|| !testableEnsureMsgf(Subject.GetIndex() >= NumBasePhases
 			, "%hs: base phases cannot be ordering subjects - their tick functions already drive them, an edge would run them twice", __FUNCTION__)
 		|| !testableEnsureMsgf(Subject != Anchor
-			, "%hs: a phase cannot be ordered against itself", __FUNCTION__))
+			, "%hs: a phase cannot be ordered against itself", __FUNCTION__)
+		|| !testableEnsureMsgf(IsGroupedMemberHandle(Subject) == false && IsGroupedMemberHandle(Anchor) == false
+			, "%hs: grouped phases carry no ordering edges - a member neither executes standalone (subject) nor reaches "
+			"a boundary of its own (anchor). Order against the group's handle instead", __FUNCTION__))
 	{
 		return false;
 	}
@@ -1046,6 +1537,16 @@ void FPhaseCoordinator::ExecutePhaseInternal(const FPhaseHandle Phase, const flo
 		return;
 	}
 
+	// ahead of the deferral gate on purpose - a member request must not enqueue and bounce off this again at
+	// the boundary.
+	// Deferred requests discard quietly before reaching here, so a rejection landing here is a direct driver call
+	if (!testableEnsureMsgf(IsGroupedMemberHandle(Phase) == false
+		, "%hs: %ls belongs to a group and executes only through it - execute the group's handle, or remove the "
+		"phase from the group first", __FUNCTION__, *Phases[Phase.GetIndex()]->Name.ToString()))
+	{
+		return;
+	}
+
 	if (bIsAllowedToExecute == false)
 	{
 		return;
@@ -1129,6 +1630,17 @@ void FPhaseCoordinator::ExecutePhaseInternal(const FPhaseHandle Phase, const flo
 	{
 		LLM_SCOPE_BYNAME(TEXT("Mass/PhaseStartDelegate"));
 		PhaseState.OnPhaseStart.Broadcast(DeltaTime);
+		// a group's members broadcast their own start events here, in member order, under the same guarantees a
+		// standalone start has - game thread, nothing in flight yet.
+		// Direct iteration is safe: every membership mutator rejects while a phase executes, CurrentPhaseIndex
+		// is already set
+		if (PhaseState.bIsGroup)
+		{
+			for (const int32 MemberIndex : PhaseState.GroupMemberIndices)
+			{
+				Phases[MemberIndex]->OnPhaseStart.Broadcast(DeltaTime);
+			}
+		}
 	}
 
 	// a null host is a torn or degraded phase (a module unload under a stale owner is the known producer;
@@ -1152,10 +1664,7 @@ void FPhaseCoordinator::ExecutePhaseInternal(const FPhaseHandle Phase, const flo
 		}
 		// null on this path today, but the degraded path is the wrong place to rely on that
 		PhaseState.ObserversLockPtr = nullptr;
-		{
-			LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
-			PhaseState.OnPhaseEnd.Broadcast(DeltaTime);
-		}
+		BroadcastOnPhaseEnd(PhaseState, DeltaTime);
 		OnPhaseEndInternal(PhaseState, PhaseIndex, DeltaTime);
 		return;
 	}
@@ -1251,21 +1760,31 @@ void FPhaseCoordinator::ExecutePhaseInternal(const FPhaseHandle Phase, const flo
 			PhaseState.ObserversLockPtr = nullptr;
 		}
 
-		{
-			LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
-			PhaseState.OnPhaseEnd.Broadcast(DeltaTime);
-		}
+		BroadcastOnPhaseEnd(PhaseState, DeltaTime);
 		OnPhaseEndInternal(PhaseState, PhaseIndex, DeltaTime);
+	}
+}
+
+void FPhaseCoordinator::BroadcastOnPhaseEnd(FPhaseState& Phase, const float DeltaTime)
+{
+	LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
+	Phase.OnPhaseEnd.Broadcast(DeltaTime);
+	// member end events carry a standalone end's guarantees - game thread, work done.
+	// Direct iteration is safe: every membership mutator rejects while a phase executes, and CurrentPhaseIndex
+	// is still set here
+	if (Phase.bIsGroup)
+	{
+		for (const int32 MemberIndex : Phase.GroupMemberIndices)
+		{
+			Phases[MemberIndex]->OnPhaseEnd.Broadcast(DeltaTime);
+		}
 	}
 }
 
 void FPhaseCoordinator::OnParallelExecutionDone(FPhaseState& Phase, const int32 PhaseIndex, const float DeltaTime)
 {
 	Phase.ObserversLockPtr = nullptr;
-	{
-		LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
-		Phase.OnPhaseEnd.Broadcast(DeltaTime);
-	}
+	BroadcastOnPhaseEnd(Phase, DeltaTime);
 	OnPhaseEndInternal(Phase, PhaseIndex, DeltaTime);
 }
 
@@ -1366,17 +1885,34 @@ void FPhaseCoordinator::RebuildPhaseGraphIfNeeded(FPhaseState& Phase, const int3
 
 	if (bResultUpToDate == false)
 	{
-		// only this phase's dynamic processors take part in its graph
+		// only this phase's dynamic processors take part in its graph - and for a group, its members' too
+		// (a grouped member's standalone graph never builds, so its registrations live here or nowhere)
 		TArray<UMassProcessor*> PhaseDynamicProcessors;
 		for (int32 Index = 0; Index < DynamicProcessors.Num(); ++Index)
 		{
-			if (DynamicProcessorPhaseIndices[Index] == PhaseIndex)
+			const int32 OwnerIndex = DynamicProcessorPhaseIndices[Index];
+			if (OwnerIndex == PhaseIndex || (Phase.bIsGroup && Phases[OwnerIndex]->OwningGroupIndex == PhaseIndex))
 			{
 				PhaseDynamicProcessors.Add(DynamicProcessors[Index]);
 			}
 		}
 
-		FPhaseProcessorConfigurationHelper Configurator(*PhaseProcessor, Phase.SeedProcessors, *Owner.Get());
+		// a group's seed set is the union of its members' (plus its own, which SetPhaseSeedProcessors can
+		// target); gathered per build rather than copied at formation, so member seed replacement keeps working
+		TArray<TObjectPtr<UMassProcessor>> MergedSeeds;
+		if (Phase.bIsGroup)
+		{
+			for (const int32 MemberIndex : Phase.GroupMemberIndices)
+			{
+				MergedSeeds.Append(Phases[MemberIndex]->SeedProcessors);
+			}
+			MergedSeeds.Append(Phase.SeedProcessors);
+		}
+
+		const TConstArrayView<TObjectPtr<UMassProcessor>> GraphSeeds = Phase.bIsGroup
+			? TConstArrayView<TObjectPtr<UMassProcessor>>(MergedSeeds)
+			: TConstArrayView<TObjectPtr<UMassProcessor>>(Phase.SeedProcessors);
+		FPhaseProcessorConfigurationHelper Configurator(*PhaseProcessor, GraphSeeds, *Owner.Get());
 		Configurator.Configure(PhaseDynamicProcessors, RemovedDynamicProcessors, ProcessorExecutionFlags
 			, EntityManager.ToSharedRef(), GraphBuildState.LastResult);
 
@@ -1546,9 +2082,12 @@ void FPhaseCoordinator::ExecuteDeferredRequest(FDeferredPhaseRequest& Request, c
 	// so validate right before executing.
 	// A request naming a phase RemovePhase tombstoned meanwhile is a legal race, not a caller bug -
 	// quiet discard, unlike the ensure below for handles that were never valid.
-	if (IsTombstonedHandle(Request.Phase))
+	const bool bTombstoned = IsTombstonedHandle(Request.Phase);
+	if (bTombstoned || IsGroupedMemberHandle(Request.Phase))
 	{
-		UE_LOGF(LogMass, Verbose, "%hs: discarding a deferred request naming a removed phase (slot %d)", __FUNCTION__, Request.Phase.GetIndex());
+		// a request naming a phase that got removed or grouped meanwhile is a legal race, not a caller bug
+		UE_LOGF(LogMass, Verbose, "%hs: discarding a deferred request naming a %hs phase (slot %d)", __FUNCTION__
+			, bTombstoned ? "removed" : "grouped", Request.Phase.GetIndex());
 #if WITH_MASSENTITY_DEBUG
 		++DebugNumQuietRequestDiscards;
 #endif // WITH_MASSENTITY_DEBUG
@@ -1786,10 +2325,15 @@ void FPhaseCoordinator::RefreshDynamicProcessorSchedulingInternal(TNotNull<UMass
 		const int32 RegisteredPhaseIndex = DynamicProcessorPhaseIndices[Index];
 		MarkPhaseGraphDirty(RegisteredPhaseIndex);
 
-		// The queue caches the processor's thread requirement, so that copy has to be rebuilt as well.
-		if (UE::Mass::Tweakables::bUseProcessingQueue && Phases.IsValidIndex(RegisteredPhaseIndex))
+		// The queue caches the processor's thread requirement, so that copy has to be rebuilt as well - and a
+		// refresh changes no processor set, which is the case SetProcessors' equality early-out keeps.
+		// For a grouped member the executing queue is the group's.
+		const int32 ExecutingPhaseIndex = Phases.IsValidIndex(RegisteredPhaseIndex) && Phases[RegisteredPhaseIndex]->OwningGroupIndex != INDEX_NONE
+			? Phases[RegisteredPhaseIndex]->OwningGroupIndex
+			: RegisteredPhaseIndex;
+		if (UE::Mass::Tweakables::bUseProcessingQueue && Phases.IsValidIndex(ExecutingPhaseIndex))
 		{
-			Phases[RegisteredPhaseIndex]->ProcessingQueue.MarkProcessorListDirty();
+			Phases[ExecutingPhaseIndex]->ProcessingQueue.MarkProcessorListDirty();
 		}
 	}
 	else
@@ -1831,6 +2375,14 @@ void FPhaseCoordinator::MarkPhaseGraphDirty(const int32 PhaseIndex)
 		, TEXT("%hs called with out-of-range phase index %d (have %d phases)"), __FUNCTION__, PhaseIndex, GraphBuildStates.Num()))
 	{
 		GraphBuildStates[PhaseIndex]->bProcessorsNeedRebuild = true;
+
+		// a grouped member's processors execute through the group's graph, so its dirt has to reach that graph;
+		// the member's own flag stays set too - LeaveGroupInternal resets its build state anyway
+		const int32 OwningGroupIndex = Phases[PhaseIndex]->OwningGroupIndex;
+		if (OwningGroupIndex != INDEX_NONE)
+		{
+			GraphBuildStates[OwningGroupIndex]->bProcessorsNeedRebuild = true;
+		}
 	}
 }
 
@@ -2032,6 +2584,11 @@ void FPhaseCoordinator::OnNewArchetype(const FMassArchetypeHandle& NewArchetype)
 TConstArrayView<TUniquePtr<FPhaseCoordinator::FPhaseGraphBuildState>> FPhaseCoordinator::DebugGetGraphBuildStates() const
 {
 	return GraphBuildStates;
+}
+
+TConstArrayView<int32> FPhaseCoordinator::DebugGetGroupMemberIndices(const FPhaseHandle Group) const
+{
+	return IsGroupHandle(Group) ? TConstArrayView<int32>(Phases[Group.GetIndex()]->GroupMemberIndices) : TConstArrayView<int32>();
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
