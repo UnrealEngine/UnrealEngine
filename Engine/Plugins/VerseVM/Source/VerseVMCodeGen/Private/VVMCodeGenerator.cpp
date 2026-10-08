@@ -1235,12 +1235,33 @@ public:
 		return CCodeResult(); // Get rid of compiler warning
 	}
 
-	bool DoSubExprsNeedFailureContext(const uLang::CExprCompoundBase& IrNode)
+	static const uLang::CExpressionBase* GetIteratedBodyExpression(const uLang::CIrIteratedBody& IrNode)
+	{
+		if (IrNode._bIsFor)
+		{
+			V_DIE_UNLESS(IrNode._Body->GetNodeType() == uLang::EAstNodeType::Ir_ArrayAdd);
+			const uLang::CIrArrayAdd& ArrayAdd{static_cast<const uLang::CIrArrayAdd&>(*IrNode._Body)};
+			return ArrayAdd._Source.Get();
+		}
+		else
+		{
+			V_DIE_UNLESS(!IrNode._Body || IrNode._Body->GetNodeType() != uLang::EAstNodeType::Ir_ArrayAdd);
+			return IrNode._Body.Get();
+		}
+	}
+
+	enum class EFailureContextScope
+	{
+		Expression,
+		IterationHeader
+	};
+
+	bool DoSubExprsNeedFailureContext(const uLang::CExprCompoundBase& IrNode, EFailureContextScope Scope = EFailureContextScope::Expression)
 	{
 		const uLang::TArray<uLang::TSRef<uLang::CExpressionBase>>& SubExprs = IrNode.GetSubExprs();
 		for (int32 Index = 0; Index < SubExprs.Num(); ++Index)
 		{
-			if (DoesExpressionNeedFailureContext(*SubExprs[Index]))
+			if (DoesExpressionNeedFailureContext(*SubExprs[Index], Scope))
 			{
 				return true;
 			}
@@ -1250,7 +1271,7 @@ public:
 
 	// TODO: This should be moved into the semantic analyzer with each expression having an effect set so other, similar optimizations can quickly
 	// query it.
-	bool DoesExpressionNeedFailureContext(const uLang::CExpressionBase& IrNode)
+	bool DoesExpressionNeedFailureContext(const uLang::CExpressionBase& IrNode, EFailureContextScope Scope = EFailureContextScope::Expression)
 	{
 		switch (IrNode.GetNodeType())
 		{
@@ -1452,9 +1473,9 @@ public:
 
 			// Flow Control
 			case uLang::EAstNodeType::Flow_CodeBlock:
-				return DoSubExprsNeedFailureContext(static_cast<const uLang::CExprCodeBlock&>(IrNode));
+				return DoSubExprsNeedFailureContext(static_cast<const uLang::CExprCodeBlock&>(IrNode), Scope);
 			case uLang::EAstNodeType::Flow_Let:
-				return DoSubExprsNeedFailureContext(static_cast<const uLang::CExprLet&>(IrNode));
+				return DoSubExprsNeedFailureContext(static_cast<const uLang::CExprLet&>(IrNode), Scope);
 			// TODO: Defer requires more sophisticated analysis to keep track of the defer stack.
 			case uLang::EAstNodeType::Flow_Defer:
 				return true;
@@ -1481,11 +1502,21 @@ public:
 			case uLang::EAstNodeType::Flow_ProfileBlock:
 				return DoesExpressionNeedFailureContext(*static_cast<const uLang::CExprProfileBlock&>(IrNode).Expr());
 
-			// For loop backward jumps use a full failure context to suspend until the index is concrete.
 			case uLang::EAstNodeType::Ir_AllOne:
+				return DoesExpressionNeedFailureContext(*static_cast<const uLang::CIrAllOne&>(IrNode)._Iteration);
 			case uLang::EAstNodeType::Ir_For:
-			case uLang::EAstNodeType::Ir_IteratedBody:
+				// Loop backedges push a full failure context to wait for a concrete index.
 				return true;
+			case uLang::EAstNodeType::Ir_IteratedBody:
+			{
+				if (Scope == EFailureContextScope::IterationHeader)
+				{
+					return false;
+				}
+
+				const uLang::CExpressionBase* Body{GetIteratedBodyExpression(static_cast<const uLang::CIrIteratedBody&>(IrNode))};
+				return Body && DoesExpressionNeedFailureContext(*Body);
+			}
 			case uLang::EAstNodeType::Ir_ArrayAdd:
 			case uLang::EAstNodeType::Ir_MapAdd:
 				VERSE_UNREACHABLE();
@@ -2376,10 +2407,10 @@ public:
 	}
 
 	template <typename FuncType>
-	CCodeResult CompileExprInFailureContext(FLocation Location, const uLang::CExpressionBase& Expr, FuncType&& Compile, FOpEmitter::FLabel OnFail, FOpEmitter::FLabel OnDone)
+	CCodeResult CompileExprInFailureContext(FLocation Location, const uLang::CExpressionBase& Expr, FuncType&& Compile, FOpEmitter::FLabel OnFail, FOpEmitter::FLabel OnDone, EFailureContextScope Scope = EFailureContextScope::Expression)
 	{
 		CCodeResult Value;
-		if (DoesExpressionNeedFailureContext(Expr))
+		if (DoesExpressionNeedFailureContext(Expr, Scope))
 		{
 			FFailureContextId Id = PushFailureContext(Location, OnFail);
 			Value = Compile(Id, Expr);
@@ -4646,8 +4677,7 @@ public:
 			ForFailLabels.Emplace(LoopExitLabel, Id);
 			return CompileExpression(Expr);
 		};
-		// TODO(SOL-8559): IrNode._Iteration includes the loop body; this should only consider the generators and filters.
-		CompileExprInFailureContext(Location, *IrNode._Iteration, Compile, LoopExitLabel, LoopDoneLabel);
+		CompileExprInFailureContext(Location, *IrNode._Iteration, Compile, LoopExitLabel, LoopDoneLabel, EFailureContextScope::IterationHeader);
 		V_DIE_UNLESS(ForFailLabels.Num() >= 1);
 		V_DIE_UNLESS(!IrNode._bAll || IteratedBody);
 
@@ -4742,12 +4772,11 @@ public:
 			SymbolToResult.Bind(ValueDefinition, ValueRegister);
 
 			// Compile nested generators and filters. This recursion will stop at the nested CIrIteratedBody.
-			// TODO(SOL-8559): IrNode._Body includes the loop body; this should only consider the generators and filters.
 			auto Compile = [this, LoopExitLabel](TOptional<FFailureContextId> Id, const uLang::CExpressionBase& Expr) {
 				ForFailLabels.Emplace(LoopExitLabel, Id);
 				return CompileExpression(Expr);
 			};
-			CompileExprInFailureContext(Location, *IrNode._Body, Compile, LoopExitLabel, LoopDoneLabel);
+			CompileExprInFailureContext(Location, *IrNode._Body, Compile, LoopExitLabel, LoopDoneLabel, EFailureContextScope::IterationHeader);
 			Emitter.Jump(Location, LoopDoneLabel);
 
 			// Continue this loop if any nested generator or filter fails.
@@ -4877,18 +4906,7 @@ public:
 	CCodeResult CompileIrIteratedBody(const uLang::CIrIteratedBody& IrNode)
 	{
 		V_DIE_IF(IteratedBody);
-
-		if (IrNode._bIsFor)
-		{
-			V_DIE_UNLESS(IrNode._Body->GetNodeType() == uLang::EAstNodeType::Ir_ArrayAdd);
-			const uLang::CIrArrayAdd& ArrayAdd = static_cast<const uLang::CIrArrayAdd&>(*IrNode._Body);
-			IteratedBody = ArrayAdd._Source.Get();
-		}
-		else
-		{
-			V_DIE_UNLESS(!IrNode._Body || IrNode._Body->GetNodeType() != uLang::EAstNodeType::Ir_ArrayAdd);
-			IteratedBody = IrNode._Body;
-		}
+		IteratedBody = GetIteratedBodyExpression(IrNode);
 
 		return CCodeResult();
 	}
