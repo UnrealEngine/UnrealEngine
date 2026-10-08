@@ -197,6 +197,34 @@ one such directory sits inside another that publishes a different mode,
 UnrealBuildTool fails the build rather than pick one, because the mode would
 otherwise change partway down a tree that no `.Build.cs` describes.
 
+### Compile databases
+
+`-Mode=GenerateClangDatabase` writes one `.adm` file per target instead of one per
+module. It is named after the target, sits in the target's intermediate directory,
+and holds the lines of every module in the target. Every command the target
+contributes to the database names it.
+
+The reason is how a language server such as clangd treats a header. A header has
+no entry of its own in the database, so clangd borrows the command of a file that
+it has seen include the header, or failing that, of whichever source file has the
+most similar path. The second can belong to a module that cannot see the header,
+and that module's own `.adm` would have no line for it. The target's file has a
+line for every directory the target owns, so the header gets its own module's mode
+whichever of the target's commands was borrowed. A directory never has two modes
+within a target, so combining the target's lines cannot introduce a disagreement.
+
+The files are kept per target rather than merged across the targets of a database,
+because the checks that keep a directory to one mode only run within a target. Two
+targets can legitimately describe the same tree differently, so a header compiled
+under a command borrowed from another target can still find no line for its
+directory.
+
+The database lowers the undeclared-mode diagnostic to a warning, because a header
+can still be compiled under a command that cannot see it, as above. The diagnostic
+gives up its other job here, since the target's file cannot tell which modules a
+given translation unit is allowed to see, so a missing `.Build.cs` dependency is
+only reported by a real build.
+
 ## Targets that have not enabled module defaults
 
 `TargetRules.AutoRTFM.EnableModuleDefaults` is what turns the `.adm` files and the

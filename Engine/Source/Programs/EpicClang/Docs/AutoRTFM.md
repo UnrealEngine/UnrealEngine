@@ -301,9 +301,9 @@ disagree with the mode published by the module that does own the file, and it is
 that check which makes describing only each module's own dependencies sound, rather
 than having to describe the whole target.
 `CppCompileWarningSettings.AutoRTFMUndeclaredDefaultModeWarningLevel` picks the
-severity, and `-Mode=GenerateClangDatabase` switches it off, because a
-language server routinely compiles a header under some other module's command
-line.
+severity. `-Mode=GenerateClangDatabase` lowers it to a warning and has every
+command name one `.adm` covering every module in its target, because a language
+server routinely compiles a header under some other module's command line.
 
 A system header is exempt rather than missing. The toolchain headers and the
 platform SDK arrive through `-isystem` or `/imsvc` and belong to no module. The
