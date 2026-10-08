@@ -18,15 +18,17 @@ struct FGaussianSplatFormat
 
 	virtual ~FGaussianSplatFormat() = default;
 
-	virtual void Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension);
+	virtual void Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension);
 	virtual uint64 CalculateMemoryUsage() const;
+
+	int32 GetNumSplats() const { return NumSplats; }
 
 #if WITH_EDITORONLY_DATA
 	virtual void DerivedDataWrite(FMemoryWriter& Writer);
 	virtual void DerivedDataRead(FMemoryReader& Reader);
 #endif
 
-	// Empty when clustering is disabled. Offsets index the runtime splat order.
+	int32 NumSplats = 0;
 	TArray<FGaussianSplatCluster> Clusters;
 };
 
@@ -47,8 +49,10 @@ struct FGaussianSplatFormatFloat : public FGaussianSplatFormat
 	};
 	static_assert(sizeof(FBaseData) == 64);
 
-	virtual void Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension) override;
+	virtual void Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension) override;
 	virtual uint64 CalculateMemoryUsage() const override;
+
+	int32 GetSHDimension() const { return BaseData.IsEmpty() ? 0 : SHData.Num() / BaseData.Num(); }
 
 #if WITH_EDITORONLY_DATA
 	virtual void DerivedDataWrite(FMemoryWriter& Writer) override;
@@ -65,7 +69,7 @@ struct FGaussianSplatFormatQuantized : public FGaussianSplatFormat
 {
 	GENERATED_BODY();
 
-	virtual void Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension) override;
+	virtual void Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension) override;
 	virtual uint64 CalculateMemoryUsage() const override;
 
 	static uint32 CalculateDataElements(int32 NumSplats, int32 SHDimension);

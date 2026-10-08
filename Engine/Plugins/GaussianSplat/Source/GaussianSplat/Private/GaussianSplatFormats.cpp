@@ -5,15 +5,17 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
-void FGaussianSplatFormat::Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension)
+void FGaussianSplatFormat::Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension)
 {
-	// Clusters are derived data, so they only ever populate the runtime struct. The editor
-	// payload goes through this same path, and adding to that stream would change the layout
-	// of every existing .uasset, so restrict the clusters to cooked archives.
+	// Editor data serialization
 	if (!Ar.IsFilterEditorOnly())
 	{
+		NumSplats = InNumSplats;
 		return;
 	}
+
+	// Runtime data serialization
+	Ar << NumSplats;
 
 	int32 NumClusters = Clusters.Num();
 	Ar << NumClusters;
@@ -37,6 +39,8 @@ uint64 FGaussianSplatFormat::CalculateMemoryUsage() const
 #if WITH_EDITORONLY_DATA
 void FGaussianSplatFormat::DerivedDataWrite(FMemoryWriter& Writer)
 {
+	Writer << NumSplats;
+
 	int32 NumClusters = Clusters.Num();
 	Writer << NumClusters;
 
@@ -48,6 +52,8 @@ void FGaussianSplatFormat::DerivedDataWrite(FMemoryWriter& Writer)
 
 void FGaussianSplatFormat::DerivedDataRead(FMemoryReader& Reader)
 {
+	Reader << NumSplats;
+
 	int32 NumClusters = 0;
 	Reader << NumClusters;
 
@@ -59,9 +65,9 @@ void FGaussianSplatFormat::DerivedDataRead(FMemoryReader& Reader)
 }
 #endif
 
-void FGaussianSplatFormatFloat::Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension)
+void FGaussianSplatFormatFloat::Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension)
 {
-	Super::Serialize(Ar, NumSplats, SHDimension);
+	Super::Serialize(Ar, InNumSplats, SHDimension);
 
 	if (Ar.IsLoading())
 	{
@@ -114,9 +120,9 @@ void FGaussianSplatFormatFloat::DerivedDataRead(FMemoryReader& Reader)
 }
 #endif
 
-void FGaussianSplatFormatQuantized::Serialize(FArchive& Ar, int32 NumSplats, int32 SHDimension)
+void FGaussianSplatFormatQuantized::Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension)
 {
-	Super::Serialize(Ar, NumSplats, SHDimension);
+	Super::Serialize(Ar, InNumSplats, SHDimension);
 
 	if (Ar.IsLoading())
 	{
@@ -191,8 +197,9 @@ void FGaussianSplatFormatQuantized::DerivedDataRead(FMemoryReader& Reader)
 	Reader << SHScaleBias[1];
 }
 
-void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& FloatData, int32 NumSplats, int32 SHDimension)
+void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& FloatData, int32 InNumSplats, int32 SHDimension)
 {
+	NumSplats = InNumSplats;
 	const uint32 ElementSize = CalculateDataElements(1, SHDimension);
 	Data.SetNumUninitialized(NumSplats * ElementSize);
 

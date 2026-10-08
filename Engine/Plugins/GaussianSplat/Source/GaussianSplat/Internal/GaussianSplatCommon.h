@@ -33,10 +33,21 @@ enum class EGaussianSplatClusterGrouping : uint8
 	Sequential UMETA(DisplayName = "Sequential"),
 };
 
+UENUM()
+enum class EGaussianSplatAggregation : uint8
+{
+	// Unweighted average
+	Average UMETA(DisplayName = "Average"),
+
+	// Moment preserving, weighted by opacity and footprint.
+	MomentPreserving UMETA(DisplayName = "Moment Preserving"),
+};
+
 namespace GaussianSplatCommon
 {
 	static constexpr int32 MaxSupportedSHDegree = 3;
 	static constexpr float SplatBoundsScale = UE_SQRT_2 * GAUSSIAN_SPLAT_RADIUS;
+	static constexpr int32 MinSplatsPerCluster = 16;
 
 	inline int32 GetSHDimension(int32 SHDegree)
 	{

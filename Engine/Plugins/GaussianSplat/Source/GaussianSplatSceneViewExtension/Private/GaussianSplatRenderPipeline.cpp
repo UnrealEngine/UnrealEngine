@@ -44,13 +44,13 @@ static TAutoConsoleVariable<int32> CVarGaussianSplatHardwareRasterization(
 	TEXT("r.GaussianSplat.HardwareRasterization"),
 	1,
 	TEXT("Use hardware rasterization (VS+PS) instead of tiled compute (default = 1)"),
-	ECVF_RenderThreadSafe);
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarGaussianSplatGPUDrivenPipeline(
 	TEXT("r.GaussianSplat.GPUDrivenPipeline"),
 	1,
 	TEXT("Enables GPU-Driven Pipeline (default = 1)"),
-	ECVF_RenderThreadSafe);
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarGaussianSplatBlueNoise(
 	TEXT("r.GaussianSplat.BlueNoise"),
@@ -106,9 +106,8 @@ static TAutoConsoleVariable<int32> CVarGaussianSplatShadingFrustumCull(
 static TAutoConsoleVariable<int32> CVarGaussianSplatClusterCulling(
 	TEXT("r.GaussianSplat.ClusterCulling"),
 	1,
-	TEXT("Reject clusters outside the view ahead of shading (default = 1)\n")
-	TEXT("No effect on assets built without a cluster table"),
-	ECVF_RenderThreadSafe);
+	TEXT("Bundle splats into clusters and apply view-based culling (default = 1)"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<float> CVarGaussianSplatExpectedDepthScale(
 	TEXT("r.GaussianSplat.ExpectedDepthScale"),
@@ -149,6 +148,22 @@ static TAutoConsoleVariable<int32> CVarGaussianSplatEmulateGLES31(
 	TEXT("r.GaussianSplat.EmulateGLES31"),
 	0,
 	TEXT("Emulate execution for GL ES 3.1 (default=0)"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGaussianSplatLOD(
+	TEXT("r.GaussianSplat.LOD"),
+	-1,
+	TEXT("Determines active LOD setting\n")
+	TEXT("-1: Screen-based LOD (default)\n")
+	TEXT(" 0: LOD Level 0\n")
+	TEXT(" 1: LOD Level 1\n")
+	TEXT(" X: LOD Level X"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarGaussianSplatErrorThreshold(
+	TEXT("r.GaussianSplat.ErrorThreshold"),
+	1.0f,
+	TEXT("Error Threshold for LOD in pixels (default=1)"),
 	ECVF_RenderThreadSafe);
 
 namespace
@@ -409,7 +424,7 @@ public:
 static TGlobalResource<FGaussianSplatInstanceVertexDeclaration> GGaussianSplatInstanceVertexDeclaration;
 
 // Mirrors FGaussianSplatCluster in GaussianSplatCommon.ush
-static_assert(sizeof(FGaussianSplatCluster) == 32, "Cluster stride must match the shader layout");
+static_assert(sizeof(FGaussianSplatCluster) == 48, "Cluster stride must match the shader layout");
 
 class FCullClustersCS : public FGlobalShader
 {
@@ -430,6 +445,10 @@ class FCullClustersCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, NumClusters)
 		SHADER_PARAMETER(float, PointScaleFactor)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGaussianSplatCluster>, ClusterBuffer)
+
+		// LOD data
+		SHADER_PARAMETER(int32, LOD)
+		SHADER_PARAMETER(float, ErrorThreshold)
 
 		// Output
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWClusterOutputBuffer)
@@ -1152,10 +1171,19 @@ void RasterizeHardware(
 				SortBuffers.RemoteValueUAVs[0] = PassParameters->RemoteValueUAVs0->GetRHI();
 				SortBuffers.RemoteValueUAVs[1] = PassParameters->RemoteValueUAVs1->GetRHI();
 
+				const FRHITransitionInfo SortBufferToUAV[] = {
+					FRHITransitionInfo(SortBuffers.RemoteKeyUAVs[0],   ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+					FRHITransitionInfo(SortBuffers.RemoteKeyUAVs[1],   ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+					FRHITransitionInfo(SortBuffers.RemoteValueUAVs[0], ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+					FRHITransitionInfo(SortBuffers.RemoteValueUAVs[1], ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+				};
+				RHICmdList.Transition(MakeArrayView(SortBufferToUAV));
+
 				const int32 ResultIndex = bGpuDrivenPipeline
 					? SortGPUBuffersIndirect(RHICmdList, SortBuffers, 0, KeyMask, PassParameters->SplatCountSRV->GetRHI(), FeatureLevel)
 					: SortGPUBuffers(RHICmdList, SortBuffers, 0, KeyMask, SortElementCount, FeatureLevel);
 				check(ResultIndex == SortedBufferIndex);
+				RHICmdList.Transition(MakeArrayView(SortBufferToUAV));
 			});
 	}
 
@@ -1763,6 +1791,9 @@ static void RenderProxyInternal(
 			PassParameters->NumClusters = RenderProxy.NumClusters;
 			PassParameters->PointScaleFactor = RenderProxy.PointScaleFactor;
 			PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(ClusterBuffer);
+
+			PassParameters->LOD = CVarGaussianSplatLOD.GetValueOnRenderThread();
+			PassParameters->ErrorThreshold = CVarGaussianSplatErrorThreshold.GetValueOnRenderThread();
 
 			// Output
 			PassParameters->RWClusterOutputBuffer = GraphBuilder.CreateUAV(ClusterIndexBuffer, PF_R32_UINT);

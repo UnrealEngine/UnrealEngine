@@ -30,6 +30,9 @@ namespace UnrealBuildTool.Rules
 						"UnrealEd"
 					}
 				);
+
+				// Necessary for JacobiSVD::EigenSolver3
+				PrivateIncludePathModuleNames.Add("NaniteUtilities");
 			}
 		}
 	}

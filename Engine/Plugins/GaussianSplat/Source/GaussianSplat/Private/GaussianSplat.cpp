@@ -6,6 +6,7 @@
 #include "GaussianSplatCustomVersion.h"
 #include "GaussianSplatMortonOrder.h"
 #include "GaussianSplatClusterBuilder.h"
+#include "GaussianSplatLevelOfDetailBuilder.h"
 #include "GaussianSplatRenderResource.h"
 
 #include "EditorFramework/AssetImportData.h"
@@ -19,7 +20,7 @@
 #endif
 
 // Key for the gaussian derived data
-#define GAUSSIANSPLAT_DERIVED_DATA_VERSION TEXT("576EB31D180842E1A44F1E96E9ECA6B3")
+#define GAUSSIANSPLAT_DERIVED_DATA_VERSION TEXT("B98262A3D15547BB966E29BB43F164FC")
 
 namespace GaussianSplatPrivate
 {
@@ -164,7 +165,8 @@ void UGaussianSplat::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UGaussianSplat, bUseQuantizedFormat) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UGaussianSplat, ClusterGrouping) ||
-		PropertyName == GET_MEMBER_NAME_CHECKED(UGaussianSplat, MaxSplatsPerCluster))
+		PropertyName == GET_MEMBER_NAME_CHECKED(UGaussianSplat, MaxSplatsPerCluster) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UGaussianSplat, LODAggregation))
 	{
 		ReleaseResourceAndWait();
 		CacheDerivedData();
@@ -222,7 +224,8 @@ TSharedPtr<FGaussianSplatRenderResource> UGaussianSplat::GetResource() const
 
 	if (Resource == nullptr && RuntimeDataStruct.IsValid())
 	{
-		Resource = MakeShareable(new FGaussianSplatRenderResource(Bounds, NumSplats, SHDegree, SHCoordinateSpace, RuntimeDataStruct, GetFName()), GaussianSplatResourceDeletor());
+		const int32 RuntimeNumSplats = RuntimeDataStruct.Get<FGaussianSplatFormat>().GetNumSplats();
+		Resource = MakeShareable(new FGaussianSplatRenderResource(Bounds, RuntimeNumSplats, SHDegree, SHCoordinateSpace, RuntimeDataStruct, GetFName()), GaussianSplatResourceDeletor());
 		BeginInitResource(Resource.Get());
 	}
 	return Resource;
@@ -259,6 +262,7 @@ void UGaussianSplat::SetData(FGaussianSplatBuilder& InBuilder)
 		Bounds				= InBuilder.Bounds;
 		EditorData.BaseData	= MoveTemp(InBuilder.BaseData);
 		EditorData.SHData	= MoveTemp(InBuilder.SHData);
+		EditorData.NumSplats = InBuilder.GetNumSplats();
 	}
 	else
 	{
@@ -268,6 +272,7 @@ void UGaussianSplat::SetData(FGaussianSplatBuilder& InBuilder)
 		Bounds				= FBox3f(EForceInit::ForceInit);
 		EditorData.BaseData.Empty();
 		EditorData.SHData.Empty();
+		EditorData.NumSplats = 0;
 	}
 
 	CacheDerivedData();
@@ -312,6 +317,7 @@ FString UGaussianSplat::BuildDerivedDataKey() const
 	KeySuffix.Append(GetRuntimeFormatStruct()->GetFullName());
 	KeySuffix.Append(UEnum::GetValueAsString(ClusterGrouping));
 	KeySuffix.AppendInt(MaxSplatsPerCluster);
+	KeySuffix.Append(UEnum::GetValueAsString(LODAggregation));
 
 	// Hash the rest of the information
 	//-TODO: Not including the bounds, if everything else is the same I don't think we need to include it
@@ -339,21 +345,34 @@ void UGaussianSplat::BuildDerivedData()
 	const FGaussianSplatFormatFloat& EditorData = GetEditorData();
 	const int32 SHDimension = GetSHDimension();
 
+	// Copy editor data, then permute it
+	FGaussianSplatFormatFloat RuntimeData = EditorData;
+	RuntimeData.NumSplats = NumSplats;
+
+	TArray<FGaussianSplatCluster> Clusters;
+	GaussianSplat::BuildClusters(RuntimeData, NumSplats, MaxSplatsPerCluster, ClusterGrouping, Clusters);
+	RuntimeData.Clusters = MoveTemp(Clusters);
+
+	GaussianSplat::BuildLevelsOfDetail(RuntimeData, LODAggregation);
+
 	if (bUseQuantizedFormat)
 	{
 		RuntimeDataStruct.InitializeAs(FGaussianSplatFormatQuantized::StaticStruct(), nullptr);
-		RuntimeDataStruct.Get<FGaussianSplatFormatQuantized>().Build(EditorData, NumSplats, SHDimension);
+		FGaussianSplatFormatQuantized& Quantized = RuntimeDataStruct.Get<FGaussianSplatFormatQuantized>();
+
+		Quantized.Build(RuntimeData, RuntimeData.GetNumSplats(), SHDimension);
+		Quantized.Clusters = MoveTemp(RuntimeData.Clusters);
 	}
 	else
 	{
-		RuntimeDataStruct = EditorDataStruct;
+		RuntimeDataStruct.InitializeAs(FGaussianSplatFormatFloat::StaticStruct(), nullptr);
+		FGaussianSplatFormatFloat& Runtime = RuntimeDataStruct.Get<FGaussianSplatFormatFloat>();
+
+		Runtime.BaseData	= MoveTemp(RuntimeData.BaseData);
+		Runtime.SHData		= MoveTemp(RuntimeData.SHData);
+		Runtime.Clusters	= MoveTemp(RuntimeData.Clusters);
+		Runtime.NumSplats	= RuntimeData.NumSplats;
 	}
-
-	GaussianSplat::BuildClusters(
-		EditorData, NumSplats, MaxSplatsPerCluster, ClusterGrouping,
-		RuntimeDataStruct.Get<FGaussianSplatFormat>().Clusters);
-
-	// TODO: LOD Build
 }
 
 void UGaussianSplat::CacheDerivedData()

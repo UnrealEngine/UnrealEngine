@@ -11,12 +11,17 @@ struct FShadedGaussianSplatData
 	float4 Color;
 };
 
+// Mirrors FGaussianSplatCluster in GaussianSplatCluster.h, keep the two in sync.
 struct FGaussianSplatCluster
 {
 	float3 BoundsMin;
 	uint   SplatOffset;
 	float3 BoundsMax;
 	uint   SplatCount;
+	uint   Level;
+	float  Error;
+	uint   ParentIndex;
+	uint   Padding;
 };
 
 uint GaussianSplatPackHalf2(float2 V)

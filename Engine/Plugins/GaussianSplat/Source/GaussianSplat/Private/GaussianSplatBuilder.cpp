@@ -55,10 +55,14 @@ int32 FGaussianSplatBuilder::GetSHDimension() const
 	return GaussianSplatCommon::GetSHDimension(SHDegree);
 }
 
+uint64 FGaussianSplatBuilder::GetMaxBufferBytes()
+{
+	return MAX_uint32;
+}
+
 int64 FGaussianSplatBuilder::GetMaxSplatCount(int32 SHDimension, bool bQuantizedFormat)
 {
-	const uint64 MaxBufferBytes = FGaussianSplatRenderResource::GetByteAddressBufferMaxInBytes();
-	return int64(MaxBufferBytes / FGaussianSplatRenderResource::GetSplatStrideForFormat(SHDimension, bQuantizedFormat));
+	return int64(GetMaxBufferBytes() / FGaussianSplatRenderResource::GetSplatStrideForFormat(SHDimension, bQuantizedFormat));
 }
 
 void FGaussianSplatBuilder::CalculateBounds()

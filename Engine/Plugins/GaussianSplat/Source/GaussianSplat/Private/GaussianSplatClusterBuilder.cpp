@@ -9,7 +9,7 @@
 
 namespace GaussianSplat
 {
-	namespace ClusterBuilderPrivate
+	namespace Private
 	{
 		static constexpr float GaussianTailScale = GaussianSplatCommon::SplatBoundsScale;
 
@@ -22,45 +22,40 @@ namespace GaussianSplat
 				FGaussianSplatCluster& Cluster = OutClusters.AddDefaulted_GetRef();
 				Cluster.SplatOffset = uint32(Offset);
 				Cluster.SplatCount  = uint32(FMath::Min(MaxSplatsPerCluster, NumSplats - Offset));
+				Cluster.Level = 0;
+				Cluster.Error       = 0.0f;
+				Cluster.ParentIndex = ~0u;
 			}
 		}
+	}
 
-		void ComputeClusterBounds(
-			const FGaussianSplatFormatFloat& Source,
-			TArray<FGaussianSplatCluster>& Clusters)
+	void ComputeClusterBounds(const FGaussianSplatFormatFloat& Source, FGaussianSplatCluster& Cluster)
+	{
+		using namespace Private;
+
+		FVector3f BoundsMin(TNumericLimits<float>::Max());
+		FVector3f BoundsMax(-TNumericLimits<float>::Max());
+
+		bool bValid = false;
+		const int32 BeginSplat = int32(Cluster.SplatOffset);
+		const int32 EndSplat   = BeginSplat + int32(Cluster.SplatCount);
+		for (int32 iSplat = BeginSplat; iSplat < EndSplat; ++iSplat)
 		{
-			ParallelFor(
-				Clusters.Num(),
-				[&](int32 iCluster)
-				{
-					FGaussianSplatCluster& Cluster = Clusters[iCluster];
+			const FGaussianSplatFormatFloat::FBaseData& Splat = Source.BaseData[iSplat];
 
-					FVector3f BoundsMin(TNumericLimits<float>::Max());
-					FVector3f BoundsMax(-TNumericLimits<float>::Max());
+			if (Splat.Position.ContainsNaN() || Splat.Scale.ContainsNaN())
+			{
+				continue;
+			}
 
-					bool bValid = false;
-					const int32 BeginSplat = int32(Cluster.SplatOffset);
-					const int32 EndSplat   = BeginSplat + int32(Cluster.SplatCount);
-					for (int32 iSplat = BeginSplat; iSplat < EndSplat; ++iSplat)
-					{
-						const FGaussianSplatFormatFloat::FBaseData& Splat = Source.BaseData[iSplat];
-
-						if (Splat.Position.ContainsNaN() || Splat.Scale.ContainsNaN())
-						{
-							continue;
-						}
-
-						bValid = true;
-						const FVector3f Extent(GaussianTailScale * Splat.Scale.GetAbsMax());
-						BoundsMin = BoundsMin.ComponentMin(Splat.Position - Extent);
-						BoundsMax = BoundsMax.ComponentMax(Splat.Position + Extent);
-					}
-
-					Cluster.BoundsMin = bValid ? BoundsMin : FVector3f::ZeroVector;
-					Cluster.BoundsMax = bValid ? BoundsMax : FVector3f::ZeroVector;
-				}
-			);
+			bValid = true;
+			const FVector3f Extent(GaussianTailScale * Splat.Scale.GetAbsMax());
+			BoundsMin = BoundsMin.ComponentMin(Splat.Position - Extent);
+			BoundsMax = BoundsMax.ComponentMax(Splat.Position + Extent);
 		}
+
+		Cluster.BoundsMin = bValid ? BoundsMin : FVector3f::ZeroVector;
+		Cluster.BoundsMax = bValid ? BoundsMax : FVector3f::ZeroVector;
 	}
 
 	void BuildClusters(
@@ -70,7 +65,7 @@ namespace GaussianSplat
 		EGaussianSplatClusterGrouping GroupingMode,
 		TArray<FGaussianSplatCluster>& OutClusters)
 	{
-		using namespace ClusterBuilderPrivate;
+		using namespace Private;
 		check(Source.BaseData.Num() >= NumSplats);
 
 		OutClusters.Reset();
@@ -91,7 +86,13 @@ namespace GaussianSplat
 				return;
 		}
 
-		ComputeClusterBounds(Source, OutClusters);
+		ParallelFor(
+			OutClusters.Num(),
+			[&](int32 iCluster)
+			{
+				ComputeClusterBounds(Source, OutClusters[iCluster]);
+			}
+		);
 	}
 }
 

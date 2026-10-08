@@ -44,6 +44,11 @@ namespace GaussianSplat
 		TArray<uint32>& OutSplatIndex);
 
 	UE_API void SortMortonOrder(
+		TArrayView<FGaussianSplatFormatFloat::FBaseData> BaseData,
+		TArrayView<FVector3f> SHData,
+		int32 SHDimension);
+
+	UE_API void SortMortonOrder(
 		TArray<FGaussianSplatFormatFloat::FBaseData>& BaseData,
 		TArray<FVector3f>& SHData,
 		int32 SHDimension);

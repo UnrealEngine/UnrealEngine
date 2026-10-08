@@ -5,13 +5,37 @@
 #include "GaussianSplatInverseToneCurveLUTCache.h"
 #include "GaussianSplatRenderer.h"
 #include "GaussianSplatSceneViewExtensionRenderer.h"
+#include "HAL/IConsoleManager.h"
 
 static TUniquePtr<FGaussianSplatSceneViewExtensionRenderer> GSceneViewExtensionRenderer;
 
 FGaussianSplatSceneViewExtensionModule::~FGaussianSplatSceneViewExtensionModule() = default;
 
+namespace GaussianSplatSceneViewExtensionModulePrivate
+{
+	static void ForciblySetCVars()
+	{
+		if (IConsoleVariable* ClusterCulling = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GaussianSplat.ClusterCulling")))
+		{
+			ClusterCulling->Set(1, ECVF_SetByCode);
+		}
+
+		if (IConsoleVariable* GPUDrivenPipeline = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GaussianSplat.GPUDrivenPipeline")))
+		{
+			GPUDrivenPipeline->Set(1, ECVF_SetByCode);
+		}
+
+		if (IConsoleVariable* HardwareRasterization = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GaussianSplat.HardwareRasterization")))
+		{
+			HardwareRasterization->Set(1, ECVF_SetByCode);
+		}
+	}
+}
+
 void FGaussianSplatSceneViewExtensionModule::StartupModule()
 {
+	GaussianSplatSceneViewExtensionModulePrivate::ForciblySetCVars();
+
 	InverseToneCurveLUTCache = MakeShared<GaussianSplat::FInverseToneCurveLUTCache, ESPMode::ThreadSafe>();
 
 	GSceneViewExtensionRenderer = MakeUnique<FGaussianSplatSceneViewExtensionRenderer>();

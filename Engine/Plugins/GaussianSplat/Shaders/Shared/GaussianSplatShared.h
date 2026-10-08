@@ -26,32 +26,29 @@ namespace FGaussianSplatSHConstants
 	static const float SH_C3_6 = -0.5900435899266435f;
 }
 
-struct FGaussianSplatShared
+namespace FGaussianSplatShared
 {
-	enum
-	{
-		EFloat_PositionOffset			= 0u,
-		EFloat_ScaleOffset				= 12u,
-		EFloat_RotationOffset			= 24u,
-		EFloat_ColorOpacityOffset		= 40u,
-		EFloat_Stride					= 56u,
+	static const unsigned int EFloat_PositionOffset			= 0u;
+	static const unsigned int EFloat_ScaleOffset			= 12u;
+	static const unsigned int EFloat_RotationOffset			= 24u;
+	static const unsigned int EFloat_ColorOpacityOffset		= 40u;
+	static const unsigned int EFloat_Stride					= 56u;
 
-		EQuantized_PositionOffset		= 0u,
-		EQuantized_ScaleOffset			= 8u,
-		EQuantized_RotationOffset		= 12u,
-		EQuantized_ColorOpacityOffset	= 16u,
-		EQuantized_Stride				= 20u,
-	};
+	static const unsigned int EQuantized_PositionOffset		= 0u;
+	static const unsigned int EQuantized_ScaleOffset		= 8u;
+	static const unsigned int EQuantized_RotationOffset		= 12u;
+	static const unsigned int EQuantized_ColorOpacityOffset	= 16u;
+	static const unsigned int EQuantized_Stride				= 20u;
 
 #ifdef GPU_SIMULATION
-	static float3 Unpack_10_10_10(uint Packed, float3 Scale, float3 Bias)
+	float3 Unpack_10_10_10(uint Packed, float3 Scale, float3 Bias)
 	{
 		const uint Mask10 = (1 << 10) - 1;
 		const float3 Unpacked = float3(float(Packed >> 20), float((Packed >> 10) & Mask10), float(Packed & Mask10));
 		return (Unpacked * Scale) + Bias;
 	}
 
-	static float3 Unpack_21_21_21(uint2 Packed, float3 Scale, float3 Bias)
+	float3 Unpack_21_21_21(uint2 Packed, float3 Scale, float3 Bias)
 	{
 		const uint Mask21 = (1 << 21) - 1;
 		const uint Z = Packed.x & Mask21;
@@ -61,7 +58,7 @@ struct FGaussianSplatShared
 		return (Unpacked * Scale) + Bias;
 	}
 
-	static float3 Unpack_11_11_10_Exp(uint Packed, float3 Scale, float3 Bias)
+	float3 Unpack_11_11_10_Exp(uint Packed, float3 Scale, float3 Bias)
 	{
 		const uint Mask11 = (1 << 11) - 1;
 		const uint Mask10 = (1 << 10) - 1;
@@ -69,13 +66,13 @@ struct FGaussianSplatShared
 		return exp((Unpacked * Scale) + Bias);
 	}
 
-	static float4 Unpack_8_8_8_8(uint Packed, float4 Scale, float4 Bias)
+	float4 Unpack_8_8_8_8(uint Packed, float4 Scale, float4 Bias)
 	{
 		const float4 Unpacked = float4(float(Packed >> 24), float((Packed >> 16) & 0xff), float((Packed >> 8) & 0xff), float(Packed & 0xff));
 		return (Unpacked * Scale) + Bias;
 	}
 
-	static float4 UnpackQuat(uint Packed)
+	float4 UnpackQuat(uint Packed)
 	{
 		const uint Mask11 = (1 << 11) - 1;
 		const uint Mask10 = (1 << 10) - 1;
@@ -88,14 +85,14 @@ struct FGaussianSplatShared
 		return Unpacked;
 	}
 #else
-	static FVector3f Unpack_10_10_10(uint32 Packed, const FVector3f& Scale, const FVector3f& Bias)
+	inline FVector3f Unpack_10_10_10(uint32 Packed, const FVector3f& Scale, const FVector3f& Bias)
 	{
 		const uint32 Mask10 = (1 << 10) - 1;
 		const FVector3f Unpacked = FVector3f(float(Packed >> 20), float((Packed >> 10) & Mask10), float(Packed & Mask10));
 		return (Unpacked * Scale) + Bias;
 	}
 
-	static FVector3f Unpack_21_21_21(uint32 Packed0, uint32 Packed1, const FVector3f& Scale, const FVector3f& Bias)
+	inline FVector3f Unpack_21_21_21(uint32 Packed0, uint32 Packed1, const FVector3f& Scale, const FVector3f& Bias)
 	{
 		constexpr uint32 Mask21 = (1 << 21) - 1;
 		const uint32 QZ = Packed0 & Mask21;
@@ -105,7 +102,7 @@ struct FGaussianSplatShared
 		return (Unpacked * Scale) + Bias;
 	}
 
-	static FVector3f Unpack_11_11_10_Exp(uint32 Packed, const FVector3f& Scale, const FVector3f& Bias)
+	inline FVector3f Unpack_11_11_10_Exp(uint32 Packed, const FVector3f& Scale, const FVector3f& Bias)
 	{
 		constexpr uint32 Mask11 = (1 << 11) - 1;
 		constexpr uint32 Mask10 = (1 << 10) - 1;
@@ -114,13 +111,13 @@ struct FGaussianSplatShared
 		return FVector3f(FMath::Exp(LogScale.X), FMath::Exp(LogScale.Y), FMath::Exp(LogScale.Z));
 	}
 
-	static FVector4f Unpack_8_8_8_8(uint32 Packed, const FVector4f& Scale, const FVector4f& Bias)
+	inline FVector4f Unpack_8_8_8_8(uint32 Packed, const FVector4f& Scale, const FVector4f& Bias)
 	{
 		const FVector4f Unpacked = FVector4f(float(Packed >> 24), float((Packed >> 16) & 0xff), float((Packed >> 8) & 0xff), float(Packed & 0xff));
 		return (Unpacked * Scale) + Bias;
 	}
 
-	static FQuat4f UnpackQuat(uint32 Packed)
+	inline FQuat4f UnpackQuat(uint32 Packed)
 	{
 		constexpr uint32 Mask11 = (1 << 11) - 1;
 		constexpr uint32 Mask10 = (1 << 10) - 1;
@@ -133,4 +130,5 @@ struct FGaussianSplatShared
 		return Unpacked;
 	}
 #endif
-};
+}
+

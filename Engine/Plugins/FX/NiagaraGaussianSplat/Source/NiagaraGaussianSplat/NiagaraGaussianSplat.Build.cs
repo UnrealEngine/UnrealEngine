@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 					// Renderer plugin (asset, component, render resource, view extension)
 					"GaussianSplat",
 					"GaussianSplatShader",
+					"GaussianSplatSceneViewExtension",
 
 					// Data interface dependencies
 					"Niagara",

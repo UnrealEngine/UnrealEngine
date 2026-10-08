@@ -4,12 +4,18 @@
 
 #include "CoreMinimal.h"
 
+// Mirrored by FGaussianSplatCluster in GaussianSplatCommon.ush, keep the two in sync.
 struct FGaussianSplatCluster
 {
 	FVector3f	BoundsMin;
 	uint32		SplatOffset;
 	FVector3f	BoundsMax;
 	uint32		SplatCount;
+	uint32		Level;
+
+	float		Error;
+	uint32		ParentIndex;
+	uint32		Padding;
 };
 
-static_assert(sizeof(FGaussianSplatCluster) == 32, "FGaussianSplatCluster must stay two float4s");
+static_assert(sizeof(FGaussianSplatCluster) == 48, "FGaussianSplatCluster must stay three float4s");
