@@ -737,7 +737,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::CreateId
 	return Result;
 }
 
-UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndTrackFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, int32 FrameNumber, bool bIsFrontView, bool bUseToSolve, FFrameTrackingOutputOptions Options)
+UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndTrackFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, int32 FrameNumber, bool bIsFrontView, FFrameTrackingOutputOptions Options)
 {
 	UMetaHumanIdentityFrameAsyncResult* Result = NewObject<UMetaHumanIdentityFrameAsyncResult>();
 
@@ -794,6 +794,14 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 		return Result;
 	}
 
+	if (FFrameRange::ContainsFrame(FrameNumber, Pose->GetRateMatchingExcludedFrameRanges()))
+	{
+		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidParams:FrameExcluded"),
+			FString::Printf(TEXT("Frame %d cannot be promoted because it has no matching depth data due to differing RGB and depth frame rates."), FrameNumber),
+			TEXT("Ask the user to pick an adjacent or different frame that has corresponding depth data, then retry.")));
+		return Result;
+	}
+
 	const FString ValidityError = MetaHumanAnimatorToolsetPrivate::ClassifyFrameValidity(Pose->GetIsFrameValid(FrameNumber), FrameNumber);
 	if (!ValidityError.IsEmpty())
 	{
@@ -807,6 +815,31 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InputUnavailable"),
 			TEXT("The footage exposes no named camera view to read frames from."),
 			TEXT("Re-ingest or repair the footage asset, then retry.")));
+		return Result;
+	}
+
+	int32 ExistingFrameIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < Pose->PromotedFrames.Num(); ++Index)
+	{
+		UMetaHumanIdentityPromotedFrame* CandidateFrame = Pose->PromotedFrames[Index];
+		if (const UMetaHumanIdentityFootageFrame* CandidateFootageFrame = Cast<UMetaHumanIdentityFootageFrame>(CandidateFrame))
+		{
+			if (CandidateFootageFrame->FrameNumber == FrameNumber)
+			{
+				ExistingFrameIndex = Index;
+				break;
+			}
+		}
+	}
+
+	if (ExistingFrameIndex != INDEX_NONE)
+	{
+		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:FrameAlreadyPromoted"),
+			FString::Printf(TEXT("Frame %d is already promoted on the %s pose at index %d."),
+				FrameNumber,
+				*UMetaHumanIdentityPose::PoseTypeAsString(PoseType),
+				ExistingFrameIndex),
+			FString::Printf(TEXT("Do not promote frame %d again; tracking is performed automatically during promotion. Proceed with the workflow using the existing frame or select a different frame number."), FrameNumber)));
 		return Result;
 	}
 
@@ -844,7 +877,7 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 	}
 
 	PromotedFrame->bIsFrontView = bIsFrontView;
-	PromotedFrame->bUseToSolve = bUseToSolve;
+	PromotedFrame->bUseToSolve = true;
 
 	UMetaHumanIdentityFootageFrame* FootageFrame = Cast<UMetaHumanIdentityFootageFrame>(PromotedFrame);
 	if (FootageFrame == nullptr)
@@ -871,13 +904,13 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 	}
 
 	FrameResult.Base = MetaHumanAnimatorToolsetPrivate::MakeMutationResult(Identity, Identity->GetPathName());
-	FrameResult.bHasValidContourData = Pose->GetAllPromotedFramesWithValidContourData().Contains(PromotedFrame);
+	FrameResult.bHasValidContourData = PromotedFrame->FrameContoursContainActiveData();
 
 	if (!FrameResult.bHasValidContourData)
 	{
 		Pose->RemovePromotedFrame(PromotedFrame);
 		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("TrackingProducedNoContours"),
-			FString::Printf(TEXT("Frame %d was promoted at index %d but tracking produced no valid contour data, so the frame cannot contribute to the solve."), FrameNumber, PromotedFrameIndex),
+			FString::Printf(TEXT("Frame %d at index %d produced no valid contour data from tracking, so the frame cannot contribute to the solve."), FrameNumber, PromotedFrameIndex),
 			TEXT("Ask the user for a frame where the face is clearly visible and unoccluded, then retry.")));
 		return Result;
 	}

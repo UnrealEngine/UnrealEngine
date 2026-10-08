@@ -55,22 +55,23 @@ public:
 
 	/**
 	 * Promote one footage frame on an existing MetaHuman Identity and track its facial contours so the frame can contribute
-	 * to the face solve. WORKFLOW: call this after creating the identity from footage and before conforming the face. The
+	 * to the face solve. The promoted frame will be used to solve. WORKFLOW: call this after creating the identity from footage and before conforming the face. The
 	 * neutral pose needs at least one tracked frame before it can be solved, and exactly one promoted frame should be
 	 * marked as the front view. Read the returned GateLedger to decide whether to promote more frames or move on to the
-	 * solve.
+	 * solve. If the requested frame is already promoted on the specified pose, the call is rejected with
+	 * [InvalidState:FrameAlreadyPromoted] to prevent creating duplicate frames. Tracking runs automatically within this call,
+	 * so do not call it a second time on the same frame.
 	 *
 	 * Tracking runs on the calling thread, so the editor is unresponsive until the call returns.
 	 * @param Identity REQUIRED. The identity to promote the frame on. It must already have a Face component and a footage-backed pose.
 	 * @param PoseType REQUIRED. The pose the frame belongs to. Use Neutral for the primary face solve; Teeth is valid only when the identity has a teeth pose. Invalid and Custom are rejected.
 	 * @param FrameNumber REQUIRED. The source footage frame number to promote. The user supplies it; do not guess. An out-of-range, depth-less, or excluded frame is rejected with a named error.
 	 * @param bIsFrontView REQUIRED. True when this frame is the frontal view. Frontal ordering affects solve quality, so a wrong choice yields a poor solve rather than an error. Ask the user when it is not stated.
-	 * @param bUseToSolve REQUIRED. True when the tracked frame should contribute to the face solve. Pass false only to promote a frame for inspection.
 	 * @param Options Optional. Pass {} for defaults. See FFrameTrackingOutputOptions for every field and its default; never substitute 0 for an omitted numeric field.
 	 * @return An async result whose Value reports the promoted frame index, whether valid contour data was produced, and the reason for each optional output. Rejected preconditions leave the identity unchanged.
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode="Write"))
-	static UMetaHumanIdentityFrameAsyncResult* PromoteAndTrackFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, int32 FrameNumber, bool bIsFrontView, bool bUseToSolve, FFrameTrackingOutputOptions Options);
+	static UMetaHumanIdentityFrameAsyncResult* PromoteAndTrackFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, int32 FrameNumber, bool bIsFrontView, FFrameTrackingOutputOptions Options);
 
 	/**
 	 * Solve the MetaHuman Identity's face by fitting the template mesh to the tracked neutral frames.
