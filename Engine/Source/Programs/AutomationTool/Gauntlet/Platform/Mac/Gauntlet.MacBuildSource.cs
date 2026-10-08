@@ -69,7 +69,8 @@ namespace Gauntlet
 
 		public override bool ShouldMakeBuildAvailable(string AppPath)
 		{
-			return MacAppChecker.IsAppBundleUsable(AppPath, null);
+			// Staged builds can keep content outside the app bundle.
+			return Directory.Exists(Path.Combine(AppPath, "Contents", "MacOS"));
 		}
 
 	}
