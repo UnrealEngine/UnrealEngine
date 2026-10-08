@@ -198,10 +198,10 @@ namespace UE::Mass::Debug
 			"and per-chunk occupancy. Read the occupancy min/max against Entity Capacity, not Entities / Chunk."),
 		FConsoleCommandWithOutputDeviceDelegate::CreateStatic([](FOutputDevice& OutputDevice)
 			{
-				for (const TSharedPtr<const FMassEntityManager>& Manager : FMassDebugger::GetActiveEntityManagers())
+				FMassEntityManager::ForEachInitializedEntityManager([&OutputDevice](FMassEntityManager& Manager)
 				{
-					Manager->DebugPrintArchetypes(OutputDevice, /*bIncludeEmpty=*/false);
-				}
+					Manager.DebugPrintArchetypes(OutputDevice, /*bIncludeEmpty=*/false);
+				});
 			}));
 
 	FAutoConsoleCommandWithOutputDevice LogFragments(
@@ -379,8 +379,13 @@ void FMassDebugger::GetArchetypeEntityStats(const FMassArchetypeHandle& Archetyp
 	OutStats.AllocatedSize = ArchetypeData.CalculateAllocatedSize(NonEmptyChunkCount, SparseElementsBookkeepingSize);
 	OutStats.BytesPerEntity = ArchetypeData.GetBytesPerEntity();
 	OutStats.SparseElementsBookkeepingSize = SparseElementsBookkeepingSize;
+	OutStats.PeakEntitiesCount = ArchetypeData.GetPeakEntityCount();
+	OutStats.PeakChunksCount = ArchetypeData.GetPeakChunkCount();
+	OutStats.DrainCount = ArchetypeData.GetDrainCount();
+	OutStats.ReclaimCount = ArchetypeData.GetReclaimCount();
 
 	const SIZE_T ActiveChunksMemorySize = ArchetypeData.GetChunkAllocSize() * NonEmptyChunkCount;
+	OutStats.BookkeepingSize = OutStats.AllocatedSize - ActiveChunksMemorySize;
 	const SIZE_T ActiveEntitiesMemorySize = ArchetypeData.GetBytesPerEntity() * ArchetypeData.GetNumEntities();
 	OutStats.WastedEntityMemory = ActiveChunksMemorySize - ActiveEntitiesMemorySize;
 }
@@ -653,30 +658,35 @@ bool FMassDebugger::IsEntityManagerInitialized(const FMassEntityManager& EntityM
 TArray<TSharedPtr<const FMassEntityManager>> FMassDebugger::GetActiveEntityManagers()
 {
 	TArray<TSharedPtr<const FMassEntityManager>> Managers;
-
-	UE::TScopeLock ScopeLock(EntityManagerRegistrationLock);
-	Managers.Reserve(ActiveEnvironments.Num());
-	for (const FEnvironment& Environment : ActiveEnvironments)
+	FMassEntityManager::ForEachInitializedEntityManager([&Managers](FMassEntityManager& Manager)
 	{
-		// Pinned under the lock, so a manager cannot reach its destructor - and its unregistration - between
-		// this loop and the caller's use of the handle.
-		if (TSharedPtr<const FMassEntityManager> Manager = Environment.EntityManager.Pin())
-		{
-			Managers.Add(MoveTemp(Manager));
-		}
-	}
+		// Safe because ForEachInitializedEntityManager only passes managers it has pinned
+		Managers.Add(Manager.AsShared());
+	});
 	return Managers;
 }
 
 int32 FMassDebugger::RegisterEntityManager(FMassEntityManager& EntityManager)
 {
-	int32 NewEnvironmentIndex = INDEX_NONE;
+	int32 EnvironmentIndex = INDEX_NONE;
+	bool bAddedEnvironment = false;
 	{
 		UE::TScopeLock ScopeLock(EntityManagerRegistrationLock);
-		NewEnvironmentIndex = ActiveEnvironments.Emplace(EntityManager);
+		EnvironmentIndex = ActiveEnvironments.IndexOfByPredicate([&EntityManager](const FEnvironment& Element)
+		{
+			return Element.EntityManager.HasSameObject(&EntityManager);
+		});
+		if (EnvironmentIndex == INDEX_NONE)
+		{
+			EnvironmentIndex = ActiveEnvironments.Emplace(EntityManager);
+			bAddedEnvironment = true;
+		}
 	}
-	OnEntityManagerInitialized.Broadcast(EntityManager);
-	return NewEnvironmentIndex;
+	if (bAddedEnvironment)
+	{
+		OnEntityManagerInitialized.Broadcast(EntityManager);
+	}
+	return EnvironmentIndex;
 }
 
 void FMassDebugger::UnregisterEntityManager(FMassEntityManager& EntityManager)
@@ -707,6 +717,7 @@ void FMassDebugger::UnregisterEntityManager(FMassEntityManager& EntityManager)
 void FMassDebugger::RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const UE::Mass::Debug::FProcessorProviderFunction& ProviderFunction)
 {
 	int32 Index;
+	bool bAddedEnvironment = false;
 	{
 		UE::TScopeLock ScopeLock(EntityManagerRegistrationLock);
 		Index = ActiveEnvironments.IndexOfByPredicate([WeakEntityManager = EntityManager->AsWeak()](const FEnvironment& Element)
@@ -716,10 +727,15 @@ void FMassDebugger::RegisterProcessorDataProvider(FName ProviderName, const TSha
 
 		if (Index == INDEX_NONE)
 		{
-			Index = RegisterEntityManager(*EntityManager);
+			Index = ActiveEnvironments.Emplace(*EntityManager);
+			bAddedEnvironment = true;
 		}
 
 		ActiveEnvironments[Index].ProcessorProviders.FindOrAdd(ProviderName, ProviderFunction);
+	}
+	if (bAddedEnvironment)
+	{
+		OnEntityManagerInitialized.Broadcast(*EntityManager);
 	}
 	OnProcessorProviderRegistered.Broadcast(ActiveEnvironments[Index]);
 }

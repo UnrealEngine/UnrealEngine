@@ -544,6 +544,16 @@ private:
 	 */
 	uint32 EntityOrderVersion = 0;
 
+	/** Highest EntityMap.Num() and Chunks.Num() ever reached, kept after the archetype empties so a refill can reserve in one step. */
+	int32 PeakEntityCount = 0;
+	int32 PeakChunkCount = 0;
+
+	/** Number of times the archetype went from hosting entities to hosting none. */
+	int32 DrainCount = 0;
+
+	/** Number of times the archetype released its slack after draining. */
+	int32 ReclaimCount = 0;
+
 	/** Set at construction: FMassArchetypeCreationParams::ChunkMemorySize if provided, otherwise the
 	 *  constructor's FallbackChunkMemorySize; sanitized (clamped to the supported range) either way. */
 	const uint32 ChunkMemorySize = 0;
@@ -786,6 +796,26 @@ public:
 	}
 	UE_API int32 GetNonEmptyChunkCount() const;
 
+	int32 GetPeakEntityCount() const
+	{
+		return PeakEntityCount;
+	}
+
+	int32 GetPeakChunkCount() const
+	{
+		return PeakChunkCount;
+	}
+
+	int32 GetDrainCount() const
+	{
+		return DrainCount;
+	}
+
+	int32 GetReclaimCount() const
+	{
+		return ReclaimCount;
+	}
+
 	FORCEINLINE static int32 CalculateRangeLength(FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange, const FMassArchetypeChunk& Chunk)
 	{
 		return EntityRange.Length > 0
@@ -879,6 +909,28 @@ public:
 
 	/** Sum of FChunkSparseElements::GetAllocatedSize across all chunks; subset of GetAllocatedSize. */
 	SIZE_T GetSparseElementsBookkeepingAllocatedSize() const;
+
+	/**
+	 * Slack ReclaimDrainedSlack releases: the capacity of the containers that only grow while entities are added. Only slack
+	 * once the archetype is drained, since until then those containers hold live data.
+	 */
+	SIZE_T GetDrainedSlackSize() const;
+
+	/**
+	 * Releases the slack of a drained archetype, which refills as normal afterwards. An archetype that still holds entities
+	 * is left untouched and raises an ensure.
+	 */
+	void ReclaimDrainedSlack();
+
+	/**
+	 * Reserves the containers ReclaimDrainedSlack releases back to the peaks the archetype has reached, so refilling costs one
+	 * allocation per container rather than repeated growth. Does nothing when the peak fits in a single chunk or the
+	 * containers are already that large.
+	 */
+	void ReserveForRefill();
+
+	/** Reserves the containers ReclaimDrainedSlack releases back to the peaks the archetype has reached, whatever their size. */
+	void RestoreDrainedSlack();
 
 	UE_API void ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const;
 
@@ -1281,6 +1333,13 @@ private:
 
 	int32 AddEntityInternal(FMassEntityHandle Entity, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues);
 	void RemoveEntityInternal(const int32 AbsoluteIndex);
+
+	/**
+	 * Called once at the end of every operation that removed at least one entity, after EntityMap reflects the removal.
+	 * The batch paths only update EntityMap after their last BatchRemoveEntitiesInternal call, so the empty state cannot
+	 * be acted on from inside the trailing chunk removal.
+	 */
+	void HandleEntitiesRemoved();
 
 	/**
 	 * Shared per-entity fragment lookup backing the GetFragmentDataForEntity / GetMutableFragmentDataForEntity

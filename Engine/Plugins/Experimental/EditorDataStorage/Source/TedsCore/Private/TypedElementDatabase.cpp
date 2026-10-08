@@ -110,6 +110,14 @@ static TAutoConsoleVariable<int32> CooperativeTasks_MaxIdleFrames(TEXT("TEDS.Fea
 	TEXT("again with the minimum time per task. This allows the editor to recover from spikes and avoids moving to emergency execution for ")
 	TEXT("smaller interruptions due to for instance OS threading changes, but prevents cooperative tasks from starving."));
 
+static TAutoConsoleVariable<bool> TableMemoryReclaim_Enabled(TEXT("TEDS.Feature.TableMemoryReclaim.Enabled"), true,
+	TEXT("Releases the container capacity of empty tables once the capacity they keep in total exceeds ")
+	TEXT("TEDS.Feature.TableMemoryReclaim.BudgetMiB."));
+
+static TAutoConsoleVariable<int32> TableMemoryReclaim_BudgetMiB(TEXT("TEDS.Feature.TableMemoryReclaim.BudgetMiB"), 16,
+	TEXT("Container capacity, in MiB, that empty tables may keep in total before the least recently emptied ones release theirs. ")
+	TEXT("0 releases on every drain, negative values count as 0."));
+
 namespace UE::Editor::DataStorage::Private
 {
 	struct ColumnsToBitSetsResult
@@ -204,6 +212,18 @@ void UEditorDataStorage::Initialize()
 				{
 					EntityManager->DoEntityCompaction(TimeAllowance.GetTotalSeconds());
 				}
+			});
+
+		ApplyTableMemoryReclaimSettings();
+		OnTableMemoryReclaimEnabledChangedHandle = TableMemoryReclaim_Enabled->OnChangedDelegate().AddWeakLambda(this,
+			[this](IConsoleVariable*)
+			{
+				ApplyTableMemoryReclaimSettings();
+			});
+		OnTableMemoryReclaimBudgetChangedHandle = TableMemoryReclaim_BudgetMiB->OnChangedDelegate().AddWeakLambda(this,
+			[this](IConsoleVariable*)
+			{
+				ApplyTableMemoryReclaimSettings();
 			});
 
 		using PhaseType = std::underlying_type_t<EQueryTickPhase>;
@@ -2342,6 +2362,15 @@ void UEditorDataStorage::Reset()
 
 	UnregisterCooperativeUpdate("TEDS Row Compaction");
 
+	TableMemoryReclaim_Enabled->OnChangedDelegate().Remove(OnTableMemoryReclaimEnabledChangedHandle);
+	TableMemoryReclaim_BudgetMiB->OnChangedDelegate().Remove(OnTableMemoryReclaimBudgetChangedHandle);
+	OnTableMemoryReclaimEnabledChangedHandle.Reset();
+	OnTableMemoryReclaimBudgetChangedHandle.Reset();
+	if (ActiveEditorEntityManager)
+	{
+		ActiveEditorEntityManager->ClearArchetypeMemoryReclaimOverride();
+	}
+
 	if (ActiveEditorEntityManager && ActiveEditorPhaseManager)
 	{
 		Environment->GetQueryStore().Clear(*ActiveEditorEntityManager.Get(), *ActiveEditorPhaseManager.Get());
@@ -2359,6 +2388,17 @@ void UEditorDataStorage::Reset()
 	ActiveEditorEntityManager.Reset();
 
 	UE_LOGF(LogEditorDataStorage, Log, "Reset TEDS Core.");
+}
+
+void UEditorDataStorage::ApplyTableMemoryReclaimSettings()
+{
+	// Applying trims the editor manager's archetypes, which only the game thread may mutate
+	if (ensureMsgf(IsInGameThread(), TEXT("TEDS.Feature.TableMemoryReclaim settings must be changed on the game thread"))
+		&& ActiveEditorEntityManager)
+	{
+		ActiveEditorEntityManager->SetArchetypeMemoryReclaimOverride(TableMemoryReclaim_Enabled.GetValueOnGameThread()
+			, static_cast<int64>(TableMemoryReclaim_BudgetMiB.GetValueOnGameThread()) * 1024 * 1024);
+	}
 }
 
 TSharedPtr<UE::Editor::DataStorage::FEnvironment> UEditorDataStorage::GetEnvironmentPtr()

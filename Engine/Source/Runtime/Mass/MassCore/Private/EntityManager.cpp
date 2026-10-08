@@ -2,7 +2,12 @@
 
 #include "Mass/EntityManager.h"
 #include "Mass/EntityManagerConstants.h"
+#include "Async/TransactionallySafeMutex.h"
+#include "DrainedArchetypeList.h"
+#include "HAL/IConsoleManager.h"
 #include "MassArchetypeData.h"
+#include "Misc/OutputDevice.h"
+#include "Misc/ScopeLock.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/EntityManagerStorage.h"
 #include "Misc/ScopeExit.h"
@@ -32,6 +37,40 @@
 		, __FUNCTION__ , *ElementType->GetName())
 
 const FMassEntityHandle FMassEntityManager::InvalidEntity;
+
+namespace UE::Mass::Private
+{
+	/** Every manager between Initialize and Deinitialize. Managers are not guaranteed to be created on the game thread. */
+	static TArray<TWeakPtr<FMassEntityManager>> GInitializedEntityManagers;
+	static UE::FTransactionallySafeMutex GInitializedEntityManagersLock;
+
+	static void ReclaimAllDrainedArchetypeSlack(FOutputDevice& OutputDevice);
+} // namespace UE::Mass::Private
+
+namespace UE::Mass::Tweakables
+{
+	bool bArchetypeMemoryReclaimEnabled = false;
+	int32 ArchetypeMemoryReclaimBudgetMiB = 16;
+
+	static FAutoConsoleVariableRef ArchetypeMemoryReclaimCVars[] = {
+		{	TEXT("mass.ArchetypeMemoryReclaim.Enabled"), bArchetypeMemoryReclaimEnabled
+			, TEXT("Releases the container capacity of empty archetypes once the capacity they keep in total exceeds ")
+			TEXT("mass.ArchetypeMemoryReclaim.BudgetMiB. Turning it off restores the capacity released so far. ")
+			TEXT("Entity managers with their own override ignore this.")
+			, ECVF_Default },
+		{	TEXT("mass.ArchetypeMemoryReclaim.BudgetMiB"), ArchetypeMemoryReclaimBudgetMiB
+			, TEXT("Container capacity, in MiB, that empty archetypes of one entity manager may keep in total before the least ")
+			TEXT("recently emptied ones release theirs. 0 releases on every drain, negative values count as 0. Only applies ")
+			TEXT("while mass.ArchetypeMemoryReclaim.Enabled is set, and not to entity managers with their own override.")
+			, ECVF_Default }
+	};
+
+	static FAutoConsoleCommandWithOutputDevice ArchetypeMemoryReclaimAllCommand(
+		TEXT("mass.ArchetypeMemoryReclaim.ReclaimAll"),
+		TEXT("Releases the container capacity of every empty archetype in every entity manager, regardless of the ")
+		TEXT("mass.ArchetypeMemoryReclaim settings, and logs what each manager released."),
+		FConsoleCommandWithOutputDeviceDelegate::CreateStatic(&UE::Mass::Private::ReclaimAllDrainedArchetypeSlack));
+} // namespace UE::Mass::Tweakables
 
 namespace UE::Mass::Private
 {
@@ -72,6 +111,31 @@ namespace UE::Mass::Private
 		return ElementType->IsChildOf(FMassSparseFragment::StaticStruct())
 			|| ElementType->IsChildOf(FMassSparseTag::StaticStruct());
 	}
+
+	static void ReclaimAllDrainedArchetypeSlack(FOutputDevice& OutputDevice)
+	{
+		FMassEntityManager::FArchetypeReclaimResult Total;
+		FMassEntityManager::ForEachInitializedEntityManager([&OutputDevice, &Total](FMassEntityManager& EntityManager)
+		{
+			const FString ManagerName = GetPathNameSafe(EntityManager.GetOwner());
+			if (EntityManager.IsProcessing())
+			{
+				OutputDevice.Logf(TEXT("%s: skipped, the entity manager is processing"), *ManagerName);
+			}
+			else
+			{
+				const FMassEntityManager::FArchetypeReclaimResult Result = EntityManager.ReclaimDrainedArchetypeSlack();
+				OutputDevice.Logf(TEXT("%s: released %.1f KiB from %d empty archetypes"), *ManagerName
+					, static_cast<double>(Result.ReleasedBytes) / 1024.0, Result.ArchetypeCount);
+
+				Total.ReleasedBytes += Result.ReleasedBytes;
+				Total.ArchetypeCount += Result.ArchetypeCount;
+			}
+		});
+
+		OutputDevice.Logf(TEXT("Total: released %.1f KiB from %d empty archetypes"), static_cast<double>(Total.ReleasedBytes) / 1024.0
+			, Total.ArchetypeCount);
+	}
 } // namespace UE::Mass::Private
 
 //-----------------------------------------------------------------------------
@@ -95,6 +159,7 @@ FMassEntityManager::FMassEntityManager(UObject* InOwner)
 	, ObserverManager(*this)
 	, TypeManager(new UE::Mass::FTypeManager(*this))
 	, RelationManager(*this)
+	, DrainedArchetypes(MakeUnique<UE::Mass::Private::FDrainedArchetypeList>())
 	, Owner(InOwner)
 {
 #if WITH_MASSENTITY_DEBUG
@@ -297,6 +362,20 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 	RequirementAccessDetector.Initialize();
 	FMassDebugger::RegisterEntityManager(*this);
 #endif // WITH_MASSENTITY_DEBUG
+
+#if !NO_CVARS
+	// Bound here since the console variable declarations cannot name a private member
+	UE_CALL_ONCE([]()
+	{
+		for (FAutoConsoleVariableRef& Variable : UE::Mass::Tweakables::ArchetypeMemoryReclaimCVars)
+		{
+			Variable->OnChangedDelegate().AddStatic(&FMassEntityManager::OnArchetypeMemoryReclaimSettingsChanged);
+		}
+	});
+#endif // !NO_CVARS
+
+	UE::TScopeLock ScopeLock(UE::Mass::Private::GInitializedEntityManagersLock);
+	UE::Mass::Private::GInitializedEntityManagers.Add(AsWeak());
 }
 
 void FMassEntityManager::PostInitialize()
@@ -322,6 +401,15 @@ void FMassEntityManager::Deinitialize()
 {
 	if (InitializationState == EInitializationState::Initialized)
 	{
+		{
+			UE::TScopeLock ScopeLock(UE::Mass::Private::GInitializedEntityManagersLock);
+			// From the destructor this manager no longer pins, so its entry is found as an expired one
+			UE::Mass::Private::GInitializedEntityManagers.RemoveAllSwap([this](const TWeakPtr<FMassEntityManager>& Entry)
+			{
+				return !Entry.IsValid() || Entry.HasSameObject(this);
+			});
+		}
+
 		FCoreDelegates::OnPostFork.Remove(OnPostForkHandle);
 
 		// closing down so no point in actually flushing commands, but need to clean them up to avoid warnings on destruction
@@ -835,22 +923,26 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Batch
 	TArray<FMassEntityHandle> EntityHandles;
 	UE::Mass::Private::ConvertArchetypelessSubchunksIntoEntityHandles(EncodedEntitiesWithPayload.GetEntityCollection().GetRanges(), EntityHandles);
 
-	// since the handles encoded via FMassArchetypeEntityCollectionWithPayload miss the SerialNumber we need to update it
-	// before passing over the new archetype. Thankfully we need to iterate over all the entity handles anyway
-	// to update the manager's information on these entities (stored in FMassEntityManager::Entities)
-	for (FMassEntityHandle& Entity : EntityHandles)
+	if (!EntityHandles.IsEmpty())
 	{
-		check(GetEntityStorageInterface().IsValidIndex(Entity.Index));
+		// since the handles encoded via FMassArchetypeEntityCollectionWithPayload miss the SerialNumber we need to update it
+		// before passing over the new archetype. Thankfully we need to iterate over all the entity handles anyway
+		// to update the manager's information on these entities (stored in FMassEntityManager::Entities)
+		for (FMassEntityHandle& Entity : EntityHandles)
+		{
+			check(GetEntityStorageInterface().IsValidIndex(Entity.Index));
 
-		const UE::Mass::IEntityStorageInterface::EEntityState EntityState = GetEntityStorageInterface().GetEntityState(Entity.Index);
-		checkf(EntityState == UE::Mass::IEntityStorageInterface::EEntityState::Reserved, TEXT("Trying to build entities that are not reserved. Check all handles are reserved or consider using BatchCreateEntities"));
+			const UE::Mass::IEntityStorageInterface::EEntityState EntityState = GetEntityStorageInterface().GetEntityState(Entity.Index);
+			checkf(EntityState == UE::Mass::IEntityStorageInterface::EEntityState::Reserved, TEXT("Trying to build entities that are not reserved. Check all handles are reserved or consider using BatchCreateEntities"));
 
-		const int32 SerialNumber = GetEntityStorageInterface().GetSerialNumber(Entity.Index);
-		Entity.SerialNumber = SerialNumber;
+			const int32 SerialNumber = GetEntityStorageInterface().GetSerialNumber(Entity.Index);
+			Entity.SerialNumber = SerialNumber;
 
-		GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, TargetArchetypeHandle.DataPtr);
+			GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, TargetArchetypeHandle.DataPtr);
+		}
+
+		PrepareArchetypeForAdd(*TargetArchetypeHandle.DataPtr);
 	}
-
 	TargetArchetypeHandle.DataPtr->BatchAddEntities(EntityHandles, SharedFragmentValues, TargetArchetypeEntityRanges);
 	UE_TRACE_MASS_ENTITIES_CREATED(EntityHandles, *TargetArchetypeHandle.DataPtr.Get());
 
@@ -931,13 +1023,18 @@ TSharedPtr<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Inter
 
 	MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(ArchetypeHandle));
 
-	for (FMassEntityHandle Entity : ReservedEntities)
+	if (!ReservedEntities.IsEmpty())
 	{
-		check(IsEntityValid(Entity));
-		const UE::Mass::IEntityStorageInterface::EEntityState EntityState = GetEntityStorageInterface().GetEntityState(Entity.Index);
-		checkf(EntityState == UE::Mass::IEntityStorageInterface::EEntityState::Reserved, TEXT("Trying to build entities that are not reserved. Check all handles are reserved or consider using BatchCreateEntities"));
+		for (FMassEntityHandle Entity : ReservedEntities)
+		{
+			check(IsEntityValid(Entity));
+			const UE::Mass::IEntityStorageInterface::EEntityState EntityState = GetEntityStorageInterface().GetEntityState(Entity.Index);
+			checkf(EntityState == UE::Mass::IEntityStorageInterface::EEntityState::Reserved, TEXT("Trying to build entities that are not reserved. Check all handles are reserved or consider using BatchCreateEntities"));
 
-		GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, ArchetypeHandle.DataPtr);
+			GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, ArchetypeHandle.DataPtr);
+		}
+
+		PrepareArchetypeForAdd(*ArchetypeData);
 	}
 
 	FMassArchetypeEntityCollection::FEntityRangeArray TargetArchetypeEntityRanges;
@@ -967,6 +1064,7 @@ void FMassEntityManager::DestroyEntity(FMassEntityHandle Entity)
 	{
 		ObserverManager.OnPreEntityDestroyed(Archetype->GetCompositionDescriptor(), Entity);
 		Archetype->RemoveEntity(Entity);
+		HandleArchetypeRemoval(*Archetype);
 	}
 
 	UE_TRACE_MASS_ENTITY_DESTROYED(Entity)
@@ -1030,6 +1128,7 @@ void FMassEntityManager::BatchDestroyEntityChunks(TConstArrayView<FMassArchetype
 
 			FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(EntityCollection.GetArchetype());
 			ArchetypeData.BatchDestroyEntityChunks(EntityCollection.GetRanges(), EntitiesRemoved);
+			HandleArchetypeRemoval(ArchetypeData);
 
 			UE_TRACE_MASS_ENTITIES_DESTROYED(EntitiesRemoved)
 
@@ -1065,10 +1164,12 @@ void FMassEntityManager::BatchGroupEntities(const UE::Mass::FArchetypeGroupHandl
 				const FMassArchetypeHandle NewArchetypeHandle = InternalCreateSimilarArchetype(EntityCollection.GetArchetype().DataPtr, MoveTemp(NewGroups));
 
 				EntitiesBeingMoved.Reset();
+				PrepareArchetypeForAdd(*NewArchetypeHandle.DataPtr);
 				CurrentArchetype.BatchMoveEntitiesToAnotherArchetype(EntityCollection, *NewArchetypeHandle.DataPtr.Get(), EntitiesBeingMoved
 				// we need something like the following to support observers
 				//, bTagsAddedAreObserved ? &NewArchetypeEntityRanges : nullptr
 				);
+				HandleArchetypeRemoval(CurrentArchetype);
 
 				for (const FMassEntityHandle& Entity : EntitiesBeingMoved)
 				{
@@ -1098,7 +1199,9 @@ void FMassEntityManager::RemoveEntityFromGroupType(FMassEntityHandle EntityHandl
 		{
 			const FMassArchetypeHandle NewArchetypeHandle = InternalCreateSimilarArchetype(CurrentArchetypeHandle.DataPtr, CurrentArchetype->GetGroups().Remove(GroupType));
 
+			PrepareArchetypeForAdd(*NewArchetypeHandle.DataPtr);
 			CurrentArchetype->MoveEntityToAnotherArchetype(EntityHandle, *NewArchetypeHandle.DataPtr.Get());
+			HandleArchetypeRemoval(*CurrentArchetype);
 
 			GetEntityStorageInterface().SetArchetypeFromShared(EntityHandle.Index, NewArchetypeHandle.DataPtr);
 		}
@@ -1225,6 +1328,7 @@ void FMassEntityManager::AddCompositionToEntity_GetDelta(FMassEntityHandle Entit
 				// Move the entity over
 				FMassArchetypeData& NewArchetype = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(NewArchetypeHandle);
 				NewArchetype.CopyDebugNamesFrom(*OldArchetype);
+				PrepareArchetypeForAdd(NewArchetype);
 				if (AddedSharedFragmentValues)
 				{
 					// we need to merge AddedSharedFragmentValues with OldArchetype's shared fragments
@@ -1237,6 +1341,7 @@ void FMassEntityManager::AddCompositionToEntity_GetDelta(FMassEntityHandle Entit
 				{
 					OldArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype);
 				}
+				HandleArchetypeRemoval(*OldArchetype);
 
 				GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 				AppliedElements += RegularElements;
@@ -1283,6 +1388,7 @@ void FMassEntityManager::RemoveCompositionFromEntity(FMassEntityHandle Entity, c
 				// Move the entity over
 				FMassArchetypeData& NewArchetype = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(NewArchetypeHandle);
 				NewArchetype.CopyDebugNamesFrom(*OldArchetype);
+				PrepareArchetypeForAdd(NewArchetype);
 				if (InDescriptor.GetElementsBitSet().HasAnySharedElements() == false)
 				{
 					OldArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype);
@@ -1295,6 +1401,7 @@ void FMassEntityManager::RemoveCompositionFromEntity(FMassEntityHandle Entity, c
 					CurrentSharedFragment.Sort();
 					OldArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype, &CurrentSharedFragment);
 				}
+				HandleArchetypeRemoval(*OldArchetype);
 				GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 			}
 		}
@@ -1332,6 +1439,7 @@ bool FMassEntityManager::InternalBuildEntity(FMassEntityHandle Entity, const FMa
 
 	const TSharedPtr<FMassArchetypeData>& NewArchetype = ArchetypeHandle.DataPtr;
 	GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, ArchetypeHandle.DataPtr);
+	PrepareArchetypeForAdd(*NewArchetype);
 	NewArchetype->AddEntity(Entity, SharedFragmentValues);
 
 	UE_TRACE_MASS_ENTITY_CREATED(Entity, *NewArchetype)
@@ -1388,7 +1496,9 @@ void FMassEntityManager::InternalAddFragmentListToEntity(FMassEntityHandle Entit
 	// Move the entity over
 	FMassArchetypeData& NewArchetype = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(NewArchetypeHandle);
 	NewArchetype.CopyDebugNamesFrom(*OldArchetype);
+	PrepareArchetypeForAdd(NewArchetype);
 	OldArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype);
+	HandleArchetypeRemoval(*OldArchetype);
 
 	GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 }
@@ -1446,7 +1556,9 @@ void FMassEntityManager::RemoveFragmentListFromEntity(FMassEntityHandle EntityHa
 		// @Todo, optimization, sorting should not be required when only removing elements.
 		NewSharedFragmentValues.Sort();
 
+		PrepareArchetypeForAdd(NewArchetype);
 		OldArchetype->MoveEntityToAnotherArchetype(EntityHandle, NewArchetype, &NewSharedFragmentValues);
+		HandleArchetypeRemoval(*OldArchetype);
 
 		GetEntityStorageInterface().SetArchetypeFromShared(EntityHandle.Index, NewArchetypeHandle.DataPtr);
 	}
@@ -1508,7 +1620,9 @@ void FMassEntityManager::SwapTagsForEntity(FMassEntityHandle Entity, TNotNull<co
 	}
 
 	// Move the entity over
+	PrepareArchetypeForAdd(*NewArchetypeHandle.DataPtr);
 	CurrentArchetype->MoveEntityToAnotherArchetype(Entity, *NewArchetypeHandle.DataPtr.Get());
+	HandleArchetypeRemoval(*CurrentArchetype);
 
 	// Change the entity archetype
 	GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
@@ -1539,7 +1653,9 @@ void FMassEntityManager::AddTagToEntity(FMassEntityHandle Entity, TNotNull<const
 			checkSlow(NewArchetypeHandle.IsValid());
 
 			// Move the entity over
+			PrepareArchetypeForAdd(*NewArchetypeHandle.DataPtr);
 			CurrentArchetype->MoveEntityToAnotherArchetype(Entity, *NewArchetypeHandle.DataPtr.Get());
+			HandleArchetypeRemoval(*CurrentArchetype);
 			GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 
 			ObserverManager.OnPostCompositionAdded(Entity, FMassElementBitSet(TagType));
@@ -1574,7 +1690,9 @@ void FMassEntityManager::RemoveTagFromEntity(FMassEntityHandle Entity, TNotNull<
 			checkSlow(NewArchetypeHandle.IsValid());
 
 			// Move the entity over
+			PrepareArchetypeForAdd(*NewArchetypeHandle.DataPtr);
 			CurrentArchetype->MoveEntityToAnotherArchetype(Entity, *NewArchetypeHandle.DataPtr.Get());
+			HandleArchetypeRemoval(*CurrentArchetype);
 			GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 		}
 	}
@@ -1845,7 +1963,9 @@ bool FMassEntityManager::AddConstSharedFragmentToEntity(const FMassEntityHandle 
 	NewSharedFragmentValues.Sort();
 
 	// Move the entity over
+	PrepareArchetypeForAdd(*NewArchetype);
 	CurrentArchetype->MoveEntityToAnotherArchetype(Entity, *NewArchetype, &NewSharedFragmentValues);
+	HandleArchetypeRemoval(*CurrentArchetype);
 
 	// Change the entity archetype
 	GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
@@ -1895,7 +2015,9 @@ bool FMassEntityManager::RemoveConstSharedFragmentFromEntity(const FMassEntityHa
 	ObserverManager.OnPreCompositionRemoved(Entity, FMassElementBitSet(ToRemove));
 
 	// Move the entity over
+	PrepareArchetypeForAdd(*NewArchetype);
 	CurrentArchetype->MoveEntityToAnotherArchetype(Entity, *NewArchetype, &NewSharedFragmentValues);
+	HandleArchetypeRemoval(*CurrentArchetype);
 
 	// Change the entity archetype
 	GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
@@ -1952,7 +2074,9 @@ bool FMassEntityManager::AddSharedFragmentToEntity(const FMassEntityHandle Entit
 	NewSharedFragmentValues.Sort();
 
 	// Move the entity over
+	PrepareArchetypeForAdd(*NewArchetype);
 	CurrentArchetype->MoveEntityToAnotherArchetype(Entity, *NewArchetype, &NewSharedFragmentValues);
+	HandleArchetypeRemoval(*CurrentArchetype);
 
 	// Change the entity archetype
 	GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
@@ -2002,7 +2126,9 @@ bool FMassEntityManager::RemoveSharedFragmentFromEntity(const FMassEntityHandle 
 	ObserverManager.OnPreCompositionRemoved(Entity, FMassElementBitSet(ToRemove));
 
 	// Move the entity over
+	PrepareArchetypeForAdd(*NewArchetype);
 	CurrentArchetype->MoveEntityToAnotherArchetype(Entity, *NewArchetype, &NewSharedFragmentValues);
+	HandleArchetypeRemoval(*CurrentArchetype);
 
 	// Change the entity archetype
 	GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
@@ -2083,11 +2209,13 @@ void FMassEntityManager::BatchChangeCompositionForEntities(
 			FMassArchetypeEntityCollection::FEntityRangeArray NewArchetypeEntityRanges;
 			TArray<FMassEntityHandle> EntitiesBeingMoved;
 			const bool bAddSharedFragments = !SharedFragmentValuesToAdd.IsEmpty();
+			PrepareArchetypeForAdd(*NewArchetypeHandle.DataPtr);
 			CurrentArchetype->BatchMoveEntitiesToAnotherArchetype(Collection, *NewArchetypeHandle.DataPtr.Get(), EntitiesBeingMoved
 				, bElementsAddedAreObserved && (ElementsAdded.IsEmpty() == false) ? &NewArchetypeEntityRanges : nullptr
 				, bAddSharedFragments ? &SharedFragmentValuesToAdd : nullptr
 				, bRemoveSharedFragments ? &SharedToRemove : nullptr
 				, bRemoveSharedFragments ? &ConstSharedToRemove : nullptr);
+			HandleArchetypeRemoval(*CurrentArchetype);
 
 			for (const FMassEntityHandle& Entity : EntitiesBeingMoved)
 			{
@@ -2190,8 +2318,10 @@ void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FM
 
 				TArray<FMassEntityHandle> EntitiesBeingMoved;
 				const bool bAddSharedFragments = !SharedFragmentValuesToAdd.IsEmpty();
+				PrepareArchetypeForAdd(*NewArchetypeHandle.DataPtr);
 				CurrentArchetype->BatchMoveEntitiesToAnotherArchetype(EntityRangesWithPayload.GetEntityCollection(), *NewArchetypeHandle.DataPtr.Get()
 					, EntitiesBeingMoved, &TargetArchetypeEntityRanges, bAddSharedFragments ? &SharedFragmentValuesToAdd : nullptr);
+				HandleArchetypeRemoval(*CurrentArchetype);
 
 				for (const FMassEntityHandle& Entity : EntitiesBeingMoved)
 				{
@@ -2283,11 +2413,13 @@ void FMassEntityManager::BatchAddSharedFragmentsForEntities(TConstArrayView<FMas
 		TArray<FMassEntityHandle> EntitiesBeingMoved;
 		FMassArchetypeEntityCollection::FEntityRangeArray NewArchetypeEntityRanges;
 
+		PrepareArchetypeForAdd(*NewArchetype);
 		CurrentArchetype->BatchMoveEntitiesToAnotherArchetype(Collection
 			, *NewArchetype
 			, EntitiesBeingMoved
 			, !ElementsAdded.IsEmpty() ? &NewArchetypeEntityRanges : nullptr
 			, &AddedFragmentValues);
+		HandleArchetypeRemoval(*CurrentArchetype);
 
 		for (const FMassEntityHandle& Entity : EntitiesBeingMoved)
 		{
@@ -2436,11 +2568,13 @@ void FMassEntityManager::InternalBatchRemoveSharedFragmentsFromEntities(
 		NewArchetype->CopyDebugNamesFrom(*CurrentArchetype);
 
 		TArray<FMassEntityHandle> EntitiesBeingMoved;
+		PrepareArchetypeForAdd(*NewArchetype);
 		CurrentArchetype->BatchMoveEntitiesToAnotherArchetype(Collection,
 			*NewArchetype,
 			EntitiesBeingMoved, /*OutNewRanges=*/nullptr,
 			/*SharedFragmentValuesToAdd=*/nullptr,
 			SharedFragmentToRemoveBitSet, ConstSharedFragmentToRemoveBitSet);
+		HandleArchetypeRemoval(*CurrentArchetype);
 
 		for (const FMassEntityHandle& Entity : EntitiesBeingMoved)
 		{
@@ -2466,7 +2600,9 @@ void FMassEntityManager::MoveEntityToAnotherArchetype(FMassEntityHandle Entity, 
 	FMassArchetypeCompositionDescriptor CompositionRemoved = CurrentArchetype->GetCompositionDescriptor().CalculateDifference(NewArchetype.GetCompositionDescriptor());
 	ObserverManager.OnCompositionChanged(Entity, MoveTemp(CompositionRemoved), EMassObservedOperation::RemoveElement);
 
+	PrepareArchetypeForAdd(NewArchetype);
 	CurrentArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype, SharedFragmentValuesOverride);
+	HandleArchetypeRemoval(*CurrentArchetype);
 	GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 
 	FMassArchetypeCompositionDescriptor CompositionAdded = NewArchetype.GetCompositionDescriptor().CalculateDifference(CurrentArchetype->GetCompositionDescriptor());
@@ -2648,6 +2784,64 @@ FMassElementBitSet FMassEntityManager::GetSparseElementsBitSetForEntity(const FM
 	return ArchetypeHandle.IsValid()
 		? ArchetypeHandle.DataPtr->GetSparseElementsBitSetForEntity(EntityHandle)
 		: FMassElementBitSet();
+}
+
+void FMassEntityManager::SetArchetypeMemoryReclaimOverride(bool bEnabled, int64 BudgetBytes)
+{
+	bHasArchetypeMemoryReclaimOverride = true;
+	bArchetypeMemoryReclaimOverrideEnabled = bEnabled;
+	ArchetypeMemoryReclaimOverrideBudgetBytes = BudgetBytes;
+	ApplyArchetypeMemoryReclaimSettings();
+}
+
+void FMassEntityManager::ClearArchetypeMemoryReclaimOverride()
+{
+	bHasArchetypeMemoryReclaimOverride = false;
+	ApplyArchetypeMemoryReclaimSettings();
+}
+
+int64 FMassEntityManager::GetRetainedArchetypeSlack() const
+{
+	return DrainedArchetypes->GetRetainedBytes();
+}
+
+void FMassEntityManager::ForEachInitializedEntityManager(TFunctionRef<void(FMassEntityManager&)> Function)
+{
+	// Outlives the lock, so a manager whose last reference is released here is destroyed, and unregistered, once the lock is free
+	TArray<TSharedPtr<FMassEntityManager>, TInlineAllocator<8>> PinnedManagers;
+	UE::TScopeLock ScopeLock(UE::Mass::Private::GInitializedEntityManagersLock);
+	for (const TWeakPtr<FMassEntityManager>& WeakManager : UE::Mass::Private::GInitializedEntityManagers)
+	{
+		if (TSharedPtr<FMassEntityManager> Pinned = WeakManager.Pin())
+		{
+			Function(*Pinned);
+			PinnedManagers.Add(MoveTemp(Pinned));
+		}
+	}
+}
+
+FMassEntityManager::FArchetypeReclaimResult FMassEntityManager::ReclaimDrainedArchetypeSlack()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_ReclaimDrainedArchetypeSlack);
+
+	FArchetypeReclaimResult Result;
+	CHECK_SYNC_API_RETURN(return Result);
+
+	for (const TSharedPtr<FMassArchetypeData>& Archetype : AllArchetypes)
+	{
+		if (Archetype->GetNumEntities() == 0)
+		{
+			const int64 SlackBytes = static_cast<int64>(Archetype->GetDrainedSlackSize());
+			if (SlackBytes > 0)
+			{
+				DrainedArchetypes->Remove(*Archetype);
+				Archetype->ReclaimDrainedSlack();
+				Result.ReleasedBytes += SlackBytes;
+				++Result.ArchetypeCount;
+			}
+		}
+	}
+	return Result;
 }
 
 FMassExecutionContext FMassEntityManager::CreateExecutionContext(const float DeltaSeconds)
@@ -2841,6 +3035,95 @@ bool FMassEntityManager::DebugDoCollectionsOverlapCreationContext(TConstArrayVie
 	return false;
 }
 
+void FMassEntityManager::PrepareArchetypeForAdd(FMassArchetypeData& Archetype)
+{
+	if (Archetype.GetNumEntities() == 0)
+	{
+		DrainedArchetypes->Remove(Archetype);
+		if (IsArchetypeMemoryReclaimEnabled())
+		{
+			Archetype.ReserveForRefill();
+		}
+	}
+}
+
+void FMassEntityManager::HandleArchetypeRemoval(FMassArchetypeData& Archetype)
+{
+	if (Archetype.GetNumEntities() == 0 && IsArchetypeMemoryReclaimEnabled() && !DrainedArchetypes->Contains(Archetype))
+	{
+		const int64 BudgetBytes = GetArchetypeMemoryReclaimBudgetBytes();
+		const int64 SlackBytes = static_cast<int64>(Archetype.GetDrainedSlackSize());
+		// Joining would release every older entry first and then this one anyway
+		if (SlackBytes > BudgetBytes)
+		{
+			Archetype.ReclaimDrainedSlack();
+		}
+		else if (SlackBytes > 0)
+		{
+			DrainedArchetypes->Add(Archetype, SlackBytes);
+			DrainedArchetypes->ReclaimOldestWhileOver(BudgetBytes);
+		}
+	}
+}
+
+void FMassEntityManager::ApplyArchetypeMemoryReclaimSettings()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_ApplyArchetypeMemoryReclaimSettings);
+
+	if (!IsProcessing())
+	{
+		// Disabling keeps the list, so re-enabling trims what is still retained
+		if (IsArchetypeMemoryReclaimEnabled())
+		{
+			// Archetypes already empty when reclaim is enabled join in creation order
+			for (const TSharedPtr<FMassArchetypeData>& Archetype : AllArchetypes)
+			{
+				HandleArchetypeRemoval(*Archetype);
+			}
+			DrainedArchetypes->ReclaimOldestWhileOver(GetArchetypeMemoryReclaimBudgetBytes());
+		}
+		else
+		{
+			for (const TSharedPtr<FMassArchetypeData>& Archetype : AllArchetypes)
+			{
+				Archetype->RestoreDrainedSlack();
+			}
+		}
+	}
+}
+
+bool FMassEntityManager::IsArchetypeMemoryReclaimEnabled() const
+{
+	return bHasArchetypeMemoryReclaimOverride
+		? bArchetypeMemoryReclaimOverrideEnabled
+		: UE::Mass::Tweakables::bArchetypeMemoryReclaimEnabled;
+}
+
+int64 FMassEntityManager::GetArchetypeMemoryReclaimBudgetBytes() const
+{
+	const int64 BudgetBytes = bHasArchetypeMemoryReclaimOverride
+		? ArchetypeMemoryReclaimOverrideBudgetBytes
+		: static_cast<int64>(UE::Mass::Tweakables::ArchetypeMemoryReclaimBudgetMiB) * 1024 * 1024;
+	return FMath::Max<int64>(BudgetBytes, 0);
+}
+
+void FMassEntityManager::OnArchetypeMemoryReclaimSettingsChanged(IConsoleVariable* Variable)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_OnArchetypeMemoryReclaimSettingsChanged);
+
+	// Archetypes are only mutated on the game thread
+	if (ensureMsgf(IsInGameThread(), TEXT("mass.ArchetypeMemoryReclaim settings must be changed on the game thread")))
+	{
+		ForEachInitializedEntityManager([](FMassEntityManager& EntityManager)
+		{
+			if (!EntityManager.bHasArchetypeMemoryReclaimOverride)
+			{
+				EntityManager.ApplyArchetypeMemoryReclaimSettings();
+			}
+		});
+	}
+}
+
 void FMassEntityManager::SetDebugName(const FString& NewDebugGame)
 {
 #if WITH_MASSENTITY_DEBUG
@@ -2937,6 +3220,7 @@ void FMassEntityManager::DebugRemoveAllEntities()
 		Entity.Index = EntityIndex;
 		Entity.SerialNumber = GetEntityStorageInterface().GetSerialNumber(EntityIndex);
 		Archetype->RemoveEntity(Entity);
+		HandleArchetypeRemoval(*Archetype);
 
 		GetEntityStorageInterface().ForceReleaseOne(Entity);
 	}

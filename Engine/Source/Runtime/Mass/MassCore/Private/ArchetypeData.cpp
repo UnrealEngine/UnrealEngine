@@ -9,6 +9,7 @@
 #include "Misc/StringBuilder.h"
 #include "Misc/StringOutputDevice.h"
 #include "Misc/MemStack.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #if WITH_MASSENTITY_DEBUG
 #include "Mass/TestableEnsures.h"
@@ -508,6 +509,7 @@ int32 FMassArchetypeData::AddEntityInternal(FMassEntityHandle Entity, const FMas
 
 	// Add to the table and map
 	EntityMap.Add(Entity.Index, AbsoluteIndex);
+	PeakEntityCount = FMath::Max(PeakEntityCount, EntityMap.Num());
 	DestinationChunk.GetEntityArrayElementRef(EntityListOffsetWithinChunk, IndexWithinChunk) = Entity;
 
 	return AbsoluteIndex;
@@ -684,6 +686,7 @@ FMassArchetypeChunk& FMassArchetypeData::GetOrAddChunk(const FMassArchetypeShare
 		else
 		{
 			DestinationChunk = &Chunks.Emplace_GetRef(GetChunkAllocSize(), ChunkFragmentsTemplate, SharedFragmentValues);
+			PeakChunkCount = FMath::Max(PeakChunkCount, Chunks.Num());
 		}
 	}
 
@@ -750,6 +753,7 @@ void FMassArchetypeData::RemoveEntity(FMassEntityHandle Entity)
 	}
 
 	RemoveEntityInternal(AbsoluteIndex);
+	HandleEntitiesRemoved();
 }
 
 void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
@@ -798,6 +802,14 @@ void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
 	while ((Chunks.Num() > 0) && (Chunks.Last().GetNumInstances() == 0))
 	{
 		Chunks.RemoveAt(Chunks.Num() - 1, EAllowShrinking::No);
+	}
+}
+
+void FMassArchetypeData::HandleEntitiesRemoved()
+{
+	if (Chunks.Num() == 0)
+	{
+		++DrainCount;
 	}
 }
 
@@ -891,6 +903,11 @@ void FMassArchetypeData::BatchDestroyEntityChunks(FMassArchetypeEntityCollection
 		{
 			Chunks.RemoveAt(Chunks.Num() - 1, EAllowShrinking::No);
 		}
+	}
+
+	if (OutEntitiesRemoved.Num() > InitialOutEntitiesCount)
+	{
+		HandleEntitiesRemoved();
 	}
 }
 
@@ -1037,6 +1054,7 @@ void FMassArchetypeData::MoveEntityToAnotherArchetype(const FMassEntityHandle En
 	MoveFragmentsToAnotherArchetypeInternal(NewArchetype, NewChunk, NewIndexWithinChunk, Chunk, IndexWithinChunk, /*Count=*/1);
 
 	RemoveEntityInternal(AbsoluteIndex);
+	HandleEntitiesRemoved();
 }
 
 int32 FMassArchetypeData::ExecuteForSubchunk(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function
@@ -1707,6 +1725,48 @@ SIZE_T FMassArchetypeData::GetSparseElementsBookkeepingAllocatedSize() const
 	return TotalSize;
 }
 
+SIZE_T FMassArchetypeData::GetDrainedSlackSize() const
+{
+	return Chunks.GetAllocatedSize()
+		+ EntityMap.GetAllocatedSize()
+		+ FirstChunkWithSpaceHintByHash.GetAllocatedSize();
+}
+
+void FMassArchetypeData::ReclaimDrainedSlack()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMassArchetypeData::ReclaimDrainedSlack);
+
+	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+	// Evaluated in every build, so a missed refill hook costs a reclaim rather than live chunks
+	if (ensureMsgf(EntityMap.Num() == 0, TEXT("Reclaiming the slack of an archetype that still holds %d entities"), EntityMap.Num()))
+	{
+		Chunks.Empty();
+		EntityMap.Empty();
+		// The hint map has no reuse value at zero chunks, and emptying it keeps every hint within Chunks.Num()
+		FirstChunkWithSpaceHintByHash.Empty();
+		FirstChunkWithSpaceHint = 0;
+		++ReclaimCount;
+	}
+}
+
+void FMassArchetypeData::ReserveForRefill()
+{
+	// Small archetypes regrow in a few cheap steps, so only large peaks are worth reserving up front
+	if (PeakEntityCount > NumEntitiesPerChunk)
+	{
+		RestoreDrainedSlack();
+	}
+}
+
+void FMassArchetypeData::RestoreDrainedSlack()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMassArchetypeData::RestoreDrainedSlack);
+	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+
+	EntityMap.Reserve(PeakEntityCount);
+	Chunks.Reserve(PeakChunkCount);
+}
+
 void FMassArchetypeData::ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const
 {
 	// resolve every range once up front so the reservation is exact and the append loop does no revalidation
@@ -1815,6 +1875,7 @@ void FMassArchetypeData::DebugPrintArchetype(FOutputDevice& Ar)
 	const int32 CurrentEntityCapacity = Chunks.Num() * NumEntitiesPerChunk;
 	Ar.Logf(ELogVerbosity::Log, TEXT("\tEntity Count    : %d"), EntityMap.Num());
 	Ar.Logf(ELogVerbosity::Log, TEXT("\tEntity Capacity : %d"), CurrentEntityCapacity);
+	Ar.Logf(ELogVerbosity::Log, TEXT("\tReclaims        : %d"), ReclaimCount);
 	const float ArchetypeOccupancy = CurrentEntityCapacity > 0
 		? (static_cast<float>(EntityMap.Num()) * 100.0f) / static_cast<float>(CurrentEntityCapacity)
 		: 0.f;
@@ -2201,6 +2262,11 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 	{
 		EntityMap.FindAndRemoveChecked(OutEntitiesBeingMoved[i].Index);
 	}
+
+	if (OutEntitiesBeingMoved.Num() > InitialOutEntitiesCount)
+	{
+		HandleEntitiesRemoved();
+	}
 }
 
 FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::PrepareNextEntitiesSpanInternal(TConstArrayView<FMassEntityHandle> Entities
@@ -2276,6 +2342,7 @@ FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::Prepar
 			StartIndexWithinChunk = 0;
 
 			DestinationChunk = &Chunks.Emplace_GetRef(GetChunkAllocSize(), ChunkFragmentsTemplate, SharedFragmentValues);
+			PeakChunkCount = FMath::Max(PeakChunkCount, Chunks.Num());
 		}
 	}
 
@@ -2292,6 +2359,7 @@ FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::Prepar
 	{
 		EntityMap.Add(Entities[i].Index, AbsoluteIndex++);
 	}
+	PeakEntityCount = FMath::Max(PeakEntityCount, EntityMap.Num());
 
 	FMassEntityHandle* FirstAddedEntity = &DestinationChunk->GetEntityArrayElementRef(EntityListOffsetWithinChunk, StartIndexWithinChunk);
 	FMemory::Memcpy(FirstAddedEntity, Entities.GetData(), sizeof(FMassEntityHandle) * NumToAdd);

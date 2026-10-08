@@ -65,7 +65,12 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 		\nChunksCount: {3}\
 		\nAllocated memory: {4}\
 		\nWasted memory : {5} ({6}%)\
-		\nSparseElements bookkeeping: {7}")
+		\nSparseElements bookkeeping: {7}\
+		\nBookkeeping: {8}\
+		\nPeak entities: {9}\
+		\nPeak chunks: {10}\
+		\nDrains: {11}\
+		\nReclaims: {12}")
 		, FText::AsNumber(ArchetypeDebugData.ArchetypeStats.EntitiesCount)
 		, FText::AsMemory(ArchetypeDebugData.ArchetypeStats.BytesPerEntity)
 		, FText::AsNumber(ArchetypeDebugData.ArchetypeStats.EntitiesCountPerChunk)
@@ -76,6 +81,11 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 			? static_cast<float>(ArchetypeDebugData.ArchetypeStats.WastedEntityMemory) * 100.f / ArchetypeDebugData.ArchetypeStats.AllocatedSize
 			: 0.f))
 		, FText::AsMemory(ArchetypeDebugData.ArchetypeStats.SparseElementsBookkeepingSize)
+		, FText::AsMemory(ArchetypeDebugData.ArchetypeStats.BookkeepingSize)
+		, FText::AsNumber(ArchetypeDebugData.ArchetypeStats.PeakEntitiesCount)
+		, FText::AsNumber(ArchetypeDebugData.ArchetypeStats.PeakChunksCount)
+		, FText::AsNumber(ArchetypeDebugData.ArchetypeStats.DrainCount)
+		, FText::AsNumber(ArchetypeDebugData.ArchetypeStats.ReclaimCount)
 	);
 
 	Box->AddSlot()

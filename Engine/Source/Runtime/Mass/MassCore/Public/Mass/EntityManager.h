@@ -11,6 +11,7 @@
 #include "Mass/ObserverManager.h"
 #include "Containers/MpscQueue.h"
 #include "Templates/FunctionFwd.h"
+#include "Templates/UniquePtr.h"
 #include "Mass/EntityManagerStorage.h"
 #include "Mass/EntityManagerConstants.h"
 #include "Mass/ArchetypeGroup.h"
@@ -38,6 +39,7 @@ struct FMassArchetypeData;
 struct FMassCommandBuffer;
 struct FMassArchetypeEntityCollection;
 class FOutputDevice;
+class IConsoleVariable;
 struct FMassDebugger;
 struct FMassFragmentRequirements;
 enum class EMassFragmentAccess : uint8;
@@ -50,6 +52,7 @@ namespace UE::Mass
 	namespace Private
 	{
 		struct FEntityStorageInitializer;
+		class FDrainedArchetypeList;
 	} // namespace Private
 	namespace ObserverManager
 	{
@@ -983,6 +986,44 @@ public:
 		return QueryCacheFullRebuildSerial.load(std::memory_order_relaxed);
 	}
 
+	/**
+	 * Gives this manager its own archetype memory reclaim settings in place of the mass.ArchetypeMemoryReclaim console
+	 * variables: while enabled, its drained archetypes release their slack once they keep more than BudgetBytes in total.
+	 * Takes effect at once, including for archetypes that drained while the feature was off, and disabling restores the slack
+	 * released so far. Called while the manager is processing, it only stores the settings, which take full effect at the next
+	 * settings change.
+	 */
+	UE_API void SetArchetypeMemoryReclaimOverride(bool bEnabled, int64 BudgetBytes);
+
+	/**
+	 * Returns this manager to the mass.ArchetypeMemoryReclaim console variables, with the same timing as
+	 * SetArchetypeMemoryReclaimOverride.
+	 */
+	UE_API void ClearArchetypeMemoryReclaimOverride();
+
+	/** @return the slack, in bytes, that this manager's drained archetypes keep within the reclaim budget. */
+	UE_API int64 GetRetainedArchetypeSlack() const;
+
+	/**
+	 * Calls Function for every initialized entity manager that still pins, skipping any already in its destructor. The registry
+	 * lock is held throughout, so no manager can finish deinitializing while Function uses it, and Function must not initialize
+	 * or deinitialize a manager, or iterate the managers again, which includes FMassDebugger::GetActiveEntityManagers.
+	 * A manager may not have run PostInitialize yet, and every manager's Initialize and Deinitialize wait on the lock, so
+	 * Function should only touch archetypes and stay short.
+	 */
+	static UE_API void ForEachInitializedEntityManager(TFunctionRef<void(FMassEntityManager&)> Function);
+
+	struct FArchetypeReclaimResult
+	{
+		/** Slack released, in bytes. */
+		int64 ReleasedBytes = 0;
+		/** Number of archetypes that released anything. */
+		int32 ArchetypeCount = 0;
+	};
+
+	/** Releases the slack of every drained archetype, regardless of the archetype memory reclaim settings. */
+	UE_API FArchetypeReclaimResult ReclaimDrainedArchetypeSlack();
+
 private:
 	/** Not for general use - call sites are limited to FMassEntityQuery's cache management (see the friend
 	 *  declaration). A stray call is expensive rather than merely wrong: with incremental graph invalidation
@@ -1675,6 +1716,35 @@ private:
 
 	bool DebugDoCollectionsOverlapCreationContext(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections) const;
 
+	/**
+	 * Called before adding or moving entities into Archetype. A drained archetype leaves the drained list, and while reclaim is
+	 * enabled reserves for its peak.
+	 */
+	void PrepareArchetypeForAdd(FMassArchetypeData& Archetype);
+
+	/**
+	 * Called after removing or moving entities out of Archetype. While reclaim is enabled, an archetype left empty releases its
+	 * slack at once if that alone exceeds the budget, and otherwise joins the drained list, which then trims to the budget.
+	 * Only reached through the synchronous API, which never runs during processing, so it does not check IsProcessing.
+	 */
+	void HandleArchetypeRemoval(FMassArchetypeData& Archetype);
+
+	/**
+	 * While reclaim is enabled, adds every empty archetype not yet on the drained list, including those that emptied while it
+	 * was off, then releases the least recently drained ones until the total fits the budget. While it is disabled, restores
+	 * every archetype's capacity to its peaks. Does nothing while processing.
+	 */
+	void ApplyArchetypeMemoryReclaimSettings();
+
+	/** @return the override's setting when one is set, mass.ArchetypeMemoryReclaim.Enabled otherwise. */
+	bool IsArchetypeMemoryReclaimEnabled() const;
+
+	/** @return the override's budget when one is set, mass.ArchetypeMemoryReclaim.BudgetMiB otherwise, in bytes and never negative. */
+	int64 GetArchetypeMemoryReclaimBudgetBytes() const;
+
+	/** Change callback of the mass.ArchetypeMemoryReclaim console variables. Applies them to every live manager that has no override. */
+	static void OnArchetypeMemoryReclaimSettingsChanged(IConsoleVariable* Variable);
+
 private:
 
 	friend struct UE::Mass::Private::FEntityStorageInitializer;
@@ -1808,6 +1878,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Stores sparse elements instances. Not accessible from outside on purpose. */
 	UE::Mass::FSparseElementsStorage SparseElementsStorage;
+
+	/** Drained archetypes still holding slack. Held by pointer since its type is private to the module. */
+	TUniquePtr<UE::Mass::Private::FDrainedArchetypeList> DrainedArchetypes;
+
+	/** Archetype memory reclaim settings used in place of the console variables while bHasArchetypeMemoryReclaimOverride is set. */
+	bool bHasArchetypeMemoryReclaimOverride = false;
+	bool bArchetypeMemoryReclaimOverrideEnabled = false;
+	int64 ArchetypeMemoryReclaimOverrideBudgetBytes = 0;
 
 	TMap<const FName, const int32> GroupNameToTypeIndex;
 	// @todo we'll probably have some "GroupTypeInformation" here in the future

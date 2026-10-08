@@ -372,6 +372,9 @@ private:
 	void FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
 	void Reset();
 
+	/** Gives the editor entity manager the reclaim settings from the TEDS.Feature.TableMemoryReclaim console variables. */
+	void ApplyTableMemoryReclaimSettings();
+
 	void TickCooperativeTasks();
 
 	struct FFactoryTypePair
@@ -399,6 +402,8 @@ private:
 	UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate OnUpdateCompletedDelegate;
 	FDelegateHandle OnPreMassTickHandle;
 	FDelegateHandle OnPostMassTickHandle;
+	FDelegateHandle OnTableMemoryReclaimEnabledChangedHandle;
+	FDelegateHandle OnTableMemoryReclaimBudgetChangedHandle;
 
 	struct FCooperativeTask
 	{

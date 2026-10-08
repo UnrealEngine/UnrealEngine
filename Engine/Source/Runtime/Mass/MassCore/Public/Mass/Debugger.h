@@ -57,6 +57,16 @@ namespace UE::Mass::Debug
 		 * carry no sparse elements.
 		 */
 		SIZE_T SparseElementsBookkeepingSize = 0;
+		/** Everything in AllocatedSize except the chunk buffers. Includes SparseElementsBookkeepingSize. */
+		SIZE_T BookkeepingSize = 0;
+		/** Highest number of entities the archetype has hosted at once. */
+		int32 PeakEntitiesCount = 0;
+		/** Highest number of chunks the archetype has had at once. */
+		int32 PeakChunksCount = 0;
+		/** Number of times the archetype went from hosting entities to hosting none. */
+		int32 DrainCount = 0;
+		/** Number of times the archetype released its slack after draining. */
+		int32 ReclaimCount = 0;
 	};
 
 	using FProcessorProviderFunction = TFunction<void(TArray<const UMassProcessor*>&)>;
@@ -321,7 +331,8 @@ struct FMassDebugger
 
 	/**
 	 * Registers the given ProviderFunction with the existing FEnvironment associated with the provided EntityManager.
-	 * If one doesn't exist yet, it will be created (i.e. will automatically call RegisterEntityManager() with the provided EntityManager).
+	 * If one doesn't exist yet, it will be created, and RegisterEntityManager() reuses it once the manager initializes. Until
+	 * then the manager is not returned by GetActiveEntityManagers().
 	 * The function will be called during data collection for the given FEnvironment.
 	 * NOTE: there's no UnregisterProcessorDataProvider, the registered providers will automatically get removed along with
 	 * the rest of the data associated with the relevant EntityManager as part of UnregisterEntityManager call.
@@ -329,7 +340,8 @@ struct FMassDebugger
 	static UE_API void RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const UE::Mass::Debug::FProcessorProviderFunction& ProviderFunction);
 
 	/**
-	 * Every registered entity manager still alive, pinned while the registration lock is held.
+	 * Every initialized entity manager still alive, in no particular order, pinned while the manager registry is locked.
+	 * Managers known to the debugger only through RegisterProcessorDataProvider are left out.
 	 * Prefer this to GetEnvironments() unless the caller needs an FEnvironment's own state: the returned handles
 	 * outlive any concurrent registration, whereas the view does not.
 	 */
