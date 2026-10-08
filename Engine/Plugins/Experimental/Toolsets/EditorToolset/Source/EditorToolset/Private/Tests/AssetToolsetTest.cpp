@@ -29,6 +29,7 @@
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

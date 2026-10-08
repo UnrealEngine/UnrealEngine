@@ -9,6 +9,7 @@
 #include "Misc/Paths.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/Package.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 

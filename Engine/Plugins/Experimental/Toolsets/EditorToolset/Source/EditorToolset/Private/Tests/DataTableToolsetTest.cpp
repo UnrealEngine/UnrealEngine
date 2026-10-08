@@ -16,6 +16,7 @@
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UserDefinedStructToolset.h"
 

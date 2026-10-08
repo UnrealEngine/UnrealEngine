@@ -40,6 +40,7 @@
 #include "Misc/Paths.h"
 #include "ObjectTools.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
