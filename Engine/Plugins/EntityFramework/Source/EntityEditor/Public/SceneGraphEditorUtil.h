@@ -187,6 +187,17 @@ namespace UE::SceneGraphEditorUtil
 	ENTITYEDITOR_API void LogOverrides(TNonNullPtr<UObject> InObject, EOverrideDescsOptions InOptions);
 
 	/**
+	 * Whether a prefab class can be opened in the prefab editor: source prefabs for editing, cooked prefabs read only.
+	 */
+	ENTITYEDITOR_API bool CanOpenPrefabClassEditor(const UClass* PrefabClass);
+
+	/**
+	 * Open a prefab class in the prefab editor, read only when its asset can't be edited (cooked prefabs).
+	 * Returns false when there is nothing to open.
+	 */
+	ENTITYEDITOR_API bool OpenPrefabClassEditor(const UClass* PrefabClass);
+
+	/**
 	 * Check if the given entity has a prefab, and it is possible to open it in the prefab editor
 	 */
 	bool CanOpenPrefabEditor(TNotNull<const verse::entity*> Entity);

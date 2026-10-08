@@ -36,16 +36,15 @@ namespace TypedElementPrefabWidgetHelpers
 {
 	using namespace UE::Editor::DataStorage;
 
-	UBlueprint* GetPrefabSuperclassBlueprint(TObjectPtr<const UClass> Prefab)
+	const UClass* GetPrefabSuperclass(TObjectPtr<const UClass> Prefab)
 	{
-		if (IsValid(Prefab))
-		{
-			if (const UClass* SuperClass = Prefab->GetSuperClass())
-			{
-				return UBlueprint::GetBlueprintFromClass(SuperClass);
-			}
-		}
-		return nullptr;
+		return IsValid(Prefab) ? Prefab->GetSuperClass() : nullptr;
+	}
+
+	// Root rows link to the superclass, since the prefab itself is already open
+	const UClass* GetPrefabClassToOpen(TObjectPtr<const UClass> Prefab, bool bIsRootRow)
+	{
+		return bIsRootRow ? GetPrefabSuperclass(Prefab) : Prefab.Get();
 	}
 
 	// Similar to FTypeInfoWidgetSorter but sorts on the same Verse-cased strings shown in the row widget.
@@ -223,13 +222,9 @@ TSharedRef<SWidget> FTypedElementPrefabWidgetConstructor::CreatePrefabHyperlinkW
 				SNew(SHyperlink)
 				.IsEnabled(TAttribute<bool>::CreateLambda([DataStorage, TargetRow, IsRootRow]() -> bool
 					{
-						// Enabled for all non-root rows, and for root rows that have a superclass to navigate up to
-						if (!IsRootRow())
-						{
-							return true;
-						}
 						const FPrefabColumn* PrefabColumn = DataStorage->GetColumn<FPrefabColumn>(TargetRow);
-						return PrefabColumn && TypedElementPrefabWidgetHelpers::GetPrefabSuperclassBlueprint(PrefabColumn->Prefab) != nullptr;
+						return PrefabColumn
+							&& UE::SceneGraphEditorUtil::CanOpenPrefabClassEditor(TypedElementPrefabWidgetHelpers::GetPrefabClassToOpen(PrefabColumn->Prefab, IsRootRow()));
 					}))
 				.Text(Binder.BindData(&FPrefabColumn::Prefab, [IsRootRow](TObjectPtr<const UClass> Prefab) -> FText
 					{
@@ -250,41 +245,26 @@ TSharedRef<SWidget> FTypedElementPrefabWidgetConstructor::CreatePrefabHyperlinkW
 					}))
 				.ToolTipText(Binder.BindData(&FPrefabColumn::Prefab, [IsRootRow](TObjectPtr<const UClass> Prefab) -> FText
 					{
-						if (IsRootRow())
+						const bool bIsRootRow = IsRootRow();
+						const UClass* PrefabToOpen = TypedElementPrefabWidgetHelpers::GetPrefabClassToOpen(Prefab, bIsRootRow);
+						if (!UE::SceneGraphEditorUtil::CanOpenPrefabClassEditor(PrefabToOpen))
 						{
-							if (const UBlueprint* SuperclassBlueprint = TypedElementPrefabWidgetHelpers::GetPrefabSuperclassBlueprint(Prefab))
-							{
-								return FText::Format(LOCTEXT("Prefab_Tooltip_OpenSuperclass", "Click to open superclass prefab '{0}'"),
-									FText::FromString(SuperclassBlueprint->GetName()));
-							}
-							return LOCTEXT("Prefab_Tooltip_AlreadyOpenFallback", "This prefab is already open in the Prefab Editor.");
+							return bIsRootRow
+								? LOCTEXT("Prefab_Tooltip_AlreadyOpenFallback", "This prefab is already open in the Prefab Editor.")
+								: LOCTEXT("PrefabInvalid_Tooltip", "Prefab can't be located");
 						}
-						if (const UBlueprint* PrefabBlueprint = UBlueprint::GetBlueprintFromClass(Prefab))
-						{
-							return FText::Format(LOCTEXT("Prefab_Tooltip", "Click to open prefab '{0}'"), FText::FromString(PrefabBlueprint->GetName()));
-						}
-						return LOCTEXT("PrefabInvalid_Tooltip", "Prefab can't be located");
+
+						const FText PrefabName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(PrefabToOpen);
+						return bIsRootRow
+							? FText::Format(LOCTEXT("Prefab_Tooltip_OpenSuperclass", "Click to open superclass prefab '{0}'"), PrefabName)
+							: FText::Format(LOCTEXT("Prefab_Tooltip", "Click to open prefab '{0}'"), PrefabName);
 					}))
 				.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
 				.OnNavigate_Lambda([DataStorage, TargetRow, IsRootRow]()
 				{
 					if (const FPrefabColumn* NavPrefabColumn = DataStorage->GetColumn<FPrefabColumn>(TargetRow))
 					{
-						if (IsRootRow())
-						{
-							// Root navigates up to the superclass prefab, since the instance is already open.
-							if (UBlueprint* SuperclassBlueprint = TypedElementPrefabWidgetHelpers::GetPrefabSuperclassBlueprint(NavPrefabColumn->Prefab))
-							{
-								GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SuperclassBlueprint);
-							}
-						}
-						else
-						{
-							if (UBlueprint* PrefabBlueprint = UBlueprint::GetBlueprintFromClass(NavPrefabColumn->Prefab))
-							{
-								GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(PrefabBlueprint);
-							}
-						}
+						UE::SceneGraphEditorUtil::OpenPrefabClassEditor(TypedElementPrefabWidgetHelpers::GetPrefabClassToOpen(NavPrefabColumn->Prefab, IsRootRow()));
 					}
 				})
 			];

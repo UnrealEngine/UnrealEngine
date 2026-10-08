@@ -3021,16 +3021,7 @@ void FEntityPrefabToolkit::OpenSuperclassInPrefabEditor() const
 {
 	if (const UClass* GeneratedClass = GetPrefabGeneratedClass())
 	{
-		if (UClass* SuperClass = GeneratedClass->GetSuperClass())
-		{
-			// Prefer the superclass's own Blueprint asset when it's still live (uncooked); otherwise the
-			// superclass is itself a cooked prefab asset that can be opened directly
-			UObject* AssetToOpen = SuperClass->ClassGeneratedBy ? ToRawPtr(SuperClass->ClassGeneratedBy) : static_cast<UObject*>(SuperClass);
-			if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-			{
-				AssetEditorSubsystem->OpenEditorForAsset(AssetToOpen);
-			}
-		}
+		UE::SceneGraphEditorUtil::OpenPrefabClassEditor(GeneratedClass->GetSuperClass());
 	}
 }
 
@@ -3038,11 +3029,7 @@ bool FEntityPrefabToolkit::CanOpenSuperclassInPrefabEditor() const
 {
 	if (const UClass* GeneratedClass = GetPrefabGeneratedClass())
 	{
-		if (const UClass* SuperClass = GeneratedClass->GetSuperClass())
-		{
-			// Openable either via its live Blueprint asset, or if cooked, directly as the bare generated class
-			return SuperClass->ClassGeneratedBy != nullptr || Cast<UBlueprintGeneratedClass>(SuperClass) != nullptr;
-		}
+		return UE::SceneGraphEditorUtil::CanOpenPrefabClassEditor(GeneratedClass->GetSuperClass());
 	}
 	return false;
 }

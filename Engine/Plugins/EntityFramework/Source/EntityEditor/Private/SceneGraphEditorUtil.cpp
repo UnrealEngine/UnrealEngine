@@ -31,6 +31,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
 #include "Entity.h"
@@ -68,27 +69,25 @@
 
 namespace UE::SceneGraphEditorUtilLocals
 {
-	UBlueprint* GetEntityBlueprint(TNotNull<const verse::entity*> Entity)
+	// The prefab class an entity opens: its own class for instances, or the superclass for a prefab's CDO
+	const UClass* GetEntityPrefabClass(TNotNull<const verse::entity*> Entity)
 	{
-		if (!Entity->HasAnyFlags(RF_ClassDefaultObject))
+		return Entity->HasAnyFlags(RF_ClassDefaultObject) ? Entity->GetClass()->GetSuperClass() : Entity->GetClass();
+	}
+
+	// The asset that opens a prefab class: its Blueprint for source prefabs, or the generated class itself for cooked prefabs.
+	// Null for anything GetPrefabType doesn't treat as a Blueprint prefab.
+	UObject* GetPrefabClassAssetToOpen(const UClass* PrefabClass)
+	{
+		if (!IsValid(PrefabClass) || UE::SceneGraphUtil::GetPrefabType(const_cast<UClass*>(PrefabClass)) != UE::SceneGraphUtil::EPrefabType::BluePrint)
 		{
-			if (UClass* EntityClass = Entity->GetClass())
-			{
-				if (EntityClass->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
-				{
-					return UBlueprint::GetBlueprintFromClass(EntityClass);
-				}
-			}
+			return nullptr;
 		}
-		else if(UClass* EntitySuperClass = Entity->GetClass()->GetSuperClass())
+		if (UBlueprint* PrefabBlueprint = UBlueprint::GetBlueprintFromClass(PrefabClass))
 		{
-			if (EntitySuperClass->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
-			{
-				return UBlueprint::GetBlueprintFromClass(EntitySuperClass);
-			}
+			return PrefabBlueprint;
 		}
-		
-		return nullptr;
+		return const_cast<UBlueprintGeneratedClass*>(Cast<UBlueprintGeneratedClass>(PrefabClass));
 	}
 	
 	/** Resets all entity proxy actors and proxy components of Entity and its descendants. */
@@ -651,17 +650,35 @@ void UE::SceneGraphEditorUtil::CreatePrefabSubclass(const UBlueprint* Prefab, co
 	FGameProjectGenerationModule::Get().OpenAddBlueprintToProjectDialog(DialogSettings);
 }
 
+bool UE::SceneGraphEditorUtil::CanOpenPrefabClassEditor(const UClass* PrefabClass)
+{
+	return UE::SceneGraphEditorUtilLocals::GetPrefabClassAssetToOpen(PrefabClass) != nullptr;
+}
+
+bool UE::SceneGraphEditorUtil::OpenPrefabClassEditor(const UClass* PrefabClass)
+{
+	UObject* AssetToOpen = UE::SceneGraphEditorUtilLocals::GetPrefabClassAssetToOpen(PrefabClass);
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	if (!AssetToOpen || !AssetEditorSubsystem)
+	{
+		return false;
+	}
+
+	// Compiled Blueprint classes (cooked prefabs) only support being opened read only
+	const EAssetTypeActivationOpenedMethod OpenMethod = AssetEditorSubsystem->CanOpenEditorForAsset(AssetToOpen, EAssetTypeActivationOpenedMethod::Edit, nullptr)
+		? EAssetTypeActivationOpenedMethod::Edit
+		: EAssetTypeActivationOpenedMethod::View;
+	return AssetEditorSubsystem->OpenEditorForAsset(AssetToOpen, EToolkitMode::Standalone, TSharedPtr<IToolkitHost>(), /*bShowProgressWindow=*/ true, OpenMethod);
+}
+
 bool UE::SceneGraphEditorUtil::CanOpenPrefabEditor(TNotNull<const verse::entity*> Entity)
 {
-	return UE::SceneGraphEditorUtilLocals::GetEntityBlueprint(Entity) != nullptr;
+	return CanOpenPrefabClassEditor(UE::SceneGraphEditorUtilLocals::GetEntityPrefabClass(Entity));
 }
-	
+
 void UE::SceneGraphEditorUtil::OpenPrefabEditor(TNotNull<const verse::entity*> Entity)
 {
-	if (UBlueprint* Blueprint = UE::SceneGraphEditorUtilLocals::GetEntityBlueprint(Entity))
-	{
-		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
-	}
+	OpenPrefabClassEditor(UE::SceneGraphEditorUtilLocals::GetEntityPrefabClass(Entity));
 }
 
 bool UE::SceneGraphEditorUtil::HasPrefabOverride(TNotNull<const verse::entity*> Entity)
