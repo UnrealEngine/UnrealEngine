@@ -30,9 +30,9 @@ namespace EpicGames.UHT.Utils
 		/// Read the given source file
 		/// </summary>
 		/// <param name="filePath">File path</param>
-		/// <param name="fragment">Read fragment information</param>
+		/// <param name="output">Contents of the file</param>
 		/// <returns>True if the file was read</returns>
-		public bool ReadSource(string filePath, out UhtSourceFragment fragment);
+		public bool ReadSource(string filePath, out StringView output);
 
 		/// <summary>
 		/// Read the given source file
@@ -97,7 +97,7 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <inheritdoc/>
-		public bool ReadSource(string filePath, out UhtSourceFragment fragment)
+		public bool ReadSource(string filePath, out StringView output)
 		{
 			string? dirName = Path.GetDirectoryName(filePath);
 			if (!String.IsNullOrEmpty(dirName))
@@ -108,7 +108,7 @@ namespace EpicGames.UHT.Utils
 					EnsureParsedFile(filePath, fileMeta, FileDirection.Source);
 					if (!fileMeta.Failed)
 					{
-						fragment = new UhtSourceFragment { SourceFile = null, FilePath = filePath, LineNumber = 0, Data = fileMeta.Contents };
+						output = fileMeta.Contents;
 						return true;
 					}
 				}
@@ -116,10 +116,10 @@ namespace EpicGames.UHT.Utils
 
 			if (ReadFile(filePath, out StringView data))
 			{
-				fragment = new UhtSourceFragment { SourceFile = null, FilePath = filePath, LineNumber = 0, Data = data };
+				output = data;
 				return true;
 			}
-			fragment = new UhtSourceFragment { SourceFile = null, FilePath = String.Empty, LineNumber = 0, Data = new StringView() };
+			output = new();
 			return false;
 		}
 
@@ -339,7 +339,7 @@ namespace EpicGames.UHT.Utils
 			int workerCount = Math.Clamp(Environment.ProcessorCount, 8, 32);
 			for (int i = 0; i < workerCount; i++)
 			{
-				_ = Task.Run(Worker);
+				_ = Task.Run(AsyncWorker);
 			}
 
 			foreach (string file in sourceFiles)
@@ -507,7 +507,7 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-		private async Task Worker()
+		private async Task AsyncWorker()
 		{
 			ChannelReader<(string FilePath, object Meta, FileDirection Direction)> reader = _channel!.Reader;
 			while (await reader.WaitToReadAsync())

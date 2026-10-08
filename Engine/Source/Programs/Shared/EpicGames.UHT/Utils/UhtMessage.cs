@@ -67,31 +67,6 @@ namespace EpicGames.UHT.Utils
 		/// File path of the file being parsed
 		/// </summary>
 		string MessageFilePath { get; }
-
-		/// <summary>
-		/// The full file path of being parsed
-		/// </summary>
-		string MessageFullFilePath { get; }
-
-		/// <summary>
-		/// If true, the source is a source fragment from the testing harness
-		/// </summary>
-		bool MessageIsFragment { get; }
-
-		/// <summary>
-		/// If this is a fragment, this is the container file path of the fragment
-		/// </summary>
-		string MessageFragmentFilePath { get; }
-
-		/// <summary>
-		/// If this is a fragment, this is the container full file path of the fragment
-		/// </summary>
-		string MessageFragmentFullFilePath { get; }
-
-		/// <summary>
-		/// If this is a fragment, this is the line number in the container file where the fragment is defined.
-		/// </summary>
-		int MessageFragmentLineNumber { get; }
 	}
 
 	/// <summary>
@@ -323,16 +298,6 @@ namespace EpicGames.UHT.Utils
 		#region IUHTMessageSource implementation
 		/// <inheritdoc/>
 		public string MessageFilePath => _filePath;
-		/// <inheritdoc/>
-		public string MessageFullFilePath => _filePath;
-		/// <inheritdoc/>
-		public bool MessageIsFragment => false;
-		/// <inheritdoc/>
-		public string MessageFragmentFilePath => "";
-		/// <inheritdoc/>
-		public string MessageFragmentFullFilePath => "";
-		/// <inheritdoc/>
-		public int MessageFragmentLineNumber => -1;
 		#endregion
 
 		private readonly string _filePath;

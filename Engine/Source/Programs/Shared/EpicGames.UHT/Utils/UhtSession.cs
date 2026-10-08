@@ -30,34 +30,6 @@ namespace EpicGames.UHT.Utils
 {
 
 	/// <summary>
-	/// To support the testing framework, source files can be containing in other source files.  
-	/// A source fragment represents this possibility.
-	/// </summary>
-	public struct UhtSourceFragment
-	{
-
-		/// <summary>
-		/// When not null, this source comes from another source file
-		/// </summary>
-		public UhtSourceFile? SourceFile { get; set; }
-
-		/// <summary>
-		/// The file path of the source
-		/// </summary>
-		public string FilePath { get; set; }
-
-		/// <summary>
-		/// The line number of the fragment in the containing source file.
-		/// </summary>
-		public int LineNumber { get; set; }
-
-		/// <summary>
-		/// Data of the source file
-		/// </summary>
-		public StringView Data { get; set; }
-	}
-
-	/// <summary>
 	/// A structure that represents an engine version.
 	/// </summary>
 	public struct EngineVersion
@@ -753,11 +725,6 @@ namespace EpicGames.UHT.Utils
 		public bool WarningsAsErrors { get; set; } = false;
 
 		/// <summary>
-		/// If true, include relative file paths in the log file
-		/// </summary>
-		public bool RelativePathInLog { get; set; } = false;
-
-		/// <summary>
 		/// If true, use concurrent tasks to run UHT
 		/// </summary>
 		public bool GoWide { get; set; } = true;
@@ -1024,7 +991,6 @@ namespace EpicGames.UHT.Utils
 		/// Structs that wish to use fast array serialization must derive from this types
 		/// </summary>
 		public UhtScriptStruct? FFastArraySerializer { get; internal set; } = null;
-
 
 		/// <summary>
 		/// After headers are parsed, return the INotifyFieldValueChanged interface.  There is no requirement 
@@ -1664,11 +1630,11 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="filePath">Full or relative file path</param>
 		/// <returns>Information about the read source</returns>
-		public UhtSourceFragment ReadSource(string filePath)
+		public StringView ReadSource(string filePath)
 		{
-			if (FileManager!.ReadSource(filePath, out UhtSourceFragment fragment))
+			if (FileManager!.ReadSource(filePath, out StringView output))
 			{
-				return fragment;
+				return output;
 			}
 			throw new UhtException($"File not found '{filePath}'");
 		}
@@ -1870,7 +1836,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public void LogMessages()
 		{
-			Task? messageTask = null;
+			Task? messageTask;
 			lock (_messagesLock)
 			{
 				messageTask = _messageTask;
@@ -1890,7 +1856,7 @@ namespace EpicGames.UHT.Utils
 		{
 			while (true)
 			{
-				UhtMessage[]? messageArray = null;
+				UhtMessage[]? messageArray;
 				lock (_messagesLock)
 				{
 					messageArray = [.. _messages];
@@ -1941,28 +1907,12 @@ namespace EpicGames.UHT.Utils
 					break;
 			}
 
-			GetMessageParts(msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message);
-			Logger.Log(logLevel, KnownLogEvents.UHT, "{File}({Line}){FileFragment}: {Severity}: {Message}",
+			GetMessageParts(msg, out string filePath, out int lineNumber, out string severity, out string message);
+			Logger.Log(logLevel, KnownLogEvents.UHT, "{File}({Line}): {Severity}: {Message}",
 				new FileReference(filePath),
 				new LogValue(LogValueType.LineNumber, lineNumber.ToString()),
-				fragmentPath,
 				new LogValue(LogValueType.Severity, severity),
 				new LogValue(LogValueType.Message, message));
-		}
-
-		/// <summary>
-		/// Return all of the messages into a list
-		/// </summary>
-		/// <returns>List of all the messages</returns>
-		public List<string> CollectMessages()
-		{
-			List<string> messages = [];
-			foreach (UhtMessage msg in FetchOrderedMessages())
-			{
-				GetMessageParts(msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message);
-				messages.Add($"{filePath}({lineNumber}){fragmentPath}: {severity}: {message}");
-			}
-			return messages;
 		}
 
 		/// <summary>
@@ -1977,7 +1927,7 @@ namespace EpicGames.UHT.Utils
 				messages.AddRange(_messages);
 				_messages.Clear();
 			}
-			return messages.OrderBy(context => context.FilePath).ThenBy(context => context.LineNumber + context.MessageSource?.MessageFragmentLineNumber);
+			return messages.OrderBy(context => context.FilePath).ThenBy(context => context.LineNumber);
 		}
 
 		/// <summary>
@@ -1986,13 +1936,11 @@ namespace EpicGames.UHT.Utils
 		/// <param name="msg">Message being consider</param>
 		/// <param name="filePath">Full path of file where error happened</param>
 		/// <param name="lineNumber">Line number where error happened</param>
-		/// <param name="fragmentPath">For multi-part files (test harness), the inner file</param>
 		/// <param name="severity">Severity of the error</param>
 		/// <param name="message">Text of the message</param>
-		private void GetMessageParts(UhtMessage msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message)
+		private static void GetMessageParts(UhtMessage msg, out string filePath, out int lineNumber, out string severity, out string message)
 		{
 			filePath = "";
-			fragmentPath = "";
 			lineNumber = msg.LineNumber;
 			if (msg.FilePath != null)
 			{
@@ -2000,30 +1948,7 @@ namespace EpicGames.UHT.Utils
 			}
 			else if (msg.MessageSource != null)
 			{
-				if (msg.MessageSource.MessageIsFragment)
-				{
-					if (RelativePathInLog)
-					{
-						filePath = msg.MessageSource.MessageFragmentFilePath;
-					}
-					else
-					{
-						filePath = msg.MessageSource.MessageFragmentFullFilePath;
-					}
-					fragmentPath = $"[{msg.MessageSource.MessageFilePath}]";
-					lineNumber += msg.MessageSource.MessageFragmentLineNumber;
-				}
-				else
-				{
-					if (RelativePathInLog)
-					{
-						filePath = msg.MessageSource.MessageFilePath;
-					}
-					else
-					{
-						filePath = msg.MessageSource.MessageFullFilePath;
-					}
-				}
+				filePath = msg.MessageSource.MessageFilePath;
 			}
 
 			if (String.IsNullOrEmpty(filePath))

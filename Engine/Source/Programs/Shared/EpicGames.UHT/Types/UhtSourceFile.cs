@@ -13,7 +13,6 @@ namespace EpicGames.UHT.Types
 	public class UhtSourceFile : IUhtMessageSite, IUhtMessageSource
 	{
 		private readonly UhtSimpleMessageSite _messageSite;
-		private UhtSourceFragment _sourceFragment;
 
 		/// <summary>
 		/// The session associated with the source
@@ -33,22 +32,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// The contents of the source file
 		/// </summary>
-		public StringView Data => _sourceFragment.Data;
-
-		/// <summary>
-		/// If this source is from a fragment, the original source file
-		/// </summary>
-		public UhtSourceFile? FragmentSourceFile => _sourceFragment.SourceFile;
-
-		/// <summary>
-		/// If this source is from a fragment, the starting line of the fragment
-		/// </summary>
-		public int FragmentLineNumber => _sourceFragment.LineNumber;
-
-		/// <summary>
-		/// Full file path of the source file
-		/// </summary>
-		public string FullFilePath => _sourceFragment.FilePath;
+		public StringView Data { get; internal set; } = new();
 
 		#region IUHTMessageSite implementation
 		/// <inheritdoc/>
@@ -64,21 +48,6 @@ namespace EpicGames.UHT.Types
 		#region IUHTMessageSource implementation
 		/// <inheritdoc/>
 		public string MessageFilePath => FilePath;
-
-		/// <inheritdoc/>
-		public string MessageFullFilePath => FullFilePath;
-
-		/// <inheritdoc/>
-		public bool MessageIsFragment => FragmentSourceFile != null;
-
-		/// <inheritdoc/>
-		public string MessageFragmentFilePath => FragmentSourceFile != null ? FragmentSourceFile.MessageFilePath : "";
-
-		/// <inheritdoc/>
-		public string MessageFragmentFullFilePath => FragmentSourceFile != null ? FragmentSourceFile.MessageFullFilePath : "";
-
-		/// <inheritdoc/>
-		public int MessageFragmentLineNumber => FragmentLineNumber;
 		#endregion
 
 		/// <summary>
@@ -99,7 +68,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		public virtual void Read()
 		{
-			_sourceFragment = Session.ReadSource(FilePath);
+			Data = Session.ReadSource(FilePath);
 		}
 
 		/// <summary>
@@ -108,7 +77,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="source"></param>
 		public void SetSource(StringView source)
 		{
-			_sourceFragment = new() { SourceFile = this, FilePath = FilePath, LineNumber = 0, Data = source };
+			Data = source;
 		}
 	}
 }
