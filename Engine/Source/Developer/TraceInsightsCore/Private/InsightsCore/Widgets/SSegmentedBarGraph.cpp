@@ -98,27 +98,33 @@ void SSegmentedBarGraph::AddHorizontalSegment(TSharedRef<SHorizontalBox> Box, in
 	Box->AddSlot()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
-		.Padding(FMargin(1.0f, 1.0f))
+		.Padding(0.0f)
 		.FillWidth(TAttribute<float>::CreateSP(this, &SSegmentedBarGraph::GetSegmentSize, SegmentIndex))
 		[
 			SNew(SBorder)
-			.Padding(0.0f)
+			.Padding(1.0f)
 			.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(this, &SSegmentedBarGraph::GetSegmentColor, SegmentIndex)
+			.BorderBackgroundColor(this, &SSegmentedBarGraph::GetBorderColor, SegmentIndex)
 			.ToolTipText(this, &SSegmentedBarGraph::GetSegmentToolTipText, SegmentIndex)
 			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "NoBorder")
-				.ContentPadding(0.0f)
-				.IsFocusable(false)
-				.VAlign(VAlign_Center)
-				.OnClicked(this, &SSegmentedBarGraph::HandleSegmentClicked, SegmentIndex)
+				SNew(SBorder)
+				.Padding(0.0f)
+				.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(this, &SSegmentedBarGraph::GetSegmentColor, SegmentIndex)
 				[
-					SNew(STextBlock)
-					.Margin(FMargin(2.0f, 0.0f))
-					.ColorAndOpacity(this, &SSegmentedBarGraph::GetSegmentTextColor, SegmentIndex)
-					.Text(this, &SSegmentedBarGraph::GetSegmentText, SegmentIndex)
-					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "NoBorder")
+					.ContentPadding(0.0f)
+					.IsFocusable(false)
+					.VAlign(VAlign_Center)
+					.OnClicked(this, &SSegmentedBarGraph::HandleSegmentClicked, SegmentIndex)
+					[
+						SNew(STextBlock)
+						.Margin(FMargin(2.0f, 0.0f))
+						.ColorAndOpacity(this, &SSegmentedBarGraph::GetSegmentTextColor, SegmentIndex)
+						.Text(this, &SSegmentedBarGraph::GetSegmentText, SegmentIndex)
+						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					]
 				]
 			]
 		];
@@ -172,6 +178,18 @@ FSlateColor SSegmentedBarGraph::GetSegmentColor(int32 SegmentIndex) const
 		return FSlateColor(Color);
 	}
 	return FSlateColor(Segments[SegmentIndex]->GetColor());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FSlateColor SSegmentedBarGraph::GetBorderColor(int32 SegmentIndex) const
+{
+	TArrayView<const TSharedPtr<IBarGraphSegment>> Segments = GetSegments();
+	if (SegmentIndex < 0 || SegmentIndex >= Segments.Num())
+	{
+		return FSlateColor(FLinearColor::Transparent);
+	}
+	return FSlateColor(Segments[SegmentIndex]->GetBorderColor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

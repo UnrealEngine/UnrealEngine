@@ -204,6 +204,7 @@ private:
 	FText GetSegmentText(int32 SegmentIndex) const;
 	FText GetSegmentToolTipText(int32 SegmentIndex) const;
 	FSlateColor GetSegmentColor(int32 SegmentIndex) const;
+	FSlateColor GetBorderColor(int32 SegmentIndex) const;
 	FSlateColor GetSegmentTextColor(int32 SegmentIndex) const;
 	FReply HandleSegmentClicked(int32 SegmentIndex);
 

@@ -40,6 +40,14 @@ public:
 	 * Returns the color of the text displayed on the segment.
 	 */
 	virtual FLinearColor GetTextColor() const = 0;
+
+	/**
+	 * Returns the color of the outline drawn around the segment.
+	 */
+	virtual FLinearColor GetBorderColor() const
+	{
+		return FLinearColor::Transparent;
+	}
 };
 
 } // namespace UE::Insights
