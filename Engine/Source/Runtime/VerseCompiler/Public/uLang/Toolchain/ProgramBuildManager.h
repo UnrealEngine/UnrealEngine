@@ -74,6 +74,14 @@ public:
     UE_API ELinkerResult Link(const SBuildContext& BuildContext);
 
     UE_API void ResetSemanticProgram();
+
+    /**
+     * Frees the semantic program, cached VSTs and source project from the last Build(). Unlike
+     * ResetSemanticProgram() the core API is not repopulated; Build() resets it first. Call SetSourceProject()
+     * before building again.
+     */
+    UE_API void ReleaseCompilationArtifacts();
+
     const Verse::Vst::TNodePtr<Verse::Vst::Project>& GetProjectVst() const { return _Toolchain->GetProjectVst(); }
     void SetProjectVst(const Verse::Vst::TNodeRef<Verse::Vst::Project>& NewProject)
     {

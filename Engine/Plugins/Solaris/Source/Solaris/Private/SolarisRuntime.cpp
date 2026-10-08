@@ -994,8 +994,12 @@ void FSolarisRuntime::GatherCookedVersePackagesForHotReload(TSet<FName>* InExclu
 
 void FSolarisRuntime::ResetDebugDatabase()
 {
-	// Destroy debug database
+	// The debuggee holds its own reference; GetOrCreateDebugDatabase() hands it the new one.
 	DebugDatabase.Reset();
+	if (Debuggee)
+	{
+		Debuggee->SetDatabase(nullptr);
+	}
 }
 
 bool FSolarisRuntime::HasDebugDatabase() const

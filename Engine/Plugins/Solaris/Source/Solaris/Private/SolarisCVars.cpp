@@ -180,6 +180,12 @@ TAutoConsoleVariable<bool> Verse::CVarSuppressDiagnosticsOnAssetDigestBuild(
 	TEXT("If true, compile errors from a digest-only asset build are not reported and no build failure is raised; the digest is left for the next full build, which reports anything real.")
 );
 
+TAutoConsoleVariable<bool> Verse::CVarReleaseCompilationArtifactsAfterBuild(
+	TEXT("Verse.ReleaseCompilationArtifactsAfterBuild"),
+	true,
+	TEXT("If true, commandlets free the source project, semantic program and cached VST after each global Verse compile.")
+);
+
 TAutoConsoleVariable<bool> Verse::CVarAlwaysReflectModulesAsPublicHack(
 	TEXT("Verse.AlwaysReflectModulesAsPublicHack"),
 	true,

@@ -72,6 +72,12 @@ namespace Private
 {
 	struct FSolBuildResultsFactory;
 
+	// A switch rather than a call because plugin mounting compiles Verse before any commandlet runs.
+	static bool ShouldSkipRuntimeArtifacts()
+	{
+		return IsRunningCommandlet() && FParse::Param(FCommandLine::Get(), TEXT("VerseSkipRuntimeArtifacts"));
+	}
+
 	static bool ShouldGenerateAutoRTFMBytecode()
 	{
 #if WITH_EDITOR
@@ -172,6 +178,9 @@ private:
 	const TCHAR* GetCurrentProjectName() const;
 	AUTORTFM_DISABLE void IngestDeprecatedVerseTypeUsageMarkers(const FSolBuildResults& BuildResults);
 	AUTORTFM_DISABLE void IngestPersistentWeakMaps(FSolBuildResults& BuildResults);
+
+	/** Frees what the last Verse build left that this process will not read again. */
+	AUTORTFM_DISABLE void ReleaseVerseBuildMemory();
 
 	FString CurrentProjectName;
 
@@ -1228,6 +1237,19 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 
 	const uLang::SBuildParams::ELinkParam LinkParam = Params.LinkMode == ELinkMode::Complete ? uLang::SBuildParams::ELinkParam::RequireComplete : uLang::SBuildParams::ELinkParam::Default;
 	
+	// Without the AutoRTFM runtime the generated code is never executed transactionally.
+	const bool bSkipRuntimeArtifacts = Private::ShouldSkipRuntimeArtifacts();
+	const bool bAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled();
+	const bool bDefaultGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode();
+	const bool bGenerateAutoRTFMBytecode = bDefaultGenerateAutoRTFMBytecode && (!bSkipRuntimeArtifacts || bAutoRTFMRuntimeEnabled);
+	if (bSkipRuntimeArtifacts)
+	{
+		UE_LOGF(LogSolLoadCompiler, Display, "Skipping Verse runtime artifacts: no debug data, AutoRTFM bytecode %s (default %s, AutoRTFM runtime %s).",
+			bGenerateAutoRTFMBytecode ? "generated" : "skipped",
+			bDefaultGenerateAutoRTFMBytecode ? "generated" : "skipped",
+			bAutoRTFMRuntimeEnabled ? "enabled" : "disabled");
+	}
+
 	// Mark existing packages as external so they will not be rebuilt
 	FSolIdeBuildSettings BuildSettings{
 		.MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(),
@@ -1235,7 +1257,8 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 		.LinkSettings = LinkParam,
 		.bGenerateDigests = true,
 		.bGenerateCode = true,
-		.bGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode()};
+		.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode,
+		.bGenerateDebugData = !bSkipRuntimeArtifacts};
 	uLang::SBuildParams BuildParams{
 		._bGenerateDigests = BuildSettings.bGenerateDigests,
 		._bGenerateCode = BuildSettings.bGenerateCode,
@@ -1375,6 +1398,8 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 		BuildResults->NumPackagesCompiled = NumPackagesToCompile;
 	}
 
+	ReleaseVerseBuildMemory();
+
 	return NumPackagesToCompile;
 }
 
@@ -1451,6 +1476,42 @@ void FSolarisLoadCompilerModule::BuildAssetDigestInternal(const TSharedRef<FSolB
 	BuildAssetDigestComplete_Delegate.Broadcast(BuildResults, AssetDigestProject);
 
 	return;
+}
+
+void FSolarisLoadCompilerModule::ReleaseVerseBuildMemory()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisLoadCompilerModule::ReleaseVerseBuildMemory);
+
+	if (!IsRunningCommandlet())
+	{
+		return;
+	}
+
+	// The IDE outlives every build and shares the source project with this module, so both let go.
+	// Each build creates a new project, and the snapshot is only used for interactive-editor rollback.
+	if (EditorIde && Verse::CVarReleaseCompilationArtifactsAfterBuild.GetValueOnAnyThread())
+	{
+		UE_LOGF(LogSolLoadCompiler, Display, "Releasing Verse compilation artifacts held by the editor IDE.");
+		EditorIde->ReleaseCompilationArtifacts();
+		SourceProject.Reset();
+		SnapshotSourceProject.Reset();
+	}
+
+	if (!Private::ShouldSkipRuntimeArtifacts())
+	{
+		UE_LOGF(LogSolLoadCompiler, Log, "Keeping pending Verse link tasks: -VerseSkipRuntimeArtifacts was not passed.");
+		return;
+	}
+
+	TSharedPtr<ISolarisRuntime> Runtime = GetWorkingRuntime();
+	if (!Runtime)
+	{
+		return;
+	}
+
+	// The last build's FUObjectGenerator holds the build's state until a complete link; the registry keeps the types.
+	UE_LOGF(LogSolLoadCompiler, Display, "Discarding pending Verse link tasks.");
+	Runtime->DeleteAllLinkTasks();
 }
 
 bool FSolarisLoadCompilerModule::TryLink(const TSharedRef<FSolBuildResults>& BuildResults, bool bRequireCompleteLink)

@@ -237,6 +237,12 @@ namespace uLang
             this->_ProjectVst = NewProject;
         }
 
+        /** Drops the cached VST project. Any AST still referencing it dangles, so release the program first. */
+        void ResetProjectVst()
+        {
+            this->_ProjectVst.Reset();
+        }
+
         // Take localization information, i.e, it removes it from this object.
         UE_API TArray<FSolLocalizationInfo> TakeLocalizationInfo();
 

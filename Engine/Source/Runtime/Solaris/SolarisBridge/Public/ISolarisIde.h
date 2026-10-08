@@ -126,6 +126,7 @@ struct FSolIdeBuildSettings
     bool bGenerateCode : 1 = true;
     bool bGenerateAutoRTFMBytecode : 1 = true;
     bool bUObjectLeniency : 1 = false;
+    bool bGenerateDebugData : 1 = true;
 
     // If set to `true`, any un-qualified identifiers will be mutated to be qualified in-place.
     bool bQualifyIdentifiers : 1 = false;
@@ -240,6 +241,12 @@ public:
 	virtual bool BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics) = 0;
 
 	virtual TSharedRef<IVplHost> MakeVplFromDataSource(TSharedRef<ISolIdeDataSource> InDataSource) = 0;
+
+	/**
+	 * Frees the semantic program, cached VST and source project from the last BuildAll(). Call SetSourceProject()
+	 * before building again. Not for the interactive editor: the Verse Explorer and VPL read the program live.
+	 */
+	virtual void ReleaseCompilationArtifacts() = 0;
 
 private:
 	ISolarisIde() {} // Force user to use ISolarisModule::MakeDevEnvironment()

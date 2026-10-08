@@ -62,6 +62,8 @@ SOLARIS_API extern TAutoConsoleVariable<bool> CVarFastReinstanceUnchangedClasses
 SOLARIS_API extern TAutoConsoleVariable<bool> CVarSuppressDiagnosticsOnDigestRetry;
 SOLARIS_API extern TAutoConsoleVariable<bool> CVarSuppressDiagnosticsOnAssetDigestBuild;
 
+SOLARIS_API extern TAutoConsoleVariable<bool> CVarReleaseCompilationArtifactsAfterBuild;
+
 /// This is currently being used for internal secret projects.
 SOLARIS_API extern TAutoConsoleVariable<bool> CVarAlwaysReflectModulesAsPublicHack;
 

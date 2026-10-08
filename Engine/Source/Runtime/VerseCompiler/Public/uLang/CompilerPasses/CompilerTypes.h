@@ -171,6 +171,9 @@ struct SBuildParams
     /// True if the CVar verse.UObjectLeniency is enabled in VerseTestScriptCmd.
     bool _bUObjectLeniency : 1 = false;
 
+    /// If to generate debug data and tracepoints for BPVM Verse functions.
+    bool _bGenerateDebugData : 1 = true;
+
     /// Whether to qualify all unidentified qualifiers in-place in the VST.
     bool _bQualifyIdentifiers : 1 = false;
 

@@ -62,6 +62,7 @@ public:
 	virtual TSharedRef<ISolIdeDataSource> AddDataSource(uLang::TSRef<uLang::ISourceSnippet> InSnippet) override;
 	virtual bool BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics) override;
 	virtual TSharedRef<IVplHost> MakeVplFromDataSource(TSharedRef<ISolIdeDataSource> InDataSource) override;
+	virtual void ReleaseCompilationArtifacts() override;
 	virtual void UpdateUsedPluginDependencies() override;
 	virtual bool GetUsedPluginDependencies(TMap<FString, TArray<FName>>& OutDependencyMap) override;
 	virtual void UpdateUsedAssetDependencies() override;
@@ -118,8 +119,6 @@ private:
 	uLang::SemanticRevision BackendRevision;
 
 	uLang::TSRef<uLang::CSourcePackage> SourcePackage;
-	uLang::TSRef<uLang::CSymbolTable> SharedSymTable;
-	uLang::TSRef<uLang::CSemanticProgram> SemProgram;
 	uLang::TSPtr<uLang::CProgramBuildManager> BuildManager;
 	uLang::TSPtr<FVersePathInjection> VersePathInjection;
 	uLang::TOptional<uLang::TModularFeatureRegHandle<FAssetUsageInjection>> AssetUsageInjection;

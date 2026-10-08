@@ -256,6 +256,20 @@ void CProgramBuildManager::ResetSemanticProgram()
     _ProgramContext = SProgramContext(MakeNewSemanticProgram());
 }
 
+void CProgramBuildManager::ReleaseCompilationArtifacts()
+{
+    // Not MakeNewSemanticProgram(): PopulateCoreAPI() would reallocate much of what this frees.
+    _ProgramContext = SProgramContext(TSRef<CSemanticProgram>::New());
+
+    // Only safe now that the AST holding references into these nodes is gone.
+    _Toolchain->ResetProjectVst();
+
+    // The snippets cache the project Vst's children, so they go with the project.
+    _SourceProject = TSRef<CSourceProject>::New("ProgramBuildManager");
+
+    _PackageUsage.Reset();
+}
+
 void CProgramBuildManager::EnablePackageUsage(bool bEnable)
 {
     bEnablePackageUsage = bEnable;

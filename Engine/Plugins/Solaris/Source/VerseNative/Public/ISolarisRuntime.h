@@ -102,7 +102,7 @@ public:
 	virtual TOptional<FVersionedDigestCode> GetDigestCodeForPackage(FName VersePackageName) const = 0;
 	virtual TOptional<FVersionedDigestCode> GetPublicAndEpicInternalDigestCodeForPackage(FName VersePackageName) const = 0;
 	virtual UObject* GetDebugDataForPackage(FName VersePackageName) const = 0;
-	virtual void ResetDebugDatabase() = 0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void ResetDebugDatabase() = 0;
 	virtual bool HasDebugDatabase() const = 0;
 #if WITH_EDITORONLY_DATA
 	virtual void AddActiveDeadClass(UVerseClass* MissingClass) = 0;

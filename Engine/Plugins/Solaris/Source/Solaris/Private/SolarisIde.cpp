@@ -79,10 +79,10 @@ namespace SolarisIde_Impl
 		VerseCurrentFNVersion,
 		TEXT(""));
 
-	static FORCEINLINE uLang::TSRef<uLang::CSemanticProgram> MakeNewProgram(const uLang::TSRef<uLang::CSymbolTable>& SharedSymTable)
+	static FORCEINLINE uLang::TSRef<uLang::CSemanticProgram> MakeNewProgram()
 	{
 		uLang::TSRef<uLang::CSemanticProgram> NewProgram = uLang::TSRef<uLang::CSemanticProgram>::New();
-		NewProgram->Initialize(SharedSymTable);
+		NewProgram->Initialize();
 		NewProgram->PopulateCoreAPI();
 
 		return NewProgram;
@@ -1280,12 +1280,11 @@ FSolarisIde::FSolarisIde(const FSolIdeConfig& InConfig, TSharedRef<FSolarisRunti
 	: Config(InConfig)
 	, BackendRevision(0)
 	, SourcePackage(uLang::TSRef<uLang::CSourcePackage>::New("SolarisIde", uLang::TSRef<uLang::CSourceModule>::New("")))
-	, SharedSymTable(uLang::TSRef<uLang::CSymbolTable>::New())
-	, SemProgram(SolarisIde_Impl::MakeNewProgram(SharedSymTable))
 	, TargetRuntime(MoveTemp(InRuntime))
 {
 	uLang::SBuildManagerParams PgmParams;
-	PgmParams._ExistingProgram = SemProgram;
+	// Not kept here: Build() replaces it.
+	PgmParams._ExistingProgram = SolarisIde_Impl::MakeNewProgram();
 	if (EnumHasAnyFlags(InConfig.Flags, ESolIdeFlags::WithAssetUsage))
 	{
 		AssetUsageInjection = uLang::TModularFeatureRegHandle<FAssetUsageInjection>();
@@ -1465,6 +1464,7 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 			._bGenerateCode = Settings.bGenerateCode && !Settings.bSemanticAnalysisOnly,
 			._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode,
 			._bUObjectLeniency = Settings.bUObjectLeniency,
+			._bGenerateDebugData = Settings.bGenerateDebugData,
 			._bQualifyIdentifiers = Settings.bQualifyIdentifiers || bQualifyIdentifiers,
 			._bPrintQualifiedCode = Settings.bPrintQualifiedCode || bPrintQualifiedCode,
 			._bVerbose = Settings.bVerbose
@@ -1476,7 +1476,7 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 		{
 			const uLang::TSRef<uLang::CSourceProject>& SourceProject = BuildManager->GetSourceProject();
 
-			BackendRevision = SemProgram->GetRevision();
+			BackendRevision = BuildManager->GetProgramContext()._Program->GetRevision();
 
 			// Set the fingerprints for the packages in our project to note the last successful 
 			// build's fingerprints to compare against the next time we compile.
@@ -1525,6 +1525,16 @@ TSharedRef<IVplHost> FSolarisIde::MakeVplFromDataSource(TSharedRef<ISolIdeDataSo
 {	
 	TSharedRef<FSolIdeDataSource> DataSource = Solaris_Private::ResolveIdeDataSource(InDataSource);
 	return IULangVplModule::Get().MakeVplWidget(DataSource);
+}
+
+void FSolarisIde::ReleaseCompilationArtifacts()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisIde::ReleaseCompilationArtifacts);
+
+	if (BuildManager)
+	{
+		BuildManager->ReleaseCompilationArtifacts();
+	}
 }
 
 void FSolarisIde::SetLastBuildFingerprintsForProject(const uLang::TSRef<uLang::CSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams)

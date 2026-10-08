@@ -283,8 +283,9 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 	// NOTE: (yiliang.siew) We generate debug data all the time now since we want to be able to have debug data on the server,
 	// even in cooked data. This is so that we can generate debug callstacks when we encounter Verse runtime errors. The only
 	// case where we don't is for `epic_internal` functions, which we will still mask away from end-users.
-	const bool bGenerateDebugData = AlwaysGenerateVerseDebugData
-		|| (TargetRuntime && TargetRuntime->IsDebuggingAllowed() && Package._VerseScope != uLang::EVerseScope::InternalAPI);
+	const bool bGenerateDebugData = BuildContext._Params._bGenerateDebugData
+		&& (AlwaysGenerateVerseDebugData
+			|| (TargetRuntime && TargetRuntime->IsDebuggingAllowed() && Package._VerseScope != uLang::EVerseScope::InternalAPI));
 	const bool bGenerateTracePoints = bGenerateDebugData;
 
 	// Keep track of inserted EX_Tracepoint instructions if requested
