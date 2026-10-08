@@ -2870,7 +2870,7 @@ namespace UnrealBuildTool
 		public bool bMergeModules { get; set; }
 
 		/// <summary>
-		/// Experimental: Check lifetimes for delegate instances. Recommended for merged modules testing
+		/// Experimental: Make delegates safe to use with merged modules by enabling UE_MODULE_SAFE_DELEGATES.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[CommandLine("-CheckDelegateLifetime")]

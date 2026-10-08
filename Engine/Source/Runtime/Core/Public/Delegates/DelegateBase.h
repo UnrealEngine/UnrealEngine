@@ -10,6 +10,7 @@
 #include "Delegates/DelegateInstancesImplFwd.h"
 #include "Delegates/DelegateSettings.h"
 #include "Delegates/IDelegateInstance.h"
+#include <new>
 
 #if !defined(_WIN32) || defined(_WIN64) || (defined(ALLOW_DELEGATE_INLINE_ALLOCATORS_ON_WIN32) && ALLOW_DELEGATE_INLINE_ALLOCATORS_ON_WIN32)
 	using FAlignedInlineDelegateType = TAlignedBytes<16, 16>;
@@ -25,6 +26,10 @@
 	// so we'll just keep it heap-allocated, which are always sufficiently aligned.
 	using FAlignedInlineDelegateType = TAlignedBytes<16, 8>;
 	using FDelegateAllocatorType     = FHeapAllocator;
+#endif
+
+#if UE_MODULE_SAFE_DELEGATES
+	static_assert(std::is_same_v<FDelegateAllocatorType, FHeapAllocator>, "UE_MODULE_SAFE_DELEGATES requires heap delegate storage (NUM_DELEGATE_INLINE_BYTES == 0)");
 #endif
 
 template <typename UserPolicy>
@@ -109,13 +114,64 @@ struct FDelegateAllocation
 	int32 DelegateSize = 0;
 };
 
+namespace UE::Core::Private
+{
+	// Only called by the placement new overloads below: TWriteLockedDelegateAllocation holds the write lock, FPrivateDelegateAllocation targets storage not yet shared
+	CORE_API void* DelegateAllocate(size_t Size, FDelegateAllocation& Allocation);
+
+#if UE_MODULE_SAFE_DELEGATES
+
+	// The delegate module safety layer intends to add resiliency to unmounting code plugins that contain live delegates.
+	// Delegate code tends to be inlined everywhere, and any registered delegate instance becomes a risk if its code has been unmounted.
+	// This safety layer adds tracking to safely neutralize all such delegates art DLL unmount time when using merged modules.
+	// Some limitations are accepted:
+	// - Bindings created after OnLibraryUnloaded() has run are never neutralized. This includes registering delegates during atexit.
+	// - Unloading code for live delegates on other threads is not thread-safe. Threaded GFP code using delegates should pause at unmount.
+	// - The delegate-replacing neutralization mechanism uses std::launder to be as safe as it can re: vptr invalidation, but it's still iffy.
+	// - We assume that every dynamic library compiled under this option will be a merged library, which is enforced by UBT.
+	// - Creating a delegate instance in one merged library and holding it in another merged library is unsupported.
+
+	constexpr int32 TrackedDelegateNodeGranules = 1;
+
+	inline int32 GetDelegateAllocationGranules(int32 DelegateSize)
+	{
+		return DelegateSize < 0 ? -DelegateSize + TrackedDelegateNodeGranules : DelegateSize;
+	}
+
+	CORE_API void* DelegateAllocate(size_t Size, FDelegateAllocation& Allocation, uint32 LibraryToken);
+	CORE_API void DelegateFree(FDelegateAllocation& Allocation);
+
+	// Appended to the allocation of every binding created by code that can be unloaded.
+	struct FTrackedBindingNode
+	{
+		uint32 SlotIndex;         // Index into the library ledger, or one of the states below.
+		uint32 LibraryIndex;
+		uint32 InstanceGranules;  // Distance back to the binding, in FAlignedInlineDelegateType units.
+		uint32 Padding;           // Keeps the node at exactly one granule.
+	};
+	static_assert(sizeof(FTrackedBindingNode) == TrackedDelegateNodeGranules * sizeof(FAlignedInlineDelegateType));
+	static_assert(alignof(FTrackedBindingNode) <= alignof(FAlignedInlineDelegateType));
+
+	// Node states beyond a live slot index.
+	constexpr uint32 InvalidSlot = ~0u;        // Untracked: never tracked, untracked by its owner, or neutralized at library unload.
+	constexpr uint32 NeutralizingSlot = ~1u;   // The unload is running the binding's destructor in place.
+	constexpr uint32 ReleasedSlot = ~2u;       // The owner let go of the block during that destructor; the unload frees it.
+
+	inline FTrackedBindingNode* GetTrackedNode(const FDelegateAllocation& Allocation)
+	{
+		const uint32 InstanceGranules = uint32(-Allocation.DelegateSize);
+		return reinterpret_cast<FTrackedBindingNode*>((uint8*)Allocation.DelegateAllocator.GetAllocation() + InstanceGranules * sizeof(FAlignedInlineDelegateType));
+	}
+#endif
+}
+
 template <typename ThreadSafetyMode>
 struct TWriteLockedDelegateAllocation;
 struct FPrivateDelegateAllocation;
 
 template <typename ThreadSafetyMode>
 void* operator new(size_t Size, const TWriteLockedDelegateAllocation<ThreadSafetyMode>& LockedAllocation);
-void* operator new(size_t Size, const FPrivateDelegateAllocation& Allocation);
+void* operator new(size_t Size, const FPrivateDelegateAllocation& Allocation, uint32 LibraryToken);
 
 template <typename ThreadSafetyMode>
 struct TWriteLockedDelegateAllocation
@@ -127,12 +183,18 @@ struct TWriteLockedDelegateAllocation
 	explicit TWriteLockedDelegateAllocation(TDelegateBase<ThreadSafetyMode>& Delegate)
 		: WriteScope(Delegate.GetWriteAccessScope())
 		, Allocation(Delegate)
+#if UE_MODULE_SAFE_DELEGATES
+		, LibraryToken(UE::Delegates::Private::GetDynamicLibraryBindingToken())
+#endif
 	{
 	}
 
 private:
 	typename TDelegateAccessHandlerBase<ThreadSafetyMode>::FWriteAccessScope WriteScope;
 	FDelegateAllocation& Allocation;
+#if UE_MODULE_SAFE_DELEGATES
+	uint32 LibraryToken;
+#endif
 };
 
 /**
@@ -144,7 +206,7 @@ struct FPrivateDelegateAllocation
 {
 	UE_NONCOPYABLE(FPrivateDelegateAllocation);
 
-	friend void* operator new(size_t Size, const FPrivateDelegateAllocation& Allocation);
+	friend void* operator new(size_t Size, const FPrivateDelegateAllocation& Allocation, uint32 LibraryToken);
 
 	template <typename ThreadSafetyMode>
 	explicit FPrivateDelegateAllocation(TDelegateBase<ThreadSafetyMode>& Delegate)
@@ -249,7 +311,11 @@ public:
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
+#if UE_MODULE_SAFE_DELEGATES
+		return DelegateAllocator.GetAllocatedSize(UE::Core::Private::GetDelegateAllocationGranules(DelegateSize), sizeof(FAlignedInlineDelegateType));
+#else
 		return DelegateAllocator.GetAllocatedSize(DelegateSize, sizeof(FAlignedInlineDelegateType));
+#endif
 	}
 
 #if USE_DELEGATE_TRYGETBOUNDFUNCTIONNAME
@@ -266,7 +332,7 @@ public:
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
-		const IDelegateInstance* DelegateInstance = GetDelegateInstanceProtected();
+		const IDelegateInstance* DelegateInstance = GetModuleSafeDelegateInstanceProtected();
 		return DelegateInstance ? DelegateInstance->TryGetBoundFunctionName() : NAME_None;
 	}
 
@@ -281,7 +347,7 @@ public:
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
-		const IDelegateInstance* DelegateInstance = GetDelegateInstanceProtected();
+		const IDelegateInstance* DelegateInstance = GetModuleSafeDelegateInstanceProtected();
 		return DelegateInstance ? DelegateInstance->GetUObject() : nullptr;
 	}
 
@@ -294,7 +360,7 @@ public:
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
-		const IDelegateInstance* DelegateInstance = GetDelegateInstanceProtected();
+		const IDelegateInstance* DelegateInstance = GetModuleSafeDelegateInstanceProtected();
 		return DelegateInstance && DelegateInstance->IsSafeToExecute();
 	}
 
@@ -307,7 +373,7 @@ public:
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
-		const IDelegateInstance* DelegateInstance = GetDelegateInstanceProtected();
+		const IDelegateInstance* DelegateInstance = GetModuleSafeDelegateInstanceProtected();
 		return DelegateInstance ? DelegateInstance->GetObjectForTimerManager() : nullptr;
 	}
 
@@ -323,7 +389,7 @@ public:
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
-		const IDelegateInstance* DelegateInstance = GetDelegateInstanceProtected();
+		const IDelegateInstance* DelegateInstance = GetModuleSafeDelegateInstanceProtected();
 		return DelegateInstance ? DelegateInstance->GetBoundProgramCounterForTimerManager() : 0;
 	}
 
@@ -341,7 +407,7 @@ public:
 
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
-		const IDelegateInstance* DelegateInstance = GetDelegateInstanceProtected();
+		const IDelegateInstance* DelegateInstance = GetModuleSafeDelegateInstanceProtected();
 		return DelegateInstance && DelegateInstance->HasSameObject(InUserObject);
 	}
 
@@ -355,7 +421,7 @@ public:
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
-		const IDelegateInstance* DelegateInstance = GetDelegateInstanceProtected();
+		const IDelegateInstance* DelegateInstance = GetModuleSafeDelegateInstanceProtected();
 		return !DelegateInstance || DelegateInstance->IsCompactable();
 	}
 
@@ -381,12 +447,45 @@ protected:
 	 */
 	UE_FORCEINLINE_HINT IDelegateInstance* GetDelegateInstanceProtected()
 	{
+#if UE_MODULE_SAFE_DELEGATES
+		// The storage may have been reused by another type at library unload; never cache the result across a call that can unload a library.
+		return DelegateSize ? std::launder((IDelegateInstance*)DelegateAllocator.GetAllocation()) : nullptr;
+#else
 		return DelegateSize ? (IDelegateInstance*)DelegateAllocator.GetAllocation() : nullptr;
+#endif
 	}
 
 	UE_FORCEINLINE_HINT const IDelegateInstance* GetDelegateInstanceProtected() const
 	{
+#if UE_MODULE_SAFE_DELEGATES
+		return DelegateSize ? std::launder((const IDelegateInstance*)DelegateAllocator.GetAllocation()) : nullptr;
+#else
 		return DelegateSize ? (const IDelegateInstance*)DelegateAllocator.GetAllocation() : nullptr;
+#endif
+	}
+
+#if UE_MODULE_SAFE_DELEGATES
+	// True for a tracked binding being or already neutralized by a library unload: every accessor then answers as for the dead instance without touching the object, and compaction drops it.
+	// The node is read without a lock. Unloading code for live threaded delegates is unsupported and beyond the scope of this safety layer.
+	UE_FORCEINLINE_HINT bool IsDeadBinding() const
+	{
+		return DelegateSize < 0 && UE::Core::Private::GetTrackedNode(*this)->SlotIndex >= UE::Core::Private::ReleasedSlot;
+	}
+#endif
+
+	// GetDelegateInstanceProtected() for every use but destruction and handle lookup: null for a dead binding, so callers treat it as unbound without touching it.
+	UE_FORCEINLINE_HINT IDelegateInstance* GetModuleSafeDelegateInstanceProtected()
+	{
+#if UE_MODULE_SAFE_DELEGATES
+		return IsDeadBinding() ? nullptr : GetDelegateInstanceProtected();
+#else
+		return GetDelegateInstanceProtected();
+#endif
+	}
+
+	UE_REWRITE const IDelegateInstance* GetModuleSafeDelegateInstanceProtected() const
+	{
+		return const_cast<TDelegateBase*>(this)->GetModuleSafeDelegateInstanceProtected();
 	}
 
 private:
@@ -424,28 +523,33 @@ private:
 private:
 	inline void UnbindUnchecked()
 	{
+#if UE_MODULE_SAFE_DELEGATES
+		if (DelegateSize)
+		{
+			UE::Core::Private::DelegateFree(*this);
+		}
+#else
 		if (IDelegateInstance* Ptr = GetDelegateInstanceProtected())
 		{
 			Ptr->~IDelegateInstance();
 			DelegateAllocator.ResizeAllocation(0, 0, sizeof(FAlignedInlineDelegateType));
 			DelegateSize = 0;
 		}
+#endif
 	}
 
 	using FDelegateAllocation::DelegateAllocator;
 	using FDelegateAllocation::DelegateSize;
 };
 
-namespace UE::Core::Private
-{
-	// Should only be called by the TWriteLockedDelegateAllocation<ThreadSafetyMode> overload, because it obtains the write lock
-	CORE_API void* DelegateAllocate(size_t Size, FDelegateAllocation& Allocation);
-}
-
 template <typename ThreadSafetyMode>
 UE_FORCEINLINE_HINT void* operator new(size_t Size, const TWriteLockedDelegateAllocation<ThreadSafetyMode>& LockedAllocation)
 {
+#if UE_MODULE_SAFE_DELEGATES
+	return UE::Core::Private::DelegateAllocate(Size, LockedAllocation.Allocation, LockedAllocation.LibraryToken);
+#else
 	return UE::Core::Private::DelegateAllocate(Size, LockedAllocation.Allocation);
+#endif
 }
 
 template <typename ThreadSafetyMode>
@@ -453,11 +557,15 @@ UE_FORCEINLINE_HINT void operator delete(void*, const TWriteLockedDelegateAlloca
 {
 }
 
-UE_FORCEINLINE_HINT void* operator new(size_t Size, const FPrivateDelegateAllocation& Allocation)
+UE_FORCEINLINE_HINT void* operator new(size_t Size, const FPrivateDelegateAllocation& Allocation, uint32 LibraryToken)
 {
+#if UE_MODULE_SAFE_DELEGATES
+	return UE::Core::Private::DelegateAllocate(Size, Allocation.Allocation, LibraryToken);
+#else
 	return UE::Core::Private::DelegateAllocate(Size, Allocation.Allocation);
+#endif
 }
 
-UE_FORCEINLINE_HINT void operator delete(void*, const FPrivateDelegateAllocation& Allocation)
+UE_FORCEINLINE_HINT void operator delete(void*, const FPrivateDelegateAllocation& Allocation, uint32 LibraryToken)
 {
 }

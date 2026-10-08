@@ -20,29 +20,6 @@
 
 #define UE_MULTICAST_DELEGATE_DEFAULT_COMPACTION_THRESHOLD 2
 
-#if UE_DELEGATE_CHECK_LIFETIME
-
-// Centralized tracker for checking the lifetime of module-bound delegates registered to a multicast
-class FMulticastDelegateTracker
-{
-public:
-
-	// Register a delegate instance for a given module
-	static CORE_API void RegisterDelegateInstance(void* DelegateAddress, FDelegateHandle DelegateHandle, FName ModuleName, const ANSICHAR* CallsiteName);
-
-	// Unregister a delegate instance 
-	static CORE_API void UnregisterDelegateInstance(FDelegateHandle DelegateHandle);
-
-	// Report stale delegates for a list of modules, return true if successful, false if an error was found
-	static CORE_API bool CheckForStaleDelegatesInModules(TConstArrayView<FName> ModuleNames);
-};
-
-#  define UE_UNREGISTER_MULTICAST_INSTANCE(Handle) FMulticastDelegateTracker::UnregisterDelegateInstance(Handle)
-
-#else
-#  define UE_UNREGISTER_MULTICAST_INSTANCE(Handle)
-#endif // UE_DELEGATE_CHECK_LIFETIME
-
 /**
  * Abstract base class for multicast delegates.
  */
@@ -67,22 +44,6 @@ public:
 	{
 		*this = MoveTemp(Other);
 	}
-
-#if UE_DELEGATE_CHECK_LIFETIME
-	~TMulticastDelegateBase()
-	{
-		FReadAccessScope ReadScope = GetReadAccessScope();
-
-		// We need multicasts to clean up after themselves so that unregistrations can be tracked
-		for (const UnicastDelegateType& DelegateBaseRef : InvocationList)
-		{
-			if (const IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected())
-			{
-				UE_UNREGISTER_MULTICAST_INSTANCE(DelegateInstance->GetHandle());
-			}
-		}
-	}
-#endif // UE_DELEGATE_CHECK_LIFETIME
 
 	TMulticastDelegateBase& operator=(TMulticastDelegateBase&& Other)
 	{
@@ -134,7 +95,7 @@ public:
 	
 		for (const UnicastDelegateType& DelegateBaseRef : InvocationList)
 		{
-			if (DelegateBaseRef.GetDelegateInstanceProtected())
+			if (DelegateBaseRef.GetModuleSafeDelegateInstanceProtected())
 			{
 				return true;
 			}
@@ -153,7 +114,7 @@ public:
 
 		for (const UnicastDelegateType& DelegateBaseRef : InvocationList)
 		{
-			const IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
+			const IDelegateInstance* DelegateInstance = DelegateBaseRef.GetModuleSafeDelegateInstanceProtected();
 			if ((DelegateInstance != nullptr) && DelegateInstance->HasSameObject(InUserObject))
 			{
 				return true;
@@ -179,11 +140,9 @@ public:
 		{
 			for (UnicastDelegateType& DelegateBaseRef : InvocationList)
 			{
-				IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
+				IDelegateInstance* DelegateInstance = DelegateBaseRef.GetModuleSafeDelegateInstanceProtected();
 				if ((DelegateInstance != nullptr) && DelegateInstance->HasSameObject(InUserObject))
 				{
-					UE_UNREGISTER_MULTICAST_INSTANCE(DelegateInstance->GetHandle());
-
 					// Manually unbind the delegate here so the compaction will find and remove it.
 					DelegateBaseRef.Unbind();
 					++Result;
@@ -203,17 +162,12 @@ public:
 			{
 				UnicastDelegateType& DelegateBaseRef = InvocationList[InvocationListIndex];
 
-				IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
+				IDelegateInstance* DelegateInstance = DelegateBaseRef.GetModuleSafeDelegateInstanceProtected();
 
 				if (DelegateInstance == nullptr
 					|| DelegateInstance->HasSameObject(InUserObject)
 					|| DelegateInstance->IsCompactable())
 				{
-					if (DelegateInstance)
-					{
-						UE_UNREGISTER_MULTICAST_INSTANCE(DelegateInstance->GetHandle());
-					}
-
 					InvocationList.RemoveAtSwap(InvocationListIndex, EAllowShrinking::No);
 					++Result;
 				}
@@ -267,7 +221,7 @@ protected:
 
 		    for (const UnicastDelegateType& OtherDelegateRef : Other.GetInvocationList())
 		    {
-				if (const IDelegateInstance* OtherInstance = OtherDelegateRef.GetDelegateInstanceProtected())
+				if (const IDelegateInstance* OtherInstance = OtherDelegateRef.GetModuleSafeDelegateInstanceProtected())
 			    {
 				    UnicastDelegateType TempDelegate;
 					static_cast<const DelegateInstanceInterfaceType*>(OtherInstance)->CreateCopy(FPrivateDelegateAllocation{TempDelegate});
@@ -302,7 +256,7 @@ protected:
 				// this down-cast is OK! allows for managing invocation list in the base class without requiring virtual functions
 				const UnicastDelegateType& DelegateBase = LocalInvocationList[InvocationListIndex];
 
-				const IDelegateInstance* DelegateInstanceInterface = DelegateBase.GetDelegateInstanceProtected();
+				const IDelegateInstance* DelegateInstanceInterface = DelegateBase.GetModuleSafeDelegateInstanceProtected();
 				if (DelegateInstanceInterface == nullptr || !static_cast<const DelegateInstanceInterfaceType*>(DelegateInstanceInterface)->ExecuteIfSafe(Params...))
 				{
 					NeedsCompaction = true;
@@ -347,8 +301,6 @@ protected:
 	bool RemoveDelegateInstance(FDelegateHandle Handle)
 	{
 		FWriteAccessScope WriteScope = GetWriteAccessScope();
-
-		UE_UNREGISTER_MULTICAST_INSTANCE(Handle);
 
 		for (int32 InvocationListIndex = 0; InvocationListIndex < InvocationList.Num(); ++InvocationListIndex)
 		{
@@ -409,15 +361,10 @@ private:
 		{
 			auto& DelegateBaseRef = InvocationList[InvocationListIndex];
 
-			IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
+			IDelegateInstance* DelegateInstance = DelegateBaseRef.GetModuleSafeDelegateInstanceProtected();
 
 			if (DelegateInstance == nullptr	|| DelegateInstance->IsCompactable())
 			{
-				if (DelegateInstance)
-				{
-					UE_UNREGISTER_MULTICAST_INSTANCE(DelegateInstance->GetHandle());
-				}
-
 				InvocationList.RemoveAtSwap(InvocationListIndex, EAllowShrinking::No);
 			}
 			else
@@ -483,8 +430,6 @@ private:
 	{
 		for (UnicastDelegateType& DelegateBaseRef : InvocationList)
 		{
-			UE_UNREGISTER_MULTICAST_INSTANCE(DelegateBaseRef.GetHandle());
-
 			DelegateBaseRef.Unbind();
 		}
 

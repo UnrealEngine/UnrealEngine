@@ -5,6 +5,7 @@
 // IWYU pragma: begin_exports
 
 #include "AutoRTFM/Defines.h"
+#include "Delegates/DelegateSettings.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/Tuple.h"
@@ -26,7 +27,7 @@ struct FPrivateDelegateAllocation;
 // IWYU pragma: end_exports
 
 template <typename RetType, typename... ArgTypes, typename UserPolicy>
-struct AUTORTFM_OVERRIDE_MAY_DISABLE IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public UserPolicy::FDelegateInstanceExtras
+struct AUTORTFM_OVERRIDE_MAY_DISABLE UE_DELEGATE_LTO_VISIBILITY IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public UserPolicy::FDelegateInstanceExtras
 {
 	/**
 	 * Emplaces a copy of the delegate instance into the given target delegate.

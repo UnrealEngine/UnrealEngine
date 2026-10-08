@@ -10,3 +10,21 @@
 	#define USE_DELEGATE_TRYGETBOUNDFUNCTIONNAME 0
 #endif
 
+#ifndef UE_MODULE_SAFE_DELEGATES
+	#define UE_MODULE_SAFE_DELEGATES 0
+#endif
+
+// Bindings then live in unloadable libraries and are replaced in place by FDeadDelegateInstance at unload, so calls through the instance hierarchy must never be devirtualized.
+#if UE_MODULE_SAFE_DELEGATES
+	#define UE_DELEGATE_LTO_VISIBILITY UE_LTO_VISIBILITY_PUBLIC
+#else
+	#define UE_DELEGATE_LTO_VISIBILITY
+#endif
+
+// Binding classes are tracked by the library whose code created them, so their vtables and CreateCopy must never be shared between libraries.
+#if UE_MODULE_SAFE_DELEGATES
+	#define UE_DELEGATE_INSTANCE_VISIBILITY UE_VISIBILITY_HIDDEN
+#else
+	#define UE_DELEGATE_INSTANCE_VISIBILITY
+#endif
+

@@ -5367,29 +5367,14 @@ namespace UnrealBuildTool
 
 			if (Rules.bCheckDelegateLifetime)
 			{
-				// Add module name information for code in dynamic libraries.
+				// Add library name information for code in dynamic libraries.
 				if (Rules.bMergeModules)
 				{
 					foreach (UEBuildModuleCPP Module in Modules.Values.OfType<UEBuildModuleCPP>())
 					{
 						if (Module.Binary != null && Module.Binary.Type == UEBuildBinaryType.DynamicLinkLibrary)
 						{
-							Module.Rules.PrivateDefinitions.Add($"UE_DYNAMIC_MODULE_NAME=\"{Module.Name}\"");
-						}
-					}
-				}
-
-				// When merged modules are disabled, simulate the behavior, except we'll do it for all mergeable plugins as we don't know how the merging would have been done.
-				else
-				{
-					foreach (UEBuildPlugin Plugin in BuildPlugins!)
-					{
-						foreach (UEBuildModuleCPP Module in Plugin.Modules)
-						{
-							if (CanPluginBeMerged(Plugin))
-							{
-								Module.Rules.PrivateDefinitions.Add($"UE_DYNAMIC_MODULE_NAME=\"{Module.Name}\"");
-							}
+							Module.Rules.PrivateDefinitions.Add($"UE_DYNAMIC_LIBRARY_NAME=\"{Module.Binary.OutputFilePaths[0].GetFileName()}\"");
 						}
 					}
 				}

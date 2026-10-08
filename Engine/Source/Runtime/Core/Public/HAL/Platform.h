@@ -883,6 +883,16 @@
 	#define UE_NODEBUG
 #endif
 
+/* Keeps a symbol private to the binary it is linked into, forbid sharing with DLLs */
+#ifndef UE_VISIBILITY_HIDDEN
+	#define UE_VISIBILITY_HIDDEN
+#endif
+
+/* Marks a class hierarchy as extended by other binaries, so whole-program devirtualization never treats it as closed */
+#ifndef UE_LTO_VISIBILITY_PUBLIC
+	#define UE_LTO_VISIBILITY_PUBLIC
+#endif
+
 /* Annotate functions that allocate new memory to ensure the compiler can optimize them accordingly.
    The arguments to this macro specify the 1-based arguments of the annotated function that specify the size of the allocation. */
 #ifndef UE_ALLOCATION_FUNCTION

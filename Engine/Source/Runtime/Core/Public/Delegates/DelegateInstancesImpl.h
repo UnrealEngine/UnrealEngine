@@ -29,8 +29,13 @@ namespace UE::Delegates::Private
 }
 
 template <typename FuncType, typename UserPolicy, typename... VarTypes>
-class TCommonDelegateInstanceState : protected IBaseDelegateInstance<FuncType, UserPolicy>
+class UE_DELEGATE_INSTANCE_VISIBILITY TCommonDelegateInstanceState : protected IBaseDelegateInstance<FuncType, UserPolicy>
 {
+#if UE_DELEGATE_TRACKS_LIBRARY
+	// Bindings from an unloadable library are replaced in place by FDeadDelegateInstance, whose vtable layout must match.
+	static_assert(std::is_same_v<typename UserPolicy::FDelegateInstanceExtras, IDelegateInstance>, "Delegate policies with custom FDelegateInstanceExtras cannot be used from a module that can be unloaded");
+#endif
+
 public:
 	template <typename... InVarTypes>
 	explicit TCommonDelegateInstanceState(InVarTypes&&... Vars)
@@ -56,7 +61,7 @@ protected:
  *****************************************************************************/
 
 template <class UserClass, typename RetValType, typename... ParamTypes, typename UserPolicy, typename... VarTypes>
-class TBaseUFunctionDelegateInstance<UserClass, RetValType(ParamTypes...), UserPolicy, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
+class UE_DELEGATE_INSTANCE_VISIBILITY TBaseUFunctionDelegateInstance<UserClass, RetValType(ParamTypes...), UserPolicy, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
 {
 private:
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
@@ -137,7 +142,7 @@ public:
 
 	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (Target) TBaseUFunctionDelegateInstance(*this);
+		new (Target, UE::Delegates::Private::GetDynamicLibraryBindingToken()) TBaseUFunctionDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -182,7 +187,7 @@ public:
 
 
 template <bool bConst, class UserClass, ESPMode SPMode, typename RetValType, typename... ParamTypes, typename UserPolicy, typename... VarTypes>
-class TBaseSPMethodDelegateInstance<bConst, UserClass, SPMode, RetValType(ParamTypes...), UserPolicy, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
+class UE_DELEGATE_INSTANCE_VISIBILITY TBaseSPMethodDelegateInstance<bConst, UserClass, SPMode, RetValType(ParamTypes...), UserPolicy, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
 {
 private:
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
@@ -245,7 +250,7 @@ public:
 
 	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (Target) TBaseSPMethodDelegateInstance(*this);
+		new (Target, UE::Delegates::Private::GetDynamicLibraryBindingToken()) TBaseSPMethodDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -299,7 +304,7 @@ protected:
 
 
 template <ESPMode SPMode, typename RetValType, typename... ParamTypes, typename UserPolicy, typename FunctorType, typename... VarTypes>
-class TBaseSPLambdaDelegateInstance<SPMode, RetValType(ParamTypes...), UserPolicy, FunctorType, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
+class UE_DELEGATE_INSTANCE_VISIBILITY TBaseSPLambdaDelegateInstance<SPMode, RetValType(ParamTypes...), UserPolicy, FunctorType, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
 {
 private:
 	static_assert(std::is_same_v<FunctorType, std::remove_reference_t<FunctorType>>, "FunctorType cannot be a reference");
@@ -361,7 +366,7 @@ public:
 	// IBaseDelegateInstance interface
 	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (Target) TBaseSPLambdaDelegateInstance(*this);
+		new (Target, UE::Delegates::Private::GetDynamicLibraryBindingToken()) TBaseSPLambdaDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -391,7 +396,7 @@ private:
 
 
 template <bool bConst, class UserClass, typename RetValType, typename... ParamTypes, typename UserPolicy, typename... VarTypes>
-class TBaseRawMethodDelegateInstance<bConst, UserClass, RetValType(ParamTypes...), UserPolicy, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
+class UE_DELEGATE_INSTANCE_VISIBILITY TBaseRawMethodDelegateInstance<bConst, UserClass, RetValType(ParamTypes...), UserPolicy, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
 {
 private:
 	static_assert(!UE::Delegates::Private::IsUObjectPtr((UserClass*)nullptr), "You cannot use raw method delegates with UObjects.");
@@ -463,7 +468,7 @@ public:
 
 	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (Target) TBaseRawMethodDelegateInstance(*this);
+		new (Target, UE::Delegates::Private::GetDynamicLibraryBindingToken()) TBaseRawMethodDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -508,7 +513,7 @@ protected:
 
 
 template <bool bConst, class UserClass, typename RetValType, typename... ParamTypes, typename UserPolicy, typename... VarTypes>
-class TBaseUObjectMethodDelegateInstance<bConst, UserClass, RetValType(ParamTypes...), UserPolicy, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
+class UE_DELEGATE_INSTANCE_VISIBILITY TBaseUObjectMethodDelegateInstance<bConst, UserClass, RetValType(ParamTypes...), UserPolicy, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
 {
 private:
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
@@ -588,7 +593,7 @@ public:
 
 	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (Target) TBaseUObjectMethodDelegateInstance(*this);
+		new (Target, UE::Delegates::Private::GetDynamicLibraryBindingToken()) TBaseUObjectMethodDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -640,7 +645,7 @@ protected:
 
 
 template <typename RetValType, typename... ParamTypes, typename UserPolicy, typename... VarTypes>
-class TBaseStaticDelegateInstance<RetValType(ParamTypes...), UserPolicy, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
+class UE_DELEGATE_INSTANCE_VISIBILITY TBaseStaticDelegateInstance<RetValType(ParamTypes...), UserPolicy, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
 {
 private:
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
@@ -702,7 +707,7 @@ public:
 
 	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (Target) TBaseStaticDelegateInstance(*this);
+		new (Target, UE::Delegates::Private::GetDynamicLibraryBindingToken()) TBaseStaticDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -731,7 +736,7 @@ private:
 
 
 template <typename RetValType, typename... ParamTypes, typename UserPolicy, typename FunctorType, typename... VarTypes>
-class TBaseFunctorDelegateInstance<RetValType(ParamTypes...), UserPolicy, FunctorType, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
+class UE_DELEGATE_INSTANCE_VISIBILITY TBaseFunctorDelegateInstance<RetValType(ParamTypes...), UserPolicy, FunctorType, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
 {
 private:
 	static_assert(std::is_same_v<FunctorType, std::remove_reference_t<FunctorType>>, "FunctorType cannot be a reference");
@@ -790,7 +795,7 @@ public:
 	// IBaseDelegateInstance interface
 	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (Target) TBaseFunctorDelegateInstance(*this);
+		new (Target, UE::Delegates::Private::GetDynamicLibraryBindingToken()) TBaseFunctorDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final
@@ -816,7 +821,7 @@ private:
 
 
 template <typename RetValType, typename... ParamTypes, typename UserPolicy, typename FunctorType, typename... VarTypes>
-class TWeakBaseFunctorDelegateInstance<RetValType(ParamTypes...), UserPolicy, FunctorType, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
+class UE_DELEGATE_INSTANCE_VISIBILITY TWeakBaseFunctorDelegateInstance<RetValType(ParamTypes...), UserPolicy, FunctorType, VarTypes...> : public TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>
 {
 private:
 	static_assert(std::is_same_v<FunctorType, std::remove_reference_t<FunctorType>>, "FunctorType cannot be a reference");
@@ -893,7 +898,7 @@ public:
 	// IBaseDelegateInstance interface
 	void CreateCopy(const FPrivateDelegateAllocation& Target) const final
 	{
-		new (Target) TWeakBaseFunctorDelegateInstance(*this);
+		new (Target, UE::Delegates::Private::GetDynamicLibraryBindingToken()) TWeakBaseFunctorDelegateInstance(*this);
 	}
 
 	RetValType Execute(ParamTypes... Params) const final

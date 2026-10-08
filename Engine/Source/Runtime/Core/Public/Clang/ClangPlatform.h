@@ -29,6 +29,16 @@
 
 #define UE_NODEBUG [[gnu::nodebug]]
 
+// Keeps a symbol private to the binary it is linked into, forbid sharing with DLLs
+#if !defined(_MSC_VER)
+	#define UE_VISIBILITY_HIDDEN [[gnu::visibility("hidden")]]
+#endif
+
+// Marks a class hierarchy as extended by other binaries, so whole-program devirtualization never treats it as closed
+#if __has_cpp_attribute(clang::lto_visibility_public)
+	#define UE_LTO_VISIBILITY_PUBLIC [[clang::lto_visibility_public]]
+#endif
+
 // Clang supports the following GNU attributes to let us describe allocation functions.
 // `gnu::malloc` maps to the `noalias` function return on the caller in the LLVM IR.
 // `gnu::alloc_size` maps to the `allocsize` function attribute on the caller in the LLVM IR.

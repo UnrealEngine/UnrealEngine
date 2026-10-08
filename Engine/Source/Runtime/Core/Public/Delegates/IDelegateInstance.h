@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "Concepts/Pointer.h"
 #include "Concepts/PointerLike.h"
-#include "Templates/TypeHash.h" 
+#include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
 #include "Delegates/DelegateSettings.h"
 
@@ -138,7 +138,46 @@ using FDelegateUserObject = void*;
 using FDelegateUserObjectConst = const void*;
 #endif
 
-class IDelegateInstance
+#if UE_MODULE_SAFE_DELEGATES && defined(UE_DYNAMIC_LIBRARY_NAME)
+	#define UE_DELEGATE_TRACKS_LIBRARY 1
+#else
+	#define UE_DELEGATE_TRACKS_LIBRARY 0
+#endif
+
+#if UE_MODULE_SAFE_DELEGATES
+namespace UE::Delegates::LibraryRegistry
+{
+	/**
+	 * Returns the tracking token for a library file name.
+	 * Token 0 means "never unloaded"; a library past MaxTrackedLibraries also gets 0 and its bindings are then unprotected.
+	 */
+	UE_INTERNAL CORE_API uint32 RegisterLibrary(FUtf8StringView LibraryName);
+
+	/** Destroys and neutralizes every live binding created by this library. Its code must still be mapped. */
+	UE_INTERNAL CORE_API void OnLibraryUnloaded(FUtf8StringView LibraryName);
+}
+#endif
+
+namespace UE::Delegates::Private
+{
+#if UE_DELEGATE_TRACKS_LIBRARY
+	// Every merged library gets its own copy of this function; the token identifies which one it is.
+	UE_VISIBILITY_HIDDEN inline uint32 GetDynamicLibraryBindingToken()
+	{
+PRAGMA_DISABLE_INTERNAL_WARNINGS
+		static const uint32 Token = LibraryRegistry::RegisterLibrary(UE_DYNAMIC_LIBRARY_NAME);
+PRAGMA_ENABLE_INTERNAL_WARNINGS
+		return Token;
+	}
+#else
+	constexpr uint32 GetDynamicLibraryBindingToken()
+	{
+		return 0;
+	}
+#endif
+}
+
+class UE_DELEGATE_LTO_VISIBILITY IDelegateInstance
 {
 public:
 	/**

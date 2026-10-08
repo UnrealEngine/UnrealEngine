@@ -14,6 +14,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManifest.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/LoadTimeTrace.h"
@@ -800,8 +801,7 @@ TArray<FName> FModuleManager::GetLoadedLibrariesForSharedLibrary(const FString& 
 	// Walk over all dependency entries to find any loaded library directly depending on this one.
 	for (const TPair<FString, TArray<FString>>& LibraryAndDependenciesPair : LibraryDependencies)
 	{
-		// Find out if there's an active handle for this library.
-		// LibraryHandles use full filenames, but LibraryDependencies only has the filename, so we can't just Find() it.
+		// Find out if there's an active handle for this library - both maps are keyed by clean filename
 		FString OtherLibraryFilename;
 		for (const TPair<FString, void*>& LibraryHandlePair : LibraryHandles)
 		{
@@ -951,10 +951,6 @@ void FModuleManager::OnObjectCleanup()
 {
 #if UE_MERGED_MODULES
 
-#if UE_DELEGATE_CHECK_LIFETIME
-	bool bDelegateLifetimesValid = true;
-#endif // UE_DELEGATE_CHECK_LIFETIME
-
 	// See FModuleManager::InternalFreeLibrary for a detailed rundown of the library unload process.
 	for (auto LibraryAndModulesIterator = DelayUnloadLibraries.CreateIterator(); LibraryAndModulesIterator; ++LibraryAndModulesIterator)
 	{
@@ -977,9 +973,9 @@ void FModuleManager::OnObjectCleanup()
 				// Give various systems a last chance to clean up before removal
 				OnLibraryUnmountCallback.Broadcast(LibraryAndModulesIterator.Value());
 
-#if UE_DELEGATE_CHECK_LIFETIME
-				bDelegateLifetimesValid &= FMulticastDelegateTracker::CheckForStaleDelegatesInModules(LibraryAndModulesIterator.Value());
-#endif // UE_DELEGATE_CHECK_LIFETIME
+#if UE_MODULE_SAFE_DELEGATES
+				UE::Delegates::LibraryRegistry::OnLibraryUnloaded(WriteToUtf8String<128>(LibraryAndModulesIterator.Key()));
+#endif // UE_MODULE_SAFE_DELEGATES
 
 				const uint64_t InitialMemUsed = FPlatformMemory::GetMemoryUsedFast();
 				FPlatformProcess::FreeDllHandle(*HandlePtr);
@@ -993,14 +989,6 @@ void FModuleManager::OnObjectCleanup()
 			LibraryAndModulesIterator.RemoveCurrent();
 		}
 	}
-
-#if UE_DELEGATE_CHECK_LIFETIME && !UE_BUILD_SHIPPING
-	if (!bDelegateLifetimesValid)
-	{
-		UE_LOGF(LogModuleManager, Fatal, "OnObjectCleanup: found stale delegates, this will cause crashes later");
-	}
-#endif // UE_DELEGATE_CHECK_LIFETIME && !UE_BUILD_SHIPPING
-
 
 #endif // UE_MERGED_MODULES
 }
@@ -1437,13 +1425,7 @@ bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, b
 			// Release reference to module interface.  This will actually destroy the module object.
 			ModuleInfo.Module.Reset();
 
-#if IS_MONOLITHIC
-
-#if UE_DELEGATE_CHECK_LIFETIME
-			FMulticastDelegateTracker::CheckForStaleDelegatesInModules({ InModuleName });
-#endif // UE_DELEGATE_CHECK_LIFETIME
-
-#else
+#if !IS_MONOLITHIC
 
 #if UE_MERGED_MODULES
 			// Double-check that we don't have a valid handle for this...
@@ -1470,7 +1452,7 @@ bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, b
 				}
 				ModuleInfo.Handle = nullptr;
 			}
-#endif // IS_MONOLITHIC
+#endif // !IS_MONOLITHIC
 
 			// If we're shutting down, then we never want this module to be "resurrected" in this session.
 			// It's gone for good!  So we'll mark it as such so that we can catch cases where a routine is
