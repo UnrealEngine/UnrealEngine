@@ -2,6 +2,8 @@
 
 #include "Cooker/CookSavePackage.h"
 
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/PackageReader.h"
@@ -101,6 +103,18 @@ struct FTaskTime
 UE::Tasks::TTask<TSharedPtr<UE::Cook::FSaveCookedPackageContext>> UCookOnTheFlyServer::SaveCookedPackageAsync(TSharedPtr<UE::Cook::FSaveCookedPackageContext> Context)
 {
 	using namespace UE::Cook;
+
+	// The diff and incremental-validate package writers track one in-flight package, so save synchronously when one is
+	// in use. They are the only writers with bDiffModeSupported=false, because they can not wrap another diff writer.
+	for (const ITargetPlatform* TargetPlatform : Context->PlatformsForPackage)
+	{
+		const FCookSavePackageContext& CookSaveContext = FindOrCreateSaveContext(TargetPlatform);
+		if (!CookSaveContext.PackageWriterCapabilities.bDiffModeSupported)
+		{
+			SaveCookedPackage(*Context);
+			return UE::Tasks::MakeCompletedTask<TSharedPtr<FSaveCookedPackageContext>>(MoveTemp(Context));
+		}
+	}
 
 	UE_INHERITED_SCOPED_HIERARCHICAL_CUSTOM_COOKTIMER_AND_DURATION(SaveCookedPackage, DetailedCookStats::TickCookOnTheSideSaveCookedPackageTimeSec)
 		UE_ADD_CUSTOM_COOKTIMER_META(SaveCookedPackage, PackageName, *WriteToString<256>(Context->PackageData.GetFileName()));
@@ -893,7 +907,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 		}
 		if (CookContext->DeterminismManager)
 		{
-			CookContext->DeterminismManager->EndPackage();
+			CookContext->DeterminismManager->EndPackage(Package);
 		}
 	}
 
@@ -1083,6 +1097,14 @@ void FSaveCookedPackageContext::CalculatePlatformAgnosticRuntimeDependencies()
 	{
 		for (TPair<FPackageData*, EInstigator>& Pair : *DiscoveredDependencies)
 		{
+			// Editor reachability does not store EditorOnlyLoad edges. Only the director records them, so storing
+			// them would make the runtime dependencies depend on which process saved the package. They are not
+			// needed: ProcessUnsolicitedPackages already queued these loads for this cook, and for incremental cooks
+			// CalculateCookDependencies stores the packages in this package's tracked Load dependencies instead.
+			if (COTFS.RequiredReachability == ERequiredReachability::Editor && Pair.Value == EInstigator::EditorOnlyLoad)
+			{
+				continue;
+			}
 			AddDependency(PlatformAgnosticDependencies, Pair.Key, false /* bHard */);
 		}
 	}
@@ -1121,6 +1143,12 @@ void FSaveCookedPackageContext::CalculatePlatformRuntimeDependencies()
 	{
 		for (TPair<FPackageData*, EInstigator>& Pair : *DiscoveredDependencies)
 		{
+			// EditorOnlyLoad edges are not stored under Editor reachability, for the reason given in
+			// CalculatePlatformAgnosticRuntimeDependencies.
+			if (COTFS.RequiredReachability == ERequiredReachability::Editor && Pair.Value == EInstigator::EditorOnlyLoad)
+			{
+				continue;
+			}
 			AddDependency(CurrentDependencies, Pair.Key, false /* bHard */);
 		}
 	}
@@ -1252,6 +1280,32 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 	// ChunkAssignerCommandlet.
 	const bool bOnlyReportedRuntimeDependencies =
 		COTFS.RequiredReachability == ERequiredReachability::TargetPlatform;
+
+	if (COTFS.RequiredReachability == ERequiredReachability::Editor)
+	{
+		// Editor reachability: packages recorded while loading this one are cooked, so store them as runtime dependencies
+		// for incrementals that skip it. They replace the EditorOnlyLoad discovery edges, which only the director records.
+		const FName SelfName = PackageData.GetPackageName();
+		TArray<FName> LoadPackageNames;
+		for (const TPair<FName, TArray<FCookDependency>>& ResultPair : *LoadDependencies)
+		{
+			for (const FCookDependency& Dependency : ResultPair.Value)
+			{
+				if (Dependency.GetType() == ECookDependency::Package)
+				{
+					const FName DependencyName = Dependency.GetPackageName();
+					if (DependencyName != SelfName && COTFS.PackageDatas->TryAddPackageDataByPackageName(DependencyName))
+					{
+						LoadPackageNames.Add(DependencyName);
+					}
+				}
+			}
+		}
+		Algo::Sort(LoadPackageNames, FNameLexicalLess());
+		LoadPackageNames.SetNum(Algo::Unique(LoadPackageNames));
+		PlatformRuntimeDependencies.Append(MoveTemp(LoadPackageNames));
+	}
+
 	PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
 		MoveTemp(BuildResultDependencies), bHasSavePackageResult, UntrackedSoftPackageReferences, GenerationHelper,
 		bGenerated, MoveTemp(PlatformRuntimeDependencies), bOnlyReportedRuntimeDependencies, ImportsCheckerData,

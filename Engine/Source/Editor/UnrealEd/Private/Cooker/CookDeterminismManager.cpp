@@ -3,6 +3,7 @@
 #include "Cooker/CookDeterminismManager.h"
 
 #include "Cooker/CookArtifact.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -16,7 +17,6 @@ constexpr const ANSICHAR* DeterminismManagerName = "DeterminismManager";
 constexpr int32 DeterminismManagerVersion = 1;
 
 FDeterminismManager::FDeterminismManager()
-	: PackageData(*this)
 {
 }
 
@@ -25,68 +25,93 @@ void FDeterminismManager::BeginPackage(UPackage* InPackage, const ITargetPlatfor
 {
 	check(InPackage);
 	check(InOplogProvider);
-	Package = InPackage;
-	OplogProvider = InOplogProvider;
-	if (!OplogAvailable.IsSet())
-	{
-		OplogAvailable = OplogProvider->GetCookCapabilities().bOplogAttachments;
-	}
-	// We require an empty PackageData to populate; we expect it to be empty from constructor or cleared by EndPackage.
-	check(PackageData.IsEmpty());
-	PackageData.TargetPlatform = TargetPlatform;
+	TSharedPtr<FPackageDeterminismData> PackageData = MakeShared<FPackageDeterminismData>(*this);
+	PackageData->Package = InPackage;
+	PackageData->OplogProvider = InOplogProvider;
+	PackageData->bOplogAvailable = InOplogProvider->GetCookCapabilities().bOplogAttachments;
+	PackageData->TargetPlatform = TargetPlatform;
+
+	FScopeLock PackagesScopeLock(&PackagesLock);
+	TSharedPtr<FPackageDeterminismData>& Existing = Packages.FindOrAdd(InPackage->GetFName());
+	// EndPackage removes the package, so we do not expect to find it.
+	check(!Existing.IsValid());
+	Existing = MoveTemp(PackageData);
 }
 
 void FDeterminismManager::RegisterDeterminismHelper(UObject* SourceObject,
 	const TRefCountPtr<IDeterminismHelper>& DeterminismHelper)
 {
-	if (!DeterminismHelper)
+	if (!DeterminismHelper || !SourceObject)
 	{
 		return;
 	}
+	TSharedPtr<FPackageDeterminismData> PackageData = FindPackageData(SourceObject->GetPackage()->GetFName());
+	if (!PackageData)
+	{
+		return;
+	}
+	FScopeLock PackageScopeLock(&PackageData->Lock);
 
-	FExportDeterminismData& ExportData = PackageData.FindOrAddExportData(SourceObject);
+	FExportDeterminismData& ExportData = PackageData->FindOrAddExportData(SourceObject);
 	ExportData.DeterminismHelpers.Add(DeterminismHelper);
 
 	FDeterminismConstructDiagnosticsContext Context(ExportData);
 	DeterminismHelper->ConstructDiagnostics(Context);
 }
 
-void FDeterminismManager::RecordPackageModified(UObject* InPrimaryAsset)
+void FDeterminismManager::RecordPackageModified(FName PackageName, UObject* InPrimaryAsset)
 {
-	PackageData.bModified = true;
-	if (InPrimaryAsset && InPrimaryAsset->GetPackage() != Package)
+	TSharedPtr<FPackageDeterminismData> PackageData = FindPackageData(PackageName);
+	if (!PackageData)
+	{
+		return;
+	}
+	FScopeLock PackageScopeLock(&PackageData->Lock);
+
+	PackageData->bModified = true;
+	if (InPrimaryAsset && InPrimaryAsset->GetPackage() != PackageData->Package)
 	{
 		InPrimaryAsset = nullptr;
 	}
-	PackageData.PrimaryAsset = InPrimaryAsset;
-	if (PackageData.PrimaryAsset)
+	PackageData->PrimaryAsset = InPrimaryAsset;
+	if (PackageData->PrimaryAsset)
 	{
-		FExportDeterminismData& ExportData = PackageData.FindOrAddExportData(PackageData.PrimaryAsset);
+		FExportDeterminismData& ExportData = PackageData->FindOrAddExportData(PackageData->PrimaryAsset);
 		ExportData.bPrimaryAsset = true;
 	}
 
-	FetchOldDiagnostics();
+	FetchOldDiagnostics(*PackageData);
 }
 
-void FDeterminismManager::RecordExportModified(const FString& ExportPathName)
+void FDeterminismManager::RecordExportModified(FName PackageName, const FString& ExportPathName)
 {
+	TSharedPtr<FPackageDeterminismData> PackageData = FindPackageData(PackageName);
+	if (!PackageData)
+	{
+		return;
+	}
+	FScopeLock PackageScopeLock(&PackageData->Lock);
+
 	UObject* Export = StaticFindObject(nullptr, nullptr, *ExportPathName);
-	if (!Export || Export->GetPackage() != Package)
+	if (!Export || Export->GetPackage() != PackageData->Package)
 	{
 		return;
 	}
 
-	FExportDeterminismData& ExportData = PackageData.FindOrAddExportData(Export);
+	FExportDeterminismData& ExportData = PackageData->FindOrAddExportData(Export);
 	ExportData.bModified = true;
 }
 
-FString FDeterminismManager::GetCurrentPackageDiagnosticsAsText()
+FString FDeterminismManager::GetPackageDiagnosticsAsText(FName PackageName)
 {
-	if (!OplogAvailable.Get(false /* default value */))
+	TSharedPtr<FPackageDeterminismData> PackageDataPtr = FindPackageData(PackageName);
+	if (!PackageDataPtr || !PackageDataPtr->bOplogAvailable)
 	{
 		// Comparison text is not implemented when we are unable to fetch attachments from the oplog.
 		return FString();
 	}
+	FPackageDeterminismData& PackageData = *PackageDataPtr;
+	FScopeLock PackageScopeLock(&PackageData.Lock);
 
 	PackageData.Sort();
 
@@ -116,34 +141,54 @@ FString FDeterminismManager::GetCurrentPackageDiagnosticsAsText()
 
 void FDeterminismManager::AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
 {
-	PackageData.Sort();
+	if (!Context.Package)
+	{
+		return;
+	}
+	TSharedPtr<FPackageDeterminismData> PackageData = FindPackageData(Context.Package->GetFName());
+	if (!PackageData)
+	{
+		return;
+	}
+	FScopeLock PackageScopeLock(&PackageData->Lock);
+
+	PackageData->Sort();
 	FCbWriter Writer;
-	if (TrySave(Writer))
+	if (TrySave(*PackageData, Writer))
 	{
 		Context.SetAttachment(DeterminismManagerName, Writer.Save().AsObject());
 	}
 }
 
-void FDeterminismManager::EndPackage()
+void FDeterminismManager::EndPackage(UPackage* InPackage)
 {
-	Package = nullptr;
-	OplogProvider = nullptr;
-	PackageData = FPackageDeterminismData(*this);
+	check(InPackage);
+	FScopeLock PackagesScopeLock(&PackagesLock);
+	Packages.Remove(InPackage->GetFName());
 }
 
-void FDeterminismManager::FetchOldDiagnostics()
+TSharedPtr<FPackageDeterminismData> FDeterminismManager::FindPackageData(FName PackageName)
 {
-	if (!OplogAvailable.Get(false /* default value */))
+	FScopeLock PackagesScopeLock(&PackagesLock);
+	TSharedPtr<FPackageDeterminismData>* PackageData = Packages.Find(PackageName);
+	return PackageData ? *PackageData : TSharedPtr<FPackageDeterminismData>();
+}
+
+void FDeterminismManager::FetchOldDiagnostics(FPackageDeterminismData& PackageData)
+{
+	if (!PackageData.bOplogAvailable)
 	{
 		return;
 	}
-	FCbObject MarshalledData = OplogProvider->GetOplogAttachment(Package->GetFName(), DeterminismManagerName);
-	TryLoad(MarshalledData.AsFieldView());
+	FCbObject MarshalledData = PackageData.OplogProvider->GetOplogAttachment(PackageData.Package->GetFName(),
+		DeterminismManagerName);
+	TryLoad(PackageData, MarshalledData.AsFieldView());
 }
 
-bool FDeterminismManager::TrySave(FCbWriter& Writer)
+bool FDeterminismManager::TrySave(FPackageDeterminismData& PackageData, FCbWriter& Writer)
 {
 	bool bHasValues = false;
+	UPackage* Package = PackageData.Package;
 
 	PackageData.Sort();
 	Writer.BeginObject();
@@ -189,8 +234,9 @@ bool FDeterminismManager::TrySave(FCbWriter& Writer)
 	return bHasValues;
 }
 
-bool FDeterminismManager::TryLoad(FCbFieldView Field)
+bool FDeterminismManager::TryLoad(FPackageDeterminismData& PackageData, FCbFieldView Field)
 {
+	UPackage* Package = PackageData.Package;
 	int32 Version = Field["Version"].AsInt32();
 	if (Version != DeterminismManagerVersion)
 	{
@@ -218,7 +264,7 @@ bool FDeterminismManager::TryLoad(FCbFieldView Field)
 			continue;
 		}
 		FExportDeterminismData* AllocatedExportData = nullptr;
-		auto AllocateExportData = [this, Export, &AllocatedExportData]()
+		auto AllocateExportData = [&PackageData, Export, &AllocatedExportData]()
 			{
 				if (!AllocatedExportData)
 				{
@@ -341,7 +387,7 @@ FString FExportDeterminismData::GetCompareText()
 
 	Sort();
 	TStringBuilder<64> ExportRelPath;
-	Export->GetPathName(PackageData.Owner->Package, ExportRelPath);
+	Export->GetPathName(PackageData.Package, ExportRelPath);
 	TSet<FUtf8String> Keys;
 	for (const TPair<FUtf8String, FCbField>& Pair : OldDiagnostics)
 	{
@@ -423,11 +469,11 @@ UObject* FPackageDeterminismData::GetPrimaryAsset()
 
 const IDeterminismModifiedExportContext& FPackageDeterminismData::GetExportContext(UObject* Export)
 {
-	if (!Export || Export->GetPackage() != Owner->Package)
+	if (!Export || Export->GetPackage() != Package)
 	{
 		ensureMsgf(false, TEXT("GetExportContext called with object %s which is not in package %s."),
-			Export ? *Export->GetPathName() : TEXT("<nullptr>"), *Owner->Package->GetName());
-		Export = Owner->Package;
+			Export ? *Export->GetPathName() : TEXT("<nullptr>"), *Package->GetName());
+		Export = Package;
 	}
 	return FindOrAddExportData(Export);
 }
@@ -456,14 +502,14 @@ void FPackageDeterminismData::Sort()
 		return;
 	}
 	bSortDirty = false;
-	UObject* Package = Owner->Package;
+	UObject* LocalPackage = Package;
 
-	Exports.KeySort([Package](UObject& A, UObject& B)
+	Exports.KeySort([LocalPackage](UObject& A, UObject& B)
 		{
 			TStringBuilder<256> ARelPath;
 			TStringBuilder<256> BRelPath;
-			A.GetPathName(Package, ARelPath);
-			B.GetPathName(Package, BRelPath);
+			A.GetPathName(LocalPackage, ARelPath);
+			B.GetPathName(LocalPackage, BRelPath);
 			return ARelPath.ToView().Compare(BRelPath.ToView(), ESearchCase::IgnoreCase) < 0;
 		});
 	ModifiedExports.Reset();

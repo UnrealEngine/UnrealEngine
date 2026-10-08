@@ -3,10 +3,13 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Cooker/CookDeterminismHelper.h"
+#include "HAL/CriticalSection.h"
 #include "Misc/Optional.h"
 #include "Serialization/PackageWriter.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
 class UObject;
@@ -97,9 +100,14 @@ public:
 public:
 	TMap<UObject*, TUniquePtr<FExportDeterminismData>> Exports;
 	TSet<UObject*> ModifiedExports;
+	/** Held by FDeterminismManager while it reads or writes this package's data. */
+	FCriticalSection Lock;
 	FDeterminismManager* Owner = nullptr; // non-null after constructor
+	UPackage* Package = nullptr;
+	ICookedPackageWriter* OplogProvider = nullptr;
 	UObject* PrimaryAsset = nullptr;
 	const ITargetPlatform* TargetPlatform = nullptr;
+	bool bOplogAvailable = false;
 	bool bModified = false;
 	bool bSortDirty = true;
 };
@@ -108,6 +116,7 @@ public:
  * Manager that receives the diagnostics from IDeterminismHelpers declared in UObject PreSave
  * functions, and saves/loads them as attachments to the package in the oplog, and calls the
  * DeterminismHelpers callback functions when a package is found to be unexpectedly modified.
+ * Thread-safe: any number of packages can be saving at once, each tracked from BeginPackage to EndPackage.
  */
 class FDeterminismManager
 {
@@ -116,23 +125,23 @@ public:
 
 	void BeginPackage(UPackage* InPackage, const ITargetPlatform* TargetPlatform,
 		ICookedPackageWriter* InOplogProvider);
+	/** Adds the helper to the package of SourceObject. Ignored if that package is not between Begin and EndPackage. */
 	void RegisterDeterminismHelper(UObject* SourceObject,
 		const TRefCountPtr<IDeterminismHelper>& DeterminismHelper);
-	void RecordPackageModified(UObject* PrimaryAsset);
-	void RecordExportModified(const FString& ExportPathName);
-	FString GetCurrentPackageDiagnosticsAsText();
+	void RecordPackageModified(FName PackageName, UObject* PrimaryAsset);
+	void RecordExportModified(FName PackageName, const FString& ExportPathName);
+	FString GetPackageDiagnosticsAsText(FName PackageName);
 	void AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context);
-	void EndPackage();
+	void EndPackage(UPackage* InPackage);
 
 private:
-	void FetchOldDiagnostics();
-	bool TrySave(FCbWriter& Writer);
-	bool TryLoad(FCbFieldView Field);
+	TSharedPtr<FPackageDeterminismData> FindPackageData(FName PackageName);
+	void FetchOldDiagnostics(FPackageDeterminismData& PackageData);
+	bool TrySave(FPackageDeterminismData& PackageData, FCbWriter& Writer);
+	bool TryLoad(FPackageDeterminismData& PackageData, FCbFieldView Field);
 
-	ICookedPackageWriter* OplogProvider = nullptr;
-	UPackage* Package = nullptr;
-	FPackageDeterminismData PackageData;
-	TOptional<bool> OplogAvailable;
+	FCriticalSection PackagesLock;
+	TMap<FName, TSharedPtr<FPackageDeterminismData>> Packages;
 
 	friend UE::Cook::FDeterminismConstructDiagnosticsContext;
 	friend UE::Cook::FExportDeterminismData;

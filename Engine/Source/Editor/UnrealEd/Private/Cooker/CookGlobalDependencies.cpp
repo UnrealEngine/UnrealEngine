@@ -60,6 +60,13 @@ namespace UE::Cook
 		}
 
 		{
+			// The metadata a package commits in FPackageArtifacts::GetRuntimeDependencies depends on this setting
+			ERequiredReachability Value = COTFS.RequiredReachability;
+			Hasher.Update(&Value, sizeof(Value));
+			UE_LOGF(LogCook, Display, "\tRequiredReachability = %ls", LexToString(Value));
+		}
+
+		{
 			bool bIsUnversioned = COTFS.IsCookFlagSet(ECookInitializationFlags::Unversioned);
 			Hasher.Update(&bIsUnversioned, sizeof(bIsUnversioned));
 			UE_LOGF(LogCook, Display, "\tIsCookFlagSet(ECookInitializationFlags::Unversioned) = %ls", bIsUnversioned ? TEXT("True") : TEXT("False"));
