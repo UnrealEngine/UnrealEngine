@@ -374,7 +374,8 @@ void FTedsAssetData::Initialize()
 					++CachedAssetsCount;
 				}
 				return true;
-			}, UE::AssetRegistry::EEnumerateAssetsFlags::Parallel);
+			// The callback does not call into the AssetRegistry, so it does not need the reentrancy protection that copies every asset first
+			}, UE::AssetRegistry::EEnumerateAssetsFlags::Parallel | UE::AssetRegistry::EEnumerateAssetsFlags::NonReentrant);
 	}
 
 
