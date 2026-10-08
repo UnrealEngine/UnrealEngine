@@ -72,6 +72,7 @@
 #include "Misc/ExclusiveLoadPackageTimeTracker.h"
 #include "Serialization/DeferredMessageLog.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/LazyObjectPathResolver.h"
 #include "HAL/FileManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/LowLevelMemStats.h"
@@ -5820,6 +5821,9 @@ void InitUObject()
 		FCoreRedirects::ReadRedirectsFromIni(Filename);
 		FLinkerLoad::CreateActiveRedirectsMap(Filename);
 	}
+
+	// Load the GUID -> SoftObjectPath mapping used to migrate TLazyObjectPtr values to TSoftObjectPtr if needed.
+	FLazyObjectPathResolver::Initialize();
 
 	FCoreDelegates::OnShutdownAfterError.AddStatic(StaticShutdownAfterError);
 	FCoreDelegates::OnExit.AddStatic(StaticExit);

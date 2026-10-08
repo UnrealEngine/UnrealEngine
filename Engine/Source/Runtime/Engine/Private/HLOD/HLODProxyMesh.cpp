@@ -12,7 +12,7 @@ FHLODProxyMesh::FHLODProxyMesh()
 
 #if WITH_EDITOR
 FHLODProxyMesh::FHLODProxyMesh(ALODActor* InLODActor, UStaticMesh* InStaticMesh, const FName& InKey)
-	: LODActor(InLODActor)
+	: LODActorRef(InLODActor)
 	, StaticMesh(InStaticMesh)
 	, Key(InKey)
 {
@@ -26,7 +26,7 @@ FHLODProxyMesh::FHLODProxyMesh(UStaticMesh* InStaticMesh, const FName& InKey)
 
 bool FHLODProxyMesh::operator==(const FHLODProxyMesh& InHLODProxyMesh) const
 {
-	return LODActor == InHLODProxyMesh.LODActor &&
+	return LODActorRef == InHLODProxyMesh.LODActorRef &&
 		   StaticMesh == InHLODProxyMesh.StaticMesh &&
 		   Key == InHLODProxyMesh.Key;
 }
@@ -37,13 +37,34 @@ const UStaticMesh* FHLODProxyMesh::GetStaticMesh() const
 	return StaticMesh;
 }
 
-const TLazyObjectPtr<ALODActor>& FHLODProxyMesh::GetLODActor() const
+const TSoftObjectPtr<ALODActor>& FHLODProxyMesh::GetLODActor() const
 {
-	return LODActor;
+	return LODActorRef;
 }
 
 const FName& FHLODProxyMesh::GetKey() const
 {
 	return Key;
+}
+
+bool FHLODProxyMesh::TryMigrateLazyLODActorToSoftPath()
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Migrate the deprecated TLazyObjectPtr GUID to the new TSoftObjectPtr using the live object or resolver mapping
+	// Keep the reference if we can't migrate
+	if (LODActorRef.IsNull() && LODActor_DEPRECATED.GetUniqueID().IsValid())
+	{
+		const FSoftObjectPath MigratedPath = LODActor_DEPRECATED.ToSoftObjectPath();
+		if (MigratedPath.IsValid())
+		{
+			LODActorRef = MigratedPath;
+			LODActor_DEPRECATED.Reset();
+			return true;
+		}
+		return false;
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	// Nothing to migrate, return true
+	return true;
 }
 

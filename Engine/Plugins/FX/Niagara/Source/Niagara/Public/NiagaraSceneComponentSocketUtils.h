@@ -43,7 +43,7 @@ public:
 	}
 
 	// Enable resolving via a source object
-	void SetAllowSource(TLazyObjectPtr<UObject> InSourceActor, UObject* InSourceAsset)
+	void SetAllowSource(UObject* InSourceActor, UObject* InSourceAsset)
 	{
 		SourceActor = InSourceActor;
 		SourceAsset = InSourceAsset;
@@ -310,7 +310,7 @@ protected:
 	TWeakObjectPtr<UClass>						WeakAttachComponentClass;
 	FName										AttachComponentTag;
 
-	TLazyObjectPtr<UObject>						SourceActor;
+	TWeakObjectPtr<UObject>						SourceActor;
 	TWeakObjectPtr<UObject>						SourceAsset;
 
 #if WITH_EDITOR

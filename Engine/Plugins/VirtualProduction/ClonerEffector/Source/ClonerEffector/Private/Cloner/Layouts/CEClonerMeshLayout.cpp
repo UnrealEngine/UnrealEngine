@@ -118,7 +118,7 @@ void UCEClonerMeshLayout::OnLayoutParametersChanged(UCEClonerComponent* InCompon
 	AActor* SampleActor = SampleActorWeak.Get();
 	if (SampleActor && SampleActor->GetRootComponent())
 	{
-		ActorMeshDI->SourceActor = SampleActor;
+		ActorMeshDI->SourceActorRef = SampleActor;
 		SampleActor->OnDestroyed.AddUniqueDynamic(this, &UCEClonerMeshLayout::OnSampleActorDestroyed);
 		SceneComponentWeak = SampleActor->GetRootComponent();
 	}

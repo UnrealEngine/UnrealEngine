@@ -4774,18 +4774,17 @@ void AInstancedFoliageActor::PostLoad()
 
 			InstanceBaseCache.InstanceBaseMap.Compact();
 			InstanceBaseCache.InstanceBaseInvMap.Compact();
-
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			for (auto& Pair : InstanceBaseCache.InstanceBaseLevelMap_DEPRECATED)
 			{
 				TArray<FFoliageInstanceBasePtr_DEPRECATED>& BaseInfo_DEPRECATED = Pair.Value;
 				TArray<FFoliageInstanceBasePtr> BaseInfo;
 
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			for (FFoliageInstanceBasePtr_DEPRECATED& BasePtr_DEPRECATED : BaseInfo_DEPRECATED)
+				for (FFoliageInstanceBasePtr_DEPRECATED& BasePtr_DEPRECATED : BaseInfo_DEPRECATED)
 				{
 					UActorComponent* Component = BasePtr_DEPRECATED.Get();
 					BasePtr_DEPRECATED.Reset();
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			
 
 					if (Component != nullptr)
 					{
@@ -4797,6 +4796,7 @@ void AInstancedFoliageActor::PostLoad()
 			}
 
 			InstanceBaseCache.InstanceBaseLevelMap_DEPRECATED.Empty();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		// Clean up dead cross-level references

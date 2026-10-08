@@ -65,9 +65,16 @@ public:
 	TSoftObjectPtr<UObject> EditorPreviewAsset;
 #endif
 
+#if WITH_EDITORONLY_DATA
 	/** Source actor to read sockets from. */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPROPERTY()
+	TLazyObjectPtr<AActor> SourceActor_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+
 	UPROPERTY(EditAnywhere, Category = "SocketReader", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISocketReaderSourceMode::Default || SourceMode == ENDISocketReaderSourceMode::SourceOnly"))
-	TLazyObjectPtr<AActor> SourceActor;
+	TSoftObjectPtr<AActor> SourceActorRef;
 
 	/** Source object asset to read sockets from, the transsform for these would be in relation to the Niagara system. */
 	UPROPERTY(EditAnywhere, Category = "SocketReader", meta = (EditConditionHides, EditCondition = "SourceMode == ENDISocketReaderSourceMode::Default || SourceMode == ENDISocketReaderSourceMode::SourceOnly", AllowedClasses="/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh"))
@@ -102,6 +109,7 @@ public:
 	
 	//UObject Interface
 	NIAGARA_API virtual void PostInitProperties() override;
+	NIAGARA_API virtual void PostLoad() override;
 	//UObject Interface End
 
 	//UNiagaraDataInterface Interface

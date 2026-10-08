@@ -188,7 +188,7 @@ void SVPBookmarkListView::PopulateBookmarks()
 			{
 				if (!Components.Contains(SelectedPtr))
 				{
-					GEditor->SelectActor(SelectedPtr->OwnedActor.Get(), /*bSelected=*/false, /*bNotify=*/false);
+					GEditor->SelectActor(SelectedPtr->OwnedActorRef.Get(), /*bSelected=*/false, /*bNotify=*/false);
 					SelectedBookmark.Reset();
 				}
 			}
@@ -258,12 +258,12 @@ void SVPBookmarkListView::OnBookmarkSelected(TSharedPtr<VPBookmarkList::SVPBookm
 
 	if (UVPBookmark* SelectedPtr = SelectedBookmark.Get())
 	{
-		GEditor->SelectActor(SelectedPtr->OwnedActor.Get(), /*bSelected=*/false, /*bNotify=*/false);
+		GEditor->SelectActor(SelectedPtr->OwnedActorRef.Get(), /*bSelected=*/false, /*bNotify=*/false);
 	}
 
 	if (UVPBookmark* SelectedPtr = Selected.Get())
 	{
-		GEditor->SelectActor(SelectedPtr->OwnedActor.Get(), /*bSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
+		GEditor->SelectActor(SelectedPtr->OwnedActorRef.Get(), /*bSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
 		IBookmarkTypeTools::Get().JumpToBookmark(SelectedPtr->GetBookmarkIndex(), nullptr, VPBookmarkList::BookmarkUtilsGetUsableViewportClient());
 	}
 
