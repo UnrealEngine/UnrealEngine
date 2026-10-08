@@ -7637,6 +7637,10 @@ void FSequencer::SynchronizeSequencerSelectionWithExternalSelection()
 	bool bAllAlreadySelected = true;
 
 	USelection* ActorSelection = GEditor->GetSelectedActors();
+
+	// Every object in the typed element selection. Gathered on first use to match bound objects that
+	// are neither actors nor components, such as SceneGraph entities
+	TOptional<TSet<UObject*>> SelectedElementObjects;
 	
 	// Get the selected sequencer keys for viewport interaction
 	TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
@@ -7676,7 +7680,21 @@ void FSequencer::SynchronizeSequencerSelectionWithExternalSelection()
 			UActorComponent* ActorComponent = Cast<UActorComponent>(RuntimeObject);
 			const bool bComponentSelected = ActorComponent ? GEditor->GetSelectedComponents()->IsSelected(ActorComponent) : false;
 
-			if (bActorSelected || bComponentSelected)
+			bool bElementObjectSelected = false;
+			if (!Actor && !ActorComponent)
+			{
+				if (!SelectedElementObjects.IsSet())
+				{
+					SelectedElementObjects.Emplace();
+					if (const UTypedElementSelectionSet* ElementSelectionSet = ActorSelection->GetElementSelectionSet())
+					{
+						SelectedElementObjects->Append(ElementSelectionSet->GetSelectedObjects());
+					}
+				}
+				bElementObjectSelected = SelectedElementObjects->Contains(RuntimeObject);
+			}
+
+			if (bActorSelected || bComponentSelected || bElementObjectSelected)
 			{
 				NodesToSelect.Add( ObjectModel );
 
