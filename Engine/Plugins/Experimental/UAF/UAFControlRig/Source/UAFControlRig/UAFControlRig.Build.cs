@@ -22,6 +22,13 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"AnimationCore",
+				}
+			);
+
 			if (Target.bBuildEditor == true)
 			{
 				PublicDependencyModuleNames.AddRange(
@@ -39,7 +46,6 @@ namespace UnrealBuildTool.Rules
 						"Slate",
 						"UAFUncookedOnly",
 						"RigVMDeveloper",
-						"AnimationCore",
 				   });
 			}
 		}
