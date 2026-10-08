@@ -121,6 +121,227 @@ void EnsureScriptExceptionHandlerInstalled()
 }
 #endif
 
+// Table pointers of one type, kept to restore them if the rebase fails
+struct FPyTypeTables
+{
+	PyTypeObject* PyType = nullptr;
+	PyAsyncMethods* AsyncMethods = nullptr;
+	PyNumberMethods* NumberMethods = nullptr;
+	PySequenceMethods* SequenceMethods = nullptr;
+	PyMappingMethods* MappingMethods = nullptr;
+};
+
+// Swap the tables InPyType and its static subclasses borrowed from the old base for the new base's
+bool RepointBorrowedTables(PyTypeObject* InPyType, PyTypeObject* InOldBasePyType, PyTypeObject* InNewBasePyType, TArray<FPyTypeTables>& OutOldTables)
+{
+	const FPyTypeTables TypeTables =
+		{
+			InPyType,
+			InPyType->tp_as_async,
+			InPyType->tp_as_number,
+			InPyType->tp_as_sequence,
+			InPyType->tp_as_mapping
+		};
+
+	bool bBorrowed = false;
+	if (InPyType->tp_as_async == InOldBasePyType->tp_as_async)
+	{
+		InPyType->tp_as_async = InNewBasePyType->tp_as_async;
+		bBorrowed = true;
+	}
+	if (InPyType->tp_as_number == InOldBasePyType->tp_as_number)
+	{
+		InPyType->tp_as_number = InNewBasePyType->tp_as_number;
+		bBorrowed = true;
+	}
+	if (InPyType->tp_as_sequence == InOldBasePyType->tp_as_sequence)
+	{
+		InPyType->tp_as_sequence = InNewBasePyType->tp_as_sequence;
+		bBorrowed = true;
+	}
+	if (InPyType->tp_as_mapping == InOldBasePyType->tp_as_mapping)
+	{
+		InPyType->tp_as_mapping = InNewBasePyType->tp_as_mapping;
+		bBorrowed = true;
+	}
+
+	// Subclasses borrow from this type, so if it borrowed nothing from the old base none of them did either
+	if (!bBorrowed)
+	{
+		return true;
+	}
+	OutOldTables.Add(TypeTables);
+
+	FPyObjectPtr SubPyTypes = FPyObjectPtr::StealReference(PyObject_CallMethod((PyObject*)InPyType, "__subclasses__", nullptr));
+	if (!SubPyTypes)
+	{
+		return false;
+	}
+
+	for (Py_ssize_t SubIndex = 0; SubIndex < PyList_GET_SIZE(SubPyTypes.Get()); ++SubIndex)
+	{
+		PyTypeObject* SubPyType = (PyTypeObject*)PyList_GET_ITEM(SubPyTypes.Get(), SubIndex);
+
+		// Classes declared in Python own their tables, so neither they nor their subclasses share the old base's
+		if (!!PyType_HasFeature(SubPyType, Py_TPFLAGS_HEAPTYPE))
+		{
+			continue;
+		}
+
+		if (!RepointBorrowedTables(SubPyType, InOldBasePyType, InNewBasePyType, OutOldTables))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// Put back the table pointers saved by RepointBorrowedTables
+void RestoreTables(const TArray<FPyTypeTables>& InOldTables)
+{
+	for (const FPyTypeTables& TypeTables : InOldTables)
+	{
+		TypeTables.PyType->tp_as_async = TypeTables.AsyncMethods;
+		TypeTables.PyType->tp_as_number = TypeTables.NumberMethods;
+		TypeTables.PyType->tp_as_sequence = TypeTables.SequenceMethods;
+		TypeTables.PyType->tp_as_mapping = TypeTables.MappingMethods;
+	}
+}
+
+// Copy of the bases of InPyType with the old base swapped for the new one
+FPyObjectPtr GenerateNewBases(PyTypeObject* InPyType, PyTypeObject* InOldBasePyType, PyTypeObject* InNewBasePyType)
+{
+	const Py_ssize_t NumBases = PyTuple_GET_SIZE(InPyType->tp_bases);
+	FPyObjectPtr NewBases = FPyObjectPtr::StealReference(PyTuple_New(NumBases));
+	if (!NewBases)
+	{
+		return NewBases;
+	}
+
+	for (Py_ssize_t BaseIndex = 0; BaseIndex < NumBases; ++BaseIndex)
+	{
+		PyObject* BasePyObj = PyTuple_GET_ITEM(InPyType->tp_bases, BaseIndex);
+		if (BasePyObj == (PyObject*)InOldBasePyType)
+		{
+			BasePyObj = (PyObject*)InNewBasePyType;
+		}
+		Py_INCREF(BasePyObj);
+		PyTuple_SET_ITEM(NewBases.Get(), BaseIndex, BasePyObj);
+	}
+	return NewBases;
+}
+
+// Whether InBasePyType is one of the bases of InPyType
+bool HasBase(PyTypeObject* InPyType, PyTypeObject* InBasePyType)
+{
+	for (Py_ssize_t BaseIndex = 0; BaseIndex < PyTuple_GET_SIZE(InPyType->tp_bases); ++BaseIndex)
+	{
+		if (PyTuple_GET_ITEM(InPyType->tp_bases, BaseIndex) == (PyObject*)InBasePyType)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// The pending Python error of a failed rebase, or InFallbackError when the setter left none
+FString FetchRebaseError(const FString& InFallbackError)
+{
+	FPyObjectPtr ErrorType;
+	FPyObjectPtr ErrorValue;
+	FPyObjectPtr ErrorTraceback;
+	PyErr_Fetch(&ErrorType.Get(), &ErrorValue.Get(), &ErrorTraceback.Get());
+	return ErrorValue ? PyUtil::PyObjectToUEString(ErrorValue) : InFallbackError;
+}
+
+// Python declared classes own their base reference and tables, so only the base in __bases__ needs replacing
+bool RebaseHeapPythonType(PyTypeObject* InPyType, PyTypeObject* InOldBasePyType, PyTypeObject* InNewBasePyType, FString& OutError)
+{
+	if (!HasBase(InPyType, InOldBasePyType))
+	{
+		OutError = TEXT("the old base is not one of its bases");
+		return false;
+	}
+
+	FPyObjectPtr NewBases = GenerateNewBases(InPyType, InOldBasePyType, InNewBasePyType);
+	if (!NewBases)
+	{
+		PyErr_Clear();
+		OutError = TEXT("failed to allocate the new bases");
+		return false;
+	}
+
+	// The setter keeps our tuple unless a re-entrant mro() replaced it, and CPython picks the primary base from it
+	const bool bSetterSucceeded = PyObject_SetAttrString((PyObject*)InPyType, "__bases__", NewBases) == 0;
+	const bool bSuccess = bSetterSucceeded && InPyType->tp_bases == NewBases.Get();
+	if (!bSuccess)
+	{
+		OutError = FetchRebaseError(TEXT("the base was changed by another rebase during the call"));
+	}
+	return bSuccess;
+}
+
+// Generated types have a single base, borrow its tables and own no reference to it, so the setter is wrapped for that
+bool RebaseStaticPythonType(PyTypeObject* InPyType, PyTypeObject* InNewBasePyType, FString& OutError)
+{
+	PyTypeObject* OldBasePyType = InPyType->tp_base;
+
+	FPyObjectPtr NewBases = GenerateNewBases(InPyType, OldBasePyType, InNewBasePyType);
+	if (!NewBases)
+	{
+		PyErr_Clear();
+		OutError = TEXT("failed to allocate the new bases");
+		return false;
+	}
+
+	// Borrowed tables must follow the new base, here and in subclasses, as the setter writes through them
+	const bool bTablesChange =
+		OldBasePyType->tp_as_async != InNewBasePyType->tp_as_async
+		|| OldBasePyType->tp_as_number != InNewBasePyType->tp_as_number
+		|| OldBasePyType->tp_as_sequence != InNewBasePyType->tp_as_sequence
+		|| OldBasePyType->tp_as_mapping != InNewBasePyType->tp_as_mapping;
+
+	TArray<FPyTypeTables> OldTables;
+	if (bTablesChange && !RepointBorrowedTables(InPyType, OldBasePyType, InNewBasePyType, OldTables))
+	{
+		RestoreTables(OldTables);
+		OutError = FetchRebaseError(TEXT("failed to repoint the subclasses tables"));
+		return false;
+	}
+
+	// The setter assumes a heap type, which owns its base reference, so one is faked around the call for this static type
+	Py_INCREF(OldBasePyType);
+
+	// Static types are immutable, which the setter refuses
+	const bool bWasImmutable = !!PyType_HasFeature(InPyType, Py_TPFLAGS_IMMUTABLETYPE);
+	InPyType->tp_flags &= ~Py_TPFLAGS_IMMUTABLETYPE;
+	const bool bSetterSucceeded = PyObject_SetAttrString((PyObject*)InPyType, "__bases__", NewBases) == 0;
+
+	// Restore the immutable flag cleared for the __bases__ setter
+	if (bWasImmutable)
+	{
+		InPyType->tp_flags |= Py_TPFLAGS_IMMUTABLETYPE;
+	}
+
+	// The setter can fail after already switching the base, so the cleanup follows the base it ended on
+	const bool bBaseSwitched = InPyType->tp_base == InNewBasePyType;
+	const bool bSuccess = bSetterSucceeded && bBaseSwitched;
+
+	// Drop the extra reference the setter left on the current base, which a static type does not own
+	Py_DECREF(InPyType->tp_base);
+
+	if (!bSuccess)
+	{
+		// Only restore the tables if the base was not switched, so they keep matching it
+		if (!bBaseSwitched)
+		{
+			RestoreTables(OldTables);
+		}
+		OutError = FetchRebaseError(TEXT("the base was changed by another rebase during the call"));
+	}
+	return bSuccess;
+}
+
 }
 
 namespace PyUtil
@@ -729,6 +950,16 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 	{
 		FPyScopedGIL GIL;
 		SetPythonError(PyExc_RuntimeError, InErrorCtxt, TEXT("Attempted to access Unreal API from outside the main game thread."));
+		return false;
+	}
+
+	// A method stored before its object's class was reparented must not run on an object that no longer has it
+	const UClass* FuncOwnerClass = InFunc->GetOwnerClass();
+	if (FuncOwnerClass && !InObj->IsA(FuncOwnerClass) &&
+		!(FuncOwnerClass->HasAnyClassFlags(CLASS_Interface) && InObj->GetClass()->ImplementsInterface(FuncOwnerClass)))
+	{
+		FPyScopedGIL GIL;
+		SetPythonError(PyExc_RuntimeError, InErrorCtxt, *FString::Printf(TEXT("Function '%s' was invalidated by its object no longer being a '%s'. You must refresh this reference from its original source before using it"), *InFunc->GetName(), *FuncOwnerClass->GetName()));
 		return false;
 	}
 
@@ -2068,6 +2299,65 @@ FString GetFriendlyPropertyValue(const FProperty* InProp, const void* InPropValu
 	FString FriendlyPropertyValue;
 	InProp->ExportTextItem_Direct(FriendlyPropertyValue, InPropValue, InPropValue, nullptr, InPortFlags, nullptr);
 	return FriendlyPropertyValue;
+}
+
+bool RebasePythonType(PyTypeObject* InPyType, PyTypeObject* InNewBasePyType, FString& OutError, PyTypeObject* InOldBasePyType)
+{
+	FPyScopedGIL GIL;
+
+	PyTypeObject* OldBasePyType = InOldBasePyType ? InOldBasePyType : InPyType->tp_base;
+	if (OldBasePyType == InNewBasePyType)
+	{
+		return true;
+	}
+
+	if (!!PyType_HasFeature(InPyType, Py_TPFLAGS_HEAPTYPE))
+	{
+		return UE::Python::Private::RebaseHeapPythonType(InPyType, OldBasePyType, InNewBasePyType, OutError);
+	}
+
+	// A generated type only has its primary base
+	if (!ensureMsgf(OldBasePyType == InPyType->tp_base, TEXT("'%s' is a generated type and only its primary base can be replaced"), *GetFriendlyTypename(InPyType)))
+	{
+		OutError = TEXT("a generated type can only replace its primary base");
+		return false;
+	}
+	return UE::Python::Private::RebaseStaticPythonType(InPyType, InNewBasePyType, OutError);
+}
+
+void RebasePythonSubclasses(PyTypeObject* InOldBasePyType, PyTypeObject* InNewBasePyType)
+{
+	FPyScopedGIL GIL;
+
+	// A copy of the direct subclasses, as each rebase removes one from the old base
+	FPyObjectPtr SubPyTypes = FPyObjectPtr::StealReference(PyObject_CallMethod((PyObject*)InOldBasePyType, "__subclasses__", nullptr));
+	if (!SubPyTypes)
+	{
+		LogPythonError();
+		return;
+	}
+
+	for (Py_ssize_t SubIndex = 0; SubIndex < PyList_GET_SIZE(SubPyTypes.Get()); ++SubIndex)
+	{
+		PyTypeObject* SubPyType = (PyTypeObject*)PyList_GET_ITEM(SubPyTypes.Get(), SubIndex);
+
+		// Only classes declared in Python, generated ones are rebased by their own regeneration
+		if (!PyType_HasFeature(SubPyType, Py_TPFLAGS_HEAPTYPE))
+		{
+			continue;
+		}
+
+		// The old base can be any of its bases, not only the primary one
+		FString RebaseError;
+		if (!RebasePythonType(SubPyType, InNewBasePyType, RebaseError, InOldBasePyType))
+		{
+			const FString SubPyTypeName = GetFriendlyTypename(SubPyType);
+			UE_LOGF(LogPython, Warning,
+				"Could not rebase Python type '%ls' onto '%ls' after its parent type was replaced (%ls). "
+				"Define '%ls' again in Python to bring it back in sync.",
+				*SubPyTypeName, *GetFriendlyTypename(InNewBasePyType), *RebaseError, *SubPyTypeName);
+		}
+	}
 }
 
 FString GetFriendlyTypename(PyTypeObject* InPyType)

@@ -25,6 +25,13 @@
 
 #if WITH_PYTHON
 
+namespace UE::Python::Private
+{
+	// Keeps a destroyed Python class's properties and functions alive for references Python may still hold to them
+	static TArray<TSharedPtr<PyGenUtil::FPropertyDef>> GRetiredPythonGeneratedClassPropertyDefs;
+	static TArray<TSharedPtr<PyGenUtil::FFunctionDef>> GRetiredPythonGeneratedClassFunctionDefs;
+}
+
 void InitializePyWrapperObject(PyGenUtil::FNativePythonModule& ModuleInfo)
 {
 	if (PyType_Ready(&PyWrapperObjectType) == 0)
@@ -87,6 +94,32 @@ bool FPyWrapperObject::ValidateInternalState(FPyWrapperObject* InSelf)
 	}
 
 	return true;
+}
+
+void FPyWrapperObject::RetypeInstance(FPyWrapperObject* InSelf, UObject* InOldMappedObject, PyTypeObject* InNewType)
+{
+	check(PyGILState_Check());
+	// The new type must describe the same memory as the old one
+	check(PyType_IsSubtype(InNewType, &PyWrapperObjectType) && InNewType->tp_basicsize == Py_TYPE(InSelf)->tp_basicsize);
+
+	PyTypeObject* OldPyType = Py_TYPE(InSelf);
+	FPyWrapperObjectFactory::Get().UnmapInstance(InOldMappedObject, OldPyType);
+
+	// Instances only own a reference to heap types (taken by tp_alloc, released by subtype_dealloc), so mirror the __class__ assignment logic in CPython
+	if (!!PyType_HasFeature(InNewType, Py_TPFLAGS_HEAPTYPE))
+	{
+		Py_INCREF(InNewType);
+	}
+	Py_SET_TYPE(InSelf, InNewType);
+	if (!!PyType_HasFeature(OldPyType, Py_TPFLAGS_HEAPTYPE))
+	{
+		Py_DECREF(OldPyType);
+	}
+
+	if (InSelf->ObjectInstance)
+	{
+		FPyWrapperObjectFactory::Get().MapInstance(InSelf->ObjectInstance, InSelf);
+	}
 }
 
 FPyWrapperObject* FPyWrapperObject::CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult)
@@ -382,10 +415,19 @@ PyObject* FPyWrapperObject::CallDynamicFunction_Impl(FPyWrapperObject* InSelf, P
 
 		PY_UFUNCTION_STACK(FuncParams, InFuncDef.Func);
 		PyGenUtil::ApplyParamDefaults(FuncParams.GetMemory(), InFuncDef.InputParams);
-		if (ensureAlways(CastField<FObjectPropertyBase>(InSelfParam.ParamProp)))
+		const FObjectPropertyBase* SelfProp = CastField<FObjectPropertyBase>(InSelfParam.ParamProp);
+		if (ensureAlways(SelfProp))
 		{
-			void* SelfArgInstance = InSelfParam.ParamProp->ContainerPtrToValuePtr<void>(FuncParams.GetMemory());
-			CastField<FObjectPropertyBase>(InSelfParam.ParamProp)->SetObjectPropertyValue(SelfArgInstance, InSelf->ObjectInstance);
+			// A method stored before its object's class was reparented must not run on an object that no longer has it
+			const UClass* SelfClass = SelfProp->PropertyClass;
+			if (SelfClass && !InSelf->ObjectInstance->IsA(SelfClass))
+			{
+				PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("Function '%s' was invalidated by its object no longer being a '%s'. You must refresh this reference from its original source before using it"), *InFuncDef.Func->GetName(), *SelfClass->GetName()));
+				return nullptr;
+			}
+
+			void* SelfArgInstance = SelfProp->ContainerPtrToValuePtr<void>(FuncParams.GetMemory());
+			SelfProp->SetObjectPropertyValue(SelfArgInstance, InSelf->ObjectInstance);
 		}
 		for (int32 ParamIndex = 0; ParamIndex < Params.Num(); ++ParamIndex)
 		{
@@ -1198,41 +1240,19 @@ void FPyWrapperObjectMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Inst
 	UObject* OldInstance = Self->ObjectInstance;
 	Collector.AddReferencedObject(Self->ObjectInstance);
 
-	// Update the wrapped instance in the object factory
+	// Object instance has been re-pointed, make sure we're still the correct type
 	if (Self->ObjectInstance != OldInstance)
 	{
-		FPyWrapperObjectFactory::Get().UnmapInstance(OldInstance, Py_TYPE(Self));
-	}
-
-	// Update the object type
-	if (Self->ObjectInstance != OldInstance && Self->ObjectInstance)
-	{
-		// Object instance has been re-pointed, make sure we're still the correct type
-		PyTypeObject* NewPyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(Self->ObjectInstance->GetClass());
-		if (PyType_IsSubtype(NewPyType, &PyWrapperObjectType) && NewPyType->tp_basicsize == Py_TYPE(Self)->tp_basicsize)
+		PyTypeObject* NewPyType = Self->ObjectInstance ? FPyWrapperTypeRegistry::Get().GetWrappedClassType(Self->ObjectInstance->GetClass()) : nullptr;
+		if (NewPyType && PyType_IsSubtype(NewPyType, &PyWrapperObjectType) && NewPyType->tp_basicsize == Py_TYPE(Self)->tp_basicsize)
 		{
-			// Instances only own a reference to heap types (taken by tp_alloc, released by subtype_dealloc), so mirror the __class__ assignment logic in CPython
-			PyTypeObject* OldPyType = Py_TYPE(Self);
-			if (PyType_HasFeature(NewPyType, Py_TPFLAGS_HEAPTYPE) != 0)
-			{
-				Py_INCREF(NewPyType);
-			}
-			Py_SET_TYPE(Self, NewPyType);
-			if (PyType_HasFeature(OldPyType, Py_TPFLAGS_HEAPTYPE) != 0)
-			{
-				Py_DECREF(OldPyType);
-			}
+			FPyWrapperObject::RetypeInstance(Self, OldInstance, NewPyType);
 		}
 		else
 		{
+			FPyWrapperObjectFactory::Get().UnmapInstance(OldInstance, Py_TYPE(Self));
 			Self->ObjectInstance = nullptr;
 		}
-	}
-
-	// Update the wrapped instance in the object factory
-	if (Self->ObjectInstance != OldInstance && Self->ObjectInstance)
-	{
-		FPyWrapperObjectFactory::Get().MapInstance(Self->ObjectInstance, Self);
 	}
 
 	// We also need to ARO delegates on this object to catch ones that are wrapping Python callables (also recursing into nested structs and containers)
@@ -1992,41 +2012,6 @@ public:
 		return true;
 	}
 
-	void ReparentPythonType(PyTypeObject* InNewBasePyType)
-	{
-		auto UpdateTuple = [](PyObject* InTuple, PyTypeObject* InOldType, PyTypeObject* InNewType)
-		{
-			if (InTuple)
-			{
-				const int32 TupleSize = PyTuple_Size(InTuple);
-				for (int32 TupleIndex = 0; TupleIndex < TupleSize; ++TupleIndex)
-				{
-					if (PyTuple_GetItem(InTuple, TupleIndex) == (PyObject*)InOldType)
-					{
-						FPyTypeObjectPtr NewType = FPyTypeObjectPtr::NewReference(InNewType);
-						PyTuple_SetItem(InTuple, TupleIndex, (PyObject*)NewType.Release()); // PyTuple_SetItem steals the reference
-					}
-				}
-			}
-		};
-
-		UpdateTuple(PyType->tp_bases, PyType->tp_base, InNewBasePyType);
-		UpdateTuple(PyType->tp_mro, PyType->tp_base, InNewBasePyType);
-
-		// Heap types own a reference to their tp_base (released by type_dealloc), whereas static types do not
-		const bool bIsHeapType = PyType_HasFeature(PyType, Py_TPFLAGS_HEAPTYPE) != 0;
-		PyTypeObject* OldBasePyType = PyType->tp_base;
-		if (bIsHeapType)
-		{
-			Py_INCREF(InNewBasePyType);
-		}
-		PyType->tp_base = InNewBasePyType;
-		if (bIsHeapType)
-		{
-			Py_XDECREF(OldBasePyType);
-		}
-	}
-
 private:
 	bool RegisterDescriptors()
 	{
@@ -2168,6 +2153,20 @@ void UPythonGeneratedClass::ReleasePythonResources()
 		}
 	}
 
+	// Retired, not destroyed, held methods point into these, and the nulls make them raise
+	for (const TSharedPtr<PyGenUtil::FPropertyDef>& PropertyDef : PropertyDefs)
+	{
+		PropertyDef->GeneratedWrappedGetSet.Prop.Prop = nullptr;
+		PropertyDef->GeneratedWrappedGetSet.GetFunc.Func = nullptr;
+		PropertyDef->GeneratedWrappedGetSet.SetFunc.Func = nullptr;
+	}
+	for (const TSharedPtr<PyGenUtil::FFunctionDef>& FunctionDef : FunctionDefs)
+	{
+		FunctionDef->GeneratedWrappedMethod.MethodFunc.Func = nullptr;
+	}
+	UE::Python::Private::GRetiredPythonGeneratedClassPropertyDefs.Append(MoveTemp(PropertyDefs));
+	UE::Python::Private::GRetiredPythonGeneratedClassFunctionDefs.Append(MoveTemp(FunctionDefs));
+
 	PropertyDefs.Reset();
 	FunctionDefs.Reset();
 	PyMetaData = FPyWrapperObjectMetaData();
@@ -2296,7 +2295,16 @@ UPythonGeneratedClass* UPythonGeneratedClass::ReparentClass(UPythonGeneratedClas
 	if (NewClass)
 	{
 		// Update the base of the Python type
-		PythonClassBuilder.ReparentPythonType(InNewParent->PyType);
+		FString RebaseError;
+		if (!PyUtil::RebasePythonType(NewClass->PyType, InNewParent->PyType, RebaseError))
+		{
+			const FString PythonTypeName = PyUtil::GetFriendlyTypename(NewClass->PyType.Get());
+			const FString NewParentName = PyUtil::GetFriendlyTypename(InNewParent->PyType.Get());
+			UE_LOGF(LogPython, Warning,
+				"Could not rebase Python type '%ls' onto '%ls' after its parent class was redefined (%ls). "
+				"Define '%ls' again in Python to bring it back in sync.", 
+				*PythonTypeName, *NewParentName, *RebaseError, *PythonTypeName);
+		}
 	}
 	return NewClass;
 }

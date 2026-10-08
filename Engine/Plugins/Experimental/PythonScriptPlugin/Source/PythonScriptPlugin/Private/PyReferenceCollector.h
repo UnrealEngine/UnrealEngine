@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IncludePython.h"
 #include "UObject/GCObject.h"
 #include "UObject/ScriptDelegateFwd.h"
 #include "UObject/WeakObjectPtr.h"
@@ -54,6 +55,9 @@ public:
 
 	/** Remove a wrapped instance */
 	void RemoveWrappedInstance(FPyWrapperBase* InInstance);
+
+	/** Move every wrapper still using a replaced type onto its new type */
+	void RetypeWrappedObjectInstances(PyTypeObject* InOldType, PyTypeObject* InNewType);
 
 	/** Purge any Python references to the given UObject instance */
 	void PurgeUnrealObjectReferences(const UObject* InObject, const bool bIncludeInnerObjects);

@@ -4134,25 +4134,11 @@ void FPythonScriptPlugin::RefreshPendingBlueprintWrappers()
 		return;
 	}
 
-	FPyWrapperTypeRegistry& PyWrapperTypeRegistry = FPyWrapperTypeRegistry::Get();
-
 	// Compilation broadcasts root types first and every path that records also drains, so parents are already ahead of their children
 	for (const TObjectKey<UBlueprint>& PendingBlueprint : BlueprintsPendingWrapperRefresh)
 	{
 		if (const UBlueprint* Blueprint = PendingBlueprint.ResolveObjectPtr())
 		{
-			// A reparent has to start from a new type object, since a base class can only be set before PyType_Ready
-			if (const UClass* GeneratedClass = Blueprint->GeneratedClass;
-				GeneratedClass && PyWrapperTypeRegistry.HasWrappedClassType(GeneratedClass))
-			{
-				const PyTypeObject* PyType = PyWrapperTypeRegistry.GetWrappedClassType(GeneratedClass);
-				if (PyType->tp_base != PyWrapperTypeRegistry.GetOrGenerateWrappedClassType(GeneratedClass->GetSuperClass()))
-				{
-					// Retired rather than rebuilt, so the next access wraps the new hierarchy from scratch
-					PyWrapperTypeRegistry.OrphanWrappedType(FSoftObjectPath(GeneratedClass));
-				}
-			}
-
 			OnAssetUpdated(Blueprint);
 		}
 	}

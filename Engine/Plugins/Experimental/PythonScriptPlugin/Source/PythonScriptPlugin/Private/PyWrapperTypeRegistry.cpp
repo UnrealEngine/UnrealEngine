@@ -20,6 +20,7 @@
 #include "PyEditor.h"
 #include "PyEngine.h"
 #include "PyFileWriter.h"
+#include "PyReferenceCollector.h"
 #include "PythonScriptPluginSettings.h"
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -1420,7 +1421,8 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 
 	// Already processed? Nothing more to do unless the caller wants it rebuilt
 	const FSoftObjectPath TypeRegistryName(InClass);
-	if (PyTypeObject* ExistingPyType = PythonWrappedClasses.FindRef(TypeRegistryName))
+	PyTypeObject* ExistingPyType = PythonWrappedClasses.FindRef(TypeRegistryName);
+	if (ExistingPyType)
 	{
 		if (!EnumHasAnyFlags(InGenerationFlags, EPyTypeGenerationFlags::OverwriteExisting))
 		{
@@ -1457,6 +1459,58 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 		EnumRemoveFlags(SuperGenerationFlags, EPyTypeGenerationFlags::OverwriteExisting);
 
 		SuperPyType = GenerateWrappedClassType(SuperClass, OutGeneratedWrappedTypeReferences, OutDirtyModules, SuperGenerationFlags);
+	}
+
+	// On reparent, rebase the existing type so references to it stay valid, if that fails retire it and generate a new one
+	PyTypeObject* BasePyType = SuperPyType ? SuperPyType : &PyWrapperObjectType;
+	PyTypeObject* RetiredPyType = nullptr;
+	TMap<FSoftObjectPath, PyTypeObject*> RetiredAliasPyTypes;
+	if (!bIsNewType && ExistingPyType->tp_base != BasePyType)
+	{
+		// this should never happen during the boot phase
+		check(!UE::Python::Private::GIsInMultithreadedGeneration);
+
+		FString RebaseError;
+		if (!PyUtil::RebasePythonType(ExistingPyType, BasePyType, RebaseError))
+		{
+			TSharedPtr<PyGenUtil::FGeneratedWrappedType> RetiredWrappedType = GeneratedWrappedTypes.FindRef(TypeRegistryName);
+			check(RetiredWrappedType.IsValid());
+			const FString PythonTypeName = UTF8_TO_TCHAR(RetiredWrappedType->TypeName.GetData());
+			UE_LOGF(LogPython, Warning,
+				"Could not rebase Python type '%ls' onto '%ls' after its class was reparented (%ls). "
+				"A new type was generated, references to the old type and its members no longer work and must be fetched again.",
+				*PythonTypeName, *PyUtil::GetFriendlyTypename(BasePyType), *RebaseError);
+
+			// Before the rename, so its real Python name gets unregistered
+			OrphanWrappedType(TypeRegistryName);
+
+			// Emptied like a deleted type, so held references to its members raise
+			RetiredWrappedType->Reset();
+			RetiredWrappedType->TypeName = PyGenUtil::TCHARToUTF8Buffer(*FString::Printf(TEXT("%s_REPARENTED"), *PythonTypeName));
+			RetiredWrappedType->TypeDoc = PyGenUtil::TCHARToUTF8Buffer(*FString::Printf(TEXT("%s was reparented and replaced by a new type!"), *TypeRegistryName.ToString()));
+			RetiredWrappedType->Finalize();
+
+			// Its deprecated aliases derive from the retired type, so they are retired too and generated again below
+			for (const TTuple<FSoftObjectPath, FString>& DeprecatedPythonClassNamePair : PyGenUtil::GetDeprecatedClassPythonNames(InClass))
+			{
+				TSharedPtr<PyGenUtil::FGeneratedWrappedType> DeprecatedWrappedType = GeneratedWrappedTypes.FindRef(DeprecatedPythonClassNamePair.Key);
+				if (DeprecatedWrappedType && DeprecatedWrappedType->PyType.tp_base == ExistingPyType)
+				{
+					const FString AliasTypeName = UTF8_TO_TCHAR(DeprecatedWrappedType->TypeName.GetData());
+					RetiredAliasPyTypes.Add(DeprecatedPythonClassNamePair.Key, &DeprecatedWrappedType->PyType);
+					OrphanWrappedType(DeprecatedPythonClassNamePair.Key);
+
+					// Emptied like the main type, as it is no longer reported to GC and its class can be destroyed later
+					DeprecatedWrappedType->Reset();
+					DeprecatedWrappedType->TypeName = PyGenUtil::TCHARToUTF8Buffer(*FString::Printf(TEXT("%s_REPARENTED"), *AliasTypeName));
+					DeprecatedWrappedType->TypeDoc = PyGenUtil::TCHARToUTF8Buffer(*FString::Printf(TEXT("%s was reparented and replaced by a new type!"), *DeprecatedPythonClassNamePair.Key.ToString()));
+					DeprecatedWrappedType->Finalize();
+				}
+			}
+
+			RetiredPyType = ExistingPyType;
+			bIsNewType = true;
+		}
 	}
 
 	INC_DWORD_STAT(STAT_GenerateWrappedClassObjCount);
@@ -2127,9 +2181,9 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 
 	if (bIsNewType)
 	{
-		// A rebuild keeps the same size and parent, and reassigning tp_flags would clear Py_TPFLAGS_VALID_VERSION_TAG so PyType_Modified could no longer invalidate the attribute cache
+		// Set once on creation, a rebuild must not rewrite these, as rewriting tp_flags would break PyType_Modified
 		GeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperObject);
-		GeneratedWrappedType->PyType.tp_base = SuperPyType ? SuperPyType : &PyWrapperObjectType;
+		GeneratedWrappedType->PyType.tp_base = BasePyType;
 		GeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE;
 	}
 
@@ -2182,6 +2236,15 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 			}
 			RegisterWrappedClassType(TypeRegistryName, &GeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
 
+			// Only set when the rebase failed, move the wrappers and Python subclasses off the retired type
+			if (RetiredPyType)
+			{
+				FPyReferenceCollector::Get().RetypeWrappedObjectInstances(RetiredPyType, &GeneratedWrappedType->PyType);
+
+				// Blueprint children are skipped, their own recompile regenerates them onto the new type
+				PyUtil::RebasePythonSubclasses(RetiredPyType, &GeneratedWrappedType->PyType);
+			}
+
 			// Also generate and register any deprecated aliases for this type
 			const TArray<TTuple<FSoftObjectPath, FString>> DeprecatedPythonClassNames = PyGenUtil::GetDeprecatedClassPythonNames(InClass);
 			for (const TTuple<FSoftObjectPath, FString>& DeprecatedPythonClassNamePair : DeprecatedPythonClassNames)
@@ -2228,6 +2291,13 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 						}
 					}
 					RegisterWrappedClassType(DeprecatedTypeRegistryName, &DeprecatedGeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
+
+					// Wrappers and Python classes still on the retired alias follow the new alias
+					if (PyTypeObject* RetiredAliasPyType = RetiredAliasPyTypes.FindRef(DeprecatedTypeRegistryName))
+					{
+						FPyReferenceCollector::Get().RetypeWrappedObjectInstances(RetiredAliasPyType, &DeprecatedGeneratedWrappedType->PyType);
+						PyUtil::RebasePythonSubclasses(RetiredAliasPyType, &DeprecatedGeneratedWrappedType->PyType);
+					}
 				}
 				else
 				{

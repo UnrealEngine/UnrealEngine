@@ -44,6 +44,26 @@ void FPyReferenceCollector::RemoveWrappedInstance(FPyWrapperBase* InInstance)
 	PythonWrappedInstances.Remove(InInstance);
 }
 
+void FPyReferenceCollector::RetypeWrappedObjectInstances(PyTypeObject* InOldType, PyTypeObject* InNewType)
+{
+	FPyScopedGIL GIL;
+
+	// Only object wrappers can be retyped, the loop below casts every instance of InOldType
+	check(PyType_IsSubtype(InOldType, &PyWrapperObjectType) && PyType_IsSubtype(InNewType, &PyWrapperObjectType));
+
+	for (FPyWrapperBase* PythonWrappedInstance : PythonWrappedInstances)
+	{
+		// If we are not mapped to the old type skip me
+		if (Py_TYPE(PythonWrappedInstance) != InOldType)
+		{
+			continue;
+		}
+
+		FPyWrapperObject* Self = static_cast<FPyWrapperObject*>(PythonWrappedInstance);
+		FPyWrapperObject::RetypeInstance(Self, Self->ObjectInstance, InNewType);
+	}
+}
+
 void FPyReferenceCollector::AddReferencedObjects(FReferenceCollector& InCollector)
 {
 	if (!PythonWrappedInstances.IsEmpty())

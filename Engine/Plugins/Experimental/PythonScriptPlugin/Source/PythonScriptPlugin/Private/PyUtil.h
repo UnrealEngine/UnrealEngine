@@ -722,6 +722,18 @@ namespace PyUtil
 	FString GetFriendlyPropertyValue(const FProperty* InProp, const void* InPropValue, const uint32 InPropPortFlags);
 
 	/**
+	 * Reparent the given wrapped type onto the new base type.
+	 * Replacing InOldBasePyType (its primary base when null, only Python declared classes can replace another base).
+	 * On failure OutError says why.
+	 */
+	bool RebasePythonType(PyTypeObject* InPyType, PyTypeObject* InNewBasePyType, FString& OutError, PyTypeObject* InOldBasePyType = nullptr);
+
+	/**
+	 * Rebase every Python declared subclass of the given type onto the new base type.
+	 */
+	void RebasePythonSubclasses(PyTypeObject* InOldBasePyType, PyTypeObject* InNewBasePyType);
+
+	/**
 	 * Get the friendly typename of the given object that can be used in error reporting.
 	 */
 	FString GetFriendlyTypename(PyTypeObject* InPyType);

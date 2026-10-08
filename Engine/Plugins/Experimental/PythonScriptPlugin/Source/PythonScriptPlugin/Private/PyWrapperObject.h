@@ -39,6 +39,9 @@ struct FPyWrapperObject : public FPyWrapperBase
 	/** Called to validate the internal state of this wrapper instance prior to operating on it (should be called by all functions that expect to operate on an initialized type; will set an error state on failure) */
 	static bool ValidateInternalState(FPyWrapperObject* InSelf);
 
+	/** Give this wrapper a new Python type and re-register it under its current object (InOldMappedObject is where it was registered) */
+	static void RetypeInstance(FPyWrapperObject* InSelf, UObject* InOldMappedObject, PyTypeObject* InNewType);
+
 	/** Cast the given Python object to this wrapped type (returns a new reference) */
 	static FPyWrapperObject* CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult = nullptr);
 
