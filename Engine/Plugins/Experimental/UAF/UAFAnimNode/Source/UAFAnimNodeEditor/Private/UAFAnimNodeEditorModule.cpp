@@ -36,7 +36,13 @@
 #include "ScopedTransaction.h"
 #include "ToolMenuSection.h"
 #include "Widgets/Input/SEditableTextBox.h"
-#include "UAF/AnimTree/AnimTreeViewportController.h"
+#include "AnimNextRigVMAsset.h"
+#include "AnimNode/UAFRunAnimNodeComponent.h"
+#include "Factory/SystemFactory.h"
+#include "Factory/UAFSystemFactoryParams.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
+#include "UAF/Viewport/UAFAnimNodePreviewAssetData.h"
+#include "UAF/Viewport/UAFAnimNodeViewportController.h"
 #include "UAF/AnimTree/UAFAnimTreeCompilationHandler.h"
 #include "UAF/AnimTree/UAFAnimTreeDetails.h"
 #include "UAF/AnimTree/UAFAnimTreeGraphEditorUtils.h"
@@ -111,7 +117,49 @@ void FModule::StartupModule()
 			return NodeDesc;
 		});
 
-	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");	
+	{
+		FUAFSystemFactoryParams Params;
+		Params.AddComponent<FUAFRunAnimNodeComponent>();
+		Params.AddPublicVariablesStruct<FUAFRunAnimNodeData>();
+
+		FSystemFactory::RegisterAsset<FUAFSystemFactoryAsset_AnimNodePreview>(
+			MoveTemp(Params),
+			[](const FUAFSystemFactoryAsset_AnimNodePreview& AssetData, FUAFSystemFactoryParams& InOutParams)
+			{
+				ensure(InOutParams.AccessVariablesStruct<FUAFRunAnimNodeData>([&AssetData](FUAFRunAnimNodeData& InData)
+				{
+					InData.Node = AssetData.Node;
+					InData.AttributeSet = AssetData.AttributeSet;
+				}));
+
+				// Mirrors what the graph host exposes, so a previewed asset's variable reads resolve against its own
+				// declared variables instead of against nothing.
+				const FUAFAnimNodeDesc* BaseDesc = AssetData.Node.Get().GetPtr();
+				const IUAFAnimNodeDescHasAsset* HasAsset = BaseDesc ? BaseDesc->FindInterface<IUAFAnimNodeDescHasAsset>() : nullptr;
+				const UUAFRigVMAsset* VariableAsset = HasAsset ? Cast<UUAFRigVMAsset>(HasAsset->GetAsset()) : nullptr;
+				if (VariableAsset)
+				{
+					InOutParams.AddPublicVariablesAsset(VariableAsset);
+
+					for (const TObjectPtr<const UUAFRigVMAsset>& ReferencedAsset : VariableAsset->GetReferencedVariableAssets())
+					{
+						InOutParams.AddPublicVariablesAsset(ReferencedAsset);
+					}
+
+					for (const TScriptInterface<const IRigVMRuntimeAssetInterface>& ReferencedRigVMAsset : VariableAsset->GetReferencedVariableRigVMAssets())
+					{
+						InOutParams.AddPublicVariablesRigVMAsset(ReferencedRigVMAsset);
+					}
+
+					for (const TObjectPtr<const UScriptStruct>& ReferencedStruct : VariableAsset->GetReferencedVariableStructs())
+					{
+						InOutParams.AddPublicVariablesStructByType(ReferencedStruct);
+					}
+				}
+			});
+	}
+
+	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");
 	AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UUAFAnimTree::StaticClass()->GetClassPathName());
 	
 	Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
@@ -470,9 +518,10 @@ void FModule::RegisterAnimTreeGraphEditor()
 	AnimTreeConnectionFactory = MakeShared<FUAFAnimTreeConnectionDrawingPolicyFactory>();
 	FEdGraphUtilities::RegisterVisualPinConnectionFactory(AnimTreeConnectionFactory);
 
+	// The base controller would host this through the asset factory, which exposes no variables
 	WorkspaceEditorModule.RegisterViewportControllerFactory(UUAFAnimTree::StaticClass(), []
 		{
-			return MakeUnique<FAnimTreeViewportController>();
+			return MakeUnique<FUAFAnimNodeViewportController>();
 		});
 }
 
@@ -549,6 +598,11 @@ void FModule::ShutdownModule()
 	FUAFAnimNodeDataFactory::UnregisterAsset(AnimSequenceClassPath);
 	FUAFAnimNodeDataFactory::UnregisterAsset(BlendSpaceClassPath);
 	FUAFAnimNodeDataFactory::UnregisterAsset(UAFAnimTreeClassPath);
+
+	if (UObjectInitialized())
+	{
+		FSystemFactory::UnregisterAsset<FUAFSystemFactoryAsset_AnimNodePreview>();
+	}
 }
 	
 }

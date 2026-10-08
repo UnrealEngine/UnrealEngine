@@ -88,7 +88,7 @@
 #include "Common/Outliner/OutlinerCommands.h"
 #include "Functions/Outliner/FunctionsOutlinerView.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
-#include "UAF/Viewport/SystemViewportController.h"
+#include "UAF/Viewport/UAFViewportControllerBase.h"
 #include "Variables/Outliner/VariablesOutlinerCommands.h"
 #include "WidgetDrawerConfig.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -732,10 +732,13 @@ void FAnimNextEditorModule::StartupModule()
 		return MakeShared<FAssetCompilationHandler>(InAsset);
 	}));
 
-	WorkspaceEditorModule.RegisterViewportControllerFactory(UUAFSystem::StaticClass(), []()
+	for (const UClass* PreviewableClass : { UUAFSystem::StaticClass(), UUAFSharedVariables::StaticClass(), UUAFNotifyHandler::StaticClass() })
 	{
-		return MakeUnique<FSystemViewportController>();
-	});
+		WorkspaceEditorModule.RegisterViewportControllerFactory(PreviewableClass, []()
+		{
+			return MakeUnique<FUAFViewportControllerBase>();
+		});
+	}
 	
 	// Hide the UAF content directory and its contents
 	ToggleUAFContentHidden.Execute();
@@ -2374,6 +2377,9 @@ void FAnimNextEditorModule::UnregisterWorkspaceDocumentTypes()
 		if (UObjectInitialized())
 		{
 			WorkspaceEditorModule.UnregisterDocumentSubObjectType(URigVMEdGraphNode::StaticClass()->GetClassPathName());
+			WorkspaceEditorModule.UnregisterViewportControllerFactory(UUAFSystem::StaticClass());
+			WorkspaceEditorModule.UnregisterViewportControllerFactory(UUAFSharedVariables::StaticClass());
+			WorkspaceEditorModule.UnregisterViewportControllerFactory(UUAFNotifyHandler::StaticClass());
 		}
 	}
 }

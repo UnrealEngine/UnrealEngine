@@ -159,6 +159,9 @@ private:
 
 	void RecordDocumentState(const TInstancedStruct<FWorkspaceDocumentState>& InState) const;
 
+	/** The persisted state for a document, or null when none was recorded for it. */
+	const TInstancedStruct<FWorkspaceDocumentState>* FindDocumentState(const UObject* InObject, const FWorkspaceOutlinerItemExport& InExport) const;
+
 	void SetFocusedDocument(const UE::Workspace::FWorkspaceDocument& Document);
 
 	TSharedRef<FTabManager::FLayout> ResolveLayoutForRootAsset() const;

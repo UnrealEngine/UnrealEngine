@@ -89,9 +89,15 @@ void FSystemFactory::RegisterAsset(const TSubScriptStructOf<FUAFSystemFactoryAss
 	FParamsInitializer&& InInitializer)
 {
 	checkf(Private::GAllFactoryStructs.Contains(ScriptStruct) == false, TEXT("Attempting to register ScriptStruct %s twice"), *ScriptStruct->GetStructPathName().ToString());
-	
+
 	Private::GDefaultParamsForObject.Add(ScriptStruct->GetStructPathName(), {MoveTemp(InParams), MoveTemp(InInitializer)});
 	Private::GAllFactoryStructs.Add(ScriptStruct);
+}
+
+void FSystemFactory::UnregisterAsset(const TSubScriptStructOf<FUAFSystemFactoryAsset>& ScriptStruct)
+{
+	Private::GDefaultParamsForObject.Remove(ScriptStruct->GetStructPathName());
+	Private::GAllFactoryStructs.Remove(ScriptStruct);
 }
 
 TConstArrayView<TSubScriptStructOf<FUAFSystemFactoryAsset>> FSystemFactory::GetRegisteredAssetDataTypes()

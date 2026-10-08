@@ -40,8 +40,7 @@ namespace UE::UAF::UncookedOnly
 namespace UE::UAF::Editor
 {
 	class FAssetWizard;
-	class FSystemViewportController;
-	class FAnimGraphViewportController;
+	class FUAFViewportControllerBase;
 	class SUAFGraphAssetPreview;
 }
 
@@ -368,8 +367,7 @@ private:
 	friend class UE::UAF::Editor::FAssetWizard;
 	// TODO ideally there would be a public API for the things FAnimMixerUtils does, so it wouldn't be necessary.
 	friend struct FAnimMixerUtils;
-	friend class UE::UAF::Editor::FSystemViewportController;
-	friend class UE::UAF::Editor::FAnimGraphViewportController;
+	friend class UE::UAF::Editor::FUAFViewportControllerBase;
 	friend class UE::UAF::Editor::SUAFGraphAssetPreview;
 	friend UE::UAF::Tests::FUAFSystemTests;
 	friend UE::UAF::Tests::FUAFComponentOutputAccessTests;

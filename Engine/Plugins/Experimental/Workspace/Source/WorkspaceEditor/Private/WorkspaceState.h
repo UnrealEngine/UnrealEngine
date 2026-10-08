@@ -21,6 +21,12 @@ class UWorkspaceState : public UObject
 
 	UWorkspaceState();
 
+	// The object this state belongs to: the root asset when the workspace cannot be saved as an asset, otherwise the workspace
+	static const UObject* GetWorkspaceStateSubject(const UWorkspace* InWorkspace);
+
+	// Identifier the state is persisted under, stable across sessions even for a workspace that cannot be saved as an asset
+	static FGuid GetWorkspaceStateGuid(const UWorkspace* InWorkspace);
+
 	// Generate a file path used to persist workspace state
 	static FString GetWorkspacePath(const UWorkspace* InWorkspace);
 
@@ -37,7 +43,7 @@ class UWorkspaceState : public UObject
 	void SetUserState(FInstancedStruct&& InUserState) { UserState = MoveTemp(InUserState); }
 	const FInstancedStruct& GetUserState() const { return UserState; }
 
-	// Path to the workspace we are persisting, to allow files to be more easily parsed out
+	// Path to the asset this state belongs to, to allow files to be more easily parsed out
 	UPROPERTY()
 	FSoftObjectPath WorkspacePath;
 

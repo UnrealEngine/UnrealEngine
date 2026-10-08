@@ -12,7 +12,7 @@
 #include "IWorkspaceEditorModule.h"
 #include "PropertyEditorModule.h"
 #include "TraitStackEditor.h"
-#include "AnimGraphViewportController.h"
+#include "UAF/Viewport/UAFViewportControllerBase.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Docking/LayoutExtender.h"
@@ -130,7 +130,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 
 		WorkspaceEditorModule.RegisterViewportControllerFactory(UUAFAnimGraph::StaticClass(), []()
 			{
-				return MakeUnique<FAnimGraphViewportController>();
+				return MakeUnique<FUAFViewportControllerBase>();
 			});
 
 /*		WorkspaceEditorModule.OnRegisterTabsForEditor().AddLambda([](FWorkflowAllowedTabSet& TabFactories, const TSharedRef<FTabManager>& InTabManager, TSharedPtr<UE::Workspace::IWorkspaceEditor> InEditorPtr)

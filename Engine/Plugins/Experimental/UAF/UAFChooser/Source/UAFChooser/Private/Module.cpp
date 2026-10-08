@@ -12,6 +12,9 @@
 #include "ProxyTable.h"
 #include "Factory/AnimGraphFactory.h"
 #include "Factory/AnimNextFactoryParams.h"
+#include "Factory/SystemFactory.h"
+#include "Injection/InjectionSiteTrait.h"
+#include "Native/UAFSimplePrePhysicsGraphComponent.h"
 #include "UAFAnimChooser.h"
 #include "ChooserPlayerTraitData.h"
 #include "ProxyTable.h"
@@ -68,6 +71,30 @@ public:
 			});
 		}
 
+		{
+			// The system factory matches recipes by exact struct, so the graph factory registration above is not enough
+			FUAFSystemFactoryParams Params;
+			Params.AddComponent<FUAFSimplePrePhysicsGraphComponent>();
+			Params.AddPublicVariablesStruct<FInjectionSiteTraitData>();
+			Params.AddPublicVariablesStruct<FChooserPlayerData>();
+
+			FSystemFactory::RegisterAsset<FUAFGraphFactoryAsset_Chooser>(
+				MoveTemp(Params),
+				[](const FUAFGraphFactoryAsset_Chooser& AssetData, FUAFSystemFactoryParams& InOutParams)
+				{
+					ensure(InOutParams.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData](FInjectionSiteTraitData& InStruct)
+					{
+						InStruct.Graph.Asset = AssetData.ChooserTable;
+					}));
+
+					ensure(InOutParams.AccessVariablesStruct<FChooserPlayerData>([&AssetData](FChooserPlayerData& InStruct)
+					{
+						InStruct.SetChooser(AssetData.ChooserTable);
+						InStruct.SetEvaluationFrequency(AssetData.EvaluationFrequency);
+					}));
+				});
+		}
+
 		FUAFAnimNodeFactory::RegisterAsset(UUAFAnimChooserTable::StaticClass(), [](UObject* Object, FUAFAnimGraphUpdateContext& Context)
 			{
 				if (UUAFAnimChooserTable* Chooser = CastChecked<UUAFAnimChooserTable>(Object))
@@ -99,8 +126,13 @@ public:
 		
 		FUAFAnimNodeFactory::UnregisterAsset(ChooserTableClassPath);
 		FUAFGraphFactoryAssetAnimNodeFactory::UnregisterStruct(ChooserStructPath);
+
+		if (UObjectInitialized())
+		{
+			FSystemFactory::UnregisterAsset<FUAFGraphFactoryAsset_Chooser>();
+		}
 	}
-	
+
 	FTopLevelAssetPath ChooserTableClassPath;
 	FTopLevelAssetPath ChooserStructPath;
 };
