@@ -286,6 +286,7 @@ public:
 
 	UE_API virtual FRigVMGraphModifiedEvent& OnModified();
 	UE_API FOnRigVMCompiledEvent& OnVMCompiled();
+	FOnRigVMExternalVariablesChanged& OnExternalVariablesChanged() { return ExternalVariablesChangedEvent; }
 
 	virtual FOnRigVMReportCompilerMessage& OnReportCompilerMessage()  { return ReportCompilerMessageEvent; }
 
@@ -395,6 +396,8 @@ public:
 	UE_API void BroadcastPostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent);
 	virtual void MarkAssetAsStructurallyModified(bool bSkipDirtyAssetStatus = false) = 0;
 	virtual void MarkAssetAsModified(FPropertyChangedEvent PropertyChangedEvent = FPropertyChangedEvent(nullptr)) = 0;
+	/** Compiles synchronously: the Blueprint and its VM on a Blueprint rig, the VM otherwise. */
+	virtual FCompilerResultsLog CompileBlueprint() = 0;
 
 	UE_API virtual URigVMGraph* GetDefaultModel() const;
 	virtual TArray<TObjectPtr<UEdGraph>>& GetUberGraphs() = 0;
@@ -461,7 +464,6 @@ protected:
 	virtual void AddUbergraphPage(URigVMEdGraph* RigVMEdGraph) = 0;
 	virtual void AddLastEditedDocument(URigVMEdGraph* RigVMEdGraph) = 0;
 	virtual void Compile() = 0;
-	virtual FCompilerResultsLog CompileBlueprint() = 0;
 	virtual void PostEditChangeBlueprintActors() = 0;
 	virtual bool SplitAssetVariant() = 0;
 	virtual bool JoinAssetVariant(const FGuid& InGuid) = 0;
@@ -687,8 +689,6 @@ protected:
 	// are loaded, so we need to keep a pointer to the classes. These pointers will be removed on PreSave so that the
 	// GC can do its work.
 	TArray<TObjectPtr<URigVMMemoryStorageGeneratorClass>> OldMemoryStorageGeneratorClasses;
-
-	FOnRigVMExternalVariablesChanged& OnExternalVariablesChanged() { return ExternalVariablesChangedEvent; }
 
 	UE_API virtual void OnVariableAdded(const FName& InVarName);
 	UE_API virtual void OnVariableRemoved(const FGuid& InVarGuid);

@@ -258,6 +258,9 @@ void FModularRigLegacyEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> I
 	PushTabFactories(BlueprintEditorTabFactories);
 #endif
 	PushTabFactories(TabFactories);
+
+	// Plugin tabs (FWorkflowApplicationModeExtender) land in ApplicationModeTabFactories, which this override skipped.
+	PushTabFactories(ApplicationModeTabFactories);
 }
 #endif
 
@@ -483,4 +486,7 @@ void FModularRigEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabMa
 
 	// Mode-specific setup
 	PushTabFactories(TabFactories);
+
+	// Plugin tabs (FWorkflowApplicationModeExtender) land in ApplicationModeTabFactories, which this override skipped.
+	PushTabFactories(ApplicationModeTabFactories);
 }

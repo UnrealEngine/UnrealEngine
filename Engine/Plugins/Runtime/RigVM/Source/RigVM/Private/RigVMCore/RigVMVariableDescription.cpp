@@ -2,6 +2,7 @@
 
 #include "RigVMCore/RigVMVariableDescription.h"
 #include "RigVMCore/RigVMExternalVariable.h"
+#include "RigVMTypeUtils.h"
 #include "StructUtils/PropertyBag.h"
 
 #if WITH_EDITOR
@@ -169,5 +170,49 @@ FRigVMPropertyDescription RigVMVariableUtils::PropertyDescriptionFromVariableDes
 	FRigVMPropertyDescription Result(InVariable.Name, InVariable.CPPType, InVariable.CPPTypeObject, InVariable.DefaultValue, PropertyFlags, bAllowSpacesInName);
 #endif
 	Result.Guid = InVariable.Guid;
+	return Result;
+}
+
+FRigVMPropertyDescription RigVMVariableUtils::PropertyDescriptionFromExternalVariable(const FRigVMExternalVariable& InExternalVariable, const bool bAllowSpacesInName)
+{
+	const FProperty* Property = InExternalVariable.GetProperty();
+	FString CPPType;
+	UObject* CPPTypeObject = nullptr;
+	if (Property == nullptr || !RigVMTypeUtils::CPPTypeFromExternalVariable(InExternalVariable, CPPType, &CPPTypeObject))
+	{
+		return FRigVMPropertyDescription();
+	}
+
+	FString DefaultValue;
+	if (const uint8* Memory = InExternalVariable.GetMemory())
+	{
+		Property->ExportText_Direct(DefaultValue, Memory, Memory, nullptr, PPF_None);
+	}
+
+	EPropertyFlags PropertyFlags = CPF_Edit | CPF_BlueprintVisible;
+	if (!InExternalVariable.IsPublic())
+	{
+		PropertyFlags |= CPF_DisableEditOnInstance;
+	}
+	if (InExternalVariable.IsReadOnly())
+	{
+		PropertyFlags |= CPF_BlueprintReadOnly;
+	}
+	if (Property->HasAnyPropertyFlags(CPF_Interp))
+	{
+		PropertyFlags |= CPF_Interp;
+	}
+
+#if WITH_EDITOR
+	TMap<FName, FString> MetaData;
+	if (const TMap<FName, FString>* PropertyMetaData = Property->GetMetaDataMap())
+	{
+		MetaData = *PropertyMetaData;
+	}
+	FRigVMPropertyDescription Result(InExternalVariable.GetName(), CPPType, CPPTypeObject, DefaultValue, PropertyFlags, MetaData, bAllowSpacesInName);
+#else
+	FRigVMPropertyDescription Result(InExternalVariable.GetName(), CPPType, CPPTypeObject, DefaultValue, PropertyFlags, bAllowSpacesInName);
+#endif
+	Result.Guid = InExternalVariable.GetGuid();
 	return Result;
 }

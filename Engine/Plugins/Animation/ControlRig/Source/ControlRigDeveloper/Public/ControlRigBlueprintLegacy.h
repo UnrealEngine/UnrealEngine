@@ -41,6 +41,7 @@ public:
 	// --- IControlRigEditorAssetInterface interface ---
 	virtual FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() override { return FRigVMEditorAssetInterfacePtr(this); }
 	virtual FModularRigModel& GetModularRigModel() override { return ModularRigModel; }
+	virtual FModularRigProjection& GetProjection() override { return Projection; }
 	virtual URigHierarchy* GetHierarchy() const override { return Hierarchy; }
 	virtual TSoftObjectPtr<USkeletalMesh> GetPreviewSkeletalMesh() const override { return PreviewSkeletalMesh; }
 	virtual bool& GetAllowMultipleInstances() override { return bAllowMultipleInstances; }
@@ -110,6 +111,7 @@ public:
 	virtual void GetInstanceActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override { return IControlRigEditorAssetInterface::GetInstanceActions(ActionRegistrar); }
 	CONTROLRIGDEVELOPER_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	CONTROLRIGDEVELOPER_API virtual void PostLoad() override;
+	CONTROLRIGDEVELOPER_API virtual void BeginDestroy() override;
 	CONTROLRIGDEVELOPER_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 	CONTROLRIGDEVELOPER_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	CONTROLRIGDEVELOPER_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
@@ -256,6 +258,10 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Modules")
 	FModularRigModel ModularRigModel;
+
+	/** Kept in step with the model and variables once GetLiveProjection first asks for it; an undo restores the asset, not this, so the resync can report it. */
+	UPROPERTY(Transient, NonTransactional)
+	FModularRigProjection Projection;
 
 	UFUNCTION(BlueprintCallable, Category = "Modules")
 	virtual UModularRigController* GetModularRigController() { return IControlRigEditorAssetInterface::GetModularRigController(); }
