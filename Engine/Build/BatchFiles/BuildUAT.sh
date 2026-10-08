@@ -34,6 +34,7 @@ mkdir -p ../Intermediate/Build
 
 DEPENDS_FILE=../Intermediate/Build/AutomationTool.dep.csv
 TEMP_DEPENDS_FILE=$(mktemp)
+trap 'rm -f "$TEMP_DEPENDS_FILE"' EXIT
 
 "$SCRIPT_DIR/DotnetDepends.sh" Programs/AutomationTool/AutomationTool.sln "$TEMP_DEPENDS_FILE" "$MSBuild_Verbosity"
 

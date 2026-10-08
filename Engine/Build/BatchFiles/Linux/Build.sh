@@ -2,6 +2,43 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 # This script gets can be used to build and clean individual projects using UnrealBuildTool
 
+# Serialize builds for this engine by locking this script, which cleanup never deletes.
+BuildScriptPath="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+# Skip locking only when this process tree already holds this engine's lock, so nested calls don't deadlock.
+case "|$UE_BUILD_SH_LOCKS_HELD|" in
+	*"|$BuildScriptPath|"*) ;;
+	*)
+		# Probe status: 0 = free, 75 = held by another Build.sh, anything else = the lock is unusable.
+		BuildLockTool=""
+		BuildLockStatus=1
+		if command -v flock >/dev/null 2>&1; then
+			BuildLockTool=flock
+			flock -n -E 75 "$BuildScriptPath" true 2>/dev/null
+			BuildLockStatus=$?
+		elif command -v lockf >/dev/null 2>&1; then
+			BuildLockTool=lockf
+			# Every lockf call needs -k: without it lockf deletes the locked file, which is this script.
+			lockf -k -t 0 "$BuildScriptPath" true 2>/dev/null
+			BuildLockStatus=$?
+		fi
+		if [ -z "$BuildLockTool" ]; then
+			echo "Warning: neither flock nor lockf is available; Build.sh will not wait for other Build.sh runs."
+		elif [ $BuildLockStatus -ne 0 ] && [ $BuildLockStatus -ne 75 ]; then
+			echo "Warning: $BuildLockTool cannot lock $BuildScriptPath; Build.sh will not wait for other Build.sh runs."
+		else
+			if [ $BuildLockStatus -eq 75 ]; then
+				echo "Build.sh is already running for this engine, waiting for it to finish..."
+			fi
+			export UE_BUILD_SH_LOCKS_HELD="${UE_BUILD_SH_LOCKS_HELD:+$UE_BUILD_SH_LOCKS_HELD|}$BuildScriptPath"
+			if [ "$BuildLockTool" = flock ]; then
+				# -o keeps processes left running by the build, such as dotnet build servers, from holding the lock.
+				exec flock -o "$BuildScriptPath" "${BASH:-/bin/bash}" "$BuildScriptPath" "$@"
+			fi
+			exec lockf -k "$BuildScriptPath" "${BASH:-/bin/bash}" "$BuildScriptPath" "$@"
+		fi
+		;;
+esac
+
 set -e
 
 cd "`dirname "$0"`/../../../.." 
@@ -11,17 +48,17 @@ source Engine/Build/BatchFiles/Linux/SetupEnvironment.sh -dotnet Engine/Build/Ba
 
 # Skip UBT and SCW compile step if this is an installed build.
 if [ ! -f Engine/Build/InstalledBuild.txt ]; then
-	# use two for-loops here as -buildscw depends on UBT being built.
-	# So if -buildscw then -buildubt was passed it would fail/use out of date UBT
+	# Update UBT before running it or building ShaderCompileWorker.
+	BuildUBTMode=""
 	for i in "$@" ; do
-	# First make sure that the UnrealBuildTool is up-to-date
-	if [[ $i == "-buildubt" ]] ; then
-		if ! dotnet build Engine/Source/Programs/UnrealBuildTool/UnrealBuildTool.csproj -c Development -v quiet; then
-			echo "Failed to build the build tool (UnrealBuildTool)"
-			exit 1
+		if [[ $i == "-buildubt" ]] ; then
+			BuildUBTMode="FORCE"
 		fi
-	fi
 	done
+	if ! Engine/Build/BatchFiles/BuildUBT.sh quiet "$BuildUBTMode"; then
+		echo "Failed to build the build tool (UnrealBuildTool)"
+		exit 1
+	fi
 
 	for i in "$@" ; do
 	# build SCW if specified
