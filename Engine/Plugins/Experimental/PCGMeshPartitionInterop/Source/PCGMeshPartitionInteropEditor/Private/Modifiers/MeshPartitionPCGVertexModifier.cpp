@@ -47,7 +47,7 @@ namespace MegaMeshPCGVertexModifierLocals
 		TimeoutSeconds,
 		TEXT("Amount of seconds to wait for graph to complete before failing. If set to negative number, considered unlimited."));
 
-	float GameThreadProgressionTimeoutSeconds = 1.f;
+	float GameThreadProgressionTimeoutSeconds = -1.f;
 	static FAutoConsoleVariableRef CVarIncrementTimeoutSeconds(
 		TEXT("MegaMesh.PCGVertexModifier.GameThreadProgressionIncrementSeconds"),
 		GameThreadProgressionTimeoutSeconds,
