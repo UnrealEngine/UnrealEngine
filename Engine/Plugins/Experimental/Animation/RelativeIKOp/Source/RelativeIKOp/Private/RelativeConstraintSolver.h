@@ -51,4 +51,4 @@ void UpdateConstraintNodeDeltas(
 	  const TArray<FVector>& IntersectDeltas,
 	  const TArray<double>& NodeFloorWeights,
 	  const double InvSourceScale,
-	  bool bSolveWithPropDamping);
+	  bool bSolveWithPushOutDamping);

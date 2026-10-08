@@ -377,7 +377,7 @@ void FIKRetargetRelativeIKOp::Run(
 		// Update delta accumulators for next frame
 		// TODO: Handle invsourcescell better since it's used in so many places now
 		const double InvSourceScale = (Settings.bIgnoreSourceScale) ? 1.0 / SourceScale : 1.0;
-		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, IntersectDeltas, FloorWeights, InvSourceScale, Settings.bSolveWithPropDamping);
+		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, IntersectDeltas, FloorWeights, InvSourceScale, Settings.bPropDampingWithPushOut);
 		
 		// Mark damping initialized after first solve/apply
 		if (Settings.bSolveWithPropDamping && !bPropDampingInitialized)

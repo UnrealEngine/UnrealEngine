@@ -201,6 +201,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping",  meta=(ReinitializeOnEdit))
 	bool bSolveWithPropDamping = false;
 	
+	// Add Props damping as a parameter for optimization
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping",  meta=(ReinitializeOnEdit))
+	bool bPropDampingWithPushOut = false;
+	
 	// Props Damping change ratio which allow to change per frame
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping", meta=(ClampMin = "0.0001", ClampMax = "10"))
 	double PropDampingLearningRate = 0.1;
