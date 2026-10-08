@@ -195,7 +195,9 @@ void VisitForSortPriority(const FString& PluginName, const TMap<FString, FModula
 			const FString ResolvedTestPlugin = ResolvedNameCache.ResolvePluginName(Entry.TestPlugin);
 			if (ResolvedTestPlugin.IsEmpty())
 			{
-				UE_LOGF(LogModularTest, Error, "[ModularTestRunner] TestConfig Entry '%ls' for plugin '%ls' failed to resolve to a known plugin name!", *Entry.TestPlugin.ToString(), *PluginName);
+				// A config naming a companion this host cannot reach is an ordinary state, and the walk runs inside
+				// whichever test triggered it, so anything above Display fails an unrelated test.
+				UE_LOGF(LogModularTest, Display, "[ModularTestRunner] TestConfig entry '%ls' for plugin '%ls' is not available in this setup, so it contributes no tests.", *Entry.TestPlugin.ToString(), *PluginName);
 				continue;
 			}
 
