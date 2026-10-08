@@ -3828,6 +3828,8 @@ TArray<FString> UControlRigEditorAsset::GeneratePythonContextCommands(const FStr
 	InternalCommands.Add(TEXT("asset = runtime_asset.get_editor_asset()"));
 	InternalCommands.Add(TEXT("hierarchy = asset.get_hierarchy()"));
 	InternalCommands.Add(TEXT("hierarchy_controller = hierarchy.get_controller()"));
+	InternalCommands.Add(TEXT("library = asset.get_local_function_library()"));
+	InternalCommands.Add(TEXT("library_controller = asset.get_or_create_controller(library)"));
 	return InternalCommands;
 }
 

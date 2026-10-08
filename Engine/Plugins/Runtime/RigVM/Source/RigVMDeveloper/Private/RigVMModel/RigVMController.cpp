@@ -1241,7 +1241,7 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 			const FString InjectionInfoOutputPinName = InjectionInfo->OutputPin ? GetSchema()->GetSanitizedPinName(InjectionInfo->OutputPin->GetName()) : FString();
 
 			//URigVMInjectionInfo* AddInjectedNodeFromStructPath(const FString& InPinPath, bool bAsInput, const FString& InScriptStructPath, const FName& InMethodName, const FName& InInputPinName, const FName& InOutputPinName, const FString& InNodeName = TEXT(""), bool bSetupUndoRedo = true);
-			Commands.Add(FString::Printf(TEXT("%s_info = blueprint.get_controller_by_name('%s').add_injected_node_from_struct_path('%s', %s, '%s', '%s', '%s', '%s', '%s')"),
+			Commands.Add(FString::Printf(TEXT("%s_info = asset.get_controller_by_name('%s').add_injected_node_from_struct_path('%s', %s, '%s', '%s', '%s', '%s', '%s')"),
 					*NodeName, 
 					*GraphName, 
 					*InjectionInfoPinPath, 
@@ -15144,13 +15144,13 @@ bool URigVMController::SwapFunctionReference(URigVMFunctionReferenceNode* InFunc
 		const FString NewFunctionDefinitionName = GetSchema()->GetSanitizedNodeName(InNewFunctionIdentifier.GetFunctionName());
 
 		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
-			FString::Printf(TEXT("new_definition = blueprint.get_controller_by_name('%s').find_graph_function_header('%s', '%s')"),
+			FString::Printf(TEXT("new_identifier = asset.get_controller_by_name('%s').find_graph_function_identifier('%s', '%s')"),
 					*GraphName,
 					*InNewFunctionIdentifier.GetHostPath().ToString(),
 					*NewFunctionDefinitionName));
 
 		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
-			FString::Printf(TEXT("asset.get_controller_by_name('%s').swap_function_reference_by_name('%s', new_definition, %s)"),
+			FString::Printf(TEXT("asset.get_controller_by_name('%s').swap_function_reference_by_name('%s', new_identifier, %s)"),
 					*GraphName,
 					*FunctionRefNodeName,
 					(bSetupOrphanPins) ? TEXT("True") : TEXT("False")));
@@ -15244,19 +15244,19 @@ bool URigVMController::SwapAllFunctionReferences(const FRigVMGraphFunctionIdenti
 		const FString NewFunctionDefinitionName = GetSchema()->GetSanitizedNodeName(InNewFunctionIdentifier.GetFunctionName());
 
 		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
-			FString::Printf(TEXT("old_definition = blueprint.get_controller_by_name('%s').find_graph_function_header('%s', '%s')"),
+			FString::Printf(TEXT("old_identifier = asset.get_controller_by_name('%s').find_graph_function_identifier('%s', '%s')"),
 					*GraphName,
 					*InOldFunctionIdentifier.GetHostPath().ToString(),
 					*OldFunctionDefinitionName));
 
 		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
-			FString::Printf(TEXT("new_definition = blueprint.get_controller_by_name('%s').find_graph_function_header('%s', '%s')"),
+			FString::Printf(TEXT("new_identifier = asset.get_controller_by_name('%s').find_graph_function_identifier('%s', '%s')"),
 					*GraphName,
 					*InNewFunctionIdentifier.GetHostPath().ToString(),
 					*NewFunctionDefinitionName));
 
 		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
-			FString::Printf(TEXT("asset.get_controller_by_name('%s').swap_all_function_references(old_definition, new_definition, %s)"),
+			FString::Printf(TEXT("asset.get_controller_by_name('%s').swap_all_function_references(old_identifier, new_identifier, %s)"),
 					*GraphName,
 					(bSetupOrphanPins) ? TEXT("True") : TEXT("False")));
 	}
