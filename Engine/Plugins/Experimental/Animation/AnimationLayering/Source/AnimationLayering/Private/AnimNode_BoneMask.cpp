@@ -162,6 +162,12 @@ namespace UE::Anim::BoneMask
 		TEXT("a.AnimNode.Bonemask.UpdateCacheDataWhenBoneContainerChanges"), bUpdateCacheDataWhenBoneContainerChanges,
 		TEXT("When true, cache data used by AnimNode_Layering will be re-cache everytime the bone container changes instead of only when the skeleton changes"),
 		ECVF_Default);
+
+	static bool bUseStructuralCache = false;
+	static FAutoConsoleVariableRef CVarUseStructuralCache(
+		TEXT("a.AnimNode.Bonemask.UseStructuralCache"), bUseStructuralCache,
+		TEXT("When true, AnimNode_BoneMask caches structural data (compact-pose indices and curve links) and rebuilds it only when needed."),
+		ECVF_Default);
 }
 
 static void BoneMaskBlend(FCompactPose& BasePose, TConstArrayView<FCompactPose> BlendPoses, FBlendedCurve& BaseCurve, TConstArrayView<FBlendedCurve> BlendedCurves,
@@ -502,18 +508,31 @@ void FAnimNode_BoneMask::UpdateCachedBoneData(const FBoneContainer& RequiredBone
 		return;
 	}
 
-	// @TODO: We could probably cache the compact pose, and only update per-part weight changes.
-	// Might need some extra work to work across LOD swaps.
-	if (bForceRebuild || (RequiredBones.GetSerialNumber() != RequiredBonesSerialNumber))
-	{
-	}
+	// When bUseStructuralCache is set, the compact-pose indices and curve links are cached and only rebuilt when needed.
+	const bool bUseStructuralCache = UE::Anim::BoneMask::bUseStructuralCache;
 
 	const FBoneMaskDefinition& BoneMaskDefinition = BoneMaskDefinitionDataAsset->GetBoneMaskDefinition();
 
+	// Serial covers LOD/mesh/skeleton swaps (they re-init the bone container). The data asset is a runtime pin and
+	// the body-part count can change without touching the serial, so check those explicitly too.
+	const bool bNeedsStructuralRebuild = bForceRebuild
+		|| !bStructuralCacheValid
+		|| (RequiredBones.GetSerialNumber() != RequiredBonesSerialNumber)
+		|| (CachedBoneMaskDataAsset.Get() != BoneMaskDefinitionDataAsset)
+		|| (BodyPartsData.Num() != BoneMaskDefinition.BodyPartDefinitions.Num());
+
 	if (bUpdateSkeletonDataOnDemand)
 	{
+		// With the structural cache on, BodyPartsSkeletonData must also refresh when the data asset
+		// or its body-part count changes without bumping the serial, otherwise the structural rebuild below reads
+		// stale or out-of-range skeleton data.
+		const bool bSkeletonDataAssetChanged = bUseStructuralCache
+			&& ((CachedBoneMaskDataAsset.Get() != BoneMaskDefinitionDataAsset)
+				|| (BodyPartsSkeletonData.Num() != BoneMaskDefinition.BodyPartDefinitions.Num()));
+
 		if (((UE::Anim::BoneMask::bUpdateCacheDataWhenBoneContainerChanges == true) && (RequiredBones.GetSerialNumber() != RequiredBonesSerialNumber)) ||
-			((UE::Anim::BoneMask::bUpdateCacheDataWhenBoneContainerChanges == false) && (CachedSkeleton.Get() != Skeleton)))
+			((UE::Anim::BoneMask::bUpdateCacheDataWhenBoneContainerChanges == false) && (CachedSkeleton.Get() != Skeleton)) ||
+			bSkeletonDataAssetChanged)
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_AnimNode_BoneMask_UpdateSkeletonDataOnDemand);
 
@@ -543,113 +562,259 @@ void FAnimNode_BoneMask::UpdateCachedBoneData(const FBoneContainer& RequiredBone
 	const TArray<FBoneIndexType>& RequiredBoneIndices = RequiredBones.GetBoneIndicesArray();
 	const int32 NumRequiredBones = RequiredBoneIndices.Num();
 
-	// We must build a compact pose bone weights list for custom attributes/linked bones.
-	// @TODO: Optionally skip this.
-	CurrentBoneBlendWeightsForAttributes.Reset(NumRequiredBones);
-	CurrentBoneBlendWeightsForAttributes.AddZeroed(NumRequiredBones);
-
-	//Reinitialize bone blend weights now that we have cleared them
+	// Rebuild everything every frame.
+	if (!bUseStructuralCache)
 	{
-		const int32 BodyPartsNum = BoneMaskDefinition.BodyPartDefinitions.Num();
-		BodyPartsData.SetNum(BodyPartsNum, EAllowShrinking::No);
-		for (int32 BodyPartIndex = 0; BodyPartIndex < BodyPartsNum; ++BodyPartIndex)
+		// Make sure the structural cache rebuilds if the CVar is toggled back on later.
+		bStructuralCacheValid = false;
+
+		//Reinitialize bone blend weights now that we have cleared them
 		{
-			const TArray<FBoneMaskPerBoneData>& SkeletonPoseBoneWeights = GetBoneWeightsForBodyPartConst(BodyPartIndex);
-			const TArray<int32>& SkeletonPoseChildBoneIndices = GetChildBoneIndicesForBodyPartConst(BodyPartIndex);
+			// We must build a compact pose bone weights list for linked bones.
+			CurrentBoneBlendWeightsForAttributes.Reset(NumRequiredBones);
+			CurrentBoneBlendWeightsForAttributes.AddZeroed(NumRequiredBones);
 
-			UE::Anim::BoneMask::FBodyPartData& BodyPart = BodyPartsData[BodyPartIndex];
-			const FBoneMaskBodyPartDefinition& BodyPartDef = BoneMaskDefinition.BodyPartDefinitions[BodyPartIndex];
-			FBoneMaskEntry BoneMaskEntry = BoneMask.BoneMaskMap.FindRef(BodyPartDef.Name, FBoneMaskEntry());
-			BodyPart.LocalSpaceWeight = BoneMaskEntry.LocalSpaceWeight;
-			BodyPart.MeshSpaceWeight = BoneMaskEntry.MeshSpaceWeight;
-
-			float PartWeight = FMath::Max(BodyPart.MeshSpaceWeight, BodyPart.LocalSpaceWeight);
-			if (!FAnimWeight::IsRelevant(PartWeight))
+			const int32 BodyPartsNum = BoneMaskDefinition.BodyPartDefinitions.Num();
+			BodyPartsData.SetNum(BodyPartsNum, EAllowShrinking::No);
+			for (int32 BodyPartIndex = 0; BodyPartIndex < BodyPartsNum; ++BodyPartIndex)
 			{
-				// If the body part has 0 weight, we can skip it.
-				continue;
-			}
+				const TArray<FBoneMaskPerBoneData>& SkeletonPoseBoneWeights = GetBoneWeightsForBodyPartConst(BodyPartIndex);
+				const TArray<int32>& SkeletonPoseChildBoneIndices = GetChildBoneIndicesForBodyPartConst(BodyPartIndex);
+
+				UE::Anim::BoneMask::FBodyPartData& BodyPart = BodyPartsData[BodyPartIndex];
+				const FBoneMaskBodyPartDefinition& BodyPartDef = BoneMaskDefinition.BodyPartDefinitions[BodyPartIndex];
+				FBoneMaskEntry BoneMaskEntry = BoneMask.BoneMaskMap.FindRef(BodyPartDef.Name, FBoneMaskEntry());
+				BodyPart.LocalSpaceWeight = BoneMaskEntry.LocalSpaceWeight;
+				BodyPart.MeshSpaceWeight = BoneMaskEntry.MeshSpaceWeight;
+
+				float PartWeight = FMath::Max(BodyPart.MeshSpaceWeight, BodyPart.LocalSpaceWeight);
+				if (!FAnimWeight::IsRelevant(PartWeight))
+				{
+					// If the body part has 0 weight, we can skip it.
+					continue;
+				}
 
 #if WITH_EDITORONLY_DATA
-			BodyPart.DebugPartName = BodyPartDef.Name;
+				BodyPart.DebugPartName = BodyPartDef.Name;
 #endif
 
-			// Find the Pose for each body part
-			// BodyParts indices are mapped to BlendPoses indices but starting at the second index, 
-			// the first pose in BlendPoses is reserved for any body part in the mask that is not explicitly added to BodyParts array
-			// E.g The first body part(s) in this array will use the second pose in BlendPoses. Assuming there are no more body parts in this array, all the other parts will use the first pose.
-			int32 PoseIndex = 0;
+				// Find the Pose for each body part
+				// BodyParts indices are mapped to BlendPoses indices but starting at the second index,
+				// the first pose in BlendPoses is reserved for any body part in the mask that is not explicitly added to BodyParts array
+				// E.g The first body part(s) in this array will use the second pose in BlendPoses. Assuming there are no more body parts in this array, all the other parts will use the first pose.
+				int32 PoseIndex = 0;
 
-			const FName BodyPartName = BodyPartDef.Name;
-			for (int32 Idx = 0; Idx < BodyParts.Num(); Idx++)
-			{
-				if (BodyParts[Idx].Names.ContainsByPredicate([&BodyPartName](const FName& Item) { return Item == BodyPartName; }))
+				const FName BodyPartName = BodyPartDef.Name;
+				for (int32 Idx = 0; Idx < BodyParts.Num(); Idx++)
 				{
-					PoseIndex = Idx + 1;
-					break;
+					if (BodyParts[Idx].Names.ContainsByPredicate([&BodyPartName](const FName& Item) { return Item == BodyPartName; }))
+					{
+						PoseIndex = Idx + 1;
+						break;
+					}
 				}
-			}
-			BodyPart.SourcePoseIndex = PoseIndex;
+				BodyPart.SourcePoseIndex = PoseIndex;
 
-			const int32 NumBonesInBodyPart = SkeletonPoseBoneWeights.Num();
-			BodyPart.PartIndex = BodyPartIndex;
-			BodyPart.PerBoneData.Reset(NumBonesInBodyPart);
-			for (const FBoneMaskPerBoneData& BoneData : SkeletonPoseBoneWeights)
-			{
-				const FCompactPoseBoneIndex CompactPoseBoneIndex = RequiredBones.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(BoneData.SkeletonPoseBoneIndex));
-				if (CompactPoseBoneIndex != INDEX_NONE)
+				const int32 NumBonesInBodyPart = SkeletonPoseBoneWeights.Num();
+				BodyPart.PartIndex = BodyPartIndex;
+				BodyPart.PerBoneData.Reset(NumBonesInBodyPart);
+				for (const FBoneMaskPerBoneData& BoneData : SkeletonPoseBoneWeights)
 				{
-					BodyPart.PerBoneData.Add(UE::Anim::BoneMask::FPerBoneData(CompactPoseBoneIndex, BoneData.BlendWeight));
+					const FCompactPoseBoneIndex CompactPoseBoneIndex = RequiredBones.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(BoneData.SkeletonPoseBoneIndex));
+					if (CompactPoseBoneIndex != INDEX_NONE)
+					{
+						BodyPart.PerBoneData.Add(UE::Anim::BoneMask::FPerBoneData(CompactPoseBoneIndex, BoneData.BlendWeight));
 
-					CurrentBoneBlendWeightsForAttributes[CompactPoseBoneIndex.GetInt()].SourceIndex = PoseIndex;
-					CurrentBoneBlendWeightsForAttributes[CompactPoseBoneIndex.GetInt()].BlendWeight = PartWeight * BoneData.BlendWeight;
+						CurrentBoneBlendWeightsForAttributes[CompactPoseBoneIndex.GetInt()].SourceIndex = PoseIndex;
+						CurrentBoneBlendWeightsForAttributes[CompactPoseBoneIndex.GetInt()].BlendWeight = PartWeight * BoneData.BlendWeight;
+					}
 				}
-			}
 
-			const int32 NumBonesInChildrenOfBodyPart = SkeletonPoseChildBoneIndices.Num();
-			BodyPart.ChildIndices.Reset(NumBonesInChildrenOfBodyPart);
-			for (const int32 ChildBoneIndex : SkeletonPoseChildBoneIndices)
-			{
-				const FCompactPoseBoneIndex CompactPoseBoneIndex = RequiredBones.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(ChildBoneIndex));
-				if (CompactPoseBoneIndex != INDEX_NONE)
+				const int32 NumBonesInChildrenOfBodyPart = SkeletonPoseChildBoneIndices.Num();
+				BodyPart.ChildIndices.Reset(NumBonesInChildrenOfBodyPart);
+				for (const int32 ChildBoneIndex : SkeletonPoseChildBoneIndices)
 				{
-					BodyPart.ChildIndices.Emplace(CompactPoseBoneIndex);
+					const FCompactPoseBoneIndex CompactPoseBoneIndex = RequiredBones.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(ChildBoneIndex));
+					if (CompactPoseBoneIndex != INDEX_NONE)
+					{
+						BodyPart.ChildIndices.Emplace(CompactPoseBoneIndex);
+					}
 				}
 			}
 		}
-	}
 
-	// Build curve source indices
-	{
-		// Get the original Reserve value
-		int32 OriginalReserve = CurvePoseSourceIndices.Max();
-		CurvePoseSourceIndices.Empty();
-
-		Skeleton->ForEachCurveMetaData([this, &RequiredBones](const FName& InCurveName, const FCurveMetaData& InMetaData)
+		// Build curve source indices
 		{
-			for (const FBoneReference& LinkedBone : InMetaData.LinkedBones)
+			// Get the original Reserve value
+			int32 OriginalReserve = CurvePoseSourceIndices.Max();
+			CurvePoseSourceIndices.Empty();
+
+			Skeleton->ForEachCurveMetaData([this, &RequiredBones](const FName& InCurveName, const FCurveMetaData& InMetaData)
 			{
-				FCompactPoseBoneIndex CompactPoseIndex = LinkedBone.GetCompactPoseIndex(RequiredBones);
-				if (CompactPoseIndex != INDEX_NONE)
+				for (const FBoneReference& LinkedBone : InMetaData.LinkedBones)
 				{
-					if (CurrentBoneBlendWeightsForAttributes[CompactPoseIndex.GetInt()].BlendWeight > 0.f)
+					FCompactPoseBoneIndex CompactPoseIndex = LinkedBone.GetCompactPoseIndex(RequiredBones);
+					if (CompactPoseIndex != INDEX_NONE)
 					{
-						CurvePoseSourceIndices.Add(InCurveName, CurrentBoneBlendWeightsForAttributes[CompactPoseIndex.GetInt()].SourceIndex);
+						if (CurrentBoneBlendWeightsForAttributes[CompactPoseIndex.GetInt()].BlendWeight > 0.f)
+						{
+							CurvePoseSourceIndices.Add(InCurveName, CurrentBoneBlendWeightsForAttributes[CompactPoseIndex.GetInt()].SourceIndex);
+							break;
+						}
+					}
+				}
+			});
+
+			// Shrink afterwards to exactly what was used if the Reserve increased, to save memory.  Eventually the reserve will
+			// stabilize at the maximum number of nodes actually used in practice for this specific anim node.
+			if (CurvePoseSourceIndices.Num() > OriginalReserve)
+			{
+				CurvePoseSourceIndices.Shrink();
+			}
+		}
+
+		RequiredBonesSerialNumber = RequiredBones.GetSerialNumber();
+	}
+	// Structural cache path: rebuild compact-pose indices + curve links only when needed. Apply per-part weights every frame.
+	else
+	{
+		if (bNeedsStructuralRebuild)
+		{
+			// Bones that belong to any body part (regardless of current weight). Used to filter curve links.
+			TBitArray<> MaskableBones;
+			MaskableBones.Init(false, NumRequiredBones);
+
+			const int32 BodyPartsNum = BoneMaskDefinition.BodyPartDefinitions.Num();
+			BodyPartsData.SetNum(BodyPartsNum, EAllowShrinking::No);
+			for (int32 BodyPartIndex = 0; BodyPartIndex < BodyPartsNum; ++BodyPartIndex)
+			{
+				const TArray<FBoneMaskPerBoneData>& SkeletonPoseBoneWeights = GetBoneWeightsForBodyPartConst(BodyPartIndex);
+				const TArray<int32>& SkeletonPoseChildBoneIndices = GetChildBoneIndicesForBodyPartConst(BodyPartIndex);
+
+				UE::Anim::BoneMask::FBodyPartData& BodyPart = BodyPartsData[BodyPartIndex];
+				const FBoneMaskBodyPartDefinition& BodyPartDef = BoneMaskDefinition.BodyPartDefinitions[BodyPartIndex];
+
+#if WITH_EDITORONLY_DATA
+				BodyPart.DebugPartName = BodyPartDef.Name;
+#endif
+
+				// Find the Pose for each body part.
+				int32 PoseIndex = 0;
+				const FName BodyPartName = BodyPartDef.Name;
+				for (int32 Idx = 0; Idx < BodyParts.Num(); Idx++)
+				{
+					if (BodyParts[Idx].Names.ContainsByPredicate([&BodyPartName](const FName& Item) { return Item == BodyPartName; }))
+					{
+						PoseIndex = Idx + 1;
+						break;
+					}
+				}
+				BodyPart.SourcePoseIndex = PoseIndex;
+				BodyPart.PartIndex = BodyPartIndex;
+
+				BodyPart.PerBoneData.Reset(SkeletonPoseBoneWeights.Num());
+				for (const FBoneMaskPerBoneData& BoneData : SkeletonPoseBoneWeights)
+				{
+					const FCompactPoseBoneIndex CompactPoseBoneIndex = RequiredBones.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(BoneData.SkeletonPoseBoneIndex));
+					if (CompactPoseBoneIndex != INDEX_NONE)
+					{
+						BodyPart.PerBoneData.Add(UE::Anim::BoneMask::FPerBoneData(CompactPoseBoneIndex, BoneData.BlendWeight));
+						MaskableBones[CompactPoseBoneIndex.GetInt()] = true;
+					}
+				}
+
+				BodyPart.ChildIndices.Reset(SkeletonPoseChildBoneIndices.Num());
+				for (const int32 ChildBoneIndex : SkeletonPoseChildBoneIndices)
+				{
+					const FCompactPoseBoneIndex CompactPoseBoneIndex = RequiredBones.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(ChildBoneIndex));
+					if (CompactPoseBoneIndex != INDEX_NONE)
+					{
+						BodyPart.ChildIndices.Emplace(CompactPoseBoneIndex);
+					}
+				}
+			}
+
+			// Cache curve -> ordered maskable linked-bone compact indices. 
+			// Walk all curve metadata once here, so the per-frame pass below never has to.
+			CachedCurveLinks.Reset();
+			Skeleton->ForEachCurveMetaData([this, &RequiredBones, &MaskableBones](const FName& InCurveName, const FCurveMetaData& InMetaData)
+			{
+				UE::Anim::BoneMask::FCachedCurveLink* Link = nullptr;
+				for (const FBoneReference& LinkedBone : InMetaData.LinkedBones)
+				{
+					const FCompactPoseBoneIndex CompactPoseIndex = LinkedBone.GetCompactPoseIndex(RequiredBones);
+					if ((CompactPoseIndex != INDEX_NONE) && MaskableBones[CompactPoseIndex.GetInt()])
+					{
+						if (Link == nullptr)
+						{
+							Link = &CachedCurveLinks.AddDefaulted_GetRef();
+							Link->CurveName = InCurveName;
+						}
+						Link->MaskableBoneIndices.Add(CompactPoseIndex);
+					}
+				}
+			});
+			CachedCurveLinks.Shrink();
+
+			RequiredBonesSerialNumber = RequiredBones.GetSerialNumber();
+			CachedBoneMaskDataAsset = BoneMaskDefinitionDataAsset;
+			bStructuralCacheValid = true;
+		}
+
+		// Per-frame weight apply.
+		{
+			CurrentBoneBlendWeightsForAttributes.Reset(NumRequiredBones);
+			CurrentBoneBlendWeightsForAttributes.AddZeroed(NumRequiredBones);
+
+			const int32 BodyPartsNum = BodyPartsData.Num();
+			for (int32 BodyPartIndex = 0; BodyPartIndex < BodyPartsNum; ++BodyPartIndex)
+			{
+				UE::Anim::BoneMask::FBodyPartData& BodyPart = BodyPartsData[BodyPartIndex];
+				const FBoneMaskBodyPartDefinition& BodyPartDef = BoneMaskDefinition.BodyPartDefinitions[BodyPartIndex];
+				const FBoneMaskEntry BoneMaskEntry = BoneMask.BoneMaskMap.FindRef(BodyPartDef.Name, FBoneMaskEntry());
+				BodyPart.LocalSpaceWeight = BoneMaskEntry.LocalSpaceWeight;
+				BodyPart.MeshSpaceWeight = BoneMaskEntry.MeshSpaceWeight;
+
+				const float PartWeight = FMath::Max(BodyPart.MeshSpaceWeight, BodyPart.LocalSpaceWeight);
+				if (!FAnimWeight::IsRelevant(PartWeight))
+				{
+					// Zero-weight part. Leave its bones at the AddZeroed default.
+					continue;
+				}
+
+				for (const UE::Anim::BoneMask::FPerBoneData& BoneData : BodyPart.PerBoneData)
+				{
+					const int32 CompactIndex = BoneData.BoneIndex.GetInt();
+					CurrentBoneBlendWeightsForAttributes[CompactIndex].SourceIndex = BodyPart.SourcePoseIndex;
+					CurrentBoneBlendWeightsForAttributes[CompactIndex].BlendWeight = PartWeight * BoneData.Weight;
+				}
+			}
+		}
+
+		// Per-frame curve source indices. Rebuilt from the cached links.
+		{
+			const int32 OriginalReserve = CurvePoseSourceIndices.Max();
+			CurvePoseSourceIndices.Empty();
+
+			for (const UE::Anim::BoneMask::FCachedCurveLink& Link : CachedCurveLinks)
+			{
+				for (const FCompactPoseBoneIndex& CompactIndex : Link.MaskableBoneIndices)
+				{
+					if (CurrentBoneBlendWeightsForAttributes[CompactIndex.GetInt()].BlendWeight > 0.f)
+					{
+						CurvePoseSourceIndices.Add(Link.CurveName, CurrentBoneBlendWeightsForAttributes[CompactIndex.GetInt()].SourceIndex);
 						break;
 					}
 				}
 			}
-		});
 
-		// Shrink afterwards to exactly what was used if the Reserve increased, to save memory.  Eventually the reserve will
-		// stabilize at the maximum number of nodes actually used in practice for this specific anim node.
-		if (CurvePoseSourceIndices.Num() > OriginalReserve)
-		{
-			CurvePoseSourceIndices.Shrink();
+			// Shrink afterwards to exactly what was used if the Reserve increased.
+			if (CurvePoseSourceIndices.Num() > OriginalReserve)
+			{
+				CurvePoseSourceIndices.Shrink();
+			}
 		}
 	}
-
-	RequiredBonesSerialNumber = RequiredBones.GetSerialNumber();
 }
 
 void FAnimNode_BoneMask::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
@@ -727,7 +892,7 @@ void FAnimNode_BoneMask::Evaluate_AnyThread(FPoseContext& Output)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Evaluate_AnyThread)
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_AnimNode_BoneMask_Evaluate);
-	
+
 	using namespace UE::Anim;
 
 	const int NumPoses = BlendPoses.Num();

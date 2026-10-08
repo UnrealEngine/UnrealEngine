@@ -39,6 +39,12 @@ namespace UE::Anim::BoneMask
 		FName DebugPartName;
 #endif
 	};
+
+	struct FCachedCurveLink
+	{
+		FName CurveName;
+		TArray<FCompactPoseBoneIndex, TInlineAllocator<2>> MaskableBoneIndices;
+	};
 }
 
 USTRUCT(BlueprintType)
@@ -126,10 +132,19 @@ protected:
 	// Per-curve source pose index
 	TBaseBlendedCurve<FDefaultAllocator, UE::Anim::FCurveElementIndexed> CurvePoseSourceIndices;
 
+	// Cached curve -> maskable-linked-bone mapping.
+	TArray<UE::Anim::BoneMask::FCachedCurveLink> CachedCurveLinks;
+
+	// True when the structural cached data is valid for the current.
+	bool bStructuralCacheValid = false;
+
 	// Serial number of the required bones container
 	uint16 RequiredBonesSerialNumber;
 
 	TWeakObjectPtr<const class USkeleton> CachedSkeleton;
+
+	// Data asset the structural cache was built from.
+	TWeakObjectPtr<const UBoneMaskDefinitionDataAsset> CachedBoneMaskDataAsset;
 
 	struct FBodyPartSkeletonData
 	{
@@ -183,7 +198,7 @@ public:
 	}
 
 	// Invalidates the cached bone data so it is recalculated the next time this node is updated
-	void InvalidateCachedBoneData() { RequiredBonesSerialNumber = 0; }
+	void InvalidateCachedBoneData() { RequiredBonesSerialNumber = 0; bStructuralCacheValid = false; }
 
 private:
 
