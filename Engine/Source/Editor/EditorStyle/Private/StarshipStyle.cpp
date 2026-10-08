@@ -8875,19 +8875,60 @@ void FStarshipEditorStyle::FStyle::SetupSourceCodeStyles()
 	FSlateFontInfo SourceCodeFont = DEFAULT_FONT("Mono", SourceCodeFontSize);
 	FTextBlockStyle NormalSourceCodeText = FTextBlockStyle(NormalText)
 		.SetFont(SourceCodeFont);
+	
 	const FTextBlockStyle SourceCodeErrorText = FTextBlockStyle(NormalSourceCodeText)
 		.SetUnderlineBrush(IMAGE_BRUSH("Old/White", Icon8x8, FLinearColor::Red, ESlateBrushTileType::Both))
 		.SetColorAndOpacity(FLinearColor::Red);
+	Set("SyntaxHighlight.SourceCode.Error", SourceCodeErrorText);
 	
-	Set("SyntaxHighlight.SourceCode.Normal", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(189, 183, 107))));
-	Set("SyntaxHighlight.SourceCode.Operator", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(220, 220, 220))));
-	Set("SyntaxHighlight.SourceCode.Keyword", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(86, 156, 214))));
-	Set("SyntaxHighlight.SourceCode.String", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(214, 157, 133))));
-	Set("SyntaxHighlight.SourceCode.Number", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(181, 206, 168))));
-	Set("SyntaxHighlight.SourceCode.Comment", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(87, 166, 74))));
-	Set("SyntaxHighlight.SourceCode.PreProcessorKeyword", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(188, 98, 171))));
+	const FTextBlockStyle SourceCodeNormalText = FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(189, 183, 107)));
+	const FTextBlockStyle SourceCodeOperatorText = FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(220, 220, 220)));
+	const FTextBlockStyle SourceCodeKeywordText = FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(86, 156, 214)));
+	const FTextBlockStyle SourceCodeStringText = FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(214, 157, 133)));
+	const FTextBlockStyle SourceCodeNumberText = FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(181, 206, 168)));
+	const FTextBlockStyle SourceCodeCommentText = FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(87, 166, 74)));
+	const FTextBlockStyle SourceCodePreProcessorText = FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(188, 98, 171)));
+	
+	Set("SyntaxHighlight.SourceCode.Normal", SourceCodeNormalText);
+	Set("SyntaxHighlight.SourceCode.Operator", SourceCodeOperatorText);
+	Set("SyntaxHighlight.SourceCode.Keyword", SourceCodeKeywordText);
+	Set("SyntaxHighlight.SourceCode.String", SourceCodeStringText);
+	Set("SyntaxHighlight.SourceCode.Number", SourceCodeNumberText);
+	Set("SyntaxHighlight.SourceCode.Comment", SourceCodeCommentText);
+	Set("SyntaxHighlight.SourceCode.PreProcessorKeyword", SourceCodePreProcessorText);
 
-	Set("SyntaxHighlight.SourceCode.Error", SourceCodeErrorText); 
+	// HLSL syntax colors
+	Set("SyntaxHighlight.HLSL.Normal", SourceCodeNormalText);
+	Set("SyntaxHighlight.HLSL.Operator", SourceCodeOperatorText);
+	Set("SyntaxHighlight.HLSL.Keyword", SourceCodeKeywordText);
+	Set("SyntaxHighlight.HLSL.String", SourceCodeStringText);
+	Set("SyntaxHighlight.HLSL.Number", SourceCodeNumberText);
+	Set("SyntaxHighlight.HLSL.Comment", SourceCodeCommentText);
+	Set("SyntaxHighlight.HLSL.PreProcessorKeyword", SourceCodePreProcessorText);
+	
+	// Verse syntax colors
+	Set("SyntaxHighlight.Verse.Normal", SourceCodeNormalText);
+	Set("SyntaxHighlight.Verse.LogicalOperator", SourceCodeOperatorText);
+	Set("SyntaxHighlight.Verse.Operator", SourceCodeOperatorText);
+	
+	Set("SyntaxHighlight.Verse.LineComment", SourceCodeCommentText);
+	Set("SyntaxHighlight.Verse.BlockComment", SourceCodeCommentText);
+	
+	Set("SyntaxHighlight.Verse.Path", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(86, 156, 214))));
+	Set("SyntaxHighlight.Verse.DeclarationKeyword", SourceCodeKeywordText);
+	Set("SyntaxHighlight.Verse.ControlKeyword", SourceCodeKeywordText);
+	Set("SyntaxHighlight.Verse.Definition", SourceCodeNormalText);
+	Set("SyntaxHighlight.Verse.Variable", SourceCodeNormalText);
+	Set("SyntaxHighlight.Verse.Punctuation", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(132, 153, 183))));
+	Set("SyntaxHighlight.Verse.Number", SourceCodeNumberText);
+	Set("SyntaxHighlight.Verse.Character", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(192, 144, 119))));
+	Set("SyntaxHighlight.Verse.Unit", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(146, 167, 136))));
+	Set("SyntaxHighlight.Verse.String", SourceCodeStringText);
+	Set("SyntaxHighlight.Verse.Escape", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(184, 144, 71))));
+	Set("SyntaxHighlight.Verse.Invalid", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor::Red));
+	Set("SyntaxHighlight.Verse.Brace", SourceCodeNormalText);
+	Set("SyntaxHighlight.Verse.Bracket", SourceCodeNormalText);
+	Set("SyntaxHighlight.Verse.Parenthesis", SourceCodeNormalText);
 }
 
 #undef LOCTEXT_NAMESPACE

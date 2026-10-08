@@ -52,6 +52,8 @@ public:
 	};
 
 	static UNREALED_API TSharedRef<FHLSLSyntaxHighlighterMarshaller> Create(const FSyntaxTextStyle& InSyntaxTextStyle);
+	
+	static UNREALED_API FSyntaxTextStyle GetDefaultSyntaxTextStyle();
 
 protected:
 
