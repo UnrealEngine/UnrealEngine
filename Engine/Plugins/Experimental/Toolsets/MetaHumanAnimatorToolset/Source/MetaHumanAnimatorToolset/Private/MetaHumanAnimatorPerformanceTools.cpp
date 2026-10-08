@@ -20,6 +20,8 @@
 #include "AssetToolsModule.h"
 
 #include "MetaHumanIdentity.h"
+#include "MetaHumanFaceContourTrackerAsset.h"
+#include "MetaHumanFaceAnimationSolver.h"
 #include "ObjectTools.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 
@@ -136,6 +138,46 @@ static bool ValidateExcludedFrameRanges(
                     PreviousIndex);
                 return false;
             }
+        }
+    }
+
+    return true;
+}
+
+static bool ValidateDepthOverrides(
+    const FMetaHumanPerformanceParams& Params,
+    EDataInputType ResolvedType,
+    UMetaHumanPerformanceGenerationAsyncResult* Result)
+{
+    if (ResolvedType == EDataInputType::DepthFootage)
+    {
+        if (IsValid(Params.Tracker))
+        {
+            if (Params.Tracker->IsLoadingTrackers())
+            {
+                Result->Fail(EPerformanceErrorCode::InvalidParams,
+                    TEXT("The supplied Tracker override is currently loading its neural network models."),
+                    TEXT("Wait for the tracker asset to finish loading, then retry."),
+                    TEXT("Tracker"));
+                return false;
+            }
+            if (!Params.Tracker->CanProcess())
+            {
+                Result->Fail(EPerformanceErrorCode::InvalidParams,
+                    TEXT("The supplied Tracker override is misconfigured or has missing model data."),
+                    TEXT("Ensure all required models in the Tracker asset are assigned and valid."),
+                    TEXT("Tracker"));
+                return false;
+            }
+        }
+
+        if (IsValid(Params.Solver) && !Params.Solver->CanProcess())
+        {
+            Result->Fail(EPerformanceErrorCode::InvalidParams,
+                TEXT("The supplied Solver override is misconfigured (DeviceConfig override enabled with no valid config)."),
+                TEXT("Ensure DeviceConfig is assigned on the Solver asset, or disable the config override."),
+                TEXT("Solver"));
+            return false;
         }
     }
 
@@ -571,6 +613,11 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
         ResolvedCameraName = *CameraNames[Params.CameraIndex];
     }
 
+    if (!MetaHumanAnimatorToolsetPrivate::ValidateDepthOverrides(Params, ResolvedType, Result))
+    {
+        return Result;
+    }
+
     FString PerformanceAssetPath;
     UMetaHumanPerformance* Performance = MetaHumanAnimatorToolsetPrivate::CreatePerformanceAsset(AssetPath, AssetName, PerformanceAssetPath);
     const bool bCreatedPerformanceThisCall = IsValid(Performance);
@@ -588,6 +635,14 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     if (ResolvedType == EDataInputType::DepthFootage)
     {
         Performance->SetIdentity(Params.Identity);
+        if (IsValid(Params.Tracker))
+        {
+            Performance->SetDefaultTracker(Params.Tracker);
+        }
+        if (IsValid(Params.Solver))
+        {
+            Performance->SetDefaultSolver(Params.Solver);
+        }
     }
     if (ResolvedType != EDataInputType::Audio)
     {
@@ -1085,6 +1140,11 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
         return Result;
     }
 
+    if (!MetaHumanAnimatorToolsetPrivate::ValidateDepthOverrides(Params, ResolvedType, Result))
+    {
+        return Result;
+    }
+
     // All gates passed: every following statement mutates Performance, and none of them can fail before
     // StartPipeline, so a rejected call above never leaves the asset partially reconfigured.
     Result->AttachPerformance(Performance);
@@ -1105,6 +1165,14 @@ UMetaHumanPerformanceGenerationAsyncResult* UMetaHumanAnimatorPerformanceTools::
     if (IsValid(Params.Identity))
     {
         Performance->SetIdentity(Params.Identity);
+    }
+    if (ResolvedType == EDataInputType::DepthFootage && IsValid(Params.Tracker))
+    {
+        Performance->SetDefaultTracker(Params.Tracker);
+    }
+    if (ResolvedType == EDataInputType::DepthFootage && IsValid(Params.Solver))
+    {
+        Performance->SetDefaultSolver(Params.Solver);
     }
     if (ResolvedType != EDataInputType::Audio && Params.CameraIndex != INDEX_NONE)
     {

@@ -32,7 +32,9 @@ public class MetaHumanAnimatorToolset : ModuleRules
             "AnimationData",
             "IKRig",
             "MetaHumanSpeech2Face",
-            "SpeechAnimationSolver"
+            "SpeechAnimationSolver",
+            "MetaHumanFaceContourTracker",
+            "MetaHumanFaceAnimationSolver"
         });
     }
 }

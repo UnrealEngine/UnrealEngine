@@ -528,6 +528,12 @@ public:
 	UFUNCTION(BlueprintSetter)
 	METAHUMANPERFORMANCE_API void SetIdentity(UMetaHumanIdentity* InIdentity);
 
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetDefaultTracker(UMetaHumanFaceContourTrackerAsset* InDefaultTracker);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetDefaultSolver(UMetaHumanFaceAnimationSolver* InDefaultSolver);
+
 	/**
 	 * Sets the processing range. Clamped to the active mode's frame limits, or
 	 * held and applied later if no source data is loaded yet. If the request
@@ -857,12 +863,6 @@ private:
 
 	UFUNCTION(BlueprintSetter)
 	METAHUMANPERFORMANCE_API void SetNeutralPoseCalibrationCurves(TArray<FName> InNeutralPoseCalibrationCurves);
-
-	UFUNCTION(BlueprintSetter)
-	METAHUMANPERFORMANCE_API void SetDefaultTracker(UMetaHumanFaceContourTrackerAsset* InDefaultTracker);
-
-	UFUNCTION(BlueprintSetter)
-	METAHUMANPERFORMANCE_API void SetDefaultSolver(UMetaHumanFaceAnimationSolver* InDefaultSolver);
 
 	UFUNCTION(BlueprintSetter)
 	METAHUMANPERFORMANCE_API void SetSolveType(ESolveType InSolveType);

@@ -12,6 +12,8 @@
 #include "MetaHumanAnimatorPerformanceTypes.generated.h"
 
 class UMetaHumanIdentity;
+class UMetaHumanFaceContourTrackerAsset;
+class UMetaHumanFaceAnimationSolver;
 
 /** Requested performance input type. The model selects this from InspectFootageForPerformance facts or asks the user when the facts require a choice. */
 UENUM(BlueprintType)
@@ -230,6 +232,14 @@ struct FMetaHumanPerformanceParams : public FMetaHumanPerformanceBaseParams
     /** REQUIRED when resolved input is DepthFootage: obtain a valid Identity from the user before calling. Default: nullptr is valid only for MonoFootage or Audio. Missing Identity fails [MissingIdentity] if this precondition is not met. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
     TObjectPtr<UMetaHumanIdentity> Identity = nullptr;
+
+    /** DepthFootage only. Optional contour tracker override. Default: nullptr; Generate uses the default generic tracker, Process preserves the existing tracker. */
+    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
+    TObjectPtr<UMetaHumanFaceContourTrackerAsset> Tracker = nullptr;
+
+    /** DepthFootage only. Optional animation solver override. Default: nullptr; Generate uses the default generic solver, Process preserves the existing solver. */
+    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
+    TObjectPtr<UMetaHumanFaceAnimationSolver> Solver = nullptr;
 
     /** Default: INDEX_NONE, meaning no camera decision has been made. Generate requires a valid inspected MonoFootage view index; Process preserves the existing camera when omitted. The model or user must decide when a camera is required. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
