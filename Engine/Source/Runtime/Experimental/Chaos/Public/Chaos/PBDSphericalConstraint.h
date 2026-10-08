@@ -354,14 +354,16 @@ public:
 		const TConstArrayView<FSolverVec3>& InAnimationPositions,
 		const TConstArrayView<FSolverVec3>& InAnimationNormals,
 		const Chaos::FDebugDrawHandle& Handle,
-		const FDeformableDebugDrawParams& Params) const;
+		const FDeformableDebugDrawParams& Params,
+		TConstArrayView<FSolverReal> InInvMasses = TConstArrayView<FSolverReal>()) const;  // Kinematic particles are skipped when provided
 
 	CHAOS_API void DebugDrawBackstops(
 		const TConstArrayView<FSolverVec3>& InAnimationPositions,
 		const TConstArrayView<FSolverVec3>& InAnimationNormals,
 		const TConstArrayView<FSolverVec3>& InParticlePositions,
 		const Chaos::FDebugDrawHandle& Handle,
-		const FDeformableDebugDrawParams& Params) const;
+		const FDeformableDebugDrawParams& Params,
+		TConstArrayView<FSolverReal> InInvMasses = TConstArrayView<FSolverReal>()) const;  // Kinematic particles are skipped when provided
 #endif
 
 private:

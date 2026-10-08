@@ -204,7 +204,7 @@ namespace Chaos::Softs
 		Draw.SetColor(FLinearColor::Red);
 		for (int32 ParticleIndex = 0; ParticleIndex < Particles.GetRangeSize(); ++ParticleIndex)
 		{
-			if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, ParticleIndex))
+			if (Particles.InvM(ParticleIndex) == (FSolverReal)0. || !DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, ParticleIndex))
 			{
 				continue;
 			}

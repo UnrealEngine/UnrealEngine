@@ -114,7 +114,7 @@ namespace Chaos::Softs
 
 		for (int32 ParticleIndex = 0; ParticleIndex < Particles.Size(); ++ParticleIndex)
 		{
-			if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, ParticleIndex))
+			if (Particles.InvM(ParticleIndex) == (FSolverReal)0. || !DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, ParticleIndex))
 			{
 				continue;
 			}

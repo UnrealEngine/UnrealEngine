@@ -248,14 +248,15 @@ void FPBDSphericalBackstopConstraint::DebugDrawDistances(
 	const TConstArrayView<FSolverVec3>& InAnimationPositions,
 	const TConstArrayView<FSolverVec3>& InAnimationNormals,
 	const Chaos::FDebugDrawHandle& Handle,
-	const FDeformableDebugDrawParams& Params) const
+	const FDeformableDebugDrawParams& Params,
+	TConstArrayView<FSolverReal> InInvMasses) const
 {
 	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
 	const FSolverReal LocalSpaceScale = (FSolverReal)Params.LocalSpaceScale;
 	Draw.SetColor(DeformableDebugDraw::DynamicColor);
 	for (int32 Index = 0; Index < InAnimationPositions.Num(); ++Index)
 	{
-		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, Index))
+		if ((!InInvMasses.IsEmpty() && InInvMasses[Index] == (FSolverReal)0.) || !DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, Index))
 		{
 			continue;
 		}
@@ -273,16 +274,16 @@ void FPBDSphericalBackstopConstraint::DebugDrawBackstops(
 	const TConstArrayView<FSolverVec3>& InAnimationNormals,
 	const TConstArrayView<FSolverVec3>& InParticlePositions,
 	const Chaos::FDebugDrawHandle& Handle,
-	const FDeformableDebugDrawParams& Params) const
+	const FDeformableDebugDrawParams& Params,
+	TConstArrayView<FSolverReal> InInvMasses) const
 {
 	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
 	const FSolverReal LocalSpaceScale = (FSolverReal)Params.LocalSpaceScale;
 	uint8 ColorSeed = 0;
 	for (int32 Index = 0; Index < InAnimationPositions.Num(); ++Index)
 	{
-		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, Index))
+		if ((!InInvMasses.IsEmpty() && InInvMasses[Index] == (FSolverReal)0.) || !DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, Index))
 		{
-			ColorSeed += 157;  // Keep color rotation consistent
 			continue;
 		}
 		ColorSeed += 157;

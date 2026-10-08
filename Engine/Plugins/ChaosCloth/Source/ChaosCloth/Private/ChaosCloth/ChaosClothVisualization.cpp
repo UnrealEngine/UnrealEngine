@@ -1605,9 +1605,10 @@ namespace Chaos
 							return Private::ShouldDrawParticle(Context.Filter, DebugFilterSet, ParticleIndex, GlobalParticleOffset);
 						};
 					const TConstArrayView<Softs::FSolverVec3> Positions = Solver->GetParticleXsView(ParticleRangeId);
+					const TConstArrayView<Softs::FSolverReal> InvMasses = Cloth->GetParticleInvMasses(Solver);
 					for (int32 ParticleIndex = 0; ParticleIndex < Positions.Num(); ++ParticleIndex)
 					{
-						if (ShouldDrawParticle(ParticleIndex))
+						if (InvMasses[ParticleIndex] != (Softs::FSolverReal)0. && ShouldDrawParticle(ParticleIndex))
 						{
 							const FVector Pos0 = GetWorldPosition(*Solver, Positions[ParticleIndex]);
 							const FVector Pos1 = Pos0 + GravityVectorLengthMultiplier * GetWorldVector(*Solver, ExternalForces->GetScaledGravity(ParticleIndex));
@@ -1663,10 +1664,11 @@ namespace Chaos
 					const TConstArrayView<Softs::FSolverVec3> Positions = Solver->GetParticleXsView(ParticleRangeId);
 					const Softs::FSolverVec3& FictitousAngularVelocity = ExternalForces->GetFictitiousAngularVelocity();
 					const Softs::FSolverVec3& ReferenceSpaceLocation = ExternalForces->GetReferenceSpaceLocation();
+					const TConstArrayView<Softs::FSolverReal> InvMasses = Cloth->GetParticleInvMasses(Solver);
 
 					for (int32 ParticleIndex = 0; ParticleIndex < Positions.Num(); ++ParticleIndex)
 					{
-						if (ShouldDrawParticle(ParticleIndex))
+						if (InvMasses[ParticleIndex] != (Softs::FSolverReal)0. && ShouldDrawParticle(ParticleIndex))
 						{
 							const FVector Pos0 = GetWorldPosition(*Solver, Positions[ParticleIndex]);
 							const Softs::FSolverVec3 CentrifugalAccel = -Softs::FSolverVec3::CrossProduct(FictitousAngularVelocity, Softs::FSolverVec3::CrossProduct(FictitousAngularVelocity, Positions[ParticleIndex] - ReferenceSpaceLocation));
@@ -2385,6 +2387,7 @@ namespace Chaos
 				const TConstArrayView<Softs::FSolverVec3> AnimationPositions = AccessoryMeshExists ? Cloth->GetAccessoryMeshPositions(Solver, BackstopMeshName) : Cloth->GetAnimationPositions(Solver);
 				const TConstArrayView<Softs::FSolverVec3> AnimationNormals = AccessoryMeshExists ? Cloth->GetAccessoryMeshNormals(Solver, BackstopMeshName) : Cloth->GetAnimationNormals(Solver);
 				const TConstArrayView<Softs::FSolverVec3> ParticlePositions = Cloth->GetParticlePositions(Solver);
+				const TConstArrayView<Softs::FSolverReal> InvMasses = Cloth->GetParticleInvMasses(Solver);
 				const int32 Offset = Solver->GetGlobalParticleOffset(ParticleRangeId);
 
 				if (Context.Filter.SingleVertex != INDEX_NONE && AnimationPositions.IsValidIndex(Context.Filter.SingleVertex-Offset))
@@ -2428,7 +2431,7 @@ namespace Chaos
 						};
 					for (int32 Index = 0; Index < AnimationPositions.Num(); ++Index)
 					{
-						if (ShouldDrawParticle(Index))
+						if (InvMasses[Index] != (Softs::FSolverReal)0. && ShouldDrawParticle(Index))
 						{
 							ColorSeed += 157;  // Prime number that gives a good spread of colors without getting too similar as a rand might do.
 							const FLinearColor ColorLight = FLinearColor::MakeFromHSV8(ColorSeed, 160, 128);
@@ -2486,6 +2489,7 @@ namespace Chaos
 
 				const TConstArrayView<Softs::FSolverVec3> AnimationPositions = AccessoryMeshExists ? Cloth->GetAccessoryMeshPositions(Solver, BackstopMeshName) : Cloth->GetAnimationPositions(Solver);
 				const TConstArrayView<Softs::FSolverVec3> AnimationNormals = AccessoryMeshExists ? Cloth->GetAccessoryMeshNormals(Solver, BackstopMeshName) : Cloth->GetAnimationNormals(Solver);
+				const TConstArrayView<Softs::FSolverReal> InvMasses = Cloth->GetParticleInvMasses(Solver);
 				const TSet<int32>* const DebugFilterSet = Context.Filter.VertexSet.IsEmpty() ? nullptr : Cloth->GetVertexSetByName(Solver, Context.Filter.VertexSet);
 				const int32 Offset = Solver->GetGlobalParticleOffset(ParticleRangeId);
 				auto ShouldDrawParticle = [&Context, DebugFilterSet, Offset](const int32 Index)
@@ -2495,7 +2499,7 @@ namespace Chaos
 
 				for (int32 Index = 0; Index < AnimationPositions.Num(); ++Index)
 				{
-					if (ShouldDrawParticle(Index))
+					if (InvMasses[Index] != (Softs::FSolverReal)0. && ShouldDrawParticle(Index))
 					{
 						ColorSeed += 157;  // Prime number that gives a good spread of colors without getting too similar as a rand might do.
 						const FLinearColor ColorLight = FLinearColor::MakeFromHSV8(ColorSeed, 160, 128);
@@ -2595,6 +2599,7 @@ namespace Chaos
 				const TConstArrayView<FRealSingle>& AnimDriveStiffnessMultipliers = Cloth->GetWeightMapByProperty(Solver, Softs::FPBDAnimDriveConstraint::AnimDriveStiffnessName);
 				const TConstArrayView<Softs::FSolverVec3> AnimationPositions = Cloth->GetAnimationPositions(Solver);
 				const TConstArrayView<Softs::FSolverVec3> ParticlePositions = Cloth->GetParticlePositions(Solver);
+				const TConstArrayView<Softs::FSolverReal> InvMasses = Cloth->GetParticleInvMasses(Solver);
 				check(ParticlePositions.Num() == AnimationPositions.Num());
 
 				const FVec2 AnimDriveStiffness = AnimDriveConstraint->GetStiffness();
@@ -2610,7 +2615,7 @@ namespace Chaos
 
 				for (int32 Index = 0; Index < ParticlePositions.Num(); ++Index)
 				{
-					if (ShouldDrawParticle(Index))
+					if (InvMasses[Index] != (Softs::FSolverReal)0. && ShouldDrawParticle(Index))
 					{
 						const FRealSingle Stiffness = AnimDriveStiffnessMultipliers.IsValidIndex(Index) ?
 							StiffnessOffset + AnimDriveStiffnessMultipliers[Index] * StiffnessRange :
