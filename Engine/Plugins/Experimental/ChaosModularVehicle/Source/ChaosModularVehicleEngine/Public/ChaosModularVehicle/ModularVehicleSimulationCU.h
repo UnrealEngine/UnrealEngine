@@ -183,6 +183,11 @@ public:
 	bool ImplementsTestBuffer() { return TestInputBuffer.Num() > 0; }
 	bool ImplementsLoopingTestBuffer() { return bIsLoopingTestInputBuffer; }
 	TArray<FModuleInputContainer> TestInputBuffer;
+
+	/** Guards only NextTreeUpdatesInternal. Kept apart from TreeConfigurationLock so the game thread never waits on the
+	  * simulation: it appends from inside the physics scene write lock, while the simulation holds TreeConfigurationLock
+	  * across scene queries that take the scene read lock. */
+	FTransactionallySafeRWLock PendingTreeUpdatesLock;
 	TArray<Chaos::FSimTreeUpdates> NextTreeUpdatesInternal;
 	TArray<Chaos::FCreatedModule> NewlyCreatedModuleGuids;
 	uint32 SimTreeRevision = 0;

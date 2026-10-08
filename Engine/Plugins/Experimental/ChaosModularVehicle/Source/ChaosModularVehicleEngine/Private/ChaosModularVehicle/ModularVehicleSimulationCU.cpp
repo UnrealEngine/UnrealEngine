@@ -1004,7 +1004,7 @@ void FModularVehicleSimulation::AppendTreeUpdates(Chaos::FSimTreeUpdates* InNext
 		return;
 	}
 
-	UE::TWriteScopeLock InputConfigLock(TreeConfigurationLock);
+	UE::TWriteScopeLock PendingLock(PendingTreeUpdatesLock);
 	NextTreeUpdatesInternal.Add(*InNextTreeUpdatesInternal);
 }
 
@@ -1012,19 +1012,25 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 {
 	Chaos::EnsureIsInPhysicsThreadContext();
 
-	// Write, not read: this resizes the tree, and the game thread walks it under this lock (RebindPhysicsRoot,
-	// RemoveComponentFromSimulationImpl).
-	UE::TWriteScopeLock InputConfigLock(TreeConfigurationLock);
+	TArray<Chaos::FSimTreeUpdates> PendingTreeUpdates;
+	{
+		UE::TWriteScopeLock PendingLock(PendingTreeUpdatesLock);
+		PendingTreeUpdates = MoveTemp(NextTreeUpdatesInternal);
+	}
 
-	if (NextTreeUpdatesInternal.IsEmpty())
+	if (PendingTreeUpdates.IsEmpty())
 	{
 		return;
 	}
 
+	// Write, not read: this resizes the tree, and the game thread walks it under this lock (RebindPhysicsRoot,
+	// RemoveComponentFromSimulationImpl).
+	UE::TWriteScopeLock InputConfigLock(TreeConfigurationLock);
+
 	bool bSimModulesUpdated = false;
 	if (SimModuleTree.IsValid())
 	{
-		for (Chaos::FSimTreeUpdates& TreeUpdate : NextTreeUpdatesInternal)
+		for (Chaos::FSimTreeUpdates& TreeUpdate : PendingTreeUpdates)
 		{
 			SimModuleTree->AppendTreeUpdates(TreeUpdate);
 			FModularVehicleBuilder::FixupTreeLinks(SimModuleTree);
@@ -1067,8 +1073,6 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 	}
-
-	NextTreeUpdatesInternal.Empty();
 
 	if (bSimModulesUpdated)
 	{
