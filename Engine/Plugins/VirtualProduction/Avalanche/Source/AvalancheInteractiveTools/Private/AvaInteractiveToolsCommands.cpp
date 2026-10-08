@@ -45,7 +45,7 @@ void FAvaInteractiveToolsCommands::RegisterEdModeCommands()
 		, "Toggle Toolbar"
 		, "Toggle viewport overlay toolbar visibility"
 		, EUserInterfaceActionType::ToggleButton
-		, FInputChord(EModifierKey::Control, EKeys::T)
+		, FInputChord(EModifierKey::Alt | EModifierKey::Shift, EKeys::T)
 	);
 	
 	UI_COMMAND(OpenViewportToolbarSettings
