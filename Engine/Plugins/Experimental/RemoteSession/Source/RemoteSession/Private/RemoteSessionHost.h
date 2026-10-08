@@ -18,9 +18,10 @@ namespace UE::PixelStreaming2Servers
 }
 
 
-// BH-RULE: AllowPixelStreamingClient grants the connected peer's address a PixelStreaming Origin filter bypass.
-// This is an accepted trade-off, not a defect: the client sends the same Origin as a browser dialling the same
-// host, so peer address is the only axis that narrows the grant. Other processes at that address are in scope.
+// In editor builds, the peer's IP receives a PixelStreaming Origin-filter bypass after a compatible modern
+// handshake advertises PixelStreaming support, before the host hello is sent to avoid a signalling race.
+// This is compatibility negotiation, not authentication: other processes at that IP share the bypass.
+// The bypass is revoked when the RemoteSession connection closes or is detected as dropped.
 
 class FRemoteSessionHost : public FRemoteSessionRole, public TSharedFromThis<FRemoteSessionHost>
 {

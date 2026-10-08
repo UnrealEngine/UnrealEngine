@@ -179,8 +179,8 @@ void FRemoteSessionClient::BindEndpoints(TBackChannelSharedPtr<IBackChannelConne
 		
 	// both legacy and new channel messages can go to the same delegate
 	auto Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionClient::OnReceiveChannelList);
-	InConnection->AddRouteDelegate(kLegacyChannelSelectionEndPoint, Delegate);
-	InConnection->AddRouteDelegate(kChannelListEndPoint, Delegate);
+	RegisterAdditionalRouteDelegate(kLegacyChannelSelectionEndPoint, Delegate);
+	RegisterAdditionalRouteDelegate(kChannelListEndPoint, Delegate);
 
 	Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionClient::OnReceiveHello);
 	RegisterHelloRouteMessageDelegate(Delegate);

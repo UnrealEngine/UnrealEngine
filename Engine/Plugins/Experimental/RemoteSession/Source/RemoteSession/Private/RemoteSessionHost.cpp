@@ -84,6 +84,8 @@ void FRemoteSessionHost::CloseConnections()
 	FRemoteSessionRole::CloseConnections();
 
 	RevokePixelStreamingClient();
+	bIsUsingPixelStreaming = false;
+	RemotePixelStreamingVersion.Empty();
 
 	StopStandalonePixelStreaming();
 
@@ -125,11 +127,8 @@ bool FRemoteSessionHost::ProcessStateChange(const ConnectionState NewState, cons
 	{
 		BindEndpoints(OSCConnection);
 
-		// send these both. Hello will always win
-		SendHello();
-
-		SendLegacyVersionCheck();
-
+		// Clients initiate version negotiation. Reply only after validating their hello,
+		// so PixelStreaming access can be granted before the client receives our reply.
 		SetPendingState(FRemoteSessionRole::ConnectionState::EstablishingVersion);
 	}
 	else if (NewState == FRemoteSessionRole::ConnectionState::Connected)
@@ -138,9 +137,7 @@ bool FRemoteSessionHost::ProcessStateChange(const ConnectionState NewState, cons
 
 		IsListenerConnected = true;
 
-		SendChannelListToConnection();
-
-		if (bIsUsingPixelStreaming && !RemotePixelStreamingVersion.IsEmpty())
+		if (!IsLegacyConnection() && bIsUsingPixelStreaming && !RemotePixelStreamingVersion.IsEmpty())
 		{
 #if ENABLE_PIXEL_STREAMING_2
 			if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2"))
@@ -176,6 +173,19 @@ bool FRemoteSessionHost::ProcessStateChange(const ConnectionState NewState, cons
 			}
 #endif //ENABLE_PIXEL_STREAMING_2
 		}
+
+		// Reply in the negotiated protocol before sending channels. Modern clients start
+		// signalling on receipt of our hello, after their access has been granted above.
+		if (IsLegacyConnection())
+		{
+			SendLegacyVersionCheck();
+		}
+		else
+		{
+			SendHello();
+		}
+
+		SendChannelListToConnection();
 	}
 
 	return true;
@@ -315,7 +325,7 @@ void FRemoteSessionHost::AllowPixelStreamingClient()
 	RevokePixelStreamingClient();
 
 	// The client's Origin is just the host address it dialled, so it does not distinguish it from a browser's;
-	// the negotiated peer is identified by address instead.
+	// the connected peer is identified by address instead.
 	AllowedPixelStreamingClientIP = PeerAddress->ToString(false);
 	if (bEditorModuleOwnsServer)
 	{
@@ -472,9 +482,7 @@ void FRemoteSessionHost::Tick(float DeltaTime)
 	{
 		if (Listener.IsValid() && IsListenerConnected)
 		{
-			// A dropped peer nulls OSCConnection without going through CloseConnections, so clean up here too.
-			RevokePixelStreamingClient();
-
+			// A dropped peer nulls OSCConnection without going through CloseConnections, so stop the server here too.
 			StopStandalonePixelStreaming();
 
 			Listener->Close();
@@ -497,4 +505,11 @@ void FRemoteSessionHost::Tick(float DeltaTime)
 	}
 	
 	FRemoteSessionRole::Tick(DeltaTime);
+
+	// The base tick can drop OSCConnection without calling CloseConnections, including during
+	// the handshake before IsListenerConnected is set. Revoke access in the same tick.
+	if (!IsConnected())
+	{
+		RevokePixelStreamingClient();
+	}
 }
