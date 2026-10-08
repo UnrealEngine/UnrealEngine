@@ -9,7 +9,6 @@
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenHeightfields.h"
 #include "Lumen/LumenSparseSpanArray.h"
-#include "Lumen/LumenSceneGPUDrivenUpdate.h"
 #include "Lumen/LumenSurfaceCacheFeedback.h"
 #include "Lumen/LumenUniqueList.h"
 #include "StochasticLighting/StochasticLighting.h"
@@ -39,6 +38,7 @@ class FLumenMeshCards;
 class FLumenViewState;
 class FMeshCardsBuildData;
 class FPrimitiveSceneInfo;
+class FViewInfo;
 class FViewUniformShaderParameters;
 class FRDGScatterUploadBuilder;
 struct FLumenPageTableEntry;
@@ -49,7 +49,6 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, )
 	SHADER_PARAMETER(uint32, NumMeshCards)
 	SHADER_PARAMETER(uint32, NumCardPages)
 	SHADER_PARAMETER(uint32, NumHeightfields)
-	SHADER_PARAMETER(uint32, NumPrimitiveGroups)
 	SHADER_PARAMETER(FVector2f, PhysicalAtlasSize)
 	SHADER_PARAMETER(FVector2f, InvPhysicalAtlasSize)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, CardData)
@@ -57,7 +56,6 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, CardPageUpdateData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, MeshCardsData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, HeightfieldData)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, PrimitiveGroupData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PageTableBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SceneInstanceIndexToMeshCardsIndexBuffer)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AlbedoAtlas)
@@ -1019,7 +1017,6 @@ struct FLumenSceneFrameTemporaries
 	FRDGBufferSRV* CardBufferSRV = nullptr;
 	FRDGBufferSRV* MeshCardsBufferSRV = nullptr;
 	FRDGBufferSRV* HeightfieldBufferSRV = nullptr;
-	FRDGBufferSRV* PrimitiveGroupBufferSRV = nullptr;
 	FRDGBufferSRV* SceneInstanceIndexToMeshCardsIndexBufferSRV = nullptr;
 	FRDGBufferSRV* PageTableBufferSRV = nullptr;
 	FRDGBufferSRV* CardPageBufferSRV = nullptr;
@@ -1037,8 +1034,6 @@ struct FLumenSceneFrameTemporaries
 
 	TRDGUniformBufferRef<FLumenCardScene> LumenCardSceneUniformBuffer = nullptr;
 
-	FRHIGPUBufferReadback* SceneAddOpsReadbackBuffer = nullptr;
-	FRHIGPUBufferReadback* SceneRemoveOpsReadbackBuffer = nullptr;
 	FRHIGPUBufferReadback* SurfaceCacheFeedbackBuffer = nullptr;
 
 	UE::Tasks::FTask UpdateSceneTask;
@@ -1119,10 +1114,7 @@ public:
 	FRDGAsyncScatterUploadBuffer CardUploadBuffer;
 
 	// Primitive groups
-	FUniqueIndexList PrimitiveGroupIndicesToUpdateInBuffer;
 	TChunkedSparseArray<FLumenPrimitiveGroup> PrimitiveGroups;
-	TRefCountPtr<FRDGPooledBuffer> PrimitiveGroupBuffer;
-	FRDGAsyncScatterUploadBuffer PrimitiveGroupUploadBuffer;
 
 	// Maps RayTracingGroupId to a specific Primitive Group Index
 	Experimental::TRobinHoodHashMap<int32, int32> RayTracingGroups;
@@ -1190,9 +1182,6 @@ public:
 	// Direct lighting denoising
 	TRefCountPtr<IPooledRenderTarget> DiffuseLightingAndSecondMomentHistoryAtlas;
 	TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistoryAtlas;
-
-	// Lumen Scene readback for handling GPU driven updates
-	FLumenSceneReadback SceneReadback;
 
 	// Virtual surface cache feedback
 	FLumenSurfaceCacheFeedback SurfaceCacheFeedback;
@@ -1297,7 +1286,6 @@ public:
 
 	int32 GetMeshCardsIndex(TConstArrayView<int32> InPrimitiveGroupIndices, int32 InstanceIndex) const;
 
-	void UpdatePrimitiveGroupGPUBufferEntry(int32 PrimitiveGroupIndex);
 	FLumenPrimitiveGroupCullingInfo& GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel = false);
 	const FLumenPrimitiveGroupCullingInfo& GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel = false) const;
 	void RemovePrimitiveGroupCullingInfo(FLumenPrimitiveGroup& PrimitiveGroup);
@@ -1358,3 +1346,14 @@ private:
 	TArray<FLumenCardSharingInfoPendingRemove> PendingRemoveCardSharingInfos;
 	TArray<FLumenCardSharingInfoPendingAdd> PendingAddCardSharingInfos;
 };
+
+namespace LumenScene
+{
+	float GetCardMaxDistance(const FViewInfo& View);
+	float GetCardTexelDensityScale(float SurfaceCacheResolutionScale);
+	float GetClipSphereCullingRadius();
+	float GetClipSphereCullingGuardBandSize();
+	float GetFarFieldCardTexelDensity();
+	float GetFarFieldCardMaxDistance();
+	int32 GetCardMinResolution(bool bOrthographicCamera, float LumenSceneDetail, float SurfaceCacheResolution);
+}
