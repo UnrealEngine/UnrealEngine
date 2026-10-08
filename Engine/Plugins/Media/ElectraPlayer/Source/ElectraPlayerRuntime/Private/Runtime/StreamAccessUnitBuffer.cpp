@@ -246,6 +246,7 @@ namespace Electra
 						PendingBufferSwitch.BufferInfo.Reset();
 					}
 				}
+				FAccessUnit::Release(NextAU);
 			}
 		}
 		RemoveOutdatedBuffers();
