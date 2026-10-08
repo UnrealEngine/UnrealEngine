@@ -240,6 +240,18 @@ namespace uba
 		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=spawn-pipe-stdin"), nullptr, 0);
 	}
 
+
+	UBA_TEST(StdOut, SuspendedChildNativeProcessHandle)
+	{
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=suspended-child"));
+	}
+
+	UBA_TEST(StdOut, SuspendedChildMultipleWaitStdOut)
+	{
+		ExpectedStdOutLine expected[] = { { TC("child-output"), LogEntryType_Info } };
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=suspended-child-multiple"), expected, sizeof_array(expected));
+	}
+	
 	UBA_TEST(StdOut, NativeBurst)
 	{
 		Vector<ExpectedStdOutLine> expected;

@@ -1981,6 +1981,18 @@ int main(int argc, char* argv[])
 		auto requestNext = (NextProcess*)dlsym(RTLD_DEFAULT, "UbaRequestNextProcess");
 		return RunVisibilityReuse(argv[1], requestNext, VRunVerb);
 	}
+	else if (strncmp(argv[1], "-requestNextOnce=", 17) == 0)
+	{
+		using NextProcess = bool(unsigned int, char*, unsigned int);
+		auto requestNext = (NextProcess*)dlsym(RTLD_DEFAULT, "UbaRequestNextProcess");
+		return RunRequestNextOnce(argv[1], requestNext, VRunVerb);
+	}
+	else if (strncmp(argv[1], "-reuseAny=", 10) == 0)
+	{
+		using NextProcess = bool(unsigned int, char*, unsigned int);
+		auto requestNext = (NextProcess*)dlsym(RTLD_DEFAULT, "UbaRequestNextProcess");
+		return RunReuseAny(argv[1], requestNext, VRunVerb);
+	}
 	else if (strncmp(argv[1], "-file=", 6) == 0)
 	{
 		void* detoursHandle = dlopen(UBA_DETOURS_LIBRARY, RTLD_LAZY);

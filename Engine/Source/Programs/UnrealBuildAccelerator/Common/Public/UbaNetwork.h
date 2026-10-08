@@ -18,7 +18,7 @@ namespace uba
 	static constexpr u32 SystemNetworkVersionMin = 1339;
 	static constexpr u32 SystemNetworkVersionRoute = 1340;
 	static constexpr u32 StorageNetworkVersion = 4;
-	static constexpr u32 SessionNetworkVersion = 68;
+	static constexpr u32 SessionNetworkVersion = 69;
 	static constexpr u32 CacheNetworkVersion = 5;
 	static constexpr u32 CacheBucketVersion = 3;
 

@@ -1998,8 +1998,11 @@ namespace uba
 
 		m_startInfo.arguments = nullptr;
 
-		// Inputs have been reported even when no next action is available.
-		m_trackedInputs.clear();
+		// A next action must not inherit these inputs. Remotely the request above has already sent them to the host, which
+		// keeps them. Locally the scheduler does not always complete the action here (e.g. reuse disabled or a keyless
+		// process); it then completes when the process exits and still needs them.
+		if (newProcess || m_runningRemote)
+			m_trackedInputs.clear();
 		if (!newProcess)
 			return true;
 

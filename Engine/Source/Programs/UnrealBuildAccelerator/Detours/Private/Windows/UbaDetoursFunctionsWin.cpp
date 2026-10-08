@@ -179,6 +179,7 @@ inline DetouredHandle& asDetouredHandle(HANDLE h)
 HANDLE g_stdHandle[3];
 bool g_stdHandleIsError[2] = { true, false };
 Atomic<u32> g_stdOutputEnabled = 0; // bit 0=stderr, bit 1=stdout
+Atomic<bool> g_hasNativeProcessHandles; // Set once a child has been handed back as a native process handle
 ReaderWriterLock& g_stdOutputLock = *new ReaderWriterLock();
 HANDLE g_nullFile;
 
@@ -1655,6 +1656,11 @@ extern "C"
 				dirTable.ParseDirectoryTableNoLock(directoryTableSize);
 				dirTable.InitOverlay(overlayMemory, overlaySize);
 			}
+
+			// Each action reports its own inputs, so a file already tracked by a previous action must be tracked again
+			SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lookupLock);
+			for (auto& it : g_mappedFileTable.m_lookup)
+				it.second.tracked = false;
 		}
 
 		Rpc_UpdateTables();

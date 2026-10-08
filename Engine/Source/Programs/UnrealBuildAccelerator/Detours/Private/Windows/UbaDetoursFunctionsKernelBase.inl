@@ -3724,9 +3724,18 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		DEBUG_LOG_DETOURED(L"CreateProcessW", L"FAILED");
 		return FALSE;
 	}
-	auto detouredHandle = new DetouredHandle(HandleType_Process);
-	detouredHandle->trueHandle = trueHandle;
-	lpProcessInformation->hProcess = makeDetouredHandle(detouredHandle);
+	// A caller that requests a suspended process may manipulate it before resuming (e.g. inject
+	// a dll), which requires the native handle.
+	if (!startSuspended)
+	{
+		auto detouredHandle = new DetouredHandle(HandleType_Process);
+		detouredHandle->trueHandle = trueHandle;
+		lpProcessInformation->hProcess = makeDetouredHandle(detouredHandle);
+	}
+	else
+	{
+		g_hasNativeProcessHandles = true;
+	}
 
 	DEBUG_LOG_DETOURED(L"CreateProcessW", L"(RESULT) %s %llu (true: %llu pid: %u)", application.data, u64(lpProcessInformation->hProcess), u64(trueHandle), trueProcessId);
 	return TRUE;
@@ -3816,13 +3825,29 @@ DWORD Detoured_WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds)
 	return WaitForSingleObjectEx(hHandle, dwMilliseconds, false);
 }
 
+// A suspended child is handed back as a native (non-detoured) process handle so the caller can inject
+// into it before resuming. The wait functions must then recognise native process handles; nothing else
+// in the wait path relied on detecting them, so the probe (a syscall per wait) is skipped until such a
+// child exists.
+bool IsNativeProcessHandle(HANDLE trueHandle)
+{
+	if (!g_hasNativeProcessHandles)
+		return false;
+	DWORD lastError = GetLastError();
+	bool isProcess = GetProcessId(trueHandle) != 0;
+	SetLastError(lastError);
+	return isProcess;
+}
+
 // Both WaitForSingleObject and WaitForSingleObjectEx is needed to support Wine
+
 DWORD Detoured_WaitForSingleObjectEx(HANDLE hHandle, DWORD dwMilliseconds, BOOL bAlertable)
 {
 	DETOURED_CALL(WaitForSingleObjectEx);
 	bool isProcess = false;
 	HANDLE trueHandle = hHandle;
-	if (isDetouredHandle(hHandle))
+	bool isDetoured = isDetouredHandle(hHandle);
+	if (isDetoured)
 	{
 		DetouredHandle& dh = asDetouredHandle(hHandle);
 		trueHandle = asDetouredHandle(hHandle).trueHandle;
@@ -3831,7 +3856,12 @@ DWORD Detoured_WaitForSingleObjectEx(HANDLE hHandle, DWORD dwMilliseconds, BOOL 
 
 	auto res = True_WaitForSingleObjectEx(trueHandle, dwMilliseconds, bAlertable);
 
-	if (res != WAIT_OBJECT_0 || !isProcess)
+	if (res != WAIT_OBJECT_0)
+		return res;
+
+	if (!isProcess && !isDetoured)
+		isProcess = IsNativeProcessHandle(trueHandle);
+	if (!isProcess)
 		return res;
 
 #if UBA_DEBUG_LOG_ENABLED
@@ -3872,27 +3902,32 @@ DWORD Detoured_WaitForMultipleObjects(DWORD nCount, const HANDLE* lpHandles, BOO
 		if (isDetouredHandle(hHandle))
 		{
 			DetouredHandle& dh = asDetouredHandle(hHandle);
-			hHandle = asDetouredHandle(hHandle).trueHandle;
-			if (dh.type == HandleType_Process)
-			{
-				hasProcess = true;
-				isProcess[i] = true;
-			}
+			hHandle = dh.trueHandle;
+			isProcess[i] = dh.type == HandleType_Process;
 		}
+		hasProcess |= isProcess[i];
 		tempHandles[i] = hHandle;
 	}
 
 	auto res = True_WaitForMultipleObjectsEx(nCount, tempHandles, bWaitAll, dwMilliseconds, false);
 
-
-	if (!hasProcess)
+	if (res < WAIT_OBJECT_0 || res >= WAIT_OBJECT_0 + nCount)
 		return res;
 
-	if (res < WAIT_OBJECT_0 || res > WAIT_OBJECT_0 + nCount)
-		return res;
-	
-	if (!isProcess[res - WAIT_OBJECT_0])
-		return res;
+	// Native children are only probed now that the wait says which handles matter
+	if (!bWaitAll)
+	{
+		u32 index = res - WAIT_OBJECT_0;
+		if (!isProcess[index] && !(!isDetouredHandle(lpHandles[index]) && IsNativeProcessHandle(tempHandles[index])))
+			return res;
+	}
+	else
+	{
+		for (u32 i = 0; i != nCount && !hasProcess; ++i)
+			hasProcess = !isDetouredHandle(lpHandles[i]) && IsNativeProcessHandle(tempHandles[i]);
+		if (!hasProcess)
+			return res;
+	}
 
 	DEBUG_LOG_DETOURED(L"WaitForMultipleObjects", L"");
 
@@ -3905,30 +3940,49 @@ DWORD Detoured_WaitForMultipleObjectsEx(DWORD nCount, const HANDLE* lpHandles, B
 {
 	DETOURED_CALL(WaitForMultipleObjectsEx);
 
-	bool isProcess = false;
+	bool hasProcess = false;
 	HANDLE* tempHandles = (HANDLE*)_malloca(nCount * sizeof(HANDLE));
-	if (!tempHandles)
+	bool* isProcess = (bool*)_malloca(nCount * sizeof(bool));
+	if (!tempHandles || !isProcess)
 		FatalError(1355, L"Here to please static analyzer");
+
+#ifndef __clang_analyzer__
+	auto g = MakeGuard([&]() { _freea(tempHandles); _freea(isProcess); });
+#endif
 
 	for (u32 i = 0; i != nCount; ++i)
 	{
 		HANDLE hHandle = lpHandles[i];
+		isProcess[i] = false;
 		if (isDetouredHandle(hHandle))
 		{
 			DetouredHandle& dh = asDetouredHandle(hHandle);
-			hHandle = asDetouredHandle(hHandle).trueHandle;
-			isProcess |= dh.type == HandleType_Process;
+			hHandle = dh.trueHandle;
+			isProcess[i] = dh.type == HandleType_Process;
 		}
+		hasProcess |= isProcess[i];
 		tempHandles[i] = hHandle;
 	}
 
 	auto res = True_WaitForMultipleObjectsEx(nCount, tempHandles, bWaitAll, dwMilliseconds, bAlertable);
-#ifndef __clang_analyzer__
-	_freea(tempHandles);
-#endif
 
-	if (!isProcess || res != WAIT_OBJECT_0)
+	if (res < WAIT_OBJECT_0 || res >= WAIT_OBJECT_0 + nCount)
 		return res;
+
+	// Native children are only probed now that the wait says which handles matter
+	if (!bWaitAll)
+	{
+		u32 index = res - WAIT_OBJECT_0;
+		if (!isProcess[index] && !(!isDetouredHandle(lpHandles[index]) && IsNativeProcessHandle(tempHandles[index])))
+			return res;
+	}
+	else
+	{
+		for (u32 i = 0; i != nCount && !hasProcess; ++i)
+			hasProcess = !isDetouredHandle(lpHandles[i]) && IsNativeProcessHandle(tempHandles[i]);
+		if (!hasProcess)
+			return res;
+	}
 
 	DEBUG_LOG_DETOURED(L"WaitForMultipleObjectsEx", L"");
 

@@ -54,6 +54,7 @@ namespace uba
 	enum : u32 { OverlayParentUnknown = 0x40000000 }; // Unqueried parent; a miss needs a main-table listing.
 	enum : u32 { OverlayParentInvisible = 0x80000000 }; // Other children remain invisible; no disk listing.
 	enum : u32 { OverlayParentFlags = u32(OverlayParentUnknown) | u32(OverlayParentInvisible) }; // Stored in overlay record sizes for parents that only hold explicit children.
+	enum : u32 { MainExplicitChildrenOnly = OverlayParentUnknown }; // Stored in a main record size: the directory lists only registered children, so a miss must ask the session.
 
 	struct DirTableSize { u32 main = 0; u32 overlay = 0; };
 	inline DirTableSize FromU64(u64 v) { return {u32(v), u32(v >> 32u)}; }
@@ -98,6 +99,7 @@ namespace uba
 			EntryLookup files;
 			ReaderWriterLock lock;
 			u32 overlayFlags = 0;
+			bool explicitChildrenOnly = false;
 		};
 
 		using DirLookup = UnorderedMap<StringKey, Directory, std::hash<StringKey>, std::equal_to<StringKey>, LookupAllocator, LookupAllocator, u32>;
@@ -272,6 +274,9 @@ namespace uba
 			UBA_ASSERTF(pos + storageSize <= to, TC("Dirtable record overruns parse range (pos: %llu, storageSize: %llu, to: %u) - torn write?"), pos, storageSize, to);
 			StringKey dirKey = reader.ReadStringKey();
 			Directory& dir = EmplaceDirectoryNoLock(dirKey).first->second; // Note that this is allowed to overwrite
+			// Set before the offset so a reader that sees the directory's records also sees the flag
+			if (!isOverlayFlag && (overlayFlags & MainExplicitChildrenOnly))
+				dir.explicitChildrenOnly = true;
 			u32& tableOffset = isOverlayFlag ? dir.latestOverlayOffset : dir.latestOffset;
 			UBA_ASSERTF(!IsOverlayOffset(tableOffset) || IsOverlayOffset(isOverlayFlag), TC("Can't add non-overlay directory items after overlay items"));
 			tableOffset = u32(reader.GetPosition()) | isOverlayFlag;
@@ -472,7 +477,7 @@ namespace uba
 				SCOPED_READ_LOCK(parentDir.lock, lock);
 				auto entryIt = parentDir.files.find(entryKey);
 				if (entryIt == parentDir.files.end())
-					return parentDir.NeedsMainTable() ? Exists_Maybe : Exists_No;
+					return parentDir.NeedsMainTable() || parentDir.explicitChildrenOnly ? Exists_Maybe : Exists_No;
 				if (inAncestor)
 				{
 					BinaryReader reader(GetReader(entryIt->second.internal));

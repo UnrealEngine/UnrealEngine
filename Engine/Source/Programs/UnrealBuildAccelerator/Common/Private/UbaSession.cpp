@@ -1179,16 +1179,51 @@ namespace uba
 	bool Session::PopulateOverlayFiles(DirectoryTableOverlay& overlay, StringView overlayFiles)
 	{
 		#if PLATFORM_WINDOWS
-		auto getFileInformation = [&](FileInformation& out, StringKey fileNameKey, StringView)
+		auto getFileInformation = [&](FileInformation& out, StringKey fileNameKey, StringView filePath)
 			{
 				SCOPED_FUTEX(m_fileMappingTableLookupLock, mappingLookupLock);
 				auto findIt = m_fileMappingTableLookup.find(fileNameKey);
-				if (findIt == m_fileMappingTableLookup.end())
-					return false;
-				FileMappingEntry& entry = findIt->second;
+				FileMappingEntry* entry = findIt != m_fileMappingTableLookup.end() ? &findIt->second : nullptr;
 				mappingLookupLock.Leave();
-				out.size = entry.contentSize;
-				out.lastWriteTime = entry.lastWriteTime;
+
+				// The lookup also holds placeholder entries for ordinary files the process tree has read or written,
+				// so only an entry with a live mapping, or with empty content (mapped without a memory handle),
+				// describes the content.
+				bool hasMapping = false;
+				if (entry)
+				{
+					SCOPED_FUTEX(entry->lock, entryLock);
+					hasMapping = entry->handled && entry->success && (entry->memoryHandle.IsValid() || entry->contentSize == 0);
+					if (hasMapping)
+					{
+						out.size = entry->contentSize;
+						out.lastWriteTime = entry->lastWriteTime;
+					}
+				}
+				if (!hasMapping)
+				{
+					// Not a registered virtual file, e.g. a file written by the process tree supplied as an overlay
+					// input to a later action. Locally it can be read straight from disk; remotely the helper does
+					// not have it, so it must have been registered as a virtual file.
+					if (m_runningRemote || !GetFileInformation(out, m_logger, filePath))
+						return false;
+					// An intermediate file stored compressed holds its content size after the header, as read when mapping it
+					if (m_readIntermediateFilesCompressed && out.size > sizeof(CompressedFileHeader) && g_globalRules.FileCanBeCompressed(filePath))
+					{
+						StringBuffer<> path(filePath);
+						// The producer may still hold the file open, and only the header is read
+						FileHandle fileHandle = uba::CreateFileW(path.data, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, DefaultAttributes());
+						if (fileHandle == InvalidFileHandle)
+							return m_logger.Error(TC("PopulateOverlayFiles: failed to open %s to read its content size (%s)"), path.data, LastErrorToText().data);
+						auto closeFile = MakeGuard([&]() { uba::CloseFile(path.data, fileHandle); });
+						CompressedFileHeader header(CasKeyZero);
+						if (!ReadFile(m_logger, path.data, fileHandle, &header, sizeof(header)))
+							return false;
+						if (header.IsValid() && !ReadFile(m_logger, path.data, fileHandle, &out.size, sizeof(u64)))
+							return false;
+					}
+					return true;
+				}
 				out.attributes = DefaultAttributes();
 				out.volumeSerialNumber = 0;
 				out.index = ++m_fileIndexCounter;
@@ -1210,7 +1245,7 @@ namespace uba
 				fileEnd = end;
 			StringView filePath(it, u32(fileEnd - it));
 			if (!PopulateOverlayFile(overlay, filePath, getFileInformation))
-				return m_logger.Error(TC("PopulateOverlayFiles: file %.*s is not in the file mapping table - caller must RegisterVirtualFile/CreateVirtualFile before populating the overlay"), filePath.count, filePath.data);
+				return m_logger.Error(TC("PopulateOverlayFiles: file %.*s is not a registered virtual file and could not be read from disk - register it with RegisterVirtualFile/CreateVirtualFile first, or make sure it exists"), filePath.count, filePath.data);
 			if (fileEnd == end)
 				break;
 			*fileEnd = ';';

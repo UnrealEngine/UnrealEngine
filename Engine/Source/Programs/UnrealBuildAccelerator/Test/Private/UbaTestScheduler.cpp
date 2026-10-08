@@ -226,10 +226,9 @@ namespace uba
 				{
 					SCOPED_FUTEX(scheduler.m_processEntriesLock, lock);
 					Scheduler::RunStatus prevStatus;
-					bool shouldSleep;
 					bool memoryBlocked;
 					Scheduler::ProcessLink* skipFirstDependent = nullptr;
-					return scheduler.PopProcessNoLock(isLocal, os, HostProcessorArchitecture, prevStatus, false, shouldSleep, memoryBlocked, skipFirstDependent);
+					return scheduler.PopProcessNoLock(isLocal, os, HostProcessorArchitecture, prevStatus, 0, memoryBlocked, skipFirstDependent);
 				};
 
 			u32 legacy = enqueue(0);
@@ -378,6 +377,7 @@ namespace uba
 		processInfo.application = testApp.data;
 		processInfo.workingDir = workingDir;
 		processInfo.arguments = TC("-reuse");
+		processInfo.processReuseKey = 1;
 
 		EnqueueProcessInfo epi(processInfo);
 		// Without a group the watchdog books nothing in or out, so the accounting the reuse path exists to fix is never reached
@@ -415,6 +415,334 @@ namespace uba
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
 			{
 				return RunSchedulerReuseTest(logger, session, workingDir, true);
+			});
+	}
+
+	// While a process is registered for reuse, only one queued entry with its key is held back for it; further entries with
+	// the key must start fresh processes instead of waiting for it.
+	static bool RunSchedulerReuseSurplus(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir)
+	{
+		SchedulerCreateInfo info(session);
+		info.enableProcessReuse = true;
+		info.maxLocalProcessors = 2;
+		Scheduler scheduler(info);
+
+		Event otherFinished(EventResetType_Manual);
+		Event allFinished(EventResetType_Manual);
+		Atomic<u32> finishedCount = 0;
+		Atomic<bool> failed = false;
+		u32 first = ~0u;
+		scheduler.SetProcessFinishedCallback([&](u32 processIndex, const ProcessHandle& process)
+		{
+			if (process.GetExitCode() != 0)
+			{
+				failed = true;
+				logger.Error(TC("Reuse surplus action exited with %u"), process.GetExitCode());
+				for (auto& line : process.GetLogLines())
+					logger.Error(line.text.c_str());
+			}
+			// The first action's process is registered for reuse while this runs, and both dependents are already queued
+			if (processIndex == first)
+			{
+				if (!otherFinished.IsSet(10'000))
+				{
+					failed = true;
+					logger.Error(TC("No surplus action ran while the first action's process was registered for reuse"));
+				}
+			}
+			else
+				otherFinished.Set();
+			if (++finishedCount == 3)
+				allFinished.Set();
+		});
+
+		StringBuffer<> testApp;
+		GetTestAppPath(logger, testApp);
+		StringBuffer<> arguments;
+		arguments.Append(TCV("-reuseAny=isdir=")).Append(workingDir);
+
+		ProcessStartInfo processInfo;
+		processInfo.application = testApp.data;
+		processInfo.workingDir = workingDir;
+		processInfo.arguments = arguments.data;
+		processInfo.processReuseKey = 1;
+
+		EnqueueProcessInfo epi(processInfo);
+		first = scheduler.EnqueueProcess(epi);
+		epi.dependencies = &first;
+		epi.dependencyCount = 1;
+		scheduler.EnqueueProcess(epi);
+		scheduler.EnqueueProcess(epi);
+		scheduler.Start();
+
+		if (!allFinished.IsSet(30'000))
+		{
+			scheduler.Cancel();
+			return logger.Error(TC("Reuse surplus actions did not finish (%u of 3)"), u32(finishedCount));
+		}
+		scheduler.Stop();
+		CHECK_TRUE(!failed);
+		return true;
+	}
+
+	UBA_TEST(Scheduler, LocalReuseSurplusStartsProcesses)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{
+				return RunSchedulerReuseSurplus(logger, session, workingDir);
+			});
+	}
+
+	// Keyed work held back for a process registered for reuse keeps its weight free for that process even when nothing else
+	// is running, so unkeyed work queued behind it cannot take the slot and the work stays with the registered process.
+	static bool RunSchedulerReuseHoldsSlot(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir)
+	{
+		SchedulerCreateInfo info(session);
+		info.enableProcessReuse = true;
+		info.maxLocalProcessors = 1;
+		Scheduler scheduler(info);
+
+		StringBuffer<> testApp;
+		GetTestAppPath(logger, testApp);
+		StringBuffer<> keyedArguments;
+		keyedArguments.Append(TCV("-reuseAny=isdir=")).Append(workingDir);
+		StringBuffer<> unkeyedArguments;
+		unkeyedArguments.Append(TCV("-requestNextOnce=isdir=")).Append(workingDir);
+
+		ProcessStartInfo keyedInfo;
+		keyedInfo.application = testApp.data;
+		keyedInfo.workingDir = workingDir;
+		keyedInfo.arguments = keyedArguments.data;
+		keyedInfo.processReuseKey = 1;
+		ProcessStartInfo unkeyedInfo(keyedInfo);
+		unkeyedInfo.arguments = unkeyedArguments.data;
+		unkeyedInfo.processReuseKey = 0;
+
+		Event allFinished(EventResetType_Manual);
+		Event unkeyedFinished(EventResetType_Manual);
+		Atomic<u32> finishedCount = 0;
+		Atomic<bool> failed = false;
+		u32 first = ~0u;
+		u32 second = ~0u;
+		u32 firstProcessId = 0;
+		u32 secondProcessId = 0;
+		scheduler.SetProcessFinishedCallback([&](u32 processIndex, const ProcessHandle& process)
+		{
+			if (process.GetExitCode() != 0)
+			{
+				failed = true;
+				logger.Error(TC("Held slot action exited with %u"), process.GetExitCode());
+				for (auto& line : process.GetLogLines())
+					logger.Error(line.text.c_str());
+			}
+			if (processIndex == first)
+			{
+				// Registered for reuse with nothing running, and the keyed dependent is already queued. Queue unkeyed work
+				// behind it, which must not take the slot held for the registered process.
+				firstProcessId = process.GetId();
+				EnqueueProcessInfo unkeyedEpi(unkeyedInfo);
+				scheduler.EnqueueProcess(unkeyedEpi);
+				if (unkeyedFinished.IsSet(1'000))
+				{
+					failed = true;
+					logger.Error(TC("Unkeyed work took the slot held for the process registered for reuse"));
+				}
+			}
+			else if (processIndex == second)
+				secondProcessId = process.GetId();
+			else if (!process.GetStartInfo().processReuseKey)
+				unkeyedFinished.Set();
+			if (++finishedCount == 3)
+				allFinished.Set();
+		});
+
+		EnqueueProcessInfo epi(keyedInfo);
+		first = scheduler.EnqueueProcess(epi);
+		epi.dependencies = &first;
+		epi.dependencyCount = 1;
+		second = scheduler.EnqueueProcess(epi);
+		scheduler.Start();
+
+		if (!allFinished.IsSet(30'000))
+		{
+			scheduler.Cancel();
+			return logger.Error(TC("Held slot actions did not finish (%u of 3)"), u32(finishedCount));
+		}
+		scheduler.Stop();
+		CHECK_TRUE(!failed);
+		CHECK_TRUEF(secondProcessId == firstProcessId, TC("Keyed work ran in process %u instead of the registered process %u"), secondProcessId, firstProcessId);
+		return true;
+	}
+
+	UBA_TEST(Scheduler, LocalReuseHoldsSlotWhenIdle)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{
+				return RunSchedulerReuseHoldsSlot(logger, session, workingDir);
+			});
+	}
+
+	// A process registered for reuse scans only work with its own key, so work held back for it is reachable even when
+	// work held back for another key is ahead of it in the queue (at the default scan depth of 1).
+	static bool RunSchedulerReuseScansOwnKey(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir)
+	{
+		SchedulerCreateInfo info(session);
+		info.enableProcessReuse = true;
+		info.maxLocalProcessors = 2;
+		Scheduler scheduler(info);
+
+		StringBuffer<> testApp;
+		GetTestAppPath(logger, testApp);
+		StringBuffer<> arguments;
+		arguments.Append(TCV("-reuseAny=isdir=")).Append(workingDir);
+
+		ProcessStartInfo key1Info;
+		key1Info.application = testApp.data;
+		key1Info.workingDir = workingDir;
+		key1Info.arguments = arguments.data;
+		key1Info.processReuseKey = 1;
+		ProcessStartInfo key2Info(key1Info);
+		key2Info.processReuseKey = 2;
+
+		Event queued(EventResetType_Manual);
+		Event key1WorkFinished(EventResetType_Manual);
+		Event allFinished(EventResetType_Manual);
+		Atomic<u32> registeredCount = 0;
+		Atomic<u32> finishedCount = 0;
+		Atomic<bool> failed = false;
+		u32 first1 = ~0u;
+		u32 first2 = ~0u;
+		u32 process1Id = 0;
+		u32 process2Id = 0;
+		Atomic<u32> work1ProcessId = 0;
+		Atomic<u32> work2ProcessId = 0;
+		scheduler.SetProcessFinishedCallback([&](u32 processIndex, const ProcessHandle& process)
+		{
+			if (process.GetExitCode() != 0)
+			{
+				failed = true;
+				logger.Error(TC("Own key scan action exited with %u"), process.GetExitCode());
+				for (auto& line : process.GetLogLines())
+					logger.Error(line.text.c_str());
+			}
+			if (processIndex == first1 || processIndex == first2)
+			{
+				// Both processes are registered for reuse once both callbacks have started. Queue work for key 2 ahead of
+				// work for key 1, so the key 1 process has to look past it.
+				(processIndex == first1 ? process1Id : process2Id) = process.GetId();
+				if (++registeredCount == 2)
+				{
+					scheduler.EnqueueProcess(EnqueueProcessInfo(key2Info));
+					scheduler.EnqueueProcess(EnqueueProcessInfo(key1Info));
+					queued.Set();
+				}
+				if (!queued.IsSet(10'000))
+				{
+					failed = true;
+					logger.Error(TC("Both processes did not reach their finish callbacks"));
+				}
+				// The key 2 process stays registered, keeping its work held at the head, while the key 1 process scans
+				if (processIndex == first2 && !key1WorkFinished.IsSet(10'000))
+				{
+					failed = true;
+					logger.Error(TC("Key 1 work did not run while key 2 work was held ahead of it"));
+				}
+			}
+			else if (process.GetStartInfo().processReuseKey == 1)
+			{
+				work1ProcessId = process.GetId();
+				key1WorkFinished.Set();
+			}
+			else
+				work2ProcessId = process.GetId();
+			if (++finishedCount == 4)
+				allFinished.Set();
+		});
+
+		first1 = scheduler.EnqueueProcess(EnqueueProcessInfo(key1Info));
+		first2 = scheduler.EnqueueProcess(EnqueueProcessInfo(key2Info));
+		scheduler.Start();
+
+		if (!allFinished.IsSet(30'000))
+		{
+			scheduler.Cancel();
+			return logger.Error(TC("Own key scan actions did not finish (%u of 4)"), u32(finishedCount));
+		}
+		scheduler.Stop();
+		CHECK_TRUE(!failed);
+		CHECK_TRUEF(work1ProcessId == process1Id, TC("Key 1 work ran in process %u instead of the registered key 1 process %u"), u32(work1ProcessId), process1Id);
+		CHECK_TRUEF(work2ProcessId == process2Id, TC("Key 2 work ran in process %u instead of the registered key 2 process %u"), u32(work2ProcessId), process2Id);
+		return true;
+	}
+
+	UBA_TEST(Scheduler, LocalReuseScansOwnKey)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{
+				return RunSchedulerReuseScansOwnKey(logger, session, workingDir);
+			});
+	}
+
+	UBA_TEST(Scheduler, LocalReuseRejectsDifferentKey)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{
+				SchedulerCreateInfo info(session);
+				info.enableProcessReuse = true;
+				info.maxLocalProcessors = 1;
+				Scheduler scheduler(info);
+
+				StringBuffer<> testApp;
+				GetTestAppPath(logger, testApp);
+
+				ProcessStartInfo reusable;
+				reusable.application = testApp.data;
+				reusable.workingDir = workingDir;
+				reusable.arguments = TC("-reuse");
+				reusable.processReuseKey = 1;
+				scheduler.EnqueueProcess(EnqueueProcessInfo(reusable));
+				scheduler.Start();
+				// A failure returns early, and the -reuse process only exits once the scheduler stops handing out work
+				auto cancelOnFailure = MakeGuard([&]() { scheduler.Cancel(); });
+
+				auto waitForFinished = [&](u32 count)
+					{
+						u64 startTime = GetTime();
+						u32 queued, activeLocal, activeRemote, finished;
+						do
+						{
+							Sleep(1);
+							scheduler.GetStats(queued, activeLocal, activeRemote, finished);
+							if (TimeToMs(GetTime() - startTime) > 30000)
+								return logger.Error(TC("Timed out waiting for %u finished processes (finished: %u)"), count, finished);
+						} while (finished != count);
+						return true;
+					};
+
+				CHECK_TRUE(waitForFinished(1));
+
+				ProcessStartInfo incompatible;
+				incompatible.application = testApp.data;
+				incompatible.workingDir = workingDir;
+				incompatible.arguments = TC("write=reuse-key-output.txt,output");
+				incompatible.processReuseKey = 2;
+				scheduler.EnqueueProcess(EnqueueProcessInfo(incompatible));
+
+				CHECK_TRUE(waitForFinished(2));
+
+				// Let the original reusable process consume compatible work and exit cleanly.
+				scheduler.EnqueueProcess(EnqueueProcessInfo(reusable));
+				CHECK_TRUE(waitForFinished(3));
+
+				cancelOnFailure.Cancel();
+				scheduler.Stop();
+
+				StringBuffer<> outputPath(workingDir);
+				outputPath.EnsureEndsWithSlash().Append(TCV("reuse-key-output.txt"));
+				FileAccessor output(logger, outputPath.data);
+				CHECK_TRUE(output.OpenMemoryRead());
+				CHECK_TRUE(output.GetSize() == 6 && memcmp(output.GetData(), "output", 6) == 0);
+				return true;
 			});
 	}
 

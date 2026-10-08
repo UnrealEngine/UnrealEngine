@@ -441,6 +441,7 @@ namespace uba
 		table.GetValueAsBool(trackInputs, TC("TrackInputs"));
 		table.GetValueAsBool(useCustomAllocator, TC("UseCustomAllocator"));
 		table.GetValueAsBool(writeOutputFilesOnFail, TC("WriteOutputFilesOnFail"));
+		table.GetValueAsU64(processReuseKey, TC("ProcessReuseKey"));
 		table.GetValueAsBool(startSuspended, TC("StartSuspended"));
 		table.GetValueAsU64(rootsHandle, TC("RootsHandle"));
 	}

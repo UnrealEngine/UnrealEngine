@@ -3,6 +3,7 @@
 #include "UbaTest.h"
 #include "UbaDirectoryTableHolder.h"
 #include "UbaFileMapping.h"
+#include "UbaPathUtils.h"
 
 UBA_DEFINE_TEST_GROUP(DirectoryTable, 50)
 
@@ -631,6 +632,52 @@ namespace uba
 		CHECK_TRUE(consumer.EntryExists(yDir, true) == DirectoryTable::Exists_Yes);
 		CHECK_TRUE(consumer.EntryExists(leafFile) == DirectoryTable::Exists_Yes);
 
+		return true;
+	}
+
+	UBA_TEST(DirectoryTable, ForcedEmptyMissIsUnknown)
+	{
+		#if PLATFORM_WINDOWS
+		// The forced empty temp directory only lists children registered after it was written. A reader that parsed it
+		// before a child was registered must report a miss under it as unknown so the lookup asks the session.
+		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+		holder.SetTreatTempDirAsEmpty();
+
+		tchar systemTemp[256];
+		CHECK_TRUE(GetEnvironmentVariableW(L"TEMP", systemTemp, 256));
+		StringBuffer<> tempDir;
+		CHECK_TRUE(FixPath(systemTemp, nullptr, 0, tempDir));
+
+		StringBuffer<MaxPath> childDir(tempDir);
+		childDir.EnsureEndsWithSlash().Append(TCV("UbaTestForcedEmpty"));
+		DeleteAllFiles(logger, childDir.data);
+		CHECK_TRUE(CreateDirectoryW(childDir.data));
+		auto deleteChildDir = MakeGuard([&]() { DeleteAllFiles(logger, childDir.data); });
+		StringBuffer<> childFile;
+		CHECK_TRUE(CreateTestFile(childFile, logger, childDir, TCV("input.txt"), TCV("in")));
+
+		// Temp is written on its own, as when a listing elsewhere in the tree reaches it first
+		StringBuffer<> tempLookup(tempDir);
+		tempLookup.MakeLower();
+		holder.WriteDirectoryEntries(ToStringKey(tempLookup), tempDir);
+
+		MemoryBlock dirMem(TC("Mem"));
+		DirectoryTable reader(dirMem);
+		reader.Init(holder.GetDirectoryTableMemory(), 0, holder.GetDirectoryTableSize(nullptr).main);
+		CHECK_TRUE(reader.EntryExists(childFile) == DirectoryTable::Exists_Maybe);
+
+		// The session's answer to the reader: list the file's directory, which also registers it under temp
+		StringBuffer<> childLookup(childDir);
+		childLookup.MakeLower();
+		holder.WriteDirectoryEntries(ToStringKey(childLookup), childDir);
+		reader.ParseDirectoryTable(holder.GetDirectoryTableSize(nullptr));
+		CHECK_TRUE(reader.EntryExists(childFile) == DirectoryTable::Exists_Yes);
+
+		// A miss directly in temp is still left to the session
+		StringBuffer<> missingFile(tempDir);
+		missingFile.EnsureEndsWithSlash().Append(TCV("UbaTestForcedEmptyMissing.txt"));
+		CHECK_TRUE(reader.EntryExists(missingFile) == DirectoryTable::Exists_Maybe);
+		#endif
 		return true;
 	}
 }

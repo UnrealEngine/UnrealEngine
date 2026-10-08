@@ -2779,7 +2779,9 @@ namespace uba
 			remoteProcess.m_done.Set();
 			bool success = GetNextProcess(remoteProcess, newProcess, shouldExit, nextProcess, prevExitCode, prevStats, timeoutMs);
 			remoteProcess.m_exitCode = ~0u;
-			remoteProcess.m_trackedInputs.clear();
+			// Without a next action the finished action may only complete when the process exits, which still needs the inputs
+			if (success && newProcess)
+				remoteProcess.m_trackedInputs.clear();
 			remoteProcess.m_done.Reset();
 			exitedLock.Leave();
 

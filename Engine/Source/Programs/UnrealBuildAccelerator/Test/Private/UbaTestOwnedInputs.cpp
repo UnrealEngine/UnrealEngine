@@ -133,9 +133,6 @@ namespace uba
 	}
 	#endif
 
-	// Windows only accepts overlay files registered in the file mapping table (RegisterVirtualFile), and the file supplied
-	// to the reused process is written by the previous action, so it can't be registered before the dependent action starts
-	#if !PLATFORM_WINDOWS
 	static bool RunOwnedReuse(LoggerWithWriter& logger, SessionServer& session, const tchar* wd, bool remote)
 	{
 		CHECK_TRUE(CreateNarrowTestFile(logger, wd, TC("external"), "source"));
@@ -172,6 +169,7 @@ namespace uba
 		info.application = app.data;
 		info.workingDir = wd;
 		info.trackInputs = true;
+		info.processReuseKey = 1;
 		const tchar* args[] = {
 			TC("-visibilityReuse=0;spawn=write=reused,own;spawn=read=reused,own;read=external,source"),
 			TC("-visibilityReuse=1;spawn=read=reused,own;spawn=write=scratch,own;spawn=read=scratch,own;unlink=scratch"),
@@ -207,7 +205,60 @@ namespace uba
 	OWNED_REUSE_TEST(Reuse, false)
 	OWNED_REUSE_TEST(ReuseRemote, true)
 	#undef OWNED_REUSE_TEST
-	#endif
+
+	// When the scheduler refuses an action's next-process request (process reuse disabled, or a keyless process), the
+	// action completes when its process exits and must still report the inputs it read.
+	static bool RunOwnedRefusedReuse(LoggerWithWriter& logger, SessionServer& session, const tchar* wd, bool remote, bool keyless)
+	{
+		CHECK_TRUE(CreateNarrowTestFile(logger, wd, TC("external"), "source"));
+		SchedulerCreateInfo schedulerInfo(session);
+		schedulerInfo.enableProcessReuse = keyless; // A keyless process is refused even with reuse enabled
+		schedulerInfo.maxLocalProcessors = remote ? 0 : 1;
+		Scheduler scheduler(schedulerInfo);
+		Event done(EventResetType_Manual);
+		Atomic<bool> ok = false;
+		scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& process)
+		{
+			ok = process.GetExitCode() == 0 && CheckInputs(logger, process.GetTrackedInputs(), ToView(wd), {TC("external")}, {TC("scratch")});
+			if (!ok)
+			{
+				logger.Error(TC("Refused reuse action exited with %u"), process.GetExitCode());
+				for (auto& line : process.GetLogLines())
+					logger.Error(line.text.c_str());
+			}
+			done.Set();
+		});
+		StringBuffer<> app;
+		GetTestAppPath(logger, app);
+		ProcessStartInfo info;
+		info.application = app.data;
+		info.workingDir = wd;
+		info.trackInputs = true;
+		info.processReuseKey = keyless ? 0 : 1;
+		info.arguments = TC("-requestNextOnce=read=external,source;spawn=write=scratch,own;spawn=read=scratch,own;unlink=scratch");
+		EnqueueProcessInfo enqueue(info);
+		enqueue.canExecuteRemotely = remote;
+		scheduler.EnqueueProcess(enqueue);
+		scheduler.Start();
+		if (!done.IsSet(30'000))
+		{
+			scheduler.Cancel();
+			return logger.Error(TC("Refused reuse action did not finish"));
+		}
+		scheduler.Stop();
+		return ok;
+	}
+
+	#define OWNED_REFUSED_REUSE_TEST(Name, Remote, Keyless) \
+		UBA_TEST(OwnedInputs, Name) { \
+			auto run = [](LoggerWithWriter& logger, SessionServer& session, const tchar* wd, const RunProcessFunction&, uintptr_t) { return RunOwnedRefusedReuse(logger, session, wd, Remote, Keyless); }; \
+			return Remote ? RunRemote(logger, testRootDir, run) : RunLocal(logger, testRootDir, run); \
+		}
+	OWNED_REFUSED_REUSE_TEST(ReuseDisabled, false, false)
+	OWNED_REFUSED_REUSE_TEST(ReuseDisabledRemote, true, false)
+	OWNED_REFUSED_REUSE_TEST(KeylessReuse, false, true)
+	OWNED_REFUSED_REUSE_TEST(KeylessReuseRemote, true, true)
+	#undef OWNED_REFUSED_REUSE_TEST
 	UBA_TEST(OwnedInputs, OverlayEntryTracking)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), true);

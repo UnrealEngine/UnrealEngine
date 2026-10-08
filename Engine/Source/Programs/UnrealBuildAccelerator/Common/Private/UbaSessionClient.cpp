@@ -3109,17 +3109,21 @@ namespace uba
 		writer.WriteBytes(statsReader.GetPositionData(), statsReader.GetLeft());
 
 		pi.m_exitCode = prevExitCode;
-		if (m_processFinished)
-			m_processFinished(&process);
+		// Reported once the finished action is followed by a next one; otherwise the process exits and its exit callback reports it
+		auto reportFinished = [&]() { if (m_processFinished) m_processFinished(&process); };
 
 		if (!msg.Send(reader, m_stats.customMsg))
 			return false;
 		if (HandleGetNextResponse(reader, pi.m_id, outNewProcess, outShouldExit, outNextProcess))
+		{
+			reportFinished();
 			return SendUpdateDirectoryTable(reader.Reset());
+		}
 
 
+		// No next process and no wait requested; the process exits normally
 		if (!timeoutMs)
-			return false;
+			return true;
 
 		SetProcessAsIdle(pi, statsReader, prevExitCode);
 
@@ -3150,7 +3154,10 @@ namespace uba
 		lock.Leave();
 
 		if (outNewProcess)
+		{
+			reportFinished();
 			return SendUpdateDirectoryTable(reader.Reset());
+		}
 
 		if (!m_remoteExecutionEnabled)
 			outShouldExit = true;

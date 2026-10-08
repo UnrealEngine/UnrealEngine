@@ -1378,7 +1378,8 @@ namespace uba
 		else
 		{
 			storageSize += Get7BitEncodedCount(dirAttributes) + Get7BitEncodedCount(volumeSerialIndex) + sizeof(fileIndex);
-			tableWriter.Write7BitEncoded(storageSize);
+			// The forced empty directory only lists children registered later, so readers must ask about a miss
+			tableWriter.Write7BitEncoded(dirKey == m_directoryForcedEmpty ? storageSize | MainExplicitChildrenOnly : storageSize);
 			tableWriter.WriteStringKey(dirKey);
 			tableOffset = writePos + u32(tableWriter.GetPosition());
 			tableWriter.Write7BitEncoded(snapshotLatestOffset);
@@ -1473,7 +1474,7 @@ namespace uba
 		while (reader.GetPosition() < memorySize)
 		{
 			u64 recordStart = reader.GetPosition();
-			u64 storageSize = reader.Read7BitEncoded();
+			u64 storageSize = reader.Read7BitEncoded() & ~u64(OverlayParentFlags);
 			u64 recordEnd = reader.GetPosition() + storageSize; // storageSize covers everything after its own field
 			StringKey dirKey = reader.ReadStringKey();
 			bool isFirst = u32(reader.Read7BitEncoded()) == InvalidTableOffset;
@@ -1719,6 +1720,7 @@ namespace uba
 				d.latestOffset        = kv.second.latestOffset;
 				d.latestOverlayOffset = kv.second.latestOverlayOffset;
 				d.overlayFlags        = kv.second.overlayFlags;
+				d.explicitChildrenOnly = kv.second.explicitChildrenOnly;
 			}
 			mainStart    = prevTable->m_memorySize;
 			overlayStart = prevTable->m_overlaySize;

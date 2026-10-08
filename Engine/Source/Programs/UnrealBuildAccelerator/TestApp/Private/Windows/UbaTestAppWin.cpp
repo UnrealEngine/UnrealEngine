@@ -315,6 +315,8 @@ int wmain(int argc, wchar_t* argv[])
 
 	using UbaRequestNextProcessFunc = bool(unsigned int prevExitCode, wchar_t* outArguments, unsigned int outArgumentsCapacity);
 	static UbaRequestNextProcessFunc* requestNextProcess = (UbaRequestNextProcessFunc*)(void*)GetProcAddress(detoursHandle, "UbaRequestNextProcess");
+	using UbaRequestNextProcess2Func = bool(unsigned int prevExitCode, wchar_t* outArguments, unsigned int outArgumentsCapacity, unsigned int timeOutMs, bool* outShouldExit);
+	static UbaRequestNextProcess2Func* requestNextProcess2 = (UbaRequestNextProcess2Func*)(void*)GetProcAddress(detoursHandle, "UbaRequestNextProcess2");
 
 	if (argc == 1)
 	{
@@ -610,6 +612,14 @@ int wmain(int argc, wchar_t* argv[])
 		{
 			return RunVisibilityReuse(arg, requestNextProcess, VRunVerb);
 		}
+		else if (wcsncmp(arg, L"-requestNextOnce=", 17) == 0)
+		{
+			return RunRequestNextOnce(arg, requestNextProcess, VRunVerb);
+		}
+		else if (wcsncmp(arg, L"-reuseAny=", 10) == 0)
+		{
+			return RunReuseAny(arg, requestNextProcess, VRunVerb);
+		}
 		else if (wcscmp(arg, L"-reuse") == 0)
 		{
 			if (!detoursHandle)
@@ -618,15 +628,14 @@ int wmain(int argc, wchar_t* argv[])
 			wchar_t arguments[1024];
 			if (requestNextProcess(0, arguments, sizeof(arguments)))
 				return LogError(L"Didn't expect another process");
-			while (true)
-			{
-				if (requestNextProcess(0, arguments, sizeof(arguments)))
-					break;
-				wchar_t temp[512];
-				GetTempPath(512, temp);
-				if (GetFileAttributesW(temp) == INVALID_FILE_ATTRIBUTES)
-					return LogError(L"Temp should exist");
-			}
+			wchar_t temp[512];
+			GetTempPath(512, temp);
+			if (GetFileAttributesW(temp) == INVALID_FILE_ATTRIBUTES)
+				return LogError(L"Temp should exist");
+			// Wait for the next action like a real worker; work is only offered to a process while its request is open
+			bool shouldExit = false;
+			if (!requestNextProcess2 || !requestNextProcess2(0, arguments, 1024, 30'000, &shouldExit))
+				return LogError(L"Expected another process");
 		}
 		else if (wcsncmp(arg, L"-file=", 6) == 0)
 		{
@@ -824,6 +833,107 @@ int wmain(int argc, wchar_t* argv[])
 				GetExitCodeProcess(pi.hProcess, &exitCode);
 				CloseHandle(pi.hProcess);
 				return exitCode;
+			}
+			if (wcscmp(str, L"pipe-child") == 0)
+			{
+				DWORD written;
+				return WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "child-output\n", 13, &written, nullptr) && written == 13 ? 0 : GetLastError();
+			}
+			if (wcscmp(str, L"suspended-child-multiple") == 0)
+			{
+				SECURITY_ATTRIBUTES attributes = { sizeof(attributes), nullptr, TRUE };
+				HANDLE readPipe = nullptr;
+				HANDLE writePipe = nullptr;
+				if (!CreatePipe(&readPipe, &writePipe, &attributes, 0))
+					return GetLastError();
+				SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
+
+				STARTUPINFOW si = { sizeof(si) };
+				si.dwFlags = STARTF_USESTDHANDLES;
+				si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+				si.hStdOutput = writePipe;
+				si.hStdError = writePipe;
+				wchar_t childArg[2048];
+				swprintf_s(childArg, L"\"%s\" -stdout=pipe-child", argv[0]);
+				PROCESS_INFORMATION pi;
+				if (!CreateProcessW(nullptr, childArg, nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &si, &pi))
+					return GetLastError();
+				if (ResumeThread(pi.hThread) == DWORD(-1))
+				{
+					DWORD error = GetLastError();
+					TerminateProcess(pi.hProcess, 1);
+					CloseHandle(pi.hThread);
+					CloseHandle(pi.hProcess);
+					CloseHandle(readPipe);
+					CloseHandle(writePipe);
+					return error;
+				}
+				CloseHandle(pi.hThread);
+				CloseHandle(writePipe);
+
+				HANDLE neverSignaled = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+				if (!neverSignaled)
+				{
+					DWORD error = GetLastError();
+					TerminateProcess(pi.hProcess, 1);
+					CloseHandle(pi.hProcess);
+					CloseHandle(readPipe);
+					return error;
+				}
+				HANDLE handles[] = { neverSignaled, pi.hProcess };
+				DWORD waitResult = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+				CloseHandle(neverSignaled);
+				CloseHandle(pi.hProcess);
+				if (waitResult != WAIT_OBJECT_0 + 1)
+					return 94;
+
+				char output[64];
+				DWORD bytesRead = 0;
+				BOOL readResult = ReadFile(readPipe, output, sizeof(output), &bytesRead, nullptr);
+				CloseHandle(readPipe);
+				if (!readResult || bytesRead != 13 || memcmp(output, "child-output\n", 13) != 0)
+					return 95;
+				DWORD written;
+				return WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), output, bytesRead, &written, nullptr) && written == bytesRead ? 0 : GetLastError();
+			}
+			if (wcscmp(str, L"suspended-child") == 0)
+			{
+				STARTUPINFOW si = { sizeof(si) };
+				si.dwFlags = STARTF_USESTDHANDLES;
+				si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+				si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+				si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+				wchar_t childArg[2048];
+				swprintf_s(childArg, L"\"%s\" write=suspended-child.out,output", argv[0]);
+				PROCESS_INFORMATION pi;
+				if (!CreateProcessW(nullptr, childArg, nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &si, &pi))
+					return GetLastError();
+				DWORD processIdError = GetProcessId(pi.hProcess) ? ERROR_SUCCESS : GetLastError();
+				if (ResumeThread(pi.hThread) == DWORD(-1))
+				{
+					DWORD error = GetLastError();
+					TerminateProcess(pi.hProcess, 1);
+					CloseHandle(pi.hThread);
+					CloseHandle(pi.hProcess);
+					return error;
+				}
+				CloseHandle(pi.hThread);
+				if (WaitForSingleObject(pi.hProcess, INFINITE) != WAIT_OBJECT_0)
+					return GetLastError();
+				DWORD exitCode;
+				if (!GetExitCodeProcess(pi.hProcess, &exitCode))
+				{
+					DWORD error = GetLastError();
+					CloseHandle(pi.hProcess);
+					return error;
+				}
+				CloseHandle(pi.hProcess);
+				if (processIdError != ERROR_SUCCESS)
+					return processIdError;
+				if (exitCode != 0)
+					return exitCode;
+				char output[6];
+				return ReadTestFile(output, sizeof(output), L"suspended-child.out") == sizeof(output) && memcmp(output, "output", sizeof(output)) == 0 ? 0 : 93;
 			}
 			bool defaultChild = wcsncmp(str, L"default-child-", 14) == 0;
 			if (defaultChild || wcsncmp(str, L"inherit-", 8) == 0)
@@ -1075,8 +1185,8 @@ int wmain(int argc, wchar_t* argv[])
 		else if (wcsncmp(arg, L"-readFileMap=", 13) == 0)
 		{
 			wchar_t* toExpect = arg + 13;
-			wchar_t buf[32];
-			if (ReadTestFile(buf, sizeof(buf), L"File.h") == -1)
+			wchar_t buf[32] = {};
+			if (ReadTestFile(buf, sizeof(buf) - sizeof(wchar_t), L"File.h") == -1) // Keep the last element as a terminator
 				return -1;
 			buf[sizeof(buf)/sizeof(buf[0]) - 1] = 0;
 			if (wcscmp(toExpect, buf) != 0)

@@ -43,6 +43,15 @@ namespace uba
 		// Control if certain files should not be detoured
 		virtual bool CanDetour(StringView file, bool isRunningRemote) const
 		{
+#if PLATFORM_WINDOWS
+			// D3D manages this per-user driver cache outside the build and may retain WAL handles until process teardown.
+			// Match the directory itself and anything under it. The view can come from an unterminated UNICODE_STRING,
+			// so each path component's tail is compared with a count-bounded Equals rather than a terminator-based search.
+			const StringView cacheDir = TCV("\\AppData\\Local\\D3DSCache");
+			for (StringView path = file; path.count >= cacheDir.count; path = path.GetPath())
+				if (StringView(path.data + (path.count - cacheDir.count), cacheDir.count).Equals(cacheDir))
+					return false;
+#endif
 			return true;
 		}
 

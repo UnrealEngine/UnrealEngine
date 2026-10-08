@@ -209,6 +209,9 @@ namespace uba
 			bool wasReturned = false;
 			bool hasCheckedWasReturned = false;
 			Category runningCategory = Category_Local;
+			u64 idleReuseKey = 0; // Non-zero while registered as an idle reusable process with this key
+			u32 assignedIndex = ~0u; // Entry assigned to the idle process, until it takes it. Under m_idleReuseLock
+			Event* assignedEvent = nullptr; // Set on assignment while the idle process waits. Under m_idleReuseLock
 		};
 
 		friend struct SchedulerTestAccess;
@@ -223,7 +226,7 @@ namespace uba
 		ProcessQueue& GetReadyToRunQueue(ProcessEntry& entry);
 		void AddToQueue(ProcessQueue& queue, u32 entryIndex);
 		u32 PopFromQueue(ProcessQueue& queue);
-		u32 PopFromQueueForHelper(ProcessQueue& queue, OperatingSystem os, ProcessorArchitecture arch);
+		u32 PopFromQueueForHelper(ProcessQueue& queue, OperatingSystem os, ProcessorArchitecture arch, u64 processReuseKey);
 
 		// Scanning past the head stops one entry nobody can afford from idling every slot behind it
 		template<typename AcceptFunc> u32 PopFromQueueScanned(ProcessQueue& queue, u32 scanDepth, u32 maxSkips, const AcceptFunc& accept);
@@ -241,12 +244,19 @@ namespace uba
 		static void ProcessExitedCallback(void* userData, const ProcessHandle& handle, ProcessExitedResponse& response);
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
 		bool CanRun();
-		u32 PopProcessNoLock(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent);
+		u32 PopProcessNoLock(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, RunStatus& outPrevStatus, u64 processReuseKey, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent);
 		bool RunCacheQuery();
-		bool RunQueuedProcess(bool isLocal, OperatingSystem os, ProcessorArchitecture arch);
+		// preferredIdle: an idle process that keyed work it places goes to first. allowRace: start a racing process when nothing can be placed
+		bool RunQueuedProcess(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, ExitProcessInfo* preferredIdle = nullptr, bool allowRace = true);
 		bool RaceRemoteProcess();
 		bool HandleGetNextProcess(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs);
-		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache, bool forReuse);
+		void RegisterIdleReuseProcess(ExitProcessInfo& info, u64 reuseKey);
+		u32 UnregisterIdleReuseProcess(ExitProcessInfo& info); // Returns an entry assigned in the meantime, or ~0u
+		bool AssignToIdleProcess(u32 entryIndex, u64 reuseKey, ExitProcessInfo* preferred);
+		u32 TakeAssignedEntry(ExitProcessInfo& info, Event* waitEvent); // Registers waitEvent for a later assignment when there is none
+		void RequeueAssignedEntry(u32 entryIndex);
+		void WakeIdleReuseProcesses();
+		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache);
 		void SkipProcess(u32 processIndex, ProcessStartInfo2& info);
 		void UpdateStatusHitMissCount();
 		void UpdateQueueCounter();
@@ -339,7 +349,9 @@ namespace uba
 
 		Atomic<float> m_activeLocalProcessWeight = 0.0f;
 		Atomic<float> m_activeRacingProcessWeight = 0.0f;
-		Atomic<u32> m_getNextQueueCount = 0;
+		Futex m_idleReuseLock;
+		UnorderedMap<u64, Vector<ExitProcessInfo*>> m_idleReuseProcesses; // Idle reusable local processes by key, most recent last
+		Atomic<u32> m_idleReuseCount = 0; // Read without the lock as a fast path
 
 		SchedulerStats m_stats;
 

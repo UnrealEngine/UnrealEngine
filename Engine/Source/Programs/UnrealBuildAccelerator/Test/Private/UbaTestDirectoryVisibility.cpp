@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaCompressedFileHeader.h"
 #include "UbaConfig.h"
+#include "UbaFileAccessor.h"
 #include "UbaFileMapping.h"
 #include "UbaProcess.h"
 #include "UbaProcessStartInfoHolder.h"
@@ -366,6 +368,47 @@ namespace uba
 		});
 	}
 
+	UBA_TEST(DirectoryVisibility, CompressedOverlayInputSize)
+	{
+		#if PLATFORM_WINDOWS
+		// An overlay input with no mapping is described from disk. When it was stored compressed the overlay must report
+		// its content size, as reading it does, not the compressed size on disk.
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
+		return RunLocal(logger, testRootDir, config, [](LoggerWithWriter& logger, SessionServer& session, const tchar* wd, const RunProcessFunction&, uintptr_t)
+		{
+			auto file = VisibilityPath(ToView(wd), TCV("compressed.obj"));
+			constexpr u64 contentSize = 1234;
+			{
+				CompressedFileHeader header(CasKeyZero);
+				u8 payload[16] = {};
+				FileAccessor writer(logger, file.data);
+				CHECK_TRUE(writer.CreateWrite());
+				CHECK_TRUE(writer.Write(&header, sizeof(header), 0));
+				CHECK_TRUE(writer.Write(&contentSize, sizeof(contentSize), sizeof(header)));
+				CHECK_TRUE(writer.Write(payload, sizeof(payload), sizeof(header) + sizeof(contentSize)));
+				CHECK_TRUE(writer.Close());
+			}
+			DirectoryTableOverlay overlay;
+			session.CreateOverlay(overlay);
+			auto guard = MakeGuard([&]() { session.DestroyOverlay(overlay); });
+			CHECK_TRUE(session.PopulateOverlayFiles(overlay, file));
+			MemoryBlock memory(TC("CompressedOverlayReader"));
+			DirectoryTable reader(memory);
+			reader.Init(session.GetDirectoryTableMemory(), 0, session.GetDirectoryTableSize(nullptr).main);
+			reader.InitOverlay(overlay.memory, overlay.size);
+			DirTableOffset offset;
+			CHECK_TRUE(reader.EntryExists(file, false, &offset) == DirectoryTable::Exists_Yes);
+			DirectoryTable::EntryInformation entry;
+			reader.GetEntryInformation(entry, offset);
+			CHECK_TRUEF(entry.size == contentSize, TC("Overlay reported size %llu, expected content size %llu"), entry.size, contentSize);
+			return true;
+		});
+		#else
+		return true;
+		#endif
+	}
+
 	UBA_TEST(DirectoryVisibility, OverlayResetReleasesLookupMemory)
 	{
 		return RunVisibilitySession(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* wd, const RunProcessFunction&, uintptr_t)
@@ -681,8 +724,11 @@ namespace uba
 			{
 				failed = true;
 				if (!rejectSecond)
+				{
+					logger.Error(TC("Overlay reuse action exited with %u"), process.GetExitCode());
 					for (auto& line : process.GetLogLines())
 						logger.Error(line.text.c_str());
+				}
 			}
 			if (++finished == 3 || (failed && !rejectSecond))
 				done.Set();
@@ -694,6 +740,7 @@ namespace uba
 		ProcessStartInfo info;
 		info.application = app.data;
 		info.workingDir = wd;
+		info.processReuseKey = 1;
 		const tchar* args[] = {
 			TC("-visibilityReuse=0;isdir=hidden/first;notexists=hidden/second"),
 			TC("-visibilityReuse=1;isdir=hidden/second;notexists=hidden/first"),

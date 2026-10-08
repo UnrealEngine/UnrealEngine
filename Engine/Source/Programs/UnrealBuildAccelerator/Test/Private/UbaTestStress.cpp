@@ -105,6 +105,7 @@ namespace uba
 			pi.arguments = args.data;
 			pi.workingDir = workingDir.data;
 			pi.description = fileName.Last(PathSeparator) + 6;
+			pi.processReuseKey = 1;
 
 			struct Rec
 			{

@@ -294,6 +294,7 @@ namespace uba
 	{
 		m_loop = false;
 		m_cancelled = true;
+		WakeIdleReuseProcesses();
 
 		m_updateThreadWakeup.Set();
 		m_updateThread.Wait();
@@ -349,6 +350,7 @@ namespace uba
 	{
 		m_cancelled = true;
 		m_enableProcessReuse = false;
+		WakeIdleReuseProcesses();
 		SkipAllQueued();
 		m_session.CancelAllProcesses();
 	}
@@ -529,10 +531,11 @@ namespace uba
 		return (caps & m_requestedHelperCaps & ~entry.unrunnableCaps) != 0;
 	}
 
-	u32 Scheduler::PopFromQueueForHelper(ProcessQueue& queue, OperatingSystem os, ProcessorArchitecture arch)
+	u32 Scheduler::PopFromQueueForHelper(ProcessQueue& queue, OperatingSystem os, ProcessorArchitecture arch, u64 processReuseKey)
 	{
-		// Sets without the host's own kind are queued in m_readyToRunHostExcluded, which these helpers never poll
-		if (os == HostOperatingSystem && arch == HostProcessorArchitecture)
+		// Sets without the host's own kind are queued in m_readyToRunHostExcluded, which these helpers never poll, but reuse
+		// requests still filter by protocol key.
+		if (processReuseKey == 0 && os == HostOperatingSystem && arch == HostProcessorArchitecture)
 			return PopFromQueue(queue);
 
 		CrossCapabilities helperBit = MakeCrossCapability(os, arch);
@@ -559,6 +562,8 @@ namespace uba
 				for (auto it = queue.lower_bound(searchFrom); it != queue.end(); ++it)
 				{
 					ProcessEntry& entry = m_processEntries[*it];
+					if (processReuseKey != 0 && entry.info && entry.info->processReuseKey != processReuseKey)
+						continue;
 
 					// Older api entries carry no capabilities, so their queue placement stays authoritative
 					CrossCapabilities caps = entry.crossCapabilities;
@@ -1218,12 +1223,15 @@ namespace uba
 
 		SCOPED_FUTEX(m_processEntriesLock, lock);
 
-		if (isLocal)
-			m_activeLocalProcessWeight -= processWeight;
-
 		ProcessEntry& entry = m_processEntries[processIndex];
 		if (entry.runStatus != RunStatus_Running)
 			return m_session.GetLogger().Error(TC("This should not happen (%u)"), entry.runStatus);
+
+		// Entry still running means ExitProcess has not returned the weight. A reuse hand-off runs on the process's
+		// message thread, which WaitForExit above waits for, so a hand-off that won the race has already finished the
+		// entry and we returned above.
+		if (isLocal)
+			m_activeLocalProcessWeight -= processWeight;
 
 		StatsRunning(m_stats, ei.runningCategory, -1, ei.weight);
 
@@ -1326,6 +1334,11 @@ namespace uba
 	{
 		auto ig = MakeGuard([info]() { UBA_ASSERT(info->refCount);if (!--info->refCount) delete info; });
 
+		// HandleGetNextProcess unregisters on every way out, so this only guards against a process left registered. Work
+		// assigned to a process that is gone goes back to the queue.
+		if (u32 assigned = UnregisterIdleReuseProcess(*info); assigned != ~0u)
+			RequeueAssignedEntry(assigned);
+
 		auto si = info->startInfo;
 
 		// Not gated on si: a reuse chain whose last hand-off found no work leaves it null, and the tracking still has to end
@@ -1425,7 +1438,7 @@ namespace uba
 			}
 			#endif
 
-			ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false, false);
+			ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false);
 			return;
 		}
 
@@ -1434,7 +1447,7 @@ namespace uba
 
 		m_finishedRemoteProcessThreads.emplace_back([this, handle = handle, info]()
 			{
-				ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false, false);
+				ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false);
 				UBA_ASSERT(info->refCount);
 				if (!--info->refCount)
 					delete info;
@@ -1443,13 +1456,15 @@ namespace uba
 			}, TC("UbaScheRemFin"));
 	}
 
-	u32 Scheduler::PopProcessNoLock(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent)
+	u32 Scheduler::PopProcessNoLock(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, RunStatus& outPrevStatus, u64 processReuseKey, bool& outMemoryBlocked, ProcessLink*& outSkipFirstDependent)
 	{
-		outShouldSleep = false;
 		outMemoryBlocked = false;
 		outSkipFirstDependent = nullptr;
 
-		u32 skipEntry = PopFromQueue(m_readyToSkip);
+		u32 skipEntry = processReuseKey == 0
+			? PopFromQueue(m_readyToSkip)
+			: PopFromQueueScanned(m_readyToSkip, ~0u, ~0u,
+				[&](ProcessEntry& entry) { return entry.info && entry.info->processReuseKey == processReuseKey; });
 		if (skipEntry != ~0u)
 		{
 			auto& entry = m_processEntries[skipEntry];
@@ -1482,7 +1497,7 @@ namespace uba
 			bool isCrossArchitecture = arch != HostProcessorArchitecture && !CanRunHostBinaries(os, arch);
 			bool isCrossPlatform = os != HostOperatingSystem;
 
-			auto pop = [&](ProcessQueue& queue) { return returnEntry(PopFromQueueForHelper(queue, os, arch)); };
+			auto pop = [&](ProcessQueue& queue) { return returnEntry(PopFromQueueForHelper(queue, os, arch, processReuseKey)); };
 
 			// A single-axis queue holds nothing a helper differing in both can run
 			if (isCrossArchitecture && isCrossPlatform)
@@ -1534,7 +1549,6 @@ namespace uba
 						if (entry->info->weight > weightLeft)
 							return false;
 
-
 						// In previous refactorings m_forceRemote broke.. don't have time to fix it properly but it should be something like this:
 
 						//if (isLocal && m_forceRemote && entry->category != Category_Local)
@@ -1577,12 +1591,6 @@ namespace uba
 				return ~0u;
 			};
 
-		if (forReuse)
-		{
-			bool memoryBlocked;
-			return returnEntry(getEntry(100000.0f, false, memoryBlocked)); // Don't care about max weight or memory
-		}
-
 		float activeWeight = m_activeLocalProcessWeight;
 		float maxWeight = float(m_maxLocalProcessors) + 0.9f;
 
@@ -1593,15 +1601,6 @@ namespace uba
 			return ~0u;
 		if (activeWeight == 0)
 			maxWeight = 100000.0f; // If we are not running anything we must pick up the last process regardless of weight
-
-		// If there are ready getnext, then we try to hand over running ready processes
-		// Setting the event will wake up the getnext thread.. and If the getnext thread is timing out we will retry
-		if (m_getNextQueueCount)
-		{
-			m_updateThreadWakeup.Set();
-			outShouldSleep = true;
-			return ~0u;
-		}
 
 		u32 entry = getEntry(maxWeight - activeWeight, applyThrottle, outMemoryBlocked);
 
@@ -1818,7 +1817,7 @@ namespace uba
 						exitInfo.scheduler = this;
 						exitInfo.startInfo = info;
 						exitInfo.processIndex = entryToProcess;
-						ExitProcess(exitInfo, *process, 0, true, false);
+						ExitProcess(exitInfo, *process, 0, true);
 						++m_cacheHitCount;
 					}
 					else
@@ -1844,7 +1843,7 @@ namespace uba
 		return true;
 	}
 
-	bool Scheduler::RunQueuedProcess(bool isLocal, OperatingSystem os, ProcessorArchitecture arch)
+	bool Scheduler::RunQueuedProcess(bool isLocal, OperatingSystem os, ProcessorArchitecture arch, ExitProcessInfo* preferredIdle, bool allowRace)
 	{
 		while (true)
 		{
@@ -1861,18 +1860,14 @@ namespace uba
 
 				m_requestedHelperCaps |= MakeCrossCapability(os, arch);
 			}
-			bool shouldSleep;
 			bool memoryBlocked;
 			ProcessLink* skipFirstDependent = nullptr;
-			u32 indexToRun = PopProcessNoLock(isLocal, os, arch, prevStatus, false, shouldSleep, memoryBlocked, skipFirstDependent);
+			u32 indexToRun = PopProcessNoLock(isLocal, os, arch, prevStatus, 0, memoryBlocked, skipFirstDependent);
 			if (indexToRun == ~0u)
 			{
 				lock.Leave();
 
-				if (shouldSleep)
-					Sleep(1); // We want to sleep a little bit in case this PopProcess failed because there is a process sitting on reuse request
-
-				if (!isLocal)
+				if (!isLocal || !allowRace)
 					return false;
 
 				if (memoryBlocked) // Ready processes exist but are memory-throttled. Racing a remote process costs the same memory as running one of them, so starting a race here would starve the actual queue.
@@ -1924,6 +1919,13 @@ namespace uba
 				SkipProcess(indexToRun, *info);
 				continue;
 			}
+
+			// Keyed work goes to an idle process holding its key instead of a new process. The entry is already booked
+			// in like any start; the idle process does the rest of its start when it takes the entry. A reused process is
+			// detoured, so work that must run natively or skip as success is started the normal way.
+			if (isLocal && info->processReuseKey && canDetour && !info->skipAsSuccessWhenScheduled && m_idleReuseCount
+				&& AssignToIdleProcess(indexToRun, info->processReuseKey, preferredIdle))
+				return true;
 
 			if (isLocal)
 			{
@@ -2027,17 +2029,139 @@ namespace uba
 		return true;
 	}
 
+	void Scheduler::RegisterIdleReuseProcess(ExitProcessInfo& info, u64 reuseKey)
+	{
+		UBA_ASSERT(reuseKey);
+		SCOPED_FUTEX(m_idleReuseLock, lock);
+		if (info.idleReuseKey || info.assignedIndex != ~0u) // Already idle, or given work it has not taken yet
+			return;
+
+		info.idleReuseKey = reuseKey;
+		m_idleReuseProcesses[reuseKey].push_back(&info);
+		// The count is read without the lock as a fast path, so it must never read zero while a process is registered
+		++m_idleReuseCount;
+	}
+
+	u32 Scheduler::UnregisterIdleReuseProcess(ExitProcessInfo& info)
+	{
+		SCOPED_FUTEX(m_idleReuseLock, lock);
+		info.assignedEvent = nullptr;
+		u32 assigned = info.assignedIndex;
+		info.assignedIndex = ~0u;
+		if (!info.idleReuseKey) // Not registered, or already given work
+			return assigned;
+
+		auto it = m_idleReuseProcesses.find(info.idleReuseKey);
+		UBA_ASSERT(it != m_idleReuseProcesses.end());
+		auto& processes = it->second;
+		for (auto pit = processes.begin(); pit != processes.end(); ++pit)
+		{
+			if (*pit != &info)
+				continue;
+			processes.erase(pit);
+			break;
+		}
+		if (processes.empty())
+			m_idleReuseProcesses.erase(it);
+		info.idleReuseKey = 0;
+		--m_idleReuseCount;
+		return assigned;
+	}
+
+	bool Scheduler::AssignToIdleProcess(u32 entryIndex, u64 reuseKey, ExitProcessInfo* preferred)
+	{
+		SCOPED_FUTEX(m_idleReuseLock, lock);
+		auto it = m_idleReuseProcesses.find(reuseKey);
+		if (it == m_idleReuseProcesses.end())
+			return false;
+
+		// The preferred process is the one placing work during its own hand-off; otherwise the most recently idle one
+		auto& processes = it->second;
+		auto pit = processes.end() - 1;
+		if (preferred && preferred->idleReuseKey == reuseKey)
+			for (auto i = processes.begin(); i != processes.end(); ++i)
+				if (*i == preferred)
+					pit = i;
+
+		ExitProcessInfo& info = **pit;
+		processes.erase(pit);
+		if (processes.empty())
+			m_idleReuseProcesses.erase(it);
+		--m_idleReuseCount;
+		info.idleReuseKey = 0;
+		info.assignedIndex = entryIndex;
+		if (info.assignedEvent)
+			info.assignedEvent->Set();
+		return true;
+	}
+
+	u32 Scheduler::TakeAssignedEntry(ExitProcessInfo& info, Event* waitEvent)
+	{
+		SCOPED_FUTEX(m_idleReuseLock, lock);
+		u32 assigned = info.assignedIndex;
+		info.assignedIndex = ~0u;
+		info.assignedEvent = assigned == ~0u ? waitEvent : nullptr;
+		return assigned;
+	}
+
+	void Scheduler::RequeueAssignedEntry(u32 entryIndex)
+	{
+		// Reverses the booking done when the entry was placed, as for a returned process
+		SCOPED_FUTEX(m_processEntriesLock, lock);
+		ProcessEntry& entry = m_processEntries[entryIndex];
+		UBA_ASSERT(entry.runStatus == RunStatus_Running);
+		ProcessStartInfo2* info = entry.info;
+		m_activeLocalProcessWeight -= info->weight;
+		StatsRunning(m_stats, Category_Local, -1, info->weight);
+		if (!m_cancelled)
+		{
+			entry.runStatus = RunStatus_QueuedForRun;
+			TransitionStats(entry, StatsState_Ready, info->weight);
+			AddToQueue(GetReadyToRunQueue(entry), entryIndex);
+			lock.Leave();
+			m_updateThreadWakeup.Set();
+			return;
+		}
+		// Cancelled work is skipped like any other cancelled entry
+		entry.runStatus = RunStatus_Skipped;
+		TransitionStats(entry, StatsState_None, info->weight);
+		entry.info = nullptr;
+		ProcessLink* firstDependent = entry.firstDependent;
+		entry.firstDependent = nullptr;
+		lock.Leave();
+		UpdateDependents(RunStatus_Skipped, firstDependent, false); // walk outside lock; per-dep re-acquire
+		ProcessLink::DeleteAll(firstDependent);
+		SkipProcess(entryIndex, *info);
+		delete info;
+	}
+
+	void Scheduler::WakeIdleReuseProcesses()
+	{
+		SCOPED_FUTEX(m_idleReuseLock, lock);
+		for (auto& kv : m_idleReuseProcesses)
+			for (ExitProcessInfo* info : kv.second)
+				if (info->assignedEvent)
+					info->assignedEvent->Set();
+	}
+
 	bool Scheduler::HandleGetNextProcess(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs)
 	{
 		if (!m_enableProcessReuse)
 			return false;
 
 		auto& currentStartInfo = process.GetStartInfo();
+		const u64 processReuseKey = currentStartInfo.processReuseKey;
+		if (processReuseKey == 0)
+			return false;
 		auto ei = (ExitProcessInfo*)currentStartInfo.userData;
 		if (!ei) // If null, process has already exited from some other thread
 			return false;
 
 		bool isLocal = !process.IsRemote();
+
+		// A racing local process is booked as remote work, so it exits instead of taking the local hand-off
+		if (isLocal && ei->runningCategory != Category_Local)
+			return false;
 
 		// Failing to identify the helper means its session is gone, so let it exit rather than guessing the host's own kind
 		OperatingSystem os = HostOperatingSystem;
@@ -2045,7 +2169,10 @@ namespace uba
 		if (!isLocal && !m_session.GetProcessMachineKind(process, os, arch))
 			return false;
 
-		bool forReuse = true;
+		// Registered before ExitProcess readies the dependents and wakes the update thread, so work placed from then on
+		// is assigned to this process instead of starting a new one
+		if (isLocal)
+			RegisterIdleReuseProcess(*ei, processReuseKey);
 
 		// A reused process never exits, so each reuse would otherwise leak another count into the estimate. Both have to precede ExitProcess, which deletes the start info they read
 		if (isLocal && ei->startInfo)
@@ -2054,7 +2181,9 @@ namespace uba
 			SetProcessAction((ProcessImpl&)process, nullptr);
 		}
 
-		ExitProcess(*ei, process, prevExitCode, false, forReuse);
+		// A ProcessReturned that cancels this process before the wasReturned check below waits for this thread to
+		// finish before it touches the entry
+		ExitProcess(*ei, process, prevExitCode, false);
 
 		ei->startInfo = nullptr;
 		ei->processIndex = ~0u;
@@ -2062,78 +2191,107 @@ namespace uba
 		{
 			SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
 			if (ei->wasReturned)
+			{
+				// Cancelled, so this process takes no more work; anything assigned to it meanwhile goes back to the queue
+				lock.Leave();
+				if (u32 assigned = UnregisterIdleReuseProcess(*ei); assigned != ~0u)
+					RequeueAssignedEntry(assigned);
 				return false;
+			}
 			ei->hasCheckedWasReturned = true;
 		}
 
-		// TODO: handle timeout.. when local process we can sit on this thread until a new process pops up
-		// or scheduler wants to exit.
 		u64 startTime = GetTime();
 		bool firstWait = true;
 
-		// We always want to use the getnext processes before spawning new ones.
-		// This logic makes sure that the update thread does not pick up actions if getNextQueueCount > 0
-		++m_getNextQueueCount;
-		auto queueGuard = MakeGuard([&]() { --m_getNextQueueCount; m_updateThreadWakeup.Set(); });
+		// Local work is assigned to this process by the placement that also starts new processes, which signals here
+		Event assignedEvent;
+		if (isLocal)
+			assignedEvent.Create(EventResetType_Auto);
+		auto clearAssignedEvent = MakeGuard([&]() { if (isLocal) { SCOPED_FUTEX(m_idleReuseLock, lock); ei->assignedEvent = nullptr; } });
 
 		while (true)
 		{
-			bool shouldSleep;
-			bool memoryBlocked;
-			RunStatus prevStatus;
-			ProcessLink* skipFirstDependent = nullptr;
-			SCOPED_FUTEX(m_processEntriesLock, lock);
-			u32 indexToRun = PopProcessNoLock(isLocal, os, arch, prevStatus, forReuse, shouldSleep, memoryBlocked, skipFirstDependent);
-			if (indexToRun == ~0u)
+			u32 indexToRun = ~0u;
+			ProcessStartInfo2* newInfo = nullptr;
+			if (isLocal)
 			{
-				u64 usedTimeMs = TimeToMs(GetTime() - startTime);
-				if (usedTimeMs >= timeoutMs || !isLocal || m_cancelled)
-					return false;
-				lock.Leave();
-				if (firstWait)
+				indexToRun = TakeAssignedEntry(*ei, &assignedEvent);
+				// Placing queued work from this thread too means work for this process is assigned without waiting for the
+				// update thread. It is the same placement, preferring this process for work with its key.
+				while (indexToRun == ~0u && !m_cancelled && RunQueuedProcess(true, HostOperatingSystem, HostProcessorArchitecture, ei, false))
+					indexToRun = TakeAssignedEntry(*ei, &assignedEvent);
+
+				if (indexToRun == ~0u)
 				{
-					m_session.SetProcessAsIdle((ProcessImpl&)process, prevStats, prevExitCode);
-					//m_session.GetTrace().ProcessEnvironmentUpdated(process.GetId(), TCV("IDLE"), prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
-					firstWait = false;
+					u64 usedTimeMs = TimeToMs(GetTime() - startTime);
+					if (usedTimeMs < timeoutMs && !m_cancelled)
+					{
+						if (firstWait)
+						{
+							m_session.SetProcessAsIdle((ProcessImpl&)process, prevStats, prevExitCode);
+							firstWait = false;
+						}
+						assignedEvent.IsSet(u32(timeoutMs - usedTimeMs));
+						continue;
+					}
+
+					// A process is only offered work while its request is open, so nothing waits on one that may not ask
+					// again. Assignment and unregistering share a lock, so work assigned up to this point is still taken.
+					indexToRun = UnregisterIdleReuseProcess(*ei);
+					if (indexToRun == ~0u)
+						return false;
 				}
 
-				// Piggyback on event that is triggered when queue changes.
-				// And set it again if we got it since there might be more things happening that the update thread should handle
-				u32 timeToWaitMs = u32(timeoutMs - usedTimeMs);
-				if (m_updateThreadWakeup.IsSet(timeToWaitMs))
-					m_updateThreadWakeup.Set();
-				continue;
+				// Assigned before a cancel; skipped rather than started
+				if (m_cancelled)
+				{
+					RequeueAssignedEntry(indexToRun);
+					return false;
+				}
+
+				// Booked in when it was placed
+				SCOPED_FUTEX(m_processEntriesLock, lock);
+				newInfo = m_processEntries[indexToRun].info;
 			}
-
-			queueGuard.Execute();
-
-			//UBA_ASSERT(prevStatus != RunStatus_QueuedForCache);
-			auto& processEntry = m_processEntries[indexToRun];
-			auto newInfo = processEntry.info;
-			bool wasSkipped = processEntry.runStatus == RunStatus_Skipped;
-			if (!wasSkipped)
+			else
 			{
-				TransitionStats(processEntry, StatsState_Active, newInfo->weight);
-				StatsRunning(m_stats, ei->runningCategory, 1, newInfo->weight);
-			}
-			lock.Leave();
+				bool memoryBlocked;
+				RunStatus prevStatus;
+				ProcessLink* skipFirstDependent = nullptr;
+				SCOPED_FUTEX(m_processEntriesLock, lock);
+				indexToRun = PopProcessNoLock(false, os, arch, prevStatus, processReuseKey, memoryBlocked, skipFirstDependent);
+				if (indexToRun == ~0u)
+					return false;
 
-			// If we popped a skip-entry, walk its dependents OUTSIDE the lock now.
-			if (skipFirstDependent)
-			{
-				UpdateDependents(RunStatus_Skipped, skipFirstDependent, false);
-				ProcessLink::DeleteAll(skipFirstDependent);
-			}
+				auto& processEntry = m_processEntries[indexToRun];
+				newInfo = processEntry.info;
+				bool wasSkipped = processEntry.runStatus == RunStatus_Skipped;
+				if (!wasSkipped)
+				{
+					TransitionStats(processEntry, StatsState_Active, newInfo->weight);
+					StatsRunning(m_stats, ei->runningCategory, 1, newInfo->weight);
+				}
+				lock.Leave();
 
-			if (wasSkipped)
-			{
-				SkipProcess(indexToRun, *newInfo);
-				continue;
+				// If we popped a skip-entry, walk its dependents OUTSIDE the lock now.
+				if (skipFirstDependent)
+				{
+					UpdateDependents(RunStatus_Skipped, skipFirstDependent, false);
+					ProcessLink::DeleteAll(skipFirstDependent);
+				}
+
+				if (wasSkipped)
+				{
+					SkipProcess(indexToRun, *newInfo);
+					continue;
+				}
 			}
 
 			auto& si = *newInfo;
 
-			UBA_ASSERT(ei->weight == si.weight); // TOOD: Support different weights?
+			UBA_ASSERT(!isLocal || ei->weight == 0);
+			UBA_ASSERT(isLocal || ei->weight == si.weight); // TOOD: Support different weights?
 
 			ei->startInfo = newInfo;
 			ei->processIndex = indexToRun;
@@ -2173,7 +2331,10 @@ namespace uba
 						SetProcessAction((ProcessImpl&)process, nullptr);
 					}
 
-					ExitProcess(*ei, *failed.m_process, 44325, false, forReuse);
+					// Back to idle before the failed entry's dependents are readied
+					if (isLocal)
+						RegisterIdleReuseProcess(*ei, processReuseKey);
+					ExitProcess(*ei, *failed.m_process, 44325, false);
 					ei->startInfo = nullptr;
 					ei->processIndex = ~0u;
 					outNextProcess.overlayFiles.clear();
@@ -2200,7 +2361,7 @@ namespace uba
 		}
 	}
 
-	void Scheduler::ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache, bool forReuse)
+	void Scheduler::ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache)
 	{
 		auto si = info.startInfo;
 		if (!si)
@@ -2261,7 +2422,7 @@ namespace uba
 					entry.cacheStatus = CacheStatus_Success;
 					AtomicStatsAdd(m_stats.activeCacheQueries, -1);
 				}
-				else if (!forReuse)
+				else
 				{
 					m_activeLocalProcessWeight -= info.weight;
 					info.weight = 0;

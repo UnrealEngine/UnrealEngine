@@ -76,6 +76,7 @@ namespace uba
 			writer.WriteU32(*(u32*)&weight);
 			writer.WriteBool(trackInputs);
 			writer.WriteBool(writeOutputFilesOnFail);
+			writer.WriteU64(processReuseKey);
 			writer.WriteU64(rootsHandle);
 		}
 
@@ -95,6 +96,7 @@ namespace uba
 			
 			trackInputs = reader.ReadBool();
 			writeOutputFilesOnFail = reader.ReadBool();
+			processReuseKey = reader.ReadU64();
 			rootsHandle = reader.ReadU64();
 
 			description = descriptionStr.c_str();

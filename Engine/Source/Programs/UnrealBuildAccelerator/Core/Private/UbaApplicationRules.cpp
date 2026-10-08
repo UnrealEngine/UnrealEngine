@@ -783,6 +783,19 @@ namespace uba
 		}
 	};
 
+	class ApplicationRulesRga : public ApplicationRules
+	{
+		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
+		{
+			return fileName.EndsWith(TCV(".rgastats"));
+		}
+
+		virtual bool IsInvisible(const StringView& fileName) const override
+		{
+			return fileName.EndsWith(TCV(".rgastats"));
+		}
+	};
+
 	class ApplicationRulesUbaObjTool : public ApplicationRules
 	{
 		virtual bool AllowDetach() const override
@@ -907,6 +920,8 @@ namespace uba
 			{ ApplicationHash(TC("pvs-studio.exe")),			new ApplicationRulesPVSStudio() },
 			{ ApplicationHash(TC("ubaobjtool.exe")),			new ApplicationRulesUbaObjTool() },
 			{ ApplicationHash(TC("shadercompileworker.exe")),	new ApplicationRulesShaderCompileWorker() },
+			{ ApplicationHash(TC("rga.exe")),					new ApplicationRulesRga() },
+			{ ApplicationHash(TC("dx12_backend.exe")),			new ApplicationRulesRga() },
 			{ ApplicationHash(TC("instr-clang-cl.exe")),		new ApplicationRulesClangClExe() },
 			{ ApplicationHash(TC("include-what-you-use.exe")),	new ApplicationRulesIWYU() },
 			{ ApplicationHash(TC("whyinclude.exe")),			new ApplicationRulesIWYU() },

@@ -2,9 +2,11 @@
 
 #include "UbaConfig.h"
 #include "UbaEnvironment.h"
+#include "UbaEvent.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaProcess.h"
+#include "UbaScheduler.h"
 #include "UbaSessionServer.h"
 #include "UbaSessionClient.h"
 #include "UbaStorageServer.h"
@@ -172,7 +174,7 @@ namespace uba
 	}
 
 	using TestClientSessionFunction = Function<bool(LoggerWithWriter& logger, SessionClient& sessionClient)>;
-	bool SetupClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, NetworkServer& server, u16 port, const TestClientSessionFunction& testFunc)
+	bool SetupClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, NetworkServer& server, u16 port, const TestClientSessionFunction& testFunc, const Function<void(const ProcessHandle&)>& clientProcessFinished = {})
 	{
 		Config serverConfig;
 
@@ -219,6 +221,7 @@ namespace uba
 		SessionClientCreateInfo sessionClientInfo(storageClient, client, logWriter);
 		sessionClientInfo.rootDir = rootDir.data;
 		sessionClientInfo.useUniqueId = false;
+		sessionClientInfo.processFinished = clientProcessFinished;
 		//sessionClientInfo.allowKeepFilesInMemory = false;
 
 		#if UBA_DEBUG_LOG_ENABLED
@@ -236,14 +239,14 @@ namespace uba
 	}
 
 	using TestServerClientSessionFunction = Function<bool(LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)>;
-	bool SetupServerClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, const Config& serverConfig, const TestServerClientSessionFunction& testFunc)
+	bool SetupServerClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, const Config& serverConfig, const TestServerClientSessionFunction& testFunc, const Function<void(const ProcessHandle&)>& clientProcessFinished = {})
 	{
 		return SetupServerSession(logger, testRootDir, deleteAll, serverShouldListen, serverConfig, [&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer)
 			{
 				return SetupClientSession(logger, testRootDir, deleteAll, serverShouldListen, sessionServer.GetServer(), 1356, [&](LoggerWithWriter& logger, SessionClient& sessionClient)
 					{
 						return testFunc(logger, workingDir, sessionServer, sessionClient);
-					});
+					}, clientProcessFinished);
 			});
 	}
 
@@ -1042,6 +1045,82 @@ namespace uba
 #else
 		return true;
 #endif
+	}
+
+	// A finished remote action is reported to the helper's processFinished callback once, whether its process hands over
+	// to a next action or exits after it (reuse disabled)
+	static bool RunRemoteActionReportedOnce(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool enableProcessReuse)
+	{
+		Atomic<u32> reported = 0;
+		auto clientProcessFinished = [&](const ProcessHandle&) { ++reported; };
+		return SetupServerClientSession(logger, testRootDir, true, true, {},
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& session, SessionClient&)
+			{
+				SchedulerCreateInfo info(session);
+				info.enableProcessReuse = enableProcessReuse;
+				info.maxLocalProcessors = 0;
+				Scheduler scheduler(info);
+
+				Event done(EventResetType_Manual);
+				Atomic<u32> finished = 0;
+				Atomic<bool> failed = false;
+				scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& process)
+				{
+					if (process.GetExitCode() != 0)
+					{
+						failed = true;
+						logger.Error(TC("Remote action exited with %u"), process.GetExitCode());
+						for (auto& line : process.GetLogLines())
+							logger.Error(line.text.c_str());
+					}
+					if (++finished == 2)
+						done.Set();
+				});
+
+				StringBuffer<> testApp;
+				GetTestAppPath(logger, testApp);
+				StringBuffer<> wd(workingDir);
+				StringBuffer<> arguments;
+				arguments.Append(TCV("-reuseAny=isdir=")).Append(workingDir);
+
+				ProcessStartInfo processInfo;
+				processInfo.application = testApp.data;
+				processInfo.workingDir = wd.data;
+				processInfo.arguments = arguments.data;
+				processInfo.processReuseKey = 1;
+
+				EnqueueProcessInfo epi(processInfo);
+				u32 first = scheduler.EnqueueProcess(epi);
+				epi.dependencies = &first;
+				epi.dependencyCount = 1;
+				scheduler.EnqueueProcess(epi);
+				scheduler.Start();
+
+				if (!done.IsSet(30'000))
+				{
+					scheduler.Cancel();
+					return logger.Error(TC("Remote actions did not finish (%u of 2)"), u32(finished));
+				}
+				scheduler.Stop();
+				CHECK_TRUE(!failed);
+
+				// The helper reports after telling the host, so let it catch up, then give a second report time to show up
+				for (u32 i = 0; i != 500 && reported < 2; ++i)
+					Sleep(10);
+				Sleep(200);
+				CHECK_TRUEF(reported == 2, TC("Helper reported %u finished actions, expected 2"), u32(reported));
+				return true;
+			}, clientProcessFinished);
+	}
+
+	UBA_TEST(Session, RemoteActionReportedOnceWithReuse)
+	{
+		return RunRemoteActionReportedOnce(logger, testRootDir, true);
+	}
+
+	UBA_TEST(Session, RemoteActionReportedOnceWithoutReuse)
+	{
+		return RunRemoteActionReportedOnce(logger, testRootDir, false);
 	}
 
 	struct RunCreateVirtualFileTestData
