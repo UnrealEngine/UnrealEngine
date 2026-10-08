@@ -18,6 +18,7 @@
 #include "UsdWrappers/UsdRelationship.h"
 #include "UsdWrappers/UsdTyped.h"
 #include "UsdWrappers/UsdVariantSets.h"
+#include "UsdWrappers/VtValue.h"
 
 #include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeSceneComponentNodes.h"
@@ -203,6 +204,183 @@ namespace UE::GeomImageableSchemaHandler::Private
 		AccumulatedInfo.PrimSceneNodes.Add(LODContainerInstanceNode);
 	}
 
+	// What we know about the UsdSkel content of the LOD levels of a LodSubtreeAPI prim, collected in a pass
+	// over the level subtrees before we translate any of them.
+	//
+	// We need this up-front because an USkeletalMesh has a single USkeleton shared by all of its LODs, while
+	// nothing stops each LOD level subtree from being an independent SkelRoot with its own Skeleton prim
+	struct FLodSubtreeSkelInfo
+	{
+		// Paths of the Skeleton prims that the skinned meshes of each level are bound to, parallel to the
+		// level relationship targets. Usually a single entry (or none at all, for static LOD levels)
+		TArray<TArray<FString>> BoundSkeletonPathsPerLevel;
+
+		// Traversal info as of the *parent* of each Skeleton prim that lives within one of the level subtrees,
+		// keyed by Skeleton prim path. We need this to be able to translate those Skeleton prims ourselves
+		TMap<FString, FTraversalInfo> InfoForSkeletonsInsideLevels;
+
+		// The Skeleton prim path that the resulting skeletal mesh will use for all of its LODs: The one bound
+		// by the first (highest detail) level that has any skinned mesh at all. Empty for purely static LODs
+		FString SharedSkeletonPath;
+	};
+
+	// The joint paths (e.g. "Shoulder/Elbow") of a Skeleton prim, in the order that the joint indices stored
+	// on the skinned meshes refer to
+	TArray<FName> GetSkeletonJointOrder(const UE::FUsdPrim& SkeletonPrim)
+	{
+		if (UE::FUsdAttribute JointsAttr = SkeletonPrim.GetAttribute(TEXT("joints")))
+		{
+			UE::FVtValue Value;
+			if (JointsAttr.Get(Value))
+			{
+				return Value.Get<TArray<FName>>();
+			}
+		}
+
+		return {};
+	}
+
+	// Whether two Skeleton prims describe the exact same joints, in the same order.
+	//
+	// We can't just compare the FName arrays because FName comparison is case-insensitive, while USD joint
+	// paths are tokens and so case-sensitive: The joint mapper USD builds when a skinned mesh declares its
+	// own explicit joint order resolves the mesh's joints against the Skeleton's by exact name, and quietly
+	// maps every joint it fails to find onto the first one
+	bool JointOrdersMatch(const TArray<FName>& LHS, const TArray<FName>& RHS)
+	{
+		if (LHS.Num() != RHS.Num())
+		{
+			return false;
+		}
+
+		for (int32 JointIndex = 0; JointIndex < LHS.Num(); ++JointIndex)
+		{
+			if (!LHS[JointIndex].IsEqual(RHS[JointIndex], ENameCase::CaseSensitive))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// Recursively collects the UsdSkel information of a single LOD level subtree into OutBoundSkeletonPaths
+	// and InOutInfoForSkeletons. Mirrors how UInterchangeUSDTranslator::TranslatePrimSubtree updates the
+	// traversal info as it descends, as that's what decides which Skeleton each skinned mesh ends up bound to
+	void CollectLevelSkelInfo(
+		const UE::FUsdPrim& CurrentPrim,
+		const FTraversalInfo& ParentInfo,
+		TArray<FString>& OutBoundSkeletonPaths,
+		TMap<FString, FTraversalInfo>& InOutInfoForSkeletons
+	)
+	{
+		if (!CurrentPrim)
+		{
+			return;
+		}
+
+		if (CurrentPrim.IsA(TEXT("Skeleton")))
+		{
+			InOutInfoForSkeletons.Add(CurrentPrim.GetPrimPath().GetString(), ParentInfo);
+			return;
+		}
+
+		FTraversalInfo Info = ParentInfo;
+		Info.UpdateWithCurrentPrim(CurrentPrim);
+
+		// This matches the conditions FGprimSchemaHandler uses to decide that a Mesh prim is skinned
+		if (CurrentPrim.IsA(TEXT("Mesh")) && CurrentPrim.HasAPI(TEXT("SkelBindingAPI")) && Info.ClosestParentSkelRootPath
+			&& Info.BoundSkeletonPrimPath && !Info.BoundSkeletonPrimPath->IsEmpty())
+		{
+			OutBoundSkeletonPaths.AddUnique(*Info.BoundSkeletonPrimPath);
+		}
+
+		// Gprims are supposed to be leaf prims, and this matches how FGprimSchemaHandler doesn't recurse into
+		// them either (their children are things like BlendShapes and GeomSubsets)
+		if (CurrentPrim.IsA(TEXT("Gprim")))
+		{
+			return;
+		}
+
+		const bool bTraverseInstanceProxies = true;
+		for (const UE::FUsdPrim& ChildPrim : CurrentPrim.GetFilteredChildren(bTraverseInstanceProxies))
+		{
+			CollectLevelSkelInfo(ChildPrim, Info, OutBoundSkeletonPaths, InOutInfoForSkeletons);
+		}
+	}
+
+	FLodSubtreeSkelInfo CollectLodSubtreeSkelInfo(const TArray<UE::FUsdPrim>& LevelPrims, const FTraversalInfo& InfoForLevels)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CollectLodSubtreeSkelInfo)
+
+		FLodSubtreeSkelInfo Result;
+		Result.BoundSkeletonPathsPerLevel.SetNum(LevelPrims.Num());
+
+		for (int32 LevelIndex = 0; LevelIndex < LevelPrims.Num(); ++LevelIndex)
+		{
+			CollectLevelSkelInfo(
+				LevelPrims[LevelIndex],
+				InfoForLevels,
+				Result.BoundSkeletonPathsPerLevel[LevelIndex],
+				Result.InfoForSkeletonsInsideLevels
+			);
+
+			if (Result.SharedSkeletonPath.IsEmpty() && Result.BoundSkeletonPathsPerLevel[LevelIndex].Num() > 0)
+			{
+				Result.SharedSkeletonPath = Result.BoundSkeletonPathsPerLevel[LevelIndex][0];
+			}
+		}
+
+		return Result;
+	}
+
+	// Points the skinned mesh nodes translated for a LOD level at a different Skeleton prim.
+	//
+	// USD is perfectly happy to have each LOD level be its own SkelRoot with its own (usually just duplicated)
+	// Skeleton prim, but an USkeletalMesh has a single USkeleton shared by all of its LODs. When that happens
+	// we keep the Skeleton bound by the first level and retarget the other levels onto it. Callers must have
+	// checked that the joint orders match first, or the joint indices stored on these meshes would end up
+	// meaning something else
+	void RetargetSkinnedMeshNodesToSkeleton(
+		const FHandlerAccumulatedInfo& LevelAccumulatedInfo,
+		const FString& TargetSkeletonPath,
+		const FTraversalInfo& TargetSkeletonInfo,
+		UInterchangeUsdContext& UsdContext
+	)
+	{
+		const FString TargetRootBoneUid = MakeRootBoneNodeUid(TargetSkeletonPath);
+
+		for (UInterchangeBaseNode* BaseNode : LevelAccumulatedInfo.PrimAssetNodes)
+		{
+			UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNode);
+			if (!MeshNode || MeshNode->IsMorphTarget() || !MeshNode->IsSkinned())
+			{
+				continue;
+			}
+
+			FString ExistingSkeletonDependencyUid;
+			MeshNode->GetSkeletonDependencyUid(ExistingSkeletonDependencyUid);
+			if (ExistingSkeletonDependencyUid == TargetRootBoneUid)
+			{
+				continue;
+			}
+
+			MeshNode->SetSkeletonDependencyUid(TargetRootBoneUid);
+
+			// The skeletal mesh and morph target payloads resolve their skinning query and joint names from
+			// the traversal info we cached for the mesh node during translation, so that has to point at the
+			// new Skeleton as well
+			FWriteScopeLock ScopedInfoWriteLock{UsdContext.NodeUidToCachedTraversalInfoLock};
+			if (FTraversalInfo* MeshInfo = UsdContext.NodeUidToCachedTraversalInfo.Find(MeshNode->GetUniqueID()))
+			{
+				MeshInfo->BoundSkeletonPrimPath = MakeShared<FString>(TargetSkeletonPath);
+				MeshInfo->FurthestSkelCache = TargetSkeletonInfo.FurthestSkelCache;
+				MeshInfo->FurthestParentSkelRootPath = TargetSkeletonInfo.FurthestParentSkelRootPath;
+				MeshInfo->ClosestParentSkelRootPath = TargetSkeletonInfo.ClosestParentSkelRootPath;
+			}
+		}
+	}
+
 	void HandleLodSubtreeSchemaLODs(
 		const UE::FUsdPrim& Prim,
 		UInterchangeSceneNode* ParentSceneNode,
@@ -256,11 +434,17 @@ namespace UE::GeomImageableSchemaHandler::Private
 		FTraversalInfo InfoCopy = TraversalInfo;
 		InfoCopy.ParentNode = ParentSceneNode;
 
-		TMap<int32, TPair<FUsdPrim, FHandlerAccumulatedInfo>> AccumulatedInfoPerLODIndex;
-		AccumulatedInfoPerLODIndex.Reserve(Targets.Num());
+		// Resolve all the level prims before translating any of them: We need to know about the entire set of
+		// levels in order to work out which Skeleton prim they should all share, if they're skinned at all
+		TArray<UE::FUsdPrim> LevelPrims;
+		LevelPrims.Reserve(Targets.Num());
 		for (int32 LODIndex = 0; LODIndex < Targets.Num(); LODIndex++)
 		{
 			const UE::FSdfPath& TargetPath = Targets[LODIndex];
+
+			// We always add an entry, even for the levels we end up ignoring, so that the LOD indices keep
+			// matching the order of the relationship targets
+			UE::FUsdPrim& LevelPrim = LevelPrims.Emplace_GetRef();
 
 			// Members must be direct children
 			if (TargetPath.GetParentPath() != Prim.GetPrimPath())
@@ -284,9 +468,100 @@ namespace UE::GeomImageableSchemaHandler::Private
 				continue;
 			}
 
+			LevelPrim = SubtreePrim;
+		}
+
+		const FLodSubtreeSkelInfo SkelInfo = CollectLodSubtreeSkelInfo(LevelPrims, InfoCopy);
+
+		// If the Skeleton prim that our levels will share lives within one of the level subtrees, we must
+		// translate it here, before we get to the levels themselves.
+		//
+		// We translate the levels with scene node generation disabled, as we want a single mesh actor
+		// instancing the LOD container, and not one actor per level. That would suppress the Skeleton handler
+		// entirely though, and the "scene nodes" a Skeleton prim generates are the joints of the reference
+		// skeleton: The very things that the skinned meshes point at by UID, and that the LOD container
+		// instance is parented to. Without them we'd emit skinned meshes bound to bones that don't exist, and
+		// Interchange would just silently drop the entire mesh
+		TArray<FName> SharedSkeletonJointOrder;
+		if (!SkelInfo.SharedSkeletonPath.IsEmpty())
+		{
+			UE::FUsdPrim SharedSkeletonPrim = Prim.GetStage().GetPrimAtPath(UE::FSdfPath{*SkelInfo.SharedSkeletonPath});
+			SharedSkeletonJointOrder = GetSkeletonJointOrder(SharedSkeletonPrim);
+
+			if (const FTraversalInfo* SkeletonParentInfo = SkelInfo.InfoForSkeletonsInsideLevels.Find(SkelInfo.SharedSkeletonPath))
+			{
+				const bool bAllowSceneNodeGeneration = true;
+				CurrentTranslator->TranslatePrimSubtree(SharedSkeletonPrim, *SkeletonParentInfo, bAllowSceneNodeGeneration);
+			}
+		}
+
+		TMap<int32, TPair<FUsdPrim, FHandlerAccumulatedInfo>> AccumulatedInfoPerLODIndex;
+		AccumulatedInfoPerLODIndex.Reserve(Targets.Num());
+		for (int32 LODIndex = 0; LODIndex < LevelPrims.Num(); LODIndex++)
+		{
+			const FUsdPrim& SubtreePrim = LevelPrims[LODIndex];
+			if (!SubtreePrim)
+			{
+				continue;
+			}
+
+			// A level bound to a Skeleton prim other than the shared one needs to be retargeted onto it, since
+			// all the LODs of an USkeletalMesh share a single USkeleton. We can only do that when the joint
+			// orders match though, as that's what the joint indices stored on the skinned meshes index into
+			bool bRetargetToSharedSkeleton = false;
+			bool bIncompatibleSkeleton = false;
+			for (const FString& LevelSkeletonPath : SkelInfo.BoundSkeletonPathsPerLevel[LODIndex])
+			{
+				if (LevelSkeletonPath == SkelInfo.SharedSkeletonPath)
+				{
+					continue;
+				}
+
+				UE::FUsdPrim LevelSkeletonPrim = Prim.GetStage().GetPrimAtPath(UE::FSdfPath{*LevelSkeletonPath});
+				if (!JointOrdersMatch(GetSkeletonJointOrder(LevelSkeletonPrim), SharedSkeletonJointOrder))
+				{
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT(
+							"LodSubtreeIncompatibleSkeleton",
+							"Ignoring LOD '{0}' of prim '{1}': Its skinned meshes are bound to Skeleton '{2}', whose joint order differs from that of Skeleton '{3}', used by the previous LODs. All the LODs of a skeletal mesh must share a single skeleton."
+						),
+						FText::FromString(SubtreePrim.GetPrimPath().GetString()),
+						FText::FromString(Prim.GetPrimPath().GetString()),
+						FText::FromString(LevelSkeletonPath),
+						FText::FromString(SkelInfo.SharedSkeletonPath)
+					));
+
+					bIncompatibleSkeleton = true;
+					break;
+				}
+
+				bRetargetToSharedSkeleton = true;
+			}
+			if (bIncompatibleSkeleton)
+			{
+				// Mark the level as handled so that the regular traversal of our children doesn't pick it up
+				// later and spawn it into the scene as a separate mesh of its own
+				UsdContext.HandledPrimInfo.FindOrAdd(SubtreePrim.GetPrimPath());
+				continue;
+			}
+
 			FHandlerAccumulatedInfo SubtreeAccumulatedInfo;
 			const bool bAllowSceneNodeGeneration = false;
 			CurrentTranslator->TranslatePrimSubtree(SubtreePrim, InfoCopy, bAllowSceneNodeGeneration, &SubtreeAccumulatedInfo);
+
+			if (bRetargetToSharedSkeleton)
+			{
+				// When the shared Skeleton prim is not within any of the levels it is a regular ancestor/sibling
+				// prim instead, and the skel cache InfoCopy already carries can resolve it just fine
+				const FTraversalInfo* SharedSkeletonInfo = SkelInfo.InfoForSkeletonsInsideLevels.Find(SkelInfo.SharedSkeletonPath);
+
+				RetargetSkinnedMeshNodesToSkeleton(
+					SubtreeAccumulatedInfo,
+					SkelInfo.SharedSkeletonPath,
+					SharedSkeletonInfo ? *SharedSkeletonInfo : InfoCopy,
+					UsdContext
+				);
+			}
 
 			AccumulatedInfoPerLODIndex.Add(LODIndex, TPair<FUsdPrim, FHandlerAccumulatedInfo>(SubtreePrim, SubtreeAccumulatedInfo));
 		}
