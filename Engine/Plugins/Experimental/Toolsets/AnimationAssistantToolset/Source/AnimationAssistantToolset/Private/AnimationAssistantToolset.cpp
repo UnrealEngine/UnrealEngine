@@ -20,11 +20,12 @@ void FAnimationAssistantToolsetModule::StartupModule()
 
 	IPythonScriptPlugin& Python = FModuleManager::LoadModuleChecked<IPythonScriptPlugin>("PythonScriptPlugin");
 	// Admit the imported dependency before a grant can synchronously run init_unreal.py in restrictive mode.
-	const FString StartupScriptPaths[] =
+	const TArray<FString> StartupScriptPaths =
 	{
 		TEXT("/ToolsetRegistry/Python/"),
 		TEXT("/AnimationAssistantToolset/Python/"),
 	};
+
 	Python.AddStartupScriptAllowPaths("AnimationAssistantToolset", StartupScriptPaths);
 }
 
