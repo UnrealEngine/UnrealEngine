@@ -64,7 +64,9 @@ const onRenderRowFactory = (context: TestIssueContext, onClick?: (item?: TestIss
                         marginBottom: 6,
                         borderLeft: `3px solid ${highlightColor}`,
                         borderRadius: 3,
+                        cursor: 'pointer',
                         selectors: {
+                            '.ms-DetailsRow-cell, .ms-DetailsRow-cell *': { cursor: 'pointer !important' },
                             ':has(.is-selected)' : {borderLeft: `3px solid ${theme.palette.neutralDark}`}
                         }
                     }
