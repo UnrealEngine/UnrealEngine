@@ -27,7 +27,7 @@ static TAutoConsoleVariable<int32> CVarRayTracingCulling(
 	TEXT(" 1: Culling by distance and solid angle enabled. Only cull objects behind camera.\n")
 	TEXT(" 2: Culling by distance and solid angle enabled. Cull objects in front and behind camera.\n")
 	TEXT(" 3: Culling by distance OR solid angle enabled. Cull objects in front and behind camera."),
-	ECVF_RenderThreadSafe);
+	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarRayTracingCullingPerInstance(
 	TEXT("r.RayTracing.Culling.PerInstance"),
@@ -39,13 +39,13 @@ static TAutoConsoleVariable<float> CVarRayTracingCullingRadius(
 	TEXT("r.RayTracing.Culling.Radius"),
 	30000.0f,
 	TEXT("Do camera culling for objects behind the camera outside of this radius in ray tracing effects (default = 30000 (300m))"),
-	ECVF_RenderThreadSafe);
+	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarRayTracingCullingAngle(
 	TEXT("r.RayTracing.Culling.Angle"),
 	1.0f,
 	TEXT("Do camera culling for objects behind the camera with a projected angle smaller than this threshold in ray tracing effects (default = 1 degrees)"),
-	ECVF_RenderThreadSafe);
+	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarRayTracingCullingUseMinDrawDistance(
 	TEXT("r.RayTracing.Culling.UseMinDrawDistance"),

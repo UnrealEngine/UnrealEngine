@@ -290,7 +290,7 @@ static TAutoConsoleVariable<int32> CVarDefaultAntiAliasing(
 	TEXT(" 3: Multisample Anti-Aliasing (MSAA, Only available on the desktop forward renderer)\n")
 	TEXT(" 4: Temporal Super-Resolution (TSR, Default)\n")
 	TEXT(" 5: Subpixel Morphological Anti-Aliasing (SMAA)"),
-	ECVF_RenderThreadSafe);
+	ECVF_Preview | ECVF_RenderThreadSafe);
 
 // see ELightUnits
 static TAutoConsoleVariable<int32> CVarDefaultPointLightUnits(
@@ -386,7 +386,7 @@ static TAutoConsoleVariable<int32> CVarEnableTemporalUpsample(
 	TEXT("Whether to do primary screen percentage with temporal AA or not.\n")
 	TEXT(" 0: use spatial upscale pass independently of TAA;\n")
 	TEXT(" 1: TemporalAA performs spatial and temporal upscale as screen percentage method (default)."),
-	ECVF_Default);
+	ECVF_Preview | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarOrthoCalculateDepthThicknessScaling(
 	TEXT("r.Ortho.CalculateDepthThicknessScaling"),

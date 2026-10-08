@@ -48,7 +48,7 @@ static TAutoConsoleVariable<int32> CVarRayTracingEnable(
 				}
 			);
 		}),
-	ECVF_RenderThreadSafe
+	ECVF_Preview | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<bool> CVarRayTracingUseReferenceBasedResidency(
