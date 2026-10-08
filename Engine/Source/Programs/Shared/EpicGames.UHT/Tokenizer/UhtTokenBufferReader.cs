@@ -11,7 +11,7 @@ namespace EpicGames.UHT.Tokenizer
 	/// <summary>
 	/// Token reader for source buffers
 	/// </summary>
-	public sealed class UhtTokenBufferReader : IUhtTokenReader, IUhtMessageLineNumber
+	public sealed class UhtTokenBufferReader : IUhtTokenReader, IUhtMessageSite
 	{
 		private static readonly StringView[] s_emptyComments = [];
 
@@ -48,14 +48,15 @@ namespace EpicGames.UHT.Tokenizer
 			_data = input;
 		}
 
-		#region IUHTMessageSite Implementation
-		IUhtMessageSession IUhtMessageSite.MessageSession => _messageSite.MessageSession;
-		IUhtMessageSource? IUhtMessageSite.MessageSource => _messageSite.MessageSource;
-		IUhtMessageLineNumber? IUhtMessageSite.MessageLineNumber => this;
-		#endregion
+		#region IUhtMessageSite Implementation
+		/// <inheritdoc/>
+		void IUhtMessageSite.AddMessage(UhtMessage message) => _messageSite.AddMessage(message);
 
-		#region IUHTMessageLinenumber Implementation
-		int IUhtMessageLineNumber.MessageLineNumber => InputLine;
+		/// <inheritdoc/>
+		string? IUhtMessageSite.MessageFilePath => _messageSite.MessageFilePath;
+
+		/// <inheritdoc/>
+		int IUhtMessageSite.MessageLineNumber => InputLine;
 		#endregion
 
 		#region ITokenReader Implementation

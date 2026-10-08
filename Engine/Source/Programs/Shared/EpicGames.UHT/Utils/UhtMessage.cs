@@ -46,44 +46,6 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
-	/// A message session is the destination object for all generated messages
-	/// </summary>
-	public interface IUhtMessageSession
-	{
-
-		/// <summary>
-		/// Add the given message
-		/// </summary>
-		/// <param name="message">The message to be added</param>
-		void AddMessage(UhtMessage message);
-	}
-
-	/// <summary>
-	/// A message source represents the source file where the message occurred.
-	/// </summary>
-	public interface IUhtMessageSource
-	{
-		/// <summary>
-		/// File path of the file being parsed
-		/// </summary>
-		string MessageFilePath { get; }
-	}
-
-	/// <summary>
-	/// A message site can automatically provide a line number where the site was defined
-	/// in the source.  If no line number is provided when the message is created or if the
-	/// site doesn't support this interface, the line number of '1' will be used.
-	/// </summary>
-	public interface IUhtMessageLineNumber
-	{
-
-		/// <summary>
-		/// Line number where the type was defined.
-		/// </summary>
-		int MessageLineNumber { get; }
-	}
-
-	/// <summary>
 	/// This interface provides a mechanism for things to provide more context for an error
 	/// </summary>
 	public interface IUhtMessageExtraContext
@@ -101,21 +63,21 @@ namespace EpicGames.UHT.Utils
 	/// </summary>
 	public interface IUhtMessageSite
 	{
+		/// <summary>
+		/// Add the given message
+		/// </summary>
+		/// <param name="message">The message to be added</param>
+		public void AddMessage(UhtMessage message);
 
 		/// <summary>
-		/// Destination message session for the messages
+		/// File path of the file being parsed
 		/// </summary>
-		public IUhtMessageSession MessageSession { get; }
+		public string? MessageFilePath { get; }
 
 		/// <summary>
-		/// Source file generating messages
+		/// Line number where the type was defined.
 		/// </summary>
-		public IUhtMessageSource? MessageSource { get; }
-
-		/// <summary>
-		/// Optional line number where type was defined
-		/// </summary>
-		public IUhtMessageLineNumber? MessageLineNumber { get; }
+		public int MessageLineNumber { get; }
 	}
 
 	/// <summary>
@@ -127,11 +89,6 @@ namespace EpicGames.UHT.Utils
 		/// The type of message
 		/// </summary>
 		public UhtMessageType MessageType { get; set; }
-
-		/// <summary>
-		/// Optional message source for the message.  Either the MessageSource or FilePath must be set.
-		/// </summary>
-		public IUhtMessageSource? MessageSource { get; set; }
 
 		/// <summary>
 		/// Optional file path for the message.  Either the MessageSource or FilePath must be set.
@@ -152,18 +109,17 @@ namespace EpicGames.UHT.Utils
 		/// Make a new message with the given settings
 		/// </summary>
 		/// <param name="messageType">Type of message</param>
-		/// <param name="messageSource">Source of the message</param>
+		/// <param name="messageSite">The site/source that is generating the message</param>
 		/// <param name="filePath">File path of the message</param>
 		/// <param name="lineNumber">Line number where message occurred</param>
 		/// <param name="message">Text of the message</param>
 		/// <returns>Created message</returns>
-		public static UhtMessage MakeMessage(UhtMessageType messageType, IUhtMessageSource? messageSource, string? filePath, int lineNumber, string message)
+		public static UhtMessage MakeMessage(UhtMessageType messageType, IUhtMessageSite? messageSite, string? filePath, int lineNumber, string message)
 		{
 			return new UhtMessage
 			{
 				MessageType = messageType,
-				MessageSource = messageSource,
-				FilePath = filePath,
+				FilePath = filePath ?? messageSite?.MessageFilePath,
 				LineNumber = lineNumber,
 				Message = message
 			};
@@ -251,67 +207,38 @@ namespace EpicGames.UHT.Utils
 	/// </summary>
 	public class UhtEmptyMessageSite : IUhtMessageSite
 	{
+		#region IUhtMessageSite Implementation
 		/// <inheritdoc/>
-		public IUhtMessageSession MessageSession => throw new NotImplementedException();
+		void IUhtMessageSite.AddMessage(UhtMessage message) => throw new NotImplementedException();
 
 		/// <inheritdoc/>
-		public IUhtMessageSource? MessageSource => throw new NotImplementedException();
+		string? IUhtMessageSite.MessageFilePath => throw new NotImplementedException();
 
 		/// <inheritdoc/>
-		public IUhtMessageLineNumber? MessageLineNumber => throw new NotImplementedException();
-	}
-
-	/// <summary>
-	/// Creates a message site from a message session interface and a message source interface
-	/// </summary>
-	public class UhtSimpleMessageSite : IUhtMessageSite
-	{
-		private readonly IUhtMessageSession _messageSession;
-		private IUhtMessageSource? _messageSource;
-
-		#region IUHTMessageSite implementation
-		/// <inheritdoc/>
-		public IUhtMessageSession MessageSession => _messageSession;
-		/// <inheritdoc/>
-		public IUhtMessageSource? MessageSource { get => _messageSource; set => _messageSource = value; }
-		/// <inheritdoc/>
-		public IUhtMessageLineNumber? MessageLineNumber => null;
+		int IUhtMessageSite.MessageLineNumber => throw new NotImplementedException();
 		#endregion
-
-		/// <summary>
-		/// Create a simple message site for the given session and source
-		/// </summary>
-		/// <param name="messageSession">Associated message session</param>
-		/// <param name="messageSource">Source for the messages</param>
-		public UhtSimpleMessageSite(IUhtMessageSession messageSession, IUhtMessageSource? messageSource = null)
-		{
-			_messageSession = messageSession;
-			_messageSource = messageSource;
-		}
 	}
 
 	/// <summary>
 	/// Simple message site for the given file.
 	/// </summary>
-	public class UhtSimpleFileMessageSite : UhtSimpleMessageSite, IUhtMessageSource
+	/// <remarks>
+	/// Create a simple file site
+	/// </remarks>
+	/// <param name="messageSite">Associated message site</param>
+	/// <param name="filePath">File associated with the site</param>
+	public class UhtSimpleFileMessageSite(IUhtMessageSite messageSite, string filePath) : IUhtMessageSite
 	{
-		#region IUHTMessageSource implementation
+		#region IUhtMessageSite Implementation
 		/// <inheritdoc/>
-		public string MessageFilePath => _filePath;
+		public void AddMessage(UhtMessage message) => messageSite.AddMessage(message);
+
+		/// <inheritdoc/>
+		public string? MessageFilePath => filePath;
+
+		/// <inheritdoc/>
+		public int MessageLineNumber => -1;
 		#endregion
-
-		private readonly string _filePath;
-
-		/// <summary>
-		/// Create a simple file site
-		/// </summary>
-		/// <param name="messageSession">Associated message session</param>
-		/// <param name="filePath">File associated with the site</param>
-		public UhtSimpleFileMessageSite(IUhtMessageSession messageSession, string filePath) : base(messageSession, null)
-		{
-			_filePath = filePath;
-			MessageSource = this;
-		}
 	}
 
 	/// <summary>
@@ -331,14 +258,12 @@ namespace EpicGames.UHT.Utils
 			{
 				return lineNumber;
 			}
-			else if (messageSite.MessageLineNumber != null)
+			lineNumber = messageSite.MessageLineNumber;
+			if (lineNumber != -1)
 			{
-				return messageSite.MessageLineNumber.MessageLineNumber;
+				return lineNumber;
 			}
-			else
-			{
-				return 1;
-			}
+			return 1;
 		}
 
 		/// <summary>
@@ -470,7 +395,7 @@ namespace EpicGames.UHT.Utils
 			{
 				message = $"{message} in {UhtMessage.FormatContext(extraContext)}";
 			}
-			messageSite.MessageSession.AddMessage(UhtMessage.MakeMessage(messageType, messageSite.MessageSource, null, messageSite.GetLineNumber(lineNumber), message));
+			messageSite.AddMessage(UhtMessage.MakeMessage(messageType, messageSite, null, messageSite.GetLineNumber(lineNumber), message));
 		}
 	}
 

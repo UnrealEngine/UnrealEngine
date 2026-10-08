@@ -339,7 +339,7 @@ namespace EpicGames.UHT.Utils
 			int workerCount = Math.Clamp(Environment.ProcessorCount, 8, 32);
 			for (int i = 0; i < workerCount; i++)
 			{
-				_ = Task.Run(AsyncWorker);
+				_ = Task.Run(WorkerAsync);
 			}
 
 			foreach (string file in sourceFiles)
@@ -507,7 +507,7 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-		private async Task AsyncWorker()
+		private async Task WorkerAsync()
 		{
 			ChannelReader<(string FilePath, object Meta, FileDirection Direction)> reader = _channel!.Reader;
 			while (await reader.WaitToReadAsync())

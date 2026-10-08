@@ -11,7 +11,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Represents a source file in UHT
 	/// </summary>
-	public class UhtSourceFile : IUhtMessageSite, IUhtMessageSession, IUhtMessageSource, IUhtMessageLineNumber
+	public class UhtSourceFile : IUhtMessageSite
 	{
 
 		/// <summary>
@@ -38,37 +38,17 @@ namespace EpicGames.UHT.Types
 		[JsonIgnore]
 		public StringView Data { get; internal set; } = new();
 
-		#region IUhtMessageSite implementation
+		#region IUhtMessageSite Implementation
 		/// <inheritdoc/>
-		[JsonIgnore]
-		public IUhtMessageSession MessageSession => this;
+		public void AddMessage(UhtMessage message) => Session.AddMessage(message);
 
 		/// <inheritdoc/>
 		[JsonIgnore]
-		public IUhtMessageSource? MessageSource => this;
+		public string? MessageFilePath => FilePath;
 
 		/// <inheritdoc/>
 		[JsonIgnore]
-		public IUhtMessageLineNumber? MessageLineNumber => this;
-		#endregion
-
-		#region IUhtMessageSesstion implementation
-		/// <inheritdoc/>
-		public void AddMessage(UhtMessage message)
-		{
-			Session.AddMessage(message);
-		}
-		#endregion
-
-		#region IUhtMessageSource implementation
-		/// <inheritdoc/>
-		[JsonIgnore]
-		public string MessageFilePath => FilePath;
-		#endregion
-
-		#region IUhtMessageLineNumber implementation
-		[JsonIgnore]
-		int IUhtMessageLineNumber.MessageLineNumber => 1;
+		public int MessageLineNumber => 1;
 		#endregion
 
 		/// <summary>

@@ -44,7 +44,7 @@ namespace EpicGames.UHT.Utils
 			{
 				message = $"{message} while parsing {UhtMessage.FormatContext(extraContext)}";
 			}
-			UhtMessage = UhtMessage.MakeMessage(UhtMessageType.Error, messageSite.MessageSource, null, messageSite.GetLineNumber(), message);
+			UhtMessage = UhtMessage.MakeMessage(UhtMessageType.Error, messageSite, null, messageSite.GetLineNumber(), message);
 		}
 
 		/// <summary>
@@ -60,7 +60,7 @@ namespace EpicGames.UHT.Utils
 			{
 				message = $"{message} while parsing {UhtMessage.FormatContext(extraContext)}";
 			}
-			UhtMessage = UhtMessage.MakeMessage(UhtMessageType.Error, messageSite.MessageSource, null, messageSite.GetLineNumber(lineNumber), message);
+			UhtMessage = UhtMessage.MakeMessage(UhtMessageType.Error, messageSite, null, messageSite.GetLineNumber(lineNumber), message);
 		}
 
 		/// <inheritdoc/>
@@ -86,7 +86,7 @@ namespace EpicGames.UHT.Utils
 			string message = expected != null
 				? $"Found {UhtMessage.FormatContext(got)} when expecting {UhtMessage.FormatContext(expected)}{FormatExtraContext(extraContext)}"
 				: $"Found {UhtMessage.FormatContext(got)}{FormatExtraContext(extraContext)}";
-			UhtMessage = UhtMessage.MakeMessage(UhtMessageType.Error, messageSite.MessageSource, null, got.InputLine, message);
+			UhtMessage = UhtMessage.MakeMessage(UhtMessageType.Error, messageSite, null, got.InputLine, message);
 		}
 
 		/// <summary>

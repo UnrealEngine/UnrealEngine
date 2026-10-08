@@ -607,7 +607,7 @@ namespace EpicGames.UHT.Types
 	/// These mostly map to UnrealEngine types.
 	/// </summary>
 	[DebuggerDisplay("SourceName = {SourceName}")]
-	public abstract class UhtType : IUhtMessageSite, IUhtMessageLineNumber
+	public abstract class UhtType : IUhtMessageSite
 	{
 		/// <summary>
 		/// Empty list of type used when children are requested but no children have been added.
@@ -788,22 +788,17 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		private int _resolvingThreadId;
 
-		#region IUHTMessageSite implementation
+		#region IUhtMessageSite Implementation
 		/// <inheritdoc/>
-		[JsonIgnore]
-		public virtual IUhtMessageSession MessageSession => HeaderFile.MessageSession;
+		public void AddMessage(UhtMessage message) => Session.AddMessage(message);
 
 		/// <inheritdoc/>
 		[JsonIgnore]
-		public virtual IUhtMessageSource? MessageSource => HeaderFile.MessageSource;
+		public string? MessageFilePath => HeaderFile.FilePath;
 
 		/// <inheritdoc/>
 		[JsonIgnore]
-		public IUhtMessageLineNumber? MessageLineNumber => this;
-		#endregion
-
-		#region IUHTMessageListNumber implementation
-		int IUhtMessageLineNumber.MessageLineNumber => LineNumber;
+		public int MessageLineNumber => LineNumber;
 		#endregion
 
 		/// <summary>

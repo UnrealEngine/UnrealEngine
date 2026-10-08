@@ -12,7 +12,7 @@ namespace EpicGames.UHT.Tokenizer
 	/// <summary>
 	/// Token reader to replay previously recorded token stream
 	/// </summary>
-	public sealed class UhtTokenReplayReader : IUhtTokenReader, IUhtMessageLineNumber
+	public sealed class UhtTokenReplayReader : IUhtTokenReader, IUhtMessageSite
 	{
 		const int MaxSavedStates = 2;
 		private struct SavedState
@@ -78,10 +78,33 @@ namespace EpicGames.UHT.Tokenizer
 			return this;
 		}
 
-		#region IUHTMessageSite Implementation
-		IUhtMessageSession IUhtMessageSite.MessageSession => _messageSite.MessageSession;
-		IUhtMessageSource? IUhtMessageSite.MessageSource => _messageSite.MessageSource;
-		IUhtMessageLineNumber? IUhtMessageSite.MessageLineNumber => this;
+		#region IUhtMessageSite Implementation
+		/// <inheritdoc/>
+		void IUhtMessageSite.AddMessage(UhtMessage message) => _messageSite.AddMessage(message);
+
+		/// <inheritdoc/>
+		string? IUhtMessageSite.MessageFilePath => _messageSite.MessageFilePath;
+
+		/// <inheritdoc/>
+		int IUhtMessageSite.MessageLineNumber
+		{
+			get
+			{
+				if (_tokens.Length == 0)
+				{
+					return -1;
+				}
+				if (_currentTokenIndex < 0)
+				{
+					return _tokens.Span[0].InputLine;
+				}
+				if (_currentTokenIndex < _tokens.Length)
+				{
+					return _tokens.Span[_currentTokenIndex].InputLine;
+				}
+				return _tokens.Span[_tokens.Length - 1].InputLine;
+			}
+		}
 		#endregion
 
 		#region ITokenReader Implementation
@@ -277,28 +300,6 @@ namespace EpicGames.UHT.Tokenizer
 
 		/// <inheritdoc/>
 		public List<UhtToken> RecordedTokens => throw new NotImplementedException();
-		#endregion
-
-		#region IUHTMessageLineNumber implementation
-		int IUhtMessageLineNumber.MessageLineNumber
-		{
-			get
-			{
-				if (_tokens.Length == 0)
-				{
-					return -1;
-				}
-				if (_currentTokenIndex < 0)
-				{
-					return _tokens.Span[0].InputLine;
-				}
-				if (_currentTokenIndex < _tokens.Length)
-				{
-					return _tokens.Span[_currentTokenIndex].InputLine;
-				}
-				return _tokens.Span[_tokens.Length - 1].InputLine;
-			}
-		}
 		#endregion
 
 		private ref UhtToken GetTokenInternal()

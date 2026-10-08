@@ -32,7 +32,6 @@ namespace EpicGames.UHT.Types
 			_ = UhtManifestJsonContext.Default.UHTManifest;
 		}
 
-
 		/// <summary>
 		/// Loaded manifest from the json manifest file
 		/// </summary>

@@ -670,7 +670,7 @@ namespace EpicGames.UHT.Utils
 	/// <summary>
 	/// Session object that represents a UHT run
 	/// </summary>
-	public partial class UhtSession : IUhtMessageSite, IUhtMessageSession
+	public partial class UhtSession : IUhtMessageSite
 	{
 
 		#region Configurable settings
@@ -1155,13 +1155,50 @@ namespace EpicGames.UHT.Utils
 		private readonly Dictionary<string, bool> _exporterStates = new(StringComparer.OrdinalIgnoreCase);
 		private JsonDocument? _projectJson = null;
 
-		#region IUHTMessageSession implementation
+		#region IUhtMessageSite Implementation
 		/// <inheritdoc/>
-		public IUhtMessageSession MessageSession => this;
+		public void AddMessage(UhtMessage message)
+		{
+			if (message.MessageType == UhtMessageType.Deprecation && !Config!.ShowDeprecations)
+			{
+				return;
+			}
+
+			lock (_messagesLock)
+			{
+				_messages.Add(message);
+
+				// If we aren't caching messages and this is the first message,
+				// start a task to flush the messages.
+				if (!CacheMessages && _messageTask == null)
+				{
+					_messageTask = Task.Factory.StartNew(() => FlushMessages(), CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default);
+				}
+			}
+
+			switch (message.MessageType)
+			{
+				case UhtMessageType.Error:
+				case UhtMessageType.Ice:
+					SignalError();
+					break;
+
+				case UhtMessageType.Warning:
+					WarningCount.Increment();
+					break;
+
+				case UhtMessageType.Info:
+				case UhtMessageType.Trace:
+				case UhtMessageType.Deprecation:
+					break;
+			}
+		}
+
 		/// <inheritdoc/>
-		public IUhtMessageSource? MessageSource => null;
+		public string? MessageFilePath => null;
+
 		/// <inheritdoc/>
-		public IUhtMessageLineNumber? MessageLineNumber => null;
+		public int MessageLineNumber => -1;
 		#endregion
 
 		/// <summary>
@@ -1540,13 +1577,13 @@ namespace EpicGames.UHT.Utils
 		/// context, use the supplied context to generate the message.  If a previous error
 		/// has occurred, the action will not be executed
 		/// </summary>
-		/// <param name="messageSource">Message context for when the exception doesn't contain a context.</param>
+		/// <param name="messageSite">Message context for when the exception doesn't contain a context.</param>
 		/// <param name="action">The lambda to be invoked</param>
-		public void Try(IUhtMessageSource? messageSource, Action action)
+		public void Try(IUhtMessageSite? messageSite, Action action)
 		{
 			if (!HasErrors)
 			{
-				TryNoErrorCheck(messageSource, action);
+				TryNoErrorCheck(messageSite, action);
 			}
 		}
 
@@ -1554,9 +1591,9 @@ namespace EpicGames.UHT.Utils
 		/// Try the given action.  If an exception occurs that doesn't have the required
 		/// context, use the supplied context to generate the message.
 		/// </summary>
-		/// <param name="messageSource">Message context for when the exception doesn't contain a context.</param>
+		/// <param name="messageSite">Message context for when the exception doesn't contain a context.</param>
 		/// <param name="action">The lambda to be invoked</param>
-		public void TryNoErrorCheck(IUhtMessageSource? messageSource, Action action)
+		public void TryNoErrorCheck(IUhtMessageSite? messageSite, Action action)
 		{
 			try
 			{
@@ -1564,7 +1601,7 @@ namespace EpicGames.UHT.Utils
 			}
 			catch (Exception e)
 			{
-				HandleException(messageSource, e);
+				HandleException(messageSite, e);
 			}
 		}
 
@@ -1776,47 +1813,6 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		private readonly Lock _messagesLock = new();
 		private Task? _messageTask = null;
-
-		/// <summary>
-		/// Add a message to the collection of output messages
-		/// </summary>
-		/// <param name="message">Message being added</param>
-		public void AddMessage(UhtMessage message)
-		{
-			if (message.MessageType == UhtMessageType.Deprecation && !Config!.ShowDeprecations)
-			{
-				return;
-			}
-
-			lock (_messagesLock)
-			{
-				_messages.Add(message);
-
-				// If we aren't caching messages and this is the first message,
-				// start a task to flush the messages.
-				if (!CacheMessages && _messageTask == null)
-				{
-					_messageTask = Task.Factory.StartNew(() => FlushMessages(), CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default);
-				}
-			}
-
-			switch (message.MessageType)
-			{
-				case UhtMessageType.Error:
-				case UhtMessageType.Ice:
-					SignalError();
-					break;
-
-				case UhtMessageType.Warning:
-					WarningCount.Increment();
-					break;
-
-				case UhtMessageType.Info:
-				case UhtMessageType.Trace:
-				case UhtMessageType.Deprecation:
-					break;
-			}
-		}
 		#endregion
 
 		#region Message and error support
@@ -1946,10 +1942,6 @@ namespace EpicGames.UHT.Utils
 			{
 				filePath = msg.FilePath;
 			}
-			else if (msg.MessageSource != null)
-			{
-				filePath = msg.MessageSource.MessageFilePath;
-			}
 
 			if (String.IsNullOrEmpty(filePath))
 			{
@@ -1985,24 +1977,24 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Handle the given exception with the provided message context
 		/// </summary>
-		/// <param name="messageSource">Context for the exception.  Required to handled all exceptions other than UHTException</param>
+		/// <param name="messageSite">Context for the exception.  Required to handled all exceptions other than UHTException</param>
 		/// <param name="e">Exception being handled</param>
-		private void HandleException(IUhtMessageSource? messageSource, Exception e)
+		private void HandleException(IUhtMessageSite? messageSite, Exception e)
 		{
 			switch (e)
 			{
 				case UhtException uhtException:
 					UhtMessage message = uhtException.UhtMessage;
-					message.MessageSource ??= messageSource;
+					message.FilePath ??= messageSite?.MessageFilePath;
 					AddMessage(message);
 					break;
 
 				case JsonException jsonException:
-					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Error, messageSource, null, (int)(jsonException.LineNumber + 1 ?? 1), jsonException.Message));
+					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Error, messageSite, null, (int)(jsonException.LineNumber + 1 ?? 1), jsonException.Message));
 					break;
 
 				default:
-					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Ice, messageSource, null, 1, ExceptionUtils.FormatExceptionDetails(e)));
+					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Ice, messageSite, null, 1, ExceptionUtils.FormatExceptionDetails(e)));
 					break;
 			}
 		}
@@ -2076,7 +2068,7 @@ namespace EpicGames.UHT.Utils
 		{
 			ManifestFile = new UhtManifestFile(this, manifestFilePath);
 
-			Try(ManifestFile.MessageSource, () =>
+			Try(ManifestFile, () =>
 			{
 				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Read Manifest File");
 				Logger.LogTrace("Step - Read Manifest File");
@@ -2112,7 +2104,7 @@ namespace EpicGames.UHT.Utils
 				return;
 			}
 
-			Try(ManifestFile.MessageSource, () =>
+			Try(ManifestFile, () =>
 			{
 				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Prepare Modules");
 				Logger.LogTrace("Step - Prepare Modules");
@@ -2157,7 +2149,7 @@ namespace EpicGames.UHT.Utils
 				return;
 			}
 
-			Try(ManifestFile.MessageSource, () =>
+			Try(ManifestFile, () =>
 			{
 				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Prepare Headers");
 				Logger.LogTrace("Step - Prepare Headers");
@@ -2426,7 +2418,7 @@ namespace EpicGames.UHT.Utils
 			}
 			catch (Exception e)
 			{
-				HandleException(headerFile.MessageSource, e);
+				HandleException(headerFile, e);
 			}
 		}
 
