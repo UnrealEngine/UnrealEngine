@@ -33,6 +33,12 @@ namespace UnrealToolbox
 		Task<ToolExtensionInstallResult> InstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken);
 
 		/// <summary>
+		/// Updates the extension, using installation when no separate update operation is available.
+		/// </summary>
+		Task<ToolExtensionInstallResult> UpdateAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
+			=> InstallAsync(extension, cancellationToken);
+
+		/// <summary>
 		/// Uninstalls the extension.
 		/// </summary>
 		Task<ToolExtensionInstallResult> UninstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken);

@@ -105,6 +105,7 @@ namespace UnrealToolbox
 	class ToolExtensionHostAdapterDeploySettings
 	{
 		public string Type { get; set; } = String.Empty;
+		public bool AcceptNewerVersions { get; set; } = false;
 		public List<string> SupportedKinds { get; set; } = new List<string>();
 		public List<ToolExtensionCommandCandidateDeploySettings> Commands { get; set; } = new List<ToolExtensionCommandCandidateDeploySettings>();
 		public List<ToolExtensionInstallTargetDeploySettings> InstallTargets { get; set; } = new List<ToolExtensionInstallTargetDeploySettings>();
@@ -123,6 +124,7 @@ namespace UnrealToolbox
 		public string FileName { get; set; } = String.Empty;
 		public List<string> Arguments { get; set; } = new List<string>();
 		public string? Platform { get; set; }
+		public bool UseNativeBatchArgumentQuoting { get; set; } = false;
 	}
 
 	class ToolExtensionCommandDeploySettings

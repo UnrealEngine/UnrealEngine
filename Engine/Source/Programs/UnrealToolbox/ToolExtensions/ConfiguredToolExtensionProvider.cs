@@ -21,7 +21,6 @@ namespace UnrealToolbox
 		readonly Dictionary<string, CachedQueryTask> _queryCache = new Dictionary<string, CachedQueryTask>(StringComparer.Ordinal);
 		static readonly TimeSpan s_queryCacheDuration = TimeSpan.FromSeconds(30);
 		static readonly TimeSpan s_queryTimeout = TimeSpan.FromSeconds(30);
-		static readonly char[] s_commandShellMetacharacters = { '"', '%', '!', '^', '&', '|', '<', '>', '(', ')', '\r', '\n' };
 		readonly TimeSpan _queryCacheDuration;
 		readonly TimeSpan _queryTimeout;
 
@@ -97,7 +96,7 @@ namespace UnrealToolbox
 
 			InstalledExtensionMatch installedMatch = installedMatches[0];
 			string installedVersion = installedMatch.Version;
-			if (!String.IsNullOrWhiteSpace(extension.Version) && !String.Equals(installedVersion, extension.Version, StringComparison.OrdinalIgnoreCase))
+			if (!IsInstalledVersionAccepted(adapter, extension.Version, installedVersion))
 			{
 				return ToolExtensionState.UpdateAvailable($"Installed version {installedVersion}, expected {extension.Version}.");
 			}
@@ -122,7 +121,13 @@ namespace UnrealToolbox
 		public void InvalidateStateCache()
 			=> ClearQueryCache();
 
-		public async Task<ToolExtensionInstallResult> InstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
+		public Task<ToolExtensionInstallResult> InstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
+			=> InstallAsync(extension, false, cancellationToken);
+
+		public Task<ToolExtensionInstallResult> UpdateAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
+			=> InstallAsync(extension, true, cancellationToken);
+
+		async Task<ToolExtensionInstallResult> InstallAsync(ToolExtensionInfo extension, bool update, CancellationToken cancellationToken)
 		{
 			if (!TryGetAdapter(extension, out ToolExtensionHostAdapterDeploySettings? adapter))
 			{
@@ -137,16 +142,38 @@ namespace UnrealToolbox
 				return new ToolExtensionInstallResult(false, errorMessage ?? "Invalid extension target.") { ErrorKind = ToolboxTelemetryErrorKind.InvalidConfiguration };
 			}
 
-			IReadOnlyList<string> legacyInstallTargets = Array.Empty<string>();
-			if (adapter.Uninstall != null && adapter.Query != null && adapter.Query.AlternateIdTemplates.Count > 0)
+			IReadOnlyList<InstalledExtensionMatch> installedMatches = Array.Empty<InstalledExtensionMatch>();
+			if (update && adapter.Update != null && adapter.Query != null)
 			{
-				IReadOnlyList<InstalledExtensionMatch> installedMatches = await GetInstalledExtensionMatchesAsync(adapter, extension, installTarget, cancellationToken);
-				legacyInstallTargets = installedMatches
-					.Where(x => x.IsAlternate)
-					.Select(x => x.Id)
-					.Distinct(StringComparer.OrdinalIgnoreCase)
-					.ToArray();
+				if (!TryCreateQueryIds(adapter, extension, installTarget, out IReadOnlyList<string>? queryIds, out errorMessage) || queryIds!.Count == 0)
+				{
+					return new ToolExtensionInstallResult(false, $"Update state query failed: {errorMessage ?? "No extension query id configured."}") { ErrorKind = ToolboxTelemetryErrorKind.InvalidConfiguration };
+				}
+				ConfiguredExtensionQueryResult queryResult = await QueryInstalledExtensionsWithTimeoutAsync(adapter, extension, installTarget, cancellationToken);
+				if (queryResult.State != null)
+				{
+					ToolExtensionInstallResult queryFailure = new ToolExtensionInstallResult(false, $"Update state query failed: {queryResult.State.Message}")
+					{
+						ExitCode = queryResult.ExitCode,
+						ErrorKind = queryResult.ErrorKind,
+					};
+					_logger.LogWarning("Tool Extension query failed: {Message}", queryFailure.Message);
+					return queryFailure;
+				}
+				installedMatches = FindInstalledExtensionMatches(queryIds, queryResult.InstalledExtensions);
+				update = installedMatches.Any(x => !x.IsAlternate);
 			}
+			else if (adapter.Uninstall != null && adapter.Query != null && adapter.Query.AlternateIdTemplates.Count > 0)
+			{
+				installedMatches = await GetInstalledExtensionMatchesAsync(adapter, extension, installTarget, cancellationToken);
+				if (update && installedMatches.Count > 0 && installedMatches.All(x => x.IsAlternate))
+				{
+					update = false;
+				}
+			}
+			IReadOnlyList<string> legacyInstallTargets = adapter.Uninstall == null
+				? Array.Empty<string>()
+				: installedMatches.Where(x => x.IsAlternate).Select(x => x.Id).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
 			foreach (ToolExtensionCommandDeploySettings command in adapter.PreInstall)
 			{
@@ -159,15 +186,23 @@ namespace UnrealToolbox
 				}
 			}
 
-			CommandRunResult result = await RunCommandCandidatesAsync(adapter, adapter.Install.Arguments, extension, installTarget, cancellationToken);
-			ToolExtensionInstallResult? installFailure = CreateInstallFailure(result, adapter.Install, "Install");
+			ToolExtensionCommandDeploySettings installCommand = update ? adapter.Update ?? adapter.Install : adapter.Install;
+			CommandRunResult result = await RunCommandCandidatesAsync(adapter, installCommand.Arguments, extension, installTarget, cancellationToken);
+			ToolExtensionInstallResult? installFailure = CreateInstallFailure(result, installCommand, update ? "Update" : "Install");
 			if (installFailure != null)
 			{
-				LogInstallFailure(extension, adapter.Install, result, installFailure);
+				LogInstallFailure(extension, installCommand, result, installFailure);
 				return installFailure;
 			}
 
 			ClearQueryCache();
+			InstallationVerification verification = await VerifyInstalledExtensionAsync(adapter, extension, installTarget, cancellationToken);
+			if (verification.Failure != null)
+			{
+				_logger.LogWarning("Tool Extension verification failed for {Host} {Kind} {Id}: {Message}", extension.Host, extension.Kind, extension.Id, verification.Failure.Message);
+				return verification.Failure;
+			}
+
 			foreach (string legacyInstallTarget in legacyInstallTargets)
 			{
 				CommandRunResult cleanupResult = await RunCommandCandidatesAsync(adapter, adapter.Uninstall!.Arguments, extension, legacyInstallTarget, cancellationToken);
@@ -186,11 +221,65 @@ namespace UnrealToolbox
 
 			_installStateStore.SetRecord(extension, new ToolExtensionInstallRecord
 			{
-				Version = extension.Version,
+				Version = verification.InstalledVersion ?? extension.Version,
 				SourceHash = TryGetSourceHash(extension, out string? sourceHash) ? sourceHash : null,
 				InstalledAtUtc = DateTimeOffset.UtcNow,
 			});
-			return new ToolExtensionInstallResult(true, "Installed.") { ExitCode = result.ProcessResult.ExitCode };
+			ClearQueryCache();
+			return new ToolExtensionInstallResult(true, update ? "Updated." : "Installed.") { ExitCode = result.ProcessResult.ExitCode };
+		}
+
+		async Task<InstallationVerification> VerifyInstalledExtensionAsync(ToolExtensionHostAdapterDeploySettings adapter, ToolExtensionInfo extension, string? installTarget, CancellationToken cancellationToken)
+		{
+			if (adapter.Query == null)
+			{
+				return new InstallationVerification(null, null);
+			}
+			if (!TryCreateQueryIds(adapter, extension, installTarget, out IReadOnlyList<string>? queryIds, out string? errorMessage) || queryIds!.Count == 0)
+			{
+				return new InstallationVerification(new ToolExtensionInstallResult(false, $"Installation verification failed: {errorMessage ?? "No extension query id configured."}") { ErrorKind = ToolboxTelemetryErrorKind.InvalidConfiguration }, null);
+			}
+
+			ConfiguredExtensionQueryResult queryResult = await QueryInstalledExtensionsWithTimeoutAsync(adapter, extension, installTarget, cancellationToken);
+			if (queryResult.State != null)
+			{
+				return new InstallationVerification(new ToolExtensionInstallResult(false, $"Installation verification failed: {queryResult.State.Message}")
+				{
+					ExitCode = queryResult.ExitCode,
+					ErrorKind = queryResult.ErrorKind,
+				}, null);
+			}
+			if (!queryResult.InstalledExtensions.TryGetValue(queryIds[0], out string? installedVersion))
+			{
+				return new InstallationVerification(new ToolExtensionInstallResult(false, $"Installation verification failed: the host did not report {queryIds[0]} as installed.")
+				{
+					ExitCode = queryResult.ExitCode,
+					ErrorKind = ToolboxTelemetryErrorKind.Unknown,
+				}, null);
+			}
+			if (!IsInstalledVersionAccepted(adapter, extension.Version, installedVersion))
+			{
+				string reportedVersion = String.IsNullOrWhiteSpace(installedVersion) ? "unknown" : installedVersion;
+				return new InstallationVerification(new ToolExtensionInstallResult(false, $"Installation verification failed: installed version {reportedVersion}, expected {extension.Version}.")
+				{
+					ExitCode = queryResult.ExitCode,
+					ErrorKind = ToolboxTelemetryErrorKind.Unknown,
+				}, installedVersion);
+			}
+
+			return new InstallationVerification(null, installedVersion);
+		}
+
+		static bool IsInstalledVersionAccepted(ToolExtensionHostAdapterDeploySettings adapter, string? expectedVersion, string installedVersion)
+		{
+			if (String.IsNullOrWhiteSpace(expectedVersion) || String.Equals(installedVersion, expectedVersion, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+			return adapter.AcceptNewerVersions
+				&& SemVer.TryParse(installedVersion, out SemVer installed)
+				&& SemVer.TryParse(expectedVersion, out SemVer expected)
+				&& installed >= expected;
 		}
 
 		public async Task<ToolExtensionInstallResult> UninstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
@@ -427,7 +516,11 @@ namespace UnrealToolbox
 			cancellationToken.ThrowIfCancellationRequested();
 			if (!TryCreateQueryCacheKey(adapter, extension, installTarget, out string? cacheKey, out string? errorMessage))
 			{
-				return new ConfiguredExtensionQueryResult(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), ToolExtensionState.Unknown(errorMessage ?? "Query cache key could not be created."));
+				return new ConfiguredExtensionQueryResult(
+					new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+					ToolExtensionState.Unknown(errorMessage ?? "Query cache key could not be created."),
+					ToolboxTelemetryErrorKind.InvalidConfiguration,
+					null);
 			}
 
 			string queryCacheKey = cacheKey!;
@@ -437,7 +530,7 @@ namespace UnrealToolbox
 				DateTimeOffset now = DateTimeOffset.UtcNow;
 				if (!_queryCache.TryGetValue(queryCacheKey, out cachedQuery) || (cachedQuery.QueryTask.IsCompleted && now - cachedQuery.CreatedAtUtc > _queryCacheDuration))
 				{
-					cachedQuery = new CachedQueryTask(now, QueryInstalledExtensionsWithTimeoutAsync(adapter, extension, installTarget));
+					cachedQuery = new CachedQueryTask(now, QueryInstalledExtensionsWithTimeoutAsync(adapter, extension, installTarget, CancellationToken.None));
 					_queryCache[queryCacheKey] = cachedQuery;
 				}
 			}
@@ -445,18 +538,21 @@ namespace UnrealToolbox
 			return await cachedQuery.QueryTask.WaitAsync(cancellationToken);
 		}
 
-		async Task<ConfiguredExtensionQueryResult> QueryInstalledExtensionsWithTimeoutAsync(ToolExtensionHostAdapterDeploySettings adapter, ToolExtensionInfo extension, string? installTarget)
+		async Task<ConfiguredExtensionQueryResult> QueryInstalledExtensionsWithTimeoutAsync(ToolExtensionHostAdapterDeploySettings adapter, ToolExtensionInfo extension, string? installTarget, CancellationToken cancellationToken)
 		{
-			using CancellationTokenSource timeoutSource = new CancellationTokenSource(_queryTimeout);
+			using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			timeoutSource.CancelAfter(_queryTimeout);
 			try
 			{
 				return await QueryInstalledExtensionsAsync(adapter, extension, installTarget, timeoutSource.Token);
 			}
-			catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested)
+			catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
 			{
 				return new ConfiguredExtensionQueryResult(
 					new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
-					ToolExtensionState.Unknown("Host query timed out."));
+					ToolExtensionState.Unknown("Host query timed out."),
+					ToolboxTelemetryErrorKind.Timeout,
+					null);
 			}
 		}
 
@@ -466,27 +562,43 @@ namespace UnrealToolbox
 			if (!String.IsNullOrWhiteSpace(result.ErrorMessage))
 			{
 				string operationName = GetOperationName(adapter.Query, "Query");
-				return new ConfiguredExtensionQueryResult(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), ToolExtensionState.Unknown($"{operationName}: {result.ErrorMessage}"));
+				return new ConfiguredExtensionQueryResult(
+					new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+					ToolExtensionState.Unknown($"{operationName}: {result.ErrorMessage}"),
+					ToolboxTelemetryErrorKind.InvalidConfiguration,
+					null);
 			}
 			if (!result.Started)
 			{
 				string details = String.IsNullOrWhiteSpace(result.ProcessResult.StartErrorMessage) ? "." : $": {result.ProcessResult.StartErrorMessage.Trim()}";
-				return new ConfiguredExtensionQueryResult(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), ToolExtensionState.ProviderMissing($"Host command was not found{details}"));
+				return new ConfiguredExtensionQueryResult(
+					new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+					ToolExtensionState.ProviderMissing($"Host command was not found{details}"),
+					ToolboxTelemetryErrorKind.MissingHost,
+					null);
 			}
 			if (!IsSuccessExitCode(adapter.Query, result.ProcessResult.ExitCode))
 			{
 				string operationName = GetOperationName(adapter.Query, "Query");
 				string error = $"{operationName} failed with exit code {result.ProcessResult.ExitCode}{GetProcessDetails(result.ProcessResult)}";
 				_logger.LogWarning("Tool Extension query failed: {Message}", error);
-				return new ConfiguredExtensionQueryResult(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), ToolExtensionState.Unknown(error));
+				return new ConfiguredExtensionQueryResult(
+					new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+					ToolExtensionState.Unknown(error),
+					ToolboxTelemetryErrorKind.ProcessFailed,
+					result.ProcessResult.ExitCode);
 			}
 
-			if (!TryParseInstalledExtensions(adapter.Query, adapter, extension, installTarget, result.ProcessResult.StandardOutput, out IReadOnlyDictionary<string, string>? installedExtensions, out string? errorMessage))
+			if (!TryParseInstalledExtensions(adapter.Query, adapter, extension, installTarget, result.ProcessResult.StandardOutput, out IReadOnlyDictionary<string, string>? installedExtensions, out string? errorMessage, out ToolboxTelemetryErrorKind errorKind))
 			{
-				return new ConfiguredExtensionQueryResult(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), ToolExtensionState.Unknown(errorMessage ?? "Query output could not be parsed."));
+				return new ConfiguredExtensionQueryResult(
+					new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+					ToolExtensionState.Unknown(errorMessage ?? "Query output could not be parsed."),
+					errorKind,
+					result.ProcessResult.ExitCode);
 			}
 
-			return new ConfiguredExtensionQueryResult(installedExtensions!, null);
+			return new ConfiguredExtensionQueryResult(installedExtensions!, null, ToolboxTelemetryErrorKind.None, result.ProcessResult.ExitCode);
 		}
 
 		static bool TryCreateQueryCacheKey(ToolExtensionHostAdapterDeploySettings adapter, ToolExtensionInfo extension, string? installTarget, out string? cacheKey, out string? errorMessage)
@@ -576,14 +688,14 @@ namespace UnrealToolbox
 				{
 					return new CommandRunResult(false, new ToolExtensionProcessResult(-1, false, null), errorMessage ?? "Profile arguments could not be expanded.");
 				}
-				if (IsWindowsCommandShell(command.FileName) && arguments.Any(ContainsCommandShellMetacharacter))
+				if (IsWindowsCommandShell(command.FileName) && arguments.Any(ToolExtensionProcessRunner.ContainsCommandShellMetacharacter))
 				{
 					argumentValidationError = "Command arguments contain characters that are unsafe for cmd.exe.";
 					lastStartErrorMessage = argumentValidationError;
 					continue;
 				}
 
-				ToolExtensionProcessResult result = await _processRunner.RunAsync(command.FileName, arguments, cancellationToken);
+				ToolExtensionProcessResult result = await _processRunner.RunAsync(command.FileName, arguments, command.UseNativeBatchArgumentQuoting, cancellationToken);
 				if (!result.Started)
 				{
 					lastStartErrorMessage = result.StartErrorMessage;
@@ -738,7 +850,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		static bool TryParseInstalledExtensions(ToolExtensionCommandDeploySettings query, ToolExtensionHostAdapterDeploySettings adapter, ToolExtensionInfo extension, string? installTarget, string output, out IReadOnlyDictionary<string, string>? installedExtensions, out string? errorMessage)
+		static bool TryParseInstalledExtensions(ToolExtensionCommandDeploySettings query, ToolExtensionHostAdapterDeploySettings adapter, ToolExtensionInfo extension, string? installTarget, string output, out IReadOnlyDictionary<string, string>? installedExtensions, out string? errorMessage, out ToolboxTelemetryErrorKind errorKind)
 		{
 			installedExtensions = null;
 			errorMessage = null;
@@ -746,14 +858,16 @@ namespace UnrealToolbox
 			if (String.Equals(query.Parser, "idVersionLines", StringComparison.OrdinalIgnoreCase))
 			{
 				installedExtensions = ParseIdVersionLines(output);
+				errorKind = ToolboxTelemetryErrorKind.None;
 				return true;
 			}
 			if (String.Equals(query.Parser, "jsonArray", StringComparison.OrdinalIgnoreCase))
 			{
-				return TryParseJsonArray(query, adapter, extension, installTarget, output, out installedExtensions, out errorMessage);
+				return TryParseJsonArray(query, adapter, extension, installTarget, output, out installedExtensions, out errorMessage, out errorKind);
 			}
 
 			errorMessage = $"Unsupported query parser {query.Parser}.";
+			errorKind = ToolboxTelemetryErrorKind.InvalidConfiguration;
 			return false;
 		}
 
@@ -774,11 +888,12 @@ namespace UnrealToolbox
 			return installedExtensions;
 		}
 
-		static bool TryParseJsonArray(ToolExtensionCommandDeploySettings query, ToolExtensionHostAdapterDeploySettings adapter, ToolExtensionInfo extension, string? installTarget, string output, out IReadOnlyDictionary<string, string>? installedExtensions, out string? errorMessage)
+		static bool TryParseJsonArray(ToolExtensionCommandDeploySettings query, ToolExtensionHostAdapterDeploySettings adapter, ToolExtensionInfo extension, string? installTarget, string output, out IReadOnlyDictionary<string, string>? installedExtensions, out string? errorMessage, out ToolboxTelemetryErrorKind errorKind)
 		{
 			Dictionary<string, string> items = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 			installedExtensions = items;
 			errorMessage = null;
+			errorKind = ToolboxTelemetryErrorKind.Unknown;
 
 			JsonDocument document;
 			try
@@ -821,6 +936,7 @@ namespace UnrealToolbox
 					{
 						if (errorMessage != null)
 						{
+							errorKind = ToolboxTelemetryErrorKind.InvalidConfiguration;
 							return false;
 						}
 						continue;
@@ -854,6 +970,7 @@ namespace UnrealToolbox
 					return false;
 				}
 			}
+			errorKind = ToolboxTelemetryErrorKind.None;
 			return true;
 		}
 
@@ -905,12 +1022,11 @@ namespace UnrealToolbox
 			return name.Equals("cmd", StringComparison.OrdinalIgnoreCase) || name.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase);
 		}
 
-		static bool ContainsCommandShellMetacharacter(string argument)
-			=> argument.IndexOfAny(s_commandShellMetacharacters) >= 0;
+		record class InstallationVerification(ToolExtensionInstallResult? Failure, string? InstalledVersion);
 
 		record class CommandRunResult(bool Started, ToolExtensionProcessResult ProcessResult, string? ErrorMessage = null);
 
-		record class ConfiguredExtensionQueryResult(IReadOnlyDictionary<string, string> InstalledExtensions, ToolExtensionState? State);
+		record class ConfiguredExtensionQueryResult(IReadOnlyDictionary<string, string> InstalledExtensions, ToolExtensionState? State, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode);
 
 		record class InstalledExtensionMatch(string Id, string Version, bool IsAlternate);
 

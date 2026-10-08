@@ -255,7 +255,9 @@ namespace UnrealToolbox
 					? await _manager.InstallHostAsync(_extension, CancellationToken.None)
 					: actionKind == ToolExtensionActionKind.UninstallExtension
 						? await _manager.UninstallAsync(_extension, CancellationToken.None)
-						: await _manager.InstallAsync(_extension, CancellationToken.None);
+						: actionKind == ToolExtensionActionKind.UpdateExtension
+							? await _manager.UpdateAsync(_extension, CancellationToken.None)
+							: await _manager.InstallAsync(_extension, CancellationToken.None);
 				success = result.Success;
 				errorKind = result.ErrorKind;
 				exitCode = result.ExitCode;

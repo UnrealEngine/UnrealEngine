@@ -100,6 +100,55 @@ namespace UnrealToolbox.Tests
 			Assert.False(failure.TryGetProperty("exception", out _));
 		}
 
+		[Theory]
+		[InlineData("missingHost", "MissingHost", null, "missingHost")]
+		[InlineData("timeout", "Timeout", null, "timeout")]
+		[InlineData("processFailed", "ProcessFailed", 17, "processFailed")]
+		public async Task PostInstallVerificationFailureReportsBoundedSentryContext(string failureType, string expectedErrorKind, int? expectedExitCode, string expectedSentryErrorKind)
+		{
+			using SentryTestScope scope = new SentryTestScope();
+			ScriptedProcessRunner runner = new ScriptedProcessRunner { WaitForQueryCancellation = failureType == "timeout" };
+			runner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			// Install completes before the verification query fails.
+			runner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			if (failureType == "missingHost")
+			{
+				runner.Results.Enqueue(new ToolExtensionProcessResult(-1, false, SecretDetail));
+			}
+			else if (failureType == "processFailed")
+			{
+				runner.Results.Enqueue(new ToolExtensionProcessResult(17, true, null, "", SecretDetail));
+			}
+			using ServiceProvider services = CreateServices(runner, scope.Sentry, failureType == "timeout" ? TimeSpan.FromMilliseconds(50) : null);
+
+			ToolExtensionInstallResult result = await services.GetRequiredService<IToolExtensionManager>()
+				.InstallAsync(CreateExtension(), CancellationToken.None)
+				.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.False(result.Success);
+			Assert.Equal(Enum.Parse<ToolboxTelemetryErrorKind>(expectedErrorKind, ignoreCase: false), result.ErrorKind);
+			Assert.Equal(expectedExitCode, result.ExitCode);
+			if (failureType != "timeout")
+			{
+				Assert.Contains("synthetic-secret-marker", result.Message, StringComparison.Ordinal);
+			}
+			await scope.FlushAsync();
+
+			JsonElement failure = Assert.Single(scope.Transport.Events);
+			JsonElement context = failure.GetProperty("contexts").GetProperty("toolExtension.install");
+			Assert.Equal(expectedSentryErrorKind, context.GetProperty("errorKind").GetString());
+			if (expectedExitCode.HasValue)
+			{
+				Assert.Equal(expectedExitCode.Value, context.GetProperty("exitCode").GetInt32());
+			}
+			else
+			{
+				Assert.False(context.TryGetProperty("exitCode", out _));
+			}
+			Assert.DoesNotContain("synthetic-secret-marker", failure.GetRawText(), StringComparison.Ordinal);
+			Assert.False(failure.TryGetProperty("exception", out _));
+		}
+
 		[Fact]
 		public async Task HostSetupFailureCreatesIssueWithoutSendingSetupUrl()
 		{
@@ -164,6 +213,9 @@ namespace UnrealToolbox.Tests
 		{
 			using SentryTestScope scope = new SentryTestScope();
 			ScriptedProcessRunner runner = new ScriptedProcessRunner();
+			runner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			runner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			runner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, "[{\"id\":\"sample-plugin\",\"version\":\"1.2.3\"}]"));
 			using ServiceProvider services = CreateServices(runner, scope.Sentry);
 			IToolExtensionManager manager = services.GetRequiredService<IToolExtensionManager>();
 			ToolExtensionInfo extension = CreateExtension();
@@ -260,7 +312,7 @@ namespace UnrealToolbox.Tests
 			Management = "install",
 		};
 
-		static ServiceProvider CreateServices(ScriptedProcessRunner runner, ToolboxSentry sentry)
+		static ServiceProvider CreateServices(ScriptedProcessRunner runner, ToolboxSentry sentry, TimeSpan? queryTimeout = null)
 		{
 			ToolExtensionHostInfo host = new ToolExtensionHostInfo
 			{
@@ -292,7 +344,20 @@ namespace UnrealToolbox.Tests
 			services.AddSingleton<IReadOnlyList<ToolExtensionHostInfo>>(new[] { host });
 			services.AddSingleton(new ToolExtensionHostRegistry(new[] { host }));
 			services.AddLogging();
-			services.AddSingleton<IToolExtensionProvider, ConfiguredToolExtensionProvider>();
+			if (queryTimeout.HasValue)
+			{
+				services.AddSingleton<IToolExtensionProvider>(new ConfiguredToolExtensionProvider(
+					runner,
+					NullToolExtensionInstallStateStore.Instance,
+					new[] { host },
+					NullLogger<ConfiguredToolExtensionProvider>.Instance,
+					TimeSpan.FromSeconds(30),
+					queryTimeout.Value));
+			}
+			else
+			{
+				services.AddSingleton<IToolExtensionProvider, ConfiguredToolExtensionProvider>();
+			}
 			services.AddSingleton<IToolExtensionManager, ToolExtensionManager>();
 			return services.BuildServiceProvider();
 		}
@@ -302,16 +367,23 @@ namespace UnrealToolbox.Tests
 			public Queue<ToolExtensionProcessResult> Results { get; } = new Queue<ToolExtensionProcessResult>();
 			public ToolExtensionProcessResult OpenResult { get; init; } = new ToolExtensionProcessResult(0, true, null);
 			public Exception? Failure { get; init; }
+			public bool WaitForQueryCancellation { get; init; }
 			public int RunCount { get; private set; }
 			public CancellationToken LastToken { get; private set; }
 
-			public Task<ToolExtensionProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+			public async Task<ToolExtensionProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
 			{
 				RunCount++;
 				LastToken = cancellationToken;
-				return Failure != null
-					? Task.FromException<ToolExtensionProcessResult>(Failure)
-					: Task.FromResult(Results.Count > 0 ? Results.Dequeue() : new ToolExtensionProcessResult(0, true, null, "[]"));
+				if (Failure != null)
+				{
+					throw Failure;
+				}
+				if (WaitForQueryCancellation && arguments.Count == 1 && arguments[0] == "list")
+				{
+					await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+				}
+				return Results.Count > 0 ? Results.Dequeue() : new ToolExtensionProcessResult(0, true, null, "[]");
 			}
 
 			public Task<ToolExtensionProcessResult> OpenUrlAsync(string url, CancellationToken cancellationToken) => Task.FromResult(OpenResult);

@@ -43,15 +43,19 @@ namespace UnrealToolbox.Tests
 			DirectoryReference.CreateDirectory(packageFile.Directory);
 			FileReference.WriteAllBytes(packageFile, Array.Empty<byte>());
 			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, "sample-extension@1.2.3"));
 			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
 			ToolExtensionInfo extension = MakePackageExtension("Extensions/helper.package", profile: "Toolbox");
 
 			ToolExtensionInstallResult result = await provider.InstallAsync(extension, CancellationToken.None);
 
 			Assert.True(result.Success);
-			ProcessCall call = Assert.Single(processRunner.Calls);
+			Assert.Equal(2, processRunner.Calls.Count);
+			ProcessCall call = processRunner.Calls[0];
 			Assert.Equal("line-host", call.FileName);
 			Assert.Equal(new[] { "--install-extension", packageFile.FullName, "--profile", "Toolbox" }, call.Arguments);
+			Assert.Equal(new[] { "--list-extensions", "--show-versions", "--profile", "Toolbox" }, processRunner.Calls[1].Arguments);
 			Assert.Equal(0, result.ExitCode);
 			Assert.Equal(ToolboxTelemetryErrorKind.None, result.ErrorKind);
 		}
@@ -71,6 +75,8 @@ namespace UnrealToolbox.Tests
 		public void ExtensionActionSuccessRecordsProductionProviderExitCode()
 		{
 			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, "publisher.extension@1.2.3"));
 			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
 			ToolExtensionManager manager = new ToolExtensionManager(new[] { provider }, processRunner,
 				new ToolExtensionHostRegistry(new[] { MakeLineHostInfo("https://example.invalid/setup") }));
@@ -271,31 +277,501 @@ namespace UnrealToolbox.Tests
 		public async Task ConfiguredProviderInstallsMarketplaceExtensionWithVersion()
 		{
 			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, "publisher.extension@1.2.3"));
 			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
 			ToolExtensionInfo extension = MakeEditorExtension("publisher.extension", "1.2.3");
 
 			ToolExtensionInstallResult result = await provider.InstallAsync(extension, CancellationToken.None);
 
 			Assert.True(result.Success);
-			ProcessCall call = Assert.Single(processRunner.Calls);
+			Assert.Equal(2, processRunner.Calls.Count);
+			ProcessCall call = processRunner.Calls[0];
 			Assert.Equal(new[] { "--install-extension", "publisher.extension@1.2.3" }, call.Arguments);
+			Assert.Equal(new[] { "--list-extensions", "--show-versions" }, processRunner.Calls[1].Arguments);
 		}
 
 		[Fact]
 		public async Task ConfiguredProviderInstallsJsonPluginThroughCommandPipeline()
 		{
 			FakeProcessRunner processRunner = new FakeProcessRunner();
-			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
-			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", null);
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, "Marketplace already registered. Skipping clone."));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.2.3"));
+			MemoryToolExtensionInstallStateStore stateStore = new MemoryToolExtensionInstallStateStore();
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner, stateStore);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
 
 			ToolExtensionInstallResult result = await provider.InstallAsync(extension, CancellationToken.None);
 
 			Assert.True(result.Success);
-			Assert.Equal(2, processRunner.Calls.Count);
+			Assert.Equal(4, processRunner.Calls.Count);
 			Assert.Equal("sample-plugin-host", processRunner.Calls[0].FileName);
 			Assert.Equal(new[] { "plugin", "marketplace", "add", "https://example.invalid/sample-marketplace.git" }, processRunner.Calls[0].Arguments);
 			Assert.Equal("sample-plugin-host", processRunner.Calls[1].FileName);
-			Assert.Equal(new[] { "plugin", "install", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[1].Arguments);
+			Assert.Equal(new[] { "plugin", "marketplace", "update", "sample-marketplace" }, processRunner.Calls[1].Arguments);
+			Assert.Equal(new[] { "plugin", "install", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[2].Arguments);
+			Assert.Equal(new[] { "plugin", "list", "--json" }, processRunner.Calls[3].Arguments);
+			Assert.Equal("1.2.3", stateStore.GetRecord(extension)?.Version);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ConfiguredProviderStopsWhenMarketplaceRefreshFails(bool update)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			if (update)
+			{
+				processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.0.0"));
+			}
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(17, true, null, "", "marketplace unavailable"));
+			MemoryToolExtensionInstallStateStore stateStore = new MemoryToolExtensionInstallStateStore();
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner, stateStore);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+
+			ToolExtensionInstallResult result = update
+				? await provider.UpdateAsync(extension, CancellationToken.None)
+				: await provider.InstallAsync(extension, CancellationToken.None);
+
+			Assert.False(result.Success);
+			Assert.Equal("Refresh plugin marketplace failed with exit code 17: marketplace unavailable", result.Message);
+			Assert.Equal(17, result.ExitCode);
+			Assert.Equal(update ? 3 : 2, processRunner.Calls.Count);
+			Assert.Equal(new[] { "plugin", "marketplace", "update", "sample-marketplace" }, processRunner.Calls[^1].Arguments);
+			Assert.Null(stateStore.GetRecord(extension));
+		}
+
+		[Fact]
+		public async Task ConfiguredProviderUpdatesJsonPluginAndVerifiesFreshVersion()
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.0.0"));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.0.0"));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.2.3"));
+			MemoryToolExtensionInstallStateStore stateStore = new MemoryToolExtensionInstallStateStore();
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner, stateStore);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+			Assert.Equal(ToolExtensionStateKind.UpdateAvailable, (await provider.GetStateAsync(extension, CancellationToken.None)).Kind);
+
+			ToolExtensionInstallResult result = await provider.UpdateAsync(extension, CancellationToken.None);
+
+			Assert.True(result.Success);
+			Assert.Equal(6, processRunner.Calls.Count);
+			Assert.Equal(new[] { "plugin", "list", "--json" }, processRunner.Calls[1].Arguments);
+			Assert.Equal(new[] { "plugin", "marketplace", "update", "sample-marketplace" }, processRunner.Calls[3].Arguments);
+			Assert.Equal(new[] { "plugin", "update", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[4].Arguments);
+			Assert.Equal(new[] { "plugin", "list", "--json" }, processRunner.Calls[5].Arguments);
+			Assert.Equal("1.2.3", stateStore.GetRecord(extension)?.Version);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ConfiguredProviderInstallsMissingPluginWhenUpdateIsRequested(bool hasLegacyIdentity)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, "[]"));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.2.3"));
+			MemoryToolExtensionInstallStateStore stateStore = new MemoryToolExtensionInstallStateStore();
+			ToolExtensionHostInfo hostInfo = MakeJsonHostInfo("https://example.invalid/json-host");
+			if (hasLegacyIdentity)
+			{
+				hostInfo.Adapter!.Query!.AlternateIdTemplates.Add("$(id)@alternate-marketplace");
+			}
+			else
+			{
+				hostInfo.Adapter!.Uninstall = null;
+			}
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, stateStore, new[] { hostInfo }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+
+			ToolExtensionInstallResult result = await provider.UpdateAsync(extension, CancellationToken.None);
+
+			Assert.True(result.Success);
+			Assert.Equal("Installed.", result.Message);
+			Assert.Equal(5, processRunner.Calls.Count);
+			Assert.Equal(new[] { "plugin", "list", "--json" }, processRunner.Calls[0].Arguments);
+			Assert.Equal(new[] { "plugin", "install", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[3].Arguments);
+			Assert.Equal(new[] { "plugin", "list", "--json" }, processRunner.Calls[4].Arguments);
+			Assert.Equal("1.2.3", stateStore.GetRecord(extension)?.Version);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ConfiguredProviderUsesFreshInstallationStateToChooseUpdateCommand(bool cachedInstalled)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			ToolExtensionProcessResult absent = new ToolExtensionProcessResult(0, true, null, "[]");
+			ToolExtensionProcessResult installed = JsonPluginQueryResult("sample-plugin", "1.0.0");
+			processRunner.Results.Enqueue(cachedInstalled ? installed : absent);
+			processRunner.Results.Enqueue(cachedInstalled ? absent : installed);
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.2.3"));
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+			ToolExtensionStateKind expectedCachedState = cachedInstalled ? ToolExtensionStateKind.UpdateAvailable : ToolExtensionStateKind.NotInstalled;
+			Assert.Equal(expectedCachedState, (await provider.GetStateAsync(extension, CancellationToken.None)).Kind);
+			Assert.Equal(expectedCachedState, (await provider.GetStateAsync(extension, CancellationToken.None)).Kind);
+			Assert.Single(processRunner.Calls);
+
+			ToolExtensionInstallResult result = await provider.UpdateAsync(extension, CancellationToken.None);
+
+			Assert.True(result.Success);
+			Assert.Equal(cachedInstalled ? "Installed." : "Updated.", result.Message);
+			Assert.Equal(6, processRunner.Calls.Count);
+			Assert.Equal(new[] { "plugin", "list", "--json" }, processRunner.Calls[1].Arguments);
+			Assert.Equal(new[] { "plugin", cachedInstalled ? "install" : "update", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[4].Arguments);
+			Assert.Equal(new[] { "plugin", "list", "--json" }, processRunner.Calls[5].Arguments);
+		}
+
+		[Theory]
+		[InlineData(true, 17, "", "auth missing", "ProcessFailed", 17, "exit code 17: auth missing")]
+		[InlineData(true, 0, "not JSON", "", "Unknown", 0, "not valid JSON")]
+		[InlineData(false, -1, "", "", "MissingHost", null, "Host command was not found")]
+		public async Task ConfiguredProviderDoesNotMutateWhenUpdateStateQueryFails(bool started, int queryExitCode, string output, string standardError, string errorKind, int? expectedExitCode, string expectedDetail)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.0.0"));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(queryExitCode, started, started ? null : "missing", output, standardError));
+			MemoryToolExtensionInstallStateStore stateStore = new MemoryToolExtensionInstallStateStore();
+			ToolExtensionInstallRecord oldRecord = new ToolExtensionInstallRecord { Version = "1.0.0", SourceHash = "old-hash" };
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner, stateStore);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+			stateStore.SetRecord(extension, oldRecord);
+			Assert.Equal(ToolExtensionStateKind.UpdateAvailable, (await provider.GetStateAsync(extension, CancellationToken.None)).Kind);
+
+			ToolExtensionInstallResult result = await provider.UpdateAsync(extension, CancellationToken.None);
+
+			Assert.False(result.Success);
+			Assert.Equal(Enum.Parse<ToolboxTelemetryErrorKind>(errorKind), result.ErrorKind);
+			Assert.Equal(expectedExitCode, result.ExitCode);
+			Assert.Contains("Update state query failed:", result.Message, StringComparison.Ordinal);
+			Assert.Contains(expectedDetail, result.Message, StringComparison.Ordinal);
+			Assert.Equal(2, processRunner.Calls.Count);
+			Assert.All(processRunner.Calls, call => Assert.Equal(new[] { "plugin", "list", "--json" }, call.Arguments));
+			Assert.Same(oldRecord, stateStore.GetRecord(extension));
+		}
+
+		[Fact]
+		public async Task ConfiguredProviderBoundsUpdateStateQueryBeforeMutation()
+		{
+			BlockingProcessRunner processRunner = new BlockingProcessRunner();
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, NullToolExtensionInstallStateStore.Instance, new[] { MakeJsonHostInfo("https://example.invalid/json-host") }, NullLogger<ConfiguredToolExtensionProvider>.Instance, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(50));
+
+			ToolExtensionInstallResult result = await provider.UpdateAsync(MakeJsonPluginExtension("sample-plugin", "1.2.3"), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.False(result.Success);
+			Assert.Equal(ToolboxTelemetryErrorKind.Timeout, result.ErrorKind);
+			Assert.Null(result.ExitCode);
+			Assert.Equal("Update state query failed: Host query timed out.", result.Message);
+			Assert.True(processRunner.CancellationObserved);
+			Assert.Equal(1, processRunner.RunCount);
+		}
+
+		[Fact]
+		public async Task ConfiguredProviderCancelsUpdateStateQueryBeforeMutation()
+		{
+			BlockingProcessRunner processRunner = new BlockingProcessRunner();
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, NullToolExtensionInstallStateStore.Instance, new[] { MakeJsonHostInfo("https://example.invalid/json-host") }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+			using CancellationTokenSource cancellationSource = new CancellationTokenSource();
+			Task<ToolExtensionInstallResult> update = provider.UpdateAsync(MakeJsonPluginExtension("sample-plugin", "1.2.3"), cancellationSource.Token);
+			await processRunner.StartedTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+			cancellationSource.Cancel();
+
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => update);
+			Assert.True(processRunner.CancellationObserved);
+			Assert.Equal(1, processRunner.RunCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ConfiguredProviderRejectsUnchangedInstalledVersion(bool update)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.2.3"));
+			if (update)
+			{
+				processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.0.0"));
+			}
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.0.0"));
+			MemoryToolExtensionInstallStateStore stateStore = new MemoryToolExtensionInstallStateStore();
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner, stateStore);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+			ToolExtensionInstallRecord oldRecord = new ToolExtensionInstallRecord { Version = "1.0.0", SourceHash = "old-hash" };
+			stateStore.SetRecord(extension, oldRecord);
+			Assert.Equal(ToolExtensionStateKind.Installed, (await provider.GetStateAsync(extension, CancellationToken.None)).Kind);
+
+			ToolExtensionInstallResult result = update
+				? await provider.UpdateAsync(extension, CancellationToken.None)
+				: await provider.InstallAsync(extension, CancellationToken.None);
+
+			Assert.False(result.Success);
+			Assert.Equal(ToolboxTelemetryErrorKind.Unknown, result.ErrorKind);
+			Assert.Equal(0, result.ExitCode);
+			Assert.Equal("Installation verification failed: installed version 1.0.0, expected 1.2.3.", result.Message);
+			Assert.Same(oldRecord, stateStore.GetRecord(extension));
+			Assert.Equal(update ? 6 : 5, processRunner.Calls.Count);
+		}
+
+		[Theory]
+		[InlineData(false, "1.10.0")]
+		[InlineData(true, "1.10.0")]
+		[InlineData(false, "1.2.3+host.1")]
+		[InlineData(true, "1.2.3+host.1")]
+		public async Task ConfiguredProviderAcceptsNewerMarketplaceVersionForInstallAndUpdate(bool update, string installedVersion)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			if (update)
+			{
+				processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.0.0"));
+			}
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", installedVersion));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", installedVersion));
+			ToolExtensionHostInfo hostInfo = MakeJsonHostInfo("https://example.invalid/json-host");
+			hostInfo.Adapter!.AcceptNewerVersions = true;
+			MemoryToolExtensionInstallStateStore stateStore = new MemoryToolExtensionInstallStateStore();
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, stateStore, new[] { hostInfo }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+
+			ToolExtensionInstallResult result = update
+				? await provider.UpdateAsync(extension, CancellationToken.None)
+				: await provider.InstallAsync(extension, CancellationToken.None);
+
+			Assert.True(result.Success, result.Message);
+			Assert.Equal(installedVersion, stateStore.GetRecord(extension)?.Version);
+			Assert.Equal(ToolExtensionStateKind.Installed, (await provider.GetStateAsync(extension, CancellationToken.None)).Kind);
+			Assert.Equal(new[] { "plugin", update ? "update" : "install", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[update ? 3 : 2].Arguments);
+		}
+
+		[Theory]
+		[InlineData("1.10.0")]
+		[InlineData("1.2.3+host.1")]
+		public async Task ConfiguredProviderKeepsExactVersionForPinnedHosts(string installedVersion)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", installedVersion));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", installedVersion));
+			MemoryToolExtensionInstallStateStore stateStore = new MemoryToolExtensionInstallStateStore();
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner, stateStore);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+
+			ToolExtensionInstallResult result = await provider.InstallAsync(extension, CancellationToken.None);
+
+			Assert.False(result.Success);
+			Assert.Contains($"installed version {installedVersion}, expected 1.2.3", result.Message, StringComparison.Ordinal);
+			Assert.Null(stateStore.GetRecord(extension));
+			Assert.Equal(ToolExtensionStateKind.UpdateAvailable, (await provider.GetStateAsync(extension, CancellationToken.None)).Kind);
+		}
+
+		[Theory]
+		[InlineData("1.10.0", true)]
+		[InlineData("1.2.3+host.1", true)]
+		[InlineData("1.0.0", false)]
+		[InlineData("1.2.3-preview.1", false)]
+		[InlineData("", false)]
+		[InlineData("unknown", false)]
+		public async Task ConfiguredProviderProtectsLegacyUntilMinimumVersionIsVerified(string installedVersion, bool expectedSuccess)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, "[{\"id\":\"sample-plugin@alternate-marketplace\",\"scope\":\"user\",\"version\":\"1.0.0\"}]"));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", installedVersion));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			ToolExtensionHostInfo hostInfo = MakeJsonHostInfo("https://example.invalid/json-host");
+			hostInfo.Adapter!.AcceptNewerVersions = true;
+			hostInfo.Adapter.Query!.AlternateIdTemplates.Add("$(id)@alternate-marketplace");
+			MemoryToolExtensionInstallStateStore stateStore = new MemoryToolExtensionInstallStateStore();
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, stateStore, new[] { hostInfo }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+			ToolExtensionInstallRecord oldRecord = new ToolExtensionInstallRecord { Version = "1.0.0" };
+			stateStore.SetRecord(extension, oldRecord);
+
+			ToolExtensionInstallResult result = await provider.UpdateAsync(extension, CancellationToken.None);
+
+			Assert.Equal(expectedSuccess, result.Success);
+			Assert.Equal(expectedSuccess ? 6 : 5, processRunner.Calls.Count);
+			if (expectedSuccess)
+			{
+				Assert.Equal(new[] { "plugin", "uninstall", "sample-plugin@alternate-marketplace", "--scope", "user", "-y" }, processRunner.Calls[5].Arguments);
+				Assert.Equal(installedVersion, stateStore.GetRecord(extension)?.Version);
+			}
+			else
+			{
+				Assert.Equal(ToolboxTelemetryErrorKind.Unknown, result.ErrorKind);
+				Assert.Same(oldRecord, stateStore.GetRecord(extension));
+			}
+		}
+
+		[Fact]
+		public async Task ConfiguredProviderUsesConfiguredNativeBatchArgumentQuoting()
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.StartFailures.Add("line-host");
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, "publisher.extension@1.2.3"));
+			ToolExtensionHostInfo hostInfo = MakeLineHostInfo("https://example.invalid/line-host");
+			hostInfo.Adapter!.Commands[1].UseNativeBatchArgumentQuoting = true;
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, NullToolExtensionInstallStateStore.Instance, new[] { hostInfo }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+
+			ToolExtensionInstallResult result = await provider.InstallAsync(MakeEditorExtension("publisher.extension", "1.2.3"), CancellationToken.None);
+
+			if (OperatingSystem.IsWindows())
+			{
+				Assert.True(result.Success);
+				Assert.Equal("cmd.exe", processRunner.Calls[1].FileName);
+				Assert.True(processRunner.Calls[1].UseNativeBatchArgumentQuoting);
+				Assert.False(processRunner.Calls[0].UseNativeBatchArgumentQuoting);
+			}
+			else
+			{
+				Assert.False(result.Success);
+				Assert.Equal(ToolboxTelemetryErrorKind.MissingHost, result.ErrorKind);
+				Assert.Single(processRunner.Calls);
+			}
+		}
+
+		[Theory]
+		[InlineData("[]", "did not report", false)]
+		[InlineData("[]", "did not report", true)]
+		[InlineData("[{\"id\":\"sample-plugin@sample-marketplace\",\"scope\":\"project\",\"version\":\"1.2.3\"}]", "did not report", false)]
+		[InlineData("[{\"id\":\"sample-plugin@sample-marketplace\",\"scope\":\"project\",\"version\":\"1.10.0\"}]", "did not report", true)]
+		[InlineData("[{\"id\":\"sample-plugin@sample-marketplace\",\"scope\":\"user\"}]", "installed version unknown", false)]
+		[InlineData("[{\"id\":\"sample-plugin@sample-marketplace\",\"scope\":\"user\"}]", "installed version unknown", true)]
+		[InlineData("not JSON", "not valid JSON", false)]
+		[InlineData("not JSON", "not valid JSON", true)]
+		public async Task ConfiguredProviderRejectsUnverifiedInstallation(string output, string expectedDetail, bool acceptNewerVersions)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, output));
+			MemoryToolExtensionInstallStateStore stateStore = new MemoryToolExtensionInstallStateStore();
+			ToolExtensionHostInfo hostInfo = MakeJsonHostInfo("https://example.invalid/json-host");
+			hostInfo.Adapter!.AcceptNewerVersions = acceptNewerVersions;
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, stateStore, new[] { hostInfo }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+
+			ToolExtensionInstallResult result = await provider.InstallAsync(extension, CancellationToken.None);
+
+			Assert.False(result.Success);
+			Assert.Equal(ToolboxTelemetryErrorKind.Unknown, result.ErrorKind);
+			Assert.Equal(0, result.ExitCode);
+			Assert.Contains(expectedDetail, result.Message, StringComparison.Ordinal);
+			Assert.Null(stateStore.GetRecord(extension));
+		}
+
+		[Fact]
+		public async Task ConfiguredProviderFallsBackToInstallForHostWithoutUpdateCommand()
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, "publisher.extension@1.2.3"));
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
+
+			ToolExtensionInstallResult result = await provider.UpdateAsync(MakeEditorExtension("publisher.extension", "1.2.3"), CancellationToken.None);
+
+			Assert.True(result.Success);
+			Assert.Equal(new[] { "--install-extension", "publisher.extension@1.2.3" }, processRunner.Calls[0].Arguments);
+			Assert.Equal(new[] { "--list-extensions", "--show-versions" }, processRunner.Calls[1].Arguments);
+		}
+
+		[Fact]
+		public async Task ConfiguredProviderPreservesInstallForHostWithoutQuery()
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			ToolExtensionHostInfo hostInfo = MakeLineHostInfo("https://example.invalid/line-host");
+			hostInfo.Adapter!.Query = null;
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, NullToolExtensionInstallStateStore.Instance, new[] { hostInfo }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+
+			ToolExtensionInstallResult result = await provider.InstallAsync(MakeEditorExtension("publisher.extension", "1.2.3"), CancellationToken.None);
+
+			Assert.True(result.Success);
+			Assert.Equal(new[] { "--install-extension", "publisher.extension@1.2.3" }, Assert.Single(processRunner.Calls).Arguments);
+		}
+
+		[Fact]
+		public async Task ConfiguredProviderPreservesUpdateForHostWithoutQuery()
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			ToolExtensionHostInfo hostInfo = MakeJsonHostInfo("https://example.invalid/json-host");
+			hostInfo.Adapter!.Query = null;
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, NullToolExtensionInstallStateStore.Instance, new[] { hostInfo }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+
+			ToolExtensionInstallResult result = await provider.UpdateAsync(MakeJsonPluginExtension("sample-plugin", "1.2.3"), CancellationToken.None);
+
+			Assert.True(result.Success);
+			Assert.Equal("Updated.", result.Message);
+			Assert.Equal(3, processRunner.Calls.Count);
+			Assert.Equal(new[] { "plugin", "update", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[2].Arguments);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ExtensionUpdateFailurePreservesDetailsAndRetriesUpdate(bool refreshFailure)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.0.0"));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			if (refreshFailure)
+			{
+				processRunner.Results.Enqueue(new ToolExtensionProcessResult(17, true, null, "", "marketplace unavailable"));
+			}
+			else
+			{
+				processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+				processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+				processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.0.0"));
+			}
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.0.0"));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.2.3"));
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
+			ToolExtensionManager manager = new ToolExtensionManager(new[] { provider }, processRunner, new ToolExtensionHostRegistry(new[] { MakeJsonHostInfo("https://example.invalid/setup") }));
+			using ToolExtensionItemViewModel viewModel = new ToolExtensionItemViewModel(MakeJsonPluginExtension("sample-plugin", "1.2.3"), manager);
+
+			viewModel.UpdateAsync();
+
+			Assert.Equal("Update failed", viewModel.StatusText);
+			Assert.Contains(refreshFailure ? "marketplace unavailable" : "installed version 1.0.0, expected 1.2.3", viewModel.DetailText, StringComparison.Ordinal);
+			Assert.Equal("Retry", viewModel.ActionText);
+			Assert.True(viewModel.IsActionEnabled);
+			Assert.True(viewModel.MatchesInstalledFilter);
+
+			viewModel.InstallAsync();
+
+			Assert.Equal("Installed", viewModel.StatusText);
+			Assert.False(viewModel.ShowAction);
+			Assert.Equal(refreshFailure ? 1 : 2, processRunner.Calls.Count(x => x.Arguments.SequenceEqual(new[] { "plugin", "update", "sample-plugin@sample-marketplace", "--scope", "user" })));
+			Assert.DoesNotContain(processRunner.Calls, x => x.Arguments.Contains("install"));
 		}
 
 		[Fact]
@@ -472,8 +948,10 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(new[] { "plugin", "uninstall", "sample-plugin@alternate-marketplace", "--scope", "user", "-y" }, processRunner.Calls[1].Arguments);
 		}
 
-		[Fact]
-		public async Task ConfiguredProviderMigratesMatchedAlternateIdAfterInstall()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ConfiguredProviderMigratesMatchedAlternateIdAfterInstall(bool update)
 		{
 			FakeProcessRunner processRunner = new FakeProcessRunner();
 			processRunner.Results.Enqueue(new ToolExtensionProcessResult(
@@ -483,18 +961,204 @@ namespace UnrealToolbox.Tests
 				"""
 				[{ "id": "sample-plugin@alternate-marketplace", "scope": "user", "version": "1.2.3" }]
 				"""));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.2.3"));
 			ToolExtensionHostInfo hostInfo = MakeJsonHostInfo("https://example.invalid/json-host");
 			hostInfo.Adapter!.Query!.AlternateIdTemplates.Add("$(id)@alternate-marketplace");
 			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, NullToolExtensionInstallStateStore.Instance, new[] { hostInfo }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
 
-			ToolExtensionInstallResult result = await provider.InstallAsync(MakeJsonPluginExtension("sample-plugin", "1.2.3"), CancellationToken.None);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+			ToolExtensionInstallResult result = update
+				? await provider.UpdateAsync(extension, CancellationToken.None)
+				: await provider.InstallAsync(extension, CancellationToken.None);
 
 			Assert.True(result.Success);
-			Assert.Equal(4, processRunner.Calls.Count);
+			Assert.Equal(6, processRunner.Calls.Count);
 			Assert.Equal(new[] { "plugin", "list", "--json" }, processRunner.Calls[0].Arguments);
 			Assert.Equal(new[] { "plugin", "marketplace", "add", "https://example.invalid/sample-marketplace.git" }, processRunner.Calls[1].Arguments);
-			Assert.Equal(new[] { "plugin", "install", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[2].Arguments);
-			Assert.Equal(new[] { "plugin", "uninstall", "sample-plugin@alternate-marketplace", "--scope", "user", "-y" }, processRunner.Calls[3].Arguments);
+			Assert.Equal(new[] { "plugin", "marketplace", "update", "sample-marketplace" }, processRunner.Calls[2].Arguments);
+			Assert.Equal(new[] { "plugin", "install", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[3].Arguments);
+			Assert.Equal(new[] { "plugin", "list", "--json" }, processRunner.Calls[4].Arguments);
+			Assert.Equal(new[] { "plugin", "uninstall", "sample-plugin@alternate-marketplace", "--scope", "user", "-y" }, processRunner.Calls[5].Arguments);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ConfiguredProviderPreservesLegacyInstallationWhenVerificationFails(bool update)
+		{
+			ToolExtensionProcessResult legacyQuery = new ToolExtensionProcessResult(0, true, null, "[{\"id\":\"sample-plugin@alternate-marketplace\",\"scope\":\"user\",\"version\":\"1.0.0\"}]");
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(legacyQuery);
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(legacyQuery);
+			MemoryToolExtensionInstallStateStore stateStore = new MemoryToolExtensionInstallStateStore();
+			ToolExtensionHostInfo hostInfo = MakeJsonHostInfo("https://example.invalid/json-host");
+			hostInfo.Adapter!.Query!.AlternateIdTemplates.Add("$(id)@alternate-marketplace");
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, stateStore, new[] { hostInfo }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3");
+
+			ToolExtensionInstallResult result = update
+				? await provider.UpdateAsync(extension, CancellationToken.None)
+				: await provider.InstallAsync(extension, CancellationToken.None);
+
+			Assert.False(result.Success);
+			Assert.Equal(ToolboxTelemetryErrorKind.Unknown, result.ErrorKind);
+			Assert.Equal(0, result.ExitCode);
+			Assert.Contains("did not report sample-plugin@sample-marketplace", result.Message, StringComparison.Ordinal);
+			Assert.DoesNotContain(processRunner.Calls, x => x.Arguments.Contains("uninstall"));
+			Assert.Equal(new[] { "plugin", "install", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[3].Arguments);
+			Assert.Null(stateStore.GetRecord(extension));
+		}
+
+		[Fact]
+		public async Task ConfiguredProviderFailsWhenVerificationQueryFails()
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(17, true, null, "", "host query unavailable"));
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
+
+			ToolExtensionInstallResult result = await provider.InstallAsync(MakeJsonPluginExtension("sample-plugin", "1.2.3"), CancellationToken.None);
+
+			Assert.False(result.Success);
+			Assert.Equal(ToolboxTelemetryErrorKind.ProcessFailed, result.ErrorKind);
+			Assert.Equal(17, result.ExitCode);
+			Assert.Equal("Installation verification failed: Query plugins failed with exit code 17: host query unavailable", result.Message);
+		}
+
+		[Fact]
+		public async Task ConfiguredProviderClassifiesMissingHostDuringInstallationVerification()
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(-1, false, "verification host unavailable"));
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
+
+			ToolExtensionInstallResult result = await provider.InstallAsync(MakeJsonPluginExtension("sample-plugin", "1.2.3"), CancellationToken.None);
+
+			Assert.False(result.Success);
+			Assert.Equal(ToolboxTelemetryErrorKind.MissingHost, result.ErrorKind);
+			Assert.Null(result.ExitCode);
+			Assert.Equal("Installation verification failed: Host command was not found: verification host unavailable", result.Message);
+		}
+
+		[Theory]
+		[InlineData("arguments", "Unknown command token", null)]
+		[InlineData("parser", "Unsupported query parser", 0)]
+		public async Task ConfiguredProviderClassifiesInvalidVerificationQueryConfiguration(string invalidConfiguration, string expectedDetail, int? expectedExitCode)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			ToolExtensionHostInfo hostInfo = MakeJsonHostInfo("https://example.invalid/json-host");
+			if (invalidConfiguration == "arguments")
+			{
+				hostInfo.Adapter!.Query!.Arguments = new List<string> { "$(unknown)" };
+			}
+			else
+			{
+				hostInfo.Adapter!.Query!.Parser = "unsupported";
+			}
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, NullToolExtensionInstallStateStore.Instance, new[] { hostInfo }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+
+			ToolExtensionInstallResult result = await provider.InstallAsync(MakeJsonPluginExtension("sample-plugin", "1.2.3"), CancellationToken.None);
+
+			Assert.False(result.Success);
+			Assert.Equal(ToolboxTelemetryErrorKind.InvalidConfiguration, result.ErrorKind);
+			Assert.Equal(expectedExitCode, result.ExitCode);
+			Assert.Contains(expectedDetail, result.Message, StringComparison.Ordinal);
+		}
+
+		[Fact]
+		public async Task ConfiguredProviderBoundsInstallationVerification()
+		{
+			VerificationBlockingProcessRunner processRunner = new VerificationBlockingProcessRunner();
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, NullToolExtensionInstallStateStore.Instance, new[] { MakeJsonHostInfo("https://example.invalid/json-host") }, NullLogger<ConfiguredToolExtensionProvider>.Instance, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(50));
+
+			ToolExtensionInstallResult result = await provider.InstallAsync(MakeJsonPluginExtension("sample-plugin", "1.2.3"), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.False(result.Success);
+			Assert.Equal(ToolboxTelemetryErrorKind.Timeout, result.ErrorKind);
+			Assert.Null(result.ExitCode);
+			Assert.Equal("Installation verification failed: Host query timed out.", result.Message);
+			Assert.True(processRunner.CancellationObserved);
+		}
+
+		[Fact]
+		public async Task ConfiguredProviderCancelsInstallationVerification()
+		{
+			VerificationBlockingProcessRunner processRunner = new VerificationBlockingProcessRunner();
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, NullToolExtensionInstallStateStore.Instance, new[] { MakeJsonHostInfo("https://example.invalid/json-host") }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+			using CancellationTokenSource cancellationSource = new CancellationTokenSource();
+			Task<ToolExtensionInstallResult> installation = provider.InstallAsync(MakeJsonPluginExtension("sample-plugin", "1.2.3"), cancellationSource.Token);
+			await processRunner.QueryStartedTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+			cancellationSource.Cancel();
+
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => installation);
+			Assert.True(processRunner.CancellationObserved);
+		}
+
+		[Theory]
+		[InlineData("Deploy.json", "1.2.3")]
+		[InlineData("Deploy.PreRelease.json", "1.2.3")]
+		[InlineData("Deploy.json", "1.10.0")]
+		[InlineData("Deploy.PreRelease.json", "1.10.0")]
+		public async Task InternalClaudeProfileRefreshesUpdatesAndVerifiesInstallation(string fileName, string installedVersion)
+		{
+			DirectoryInfo? root = new DirectoryInfo(AppContext.BaseDirectory);
+			while (root != null && !Directory.Exists(Path.Combine(root.FullName, "Engine", "Source", "Programs", "UnrealToolbox")))
+			{
+				root = root.Parent;
+			}
+			Assert.SkipUnless(root != null, "Engine source tree is unavailable.");
+			string profilePath = Path.Combine(root.FullName, "Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", fileName);
+			Assert.SkipUnless(File.Exists(profilePath), $"Restricted profile {fileName} is unavailable.");
+			DeploySettings settings = System.Text.Json.JsonSerializer.Deserialize<DeploySettings>(File.ReadAllText(profilePath), new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+			ToolExtensionHostRegistry registry = ToolExtensionHostRegistry.Create(settings.ToolExtensions);
+			ToolExtensionHostAdapterDeploySettings claudeAdapter = registry.Hosts.Single(host => host.Host == "claudeCode").Adapter!;
+			Assert.True(claudeAdapter.AcceptNewerVersions);
+			Assert.True(claudeAdapter.Commands.Single(command => command.FileName == "cmd.exe").UseNativeBatchArgumentQuoting);
+			ToolExtensionHostAdapterDeploySettings codeAdapter = registry.Hosts.Single(host => host.Host == "vscode").Adapter!;
+			Assert.False(codeAdapter.AcceptNewerVersions);
+			Assert.True(codeAdapter.Commands.Single(command => command.FileName == "cmd.exe").UseNativeBatchArgumentQuoting);
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, "[{\"id\":\"sample-plugin@sample-marketplace\",\"scope\":\"user\",\"version\":\"1.0.0\"}]"));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", installedVersion));
+			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, NullToolExtensionInstallStateStore.Instance, registry.Hosts, NullLogger<ConfiguredToolExtensionProvider>.Instance);
+			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", "1.2.3") with
+			{
+				Host = "claudeCode",
+				Kind = "claudePlugin",
+				Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+				{
+					["marketplaceName"] = "sample-marketplace",
+					["marketplaceUrl"] = "https://example.invalid/marketplace.git",
+				},
+			};
+
+			ToolExtensionInstallResult result = await provider.UpdateAsync(extension, CancellationToken.None);
+
+			Assert.True(result.Success);
+			Assert.Equal(5, processRunner.Calls.Count);
+			Assert.Equal("claude", processRunner.Calls[1].FileName);
+			Assert.Equal(new[] { "plugin", "marketplace", "add", "https://example.invalid/marketplace.git" }, processRunner.Calls[1].Arguments);
+			Assert.Equal(new[] { "plugin", "marketplace", "update", "sample-marketplace" }, processRunner.Calls[2].Arguments);
+			Assert.Equal(new[] { "plugin", "update", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[3].Arguments);
+			Assert.Equal(new[] { "plugin", "list", "--json" }, processRunner.Calls[4].Arguments);
 		}
 
 		[Fact]
@@ -537,6 +1201,7 @@ namespace UnrealToolbox.Tests
 		{
 			FakeProcessRunner processRunner = new FakeProcessRunner();
 			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
 			processRunner.Results.Enqueue(new ToolExtensionProcessResult(1, true, null, "", "Failed to install plugin: plugin not found"));
 			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
 			ToolExtensionInfo extension = MakeJsonPluginExtension("sample-plugin", null);
@@ -545,7 +1210,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.False(result.Success);
 			Assert.Equal("Install plugin failed with exit code 1: Failed to install plugin: plugin not found", result.Message);
-			Assert.Equal(2, processRunner.Calls.Count);
+			Assert.Equal(3, processRunner.Calls.Count);
 		}
 
 		[Fact]
@@ -633,6 +1298,10 @@ namespace UnrealToolbox.Tests
 		public async Task ConfiguredProviderDoesNotOverrideDeployParametersUnlessAllowed()
 		{
 			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(JsonPluginQueryResult("sample-plugin", "1.2.3"));
 			ToolExtensionHostInfo hostInfo = MakeJsonHostInfo("https://example.invalid/json-host");
 			hostInfo.Adapter!.AllowedParameters.Clear();
 			ConfiguredToolExtensionProvider provider = new ConfiguredToolExtensionProvider(processRunner, NullToolExtensionInstallStateStore.Instance, new[] { hostInfo }, NullLogger<ConfiguredToolExtensionProvider>.Instance);
@@ -649,7 +1318,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.True(result.Success);
 			Assert.Equal(new[] { "plugin", "marketplace", "add", "https://example.invalid/sample-marketplace.git" }, processRunner.Calls[0].Arguments);
-			Assert.Equal(new[] { "plugin", "install", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[1].Arguments);
+			Assert.Equal(new[] { "plugin", "install", "sample-plugin@sample-marketplace", "--scope", "user" }, processRunner.Calls[2].Arguments);
 		}
 
 		[Fact]
@@ -695,6 +1364,8 @@ namespace UnrealToolbox.Tests
 		{
 			FakeProcessRunner processRunner = new FakeProcessRunner();
 			processRunner.StartFailures.Add("line-host");
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null));
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(0, true, null, "publisher.extension@1.2.3"));
 			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
 			ToolExtensionInfo extension = MakeEditorExtension("publisher.extension", null);
 
@@ -703,7 +1374,7 @@ namespace UnrealToolbox.Tests
 			if (OperatingSystem.IsWindows())
 			{
 				Assert.True(result.Success);
-				Assert.Equal(new[] { "line-host", "cmd.exe" }, processRunner.Calls.ConvertAll(x => x.FileName));
+				Assert.Equal(new[] { "line-host", "cmd.exe", "line-host", "cmd.exe" }, processRunner.Calls.ConvertAll(x => x.FileName));
 				Assert.Equal(new[] { "/d", "/c", "line-host.cmd", "--install-extension", "publisher.extension" }, processRunner.Calls[1].Arguments);
 			}
 			else
@@ -1170,6 +1841,9 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		static ToolExtensionProcessResult JsonPluginQueryResult(string id, string version)
+			=> new ToolExtensionProcessResult(0, true, null, $"[{{\"id\":\"{id}@sample-marketplace\",\"scope\":\"user\",\"version\":\"{version}\"}}]");
+
 		static ToolExtensionHostAdapterDeploySettings CreateJsonAdapter()
 		{
 			return new ToolExtensionHostAdapterDeploySettings
@@ -1218,11 +1892,21 @@ namespace UnrealToolbox.Tests
 						Name = "Register plugin marketplace",
 						Arguments = new List<string> { "plugin", "marketplace", "add", "$(marketplaceUrl)" },
 					},
+					new ToolExtensionCommandDeploySettings
+					{
+						Name = "Refresh plugin marketplace",
+						Arguments = new List<string> { "plugin", "marketplace", "update", "$(marketplaceName)" },
+					},
 				},
 				Install = new ToolExtensionCommandDeploySettings
 				{
 					Name = "Install plugin",
 					Arguments = new List<string> { "plugin", "install", "$(installTarget)", "--scope", "$(scope)" },
+				},
+				Update = new ToolExtensionCommandDeploySettings
+				{
+					Name = "Update plugin",
+					Arguments = new List<string> { "plugin", "update", "$(installTarget)", "--scope", "$(scope)" },
 				},
 				Uninstall = new ToolExtensionCommandDeploySettings
 				{
@@ -1232,7 +1916,7 @@ namespace UnrealToolbox.Tests
 			};
 		}
 
-		record class ProcessCall(string FileName, IReadOnlyList<string> Arguments);
+		record class ProcessCall(string FileName, IReadOnlyList<string> Arguments, bool UseNativeBatchArgumentQuoting = false);
 
 		sealed class FakeProcessRunner : IToolExtensionProcessRunner
 		{
@@ -1243,8 +1927,11 @@ namespace UnrealToolbox.Tests
 			public Queue<ToolExtensionProcessResult> Results { get; } = new Queue<ToolExtensionProcessResult>();
 
 			public Task<ToolExtensionProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+				=> RunAsync(fileName, arguments, false, cancellationToken);
+
+			public Task<ToolExtensionProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, bool useNativeBatchArgumentQuoting, CancellationToken cancellationToken)
 			{
-				Calls.Add(new ProcessCall(fileName, arguments.ToArray()));
+				Calls.Add(new ProcessCall(fileName, arguments.ToArray(), useNativeBatchArgumentQuoting));
 				if (Failure != null)
 				{
 					return Task.FromException<ToolExtensionProcessResult>(Failure);
@@ -1314,6 +2001,36 @@ namespace UnrealToolbox.Tests
 
 			public void Complete(ToolExtensionProcessResult result)
 				=> _resultCompletion.TrySetResult(result);
+		}
+
+		sealed class VerificationBlockingProcessRunner : IToolExtensionProcessRunner
+		{
+			readonly TaskCompletionSource _queryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public Task QueryStartedTask => _queryStarted.Task;
+			public bool CancellationObserved { get; private set; }
+
+			public async Task<ToolExtensionProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+			{
+				if (!arguments.SequenceEqual(new[] { "plugin", "list", "--json" }))
+				{
+					return new ToolExtensionProcessResult(0, true, null);
+				}
+				_queryStarted.TrySetResult();
+				try
+				{
+					await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+					CancellationObserved = true;
+					throw;
+				}
+				return new ToolExtensionProcessResult(0, true, null, "[]");
+			}
+
+			public Task<ToolExtensionProcessResult> OpenUrlAsync(string url, CancellationToken cancellationToken)
+				=> Task.FromResult(new ToolExtensionProcessResult(0, true, null));
 		}
 
 		sealed class MemoryToolExtensionInstallStateStore : IToolExtensionInstallStateStore

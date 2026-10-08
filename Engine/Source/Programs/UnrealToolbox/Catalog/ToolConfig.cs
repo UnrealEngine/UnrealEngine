@@ -432,39 +432,49 @@ namespace UnrealToolbox
 		/// Resolves an existing executable from the deployment, launch working directory, PATH, and Windows App Paths locations.
 		/// </summary>
 		public static string? ResolveExistingExecutable(string deploymentDirectory, string? launchWorkingDirectory, string fileName)
+			=> ResolveExistingExecutable(deploymentDirectory, launchWorkingDirectory, new[] { fileName });
+
+		/// <summary>
+		/// Searches ordered executable candidates within each deployment, working directory, and PATH location.
+		/// </summary>
+		public static string? ResolveExistingExecutable(string deploymentDirectory, string? launchWorkingDirectory, IReadOnlyList<string> fileNames)
 		{
 			PathEnvironmentReader pathEnvironmentReader = target => Environment.GetEnvironmentVariable("PATH", target);
 			if (OperatingSystem.IsWindows())
 			{
-				return ResolveExistingExecutable(deploymentDirectory, launchWorkingDirectory, fileName, pathEnvironmentReader, ReadAppPathValue);
+				return ResolveExistingExecutable(deploymentDirectory, launchWorkingDirectory, fileNames, pathEnvironmentReader, ReadAppPathValue);
 			}
-			return ResolveExistingExecutable(deploymentDirectory, launchWorkingDirectory, fileName, pathEnvironmentReader, static (_, _, _) => null);
+			return ResolveExistingExecutable(deploymentDirectory, launchWorkingDirectory, fileNames, pathEnvironmentReader, static (_, _, _) => null);
 		}
 
 		internal static string? ResolveExistingExecutable(string deploymentDirectory, string? launchWorkingDirectory, string fileName, PathEnvironmentReader pathEnvironmentReader, AppPathValueReader appPathValueReader)
+			=> ResolveExistingExecutable(deploymentDirectory, launchWorkingDirectory, new[] { fileName }, pathEnvironmentReader, appPathValueReader);
+
+		internal static string? ResolveExistingExecutable(string deploymentDirectory, string? launchWorkingDirectory, IReadOnlyList<string> fileNames, PathEnvironmentReader pathEnvironmentReader, AppPathValueReader appPathValueReader)
 		{
-			if (TryResolveDirectoryExecutable(deploymentDirectory, fileName, out string? executable))
+			string[] executableNames = fileNames.SelectMany(GetExecutableNames).ToArray();
+			if (TryResolveDirectoryExecutable(deploymentDirectory, executableNames, out string? executable))
 			{
 				return executable;
 			}
-			if (launchWorkingDirectory != null && TryResolveDirectoryExecutable(launchWorkingDirectory, fileName, out executable))
+			if (launchWorkingDirectory != null && TryResolveDirectoryExecutable(launchWorkingDirectory, executableNames, out executable))
 			{
 				return executable;
 			}
-			if (TryResolvePathExecutable(fileName, pathEnvironmentReader, out executable))
+			if (TryResolvePathExecutable(executableNames, pathEnvironmentReader, out executable))
 			{
 				return executable;
 			}
-			if (OperatingSystem.IsWindows() && TryResolveAppPathExecutable(fileName, appPathValueReader, out executable))
+			if (OperatingSystem.IsWindows() && TryResolveAppPathExecutable(executableNames, appPathValueReader, out executable))
 			{
 				return executable;
 			}
 			return null;
 		}
 
-		static bool TryResolveDirectoryExecutable(string directory, string fileName, [NotNullWhen(true)] out string? executablePath)
+		static bool TryResolveDirectoryExecutable(string directory, IReadOnlyList<string> executableNames, [NotNullWhen(true)] out string? executablePath)
 		{
-			foreach (string executableName in GetExecutableNames(fileName))
+			foreach (string executableName in executableNames)
 			{
 				string candidate = Path.IsPathFullyQualified(executableName) ? executableName : Path.Combine(directory, executableName);
 				if (Path.IsPathFullyQualified(candidate) && File.Exists(candidate))
@@ -477,10 +487,10 @@ namespace UnrealToolbox
 			return false;
 		}
 
-		static bool TryResolvePathExecutable(string fileName, PathEnvironmentReader pathEnvironmentReader, [NotNullWhen(true)] out string? executablePath)
+		static bool TryResolvePathExecutable(IReadOnlyList<string> executableNames, PathEnvironmentReader pathEnvironmentReader, [NotNullWhen(true)] out string? executablePath)
 		{
 			executablePath = null;
-			if (fileName.Contains('\\', StringComparison.Ordinal) || fileName.Contains('/', StringComparison.Ordinal))
+			if (executableNames.Any(name => name.Contains('\\', StringComparison.Ordinal) || name.Contains('/', StringComparison.Ordinal)))
 			{
 				return false;
 			}
@@ -502,7 +512,7 @@ namespace UnrealToolbox
 
 				foreach (string rawDirectory in pathValue.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
 				{
-					if (TryResolveDirectoryExecutable(rawDirectory.Trim('"'), fileName, out executablePath))
+					if (TryResolveDirectoryExecutable(rawDirectory.Trim('"'), executableNames, out executablePath))
 					{
 						return true;
 					}
@@ -512,15 +522,15 @@ namespace UnrealToolbox
 		}
 
 		[SupportedOSPlatform("windows")]
-		static bool TryResolveAppPathExecutable(string fileName, AppPathValueReader appPathValueReader, [NotNullWhen(true)] out string? executablePath)
+		static bool TryResolveAppPathExecutable(IReadOnlyList<string> executableNames, AppPathValueReader appPathValueReader, [NotNullWhen(true)] out string? executablePath)
 		{
 			executablePath = null;
-			if (fileName.Contains('\\', StringComparison.Ordinal) || fileName.Contains('/', StringComparison.Ordinal))
+			if (executableNames.Any(name => name.Contains('\\', StringComparison.Ordinal) || name.Contains('/', StringComparison.Ordinal)))
 			{
 				return false;
 			}
 
-			foreach (string executableName in GetExecutableNames(fileName))
+			foreach (string executableName in executableNames)
 			{
 				foreach ((RegistryHive hive, RegistryView view) in new[]
 				{

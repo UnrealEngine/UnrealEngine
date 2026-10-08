@@ -75,6 +75,17 @@ namespace UnrealToolbox
 			}, cancellationToken);
 		}
 
+		public Task<ToolExtensionInstallResult> UpdateAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
+		{
+			return RunActionAsync(extension, "update", token =>
+			{
+				IToolExtensionProvider? provider = _providers.FirstOrDefault(x => x.CanInstall(extension));
+				return provider == null
+					? Task.FromResult(new ToolExtensionInstallResult(false, "No provider available.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost })
+					: provider.UpdateAsync(extension, token);
+			}, cancellationToken);
+		}
+
 		public Task<ToolExtensionInstallResult> UninstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
 		{
 			return RunActionAsync(extension, "uninstall", token =>
@@ -224,6 +235,9 @@ namespace UnrealToolbox
 
 		public Task<ToolExtensionInstallResult> InstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
 			=> Task.FromResult(new ToolExtensionInstallResult(false, "No provider available."));
+
+		public Task<ToolExtensionInstallResult> UpdateAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
+			=> InstallAsync(extension, cancellationToken);
 
 		public Task<ToolExtensionInstallResult> UninstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
 			=> Task.FromResult(new ToolExtensionInstallResult(false, "No uninstall provider available."));
