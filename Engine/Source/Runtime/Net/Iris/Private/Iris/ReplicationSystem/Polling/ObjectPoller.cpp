@@ -39,7 +39,7 @@ namespace CVars
 	static FAutoConsoleVariableRef CVarFilterOutNonDirtyPushBasedObjects(
 		TEXT("net.Iris.Poll.FilterOutNonDirtyPushBasedObjects"),
 		bFilterOutNonDirtyPushBasedObjects,
-		TEXT("When true fully push based objects that are not considered to require polling are masked off before the poll loop.")
+		TEXT("When true clean objects that only need to be polled when dirty are masked off before the poll loop.")
 	);
 
 	static bool bEnableVerbosePollProfiling = false;
@@ -193,7 +193,7 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 	
 	FNetBitArray TempObjectsToPoll;
 	
-	// Prepare bitarray with objects to poll, filtering out all fully push based that we can skip. Push model validation needs to visit all objects.
+	// Prepare bitarray with objects to poll, filtering out clean objects that are only polled when dirty. Push model validation needs to visit all objects.
 	const bool bUseFilteredObjectsConsideredForPolling = CVars::bFilterOutNonDirtyPushBasedObjects && bIsIrisPushModelEnabled && !bValidatePushModel;
 	if (bUseFilteredObjectsConsideredForPolling)
 	{
@@ -203,10 +203,10 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 
 		TempObjectsToPoll.Init(InObjectsConsideredForPolling.GetNumBits());
 
-		const FNetBitArrayView ObjectsWithFullPushBasedDirtiness = LocalNetRefHandleManager.GetObjectsWithFullPushBasedDirtiness();
+		const FNetBitArrayView ObjectsPolledOnlyWhenDirty = LocalNetRefHandleManager.GetObjectsPolledOnlyWhenDirty();
 
 		const StorageWordType* ObjectsConsideredForPollingData = InObjectsConsideredForPolling.GetData();
-		const StorageWordType* ObjectsWithFullPushBasedDirtinessData = ObjectsWithFullPushBasedDirtiness.GetData();
+		const StorageWordType* ObjectsPolledOnlyWhenDirtyData = ObjectsPolledOnlyWhenDirty.GetData();
 		const StorageWordType* DirtyObjectsThisFrameData = DirtyObjectsThisFrame.GetData();
 		const StorageWordType* AccumulatedDirtyObjectsData = AccumulatedDirtyObjects.GetData();
 		const StorageWordType* GarbageCollectionAffectedObjectsData = GarbageCollectionAffectedObjects.GetData();
@@ -216,7 +216,7 @@ void FObjectPoller::PollAndCopyObjects(const FNetBitArrayView& InObjectsConsider
 		// Assumes that "new"-objects are properly marked as dirty.
 		for (uint32 WordIt = 0U; WordIt < InObjectsConsideredForPolling.GetNumWords(); ++WordIt)
 		{
-			const FNetBitArrayBase::StorageWordType SkippableObjects = ObjectsWithFullPushBasedDirtinessData[WordIt] & ~(DirtyObjectsThisFrameData[WordIt] | AccumulatedDirtyObjectsData[WordIt] | GarbageCollectionAffectedObjectsData[WordIt]);
+			const FNetBitArrayBase::StorageWordType SkippableObjects = ObjectsPolledOnlyWhenDirtyData[WordIt] & ~(DirtyObjectsThisFrameData[WordIt] | AccumulatedDirtyObjectsData[WordIt] | GarbageCollectionAffectedObjectsData[WordIt]);
 			TempObjectsToPollData[WordIt] = ObjectsConsideredForPollingData[WordIt] & ~SkippableObjects;
 		}
 	}
@@ -471,6 +471,7 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 	// Early out if the instance does not require polling
 	if (!bNeedsPoll)
 	{
+		++InPollStats.SkippedObjectCount;
 		return;
 	}
 

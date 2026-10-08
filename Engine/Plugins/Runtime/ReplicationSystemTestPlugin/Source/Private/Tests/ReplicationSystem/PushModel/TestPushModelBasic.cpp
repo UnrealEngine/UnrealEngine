@@ -35,12 +35,12 @@ UE_NET_TEST_FIXTURE(FTestPushModelFixture, BasicTraitsOfFullyPushBasedObjects)
 	UE_NET_ASSERT_TRUE(EnumHasAllFlags(PushModelObjectTraits, FullPushBasedTraits));
 	UE_NET_ASSERT_TRUE(EnumHasAnyFlags(PushModelObjectTraits, EReplicationInstanceProtocolTraits::HasObjectReference));
 	UE_NET_ASSERT_FALSE(EnumHasAnyFlags(PushModelObjectTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance));
-	UE_NET_ASSERT_TRUE(IsInFullPushBasedList(PushModelObject));
+	UE_NET_ASSERT_TRUE(IsPolledOnlyWhenDirty(PushModelObject));
 
 	const EReplicationInstanceProtocolTraits IrisPushModelObjectTraits = GetInstanceTraits(IrisPushModelObject);
 	UE_NET_ASSERT_TRUE(EnumHasAllFlags(IrisPushModelObjectTraits, FullPushBasedTraits));
 	UE_NET_ASSERT_FALSE(EnumHasAnyFlags(IrisPushModelObjectTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance));
-	UE_NET_ASSERT_TRUE(IsInFullPushBasedList(IrisPushModelObject));
+	UE_NET_ASSERT_TRUE(IsPolledOnlyWhenDirty(IrisPushModelObject));
 }
 
 static void RunBasicIntMarkedReplicatesUnmarkedDoesNotTest(FTestPushModelFixture& Fixture)

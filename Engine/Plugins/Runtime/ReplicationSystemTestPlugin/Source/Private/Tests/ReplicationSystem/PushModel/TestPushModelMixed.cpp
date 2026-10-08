@@ -61,7 +61,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelFixture, MixedTraitsForMixedStateAndPushCompon
 		UE_NET_ASSERT_TRUE(EnumHasAllFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness | EReplicationInstanceProtocolTraits::HasObjectReference));
 		UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness));
 		UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance));
-		UE_NET_ASSERT_FALSE(IsInFullPushBasedList(MixedObject));
+		UE_NET_ASSERT_FALSE(IsPolledOnlyWhenDirty(MixedObject));
 	}
 
 	{
@@ -69,7 +69,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelFixture, MixedTraitsForMixedStateAndPushCompon
 		UE_NET_ASSERT_TRUE(EnumHasAllFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness | EReplicationInstanceProtocolTraits::HasObjectReference));
 		UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness));
 		UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance));
-		UE_NET_ASSERT_FALSE(IsInFullPushBasedList(ComponentHolder));
+		UE_NET_ASSERT_FALSE(IsPolledOnlyWhenDirty(ComponentHolder));
 
 		const FReplicationInstanceProtocol* InstanceProtocol = Server->ReplicationBridge->GetReplicationInstanceProtocol(GetHandle(ComponentHolder));
 		UE_NET_ASSERT_NE(InstanceProtocol, nullptr);
@@ -273,7 +273,7 @@ UE_NET_TEST_FIXTURE(FTestPushModelFixture, MixedMultiOwnerInstanceFallsBackToPol
 	UE_NET_ASSERT_TRUE(EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::IsMultiObjectInstance));
 	UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasPushBasedDirtiness));
 	UE_NET_ASSERT_FALSE(EnumHasAnyFlags(InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness));
-	UE_NET_ASSERT_FALSE(IsInFullPushBasedList(ServerObject));
+	UE_NET_ASSERT_FALSE(IsPolledOnlyWhenDirty(ServerObject));
 
 	UTestReplicatedIrisObject* ClientObject = GetClientObject<UTestReplicatedIrisObject>(ServerObject);
 	UE_NET_ASSERT_NE(ClientObject, nullptr);

@@ -87,6 +87,36 @@ static void RunStatsCountSkippedCleanFullyPushObjectsTest(FTestPushModelFixture&
 	UE_NET_ASSERT_EQ(Stats.SkippedObjectCount, ObjectCount);
 }
 
+static void RunStatsCleanObjectsWithNothingToPollAreNotPolledTest(FTestPushModelFixture& Fixture, uint32 ExpectedSkippedObjectCount)
+{
+	constexpr int32 ObjectCount = StatsTestObjectCount;
+
+	TArray<UTestReplicatedIrisObjectWithNoReplicatedMembers*> ServerObjects;
+	ServerObjects.Reserve(ObjectCount);
+	for (int32 ObjectIt = 0; ObjectIt < ObjectCount; ++ObjectIt)
+	{
+		ServerObjects.Add(Fixture.GetServer()->CreateObject<UTestReplicatedIrisObjectWithNoReplicatedMembers>());
+	}
+
+	UE_NET_ASSERT_TRUE(Fixture.UpdateAndSendUntilIdle());
+
+	for (const UTestReplicatedIrisObjectWithNoReplicatedMembers* ServerObject : ServerObjects)
+	{
+		UE_NET_ASSERT_FALSE(EnumHasAnyFlags(Fixture.GetInstanceTraits(ServerObject), EReplicationInstanceProtocolTraits::NeedsPoll));
+		UE_NET_ASSERT_TRUE(Fixture.IsPolledOnlyWhenDirty(ServerObject));
+		UE_NET_ASSERT_NE(Fixture.GetClientInstance(ServerObject), nullptr);
+	}
+
+	FObjectPoller::FPreUpdateAndPollStats Stats;
+	Fixture.UpdateAndSendWithProbe([&Fixture, &Stats]()
+	{
+		Stats = Fixture.PollObjects(Fixture.GetNetRefHandleManager().GetPolledObjectsInternalIndices());
+	});
+
+	UE_NET_ASSERT_EQ(Stats.PolledObjectCount, 0U);
+	UE_NET_ASSERT_EQ(Stats.SkippedObjectCount, ExpectedSkippedObjectCount);
+}
+
 struct FObjectPollResult
 {
 	bool bWasQuantized = false;
@@ -166,6 +196,16 @@ UE_NET_TEST_FIXTURE(FTestPushModelFixture, PollingStatsOnlyDirtyFullyPushObjects
 UE_NET_TEST_FIXTURE(FTestPushModelNoPreFilterFixture, PollingStatsOnlyDirtyFullyPushObjectsArePolled)
 {
 	PushModelPollingTest::RunStatsOnlyDirtyFullyPushObjectsArePolledTest(*this, PushModelPollingTest::StatsTestCleanObjectCount);
+}
+
+UE_NET_TEST_FIXTURE(FTestPushModelFixture, PollingStatsCleanObjectsWithNothingToPollAreNotPolled)
+{
+	PushModelPollingTest::RunStatsCleanObjectsWithNothingToPollAreNotPolledTest(*this, 0U);
+}
+
+UE_NET_TEST_FIXTURE(FTestPushModelNoPreFilterFixture, PollingStatsCleanObjectsWithNothingToPollAreNotPolled)
+{
+	PushModelPollingTest::RunStatsCleanObjectsWithNothingToPollAreNotPolledTest(*this, static_cast<uint32>(PushModelPollingTest::StatsTestObjectCount));
 }
 
 UE_NET_TEST_PUSHMODEL(FTestPushModelNoPreFilterFixture, PollingStatsCountAllSkippedCleanFullyPushObjects, PushModelPollingTest::RunStatsCountSkippedCleanFullyPushObjectsTest)

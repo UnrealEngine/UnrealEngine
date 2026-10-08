@@ -432,8 +432,8 @@ public:
 	/** Get Objects that are flagged for PreUpdate (aka PreReplication) */
 	FNetBitArrayView GetObjectsWithPreUpdate() const { return MakeNetBitArrayView(ObjectsWithPreUpdate); }
 
-	/** Get Objects that fully supports pushbased dirtiness */
-	FNetBitArrayView GetObjectsWithFullPushBasedDirtiness() const { return MakeNetBitArrayView(ObjectsWithFullPushBasedDirtiness); }
+	/** Get Objects that only need to be polled when dirty */
+	FNetBitArrayView GetObjectsPolledOnlyWhenDirty() const { return MakeNetBitArrayView(ObjectsPolledOnlyWhenDirty); }
 
 public:
 
@@ -616,8 +616,8 @@ private:
 	// Bitset marking internal indices that is flagged as requiring PreUpdate
 	FNetBitArray ObjectsWithPreUpdate;
 
-	// Bitset marking internal indices that is flagged as supporting FullPushBasedDirtiness
-	FNetBitArray ObjectsWithFullPushBasedDirtiness;
+	// Bitset marking internal indices that are fully push based or have no state to poll
+	FNetBitArray ObjectsPolledOnlyWhenDirty;
 
 	// Both are marked in DestroyedStartupObjectsInternalIndicies
 	// When one is destroyed both mapping will be cleared

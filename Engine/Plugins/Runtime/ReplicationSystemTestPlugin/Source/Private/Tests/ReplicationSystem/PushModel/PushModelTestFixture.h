@@ -52,7 +52,7 @@ public:
 	FNetRefHandle GetHandle(const UObject* ServerObject) const;
 	FInternalNetRefIndex GetInternalIndex(const UObject* ServerObject) const;
 	EReplicationInstanceProtocolTraits GetInstanceTraits(const UObject* ServerObject) const;
-	bool IsInFullPushBasedList(const UObject* ServerObject) const;
+	bool IsPolledOnlyWhenDirty(const UObject* ServerObject) const;
 
 	/** Only valid between NetUpdate and PostSendUpdate. */
 	bool IsDirtyObjectToQuantize(const UObject* ServerObject) const;

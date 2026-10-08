@@ -145,7 +145,7 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 		InitNetBitArray(&WantToBeDormantInternalIndices);
 		InitNetBitArray(&ObjectsWithPreUpdate);
 		InitNetBitArray(&DormantObjectsPendingFlushNet);
-		InitNetBitArray(&ObjectsWithFullPushBasedDirtiness);
+		InitNetBitArray(&ObjectsPolledOnlyWhenDirty);
 	}
 
 	// Mark the invalid index as used
@@ -334,7 +334,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 	Data.bOwnerUsesVeryHighAsyncLoadingPriority = Params.bOwnerUsesVeryHighAsyncLoadingPriority;
 
 	ObjectsWithPreUpdate.ClearBit(InternalIndex);
-	ObjectsWithFullPushBasedDirtiness.ClearBit(InternalIndex);
+	ObjectsPolledOnlyWhenDirty.ClearBit(InternalIndex);
 	
 	ReplicatedObjectStateBuffers[InternalIndex] = nullptr;
 
@@ -378,7 +378,7 @@ void FNetRefHandleManager::AttachInstanceProtocol(FInternalNetRefIndex InternalI
 		ReplicatedInstances[InternalIndex] = Instance;
 
 		ObjectsWithPreUpdate.SetBitValue(InternalIndex, EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::NeedsPreSendUpdate));
-		ObjectsWithFullPushBasedDirtiness.SetBitValue(InternalIndex, EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness));
+		ObjectsPolledOnlyWhenDirty.SetBitValue(InternalIndex, EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::HasFullPushBasedDirtiness) || !EnumHasAnyFlags(InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::NeedsPoll));
 	}
 }
 
@@ -393,7 +393,7 @@ const FReplicationInstanceProtocol* FNetRefHandleManager::DetachInstanceProtocol
 		ReplicatedInstances[InternalIndex] = nullptr;
 
 		ObjectsWithPreUpdate.ClearBit(InternalIndex);
-		ObjectsWithFullPushBasedDirtiness.ClearBit(InternalIndex);
+		ObjectsPolledOnlyWhenDirty.ClearBit(InternalIndex);
 		
 		return InstanceProtocol;
 	}
@@ -600,7 +600,7 @@ void FNetRefHandleManager::ClearStateForFreedInternalIndex(FInternalNetRefIndex 
 	ObjectsWithDependentObjectsInternalIndices.ClearBit(FreedInternalIndex);
 	WantToBeDormantInternalIndices.ClearBit(FreedInternalIndex);
 	DormantObjectsPendingFlushNet.ClearBit(FreedInternalIndex);
-	ObjectsWithFullPushBasedDirtiness.ClearBit(FreedInternalIndex);
+	ObjectsPolledOnlyWhenDirty.ClearBit(FreedInternalIndex);
 }
 
 FNetRefHandle FNetRefHandleManager::CreateHandleForDestructionInfo(FNetRefHandle Handle, const FCreateNetObjectParams& Params)

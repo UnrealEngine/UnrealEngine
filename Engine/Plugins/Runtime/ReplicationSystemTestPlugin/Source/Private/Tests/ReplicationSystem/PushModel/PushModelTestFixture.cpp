@@ -107,9 +107,9 @@ EReplicationInstanceProtocolTraits FTestPushModelFixture::GetInstanceTraits(cons
 	return InstanceProtocol ? InstanceProtocol->InstanceTraits : EReplicationInstanceProtocolTraits::None;
 }
 
-bool FTestPushModelFixture::IsInFullPushBasedList(const UObject* ServerObject) const
+bool FTestPushModelFixture::IsPolledOnlyWhenDirty(const UObject* ServerObject) const
 {
-	return GetNetRefHandleManager().GetObjectsWithFullPushBasedDirtiness().GetBit(GetInternalIndex(ServerObject));
+	return GetNetRefHandleManager().GetObjectsPolledOnlyWhenDirty().GetBit(GetInternalIndex(ServerObject));
 }
 
 bool FTestPushModelFixture::IsDirtyObjectToQuantize(const UObject* ServerObject) const
