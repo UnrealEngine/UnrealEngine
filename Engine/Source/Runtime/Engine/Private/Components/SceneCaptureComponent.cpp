@@ -406,17 +406,14 @@ FSceneViewStateInterface* USceneCaptureComponent::GetViewState(int32 ViewIndex)
 	while (ViewIndex >= ViewStates.Num())
 	{
 		ViewStates.Add(new FSceneViewStateReference());
-
-		// Cube map view states can share an origin, saving memory and performance
-		if (ViewStates.Num() > 1 && IsCube())
-		{
-			ViewStates.Last().ShareOrigin(&ViewStates[0]);
-		}
 	}
 
 	if (bCaptureEveryFrame || bAlwaysPersistRenderingState)
 	{
-		return ViewStates[ViewIndex].GetForWorld(GetWorld());
+		// Cube map view states share the first face's origin, saving memory and performance
+		FSceneViewStateReference* ShareOrigin = (ViewIndex > 0 && IsCube()) ? &ViewStates[0] : nullptr;
+
+		return ViewStates[ViewIndex].GetForWorld(GetWorld(), ShareOrigin);
 	}
 
 	ViewStates[ViewIndex].Destroy();
@@ -599,12 +596,6 @@ void USceneCaptureComponent::OnUnregister()
 		SceneCapturesToUpdateMap.Remove(GetWorld(), this);
 	}
 
-	// Manually destroy the view state array here.  To account for the possibility of "FSceneViewStateReference::ShareOrigin" being used,
-	// where later view states reference the first item in the array, we delete the later items first.
-	if (ViewStates.Num() > 1)
-	{
-		ViewStates.RemoveAt(1, ViewStates.Num() - 1);
-	}
 	ViewStates.Empty();
 
 	Super::OnUnregister();

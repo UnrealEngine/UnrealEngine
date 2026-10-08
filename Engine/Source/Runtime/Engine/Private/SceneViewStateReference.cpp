@@ -8,69 +8,51 @@
 
 FSceneViewStateReference::FSceneViewStateReference(FSceneViewStateReference&& Other)
 	: Reference(Other.Reference)
-	, CachedWorld_DontAccess(Other.CachedWorld_DontAccess)
-	, ShareOriginTarget(Other.ShareOriginTarget)
-	, ShareOriginRefCount(Other.ShareOriginRefCount)
+	, CachedWorld_DontAccess(MoveTemp(Other.CachedWorld_DontAccess))
+	, ShareOriginViewKey(Other.ShareOriginViewKey)
 {
 	Other.Reference = nullptr;
-	Other.CachedWorld_DontAccess = nullptr;
-	Other.ShareOriginTarget = nullptr;
-	Other.ShareOriginRefCount = 0;
+	Other.CachedWorld_DontAccess.Reset();
+	Other.ShareOriginViewKey = 0;
 }
 
 FSceneViewStateReference::~FSceneViewStateReference()
 {
-	checkf(ShareOriginRefCount == 0, TEXT("FSceneViewStateReference:  ShareOrigin view states must be destroyed before their target."));
-
-	if (ShareOriginTarget)
-	{
-		ShareOriginTarget->ShareOriginRefCount--;
-		ShareOriginTarget = nullptr;
-	}
-
 	Destroy();
 }
 
-void FSceneViewStateReference::AllocateInternal(UWorld* InWorld)
+void FSceneViewStateReference::SetWorld(UWorld* InWorld, FSceneViewStateReference* ShareOrigin)
 {
-	check(CachedWorld_DontAccess == nullptr && Reference == nullptr);
-
-	const EShaderPlatform ShaderPlatform = InWorld ? InWorld->GetShaderPlatform() : GMaxRHIShaderPlatform;
-
-	FSceneViewStateInterface* ShareOriginInterface = nullptr;
-	if (ShareOriginTarget)
-	{
-		ShareOriginInterface = ShareOriginTarget->GetForWorld(InWorld);
-		check(ShareOriginInterface);
-	}
-
-	Reference = GetRendererModule().AllocateViewState(ShaderPlatform, ShareOriginInterface);
-	CachedWorld_DontAccess = InWorld;
+	GetForWorld(InWorld, ShareOrigin);
 }
 
-void FSceneViewStateReference::SetWorld(UWorld* InWorld)
+FSceneViewStateInterface* FSceneViewStateReference::GetForWorld(UWorld* InWorld, FSceneViewStateReference* ShareOrigin)
 {
-	if (Reference && InWorld != CachedWorld_DontAccess)
+	FSceneViewStateInterface* OriginState = nullptr;
+	if (ShareOrigin)
+	{
+		checkf(ShareOrigin != this && ShareOrigin->ShareOriginViewKey == 0, TEXT("FSceneViewStateReference: ShareOrigin references cannot nest."));
+		OriginState = ShareOrigin->GetForWorld(InWorld);
+	}
+
+	// Dropping the origin on one call site would rebuild this state every time the call sites alternate.
+	ensureMsgf(ShareOrigin || ShareOriginViewKey == 0, TEXT("FSceneViewStateReference: a reference allocated with a ShareOrigin was fetched without one. Pass the same ShareOrigin on every call."));
+
+	// View keys come from a process-wide counter and are never reused, so a key mismatch reliably means the origin was re-created.
+	const uint32 OriginViewKey = OriginState ? OriginState->GetViewKey() : 0;
+
+	if (Reference && (!CachedWorld_DontAccess.HasSameIndexAndSerialNumber(TWeakObjectPtr<const UWorld>(InWorld)) || OriginViewKey != ShareOriginViewKey))
 	{
 		Destroy();
 	}
 
 	if (!Reference)
 	{
-		AllocateInternal(InWorld);
-	}
-}
+		const EShaderPlatform ShaderPlatform = InWorld ? InWorld->GetShaderPlatform() : GMaxRHIShaderPlatform;
 
-FSceneViewStateInterface* FSceneViewStateReference::GetForWorld(UWorld* InWorld)
-{
-	if (Reference && InWorld != CachedWorld_DontAccess)
-	{
-		Destroy();
-	}
-
-	if (!Reference)
-	{
-		AllocateInternal(InWorld);
+		Reference = GetRendererModule().AllocateViewState(ShaderPlatform, OriginState);
+		CachedWorld_DontAccess = InWorld;
+		ShareOriginViewKey = OriginViewKey;
 	}
 
 	return Reference;
@@ -83,12 +65,7 @@ void FSceneViewStateReference::Allocate(ERHIFeatureLevel::Type FeatureLevel)
 
 void FSceneViewStateReference::ShareOrigin(FSceneViewStateReference* Target)
 {
-	checkf(ShareOriginTarget == nullptr, TEXT("FSceneViewStateReference:  Cannot call ShareOrigin twice."));
-	checkf(ShareOriginRefCount == 0 && Target->ShareOriginTarget == nullptr, TEXT("FSceneViewStateReference:  ShareOrigin references cannot nest."));
-	checkf(Reference == nullptr, TEXT("FSceneViewStateReference:  Must call ShareOrigin before calling Allocate."));
-
-	ShareOriginTarget = Target;
-	Target->ShareOriginRefCount++;
+	checkNoEntry();
 }
 
 void FSceneViewStateReference::Destroy()
@@ -98,7 +75,8 @@ void FSceneViewStateReference::Destroy()
 		Reference->Destroy();
 		Reference = nullptr;
 	}
-	CachedWorld_DontAccess = nullptr;
+	CachedWorld_DontAccess.Reset();
+	ShareOriginViewKey = 0;
 }
 
 void FSceneViewStateReference::AddReferencedObjects(FReferenceCollector& Collector)

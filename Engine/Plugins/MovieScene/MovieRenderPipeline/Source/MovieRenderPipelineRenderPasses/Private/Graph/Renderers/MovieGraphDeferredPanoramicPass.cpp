@@ -297,19 +297,10 @@ void FMovieGraphDeferredPanoramicPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRe
 
 		if (bUsesAutoExposure)
 		{
+			// Reserved for the auto exposure pass, which isn't implemented yet (see Render), so nothing allocates these. When it is,
+			// faces 1-5 must be fetched with GetForWorld(World, &AutoExposureViewStates[0]) so that they share the first face's origin,
+			// which is necessary for Lumen to work with 6 way cube split screen.
 			AutoExposureViewStates.SetNum(CubeFace_MAX);
-
-			// ShareOrigin must be called before Allocate.  ShareOrigin is necessary for Lumen to work with 6 way cube split screen
-			// (causes Lumen scene data to be shared for all views, and overrides Lumen's regular 2 view split screen limitation).
-			for (int32 Index = 1; Index < CubeFace_MAX; Index++)
-			{
-				AutoExposureViewStates[Index].ShareOrigin(&AutoExposureViewStates[0]);
-			}
-
-			for (FSceneViewStateReference& ViewState : AutoExposureViewStates)
-			{
-				ViewState.SetWorld(InRenderer->GetWorld());
-			}
 		}
 
 		// Now that we've stopped allocating View States, we can Allocate them all.
@@ -328,8 +319,6 @@ void FMovieGraphDeferredPanoramicPass::Teardown()
 	{
 		check(AutoExposureViewStates.Num() == CubeFace_MAX)
 
-		// View states using FSceneViewStateReference::ShareOrigin need to be destroyed before their target, so remove last 5 elements first
-		AutoExposureViewStates.RemoveAt(1, CubeFace_MAX - 1);
 		AutoExposureViewStates.Reset();
 	}
 

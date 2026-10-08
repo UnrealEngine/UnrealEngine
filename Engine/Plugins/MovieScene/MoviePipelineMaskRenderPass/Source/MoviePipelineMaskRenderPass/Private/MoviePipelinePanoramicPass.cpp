@@ -99,16 +99,10 @@ void UMoviePipelinePanoramicPass::SetupImpl(const MoviePipeline::FMoviePipelineR
 		{
 			AutoExposureViewStates.SetNum(CubeFace_MAX);
 
-			// ShareOrigin must be called before Allocate.  ShareOrigin is necessary for Lumen to work with 6 way cube split screen
-			// (causes Lumen scene data to be shared for all views, and overrides Lumen's regular 2 view split screen limitation).
-			for (int32 Index = 1; Index < CubeFace_MAX; Index++)
+			// Faces share the first face's origin; must match the ShareOrigin passed in GetExposureSceneViewStateInterface.
+			for (int32 Index = 0; Index < CubeFace_MAX; Index++)
 			{
-				AutoExposureViewStates[Index].ShareOrigin(&AutoExposureViewStates[0]);
-			}
-
-			for (FSceneViewStateReference& ViewStateRef : AutoExposureViewStates)
-			{
-				ViewStateRef.SetWorld(InPassInitSettings.World);
+				AutoExposureViewStates[Index].SetWorld(InPassInitSettings.World, Index > 0 ? &AutoExposureViewStates[0] : nullptr);
 			}
 		}
 	}
@@ -137,8 +131,6 @@ void UMoviePipelinePanoramicPass::TeardownImpl()
 	{
 		check(AutoExposureViewStates.Num() == CubeFace_MAX)
 
-		// View states using FSceneViewStateReference::ShareOrigin need to be destroyed before their target, so remove last 5 elements first
-		AutoExposureViewStates.RemoveAt(1, CubeFace_MAX - 1);
 		AutoExposureViewStates.Reset();
 	}
 
@@ -185,7 +177,13 @@ FSceneViewStateInterface* UMoviePipelinePanoramicPass::GetExposureSceneViewState
 	if (AutoExposureViewStates.Num() > 0)
 	{
 		// Index -1 is passed in when not a cube face, so use zero for that, as the eye adaptation source
-		return AutoExposureViewStates[FMath::Max(CubeFaceIndex,0)].GetForWorld(InWorld);
+		const int32 FaceIndex = FMath::Max(CubeFaceIndex, 0);
+
+		// Sharing the first face's origin is necessary for Lumen to work with 6 way cube split screen
+		// (causes Lumen scene data to be shared for all views, and overrides Lumen's regular 2 view split screen limitation).
+		FSceneViewStateReference* ShareOrigin = FaceIndex > 0 ? &AutoExposureViewStates[0] : nullptr;
+
+		return AutoExposureViewStates[FaceIndex].GetForWorld(InWorld, ShareOrigin);
 	}
 	else
 	{

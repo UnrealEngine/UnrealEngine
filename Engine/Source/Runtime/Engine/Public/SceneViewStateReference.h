@@ -4,6 +4,7 @@
 
 #include "Containers/StringView.h"
 #include "RHIFwd.h"
+#include "UObject/WeakObjectPtr.h"
 
 class UWorld;
 class FSceneViewStateInterface;
@@ -21,22 +22,23 @@ public:
 	ENGINE_API FSceneViewStateReference(FSceneViewStateReference&& Other);
 	ENGINE_API ~FSceneViewStateReference();
 
-	/** Bind this reference to the specified world. Can be used to create or re-create the reference, this is tracked internally. */
-	ENGINE_API void SetWorld(UWorld* InWorld);
+	/** Bind this reference to the specified world. Can be used to create or re-create the reference, this is tracked internally. See GetForWorld for ShareOrigin. */
+	ENGINE_API void SetWorld(UWorld* InWorld, FSceneViewStateReference* ShareOrigin = nullptr);
 
-	/** Get the reference to the state for the specified world. Binds the reference to this world as well.
-	    This can cause re-creation if the reference was previously bound to a different world. */
-	ENGINE_API FSceneViewStateInterface* GetForWorld(UWorld* InWorld);
+	/**
+	 * Get the reference to the state for the specified world. Binds the reference to this world as well.
+	 * This can cause re-creation if the reference was previously bound to a different world.
+	 *
+	 * ShareOrigin optionally names another reference whose origin state this one shares (for example, the first face of a cube map),
+	 * saving memory and performance. Sharing can't be nested. If the origin's state is re-created, this state is re-created against
+	 * the new origin on its next call, so callers must pass the same ShareOrigin every time they fetch a given reference.
+	 */
+	ENGINE_API FSceneViewStateInterface* GetForWorld(UWorld* InWorld, FSceneViewStateReference* ShareOrigin = nullptr);
 
 	UE_DEPRECATED(6.0, "Use SetWorld, a UWorld is now required.")
 	ENGINE_API void Allocate(ERHIFeatureLevel::Type FeatureLevel);
 
-	/**
-	  * Mark that a view state shares an origin with another view state, allowing sharing of some internal state, saving memory and performance.
-	  * Typically used for cube map faces.  Must be called before "Allocate" is called on the source view state (best practice is to call
-	  * immediately after creating the view state).  Multiple view states can point to the same shared origin (for example, the first face of a
-	  * cube map), but sharing can't be nested.  Sharing view states must be destroyed before the Target is destroyed.
-	  */
+	UE_DEPRECATED(6.0, "Pass the share origin to GetForWorld instead.")
 	ENGINE_API void ShareOrigin(FSceneViewStateReference* Target);
 
 	/** Destroys the Scene view state. */
@@ -61,14 +63,9 @@ private:
 	/** The renderer's view state. */
 	FSceneViewStateInterface* Reference = nullptr;
 
-	/** Internal pointer for tracking which World our reference belongs to, isn't accessed. */
-	const UWorld* CachedWorld_DontAccess = nullptr;
+	/** World our reference was allocated for. Weak so that a new world allocated at a recycled address is still detected as a change. */
+	TWeakObjectPtr<const UWorld> CachedWorld_DontAccess;
 
-	/** View state we borrow shared origin state from, or null. Set by ShareOrigin() before Allocate(). */
-	FSceneViewStateReference* ShareOriginTarget = nullptr;
-
-	/** Number of other view states that share this view state's origin. */
-	int32 ShareOriginRefCount = 0;
-
-	void AllocateInternal(UWorld* InWorld);
+	/** View key of the origin state that Reference was allocated against, or 0 if it doesn't share an origin. */
+	uint32 ShareOriginViewKey = 0;
 };
