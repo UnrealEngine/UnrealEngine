@@ -25,6 +25,14 @@
 // Mobile is short on varyings, there the pixel shader derives WorldToParticle from ParticleToWorld instead of receiving a second 3x4 matrix when both are needed.
 #define USE_PARTICLE_WORLD_TO_LOCAL_VARYING (USE_PARTICLE_WORLD_TO_LOCAL && !(USE_PARTICLE_LOCAL_TO_WORLD && SHADING_PATH_MOBILE))
 
+// Apple7/8 GPUs can hang when a flat WorldToParticle feeds a discard under fast math. It is constant
+// across each particle's mesh, so interpolating it leaves it unchanged.
+#if METAL_ES3_1_PROFILE
+	#define NIAGARA_MESH_WORLD_TO_PARTICLE_INTERP
+#else
+	#define NIAGARA_MESH_WORLD_TO_PARTICLE_INTERP nointerpolation
+#endif
+
 #ifndef MANUAL_VERTEX_FETCH
 #define MANUAL_VERTEX_FETCH 0
 #endif
@@ -148,7 +156,7 @@ struct FVertexFactoryInterpolantsVSToPS
 #endif
 
 #if USE_PARTICLE_WORLD_TO_LOCAL_VARYING
-	nointerpolation float4 WorldToParticle[3] : PARTICLE_WORLD_TO_LOCAL;
+	NIAGARA_MESH_WORLD_TO_PARTICLE_INTERP float4 WorldToParticle[3] : PARTICLE_WORLD_TO_LOCAL;
 #endif
 
 #if (VF_USE_PRIMITIVE_SCENE_DATA == 1)
