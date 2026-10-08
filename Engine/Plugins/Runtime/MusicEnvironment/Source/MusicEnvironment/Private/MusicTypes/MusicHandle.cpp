@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MusicTypes/MusicHandle.h"
-#include "MusicClockSourceManager.h"
-#include "MusicEnvironmentSubsystem.h"
+#include "MusicClockWorldSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MusicHandle)
 
@@ -43,40 +42,77 @@ void IMusicHandle::GetCurrentBarBeat(float& Bar, float& BeatInBar, EMusicHanldeC
 
 void IMusicHandle::BecomeGlobalMusicClockAuthority()
 {
-	UMusicEnvironmentSubsystem::Get().GetClockSourceManager()->PushGlobalMusicClockAuthority(GetMusicClockSource());
+	const TScriptInterface<IMusicEnvironmentClockSource> MusicClockSource = GetMusicClockSource();
+	UMusicClockWorldSubsystem* ClockSubsystem = UMusicClockWorldSubsystem::Get(MusicClockSource.GetObject());
+	if (!ClockSubsystem)
+	{
+		return;
+	}
+	// Set before pushing; an authority handler may relinquish.
+	const bool bWasOnStack = IsOnGlobalClockAuthorityStack;
 	IsOnGlobalClockAuthorityStack = true;
+	if (!ClockSubsystem->PushGlobalMusicClockAuthority(MusicClockSource))
+	{
+		IsOnGlobalClockAuthorityStack = bWasOnStack;
+	}
 }
 
 void IMusicHandle::RelinquishGlobalMusicClockAuthority()
 {
 	if (IsOnGlobalClockAuthorityStack)
 	{
-		UMusicEnvironmentSubsystem::Get().GetClockSourceManager()->RemoveGlobalClockAuthority(GetMusicClockSource());
 		IsOnGlobalClockAuthorityStack = false;
+		const TScriptInterface<IMusicEnvironmentClockSource> MusicClockSource = GetMusicClockSource();
+		if (UMusicClockWorldSubsystem* ClockSubsystem = UMusicClockWorldSubsystem::Get(MusicClockSource.GetObject()))
+		{
+			ClockSubsystem->RemoveGlobalClockAuthority(MusicClockSource);
+		}
 	}
 }
 
 void IMusicHandle::RegisterAsTaggedClock(const FGameplayTag& RegisterAsTagged)
 {
-	if (RegisterAsTagged.IsValid())
+	if (!RegisterAsTagged.IsValid())
 	{
-		UMusicEnvironmentSubsystem::Get().GetClockSourceManager()->AddTaggedClock(RegisterAsTagged, GetMusicClockSource());
-		RegisteredToTags.AddTag(RegisterAsTagged);
+		return;
+	}
+	const TScriptInterface<IMusicEnvironmentClockSource> MusicClockSource = GetMusicClockSource();
+	UMusicClockWorldSubsystem* ClockSubsystem = UMusicClockWorldSubsystem::Get(MusicClockSource.GetObject());
+	if (!ClockSubsystem)
+	{
+		return;
+	}
+	// Recorded before adding; an Added handler may unregister.
+	const bool bWasRegistered = RegisteredToTags.HasTagExact(RegisterAsTagged);
+	RegisteredToTags.AddTag(RegisterAsTagged);
+	if (!ClockSubsystem->AddTaggedClock(RegisterAsTagged, MusicClockSource) && !bWasRegistered)
+	{
+		RegisteredToTags.RemoveTag(RegisterAsTagged);
 	}
 }
 
 void IMusicHandle::UnregisterAsTaggedClock(const FGameplayTag& RegisterAsTagged)
 {
+	const TScriptInterface<IMusicEnvironmentClockSource> MusicClockSource = GetMusicClockSource();
+	UMusicClockWorldSubsystem* ClockSubsystem = UMusicClockWorldSubsystem::Get(MusicClockSource.GetObject());
 	if (!RegisterAsTagged.IsValid())
 	{
 		// remove all registrations...
-		UMusicEnvironmentSubsystem::Get().GetClockSourceManager()->RemoveTaggedClock(GetMusicClockSource());
 		RegisteredToTags.Reset();
+		if (ClockSubsystem)
+		{
+			ClockSubsystem->RemoveTaggedClock(MusicClockSource);
+		}
 	}
-	else if (RegisteredToTags.HasTag(RegisterAsTagged))
+	else if (RegisteredToTags.HasTagExact(RegisterAsTagged))
 	{
-		UMusicEnvironmentSubsystem::Get().GetClockSourceManager()->RemoveClockWithTag(RegisterAsTagged);
 		RegisteredToTags.RemoveTag(RegisterAsTagged);
+		// Tag may since hold another clock.
+		const TArray<FTaggedMusicClock> Registered = ClockSubsystem ? ClockSubsystem->FindClocksMatching(RegisterAsTagged) : TArray<FTaggedMusicClock>();
+		if (!Registered.IsEmpty() && Registered[0].Clock.GetObject() == MusicClockSource.GetObject())
+		{
+			ClockSubsystem->RemoveClockWithTag(RegisterAsTagged);
+		}
 	}
 }
 
