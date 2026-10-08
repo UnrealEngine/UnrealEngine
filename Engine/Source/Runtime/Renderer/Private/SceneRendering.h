@@ -1549,6 +1549,10 @@ public:
 	bool bOwnsShaderBindingTables = true;
 	bool bTransientShaderBindingTables = false;
 
+	// Pass that commits this view's shader binding tables (the owning view's pass for shared tables).
+	// Async compute ray dispatches depend on it explicitly, since pass order alone does not order them after a graphics pipe commit.
+	FRDGPassRef RayTracingBindingsPass = nullptr;
+
 	// Buffer to the shader binding data used for inline raytracing - only valid when inline raytracing is enabled
 	FRDGBufferRef InlineRayTracingBindingDataBuffer = nullptr;
 

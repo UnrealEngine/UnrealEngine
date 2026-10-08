@@ -211,6 +211,16 @@ public:
 	};
 
 // Pass helpers
+
+inline void AddRayTracingShaderBindingTableDependency(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGPassRef RayTracingPass, ERDGPassFlags PassFlags)
+{
+	if (EnumHasAnyFlags(PassFlags, ERDGPassFlags::AsyncCompute))
+	{
+		checkf(View.RayTracingBindingsPass, TEXT("Async compute ray tracing pass '%s' was added before SetupRayTracingRenderingData and cannot be ordered after the SBT commit."), RayTracingPass->GetName());
+		GraphBuilder.AddPassDependency(View.RayTracingBindingsPass, RayTracingPass);
+	}
+}
+
 template<typename TShaderClass>
 static void AddStochasticLightingRayTraceDispatchPass(
 	FRDGBuilder& GraphBuilder,
@@ -229,7 +239,7 @@ static void AddStochasticLightingRayTraceDispatchPass(
 
 	ClearUnusedGraphResources(RayGenerationShader, Parameters);
 
-	GraphBuilder.AddPass(
+	FRDGPassRef RayTracingPass = GraphBuilder.AddPass(
 		Forward<FRDGEventName>(PassName),
 		Parameters,
 		ComputePassFlags,
@@ -253,6 +263,8 @@ static void AddStochasticLightingRayTraceDispatchPass(
 				Resolution.X, Resolution.Y);
 		}
 	);
+
+	AddRayTracingShaderBindingTableDependency(GraphBuilder, View, RayTracingPass, ComputePassFlags);
 }
 
 template<typename TShaderClass>
@@ -275,7 +287,7 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 
 	ClearUnusedGraphResources(RayGenerationShader, Parameters, { IndirectArgsBuffer });
 	
-	GraphBuilder.AddPass(
+	FRDGPassRef RayTracingPass = GraphBuilder.AddPass(
 		Forward<FRDGEventName>(PassName),
 		Parameters,
 		ComputePassFlags,
@@ -301,6 +313,8 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 				IndirectArgsBuffer->GetIndirectRHICallBuffer(), IndirectArgsOffset);
 		}
 	);
+
+	AddRayTracingShaderBindingTableDependency(GraphBuilder, View, RayTracingPass, ComputePassFlags);
 }
 
 #define DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, bUseHitObject) \

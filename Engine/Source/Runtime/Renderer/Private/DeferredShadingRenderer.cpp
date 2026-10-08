@@ -1199,12 +1199,16 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		LumenHardwareRayTracingHitDataBuffer = SetupLumenHardwareRayTracingHitGroupBuffer(GraphBuilder, VisibleRayTracingShaderBindings);
 	}
 
+	// Persistent SBTs are shared: the owning view (first view with a ray tracing pass) commits them, and later views reuse its bindings pass as their dependency.
+	FRDGPassRef SharedRayTracingBindingsPass = nullptr;
+
 	for (FViewInfo& View : Views)
 	{
 		View.LumenHardwareRayTracingHitDataBuffer = LumenHardwareRayTracingHitDataBuffer;
 
 		if (!View.bOwnsShaderBindingTables)
 		{
+			View.RayTracingBindingsPass = SharedRayTracingBindingsPass;
 			continue;
 		}
 
@@ -1225,7 +1229,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		PassParams->LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
 
 		const FRayTracingLightFunctionMap* RayTracingLightFunctionMap = GraphBuilder.Blackboard.Get<FRayTracingLightFunctionMap>();
-		GraphBuilder.AddPass(RDG_EVENT_NAME("SetRayTracingBindings"), PassParams, ERDGPassFlags::Copy | ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+		View.RayTracingBindingsPass = GraphBuilder.AddPass(RDG_EVENT_NAME("SetRayTracingBindings"), PassParams, ERDGPassFlags::Copy | ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
 			[this, PassParams, bIsPathTracing, &View, RayTracingLightFunctionMap](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(SetRayTracingBindings);
@@ -1264,6 +1268,11 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 					}
 				}
 			});
+
+		if (!View.bTransientShaderBindingTables && (View.MaterialRayTracingData.ShaderBindingTable || View.LumenRayTracingData.ShaderBindingTable))
+		{
+			SharedRayTracingBindingsPass = View.RayTracingBindingsPass;
+		}
 	}
 
 	if (!bIsPathTracing && (Scene->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE))
