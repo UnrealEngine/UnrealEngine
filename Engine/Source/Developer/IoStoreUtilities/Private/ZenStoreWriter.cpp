@@ -428,6 +428,7 @@ void FZenStoreWriter::WriteAdditionalFile(const FAdditionalFileInfo& Info, const
 
 	if (bProvidePerPackageResults)
 	{
+		UE::TUniqueLock ScopeLock(PackageAdditionalFilesMutex);
 		PackageAdditionalFiles.FindOrAdd(Info.PackageName).Add(Info.Filename);
 	}
 }
@@ -1736,7 +1737,10 @@ EPackageWriterResult FZenStoreWriter::BeginCacheForCookedPlatformData(
 TFuture<FCbObject> FZenStoreWriter::WriteMPCookMessageForPackage(FName PackageName)
 {
 	TArray<FString> AdditionalFiles;
-	PackageAdditionalFiles.RemoveAndCopyValue(PackageName, AdditionalFiles);
+	{
+		UE::TUniqueLock ScopeLock(PackageAdditionalFilesMutex);
+		PackageAdditionalFiles.RemoveAndCopyValue(PackageName, AdditionalFiles);
+	}
 
 	TRefCountPtr<FPackageHashes> PackageHashes;
 	AllPackageHashes.RemoveAndCopyValue(PackageName, PackageHashes);
@@ -1899,12 +1903,11 @@ void FZenStoreWriter::CreateProjectMetaData(FCbPackage& Pkg, FCbWriter& PackageO
 		UE::TUniqueLock LockScope(ZenFileSystemManifestMutex);
 		if (ZenFileSystemManifest->NumEntries() > 0)
 		{
-			TArrayView<FZenFileSystemManifestEntry const> Entries = ZenFileSystemManifest->ManifestEntries();
-
 			PackageObj.BeginArray("files");
-			for (const FZenFileSystemManifestEntry& NewEntry : Entries)
+			// Sorted like zenfs.manifest; insertion order varies with MP cook, MT save and incremental cook.
+			for (const FZenFileSystemManifestEntry* Entry : ZenFileSystemManifest->GetSortedEntries())
 			{
-				WriteManifestEntryToPackageWriter(Pkg, PackageObj, NewEntry);
+				WriteManifestEntryToPackageWriter(Pkg, PackageObj, *Entry);
 			}
 			PackageObj.EndArray();
 		}

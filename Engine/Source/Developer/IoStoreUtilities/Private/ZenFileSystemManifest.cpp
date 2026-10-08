@@ -2,14 +2,17 @@
 
 #include "ZenFileSystemManifest.h"
 
+#include "Algo/Reverse.h"
 #include "Algo/Sort.h"
 #include "Cooker/ICookSandbox.h"
 #include "HAL/PlatformFileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/App.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/PathViews.h"
@@ -213,6 +216,30 @@ private:
 	friend FAddFilesFromDirectoryVisitor;
 };
 
+/**
+ * Parse a ClientPathCollisionRules entry such as
+ * (Directory="/{project}/Content/Localization/", Precedence=Cooked, bSuppressError=true).
+ * Precedence defaults to Cooked and bSuppressError to false. Return false if Directory is missing or Precedence is
+ * not Cooked or Uncooked.
+ */
+bool TryParseCollisionRule(const TCHAR* Text, FCollisionRule& OutRule);
+
+/** Return the rule with the longest Directory that is a case-insensitive prefix of ClientPath, or nullptr. */
+const FCollisionRule* FindCollisionRule(TConstArrayView<FCollisionRule> Rules, FStringView ClientPath);
+
+/**
+ * Report whether ServerPath is under Directory. ServerPath is relative to RootDir, or absolute when it has no relative
+ * path from RootDir (another drive). RootDir and Directory are full paths; Directory has a trailing slash.
+ */
+bool IsServerPathUnderDirectory(const FString& ServerPath, const FString& RootDir, const FString& Directory);
+
+/**
+ * Report whether ServerPath wins over OtherServerPath for the same ClientPath. The ServerPath that Precedence prefers
+ * (under CookDirectory for Cooked) wins, then the lower ServerPath.
+ */
+bool IsPreferredServerPath(const FString& ServerPath, const FString& OtherServerPath, const FString& RootDir,
+	const FString& CookDirectory, ECollisionPrecedence Precedence);
+
 } // namespace UE::ZenFileSystemManifest
 
 const FZenFileSystemManifestEntry FZenFileSystemManifest::InvalidEntry = FZenFileSystemManifestEntry();
@@ -226,6 +253,39 @@ FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPl
 
 	ServerRoot = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*FPaths::RootDir());
 	FPaths::NormalizeDirectoryName(ServerRoot);
+
+	FullRootDir = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
+	FullCookDirectory = FPaths::ConvertRelativePathToFull(CookDirectory);
+	if (!FullCookDirectory.EndsWith(TEXT("/")))
+	{
+		FullCookDirectory.AppendChar(TEXT('/'));
+	}
+
+	FConfigCacheIni* Config = TargetPlatform.GetConfigSystem();
+	TArray<FString> RuleTexts;
+	(Config ? Config : GConfig)->GetArray(TEXT("ZenFileSystemManifest"), TEXT("ClientPathCollisionRules"), RuleTexts, GEngineIni);
+	for (const FString& RuleText : RuleTexts)
+	{
+		UE::ZenFileSystemManifest::FCollisionRule Rule;
+		if (!UE::ZenFileSystemManifest::TryParseCollisionRule(*RuleText, Rule))
+		{
+			UE_LOGF(LogZenFileSystemManifest, Warning, "Ignoring invalid [ZenFileSystemManifest] ClientPathCollisionRules entry '%ls'.", *RuleText);
+			continue;
+		}
+		// A later entry for the same Directory, e.g. from a project ini, replaces the earlier one.
+		const int32 ExistingIndex = CollisionRules.IndexOfByPredicate([&Rule](const UE::ZenFileSystemManifest::FCollisionRule& Existing)
+			{
+				return Existing.Directory.Equals(Rule.Directory, ESearchCase::IgnoreCase);
+			});
+		if (ExistingIndex != INDEX_NONE)
+		{
+			CollisionRules[ExistingIndex] = MoveTemp(Rule);
+		}
+		else
+		{
+			CollisionRules.Add(MoveTemp(Rule));
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -528,34 +588,86 @@ const FZenFileSystemManifestEntry& FZenFileSystemManifest::AddManifestEntry(cons
 		ServerPath.RightChopInline(1);
 	}
 
-	int32& EntryIndex = bUseCookArtifactReader ? 
-		ClientPathToEntry.FindOrAdd(ClientPath, INDEX_NONE) :
-		ServerPathToEntry.FindOrAdd(ServerPath, INDEX_NONE);
+#if WITH_EDITOR
+	if (!ReferencedSetClientPath.IsEmpty() && ClientPath == ReferencedSetClientPath)
+	{
+		FZenFileSystemManifestEntry& Entry = ReferencedSet.Emplace();
+		Entry.ServerPath = MoveTemp(ServerPath);
+		Entry.ClientPath = MoveTemp(ClientPath);
+		Entry.FileChunkId = FileChunkId;
+		return Entry;
+	}
+#endif
 
+	if (const int32* ExistingIndex = ServerPathToEntry.Find(ServerPath))
+	{
+		return Entries[*ExistingIndex];
+	}
+
+	// ClientPathToEntry ignores case, like the lowercased ClientPath hash that ZenServer uses as the file id
+	// (CreateExternalFileChunkId). ZenServer keeps one file per id, so the manifest keeps one entry per ClientPath.
+	int32& EntryIndex = ClientPathToEntry.FindOrAdd(ClientPath, INDEX_NONE);
 	if (EntryIndex != INDEX_NONE)
 	{
-		return Entries[EntryIndex];
+		ServerPathToEntry.Add(ServerPath, EntryIndex);
+		FZenFileSystemManifestEntry& Existing = Entries[EntryIndex];
+		const FCollisionRule* Rule = FindCollisionRule(CollisionRules, ClientPath);
+		const bool bReplace = IsPreferredServerPath(ServerPath, Existing.ServerPath, FullRootDir, FullCookDirectory,
+			Rule ? Rule->Precedence : ECollisionPrecedence::Cooked);
+		const FString& KeptServerPath = bReplace ? ServerPath : Existing.ServerPath;
+		const FString& DroppedServerPath = bReplace ? Existing.ServerPath : ServerPath;
+		if (Rule && Rule->bSuppressError)
+		{
+			UE_LOGF(LogZenFileSystemManifest, Verbose, "ClientPath '%ls' has multiple ServerPaths: keeping '%ls', dropping '%ls' (ClientPathCollisionRules Directory '%ls').",
+				*ClientPath, *KeptServerPath, *DroppedServerPath, *Rule->Directory);
+		}
+		else
+		{
+			UE_LOGF(LogZenFileSystemManifest, Error, "ClientPath '%ls' has multiple ServerPaths: keeping '%ls', dropping '%ls'. If this is expected, add a [ZenFileSystemManifest] ClientPathCollisionRules entry for its directory to the Engine ini.",
+				*ClientPath, *KeptServerPath, *DroppedServerPath);
+		}
+		if (bReplace)
+		{
+			Existing.ServerPath = MoveTemp(ServerPath);
+			Existing.ClientPath = MoveTemp(ClientPath);
+			Existing.FileChunkId = FileChunkId;
+			Existing.FileIoHash = FIoHash::Zero;
+		}
+		return Existing;
 	}
 
 	EntryIndex = Entries.Num();
+	ServerPathToEntry.Add(ServerPath, EntryIndex);
 
-	FZenFileSystemManifestEntry Entry;
+	FZenFileSystemManifestEntry& Entry = Entries.AddDefaulted_GetRef();
 	Entry.ServerPath = MoveTemp(ServerPath);
 	Entry.ClientPath = MoveTemp(ClientPath);
 	Entry.FileChunkId = FileChunkId;
+	return Entry;
+}
 
-#if WITH_EDITOR
-	if (!ReferencedSetClientPath.IsEmpty() && Entry.ClientPath == ReferencedSetClientPath)
+TArray<const FZenFileSystemManifestEntry*> FZenFileSystemManifest::GetSortedEntries() const
+{
+	TArray<const FZenFileSystemManifestEntry*> SortedEntries;
+	SortedEntries.Reserve(Entries.Num());
+	for (const FZenFileSystemManifestEntry& Entry : Entries)
 	{
-		ReferencedSet.Emplace(MoveTemp(Entry));
-		return *ReferencedSet;
+		SortedEntries.Add(&Entry);
 	}
-	else
-#endif
-	{
-		Entries.Add(MoveTemp(Entry));
-		return Entries[EntryIndex];
-	}
+	Algo::Sort(SortedEntries,
+		[](const FZenFileSystemManifestEntry* A, const FZenFileSystemManifestEntry* B)
+		{
+			if (const int32 Order = A->ClientPath.Compare(B->ClientPath, ESearchCase::IgnoreCase))
+			{
+				return Order < 0;
+			}
+			if (const int32 Order = A->ClientPath.Compare(B->ClientPath, ESearchCase::CaseSensitive))
+			{
+				return Order < 0;
+			}
+			return A->ServerPath.Compare(B->ServerPath, ESearchCase::CaseSensitive) < 0;
+		});
+	return SortedEntries;
 }
 
 bool FZenFileSystemManifest::Save(const TCHAR* Filename)
@@ -567,15 +679,7 @@ bool FZenFileSystemManifest::Save(const TCHAR* Filename)
 	CsvLines.Add(TEXT("FileId, FileIoHash, ServerPath, ClientPath"));
 
 	TStringBuilder<2048> Sb;
-	TArray<const FZenFileSystemManifestEntry*> SortedEntries;
-	SortedEntries.Reserve(Entries.Num());
-	for (const FZenFileSystemManifestEntry& Entry : Entries)
-	{
-		SortedEntries.Add(&Entry);
-	}
-	Algo::Sort(SortedEntries, [](const FZenFileSystemManifestEntry* A, const FZenFileSystemManifestEntry* B) { return A->ClientPath < B->ClientPath; });
-
-	for (const FZenFileSystemManifestEntry* Entry : SortedEntries)
+	for (const FZenFileSystemManifestEntry* Entry : GetSortedEntries())
 	{
 		Sb.Reset();
 		Sb << Entry->FileChunkId << TEXT(", ") << Entry->FileIoHash << TEXT(", ") << Entry->ServerPath << TEXT(", ") << *Entry->ClientPath;
@@ -1164,4 +1268,178 @@ bool FAddFilesFromDirectoryVisitor::Visit(const TCHAR* InnerFileNameOrDirectory,
 	return true;
 }
 
+bool TryParseCollisionRule(const TCHAR* Text, FCollisionRule& OutRule)
+{
+	FString Directory;
+	if (!FParse::Value(Text, TEXT("Directory="), Directory) || Directory.IsEmpty())
+	{
+		return false;
+	}
+	Directory.ReplaceInline(TEXT("\\"), TEXT("/"));
+	if (!Directory.EndsWith(TEXT("/")))
+	{
+		Directory.AppendChar(TEXT('/'));
+	}
+
+	ECollisionPrecedence Precedence = ECollisionPrecedence::Cooked;
+	FString PrecedenceText;
+	if (FParse::Value(Text, TEXT("Precedence="), PrecedenceText))
+	{
+		if (PrecedenceText.Equals(TEXT("Uncooked"), ESearchCase::IgnoreCase))
+		{
+			Precedence = ECollisionPrecedence::Uncooked;
+		}
+		else if (!PrecedenceText.Equals(TEXT("Cooked"), ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+	}
+
+	bool bSuppressError = false;
+	FParse::Bool(Text, TEXT("bSuppressError="), bSuppressError);
+
+	OutRule.Directory = MoveTemp(Directory);
+	OutRule.Precedence = Precedence;
+	OutRule.bSuppressError = bSuppressError;
+	return true;
+}
+
+const FCollisionRule* FindCollisionRule(TConstArrayView<FCollisionRule> Rules, FStringView ClientPath)
+{
+	const FCollisionRule* BestRule = nullptr;
+	for (const FCollisionRule& Rule : Rules)
+	{
+		if ((!BestRule || Rule.Directory.Len() > BestRule->Directory.Len())
+			&& ClientPath.StartsWith(Rule.Directory, ESearchCase::IgnoreCase))
+		{
+			BestRule = &Rule;
+		}
+	}
+	return BestRule;
+}
+
+bool IsServerPathUnderDirectory(const FString& ServerPath, const FString& RootDir, const FString& Directory)
+{
+	return FPaths::ConvertRelativePathToFull(RootDir, ServerPath).StartsWith(Directory, ESearchCase::IgnoreCase);
+}
+
+bool IsPreferredServerPath(const FString& ServerPath, const FString& OtherServerPath, const FString& RootDir,
+	const FString& CookDirectory, ECollisionPrecedence Precedence)
+{
+	const bool bCooked = IsServerPathUnderDirectory(ServerPath, RootDir, CookDirectory);
+	const bool bOtherCooked = IsServerPathUnderDirectory(OtherServerPath, RootDir, CookDirectory);
+	if (bCooked != bOtherCooked)
+	{
+		return bCooked == (Precedence == ECollisionPrecedence::Cooked);
+	}
+	if (const int32 Order = ServerPath.Compare(OtherServerPath, ESearchCase::IgnoreCase))
+	{
+		return Order < 0;
+	}
+	return ServerPath.Compare(OtherServerPath, ESearchCase::CaseSensitive) < 0;
+}
+
 } // namespace UE::ZenFileSystemManifest
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZenFileSystemManifestCollisionRulesTest,
+	"System.Core.Cooker.ZenFileSystemManifest.CollisionRules",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FZenFileSystemManifestCollisionRulesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ZenFileSystemManifest;
+
+	// Parsing
+	{
+		FCollisionRule Rule;
+		TestTrue(TEXT("Parse full rule"), TryParseCollisionRule(
+			TEXT("(Directory=\"/{project}/Content/Localization\", Precedence=Uncooked, bSuppressError=true)"), Rule));
+		TestEqual(TEXT("Directory gets a trailing slash"), Rule.Directory, FString(TEXT("/{project}/Content/Localization/")));
+		TestTrue(TEXT("Precedence Uncooked"), Rule.Precedence == ECollisionPrecedence::Uncooked);
+		TestTrue(TEXT("bSuppressError true"), Rule.bSuppressError);
+
+		TestTrue(TEXT("Parse minimal rule"), TryParseCollisionRule(TEXT("(Directory=\"\\{engine}\\Content\\\")"), Rule));
+		TestEqual(TEXT("Backslashes become slashes"), Rule.Directory, FString(TEXT("/{engine}/Content/")));
+		TestTrue(TEXT("Precedence defaults to Cooked"), Rule.Precedence == ECollisionPrecedence::Cooked);
+		TestFalse(TEXT("bSuppressError defaults to false"), Rule.bSuppressError);
+
+		TestFalse(TEXT("Missing Directory"), TryParseCollisionRule(TEXT("(Precedence=Cooked)"), Rule));
+		TestFalse(TEXT("Unknown Precedence"), TryParseCollisionRule(TEXT("(Directory=\"/{project}/\", Precedence=Source)"), Rule));
+	}
+
+	// Longest-prefix match, ignoring case and rule order
+	{
+		TArray<FCollisionRule> Rules;
+		Rules.Add({ TEXT("/{project}/"), ECollisionPrecedence::Uncooked, false });
+		Rules.Add({ TEXT("/{project}/Content/Localization/"), ECollisionPrecedence::Cooked, true });
+		const TCHAR* LocClientPath = TEXT("/{project}/content/localization/QAGame/en/QAGame.locres");
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const FCollisionRule* Rule = FindCollisionRule(Rules, LocClientPath);
+			TestTrue(TEXT("Longest Directory wins"), Rule && Rule->Directory == TEXT("/{project}/Content/Localization/"));
+			Rule = FindCollisionRule(Rules, TEXTVIEW("/{project}/Config/DefaultGame.ini"));
+			TestTrue(TEXT("Shorter Directory matches elsewhere"), Rule && Rule->Directory == TEXT("/{project}/"));
+			TestNull(TEXT("No rule outside all Directories"), FindCollisionRule(Rules, TEXTVIEW("/{engine}/Config/BaseGame.ini")));
+			TestNull(TEXT("Directory matches whole components"), FindCollisionRule(Rules, TEXTVIEW("/{project}Other/a.ini")));
+			Algo::Reverse(Rules);
+		}
+	}
+
+	// Localization collisions resolve to the cooked copy for relative and absolute ServerPaths, in either order
+	{
+		struct FCase
+		{
+			const TCHAR* Name;
+			const TCHAR* RootDir;
+			const TCHAR* CookDirectory;
+			const TCHAR* CookedServerPath;
+			const TCHAR* SourceServerPath;
+		};
+		const FCase Cases[] =
+		{
+			{ TEXT("Under RootDir"), TEXT("E:/Example/"), TEXT("E:/Example/QAGame/Saved/Cooked/Windows/"),
+				TEXT("QAGame/Saved/Cooked/Windows/QAGame/Content/Localization/QAGame/en/QAGame.locres"),
+				TEXT("QAGame/Content/Localization/QAGame/en/QAGame.locres") },
+			{ TEXT("Same drive outside RootDir"), TEXT("E:/Example/"), TEXT("E:/Projects/QAGame/Saved/Cooked/Windows/"),
+				TEXT("../Projects/QAGame/Saved/Cooked/Windows/QAGame/Content/Localization/QAGame/QAGame.locmeta"),
+				TEXT("../Projects/QAGame/Content/Localization/QAGame/QAGame.locmeta") },
+			{ TEXT("Other drive"), TEXT("E:/Example/"), TEXT("C:/Example/QAGame/Saved/Cooked/Windows/"),
+				TEXT("c:/example/qagame/Saved/Cooked/Windows/QAGame/Content/Localization/QAGame/en/QAGame.locres"),
+				TEXT("C:/Example/QAGame/Content/Localization/QAGame/en/QAGame.locres") },
+		};
+		for (const FCase& Case : Cases)
+		{
+			const FString RootDir(Case.RootDir);
+			const FString CookDirectory(Case.CookDirectory);
+			const FString Cooked(Case.CookedServerPath);
+			const FString Source(Case.SourceServerPath);
+			TestTrue(FString::Printf(TEXT("%s: cooked ServerPath is under the cook directory"), Case.Name),
+				IsServerPathUnderDirectory(Cooked, RootDir, CookDirectory));
+			TestFalse(FString::Printf(TEXT("%s: source ServerPath is not under the cook directory"), Case.Name),
+				IsServerPathUnderDirectory(Source, RootDir, CookDirectory));
+			TestTrue(FString::Printf(TEXT("%s: Cooked precedence keeps the cooked copy"), Case.Name),
+				IsPreferredServerPath(Cooked, Source, RootDir, CookDirectory, ECollisionPrecedence::Cooked)
+				&& !IsPreferredServerPath(Source, Cooked, RootDir, CookDirectory, ECollisionPrecedence::Cooked));
+			TestTrue(FString::Printf(TEXT("%s: Uncooked precedence keeps the source copy"), Case.Name),
+				IsPreferredServerPath(Source, Cooked, RootDir, CookDirectory, ECollisionPrecedence::Uncooked)
+				&& !IsPreferredServerPath(Cooked, Source, RootDir, CookDirectory, ECollisionPrecedence::Uncooked));
+		}
+	}
+
+	// Without a cooked side the lower ServerPath wins, in either order
+	{
+		const FString RootDir(TEXT("E:/Example/"));
+		const FString CookDirectory(TEXT("E:/Example/QAGame/Saved/Cooked/Windows/"));
+		const FString A(TEXT("Engine/Content/Slate/a.png"));
+		const FString B(TEXT("QAGame/Content/Slate/a.png"));
+		TestTrue(TEXT("Lower ServerPath wins"),
+			IsPreferredServerPath(A, B, RootDir, CookDirectory, ECollisionPrecedence::Cooked)
+			&& !IsPreferredServerPath(B, A, RootDir, CookDirectory, ECollisionPrecedence::Cooked));
+	}
+
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

@@ -2,6 +2,7 @@
 
 #include "Cooker/GlobalCookArtifact.h"
 
+#include "Algo/Sort.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -305,10 +306,15 @@ void FGlobalCookArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplog
 		return;
 	}
 
+	// The set's iteration order depends on the order packages were loaded at startup, so write the array sorted to keep
+	// the op identical between cooks; readers load the array into a set.
+	TArray<FName> SortedStartupPackages = StartupPackages.Array();
+	Algo::Sort(SortedStartupPackages, FNameLexicalLess());
+
 	FCbWriter Writer;
 	Writer.BeginObject();
 	Writer.BeginArray("StartupPackages");
-	for (const FName& PackageName : StartupPackages)
+	for (FName PackageName : SortedStartupPackages)
 	{
 		Writer << PackageName;
 	}
