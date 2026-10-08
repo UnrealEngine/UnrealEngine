@@ -7,6 +7,8 @@
 
 #include "InterchangeAssetUserData.generated.h"
 
+class ITargetPlatform;
+
 /** Asset user data that can be used with Interchange on Actors and other objects  */
 UCLASS(MinimalAPI, BlueprintType, meta = (ScriptName = "InterchangeUserData", DisplayName = "Interchange User Data"))
 class UInterchangeAssetUserData : public UAssetUserData
@@ -16,6 +18,11 @@ class UInterchangeAssetUserData : public UAssetUserData
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Interchange User Data", meta = (ScriptName = "Metadata", DisplayName = "Metadata"))
 	TMap<FString, FString> MetaData;
+
+#if WITH_EDITOR
+	/** Strips this object from cooks for platforms that don't enable the Interchange plugin, since the class doesn't exist there. */
+	virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
+#endif
 };
 
 /** Asset user data that can be used with Interchange on Levels. This will reside in the world settings of the ULevel*/
@@ -27,4 +34,9 @@ class UInterchangeLevelAssetUserData : public UAssetUserData
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Interchange User Data", meta = (ScriptName = "SceneImportPaths", DisplayName = "Scene Import Paths"))
 	TArray<FString> SceneImportPaths;
+
+#if WITH_EDITOR
+	/** Strips this object from cooks for platforms that don't enable the Interchange plugin, since the class doesn't exist there. */
+	virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
+#endif
 };

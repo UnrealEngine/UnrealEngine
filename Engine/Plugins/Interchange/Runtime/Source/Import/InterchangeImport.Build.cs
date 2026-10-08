@@ -72,6 +72,7 @@ namespace UnrealBuildTool.Rules
 						"InterchangeFbxParser",
 						"MaterialEditor",
 						"OpenColorIOWrapper",
+						"Projects",
 						"SkeletalMeshUtilitiesCommon",
 						"UnrealEd",
 						"VariantManager",
