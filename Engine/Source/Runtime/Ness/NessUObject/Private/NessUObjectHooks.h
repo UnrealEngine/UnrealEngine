@@ -7,8 +7,9 @@
 #if UE_WITH_NESS
 
 #include "NessLinker.h"
-#include "NessUObjectLoadSave.h"
 #include "NessUeCoreBindings.h"
+#include "NessUObjectLoadSave.h"
+#include "NessUObjectPacketInternal.h"
 
 #include <atomic>
 

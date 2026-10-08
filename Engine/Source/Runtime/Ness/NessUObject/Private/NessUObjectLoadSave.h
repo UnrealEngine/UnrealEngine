@@ -7,7 +7,6 @@
 #include "NessLoad.h"
 #include "NessRead.h"
 #include "NessSave.h"
-#include "NessUObjectPacketInternal.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 
@@ -25,6 +24,7 @@ namespace UE::Ness
 
 class FSensitiveName;
 class FUObjectPacket;
+class FUObjectPacketBuilder;
 class FWriter;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -64,54 +64,6 @@ enum class EObjectState : uint8
 	Properties,		// the export's property block
 	FullObject,		// the whole object, loaded through the object override (meta types for now)
 	Incomplete,		// saved, but not loadable (not used yet)
-};
-
-
-////////////////////////////////////////////////////////////////////////////////
-FUObjectPacket	CreateUObjectPacket(const FLinkerSave& LinkerSave);
-void			WriteUObjectPacket(FArchive&, const FUObjectPacket&);
-void			WriteUObjectPacket(FLinkerSave&, const FUObjectPacket&);
-int64			FindUObjectPacket(const FLinkerLoad&);
-FUObjectPacket	ReadUObjectPacket(const FLinkerSave&);
-FUObjectPacket	ReadUObjectPacket(FArchive&, const FPackageOffsetTable* =nullptr);
-FUObjectPacket	ReadUObjectPacket(FLinkerLoad&, int64 Pos=-1);
-
-
-
-
-
-////////////////////////////////////////////////////////////////////////////////
-// Owns the serialized packet bytes and knows their section layout. Callers ask for a specific
-// section (GetSchemas/GetValueStream/...); each accessor returns a fresh reader/view that is
-// valid for as long as this packet is alive.
-class FUObjectPacket
-{
-public:
-	using FBufferType = TArray64<uint8>;
-
-					FUObjectPacket() = default;
-					FUObjectPacket(FBufferType&& Rhs);
-					FUObjectPacket(FUObjectPacket&& Rhs) = default;
-	FUObjectPacket& operator = (FUObjectPacket&& Rhs) = default;
-	bool			IsValid() const			{ return !Data.IsEmpty(); }
-	int64			GetSize() const			{ return IsValid() ? Data.Num() : -1ll; }
-	operator		FBufferType& ()			{ return Data; }
-	operator		FMemoryView () const	{ return FMemoryView(Data); }
-
-	// Section accessors. Each returns a reader/view into the owned buffer positioned at that section.
-	FMemoryView		GetSchemas() const;
-	FMemoryView		GetNameStream() const;
-	FMemoryView		GetValueStream() const;
-	FMemoryView		GetObjectMapStream() const;
-	FMemoryView		GetDefaultInstanceStream() const;
-	FMemoryView		GetPropertyBagStream() const;
-
-private:
-					FUObjectPacket(const FUObjectPacket&) = delete;
-					FUObjectPacket& operator = (const FUObjectPacket&) = delete;
-
-	FBufferType			Data;
-	FUObjectPacketToc	Toc;
 };
 
 

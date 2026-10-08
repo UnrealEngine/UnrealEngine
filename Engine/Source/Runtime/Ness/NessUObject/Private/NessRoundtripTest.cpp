@@ -12,6 +12,7 @@
 #include "NessUObjectDiffInternal.h"
 #include "NessUObjectHooks.h"
 #include "NessUObjectLoadSave.h"
+#include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
 
 #include "Algo/Find.h"

@@ -7,6 +7,7 @@
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectMetaBindingsInternal.h"
+#include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessUeCoreBindings.h"
 #include "NessUpgrade.h"
