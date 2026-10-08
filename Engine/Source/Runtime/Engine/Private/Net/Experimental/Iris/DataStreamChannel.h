@@ -89,7 +89,7 @@ private:
 
 	TResizableCircularQueue<FDataStreamChannelRecord> WriteRecords;
 
-	uint32 BitStreamBuffer[BitStreamBufferByteCount];
+	alignas(4) uint8 BitStreamBuffer[BitStreamBufferByteCount];
 
 	uint32 bIsReadyToHandshake : 1U;
 	uint32 bHandshakeSent : 1U;
