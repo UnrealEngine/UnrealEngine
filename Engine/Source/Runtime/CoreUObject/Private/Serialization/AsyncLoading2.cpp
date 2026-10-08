@@ -6910,8 +6910,9 @@ void FAsyncLoadEventQueue2::PushLocal(FEventLoadNode2* Node)
 void FAsyncLoadEventQueue2::PushExternal(FEventLoadNode2* Node)
 {
 	{
-		int32 Priority = Node->Package->Desc.Priority;
+		// Read Priority under the lock: a sync-load context raising it on another thread only reprioritizes nodes already queued.
 		FScopeLock Lock(&ExternalCritical);
+		int32 Priority = Node->Package->Desc.Priority;
 		check(!Node->QueueStatus);
 		Node->QueueStatus = FEventLoadNode2::QueueStatus_External;
 		ExternalQueue.Push(Node, Priority);
@@ -13695,7 +13696,7 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 
 	auto FormatPackage = [&GetPackageType](FAsyncPackage2* Package)
 		{
-			return FString::Printf(TEXT("%s package %s state %s"), GetPackageType(Package), *Package->Desc.UPackageName.ToString(), LexToString(Package->AsyncPackageLoadingState));
+			return FString::Printf(TEXT("%s package %s state %s priority %d SyncLoadContextId %llu"), GetPackageType(Package), *Package->Desc.UPackageName.ToString(), LexToString(Package->AsyncPackageLoadingState), static_cast<int32>(Package->Desc.Priority), Package->SyncLoadContextId.load());
 		};
 
 	UE_LOGF(LogStreaming, Warning, "%ls%ls:", FCString::Spc(Indent), *FormatPackage(this));
@@ -13752,7 +13753,7 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 			}
 			Indent++;
 
-			UE_LOGF(LogStreaming, Warning, "%ls Node %ls (BarrierCount %d, EventQueue: %ls)", FCString::Spc(Indent), Node.GetSpec()->Name, Node.BarrierCount.load(), bIsEmpty ? TEXT("Empty") : TEXT("NonEmpty"));
+			UE_LOGF(LogStreaming, Warning, "%ls Node %ls (BarrierCount %d, EventQueue: %ls, QueueStatus %u, Priority %d, Done %d)", FCString::Spc(Indent), Node.GetSpec()->Name, Node.BarrierCount.load(), bIsEmpty ? TEXT("Empty") : TEXT("NonEmpty"), Node.QueueStatus, Node.Priority, Node.bIsDone.load() ? 1 : 0);
 
 			TArray<FEventLoadNode2*> WaitingOn;
 			MappedNodes.MultiFind(&Node, WaitingOn);
