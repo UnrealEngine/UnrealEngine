@@ -22,6 +22,32 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackObject)
 
+namespace NiagaraStackObjectPrivate
+{
+	// Each list's count is mixed in before its entries so a change of severity alters the hash
+	uint32 HashDataInterfaceFeedback(TConstArrayView<FNiagaraDataInterfaceError> Errors, TConstArrayView<FNiagaraDataInterfaceFeedback> Warnings, TConstArrayView<FNiagaraDataInterfaceFeedback> Info)
+	{
+		uint32 Hash = GetTypeHash(Errors.Num());
+		for (const FNiagaraDataInterfaceError& Error : Errors)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(Error.GetErrorText().ToString()));
+		}
+
+		Hash = HashCombine(Hash, GetTypeHash(Warnings.Num()));
+		for (const FNiagaraDataInterfaceFeedback& Warning : Warnings)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(Warning.GetFeedbackText().ToString()));
+		}
+
+		Hash = HashCombine(Hash, GetTypeHash(Info.Num()));
+		for (const FNiagaraDataInterfaceFeedback& InfoEntry : Info)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(InfoEntry.GetFeedbackText().ToString()));
+		}
+		return Hash;
+	}
+}
+
 UNiagaraStackObject::UNiagaraStackObject()
 {
 }
@@ -306,6 +332,14 @@ void UNiagaraStackObject::RefreshChildrenInternal(const TArray<UNiagaraStackEntr
 		TArray<FNiagaraDataInterfaceError> Errors;
 		TArray<FNiagaraDataInterfaceFeedback> Warnings, Info;
 		FNiagaraEditorModule::Get().GetDataInterfaceFeedbackSafe(DataInterfaceObject, Errors, Warnings, Info);
+
+		using namespace NiagaraStackObjectPrivate;
+		const uint32 FeedbackHash = HashDataInterfaceFeedback(Errors, Warnings, Info);
+		if (LastDataInterfaceFeedbackHash.IsSet() && LastDataInterfaceFeedbackHash.GetValue() != FeedbackHash)
+		{
+			DataInterfaceObject->RefreshErrors();
+		}
+		LastDataInterfaceFeedbackHash = FeedbackHash;
 
 		if (Errors.Num() > 0)
 		{

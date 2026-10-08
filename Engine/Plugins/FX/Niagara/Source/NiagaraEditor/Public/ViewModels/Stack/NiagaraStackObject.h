@@ -136,4 +136,7 @@ private:
 	FGuid MessageManagerRegistrationKey;
 	TArray<FStackIssue> MessageManagerIssues;
 	FGuid MessageLogGuid;
+
+	/** Data interface feedback hash at the last refresh, feedback can change without an edit (e.g. after compile). */
+	TOptional<uint32> LastDataInterfaceFeedbackHash;
 };
