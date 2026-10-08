@@ -4081,8 +4081,8 @@ void FAIAssistantToolCallToolsetSpec::Define()
 		}
 
 		const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
-		if (!TestTrue(TEXT("HasTools"),
-			Schema->TryGetArrayField(TEXT("tools"), Tools) && Tools != nullptr))
+		TestTrue(TEXT("HasTools"), Schema->TryGetArrayField(TEXT("tools"), Tools));
+		if (Tools == nullptr)
 		{
 			return;
 		}
@@ -4312,8 +4312,8 @@ void FAIAssistantToolCallToolsetSpec::Define()
 		}
 
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
-		if (!TestTrue(TEXT("HasEntries"),
-			Answer.Json->TryGetArrayField(TEXT("toolCalls"), Entries) && Entries != nullptr))
+		TestTrue(TEXT("HasEntries"), Answer.Json->TryGetArrayField(TEXT("toolCalls"), Entries));
+		if (Entries == nullptr)
 		{
 			return;
 		}
@@ -4433,8 +4433,8 @@ void FAIAssistantToolCallToolsetSpec::Define()
 			return;
 		}
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
-		if (!TestTrue(TEXT("HasEntries"),
-			Answer.Json->TryGetArrayField(TEXT("toolCalls"), Entries) && Entries != nullptr))
+		TestTrue(TEXT("HasEntries"), Answer.Json->TryGetArrayField(TEXT("toolCalls"), Entries));
+		if (Entries == nullptr)
 		{
 			return;
 		}
