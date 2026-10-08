@@ -3280,6 +3280,18 @@ void UNiagaraComponent::PostLoad()
 				FNiagaraParameterStore::FOnChanged::FDelegate::CreateUObject(this, &UNiagaraComponent::AssetExposedParametersChanged));
 		}
 	}
+	else if (IsRunningCookCommandlet())
+	{
+		// Without an asset there is nothing to override, and the store this object copied from its archetype at construction is the
+		// archetype's saved store or the one its PostLoad synchronized, depending on which loaded first. Emptied as
+		// SynchronizeWithSourceSystem does for a null asset, and the data interfaces the copy instanced for it are discarded as in the
+		// asset path, so that a template overriding an inherited asset to None saves the same bytes whatever the load order. The
+		// override maps stay as saved: a child copies them at construction as well, and nothing rewrites them without an asset, so
+		// clearing them here would hand the same dependence on to the children. Only in the cook: an editor load whose asset failed
+		// to load keeps what it was saved with for when the asset returns.
+		OverrideParameters.Empty();
+		DiscardOrphanedDataInterfaces();
+	}
 #endif
 }
 
