@@ -2983,7 +2983,8 @@ void SUsdStage::OpenStage(const TCHAR* FilePath)
 {
 	// Create the transaction before calling UsdStageModule.GetUsdStageActor as that may create the actor, and we want
 	// the actor spawning to be part of the transaction
-	FScopedTransaction Transaction{FText::Format(LOCTEXT("OpenStageTransaction", "Open USD stage '{0}'"), FText::FromString(FilePath))};
+	const FString FileName = FPaths::GetCleanFilename(FilePath);
+	FScopedTransaction Transaction{FText::Format(LOCTEXT("OpenStageTransaction", "Open USD stage '{0}'"), FText::FromString(FileName))};
 
 	if (!ViewModel.UsdStageActor.IsValid())
 	{

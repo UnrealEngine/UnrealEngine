@@ -200,9 +200,10 @@ TSharedRef<SWidget> SUsdIntegrationsPanelRow::GenerateWidgetForColumn(const FNam
 
 						// We need transactions for these because the notices emitted for them are upgraded to resyncs by the stage
 						// actor, which means they may generate new assets and components
-						FScopedTransaction Transaction(
-							FText::Format(LOCTEXT("AnimBluepringTransaction", "Changed AnimBluepring path to '{0}'"), FText::FromString(Path))
-						);
+						FScopedTransaction Transaction(FText::Format(
+							LOCTEXT("AnimBluepringTransaction", "Changed AnimBluepring path to '{0}'"),
+							FText::FromString(Path.Left(32))
+						));
 
 						UE::FVtValue Value;
 						if (AttributeCopy && *AttributeCopy && UsdUtils::SetUnderlyingValue(Value, UsdPath) && !Value.IsEmpty())
@@ -264,9 +265,10 @@ TSharedRef<SWidget> SUsdIntegrationsPanelRow::GenerateWidgetForColumn(const FNam
 						FString Path = (Dummy && Dummy->ControlRigProperty) ? Dummy->ControlRigProperty->GetPathName() : FString{};
 						std::string UsdPath = UnrealToUsd::ConvertString(*Path).Get();
 
-						FScopedTransaction Transaction(
-							FText::Format(LOCTEXT("ControlRigPathTransaction", "Changed ControlRig blueprint path to '{0}'"), FText::FromString(Path))
-						);
+						FScopedTransaction Transaction(FText::Format(
+							LOCTEXT("ControlRigPathTransaction", "Changed ControlRig blueprint path to '{0}'"),
+							FText::FromString(Path.Left(32))
+						));
 
 						UE::FVtValue Value;
 						if (AttributeCopy && *AttributeCopy && UsdUtils::SetUnderlyingValue(Value, UsdPath) && !Value.IsEmpty())

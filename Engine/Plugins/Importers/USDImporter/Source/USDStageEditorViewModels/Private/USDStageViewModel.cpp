@@ -305,7 +305,10 @@ void FUsdStageViewModel::SaveStage()
 void FUsdStageViewModel::SaveStageAs(const TCHAR* FilePath)
 {
 #if USE_USD_SDK
-	FScopedTransaction Transaction(FText::Format(LOCTEXT("SaveAsTransaction", "Saved USD stage as '{0}'"), FText::FromString(FilePath)));
+	const FString FileName = FPaths::GetCleanFilename(FilePath);
+	FScopedTransaction Transaction(
+		FText::Format(LOCTEXT("SaveAsTransaction", "Saved USD stage as '{0}'"), FText::FromString(FileName))
+	);
 
 	AUsdStageActor* StageActorPtr = UsdStageActor.Get();
 	if (StageActorPtr)
