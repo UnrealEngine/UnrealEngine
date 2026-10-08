@@ -83,10 +83,10 @@ namespace UE::UAF
 		return false;
 	}
 
-	FUAFAnimNodePtr FUAFMontageTransitionNodeBase::SetSourceNode(FUAFAnimNodePtr NewSource)
+	FUAFAnimNodePtr FUAFMontageTransitionNodeBase::SetSourceNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr NewSource)
 	{
 		FUAFAnimNodePtr Source = GetSource();
-		SetSource(NewSource);
+		SetSource(Context, NewSource);
 		return Source;
 	}
 
@@ -106,7 +106,7 @@ namespace UE::UAF
 						? NestedMontageTransition->PruneSource()
 						: NestedMontageTransition->PruneTarget();
 
-					SetSource(NewSource);
+					SetSource(Context, NewSource);
 				}
 			}
 		}

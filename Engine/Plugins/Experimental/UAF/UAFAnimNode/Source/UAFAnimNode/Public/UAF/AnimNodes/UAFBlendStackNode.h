@@ -25,7 +25,7 @@ enum class EBlendStackEvaluationFrequency : uint8
 // Helper node for handling Transitions
 // - Handles Transition Pruning
 // - Ensures there is a single child
-// - Generates a T-Pose if that child is null
+// - Generates a null pose if that child is null
 //
 // Users can either:
 // - Subclass this node, and implement the Update function
@@ -35,11 +35,8 @@ enum class EBlendStackEvaluationFrequency : uint8
 class FUAFBlendStackNode : public FUAFAnimNode, public IUAFTransitionContainerNode
 {
 public:
-	// The id lets a motion matching node's inline blend stack check its record. Deliberately no clone
-	// factory: a derived type that does not declare its own id inherits this one and would clone as this
-	// type instead of being refused.
-	UAF_DECLARE_ANIMNODE(FUAFBlendStackNode)
-
+	// Deliberately no id of its own: a derived type that does not declare one would inherit it and be taken
+	// for a type that supports snapshots (e.g. by TUAFAnimNodeDescContainer)
 	explicit FUAFBlendStackNode(EForceInit) : FUAFAnimNode(ForceInit) {}
 	UAFANIMNODE_API FUAFBlendStackNode(FUAFAnimGraphUpdateContext& Context);
 
@@ -67,15 +64,16 @@ protected:
 	const FUAFAnimNodePtr& GetChild() const;
 	FUAFAnimNodePtr ReleaseChild();
 	void SetChild(const FUAFAnimNodePtr& NewChild);
-	
-	// if there is no valid child, add a Reference Pose Op, if there is a valid child clear Op
-	UAFANIMNODE_API void ValidateSingleChild();
 
-private:
+	// if there is no valid child, add a Null Pose Op, if there is a valid child set ChildAnimOp
+	// ChildAnimOp lets a derived type modify the pose of its child, it must consume a single input
+	UAFANIMNODE_API void ValidateSingleChild(FUAFAnimOp* ChildAnimOp = nullptr);
+
 	// if the contained blend finished last update, replace it with it's target node
 	UAFANIMNODE_API void PruneTransitions();
 
-	
+private:
+
 	// force subclasses to use GetChild/SetChild/ReleaseChild
 	using FUAFAnimNode::GetChildAt;
 	using FUAFAnimNode::GetFirstChild;

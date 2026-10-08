@@ -38,7 +38,7 @@ namespace UE::UAF
 	// Bumped whenever the layout written by SaveAnimNodeState changes, so an older buffer is rejected
 	// rather than read as though it were current. A mismatched buffer is rejected whole: a partial restore
 	// would produce a plausible tree that is wrong.
-	inline constexpr uint32 UAFAnimNodeSnapshotVersion = 11;
+	inline constexpr uint32 UAFAnimNodeSnapshotVersion = 12;
 
 	/**
 	 * Whether Count could describe that many more records in what is left of Ar.

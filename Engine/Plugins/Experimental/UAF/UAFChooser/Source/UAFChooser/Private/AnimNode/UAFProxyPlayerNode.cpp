@@ -33,6 +33,11 @@ void FUAFProxyPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		FUAFChooserPlayerNodeBase::PreUpdate(Context);
 	}
+	else
+	{
+		// Nothing to choose from, but the blend stack must still produce a pose
+		FUAFBlendStackNode::PreUpdate(Context);
+	}
 }
 
 bool FUAFProxyPlayerNode::ChooseNewObject(FUAFAnimGraphUpdateContext& AnimContext, FChooserEvaluationContext& ChooserContext, UObject*& OutResult)

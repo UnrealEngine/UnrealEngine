@@ -117,13 +117,6 @@ namespace UE::UAF
 		// Returns the child at the specified index
 		[[nodiscard]] const FUAFAnimNodePtr& GetChildAt(int32 ChildIndex) const;
 
-		// @todo: remove this API after removing TUAFInlineAnimNode
-		// 
-		// Returns the child at the specified index when this node holds it as a member instead of allocating
-		// it, nullptr otherwise. The clone path reads that child's record into the member rather than into a
-		// fresh allocation the owner would never look at.
-		[[nodiscard]] virtual FUAFAnimNode* GetInlineChildAt(int32 ChildIndex) { return nullptr; }
-
 		// Returns the first child
 		[[nodiscard]] const FUAFAnimNodePtr& GetFirstChild() const;
 
@@ -223,9 +216,6 @@ namespace UE::UAF
 		// Called once before the destructor, when the update context processes its destruction queue as it ends
 		// This detaches our children and we are destroyed only once they are gone, children can thus keep
 		// referencing data we own (e.g. their desc). The children slots are cleared and kept.
-		// An inline node (see TUAFInlineAnimNode) is never queued, its owner calls this for it. It must only be
-		// attached to its owner. The base implementation handles an inline node in our children. An owner that can
-		// detach its inline node must call TUAFInlineAnimNode::BeginDestroy from its own override.
 		// Release references to other nodes held outside of our children here, releasing one in the destructor
 		// triggers an ensure.
 		// Overrides must call the base implementation.
@@ -352,10 +342,6 @@ namespace UE::UAF
 		// Whether or not BeginDestroy(..) has been called, the node is destroyed when it is next found on the destruction stack
 		bool bHasBegunDestroy : 1 = false;
 
-		// Whether or not this node lives within its owner through TUAFInlineAnimNode
-		// Inline nodes are never queued for destruction, they begin their destruction with their owner
-		bool bIsInline : 1 = false;
-
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 		// Whether or not this node implements PreUpdate(..)
 		bool bHasPreUpdate : 1 = false;
@@ -395,9 +381,6 @@ namespace UE::UAF
 		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
 		friend FUAFAnimGraphUpdateContext;
 		friend FUAFAnimNodePtr;
-		
-		template <class AnimNodeType>
-		friend class TUAFInlineAnimNode;
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
 		friend UE_API TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);

@@ -17,11 +17,10 @@
 namespace UE::UAF::Chooser
 {
 FUAFChooserPlayerNodeBase::FUAFChooserPlayerNodeBase(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerBaseDesc &InDesc)
-	: FUAFAnimNode(Context), BlendStack(Context)
+	: FUAFBlendStackNode(Context)
 	, Desc(InDesc)
 {
 	InitializeAs<FUAFChooserPlayerNodeBase>(Context);
-	AddChild(BlendStack.Get());
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 	RegisterInterfaceCache(CachedTimelineInterface);
@@ -53,9 +52,9 @@ void FUAFChooserPlayerNodeBase::ChooseNewAnimation(FUAFAnimGraphUpdateContext& C
 	}
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
-	if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface))
+	if (const IUAFAnimNodeTimeline* Timeline = FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface))
 #else
-	if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>())
+	if (const IUAFAnimNodeTimeline* Timeline = FindInterface<IUAFAnimNodeTimeline>())
 #endif
 	{
 		// @TODO: This won't work well with blendspaces and Motion Matching.
@@ -81,7 +80,7 @@ void FUAFChooserPlayerNodeBase::ChooseNewAnimation(FUAFAnimGraphUpdateContext& C
 
 				if (ensure(TargetChild))
 				{
-					BlendStack->TransitionTo(Context, TargetChild, Desc.Transition.GetPtr());
+					TransitionTo(Context, TargetChild, Desc.Transition.GetPtr());
 
 					CurrentSelectionObject = Result;
 					CurrentSelectionNodeData = Settings.AnimNodeData;
@@ -101,16 +100,18 @@ void FUAFChooserPlayerNodeBase::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(AnimNode_ChooserPlayer_Update, FColor::Red);
 
-	if (!BlendStack->HasValidChild() || Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
+	FUAFBlendStackNode::PreUpdate(Context);
+
+	if (!HasValidChild() || Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
 	{
 		ChooseNewAnimation(Context);
 	}
 	else if (Desc.EvaluationFrequency == EChooserEvaluationFrequency::OnLoop)
 	{
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
-		if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface))
+		if (const IUAFAnimNodeTimeline* Timeline = FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface))
 #else
-		if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>())
+		if (const IUAFAnimNodeTimeline* Timeline = FindInterface<IUAFAnimNodeTimeline>())
 #endif
 		{
 			FUAFAnimNodeTimelineState TimelineState;
@@ -121,6 +122,9 @@ void FUAFChooserPlayerNodeBase::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 			}
 		}
 	}
+
+	// The selection can give us our first child
+	ValidateSingleChild();
 }
 
 #if UAF_TRACE_ENABLED

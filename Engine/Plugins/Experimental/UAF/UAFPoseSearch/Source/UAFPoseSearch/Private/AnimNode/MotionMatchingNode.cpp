@@ -291,14 +291,10 @@ void FUAFMotionMatchingWarpAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Eval
 // FMotionMatchingNode
 
 FMotionMatchingNode::FMotionMatchingNode(FUAFAnimGraphUpdateContext& Context, const FMotionMatchingNodeDesc& InData)
-	: FUAFAnimNode(Context)
+	: FUAFBlendStackNode(Context)
 	, Data(&InData)
-	, BlendStack(Context)
 {
 	InitializeAs<FMotionMatchingNode>(Context);
-
-	// The blend stack hosts the selected animation graph (IBlendStack trait dependency).
-	AddChild(BlendStack.Get());
 
 	WarpAnimOp.bWarpUsingRootBone = InData.bWarpUsingRootBone;
 	WarpAnimOp.WarpingRotationRatio = InData.WarpingRotationRatio;
@@ -401,14 +397,24 @@ void FMotionMatchingNode::JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context
 		}
 	}
 
-	BlendStack->TransitionTo(Context, PlayerNode, Data->Transition.GetPtr());
+	TransitionTo(Context, PlayerNode, Data->Transition.GetPtr());
 }
 
 void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	using namespace UE::PoseSearch;
-
 	SCOPED_NAMED_EVENT(AnimNode_Update_MotionMatching, FColor::Blue);
+
+	PruneTransitions();
+
+	UpdateSearch(Context);
+
+	// The warp modifies the pose of the selected animation. We output the null pose until we have one.
+	ValidateSingleChild(WarpAnimOp.bEnabled ? &WarpAnimOp : nullptr);
+}
+
+void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
+{
+	using namespace UE::PoseSearch;
 
 	if (!ensure(Data.IsInitialized()))
 	{
@@ -451,10 +457,12 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		// because the player node may have ticked more or less time than we expected due to variable dt or the
 		// dynamic playback rate adjustment and as such the motion matching state does not update by itself
 		float TimelineNormalizedTime = 0.0f;
+		// The query starts at us, so the cache targets a node that outlives our children. Each change of our
+		// child invalidates it, and our GetInterface forwards the query to that child.
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
-		if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface))
+		if (const IUAFAnimNodeTimeline* Timeline = FindInterface<IUAFAnimNodeTimeline>(CachedTimelineInterface))
 #else
-		if (const IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>())
+		if (const IUAFAnimNodeTimeline* Timeline = FindInterface<IUAFAnimNodeTimeline>())
 #endif
 		{
 			FUAFAnimNodeTimelineState TimelineState;
@@ -577,7 +585,7 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	DesiredPlayRate = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::UAF::Private::EPlayRateState::Enabled ? DesiredPlayRate : 1.0f;
 #endif // ENABLE_ANIM_DEBUG
 
-	const bool bJumpToPose = MotionMatchingState.SearchResult.SelectedAnim && (!MotionMatchingState.SearchResult.bIsContinuingPoseSearch || !BlendStack->HasValidChild());
+	const bool bJumpToPose = MotionMatchingState.SearchResult.SelectedAnim && (!MotionMatchingState.SearchResult.bIsContinuingPoseSearch || !HasValidChild());
 	if (bJumpToPose)
 	{
 		JumpToSelectedAnim(Context, DesiredPlayRate);
@@ -643,8 +651,6 @@ void FMotionMatchingNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 			}
 		}
 	}
-
-	SetPostAnimOp(WarpAnimOp.bEnabled ? &WarpAnimOp : nullptr);
 }
 
 void FMotionMatchingNode::PublishResults(FUAFAnimGraphUpdateContext& Context) const
@@ -681,16 +687,19 @@ void FMotionMatchingNode::PublishResults(FUAFAnimGraphUpdateContext& Context) co
 
 void* FMotionMatchingNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 {
-	// Forward timeline queries to the blend stack child so upstream nodes can observe what we're playing.
+	// Forward timeline queries to our child so upstream nodes can observe what we're playing.
 	if (Id == IUAFAnimNodeTimeline::InterfaceId)
 	{
-		if (IUAFAnimNodeTimeline* Timeline = BlendStack->FindInterface<IUAFAnimNodeTimeline>())
+		if (const FUAFAnimNodePtr& Child = GetChild())
 		{
-			return Timeline;
+			if (IUAFAnimNodeTimeline* Timeline = Child->FindInterface<IUAFAnimNodeTimeline>())
+			{
+				return Timeline;
+			}
 		}
 	}
 
-	return FUAFAnimNode::GetInterface(Id, VisitorStack);
+	return FUAFBlendStackNode::GetInterface(Id, VisitorStack);
 }
 
 void FMotionMatchingNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
@@ -740,14 +749,14 @@ void* FMotionMatchingNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAF
 
 void FMotionMatchingNode::NetSerialize(FUAFNetArchive& NetAr)
 {
-	FUAFAnimNode::NetSerialize(NetAr);
+	FUAFBlendStackNode::NetSerialize(NetAr);
 
 	NetAr.SerializeDescriptor(Data);
 
 	FUAFMemoryArchive& Ar = NetAr;
 
 	// MotionMatchingState::PoseIndicesHistory is deprecated and unused here: the reselect history lives in
-	// the pose history node. The blend stack is child 0, so the tree walk carries it.
+	// the pose history node. The selected animation is child 0, so the tree walk carries it.
 	Private::SerializeSearchResult(Ar, MotionMatchingState.SearchResult);
 	Ar << MotionMatchingState.ElapsedPoseSearchTime;
 
@@ -763,7 +772,7 @@ void FMotionMatchingNode::NetSerialize(FUAFNetArchive& NetAr)
 
 void FMotionMatchingNode::NetCollectDescriptors(FUAFNetArchive& NetAr) const
 {
-	FUAFAnimNode::NetCollectDescriptors(NetAr);
+	FUAFBlendStackNode::NetCollectDescriptors(NetAr);
 
 	if (Data.IsInitialized())
 	{
@@ -773,13 +782,12 @@ void FMotionMatchingNode::NetCollectDescriptors(FUAFNetArchive& NetAr) const
 
 void FMotionMatchingNode::PostNetSerialize(FUAFAnimGraphUpdateContext& Context)
 {
-	FUAFAnimNode::PostNetSerialize(Context);
+	FUAFBlendStackNode::PostNetSerialize(Context);
 
-	// Unlike the constructor this must not attach the blend stack: the tree walk already did
 	InitializeAs<FMotionMatchingNode>(Context);
 
 	WarpAnimOp.SetDebugOwner(this);
-	SetPostAnimOp(WarpAnimOp.bEnabled ? &WarpAnimOp : nullptr);
+	ValidateSingleChild(WarpAnimOp.bEnabled ? &WarpAnimOp : nullptr);
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 	RegisterInterfaceCache(CachedTimelineInterface);

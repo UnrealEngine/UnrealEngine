@@ -296,9 +296,8 @@ namespace UE::UAF::AnimNode::Tests
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimNodeSerialization_DeepCloneTransition, "Animation.UAF.AnimNode.Serialization.DeepCloneTransition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-	// A timed transition holds its source behind a blend out modifier that is a member of the transition, not
-	// a separate node, and reads the source back through that member. A clone that built the modifier's record
-	// into a fresh allocation would hang the source somewhere the transition never looks, and lose it.
+	// A timed transition holds its source behind a blend out modifier in its source slot, and reads the source
+	// back through that modifier. The clone must rebuild the modifier with its flag, and the source under it.
 	bool FAnimNodeSerialization_DeepCloneTransition::RunTest(const FString& InParameters)
 	{
 		FSerializationTestScope Scope;
@@ -341,11 +340,60 @@ namespace UE::UAF::AnimNode::Tests
 			return false;
 		}
 
-		TestTrue(TEXT("The source slot holds the transition's own modifier, which wraps the source"),
-			Clone->GetChildAt(0).IsValid() && Clone->GetChildAt(0).GetReference() != ClonedSource.GetReference());
+		const FUAFAnimNodePtr& ClonedSourceSlot = Clone->GetChildAt(0);
+		if (!TestTrue(TEXT("The source slot holds a blend out modifier"),
+			ClonedSourceSlot.IsValid() && ClonedSourceSlot->GetTypeId() == FUAFBlendOutModifierNode::AnimNodeTypeId))
+		{
+			return false;
+		}
+
+		const FUAFBlendOutModifierNode* ClonedSourceModifier = static_cast<const FUAFBlendOutModifierNode*>(ClonedSourceSlot.GetReference());
+		TestTrue(TEXT("The modifier wraps the source"), ClonedSourceModifier->GetChild() == ClonedSource);
+		TestTrue(TEXT("The modifier marks the source as blending out, as captured"), ClonedSourceModifier->IsBlendingOut());
 		TestEqual(TEXT("The source carries the captured time"), GetTimelineState(ClonedSource).CurrentTime, CapturedSourceTime);
 		TestTrue(TEXT("The clone has a target"), ClonedTransition->GetTarget().IsValid());
 		TestFalse(TEXT("The clone is mid-blend, as captured"), ClonedTransition->IsComplete());
+
+		TestTrue(TEXT("Re-capturing the clone reproduces the buffer"), SaveToBuffer(*Clone) == Buffer);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimNodeSerialization_DeepCloneTransitionWithoutSource, "Animation.UAF.AnimNode.Serialization.DeepCloneTransitionWithoutSource", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A transition without a source holds no source modifier, so the buffer holds no record for one. The clone
+	// must report no source from its empty slot.
+	bool FAnimNodeSerialization_DeepCloneTransitionWithoutSource::RunTest(const FString& InParameters)
+	{
+		FSerializationTestScope Scope;
+
+		TArray<uint8> Buffer;
+		{
+			// A zero duration snaps to the target, the transition never holds the source
+			const FUAFAnimNodePtr Transition = MakeAnimNode<FUAFSimpleTransitionNode>(
+				Scope.Context, Scope.MakeSequencePlayer(), Scope.MakeSequencePlayer(), 0.0f, EAlphaBlendOption::Linear, EUAFTimedTransitionPhaseSync::None);
+
+			Buffer = SaveToBuffer(*Transition);
+		}
+
+		FUAFNetArchive Reader(Buffer, false);
+		const FUAFAnimNodePtr Clone = CloneAnimNodeTree(Reader, Scope.Context, Scope.RestoredDescs);
+
+		if (!TestTrue(TEXT("The buffer alone produced a tree"), Clone.IsValid()))
+		{
+			return false;
+		}
+
+		const IUAFTransitionNode* ClonedTransition = Cast<IUAFTransitionNode>(Clone.GetReference());
+		if (!TestNotNull(TEXT("The clone is a transition"), ClonedTransition))
+		{
+			return false;
+		}
+
+		TestFalse(TEXT("The source slot is empty, as captured"), Clone->GetChildAt(0).IsValid());
+		TestFalse(TEXT("The clone has no source"), ClonedTransition->GetSource().IsValid());
+		TestTrue(TEXT("The clone has a target"), ClonedTransition->GetTarget().IsValid());
+		TestTrue(TEXT("The clone is complete, as captured"), ClonedTransition->IsComplete());
 
 		TestTrue(TEXT("Re-capturing the clone reproduces the buffer"), SaveToBuffer(*Clone) == Buffer);
 

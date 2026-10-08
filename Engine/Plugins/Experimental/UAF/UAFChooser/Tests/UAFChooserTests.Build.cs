@@ -17,6 +17,7 @@ public class UAFChooserTests : TestModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			// Any private dependencies to link against
 			new string[] {
+				"ProxyTable",
 				"UAFAnimGraph",
 				"UAFAnimNode",
 				"UAFChooser"

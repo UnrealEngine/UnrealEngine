@@ -6,7 +6,6 @@
 #include "AlphaBlend.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFBlendOutModifierNode.h"
-#include "UAF/AnimNodeCore/UAFInlineAnimNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionContainerNode.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
@@ -36,14 +35,8 @@ namespace UE::UAF
 	{
 	public:
 		// Deliberately no id of its own: a derived transition that does not declare one would inherit it and
-		// clone as this type. The source modifier starts blending out, as the context constructor leaves it,
-		// because a clone whose source slot is empty has no record to read that back from.
-		explicit FUAFTimedTransitionNode(EForceInit)
-			: FUAFAnimNode(ForceInit)
-			, SourceModifier(ForceInit)
-		{
-			SetSourceIsBlendingOut(true);
-		}
+		// clone as this type
+		explicit FUAFTimedTransitionNode(EForceInit) : FUAFAnimNode(ForceInit) {}
 
 		UE_API FUAFTimedTransitionNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption,
 									EUAFTimedTransitionPhaseSync InPhaseSync = EUAFTimedTransitionPhaseSync::None);
@@ -71,12 +64,10 @@ namespace UE::UAF
 		
 		// FUAFAnimNode impl
 		UE_API virtual void NetSerialize(FUAFNetArchive& NetAr) override;
+		UE_API virtual void PostNetSerialize(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual float GetChildBlendWeight(int32 ChildIndex) const override;
-
-		// The source slot holds our own SourceModifier, which GetSource reads through
-		virtual FUAFAnimNode* GetInlineChildAt(int32 ChildIndex) override { return ChildIndex == SourceChildIndex ? SourceModifier.Get() : nullptr; }
 
 		void GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB);
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
@@ -87,9 +78,6 @@ namespace UE::UAF
 #endif
 
 	protected:
-		// FUAFAnimNode impl
-		UE_API virtual void BeginDestroy(FUAFAnimGraphUpdateContext& Context) override;
-
 		static constexpr int32 SourceChildIndex = 0;
 		static constexpr int32 TargetChildIndex = 1;
 
@@ -97,7 +85,10 @@ namespace UE::UAF
 		UE_API float GetTargetWeight() const;
 
 		// Sets the pose we transition away from, an invalid pointer clears it
-		UE_API void SetSource(const FUAFAnimNodePtr& NewSource);
+		UE_API void SetSource(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& NewSource);
+
+		// Clears the pose we transition away from
+		void ClearSource();
 
 		// Sets the pose we transition towards, an invalid pointer clears it
 		void SetTarget(const FUAFAnimNodePtr& NewTarget);
@@ -105,10 +96,6 @@ namespace UE::UAF
 		// Sets whether or not the source is blending out, its sub-hierarchy reads the flag from the update context
 		// The source of a plain transition always blends out, a montage transition blends its source back in
 		void SetSourceIsBlendingOut(bool bIsBlendingOut);
-
-		// Marks the source as blending out. The target blends in, so it needs no modifier.
-		// Only attached as a child while it wraps a pose
-		TUAFInlineAnimNode<FUAFBlendOutModifierNode> SourceModifier;
 
 		// Duration of the blend in Seconds
 		float Duration = 0.25;
@@ -119,16 +106,32 @@ namespace UE::UAF
 		float TimeRemaining = 0.0f;
 		bool bNestedTransitionComplete = false;
 		bool bPushedTargetPhase = false;
+
+	private:
+		// Returns the modifier that wraps our source, or null if we have no source
+		FUAFBlendOutModifierNode* GetSourceModifier() const;
+
+		// The source slot holds a modifier only while we have a source, so we keep the flag for the next one
+		bool bSourceIsBlendingOut = true;
 	};
-	
+
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
 	inline const FUAFAnimNodePtr& FUAFTimedTransitionNode::GetSource() const
 	{
-		// The modifier wraps the source, and it holds an empty slot when we have none, so this
-		// reports an invalid pointer for a transition without a source
-		return SourceModifier->GetChild();
+		// The source slot holds a modifier that wraps the source, or an invalid pointer when we have none
+		const FUAFAnimNodePtr& SourceSlot = GetChildAt(SourceChildIndex);
+		return SourceSlot ? static_cast<const FUAFBlendOutModifierNode*>(SourceSlot.GetReference())->GetChild() : SourceSlot;
+	}
+
+	inline void FUAFTimedTransitionNode::ClearSource()
+	{
+		// Releasing the modifier also releases the source it wraps
+		if (GetChildAt(SourceChildIndex))
+		{
+			SetChildAt(SourceChildIndex, nullptr);
+		}
 	}
 
 	inline const FUAFAnimNodePtr& FUAFTimedTransitionNode::GetTarget() const
@@ -143,7 +146,17 @@ namespace UE::UAF
 
 	inline void FUAFTimedTransitionNode::SetSourceIsBlendingOut(bool bIsBlendingOut)
 	{
-		SourceModifier->SetIsBlendingOut(bIsBlendingOut);
+		bSourceIsBlendingOut = bIsBlendingOut;
+
+		if (FUAFBlendOutModifierNode* SourceModifier = GetSourceModifier())
+		{
+			SourceModifier->SetIsBlendingOut(bIsBlendingOut);
+		}
+	}
+
+	inline FUAFBlendOutModifierNode* FUAFTimedTransitionNode::GetSourceModifier() const
+	{
+		return static_cast<FUAFBlendOutModifierNode*>(GetChildAt(SourceChildIndex).GetReference());
 	}
 
 	inline bool FUAFTimedTransitionNode::IsComplete() const
