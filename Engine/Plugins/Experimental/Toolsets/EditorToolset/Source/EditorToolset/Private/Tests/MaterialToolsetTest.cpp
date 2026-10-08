@@ -2,6 +2,7 @@
 
 #include "MaterialToolset.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "DiffTestHelpers.h"
@@ -23,6 +24,7 @@
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/Package.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
