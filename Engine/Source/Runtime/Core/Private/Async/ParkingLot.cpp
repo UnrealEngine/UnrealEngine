@@ -752,7 +752,7 @@ FWaitState Wait(const void* Address, bool (*CanWait)(void*), void* CanWaitContex
 
 	TRefCountPtr<FThread> Self = FThreadLocalData::Get();
 
-	checkfSlow(!Self->WaitAddress.load(std::memory_order_relaxed), TEXT("WaitAddress must be null. This can happen if Wait is called by BeforeWait."));
+	checkSlow(!Self->WaitAddress.load(std::memory_order_relaxed));
 	checkfSlow(Self->WakeToken == 0, TEXT("WakeToken must be 0. This is an error in ParkingLot."));
 
 	FWaitState State;
@@ -814,7 +814,7 @@ static FWaitState TimedWait(
 
 	TRefCountPtr<FThread> Self = FThreadLocalData::Get();
 
-	checkfSlow(!Self->WaitAddress.load(std::memory_order_relaxed), TEXT("WaitAddress must be null. This can happen if Wait is called by BeforeWait."));
+	checkSlow(!Self->WaitAddress.load(std::memory_order_relaxed));
 	checkfSlow(Self->WakeToken == 0, TEXT("WakeToken must be 0. This is an error in ParkingLot."));
 
 	FWaitState State;
@@ -850,9 +850,10 @@ static FWaitState TimedWait(
 		WaitOnEvent(WaitOnEventContext, Self->Event);
 	}
 
-	// WaitAddress is reset when the thread is dequeued.
-	if (!Self->WaitAddress.load(std::memory_order_relaxed))
+	// There is nothing more to do if the event was notified.
+	if (Self->Event.Poll())
 	{
+		checkSlow(!Self->WaitAddress.load(std::memory_order_relaxed));
 		State.bDidWake = true;
 		State.WakeToken = Self->WakeToken;
 		Self->WakeToken = 0;
@@ -877,7 +878,7 @@ static FWaitState TimedWait(
 	}
 
 	// The thread did not dequeue itself, which means that we need to wait until the other thread
-	// has finished waking this thread by setting its wait address to null.
+	// has finished waking this thread by notifying its event.
 	if (!bDequeued)
 	{
 		{
