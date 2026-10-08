@@ -47,6 +47,8 @@
 #define ERRCODE_DASH_MPD_BUILDER_EARLY_PERIODS_MUST_BE_LAST			201
 #define ERRCODE_DASH_MPD_BUILDER_MEDIAPRESENTATIONDURATION_NEEDED	202
 #define ERRCODE_DASH_MPD_BUILDER_BAD_PERIOD_DURATION				203
+#define ERRCODE_DASH_MPD_BUILDER_UNNAMED_PERIOD						204
+#define ERRCODE_DASH_MPD_BUILDER_DUPLICATE_PERIOD_NAME				205
 
 #define ERRCODE_DASH_MPD_BUILDER_REJECTED_BY_APPLICATION			300
 
@@ -1576,6 +1578,7 @@ FErrorDetail FManifestDASHInternal::BuildAfterInitialRemoteElementDownload()
 	// Go over the periods one at a time as XLINK attributes could bring in additional periods.
 	FTimeValue CombinedPeriodDuration(FTimeValue::GetZero());
 	const TArray<TSharedPtrTS<FDashMPD_PeriodType>>& MPDperiods = MPDRoot->GetPeriods();
+	TArray<FString> PeriodNames;
 	for(int32 nPeriod=0,nPeriodMax=MPDperiods.Num(); nPeriod<nPeriodMax; ++nPeriod)
 	{
 		TSharedPtrTS<FPeriod> p = MakeSharedTS<FPeriod>();
@@ -1588,8 +1591,18 @@ FErrorDetail FManifestDASHInternal::BuildAfterInitialRemoteElementDownload()
 		// In this case we make up an artificial name.
 		if (p->ID.IsEmpty())
 		{
+			if (PresentationType == EPresentationType::Dynamic)
+			{
+				return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("Unnamed period found in a dynamic presentation")), ERRCODE_DASH_MPD_BUILDER_UNNAMED_PERIOD);
+			}
 			p->ID = FString::Printf(TEXT("$period.%d$"), nPeriod);
 		}
+		// Make sure the period names are unique.
+		if (PeriodNames.ContainsByPredicate([pid=p->ID](const FString& s){ return s.Equals(pid); }))
+		{
+			return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("Invalid duplicate period @id \"%s\", id must be unique"), *p->ID), ERRCODE_DASH_MPD_BUILDER_DUPLICATE_PERIOD_NAME);
+		}
+		PeriodNames.Emplace(p->ID);
 
 		// As with the MPD <BaseURL> elements above the same is true on Period level.
 		if (!DASHUrlHelpers::AreBaseURLsValid(MPDperiods[nPeriod]->GetBaseURLs()))
