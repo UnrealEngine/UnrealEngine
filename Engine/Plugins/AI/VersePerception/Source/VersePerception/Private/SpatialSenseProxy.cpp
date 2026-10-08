@@ -1,0 +1,613 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SpatialSenseProxy.h"
+
+#include "AutoRTFM.h"
+#include "Bounded.h"
+#include "Collision/CollisionQuery.h"
+#include "Collision/CollisionVolume.h"
+#include "Component.h"
+#include "Engine/World.h"
+#include "Entity.h"
+#include "EntityVerseEngineSubsystem.h"
+#include "GenericTeamAgentInterface.h"
+#include "Math/Box.h"
+#include "MeshEntityComponent.h"
+#include "Misc/ScopeExit.h"
+#include "Perception.sense_detection_state.gen.h"
+#include "Perception.spatial_sense_detector.gen.h"
+#include "Perception.spatial_sense_emitter.gen.h"
+#include "PhysicsSceneComponent.h"
+#include "SimulationEntity.h"
+#include "TransformEntityComponent.h"
+#include "Utils/ContentScopeRepository.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogSpatialSenseProxy, Log, All);
+
+void USpatialSenseProxy::Initialize(verse::component* InComponent, USpatialSenseProxyRegistry* InRegistry)
+{
+	Component = InComponent;
+	Registry = InRegistry;
+}
+
+verse::component* USpatialSenseProxy::GetComponent() const
+{
+	return Component.Get();
+}
+
+FVector USpatialSenseProxy::GetPerceptionLocation() const
+{
+	FSenseRegion Region;
+	return GetSenseRegion(Region) ? FVector(Region.Point) : FVector::ZeroVector;
+}
+
+FGenericTeamId USpatialSenseProxy::GetPerceptionTeamId() const
+{
+	// Entities carry no engine team. Filtering by affiliation is the subscriber's job, as it is for sight.
+	return FGenericTeamId::NoTeam;
+}
+
+bool USpatialSenseProxy::GetSenseRegion(FSenseRegion& OutRegion) const
+{
+	OutRegion = FSenseRegion{};
+
+	verse::component* Comp = Component.Get();
+	if (!Comp)
+	{
+		return false;
+	}
+	verse::entity* Entity = Comp->GetEntity();
+	if (!Entity)
+	{
+		return false;
+	}
+
+	// A mesh makes this a volume; queryable only decides if containment refines past the AABB.
+	if (verse::mesh_component* Mesh = Entity->GetComponentByType<verse::mesh_component>())
+	{
+		FBoundedBox LocalBox;
+		Mesh->GetBoundedLocalBox(LocalBox);
+		if (LocalBox.bValid)
+		{
+			const FTransform MeshTransform = Mesh->GetTransform();
+			const FBox Box = FBoundedBox::ToFBox(LocalBox).TransformBy(MeshTransform);
+			OutRegion.Point = FVector3f(MeshTransform.GetLocation());
+			OutRegion.AabbMin = FVector3f(Box.Min);
+			OutRegion.AabbMax = FVector3f(Box.Max);
+			OutRegion.bVolume = true;
+			OutRegion.bQueryable = Mesh->IsQueryable({});
+			return true;
+		}
+
+		// Unresolved local bounds stay unresolved, so a real volume is not reported as a point.
+		return false;
+	}
+
+	// No mesh_component: the region is a bare point at the entity transform.
+	if (const verse::transform_component* Transform = verse::transform_component::GetNearestTransformComponent(Entity))
+	{
+		OutRegion.Point = FVector3f(Transform->GetGlobalFTransform().GetLocation());
+		OutRegion.AabbMin = OutRegion.Point;
+		OutRegion.AabbMax = OutRegion.Point;
+		return true;
+	}
+
+	return false;
+}
+
+FObjectKey USpatialSenseProxy::GetPerceptionOwner() const
+{
+	// The entity, not this proxy: a component gets a proxy each, and the entity is the shared subject.
+	verse::component* Comp = Component.Get();
+	return FObjectKey(Comp ? Comp->GetEntity() : nullptr);
+}
+
+bool USpatialSenseProxy::SenseRegionContainsPoint(const FVector3f& Point) const
+{
+	verse::component* Comp = Component.Get();
+	USpatialSenseProxyRegistry* Reg = Registry.Get();
+	if (!Comp || !Reg)
+	{
+		return false;
+	}
+	verse::entity* Entity = Comp->GetEntity();
+	if (!Entity)
+	{
+		return false;
+	}
+
+	// Answered from a shared cache, so one point asked about repeatedly costs one shape query.
+	return Reg->IsPointContainedBy(Comp, Point, Entity);
+}
+
+bool USpatialSenseProxy::OnSpatialTransition(const FPerceptionTarget& Other, bool bBegan, bool bInstant)
+{
+	verse::component* Detector = Component.Get();
+	verse::entity* DetectorEntity = Detector ? Detector->GetEntity() : nullptr;
+	if (!DetectorEntity)
+	{
+		// The detector is gone, so no later attempt finds one and a retry repeats every tick.
+		return true;
+	}
+
+	const USpatialSenseProxy* OtherProxy = Cast<USpatialSenseProxy>(Other.GetObject());
+	verse::component* Emitter = OtherProxy ? OtherProxy->GetComponent() : nullptr;
+	if (!Emitter)
+	{
+		// Permanent: the handler takes the emitter by reference and there is none. Once per departed emitter.
+		UE_LOGF(LogSpatialSenseProxy, Warning,
+			"Spatial detector %ls: a transition names an emitter component that has already gone, so it "
+			"cannot be delivered and any detection it would have closed stays open.",
+			*Detector->GetName());
+		return true;
+	}
+
+	const Esense_detection_state State = bInstant
+		? Esense_detection_state::Instant
+		: (bBegan ? Esense_detection_state::Active : Esense_detection_state::Inactive);
+
+	// Each sense derives from component plus its interface, so the instances are built from the bases.
+	TInterfaceInstance<verse::spatial_sense_detector> DetectorInst(Detector);
+	TInterfaceInstance<verse::spatial_sense_emitter> EmitterInst(Emitter);
+
+	// The engine tick carries no content scope, so the detector's own is set before Verse runs.
+	UContentScopeRepository::FScopeGuard ScopeGuard(
+		UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(),
+		ASimulationEntity::GetEntityOwner(DetectorEntity));
+	const verse::FExecutionContext& Context = verse::FExecutionContext::GetActiveContext();
+	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		DetectorInst->OnSpatialChange(Context, EmitterInst, State);
+	});
+
+	// Verse has just run and may have moved participants, so cached containment is stale.
+	if (const USpatialSenseProxyRegistry* Reg = Registry.Get())
+	{
+		Reg->InvalidateContainmentCache();
+	}
+
+	if (!AutoRTFM::HasAborted(Result))
+	{
+		// A success clears the run, so an occasional abort never accumulates.
+		ConsecutiveAborts = 0;
+		bReportedAbortRun = false;
+	}
+
+	if (AutoRTFM::HasAborted(Result))
+	{
+		if (Result == AutoRTFM::ETransactionResult::AbortedByLanguage)
+		{
+			// Deterministic, so every retry aborts alike: treated as delivered and reported once.
+			USpatialSenseProxyRegistry* Reg = Registry.Get();
+			if (Reg && Reg->ClaimLanguageAbortReport(Detector, ESpatialAbortHandler::SpatialTransition))
+			{
+				UE_LOGF(LogSpatialSenseProxy, Error,
+					"Spatial detector %ls: OnSpatialChange cannot run transactionally, so no detection reaches "
+					"Verse. This detector will miss detections for the rest of the session.",
+					*Detector->GetName());
+			}
+			return true;
+		}
+
+		// Transient, so the registry rolls back and the next sweep re-queues. A run is reported once.
+		++ConsecutiveAborts;
+		if (ConsecutiveAborts >= AbortRunToReport && !bReportedAbortRun)
+		{
+			bReportedAbortRun = true;
+			UE_LOGF(LogSpatialSenseProxy, Warning,
+				"Spatial detector %ls: OnSpatialChange has aborted %d times in a row, so it is receiving no "
+				"detections. The transitions are still being retried.",
+				*Detector->GetName(), ConsecutiveAborts);
+		}
+
+		UE_LOGF(LogSpatialSenseProxy, Verbose,
+			"Spatial detector %ls: OnSpatialChange aborted; transition not delivered, will retry.",
+			*Detector->GetName());
+		return false;
+	}
+	return true;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// USpatialSenseProxyRegistry
+
+void USpatialSenseProxyRegistry::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	USpatialSenseProxyRegistry* This = CastChecked<USpatialSenseProxyRegistry>(InThis);
+	for (TPair<TWeakObjectPtr<verse::component>, TObjectPtr<USpatialSenseProxy>>& Pair : This->Proxies)
+	{
+		Collector.AddReferencedObject(Pair.Value, This);
+	}
+	// Outside Proxies by design, so it needs rooting here on its own.
+	if (This->QueryProxy)
+	{
+		Collector.AddReferencedObject(This->QueryProxy, This);
+	}
+}
+
+void USpatialSenseProxyRegistry::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	// One shared zero-radius query shape for every containment query this registry answers.
+	PointQueryShape.Reset(NewObject<verse::collision_point>());
+}
+
+void USpatialSenseProxyRegistry::Deinitialize()
+{
+	PointQueryShape.Reset();
+	Proxies.Empty();
+	PointContainerCache.Empty();
+
+	Super::Deinitialize();
+}
+
+bool USpatialSenseProxyRegistry::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+TStatId USpatialSenseProxyRegistry::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(USpatialSenseProxyRegistry, STATGROUP_Tickables);
+}
+
+bool USpatialSenseProxyRegistry::IsTickable() const
+{
+	return Proxies.Num() > 0;
+}
+
+void USpatialSenseProxyRegistry::Tick(float DeltaTime)
+{
+	PruneDeadProxies();
+}
+
+void USpatialSenseProxyRegistry::PruneDeadProxies()
+{
+	const UWorld* World = GetWorld();
+	UAIPerceptionSpatialRegistry* Spatial = World ? World->GetSubsystem<UAIPerceptionSpatialRegistry>() : nullptr;
+
+	// Collect first, mutate second: unregistering re-enters this registry through the spatial one.
+	TArray<TWeakObjectPtr<verse::component>> Dead;
+	for (const TPair<TWeakObjectPtr<verse::component>, TObjectPtr<USpatialSenseProxy>>& Pair : Proxies)
+	{
+		if (!Pair.Key.IsValid())
+		{
+			Dead.Add(Pair.Key);
+		}
+	}
+
+	for (const TWeakObjectPtr<verse::component>& DeadComp : Dead)
+	{
+		if (TObjectPtr<USpatialSenseProxy>* Proxy = Proxies.Find(DeadComp))
+		{
+			if (Spatial && *Proxy)
+			{
+				// Which role it held is not tracked, so both are attempted; each no-ops when it does not apply.
+				const FPerceptionTarget Target = FPerceptionTarget::Make(*Proxy);
+				const bool bWasRegistered = Spatial->IsRegistered(Target);
+				Spatial->UnregisterEmitter(Target);
+				Spatial->UnregisterDetector(Target);
+
+				if (bWasRegistered)
+				{
+					// The component has gone, so a closing transition has no emitter instance left to name.
+					UE_LOGF(LogSpatialSenseProxy, Warning,
+						"Pruned a spatial participant that was destroyed without unregistering. Its "
+						"OnEndSimulation did not release the registration, so the broadphase held a dead "
+						"row until now and any detection it owed an end is dropped.");
+				}
+			}
+			Proxies.Remove(DeadComp);
+		}
+	}
+}
+
+USpatialSenseProxyRegistry* USpatialSenseProxyRegistry::Get(verse::component* Comp)
+{
+	if (!Comp)
+	{
+		return nullptr;
+	}
+	const UWorld* World = Comp->GetWorld();
+	return World ? World->GetSubsystem<USpatialSenseProxyRegistry>() : nullptr;
+}
+
+verse::collision_point* USpatialSenseProxyRegistry::GetPointQueryShape() const
+{
+	return Cast<verse::collision_point>(PointQueryShape.Get());
+}
+
+bool USpatialSenseProxyRegistry::ClaimLanguageAbortReport(verse::component* Comp, ESpatialAbortHandler Handler)
+{
+	if (!Comp)
+	{
+		return false;
+	}
+
+	// Swept here, not in PruneDeadProxies: the set outlives the proxy on purpose.
+	for (auto It = LanguageAbortReported.CreateIterator(); It; ++It)
+	{
+		if (!It->Get<0>().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	bool bAlready = false;
+	LanguageAbortReported.Add(MakeTuple(TWeakObjectPtr<verse::component>(Comp), Handler), &bAlready);
+	return !bAlready;
+}
+
+USpatialSenseProxy* USpatialSenseProxyRegistry::FindProxy(verse::component* Comp) const
+{
+	const TObjectPtr<USpatialSenseProxy>* Found = Proxies.Find(TWeakObjectPtr<verse::component>(Comp));
+	return Found ? *Found : nullptr;
+}
+
+USpatialSenseProxy* USpatialSenseProxyRegistry::GetOrCreateProxy(verse::component* Comp)
+{
+	if (USpatialSenseProxy* Existing = FindProxy(Comp))
+	{
+		return Existing;
+	}
+
+	USpatialSenseProxy* Proxy = NewObject<USpatialSenseProxy>(this);
+	Proxy->Initialize(Comp, this);
+	Proxies.Add(TWeakObjectPtr<verse::component>(Comp), Proxy);
+	return Proxy;
+}
+
+bool USpatialSenseProxyRegistry::RegisterEmitter(verse::component* Emitter)
+{
+	UWorld* World = GetWorld();
+	UAIPerceptionSpatialRegistry* Spatial = World ? World->GetSubsystem<UAIPerceptionSpatialRegistry>() : nullptr;
+	if (!Emitter || !Spatial)
+	{
+		return false;
+	}
+
+	USpatialSenseProxy* Proxy = GetOrCreateProxy(Emitter);
+	// Radius 0: the geometry comes from the region. Filed under the component's class, which is what detectors match.
+	const bool bRegistered = Spatial->RegisterEmitter(FPerceptionTarget::Make(Proxy), /*Radius*/ 0.f, Emitter->GetClass());
+	DropProxyIfUnused(Emitter, Spatial);
+	return bRegistered;
+}
+
+void USpatialSenseProxyRegistry::DropProxyIfUnused(verse::component* Comp, const UAIPerceptionSpatialRegistry* Spatial)
+{
+	// Minted before registering, so a refused registration must not leave one rooted for nothing.
+	USpatialSenseProxy* Proxy = FindProxy(Comp);
+	if (Proxy && Spatial && !Spatial->IsRegistered(FPerceptionTarget::Make(Proxy)))
+	{
+		Proxies.Remove(TWeakObjectPtr<verse::component>(Comp));
+	}
+}
+
+void USpatialSenseProxyRegistry::UnregisterEmitter(verse::component* Emitter)
+{
+	USpatialSenseProxy* Proxy = FindProxy(Emitter);
+	UWorld* World = GetWorld();
+	UAIPerceptionSpatialRegistry* Spatial = World ? World->GetSubsystem<UAIPerceptionSpatialRegistry>() : nullptr;
+	if (!Proxy || !Spatial)
+	{
+		return;
+	}
+
+	const FPerceptionTarget Target = FPerceptionTarget::Make(Proxy);
+	Spatial->UnregisterEmitter(Target);
+	// One proxy serves both roles, so dropping it while the other role's row lives strands that row.
+	if (!Spatial->IsRegistered(Target))
+	{
+		Proxies.Remove(TWeakObjectPtr<verse::component>(Emitter));
+	}
+}
+
+bool USpatialSenseProxyRegistry::RegisterDetector(verse::component* Detector, UClass* EmitterType)
+{
+	UWorld* World = GetWorld();
+	UAIPerceptionSpatialRegistry* Spatial = World ? World->GetSubsystem<UAIPerceptionSpatialRegistry>() : nullptr;
+	if (!Detector || !EmitterType || !Spatial)
+	{
+		return false;
+	}
+
+	USpatialSenseProxy* Proxy = GetOrCreateProxy(Detector);
+	// Swept: a Verse detector carries residency. An engine sense passes false, having no continuous phase.
+	const bool bRegistered = Spatial->RegisterDetector(FPerceptionTarget::Make(Proxy), EmitterType, /*Radius*/ 0.f, /*bSwept*/ true);
+	DropProxyIfUnused(Detector, Spatial);
+	return bRegistered;
+}
+
+void USpatialSenseProxyRegistry::UnregisterDetector(verse::component* Detector)
+{
+	USpatialSenseProxy* Proxy = FindProxy(Detector);
+	UWorld* World = GetWorld();
+	UAIPerceptionSpatialRegistry* Spatial = World ? World->GetSubsystem<UAIPerceptionSpatialRegistry>() : nullptr;
+	if (!Proxy || !Spatial)
+	{
+		return;
+	}
+
+	const FPerceptionTarget Target = FPerceptionTarget::Make(Proxy);
+	Spatial->UnregisterDetector(Target);
+	if (!Spatial->IsRegistered(Target))
+	{
+		Proxies.Remove(TWeakObjectPtr<verse::component>(Detector));
+	}
+}
+
+void USpatialSenseProxyRegistry::TargetsToComponents(const TArray<FPerceptionTarget>& Targets, TArray<TNonNullPtr<verse::component>>& OutComponents) const
+{
+	OutComponents.Reset();
+	OutComponents.Reserve(Targets.Num());
+	for (const FPerceptionTarget& Target : Targets)
+	{
+		const USpatialSenseProxy* Proxy = Cast<USpatialSenseProxy>(Target.GetObject());
+		if (verse::component* Comp = Proxy ? Proxy->GetComponent() : nullptr)
+		{
+			OutComponents.Add(Comp);
+		}
+	}
+}
+
+void USpatialSenseProxyRegistry::QueryDetectorOverlaps(verse::component* Emitter, TArray<TNonNullPtr<verse::component>>& OutDetectors)
+{
+	OutDetectors.Reset();
+
+	const UWorld* World = GetWorld();
+	UAIPerceptionSpatialRegistry* Spatial = World ? World->GetSubsystem<UAIPerceptionSpatialRegistry>() : nullptr;
+	if (!Spatial || !Emitter)
+	{
+		return;
+	}
+
+	// A pulse is its own pass: it neither inherits containment answers nor leaves its own behind.
+	PointContainerCache.Reset();
+	ON_SCOPE_EXIT{ PointContainerCache.Reset(); };
+
+	// Emission does not need enrolment; an unregistered emitter borrows one reusable proxy.
+	USpatialSenseProxy* Proxy = FindProxy(Emitter);
+	if (!Proxy)
+	{
+		if (!QueryProxy)
+		{
+			QueryProxy = NewObject<USpatialSenseProxy>(this);
+		}
+		QueryProxy->Initialize(Emitter, this);
+		Proxy = QueryProxy;
+	}
+	if (!Proxy)
+	{
+		return;
+	}
+
+	// The emitter's own class is what detectors match, so an unregistered pulse still pairs right.
+	TArray<FPerceptionTarget> Targets;
+	Spatial->QueryDetectorsForEmitter(FPerceptionTarget::Make(Proxy), /*Radius*/ 0.f, Emitter->GetClass(), Targets);
+	TargetsToComponents(Targets, OutDetectors);
+}
+
+void USpatialSenseProxyRegistry::QueryDetectorsInRadius(
+	const FVector3f& Point,
+	float Radius,
+	const UClass* EmitterClass,
+	const FObjectKey& Scope,
+	TArray<TNonNullPtr<verse::component>>& OutDetectors) const
+{
+	OutDetectors.Reset();
+
+	const UWorld* World = GetWorld();
+	UAIPerceptionSpatialRegistry* Spatial = World ? World->GetSubsystem<UAIPerceptionSpatialRegistry>() : nullptr;
+	if (!Spatial)
+	{
+		return;
+	}
+
+	// As in QueryDetectorOverlaps: a pulse is its own pass, inheriting and leaving no containment answers.
+	PointContainerCache.Reset();
+	ON_SCOPE_EXIT{ PointContainerCache.Reset(); };
+
+	TArray<FPerceptionTarget> Targets;
+	Spatial->QueryDetectorsInRadius(Point, Radius, EmitterClass, Scope, Targets);
+	TargetsToComponents(Targets, OutDetectors);
+}
+
+void USpatialSenseProxyRegistry::GetDetectorOverlaps(verse::component* Detector, TArray<TNonNullPtr<verse::component>>& OutEmitters) const
+{
+	OutEmitters.Reset();
+
+	const UWorld* World = GetWorld();
+	UAIPerceptionSpatialRegistry* Spatial = World ? World->GetSubsystem<UAIPerceptionSpatialRegistry>() : nullptr;
+	USpatialSenseProxy* Proxy = FindProxy(Detector);
+	if (!Spatial || !Proxy)
+	{
+		return;
+	}
+
+	TArray<FPerceptionTarget> Targets;
+	Spatial->GetDetectorOverlappingEmitters(FPerceptionTarget::Make(Proxy), Targets);
+	TargetsToComponents(Targets, OutEmitters);
+}
+
+int32 USpatialSenseProxyRegistry::GetDetectorOverlapCount(verse::component* Detector) const
+{
+	const UWorld* World = GetWorld();
+	UAIPerceptionSpatialRegistry* Spatial = World ? World->GetSubsystem<UAIPerceptionSpatialRegistry>() : nullptr;
+	USpatialSenseProxy* Proxy = FindProxy(Detector);
+	return (Spatial && Proxy) ? Spatial->GetDetectorOverlapCount(FPerceptionTarget::Make(Proxy)) : 0;
+}
+
+void USpatialSenseProxyRegistry::InvalidateContainmentCache() const
+{
+	PointContainerCache.Reset();
+}
+
+void USpatialSenseProxyRegistry::ForceRefreshAndSweep() const
+{
+	// Cleared either side: the engine tick sweep enters from AIModule and cannot clear it itself.
+	PointContainerCache.Reset();
+	ON_SCOPE_EXIT{ PointContainerCache.Reset(); };
+
+	const UWorld* World = GetWorld();
+	if (UAIPerceptionSpatialRegistry* Spatial = World ? World->GetSubsystem<UAIPerceptionSpatialRegistry>() : nullptr)
+	{
+		Spatial->RefreshAndSweep();
+	}
+}
+
+bool USpatialSenseProxyRegistry::IsPointContainedBy(
+	const verse::component* SceneComp,
+	const FVector3f& Point,
+	const verse::entity* Entity) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || !SceneComp || !Entity)
+	{
+		return false;
+	}
+
+	// Frame-scoped: geometry is rebuilt every tick, so a previous frame describes moved positions.
+	const uint64 ThisFrame = GFrameCounter;
+	if (CacheFrame != ThisFrame)
+	{
+		PointContainerCache.Reset();
+		CacheFrame = ThisFrame;
+	}
+
+	// Resolved before the lookup, because it is half the key.
+	verse::entity* SceneEntity = SceneComp->GetEntity();
+	// Looked up rather than GetForEntity, which creates a scene: this runs mid-sweep and must not add components.
+	verse::simulation_entity* SceneSim = SceneEntity ? ASimulationEntity::GetSimulationEntity(SceneEntity) : nullptr;
+	verse::physics_scene_component* Scene = SceneSim ? SceneSim->GetComponentByType<verse::physics_scene_component>() : nullptr;
+
+	const TTuple<const verse::physics_scene_component*, FVector3f> CacheKey(Scene, Point);
+	if (const TSet<verse::entity*>* Cached = PointContainerCache.Find(CacheKey))
+	{
+		return Cached->Contains(Entity);
+	}
+
+	TSet<verse::entity*>& Containers = PointContainerCache.Add(CacheKey);
+
+	verse::collision_point* Shape = GetPointQueryShape();
+	if (!Scene || !Shape)
+	{
+		return false;
+	}
+
+	// The shape sits AT the point: the question is whose geometry contains it, not who asked.
+	TArray<verse::overlap_hit> Hits;
+	Scene->FindShapeOverlaps(Shape, VerseSpatialMath::CreateFromFTransform(FTransform(FVector(Point))), Hits);
+	Containers.Reserve(Hits.Num());
+	for (const verse::overlap_hit& Hit : Hits)
+	{
+		// TargetComponent is a TNonNullPtr and cannot be bool-tested; guard on GetEntity() alone.
+		if (verse::entity* HitEntity = Hit.TargetComponent->GetEntity())
+		{
+			Containers.Add(HitEntity);
+		}
+	}
+	return Containers.Contains(Entity);
+}

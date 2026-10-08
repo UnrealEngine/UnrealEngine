@@ -2,17 +2,54 @@
 
 #include "VersePerception.h"
 
+#include "Perception/AIPerceptionSpatialRegistry.h"
+#include "Component.h"
+#include "Entity.h"
+#include "SimulationEntity.h"
+#include "SpatialSenseProxy.h"
+
 #define LOCTEXT_NAMESPACE "FVersePerceptionModule"
+
+namespace
+{
+	/** Resolve a participant to the simulation it belongs to, as an opaque identity. */
+	FObjectKey ResolveParticipantSimulation(const UWorld* World, const UObject* Participant)
+	{
+		if (!World || !Participant)
+		{
+			return FObjectKey();
+		}
+
+		verse::simulation_entity* Sim = nullptr;
+
+		// A proxy resolves through its component's entity ancestry; an actor through the world's lifetime component.
+		if (const USpatialSenseProxy* Proxy = Cast<USpatialSenseProxy>(Participant))
+		{
+			verse::component* Comp = Proxy->GetComponent();
+			verse::entity* Entity = Comp ? Comp->GetEntity() : nullptr;
+			Sim = Entity ? ASimulationEntity::GetSimulationEntity(Entity) : nullptr;
+		}
+		else if (const AActor* Actor = Cast<AActor>(Participant))
+		{
+			Sim = ASimulationEntity::GetSimulationEntity(World, Actor);
+		}
+
+		// One fallback for every kind: a null key would silently isolate the row from its whole world.
+		return FObjectKey(Sim ? Sim : ASimulationEntity::GetRootSimulationEntity(World));
+	}
+}
 
 void FVersePerceptionModule::StartupModule()
 {
-	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
+	// The simulation concept lives here, so AIModule takes it by injection at module scope.
+	UAIPerceptionSpatialRegistry::SetScopeResolver(
+		UAIPerceptionSpatialRegistry::FScopeResolver::CreateStatic(&ResolveParticipantSimulation));
 }
 
 void FVersePerceptionModule::ShutdownModule()
 {
-	// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
-	// we call this function before unloading the module.
+	// The bound function unloads with this module, so the registry must not keep a handle to it.
+	UAIPerceptionSpatialRegistry::SetScopeResolver(UAIPerceptionSpatialRegistry::FScopeResolver());
 }
 
 #undef LOCTEXT_NAMESPACE
