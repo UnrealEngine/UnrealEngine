@@ -89,15 +89,6 @@ static bool ParseEntryAndThenForTest(const TSharedPtr<FJsonObject>& JsonObject, 
 		return false;
 	}
 
-	for (const FModularTestConfigEntry& Existing : OutConfig.Entries)
-	{
-		if (Existing.TestPlugin == Entry.TestPlugin)
-		{
-			UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig duplicates TestPlugin '%ls' (including across \"Then\" nesting); runner lookup is keyed by TestPlugin, so each value must appear at most once.", *SourceLabel, *Entry.TestPlugin.ToString());
-			return false;
-		}
-	}
-
 	const FModularTestUnresolvedPluginRef ThisCompanion = Entry.TestPlugin;
 	OutConfig.Entries.Add(MoveTemp(Entry));
 
@@ -153,6 +144,69 @@ const FModularTestConfigEntry* FModularTestConfig::FindMatchingEntry(const FModu
 	return nullptr;
 }
 
+TArray<const FModularTestConfigEntry*> FModularTestConfig::FindMatchingEntries(const FModularTestUnresolvedPluginRef& TestCompanion) const
+{
+	TArray<const FModularTestConfigEntry*> Matches;
+
+	if (TestCompanion.IsEmpty())
+	{
+		return Matches;
+	}
+
+	for (const FModularTestConfigEntry& Entry : Entries)
+	{
+		if (Entry.TestPlugin == TestCompanion)
+		{
+			Matches.Add(&Entry);
+		}
+	}
+
+	return Matches;
+}
+
+namespace ModularTestConfigParser
+{
+	// Sibling entries may name one companion repeatedly to ask for different slices of it; registration admits a
+	// test if any one of those entries takes it, so each test still runs once. A companion on either end of a
+	// "Then" edge cannot be sliced: the dependency edge is keyed on the companion, so one entry declaring a
+	// prerequisite gates every other entry naming it, and sort priority is fixed at the companion's first visit,
+	// which can band a dependent ahead of the prerequisite it waits on.
+	static bool RejectSlicedPrerequisites(const FString& SourceLabel, const FModularTestConfig& Config)
+	{
+		TSet<FModularTestUnresolvedPluginRef> InThenEdge;
+
+		for (const FModularTestConfigEntry& Entry : Config.Entries)
+		{
+			if (!Entry.DependsOnCompanion.IsEmpty())
+			{
+				InThenEdge.Add(Entry.DependsOnCompanion);
+				InThenEdge.Add(Entry.TestPlugin);
+			}
+		}
+
+		for (const FModularTestUnresolvedPluginRef& Companion : InThenEdge)
+		{
+			int32 Appearances = 0;
+
+			for (const FModularTestConfigEntry& Entry : Config.Entries)
+			{
+				if (Entry.TestPlugin == Companion)
+				{
+					++Appearances;
+				}
+			}
+
+			if (Appearances > 1)
+			{
+				UE_LOGF(LogModularTestConfig, Error, "%ls: TestConfig names TestPlugin '%ls' %d times and it also takes part in a \"Then\", which cannot be sliced.", *SourceLabel, *Companion.ToString(), Appearances);
+				return false;
+			}
+		}
+
+		return true;
+	}
+}
+
 bool FModularTestConfig::TryParseEntriesArray(const TArray<TSharedPtr<FJsonValue>>& Values, const FString& SourceLabel, FModularTestConfig& OutConfig)
 {
 	OutConfig.SourceLabel = SourceLabel;
@@ -174,6 +228,12 @@ bool FModularTestConfig::TryParseEntriesArray(const TArray<TSharedPtr<FJsonValue
 			OutConfig.Entries.Reset();
 			return false;
 		}
+	}
+
+	if (!ModularTestConfigParser::RejectSlicedPrerequisites(SourceLabel, OutConfig))
+	{
+		OutConfig.Entries.Reset();
+		return false;
 	}
 
 	return OutConfig.IsValid();

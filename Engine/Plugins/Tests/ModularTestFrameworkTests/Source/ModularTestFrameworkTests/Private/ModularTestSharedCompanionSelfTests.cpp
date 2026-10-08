@@ -628,6 +628,153 @@ void USelfTest_SharedCompanionClaims_Spec::Define()
 		});
 	});
 
+	Describe(TEXT("Sibling companion slices"), [this]()
+	{
+		const FString SliceCompanion(TEXT("MTF_SelfTest_SliceCompanion"));
+		const FString SlicedClaimant(TEXT("MTF_SelfTest_SlicedClaimant"));
+		const FString OpenSliceClaimant(TEXT("MTF_SelfTest_OpenSliceClaimant"));
+
+		// Only the elected owner discovers the companion, exactly as production does; the seam has to mirror its classes on.
+		auto PlansForSliceClaimOrder = [SliceCompanion](TMap<FString, FModularTestConfig>& InOutConfigs, const TArray<FString>& ClaimOrder, const TArray<FString>& PluginNames)
+		{
+			FModularTestCompanionOwners OwnerByCompanion;
+			FModularTestRunner::MergeSharedCompanionClaims(InOutConfigs, ClaimOrder, MakeLoadedNames(InOutConfigs), OwnerByCompanion);
+
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			const FString OwnerName = OwnerOf(OwnerByCompanion, *SliceCompanion);
+			Registry.AddDiscoveredTest(OwnerName, SliceCompanion, USelfTest_BasicAssertions::StaticClass());
+			Registry.AddDiscoveredTest(OwnerName, SliceCompanion, USelfTest_TagsMirroredAndPatternMatch::StaticClass());
+			Registry.AddDiscoveredTest(OwnerName, SliceCompanion, USelfTest_NoMap::StaticClass());
+
+			FModularTestResolvedNameCache NameCache;
+			NameCache.AddResolvedName(FModularTestUnresolvedPluginRef(*SliceCompanion), SliceCompanion);
+
+			const FModularTestRunParams Params;
+
+			return FModularTestRunner::BuildBucketRegistrationPlans(PluginNames, InOutConfigs, NameCache, Params, OwnerByCompanion);
+		};
+
+		// The sliced claimant's two entries together admit everything the open claimant does, so every test is contested.
+		auto MakeOverlappingSliceConfigs = [SliceCompanion, SlicedClaimant, OpenSliceClaimant]()
+		{
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, *SlicedClaimant, MakeEntry(*SliceCompanion, { TEXT("UDefaultModularTestSuite") }, TEXT("[Smoke]")));
+			AddParent(Configs, *SlicedClaimant, MakeEntry(*SliceCompanion, { TEXT("UTransientWorldTestSuite") }, TEXT("")));
+			AddParent(Configs, *OpenSliceClaimant, MakeEntry(*SliceCompanion, {}, TEXT("")));
+
+			return Configs;
+		};
+
+		It(TEXT("gives each of two disjoint sibling slices the tests of the suite it named"), [this, SliceCompanion, PlansForSliceClaimOrder]()
+		{
+			ON_SCOPE_EXIT
+			{
+				FModularTestRegistry::Get().RemoveCompanion(SliceCompanion);
+			};
+
+			const FString DisjointParent(TEXT("MTF_SelfTest_DisjointSliceParent"));
+
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, *DisjointParent, MakeEntry(*SliceCompanion, { TEXT("UDefaultModularTestSuite") }, TEXT("")));
+			AddParent(Configs, *DisjointParent, MakeEntry(*SliceCompanion, { TEXT("UTransientWorldTestSuite") }, TEXT("")));
+
+			const TArray<FModularTestBucketPlan> Plans = PlansForSliceClaimOrder(Configs, { DisjointParent }, { DisjointParent });
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The first slice's suite contributes its tagged test"), CountPathsContaining(Plans, DisjointParent, TEXT("SelfTest_BasicAssertions")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("And its untagged sibling, since that slice named no tag filter"), CountPathsContaining(Plans, DisjointParent, TEXT("SelfTest_TagsMirroredAndPatternMatch")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The second slice's suite contributes the test a first-slice-only lookup would drop"), CountPathsContaining(Plans, DisjointParent, TEXT("SelfTest_NoMap")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The total is the union of the two slices, each test counted once"), CountAllPaths(Plans), 3);
+		});
+
+		It(TEXT("gives a contested test to the earlier-claiming slice and registers it once"), [this, SliceCompanion, SlicedClaimant, OpenSliceClaimant, PlansForSliceClaimOrder, MakeOverlappingSliceConfigs]()
+		{
+			ON_SCOPE_EXIT
+			{
+				FModularTestRegistry::Get().RemoveCompanion(SliceCompanion);
+			};
+
+			TMap<FString, FModularTestConfig> Configs = MakeOverlappingSliceConfigs();
+			const TArray<FModularTestBucketPlan> Plans = PlansForSliceClaimOrder(Configs, { SlicedClaimant, OpenSliceClaimant }, { SlicedClaimant, OpenSliceClaimant });
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The tagged slice asked first and takes the test both admit"), CountPathsContaining(Plans, SlicedClaimant, TEXT("SelfTest_BasicAssertions")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("Its sibling slice takes the test in the other suite"), CountPathsContaining(Plans, SlicedClaimant, TEXT("SelfTest_NoMap")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("Neither slice reaches the untagged test in the tagged suite"), CountPathsContaining(Plans, SlicedClaimant, TEXT("SelfTest_TagsMirroredAndPatternMatch")), 0);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The open claimant is left exactly what the slices did not take"), CountPathsContaining(Plans, OpenSliceClaimant, TEXT("SelfTest_TagsMirroredAndPatternMatch")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("It does not re-run the contested test"), CountPathsContaining(Plans, OpenSliceClaimant, TEXT("SelfTest_BasicAssertions")), 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("Nor the one the sibling slice took"), CountPathsContaining(Plans, OpenSliceClaimant, TEXT("SelfTest_NoMap")), 0);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Every test claims exactly one slot"), CountAllPaths(Plans), 3);
+		});
+
+		// Same configs, reversed claim order: if the split were a property of the scopes rather than of who asked first, nothing would move.
+		It(TEXT("moves the contested tests to the other slice when the claim order is reversed"), [this, SliceCompanion, SlicedClaimant, OpenSliceClaimant, PlansForSliceClaimOrder, MakeOverlappingSliceConfigs]()
+		{
+			ON_SCOPE_EXIT
+			{
+				FModularTestRegistry::Get().RemoveCompanion(SliceCompanion);
+			};
+
+			TMap<FString, FModularTestConfig> Configs = MakeOverlappingSliceConfigs();
+			const TArray<FModularTestBucketPlan> Plans = PlansForSliceClaimOrder(Configs, { OpenSliceClaimant, SlicedClaimant }, { SlicedClaimant, OpenSliceClaimant });
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Asking first, the open claimant takes the contested test"), CountPathsContaining(Plans, OpenSliceClaimant, TEXT("SelfTest_BasicAssertions")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("And the one the other suite's slice held before"), CountPathsContaining(Plans, OpenSliceClaimant, TEXT("SelfTest_NoMap")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("And the one it already held"), CountPathsContaining(Plans, OpenSliceClaimant, TEXT("SelfTest_TagsMirroredAndPatternMatch")), 1);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The tagged slice asked second and is left with nothing"), CountPathsContaining(Plans, SlicedClaimant, TEXT("SelfTest_BasicAssertions")), 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("So is its sibling slice"), CountPathsContaining(Plans, SlicedClaimant, TEXT("SelfTest_NoMap")), 0);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Every test still claims exactly one slot"), CountAllPaths(Plans), 3);
+		});
+
+		// A slice that ends up claiming nothing is legitimate: it must register no bucket rather than an empty lifecycle.
+		It(TEXT("leaves a slice shadowed by earlier ones holding no bucket"), [this, SliceCompanion, PlansForSliceClaimOrder]()
+		{
+			ON_SCOPE_EXIT
+			{
+				FModularTestRegistry::Get().RemoveCompanion(SliceCompanion);
+			};
+
+			const FString WideClaimant(TEXT("MTF_SelfTest_WideSliceClaimant"));
+			const FString ShadowedClaimant(TEXT("MTF_SelfTest_ShadowedSliceClaimant"));
+
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, *WideClaimant, MakeEntry(*SliceCompanion, { TEXT("UDefaultModularTestSuite") }, TEXT("")));
+			AddParent(Configs, *WideClaimant, MakeEntry(*SliceCompanion, { TEXT("UTransientWorldTestSuite") }, TEXT("")));
+			AddParent(Configs, *ShadowedClaimant, MakeEntry(*SliceCompanion, { TEXT("UDefaultModularTestSuite") }, TEXT("[Smoke]")));
+
+			const TArray<FModularTestBucketPlan> Plans = PlansForSliceClaimOrder(Configs, { WideClaimant, ShadowedClaimant }, { WideClaimant, ShadowedClaimant });
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The two earlier slices cover the companion between them"), CountAllPaths(Plans), 3);
+			TEST_ASSERT_EQUAL_INT(TEXT("The earlier slice keeps the test the shadowed one also admits"), CountPathsContaining(Plans, WideClaimant, TEXT("SelfTest_BasicAssertions")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The shadowed slice takes none of it"), CountPathsContaining(Plans, ShadowedClaimant, TEXT("SelfTest_BasicAssertions")), 0);
+			TEST_ASSERT_TRUE(TEXT("So it registers no bucket at all"), FindPlanWithTests(Plans, ShadowedClaimant) == nullptr);
+		});
+
+		It(TEXT("registers each test once when three overlapping slices admit it"), [this, SliceCompanion, PlansForSliceClaimOrder]()
+		{
+			ON_SCOPE_EXIT
+			{
+				FModularTestRegistry::Get().RemoveCompanion(SliceCompanion);
+			};
+
+			const FString ThreeSliceParent(TEXT("MTF_SelfTest_ThreeSliceParent"));
+
+			TMap<FString, FModularTestConfig> Configs;
+			AddParent(Configs, *ThreeSliceParent, MakeEntry(*SliceCompanion, { TEXT("UDefaultModularTestSuite") }, TEXT("[Smoke]")));
+			AddParent(Configs, *ThreeSliceParent, MakeEntry(*SliceCompanion, { TEXT("UDefaultModularTestSuite") }, TEXT("")));
+			AddParent(Configs, *ThreeSliceParent, MakeEntry(*SliceCompanion, {}, TEXT("")));
+
+			const TArray<FModularTestBucketPlan> Plans = PlansForSliceClaimOrder(Configs, { ThreeSliceParent }, { ThreeSliceParent });
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The test all three slices admit runs once"), CountPathsContaining(Plans, ThreeSliceParent, TEXT("SelfTest_BasicAssertions")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The test two of them admit runs once"), CountPathsContaining(Plans, ThreeSliceParent, TEXT("SelfTest_TagsMirroredAndPatternMatch")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The test only the widest admits runs once"), CountPathsContaining(Plans, ThreeSliceParent, TEXT("SelfTest_NoMap")), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("And the overlap added nothing beyond them"), CountAllPaths(Plans), 3);
+		});
+	});
+
 	Describe(TEXT("Shared companion claim retention"), [this]()
 	{
 		auto MakeOrderingConfigs = []()

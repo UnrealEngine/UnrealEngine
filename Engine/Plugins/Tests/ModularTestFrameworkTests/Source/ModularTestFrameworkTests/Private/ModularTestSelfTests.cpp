@@ -3303,6 +3303,26 @@ static TOptional<FModularTestConfig> ParseTestConfigJsonForTest(const FString& J
 	return Config;
 }
 
+static bool ParseEntriesArrayJsonForTest(const FString& Json, const FString& SourceLabel, FModularTestConfig& OutConfig)
+{
+	TSharedPtr<FJsonValue> RootValue;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+
+	if (!FJsonSerializer::Deserialize(Reader, RootValue) || !RootValue.IsValid())
+	{
+		return false;
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* ArrayValues = nullptr;
+
+	if (!RootValue->TryGetArray(ArrayValues) || !ArrayValues)
+	{
+		return false;
+	}
+
+	return FModularTestDiscovery::ParseEntriesArrayForTest(*ArrayValues, SourceLabel, OutConfig);
+}
+
 #endif
 
 void USelfTest_ShimMirror_Spec::Define()
@@ -3470,7 +3490,7 @@ void USelfTest_TestConfig_Spec::Define()
 
 		It(TEXT("rejects a Then child that duplicates another entry's TestPlugin"), [this]()
 		{
-			AddExpectedError(TEXT("duplicates TestPlugin"), -1);
+			AddExpectedError(TEXT("which cannot be sliced"), -1);
 
 			const FString Json = TEXT(R"json(
 				[
@@ -3495,6 +3515,183 @@ void USelfTest_TestConfig_Spec::Define()
 
 			TOptional<FModularTestConfig> Config = ParseTestConfigJsonForTest(Json, TEXT("fixture://then-cycle"));
 			TEST_ASSERT_FALSE(TEXT("Cycle rejected"), Config.IsSet());
+		});
+
+		It(TEXT("keeps three sibling slices of one companion in declaration order"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "Suites": ["UFirstSuite"] },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Smoke]" },
+					{ "TestPlugin": "FooTests", "Suites": ["UThirdSuite"], "TagFilter": "[Nightly]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Three slices of one companion parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://three-slices"), Config));
+			TEST_REQUIRE_EQUAL_INT(TEXT("All three slices survive"), Config.Entries.Num(), 3);
+			TEST_ASSERT_EQUAL_INT(TEXT("All three name the one companion"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests"))).Num(), 3);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The first slice kept its one suite"), Config.Entries[0].Suites.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Declaration order puts the suite-only slice first"), Config.Entries[0].Suites[0], TEXT("UFirstSuite"));
+			TEST_ASSERT_TRUE(TEXT("The first slice carries no tag filter"), Config.Entries[0].TagFilter.IsEmpty());
+
+			TEST_ASSERT_TRUE(TEXT("The tag-only slice names no suite"), Config.Entries[1].Suites.IsEmpty());
+			TEST_ASSERT_EQUAL_STRING(TEXT("And it is the second slice"), Config.Entries[1].TagFilter, TEXT("[Smoke]"));
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The third slice kept its one suite"), Config.Entries[2].Suites.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The third slice keeps its own suite"), Config.Entries[2].Suites[0], TEXT("UThirdSuite"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The third slice keeps its own tag filter"), Config.Entries[2].TagFilter, TEXT("[Nightly]"));
+		});
+
+		It(TEXT("FindMatchingEntries lists only the matching slices, in declaration order"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[First]" },
+					{ "TestPlugin": "BarTests", "TagFilter": "[Bar]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Second]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Interleaved slices parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://interleaved-slices"), Config));
+
+			const TArray<const FModularTestConfigEntry*> FooMatches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Only the two FooTests slices match"), FooMatches.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The slice declared first is listed first"), FooMatches[0]->TagFilter, TEXT("[First]"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The slice declared past BarTests is listed second"), FooMatches[1]->TagFilter, TEXT("[Second]"));
+
+			const TArray<const FModularTestConfigEntry*> BarMatches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("BarTests")));
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The companion named once matches only itself"), BarMatches.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("And carries its own tag filter"), BarMatches[0]->TagFilter, TEXT("[Bar]"));
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A ref no entry names matches nothing"), Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("BazTests"))).Num(), 0);
+		});
+
+		It(TEXT("FindMatchingEntry still answers with the first of several slices"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[First]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Second]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Two slices parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://first-of-several"), Config));
+
+			const FModularTestConfigEntry* FirstMatch = Config.FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+			const TArray<const FModularTestConfigEntry*> AllMatches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+
+			TEST_REQUIRE_TRUE(TEXT("The singular lookup still answers"), FirstMatch != nullptr);
+			TEST_REQUIRE_EQUAL_INT(TEXT("There really are several to choose between"), AllMatches.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("It answers with the slice declared first"), FirstMatch->TagFilter, TEXT("[First]"));
+			TEST_ASSERT_TRUE(TEXT("And that is the entry the plural lookup lists first"), FirstMatch == AllMatches[0]);
+		});
+
+		It(TEXT("keeps an unscoped slice beside a scoped slice of the same companion"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests" },
+					{ "TestPlugin": "FooTests", "Suites": ["UScopedSuite"], "TagFilter": "[Smoke]" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("The pair parses"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://open-and-scoped"), Config));
+
+			const TArray<const FModularTestConfigEntry*> Matches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both slices are kept"), Matches.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("The unscoped slice names no suite"), Matches[0]->Suites.IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("The unscoped slice carries no tag filter"), Matches[0]->TagFilter.IsEmpty());
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The scoped slice kept its one suite"), Matches[1]->Suites.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The scoped slice keeps its own suite"), Matches[1]->Suites[0], TEXT("UScopedSuite"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The scoped slice keeps its own tag filter"), Matches[1]->TagFilter, TEXT("[Smoke]"));
+		});
+
+		It(TEXT("keeps two slices that differ only by the suites they name"), [this]()
+		{
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "Suites": ["UFirstSuite"] },
+					{ "TestPlugin": "FooTests", "Suites": ["USecondSuite"] }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_REQUIRE_TRUE(TEXT("Slices differing only by Suites parse"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://suite-slices"), Config));
+
+			const TArray<const FModularTestConfigEntry*> Matches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both slices are kept"), Matches.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("The first slice admits the suite it named"), FModularTestRunner::DoesEntryAllowSuite(*Matches[0], TEXT("UFirstSuite")));
+			TEST_ASSERT_FALSE(TEXT("The first slice does not inherit the second's suite"), FModularTestRunner::DoesEntryAllowSuite(*Matches[0], TEXT("USecondSuite")));
+			TEST_ASSERT_TRUE(TEXT("The second slice admits the suite it named"), FModularTestRunner::DoesEntryAllowSuite(*Matches[1], TEXT("USecondSuite")));
+			TEST_ASSERT_FALSE(TEXT("The second slice does not inherit the first's suite"), FModularTestRunner::DoesEntryAllowSuite(*Matches[1], TEXT("UFirstSuite")));
+		});
+
+		It(TEXT("rejects the whole descriptor when a Then child names a sliced companion"), [this]()
+		{
+			AddExpectedError(TEXT("which cannot be sliced"), -1);
+
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "BarTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "BarTests", "TagFilter": "[Slow]" },
+					{ "TestPlugin": "FooTests", "Then": [ { "TestPlugin": "BarTests" } ] }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_ASSERT_FALSE(TEXT("A prerequisite that is also sliced is rejected"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://sliced-prereq"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("The slices that had already parsed go with it"), Config.Entries.Num(), 0);
+		});
+
+		It(TEXT("still rejects a Then cycle declared beside sibling slices"), [this]()
+		{
+			AddExpectedError(TEXT("forms a cycle"), -1);
+
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[Slow]" },
+					{ "TestPlugin": "LoopTests", "Then": [ { "TestPlugin": "LoopTests" } ] }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_ASSERT_FALSE(TEXT("The cycle is still rejected"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://slices-and-cycle"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("Entries are reset on rejection"), Config.Entries.Num(), 0);
+		});
+
+		It(TEXT("still rejects the whole descriptor when one of two slices has an unknown field"), [this]()
+		{
+			AddExpectedError(TEXT("has unknown field"), -1);
+
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "FooTests", "Suites": ["UFirstSuite"] },
+					{ "TestPlugin": "FooTests", "Suite": "USecondSuite" }
+				]
+			)json");
+
+			FModularTestConfig Config;
+
+			TEST_ASSERT_FALSE(TEXT("The unknown field still rejects the descriptor"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://slice-unknown-field"), Config));
+			TEST_ASSERT_EQUAL_INT(TEXT("The slice that parsed cleanly goes with it"), Config.Entries.Num(), 0);
 		});
 
 		It(TEXT("parses object shorthand to a single entry"), [this]()
@@ -4965,12 +5162,13 @@ void USelfTest_TestConfig_Spec::Define()
 			TEST_ASSERT_TRUE(TEXT("FindMatchingEntry returns null for unregistered companion"), MatchMissing == nullptr);
 		});
 
-		It(TEXT("parser rejects duplicate TestPlugin within a single config"), [this]()
+		It(TEXT("parser keeps sibling entries that name one TestPlugin more than once"), [this]()
 		{
+			// Two slices of one companion, which the registration partition then splits between them.
 			const FString Json = TEXT(R"json(
 				[
-					{ "TestPlugin": "FooTests" },
-					{ "TestPlugin": "FooTests" }
+					{ "TestPlugin": "FooTests", "TagFilter": "[Fast]" },
+					{ "TestPlugin": "FooTests", "TagFilter": "[!JIP]" }
 				]
 			)json");
 
@@ -4987,12 +5185,15 @@ void USelfTest_TestConfig_Spec::Define()
 				return;
 			}
 
-			AddExpectedError(TEXT("duplicates TestPlugin"), 1);
-
 			FModularTestConfig Config;
 			const bool bOk = FModularTestDiscovery::ParseEntriesArrayForTest(*ArrayValues, TEXT("fixture://dup-tp"), Config);
-			TEST_ASSERT_FALSE(TEXT("Parser rejects duplicate TestPlugin"), bOk);
-			TEST_ASSERT_EQUAL_INT(TEXT("Entries reset on rejection"), Config.Entries.Num(), 0);
+			TEST_REQUIRE_TRUE(TEXT("Parser accepts a repeated TestPlugin among siblings"), bOk);
+			TEST_ASSERT_EQUAL_INT(TEXT("Both slices are kept"), Config.Entries.Num(), 2);
+
+			const TArray<const FModularTestConfigEntry*> Matches = Config.FindMatchingEntries(FModularTestUnresolvedPluginRef(TEXT("FooTests")));
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both slices are findable by ref"), Matches.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The first slice keeps its own tag filter"), Matches[0]->TagFilter, TEXT("[Fast]"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The second slice keeps its own tag filter"), Matches[1]->TagFilter, TEXT("[!JIP]"));
 		});
 
 		It(TEXT("AssignSortPriorities walks TestConfig graph depth-first pre-order"), [this, SynthesizeResolvedNames]()

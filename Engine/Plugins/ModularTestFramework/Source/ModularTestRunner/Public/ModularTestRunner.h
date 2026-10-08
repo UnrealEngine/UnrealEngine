@@ -291,8 +291,10 @@ struct FModularTestRunner
 
 	// ScopeEntry is the caller's request for the ref that resolved to ParentName; null leaves the resolved config untouched.
 	// Narrowing happens before the merge so two refs landing on one parent cannot inherit each other's scope.
-	// OutUnhonouredScopeReasons collects what the merge could not honour - a parent narrowed away to nothing, or a second
-	// ref's tag filter it cannot express. The caller records them, so a superseded run cannot write into its replacement.
+	// OutUnhonouredScopeReasons reports one thing: this scope narrowed the parent away to nothing. Scopes are never
+	// merged, so there is nothing a second ref can ask for that this cannot express. A ref named several times gets one
+	// call per slice, and only a ref whose every slice came back empty went unhonoured. The caller records the reasons,
+	// so a superseded run cannot write into its replacement.
 	MODULARTESTRUNNER_API static void AddScopedConfigForParent(TMap<FString, FModularTestConfig>& InOutConfigsByParent, const FString& ParentName, const FModularTestConfigEntry* ScopeEntry, const FModularTestConfig& ResolvedConfig, TArray<FString>* OutUnhonouredScopeReasons = nullptr);
 
 	/** Expands a standalone test config file into the plugins to run and the scope each named ref asked for. */

@@ -1010,10 +1010,7 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 
 	if (OwnerConfig && MatchingEntries.IsEmpty())
 	{
-		if (const FModularTestConfigEntry* UnresolvedMatch = OwnerConfig->FindMatchingEntry(ResolvedNameCache.UnresolvePluginName(Bucket.TestCompanion)))
-		{
-			MatchingEntries.Add(UnresolvedMatch);
-		}
+		MatchingEntries.Append(OwnerConfig->FindMatchingEntries(ResolvedNameCache.UnresolvePluginName(Bucket.TestCompanion)));
 	}
 
 	if (OwnerConfig)

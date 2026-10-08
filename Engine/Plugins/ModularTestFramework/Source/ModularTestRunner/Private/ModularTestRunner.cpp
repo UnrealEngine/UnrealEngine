@@ -132,11 +132,53 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 				const IModularTestResolvedConfigHandle& Handle = *ConfigResult.HandleOrError.GetValue();
 				const FModularTestConfig& Config = Handle.GetTestConfig();
 
-				// The caller's scope is keyed by the ref it named, not by the parent that ref resolved to.
-				const FModularTestConfigEntry* ScopeEntry = RequestedScope.FindMatchingEntry(ConfigResult.UnresolvedName);
+				// The caller's scope is keyed by the ref it named, not by the parent that ref resolved to. A caller can
+				// name one ref several times to ask for different slices of it, so every matching scope is applied.
+				TArray<const FModularTestConfigEntry*> ScopeEntries = RequestedScope.FindMatchingEntries(ConfigResult.UnresolvedName);
+
+				if (ScopeEntries.IsEmpty())
+				{
+					ScopeEntries.Add(nullptr);
+				}
+
+				// Applying several slices appends the parent's entries once per slice. Where the parent declares a
+				// "Then" that would leave both ends of the edge repeated, which is the layout the parser refuses: the
+				// edge is keyed on the companion, and sort priority is fixed at its first visit. Keep the first slice.
+				const bool bParentHasPrerequisite = Config.Entries.ContainsByPredicate(
+					[](const FModularTestConfigEntry& Entry) { return !Entry.DependsOnCompanion.IsEmpty(); });
+
+				if (bParentHasPrerequisite && ScopeEntries.Num() > 1)
+				{
+					UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] '%ls' is named %d times but '%ls' declares a \"Then\", which cannot be sliced; only the first scope is applied.", *ConfigResult.UnresolvedName.ToString(), ScopeEntries.Num(), *Handle.GetParentName());
+					ScopeEntries.SetNum(1);
+				}
 
 				TArray<FString> UnhonouredScopeReasons;
-				FModularTestRunner::AddScopedConfigForParent(Result, Handle.GetParentName(), ScopeEntry, Config, &UnhonouredScopeReasons);
+				int32 SlicesThatSelectedNothing = 0;
+
+				for (const FModularTestConfigEntry* ScopeEntry : ScopeEntries)
+				{
+					const int32 ReasonsBefore = UnhonouredScopeReasons.Num();
+					FModularTestRunner::AddScopedConfigForParent(Result, Handle.GetParentName(), ScopeEntry, Config, &UnhonouredScopeReasons);
+
+					if (UnhonouredScopeReasons.Num() > ReasonsBefore)
+					{
+						++SlicesThatSelectedNothing;
+					}
+				}
+
+				// One slice of a ref selecting nothing is ordinary - a sibling slice took those tests, or its filter
+				// matched none - so it must not fail the run. It still says so, because the same shape is what a
+				// mistyped suite or tag looks like, and dropping it silently is how that goes unnoticed.
+				if (SlicesThatSelectedNothing > 0 && SlicesThatSelectedNothing < ScopeEntries.Num())
+				{
+					for (const FString& Reason : UnhonouredScopeReasons)
+					{
+						UE_LOGF(LogModularTest, Display, "[ModularTestRunner] '%ls': %ls. Another slice of it selected tests, so the run is unaffected.", *ConfigResult.UnresolvedName.ToString(), *Reason);
+					}
+
+					UnhonouredScopeReasons.Reset();
+				}
 
 				if (!bStaleRun && !UnhonouredScopeReasons.IsEmpty())
 				{
