@@ -171,6 +171,11 @@ namespace verse {
 		// Once the impl is initialized, refresh our material cache.
 		RefreshMaterialCache();
 
+#if WITH_VERSE_ASSET_PATH_CHECKS
+		// A re-initialization can find the cache unchanged, in which case the refresh above did not register it.
+		RegisterAsMaterialSnapshotConsumer();
+#endif // WITH_VERSE_ASSET_PATH_CHECKS
+
 		if (Impl)
 		{
 			Impl->PrecachePSOs();
@@ -211,6 +216,7 @@ namespace verse {
 	{
 #if WITH_VERSE_ASSET_PATH_CHECKS
 		UnregisterAsMeshSnapshotConsumer();
+		UnregisterAsMaterialSnapshotConsumer();
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 		if (Impl)
@@ -997,7 +1003,11 @@ namespace verse {
 	void mesh_component::OnMaterialsChanged()
 	{
 #if WITH_VERSE_ASSET_PATH_CHECKS
-		RegisterAsMaterialSnapshotConsumer();
+		// Only an initialized component has a Mass entity holding the snapshot.
+		if (IsInitialized())
+		{
+			RegisterAsMaterialSnapshotConsumer();
+		}
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 		OnVisualPropertyChanged();
 		OnMaterialsChangedEvent.Broadcast(*this);

@@ -609,7 +609,10 @@ bool FSceneGraphMassMeshPathChangeReportedTest::RunTest(const FString& Parameter
 /** Prebuilt engine material the resolved wrappers point at; loaded up front so resolution never sync-loads mid-test. */
 static const TCHAR* SnapshotMaterialAssetPath = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
 
-/** A second prebuilt engine material, so a wrapper can be re-pointed under a snapshot; never resolved, so it needs no preload. */
+/**
+ * A second prebuilt engine material, so a wrapper can be re-pointed under a snapshot.
+ * It is the engine default material, so it needs no preload.
+ */
 static const TCHAR* SecondSnapshotMaterialAssetPath = TEXT("/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial");
 
 
@@ -745,6 +748,90 @@ bool FSceneGraphMassMaterialPathChangeReportedTest::RunTest(const FString& Param
 	Overrides = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>();
 	UTEST_NOT_NULL(TEXT("The snapshot is not refreshed by the path change"), Overrides);
 	UTEST_EQUAL(TEXT("The override slot still carries the snapshotted material"), Overrides->OverrideMaterials[0].Get(), SnapshottedMaterial);
+	return true;
+}
+
+// A component removed from the scene holds no snapshot, so a path change on a wrapper it still caches is not reported.
+// The editor hits this when a deleted prefab kept alive by the undo buffer has its material asset force-deleted.
+// The re-add registers again, so a later path change is reported.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassMaterialPathChangeOutOfSceneTest,
+	TEST_NAME_ROOT ".MaterialSnapshot.PathChangeOutOfSceneIsNotReported", WorldTestFlags)
+bool FSceneGraphMassMaterialPathChangeOutOfSceneTest::RunTest(const FString& Parameters)
+{
+	// The one path change after the re-add is reported.
+	// The log side is silenced as in PathChangeUnderSnapshotIsReported.
+	AddExpectedErrorPlain(TEXT("hold a snapshot of the previous resolution"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("Stack"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedError(TEXT("^$"), EAutomationExpectedErrorFlags::Contains, -1);
+
+	int32 ReportedPathChanges = 0;
+	const FDelegateHandle EnsureHandle = FCoreDelegates::OnEnsureFailed.AddLambda(
+		[&ReportedPathChanges](const ANSICHAR*, const ANSICHAR*, int32, const TCHAR* Msg, const TCHAR*)
+		{
+			if (FCString::Strstr(Msg, TEXT("hold a snapshot of the previous resolution")))
+			{
+				++ReportedPathChanges;
+			}
+		});
+	ON_SCOPE_EXIT
+	{
+		FCoreDelegates::OnEnsureFailed.Remove(EnsureHandle);
+	};
+
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	FMaterialSnapshotTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	UTEST_NOT_NULL(TEXT("The engine material the wrapper points at loads"), LoadObject<UMaterialInterface>(nullptr, SnapshotMaterialAssetPath));
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateLiveMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+
+	verse::material* Wrapper = CreateUnresolvedWrapper();
+	Wrapper->SetAssetPath(SnapshotMaterialAssetPath);
+	MeshComponent->SetMaterial(Wrapper, 0);
+	UTEST_NOT_NULL(TEXT("The resolved wrapper snapshots into an override fragment")
+		, UE::SceneGraphAPI::Mass::GetEntityView(Child).GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>());
+
+	UTEST_TRUE(TEXT("Removing the mesh child from the scene succeeds"), Fixture.RootEntity->RemoveEntitiesNative({ Child }));
+	UTEST_EQUAL(TEXT("The removed component still caches the wrapper"), MeshComponent->GetMaterial(0), Wrapper);
+
+	// Stands in for the editor force-delete: the path changes on a wrapper the removed component still caches.
+	{
+#if !UE_BUILD_SHIPPING
+		// Should the path change ensure, keep an attached debugger from breaking on it.
+		const TGuardValue<bool> IgnoreDebugger(GIgnoreDebugger, true);
+#endif
+		Wrapper->SetAssetPath(SecondSnapshotMaterialAssetPath);
+	}
+	UTEST_EQUAL(TEXT("A path change on a component out of the scene is not reported"), ReportedPathChanges, 0);
+
+	UTEST_TRUE(TEXT("Adding the mesh child back to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	UTEST_TRUE(TEXT("The re-add rebuilds the Mass entity synchronously"), UE::SceneGraphAPI::Mass::GetEntityView(Child).IsValid());
+	UTEST_NULL(TEXT("The default-material wrapper leaves no override fragment after the re-add")
+		, UE::SceneGraphAPI::Mass::GetEntityView(Child).GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>());
+
+	// The report below proves the registration.
+	{
+#if !UE_BUILD_SHIPPING
+		// Keep an attached debugger from breaking on the intended ensure.
+		const TGuardValue<bool> IgnoreDebugger(GIgnoreDebugger, true);
+#endif
+		Wrapper->SetAssetPath(SnapshotMaterialAssetPath);
+	}
+	UTEST_EQUAL(TEXT("A path change after the re-add is reported exactly once"), ReportedPathChanges, 1);
 	return true;
 }
 

@@ -347,8 +347,10 @@ namespace verse {
 		TArray<TObjectPtr<verse::material>> Materials;
 
 		// Slot materials can get snapshotted once per materials change, so the component registers as a snapshot consumer
-		// (verse::material::RegisterSnapshotConsumer) of each cached wrapper.
-		// Bracketed by OnMaterialsChanging and OnMaterialsChanged; BeginDestroy unregisters the final set.
+		// (verse::material::RegisterSnapshotConsumer) of each cached wrapper while the component is initialized.
+		// Registration pairs OnInitializedInternal with OnUninitializingInternal,
+		// and follows OnMaterialsChanging and OnMaterialsChanged in between.
+		// BeginDestroy unregisters whatever is still registered.
 #if WITH_VERSE_ASSET_PATH_CHECKS
 		void RegisterAsMaterialSnapshotConsumer();
 		void UnregisterAsMaterialSnapshotConsumer();
