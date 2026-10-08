@@ -1519,18 +1519,7 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 
 	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
 	{
-		if (!DoesPlatformSupportNanite(Parameters.Platform))
-		{
-			return false;
-		}
-		
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		
-		// Only some platforms support native 64-bit atomics.
-		if (!FDataDrivenShaderPlatformInfo::GetSupportsUInt64ImageAtomics(Parameters.Platform))
-		{
-			return false;
-		}
 
 		if (PermutationVector.Get<FVisualizeDim>() &&
 			(PermutationVector.Get<FDepthOnlyDim>() && !PermutationVector.Get<FVirtualTextureTargetDim>()))
@@ -1637,6 +1626,19 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			{
 				return false;
 			}
+		}
+
+		// The platform checks are much more expensive than the checks above, which reject most of the many permutations of
+		// this shader, so do them last. Everything above is side-effect free, so this doesn't change the result.
+		if (!DoesPlatformSupportNanite(Parameters.Platform))
+		{
+			return false;
+		}
+
+		// Only some platforms support native 64-bit atomics.
+		if (!FDataDrivenShaderPlatformInfo::GetSupportsUInt64ImageAtomics(Parameters.Platform))
+		{
+			return false;
 		}
 
 		if (PermutationVector.Get<FExtinctionSplatDim>())
