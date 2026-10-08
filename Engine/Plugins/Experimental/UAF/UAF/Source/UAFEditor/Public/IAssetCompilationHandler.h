@@ -53,6 +53,11 @@ public:
 	// Called to notify that the compile status of the asset may have changed
 	FSimpleDelegate& OnCompileStatusChanged() { return CompileStatusChangedDelegate; }
 
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAssetCompiled, TSharedRef<Workspace::IWorkspaceEditor> /*WorkspaceEditor*/, UObject* /*Asset*/);
+
+	// Fires on compilation only, never on an asset merely going dirty.
+	static UAFEDITOR_API FOnAssetCompiled& OnAssetCompiled();
+
 private:
 	FSimpleDelegate CompileStatusChangedDelegate;
 };

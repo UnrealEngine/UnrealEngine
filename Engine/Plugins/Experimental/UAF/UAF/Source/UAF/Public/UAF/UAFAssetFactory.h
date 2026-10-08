@@ -86,6 +86,9 @@ public:
 	// Unregister an UAF asset with the factory
 	static UAF_API void UnregisterAsset(const FTopLevelAssetPath& InObjectClassPath);
 
+	// Checks if an asset type is registered with the factory
+	static UAF_API bool IsAssetRegistered(const UClass* AssetClass);
+
 	// Get all registered UClass types
 	static UAF_API TArray<UClass*> GetRegisteredObjectClasses();
 

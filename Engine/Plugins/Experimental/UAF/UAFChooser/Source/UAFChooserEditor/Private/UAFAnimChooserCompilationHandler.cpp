@@ -32,6 +32,9 @@ void FUAFAnimChooserCompilationHandler::Compile(TSharedRef<Workspace::IWorkspace
 
 	bDirtyForRecompilation = false;
 	OnCompileStatusChanged().ExecuteIfBound();
+
+	// Nothing else announces a chooser compile.
+	OnAssetCompiled().Broadcast(InWorkspaceEditor, ChooserTable);
 }
 
 UE::UAF::Editor::FCompilationResult FUAFAnimChooserCompilationHandler::GetCompilationResult(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, const UObject* InAsset) const

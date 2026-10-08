@@ -357,22 +357,13 @@ void FWorkspaceEditor::AddReferencedObjects(FReferenceCollector& Collector)
 
 void FWorkspaceEditor::RestoreEditedObjectState()
 {
-	UWorkspaceState* State = Workspace->GetState();
-	for (const TInstancedStruct<FWorkspaceDocumentState>& DocumentState : State->DocumentStates)
+	// Opening applies each document's state as its widget is built; copied because recording a state edits the array
+	const TArray<TInstancedStruct<FWorkspaceDocumentState>> DocumentStates = Workspace->GetState()->DocumentStates;
+	for (const TInstancedStruct<FWorkspaceDocumentState>& DocumentState : DocumentStates)
 	{
 		if (UObject* Object = DocumentState.Get().Object.TryLoad())
 		{
-			const FWorkspaceOutlinerItemExport& Export = DocumentState.Get().Export;
-			if(const TSharedPtr<SDockTab> DockTab = OpenDocument(Object, Export, FDocumentTracker::RestorePreviousDocument))
-			{
-				const TSharedRef<SWorkspaceTabWrapper> TabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(DockTab->GetContent());	
-				FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
-				const FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType({Export, Object});
-				if(DocumentArgs != nullptr && DocumentArgs->OnSetDocumentState.IsBound())
-				{
-					DocumentArgs->OnSetDocumentState.Execute(FWorkspaceEditorContext(SharedThis(this), { Export, Object }), TabWrapper->GetContent(), DocumentState);
-				}
-			}
+			OpenDocument(Object, DocumentState.Get().Export, FDocumentTracker::RestorePreviousDocument);
 		}
 	}
 }
@@ -962,7 +953,8 @@ void FWorkspaceEditor::ReinitViewportScene()
 				ViewportContext.PreviewScene = PreviewScene;
 				ViewportContext.OutlinerObject = AssetObject;
 				ViewportContext.SceneDescription = SceneDescription;
-				
+				ViewportContext.WorkspaceEditor = SharedThis(this);
+
 				ActiveViewportController->OnEnter(ViewportContext);
 			}
 		}
@@ -1305,8 +1297,34 @@ FLinearColor FWorkspaceEditor::GetDefaultTabColor() const
 
 void FWorkspaceEditor::RecordDocumentState(const TInstancedStruct<FWorkspaceDocumentState>& InState) const
 {
+	// One entry per document, so the latest recording wins
+	const FWorkspaceDocumentState& NewState = InState.Get();
 	UWorkspaceState* State = Workspace->GetState();
-	State->DocumentStates.AddUnique(InState);
+	State->DocumentStates.RemoveAll([&NewState](const TInstancedStruct<FWorkspaceDocumentState>& InDocumentState)
+	{
+		return InDocumentState.Get() == NewState;
+	});
+	State->DocumentStates.Add(InState);
+}
+
+const TInstancedStruct<FWorkspaceDocumentState>* FWorkspaceEditor::FindDocumentState(const UObject* InObject, const FWorkspaceOutlinerItemExport& InExport) const
+{
+	const FWorkspaceDocumentState Key(InObject, InExport);
+	const TArray<TInstancedStruct<FWorkspaceDocumentState>>& DocumentStates = Workspace->GetState()->DocumentStates;
+
+	if (const TInstancedStruct<FWorkspaceDocumentState>* ExactState = DocumentStates.FindByPredicate([&Key](const TInstancedStruct<FWorkspaceDocumentState>& InDocumentState)
+		{
+			return InDocumentState.Get() == Key;
+		}))
+	{
+		return ExactState;
+	}
+
+	// The export records the route the document was opened by, so one reached another way still gets its view
+	return DocumentStates.FindByPredicate([&Key](const TInstancedStruct<FWorkspaceDocumentState>& InDocumentState)
+		{
+			return InDocumentState.Get().Object == Key.Object;
+		});
 }
 
 void FWorkspaceEditor::NavigateBack() const
@@ -1461,7 +1479,10 @@ bool FWorkspaceEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 
 void FWorkspaceEditor::OnClose()
 {
-	if (GetSchema()->CanSaveWorkspace())
+	// User state is a per-user file rather than part of the asset, so whether the workspace can be saved as an asset
+	// does not decide whether it is worth keeping. A workspace identified by a root asset persists it too, which is
+	// the only case where a workspace that is never saved still has a stable identity to store it under.
+	if (GetSchema()->CanSaveWorkspace() || GetSchema()->HasPersistentRootAsset())
 	{
 		SaveEditedObjectState();
 	}

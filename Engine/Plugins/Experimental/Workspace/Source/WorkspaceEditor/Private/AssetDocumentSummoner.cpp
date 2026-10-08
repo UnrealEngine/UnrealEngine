@@ -154,6 +154,16 @@ TSharedRef<SWidget> FAssetDocumentSummoner::CreateTabBody(const FWorkflowTabSpaw
 		{
 			TabContent = DocumentArgs->OnMakeDocumentWidget.Execute(Context);
 		}
+
+		// A freshly built graph frames itself, so state applied before this point is lost.
+		// Keyed on the resolved document, not the payload: opening an asset opens its graph.
+		if(DocumentArgs->OnSetDocumentState.IsBound())
+		{
+			if(const TInstancedStruct<FWorkspaceDocumentState>* DocumentState = WorkspaceEditor->FindDocumentState(Context.Document.GetObject(), Context.Document.Export))
+			{
+				DocumentArgs->OnSetDocumentState.Execute(Context, TabContent.ToSharedRef(), *DocumentState);
+			}
+		}
 	}
 
 	return SNew(SWorkspaceTabWrapper, Info.TabInfo, Context)

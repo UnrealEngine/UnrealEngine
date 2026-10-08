@@ -57,6 +57,11 @@ void FAssetDataFactory::UnregisterAsset(const FTopLevelAssetPath& InObjectClassP
 	check(Removed > 0);
 }
 
+bool FAssetDataFactory::IsAssetRegistered(const UClass* AssetClass)
+{
+	return FindAssetInitializer(AssetClass) != nullptr;
+}
+
 TArray<UClass*> FAssetDataFactory::GetRegisteredObjectClasses()
 {
 	TSet<UClass*> AllSupportedObjectClasses;

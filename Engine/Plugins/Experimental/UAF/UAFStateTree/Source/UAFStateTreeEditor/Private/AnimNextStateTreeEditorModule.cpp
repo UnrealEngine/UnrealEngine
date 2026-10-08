@@ -14,6 +14,7 @@
 #include "IAnimNextEditorModule.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
+#include "UAF/Viewport/UAFAnimNodeViewportController.h"
 #include "StateTreeEditorMode.h"
 #include "WorkspaceItemMenuContext.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
@@ -206,6 +207,12 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 	});
 	
 	WorkspaceEditorModule.RegisterObjectDocumentType(UAnimNextStateTree::StaticClass()->GetClassPathName(), StateTreeDocumentArgs);
+
+	// A state tree only runs through its anim node form; the trait graph its class implies renders nothing
+	WorkspaceEditorModule.RegisterViewportControllerFactory(UAnimNextStateTree::StaticClass(), []()
+	{
+		return MakeUnique<AnimNodeEditor::FUAFAnimNodeViewportController>();
+	});
 
 	Workspace::FDocumentSubObjectArgs StateSubObjectArgs;
 	StateSubObjectArgs.OnGetDocumentForSubObject = Workspace::FOnGetDocumentForSubObject::CreateLambda([](const UObject* InObject) -> UObject*
@@ -443,6 +450,7 @@ void FAnimNextStateTreeEditorModule::ShutdownModule()
 				WorkspaceEditorModule->UnregisterDocumentSubObjectType(UStateTreeState::StaticClass()->GetClassPathName());
 				WorkspaceEditorModule->UnregisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextStateTreeOutlinerData::StaticStruct()->GetFName()));
 				WorkspaceEditorModule->UnregisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextStateTreeStateOutlinerData::StaticStruct()->GetFName()));
+				WorkspaceEditorModule->UnregisterViewportControllerFactory(UAnimNextStateTree::StaticClass());
 		}
 	
 		if( Editor::IAnimNextEditorModule* AnimNextEditorModule = FModuleManager::Get().GetModulePtr<Editor::IAnimNextEditorModule>("UAFEditor"))

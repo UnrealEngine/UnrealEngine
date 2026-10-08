@@ -60,6 +60,14 @@ struct FSystemFactory
 		}
 	}
 
+	UE_API static void UnregisterAsset(const TSubScriptStructOf<FUAFSystemFactoryAsset>& AssetStructType);
+
+	template<typename TAssetData>
+	static void UnregisterAsset()
+	{
+		UnregisterAsset(TAssetData::StaticStruct());
+	}
+
 	// Get all registered classes used to generate factory systems
 	UE_API static TConstArrayView<TSubScriptStructOf<FUAFSystemFactoryAsset>> GetRegisteredAssetDataTypes();
 

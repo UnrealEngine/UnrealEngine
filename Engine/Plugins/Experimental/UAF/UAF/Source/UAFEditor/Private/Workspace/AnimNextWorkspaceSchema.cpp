@@ -6,6 +6,8 @@
 #include "AnimNextWorkspaceEditorMode.h"
 #include "AssetEditorModeManager.h"
 #include "IWorkspaceEditor.h"
+#include "Engine/PreviewMeshCollection.h"
+#include "Engine/SkeletalMesh.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextWorkspaceSchema)
@@ -26,13 +28,25 @@ TConstArrayView<FTopLevelAssetPath> UAnimNextWorkspaceSchema::GetSupportedAssetC
 
 void UAnimNextWorkspaceSchema::OnSaveWorkspaceState(TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, FInstancedStruct& OutWorkspaceState) const
 {
-	UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(InWorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace));
-	if(EditorMode == nullptr)
+	// Starts from the previous state so the meshes still save once the mode has been deactivated
+	FAnimNextWorkspaceState State;
+	if (const FAnimNextWorkspaceState* PreviousState = OutWorkspaceState.GetPtr<FAnimNextWorkspaceState>())
 	{
-		return;
+		State = *PreviousState;
 	}
 
-	OutWorkspaceState = FInstancedStruct::Make(EditorMode->State);
+	if (UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(InWorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace)))
+	{
+		State = EditorMode->State;
+	}
+
+	if (const UUAFViewportSceneDescription* SceneDescription = Cast<UUAFViewportSceneDescription>(InWorkspaceEditor->GetSceneDescription()))
+	{
+		State.PreviewMesh = SceneDescription->SkeletalMesh;
+		State.AdditionalPreviewMeshes = SceneDescription->AdditionalMeshes;
+	}
+
+	OutWorkspaceState = FInstancedStruct::Make(State);
 }
 
 void UAnimNextWorkspaceSchema::OnLoadWorkspaceState(TSharedRef< UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, const FInstancedStruct& InWorkspaceState) const
@@ -53,6 +67,16 @@ void UAnimNextWorkspaceSchema::OnLoadWorkspaceState(TSharedRef< UE::Workspace::I
 	}
 
 	EditorMode->State = *State;
+
+	// Created along with the toolkit's widgets, so already present here
+	if (UUAFViewportSceneDescription* SceneDescription = Cast<UUAFViewportSceneDescription>(InWorkspaceEditor->GetSceneDescription()))
+	{
+		SceneDescription->SkeletalMesh = State->PreviewMesh.LoadSynchronous();
+		SceneDescription->AdditionalMeshes = State->AdditionalPreviewMeshes.LoadSynchronous();
+
+		// Written directly, so the change is announced by hand
+		SceneDescription->GetOnConfigChanged().Broadcast();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

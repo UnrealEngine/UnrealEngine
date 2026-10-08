@@ -15,6 +15,12 @@
 namespace UE::UAF::Editor
 {
 
+IAssetCompilationHandler::FOnAssetCompiled& IAssetCompilationHandler::OnAssetCompiled()
+{
+	static FOnAssetCompiled AssetCompiledDelegate;
+	return AssetCompiledDelegate;
+}
+
 FAssetCompilationHandler::FAssetCompilationHandler(const UObject* InAsset)
 {
 	check(InAsset && InAsset->IsA<UUAFRigVMAsset>());

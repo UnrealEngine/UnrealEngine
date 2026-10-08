@@ -7,6 +7,7 @@
 #include "Modules/ModuleManager.h"
 #include "IAnimNextEditorModule.h"
 #include "IWorkspaceEditorModule.h"
+#include "UAF/Viewport/UAFViewportControllerBase.h"
 #include "IWorkspaceEditor.h"
 #include "UAFGraphChooserWidget.h"
 #include "AnimNode/UAFAnimNodeWidget.h"
@@ -238,6 +239,11 @@ void FModule::StartupModule()
     	
 	WorkspaceEditorModule.RegisterObjectDocumentType(UChooserTable::StaticClass()->GetClassPathName(), ChooserDocumentArgs);
 	WorkspaceEditorModule.RegisterObjectDocumentType(UUAFAnimChooserTable::StaticClass()->GetClassPathName(), ChooserDocumentArgs);
+
+	WorkspaceEditorModule.RegisterViewportControllerFactory(UUAFAnimChooserTable::StaticClass(), []()
+		{
+			return MakeUnique<Editor::FUAFViewportControllerBase>();
+		});
 	
 	TSharedPtr<FChooserOutlinerItemDetails> ChooserItemDetails = MakeShareable<FChooserOutlinerItemDetails>(new FChooserOutlinerItemDetails());
 	WorkspaceEditorModule.RegisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FUAFChooserOutlinerItemData::StaticStruct()->GetFName()), StaticCastSharedPtr<UE::Workspace::IWorkspaceOutlinerItemDetails>(ChooserItemDetails));	
@@ -255,6 +261,7 @@ void FModule::ShutdownModule()
 			WorkspaceEditorModule->UnregisterObjectDocumentType(UChooserTable::StaticClass()->GetClassPathName());
 			WorkspaceEditorModule->UnregisterObjectDocumentType(UUAFAnimChooserTable::StaticClass()->GetClassPathName());
 			WorkspaceEditorModule->UnregisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FUAFChooserOutlinerItemData::StaticStruct()->GetFName()));
+			WorkspaceEditorModule->UnregisterViewportControllerFactory(UUAFAnimChooserTable::StaticClass());
 		}
 	
 		if( Editor::IAnimNextEditorModule* AnimNextEditorModule = FModuleManager::Get().GetModulePtr<Editor::IAnimNextEditorModule>("UAFEditor"))
