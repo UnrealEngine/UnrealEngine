@@ -73,7 +73,6 @@ enum class EMountOnDemandFlags : uint8
 	None = 0,
 	StreamOnDemand = 1 << 0,
 	InstallOnDemand = 1 << 1,
-	VirtuallyUnmounted = 1 << 2,
 };
 ENUM_CLASS_FLAGS(EMountOnDemandFlags);
 
