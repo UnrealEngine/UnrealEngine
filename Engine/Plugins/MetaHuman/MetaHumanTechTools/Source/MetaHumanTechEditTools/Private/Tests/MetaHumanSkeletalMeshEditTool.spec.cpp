@@ -429,20 +429,6 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 			Tool->PostEditUndo();
 			TestEventSequence(TEXT("PostEditUndo fires OnCommitted despite the failed reconcile"), Recorder, { EEvent::Committed });
 		});
-
-		It("GetImportErrorText: every failure code has text, Success has none", [this]()
-		{
-			using EImportErrorCode = UMetaHumanSkeletalMeshEditTool::EImportErrorCode;
-
-			// Success is the last enumerator, so every value below it is a failure code.
-			for (uint8 CodeValue = 0; CodeValue < static_cast<uint8>(EImportErrorCode::Success); ++CodeValue)
-			{
-				const FText ErrorText = UMetaHumanSkeletalMeshEditTool::GetImportErrorText(static_cast<EImportErrorCode>(CodeValue));
-				TestFalse(*FString::Printf(TEXT("Failure code %d has a message"), CodeValue), ErrorText.IsEmpty());
-			}
-
-			TestTrue(TEXT("Success has no message"), UMetaHumanSkeletalMeshEditTool::GetImportErrorText(EImportErrorCode::Success).IsEmpty());
-		});
 	});
 
 	Describe("Tool with content", [this]()

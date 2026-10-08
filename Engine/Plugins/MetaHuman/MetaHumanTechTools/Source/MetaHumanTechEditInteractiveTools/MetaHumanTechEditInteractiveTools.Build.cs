@@ -28,6 +28,7 @@ public class MetaHumanTechEditInteractiveTools : ModuleRules
 			"UnrealEd",
 			"PropertyEditor",
 			"AssetRegistry",
+			"AssetTools",
 			"ContentBrowser",
 			"RigLogicModule",
 			"Slate",

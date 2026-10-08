@@ -26,6 +26,9 @@ public class MetaHumanTechEditTools : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"InterchangeDNA",
+			"AssetRegistry",
+			"AssetTools",
+			"MetaHumanCharacterPaletteEditor",
 			"MeshDescription",
 			"SkeletalMeshDescription",
 			"StaticMeshDescription",

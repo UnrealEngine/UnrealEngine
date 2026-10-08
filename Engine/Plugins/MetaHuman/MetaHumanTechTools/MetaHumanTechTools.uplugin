@@ -46,6 +46,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "MetaHumanCollections",
+			"Enabled": true
+		},
+		{
 			"Name": "MetaHumanSDK",
 			"Enabled": true
 		},

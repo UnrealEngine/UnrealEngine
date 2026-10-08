@@ -81,7 +81,7 @@ struct FCharacterMaterialTextureGroup
  * instanced UCharacterMaterialEditMapping kinds (each its own UClass, so the set is open); application lives
  * in each mapping's Apply(). Combobox options come from the owning ConfigSet's ReferenceMeshes.
  */
-UCLASS(EditInlineNew)
+UCLASS(MinimalAPI, EditInlineNew)
 class UCharacterMaterialEditConfig : public UObject
 {
 	GENERATED_BODY()

@@ -1,0 +1,135 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MetaHumanSkelMeshToolEditState.h"
+#include "Tools/CharacterEditToolBase.h"
+#include "StructUtils/PropertyBag.h"
+#include "MetaHumanGeometryExportTool.generated.h"
+
+#define UE_API METAHUMANTECHEDITTOOLS_API
+
+class UCharacterMaterialEditConfig;
+class UCharacterPreviewMaterialsConfig;
+class UMetaHumanSkeletalMeshEditToolConfig;
+class USkeletalMesh;
+struct FMetaHumanSkelMeshToolMeshTargets;
+
+USTRUCT()
+struct FMetaHumanGeometryExportMaterialState
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName ToolName;
+
+	UPROPERTY()
+	TObjectPtr<const UCharacterMaterialEditConfig> Config = nullptr;
+
+	UPROPERTY()
+	FInstancedPropertyBag State;
+};
+
+/** Committed character snapshot. Configs and material bag references are retained by the owning tool. */
+USTRUCT()
+struct FMetaHumanGeometryExportInput
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<const UMetaHumanSkeletalMeshEditToolConfig> MeshConfig = nullptr;
+
+	UPROPERTY()
+	FMetaHumanSkelMeshToolEditState IdentityState;
+
+	UPROPERTY()
+	TObjectPtr<const UCharacterPreviewMaterialsConfig> PreviewMaterialsConfig = nullptr;
+
+	UPROPERTY()
+	TArray<FMetaHumanGeometryExportMaterialState> MaterialStates;
+
+	UPROPERTY()
+	FString CharacterName;
+};
+
+struct FMetaHumanGeometryExportParams
+{
+	FString ProjectPath;
+	FString BaseName;
+	FName Appearance;
+	bool bHead = true;
+	bool bBody = true;
+};
+
+struct FMetaHumanGeometryExportResult
+{
+	TArray<USkeletalMesh*> Assets;
+	bool bHeadFailed = false;
+	bool bBodyFailed = false;
+	bool bMaterialsFailed = false;
+};
+
+/** Generates solved meshes from committed edit state and exports saveable copies. */
+UCLASS(MinimalAPI, Transient)
+class UMetaHumanGeometryExportTool : public UCharacterEditToolBase
+{
+	GENERATED_BODY()
+
+public:
+	struct FInitParams
+	{
+		/** Character state snapshotted from committed edits. */
+		FMetaHumanGeometryExportInput Input;
+
+		/** Host-assigned identifier for tool registration. */
+		FName ToolName;
+	};
+
+	UE_API void Initialize(const FInitParams& InParams);
+
+	/**
+	 * Updates the committed identity snapshot on tool entry, commits, undo and redo.
+	 * Releases this tool's references to previously generated meshes.
+	 */
+	UE_API void SetSkelMeshState(const FMetaHumanSkelMeshToolEditState& InState);
+
+	/** Updates a committed material snapshot, including changes restored by undo/redo. */
+	UE_API void SetMaterialState(FName InToolName, const FInstancedPropertyBag& InState);
+
+	UE_API static bool ValidateDestination(const FMetaHumanGeometryExportParams& InParams, FText& OutReason);
+	UE_API TArray<FString> GetAppearanceNames() const;
+	UE_API FName GetDefaultAppearance() const;
+	UE_API FString GetExportBaseName() const;
+
+	/**
+	 * Solve and prepare transient meshes for assembly. This tool retains them until the next call to
+	 * SetSkelMeshState(), GenerateSolvedMeshes() or Export() that releases or replaces them.
+	 * Callers needing a longer lifetime must retain their own GC-visible references.
+	 */
+	UE_API bool GenerateSolvedMeshes(const FMetaHumanGeometryExportInput& InInput, FName InAppearance,
+		FMetaHumanSkelMeshToolMeshTargets& OutTargets, bool& bOutMaterialsSucceeded);
+
+	/** Solve, prepare, and finalize separate head/body content assets. */
+	UE_API FMetaHumanGeometryExportResult Export(const FMetaHumanGeometryExportParams& InParams);
+
+protected:
+	virtual void ReconcileAfterUndo() override {}
+
+private:
+	bool GenerateGeometry(const FMetaHumanGeometryExportInput& InInput, bool bRequireFaceDNA,
+		FMetaHumanSkelMeshToolMeshTargets& OutTargets);
+	/** Applies appearance and committed material edits, then converts dynamic instances to saveable constants. */
+	bool ApplySolvedMeshMaterials(const FMetaHumanGeometryExportInput& InInput,
+		const FMetaHumanSkelMeshToolMeshTargets& InTargets, FName InAppearance) const;
+
+	UPROPERTY(Transient, NonTransactional)
+	FMetaHumanGeometryExportInput CachedInput;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMesh> GeneratedHead;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMesh> GeneratedBody;
+};
+
+#undef UE_API

@@ -16,6 +16,8 @@
 
 #include "CharacterPreviewMaterialConfig.generated.h"
 
+#define UE_API CHARACTEREDITTOOLS_API
+
 class UMaterialInterface;
 class USkeletalMesh;
 
@@ -47,7 +49,7 @@ private:
 };
 
 /** A selectable appearance: the material sets applied across the character's meshes. */
-UCLASS(EditInlineNew)
+UCLASS(MinimalAPI, EditInlineNew)
 class UCharacterPreviewMaterialConfig : public UObject
 {
 	GENERATED_BODY()
@@ -64,7 +66,7 @@ public:
 };
 
 /** Catalog of selectable appearances plus the meshes they target. */
-UCLASS()
+UCLASS(MinimalAPI)
 class UCharacterPreviewMaterialsConfig : public UDataAsset
 {
 	GENERATED_BODY()
@@ -72,7 +74,7 @@ class UCharacterPreviewMaterialsConfig : public UDataAsset
 public:
 
 	/** The config registered under InName, or null. */
-	const UCharacterPreviewMaterialConfig* FindConfig(FName InName) const;
+	UE_API const UCharacterPreviewMaterialConfig* FindConfig(FName InName) const;
 
 	/** The character's meshes, keyed by the name material sets reference. */
 	UPROPERTY(EditAnywhere, Category = "Preview Materials")
@@ -92,3 +94,5 @@ private:
 	UFUNCTION()
 	TArray<FName> GetAppearanceNames() const;
 };
+
+#undef UE_API

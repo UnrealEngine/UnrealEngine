@@ -1215,7 +1215,6 @@ bool UMetaHumanSkeletalMeshEditTool::ReproduceAdaptedFaceIntoTarget(const FFaceS
 
 	const FMetaHumanRigEvaluatedState FaceEval = InAdaptedFaceState.Evaluate();
 
-	// The mesh description remains invalid but is not required until new generation
 	UE::MetaHuman::MeshOps::ReproduceFaceMesh(
 		FaceMesh,
 		FaceDnaMap,

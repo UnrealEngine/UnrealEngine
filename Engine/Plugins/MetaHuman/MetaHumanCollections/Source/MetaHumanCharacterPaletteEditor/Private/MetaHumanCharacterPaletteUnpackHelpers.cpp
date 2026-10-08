@@ -3,6 +3,7 @@
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
 
 #include "Materials/MaterialInstanceConstant.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace UE::MetaHuman::PaletteUnpackHelpers
 {
@@ -71,10 +72,14 @@ UMaterialInstanceConstant* CreateMaterialInstanceCopy(TNotNull<const UMaterialIn
 	}
 	else
 	{
-		MaterialConstantName = MakeUniqueObjectName(InOuter, InMaterialInstance->GetClass(), InMaterialInstance->GetFName());
+		MaterialConstantName = InMaterialInstance->GetFName();
+	}
+	if (StaticFindObjectFast(nullptr, InOuter, MaterialConstantName))
+	{
+		MaterialConstantName = MakeUniqueObjectName(InOuter, UMaterialInstanceConstant::StaticClass(), MaterialConstantName);
 	}
 
-	UMaterialInstanceConstant* MaterialInstanceConstant = NewObject<UMaterialInstanceConstant>(InOuter, FName{ MaterialConstantName });
+	UMaterialInstanceConstant* MaterialInstanceConstant = NewObject<UMaterialInstanceConstant>(InOuter, MaterialConstantName);
 	MaterialInstanceConstant->SetParentEditorOnly(InMaterialInstance->Parent);
 
 	CopyMaterialParametersIfNeeded(EMaterialParameterType::Scalar, InMaterialInstance, MaterialInstanceConstant);
