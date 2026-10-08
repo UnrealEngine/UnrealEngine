@@ -4921,14 +4921,12 @@ namespace UE::Mutable::Private
 						FMath::Max(Args.sizeX >> MipsToSkip, 1),
 						FMath::Max(Args.sizeY >> MipsToSkip, 1));
 					FVector2f SourceImageSizeF = FVector2f(Args.SourceSizeX, Args.SourceSizeY);
-						
-					if (Mesh)
-					{ 
-						const float ComputedMip = ComputeProjectedFootprintBestMip(Mesh.Get(), Projector, TargetImageSizeF, SourceImageSizeF);
+					
+					// Smallest mip is computed if them mesh is null or empty.
+					const float ComputedMip = ComputeProjectedFootprintBestMip(Mesh.Get(), Projector, TargetImageSizeF, SourceImageSizeF);
 
-						Data.RasterMesh.MipValue = FMath::Max(0.0f, ComputedMip + GlobalProjectionLodBias);
-						Data.RasterMesh.Mip = static_cast<uint8>(FMath::FloorToInt32(Data.RasterMesh.MipValue));
-					}
+					Data.RasterMesh.MipValue = FMath::Max(0.0f, ComputedMip + GlobalProjectionLodBias);
+					Data.RasterMesh.Mip = static_cast<uint8>(FMath::FloorToInt32(Data.RasterMesh.MipValue));
 				}
 		
 				const int32 DataHeapAddress = HeapData.Add(Data);
@@ -4962,13 +4960,6 @@ namespace UE::Mutable::Private
 				// Unsafe downcast, should be fine as it is known to be a Mesh.
 				TManagedPtr<const FMesh> Mesh = StaticCastManagedPtr<FMesh>(ConstCastManagedPtr<FResource>(Data.Resource));
 				Data.Resource = nullptr;
-
-				if (!Mesh)
-				{
-					check(false);
-					StoreImage(Item, nullptr);
-					break;
-				}
 
 				uint16 SizeX = Args.sizeX;
 				uint16 SizeY = Args.sizeY;
@@ -5069,8 +5060,9 @@ namespace UE::Mutable::Private
 
 				// Allocate memory for the temporary buffers
 				FScratchImageProject Scratch;
-				Scratch.Vertices.SetNum(Mesh->GetVertexCount());
-				Scratch.CulledVertex.SetNum(Mesh->GetVertexCount());
+				const int32 NumVertices = Mesh ? Mesh->GetVertexCount() : 0;
+				Scratch.Vertices.SetNum(NumVertices);
+				Scratch.CulledVertex.SetNum(NumVertices);
 
 				ESamplingMethod SamplingMethod = Invoke([&]() -> ESamplingMethod
 				{
@@ -5104,7 +5096,9 @@ namespace UE::Mutable::Private
 				// Allocate new image after bilinear mip generation to reduce operation memory peak.
 				TManagedPtr<FImage> New = CreateImage(SizeX, SizeY, 1, Format, EInitializationType::Black);
 
-				if (Args.projector && Source && Source->GetSizeX() > 0 && Source->GetSizeY() > 0)
+				// A null or empty mesh, like the result of projecting with no mesh set, rasterizes nothing. An empty mesh
+				// is not in a project format either, and the rasterizers assert on that.
+				if (Mesh && Mesh->GetFaceCount() > 0 && Args.projector && Source && Source->GetSizeX() > 0 && Source->GetSizeY() > 0)
 				{
 					FProjector Projector = LoadProjector(FScheduledOp::FromOpAndOptions(Args.projector, Item, 0));
 
