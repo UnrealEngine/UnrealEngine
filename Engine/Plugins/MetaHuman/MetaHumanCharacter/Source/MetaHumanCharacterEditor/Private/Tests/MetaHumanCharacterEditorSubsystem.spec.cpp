@@ -254,7 +254,6 @@ BEGIN_DEFINE_SPEC(FMetaHumanCharacterEditorSubsystemTest, "MetaHumanCreator.Edit
 			const FName UniqueWorldName = MakeUniqueObjectName(
 				GetTransientPackage(), UWorld::StaticClass(), TEXT("MH_SpecTestWorld"));
 			World = NewObject<UWorld>(GetTransientPackage(), UniqueWorldName);
-			World->AddToRoot();
 			World->WorldType = EWorldType::EditorPreview;
 
 			FWorldContext& WorldContext = GEngine->CreateNewWorldContext(World->WorldType);
@@ -276,10 +275,9 @@ BEGIN_DEFINE_SPEC(FMetaHumanCharacterEditorSubsystemTest, "MetaHumanCreator.Edit
 
 		~FScopedTestWorld()
 		{
-			GEngine->DestroyWorldContext(World);
-			World->RemoveFromRoot();
 			const bool bInformEngineOfWorld = false;
 			World->DestroyWorld(bInformEngineOfWorld);
+			GEngine->DestroyWorldContext(World);
 		}
 
 		UWorld* World = nullptr;

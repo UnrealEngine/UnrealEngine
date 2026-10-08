@@ -74,9 +74,9 @@ struct FScopedTestWorld
 
 	~FScopedTestWorld()
 	{
-		GEngine->DestroyWorldContext(World);
 		const bool bInformEngineOfWorld = false;
 		World->DestroyWorld(bInformEngineOfWorld);
+		GEngine->DestroyWorldContext(World);
 	}
 
 	UWorld* World = nullptr;
