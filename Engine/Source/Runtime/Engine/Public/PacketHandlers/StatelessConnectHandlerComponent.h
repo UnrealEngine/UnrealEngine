@@ -122,6 +122,8 @@ class StatelessConnectHandlerComponent : public HandlerComponent
 	using EHandshakePacketModifier = UE::Net::EHandshakePacketModifier;
 	using FHandshakeFailureFunc = UE::Net::FHandshakeFailureFunc;
 
+	friend struct FStatelessConnectHandlerComponentTestAccess;
+
 private:
 	/** Common parameters for all 'Send*' functions which send packets to clients */
 	struct FCommonSendToClientParams
