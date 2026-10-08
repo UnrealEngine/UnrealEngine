@@ -75,6 +75,10 @@ namespace Jupiter.Implementation
 					RepairInBackground(ns, bucket, key, refRecord);
 				}
 			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				// Cancellation is expected and can be ignored for the datastore operation.
+			}
 			catch (Exception e)
 			{
 				_logger.LogError(e, "Unhandled exception from datastore reference store, this will be ignored.");
@@ -119,6 +123,10 @@ namespace Jupiter.Implementation
 			{
 				_logger.LogWarning(e, "Ref already existed in datastore but was different. Indicates replication mismatch.");
 			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				// Cancellation is expected and can be ignored for the datastore operation.
+			}
 			catch (Exception e)
 			{
 				_logger.LogError(e, "Unhandled exception from datastore reference store, this will be ignored.");
@@ -135,6 +143,10 @@ namespace Jupiter.Implementation
 			try
 			{
 				await datastoreFinalize;
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				// Cancellation is expected and can be ignored for the datastore operation.
 			}
 			catch (Exception e)
 			{
