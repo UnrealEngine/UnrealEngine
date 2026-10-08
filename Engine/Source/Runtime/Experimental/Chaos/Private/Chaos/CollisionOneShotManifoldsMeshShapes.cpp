@@ -40,10 +40,15 @@ namespace Chaos
 	extern bool bChaos_Collision_UseCapsuleTriMesh2;
 	extern int32 Chaos_Collision_ConvexTriMeshMode;
 	extern bool bChaos_Collision_ConvexTriMeshInsideCull;
+	extern FRealSingle Chaos_Collision_GJKEpsilon;
+	extern FRealSingle Chaos_Collision_EPAEpsilon;
 	extern bool bChaos_Collision_ConvexTriMeshBackFaceCull;
 
 	extern bool bChaos_Collision_ConvexTriMeshSortByPhi;
 	extern bool bChaos_Collision_ConvexTriMeshSortByDistance;
+
+	bool bChaos_Collision_BoxTriMeshRoundedContacts = false;
+	FAutoConsoleVariableRef CVarChaos_Collision_BoxTriMeshRoundedContacts(TEXT("p.Chaos.Collision.BoxTriMeshRoundedContacts"), bChaos_Collision_BoxTriMeshRoundedContacts, TEXT("Box with a collision margin against a triangle mesh, when the pair has a manifold cache and the mesh is not flat along one of its own axes. Candidate triangles are those whose bounds overlap the rounded box's bounds, with no cull-distance thickening. Each gives at most one contact: its closest point to the rounded box, carrying the triangle's face normal, admitted up to the cache's retention threshold and merged into the cache with no pruning across triangles. A box behind a triangle is dropped on a one-sided mesh. A flat mesh keeps the existing path and the sharp box. Needs ManifoldCache.ConvexMesh."));
 
 	namespace CVars
 	{
@@ -1043,6 +1048,77 @@ namespace Chaos
 			}
 		}
 
+		// A mesh that is flat along one of its own axes stands in for a plane shape, so the box keeps the existing path and
+		// meets it sharp. Read from the mesh bounds, so it costs nothing per contact pair
+		static bool IsPlanarMesh(const FTriangleMeshImplicitObject& Mesh)
+		{
+			constexpr FReal FlatThickness = FReal(1.e-3);
+			return Mesh.BoundingBox().Extents().GetMin() <= FlatThickness;
+		}
+
+		/**
+		 * @brief BoxTriMeshRoundedContacts: a box with a margin against a mesh that has depth. Candidate triangles are those
+		 * whose bounds overlap the rounded box's bounds in mesh space, with no cull-distance thickening. Each gives at most one
+		 * contact, at its closest point to the rounded box, carrying the triangle's face normal: the triangle point and the
+		 * separation are kept and the box point sits at the normal times the separation from the triangle point. Degenerate
+		 * triangles, triangles the box is behind (on a one-sided mesh) and separations at or beyond the cache's retention
+		 * threshold give no contact. The rest are merged into the manifold cache with no pruning across triangles.
+		*/
+		static void ConstructRoundedBoxTriMeshManifold(const FImplicitBox3& Box, const FRigidTransform3& BoxTransform, const FTriangleMeshImplicitObject& Mesh, const FRigidTransform3& MeshTransform, const FVec3& MeshScale, FPBDCollisionConstraint& Constraint)
+		{
+			const FReal Margin = FReal(Box.GetMarginf());
+			const FReal Threshold = FReal(Constraint.GetManifoldCacheRetentionThreshold());
+			const FRigidTransform3 MeshToBoxNoScale = MeshTransform.GetRelativeTransformNoScale(BoxTransform);
+			FRigidTransform3 MeshToBox = MeshToBoxNoScale;
+			MeshToBox.SetScale3D(MeshScale);
+
+			FAABB3 MeshQueryBounds = FAABB3(Box.Min() + FVec3(Margin), Box.Max() - FVec3(Margin)).InverseTransformedAABB(MeshToBox);
+			MeshQueryBounds.ThickenSymmetrically(FVec3(Margin) / MeshScale.GetAbs());
+
+			// Triangles arrive in box space, with the winding of a mirrored mesh already restored
+			TArray<FContactPoint, TInlineAllocator<32>> Contacts;
+			Mesh.VisitTriangles(MeshQueryBounds, MeshToBox, [&Box, &MeshToBoxNoScale, Threshold, &Contacts](const FTriangle& Triangle, const int32 TriangleIndex, const int32 VertexIndex0, const int32 VertexIndex1, const int32 VertexIndex2)
+			{
+				FVec3 FaceNormal = Triangle.GetNormal();
+				if (FaceNormal.IsZero())
+				{
+					return;
+				}
+
+				// Closest points of the rounded box and the triangle. When the core itself penetrates, the expanding-polytope solve
+				// supplies the penetration and the witnesses
+				const TGJKCoreShape<FImplicitBox3> GJKBox(Box, Box.GetMarginf());
+				const TGJKShape<FTriangle> GJKTriangle(Triangle);
+				FReal Distance = 0;
+				FVec3 BoxClosest, TriangleClosest, BoxNormal;
+				const FVec3 InitialV = GJKDistanceInitialVFromDirection(GJKBox, GJKTriangle, Triangle.GetCentroid());
+				if (GJKDistance(GJKBox, GJKTriangle, InitialV, Distance, BoxClosest, TriangleClosest, BoxNormal, FReal(Chaos_Collision_GJKEpsilon)) == EGJKDistanceResult::DeepContact)
+				{
+					FReal Penetration = 0;
+					FReal MaxSupportDelta = 0;
+					int32 BoxVertexIndex = INDEX_NONE;
+					int32 TriangleVertexIndex = INDEX_NONE;
+					if (!GJKPenetrationSameSpace(GJKBox, GJKTriangle, Penetration, BoxClosest, TriangleClosest, BoxNormal, BoxVertexIndex, TriangleVertexIndex, MaxSupportDelta, FVec3(1, 0, 0), FReal(Chaos_Collision_GJKEpsilon), FReal(Chaos_Collision_EPAEpsilon)))
+					{
+						return;
+					}
+					Distance = -Penetration;
+				}
+				if (Distance >= Threshold)
+				{
+					return;
+				}
+				FContactPoint& Contact = Contacts.AddDefaulted_GetRef();
+				Contact.ShapeContactPoints[0] = TriangleClosest + Distance * FaceNormal;
+				Contact.ShapeContactPoints[1] = MeshToBoxNoScale.InverseTransformPositionNoScale(TriangleClosest);
+				Contact.ShapeContactNormal = MeshToBoxNoScale.InverseTransformVectorNoScale(FaceNormal);
+				Contact.Phi = Distance;
+				Contact.FaceIndex = TriangleIndex;
+				Contact.ContactType = EContactPointType::VertexPlane;
+			});
+			Constraint.SetOneShotManifoldContacts(MakeArrayView(Contacts));
+		}
+
 		/**
 		* @brief Populate the Constraint with a manifold of contacts between a Convex and a TriangleMesh
 		* @param Convex A convex polyhedron (Box, Convex) that may be wrapped in Scaled or Instanced
@@ -1063,6 +1139,18 @@ namespace Chaos
 			const FReal CullDistance = Constraint.GetCullDistance();
 			const FReal PhiTolerance = CalculateTriMeshPhiTolerance(CullDistance);
 			const FReal DistanceTolerance = Chaos_Collision_TriMeshDistanceTolerance;
+
+			if (bChaos_Collision_BoxTriMeshRoundedContacts)
+			{
+				// The rounded path takes a box with a margin, a pair with a manifold cache and a mesh with depth; anything else
+				// keeps the existing generators
+				const FImplicitBox3* RawBox = Convex.template GetObject<FImplicitBox3>();
+				if ((RawBox != nullptr) && (RawBox->GetMarginf() > 0.0f) && Constraint.GetUseManifoldCache() && !IsPlanarMesh(*Mesh))
+				{
+					ConstructRoundedBoxTriMeshManifold(*RawBox, ConvexTransform, *Mesh, MeshTransform, MeshScale, Constraint);
+					return;
+				}
+			}
 
 			if (bChaos_Collision_EnableMeshManifoldOptimizedLoop_TriMesh)
 			{
