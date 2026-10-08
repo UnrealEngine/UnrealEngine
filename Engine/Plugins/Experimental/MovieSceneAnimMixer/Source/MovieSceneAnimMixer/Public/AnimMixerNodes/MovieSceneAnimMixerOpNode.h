@@ -8,6 +8,7 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAFAssetInstance.h"
 
 #include "MovieSceneAnimMixerOpNode.generated.h"
 
@@ -18,7 +19,7 @@
  * frame across in RefreshOp. Saves writing a node class per operation, which is otherwise required
  * because a node names its op as a concrete member.
  */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneAnimMixerOpDesc : public UE::UAF::FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
@@ -33,8 +34,9 @@ struct FMovieSceneAnimMixerOpDesc : public UE::UAF::FUAFModifierAnimNodeDesc
 	 * Copies this description's current values onto the op, every update.
 	 *
 	 * Op is the instance CreateOp returned, so an implementation may cast it to its own op type.
+	 * Variables is what a bound value resolves against; null leaves it at its constant.
 	 */
-	virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+	virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 	{
 	}
 
@@ -49,7 +51,7 @@ struct FMovieSceneAnimMixerOpDesc : public UE::UAF::FUAFModifierAnimNodeDesc
  * The modifier form above wraps a single child, so it cannot host an operation that consumes two
  * poses. Blends, accumulates and additive applies use this instead.
  */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneAnimMixerCombineDesc : public UE::UAF::FUAFAnimNodeDesc
 {
 	GENERATED_BODY()
@@ -67,7 +69,7 @@ struct FMovieSceneAnimMixerCombineDesc : public UE::UAF::FUAFAnimNodeDesc
 	}
 
 	/** Copies this description's current values onto the op, every update. */
-	virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const
+	virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const
 	{
 	}
 

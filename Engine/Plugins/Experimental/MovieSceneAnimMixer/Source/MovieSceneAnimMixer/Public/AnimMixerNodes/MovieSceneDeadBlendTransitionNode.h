@@ -23,7 +23,7 @@ class UMovieSceneAnimInertialDeadBlendTransitionSection;
  * Carries its own duration rather than reading a weight from the mixer, because the blend is driven
  * by how long it has been running.
  */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneDeadBlendTransitionDesc : public FMovieSceneAnimMixerCombineDesc
 {
 	GENERATED_BODY()

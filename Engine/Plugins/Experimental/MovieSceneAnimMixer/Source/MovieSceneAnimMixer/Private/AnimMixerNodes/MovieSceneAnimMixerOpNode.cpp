@@ -2,6 +2,7 @@
 
 #include "AnimMixerNodes/MovieSceneAnimMixerOpNode.h"
 #include "AnimMixerDescReconcile.h"
+#include "AnimMixerNodes/MovieSceneAnimMixerScopeNode.h"
 
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOps/UAFNullAnimOp.h"
@@ -43,7 +44,7 @@ void FMovieSceneAnimMixerOpNode::PreUpdate(UE::UAF::FUAFAnimGraphUpdateContext& 
 	// op runs regardless and reasons about an empty input itself.
 	if (Op.IsValid())
 	{
-		Desc.RefreshOp(*Op);
+		Desc.RefreshOp(*Op, FAnimMixerValueStore::FindVariables(Context));
 		SetPostAnimOp(Op.Get());
 	}
 }
@@ -71,7 +72,7 @@ void FMovieSceneAnimMixerCombineNode::PostUpdate(UE::UAF::FUAFAnimGraphUpdateCon
 
 	if (Op.IsValid())
 	{
-		Desc.RefreshOp(*Op);
+		Desc.RefreshOp(*Op, FAnimMixerValueStore::FindVariables(Context));
 		SetPostAnimOp(Op.Get());
 	}
 }

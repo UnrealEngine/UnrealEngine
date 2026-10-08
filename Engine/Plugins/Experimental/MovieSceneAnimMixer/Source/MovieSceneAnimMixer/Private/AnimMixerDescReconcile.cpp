@@ -4,17 +4,20 @@
 
 #include "AnimMixerNodes/MovieSceneAnimBusReadNode.h"
 #include "AnimMixerNodes/MovieSceneAnimMixerContainerNode.h"
+#include "AnimMixerNodes/MovieSceneAnimMixerScopeNode.h"
 #include "AnimMixerNodes/MovieSceneAnimMixerOpNode.h"
 #include "AnimMixerNodes/MovieSceneDeadBlendTransitionNode.h"
 #include "AnimMixerNodes/MovieSceneLegacyEvalTaskNode.h"
-#include "AnimMixerNodes/MovieSceneMixerInjectionSiteNode.h"
 #include "AnimMixerNodes/MovieSceneSequencerPlayerNode.h"
 #include "AnimMixerOps/MovieSceneAnimMixerBlendOps.h"
 #include "AnimMixerOps/MovieSceneAnimMixerRootMotionOps.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "CoreGlobals.h"
 #include "Misc/Optional.h"
 #include "MovieSceneAnimMixerModule.h"
+#include "Param/ParamType.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 #include "Templates/UniquePtr.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UObject/UObjectBaseUtility.h"
@@ -65,6 +68,189 @@ static void GetBaseChildSlots(const UScriptStruct* Type, UE::UAF::FUAFAnimNodeDe
 
 static TOptional<FDescTypeEntry> FindDescTypeEntry(const UScriptStruct* Type);
 
+/** A bindable field found on a description, and the name its value is stored under. */
+struct FBoundValue
+{
+	FBindableValueBase* Field = nullptr;
+
+	/** The field's constant, which is what is written to the store. */
+	const FProperty* Constant = nullptr;
+
+	FName Name;
+};
+
+using FBoundValues = TArray<FBoundValue, TInlineAllocator<8>>;
+
+static FName MakeUniqueValueName(const FBoundValues& Values, FName Name)
+{
+	auto IsTaken = [&Values](FName Candidate)
+	{
+		return Values.ContainsByPredicate([Candidate](const FBoundValue& Value) { return Value.Name == Candidate; });
+	};
+
+	FName Candidate = Name;
+	for (int32 Suffix = 1; IsTaken(Candidate); ++Suffix)
+	{
+		Candidate = FName(*FString::Printf(TEXT("%s_%d"), *Name.ToString(), Suffix));
+	}
+	return Candidate;
+}
+
+/** Finds the bindable fields of a struct, and of the structs nested in it, but not of nested descriptions. */
+static void CollectBindableValues(const UStruct* Struct, void* Memory, const FString& Prefix, FBoundValues& OutValues)
+{
+	static const FName ConstantValueName("ConstantValue");
+
+	for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
+	{
+		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+		if (StructProperty == nullptr || StructProperty->Struct == nullptr || StructProperty->Struct == FInstancedStruct::StaticStruct())
+		{
+			continue;
+		}
+
+		for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
+		{
+			void* ValueMemory = StructProperty->ContainerPtrToValuePtr<void>(Memory, Index);
+
+			FString Path = Prefix + Property->GetName();
+			if (Property->ArrayDim > 1)
+			{
+				Path.Appendf(TEXT("_%d"), Index);
+			}
+
+			if (!StructProperty->Struct->IsChildOf(FBindableValueBase::StaticStruct()))
+			{
+				CollectBindableValues(StructProperty->Struct, ValueMemory, Path + TEXT("_"), OutValues);
+				continue;
+			}
+
+			// A field that is already bound keeps following its own source. Only a field whose constant has
+			// the type it resolves to can have that constant stored for it.
+			FBindableValueBase* Field = static_cast<FBindableValueBase*>(ValueMemory);
+			const FProperty* Constant = StructProperty->Struct->FindPropertyByName(ConstantValueName);
+			if (!Field->HasBinding()
+				&& Constant != nullptr
+				&& FBindableValueBase::GetBindableValueType(StructProperty->Struct, Field) == FAnimNextParamType::FromProperty(Constant))
+			{
+				OutValues.Add(FBoundValue{ Field, Constant, MakeUniqueValueName(OutValues, FName(*Path)) });
+			}
+		}
+	}
+}
+
+/** Gathers the values of one contribution and its nested contributions; a container slot naming a section starts a new one. */
+static void CollectContribution(
+	FDescStruct& Node,
+	FBoundValues& OutValues,
+	TArray<TPair<FDescStruct*, const FMovieSceneAnimMixerContainerSlot*>>& OutNested)
+{
+	if (!Node.IsValid())
+	{
+		return;
+	}
+
+	const UScriptStruct* Type = Node.GetScriptStruct();
+	UE::UAF::FUAFAnimNodeDesc& Desc = Node.GetMutable<UE::UAF::FUAFAnimNodeDesc>();
+
+	CollectBindableValues(Type, &Desc, FString(), OutValues);
+
+	FChildSlots Slots;
+	GetChildSlots(Type, Desc, Slots);
+
+	const FMovieSceneAnimMixerContainerDesc* Container = Type->IsChildOf(FMovieSceneAnimMixerContainerDesc::StaticStruct())
+		? static_cast<const FMovieSceneAnimMixerContainerDesc*>(&Desc)
+		: nullptr;
+
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		const FMovieSceneAnimMixerContainerSlot* Slot =
+			Container && Container->Slots.IsValidIndex(Index) ? &Container->Slots[Index] : nullptr;
+
+		if (Slot && Slot->Section != FObjectKey())
+		{
+			OutNested.Emplace(Slots[Index], Slot);
+		}
+		else
+		{
+			CollectContribution(*Slots[Index], OutValues, OutNested);
+		}
+	}
+}
+
+/** Writes one contribution's values to its store, keeping the store while it holds the same values. */
+static bool BindValues(TConstArrayView<FBoundValue> Values, TSharedPtr<FAnimMixerValueStore>& InOutStore)
+{
+	TArray<FPropertyBagPropertyDesc, TInlineAllocator<8>> Descs;
+	Descs.Reserve(Values.Num());
+	for (const FBoundValue& Value : Values)
+	{
+		Descs.Emplace(Value.Name, Value.Constant);
+	}
+
+	// Kept in place when it already matches, since a consumer that has not reconciled yet may still read it
+	if (!InOutStore.IsValid() || !InOutStore->HasValues(Descs))
+	{
+		InOutStore = FAnimMixerValueStore::Make(Descs);
+		if (!InOutStore.IsValid())
+		{
+			return false;
+		}
+	}
+
+	// The constant is left as it is, so a node with no store in scope still reads the right value. Only a
+	// value that was written is bound.
+	for (const FBoundValue& Value : Values)
+	{
+		if (InOutStore->SetValue(Value.Name, *Value.Constant, Value.Constant->ContainerPtrToValuePtr<void>(Value.Field)))
+		{
+			Value.Field->SetBinding(InOutStore->MakeBinding(Value.Name));
+		}
+	}
+
+	return true;
+}
+
+/** Binds one contribution and the contributions nested beneath it, wrapping each that has a store. */
+static void BindContribution(FDescStruct& Node, const FMovieSceneAnimMixerContainerSlot* Slot, FFindValueStoreFn FindValueStore)
+{
+	if (!Node.IsValid())
+	{
+		return;
+	}
+
+	FBoundValues Values;
+	TArray<TPair<FDescStruct*, const FMovieSceneAnimMixerContainerSlot*>> Nested;
+	CollectContribution(Node, Values, Nested);
+
+	if (TSharedPtr<FAnimMixerValueStore>* Store = FindValueStore(Slot))
+	{
+		if (Values.IsEmpty())
+		{
+			Store->Reset();
+		}
+		else if (BindValues(Values, *Store))
+		{
+			FMovieSceneAnimMixerScopeDesc ScopeDesc;
+			ScopeDesc.Values = *Store;
+			ScopeDesc.Input = MoveTemp(Node);
+
+			Node.InitializeAs<FMovieSceneAnimMixerScopeDesc>(MoveTemp(ScopeDesc));
+		}
+	}
+
+	// A TInstancedStruct move transfers its memory in place, so the nested slots found above keep their addresses after the wrap
+	for (const TPair<FDescStruct*, const FMovieSceneAnimMixerContainerSlot*>& Contribution : Nested)
+	{
+		BindContribution(*Contribution.Key, Contribution.Value, FindValueStore);
+	}
+}
+
+void BindMixerTreeValues(FDescStruct& Tree, FFindValueStoreFn FindValueStore)
+{
+	BindContribution(Tree, nullptr, FindValueStore);
+}
+
 void GetChildSlots(const UScriptStruct* Type, UE::UAF::FUAFAnimNodeDesc& Desc, FChildSlots& OutSlots)
 {
 	OutSlots.Reset();
@@ -98,7 +284,8 @@ static int32 CountDeclaredDescSlots(const UStruct* Struct)
 			{
 				++Count;
 			}
-			else if (StructProperty->Struct)
+			// A bindable value holds its binding in an instanced struct, which is not a nested description
+			else if (StructProperty->Struct && !StructProperty->Struct->IsChildOf(FBindableValueBase::StaticStruct()))
 			{
 				Count += CountDeclaredDescSlots(StructProperty->Struct);
 			}
@@ -369,6 +556,7 @@ static void CopyContainerSlots(FMovieSceneAnimMixerContainerDesc& Old, const FMo
 		{
 			if (!Claimed[Index]
 				&& Surviving[Index].Section == NewSlot.Section
+				&& Surviving[Index].Instance == NewSlot.Instance
 				&& ShapeMatches(Surviving[Index].Desc, NewSlot.Desc))
 			{
 				Match = Index;
@@ -378,6 +566,7 @@ static void CopyContainerSlots(FMovieSceneAnimMixerContainerDesc& Old, const FMo
 
 		FMovieSceneAnimMixerContainerSlot Slot;
 		Slot.Section = NewSlot.Section;
+		Slot.Instance = NewSlot.Instance;
 
 		if (Match != INDEX_NONE)
 		{

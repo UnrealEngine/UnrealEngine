@@ -27,6 +27,11 @@ namespace UE::UAF
 	struct FEvaluationProgram;
 }
 
+namespace UE::MovieScene
+{
+	struct FAnimMixerValueStore;
+}
+
 // Target type that writes the mixer's evaluated pose to a named bus.
 // Other mixers can then read from the bus via UMovieSceneAnimBusSection.
 USTRUCT(meta=(DisplayName="Bus Target"))
@@ -73,6 +78,8 @@ struct FMovieSceneAnimMixerEntry
 	TSharedPtr<FAnimNextEvaluationTask> EvalTask;
 	/** This entry's contribution as an anim node description. Set instead of EvalTask on the AnimOp path. */
 	UE::MovieScene::FAnimMixerNodeDescPtr NodeDesc;
+	/** The per-frame values of this entry's contribution to the mixer's tree, which bindings in that tree read. */
+	TSharedPtr<UE::MovieScene::FAnimMixerValueStore> ValueStore;
 	/** Shared pointer to the root motion for this entry if it came from a FMovieSceneRootMotionSettings on a mixer
 	 * @note: Only to be used for lifetime management to keep FMovieSceneAnimMixer::WeakRootMotion alive!
 	 *        This may be null even if the result of the mix still has root motion */
@@ -171,6 +178,9 @@ struct FMovieSceneAnimMixer
 	TSharedPtr<UE::UAF::FEvaluationProgram> EvaluationProgram;
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotion;
 
+	// The per-frame values of the published tree that sit above every entry's contribution
+	TSharedPtr<UE::MovieScene::FAnimMixerValueStore> ValueStore;
+
 	// Per-section anim-notify dispatch list, refreshed each frame alongside EvaluationProgram.
 	// Each batch carries one section's notifies with its final blend weight (intra-layer
 	// normalize * layer weight * exposure factor). Consumers move-and-clear this list.
@@ -199,6 +209,17 @@ struct FMovieSceneAnimMixer
 	}
 };
 
+namespace UE::MovieScene
+{
+	/**
+	 * Points the per-frame values in a mixer's tree at the value store of the contribution each belongs to.
+	 *
+	 * A contribution's store is kept on the entry it came from, and the values of the tree itself on the mixer.
+	 * Published trees hold their stores too, so a store outlives its entry while a consumer still reads an
+	 * older tree. See DescReconcile::BindMixerTreeValues.
+	 */
+	MOVIESCENEANIMMIXER_API void BindMixerValues(FMovieSceneAnimMixer& Mixer, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& Tree);
+}
 
 /**
  * Closes a weighted average, turning the summed root back into a rotation.
@@ -245,7 +266,7 @@ struct FMovieSceneBlendOverwriteAbsoluteTask : public FAnimNextEvaluationTask
  *     so the resulting stack state is:
 
  * Top = (Top-1) + (Top * ScaleFactor)
- * 
+ *
  * Note that rotations will not be normalized after this task.
  */
 USTRUCT()
@@ -313,9 +334,9 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusData
 };
 
 // Takes in evaluation tasks with optional pose weight, masks, priority and a given animation target.
-// Constructs a hierarchical 'mixer' per bound object per target. 
+// Constructs a hierarchical 'mixer' per bound object per target.
 // Similar to blender systems, in a 'many to one' operation, each mixer will create an entity with a single evaluation task
-// wrapping the full blend operation, with the target component. 
+// wrapping the full blend operation, with the target component.
 // This entity is then consumed by the appropriate target animation system in order to produce the result on the mesh.
 UCLASS(MinimalAPI)
 class UMovieSceneAnimMixerSystem

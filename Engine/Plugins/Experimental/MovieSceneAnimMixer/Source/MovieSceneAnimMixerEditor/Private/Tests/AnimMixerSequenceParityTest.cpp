@@ -8,9 +8,12 @@
 #include "MovieSceneAnimMixerMaskSection.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "Animation/AnimSequence.h"
+#include "Channels/MovieSceneDoubleChannel.h"
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "AnimMixerNodes/MovieSceneSequencerPlayerNode.h"
+#include "Sections/MovieScene3DTransformSection.h"
 #include "Systems/MovieSceneMixedSkeletalAnimationSystem.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tests/AnimMixerParityTestNotify.h"
 
 namespace UE::MovieScene::Tests
@@ -724,6 +727,224 @@ bool FAnimMixerSequenceParity_RootMotionToActor::RunTest(const FString&)
 	}
 
 	Fixture.Teardown();
+	return true;
+}
+
+/**
+ * Root motion to the actor with an upper body layer masked over the pose that carries it, comparing the
+ * two backends. The layer's animation carries a curve the skeleton does not declare, exercising the masked
+ * blend's handling of a value that only one side has.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimMixerSequenceParity_MaskedLayerRootMotionToActor,
+	"MovieScene.AnimMixer.SequenceParity.MaskedLayerRootMotionToActor",
+	UE::MovieScene::Tests::GSequenceParityTestFlags)
+bool FAnimMixerSequenceParity_MaskedLayerRootMotionToActor::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+
+	UObject* BlendMask = LoadObject<UObject>(nullptr, GUpperBodyMaskPath);
+	if (!BlendMask || !LoadObject<USkeletalMesh>(nullptr, GMaskedMeshPath))
+	{
+		AddError(TEXT("The mannequin mesh and blend mask this test compares could not be loaded."));
+		return false;
+	}
+
+	FScopedAnimOpCVar RestoreCVar;
+
+	FMixerSequenceFixture Fixture;
+	if (!Fixture.Setup(GMaskedMeshPath))
+	{
+		AddError(Fixture.FailureReason);
+		return false;
+	}
+
+	USkeleton* Skeleton = Fixture.GetSkeleton();
+	const bool bBuilt =
+		Fixture.AddAnimationLayer(MakeTestAnimSequence(Skeleton, 2.0f, 0), 0, 1.0f) != nullptr
+		&& Fixture.AddAnimationLayer(
+			MakeTestAnimSequence(Skeleton, 2.0f, 1, false, true, TEXT("MixerParityLayerOnlyCurve")), 1, 1.0f) != nullptr
+		&& AddMaskToLayer(Fixture, 1, BlendMask)
+		&& Fixture.AddRootMotionSection(EMovieSceneRootMotionDestination::Actor) != nullptr;
+
+	if (!bBuilt || !Fixture.StartPlayer())
+	{
+		AddError(TEXT("The masked root motion fixture could not be built."));
+		return false;
+	}
+
+	constexpr int32 MovedFrame = 20;
+
+	const FTransform TaskStart = Fixture.EvaluateAndReadActorTransform(false, 0);
+	const FTransform TaskMoved = Fixture.EvaluateAndReadActorTransform(false, MovedFrame);
+	const FTransform NodeStart = Fixture.EvaluateAndReadActorTransform(true, 0);
+	const FTransform NodeMoved = Fixture.EvaluateAndReadActorTransform(true, MovedFrame);
+
+	constexpr double MinimumTravel = 1.0;
+
+	TestTrue(
+		TEXT("The task backend moved the actor under the mask"),
+		(TaskMoved.GetTranslation() - TaskStart.GetTranslation()).Size() > MinimumTravel);
+	TestTrue(
+		TEXT("The AnimOp backend moved the actor under the mask"),
+		(NodeMoved.GetTranslation() - NodeStart.GetTranslation()).Size() > MinimumTravel);
+
+	if (!TaskMoved.GetTranslation().Equals(NodeMoved.GetTranslation(), GPositionTolerance))
+	{
+		AddError(FString::Printf(
+			TEXT("Under the mask the actor landed at %s on the task backend against %s on the AnimOp backend."),
+			*TaskMoved.GetTranslation().ToString(),
+			*NodeMoved.GetTranslation().ToString()));
+	}
+
+	const double RotationError = 1.0 - FMath::Abs(TaskMoved.GetRotation() | NodeMoved.GetRotation());
+	if (RotationError > GRotationTolerance)
+	{
+		AddError(FString::Printf(
+			TEXT("Under the mask the actor faced %s on the task backend against %s on the AnimOp backend."),
+			*TaskMoved.GetRotation().ToString(),
+			*NodeMoved.GetRotation().ToString()));
+	}
+
+	Fixture.Teardown();
+	return true;
+}
+
+/**
+ * Root motion to the actor with the section's offset settings and a keyed transform track.
+ *
+ * Both only enter through the conversion to world space, so an actor that ignored them would still
+ * travel and would still agree with the other backend if that ignored them too. The same content is
+ * evaluated without them as well, and each backend has to land somewhere else once they are added.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimMixerSequenceParity_RootMotionOffsetsToActor,
+	"MovieScene.AnimMixer.SequenceParity.RootMotionOffsetsToActor",
+	UE::MovieScene::Tests::GSequenceParityTestFlags)
+bool FAnimMixerSequenceParity_RootMotionOffsetsToActor::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+
+	FScopedAnimOpCVar RestoreCVar;
+
+	constexpr int32 MovedFrame = 20;
+
+	struct FLandingPoints
+	{
+		FTransform Task;
+		FTransform Node;
+		bool bBuilt = false;
+	};
+
+	auto Evaluate = [this](bool bWithOffsets) -> FLandingPoints
+	{
+		FLandingPoints Result;
+
+		FMixerSequenceFixture Fixture;
+		if (!Fixture.Setup())
+		{
+			AddError(Fixture.FailureReason);
+			return Result;
+		}
+
+		UMovieSceneSkeletalAnimationSection* Section =
+			Fixture.AddAnimationLayer(MakeTestAnimSequence(Fixture.GetSkeleton(), 2.0f, 0), 0, 1.0f);
+		if (!Section || Fixture.AddRootMotionSection(EMovieSceneRootMotionDestination::Actor) == nullptr)
+		{
+			AddError(TEXT("The root motion fixture could not be built."));
+			return Result;
+		}
+
+		if (bWithOffsets)
+		{
+			UMovieSceneRootMotionSettingsDecoration* Settings =
+				Section->GetOrCreateDecoration<UMovieSceneRootMotionSettingsDecoration>();
+			UMovieScene3DTransformTrack* TransformTrack =
+				Fixture.MovieScene->AddTrack<UMovieScene3DTransformTrack>(Fixture.Binding);
+			if (!Settings || !TransformTrack)
+			{
+				AddError(TEXT("The offset settings or the transform track could not be added."));
+				return Result;
+			}
+
+			Settings->TransformMode.SetDefault(static_cast<uint8>(EMovieSceneRootMotionTransformMode::Offset));
+			Settings->Location[0].SetDefault(150.0);
+			Settings->Rotation[2].SetDefault(90.0);
+
+			UMovieScene3DTransformSection* TransformSection =
+				Cast<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
+			if (TransformSection == nullptr)
+			{
+				AddError(TEXT("The transform section could not be created."));
+				return Result;
+			}
+			TransformSection->SetRange(TRange<FFrameNumber>::All());
+			TransformTrack->AddSection(*TransformSection);
+
+			// Location first, then rotation, as the section lays out its channels.
+			TArrayView<FMovieSceneDoubleChannel*> Channels =
+				TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+			if (Channels.Num() < 6)
+			{
+				AddError(TEXT("The transform section has no location and rotation channels."));
+				return Result;
+			}
+			Channels[0]->SetDefault(400.0);
+			Channels[1]->SetDefault(-250.0);
+			Channels[5]->SetDefault(45.0);
+		}
+
+		if (!Fixture.StartPlayer())
+		{
+			AddError(TEXT("The sequence player could not be started."));
+			return Result;
+		}
+
+		Fixture.EvaluateAndReadActorTransform(false, 0);
+		Result.Task = Fixture.EvaluateAndReadActorTransform(false, MovedFrame);
+		Fixture.EvaluateAndReadActorTransform(true, 0);
+		Result.Node = Fixture.EvaluateAndReadActorTransform(true, MovedFrame);
+		Result.bBuilt = true;
+
+		Fixture.Teardown();
+		return Result;
+	};
+
+	const FLandingPoints Plain = Evaluate(false);
+	const FLandingPoints Offset = Evaluate(true);
+	if (!Plain.bBuilt || !Offset.bBuilt)
+	{
+		return false;
+	}
+
+	constexpr double MinimumShift = 1.0;
+
+	TestTrue(
+		TEXT("The offsets and transform track moved the actor on the task backend"),
+		(Offset.Task.GetTranslation() - Plain.Task.GetTranslation()).Size() > MinimumShift);
+	TestTrue(
+		TEXT("The offsets and transform track moved the actor on the AnimOp backend"),
+		(Offset.Node.GetTranslation() - Plain.Node.GetTranslation()).Size() > MinimumShift);
+
+	if (!Offset.Task.GetTranslation().Equals(Offset.Node.GetTranslation(), GPositionTolerance))
+	{
+		AddError(FString::Printf(
+			TEXT("With offsets the actor landed at %s on the task backend against %s on the AnimOp backend."),
+			*Offset.Task.GetTranslation().ToString(),
+			*Offset.Node.GetTranslation().ToString()));
+	}
+
+	const double RotationError = 1.0 - FMath::Abs(Offset.Task.GetRotation() | Offset.Node.GetRotation());
+	if (RotationError > GRotationTolerance)
+	{
+		AddError(FString::Printf(
+			TEXT("With offsets the actor faced %s on the task backend against %s on the AnimOp backend."),
+			*Offset.Task.GetRotation().ToString(),
+			*Offset.Node.GetRotation().ToString()));
+	}
+
 	return true;
 }
 

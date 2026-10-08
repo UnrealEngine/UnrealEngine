@@ -18,6 +18,20 @@ void FUAFAssetInstance::InitializeVariables(const TSharedPtr<const UE::UAF::FVar
 	Variables.Initialize(*this, InOverrides);
 }
 
+void FUAFAssetInstance::InitializeFromStruct(const UScriptStruct* InStruct)
+{
+	check(Asset == nullptr && HostInstance == nullptr);
+
+	if (InStruct == nullptr)
+	{
+		return;
+	}
+
+	Variables.Reset();
+	Variables.OwningInstance = this;
+	Variables.AddVariablesContainer(InStruct, *this, nullptr);
+}
+
 #if WITH_EDITOR
 void FUAFAssetInstance::MigrateVariables()
 {

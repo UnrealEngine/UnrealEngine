@@ -4,9 +4,18 @@
 
 #include "AnimMixerComponentTypes.h"
 #include "CoreTypes.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 
 #include <type_traits>
+
+struct FMovieSceneAnimMixerContainerSlot;
+
+namespace UE::MovieScene
+{
+struct FAnimMixerValueStore;
+}
 
 namespace UE::MovieScene::DescReconcile
 {
@@ -17,6 +26,14 @@ using FChildSlots = TArray<FDescStruct*, TInlineAllocator<2>>;
 using FCopyValuesFn = void (*)(const UScriptStruct*, UE::UAF::FUAFAnimNodeDesc&, const UE::UAF::FUAFAnimNodeDesc&);
 using FGetChildSlotsFn = void (*)(UE::UAF::FUAFAnimNodeDesc&, FChildSlots&);
 using FShapeMatchesFn = bool (*)(const UE::UAF::FUAFAnimNodeDesc&, const UE::UAF::FUAFAnimNodeDesc&);
+
+/**
+ * Returns where the value store of one contribution is kept, or null to leave its values unbound.
+ *
+ * Slot is the container slot the contribution fills, or null for the values of the tree itself, which sit
+ * above every contribution.
+ */
+using FFindValueStoreFn = TFunctionRef<TSharedPtr<FAnimMixerValueStore>*(const FMovieSceneAnimMixerContainerSlot* Slot)>;
 
 /**
  * Collects the nested description slots of a description.
@@ -39,6 +56,13 @@ MOVIESCENEANIMMIXER_API void RegisterDescType(
 	FCopyValuesFn CopyFn,
 	FGetChildSlotsFn SlotsFn = nullptr,
 	FShapeMatchesFn ShapeFn = nullptr);
+
+/**
+ * Points every per-frame value in a tree at its contribution's value store, and wraps each contribution
+ * that has one in a node putting the store in scope. Values are the bindable fields found by reflection,
+ * named by property path with a suffix for repeats; a store is kept while its values keep the same shape.
+ */
+MOVIESCENEANIMMIXER_API void BindMixerTreeValues(FDescStruct& Tree, FFindValueStoreFn FindValueStore);
 
 MOVIESCENEANIMMIXER_API void UnregisterDescType(const UScriptStruct* Type);
 

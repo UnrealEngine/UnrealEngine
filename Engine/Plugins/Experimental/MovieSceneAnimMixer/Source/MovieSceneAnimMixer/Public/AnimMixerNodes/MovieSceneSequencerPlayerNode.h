@@ -20,7 +20,7 @@
  * delta record rather than only the time is what lets the sampling op emit the notifies crossed
  * since the previous evaluation.
  */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneSequencerPlayerNodeDesc : public UE::UAF::FUAFAnimNodeDesc
 {
 	GENERATED_BODY()

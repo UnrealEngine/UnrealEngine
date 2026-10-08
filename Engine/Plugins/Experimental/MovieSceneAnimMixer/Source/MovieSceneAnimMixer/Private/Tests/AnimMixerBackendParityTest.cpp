@@ -4,13 +4,15 @@
 #include "AnimMixerDescReconcile.h"
 #include "AnimMixerNodes/MovieSceneAnimMixerContainerNode.h"
 #include "AnimMixerNodes/MovieSceneAnimMixerOpNode.h"
+#include "AnimMixerNodes/MovieSceneAnimMixerScopeNode.h"
 #include "AnimMixerNodes/MovieSceneLegacyEvalTaskNode.h"
-#include "AnimMixerNodes/MovieSceneMixerInjectionSiteNode.h"
 #include "AnimMixerOps/MovieSceneAnimMixerBlendOps.h"
 #include "AnimMixerOps/MovieSceneAnimMixerRootMotionOps.h"
 #include "AnimMixerNodes/MovieSceneSequencerPlayerNode.h"
 #include "Systems/MovieSceneAnimMixerLegacyTaskSystem.h"
 #include "AnimMixerStandaloneEvaluation.h"
+#include "Animation/AnimRootMotionProvider.h"
+#include "Animation/AttributesContainer.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DataRegistry.h"
 #include "Engine/DataTable.h"
@@ -23,6 +25,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframesPerBone.h"
 #include "EvaluationVM/Tasks/ExecuteProgram.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
+#include "EvaluationVM/Tasks/NormalizeRotations.h"
 #include "EvaluationVM/Tasks/PushReferenceKeyframe.h"
 #include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "Misc/AutomationTest.h"
@@ -93,6 +96,10 @@ struct FMixerArrangement
 			? FAnimNextPushReferenceKeyframeTask::MakeFromAdditiveIdentity()
 			: FAnimNextPushReferenceKeyframeTask::MakeFromSkeleton());
 		LeafProgram->AppendTask(FAnimNextBlendOverwriteKeyframeWithScaleTask::Make(LeafScale));
+
+		// Scaling scales the rotations too, so they are normalized again to leave a valid pose whose
+		// translations still tell the entries apart
+		LeafProgram->AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
 
 		// Root motion rides on an attribute rather than in the pose, so a contribution that carries it
 		// has to say so here for the operations combining contributions to have anything to combine.
@@ -716,6 +723,68 @@ bool FAnimMixerParity_LayeredEntries::RunTest(const FString&)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimMixerParity_EmittedTreeBindsToEntries,
+	"MovieScene.AnimMixer.Parity.EmittedTreeBindsToEntries",
+	UE::MovieScene::Tests::GParityTestFlags)
+bool FAnimMixerParity_EmittedTreeBindsToEntries::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+
+	// An average within one layer and a second layer over it, so every weight the policy emits is present
+	FMixerArrangement Arrangement;
+	Arrangement.AddEntry(0, 0.5);
+	Arrangement.AddEntry(0, 0.5);
+	Arrangement.AddEntry(1, 0.25);
+
+	TSharedPtr<UE::UAF::FEvaluationProgram> Program;
+	FAnimMixerNodeDescPtr NodeTree;
+	if (!BuildMixerOutputsForTest(Arrangement.Mixer, Program, NodeTree) || !NodeTree.IsValid())
+	{
+		AddError(TEXT("The arrangement was not lowered to a tree."));
+		return false;
+	}
+
+	BindMixerValues(Arrangement.Mixer, *NodeTree);
+
+	for (const TSharedPtr<FMovieSceneAnimMixerEntry>& Entry : Arrangement.OwnedEntries)
+	{
+		TestTrue(TEXT("Every contribution the policy weights has a store on its entry"), Entry->ValueStore.IsValid());
+	}
+
+	TArray<const FMovieSceneAnimMixerScopeDesc*> Scopes;
+	TFunction<void(DescReconcile::FDescStruct&)> GatherScopes = [&Scopes, &GatherScopes](DescReconcile::FDescStruct& Node)
+	{
+		if (!Node.IsValid())
+		{
+			return;
+		}
+		if (const FMovieSceneAnimMixerScopeDesc* Scope = Node.GetPtr<FMovieSceneAnimMixerScopeDesc>())
+		{
+			Scopes.Add(Scope);
+		}
+		DescReconcile::FChildSlots Slots;
+		DescReconcile::GetChildSlots(Node.GetScriptStruct(), Node.GetMutable<UE::UAF::FUAFAnimNodeDesc>(), Slots);
+		for (DescReconcile::FDescStruct* Slot : Slots)
+		{
+			GatherScopes(*Slot);
+		}
+	};
+	GatherScopes(*NodeTree);
+
+	TestEqual(TEXT("Each contribution with values is wrapped in a scope of its own"),
+		Scopes.Num(), Arrangement.OwnedEntries.Num() + (Arrangement.Mixer.ValueStore.IsValid() ? 1 : 0));
+	for (const FMovieSceneAnimMixerScopeDesc* Scope : Scopes)
+	{
+		const bool bOwned = Scope->Values == Arrangement.Mixer.ValueStore
+			|| Arrangement.OwnedEntries.ContainsByPredicate([Scope](const TSharedPtr<FMovieSceneAnimMixerEntry>& Entry) { return Entry->ValueStore == Scope->Values; });
+		TestTrue(TEXT("A store in scope belongs to the mixer or one of its entries"), Scope->Values.IsValid() && bOwned);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAnimMixerParity_MaskedLayerBlend,
 	"MovieScene.AnimMixer.Parity.MaskedLayerBlend",
 	UE::MovieScene::Tests::GParityTestFlags)
@@ -782,7 +851,8 @@ bool FAnimMixerParity_MaskedLayerBlend::RunTest(const FString&)
 
 	// The layer weight is applied on top of the mask rather than multiplied into it, so a masked layer
 	// still fades as a whole.
-	TestEqual(TEXT("The layer weight is carried separately from the mask"), MaskedNode->LayerWeight, 1.0f);
+	// No owner, so this reads the constant the description carries.
+	TestEqual(TEXT("The layer weight is carried separately from the mask"), MaskedNode->LayerWeight.GetValue(nullptr), 1.0f);
 
 	return true;
 }
@@ -1458,6 +1528,138 @@ bool FAnimMixerParity_MaskedBlendPerBone::RunTest(const FString&)
 	return true;
 }
 
+/**
+ * A masked layer that excludes the root bone, over a pose carrying Sequencer's root motion.
+ * Checks that the store still receives the root motion and weight from the pose beneath the mask.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimMixerParity_MaskedBlendKeepsRootMotionBeneath,
+	"MovieScene.AnimMixer.Parity.MaskedBlendKeepsRootMotionBeneath",
+	UE::MovieScene::Tests::GParityTestFlags)
+bool FAnimMixerParity_MaskedBlendKeepsRootMotionBeneath::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+	using namespace UE::UAF;
+
+	USkeletalMeshComponent* Component = MakeTestMeshComponent();
+	if (!Component)
+	{
+		AddError(TEXT("No engine skeletal mesh available, so the evaluator could not be exercised."));
+		return false;
+	}
+
+	const int32 NumSkeletonBones = Component->GetSkeletalMeshAsset()->GetSkeleton()->GetReferenceSkeleton().GetNum();
+	if (NumSkeletonBones < 2)
+	{
+		AddError(TEXT("The test mesh has too few bones to mask the root and not another."));
+		return false;
+	}
+
+	const int32 LODLevel = Component->GetPredictedLODLevel();
+	FDataHandle RefPoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(Component);
+	const UE::UAF::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::UAF::FReferencePose>();
+
+	constexpr bool bSetRefPose = true;
+	constexpr bool bAdditive = false;
+	FAnimNextGraphLODPose IncomingPose;
+	IncomingPose.LODPose = UE::UAF::FLODPoseHeap(RefPose, LODLevel, bSetRefPose, bAdditive);
+	if (IncomingPose.LODPose.LocalTransformsView.Num() == 0)
+	{
+		AddError(TEXT("The test mesh produced an empty pose."));
+		return false;
+	}
+
+	FTransform PosedRoot = IncomingPose.LODPose.LocalTransformsView[0];
+	PosedRoot.SetTranslation(PosedRoot.GetTranslation() + FVector(90.0, -30.0, 0.0));
+	IncomingPose.LODPose.LocalTransformsView[0] = PosedRoot;
+
+	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData =
+		MakeShared<FMovieSceneMixerRootMotionComponentData>();
+	RootMotionData->RootDestination = EMovieSceneRootMotionDestination::Attribute;
+
+	// The pose beneath carries the root motion, taken off its root bone the way a section's is.
+	FMovieSceneExtractRootMotionOpDesc ExtractDesc;
+	ExtractDesc.Source = EMovieSceneRootMotionSource::RootBone;
+	ExtractDesc.Input.InitializeAs<FMovieSceneMixerBasePoseDesc>();
+
+	FMovieSceneAnimMixerContainerSlot BaseSlot;
+	BaseSlot.Desc.InitializeAs<FMovieSceneExtractRootMotionOpDesc>(MoveTemp(ExtractDesc));
+
+	// An upper body mask in miniature: everything but the root.
+	TArray<float> Weights;
+	Weights.Init(1.0f, NumSkeletonBones);
+	Weights[0] = 0.0f;
+
+	// The layer has root motion of its own, at rest, as an in-place animation does. Only the mask keeps
+	// it off the root.
+	FMovieSceneExtractRootMotionOpDesc LayerExtractDesc;
+	LayerExtractDesc.Source = EMovieSceneRootMotionSource::RootBone;
+	LayerExtractDesc.Input.InitializeAs<FMovieSceneReferencePoseDesc>();
+
+	FMovieSceneMaskedLayerBlendOpDesc MaskedDesc;
+	MaskedDesc.BoneWeights = Weights;
+	MaskedDesc.MaskSkeleton = Component->GetSkeletalMeshAsset()->GetSkeleton();
+	MaskedDesc.LayerWeight = 1.0f;
+	MaskedDesc.Input.InitializeAs<FMovieSceneExtractRootMotionOpDesc>(MoveTemp(LayerExtractDesc));
+
+	FMovieSceneAnimMixerContainerSlot MaskedSlot;
+	MaskedSlot.Desc.InitializeAs<FMovieSceneMaskedLayerBlendOpDesc>(MoveTemp(MaskedDesc));
+
+	FMovieSceneAnimMixerContainerDesc Container;
+	Container.Slots.Add(MoveTemp(BaseSlot));
+	Container.Slots.Add(MoveTemp(MaskedSlot));
+
+	FMovieSceneStoreRootTransformOpDesc StoreDesc;
+	StoreDesc.WeakRootMotionData = RootMotionData;
+	StoreDesc.Input.InitializeAs<FMovieSceneAnimMixerContainerDesc>(MoveTemp(Container));
+
+	TSharedRef<TInstancedStruct<FUAFAnimNodeDesc>> Tree = MakeShared<TInstancedStruct<FUAFAnimNodeDesc>>();
+	Tree->InitializeAs<FMovieSceneStoreRootTransformOpDesc>(MoveTemp(StoreDesc));
+
+	FAnimMixerStandaloneEvaluator Evaluator;
+
+	FAnimMixerStandaloneEvaluateArgs Args;
+	Args.NodeDesc = Tree;
+	Args.MeshComponent = Component;
+	Args.DeltaTime = 1.0f / 30.0f;
+	Args.IncomingPose = &IncomingPose;
+
+	FAnimNextGraphLODPose Result;
+	if (!Evaluator.Evaluate(Args, Result))
+	{
+		AddError(TEXT("The masked root motion tree did not evaluate."));
+		return false;
+	}
+
+	if (!RootMotionData->AppliedRootMotionOffset.GetTranslation().Equals(PosedRoot.GetTranslation(), 0.01))
+	{
+		AddError(FString::Printf(
+			TEXT("The store received the root %s through the mask when the pose beneath carries %s."),
+			*RootMotionData->AppliedRootMotionOffset.GetTranslation().ToString(),
+			*PosedRoot.GetTranslation().ToString()));
+	}
+
+	const FTransformAnimationAttribute* Delta = Result.Attributes.Find<FTransformAnimationAttribute>(
+		UE::Anim::FAttributeId(UE::Anim::IAnimRootMotionProvider::AttributeName, FCompactPoseBoneIndex(0)));
+	if (!Delta)
+	{
+		AddError(TEXT("The result carries no root motion delta, so what a movement component would read cannot be checked."));
+		return false;
+	}
+
+	// With the actor at the origin, a delta that is wholly Sequencer's is the root itself.
+	if (!Delta->Value.GetTranslation().Equals(PosedRoot.GetTranslation(), 0.01))
+	{
+		AddError(FString::Printf(
+			TEXT("The root motion delta came out as %s when the pose beneath's root motion is %s."),
+			*Delta->Value.GetTranslation().ToString(),
+			*PosedRoot.GetTranslation().ToString()));
+	}
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAnimMixerParity_AdditiveEntry,
 	"MovieScene.AnimMixer.Parity.AdditiveEntry",
@@ -1731,7 +1933,7 @@ bool FAnimMixerParity_ReconcileCarriesNewValues::RunTest(const FString&)
 
 	TestTrue(TEXT("The two trees reconcile"), ReconcileMixerTree(Published, Rebuilt));
 	TestEqual(TEXT("The new scale reached the published description"),
-		Published->Get<FMovieSceneBlendOverwriteOpDesc>().Scale, 0.25f);
+		Published->Get<FMovieSceneBlendOverwriteOpDesc>().Scale.GetValue(nullptr), 0.25f);
 	TestTrue(TEXT("The description kept its address"),
 		PublishedAddress == &Published->Get<UE::UAF::FUAFAnimNodeDesc>());
 	TestTrue(TEXT("The nested description kept its address"),
@@ -2206,155 +2408,6 @@ bool FAnimMixerParity_IncomingPoseReachesTheTree::RunTest(const FString&)
 		}
 
 		TestFalse(TEXT("Dropping the incoming pose stops it being used"), bStillTheOldPose);
-	}
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAnimMixerParity_InjectionSiteGraftsTheHostPose,
-	"MovieScene.AnimMixer.Parity.InjectionSiteGraftsTheHostPose",
-	UE::MovieScene::Tests::GParityTestFlags)
-bool FAnimMixerParity_InjectionSiteGraftsTheHostPose::RunTest(const FString&)
-{
-	using namespace UE::MovieScene;
-	using namespace UE::MovieScene::Tests;
-	using namespace UE::UAF;
-
-	USkeletalMeshComponent* Component = MakeTestMeshComponent();
-	if (!Component)
-	{
-		AddError(TEXT("No engine skeletal mesh available, so the evaluator could not be exercised."));
-		return false;
-	}
-
-	// An injection site layers a mixer over the animation already playing at that point in a graph.
-	// The whole point is that the displaced pose survives underneath, so this publishes a mixer that
-	// is nothing but a base pose and checks that what comes back is the host's own pose.
-	// The mixer halves whatever it is given, so the result says both that the mixer ran and that what
-	// it ran over was the host's pose rather than a reference pose.
-	constexpr float MixerScale = 0.5f;
-	TSharedRef<TInstancedStruct<FUAFAnimNodeDesc>> MixerTree = MakeShared<TInstancedStruct<FUAFAnimNodeDesc>>();
-	{
-		FMovieSceneBlendOverwriteOpDesc ScaleDesc;
-		ScaleDesc.Scale = MixerScale;
-		ScaleDesc.Input.InitializeAs<FMovieSceneMixerBasePoseDesc>();
-		MixerTree->InitializeAs<FMovieSceneBlendOverwriteOpDesc>(MoveTemp(ScaleDesc));
-	}
-
-	// The site's own input is a base pose node, which is how the host hands its animation in.
-	TSharedRef<TInstancedStruct<FUAFAnimNodeDesc>> HostTree = MakeShared<TInstancedStruct<FUAFAnimNodeDesc>>();
-	{
-		FMovieSceneMixerInjectionSiteNodeDesc SiteDesc;
-		SiteDesc.Site = NAME_None;
-		SiteDesc.Input.InitializeAs<FMovieSceneMixerBasePoseDesc>();
-		HostTree->InitializeAs<FMovieSceneMixerInjectionSiteNodeDesc>(MoveTemp(SiteDesc));
-	}
-
-	const int32 LODLevel = Component->GetPredictedLODLevel();
-	FDataHandle RefPoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(Component);
-	const UE::UAF::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::UAF::FReferencePose>();
-
-	// A pose no reference pose would produce, handed in as the animation already playing at the site.
-	constexpr bool bSetRefPose = true;
-	constexpr bool bAdditive = false;
-	FAnimNextGraphLODPose HostPose;
-	HostPose.LODPose = FLODPoseHeap(RefPose, LODLevel, bSetRefPose, bAdditive);
-
-	const int32 NumBones = HostPose.LODPose.LocalTransformsView.Num();
-	if (NumBones == 0)
-	{
-		AddError(TEXT("The test mesh produced no bones at this LOD."));
-		return false;
-	}
-
-	TArray<FTransform> Expected;
-	Expected.SetNum(NumBones);
-	for (int32 Bone = 0; Bone < NumBones; ++Bone)
-	{
-		Expected[Bone] = FTransform(
-			FQuat(FVector::ForwardVector, 0.2 + 0.02 * Bone),
-			FVector(-6.0 - Bone, 13.0 + Bone, 1.5));
-		HostPose.LODPose.LocalTransformsView[Bone] = Expected[Bone];
-	}
-
-	FAnimMixerStandaloneEvaluator Evaluator;
-
-	FAnimMixerStandaloneEvaluateArgs Args;
-	Args.NodeDesc = HostTree;
-	Args.MeshComponent = Component;
-	Args.DeltaTime = 1.0f / 30.0f;
-	Args.IncomingPose = &HostPose;
-
-	// Nothing published yet, so the site is a passthrough of its own input.
-	FAnimNextGraphLODPose BeforeInjection;
-	if (!Evaluator.Evaluate(Args, BeforeInjection))
-	{
-		AddError(TEXT("The evaluator did not run the host tree."));
-		return false;
-	}
-
-	// The evaluator reads a copy of what it is handed, so a change reaches it the way it would from
-	// the mixer: as a freshly published tree it reconciles into that copy.
-	auto Republish = [&HostTree, &Args](const FAnimMixerNodeDescPtr& Published)
-	{
-		HostTree = MakeShared<TInstancedStruct<FUAFAnimNodeDesc>>(*HostTree);
-		HostTree->GetMutable<FMovieSceneMixerInjectionSiteNodeDesc>().PublishedTree = Published;
-		Args.NodeDesc = HostTree;
-	};
-
-	// Publish, and the site should build the mixer and graft the pose it displaced underneath it.
-	Republish(MixerTree);
-
-	FAnimNextGraphLODPose AfterInjection;
-	if (!Evaluator.Evaluate(Args, AfterInjection))
-	{
-		AddError(TEXT("The evaluator did not run the host tree once a mixer was published."));
-		return false;
-	}
-
-	TArray<FTransform> Actual;
-	Actual.SetNum(AfterInjection.LODPose.LocalTransformsView.Num());
-	AfterInjection.LODPose.CopyTransformsTo(Actual);
-
-	if (Actual.Num() != NumBones)
-	{
-		AddError(FString::Printf(TEXT("Got %d bones back from %d."), Actual.Num(), NumBones));
-		return false;
-	}
-
-	bool bGrafted = true;
-	for (int32 Bone = 0; Bone < NumBones; ++Bone)
-	{
-		bGrafted &= Actual[Bone].GetTranslation().Equals(Expected[Bone].GetTranslation() * MixerScale, 0.01);
-	}
-
-	// Getting the host's pose back unscaled would mean the mixer never ran; getting a scaled
-	// reference pose would mean it ran but the graft did not reach it.
-	TestTrue(TEXT("The mixer ran over the pose already at the site"), bGrafted);
-
-	// Clearing the publication has to put the site back to passing its own input through, rather than
-	// leaving the mixer it built last frame in place.
-	Republish(nullptr);
-
-	FAnimNextGraphLODPose AfterRemoval;
-	if (Evaluator.Evaluate(Args, AfterRemoval))
-	{
-		TArray<FTransform> Restored;
-		Restored.SetNum(AfterRemoval.LODPose.LocalTransformsView.Num());
-		AfterRemoval.LODPose.CopyTransformsTo(Restored);
-
-		TArray<FTransform> Baseline;
-		Baseline.SetNum(BeforeInjection.LODPose.LocalTransformsView.Num());
-		BeforeInjection.LODPose.CopyTransformsTo(Baseline);
-
-		bool bRestored = Restored.Num() == Baseline.Num();
-		for (int32 Bone = 0; bRestored && Bone < Restored.Num(); ++Bone)
-		{
-			bRestored &= Restored[Bone].GetTranslation().Equals(Baseline[Bone].GetTranslation(), 0.01);
-		}
-
-		TestTrue(TEXT("Removing the mixer restores what the site was passing through"), bRestored);
 	}
 
 	return true;

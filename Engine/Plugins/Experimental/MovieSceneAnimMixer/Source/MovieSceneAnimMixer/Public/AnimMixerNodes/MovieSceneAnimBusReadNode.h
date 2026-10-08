@@ -20,7 +20,7 @@ struct FMovieSceneAnimBusData;
  * The bus writer publishes its tree rather than a pose, so the reader evaluates it in place and in
  * the context it is being read from, instead of replaying a pose captured somewhere else.
  */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneAnimBusReadDesc : public UE::UAF::FUAFAnimNodeDesc
 {
 	GENERATED_BODY()

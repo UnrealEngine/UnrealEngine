@@ -2,6 +2,7 @@
 
 #include "AnimMixerNodes/MovieSceneAnimMixerContainerNode.h"
 #include "AnimMixerDescReconcile.h"
+#include "AnimMixerNodes/MovieSceneAnimMixerScopeNode.h"
 
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
@@ -142,13 +143,15 @@ void FMovieSceneAnimMixerContainerNode::PreUpdate(UE::UAF::FUAFAnimGraphUpdateCo
 
 	// Containers nest within a tree and all of them carry the same clock, so the outermost is the only
 	// one that has anything to change.
-	bPushedDeltaTime = Context.GetUpdateDeltaTime() != Desc.SequenceDeltaTime;
+	const float SequenceDeltaTime = Desc.SequenceDeltaTime.GetValue(UE::MovieScene::FAnimMixerValueStore::FindVariables(Context));
+
+	bPushedDeltaTime = Context.GetUpdateDeltaTime() != SequenceDeltaTime;
 	if (bPushedDeltaTime)
 	{
 		GraphClock.UpdateDeltaTime = Context.GetUpdateDeltaTime();
 		GraphClock.DeltaTime = Context.GetDeltaTime();
 		Context.PushScoped(&GraphClock);
-		Context.PushDeltaTime(Desc.SequenceDeltaTime);
+		Context.PushDeltaTime(SequenceDeltaTime);
 	}
 
 	ReconcileChildren(Context);

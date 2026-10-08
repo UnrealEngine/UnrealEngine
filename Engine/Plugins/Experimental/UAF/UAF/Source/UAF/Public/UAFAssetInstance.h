@@ -142,6 +142,11 @@ struct FUAFAssetInstance
 		return Variables.SetVariable(InVariable, InType, InNewValue);
 	}
 
+	// Initializes a standalone instance whose variables are the properties of InStruct, with no asset and
+	// no host, for something that wants variables to bind against without a UAF asset behind it. Only
+	// valid on an instance that has not been initialized from an asset.
+	UE_API void InitializeFromStruct(const UScriptStruct* InStruct);
+
 	// Access the memory of the shared variable struct directly.
 	// @param	InFunction			Function called with a reference to the variable's struct 
 	// @return true if the variables could be accessed. Variables can exist but be unable to be accessed if user overrides are set

@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "EntitySystem/MovieSceneSequenceInstanceHandle.h"
 #include "CoreTypes.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
@@ -24,12 +26,18 @@ struct FMovieSceneAnimMixerContainerSlot
 	TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc;
 
 	/**
-	 * The section this contribution belongs to, which is what a node is matched against once the
-	 * arrangement around it has changed.
+	 * The section this contribution belongs to, which together with Instance is what a node is matched
+	 * against once the arrangement around it has changed.
 	 *
 	 * Unset for a contribution that is not a section, such as the pose the mixer layers over.
 	 */
 	FObjectKey Section;
+
+	/**
+	 * Which playing instance of the sequence this contribution came from; the section alone does not
+	 * identify one, since the same section can be reached through different instances.
+	 */
+	UE::MovieScene::FInstanceHandle Instance;
 
 	/**
 	 * Identifies the description this slot holds, for as long as it is the same one.
@@ -50,7 +58,7 @@ struct FMovieSceneAnimMixerContainerSlot
  * description by section rather than by position, so a section that is still playing keeps the node
  * it had when others start or stop around it.
  */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneAnimMixerContainerDesc : public UE::UAF::FUAFAnimNodeDesc
 {
 	GENERATED_BODY()
@@ -64,7 +72,7 @@ struct FMovieSceneAnimMixerContainerDesc : public UE::UAF::FUAFAnimNodeDesc
 	 * within the run stands still with it rather than running on into real time.
 	 */
 	UPROPERTY()
-	float SequenceDeltaTime = 0.0f;
+	FBindableFloat SequenceDeltaTime = 0.0f;
 
 	//~ Begin FUAFAnimNodeDesc interface
 	MOVIESCENEANIMMIXER_API virtual UE::UAF::FUAFAnimNodePtr CreateInstance(UE::UAF::FUAFAnimGraphUpdateContext& Context) const override;

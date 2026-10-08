@@ -100,7 +100,8 @@ static UAnimSequence* MakeTestAnimSequence(
 	float DurationSeconds,
 	int32 Variant,
 	bool bAdditive = false,
-	bool bEnableRootMotion = true)
+	bool bEnableRootMotion = true,
+	FName ExtraCurveName = NAME_None)
 {
 	constexpr int32 Fps = 30;
 
@@ -160,6 +161,19 @@ static UAnimSequence* MakeTestAnimSequence(
 
 		Controller.AddBoneCurve(BoneName, false);
 		Controller.SetBoneTrackKeys(BoneName, PosKeys, RotKeys, ScaleKeys, false);
+	}
+
+	// A curve the skeleton does not declare. An animation carrying one is an ordinary thing to meet, and
+	// it is what reaches a blend's handling of values only one of its two sides has.
+	if (!ExtraCurveName.IsNone())
+	{
+		const FAnimationCurveIdentifier CurveId(ExtraCurveName, ERawCurveTrackTypes::RCT_Float);
+		Controller.AddCurve(CurveId, AACF_DefaultCurve, false);
+
+		TArray<FRichCurveKey> CurveKeys;
+		CurveKeys.Emplace(0.0f, 0.5f);
+		CurveKeys.Emplace(DurationSeconds, 0.5f);
+		Controller.SetCurveKeys(CurveId, CurveKeys, false);
 	}
 
 	// Imports mark the model populated before closing, and without it the authored tracks never

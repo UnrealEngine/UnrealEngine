@@ -220,37 +220,37 @@ struct FMovieSceneBlendTwoPreserveRootMotionAnimOp : public UE::UAF::FUAFAnimOp
 } // namespace UE::MovieScene
 
 /** Description for FMovieSceneExtractRootMotionAnimOp. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneExtractRootMotionOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
 	EMovieSceneRootMotionSource Source = EMovieSceneRootMotionSource::RootBone;
 };
 
 /** Description for FMovieSceneConvertRootMotionToWorldSpaceAnimOp. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneConvertRootMotionToWorldSpaceOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
 	UE::MovieScene::FMovieSceneConvertRootMotionToWorldSpaceAnimOp Settings;
 };
 
 /** Description for FMovieSceneStoreRootTransformAnimOp. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneStoreRootTransformOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotionData;
 	bool bComponentHasKeyedTransform = false;
@@ -259,25 +259,25 @@ struct FMovieSceneStoreRootTransformOpDesc : public FMovieSceneAnimMixerOpDesc
 };
 
 /** Description for FMovieSceneSetRootTransformAttributeAnimOp. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneSetRootTransformAttributeOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
 	FTransform Transform = FTransform::Identity;
 };
 
 /** Description for FMovieSceneSetRootBoneAnimOp. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneSetRootBoneOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
 	UPROPERTY()
 	FTransform RootTransform = FTransform::Identity;
@@ -287,13 +287,13 @@ struct FMovieSceneSetRootBoneOpDesc : public FMovieSceneAnimMixerOpDesc
 };
 
 /** Description for FMovieSceneApplyRootMotionOverrideAnimOp. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneApplyRootMotionOverrideOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
 	UPROPERTY()
 	FTransform RootMotion = FTransform::Identity;
@@ -306,13 +306,13 @@ struct FMovieSceneApplyRootMotionOverrideOpDesc : public FMovieSceneAnimMixerOpD
 };
 
 /** Description for FMovieSceneBakeRootAttributeToBoneAnimOp. */
-USTRUCT()
+USTRUCT(meta=(Hidden))
 struct FMovieSceneBakeRootAttributeToBoneOpDesc : public FMovieSceneAnimMixerOpDesc
 {
 	GENERATED_BODY()
 
 	MOVIESCENEANIMMIXER_API virtual TUniquePtr<UE::UAF::FUAFAnimOp> CreateOp() const override;
-	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op) const override;
+	MOVIESCENEANIMMIXER_API virtual void RefreshOp(UE::UAF::FUAFAnimOp& Op, FUAFAssetInstance* Variables) const override;
 
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotionData;
 };
