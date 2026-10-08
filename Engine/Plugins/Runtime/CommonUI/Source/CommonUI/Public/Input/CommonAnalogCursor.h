@@ -192,6 +192,9 @@ private:
 	/** outstanding synthetic touch press whose release must always pair. */
 	bool bSyntheticTouchDown = false;
 
+	/** pointer flavor of the outstanding synthetic press, so the release pairs with the same pointer. */
+	bool bSyntheticTouchDownUsesTouchPointer = true;
+
 	/** outstanding synthetic mouse press whose release must always pair. */
 	bool bSyntheticMouseDown = false;
 

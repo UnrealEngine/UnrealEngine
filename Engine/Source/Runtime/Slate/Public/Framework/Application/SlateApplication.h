@@ -693,6 +693,12 @@ public:
 	 */
 	SLATE_API bool GetTransformFullscreenMouseInput() const;
 
+	/** True if unhandled touch events fall back to sending mouse events (MobileSlateUI.bTouchFallbackToMouse) */
+	bool GetTouchFallbackToMouse() const
+	{
+		return bTouchFallbackToMouse;
+	}
+
 #if WITH_SLATE_DEBUGGING
 	/**
 	 * Tries to dumps the current navigation config along with callstack used to set it.

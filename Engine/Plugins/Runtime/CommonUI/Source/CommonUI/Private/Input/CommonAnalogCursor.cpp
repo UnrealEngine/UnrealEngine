@@ -41,6 +41,11 @@ static const TAutoConsoleVariable<bool> CVarShouldVirtualAcceptSimulateMouseButt
 	true,
 	TEXT("Controls if virtual_accept key events will be converted to left mouse button events."));
 
+static const TAutoConsoleVariable<bool> CVarShouldVirtualAcceptAlwaysSimulateTouch(
+	TEXT("CommonUI.ShouldVirtualAcceptAlwaysSimulateTouch"),
+	false,
+	TEXT("Simulate the virtual pointer accept click as a touch even when unhandled touches do not fall back to mouse events."));
+
 static const TAutoConsoleVariable<bool> CVarShouldRouteOffscreenMouseButton(
 	TEXT("CommonUI.ShouldRouteOffscreenMouseButton"),
 	false,
@@ -63,6 +68,20 @@ static const TAutoConsoleVariable<bool> CVarToggleAnalogMovementEnabledOnFourSho
 	true,
 	TEXT("Controls if pressing all four shoulder buttons on a gamepad toggles AnalogMovement."));
 #endif
+
+static FPointerEvent MakeSimulatedCursorClickEvent(const FSlateApplication& SlateApp, const FSlateUser& SlateUser)
+{
+	const bool bIsPrimaryUser = FSlateApplication::CursorUserIndex == SlateUser.GetUserIndex();
+	return FPointerEvent(
+		SlateUser.GetUserIndex(),
+		FSlateApplication::CursorPointerIndex,
+		SlateUser.GetCursorPosition(),
+		SlateUser.GetPreviousCursorPosition(),
+		bIsPrimaryUser ? SlateApp.GetPressedMouseButtons() : FTouchKeySet::EmptySet,
+		EKeys::LeftMouseButton,
+		0,
+		bIsPrimaryUser ? SlateApp.GetModifierKeys() : FModifierKeysState());
+}
 
 bool IsEligibleFakeKeyPointerEvent(const FPointerEvent& PointerEvent)
 {
@@ -484,25 +503,40 @@ bool FCommonAnalogCursor::HandleKeyDownEventInternal(FSlateApplication& SlateApp
 
 				if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
 				{
-					// Touch10: finger-state arrays only cover real touch slots, and touch pointers ignore cursor capture
-					FPointerEvent TouchEvent(
-						SlateUser->GetUserIndex(),
-						static_cast<uint32>(ETouchIndex::Touch10),
-						SlateUser->GetCursorPosition(),
-						SlateUser->GetPreviousCursorPosition(),
-						1.0f,
-						true);
+					// Without Slate's touch-to-mouse fallback (off on Sony so touchpad touches cannot click) a synthetic touch never reaches mouse widgets, so click as a plain cursor press instead (FORT-1161364)
+					bSyntheticTouchDownUsesTouchPointer = CVarShouldVirtualAcceptAlwaysSimulateTouch.GetValueOnGameThread()
+						|| SlateApp.GetTouchFallbackToMouse();
 
 					UCommonInputSubsystem& TouchInputSubsystem = ActionRouter.GetInputSubsystem();
 					TouchInputSubsystem.SetIsGamepadSimulatedClick(true);
 					TSharedPtr<FGenericWindow> GenWindow;
-					const bool bTouchHandled = SlateApp.ProcessMouseButtonDownEvent(GenWindow, TouchEvent);
+					bool bPointerDownHandled = false;
+					if (bSyntheticTouchDownUsesTouchPointer)
+					{
+						// Touch10: finger-state arrays only cover real touch slots, and touch pointers ignore cursor capture
+						FPointerEvent TouchEvent(
+							SlateUser->GetUserIndex(),
+							static_cast<uint32>(ETouchIndex::Touch10),
+							SlateUser->GetCursorPosition(),
+							SlateUser->GetPreviousCursorPosition(),
+							1.0f,
+							true);
+						bPointerDownHandled = SlateApp.ProcessMouseButtonDownEvent(GenWindow, TouchEvent);
+					}
+					else
+					{
+						// Any cursor captor (e.g. the game viewport's permanent capture) would swallow the click, which a touch pointer ignores
+						SlateUser->ReleaseCursorCapture();
+
+						FPointerEvent MouseEvent = MakeSimulatedCursorClickEvent(SlateApp, *SlateUser);
+						bPointerDownHandled = SlateApp.ProcessMouseButtonDownEvent(GenWindow, MouseEvent);
+					}
 					TouchInputSubsystem.SetIsGamepadSimulatedClick(false);
 					bSyntheticTouchDown = true;
 
 					// Let the accept button also bubble to the viewport so actions bound to it fire with the click
 					bVirtualAcceptPassThrough = AcceptRouteResult == ERouteUIInputResult::Unhandled;
-					return bVirtualAcceptPassThrough ? false : bTouchHandled;
+					return bVirtualAcceptPassThrough ? false : bPointerDownHandled;
 				}
 			}
 
@@ -559,8 +593,8 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 			bSyntheticMouseDown = false;
 		}
 
-		// A lost key-up can leave both flags set, so flush the older mouse release before the touch path returns
-		if (bOwedSyntheticMouseUp && bSyntheticTouchDown && !InKeyEvent.IsRepeat())
+		// A lost key-up can leave both flags set, so flush the older mouse release; a mouse-flavored press pairs with the release below instead
+		if (bOwedSyntheticMouseUp && bSyntheticTouchDown && bSyntheticTouchDownUsesTouchPointer && !InKeyEvent.IsRepeat())
 		{
 			ReleaseSyntheticMouseButton(SlateApp);
 			bOwedSyntheticMouseUp = false;
@@ -582,21 +616,28 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 			// A vanished user destroyed its pointer state with it, so there is no capture left to release
 			if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
 			{
-				// Same Touch10 slot so the release reaches the press captor
-				FPointerEvent TouchEvent(
-					SlateUser->GetUserIndex(),
-					static_cast<uint32>(ETouchIndex::Touch10),
-					SlateUser->GetCursorPosition(),
-					SlateUser->GetPreviousCursorPosition(),
-					1.0f,
-					false);
-
 				// Flag the release like the press so it stays classified as a gamepad click (UE-384853)
 				UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
 				InputSubsystem.SetIsGamepadSimulatedClick(true);
-				const bool bTouchUpHandled = SlateApp.ProcessMouseButtonUpEvent(TouchEvent);
+				bool bPointerUpHandled = false;
+				if (bSyntheticTouchDownUsesTouchPointer)
+				{
+					// Same Touch10 slot so the release reaches the press captor
+					FPointerEvent TouchEvent(
+						SlateUser->GetUserIndex(),
+						static_cast<uint32>(ETouchIndex::Touch10),
+						SlateUser->GetCursorPosition(),
+						SlateUser->GetPreviousCursorPosition(),
+						1.0f,
+						false);
+					bPointerUpHandled = SlateApp.ProcessMouseButtonUpEvent(TouchEvent);
+				}
+				else
+				{
+					bPointerUpHandled = SlateApp.ProcessMouseButtonUpEvent(MakeSimulatedCursorClickEvent(SlateApp, *SlateUser));
+				}
 				InputSubsystem.SetIsGamepadSimulatedClick(false);
-				return bPassReleaseToGame ? false : (bRouterHandled || bTouchUpHandled);
+				return bPassReleaseToGame ? false : (bRouterHandled || bPointerUpHandled);
 			}
 
 			return bPassReleaseToGame ? false : bRouterHandled;
@@ -661,21 +702,10 @@ void FCommonAnalogCursor::ReleaseSyntheticMouseButton(FSlateApplication& SlateAp
 	// A vanished user destroyed its pointer state with it, so there is nothing left to release
 	if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
 	{
-		const bool bIsPrimaryUser = FSlateApplication::CursorUserIndex == SlateUser->GetUserIndex();
-		FPointerEvent MouseEvent(
-			SlateUser->GetUserIndex(),
-			FSlateApplication::CursorPointerIndex,
-			SlateUser->GetCursorPosition(),
-			SlateUser->GetPreviousCursorPosition(),
-			bIsPrimaryUser ? SlateApp.GetPressedMouseButtons() : FTouchKeySet::EmptySet,
-			EKeys::LeftMouseButton,
-			0,
-			bIsPrimaryUser ? SlateApp.GetModifierKeys() : FModifierKeysState());
-
 		// Flag the release like the press so it stays classified as a gamepad click (UE-384853)
 		UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
 		InputSubsystem.SetIsGamepadSimulatedClick(true);
-		SlateApp.ProcessMouseButtonUpEvent(MouseEvent);
+		SlateApp.ProcessMouseButtonUpEvent(MakeSimulatedCursorClickEvent(SlateApp, *SlateUser));
 		InputSubsystem.SetIsGamepadSimulatedClick(false);
 	}
 }
