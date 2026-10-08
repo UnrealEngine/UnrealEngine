@@ -8,6 +8,7 @@
 #if WITH_EDITOR
 #include "Editor/IEditorWorldProvider.h"
 #include "Engine/World.h" // UWorld::GetWorldPartition()
+#include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterActorList.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
@@ -25,6 +26,9 @@ FActorDesc::FActorDesc()
 FActorDesc::FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc)
 {
 	Guid = InActorDesc.GetGuid();
+
+	const UActorDescContainerInstance* ContainerInstance = InActorDesc.GetContainerInstance();
+	InstanceGuid = ContainerInstance ? ContainerInstance->GetContainerID().GetActorGuid(Guid) : Guid;
 
 	NativeClass = InActorDesc.GetActorNativeClass();
 

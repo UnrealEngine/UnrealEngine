@@ -2,6 +2,8 @@
 
 #include "LevelToolset.h"
 
+#include "ActorEditorUtils.h"
+#include "Blueprint/ScriptExceptionCapture.h"
 #include "DataLayer/DataLayerEditorSubsystem.h"
 #include "DataLayer/DataLayerFactory.h"
 #include "Editor.h"
@@ -14,8 +16,10 @@
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Components/SceneComponent.h"
+#include "Containers/Ticker.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/VolumetricCloudComponent.h"
@@ -37,6 +41,8 @@
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Interface.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/StrongObjectPtr.h"
+#include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/ActorDescContainerInstanceCollection.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
@@ -54,22 +60,6 @@ namespace
 	constexpr float SnapMinStartOffset = 10.0f;
 	constexpr float SnapTraceLengthFactor = 10.0f;
 	constexpr float SnapMinTraceLength = 100000.0f;
-
-	// Loads AssetPath (accepting either a full object path or a package path) without requiring
-	// a specific class. Returns nullptr without raising; callers raise with their own context.
-	UObject* LoadAssetAtPathImpl(const FString& AssetPath)
-	{
-		FSoftObjectPath ObjectPath(AssetPath);
-		if (!ObjectPath.IsNull() && ObjectPath.GetAssetFName().IsNone())
-		{
-			const FString AssetName = FPackageName::GetLongPackageAssetName(AssetPath);
-			if (!AssetName.IsEmpty())
-			{
-				ObjectPath = FSoftObjectPath(AssetPath + TEXT(".") + AssetName);
-			}
-		}
-		return ObjectPath.IsValid() ? ObjectPath.TryLoad() : nullptr;
-	}
 
 	// The environmental actor classes a level is expected to contain at most one of. A second
 	// instance of any of these triggers "MapCheck: Multiple X actors active" warnings and visual
@@ -119,34 +109,45 @@ namespace
 		}
 	}
 
+	// Null during PIE, when the editor world and its World Partition descriptors can't be queried.
 	UWorld* ResolveEditorWorld()
 	{
 		UUnrealEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>() : nullptr;
-		return Subsystem ? Subsystem->GetEditorWorld() : nullptr;
+		if (!Subsystem || Subsystem->GetGameWorld())
+		{
+			return nullptr;
+		}
+		return Subsystem->GetEditorWorld();
 	}
 
-	// Recurses into a matched actor's own child-container instance too (e.g. a level instance
-	// actor's nested sub-level), mirroring UWorldPartitionBlueprintLibrary::GetActorDescs's
-	// per-actor recursion. SeenGuids dedupes by actor guid, since the outer
-	// ForEachActorDescContainerInstance(bRecursive=true) call below and this recursion can both
-	// reach the same child container.
-	bool GetContainerInstanceActorDescs(
-		UActorDescContainerInstance* ContainerInstance, TArray<FActorDesc>& OutDescs, TSet<FGuid>& SeenGuids)
+	// The play world while PIE is active, otherwise the editor world, which is null during PIE.
+	UWorld* ResolveActiveWorld()
+	{
+		UUnrealEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>() : nullptr;
+		if (!Subsystem)
+		{
+			return nullptr;
+		}
+		UWorld* GameWorld = Subsystem->GetGameWorld();
+		return GameWorld ? GameWorld : Subsystem->GetEditorWorld();
+	}
+
+	// Also recurses into each actor's own child container (e.g. a level instance's sub-level). The
+	// bRecursive callers and this recursion can reach the same container, so callers dedupe.
+	bool ForEachContainerInstanceActorDesc(
+		UActorDescContainerInstance* ContainerInstance,
+		TFunctionRef<void(UActorDescContainerInstance*, const FWorldPartitionActorDescInstance&)> Visit)
 	{
 		bool bResult = true;
 		for (UActorDescContainerInstance::TConstIterator<> Iterator(ContainerInstance); Iterator; ++Iterator)
 		{
-			if (!SeenGuids.Contains(Iterator->GetGuid()))
-			{
-				SeenGuids.Add(Iterator->GetGuid());
-				OutDescs.Emplace(**Iterator);
-			}
+			Visit(ContainerInstance, **Iterator);
 			if (Iterator->IsChildContainerInstance())
 			{
 				FWorldPartitionActorDesc::FContainerInstance ChildContainerInstance;
 				if (Iterator->GetChildContainerInstance(ChildContainerInstance))
 				{
-					bResult &= GetContainerInstanceActorDescs(ChildContainerInstance.ContainerInstance, OutDescs, SeenGuids);
+					bResult &= ForEachContainerInstanceActorDesc(ChildContainerInstance.ContainerInstance, Visit);
 				}
 				else
 				{
@@ -157,6 +158,25 @@ namespace
 		return bResult;
 	}
 
+	// The instance guid of the level instance whose container holds the container's descriptors, which
+	// is invalid for the world's own containers.
+	FGuid GetContainerOwnerInstanceGuid(const UActorDescContainerInstance* Container)
+	{
+		const UActorDescContainerInstance* Parent = Container->GetParentContainerInstance();
+		return Parent ? Parent->GetContainerID().GetActorGuid(Container->GetContainerActorGuid()) : FGuid();
+	}
+
+	// A container reached twice can report no parent in one place, so a valid owner is never replaced.
+	void RecordOwner(TMap<FGuid, FGuid>& Owners, const FGuid& InstanceGuid, const FGuid& Owner)
+	{
+		FGuid& Recorded = Owners.FindOrAdd(InstanceGuid);
+		if (!Recorded.IsValid())
+		{
+			Recorded = Owner;
+		}
+	}
+
+	// Dedupes on InstanceGuid because Guid is shared by every placement of a repeated level.
 	bool GetWorldPartitionActorDescs(TArray<FActorDesc>& OutDescs)
 	{
 		UWorld* World = ResolveEditorWorld();
@@ -166,17 +186,281 @@ namespace
 			return false;
 		}
 		bool bResult = true;
-		TSet<FGuid> SeenGuids;
+		TSet<FGuid> SeenInstanceGuids;
 		WorldPartition->ForEachActorDescContainerInstance(
-			[&OutDescs, &SeenGuids, &bResult](UActorDescContainerInstance* ContainerInstance)
+			[&OutDescs, &SeenInstanceGuids, &bResult](UActorDescContainerInstance* ContainerInstance)
 			{
-				bResult &= GetContainerInstanceActorDescs(ContainerInstance, OutDescs, SeenGuids);
+				bResult &= ForEachContainerInstanceActorDesc(ContainerInstance,
+					[&OutDescs, &SeenInstanceGuids](UActorDescContainerInstance* Container, const FWorldPartitionActorDescInstance& DescInstance)
+					{
+						// Containers are visited more than once; only the first visit builds a descriptor.
+						bool bAlreadySeen = false;
+						SeenInstanceGuids.Add(Container->GetContainerID().GetActorGuid(DescInstance.GetGuid()), &bAlreadySeen);
+						if (!bAlreadySeen)
+						{
+							OutDescs.Emplace(DescInstance);
+						}
+					});
 			},
 			/*bRecursive=*/true);
 		return bResult;
 	}
 
-	void LoadWorldPartitionActors(const TArray<FGuid>& Guids)
+	// Keyed by instance guid; actor paths are shared by repeated placements of a level.
+	TMap<FGuid, AActor*> GetLoadedActorsByInstanceGuid()
+	{
+		TMap<FGuid, AActor*> Actors;
+		if (UWorld* World = ResolveActiveWorld())
+		{
+			// Includes hidden levels, whose actors are still loaded.
+			for (TActorIterator<AActor> It(World, AActor::StaticClass(), EActorIteratorFlags::SkipPendingKill); It; ++It)
+			{
+				// An actor without a guid can't be told apart from any other, so it can't be looked up.
+				if (It->GetActorInstanceGuid().IsValid())
+				{
+					Actors.Add(It->GetActorInstanceGuid(), *It);
+				}
+			}
+		}
+		return Actors;
+	}
+
+	// The instance guid of the level instance that directly holds the actor's level, or an invalid guid
+	// for actors in the world's own levels.
+	FGuid GetOwnerInstanceGuid(AActor* Actor)
+	{
+		UWorld* World = Actor->GetWorld();
+		ULevelInstanceSubsystem* Subsystem = World ? World->GetSubsystem<ULevelInstanceSubsystem>() : nullptr;
+		const AActor* Owner = Subsystem ? Cast<AActor>(Subsystem->GetOwningLevelInstance(Actor->GetLevel())) : nullptr;
+		return Owner ? Owner->GetActorInstanceGuid() : FGuid();
+	}
+
+	// A level instance being edited reports as not loaded, but its actors are in memory.
+	bool IsLevelInstanceContentLoaded(const ILevelInstanceInterface& Interface)
+	{
+		return Interface.IsInAnyEditMode() || Interface.IsLoaded();
+	}
+
+	// Descriptors built by callers may leave InstanceGuid unset.
+	FGuid GetInstanceGuid(const FActorDesc& Desc)
+	{
+		return Desc.InstanceGuid.IsValid() ? Desc.InstanceGuid : Desc.Guid;
+	}
+
+	// What the folder verbs need to know about the scene, gathered once per call. Folders and their
+	// members are keyed by owner: the instance guid of the level instance that holds them, or an
+	// invalid guid for the world's own. Descriptor pointers stay valid only for the call.
+	struct FFolderSnapshot
+	{
+		struct FMember
+		{
+			FGuid Owner;
+			FString Folder;
+			// Either a loaded actor or, for one that isn't, its descriptor.
+			AActor* Actor = nullptr;
+			const FWorldPartitionActorDescInstance* Desc = nullptr;
+		};
+
+		// Every folder path in use, including intermediate parents.
+		TMap<FGuid, TSet<FString>> PathsByOwner;
+		// The outliner's loaded actors that have a folder, and the descriptors of unloaded actors that do.
+		TArray<FMember> Members;
+		// Instance guids of the loaded actors the outliner lists, whether or not they have a folder.
+		TSet<FGuid> ListedActors;
+		TMap<FGuid, AActor*> LoadedActors;
+		TMap<FGuid, const FWorldPartitionActorDescInstance*> Descriptors;
+	};
+
+	FFolderSnapshot BuildFolderSnapshot()
+	{
+		FFolderSnapshot Snapshot;
+		auto AddPath = [&Snapshot](const FGuid& Owner, const FString& Path)
+		{
+			TSet<FString>& Paths = Snapshot.PathsByOwner.FindOrAdd(Owner);
+			TArray<FString> Parts;
+			Path.ParseIntoArray(Parts, TEXT("/"), false);
+			FString Accum;
+			for (int32 Index = 0; Index < Parts.Num(); ++Index)
+			{
+				Accum = (Index == 0) ? Parts[0] : (Accum + TEXT("/") + Parts[Index]);
+				Paths.Add(Accum);
+			}
+		};
+
+		// The PIE world while it runs. Like the outliner, transient actors are listed only if they
+		// belong to a level instance.
+		if (UWorld* World = ResolveActiveWorld())
+		{
+			TMap<const ULevel*, FGuid> OwnerByLevel;
+			for (TActorIterator<AActor> It(World, AActor::StaticClass(), EActorIteratorFlags::SkipPendingKill); It; ++It)
+			{
+				AActor* Actor = *It;
+				if (Actor->GetActorInstanceGuid().IsValid())
+				{
+					Snapshot.LoadedActors.Add(Actor->GetActorInstanceGuid(), Actor);
+				}
+				if (!FActorEditorUtils::IsActorDisplayable(Actor)
+					|| (Actor->HasAnyFlags(RF_Transient) && !Actor->IsInLevelInstance()))
+				{
+					continue;
+				}
+				Snapshot.ListedActors.Add(Actor->GetActorInstanceGuid());
+				const FName Folder = Actor->GetFolderPath();
+				if (Folder.IsNone())
+				{
+					continue;
+				}
+				const FGuid* CachedOwner = OwnerByLevel.Find(Actor->GetLevel());
+				const FGuid Owner = CachedOwner ? *CachedOwner : OwnerByLevel.Add(Actor->GetLevel(), GetOwnerInstanceGuid(Actor));
+				AddPath(Owner, Folder.ToString());
+				Snapshot.Members.Add({Owner, Folder.ToString(), Actor, nullptr});
+			}
+		}
+
+		UWorld* EditorWorld = ResolveEditorWorld();
+		UWorldPartition* WorldPartition = EditorWorld ? EditorWorld->GetWorldPartition() : nullptr;
+		if (!WorldPartition)
+		{
+			return Snapshot;
+		}
+		TMap<FGuid, FGuid> Owners;
+		WorldPartition->ForEachActorDescContainerInstance(
+			[&Snapshot, &Owners](UActorDescContainerInstance* ContainerInstance)
+			{
+				ForEachContainerInstanceActorDesc(ContainerInstance,
+					[&Snapshot, &Owners](UActorDescContainerInstance* Container, const FWorldPartitionActorDescInstance& DescInstance)
+					{
+						// Guid is shared by every placement of a repeated level, so key on the instance guid.
+						const FGuid InstanceGuid = Container->GetContainerID().GetActorGuid(DescInstance.GetGuid());
+						RecordOwner(Owners, InstanceGuid, GetContainerOwnerInstanceGuid(Container));
+						if (!Snapshot.Descriptors.Contains(InstanceGuid))
+						{
+							Snapshot.Descriptors.Add(InstanceGuid, &DescInstance);
+						}
+					});
+			},
+			/*bRecursive=*/true);
+		for (const TPair<FGuid, const FWorldPartitionActorDescInstance*>& Entry : Snapshot.Descriptors)
+		{
+			const FName Folder = Entry.Value->GetFolderPath();
+			if (Folder.IsNone())
+			{
+				continue;
+			}
+			const FGuid Owner = Owners.FindRef(Entry.Key);
+			AddPath(Owner, Folder.ToString());
+			// An actor the outliner lists is already a member. A loaded actor it doesn't list, such as
+			// one in a hidden level, is a member through its descriptor.
+			if (!Snapshot.ListedActors.Contains(Entry.Key))
+			{
+				Snapshot.Members.Add({Owner, Folder.ToString(), nullptr, Entry.Value});
+			}
+		}
+		return Snapshot;
+	}
+
+	// Raises if FolderPath does not exist under the given level instance (none for the world's own
+	// folders). Returns false when it raised.
+	bool RequireFolder(const FFolderSnapshot& Snapshot, const FString& FolderPath, const FActorDesc& LevelInstance = FActorDesc())
+	{
+		const FGuid Owner = GetInstanceGuid(LevelInstance);
+		const TSet<FString>* Paths = Snapshot.PathsByOwner.Find(Owner);
+		if (Paths && Paths->Contains(FolderPath))
+		{
+			return true;
+		}
+		UKismetSystemLibrary::RaiseScriptError(Owner.IsValid()
+			? FString::Printf(TEXT("Folder does not exist in level instance %s: %s"), *LevelInstance.Label.ToString(), *FolderPath)
+			: FString::Printf(TEXT("Folder does not exist: %s"), *FolderPath));
+		return false;
+	}
+
+	// Resolves instance guids to handles the loader adapter can act on. Only the main World Partition's
+	// containers qualify; a handle into a level instance's container would dangle once it unloads.
+	TMap<FGuid, FWorldPartitionHandle> FindActorDescHandles(const TSet<FGuid>& InstanceGuids)
+	{
+		TMap<FGuid, FWorldPartitionHandle> Handles;
+		UWorld* World = ResolveEditorWorld();
+		UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
+		if (!WorldPartition || InstanceGuids.IsEmpty())
+		{
+			return Handles;
+		}
+		WorldPartition->ForEachActorDescContainerInstance(
+			[&](UActorDescContainerInstance* ContainerInstance)
+			{
+				ForEachContainerInstanceActorDesc(ContainerInstance,
+					[&](UActorDescContainerInstance* Container, const FWorldPartitionActorDescInstance& DescInstance)
+					{
+						const FGuid InstanceGuid = Container->GetContainerID().GetActorGuid(DescInstance.GetGuid());
+						const UWorldPartition* ContainerWorldPartition = Container->GetOuterWorldPartition();
+						if (ContainerWorldPartition && ContainerWorldPartition->IsMainWorldPartition()
+							&& InstanceGuids.Contains(InstanceGuid) && !Handles.Contains(InstanceGuid))
+						{
+							Handles.Emplace(InstanceGuid, FWorldPartitionHandle(Container, DescInstance.GetGuid()));
+						}
+					});
+			},
+			/*bRecursive=*/true);
+		return Handles;
+	}
+
+	// Maps each given instance guid that has a descriptor to its parent's instance guid, which is invalid
+	// for actors in the main container. Guids with no descriptor are absent.
+	TMap<FGuid, FGuid> FindParentInstanceGuids(const TSet<FGuid>& InstanceGuids)
+	{
+		TMap<FGuid, FGuid> Parents;
+		UWorld* World = ResolveEditorWorld();
+		UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
+		if (!WorldPartition || InstanceGuids.IsEmpty())
+		{
+			return Parents;
+		}
+		WorldPartition->ForEachActorDescContainerInstance(
+			[&](UActorDescContainerInstance* ContainerInstance)
+			{
+				ForEachContainerInstanceActorDesc(ContainerInstance,
+					[&](UActorDescContainerInstance* Container, const FWorldPartitionActorDescInstance& DescInstance)
+					{
+						const FGuid InstanceGuid = Container->GetContainerID().GetActorGuid(DescInstance.GetGuid());
+						if (InstanceGuids.Contains(InstanceGuid))
+						{
+							RecordOwner(Parents, InstanceGuid, GetContainerOwnerInstanceGuid(Container));
+						}
+					});
+			},
+			/*bRecursive=*/true);
+		return Parents;
+	}
+
+	// Builds the descriptor for one instance guid, so only the match pays for it. Returns false if there is none.
+	bool FindActorDesc(const FGuid& InstanceGuid, FActorDesc& OutDesc)
+	{
+		UWorld* World = ResolveEditorWorld();
+		UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
+		if (!WorldPartition)
+		{
+			return false;
+		}
+		bool bFound = false;
+		WorldPartition->ForEachActorDescContainerInstance(
+			[&](UActorDescContainerInstance* ContainerInstance)
+			{
+				ForEachContainerInstanceActorDesc(ContainerInstance,
+					[&](UActorDescContainerInstance* Container, const FWorldPartitionActorDescInstance& DescInstance)
+					{
+						if (!bFound && Container->GetContainerID().GetActorGuid(DescInstance.GetGuid()) == InstanceGuid)
+						{
+							OutDesc = FActorDesc(DescInstance);
+							bFound = true;
+						}
+					});
+			},
+			/*bRecursive=*/true);
+		return bFound;
+	}
+
+	void LoadWorldPartitionActors(const TArray<FWorldPartitionHandle>& Handles)
 	{
 		UWorld* World = ResolveEditorWorld();
 		UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
@@ -194,17 +478,17 @@ namespace
 		{
 			Adapter = MakeUnique<FLoaderAdapterActorList>(World);
 		}
-		Adapter->AddActors(Guids);
+		Adapter->AddActors(Handles);
 	}
 
-	void UnloadWorldPartitionActors(const TArray<FGuid>& Guids)
+	void UnloadWorldPartitionActors(const TArray<FWorldPartitionHandle>& Handles)
 	{
 		UWorld* World = ResolveEditorWorld();
 		UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
 		TUniquePtr<FLoaderAdapterActorList>* Adapter = WorldPartition ? LoaderAdapterMap().Find(WorldPartition) : nullptr;
 		if (Adapter && *Adapter)
 		{
-			(*Adapter)->RemoveActors(Guids);
+			(*Adapter)->RemoveActors(Handles);
 		}
 	}
 }
@@ -220,6 +504,10 @@ TArray<FName> ULevelToolset::GetToolsToHide_Implementation(const TScriptInterfac
 			GET_FUNCTION_NAME_CHECKED(ULevelToolset, CreateLevelInstance),
 			GET_FUNCTION_NAME_CHECKED(ULevelToolset, EditLevelInstance),
 			GET_FUNCTION_NAME_CHECKED(ULevelToolset, CommitLevelInstance),
+			GET_FUNCTION_NAME_CHECKED(ULevelToolset, LoadLevelInstance),
+			GET_FUNCTION_NAME_CHECKED(ULevelToolset, UnloadLevelInstance),
+			GET_FUNCTION_NAME_CHECKED(ULevelToolset, IsLevelInstanceLoaded),
+			GET_FUNCTION_NAME_CHECKED(ULevelToolset, GetParentLevelInstance),
 		};
 	}
 	return {};
@@ -325,26 +613,62 @@ TArray<FActorDesc> ULevelToolset::FindActors(const FActorSearchFilter& Filter)
 
 TArray<AActor*> ULevelToolset::LoadActors(const TArray<FActorDesc>& Actors)
 {
-	// Only load descriptors that aren't already resident; FindObject resolves a path without
-	// loading, and loading by guid would needlessly churn already-loaded actors (e.g. the
-	// contents of a committed level instance).
-	TArray<FGuid> Guids;
+	// Skip actors that are already resident so loading doesn't churn them (e.g. a committed level
+	// instance's contents).
+	TMap<FGuid, AActor*> LoadedActors = GetLoadedActorsByInstanceGuid();
+	TSet<FGuid> ToLoad;
 	for (const FActorDesc& Desc : Actors)
 	{
-		if (!FindObject<AActor>(nullptr, *Desc.ActorPath.ToString()))
+		if (!LoadedActors.Contains(GetInstanceGuid(Desc)))
 		{
-			Guids.Add(Desc.Guid);
+			ToLoad.Add(GetInstanceGuid(Desc));
 		}
 	}
-	if (!Guids.IsEmpty())
+	if (!ToLoad.IsEmpty())
 	{
-		LoadWorldPartitionActors(Guids);
+		if (IsPie())
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot load actors while PIE is active."));
+			return {};
+		}
+		const TMap<FGuid, FWorldPartitionHandle> Handles = FindActorDescHandles(ToLoad);
+		TSet<FGuid> Unhandled;
+		for (const FGuid& InstanceGuid : ToLoad)
+		{
+			if (!Handles.Contains(InstanceGuid))
+			{
+				Unhandled.Add(InstanceGuid);
+			}
+		}
+		const TMap<FGuid, FGuid> Parents = FindParentInstanceGuids(Unhandled);
+		// Nothing loads unless every descriptor that isn't resident has something to load.
+		for (const FActorDesc& Desc : Actors)
+		{
+			if (!Unhandled.Contains(GetInstanceGuid(Desc)))
+			{
+				continue;
+			}
+			// Only a descriptor inside a level instance's container gets the level instance explanation.
+			const FGuid* ParentInstanceGuid = Parents.Find(GetInstanceGuid(Desc));
+			UKismetSystemLibrary::RaiseScriptError(ParentInstanceGuid && ParentInstanceGuid->IsValid()
+				? FString::Printf(
+					TEXT("Cannot load actor %s (%s): its actors cannot be loaded individually because it is inside a level instance. "
+						"Look up the containing level instance, then load that instead."),
+					*Desc.Label.ToString(), *Desc.ActorPath.ToString())
+				: FString::Printf(TEXT("Failed to load actor %s (%s)."), *Desc.Label.ToString(), *Desc.ActorPath.ToString()));
+			return {};
+		}
+		TArray<FWorldPartitionHandle> HandleArray;
+		Handles.GenerateValueArray(HandleArray);
+		LoadWorldPartitionActors(HandleArray);
+		LoadedActors = GetLoadedActorsByInstanceGuid();
 	}
 	TArray<AActor*> Loaded;
 	Loaded.Reserve(Actors.Num());
 	for (const FActorDesc& Desc : Actors)
 	{
-		AActor* Actor = FindObject<AActor>(nullptr, *Desc.ActorPath.ToString());
+		AActor* const* Found = LoadedActors.Find(GetInstanceGuid(Desc));
+		AActor* Actor = Found ? *Found : nullptr;
 		if (!Actor)
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
@@ -358,13 +682,19 @@ TArray<AActor*> ULevelToolset::LoadActors(const TArray<FActorDesc>& Actors)
 
 void ULevelToolset::UnloadActors(const TArray<FActorDesc>& Actors)
 {
-	TArray<FGuid> Guids;
-	Guids.Reserve(Actors.Num());
+	if (IsPie())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot unload actors while PIE is active."));
+		return;
+	}
+	TSet<FGuid> InstanceGuids;
 	for (const FActorDesc& Desc : Actors)
 	{
-		Guids.Add(Desc.Guid);
+		InstanceGuids.Add(GetInstanceGuid(Desc));
 	}
-	UnloadWorldPartitionActors(Guids);
+	TArray<FWorldPartitionHandle> Handles;
+	FindActorDescHandles(InstanceGuids).GenerateValueArray(Handles);
+	UnloadWorldPartitionActors(Handles);
 }
 
 AActor* ULevelToolset::AddToSceneFromClass(
@@ -469,75 +799,81 @@ bool ULevelToolset::RemoveFromScene(AActor* Actor)
 	return Eas()->DestroyActor(Actor);
 }
 
-TArray<FString> ULevelToolset::GetFolders()
+TArray<FSceneFolderGroup> ULevelToolset::GetFolders(const FString& Name)
 {
-	TSet<FString> Folders;
-	auto AddPath = [&Folders](const FString& Path)
+	const FFolderSnapshot Snapshot = BuildFolderSnapshot();
+	TArray<FSceneFolderGroup> Result;
+	for (const TPair<FGuid, TSet<FString>>& Entry : Snapshot.PathsByOwner)
 	{
-		if (Path.IsEmpty())
+		TArray<FString> Paths;
+		for (const FString& Path : Entry.Value)
 		{
-			return;
+			if (Name.IsEmpty() || Path.Contains(Name, ESearchCase::IgnoreCase))
+			{
+				Paths.Add(Path);
+			}
 		}
-		TArray<FString> Parts;
-		Path.ParseIntoArray(Parts, TEXT("/"), false);
-		FString Accum;
-		for (int32 Index = 0; Index < Parts.Num(); ++Index)
+		if (Paths.IsEmpty())
 		{
-			Accum = (Index == 0) ? Parts[0] : (Accum + TEXT("/") + Parts[Index]);
-			Folders.Add(Accum);
+			continue;
 		}
-	};
-	for (AActor* Actor : Eas()->GetAllLevelActors())
-	{
-		AddPath(GetActorFolder(Actor));
+		FActorDesc Owner;
+		if (Entry.Key.IsValid())
+		{
+			if (AActor* const* Loaded = Snapshot.LoadedActors.Find(Entry.Key))
+			{
+				Owner = ActorToDesc(*Loaded);
+			}
+			else if (const FWorldPartitionActorDescInstance* const* Described = Snapshot.Descriptors.Find(Entry.Key))
+			{
+				Owner = FActorDesc(**Described);
+			}
+			else
+			{
+				continue;
+			}
+		}
+		Paths.Sort();
+		FSceneFolderGroup& Group = Result.AddDefaulted_GetRef();
+		Group.LevelInstance = MoveTemp(Owner);
+		Group.Paths = MoveTemp(Paths);
 	}
-	TArray<FActorDesc> Descs;
-	GetWorldPartitionActorDescs(Descs);
-	for (const FActorDesc& Desc : Descs)
+	// The world's own folders first, then each level instance's.
+	Result.Sort([](const FSceneFolderGroup& A, const FSceneFolderGroup& B)
 	{
-		if (!Desc.FolderPath.IsNone())
+		const bool bAInInstance = GetInstanceGuid(A.LevelInstance).IsValid();
+		const bool bBInInstance = GetInstanceGuid(B.LevelInstance).IsValid();
+		if (bAInInstance != bBInInstance)
 		{
-			AddPath(Desc.FolderPath.ToString());
+			return !bAInInstance;
 		}
-	}
-	TArray<FString> Result = Folders.Array();
-	Result.Sort();
+		if (const int32 LabelOrder = A.LevelInstance.Label.Compare(B.LevelInstance.Label))
+		{
+			return LabelOrder < 0;
+		}
+		return GetInstanceGuid(A.LevelInstance) < GetInstanceGuid(B.LevelInstance);
+	});
 	return Result;
 }
 
-TArray<FActorDesc> ULevelToolset::GetActorsInFolder(const FString& FolderPath, bool bRecursive)
+TArray<FActorDesc> ULevelToolset::GetActorsInFolder(
+	const FString& FolderPath, bool bRecursive, const FActorDesc& LevelInstance)
 {
-	if (!RequireFolder(FolderPath))
+	const FFolderSnapshot Snapshot = BuildFolderSnapshot();
+	if (!RequireFolder(Snapshot, FolderPath, LevelInstance))
 	{
 		return {};
 	}
-	auto InFolder = [&FolderPath, bRecursive](const FString& Path)
-	{
-		return Path == FolderPath || (bRecursive && Path.StartsWith(FolderPath + TEXT("/")));
-	};
-
+	// A folder belongs to the level instance that holds it; same-named folders elsewhere are separate.
+	const FGuid Owner = GetInstanceGuid(LevelInstance);
 	TArray<FActorDesc> Result;
-	for (AActor* Actor : Eas()->GetAllLevelActors())
+	for (const FFolderSnapshot::FMember& Member : Snapshot.Members)
 	{
-		if (InFolder(GetActorFolder(Actor)))
+		if (Member.Owner == Owner
+			&& (Member.Folder == FolderPath || (bRecursive && Member.Folder.StartsWith(FolderPath + TEXT("/")))))
 		{
-			Result.Add(ActorToDesc(Actor));
+			Result.Add(Member.Actor ? ActorToDesc(Member.Actor) : FActorDesc(*Member.Desc));
 		}
-	}
-	TArray<FActorDesc> Descs;
-	GetWorldPartitionActorDescs(Descs);
-	for (const FActorDesc& Desc : Descs)
-	{
-		if (Desc.FolderPath.IsNone() || !InFolder(Desc.FolderPath.ToString()))
-		{
-			continue;
-		}
-		// Skip currently-loaded actors; the loop above already returned them.
-		if (FindObject<AActor>(nullptr, *Desc.ActorPath.ToString()))
-		{
-			continue;
-		}
-		Result.Add(Desc);
 	}
 	return Result;
 }
@@ -547,6 +883,10 @@ void ULevelToolset::SetActorFolder(AActor* Actor, const FString& FolderPath)
 	if (!Actor)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Actor must not be null."));
+		return;
+	}
+	if (!UE::EditorToolset::RequireEditable(Actor))
+	{
 		return;
 	}
 	Actor->SetFolderPath(FolderPath.IsEmpty() ? NAME_None : FName(*FolderPath));
@@ -578,7 +918,13 @@ void ULevelToolset::SetActorHidden(AActor* Actor, bool bHidden)
 
 int32 ULevelToolset::RenameFolder(const FString& OldPath, const FString& NewPath)
 {
-	if (!RequireFolder(OldPath))
+	if (IsPie())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot rename folders while PIE is active."));
+		return 0;
+	}
+	const FFolderSnapshot Snapshot = BuildFolderSnapshot();
+	if (!RequireFolder(Snapshot, OldPath))
 	{
 		return 0;
 	}
@@ -589,11 +935,11 @@ int32 ULevelToolset::RenameFolder(const FString& OldPath, const FString& NewPath
 	}
 
 	TArray<FString> OldFolders;
-	for (const FString& Folder : GetFolders())
+	for (const FString& Path : Snapshot.PathsByOwner.FindRef(FGuid()))
 	{
-		if (Folder == OldPath || Folder.StartsWith(OldPath + TEXT("/")))
+		if (Path == OldPath || Path.StartsWith(OldPath + TEXT("/")))
 		{
-			OldFolders.Add(Folder);
+			OldFolders.Add(Path);
 		}
 	}
 	// Deepest first, so a parent folder isn't deleted (rerooting its remaining contents) before
@@ -603,6 +949,10 @@ int32 ULevelToolset::RenameFolder(const FString& OldPath, const FString& NewPath
 	int32 Count = 0;
 	for (AActor* Actor : Eas()->GetAllLevelActors())
 	{
+		if (GetOwnerInstanceGuid(Actor).IsValid())
+		{
+			continue;
+		}
 		const FString Path = GetActorFolder(Actor);
 		if (Path == OldPath || Path.StartsWith(OldPath + TEXT("/")))
 		{
@@ -621,7 +971,12 @@ int32 ULevelToolset::RenameFolder(const FString& OldPath, const FString& NewPath
 
 int32 ULevelToolset::DeleteFolder(const FString& FolderPath)
 {
-	if (!RequireFolder(FolderPath))
+	if (IsPie())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot delete folders while PIE is active."));
+		return 0;
+	}
+	if (!RequireFolder(BuildFolderSnapshot(), FolderPath))
 	{
 		return 0;
 	}
@@ -635,6 +990,10 @@ int32 ULevelToolset::DeleteFolder(const FString& FolderPath)
 	int32 Count = 0;
 	for (AActor* Actor : Eas()->GetAllLevelActors())
 	{
+		if (GetOwnerInstanceGuid(Actor).IsValid())
+		{
+			continue;
+		}
 		const FString Path = GetActorFolder(Actor);
 		if (Path == FolderPath)
 		{
@@ -713,37 +1072,96 @@ AStaticMeshActor* ULevelToolset::MergeActors(
 	return Merged;
 }
 
-ALevelInstance* ULevelToolset::CreateLevelInstance(
+bool ULevelInstanceAsyncResult::SetValue(ALevelInstance* InValue)
+{
+	return MaybeBroadcastSuccessfulCompletion(TObjectPtr<ALevelInstance>(InValue), Value);
+}
+
+ULevelInstanceAsyncResult* ULevelToolset::CreateLevelInstance(
 	const FString& LevelPath, const FString& Name, const FTransform& Xform, AActor* Parent)
 {
+	ULevelInstanceAsyncResult* Result = NewObject<ULevelInstanceAsyncResult>();
+	// Checked before the asset lookups below, which log errors while PIE is active.
+	if (IsPie())
+	{
+		Result->SetError(TEXT("Cannot create actors while PIE is active."));
+		return Result;
+	}
 	if (!UE::ToolsetRegistry::AssetExists(LevelPath))
 	{
-		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("Cannot create level instance: %s does not exist."), *LevelPath));
-		return nullptr;
+		Result->SetError(FString::Printf(TEXT("Cannot create level instance: %s does not exist."), *LevelPath));
+		return Result;
 	}
 	UObject* WorldObject = LoadAssetAtPath(LevelPath);
 	UWorld* WorldAsset = Cast<UWorld>(WorldObject);
 	if (!WorldAsset)
 	{
-		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("Could not load level asset at path: %s"), *LevelPath));
-		return nullptr;
+		Result->SetError(FString::Printf(TEXT("Could not load level asset at path: %s"), *LevelPath));
+		return Result;
 	}
+	// AddActor raises its own errors; report them on the result instead of raising them here.
+	FScopedScriptExceptionCapture AddActorErrors;
 	AActor* Actor = AddActor(Name, ALevelInstance::StaticClass(), nullptr, Xform, Parent, false);
+	AddActorErrors.StopCapturing();
 	if (!Actor)
 	{
-		return nullptr;
+		const FString AddActorError = AddActorErrors.GetCapturedMessage();
+		Result->SetError(AddActorError.IsEmpty()
+			? FString::Printf(TEXT("Failed to create a level instance actor named %s."), *Name)
+			: AddActorError);
+		return Result;
 	}
 	ALevelInstance* LevelInstanceActor = CastChecked<ALevelInstance>(Actor);
 	if (!LevelInstanceActor->SetWorldAsset(TSoftObjectPtr<UWorld>(WorldAsset)))
 	{
 		Eas()->DestroyActor(Actor);
-		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("Failed to assign level %s to the level instance."), *LevelPath));
-		return nullptr;
+		Result->SetError(FString::Printf(TEXT("Failed to assign level %s to the level instance."), *LevelPath));
+		return Result;
 	}
-	return LevelInstanceActor;
+
+	// Nothing to wait for if loading is disabled; the level instance simply stays unloaded.
+	if (!LevelInstanceActor->IsLoadingEnabled())
+	{
+		Result->SetValue(LevelInstanceActor);
+		return Result;
+	}
+
+	// SetWorldAsset only assigns the asset; requesting the load is what the editor's own placement
+	// does next. The subsystem performs it on a later streaming update, so complete once it has.
+	LevelInstanceActor->LoadLevelInstance();
+	constexpr double LoadTimeoutSeconds = 30.0;
+	const double Deadline = FPlatformTime::Seconds() + LoadTimeoutSeconds;
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("LevelToolset.CreateLevelInstance"), 0.0f,
+		[Result = TStrongObjectPtr<ULevelInstanceAsyncResult>(Result),
+		 WeakLevelInstance = TWeakObjectPtr<ALevelInstance>(LevelInstanceActor), Deadline, LevelPath](float) mutable
+		{
+			ALevelInstance* LevelInstance = WeakLevelInstance.Get();
+			if (!LevelInstance)
+			{
+				Result->SetError(TEXT("The level instance was destroyed before its level finished loading."));
+				return false;
+			}
+			if (IsLevelInstanceContentLoaded(*LevelInstance))
+			{
+				Result->SetValue(LevelInstance);
+				return false;
+			}
+			// Only give up once the subsystem has stopped loading it; a slow load isn't a failure.
+			const UWorld* World = LevelInstance->GetWorld();
+			const ULevelInstanceSubsystem* Subsystem = World ? World->GetSubsystem<ULevelInstanceSubsystem>() : nullptr;
+			const bool bLoading = Subsystem && Subsystem->IsLoading(LevelInstance);
+			if (!bLoading && FPlatformTime::Seconds() > Deadline)
+			{
+				// Refused while PIE is active, which can start during the wait.
+				const bool bRemoved = Eas()->DestroyActor(LevelInstance);
+				Result->SetError(FString::Printf(
+					TEXT("Level %s did not finish loading in time; the level instance %s."), *LevelPath,
+					bRemoved ? TEXT("was removed") : TEXT("could not be removed and is still in the level")));
+				return false;
+			}
+			return true;
+		});
+	return Result;
 }
 
 void ULevelToolset::EditLevelInstance(AActor* LevelInstance)
@@ -818,6 +1236,195 @@ void ULevelToolset::CommitLevelInstance(AActor* LevelInstance, bool bDiscard)
 				TEXT("Failed to exit edit mode for '%s' after saving."), *LevelInstance->GetActorLabel()));
 		}
 	}
+}
+
+namespace
+{
+	// Neither loaded nor on its way to being loaded.
+	bool IsLevelInstanceUnloaded(const AActor* LevelInstance, const ILevelInstanceInterface& Interface)
+	{
+		const UWorld* World = LevelInstance->GetWorld();
+		const ULevelInstanceSubsystem* Subsystem = World ? World->GetSubsystem<ULevelInstanceSubsystem>() : nullptr;
+		return !Interface.IsLoaded() && !(Subsystem && Subsystem->IsLoading(&Interface));
+	}
+
+	// Completes Result once the level instance is loaded (bLoaded) or fully unloaded.
+	void CompleteWhenLevelInstanceLoaded(UAsyncFunctionResultVoid* Result, AActor* LevelInstance, bool bLoaded)
+	{
+		constexpr double TimeoutSeconds = 30.0;
+		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("LevelToolset.LevelInstanceLoadState"), 0.0f,
+			[Result = TStrongObjectPtr<UAsyncFunctionResultVoid>(Result),
+			 WeakLevelInstance = TWeakObjectPtr<AActor>(LevelInstance), bLoaded, Deadline](float)
+			{
+				const AActor* Actor = WeakLevelInstance.Get();
+				const ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(Actor);
+				if (!Interface)
+				{
+					Result->SetError(TEXT("The level instance was destroyed before the operation finished."));
+					return false;
+				}
+				if (bLoaded ? IsLevelInstanceContentLoaded(*Interface) : IsLevelInstanceUnloaded(Actor, *Interface))
+				{
+					Result->SetCompleted();
+					return false;
+				}
+				// A load still in progress isn't a failure, however long it takes.
+				const UWorld* World = Actor->GetWorld();
+				const ULevelInstanceSubsystem* Subsystem = World ? World->GetSubsystem<ULevelInstanceSubsystem>() : nullptr;
+				const bool bStillLoading = bLoaded && Subsystem && Subsystem->IsLoading(Interface);
+				if (!bStillLoading && FPlatformTime::Seconds() > Deadline)
+				{
+					Result->SetError(bLoaded ? TEXT("The level instance did not finish loading in time.")
+						: TEXT("The level instance did not finish unloading in time."));
+					return false;
+				}
+				return true;
+			});
+	}
+}
+
+UAsyncFunctionResultVoid* ULevelToolset::LoadLevelInstance(AActor* LevelInstance)
+{
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (IsPie())
+	{
+		Result->SetError(TEXT("Cannot load level instances while PIE is active."));
+		return Result;
+	}
+	ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
+	if (!Interface)
+	{
+		Result->SetError(TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
+		return Result;
+	}
+	if (Interface->IsInAnyEditMode())
+	{
+		Result->SetCompleted();
+		return Result;
+	}
+	if (!Interface->IsLoadingEnabled())
+	{
+		if (Interface->IsLoaded())
+		{
+			Result->SetCompleted();
+		}
+		else
+		{
+			Result->SetError(FString::Printf(TEXT("Loading is disabled for level instance '%s'."), *LevelInstance->GetName()));
+		}
+		return Result;
+	}
+	// Requested even when already loaded, which cancels an unload that hasn't run yet.
+	Interface->LoadLevelInstance();
+	if (Interface->IsLoaded())
+	{
+		Result->SetCompleted();
+		return Result;
+	}
+	CompleteWhenLevelInstanceLoaded(Result, LevelInstance, /*bLoaded=*/true);
+	return Result;
+}
+
+UAsyncFunctionResultVoid* ULevelToolset::UnloadLevelInstance(AActor* LevelInstance)
+{
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (IsPie())
+	{
+		Result->SetError(TEXT("Cannot unload level instances while PIE is active."));
+		return Result;
+	}
+	ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
+	if (!Interface)
+	{
+		Result->SetError(TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
+		return Result;
+	}
+	// Checked first because an instance being edited reports as not loaded.
+	if (Interface->IsInAnyEditMode() || Interface->HasChildEdit() || Interface->HasDirtyChildren())
+	{
+		Result->SetError(FString::Printf(
+			TEXT("Cannot unload level instance '%s' while it, or a level instance inside it, is being edited."),
+			*LevelInstance->GetName()));
+		return Result;
+	}
+	// Requested even when not loaded, which cancels a load that hasn't run yet.
+	Interface->UnloadLevelInstance();
+	if (IsLevelInstanceUnloaded(LevelInstance, *Interface))
+	{
+		Result->SetCompleted();
+		return Result;
+	}
+	CompleteWhenLevelInstanceLoaded(Result, LevelInstance, /*bLoaded=*/false);
+	return Result;
+}
+
+bool ULevelToolset::IsLevelInstanceLoaded(AActor* LevelInstance)
+{
+	const ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
+	if (!Interface)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
+		return false;
+	}
+	return IsLevelInstanceContentLoaded(*Interface);
+}
+
+FActorDesc ULevelToolset::GetParentLevelInstance(const FActorDesc& Actor)
+{
+	const FGuid InstanceGuid = GetInstanceGuid(Actor);
+	const TMap<FGuid, AActor*> LoadedActors = GetLoadedActorsByInstanceGuid();
+
+	// Loaded actors ask the subsystem, which also handles level instances being edited.
+	if (AActor* const* Loaded = LoadedActors.Find(InstanceGuid))
+	{
+		UWorld* World = (*Loaded)->GetWorld();
+		ULevelInstanceSubsystem* Subsystem = World ? World->GetSubsystem<ULevelInstanceSubsystem>() : nullptr;
+		AActor* Parent = Subsystem ? Cast<AActor>(Subsystem->GetOwningLevelInstance((*Loaded)->GetLevel())) : nullptr;
+		if (!Parent)
+		{
+			UKismetSystemLibrary::RaiseScriptError(
+				FString::Printf(TEXT("Actor %s is not inside a level instance."), *Actor.Label.ToString()));
+			return FActorDesc();
+		}
+		return ActorToDesc(Parent);
+	}
+
+	// Descriptors belong to the editor world, which isn't queryable during PIE.
+	if (IsPie())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Cannot look up the level instance of %s while PIE is active, because it is not loaded."),
+			*Actor.Label.ToString()));
+		return FActorDesc();
+	}
+	const TMap<FGuid, FGuid> Parents = FindParentInstanceGuids({InstanceGuid});
+	const FGuid* FoundParent = Parents.Find(InstanceGuid);
+	if (!FoundParent)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("No actor descriptor found for %s (%s)."), *Actor.Label.ToString(), *InstanceGuid.ToString()));
+		return FActorDesc();
+	}
+	const FGuid ParentInstanceGuid = *FoundParent;
+	if (!ParentInstanceGuid.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("Actor %s is not inside a level instance."), *Actor.Label.ToString()));
+		return FActorDesc();
+	}
+	if (AActor* const* LoadedParent = LoadedActors.Find(ParentInstanceGuid))
+	{
+		return ActorToDesc(*LoadedParent);
+	}
+	FActorDesc ParentDesc;
+	if (!FindActorDesc(ParentInstanceGuid, ParentDesc))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("No actor descriptor found for the level instance containing %s."), *Actor.Label.ToString()));
+		return FActorDesc();
+	}
+	return ParentDesc;
 }
 
 FString ULevelToolset::GetActorAssetPath(AActor* Actor)
@@ -964,18 +1571,21 @@ bool ULevelToolset::IsPie()
 
 UWorld* ULevelToolset::GetActiveWorld()
 {
-	UUnrealEditorSubsystem* Subsystem = Ues();
-	if (!Subsystem)
-	{
-		return nullptr;
-	}
-	UWorld* GameWorld = Subsystem->GetGameWorld();
-	return GameWorld ? GameWorld : Subsystem->GetEditorWorld();
+	return ResolveActiveWorld();
 }
 
 UObject* ULevelToolset::LoadAssetAtPath(const FString& AssetPath)
 {
-	return LoadAssetAtPathImpl(AssetPath);
+	FSoftObjectPath ObjectPath(AssetPath);
+	if (!ObjectPath.IsNull() && ObjectPath.GetAssetFName().IsNone())
+	{
+		const FString AssetName = FPackageName::GetLongPackageAssetName(AssetPath);
+		if (!AssetName.IsEmpty())
+		{
+			ObjectPath = FSoftObjectPath(AssetPath + TEXT(".") + AssetName);
+		}
+	}
+	return ObjectPath.IsValid() ? ObjectPath.TryLoad() : nullptr;
 }
 
 UDataLayerAsset* ULevelToolset::ResolveDataLayerAsset(const FString& AssetPath)
@@ -1172,16 +1782,6 @@ TOptional<FVector> ULevelToolset::TraceWorldInternal(
 	return bHit ? TOptional<FVector>(Hit.Location) : TOptional<FVector>();
 }
 
-bool ULevelToolset::RequireFolder(const FString& FolderPath)
-{
-	if (!GetFolders().Contains(FolderPath))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Folder does not exist: %s"), *FolderPath));
-		return false;
-	}
-	return true;
-}
-
 FString ULevelToolset::GetActorFolder(AActor* Actor)
 {
 	const FName Folder = Actor->GetFolderPath();
@@ -1199,12 +1799,27 @@ FActorDesc ULevelToolset::ActorToDesc(AActor* Actor)
 	Actor->GetActorBounds(false, Origin, Extent);
 	FActorDesc Desc;
 	Desc.Guid = Actor->GetActorGuid();
-	Desc.NativeClass = Actor->GetClass();
+	Desc.InstanceGuid = Actor->GetActorInstanceGuid();
+	UClass* NativeClass = Actor->GetClass();
+	while (!NativeClass->IsNative())
+	{
+		NativeClass = NativeClass->GetSuperClass();
+	}
+	Desc.NativeClass = NativeClass;
 	Desc.Class = FSoftObjectPath(Actor->GetClass()->GetPathName());
 	Desc.Name = FName(*Actor->GetName());
 	Desc.Label = FName(*Actor->GetActorLabel());
 	Desc.Bounds = FBox(Origin - Extent, Origin + Extent);
+	Desc.RuntimeGrid = Actor->GetRuntimeGrid();
+	Desc.bIsSpatiallyLoaded = Actor->GetIsSpatiallyLoaded();
+	Desc.bActorIsEditorOnly = Actor->IsEditorOnly();
+	Desc.ActorPackage = Actor->GetPackage()->GetFName();
 	Desc.ActorPath = FName(*Actor->GetPathName());
+	Desc.FolderPath = Actor->GetFolderPath();
+	for (const FString& DataLayerPath : ActorDataLayerPaths(Actor))
+	{
+		Desc.DataLayerAssets.Add(FSoftObjectPath(DataLayerPath));
+	}
 	return Desc;
 }
 
@@ -1214,8 +1829,7 @@ TArray<FActorDesc> ULevelToolset::QueryLoadedActors(
 	const FString& DataLayer)
 {
 	// An interface class (e.g. LevelInstanceInterface) is not in any actor's parent chain, so
-	// IsChildOf / GetAllActorsOfClass never match it. Route interface types through the
-	// implements-interface checks instead.
+	// IsChildOf never matches it. Interface types use the implements-interface checks.
 	const bool bIsInterface = IsInterfaceClass(ActorType);
 
 	auto MatchesClass = [ActorType, bIsInterface](AActor* Actor)
@@ -1289,13 +1903,19 @@ TArray<FActorDesc> ULevelToolset::QueryLoadedActors(
 			}
 		}
 	}
-	else if (bIsInterface)
+	else if (UWorld* World = GetActiveWorld())
 	{
-		UGameplayStatics::GetAllActorsWithInterface(GetActiveWorld(), ActorType, Actors);
-	}
-	else
-	{
-		UGameplayStatics::GetAllActorsOfClass(GetActiveWorld(), ActorType ? ActorType : AActor::StaticClass(), Actors);
+		// Iterating by class walks only actors of that class, through the class hash. An interface
+		// isn't in the hash, so every actor is walked and MatchesClass filters. Hidden levels are
+		// included, since their actors are still loaded.
+		UClass* IterationClass = (ActorType && !bIsInterface) ? ActorType : AActor::StaticClass();
+		for (TActorIterator<AActor> It(World, IterationClass, EActorIteratorFlags::SkipPendingKill); It; ++It)
+		{
+			if (MatchesClass(*It))
+			{
+				Actors.Add(*It);
+			}
+		}
 	}
 
 	// The physics overlap already enforced bounds; otherwise test each actor's box.
@@ -1351,16 +1971,12 @@ TArray<FActorDesc> ULevelToolset::QueryUnloadedActors(
 	}
 
 	const bool bHasBounds = Bounds.IsValid != 0;
+	// Walking the world's actors is only worth it once a descriptor has passed every other filter.
+	TOptional<TMap<FGuid, AActor*>> LoadedActors;
 	TArray<FActorDesc> Result;
 	for (const FActorDesc& Desc : Descs)
 	{
 		if (!Name.IsEmpty() && !Desc.Label.ToString().Contains(Name, ESearchCase::IgnoreCase))
-		{
-			continue;
-		}
-		// Skip currently-loaded actors; the loaded query already returns them. FindObject
-		// resolves the path without loading.
-		if (FindObject<AActor>(nullptr, *Desc.ActorPath.ToString()))
 		{
 			continue;
 		}
@@ -1394,6 +2010,15 @@ TArray<FActorDesc> ULevelToolset::QueryUnloadedActors(
 			{
 				continue;
 			}
+		}
+		// Skip currently-loaded actors; the loaded query already returns them.
+		if (!LoadedActors.IsSet())
+		{
+			LoadedActors = GetLoadedActorsByInstanceGuid();
+		}
+		if (LoadedActors->Contains(GetInstanceGuid(Desc)))
+		{
+			continue;
 		}
 		Result.Add(Desc);
 	}

@@ -42,6 +42,7 @@ public class ToolsetRegistryEditor : ModuleRules
 				"ClassViewer",
 				"ContentBrowserData",
 				"CoreUObject",
+				"DataValidation",
 				"DeveloperSettings",
 				"EditorFramework",
 				"EditorScriptingUtilities",

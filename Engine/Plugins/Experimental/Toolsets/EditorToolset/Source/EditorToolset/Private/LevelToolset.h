@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "Engine/EngineTypes.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "WorldPartition/WorldPartitionBlueprintLibrary.h"
@@ -60,6 +62,34 @@ struct FActorSearchFilter
 	FString DataLayer;
 };
 
+/** The folders that one owner holds, as the outliner shows them. */
+USTRUCT()
+struct FSceneFolderGroup
+{
+	GENERATED_BODY()
+
+	/** The level instance whose contents hold these folders. Unset for the world's own folders. */
+	UPROPERTY()
+	FActorDesc LevelInstance;
+
+	/** The folder paths, relative to LevelInstance when that is set. */
+	UPROPERTY()
+	TArray<FString> Paths;
+};
+
+/** Completes with a level instance. */
+UCLASS()
+class ULevelInstanceAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	bool SetValue(ALevelInstance* InValue);
+
+	UPROPERTY()
+	TObjectPtr<ALevelInstance> Value;
+};
+
 /**
  * Provides tools for working with the currently loaded level, including loading levels, placing,
  * replacing, and removing actors, organizing and hiding actors in the outliner, looking up an OFPA
@@ -99,7 +129,7 @@ public:
 	static FString GetCurrentLevel();
 
 	/**
-	 * Returns all available collision channels for use with FindActors.
+	 * Returns all available collision channels, for use in collision-based actor searches.
 	 * @return All collision channels configured for the project.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LevelToolset")
@@ -211,24 +241,29 @@ public:
 	static bool RemoveFromScene(AActor* Actor);
 
 	/**
-	 * Returns all folder paths currently in use in the outliner.
+	 * Returns all folders currently in use in the outliner, including those inside level instances.
 	 *
 	 * Includes all intermediate parent paths. For example, if an actor is assigned to
 	 * "Lighting/Spotlights", both "Lighting" and "Lighting/Spotlights" are returned.
 	 *
-	 * @return A sorted list of unique folder path strings.
+	 * @param Name If set, only folders whose full path contains this text (case-insensitive) are
+	 *        returned, so a parent is returned only if its own path matches.
+	 * @return One group per owner, the world's own first, then each level instance's, with the
+	 *         paths sorted. Owners with no folders to return are left out.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LevelToolset")
-	static TArray<FString> GetFolders();
+	static TArray<FSceneFolderGroup> GetFolders(const FString& Name = TEXT(""));
 
 	/**
 	 * Returns descriptors for the actors in the specified outliner folder.
 	 * @param FolderPath The folder path to query (e.g. "Lighting/Spotlights").
 	 * @param bRecursive If true, also includes actors in sub-folders.
+	 * @param LevelInstance The level instance that holds the folder. Leave unset for the world's own folders.
 	 * @return The descriptors of the actors in the specified folder.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LevelToolset")
-	static TArray<FActorDesc> GetActorsInFolder(const FString& FolderPath, bool bRecursive = false);
+	static TArray<FActorDesc> GetActorsInFolder(
+		const FString& FolderPath, bool bRecursive = false, const FActorDesc& LevelInstance = FActorDesc());
 
 	/**
 	 * Assigns an actor to the specified folder in the outliner.
@@ -264,7 +299,7 @@ public:
 	static void SetActorHidden(AActor* Actor, bool bHidden);
 
 	/**
-	 * Renames a folder in the outliner.
+	 * Renames a folder in the outliner. Applies to the world's own folders only.
 	 *
 	 * Updates the folder path for all actors in the folder and any sub-folders. For example,
 	 * renaming "Lighting" to "Lights" also updates actors in "Lighting/Spotlights" to
@@ -279,7 +314,7 @@ public:
 	static int32 RenameFolder(const FString& OldPath, const FString& NewPath);
 
 	/**
-	 * Deletes a folder from the outliner.
+	 * Deletes a folder from the outliner. Applies to the world's own folders only.
 	 *
 	 * Actors directly in the folder are moved to the parent folder. Sub-folders and their actors
 	 * are preserved by re-rooting them under the parent. For example, deleting "Lighting" with a
@@ -322,15 +357,15 @@ public:
 	 * @return The created LevelInstance actor.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LevelToolset")
-	static ALevelInstance* CreateLevelInstance(
+	static ULevelInstanceAsyncResult* CreateLevelInstance(
 		const FString& LevelPath, const FString& Name, const FTransform& Xform, AActor* Parent = nullptr);
 
 	/**
 	 * Opens a level instance for editing.
 	 *
-	 * While in edit mode, scene tools such as AddToSceneFromClass and RemoveFromScene operate
-	 * within the level instance's sub-level. Only one level instance can be in edit mode at a
-	 * time. Call CommitLevelInstance when done to save or discard changes.
+	 * While in edit mode, scene tools that add and remove actors operate within the level
+	 * instance's sub-level. Only one level instance can be in edit mode at a time. Commit the
+	 * level instance when done to save or discard changes.
 	 *
 	 * @param LevelInstance The level instance actor to open for editing.
 	 */
@@ -344,6 +379,40 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LevelToolset")
 	static void CommitLevelInstance(AActor* LevelInstance, bool bDiscard = false);
+
+	/**
+	 * Loads a level instance's level, making its actors available as loaded actors.
+	 * @param LevelInstance The level instance actor to load.
+	 * @return Completes once the level has finished loading. Completes immediately if it already has.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LevelToolset")
+	static UAsyncFunctionResultVoid* LoadLevelInstance(AActor* LevelInstance);
+
+	/**
+	 * Unloads a level instance's level.
+	 * @param LevelInstance The level instance actor to unload.
+	 * @return Completes once the level has finished unloading.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LevelToolset")
+	static UAsyncFunctionResultVoid* UnloadLevelInstance(AActor* LevelInstance);
+
+	/**
+	 * Returns whether a level instance's level is loaded. Level instances created by other tools, or
+	 * that came with a loaded level, finish loading some time after those tools return.
+	 * @param LevelInstance The level instance actor to check.
+	 * @return True if the level is loaded, so its actors are available as loaded actors.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LevelToolset")
+	static bool IsLevelInstanceLoaded(AActor* LevelInstance);
+
+	/**
+	 * Returns the level instance that directly contains an actor, loaded or not.
+	 * @param Actor The descriptor of the actor whose containing level instance to look up.
+	 * @return The descriptor of the containing level instance. Raises if the actor is not inside
+	 *         a level instance.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LevelToolset")
+	static FActorDesc GetParentLevelInstance(const FActorDesc& Actor);
 
 	/**
 	 * Returns the content path that identifies this actor on disk.
@@ -374,8 +443,8 @@ public:
 	/**
 	 * Creates a new Data Layer asset in the content browser.
 	 *
-	 * A Data Layer asset is reusable across levels; assign it to actors in the current world with
-	 * AddActorsToDataLayer.
+	 * A Data Layer asset is reusable across levels; assign it to actors in the current world by
+	 * adding them to the data layer.
 	 *
 	 * @param AssetPath The content path for the new asset (e.g. "/Game/DataLayers/Audio").
 	 * @param bIsRuntime If true, the layer affects runtime streaming (its actors can be loaded and
@@ -463,9 +532,6 @@ private:
 	/** Traces a line through World, ignoring ActorsToIgnore, and returns the hit location if any. */
 	static TOptional<FVector> TraceWorldInternal(
 		UWorld* World, const FVector& Start, const FVector& End, const TArray<AActor*>& ActorsToIgnore);
-
-	/** Raises if FolderPath does not exist in the outliner. Returns false when it raised. */
-	static bool RequireFolder(const FString& FolderPath);
 
 	/** Returns the actor's folder path as a normalized string. Empty for actors at the outliner root. */
 	static FString GetActorFolder(AActor* Actor);

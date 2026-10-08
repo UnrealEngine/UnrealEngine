@@ -28,9 +28,13 @@ struct FActorDesc
 	ENGINE_API FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc);
 #endif
 
-	/** The actor GUID of this descriptor. */
+	/** The actor GUID of this descriptor. Shared by every instance of a level that is placed more than once. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=Actor)
 	FGuid Guid;
+
+	/** Unique per placement: Guid combined with the actor's container, matching the loaded actor's instance GUID. Equal to Guid for actors in the main container. */
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=Actor)
+	FGuid InstanceGuid;
 
 	/** Actor first native class. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=Actor)
@@ -155,9 +159,11 @@ public:
 	static bool GetIntersectingActorDescs(const FBox& InBox, TArray<FActorDesc>& OutActorDescs);
 
 	/**
-	 * Gets all the actor descriptors from the provided actor pointers, which represents descriptors on disk, e.g. will not 
+	 * Gets all the actor descriptors from the provided actor pointers, which represents descriptors on disk, e.g. will not
 	 * reflect properties of unsaved actors.
-	 * @return True if the operation was successful.
+	 * Actors are looked up by actor GUID in the world partition's own containers only, so actors that come from a
+	 * level instance have no descriptor returned and are skipped.
+	 * @return True if at least one descriptor was found.
 	 */
 	UFUNCTION(BlueprintCallable, Category="World Partition", meta=(DevelopmentOnly))
 	static bool GetActorDescsForActors(const TArray<AActor*>& InActors, TArray<FActorDesc>& OutActorDescs);
