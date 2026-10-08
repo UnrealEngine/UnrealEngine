@@ -75,6 +75,7 @@ struct FOpenGLVertexDeclarationKey
 				case VET_UShort4N:		SetupGLElement(GLElement, GL_UNSIGNED_SHORT, 4, true, true); break;
 				case VET_URGB10A2N:		SetupGLElement(GLElement, GL_UNSIGNED_INT_2_10_10_10_REV, 4, true, true); break;
 				case VET_UInt:			SetupGLElement(GLElement, GL_UNSIGNED_INT,			1,			false,	false); break;
+				case VET_UInt2:			SetupGLElement(GLElement, GL_UNSIGNED_INT,			2,			false,	false); break;
 				default: UE_LOGF(LogRHI, Fatal,"Unknown RHI vertex element type %u",(uint8)InElements[ElementIndex].Type);
 			};
 
@@ -334,7 +335,18 @@ bool FOpenGLVertexDeclaration::GetInitializer(FVertexDeclarationElementList& Ini
 			}
 			case GL_UNSIGNED_INT:
 			{
-				Element.Type = VET_UInt;
+				switch (GLElement.Size)
+				{
+					case 1:
+						Element.Type = VET_UInt;
+						break;
+					case 2:
+						Element.Type = VET_UInt2;
+						break;
+					default:
+						check(false);
+						break;
+				}
 				break;
 			}
 			default:

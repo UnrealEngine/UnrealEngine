@@ -7,6 +7,7 @@
 #include "Templates/RefCounting.h"
 #include "GaussianSplatCommon.h"
 #include "RenderGraphFwd.h"
+#include "RHIShaderPlatform.h"
 
 class FRDGBuilder;
 class FSceneView;
@@ -57,6 +58,7 @@ struct FGaussianSplatRenderItem
 namespace GaussianSplat
 {
 	bool IsHardwareRasterization();
+	bool IsHardwareRasterization(EShaderPlatform ShaderPlatform);
 	bool IsGPUDrivenPipeline();
 
 	void Render(

@@ -11,7 +11,7 @@
 
 bool FGaussianSplatSceneViewExtensionRenderer::IsSupportedOn(EShaderPlatform Platform) const
 {
-	return GetMaxSupportedFeatureLevel(Platform) >= ERHIFeatureLevel::SM5;
+	return GetMaxSupportedFeatureLevel(Platform) >= ERHIFeatureLevel::ES3_1;
 }
 
 namespace

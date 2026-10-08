@@ -442,6 +442,8 @@ static inline VkFormat UEToVkBufferFormat(EVertexElementType Type)
 		return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
 	case VET_UInt:
 		return VK_FORMAT_R32_UINT;
+	case VET_UInt2:
+		return VK_FORMAT_R32G32_UINT;
 	default:
 		break;
 	}
