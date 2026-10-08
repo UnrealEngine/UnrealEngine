@@ -779,7 +779,8 @@ namespace Gauntlet
 			{
 				foreach (RpcTarget Target in RpcTargets.Values)
 				{
-					Target.StopAvailableRpcsRefresh();?				}
+					Target.StopAvailableRpcsRefresh();
+				}
 				RpcTargets.Clear();
 				EditorTarget = null;
 				ServerTarget = null;
