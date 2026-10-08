@@ -3972,7 +3972,10 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 	//       being un-executed, making the following block code ineffective.
 	for (UClothingAssetBase* MeshClothingAsset : GetMeshClothingAssets())
 	{
-		MeshClothingAsset->ConditionalPostLoad();
+		if (MeshClothingAsset)
+		{
+			MeshClothingAsset->ConditionalPostLoad();
+		}
 	}
 
 	// Update the clothing asset dependencies, this is used to access the cloth skinned asset dependencies during the async build
