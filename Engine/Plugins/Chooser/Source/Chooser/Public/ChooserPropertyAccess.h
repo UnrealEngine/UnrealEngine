@@ -205,7 +205,7 @@ struct FContextObjectTypeStruct : public FContextObjectTypeBase
 namespace UE::Chooser
 {
 #if WITH_EDITORONLY_DATA
-	CHOOSER_API void RuntimeValidateContext(const UObject* Asset, const TArray<FInstancedStruct>& ContextData, FChooserEvaluationContext& Context);
+	CHOOSER_API void RuntimeValidateContext(const UObject* Asset, TConstArrayView<FInstancedStruct> ContextData, FChooserEvaluationContext& Context);
 #define VALIDATE_CHOOSER_CONTEXT(Asset,ContextData,Context) UE::Chooser::RuntimeValidateContext(Asset, ContextData, Context)
 #else
 #define VALIDATE_CHOOSER_CONTEXT(Asset,ContextData,Context)

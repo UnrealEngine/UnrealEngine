@@ -188,10 +188,10 @@ bool UProxyTable::ResultAssetFilter(const FAssetData& AssetData)
 	bool bAnyConstraint = false;
 	for (const FProxyEntry& Entry : Entries)
 	{
-		if (Entry.Proxy && Entry.Proxy->Type)
+		if (Entry.Proxy && Entry.Proxy->GetOutputObjectType())
 		{
 			bAnyConstraint = true;
-			if (AssetData.IsInstanceOf(Entry.Proxy->Type))
+			if (AssetData.IsInstanceOf(Entry.Proxy->GetOutputObjectType()))
 			{
 				return false;
 			}
@@ -271,7 +271,7 @@ static void OutputStructData(const UProxyTable* ProxyTable, const FRuntimeProxyV
 {
 	for (const FProxyStructOutput& StructOutput : EntryValueData.OutputStructData)
 	{
-		VALIDATE_CHOOSER_CONTEXT(EntryValueData.ProxyAsset, EntryValueData.ProxyAsset->ContextData, Context);
+		VALIDATE_CHOOSER_CONTEXT(EntryValueData.ProxyAsset, EntryValueData.ProxyAsset->GetContextData(), Context);
 
 		// copy each struct output value
 		if (const FChooserParameterStructBase* OutputParameter = StructOutput.OutputBinding.GetPtr<FChooserParameterStructBase>())

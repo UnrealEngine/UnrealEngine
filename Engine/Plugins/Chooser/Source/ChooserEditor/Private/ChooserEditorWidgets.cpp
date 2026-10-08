@@ -153,7 +153,7 @@ TSharedRef<SWidget> CreateEvaluateChooserWidget(bool bReadOnly, UObject* Transac
 		 		if (UChooserTable* Chooser = Cast<UChooserTable>(InAssetData.GetAsset()))
 		 		{
 		 			UChooserTable* ContextOwner = Chooser->GetRootChooser();
-		 			return !(ContextOwner->OutputObjectType && ContextOwner->OutputObjectType->IsChildOf(ResultBaseClass));
+		 			return !(ContextOwner->GetOutputObjectType() && ContextOwner->GetOutputObjectType()->IsChildOf(ResultBaseClass));
 		 		}
 		 	}
 			return true;

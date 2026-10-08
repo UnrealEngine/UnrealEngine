@@ -73,7 +73,7 @@ bool UProxyRowDetails::ResultAssetFilter(const FAssetData& AssetData)
 	{
 		if (const UProxyAsset* ProxyAsset = ProxyTable->Entries[Row].Proxy)
 		{
-			if (const UClass* RequiredClass = ProxyAsset->Type)
+			if (const UClass* RequiredClass = ProxyAsset->GetOutputObjectType())
 			{
 				return AssetData.IsInstanceOf(RequiredClass);
 			}
@@ -2484,7 +2484,7 @@ TSharedRef<SWidget> CreateLookupProxyWidget(bool bReadOnly, UObject* Transaction
     			{
     				if (UProxyAsset* Proxy = Cast<UProxyAsset>(AssetData.GetAsset()))
     				{
-    					return !(Proxy->Type && Proxy->Type->IsChildOf(ResultBaseClass));
+    					return !(Proxy->GetOutputObjectType() && Proxy->GetOutputObjectType()->IsChildOf(ResultBaseClass));
     				}
     			}
     			return true;

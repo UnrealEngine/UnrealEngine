@@ -366,7 +366,7 @@ void FChooserStructPropertyBinding::SetPropertyData(const IHasContextClass* HasC
 namespace UE::Chooser
 {
 	
-	void RuntimeValidateContext(const UObject* Chooser, const TArray<FInstancedStruct>& ContextData, FChooserEvaluationContext& Context)
+	void RuntimeValidateContext(const UObject* Chooser, TConstArrayView<FInstancedStruct> ContextData, FChooserEvaluationContext& Context)
 	{
 		if (!CVarEnableDetailedWarnings.GetValueOnAnyThread())
 		{

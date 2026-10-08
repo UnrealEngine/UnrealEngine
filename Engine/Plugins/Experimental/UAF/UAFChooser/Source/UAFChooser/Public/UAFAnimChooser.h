@@ -15,4 +15,9 @@ public:
 	UUAFAnimChooserTable() {}
 
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+
+	// UAF chooser tables build their Parameters from their own UAF shared variables (see
+	// FUAFAnimationChooserInitializer), so inheriting a signature from a shared UChooserSignature asset
+	// doesn't apply here.  This hides the Signature picker and ignores any Signature that is set.
+	virtual bool SupportsSignatureAsset() const override { return false; }
 };

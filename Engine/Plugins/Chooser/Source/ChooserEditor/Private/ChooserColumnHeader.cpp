@@ -136,6 +136,36 @@ namespace UE::ChooserEditor
 				return FText();
 			};
 
+		// Why this column's input binding is unhealthy, or empty text when it's fine.
+		// Covers two separate failures: we can't tell which Parameter the column reads from, and the bound
+		// property no longer compiles.  The second one is what you hit after editing the Parameters out from
+		// under an existing binding - the property chain still names a property which no longer exists on the
+		// new type - and it isn't visible from the container name alone.
+		auto GetBindingError = [Chooser, Column]() -> FText
+			{
+				FChooserParameterBase* InputValue = Column->GetInputValue();
+				if (InputValue == nullptr)
+				{
+					return LOCTEXT("NoInputValueError", "This column has no input value bound.");
+				}
+
+				// Set by FChooserPropertyBinding::Compile, and cleared on each successful compile.
+				FText CompileMessage;
+				if (InputValue->HasCompileErrors(CompileMessage))
+				{
+					return CompileMessage;
+				}
+
+				FText ContainerName;
+				InputValue->GetContainerName(Chooser, ContainerName);
+				if (ContainerName.IsEmpty())
+				{
+					return LOCTEXT("UnboundContainerError", "This column isn't bound to a valid Parameter.");
+				}
+
+				return FText();
+			};
+
 		if (Column->HasPrimaryInput())
 		{
 			FParameterBindingWidgetArgs BindingArgs;
@@ -208,18 +238,25 @@ namespace UE::ChooserEditor
 					[
 						SNew(SBorder)
 							.BorderBackgroundColor(FLinearColor(0, 0, 0, 0))
+							.ToolTipText_Lambda([GetBindingError]()
+							{
+								const FText BindingError = GetBindingError();
+								return BindingError.IsEmpty()
+									? LOCTEXT("BindingOkTooltip", "This column's input is bound and compiles.")
+									: BindingError;
+							})
 							.Content()
 							[
 								SNew(SImage)
-									.Image_Lambda([GetContainerName]()
+									.Image_Lambda([GetBindingError]()
 									{
-										return GetContainerName().IsEmpty() ? FAppStyle::Get().GetBrush("Icons.Warning") : FAppStyle::Get().GetBrush("Icons.Check");
+										return GetBindingError().IsEmpty() ? FAppStyle::Get().GetBrush("Icons.Check") : FAppStyle::Get().GetBrush("Icons.Warning");
 									})
-									.ColorAndOpacity_Lambda([GetContainerName]()
+									.ColorAndOpacity_Lambda([GetBindingError]()
 									{
-										return GetContainerName().IsEmpty()
-											? FSlateColor(FLinearColor::Red)
-											: FSlateColor(FLinearColor::Green);
+										return GetBindingError().IsEmpty()
+											? FSlateColor(FLinearColor::Green)
+											: FSlateColor(FLinearColor::Red);
 									})
 							]
 					]

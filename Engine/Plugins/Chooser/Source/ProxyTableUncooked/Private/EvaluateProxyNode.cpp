@@ -101,8 +101,13 @@ void UK2Node_EvaluateProxy::PreloadRequiredAssets()
 	if (Proxy)
 	{
 		Proxy->ConditionalPreload();
+
+		// This node's pins come from GetContextData() / GetOutputObjectType(), which resolve through the
+		// proxy's Signature chain, so that chain has to be serialized too.  Read Proxy->Signature only
+		// after preloading Proxy, otherwise the reference isn't populated yet.
+		UE::Chooser::PreloadSignatureChain(Proxy->Signature);
 	}
-    		
+
 	Super::PreloadRequiredAssets();
 }
 
@@ -112,9 +117,9 @@ void UK2Node_EvaluateProxy::AllocateDefaultPins()
 	
 	UClass* ProxyResultType = UObject::StaticClass();
 
-   	if (Proxy && Proxy->Type)
+   	if (Proxy && Proxy->GetOutputObjectType())
    	{
-   		ProxyResultType = Proxy->Type;
+   		ProxyResultType = Proxy->GetOutputObjectType();
    	}
 
 	if (UEdGraphPin* ResultPin = FindPin(TEXT("Result"), EGPD_Output))
@@ -207,10 +212,10 @@ void UK2Node_EvaluateProxy::ExpandNode(class FKismetCompilerContext& CompilerCon
 
 		UEdGraphPin* OutputPin = CallFunction->GetReturnValuePin();
 
-		if (Proxy && Proxy->Type)
+		if (Proxy && Proxy->GetOutputObjectType())
 		{
 			UEdGraphPin* OutputClassPin = CallFunction->FindPin(TEXT("ObjectClass"));
-			CallFunction->GetSchema()->TrySetDefaultObject(*OutputClassPin, Proxy->Type);
+			CallFunction->GetSchema()->TrySetDefaultObject(*OutputClassPin, Proxy->GetOutputObjectType());
 		}
 
 		CompilerContext.MovePinLinksToIntermediate(*ResultPin, *OutputPin);
@@ -364,8 +369,13 @@ void UK2Node_EvaluateProxy2::PreloadRequiredAssets()
 	if (Proxy)
 	{
 		Proxy->ConditionalPreload();
+
+		// This node's pins come from GetContextData() / GetOutputObjectType(), which resolve through the
+		// proxy's Signature chain, so that chain has to be serialized too.  Read Proxy->Signature only
+		// after preloading Proxy, otherwise the reference isn't populated yet.
+		UE::Chooser::PreloadSignatureChain(Proxy->Signature);
 	}
-    		
+
 	Super::PreloadRequiredAssets();
 }
 
@@ -395,7 +405,7 @@ void UK2Node_EvaluateProxy2::AllocateDefaultPins()
 		FCreatePinParams StructContextPinCreationParams;
 		StructContextPinCreationParams.bIsReference = true;
 
-		for (FInstancedStruct& ContextDataEntry : Proxy->ContextData)
+		for (const FInstancedStruct& ContextDataEntry : Proxy->GetContextData())
 		{
 			if (ContextDataEntry.IsValid())
 			{
@@ -469,11 +479,11 @@ void UK2Node_EvaluateProxy2::AllocateDefaultPins()
 	}
 
 	bool bResultIsClass = false;
-   	if (Proxy && Proxy->Type)
+   	if (Proxy && Proxy->GetOutputObjectType())
    	{
-   		ResultType = Proxy->Type;
+   		ResultType = Proxy->GetOutputObjectType();
    		// For class results, in Array mode, we can't easily do the CastToClass - we have to just return an Array of Objects
-   		bResultIsClass = Proxy->ResultType == EObjectChooserResultType::ClassResult && Mode != EEvaluateProxyMode::AllResults;
+   		bResultIsClass = Proxy->GetResultType() == EObjectChooserResultType::ClassResult && Mode != EEvaluateProxyMode::AllResults;
    	}
 	
 	static const FName ProxyTablePinName = "ProxyTable";
@@ -642,10 +652,10 @@ void UK2Node_EvaluateProxy2::ExpandNode(class FKismetCompilerContext& CompilerCo
 		if (Proxy)
 		{
 			bool bFoundObject = false;
-			int ContextDataCount = Proxy->ContextData.Num();
+			int ContextDataCount = Proxy->GetContextData().Num();
 			for(int ContextDataIndex = 0; ContextDataIndex < ContextDataCount; ContextDataIndex++)
 			{
-				FInstancedStruct& ContextDataEntry = Proxy->ContextData[ContextDataIndex];
+				const FInstancedStruct& ContextDataEntry = Proxy->GetContextData()[ContextDataIndex];
 				if (ContextDataEntry.IsValid())
 				{
 					const UScriptStruct* EntryType = ContextDataEntry.GetScriptStruct();
@@ -830,21 +840,21 @@ void UK2Node_EvaluateProxy2::ExpandNode(class FKismetCompilerContext& CompilerCo
 
 		if (Proxy) 
 		{
-			if (Proxy->Type)
+			if (Proxy->GetOutputObjectType())
 			{
 				if (UEdGraphPin* OutputClassPin = CallFunction->FindPin(TEXT("ObjectClass")))
 				{
-					CallFunction->GetSchema()->TrySetDefaultObject(*OutputClassPin, Proxy->Type);
+					CallFunction->GetSchema()->TrySetDefaultObject(*OutputClassPin, Proxy->GetOutputObjectType());
 				}
 			}
 
 			if (UEdGraphPin* ResultIsClassPin = CallFunction->FindPin(TEXT("bResultIsClass")))
 			{
 				// this ensures that the function does the right kind of type validation
-				CallFunction->GetSchema()->TrySetDefaultValue(*ResultIsClassPin, Proxy->ResultType == EObjectChooserResultType::ClassResult ? TEXT("true") : TEXT("false"));
+				CallFunction->GetSchema()->TrySetDefaultValue(*ResultIsClassPin, Proxy->GetResultType() == EObjectChooserResultType::ClassResult ? TEXT("true") : TEXT("false"));
 
 				// For class results, in Array mode, we can't easily do the CastToClass - we have to just return an Array of Objects
-				if (Proxy->ResultType == EObjectChooserResultType::ClassResult && Mode != EEvaluateProxyMode::AllResults)
+				if (Proxy->GetResultType() == EObjectChooserResultType::ClassResult && Mode != EEvaluateProxyMode::AllResults)
 				{
 					// if it's a class we need to add a CastToClass function to cast it from an Object pointer to a Class pointer
 					UK2Node_CallFunction* CastToClass = CompilerContext.SpawnIntermediateNode<UK2Node_CallFunction>(this, SourceGraph);
@@ -855,7 +865,7 @@ void UK2Node_EvaluateProxy2::ExpandNode(class FKismetCompilerContext& CompilerCo
 
 					if (UEdGraphPin* ClassPin = CastToClass->FindPin(TEXT("Class")))
 					{
-						CastToClass->GetSchema()->TrySetDefaultObject(*ClassPin, Proxy->Type);
+						CastToClass->GetSchema()->TrySetDefaultObject(*ClassPin, Proxy->GetOutputObjectType());
 					}
 
 					if (UEdGraphPin* ObjectPin = CastToClass->FindPin(FName("Object")))
