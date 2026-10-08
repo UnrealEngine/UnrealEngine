@@ -39,8 +39,11 @@ private:
 	TSharedPtr<FExtender> CreateObjectBindingSidebarMenuExtender(FViewModelPtr InViewModel);
 
 	/** Action Menu Extensions */
+	void ImportIntoSequence();
 	void ImportFBX();
 	void ExportFBX();
+	void ImportAnimation(bool bOnlySelectedBindings);
+	bool CanImportAnimation() const;
 	void SnapSectionsToTimelineUsingSourceTimecode();
 	void SyncSectionsUsingSourceTimecode();
 	void FixActorReferences();

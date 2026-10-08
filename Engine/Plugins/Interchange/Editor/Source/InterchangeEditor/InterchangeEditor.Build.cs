@@ -34,7 +34,10 @@ namespace UnrealBuildTool.Rules
 					"InterchangeNodes",
 					"InterchangePipelines",
 					"LevelEditor",
+					"LevelSequence",
 					"MessageLog",
+					"MovieScene",
+					"MovieSceneTools",
 					"Slate",
 					"SlateCore",
 					"InputCore", // Translator settings customizations

@@ -57,6 +57,7 @@ enum class EInterchangePipelineContext : uint8
 	AssetAlternateSkinningReimport,
 	AssetCustomMorphTargetImport, //Import the content has a combine static mesh so we can add a custom morph target to a skeletal mesh
 	AssetCustomMorphTargetReImport,
+	LevelSequenceAnimationImport, //Import only the scene animation tracks, to add them into an existing LevelSequence asset
 };
 
 USTRUCT()

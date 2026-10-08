@@ -690,7 +690,8 @@ void UInterchangeGenericMaterialPipeline::AdjustSettingsForContext(const FInterc
 		|| ContextParams.ContextType == EInterchangePipelineContext::AssetAlternateSkinningImport
 		|| ContextParams.ContextType == EInterchangePipelineContext::AssetAlternateSkinningReimport
 		|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetImport
-		|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetReImport)
+		|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetReImport
+		|| ContextParams.ContextType == EInterchangePipelineContext::LevelSequenceAnimationImport)
 	{
 		bImportMaterials = false;
 		HideCategories.Add(UInterchangeGenericMaterialPipeline::GetPipelineCategory(nullptr));

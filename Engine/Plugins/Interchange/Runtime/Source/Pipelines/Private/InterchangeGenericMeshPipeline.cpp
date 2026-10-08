@@ -94,6 +94,14 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 		return;
 	}
 
+	//We only want the scene animation tracks, so no mesh asset should be created
+	if (ContextParams.ContextType == EInterchangePipelineContext::LevelSequenceAnimationImport)
+	{
+		bImportStaticMeshes = false;
+		bImportSkeletalMeshes = false;
+		bImportGeometryCaches = false;
+	}
+
 	//Avoid creating physics asset when importing a LOD or the alternate skinning
 	if (ContextParams.ContextType == EInterchangePipelineContext::AssetCustomLODImport
 		|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomLODReimport
@@ -262,6 +270,15 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 			HideCategories.Add(CommonMeshesCategory);
 			HideCategories.Add(CommonSkeletalMeshesAndAnimationCategory);
 		}
+	}
+	else if (ContextParams.ContextType == EInterchangePipelineContext::LevelSequenceAnimationImport)
+	{
+		//Don't let the user turn mesh imports back on, as no asset should be created in this context
+		HideCategories.Add(StaticMeshesCategory);
+		HideCategories.Add(SkeletalMeshesCategory);
+		HideCategories.Add(GeometryCachesCategory);
+		HideCategories.Add(CommonMeshesCategory);
+		HideCategories.Add(CommonSkeletalMeshesAndAnimationCategory);
 	}
 
 	if (UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter())

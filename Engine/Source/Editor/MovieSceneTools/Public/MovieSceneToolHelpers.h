@@ -78,6 +78,28 @@ struct FAnimExportSequenceParameters
 	bool bForceUseOfMovieScenePlaybackRange = false;
 };
 
+/** Describes where an animation coming from an external file should be placed inside a Level Sequence. */
+struct FMovieSceneAnimationImportTarget
+{
+	/** Sequence that receives the imported animation tracks. */
+	UMovieSceneSequence* Sequence = nullptr;
+
+	/** World the sequence is being edited against, used to resolve the object bindings. */
+	UWorld* World = nullptr;
+
+	/**
+	 * Object bindings the animation import must be restricted to, if non-empty.
+	 * When empty, it means the import is allowed to create brand new bindings.
+	 */
+	TArray<FGuid> ObjectBindings;
+};
+
+/**
+ * Imports animation from an external file into an existing sequence. Returns true if the sequence was modified, which is
+ * what tells Sequencer to refresh its view of it.
+ */
+DECLARE_DELEGATE_RetVal_OneParam(bool, FOnImportAnimationIntoSequence, const FMovieSceneAnimationImportTarget&);
+
 //callback's used by skel mesh recorders
 
 DECLARE_DELEGATE(FInitAnimationCB);
@@ -122,6 +144,12 @@ enum class FChannelMergeAlgorithm : uint8
 class MovieSceneToolHelpers
 {
 public:
+	/**
+	 * Delegate an importer plugin binds to so that Sequencer can offer importing animation from a file into an
+	 * existing sequence. Sequencer only offers the action when this is bound.
+	 */
+	static UE_API FOnImportAnimationIntoSequence& GetImportAnimationIntoSequenceDelegate();
+
 	/**
 	 * Trim section at the given time
 	 *

@@ -384,7 +384,7 @@ namespace UE::Interchange::Private
 		return Instance;
 	}
 
-	UMovieSceneSection* FInterchangePropertyTracksHelper::GetSection(UMovieScene* MovieScene, const UInterchangeAnimationTrackNode& AnimationTrackNode, const FGuid& ObjectBinding, EInterchangePropertyTracks Property) const
+	UMovieSceneSection* FInterchangePropertyTracksHelper::GetSection(UMovieScene* MovieScene, const UInterchangeAnimationTrackNode& AnimationTrackNode, const FGuid& ObjectBinding, EInterchangePropertyTracks Property, const FInterchangePropertyTrackPolicy& Policy) const
 	{
 		const FInterchangeProperty* InterchangePropertyTrack = PropertyTracks.Find(Property);
 
@@ -397,20 +397,58 @@ namespace UE::Interchange::Private
 
 		UMovieScenePropertyTrack* PropertyTrack = Cast<UMovieScenePropertyTrack>(MovieScene->FindTrack(TrackClass, ObjectBinding, InterchangePropertyTrack->Name));
 
-		if(!PropertyTrack)
+		auto AddPropertyTrack = [MovieScene, &TrackClass, &ObjectBinding, InterchangePropertyTrack, &Policy]() -> UMovieScenePropertyTrack*
 		{
-			PropertyTrack = Cast<UMovieScenePropertyTrack>(MovieScene->AddTrack(TrackClass, ObjectBinding));
-
-			if(!PropertyTrack)
+			if(!Policy.bAllowCreatingTracks)
 			{
 				return nullptr;
 			}
 
-			PropertyTrack->SetPropertyNameAndPath(InterchangePropertyTrack->Name, InterchangePropertyTrack->Path);
+			UMovieScenePropertyTrack* NewPropertyTrack = Cast<UMovieScenePropertyTrack>(MovieScene->AddTrack(TrackClass, ObjectBinding));
+			if(NewPropertyTrack)
+			{
+				NewPropertyTrack->SetPropertyNameAndPath(InterchangePropertyTrack->Name, InterchangePropertyTrack->Path);
+			}
+
+			return NewPropertyTrack;
+		};
+
+		bool bAppendSection = false;
+		if(!PropertyTrack)
+		{
+			PropertyTrack = AddPropertyTrack();
 		}
 		else
 		{
-			PropertyTrack->RemoveAllAnimationData();
+			switch(Policy.TrackCollisionHandling)
+			{
+			case EInterchangeLevelSequenceTrackCollision::Ignore:
+				return nullptr;
+
+			case EInterchangeLevelSequenceTrackCollision::AppendSection:
+				// The track survives the import while its section list doesn't, so it has to be recorded before we
+				// append to that list. Undo destroys the section we add below, and it is this record that stops the
+				// track from being left pointing at it once it does
+				PropertyTrack->Modify();
+				bAppendSection = true;
+				break;
+
+			case EInterchangeLevelSequenceTrackCollision::AppendTrack:
+				PropertyTrack = AddPropertyTrack();
+				break;
+
+			case EInterchangeLevelSequenceTrackCollision::Replace:
+			default:
+				// Same, except that here undo also has the previous sections to bring back
+				PropertyTrack->Modify();
+				PropertyTrack->RemoveAllAnimationData();
+				break;
+			}
+		}
+
+		if(!PropertyTrack)
+		{
+			return nullptr;
 		}
 
 		if(UEnum* const* EnumClass = InterchangePropertyTrack->VariantProperty.TryGet<UEnum*>())
@@ -441,7 +479,21 @@ namespace UE::Interchange::Private
 
 		bool bSectionAdded = false;
 
-		UMovieSceneSection* Section = PropertyTrack->FindOrAddSection(0, bSectionAdded);
+		UMovieSceneSection* Section = nullptr;
+		if(bAppendSection)
+		{
+			Section = PropertyTrack->CreateNewSection();
+			if(Section)
+			{
+				Section->SetRowIndex(PropertyTrack->GetMaxRowIndex() + 1);
+				PropertyTrack->AddSection(*Section);
+				bSectionAdded = true;
+			}
+		}
+		else
+		{
+			Section = PropertyTrack->FindOrAddSection(0, bSectionAdded);
+		}
 
 		if(!Section)
 		{

@@ -20,6 +20,7 @@
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneBindingReferences.h"
+#include "MovieSceneToolHelpers.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
@@ -78,9 +79,10 @@ void FLevelSequenceCustomization::BindCommands()
 
 	CommandList = MakeShared<FUICommandList>().ToSharedPtr();
 
+	// Both import implementations answer to this one command, so that a key bound to it runs whichever one is enabled
 	CommandList->MapAction(
 		Commands.ImportFBX,
-		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::ImportFBX),
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::ImportIntoSequence),
 		FCanExecuteAction::CreateLambda([] { return true; }));
 
 	CommandList->MapAction(
@@ -138,10 +140,20 @@ TSharedPtr<FExtender> FLevelSequenceCustomization::CreateActionsMenuExtender()
 
 	ActionsMenuExtender->AddMenuExtension(
 		"SequenceOptions", EExtensionHook::First, CommandList,
-		FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& MenuBuilder)
+		FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
 			{
 				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().BakeTransform);
-				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().ImportFBX);
+
+				// The Interchange import supersedes the legacy FBX one, but they share the command so that the entry and
+				// any key bound to it run the same thing. Only the tooltip has to say which of the two is doing the work
+				MenuBuilder.AddMenuEntry(
+					FLevelSequenceEditorCommands::Get().ImportFBX,
+					NAME_None,
+					TAttribute<FText>(),
+					CanImportAnimation()
+						? TAttribute<FText>(LOCTEXT("ImportAnimationTooltip", "Import animation from a scene file into this sequence, reusing the object bindings it already has. No actors or assets are created."))
+						: TAttribute<FText>());
+
 				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().ExportFBX);
 			}));
 
@@ -163,6 +175,19 @@ TSharedPtr<FExtender> FLevelSequenceCustomization::CreateActionsMenuExtender()
 	return ActionsMenuExtender;
 }
 
+void FLevelSequenceCustomization::ImportIntoSequence()
+{
+	if (CanImportAnimation())
+	{
+		constexpr bool bOnlySelectedBindings = false;
+		ImportAnimation(bOnlySelectedBindings);
+	}
+	else
+	{
+		ImportFBX();
+	}
+}
+
 void FLevelSequenceCustomization::ImportFBX()
 {
 	FLevelSequenceFBXInterop Interop(WeakSequencer.Pin().ToSharedRef());
@@ -173,6 +198,62 @@ void FLevelSequenceCustomization::ExportFBX()
 {
 	FLevelSequenceFBXInterop Interop(WeakSequencer.Pin().ToSharedRef());
 	Interop.ExportFBX();
+}
+
+bool FLevelSequenceCustomization::CanImportAnimation() const
+{
+	// This only decides which of the two imports is offered. Read-only sequences are handled by ImportAnimation, so that
+	// they don't fall back to offering the legacy one
+	return MovieSceneToolHelpers::GetImportAnimationIntoSequenceDelegate().IsBound();
+}
+
+void FLevelSequenceCustomization::ImportAnimation(bool bOnlySelectedBindings)
+{
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return;
+	}
+
+	FMovieSceneAnimationImportTarget Target;
+	Target.Sequence = Sequencer->GetFocusedMovieSceneSequence();
+	UMovieScene* MovieScene = Target.Sequence ? Target.Sequence->GetMovieScene() : nullptr;
+	if (!MovieScene || MovieScene->IsReadOnly())
+	{
+		return;
+	}
+
+	if (UObject* PlaybackContext = Sequencer->GetPlaybackContext())
+	{
+		Target.World = PlaybackContext->GetWorld();
+	}
+
+	// Importing from a binding's context menu is about those bindings, and listing them is what tells the import to stay
+	// on them. Importing from the Actions menu is about the sequence as a whole, so it gets no list and may bind
+	// whatever it matches
+	if (bOnlySelectedBindings)
+	{
+		TSharedPtr<FSequencerEditorViewModel> EditorViewModel = Sequencer->GetViewModel();
+		for (TViewModelPtr<FObjectBindingModel> ObjectBindingNode : EditorViewModel->GetSelection()->Outliner.Filter<FObjectBindingModel>())
+		{
+			Target.ObjectBindings.Add(ObjectBindingNode->GetObjectGuid());
+		}
+
+		if (Target.ObjectBindings.IsEmpty())
+		{
+			// Carrying on would run the unrestricted import that this entry does not offer
+			return;
+		}
+	}
+
+	// The menu entry that got us here may have been built while this was still bound
+	FOnImportAnimationIntoSequence& ImportDelegate = MovieSceneToolHelpers::GetImportAnimationIntoSequenceDelegate();
+	if (ImportDelegate.IsBound() && ImportDelegate.Execute(Target))
+	{
+		// The import may add new tracks, and when using EInterchangeLevelSequenceTrackCollision::Replace we may
+		// even delete tracks and sections
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+	}
 }
 
 void FLevelSequenceCustomization::SnapSectionsToTimelineUsingSourceTimecode()
@@ -452,22 +533,35 @@ void FLevelSequenceCustomization::ExtendObjectBindingContextMenu(FMenuBuilder& M
 
 	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().BakeTransform);
 
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ImportFBX", "Import..."),
-		LOCTEXT("ImportFBXTooltip", "Import FBX animation to this object"),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([this] {
-				const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-				if (!Sequencer.IsValid())
-				{
-					return;
-				}
-				
-				FLevelSequenceFBXInterop Interop(Sequencer.ToSharedRef());
-					Interop.ImportFBXOntoSelectedNodes();
-				})
-		));
+	// The Interchange import supersedes the legacy FBX one, so only ever offer one of them
+	if (CanImportAnimation())
+	{
+		constexpr bool bOnlySelectedBindings = true;
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ImportAnimationOntoBinding", "Import..."),
+			LOCTEXT("ImportAnimationOntoBindingTooltip", "Import animation from a scene file onto this object. Only tracks are added: no bindings, actors or assets are created."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::ImportAnimation, bOnlySelectedBindings)));
+	}
+	else
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ImportFBX", "Import..."),
+			LOCTEXT("ImportFBXTooltip", "Import FBX animation to this object"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([this] {
+					const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+					if (!Sequencer.IsValid())
+					{
+						return;
+					}
+
+					FLevelSequenceFBXInterop Interop(Sequencer.ToSharedRef());
+						Interop.ImportFBXOntoSelectedNodes();
+					})
+			));
+	}
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("ExportFBX", "Export..."),

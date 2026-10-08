@@ -21,14 +21,23 @@
 #include "Channels/MovieSceneIntegerChannel.h"
 #include "Channels/MovieSceneByteChannel.h"
 #include "Channels/MovieSceneObjectPathChannel.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Actor.h"
 #include "LevelSequence.h"
 #include "MovieScene.h"
+#include "MovieSceneCommonHelpers.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
+#include "Tracks/MovieScenePropertyTrack.h"
 #include "Tracks/MovieSceneSubTrack.h"
+
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
 
 #if WITH_EDITORONLY_DATA
 
@@ -43,35 +52,226 @@
 #if WITH_EDITOR
 namespace UE::Interchange::Private
 {
-	AActor* GetActor(const UInterchangeBaseNodeContainer* NodeContainer, const UInterchangeAnimationTrackNode* TrackNode)
+	ULevelSequence* GetTargetLevelSequence(const UInterchangeLevelSequenceFactoryNode* FactoryNode)
 	{
-		AActor* Actor = nullptr;
-
-		FString ActorNodeUid;
-		if (TrackNode->GetCustomActorDependencyUid(ActorNodeUid))
+		FSoftObjectPath TargetPath;
+		if (!FactoryNode || !FactoryNode->GetTargetLevelSequence(TargetPath) || !TargetPath.IsValid())
 		{
-			const FString ActorFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ActorNodeUid);
-			const UInterchangeFactoryBaseNode* ActorFactoryNode = Cast<UInterchangeFactoryBaseNode>(NodeContainer->GetNode(ActorFactoryNodeUid));
+			return nullptr;
+		}
 
-			if (ActorFactoryNode)
+		// This also runs from the async import task, where loading is not allowed. The game thread pass always resolves
+		// the target first, so by then the asset is in memory and a plain resolve is all we need.
+		if (ULevelSequence* ResolvedLevelSequence = Cast<ULevelSequence>(TargetPath.ResolveObject()))
+		{
+			return ResolvedLevelSequence;
+		}
+
+		return IsInGameThread() ? Cast<ULevelSequence>(TargetPath.TryLoad()) : nullptr;
+	}
+
+	/**
+	 * Decides which level actor an animation track should be applied to. An actor the caller listed as bindable wins,
+	 * then an actor created by this import. When importing into an existing Level Sequence we additionally fall back to
+	 * an actor that is already in the level and whose name matches the source scene node, so that existing bindings can
+	 * be reused.
+	 */
+	class FTrackActorResolver
+	{
+	public:
+		FTrackActorResolver(const UInterchangeBaseNodeContainer& InNodeContainer, const UInterchangeLevelSequenceFactoryNode& InFactoryNode)
+			: NodeContainer(InNodeContainer)
+			, bMatchActorsInLevelByName(GetTargetLevelSequence(&InFactoryNode) != nullptr)
+		{
+			TArray<FString> BindableActorPaths;
+			InFactoryNode.GetBindableActors(BindableActorPaths);
+			for (const FString& BindableActorPath : BindableActorPaths)
 			{
-				FSoftObjectPath ReferenceObject;
-				ActorFactoryNode->GetCustomReferenceObject(ReferenceObject);
-				if (ReferenceObject.IsValid())
+				// Resolving is all we can do here, as this also runs from the async import task where loading is not
+				// allowed. Entries that no longer resolve, like actors of another level left over from a previous
+				// import, are dropped instead of restricting this import to nothing
+				if (AActor* BindableActor = Cast<AActor>(FSoftObjectPath{BindableActorPath}.ResolveObject()))
 				{
-					Actor = Cast<AActor>(ReferenceObject.TryLoad());
+					BindableActors.Add(BindableActor);
+
+					// Matching within the listed actors instead of through the whole level is what keeps this
+					// deterministic: by now the import may have spawned an actor carrying that same name
+					BindableActorsByName.Add(BindableActor->GetName().ToLower(), BindableActor);
 				}
 			}
+
+			// Labels are not unique and can even match another actor's name, so they never replace an earlier match
+			for (AActor* BindableActor : BindableActors)
+			{
+				BindableActorsByName.FindOrAdd(BindableActor->GetActorLabel().ToLower(), BindableActor);
+			}
+		}
+
+		AActor* GetActor(const UInterchangeAnimationTrackNode& TrackNode);
+
+	private:
+		AActor* FindImportedActor(const UInterchangeBaseNode* SceneNode);
+		AActor* FindActorInLevelByName(const FString& Name);
+
+		const UInterchangeBaseNodeContainer& NodeContainer;
+		bool bMatchActorsInLevelByName = false;
+		TSet<AActor*> BindableActors;
+		TMap<FString, AActor*> BindableActorsByName;
+		TMap<FString, AActor*> ActorsInLevelByName;
+		bool bActorsInLevelGathered = false;
+	};
+
+	AActor* FTrackActorResolver::GetActor(const UInterchangeAnimationTrackNode& TrackNode)
+	{
+		FString ActorNodeUid;
+		if (!TrackNode.GetCustomActorDependencyUid(ActorNodeUid))
+		{
+			return nullptr;
+		}
+
+		const UInterchangeBaseNode* SceneNode = NodeContainer.GetNode(ActorNodeUid);
+
+		// An actor the caller listed takes priority over one this import created, which is what makes it possible to
+		// import a scene into the level and still have its animation land on the actors that were already there
+		AActor* Actor = SceneNode ? BindableActorsByName.FindRef(SceneNode->GetDisplayLabel().ToLower()) : nullptr;
+
+		if (!Actor)
+		{
+			Actor = FindImportedActor(SceneNode);
+		}
+
+		if (!Actor && bMatchActorsInLevelByName && SceneNode)
+		{
+			Actor = FindActorInLevelByName(SceneNode->GetDisplayLabel());
+		}
+
+		if (Actor && !BindableActors.IsEmpty() && !BindableActors.Contains(Actor))
+		{
+			return nullptr;
 		}
 
 		return Actor;
 	}
 
+	AActor* FTrackActorResolver::FindImportedActor(const UInterchangeBaseNode* SceneNode)
+	{
+		if (!SceneNode)
+		{
+			return nullptr;
+		}
+
+		// Pipelines record the factory nodes they created for a scene node as its target nodes, which is the only
+		// reliable way back: not every pipeline names its factory nodes with BuildFactoryNodeUid
+		TArray<FString> TargetNodeUids;
+		SceneNode->GetTargetNodeUids(TargetNodeUids);
+
+		for (const FString& TargetNodeUid : TargetNodeUids)
+		{
+			const UInterchangeFactoryBaseNode* FactoryNode = NodeContainer.GetFactoryNode(TargetNodeUid);
+			if (!FactoryNode)
+			{
+				continue;
+			}
+
+			// A scene node can target more than one factory node (its mesh asset, for instance), so make sure we only
+			// consider the one that produces the actor
+			const UClass* ObjectClass = FactoryNode->GetObjectClass();
+			if (!ObjectClass || !ObjectClass->IsChildOf(AActor::StaticClass()))
+			{
+				continue;
+			}
+
+			FSoftObjectPath ReferenceObject;
+			FactoryNode->GetCustomReferenceObject(ReferenceObject);
+			if (ReferenceObject.IsValid())
+			{
+				if (AActor* ImportedActor = Cast<AActor>(ReferenceObject.TryLoad()))
+				{
+					return ImportedActor;
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
+	AActor* FTrackActorResolver::FindActorInLevelByName(const FString& Name)
+	{
+		if (!bActorsInLevelGathered)
+		{
+			bActorsInLevelGathered = true;
+
+			UWorld* World = nullptr;
+#if WITH_EDITOR
+			if (GEditor)
+			{
+				World = GEditor->GetEditorWorldContext().World();
+			}
+#endif
+			if (!World)
+			{
+				World = GWorld;
+			}
+
+			if (World)
+			{
+				// The object name is the more reliable match because that is what the actor factories name actors after,
+				// so all of those go in first. The label is what the user sees in the outliner and in Sequencer, but labels
+				// are not unique and can even match another actor's name, so they never replace an earlier match
+				for (TActorIterator<AActor> ActorIt(World); ActorIt; ++ActorIt)
+				{
+					AActor* Actor = *ActorIt;
+					ActorsInLevelByName.Add(Actor->GetName().ToLower(), Actor);
+				}
+
+				for (TActorIterator<AActor> ActorIt(World); ActorIt; ++ActorIt)
+				{
+					AActor* Actor = *ActorIt;
+					ActorsInLevelByName.FindOrAdd(Actor->GetActorLabel().ToLower(), Actor);
+				}
+			}
+		}
+
+		return ActorsInLevelByName.FindRef(Name.ToLower());
+	}
+
+	/**
+	 * When appending, the imported animation goes into a brand new section on a row below the existing ones. Where they
+	 * overlap, Sequencer blends them on tracks that support blending, and keeps evaluating the existing sections on the
+	 * others. Otherwise we reuse the track's section at time zero like we always have.
+	 */
+	UMovieSceneSection* AddSectionToTrack(UMovieScenePropertyTrack& Track, bool bAppendSection, bool& bOutSectionAdded)
+	{
+		// The track survives the import while its section list doesn't, so it has to be recorded before that list
+		// changes. Undo destroys the sections we add below, and it is this record that stops the track from being left
+		// pointing at them once it does
+		Track.Modify();
+
+		if (!bAppendSection)
+		{
+			return Track.FindOrAddSection(0, bOutSectionAdded);
+		}
+
+		UMovieSceneSection* NewSection = Track.CreateNewSection();
+		if (!NewSection)
+		{
+			return nullptr;
+		}
+
+		NewSection->SetRowIndex(Track.GetMaxRowIndex() + 1);
+		Track.AddSection(*NewSection);
+		bOutSectionAdded = true;
+
+		return NewSection;
+	}
+
 	bool HasActorToUse(const UInterchangeBaseNodeContainer* NodeContainer, const UInterchangeLevelSequenceFactoryNode* FactoryNode)
 	{
-
 		TArray<FString> AnimationTrackUids;
 		FactoryNode->GetCustomAnimationTrackUids(AnimationTrackUids);
+
+		FTrackActorResolver ActorResolver{*NodeContainer, *FactoryNode};
+		const bool bImportingIntoExistingLevelSequence = GetTargetLevelSequence(FactoryNode) != nullptr;
 
 		for (const FString& AnimationTrackUid : AnimationTrackUids)
 		{
@@ -79,14 +279,19 @@ namespace UE::Interchange::Private
 			{
 				if (const UInterchangeTransformAnimationTrackNode* TransformTrackNode = Cast<UInterchangeTransformAnimationTrackNode>(TranslatedNode))
 				{
-					AActor* Actor = GetActor(NodeContainer, TransformTrackNode);
-					if (Actor)
+					if (ActorResolver.GetActor(*TransformTrackNode))
 					{
 						return true;
 					}
 				}
 				else if (const UInterchangeAnimationTrackSetInstanceNode* InstanceTrackNode = Cast<UInterchangeAnimationTrackSetInstanceNode>(TranslatedNode))
 				{
+					// These are skipped when importing into an existing Level Sequence (see PopulateLevelSequence)
+					if (bImportingIntoExistingLevelSequence)
+					{
+						continue;
+					}
+
 					FString TrackSetNodeUid;
 					if (!InstanceTrackNode->GetCustomTrackSetDependencyUid(TrackSetNodeUid))
 					{
@@ -111,7 +316,7 @@ namespace UE::Interchange::Private
 				}
 				else if (const UInterchangeAnimationTrackNode* TrackNode = Cast<UInterchangeAnimationTrackNode>(TranslatedNode))
 				{
-					if (GetActor(NodeContainer, TrackNode))
+					if (ActorResolver.GetActor(*TrackNode))
 					{
 						return true;
 					}
@@ -131,7 +336,12 @@ namespace UE::Interchange::Private
 			, FactoryNode(InFactoryNode)
 			, NodeContainer(InNodeContainer)
 			, PayloadInterface(InPayloadInterface)
+			, bImportingIntoExistingLevelSequence(GetTargetLevelSequence(&InFactoryNode) == &InLevelSequence)
+			, ActorResolver(InNodeContainer, InFactoryNode)
 		{
+			InFactoryNode.GetTrackCollisionHandling(TrackCollisionHandling);
+			InFactoryNode.GetAllowCreatingBindings(bAllowCreatingBindings);
+			InFactoryNode.GetAllowCreatingTracks(bAllowCreatingTracks);
 		}
 
 		void PopulateLevelSequence();
@@ -141,11 +351,18 @@ namespace UE::Interchange::Private
 		void PopulateSubsequenceTrack(const UInterchangeAnimationTrackSetInstanceNode& InstanceNode);
 		void PopulateAnimationTrack(const UInterchangeAnimationTrackNode& AnimationTrackNode);
 
-		AActor* GetActor(const UInterchangeAnimationTrackNode& TrackNode);
 		FGuid BindActorToLevelSequence(AActor* Actor);
 		FGuid BindComponentToLevelSequence(AActor* Actor);
+		void LogMissingActor(const UInterchangeAnimationTrackNode& TrackNode) const;
 		void UpdateTransformChannels(TArrayView<FMovieSceneDoubleChannel*>& Channels, int32 IndexOffset, const TArray<FRichCurve>& Curves, const FFrameNumber& FrameDuration);
-		
+
+		/**
+		 * Applies the track collision policy to a binding that may already carry a track of TrackClass.
+		 * Returns the track to write the imported animation into, or nullptr when the animation should be discarded.
+		 */
+		template<typename TrackType>
+		TrackType* FindOrAddTrack(const FGuid& ObjectBinding, bool& bOutShouldAppendSection);
+
 		template<typename ChannelType, typename ValueType> 
 		void UpdateStepChannel(ChannelType& Channel, const TArray<float>& KeyTimes, const TArray<ValueType>& Values, const FFrameNumber & FrameDuration)
 		{
@@ -198,9 +415,48 @@ namespace UE::Interchange::Private
 		const UInterchangeBaseNodeContainer& NodeContainer;
 		const IInterchangeAnimationPayloadInterface& PayloadInterface;
 
+		bool bImportingIntoExistingLevelSequence = false;
+		FTrackActorResolver ActorResolver;
+
+		EInterchangeLevelSequenceTrackCollision TrackCollisionHandling = EInterchangeLevelSequenceTrackCollision::Replace;
+		bool bAllowCreatingBindings = true;
+		bool bAllowCreatingTracks = true;
+
 		TRange<FFrameNumber> PlaybackRange = TRange<FFrameNumber>::Empty(); // [StartFrame, EndFrame[ in TickResolution
 		bool ClearSubsequenceTrack = true;
 	};
+
+	template<typename TrackType>
+	TrackType* FLevelSequenceHelper::FindOrAddTrack(const FGuid& ObjectBinding, bool& bOutShouldAppendSection)
+	{
+		bOutShouldAppendSection = false;
+
+		TrackType* ExistingTrack = MovieScene->FindTrack<TrackType>(ObjectBinding);
+		if (!ExistingTrack)
+		{
+			return bAllowCreatingTracks ? MovieScene->AddTrack<TrackType>(ObjectBinding) : nullptr;
+		}
+
+		switch (TrackCollisionHandling)
+		{
+		case EInterchangeLevelSequenceTrackCollision::Ignore:
+			return nullptr;
+
+		case EInterchangeLevelSequenceTrackCollision::AppendSection:
+			bOutShouldAppendSection = true;
+			return ExistingTrack;
+
+		case EInterchangeLevelSequenceTrackCollision::AppendTrack:
+			return bAllowCreatingTracks ? MovieScene->AddTrack<TrackType>(ObjectBinding) : nullptr;
+
+		case EInterchangeLevelSequenceTrackCollision::Replace:
+		default:
+			// Recorded before its animation data goes away, so that undo has the previous sections to bring back
+			ExistingTrack->Modify();
+			ExistingTrack->RemoveAllAnimationData();
+			return ExistingTrack;
+		}
+	}
 
 	void FLevelSequenceHelper::PopulateLevelSequence()
 	{
@@ -209,20 +465,26 @@ namespace UE::Interchange::Private
 			return;
 		}
 
-		float FrameRate;
-		if (FactoryNode.GetCustomFrameRate(FrameRate))
+		// The target Level Sequence is authored content, so its frame rate and playback range are the user's to decide.
+		// TODO: Resample the imported curves when the source frame rate does not match the
+		// target's display rate, instead of just letting the keys land on sub-frames.
+		if (!bImportingIntoExistingLevelSequence)
 		{
-			if (FrameRate <= 0.f)
+			float FrameRate;
+			if (FactoryNode.GetCustomFrameRate(FrameRate))
 			{
-				FrameRate = 30.f;
-			}
+				if (FrameRate <= 0.f)
+				{
+					FrameRate = 30.f;
+				}
 
-			MovieScene->SetDisplayRate(UE::Interchange::Animation::ConvertSampleRateToFrameRate(FrameRate));
-		}
-		// Set 30 FPS as the default frame rate
-		else
-		{
-			MovieScene->SetDisplayRate(UE::Interchange::Animation::ConvertSampleRateToFrameRate(30.f));
+				MovieScene->SetDisplayRate(UE::Interchange::Animation::ConvertSampleRateToFrameRate(FrameRate));
+			}
+			// Set 30 FPS as the default frame rate
+			else
+			{
+				MovieScene->SetDisplayRate(UE::Interchange::Animation::ConvertSampleRateToFrameRate(30.f));
+			}
 		}
 
 		TArray<FString> AnimationTrackUids;
@@ -238,7 +500,17 @@ namespace UE::Interchange::Private
 				}
 				else if (const UInterchangeAnimationTrackSetInstanceNode* InstanceTrackNode = Cast<UInterchangeAnimationTrackSetInstanceNode>(TranslatedNode))
 				{
-					PopulateSubsequenceTrack(*InstanceTrackNode);
+					// When importing into an existing Level Sequence every track set goes into that same sequence, so the
+					// one an instance refers to is the target itself, which can't be a subsequence of itself. This also
+					// keeps the subsequences already authored in the target untouched
+					if (bImportingIntoExistingLevelSequence)
+					{
+						UE_LOGF(LogInterchangeImport, Display, "Skipping subsequence %ls: subsequences are not imported into existing level sequences.", *InstanceTrackNode->GetDisplayLabel());
+					}
+					else
+					{
+						PopulateSubsequenceTrack(*InstanceTrackNode);
+					}
 				}
 				else if (const UInterchangeAnimationTrackNode* TrackNode = Cast<UInterchangeAnimationTrackNode>(TranslatedNode))
 				{
@@ -247,32 +519,36 @@ namespace UE::Interchange::Private
 			}
 		}
 
-		if (PlaybackRange.IsEmpty())
+		// We don't want to modify these settings on existing level sequences for now
+		if (!bImportingIntoExistingLevelSequence)
 		{
-			// No track contributed a range (e.g. every track was dropped during population). A single-tick range
-			// makes the Sequencer collapse the view to a near-zero duration, which produces out-of-range Slate
-			// vertex sizes (ensureMsgf on PixelSize) when the asset is opened. Fall back to a single display frame
-			// (the smallest valid, non-degenerate range) so an empty sequence still opens cleanly.
-			const FFrameNumber OneFrame = FFrameRate::TransformTime(1, LevelSequence.MovieScene->GetDisplayRate(), LevelSequence.MovieScene->GetTickResolution()).RoundToFrame();
-			LevelSequence.MovieScene->SetPlaybackRange(TRange<FFrameNumber>(0, OneFrame));
-			UE_LOGF(LogInterchangeImport, Warning, "Level sequence %ls imported with no animated tracks; using a single-frame playback range.", *FactoryNode.GetDisplayLabel());
+			if (PlaybackRange.IsEmpty())
+			{
+				// No track contributed a range (e.g. every track was dropped during population). A single-tick range
+				// makes the Sequencer collapse the view to a near-zero duration, which produces out-of-range Slate
+				// vertex sizes (ensureMsgf on PixelSize) when the asset is opened. Fall back to a single display frame
+				// (the smallest valid, non-degenerate range) so an empty sequence still opens cleanly.
+				const FFrameNumber OneFrame = FFrameRate::TransformTime(1, LevelSequence.MovieScene->GetDisplayRate(), LevelSequence.MovieScene->GetTickResolution()).RoundToFrame();
+				LevelSequence.MovieScene->SetPlaybackRange(TRange<FFrameNumber>(0, OneFrame));
+				UE_LOGF(LogInterchangeImport, Warning, "Level sequence %ls imported with no animated tracks; using a single-frame playback range.", *FactoryNode.GetDisplayLabel());
+			}
+			else
+			{
+				LevelSequence.MovieScene->SetPlaybackRange(PlaybackRange);
+			}
+			LevelSequence.MovieScene->SetEvaluationType(EMovieSceneEvaluationType::FrameLocked);
 		}
-		else
-		{
-			LevelSequence.MovieScene->SetPlaybackRange(PlaybackRange);
-		}
-		LevelSequence.MovieScene->SetEvaluationType(EMovieSceneEvaluationType::FrameLocked);
 	}
 
 	void FLevelSequenceHelper::PopulateTransformTrack(const UInterchangeTransformAnimationTrackNode& TransformTrackNode)
 	{
 		// Get targeted actor exists
-		AActor* Actor = GetActor(TransformTrackNode);
+		AActor* Actor = ActorResolver.GetActor(TransformTrackNode);
 		FString SceneNodeUid;
 
 		if (!Actor || !TransformTrackNode.GetCustomActorDependencyUid(SceneNodeUid))
 		{
-			UE_LOGF(LogInterchangeImport, Warning, "Cannot find actor for animation track %ls", *TransformTrackNode.GetDisplayLabel());
+			LogMissingActor(TransformTrackNode);
 			return;
 		}
 
@@ -295,24 +571,20 @@ namespace UE::Interchange::Private
 		UE::Interchange::FAnimationPayloadData* PayloadData = &PayloadDataArray[0];
 
 		FGuid ObjectBinding = BindActorToLevelSequence(Actor);
-
-		UMovieScene3DTransformTrack* TransformTrack = MovieScene->FindTrack<UMovieScene3DTransformTrack>(ObjectBinding);
-		if (!TransformTrack)
+		if (!ObjectBinding.IsValid())
 		{
-			TransformTrack = MovieScene->AddTrack<UMovieScene3DTransformTrack>(ObjectBinding);
-		}
-		else
-		{
-			TransformTrack->RemoveAllAnimationData();
+			return;
 		}
 
+		bool bShouldAppendSection = false;
+		UMovieScene3DTransformTrack* TransformTrack = FindOrAddTrack<UMovieScene3DTransformTrack>(ObjectBinding, bShouldAppendSection);
 		if (!TransformTrack)
 		{
 			return;
 		}
 
 		bool bSectionAdded = false;
-		UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(TransformTrack->FindOrAddSection(0, bSectionAdded));
+		UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(AddSectionToTrack(*TransformTrack, bShouldAppendSection, bSectionAdded));
 		if (!TransformSection)
 		{
 			return;
@@ -530,6 +802,8 @@ namespace UE::Interchange::Private
 		}
 		else if (SubTrack && ClearSubsequenceTrack)
 		{
+			// Recorded before its animation data goes away, so that undo has the previous subsequences to bring back
+			SubTrack->Modify();
 			SubTrack->RemoveAllAnimationData();
 		}
 
@@ -590,12 +864,12 @@ namespace UE::Interchange::Private
 		}
 
 		// Get targeted actor exists
-		AActor* Actor = GetActor(AnimationTrackNode);
+		AActor* Actor = ActorResolver.GetActor(AnimationTrackNode);
 		FString SceneNodeUid;
 
 		if (!Actor || !AnimationTrackNode.GetCustomActorDependencyUid(SceneNodeUid))
 		{
-			UE_LOGF(LogInterchangeImport, Warning, "Cannot find actor for animation track %ls", *AnimationTrackNode.GetDisplayLabel());
+			LogMissingActor(AnimationTrackNode);
 			return;
 		}
 
@@ -627,7 +901,16 @@ namespace UE::Interchange::Private
 			ObjectBinding = BindComponentToLevelSequence(Actor);
 		}
 
-		UMovieSceneSection * Section = FInterchangePropertyTracksHelper::GetInstance().GetSection(MovieScene, AnimationTrackNode, ObjectBinding, PropertyTrack);
+		if(!ObjectBinding.IsValid())
+		{
+			return;
+		}
+
+		FInterchangePropertyTrackPolicy TrackPolicy;
+		TrackPolicy.TrackCollisionHandling = TrackCollisionHandling;
+		TrackPolicy.bAllowCreatingTracks = bAllowCreatingTracks;
+
+		UMovieSceneSection * Section = FInterchangePropertyTracksHelper::GetInstance().GetSection(MovieScene, AnimationTrackNode, ObjectBinding, PropertyTrack, TrackPolicy);
 
 		if(!Section)
 		{
@@ -724,28 +1007,30 @@ namespace UE::Interchange::Private
 		}
 	}
 
-	AActor* FLevelSequenceHelper::GetActor(const UInterchangeAnimationTrackNode& TrackNode)
+	void FLevelSequenceHelper::LogMissingActor(const UInterchangeAnimationTrackNode& TrackNode) const
 	{
-		AActor* Actor = nullptr;
-
+		// Name the source node we tried to match, as that is the name an actor or object binding needs to carry for this
+		// animation to be imported
+		FString SourceNodeName = TrackNode.GetDisplayLabel();
 		FString ActorNodeUid;
 		if (TrackNode.GetCustomActorDependencyUid(ActorNodeUid))
 		{
-			const FString ActorFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ActorNodeUid);
-			const UInterchangeFactoryBaseNode* ActorFactoryNode = Cast<UInterchangeFactoryBaseNode>(NodeContainer.GetNode(ActorFactoryNodeUid));
-
-			if (ActorFactoryNode)
+			if (const UInterchangeBaseNode* SceneNode = NodeContainer.GetNode(ActorNodeUid))
 			{
-				FSoftObjectPath ReferenceObject;
-				ActorFactoryNode->GetCustomReferenceObject(ReferenceObject);
-				if (ReferenceObject.IsValid())
-				{
-					Actor = Cast<AActor>(ReferenceObject.TryLoad());
-				}
+				SourceNodeName = SceneNode->GetDisplayLabel();
 			}
 		}
 
-		return Actor;
+		// When adding animation to an existing sequence the source will usually describe far more than the handful of
+		// things the user wants animated, so an unmatched track is the expected case rather than a problem
+		if (bImportingIntoExistingLevelSequence)
+		{
+			UE_LOGF(LogInterchangeImport, Display, "Skipping the animation of %ls: found no actor to apply it to.", *SourceNodeName);
+		}
+		else
+		{
+			UE_LOGF(LogInterchangeImport, Warning, "Cannot find actor for the animation of %ls", *SourceNodeName);
+		}
 	}
 
 	FGuid FLevelSequenceHelper::BindActorToLevelSequence(AActor* Actor)
@@ -754,6 +1039,12 @@ namespace UE::Interchange::Private
 		FGuid ActorBinding = LevelSequence.FindBindingFromObject(Actor, SharedPlaybackState);
 		if(!ActorBinding.IsValid())
 		{
+			if(!bAllowCreatingBindings)
+			{
+				UE_LOGF(LogInterchangeImport, Display, "Skipping animation for actor %ls because it has no object binding in level sequence %ls and creating bindings is disabled.", *Actor->GetActorLabel(), *LevelSequence.GetName());
+				return FGuid();
+			}
+
 			ActorBinding = MovieScene->AddPossessable(Actor->GetActorLabel(), Actor->GetClass());
 			LevelSequence.BindPossessableObject(ActorBinding, *Actor, Actor->GetWorld());
 		}
@@ -764,14 +1055,31 @@ namespace UE::Interchange::Private
 	FGuid FLevelSequenceHelper::BindComponentToLevelSequence(AActor* Actor)
 	{
 		TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = MovieSceneHelpers::CreateTransientSharedPlaybackState(Actor, &LevelSequence);
-		FGuid ActorBinding = BindActorToLevelSequence(Actor);
 		USceneComponent* Component = Actor->GetDefaultAttachComponent();
+		if(!Component)
+		{
+			return FGuid();
+		}
+
 		FGuid ComponentBinding = LevelSequence.FindBindingFromObject(Component, SharedPlaybackState);
 		if(!ComponentBinding.IsValid())
 		{
+			if(!bAllowCreatingBindings)
+			{
+				UE_LOGF(LogInterchangeImport, Display, "Skipping animation for component %ls because it has no object binding in level sequence %ls and creating bindings is disabled.", *Component->GetReadableName(), *LevelSequence.GetName());
+				return FGuid();
+			}
+
+			// The actor binding is the parent of the component binding, so it has to exist first
+			FGuid ActorBinding = BindActorToLevelSequence(Actor);
+			if(!ActorBinding.IsValid())
+			{
+				return FGuid();
+			}
+
 			ComponentBinding = MovieScene->AddPossessable(Component->GetReadableName(), Component->GetClass());
 
-			if(ActorBinding.IsValid() && ComponentBinding.IsValid())
+			if(ComponentBinding.IsValid())
 			{
 				if(FMovieScenePossessable* ComponentPossessable = MovieScene->FindPossessable(ComponentBinding))
 				{
@@ -817,6 +1125,23 @@ UClass* UInterchangeLevelSequenceFactory::GetFactoryClass() const
 	return ULevelSequence::StaticClass();
 }
 
+UObject* UInterchangeLevelSequenceFactory::GetObjectToReimport(UObject* ReimportObject, const UInterchangeFactoryBaseNode& FactoryNode, const FString& PackageName, const FString& AssetName, const FString& SubPathString)
+{
+#if WITH_EDITOR
+	// Redirecting to the target sequence here is what makes the rest of the import machinery use the target's own
+	// package instead of creating a brand new asset, and what gets it passed back to us as Arguments.ReimportObject
+	if (const UInterchangeLevelSequenceFactoryNode* LevelSequenceFactoryNode = Cast<UInterchangeLevelSequenceFactoryNode>(&FactoryNode))
+	{
+		if (ULevelSequence* TargetLevelSequence = UE::Interchange::Private::GetTargetLevelSequence(LevelSequenceFactoryNode))
+		{
+			return TargetLevelSequence;
+		}
+	}
+#endif
+
+	return Super::GetObjectToReimport(ReimportObject, FactoryNode, PackageName, AssetName, SubPathString);
+}
+
 UInterchangeFactoryBase::FImportAssetResult UInterchangeLevelSequenceFactory::BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeLevelSequenceFactory::BeginImportAsset_GameThread);
@@ -838,12 +1163,6 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeLevelSequenceFactory::Be
 		Arguments.AssetNode->SetSkipNodeImport();
 	};
 
-	if (Arguments.ReimportObject)
-	{
-		CannotReimportMessage();
-		return ImportAssetResult;
-	}
-
 	ULevelSequence* LevelSequence = nullptr;
 	if (!Arguments.AssetNode || !Arguments.AssetNode->GetObjectClass()->IsChildOf(GetFactoryClass()))
 	{
@@ -856,35 +1175,44 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeLevelSequenceFactory::Be
 		return ImportAssetResult;
 	}
 
+	ULevelSequence* TargetLevelSequence = UE::Interchange::Private::GetTargetLevelSequence(FactoryNode);
+	if (!TargetLevelSequence && Arguments.ReimportObject)
+	{
+		CannotReimportMessage();
+		return ImportAssetResult;
+	}
+
 	if (!UE::Interchange::Private::HasActorToUse(Arguments.NodeContainer, FactoryNode))
 	{
 		UE_LOGF(LogInterchangeImport, Warning, "Level sequence asset, %ls, not imported, because all referenced actors are missing.", *FactoryNode->GetDisplayLabel());
 		return ImportAssetResult;
 	}
 
-	UObject* ExistingAsset = Arguments.ReimportObject;
-	if (!ExistingAsset)
+	if (TargetLevelSequence)
 	{
+		// We are adding tracks to content the user already authored, so keep everything that is already in there
+		LevelSequence = TargetLevelSequence;
+	}
+	else
+	{
+		UObject* ExistingAsset = nullptr;
 		FSoftObjectPath ReferenceObject;
 		if (FactoryNode->GetCustomReferenceObject(ReferenceObject))
 		{
 			ExistingAsset = ReferenceObject.TryLoad();
 		}
-	}
 
-	// create a new material or overwrite existing asset, if possible
-	if (!ExistingAsset)
-	{
+		if (ExistingAsset)
+		{
+			// This is a reimport or an override, we are just re-updating the source data
+
+			//TODO: put back the Cast when the LevelSequence will support re-import
+			//LevelSequence = Cast<ULevelSequence>(ExistingAsset);
+			CannotReimportMessage();
+			return ImportAssetResult;
+		}
+
 		LevelSequence = NewObject<ULevelSequence>(Arguments.Parent, *Arguments.AssetName, RF_Public | RF_Standalone);
-	}
-	else
-	{
-		// This is a reimport or an override, we are just re-updating the source data
-
-		//TODO: put back the Cast when the LevelSequence will support re-import
-		//LevelSequence = Cast<ULevelSequence>(ExistingAsset);
-		CannotReimportMessage();
-		return ImportAssetResult;
 	}
 
 	if (!LevelSequence)
@@ -914,19 +1242,6 @@ UObject* UInterchangeLevelSequenceFactory::ImportObjectSourceData(const FImportA
 #else
 	using namespace UE::Interchange;
 
-	// Re-import is not supported yet
-	// Need to talk to the Sequencer team about adding an AssetImportData to ULevelSequence
-	if (Arguments.ReimportObject)
-	{
-		UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
-		Message->SourceAssetName = Arguments.SourceData->GetFilename();
-		Message->DestinationAssetName = Arguments.AssetName;
-		Message->AssetType = ULevelSequence::StaticClass();
-		Message->Text = LOCTEXT("CreateAssetUnsupportedReimport", "Re-import of ULevelSequence not supported yet.");
-
-		return nullptr;
-	}
-
 	if (!Arguments.NodeContainer || !Arguments.AssetNode || !Arguments.AssetNode->GetObjectClass()->IsChildOf(GetFactoryClass()))
 	{
 		return nullptr;
@@ -938,6 +1253,21 @@ UObject* UInterchangeLevelSequenceFactory::ImportObjectSourceData(const FImportA
 		return nullptr;
 	}
 
+	ULevelSequence* TargetLevelSequence = Private::GetTargetLevelSequence(FactoryNode);
+
+	// Re-import is not supported yet
+	// Need to talk to the Sequencer team about adding an AssetImportData to ULevelSequence
+	if (!TargetLevelSequence && Arguments.ReimportObject)
+	{
+		UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
+		Message->SourceAssetName = Arguments.SourceData->GetFilename();
+		Message->DestinationAssetName = Arguments.AssetName;
+		Message->AssetType = ULevelSequence::StaticClass();
+		Message->Text = LOCTEXT("CreateAssetUnsupportedReimport", "Re-import of ULevelSequence not supported yet.");
+
+		return nullptr;
+	}
+
 	Translator = Arguments.Translator;
 	const IInterchangeAnimationPayloadInterface* AnimSequenceTranslatorPayloadInterface = Cast<IInterchangeAnimationPayloadInterface>(Arguments.Translator);
 	if (!AnimSequenceTranslatorPayloadInterface)
@@ -946,27 +1276,34 @@ UObject* UInterchangeLevelSequenceFactory::ImportObjectSourceData(const FImportA
 		return nullptr;
 	}
 
-	UObject* ExistingAsset = UE::Interchange::FFactoryCommon::AsyncFindObject(FactoryNode, GetFactoryClass(), Arguments.Parent, Arguments.AssetName);
-
-	if (!ExistingAsset)
+	ULevelSequence* LevelSequence = TargetLevelSequence;
+	if (!LevelSequence)
 	{
-		UE_LOGF(LogInterchangeImport, Error, "Could not import the LevelSequence asset %ls, because the asset do not exist.", *Arguments.AssetName);
-		return nullptr;
+		UObject* ExistingAsset = UE::Interchange::FFactoryCommon::AsyncFindObject(FactoryNode, GetFactoryClass(), Arguments.Parent, Arguments.AssetName);
+
+		if (!ExistingAsset)
+		{
+			UE_LOGF(LogInterchangeImport, Error, "Could not import the LevelSequence asset %ls, because the asset do not exist.", *Arguments.AssetName);
+			return nullptr;
+		}
+
+		LevelSequence = Cast<ULevelSequence>(ExistingAsset);
+
+		if (!ensure(LevelSequence))
+		{
+			UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
+			Message->SourceAssetName = Arguments.SourceData->GetFilename();
+			Message->DestinationAssetName = Arguments.AssetName;
+			Message->AssetType = ULevelSequence::StaticClass();
+			Message->Text = FText::Format(LOCTEXT("CreateAssetFailed", "Could not create nor find LevelSequence asset {0}."), FText::FromString(Arguments.AssetName));
+			return nullptr;
+		}
+
+		// Initialize() replaces the UMovieScene, so it can only ever run on a sequence we just created
+		LevelSequence->Initialize();
 	}
 
-	ULevelSequence* LevelSequence = Cast<ULevelSequence>(ExistingAsset);
-
-	if (!ensure(LevelSequence))
-	{
-		UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
-		Message->SourceAssetName = Arguments.SourceData->GetFilename();
-		Message->DestinationAssetName = Arguments.AssetName;
-		Message->AssetType = ULevelSequence::StaticClass();
-		Message->Text = FText::Format(LOCTEXT("CreateAssetFailed", "Could not create nor find LevelSequence asset {0}."), FText::FromString(Arguments.AssetName));
-		return nullptr;
-	}
-
-	LevelSequence->Initialize();
+	LevelSequence->Modify();
 
 	Private::FLevelSequenceHelper Helper(*LevelSequence, *FactoryNode, *Arguments.NodeContainer, *AnimSequenceTranslatorPayloadInterface);
 	Helper.PopulateLevelSequence();

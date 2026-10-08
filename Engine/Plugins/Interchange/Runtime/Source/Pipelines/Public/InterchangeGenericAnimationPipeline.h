@@ -4,16 +4,19 @@
 
 #include "CoreMinimal.h"
 #include "InterchangeGenericAssetsPipelineSharedSettings.h"
+#include "InterchangeLevelSequenceFactoryNode.h"
 #include "InterchangePipelineBase.h"
 #include "InterchangeSourceData.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "InterchangeGenericAnimationPipeline.generated.h"
 
 #define UE_API INTERCHANGEPIPELINES_API
 
+class ULevelSequence;
 class UInterchangeAnimationTrackSetNode;
 class UInterchangeMeshNode;
 class UInterchangeSkeletalAnimationTrackNode;
@@ -135,6 +138,32 @@ public:
 	UPROPERTY()
 	FString SourceAnimationName;
 
+	//////	LEVEL_SEQUENCE_CATEGORY Properties //////
+
+	/**
+	 * Level Sequence asset that scene animation tracks should be added to.
+	 * Object bindings that already exist in it are reused when the source scene node matches them.
+	 * Leave this as "None" to create a new Level Sequence asset instead.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (SubCategory = "Level Sequence", EditCondition = "bImportAnimations", AlwaysResetToDefault = "True"))
+	TSoftObjectPtr<ULevelSequence> TargetLevelSequence;
+
+	/** What to do when the object binding an animation track is imported onto already has a track of the same type. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (SubCategory = "Level Sequence", EditCondition = "bImportAnimations", AlwaysResetToDefault = "True"))
+	EInterchangeLevelSequenceTrackCollision TrackCollisionHandling = EInterchangeLevelSequenceTrackCollision::Replace;
+
+	/** Allow the creation of brand new bindings on the TargetLevelSequence. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (SubCategory = "Level Sequence", EditCondition = "bImportAnimations", AlwaysResetToDefault = "True"))
+	bool bAllowCreatingBindings = true;
+
+	/** Allow the creation of new tracks on the bindings of the TargetLevelSequence. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (SubCategory = "Level Sequence", EditCondition = "bImportAnimations", AlwaysResetToDefault = "True"))
+	bool bAllowCreatingTracks = true;
+
+	/** Restricts which actors the scene animation may be bound to, and gives them priority over the actors this import creates. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (SubCategory = "Level Sequence", EditCondition = "bImportAnimations", MetaClass = "/Script/Engine.Actor", AlwaysResetToDefault = "True"))
+	TArray<FSoftObjectPath> BindableActors;
+
 	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
 
 #if WITH_EDITOR
@@ -165,6 +194,10 @@ private:
 	// Set as a property to carry this value over during a duplicate
 	UPROPERTY()
 	bool bSceneImport = false;
+
+	// Set as a property to carry this value over during a duplicate
+	UPROPERTY()
+	bool bLevelSequenceAnimationImport = false;
 
 	UInterchangeBaseNodeContainer* BaseNodeContainer = nullptr;
 	TArray<const UInterchangeSourceData*> SourceDatas;

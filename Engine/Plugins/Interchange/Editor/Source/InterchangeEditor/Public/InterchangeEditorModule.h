@@ -17,4 +17,13 @@ public:
 private:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+	/**
+	 * Sequencer offers importing animation into the opened sequence by calling
+	 * MovieSceneToolHelpers::GetImportAnimationIntoSequenceDelegate, and decides which import entries to show by
+	 * whether that delegate is bound. Binding it is therefore all it takes to replace Sequencer's legacy FBX import
+	 * entries with ours, which is what the Interchange.FeatureFlags.Import.AnimationIntoLevelSequence flag toggles.
+	 */
+	void RegisterSequencerAnimationImport();
+	void UnregisterSequencerAnimationImport();
 };

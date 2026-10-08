@@ -142,6 +142,12 @@ void FSkelMeshRecorderState::FinishRecording()
 /* MovieSceneToolHelpers
  *****************************************************************************/
 
+FOnImportAnimationIntoSequence& MovieSceneToolHelpers::GetImportAnimationIntoSequenceDelegate()
+{
+	static FOnImportAnimationIntoSequence ImportAnimationIntoSequenceDelegate;
+	return ImportAnimationIntoSequenceDelegate;
+}
+
 void MovieSceneToolHelpers::TrimSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time, bool bTrimLeft, bool bDeleteKeys)
 {
 	MovieSceneHelpers::TrimSection(Sections, Time, bTrimLeft, bDeleteKeys);

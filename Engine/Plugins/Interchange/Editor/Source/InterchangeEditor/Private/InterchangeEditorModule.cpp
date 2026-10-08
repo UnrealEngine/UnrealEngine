@@ -13,16 +13,28 @@
 #include "IMessageLogListing.h"
 #include "InterchangeEditorLog.h"
 #include "InterchangeFbxAssetImportDataConverter.h"
+#include "InterchangeFilePickerBase.h"
+#include "InterchangeLevelSequenceFactoryNode.h"
 #include "InterchangeManager.h"
+#include "InterchangeProjectSettings.h"
 #include "InterchangeResetContextMenuExtender.h"
 #include "InterchangePipelineSettingsCacheHandler.h"
+#include "InterchangeResult.h"
+#include "InterchangeSequencerScriptLibrary.h"
+#include "InterchangeSourceData.h"
 #include "IPackageAutoSaver.h"
 #include "LevelEditorSubsystem.h"
+#include "LevelSequence.h"
 #include "MessageLogModule.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "MovieScene.h"
+#include "MovieSceneCommonHelpers.h"
+#include "MovieSceneToolHelpers.h"
 #include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
 #include "UnrealEdGlobals.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
@@ -36,6 +48,13 @@ static FAutoConsoleVariableRef CCvarInterchangeSyncToBrowser(
 	TEXT("Interchange.FeatureFlags.Import.SyncToBrowser"),
 	GInterchangeSyncToBrowser,
 	TEXT("Whether to select the imported assets inside the content browser once the import is done. Disabling this option can prevent the editor from freezing when importing a large number of assets."),
+	ECVF_Default);
+
+static bool GInterchangeImportAnimationIntoLevelSequence = false;
+static FAutoConsoleVariableRef CCvarInterchangeImportAnimationIntoLevelSequence(
+	TEXT("Interchange.FeatureFlags.Import.AnimationIntoLevelSequence"),
+	GInterchangeImportAnimationIntoLevelSequence,
+	TEXT("Whether Sequencer offers importing animation into the opened sequence through Interchange. When enabled, Sequencer's legacy FBX import entries are replaced with entries that go through Interchange instead, which supports every format that has an Interchange translator."),
 	ECVF_Default);
 
 namespace UE::Interchange::InterchangeEditorModule
@@ -111,6 +130,230 @@ namespace UE::Interchange::InterchangeEditorModule
 		}
 	}
 
+
+	FConsoleVariableSinkHandle AnimationImportFeatureFlagSinkHandle;
+
+	bool PickAnimationFile(FString& OutFilename)
+	{
+		const UInterchangeProjectSettings* InterchangeProjectSettings = GetDefault<UInterchangeProjectSettings>();
+
+		UClass* FilePickerClass = InterchangeProjectSettings->FilePickerClass.LoadSynchronous();
+		if (!FilePickerClass)
+		{
+			return false;
+		}
+
+		UInterchangeFilePickerBase* FilePicker = NewObject<UInterchangeFilePickerBase>(GetTransientPackage(), FilePickerClass, NAME_None, RF_NoFlags);
+		if (!FilePicker)
+		{
+			return false;
+		}
+
+		FInterchangeFilePickerParameters Parameters;
+		Parameters.bAllowMultipleFiles = false;
+		Parameters.bShowAllFactoriesExtension = false;
+		Parameters.Title = LOCTEXT("ImportAnimationFilePickerTitle", "Import animation into level sequence from...");
+
+		TArray<FString> Filenames;
+		if (!FilePicker->ScriptedFilePickerForTranslatorAssetType(EInterchangeTranslatorAssetType::Animations, Parameters, Filenames) || Filenames.IsEmpty())
+		{
+			return false;
+		}
+
+		OutFilename = Filenames[0];
+		return FPaths::FileExists(OutFilename);
+	}
+
+	/**
+	 * Resolves the object bindings the user selected in Sequencer down to the actors the animation may be bound to.
+	 * Bindings that resolve to no object at all are simply absent from the result: a spawnable that is not currently
+	 * spawned is the common case, and there is no actor for the animation to go onto until it is.
+	 */
+	void GatherBindableActors(const FMovieSceneAnimationImportTarget& Target, TArray<AActor*>& OutActors)
+	{
+		if (Target.ObjectBindings.IsEmpty() || !Target.World || !Target.Sequence)
+		{
+			return;
+		}
+
+		TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = MovieSceneHelpers::CreateTransientSharedPlaybackState(Target.World, Target.Sequence);
+		const UE::UniversalObjectLocator::FResolveParams ResolveParams{Target.World};
+
+		for (const FGuid& ObjectBinding : Target.ObjectBindings)
+		{
+			TArray<UObject*, TInlineAllocator<1>> BoundObjects;
+			Target.Sequence->LocateBoundObjects(ObjectBinding, ResolveParams, SharedPlaybackState, BoundObjects);
+
+			for (UObject* BoundObject : BoundObjects)
+			{
+				// A component binding still identifies its owning actor, and the factory works in terms of actors
+				AActor* Actor = Cast<AActor>(BoundObject);
+				if (!Actor && BoundObject)
+				{
+					Actor = BoundObject->GetTypedOuter<AActor>();
+				}
+
+				if (Actor)
+				{
+					OutActors.AddUnique(Actor);
+				}
+			}
+		}
+	}
+
+	enum class EAnimationImportResult
+	{
+		Imported,
+		/** The import ran but wrote nothing, either because nothing matched or because the user cancelled the dialog */
+		NothingImported,
+		/** None of the object bindings the user picked resolve to an actor, so there is nothing to import onto */
+		NothingToImportOnto,
+		Failed
+	};
+
+	void ShowAnimationImportNotification(EAnimationImportResult Outcome, const FString& Filename, const FString& LevelSequenceName)
+	{
+		if (FApp::IsUnattended() || GIsRunningUnattendedScript || GIsAutomationTesting)
+		{
+			return;
+		}
+
+		FText Message;
+		SNotificationItem::ECompletionState CompletionState = SNotificationItem::CS_Success;
+		switch (Outcome)
+		{
+			case EAnimationImportResult::Imported: // Intended fallthorugh: No need to send a separate toast on an "OK" case
+			case EAnimationImportResult::NothingImported:
+				return;
+
+			case EAnimationImportResult::NothingToImportOnto:
+				Message = FText::Format(
+					LOCTEXT(
+						"ImportAnimationNothingToImportOnto",
+						"None of the selected object bindings of {0} resolve to an actor in the level, so there is nothing to import animation onto."
+					),
+					FText::FromString(LevelSequenceName)
+				);
+				CompletionState = SNotificationItem::CS_None;
+				break;
+
+			case EAnimationImportResult::Failed:
+				Message = FText::Format(
+					LOCTEXT("ImportAnimationFailed", "Failed to import animation from {0}."),
+					FText::FromString(FPaths::GetCleanFilename(Filename))
+				);
+				CompletionState = SNotificationItem::CS_Fail;
+				break;
+		}
+
+		FNotificationInfo Info{Message};
+		Info.ExpireDuration = 5.0f;
+		FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(CompletionState);
+	}
+
+	/** Serves Sequencer's "Import..." entries: picks a file, then imports onto the requested bindings. */
+	bool HandleSequencerImportRequest(const FMovieSceneAnimationImportTarget& Target)
+	{
+		ULevelSequence* TargetLevelSequence = Cast<ULevelSequence>(Target.Sequence);
+		UMovieScene* TargetMovieScene = TargetLevelSequence ? TargetLevelSequence->GetMovieScene() : nullptr;
+		if (!TargetMovieScene)
+		{
+			return false;
+		}
+
+		TArray<AActor*> BindableActors;
+		GatherBindableActors(Target, BindableActors);
+
+		// The bindings the caller listed are what says the import must stay on them. How many of them resolved to an
+		// actor says nothing about that: a broken binding or an unspawned spawnable resolves to none, and reading that as
+		// "no restriction" would add bindings that were never asked for
+		const bool bAllowCreatingBindings = Target.ObjectBindings.IsEmpty();
+		constexpr bool bAllowCreatingTracks = true;
+
+		if (!Target.ObjectBindings.IsEmpty() && BindableActors.IsEmpty())
+		{
+			// With no actor to restrict the import to, it would fall back to matching the source against every binding of
+			// the sequence by name, which is not what was asked for. There is also nothing left to import onto anyway
+			UE_LOGF(
+				LogInterchangeEditor,
+				Warning,
+				"Cannot import animation onto the %d selected object binding(s) of level sequence %ls because none of them resolve to an actor in the level.",
+				Target.ObjectBindings.Num(),
+				*TargetLevelSequence->GetName()
+			);
+			ShowAnimationImportNotification(EAnimationImportResult::NothingToImportOnto, FString{}, TargetLevelSequence->GetName());
+			return false;
+		}
+
+		FString Filename;
+		if (!PickAnimationFile(Filename))
+		{
+			return false;
+		}
+
+		// The equivalent legacy FBX entries let the user review the import options, so we do the same
+		constexpr bool bShowImportDialog = true;
+
+		// Adding anything to the sequence regenerates this, which is the only way to tell an import that did nothing
+		// apart from one where the user cancelled the options dialog
+		const FGuid SignatureBeforeImport = TargetMovieScene->GetSignature();
+
+		const bool bSuccess = UInterchangeSequencerScriptLibrary::ImportAnimationIntoLevelSequence(
+			TargetLevelSequence,
+			Filename,
+			BindableActors,
+			EInterchangeLevelSequenceTrackCollision::Replace,
+			bAllowCreatingBindings,
+			bAllowCreatingTracks,
+			bShowImportDialog
+		);
+
+		const bool bSequenceChanged = TargetMovieScene->GetSignature() != SignatureBeforeImport;
+
+		EAnimationImportResult Outcome = EAnimationImportResult::Failed;
+		if (bSuccess)
+		{
+			Outcome = bSequenceChanged ? EAnimationImportResult::Imported : EAnimationImportResult::NothingImported;
+		}
+		ShowAnimationImportNotification(Outcome, Filename, TargetLevelSequence->GetName());
+
+		// This is what tells Sequencer to refresh, which it needs whenever the sequence changed, even if the import failed
+		// partway through
+		return bSequenceChanged;
+	}
+
+	FDelegateHandle AnimationImportDelegateHandle;
+
+	void UnbindAnimationImportHandler()
+	{
+		FOnImportAnimationIntoSequence& ImportDelegate = MovieSceneToolHelpers::GetImportAnimationIntoSequenceDelegate();
+		
+		// Only ever unbinds the handler we installed ourselves, leaving one that anything else bound in its place alone
+		if (AnimationImportDelegateHandle.IsValid() && ImportDelegate.GetHandle() == AnimationImportDelegateHandle)
+		{
+			ImportDelegate.Unbind();
+		}
+
+		AnimationImportDelegateHandle.Reset();
+	}
+
+	void ApplyAnimationImportFeatureFlag()
+	{
+		FOnImportAnimationIntoSequence& ImportDelegate = MovieSceneToolHelpers::GetImportAnimationIntoSequenceDelegate();
+
+		if (GInterchangeImportAnimationIntoLevelSequence)
+		{
+			if (!ImportDelegate.IsBound())
+			{
+				ImportDelegate.BindStatic(&HandleSequencerImportRequest);
+				AnimationImportDelegateHandle = ImportDelegate.GetHandle();
+			}
+		}
+		else
+		{
+			UnbindAnimationImportHandler();
+		}
+	}
 
 	FConsoleVariableSinkHandle InterchangeResetCVarSinkHandle;
 	void HandleInterchangeResetEnabledConsoleVarChanged()
@@ -311,16 +554,38 @@ void FInterchangeEditorModule::StartupModule()
 
 	FInterchangeResetContextMenuExtender::SetupLevelEditorContextMenuExtender();
 	FCoreDelegates::OnPreExit.AddStatic(FInterchangePipelineSettingsCacheHandler::ShutdownCacheHandler);
+
+	RegisterSequencerAnimationImport();
 }
 
 void FInterchangeEditorModule::ShutdownModule()
 {
+	UnregisterSequencerAnimationImport();
+
 	FInterchangeResetContextMenuExtender::RemoveLevelEditorContextMenuExtender();
 
 	{
 		using namespace UE::Interchange::InterchangeEditorModule;
 		IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(InterchangeResetCVarSinkHandle);
 	}
+}
+
+void FInterchangeEditorModule::RegisterSequencerAnimationImport()
+{
+	using namespace UE::Interchange::InterchangeEditorModule;
+
+	AnimationImportFeatureFlagSinkHandle = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(
+		FConsoleCommandDelegate::CreateStatic(&ApplyAnimationImportFeatureFlag)
+	);
+	ApplyAnimationImportFeatureFlag();
+}
+
+void FInterchangeEditorModule::UnregisterSequencerAnimationImport()
+{
+	using namespace UE::Interchange::InterchangeEditorModule;
+
+	IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(AnimationImportFeatureFlagSinkHandle);
+	UnbindAnimationImportHandler();
 }
 
 IMPLEMENT_MODULE(FInterchangeEditorModule, InterchangeEditor)

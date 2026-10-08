@@ -155,6 +155,9 @@ namespace UE
 			 * ReimportObject can be from a previous import but not through Interchange
 			 */
 			bool bIsReimport = false;
+
+			/** Context the pipelines are adjusted for. If None, the context is picked from the import type and whether it is a reimport. */
+			EInterchangePipelineContext PipelineContextOverride = EInterchangePipelineContext::None;
 		};
 
 		class FImportResult : protected FGCObject
@@ -517,6 +520,13 @@ struct FImportAssetParameters
 	// Adding overrides tells Interchange to use the specific custom set of pipelines instead of letting the user or the system choose.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange|ImportAsset", meta = (AllowedClasses = "/Script/InterchangeCore.InterchangePipelineBase, /Script/InterchangeEngine.InterchangeBlueprintPipelineBase, /Script/InterchangeEngine.InterchangePythonPipelineAsset"))
 	TArray<FSoftObjectPath> OverridePipelines;
+
+	// Context the pipelines are adjusted for. Set this when the import is a specialized operation rather than a plain
+	// asset or scene import, so that the pipelines can configure themselves accordingly. Leave it as None to let
+	// Interchange pick the context that matches the import it is performing.
+	// Not exposed to scripting, as EInterchangePipelineContext is not a BlueprintType.
+	UPROPERTY(EditAnywhere, Category = "Interchange|ImportAsset")
+	EInterchangePipelineContext PipelineContextOverride = EInterchangePipelineContext::None;
 
 	//Level to import into when doing a scene import.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange|ImportAsset")

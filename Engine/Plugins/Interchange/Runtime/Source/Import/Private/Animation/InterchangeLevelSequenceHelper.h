@@ -4,6 +4,7 @@
 
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeImportLog.h"
+#include "InterchangeLevelSequenceFactoryNode.h"
 
 #include "UObject/ObjectRedirector.h"
 
@@ -46,11 +47,19 @@ namespace UE::Interchange::Private
 		}
 	}
 
+	/** How an imported property track is allowed to interact with what the object binding already has. */
+	struct FInterchangePropertyTrackPolicy
+	{
+		EInterchangeLevelSequenceTrackCollision TrackCollisionHandling = EInterchangeLevelSequenceTrackCollision::Replace;
+		bool bAllowCreatingTracks = true;
+	};
+
 	struct FInterchangePropertyTracksHelper
 	{
 		static FInterchangePropertyTracksHelper& GetInstance();
 
-		UMovieSceneSection* GetSection(UMovieScene* MovieScene, const UInterchangeAnimationTrackNode& AnimationTrackNode, const FGuid& ObjectBinding, EInterchangePropertyTracks Property) const;
+		/** Returns the section to write the imported animation into, or nullptr when the animation should be discarded. */
+		UMovieSceneSection* GetSection(UMovieScene* MovieScene, const UInterchangeAnimationTrackNode& AnimationTrackNode, const FGuid& ObjectBinding, EInterchangePropertyTracks Property, const FInterchangePropertyTrackPolicy& Policy) const;
 
 	private:
 		FInterchangePropertyTracksHelper();

@@ -388,7 +388,8 @@ void UInterchangeGenericTexturePipeline::AdjustSettingsForContext(const FInterch
 		|| ContextParams.ContextType == EInterchangePipelineContext::AssetAlternateSkinningImport
 		|| ContextParams.ContextType == EInterchangePipelineContext::AssetAlternateSkinningReimport
 		|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetImport
-		|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetReImport)
+		|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetReImport
+		|| ContextParams.ContextType == EInterchangePipelineContext::LevelSequenceAnimationImport)
 	{
 		bImportTextures = false;
 		HideCategories.Add(UInterchangeGenericTexturePipeline::GetPipelineCategory(nullptr));

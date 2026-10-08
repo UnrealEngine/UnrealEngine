@@ -202,6 +202,15 @@ void UInterchangeGenericAnimationPipeline::AdjustSettingsForContext(const FInter
 	bSceneImport = ContextParams.ContextType == EInterchangePipelineContext::SceneImport
 				|| ContextParams.ContextType == EInterchangePipelineContext::SceneReimport;
 
+	bLevelSequenceAnimationImport = ContextParams.ContextType == EInterchangePipelineContext::LevelSequenceAnimationImport;
+	if (bLevelSequenceAnimationImport)
+	{
+		// We are only here to fill in scene animation tracks on an existing LevelSequence, so nothing skeletal applies
+		bImportAnimations = true;
+		CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Reset();
+		CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = false;
+	}
+
 	if (ContextParams.ContextType == EInterchangePipelineContext::AssetCustomLODImport
 		|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomLODReimport
 		|| ContextParams.ContextType == EInterchangePipelineContext::AssetAlternateSkinningImport
@@ -388,6 +397,26 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 
 			SceneNode->SetCustomAnimationAssetUidToPlay(SkeletalAnimationNodeUid);
 		}
+	}
+
+	if (bLevelSequenceAnimationImport)
+	{
+		//We only want the scene animation tracks, and only inside the target LevelSequence. Without a target the factory
+		//would create a new LevelSequence asset instead, which this context must never do
+		if (TargetLevelSequence.IsNull())
+		{
+			UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericAnimationPipeline: Not importing any animation because no target level sequence was set.");
+			return;
+		}
+
+		for (UInterchangeAnimationTrackSetNode* TrackSetNode : TrackSetNodes)
+		{
+			if (TrackSetNode)
+			{
+				CreateLevelSequenceFactoryNode(*TrackSetNode);
+			}
+		}
+		return;
 	}
 
 	if (!bSceneImport)
@@ -662,6 +691,23 @@ void UInterchangeGenericAnimationPipeline::CreateLevelSequenceFactoryNode(UInter
 	if (TranslatedNode.GetCustomFrameRate(FrameRate))
 	{
 		FactoryNode->SetCustomFrameRate(FrameRate);
+	}
+
+	if (!TargetLevelSequence.IsNull())
+	{
+		FactoryNode->SetTargetLevelSequence(TargetLevelSequence.ToSoftObjectPath());
+	}
+	FactoryNode->SetTrackCollisionHandling(TrackCollisionHandling);
+	FactoryNode->SetAllowCreatingBindings(bAllowCreatingBindings);
+	FactoryNode->SetAllowCreatingTracks(bAllowCreatingTracks);
+	for (const FSoftObjectPath& BindableActor : BindableActors)
+	{
+		//Skip the empty entries the array editor leaves behind, so that a list of nothing but those doesn't end up
+		//restricting the import to no actor at all
+		if (!BindableActor.IsNull())
+		{
+			FactoryNode->AddBindableActor(BindableActor.ToString());
+		}
 	}
 
 	UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(&TranslatedNode, FactoryNode, false);

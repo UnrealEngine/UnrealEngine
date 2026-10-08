@@ -726,14 +726,17 @@ void UE::Interchange::FImportAsyncHelper::AdjustPipelineSettingFromTaskContext(U
 	
 	Pipeline->SetFromReimportOrOverride(TaskData.bIsOverride || TaskData.bIsReimport);
 
-	EInterchangePipelineContext Context;
-	if (TaskData.bIsReimport)
+	EInterchangePipelineContext Context = TaskData.PipelineContextOverride;
+	if (Context == EInterchangePipelineContext::None)
 	{
-		Context = bImportScene ? EInterchangePipelineContext::SceneReimport : EInterchangePipelineContext::AssetReimport;
-	}
-	else
-	{
-		Context = bImportScene ? EInterchangePipelineContext::SceneImport : EInterchangePipelineContext::AssetImport;
+		if (TaskData.bIsReimport)
+		{
+			Context = bImportScene ? EInterchangePipelineContext::SceneReimport : EInterchangePipelineContext::AssetReimport;
+		}
+		else
+		{
+			Context = bImportScene ? EInterchangePipelineContext::SceneImport : EInterchangePipelineContext::AssetImport;
+		}
 	}
 
 	Pipeline->ContentImportPath = ContentBasePath;
@@ -2087,6 +2090,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	TaskData.DestinationName = ImportAssetParameters.DestinationName;
 	TaskData.bReplaceExisting = ImportAssetParameters.bReplaceExisting;
 	TaskData.bIsOverride = ImportAssetParameters.OverridePipelines.Num() > 0;
+	TaskData.PipelineContextOverride = ImportAssetParameters.PipelineContextOverride;
 	
 	TaskData.ReimportObject = ImportAssetParameters.ReimportAsset;
 	TaskData.bIsReimport = OriginalAssetImportData && OriginalAssetImportData->GetPipelines().Num() > 0;

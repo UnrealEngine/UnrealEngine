@@ -9,6 +9,7 @@
 UInterchangeLevelSequenceFactoryNode::UInterchangeLevelSequenceFactoryNode()
 {
 	CustomAnimationTrackUids.Initialize(Attributes, TEXT("AnimationTrackUids"));
+	BindableActors.Initialize(Attributes, TEXT("BindableActors"));
 }
 
 UClass* UInterchangeLevelSequenceFactoryNode::GetObjectClass() const
@@ -49,4 +50,54 @@ bool UInterchangeLevelSequenceFactoryNode::GetCustomFrameRate(float& AttributeVa
 bool UInterchangeLevelSequenceFactoryNode::SetCustomFrameRate(const float& AttributeValue)
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(FrameRate, float);
+}
+
+bool UInterchangeLevelSequenceFactoryNode::SetTargetLevelSequence(const FSoftObjectPath& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(TargetLevelSequence, FSoftObjectPath);
+}
+
+bool UInterchangeLevelSequenceFactoryNode::GetTargetLevelSequence(FSoftObjectPath& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(TargetLevelSequence, FSoftObjectPath);
+}
+
+bool UInterchangeLevelSequenceFactoryNode::SetTrackCollisionHandling(const EInterchangeLevelSequenceTrackCollision& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(TrackCollisionHandling, EInterchangeLevelSequenceTrackCollision);
+}
+
+bool UInterchangeLevelSequenceFactoryNode::GetTrackCollisionHandling(EInterchangeLevelSequenceTrackCollision& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(TrackCollisionHandling, EInterchangeLevelSequenceTrackCollision);
+}
+
+bool UInterchangeLevelSequenceFactoryNode::SetAllowCreatingBindings(const bool& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AllowCreatingBindings, bool);
+}
+
+bool UInterchangeLevelSequenceFactoryNode::GetAllowCreatingBindings(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AllowCreatingBindings, bool);
+}
+
+bool UInterchangeLevelSequenceFactoryNode::SetAllowCreatingTracks(const bool& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AllowCreatingTracks, bool);
+}
+
+bool UInterchangeLevelSequenceFactoryNode::GetAllowCreatingTracks(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AllowCreatingTracks, bool);
+}
+
+bool UInterchangeLevelSequenceFactoryNode::AddBindableActor(const FString& ActorObjectPath)
+{
+	return BindableActors.AddItem(ActorObjectPath);
+}
+
+void UInterchangeLevelSequenceFactoryNode::GetBindableActors(TArray<FString>& OutActorObjectPaths) const
+{
+	BindableActors.GetItems(OutActorObjectPaths);
 }

@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"InterchangeEngine",
 					"InterchangeFactoryNodes",
 					"InterchangeNodes",
+					"LevelSequence",
 				}
 			);
 
@@ -33,7 +34,6 @@ namespace UnrealBuildTool.Rules
 					"ImageCore",
 					"InputCore",
 					"InterchangeImport",
-					"LevelSequence",
 					"Slate",
 					"SlateCore",
 					"VariantManagerContent",
