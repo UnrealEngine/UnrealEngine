@@ -5,6 +5,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Math/IntPoint.h"
+#include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
 struct FImage;
@@ -65,9 +66,14 @@ public:
 	 *
 	 * Out-of-range times clamp into the declared duration, so a container declaring none fails
 	 * such a request rather than approximating it.
+	 *
+	 * ShouldAbort is polled between decoded samples, not merely between requested frames: a single
+	 * seek can walk thousands of samples, so a coarser check would leave a caller waiting on work
+	 * it has already abandoned. Returning true makes this call fail with an error naming the
+	 * abort; it does not produce a partial frame.
 	 */
 	virtual bool ReadFrameAt(double InTimeSeconds, FImage& OutImage,
-		double& OutActualTimeSeconds, FString& OutError) = 0;
+		double& OutActualTimeSeconds, TFunctionRef<bool()> ShouldAbort, FString& OutError) = 0;
 
 	/** Creates a reader for this platform, or nullptr where none exists. */
 	[[nodiscard]] static TUniquePtr<IVideoFrameReader> Create();

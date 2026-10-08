@@ -2,10 +2,14 @@
 
 #include "VideoInternal.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/Thread.h"
 #include "IImageWrapperModule.h"
 #include "ImageCore.h"
+#include "Logging/LogMacros.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Casts.h"
@@ -20,6 +24,8 @@
 #include "Templates/UniquePtr.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImageArray.h"
 #include "UObject/StrongObjectPtr.h"
+
+#include <atomic>
 
 namespace UE::MediaToolset::Private
 {
@@ -304,21 +310,8 @@ namespace UE::MediaToolset::Private
 		return 0.0;
 	}
 
-	static TWeakPtr<FMediaRequest> ActiveVideo;
-#if WITH_DEV_AUTOMATION_TESTS
-	static TFunction<TUniquePtr<IVideoFrameReader>()> ReaderFactoryForTesting;
-	void SetVideoReaderFactoryForTesting(TFunction<TUniquePtr<IVideoFrameReader>()> Factory)
-	{
-		// A test whose request never completes still runs its teardown. Aborting here would
-		// take the process down and discard the report naming the test that hung, so the
-		// swap is refused and surfaced instead.
-		if (!ensure(!ActiveVideo.IsValid()))
-		{
-			return;
-		}
-		ReaderFactoryForTesting = MoveTemp(Factory);
-	}
-#endif
+	static const TCHAR* const VideoCanceledError = TEXT("Video read was canceled.");
+	static const TCHAR* const VideoUnfinishedError = TEXT("The video operation stopped before it produced a result.");
 
 	static bool EncodeFrame(
 		FImage& Frame,
@@ -336,7 +329,8 @@ namespace UE::MediaToolset::Private
 			FImageCore::ResizeImageAllocDest(Frame, Resized, FMath::Max(1, FMath::RoundToInt32(Frame.SizeX * Scale)), FMath::Max(1, FMath::RoundToInt32(Frame.SizeY * Scale)), Frame.Format, Frame.GammaSpace);
 			Frame = MoveTemp(Resized);
 		}
-		IImageWrapperModule* ImageWrapper = FModuleManager::LoadModulePtr<IImageWrapperModule>("ImageWrapper");
+		// Looked up, not loaded: StartVideoRequest brought the module up on the game thread.
+		IImageWrapperModule* ImageWrapper = FModuleManager::GetModulePtr<IImageWrapperModule>("ImageWrapper");
 		TArray64<uint8> Encoded;
 		if (!ImageWrapper || !ImageWrapper->CompressImage(Encoded, EImageFormat::JPEG, Frame, 90))
 		{
@@ -349,6 +343,247 @@ namespace UE::MediaToolset::Private
 		return true;
 	}
 
+	/**
+	 * Everything one video operation needs, copied out of the dispatching call so the worker reads
+	 * no game-thread state for the whole of its run.
+	 */
+	struct FVideoWorkInput
+	{
+		FString Path;
+		EVideoOperation Operation = EVideoOperation::Info;
+		double Start = 0.0;
+		double End = 0.0;
+		int32 MaxFrames = 1;
+		int32 MaxEdge = 512;
+	};
+
+	/** One video operation's finished output, handed to the game thread as a single message. */
+	struct FVideoWorkOutput
+	{
+		FMediaVideoInfo Info;
+		TArray<FToolsetImage> Images;
+		FString Error;
+	};
+
+	/**
+	 * The state one video operation's worker and the game thread share.
+	 *
+	 * Cancellation is polled by the worker rather than pushed to it, and the decoded output is
+	 * handed over by the worker's last write: Output is complete before bWorkerFinished is stored,
+	 * and the game thread reads it only once the worker has either signalled it or been joined.
+	 *
+	 * UAsyncFunctionResult runs its own claim over the same completion, so nothing here needs to
+	 * arbitrate one.
+	 */
+	struct FVideoWorkerState
+	{
+		std::atomic<bool> bCancellationRequested{false};
+		std::atomic<bool> bWorkerFinished{false};
+		FVideoWorkOutput Output;
+	};
+
+	/**
+	 * The admitted video operation, identified by the state its request and worker share.
+	 *
+	 * Weak, so a request destroyed without releasing admission cannot hold it for ever. Released
+	 * ahead of the completion broadcast, so a caller starting another operation from inside that
+	 * broadcast is not refused on behalf of work that has finished.
+	 */
+	static TWeakPtr<FVideoWorkerState, ESPMode::ThreadSafe> ActiveVideo;
+
+	/**
+	 * Releases admission if Worker still holds it.
+	 *
+	 * Conditional so that an unconditional reset here cannot clear admission a successor holds and
+	 * hand a second concurrent operation to a third caller.
+	 */
+	static void ReleaseVideoAdmission(const TSharedRef<FVideoWorkerState, ESPMode::ThreadSafe>& Worker)
+	{
+		check(IsInGameThread());
+		if (Worker == ActiveVideo)
+		{
+			ActiveVideo.Reset();
+		}
+	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	static TOptional<EVideoWorkerDispatch> VideoWorkerDispatchForTesting;
+	void SetVideoWorkerDispatchForTesting(TOptional<EVideoWorkerDispatch> Dispatch)
+	{
+		check(IsInGameThread());
+		VideoWorkerDispatchForTesting = Dispatch;
+	}
+#endif
+
+	/**
+	 * Where this request's work is to run.
+	 *
+	 * A platform without threads decodes on the calling thread, which blocks it for the length of
+	 * the operation.
+	 */
+	static EVideoWorkerDispatch ChooseVideoWorkerDispatch()
+	{
+#if WITH_DEV_AUTOMATION_TESTS
+		if (VideoWorkerDispatchForTesting.IsSet())
+		{
+			return VideoWorkerDispatchForTesting.GetValue();
+		}
+#endif
+		return FPlatformProcess::SupportsMultithreading() ? EVideoWorkerDispatch::Thread : EVideoWorkerDispatch::Inline;
+	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	static TFunction<TUniquePtr<IVideoFrameReader>()> ReaderFactoryForTesting;
+	void SetVideoReaderFactoryForTesting(TFunction<TUniquePtr<IVideoFrameReader>()> Factory)
+	{
+		// A test whose request never completes still runs its teardown. Aborting here would
+		// take the process down and discard the report naming the test that hung, so the
+		// swap is refused and surfaced instead.
+		//
+		// Admission is what guards the reader the factory builds. Thread liveness is a separate
+		// question, and AreRequestsIdle() is where it is answered.
+		if (!ensure(!ActiveVideo.IsValid()))
+		{
+			return;
+		}
+		ReaderFactoryForTesting = MoveTemp(Factory);
+	}
+#endif
+
+	/**
+	 * Runs one video operation to completion on the calling thread.
+	 *
+	 * The reader is a local, so the COM apartment and Media Foundation references Open takes are
+	 * released before this returns, on the one thread that may release them. ShouldAbort is
+	 * checked before each frame and handed to the reader, which polls it between decoded samples.
+	 */
+	static FVideoWorkOutput DecodeVideo(const FVideoWorkInput& Input, TFunctionRef<bool()> ShouldAbort)
+	{
+		FVideoWorkOutput Output;
+		if (ShouldAbort())
+		{
+			Output.Error = VideoCanceledError;
+			return Output;
+		}
+
+		TUniquePtr<IVideoFrameReader> Reader;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MediaToolset_OpenVideo);
+#if WITH_DEV_AUTOMATION_TESTS
+			Reader = ReaderFactoryForTesting ? ReaderFactoryForTesting() : IVideoFrameReader::Create();
+#else
+			Reader = IVideoFrameReader::Create();
+#endif
+			if (!Reader)
+			{
+				Output.Error = TEXT("Video decoding is not available on this platform.");
+				return Output;
+			}
+			if (!Reader->Open(Input.Path, Output.Error))
+			{
+				if (Output.Error.IsEmpty())
+				{
+					Output.Error = TEXT("The video could not be opened.");
+				}
+				return Output;
+			}
+		}
+
+		const FVideoFileInfo& Info = Reader->GetInfo();
+		if (Input.Operation == EVideoOperation::Info)
+		{
+			Output.Info.DurationSeconds = Info.DurationSeconds;
+			Output.Info.Width = Info.Dimensions.X;
+			Output.Info.Height = Info.Dimensions.Y;
+			Output.Info.FrameRate = Info.FrameRate;
+			Output.Info.FrameCount = Info.FrameCount;
+			Output.Info.bHasAudio = Info.bHasAudio;
+			Output.Info.VideoCodec = Info.VideoCodec;
+			return Output;
+		}
+
+		double Start = Input.Start;
+		double End = Input.End;
+		if (Input.Operation == EVideoOperation::Skim)
+		{
+			if (Info.DurationSeconds <= 0.0)
+			{
+				Output.Error = TEXT("The video reports a zero-length duration.");
+				return Output;
+			}
+			Start = 0.0;
+			End = Info.DurationSeconds;
+		}
+		TArray<double> Times;
+		if (!MakeSampleTimes(Start, End, Info.DurationSeconds, Info.FrameRate, Input.MaxFrames, Times, Output.Error))
+		{
+			return Output;
+		}
+
+		TOptional<double> PreviousTime;
+		for (const double Time : Times)
+		{
+			if (ShouldAbort())
+			{
+				Output.Error = VideoCanceledError;
+				return Output;
+			}
+			TRACE_CPUPROFILER_EVENT_SCOPE(MediaToolset_DecodeFrame);
+			FImage Frame;
+			double ActualTime = 0.0;
+			if (!Reader->ReadFrameAt(Time, Frame, ActualTime, ShouldAbort, Output.Error))
+			{
+				if (Output.Error.IsEmpty())
+				{
+					Output.Error = TEXT("The video frame could not be decoded.");
+				}
+				return Output;
+			}
+			if (!PreviousTime.IsSet() || ActualTime != PreviousTime.GetValue())
+			{
+				FToolsetImage Image;
+				if (!EncodeFrame(Frame, Input.MaxEdge, ActualTime, Image, Output.Error))
+				{
+					return Output;
+				}
+				PreviousTime = ActualTime;
+				Output.Images.Add(MoveTemp(Image));
+			}
+		}
+		return Output;
+	}
+
+	static void RunVideoWorker(
+		const FVideoWorkInput& Input,
+		const TSharedRef<FVideoWorkerState, ESPMode::ThreadSafe>& Worker)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MediaToolset_VideoWorker);
+		auto ShouldAbort = [&Worker]() { return Worker->bCancellationRequested.load(); };
+		FVideoWorkOutput Output = DecodeVideo(Input, ShouldAbort);
+		if (!Output.Error.IsEmpty())
+		{
+			// An abort is reported as one rather than as whichever step happened to notice it.
+			Output.Images.Reset();
+			if (ShouldAbort())
+			{
+				Output.Error = VideoCanceledError;
+			}
+		}
+		Worker->Output = MoveTemp(Output);
+		// Hand over and exit. Waiting for the game thread here would deadlock against a shutdown
+		// drain that is itself waiting inside Join for this thread to exit.
+		Worker->bWorkerFinished.store(true);
+	}
+
+	/**
+	 * One video operation, decoded end to end off the dispatching call and, where the platform has
+	 * threads, off the game thread entirely.
+	 *
+	 * The work is started from the first Tick() rather than from the dispatching call, so a request
+	 * cancelled before then costs nothing at all. Tick() then waits for the worker to signal that
+	 * it has finished, joins it and publishes what it produced; a shutdown that runs out of
+	 * patience joins through Drain() instead.
+	 */
 	class FVideoRequest final : public FMediaRequest
 	{
 	public:
@@ -360,144 +595,168 @@ namespace UE::MediaToolset::Private
 			int32 InMaxFrames,
 			int32 InMaxEdge,
 			UAsyncFunctionResult* InResult)
-			: Path(InPath)
-			, Operation(InOperation)
-			, Start(InStart)
-			, End(InEnd)
-			, MaxFrames(FMath::Clamp(InMaxFrames, 1, 30))
-			, MaxEdge(FMath::Clamp(InMaxEdge, 64, 1568))
+			: Input{InPath, InOperation, InStart, InEnd, FMath::Clamp(InMaxFrames, 1, 30), FMath::Clamp(InMaxEdge, 64, 1568)}
 			, Result(InResult)
+			, Worker(MakeShared<FVideoWorkerState, ESPMode::ThreadSafe>())
 		{
+		}
+
+		const TSharedRef<FVideoWorkerState, ESPMode::ThreadSafe>& GetWorkerState() const
+		{
+			return Worker;
+		}
+
+		virtual ~FVideoRequest() override
+		{
+			check(IsInGameThread());
+			// Must leave no joinable thread behind, because FThread asserts when it is destroyed
+			// while still joinable, and must not block on a decode nobody is waiting for.
+			Worker->bCancellationRequested.store(true);
+			JoinWorker();
 		}
 
 		virtual bool Tick() override
 		{
 			check(IsInGameThread());
-			if (bFinished)
+			if (bRetired)
 			{
 				return false;
 			}
-			if (bCanceled || Result->IsCanceled())
+			if (CanTouchResultObject() && Result->IsCanceled())
 			{
-				return Fail(TEXT("Video read was canceled."));
+				Cancel();
 			}
-			if (!Reader)
+			if (!bWorkerStarted)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(MediaToolset_OpenVideo);
-#if WITH_DEV_AUTOMATION_TESTS
-				Reader = ReaderFactoryForTesting ? ReaderFactoryForTesting() : IVideoFrameReader::Create();
-#else
-				Reader = IVideoFrameReader::Create();
-#endif
-				if (!Reader)
+				if (Worker->bCancellationRequested.load())
 				{
-					return Fail(TEXT("Video decoding is not available on this platform."));
-				}
-				FString Error;
-				if (!Reader->Open(Path, Error))
-				{
-					return Fail(Error.IsEmpty() ? TEXT("The video could not be opened.") : Error);
-				}
-				const FVideoFileInfo& Info = Reader->GetInfo();
-				if (Operation == EVideoOperation::Info)
-				{
-					FMediaVideoInfo Value;
-					Value.DurationSeconds = Info.DurationSeconds;
-					Value.Width = Info.Dimensions.X;
-					Value.Height = Info.Dimensions.Y;
-					Value.FrameRate = Info.FrameRate;
-					Value.FrameCount = Info.FrameCount;
-					Value.bHasAudio = Info.bHasAudio;
-					Value.VideoCodec = Info.VideoCodec;
-					Finish();
-					CastChecked<UToolCallAsyncResultMediaVideoInfo>(Result.Get())->SetValue(MoveTemp(Value));
+					PublishOutcome();
 					return false;
 				}
-				if (Operation == EVideoOperation::Skim)
+				bWorkerStarted = true;
+				const EVideoWorkerDispatch Dispatch = ChooseVideoWorkerDispatch();
+				if (Dispatch == EVideoWorkerDispatch::Thread)
 				{
-					if (Info.DurationSeconds <= 0.0)
-					{
-						return Fail(TEXT("The video reports a zero-length duration."));
-					}
-					Start = 0.0;
-					End = Info.DurationSeconds;
+					NoteWorkerThreadStarted();
+					bWorkerThreadUnjoined = true;
+					Thread = FThread(TEXT("MediaToolsetVideo"),
+						[WorkerInput = Input, WorkerState = Worker]()
+						{
+							RunVideoWorker(WorkerInput, WorkerState);
+						});
+					return true;
 				}
-				if (!MakeSampleTimes(Start, End, Info.DurationSeconds, Info.FrameRate, MaxFrames, Times, Error))
+				if (Dispatch == EVideoWorkerDispatch::Inline)
 				{
-					return Fail(Error);
+					RunVideoWorker(Input, Worker);
 				}
-				return true;
-			}
-			if (NextIndex == Times.Num())
-			{
-				Finish();
-				CastChecked<UToolCallAsyncResultImageArray>(Result.Get())->SetValue(MoveTemp(Images));
+				PublishOutcome();
 				return false;
 			}
-			TRACE_CPUPROFILER_EVENT_SCOPE(MediaToolset_DecodeFrame);
-			FImage Frame;
-			double ActualTime = 0.0;
-			FString Error;
-			if (!Reader->ReadFrameAt(Times[NextIndex++], Frame, ActualTime, Error))
+			if (!Worker->bWorkerFinished.load())
 			{
-				return Fail(Error.IsEmpty() ? TEXT("The video frame could not be decoded.") : Error);
+				return true;
 			}
-			if (!PreviousTime.IsSet() || ActualTime != PreviousTime.GetValue())
-			{
-				FToolsetImage Image;
-				if (!EncodeFrame(Frame, MaxEdge, ActualTime, Image, Error))
-				{
-					return Fail(Error);
-				}
-				PreviousTime = ActualTime;
-				Images.Add(MoveTemp(Image));
-			}
-			return true;
+			JoinWorker();
+			PublishOutcome();
+			return false;
 		}
 
 		virtual void Cancel() override
 		{
-			bCanceled = true;
+			Worker->bCancellationRequested.store(true);
 		}
+
 		virtual void Drain() override
 		{
-			if (!bFinished)
+			check(IsInGameThread());
+			if (bRetired)
 			{
-				Finish();
-				if (!IsEngineExitRequested() && !GExitPurge)
-				{
-					Result->SetError(TEXT("Video read was canceled."));
-				}
+				return;
+			}
+			Cancel();
+			// Worker code lives in this DLL and has to be gone before it unloads, so this blocks.
+			//
+			// The wait is for the operation under way to notice the cancellation, not for the
+			// request to finish: one seek plus one sample inside the sample loop, where the
+			// predicate reaches ReadFrameAt. A cancellation during Open waits for all of Open,
+			// which takes no predicate and is therefore uninterruptible through module loads,
+			// MFStartup (about 345 ms on a session's first call) and the edit-list box walk,
+			// unbounded on a network path.
+			//
+			// The worker takes the loader lock inside Open while the game thread can be blocked
+			// here. Safe because FModuleManager runs ShutdownModule(), this method's caller,
+			// before it reaches FreeDllHandle, and because this module returns false from
+			// SupportsDynamicReloading() -- flipping that is what would deadlock.
+			JoinWorker();
+			PublishOutcome();
+		}
+
+	private:
+		/**
+		 * Settles this request's result with whatever its worker produced.
+		 *
+		 * Everything this request owns is given up before the result is published, and nothing is
+		 * touched after: SetError and SetValue broadcast OnCompleted synchronously here, and a
+		 * listener may re-enter this module from inside that broadcast, up to and including
+		 * shutting it down.
+		 */
+		void PublishOutcome()
+		{
+			check(IsInGameThread());
+			bRetired = true;
+			ReleaseVideoAdmission(Worker);
+			if (!CanTouchResultObject())
+			{
+				return;
+			}
+			if (!bWorkerStarted)
+			{
+				Result->SetError(VideoCanceledError);
+				return;
+			}
+			if (!Worker->bWorkerFinished.load())
+			{
+				// Work that began and did not reach the end of its run has no output to publish,
+				// and the empty one it left behind would otherwise read as a successful decode of
+				// nothing. Logged because the caller cannot tell this from a decode that failed.
+				UE_LOGF(LogMediaToolset, Warning, "A video operation's work never ran to completion; reporting it as an error rather than as an empty result.");
+				Result->SetError(VideoUnfinishedError);
+				return;
+			}
+			FVideoWorkOutput& Output = Worker->Output;
+			if (!Output.Error.IsEmpty())
+			{
+				Result->SetError(Output.Error);
+			}
+			else if (Input.Operation == EVideoOperation::Info)
+			{
+				CastChecked<UToolCallAsyncResultMediaVideoInfo>(Result.Get())->SetValue(MoveTemp(Output.Info));
+			}
+			else
+			{
+				CastChecked<UToolCallAsyncResultImageArray>(Result.Get())->SetValue(MoveTemp(Output.Images));
 			}
 		}
-	private:
-		void Finish()
+
+		void JoinWorker()
 		{
-			bFinished = true;
-			Reader.Reset();
-			ActiveVideo.Reset();
+			if (!bWorkerThreadUnjoined)
+			{
+				return;
+			}
+			bWorkerThreadUnjoined = false;
+			Thread.Join();
+			NoteWorkerThreadJoined();
 		}
-		bool Fail(const FString& Error)
-		{
-			Finish();
-			Images.Reset();
-			Result->SetError(Error);
-			return false;
-		}
-		FString Path;
-		EVideoOperation Operation;
-		double Start;
-		double End;
-		int32 MaxFrames;
-		int32 MaxEdge;
+
+		FVideoWorkInput Input;
 		TStrongObjectPtr<UAsyncFunctionResult> Result;
-		TUniquePtr<IVideoFrameReader> Reader;
-		TArray<double> Times;
-		TArray<FToolsetImage> Images;
-		TOptional<double> PreviousTime;
-		int32 NextIndex = 0;
-		bool bCanceled = false;
-		bool bFinished = false;
+		TSharedRef<FVideoWorkerState, ESPMode::ThreadSafe> Worker;
+		FThread Thread;
+		bool bWorkerStarted = false;
+		bool bWorkerThreadUnjoined = false;
+		bool bRetired = false;
 	};
 
 	void StartVideoRequest(
@@ -511,7 +770,7 @@ namespace UE::MediaToolset::Private
 	{
 		if (ActiveVideo.IsValid())
 		{
-			Result->SetError(TEXT("A video operation is already running. Retry after it completes."));
+			Result->SetError(TEXT("A video operation is already running in the background. Retry after it completes."));
 			return;
 		}
 		if (Operation == EVideoOperation::Sample && (!FMath::IsFinite(Start) || !FMath::IsFinite(End)))
@@ -519,8 +778,14 @@ namespace UE::MediaToolset::Private
 			Result->SetError(TEXT("StartSeconds and EndSeconds must be finite."));
 			return;
 		}
+		if (Operation != EVideoOperation::Info)
+		{
+			// Brought up here rather than on the worker: starting a module is game-thread work,
+			// and by the time the worker encodes a frame it only needs the pointer.
+			FModuleManager::LoadModulePtr<IImageWrapperModule>("ImageWrapper");
+		}
 		TSharedRef<FVideoRequest> Request = MakeShared<FVideoRequest>(FullPath, Operation, Start, End, MaxFrames, MaxEdge, Result);
-		ActiveVideo = Request;
+		ActiveVideo = Request->GetWorkerState();
 		AddRequest(Request);
 	}
 }

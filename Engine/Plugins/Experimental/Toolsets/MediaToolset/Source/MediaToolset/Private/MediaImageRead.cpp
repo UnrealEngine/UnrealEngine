@@ -8,6 +8,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/Base64.h"
 #include "Serialization/Archive.h"
 #include "Tasks/Task.h"
@@ -118,11 +119,12 @@ namespace UE::MediaToolset::Private
 
 		virtual bool Tick() override
 		{
+			check(IsInGameThread());
 			if (bFinished)
 			{
 				return false;
 			}
-			if (Result->IsCanceled())
+			if (CanTouchResultObject() && Result->IsCanceled())
 			{
 				Cancel();
 			}
@@ -132,36 +134,43 @@ namespace UE::MediaToolset::Private
 			}
 			bFinished = true;
 			Task = {};
-			if (Work->bCanceled.load())
+			if (CanTouchResultObject())
 			{
-				Result->SetError(TEXT("Image read was canceled."));
-			}
-			else if (!Work->Error.IsEmpty())
-			{
-				Result->SetError(Work->Error);
-			}
-			else
-			{
-				Result->SetValue(Work->Image);
+				if (Work->bCanceled.load())
+				{
+					Result->SetError(TEXT("Image read was canceled."));
+				}
+				else if (!Work->Error.IsEmpty())
+				{
+					Result->SetError(Work->Error);
+				}
+				else
+				{
+					Result->SetValue(Work->Image);
+				}
 			}
 			return false;
 		}
 
 		virtual void Cancel() override
 		{
-			Work->bCanceled = true;
+			Work->bCanceled.store(true);
 		}
 
 		virtual void Drain() override
 		{
+			check(IsInGameThread());
 			if (bFinished)
 			{
 				return;
 			}
+			// Wait() runs the task in place when it can retract it, so without this a drain can
+			// spend a whole file read on the game thread only to discard it as a cancellation.
+			Cancel();
 			Task.Wait();
 			Task = {};
 			bFinished = true;
-			if (!IsEngineExitRequested() && !GExitPurge)
+			if (CanTouchResultObject())
 			{
 				Result->SetError(TEXT("Image read was canceled."));
 			}

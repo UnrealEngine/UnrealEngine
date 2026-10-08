@@ -71,11 +71,9 @@ namespace
 
 	/**
 	 * Bounds the walk a seek performs, because a stream whose timestamps never advance would
-	 * otherwise spin forever inside a tool call. Long-GOP encodes can exceed it legitimately:
-	 * a screen capture written with an infinite GOP has one keyframe, so a request this many
-	 * frames past it is refused even though the file is sound. That is preferred while the walk
-	 * is synchronous on the game thread, where the alternative is an unbounded freeze. Once the
-	 * decode moves off the main thread and a tool call can be cancelled, this can be unbounded.
+	 * otherwise spin forever. Long-GOP encodes can need this many samples legitimately: a screen
+	 * capture written with an infinite GOP has one keyframe, so a request far enough past it is
+	 * refused even though the file is sound.
 	 */
 	constexpr int32 MaxSamplesPerSeek = 4096;
 
@@ -177,7 +175,7 @@ public:
 	}
 
 	virtual bool ReadFrameAt(double InTimeSeconds, FImage& OutImage,
-		double& OutActualTimeSeconds, FString& OutError) override;
+		double& OutActualTimeSeconds, TFunctionRef<bool()> ShouldAbort, FString& OutError) override;
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS
@@ -306,6 +304,10 @@ bool FWindowsVideoFrameReader::StartMediaFoundation(FString& OutError)
 	// owning thread.
 	OwningThreadId = FPlatformTLS::GetCurrentThreadId();
 
+	// A single-threaded apartment on a worker that never pumps messages, where MTA would be the
+	// conventional choice. Sound because this reader only calls IMFSourceReader::ReadSample
+	// synchronously, which returns its sample on the calling thread and needs no pump to deliver
+	// it; kept because it is the apartment every test and measurement has run under.
 	const HRESULT ComResult = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
 	// RPC_E_CHANGED_MODE means the thread already joined a different apartment,
@@ -577,7 +579,7 @@ bool FWindowsVideoFrameReader::CacheOutputLayout(FString& OutError)
 }
 
 bool FWindowsVideoFrameReader::ReadFrameAt(double InTimeSeconds, FImage& OutImage,
-	double& OutActualTimeSeconds, FString& OutError)
+	double& OutActualTimeSeconds, TFunctionRef<bool()> ShouldAbort, FString& OutError)
 {
 	if (!SourceReader)
 	{
@@ -649,6 +651,11 @@ bool FWindowsVideoFrameReader::ReadFrameAt(double InTimeSeconds, FImage& OutImag
 
 	for (int32 SampleIndex = 0; SampleIndex < MaxSamplesPerSeek; ++SampleIndex)
 	{
+		if (ShouldAbort())
+		{
+			OutError = TEXT("Video decoding was stopped before reaching the requested time.");
+			return false;
+		}
 		TComPtr<IMFSample> Sample;
 		DWORD Flags = 0;
 		LONGLONG ReadTicks = 0;
