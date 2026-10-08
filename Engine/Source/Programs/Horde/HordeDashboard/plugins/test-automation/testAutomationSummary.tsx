@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DefaultButton, FontIcon, IconButton, mergeStyles, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IComboBoxOption, Link } from "@fluentui/react";
-import { useState, useEffect, useCallback } from "react";
+import { Callout, DefaultButton, FontIcon, IconButton, mergeStyles, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IComboBoxOption, Link } from "@fluentui/react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus, TestTagRef } from "./testData";
 import { TestOutcome } from './api';
@@ -195,6 +195,63 @@ const TestHistoryModal: React.FC<{ test: TestNameRef, handler: TestDataHandler, 
                 </Stack>
             </Stack>
         </Modal>
+}
+
+// hover highlight for clickable chips; mergeStyles memoizes the generated class
+const getHoverClass = (): string =>
+    mergeStyles({ selectors: { ':hover': { filter: dashboard.darktheme ? "brightness(130%)" : "brightness(85%)" } } });
+
+type ChipTagProps = {
+    text: string, borderColor: string, title?: string, onClick?: (viaKeyboard: boolean) => void, style?: React.CSSProperties,
+    chipRef?: (el: HTMLElement | null) => void, onMouseEnter?: () => void, onMouseLeave?: () => void
+};
+
+const ChipTag: React.FC<ChipTagProps> = observer(({ text, borderColor, title, onClick, style, chipRef, onMouseEnter, onMouseLeave }) => {
+    return <span ref={chipRef} className={onClick ? mergeStyles(issueStyles.linkTagSmall, getHoverClass()) : mergeStyles(issueStyles.linkTagSmall)} title={title}
+        role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined}
+        style={{ borderColor: borderColor, fontSize: 11, padding: "1px 5px", cursor: onClick ? "pointer" : "default", whiteSpace: 'nowrap', userSelect: 'none', ...style }}
+        onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}
+        onClick={onClick ? (ev) => { ev.stopPropagation(); onClick(false); } : undefined}
+        onKeyDown={onClick ? (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+                ev.preventDefault();
+                ev.stopPropagation();
+                onClick(true);
+            }
+        } : undefined}><span className="text">{text}</span></span>;
+});
+
+type OverflowItem = { key: string, label: string, detail: string, color: string, onClick: () => void };
+
+// "+N" chip expanding on hover (or Enter) into a list of chips
+const OverflowChip: React.FC<{ text: string, borderColor: string, items: OverflowItem[] }> = ({ text, borderColor, items }) => {
+    const [target, setTarget] = useState<HTMLElement | null>(null);
+    // a keyboard-opened list is not closed by the mouse leaving
+    const [mode, setMode] = useState<"closed" | "hover" | "keyboard">("closed");
+    const closeTimer = useRef<number | undefined>();
+
+    useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+
+    const show = () => { window.clearTimeout(closeTimer.current); setMode(m => m === "keyboard" ? m : "hover"); };
+    const hide = () => { window.clearTimeout(closeTimer.current); closeTimer.current = window.setTimeout(() => setMode(m => m === "hover" ? "closed" : m), 150); };
+    const close = () => { window.clearTimeout(closeTimer.current); setMode("closed"); };
+
+    return <>
+        <ChipTag chipRef={setTarget} text={text} borderColor={borderColor} onMouseEnter={show} onMouseLeave={hide}
+            onClick={(viaKeyboard) => { if (!viaKeyboard) { show(); } else if (mode === "keyboard") { close(); } else { window.clearTimeout(closeTimer.current); setMode("keyboard"); } }} />
+        {mode !== "closed" && target &&
+            // events bubble through the portal to the parent row, so stop them here
+            <Callout key={mode} target={target} onDismiss={close} setInitialFocus={mode === "keyboard"} directionalHint={DirectionalHint.rightTopEdge} directionalHintFixed isBeakVisible={false} gapSpace={0}
+                onMouseEnter={show} onMouseLeave={hide} onClick={(ev) => ev.stopPropagation()}>
+                <Stack style={{ padding: 8, maxWidth: 400, maxHeight: 300, overflowY: 'auto' }} tokens={{ childrenGap: 4 }}>
+                    {items.map((item, index) =>
+                        <ChipTag key={`${index}_${item.key}`} text={item.label} borderColor={item.color} title={item.detail} style={{ alignSelf: 'flex-start' }}
+                            onClick={() => { close(); item.onClick(); }} />
+                    )}
+                </Stack>
+            </Callout>
+        }
+    </>;
 }
 
 const MAX_FAILING_CHIPS = 3;
@@ -393,9 +450,7 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
     ].filter(s => !!s).join(", ");
 
     const renderChip = (key: string, text: string, borderColor: string, title: string, onClick?: () => void): JSX.Element => {
-        return <span key={key} className={mergeStyles(issueStyles.linkTagSmall)} title={title}
-            style={{ borderColor: borderColor, fontSize: 11, padding: "1px 5px", cursor: onClick ? "pointer" : "default", whiteSpace: 'nowrap' }}
-            onClick={onClick ? (ev) => { ev.stopPropagation(); onClick(); } : undefined}><span className="text">{text}</span></span>;
+        return <ChipTag key={key} text={text} borderColor={borderColor} title={title} onClick={onClick ? () => onClick() : undefined} />;
     }
 
     const maxDaysBehind = outOfSyncMetas.reduce((max, m) => Math.max(max, m.daysBehind), 0);
@@ -431,7 +486,7 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
 
                 {(knownIssues.length > 0 || unacknowledgedFingerprints.length > 0) &&
                     <Stack style={{ width: 28 }}>
-                        <Stack style={{ borderRadius: 4, overflow: 'hidden', cursor: 'pointer' }}
+                        <Stack className={getHoverClass()} style={{ borderRadius: 4, overflow: 'hidden', cursor: 'pointer', userSelect: 'none' }}
                             onClick={(ev) => {
                                 ev.stopPropagation();
                                 // open the phase grid view on its test issues
@@ -447,7 +502,10 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
 
                 <Stack grow horizontal wrap verticalAlign="center" tokens={{ childrenGap: 4 }}>
                     {failingChips.map(m => renderChip(`fail_${m.session.id}`, getChipLabel(m), worstColor([m]), describeFailure(m.session), () => onDetailsClick(m.session)))}
-                    {failingOverflow.length > 0 && renderChip("fail_more", `+${failingOverflow.length}`, worstColor(failingOverflow), failingOverflow.map(m => `${m.name}: ${describeFailure(m.session)}`).join("\n"))}
+                    {failingOverflow.length > 0 &&
+                        <OverflowChip text={`+${failingOverflow.length}`} borderColor={worstColor(failingOverflow)}
+                            items={failingOverflow.map(m => ({ key: m.session.id, label: getChipLabel(m), detail: describeFailure(m.session), color: worstColor([m]), onClick: () => onDetailsClick(m.session) }))} />
+                    }
                     {maxDaysBehind >= MIN_DAYS_BEHIND_CALLOUT &&
                         <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 3 }} title={outOfSyncTitle}>
                             <FontIcon style={{ fontSize: 11, color: outOfSyncColor }} iconName="Warning" />
