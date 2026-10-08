@@ -14963,15 +14963,16 @@ static inline void CallHandleDisconnectForFailure(UWorld* InWorld, UNetDriver* N
 			InWorld->GetGameInstance()->GetOnlineSession()->HandleDisconnect(InWorld, NetDriver);
 		}
 	}
-	else if(NetDriver && NetDriver->NetDriverName == NAME_PendingNetDriver)
+	else if (FWorldContext* Context = NetDriver ? GEngine->GetWorldContextFromPendingNetGameNetDriver(NetDriver) : nullptr)
 	{
-		// The only disconnect case without a valid InWorld, should be in a travel case where there is a pending game net driver.
-		FWorldContext &Context = GEngine->GetWorldContextFromPendingNetGameNetDriverChecked(NetDriver);
-		check(Context.OwningGameInstance != NULL && Context.OwningGameInstance->GetFirstGamePlayer() != NULL);
-
-		if ( Context.OwningGameInstance->GetOnlineSession() != nullptr )
+		// We don't have a valid world and should be traveling. The net driver should exist but may already have been
+		// renamed to GameNetDriver by MovePendingLevel if the game instance is delaying completion of travel. So check
+		// the existence of the world context with our pending net driver instead of checking the driver by name.
+		check(Context->OwningGameInstance != nullptr && Context->OwningGameInstance->GetFirstGamePlayer() != nullptr);
+ 
+		if (Context->OwningGameInstance->GetOnlineSession() != nullptr)
 		{
-			Context.OwningGameInstance->GetOnlineSession()->HandleDisconnect(Context.World(), NetDriver);
+			Context->OwningGameInstance->GetOnlineSession()->HandleDisconnect(Context->World(), NetDriver);
 		}
 	}
 	else
