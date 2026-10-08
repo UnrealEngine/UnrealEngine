@@ -36,10 +36,13 @@
 #include "GameFramework/PlayerController.h"
 #include "Misc/App.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Templates/UnrealTemplate.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
 #include "EditorAppToolset.h"
 #include "EditorAppToolsetTestUtilities.h"
+#include "PIEStartupState.h"
+#include "PlayInEditorDataTypes.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImageArray.h"
@@ -1006,13 +1009,125 @@ void FEditorAppToolsetSpec::Define()
 
 	// PIE tests
 
+	// Deterministic timing for startup, warmup, and deferred world creation.
+	Describe(TEXT("PIEStartup"), [this]()
+	{
+		using UE::EditorToolset::EPIEStartupStatus;
+		using UE::EditorToolset::FPIEStartupState;
+
+		It(TEXT("waits for a world before warming up"), [this]()
+		{
+			// A long login must not consume the world's warmup.
+			FPIEStartupState State(0.0, 2.0, 30.0);
+			State.OnPostStarted();
+			TestEqual(TEXT("Login remains pending"), State.Tick(5.0, true, false), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("First world begins warmup"), State.Tick(10.0, true, true), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Full warmup is required"), State.Tick(11.0, true, true), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Warmup completes"), State.Tick(12.0, true, true), EPIEStartupStatus::Ready);
+		});
+
+		It(TEXT("waits for the post-start event"), [this]()
+		{
+			// A world alone must not bypass the startup event.
+			FPIEStartupState State(0.0, 2.0, 30.0);
+			TestEqual(TEXT("Queued request remains pending"), State.Tick(1.0, false, false), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("World alone does not start warmup"), State.Tick(5.0, true, true), EPIEStartupStatus::Waiting);
+			State.OnPostStarted();
+			TestEqual(TEXT("Event enables warmup"), State.Tick(10.0, true, true), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Warmup completes after event"), State.Tick(12.0, true, true), EPIEStartupStatus::Ready);
+		});
+
+		It(TEXT("reports an ended session"), [this]()
+		{
+			// Shutdown must fail startup before and after world creation.
+			FPIEStartupState LoginState(0.0, 2.0, 30.0);
+			LoginState.OnPostStarted();
+			TestEqual(TEXT("Login remains pending"), LoginState.Tick(1.0, true, false), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Shutdown during login fails startup"), LoginState.Tick(2.0, false, false), EPIEStartupStatus::Ended);
+
+			FPIEStartupState WarmupState(0.0, 2.0, 30.0);
+			WarmupState.OnPostStarted();
+			TestEqual(TEXT("Warmup begins"), WarmupState.Tick(1.0, true, true), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Shutdown during warmup fails startup"), WarmupState.Tick(2.0, false, false), EPIEStartupStatus::Ended);
+		});
+
+		It(TEXT("times out from the request"), [this]()
+		{
+			// Late world creation must not extend the deadline.
+			FPIEStartupState QueuedState(100.0, 2.0, 30.0);
+			TestEqual(TEXT("Missing event times out"), QueuedState.Tick(131.0, false, false), EPIEStartupStatus::TimedOut);
+
+			FPIEStartupState LoginState(100.0, 2.0, 30.0);
+			LoginState.OnPostStarted();
+			TestEqual(TEXT("Login remains pending before deadline"), LoginState.Tick(129.0, true, false), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Missing world times out"), LoginState.Tick(131.0, true, false), EPIEStartupStatus::TimedOut);
+
+			FPIEStartupState WarmupState(100.0, 5.0, 30.0);
+			WarmupState.OnPostStarted();
+			TestEqual(TEXT("Late world begins warmup"), WarmupState.Tick(129.0, true, true), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Warmup does not extend deadline"), WarmupState.Tick(131.0, true, true), EPIEStartupStatus::TimedOut);
+		});
+
+		It(TEXT("with zero warmup waits for a world"), [this]()
+		{
+			// Zero warmup still requires a world after deferred login.
+			FPIEStartupState State(0.0, 0.0, 30.0);
+			State.OnPostStarted();
+			TestEqual(TEXT("Login remains pending"), State.Tick(1.0, true, false), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("World completes startup immediately"), State.Tick(2.0, true, true), EPIEStartupStatus::Ready);
+		});
+	});
+
 	It(TEXT("StartPIE and StopPIE round-trip, IsPIERunning reflects state"), [this]()
 	{
 		FPIESessionOptions Options;
 		Options.WarmupSeconds = 0.1f;
 		UE::EditorToolset::Testing::RunPlaySessionTest(*this,
-			[Options]() { return UEditorAppToolset::StartPIE(Options); },
+			[this, Options]()
+			{
+				UAsyncFunctionResultVoid* FirstResult = UEditorAppToolset::StartPIE(Options);
+				TestFalse(TEXT("First start remains pending"), FirstResult->bIsComplete);
+				TestTrue(TEXT("First start is queued"), GEditor->IsPlaySessionRequestQueued());
+
+				// Different modes expose replacement of the queued request.
+				FPIESessionOptions DuplicateOptions;
+				DuplicateOptions.bSimulate = true;
+				UAsyncFunctionResultVoid* DuplicateResult = UEditorAppToolset::StartPIE(DuplicateOptions);
+				TestTrue(TEXT("Duplicate start completes synchronously"), DuplicateResult->bIsComplete);
+				TestEqual(TEXT("Duplicate start is rejected"), DuplicateResult->Error, FString(TEXT("A play session is already running.")));
+				const TOptional<FRequestPlaySessionParams> QueuedRequest = GEditor->GetPlaySessionRequest();
+				if (TestTrue(TEXT("Original request remains queued"), QueuedRequest.IsSet()))
+				{
+					TestEqual(TEXT("Duplicate did not replace PIE with simulation"), QueuedRequest->WorldType, EPlaySessionWorldType::PlayInEditor);
+				}
+
+				return FirstResult;
+			},
 			[]() { /* helper already asserts no error + IsPIERunning */ });
+	});
+
+	It(TEXT("StopPIE retries after world availability"), [this]()
+	{
+		FPIESessionOptions Options;
+		Options.WarmupSeconds = 0.0f;
+		UE::EditorToolset::Testing::RunPlaySessionTest(*this,
+			[Options]()
+			{
+				return UEditorAppToolset::StartPIE(Options);
+			},
+			[this]()
+			{
+				TestNotNull(TEXT("Session has a world before stop"), GEditor->PlayWorld.Get());
+			},
+			[this]()
+			{
+				// Model deferred login without yielding while the editor's world pointer is hidden.
+				TGuardValue<TObjectPtr<UWorld>> WorldGuard(GEditor->PlayWorld, nullptr);
+				TestTrue(TEXT("Session remains active without a world"), UEditorAppToolset::IsPIERunning());
+				UAsyncFunctionResultVoid* Result = UEditorAppToolset::StopPIE();
+				TestFalse(TEXT("Stop waits for world availability"), Result->bIsComplete);
+				return Result;
+			});
 	});
 
 	It(TEXT("StopPIE errors synchronously when no session is running"), [this]()

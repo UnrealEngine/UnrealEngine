@@ -65,7 +65,11 @@ namespace UE::EditorToolset::Testing
 		}
 	}
 
-	void RunPlaySessionTest(FAutomationTestBase& Test, TFunction<UAsyncFunctionResultVoid*()> StartSession, TFunction<void()> Verify)
+	void RunPlaySessionTest(
+		FAutomationTestBase& Test,
+		TFunction<UAsyncFunctionResultVoid*()> StartSession,
+		TFunction<void()> Verify,
+		TFunction<UAsyncFunctionResultVoid*()> StopSession)
 	{
 		if (!FApp::CanEverRender() || GIsBuildMachine)
 		{
@@ -97,9 +101,9 @@ namespace UE::EditorToolset::Testing
 			});
 
 		Test.AddCommand(new FFunctionLatentCommand(
-			[&Test]() mutable -> bool
+			[&Test, StopSession = MoveTemp(StopSession)]() mutable -> bool
 			{
-				UAsyncFunctionResultVoid* StopResult = UEditorAppToolset::StopPIE();
+				UAsyncFunctionResultVoid* StopResult = StopSession ? StopSession() : UEditorAppToolset::StopPIE();
 				if (!Test.TestNotNull("StopResult", StopResult))
 				{
 					return true;

@@ -38,9 +38,7 @@ enum class EEditorNotificationState : uint8
 };
 
 /*
- * Options bag for StartPIE. All fields are optional; defaults run a standard
- * Play-In-Editor session inside the active level viewport, with a 2-second
- * warmup after PostPIEStarted to let project initialization settle.
+ * Configures session launch and when StartPIE completes.
  */
 USTRUCT()
 struct FPIESessionOptions
@@ -76,10 +74,9 @@ struct FPIESessionOptions
 	TOptional<FTransform> StartTransform;
 
 	/*
-	 * Seconds to wait after the engine fires PostPIEStarted (BeginPlay called)
-	 * before this call completes. Heuristic for project-specific initialization
-	 * (services, authentication, plugin warmup) to settle before the agent
-	 * inspects state or logs. Pass 0 to complete as soon as PIE is up.
+	 * Settling time in seconds after PostPIEStarted and world creation.
+	 * Local worlds usually exist at the event; deferred login time does not count.
+	 * Zero skips warmup, but still waits for the event and world.
 	 */
 	UPROPERTY()
 	float WarmupSeconds = 2.f;
@@ -626,12 +623,10 @@ public:
 	static void SetEditorMode(const FString& ModeId);
 
 	/*
-	 * Starts a Play-In-Editor or Simulate-In-Editor session using the current level.
-	 * Completes after the engine fires PostPIEStarted (session fully started,
-	 * BeginPlay called) and Options.WarmupSeconds have elapsed, giving project-
-	 * specific initialization (services, authentication, plugin warmup) time to
-	 * settle before the agent inspects state or logs.
-	 * Raises an error if a play session is already running.
+	 * Starts PIE or simulation in the current level, then waits for warmup.
+	 * Local single-player worlds usually exist at PostPIEStarted; deferred online
+	 * login delays warmup until a world exists. The whole request has a 30-second timeout.
+	 * Errors if a session is active or queued.
 	 * @param Options Session configuration: PIE vs Simulate, play mode, optional
 	 *   spawn transform override, warmup duration. See FPIESessionOptions.
 	 */
@@ -639,15 +634,15 @@ public:
 	static UAsyncFunctionResultVoid* StartPIE(const FPIESessionOptions& Options);
 
 	/*
-	 * Stops the currently running play session (PIE or Simulate).
-	 * Raises an error if no play session is running.
+	 * Stops PIE or simulation and waits for shutdown. Normally handled on an editor tick;
+	 * pending online login defers shutdown until a world exists. Errors if no session is active.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static UAsyncFunctionResultVoid* StopPIE();
 
 	/*
-	 * Returns whether a Play In Editor session is currently running.
-	 * @return True if PIE is active, false otherwise.
+	 * True for active PIE or simulation, including online login before world creation.
+	 * A queued start alone returns false.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static bool IsPIERunning();

@@ -52,6 +52,7 @@
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
 #include "PlayInEditorDataTypes.h"
+#include "PIEStartupState.h"
 #include "RenderingThread.h"
 #include "SceneView.h"
 #include "ShowFlags.h"
@@ -1495,22 +1496,62 @@ FToolsetImage UEditorAppToolset::CaptureEditorImage()
 	return Image;
 }
 
+UE::EditorToolset::EPIEStartupStatus UE::EditorToolset::FPIEStartupState::Tick(double Now, bool bHasSession, bool bHasWorld)
+{
+	// Phase changes must not extend the deadline.
+	if (Now - RequestTime > TimeoutSeconds)
+	{
+		return EPIEStartupStatus::TimedOut;
+	}
+
+	// Queued requests may have no session or world yet.
+	if (!bPostStarted)
+	{
+		return EPIEStartupStatus::Waiting;
+	}
+
+	// Require a live session through startup, login, and warmup.
+	if (!bHasSession)
+	{
+		return EPIEStartupStatus::Ended;
+	}
+
+	// Local worlds normally exist here; online login can defer creation.
+	if (!bHasWorld)
+	{
+		return EPIEStartupStatus::Waiting;
+	}
+
+	// Warmup excludes time spent waiting for a world.
+	if (!WarmupStartTime.IsSet())
+	{
+		WarmupStartTime = Now;
+	}
+
+	return Now - WarmupStartTime.GetValue() < WarmupSeconds
+		? EPIEStartupStatus::Waiting : EPIEStartupStatus::Ready;
+}
+
 namespace
 {
-	// Waits for PostPIEStarted to fire (signalling BeginPlay has been called),
-	// then waits an additional warmup period before completing. The warmup is a
-	// heuristic: agents use it to let game-level initialization (services,
-	// authentication, plugin warmup) settle before inspecting state or logs.
+	/**
+	 * Completes StartPIE after startup and warmup. Local single-player worlds normally exist
+	 * at OnPostStarted; deferred online login adds a wait for world creation.
+	 * The core ticker works without a world and owns this watcher until completion.
+	 * The watcher retains the result; its weak startup binding is removed on destruction.
+	 */
 	class FPIEStartupWatcher : public TSharedFromThis<FPIEStartupWatcher>
 	{
 	public:
+		FPIEStartupWatcher(double RequestTime, double WarmupSeconds, double TimeoutSeconds)
+			: StartupState(RequestTime, WarmupSeconds, TimeoutSeconds)
+		{
+		}
+
 		static void Start(TNotNull<UAsyncFunctionResultVoid*> InResult, double InWarmupSeconds, double InTimeoutSeconds)
 		{
-			TSharedRef<FPIEStartupWatcher> Watcher = MakeShared<FPIEStartupWatcher>();
+			TSharedRef<FPIEStartupWatcher> Watcher = MakeShared<FPIEStartupWatcher>(FPlatformTime::Seconds(), InWarmupSeconds, InTimeoutSeconds);
 			Watcher->Result = TStrongObjectPtr<UAsyncFunctionResultVoid>(InResult);
-			Watcher->WarmupSeconds = InWarmupSeconds;
-			Watcher->TimeoutSeconds = InTimeoutSeconds;
-			Watcher->RequestTime = FPlatformTime::Seconds();
 
 			// Subscribe before kicking the play request to avoid missing the event.
 			Watcher->PIEStartedHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
@@ -1520,7 +1561,7 @@ namespace
 					{
 						if (TSharedPtr<FPIEStartupWatcher> Pinned = WeakWatcher.Pin())
 						{
-							Pinned->PIEStartedTime = FPlatformTime::Seconds();
+							Pinned->StartupState.OnPostStarted();
 						}
 					}));
 
@@ -1537,47 +1578,36 @@ namespace
 		}
 
 	private:
-		// Returns true to keep ticking, false when done.
+		// Completes the tool result; false releases ticker ownership.
 		bool OnTick()
 		{
-			const double Now = FPlatformTime::Seconds();
-
-			if (Now - RequestTime > TimeoutSeconds)
+			const UE::EditorToolset::EPIEStartupStatus Status = StartupState.Tick(
+				FPlatformTime::Seconds(), GEditor && GEditor->IsPlayingSessionInEditor(), GEditor && GEditor->PlayWorld);
+			switch (Status)
 			{
+			case UE::EditorToolset::EPIEStartupStatus::TimedOut:
 				Result->SetError(TEXT("Timed out waiting for PIE to start."));
 				return false;
-			}
-
-			// PostPIEStarted hasn't fired yet — keep waiting.
-			if (!PIEStartedTime.IsSet())
-			{
-				return true;
-			}
-
-			// PIE started, then ended before warmup completed.
-			if (!GEditor || !GEditor->PlayWorld)
-			{
+			case UE::EditorToolset::EPIEStartupStatus::Ended:
 				Result->SetError(TEXT("PIE ended before warmup completed."));
 				return false;
-			}
-
-			if (Now - PIEStartedTime.GetValue() < WarmupSeconds)
-			{
+			case UE::EditorToolset::EPIEStartupStatus::Ready:
+				Result->SetCompleted();
+				return false;
+			case UE::EditorToolset::EPIEStartupStatus::Waiting:
 				return true;
 			}
 
-			Result->SetCompleted();
-			return false;
+			checkNoEntry();
+			return true;
 		}
 
 	private:
-		// The result object passed in externally. We hold a strong ref to it so it doesn't get GC'd.
+		// Keeps the pending result alive through GC.
 		TStrongObjectPtr<UAsyncFunctionResultVoid> Result;
+		// Unsubscribes when the watcher is released.
 		UE::ToolsetRegistry::FDelegateHandleRaii PIEStartedHandle;
-		double RequestTime = 0.0;
-		TOptional<double> PIEStartedTime;
-		double WarmupSeconds = 0.0;
-		double TimeoutSeconds = 30.0;
+		UE::EditorToolset::FPIEStartupState StartupState;
 	};
 
 	// Waits for ShutdownPIE to fire (PIE session has completely shutdown - the
@@ -1625,11 +1655,19 @@ namespace
 				Result->SetCompleted();
 				return false;
 			}
+
 			if (FPlatformTime::Seconds() - RequestTime > TimeoutSeconds)
 			{
 				Result->SetError(TEXT("Timed out waiting for PIE to stop."));
 				return false;
 			}
+
+			// Stop requests need a world; retry if online login delayed its creation.
+			if (GEditor && GEditor->PlayWorld)
+			{
+				GEditor->RequestEndPlayMap();
+			}
+
 			return true;
 		}
 
@@ -1707,7 +1745,8 @@ UAsyncFunctionResultVoid* UEditorAppToolset::StartPIE(const FPIESessionOptions& 
 		Result->SetError(TEXT("Editor not found."));
 		return Result;
 	}
-	if (GEditor->PlayWorld)
+	// Reject duplicates during active and queued startup.
+	if (GEditor->IsPlaySessionInProgress())
 	{
 		Result->SetError(TEXT("A play session is already running."));
 		return Result;
@@ -1725,7 +1764,7 @@ UAsyncFunctionResultVoid* UEditorAppToolset::StopPIE()
 		Result->SetError(TEXT("Editor not found."));
 		return Result;
 	}
-	if (!GEditor->PlayWorld)
+	if (!GEditor->IsPlayingSessionInEditor())
 	{
 		Result->SetError(TEXT("A play session is not currently running."));
 		return Result;
@@ -1738,7 +1777,8 @@ UAsyncFunctionResultVoid* UEditorAppToolset::StopPIE()
 
 bool UEditorAppToolset::IsPIERunning()
 {
-	return GEditor && GEditor->PlayWorld != nullptr;
+	// Includes active play and online login before world creation.
+	return GEditor && GEditor->IsPlayingSessionInEditor();
 }
 
 namespace
