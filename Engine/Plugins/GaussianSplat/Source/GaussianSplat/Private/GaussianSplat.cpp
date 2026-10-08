@@ -12,11 +12,13 @@
 #include "EditorFramework/AssetImportData.h"
 #include "Hash/Blake3.h"
 #include "Misc/AxisDisplayInfo.h"
+#include "ProfilingDebugging/ResourceSize.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCacheInterface.h"
+#include "Interfaces/ITargetPlatform.h"
 #endif
 
 // Key for the gaussian derived data
@@ -95,20 +97,67 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 #endif
 
 	// Serialize for targets that do not include editor data
-	if (Ar.IsFilterEditorOnly())
+	if (Ar.IsFilterEditorOnly() && Ar.IsPersistent())
 	{
-		// ConstCast as FSharedPtr does not provide a none const version
+#if WITH_EDITORONLY_DATA
+		if (Ar.IsSaving() && !RuntimeDataStruct.IsValid())
+		{
+			CacheDerivedData();
+		}
+#endif
+
 		TObjectPtr<UScriptStruct> RuntimeStructType = RuntimeDataStruct.IsValid() ? const_cast<UScriptStruct*>(RuntimeDataStruct.GetScriptStruct()) : nullptr;
 		Ar << RuntimeStructType;
 
-		check(RuntimeStructType);
+		if (RuntimeStructType == nullptr)
+		{
+			if (Ar.IsLoading())
+			{
+				UE_LOGF(LogTemp, Error, "Gaussian Splat '%ls' could not be loaded.", *GetPathName());
+				Ar.SetError();
+			}
+
+			RuntimeDataStruct.Reset();
+			return;
+		}
 
 		if (Ar.IsLoading())
 		{
 			RuntimeDataStruct.InitializeAs(RuntimeStructType, nullptr);
 		}
+
+#if WITH_EDITOR
+		if (Ar.IsSaving() && Ar.IsCooking() && Ar.CookingTarget() != nullptr && RuntimeDataStruct.IsValid())
+		{
+			const int32 PlatformMinLOD = FMath::Max(MinLOD.GetValueForPlatform(FName(*Ar.CookingTarget()->IniPlatformName())), 0);
+			if (PlatformMinLOD > 0)
+			{
+				FSharedStruct CookedData = FSharedStruct::Make(RuntimeStructType, RuntimeDataStruct.GetMemory());
+
+				FGaussianSplatFormat& CookedFormat = CookedData.Get<FGaussianSplatFormat>();
+				CookedFormat.Truncate(GetSHDimension(), PlatformMinLOD);
+				CookedFormat.Serialize(Ar, NumSplats, GetSHDimension());
+				return;
+			}
+		}
+#endif
+
 		RuntimeDataStruct.Get<FGaussianSplatFormat>().Serialize(Ar, NumSplats, GetSHDimension());
 	}
+}
+
+void UGaussianSplat::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(GetRuntimeMemoryUsage());
+
+#if WITH_EDITORONLY_DATA
+	if (EditorDataStruct.IsValid())
+	{
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(GetRawMemoryUsage());
+	}
+#endif
 }
 
 #if WITH_EDITORONLY_DATA
@@ -384,7 +433,7 @@ void UGaussianSplat::BuildDerivedData()
 
 void UGaussianSplat::CacheDerivedData()
 {
-	if (!bUseQuantizedFormat)
+	if (!bUseQuantizedFormat || IsRunningCookCommandlet())
 	{
 		BuildDerivedData();
 		return;

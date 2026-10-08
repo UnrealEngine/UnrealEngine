@@ -38,7 +38,7 @@ public:
 
 	static UE_API uint64 GetSplatStrideForFormat(int32 SHDimension, bool bQuantizedFormat);
 
-	static UE_API uint64 GetByteAddressBufferMaxInBytes();
+	static UE_API uint64 GetResourceSizeLimitInBytes();
 
 	// Get the runtime data struct backing both buffers, not guaranteed to be valid
 	const FSharedStruct& GetRuntimeData() const { return ResourceData; }
@@ -66,10 +66,10 @@ private:
 	void InitNullBuffer(FRHICommandListBase& RHICmdList);
 
 	// Allocates GPU buffer for splat data
-	bool InitSplatBuffer(FRHICommandListBase& RHICmdList);
+	bool InitSplatBuffer(FRHICommandListBase& RHICmdList, uint32 SplatOffset);
 
 	// Allocates GPU buffer for cluster data
-	void InitClusterBuffer(FRHICommandListBase& RHICmdList);
+	void InitClusterBuffer(FRHICommandListBase& RHICmdList, uint32 ClusterIndex, uint32 SplatIndex, uint32 LevelShift);
 
 	FString CreateAllocationFailureString(uint64 RequiredBytes, uint64 MaxBytes) const;
 

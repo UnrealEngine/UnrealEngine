@@ -27,6 +27,7 @@ namespace UnrealBuildTool.Rules
 					new[]
 					{
 						"DerivedDataCache",
+						"TargetPlatform",
 						"UnrealEd"
 					}
 				);

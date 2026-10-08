@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GaussianSplatFormats.h"
+#include "GaussianSplatCluster.h"
 #include "GaussianSplatShared.h"
 
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GaussianSplatFormats)
 
 void FGaussianSplatFormat::Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension)
 {
@@ -35,6 +38,113 @@ void FGaussianSplatFormat::Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDi
 uint64 FGaussianSplatFormat::CalculateMemoryUsage() const
 {
 	return Clusters.GetAllocatedSize();
+}
+
+void FGaussianSplatFormat::TruncateSplats(int32 Count, int32 SHDimension)
+{
+	NumSplats = FMath::Max(NumSplats - FMath::Max(Count, 0), 0);
+}
+
+void FGaussianSplatFormatFloat::TruncateSplats(int32 Count, int32 SHDimension)
+{
+	const int32 SplatCount = FMath::Clamp(Count, 0, BaseData.Num());
+	if (SplatCount > 0)
+	{
+		BaseData.RemoveAt(0, SplatCount, EAllowShrinking::No);
+		SHData.RemoveAt(0, FMath::Min(SplatCount * SHDimension, SHData.Num()), EAllowShrinking::No);
+	}
+	Super::TruncateSplats(SplatCount, SHDimension);
+}
+
+void FGaussianSplatFormatQuantized::TruncateSplats(int32 Count, int32 SHDimension)
+{
+	const int32 ElementsPerSplat = int32(CalculateDataElements(1, SHDimension));
+	const int32 SplatCount = ElementsPerSplat > 0 ? FMath::Clamp(Count, 0, Data.Num() / ElementsPerSplat) : 0;
+	if (SplatCount > 0)
+	{
+		Data.RemoveAt(0, SplatCount * ElementsPerSplat, EAllowShrinking::No);
+	}
+	Super::TruncateSplats(SplatCount, SHDimension);
+}
+
+void FGaussianSplatFormat::TruncateClusters(TArray<FGaussianSplatCluster>& Clusters, uint32 ClusterIndex, uint32 SplatIndex, uint32 Level)
+{
+	Clusters.RemoveAt(0, int32(ClusterIndex), EAllowShrinking::No);
+	for (FGaussianSplatCluster& Cluster : Clusters)
+	{
+		Cluster.SplatOffset -= SplatIndex;
+		Cluster.ParentIndex = (Cluster.ParentIndex == ~0u) ? ~0u : Cluster.ParentIndex - ClusterIndex;
+		Cluster.Level -= Level;
+
+		// Leaf clusters have 0 error by construction
+		if (Cluster.Level == 0)
+		{
+			Cluster.Error = 0.0f;
+		}
+	}
+}
+
+void FGaussianSplatFormat::TruncateClusters(uint32 ClusterIndex, uint32 SplatIndex, uint32 Level)
+{
+	TruncateClusters(Clusters, ClusterIndex, SplatIndex, Level);
+}
+
+void FGaussianSplatFormat::Truncate(int32 SHDimension, int32 Level)
+{
+	TArray<FGaussianSplatFormat::FLevelData> LevelTable;
+	BuildLevelTable(LevelTable);
+	if (!LevelTable.IsEmpty())
+	{
+		Level = FMath::Clamp(Level, 0, LevelTable.Num() - 1);
+
+		const FGaussianSplatFormat::FLevelData& LevelData = LevelTable[Level];
+		TruncateSplats(int32(LevelData.SplatOffset), SHDimension);
+		TruncateClusters(LevelData.ClusterOffset, LevelData.SplatOffset, uint32(Level));
+	}
+}
+
+bool FGaussianSplatFormat::BuildLevelTable(TArray<FLevelData>& LevelTable) const
+{
+	LevelTable.Reset();
+
+	for (int32 ClusterIndex = 0; ClusterIndex < Clusters.Num(); ++ClusterIndex)
+	{
+		const FGaussianSplatCluster& Cluster = Clusters[ClusterIndex];
+
+		// Encountered new level
+		if (Cluster.Level == uint32(LevelTable.Num()))
+		{
+			uint32 ClusterOffset = 0;
+			uint32 SplatOffset = 0;
+			if (!LevelTable.IsEmpty())
+			{
+				FLevelData& LevelData = LevelTable.Last();
+				ClusterOffset = LevelData.ClusterOffset + LevelData.ClusterCount;
+				SplatOffset = LevelData.SplatOffset + LevelData.SplatCount;
+			}
+
+			FLevelData& LevelData = LevelTable.AddDefaulted_GetRef();
+			LevelData.ClusterOffset = ClusterOffset;
+			LevelData.ClusterCount = 1;
+			LevelData.SplatOffset = SplatOffset;
+			LevelData.SplatCount = Cluster.SplatCount;
+		}
+		// Encountered cluster at same level
+		else
+		{
+			if (!ensureMsgf(Cluster.Level + 1 == uint32(LevelTable.Num()), TEXT("Gaussian Splat: corrupt cluster table")))
+			{
+				LevelTable.Reset();
+				return false;
+			}
+
+			FLevelData& LevelData = LevelTable.Last();
+			LevelData.ClusterCount++;
+			LevelData.SplatCount += Cluster.SplatCount;
+		}
+	}
+
+	return !LevelTable.IsEmpty();
 }
 
 #if WITH_EDITORONLY_DATA
@@ -152,7 +262,6 @@ uint64 FGaussianSplatFormatQuantized::CalculateMemoryUsage() const
 
 uint32 FGaussianSplatFormatQuantized::CalculateDataElements(int32 NumSplats, int32 SHDimension)
 {
-	// Position / Scale / Rotation + Coef count, where it will always be >= 1
 	uint32 DataSize;
 	DataSize = uint32(NumSplats) * (4u + uint32(SHDimension));
 	return DataSize;

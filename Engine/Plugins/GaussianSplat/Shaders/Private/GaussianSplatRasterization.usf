@@ -6,6 +6,7 @@
 int NumSplats;
 StructuredBuffer<FPackedShadedGaussianSplatData> ShadedGaussianSplatBuffer;
 Buffer<uint> SortedIndexBuffer;
+float3 FalloffParameters;
 
 RWTexture2D<float4> RWColorTexture;
 
@@ -49,7 +50,7 @@ void MainCS(
 			bool bValid = r2 < GAUSSIAN_SPLAT_RADIUS_SQUARED;
 			if (bValid)
 			{
-				float SplatWeight = exp(-r2);
+				float SplatWeight = GaussianSplatFalloff(r2, FalloffParameters);
 
 				float DstAlpha = RWColorTexture[Pixel].a;
 				float DstTransmittance = 1.0 - DstAlpha;

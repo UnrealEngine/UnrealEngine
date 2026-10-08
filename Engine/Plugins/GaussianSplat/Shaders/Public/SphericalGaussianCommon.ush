@@ -36,7 +36,7 @@ float3x3 SG_ComputeCovariance3D(const float4 Rotation, const float3 Scale)
 	return mul(transpose(M), M);
 }
 
-float3 SG_CalcCovariance2D(float3 WorldPosition, float3x3 Covariance3D)
+float3 SG_CalcCovariance2D(float3 WorldPosition, float3x3 Covariance3D, float CovarianceScale = 1.0f)
 {
 	const float4x4 WorldToView = transpose(GaussianViewData.TranslatedWorldToView);
 	float3 ViewPosition = mul(WorldToView, float4(WorldPosition, 1.0f)).xyz;
@@ -62,17 +62,18 @@ float3 SG_CalcCovariance2D(float3 WorldPosition, float3x3 Covariance3D)
     );
 	const float3x3 Covariance2D = mul(T, mul(V, transpose(T)));
 
-	return float3(Covariance2D._m00 + GAUSSIAN_SPLAT_COVARIANCE_DILATION, Covariance2D._m01, Covariance2D._m11 + GAUSSIAN_SPLAT_COVARIANCE_DILATION);
+	const float Dilation = GAUSSIAN_SPLAT_COVARIANCE_DILATION * CovarianceScale;
+	return float3(Covariance2D._m00 + Dilation, Covariance2D._m01, Covariance2D._m11 + Dilation);
 }
 
-bool SG_DecomposeCovariance(float3 Covariance2D, out float2 Axis0, out float2 Axis1, bool bClipAxis=true)
+bool SG_DecomposeCovariance(float3 Covariance2D, out float2 Axis0, out float2 Axis1, bool bClipAxis=true, float CovarianceScale = 1.0f)
 {
 	Axis0 = 0;
 	Axis1 = 0;
 
 	const float Mid = 0.5f * (Covariance2D.x + Covariance2D.z);
 	const float Det = Covariance2D.x * Covariance2D.z - Covariance2D.y * Covariance2D.y;
-	const float Radius = sqrt(max(0.1f, Mid * Mid - Det));
+	const float Radius = sqrt(max(0.1f * CovarianceScale * CovarianceScale, Mid * Mid - Det));
 
 	const float Lambda0 = Mid + Radius;
 	const float Lambda1 = Mid - Radius;
@@ -93,14 +94,14 @@ bool SG_DecomposeCovariance(float3 Covariance2D, out float2 Axis0, out float2 Ax
 	return bValidBasis;
 }
 
-bool SG_DecomposeCovarianceForSprite(float3 Covariance2D, out float2 SpriteSizePixels, out float SpriteRotationRadians)
+bool SG_DecomposeCovarianceForSprite(float3 Covariance2D, out float2 SpriteSizePixels, out float SpriteRotationRadians, float CovarianceScale = 1.0f)
 {
 	SpriteSizePixels = 0;
 	SpriteRotationRadians = 0;
 
 	const float Mid = 0.5f * (Covariance2D.x + Covariance2D.z);
 	const float Det = Covariance2D.x * Covariance2D.z - Covariance2D.y * Covariance2D.y;
-	const float Radius = sqrt(max(0.1f, Mid * Mid - Det));
+	const float Radius = sqrt(max(0.1f * CovarianceScale * CovarianceScale, Mid * Mid - Det));
 
 	const float Lambda0 = Mid + Radius;
 	const float Lambda1 = Mid - Radius;

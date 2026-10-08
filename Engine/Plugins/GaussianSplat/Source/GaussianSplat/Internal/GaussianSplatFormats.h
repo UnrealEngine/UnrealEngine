@@ -21,7 +21,22 @@ struct FGaussianSplatFormat
 	virtual void Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension);
 	virtual uint64 CalculateMemoryUsage() const;
 
+	virtual void TruncateSplats(int32 Count, int32 SHDimension);
+	void TruncateClusters(uint32 ClusterIndex, uint32 SplatIndex, uint32 Level);
+	void Truncate(int32 SHDimension, int32 Level);
+
 	int32 GetNumSplats() const { return NumSplats; }
+
+	static void TruncateClusters(TArray<FGaussianSplatCluster>& Clusters, uint32 ClusterIndex, uint32 SplatIndex, uint32 Level);
+
+	struct FLevelData
+	{
+		uint32 ClusterOffset = 0;
+		uint32 ClusterCount = 0;
+		uint32 SplatOffset = 0;
+		uint32 SplatCount = 0;
+	};
+	bool BuildLevelTable(TArray<FLevelData>& LevelTable) const;
 
 #if WITH_EDITORONLY_DATA
 	virtual void DerivedDataWrite(FMemoryWriter& Writer);
@@ -51,6 +66,7 @@ struct FGaussianSplatFormatFloat : public FGaussianSplatFormat
 
 	virtual void Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension) override;
 	virtual uint64 CalculateMemoryUsage() const override;
+	virtual void TruncateSplats(int32 Count, int32 SHDimension) override;
 
 	int32 GetSHDimension() const { return BaseData.IsEmpty() ? 0 : SHData.Num() / BaseData.Num(); }
 
@@ -71,6 +87,7 @@ struct FGaussianSplatFormatQuantized : public FGaussianSplatFormat
 
 	virtual void Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension) override;
 	virtual uint64 CalculateMemoryUsage() const override;
+	virtual void TruncateSplats(int32 Count, int32 SHDimension) override;
 
 	static uint32 CalculateDataElements(int32 NumSplats, int32 SHDimension);
 

@@ -7,6 +7,7 @@
 
 #include "RenderCommandFence.h"
 #include "StructUtils/SharedStruct.h"
+#include "UObject/PerPlatformProperties.h"
 
 #include "GaussianSplat.generated.h"
 
@@ -35,6 +36,7 @@ public:
 	// Begin: UObject Impl
 	virtual void PostInitProperties() override;
 	virtual void Serialize(FArchive& Ar) override;
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 #if WITH_EDITORONLY_DATA
 	virtual void PostLoad() override;
 	static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
@@ -125,6 +127,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Splat Data")
 	EGaussianSplatCoordinateSpace SHCoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;
+
+	UPROPERTY(EditAnywhere, Category = "LOD", meta = (DisplayName = "Min LOD"))
+	FPerPlatformInt MinLOD = 0;
 
 #if WITH_EDITORONLY_DATA
 	// Compress the runtime data. PostEditChangeProperty rebuilds the derived data when this changes.

@@ -74,6 +74,7 @@ float PointScaleFactor;
 float OpacityScale;
 
 float OpacityThreshold;
+float CovarianceScale;
 
 // Output
 RWStructuredBuffer<FPackedShadedGaussianSplatData> RWShadedGaussianSplatBuffer;
@@ -186,8 +187,8 @@ bool ProjectGaussianSplat(
 	if (ClipPosition.w > 0.0f)
 	{
 		const float3x3 Covariance3D = ComputeCovariance3D(SplatData.Rotation, SplatData.Scale);
-		const float3 Covariance2D = SG_CalcCovariance2D(TranslatedWorldPosition, Covariance3D);
-		if (!SG_DecomposeCovariance(Covariance2D, Axis0, Axis1, /* bClipAxis = */true))
+		const float3 Covariance2D = SG_CalcCovariance2D(TranslatedWorldPosition, Covariance3D, CovarianceScale);
+		if (!SG_DecomposeCovariance(Covariance2D, Axis0, Axis1, /* bClipAxis = */true, CovarianceScale))
 		{
 			ClipPosition = -FLOAT_MAX;
 			Axis0 = Axis1 = 0;
