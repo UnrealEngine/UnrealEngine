@@ -789,7 +789,7 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                             status={testStatus}
                             onDismiss={() => handler.removeSearchParam('issues')}
                             onFilterChange={(testId: string, filters: string[]) => {
-                                phaseFiltersContext.setFilteredNames(testId, filters);
+                                phaseFiltersContext.setFilters(testId, filters);
                                 metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
                                 phaseFiltersContext.forceRefresh();
                             }}
@@ -964,7 +964,7 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                                         ...phaseFiltersContext.getFilteredFingerprints(testId)?.map(f => `!${f}`) ?? []
                                     ]}
                                     onChange={(items => {
-                                        phaseFiltersContext.setFilteredNames(testId, items);
+                                        phaseFiltersContext.setFilters(testId, items);
                                         metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
                                     })}/>
                             </TooltipHost>

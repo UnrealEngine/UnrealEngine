@@ -678,11 +678,11 @@ class PhaseFiltersContext {
         return this._outcomeOptions
     }
 
-    filterTestPhases(testId: string, phases: IPhaseFilter[]) {
+    filterTestPhases(testId: string, phases: IPhaseFilter[], ignoreFingerprints?: boolean) {
         const outcomes = this.getFilteredOutcomes();
         const names = this.getFilteredNames(testId);
         const tags = this.getFilteredTags(testId);
-        const fingerprints = this.getFilteredFingerprints(testId);
+        const fingerprints = ignoreFingerprints ? undefined : this.getFilteredFingerprints(testId);
         return phases.filter(phase => phase.isMatch(names, outcomes, tags, fingerprints));
     }
 
@@ -717,16 +717,17 @@ class PhaseFiltersContext {
         return this._names.get(testId) ?? [];
     }
 
+    // Sets names and #tags, leaves fingerprints untouched
     setFilteredNames(testId: string, names: string[]) {
         const filteredNames = names.filter(i => !i.startsWith("#") && !i.startsWith("!"));
         this._names.set(testId, filteredNames.map(n => n.toLowerCase()));
-        if (filteredNames.length !== names.length) {
-            this.setFilteredTags(testId, names.filter(i => i.startsWith("#")).map(i => i.substring(1).toLowerCase()));
-            this.setFilteredFingerprints(testId, names.filter(i => i.startsWith("!")).map(i => i.substring(1)));
-        } else {
-            this.setFilteredTags(testId, []);
-            this.setFilteredFingerprints(testId, []);
-        }
+        this.setFilteredTags(testId, names.filter(i => i.startsWith("#")).map(i => i.substring(1).toLowerCase()));
+    }
+
+    // Sets names, #tags and !fingerprints from a single list of filter items
+    setFilters(testId: string, items: string[]) {
+        this.setFilteredNames(testId, items);
+        this.setFilteredFingerprints(testId, items.filter(i => i.startsWith("!")).map(i => i.substring(1)));
     }
 
     getFilteredTags(testId: string) {

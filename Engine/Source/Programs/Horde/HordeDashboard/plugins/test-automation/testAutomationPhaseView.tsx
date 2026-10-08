@@ -351,7 +351,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
             if (fetchedSessionDetails) {
                 setSessionDetails(fetchedSessionDetails);
                 const testId = fetchedSessionDetails.test?.id ?? testDataId;
-                updateFilter(phaseFiltersContext.filterTestPhases(testId, fetchedSessionDetails.phases) as TestPhaseStatus[]);
+                updateFilter(phaseFiltersContext.filterTestPhases(testId, fetchedSessionDetails.phases, true) as TestPhaseStatus[]);
                 if (fetchedSessionDetails.test) {
                     testIssueHandler.query([fetchedSessionDetails.test]);
                 }
@@ -563,7 +563,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                     <CheckListOption
                                         options={phaseFiltersContext.outcomeOptions}
                                         onChange={() => {
-                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases) as TestPhaseStatus[]);
+                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases, true) as TestPhaseStatus[]);
                                         }}
                                     />
                                 </TooltipHost>
@@ -576,7 +576,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                         selected={[...phaseFiltersContext.getFilteredNames(testId), ...phaseFiltersContext.getFilteredTags(testId)?.map(t => `#${t}`) ?? []]}
                                         onChange={(items => {
                                             phaseFiltersContext.setFilteredNames(testId, items);
-                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases) as TestPhaseStatus[]);
+                                            updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases, true) as TestPhaseStatus[]);
                                         })}/>
                                 </TooltipHost>
                             </Stack>
