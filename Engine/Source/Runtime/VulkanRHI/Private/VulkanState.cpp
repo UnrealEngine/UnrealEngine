@@ -236,6 +236,12 @@ FVulkanSamplerState::FVulkanSamplerState(const VkSamplerCreateInfo& InInfo, FVul
 	if (BindlessDescriptorManager->UseDescriptorHeaps())
 	{
 		BindlessDescriptorManager->UpdateDescriptor(BindlessHandle, InInfo);
+
+		// The VkSampler is only needed by non-bindless pipelines, which on a bindless device only exist as editor previews
+		if (GIsEditor)
+		{
+			VERIFYVULKANRESULT(VulkanRHI::vkCreateSampler(InDevice.GetHandle(), &InInfo, VULKAN_CPU_ALLOCATOR, &Sampler));
+		}
 	}
 	else
 	{

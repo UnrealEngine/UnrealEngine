@@ -187,10 +187,13 @@ private:
 	VkShaderEXT CurrentComputeShaderObject = VK_NULL_HANDLE;
 	TArray<VkShaderEXT, TInlineAllocator<ShaderStage::MaxActiveGraphicStages>> CurrentGraphicsShaderObjects;
 	VkShaderStageFlags CurrentGraphicsShaderObjectStages = 0;
+	// Static state of a bound graphics pipeline invalidates the dynamic state shader objects rely on, stays set until it gets refreshed
+	bool bPipelineInvalidatedDynamicState = false;
 	TArray<uint32> CurrentPushConstants;
 
 	void ResetCurrentState();
 	void ResetBoundShaderObject();
+	void BindDescriptorHeapIfNeeded();
 
 	TArray<VkEvent> EndedBarrierEvents;
 

@@ -1492,18 +1492,22 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromLibrary(FVulkanGraph
 
 bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
 {
-	// When shader objects are used, create linked shader objects instead of pipelines
-	if (Device->SupportsShaderObjects())
+	// Shader objects and pipeline libraries are built on the bindless layout, preview platforms without bindless use regular pipelines
+	if (PSO->UsesBindless())
 	{
-		Device->GetShaderObjectManager()->CreateLinkedShaderObjects(*PSO, PSOCompileType);
-		return true;
-	}
+		// When shader objects are used, create linked shader objects instead of pipelines
+		if (Device->SupportsShaderObjects())
+		{
+			Device->GetShaderObjectManager()->CreateLinkedShaderObjects(*PSO, PSOCompileType);
+			return true;
+		}
 
-	// See if it can be created from a pipeline library first
-	if (Device->SupportsGraphicPipelineLibraries() && CreateGfxPipelineFromLibrary(*PSO, PSOCompileType))
-	{
-		INC_DWORD_STAT(STAT_VulkanLibPSOCompileCount);
-		return true;
+		// See if it can be created from a pipeline library first
+		if (Device->SupportsGraphicPipelineLibraries() && CreateGfxPipelineFromLibrary(*PSO, PSOCompileType))
+		{
+			INC_DWORD_STAT(STAT_VulkanLibPSOCompileCount);
+			return true;
+		}
 	}
 
 	INC_DWORD_STAT(STAT_VulkanRegPSOCompileCount);
@@ -1623,7 +1627,7 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 			ShaderStages[PipelineInfo.stageCount].pSpecializationInfo = &SpecializationInfo[ShaderStage];
 		}
 
-		if (Device->GetBindlessDescriptorManager()->UseDescriptorHeaps())
+		if (Device->GetBindlessDescriptorManager()->UseDescriptorHeaps() && PSO->UsesBindless())
 		{
 			TConstArrayView<VkDescriptorSetAndBindingMappingEXT> BindingMappings = Device->GetBindlessDescriptorManager()->GetBindingMappings(ShaderStage::GetFrequencyForGfxStage(CurrStage), (ShaderHeader.PackedGlobalsSize > 0));
 			BindingMappingInfo[PipelineInfo.stageCount] = {
@@ -2755,7 +2759,7 @@ FVulkanComputePipelineState* FVulkanPipelineStateCacheManager::CreateComputePipe
 	checkSlow(!Layout->IsGfxLayout());
 	Pipeline->Layout = Layout;
 
-	if (Device->SupportsShaderObjects())
+	if (Device->SupportsShaderObjects() && Shader->UsesBindless())
 	{
 		return Pipeline;
 	}
@@ -2821,7 +2825,7 @@ FVulkanComputePipelineState* FVulkanPipelineStateCacheManager::CreateComputePipe
 	}
 
 	VkShaderDescriptorSetAndBindingMappingInfoEXT BindingMappingInfo;
-	if (Device->GetBindlessDescriptorManager()->UseDescriptorHeaps())
+	if (Device->GetBindlessDescriptorManager()->UseDescriptorHeaps() && Shader->UsesBindless())
 	{
 		TConstArrayView<VkDescriptorSetAndBindingMappingEXT> BindingMappings = Device->GetBindlessDescriptorManager()->GetBindingMappings(SF_Compute, (CSHeader.PackedGlobalsSize > 0));
 		BindingMappingInfo = {
@@ -2839,8 +2843,8 @@ FVulkanComputePipelineState* FVulkanPipelineStateCacheManager::CreateComputePipe
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_VulkanComputePSOCreate);
 
-		// When GraphicPipelineLibraries are supported, use the PipelineBinaryCacheManager to cache the compute pipeline
-		if (Device->SupportsGraphicPipelineLibraries())
+		// The binary cache builds on the bindless layout, preview platforms without bindless use the regular path
+		if (Device->SupportsGraphicPipelineLibraries() && Shader->UsesBindless())
 		{
 			Pipeline->PipelineHandle = Device->GetPipelineBinaryCacheManager()->LinkComputePipeline(*Pipeline, PipelineInfo);
 		}
@@ -3236,7 +3240,7 @@ void FVulkanGraphicsPipelineState::SetOptimizedPipeline(VkPipeline FastLinkedPip
 
 void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 {
-	if (Device.SupportsShaderObjects())
+	if (Device.SupportsShaderObjects() && UsesBindless())
 	{
 		// Use the link shaders if they're ready
 		const ELinkedShaderObjectState CurrentLinkState = LinkedShaderObjectState.load(std::memory_order_acquire);
@@ -3312,7 +3316,7 @@ void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 
 void FVulkanComputePipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 {
-	if (Device.SupportsShaderObjects())
+	if (Device.SupportsShaderObjects() && UsesBindless())
 	{
 		FVulkanShader* VulkanShader = GetComputeShader();
 		check(VulkanShader);

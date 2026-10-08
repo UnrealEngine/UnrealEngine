@@ -99,23 +99,27 @@ ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVu
 					RetShader->SetSpecializationExclusions(RetShader->GetCodeHeader().SpecializationConstantData.GetExclusionMap());
 				}
 
-				if (Device.SupportsShaderObjects())
+				// Do not create a shader object or gpl for preview platforms without bindless
+				if (RetShader->UsesBindless())
 				{
-					Device.GetShaderObjectManager()->CreateShaderObject(*RetShader);
-				}
-				else if (Device.SupportsGraphicPipelineLibraries())
-				{
-					if constexpr (std::is_same_v<ShaderType, FVulkanVertexShader>)
+					if (Device.SupportsShaderObjects())
 					{
-						RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_VERTEX_BIT);
+						Device.GetShaderObjectManager()->CreateShaderObject(*RetShader);
 					}
-					if constexpr (std::is_same_v<ShaderType, FVulkanMeshShader>)
+					else if (Device.SupportsGraphicPipelineLibraries())
 					{
-						RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_MESH_BIT_EXT);
-					}
-					if constexpr (std::is_same_v<ShaderType, FVulkanPixelShader>)
-					{
-						RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePixelShaderLibrary(RetShader);
+						if constexpr (std::is_same_v<ShaderType, FVulkanVertexShader>)
+						{
+							RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_VERTEX_BIT);
+						}
+						if constexpr (std::is_same_v<ShaderType, FVulkanMeshShader>)
+						{
+							RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_MESH_BIT_EXT);
+						}
+						if constexpr (std::is_same_v<ShaderType, FVulkanPixelShader>)
+						{
+							RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePixelShaderLibrary(RetShader);
+						}
 					}
 				}
 			}

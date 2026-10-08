@@ -349,11 +349,36 @@ void FVulkanCommandBuffer::SetUnusedGraphicsDynamicStates()
 	}
 }
 
+static VkShaderStageFlags GetAllGraphicsShaderObjectStages(FVulkanDevice& Device)
+{
+	VkShaderStageFlags ShaderStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+	if (Device.GetPhysicalDeviceFeatures().GetCore10().geometryShader)
+	{
+		ShaderStages |= VK_SHADER_STAGE_GEOMETRY_BIT;
+	}
+#endif
+
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	if (Device.GetOptionalExtensions().HasEXTMeshShader)
+	{
+		ShaderStages |= VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_TASK_BIT_EXT;
+	}
+#endif
+
+	// unused stages, but still valid and need clearing
+	ShaderStages |= VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
+
+	return ShaderStages;
+}
+
 void FVulkanCommandBuffer::ResetBoundShaderObject()
 {
 	if (Device.SupportsShaderObjects())
 	{
 		CurrentComputeShaderObject = VK_NULL_HANDLE;
+		bPipelineInvalidatedDynamicState = false;
 
 		// Clear all graphics stages, including the unused tess stages
 		if (CommandBufferPool.GetQueue().GetQueueType() == EVulkanQueueType::Graphics)
@@ -363,27 +388,12 @@ void FVulkanCommandBuffer::ResetBoundShaderObject()
 
 			uint32 StageCount = 0;
 			TStaticArray<VkShaderStageFlagBits, ShaderStage::NumGraphicsStages + 2> ShaderStages;
-
-			ShaderStages[StageCount++] = VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT; // unused
-			ShaderStages[StageCount++] = VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT; // unused
-
-			ShaderStages[StageCount++] = VK_SHADER_STAGE_VERTEX_BIT;
-			ShaderStages[StageCount++] = VK_SHADER_STAGE_FRAGMENT_BIT;
-
-#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-			if (Device.GetPhysicalDeviceFeatures().GetCore10().geometryShader)
+			VkShaderStageFlags RemainingStages = GetAllGraphicsShaderObjectStages(Device);
+			for (uint32 StageIndex = FMath::CountTrailingZeros(RemainingStages); RemainingStages; StageIndex = FMath::CountTrailingZeros(RemainingStages))
 			{
-				ShaderStages[StageCount++] = VK_SHADER_STAGE_GEOMETRY_BIT;
+				ShaderStages[StageCount++] = (VkShaderStageFlagBits)(1u << StageIndex);
+				RemainingStages &= ~(1u << StageIndex);
 			}
-#endif
-
-#if PLATFORM_SUPPORTS_MESH_SHADERS
-			if (Device.GetOptionalExtensions().HasEXTMeshShader)
-			{
-				ShaderStages[StageCount++] = VK_SHADER_STAGE_MESH_BIT_EXT;
-				ShaderStages[StageCount++] = VK_SHADER_STAGE_TASK_BIT_EXT;
-			}
-#endif
 			VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, StageCount, ShaderStages.GetData(), nullptr);
 		}
 	}
@@ -435,33 +445,54 @@ void FVulkanCommandBuffer::Reset()
 	}
 }
 
+void FVulkanCommandBuffer::BindDescriptorHeapIfNeeded()
+{
+	if (!bHasBoundDescriptorHeap)
+	{
+		FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+		const bool bIsSecondaryCommandBuffer = GetCommandBufferType() == EVulkanCommandBufferType::Secondary;
+		if (BindlessDescriptorManager->UseDescriptorBuffers())
+		{
+			const VkPipelineStageFlags SupportedStages = CommandBufferPool.GetQueue().GetSupportedStageBits();
+			BindlessDescriptorManager->BindDescriptorBuffers(CommandBufferHandle, SupportedStages);
+			bHasBoundDescriptorHeap = true;
+		}
+		else if (BindlessDescriptorManager->UseDescriptorHeaps() && !bIsSecondaryCommandBuffer)
+		{
+			VulkanRHI::vkCmdBindSamplerHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetSamplerBindHeapInfo());
+			VulkanRHI::vkCmdBindResourceHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetResourceBindHeapInfo());
+			bHasBoundDescriptorHeap = true;
+		}
+	}
+}
+
 void FVulkanCommandBuffer::BindPipeline(VkPipelineBindPoint BindPoint, VkPipeline PipelineHandle, bool bBindless)
 {
 	if (PipelineHandle != CurrentPipelineHandle)
 	{
 		VulkanRHI::vkCmdBindPipeline(CommandBufferHandle, BindPoint, PipelineHandle);
 		CurrentPipelineHandle = PipelineHandle;
+
+		// Binding a pipeline unbinds the shader objects of its bind point, and its static state invalidates
+		// the matching dynamic state until shader objects set it again
+		if (Device.SupportsShaderObjects())
+		{
+			if (BindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS)
+			{
+				CurrentGraphicsShaderObjects.Reset();
+				CurrentGraphicsShaderObjectStages = GetAllGraphicsShaderObjectStages(Device);
+				bPipelineInvalidatedDynamicState = true;
+			}
+			else if (BindPoint == VK_PIPELINE_BIND_POINT_COMPUTE)
+			{
+				CurrentComputeShaderObject = VK_NULL_HANDLE;
+			}
+		}
 	}
 
 	if (bBindless && Device.SupportsBindless())
 	{
-		if (!bHasBoundDescriptorHeap)
-		{
-			FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-			const bool bIsSecondaryCommandBuffer = GetCommandBufferType() == EVulkanCommandBufferType::Secondary;
-			if (BindlessDescriptorManager->UseDescriptorBuffers())
-			{
-				const VkPipelineStageFlags SupportedStages = CommandBufferPool.GetQueue().GetSupportedStageBits();
-				BindlessDescriptorManager->BindDescriptorBuffers(CommandBufferHandle, SupportedStages);
-				bHasBoundDescriptorHeap = true;
-			}
-			else if (BindlessDescriptorManager->UseDescriptorHeaps() && !bIsSecondaryCommandBuffer)
-			{
-				VulkanRHI::vkCmdBindSamplerHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetSamplerBindHeapInfo());
-				VulkanRHI::vkCmdBindResourceHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetResourceBindHeapInfo());
-				bHasBoundDescriptorHeap = true;
-			}
-		}
+		BindDescriptorHeapIfNeeded();
 	}
 	else
 	{
@@ -508,6 +539,15 @@ void FVulkanCommandBuffer::BindGraphicsShaderObjects(TArrayView<VkShaderEXT> Sha
 	}
 
 	CurrentGraphicsShaderObjects = ShaderObjects;
+
+	// Shader objects unbind the graphics pipeline, and need the state it had static to be set again
+	CurrentPipelineHandle = VK_NULL_HANDLE;
+	if (bPipelineInvalidatedDynamicState)
+	{
+		bNeedsFullDynamicStateUpdate = true;
+		bPipelineInvalidatedDynamicState = false;
+	}
+	BindDescriptorHeapIfNeeded();
 }
 
 void FVulkanCommandBuffer::BindComputeShaderObject(FVulkanShader* VulkanShader, uint32 SpecializationHash)
@@ -524,6 +564,10 @@ void FVulkanCommandBuffer::BindComputeShaderObject(FVulkanShader* VulkanShader, 
 		VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, 1, &ShaderStage, &ShaderObjectHandle);
 		CurrentComputeShaderObject = ShaderObjectHandle;
 	}
+
+	// Shader objects unbind the compute pipeline
+	CurrentPipelineHandle = VK_NULL_HANDLE;
+	BindDescriptorHeapIfNeeded();
 }
 
 void FVulkanCommandBuffer::SetSubmitted()
