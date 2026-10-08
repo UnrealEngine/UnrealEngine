@@ -78,7 +78,7 @@ protected:
 #endif	
 
 	UE_API void SetIsLoading(bool bIsLoading);
-	UE_API void ShowDefaultImage();
+	UE_API virtual void ShowDefaultImage();
 
 private:
 	UE_API void HandleLoadGuardStateChanged(bool bIsLoading);
