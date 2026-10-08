@@ -145,7 +145,7 @@ namespace UE::UAF
 		
 		// Replaces the source node of this transition with the passed in node
 		// Returns the previous source node
-		virtual FUAFAnimNodePtr SetSourceNode(FUAFAnimNodePtr NewSource) = 0;
+		virtual FUAFAnimNodePtr SetSourceNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr NewSource) = 0;
 		
 		virtual FUAFAnimNodePtr PruneTarget() = 0;
 		virtual FUAFAnimNodePtr PruneSource() = 0;

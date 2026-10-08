@@ -7,8 +7,9 @@
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
-#include "UAF/AnimNodeCore/UAFInlineAnimNode.h"
+#include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
+#include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "Misc/ScopeExit.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -60,45 +61,6 @@ namespace UE::UAF::AnimNodeDestructionTests
 
 	private:
 		Tests::FUAFDummyPostAnimOp PostOp;
-	};
-
-	// Holds a child inline, which lives within this node and is never queued for destruction
-	class FInlineOwnerTestNode : public FDestructionTestNode
-	{
-	public:
-		FInlineOwnerTestNode(FUAFAnimGraphUpdateContext& Context, const TCHAR* InName)
-			: FDestructionTestNode(Context, InName)
-			, InlineChild(Context)
-		{
-			InlineChild->Name = FString::Printf(TEXT("%ls.Inline"), InName);
-			TestAddChild(FUAFAnimNodePtr(InlineChild.Get()));
-		}
-
-		TUAFInlineAnimNode<FDestructionTestNode> InlineChild;
-	};
-
-	// Holds a child inline but leaves its slot empty, so it begins the destruction of the inline child itself
-	class FDetachedInlineOwnerTestNode : public FDestructionTestNode
-	{
-	public:
-		FDetachedInlineOwnerTestNode(FUAFAnimGraphUpdateContext& Context, const TCHAR* InName)
-			: FDestructionTestNode(Context, InName)
-			, InlineChild(Context)
-		{
-			InlineChild->Name = FString::Printf(TEXT("%ls.Inline"), InName);
-			TestAddChild(FUAFAnimNodePtr());
-		}
-
-		TUAFInlineAnimNode<FDestructionTestNode> InlineChild;
-
-	protected:
-		virtual void BeginDestroy(FUAFAnimGraphUpdateContext& Context) override
-		{
-			FDestructionTestNode::BeginDestroy(Context);
-
-			// The base implementation only reaches an inline child that is in our children
-			InlineChild.BeginDestroy(Context);
-		}
 	};
 
 	// Records when BeginDestroy is called
@@ -300,7 +262,7 @@ TEST_CASE("FUAFAnimNode.Destruction.SurvivingChildIsDetached", "[UAF][UAFAnimNod
 	CHECK(GDestructionLog[1] == TEXT("~Child"));
 }
 
-TEST_CASE("FUAFAnimNode.Destruction.InlineChildrenBeforeOwner", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("FUAFAnimNode.Destruction.TransitionSourceBeforeOwner", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 	using namespace UE::UAF::AnimNodeDestructionTests;
@@ -314,24 +276,34 @@ TEST_CASE("FUAFAnimNode.Destruction.InlineChildrenBeforeOwner", "[UAF][UAFAnimNo
 	{
 		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
 
-		// Root -> Root.Inline -> Grandchild, where Root.Inline is a member of Root
-		FUAFAnimNodePtr Root = MakeAnimNode<FInlineOwnerTestNode>(Context, TEXT("Root"));
-		FUAFAnimNodePtr Grandchild = MakeAnimNode<FDestructionTestNode>(Context, TEXT("Grandchild"));
+		// Root -> Transition -> [SourceModifier -> Source, Target], mid-blend
+		FUAFAnimNodePtr Root = MakeAnimNode<FDestructionTestNode>(Context, TEXT("Root"));
+		FUAFAnimNodePtr Source = MakeAnimNode<FDestructionTestNode>(Context, TEXT("Source"));
+		FUAFAnimNodePtr Target = MakeAnimNode<FDestructionTestNode>(Context, TEXT("Target"));
+		FUAFAnimNodePtr Transition = MakeAnimNode<FUAFSimpleTransitionNode>(
+			Context, Source, Target, 1.0f, EAlphaBlendOption::Linear, EUAFTimedTransitionPhaseSync::None);
 
-		FInlineOwnerTestNode* RootRaw = static_cast<FInlineOwnerTestNode*>(Root.GetReference());
-		RootRaw->InlineChild->TestAddChild(Grandchild);
+		static_cast<FDestructionTestNode*>(Root.GetReference())->TestAddChild(Transition);
 
-		Grandchild = nullptr;
+		Source = nullptr;
+		Target = nullptr;
+		Transition = nullptr;
 		Root = nullptr;
 	}
 
+	// The transition wraps its source in a modifier it creates, the source must still go before its owners
 	REQUIRE(GDestructionLog.Num() == 3);
 
-	// The inline node dies with its owner, so its own children must be gone before the owner is freed
-	// The inline member is destroyed before the base class destructor of its owner logs
-	CHECK(GDestructionLog[0] == TEXT("~Grandchild"));
-	CHECK(GDestructionLog[1] == TEXT("~Root.Inline"));
-	CHECK(GDestructionLog[2] == TEXT("~Root"));
+	const int32 RootIndex = FindLogEntry(TEXT("~Root"));
+	const int32 SourceIndex = FindLogEntry(TEXT("~Source"));
+	const int32 TargetIndex = FindLogEntry(TEXT("~Target"));
+
+	REQUIRE(RootIndex != INDEX_NONE);
+	REQUIRE(SourceIndex != INDEX_NONE);
+	REQUIRE(TargetIndex != INDEX_NONE);
+
+	CHECK(SourceIndex < RootIndex);
+	CHECK(TargetIndex < RootIndex);
 }
 
 TEST_CASE("FUAFAnimNode.Destruction.BeginDestroyBeforeDestructor", "[UAF][UAFAnimNode][unit][MustPass]")
@@ -391,7 +363,7 @@ TEST_CASE("FUAFAnimNode.Destruction.ExtraReferenceReleasedInBeginDestroy", "[UAF
 	CHECK(GDestructionLog[1] == TEXT("~Root"));
 }
 
-TEST_CASE("FUAFAnimNode.Destruction.DetachedInlineChildrenBeforeOwner", "[UAF][UAFAnimNode][unit][MustPass]")
+TEST_CASE("FUAFAnimNode.Destruction.CompletedTransitionReleasesSource", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
 	using namespace UE::UAF::AnimNodeDestructionTests;
@@ -400,28 +372,52 @@ TEST_CASE("FUAFAnimNode.Destruction.DetachedInlineChildrenBeforeOwner", "[UAF][U
 	FUAFAssetInstance* VariablesOwner = nullptr;
 	FUAFAnimNodeReferenceCollector GCReferences;
 
+	constexpr float Duration = 0.1f;
+
 	GDestructionLog.Reset();
+
+	FUAFAnimNodePtr Transition;
+
+	// Releasing a node needs a live context, this also covers a failed REQUIRE unwinding the test
+	ON_SCOPE_EXIT
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Transition = nullptr;
+	};
 
 	{
 		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
 
-		// Root.Inline is a member of Root but it isn't in its children
-		FUAFAnimNodePtr Root = MakeAnimNode<FDetachedInlineOwnerTestNode>(Context, TEXT("Root"));
-		FUAFAnimNodePtr Grandchild = MakeAnimNode<FDestructionTestNode>(Context, TEXT("Grandchild"));
-
-		FDetachedInlineOwnerTestNode* RootRaw = static_cast<FDetachedInlineOwnerTestNode*>(Root.GetReference());
-		REQUIRE(RootRaw->GetChildAt(0) == nullptr);
-		RootRaw->InlineChild->TestAddChild(Grandchild);
-
-		Grandchild = nullptr;
-		Root = nullptr;
+		FUAFAnimNodePtr Source = MakeAnimNode<FDestructionTestNode>(Context, TEXT("Source"));
+		FUAFAnimNodePtr Target = MakeAnimNode<FDestructionTestNode>(Context, TEXT("Target"));
+		Transition = MakeAnimNode<FUAFSimpleTransitionNode>(
+			Context, Source, Target, Duration, EAlphaBlendOption::Linear, EUAFTimedTransitionPhaseSync::None);
 	}
 
-	// The owner begins the destruction of the inline node in its BeginDestroy override
-	REQUIRE(GDestructionLog.Num() == 3);
-	CHECK(GDestructionLog[0] == TEXT("~Grandchild"));
-	CHECK(GDestructionLog[1] == TEXT("~Root.Inline"));
-	CHECK(GDestructionLog[2] == TEXT("~Root"));
+	// One update long enough to complete the transition. It prunes its source, with the modifier that wraps it.
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, Duration * 2.0f);
+		UpdateGraph(Context, *Transition);
+	}
+
+	{
+		const IUAFTransitionNode* TransitionNode = Cast<IUAFTransitionNode>(Transition.GetReference());
+		REQUIRE(TransitionNode != nullptr);
+		REQUIRE(TransitionNode->IsComplete());
+		CHECK(Transition->GetChildAt(0) == nullptr);
+	}
+
+	REQUIRE(GDestructionLog.Num() == 1);
+	CHECK(GDestructionLog[0] == TEXT("~Source"));
+
+	// Only the target is left to release
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Transition = nullptr;
+	}
+
+	REQUIRE(GDestructionLog.Num() == 2);
+	CHECK(GDestructionLog[1] == TEXT("~Target"));
 }
 
 TEST_CASE("FUAFAnimNode.Destruction.ChildSlotsAreKept", "[UAF][UAFAnimNode][unit][MustPass]")

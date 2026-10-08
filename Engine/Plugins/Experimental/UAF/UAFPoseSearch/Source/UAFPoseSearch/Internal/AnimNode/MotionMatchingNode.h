@@ -13,7 +13,6 @@
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceCache.h"
-#include "UAF/AnimNodeCore/UAFInlineAnimNode.h"
 #include "UAF/AnimNodeCore/UAFTransitionDesc.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
@@ -62,19 +61,19 @@ namespace UE::UAF
 #endif // WITH_EDITORONLY_DATA
 	};
 
-	// Performs the motion matching search every update and pushes the selected animation onto an owned
-	// blend stack child (the IBlendStack trait dependency becomes an inline FUAFBlendStackNode). The pose
-	// history comes from the nearest FUAFPoseHistoryNode above this one through IUAFAnimNodePoseHistory (the
-	// scoped IPoseHistory trait dependency), or from a named variable when one is set. The interaction warp
-	// alignment (the IEvaluate PostEvaluate task) is applied through a PostAnimOp.
-	class FMotionMatchingNode : public FUAFAnimNode
+	// Performs the motion matching search every update and transitions to the selected animation (the
+	// IBlendStack trait dependency becomes the FUAFBlendStackNode base). The pose history comes from the
+	// nearest FUAFPoseHistoryNode above this one through IUAFAnimNodePoseHistory (the scoped IPoseHistory
+	// trait dependency), or from a named variable when one is set. The interaction warp alignment (the
+	// IEvaluate PostEvaluate task) is applied through a PostAnimOp.
+	class FMotionMatchingNode : public FUAFBlendStackNode
 	{
 	public:
 		UAF_DECLARE_ANIMNODE(FMotionMatchingNode)
 
 		typedef FMotionMatchingNodeDesc DescType;
 
-		explicit FMotionMatchingNode(EForceInit) : FUAFAnimNode(ForceInit), BlendStack(ForceInit) {}
+		explicit FMotionMatchingNode(EForceInit) : FUAFBlendStackNode(ForceInit) {}
 		FMotionMatchingNode(FUAFAnimGraphUpdateContext& Context, const FMotionMatchingNodeDesc& InData);
 
 		// FUAFAnimNode impl
@@ -84,9 +83,6 @@ namespace UE::UAF
 		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
-
-		// Child 0 is the BlendStack member, which JumpToSelectedAnim drives directly
-		virtual FUAFAnimNode* GetInlineChildAt(int32 ChildIndex) override { return ChildIndex == 0 ? BlendStack.Get() : nullptr; }
 
 #if UAF_TRACE_ENABLED
 		virtual FString GetDebugName() const override;
@@ -101,6 +97,9 @@ namespace UE::UAF
 		// Resolves the pose history from the input variable, returns nullptr if not available
 		const UE::PoseSearch::IPoseHistory* GetPoseHistory(FUAFAnimGraphUpdateContext& Context) const;
 
+		// Performs the search, transitions to the selected animation and resolves the warp AnimOp values
+		void UpdateSearch(FUAFAnimGraphUpdateContext& Context);
+
 		// Pushes the currently selected animation onto the blend stack (IBlendStack::PushGraph equivalent)
 		void JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context, float DesiredPlayRate);
 
@@ -113,9 +112,6 @@ namespace UE::UAF
 
 		// Persistent motion matching state (FMotionMatchingTrait::FInstanceData::MotionMatchingState)
 		FMotionMatchingState MotionMatchingState;
-
-		// The blend stack this node drives, holding the selected animation graph (IBlendStack dependency)
-		TUAFInlineAnimNode<FUAFBlendStackNode> BlendStack;
 
 		// Warp alignment AnimOp (FMotionMatchingTrait::PostEvaluate task)
 		FUAFMotionMatchingWarpAnimOp WarpAnimOp;

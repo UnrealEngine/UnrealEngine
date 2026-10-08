@@ -12,7 +12,6 @@ namespace UE::UAF
 	FUAFTimedTransitionNode::FUAFTimedTransitionNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption, 
 													EUAFTimedTransitionPhaseSync InPhaseSync)
 		: FUAFAnimNode(Context)
-		, SourceModifier(Context)
 		, Duration(InDuration)
 		, BlendOption(InBlendOption)
 		, PhaseSync(InPhaseSync)
@@ -23,16 +22,13 @@ namespace UE::UAF
 
 		SetPostAnimOp(nullptr);
 
-		// The source fades away over the transition
-		SetSourceIsBlendingOut(true);
-
 		// Reserve both child slots so the accessors can address them by index
 		AddChild(nullptr);
 		AddChild(nullptr);
 
 		if (InSource && InTarget && InDuration > 0.0f)
 		{
-			SetSource(InSource);
+			SetSource(Context, InSource);
 			SetTarget(InTarget);
 
 			if (PhaseSync != EUAFTimedTransitionPhaseSync::None)
@@ -77,24 +73,27 @@ namespace UE::UAF
 		}
 	}
 
-	void FUAFTimedTransitionNode::BeginDestroy(FUAFAnimGraphUpdateContext& Context)
+	void FUAFTimedTransitionNode::SetSource(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& NewSource)
 	{
-		FUAFAnimNode::BeginDestroy(Context);
+		if (!NewSource)
+		{
+			ClearSource();
+			return;
+		}
 
-		// The base implementation only reaches the source modifier while it is in our children, it is detached when
-		// it wraps nothing
-		SourceModifier.BeginDestroy(Context);
-	}
+		if (FUAFBlendOutModifierNode* SourceModifier = GetSourceModifier())
+		{
+			SourceModifier->SetWrappedNode(NewSource);
+			return;
+		}
 
-	void FUAFTimedTransitionNode::SetSource(const FUAFAnimNodePtr& NewSource)
-	{
+		// A modifier without a pose to wrap produces no output, so we only create one with a source
+		FUAFAnimNodePtr NewSourceModifier = MakeAnimNode<FUAFBlendOutModifierNode>(Context);
+		FUAFBlendOutModifierNode* SourceModifier = static_cast<FUAFBlendOutModifierNode*>(NewSourceModifier.GetReference());
+		SourceModifier->SetIsBlendingOut(bSourceIsBlendingOut);
 		SourceModifier->SetWrappedNode(NewSource);
 
-		// A modifier without a pose to wrap produces no output, keep it out of the traversal
-		if (GetChildAt(SourceChildIndex).IsValid() != NewSource.IsValid())
-		{
-			SetChildAt(SourceChildIndex, NewSource ? FUAFAnimNodePtr(SourceModifier.Get()) : FUAFAnimNodePtr());
-		}
+		SetChildAt(SourceChildIndex, NewSourceModifier);
 	}
 
 	void FUAFTimedTransitionNode::NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode)
@@ -107,7 +106,7 @@ namespace UE::UAF
 		checkf(IsComplete(), TEXT("Attempting to release ownership of the transition source before it has completed."));
 
 		FUAFAnimNodePtr Source = GetSource();
-		SetSource(nullptr);
+		ClearSource();
 
 		return Source;
 	}
@@ -147,7 +146,7 @@ namespace UE::UAF
 				TimeRemaining = 0.0f;
 
 				// Prune our source and stop blending
-				SetSource(nullptr);
+				ClearSource();
 				SetPostAnimOp(nullptr);
 
 				// Skip modifiers, otherwise the search walks back down into us and we notify ourself
@@ -173,7 +172,7 @@ namespace UE::UAF
 							if (NestedTransition->IsComplete())
 							{
 								FUAFAnimNodePtr NewSource = NestedTransition->Prune();
-								SetSource(NewSource);
+								SetSource(Context, NewSource);
 							}
 						}
 					}
@@ -366,6 +365,20 @@ namespace UE::UAF
 
 		Ar << TimeRemaining;
 		Ar << bNestedTransitionComplete;
+
+		// The source modifier carries its own copy, this one is for the next source we get
+		Ar << bSourceIsBlendingOut;
+	}
+
+	void FUAFTimedTransitionNode::PostNetSerialize(FUAFAnimGraphUpdateContext& Context)
+	{
+		FUAFAnimNode::PostNetSerialize(Context);
+
+		// The snapshot holds the children of a transition, which reserves both slots, and GetSource assumes
+		// the type of the source slot
+		checkf(GetNumChildren() == 2, TEXT("A transition needs two child slots, the snapshot holds %d"), GetNumChildren());
+		checkf(!GetChildAt(SourceChildIndex) || GetChildAt(SourceChildIndex)->GetTypeId() == FUAFBlendOutModifierNode::AnimNodeTypeId,
+			TEXT("A transition source slot must hold a blend out modifier"));
 	}
 
 }

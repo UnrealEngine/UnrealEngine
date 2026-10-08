@@ -81,14 +81,14 @@ UStruct* FUAFBlendStackNode::GetDebugStruct() const
 
 #endif
 
-void FUAFBlendStackNode::ValidateSingleChild()
+void FUAFBlendStackNode::ValidateSingleChild(FUAFAnimOp* ChildAnimOp)
 {
 	if (GetChild())
 	{
-		// We have a valid child, we'll simply pass-through
-		SetPostAnimOp(nullptr);
+		// We have a valid child, we'll pass-through or let the derived type modify its pose
+		SetPostAnimOp(ChildAnimOp);
 	}
-	else if (!GetPostAnimOp())
+	else if (GetPostAnimOp() != FUAFNullAnimOp::Get())
 	{
 		// We have no valid child, we'll output an empty AnimOp
 		SetPostAnimOp(FUAFNullAnimOp::Get());
@@ -123,6 +123,9 @@ void FUAFBlendStackNode::NetSerialize(FUAFNetArchive& NetAr)
 void FUAFBlendStackNode::PostNetSerialize(FUAFAnimGraphUpdateContext& Context)
 {
 	FUAFAnimNode::PostNetSerialize(Context);
+
+	// The snapshot holds the children of a blend stack, which reserves its single slot
+	checkf(GetNumChildren() == 1, TEXT("A blend stack needs a single child slot, the snapshot holds %d"), GetNumChildren());
 
 	// The EForceInit constructor skips this, and clusters only run a node's PreUpdate, which prunes the
 	// stack and picks its output AnimOp, when InitializeAs has recorded that it has one

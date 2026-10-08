@@ -20,9 +20,8 @@ namespace UE::UAF
 	class FUAFBlendOutModifierNode : public FUAFModifierAnimNode
 	{
 	public:
-		// The id lets a timed transition's inline source modifier check its record. Deliberately no clone
-		// factory: a derived type that does not declare its own id inherits this one and would clone as this
-		// type instead of being refused.
+		// A timed transition clones its source modifier. A derived type must declare its own id, otherwise it
+		// inherits this one and clones as this type.
 		UAF_DECLARE_ANIMNODE(FUAFBlendOutModifierNode)
 
 		explicit FUAFBlendOutModifierNode(EForceInit) : FUAFModifierAnimNode(ForceInit) {}

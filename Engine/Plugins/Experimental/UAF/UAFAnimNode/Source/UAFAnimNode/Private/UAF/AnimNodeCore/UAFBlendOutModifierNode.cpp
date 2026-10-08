@@ -2,8 +2,11 @@
 
 #include "UAF/AnimNodeCore/UAFBlendOutModifierNode.h"
 
+#include "UAF/AnimNodeCore/UAFAnimNodeSerialization.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFNetArchive.h"
+
+UAF_IMPLEMENT_ANIMNODE_CLONE(UE::UAF::FUAFBlendOutModifierNode);
 
 namespace UE::UAF
 {

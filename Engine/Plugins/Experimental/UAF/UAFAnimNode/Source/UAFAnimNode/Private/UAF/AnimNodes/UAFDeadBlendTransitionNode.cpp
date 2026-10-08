@@ -106,7 +106,7 @@ namespace UE::UAF
 		else if (UpdateStage == 2)
 		{
 			// Remove "Source" from blend since we don't require it anymore
-			SetSource(nullptr);
+			ClearSource();
 
 			// Set Delta Time between "Prev" and "Curr" for Extrapolation Op
 			PoseExtrapolateOps.Get<4>().SetPoseDeltaTime(CurrDeltaTime);

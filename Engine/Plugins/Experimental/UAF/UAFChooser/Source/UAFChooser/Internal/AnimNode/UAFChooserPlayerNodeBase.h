@@ -4,7 +4,6 @@
 
 #include "ChooserPlayerTraitData.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
-#include "UAF/AnimNodeCore/UAFInlineAnimNode.h"
 #include "UAF/AnimNodeCore/UAFTransitionDesc.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/UAFBlendStackNode.h"
@@ -26,7 +25,8 @@ struct FUAFChooserPlayerBaseDesc;
 
 // Base class for Chooser Player and Proxy Player nodes
 // Contains all the logic except the actual node selection logic which is overridden in ChooseNewObject
-class FUAFChooserPlayerNodeBase : public FUAFAnimNode
+// The blend stack transitions between the selected animations
+class FUAFChooserPlayerNodeBase : public FUAFBlendStackNode
 {
 public:
 	UAFCHOOSER_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
@@ -57,8 +57,6 @@ protected:
 	uint32 CurrentCurveOverridesHash = 0;
 
 	float CachedCurrentTime = 0;
-
-	TUAFInlineAnimNode<FUAFBlendStackNode> BlendStack;
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 	TUAFAnimNodeInterfaceCache<IUAFAnimNodeTimeline> CachedTimelineInterface;

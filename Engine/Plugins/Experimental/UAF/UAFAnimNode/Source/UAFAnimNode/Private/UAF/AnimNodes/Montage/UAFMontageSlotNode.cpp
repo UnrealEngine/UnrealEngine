@@ -396,9 +396,9 @@ namespace UE::UAF
 					if (LowestAdditiveTransitionNode != nullptr)
 					{
 						// If we have found the lowest additive transition node we swap its source with a new non-additive transition between its previous source and the new montage
-						FUAFAnimNodePtr PreviousNonAdditiveSource = LowestAdditiveTransitionNode->SetSourceNode(nullptr);
+						FUAFAnimNodePtr PreviousNonAdditiveSource = LowestAdditiveTransitionNode->SetSourceNode(Context, nullptr);
 						const FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageBlendTransitionNode>(Context, PreviousNonAdditiveSource, NewMontageNode, TrackedEntry.InstanceID); 
-						LowestAdditiveTransitionNode->SetSourceNode(NewTransition);
+						LowestAdditiveTransitionNode->SetSourceNode(Context, NewTransition);
 					}
 					else
 					{
@@ -439,9 +439,9 @@ namespace UE::UAF
 				
 				if (LowestTransitionNode)
 				{
-					const FUAFAnimNodePtr PreviousSourceNode = LowestTransitionNode->SetSourceNode(nullptr);
+					const FUAFAnimNodePtr PreviousSourceNode = LowestTransitionNode->SetSourceNode(Context, nullptr);
 					const FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageBlendTransitionNode>(Context, CreateInputNode(Context), PreviousSourceNode, MontageInstanceID);
-					LowestTransitionNode->SetSourceNode(NewTransition);
+					LowestTransitionNode->SetSourceNode(Context, NewTransition);
 				}
 				else
 				{

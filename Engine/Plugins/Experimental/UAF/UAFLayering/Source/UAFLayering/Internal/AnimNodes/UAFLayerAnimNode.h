@@ -52,6 +52,9 @@ namespace UE::UAF::Layering
 	class FUAFLayerNode : public FUAFBlendOutModifierNode, public IUAFLayerNode
 	{
 	public:
+		// Deliberately no clone factory. Without an id of its own, a layer would clone as a plain blend out modifier.
+		UAF_DECLARE_ANIMNODE(FUAFLayerNode)
+
 		UE_API FUAFLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc);
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		

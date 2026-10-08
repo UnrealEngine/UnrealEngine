@@ -213,11 +213,8 @@ namespace UE::UAF
 			return CloneFactories;
 		}
 
-		// Reads one node record and everything below it, building nodes as it goes.
-		// InlineNode is the instance the parent already holds for this slot, if it holds one: a node that owns
-		// a child as a member drives that member directly, so the record has to be read into it rather than
-		// into a separate allocation the owner would never look at.
-		static FUAFAnimNodePtr CloneAnimNode(FUAFNetArchive& NetAr, FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* InlineNode = nullptr)
+		// Reads one node record and everything below it, building nodes as it goes
+		static FUAFAnimNodePtr CloneAnimNode(FUAFNetArchive& NetAr, FUAFAnimGraphUpdateContext& Context)
 		{
 			FUAFMemoryArchive& Ar = NetAr;
 
@@ -244,37 +241,20 @@ namespace UE::UAF
 
 			const FUAFAnimNodeTypeId NodeTypeId(ArchivedNodeTypeId);
 
-			FUAFAnimNodePtr Node;
-			if (InlineNode != nullptr)
+			const FUAFAnimNodeCloneFactory* Factory = GetCloneFactories().Find(NodeTypeId);
+			if (Factory == nullptr)
 			{
-				// The owner fixes this slot's type at compile time, so a record naming anything else did not
-				// come from a tree shaped like the one being rebuilt
-				if (InlineNode->GetTypeId() != NodeTypeId)
-				{
-					UE_LOGF(LogAnimation, Error, "Anim node snapshot names node type %u for an inline child its owner holds as '%ls'. The snapshot does not describe this tree.", ArchivedNodeTypeId, *DescribeTypeId(InlineNode->GetTypeId()));
-					return nullptr;
-				}
-
-				// An inline node holds a reference of its own that is never released, so it outlives this one
-				Node = InlineNode;
+				UE_LOGF(LogAnimation, Error, "Anim node snapshot names node type %u, which has not declared UAF_IMPLEMENT_ANIMNODE_CLONE. The tree cannot be rebuilt without it.", ArchivedNodeTypeId);
+				return nullptr;
 			}
-			else
-			{
-				const FUAFAnimNodeCloneFactory* Factory = GetCloneFactories().Find(NodeTypeId);
-				if (Factory == nullptr)
-				{
-					UE_LOGF(LogAnimation, Error, "Anim node snapshot names node type %u, which has not declared UAF_IMPLEMENT_ANIMNODE_CLONE. The tree cannot be rebuilt without it.", ArchivedNodeTypeId);
-					return nullptr;
-				}
 
-				// Matches MakeAnimNode: a node is born holding one reference already
-				constexpr bool bAddRef = false;
-				Node = FUAFAnimNodePtr((*Factory)(), bAddRef);
-				if (!Node.IsValid())
-				{
-					UE_LOGF(LogAnimation, Error, "Clone factory for node type %u produced nothing.", ArchivedNodeTypeId);
-					return nullptr;
-				}
+			// Matches MakeAnimNode: a node is born holding one reference already
+			constexpr bool bAddRef = false;
+			FUAFAnimNodePtr Node((*Factory)(), bAddRef);
+			if (!Node.IsValid())
+			{
+				UE_LOGF(LogAnimation, Error, "Clone factory for node type %u produced nothing.", ArchivedNodeTypeId);
+				return nullptr;
 			}
 
 			Node->NetSerialize(NetAr);
@@ -304,7 +284,7 @@ namespace UE::UAF
 				FUAFAnimNodePtr Child;
 				if (bHasChild)
 				{
-					Child = CloneAnimNode(NetAr, Context, Node->GetInlineChildAt(ChildIndex));
+					Child = CloneAnimNode(NetAr, Context);
 					if (!Child.IsValid())
 					{
 						return nullptr;
