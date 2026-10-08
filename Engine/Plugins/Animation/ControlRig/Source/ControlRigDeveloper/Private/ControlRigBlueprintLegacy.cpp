@@ -262,13 +262,6 @@ void UControlRigBlueprint::PostDuplicate(bool bDuplicateForPIE)
 	return IControlRigEditorAssetInterface::PostDuplicate(bDuplicateForPIE);
 }
 
-void UControlRigBlueprint::BeginDestroy()
-{
-	// The projection's own destructor runs too late to reach the delegates it is bound to.
-	Projection.Deactivate();
-	URigVMBlueprint::BeginDestroy();
-}
-
 void UControlRigBlueprint::PostRename(UObject* OldOuter, const FName OldName)
 {
 	URigVMBlueprint::PostRename(OldOuter, OldName);

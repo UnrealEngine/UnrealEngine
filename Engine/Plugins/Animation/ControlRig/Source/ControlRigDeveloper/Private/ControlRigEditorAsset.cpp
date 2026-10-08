@@ -3508,13 +3508,6 @@ void UControlRigEditorAsset::PostRename(UObject* OldOuter, const FName OldName)
 	IControlRigEditorAssetInterface::PostRename(OldOuter, OldName);
 }
 
-void UControlRigEditorAsset::BeginDestroy()
-{
-	// The projection's own destructor runs too late to reach the delegates it is bound to.
-	Projection.Deactivate();
-	URigVMEditorAsset::BeginDestroy();
-}
-
 void UControlRigEditorAsset::SetHierarchy(TObjectPtr<URigHierarchy> InHierarchy)
 {
 	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())

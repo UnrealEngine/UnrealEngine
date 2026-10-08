@@ -72,8 +72,5 @@ namespace RigVMStringUtils
 	RIGVM_API FString UnquoteDefaultValue(const FString& InDefaultValue);
 
 	// Sanitizes a name as per ruleset
-	RIGVM_API void SanitizeName(FString& InOutName, bool bAllowPeriod, bool bAllowSpace, int32 InMaxNameLength, bool bAllowDash = true);
-
-	// "EulerTransform" or "Euler Transform" -> "euler_transform"; bLowerCase false keeps the parts' case.
-	RIGVM_API FString MakeSnakeName(FStringView InName, bool bLowerCase = true);
+	RIGVM_API void SanitizeName(FString& InOutName, bool bAllowPeriod, bool bAllowSpace, int32 InMaxNameLength);
 }

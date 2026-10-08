@@ -16,7 +16,6 @@
 #include "RigVMEditorAsset.h"
 #include "Rigs/RigModuleDefines.h"
 #include "ModularRigModel.h"
-#include "Projection/ModularRigProjection.h"
 
 #if WITH_EDITOR
 #include "Overrides/SOverrideListWidget.h"
@@ -271,17 +270,6 @@ public:
 	}
 
 	virtual FModularRigModel& GetModularRigModel() = 0;
-
-	/** The projection stored on the asset; empty until GetLiveProjection activates it. */
-	virtual FModularRigProjection& GetProjection() = 0;
-
-	/** The projection kept in step with this asset, activated on first use. */
-	FModularRigProjection& GetLiveProjection()
-	{
-		FModularRigProjection& Projection = GetProjection();
-		Projection.Activate(*this); // a no-op once live
-		return Projection;
-	}
 	const FModularRigModel& GetModularRigModel() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetModularRigModel(); }
 
 	UE_API virtual UModularRigController* GetModularRigController();
@@ -492,11 +480,7 @@ class UControlRigEditorAsset : public URigVMEditorAsset, public IControlRigEdito
 	
 	UPROPERTY()
 	float DebugBoneRadius;
-
-	/** Kept in step with the model and variables once GetLiveProjection first asks for it; an undo restores the asset, not this, so the resync can report it. */
-	UPROPERTY(Transient, NonTransactional)
-	FModularRigProjection Projection;
-
+	
 public:
 	virtual FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() override { return this; }
 	
@@ -594,7 +578,6 @@ protected:
 	UE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 #endif
 	virtual void PostRename(UObject* OldOuter, const FName OldName) override;
-	virtual void BeginDestroy() override;
 	
 	// IControlRigEditorAssetInterface Overrides Begins
 	virtual bool RequiresForceLoadMembersSuper(UObject* InObject) const override { return true; } 
@@ -610,7 +593,6 @@ protected:
 	virtual TMap<FRigElementKey, FRigElementKeyCollection>& GetArrayConnectionMap() override;
 	virtual FRigInfluenceMapPerEvent& GetInfluences() override;
 	virtual FModularRigModel& GetModularRigModel() override;
-	virtual FModularRigProjection& GetProjection() override { return Projection; }
 	virtual void SetControlRigType(EControlRigType InType) override;
 	virtual EControlRigType GetControlRigType() const override;
 	virtual void SetItemTypeDisplayName(FName InName) override;

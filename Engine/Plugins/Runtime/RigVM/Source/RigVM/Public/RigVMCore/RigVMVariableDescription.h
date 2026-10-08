@@ -93,7 +93,4 @@ namespace RigVMVariableUtils
 	RIGVM_API FRigVMGraphVariableDescription VariableDescriptionFromPropertyDesc(const FPropertyBagPropertyDesc& InPropertyDesc);
 
 	RIGVM_API FRigVMPropertyDescription PropertyDescriptionFromVariableDescription(const FRigVMGraphVariableDescription& InVariableDescription, const bool bAllowSpacesInName);
-
-	/** Guid, type, default from memory, flags and metadata of InExternalVariable; invalid for an unknown type. */
-	RIGVM_API FRigVMPropertyDescription PropertyDescriptionFromExternalVariable(const FRigVMExternalVariable& InExternalVariable, const bool bAllowSpacesInName);
 }

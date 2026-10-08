@@ -2,7 +2,6 @@
 
 #include "RigVMStringUtils.h"
 
-#include "Internationalization/BreakIterator.h"
 #include "String/Split.h"
 
 FString RigVMStringUtils::JoinStrings(const FString& InStringA, const FString& InStringB, const TCHAR* InSeparator, const TCHAR* InPrefix, const TCHAR* InSuffix)
@@ -345,7 +344,7 @@ FString RigVMStringUtils::UnquoteDefaultValue(const FString& InDefaultValue)
 }
 
 // Sanitizes a name as per ruleset
-void RigVMStringUtils::SanitizeName(FString& InOutName, bool bAllowPeriod, bool bAllowSpace, int32 InMaxNameLength, bool bAllowDash)
+void RigVMStringUtils::SanitizeName(FString& InOutName, bool bAllowPeriod, bool bAllowSpace, int32 InMaxNameLength)
 {
 	// Sanitize the name
 	for (int32 i = 0; i < InOutName.Len(); ++i)
@@ -354,8 +353,7 @@ void RigVMStringUtils::SanitizeName(FString& InOutName, bool bAllowPeriod, bool 
 
 		const bool bGoodChar =
 			FChar::IsAlpha(C) ||											// Any letter (upper and lowercase) anytime
-			(C == '_') ||													// _ anytime
-			(bAllowDash && (C == '-')) ||
+			(C == '_') || (C == '-') || 									// _  and - anytime
 			(bAllowPeriod && (C == '.')) ||
 			(bAllowSpace && (C == ' ')) ||
 			((i > 0) && FChar::IsDigit(C));									// 0-9 after the first character
@@ -370,47 +368,4 @@ void RigVMStringUtils::SanitizeName(FString& InOutName, bool bAllowPeriod, bool 
 	{
 		InOutName.LeftChopInline(InOutName.Len() - InMaxNameLength);
 	}
-}
-
-FString RigVMStringUtils::MakeSnakeName(FStringView InName, bool bLowerCase)
-{
-	FString Name(InName);
-	Name.ReplaceCharInline(TEXT(' '), TEXT('_'));
-
-	FString SnakeName;
-	SnakeName.Reserve(Name.Len() + 10);
-
-	// One iterator per call: a shared one would race between threads.
-	const TSharedRef<IBreakIterator> NameBreakIterator = FBreakIterator::CreateCamelCaseBreakIterator();
-	NameBreakIterator->SetStringRef(Name);
-	for (int32 PrevBreak = 0, NameBreak = NameBreakIterator->MoveToNext(); NameBreak != INDEX_NONE; NameBreak = NameBreakIterator->MoveToNext())
-	{
-		const int32 OrigSnakeNameLen = SnakeName.Len();
-
-		if (OrigSnakeNameLen > 0 && SnakeName[OrigSnakeNameLen - 1] != TEXT('_'))
-		{
-			SnakeName += TEXT('_');
-		}
-
-		SnakeName.AppendChars(&Name[PrevBreak], NameBreak - PrevBreak);
-
-		// A part's trailing underscores would double up with the next separator.
-		while (SnakeName.Len() > OrigSnakeNameLen)
-		{
-			const int32 CharIndex = SnakeName.Len() - 1;
-			if (SnakeName[CharIndex] != TEXT('_'))
-			{
-				break;
-			}
-			SnakeName.RemoveAt(CharIndex, EAllowShrinking::No);
-		}
-
-		PrevBreak = NameBreak;
-	}
-
-	if (bLowerCase)
-	{
-		SnakeName.ToLowerInline();
-	}
-	return SnakeName;
 }
