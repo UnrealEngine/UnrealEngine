@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
+#include "Misc/ConfigCacheIni.h"
 
 //------------------------------------------------------------------------------
 // MARK: - Mac Platform Dynamic RHI Routines
@@ -14,8 +18,11 @@ namespace FMacPlatformDynamicRHI
 
 bool ShouldPreferFeatureLevelES31()
 {
-	// TODO: Force low-spec users into performance mode but respect their choice once they have set a preference.
-	return false;
+	// Same game user setting the Windows RHI reads.
+	FString PreferredFeatureLevelName;
+	return !GIsEditor
+		&& GConfig->GetString(TEXT("D3DRHIPreference"), TEXT("PreferredFeatureLevel"), PreferredFeatureLevelName, GGameUserSettingsIni)
+		&& PreferredFeatureLevelName == TEXT("es31");
 }
 
 void AddTargetedShaderFormats(TArray<FString>& TargetedShaderFormats)
