@@ -69,32 +69,6 @@ ETriggerState FInputActionInstance::GetEvaluatedActionTriggerState() const
 	return TriggerStateTracker.GetState();
 }
 
-FInputActionEvaluatedState FInputActionInstance::GetEvaluatedState() const
-{
-	FInputActionEvaluatedState State;
-	State.Value = Value;
-	State.TriggerEvent = TriggerEvent;
-	State.TriggerEventInternal = TriggerEventInternal;
-	State.LastTriggerState = LastTriggerState;
-	State.TriggerStateTracker = TriggerStateTracker;
-	State.ElapsedProcessedTime = ElapsedProcessedTime;
-	State.ElapsedTriggeredTime = ElapsedTriggeredTime;
-	State.LastTriggeredWorldTime = LastTriggeredWorldTime;
-	return State;
-}
-
-void FInputActionInstance::SetEvaluatedState(const FInputActionEvaluatedState& State)
-{
-	Value = State.Value;
-	TriggerEvent = State.TriggerEvent;
-	TriggerEventInternal = State.TriggerEventInternal;
-	LastTriggerState = State.LastTriggerState;
-	TriggerStateTracker = State.TriggerStateTracker;
-	ElapsedProcessedTime = State.ElapsedProcessedTime;
-	ElapsedTriggeredTime = State.ElapsedTriggeredTime;
-	LastTriggeredWorldTime = State.LastTriggeredWorldTime;
-}
-
 // Calculate a collective representation of trigger state from evaluations of all triggers in one or more trigger groups.
 ETriggerState FTriggerStateTracker::EvaluateTriggers(const UEnhancedPlayerInput* PlayerInput, const TArray<UInputTrigger*>& Triggers, FInputActionValue ModifiedValue, float DeltaTime)
 {
