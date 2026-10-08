@@ -17,7 +17,10 @@
 #include "Templates/RefCounting.h"
 #include "HAL/IConsoleManager.h"
 #include "Framework/Commands/InputChord.h"
+#if WITH_EDITOR
 #include "Kismet2/EnumEditorUtils.h"
+#include "Kismet2/StructureEditorUtils.h"
+#endif	// WITH_EDITOR
 #include "Misc/NamePermissionList.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/StrongObjectPtr.h"
@@ -112,7 +115,10 @@ struct IPythonCommandMenu
 class FPythonScriptPlugin final
 	: public IPythonScriptPlugin
 	, public FSelfRegisteringExec
+#if WITH_EDITOR
 	, public FEnumEditorUtils::INotifyOnEnumChanged
+	, public FStructureEditorUtils::INotifyOnStructChanged
+#endif	// WITH_EDITOR
 {
 public:
 	FPythonScriptPlugin();
@@ -150,9 +156,15 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
+#if WITH_EDITOR
 	//~ FEnumEditorUtils::INotifyOnEnumChanged interface
 	virtual void PreChange(const UUserDefinedEnum* Enum, FEnumEditorUtils::EEnumEditorChangeInfo Info) override;
 	virtual void PostChange(const UUserDefinedEnum* Enum, FEnumEditorUtils::EEnumEditorChangeInfo Info) override;
+
+	//~ FStructureEditorUtils::INotifyOnStructChanged interface
+	virtual void PreChange(const UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override;
+	virtual void PostChange(const UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info) override;
+#endif	// WITH_EDITOR
 
 	virtual IPythonAdditionalPaths& GetAdditionalPathsInterface() override;
 

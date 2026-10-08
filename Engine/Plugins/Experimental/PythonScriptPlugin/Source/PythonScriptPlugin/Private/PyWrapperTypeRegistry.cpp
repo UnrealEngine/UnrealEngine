@@ -39,7 +39,9 @@
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/EnumProperty.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/StructOnScope.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "UObject/NameTypes.h"
 #include "Misc/CoreDelegates.h"
 #include "Async/UniqueLock.h"
@@ -70,6 +72,14 @@ static FAutoConsoleVariableRef CVarGPythonWrapBlueprintClassesOnDemand(
 	TEXT("Engine.Python.WrapBlueprintClassesOnDemand"),
 	GPythonWrapBlueprintClassesOnDemand,
 	TEXT("Generate a wrapper for a Blueprint generated class the first time Python is given one. Disabling this reverts to the previous behaviour, where such a class is seen as its nearest native parent."),
+	ECVF_Default
+);
+
+static bool GPythonWrapUserDefinedStructsOnDemand = true;
+static FAutoConsoleVariableRef CVarGPythonWrapUserDefinedStructsOnDemand(
+	TEXT("Engine.Python.WrapUserDefinedStructsOnDemand"),
+	GPythonWrapUserDefinedStructsOnDemand,
+	TEXT("Generate a wrapper for a User Defined Struct the first time Python is given one. Disabling this reverts to the previous behaviour, where such a struct is seen as a plain StructBase."),
 	ECVF_Default
 );
 
@@ -585,7 +595,7 @@ FPyWrapperStruct* FPyWrapperStructFactory::CreateInstance(UScriptStruct* InStruc
 		return nullptr;
 	}
 
-	PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedStructType(InStruct);
+	PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(InStruct);
 	return CreateInstanceInternal(InUnrealInstance, PyType, [InStruct, InUnrealInstance, &InOwnerContext, InConversionMethod](FPyWrapperStruct* InSelf)
 	{
 		return FPyWrapperStruct::Init(InSelf, InOwnerContext, InStruct, InUnrealInstance, InConversionMethod);
@@ -1336,6 +1346,11 @@ void FPyWrapperTypeRegistry::UpdateGenerateWrappedTypeForRename(const FSoftObjec
 	{
 		UnregisterWrappedEnumType(InOldTypeRegistryName, EnumPyType, bUnregisterName);
 		RegisterWrappedEnumType(TypeRegistryName, EnumPyType, bDetectNameConflicts);
+	}
+	else if (PyTypeObject* StructPyType = PythonWrappedStructs.FindRef(InOldTypeRegistryName))
+	{
+		UnregisterWrappedStructType(InOldTypeRegistryName, StructPyType, bUnregisterName);
+		RegisterWrappedStructType(TypeRegistryName, StructPyType, bDetectNameConflicts);
 	}
 }
 
@@ -2379,6 +2394,192 @@ PyTypeObject* FPyWrapperTypeRegistry::GetOrGenerateWrappedClassType(const UClass
 	return PyType;
 }
 
+namespace UE::Python::Private
+{
+
+/** Does the property hold the given struct by value, directly or as the element of a container? */
+bool PropertyHoldsStruct(const FProperty* InProp, const UScriptStruct* InStruct)
+{
+	if (const FStructProperty* StructProp = CastField<const FStructProperty>(InProp))
+	{
+		return StructProp->Struct == InStruct;
+	}
+	if (const FArrayProperty* ArrayProp = CastField<const FArrayProperty>(InProp))
+	{
+		return PropertyHoldsStruct(ArrayProp->Inner, InStruct);
+	}
+	if (const FSetProperty* SetProp = CastField<const FSetProperty>(InProp))
+	{
+		return PropertyHoldsStruct(SetProp->ElementProp, InStruct);
+	}
+	if (const FMapProperty* MapProp = CastField<const FMapProperty>(InProp))
+	{
+		return PropertyHoldsStruct(MapProp->KeyProp, InStruct) || PropertyHoldsStruct(MapProp->ValueProp, InStruct);
+	}
+	if (const FOptionalProperty* OptionalProp = CastField<const FOptionalProperty>(InProp))
+	{
+		return PropertyHoldsStruct(OptionalProp->GetValueProperty(), InStruct);
+	}
+	return false;
+}
+
+/** A mapped wrapper that InvalidateInstancesOfStruct may release */
+struct FReleaseCandidate
+{
+	/** The wrapper (borrowed reference) */
+	PyObject* Instance = nullptr;
+
+	/** The Python object that owns the wrapper (borrowed reference, or null) */
+	PyObject* Owner = nullptr;
+
+	/** True if the wrapper points into memory belonging to its owner, rather than owning a copy */
+	bool bIsByReference = false;
+
+	/** True if the wrapper holds the struct being invalidated */
+	bool bHoldsStruct = false;
+
+	/** Deinit function for the wrapper's Python type */
+	void (*DeinitFunc)(PyObject*) = nullptr;
+};
+
+/** Add every instance mapped by the given factory to the candidate list */
+template <typename UnrealType, typename PythonType, typename KeyType, typename HoldsStructFuncType, typename IsByReferenceFuncType>
+void GatherReleaseCandidates(const TPyWrapperTypeFactory<UnrealType, PythonType, KeyType>& InFactory, HoldsStructFuncType InHoldsStruct, IsByReferenceFuncType InIsByReference, TArray<FReleaseCandidate>& OutCandidates)
+{
+	InFactory.ForEachInstance([&InHoldsStruct, &InIsByReference, &OutCandidates](PythonType& InInstance)
+	{
+		FReleaseCandidate& Candidate = OutCandidates.AddDefaulted_GetRef();
+		Candidate.Instance = (PyObject*)&InInstance;
+		Candidate.Owner = InInstance.OwnerContext.GetOwnerObject();
+		Candidate.bIsByReference = InIsByReference(InInstance);
+		Candidate.bHoldsStruct = InHoldsStruct(InInstance);
+		Candidate.DeinitFunc = [](PyObject* InPyObject)
+		{
+			PythonType::Deinit((PythonType*)InPyObject);
+		};
+	});
+}
+
+} // namespace UE::Python::Private
+
+void FPyWrapperTypeRegistry::InvalidateInstancesOfStruct(const UScriptStruct* InStruct)
+{
+	using namespace UE::Python::Private;
+
+	TArray<FReleaseCandidate> Candidates;
+
+	// A struct that embeds this one is recompiled as well and gets its own notification
+	GatherReleaseCandidates(FPyWrapperStructFactory::Get(),
+		[InStruct](const FPyWrapperStruct& InInstance) { return InInstance.ScriptStruct == InStruct; },
+		[](const FPyWrapperStruct& InInstance) { return !InInstance.bOwnsStructInstance; },
+		Candidates);
+
+	// Containers keep their own element buffers and properties, which point at the same struct object
+	GatherReleaseCandidates(FPyWrapperArrayFactory::Get(),
+		[InStruct](const FPyWrapperArray& InInstance) { return PropertyHoldsStruct(InInstance.ArrayProp.Get(), InStruct); },
+		[](const FPyWrapperArray& InInstance) { return !InInstance.bOwnsArrayInstance; },
+		Candidates);
+	GatherReleaseCandidates(FPyWrapperFixedArrayFactory::Get(),
+		[InStruct](const FPyWrapperFixedArray& InInstance) { return PropertyHoldsStruct(InInstance.ArrayProp.Get(), InStruct); },
+		[](const FPyWrapperFixedArray& InInstance) { return !InInstance.bOwnsArrayInstance; },
+		Candidates);
+	GatherReleaseCandidates(FPyWrapperSetFactory::Get(),
+		[InStruct](const FPyWrapperSet& InInstance) { return PropertyHoldsStruct(InInstance.SetProp.Get(), InStruct); },
+		[](const FPyWrapperSet& InInstance) { return !InInstance.bOwnsSetInstance; },
+		Candidates);
+	GatherReleaseCandidates(FPyWrapperMapFactory::Get(),
+		[InStruct](const FPyWrapperMap& InInstance) { return PropertyHoldsStruct(InInstance.MapProp.Get(), InStruct); },
+		[](const FPyWrapperMap& InInstance) { return !InInstance.bOwnsMapInstance; },
+		Candidates);
+
+	// A by-reference wrapper points into its owner's memory, which is destroyed or re-laid out once the owner is released,
+	// so it is released along with its owner, repeated until no more are found to also cover wrappers owned by those.
+	// Copies own their memory and stay valid, so they are left alone (as are their own by-reference children)
+	TArray<int32> ReleaseOrder;
+	TSet<PyObject*> InstancesToRelease;
+	for (int32 CandidateIndex = 0; CandidateIndex < Candidates.Num(); ++CandidateIndex)
+	{
+		if (Candidates[CandidateIndex].bHoldsStruct)
+		{
+			ReleaseOrder.Add(CandidateIndex);
+			InstancesToRelease.Add(Candidates[CandidateIndex].Instance);
+		}
+	}
+	bool bFoundInstance = false;
+	do
+	{
+		bFoundInstance = false;
+		for (int32 CandidateIndex = 0; CandidateIndex < Candidates.Num(); ++CandidateIndex)
+		{
+			const FReleaseCandidate& Candidate = Candidates[CandidateIndex];
+			if (Candidate.bIsByReference && Candidate.Owner && InstancesToRelease.Contains(Candidate.Owner) && !InstancesToRelease.Contains(Candidate.Instance))
+			{
+				ReleaseOrder.Add(CandidateIndex);
+				InstancesToRelease.Add(Candidate.Instance);
+				bFoundInstance = true;
+			}
+		}
+	}
+	while (bFoundInstance);
+
+	// Deinit drops the reference to the owner, which can run arbitrary Python and free any wrapper nothing else references,
+	// including one still waiting to be released, so every wrapper is kept alive until all of them have been released
+	TArray<FPyObjectPtr> InstanceReferences;
+	InstanceReferences.Reserve(ReleaseOrder.Num());
+	for (const int32 CandidateIndex : ReleaseOrder)
+	{
+		InstanceReferences.Add(FPyObjectPtr::NewReference(Candidates[CandidateIndex].Instance));
+	}
+
+	// A by-reference wrapper is always found after its owner, so releasing in reverse order releases it while its owner's memory is still valid
+	for (int32 OrderIndex = ReleaseOrder.Num() - 1; OrderIndex >= 0; --OrderIndex)
+	{
+		const FReleaseCandidate& Candidate = Candidates[ReleaseOrder[OrderIndex]];
+		Candidate.DeinitFunc(Candidate.Instance);
+	}
+}
+
+PyTypeObject* FPyWrapperTypeRegistry::GetOrGenerateWrappedStructType(const UScriptStruct* InStruct)
+{
+	// Only User Defined Structs are wrapped on demand
+	if (!InStruct || !PyGenUtil::IsBlueprintGeneratedStruct(InStruct))
+	{
+		return GetWrappedStructType(InStruct);
+	}
+
+	// A wrapper goes stale when its struct stops compiling cleanly. It is left as an empty stub that is rebuilt once the struct is usable again
+	auto IsWrapperStale = [this, InStruct]()
+	{
+		if (HasWrappedStructType(InStruct))
+		{
+			const TSharedPtr<PyGenUtil::FGeneratedWrappedType> WrappedType = GeneratedWrappedTypes.FindRef(FSoftObjectPath(InStruct));
+			return WrappedType.IsValid() && !WrappedType->bIsReadyForUse;
+		}
+		return false;
+	};
+	bool bIsStale = IsWrapperStale();
+
+	// Mid-edit or failed structs are not wrapped, retry at the next crossing
+	// Generation shows slow task UI and broadcasts module notifications, so it stays on the game thread
+	if (UE::Python::Private::GPythonWrapUserDefinedStructsOnDemand && IsInGameThread()
+		&& (!HasWrappedStructType(InStruct) || bIsStale)
+		&& PyGenUtil::ShouldWrapBlueprintStruct(InStruct))
+	{
+		FGeneratedWrappedTypeReferences GeneratedWrappedTypeReferences;
+		TSet<FName> DirtyModules;
+
+		GenerateWrappedStructType(InStruct, GeneratedWrappedTypeReferences, DirtyModules,
+			EPyTypeGenerationFlags::ForceShouldExport | EPyTypeGenerationFlags::IncludeBlueprintGeneratedTypes
+			| (bIsStale ? EPyTypeGenerationFlags::OverwriteExisting : EPyTypeGenerationFlags::None));
+		GenerateWrappedTypesForReferences(GeneratedWrappedTypeReferences, DirtyModules);
+		NotifyModulesDirtied(DirtyModules);
+
+		bIsStale = IsWrapperStale();
+	}
+
+	return bIsStale ? &PyWrapperStructType : GetWrappedStructType(InStruct);
+}
+
 PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStruct* InStruct, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences, TSet<FName>& OutDirtyModules, const EPyTypeGenerationFlags InGenerationFlags)
 {
 	SCOPE_SECONDS_ACCUMULATOR(STAT_GenerateWrappedStructTotalTime);
@@ -2401,17 +2602,43 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 		}
 	};
 
-	// Already processed? Nothing more to do
+	bool bIsNewType = true;
+
+	// Already processed? Nothing more to do unless the caller wants it rebuilt
 	const FSoftObjectPath TypeRegistryName(InStruct);
 	if (PyTypeObject* ExistingPyType = PythonWrappedStructs.FindRef(TypeRegistryName))
 	{
-		return ExistingPyType;
+		if (!EnumHasAnyFlags(InGenerationFlags, EPyTypeGenerationFlags::OverwriteExisting))
+		{
+			return ExistingPyType;
+		}
+		bIsNewType = false;
 	}
 
-	// todo: allow generation of Blueprint generated structs
+	// Startup does not ask for Blueprint generated structs, the CVar can veto them, and a struct that is not up to date cannot be wrapped
 	const bool bIsBlueprintGeneratedType = PyGenUtil::IsBlueprintGeneratedStruct(InStruct);
-	if (bIsBlueprintGeneratedType)
+	if (bIsBlueprintGeneratedType
+		&& (!EnumHasAnyFlags(InGenerationFlags, EPyTypeGenerationFlags::IncludeBlueprintGeneratedTypes)
+			|| !UE::Python::Private::GPythonWrapUserDefinedStructsOnDemand
+			|| !PyGenUtil::ShouldWrapBlueprintStruct(InStruct)))
 	{
+		if (!bIsNewType)
+		{
+			// The recompile freed the properties this wrapper's descriptors point at, so drop them and re-finalize the type as an
+			// empty stub (like a deleted type) until the next rebuild. Python may still hold the type, so it keeps its name
+			check(!UE::Python::Private::GIsInMultithreadedGeneration);
+			TSharedPtr<PyGenUtil::FGeneratedWrappedType> StaleWrappedType = GeneratedWrappedTypes.FindRef(TypeRegistryName);
+			if (StaleWrappedType.IsValid() && StaleWrappedType->bIsReadyForUse)
+			{
+				const FString PythonTypeName = UTF8_TO_TCHAR(StaleWrappedType->TypeName.GetData());
+				StaleWrappedType->bIsReadyForUse = false;
+				StaleWrappedType->Reset();
+
+				StaleWrappedType->TypeName = PyGenUtil::TCHARToUTF8Buffer(*PythonTypeName);
+				StaleWrappedType->TypeDoc = PyGenUtil::TCHARToUTF8Buffer(*FString::Printf(TEXT("%s is out of date and unusable until it compiles cleanly."), *TypeRegistryName.ToString()));
+				StaleWrappedType->Finalize();
+			}
+		}
 		return nullptr;
 	}
 
@@ -2438,6 +2665,15 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 				}
 			)
 		);
+
+	if (!bIsNewType)
+	{
+		// this should never happen during the boot phase since we're multithreaded and we don't support
+		// handling new type since all threads rely on forward progress from other threads.
+		check(!UE::Python::Private::GIsInMultithreadedGeneration);
+		GeneratedWrappedType->bIsReadyForUse = false;
+		GeneratedWrappedType->Reset();
+	}
 
 	if (GeneratedWrappedType->bIsReadyForUse)
 	{
@@ -2539,10 +2775,14 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 		WrappedStructSizeBytes = InlineStructFactory->GetPythonObjectSizeBytes();
 	}
 
-	GeneratedWrappedType->PyType.tp_basicsize = WrappedStructSizeBytes;
-	GeneratedWrappedType->PyType.tp_base = SuperPyType ? SuperPyType : &PyWrapperStructType;
-	GeneratedWrappedType->PyType.tp_init = (initproc)&FFuncs::Init;
-	GeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE;
+	if (bIsNewType)
+	{
+		// Reassigning tp_flags on a rebuild would break PyType_Modified
+		GeneratedWrappedType->PyType.tp_basicsize = WrappedStructSizeBytes;
+		GeneratedWrappedType->PyType.tp_base = SuperPyType ? SuperPyType : &PyWrapperStructType;
+		GeneratedWrappedType->PyType.tp_init = (initproc)&FFuncs::Init;
+		GeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE;
+	}
 
 	TSharedRef<FPyWrapperStructMetaData> StructMetaData = MakeShared<FPyWrapperStructMetaData>();
 	StructMetaData->Struct = (UScriptStruct*)InStruct;
@@ -2591,79 +2831,83 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 			UE::Python::InstancedStruct::AddMethods(&GeneratedWrappedType->PyType);
 		}
 
-		PyObject* PyModule = nullptr;
-		const FName UnrealModuleName = *PyGenUtil::GetFieldModule(InStruct);
-		if (!UnrealModuleName.IsNone())
+		// A rebuild refills the type that is already registered
+		if (bIsNewType)
 		{
-			GeneratedWrappedTypesForModule.Add(UnrealModuleName, TypeRegistryName);
-			OutDirtyModules.Add(UnrealModuleName);
-
-			const FString PyModuleName = PyGenUtil::GetModulePythonName(UnrealModuleName);
-			// Execute Python code within this block
+			PyObject* PyModule = nullptr;
+			const FName UnrealModuleName = *PyGenUtil::GetFieldModule(InStruct);
+			if (!UnrealModuleName.IsNone())
 			{
-				FPyScopedGIL GIL;
-				PyModule = PyImport_AddModule(TCHAR_TO_UTF8(*PyModuleName));
+				GeneratedWrappedTypesForModule.Add(UnrealModuleName, TypeRegistryName);
+				OutDirtyModules.Add(UnrealModuleName);
 
-				Py_INCREF(&GeneratedWrappedType->PyType);
-				if (PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType) != 0)
+				const FString PyModuleName = PyGenUtil::GetModulePythonName(UnrealModuleName);
+				// Execute Python code within this block
 				{
-					Py_DECREF(&GeneratedWrappedType->PyType);
-					PyUtil::LogPythonError();
-				}
-			}
-		}
-		RegisterWrappedStructType(TypeRegistryName, &GeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
+					FPyScopedGIL GIL;
+					PyModule = PyImport_AddModule(TCHAR_TO_UTF8(*PyModuleName));
 
-		// Also generate and register any deprecated aliases for this type
-		const TArray<TTuple<FSoftObjectPath, FString>> DeprecatedPythonStructNames = PyGenUtil::GetDeprecatedStructPythonNames(InStruct);
-		for (const TTuple<FSoftObjectPath, FString>& DeprecatedPythonStructNamePair : DeprecatedPythonStructNames)
-		{
-			const FString& DeprecatedPythonStructName = DeprecatedPythonStructNamePair.Value;
-			FString DeprecationMessage = FString::Printf(TEXT("'%s' was renamed to '%s'."), *DeprecatedPythonStructName, *PythonStructName);
-
-			const FSoftObjectPath& DeprecatedTypeRegistryName = DeprecatedPythonStructNamePair.Key;
-			if (GeneratedWrappedTypes.Contains(DeprecatedTypeRegistryName))
-			{
-				REPORT_PYTHON_GENERATION_ISSUE(Warning, "Deprecated struct name '%ls' conflicted with an existing type!", *DeprecatedTypeRegistryName.ToString());
-				continue;
-			}
-
-			TSharedRef<PyGenUtil::FGeneratedWrappedStructType> DeprecatedGeneratedWrappedType = MakeShared<PyGenUtil::FGeneratedWrappedStructType>();
-			GeneratedWrappedTypes.Add(DeprecatedTypeRegistryName, DeprecatedGeneratedWrappedType);
-
-			DeprecatedGeneratedWrappedType->TypeName = PyGenUtil::TCHARToUTF8Buffer(*DeprecatedPythonStructName);
-			DeprecatedGeneratedWrappedType->TypeDoc = PyGenUtil::TCHARToUTF8Buffer(*FString::Printf(TEXT("deprecated: %s"), *DeprecationMessage));
-			DeprecatedGeneratedWrappedType->PyType.tp_basicsize = WrappedStructSizeBytes;
-			DeprecatedGeneratedWrappedType->PyType.tp_base = &GeneratedWrappedType->PyType;
-			DeprecatedGeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE;
-
-			TSharedRef<FPyWrapperStructMetaData> DeprecatedStructMetaData = MakeShared<FPyWrapperStructMetaData>(*StructMetaData);
-			DeprecatedStructMetaData->DeprecationMessage = MoveTemp(DeprecationMessage);
-			DeprecatedGeneratedWrappedType->MetaData = DeprecatedStructMetaData;
-
-			if (DeprecatedGeneratedWrappedType->Finalize())
-			{
-				if (!UnrealModuleName.IsNone())
-				{
-					GeneratedWrappedTypesForModule.Add(UnrealModuleName, DeprecatedTypeRegistryName);
-					// Execute Python code within this block
+					Py_INCREF(&GeneratedWrappedType->PyType);
+					if (PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType) != 0)
 					{
-						FPyScopedGIL GIL;
-						check(PyModule);
-
-						Py_INCREF(&DeprecatedGeneratedWrappedType->PyType);
-						if (PyModule_AddObject(PyModule, DeprecatedGeneratedWrappedType->PyType.tp_name, (PyObject*)&DeprecatedGeneratedWrappedType->PyType) != 0)
-						{
-							Py_DECREF(&DeprecatedGeneratedWrappedType->PyType);
-							PyUtil::LogPythonError();
-						}
+						Py_DECREF(&GeneratedWrappedType->PyType);
+						PyUtil::LogPythonError();
 					}
 				}
-				RegisterWrappedStructType(DeprecatedTypeRegistryName, &DeprecatedGeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
 			}
-			else
+			RegisterWrappedStructType(TypeRegistryName, &GeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
+
+			// Also generate and register any deprecated aliases for this type
+			const TArray<TTuple<FSoftObjectPath, FString>> DeprecatedPythonStructNames = PyGenUtil::GetDeprecatedStructPythonNames(InStruct);
+			for (const TTuple<FSoftObjectPath, FString>& DeprecatedPythonStructNamePair : DeprecatedPythonStructNames)
 			{
-				REPORT_PYTHON_GENERATION_ISSUE(Fatal, "Failed to generate Python glue code for deprecated struct '%ls'!", *DeprecatedTypeRegistryName.ToString());
+				const FString& DeprecatedPythonStructName = DeprecatedPythonStructNamePair.Value;
+				FString DeprecationMessage = FString::Printf(TEXT("'%s' was renamed to '%s'."), *DeprecatedPythonStructName, *PythonStructName);
+
+				const FSoftObjectPath& DeprecatedTypeRegistryName = DeprecatedPythonStructNamePair.Key;
+				if (GeneratedWrappedTypes.Contains(DeprecatedTypeRegistryName))
+				{
+					REPORT_PYTHON_GENERATION_ISSUE(Warning, "Deprecated struct name '%ls' conflicted with an existing type!", *DeprecatedTypeRegistryName.ToString());
+					continue;
+				}
+
+				TSharedRef<PyGenUtil::FGeneratedWrappedStructType> DeprecatedGeneratedWrappedType = MakeShared<PyGenUtil::FGeneratedWrappedStructType>();
+				GeneratedWrappedTypes.Add(DeprecatedTypeRegistryName, DeprecatedGeneratedWrappedType);
+
+				DeprecatedGeneratedWrappedType->TypeName = PyGenUtil::TCHARToUTF8Buffer(*DeprecatedPythonStructName);
+				DeprecatedGeneratedWrappedType->TypeDoc = PyGenUtil::TCHARToUTF8Buffer(*FString::Printf(TEXT("deprecated: %s"), *DeprecationMessage));
+				DeprecatedGeneratedWrappedType->PyType.tp_basicsize = WrappedStructSizeBytes;
+				DeprecatedGeneratedWrappedType->PyType.tp_base = &GeneratedWrappedType->PyType;
+				DeprecatedGeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE;
+
+				TSharedRef<FPyWrapperStructMetaData> DeprecatedStructMetaData = MakeShared<FPyWrapperStructMetaData>(*StructMetaData);
+				DeprecatedStructMetaData->DeprecationMessage = MoveTemp(DeprecationMessage);
+				DeprecatedGeneratedWrappedType->MetaData = DeprecatedStructMetaData;
+
+				if (DeprecatedGeneratedWrappedType->Finalize())
+				{
+					if (!UnrealModuleName.IsNone())
+					{
+						GeneratedWrappedTypesForModule.Add(UnrealModuleName, DeprecatedTypeRegistryName);
+						// Execute Python code within this block
+						{
+							FPyScopedGIL GIL;
+							check(PyModule);
+
+							Py_INCREF(&DeprecatedGeneratedWrappedType->PyType);
+							if (PyModule_AddObject(PyModule, DeprecatedGeneratedWrappedType->PyType.tp_name, (PyObject*)&DeprecatedGeneratedWrappedType->PyType) != 0)
+							{
+								Py_DECREF(&DeprecatedGeneratedWrappedType->PyType);
+								PyUtil::LogPythonError();
+							}
+						}
+					}
+					RegisterWrappedStructType(DeprecatedTypeRegistryName, &DeprecatedGeneratedWrappedType->PyType, !bIsBlueprintGeneratedType);
+				}
+				else
+				{
+					REPORT_PYTHON_GENERATION_ISSUE(Fatal, "Failed to generate Python glue code for deprecated struct '%ls'!", *DeprecatedTypeRegistryName.ToString());
+				}
 			}
 		}
 

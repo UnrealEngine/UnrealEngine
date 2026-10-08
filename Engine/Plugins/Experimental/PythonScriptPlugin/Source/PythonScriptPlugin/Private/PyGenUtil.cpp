@@ -825,6 +825,80 @@ void FGeneratedWrappedStructType::Finalize_PreReady()
 }
 
 
+void FGeneratedWrappedStructType::Reset_CleansePyType()
+{
+	// Execute Python code within this block
+	{
+		// Drop the old descriptors so removed members stop resolving
+		FPyScopedGIL GIL;
+		for (const FGeneratedWrappedGetSet& TypeGetSet : GetSets.TypeGetSets)
+		{
+			if (PyType.tp_dict)
+			{
+				PyDict_DelItemString(PyType.tp_dict, TypeGetSet.GetSetName.GetData());
+			}
+		}
+
+		// Missing names set an error that would leak into the next Python call
+		PyErr_Clear();
+
+		// Python's attribute cache still points at the descriptors that were just released
+		PyType_Modified(&PyType);
+	}
+
+	PyType.tp_getset = nullptr;
+
+	FGeneratedWrappedType::Reset_CleansePyType();
+}
+
+void FGeneratedWrappedStructType::Reset_CleanseSelf()
+{
+	// Python may still point into these, so retire instead of destroying
+	if (GetSets.TypeGetSets.IsEmpty())
+	{
+		GetSets.PyGetSets.Reset();
+	}
+	else
+	{
+		FGeneratedWrappedGetSets& Retired = RetiredGetSets.Add_GetRef(MoveTemp(GetSets));
+		for (FGeneratedWrappedGetSet& RetiredGetSet : Retired.TypeGetSets)
+		{
+			RetiredGetSet.Prop.Prop = nullptr;
+			RetiredGetSet.GetFunc.Func = nullptr;
+			RetiredGetSet.SetFunc.Func = nullptr;
+		}
+	}
+
+	PropertyDocs.Reset();
+	FieldTracker = FGeneratedWrappedFieldTracker();
+
+	FGeneratedWrappedType::Reset_CleanseSelf();
+}
+
+void FGeneratedWrappedStructType::Finalize_RebuildDescriptors()
+{
+	FGeneratedWrappedType::Finalize_RebuildDescriptors();
+
+	// Execute Python code within this block
+	{
+		// PyType_Ready is done, so the descriptors have to be added by hand
+		FPyScopedGIL GIL;
+		for (PyGetSetDef& PyGetSet : GetSets.PyGetSets)
+		{
+			if (!PyGetSet.name)
+			{
+				continue;
+			}
+
+			FPyObjectPtr PyGetSetDesc = FPyObjectPtr::StealReference(PyDescr_NewGetSet(&PyType, &PyGetSet));
+			if (!PyGetSetDesc || PyDict_SetItemString(PyType.tp_dict, PyGetSet.name, PyGetSetDesc) != 0)
+			{
+				PyUtil::LogPythonError();
+			}
+		}
+	}
+}
+
 void FGeneratedWrappedClassType::Finalize_PreReady()
 {
 	FGeneratedWrappedType::Finalize_PreReady();
@@ -1849,6 +1923,13 @@ bool IsBlueprintGeneratedStruct(const UScriptStruct* InStruct)
 	return InStruct->IsA<UUserDefinedStruct>();
 }
 
+bool ShouldWrapBlueprintStruct(const UScriptStruct* InStruct)
+{
+	// Mid-edit or failed structs have no valid default instance
+	const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(InStruct);
+	return UserDefinedStruct && UserDefinedStruct->Status == UDSS_UpToDate;
+}
+
 bool IsBlueprintGeneratedEnum(const UEnum* InEnum)
 {
 	return InEnum->IsA<UUserDefinedEnum>();
@@ -1857,7 +1938,15 @@ bool IsBlueprintGeneratedEnum(const UEnum* InEnum)
 bool IsBlueprintAuthoredField(const FFieldVariant& InField)
 {
 	const UClass* OwnerClass = InField.GetOwnerClass();
-	return OwnerClass && IsBlueprintGeneratedClass(OwnerClass);
+	if (OwnerClass && IsBlueprintGeneratedClass(OwnerClass))
+	{
+		return true;
+	}
+
+	// UDS members are Blueprint authored too
+	const FField* Field = InField.ToField();
+	const UScriptStruct* OwnerStruct = Field ? Cast<UScriptStruct>(Field->GetOwnerStruct()) : nullptr;
+	return OwnerStruct && IsBlueprintGeneratedStruct(OwnerStruct);
 }
 
 bool IsMulticastDelegate(const UFunction* InDelegateSignature)
@@ -3534,9 +3623,32 @@ TArray<TTuple<FSoftObjectPath, FString>> GetDeprecatedScriptConstantPythonNames(
 	return ScriptConstantNames;
 }
 
+namespace
+{
+
+/** Display name for a UDS member (the raw name has a GUID suffix), otherwise the raw name */
+FString GetAuthoredPropertyName(const FProperty* InProp)
+{
+	// ScriptName wins
+	FString PropName;
+	if (GetFieldPythonNameFromMetaDataImpl(InProp, ScriptNameMetaDataKey, PropName))
+	{
+		return PropName;
+	}
+
+	if (const UUserDefinedStruct* OwnerStruct = Cast<UUserDefinedStruct>(InProp->GetOwnerStruct()))
+	{
+		return OwnerStruct->GetAuthoredNameForField(InProp);
+	}
+
+	return GetFieldPythonNameImpl(InProp, ScriptNameMetaDataKey);
+}
+
+}
+
 FString GetPropertyPythonName(const FProperty* InProp)
 {
-	FString PropName = GetFieldPythonNameImpl(InProp, ScriptNameMetaDataKey);
+	FString PropName = GetAuthoredPropertyName(InProp);
 
 	if (IsBlueprintAuthoredField(InProp))
 	{
@@ -3925,7 +4037,7 @@ PyObject* GetPythonTypeForProperty(const FProperty* Prop)
 	// Struct
 	if (const FStructProperty* StructProp = CastField<const FStructProperty>(Prop))
 	{
-		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedStructType(StructProp->Struct);
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(StructProp->Struct);
 		if (!PyType)
 		{
 			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),

@@ -1242,6 +1242,8 @@ bool FPythonScriptPlugin::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutpu
 	return false;
 }
 
+#if WITH_EDITOR
+
 void FPythonScriptPlugin::PreChange(const UUserDefinedEnum* Enum, FEnumEditorUtils::EEnumEditorChangeInfo Info)
 {
 }
@@ -1252,6 +1254,29 @@ void FPythonScriptPlugin::PostChange(const UUserDefinedEnum* Enum, FEnumEditorUt
 	OnAssetUpdated(Enum);
 #endif //WITH_PYTHON
 }
+
+void FPythonScriptPlugin::PreChange(const UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info)
+{
+#if WITH_PYTHON
+	// Python structs and containers of this struct keep the layout they were created with, and the recompile reuses this struct object.
+	// Release them now, while the old layout is still valid to destroy, so they cannot be read or destroyed with the new one.
+	// This listener lives as long as the module, so Python may not be running. Wrappers exist as soon as the interpreter is up, before the startup scripts have finished
+	if (bIsInterpreterInitialized && !bIsShuttingDown && Info != FStructureEditorUtils::EStructureEditorChangeInfo::DefaultValueChanged)
+	{
+		FPyScopedGIL GIL;
+		FPyWrapperTypeRegistry::Get().InvalidateInstancesOfStruct(Struct);
+	}
+#endif //WITH_PYTHON
+}
+
+void FPythonScriptPlugin::PostChange(const UUserDefinedStruct* Struct, FStructureEditorUtils::EStructureEditorChangeInfo Info)
+{
+#if WITH_PYTHON
+	OnAssetUpdated(Struct);
+#endif //WITH_PYTHON
+}
+
+#endif // WITH_EDITOR
 
 IPythonAdditionalPaths& FPythonScriptPlugin::GetAdditionalPathsInterface()
 {

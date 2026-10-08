@@ -72,6 +72,12 @@ void FPyReferenceCollector::AddReferencedObjects(FReferenceCollector& InCollecto
 		for (FPyWrapperBase* PythonWrappedInstance : PythonWrappedInstances)
 		{
 			FPyWrapperBaseMetaData* PythonWrappedInstanceMetaData = FPyWrapperBaseMetaData::GetMetaData(PythonWrappedInstance);
+			if (!PythonWrappedInstanceMetaData && PyType_IsSubtype(Py_TYPE(PythonWrappedInstance), &PyWrapperStructType))
+			{
+				// A generated struct type loses its meta-data when its struct is deleted or stops compiling, but values of that type
+				// can outlive it and still point at the struct, so report them through the base struct type's meta-data instead
+				PythonWrappedInstanceMetaData = FPyWrapperBaseMetaData::GetMetaData(&PyWrapperStructType);
+			}
 			if (PythonWrappedInstanceMetaData)
 			{
 				PythonWrappedInstanceMetaData->AddInstanceReferencedObjects(PythonWrappedInstance, InCollector);

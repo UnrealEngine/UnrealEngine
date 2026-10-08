@@ -576,6 +576,7 @@ PyObject* FPyTypeIterator::GetIterValue(FPyTypeIterator* InSelf)
 	}
 	if (const UScriptStruct* IterStruct = Cast<UScriptStruct>(IterObj))
 	{
+		// Lookup only: iteration must not wrap User Defined Structs, that happens at the conversion boundary
 		IterType = FPyWrapperTypeRegistry::Get().GetWrappedStructType(IterStruct);
 	}
 	check(IterType);
@@ -2161,7 +2162,12 @@ PyObject* GetTypeFromStruct(PyObject* InSelf, PyObject* InArgs)
 		return nullptr;
 	}
 
-	PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedStructType(Struct);
+	PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(Struct);
+	if (!PyType)
+	{
+		PyUtil::SetPythonError(PyExc_TypeError, TEXT("get_type_from_struct"), *FString::Printf(TEXT("No Python type registered for struct '%s'"), *Struct->GetName()));
+		return nullptr;
+	}
 	Py_INCREF(PyType);
 	return (PyObject*)PyType;
 }

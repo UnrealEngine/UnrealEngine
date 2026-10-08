@@ -205,13 +205,13 @@ bool FPyWrapperStruct::ValidateInternalState(FPyWrapperStruct* InSelf)
 {
 	if (!InSelf->ScriptStruct)
 	{
-		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Internal Error - ScriptStruct is null!"));
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("ScriptStruct is null! This struct value was released, for example because its User Defined Struct was edited."));
 		return false;
 	}
 
 	if (!InSelf->StructInstance)
 	{
-		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Internal Error - StructInstance is null!"));
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("StructInstance is null! This struct value was released, for example because its User Defined Struct was edited."));
 		return false;
 	}
 
@@ -224,6 +224,11 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, FPyConver
 
 	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperStructType) == 1)
 	{
+		if (!ValidateInternalState((FPyWrapperStruct*)InPyObject))
+		{
+			return nullptr;
+		}
+
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
 		Py_INCREF(InPyObject);
@@ -239,6 +244,11 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 
 	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperStructType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperStructType) == 1))
 	{
+		if (!ValidateInternalState((FPyWrapperStruct*)InPyObject))
+		{
+			return nullptr;
+		}
+
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 
 		Py_INCREF(InPyObject);

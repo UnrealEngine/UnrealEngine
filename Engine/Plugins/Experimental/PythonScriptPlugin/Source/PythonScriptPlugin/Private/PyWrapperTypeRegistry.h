@@ -128,6 +128,19 @@ public:
 		MappedInstances.Reset();
 	}
 
+	/** Call the given function with every mapped instance (borrowed references; the function must not map, unmap or release any instance) */
+	template <typename FuncType>
+	void ForEachInstance(FuncType&& InFunc) const
+	{
+		for (const auto& MappedInstance : MappedInstances)
+		{
+			if (MappedInstance.Value)
+			{
+				InFunc(*MappedInstance.Value);
+			}
+		}
+	}
+
 protected:
 	/** Callback used to initialize this type */
 	typedef TFunctionRef<int(PythonType*)> FCreateInstanceInitializerFunc;
@@ -449,6 +462,16 @@ public:
 
 	/** Retire the wrapped type registered under the given name, keeping it alive for anything still referencing it */
 	void OrphanWrappedType(const FSoftObjectPath& InTypeRegistryName);
+
+	/** Get the best wrapped type for the given struct, wrapping a User Defined Struct on first use. Falls back to StructBase if the UDS is not up to date */
+	PyTypeObject* GetOrGenerateWrappedStructType(const UScriptStruct* InStruct);
+
+	/**
+	 * Release every Python struct, array, fixed array, set and map that holds the given struct by value, leaving them uninitialized.
+	 * Any wrapper that references memory inside a released wrapper (a struct member or container accessed by reference) is released too, transitively.
+	 * Call while the struct's layout is still valid, before a User Defined Struct is recompiled.
+	 */
+	void InvalidateInstancesOfStruct(const UScriptStruct* InStruct);
 
 	/** Generate a wrapped type for the given struct (only if this struct has not yet been registered; will also register the type) */
 	PyTypeObject* GenerateWrappedStructType(const UScriptStruct* InStruct, FGeneratedWrappedTypeReferences& OutGeneratedWrappedTypeReferences, TSet<FName>& OutDirtyModules, const EPyTypeGenerationFlags InGenerationFlags = EPyTypeGenerationFlags::None);

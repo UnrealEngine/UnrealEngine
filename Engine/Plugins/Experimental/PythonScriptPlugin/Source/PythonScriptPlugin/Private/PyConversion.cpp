@@ -50,12 +50,29 @@ namespace PyConversion
 namespace Internal
 {
 
+/** Cast to the wrapped type of the struct, also accepting a value of the struct that was created before that type existed or while it was stale (it is not an instance of it) */
+FPyWrapperStruct* CastPyObjectToStruct(PyObject* InPyObj, const UScriptStruct* InStruct, PyTypeObject* InWrappedType, FPyConversionResult& OutResult)
+{
+	FPyWrapperStruct* PyStruct = FPyWrapperStruct::CastPyObject(InPyObj, InWrappedType, &OutResult);
+	if (!PyStruct && !PyErr_Occurred())
+	{
+		FPyWrapperStructPtr AnyStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::CastPyObject(InPyObj, &OutResult));
+		if (AnyStruct && AnyStruct->ScriptStruct && AnyStruct->StructInstance && AnyStruct->ScriptStruct->IsChildOf(InStruct))
+		{
+			OutResult = FPyConversionResult::SuccessWithCoercion();
+			return AnyStruct.Release();
+		}
+		OutResult = FPyConversionResult::Failure();
+	}
+	return PyStruct;
+}
+
 FPyConversionResult NativizeStructInstance(PyObject* PyObj, UScriptStruct* StructType, void* StructInstance, const ESetErrorState SetErrorState)
 {
 	FPyConversionResult Result = FPyConversionResult::Failure();
 
-	PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetWrappedStructType(StructType);
-	FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::CastPyObject(PyObj, PyStructType, &Result));
+	PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(StructType);
+	FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(CastPyObjectToStruct(PyObj, StructType, PyStructType, Result));
 	if (PyStruct && ensureAlways(PyStruct->ScriptStruct->IsChildOf(StructType)))
 	{
 		StructType->CopyScriptStruct(StructInstance, PyStruct->StructInstance);
@@ -66,6 +83,8 @@ FPyConversionResult NativizeStructInstance(PyObject* PyObj, UScriptStruct* Struc
 
 FPyConversionResult PythonizeStructInstance(UScriptStruct* StructType, const void* StructInstance, PyObject*& OutPyObj, const ESetErrorState SetErrorState)
 {
+	FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(StructType);
+
 	OutPyObj = (PyObject*)FPyWrapperStructFactory::Get().CreateInstance(StructType, (void*)StructInstance, FPyWrapperOwnerContext(), EPyConversionMethod::Copy);
 	return FPyConversionResult::Success();
 }
@@ -965,8 +984,8 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 	if (const FStructProperty* CastProp = CastField<FStructProperty>(Prop))
 	{
 		FPyConversionResult Result = FPyConversionResult::Failure();
-		PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetWrappedStructType(CastProp->Struct);
-		FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::CastPyObject(PyObj, PyStructType, &Result));
+		PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(CastProp->Struct);
+		FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(Internal::CastPyObjectToStruct(PyObj, CastProp->Struct, PyStructType, Result));
 		if (PyStruct && ensureAlways(PyStruct->ScriptStruct->IsChildOf(CastProp->Struct)))
 		{
 			EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, PyStruct->StructInstance, PPF_None), [&]()
@@ -1214,6 +1233,8 @@ FPyConversionResult PythonizeProperty_Direct(const FProperty* Prop, const void* 
 
 	if (const FStructProperty* CastProp = CastField<FStructProperty>(Prop))
 	{
+		FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(CastProp->Struct);
+
 		OutPyObj = (PyObject*)FPyWrapperStructFactory::Get().CreateInstance(CastProp->Struct, (void*)ValueAddr, OwnerContext, ConversionMethod);
 		return FPyConversionResult::Success();
 	}
