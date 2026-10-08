@@ -26,6 +26,12 @@ struct FPyWrapperSet : public FPyWrapperBase
 	/** Wrapped set instance */
 	void* SetInstance;
 
+	/** True if this wrapper owns the memory of SetInstance (a copy, which may still have an owner to use for edit permissions), or false if it references memory belonging to the owner */
+	bool bOwnsSetInstance;
+
+	/** Number of element editors that currently exist for this instance, which prevent it being re-initialized as they rely on its current property and instance */
+	int32 ElementEditorCount;
+
 	/** New this wrapper instance (called via tp_new for Python, or directly in C++) */
 	static FPyWrapperSet* New(PyTypeObject* InType);
 
@@ -49,6 +55,13 @@ struct FPyWrapperSet : public FPyWrapperBase
 
 	/** Cast the given Python object to this wrapped type, or attempt to convert the type into a new wrapped instance (returns a new reference) */
 	static FPyWrapperSet* CastPyObject(PyObject* InPyObject, PyTypeObject* InType, const PyUtil::FPropertyDef& InElementDef, FPyConversionResult* OutCastResult = nullptr);
+
+	/**
+	 * Get the element at the given internal index, which must be valid (returns new reference).
+	 * The element is always a copy, but if bInSetOwner is true then it will have this set as its owner, so that edits to it are validated against the owner of this set.
+	 * The owner must be reset by the caller (via PyUtil::ResetCopyOwner) once it is done with the element, as the copy has no link to the element it was copied from.
+	 */
+	static PyObject* GetElement(FPyWrapperSet* InSelf, const int32 InInternalIndex, const bool bInSetOwner = false);
 
 	/** Get the length of this container (equivalent to 'len(x)' in Python) */
 	static Py_ssize_t Len(FPyWrapperSet* InSelf);

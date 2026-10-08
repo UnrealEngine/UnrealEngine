@@ -122,6 +122,36 @@ struct FPyTestObjectRefStruct
 };
 
 /**
+ * Struct to allow testing of sets of structs.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestHashableStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	int32 Int = 0;
+
+	UPROPERTY(EditInstanceOnly, Category = "Python|Internal")
+	bool BoolInstanceOnly = false;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Python|Internal")
+	bool BoolDefaultsOnly = false;
+
+	bool operator==(const FPyTestHashableStruct& InOther) const
+	{
+		return Int == InOther.Int
+			&& BoolInstanceOnly == InOther.BoolInstanceOnly
+			&& BoolDefaultsOnly == InOther.BoolDefaultsOnly;
+	}
+
+	friend uint32 GetTypeHash(const FPyTestHashableStruct& InStruct)
+	{
+		return ::GetTypeHash(InStruct.Int);
+	}
+};
+
+/**
  * Function library containing methods that should be hoisted onto the test struct in Python.
  */
 UCLASS()
@@ -232,6 +262,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	TArray<FPyTestStruct> StructArray;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	TArray<FPyTestStruct> ReadOnlyStructArray;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Python|Internal")
+	TArray<FPyTestStruct> DefaultsOnlyStructArray;
+
+	// Static arrays aren't supported by Blueprint, so this is only accessible via get_editor_property
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	FPyTestStruct StructFixedArray[2];
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TMap<FString, FPyTestStruct> StructMap;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSet<FPyTestHashableStruct> StructSet;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	FPyTestChildStruct ChildStruct;
 
@@ -249,6 +295,28 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	TOptional<FString> OptionalString;
+
+	/** Number of change notifications received (only updated in editor builds) */
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	int32 ChangeNotifyCount;
+
+	/** Member property of the last change notification received (only updated in editor builds) */
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	FName LastChangeNotifyPropertyName;
+
+	/** Element index of the last change notification received, or INDEX_NONE if it had no element index (only updated in editor builds) */
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	int32 LastChangeNotifyIndex;
+
+	/** If true, the next pre-change notification for StructArray, StructMap or StructSet modifies that container, to allow testing that element editors detect changes made by notification handlers (only used in editor builds) */
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	bool bModifyContainerOnPreEditChange;
+
+#if WITH_EDITOR
+	//~ UObject interface
+	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+#endif
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Python|Internal")
 	int32 FuncBlueprintImplementable(const int32 InValue) const;

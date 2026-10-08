@@ -26,6 +26,12 @@ struct FPyWrapperMap : public FPyWrapperBase
 	/** Wrapped map instance */
 	void* MapInstance;
 
+	/** True if this wrapper owns the memory of MapInstance (a copy, which may still have an owner to use for edit permissions), or false if it references memory belonging to the owner */
+	bool bOwnsMapInstance;
+
+	/** Number of element editors that currently exist for this instance, which prevent it being re-initialized as they rely on its current property and instance */
+	int32 ElementEditorCount;
+
 	/** New this wrapper instance (called via tp_new for Python, or directly in C++) */
 	static FPyWrapperMap* New(PyTypeObject* InType);
 

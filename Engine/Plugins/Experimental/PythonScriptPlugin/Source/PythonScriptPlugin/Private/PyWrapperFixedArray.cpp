@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PyWrapperFixedArray.h"
+#include "PyWrapperElementEditor.h"
 #include "PyWrapperTypeRegistry.h"
 #include "PyConversion.h"
 #include "PyReferenceCollector.h"
@@ -101,6 +102,52 @@ struct FPyWrapperFixedArrayIterator
 	}
 };
 
+/** Python type for FPyWrapperFixedArrayElementEditor */
+extern PyTypeObject PyWrapperFixedArrayElementEditorType;
+
+/** Python type for FPyWrapperFixedArrayElementEditIterator */
+extern PyTypeObject PyWrapperFixedArrayElementEditIteratorType;
+
+template <>
+struct TPyWrapperElementEditorTraits<FPyWrapperFixedArray> : public TPyWrapperIndexedElementEditorTraits<FPyWrapperFixedArray, PyUtil::FFixedArrayElementOnScope, TPyWrapperElementEditorTraits<FPyWrapperFixedArray>>
+{
+	static PyTypeObject* GetEditorType()
+	{
+		return &PyWrapperFixedArrayElementEditorType;
+	}
+
+	static PyTypeObject* GetEditIteratorType()
+	{
+		return &PyWrapperFixedArrayElementEditIteratorType;
+	}
+
+	static const FProperty* GetContainerProp(FPyWrapperFixedArray* InInstance)
+	{
+		return InInstance->ArrayProp;
+	}
+
+	static int32 GetMaxIndex(FPyWrapperFixedArray* InInstance)
+	{
+		return InInstance->ArrayProp->ArrayDim;
+	}
+
+	static void* GetElementPtr(FPyWrapperFixedArray* InInstance, const int32 InIndex)
+	{
+		// Not using FPyWrapperFixedArray::GetItemPtr, as it asserts that the fixed-array is valid rather than failing
+		if (!InInstance->ArrayProp || !InInstance->ArrayInstance || InIndex < 0 || InIndex >= InInstance->ArrayProp->ArrayDim)
+		{
+			return nullptr;
+		}
+		return static_cast<uint8*>(InInstance->ArrayInstance) + (InInstance->ArrayProp->GetElementSize() * InIndex);
+	}
+};
+
+/** Context manager used to edit a fixed-array element */
+typedef TPyWrapperElementEditor<FPyWrapperFixedArray> FPyWrapperFixedArrayElementEditor;
+
+/** Iterator used to edit each fixed-array element */
+typedef TPyWrapperElementEditIterator<FPyWrapperFixedArray> FPyWrapperFixedArrayElementEditIterator;
+
 void InitializePyWrapperFixedArray(PyGenUtil::FNativePythonModule& ModuleInfo)
 {
 	if (PyType_Ready(&PyWrapperFixedArrayType) == 0)
@@ -111,6 +158,8 @@ void InitializePyWrapperFixedArray(PyGenUtil::FNativePythonModule& ModuleInfo)
 	}
 
 	PyType_Ready(&PyWrapperFixedArrayIteratorType);
+	PyType_Ready(&PyWrapperFixedArrayElementEditorType);
+	PyType_Ready(&PyWrapperFixedArrayElementEditIteratorType);
 }
 
 FPyWrapperFixedArray* FPyWrapperFixedArray::New(PyTypeObject* InType)
@@ -121,6 +170,8 @@ FPyWrapperFixedArray* FPyWrapperFixedArray::New(PyTypeObject* InType)
 		new(&Self->OwnerContext) FPyWrapperOwnerContext();
 		new(&Self->ArrayProp) PyUtil::FConstPropOnScope();
 		Self->ArrayInstance = nullptr;
+		Self->bOwnsArrayInstance = false;
+		Self->ElementEditorCount = 0;
 	}
 	return Self;
 }
@@ -136,6 +187,11 @@ void FPyWrapperFixedArray::Free(FPyWrapperFixedArray* InSelf)
 
 int FPyWrapperFixedArray::Init(FPyWrapperFixedArray* InSelf, const PyUtil::FPropertyDef& InPropDef, const int32 InLen)
 {
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
+
 	Deinit(InSelf);
 
 	const int BaseInit = FPyWrapperBase::Init(InSelf);
@@ -156,6 +212,7 @@ int FPyWrapperFixedArray::Init(FPyWrapperFixedArray* InSelf, const PyUtil::FProp
 
 	InSelf->ArrayProp = MoveTemp(ArrayProp);
 	InSelf->ArrayInstance = ArrayValue;
+	InSelf->bOwnsArrayInstance = true;
 
 	FPyWrapperFixedArrayFactory::Get().MapInstance(InSelf->ArrayInstance, InSelf);
 	return 0;
@@ -164,6 +221,11 @@ int FPyWrapperFixedArray::Init(FPyWrapperFixedArray* InSelf, const PyUtil::FProp
 int FPyWrapperFixedArray::Init(FPyWrapperFixedArray* InSelf, const FPyWrapperOwnerContext& InOwnerContext, const FProperty* InProp, void* InValue, const EPyConversionMethod InConversionMethod)
 {
 	InOwnerContext.AssertValidConversionMethod(InConversionMethod);
+
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
 
 	Deinit(InSelf);
 
@@ -212,6 +274,7 @@ int FPyWrapperFixedArray::Init(FPyWrapperFixedArray* InSelf, const FPyWrapperOwn
 	InSelf->OwnerContext = InOwnerContext;
 	InSelf->ArrayProp = MoveTemp(PropToUse);
 	InSelf->ArrayInstance = ArrayInstanceToUse;
+	InSelf->bOwnsArrayInstance = InConversionMethod != EPyConversionMethod::Reference;
 
 	FPyWrapperFixedArrayFactory::Get().MapInstance(InSelf->ArrayInstance, InSelf);
 	return 0;
@@ -224,11 +287,7 @@ void FPyWrapperFixedArray::Deinit(FPyWrapperFixedArray* InSelf)
 		FPyWrapperFixedArrayFactory::Get().UnmapInstance(InSelf->ArrayInstance, Py_TYPE(InSelf));
 	}
 
-	if (InSelf->OwnerContext.HasOwner())
-	{
-		InSelf->OwnerContext.Reset();
-	}
-	else if (InSelf->ArrayInstance)
+	if (InSelf->bOwnsArrayInstance && InSelf->ArrayInstance)
 	{
 		if (InSelf->ArrayProp)
 		{
@@ -236,8 +295,10 @@ void FPyWrapperFixedArray::Deinit(FPyWrapperFixedArray* InSelf)
 		}
 		FMemory::Free(InSelf->ArrayInstance);
 	}
+	InSelf->OwnerContext.Reset();
 	InSelf->ArrayProp.Reset();
 	InSelf->ArrayInstance = nullptr;
+	InSelf->bOwnsArrayInstance = false;
 }
 
 bool FPyWrapperFixedArray::ValidateInternalState(FPyWrapperFixedArray* InSelf)
@@ -379,7 +440,7 @@ Py_ssize_t FPyWrapperFixedArray::Len(FPyWrapperFixedArray* InSelf)
 	return InSelf->ArrayProp->ArrayDim;
 }
 
-PyObject* FPyWrapperFixedArray::GetItem(FPyWrapperFixedArray* InSelf, Py_ssize_t InIndex)
+PyObject* FPyWrapperFixedArray::GetItem(FPyWrapperFixedArray* InSelf, Py_ssize_t InIndex, const bool bInSetOwner)
 {
 	if (!ValidateInternalState(InSelf))
 	{
@@ -393,7 +454,7 @@ PyObject* FPyWrapperFixedArray::GetItem(FPyWrapperFixedArray* InSelf, Py_ssize_t
 	}
 
 	PyObject* PyItemObj = nullptr;
-	if (!PyConversion::PythonizeProperty_Direct(InSelf->ArrayProp, GetItemPtr(InSelf, ResolvedIndex), PyItemObj))
+	if (!PyConversion::PythonizeProperty_Direct(InSelf->ArrayProp, GetItemPtr(InSelf, ResolvedIndex), PyItemObj, EPyConversionMethod::Copy, bInSetOwner ? (PyObject*)InSelf : nullptr))
 	{
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert property '%s' (%s) at index %zd"), *InSelf->ArrayProp->GetName(), *InSelf->ArrayProp->GetClass()->GetName(), ResolvedIndex));
 		return nullptr;
@@ -592,6 +653,11 @@ PyTypeObject InitializePyWrapperFixedArrayType()
 			FPyWrapperFixedArrayPtr Other = FPyWrapperFixedArrayPtr::StealReference(FPyWrapperFixedArray::CastPyObject(InOther, &PyWrapperFixedArrayType, SelfPropDef));
 			if (!Other)
 			{
+				// The failed cast may have set an error state, which must be cleared as returning NotImplemented is not an error (unless the error must propagate regardless)
+				if (!PyUtil::ClearFailedCastError())
+				{
+					return nullptr;
+				}
 				Py_INCREF(Py_NotImplemented);
 				return Py_NotImplemented;
 			}
@@ -807,6 +873,9 @@ PyTypeObject InitializePyWrapperFixedArrayType()
 		{ "cast", PyCFunctionCast(&FMethods::Cast), METH_VARARGS | METH_KEYWORDS | METH_CLASS, "cast(cls, type: Type[_ElemType], obj: object) -> FixedArray[_ElemType] -- cast the given object to this Unreal fixed-array type" },
 		{ "__copy__", PyCFunctionCast(&FMethods::Copy), METH_NOARGS, "__copy__(self) -> FixedArray[_ElemType] -- copy this Unreal fixed-array" },
 		{ "copy", PyCFunctionCast(&FMethods::Copy), METH_NOARGS, "copy(self) -> FixedArray[_ElemType] -- copy this Unreal fixed-array" },
+		{ "edit", PyCFunctionCast(&FPyWrapperFixedArrayElementEditor::Edit), METH_VARARGS | METH_KEYWORDS, "edit(self, index: int, notify: bool = True) -> ContextManager[Any] -- get a context manager that binds an editor for the value at the given index in this Unreal fixed-array, whose 'value' attribute is a copy that's written back when the 'with' block exits without raising, emitting change notifications for the owner of this Unreal fixed-array if notify is True and the value changed (edits to a struct copy are validated against the owner of this Unreal fixed-array; raises RuntimeError and discards the edit if the value was changed since the editor was created)" },
+		{ "edit_each", PyCFunctionCast(&FPyWrapperFixedArrayElementEditIterator::EditEach), METH_VARARGS | METH_KEYWORDS, "edit_each(self, notify: bool = True) -> Iterator[ContextManager[Any]] -- get an iterator that yields a context manager for each value in this Unreal fixed-array, which binds an editor whose 'value' attribute is a copy of the value (made when the editor is entered) that's written back when the 'with' block exits without raising, emitting change notifications for the owner of this Unreal fixed-array if notify is True and the value changed (edits to a struct copy are validated against the owner of this Unreal fixed-array; raises RuntimeError and discards the edit if the value was changed since the editor was created)" },
+		{ "modify", PyCFunctionCast(&FPyWrapperFixedArrayElementEditor::Modify), METH_VARARGS | METH_KEYWORDS, "modify(self, index: int, func: Callable[[Any], None], notify: bool = True) -> None -- call func with an editor whose 'value' attribute is a copy of the value at the given index in this Unreal fixed-array, and write it back if func doesn't raise, emitting change notifications for the owner of this Unreal fixed-array if notify is True and the value changed (edits to a struct copy are validated against the owner of this Unreal fixed-array; raises RuntimeError and discards the edit if the value was changed since the editor was created)" },
 		{ nullptr, nullptr, 0, nullptr }
 	};
 
@@ -909,11 +978,13 @@ PyTypeObject InitializePyWrapperFixedArrayIteratorType()
 
 PyTypeObject PyWrapperFixedArrayType = InitializePyWrapperFixedArrayType();
 PyTypeObject PyWrapperFixedArrayIteratorType = InitializePyWrapperFixedArrayIteratorType();
+PyTypeObject PyWrapperFixedArrayElementEditorType = InitializePyWrapperElementEditorType<FPyWrapperFixedArray>("FixedArrayElementEditor", "Type for all Unreal exposed fixed-array element editors");
+PyTypeObject PyWrapperFixedArrayElementEditIteratorType = InitializePyWrapperElementEditIteratorType<FPyWrapperFixedArray>("FixedArrayElementEditIterator", "Type for all Unreal exposed fixed-array element edit iterators");
 
 void FPyWrapperFixedArrayMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instance, FReferenceCollector& Collector)
 {
 	FPyWrapperFixedArray* Self = static_cast<FPyWrapperFixedArray*>(Instance);
-	if (Self->ArrayProp && Self->ArrayInstance && !Self->OwnerContext.HasOwner())
+	if (Self->ArrayProp && Self->ArrayInstance && Self->bOwnsArrayInstance)
 	{
 		Self->ArrayProp.AddReferencedObjects(Collector);
 		FPyReferenceCollector::AddReferencedObjectsFromProperty(Collector, Self->ArrayProp, Self->ArrayInstance);

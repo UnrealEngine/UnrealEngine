@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PyWrapperArray.h"
+#include "PyWrapperElementEditor.h"
 #include "PyWrapperTypeRegistry.h"
 #include "PyConversion.h"
 #include "PyReferenceCollector.h"
@@ -101,6 +102,49 @@ struct FPyWrapperArrayIterator
 	}
 };
 
+/** Python type for FPyWrapperArrayElementEditor */
+extern PyTypeObject PyWrapperArrayElementEditorType;
+
+/** Python type for FPyWrapperArrayElementEditIterator */
+extern PyTypeObject PyWrapperArrayElementEditIteratorType;
+
+template <>
+struct TPyWrapperElementEditorTraits<FPyWrapperArray> : public TPyWrapperIndexedElementEditorTraits<FPyWrapperArray, PyUtil::FArrayElementOnScope, TPyWrapperElementEditorTraits<FPyWrapperArray>>
+{
+	static PyTypeObject* GetEditorType()
+	{
+		return &PyWrapperArrayElementEditorType;
+	}
+
+	static PyTypeObject* GetEditIteratorType()
+	{
+		return &PyWrapperArrayElementEditIteratorType;
+	}
+
+	static const FArrayProperty* GetContainerProp(FPyWrapperArray* InInstance)
+	{
+		return InInstance->ArrayProp;
+	}
+
+	static int32 GetMaxIndex(FPyWrapperArray* InInstance)
+	{
+		FScriptArrayHelper SelfScriptArrayHelper(InInstance->ArrayProp, InInstance->ArrayInstance);
+		return SelfScriptArrayHelper.Num();
+	}
+
+	static void* GetElementPtr(FPyWrapperArray* InInstance, const int32 InIndex)
+	{
+		FScriptArrayHelper SelfScriptArrayHelper(InInstance->ArrayProp, InInstance->ArrayInstance);
+		return SelfScriptArrayHelper.IsValidIndex(InIndex) ? SelfScriptArrayHelper.GetRawPtr(InIndex) : nullptr;
+	}
+};
+
+/** Context manager used to edit an array element */
+typedef TPyWrapperElementEditor<FPyWrapperArray> FPyWrapperArrayElementEditor;
+
+/** Iterator used to edit each array element */
+typedef TPyWrapperElementEditIterator<FPyWrapperArray> FPyWrapperArrayElementEditIterator;
+
 void InitializePyWrapperArray(PyGenUtil::FNativePythonModule& ModuleInfo)
 {
 	if (PyType_Ready(&PyWrapperArrayType) == 0)
@@ -111,6 +155,8 @@ void InitializePyWrapperArray(PyGenUtil::FNativePythonModule& ModuleInfo)
 	}
 
 	PyType_Ready(&PyWrapperArrayIteratorType);
+	PyType_Ready(&PyWrapperArrayElementEditorType);
+	PyType_Ready(&PyWrapperArrayElementEditIteratorType);
 }
 
 FPyWrapperArray* FPyWrapperArray::New(PyTypeObject* InType)
@@ -121,6 +167,8 @@ FPyWrapperArray* FPyWrapperArray::New(PyTypeObject* InType)
 		new(&Self->OwnerContext) FPyWrapperOwnerContext();
 		new(&Self->ArrayProp) PyUtil::FConstArrayPropOnScope();
 		Self->ArrayInstance = nullptr;
+		Self->bOwnsArrayInstance = false;
+		Self->ElementEditorCount = 0;
 	}
 	return Self;
 }
@@ -136,6 +184,11 @@ void FPyWrapperArray::Free(FPyWrapperArray* InSelf)
 
 int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const PyUtil::FPropertyDef& InElementDef)
 {
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
+
 	Deinit(InSelf);
 
 	const int BaseInit = FPyWrapperBase::Init(InSelf);
@@ -165,6 +218,7 @@ int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const PyUtil::FPropertyDef& I
 
 	InSelf->ArrayProp = MoveTemp(ArrayProp);
 	InSelf->ArrayInstance = ArrayValue;
+	InSelf->bOwnsArrayInstance = true;
 
 	FPyWrapperArrayFactory::Get().MapInstance(InSelf->ArrayInstance, InSelf);
 	return 0;
@@ -173,6 +227,11 @@ int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const PyUtil::FPropertyDef& I
 int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const FPyWrapperOwnerContext& InOwnerContext, const FArrayProperty* InProp, void* InValue, const EPyConversionMethod InConversionMethod)
 {
 	InOwnerContext.AssertValidConversionMethod(InConversionMethod);
+
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
 
 	Deinit(InSelf);
 
@@ -240,6 +299,7 @@ int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const FPyWrapperOwnerContext&
 	InSelf->OwnerContext = InOwnerContext;
 	InSelf->ArrayProp = MoveTemp(PropToUse);
 	InSelf->ArrayInstance = ArrayInstanceToUse;
+	InSelf->bOwnsArrayInstance = InConversionMethod != EPyConversionMethod::Reference;
 
 	FPyWrapperArrayFactory::Get().MapInstance(InSelf->ArrayInstance, InSelf);
 	return 0;
@@ -252,11 +312,7 @@ void FPyWrapperArray::Deinit(FPyWrapperArray* InSelf)
 		FPyWrapperArrayFactory::Get().UnmapInstance(InSelf->ArrayInstance, Py_TYPE(InSelf));
 	}
 
-	if (InSelf->OwnerContext.HasOwner())
-	{
-		InSelf->OwnerContext.Reset();
-	}
-	else if (InSelf->ArrayInstance)
+	if (InSelf->bOwnsArrayInstance && InSelf->ArrayInstance)
 	{
 		if (InSelf->ArrayProp)
 		{
@@ -264,8 +320,10 @@ void FPyWrapperArray::Deinit(FPyWrapperArray* InSelf)
 		}
 		FMemory::Free(InSelf->ArrayInstance);
 	}
+	InSelf->OwnerContext.Reset();
 	InSelf->ArrayProp.Reset();
 	InSelf->ArrayInstance = nullptr;
+	InSelf->bOwnsArrayInstance = false;
 }
 
 bool FPyWrapperArray::ValidateInternalState(FPyWrapperArray* InSelf)
@@ -406,7 +464,7 @@ Py_ssize_t FPyWrapperArray::Len(FPyWrapperArray* InSelf)
 	return SelfScriptArrayHelper.Num();
 }
 
-PyObject* FPyWrapperArray::GetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex)
+PyObject* FPyWrapperArray::GetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex, const bool bInSetOwner)
 {
 	if (!ValidateInternalState(InSelf))
 	{
@@ -423,7 +481,7 @@ PyObject* FPyWrapperArray::GetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex)
 	}
 
 	PyObject* PyItemObj = nullptr;
-	if (!PyConversion::PythonizeProperty(InSelf->ArrayProp->Inner, SelfScriptArrayHelper.GetRawPtr(ResolvedIndex), PyItemObj))
+	if (!PyConversion::PythonizeProperty(InSelf->ArrayProp->Inner, SelfScriptArrayHelper.GetRawPtr(ResolvedIndex), PyItemObj, EPyConversionMethod::Copy, bInSetOwner ? (PyObject*)InSelf : nullptr))
 	{
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert element property '%s' (%s) at index %zd"), *InSelf->ArrayProp->Inner->GetName(), *InSelf->ArrayProp->Inner->GetClass()->GetName(), ResolvedIndex));
 		return nullptr;
@@ -930,6 +988,11 @@ PyTypeObject InitializePyWrapperArrayType()
 			FPyWrapperArrayPtr Other = FPyWrapperArrayPtr::StealReference(FPyWrapperArray::CastPyObject(InOther, &PyWrapperArrayType, SelfElementDef));
 			if (!Other)
 			{
+				// The failed cast may have set an error state, which must be cleared as returning NotImplemented is not an error (unless the error must propagate regardless)
+				if (!PyUtil::ClearFailedCastError())
+				{
+					return nullptr;
+				}
 				Py_INCREF(Py_NotImplemented);
 				return Py_NotImplemented;
 			}
@@ -1465,6 +1528,9 @@ PyTypeObject InitializePyWrapperArrayType()
 		{ "reverse", PyCFunctionCast(&FMethods::Reverse), METH_NOARGS, "reverse(self) -> None -- reverse this Unreal array in-place" },
 		{ "sort", PyCFunctionCast(&FMethods::Sort), METH_VARARGS | METH_KEYWORDS, "sort(self, key: Optional[Callable[[_ElemType], object]]=None, reverse: bool=False) -> None -- stable sort this Unreal array in-place" },
 		{ "resize", PyCFunctionCast(&FMethods::Resize), METH_VARARGS, "resize(self, len: int) -> None -- resize this Unreal array to hold the given number of elements" },
+		{ "edit", PyCFunctionCast(&FPyWrapperArrayElementEditor::Edit), METH_VARARGS | METH_KEYWORDS, "edit(self, index: int, notify: bool = True) -> ContextManager[Any] -- get a context manager that binds an editor for the value at the given index in this Unreal array, whose 'value' attribute is a copy that's written back when the 'with' block exits without raising, emitting change notifications for the owner of this Unreal array if notify is True and the value changed (edits to a struct copy are validated against the owner of this Unreal array; raises RuntimeError and discards the edit if the value was changed or removed since the editor was created)" },
+		{ "edit_each", PyCFunctionCast(&FPyWrapperArrayElementEditIterator::EditEach), METH_VARARGS | METH_KEYWORDS, "edit_each(self, notify: bool = True) -> Iterator[ContextManager[Any]] -- get an iterator that yields a context manager for each value in this Unreal array, which binds an editor whose 'value' attribute is a copy of the value (made when the editor is entered) that's written back when the 'with' block exits without raising, emitting change notifications for the owner of this Unreal array if notify is True and the value changed (edits to a struct copy are validated against the owner of this Unreal array; raises RuntimeError and discards the edit if the value was changed or removed since the editor was created)" },
+		{ "modify", PyCFunctionCast(&FPyWrapperArrayElementEditor::Modify), METH_VARARGS | METH_KEYWORDS, "modify(self, index: int, func: Callable[[Any], None], notify: bool = True) -> None -- call func with an editor whose 'value' attribute is a copy of the value at the given index in this Unreal array, and write it back if func doesn't raise, emitting change notifications for the owner of this Unreal array if notify is True and the value changed (edits to a struct copy are validated against the owner of this Unreal array; raises RuntimeError and discards the edit if the value was changed or removed since the editor was created)" },
 		{ nullptr, nullptr, 0, nullptr }
 	};
 
@@ -1570,11 +1636,13 @@ PyTypeObject InitializePyWrapperArrayIteratorType()
 
 PyTypeObject PyWrapperArrayType = InitializePyWrapperArrayType();
 PyTypeObject PyWrapperArrayIteratorType = InitializePyWrapperArrayIteratorType();
+PyTypeObject PyWrapperArrayElementEditorType = InitializePyWrapperElementEditorType<FPyWrapperArray>("ArrayElementEditor", "Type for all Unreal exposed array element editors");
+PyTypeObject PyWrapperArrayElementEditIteratorType = InitializePyWrapperElementEditIteratorType<FPyWrapperArray>("ArrayElementEditIterator", "Type for all Unreal exposed array element edit iterators");
 
 void FPyWrapperArrayMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instance, FReferenceCollector& Collector)
 {
 	FPyWrapperArray* Self = static_cast<FPyWrapperArray*>(Instance);
-	if (Self->ArrayProp && Self->ArrayInstance && !Self->OwnerContext.HasOwner())
+	if (Self->ArrayProp && Self->ArrayInstance && Self->bOwnsArrayInstance)
 	{
 		Self->ArrayProp.AddReferencedObjects(Collector);
 		FPyReferenceCollector::AddReferencedObjectsFromProperty(Collector, Self->ArrayProp, Self->ArrayInstance);

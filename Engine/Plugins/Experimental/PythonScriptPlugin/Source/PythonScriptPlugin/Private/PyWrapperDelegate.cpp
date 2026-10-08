@@ -347,11 +347,7 @@ struct TPyWrapperDelegateImpl
 			FactoryType::Get().UnmapInstance(InSelf->DelegateInstance, Py_TYPE(InSelf));
 		}
 
-		if (InSelf->OwnerContext.HasOwner())
-		{
-			InSelf->OwnerContext.Reset();
-		}
-
+		InSelf->OwnerContext.Reset();
 		InSelf->DelegateInstance = nullptr;
 		InSelf->InternalDelegateInstance.Clear();
 	}

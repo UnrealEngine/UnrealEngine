@@ -33,6 +33,9 @@ struct FPyWrapperStruct : public FPyWrapperBase
 	/** Wrapped struct instance */
 	void* StructInstance;
 
+	/** True if this wrapper owns the memory of StructInstance (a copy, which may still have an owner to use for edit permissions), or false if it references memory belonging to the owner */
+	bool bOwnsStructInstance;
+
 	/** New this wrapper instance (called via tp_new for Python, or directly in C++) */
 	static FPyWrapperStruct* New(PyTypeObject* InType);
 

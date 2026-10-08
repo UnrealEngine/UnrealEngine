@@ -20,6 +20,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPython, Log, All);
 
 struct FPropertyAccessChangeNotify;
 struct FPythonContentModuleInfo;
+class FPyWrapperOwnerContext;
 
 /** Cast a function pointer to PyCFunction (via a void* to avoid a compiler warning) */
 #define PyCFunctionCast(FUNCPTR) (PyCFunction)(void*)(FUNCPTR)
@@ -495,10 +496,16 @@ namespace PyUtil
 
 	/**
 	 * Given a Python object, try and get the owner Unreal object for the instance.
-	 * For wrapped objects this is the wrapped instance, for wrapped structs it will attempt to walk through the owner chain to find a wrapped object.
+	 * For wrapped objects this is the wrapped instance, for wrapped structs and containers it will attempt to walk through the owner chain to find a wrapped object.
 	 * @return The owner Unreal object, or null.
 	 */
 	UObject* GetOwnerObject(PyObject* InPyObj);
+
+	/**
+	 * Given a Python object, reset its owner if it's a wrapped copy, so that it's no longer validated against (or keeps alive) its owner.
+	 * Does nothing for wrapped references, as they rely on their owner to keep the memory they reference alive.
+	 */
+	void ResetCopyOwner(PyObject* InPyObj);
 
 	/** Get the current value of the given property from the given struct */
 	PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FProperty* InProp, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt);
@@ -520,6 +527,18 @@ namespace PyUtil
 	 * @param InWriteKind Whether this write edits an existing value or populates one under construction.
 	 */
 	int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FProperty* InProp, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstStructData, const UObject* InOwnerObject, const EPropertyWriteKind InWriteKind = EPropertyWriteKind::Edit);
+
+	/**
+	 * Validate that the given property can be set on the given struct, using the same gate as SetPropertyValue but without setting a value (will set an error state on failure).
+	 * Parameters are as for SetPropertyValue.
+	 */
+	bool ValidateCanSetPropertyValue(const UStruct* InStruct, void* InStructData, const FProperty* InProp, const char *InAttributeName, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const UObject* InOwnerObject, const EPropertyWriteKind InWriteKind = EPropertyWriteKind::Edit);
+
+	/**
+	 * Validate that the property described by the given owner context can be edited on its owner, as if it were being set via set_editor_property (will set an error state on failure).
+	 * Contexts without an owner property, or whose owner isn't a wrapped object or struct, are always valid.
+	 */
+	bool ValidateCanEditOwnerProperty(const FPyWrapperOwnerContext& InOwnerContext, const TCHAR* InErrorCtxt);
 
 	/**
 	 * Check to see if the given object implements a length function.
@@ -770,6 +789,13 @@ namespace PyUtil
 	{
 		return SetPythonError(InException, (PyObject*)InErrorContext, InErrorMsg);
 	}
+
+	/**
+	 * Clear any pending Python error set by a failed cast, so that the cast can be treated as not applicable (eg, to return NotImplemented from a comparison).
+	 * Errors that aren't an Exception (eg, KeyboardInterrupt or SystemExit), and MemoryError, are left pending as they must propagate.
+	 * @return true if there is no longer a pending error, or false if the pending error must propagate.
+	 */
+	bool ClearFailedCastError();
 
 	/** Set a Python warning (see PyErr_WarnEx for the return value meaning) */
 	int SetPythonWarning(PyObject* InException, PyTypeObject* InErrorContext, const TCHAR* InErrorMsg);

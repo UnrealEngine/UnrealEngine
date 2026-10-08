@@ -60,6 +60,7 @@ FPyWrapperStruct* FPyWrapperStruct::New(PyTypeObject* InType)
 		new(&Self->OwnerContext) FPyWrapperOwnerContext();
 		Self->ScriptStruct = nullptr;
 		Self->StructInstance = nullptr;
+		Self->bOwnsStructInstance = false;
 	}
 	return Self;
 }
@@ -113,6 +114,7 @@ int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf)
 
 	InSelf->ScriptStruct = Struct;
 	InSelf->StructInstance = StructInstance;
+	InSelf->bOwnsStructInstance = true;
 
 	FPyWrapperStructFactory::Get().MapInstance(InSelf->StructInstance, InSelf);
 	return 0;
@@ -167,6 +169,7 @@ int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf, const FPyWrapperOwnerContex
 	InSelf->OwnerContext = InOwnerContext;
 	InSelf->ScriptStruct = InStruct;
 	InSelf->StructInstance = StructInstanceToUse;
+	InSelf->bOwnsStructInstance = InConversionMethod != EPyConversionMethod::Reference;
 
 	FPyWrapperStructFactory::Get().MapInstance(InSelf->StructInstance, InSelf);
 	return 0;
@@ -179,11 +182,7 @@ void FPyWrapperStruct::Deinit(FPyWrapperStruct* InSelf)
 		FPyWrapperStructFactory::Get().UnmapInstance(InSelf->StructInstance, Py_TYPE(InSelf));
 	}
 
-	if (InSelf->OwnerContext.HasOwner())
-	{
-		InSelf->OwnerContext.Reset();
-	}
-	else if (InSelf->StructInstance)
+	if (InSelf->bOwnsStructInstance && InSelf->StructInstance)
 	{
 		if (InSelf->ScriptStruct)
 		{
@@ -196,8 +195,10 @@ void FPyWrapperStruct::Deinit(FPyWrapperStruct* InSelf)
 			AllocPolicy->FreeStruct(InSelf, InSelf->StructInstance);
 		}
 	}
+	InSelf->OwnerContext.Reset();
 	InSelf->ScriptStruct = nullptr;
 	InSelf->StructInstance = nullptr;
+	InSelf->bOwnsStructInstance = false;
 }
 
 bool FPyWrapperStruct::ValidateInternalState(FPyWrapperStruct* InSelf)
@@ -1399,7 +1400,7 @@ void FPyWrapperStructMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Inst
 	FPyWrapperStruct* Self = static_cast<FPyWrapperStruct*>(Instance);
 	
 	Collector.AddReferencedObject(Self->ScriptStruct);
-	if (Self->ScriptStruct && Self->StructInstance && !Self->OwnerContext.HasOwner())
+	if (Self->ScriptStruct && Self->StructInstance && Self->bOwnsStructInstance)
 	{
 		FPyReferenceCollector::AddReferencedObjectsFromStruct(Collector, Self->ScriptStruct, Self->StructInstance);
 	}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PyWrapperMap.h"
+#include "PyWrapperElementEditor.h"
 #include "PyWrapperTypeRegistry.h"
 #include "PyConversion.h"
 #include "PyReferenceCollector.h"
@@ -409,6 +410,201 @@ struct FPyWrapperMapValueView : public TPyWrapperMapView<FPyWrapperMapValueView>
 	}
 };
 
+/** Python type for FPyWrapperMapElementEditor */
+extern PyTypeObject PyWrapperMapElementEditorType;
+
+/** Python type for FPyWrapperMapElementEditIterator */
+extern PyTypeObject PyWrapperMapElementEditIteratorType;
+
+template <>
+struct TPyWrapperElementEditorTraits<FPyWrapperMap>
+{
+	typedef PyUtil::FMapValueOnScope FElementOnScope;
+
+	/** The key of the element, which is copied so that changes to the key passed to 'edit' or 'modify' can't change which element is edited, along with a snapshot of its value, as the value may be changed while it's being edited */
+	struct FElementKey
+	{
+		/** Python copy of the key, which also keeps alive any objects referenced by NativeKey */
+		FPyObjectPtr PyKey;
+
+		/** Native copy of the key, used to find the element */
+		TUniquePtr<PyUtil::FMapKeyOnScope> NativeKey;
+
+		TPyWrapperElementSnapshot<FElementOnScope> Snapshot;
+	};
+
+	static constexpr bool bElementIsKey = false;
+
+	static constexpr bool bEditEachYieldsKey = true;
+
+	static constexpr const char* KeyArgName = "key";
+
+	static PyTypeObject* GetEditorType()
+	{
+		return &PyWrapperMapElementEditorType;
+	}
+
+	static PyTypeObject* GetEditIteratorType()
+	{
+		return &PyWrapperMapElementEditIteratorType;
+	}
+
+	static const FMapProperty* GetContainerProp(FPyWrapperMap* InInstance)
+	{
+		return InInstance->MapProp;
+	}
+
+
+	static bool ParseElementKey(FPyWrapperMap* InInstance, PyObject* InPyKeyObj, FElementKey& OutKey)
+	{
+		if (!FPyWrapperMap::ValidateInternalState(InInstance))
+		{
+			return false;
+		}
+
+		TUniquePtr<PyUtil::FMapKeyOnScope> NativeKey = MakeUnique<PyUtil::FMapKeyOnScope>(InInstance->MapProp);
+		if (!NativeKey->IsValid())
+		{
+			PyUtil::SetPythonError(PyExc_Exception, InInstance, TEXT("Internal Error - Failed to allocate the element key!"));
+			return false;
+		}
+
+		if (!NativeKey->SetValue(InPyKeyObj, *PyUtil::GetErrorContext(InInstance)))
+		{
+			return false;
+		}
+
+		FScriptMapHelper SelfScriptMapHelper(InInstance->MapProp, InInstance->MapInstance);
+		const int32 InternalIndex = SelfScriptMapHelper.FindMapPairIndexFromHash(NativeKey->GetValue());
+		if (InternalIndex == INDEX_NONE)
+		{
+			PyUtil::SetPythonError(PyExc_KeyError, InInstance, *FString::Printf(TEXT("Key '%s' was not found in the map"), *PyUtil::PyObjectToUEString(InPyKeyObj)));
+			return false;
+		}
+
+		return InitElementKey(InInstance, MoveTemp(NativeKey), SelfScriptMapHelper.GetValuePtr(InternalIndex), OutKey);
+	}
+
+	static int32 GetMaxIndex(FPyWrapperMap* InInstance)
+	{
+		FScriptMapHelper SelfScriptMapHelper(InInstance->MapProp, InInstance->MapInstance);
+		return SelfScriptMapHelper.GetMaxIndex();
+	}
+
+	static bool IsValidIndex(FPyWrapperMap* InInstance, const int32 InIndex)
+	{
+		FScriptMapHelper SelfScriptMapHelper(InInstance->MapProp, InInstance->MapInstance);
+		return SelfScriptMapHelper.IsValidIndex(InIndex);
+	}
+
+	static bool MakeElementKey(FPyWrapperMap* InInstance, const int32 InIndex, FElementKey& OutKey)
+	{
+		TUniquePtr<PyUtil::FMapKeyOnScope> NativeKey = MakeUnique<PyUtil::FMapKeyOnScope>(InInstance->MapProp);
+		if (!NativeKey->IsValid())
+		{
+			PyUtil::SetPythonError(PyExc_Exception, InInstance, TEXT("Internal Error - Failed to allocate the element key!"));
+			return false;
+		}
+
+		FScriptMapHelper SelfScriptMapHelper(InInstance->MapProp, InInstance->MapInstance);
+		NativeKey->GetProp()->CopyCompleteValue(NativeKey->GetValue(), SelfScriptMapHelper.GetKeyPtr(InIndex));
+
+		// The value is taken from the index rather than by finding the key, as a key may not be found via its own copy (eg, a NaN key)
+		return InitElementKey(InInstance, MoveTemp(NativeKey), SelfScriptMapHelper.GetValuePtr(InIndex), OutKey);
+	}
+
+	static PyObject* GetElementPyKey(FPyWrapperMap* InInstance, const FElementKey& InKey)
+	{
+		return PythonizeKey(InInstance, *InKey.NativeKey);
+	}
+
+	static PyObject* CopyElement(FPyWrapperMap* InInstance, const FElementKey& InKey)
+	{
+		// The value is found via the native key (rather than the Python key) so that it's the same element that was validated and that will be written back to, as a key may not round-trip via Python (eg, an unresolvable soft object key)
+		const void* ValuePtr = LocateElementPtr(InInstance, InKey);
+		if (!ValuePtr)
+		{
+			SetElementInvalidatedError(InInstance, InKey);
+			return nullptr;
+		}
+
+		FScriptMapHelper SelfScriptMapHelper(InInstance->MapProp, InInstance->MapInstance);
+
+		PyObject* PyItemObj = nullptr;
+		if (!PyConversion::PythonizeProperty(SelfScriptMapHelper.GetValueProperty(), ValuePtr, PyItemObj, EPyConversionMethod::Copy, (PyObject*)InInstance))
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, InInstance, *FString::Printf(TEXT("Failed to convert value property '%s' (%s) for key '%s'"), *SelfScriptMapHelper.GetValueProperty()->GetName(), *SelfScriptMapHelper.GetValueProperty()->GetClass()->GetName(), *PyUtil::PyObjectToUEString(InKey.PyKey)));
+			return nullptr;
+		}
+		return PyItemObj;
+	}
+
+	static void* LocateElementPtr(FPyWrapperMap* InInstance, const FElementKey& InKey)
+	{
+		FScriptMapHelper SelfScriptMapHelper(InInstance->MapProp, InInstance->MapInstance);
+		const int32 InternalIndex = SelfScriptMapHelper.FindMapPairIndexFromHash(InKey.NativeKey->GetValue());
+		return InternalIndex != INDEX_NONE ? SelfScriptMapHelper.GetValuePtr(InternalIndex) : nullptr;
+	}
+
+	static int32 GetElementNotifyIndex(FPyWrapperMap* InInstance, const FElementKey& InKey)
+	{
+		FScriptMapHelper SelfScriptMapHelper(InInstance->MapProp, InInstance->MapInstance);
+		return SelfScriptMapHelper.FindLogicalIndex(SelfScriptMapHelper.FindMapPairIndexFromHash(InKey.NativeKey->GetValue()));
+	}
+
+	static void SetElementInvalidatedError(FPyWrapperMap* InInstance, const FElementKey& InKey)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InInstance, *FString::Printf(TEXT("Value for key '%s' was changed or removed since its editor was created; the edit was discarded"), *PyUtil::PyObjectToUEString(InKey.PyKey)));
+	}
+
+	static int TraverseElementKey(const FElementKey& InKey, visitproc InVisit, void* InArg)
+	{
+		// Aliases for Py_VISIT
+		visitproc visit = InVisit;
+		void* arg = InArg;
+
+		Py_VISIT(InKey.PyKey.GetPtr());
+		return InKey.Snapshot.Traverse(InVisit, InArg);
+	}
+
+private:
+	/** Initialize the key of an element from a native copy of its key and its current value */
+	static bool InitElementKey(FPyWrapperMap* InInstance, TUniquePtr<PyUtil::FMapKeyOnScope>&& InNativeKey, const void* InValuePtr, FElementKey& OutKey)
+	{
+		OutKey.PyKey = FPyObjectPtr::StealReference(PythonizeKey(InInstance, *InNativeKey));
+		if (!OutKey.PyKey)
+		{
+			return false;
+		}
+
+		if (!OutKey.Snapshot.Init((PyObject*)InInstance, GetContainerProp(InInstance), InValuePtr))
+		{
+			return false;
+		}
+
+		OutKey.NativeKey = MoveTemp(InNativeKey);
+		return true;
+	}
+
+	/** Make a Python copy of the given native key (returns new reference) */
+	static PyObject* PythonizeKey(FPyWrapperMap* InInstance, const PyUtil::FMapKeyOnScope& InNativeKey)
+	{
+		PyObject* PyKeyObj = nullptr;
+		if (!PyConversion::PythonizeProperty(InNativeKey.GetProp(), InNativeKey.GetValue(), PyKeyObj))
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, InInstance, *FString::Printf(TEXT("Failed to convert key property '%s' (%s)"), *InNativeKey.GetProp()->GetName(), *InNativeKey.GetProp()->GetClass()->GetName()));
+			return nullptr;
+		}
+		return PyKeyObj;
+	}
+};
+
+/** Context manager used to edit a map value */
+typedef TPyWrapperElementEditor<FPyWrapperMap> FPyWrapperMapElementEditor;
+
+/** Iterator used to edit each map value */
+typedef TPyWrapperElementEditIterator<FPyWrapperMap> FPyWrapperMapElementEditIterator;
+
 void InitializePyWrapperMap(PyGenUtil::FNativePythonModule& ModuleInfo)
 {
 	if (PyType_Ready(&PyWrapperMapType) == 0)
@@ -425,6 +621,9 @@ void InitializePyWrapperMap(PyGenUtil::FNativePythonModule& ModuleInfo)
 	PyType_Ready(&PyWrapperMapItemViewType);
 	PyType_Ready(&PyWrapperMapKeyViewType);
 	PyType_Ready(&PyWrapperMapValueViewType);
+
+	PyType_Ready(&PyWrapperMapElementEditorType);
+	PyType_Ready(&PyWrapperMapElementEditIteratorType);
 }
 
 FPyWrapperMap* FPyWrapperMap::New(PyTypeObject* InType)
@@ -435,6 +634,8 @@ FPyWrapperMap* FPyWrapperMap::New(PyTypeObject* InType)
 		new(&Self->OwnerContext) FPyWrapperOwnerContext();
 		new(&Self->MapProp) PyUtil::FConstMapPropOnScope();
 		Self->MapInstance = nullptr;
+		Self->bOwnsMapInstance = false;
+		Self->ElementEditorCount = 0;
 	}
 	return Self;
 }
@@ -450,6 +651,11 @@ void FPyWrapperMap::Free(FPyWrapperMap* InSelf)
 
 int FPyWrapperMap::Init(FPyWrapperMap* InSelf, const PyUtil::FPropertyDef& InKeyDef, const PyUtil::FPropertyDef& InValueDef)
 {
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
+
 	Deinit(InSelf);
 
 	const int BaseInit = FPyWrapperBase::Init(InSelf);
@@ -487,6 +693,7 @@ int FPyWrapperMap::Init(FPyWrapperMap* InSelf, const PyUtil::FPropertyDef& InKey
 
 	InSelf->MapProp = MoveTemp(MapProp);
 	InSelf->MapInstance = MapValue;
+	InSelf->bOwnsMapInstance = true;
 
 	FPyWrapperMapFactory::Get().MapInstance(InSelf->MapInstance, InSelf);
 	return 0;
@@ -495,6 +702,11 @@ int FPyWrapperMap::Init(FPyWrapperMap* InSelf, const PyUtil::FPropertyDef& InKey
 int FPyWrapperMap::Init(FPyWrapperMap* InSelf, const FPyWrapperOwnerContext& InOwnerContext, const FMapProperty* InProp, void* InValue, const EPyConversionMethod InConversionMethod)
 {
 	InOwnerContext.AssertValidConversionMethod(InConversionMethod);
+
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
 
 	Deinit(InSelf);
 
@@ -570,6 +782,7 @@ int FPyWrapperMap::Init(FPyWrapperMap* InSelf, const FPyWrapperOwnerContext& InO
 	InSelf->OwnerContext = InOwnerContext;
 	InSelf->MapProp = MoveTemp(PropToUse);
 	InSelf->MapInstance = MapInstanceToUse;
+	InSelf->bOwnsMapInstance = InConversionMethod != EPyConversionMethod::Reference;
 
 	FPyWrapperMapFactory::Get().MapInstance(InSelf->MapInstance, InSelf);
 	return 0;
@@ -582,11 +795,7 @@ void FPyWrapperMap::Deinit(FPyWrapperMap* InSelf)
 		FPyWrapperMapFactory::Get().UnmapInstance(InSelf->MapInstance, Py_TYPE(InSelf));
 	}
 
-	if (InSelf->OwnerContext.HasOwner())
-	{
-		InSelf->OwnerContext.Reset();
-	}
-	else if (InSelf->MapInstance)
+	if (InSelf->bOwnsMapInstance && InSelf->MapInstance)
 	{
 		if (InSelf->MapProp)
 		{
@@ -594,8 +803,10 @@ void FPyWrapperMap::Deinit(FPyWrapperMap* InSelf)
 		}
 		FMemory::Free(InSelf->MapInstance);
 	}
+	InSelf->OwnerContext.Reset();
 	InSelf->MapProp.Reset();
 	InSelf->MapInstance = nullptr;
+	InSelf->bOwnsMapInstance = false;
 }
 
 bool FPyWrapperMap::ValidateInternalState(FPyWrapperMap* InSelf)
@@ -1242,6 +1453,11 @@ PyTypeObject InitializePyWrapperMapType()
 			FPyWrapperMapPtr Other = FPyWrapperMapPtr::StealReference(FPyWrapperMap::CastPyObject(InOther, &PyWrapperMapType, SelfKeyDef, SelfValueDef));
 			if (!Other)
 			{
+				// The failed cast may have set an error state, which must be cleared as returning NotImplemented is not an error (unless the error must propagate regardless)
+				if (!PyUtil::ClearFailedCastError())
+				{
+					return nullptr;
+				}
 				Py_INCREF(Py_NotImplemented);
 				return Py_NotImplemented;
 			}
@@ -1479,6 +1695,9 @@ PyTypeObject InitializePyWrapperMapType()
 		{ "update", PyCFunctionCast(&FMethods::Update), METH_VARARGS | METH_KEYWORDS, "update(self, pairs: Union[Mapping[_KeyType, _ValueType], Iterable[Tuple[_KeyType, _ValueType]], Iterable[List[Union[_KeyType, _ValueType]]]]) -> None -- update this Unreal map from the given mapping or sequence pairs type or key->value arguments" },
 		{ "items", PyCFunctionCast(&FMethods::Items), METH_NOARGS, "items(self) -> ItemsView[_KeyType, _ValueType] -- a set-like view of the key->value pairs of this Unreal map" },
 		{ "keys", PyCFunctionCast(&FMethods::Keys), METH_NOARGS, "keys(self) -> KeysView[_KeyType] -- a set-like view of the keys of this Unreal map" },
+		{ "edit", PyCFunctionCast(&FPyWrapperMapElementEditor::Edit), METH_VARARGS | METH_KEYWORDS, "edit(self, key: _KeyType, notify: bool = True) -> ContextManager[Any] -- get a context manager that binds an editor for the value for the given key in this Unreal map, whose 'value' attribute is a copy that's written back when the 'with' block exits without raising, emitting change notifications for the owner of this Unreal map if notify is True and the value changed (edits to a struct copy are validated against the owner of this Unreal map; raises RuntimeError and discards the edit if the value was changed or its key removed since the editor was created)" },
+		{ "edit_each", PyCFunctionCast(&FPyWrapperMapElementEditIterator::EditEach), METH_VARARGS | METH_KEYWORDS, "edit_each(self, notify: bool = True) -> Iterator[Tuple[_KeyType, ContextManager[Any]]] -- get an iterator that yields the key and a context manager for each pair in this Unreal map, which binds an editor whose 'value' attribute is a copy of the value (made when the editor is entered) that's written back when the 'with' block exits without raising, emitting change notifications for the owner of this Unreal map if notify is True and the value changed (edits to a struct copy are validated against the owner of this Unreal map; raises RuntimeError and discards the edit if the value was changed or its key removed since the editor was created)" },
+		{ "modify", PyCFunctionCast(&FPyWrapperMapElementEditor::Modify), METH_VARARGS | METH_KEYWORDS, "modify(self, key: _KeyType, func: Callable[[Any], None], notify: bool = True) -> None -- call func with an editor whose 'value' attribute is a copy of the value for the given key in this Unreal map, and write it back if func doesn't raise, emitting change notifications for the owner of this Unreal map if notify is True and the value changed (edits to a struct copy are validated against the owner of this Unreal map; raises RuntimeError and discards the edit if the value was changed or its key removed since the editor was created)" },
 		{ "values", PyCFunctionCast(&FMethods::Values), METH_NOARGS, "values(self) -> ValuesView[_ValueType] -- a view of the values of this Unreal map" },
 		{ nullptr, nullptr, 0, nullptr }
 	};
@@ -1732,11 +1951,13 @@ PyTypeObject PyWrapperMapValueIteratorType = InitializePyWrapperMapIteratorType<
 PyTypeObject PyWrapperMapItemViewType = InitializePyWrapperMapSetViewType<FPyWrapperMapItemView>("MapItemView");
 PyTypeObject PyWrapperMapKeyViewType = InitializePyWrapperMapSetViewType<FPyWrapperMapKeyView>("MapKeyView");
 PyTypeObject PyWrapperMapValueViewType = InitializePyWrapperMapViewType<FPyWrapperMapValueView>("MapValueView");
+PyTypeObject PyWrapperMapElementEditorType = InitializePyWrapperElementEditorType<FPyWrapperMap>("MapElementEditor", "Type for all Unreal exposed map element editors");
+PyTypeObject PyWrapperMapElementEditIteratorType = InitializePyWrapperElementEditIteratorType<FPyWrapperMap>("MapElementEditIterator", "Type for all Unreal exposed map element edit iterators");
 
 void FPyWrapperMapMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instance, FReferenceCollector& Collector)
 {
 	FPyWrapperMap* Self = static_cast<FPyWrapperMap*>(Instance);
-	if (Self->MapProp && Self->MapInstance && !Self->OwnerContext.HasOwner())
+	if (Self->MapProp && Self->MapInstance && Self->bOwnsMapInstance)
 	{
 		Self->MapProp.AddReferencedObjects(Collector);
 		FPyReferenceCollector::AddReferencedObjectsFromProperty(Collector, Self->MapProp, Self->MapInstance);

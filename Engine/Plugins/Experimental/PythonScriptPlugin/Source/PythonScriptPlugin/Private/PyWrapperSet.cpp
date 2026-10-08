@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PyWrapperSet.h"
+#include "PyWrapperElementEditor.h"
 #include "PyWrapperTypeRegistry.h"
 #include "PyConversion.h"
 #include "PyReferenceCollector.h"
@@ -123,19 +124,122 @@ struct FPyWrapperSetIterator
 				return nullptr;
 			}
 
-			PyObject* PyItemObj = nullptr;
-			if (!PyConversion::PythonizeProperty(ScriptSetHelper.GetElementProperty(), ScriptSetHelper.GetElementPtr(ElementIndex), PyItemObj))
-			{
-				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert element property '%s' (%s)"), *ScriptSetHelper.GetElementProperty()->GetName(), *ScriptSetHelper.GetElementProperty()->GetClass()->GetName()));
-				return nullptr;
-			}
-			return PyItemObj;
+			return FPyWrapperSet::GetElement(InSelf->IterInstance, ElementIndex);
 		}
 
 		PyErr_SetObject(PyExc_StopIteration, Py_None);
 		return nullptr;
 	}
 };
+
+/** Python type for FPyWrapperSetElementEditor */
+extern PyTypeObject PyWrapperSetElementEditorType;
+
+/** Python type for FPyWrapperSetElementEditIterator */
+extern PyTypeObject PyWrapperSetElementEditIteratorType;
+
+template <>
+struct TPyWrapperElementEditorTraits<FPyWrapperSet>
+{
+	typedef PyUtil::FSetElementOnScope FElementOnScope;
+
+	/** The internal index of the element, along with a snapshot of the element, as the set may be modified so that the index no longer refers to the element */
+	struct FElementKey
+	{
+		int32 Index = INDEX_NONE;
+		TPyWrapperElementSnapshot<FElementOnScope> Snapshot;
+	};
+
+	static constexpr bool bElementIsKey = true;
+
+	static constexpr bool bEditEachYieldsKey = false;
+
+	static PyTypeObject* GetEditorType()
+	{
+		return &PyWrapperSetElementEditorType;
+	}
+
+	static PyTypeObject* GetEditIteratorType()
+	{
+		return &PyWrapperSetElementEditIteratorType;
+	}
+
+	static const FSetProperty* GetContainerProp(FPyWrapperSet* InInstance)
+	{
+		return InInstance->SetProp;
+	}
+
+
+	static int32 GetMaxIndex(FPyWrapperSet* InInstance)
+	{
+		FScriptSetHelper SelfScriptSetHelper(InInstance->SetProp, InInstance->SetInstance);
+		return SelfScriptSetHelper.GetMaxIndex();
+	}
+
+	static bool IsValidIndex(FPyWrapperSet* InInstance, const int32 InIndex)
+	{
+		FScriptSetHelper SelfScriptSetHelper(InInstance->SetProp, InInstance->SetInstance);
+		return SelfScriptSetHelper.IsValidIndex(InIndex);
+	}
+
+	static bool MakeElementKey(FPyWrapperSet* InInstance, const int32 InIndex, FElementKey& OutKey)
+	{
+		FScriptSetHelper SelfScriptSetHelper(InInstance->SetProp, InInstance->SetInstance);
+		OutKey.Index = InIndex;
+		return OutKey.Snapshot.Init((PyObject*)InInstance, GetContainerProp(InInstance), SelfScriptSetHelper.GetElementPtr(InIndex));
+	}
+
+	static PyObject* CopyElement(FPyWrapperSet* InInstance, const FElementKey& InKey)
+	{
+		return FPyWrapperSet::GetElement(InInstance, InKey.Index, /*bInSetOwner*/true);
+	}
+
+	static void* LocateElementPtr(FPyWrapperSet* InInstance, const FElementKey& InKey)
+	{
+		FScriptSetHelper SelfScriptSetHelper(InInstance->SetProp, InInstance->SetInstance);
+		return SelfScriptSetHelper.IsValidIndex(InKey.Index) ? SelfScriptSetHelper.GetElementPtr(InKey.Index) : nullptr;
+	}
+
+	static int32 GetElementNotifyIndex(FPyWrapperSet* InInstance, const FElementKey& InKey)
+	{
+		FScriptSetHelper SelfScriptSetHelper(InInstance->SetProp, InInstance->SetInstance);
+		return SelfScriptSetHelper.FindLogicalIndex(InKey.Index);
+	}
+
+	static void SetElementInvalidatedError(FPyWrapperSet* InInstance, const FElementKey& InKey)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InInstance, TEXT("Value was changed or removed from the set since its editor was created; the edit was discarded"));
+	}
+
+	static int TraverseElementKey(const FElementKey& InKey, visitproc InVisit, void* InArg)
+	{
+		return InKey.Snapshot.Traverse(InVisit, InArg);
+	}
+
+	static bool IsDuplicateElement(FPyWrapperSet* InInstance, const FElementKey& InKey, const void* InNewElement)
+	{
+		FScriptSetHelper SelfScriptSetHelper(InInstance->SetProp, InInstance->SetInstance);
+		const int32 ExistingIndex = SelfScriptSetHelper.FindElementIndexFromHash(InNewElement);
+		return ExistingIndex != INDEX_NONE && ExistingIndex != InKey.Index;
+	}
+
+	static void RehashElements(FPyWrapperSet* InInstance, const FElementKey& InOldKey, const void* InNewElement)
+	{
+		// An element whose hash is unchanged is already in the correct bucket, which avoids rehashing the whole set
+		const FProperty* ElementProp = InOldKey.Snapshot.Value->GetProp();
+		if (ElementProp->GetValueTypeHash(InOldKey.Snapshot.Value->GetValue()) != ElementProp->GetValueTypeHash(InNewElement))
+		{
+			FScriptSetHelper SelfScriptSetHelper(InInstance->SetProp, InInstance->SetInstance);
+			SelfScriptSetHelper.Rehash();
+		}
+	}
+};
+
+/** Context manager used to edit a set element */
+typedef TPyWrapperElementEditor<FPyWrapperSet> FPyWrapperSetElementEditor;
+
+/** Iterator used to edit each set element */
+typedef TPyWrapperElementEditIterator<FPyWrapperSet> FPyWrapperSetElementEditIterator;
 
 void InitializePyWrapperSet(PyGenUtil::FNativePythonModule& ModuleInfo)
 {
@@ -147,6 +251,9 @@ void InitializePyWrapperSet(PyGenUtil::FNativePythonModule& ModuleInfo)
 	}
 
 	PyType_Ready(&PyWrapperSetIteratorType);
+
+	PyType_Ready(&PyWrapperSetElementEditorType);
+	PyType_Ready(&PyWrapperSetElementEditIteratorType);
 }
 
 FPyWrapperSet* FPyWrapperSet::New(PyTypeObject* InType)
@@ -157,6 +264,8 @@ FPyWrapperSet* FPyWrapperSet::New(PyTypeObject* InType)
 		new(&Self->OwnerContext) FPyWrapperOwnerContext();
 		new(&Self->SetProp) PyUtil::FConstSetPropOnScope();
 		Self->SetInstance = nullptr;
+		Self->bOwnsSetInstance = false;
+		Self->ElementEditorCount = 0;
 	}
 	return Self;
 }
@@ -172,6 +281,11 @@ void FPyWrapperSet::Free(FPyWrapperSet* InSelf)
 
 int FPyWrapperSet::Init(FPyWrapperSet* InSelf, const PyUtil::FPropertyDef& InElementDef)
 {
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
+
 	Deinit(InSelf);
 
 	const int BaseInit = FPyWrapperBase::Init(InSelf);
@@ -201,6 +315,7 @@ int FPyWrapperSet::Init(FPyWrapperSet* InSelf, const PyUtil::FPropertyDef& InEle
 
 	InSelf->SetProp = MoveTemp(SetProp);
 	InSelf->SetInstance = SetValue;
+	InSelf->bOwnsSetInstance = true;
 
 	if (!InSelf->SetProp->ElementProp->HasAnyPropertyFlags(CPF_HasGetValueTypeHash))
 	{
@@ -215,6 +330,11 @@ int FPyWrapperSet::Init(FPyWrapperSet* InSelf, const PyUtil::FPropertyDef& InEle
 int FPyWrapperSet::Init(FPyWrapperSet* InSelf, const FPyWrapperOwnerContext& InOwnerContext, const FSetProperty* InProp, void* InValue, const EPyConversionMethod InConversionMethod)
 {
 	InOwnerContext.AssertValidConversionMethod(InConversionMethod);
+
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
 
 	Deinit(InSelf);
 
@@ -282,6 +402,7 @@ int FPyWrapperSet::Init(FPyWrapperSet* InSelf, const FPyWrapperOwnerContext& InO
 	InSelf->OwnerContext = InOwnerContext;
 	InSelf->SetProp = MoveTemp(PropToUse);
 	InSelf->SetInstance = SetInstanceToUse;
+	InSelf->bOwnsSetInstance = InConversionMethod != EPyConversionMethod::Reference;
 
 	if (!InSelf->SetProp->ElementProp->HasAnyPropertyFlags(CPF_HasGetValueTypeHash))
 	{
@@ -300,11 +421,7 @@ void FPyWrapperSet::Deinit(FPyWrapperSet* InSelf)
 		FPyWrapperSetFactory::Get().UnmapInstance(InSelf->SetInstance, Py_TYPE(InSelf));
 	}
 
-	if (InSelf->OwnerContext.HasOwner())
-	{
-		InSelf->OwnerContext.Reset();
-	}
-	else if (InSelf->SetInstance)
+	if (InSelf->bOwnsSetInstance && InSelf->SetInstance)
 	{
 		if (InSelf->SetProp)
 		{
@@ -312,8 +429,10 @@ void FPyWrapperSet::Deinit(FPyWrapperSet* InSelf)
 		}
 		FMemory::Free(InSelf->SetInstance);
 	}
+	InSelf->OwnerContext.Reset();
 	InSelf->SetProp.Reset();
 	InSelf->SetInstance = nullptr;
+	InSelf->bOwnsSetInstance = false;
 }
 
 bool FPyWrapperSet::ValidateInternalState(FPyWrapperSet* InSelf)
@@ -446,6 +565,25 @@ FPyWrapperSet* FPyWrapperSet::CastPyObject(PyObject* InPyObject, PyTypeObject* I
 	}
 
 	return nullptr;
+}
+
+PyObject* FPyWrapperSet::GetElement(FPyWrapperSet* InSelf, const int32 InInternalIndex, const bool bInSetOwner)
+{
+	if (!ValidateInternalState(InSelf))
+	{
+		return nullptr;
+	}
+
+	FScriptSetHelper SelfScriptSetHelper(InSelf->SetProp, InSelf->SetInstance);
+	check(SelfScriptSetHelper.IsValidIndex(InInternalIndex));
+
+	PyObject* PyItemObj = nullptr;
+	if (!PyConversion::PythonizeProperty(SelfScriptSetHelper.GetElementProperty(), SelfScriptSetHelper.GetElementPtr(InInternalIndex), PyItemObj, EPyConversionMethod::Copy, bInSetOwner ? (PyObject*)InSelf : nullptr))
+	{
+		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert element property '%s' (%s)"), *SelfScriptSetHelper.GetElementProperty()->GetName(), *SelfScriptSetHelper.GetElementProperty()->GetClass()->GetName()));
+		return nullptr;
+	}
+	return PyItemObj;
 }
 
 Py_ssize_t FPyWrapperSet::Len(FPyWrapperSet* InSelf)
@@ -1010,6 +1148,11 @@ PyTypeObject InitializePyWrapperSetType()
 			FPyWrapperSetPtr Other = FPyWrapperSetPtr::StealReference(FPyWrapperSet::CastPyObject(InOther, &PyWrapperSetType, SelfElementDef));
 			if (!Other)
 			{
+				// The failed cast may have set an error state, which must be cleared as returning NotImplemented is not an error (unless the error must propagate regardless)
+				if (!PyUtil::ClearFailedCastError())
+				{
+					return nullptr;
+				}
 				Py_INCREF(Py_NotImplemented);
 				return Py_NotImplemented;
 			}
@@ -1448,6 +1591,7 @@ PyTypeObject InitializePyWrapperSetType()
 		{ "update", PyCFunctionCast(&FMethods::Update), METH_VARARGS, "update(self, *iterables: Iterable[_ElemType]) -> None -- make this set the union between this Unreal set and the other iterables passed for comparison (ie, values that are in any set)" },
 		{ "isdisjoint", PyCFunctionCast(&FMethods::IsDisjoint), METH_VARARGS, "isdisjoint(self, other: Iterable[_ElemType]) -> bool -- return True if there is a null intersection between this Unreal set and another" },
 		{ "issubset", PyCFunctionCast(&FMethods::IsSubset), METH_VARARGS, "issubset(self, other: Iterable[_ElemType]) -> bool -- return True if another set contains this Unreal set" },
+		{ "edit_each", PyCFunctionCast(&FPyWrapperSetElementEditIterator::EditEach), METH_VARARGS | METH_KEYWORDS, "edit_each(self, notify: bool = True) -> Iterator[ContextManager[Any]] -- get an iterator that yields a context manager for each value in this Unreal set, which binds an editor whose 'value' attribute is a copy of the value (made when the editor is entered) that's written back when the 'with' block exits without raising, emitting change notifications for the owner of this Unreal set if notify is True and the value changed (edits to a struct copy are validated against the owner of this Unreal set; raises RuntimeError and discards the edit if the value was changed or removed since the editor was created, or if the edited value is already in this Unreal set)" },
 		{ "issuperset", PyCFunctionCast(&FMethods::IsSuperset), METH_VARARGS, "issuperset(self, other: Iterable[_ElemType]) -> bool -- return True if this Unreal set contains another" },
 		{ nullptr, nullptr, 0, nullptr }
 	};
@@ -1554,11 +1698,13 @@ PyTypeObject InitializePyWrapperSetIteratorType()
 
 PyTypeObject PyWrapperSetType = InitializePyWrapperSetType();
 PyTypeObject PyWrapperSetIteratorType = InitializePyWrapperSetIteratorType();
+PyTypeObject PyWrapperSetElementEditorType = InitializePyWrapperElementEditorType<FPyWrapperSet>("SetElementEditor", "Type for all Unreal exposed set element editors");
+PyTypeObject PyWrapperSetElementEditIteratorType = InitializePyWrapperElementEditIteratorType<FPyWrapperSet>("SetElementEditIterator", "Type for all Unreal exposed set element edit iterators");
 
 void FPyWrapperSetMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instance, FReferenceCollector& Collector)
 {
 	FPyWrapperSet* Self = static_cast<FPyWrapperSet*>(Instance);
-	if (Self->SetProp && Self->SetInstance && !Self->OwnerContext.HasOwner())
+	if (Self->SetProp && Self->SetInstance && Self->bOwnsSetInstance)
 	{
 		Self->SetProp.AddReferencedObjects(Collector);
 		FPyReferenceCollector::AddReferencedObjectsFromProperty(Collector, Self->SetProp, Self->SetInstance);

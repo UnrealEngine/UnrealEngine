@@ -26,6 +26,12 @@ struct FPyWrapperArray : public FPyWrapperBase
 	/** Wrapped array instance */
 	void* ArrayInstance;
 
+	/** True if this wrapper owns the memory of ArrayInstance (a copy, which may still have an owner to use for edit permissions), or false if it references memory belonging to the owner */
+	bool bOwnsArrayInstance;
+
+	/** Number of element editors that currently exist for this instance, which prevent it being re-initialized as they rely on its current property and instance */
+	int32 ElementEditorCount;
+
 	/** New this wrapper instance (called via tp_new for Python, or directly in C++) */
 	static FPyWrapperArray* New(PyTypeObject* InType);
 
@@ -53,8 +59,12 @@ struct FPyWrapperArray : public FPyWrapperBase
 	/** Get the length of this container (equivalent to 'len(x)' in Python) */
 	static Py_ssize_t Len(FPyWrapperArray* InSelf);
 
-	/** Get the item at index N (equivalent to 'x[N]' in Python, returns new reference) */
-	static PyObject* GetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex);
+	/**
+	 * Get the item at index N (equivalent to 'x[N]' in Python, returns new reference).
+	 * The item is always a copy, but if bInSetOwner is true then it will have this array as its owner, so that edits to it are validated against the owner of this array.
+	 * The owner must be reset by the caller (via PyUtil::ResetCopyOwner) once it is done with the item, as the copy has no link to the element it was copied from.
+	 */
+	static PyObject* GetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex, const bool bInSetOwner = false);
 
 	/** Set the item at index N (equivalent to 'x[N] = v' in Python) */
 	static int SetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObject* InValue);

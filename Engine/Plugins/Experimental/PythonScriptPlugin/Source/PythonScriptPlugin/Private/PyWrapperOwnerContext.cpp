@@ -77,6 +77,8 @@ TUniquePtr<FPropertyAccessChangeNotify> FPyWrapperOwnerContext::BuildChangeNotif
 			return false;
 		};
 
+		// Containers are deliberately not walked through (unlike PyUtil::GetOwnerObject), as a container in the chain means this is a copy of one of its elements
+		// Edits to that copy must not notify the owner of the container; that happens when the copy is written back
 		FPyWrapperOwnerContext OwnerContext = *this;
 		while (OwnerContext.HasOwner() && AppendOwnerPropertyToChain(OwnerContext))
 		{
@@ -138,6 +140,8 @@ UObject* FPyWrapperOwnerContext::FindChangeNotifyObject() const
 			continue;
 		}
 
+		// Containers are deliberately not walked through (unlike PyUtil::GetOwnerObject), as a container in the chain means this is a copy of one of its elements
+		// Edits to that copy must not notify the owner of the container; that happens when the copy is written back
 		// Unknown object type - just bail
 		break;
 	}

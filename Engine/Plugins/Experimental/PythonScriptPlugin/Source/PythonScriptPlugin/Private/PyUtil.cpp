@@ -1028,16 +1028,38 @@ UObject* GetOwnerObject(PyObject* InPyObj)
 	{
 		PyObject* PyObj = OwnerContext.GetOwnerObject();
 
-		if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperObjectType) == 1)
+		if (PyObject_TypeCheck(PyObj, &PyWrapperObjectType))
 		{
 			// Found an object, this is the end of the chain
 			return ((FPyWrapperObject*)PyObj)->ObjectInstance;
 		}
 
-		if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperStructType) == 1)
+		if (PyObject_TypeCheck(PyObj, &PyWrapperStructType))
 		{
 			// Found a struct, recurse up the chain
 			OwnerContext = ((FPyWrapperStruct*)PyObj)->OwnerContext;
+			continue;
+		}
+
+		// Found a container (the owner of a copy of one of its elements), recurse up the chain
+		if (PyObject_TypeCheck(PyObj, &PyWrapperArrayType))
+		{
+			OwnerContext = ((FPyWrapperArray*)PyObj)->OwnerContext;
+			continue;
+		}
+		if (PyObject_TypeCheck(PyObj, &PyWrapperFixedArrayType))
+		{
+			OwnerContext = ((FPyWrapperFixedArray*)PyObj)->OwnerContext;
+			continue;
+		}
+		if (PyObject_TypeCheck(PyObj, &PyWrapperSetType))
+		{
+			OwnerContext = ((FPyWrapperSet*)PyObj)->OwnerContext;
+			continue;
+		}
+		if (PyObject_TypeCheck(PyObj, &PyWrapperMapType))
+		{
+			OwnerContext = ((FPyWrapperMap*)PyObj)->OwnerContext;
 			continue;
 		}
 
@@ -1046,6 +1068,54 @@ UObject* GetOwnerObject(PyObject* InPyObj)
 	}
 
 	return nullptr;
+}
+
+void ResetCopyOwner(PyObject* InPyObj)
+{
+	auto ResetOwnerIfCopy = [](FPyWrapperOwnerContext& InOutOwnerContext, const bool bIsCopy)
+	{
+		if (bIsCopy)
+		{
+			InOutOwnerContext.Reset();
+		}
+	};
+
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperStructType))
+	{
+		FPyWrapperStruct* PyStruct = (FPyWrapperStruct*)InPyObj;
+		ResetOwnerIfCopy(PyStruct->OwnerContext, PyStruct->bOwnsStructInstance);
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
+	{
+		FPyWrapperArray* PyArray = (FPyWrapperArray*)InPyObj;
+		ResetOwnerIfCopy(PyArray->OwnerContext, PyArray->bOwnsArrayInstance);
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperFixedArrayType))
+	{
+		FPyWrapperFixedArray* PyFixedArray = (FPyWrapperFixedArray*)InPyObj;
+		ResetOwnerIfCopy(PyFixedArray->OwnerContext, PyFixedArray->bOwnsArrayInstance);
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
+	{
+		FPyWrapperSet* PySet = (FPyWrapperSet*)InPyObj;
+		ResetOwnerIfCopy(PySet->OwnerContext, PySet->bOwnsSetInstance);
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
+	{
+		FPyWrapperMap* PyMap = (FPyWrapperMap*)InPyObj;
+		ResetOwnerIfCopy(PyMap->OwnerContext, PyMap->bOwnsMapInstance);
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperDelegateType))
+	{
+		// Delegate copies are held in the internal instance
+		FPyWrapperDelegate* PyDelegate = (FPyWrapperDelegate*)InPyObj;
+		ResetOwnerIfCopy(PyDelegate->OwnerContext, PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance);
+	}
+	else if (PyObject_TypeCheck(InPyObj, &PyWrapperMulticastDelegateType))
+	{
+		FPyWrapperMulticastDelegate* PyDelegate = (FPyWrapperMulticastDelegate*)InPyObj;
+		ResetOwnerIfCopy(PyDelegate->OwnerContext, PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance);
+	}
 }
 
 PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FProperty* InProp, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt)
@@ -1114,75 +1184,9 @@ int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InVa
 
 	if (InStruct && InProp && ensureAlways(InStructData))
 	{
-		// Raise "Property 'X' for attribute 'Y' on 'Z' <Reason>" and signal failure.
-		auto Fail = [InProp, InAttributeName, InStruct, InErrorCtxt](const TCHAR* Reason) -> int
+		if (!ValidateCanSetPropertyValue(InStruct, InStructData, InProp, InAttributeName, InReadOnlyFlags, InOwnerIsTemplate, InErrorCtxt, InOwnerObject, InWriteKind))
 		{
-			SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' %s"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName(), Reason));
 			return -1;
-		};
-
-		// Shared reason suffixes for the property-flags denials (both build configs).
-		auto FlagsReason = [](EPropertyAccessResultFlags Access) -> const TCHAR*
-		{
-			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::ReadOnly))
-			{
-				return TEXT("is read-only and cannot be set");
-			}
-			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::CannotEditTemplate))
-			{
-				return TEXT("cannot be edited on templates");
-			}
-			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::CannotEditInstance))
-			{
-				return TEXT("cannot be edited on instances");
-			}
-			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::AccessProtected))
-			{
-				return TEXT("is protected and cannot be set");
-			}
-			return TEXT("cannot be set");
-		};
-
-#if WITH_EDITOR
-		// A value under construction has no editable identity yet: its EditConditions read from
-		// default-constructed sibling fields, so gating it would reject ordinary conversions such as a
-		// dict into a struct whose members are all guarded by bOverride_ flags.
-		if (InWriteKind == EPropertyWriteKind::Edit && UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
-		{
-			UE::PropertyEditor::FCanSetPropertyContext AccessContext;
-			AccessContext.Property = InProp;
-			AccessContext.OwnerStruct = InStruct;
-			AccessContext.ContainerMemory = InStructData;
-			AccessContext.OwnerObject = InOwnerObject;
-			AccessContext.ReadOnlyFlags = InReadOnlyFlags;
-			AccessContext.OwnerIsTemplateOverride = InOwnerIsTemplate;
-			const UE::PropertyEditor::FPropertyAccessResult AccessCheck =
-				UE::PropertyEditor::CheckCanSetProperty(AccessContext);
-			if (!AccessCheck.IsAllowed())
-			{
-				using UE::PropertyEditor::EPropertyAccessDenial;
-				switch (AccessCheck.Denial)
-				{
-				case EPropertyAccessDenial::CannotEditChange:
-					return Fail(TEXT("is not currently editable (CanEditChange)"));
-				case EPropertyAccessDenial::DisabledByEditCondition:
-					return Fail(*FString::Printf(TEXT("is disabled by its EditCondition (%s)"), *AccessCheck.Detail));
-				case EPropertyAccessDenial::PermissionListFiltered:
-					return Fail(TEXT("is not permitted by the active property allow-list"));
-				default:
-					// Everything else came from the property-flags gate, which shares one message shape.
-					return Fail(FlagsReason(AccessCheck.AccessFlags));
-				}
-			}
-		}
-		else
-#endif // WITH_EDITOR
-		{
-			const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanSetPropertyValue(InProp, InReadOnlyFlags, InOwnerIsTemplate);
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
-			{
-				return Fail(FlagsReason(AccessResult));
-			}
 		}
 
 		if (!PyConversion::NativizeProperty_InContainer(InValue, InProp, InStructData, 0, InArchetypeInstStructData, InChangeNotify))
@@ -1193,6 +1197,136 @@ int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InVa
 	}
 
 	return 0;
+}
+
+bool ValidateCanSetPropertyValue(const UStruct* InStruct, void* InStructData, const FProperty* InProp, const char *InAttributeName, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const UObject* InOwnerObject, const EPropertyWriteKind InWriteKind)
+{
+	// Raise "Property 'X' for attribute 'Y' on 'Z' <Reason>" and signal failure.
+	auto Fail = [InProp, InAttributeName, InStruct, InErrorCtxt](const TCHAR* Reason) -> bool
+	{
+		SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' %s"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName(), Reason));
+		return false;
+	};
+
+	// Shared reason suffixes for the property-flags denials (both build configs).
+	auto FlagsReason = [](EPropertyAccessResultFlags Access) -> const TCHAR*
+	{
+		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::ReadOnly))
+		{
+			return TEXT("is read-only and cannot be set");
+		}
+		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::CannotEditTemplate))
+		{
+			return TEXT("cannot be edited on templates");
+		}
+		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::CannotEditInstance))
+		{
+			return TEXT("cannot be edited on instances");
+		}
+		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::AccessProtected))
+		{
+			return TEXT("is protected and cannot be set");
+		}
+		return TEXT("cannot be set");
+	};
+
+#if WITH_EDITOR
+	// A value under construction has no editable identity yet: its EditConditions read from
+	// default-constructed sibling fields, so gating it would reject ordinary conversions such as a
+	// dict into a struct whose members are all guarded by bOverride_ flags.
+	if (InWriteKind == EPropertyWriteKind::Edit && UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+	{
+		UE::PropertyEditor::FCanSetPropertyContext AccessContext;
+		AccessContext.Property = InProp;
+		AccessContext.OwnerStruct = InStruct;
+		AccessContext.ContainerMemory = InStructData;
+		AccessContext.OwnerObject = InOwnerObject;
+		AccessContext.ReadOnlyFlags = InReadOnlyFlags;
+		AccessContext.OwnerIsTemplateOverride = InOwnerIsTemplate;
+		const UE::PropertyEditor::FPropertyAccessResult AccessCheck =
+			UE::PropertyEditor::CheckCanSetProperty(AccessContext);
+		if (!AccessCheck.IsAllowed())
+		{
+			using UE::PropertyEditor::EPropertyAccessDenial;
+			switch (AccessCheck.Denial)
+			{
+			case EPropertyAccessDenial::CannotEditChange:
+				return Fail(TEXT("is not currently editable (CanEditChange)"));
+			case EPropertyAccessDenial::DisabledByEditCondition:
+				return Fail(*FString::Printf(TEXT("is disabled by its EditCondition (%s)"), *AccessCheck.Detail));
+			case EPropertyAccessDenial::PermissionListFiltered:
+				return Fail(TEXT("is not permitted by the active property allow-list"));
+			default:
+				// Everything else came from the property-flags gate, which shares one message shape.
+				return Fail(FlagsReason(AccessCheck.AccessFlags));
+			}
+		}
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanSetPropertyValue(InProp, InReadOnlyFlags, InOwnerIsTemplate);
+		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+		{
+			return Fail(FlagsReason(AccessResult));
+		}
+	}
+
+	return true;
+}
+
+bool ValidateCanEditOwnerProperty(const FPyWrapperOwnerContext& InOwnerContext, const TCHAR* InErrorCtxt)
+{
+	PyObject* OwnerPyObj = InOwnerContext.GetOwnerObject();
+	const FProperty* OwnerProp = InOwnerContext.GetOwnerProperty();
+	if (!OwnerPyObj || !OwnerProp)
+	{
+		return true;
+	}
+
+	const FString OwnerPropPythonName = PyGenUtil::GetPropertyPythonName(OwnerProp);
+
+	if (PyObject_TypeCheck(OwnerPyObj, &PyWrapperObjectType))
+	{
+		UObject* OwnerObjectInstance = ((FPyWrapperObject*)OwnerPyObj)->ObjectInstance;
+		if (!OwnerObjectInstance)
+		{
+			return true;
+		}
+
+		// If the owner class isn't set then this property is from the sparse class data
+		UClass* OwnerClass = OwnerObjectInstance->GetClass();
+		const UStruct* OwnerStruct = OwnerClass;
+		void* OwnerStructData = OwnerObjectInstance;
+		if (!OwnerProp->GetOwnerClass())
+		{
+			// The sparse class data isn't created if it doesn't exist, as this is only a check (and a property within it can't be being edited if it doesn't exist)
+			OwnerStruct = OwnerClass->GetSparseClassDataStruct();
+			OwnerStructData = const_cast<void*>(OwnerClass->GetSparseClassData(EGetSparseClassDataMethod::ReturnIfNull));
+			if (!OwnerStruct || !OwnerStructData)
+			{
+				return true;
+			}
+		}
+
+		return ValidateCanSetPropertyValue(OwnerStruct, OwnerStructData, OwnerProp, TCHAR_TO_UTF8(*OwnerPropPythonName), PropertyAccessUtil::EditorReadOnlyFlags, PropertyAccessUtil::IsObjectTemplate(OwnerObjectInstance), InErrorCtxt, OwnerObjectInstance);
+	}
+
+	if (PyObject_TypeCheck(OwnerPyObj, &PyWrapperStructType))
+	{
+		FPyWrapperStruct* OwnerStruct = (FPyWrapperStruct*)OwnerPyObj;
+		if (!OwnerStruct->ScriptStruct || !OwnerStruct->StructInstance)
+		{
+			return true;
+		}
+
+		// Matches FPyWrapperStruct::SetPropertyValue, which resolves the template state from the object that owns the struct (if any)
+		const UObject* OwnerObject = GetOwnerObject(OwnerPyObj);
+		const bool bOwnerIsTemplate = OwnerObject && PropertyAccessUtil::IsObjectTemplate(OwnerObject);
+		return ValidateCanSetPropertyValue(OwnerStruct->ScriptStruct, OwnerStruct->StructInstance, OwnerProp, TCHAR_TO_UTF8(*OwnerPropPythonName), PropertyAccessUtil::EditorReadOnlyFlags, bOwnerIsTemplate, InErrorCtxt, OwnerObject);
+	}
+
+	return true;
 }
 
 bool HasLength(PyObject* InObj)
@@ -2153,6 +2287,17 @@ void SetPythonError(PyObject* InException, const TCHAR* InErrorContext, const TC
 	}
 
 	PyErr_SetString(InException, TCHAR_TO_UTF8(*FinalException));
+}
+
+bool ClearFailedCastError()
+{
+	if (PyErr_Occurred() && (!PyErr_ExceptionMatches(PyExc_Exception) || PyErr_ExceptionMatches(PyExc_MemoryError)))
+	{
+		return false;
+	}
+
+	PyErr_Clear();
+	return true;
 }
 
 int SetPythonWarning(PyObject* InException, PyTypeObject* InErrorContext, const TCHAR* InErrorMsg)

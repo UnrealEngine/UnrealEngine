@@ -88,10 +88,51 @@ UPyTestOtherInterface::UPyTestOtherInterface(const FObjectInitializer& ObjectIni
 }
 
 UPyTestObject::UPyTestObject()
+	: ChangeNotifyCount(0)
+	, LastChangeNotifyIndex(INDEX_NONE)
+	, bModifyContainerOnPreEditChange(false)
 {
 	StructArray.AddDefaulted();
 	StructArray.AddDefaulted();
+	ReadOnlyStructArray.AddDefaulted();
+	DefaultsOnlyStructArray.AddDefaulted();
 }
+
+#if WITH_EDITOR
+void UPyTestObject::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (bModifyContainerOnPreEditChange && PropertyAboutToChange)
+	{
+		const FName PropertyName = PropertyAboutToChange->GetFName();
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPyTestObject, StructArray))
+		{
+			bModifyContainerOnPreEditChange = false;
+			StructArray.Insert(FPyTestStruct(), 0);
+		}
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPyTestObject, StructMap))
+		{
+			bModifyContainerOnPreEditChange = false;
+			StructMap.Reset();
+		}
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPyTestObject, StructSet))
+		{
+			bModifyContainerOnPreEditChange = false;
+			StructSet.Reset();
+		}
+	}
+}
+
+void UPyTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	++ChangeNotifyCount;
+	LastChangeNotifyPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	LastChangeNotifyIndex = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty) : INDEX_NONE;
+}
+#endif
 
 int32 UPyTestObject::FuncBlueprintNative_Implementation(const int32 InValue) const
 {
