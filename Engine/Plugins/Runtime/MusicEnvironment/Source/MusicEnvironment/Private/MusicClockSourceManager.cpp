@@ -6,6 +6,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MusicClockSourceManager)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 TScriptInterface<IMusicEnvironmentClockSource> UMusicClockSourceManager::FindClock(const FGameplayTag& Tag, bool bExactMatch)
 {
 	CleanMap();
@@ -155,3 +157,5 @@ void UMusicClockSourceManager::CleanStack()
 {
 	GlobalClockSourceStack.RemoveAll([](const TWeakInterfacePtr<IMusicEnvironmentClockSource>& ClockEntry){ return !ClockEntry.IsValid(); });
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

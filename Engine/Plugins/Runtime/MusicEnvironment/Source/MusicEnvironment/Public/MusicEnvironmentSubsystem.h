@@ -24,7 +24,8 @@ class UMusicEnvironmentSubsystem : public UEngineSubsystem
 public:
 	static UE_API UMusicEnvironmentSubsystem& Get();
 	
-	UFUNCTION(BlueprintCallable, Category = "Music|Clock")
+	UE_DEPRECATED(6.0, "Clocks are registered per world. Use UMusicClockWorldSubsystem.")
+	UFUNCTION(BlueprintCallable, Category = "Music|Clock", meta = (DeprecatedFunction, DeprecationMessage = "Clocks are registered per world. Use the Music Clock World Subsystem."))
 	UE_API UMusicClockSourceManager* GetClockSourceManager();
 
 	UE_API bool SetMetronomeClass(const UClass* InMetronomeType);
