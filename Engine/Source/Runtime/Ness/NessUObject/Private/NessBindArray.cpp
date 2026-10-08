@@ -25,7 +25,7 @@ struct TTrivialArrayBinding : FRefCountedItemRangeBinding
 {
 	const FArrayPropertyInfo Info;
 
-	TTrivialArrayBinding(FArrayPropertyInfo InFo, FConcreteTypenameId BindName = GUE.Typenames.TrivialArray)
+	TTrivialArrayBinding(FArrayPropertyInfo InFo, FConcreteTypenameId BindName = GUE.Ranges.TrivialArray)
 	: FRefCountedItemRangeBinding(BindName)
 	, Info(InFo) {}
 
@@ -60,7 +60,7 @@ struct TNonTrivialArrayBinding : TTrivialArrayBinding<ScriptArray>
 	using TTrivialArrayBinding<ScriptArray>::Info;
 
 	TNonTrivialArrayBinding(FArrayPropertyInfo InInfo, const FProperty* In)
-	: TTrivialArrayBinding<ScriptArray>(InInfo, GUE.Typenames.NonTrivialArray)
+	: TTrivialArrayBinding<ScriptArray>(InInfo, GUE.Ranges.NonTrivialArray)
 	, Inner(DuplicateProperty(In))
 	{}
 	virtual ~TNonTrivialArrayBinding() = default;
@@ -94,7 +94,7 @@ struct TNonTrivialArrayBinding : TTrivialArrayBinding<ScriptArray>
 
 template<ELeafType Type, ELeafWidth Width>
 TLeafArrayBinding<Type, Width>::TLeafArrayBinding()
-: ILeafRangeBinding(GUE.Typenames.LeafArray)
+: ILeafRangeBinding(GUE.Ranges.LeafArray)
 {}
 
 template<ELeafType Type, ELeafWidth Width>
@@ -130,7 +130,7 @@ struct FLargeStaticArrayBinding : FRefCountedItemRangeBinding
 	uint32 Stride;
 
 	FLargeStaticArrayBinding(uint32 InNum, uint32 InStride)
-	: FRefCountedItemRangeBinding(GUE.Typenames.StaticArray)
+	: FRefCountedItemRangeBinding(GUE.Ranges.StaticArray)
 	, Num(InNum)
 	, Stride(InStride)
 	{}
@@ -309,7 +309,7 @@ static FType MakeStaticArrayTypename(const FMemberBinding& Element, uint64 Exten
 {
 	check(Element.RangeBindings.Num() <= 1);
 
-	FType StaticArray = { NoId, FTypenameId(GUE.Typenames.StaticArray) };
+	FType StaticArray = { NoId, FTypenameId(GUE.Ranges.StaticArray) };
 	FType T = MakeInnermostParameter(Element.InnermostType, Element.InnermostId);
 	T = Element.RangeBindings.IsEmpty() ? T : MakeRangeParameter(T, Element.RangeBindings[0].GetSizeType());
 	FType N = { NoId, FTypenameId(GUE.Names.IndexTypenameDecimal(Extent)) };

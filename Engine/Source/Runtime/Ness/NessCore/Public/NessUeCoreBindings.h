@@ -225,7 +225,7 @@ struct TArrayBinding : IItemRangeBinding
 	using ItemType = T;
 	using ArrayType = TArray<T, Allocator>;
 	using IItemRangeBinding::IItemRangeBinding;
-	inline static constexpr std::string_view BindName = TTypename<ArrayType>::RangeBindName;
+	inline static constexpr std::string_view RangeBindName = TTypename<ArrayType>::RangeBindName;
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
@@ -259,7 +259,7 @@ struct TStringBinding : ILeafRangeBinding
 	using ItemType = char8_t;
 	using CharType = typename StringType::ElementType;
 	using ILeafRangeBinding::ILeafRangeBinding;
-	inline static constexpr std::string_view BindName = TTypename<StringType>::RangeBindName;
+	inline static constexpr std::string_view RangeBindName = TTypename<StringType>::RangeBindName;
 	
 	virtual void SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const override
 	{
@@ -325,7 +325,7 @@ struct TUniquePtrBinding : IItemRangeBinding
 	using SizeType = bool;
 	using ItemType = T;
 	using IItemRangeBinding::IItemRangeBinding;
-	inline static constexpr std::string_view BindName = "UniquePtr";
+	inline static constexpr std::string_view RangeBindName = "UEUniquePtr";
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
@@ -368,7 +368,7 @@ struct TOptionalBinding : IItemRangeBinding
 	using SizeType = bool;
 	using ItemType = T;
 	using IItemRangeBinding::IItemRangeBinding;
-	inline static constexpr std::string_view BindName = "Optional";
+	inline static constexpr std::string_view RangeBindName = "UEOptional";
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
@@ -414,7 +414,7 @@ struct TSetBinding : IItemRangeBinding
 	using ItemType = T;
 	using SetType = TSet<T, KeyFuncs, SetAllocator>;
 	using IItemRangeBinding::IItemRangeBinding;
-	inline static constexpr std::string_view BindName = TTypename<SetType>::BindName;
+	inline static constexpr std::string_view RangeBindName = TTypename<SetType>::RangeBindName;
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
@@ -593,7 +593,7 @@ struct TMapBinding : public TSetBinding<TPair<K, V>, KeyFuncs, SetAllocator>
 	using MapType = TMap<K, V, SetAllocator, KeyFuncs>;
 	using Super = TSetBinding<TPair<K, V>, KeyFuncs, SetAllocator>;
 	using Super::Super;
-	inline static constexpr std::string_view BindName = TTypename<MapType>::BindName;
+	inline static constexpr std::string_view RangeBindName = TTypename<MapType>::RangeBindName;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -1179,40 +1179,52 @@ template <> struct TTypename<FLinearColor>			{ inline static constexpr std::stri
 template <> struct TTypename<FFrameNumber>			{ inline static constexpr std::string_view DeclName = "FrameNumber"; };
 template <> struct TTypename<TRange<FFrameNumber>>	{ inline static constexpr std::string_view DeclName = "FrameNumberRange"; };
 template <> struct TTypename<FEmptyVariantState>	{ inline static constexpr std::string_view DeclName = "EmptyVariant"; };
-template <> struct TTypename<FString>				{ inline static constexpr std::string_view RangeBindName = "String"; };
-template <> struct TTypename<FUtf8String>			{ inline static constexpr std::string_view RangeBindName = "Utf8String"; };
-template <> struct TTypename<FAnsiString>			{ inline static constexpr std::string_view RangeBindName = "AnsiString"; };
+template <> struct TTypename<FString>				{ inline static constexpr std::string_view RangeBindName = "UEString"; };
+template <> struct TTypename<FUtf8String>			{ inline static constexpr std::string_view RangeBindName = "UEUtf8String"; };
+template <> struct TTypename<FAnsiString>			{ inline static constexpr std::string_view RangeBindName = "UEAnsiString"; };
 
+namespace UEName
+{
+	// Base typenames for templated custom bindings
+
+	inline static constexpr std::string_view Set = "Set";
+	inline static constexpr std::string_view Map = "Map";
+	inline static constexpr std::string_view Pair = "Pair";
+	inline static constexpr std::string_view EnumAsByte = "EnumAsByte";
+	inline static constexpr std::string_view Variant = "Variant";
+
+	// Unscoped unique RangeBindName for template parameters
+
+	inline static constexpr std::string_view ArrayRange = "UEArray";
+	inline static constexpr std::string_view SetRange = "UESet";
+	inline static constexpr std::string_view MapRange = "UEMap";
+}
 
 template <typename K, typename V>
 struct TTypename<TPair<K,V>>
 {
-	inline static constexpr std::string_view DeclName = "Pair";
+	inline static constexpr std::string_view DeclName = UEName::Pair;
 	using Parameters = std::tuple<K, V>;
 };
 
 template <Enumeration E>
 struct TTypename<TEnumAsByte<E>>
 {
-	inline static constexpr std::string_view DeclName = "EnumAsByte";
+	inline static constexpr std::string_view DeclName = UEName::EnumAsByte;
 	using Parameters = std::tuple<E>;
 };
 
 template <typename... Ts>
 struct TTypename<TVariant<Ts...>>
 {
-	inline static constexpr std::string_view DeclName = "Variant";
+	inline static constexpr std::string_view DeclName = UEName::Variant;
 	using Parameters = std::tuple<Ts...>;
 };
-
-inline static constexpr std::string_view UeArrayName = "Array";
-inline static constexpr std::string_view UeSetName = "Set";
-inline static constexpr std::string_view UeMapName = "Map";
 
 template<typename T, typename Allocator>
 struct TTypename<TArray<T, Allocator>>
 {
-	inline static constexpr std::string_view RangeBindName = Concat<UeArrayName, ShortTypename<Allocator>>;
+	inline static constexpr std::string_view RangeBindName = Concat<UEName::ArrayRange, ShortTypename<Allocator>>;
 };
 
 template<>
@@ -1237,16 +1249,18 @@ struct TShortTypename<TInlineSetAllocator<N>> : TShortTypename<TInlineAllocator<
 template <typename T, typename KeyFuncs, typename SetAllocator>
 struct TTypename<TSet<T, KeyFuncs, SetAllocator>>
 {
-	inline static constexpr std::string_view DeclName = UeSetName;
-	inline static constexpr std::string_view BindName = Concat<UeSetName, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
+	inline static constexpr std::string_view DeclName = UEName::Set;
+	inline static constexpr std::string_view BindName = Concat<UEName::Set, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
+	inline static constexpr std::string_view RangeBindName = Concat<UEName::SetRange, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
 	using Parameters = std::tuple<T>;
 };
 
 template <typename K, typename V, typename SetAllocator, typename KeyFuncs>
 struct TTypename<TMap<K, V, SetAllocator, KeyFuncs>>
 {
-	inline static constexpr std::string_view DeclName = UeMapName;
-	inline static constexpr std::string_view BindName = Concat<UeMapName, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
+	inline static constexpr std::string_view DeclName = UEName::Map;
+	inline static constexpr std::string_view BindName = Concat<UEName::Map, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
+	inline static constexpr std::string_view RangeBindName = Concat<UEName::MapRange, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
 	using Parameters = std::tuple<K, V>;
 };
 

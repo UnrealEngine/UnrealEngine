@@ -98,7 +98,7 @@ FBindId BindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FMapProperty*
 {
 	// MakeMapBinding picks the binding type and whether defaults are bound from the property flag
 	check(bOverridable == Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic));
-	const FConcreteTypenameId MapTypename = bOverridable ? GUE.Typenames.OverridableMap : GUE.Typenames.Map;
+	const FConcreteTypenameId MapTypename = bOverridable ? GUE.Templates.OverridableMap : GUE.Templates.Map;
 
 	// Index custom delta binding struct name
 	FSplitStructId BothMap;
@@ -110,9 +110,8 @@ FBindId BindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FMapProperty*
 		checkf(BothKey.IsLowered() || BothValue.IsLowered(), TEXT("Key or Value is range-bound and should be type-erased / lowered"));
 		FType BindParams[2] = {BothKey.BindType, BothValue.BindType};
 		FType DeclParams[2] = {BothKey.DeclType, BothValue.DeclType};
-		FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(MapTypename, BindParams)) };
-		FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(MapTypename, DeclParams)) };
-		BothMap = { GUE.Names.IndexBindId(BindType), GUE.Names.IndexDeclId(DeclType) };
+
+		BothMap = IndexSplitParametricUEStruct(GUE.Scopes.CoreUObject, MapTypename, BindParams, DeclParams);
 
 		Inners.Emplace(GUE.Members.Assign, PairId);
 		if (BothKey.IsLowered())
@@ -132,10 +131,8 @@ FBindId BindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FMapProperty*
 
 		FParametricTypeId PairTypename = GUE.Names.Resolve(Members.Pair.InnermostId.Get().AsStruct()).Name.AsParametric();
 		TConstArrayView<FType> PairParams = GUE.Names.Resolve(PairTypename).GetParameters();
-		FType MapParams[2] = { PairParams[0], PairParams[1] };
-		FType Type = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(MapTypename, MapParams)) };
-		FDualStructId Dual{GUE.Names.IndexStruct(Type)};
-		BothMap = { Dual, Dual };
+		FType MapParams[2] = { PairParams[0], PairParams[1] }; // Local copy to avoid use-after-free
+		BothMap = FDualStructId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, MapTypename, MapParams));
 	}
 
 	if (FRefCountedMapBinding* Cached = Cache.Find(BothMap.BindId))
@@ -195,9 +192,7 @@ FBindId FPairBindings::BindImpl(FMemberBinding Key, FMemberBinding Value)
 	// or better checking if either one of them is a range
 	FSplitType KeyParam = Key.IndexParameterName(GUE.Names);
 	FSplitType ValueParam = Value.IndexParameterName(GUE.Names);
-	FType BindParams[2] = { KeyParam.BindType, ValueParam.BindType };
-	FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, BindParams)) };
-	FBindId BindId = GUE.Names.IndexBindId(BindType);
+	FBindId BindId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.Pair, { KeyParam.BindType, ValueParam.BindType }));
 
 	if (FRefCountedPair* Cached = Bindings.Find(BindId))
 	{
@@ -205,9 +200,7 @@ FBindId FPairBindings::BindImpl(FMemberBinding Key, FMemberBinding Value)
 		return BindId;
 	}
 
-	FType DeclParams[2] = { KeyParam.DeclType, ValueParam.DeclType };
-	FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, DeclParams)) };
-	FDeclId DeclId = GUE.Names.IndexDeclId(DeclType);
+	FDeclId DeclId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.Pair, { KeyParam.DeclType, ValueParam.DeclType }));
 
 	FMemberBinding KV[2] = { Key, Value };
 	FMemberId Members[2] = { GUE.Members.Key, GUE.Members.Value };

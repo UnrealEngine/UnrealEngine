@@ -11,13 +11,13 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
-#include "UObject/ObjectPtr.h"
 #include "UObject/ScriptDelegateFwd.h"
 
 #define UE_API NESSUOBJECT_API
 
 struct FFieldPath;
 struct FPropertyBagPropertyDesc;
+template <typename T> struct TObjectPtr;
 
 namespace UE::Ness
 {
@@ -55,17 +55,27 @@ struct FCommonScopeIds
 	FScopeId					VerseNative;
 };
 
-struct FCommonTypenameIds
+// Common base typename of templated structs
+struct FCommonTemplatedIds
 {
-	explicit FCommonTypenameIds(TIdIndexer<FSensitiveName>& Names);
+	explicit FCommonTemplatedIds(TIdIndexer<FSensitiveName>& Names);
 	
-	FConcreteTypenameId			Optional;
+	FConcreteTypenameId			Set;
 	FConcreteTypenameId			Map;
 	// Distinct from Map so a CPF_ExperimentalOverridableLogic map doesn't share a type identity
 	// with a plain map of the same Key/Value types.
 	FConcreteTypenameId			OverridableMap;
-	FConcreteTypenameId			Set;
+	FConcreteTypenameId			OverridableArray;
 	FConcreteTypenameId			Pair;
+};
+
+// Common range bind names
+struct FCommonRangeIds
+{
+	explicit FCommonRangeIds(TIdIndexer<FSensitiveName>& Names);
+	
+	FConcreteTypenameId			Set;
+	FConcreteTypenameId			Map;
 	FConcreteTypenameId			LeafArray;
 	FConcreteTypenameId			TrivialArray;
 	FConcreteTypenameId			NonTrivialArray;
@@ -167,11 +177,19 @@ struct FCommonStructIds
 	FDualStructId				PropertyBag;
 	FDualStructId				PropertyBagContainerTypes;
 	FDualStructId				PropertyBagMeta;
+	FDualStructId				PropertyBagPropertyDesc;
 	FDualStructId				InstancedStructTypeHandle;
 	FDualStructId				InstancedStruct;
 	FDualStructId				InstancedStructContainer;
 	FDualStructId				InstancedStructContainerItem;
 	FDualStructId				InstancedPropertyBag;
+	FDualStructId				IntPoint;
+	FDualStructId				Quat;
+	FDualStructId				Transform;
+	FDualStructId				Vector;
+	FDualStructId				Vector4;
+	FDualStructId				Color;
+	FDualStructId				LinearColor;
 };
 
 struct FCommonMemberIds
@@ -286,7 +304,8 @@ struct FGlobals
 	const FCommonEnumIds		EnumIds;
 	const FCommonStructIds		Structs;
 	const FCommonPropertyStructIds Properties;
-	const FCommonTypenameIds	Typenames;
+	const FCommonTemplatedIds	Templates;
+	const FCommonRangeIds		Ranges;
 	const FCommonMemberIds		Members;
 	const FVersePrimitiveIds	VersePrimitiveIds;
 	const FDebugIds				Debug;

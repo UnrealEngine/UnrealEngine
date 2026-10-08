@@ -233,7 +233,7 @@ FType IndexParameterName()
 		else
 		{
 			using Typename = TTypename<T>;
-			FType RangeBindName = { IndexScope<Ids, Typename>(), FTypenameId(Ids::IndexTypename(ToAnsiView(RangeBinding::BindName))) };
+			FType RangeBindName = { IndexScope<Ids, Typename>(), FTypenameId(Ids::IndexTypename(ToAnsiView(RangeBinding::RangeBindName))) };
 			return Ids::GetIndexer().MakeParametricType(RangeBindName, {ItemParam, SizeParam});
 		}
 	}
@@ -521,7 +521,7 @@ TConstArrayView<FRangeBinding> GetRangeBindings() requires (N > 0)
 
 	if constexpr (N == 1)
 	{
-		alignas(alignof(RangeBinding)) static FOnce Static(ToAnsiView(RangeBinding::BindName));
+		alignas(alignof(RangeBinding)) static FOnce Static(ToAnsiView(RangeBinding::RangeBindName));
 		return MakeArrayView(&Static.Binding, N);
 	}
 	else
@@ -532,7 +532,7 @@ TConstArrayView<FRangeBinding> GetRangeBindings() requires (N > 0)
 		struct FNestedOnce : FOnce
 		{
 			FNestedOnce()
-			: FOnce(ToAnsiView(InnerRangeBinding::BindName))
+			: FOnce(ToAnsiView(InnerRangeBinding::RangeBindName))
 			{
 				FMemory::Memcpy(NestedBindings, GetRangeBindings<InnerRangeBinding, Ids,  N - 1>().GetData(), sizeof(NestedBindings));
 			}

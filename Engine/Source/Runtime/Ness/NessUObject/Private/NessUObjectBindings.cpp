@@ -43,7 +43,8 @@ FGlobals::FGlobals()
 , EnumIds(Scopes, Names)
 , Structs(Scopes, Names)
 , Properties(Scopes, Names)
-, Typenames(Names)
+, Templates(Names)
+, Ranges(Names)
 , Members(Names)
 , VersePrimitiveIds(Scopes, Names)
 , Debug(Names)
@@ -122,7 +123,7 @@ bool IsStaticArrayType(FType Type)
 	if (Type.Name.IsParametric())
 	{
 		FParametricTypeView View = GUE.Names.Resolve(Type.Name.AsParametric());
-		return View.Name && View.Name.Get() == GUE.Typenames.StaticArray;
+		return View.Name && View.Name.Get() == GUE.Ranges.StaticArray;
 	}
 	return false;
 }

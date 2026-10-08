@@ -25,7 +25,7 @@ struct TSetPropertyBinding : IItemRangeBinding, FRefCountedCustomBinding
 	const TPropertyRangeSerializer<ElemKind>& GetItemRange() const { return Range; }
 
 	TSetPropertyBinding(FSetProperty* In, FMemberBinding Elem)
-	: IItemRangeBinding(GUE.Typenames.Set)
+	: IItemRangeBinding(GUE.Ranges.Set)
 	, Layout(In->SetLayout)
 	, Inner(In->ElementProp)
 	, Range(Elem)
@@ -332,8 +332,7 @@ FBindId FSetBindings::Bind(FSetProperty* Property, FMemberBinding Elem)
 
 	// Index custom delta binding struct name
 	FSplitType Param = Elem.IndexParameterName(GUE.Names);
-	FType BindType = FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.BindType, 1))) };
-	FBindId BindId = GUE.Names.IndexBindId(BindType);
+	FBindId BindId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.Set, { Param.BindType }));
 
 	if (TUniquePtr<FRefCountedCustomBinding>* Cached = Bindings.Find(BindId))
 	{
@@ -341,10 +340,9 @@ FBindId FSetBindings::Bind(FSetProperty* Property, FMemberBinding Elem)
 		return BindId;
 	}
 
-	FType DeclType = Param.IsLowered()
-					 ? FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Set, MakeArrayView(&Param.DeclType, 1))) }
-					 : BindType;
-	FDeclId DeclId = Param.IsLowered() ? GUE.Names.IndexDeclId(DeclType) : LowerCast(BindId);
+	FDeclId DeclId = Param.IsLowered()
+		? FDeclId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.Set, { Param.DeclType }))
+		: LowerCast(BindId);
 
 	Bindings.Emplace(BindId, TUniquePtr<FRefCountedCustomBinding>(DeltaBindNew(Property, Elem, {BindId, DeclId})));
 	return BindId;

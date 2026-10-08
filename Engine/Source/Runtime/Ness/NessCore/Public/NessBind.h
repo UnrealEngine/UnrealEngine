@@ -220,14 +220,6 @@ UE_API FStructMemberBinding GetInnerStruct(FRangeMemberBinding In); // @pre In.I
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FSplitStructId
-{
-	FBindId					BindId;
-	FDeclId					DeclId;
-
-	bool					IsLowered() const { return BindId != DeclId; }
-};
-
 // FStructId statically known to share FBindId and FDeclId, i.e. not lowered
 struct FDualStructId : FStructId
 {
@@ -235,6 +227,19 @@ struct FDualStructId : FStructId
 	
 	operator FBindId() const { return {Idx}; }
 	operator FDeclId() const { return {Idx}; }
+};
+
+// FStructId that might be lowered
+struct FSplitStructId
+{
+	FSplitStructId() = default;
+	FSplitStructId(FDualStructId Dual) : BindId(Dual), DeclId(Dual) {}
+	FSplitStructId(FBindId B, FDeclId D) : BindId(B), DeclId(D) {}
+
+	FBindId					BindId;
+	FDeclId					DeclId;
+
+	bool					IsLowered() const { return BindId != DeclId; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

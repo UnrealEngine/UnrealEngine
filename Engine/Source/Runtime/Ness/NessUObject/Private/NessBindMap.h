@@ -20,7 +20,7 @@ struct TMapPropertyItemBinding : FRefCountedItemRangeBinding
 	const TInnerProperty<ValueKind>					InnerValue;
 
 	TMapPropertyItemBinding(FMapProperty* In)
-	: FRefCountedItemRangeBinding(GUE.Typenames.Map)
+	: FRefCountedItemRangeBinding(GUE.Ranges.Map)
 	, Layout(In->MapLayout)
 	, InnerKey(In->KeyProp)
 	, InnerValue(In->ValueProp)

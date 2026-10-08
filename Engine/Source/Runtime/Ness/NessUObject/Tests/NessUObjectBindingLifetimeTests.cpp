@@ -190,7 +190,7 @@ static FBindId DerivePairId(FBindId MapId)
 	FType MapType = GUE.Names.Resolve(MapId);
 	TConstArrayView<FType> Params = GUE.Names.Resolve(MapType.Name.AsParametric()).GetParameters();
 	check(Params.Num() == 2);
-	return GUE.Names.IndexBindId(FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Pair, Params)) });
+	return FBindId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.Pair, Params));
 }
 
 // Map bindings and pair schemas are shared per key/value shape, other bound types

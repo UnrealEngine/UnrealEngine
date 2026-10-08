@@ -82,7 +82,7 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBi
 	const TPropertyRangeSerializer<EPropertyKind::Struct>& GetItemRange() const { return Range; }
 
 	FOverridableArrayPropertyBinding(FArrayProperty* In, FMemberBinding Elem)
-		: IItemRangeBinding(GUE.Typenames.TrivialArray)
+		: IItemRangeBinding(GUE.Ranges.TrivialArray)
 		, MemberExternalized(GUE.Names.NameMember("Externalized"))
 		, Layout(In->Inner->GetElementSize(), In->Inner->GetMinAlignment())
 		, Inner(In->Inner)
@@ -513,8 +513,7 @@ FBindId FOverridableArrayBindings::Bind(FArrayProperty* Property, FMemberBinding
 	check(Info.IsTrivial());
 
 	FSplitType Param = InnerBinding.IndexParameterName(GUE.Names);
-	FType BindType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.TrivialArray, MakeArrayView(&Param.BindType, 1))) };
-	FBindId BindId = GUE.Names.IndexBindId(BindType);
+	FBindId BindId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.OverridableArray, { Param.BindType }));
 
 	if (TUniquePtr<FRefCountedCustomBinding>* Cached = Bindings.Find(BindId))
 	{
@@ -522,10 +521,9 @@ FBindId FOverridableArrayBindings::Bind(FArrayProperty* Property, FMemberBinding
 		return BindId;
 	}
 
-	FType DeclType = Param.IsLowered()
-		? FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.TrivialArray, MakeArrayView(&Param.DeclType, 1))) }
-	: BindType;
-	FDeclId DeclId = Param.IsLowered() ? GUE.Names.IndexDeclId(DeclType) : LowerCast(BindId);
+	FDeclId DeclId = Param.IsLowered()
+		? FDeclId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.OverridableArray, { Param.DeclType }))
+		: LowerCast(BindId);
 
 	FOverridableArrayPropertyBinding* New = new FOverridableArrayPropertyBinding(Property, InnerBinding);
 	GUE.Customs.BindStruct(BindId, *New, New->DeclareCustom(DeclId), {});

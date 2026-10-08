@@ -48,6 +48,20 @@ struct FParameterBinding : FMemberBinding
 	inline bool operator==(FParameterBinding O) const { return EqSkipOffset(*this, O); }
 };
 
+inline FStructId IndexParametricUEStruct(FScopeId Scope, FConcreteTypenameId Template, TConstArrayView<FType> Params)
+{
+	FTypenameId Instantiation(GUE.Names.MakeParametricTypeId(Template, Params));
+	return GUE.Names.IndexStruct({ Scope, Instantiation });
+}
+
+inline FSplitStructId IndexSplitParametricUEStruct(FScopeId Scope, FConcreteTypenameId Template, TConstArrayView<FType> BindParams, TConstArrayView<FType> DeclParams)
+{
+	FStructId BindId = IndexParametricUEStruct(Scope, Template, BindParams);
+	FStructId DeclId = Algo::Compare(BindParams, DeclParams) ? BindId
+					 : IndexParametricUEStruct(Scope, Template, DeclParams);
+	return { FBindId(BindId), FDeclId(DeclId) };
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Todo: FRefCountedItemRangeBinding is now not trivially destructable
