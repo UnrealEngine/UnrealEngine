@@ -1011,8 +1011,6 @@ struct FLumenSceneFrameTemporaries
 	FRDGTextureRef RadiosityNumFramesAccumulatedAtlas = nullptr;
 	FRDGTextureRef FinalLightingAtlas = nullptr;
 	FRDGBufferRef TileShadowDownsampleFactorAtlas = nullptr;
-	FRDGTextureRef DiffuseLightingAndSecondMomentHistoryAtlas = nullptr;
-	FRDGTextureRef NumFramesAccumulatedHistoryAtlas = nullptr;
 
 	FRDGBufferSRV* CardBufferSRV = nullptr;
 	FRDGBufferSRV* MeshCardsBufferSRV = nullptr;
@@ -1178,10 +1176,6 @@ public:
 	TRefCountPtr<IPooledRenderTarget> RadiosityProbeSHRedAtlas;
 	TRefCountPtr<IPooledRenderTarget> RadiosityProbeSHGreenAtlas;
 	TRefCountPtr<IPooledRenderTarget> RadiosityProbeSHBlueAtlas;
-
-	// Direct lighting denoising
-	TRefCountPtr<IPooledRenderTarget> DiffuseLightingAndSecondMomentHistoryAtlas;
-	TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistoryAtlas;
 
 	// Virtual surface cache feedback
 	FLumenSurfaceCacheFeedback SurfaceCacheFeedback;

@@ -186,16 +186,6 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 			}
 
 			AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.FinalLightingAtlas);
-
-			if (FrameTemporaries.DiffuseLightingAndSecondMomentHistoryAtlas)
-			{
-				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.DiffuseLightingAndSecondMomentHistoryAtlas);
-			}
-
-			if (FrameTemporaries.NumFramesAccumulatedHistoryAtlas)
-			{
-				AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.NumFramesAccumulatedHistoryAtlas);
-			}
 		}
 
 		LumenRadiosity::FFrameTemporaries RadiosityFrameTemporaries;

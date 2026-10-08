@@ -265,25 +265,6 @@ void FLumenSceneData::AllocateCardAtlases(FRDGBuilder& GraphBuilder, FLumenScene
 			sizeof(uint32),
 			PageAtlasSizeInTiles.X * PageAtlasSizeInTiles.Y * Lumen::CardTileShadowDownsampleFactorDwords
 		), TEXT("Lumen.TileShadowDownsampleFactorAtlas"));
-
-	if (LumenSceneDirectLighting::UseStochasticLighting(*ViewFamily))
-	{
-		FrameTemporaries.DiffuseLightingAndSecondMomentHistoryAtlas = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(
-				PageAtlasSize,
-				PF_FloatRGBA,
-				FClearValueBinding::Black,
-				TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
-		), TEXT("Lumen.SceneDirectLighting.DiffuseLightingAndSecondMomentHistory"));
-
-		FrameTemporaries.NumFramesAccumulatedHistoryAtlas = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(
-				PageAtlasSize,
-				PF_G8,
-				FClearValueBinding::Black,
-				TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
-		), TEXT("Lumen.SceneDirectLighting.NumFramesAccumulatedHistory"));
-	}
 }
 
 void FLumenSceneData::AllocateRadiosityCardAtlases(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries)

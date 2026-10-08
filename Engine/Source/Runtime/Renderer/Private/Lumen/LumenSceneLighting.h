@@ -158,16 +158,6 @@ enum class ELumenLightType
 	MAX
 };
 
-struct FLumenDirectLightingStochasticData
-{
-	bool IsValid() const { return LightSamples != nullptr; }
-
-	FRDGBufferRef  CompactedLightSampleData = nullptr;
-	FRDGBufferRef  CompactedLightSampleAllocator = nullptr;
-	FRDGTextureRef SceneDataTexture = nullptr;
-	FRDGTextureRef LightSamples = nullptr;
-};
-
 enum class ELumenDispatchCardTilesIndirectArgsOffset
 {
 	OneThreadPerCardTile = 0 * sizeof(FRHIDispatchIndirectParameters),
@@ -231,7 +221,6 @@ namespace LumenSceneDirectLighting
 	float GetGlobalSDFShadowRayBias();
 	float GetHardwareRayTracingShadowRayBias();
 
-	bool UseStochasticLighting(const FSceneViewFamily& ViewFamily);
 	bool UseLightTilesPerLightType();
 	bool ShowStandaloneLightNames();
 }
@@ -242,7 +231,6 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 	const FViewInfo& View,
 	int32 ViewIndex,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
-	const FLumenDirectLightingStochasticData& StochasticData,
 	const LumenSceneDirectLighting::FLightDataParameters& LumenLightData,
 	FRDGBufferRef ShadowTraceAllocator,
 	FRDGBufferRef ShadowTraces,

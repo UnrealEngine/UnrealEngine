@@ -2263,11 +2263,6 @@ static void AddLumenSceneDirectLightingStatsPass(
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Stochastic direct lighting
-#include "LumenSceneDirectLightingStochastic.inl"
-
-///////////////////////////////////////////////////////////////////////////////////////////////////
-
 void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 	FRDGBuilder& GraphBuilder,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
@@ -2306,13 +2301,6 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 		LumenLightData.LumenLightInfluenceSpheres = GraphBuilder.CreateSRV(LumenLightInfluenceSpheres);
 
 		const bool bUseHardwareRayTracedDirectLighting = Lumen::UseHardwareRayTracedDirectLighting(ViewFamily);
-
-		// Experimental Stochastic lighting path.
-		if (LumenSceneDirectLighting::UseStochasticLighting(ViewFamily))
-		{
-			ComputeStochasticLighting(GraphBuilder, Scene, Views[0], FrameTemporaries, LightingTaskData, CardUpdateContext, ComputePassFlags, LumenLightData);
-			return;
-		}
 
 		FRDGBufferRef ShadowTraceAllocator = nullptr;
 		if (bUseHardwareRayTracedDirectLighting)
@@ -2417,14 +2405,12 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 
 				if (bUseHardwareRayTracedDirectLighting)
 				{
-					FLumenDirectLightingStochasticData StochasticData;
 					TraceLumenHardwareRayTracedDirectLightingShadows(
 						GraphBuilder,
 						Scene,
 						View,
 						OriginIndex,
 						FrameTemporaries,
-						StochasticData,
 						LumenLightData,
 						ShadowTraceAllocator,
 						ShadowTraces,
