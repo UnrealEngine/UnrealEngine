@@ -1131,7 +1131,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	IConsoleManager::Get().ProcessUserConsoleInput(TEXT("IDO.Placeholder.Feature.SerializeExportReferencesOnLoad 1"), *GLog, nullptr);
 	IConsoleManager::Get().ProcessUserConsoleInput(TEXT("IDO.Placeholder.Feature.ReplaceMissingReinstancedTypes 1"), *GLog, nullptr);
 	IConsoleManager::Get().ProcessUserConsoleInput(TEXT("IDO.Placeholder.Feature.ReplaceDeadClassInstanceTypes 1"), *GLog, nullptr);
-	GAllowUnversionedContentInEditor = true;
+	IConsoleManager::Get().ProcessUserConsoleInput(TEXT("s.AllowUnversionedContentInEditor 1"), *GLog, nullptr);
 	GAllowCookedDataInEditorBuilds = true;
 	FScopedAllowAbstractClassAllocation AllowAbstract; // mostly for UMulticastDelegateProperty
 

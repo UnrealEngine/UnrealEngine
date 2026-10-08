@@ -192,7 +192,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 				if (Sum.bUnversioned)
 				{
 #if WITH_EDITOR
-					if (!GAllowUnversionedContentInEditor)
+					if (!Sum.bAllowUnversionedInEditor && !UE::IsUnversionedContentInEditorAllowed())
 					{
 						// The editor cannot safely load unversioned content so exit before we apply the current version
 						// to the summary. This will cause calls to ::IsFileVersionTooOld to return false
@@ -636,7 +636,7 @@ void FPackageFileSummary::SetFileVersions(const int32 EpicUE4, const int32 EpicU
 bool FPackageFileSummary::IsFileVersionValid() const
 {
 #if WITH_EDITOR
-	if (!GAllowUnversionedContentInEditor)
+	if (!bAllowUnversionedInEditor && !UE::IsUnversionedContentInEditorAllowed())
 	{
 		return !bUnversioned;
 	}

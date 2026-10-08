@@ -102,13 +102,21 @@
 
 DEFINE_LOG_CATEGORY(LogUObjectGlobals);
 
-int32 GAllowUnversionedContentInEditor = 0;
+static int32 GAllowUnversionedContentInEditor = 0;
 static FAutoConsoleVariableRef CVarAllowUnversionedContentInEditor(
 	TEXT("s.AllowUnversionedContentInEditor"),
 	GAllowUnversionedContentInEditor,
 	TEXT("If true, allows unversioned content to be loaded by the editor."),
 	ECVF_Default
 );
+
+namespace UE
+{
+	bool IsUnversionedContentInEditorAllowed()
+	{
+		return GAllowUnversionedContentInEditor != 0;
+	}
+}
 
 bool GAllowParseObjectLoading = true;
 static FAutoConsoleVariableRef CVarAllowParseObjectLoading(

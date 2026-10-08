@@ -50,7 +50,7 @@ FPackageStorePackage* FPackageStoreOptimizer::CreatePackageFromCookedHeader(cons
 	Package->Id = FPackageId::FromName(Name);
 	Package->Name = Name;
 
-	FCookedHeaderData CookedHeaderData = LoadCookedHeader(CookedHeaderBuffer);
+	FCookedHeaderData CookedHeaderData = LoadCookedHeader(Name, CookedHeaderBuffer);
 	if (!CookedHeaderData.Summary.bUnversioned)
 	{
 		FZenPackageVersioningInfo& VersioningInfo = Package->VersioningInfo.Emplace();
@@ -98,16 +98,22 @@ FPackageStorePackage* FPackageStoreOptimizer::CreatePackageFromCookedHeader(cons
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FPackageStoreOptimizer::FCookedHeaderData FPackageStoreOptimizer::LoadCookedHeader(const FIoBuffer& CookedHeaderBuffer) const
+FPackageStoreOptimizer::FCookedHeaderData FPackageStoreOptimizer::LoadCookedHeader(const FName& PackageName, const FIoBuffer& CookedHeaderBuffer) const
 {
 	FCookedHeaderData CookedHeaderData;
 	TArrayView<const uint8> MemView(CookedHeaderBuffer.Data(), CookedHeaderBuffer.DataSize());
 	FMemoryReaderView Ar(MemView);
 
 	FPackageFileSummary& Summary = CookedHeaderData.Summary;
+	Summary.bAllowUnversionedInEditor = true;
+	Ar << Summary;
+
+	// A summary read that stops early leaves the version unset, which would produce a package with no name map, imports or
+	// soft references.
+	if (Ar.IsError() || Summary.Tag != PACKAGE_FILE_TAG || Summary.IsFileVersionTooOld())
 	{
-		TGuardValue<int32> GuardAllowUnversionedContentInEditor(GAllowUnversionedContentInEditor, 1);
-		Ar << Summary;
+		UE_LOGF(LogPackageStoreOptimizer, Fatal, "Failed to read the cooked package file summary of '%ls' (Tag 0x%08x, FileVersion %d, header size %llu).",
+			*PackageName.ToString(), (uint32)Summary.Tag, Summary.GetFileVersionUE().ToValue(), CookedHeaderBuffer.DataSize());
 	}
 
 	Ar.SetUseUnversionedPropertySerialization((CookedHeaderData.Summary.GetPackageFlags() & EPackageFlags::PKG_UnversionedProperties) != 0);

@@ -263,6 +263,12 @@ public:
 	bool bUnversioned;
 
 	/**
+	* Set before loading to accept an unversioned summary in the editor for this read, regardless of s.AllowUnversionedContentInEditor.
+	* Not serialized. FLinkerLoad sets it from LOAD_AllowUnversionedContentInEditor.
+	**/
+	bool bAllowUnversionedInEditor;
+
+	/**
 	* Location into the file on disk for the asset registry tag data
 	*/
 	int32 	AssetRegistryDataOffset;

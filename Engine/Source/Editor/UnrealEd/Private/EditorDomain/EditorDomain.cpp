@@ -20,6 +20,7 @@
 #include "EditorDomain/EditorDomainSave.h"
 #include "EditorDomain/EditorDomainUtils.h"
 #include "HAL/CriticalSection.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformCrt.h"
 #include "Interfaces/IPluginManager.h"
 #include "Logging/LogCategory.h"
@@ -102,7 +103,7 @@ public:
 		{
 			check(FEditorDomain::SingletonEditorDomain); // Should have been constructed by ConditionalConstruct
 			// Set values for config settings EditorDomain read/writes depends on
-			GAllowUnversionedContentInEditor = 1;
+			IConsoleManager::Get().FindConsoleVariable(TEXT("s.AllowUnversionedContentInEditor"))->Set(1);
 			return FEditorDomain::SingletonEditorDomain;
 		}
 		else

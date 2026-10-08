@@ -927,7 +927,7 @@ FLinkerLoad* CreateLinkerForFilename(FUObjectSerializeContext* LoadContext, cons
 	{
 		Package = CreatePackage( *TempPackageName);
 	}
-	FLinkerLoad* Linker = FLinkerLoad::CreateLinker(LoadContext, Package, FPackagePath::FromLocalPath(InFilename), LOAD_NoVerify);
+	FLinkerLoad* Linker = FLinkerLoad::CreateLinker(LoadContext, Package, FPackagePath::FromLocalPath(InFilename), LOAD_NoVerify | LOAD_AllowUnversionedContentInEditor);
 	return Linker;
 }
 
@@ -1747,7 +1747,6 @@ int32 UPkgInfoCommandlet::Main( const FString& Params )
 
 		if (!bDumpProperties)
 		{
-			TGuardValue<int32> GuardAllowUnversionedContentInEditor(GAllowUnversionedContentInEditor, 1);
 			TGuardValue<int32> GuardAllowCookedContentInEditor(GAllowCookedDataInEditorBuilds, 1);
 			TRefCountPtr<FUObjectSerializeContext> LoadContext(FUObjectThreadContext::Get().GetSerializeContext());
 			BeginLoad(LoadContext);
@@ -1773,9 +1772,8 @@ int32 UPkgInfoCommandlet::Main( const FString& Params )
 			Reader = FArchiveStackTraceReader::CreateFromFile(*Filename);
 			if (Reader)
 			{
-				TGuardValue<int32> GuardAllowUnversionedContentInEditor(GAllowUnversionedContentInEditor, 1);
 				TGuardValue<int32> GuardAllowCookedContentInEditor(GAllowCookedDataInEditorBuilds, 1);
-				UPackage* LoadedPackage = LoadPackage(Package, *Filename, LOAD_NoVerify, Reader);
+				UPackage* LoadedPackage = LoadPackage(Package, *Filename, LOAD_NoVerify | LOAD_AllowUnversionedContentInEditor, Reader);
 				if (LoadedPackage)
 				{
 					check(LoadedPackage == Package);

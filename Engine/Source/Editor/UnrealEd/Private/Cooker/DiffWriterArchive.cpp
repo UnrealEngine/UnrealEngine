@@ -1345,7 +1345,7 @@ void FAccumulator::CompareWithPreviousForSection(const FPackageData& SourcePacka
 			const FCallstacks::FCallstackData& DifferenceCallstackData = *DifferenceCallstackDataPtr;
 			if (DeterminismManager)
 			{
-				DeterminismManager->RecordExportModified(DifferenceCallstackData.GetObjectName());
+				DeterminismManager->RecordExportModified(PackageName, DifferenceCallstackData.GetObjectName());
 			}
 
 			FString BeforePropertyVal;
@@ -1475,7 +1475,7 @@ void FAccumulator::CompareWithPrevious(const TCHAR* CallstackCutoffText, TMap<FN
 	DiffOutputRecorder->BeginPackage(*Filename, *AssetClass.ToString());
 	if (DeterminismManager)
 	{
-		DeterminismManager->RecordPackageModified(Asset);
+		DeterminismManager->RecordPackageModified(PackageName, Asset);
 	}
 
 	int32 NumLoggedDiffs = 0;
@@ -1548,7 +1548,7 @@ void FAccumulator::CompareWithPrevious(const TCHAR* CallstackCutoffText, TMap<FN
 	// Log comparison of the DeterminismHelper diagnostics, if we have any
 	if (DeterminismManager)
 	{
-		FString DeterminismLines = DeterminismManager->GetCurrentPackageDiagnosticsAsText();
+		FString DeterminismLines = DeterminismManager->GetPackageDiagnosticsAsText(PackageName);
 		DiffOutputRecorder->RecordDeterminismDiagnostics(DeterminismLines);
 	}
 
@@ -1761,7 +1761,7 @@ FLinkerLoad* CreateLinkerForPackage(FUObjectSerializeContext* LoadContext, const
 	}
 	// Create an archive for the linker. The linker will take ownership of it.
 	FLargeMemoryReader* PackageReader = new FLargeMemoryReader(PackageData.Data, PackageData.Size, ELargeMemoryReaderFlags::None, *InPackageName);	
-	FLinkerLoad* Linker = FLinkerLoad::CreateLinker(LoadContext, Package, FPackagePath::FromLocalPath(InFilename), LOAD_NoVerify, PackageReader);
+	FLinkerLoad* Linker = FLinkerLoad::CreateLinker(LoadContext, Package, FPackagePath::FromLocalPath(InFilename), LOAD_NoVerify | LOAD_AllowUnversionedContentInEditor, PackageReader);
 
 	if (Linker && Package)
 	{
@@ -2325,7 +2325,6 @@ void FPackageHeaderData::Initialize()
 		check(FPackageName::IsValidLongPackageName(AssetPackageName, true /* bIncludeReadOnlyRoots */));
 
 		TGuardValueAccessors<bool> IsSavingPackageGuard([]() { return UE::IsSavingPackage(); }, UE::SetIsSavingPackage, false);
-		TGuardValue<int32> GuardAllowUnversionedContentInEditor(GAllowUnversionedContentInEditor, 1);
 		TGuardValue<int32> GuardAllowCookedDataInEditorBuilds(GAllowCookedDataInEditorBuilds, 1);
 
 		// Create linkers. Note there's no need to clean them up here since they will be removed by the package associated with them

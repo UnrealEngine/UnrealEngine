@@ -5483,7 +5483,6 @@ static void WritePackageDependencyExport(
 static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSettings& GeneralIoWriterSettings)
 {
 	IOSTORE_CPU_SCOPE(CreateTarget);
-	TGuardValue<int32> GuardAllowUnversionedContentInEditor(GAllowUnversionedContentInEditor, 1);
 
 	TSharedPtr<IIoStoreWriterReferenceChunkDatabase> ChunkDatabase;
 	if (Arguments.ReferenceChunkGlobalContainerFileName.Len())

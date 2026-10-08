@@ -1550,6 +1550,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializePackageFileSummaryInternal()
 	}
 #endif
 	// Read summary from file.
+	Summary.bAllowUnversionedInEditor = (LoadFlags & LOAD_AllowUnversionedContentInEditor) != 0;
 	StructuredArchiveRootRecord.GetValue() << SA_VALUE(TEXT("Summary"), Summary);
 
 	// Check tag.

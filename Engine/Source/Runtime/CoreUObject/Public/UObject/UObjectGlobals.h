@@ -120,10 +120,18 @@ DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("FindObjectFast"),STAT_FindObjectFast,STA
  */
 UE_DEPRECATED(5.8, "Use the IsSavingPackage() function instead.")
 extern COREUOBJECT_API bool					GIsSavingPackage;
-/** This allows loading unversioned cooked content in the editor */
-extern COREUOBJECT_API int32				GAllowUnversionedContentInEditor;
 /** This allows loading cooked content in the editor */
 extern COREUOBJECT_API int32				GAllowCookedDataInEditorBuilds;
+
+namespace UE
+{
+	/**
+	 * Returns true if s.AllowUnversionedContentInEditor is nonzero, allowing unversioned cooked content in the editor for the
+	 * whole process. To allow it for one package instead, pass LOAD_AllowUnversionedContentInEditor when creating its linker
+	 * or loading it, or set FPackageFileSummary::bAllowUnversionedInEditor before serializing a summary directly.
+	 */
+	COREUOBJECT_API bool IsUnversionedContentInEditorAllowed();
+} // namespace UE
 
 /** Enum used in StaticDuplicateObject() and related functions to describe why something is being duplicated */
 namespace EDuplicateMode

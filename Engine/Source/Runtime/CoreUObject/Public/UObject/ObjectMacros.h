@@ -93,6 +93,7 @@ enum ELoadFlags
 	LOAD_ForFileDiff				= 0x00200000,	///< Load the package (not for diffing in the editor), instead verify at the two packages serialized output are the same, if they are not then debug break so that you can get the callstack and object information
 	LOAD_DisableCompileOnLoad		= 0x00400000,	///< Prevent this load call from running compile on load for the loaded blueprint (intentionally not recursive, dependencies will still compile on load)
 	LOAD_DisableEngineVersionChecks = 0x00800000,	///< Prevent this load call from running engine version checks
+	LOAD_AllowUnversionedContentInEditor = 0x01000000,	///< Allow this package to be unversioned cooked content in the editor; not applied to its imports
 };
 
 /** Flags for saving objects/packages, passed into UPackage::SavePackage() as a uint32 */
