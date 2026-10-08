@@ -78,6 +78,7 @@ namespace NiagaraRendererVolumesLocal
 		VolumeData.ShadowStepFactor = VolumeDynamicData.ShadowStepFactor;
 		VolumeData.ShadowBiasFactor = VolumeDynamicData.ShadowBiasFactor;
 		VolumeData.LightingDownsampleFactor = VolumeDynamicData.LightingDownsampleFactor;
+		VolumeData.SortPriority = SceneProxy->GetTranslucencySortPriority();
 
 		FMeshBatchElement& BatchElement = Mesh.Elements.AddDefaulted_GetRef();
 		BatchElement.IndexBuffer		= nullptr;

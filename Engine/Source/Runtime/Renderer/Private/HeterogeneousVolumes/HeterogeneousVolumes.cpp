@@ -295,7 +295,7 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesLightingCacheDownsamp
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesDepthSort(
 	TEXT("r.HeterogeneousVolumes.DepthSort"),
 	1,
-	TEXT("Iterates over volumes in depth-sorted order, based on its centroid (Default = 1)"),
+	TEXT("Iterates over volumes in sorted order: by translucency sort priority (higher first), then by camera-distance to centroid (Default = 1)"),
 	ECVF_RenderThreadSafe
 );
 
@@ -1194,7 +1194,8 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 					}
 				}
 
-				// Provide coarse depth-sorting, based on camera-distance to world centroid
+				// Provide coarse sorting: by sort priority first, then camera-distance to world centroid.
+				// Higher priority volumes are treated as nearer, matching translucent primitive semantics.
 				if (HeterogeneousVolumes::ShouldDepthSort())
 				{
 					struct FDepthCompareHeterogeneousVolumes
@@ -1204,6 +1205,13 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 
 						FORCEINLINE bool operator()(const VolumeMesh& A, const VolumeMesh& B) const
 						{
+							const int32 PriorityA = A.Volume->GetSortPriority();
+							const int32 PriorityB = B.Volume->GetSortPriority();
+							if (PriorityA != PriorityB)
+							{
+								return PriorityA > PriorityB;
+							}
+
 							FVector CameraToA = A.Volume->GetBounds().Origin - WorldCameraOrigin;
 							float SquaredDistanceToA = FVector::DotProduct(CameraToA, CameraToA);
 

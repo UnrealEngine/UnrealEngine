@@ -38,6 +38,7 @@ public:
 
 	// Rendering
 	virtual bool IsHoldout() const = 0;
+	virtual int32 GetSortPriority() const = 0;
 
 	// Debug
 	virtual FString GetReadableName() const = 0;
@@ -60,6 +61,7 @@ public:
 		, MipBias(0.0f)
 		, bPivotAtCentroid(false)
 		, bHoldout(false)
+		, SortPriority(0)
 	{}
 
 	FHeterogeneousVolumeData(const FPrimitiveSceneProxy* SceneProxy, FString Name)
@@ -74,6 +76,7 @@ public:
 		, MipBias(0.0f)
 		, bPivotAtCentroid(false)
 		, bHoldout(false)
+		, SortPriority(0)
 #if ACTOR_HAS_LABELS
 		, ReadableName(Name)
 #endif // ACTOR_HAS_LABELS
@@ -113,6 +116,7 @@ public:
 
 	// Rendering
 	virtual bool IsHoldout() const { return bHoldout; }
+	virtual int32 GetSortPriority() const { return SortPriority; }
 
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy;
 	FMatrix InstanceToLocal;
@@ -129,6 +133,7 @@ public:
 	float MipBias;
 	bool bPivotAtCentroid;
 	bool bHoldout;
+	int32 SortPriority;
 
 #if ACTOR_HAS_LABELS
 	FString ReadableName;
