@@ -60,6 +60,38 @@ void GetBaseData_{ParameterName}(in int Index, out float3 OutPosition, out float
 	}
 }
 
+void GetSHDegree_{ParameterName}(out int SHDegree)
+{
+	SHDegree = {ParameterName}_SHDegree;
+}
+
+void GetSHCoefficient_{ParameterName}(in int Index, in int Coefficient, out float3 OutCoefficient)
+{
+	Index = clamp(Index, 0, {ParameterName}_IndexClamp);
+	const int SHDimension = ({ParameterName}_SHDegree + 1) * ({ParameterName}_SHDegree + 1);
+	OutCoefficient = 0.0f;
+	if (Coefficient < 0 || Coefficient >= SHDimension)
+	{
+		return;
+	}
+
+	const uint ReadOffset = Index * {ParameterName}_SplatDataStride;
+	if ({ParameterName}_SplatFormat == 0)
+	{
+		const uint Offset = Coefficient == 0 ? FGaussianSplatShared::EFloat_ColorOpacityOffset : FGaussianSplatShared::EFloat_Stride + (Coefficient - 1) * 12u;
+		OutCoefficient = asfloat({ParameterName}_SplatData.Load3(ReadOffset + Offset));
+	}
+	else
+	{
+		const uint Offset = Coefficient == 0 ? FGaussianSplatShared::EQuantized_ColorOpacityOffset : FGaussianSplatShared::EQuantized_Stride + (Coefficient - 1) * 4u;
+		const uint Packed = {ParameterName}_SplatData.Load(ReadOffset + Offset);
+		OutCoefficient = Coefficient == 0
+			? FGaussianSplatShared::Unpack_8_8_8_8(Packed, {ParameterName}_ColorScale, {ParameterName}_ColorBias).xyz
+			: FGaussianSplatShared::Unpack_8_8_8_8(Packed, float4({ParameterName}_SHScale, 0.0f), float4({ParameterName}_SHBias, 0.0f)).xyz;
+	}
+}
+
+// Linear color with sRGB is currently expected
 void CalculateColor_{ParameterName}(in int Index, in float3 Direction, out float3 OutColor)
 {
 	Index = clamp(Index, 0, {ParameterName}_IndexClamp);

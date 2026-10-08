@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GaussianSplatFormats.h"
+#include "GaussianSplatShared.h"
 
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -206,7 +207,7 @@ void FGaussianSplatFormatQuantized::Build(const FGaussianSplatFormatFloat& Float
 	auto LogScale =
 		[](const FVector3f& LinearScale) -> FVector3f
 		{
-			constexpr float MinLinearScale = 1.0e-8f;
+			const float MinLinearScale = FGaussianSplatShared::EQuantized_MinLinearScale;
 			return FVector3f(
 				FMath::Loge(FMath::Max(LinearScale.X, MinLinearScale)),
 				FMath::Loge(FMath::Max(LinearScale.Y, MinLinearScale)),

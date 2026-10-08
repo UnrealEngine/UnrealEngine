@@ -2,10 +2,7 @@
 
 #include "NiagaraGaussianSplatEditorModule.h"
 #include "GaussianSplatEditorModule.h"
-#include "NiagaraSplatRendererProperties.h"
 #include "Toolkit/NiagaraGaussianSplatToolkit.h"
-
-#include "NiagaraEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraGaussianSplatEditorModule"
 
@@ -19,18 +16,6 @@ void FNiagaraGaussianSplatEditorModule::StartupModule()
 			const TSharedRef<FNiagaraGaussianSplatToolkit> NewToolkit(new FNiagaraGaussianSplatToolkit());
 			NewToolkit->Initialize(Mode, InitToolkitHost, Asset);
 		});
-
-	// Offer the Splat Renderer alongside Niagara's built in renderers in the emitter stack.
-	FNiagaraEditorModule& NiagaraEditorModule = FModuleManager::LoadModuleChecked<FNiagaraEditorModule>(TEXT("NiagaraEditor"));
-	NiagaraEditorModule.RegisterRendererCreationInfo(FNiagaraRendererCreationInfo(
-		UNiagaraSplatRendererProperties::StaticClass()->GetDisplayNameText(),
-		LOCTEXT("SplatRendererDescription", "Emits each particle as a 3D Gaussian, rendered by the Gaussian Splat plugin rather than by a material."),
-		UNiagaraSplatRendererProperties::StaticClass()->GetClassPathName(),
-		FNiagaraRendererCreationInfo::FRendererFactory::CreateLambda(
-			[](UObject* OuterEmitter)
-			{
-				return NewObject<UNiagaraSplatRendererProperties>(OuterEmitter, NAME_None, RF_Transactional);
-			})));
 }
 
 void FNiagaraGaussianSplatEditorModule::ShutdownModule()

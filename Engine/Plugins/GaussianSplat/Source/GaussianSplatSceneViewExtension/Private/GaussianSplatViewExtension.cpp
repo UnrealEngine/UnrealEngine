@@ -3,6 +3,7 @@
 #include "GaussianSplatViewExtension.h"
 #include "GaussianSplatRenderResource.h"
 #include "GaussianSplatRenderPipeline.h"
+#include "GaussianSplatTransform.h"
 
 #include "SceneView.h"
 #include "SceneInterface.h"
@@ -43,6 +44,11 @@ FGaussianSplatViewExtension::~FGaussianSplatViewExtension()
 	RenderProxy_RenderThread.Reset();
 }
 
+FMatrix44f GaussianSplat::GetComponentLocalToWorld(const UGaussianSplatComponent& Component)
+{
+	return FMatrix44f(Component.GetComponentTransform().ToMatrixWithScale());
+}
+
 FGaussianSplatRenderProxy* CreateRenderProxy(const UGaussianSplatComponent* Component)
 {
 	FGaussianSplatRenderProxy* Proxy = new FGaussianSplatRenderProxy();
@@ -52,6 +58,7 @@ FGaussianSplatRenderProxy* CreateRenderProxy(const UGaussianSplatComponent* Comp
 	TSharedPtr<FGaussianSplatRenderResource> Resource = GaussianSplat->GetResource();
 
 	Proxy->NumSplats = Resource->GetNumSplats();
+	Proxy->NumLOD0Splats = Resource->GetNumLOD0Splats();
 	Proxy->SHDegree = Resource->GetSHDegree();
 	Proxy->SHCoordinateSpace = GaussianSplat->GetSHCoordinateSpace();
 
@@ -77,7 +84,7 @@ FGaussianSplatRenderProxy* CreateRenderProxy(const UGaussianSplatComponent* Comp
 		Proxy->SHBias        = QuantizedFormat->SHScaleBias[1];
 	}
 
-	Proxy->LocalToWorld = FMatrix44f(Component->GetComponentTransform().ToMatrixWithScale());
+	Proxy->LocalToWorld = GaussianSplat::GetComponentLocalToWorld(*Component);
 	Proxy->WorldToLocal = Proxy->LocalToWorld.Inverse();
 
 	Proxy->PointScaleFactor = Component->PointScaleFactor;
@@ -97,7 +104,7 @@ void FGaussianSplatViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily
 		const uint32 UniqueID = GetUniqueID(Component);
 		if (UniqueID != INVALID_ID)
 		{
-			FMatrix44f LocalToWorld = FMatrix44f(Component->GetComponentTransform().ToMatrixWithScale());
+			FMatrix44f LocalToWorld = GaussianSplat::GetComponentLocalToWorld(*Component);
 			FMatrix44f WorldToLocal = FMatrix44f(Component->GetComponentTransform().ToMatrixWithScale().Inverse());
 			bool bVisible = Component->ShouldRender();
 			const float PointScaleFactor = Component->PointScaleFactor;

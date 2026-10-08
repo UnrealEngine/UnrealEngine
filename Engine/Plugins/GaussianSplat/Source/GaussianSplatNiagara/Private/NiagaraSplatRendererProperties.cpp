@@ -71,7 +71,13 @@ namespace NiagaraSplatRendererPropertiesLocal
 			FNiagaraPosition BoundsMin(ForceInitToZero), BoundsMax(ForceInitToZero);
 			PositionAccessor.GetReader(DataSet).GetMinMax(BoundsMin, BoundsMax);
 
-			const float MaxStandardDeviation = ScaleAccessor.IsValid() ? ScaleAccessor.GetReader(DataSet).GetMax().GetAbsMax() : 1.0f;
+			float MaxStandardDeviation = 1.0f;
+			if (ScaleAccessor.IsValid())
+			{
+				FVector3f ScaleMin(ForceInitToZero), ScaleMax(ForceInitToZero);
+				ScaleAccessor.GetReader(DataSet).GetMinMax(ScaleMin, ScaleMax);
+				MaxStandardDeviation = FMath::Max(ScaleMin.GetAbsMax(), ScaleMax.GetAbsMax());
+			}
 			return FBox(BoundsMin, BoundsMax).ExpandBy(MaxStandardDeviation * SplatScale * GAUSSIAN_SPLAT_RADIUS);
 		}
 

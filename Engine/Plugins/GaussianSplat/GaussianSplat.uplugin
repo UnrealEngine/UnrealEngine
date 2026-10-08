@@ -35,6 +35,33 @@
 			"Name": "GaussianSplatEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "GaussianSplatNiagara",
+			"Type": "Runtime",
+			"LoadingPhase": "None"
+		},
+		{
+			"Name": "GaussianSplatNiagaraShader",
+			"Type": "Runtime",
+			"LoadingPhase": "None"
+		},
+		{
+			"Name": "GaussianSplatNiagaraEditor",
+			"Type": "Editor",
+			"LoadingPhase": "None"
+		},
+		{
+			"Name": "GaussianSplatTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "Niagara",
+			"Enabled": false,
+			"Optional": true
 		}
 	]
 }

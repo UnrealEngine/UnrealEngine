@@ -1,21 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Converts one Niagara emitter's particles into the float Gaussian splat record layout the GaussianSplat
-// shading pass consumes. The simulation buffers are read as Niagara's own vertex factories read them, so
-// this works unchanged for GPU simulations (in place) and CPU simulations (uploaded as they are).
-//
-// The dispatch may cover more slots than there are live particles: a GPU simulation's count only exists on
-// the GPU, so the CPU dispatches over the whole allocation. Slots past the live count are written with a
-// record the shading pass rejects (see WriteInactiveSplat), so stale data can never show up.
-
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/ComputeShaderUtils.ush"
 
 #define GPU_SIMULATION 1
 #include "/Plugin/GaussianSplat/Shared/GaussianSplatShared.h"
 
-// Declares NiagaraParticleDataFloat / Half / Int and the accessors that decode a register index, including
-// its half precision bit and its -1 for "not bound".
 #include "/Plugin/FX/Niagara/Private/NiagaraParticleAccess.ush"
 
 int PositionRegister;
@@ -39,10 +29,8 @@ uint MaxSplats;
 uint SplatStride;
 RWByteAddressBuffer RWSplatBuffer;
 
-// Working color space -> sRGB primaries, row vector convention.
 float4x4 WorkingColorSpaceToSRGB;
 
-// Splat shading decodes a color as SH_C0 * Coefficient + 0.5. Then it applies sRGB -> linear -> working color space.
 // Particle colors are in linear space
 float EncodeColorChannel(float Linear)
 {
@@ -92,6 +80,5 @@ void MainCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
 	const float3 ColorSRGB = mul(Color.rgb, (float3x3)WorkingColorSpaceToSRGB);
 	const float3 SHCoefficient0 = float3(EncodeColorChannel(ColorSRGB.r), EncodeColorChannel(ColorSRGB.g), EncodeColorChannel(ColorSRGB.b));
 
-	// Prevent flipping covariance basis by enforcing non-negative scale
 	WriteSplatRecord(SplatIndex, Position, abs(Scale), Rotation, SHCoefficient0, Color.a);
 }

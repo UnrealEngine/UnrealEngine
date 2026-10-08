@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraDataInterfaceGaussianSplat.h"
+#include "NiagaraDataInterfaceGaussianSplatReader.h"
 #include "GaussianSplatCommon.h"
 #include "GaussianSplat.h"
 #include "GaussianSplatRenderResource.h"
@@ -17,9 +17,9 @@
 #include "RenderGraphUtils.h"
 #include "UnifiedBuffer.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceGaussianSplat)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceGaussianSplatReader)
 
-#define LOCTEXT_NAMESPACE "NiagaraDataInterfaceGaussianSplat"
+#define LOCTEXT_NAMESPACE "NiagaraDataInterfaceGaussianSplatReader"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -47,7 +47,7 @@ namespace NDIGaussianSplatLocal
 		SHADER_PARAMETER(FVector3f,							SHBias)
 	END_SHADER_PARAMETER_STRUCT()
 
-	const TCHAR* TemplateShaderFilePath = TEXT("/Plugin/NiagaraGaussianSplat/Private/NiagaraDataInterfaceGaussianSplatTemplate.ush");
+	const TCHAR* TemplateShaderFilePath = TEXT("/Plugin/GaussianSplat/Private/NiagaraDataInterfaceGaussianSplatReaderTemplate.ush");
 
 	static const FName NAME_GetNumSplats(TEXT("GetNumSplats"));
 	static const FName NAME_GetBounds(TEXT("GetBounds"));
@@ -55,6 +55,8 @@ namespace NDIGaussianSplatLocal
 	static const FName NAME_Calculate(TEXT("Calculate"));
 	static const FName NAME_CalculateColor(TEXT("CalculateColor"));
 	static const FName NAME_CalculateSpriteSizeRotation(TEXT("CalculateSpriteSizeRotation"));
+	static const FName NAME_GetSHDegree(TEXT("GetSHDegree"));
+	static const FName NAME_GetSHCoefficient(TEXT("GetSHCoefficient"));
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -108,7 +110,7 @@ namespace NDIGaussianSplatLocal
 
 		for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 		{
-			OutNumSplats.SetAndAdvance(InstanceData->Resource->GetNumSplats());
+			OutNumSplats.SetAndAdvance(InstanceData->Resource->GetNumLOD0Splats());
 		}
 	}
 
@@ -135,7 +137,7 @@ namespace NDIGaussianSplatLocal
 		FNDIOutputParam<FVector3f>	OutScale(Context);
 		FNDIOutputParam<float>	OutOpacity(Context);
 
-		const int32 NumSplats = InstanceData->Resource->GetNumSplats();
+		const int32 NumSplats = InstanceData->Resource->GetNumLOD0Splats();
 		const int32 IndexClamp = FMath::Max(NumSplats - 1, 0);
 
 		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetRuntimeData();
@@ -187,6 +189,58 @@ namespace NDIGaussianSplatLocal
 		}
 	}
 
+	void VMGetSHDegree(FVectorVMExternalFunctionContext& Context)
+	{
+		VectorVM::FUserPtrHandler<FInstanceData_GameThread> InstanceData(Context);
+		FNDIOutputParam<int32> OutDegree(Context);
+
+		const int32 SHDegree = FMath::Min(InstanceData->Resource->GetSHDegree(), InstanceData->MaxSHDegree);
+		for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+		{
+			OutDegree.SetAndAdvance(SHDegree);
+		}
+	}
+
+	void VMGetSHCoefficient(FVectorVMExternalFunctionContext& Context)
+	{
+		VectorVM::FUserPtrHandler<FInstanceData_GameThread> InstanceData(Context);
+		FNDIInputParam<int32>		InIndex(Context);
+		FNDIInputParam<int32>		InCoefficient(Context);
+		FNDIOutputParam<FVector3f>	OutCoefficient(Context);
+
+		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetRuntimeData();
+		const FGaussianSplatFormatFloat* FloatFormat = CpuSplatData.GetPtr<FGaussianSplatFormatFloat>();
+		const FGaussianSplatFormatQuantized* QuantizedFormat = CpuSplatData.GetPtr<FGaussianSplatFormatQuantized>();
+
+		const int32 IndexClamp = FMath::Max(InstanceData->Resource->GetNumLOD0Splats() - 1, 0);
+		const int32 SHDimension = GaussianSplatCommon::GetSHDimension(FMath::Min(InstanceData->Resource->GetSHDegree(), InstanceData->MaxSHDegree));
+		const int32 SHSourceDimension = GaussianSplatCommon::GetSHDimension(InstanceData->Resource->GetSHDegree());
+		const uint32 SplatStride = InstanceData->Resource->GetSplatStride();
+
+		for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+		{
+			const int32 Index = FMath::Clamp(InIndex.GetAndAdvance(), 0, IndexClamp);
+			const int32 Coefficient = InCoefficient.GetAndAdvance();
+			FVector3f Value = FVector3f::ZeroVector;
+			if (Coefficient >= 0 && Coefficient < SHDimension)
+			{
+				if (FloatFormat)
+				{
+					Value = FloatFormat->SHData[SIZE_T(Index) * SHSourceDimension + Coefficient];
+				}
+				else if (QuantizedFormat)
+				{
+					// The color word is word 4 of a record, the higher coefficients follow it one word each
+					const uint32 Packed = QuantizedFormat->Data[(SIZE_T(Index) * SplatStride) / sizeof(uint32) + 4 + Coefficient];
+					Value = Coefficient == 0
+						? FVector3f(FGaussianSplatShared::Unpack_8_8_8_8(Packed, QuantizedFormat->ColorScaleBias[0], QuantizedFormat->ColorScaleBias[1]))
+						: FVector3f(FGaussianSplatShared::Unpack_8_8_8_8(Packed, FVector4f(QuantizedFormat->SHScaleBias[0], 0.0f), FVector4f(QuantizedFormat->SHScaleBias[1], 0.0f)));
+				}
+			}
+			OutCoefficient.SetAndAdvance(Value);
+		}
+	}
+
 	void VMCalculateColor(FVectorVMExternalFunctionContext& Context)
 	{
 		VectorVM::FUserPtrHandler<FInstanceData_GameThread> InstanceData(Context);
@@ -196,7 +250,7 @@ namespace NDIGaussianSplatLocal
 
 		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetRuntimeData();
 
-		const int32 NumSplats	= InstanceData->Resource->GetNumSplats();
+		const int32 NumSplats	= InstanceData->Resource->GetNumLOD0Splats();
 		const int32 IndexClamp	= FMath::Max(NumSplats - 1, 0);
 		const int32 SHDegree	= FMath::Min(InstanceData->Resource->GetSHDegree(), InstanceData->MaxSHDegree);
 		const EGaussianSplatCoordinateSpace SHCoordinateSpace = InstanceData->Resource->GetSHCoordinateSpace();
@@ -320,7 +374,7 @@ namespace NDIGaussianSplatLocal
 
 //////////////////////////////////////////////////////////////////////////
 
-UNiagaraDataInterfaceGaussianSplat::UNiagaraDataInterfaceGaussianSplat(FObjectInitializer const& ObjectInitializer)
+UNiagaraDataInterfaceGaussianSplatReader::UNiagaraDataInterfaceGaussianSplatReader(FObjectInitializer const& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	using namespace NDIGaussianSplatLocal;
@@ -328,7 +382,7 @@ UNiagaraDataInterfaceGaussianSplat::UNiagaraDataInterfaceGaussianSplat(FObjectIn
 	Proxy.Reset(new FNDIProxy());
 }
 
-void UNiagaraDataInterfaceGaussianSplat::PostInitProperties()
+void UNiagaraDataInterfaceGaussianSplatReader::PostInitProperties()
 {
 	Super::PostInitProperties();
 
@@ -343,9 +397,9 @@ void UNiagaraDataInterfaceGaussianSplat::PostInitProperties()
 		UGaussianSplat::GetOnDataChanged().AddLambda(
 			[](UGaussianSplat* Asset)
 			{
-				for (TObjectIterator<UNiagaraDataInterfaceGaussianSplat> It; It; ++It)
+				for (TObjectIterator<UNiagaraDataInterfaceGaussianSplatReader> It; It; ++It)
 				{
-					UNiagaraDataInterfaceGaussianSplat* DataInterface = *It;
+					UNiagaraDataInterfaceGaussianSplatReader* DataInterface = *It;
 					if (::IsValid(DataInterface) == false || DataInterface->GaussianSplat != Asset)
 					{
 						continue;
@@ -365,7 +419,7 @@ void UNiagaraDataInterfaceGaussianSplat::PostInitProperties()
 	}
 }
 
-bool UNiagaraDataInterfaceGaussianSplat::Equals(const UNiagaraDataInterface* Other) const
+bool UNiagaraDataInterfaceGaussianSplatReader::Equals(const UNiagaraDataInterface* Other) const
 {
 	if (!Super::Equals(Other))
 	{
@@ -373,27 +427,27 @@ bool UNiagaraDataInterfaceGaussianSplat::Equals(const UNiagaraDataInterface* Oth
 	}
 
 	// Note: We intentionally do not include bReadsAnyRow for equality as that's part of PostCompile
-	const UNiagaraDataInterfaceGaussianSplat* OtherTyped = CastChecked<const UNiagaraDataInterfaceGaussianSplat>(Other);
+	const UNiagaraDataInterfaceGaussianSplatReader* OtherTyped = CastChecked<const UNiagaraDataInterfaceGaussianSplatReader>(Other);
 	return
 		OtherTyped->GaussianSplat == GaussianSplat &&
 		OtherTyped->MaxSHDegree == MaxSHDegree;
 }
 
-bool UNiagaraDataInterfaceGaussianSplat::CopyToInternal(UNiagaraDataInterface* Destination) const
+bool UNiagaraDataInterfaceGaussianSplatReader::CopyToInternal(UNiagaraDataInterface* Destination) const
 {
 	if (!Super::CopyToInternal(Destination))
 	{
 		return false;
 	}
 
-	UNiagaraDataInterfaceGaussianSplat* DestinationTyped = CastChecked<UNiagaraDataInterfaceGaussianSplat>(Destination);
+	UNiagaraDataInterfaceGaussianSplatReader* DestinationTyped = CastChecked<UNiagaraDataInterfaceGaussianSplatReader>(Destination);
 	DestinationTyped->GaussianSplat = GaussianSplat;
 	DestinationTyped->MaxSHDegree = MaxSHDegree;
 
 	return true;
 }
 
-bool UNiagaraDataInterfaceGaussianSplat::InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
+bool UNiagaraDataInterfaceGaussianSplatReader::InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
 {
 	using namespace NDIGaussianSplatLocal;
 
@@ -410,7 +464,7 @@ bool UNiagaraDataInterfaceGaussianSplat::InitPerInstanceData(void* PerInstanceDa
 	return true;
 }
 
-void UNiagaraDataInterfaceGaussianSplat::DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
+void UNiagaraDataInterfaceGaussianSplatReader::DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
 {
 	using namespace NDIGaussianSplatLocal;
 
@@ -429,7 +483,7 @@ void UNiagaraDataInterfaceGaussianSplat::DestroyPerInstanceData(void* PerInstanc
 	}
 }
 
-int32 UNiagaraDataInterfaceGaussianSplat::PerInstanceDataSize() const
+int32 UNiagaraDataInterfaceGaussianSplatReader::PerInstanceDataSize() const
 {
 	using namespace NDIGaussianSplatLocal;
 
@@ -437,7 +491,7 @@ int32 UNiagaraDataInterfaceGaussianSplat::PerInstanceDataSize() const
 }
 
 #if WITH_EDITORONLY_DATA
-void UNiagaraDataInterfaceGaussianSplat::GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const
+void UNiagaraDataInterfaceGaussianSplatReader::GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const
 {
 	using namespace NDIGaussianSplatLocal;
 
@@ -468,10 +522,23 @@ void UNiagaraDataInterfaceGaussianSplat::GetFunctionsInternal(TArray<FNiagaraFun
 	}
 	{
 		FNiagaraFunctionSignature& Sig = OutFunctions.Emplace_GetRef(DefaultSig);
+		Sig.Name = NAME_GetSHDegree;
+		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("SHDegree"));
+	}
+	{
+		FNiagaraFunctionSignature& Sig = OutFunctions.Emplace_GetRef(DefaultSig);
+		Sig.Name = NAME_GetSHCoefficient;
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Coefficient"));
+		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Coefficient"));
+	}
+	{
+		FNiagaraFunctionSignature& Sig = OutFunctions.Emplace_GetRef(DefaultSig);
 		Sig.Name = NAME_CalculateColor;
 		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
 		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Direction"));
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Color"));
+		Sig.Description = LOCTEXT("CalculateColorDesc", "Projects are currently expected to have an sRGB working color space.");
 	}
 	{
 		FNiagaraFunctionSignature& Sig = OutFunctions.Emplace_GetRef(DefaultSig);
@@ -487,7 +554,7 @@ void UNiagaraDataInterfaceGaussianSplat::GetFunctionsInternal(TArray<FNiagaraFun
 }
 #endif
 
-void UNiagaraDataInterfaceGaussianSplat::GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* PerInstanceData, FVMExternalFunction& OutFunc)
+void UNiagaraDataInterfaceGaussianSplatReader::GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* PerInstanceData, FVMExternalFunction& OutFunc)
 {
 	using namespace NDIGaussianSplatLocal;
 
@@ -507,10 +574,18 @@ void UNiagaraDataInterfaceGaussianSplat::GetVMExternalFunction(const FVMExternal
 	{
 		OutFunc.BindStatic(&VMCalculateColor);
 	}
+	else if (BindingInfo.Name == NAME_GetSHDegree)
+	{
+		OutFunc.BindStatic(&VMGetSHDegree);
+	}
+	else if (BindingInfo.Name == NAME_GetSHCoefficient)
+	{
+		OutFunc.BindStatic(&VMGetSHCoefficient);
+	}
 }
 
 #if WITH_EDITORONLY_DATA
-void UNiagaraDataInterfaceGaussianSplat::GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL)
+void UNiagaraDataInterfaceGaussianSplatReader::GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL)
 {
 	using namespace NDIGaussianSplatLocal;
 
@@ -521,12 +596,12 @@ void UNiagaraDataInterfaceGaussianSplat::GetParameterDefinitionHLSL(const FNiaga
 	AppendTemplateHLSL(OutHLSL, TemplateShaderFilePath, TemplateArgs);
 }
 
-bool UNiagaraDataInterfaceGaussianSplat::GetFunctionHLSL(const FNiagaraDataInterfaceHlslGenerationContext& HlslGenContext, FString& OutHLSL)
+bool UNiagaraDataInterfaceGaussianSplatReader::GetFunctionHLSL(const FNiagaraDataInterfaceHlslGenerationContext& HlslGenContext, FString& OutHLSL)
 {
 	return true;
 }
 
-bool UNiagaraDataInterfaceGaussianSplat::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const
+bool UNiagaraDataInterfaceGaussianSplatReader::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const
 {
 	using namespace NDIGaussianSplatLocal;
 
@@ -537,14 +612,14 @@ bool UNiagaraDataInterfaceGaussianSplat::AppendCompileHash(FNiagaraCompileHashVi
 }
 #endif
 
-void UNiagaraDataInterfaceGaussianSplat::BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const
+void UNiagaraDataInterfaceGaussianSplatReader::BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const
 {
 	using namespace NDIGaussianSplatLocal;
 
 	ShaderParametersBuilder.AddNestedStruct<FShaderParameters>();
 }
 
-void UNiagaraDataInterfaceGaussianSplat::SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const
+void UNiagaraDataInterfaceGaussianSplatReader::SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const
 {
 	using namespace NDIGaussianSplatLocal;
 
@@ -556,8 +631,8 @@ void UNiagaraDataInterfaceGaussianSplat::SetShaderParameters(const FNiagaraDataI
 	FRDGBufferSRVRef RDGBufferSRV = GraphBuilder.CreateSRV(RDGBuffer);
 
 	FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<FShaderParameters>();
-	ShaderParameters->NumSplats			= InstanceData.Resource->GetNumSplats();
-	ShaderParameters->IndexClamp		= FMath::Max(InstanceData.Resource->GetNumSplats() - 1, 0);
+	ShaderParameters->NumSplats			= InstanceData.Resource->GetNumLOD0Splats();
+	ShaderParameters->IndexClamp		= FMath::Max(InstanceData.Resource->GetNumLOD0Splats() - 1, 0);
 	ShaderParameters->BoundsMin			= InstanceData.Resource->GetBounds().Min;
 	ShaderParameters->BoundsMax			= InstanceData.Resource->GetBounds().Max;
 	ShaderParameters->SHDegree			= FMath::Min(InstanceData.Resource->GetSHDegree(), InstanceData.MaxSHDegree);
@@ -592,9 +667,21 @@ void UNiagaraDataInterfaceGaussianSplat::SetShaderParameters(const FNiagaraDataI
 	}
 }
 
-void UNiagaraDataInterfaceGaussianSplat::SetGaussianSplat(UNiagaraComponent* Component, const FName& ParameterName, UGaussianSplat* GaussianSplat)
+UGaussianSplat* UNiagaraDataInterfaceGaussianSplatReader::GetGaussianSplat() const
 {
-	if (UNiagaraDataInterfaceGaussianSplat* DataInterface = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceGaussianSplat>(Component, ParameterName))
+	return GaussianSplat;
+}
+
+int32 UNiagaraDataInterfaceGaussianSplatReader::GetSHDegree() const
+{
+	const int32 MaxSupportedSHDegree = GaussianSplatCommon::MaxSupportedSHDegree;
+	const int32 AssetSHDegree = GaussianSplat ? GaussianSplat->GetSHDegree() : 0;
+	return FMath::Clamp(FMath::Min(AssetSHDegree, MaxSHDegree.Get(MaxSupportedSHDegree)), 0, MaxSupportedSHDegree);
+}
+
+void UNiagaraDataInterfaceGaussianSplatReader::SetGaussianSplat(UNiagaraComponent* Component, const FName& ParameterName, UGaussianSplat* GaussianSplat)
+{
+	if (UNiagaraDataInterfaceGaussianSplatReader* DataInterface = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceGaussianSplatReader>(Component, ParameterName))
 	{
 		DataInterface->GaussianSplat = GaussianSplat;
 	#if WITH_EDITORONLY_DATA
@@ -603,9 +690,9 @@ void UNiagaraDataInterfaceGaussianSplat::SetGaussianSplat(UNiagaraComponent* Com
 		{
 			Component->Modify();
 
-			UNiagaraDataInterfaceGaussianSplat* VariantDI = CastChecked<UNiagaraDataInterfaceGaussianSplat>(DuplicateObject(DataInterface, Component));
+			UNiagaraDataInterfaceGaussianSplatReader* VariantDI = CastChecked<UNiagaraDataInterfaceGaussianSplatReader>(DuplicateObject(DataInterface, Component));
 			DataInterface->CopyTo(VariantDI);
-			Component->SetParameterOverride(FNiagaraVariableBase(FNiagaraTypeDefinition(UNiagaraDataInterfaceGaussianSplat::StaticClass()), ParameterName), FNiagaraVariant(VariantDI));
+			Component->SetParameterOverride(FNiagaraVariableBase(FNiagaraTypeDefinition(UNiagaraDataInterfaceGaussianSplatReader::StaticClass()), ParameterName), FNiagaraVariant(VariantDI));
 		}
 	#endif //WITH_EDITORONLY_DATA
 		if (Component->IsActive())
@@ -615,18 +702,18 @@ void UNiagaraDataInterfaceGaussianSplat::SetGaussianSplat(UNiagaraComponent* Com
 	}
 }
 
-TOptional<int32> UNiagaraDataInterfaceGaussianSplat::GetGaussianSplatMaxSHDegree(UNiagaraComponent* Component, const FName& ParameterName)
+TOptional<int32> UNiagaraDataInterfaceGaussianSplatReader::GetGaussianSplatMaxSHDegree(UNiagaraComponent* Component, const FName& ParameterName)
 {
-	if (UNiagaraDataInterfaceGaussianSplat* DataInterface = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceGaussianSplat>(Component, ParameterName))
+	if (UNiagaraDataInterfaceGaussianSplatReader* DataInterface = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceGaussianSplatReader>(Component, ParameterName))
 	{
 		return DataInterface->MaxSHDegree;
 	}
 	return {};
 }
 
-void UNiagaraDataInterfaceGaussianSplat::SetGaussianSplatMaxSHDegree(UNiagaraComponent* Component, const FName& ParameterName, int32 Value)
+void UNiagaraDataInterfaceGaussianSplatReader::SetGaussianSplatMaxSHDegree(UNiagaraComponent* Component, const FName& ParameterName, int32 Value)
 {
-	if (UNiagaraDataInterfaceGaussianSplat* DataInterface = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceGaussianSplat>(Component, ParameterName))
+	if (UNiagaraDataInterfaceGaussianSplatReader* DataInterface = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceGaussianSplatReader>(Component, ParameterName))
 	{
 		DataInterface->MaxSHDegree = Value;
 		Component->ReinitializeSystem();

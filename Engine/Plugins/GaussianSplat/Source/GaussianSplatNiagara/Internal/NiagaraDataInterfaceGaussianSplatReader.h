@@ -3,14 +3,14 @@
 #pragma once
 
 #include "NiagaraDataInterface.h"
-#include "NiagaraDataInterfaceGaussianSplat.generated.h"
+#include "NiagaraDataInterfaceGaussianSplatReader.generated.h"
 
-#define UE_API NIAGARAGAUSSIANSPLAT_API
+#define UE_API GAUSSIANSPLATNIAGARA_API
 
 class UGaussianSplat;
 
-UCLASS(EditInlineNew, meta = (DisplayName = "Gaussian Splat", Experimental), Blueprintable, BlueprintType, MinimalAPI)
-class UNiagaraDataInterfaceGaussianSplat : public UNiagaraDataInterface
+UCLASS(EditInlineNew, meta = (DisplayName = "Gaussian Splat Reader", Experimental, Valkyrie_DevelopmentStatus = "Experimental", UEFN_DevelopmentStatus = "Experimental"), Blueprintable, BlueprintType, MinimalAPI)
+class UNiagaraDataInterfaceGaussianSplatReader : public UNiagaraDataInterface
 {
 public:
 	GENERATED_UCLASS_BODY()
@@ -22,8 +22,8 @@ public:
 	// UNiagaraDataInterface Interface Begin
 	virtual bool CanExecuteOnTarget(ENiagaraSimTarget Target) const override { return true; }
 
-	virtual bool Equals(const UNiagaraDataInterface* Other) const override;
-	virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const override;
+	UE_API virtual bool Equals(const UNiagaraDataInterface* Other) const override;
+	UE_API virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const override;
 
 	UE_API virtual bool InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
 	UE_API virtual void DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
@@ -49,6 +49,11 @@ public:
 
 	UE_API static TOptional<int32> GetGaussianSplatMaxSHDegree(UNiagaraComponent* Component, const FName& ParameterName);
 	UE_API static void SetGaussianSplatMaxSHDegree(UNiagaraComponent* Component, const FName& ParameterName, int32 Value);
+
+	/** Backing asset */
+	UE_API UGaussianSplat* GetGaussianSplat() const;
+	/** Spherical harmonic degree */
+	UE_API int32 GetSHDegree() const;
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")

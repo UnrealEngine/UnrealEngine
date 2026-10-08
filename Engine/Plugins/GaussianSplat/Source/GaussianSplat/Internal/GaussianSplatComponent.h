@@ -11,7 +11,7 @@
 
 class IGaussianSplatRenderer;
 
-UCLASS(BlueprintType, PrioritizeCategories = "GaussianSplat")
+UCLASS(BlueprintType, PrioritizeCategories = "GaussianSplat", meta = (Valkyrie_DevelopmentStatus = "Experimental", UEFN_DevelopmentStatus = "Experimental"))
 class UGaussianSplatComponent : public USceneComponent
 {
 	GENERATED_UCLASS_BODY()

@@ -3,7 +3,7 @@
 #include "NiagaraGaussianSplatActorFactory.h"
 
 #include "NiagaraComponent.h"
-#include "NiagaraDataInterfaceGaussianSplat.h"
+#include "NiagaraDataInterfaceGaussianSplatReader.h"
 #include "GaussianSplat.h"
 #include "NiagaraGaussianSplatActor.h"
 #include "NiagaraGaussianSplatSettings.h"
@@ -60,7 +60,7 @@ void UNiagaraGaussianSplatActorFactory::PostSpawnActor(UObject* InAsset, AActor*
 		Component->SetAsset(GetNiagaraSystem());
 
 		const UNiagaraGaussianSplatSettings* Settings = GetDefault<UNiagaraGaussianSplatSettings>();
-		UNiagaraDataInterfaceGaussianSplat::SetGaussianSplat(Component, Settings->DefaultViewerSplatParameterName, Asset);
+		UNiagaraDataInterfaceGaussianSplatReader::SetGaussianSplat(Component, Settings->DefaultViewerSplatParameterName, Asset);
 
 		// Bind the asset to the new component
 		Actor->NiagaraGaussianSplatComponent->Asset = Asset;

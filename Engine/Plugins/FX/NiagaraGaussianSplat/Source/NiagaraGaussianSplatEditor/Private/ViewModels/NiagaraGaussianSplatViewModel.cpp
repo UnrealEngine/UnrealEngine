@@ -6,7 +6,7 @@
 #include "NiagaraComponent.h"
 #include "GaussianSplat.h"
 #include "NiagaraGaussianSplatSettings.h"
-#include "NiagaraDataInterfaceGaussianSplat.h"
+#include "NiagaraDataInterfaceGaussianSplatReader.h"
 #include "GaussianSplatComponent.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraGaussianSplatViewModel"
@@ -65,7 +65,7 @@ void FNiagaraGaussianSplatViewModel::SetupPreviewComponent()
 	NiagaraComponent->SetAsset(System);
 	NiagaraComponent->SetRelativeLocation(FVector::ZeroVector);
 
-	UNiagaraDataInterfaceGaussianSplat::SetGaussianSplat(NiagaraComponent, Settings->DefaultViewerSplatParameterName, Asset);
+	UNiagaraDataInterfaceGaussianSplatReader::SetGaussianSplat(NiagaraComponent, Settings->DefaultViewerSplatParameterName, Asset);
 
 	WeakNiagaraComponent = NiagaraComponent;
 
@@ -215,7 +215,7 @@ int32 FNiagaraGaussianSplatViewModel::GetMaxSHDegree() const
 	if (UNiagaraComponent* NiagaraComponent = WeakNiagaraComponent.Get())
 	{
 		const UNiagaraGaussianSplatSettings* Settings = GetDefault<UNiagaraGaussianSplatSettings>();
-		Value = UNiagaraDataInterfaceGaussianSplat::GetGaussianSplatMaxSHDegree(NiagaraComponent, Settings->DefaultViewerSplatParameterName).Get(GaussianSplatCommon::MaxSupportedSHDegree);
+		Value = UNiagaraDataInterfaceGaussianSplatReader::GetGaussianSplatMaxSHDegree(NiagaraComponent, Settings->DefaultViewerSplatParameterName).Get(GaussianSplatCommon::MaxSupportedSHDegree);
 	}
 	return Value;
 }
@@ -227,7 +227,7 @@ void FNiagaraGaussianSplatViewModel::SetMaxSHDegree(int32 Value)
 	if (UNiagaraComponent* NiagaraComponent = WeakNiagaraComponent.Get())
 	{
 		const UNiagaraGaussianSplatSettings* Settings = GetDefault<UNiagaraGaussianSplatSettings>();
-		UNiagaraDataInterfaceGaussianSplat::SetGaussianSplatMaxSHDegree(NiagaraComponent, Settings->DefaultViewerSplatParameterName, Value);
+		UNiagaraDataInterfaceGaussianSplatReader::SetGaussianSplatMaxSHDegree(NiagaraComponent, Settings->DefaultViewerSplatParameterName, Value);
 	}
 }
 

@@ -2,6 +2,7 @@
 
 #include "GaussianSplatFactory.h"
 #include "GaussianSplatImportOptions.h"
+#include "GaussianSplatImportValidation.h"
 #include "GaussianSplat.h"
 #include "GaussianSplatBuilder.h"
 #include "GaussianSplatCommon.h"
@@ -765,6 +766,34 @@ namespace GaussianSplatFactoryPrivate
 	}
 }
 
+bool GaussianSplat::ValidateImportSize(const FGaussianSplatImportSize& ImportSize, FName AssetName, FFeedbackContext& FeedbackContext)
+{
+	if (ImportSize.SourceSplatCount <= 0)
+	{
+		FeedbackContext.Logf(ELogVerbosity::Error, TEXT("Import failure. Asset %s contains no splats."), *AssetName.ToString());
+		return false;
+	}
+
+	const int32 SHDimension = GaussianSplatCommon::GetSHDimension(ImportSize.SHDegree);
+	const int64 MaxSplatCount = FGaussianSplatBuilder::GetMaxSplatCount(SHDimension, ImportSize.bQuantizedFormat);
+	const int64 RuntimeSplatCount = BoundLevelOfDetailSplatCount(ImportSize.SourceSplatCount, GaussianSplatCommon::MinSplatsPerCluster);
+	if (RuntimeSplatCount > MaxSplatCount)
+	{
+		const uint64 SplatStride = FGaussianSplatRenderResource::GetSplatStrideForFormat(SHDimension, ImportSize.bQuantizedFormat);
+		const uint64 BufferBytes = uint64(RuntimeSplatCount) * SplatStride;
+		const uint64 MaxBufferBytes = FGaussianSplatBuilder::GetMaxBufferBytes();
+		FeedbackContext.Logf(ELogVerbosity::Error,
+			TEXT("Import failure. Asset %s (splats=%s at SH=%d) builds %s runtime splats across its LOD levels, requiring %s (%s maximum allowed). ")
+			TEXT("Consider importing with fewer splats or a lower SH value.%s"),
+			*AssetName.ToString(), *FText::AsNumber(ImportSize.SourceSplatCount).ToString(), ImportSize.SHDegree,
+			*FText::AsNumber(RuntimeSplatCount).ToString(),
+			*FText::AsMemory(BufferBytes, EMemoryUnit::Unit_MiB).ToString(), *FText::AsMemory(MaxBufferBytes, EMemoryUnit::Unit_MiB).ToString(),
+			*GaussianSplatFactoryPrivate::CreateMaxSplatCountReportString(ImportSize.bQuantizedFormat));
+		return false;
+	}
+	return true;
+}
+
 UGaussianSplatFactory::UGaussianSplatFactory(const FObjectInitializer& ObjectInitializer)
 {
 	bCreateNew = false;
@@ -823,21 +852,9 @@ UObject* UGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* In
 
 	// Gate on the format this asset will actually build, not on the largest possible one. The runtime buffer holds
 	// every LOD level, and the cluster size can be edited after import, so bound with the smallest cluster size allowed.
-	const bool bQuantizedFormat = SplatData->GetUseQuantizedFormat();
-	const int64 MaxSplatCount = FGaussianSplatBuilder::GetMaxSplatCount(SplatBuilder.GetSHDimension(), bQuantizedFormat);
-	const int64 RuntimeSplatCount = GaussianSplat::BoundLevelOfDetailSplatCount(SplatBuilder.GetNumSplats(), GaussianSplatCommon::MinSplatsPerCluster);
-	if (RuntimeSplatCount > MaxSplatCount)
+	const FGaussianSplatImportSize ImportSize{ SplatBuilder.GetNumSplats(), SplatBuilder.SHDegree, SplatData->GetUseQuantizedFormat() };
+	if (!GaussianSplat::ValidateImportSize(ImportSize, InName, *Warn))
 	{
-		const uint64 SplatStride = FGaussianSplatRenderResource::GetSplatStrideForFormat(SplatBuilder.GetSHDimension(), bQuantizedFormat);
-		const uint64 BufferBytes = uint64(RuntimeSplatCount) * SplatStride;
-		const uint64 MaxBufferBytes = FGaussianSplatBuilder::GetMaxBufferBytes();
-		Warn->Logf(ELogVerbosity::Error,
-			TEXT("Import failure. Asset %s (splats=%s at SH=%d) builds %s runtime splats across its LOD levels, requiring %s (%s maximum allowed). ")
-			TEXT("Consider importing with fewer splats or a lower SH value.%s"),
-			*InName.ToString(), *FText::AsNumber(SplatBuilder.GetNumSplats()).ToString(), SplatBuilder.SHDegree,
-			*FText::AsNumber(RuntimeSplatCount).ToString(),
-			*FText::AsMemory(BufferBytes, EMemoryUnit::Unit_MiB).ToString(), *FText::AsMemory(MaxBufferBytes, EMemoryUnit::Unit_MiB).ToString(),
-			*GaussianSplatFactoryPrivate::CreateMaxSplatCountReportString(bQuantizedFormat));
 		return nullptr;
 	}
 
