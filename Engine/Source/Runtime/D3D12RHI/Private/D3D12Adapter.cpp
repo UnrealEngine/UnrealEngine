@@ -27,14 +27,14 @@ D3D12Adapter.cpp:D3D12 Adapter implementation.
 #include "Windows/HideWindowsPlatformTypes.h"
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-ED3D12ResidencyMode GD3D12ResidencyMode = ED3D12ResidencyMode::Legacy;
+ED3D12ResidencyMode GD3D12ResidencyMode = ED3D12ResidencyMode::Tracker;
 static TAutoConsoleVariable<int32> CVarResidencyManagement(
 	TEXT("D3D12.ResidencyManagement"),
-	1,
+	2,
 	TEXT("Selects how D3D12 keeps GPU memory resident, read once at device creation.\n")
 	TEXT("0: Off. Everything is created resident and never evicted; when over budget, the OS pages memory out on its own.\n")
-	TEXT("1: D3DX12Residency library (default). Makes each command list's resources resident at submit and evicts the least recently used ones when over budget.\n")
-	TEXT("2: RHICore residency tracker. Same policy, but command lists record pageables as they're bound and evicted memory is paged back in on the GPU timeline, without blocking the submission thread."),
+	TEXT("1: D3DX12Residency library. Makes each command list's resources resident at submit and evicts the least recently used ones when over budget.\n")
+	TEXT("2: RHICore residency tracker (default). Same policy, but command lists record pageables as they're bound and evicted memory is paged back in on the GPU timeline, without blocking the submission thread."),
 	ECVF_ReadOnly
 );
 
@@ -837,12 +837,13 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 		GD3D12ResidencyMode = ED3D12ResidencyMode::Off;
 		GD3D12StartResourceResident = true;
 		break;
-	case 2:
-		UE_LOGF(LogD3D12RHI, Log, "D3D12 resource residency management uses the RHICore residency tracker.");
-		GD3D12ResidencyMode = ED3D12ResidencyMode::Tracker;
+	case 1:
+		UE_LOGF(LogD3D12RHI, Log, "D3D12 resource residency management uses the D3DX12Residency library.");
+		GD3D12ResidencyMode = ED3D12ResidencyMode::Legacy;
 		break;
 	default:
-		GD3D12ResidencyMode = ED3D12ResidencyMode::Legacy;
+		UE_LOGF(LogD3D12RHI, Log, "D3D12 resource residency management uses the RHICore residency tracker.");
+		GD3D12ResidencyMode = ED3D12ResidencyMode::Tracker;
 		break;
 	}
 #endif // ENABLE_RESIDENCY_MANAGEMENT
