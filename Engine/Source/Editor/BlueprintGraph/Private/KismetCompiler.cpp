@@ -9,6 +9,7 @@
 #include "BlueprintClassFlagUtils.h"
 #include "Algo/Find.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Misc/CachedConfigReads.h"
 #include "Misc/CoreMisc.h"
 #include "Components/ActorComponent.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
@@ -4035,6 +4036,7 @@ namespace UE::Private
 static bool CanEventGraphBePruned(const UEdGraph* ConsolidatedEventGraph)
 {
 	static const FBoolConfigValueHelper DisableLateEventGraphPruning(TEXT("Blueprints"), TEXT("bDisableLateEventGraphPruning"), GEngineIni);
+	UE_PROVIDE_CACHED_CONFIG_VALUE_READ(TEXT("Blueprints"), TEXT("bDisableLateEventGraphPruning"), GEngineIni);
 	if(DisableLateEventGraphPruning)
 	{
 		return false;
@@ -5623,6 +5625,9 @@ void FKismetCompilerContext::SetCanEverTick() const
 
 bool FKismetCompilerContext::UsePersistentUberGraphFrame() const
 {
+	// Provided here rather than in UBlueprintGeneratedClass::UsePersistentUberGraphFrame: only the compiled class
+	// layout and bytecode depend on it, while instance construction in any package also calls that function.
+	UE_PROVIDE_CACHED_CONFIG_VALUE_READ(TEXT("Kismet"), TEXT("bPersistentUberGraphFrame"), GEngineIni);
 	return UBlueprintGeneratedClass::UsePersistentUberGraphFrame();
 }
 

@@ -22,6 +22,7 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "FileHelpers.h"
+#include "Misc/PackageAccessTrackingIsolation.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -3229,7 +3230,11 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 	UE::FPropertyBagRepository::Get().ReassociateObjects(OldToNewInstanceMap);
 
 	// Inform listeners of object reinstancing
-	FCoreUObjectDelegates::OnObjectsReinstanced.Broadcast(OldToNewInstanceMap);
+	{
+		// Global listeners of other packages' reinstancing must not record their reads on the package this thread cooks.
+		UE_TRACK_REFERENCING_FOREIGN_CHANGE_LISTENERS_SCOPED(OldToNewInstanceMap);
+		FCoreUObjectDelegates::OnObjectsReinstanced.Broadcast(OldToNewInstanceMap);
+	}
 	
 	if(SelectedActors)
 	{

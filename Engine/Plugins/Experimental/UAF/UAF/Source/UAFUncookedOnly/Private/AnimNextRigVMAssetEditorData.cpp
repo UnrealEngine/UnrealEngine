@@ -59,6 +59,8 @@
 #include "Variables/AnimNextVariableReference.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/UObjectHash.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "EdGraph/EdGraph.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "Misc/UObjectToken.h"
@@ -418,6 +420,8 @@ void UUAFRigVMAssetEditorData::HandlePackageDone(const FEndLoadPackageContext& C
 	{
 		return;
 	}
+	// Deferred PostLoad tail: record on this package, not on the package whose end-load broadcast ran it.
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_PostLoad);
 	HandlePackageDone();
 }
 

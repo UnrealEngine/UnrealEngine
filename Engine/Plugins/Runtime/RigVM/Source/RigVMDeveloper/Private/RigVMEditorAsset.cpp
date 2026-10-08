@@ -35,6 +35,8 @@
 #include "UObject/UObjectHash.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/StringOutputDevice.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEditorAsset)
 
@@ -1681,6 +1683,8 @@ void IRigVMEditorAssetInterface::HandlePackageDone(const FEndLoadPackageContext&
 	{
 		return;
 	}
+	// Deferred PostLoad tail: record on this package, not on the package whose end-load broadcast ran it.
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(GetObject(), PackageAccessTrackingOps::NAME_PostLoad);
 	HandlePackageDone();
 }
 

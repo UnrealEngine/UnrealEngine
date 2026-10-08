@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Misc/Optional.h"
+#include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectHandleDefines.h"
@@ -45,9 +46,11 @@ class ITargetPlatform;
 	PackageAccessTracking_Private::FPackageAccessRefScope ANONYMOUS_VARIABLE(PackageAccessTracker_)( \
 		PackageAccessTracking_Private::FPackageAccessRefScope::CookResultProjectionType, ProjectionName)
 
-/** 
- * Disable the package tracker in the current scope. It means when the code will dereference a TObjectPtr, no
- * package dependency will be created for the currently cooked package.  
+/**
+ * Record nothing for the package in scope: no TObjectPtr, config, cached-config or AssetRegistry reads, and warnings
+ * and errors logged here are not stored for incremental cook replay, including by tasks launched here. Nested scopes
+ * record again only if they name their own package with a build op (load, save or NAME_CookerBuildObject), and store
+ * their own logs; nested scopes that only set an op keep recording and log storage disabled.
  */
 #define UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED() UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::None)
 
@@ -105,6 +108,7 @@ namespace PackageAccessTracking_Private
 		UE_FORCEINLINE_HINT FName GetOpName() const { return DirectData.OpName; }
 		UE_FORCEINLINE_HINT FPackageAccessRefScope* GetOuter() const { return Outer; }
 		UE_FORCEINLINE_HINT const ITargetPlatform* GetTargetPlatform() const { return DirectData.TargetPlatform; }
+		UE_FORCEINLINE_HINT FName GetCookResultProjection() const { return DirectData.CookResultProjection; }
 
 		static COREUOBJECT_API FPackageAccessRefScope* GetCurrentThreadScope();
 		static COREUOBJECT_API FTrackedData* GetCurrentThreadAccumulatedData();
@@ -129,6 +133,18 @@ namespace PackageAccessTracking_Private
 		TUniquePtr<UE::FInheritedContextExtensionScope> InheritedExtensionScope;
 		static thread_local FPackageAccessRefScope* CurrentThreadScope;
 	};
+
+#if WITH_EDITOR
+	/**
+	 * Returns whether the cooker has committed PackageName for TargetPlatform, or for every session platform if
+	 * TargetPlatform is null. Its build dependencies have then already been collected, so records made for it are not
+	 * used. Returns false off the game thread and when no cooker has set the query.
+	 */
+	COREUOBJECT_API bool IsReferencerCommitted(FName PackageName, const ITargetPlatform* TargetPlatform);
+
+	/** Set by the cooker for its lifetime, on the game thread. Pass an empty function to clear it. */
+	COREUOBJECT_API void SetIsReferencerCommittedQuery(TFunction<bool(FName, const ITargetPlatform*)>&& Query);
+#endif
 };
 #endif // UE_WITH_PACKAGE_ACCESS_TRACKING
 

@@ -163,6 +163,7 @@ public:
 		}
 		return FGuid();
 	}
+	virtual void GatherDependencies(const UBlueprint* InBlueprint, TSet<TWeakObjectPtr<UBlueprint>>& Dependencies, TSet<TWeakObjectPtr<UStruct>>& OutUDSDependencies) override { FBlueprintEditorUtils::GatherDependencies(InBlueprint, Dependencies, OutUDSDependencies); }
 	virtual void GetActorReferenceMap(UWorld* InWorld, TArray<UClass*>& InClassesToIgnore, TMap<AActor*, TArray<AActor*>>& OutReferencingActors) override { FBlueprintEditorUtils::GetActorReferenceMap(InWorld, InClassesToIgnore, OutReferencingActors); }
 	virtual FString GetClassNameWithoutSuffix(const UClass* Class) override { return FBlueprintEditorUtils::GetClassNameWithoutSuffix(Class); }
 	virtual FText GetFriendlyClassDisplayName(const UClass* Class) override { return FBlueprintEditorUtils::GetFriendlyClassDisplayName(Class); }

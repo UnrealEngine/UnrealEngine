@@ -12,6 +12,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/BillboardComponent.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Engine/Texture2D.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/LevelScriptActor.h"
@@ -782,6 +784,8 @@ void AActor::RerunConstructionScripts()
 
 		if (OldToNewComponentMapping.Num() > 0)
 		{
+			// Listeners are process-wide; their reads are not cook dependencies of the package in scope.
+			UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
 			FCoreUObjectDelegates::OnObjectsReplaced.Broadcast(OldToNewComponentMapping);
 		}
 

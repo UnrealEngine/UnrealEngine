@@ -2,9 +2,11 @@
 
 #include "CookPackageArtifacts.h"
 
+#include "Algo/BinarySearch.h"
 #include "Algo/Sort.h"
 #include "Cooker/CookArtifact.h"
 #include "Algo/Unique.h"
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Cooker/CookAssetRegistryAccessTracker.h"
 #include "Cooker/CookConfigAccessTracker.h"
@@ -21,13 +23,21 @@
 #include "DerivedDataBuildKey.h"
 #include "EditorDomain/EditorDomain.h"
 #include "EditorDomain/EditorDomainUtils.h"
+#include "Engine/Blueprint.h"
+#include "Kismet2/BlueprintGraphBridge.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "Hash/Blake3.h"
+#include "Interfaces/IPluginManager.h"
 #include "IO/IoChunkId.h"
 #include "IO/PackageId.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
+#include "Misc/PackageName.h"
 #include "Misc/StringBuilder.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -35,6 +45,23 @@
 #include "UObject/CoreRedirects.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectHash.h"
+
+#include <atomic>
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Editor/IEditorKismetUtilsProvider.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/Level.h"
+#include "Engine/LevelScriptActor.h"
+#include "Engine/LevelScriptBlueprint.h"
+#include "Engine/World.h"
+#include "Factories/BlueprintFactory.h"
+#include "GameFramework/Actor.h"
+#include "Misc/AutomationTest.h"
+#include "UObject/ObjectRedirector.h"
+#endif
 
 namespace UE::Cook
 {
@@ -47,6 +74,126 @@ static const FUtf8StringView PackageArtifactsAttachmentKey = UTF8TEXTVIEW("meta.
 static const FUtf8StringView BuildDefinitionsAttachmentKey = UTF8TEXTVIEW("meta.cook.builddefinitions");
 static const FUtf8StringView ImportsCheckerAttachmentKey = UTF8TEXTVIEW("meta.cook.importexport");
 static const FUtf8StringView LogMessagesAttachmentKey = UTF8TEXTVIEW("meta.cook.logs");
+
+/** Given A and B equal ignoring case, whether A's exact spelling sorts before B's. */
+static bool IsExactSpellingLess(FName A, FName B)
+{
+	return !A.IsEqual(B, ENameCase::CaseSensitive) && FCString::Strcmp(*FNameBuilder(A), *FNameBuilder(B)) < 0;
+}
+
+/**
+ * Package-name order for storage: FName's case-insensitive order, with names equal ignoring case ordered by exact
+ * spelling, so a following Algo::Unique keeps the same spelling every run.
+ */
+static bool IsPackageNameLessForStorage(FName A, FName B)
+{
+	const int32 Compare = A.Compare(B);
+	return Compare != 0 ? Compare < 0 : IsExactSpellingLess(A, B);
+}
+
+/** FCookDependency::operator<, with IsPackageNameLessForStorage between two package-name dependencies. */
+static bool IsDependencyLessForStorage(const FCookDependency& A, const FCookDependency& B)
+{
+	if (A.GetType() == B.GetType())
+	{
+		switch (A.GetType())
+		{
+		case ECookDependency::TransitiveBuild:
+		case ECookDependency::Package:
+		case ECookDependency::RedirectionTarget:
+			return IsPackageNameLessForStorage(A.GetPackageName(), B.GetPackageName());
+		default:
+			break;
+		}
+	}
+	return A < B;
+}
+
+static void SortDependenciesForStorage(TArray<FCookDependency>& Dependencies)
+{
+	Algo::Sort(Dependencies, IsDependencyLessForStorage);
+}
+
+static void SortPackageNamesForStorage(TArray<FName>& PackageNames)
+{
+	Algo::Sort(PackageNames, IsPackageNameLessForStorage);
+}
+
+namespace TargetDomainDepsCache
+{
+
+/**
+ * Incremented by every event after which FPackageRuleCache queries on-disk existence again: a finished package load, a
+ * module load or unload, a plugin mount or unmount, and a config section reload.
+ */
+static std::atomic<uint64> GStateEpoch{ 0 };
+
+static void BumpStateEpoch()
+{
+	GStateEpoch.fetch_add(1, std::memory_order_relaxed);
+}
+
+static uint64 GetStateEpoch()
+{
+	return GStateEpoch.load(std::memory_order_relaxed);
+}
+
+/** Registers the epoch delegates once. Returns false off the game thread, where the caller must not use the caches. */
+static bool EnsureStateEpochTracking()
+{
+	if (!IsInGameThread())
+	{
+		return false;
+	}
+	static bool bRegistered = []()
+		{
+			FDelegateHandle EndLoadPackageHandle = FCoreUObjectDelegates::OnEndLoadPackage.AddLambda(
+				[](const FEndLoadPackageContext&) { BumpStateEpoch(); });
+			FDelegateHandle ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddLambda(
+				[](FName, EModuleChangeReason) { BumpStateEpoch(); });
+			IPluginManager& PluginManager = IPluginManager::Get();
+			FDelegateHandle PluginMountedHandle = PluginManager.OnNewPluginMounted().AddLambda(
+				[](IPlugin&) { BumpStateEpoch(); });
+			FDelegateHandle PluginUnmountedHandle = PluginManager.OnPluginUnmounted().AddLambda(
+				[](IPlugin&) { BumpStateEpoch(); });
+			FDelegateHandle ConfigSectionsChangedHandle = FCoreDelegates::TSOnConfigSectionsChanged().AddLambda(
+				[](const FString&, const TSet<FString>&) { BumpStateEpoch(); });
+			// The lambdas live in this module, which can be unloaded before the delegates' owners broadcast again.
+			FCoreDelegates::OnPreExit.AddLambda(
+				[EndLoadPackageHandle, ModulesChangedHandle, PluginMountedHandle, PluginUnmountedHandle,
+				ConfigSectionsChangedHandle]()
+				{
+					FCoreUObjectDelegates::OnEndLoadPackage.Remove(EndLoadPackageHandle);
+					FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
+					IPluginManager& ExitPluginManager = IPluginManager::Get();
+					ExitPluginManager.OnNewPluginMounted().Remove(PluginMountedHandle);
+					ExitPluginManager.OnPluginUnmounted().Remove(PluginUnmountedHandle);
+					FCoreDelegates::TSOnConfigSectionsChanged().Remove(ConfigSectionsChangedHandle);
+				});
+			return true;
+		}();
+	return bRegistered;
+}
+
+static bool GEnabled = true;
+static FAutoConsoleVariableRef CVarEnabled(
+	TEXT("cook.TargetDomainDependenciesCache"),
+	GEnabled,
+	TEXT("Cook only: if true (default), TargetDomain dependency collection uses the package rule cache and the sorted ")
+	TEXT("save merge; the output is identical either way."),
+	ECVF_Default);
+
+/**
+ * Whether a Collect call uses the rule cache and the sorted save merge. The rule cache relies on the state epoch
+ * delegates and game-thread-only state, so only the cook commandlet's game thread uses them; other callers run
+ * uncached.
+ */
+static bool ShouldUseCaches()
+{
+	return GEnabled && IsRunningCookCommandlet() && EnsureStateEpochTracking();
+}
+
+} // namespace TargetDomainDepsCache
 
 bool FBuildDependencySet::HasKeyMatch(FName PackageName, const ITargetPlatform* TargetPlatform,
 	FGenerationHelper* GenerationHelper)
@@ -76,6 +223,16 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 	const ITargetPlatform* TargetPlatform, FGenerationHelper* GenerationHelper,
 	bool bUpdateValues, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
+	return TryCalculateCurrentKeyInternal(PackageName, TargetPlatform, GenerationHelper, bUpdateValues, OutMessages,
+		nullptr /* OutUnsetConfigIndices */);
+}
+
+FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentKeyInternal(FName PackageName,
+	const ITargetPlatform* TargetPlatform, FGenerationHelper* GenerationHelper,
+	bool bUpdateValues, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages, TArray<int32>* OutUnsetConfigIndices)
+{
+	// ResolveUnsetTieValues binary-searches the indices, so they must be only this call's, in ascending order.
+	check(!OutUnsetConfigIndices || OutUnsetConfigIndices->IsEmpty());
 	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
 	if (PackageName.IsNone())
 	{
@@ -131,6 +288,7 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 			++BatchEnd;
 		}
 		TArrayView<FCookDependency> Batch(Dependencies.GetData() + BatchStart, BatchEnd - BatchStart);
+		const int32 BatchFirstIndex = BatchStart;
 		BatchStart += Batch.Num();
 
 		// Some CookDependency types can not handle Update being called, because their Update relies on functions
@@ -183,8 +341,9 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 			using namespace UE::ConfigAccessTracking;
 			FCookConfigAccessTracker& ConfigTracker = FCookConfigAccessTracker::Get();
 #endif
-			for (FCookDependency& ConfigDependency : Batch)
+			for (int32 BatchIndex = 0; BatchIndex < Batch.Num(); ++BatchIndex)
 			{
+				FCookDependency& ConfigDependency = Batch[BatchIndex];
 				FString Value;
 #if UE_WITH_CONFIG_TRACKING
 				Value = ConfigTracker.GetValue(ConfigDependency.GetConfigAccessData());
@@ -199,6 +358,10 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 						ConfigDependency.SetValue(ConvertedHash);
 					}
 					KeyBuilder.Update(&ConvertedHash.GetBytes(), sizeof(ConvertedHash.GetBytes()));
+				}
+				else if (OutUnsetConfigIndices)
+				{
+					OutUnsetConfigIndices->Add(BatchFirstIndex + BatchIndex);
 				}
 			}
 			break;
@@ -472,7 +635,7 @@ FBuildResultDependenciesMap FBuildDependencySet::CollectLoadedPackage(const UPac
 	// Sort and remove duplicates in the results from TryCollectInternal.
 	for (TPair<FName, TArray<FCookDependency>>& ResultPair : ResultDependencies)
 	{
-		Algo::Sort(ResultPair.Value);
+		SortDependenciesForStorage(ResultPair.Value);
 		ResultPair.Value.SetNum(Algo::Unique(ResultPair.Value), EAllowShrinking::Yes);
 	}
 	return ResultDependencies;
@@ -512,6 +675,167 @@ static EPackageMountPoint GetPackageMountPoint(FName PackageName)
 	return EPackageMountPoint::Content;
 }
 
+/** Identifies the exact string of a name, including its case, unlike FName's case-insensitive comparisons. */
+static uint64 GetExactNameKey(FName Name)
+{
+	return (static_cast<uint64>(Name.GetDisplayIndex().ToUnstableInt()) << 32)
+		| static_cast<uint32>(Name.GetNumber());
+}
+
+/** AssetRegistry.DoesPackageExistOnDisk; OutCorrectCaseName, if given, receives an existing package's spelling. */
+static bool QueryPackageExistsOnDisk(IAssetRegistry& AssetRegistry, FName PackageName, FName* OutCorrectCaseName)
+{
+	FString CorrectCaseString;
+	const bool bExists = AssetRegistry.DoesPackageExistOnDisk(PackageName,
+		OutCorrectCaseName ? &CorrectCaseString : nullptr);
+	if (bExists && OutCorrectCaseName)
+	{
+		*OutCorrectCaseName = FName(*CorrectCaseString);
+	}
+	return bExists;
+}
+
+/**
+ * Package-rule inputs of one TryCollectInternal call on the game thread. Mount points and object-redirect dependencies
+ * are pure functions of the name; on-disk existence is reused only while the state epoch is unchanged.
+ */
+class FPackageRuleCache
+{
+public:
+	FPackageRuleCache()
+		: StateEpoch(TargetDomainDepsCache::GetStateEpoch())
+	{
+		check(IsInGameThread());
+	}
+
+	EPackageMountPoint GetMountPoint(FName PackageName)
+	{
+		// Bounds memory at roughly 8 MB; refilling after a reset costs one classification per name.
+		constexpr int32 MaxSessionEntries = 1 << 18;
+		// Unlocked: game thread only.
+		check(IsInGameThread());
+		static TMap<uint64, EPackageMountPoint> SessionMountPoints;
+
+		const uint64 Key = GetExactNameKey(PackageName);
+		if (const EPackageMountPoint* Found = SessionMountPoints.Find(Key))
+		{
+			return *Found;
+		}
+		if (SessionMountPoints.Num() >= MaxSessionEntries)
+		{
+			SessionMountPoints.Reset();
+		}
+		const EPackageMountPoint MountPoint = GetPackageMountPoint(PackageName);
+		SessionMountPoints.Add(Key, MountPoint);
+		return MountPoint;
+	}
+
+	/** OutCorrectCaseName, if given, receives the AssetRegistry's on-disk spelling when the package exists. */
+	bool DoesPackageExistOnDisk(IAssetRegistry& AssetRegistry, FName PackageName, FName* OutCorrectCaseName = nullptr)
+	{
+		const uint64 CurrentEpoch = TargetDomainDepsCache::GetStateEpoch();
+		if (CurrentEpoch != StateEpoch)
+		{
+			ExistsOnDisk.Reset();
+			StateEpoch = CurrentEpoch;
+		}
+		const uint64 Key = GetExactNameKey(PackageName);
+		FExistsOnDiskEntry* Entry = ExistsOnDisk.Find(Key);
+		// An entry recorded without the spelling is queried again when a caller asks for it.
+		if (!Entry || (OutCorrectCaseName && Entry->bExists && Entry->CorrectCaseName.IsNone()))
+		{
+			Entry = &ExistsOnDisk.FindOrAdd(Key);
+			Entry->bExists = QueryPackageExistsOnDisk(AssetRegistry, PackageName,
+				OutCorrectCaseName ? &Entry->CorrectCaseName : nullptr);
+		}
+		if (OutCorrectCaseName && Entry->bExists)
+		{
+			*OutCorrectCaseName = Entry->CorrectCaseName;
+		}
+		return Entry->bExists;
+	}
+
+	FCookDependency GetObjectRedirectDependency(FName PackageName)
+	{
+		const uint64 Key = GetExactNameKey(PackageName);
+		if (const FCookDependency* Found = ObjectRedirectDependencies.Find(Key))
+		{
+			return *Found;
+		}
+		return ObjectRedirectDependencies.Add(Key, UE::Cook::CreateObjectRedirectDependency(PackageName));
+	}
+
+private:
+	struct FExistsOnDiskEntry
+	{
+		bool bExists = false;
+		/** Only set when a caller asked for it; None otherwise. */
+		FName CorrectCaseName;
+	};
+	TMap<uint64, FExistsOnDiskEntry> ExistsOnDisk;
+	TMap<uint64, FCookDependency> ObjectRedirectDependencies;
+	uint64 StateEpoch = 0;
+};
+
+static EPackageMountPoint GetPackageMountPoint(FName PackageName, FPackageRuleCache* RuleCache)
+{
+	return RuleCache ? RuleCache->GetMountPoint(PackageName) : GetPackageMountPoint(PackageName);
+}
+
+/**
+ * The AssetRegistry's on-disk spelling of a package is also written back to InOutPackageName, so the recorded spelling
+ * does not depend on which spelling was collected first.
+ */
+static bool DoesPackageExistOnDiskCanonicalizeCase(IAssetRegistry& AssetRegistry, FName& InOutPackageName,
+	FPackageRuleCache* RuleCache)
+{
+	FName CorrectCaseName;
+	const bool bExists = RuleCache
+		? RuleCache->DoesPackageExistOnDisk(AssetRegistry, InOutPackageName, &CorrectCaseName)
+		: QueryPackageExistsOnDisk(AssetRegistry, InOutPackageName, &CorrectCaseName);
+	if (bExists && !CorrectCaseName.IsNone() && CorrectCaseName == InOutPackageName)
+	{
+		InOutPackageName = CorrectCaseName;
+	}
+	return bExists;
+}
+
+static bool DoesPackageExistOnDisk(IAssetRegistry& AssetRegistry, FName PackageName, FPackageRuleCache* RuleCache)
+{
+	return RuleCache ? RuleCache->DoesPackageExistOnDisk(AssetRegistry, PackageName)
+		: AssetRegistry.DoesPackageExistOnDisk(PackageName);
+}
+
+static FCookDependency GetObjectRedirectDependency(FName PackageName, FPackageRuleCache* RuleCache)
+{
+	return RuleCache ? RuleCache->GetObjectRedirectDependency(PackageName)
+		: UE::Cook::CreateObjectRedirectDependency(PackageName);
+}
+
+/** The AssetRegistry's on-disk spelling of PackageName if it has one, otherwise PackageName unchanged. */
+static FName CanonicalizePackageNameCase(IAssetRegistry& AssetRegistry, FName PackageName, FPackageRuleCache* RuleCache)
+{
+	DoesPackageExistOnDiskCanonicalizeCase(AssetRegistry, PackageName, RuleCache);
+	return PackageName;
+}
+
+/**
+ * TSet::Add replaces an element that is equal ignoring case, so the stored spelling would be the last one added. Keep
+ * the exact spelling that sorts first instead.
+ */
+static void AddPackageNameForStorage(TSet<FName>& PackageNames, FName PackageName)
+{
+	FName* Existing = PackageNames.Find(PackageName);
+	if (!Existing)
+	{
+		PackageNames.Add(PackageName);
+	}
+	else if (IsExactSpellingLess(PackageName, *Existing))
+	{
+		*Existing = PackageName;
+	}
+}
+
 static void JoinMessagesIntoErrorReason(FStringBuilderBase& OutText,
 	TArray<TPair<ELogVerbosity::Type, FString>>& Messages)
 {
@@ -541,7 +865,8 @@ static void JoinMessagesIntoErrorReason(FStringBuilderBase& OutText,
  * redirect package A and use it to compute the hash. The dependencies are now different from the multiproduct cook.
  * 
  */
-static void CollectObjectRedirectDependencies(const UPackage* Package, TArray<FCookDependency>& Dependencies)
+static void CollectObjectRedirectDependencies(IAssetRegistry& AssetRegistry, const UPackage* Package,
+	TArray<FCookDependency>& Dependencies, FPackageRuleCache* RuleCache)
 {
 	const FLinkerLoad* LinkerLoad = Package->GetLinker();
 	if (!LinkerLoad)
@@ -550,11 +875,28 @@ static void CollectObjectRedirectDependencies(const UPackage* Package, TArray<FC
 	}
 	
 	TSet<FName> UniqueImportNames;
+	// The package name parsed from an import's path comes from the root of its outer chain, so once one import with a
+	// given root has produced a package name, the others with that root cannot add a dependency and are not parsed.
+	const bool bSkipKnownRoots = RuleCache != nullptr;
+	TSet<FPackageIndex> RootsWithPackageName;
+	FString PathName;
 	for(int ArrayIndex = 0; ArrayIndex < LinkerLoad->ImportMap.Num(); ++ArrayIndex)
 	{
 		FPackageIndex Index = FPackageIndex::FromImport(ArrayIndex);
 
-		FString PathName;
+		FPackageIndex RootIndex = Index;
+		if (bSkipKnownRoots)
+		{
+			while (!LinkerLoad->ImpExp(RootIndex).OuterIndex.IsNull())
+			{
+				RootIndex = LinkerLoad->ImpExp(RootIndex).OuterIndex;
+			}
+			if (RootsWithPackageName.Contains(RootIndex))
+			{
+				continue;
+			}
+		}
+		PathName.Reset();
 		LinkerLoad->BuildPathName(PathName, Index);
 
 		FSoftObjectPath ObjectPath(PathName);
@@ -563,6 +905,10 @@ static void CollectObjectRedirectDependencies(const UPackage* Package, TArray<FC
 		if (ImportPackageName.IsNone())
 		{
 			continue;
+		}
+		if (bSkipKnownRoots)
+		{
+			RootsWithPackageName.Add(RootIndex);
 		}
 
 		bool bAlreadyInSet = false;
@@ -573,12 +919,13 @@ static void CollectObjectRedirectDependencies(const UPackage* Package, TArray<FC
 			continue;
 		}
 
-		EPackageMountPoint MountPoint = GetPackageMountPoint(ImportPackageName);
+		EPackageMountPoint MountPoint = GetPackageMountPoint(ImportPackageName, RuleCache);
 		switch (MountPoint)
 		{
 
 		case EPackageMountPoint::Content:
-			Dependencies.Add(UE::Cook::CreateObjectRedirectDependency(ImportPackageName));
+			Dependencies.Add(GetObjectRedirectDependency(
+				CanonicalizePackageNameCase(AssetRegistry, ImportPackageName, RuleCache), RuleCache));
 			break;
 
 
@@ -588,6 +935,167 @@ static void CollectObjectRedirectDependencies(const UPackage* Package, TArray<FC
 		default:
 			break;
 		}
+	}
+}
+
+/**
+ * Every valid, non-transient blueprint in Package: top-level ones and nested ones, such as a level script blueprint
+ * (outered to its ULevel) or a sequence director blueprint. Objects with another external package (one file per actor)
+ * belong to that package. Blueprints and structs hold no blueprints, so their subobjects are not visited.
+ */
+static void GetPackageBlueprints(const UPackage* Package, TArray<UBlueprint*>& OutBlueprints)
+{
+	TArray<UObject*> PendingObjects;
+	GetObjectsWithPackage(Package, PendingObjects, EGetObjectsFlags::None, RF_Transient);
+	TArray<UObject*> Inners;
+	while (!PendingObjects.IsEmpty())
+	{
+		UObject* Object = PendingObjects.Pop(EAllowShrinking::No);
+		if (!IsValid(Object))
+		{
+			continue;
+		}
+		if (UBlueprint* Blueprint = Cast<UBlueprint>(Object))
+		{
+			OutBlueprints.Add(Blueprint);
+			continue;
+		}
+		if (Object->IsA<UStruct>())
+		{
+			continue;
+		}
+		Inners.Reset();
+		GetObjectsWithOuter(Object, Inners, EGetObjectsFlags::None, RF_Transient);
+		for (UObject* Inner : Inners)
+		{
+			const UPackage* ExternalPackage = Inner->GetExternalPackage();
+			if (!ExternalPackage || ExternalPackage == Package)
+			{
+				PendingObjects.Add(Inner);
+			}
+		}
+	}
+}
+
+/**
+ * The blueprints and user-defined structs whose changes recompile Blueprint: the set
+ * FBlueprintEditorUtils::EnsureCachedDependenciesUpToDate caches, including the dependencies of the macro libraries it
+ * uses. Gathered from the current graphs; Blueprint's CachedDependencies and its up-to-date flag are neither read nor
+ * written.
+ */
+static void GatherBlueprintCompileDependencies(const UBlueprint* Blueprint,
+	TSet<TWeakObjectPtr<UBlueprint>>& OutDependencies, TSet<TWeakObjectPtr<UStruct>>& OutUDSDependencies)
+{
+	IBlueprintGraphBridge& Bridge = GetBlueprintGraphBridge();
+	Bridge.GatherDependencies(Blueprint, OutDependencies, OutUDSDependencies);
+
+	TArray<const UBlueprint*, TInlineAllocator<8>> PendingMacroLibraries;
+	TSet<const UBlueprint*> QueuedMacroLibraries;
+	auto QueueMacroLibraries = [Blueprint, &PendingMacroLibraries, &QueuedMacroLibraries]
+		(const TSet<TWeakObjectPtr<UBlueprint>>& Dependencies)
+		{
+			for (const TWeakObjectPtr<UBlueprint>& Dependency : Dependencies)
+			{
+				const UBlueprint* DependencyBlueprint = Dependency.Get();
+				if (DependencyBlueprint && DependencyBlueprint != Blueprint
+					&& DependencyBlueprint->BlueprintType == BPTYPE_MacroLibrary)
+				{
+					bool bAlreadyQueued = false;
+					QueuedMacroLibraries.Add(DependencyBlueprint, &bAlreadyQueued);
+					if (!bAlreadyQueued)
+					{
+						PendingMacroLibraries.Add(DependencyBlueprint);
+					}
+				}
+			}
+		};
+	QueueMacroLibraries(OutDependencies);
+
+	TSet<TWeakObjectPtr<UBlueprint>> MacroDependencies;
+	TSet<TWeakObjectPtr<UStruct>> MacroUDSDependencies;
+	while (!PendingMacroLibraries.IsEmpty())
+	{
+		const UBlueprint* MacroLibrary = PendingMacroLibraries.Pop(EAllowShrinking::No);
+		MacroDependencies.Reset();
+		MacroUDSDependencies.Reset();
+		Bridge.GatherDependencies(MacroLibrary, MacroDependencies, MacroUDSDependencies);
+		QueueMacroLibraries(MacroDependencies);
+		OutDependencies.Append(MacroDependencies);
+		OutUDSDependencies.Append(MacroUDSDependencies);
+	}
+}
+
+/**
+ * Declares the packages the compile of every blueprint in the package depends on (non-native parents, interfaces,
+ * dependency blueprints and user-defined structs), including nested blueprints such as the level script blueprint.
+ * Declared rather than tracked, so they do not depend on which process compiled the blueprint, and gathered from the
+ * graphs rather than read from UBlueprint::CachedDependencies, which can be stale while flagged up to date and holds
+ * weak pointers that a garbage collection can clear.
+ */
+static void AddBlueprintCompileDependencies(const UPackage* Package, TArray<FCookDependency>& OutDependencies)
+{
+	// The blueprint graph bridge, and blueprint and class state, are game thread only.
+	check(IsInGameThread());
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
+	const FName PackageName = Package->GetFName();
+	TArray<FName, TInlineAllocator<8>> HierarchyPackages;
+	auto AddPackageOf = [&HierarchyPackages, PackageName](const UStruct* Struct)
+		{
+			const FName StructPackage = Struct->GetPackage()->GetFName();
+			if (StructPackage != PackageName)
+			{
+				HierarchyPackages.AddUnique(StructPackage);
+			}
+		};
+	auto AddNonNativeClass = [&AddPackageOf](const UClass* Class)
+		{
+			if (Class && !Class->HasAnyClassFlags(CLASS_Native))
+			{
+				AddPackageOf(Class);
+			}
+		};
+
+	// Collected first: gathering the dependencies must not run under the UObject hash lock.
+	TArray<UBlueprint*> Blueprints;
+	GetPackageBlueprints(Package, Blueprints);
+	TSet<TWeakObjectPtr<UBlueprint>> CompileDependencies;
+	TSet<TWeakObjectPtr<UStruct>> CompileUDSDependencies;
+	for (const UBlueprint* Blueprint : Blueprints)
+	{
+		for (const UClass* Class = Blueprint->ParentClass; Class && !Class->HasAnyClassFlags(CLASS_Native);
+			Class = Class->GetSuperClass())
+		{
+			AddNonNativeClass(Class);
+		}
+		for (const FBPInterfaceDescription& InterfaceDescription : Blueprint->ImplementedInterfaces)
+		{
+			AddNonNativeClass(InterfaceDescription.Interface.Get());
+		}
+
+		CompileDependencies.Reset();
+		CompileUDSDependencies.Reset();
+		GatherBlueprintCompileDependencies(Blueprint, CompileDependencies, CompileUDSDependencies);
+		for (const TWeakObjectPtr<UBlueprint>& Dependency : CompileDependencies)
+		{
+			if (const UBlueprint* DependencyBlueprint = Dependency.Get())
+			{
+				AddNonNativeClass(DependencyBlueprint->GeneratedClass);
+			}
+		}
+		for (const TWeakObjectPtr<UStruct>& Dependency : CompileUDSDependencies)
+		{
+			if (const UStruct* Struct = Dependency.Get(); Struct && !Struct->IsNative())
+			{
+				AddPackageOf(Struct);
+			}
+		}
+	}
+
+	Algo::Sort(HierarchyPackages, FNameLexicalLess());
+	for (FName HierarchyPackage : HierarchyPackages)
+	{
+		OutDependencies.Add(FCookDependency::Package(HierarchyPackage));
 	}
 }
 
@@ -614,6 +1122,13 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		return false;
 	}
 
+	TOptional<FPackageRuleCache> RuleCacheStorage;
+	if (TargetDomainDepsCache::ShouldUseCaches())
+	{
+		RuleCacheStorage.Emplace();
+	}
+	FPackageRuleCache* RuleCache = RuleCacheStorage.GetPtrOrNull();
+
 	TArray<FCookDependency> DefaultResultDependencies;
 	// Skip the multiple reallocations for an array that grows from 0 to 128, for performance, but then
 	// reallocate according to normal TArray growth to reduce spike memory use.
@@ -621,6 +1136,12 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 
 	FName PackageName = Package->GetFName();
 	DefaultResultDependencies.Add(FCookDependency::Package(PackageName));
+	// Save only: the Save list includes the Load list anyway, and under Editor reachability every Package entry of the
+	// Load list is also stored as a runtime dependency, which these must not become.
+	if (DefaultBuildResult == BuildResult::NAME_Save)
+	{
+		AddBlueprintCompileDependencies(Package, DefaultResultDependencies);
+	}
 
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
 	FPackageBuildDependencyTracker& Tracker = FPackageBuildDependencyTracker::Get();
@@ -715,8 +1236,9 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 
 	for (FName AssetDependency : AssetDependencies)
 	{
-		FString DependencyName = AssetDependency.ToString();
-		if (!FPackageName::IsScriptPackage(DependencyName) && !AssetRegistry->DoesPackageExistOnDisk(AssetDependency))
+		TStringBuilder<256> DependencyName(InPlace, AssetDependency);
+		if (!FPackageName::IsScriptPackage(DependencyName)
+			&& !DoesPackageExistOnDisk(*AssetRegistry, AssetDependency, RuleCache))
 		{
 			DefaultResultDependencies.Add(FCookDependency::Package(AssetDependency));
 		}
@@ -771,7 +1293,7 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		}
 	}
 
-	CollectObjectRedirectDependencies(Package, DefaultResultDependencies);
+	CollectObjectRedirectDependencies(*AssetRegistry, Package, DefaultResultDependencies, RuleCache);
 
 	// Put the Dependencies we have collected onto the requested DefaultBuildResult
 	InOutResultDependencies.FindOrAdd(DefaultBuildResult).Append(MoveTemp(DefaultResultDependencies));
@@ -852,6 +1374,16 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		for (TArray<FCookDependency>::TIterator Iter(ResultDependencies); Iter; ++Iter)
 		{
 			FCookDependency& Dependency = *Iter;
+			if (Dependency.GetType() == ECookDependency::RedirectionTarget)
+			{
+				const FName CanonicalName = CanonicalizePackageNameCase(*AssetRegistry, Dependency.GetPackageName(),
+					RuleCache);
+				if (!CanonicalName.IsEqual(Dependency.GetPackageName(), ENameCase::CaseSensitive))
+				{
+					Dependency = FCookDependency::RedirectionTarget(CanonicalName);
+				}
+				continue;
+			}
 			if (Dependency.GetType() == ECookDependency::TransitiveBuild ||
 				Dependency.GetType() == ECookDependency::Package)
 			{
@@ -866,7 +1398,7 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 
 				// We do not hash dependencies to non-content packages (e.g. temp, memory, script),
 				// so remove package or transitive package dependencies to them.
-				EPackageMountPoint MountPoint = GetPackageMountPoint(DependencyName);
+				EPackageMountPoint MountPoint = GetPackageMountPoint(DependencyName, RuleCache);
 				if (MountPoint != EPackageMountPoint::Content && MountPoint != EPackageMountPoint::GeneratedContent)
 				{
 					Iter.RemoveCurrentSwap();
@@ -889,7 +1421,25 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 
 				if (MountPoint != EPackageMountPoint::GeneratedContent)
 				{
-					bool bPackageExistOnDisk = AssetRegistry->DoesPackageExistOnDisk(DependencyName);
+					bool bPackageExistOnDisk = DoesPackageExistOnDiskCanonicalizeCase(*AssetRegistry, DependencyName,
+						RuleCache);
+					if (!DependencyName.IsEqual(Dependency.GetPackageName(), ENameCase::CaseSensitive))
+					{
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
+						if (Dependency.GetType() == ECookDependency::Package)
+						{
+							Dependency = FCookDependency::Package(DependencyName);
+						}
+						else if (Dependency.IsAlsoAddRuntimeDependency())
+						{
+							Dependency = FCookDependency::TransitiveBuildAndRuntime(DependencyName);
+						}
+						else
+						{
+							Dependency = FCookDependency::TransitiveBuild(DependencyName);
+						}
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					}
 					if (!bPackageExistOnDisk)
 					{
 						TStringBuilder<256> DependencyNameStr(InPlace, DependencyName);
@@ -909,7 +1459,7 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 
 					// Package dependencies of all kinds (Runtime, Build, TransitiveBuild) also cause RedirectionTarget
 					// dependencies (only applies to non-generated packages).
-					RedirectionTargets.Add(DependencyName);
+					AddPackageNameForStorage(RedirectionTargets, DependencyName);
 				}
 
 				// Deprecated TransitiveBuildAndRuntime dependencies can also cause runtime dependencies;
@@ -936,7 +1486,7 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 			for (TArray<FName>::TIterator Iter(InOutRuntimeDependencies); Iter; ++Iter)
 			{
 				FName DependencyPackageName = *Iter;
-				EPackageMountPoint MountPoint = GetPackageMountPoint(DependencyPackageName);
+				EPackageMountPoint MountPoint = GetPackageMountPoint(DependencyPackageName, RuleCache);
 				switch (MountPoint)
 				{
 				case EPackageMountPoint::GeneratedContent:
@@ -944,7 +1494,9 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 					break;
 				case EPackageMountPoint::Content:
 					// Keep it
-					RedirectionTargets.Add(DependencyPackageName);
+					DependencyPackageName = CanonicalizePackageNameCase(*AssetRegistry, DependencyPackageName, RuleCache);
+					*Iter = DependencyPackageName;
+					AddPackageNameForStorage(RedirectionTargets, DependencyPackageName);
 					break;
 
 				// Do not add redirection dependencies for native package. Those dependencies are too wide and already
@@ -963,7 +1515,7 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		for (FName RedirectionTarget : RedirectionTargets)
 		{
 			ResultDependencies.Add(FCookDependency::RedirectionTarget(RedirectionTarget));
-			ResultDependencies.Add(UE::Cook::CreateObjectRedirectDependency(RedirectionTarget));
+			ResultDependencies.Add(GetObjectRedirectDependency(RedirectionTarget, RuleCache));
 		}
 	}
 	return true;
@@ -1380,6 +1932,76 @@ void FIncrementalCookAttachments::AppendCommitAttachments(UE::Cook::Artifact::FA
 	}
 }
 
+/**
+ * Whether a class package is generated in memory, such as a Verse package: it has no on-disk source for an incremental
+ * cook to compare, so a TransitiveBuild dependency on it would never count as unmodified.
+ */
+static bool IsInMemoryClassPackage(const UPackage* ClassPackage)
+{
+	return ClassPackage->HasAnyPackageFlags(PKG_InMemoryOnly)
+		|| FPackageName::IsVersePackage(FNameBuilder(ClassPackage->GetFName()));
+}
+
+/**
+ * Packages of the non-native class chain of every saved export: an object's cooked bytes change when any non-native
+ * ancestor changes, which a Package dependency on the class package does not see. Uses the ImportsChecker export list,
+ * so stripped objects and garbage do not count. Classes in packages generated in memory are skipped.
+ */
+static TArray<FName> GetSavedExportClassChainPackages(const UPackage* Package,
+	const FImportsCheckerData& ImportsCheckerData)
+{
+	// Class and object state is game thread only.
+	check(IsInGameThread());
+	// The walk must not add Package dependencies of its own through TObjectPtr reads of the super chain.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
+	const FName PackageName = Package->GetFName();
+	const TArray<FImportExportNode>& Exports = ImportsCheckerData.Exports;
+	// Each outer is listed before the objects inside it, and the root of every chain is the package.
+	TArray<UObject*> NodeObjects;
+	NodeObjects.SetNumZeroed(Exports.Num());
+	TSet<const UClass*> VisitedClasses;
+	TSet<FName> ClassPackages;
+	for (int32 NodeIndex = 0; NodeIndex < Exports.Num(); ++NodeIndex)
+	{
+		const FImportExportNode& Node = Exports[NodeIndex];
+		UObject* Object = nullptr;
+		if (Node.ParentId < 0)
+		{
+			Object = Node.ObjectName == PackageName ? const_cast<UPackage*>(Package) : nullptr;
+		}
+		else if (Node.ParentId < NodeIndex && NodeObjects[Node.ParentId])
+		{
+			Object = StaticFindObjectFast(UObject::StaticClass(), NodeObjects[Node.ParentId], Node.ObjectName);
+		}
+		NodeObjects[NodeIndex] = Object;
+		if (!Object || Object == Package || !IsValid(Object))
+		{
+			continue;
+		}
+		for (const UClass* Class = Object->GetClass(); Class && !Class->HasAnyClassFlags(CLASS_Native);
+			Class = Class->GetSuperClass())
+		{
+			bool bAlreadyVisited = false;
+			VisitedClasses.Add(Class, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				// Its ancestors were visited with it.
+				break;
+			}
+			const UPackage* ClassPackage = Class->GetPackage();
+			if (!IsInMemoryClassPackage(ClassPackage))
+			{
+				ClassPackages.Add(ClassPackage->GetFName());
+			}
+		}
+	}
+	ClassPackages.Remove(PackageName);
+	TArray<FName> Result = ClassPackages.Array();
+	Algo::Sort(Result, FNameLexicalLess());
+	return Result;
+}
+
 FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage* Package,
 	const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
 	bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
@@ -1391,6 +2013,15 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 	FIncrementalCookAttachments Result;
 
 	Result.CommitStatus = IPackageWriter::ECommitStatus::NotCommitted;
+
+	if (bHasSaveResult && Package)
+	{
+		TArray<FCookDependency>& SaveDependencies = InResultDependencies.FindOrAdd(BuildResult::NAME_Save);
+		for (FName ClassPackage : GetSavedExportClassChainPackages(Package, ImportsCheckerData))
+		{
+			SaveDependencies.Add(FCookDependency::TransitiveBuild(ClassPackage));
+		}
+	}
 
 	TArray<TPair<ELogVerbosity::Type, FString>> Messages;
 	Result.Artifacts = FPackageArtifacts::Collect(Package, TargetPlatform, MoveTemp(InResultDependencies),
@@ -1575,6 +2206,233 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 	}
 }
 
+namespace TargetDomainDepsCache
+{
+
+/**
+ * Types whose operator< equivalence is exactly operator==. ConsoleVariable is excluded (< is case-sensitive, == is
+ * not), and so is SettingsObject, which collection removes.
+ */
+static bool IsMergeableType(ECookDependency Type)
+{
+	switch (Type)
+	{
+	case ECookDependency::None:
+	case ECookDependency::File:
+	case ECookDependency::NativeClass:
+	case ECookDependency::Function:
+	case ECookDependency::TransitiveBuild:
+	case ECookDependency::Package:
+	case ECookDependency::Config:
+	case ECookDependency::AssetRegistryQuery:
+	case ECookDependency::RedirectionTarget:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/** Given A == B, whether everything but their values also serializes identically; operator== ignores case. */
+static bool HasIdenticalIdentity(const FCookDependency& A, const FCookDependency& B)
+{
+	switch (A.GetType())
+	{
+	case ECookDependency::None:
+		return true;
+	case ECookDependency::File:
+		return A.GetFileName().Equals(B.GetFileName(), ESearchCase::CaseSensitive);
+	case ECookDependency::NativeClass:
+		return A.GetClassPath().Equals(B.GetClassPath(), ESearchCase::CaseSensitive);
+	case ECookDependency::Function:
+	{
+		// operator== compared the argument bytes, but only when both have a contiguous view.
+		FMemoryView ArgsViewA;
+		FMemoryView ArgsViewB;
+		return A.GetFunctionArgs().TryGetRangeView(ArgsViewA) && B.GetFunctionArgs().TryGetRangeView(ArgsViewB)
+			&& A.GetFunctionName().IsEqual(B.GetFunctionName(), ENameCase::CaseSensitive);
+	}
+	case ECookDependency::TransitiveBuild:
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const bool bSameRuntimeFlag = A.IsAlsoAddRuntimeDependency() == B.IsAlsoAddRuntimeDependency();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return bSameRuntimeFlag && A.GetPackageName().IsEqual(B.GetPackageName(), ENameCase::CaseSensitive);
+	}
+	case ECookDependency::Package:
+	case ECookDependency::RedirectionTarget:
+		return A.GetPackageName().IsEqual(B.GetPackageName(), ENameCase::CaseSensitive);
+	case ECookDependency::Config:
+		// operator== compares every field, and the name fields are case-insensitive comparison ids.
+		return true;
+	default:
+		// AssetRegistryQuery filters compare names and tag values case-insensitively; not worth an exact compare.
+		return false;
+	}
+}
+
+/** operator==; the package-name types compare FName ids instead of FName::Compare's string compare. */
+static bool AreEqualDependencies(const FCookDependency& A, const FCookDependency& B)
+{
+	if (A.GetType() != B.GetType())
+	{
+		return false;
+	}
+	switch (A.GetType())
+	{
+	case ECookDependency::TransitiveBuild:
+	case ECookDependency::Package:
+	case ECookDependency::RedirectionTarget:
+		return A.GetPackageName() == B.GetPackageName();
+	default:
+		return A == B;
+	}
+}
+
+/** How the save BuildDependencySet is assembled from the save-only and load dependency lists. */
+struct FSaveMergePlan
+{
+	/** Source of each element: >= 0 is an index into the save-only list, < 0 is ~(index into the load list). */
+	TArray<int32, TInlineAllocator<512>> Sources;
+	/**
+	 * (element index, load index) of each Config tie whose two values differ. The save key pass leaves the value of an
+	 * empty-valued Config dependency unwritten, so the kept element's value can survive; see ResolveUnsetTieValues.
+	 */
+	TArray<TPair<int32, int32>, TInlineAllocator<16>> StaleValueTies;
+};
+
+static bool IsStrictlyIncreasing(TConstArrayView<FCookDependency> Dependencies)
+{
+	for (int32 Index = 1; Index < Dependencies.Num(); ++Index)
+	{
+		if (!(Dependencies[Index - 1] < Dependencies[Index]))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+/**
+ * Plans a linear merge of the sorted, deduplicated SaveOnly and Load lists that produces exactly what Append +
+ * Algo::Sort + Algo::Unique produces: both inputs strictly increasing, tied pairs identical except in value. Returns
+ * false if that cannot be proven; the caller then sorts.
+ */
+static bool TryPlanSaveMerge(TConstArrayView<FCookDependency> SaveOnly, TConstArrayView<FCookDependency> Load,
+	FSaveMergePlan& OutPlan)
+{
+	// The proof needs each input strictly increasing. The load key pass can change an identity after the sort
+	// (FCookDependency::UpdateHash sets FARFilter::bIncludeOnlyOnDiskAssets), so check rather than assume.
+	if (!IsStrictlyIncreasing(SaveOnly) || !IsStrictlyIncreasing(Load))
+	{
+		return false;
+	}
+	OutPlan.Sources.Reset(SaveOnly.Num() + Load.Num());
+	OutPlan.StaleValueTies.Reset();
+	int32 SaveIndex = 0;
+	int32 LoadIndex = 0;
+	while (SaveIndex < SaveOnly.Num() && LoadIndex < Load.Num())
+	{
+		const FCookDependency& SaveDependency = SaveOnly[SaveIndex];
+		const FCookDependency& LoadDependency = Load[LoadIndex];
+		if (!IsMergeableType(SaveDependency.GetType()) || !IsMergeableType(LoadDependency.GetType()))
+		{
+			return false;
+		}
+		if (AreEqualDependencies(SaveDependency, LoadDependency))
+		{
+			if (!HasIdenticalIdentity(SaveDependency, LoadDependency))
+			{
+				return false;
+			}
+			if (SaveDependency.GetType() == ECookDependency::Config
+				&& FMemory::Memcmp(SaveDependency.GetRawValue(), LoadDependency.GetRawValue(),
+					FCookDependency::ValueSizeInBytes) != 0)
+			{
+				OutPlan.StaleValueTies.Emplace(OutPlan.Sources.Num(), LoadIndex);
+			}
+			OutPlan.Sources.Add(SaveIndex++);
+			++LoadIndex;
+		}
+		else if (LoadDependency < SaveDependency)
+		{
+			OutPlan.Sources.Add(~LoadIndex++);
+		}
+		else
+		{
+			OutPlan.Sources.Add(SaveIndex++);
+		}
+	}
+	for (; SaveIndex < SaveOnly.Num(); ++SaveIndex)
+	{
+		if (!IsMergeableType(SaveOnly[SaveIndex].GetType()))
+		{
+			return false;
+		}
+		OutPlan.Sources.Add(SaveIndex);
+	}
+	for (; LoadIndex < Load.Num(); ++LoadIndex)
+	{
+		if (!IsMergeableType(Load[LoadIndex].GetType()))
+		{
+			return false;
+		}
+		OutPlan.Sources.Add(~LoadIndex);
+	}
+	return true;
+}
+
+/**
+ * Gives each tied Config dependency the save key pass left unwritten the value of the element Append + Algo::Sort +
+ * Algo::Unique would have kept, found by repeating the sort on copies tagged by origin.
+ */
+static void ResolveUnsetTieValues(TArray<FCookDependency>& Dependencies, const FSaveMergePlan& Plan,
+	TConstArrayView<FCookDependency> Load, TConstArrayView<int32> UnsetConfigIndices)
+{
+	TArray<TPair<int32, int32>, TInlineAllocator<16>> UnsetTies;
+	for (const TPair<int32, int32>& Tie : Plan.StaleValueTies)
+	{
+		if (Algo::BinarySearch(UnsetConfigIndices, Tie.Key) != INDEX_NONE)
+		{
+			UnsetTies.Add(Tie);
+		}
+	}
+	if (UnsetTies.IsEmpty())
+	{
+		return;
+	}
+
+	FBlake3Hash::ByteArray LoadTagBytes = {};
+	LoadTagBytes[0] = 1;
+	const FBlake3Hash LoadTag(LoadTagBytes);
+	TArray<FCookDependency> Resorted;
+	Resorted.Reserve(Dependencies.Num() + Load.Num());
+	for (int32 Index = 0; Index < Plan.Sources.Num(); ++Index)
+	{
+		if (Plan.Sources[Index] >= 0)
+		{
+			Resorted.Add_GetRef(Dependencies[Index]).SetValue(FBlake3Hash::Zero);
+		}
+	}
+	for (const FCookDependency& LoadDependency : Load)
+	{
+		Resorted.Add_GetRef(LoadDependency).SetValue(LoadTag);
+	}
+	SortDependenciesForStorage(Resorted);
+
+	for (const TPair<int32, int32>& Tie : UnsetTies)
+	{
+		FCookDependency& Kept = Dependencies[Tie.Key];
+		const int32 FirstIndex = Resorted.IndexOfByPredicate(
+			[&Kept](const FCookDependency& Candidate) { return Candidate == Kept; });
+		if (FirstIndex != INDEX_NONE && Resorted[FirstIndex].GetHashValue() == LoadTag)
+		{
+			Kept.SetValue(Load[Tie.Value].GetHashValue());
+		}
+	}
+}
+
+} // namespace TargetDomainDepsCache
+
 FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITargetPlatform* TargetPlatform,
 	FBuildResultDependenciesMap&& InResultDependencies, bool bHasSaveResult,
 	TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper, bool bGenerated,
@@ -1615,7 +2473,7 @@ FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITar
 	for (TPair<FName, TArray<FCookDependency>>& BuildResultPair : InResultDependencies)
 	{
 		TArray<FCookDependency>& ResultDependencies = BuildResultPair.Value;
-		Algo::Sort(ResultDependencies);
+		SortDependenciesForStorage(ResultDependencies);
 		ResultDependencies.SetNum(Algo::Unique(ResultDependencies));
 	}
 
@@ -1627,7 +2485,7 @@ FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITar
 	Result.IoStoreChunkId = CreatePackageDataChunkId(FPackageId::FromName(PackageName));
 
 	// Store input+collected RuntimeDependencies on the result
-	Algo::Sort(InRuntimeDependencies, FNameLexicalLess());
+	SortPackageNamesForStorage(InRuntimeDependencies);
 	InRuntimeDependencies.SetNum(Algo::Unique(InRuntimeDependencies), EAllowShrinking::Yes);
 	Result.RuntimeDependencies = MoveTemp(InRuntimeDependencies);
 
@@ -1643,15 +2501,48 @@ FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITar
 	// Copy LoadBuildDependencies onto SaveBuildDependencies
 	// TODO: Add a transitive builddependency from SaveBuildDependencies to LoadBuildDependencies rather than duplicating.
 	TArray<FCookDependency>& SaveDependencies = InResultDependencies.FindOrAdd(BuildResult::NAME_Save);
-	SaveDependencies.Append(Result.LoadBuildDependencies.GetDependencies());
-	Algo::Sort(SaveDependencies);
-	SaveDependencies.SetNum(Algo::Unique(SaveDependencies), EAllowShrinking::Yes);
+	TargetDomainDepsCache::FSaveMergePlan MergePlan;
+	const bool bMerged = TargetDomainDepsCache::ShouldUseCaches() && TargetDomainDepsCache::TryPlanSaveMerge(
+		SaveDependencies, Result.LoadBuildDependencies.GetDependencies(), MergePlan);
+	if (bMerged)
+	{
+		TConstArrayView<FCookDependency> LoadDependencyView = Result.LoadBuildDependencies.GetDependencies();
+		TArray<FCookDependency> MergedDependencies;
+		MergedDependencies.Reserve(MergePlan.Sources.Num());
+		for (int32 Source : MergePlan.Sources)
+		{
+			if (Source >= 0)
+			{
+				MergedDependencies.Add(MoveTemp(SaveDependencies[Source]));
+			}
+			else
+			{
+				MergedDependencies.Add(LoadDependencyView[~Source]);
+			}
+		}
+		SaveDependencies = MoveTemp(MergedDependencies);
+	}
+	else
+	{
+		SaveDependencies.Append(Result.LoadBuildDependencies.GetDependencies());
+		SortDependenciesForStorage(SaveDependencies);
+		SaveDependencies.SetNum(Algo::Unique(SaveDependencies), EAllowShrinking::Yes);
+	}
 
 	// Store the collected SaveDependencies on the result
 	Result.SaveBuildDependencies.SetName(BuildResult::NAME_Save);
 	Result.SaveBuildDependencies.SetNormalizedDependencies(MoveTemp(SaveDependencies));
-	FBuildDependencySet::ECurrentKeyResult CurrentKeyResult = Result.SaveBuildDependencies.TryCalculateCurrentKey(
-		PackageName, TargetPlatform, GenerationHelper, true /* bUpdateValues */, OutMessages);
+	const bool bTrackUnsetConfig = bMerged && !MergePlan.StaleValueTies.IsEmpty();
+	TArray<int32> UnsetConfigIndices;
+	FBuildDependencySet::ECurrentKeyResult CurrentKeyResult =
+		Result.SaveBuildDependencies.TryCalculateCurrentKeyInternal(PackageName, TargetPlatform, GenerationHelper,
+			true /* bUpdateValues */, OutMessages, bTrackUnsetConfig ? &UnsetConfigIndices : nullptr);
+	if (bTrackUnsetConfig && CurrentKeyResult != FBuildDependencySet::ECurrentKeyResult::Error
+		&& !UnsetConfigIndices.IsEmpty())
+	{
+		TargetDomainDepsCache::ResolveUnsetTieValues(Result.SaveBuildDependencies.Dependencies, MergePlan,
+			Result.LoadBuildDependencies.GetDependencies(), UnsetConfigIndices);
+	}
 	if (CurrentKeyResult == FBuildDependencySet::ECurrentKeyResult::Error)
 	{
 		return FPackageArtifacts();
@@ -1664,3 +2555,459 @@ FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITar
 }
 
 } // namespace UE::Cook
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace UE::Cook::PackageArtifactsTests
+{
+
+/** A compiled blueprint of ParentClass in a new transient package. Null if the editor cannot create one. */
+static UBlueprint* CreateTestBlueprint(const TCHAR* PackageName, const TCHAR* BlueprintName, UClass* ParentClass)
+{
+	UPackage* Package = CreatePackage(PackageName);
+	Package->SetFlags(RF_Transient);
+	UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
+	Factory->ParentClass = ParentClass;
+	Factory->bSkipClassPicker = true;
+	return Cast<UBlueprint>(Factory->FactoryCreateNew(UBlueprint::StaticClass(), Package, BlueprintName,
+		RF_Public | RF_Standalone | RF_Transient, nullptr, GWarn));
+}
+
+static FCookDependency WithValue(FCookDependency Dependency, const FBlake3Hash& Value)
+{
+	Dependency.SetValue(Value);
+	return Dependency;
+}
+
+static void AddExport(FImportsCheckerData& Data, FName ObjectName, int32 ParentId)
+{
+	FImportExportNode& Node = Data.Exports.AddDefaulted_GetRef();
+	Node.ObjectName = ObjectName;
+	Node.ParentId = ParentId;
+}
+
+} // namespace UE::Cook::PackageArtifactsTests
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookPackageArtifactsStorageSortTest,
+	"System.Core.Cooker.PackageArtifacts.StorageSort",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCookPackageArtifactsStorageSortTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cook;
+
+	const FName Upper(TEXT("/Game/CookerTest/Bar"));
+	const FName Lower(TEXT("/game/cookertest/bar"));
+	const FName Other(TEXT("/Game/CookerTest/Baz"));
+	if (Upper.IsEqual(Lower, ENameCase::CaseSensitive))
+	{
+		AddInfo(TEXT("FName does not preserve case in this build; spelling tie-breaks are not testable."));
+		return true;
+	}
+
+	TestTrue(TEXT("Upper-case spelling sorts first"), IsExactSpellingLess(Upper, Lower));
+	TestFalse(TEXT("Lower-case spelling does not sort first"), IsExactSpellingLess(Lower, Upper));
+	TestFalse(TEXT("A spelling is not less than itself"), IsExactSpellingLess(Upper, Upper));
+	TestTrue(TEXT("Different names use FName order"), IsPackageNameLessForStorage(Upper, Other));
+	TestTrue(TEXT("Case variants use spelling order"), IsPackageNameLessForStorage(Upper, Lower));
+
+	// Whatever the collection order, Sort + Unique keeps the same spelling.
+	for (TArray<FName> Names : { TArray<FName>{ Lower, Other, Upper }, TArray<FName>{ Upper, Other, Lower } })
+	{
+		SortPackageNamesForStorage(Names);
+		Names.SetNum(Algo::Unique(Names));
+		TestEqual(TEXT("Case variants are duplicates"), Names.Num(), 2);
+		TestTrue(TEXT("The exact-sorted-first spelling is kept"), Names[0].IsEqual(Upper, ENameCase::CaseSensitive));
+		TestEqual(TEXT("Other names keep FName order"), Names[1], Other);
+	}
+
+	auto CheckDependencies = [this, &Upper](TArray<FCookDependency> Dependencies)
+		{
+			SortDependenciesForStorage(Dependencies);
+			Dependencies.SetNum(Algo::Unique(Dependencies));
+			if (!TestEqual(TEXT("Case variants are duplicates per type"), Dependencies.Num(), 3))
+			{
+				return;
+			}
+			TestTrue(TEXT("Types keep operator< order"), Dependencies[0].GetType() == ECookDependency::File
+				&& Dependencies[1].GetType() == ECookDependency::Package
+				&& Dependencies[2].GetType() == ECookDependency::RedirectionTarget);
+			TestTrue(TEXT("Package keeps the exact-sorted-first spelling"),
+				Dependencies[1].GetPackageName().IsEqual(Upper, ENameCase::CaseSensitive));
+			TestTrue(TEXT("RedirectionTarget keeps the exact-sorted-first spelling"),
+				Dependencies[2].GetPackageName().IsEqual(Upper, ENameCase::CaseSensitive));
+		};
+	CheckDependencies({ FCookDependency::Package(Lower), FCookDependency::RedirectionTarget(Lower),
+		FCookDependency::File(TEXT("Readme.txt")), FCookDependency::Package(Upper),
+		FCookDependency::RedirectionTarget(Upper) });
+	CheckDependencies({ FCookDependency::RedirectionTarget(Upper), FCookDependency::Package(Upper),
+		FCookDependency::RedirectionTarget(Lower), FCookDependency::File(TEXT("Readme.txt")),
+		FCookDependency::Package(Lower) });
+
+	// The RedirectionTargets set keeps the exact-sorted-first spelling in either add order.
+	for (TArray<FName> Order : { TArray<FName>{ Lower, Upper }, TArray<FName>{ Upper, Lower } })
+	{
+		TSet<FName> Targets;
+		for (FName Name : Order)
+		{
+			AddPackageNameForStorage(Targets, Name);
+		}
+		TestEqual(TEXT("Set holds one spelling"), Targets.Num(), 1);
+		for (FName Name : Targets)
+		{
+			TestTrue(TEXT("Set keeps the exact-sorted-first spelling"), Name.IsEqual(Upper, ENameCase::CaseSensitive));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookPackageArtifactsSaveMergeTest,
+	"System.Core.Cooker.PackageArtifacts.SaveMerge",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCookPackageArtifactsSaveMergeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cook;
+	using namespace UE::Cook::PackageArtifactsTests;
+	using namespace UE::Cook::TargetDomainDepsCache;
+
+	const FBlake3Hash ValueA = FBlake3::HashBuffer("A", 1);
+	const FBlake3Hash ValueB = FBlake3::HashBuffer("B", 1);
+	const FName PackageA(TEXT("/Game/CookerTest/A"));
+	const FName PackageB(TEXT("/Game/CookerTest/B"));
+	const FName PackageC(TEXT("/Game/CookerTest/C"));
+	const FName ConfigFile(TEXT("Engine"));
+	const FName ConfigSection(TEXT("/Script/CookerTest.Settings"));
+	const FCookDependency ConfigA = FCookDependency::Config(ConfigFile, ConfigSection, TEXT("KeyA"));
+	const FCookDependency ConfigB = FCookDependency::Config(ConfigFile, ConfigSection, TEXT("KeyB"));
+
+	// Save-only dependencies have no values yet; load dependencies have the values the load key pass wrote.
+	TArray<FCookDependency> SaveOnly = { FCookDependency::File(TEXT("Alpha.txt")), FCookDependency::Package(PackageA),
+		FCookDependency::Package(PackageC), ConfigA };
+	TArray<FCookDependency> Load = { WithValue(FCookDependency::Package(PackageA), ValueA),
+		WithValue(FCookDependency::Package(PackageB), ValueB), WithValue(ConfigA, ValueA), WithValue(ConfigB, ValueB) };
+	SortDependenciesForStorage(SaveOnly);
+	SortDependenciesForStorage(Load);
+	TestTrue(TEXT("Sorted unique inputs are strictly increasing"),
+		IsStrictlyIncreasing(SaveOnly) && IsStrictlyIncreasing(Load));
+
+	FSaveMergePlan Plan;
+	if (!TestTrue(TEXT("Mergeable inputs produce a plan"), TryPlanSaveMerge(SaveOnly, Load, Plan)))
+	{
+		return false;
+	}
+	TArray<FCookDependency> Merged;
+	for (int32 Source : Plan.Sources)
+	{
+		Merged.Add(Source >= 0 ? SaveOnly[Source] : Load[~Source]);
+	}
+	TArray<FCookDependency> Reference = SaveOnly;
+	Reference.Append(Load);
+	SortDependenciesForStorage(Reference);
+	Reference.SetNum(Algo::Unique(Reference));
+	if (TestEqual(TEXT("Merge has the elements of Append + Sort + Unique"), Merged.Num(), Reference.Num()))
+	{
+		for (int32 Index = 0; Index < Merged.Num(); ++Index)
+		{
+			TestTrue(TEXT("Merge lists the elements in sorted order"), Merged[Index] == Reference[Index]);
+		}
+	}
+	const int32 TiedPackageIndex = Merged.IndexOfByPredicate(
+		[&PackageA](const FCookDependency& Dependency) { return Dependency == FCookDependency::Package(PackageA); });
+	const int32 TiedConfigIndex = Merged.IndexOfByPredicate(
+		[&ConfigA](const FCookDependency& Dependency) { return Dependency == ConfigA; });
+	TestTrue(TEXT("Ties keep the save-only element"), TiedPackageIndex != INDEX_NONE
+		&& Plan.Sources[TiedPackageIndex] >= 0 && TiedConfigIndex != INDEX_NONE && Plan.Sources[TiedConfigIndex] >= 0);
+	if (TestEqual(TEXT("Only Config ties with different values are stale ties"), Plan.StaleValueTies.Num(), 1))
+	{
+		TestEqual(TEXT("Stale tie element index"), Plan.StaleValueTies[0].Key, TiedConfigIndex);
+		TestEqual(TEXT("Stale tie load index"), Plan.StaleValueTies[0].Value, Load.IndexOfByKey(ConfigA));
+	}
+
+	// Fallbacks: unsorted input, a type whose < and == disagree, and a case-variant tie.
+	TArray<FCookDependency> Unsorted = { FCookDependency::Package(PackageC), FCookDependency::Package(PackageA) };
+	TestFalse(TEXT("Unsorted input falls back"), TryPlanSaveMerge(Unsorted, Load, Plan));
+	TArray<FCookDependency> WithConsoleVariable = { FCookDependency::ConsoleVariable(TEXT("r.CookerTest")) };
+	TestFalse(TEXT("ConsoleVariable falls back"), TryPlanSaveMerge(SaveOnly, WithConsoleVariable, Plan));
+	const FName PackageALower(TEXT("/game/cookertest/a"));
+	if (!PackageALower.IsEqual(PackageA, ENameCase::CaseSensitive))
+	{
+		TArray<FCookDependency> Variant = { FCookDependency::Package(PackageALower) };
+		TestFalse(TEXT("A tie of case variants falls back"), TryPlanSaveMerge(Variant, Load, Plan));
+	}
+	TestTrue(TEXT("Empty save-only list merges"), TryPlanSaveMerge(TConstArrayView<FCookDependency>(), Load, Plan));
+	TestEqual(TEXT("Empty save-only list yields the load list"), Plan.Sources.Num(), Load.Num());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookPackageArtifactsRuleCachePureTest,
+	"System.Core.Cooker.PackageArtifacts.RuleCache.PureLookups",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCookPackageArtifactsRuleCachePureTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cook;
+
+	const FName Upper(TEXT("/Game/CookerTest/Bar"));
+	const FName Lower(TEXT("/game/cookertest/bar"));
+	if (!Upper.IsEqual(Lower, ENameCase::CaseSensitive))
+	{
+		TestTrue(TEXT("Exact-name keys differ by case"), GetExactNameKey(Upper) != GetExactNameKey(Lower));
+	}
+	TestTrue(TEXT("Exact-name keys differ by number"), GetExactNameKey(FName(TEXT("/Game/CookerTest/Bar"), 1))
+		!= GetExactNameKey(FName(TEXT("/Game/CookerTest/Bar"), 2)));
+
+	FPackageRuleCache Cache;
+	for (const TCHAR* Name : { TEXT("/Script/Engine"), TEXT("/Temp/CookerTest/Pkg"), TEXT("/Memory/CookerTest"),
+		TEXT("/Engine/Transient"), TEXT("/Game/CookerTest/Map"), TEXT("/Game/CookerTest/Map/_Generated_/Cell"),
+		TEXT("NotAPackage") })
+	{
+		const FName PackageName(Name);
+		const EPackageMountPoint Expected = GetPackageMountPoint(PackageName);
+		TestTrue(Name, Cache.GetMountPoint(PackageName) == Expected && Cache.GetMountPoint(PackageName) == Expected
+			&& GetPackageMountPoint(PackageName, &Cache) == Expected && GetPackageMountPoint(PackageName, nullptr) == Expected);
+	}
+
+	const FCookDependency Cached = Cache.GetObjectRedirectDependency(Upper);
+	TestTrue(TEXT("Cached object-redirect dependency is stable"), Cached == Cache.GetObjectRedirectDependency(Upper));
+	TestTrue(TEXT("Cached object-redirect dependency equals the uncached one"),
+		Cached == CreateObjectRedirectDependency(Upper) && Cached == GetObjectRedirectDependency(Upper, nullptr)
+		&& Cached == GetObjectRedirectDependency(Upper, &Cache));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookPackageArtifactsRuleCacheExistsTest,
+	"System.Core.Cooker.PackageArtifacts.RuleCache.ExistsOnDisk",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCookPackageArtifactsRuleCacheExistsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cook;
+
+	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+	if (!AssetRegistry)
+	{
+		AddInfo(TEXT("No AssetRegistry; skipped."));
+		return true;
+	}
+	FPackageRuleCache Cache;
+	const FName Missing(TEXT("/Game/CookerTest/CookPackageArtifactsTest_DoesNotExist"));
+	FName Spelling;
+	TestFalse(TEXT("Missing package"), Cache.DoesPackageExistOnDisk(*AssetRegistry, Missing));
+	TestFalse(TEXT("Missing package, cached"), Cache.DoesPackageExistOnDisk(*AssetRegistry, Missing, &Spelling));
+	TestTrue(TEXT("Missing package has no spelling"), Spelling.IsNone());
+	FName Name = Missing;
+	TestFalse(TEXT("Missing package does not canonicalize"),
+		DoesPackageExistOnDiskCanonicalizeCase(*AssetRegistry, Name, &Cache));
+	TestEqual(TEXT("Missing package keeps its spelling"), Name, Missing);
+	TestEqual(TEXT("Missing package keeps its spelling, uncached"),
+		CanonicalizePackageNameCase(*AssetRegistry, Missing, nullptr), Missing);
+
+	// A package the registry knows is renamed to its on-disk spelling, cached or not.
+	const FName Exact(TEXT("/Engine/EngineMaterials/DefaultMaterial"));
+	const FName Variant(TEXT("/engine/enginematerials/defaultmaterial"));
+	if (!AssetRegistry->DoesPackageExistOnDisk(Exact) || Variant.IsEqual(Exact, ENameCase::CaseSensitive))
+	{
+		AddInfo(TEXT("DefaultMaterial not in the AssetRegistry or FName not case-preserving; spelling checks skipped."));
+	}
+	else
+	{
+		TestTrue(TEXT("Cached canonicalization"),
+			CanonicalizePackageNameCase(*AssetRegistry, Variant, &Cache).IsEqual(Exact, ENameCase::CaseSensitive));
+		TestTrue(TEXT("Uncached canonicalization"),
+			CanonicalizePackageNameCase(*AssetRegistry, Variant, nullptr).IsEqual(Exact, ENameCase::CaseSensitive));
+		// An entry recorded without the spelling is upgraded when the spelling is asked for.
+		FPackageRuleCache Upgraded;
+		TestTrue(TEXT("Exists, no spelling asked"), Upgraded.DoesPackageExistOnDisk(*AssetRegistry, Variant));
+		TestTrue(TEXT("Exists, spelling asked"), Upgraded.DoesPackageExistOnDisk(*AssetRegistry, Variant, &Spelling));
+		TestTrue(TEXT("Upgraded entry has the spelling"), Spelling.IsEqual(Exact, ENameCase::CaseSensitive));
+	}
+
+	// A state change resets the existence cache; results are the same after a fresh query.
+	TargetDomainDepsCache::BumpStateEpoch();
+	TestFalse(TEXT("Missing package after a state change"), Cache.DoesPackageExistOnDisk(*AssetRegistry, Missing));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookPackageArtifactsClassChainTest,
+	"System.Core.Cooker.PackageArtifacts.ClassChainDependencies",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCookPackageArtifactsClassChainTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cook;
+	using namespace UE::Cook::PackageArtifactsTests;
+
+	UBlueprint* ParentBlueprint = CreateTestBlueprint(TEXT("/Temp/CookPackageArtifactsTest/ParentBP"), TEXT("ParentBP"),
+		AActor::StaticClass());
+	if (!ParentBlueprint || !ParentBlueprint->GeneratedClass)
+	{
+		AddError(TEXT("Could not create a blueprint of AActor."));
+		return false;
+	}
+	UBlueprint* ChildBlueprint = CreateTestBlueprint(TEXT("/Temp/CookPackageArtifactsTest/ChildBP"), TEXT("ChildBP"),
+		ParentBlueprint->GeneratedClass);
+	if (!ChildBlueprint || !ChildBlueprint->GeneratedClass)
+	{
+		AddError(TEXT("Could not create a child blueprint."));
+		return false;
+	}
+	const FName ParentPackageName = ParentBlueprint->GetPackage()->GetFName();
+	const FName ChildPackageName = ChildBlueprint->GetPackage()->GetFName();
+
+	// Saved exports: an instance of the child class and a native object. The class chain of the instance is recorded,
+	// in lexical order; the native object contributes nothing.
+	UPackage* InstancePackage = CreatePackage(TEXT("/Temp/CookPackageArtifactsTest/Instances"));
+	InstancePackage->SetFlags(RF_Transient);
+	UObject* Instance = NewObject<UObject>(InstancePackage, ChildBlueprint->GeneratedClass, TEXT("ChildInstance"),
+		RF_Transient);
+	UObject* NativeInstance = NewObject<UObjectRedirector>(InstancePackage, TEXT("NativeInstance"), RF_Transient);
+	FImportsCheckerData Exports;
+	AddExport(Exports, InstancePackage->GetFName(), -1);
+	AddExport(Exports, Instance->GetFName(), 0);
+	AddExport(Exports, NativeInstance->GetFName(), 0);
+	TArray<FName> ClassPackages = GetSavedExportClassChainPackages(InstancePackage, Exports);
+	if (TestEqual(TEXT("Both blueprint packages are recorded"), ClassPackages.Num(), 2))
+	{
+		TestEqual(TEXT("Child package first"), ClassPackages[0], ChildPackageName);
+		TestEqual(TEXT("Parent package second"), ClassPackages[1], ParentPackageName);
+	}
+
+	// Only listed exports count.
+	FImportsCheckerData PackageOnly;
+	AddExport(PackageOnly, InstancePackage->GetFName(), -1);
+	TestEqual(TEXT("No exports, no class packages"),
+		GetSavedExportClassChainPackages(InstancePackage, PackageOnly).Num(), 0);
+
+	// The saving package itself is excluded: the child class default object depends only on the parent's package.
+	FImportsCheckerData ChildExports;
+	AddExport(ChildExports, ChildPackageName, -1);
+	AddExport(ChildExports, ChildBlueprint->GeneratedClass->GetDefaultObject()->GetFName(), 0);
+	ClassPackages = GetSavedExportClassChainPackages(ChildBlueprint->GetPackage(), ChildExports);
+	TestTrue(TEXT("Own package excluded, parent package recorded"),
+		ClassPackages.Num() == 1 && ClassPackages[0] == ParentPackageName);
+
+	// A class in a package generated in memory, such as a Verse package, is skipped, and its ancestors still count.
+	UPackage* ChildPackage = ChildBlueprint->GetPackage();
+	const bool bChildWasNewlyCreated = ChildPackage->HasAnyPackageFlags(PKG_NewlyCreated);
+	ChildPackage->SetPackageFlags(PKG_NewlyCreated);
+	ClassPackages = GetSavedExportClassChainPackages(InstancePackage, Exports);
+	if (!bChildWasNewlyCreated)
+	{
+		ChildPackage->ClearPackageFlags(PKG_NewlyCreated);
+	}
+	TestTrue(TEXT("In-memory class package skipped, parent package recorded"),
+		ClassPackages.Num() == 1 && ClassPackages[0] == ParentPackageName);
+
+	// Blueprint compile dependencies: the child's package depends on the parent's; a blueprint of a native class
+	// declares nothing.
+	TArray<FCookDependency> ChildDependencies;
+	AddBlueprintCompileDependencies(ChildBlueprint->GetPackage(), ChildDependencies);
+	TestTrue(TEXT("Child declares the parent package"),
+		ChildDependencies.Contains(FCookDependency::Package(ParentPackageName)));
+	TestFalse(TEXT("Child does not declare itself"),
+		ChildDependencies.Contains(FCookDependency::Package(ChildPackageName)));
+	TArray<FCookDependency> ParentDependencies;
+	AddBlueprintCompileDependencies(ParentBlueprint->GetPackage(), ParentDependencies);
+	TestEqual(TEXT("Native parent declares nothing"), ParentDependencies.Num(), 0);
+
+	// The declared dependencies come from the graphs, not from UBlueprint::CachedDependencies, which is left as it
+	// was: a stale cache flagged up to date adds nothing, and an out-of-date cache is neither filled nor flagged.
+	UBlueprint* StaleBlueprint = CreateTestBlueprint(TEXT("/Temp/CookPackageArtifactsTest/StaleBP"), TEXT("StaleBP"),
+		AActor::StaticClass());
+	if (TestNotNull(TEXT("Stale dependency blueprint"), StaleBlueprint))
+	{
+		const TSet<TWeakObjectPtr<UBlueprint>> SavedCachedDependencies = ChildBlueprint->CachedDependencies;
+		const bool bSavedCachedDependenciesUpToDate = ChildBlueprint->bCachedDependenciesUpToDate;
+
+		ChildBlueprint->CachedDependencies.Reset();
+		ChildBlueprint->CachedDependencies.Add(MakeWeakObjectPtr(StaleBlueprint));
+		ChildBlueprint->bCachedDependenciesUpToDate = true;
+		TArray<FCookDependency> StaleCacheDependencies;
+		AddBlueprintCompileDependencies(ChildBlueprint->GetPackage(), StaleCacheDependencies);
+		TestTrue(TEXT("A stale cache does not change the declared dependencies"),
+			StaleCacheDependencies == ChildDependencies);
+		TestTrue(TEXT("A stale cache is left as it was"), ChildBlueprint->CachedDependencies.Num() == 1
+			&& ChildBlueprint->CachedDependencies.Contains(MakeWeakObjectPtr(StaleBlueprint)));
+
+		ChildBlueprint->CachedDependencies.Reset();
+		ChildBlueprint->bCachedDependenciesUpToDate = false;
+		TArray<FCookDependency> OutOfDateCacheDependencies;
+		AddBlueprintCompileDependencies(ChildBlueprint->GetPackage(), OutOfDateCacheDependencies);
+		TestTrue(TEXT("An out-of-date cache does not change the declared dependencies"),
+			OutOfDateCacheDependencies == ChildDependencies);
+		TestTrue(TEXT("An out-of-date cache is neither filled nor flagged"),
+			ChildBlueprint->CachedDependencies.IsEmpty() && !ChildBlueprint->bCachedDependenciesUpToDate);
+
+		ChildBlueprint->CachedDependencies = SavedCachedDependencies;
+		ChildBlueprint->bCachedDependenciesUpToDate = bSavedCachedDependenciesUpToDate;
+	}
+
+	Instance->MarkAsGarbage();
+	NativeInstance->MarkAsGarbage();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookPackageArtifactsLevelScriptBlueprintTest,
+	"System.Core.Cooker.PackageArtifacts.LevelScriptBlueprintDependencies",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCookPackageArtifactsLevelScriptBlueprintTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cook;
+	using namespace UE::Cook::PackageArtifactsTests;
+
+	if (!GEditorKismetUtilsProvider)
+	{
+		AddError(TEXT("GEditorKismetUtilsProvider is unavailable."));
+		return false;
+	}
+
+	// Unique names, so that a rerun in the same session does not replace the objects of the previous run.
+	const FString Suffix = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UBlueprint* ParentBlueprint = CreateTestBlueprint(
+		*FString::Printf(TEXT("/Temp/CookPackageArtifactsTest/LevelScriptParentBP_%s"), *Suffix),
+		TEXT("LevelScriptParentBP"), ALevelScriptActor::StaticClass());
+	if (!ParentBlueprint || !ParentBlueprint->GeneratedClass)
+	{
+		AddError(TEXT("Could not create a blueprint of ALevelScriptActor."));
+		return false;
+	}
+	const FName ParentPackageName = ParentBlueprint->GetPackage()->GetFName();
+
+	// A map package: a world, its persistent level, and a level script blueprint outered to the level and named after
+	// the package, as ULevel::GetLevelScriptBlueprint creates it.
+	UPackage* MapPackage = CreatePackage(*FString::Printf(TEXT("/Temp/CookPackageArtifactsTest/Map_%s"), *Suffix));
+	MapPackage->SetFlags(RF_Transient);
+	const FName MapName(FPackageName::GetShortName(MapPackage->GetFName()));
+	UWorld* World = NewObject<UWorld>(MapPackage, MapName);
+	World->WorldType = EWorldType::Inactive;
+	ULevel* Level = NewObject<ULevel>(World, TEXT("PersistentLevel"));
+	World->PersistentLevel = Level;
+	Level->OwningWorld = World;
+	ULevelScriptBlueprint* LevelScriptBlueprint = Cast<ULevelScriptBlueprint>(
+		GEditorKismetUtilsProvider->CreateBlueprint(ParentBlueprint->GeneratedClass, Level, MapName, BPTYPE_LevelScript,
+			ULevelScriptBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass()));
+	if (!LevelScriptBlueprint || !LevelScriptBlueprint->GeneratedClass)
+	{
+		AddError(TEXT("Could not create a level script blueprint."));
+		return false;
+	}
+	LevelScriptBlueprint->ClearFlags(RF_Standalone);
+	Level->LevelScriptBlueprint = LevelScriptBlueprint;
+
+	// The level script blueprint is not a top-level object, but it is found and its compile dependencies are declared.
+	TArray<UBlueprint*> Blueprints;
+	GetPackageBlueprints(MapPackage, Blueprints);
+	TestTrue(TEXT("The level script blueprint is the map's only blueprint"),
+		Blueprints.Num() == 1 && Blueprints[0] == LevelScriptBlueprint);
+	TArray<FCookDependency> MapDependencies;
+	AddBlueprintCompileDependencies(MapPackage, MapDependencies);
+	TestTrue(TEXT("The map declares the level script blueprint's parent package"),
+		MapDependencies.Contains(FCookDependency::Package(ParentPackageName)));
+	TestFalse(TEXT("The map does not declare itself"),
+		MapDependencies.Contains(FCookDependency::Package(MapPackage->GetFName())));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

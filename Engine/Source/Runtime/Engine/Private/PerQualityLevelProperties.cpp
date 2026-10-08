@@ -9,7 +9,14 @@
 #include "PlatformInfo.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/CachedConfigReads.h"
+#include "Misc/Optional.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/StringBuilder.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
 #endif
 
 
@@ -98,30 +105,29 @@ namespace QualityLevelProperty
 		return EnginePlatforms;
 	}
 
-	FSupportedQualityLevelArray PerPlatformOverrideMapping(FString& InPlatformName, UObject* RequestingAsset)
-	{
-		FSupportedQualityLevelArray* CachedMappingQualitLevelInfo = nullptr;
-		{
-			FScopeLock ScopeLock(&MappingCriticalSection);
-			CachedMappingQualitLevelInfo = CachedPerPlatformToQualityLevels.Find(InPlatformName);
-			if (CachedMappingQualitLevelInfo)
-			{
-				return *CachedMappingQualitLevelInfo;
-			}
-		}
+#if UE_WITH_CONFIG_TRACKING && UE_WITH_PACKAGE_ACCESS_TRACKING
+	/** The PerPlatformOverrideMapping platform entries requested by assets of each package. Guarded by MappingCriticalSection. */
+	static TMap<FName, TArray<FName>> PerPlatformOverrideMappingPackages;
+#endif
 
+	/**
+	 * Reads [SystemSettings] QualityLevelMapping from the Engine ini of every engine platform that InOutPlatformName
+	 * names. When InOutPlatformName is a single platform it is changed to that platform's ini platform name.
+	 */
+	static FSupportedQualityLevelArray ReadPerPlatformOverrideMapping(FString& InOutPlatformName, UObject* RequestingAsset, bool bLogWarnings)
+	{
 		// Platform (group) names
 		const TArray<FName>& PlatformGroupNameArray = PlatformInfo::GetAllPlatformGroupNames();
 		TArray<FName> EnginePlatforms;
 
-		bool bIsPlatformGroup = PlatformGroupNameArray.Contains(FName(*InPlatformName));
+		bool bIsPlatformGroup = PlatformGroupNameArray.Contains(FName(*InOutPlatformName));
 		if (bIsPlatformGroup)
 		{
 			// get all the platforms from that group
 			for (const FDataDrivenPlatformInfo* DataDrivenPlatformInfo : FDataDrivenPlatformInfoRegistry::GetSortedPlatformInfos(EPlatformInfoType::TruePlatformsOnly))
 			{
 				// gather all platform related to the platform group
-				if (DataDrivenPlatformInfo->PlatformGroupName == FName(*InPlatformName))
+				if (DataDrivenPlatformInfo->PlatformGroupName == FName(*InOutPlatformName))
 				{
 					EnginePlatforms.AddUnique(DataDrivenPlatformInfo->IniPlatformName);
 				}
@@ -129,13 +135,13 @@ namespace QualityLevelProperty
 		}
 		else
 		{
-			FName PlatformFName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(FName(InPlatformName)).IniPlatformName;
+			FName PlatformFName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(FName(InOutPlatformName)).IniPlatformName;
 			if (!PlatformFName.IsNone())
 			{
-				InPlatformName = PlatformFName.ToString();
+				InOutPlatformName = PlatformFName.ToString();
 			}
 
-			EnginePlatforms.AddUnique(FName(*InPlatformName));
+			EnginePlatforms.AddUnique(FName(*InOutPlatformName));
 		}
 
 		FSupportedQualityLevelArray QualityLevels;
@@ -152,7 +158,7 @@ namespace QualityLevelProperty
 				int32 Value = FNameToQualityLevel(FName(*MappingStr));
 				if (Value == INDEX_NONE)
 				{
-					UE_LOGF(LogCore, Warning, "Bad QualityLevelMapping input value in %lsEngine.ini. "
+					UE_CLOGF(bLogWarnings, LogCore, Warning, "Bad QualityLevelMapping input value in %lsEngine.ini. "
 						"Needs to be one of [low,medium,high,epic,cinematic].",
 						*EnginePlatformName.ToString());
 					continue;
@@ -161,19 +167,90 @@ namespace QualityLevelProperty
 			}
 			else
 			{
-				UE_LOGF(LogCore, Warning, "Didn't find QualityLevelMapping in %lsEngine.ini, for platform %ls that was requested by %ls. "
+				UE_CLOGF(bLogWarnings, LogCore, Warning, "Didn't find QualityLevelMapping in %lsEngine.ini, for platform %ls that was requested by %ls. "
 					"Need to define QualityLevelMapping under the [SystemSettings] section. All perplatform MinLOD will not be converted to PerQuality.",
 					*EnginePlatformName.ToString(), *EnginePlatformName.ToString(),
 					(RequestingAsset ? *RequestingAsset->GetPathName() : TEXT("<Unknown>")));
 			}
 		}
 
+		return QualityLevels;
+	}
+
+	FSupportedQualityLevelArray PerPlatformOverrideMapping(FString& InPlatformName, UObject* RequestingAsset)
+	{
+		{
+			FScopeLock ScopeLock(&MappingCriticalSection);
+#if UE_WITH_CONFIG_TRACKING && UE_WITH_PACKAGE_ACCESS_TRACKING
+			// The mapping is a cook dependency of the requesting asset's package. Its reads are provided when that package
+			// is saved (ProvidePerPlatformOverrideMappingReads) rather than here, where the package in scope depends on
+			// whether the asset finished PostLoad on a worker thread or was forced to finish by another package.
+			if (RequestingAsset)
+			{
+				PerPlatformOverrideMappingPackages.FindOrAdd(RequestingAsset->GetPackage()->GetFName()).AddUnique(FName(*InPlatformName));
+			}
+#endif
+			if (const FSupportedQualityLevelArray* CachedMappingQualitLevelInfo = CachedPerPlatformToQualityLevels.Find(InPlatformName))
+			{
+				return *CachedMappingQualitLevelInfo;
+			}
+		}
+
+		FSupportedQualityLevelArray QualityLevels;
+		{
+			// Record nothing for the package in scope; see ProvidePerPlatformOverrideMappingReads.
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+			QualityLevels = ReadPerPlatformOverrideMapping(InPlatformName, RequestingAsset, true /* bLogWarnings */);
+		}
+
 		// Cache the Scalability setting for this platform
 		{
 			FScopeLock ScopeLock(&MappingCriticalSection);
-			CachedMappingQualitLevelInfo = &CachedPerPlatformToQualityLevels.Add(InPlatformName, QualityLevels);
-			return *CachedMappingQualitLevelInfo;
+			return CachedPerPlatformToQualityLevels.Add(InPlatformName, QualityLevels);
 		}
+	}
+
+	/**
+	 * Call while the package in scope is cooked (its save or BeginCacheForCookedPlatformData): if assets of that package
+	 * used PerPlatformOverrideMapping, reads the mapping again so the config tracker records it as a dependency of the
+	 * package for the target platform in scope. Does nothing after the first call per package and platform.
+	 */
+	static void ProvidePerPlatformOverrideMappingReads()
+	{
+#if UE_WITH_CONFIG_TRACKING && UE_WITH_PACKAGE_ACCESS_TRACKING
+		if (!UE::ConfigAccessTracking::IsConfigReadTrackingActive())
+		{
+			return;
+		}
+		const PackageAccessTracking_Private::FTrackedData* ScopeData =
+			PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+		if (!ScopeData || ScopeData->PackageName.IsNone())
+		{
+			return;
+		}
+
+		TArray<FName> PlatformEntries;
+		{
+			FScopeLock ScopeLock(&MappingCriticalSection);
+			const TArray<FName>* PackagePlatformEntries = PerPlatformOverrideMappingPackages.Find(ScopeData->PackageName);
+			if (!PackagePlatformEntries)
+			{
+				return;
+			}
+			PlatformEntries = *PackagePlatformEntries;
+		}
+
+		static const FName CacheKey(TEXT("PerPlatformOverrideMapping"));
+		if (!UE::ConfigAccessTracking::ShouldProvideCachedConfigReadsByName(CacheKey))
+		{
+			return;
+		}
+		for (FName PlatformEntry : PlatformEntries)
+		{
+			FString PlatformName = PlatformEntry.ToString();
+			ReadPerPlatformOverrideMapping(PlatformName, nullptr, false /* bLogWarnings */);
+		}
+#endif
 	}
 
 	template<typename StructType, typename ValueType>
@@ -193,8 +270,17 @@ namespace QualityLevelProperty
 }
 
 #if WITH_EDITOR
-static TMap<FString, FSupportedQualityLevelArray> GSupportedQualityLevels;
 static FCriticalSection GCookCriticalSection;
+
+struct FCachedSupportedQualityLevels
+{
+	FSupportedQualityLevelArray QualityLevels;
+#if UE_WITH_CONFIG_TRACKING
+	/** Config reads of the computation, replayed for every later package that uses the cached value. */
+	TSharedPtr<const UE::ConfigAccessTracking::FRecordedConfigReads> ConfigReads;
+#endif
+};
+static TMap<FString, FCachedSupportedQualityLevels> GCachedSupportedQualityLevels;
 
 template<typename StructType, typename ValueType, EName _BasePropertyName>
 void FPerQualityLevelProperty<StructType, ValueType, _BasePropertyName>::ConvertQualityLevelData(const TMap<FName, ValueType>& PlaformData, const TMultiMap<FName, FName>& PerPlatformToQualityLevel, ValueType Default)
@@ -266,16 +352,43 @@ FSupportedQualityLevelArray FPerQualityLevelProperty<StructType, ValueType, _Bas
 	const FString PlatformNameStr = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(FName(InPlatformName)).IniPlatformName.ToString();
 	InPlatformName = *PlatformNameStr;
 
-	FSupportedQualityLevelArray* CachedCookingQualitLevelInfo = nullptr;
 	FString UniqueName = FString(InPlatformName) + CVarName;
+#if UE_WITH_CONFIG_TRACKING
+	// Cooks record config reads per package; a cache hit must hand the computation's reads to the calling package.
+	const bool bProvideConfigReads = UE::ConfigAccessTracking::ShouldProvideCachedConfigReads(
+		WriteToString<256>(TEXTVIEW("SupportedQualityLevels:"), UniqueName));
+	TSharedPtr<const UE::ConfigAccessTracking::FRecordedConfigReads> CachedConfigReads;
+#endif
 	{
 		FScopeLock ScopeLock(&GCookCriticalSection);
-		CachedCookingQualitLevelInfo = GSupportedQualityLevels.Find(UniqueName);
-		if (CachedCookingQualitLevelInfo)
+		if (const FCachedSupportedQualityLevels* Cached = GCachedSupportedQualityLevels.Find(UniqueName))
 		{
-			return *CachedCookingQualitLevelInfo;
+#if UE_WITH_CONFIG_TRACKING
+			if (!bProvideConfigReads)
+			{
+				return Cached->QualityLevels;
+			}
+			CachedConfigReads = Cached->ConfigReads;
+#else
+			return Cached->QualityLevels;
+#endif
 		}
 	}
+#if UE_WITH_CONFIG_TRACKING
+	if (CachedConfigReads && CachedConfigReads->TryReplay())
+	{
+		FScopeLock ScopeLock(&GCookCriticalSection);
+		return GCachedSupportedQualityLevels.FindChecked(UniqueName).QualityLevels;
+	}
+	// Not cached yet, or its reads cannot be replayed: compute, recording the reads for later packages.
+	TSharedPtr<UE::ConfigAccessTracking::FRecordedConfigReads> RecordedConfigReads;
+	TOptional<UE::ConfigAccessTracking::FConfigReadRecorder> ConfigReadRecorder;
+	if (UE::ConfigAccessTracking::IsConfigReadTrackingActive())
+	{
+		RecordedConfigReads = MakeShared<UE::ConfigAccessTracking::FRecordedConfigReads>();
+		ConfigReadRecorder.Emplace(*RecordedConfigReads);
+	}
+#endif
 
 	FSupportedQualityLevelArray CookingQualitLevelInfo;
 
@@ -332,11 +445,22 @@ FSupportedQualityLevelArray FPerQualityLevelProperty<StructType, ValueType, _Bas
 		}
 	}
 
+#if UE_WITH_CONFIG_TRACKING
+	ConfigReadRecorder.Reset();
+#endif
+
 	// Cache the Scalability setting for this platform
 	{
 		FScopeLock ScopeLock(&GCookCriticalSection);
-		CachedCookingQualitLevelInfo = &GSupportedQualityLevels.Add(UniqueName, CookingQualitLevelInfo);
-		return *CachedCookingQualitLevelInfo;
+		FCachedSupportedQualityLevels& Cached = GCachedSupportedQualityLevels.FindOrAdd(UniqueName);
+		Cached.QualityLevels = CookingQualitLevelInfo;
+#if UE_WITH_CONFIG_TRACKING
+		if (RecordedConfigReads)
+		{
+			Cached.ConfigReads = MoveTemp(RecordedConfigReads);
+		}
+#endif
+		return Cached.QualityLevels;
 	}
 }
 
@@ -452,6 +576,7 @@ void FPerQualityLevelProperty<StructType, ValueType, _BasePropertyName>::StreamA
 			This->SavedValue = MakePimpl<QualityLevelProperty::FSavedData<ValueType>, EPimplPtrMode::DeepCopy>();
 			QualityLevelProperty::SaveQualityLevel(*This, *This->SavedValue);
 
+			QualityLevelProperty::ProvidePerPlatformOverrideMappingReads();
 			const FDataDrivenPlatformInfo& PlatformInfo = Ar.CookingTarget()->GetPlatformInfo();
 			This->StripQualityLevelForCooking(*(PlatformInfo.IniPlatformName.ToString()));
 
@@ -489,6 +614,7 @@ void FPerQualityLevelProperty<StructType, ValueType, _BasePropertyName>::StreamS
 	if (UnderlyingArchive.IsCooking())
 	{
 		bCooked = true;
+		QualityLevelProperty::ProvidePerPlatformOverrideMappingReads();
 		This->StripQualityLevelForCooking(*(UnderlyingArchive.CookingTarget()->GetPlatformInfo().IniPlatformName.ToString()));
 	}
 #endif

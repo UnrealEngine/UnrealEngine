@@ -1332,12 +1332,16 @@ void verse::material::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>
 		}
 	}
 
-	// Ideally the decal would also use the FObjectCache, but just to unblock this problem we are looping on all decals here directly
-	for (UDecalComponent* DecalComp : TObjectRange<UDecalComponent>())
+	// Skipped when no material was reinstanced, so unrelated reinstancing does not resolve every loaded decal's material.
+	if (!NewMaterialInterfaces.IsEmpty())
 	{
-		if (NewMaterialInterfaces.Contains(DecalComp->GetDecalMaterial()))
+		// Ideally the decal would also use the FObjectCache, but just to unblock this problem we are looping on all decals here directly
+		for (UDecalComponent* DecalComp : TObjectRange<UDecalComponent>())
 		{
-			DecalComp->MarkRenderStateDirty();
+			if (NewMaterialInterfaces.Contains(DecalComp->GetDecalMaterial()))
+			{
+				DecalComp->MarkRenderStateDirty();
+			}
 		}
 	}
 }

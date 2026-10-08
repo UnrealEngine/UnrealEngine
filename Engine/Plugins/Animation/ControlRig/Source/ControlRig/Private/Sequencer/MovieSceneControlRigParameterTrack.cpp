@@ -19,6 +19,8 @@
 #include "ControlRigComponent.h"
 #include "ControlRigObjectBinding.h"
 #include "IControlRigObjectBinding.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -1048,6 +1050,9 @@ void UMovieSceneControlRigParameterTrack::HandlePackageDone(const FEndLoadPackag
 	// before reconstruction to avoid infinite loop
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
 
+	// Deferred PostLoad tail of the owning sequence: record on its package, not on the package whose end-load
+	// broadcast ran it.
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_PostLoad);
 	// Only reconstruct in case it is not a native ControlRig class
 	ReconstructControlRig();	
 }

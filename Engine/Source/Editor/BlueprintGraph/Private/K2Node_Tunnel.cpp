@@ -14,6 +14,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/WildcardNodeUtils.h"
 #include "Math/UnrealMathSSE.h"
+#include "Misc/CachedConfigReads.h"
 #include "Templates/Casts.h"
 #include "Templates/Function.h"
 #include "UObject/WeakObjectPtr.h"
@@ -283,6 +284,7 @@ bool UK2Node_Tunnel::ModifyUserDefinedPinDefaultValue(TSharedPtr<FUserPinInfo> P
 bool UK2Node_Tunnel::ShouldDoSmartWildcardInference()
 {
 	static const FBoolConfigValueHelper bUseSimpleWildcardInference(TEXT("Blueprints"), TEXT("bUseSimpleWildcardInference"), GEngineIni);
+	UE_PROVIDE_CACHED_CONFIG_VALUE_READ(TEXT("Blueprints"), TEXT("bUseSimpleWildcardInference"), GEngineIni);
 	return !bUseSimpleWildcardInference;
 }
 

@@ -30,7 +30,10 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SplineComponent)
 
 #if WITH_EDITOR
+#include "Cooker/CookEvents.h"
 #include "Editor/IEditorConfigProvider.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #endif
 
 #define SPLINE_FAST_BOUNDS_CALCULATION 0
@@ -861,7 +864,9 @@ void USplineComponent::OnRegister()
 	if (GetWorld() && !GetWorld()->IsGameWorld())
 	{
 		// Make sure the assigned TSoftObjectPtr material is loaded by that point so that we can create proxy render side.
-		FCookLoadScope CookLoadScope(ECookLoadType::UsedInGame);
+		// Only the first package per process would record this load; OnCookEvent declares the materials for every spline instead.
+		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
+		UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
 		(void)LineMaterial.LoadSynchronous();
 		(void)PointMaterial.LoadSynchronous();
 	}
@@ -4474,6 +4479,26 @@ void USplineComponent::PostTransacted(const FTransactionObjectEvent& Transaction
 	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
 	{
 		PostSplineChanged();
+	}
+}
+
+void USplineComponent::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		// CreateSceneProxy draws with these in game.
+		const FSoftObjectPath LineMaterialPath = LineMaterial.ToSoftObjectPath();
+		const FSoftObjectPath PointMaterialPath = PointMaterial.ToSoftObjectPath();
+		if (!LineMaterialPath.IsNull())
+		{
+			CookContext.AddRuntimeDependency(LineMaterialPath);
+		}
+		if (!PointMaterialPath.IsNull() && PointMaterialPath != LineMaterialPath)
+		{
+			CookContext.AddRuntimeDependency(PointMaterialPath);
+		}
 	}
 }
 #endif

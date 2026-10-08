@@ -6,6 +6,7 @@
 #include "Containers/EnumAsByte.h"
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/CookDependency.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
@@ -31,6 +32,7 @@
 #include "Misc/Attribute.h"
 #include "Misc/IFilter.h"
 #include "Misc/Optional.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Algo/Transform.h"
 #include "Algo/RemoveIf.h"
@@ -967,7 +969,12 @@ void UDataLayerEditorSubsystem::InitializeNewActorDataLayers(AActor* Actor)
 	// update general actor visibility
 	bool bActorModified = false;
 	bool bActorSelectionChanged = false;
-	UpdateActorVisibility(Actor, bActorSelectionChanged, bActorModified, /*bActorNotifySelectionChange*/true, /*bActorRedrawViewports*/false);
+	{
+		// Visibility is transient editor state. A new actor initialized inside a package's scope (for example one spawned
+		// during BeginEditorSave) must not record data layer reads on that package.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+		UpdateActorVisibility(Actor, bActorSelectionChanged, bActorModified, /*bActorNotifySelectionChange*/true, /*bActorRedrawViewports*/false);
+	}
 	bAsyncInvalidateViewports = true;
 }
 

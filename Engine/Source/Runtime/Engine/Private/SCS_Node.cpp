@@ -5,6 +5,7 @@
 #include "UObject/LinkerLoad.h"
 #include "Engine/World.h"
 #include "Engine/InheritableComponentHandler.h"
+#include "Misc/CachedConfigReads.h"
 #include "StaticMeshResources.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SCS_Node)
@@ -29,8 +30,7 @@ USCS_Node::USCS_Node(const FObjectInitializer& ObjectInitializer)
 UActorComponent* USCS_Node::GetActualComponentTemplate(UBlueprintGeneratedClass* ActualBPGC) const
 {
 	UActorComponent* OverridenComponentTemplate = nullptr;
-	static const FBoolConfigValueHelper EnableInheritableComponents(TEXT("Kismet"), TEXT("bEnableInheritableComponents"), GEngineIni);
-	if (EnableInheritableComponents)
+	if (UE::Engine::Private::IsInheritableComponentsEnabled())
 	{
 		const USimpleConstructionScript* SCS = GetSCS();
 		if (SCS != ActualBPGC->SimpleConstructionScript)
@@ -56,8 +56,7 @@ UActorComponent* USCS_Node::GetActualComponentTemplate(UBlueprintGeneratedClass*
 const FBlueprintCookedComponentInstancingData* USCS_Node::GetActualComponentTemplateData(UBlueprintGeneratedClass* ActualBPGC) const
 {
 	const FBlueprintCookedComponentInstancingData* OverridenComponentTemplateData = nullptr;
-	static const FBoolConfigValueHelper EnableInheritableComponents(TEXT("Kismet"), TEXT("bEnableInheritableComponents"), GEngineIni);
-	if (EnableInheritableComponents)
+	if (UE::Engine::Private::IsInheritableComponentsEnabled())
 	{
 		const USimpleConstructionScript* SCS = GetSCS();
 		if (SCS != ActualBPGC->SimpleConstructionScript)

@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryTagUpgrade.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Engine/BlueprintCompileOptions.h"
+#include "Misc/CachedConfigReads.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Templates/Function.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -2213,8 +2214,7 @@ void UBlueprint::ClearEditorReferences()
 
 UInheritableComponentHandler* UBlueprint::GetInheritableComponentHandler(bool bCreateIfNecessary)
 {
-	static const FBoolConfigValueHelper EnableInheritableComponents(TEXT("Kismet"), TEXT("bEnableInheritableComponents"), GEngineIni);
-	if (!EnableInheritableComponents)
+	if (!UE::Engine::Private::IsInheritableComponentsEnabled())
 	{
 		return nullptr;
 	}

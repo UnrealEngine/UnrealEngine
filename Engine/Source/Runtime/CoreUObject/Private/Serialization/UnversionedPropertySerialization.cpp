@@ -3,13 +3,19 @@
 #include "Serialization/UnversionedPropertySerialization.h"
 #include "AutoRTFM.h"
 #include "Serialization/UnversionedPropertySerializationTest.h"
+#include "Containers/Set.h"
+#include "CoreGlobals.h"
+#include "Cooker/CookDependency.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/ConfigAccessTracking.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/ScopeRWLock.h"
+#include "UObject/ObjectHandleTracking.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/RemoteObjectSerialization.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
 
 #if WITH_EDITORONLY_DATA
@@ -356,6 +362,48 @@ private:
 
 #if CACHE_UNVERSIONED_PROPERTY_SCHEMA
 
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+namespace UE::UnversionedSchemaPrivate
+{
+	/**
+	 * Advanced whenever a memoized replay could be stale: when a struct's cached schema is destroyed (it is relinked in
+	 * place, for example by a blueprint compile), after GC reachability analysis before unreachable structs are freed
+	 * and their addresses can be reused, and after GC, since the tracker drops records of unloaded packages.
+	 */
+	std::atomic<uint32> GReplayEpoch{ 0 };
+
+	/** Set once the callbacks that advance GReplayEpoch on GC are registered. Replays are not memoized before then. */
+	std::atomic<bool> GIsReplayEpochTracked{ false };
+
+	/** Returns whether GReplayEpoch is advanced by garbage collection, registering the callbacks if needed. */
+	inline bool TrackReplayEpoch()
+	{
+		if (GIsReplayEpochTracked.load(std::memory_order_acquire))
+		{
+			return true;
+		}
+		// Registers on the game thread only: the GC delegates are broadcast there and multicast Add is not safe against it.
+		if (!IsInGameThread())
+		{
+			return false;
+		}
+		// PostReachabilityAnalysis runs before the purge frees unreachable structs, so no memo entry survives into the
+		// window where the async loading thread can allocate a new struct at a freed address before PostGarbageCollect.
+		// Unreachable structs are not replayed after the analysis, so entries memoized after this bump are live.
+		FCoreUObjectDelegates::PostReachabilityAnalysis.AddLambda([]()
+			{
+				GReplayEpoch.fetch_add(1, std::memory_order_relaxed);
+			});
+		FCoreUObjectDelegates::GetPostGarbageCollect().AddLambda([]()
+			{
+				GReplayEpoch.fetch_add(1, std::memory_order_relaxed);
+			});
+		GIsReplayEpochTracked.store(true, std::memory_order_release);
+		return true;
+	}
+}
+#endif
+
 // Serialization is based on indices into this property array
 struct FUnversionedStructSchema
 {
@@ -406,6 +454,89 @@ struct FUnversionedStructSchema
 
 		return Schema;
 	}
+
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+	/** Repeats Create's hashing reads for the recording package; the schema is cached per process, so otherwise only the first package records them. */
+	static void ReplayCreationReadsForRecordingPackage(const UStruct* Struct, bool bSkipEditorOnly)
+	{
+		if (UE::CoreUObject::Private::HandleReadCallbackQuantity.load(std::memory_order_relaxed) == 0)
+		{
+			return; // Nothing records object reads (editor outside a cook).
+		}
+		using namespace UE::UnversionedSchemaPrivate;
+		const PackageAccessTracking_Private::FTrackedData* AccumulatedData =
+			PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+		// The tracker drops reads made without a build op (including ResetContext scopes) or under a disabled
+		// projection. Replaying in those scopes would mark the key as replayed without recording anything.
+		if (!AccumulatedData || AccumulatedData->BuildOpName.IsNone() || AccumulatedData->PackageName.IsNone()
+#if WITH_EDITOR
+			|| AccumulatedData->CookResultProjection == UE::Cook::ResultProjection::None
+#endif
+			|| AutoRTFM::IsClosed())
+		{
+			return;
+		}
+
+		if (TrackReplayEpoch())
+		{
+			struct FThreadReplayMemo
+			{
+				FName PackageName;
+				FName CookResultProjection;
+				const ITargetPlatform* TargetPlatform = nullptr;
+				uint32 Epoch = MAX_uint32;
+				TSet<TPair<const UStruct*, bool>> Replayed;
+				/** The last element added to Replayed; consecutive hits for one struct skip the set lookup. */
+				TPair<const UStruct*, bool> LastReplayed = TPair<const UStruct*, bool>(nullptr, false);
+			};
+			static thread_local FThreadReplayMemo Memo;
+			const uint32 Epoch = GReplayEpoch.load(std::memory_order_relaxed);
+			if (Memo.PackageName != AccumulatedData->PackageName || Memo.TargetPlatform != AccumulatedData->TargetPlatform
+				|| Memo.CookResultProjection != AccumulatedData->CookResultProjection || Memo.Epoch != Epoch)
+			{
+				Memo.Replayed.Reset();
+				Memo.LastReplayed = TPair<const UStruct*, bool>(nullptr, false);
+				Memo.PackageName = AccumulatedData->PackageName;
+				Memo.TargetPlatform = AccumulatedData->TargetPlatform;
+				Memo.CookResultProjection = AccumulatedData->CookResultProjection;
+				Memo.Epoch = Epoch;
+			}
+			const TPair<const UStruct*, bool> Key(Struct, bSkipEditorOnly);
+			if (Memo.LastReplayed == Key)
+			{
+				return;
+			}
+			bool bAlreadyReplayed = false;
+			Memo.Replayed.Add(Key, &bAlreadyReplayed);
+			Memo.LastReplayed = Key;
+			if (bAlreadyReplayed)
+			{
+				return;
+			}
+		}
+
+		// Of AppendClassMetaData's reads only ClassWithin is tracked; outer names and package metadata are not, and
+		// reading the metadata here would run per package on save workers while the game thread compiles blueprints.
+		const UClass* StructAsClass = Cast<const UClass>(Struct);
+		if (StructAsClass)
+		{
+			(void)StructAsClass->ClassWithin.Get();
+		}
+		FBlake3 ScratchHashBuilder;
+		for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
+		{
+			if (!bSkipEditorOnly || !Property->IsEditorOnlyProperty())
+			{
+				Property->AppendSchemaHash(ScratchHashBuilder, bSkipEditorOnly);
+			}
+		}
+		if (StructAsClass)
+		{
+			FAppendToClassSchemaContext Context(&ScratchHashBuilder);
+			StructAsClass->CallAppendToClassSchema(Context);
+		}
+	}
+#endif
 
 	FORCEINLINE static void Delete(FUnversionedStructSchema* Schema)
 	{
@@ -495,6 +626,9 @@ const FUnversionedStructSchema& GetOrCreateUnversionedSchema(const UStruct* Stru
 	std::atomic<const FUnversionedStructSchema*>* ExistingSchemaPtr = &GetUnversionedSchema(Struct, bSkipEditorOnly);
 	if (const FUnversionedStructSchema* ExistingSchema = ExistingSchemaPtr->load(std::memory_order_acquire))
 	{
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+		FUnversionedStructSchema::ReplayCreationReadsForRecordingPackage(Struct, bSkipEditorOnly);
+#endif
 		return *ExistingSchema;
 	}
 
@@ -978,11 +1112,26 @@ bool CanUseUnversionedPropertySerialization(const ITargetPlatform* Target)
 void DestroyUnversionedSchema(const UStruct* Struct)
 {
 #if CACHE_UNVERSIONED_PROPERTY_SCHEMA
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+	// Replays are memoized only on cache hits, so only a struct that had a schema can have memo entries. Its relinked
+	// layout can make different reads, so every package must replay it again.
+	const bool bHadSchema = Struct->UnversionedGameSchema.load(std::memory_order_acquire) != nullptr
+#if WITH_EDITORONLY_DATA
+		|| Struct->UnversionedEditorSchema.load(std::memory_order_acquire) != nullptr
+#endif
+		;
+#endif
 	FUnversionedStructSchema::Delete(const_cast<FUnversionedStructSchema*>(Struct->UnversionedGameSchema.load(std::memory_order_acquire)));
 	Struct->UnversionedGameSchema = nullptr;
 #if WITH_EDITORONLY_DATA
 	FUnversionedStructSchema::Delete(const_cast<FUnversionedStructSchema*>(Struct->UnversionedEditorSchema.load(std::memory_order_acquire)));
 	Struct->UnversionedEditorSchema = nullptr;
+#endif
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+	if (bHadSchema)
+	{
+		UE::UnversionedSchemaPrivate::GReplayEpoch.fetch_add(1);
+	}
 #endif
 #endif
 }

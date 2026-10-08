@@ -13,6 +13,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/TopLevelAssetPath.h"
+#include "UObject/WeakObjectPtrTemplatesFwd.h"
 
 class AActor;
 class FCompilerResultsLog;
@@ -28,6 +29,7 @@ class UEnum;
 class ULevelScriptBlueprint;
 class UObject;
 class USCS_Node;
+class UStruct;
 class UUserDefinedStruct;
 class UWorld;
 struct FBlueprintContextTracker;
@@ -58,6 +60,8 @@ public:
 	 * whose component template matches, returning that node's guid (invalid guid when not found).
 	 */
 	virtual FGuid FindUCSAddComponentNodeGuidForTemplate(const UBlueprint* Blueprint, const UActorComponent* ComponentTemplate) = 0;
+	/** Fills the sets without reading or writing the blueprint's CachedDependencies. */
+	virtual void GatherDependencies(const UBlueprint* InBlueprint, TSet<TWeakObjectPtr<UBlueprint>>& Dependencies, TSet<TWeakObjectPtr<UStruct>>& OutUDSDependencies) = 0;
 	virtual void GetActorReferenceMap(UWorld* InWorld, TArray<UClass*>& InClassesToIgnore, TMap<AActor*, TArray<AActor*>>& OutReferencingActors) = 0;
 	virtual FString GetClassNameWithoutSuffix(const UClass* Class) = 0;
 	virtual FText GetFriendlyClassDisplayName(const UClass* Class) = 0;

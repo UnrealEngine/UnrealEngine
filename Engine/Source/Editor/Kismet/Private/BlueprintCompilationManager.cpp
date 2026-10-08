@@ -35,6 +35,8 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/DataValidation.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PlayInEditorLoadingScope.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -608,8 +610,14 @@ struct FCompilerData
 			ActiveResultsLog = ResultsLog.Get();
 		}
 		
-		static const FBoolConfigValueHelper IgnoreCompileOnLoadErrorsOnBuildMachine(TEXT("Kismet"), TEXT("bIgnoreCompileOnLoadErrorsOnBuildMachine"), GEngineIni);
-		ActiveResultsLog->bLogInfoOnly = !BP->bHasBeenRegenerated && GIsBuildMachine && IgnoreCompileOnLoadErrorsOnBuildMachine;
+		// Log verbosity only, not a cook input. The read is cached per process, so recording it would add the dependency
+		// to whichever blueprint happened to compile first.
+		static const bool bIgnoreCompileOnLoadErrorsOnBuildMachine = []()
+			{
+				UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+				return static_cast<bool>(FBoolConfigValueHelper(TEXT("Kismet"), TEXT("bIgnoreCompileOnLoadErrorsOnBuildMachine"), GEngineIni));
+			}();
+		ActiveResultsLog->bLogInfoOnly = !BP->bHasBeenRegenerated && GIsBuildMachine && bIgnoreCompileOnLoadErrorsOnBuildMachine;
 
 		InternalOptions.bRegenerateSkeleton = false;
 		InternalOptions.bReinstanceAndStubOnFailure = false;
@@ -743,6 +751,10 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 	FScopeLock ScopeLock(&Lock);
 #endif
 
+	// The batch depends on what is loaded and queued, so batch-wide work records on no package. Per-blueprint stages
+	// record on their blueprint's package, and nested loads and PostLoads record on their own packages.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 	ensure(bGeneratedClassLayoutReady);
 
 	if( QueuedRequests.Num() == 0 )
@@ -768,13 +780,21 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		
 		// Make sure that we attempt to compile any functions that aren't currently
 		// in existence - this also ensures function signature changes are handled
-		QueueOutOfDateDependencies(QueuedRequests, BlueprintsToRecompile, CurrentlyCompilingBPs);
+		{
+			// Dependency gathering reads other blueprints' classes; each compiled blueprint records its own inputs in
+			// its per-blueprint stages below, so this must not record on the package that triggered the flush.
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+			QueueOutOfDateDependencies(QueuedRequests, BlueprintsToRecompile, CurrentlyCompilingBPs);
+		}
 
 		SlowTask.EnterProgressFrame();
 
 		// then make sure any normal blueprints have their bytecode dependents recompiled, this is in case a function signature changes:
 		for (const FBPCompileRequest& CompileJob : QueuedRequests)
 		{
+			// Which dependents are loaded depends on load state, and they are not inputs of this blueprint; each queued
+			// dependent records its own reads in its per-blueprint stages below.
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 			if ((CompileJob.CompileOptions & EBlueprintCompileOptions::RegenerateSkeletonOnly) != EBlueprintCompileOptions::None)
 			{
 				continue;
@@ -815,6 +835,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		{
 			FBPCompileRequest& QueuedJob = QueuedRequests[I];
 			UBlueprint* QueuedBP = QueuedJob.BPToCompile;
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(QueuedBP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 
 			ensure(!QueuedBP->GeneratedClass ||
 				!QueuedBP->GeneratedClass->GetDefaultObject(false) ||
@@ -903,6 +924,9 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 
 		for (UBlueprint* BP : BlueprintsToRecompile)
 		{
+			// Which child classes are loaded depends on load state; each relinked child records its own reads in its
+			// per-blueprint stages below.
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 			// make sure all children are at least re-linked:
 			if (UClass* OldSkeletonClass = BP->SkeletonGeneratedClass)
 			{
@@ -1014,9 +1038,14 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			IntendedDepths.Add(BP, Depth);
 			return Depth;
 		};
-		for (FCompilerData& Data : CurrentlyCompilingBPs)
 		{
-			ComputeIntendedDepth(Data.BP, ComputeIntendedDepth);
+			// Ordering only, and memoized across the batch, so what one blueprint's iteration reads depends on the
+			// batch order; the per-blueprint stages and ValidateBPCookDependencies record the super chains.
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+			for (FCompilerData& Data : CurrentlyCompilingBPs)
+			{
+				ComputeIntendedDepth(Data.BP, ComputeIntendedDepth);
+			}
 		}
 
 		auto HierarchyDepthSortFn = [&IntendedDepths](const FCompilerData& CompilerDataA, const FCompilerData& CompilerDataB)
@@ -1061,7 +1090,11 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			}
 			return A.GetFName().LexicalLess(B.GetFName());
 		};
-		CurrentlyCompilingBPs.Sort( HierarchyDepthSortFn );
+		{
+			// The comparison reads class chains that each blueprint's own stages record.
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+			CurrentlyCompilingBPs.Sort( HierarchyDepthSortFn );
+		}
 
 		SlowTask.EnterProgressFrame();
 
@@ -1071,6 +1104,9 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		// STAGE IV: Set UBlueprint flags (bBeingCompiled, bIsRegeneratingOnLoad)
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
+			// Each stage's work for a blueprint records cook dependencies on that blueprint's package, not on the package
+			// whose load or save happened to trigger the flush (only the first load of a blueprint in a process compiles it).
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 			if (!CompilerData.ShouldSetTemporaryBlueprintFlags())
 			{
 				continue;
@@ -1103,6 +1139,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		// STAGE V: Validate
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 			if (CompilerData.ShouldResetAndPopulateGeneratedVariables())
 			{
 				CompilerData.Compiler->ResetAndPopulateBlueprintGeneratedVariables();
@@ -1122,6 +1159,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		// STAGE V (phase 2): Give the blueprint the possibility for edits
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 			UBlueprint* BP = CompilerData.BP;
 			if (BP->bIsRegeneratingOnLoad)
 			{
@@ -1135,6 +1173,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		// STAGE VI: misc. data fixup
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 			UBlueprint* BP = CompilerData.BP;
 			if(BP->bIsRegeneratingOnLoad)
 			{
@@ -1159,6 +1198,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			TMap<UClass*, UClass*> NewSkeletonToOldSkeleton;
 			for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 			{
+				UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 				UBlueprint* BP = CompilerData.BP;
 				UClass* OldSkeletonClass = BP->SkeletonGeneratedClass;
 				if(OldSkeletonClass)
@@ -1187,6 +1227,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 
 			for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 			{
+				UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 				UBlueprint* BP = CompilerData.BP;
 		
 				if(CompilerData.ShouldRegenerateSkeleton())
@@ -1256,6 +1297,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			// that may have been created as part of skeleton generation:
 			for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 			{
+				UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 				TRACE_CPUPROFILER_EVENT_SCOPE(FixUpDelegateParameters);
 
 				UBlueprint* BP = CompilerData.BP;
@@ -1353,6 +1395,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 
 			for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 			{
+				UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 				if (CompilerData.JobType == ECompilationManagerJobType::Normal &&
 					 CompilerData.BP->bHasBeenRegenerated &&		// Note: This ensures that we'll only do this after the Blueprint has been loaded/created; otherwise the class may not contain any properties to find.
 					 CompilerData.BP->GeneratedClass &&
@@ -1403,6 +1446,9 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 				// matching existing behavior, when compiling a BP not on load we refresh nodes
 				// before compiling:
 				FBlueprintCompileReinstancer::OptionallyRefreshNodes(BP);
+
+				// Which dependents are loaded depends on load state, and refreshing them changes only the dependents.
+				UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 				TArray<UBlueprint*> DependentBlueprints;
 				FBlueprintEditorUtils::GetDependentBlueprints(BP, DependentBlueprints);
 
@@ -1459,6 +1505,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			TRACE_CPUPROFILER_EVENT_SCOPE(ReinstanceQueued);
 			for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 			{
+				UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 				// we including skeleton only compilation jobs for reinstancing because we need UpdateCustomPropertyListForPostConstruction
 				// to happen (at the right time) for those generated classes as well. This means we *don't* need to reinstance if 
 				// the parent is a native type (unless we hot reload, but that should not need to be handled here):
@@ -1535,6 +1582,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		// STAGE XI: Reinstancing done, lets fix up child->parent pointers and take ownership of SCD:
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 			UBlueprint* BP = CompilerData.BP;
 			if(BP->GeneratedClass && BP->GeneratedClass->GetSuperClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
 			{
@@ -1552,6 +1600,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		bGeneratedClassLayoutReady = false;
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 			UBlueprint* BP = CompilerData.BP;
 			if(CompilerData.ShouldCompileClassLayout())
 			{
@@ -1578,13 +1627,18 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 					CompilerContext.CompileClassLayout(EInternalCompilerFlags::PostponeLocalsGenerationUntilPhaseTwo);
 
 					// We immediately relink children so that iterative compilation logic has an easier time:
-					TArray<UClass*> ClassesToRelink;
-					GetDerivedClasses(BP->GeneratedClass, ClassesToRelink, false);
-					for (UClass* ChildClass : ClassesToRelink)
 					{
-						ChildClass->Bind();
-						ChildClass->StaticLink();
-						ensure(ChildClass->GetDefaultObject(false) == nullptr);
+						// Which child classes are loaded depends on load state; each relinked child records its own reads
+						// in its per-blueprint stages.
+						UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+						TArray<UClass*> ClassesToRelink;
+						GetDerivedClasses(BP->GeneratedClass, ClassesToRelink, false);
+						for (UClass* ChildClass : ClassesToRelink)
+						{
+							ChildClass->Bind();
+							ChildClass->StaticLink();
+							ensure(ChildClass->GetDefaultObject(false) == nullptr);
+						}
 					}
 				}
 				else
@@ -1601,6 +1655,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		// Handle BPs that choose to opt out of the native property init fast path at construction time.
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 			if (CompilerData.JobType == ECompilationManagerJobType::Normal)
 			{
 				if (UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(CompilerData.BP->GeneratedClass))
@@ -1638,6 +1693,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 			UBlueprint* BP = CompilerData.BP;
 			UClass* BPGC = BP->GeneratedClass;
 
@@ -1786,6 +1842,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			// CopyTermDefaultsToDefaultObject
 			for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 			{
+				UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 				if(CompilerData.Reinstancer.IsValid() && CompilerData.Reinstancer->ClassToReinstance)
 				{
 					Reinstancers.Push(
@@ -1795,7 +1852,11 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			}
 
 			FScopedDurationTimer ReinstTimer(TimeReinstancing);
-			ReinstanceBatch(Reinstancers, MutableView(ClassesToReinstance), InLoadContext, OldToNewTemplates);
+			{
+				// MutableView resolves every class queued since the last flush, which depends on load order; record nothing.
+				UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+				ReinstanceBatch(Reinstancers, MutableView(ClassesToReinstance), InLoadContext, OldToNewTemplates);
+			}
 
 			// Take ownership of objects with cached archetypes and defer cleanup until after reinstancing is complete
 			for (FReinstancingJob& ReinstancingJob : Reinstancers)
@@ -1816,6 +1877,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 
 			for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 			{
+				UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 				if (!CompilerData.NewDefaultVariables.Num())
 				{
 					continue;
@@ -1839,6 +1901,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		// STAGE XV: POST CDO COMPILED
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 			TRACE_CPUPROFILER_EVENT_SCOPE(PostCDOCompiled);
 
 			if (CompilerData.Compiler.IsValid())
@@ -1862,6 +1925,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		// STAGE XVI: CLEAR TEMPORARY FLAGS
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 			TRACE_CPUPROFILER_EVENT_SCOPE(ClearTemporaryFlags);
 
 			UBlueprint* BP = CompilerData.BP;
@@ -1987,6 +2051,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		// the reinstancer can detect all other references (see UpdateBytecodeReferences):
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 		{
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 			if(CompilerData.ShouldCompileClassFunctions())
 			{
 				if(BlueprintsCompiled)
@@ -2030,6 +2095,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 
 	for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
 	{
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 		if(CompilerData.ResultsLog)
 		{
 			CompilerData.ResultsLog->EndEvent();
@@ -2117,6 +2183,7 @@ void FBlueprintCompilationManagerImpl::ProcessExtensions(const TArray<FCompilerD
 
 	for (const FCompilerData& CompilerData : InCurrentlyCompilingBPs)
 	{
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(CompilerData.BP, PackageAccessTrackingOps::NAME_CookerBuildObject);
 		UBlueprint* BP = CompilerData.BP;
 		FBlueprintCompiledData CompiledData; // populate only if we find an extension:
 
@@ -2183,8 +2250,10 @@ void FBlueprintCompilationManagerImpl::FlushReinstancingQueueImpl(bool bFindAndR
 	double TimeReinstancing = 0.0;
 	int NumClassesToReinstance = ClassesToReinstance.Num();
 	{
+		// See ReinstanceBatch: reinstancing records on no package.
+		UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
 		FScopedDurationTimer ReinstTimer(TimeReinstancing);
-		
+
 		TGuardValue<std::atomic<bool>, bool> ReinstancingGuard(GIsReinstancing, true);
 		
 		TMap<UClass*, UClass*> ClassesToReinstanceOwned = ObjectPtrDecay(MoveTemp(ClassesToReinstance));
@@ -2395,6 +2464,8 @@ void FBlueprintCompilationManagerImpl::EnsureArchetypesArePostLoaded()
 				// at a specific point in compile. Doing so will cause problems
 				// with e.g. HuskyHusk_Sheild_AnimBlueprint_Child
 				Archetype->ClearFlags(RF_NeedPostLoad);
+				// Records on the archetype's package, as ConditionalPostLoad does.
+				UE_TRACK_REFERENCING_PACKAGE_SCOPED(Archetype, PackageAccessTrackingOps::NAME_PostLoad);
 				Archetype->PostLoad();
 			}
 		}
@@ -2658,6 +2729,9 @@ void FBlueprintCompilationManagerImpl::ReparentHierarchies(const TMap<UClass*, U
 	TMap<UClass*, TMap<UObject*, UObject*>> OldToNewTemplates;
 	ReinstanceBatch(Reinstancers, OldClassToNewClassIncludingChildren, nullptr, &OldToNewTemplates);
 
+	// See ReinstanceBatch: which old instances exist depends on what is loaded, so reinstancing records on no package.
+	UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+
 	// Reinstance (non archetype) instances
 	TMap<UClass*, UClass*> OldClassToNewClassDerivedTypes;
 	
@@ -2757,6 +2831,9 @@ void FBlueprintCompilationManagerImpl::BuildDSOMap(UObject* OldObject, UObject* 
 void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>& Reinstancers, TMap< UClass*, UClass* >& InOutOldToNewClassMap, FUObjectSerializeContext* InLoadContext, TMap<UClass*, TMap<UObject*, UObject*>>* OldToNewTemplates /* = nullptr*/)
 {
 	TGuardValue<std::atomic<bool>, bool> ReinstancingGuard(GIsReinstancing, true);
+
+	// Which instances and derived classes are reinstanced depends on what is loaded; nested loads and PostLoads still record.
+	UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
 
 	// This is only needed when using the legacy editor loader (ie: FLinkerLoad)
 	// Zen loader already uses FPlayInEditorLoadingScope

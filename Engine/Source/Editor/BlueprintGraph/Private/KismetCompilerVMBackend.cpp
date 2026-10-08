@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "CoreMinimal.h"
+#include "Misc/CachedConfigReads.h"
 #include "Misc/CoreMisc.h"
 #include "UObject/Script.h"
 #include "UObject/ObjectMacros.h"
@@ -358,6 +359,10 @@ protected:
 			else
 			{
 				static const FBoolConfigValueHelper CanSuppressAccessViolation(TEXT("Kismet"), TEXT("bCanSuppressAccessViolation"), GEngineIni);
+				if (!bUnsafeToSkip)
+				{
+					UE_PROVIDE_CACHED_CONFIG_VALUE_READ(TEXT("Kismet"), TEXT("bCanSuppressAccessViolation"), GEngineIni);
+				}
 				if (bUnsafeToSkip || !CanSuppressAccessViolation)
 				{
 					Writer << EX_Context;
@@ -1958,6 +1963,7 @@ public:
 	{
 		// Allows us to turn off instrumentation to clean up the disassembly of functions for comparing the output of different USVM bytecode compilers
 		static const FBoolConfigValueHelper bShouldSuppressInstrumentation(TEXT("Kismet"), TEXT("bSuppressInstrumentation"), GEngineIni);
+		UE_PROVIDE_CACHED_CONFIG_VALUE_READ(TEXT("Kismet"), TEXT("bSuppressInstrumentation"), GEngineIni);
 		if (bShouldSuppressInstrumentation)
 		{
 			return;

@@ -62,7 +62,9 @@ LLM_DEFINE_TAG(SequenceData);
 #include "Animation/AttributeTypes.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Cooker/CookDependency.h"
 #include "Cooker/CookDeterminismHelper.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageName.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -2611,6 +2613,9 @@ bool UAnimSequence::DoesSequenceContainZeroScale() const
 
 void UAnimSequence::FlagDependentAnimationsAsRawDataOnly() const
 {
+	// Visits every loaded sequence; each dependent records its own dependency on this one through RefPoseSeq.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 	for (TObjectIterator<UAnimSequence> Iter; Iter; ++Iter)
 	{
 		UAnimSequence* Seq = *Iter;

@@ -182,6 +182,16 @@ private:
 		return Writer;
 	}
 
+	friend class FPackageArtifacts;
+	/**
+	 * TryCalculateCurrentKey that also reports the Config dependencies whose value is empty: OutUnsetConfigIndices, if
+	 * set, must be empty and receives their indices in ascending order. With bUpdateValues and a non-Error result those
+	 * are the only values left unwritten.
+	 */
+	ECurrentKeyResult TryCalculateCurrentKeyInternal(FName PackageName, const ITargetPlatform* TargetPlatform,
+		FGenerationHelper* GenerationHelper, bool bUpdateValues,
+		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages, TArray<int32>* OutUnsetConfigIndices);
+
 private:
 	/* Name used to look up the BuildResult for transitive dependencies and data derived from it. */
 	FName Name;

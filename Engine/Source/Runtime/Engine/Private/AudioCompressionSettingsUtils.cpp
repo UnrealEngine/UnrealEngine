@@ -16,7 +16,11 @@
 #include "IOSRuntimeSettings.h"
 #endif
 
+#include "Misc/CachedConfigReads.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Optional.h"
+#include "Misc/StringBuilder.h"
+#include "Templates/SharedPointer.h"
 
 static float CookOverrideCachingIntervalCvar = 60.0f;
 FAutoConsoleVariableRef CVarCookOverrideCachingIntervalCVar(
@@ -279,6 +283,49 @@ static FPlatformAudioCookOverrides& GetCacheableOverridesByPlatform(const TCHAR*
 	return OverridesByPlatform.Add(PlatformName, FPlatformAudioCookOverrides());
 }
 
+#if UE_WITH_CONFIG_TRACKING
+/** Config reads of each platform's cached cook overrides. Guarded by CookOverridesCriticalSection. */
+static TMap<FString, TSharedPtr<const UE::ConfigAccessTracking::FRecordedConfigReads>>& GetCookOverridesConfigReads()
+{
+	static TMap<FString, TSharedPtr<const UE::ConfigAccessTracking::FRecordedConfigReads>> ConfigReads;
+	return ConfigReads;
+}
+
+/**
+ * Cooks record config reads per package, so a package that uses the cached overrides must receive the reads that
+ * computed them. Replays them, or recomputes into a scratch copy when they cannot be replayed.
+ */
+static void ProvideCookOverridesConfigReads(const TCHAR* InPlatformName)
+{
+	const FString PlatformName = GetCookOverridePlatformName(InPlatformName);
+	if (!UE::ConfigAccessTracking::ShouldProvideCachedConfigReads(
+		WriteToString<128>(TEXTVIEW("AudioCookOverrides:"), PlatformName)))
+	{
+		return;
+	}
+
+	TSharedPtr<const UE::ConfigAccessTracking::FRecordedConfigReads> ConfigReads;
+	{
+		FScopeLock ScopeLock(&CookOverridesCriticalSection);
+		ConfigReads = GetCookOverridesConfigReads().FindRef(PlatformName);
+	}
+	if (ConfigReads && ConfigReads->TryReplay())
+	{
+		return;
+	}
+
+	TSharedPtr<UE::ConfigAccessTracking::FRecordedConfigReads> RecordedConfigReads =
+		MakeShared<UE::ConfigAccessTracking::FRecordedConfigReads>();
+	{
+		UE::ConfigAccessTracking::FConfigReadRecorder ConfigReadRecorder(*RecordedConfigReads);
+		FPlatformAudioCookOverrides ScratchOverrides;
+		CacheAudioCookOverrides(ScratchOverrides, InPlatformName);
+	}
+	FScopeLock ScopeLock(&CookOverridesCriticalSection);
+	GetCookOverridesConfigReads().Add(PlatformName, MoveTemp(RecordedConfigReads));
+}
+#endif
+
 void FPlatformCompressionUtilities::RecacheCookOverrides()
 {
 	if (PlatformSupportsCompressionOverrides())
@@ -314,8 +361,30 @@ const FPlatformAudioCookOverrides* FPlatformCompressionUtilities::GetCookOverrid
 	if (bNeedsToBeInitialized)
 	{
 		FScopeLock ScopeLock(&CookOverridesCriticalSection);
+#if UE_WITH_CONFIG_TRACKING
+		TSharedPtr<UE::ConfigAccessTracking::FRecordedConfigReads> RecordedConfigReads;
+		TOptional<UE::ConfigAccessTracking::FConfigReadRecorder> ConfigReadRecorder;
+		if (UE::ConfigAccessTracking::IsConfigReadTrackingActive())
+		{
+			RecordedConfigReads = MakeShared<UE::ConfigAccessTracking::FRecordedConfigReads>();
+			ConfigReadRecorder.Emplace(*RecordedConfigReads);
+		}
+#endif
 		CacheAudioCookOverrides(Overrides, PlatformName);
+#if UE_WITH_CONFIG_TRACKING
+		ConfigReadRecorder.Reset();
+		if (RecordedConfigReads)
+		{
+			GetCookOverridesConfigReads().Add(GetCookOverridePlatformName(PlatformName), MoveTemp(RecordedConfigReads));
+		}
+#endif
 	}
+#if UE_WITH_CONFIG_TRACKING
+	else
+	{
+		ProvideCookOverridesConfigReads(PlatformName);
+	}
+#endif
 
 	return &Overrides;
 }

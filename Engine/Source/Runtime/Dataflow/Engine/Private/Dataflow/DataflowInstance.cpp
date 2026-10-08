@@ -646,7 +646,8 @@ void FDataflowInstance::UnbindEditorDelegates()
 
 void FDataflowInstance::OnOwnerPostEditChangeProperty(UObject* InObject, struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	if (IsValid(Owner) && IsValid(InObject) && Owner == InObject)
+	// Compare first: the comparison is not a tracked read, so unrelated changes record nothing.
+	if (Owner == InObject && IsValid(InObject))
 	{
 		VariableOverrides.OnOwnerPostEditChangeProperty(InPropertyChangedEvent);
 

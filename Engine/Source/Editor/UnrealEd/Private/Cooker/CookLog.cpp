@@ -5,6 +5,7 @@
 #include "Cooker/CookLogPrivate.h"
 
 #include "Containers/Utf8String.h"
+#include "Cooker/CookDependency.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookWorkerClient.h"
@@ -145,6 +146,7 @@ private:
 	void ReportActiveLog(FReplicatedLogData&& LogData, TStringView<CharType> FormatMessage, ELogVerbosity::Type Verbosity);
 	void RecordLogForIncrementalCook(FReplicatedLogData&& LogData, ELogVerbosity::Type Verbosity);
 	void RecordLogForIncrementalCookGameThreadPortion(FName PackageName, FReplicatedLogData&& LogData);
+	bool IsPackageCommitted(FName PackageName, const ITargetPlatform* TargetPlatform);
 
 	void PruneReplay();
 
@@ -168,10 +170,25 @@ FLogHandler::FLogHandler(UCookOnTheFlyServer& InCOTFS)
 	check(GLog);
 	GLog->AddOutputDevice(this);
 	bRegistered = true;
+
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+	// Async load callbacks run in their requester's scope. Once the requester is committed its dependencies have been
+	// collected, so the callback records nothing, just as RecordLogForIncrementalCookGameThreadPortion drops late
+	// log messages for committed packages.
+	PackageAccessTracking_Private::SetIsReferencerCommittedQuery(
+		[this](FName PackageName, const ITargetPlatform* TargetPlatform)
+		{
+			return IsPackageCommitted(PackageName, TargetPlatform);
+		});
+#endif
 }
 
 FLogHandler::~FLogHandler()
 {
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+	PackageAccessTracking_Private::SetIsReferencerCommittedQuery(TFunction<bool(FName, const ITargetPlatform*)>());
+#endif
+
 	PruneReplay();
 
 	if (bRegistered)
@@ -507,6 +524,28 @@ void FLogHandler::ReportActiveLog(FReplicatedLogData&& LogData, TStringView<Char
 	RecordLogForIncrementalCook(MoveTemp(LogData), Verbosity);
 }
 
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+/**
+ * Returns the package that a message logged now on this thread is stored on for incremental cook replay: the package of
+ * the innermost scope that names one, or NAME_None. Messages logged inside a UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED
+ * scope nested in that package scope come from work that is not attributable to the package (process-wide caches such
+ * as the native class hash), so they are not stored on it, including from nested scopes that only set an op. A nested
+ * package scope, such as a load triggered inside the disabled scope, stores its messages on its own package.
+ * Reads the accumulated scope data, which tasks and async load callbacks inherit, so they store their messages on the
+ * same package as the code that launched them.
+ */
+static FName GetPackageForIncrementalCookLog()
+{
+	using namespace PackageAccessTracking_Private;
+	const FTrackedData* AccumulatedData = FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+	if (!AccumulatedData || AccumulatedData->CookResultProjection == UE::Cook::ResultProjection::None)
+	{
+		return NAME_None;
+	}
+	return AccumulatedData->PackageName;
+}
+#endif // UE_WITH_PACKAGE_ACCESS_TRACKING
+
 void FLogHandler::RecordLogForIncrementalCook(UE::Cook::FReplicatedLogData&& LogData,
 	ELogVerbosity::Type LogVerbosity)
 {
@@ -517,13 +556,7 @@ void FLogHandler::RecordLogForIncrementalCook(UE::Cook::FReplicatedLogData&& Log
 		// Only warnings and errors are recorded; we don't want to spam display logs and they would waste memory to record.
 		return;
 	}
-	PackageAccessTracking_Private::FTrackedData* AccumulatedScopeData
-		= PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
-	if (!AccumulatedScopeData)
-	{
-		return;
-	}
-	FName ActivePackage = AccumulatedScopeData->PackageName;
+	FName ActivePackage = GetPackageForIncrementalCookLog();
 	if (ActivePackage.IsNone())
 	{
 		return;
@@ -567,9 +600,74 @@ void FLogHandler::RecordLogForIncrementalCookGameThreadPortion(FName ActivePacka
 	PackageData->AddLogMessage(MoveTemp(LogData));
 }
 
+bool FLogHandler::IsPackageCommitted(FName PackageName, const ITargetPlatform* TargetPlatform)
+{
+	if (!COTFS.IsInSession() || !COTFS.PackageDatas)
+	{
+		return false;
+	}
+	FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+	if (!PackageData)
+	{
+		return false;
+	}
+	if (TargetPlatform)
+	{
+		return PackageData->HasAllCommittedPlatforms(TArrayView<const ITargetPlatform* const>(&TargetPlatform, 1));
+	}
+	return PackageData->HasAllCommittedPlatforms(COTFS.PlatformManager->GetSessionPlatforms());
+}
+
 ILogHandler* CreateLogHandler(UCookOnTheFlyServer& COTFS)
 {
 	return new FLogHandler(COTFS);
 }
 
 } // namespace UE::Cook
+
+#if WITH_DEV_AUTOMATION_TESTS && UE_WITH_PACKAGE_ACCESS_TRACKING
+
+#include "Misc/AutomationTest.h"
+#include "Misc/PackageAccessTrackingOps.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCookLogDisabledTrackingScopeTest,
+	"System.Core.Cooker.CookLog.DisabledTrackingScope",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCookLogDisabledTrackingScopeTest::RunTest(const FString& Parameters)
+{
+	using namespace PackageAccessTracking_Private;
+
+	const FName PackageName(TEXT("/Temp/CookLogDisabledTrackingScopeTest"));
+	const FName NestedPackageName(TEXT("/Temp/CookLogDisabledTrackingScopeTestNested"));
+
+	FPackageAccessRefScope SaveScope(PackageName, PackageAccessTrackingOps::NAME_Save);
+	TestTrue(TEXT("A message logged in a package scope is stored on that package"),
+		UE::Cook::GetPackageForIncrementalCookLog() == PackageName);
+	{
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+		TestTrue(TEXT("A message logged inside a disabled scope is not stored"),
+			UE::Cook::GetPackageForIncrementalCookLog().IsNone());
+		{
+			UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+			TestTrue(TEXT("A nested scope that only sets an op does not store messages"),
+				UE::Cook::GetPackageForIncrementalCookLog().IsNone());
+			const FTrackedData* AccumulatedData = FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+			TestTrue(TEXT("Tasks launched in a nested scope that only sets an op inherit the disabled projection"),
+				AccumulatedData && AccumulatedData->CookResultProjection == UE::Cook::ResultProjection::None
+				&& AccumulatedData->BuildOpName.IsNone());
+		}
+		{
+			FPackageAccessRefScope LoadScope(NestedPackageName, PackageAccessTrackingOps::NAME_Load);
+			TestTrue(TEXT("A nested package scope stores its messages on its own package"),
+				UE::Cook::GetPackageForIncrementalCookLog() == NestedPackageName);
+		}
+		TestTrue(TEXT("Leaving the nested package scope restores the disabled scope"),
+			UE::Cook::GetPackageForIncrementalCookLog().IsNone());
+	}
+	TestTrue(TEXT("Leaving the disabled scope stores messages on the package again"),
+		UE::Cook::GetPackageForIncrementalCookLog() == PackageName);
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS && UE_WITH_PACKAGE_ACCESS_TRACKING

@@ -3,7 +3,10 @@
 #include "Misc/PackageAccessTracking.h"
 
 #include "Async/InheritedContext.h"
+#include "Containers/Map.h"
 #include "Cooker/CookDependency.h"
+#include "CoreGlobals.h"
+#include "Misc/PackageAccessTrackingIsolation.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackageName.h"
 #include "UObject/Object.h"
@@ -14,6 +17,43 @@ thread_local PackageAccessTracking_Private::FPackageAccessRefScope* PackageAcces
 
 namespace PackageAccessTracking_Private
 {
+
+FForeignObjectChangeListenerScope::FForeignObjectChangeListenerScope(const UObject* ChangedObject)
+{
+	const FTrackedData* AccumulatedData = FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+	if (!ChangedObject || !AccumulatedData || AccumulatedData->BuildOpName.IsNone() || AccumulatedData->PackageName.IsNone())
+	{
+		return;
+	}
+	const UPackage* ChangedPackage = ChangedObject->GetPackage();
+	if (ChangedPackage && ChangedPackage->GetFName() != AccumulatedData->PackageName)
+	{
+		ResetScope.Emplace(PackageAccessTrackingOps::NAME_ResetContext);
+	}
+}
+
+FForeignObjectChangeListenerScope::FForeignObjectChangeListenerScope(const TMap<UObject*, UObject*>& OldToNewObjects)
+{
+	const FTrackedData* AccumulatedData = FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+	if (!AccumulatedData || AccumulatedData->BuildOpName.IsNone() || AccumulatedData->PackageName.IsNone())
+	{
+		return;
+	}
+	const FName RecordingPackageName = AccumulatedData->PackageName;
+	auto IsInRecordingPackage = [RecordingPackageName](const UObject* Object)
+		{
+			const UPackage* Package = Object ? Object->GetPackage() : nullptr;
+			return Package && Package->GetFName() == RecordingPackageName;
+		};
+	for (const TPair<UObject*, UObject*>& Pair : OldToNewObjects)
+	{
+		if (IsInRecordingPackage(Pair.Key) || IsInRecordingPackage(Pair.Value))
+		{
+			return;
+		}
+	}
+	ResetScope.Emplace(PackageAccessTrackingOps::NAME_ResetContext);
+}
 
 bool IsBuildOpName(FName OpName)
 {
@@ -84,6 +124,17 @@ FTrackedData::FTrackedData(FTrackedData& DirectData, FTrackedData* OuterAccumula
 
 		CookResultProjection = !DirectData.CookResultProjection.IsNone() ?
 			DirectData.CookResultProjection : OuterAccumulatedData->CookResultProjection;
+#if WITH_EDITOR
+		// Op-only scopes default to projection All, but one nested in a UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED
+		// region keeps it disabled; otherwise tasks and async callbacks launched there would inherit the outer package
+		// with projection All and store their logs on it. Only a package scope or an explicit projection scope
+		// changes the projection of a disabled region.
+		if (OuterAccumulatedData->CookResultProjection == UE::Cook::ResultProjection::None
+			&& DirectData.PackageName.IsNone() && !DirectData.OpName.IsNone())
+		{
+			CookResultProjection = UE::Cook::ResultProjection::None;
+		}
+#endif
 
 		// The accumulated BuildOpName is by default the most recent non-empty BuildOpName
 		// ResetContext ops set it back to none
@@ -111,6 +162,16 @@ FTrackedData::FTrackedData(FTrackedData& DirectData, FTrackedData* OuterAccumula
 		Object = DirectData.Object;
 		TargetPlatform = DirectData.TargetPlatform;
 	}
+
+#if WITH_EDITOR
+	// UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED records nothing: no object, config, cached config or AssetRegistry
+	// reads, since every tracker requires a BuildOpName. As with ResetContext, a nested scope records again only if it
+	// declares its own build op.
+	if (CookResultProjection == UE::Cook::ResultProjection::None)
+	{
+		BuildOpName = NAME_None;
+	}
+#endif
 }
 
 UE::FInheritedContextExtension& FPackageAccessRefScope::GetInheritedContextExtension()
@@ -269,6 +330,24 @@ FTrackedData* FPackageAccessRefScope::GetCurrentThreadAccumulatedData()
 {
 	return CurrentThreadScope ? &CurrentThreadScope->AccumulatedData : nullptr;
 }
+
+#if WITH_EDITOR
+namespace
+{
+	/** Read and written on the game thread only. */
+	TFunction<bool(FName, const ITargetPlatform*)> GIsReferencerCommittedQuery;
+}
+
+bool IsReferencerCommitted(FName PackageName, const ITargetPlatform* TargetPlatform)
+{
+	return IsInGameThread() && GIsReferencerCommittedQuery && GIsReferencerCommittedQuery(PackageName, TargetPlatform);
+}
+
+void SetIsReferencerCommittedQuery(TFunction<bool(FName, const ITargetPlatform*)>&& Query)
+{
+	GIsReferencerCommittedQuery = MoveTemp(Query);
+}
+#endif
 
 
 } // PackageAccessTracking_Private

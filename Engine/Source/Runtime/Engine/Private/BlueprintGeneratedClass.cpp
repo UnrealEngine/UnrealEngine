@@ -7,6 +7,7 @@
 #include "Containers/VersePath.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CachedConfigReads.h"
 #include "EngineLogs.h"
 #include "Stats/StatsMisc.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -1442,8 +1443,7 @@ bool UBlueprintGeneratedClass::IsFunctionImplementedInScript(FName InFunctionNam
 
 UInheritableComponentHandler* UBlueprintGeneratedClass::GetInheritableComponentHandler(const bool bCreateIfNecessary)
 {
-	static const FBoolConfigValueHelper EnableInheritableComponents(TEXT("Kismet"), TEXT("bEnableInheritableComponents"), GEngineIni);
-	if (!EnableInheritableComponents)
+	if (!UE::Engine::Private::IsInheritableComponentsEnabled())
 	{
 		return nullptr;
 	}

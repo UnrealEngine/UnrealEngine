@@ -29,6 +29,8 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectAnnotation.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/DataValidation.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "GameMapsSettings.h"
@@ -1988,6 +1990,9 @@ void UWorld::SetupParameterCollectionInstances()
 	if (!bIsWorldPartitionRuntimeCell)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_World_SetupParameterCollectionInstances);
+
+		// Which collections are loaded depends on load order; the world's real collection dependencies come through its materials.
+		UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
 
 		// Create an instance for each parameter collection in memory
 		for (UMaterialParameterCollection* CurrentCollection : TObjectRange<UMaterialParameterCollection>())

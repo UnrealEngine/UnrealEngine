@@ -4692,6 +4692,10 @@ bool UEditorEngine::InitializePhysicsSceneForSaveIfNecessary(UWorld* World, bool
 
 void UEditorEngine::CleanupPhysicsSceneThatWasInitializedForSave(UWorld* World, bool bForceInitialized)
 {
+	// Runs after the package has been serialized, and world cleanup broadcasts to listeners in every loaded world.
+	// Nothing read here is an input of the saved package, so nothing is recorded as its cook dependency.
+	UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+
 	// Capture Dirty packages so we can reset unwanted dirtyness 
 	FWorldScopedPackageDirtyGuard WorldScopedPackageDirtyGuard(World);
 

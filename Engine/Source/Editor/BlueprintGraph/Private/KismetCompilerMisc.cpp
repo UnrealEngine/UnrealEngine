@@ -8,6 +8,7 @@
 
 #include "BlueprintCompilationManagerHooks.h"
 #include "Containers/SparseSet.h"
+#include "Misc/CachedConfigReads.h"
 #include "Misc/CoreMisc.h"
 #include "UObject/MetaData.h"
 #include "UObject/UnrealType.h"
@@ -2063,6 +2064,7 @@ bool FKismetCompilerUtilities::CheckFunctionCompiledStatementsThreadSafety(const
 		auto CheckForPrivateMemberUsage = [&bIsThreadSafe, &LogHelper, InNode, &GenericThreadSafetyErrorOneParam, InbEmitErrors](FBPTerminal* InTerm)
 		{
 			static const FBoolConfigValueHelper ThreadSafetyStrictPrivateMemberChecks(TEXT("Kismet"), TEXT("bThreadSafetyStrictPrivateMemberChecks"), GEngineIni);
+			UE_PROVIDE_CACHED_CONFIG_VALUE_READ(TEXT("Kismet"), TEXT("bThreadSafetyStrictPrivateMemberChecks"), GEngineIni);
 			if (ThreadSafetyStrictPrivateMemberChecks)
 			{
 				const FBPTerminal* Context = InTerm;
@@ -2782,6 +2784,7 @@ void FKismetFunctionContext::ResolveStatements()
 	FinalSortLinearExecList();
 
 	static const FBoolConfigValueHelper OptimizeExecutionFlowStack(TEXT("Kismet"), TEXT("bOptimizeExecutionFlowStack"), GEngineIni);
+	UE_PROVIDE_CACHED_CONFIG_VALUE_READ(TEXT("Kismet"), TEXT("bOptimizeExecutionFlowStack"), GEngineIni);
 	if (OptimizeExecutionFlowStack)
 	{
 		bUseFlowStack = AllGeneratedStatements.ContainsByPredicate(&FKismetFunctionContext::DoesStatementRequiresFlowStack);
@@ -2790,6 +2793,7 @@ void FKismetFunctionContext::ResolveStatements()
 	ResolveGotoFixups();
 
 	static const FBoolConfigValueHelper OptimizeAdjacentStates(TEXT("Kismet"), TEXT("bOptimizeAdjacentStates"), GEngineIni);
+	UE_PROVIDE_CACHED_CONFIG_VALUE_READ(TEXT("Kismet"), TEXT("bOptimizeAdjacentStates"), GEngineIni);
 	if (OptimizeAdjacentStates)
 	{
 		MergeAdjacentStates();
@@ -2979,6 +2983,10 @@ FBPTerminal* FKismetFunctionContext::CreateLocalTerminalFromPinAutoChooseScope(U
 	const bool bUseLocalGraphVariables = UseLocalGraphVariables;
 
 	const bool OutputPin = EEdGraphPinDirection::EGPD_Output == Net->Direction;
+	if (bSharedTerm && OutputPin)
+	{
+		UE_PROVIDE_CACHED_CONFIG_VALUE_READ(TEXT("Kismet"), TEXT("bUseLocalGraphVariables"), GEngineIni);
+	}
 	if (bSharedTerm && bUseLocalGraphVariables && OutputPin)
 	{
 		BP_SCOPED_COMPILER_EVENT_STAT(EKismetCompilerStats_ChooseTerminalScope);

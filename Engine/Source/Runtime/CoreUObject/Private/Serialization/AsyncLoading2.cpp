@@ -25,7 +25,10 @@
 #include "Containers/StripedMap.h"
 #include "Misc/CoreStats.h"
 #include "HAL/IConsoleManager.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingOps.h"
+#include "UObject/ObjectHandleTracking.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CommandLine.h"
@@ -12889,6 +12892,9 @@ void FAsyncLoadingThread2::ConditionalProcessCallbacks()
 	FBlueprintSupport::FlushReinstancingQueue();
 #endif
 
+	// The global end-of-load listeners do not belong to the package whose scope flushed the load.
+	UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+
 	// Editor builds always broadcast OnEndLoadPackage; non-editor builds only when the asset read logger is compiled in.
 #if WITH_EDITOR || UE_ENABLE_ASSET_READ_LOGGER
 	while (!CompletedUPackagesForBroadcast.IsEmpty()
@@ -13018,6 +13024,51 @@ int32 FAsyncLoadingThread2::LoadPackageInternal(const FPackagePath& InPackagePat
 	{
 		PackageReferencer.ReferencerPackageName = AccumulatedScopeData->PackageName;
 		PackageReferencer.ReferencerPackageOp = AccumulatedScopeData->OpName;
+	}
+
+	// Run the callback in the requester's scope, not the flusher's. Record nothing, and store no logs, if the requester
+	// had no recording scope or the cooker has already committed it: its dependencies were collected before the callback ran.
+	if (InCompletionDelegate.IsValid() && InCompletionDelegate->IsBound()
+		&& UE::CoreUObject::Private::HandleReadCallbackQuantity.load(std::memory_order_relaxed) > 0)
+	{
+		const FName CallbackPackageName = AccumulatedScopeData ? AccumulatedScopeData->PackageName : FName();
+		const FName CallbackOpName = !AccumulatedScopeData ? FName()
+			: !AccumulatedScopeData->BuildOpName.IsNone() ? AccumulatedScopeData->BuildOpName : AccumulatedScopeData->OpName;
+		const ITargetPlatform* CallbackPlatform = AccumulatedScopeData ? AccumulatedScopeData->TargetPlatform : nullptr;
+		const FName CallbackProjection = AccumulatedScopeData ? AccumulatedScopeData->CookResultProjection : FName();
+		InCompletionDelegate = MakeUnique<FLoadPackageAsyncDelegate>(FLoadPackageAsyncDelegate::CreateLambda(
+			[InnerDelegate = MoveTemp(*InCompletionDelegate), CallbackPackageName, CallbackOpName, CallbackPlatform, CallbackProjection]
+			(const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+			{
+				UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+				TOptional<PackageAccessTracking_Private::FPackageAccessRefScope> RequesterScope;
+				TOptional<PackageAccessTracking_Private::FPackageAccessRefScope> PlatformScope;
+				TOptional<PackageAccessTracking_Private::FPackageAccessRefScope> ProjectionScope;
+				bool bRecordOnRequester = !CallbackPackageName.IsNone() && !CallbackOpName.IsNone();
+#if WITH_EDITOR
+				if (bRecordOnRequester && PackageAccessTracking_Private::IsReferencerCommitted(CallbackPackageName, CallbackPlatform))
+				{
+					bRecordOnRequester = false;
+				}
+				if (!bRecordOnRequester)
+				{
+					ProjectionScope.Emplace(PackageAccessTracking_Private::FPackageAccessRefScope::CookResultProjectionType, UE::Cook::ResultProjection::None);
+				}
+#endif
+				if (bRecordOnRequester)
+				{
+					RequesterScope.Emplace(CallbackPackageName, CallbackOpName);
+					if (CallbackPlatform)
+					{
+						PlatformScope.Emplace(CallbackPlatform);
+					}
+					if (!CallbackProjection.IsNone())
+					{
+						ProjectionScope.Emplace(PackageAccessTracking_Private::FPackageAccessRefScope::CookResultProjectionType, CallbackProjection);
+					}
+				}
+				InnerDelegate.ExecuteIfBound(LoadedPackageName, LoadedPackage, Result);
+			}));
 	}
 #endif
 #if WITH_EDITOR

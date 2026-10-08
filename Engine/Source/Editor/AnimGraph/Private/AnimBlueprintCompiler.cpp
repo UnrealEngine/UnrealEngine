@@ -8,6 +8,7 @@
 #include "K2Node_Knot.h"
 #include "K2Node_StructMemberSet.h"
 #include "K2Node_VariableGet.h"
+#include "Misc/CachedConfigReads.h"
 
 #include "AnimationGraphSchema.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -1091,6 +1092,7 @@ void FAnimBlueprintCompilerContext::CopyTermDefaultsToDefaultObject(UObject* Def
 								bool bIsThreadSafe = true;
 
 								static const FBoolConfigValueHelper UseLegacyAnimBlueprintThreadSafetyChecks(TEXT("Kismet"), TEXT("bUseLegacyAnimBlueprintThreadSafetyChecks"), GEngineIni);
+								UE_PROVIDE_CACHED_CONFIG_VALUE_READ(TEXT("Kismet"), TEXT("bUseLegacyAnimBlueprintThreadSafetyChecks"), GEngineIni);
 								if(UseLegacyAnimBlueprintThreadSafetyChecks)
 								{
 									for (FBlueprintCompiledStatement* Statement : StatementPair.Value)

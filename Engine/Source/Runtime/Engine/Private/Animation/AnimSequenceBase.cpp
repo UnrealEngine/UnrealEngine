@@ -33,6 +33,8 @@
 #include "Animation/AnimationSettings.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UObjectThreadContext.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimSequenceBase)
 
@@ -1507,6 +1509,8 @@ void UAnimSequenceBase::OnEndLoadPackage(const FEndLoadPackageContext& Context)
 
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
 
+	// Deferred PostLoad tail: record on this package, not on the package whose end-load broadcast ran it.
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_PostLoad);
 	OnAnimModelLoaded();
 }
 

@@ -495,8 +495,14 @@ struct FCompilerData
 			ActiveResultsLog = ResultsLog.Get();
 		}
 
-		static const FBoolConfigValueHelper IgnoreCompileOnLoadErrorsOnBuildMachine(TEXT("Kismet"), TEXT("bIgnoreCompileOnLoadErrorsOnBuildMachine"), GEngineIni);
-		ActiveResultsLog->bLogInfoOnly = !BP->bHasBeenRegenerated && GIsBuildMachine && IgnoreCompileOnLoadErrorsOnBuildMachine;
+		// Log verbosity only, not a cook input. The read is cached per process, so recording it would add the dependency
+		// to whichever blueprint happened to compile first.
+		static const bool bIgnoreCompileOnLoadErrorsOnBuildMachine = []()
+			{
+				UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+				return static_cast<bool>(FBoolConfigValueHelper(TEXT("Kismet"), TEXT("bIgnoreCompileOnLoadErrorsOnBuildMachine"), GEngineIni));
+			}();
+		ActiveResultsLog->bLogInfoOnly = !BP->bHasBeenRegenerated && GIsBuildMachine && bIgnoreCompileOnLoadErrorsOnBuildMachine;
 
 		InternalOptions.bRegenerateSkeleton = false;
 		InternalOptions.bReinstanceAndStubOnFailure = false;

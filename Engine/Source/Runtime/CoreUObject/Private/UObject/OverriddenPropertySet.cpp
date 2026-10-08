@@ -8,6 +8,8 @@
 #include "UObject/OverridableManager.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/PropertyOptional.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "UObject/InstanceDataObjectUtils.h"
@@ -2436,7 +2438,13 @@ void FOverriddenPropertySet::HandleObjectsReInstantiated(const TMap<UObject*, UO
 #if WITH_EDITOR
 	// When there is a cached archetype, it is an indicator this object is about to be replaced
 	// So no need to replace any ptr, otherwise we might not be able to reconstitute the right information
-	if (FEditorCacheArchetypeManager::Get().GetCachedArchetype(Owner))
+	// Runs for every overridden property set on each reinstancing batch; the identity lookup must not record the owner's package.
+	const UObject* CachedArchetype = nullptr;
+	{
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+		CachedArchetype = FEditorCacheArchetypeManager::Get().GetCachedArchetype(Owner);
+	}
+	if (CachedArchetype)
 	{
 		return;
 	}

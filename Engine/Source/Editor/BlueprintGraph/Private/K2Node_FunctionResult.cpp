@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "K2Node_FunctionResult.h"
+#include "Misc/CachedConfigReads.h"
 #include "Misc/CoreMisc.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
 #include "EdGraphSchema_K2.h"
@@ -92,6 +93,7 @@ public:
 	virtual void Compile(FKismetFunctionContext& Context, UEdGraphNode* Node) override
 	{
 		static const FBoolConfigValueHelper ExecutionAfterReturn(TEXT("Kismet"), TEXT("bExecutionAfterReturn"), GEngineIni);
+		UE_PROVIDE_CACHED_CONFIG_VALUE_READ(TEXT("Kismet"), TEXT("bExecutionAfterReturn"), GEngineIni);
 
 		if (ExecutionAfterReturn)
 		{

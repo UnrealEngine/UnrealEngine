@@ -24,6 +24,8 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Animation/AnimInstance.h"
 #include "LevelSequenceModule.h"
 #include "MovieSceneSpawnableAnnotation.h"
@@ -506,6 +508,8 @@ void ULevelSequence::OnEndLoadPackage(const FEndLoadPackageContext& Context)
 {
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
 
+	// Deferred PostLoad tail: record on this package, not on the package whose end-load broadcast ran it.
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_PostLoad);
 	if (FixupDynamicBindingsEvent.IsBound())
 	{
 		FixupDynamicBindingsEvent.Broadcast(this);
