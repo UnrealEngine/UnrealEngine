@@ -657,9 +657,10 @@ namespace uba::ParkingLot::Private
 	enum class ExecutingFunction : u8
 	{
 		None = 0,
-		BeforeWait = 1,
-		CanWait = 2,
-		OnWakeState = 3,
+		WaitOnEvent = 1,
+		BeforeWait = 2,
+		CanWait = 3,
+		OnWakeState = 4,
 	};
 
 	const tchar* LexToString(ExecutingFunction function)
@@ -668,6 +669,7 @@ namespace uba::ParkingLot::Private
 		{
 		default:
 		case ExecutingFunction::None: return TC("None");
+		case ExecutingFunction::WaitOnEvent: return TC("WaitOnEvent");
 		case ExecutingFunction::BeforeWait: return TC("BeforeWait");
 		case ExecutingFunction::CanWait: return TC("CanWait");
 		case ExecutingFunction::OnWakeState: return TC("OnWakeState");
@@ -1154,7 +1156,7 @@ namespace uba::ParkingLot::Private
 
 		RefCountPtr<Thread> self = ThreadLocalData::Get();
 
-		UBA_ASSERTF(!self->waitAddress.load(std::memory_order_relaxed), TC("waitAddress must be null. This can happen if Wait is called by BeforeWait."));
+		UBA_ASSERT(!self->waitAddress.load(std::memory_order_relaxed));
 		UBA_ASSERTF(self->wakeToken == 0, TC("wakeToken must be 0. This is an error in ParkingLot."));
 
 		WaitState state;
@@ -1185,7 +1187,10 @@ namespace uba::ParkingLot::Private
 		}
 
 		// Wait until the thread has been dequeued.
-		self->event.Wait();
+		{
+			GuardValue guardActive(parkingLotExecutingFunction, ExecutingFunction::WaitOnEvent);
+			self->event.Wait();
+		}
 
 		// waitAddress is reset when the thread is dequeued.
 		UBA_ASSERT(!self->waitAddress.load(std::memory_order_relaxed));
@@ -1213,7 +1218,7 @@ namespace uba::ParkingLot::Private
 
 		RefCountPtr<Thread> self = ThreadLocalData::Get();
 
-		UBA_ASSERTF(!self->waitAddress.load(std::memory_order_relaxed), TC("waitAddress must be null. This can happen if Wait is called by BeforeWait."));
+		UBA_ASSERT(!self->waitAddress.load(std::memory_order_relaxed));
 		UBA_ASSERTF(self->wakeToken == 0, TC("wakeToken must be 0. This is an error in ParkingLot."));
 
 		WaitState state;
@@ -1244,11 +1249,15 @@ namespace uba::ParkingLot::Private
 		}
 
 		// Wait until the timeout or until the thread has been dequeued.
-		waitOnEvent(waitOnEventContext, self->event);
-
-		// waitAddress is reset when the thread is dequeued.
-		if (!self->waitAddress.load(std::memory_order_relaxed))
 		{
+			GuardValue guardActive(parkingLotExecutingFunction, ExecutingFunction::WaitOnEvent);
+			waitOnEvent(waitOnEventContext, self->event);
+		}
+
+		// There is nothing more to do if the event was notified.
+		if (self->event.Poll())
+		{
+			UBA_ASSERT(!self->waitAddress.load(std::memory_order_relaxed));
 			state.didWake = true;
 			state.wakeToken = self->wakeToken;
 			self->wakeToken = 0;
@@ -1273,10 +1282,13 @@ namespace uba::ParkingLot::Private
 		}
 
 		// The thread did not dequeue itself, which means that we need to wait until the other thread
-		// has finished waking this thread by setting its wait address to null.
+		// has finished waking this thread by notifying its event.
 		if (!didDequeue)
 		{
-			self->event.Wait();
+			{
+				GuardValue guardActive(parkingLotExecutingFunction, ExecutingFunction::WaitOnEvent);
+				self->event.Wait();
+			}
 			state.didWake = true;
 			state.wakeToken = self->wakeToken;
 			self->wakeToken = 0;
