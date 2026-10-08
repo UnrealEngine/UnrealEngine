@@ -23,5 +23,8 @@ public:
 		static const auto Categories = { EAssetCategoryPaths::FX / NSLOCTEXT("GaussianSplat", "GaussianSplatSubMenu_Advanced", "Advanced") };
 		return Categories;
 	}
+
+	virtual bool CanImport() const override { return true; }
+	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 	// UAssetDefinition End
 };

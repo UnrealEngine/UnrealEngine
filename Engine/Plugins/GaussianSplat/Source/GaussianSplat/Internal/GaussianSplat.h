@@ -116,7 +116,8 @@ private:
 	EGaussianSplatCoordinateSpace SHCoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY()
+	// Compress the runtime data. PostEditChangeProperty rebuilds the derived data when this changes.
+	UPROPERTY(EditAnywhere, Category = "Splat Data")
 	bool bUseQuantizedFormat = false;
 
 	// Always FGaussianSplatFormatFloat and uses custom serialization for performance

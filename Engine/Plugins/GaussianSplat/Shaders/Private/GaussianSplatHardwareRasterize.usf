@@ -60,13 +60,13 @@ FVertexOutput MainVS(uint VertexID : SV_VertexID, uint InstanceID : SV_InstanceI
 	}
 
 	float2 Corner = QuadCorners[VertexID & 3];
-	Output.LocalUV = Corner * SPLAT_RADIUS;
+	Output.LocalUV = Corner * GAUSSIAN_SPLAT_RADIUS;
 
 	float W = SplatData.Position.w;
 	float2 Axis0 = SplatData.Axes.xy * float2(1, -1);
 	float2 Axis1 = SplatData.Axes.zw * float2(1, -1);
 
-	float2 CornerOffsetPixels = Corner.x * SPLAT_RADIUS * Axis0 + Corner.y * SPLAT_RADIUS * Axis1;
+	float2 CornerOffsetPixels = Corner.x * GAUSSIAN_SPLAT_RADIUS * Axis0 + Corner.y * GAUSSIAN_SPLAT_RADIUS * Axis1;
 	float2 CornerOffsetNDC = CornerOffsetPixels * PrimaryView.ViewSizeAndInvSize.zw * float2(2, -2);
 
 	float2 CenterNDC = SplatData.Position.xy / W;
@@ -105,7 +105,7 @@ void MainPS(
 )
 {
 	float r2 = dot(Input.LocalUV, Input.LocalUV);
-	if (r2 >= SPLAT_RADIUS_SQUARED)
+	if (r2 >= GAUSSIAN_SPLAT_RADIUS_SQUARED)
 	{
 		discard;
 	}
@@ -146,7 +146,7 @@ void MainPS_StochasticDepth(
 )
 {
 	float r2 = dot(Input.LocalUV, Input.LocalUV);
-	if (r2 >= SPLAT_RADIUS_SQUARED)
+	if (r2 >= GAUSSIAN_SPLAT_RADIUS_SQUARED)
 	{
 		discard;
 	}

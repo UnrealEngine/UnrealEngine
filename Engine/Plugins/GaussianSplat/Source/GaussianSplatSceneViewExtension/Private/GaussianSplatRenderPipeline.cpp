@@ -183,6 +183,11 @@ namespace
 		return CVarGaussianSplatShadingFrustumCull.GetValueOnRenderThread() != 0;
 	}
 
+	bool PlatformSupportsWaveOps(EShaderPlatform ShaderPlatform)
+	{
+		return FDataDrivenShaderPlatformInfo::GetSupportsWaveOperations(ShaderPlatform) == ERHIFeatureSupport::RuntimeGuaranteed;
+	}
+
 	int32 GetSortKeyBits()
 	{
 		int32 SortKeyBits = 32;
@@ -323,8 +328,9 @@ class FShadeGaussianSplatCS : public FGlobalShader
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_1D"), GetThreadGroupSize1D());
 
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FGpuDrivenPipeline>())
+		if (PermutationVector.Get<FGpuDrivenPipeline>() && PlatformSupportsWaveOps(Parameters.Platform))
 		{
+			OutEnvironment.SetDefine(TEXT("GAUSSIAN_SPLAT_USE_WAVE_OPS"), 1);
 			OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
 		}
 	}

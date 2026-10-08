@@ -46,7 +46,7 @@ void MainCS(
 			float n1 = Pdot1 / dot(Axis1, Axis1);
 			float r2 = n0 * n0 + n1 * n1;
 
-			bool bValid = r2 < SPLAT_RADIUS_SQUARED;
+			bool bValid = r2 < GAUSSIAN_SPLAT_RADIUS_SQUARED;
 			if (bValid)
 			{
 				float SplatWeight = exp(-r2);
@@ -64,7 +64,7 @@ void MainCS(
 				float Transmittance = SrcTransmittance * DstTransmittance;
 				RWColorTexture[Pixel] = float4(Color, 1.0 - Transmittance);
 
-				if (Transmittance < 1.0e-4)
+				if (Transmittance < GAUSSIAN_SPLAT_MIN_TRANSMITTANCE)
 				{
 					break;
 				}

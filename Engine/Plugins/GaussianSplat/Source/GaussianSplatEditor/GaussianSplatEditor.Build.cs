@@ -6,6 +6,19 @@ namespace UnrealBuildTool.Rules
 	{
 		public GaussianSplatEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			AddEngineThirdPartyPrivateStaticDependencies(
+				Target,
+				"zlib"
+			);
+
+			// We don't have zstd available on all platforms
+			bool bHasZstd = Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64;
+			if (bHasZstd)
+			{
+				AddEngineThirdPartyPrivateStaticDependencies(Target, "zstd");
+			}
+			PrivateDefinitions.Add("GAUSSIANSPLAT_WITH_ZSTD=" + (bHasZstd ? "1" : "0"));
+
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
@@ -19,6 +32,7 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"UnrealEd",
 					"AssetTools",
+					"PropertyEditor",
 					"GaussianSplat"
 				}
 			);

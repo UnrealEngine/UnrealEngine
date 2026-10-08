@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraGaussianSplatFactory.h"
-#include "NiagaraGaussianSplatImportOptions.h"
+#include "GaussianSplatFactory.h"
+#include "GaussianSplatImportOptions.h"
 #include "GaussianSplat.h"
 #include "GaussianSplatBuilder.h"
+#include "GaussianSplatCommon.h"
+#include "GaussianSplatRenderResource.h"
 
 #include "Async/ParallelFor.h"
+#include "Internationalization/Text.h"
 #include "EditorFramework/AssetImportData.h"
-#include "Math/NumericLimits.h"
 #include "Misc/App.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
@@ -20,14 +22,14 @@
 
 THIRD_PARTY_INCLUDES_START
 #include "zlib.h"
-#if NIAGARA_GAUSSIAN_SPLAT_WITH_ZSTD
+#if GAUSSIANSPLAT_WITH_ZSTD
 #include "zstd.h"
 #endif
 THIRD_PARTY_INCLUDES_END
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraGaussianSplatFactory)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GaussianSplatFactory)
 
-namespace NiagaraGaussianSplatDataFactoryPrivate
+namespace GaussianSplatFactoryPrivate
 {
 	constexpr EParallelForFlags ParallelForFlags = EParallelForFlags::None;
 	//constexpr EParallelForFlags ParallelForFlags = EParallelForFlags::ForceSingleThread;
@@ -90,24 +92,24 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 	}
 
 	// Resolve which coordinate space we are going to import into
-	EGaussianSplatCoordinateSpace ToConcreteCoordinateSpace(ENiagaraGaussianSplatImportCoordinateSpace S)
+	EGaussianSplatCoordinateSpace ToConcreteCoordinateSpace(EGaussianSplatImportCoordinateSpace S)
 	{
 		switch (S)
 		{
-			case ENiagaraGaussianSplatImportCoordinateSpace::None:   return EGaussianSplatCoordinateSpace::LH_FRU;
-			case ENiagaraGaussianSplatImportCoordinateSpace::RH_RUB: return EGaussianSplatCoordinateSpace::RH_RUB;
-			case ENiagaraGaussianSplatImportCoordinateSpace::RH_RDF: return EGaussianSplatCoordinateSpace::RH_RDF;
-			case ENiagaraGaussianSplatImportCoordinateSpace::Automatic:
+			case EGaussianSplatImportCoordinateSpace::None:   return EGaussianSplatCoordinateSpace::LH_FRU;
+			case EGaussianSplatImportCoordinateSpace::RH_RUB: return EGaussianSplatCoordinateSpace::RH_RUB;
+			case EGaussianSplatImportCoordinateSpace::RH_RDF: return EGaussianSplatCoordinateSpace::RH_RDF;
+			case EGaussianSplatImportCoordinateSpace::Automatic:
 			default:
 				checkNoEntry();
 				return EGaussianSplatCoordinateSpace::LH_FRU;
 		}
 	}
 
-	void ApplyImportOptions(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, ENiagaraGaussianSplatImportCoordinateSpace FileCoordinateSpace)
+	void ApplyImportOptions(const UGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, EGaussianSplatImportCoordinateSpace FileCoordinateSpace)
 	{
 		// Resolve which coordinate space we are going to import into
-		const ENiagaraGaussianSplatImportCoordinateSpace ImportCoordinateSpace = ImportOptions->CoordinateSpace == ENiagaraGaussianSplatImportCoordinateSpace::Automatic ? FileCoordinateSpace : ImportOptions->CoordinateSpace;
+		const EGaussianSplatImportCoordinateSpace ImportCoordinateSpace = ImportOptions->CoordinateSpace == EGaussianSplatImportCoordinateSpace::Automatic ? FileCoordinateSpace : ImportOptions->CoordinateSpace;
 		const float ImportScale = ImportOptions->ImportScale;
 
 		const int32 NumSplats = SplatBuilder.GetNumSplats();
@@ -308,7 +310,7 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 		}
 	}
 
-	bool ReadSPZv3File(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InCompressedData, FFeedbackContext* FeedbackContext)
+	bool ReadSPZv3File(const UGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InCompressedData, FFeedbackContext* FeedbackContext)
 	{
 		struct FSPZv3Header
 		{
@@ -387,9 +389,9 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 		return true;
 	}
 
-	bool ReadSPZv4File(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InRawData, FFeedbackContext* FeedbackContext)
+	bool ReadSPZv4File(const UGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InRawData, FFeedbackContext* FeedbackContext)
 	{
-#if !NIAGARA_GAUSSIAN_SPLAT_WITH_ZSTD
+#if !GAUSSIANSPLAT_WITH_ZSTD
 		FeedbackContext->Logf(ELogVerbosity::Error, TEXT("SPZ v4 import requires zstd, which is not available on this platform."));
 		return false;
 #else
@@ -528,10 +530,10 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 		}
 
 		return true;
-#endif // NIAGARA_GAUSSIAN_SPLAT_WITH_ZSTD
+#endif // GAUSSIANSPLAT_WITH_ZSTD
 	}
 
-	bool ReadSPZFile(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InRawData, FFeedbackContext* FeedbackContext)
+	bool ReadSPZFile(const UGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InRawData, FFeedbackContext* FeedbackContext)
 	{
 		// Detect SPZ4 format
 		if (InRawData.Num() >= 4 && InRawData[0] == 0x4e && InRawData[1] == 0x47 && InRawData[2] == 0x53 && InRawData[3] == 0x50)
@@ -541,7 +543,7 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 		return ReadSPZv3File(ImportOptions, SplatBuilder, InRawData, FeedbackContext);
 	}
 
-	bool ReadPLYFile(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InData, FFeedbackContext* FeedbackContext)
+	bool ReadPLYFile(const UGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InData, FFeedbackContext* FeedbackContext)
 	{
 		int32 CurrentOffset = 0;
 		const auto GetNextLine =
@@ -624,6 +626,14 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 			return false;
 		}
 
+		// A malformed file can declare more vertices than it actually holds.
+		const uint64 RequiredBytes = uint64(CurrentOffset) + uint64(NumSplats) * PropertyDataStride;
+		if (uint64(InData.Num()) < RequiredBytes)
+		{
+			FeedbackContext->Logf(ELogVerbosity::Error, TEXT("Malformed PLY file (%llu bytes allocated, but %llu are required for %d vertices)."), uint64(InData.Num()), RequiredBytes, NumSplats);
+			return false;
+		}
+
 		const auto ReadFloats =
 			[&](FAnsiString PropertyName, uint64 WriteOffset)
 			{
@@ -638,7 +648,7 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 							uint8* Dst = reinterpret_cast<uint8*>(&SplatBuilder.BaseData[iSplat]) + WriteOffset;
 							FMemory::Memcpy(Dst, InData.GetData() + ReadOffset, sizeof(float));
 						},
-						NiagaraGaussianSplatDataFactoryPrivate::ParallelForFlags
+						GaussianSplatFactoryPrivate::ParallelForFlags
 					);
 				}
 			};
@@ -733,15 +743,27 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 						}
 					}
 				},
-				NiagaraGaussianSplatDataFactoryPrivate::ParallelForFlags
+				GaussianSplatFactoryPrivate::ParallelForFlags
 			);
 		}
 
 		return true;
 	}
+
+	// The per-SH-degree splat budget for the current RHI
+	FString CreateMaxSplatCountReportString()
+	{
+		FString Report;
+		for (int32 Degree = 0; Degree <= GaussianSplatCommon::MaxSupportedSHDegree; ++Degree)
+		{
+			Report += FString::Printf(TEXT("\n  Max splat count at SH=%d: %s"), Degree,
+				*FText::AsNumber(FGaussianSplatBuilder::GetMaxSplatCount(GaussianSplatCommon::GetSHDimension(Degree))).ToString());
+		}
+		return Report;
+	}
 }
 
-UNiagaraGaussianSplatFactory::UNiagaraGaussianSplatFactory(const FObjectInitializer& ObjectInitializer)
+UGaussianSplatFactory::UGaussianSplatFactory(const FObjectInitializer& ObjectInitializer)
 {
 	bCreateNew = false;
 	bEditorImport = true;  // Allows drag-and-drop
@@ -755,7 +777,7 @@ UNiagaraGaussianSplatFactory::UNiagaraGaussianSplatFactory(const FObjectInitiali
 	ImportPriority = DefaultImportPriority + 1;
 }
 
-UObject* UNiagaraGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const uint8*& Buffer, const uint8* BufferEnd, FFeedbackContext* Warn)
+UObject* UGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const uint8*& Buffer, const uint8* BufferEnd, FFeedbackContext* Warn)
 {
 	const double StartSeconds = FPlatformTime::Seconds();
 	ON_SCOPE_EXIT
@@ -768,34 +790,49 @@ UObject* UNiagaraGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObj
 
 	SplatData->GetAssetImportData()->Update(GetCurrentFilename());
 
-	const UNiagaraGaussianSplatImportOptions* Options = ImportOptions ? ImportOptions.Get() : GetDefault<UNiagaraGaussianSplatImportOptions>();
+	const UGaussianSplatImportOptions* Options = ImportOptions ? ImportOptions.Get() : GetDefault<UGaussianSplatImportOptions>();
 
 	// SPZ format
 	FGaussianSplatBuilder SplatBuilder;
-	ENiagaraGaussianSplatImportCoordinateSpace FormatCoordinateSpace = ENiagaraGaussianSplatImportCoordinateSpace::None;
+	EGaussianSplatImportCoordinateSpace FormatCoordinateSpace = EGaussianSplatImportCoordinateSpace::None;
 
 	if (Type == FString(TEXT("spz")))
 	{
-		if (NiagaraGaussianSplatDataFactoryPrivate::ReadSPZFile(Options, SplatBuilder, MakeArrayView64(Buffer, BufferEnd - Buffer), Warn) == false)
+		if (GaussianSplatFactoryPrivate::ReadSPZFile(Options, SplatBuilder, MakeArrayView64(Buffer, BufferEnd - Buffer), Warn) == false)
 		{
 			Warn->Logf(ELogVerbosity::Warning, TEXT("Failed to import SPZ file"));
 			return nullptr;
 		}
-		FormatCoordinateSpace = ENiagaraGaussianSplatImportCoordinateSpace::RH_RUB;
+		FormatCoordinateSpace = EGaussianSplatImportCoordinateSpace::RH_RUB;
 	}
 	// PLY format
 	else if (Type == FString(TEXT("ply")))
 	{
-		if (NiagaraGaussianSplatDataFactoryPrivate::ReadPLYFile(Options, SplatBuilder, MakeArrayView64(Buffer, BufferEnd - Buffer), Warn) == false)
+		if (GaussianSplatFactoryPrivate::ReadPLYFile(Options, SplatBuilder, MakeArrayView64(Buffer, BufferEnd - Buffer), Warn) == false)
 		{
 			return nullptr;
 		}
-		FormatCoordinateSpace = ENiagaraGaussianSplatImportCoordinateSpace::RH_RDF;
+		FormatCoordinateSpace = EGaussianSplatImportCoordinateSpace::RH_RDF;
 	}
 
 	// Calculate the bounds and set the data if it's valid a failure here is unlikely
-	NiagaraGaussianSplatDataFactoryPrivate::ApplyImportOptions(Options, SplatBuilder, FormatCoordinateSpace);
+	GaussianSplatFactoryPrivate::ApplyImportOptions(Options, SplatBuilder, FormatCoordinateSpace);
 	SplatBuilder.CalculateBounds();
+
+	const int64 MaxSplatCount = FGaussianSplatBuilder::GetMaxSplatCount(SplatBuilder.GetSHDimension());
+	if (SplatBuilder.GetNumSplats() > MaxSplatCount)
+	{
+		const uint64 BufferBytes = uint64(SplatBuilder.GetNumSplats()) * FGaussianSplatRenderResource::GetGpuDataStrideForFloatBuffer(SplatBuilder.GetSHDimension());
+		const uint64 MaxBufferBytes = FGaussianSplatRenderResource::GetByteAddressBufferMaxInBytes();
+		Warn->Logf(ELogVerbosity::Error,
+			TEXT("Import failure. Asset %s (splats=%s at SH=%d) requires %s (%s maximum allowed). ")
+			TEXT("Consider importing with fewer splats or a lower SH value.%s"),
+			*InName.ToString(), *FText::AsNumber(SplatBuilder.GetNumSplats()).ToString(), SplatBuilder.SHDegree,
+			*FText::AsMemory(BufferBytes, EMemoryUnit::Unit_MiB).ToString(), *FText::AsMemory(MaxBufferBytes, EMemoryUnit::Unit_MiB).ToString(),
+			*GaussianSplatFactoryPrivate::CreateMaxSplatCountReportString());
+		return nullptr;
+	}
+
 	if (SplatBuilder.IsValid())
 	{
 		SplatData->SetData(SplatBuilder);
@@ -805,7 +842,7 @@ UObject* UNiagaraGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObj
 	return nullptr;
 }
 
-bool UNiagaraGaussianSplatFactory::CanReimport(UObject* InObject, TArray<FString>& OutFilenames)
+bool UGaussianSplatFactory::CanReimport(UObject* InObject, TArray<FString>& OutFilenames)
 {
 	UGaussianSplat* SplatData = Cast<UGaussianSplat>(InObject);
 	if (SplatData && SplatData->GetAssetImportData())
@@ -816,7 +853,7 @@ bool UNiagaraGaussianSplatFactory::CanReimport(UObject* InObject, TArray<FString
 	return false;
 }
 
-void UNiagaraGaussianSplatFactory::SetReimportPaths(UObject* InObject, const TArray<FString>& NewReimportPaths)
+void UGaussianSplatFactory::SetReimportPaths(UObject* InObject, const TArray<FString>& NewReimportPaths)
 {
 	UGaussianSplat* SplatData = Cast<UGaussianSplat>(InObject);
 	if (SplatData && ensure(SplatData->GetAssetImportData()) && ensure(NewReimportPaths.Num() == 1))
@@ -825,7 +862,7 @@ void UNiagaraGaussianSplatFactory::SetReimportPaths(UObject* InObject, const TAr
 	}
 }
 
-EReimportResult::Type UNiagaraGaussianSplatFactory::Reimport(UObject* InObject)
+EReimportResult::Type UGaussianSplatFactory::Reimport(UObject* InObject)
 {
 	UGaussianSplat* SplatData = Cast<UGaussianSplat>(InObject);
 	if (!SplatData || !SplatData->GetAssetImportData())
@@ -856,17 +893,17 @@ EReimportResult::Type UNiagaraGaussianSplatFactory::Reimport(UObject* InObject)
 	return  EReimportResult::Failed;
 }
 
-int32 UNiagaraGaussianSplatFactory::GetPriority() const
+int32 UGaussianSplatFactory::GetPriority() const
 {
 	return ImportPriority;
 }
 
-bool UNiagaraGaussianSplatFactory::ConfigureProperties()
+bool UGaussianSplatFactory::ConfigureProperties()
 {
 	// Create options if we don't have them
 	if (!ImportOptions)
 	{
-		ImportOptions = NewObject<UNiagaraGaussianSplatImportOptions>(this);
+		ImportOptions = NewObject<UGaussianSplatImportOptions>(this);
 	}
 
 	// Automated / unattended import
@@ -890,7 +927,7 @@ bool UNiagaraGaussianSplatFactory::ConfigureProperties()
 
 	TSharedRef<SWindow> Window =
 		SNew(SWindow)
-		.Title(FText::FromString("Niagara Gaussian Splat Import Options"))
+		.Title(FText::FromString("Gaussian Splat Import Options"))
 		.SizingRule(ESizingRule::Autosized)
 		.SupportsMaximize(false)
 		.SupportsMinimize(false);
