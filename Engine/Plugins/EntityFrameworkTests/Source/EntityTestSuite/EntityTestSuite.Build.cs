@@ -37,6 +37,7 @@ namespace UnrealBuildTool.Rules
 					"IrisCore",
 					"NetCore",
 					"Projects",
+					"RenderCore",
 					"Solaris",
 					"uLangCore",
 					"Verse",

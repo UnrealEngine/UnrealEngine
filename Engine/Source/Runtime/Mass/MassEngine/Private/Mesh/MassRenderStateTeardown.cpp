@@ -156,6 +156,9 @@ void UMassRenderStateTeardownSubsystem::Initialize(FSubsystemCollectionBase& Col
 	Super::Initialize(Collection);
 
 	PostWorldCleanupHandle = FWorldDelegates::OnPostWorldCleanup.AddUObject(this, &UMassRenderStateTeardownSubsystem::OnPostWorldCleanup);
+#if WITH_EDITOR
+	PreRecreateSceneHandle = FWorldDelegates::OnPreRecreateScene.AddUObject(this, &UMassRenderStateTeardownSubsystem::OnPreRecreateScene);
+#endif // WITH_EDITOR
 	GlobalReregisterDestroyedHandle = FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddUObject(this
 		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded);
 	GlobalRecreateRenderStateDestroyedHandle = FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextDestroyed().AddUObject(this
@@ -175,6 +178,9 @@ void UMassRenderStateTeardownSubsystem::PreDeinitialize()
 void UMassRenderStateTeardownSubsystem::Deinitialize()
 {
 	FWorldDelegates::OnPostWorldCleanup.Remove(PostWorldCleanupHandle);
+#if WITH_EDITOR
+	FWorldDelegates::OnPreRecreateScene.Remove(PreRecreateSceneHandle);
+#endif // WITH_EDITOR
 
 	Super::Deinitialize();
 }
@@ -199,6 +205,23 @@ void UMassRenderStateTeardownSubsystem::OnPostWorldCleanup(UWorld* World, bool b
 		UE::MassEngine::Mesh::DestroyAllRenderStateEntities(EntitySubsystem->GetMutableEntityManager());
 	}
 }
+
+#if WITH_EDITOR
+void UMassRenderStateTeardownSubsystem::OnPreRecreateScene(UWorld* World)
+{
+	// Fires inside UWorld::RecreateScene before ReleaseScene, with World->Scene still the scene the proxies were added to.
+	// The refresh binds its removal batch to that scene and queues the removals ahead of the scene's release on the render thread.
+	if (World != GetWorld() || World->Scene == nullptr)
+	{
+		return;
+	}
+
+	if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World))
+	{
+		UE::MassEngine::Mesh::RefreshAllRenderStateEntities(EntitySubsystem->GetMutableEntityManager());
+	}
+}
+#endif // WITH_EDITOR
 
 void UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded()
 {

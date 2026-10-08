@@ -30,12 +30,13 @@ namespace UE::MassEngine::Mesh
 	 * The synchronous destroy matters here: this sweep also runs off a material shader-map recompile completing.
 	 * A stale proxy must not survive to dispatch against the uniform state the recompile just replaced.
 	 * Call only once whatever global state the refresh needs to observe has already changed.
+	 * The removals go to the world's current scene, so run it before UWorld::RecreateScene releases the old one as well as after.
 	 */
 	void RefreshAllRenderStateEntities(FMassEntityManager& EntityManager);
 }
 
 /**
- * Owns two Mass-side reactions to engine-wide render-state invalidation, neither of which any gameplay path owns:
+ * Owns the Mass-side reactions to engine-wide render-state invalidation, none of which any gameplay path owns:
  *
  * - Teardown: MassEngine's processors create render state entities (ISM groups in particular) with no gameplay owner.
  *   MassEngine therefore releases them when the world goes away.
@@ -45,10 +46,13 @@ namespace UE::MassEngine::Mesh
  *   That is exactly the window DestroyAllRenderStateEntities requires.
  * - Refresh: Mass render-state helpers are neither UActorComponents nor IPrimitiveComponent AddImplementer registrants.
  *   They are therefore invisible to the FGlobalComponentReregisterContext and FGlobalComponentRecreateRenderStateContext sweeps.
- *   Such sweeps include FScene recreation, package reload and r.CustomDepth-style CVar toggles.
+ *   Such sweeps include package reload and r.CustomDepth-style CVar toggles.
  *   They also include a material shader-map recompile completing via UMaterial::PostEditChangeProperty.
  *   Subscribing to both classes' Destroyed delegates and refreshing every render-state entity closes that gap.
  *   Neither sweep is handed a raw pointer to a Mass-owned helper.
+ * - Scene recreation: OnPreRecreateScene runs the refresh against the old scene, so every Mass proxy is out before UWorld::RecreateScene releases it.
+ *   The Destroyed-delegate refresh cannot stand in for it: removing a proxy from the next scene goes through a scene-info pointer into the deleted one.
+ *   A purged scene is a placeholder with no render scene, which UMassCreateRenderStateProcessor skips through UE::MassEngine::IsScenePurged.
  */
 UCLASS()
 class UMassRenderStateTeardownSubsystem : public UWorldSubsystem
@@ -67,4 +71,10 @@ protected:
 	FDelegateHandle PostWorldCleanupHandle;
 	FDelegateHandle GlobalReregisterDestroyedHandle;
 	FDelegateHandle GlobalRecreateRenderStateDestroyedHandle;
+
+#if WITH_EDITOR
+	void OnPreRecreateScene(UWorld* World);
+
+	FDelegateHandle PreRecreateSceneHandle;
+#endif // WITH_EDITOR
 };

@@ -263,6 +263,13 @@ void UMassCreateRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 
 void UMassCreateRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
+	// The editor world keeps ticking while PIE runs with its scene purged.
+	// The placeholder scene would drop any proxy created now, so the whole pass waits for UWorld::RestoreScene with its entities untagged in the query.
+	if (UE::MassEngine::IsScenePurged(EntityManager.GetWorld()))
+	{
+		return;
+	}
+
 	FMassCreateRenderStateContext CreateContext(EntityManager);
 
 	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();

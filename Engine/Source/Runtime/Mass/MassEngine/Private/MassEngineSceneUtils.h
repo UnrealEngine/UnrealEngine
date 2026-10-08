@@ -5,8 +5,6 @@
 #include "Engine/World.h"
 #include "Mass/EntityManager.h"
 
-class FSceneInterface;
-
 namespace UE::MassEngine
 {
 	/**
@@ -17,5 +15,18 @@ namespace UE::MassEngine
 	{
 		const UWorld* World = EntityManager.GetWorld();
 		return World ? World->Scene : nullptr;
+	}
+
+	/**
+	 * Whether UWorld::PurgeScene has swapped the world's scene for a placeholder for the duration of PIE (r.PurgeEditorSceneDuringPIE).
+	 * The placeholder has no render scene and drops every proxy it is handed.
+	 */
+	inline bool IsScenePurged(const UWorld* World)
+	{
+#if WITH_EDITOR
+		return World != nullptr && World->bPurgedScene;
+#else
+		return false;
+#endif // WITH_EDITOR
 	}
 }

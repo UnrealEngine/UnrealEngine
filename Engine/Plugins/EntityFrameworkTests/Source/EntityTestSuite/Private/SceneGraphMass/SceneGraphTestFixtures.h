@@ -29,6 +29,8 @@
 #include "Tests/AutomationCommon.h"
 #include "TransformEntityComponent.h"
 
+#include <type_traits>
+
 /** Shared pieces for the SceneGraph automation tests that need a game world without loading a map. */
 namespace SceneGraphTestFixtures
 {
@@ -97,10 +99,11 @@ inline verse::entity* CreateDetachedChildUnder(FAutomationTestBase& Test, const 
 	return Child;
 }
 
-/** Scoped override of a boolean console variable, restored on destruction. */
-struct FScopedBoolCVar
+/** Scoped override of a console variable, restored on destruction. */
+template <typename ValueType>
+struct TScopedCVar
 {
-	explicit FScopedBoolCVar(const TCHAR* InName, const bool bValue)
+	explicit TScopedCVar(const TCHAR* InName, const ValueType Value)
 		: Variable(IConsoleManager::Get().FindConsoleVariable(InName))
 	{
 		// ensureAlways rather than ensure: a plain ensure fires once per call site per process.
@@ -108,29 +111,45 @@ struct FScopedBoolCVar
 		ensureAlwaysMsgf(Variable != nullptr, TEXT("Console variable '%s' does not exist; the scoped override would silently no-op"), InName);
 		if (Variable)
 		{
-			bSavedValue = Variable->GetBool();
-			Variable->Set(bValue, ECVF_SetByCode);
+			SavedValue = Get();
+			Variable->Set(Value, ECVF_SetByCode);
 
 			// Set is ignored when the variable was last set at a higher priority (command line, ini, device profile).
-			ensureAlwaysMsgf(Variable->GetBool() == bValue
+			ensureAlwaysMsgf(Get() == Value
 				, TEXT("Console variable '%s' did not take the override; it is set at a higher priority"), InName);
 		}
 	}
 
-	~FScopedBoolCVar()
+	~TScopedCVar()
 	{
 		if (Variable)
 		{
 			// Deliberately SetByCode, not the original priority.
 			// The override above already raised the variable to SetByCode, so a lower-priority restore is rejected and the test value leaks into every later test.
 			// The cost is that this variable stays at SetByCode for the rest of the process.
-			Variable->Set(bSavedValue, ECVF_SetByCode);
+			Variable->Set(SavedValue, ECVF_SetByCode);
+		}
+	}
+
+	ValueType Get() const
+	{
+		if constexpr (std::is_same_v<ValueType, bool>)
+		{
+			return Variable->GetBool();
+		}
+		else
+		{
+			static_assert(std::is_same_v<ValueType, int32>, "TScopedCVar supports bool and int32, whose values round-trip through Set exactly");
+			return Variable->GetInt();
 		}
 	}
 
 	IConsoleVariable* Variable = nullptr;
-	bool bSavedValue = false;
+	ValueType SavedValue{};
 };
+
+using FScopedBoolCVar = TScopedCVar<bool>;
+using FScopedIntCVar = TScopedCVar<int32>;
 
 /**
  * A minimal world whose SceneGraph simulation entity and Mass entity manager mirror the runtime setup, without loading a map.
