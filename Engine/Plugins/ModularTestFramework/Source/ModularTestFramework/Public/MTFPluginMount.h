@@ -149,6 +149,7 @@ namespace UE::MTF
 	MODULARTESTFRAMEWORK_API void RecordCompanionSkipReason(const FString& UnresolvedRef, const FString& Reason);
 	MODULARTESTFRAMEWORK_API bool FindCompanionSkipReason(const FString& UnresolvedRef, FString& OutReason);
 	MODULARTESTFRAMEWORK_API TMap<FString, FString> GetCompanionSkipReasons();
+	MODULARTESTFRAMEWORK_API void RemoveCompanionSkipReason(const FString& UnresolvedRef);
 
 	// A resolver's own error for a companion it genuinely tried and failed to resolve, keyed the same way as the
 	// skip reasons above but kept in a separate map: a failure is not a skip, and the runner logs them differently.

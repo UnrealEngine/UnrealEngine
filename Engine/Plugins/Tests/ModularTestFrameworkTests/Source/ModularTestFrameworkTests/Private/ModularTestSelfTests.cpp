@@ -4850,6 +4850,36 @@ void USelfTest_TestConfig_Spec::Define()
 			TEST_ASSERT_TRUE(TEXT("A mounted verse-path prerequisite gates nothing"), FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, MountedCache).IsEmpty());
 		});
 
+		LatentIt(TEXT("a successful mount clears a skip reason an earlier resolution phase recorded"), [this](TFunction<void()> Done)
+		{
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+
+			// The config and mount waterfalls are separate runs and a resolver need not answer both, so a companion can
+			// collect a skip while still undownloaded and then mount cleanly. Only the mount clears it.
+			UE::MTF::RecordCompanionSkipReason(TEXT("ModularTestFrameworkTests"), TEXT("does not resolve to a plugin name in this process"));
+
+			const TArray<FModularTestUnresolvedPluginRef> Companions = { FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests")) };
+
+			// The real case is a remote companion downloaded after the config phase, so resolve asynchronously. Cleanup
+			// rides the callback rather than this scope: an async mount outlives the body and would reset the planted
+			// reason before the check, leaving the test unable to fail.
+			TSharedPtr<FScopedCVar<bool>> DeferCompletionOverride = MakeShared<FScopedCVar<bool>>(TEXT("ModularTest.LocalResolver.DeferCompletion"), true, "MTFSelfTests");
+
+			UE::MTF::MountTestCompanions(Companions, [this, Done, DeferCompletionOverride = MoveTemp(DeferCompletionOverride)](TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> Loaded) mutable
+			{
+				DeferCompletionOverride.Reset();
+				ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+
+				TEST_ASSERT_EQUAL_INT(TEXT("The companion really did mount"), Loaded.Num(), 1);
+
+				FString StaleReason;
+				TEST_ASSERT_FALSE(TEXT("The companion mounted, so its earlier skip reason is gone"), UE::MTF::FindCompanionSkipReason(TEXT("ModularTestFrameworkTests"), StaleReason));
+
+				Done();
+			});
+		});
+
 		It(TEXT("FindUnhostedPrerequisiteEdges produces no edge when the dependent itself never mounted"), [this]()
 		{
 			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };

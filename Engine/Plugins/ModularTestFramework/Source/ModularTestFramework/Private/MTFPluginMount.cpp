@@ -606,6 +606,12 @@ namespace UE::MTF
 		return GCompanionSkipReasons;
 	}
 
+	void RemoveCompanionSkipReason(const FString& UnresolvedRef)
+	{
+		check(IsInGameThread());
+		GCompanionSkipReasons.Remove(UnresolvedRef);
+	}
+
 	static TMap<FString, FString> GCompanionFailureReasons;
 
 	void ResetCompanionFailureReasons()
@@ -751,6 +757,10 @@ namespace UE::MTF
 					{
 						// A companion re-mounted in a later dependency batch this run must not stay classified by an earlier batch's failure.
 						RemoveCompanionFailureReason(Result.UnresolvedName.ToString());
+
+						// The config waterfall runs separately and a resolver need not answer both phases, so a companion
+						// mounted here may carry a skip recorded when it was still undownloaded. It did run; drop it.
+						RemoveCompanionSkipReason(Result.UnresolvedName.ToString());
 					}
 
 					LoadedTestCompanions.Add(Result.UnresolvedName, Handle);
