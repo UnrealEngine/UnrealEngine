@@ -81,8 +81,9 @@ class UNavLinkCustomComponent : public UNavRelevantComponent, public INavLinkCus
 	FNavAgentSelector GetSupportedAgents() const { return SupportedAgents; }
 
 	/** add box obstacle during generation of navigation data
-	  * this can be used to create empty area under doors */
-	NAVIGATIONSYSTEM_API void AddNavigationObstacle(TSubclassOf<UNavArea> AreaClass, const FVector& BoxExtent, const FVector& BoxOffset = FVector::ZeroVector);
+	  * this can be used to create empty area under doors
+	  * if AreaClassToReplace is set, the obstacle only replaces surfaces marked with that area class */
+	NAVIGATIONSYSTEM_API void AddNavigationObstacle(TSubclassOf<UNavArea> AreaClass, const FVector& BoxExtent, const FVector& BoxOffset = FVector::ZeroVector, TSubclassOf<UNavArea> AreaClassToReplace = nullptr);
 
 	/** removes simple obstacle */
 	NAVIGATIONSYSTEM_API void ClearNavigationObstacle();
@@ -113,6 +114,7 @@ class UNavLinkCustomComponent : public UNavRelevantComponent, public INavLinkCus
 	NAVIGATIONSYSTEM_API FVector GetEndPoint() const;
 
 	TSubclassOf<UNavArea> GetObstacleAreaClass() const { return ObstacleAreaClass; }
+	TSubclassOf<UNavArea> GetObstacleAreaClassToReplace() const { return ObstacleAreaClassToReplace; }
 
 	//////////////////////////////////////////////////////////////////////////
 	// helper functions for setting delegates
@@ -215,6 +217,10 @@ protected:
 	/** area class for simple box obstacle */
 	UPROPERTY(EditAnywhere, Category=Obstacle)
 	TSubclassOf<UNavArea> ObstacleAreaClass;
+
+	/** When set, the box obstacle will only replace surfaces marked by ObstacleAreaClassToReplace with ObstacleAreaClass. */
+	UPROPERTY(EditAnywhere, Category=Obstacle, meta=(EditCondition="bCreateBoxObstacle"))
+	TSubclassOf<UNavArea> ObstacleAreaClassToReplace;
 
 	/** radius of state change broadcast */
 	UPROPERTY(EditAnywhere, Category=Broadcast)

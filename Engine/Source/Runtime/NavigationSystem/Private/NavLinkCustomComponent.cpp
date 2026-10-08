@@ -24,7 +24,9 @@ namespace UE::Navigation::LinkCustomComponent::Private
 {
 	void OnNavAreaRegistrationChanged(UNavLinkCustomComponent& CustomComponent, const UWorld& World, const UClass* NavAreaClass)
 	{
-		if (NavAreaClass && (NavAreaClass == CustomComponent.GetLinkAreaClass() || NavAreaClass == CustomComponent.GetObstacleAreaClass()) && &World == CustomComponent.GetWorld())
+		if (NavAreaClass
+			&& (NavAreaClass == CustomComponent.GetLinkAreaClass() || NavAreaClass == CustomComponent.GetObstacleAreaClass() || NavAreaClass == CustomComponent.GetObstacleAreaClassToReplace())
+			&& &World == CustomComponent.GetWorld())
 		{
 			CustomComponent.RefreshNavigationModifiers();
 		}
@@ -43,6 +45,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	EnabledAreaClass = UNavArea_Default::StaticClass();
 	DisabledAreaClass = UNavArea_Null::StaticClass();
 	ObstacleAreaClass = UNavArea_Null::StaticClass();
+	ObstacleAreaClassToReplace = nullptr;
 	ObstacleExtent = FVector(50, 50, 50);
 	bLinkEnabled = true;
 	bNotifyWhenEnabled = false;
@@ -224,7 +227,12 @@ void UNavLinkCustomComponent::GetNavigationData(FNavigationRelevantData& Data) c
 
 	if (bCreateBoxObstacle)
 	{
-		Data.Modifiers.Add(FAreaNavModifier(FBox::BuildAABB(ObstacleOffset, ObstacleExtent), GetOwner()->GetTransform(), ObstacleAreaClass));
+		FAreaNavModifier ObstacleMod(FBox::BuildAABB(ObstacleOffset, ObstacleExtent), GetOwner()->GetTransform(), ObstacleAreaClass);
+		if (ObstacleAreaClassToReplace)
+		{
+			ObstacleMod.SetAreaClassToReplace(ObstacleAreaClassToReplace);
+		}
+		Data.Modifiers.Add(ObstacleMod);
 	}
 }
 
@@ -363,11 +371,12 @@ void UNavLinkCustomComponent::SetDisabledArea(TSubclassOf<UNavArea> AreaClass)
 	}
 }
 
-void UNavLinkCustomComponent::AddNavigationObstacle(TSubclassOf<UNavArea> AreaClass, const FVector& BoxExtent, const FVector& BoxOffset)
+void UNavLinkCustomComponent::AddNavigationObstacle(TSubclassOf<UNavArea> AreaClass, const FVector& BoxExtent, const FVector& BoxOffset, TSubclassOf<UNavArea> AreaClassToReplace)
 {
 	ObstacleOffset = BoxOffset;
 	ObstacleExtent = BoxExtent;
 	ObstacleAreaClass = AreaClass;
+	ObstacleAreaClassToReplace = AreaClassToReplace;
 	bCreateBoxObstacle = true;
 
 	RefreshNavigationModifiers();
@@ -375,7 +384,8 @@ void UNavLinkCustomComponent::AddNavigationObstacle(TSubclassOf<UNavArea> AreaCl
 
 void UNavLinkCustomComponent::ClearNavigationObstacle()
 {
-	ObstacleAreaClass = NULL;
+	ObstacleAreaClass = nullptr;
+	ObstacleAreaClassToReplace = nullptr;
 	bCreateBoxObstacle = false;
 
 	RefreshNavigationModifiers();
