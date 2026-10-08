@@ -574,6 +574,10 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 					[
 						SAssignNew(ContainerVariantComboBox, SComboBox<TSharedPtr<FString>>)
 						.OptionsSource(&ContainerVariantOptions)
+						// Without this the dropdown opens with nothing highlighted, even though the
+						// closed-state label reads correctly (it binds to the preference, not to the
+						// combo's own selection). Options[0] is ".utoc", matching the enum default.
+						.InitiallySelectedItem(ContainerVariantOptions.Num() > 0 ? ContainerVariantOptions[0] : nullptr)
 						.OnGenerateWidget(this, &SIoStoreDependencyViewer::OnGenerateContainerVariantWidget)
 						.OnSelectionChanged(this, &SIoStoreDependencyViewer::OnContainerVariantChanged)
 						.ToolTipText(LOCTEXT("ContainerVariantTooltip",
@@ -1981,6 +1985,13 @@ void SIoStoreDependencyViewer::OnContainerVariantChanged(TSharedPtr<FString> New
 	{
 		UpdateAssetInfoPanel(CurrentSelectedAsset);
 		BuildDependencyGraph(CurrentSelectedAsset);
+	}
+	else if (CurrentGraphViewMode != EGraphViewMode::SelectedAssetDependencies)
+	{
+		// All Assets and Container Dependencies draw without a selection, and both resolve
+		// dependency edges through the preference -- so they must rebuild too, or changing
+		// "Follow:" silently does nothing in exactly the modes that show the most edges.
+		BuildDependencyGraph(nullptr);
 	}
 }
 

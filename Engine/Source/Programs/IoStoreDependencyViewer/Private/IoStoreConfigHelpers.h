@@ -115,10 +115,21 @@ namespace IoStoreConfig
 	 * so it matches containers encrypted with a non-zero EncryptionKeyGuid. SecondaryEncryptionKeys keep their GUIDs.
 	 * @param FilePath - Keychain file to read
 	 * @param OutKeys - Receives the file's keys (emptied first)
-	 * @param OutError - Reason for failure. Never contains key material: a value shaped like an
-	 *                   inline key is redacted before being reported, since -cryptokeys and
-	 *                   -cryptokey are one letter apart and the caller logs this at Error.
-	 * @return false if the file can't be read or parsed, or any entry is invalid
+	 * @param OutError - Reason for failure. Names FilePath verbatim: every caller resolves the
+	 *                   path first -- a directory scan, or a '+'-list entry that already passed
+	 *                   FPaths::FileExists -- so it cannot be key material. A new caller must
+	 *                   keep that true.
+	 * @return false if the file can't be read or parsed, if any entry's Key is not base64 of
+	 *         FAES::FAESKey::KeySize bytes, if a SecondaryEncryptionKeys entry has no parseable
+	 *         Guid, or if a GUID is registered twice with different keys. That last case is not
+	 *         limited to two secondary entries: the primary is registered under the zero GUID,
+	 *         and under its own Guid when it parses, before any secondary is read, so a secondary
+	 *         naming either of those with a different key fails too. Pinned by the three
+	 *         "Keychain: a secondary entry" tests in TestCryptoKeysUnit.cpp.
+	 *         NOT false for an unparseable EncryptionKey.Guid: that warns and registers the
+	 *         primary under the zero GUID only, so a container with a non-zero EncryptionKeyGuid
+	 *         finds no key. Pinned by "Keychain: unparseable EncryptionKey.Guid keeps the
+	 *         zero-GUID and secondary keys" in TestCryptoKeysUnit.cpp.
 	 */
 	bool LoadKeyChainFile(const FString& FilePath, TMap<FGuid, FAES::FAESKey>& OutKeys, FString& OutError);
 
@@ -138,11 +149,20 @@ namespace IoStoreConfig
 	 * @param KeyChainFiles - '+'-separated keychain file paths (may be empty); a '+' that is part of an existing
 	 *                        file's path is not treated as a separator
 	 * @param InlineKeys - ParseInlineCryptoKeys format (may be empty)
-	 * @param OutError - Reason for failure. Never contains key material: a value shaped like an
-	 *                   inline key is redacted before being reported, since -cryptokeys and
-	 *                   -cryptokey are one letter apart and the caller logs this at Error.
+	 * @param OutError - Reason for failure. Never contains an UNRESOLVED KeyChainFiles value: such
+	 *                   a value may be a mistyped -cryptokey, and no content test can tell a key
+	 *                   from a dense path (any 43 base64 characters decode to a key, and '+' is
+	 *                   both the list separator and a base64 character). It reports how many
+	 *                   entries resolved instead -- not a segment count, which is meaningless once
+	 *                   a path containing '+' has been rejoined. A path that DOES resolve is named
+	 *                   in full by LoadKeyChainFile, which is where a real diagnostic comes from.
+	 *                   Pinned by the "Error text:" tests in TestCryptoKeysUnit.cpp.
 	 * Differing primary (zero-GUID) keys across files keep the first file's; an inline zero-GUID key replaces it.
-	 * @return false if any file or key is invalid, or a non-zero GUID is given twice with different keys. No keys are set.
+	 * @return false if any file or key is invalid, or a GUID is given twice with different keys.
+	 *         No keys are set. The zero GUID is exempt only ACROSS sources, per the line above;
+	 *         WITHIN one -cryptokey list it is not, because ParseInlineCryptoKeys runs AddUniqueKey
+	 *         on every entry, so "0000...:K1,0000...:K2" fails the whole call. Pinned by the two
+	 *         "duplicate zero-GUID inline keys" tests in TestCryptoKeysUnit.cpp.
 	 */
 	bool SetCommandLineEncryptionKeys(const FString& KeyChainFiles, const FString& InlineKeys, FString& OutError);
 

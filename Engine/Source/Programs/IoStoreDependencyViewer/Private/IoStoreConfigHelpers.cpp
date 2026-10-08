@@ -29,33 +29,6 @@ namespace
 		return true;
 	}
 
-	// -cryptokeys and -cryptokey differ by one letter, so an inline key is easy to pass to the
-	// file-list switch by mistake. The value then fails to resolve as a path and would be
-	// echoed verbatim into OutError, which the caller logs at Error verbosity. Redact anything
-	// shaped like key material before it can reach a log. A Windows path keeps its drive letter
-	// because "D" does not parse as a GUID.
-	FString RedactIfKeyLike(const FString& Value)
-	{
-		int32 ColonIndex = INDEX_NONE;
-		if (Value.FindChar(TEXT(':'), ColonIndex))
-		{
-			FGuid Parsed;
-			const FString GuidPart = Value.Left(ColonIndex);
-			if (FGuid::Parse(GuidPart, Parsed))
-			{
-				return GuidPart + TEXT(":<redacted>");
-			}
-		}
-
-		FAES::FAESKey Unused;
-		if (DecodeAesKey(Value, Unused))
-		{
-			return TEXT("<redacted>");
-		}
-
-		return Value;
-	}
-
 	bool AddUniqueKey(const FGuid& Guid, const FAES::FAESKey& Key, TMap<FGuid, FAES::FAESKey>& InOutKeys, FString& OutError)
 	{
 		if (const FAES::FAESKey* ExistingKey = InOutKeys.Find(Guid))
@@ -102,7 +75,20 @@ namespace
 
 		if (bHasPending && !Pending.IsEmpty())
 		{
-			OutError = FString::Printf(TEXT("Cannot read keychain file '%s'"), *RedactIfKeyLike(Pending));
+			// Deliberately does NOT echo the value. -cryptokeys is one letter from -cryptokey, so
+			// an unresolved value may be an inline key, and this text is logged at Error. There is
+			// no way to tell the two apart by content -- any 43 base64 characters decode to a
+			// KeySize key, so a dense path IS a valid key, and '+' is both the list separator and a
+			// base64 character. The caller typed the value, so naming the counts costs them nothing
+			// and keeps key material structurally out of the log.
+			// Only OutFiles.Num() is a meaningful count. Segments.Num() counts raw '+'-split
+			// pieces, and a resolved path may have consumed several of them -- build-share paths
+			// like "++Fortnite+Main-CL-<n>" are the reason this splitter rejoins at all -- so any
+			// arithmetic between the two would overstate how many entries are bad.
+			OutError = FString::Printf(
+				TEXT("Cannot read keychain file: %d -cryptokeys entr%s resolved, then the rest of the value did not name an existing file. ")
+				TEXT("It is not echoed because an unresolved value may be an inline key; check the path."),
+				OutFiles.Num(), OutFiles.Num() == 1 ? TEXT("y") : TEXT("ies"));
 			return false;
 		}
 		return true;
@@ -471,7 +457,11 @@ namespace IoStoreConfig
 		FString JsonText;
 		if (!FFileHelper::LoadFileToString(JsonText, *FilePath))
 		{
-			OutError = FString::Printf(TEXT("Cannot read keychain file '%s'"), *RedactIfKeyLike(FilePath));
+			// Not redacted: every caller resolves FilePath first -- a directory scan, or a '+'-list
+			// entry that already passed FPaths::FileExists -- so it is never a raw -cryptokeys
+			// value. Redacting it here only destroys real paths; the raw value is guarded in
+			// SplitKeyChainFileList instead.
+			OutError = FString::Printf(TEXT("Cannot read keychain file '%s'"), *FilePath);
 			return false;
 		}
 

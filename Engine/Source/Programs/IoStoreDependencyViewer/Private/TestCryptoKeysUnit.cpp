@@ -83,6 +83,38 @@ namespace CryptoKeysTest
 		return TestKey;
 	}
 
+	// FBase64::Decode strips trailing '=' and accepts unpadded input, so every key has a second
+	// spelling that DecodeAesKey -- and therefore ParseInlineCryptoKeys -- accepts. Searching for
+	// this one also catches the padded form, which has it as a prefix.
+	FString MakeUnpaddedBase64(const FString& Base64)
+	{
+		FString Unpadded = Base64;
+		Unpadded.RemoveFromEnd(TEXT("="));
+		return Unpadded;
+	}
+
+	// The whole key AND the pieces a '+' split would leave. -cryptokeys separates entries with
+	// '+', which is also a base64 character, so a leak of a key containing '+' naturally shows
+	// one piece rather than the whole string -- searching only for the whole key would pass while
+	// half of it sat in the log.
+	TArray<FString> MakeKeyTextFragments(const FString& Base64)
+	{
+		TArray<FString> Fragments;
+		Fragments.Add(MakeUnpaddedBase64(Base64));
+
+		TArray<FString> Pieces;
+		Base64.ParseIntoArray(Pieces, TEXT("+"), /*InCullEmpty*/ true);
+		for (const FString& Piece : Pieces)
+		{
+			// Short pieces collide with ordinary words; only judge substantial ones.
+			if (Piece.Len() >= 8)
+			{
+				Fragments.Add(Piece);
+			}
+		}
+		return Fragments;
+	}
+
 	FString MakeInlineEntry(const FTestKey& TestKey)
 	{
 		return TestKey.Guid.ToString(EGuidFormats::DigitsWithHyphens) + TEXT(":") + TestKey.Base64;
@@ -139,12 +171,20 @@ namespace CryptoKeysTest
 			return bOk;
 		}
 
+		bool SetCommandLine(const FString& KeyChainFiles, const FString& InlineKeys, FString& OutError)
+		{
+			// Callers reuse one Error across a run of checks, so clear it here: a check must see
+			// this call's output, never the previous call's.
+			OutError.Reset();
+			const bool bOk = IoStoreConfig::SetCommandLineEncryptionKeys(KeyChainFiles, InlineKeys, OutError);
+			LogCapture.Append(OutError);
+			return bOk;
+		}
+
 		bool SetCommandLine(const FString& KeyChainFiles, const FString& InlineKeys)
 		{
 			FString Error;
-			const bool bOk = IoStoreConfig::SetCommandLineEncryptionKeys(KeyChainFiles, InlineKeys, Error);
-			LogCapture.Append(Error);
-			return bOk;
+			return SetCommandLine(KeyChainFiles, InlineKeys, Error);
 		}
 	};
 
@@ -219,6 +259,29 @@ namespace CryptoKeysTest
 		Context.Report(TEXT("Keychain: unparseable EncryptionKey.Guid keeps the zero-GUID and secondary keys"),
 			bPrimaryBadGuid && Keys.Num() == 2 && HasKey(Keys, FGuid(), KeyA.Key) && HasKey(Keys, KeyB.Guid, KeyB.Key));
 
+		// Pins the @return contract of LoadKeyChainFile. The primary is in the map under the zero
+		// GUID -- and under its own Guid -- before any secondary is read, so the duplicate-GUID
+		// check fires between primary and secondary, not just between two secondaries.
+		const FString PrimaryGuidClashFile = Context.WriteFile(TEXT("primary_guid_clash.json"),
+			FString::Printf(TEXT("{\"EncryptionKey\":{\"Guid\":\"%s\",\"Key\":\"%s\"},\"SecondaryEncryptionKeys\":[{\"Guid\":\"%s\",\"Key\":\"%s\"}]}"),
+				*KeyA.Guid.ToString(), *KeyA.Base64, *KeyA.Guid.ToString(), *KeyB.Base64));
+		Context.Report(TEXT("Keychain: a secondary entry reusing EncryptionKey.Guid with a different key fails the load"),
+			!Context.LoadKeyChain(PrimaryGuidClashFile, Keys) && Keys.IsEmpty());
+
+		const FString PrimaryZeroGuidClashFile = Context.WriteFile(TEXT("primary_zero_guid_clash.json"),
+			FString::Printf(TEXT("{\"EncryptionKey\":{\"Key\":\"%s\"},\"SecondaryEncryptionKeys\":[{\"Guid\":\"%s\",\"Key\":\"%s\"}]}"),
+				*KeyA.Base64, *FGuid().ToString(), *KeyB.Base64));
+		Context.Report(TEXT("Keychain: a secondary entry reusing the primary's zero GUID with a different key fails the load"),
+			!Context.LoadKeyChain(PrimaryZeroGuidClashFile, Keys) && Keys.IsEmpty());
+
+		// Bounds the two above: AddUniqueKey treats a repeat of the same key as agreement.
+		const FString PrimaryGuidRepeatFile = Context.WriteFile(TEXT("primary_guid_repeat.json"),
+			FString::Printf(TEXT("{\"EncryptionKey\":{\"Guid\":\"%s\",\"Key\":\"%s\"},\"SecondaryEncryptionKeys\":[{\"Guid\":\"%s\",\"Key\":\"%s\"}]}"),
+				*KeyA.Guid.ToString(), *KeyA.Base64, *KeyA.Guid.ToString(), *KeyA.Base64));
+		const bool bRepeat = Context.LoadKeyChain(PrimaryGuidRepeatFile, Keys);
+		Context.Report(TEXT("Keychain: a secondary entry repeating EncryptionKey.Guid with the SAME key is accepted"),
+			bRepeat && Keys.Num() == 2 && HasKey(Keys, FGuid(), KeyA.Key) && HasKey(Keys, KeyA.Guid, KeyA.Key));
+
 		const FString BadLengthFile = Context.WriteFile(TEXT("bad_length.json"),
 			FString::Printf(TEXT("{\"SecondaryEncryptionKeys\":[{\"Guid\":\"%s\",\"Key\":\"AAAA\"}]}"), *KeyA.Guid.ToString()));
 		Context.Report(TEXT("Keychain: wrong key length is an error, not a crash"), !Context.LoadKeyChain(BadLengthFile, Keys) && Keys.IsEmpty());
@@ -231,6 +294,50 @@ namespace CryptoKeysTest
 		Context.Report(TEXT("Keychain: malformed JSON rejected"), !Context.LoadKeyChain(MalformedFile, Keys));
 
 		Context.Report(TEXT("Keychain: missing file rejected"), !Context.LoadKeyChain(FPaths::Combine(Context.TempDir, TEXT("does_not_exist.json")), Keys));
+	}
+
+	// -cryptokeys never echoes an unresolved value, because no content test can separate a key
+	// from a dense path. These pin that structurally: nothing the caller passed comes back, and
+	// the message still says enough to act on. Resolved paths ARE named -- see the keychain tests.
+	void RunErrorTextTests(FTestContext& Context, const FTestKey& KeyA, const FTestKey& KeyB)
+	{
+		FString Error;
+
+		// KeyB's base64 contains '+', the list separator, which is exactly why a filter cannot work.
+		Context.Report(TEXT("Test fixture: KeyB's base64 contains the '+' list separator"),
+			KeyB.Base64.Contains(TEXT("+")));
+
+		const TArray<FString> LeakyValues = {
+			KeyA.Guid.ToString() + TEXT(":") + KeyA.Base64,
+			KeyA.Base64,
+			MakeUnpaddedBase64(KeyA.Base64),
+			FString(TEXT("keys.json+")) + KeyA.Base64,
+			FString(TEXT("keys.json+")) + KeyB.Base64,
+			KeyB.Base64,
+		};
+
+		bool bNoValueEchoed = true;
+		for (const FString& Value : LeakyValues)
+		{
+			bNoValueEchoed &= !Context.SetCommandLine(Value, FString(), Error) && !Error.Contains(Value);
+			for (const FTestKey* TestKey : { &KeyA, &KeyB })
+			{
+				for (const FString& Fragment : MakeKeyTextFragments(TestKey->Base64))
+				{
+					bNoValueEchoed &= !Error.Contains(Fragment);
+				}
+			}
+		}
+		Context.Report(TEXT("Error text: an unresolved -cryptokeys value is never echoed, including a key containing '+'"),
+			bNoValueEchoed);
+
+		// A path is withheld too -- that is the cost of having no heuristic -- so the message has
+		// to carry enough to act on without it.
+		const bool bPath = !Context.SetCommandLine(TEXT("D:\\nope\\missing.json"), FString(), Error);
+		Context.Report(TEXT("Error text: the message says how many entries resolved and why the value is withheld"),
+			bPath && Error.Contains(TEXT("resolved")) && Error.Contains(TEXT("not echoed")));
+
+		IoStoreConfig::SetCommandLineEncryptionKeys(FString(), FString(), Error);
 	}
 
 	void RunCommandLineTests(FTestContext& Context, const FTestKey& KeyA, const FTestKey& KeyB, const FTestKey& KeyC)
@@ -272,6 +379,21 @@ namespace CryptoKeysTest
 		const bool bConflict = Context.SetCommandLine(FileA, KeyA.Guid.ToString() + TEXT(":") + KeyB.Base64);
 		Context.Report(TEXT("Command line: same GUID from -cryptokeys and -cryptokey with different keys fails"), !bConflict);
 
+		// Pins the @return contract of SetCommandLineEncryptionKeys. ParseInlineCryptoKeys runs
+		// AddUniqueKey on EVERY guid, so the zero guid is not exempt from the duplicate check --
+		// the doc used to imply only a non-zero duplicate could fail the call.
+		const FString ZeroGuidText = FGuid().ToString();
+		const bool bZeroDuplicate = Context.SetCommandLine(FString(),
+			ZeroGuidText + TEXT(":") + KeyA.Base64 + TEXT(",") + ZeroGuidText + TEXT(":") + KeyB.Base64);
+		Context.Report(TEXT("Command line: duplicate zero-GUID inline keys with different values fail, and set no keys"),
+			!bZeroDuplicate && IoStoreConfig::GetCommandLineEncryptionKeys().IsEmpty());
+
+		// Same guid, same key, twice -- AddUniqueKey must treat that as agreement, not a conflict.
+		const bool bZeroDuplicateSame = Context.SetCommandLine(FString(),
+			ZeroGuidText + TEXT(":") + KeyA.Base64 + TEXT(",") + ZeroGuidText + TEXT(":") + KeyA.Base64);
+		Context.Report(TEXT("Command line: duplicate zero-GUID inline keys with the SAME value succeed"),
+			bZeroDuplicateSame && HasKey(IoStoreConfig::GetCommandLineEncryptionKeys(), FGuid(), KeyA.Key));
+
 		// Directory holds A->KeyA and C->KeyC; the command line supplies A->KeyB, so A must resolve to KeyB and C stays.
 		const FString LoadDir = FPaths::Combine(Context.TempDir, TEXT("LoadDir"));
 		Context.WriteFile(TEXT("LoadDir/Windows/Metadata/crypto.json"), MakeSecondaryKeyChainJson({ KeyA, KeyC }));
@@ -309,6 +431,7 @@ bool RunTestCryptoKeysUnit()
 	RunInlineTests(Context, KeyA, KeyB);
 	RunKeyChainFileTests(Context, KeyA, KeyB);
 	RunCommandLineTests(Context, KeyA, KeyB, KeyC);
+	RunErrorTextTests(Context, KeyA, KeyB);
 	GLog->Flush();
 	GLog->RemoveOutputDevice(&Context.LogCapture);
 
@@ -318,10 +441,16 @@ bool RunTestCryptoKeysUnit()
 	const FTestKey* AllKeys[] = { &KeyA, &KeyB, &KeyC };
 	for (const FTestKey* TestKey : AllKeys)
 	{
-		bNoKeyMaterial &= !Captured.Contains(TestKey->Base64)
-			&& !Captured.Contains(BytesToHex(TestKey->Key.Key, FAES::FAESKey::KeySize), ESearchCase::IgnoreCase);
+		bNoKeyMaterial &= !Captured.Contains(BytesToHex(TestKey->Key.Key, FAES::FAESKey::KeySize), ESearchCase::IgnoreCase);
+		for (const FString& Fragment : MakeKeyTextFragments(TestKey->Base64))
+		{
+			bNoKeyMaterial &= !Captured.Contains(Fragment);
+		}
 	}
-	Context.Report(TEXT("No key material in log output or error messages"), bNoKeyMaterial);
+	// The fixture appends every OutError to the captured text, so this searches both real log
+	// lines and every error the suite produced. It asserts the broader property the per-case tests
+	// cannot: across every call made here, no key reaches either channel, in base64 or in hex.
+	Context.Report(TEXT("No key material survives the log filter, across every call in the suite"), bNoKeyMaterial);
 
 	IFileManager::Get().DeleteDirectory(*Context.TempDir, false, true);
 
