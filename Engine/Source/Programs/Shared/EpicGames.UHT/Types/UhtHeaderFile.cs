@@ -122,10 +122,8 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Represents a header file.
 	/// </summary>
-	public class UhtHeaderFile : IUhtMessageSite, IUhtMessageLineNumber
+	public class UhtHeaderFile : UhtSourceFile
 	{
-		private readonly UhtSimpleMessageSite _messageSite;
-		private readonly UhtSourceFile _sourceFile;
 		private readonly List<UhtHeaderFile> _referencedHeaders = [];
 		private List<UhtAnonymousTypeReference> _anonymousTypes; 
 
@@ -139,24 +137,6 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		private readonly Lock _referencedHeadersLock = new();
 		private readonly List<UhtType> _children = [];
-
-		/// <summary>
-		/// Contents of the header
-		/// </summary>
-		[JsonIgnore]
-		public StringView Data => _sourceFile.Data;
-
-		/// <summary>
-		/// Path of the header
-		/// </summary>
-		[JsonIgnore]
-		public string FilePath => _sourceFile.FilePath;
-
-		/// <summary>
-		/// Currently running session
-		/// </summary>
-		[JsonIgnore]
-		public UhtSession Session => Module.Session;
 
 		/// <summary>
 		/// Module associated with the header
@@ -249,55 +229,33 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		public IReadOnlyList<UhtAnonymousTypeReference> AnonymousTypes => _anonymousTypes;
 
-		#region IUHTMessageSite implementation
-		/// <inheritdoc/>
-		[JsonIgnore]
-		public IUhtMessageSession MessageSession => _messageSite.MessageSession;
-
-		/// <inheritdoc/>
-		[JsonIgnore]
-		public IUhtMessageSource? MessageSource => _messageSite.MessageSource;
-
-		/// <inheritdoc/>
-		[JsonIgnore]
-		public IUhtMessageLineNumber? MessageLineNumber => this;
-		#endregion
-
-		#region IUhtMessageLineNumber implementation
-		[JsonIgnore]
-		int IUhtMessageLineNumber.MessageLineNumber => 1;
-		#endregion
-
 		/// <summary>
 		/// Construct a new header file
 		/// </summary>
 		/// <param name="module">Owning module</param>
 		/// <param name="path">Path to the header file</param>
-		public UhtHeaderFile(UhtModule module, string path)
+		public UhtHeaderFile(UhtModule module, string path) : base(module.Session, path)
 		{
 			Module = module;
 			References = new UhtReferenceCollector(module);
 			HeaderFileTypeIndex = Session.GetNextHeaderFileTypeIndex();
-			_messageSite = new UhtSimpleMessageSite(Session);
-			_sourceFile = new UhtSourceFile(Session, path);
-			_messageSite.MessageSource = _sourceFile;
 			_anonymousTypes = [];
-			FileNameWithoutExtension = Path.GetFileNameWithoutExtension(_sourceFile.FilePath);
+			FileNameWithoutExtension = Path.GetFileNameWithoutExtension(FilePath);
 			GeneratedHeaderFileName = FileNameWithoutExtension + ".generated.h";
-			IsNoExportTypes = String.Equals(_sourceFile.FileName, "NoExportTypes", StringComparison.OrdinalIgnoreCase);
+			IsNoExportTypes = String.Equals(FileName, "NoExportTypes", StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>
 		/// Read the contents of the header
 		/// </summary>
-		public void Read()
+		public override void Read()
 		{
 			Reset();
 			if (!IsNoExportTypes && Session.NoExportTypesHeader != null)
 			{
 				AddReferencedHeader(Session.NoExportTypesHeader, UhtHeaderReferenceType.Passive);
 			}
-			_sourceFile.Read();
+			base.Read();
 			Session.FilesRead.Increment();
 		}
 
@@ -307,8 +265,8 @@ namespace EpicGames.UHT.Types
 		public void ReadFromCache()
 		{
 			Reset();
-			FileItem headerFile = FileItem.GetItemByFileReference(new FileReference(_sourceFile.FilePath));
-			WasCached = Module.TryGetCachedInput(_sourceFile.FilePath, out UhtInputCacheEntry entry);
+			FileItem headerFile = FileItem.GetItemByFileReference(new FileReference(FilePath));
+			WasCached = Module.TryGetCachedInput(FilePath, out UhtInputCacheEntry entry);
 			if (WasCached)
 			{
 				if (headerFile.LastWriteTimeUtc > entry.LastWriteTimeUtc)
@@ -333,7 +291,7 @@ namespace EpicGames.UHT.Types
 				{
 					Session.FilesCacheReadErrors.Increment();
 					Session.CacheFilesSkippedCorrupted.Increment();
-					Session.Logger.LogInformation(ex, "File {FileName} failed to deserialize from input cache.\n{Message}", _sourceFile.FilePath, ExceptionUtils.FormatExceptionDetails(ex));
+					Session.Logger.LogInformation(ex, "File {FileName} failed to deserialize from input cache.\n{Message}", FilePath, ExceptionUtils.FormatExceptionDetails(ex));
 				}
 			}
 			else
@@ -423,7 +381,7 @@ namespace EpicGames.UHT.Types
 		public void PreChildrenRead(UhtInputCacheReader reader)
 		{
 			string source = reader.ReadString();
-			_sourceFile.SetSource(source);
+			SetSource(source);
 			HeaderFileExportFlags = (UhtHeaderFileExportFlags)reader.ReadUInt64();
 			ReadHeaderFiles(reader, _referencedHeaders);
 			_referencedHeadersSet.UnionWith(_referencedHeaders);

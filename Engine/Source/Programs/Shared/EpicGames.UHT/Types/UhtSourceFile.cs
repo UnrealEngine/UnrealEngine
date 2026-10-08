@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.IO;
+using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
 
@@ -10,44 +11,64 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Represents a source file in UHT
 	/// </summary>
-	public class UhtSourceFile : IUhtMessageSite, IUhtMessageSource
+	public class UhtSourceFile : IUhtMessageSite, IUhtMessageSession, IUhtMessageSource, IUhtMessageLineNumber
 	{
-		private readonly UhtSimpleMessageSite _messageSite;
 
 		/// <summary>
 		/// The session associated with the source
 		/// </summary>
+		[JsonIgnore]
 		public UhtSession Session { get; }
 
 		/// <summary>
 		/// The full file path
 		/// </summary>
+		[JsonIgnore]
 		public string FilePath { get; }
 
 		/// <summary>
 		/// The file name
 		/// </summary>
+		[JsonIgnore]
 		public string FileName { get; }
 
 		/// <summary>
 		/// The contents of the source file
 		/// </summary>
+		[JsonIgnore]
 		public StringView Data { get; internal set; } = new();
 
-		#region IUHTMessageSite implementation
+		#region IUhtMessageSite implementation
 		/// <inheritdoc/>
-		public IUhtMessageSession MessageSession => _messageSite.MessageSession;
+		[JsonIgnore]
+		public IUhtMessageSession MessageSession => this;
 
 		/// <inheritdoc/>
-		public IUhtMessageSource? MessageSource => _messageSite.MessageSource;
+		[JsonIgnore]
+		public IUhtMessageSource? MessageSource => this;
 
 		/// <inheritdoc/>
-		public IUhtMessageLineNumber? MessageLineNumber => null;
+		[JsonIgnore]
+		public IUhtMessageLineNumber? MessageLineNumber => this;
 		#endregion
 
-		#region IUHTMessageSource implementation
+		#region IUhtMessageSesstion implementation
 		/// <inheritdoc/>
+		public void AddMessage(UhtMessage message)
+		{
+			Session.AddMessage(message);
+		}
+		#endregion
+
+		#region IUhtMessageSource implementation
+		/// <inheritdoc/>
+		[JsonIgnore]
 		public string MessageFilePath => FilePath;
+		#endregion
+
+		#region IUhtMessageLineNumber implementation
+		[JsonIgnore]
+		int IUhtMessageLineNumber.MessageLineNumber => 1;
 		#endregion
 
 		/// <summary>
@@ -60,7 +81,6 @@ namespace EpicGames.UHT.Types
 			Session = session;
 			FilePath = filePath;
 			FileName = Path.GetFileNameWithoutExtension(FilePath);
-			_messageSite = new UhtSimpleMessageSite(Session, this);
 		}
 
 		/// <summary>
