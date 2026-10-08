@@ -33,6 +33,10 @@ public class ModularTestHubTarget : TargetRules
 		// In-process PIE runs listen-server style; the default GameNetDriver is OnlineSubsystemUtils' IpNetDriver.
 		EnablePlugins.Add("OnlineSubsystemUtils");
 
+		// Companions are mounted on demand, so a companion whose modules were never compiled into this binary
+		// cannot be hosted here at all. Build them all rather than extending the list above per companion.
+		bEnableAllTestPlugins = true;
+
 		string BaseExeName = "ModularTestHub";
 		OutputFile = "Binaries/" + Platform.ToString() + "/" + BaseExeName;
 		if (Configuration != UndecoratedConfiguration)
