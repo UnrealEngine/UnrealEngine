@@ -358,7 +358,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API virtual bool CanBeDisabled() const;
 
-	/** Set whether this node is currently disabled. */
+	/** Set whether this node is currently disabled. Doesn't check whether the graph's asset is in a folder that can be written to. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API void SetDisabled(const bool bNewDisableState);
 
@@ -369,6 +369,8 @@ public:
 	/**
 	 * Gets any validation errors that the node generated. Validation errors will halt the active render, if any. Called on the fully-evaluated
 	 * node post-evaluation. Returns true if there were any errors (added to OutValidationErrors), else false.
+	 *
+	 * Python scripting: if there are errors, returns the list of errors; otherwise, returns None.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API virtual bool GetNodeValidationErrors(const FName& InBranchName, const UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<FText>& OutValidationErrors) const;
@@ -379,8 +381,19 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	int32 GetNodePosY() const { return NodePosY; }
 
+	/**
+	 * Sets the node's horizontal position in the graph.
+	 * 
+	 * Doesn't check whether the graph's asset is in a folder that can be written to.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API void SetNodePosX(const int32 InNodePosX);
+
+	/**
+	 * Sets the node's vertical position in the graph.
+	 * 
+	 * Doesn't check whether the graph's asset is in a folder that can be written to.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API void SetNodePosY(const int32 InNodePosY);
 
@@ -392,17 +405,25 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	FString GetNodeComment() const { return NodeComment; }
+
+	/**
+	 * Sets the text of the node's comment bubble in the graph.
+	 * 
+	 * Doesn't check whether the graph's asset is in a folder that can be written to.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API void SetNodeComment(const FString& InNodeComment);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	bool IsCommentBubblePinned() const { return bIsCommentBubblePinned; }
+
 	/** Any non-zero value pins the comment bubble. From script, prefer SetCommentBubblePinned(), which takes a bool. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API void SetIsCommentBubblePinned(const uint8 bIsPinned);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	bool IsCommentBubbleVisible() const { return bIsCommentBubbleVisible; }
+
 	/** Any non-zero value shows the comment bubble. From script, prefer SetCommentBubbleVisible(), which takes a bool. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API void SetIsCommentBubbleVisible(uint8 bIsVisible);

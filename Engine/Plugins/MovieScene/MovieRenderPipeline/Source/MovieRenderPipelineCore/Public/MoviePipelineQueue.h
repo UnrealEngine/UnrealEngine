@@ -150,9 +150,18 @@ public:
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InConfigType"), Category = "Movie Render Pipeline", meta=(InConfigType="/Script/MovieRenderPipelineCore.MoviePipelineShotConfig"))
 	UE_API UMoviePipelineShotConfig* AllocateNewShotOverrideConfig(TSubclassOf<UMoviePipelineShotConfig> InConfigType);
 
+	/**
+	 * Copies the settings from InPreset into this shot's override configuration and clears the shot override preset
+	 * origin, so the shot is no longer linked to InPreset. Use SetShotOverridePresetOrigin() instead to keep the link.
+	 * Passing null removes the shot's override configuration.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	UE_API void SetShotOverrideConfiguration(UMoviePipelineShotConfig* InPreset);
 
+	/**
+	 * Copies the settings from InPreset into this shot's override configuration and records InPreset as the shot override
+	 * preset origin. Passing null clears the origin but keeps the current override configuration.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	UE_API void SetShotOverridePresetOrigin(UMoviePipelineShotConfig* InPreset);
 
@@ -162,6 +171,10 @@ public:
 		return ShotOverrideConfig;
 	}
 
+	/**
+	 * Gets the preset this shot's override configuration is linked to. Unlike UMoviePipelineExecutorJob::GetPresetOrigin(),
+	 * this does not load the preset, so it returns nullptr if the preset asset is not already loaded.
+	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
 	UMoviePipelineShotConfig* GetShotOverridePresetOrigin() const
 	{
@@ -501,12 +514,20 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Movie Render Pipeline")
 	UE_API void OnDuplicated();
 
+	/**
+	 * Copies the settings from InPreset into this job's configuration, switches the job to Preset mode, and records
+	 * InPreset as the preset origin so the job stays linked to it. Does nothing if InPreset is null.
+	 * @see SetConfiguration()
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	UE_API void SetPresetOrigin(UMoviePipelinePrimaryConfig* InPreset);
 
 	/**
 	 * Gets the preset for this job, but only if the preset has not been modified. If it has been modified, or the preset
 	 * no longer exists, returns nullptr.
+	 *
+	 * "Modified" means the configuration was replaced with SetConfiguration(), which is how the editor UI applies edits.
+	 * Editing the object returned by GetConfiguration() in place does not clear the origin.
 	 * @see GetConfiguration()
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
@@ -531,6 +552,11 @@ public:
 		return Configuration;
 	}
 
+	/**
+	 * Copies the settings from InPreset into this job's configuration and switches the job to Preset mode, but clears the
+	 * preset origin, so the job is no longer linked to InPreset (GetPresetOrigin() returns nullptr afterwards). Use
+	 * SetPresetOrigin() instead to keep the link. Does nothing if InPreset is null.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	UE_API void SetConfiguration(UMoviePipelinePrimaryConfig* InPreset);
 
@@ -849,9 +875,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Queue")
 	void SetQueueOrigin(UMoviePipelineQueue* InConfig) { QueueOrigin = InConfig; }
 
-	/** 
-	* Replace the contents of this queue with a copy of the contents from another queue. 
+	/**
+	* Replace the contents of this queue with a copy of the contents from another queue.
 	* Returns a pointer to this queue if the copy was successful, else nullptr.
+	*
+	* The queue origin is copied from InQueue too. When saving the editor's transient queue back into its origin asset
+	* (eg, Origin.CopyFrom(TransientQueue)), call SetQueueOrigin(nullptr) on the asset afterwards so it does not reference
+	* itself. Saving the asset does not reset the transient queue's dirty state; see SetIsDirty().
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Queue")
 	UE_API UMoviePipelineQueue* CopyFrom(UMoviePipelineQueue* InQueue);
@@ -871,6 +901,10 @@ public:
 	 * Sets the dirty state of this queue. Generally the queue will correctly track the dirty state; however, there are
 	 * situations where a queue may need its dirty state reset (eg, it may be appropriate to reset the dirty state after
 	 * a call to CopyFrom(), depending on the use case).
+	 *
+	 * Saving a queue asset only resets the dirty state of the asset being saved. The editor's active queue
+	 * (UMoviePipelineQueueSubsystem::GetQueue()) is a separate transient copy, so after saving it into its origin asset
+	 * from script, call SetIsDirty(false) on the active queue (or reload the asset with LoadQueue()) to match the UI's Save.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Queue")
 	void SetIsDirty(const bool bNewDirtyState) { bIsDirty = bNewDirtyState; }

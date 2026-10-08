@@ -104,14 +104,17 @@ UMovieGraphConfig* UMovieGraphMember::GetOwningGraph() const
 
 bool UMovieGraphMember::SetMemberName(const FString& InNewName)
 {
-	FText UnusedError;
-	if (CanRename(FText::FromString(InNewName), UnusedError))
+	FText RenameError;
+	if (CanRename(FText::FromString(InNewName), RenameError))
 	{
 		Modify();
 		Name = InNewName;
-		
+
 		return true;
 	}
+
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+		TEXT("%hs: Can't rename '%s' to '%s': %s"), __FUNCTION__, *Name, *InNewName, *RenameError.ToString()));
 
 	return false;
 }
@@ -366,6 +369,7 @@ bool UMovieGraphGlobalVariable::IsDeletable() const
 
 bool UMovieGraphGlobalVariable::CanRename(const FText& InNewName, FText& OutError) const
 {
+	OutError = LOCTEXT("InvalidGlobalVariableRename", "Global variables can't be renamed.");
 	return false;
 }
 

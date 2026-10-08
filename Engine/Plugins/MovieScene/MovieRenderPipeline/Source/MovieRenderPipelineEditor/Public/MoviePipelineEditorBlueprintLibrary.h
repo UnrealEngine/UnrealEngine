@@ -25,6 +25,17 @@ class UMoviePipelineEditorBlueprintLibrary : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 	
 public:
+	/**
+	 * Duplicates InConfig into a new asset named InFileName.
+	 *
+	 * InPackagePath is treated as an asset path, so the asset is created in its parent folder: "/Game/Presets/MyAsset"
+	 * creates "/Game/Presets/<InFileName>". To create the asset inside a folder, pass the folder with a trailing slash
+	 * (eg, "/Game/Presets/").
+	 *
+	 * If bInSaveAsset is true, the package is saved without any prompt, and is checked out or marked for add in source
+	 * control if it is enabled. Returns false if InConfig is null, the package name is invalid (OutErrorReason describes
+	 * why), or the save fails.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API bool ExportConfigToAsset(const UMoviePipelinePrimaryConfig* InConfig, const FString& InPackagePath, const FString& InFileName, const bool bInSaveAsset, UMoviePipelinePrimaryConfig*& OutAsset, FText& OutErrorReason);
 
@@ -44,11 +55,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API FString ConvertManifestFileToString(const FString& InManifestFilePath);
 
-	/** Create a job from a level sequence. Sets the map as the currently editor world, the author, the sequence and the job name as the sequence name on the new job. Returns the newly created job. */
+	/**
+	 * Create a job from a level sequence. Sets the map as the current editor world, the author, the sequence and the job name as the sequence name on the new job. Returns the newly created job.
+	 *
+	 * The job is created in Preset mode with an empty configuration; the user's default configuration type is not applied.
+	 * Call ApplyDefaultConfigurationTypeToJob() on the returned job to match the job created by the Movie Render Queue UI.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API UMoviePipelineExecutorJob* CreateJobFromSequence(UMoviePipelineQueue* InPipelineQueue, const ULevelSequence* InSequence);
 
-	/** Applies the user's default configuration type to the given job. */
+	/**
+	 * Applies the user's default configuration type (Basic, Movie Render Graph, or legacy Preset) to the given job. The
+	 * default comes from the per-user Movie Render Graph editor settings (UMovieRenderGraphEditorSettings::DefaultConfigType).
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API void ApplyDefaultConfigurationTypeToJob(UMoviePipelineExecutorJob* InJob);
 

@@ -851,6 +851,9 @@ public:
 	/**
 	 * Duplicates the condition group query at the specified index. The duplicate is placed at the end of the query list. Returns the duplicate
 	 * query on success, else nullptr.
+	 *
+	 * QueryIndex is an index into GetQueries(). Unlike RemoveQuery() and MoveQueryToIndex(), this takes an index rather than the query
+	 * itself; in Python, use group.duplicate_query(list(group.get_queries()).index(query)) to duplicate a query object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQueryBase* DuplicateQuery(const int32 QueryIndex);
@@ -909,7 +912,10 @@ public:
 	//~ End UObject interface
 #endif
 
-	/** Sets the name of the collection as seen in the UI. */
+	/**
+	 * Sets the name of the collection as seen in the UI. Modifier nodes reference collections by name, so they are not updated
+	 * by a rename; update them separately with IMovieGraphModifierNodeInterface::RemoveCollection() and AddCollection().
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	MOVIERENDERPIPELINECORE_API void SetCollectionName(const FString& InName);
 

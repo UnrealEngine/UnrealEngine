@@ -66,7 +66,7 @@ bool UMoviePipelineEditorBlueprintLibrary::ExportConfigToAsset(const UMoviePipel
 	// Mark it so it shows up in the Content Browser immediately
 	FAssetRegistryModule::AssetCreated(NewConfig);
 
-	// If they want to save, ask them to save (and add to version control)
+	// Saves without prompting; source control checkout/add is handled by SavePackages
 	if (bInSaveAsset)
 	{
 		TArray<UPackage*> Packages;

@@ -44,13 +44,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	FString GetMemberName() const { return Name; }
 
-	/** Sets the name of this member. Returns true if the rename was successful, else false. */
+	/**
+	 * Sets the name of this member. Returns true if the rename was successful, else false. If the rename isn't possible, also raises a
+	 * script error with the reason (see CanRename()).
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UE_API virtual bool SetMemberName(const FString& InNewName);
 
 	/**
 	 * Determines if this member can be renamed to the specified name. If the rename is not possible, returns false
 	 * and OutError is populated with the reason, else returns true.
+	 *
+	 * Python scripting: if the rename is possible, returns an empty Text; otherwise, returns None. The reason isn't returned, so in most
+	 * cases call SetMemberName() directly instead; it raises an error with the reason if the rename isn't possible.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	UE_API virtual bool CanRename(const FText& InNewName, FText& OutError) const;
@@ -521,6 +527,12 @@ public:
  		return OutKeys;
 	}
 
+	/**
+	 * Gets the first setting node of type InClass (or a subclass, unless bExactMatch is true) in the given branch.
+	 *
+	 * If the branch has no such node and bIncludeCDOs is true (the default), returns the class default object rather than
+	 * nullptr, so a non-null result does not mean the setting is in the branch. Pass bIncludeCDOs=false to get nullptr instead.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UMovieGraphSettingNode* GetSettingForBranch(UClass* InClass, const FName InBranchName, bool bIncludeCDOs = true, bool bExactMatch = false) const
 	{
@@ -533,6 +545,12 @@ public:
 		return nullptr;
 	}
 
+	/**
+	 * Gets all setting nodes of type InClass (or a subclass, unless bExactMatch is true) in the given branch.
+	 *
+	 * If the branch has no such nodes and bIncludeCDOs is true (the default), returns an array containing only the class default
+	 * object rather than an empty array. Pass bIncludeCDOs=false to get an empty array instead.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	TArray<UMovieGraphSettingNode*> GetSettingsForBranch(UClass* InClass, const FName InBranchName, bool bIncludeCDOs = true, bool bExactMatch = false) const
 	{
