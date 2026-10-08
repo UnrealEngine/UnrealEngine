@@ -2538,6 +2538,36 @@ TSubclassOf<UModularTestSuite> UModularTestRunnerUILiveSpec::GetTestSuite_Implem
 	return UModularTestRunnerUISuite::StaticClass();
 }
 
+#if WITH_MODULAR_TEST_RUNNER
+
+// The viewmodel befriends this class so tests seed its tree and drive its live-event handler without a live run.
+class FModularTestViewModelTestAccessor
+{
+public:
+	static void SeedTree(FModularTestViewModel& ViewModel, TArray<TSharedPtr<FTestItemBase>> Roots, TMap<FString, TSharedPtr<FTestItemBase>> ItemsByBroadcastKey)
+	{
+		ViewModel.RootItems = MoveTemp(Roots);
+		ViewModel.TestItems = MoveTemp(ItemsByBroadcastKey);
+	}
+
+	static void HandlePhaseEvent(FModularTestViewModel& ViewModel, const FModularTestPhaseEvent& Event)
+	{
+		ViewModel.HandlePhaseEvent(Event);
+	}
+
+	static void OnTestEnd(const FModularTestViewModel& ViewModel, FAutomationTestBase* CompletedTest)
+	{
+		ViewModel.OnTestEnd(CompletedTest);
+	}
+
+	static const TArray<FModularTestUnresolvedPluginRef>& GetMountedRefs(const FModularTestViewModel& ViewModel)
+	{
+		return ViewModel.MountedRefs;
+	}
+};
+
+#endif // WITH_MODULAR_TEST_RUNNER
+
 void UModularTestRunnerUILiveSpec::Define()
 {
 #if WITH_MODULAR_TEST_RUNNER
@@ -2570,18 +2600,24 @@ void UModularTestRunnerUILiveSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("The empty-MountedRefs fast path never mounts the companion parent"), CompanionParentRoot->GetMountState() == EPluginMountState::Unmounted);
 		});
 
+		// Initialize seeds MountedRefs straight from the registration snapshot; asserting that directly keeps
+		// this out of Refresh's asynchronous RegisterMountedUnion path, which cannot be awaited from a spec.
 		It(TEXT("InitializeSeedsMountedRefsFromRegisteredParents"), [this]()
 		{
-			// This test's own companion is already registered with automation, so a freshly Initialize()'d ViewModel must find it Mounted rather than treating MountedRefs as empty.
+			const TArray<FModularTestRegisteredParentRecord> Records = FModularTestRunner::GetRegisteredParentRecords();
+			TEST_REQUIRE_TRUE(TEXT("This run registered at least one parent to seed from"), Records.Num() > 0);
+
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			ViewModel->Initialize();
-			ViewModel->Refresh();
 
-			const TArray<TSharedPtr<FTestItemBase>>& RootItems = ViewModel->GetRootItems();
+			const TArray<FModularTestUnresolvedPluginRef>& MountedRefs = FModularTestViewModelTestAccessor::GetMountedRefs(*ViewModel);
 
-			const FPluginItem* CompanionParentRoot = FindPluginRoot(RootItems, TEXT("ModularTestRunnerEditor"));
-			TEST_REQUIRE_TRUE(TEXT("The companion's own parent lists as a registry-parent root"), CompanionParentRoot != nullptr);
-			TEST_ASSERT_TRUE(TEXT("Initialize seeds MountedRefs from the live registration snapshot, so a reopened panel finds an already-mounted companion Mounted"), CompanionParentRoot->GetMountState() == EPluginMountState::Mounted);
+			TEST_ASSERT_EQUAL_INT(TEXT("Initialize seeds one mounted ref per registered parent, so a reopened panel starts from the live snapshot"), MountedRefs.Num(), Records.Num());
+
+			for (const FModularTestRegisteredParentRecord& Record : Records)
+			{
+				TEST_ASSERT_TRUE(TEXT("Every registered parent's ref is seeded"), MountedRefs.Contains(Record.Ref));
+			}
 		});
 	});
 
@@ -2608,27 +2644,6 @@ void UModularTestRunnerUILiveSpec::Define()
 }
 
 #if WITH_MODULAR_TEST_RUNNER
-
-// The viewmodel befriends this class so tests seed its tree and drive its live-event handler without a live run.
-class FModularTestViewModelTestAccessor
-{
-public:
-	static void SeedTree(FModularTestViewModel& ViewModel, TArray<TSharedPtr<FTestItemBase>> Roots, TMap<FString, TSharedPtr<FTestItemBase>> ItemsByBroadcastKey)
-	{
-		ViewModel.RootItems = MoveTemp(Roots);
-		ViewModel.TestItems = MoveTemp(ItemsByBroadcastKey);
-	}
-
-	static void HandlePhaseEvent(FModularTestViewModel& ViewModel, const FModularTestPhaseEvent& Event)
-	{
-		ViewModel.HandlePhaseEvent(Event);
-	}
-
-	static void OnTestEnd(const FModularTestViewModel& ViewModel, FAutomationTestBase* CompletedTest)
-	{
-		ViewModel.OnTestEnd(CompletedTest);
-	}
-};
 
 namespace
 {
