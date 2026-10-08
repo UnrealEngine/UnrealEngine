@@ -1,0 +1,26 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "IO/IoDispatcherDebugInfo.h"
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
+
+class FMountInspectorDiskScan
+{
+public:
+	/**
+	 * Recursively lists the .pak and .utoc files under Folders. Appends full, normalized paths to OutFiles.
+	 * Iterates the platform file directly below FPakPlatformFile, the layer its startup pak search uses, so sandbox or network
+	 * layers are respected. Falls back to the physical platform file when there is no pak layer. FPakPlatformFile itself is not
+	 * used because it also lists the files inside mounted paks.
+	 * Can be slow on some platforms, so it never runs per frame.
+	 */
+	static void Scan(TConstArrayView<FString> Folders, TArray<FString>& OutFiles);
+};
+
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO

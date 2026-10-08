@@ -1,0 +1,69 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MountInspectorTypes.h"
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+
+const TCHAR* LexToString(EMountInspectorEntryState State)
+{
+	switch (State)
+	{
+	case EMountInspectorEntryState::Missing:
+		return TEXT("Missing");
+	case EMountInspectorEntryState::OnDisk:
+		return TEXT("OnDisk");
+	case EMountInspectorEntryState::Mounted:
+		return TEXT("Mounted");
+	case EMountInspectorEntryState::PendingEncryptionKey:
+		return TEXT("PendingEncryptionKey");
+	case EMountInspectorEntryState::PendingHostGroup:
+		return TEXT("PendingHostGroup");
+	case EMountInspectorEntryState::MountFailed:
+		return TEXT("MountFailed");
+	default:
+		return TEXT("Unknown");
+	}
+}
+
+const TCHAR* LexToString(EMountInspectorFileType FileType)
+{
+	switch (FileType)
+	{
+	case EMountInspectorFileType::Pak:
+		return TEXT("pak");
+	case EMountInspectorFileType::Utoc:
+		return TEXT("utoc");
+	case EMountInspectorFileType::OnDemandToc:
+		return TEXT("uondemandtoc");
+	case EMountInspectorFileType::EditorOptionalUtoc:
+		return TEXT("editorOptional");
+	default:
+		return TEXT("unknown");
+	}
+}
+
+int32 FMountInspectorContainer::GetOrder() const
+{
+	for (const TOptional<FMountInspectorFileEntry>& File : Files)
+	{
+		if (File.IsSet() && File->Order != INDEX_NONE)
+		{
+			return File->Order;
+		}
+	}
+	return INDEX_NONE;
+}
+
+bool FMountInspectorContainer::IsAnyFileMounted() const
+{
+	for (const TOptional<FMountInspectorFileEntry>& File : Files)
+	{
+		if (File.IsSet() && File->State == EMountInspectorEntryState::Mounted)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
