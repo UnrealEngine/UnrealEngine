@@ -15,6 +15,7 @@ class ISequencer;
 class UControlRig;
 class UMovieScene3DTransformSection;
 class UMovieSceneControlRigParameterSection;
+class UTimePosingData;
 enum class EMovieSceneDataChangeType;
 struct FRigControlElement;
 struct FRigControlModifiedContext;
@@ -81,8 +82,8 @@ namespace UE::AIE::TimePosing
 		 * which route through SetControlValue at the current time. Mirrors
 		 * FControlRigParameterTrackEditor::HandleControlModified: gated to SetKey != Never (a user keying
 		 * edit, not evaluation / curve-editor sync) plus the ProxyControl/VisualCue and game-thread guards.
-		 * Diffs the live control value against the pre-edit SectionBaselines snapshot and defers the falloff
-		 * spread until the pose key is committed (see OnMovieSceneDataChanged).
+		 * Diffs the committed key on the control's section-to-key against the pre-edit SectionBaselines
+		 * snapshot, deferring until the pose key is committed (see OnMovieSceneDataChanged).
 		 */
 		void OnControlModified(UControlRig* InControlRig, FRigControlElement* InControlElement, const FRigControlModifiedContext& InContext);
 
@@ -98,8 +99,8 @@ namespace UE::AIE::TimePosing
 
 		/**
 		 * Snapshot the pre-edit reference values evaluated at the current playhead, for both object types:
-		 *  - every tracked CR section's float channel values into SectionBaselines (what OnControlModified
-		 *    diffs the live rig value against), and
+		 *  - every tracked CR section's float channel values into SectionBaselines (what
+		 *    ComputeCommittedControlDeltas diffs the committed key against), and
 		 *  - every transform section's 9 double channel values into TransformSectionBaselines (what
 		 *    DetectTransformEdits diffs the committed key against).
 		 * Captured here (Start, and on every playhead move) because by the time the edit is observed the
@@ -118,7 +119,8 @@ namespace UE::AIE::TimePosing
 		 */
 		void DetectTransformEdits();
 
-		UMovieSceneControlRigParameterSection* FindSectionToKey(const TSharedRef<ISequencer>& InSequencer, UControlRig* InRig) const;
+		/** @return the section InControlName keys into on InRig's track (per-control anim layer routing, else the track's section-to-key). */
+		UMovieSceneControlRigParameterSection* FindSectionToKey(const TSharedRef<ISequencer>& InSequencer, UControlRig* InRig, const FName& InControlName) const;
 
 		/** Per-control snapshot of the float channel values captured pre-edit (from SectionBaselines). */
 		struct FControlSnapshot
@@ -132,9 +134,18 @@ namespace UE::AIE::TimePosing
 			/** Full (weight-1) delta per channel; 0 for channels that didn't move. */
 			TArray<double> FullDeltas;
 
+			/** Per-channel live-value moved flags; empty means every channel is eligible. */
+			TArray<bool> MovedChannels;
+
 			/** Pre-edit section signature; used to detect when the pose key gets committed. */
 			FGuid SectionSignature;
 		};
+
+		/**
+		 * Fill InOutSnapshot.FullDeltas from the committed key at FrameAtStart minus PreDragValues, per channel.
+		 * @return true if any channel has a committed key that moved.
+		 */
+		bool ComputeCommittedControlDeltas(FControlSnapshot& InOutSnapshot, const UTimePosingData& InData) const;
 
 		struct FRigControlKey
 		{
@@ -170,15 +181,14 @@ namespace UE::AIE::TimePosing
 		};
 
 		/**
-		 * Poses whose delta was computed pre-commit but whose key had not been committed yet - held until
-		 * OnMovieSceneDataChanged observes the key at the current frame (or discards them). Carries the
-		 * FullDeltas + the pre-edit section signature.
+		 * Poses whose key had not been committed yet - held until OnMovieSceneDataChanged observes the key at
+		 * the pose frame (or discards them). FullDeltas are filled at commit time by ComputeCommittedControlDeltas.
 		 */
 		TMap<FRigControlKey, FControlSnapshot> PendingControlPoses;
 
 		/**
 		 * Per-section snapshot of every float channel's value, evaluated at the playhead, taken before an
-		 * edit. OnControlModified diffs the live control value against this to recover the user's delta -
+		 * edit. ComputeCommittedControlDeltas diffs the committed key against this to recover the user's delta -
 		 * needed because our ControlModified handler may run after the track editor has already keyed the
 		 * channel, so the channel itself no longer holds the pre-edit value.
 		 */
