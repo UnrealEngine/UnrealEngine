@@ -1906,6 +1906,12 @@ TRefCountPtr<UE::Cook::FGenerationHelper> FPackageData::TryCreateValidGeneration
 	TRefCountPtr<UE::Cook::FGenerationHelper> Result = GenerationHelper;
 	if (!SplitDataObject || !CookPackageSplitterInstance)
 	{
+		// An incomplete search does not show that the package is not a generator. The caller searches again once the
+		// CachedCookedPlatformData is loaded; the helper holds data from incremental cook startup that is not recreated.
+		if (bOutNeedWaitForIsLoaded)
+		{
+			return nullptr;
+		}
 		if (Result)
 		{
 			// Mark that GenerationHelper is invalid, and clear its references and return nullptr; see comment above.

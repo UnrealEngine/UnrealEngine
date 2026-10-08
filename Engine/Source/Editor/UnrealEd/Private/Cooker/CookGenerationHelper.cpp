@@ -20,6 +20,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/Parse.h"
+#include "Subsystems/Subsystem.h"
 #include "TargetDomain/TargetDomainUtils.h"
 #include "Templates/GuardValueAccessors.h"
 #include "UObject/ReferenceChainSearch.h"
@@ -1606,10 +1607,10 @@ void FGenerationHelper::StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS)
 			if (!RemainingPreviousPackages.IsEmpty())
 			{
 				NumLegacyIterativeRemoved = RemainingPreviousPackages.Num();
-				for (FName PreviousPackageName : RemainingPreviousPackages)
-				{
-					COTFS.DeleteOutputForPackage(PreviousPackageName, TargetPlatform);
-				}
+				// Each RemoveCookedPackages call rebuilds the PackageWriter's entire package list under its
+				// write lock, blocking concurrent commits, so remove all of this platform's packages in one call.
+				TArray<FName> PackagesToRemove = RemainingPreviousPackages.Array();
+				COTFS.FindOrCreatePackageWriter(TargetPlatform).RemoveCookedPackages(PackagesToRemove);
 			}
 
 			if (bLegacyBuildDependencies)
@@ -1971,6 +1972,17 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, c
 	check(Package);
 	ForEachObjectWithPackage(Package, [&PackageClasses, Package](UObject* Object)
 		{
+			// Transient, garbage and subsystem objects are created per process (InitWorld subsystems depend on enabled
+			// plugins) and are not saved; they must not affect the digest.
+			for (const UObject* OuterChainObject = Object; OuterChainObject && OuterChainObject != Package;
+				OuterChainObject = OuterChainObject->GetOuter())
+			{
+				if (!::IsValid(OuterChainObject) || OuterChainObject->HasAnyFlags(RF_Transient)
+					|| OuterChainObject->IsA<USubsystem>())
+				{
+					return true;
+				}
+			}
 			UClass* Class = Object->GetClass();
 			if (!Class->IsInPackage(Package)) // Imported classes list does not include classes in the package
 			{
@@ -2270,7 +2282,13 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 
 bool FGenerationHelper::ShouldRetractionStallRatherThanDemote(FPackageData& PackageData)
 {
-	FCookGenerationInfo* Info = FindInfo(PackageData);
+	// Must not initialize: outside PrepareSave the splitter's RequiresCachedCookedPlatformDataBeforeSplit is unmet and an
+	// Invalid result is sticky. Only a valid helper's packages can be in a substate that requires a stall.
+	if (!IsInitialized() || !IsValid())
+	{
+		return false;
+	}
+	FCookGenerationInfo* Info = FindInfoNoInitialize(PackageData);
 	if (Info)
 	{
 		if (PackageData.IsInStateProperty(EPackageStateProperty::Saving))
