@@ -576,6 +576,8 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 	KeepCheckedOut = ECheckBoxState::Unchecked;
 
 	ParentFrame.Pin()->SetWidgetToFocusOnActivate(ChangeListDescriptionTextCtrl);
+
+	UE_LOGF(LogSourceControl, Log, "Submit dialog opened with %d item(s).", ListViewItems.Num());
 }
 
 /** Corvus: Called to create a context menu when right-clicking on an item */
