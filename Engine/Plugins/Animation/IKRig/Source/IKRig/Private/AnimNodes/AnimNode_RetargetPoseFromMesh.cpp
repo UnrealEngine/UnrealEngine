@@ -346,6 +346,11 @@ void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstan
 	{
 		CopyBoundCurveValues(ComponentWithCurves->GetAnimInstance());
 	}
+	else
+	{
+		// without a curve source the last sampled values would otherwise keep overriding the defaults
+		BoundCurveValues.Reset();
+	}
 }
 
 FIKRetargetProcessor* FAnimNode_RetargetPoseFromMesh::GetRetargetProcessor()
@@ -554,21 +559,18 @@ void FAnimNode_RetargetPoseFromMesh::CopyInputPropertiesToVariables(const UObjec
 void FAnimNode_RetargetPoseFromMesh::CopyBoundCurveValues(const UObject* InSourceInstance)
 {
 	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(InSourceInstance);
-	if (!AnimInstance)
+	if (!AnimInstance || !IKRetargeterAsset)
 	{
-		return;
-	}
-	
-	if (!IKRetargeterAsset)
-	{
+		// no curves available, so every bound curve falls back to its default value
+		BoundCurveValues.Reset();
 		return;
 	}
 
-	// rebuild the TMap with the latest bound curve names
+	// rebuild the list of bound curve names
 	if (CachedOverrideVersion != IKRetargeterAsset->GetOverrideVersion())
 	{
-		BoundCurveValues.Reset();
-		
+		BoundCurveNames.Reset();
+
 		const TMap<FName, FRetargetOverrideSet>& AllOverrideSets = IKRetargeterAsset->GetOverrideSets();
 		for (const TTuple<FName, FRetargetOverrideSet>& OverrideSet : AllOverrideSets)
 		{
@@ -581,7 +583,7 @@ void FAnimNode_RetargetPoseFromMesh::CopyBoundCurveValues(const UObject* InSourc
 					{
 						continue;
 					}
-					BoundCurveValues.Emplace(BoundCurveName, 0.0f);
+					BoundCurveNames.AddUnique(BoundCurveName);
 				}
 			}
 		}
@@ -590,12 +592,14 @@ void FAnimNode_RetargetPoseFromMesh::CopyBoundCurveValues(const UObject* InSourc
 	}
 
 	// fill the map with values from the curves
+	// curves that are missing from the anim instance are left out so the override applies its default value instead
+	BoundCurveValues.Reset();
 	const TMap<FName, float>& AnimCurveList = AnimInstance->GetAnimationCurveList(EAnimCurveType::AttributeCurve);
-	for (TTuple<FName, float>& BoundCurve : BoundCurveValues)
+	for (const FName& BoundCurveName : BoundCurveNames)
 	{
-		if (const float* AnimCurveValue = AnimCurveList.Find(BoundCurve.Key))
+		if (const float* AnimCurveValue = AnimCurveList.Find(BoundCurveName))
 		{
-			BoundCurve.Value = *AnimCurveValue;
+			BoundCurveValues.Add(BoundCurveName, *AnimCurveValue);
 		}
 	}
 }

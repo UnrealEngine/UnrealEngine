@@ -327,10 +327,19 @@ void FRetargetOverrideCustomization::AddRowForPropertyOverride(
 		{
 			if (LocalController.IsValid())
 			{
-				// enable the widget only if it does NOT have a binding
-				return !LocalController->GetPropertyOverrideHasBinding(InOverrideSetName, InOpName, InPropertyPath);
+				// enable the widget if it has no binding, or is bound to a curve (the value is the default used when the curve is missing)
+				return !LocalController->GetPropertyOverrideHasBinding(InOverrideSetName, InOpName, InPropertyPath)
+					|| !LocalController->GetCurveBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath).IsNone();
 			}
 			return false;
+		})
+		.ToolTipText_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
+		{
+			if (LocalController.IsValid() && !LocalController->GetCurveBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath).IsNone())
+			{
+				return LOCTEXT("CurveDefaultValueTooltip", "Default value, used when the bound curve is not present on the animation.");
+			}
+			return FText::GetEmpty();
 		})
 		[
 			DefaultValueWidget.ToSharedRef()

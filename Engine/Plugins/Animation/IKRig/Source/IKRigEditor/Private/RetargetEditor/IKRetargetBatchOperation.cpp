@@ -392,8 +392,9 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 		SpeedCurveNames.Append(SpeedPlantingOp->GetRequiredSpeedCurves());
 	}
 
-	// build a map of all curve names that are bound to override set properties
+	// build a list of all curve names that are bound to override set properties
 	// this mirrors FAnimNode_RetargetPoseFromMesh::CopyBoundCurveValues() for the offline batch path
+	TArray<FName> BoundCurveNames;
 	TMap<FName, float> BoundCurveValues;
 	for (const TTuple<FName, FRetargetOverrideSet>& OverrideSet : Context.IKRetargetAsset->GetOverrideSets())
 	{
@@ -404,7 +405,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 				const FName BoundCurveName = PropertyOverride.GetBoundCurveName();
 				if (!BoundCurveName.IsNone())
 				{
-					BoundCurveValues.Emplace(BoundCurveName, 0.0f);
+					BoundCurveNames.AddUnique(BoundCurveName);
 				}
 			}
 		}
@@ -525,11 +526,14 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			OutProcessor.UpdateOpsFromAnimSequence(SourceSequence, TimeAtCurrentFrame);
 
 			// sample curve-bound override values from the source sequence at the current frame time
-			for (TTuple<FName, float>& BoundCurve : BoundCurveValues)
+			// curves missing from the sequence are left out so the override applies its default value instead
+			BoundCurveValues.Reset();
+			for (const FName& BoundCurveName : BoundCurveNames)
 			{
-				BoundCurve.Value = SourceSequence->HasCurveData(BoundCurve.Key, bForceUseRawData)
-					? SourceSequence->EvaluateCurveData(BoundCurve.Key, FAnimExtractContext(static_cast<double>(TimeAtCurrentFrame)))
-					: 0.0f;
+				if (SourceSequence->HasCurveData(BoundCurveName, bForceUseRawData))
+				{
+					BoundCurveValues.Add(BoundCurveName, SourceSequence->EvaluateCurveData(BoundCurveName, FAnimExtractContext(static_cast<double>(TimeAtCurrentFrame))));
+				}
 			}
 
 			// run the retargeter
@@ -537,7 +541,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			Params.SourceGlobalPose = &SourceComponentPose;
 			Params.Profile = &SettingsProfile;
 			Params.OverrideSetsToApply = Context.OverrideSetNames;
-			Params.BoundCurveValues = BoundCurveValues.IsEmpty() ? nullptr : &BoundCurveValues;
+			Params.BoundCurveValues = BoundCurveNames.IsEmpty() ? nullptr : &BoundCurveValues;
 			Params.DeltaTime = DeltaTime;
 			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(Params);
 
