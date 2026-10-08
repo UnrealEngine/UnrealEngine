@@ -2034,6 +2034,16 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 					UE_LOGF(LogFork, Log, "[Child] WaitAndFork child process %04hx-%04hx has started with pid %d.", Cookie, ChildIdx, GetCurrentProcessId());
 					FApp::PrintStartupLogMessages();
 
+					// Children inherit the parent's RNG state, so reseed to give each child its own sequence
+					if (!FApp::bUseFixedSeed)
+					{
+						const uint32 Seed1 = FPlatformTime::Cycles();
+						const uint32 Seed2 = FPlatformTime::Cycles();
+						FMath::RandInit(Seed1);
+						FMath::SRandInit(Seed2);
+						UE_LOGF(LogFork, Log, "[Child] WaitAndFork child %04hx-%04hx reseeded RandInit(%d) SRandInit(%d).", Cookie, ChildIdx, Seed1, Seed2);
+					}
+
 					OnEndFrameHandle = FCoreDelegates::OnEndFrame.AddStatic(FUnixPlatformProcess::OnChildEndFramePostFork);
 					FCoreDelegates::OnPostFork.Broadcast(EForkProcessRole::Child);
 
