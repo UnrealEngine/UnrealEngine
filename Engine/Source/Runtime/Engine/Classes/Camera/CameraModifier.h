@@ -125,7 +125,11 @@ public:
 	/** @return Returns true if modifier is pending disable, false otherwise. */
 	UFUNCTION(BlueprintCallable, Category = CameraModifier)
 	ENGINE_API virtual bool IsPendingDisable() const;
-	
+
+	/** @return Time over which alpha blends from 1 to 0 when this modifier is disabled. */
+	UFUNCTION(BlueprintPure, Category = CameraModifier)
+	float GetAlphaOutTime() const { return AlphaOutTime; }
+
 	/** @return Returns the actor the camera is currently viewing. */
 	UFUNCTION(BlueprintCallable, Category = CameraModifier)
 	ENGINE_API virtual AActor* GetViewTarget() const;
