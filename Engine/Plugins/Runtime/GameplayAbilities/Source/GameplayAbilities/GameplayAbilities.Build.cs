@@ -38,6 +38,9 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.Add("UnrealEd");
 				PrivateDependencyModuleNames.Add("Slate");
 				PrivateDependencyModuleNames.Add("SequenceRecorder");
+
+				// Networked automation tests resolve the project's GameInstance class from GameMapsSettings.
+				PrivateDependencyModuleNames.Add("EngineSettings");
 			}
 
 			SetupGameplayDebuggerSupport(Target);

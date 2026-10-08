@@ -13,20 +13,25 @@
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/NetSerializer.h"
 #include "Iris/Serialization/PolymorphicNetSerializerImpl.h"
+#include "Serialization/GameplayTagCountContainerReplicationFragment.h"
 
 extern TAutoConsoleVariable<bool> CVarReplicateTagCountContainerWithIris;
 
 void FNetGameplayTagCountContainerStateForNetSerialize::CopyFromTagCountContainer(const FGameplayTagCountContainer& Container)
 {
-	for (auto Item : Container.Items)
+	TagStates.Reserve(Container.Items.Num());
+
+	// Every replicating tag is sent with its real count and its state. Iris quantizes once per object, so the payload
+	// cannot vary per connection the way legacy's did; the receiving fragment reconstructs each connection's view
+	// from ReplicationState instead. Clamping here would throw away the count the owner is entitled to.
+	for (const FGameplayTagCountItem& Item : Container.Items)
 	{
 		if (Item.ReplicationState == EGameplayTagReplicationState::None)
 		{
 			continue;
 		}
-		
-		TagStates.Push(FGameplayTagCountItem(Item.Tag, Item.ReplicationState == EGameplayTagReplicationState::TagOnly ? 1 : Item.Count, Item
-		.ReplicationState));
+
+		TagStates.Emplace(Item.Tag, Item.Count, Item.ReplicationState);
 	}
 }
 
@@ -162,9 +167,11 @@ void FGameplayTagCountContainerNetSerializer::Dequantize(FNetSerializationContex
 	TempArgs.NetSerializerConfig = &StructNetSerializerConfig;
 	StructNetSerializer->Dequantize(Context, TempArgs);
 
-	for (int32 Idx = 0; Idx < SourceCopy.TagStates.Num(); Idx++)
+	// ReplicationState has to survive the round trip: the fragment needs it to reconstruct this connection's view,
+	// and MultiServerProxy needs it to re-serialize what it received.
+	for (const FGameplayTagCountItem& ReceivedItem : SourceCopy.TagStates)
 	{
-		TargetValue.SetTagCount(SourceCopy.TagStates[Idx].Tag, SourceCopy.TagStates[Idx].Count);
+		TargetValue.SetTagCount(ReceivedItem.Tag, ReceivedItem.Count, ReceivedItem.ReplicationState);
 	}
 }
 
@@ -221,7 +228,7 @@ bool FGameplayTagCountContainerNetSerializer::Validate(FNetSerializationContext&
 }
 
 static const FName PropertyNetSerializerRegistry_NAME_GameplayTagCountContainer("GameplayTagCountContainer");
-UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_GameplayTagCountContainer, FGameplayTagCountContainerNetSerializer);
+UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_WITH_CUSTOM_FRAGMENT_INFO(PropertyNetSerializerRegistry_NAME_GameplayTagCountContainer, FGameplayTagCountContainerNetSerializer, CreateAndRegisterGameplayTagCountContainerReplicationFragment);
 
 FGameplayTagCountContainerNetSerializer::FNetSerializerRegistryDelegates::FNetSerializerRegistryDelegates()
 : UE::Net::FNetSerializerRegistryDelegates(EFlags::ShouldBindLoadedModulesUpdatedDelegate)

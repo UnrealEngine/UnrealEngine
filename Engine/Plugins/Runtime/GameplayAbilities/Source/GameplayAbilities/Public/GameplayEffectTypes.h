@@ -39,6 +39,7 @@ struct FNetGameplayTagCountContainerStateForNetSerialize;
 namespace UE::Net
 {
 	struct FGameplayTagCountContainerNetSerializer;
+	class FGameplayTagCountContainerReplicationFragment;
 	struct FGameplayEffectContextHandleAccessorForNetSerializer;
 	class FMinimalReplicationTagCountMapReplicationFragment;
 }
@@ -1390,6 +1391,8 @@ struct FGameplayTagCountContainer
 private:
 
 	friend UE::Net::FGameplayTagCountContainerNetSerializer;
+	// Reconstructs the per-connection view of Items on receive, which needs each item's ReplicationState.
+	friend UE::Net::FGameplayTagCountContainerReplicationFragment;
 	friend FNetGameplayTagCountContainerStateForNetSerialize;
 
 	struct FDelegateInfo
