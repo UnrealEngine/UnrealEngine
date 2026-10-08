@@ -11,6 +11,7 @@
 #define UE_API TOOLSETREGISTRY_API
 
 class UBlueprintFunctionLibrary;
+class FPathPermissionList;
 
 /// Detailed information about a specific AgentSkill.
 USTRUCT(BlueprintType)
@@ -100,6 +101,20 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Agent Skill")
 	static UE_API bool UpdateSkill(
 		const FString& SkillPath, const FString& Description, const FAgentSkillDetails& Details);
+
+
+	/** Returns the additional path permissions applied to ListSkills and GetSkills. */
+	static UE_API const FPathPermissionList& GetSkillPathPermissionList();
+
+	/**
+	 * Mutable access to the additional path permissions applied to ListSkills and GetSkills.
+	 * Entries are full skill class paths or package path prefixes. Modify on the game thread.
+	 * Use an explicit owner and unregister it when the owning system shuts down.
+	 */
+	static UE_API FPathPermissionList& SetSkillPathPermissionList();
+
+private:
+	static FPathPermissionList SkillPathPermissions;
 };
 
 #undef UE_API

@@ -8,6 +8,7 @@
 #include "Factories/BlueprintFactory.h"
 #endif
 #include "Internationalization/Regex.h"
+#include "Misc/NamePermissionList.h"
 
 #include "ToolsetRegistry/ClassDiscovery.h"
 #include "ToolsetRegistry/Module.h"
@@ -24,6 +25,18 @@ FAgentSkillDetails UAgentSkill::GetDetails() const
 	return SkillDetails;
 }
 
+FPathPermissionList UAgentSkillToolset::SkillPathPermissions;
+
+const FPathPermissionList& UAgentSkillToolset::GetSkillPathPermissionList()
+{
+	return SkillPathPermissions;
+}
+
+FPathPermissionList& UAgentSkillToolset::SetSkillPathPermissionList()
+{
+	return SkillPathPermissions;
+}
+
 TMap<FString, FString> UAgentSkillToolset::ListSkills()
 {
 	const UToolsetRegistrySettings* Settings = GetDefault<UToolsetRegistrySettings>();
@@ -34,8 +47,13 @@ TMap<FString, FString> UAgentSkillToolset::ListSkills()
 
 	TMap<FString, FString> Summaries;
 	TArray<FSoftClassPath> DerivedClasses = UE::ToolsetRegistry::GetDerivedClasses(UAgentSkill::StaticClass());
+
 	for (const auto& DerivedClass : DerivedClasses)
 	{
+		if (!SkillPathPermissions.PassesStartsWithFilter(DerivedClass.ToString()))
+		{
+			continue;
+		}
 		UClass* AgentSkillClass = DerivedClass.TryLoadClass<UAgentSkill>();
 		if (!AgentSkillClass)
 		{
@@ -44,7 +62,8 @@ TMap<FString, FString> UAgentSkillToolset::ListSkills()
 			continue;
 		}
 		const FString SkillPath = AgentSkillClass->GetPathName();
-		if (!UE::ToolsetRegistry::Internal::IsNameAllowed(SkillPath, BlockPatterns, AllowPatterns))
+		if (!SkillPathPermissions.PassesStartsWithFilter(SkillPath)
+			|| !UE::ToolsetRegistry::Internal::IsNameAllowed(SkillPath, BlockPatterns, AllowPatterns))
 		{
 			continue;
 		}
@@ -67,15 +86,24 @@ TMap<FString, FAgentSkillDetails> UAgentSkillToolset::GetSkills(const TArray<FSt
 		UE::ToolsetRegistry::Internal::CompilePatterns(Settings->AgentSkillAllowedNames);
 
 	TMap<FString, FAgentSkillDetails> Skills;
+
 	for (const auto& SkillPath : SkillPaths)
 	{
-		if (!UE::ToolsetRegistry::Internal::IsNameAllowed(SkillPath, BlockPatterns, AllowPatterns))
+		if (!SkillPathPermissions.PassesStartsWithFilter(SkillPath)
+			|| !UE::ToolsetRegistry::Internal::IsNameAllowed(SkillPath, BlockPatterns, AllowPatterns))
 		{
 			continue;
 		}
 		UClass* AgentSkillClass = LoadObject<UClass>(nullptr, SkillPath);
 		if (AgentSkillClass)
 		{
+			// Redirectors and short names must not bypass permissions on the resolved class.
+			const FString ResolvedPath = AgentSkillClass->GetPathName();
+			if (!SkillPathPermissions.PassesStartsWithFilter(ResolvedPath)
+				|| !UE::ToolsetRegistry::Internal::IsNameAllowed(ResolvedPath, BlockPatterns, AllowPatterns))
+			{
+				continue;
+			}
 			UAgentSkill* AgentSkill = Cast<UAgentSkill>(AgentSkillClass->GetDefaultObject());
 			if (AgentSkill)
 			{

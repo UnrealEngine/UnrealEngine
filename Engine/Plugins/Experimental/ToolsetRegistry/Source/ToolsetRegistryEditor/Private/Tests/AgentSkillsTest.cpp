@@ -12,6 +12,10 @@
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/NamePermissionList.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/ObjectRedirector.h"
+#include "UObject/UObjectGlobals.h"
 #include "ObjectTools.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -252,6 +256,64 @@ void FAgentSkillSpec::Define()
 			Settings->AgentSkillAllowedNames = SavedAgentSkillAllowedNames;
 			SavedAgentSkillBlockedNames.Empty();
 			SavedAgentSkillAllowedNames.Empty();
+		});
+
+		It("Path permissions hide skills from listing and direct retrieval", [this]()
+		{
+			if (!TestNotNull("Fixture initialized", AgentSkill) || !TestNotNull("Fixture initialized", PromptSkill))
+			{
+				return;
+			}
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			Settings->AgentSkillBlockedNames.Reset();
+			Settings->AgentSkillAllowedNames.Reset();
+
+			FPathPermissionList& Permissions = UAgentSkillToolset::SetSkillPathPermissionList();
+			const FName OwnerName("AgentSkillPathPermissionTest");
+			const FName OtherOwnerName("AgentSkillPathPermissionOtherTest");
+			const FString ClassPath = AgentSkill->GetClass()->GetPathName();
+			ON_SCOPE_EXIT
+			{
+				Permissions.UnregisterOwners({ OwnerName, OtherOwnerName });
+			};
+
+			Permissions.AddDenyListItem(OwnerName, ClassPath);
+			TestFalse("Denied skill omitted from list", UAgentSkillToolset::ListSkills().Contains(ClassPath));
+			TestTrue("Other skill remains visible", UAgentSkillToolset::ListSkills().Contains(PromptSkill->GetClass()->GetPathName()));
+			TestTrue("Denied details omitted", UAgentSkillToolset::GetSkills({ ClassPath }).IsEmpty());
+
+			Permissions.AddDenyListItem(OtherOwnerName, ClassPath);
+			Permissions.UnregisterOwner(OwnerName);
+			TestTrue("Other owner's deny remains", UAgentSkillToolset::GetSkills({ ClassPath }).IsEmpty());
+			Permissions.UnregisterOwner(OtherOwnerName);
+			TestTrue("Withdrawal restores listing", UAgentSkillToolset::ListSkills().Contains(ClassPath));
+			TestTrue("Withdrawal restores details", UAgentSkillToolset::GetSkills({ ClassPath }).Contains(ClassPath));
+		});
+
+		It("Path prefixes also block retrieval through a redirector", [this]()
+		{
+			if (!TestNotNull("Fixture initialized", AgentSkill))
+			{
+				return;
+			}
+			UToolsetRegistrySettings* Settings = GetMutableDefault<UToolsetRegistrySettings>();
+			Settings->AgentSkillBlockedNames.Reset();
+			Settings->AgentSkillAllowedNames.Reset();
+
+			UObjectRedirector* Redirector = NewObject<UObjectRedirector>(GetTransientPackage(), NAME_None, RF_Transient);
+			Redirector->DestinationObject = AgentSkill->GetClass();
+			const FString AliasPath = Redirector->GetPathName();
+			TestTrue("Alias resolves before denial", UAgentSkillToolset::GetSkills({ AliasPath }).Contains(AliasPath));
+
+			FPathPermissionList& Permissions = UAgentSkillToolset::SetSkillPathPermissionList();
+			const FName OwnerName("AgentSkillPathPermissionTest");
+			ON_SCOPE_EXIT
+			{
+				Permissions.UnregisterOwner(OwnerName);
+			};
+			Permissions.AddDenyListItem(OwnerName, MountPoint);
+			TestFalse("Prefix hides skill from listing", UAgentSkillToolset::ListSkills().Contains(AgentSkill->GetClass()->GetPathName()));
+			TestTrue("Resolved path prevents alias bypass", UAgentSkillToolset::GetSkills({ AliasPath }).IsEmpty());
 		});
 
 		It("AgentSkillBlockedNames hides skills from ListSkills via simple substring", [this]()
