@@ -1206,12 +1206,26 @@ void UMaterialExpressionSubstrateSlabBSDF::GatherSubstrateMaterialInfo(FSubstrat
 		// We still do not know if this is going to be a real SSS node because it is only possible for BSDF at the bottom of the stack. Nevertheless, we take the worst case into account.
 		if (SubsurfaceProfile)
 		{
+			// When a profile is specified, Substrate request the SubsurfaceProfile shading model.
 			SubstrateMaterialInfo.AddShadingModel(SSM_SubsurfaceProfile);
 			SubstrateMaterialInfo.AddSubsurfaceProfile(SubsurfaceProfile);
 		}
 		else
 		{
-			SubstrateMaterialInfo.AddShadingModel(SSM_SubsurfaceMFP);
+			// Without a profile, the sub-surface type selects the shading model the material is classified as. This mirrors ConvertSlabExpressionMaterialSubSurfaceType.
+			switch (SubSurfaceType)
+			{
+			case EMaterialSubSurfaceType::MSS_Wrap:
+				SubstrateMaterialInfo.AddShadingModel(SSM_SubsurfaceWrap);
+				break;
+			case EMaterialSubSurfaceType::MSS_TwoSidedWrap:
+				SubstrateMaterialInfo.AddShadingModel(SSM_SubsurfaceThinTwoSided);
+				break;
+			default:
+				// Diffusion and SimpleVolume types rely on the subsurface post process, so they are classified as MFP base subsurafce diffusion. (resolving to SubsurfaceProfile in RebuildShadingModelField).
+				SubstrateMaterialInfo.AddShadingModel(SSM_SubsurfaceMFP);
+				break;
+			}
 		}
 	}
 	else
