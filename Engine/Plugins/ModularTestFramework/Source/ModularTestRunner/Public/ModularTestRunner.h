@@ -110,6 +110,10 @@ struct FModularTestRunParams
 	 *  Set by Run/RunAll commands; false for Mount commands. */
 	bool bExitOnEmpty = false;
 
+	/** Log the resolved dispatch order and skip execution, registering nothing. Exits the process only where
+	 *  bExitOnEmpty already would: under -Unattended or as a commandlet. Ignored by the Mount commands. */
+	bool bListTestOrder = false;
+
 	/** Run the same filter N times in the same process via FAutomation's pass loop. Counts
 	 *  and timers accumulate across passes; one ModularTestSummary at the end. Values < 1 clamp to 1. */
 	int32 RunCount = 1;

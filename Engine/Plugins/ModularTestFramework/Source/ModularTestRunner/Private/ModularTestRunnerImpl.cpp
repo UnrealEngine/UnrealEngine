@@ -1319,6 +1319,42 @@ constexpr int32 BodyPhaseOffset = 1;
 constexpr int32 TeardownPhaseOffset = 2;
 static_assert(TeardownPhaseOffset < PhaseStride, "Phase offsets must stay below the stride or adjacent companion bands collide.");
 
+// The band is the sort key the executor registers with, so listing it is the only way to see dispatch order without running.
+static void LogTestOrder(TConstArrayView<FModularTestBucketPlan> BucketPlans)
+{
+	TArray<const FModularTestBucketPlan*> Ordered;
+	Ordered.Reserve(BucketPlans.Num());
+
+	for (const FModularTestBucketPlan& Plan : BucketPlans)
+	{
+		if (!Plan.TestPaths.IsEmpty())
+		{
+			Ordered.Add(&Plan);
+		}
+	}
+
+	Ordered.StableSort([](const FModularTestBucketPlan& Left, const FModularTestBucketPlan& Right) { return Left.BandBase < Right.BandBase; });
+
+	int32 TotalTests = 0;
+
+	for (const FModularTestBucketPlan* Plan : Ordered)
+	{
+		TotalTests += Plan->TestPaths.Num();
+	}
+
+	UE_LOGF(LogModularTest, Display, "[ListTestOrder] %d test(s) across %d bucket(s), in dispatch order", TotalTests, Ordered.Num());
+
+	for (const FModularTestBucketPlan* Plan : Ordered)
+	{
+		UE_LOGF(LogModularTest, Display, "[ListTestOrder] band %d  companion '%ls'  parent '%ls'  suite '%ls'  (%d test(s))", Plan->BandBase, *Plan->Bucket->TestCompanion, *Plan->Bucket->PluginName, *Plan->SuiteDisplayName, Plan->TestPaths.Num());
+
+		for (const FString& TestPath : Plan->TestPaths)
+		{
+			UE_LOGF(LogModularTest, Display, "[ListTestOrder]     %ls", *TestPath);
+		}
+	}
+}
+
 // Synchronous scheduling phase, extracted from RegisterWithAutomation.
 // Runs after all async discovery work completes.
 static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString> PluginNames)
@@ -1391,6 +1427,22 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 		{
 			State->OnComplete({});
 		}
+		return;
+	}
+
+	if (State->Params.bListTestOrder)
+	{
+		LogTestOrder(BucketPlans);
+
+		UE::MTF::Private::GActiveDiscovery.Reset();
+		MaybeExitOnEmptyTests(State->Params, TEXT("Listed the dispatch order"));
+		State->ProgressScope.Complete(LOCTEXT("ListedTestOrder", "Listed test order"), !IsEmptyRunFailure(State->Params.bRunAll));
+
+		if (State->OnComplete)
+		{
+			State->OnComplete({});
+		}
+
 		return;
 	}
 

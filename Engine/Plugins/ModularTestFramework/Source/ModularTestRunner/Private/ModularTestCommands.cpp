@@ -26,6 +26,7 @@
 //
 // Debug:
 //   -ModularTest.ListLoadedTests            Log every registered path after Mount/Run finishes
+//   -ModularTest.ListTestOrder              Log the resolved dispatch order and skip execution (exits under -Unattended)
 //                                           (Spec inner paths flagged inline)
 //
 // Options:
@@ -110,6 +111,10 @@ static FParsedRunOptions ParseRunParams(FModularTestRunParams& Params, const TAr
 		{
 			Params.bTestDependencies = true;
 		}
+		else if (Arg == TEXT("-ModularTest.ListTestOrder"))
+		{
+			Params.bListTestOrder = true;
+		}
 		else if (Arg.StartsWith(TEXT("-ModularTest.Filter=")))
 		{
 			FString Key, Value;
@@ -135,11 +140,24 @@ static FParsedRunOptions ParseRunParams(FModularTestRunParams& Params, const TAr
 	return Options;
 }
 
+// A mount has no dispatch order to report and still has to register, so listing would leave it doing neither.
+static void DropListTestOrderForMount(FModularTestRunParams& Params)
+{
+	if (!Params.bListTestOrder)
+	{
+		return;
+	}
+
+	UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] -ModularTest.ListTestOrder applies to a run; ignoring it for this mount.");
+	Params.bListTestOrder = false;
+}
+
 static FParsedRunOptions ParseSharedOptionsFromCmdline(const TCHAR* Cmdline, FModularTestRunParams& Params)
 {
 	FParsedRunOptions Options;
 
 	Params.bTestDependencies = FParse::Param(Cmdline, TEXT("ModularTest.TestDependencies"));
+	Params.bListTestOrder = FParse::Param(Cmdline, TEXT("ModularTest.ListTestOrder"));
 
 	FParse::Value(Cmdline, TEXT("ModularTest.Filter="), Options.TestNameFilter);
 
@@ -191,6 +209,7 @@ static FAutoConsoleCommand GModularTestMountCmd(
 	{
 		FModularTestRunParams Params;
 		const FParsedRunOptions Options = ParseRunParams(Params, Args);
+		DropListTestOrderForMount(Params);
 		ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/false);
 		FModularTestRunner::RegisterWithAutomation(MoveTemp(Params));
 	}));
@@ -203,6 +222,7 @@ static FAutoConsoleCommand GModularTestMountAllCmd(
 		FModularTestRunParams Params;
 		const FParsedRunOptions Options = ParseRunParams(Params, Args);
 		Params.PluginNames.Reset();
+		DropListTestOrderForMount(Params);
 		ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/true);
 		FModularTestRunner::RegisterWithAutomation(MoveTemp(Params));
 	}));
@@ -344,6 +364,7 @@ static void BootstrapFromCommandLine()
 			FModularTestRunParams Params;
 			Algo::Transform(PluginNames, Params.PluginNames, [](const FString& PluginName) { return FModularTestUnresolvedPluginRef(PluginName); });
 			const FParsedRunOptions Options = ParseSharedOptionsFromCmdline(Cmdline, Params);
+			DropListTestOrderForMount(Params);
 			ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/false);
 			FModularTestRunner::RegisterWithAutomation(MoveTemp(Params));
 		}
@@ -351,6 +372,7 @@ static void BootstrapFromCommandLine()
 		{
 			FModularTestRunParams Params;
 			const FParsedRunOptions Options = ParseSharedOptionsFromCmdline(Cmdline, Params);
+			DropListTestOrderForMount(Params);
 			ApplyFilterAndRunMode(Params, Options, /*bIsRunAll=*/true);
 			FModularTestRunner::RegisterWithAutomation(MoveTemp(Params));
 		}
