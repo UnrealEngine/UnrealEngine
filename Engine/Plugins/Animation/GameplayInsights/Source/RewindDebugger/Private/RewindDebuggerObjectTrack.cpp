@@ -386,6 +386,13 @@ bool FRewindDebuggerObjectTrack::HasDebugDataInternal() const
 	return false;
 }
 
+static FName GetCreatorTrackTypeName(const IRewindDebuggerTrackCreator& Creator)
+{
+	TArray<FRewindDebuggerTrackType> Types;
+	Creator.GetTrackTypes(Types);
+	return Types.Num() == 1 ? Types[0].Name : Creator.GetName();
+}
+
 bool FRewindDebuggerObjectTrack::UpdateChildMembership(const IRewindDebugger& RewindDebugger,
 	const TraceServices::IAnalysisSession& Session,
 	const IGameplayProvider& GameplayProvider)
@@ -426,14 +433,16 @@ bool FRewindDebuggerObjectTrack::UpdateChildMembership(const IRewindDebugger& Re
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateInternal_UpdateCreatorTracks);
 		for (FTrackCreatorAndTrack& CreatorAndTrack : ChildTrackCreators)
 		{
-			const bool bHasDebugInfo = CreatorAndTrack.Creator->HasDebugInfo(ObjectId);
+			const IRewindDebuggerTrackCreator& Creator = *CreatorAndTrack.Creator;
+			TSharedPtr<FRewindDebuggerTrack>& Track = CreatorAndTrack.Track;
+			const bool bHasDebugInfo = Creator.HasDebugInfo(ObjectId);
 
-			if (CreatorAndTrack.Track.IsValid())
+			if (Track.IsValid())
 			{
 				if (!bHasDebugInfo)
 				{
 					bChanged = true;
-					CreatorAndTrack.Track.Reset();
+					Track.Reset();
 				}
 			}
 			else
@@ -441,15 +450,18 @@ bool FRewindDebuggerObjectTrack::UpdateChildMembership(const IRewindDebugger& Re
 				if (bHasDebugInfo)
 				{
 					bChanged = true;
-					CreatorAndTrack.Track = CreatorAndTrack.Creator->CreateTrack(ObjectId);
+					Track = Creator.CreateTrack(ObjectId);
+					if (Track.IsValid())
+					{
+						Track->SetTrackTypeName(GetCreatorTrackTypeName(Creator));
+					}
 				}
 			}
 
-			if (CreatorAndTrack.Track.IsValid()
-				&& CreatorAndTrack.Creator->IsCreatingPrimaryChildTrack())
+			if (Track.IsValid() && Creator.IsCreatingPrimaryChildTrack())
 			{
 				ensureMsgf(!PrimaryChildTrack.IsValid(), TEXT("Multiple primary tracks is not supported yet."));
-				PrimaryChildTrack = CreatorAndTrack.Track;
+				PrimaryChildTrack = Track;
 				// Hide the track since its data will be exposed by the current Object track
 				PrimaryChildTrack->SetHiddenFlag(ETrackHiddenFlags::HiddenByCode);
 			}

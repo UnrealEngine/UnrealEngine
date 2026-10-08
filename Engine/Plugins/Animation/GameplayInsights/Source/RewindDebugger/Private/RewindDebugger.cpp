@@ -90,9 +90,22 @@ FRewindDebugger::FRewindDebugger()
 	}
 #endif // WITH_TRACE_BASED_DEBUGGERS
 
+	// Creators in different modules register the same type, so the filter menu lists each type once.
 	FRewindDebuggerTrackCreators::EnumerateCreators([this](const IRewindDebuggerTrackCreator* Creator)
 		{
-			Creator->GetTrackTypes(TrackTypes);
+			TArray<RewindDebugger::FRewindDebuggerTrackType> CreatorTypes;
+			Creator->GetTrackTypes(CreatorTypes);
+			for (const RewindDebugger::FRewindDebuggerTrackType& Type : CreatorTypes)
+			{
+				if (!TrackTypes.ContainsByPredicate([&Type](const RewindDebugger::FRewindDebuggerTrackType& Existing) { return Existing.Name == Type.Name; }))
+				{
+					TrackTypes.Add(Type);
+				}
+			}
+		});
+	TrackTypes.Sort([](const RewindDebugger::FRewindDebuggerTrackType& A, const RewindDebugger::FRewindDebuggerTrackType& B)
+		{
+			return A.DisplayName.CompareTo(B.DisplayName) < 0;
 		});
 
 	RecordingDuration.Set(0);

@@ -117,6 +117,21 @@ public:
 		return GetNameInternal();
 	}
 
+	/**
+	 * Type the track type filter matches against, as registered by IRewindDebuggerTrackCreator::GetTrackTypes.
+	 * None for tracks nobody tagged.
+	 */
+	FName GetTrackTypeName() const
+	{
+		return TrackTypeName;
+	}
+
+	/** Set by the parent track that creates this track, from its creator's registered type. */
+	void SetTrackTypeName(const FName InTrackTypeName)
+	{
+		TrackTypeName = InTrackTypeName;
+	}
+
 	/** icon to display in the tree view */
 	FSlateIcon GetIcon()
 	{
@@ -371,6 +386,7 @@ private:
 	};
 
 	ETrackHiddenFlags HiddenFlags = ETrackHiddenFlags::None;
+	FName TrackTypeName;
 
 	bool bSelected : 1 = false;
 	bool bTrackHovered : 1 = false;

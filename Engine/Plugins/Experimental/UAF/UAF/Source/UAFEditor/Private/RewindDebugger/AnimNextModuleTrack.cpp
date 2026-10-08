@@ -26,7 +26,7 @@
 namespace UE::UAF::Editor
 {
 
-static const FName AnimNextModulesName("AnimNextModules");
+static const FName UAFModulesName("UAFModules");
 
 FName FAnimNextModuleTrackCreator::GetTargetTypeNameInternal() const
 {
@@ -56,7 +56,7 @@ FText FAnimNextModuleTrack::GetDisplayNameInternal() const
 
 void FAnimNextModuleTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::FRewindDebuggerTrackType>& Types) const
 {
-	Types.Add({AnimNextModulesName, LOCTEXT("UAFSystems", "UAF Systems")});
+	Types.Add({UAFModulesName, LOCTEXT("UAFSystems", "UAF Systems")});
 }
 
 TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FAnimNextModuleTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& ObjectId) const

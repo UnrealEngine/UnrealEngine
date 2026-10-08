@@ -640,14 +640,23 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 		];
 }
 
-bool FilterTrack(const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, const FString& FilterString, bool bRemoveNoData, const TArray<FName>& FilteredTrackTypes, bool bParentFilterPassed = false)
+// An untagged track is either named after its type or a nested row that follows the hidden type above it.
+static bool IsTrackTypeHidden(const RewindDebugger::FRewindDebuggerTrack& Track, const TArray<FName>& FilteredTrackTypes, const bool bParentTypeHidden)
+{
+	const FName TaggedType = Track.GetTrackTypeName();
+	return TaggedType.IsNone()
+		? bParentTypeHidden || FilteredTrackTypes.Contains(Track.GetName())
+		: FilteredTrackTypes.Contains(TaggedType);
+}
+
+bool FilterTrack(const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track,
+	const FString& FilterString,
+	const bool bRemoveNoData,
+	const TArray<FName>& FilteredTrackTypes,
+	const bool bParentFilterPassed = false,
+	const bool bParentTypeHidden = false)
 {
 	using namespace RewindDebugger;
-	if (FilteredTrackTypes.Contains(Track->GetName()))
-	{
-		Track->SetHiddenFlag(ETrackHiddenFlags::HiddenByUI);
-		return false;
-	}
 
 	// No need to test for UI filtering if track is hidden for any other reason
 	if (Track->HasAnyFlags(ETrackHiddenFlags::AnyFlag & ~ETrackHiddenFlags::HiddenByUI))
@@ -655,19 +664,35 @@ bool FilterTrack(const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, 
 		return false;
 	}
 
+	// A row shows the data of a child hidden by code, so it hides with that child's type while its other children keep their own.
+	// Such a row is also named after that child, so its name does not stand for a type.
+	bool bPresentsChild = false;
+	bool bPresentedTypeHidden = false;
+	Track->IterateSubTracks([&bPresentsChild, &bPresentedTypeHidden, &FilteredTrackTypes, bParentTypeHidden](const TSharedPtr<FRewindDebuggerTrack>& ChildTrack)
+		{
+			if (ChildTrack->HasAnyFlags(ETrackHiddenFlags::HiddenByCode))
+			{
+				bPresentsChild = true;
+				bPresentedTypeHidden |= IsTrackTypeHidden(*ChildTrack, FilteredTrackTypes, bParentTypeHidden);
+			}
+		});
+	const bool bTypeHidden = bPresentsChild ? bParentTypeHidden : IsTrackTypeHidden(*Track, FilteredTrackTypes, bParentTypeHidden);
+
 	const bool bStringFilterEmpty = FilterString.IsEmpty();
 	const bool bStringFilterPassed = bParentFilterPassed || bStringFilterEmpty || Track->GetDisplayName().ToString().Contains(FilterString);
 
 	const bool bThisFilterPassed = (!bStringFilterEmpty && bStringFilterPassed);
 
 	bool bAnyChildVisible = false;
-	Track->IterateSubTracks([&bAnyChildVisible, bThisFilterPassed, FilterString, bRemoveNoData, FilteredTrackTypes](const TSharedPtr<FRewindDebuggerTrack>& ChildTrack)
+	Track->IterateSubTracks([&bAnyChildVisible, bThisFilterPassed, bTypeHidden, &FilterString, bRemoveNoData, &FilteredTrackTypes]
+		(const TSharedPtr<FRewindDebuggerTrack>& ChildTrack)
 		{
-			const bool bChildIsVisible = FilterTrack(ChildTrack, FilterString, bRemoveNoData, FilteredTrackTypes, bThisFilterPassed);
+			const bool bChildIsVisible = FilterTrack(ChildTrack, FilterString, bRemoveNoData, FilteredTrackTypes, bThisFilterPassed, bTypeHidden);
 			bAnyChildVisible |= bChildIsVisible;
 		});
 
-	const bool bVisible = bAnyChildVisible || ((!bRemoveNoData || Track->HasDebugData()) && bStringFilterPassed);
+	// A row hidden for its type stays when a child of another type is shown, since the row is that child's only path into the tree.
+	const bool bVisible = bAnyChildVisible || (!bTypeHidden && !bPresentedTypeHidden && (!bRemoveNoData || Track->HasDebugData()) && bStringFilterPassed);
 	if (bVisible)
 	{
 		Track->UnsetHiddenFlag(ETrackHiddenFlags::HiddenByUI);
