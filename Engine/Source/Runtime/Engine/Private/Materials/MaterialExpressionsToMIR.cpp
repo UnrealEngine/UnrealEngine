@@ -459,7 +459,7 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		FMaterialLayersFunctions OverrideLayers;
 		if (StaticParameters && StaticParameters->GetMaterialLayers(OverrideLayers))
 		{
-			EffectiveLayers = Em.BuildUserData().New<FMaterialLayersFunctions>(MoveTemp(OverrideLayers));
+			EffectiveLayers = Em.BuildUserData().SetNew<FMaterialLayersFunctions>(MoveTemp(OverrideLayers));
 		}
 	}
 	const TArray<bool>& LayerStates = EffectiveLayers->EditorOnly.LayerStates;
