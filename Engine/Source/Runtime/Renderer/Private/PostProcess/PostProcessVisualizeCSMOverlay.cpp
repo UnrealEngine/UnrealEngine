@@ -83,8 +83,8 @@ void RenderVisualizeCSMOverlay( FRDGBuilder& GraphBuilder, TArrayView<FViewInfo>
 		const FLightSceneInfo* SelectedLightInfo = SelectedProxy ? SelectedProxy->GetLightSceneInfo() : nullptr;
 		if (Scene && SelectedLightInfo)
 		{
-			const FLightSceneId LightId = SelectedLightInfo->Id;
-			if (VisibleLightInfos.IsValidIndex(LightId))
+			const SceneData::FLightId SceneLightId = SelectedLightInfo->Id;
+			if (VisibleLightInfos.IsValidIndex(SceneLightId))
 			{
 				const FViewInfo* DependentSceneView = IStereoRendering::IsAPrimaryView(View) ? &View : View.GetPrimaryView();
 				auto ViewMatches = [DependentSceneView, &View](const FProjectedShadowInfo* ShadowInfo)
@@ -93,7 +93,7 @@ void RenderVisualizeCSMOverlay( FRDGBuilder& GraphBuilder, TArrayView<FViewInfo>
 				};
 
 				int32 FarShadowSplitIndexBase = MAX_int32;
-				for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfos[LightId].AllProjectedShadows)
+				for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfos[SceneLightId].AllProjectedShadows)
 				{
 					if (ShadowInfo->IsSampledFarShadowCascade() && ViewMatches(ShadowInfo))
 					{
@@ -103,7 +103,7 @@ void RenderVisualizeCSMOverlay( FRDGBuilder& GraphBuilder, TArrayView<FViewInfo>
 
 				const FProjectedShadowInfo* NearBySlot[GMaxForwardShadowCascades] = {};
 				const FProjectedShadowInfo* FarBySlot[GMaxForwardFarShadowCascades] = {};
-				for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfos[LightId].AllProjectedShadows)
+				for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfos[SceneLightId].AllProjectedShadows)
 				{
 					if (!ViewMatches(ShadowInfo) || !ShadowInfo->IsWholeSceneDirectionalShadow() || ShadowInfo->HasVirtualShadowMap()
 						|| !ShadowInfo->bAllocated || ShadowInfo->bIsDynamicOnly)

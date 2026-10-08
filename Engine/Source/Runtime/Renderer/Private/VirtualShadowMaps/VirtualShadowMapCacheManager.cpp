@@ -830,7 +830,7 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			}
 		}
 
-		auto ParseNPFDiagnostic = [&](uint32 VSMId, uint32 LightId, uint32 ClusterCount)
+		auto ParseNPFDiagnostic = [&](uint32 VSMId, uint32 LightIndex, uint32 ClusterCount)
 		{
 			bool bPrintEntry = false;
 
@@ -855,10 +855,10 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			if (bPrintEntry)
 			{
 				FString LightNameWithLevel;
-				FLightSceneId LightSceneId{ int32(LightId) };
-				if (Scene.LightSceneData.IsValidIndex(LightSceneId))
+				SceneData::FLightId SceneLightId{ int32(LightIndex) };
+				if (Scene.LightSceneData.IsValidIndex(SceneLightId))
 				{
-					const FLightSceneInfo* LightSceneInfo = Scene.LightSceneData.LightSceneInfoCompact[LightSceneId].LightSceneInfo;
+					const FLightSceneInfo* LightSceneInfo = Scene.LightSceneData.LightSceneInfoCompact[SceneLightId].LightSceneInfo;
 					if (LightSceneInfo && LightSceneInfo->Proxy)
 					{
 						FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightNameWithLevel);
@@ -874,17 +874,17 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 		for (int32 Index = 0; Index < NPFDiagsSinglePage.Num(); Index += 2)
 		{
 			uint32 VSMId = Index / 2;
-			uint32 LightId = NPFDiagsSinglePage[Index];
+			uint32 SceneLightId = NPFDiagsSinglePage[Index];
 			uint32 ClusterCount = NPFDiagsSinglePage[Index + 1];
-			ParseNPFDiagnostic(VSMId, LightId, ClusterCount);
+			ParseNPFDiagnostic(VSMId, SceneLightId, ClusterCount);
 		}
 		TConstArrayView<uint32> NPFDiagsMultiPage = Message.ReadCount(FVirtualShadowMapArray::MaxNPFDiagnosticSlotsMultiPage * 2U);
 		for (int32 Index = 0; Index < NPFDiagsMultiPage.Num(); Index += 2)
 		{
 			uint32 VSMId = VSM_MAX_SINGLE_PAGE_SHADOW_MAPS + (Index / 2);
-			uint32 LightId = NPFDiagsMultiPage[Index];
+			uint32 SceneLightId = NPFDiagsMultiPage[Index];
 			uint32 ClusterCount = NPFDiagsMultiPage[Index + 1];
-			ParseNPFDiagnostic(VSMId, LightId, ClusterCount);
+			ParseNPFDiagnostic(VSMId, SceneLightId, ClusterCount);
 		}
 		if (bDumpLightNaniteStats)
 		{
@@ -1213,9 +1213,9 @@ FRDGBufferRef FVirtualShadowMapArrayCacheManager::UploadCachePrimitiveAsDynamic(
 }
 
 TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FVirtualShadowMapArrayCacheManager::FindCreateLightCacheEntry(
-	FLightSceneId LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag)
+	SceneData::FLightId SceneLightId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag)
 {
-	const FVirtualShadowMapCacheKey CacheKey = { ViewUniqueID, LightSceneId, TypeIdTag };
+	const FVirtualShadowMapCacheKey CacheKey = { ViewUniqueID, SceneLightId, TypeIdTag };
 
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry>* LightEntryKey = CacheEntries.Find(CacheKey);
 
@@ -1953,8 +1953,8 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreLightsUpdate(FRDGBuilder& Gra
 	{
 		for (auto It = CacheManager.CacheEntries.CreateIterator(); It; ++It)
 		{
-			FLightSceneId LightSceneId = It->Key.LightSceneId;
-			if (LightSceneChangeSet.RemovedLightsMask.IsValidIndex(LightSceneId) && LightSceneChangeSet.RemovedLightsMask[LightSceneId])
+			SceneData::FLightId SceneLightId = It->Key.SceneLightId;
+			if (LightSceneChangeSet.RemovedLightsMask.IsValidIndex(SceneLightId) && LightSceneChangeSet.RemovedLightsMask[SceneLightId])
 			{
 				CacheEntriesForInvalidation.Remove(It->Value.Get());
 				It.RemoveCurrent();

@@ -61,7 +61,7 @@ public:
 
 
 	FLightSceneInfo* GetLight() const { return LightSceneInfo; }
-	FLightSceneId GetLightId() const { return LightId; }
+	SceneData::FLightId GetSceneLightId() const { return SceneLightId; }
 	FPrimitiveSceneInfo* GetPrimitiveSceneInfo() const { return PrimitiveSceneInfo; }
 	FLightPrimitiveInteraction* GetNextPrimitive() const { return NextPrimitive; }
 	FLightPrimitiveInteraction* GetNextLight() const { return NextLight; }
@@ -69,7 +69,7 @@ public:
 	/** Hash function required for TMap support */
 	friend uint32 GetTypeHash( const FLightPrimitiveInteraction* Interaction )
 	{
-		return GetTypeHash(Interaction->LightId);
+		return GetTypeHash(Interaction->SceneLightId);
 	}
 
 	/** Clears cached shadow maps, if possible */
@@ -99,7 +99,7 @@ private:
 	FLightPrimitiveInteraction* NextLight;
 
 	/** The index into Scene->LightSceneData.LightSceneInfoCompact of the light which affects the primitive. */
-	FLightSceneId LightId;
+	SceneData::FLightId SceneLightId;
 
 	/** True if the primitive casts a shadow from the light. */
 	uint32 bCastShadow : 1;

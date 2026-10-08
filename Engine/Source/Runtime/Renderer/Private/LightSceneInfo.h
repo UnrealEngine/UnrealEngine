@@ -239,7 +239,7 @@ public:
 	ELightComponentType Type;
 
 	/** If bVisible == true, this is the index of the primitive in Scene->LightSceneData.LightSceneInfoCompact. */
-	FLightSceneId Id;
+	SceneData::FLightId Id;
 
 	/** The identifier for the light in Scene->LocalShadowCastingLightOctree. */
 	FOctreeElementId2 OctreeId;
@@ -248,8 +248,10 @@ public:
 	TMap<FPersistentShadowStateKey, FPersistentShadowState> PrevPersistentShadows;
 	TMap<FPersistentShadowStateKey, FPersistentShadowState> PersistentShadows;
 
+	SceneData::FLightId GetSceneDataId() const { return Id; }
+
 	// Note: these are provided for TSceneUpdateCommandQueue compatibility
-	using FPersistentId = FLightSceneId;
+	using FPersistentId = SceneData::FLightId;
 	FORCEINLINE FPersistentId GetPersistentIndex() const { return Id; }
 protected:
 

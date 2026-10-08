@@ -1423,11 +1423,11 @@ public:
 
 	FAdaptiveVolumetricShadowMapUniformBufferParameters* AdaptiveVolumetricCameraMapUniformBufferParameters = nullptr;
 	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AdaptiveVolumetricCameraMapUniformBuffer = nullptr;
-	TMap<FLightSceneId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>, SceneRenderingSetAllocator> AdaptiveVolumetricShadowMapUniformBufferMap;
+	TMap<SceneData::FLightId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>, SceneRenderingSetAllocator> AdaptiveVolumetricShadowMapUniformBufferMap;
 
 	FBeerShadowMapUniformBufferParameters* BeerShadowCameraMapUniformBufferParameters = nullptr;
 	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> BeerShadowCameraMapUniformBuffer = nullptr;
-	TMap<FLightSceneId, TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters>, SceneRenderingSetAllocator> BeerShadowMapUniformBufferMap;
+	TMap<SceneData::FLightId, TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters>, SceneRenderingSetAllocator> BeerShadowMapUniformBufferMap;
 
 	bool bLightGridHasRectLights = false;
 	bool bLightGridHasTexturedLights = false;

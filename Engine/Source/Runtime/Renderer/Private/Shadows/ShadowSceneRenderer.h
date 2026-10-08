@@ -87,12 +87,12 @@ public:
 	/** 
 	 * returns true if the given light has any VSM set up (for any view in the case of view dependent)
 	 */
-	bool HasVirtualShadowMap(FLightSceneId LightId) const { return CommonSetups[LightId].bHasVirtualShadowMap; }
+	bool HasVirtualShadowMap(SceneData::FLightId SceneLightId) const { return CommonSetups[SceneLightId].bHasVirtualShadowMap; }
 
 	/** 
 	 * returns true if the given light has a clipmap VSM set up for any view
 	 */
-	bool HasVirtualClipMap(FLightSceneId LightId) const { return CommonSetups[LightId].bHasVirtualShadowMap && CommonSetups[LightId].bIsDirectional; }
+	bool HasVirtualClipMap(SceneData::FLightId SceneLightId) const { return CommonSetups[SceneLightId].bHasVirtualShadowMap && CommonSetups[SceneLightId].bIsDirectional; }
 
 	/**
 	 */
@@ -116,7 +116,7 @@ public:
 	void RenderVirtualShadowMapProjection(
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
-		FLightSceneId LightId,
+		SceneData::FLightId SceneLightId,
 		const FViewInfo& View, int32 ViewIndex,
 		const FIntRect ScissorRect,
 		EVirtualShadowMapProjectionInputType InputType,
@@ -242,18 +242,18 @@ private:
 		FLightSceneInfo* LightSceneInfo = nullptr;
 	};
 
-	// Indexed by order of allocation, represented in CommonSetups[LightId].SetupIndex
+	// Indexed by order of allocation, represented in CommonSetups[SceneLightId].SetupIndex
 	TArray<FLocalLightShadowFrameSetup, SceneRenderingAllocator> LocalLights;
 
 	struct FDirectionalLightShadowFrameSetup
 	{
 		// Search key
-		FLightSceneId LightId = {};
+		SceneData::FLightId SceneLightId = {};
 		// A clipmap may belong to more than one view (in stereo mode, specifically)
 		uint32 ViewMask = 0u;
 
-		FDirectionalLightShadowFrameSetup(FLightSceneId InLightId, uint32 InViewMask) 
-			: LightId(InLightId)
+		FDirectionalLightShadowFrameSetup(SceneData::FLightId InSceneLightId, uint32 InViewMask) 
+			: SceneLightId(InSceneLightId)
 			, ViewMask(InViewMask)
 		{
 		}
@@ -269,10 +269,10 @@ private:
 		TStaticArray<FClipmapInfo, EVirtualShadowTypeId::Max> ClipmapInfos;
 	};
 
-	// Indexed by CommonSetups[LightId].SetupIndex + ViewIndex
+	// Indexed by CommonSetups[SceneLightId].SetupIndex + ViewIndex
 	TArray<FDirectionalLightShadowFrameSetup, SceneRenderingAllocator> DirectionalLights;
 
-	FDirectionalLightShadowFrameSetup* FindDirectional(const FLightSceneId LightId, int32 ViewIndex);
+	FDirectionalLightShadowFrameSetup* FindDirectional(const SceneData::FLightId SceneLightId, int32 ViewIndex);
 
 	// Links to other systems etc.
 	FDeferredShadingSceneRenderer& SceneRenderer;

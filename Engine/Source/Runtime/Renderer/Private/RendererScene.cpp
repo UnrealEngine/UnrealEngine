@@ -2859,14 +2859,14 @@ bool DoesPlatformNeedLocalLightPrimitiveInteraction(EShaderPlatform ShaderPlatfo
 	return !IsMobilePlatform(ShaderPlatform) || !MobileLocalLightsUseSinglePermutation(ShaderPlatform) || IsMobileMovableSpotlightShadowsEnabled(ShaderPlatform);
 }
 
-void FScene::UpdateLightTransform_RenderThread(FLightSceneId LightId, FLightSceneInfo* LightSceneInfo, const FUpdateLightTransformParameters& Parameters)
+void FScene::UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId, FLightSceneInfo* LightSceneInfo, const FUpdateLightTransformParameters& Parameters)
 {
 	SCOPED_NAMED_EVENT(FScene_UpdateLightTransform_RenderThread, FColor::Yellow);
 
 	// This is called without a valid ID when the update is fused with an 'add' command (saves redundant scene updates to do the update first)
-	const bool bHasId = LightId.IsValid();
+	const bool bHasId = SceneLightId.IsValid();
 	// Don't Update Primitive Interactions for directional lights
-	const bool bUpdatePrimitiveInteractions = bHasId && (LightSceneData.LightSceneInfoCompact[LightId].LightType != LightType_Directional);
+	const bool bUpdatePrimitiveInteractions = bHasId && (LightSceneData.LightSceneInfoCompact[SceneLightId].LightType != LightType_Directional);
 
 	// Invalidate the path tracer if the transform actually changed
 	// NOTE: Position is derived from the Matrix, so there is no need to check it separately
@@ -2881,10 +2881,10 @@ void FScene::UpdateLightTransform_RenderThread(FLightSceneId LightId, FLightScen
 	// Also update the LightSceneInfoCompact (if one exists)
 	if (bHasId)
 	{
-		checkSlow(LightSceneData.LightSceneInfoCompact[LightId].LightSceneInfo == LightSceneInfo);
+		checkSlow(LightSceneData.LightSceneInfoCompact[SceneLightId].LightSceneInfo == LightSceneInfo);
 
 		// TODO: This updates the BoundingSphere in the light scene info compact, but also a bunch of other properties.
-		LightSceneData.LightSceneInfoCompact.GetWriteReference(LightId).Init(LightSceneInfo);
+		LightSceneData.LightSceneInfoCompact.GetWriteReference(SceneLightId).Init(LightSceneInfo);
 
 		if (bUpdatePrimitiveInteractions && DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
 		{
@@ -2911,7 +2911,7 @@ void FScene::UpdateLightTransform_RenderThread(FLightSceneId LightId, FLightScen
 			}
 
 			PrimitiveSceneInfoSet CurrentPrimitivesInBounds;
-			const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneData.LightSceneInfoCompact[LightId];
+			const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneData.LightSceneInfoCompact[SceneLightId];
 
 			if (LightSceneInfo->OctreeId.IsValidId())
 			{
@@ -3682,9 +3682,9 @@ void FScene::GetRelevantLights_RenderThread( const FPrimitiveSceneProxy* Primiti
 			}
 			// Also loop through non-local (directional) shadow-casting lights
 			auto LightSceneInfosCompact = LightSceneData.LightSceneInfoCompact.GetReadView();
-			for (FLightSceneId LightID : DirectionalShadowCastingLightIDs)
+			for (SceneData::FLightId SceneLightId : DirectionalShadowCastingLightIDs)
 			{
-				TestAddLight(LightSceneInfosCompact[LightID]);
+				TestAddLight(LightSceneInfosCompact[SceneLightId]);
 			}
 		}
 	}
@@ -4329,13 +4329,13 @@ void FScene::UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& S
 	SCOPED_NAMED_EVENT(FScene_UpdateAllLightSceneInfos, FColor::Orange);
 	struct FFLightSceneChangeSetAllocation
 	{
-		TArray<FLightSceneId, SceneRenderingAllocator> RemovedLightIds;
-		TArray<FLightSceneId, SceneRenderingAllocator> AddedLightIds;
+		TArray<SceneData::FLightId, SceneRenderingAllocator> RemovedLightIds;
+		TArray<SceneData::FLightId, SceneRenderingAllocator> AddedLightIds;
 		FFLightSceneChangeSetAllocation(FSceneLightInfoUpdates&& InSceneLightInfoUpdates, int32 InPreUpdateMaxIndex) 
 			: SceneLightInfoUpdates(MoveTemp(InSceneLightInfoUpdates)) 
 			, RemovedLightsMask(false, InPreUpdateMaxIndex)
-			, PreUpdateChangeSet{TConstArrayView<FLightSceneId>(RemovedLightIds), TConstArrayView<FLightSceneId>(), SceneLightInfoUpdates, RemovedLightsMask, InPreUpdateMaxIndex, -1 }
-			, PostUpdateChangeSet{TConstArrayView<FLightSceneId>(RemovedLightIds), TConstArrayView<FLightSceneId>(AddedLightIds), SceneLightInfoUpdates, RemovedLightsMask, InPreUpdateMaxIndex, -1 }
+			, PreUpdateChangeSet{TConstArrayView<SceneData::FLightId>(RemovedLightIds), TConstArrayView<SceneData::FLightId>(), SceneLightInfoUpdates, RemovedLightsMask, InPreUpdateMaxIndex, -1 }
+			, PostUpdateChangeSet{TConstArrayView<SceneData::FLightId>(RemovedLightIds), TConstArrayView<SceneData::FLightId>(AddedLightIds), SceneLightInfoUpdates, RemovedLightsMask, InPreUpdateMaxIndex, -1 }
 		{}
 		FSceneLightInfoUpdates SceneLightInfoUpdates;
 		FSceneRendererLightBitArray RemovedLightsMask;
@@ -4355,15 +4355,15 @@ void FScene::UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& S
 	// Filter out removes & never-adds
 	ChangeSetAlloc.SceneLightInfoUpdates.ForEachCommand([&](const FUpdateLightCommand& UpdateLightCommand)
 	{
-		FLightSceneId Id = UpdateLightCommand.GetSceneInfo()->Id;
+		SceneData::FLightId SceneLightId = UpdateLightCommand.GetSceneInfo()->Id;
 		if (UpdateLightCommand.IsDelete())
 		{
-			if (Id.IsValid())
+			if (SceneLightId.IsValid())
 			{
-				ChangeSetAlloc.RemovedLightIds.Add(Id);
-				ChangeSetAlloc.RemovedLightsMask[Id] = true;
+				ChangeSetAlloc.RemovedLightIds.Add(SceneLightId);
+				ChangeSetAlloc.RemovedLightsMask[SceneLightId] = true;
 				// Flag that this will be deleted.
-				LightSceneData.DirtyState.MarkDeleted(Id);
+				LightSceneData.DirtyState.MarkDeleted(SceneLightId);
 			}
 			else
 			{
@@ -4383,12 +4383,12 @@ void FScene::UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& S
 
 	LightSceneData.UnlockAllocations();
 	// Batch process all light removes
-	for (auto LightId : ChangeSetAlloc.RemovedLightIds)
+	for (auto SceneLightId : ChangeSetAlloc.RemovedLightIds)
 	{
-		FLightSceneInfo* LightSceneInfo = LightSceneData.LightSceneInfoCompact[LightId].LightSceneInfo;
+		FLightSceneInfo* LightSceneInfo = LightSceneData.LightSceneInfoCompact[SceneLightId].LightSceneInfo;
 		FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
 		RemoveLightSceneInfo_RenderThread(LightSceneInfo);
-		LightSceneData.Free(LightId);
+		LightSceneData.Free(SceneLightId);
 	}
 
 	// Process all allocations
@@ -4409,8 +4409,8 @@ void FScene::UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& S
 		FLightSceneInfo* LightSceneInfo = UpdateLightCommand.GetSceneInfo();
 		FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
 
-		const FLightSceneId Id = LightSceneInfo->Id;
-		check(Id.IsValid());
+		const SceneData::FLightId SceneLightId = LightSceneInfo->Id;
+		check(SceneLightId.IsValid());
 		// Added lights have an allocated ID, but their LightSceneInfoCompact is not set up until AddLightSceneInfo_RenderThread.
 		const bool bHasId = !UpdateLightCommand.IsAdd();
 		// Directly process updates.
@@ -4418,7 +4418,7 @@ void FScene::UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& S
 		{
 			SCOPE_CYCLE_COUNTER(STAT_UpdateSceneLightTime);
 
-			UpdateLightTransform_RenderThread(bHasId ? Id : FLightSceneId(), LightSceneInfo, *TransformParameters);
+			UpdateLightTransform_RenderThread(bHasId ? SceneLightId : SceneData::FLightId(), LightSceneInfo, *TransformParameters);
 		}
 
 		if (FUpdateLightColorParameters* ColorParameters = ChangeSetAlloc.SceneLightInfoUpdates.GetPayloadPtr<FUpdateLightColorParameters>(UpdateLightCommand))
@@ -4447,16 +4447,16 @@ void FScene::UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& S
 			// Also update the LightSceneInfoCompact (if it does not have an ID, it is being added)
 			if (bHasId)
 			{
-				LightSceneData.LightSceneInfoCompact.GetWriteReference(Id).Color = NewParameters.NewColor;
+				LightSceneData.LightSceneInfoCompact.GetWriteReference(SceneLightId).Color = NewParameters.NewColor;
 			}
 		}
 
 		// Perform Add after update, since that reduces redundant processing (e.g., Add + Move)
 		if (UpdateLightCommand.IsAdd())
 		{
-			SceneLightSceneInfoCompact[Id] = FLightSceneInfoCompact(LightSceneInfo);
+			SceneLightSceneInfoCompact[SceneLightId] = FLightSceneInfoCompact(LightSceneInfo);
 			AddLightSceneInfo_RenderThread(LightSceneInfo);
-			ChangeSetAlloc.AddedLightIds.Add(Id);
+			ChangeSetAlloc.AddedLightIds.Add(SceneLightId);
 		}
 	});
 

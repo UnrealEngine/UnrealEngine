@@ -819,9 +819,9 @@ void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& Q
 
 			if (FeatureLevel > ERHIFeatureLevel::ES3_1)
 			{
-				for (FLightSceneId LightId : Scene->LightSceneData.GetIdView())
+				for (SceneData::FLightId SceneLightId : Scene->LightSceneData.GetIdView())
 				{
-					const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightId];
+					const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[SceneLightId];
 
 					for (int32 ShadowIndex = 0; ShadowIndex < VisibleLightInfo.AllProjectedShadows.Num(); ShadowIndex++)
 					{

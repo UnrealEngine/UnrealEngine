@@ -33,7 +33,7 @@ public:
 	 * Fetch the "mobility factor" for the light, [0,1] where 0.0 means not moving, and 1.0 means was updated this frame.
 	 * Does a smooth transition from 1 to 0 over N frames, defined by the cvar.
 	 */
-	float GetLightMobilityFactor(FLightSceneId LightId) const;
+	float GetLightMobilityFactor(SceneData::FLightId SceneLightId) const;
 
 	/**
 	 * Call once per rendered frame to update state that depend on number of rendered frames.
@@ -81,7 +81,7 @@ private:
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 
-	inline bool IsActive(FLightSceneId LightId) const { return ActiveLights[LightId]; }
+	inline bool IsActive(SceneData::FLightId SceneLightId) const { return ActiveLights[SceneLightId]; }
 
 	/**
 	 * Data common to all light types, indexed by light scene ID
@@ -96,13 +96,13 @@ private:
 	};
 	TLightSparseArray<FLightCommonData> LightsCommonData;
 
-	FLightCommonData& GetOrAddLightCommon(FLightSceneId LightId)
+	FLightCommonData& GetOrAddLightCommon(SceneData::FLightId SceneLightId)
 	{
-		if (!LightsCommonData.IsValidIndex(LightId))
+		if (!LightsCommonData.IsValidIndex(SceneLightId))
 		{
-			LightsCommonData.EmplaceAt(LightId, FLightCommonData{});
+			LightsCommonData.EmplaceAt(SceneLightId, FLightCommonData{});
 		}
-		return LightsCommonData[LightId];
+		return LightsCommonData[SceneLightId];
 	}	
 
 	/**
@@ -110,7 +110,7 @@ private:
 	 */
 	struct FDirectionalLightData
 	{
-		FLightSceneId LightId = {};
+		SceneData::FLightId SceneLightId = {};
 	};
 	TArray<FDirectionalLightData> DirectionalLights;
 

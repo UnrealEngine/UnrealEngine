@@ -176,20 +176,20 @@ void FShadowSceneRenderer::PreInitViews(FRDGBuilder& GraphBuilder)
 	// pre-allocate indexes and setups for each directional light, strided by the view count.
 	for (const auto& DirectionalLight : ShadowScene.DirectionalLights)
 	{
-		FLightCommonFrameSetup& CommonSetup = CommonSetups[DirectionalLight.LightId];
+		FLightCommonFrameSetup& CommonSetup = CommonSetups[DirectionalLight.SceneLightId];
 		CommonSetup.bIsDirectional = true;
 		CommonSetup.SetupIndex = DirectionalLights.Num();
 		if (bIsStereo)
 		{
 			// only set up one for both
-			DirectionalLights.Emplace(DirectionalLight.LightId, 3u);
+			DirectionalLights.Emplace(DirectionalLight.SceneLightId, 3u);
 			check(SceneRenderer.Views.Num() == 2)
 		}
 		else
 		{
 			for (int32 ViewIndex = 0; ViewIndex < ShadowNumViews; ++ViewIndex)
 			{
-				DirectionalLights.Emplace(DirectionalLight.LightId, 1u << ViewIndex);
+				DirectionalLights.Emplace(DirectionalLight.SceneLightId, 1u << ViewIndex);
 			}
 		}
 	}
@@ -303,12 +303,12 @@ void FShadowSceneRenderer::UpdateLocalLightProjectionShaderDataMatrices(
 	OutProjectionShaderData->ClipmapLevel_ClipmapLevelCountRemaining	= -1;					// Not a clipmap
 }
 
-FShadowSceneRenderer::FDirectionalLightShadowFrameSetup* FShadowSceneRenderer::FindDirectional(const FLightSceneId LightId, int32 ViewIndex)
+FShadowSceneRenderer::FDirectionalLightShadowFrameSetup* FShadowSceneRenderer::FindDirectional(const SceneData::FLightId SceneLightId, int32 ViewIndex)
 {
-	// may alternatively be indexed through CommonSetups[LightId].SetupIndex but it is probably more efficient to do a linear search.
+	// may alternatively be indexed through CommonSetups[SceneLightId].SetupIndex but it is probably more efficient to do a linear search.
 	for (FDirectionalLightShadowFrameSetup& Setup : DirectionalLights)
 	{
-		if (LightId == Setup.LightId && (Setup.ViewMask & (1u << ViewIndex)) != 0u)
+		if (SceneLightId == Setup.SceneLightId && (Setup.ViewMask & (1u << ViewIndex)) != 0u)
 		{
 			return &Setup;
 		}
@@ -345,9 +345,9 @@ static uint32 GetConservativeMipLevelLocal(const FViewInfo& View, float ClipToVi
 TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLightShadow(const FWholeSceneProjectedShadowInitializer& ProjectedShadowInitializer, FProjectedShadowInfo* ProjectedShadowInfo, FLightSceneInfo* LightSceneInfo, float MaxScreenRadius)
 {
 	FVirtualShadowMapArrayCacheManager* CacheManager = VirtualShadowMapArray.CacheManager;
-	FLightSceneId LightId = LightSceneInfo->Id;
+	SceneData::FLightId SceneLightId = LightSceneInfo->Id;
 
-	FLightCommonFrameSetup& CommonSetup = CommonSetups[LightId];
+	FLightCommonFrameSetup& CommonSetup = CommonSetups[SceneLightId];
 	// prevent double allocation
 	check(!CommonSetup.bHasVirtualShadowMap);
 	CommonSetup.bHasVirtualShadowMap = true;
@@ -360,7 +360,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	LocalLightSetup.LightSceneInfo = LightSceneInfo;
 
 	const FLightSceneProxy* LightSceneProxy = LightSceneInfo->Proxy;
-	const float ResolutionLODBiasLocal = GetResolutionLODBiasLocal(ShadowScene.GetLightMobilityFactor(LightId), LightSceneProxy->GetVSMResolutionLodBias());
+	const float ResolutionLODBiasLocal = GetResolutionLODBiasLocal(ShadowScene.GetLightMobilityFactor(SceneLightId), LightSceneProxy->GetVSMResolutionLodBias());
 
 	// Compute conservative mip level estimate based on radius of the bounding sphere.
 	// TODO: can probably do better by finding  closest point on cone for certain scenarios? Not as important as it might seem as the worst case is for a narrow cone, but then the narrow FOV limits the required resolution.
@@ -399,7 +399,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	
 	const int32 NumMaps = ProjectedShadowInitializer.bOnePassPointLightShadow ? 6 : 1;
 
-	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> PerLightCacheEntry = CacheManager->FindCreateLightCacheEntry(LightId, 0, NumMaps);
+	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> PerLightCacheEntry = CacheManager->FindCreateLightCacheEntry(SceneLightId, 0, NumMaps);
 	LocalLightSetup.PerLightCacheEntry = PerLightCacheEntry;
 
 	const int32 ForceInvalidateLocalMode = CVarForceInvalidateLocalVSM.GetValueOnRenderThread();
@@ -499,10 +499,10 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightSceneInfo, FViewInfo& View, float MaxNonFarCascadeDistance, TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& OutShadowInfosThatNeedCulling)
 {
 	const int32 ViewIndex = View.SceneRendererPrimaryViewId;
-	FLightSceneId LightId = LightSceneInfo.Id;
-	FVisibleLightInfo& VisibleLightInfo = SceneRenderer.VisibleLightInfos[LightId];
+	SceneData::FLightId SceneLightId = LightSceneInfo.Id;
+	FVisibleLightInfo& VisibleLightInfo = SceneRenderer.VisibleLightInfos[SceneLightId];
 
-	FLightCommonFrameSetup& CommonSetup = CommonSetups[LightId];
+	FLightCommonFrameSetup& CommonSetup = CommonSetups[SceneLightId];
 	check(CommonSetup.bIsDirectional);
 	CommonSetup.bHasVirtualShadowMap = true;
 
@@ -531,7 +531,7 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightScene
 	// a secondary view should not allocate shadow for itself!
 	check(View.GetPrimaryView() == &View);
 	FDirectionalLightShadowFrameSetup& Setup = DirectionalLights[CommonSetup.SetupIndex + ViewIndex];
-	check(Setup.LightId == LightId);
+	check(Setup.SceneLightId == SceneLightId);
 	check(Setup.ViewMask & (1u << ViewIndex));
 
 	// Set up regular clipmap
@@ -677,7 +677,7 @@ void FShadowSceneRenderer::AllocateVirtualShadowMapIds()
 				
 				if (TypeId == EVirtualShadowTypeId::Regular)
 				{
-					CommonSetups[FrameSetup.LightId].bHasVirtualShadowMap = false;
+					CommonSetups[FrameSetup.SceneLightId].bHasVirtualShadowMap = false;
 				}
 				// The cache entry itself is evicted from CacheManager.CacheEntries in
 				// UpdateUnreferencedCacheEntries called below so it never persists with an invalid id.
@@ -997,7 +997,7 @@ void FShadowSceneRenderer::RenderVirtualShadowMapProjectionMaskBits(
 void FShadowSceneRenderer::RenderVirtualShadowMapProjection(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
-	FLightSceneId LightId,
+	SceneData::FLightId SceneLightId,
 	const FViewInfo& View, int32 ViewIndex,
 	const FIntRect ScissorRect,
 	EVirtualShadowMapProjectionInputType InputType,
@@ -1005,7 +1005,7 @@ void FShadowSceneRenderer::RenderVirtualShadowMapProjection(
 	FTiledVSMProjection* TiledVSMProjection,
 	FRDGTextureRef OutputShadowMaskTexture)
 {
-	FShadowSceneRenderer::FDirectionalLightShadowFrameSetup* DirSetup = FindDirectional(LightId, ViewIndex);
+	FShadowSceneRenderer::FDirectionalLightShadowFrameSetup* DirSetup = FindDirectional(SceneLightId, ViewIndex);
 	if (DirSetup != nullptr)
 	{
 		::RenderVirtualShadowMapProjection(
@@ -1062,8 +1062,8 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 		return;
 	}
 
-	FLightSceneId LightId = LightSceneInfo->Id;
-	const FLightCommonFrameSetup& CommonSetup = CommonSetups[LightId];
+	SceneData::FLightId SceneLightId = LightSceneInfo->Id;
+	const FLightCommonFrameSetup& CommonSetup = CommonSetups[SceneLightId];
 
 	// No VSM set up this frame
 	if (!CommonSetup.bHasVirtualShadowMap)

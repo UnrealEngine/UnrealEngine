@@ -452,11 +452,11 @@ void FLightGridSceneExtensionUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder,
 	{
 		for (FLightGridSceneExtension::FViewData& ViewData : SceneExtension.ViewDatas)
 		{
-			for (FLightSceneId Id : LightSceneChangeSet.RemovedLightIds)
+			for (SceneData::FLightId SceneLightId : LightSceneChangeSet.RemovedLightIds)
 			{
-				if (ViewData.LightSceneIdToForwardLightIndex.IsValidIndex(Id.GetIndex()))
+				if (ViewData.LightSceneIdToForwardLightIndex.IsValidIndex(SceneLightId.GetIndex()))
 				{
-					ViewData.LightSceneIdToForwardLightIndex[Id.GetIndex()] = INDEX_NONE;
+					ViewData.LightSceneIdToForwardLightIndex[SceneLightId.GetIndex()] = INDEX_NONE;
 				}
 			}
 		}
@@ -2386,24 +2386,24 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 					const FLightSceneInfo* const LightSceneInfo = SortedLightInfo.LightSceneInfo;
 					const FLightSceneProxy* LightProxy = LightSceneInfo->Proxy;
 
-					const FLightSceneId LightSceneId = LightSceneInfo->Id;
+					const SceneData::FLightId SceneLightId = LightSceneInfo->Id;
 
-					if (!ensureMsgf(LightViewData.IsValidIndex(LightSceneId.GetIndex()), TEXT("Visible light is missing from GPU Scene.")))
+					if (!ensureMsgf(LightViewData.IsValidIndex(SceneLightId.GetIndex()), TEXT("Visible light is missing from GPU Scene.")))
 					{
 						continue;
 					}
 
-					if (!ensureMsgf(Scene->LightSceneData.IsValidIndex(LightSceneId), TEXT("Visible light is missing from GPU Scene.")))
+					if (!ensureMsgf(Scene->LightSceneData.IsValidIndex(SceneLightId), TEXT("Visible light is missing from GPU Scene.")))
 					{
 						continue;
 					}
 
-					if (!ensureMsgf(VisibleLightInfos.IsValidIndex(LightSceneId), TEXT("Visible light doesn't have valid info.")))
+					if (!ensureMsgf(VisibleLightInfos.IsValidIndex(SceneLightId), TEXT("Visible light doesn't have valid info.")))
 					{
 						continue;
 					}
 
-					FLightViewData& CurrentLightViewData = LightViewData[LightSceneId.GetIndex()];
+					FLightViewData& CurrentLightViewData = LightViewData[SceneLightId.GetIndex()];
 
 					if (LightSceneInfo->ShouldRenderLight(View, bIncludeOffscreenLights))
 					{
@@ -2413,13 +2413,13 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 						const float LightFade = GetLightFadeFactor(View, LightProxy);
 
 						float VolumetricScatteringIntensity = LightProxy->GetVolumetricScatteringIntensity();
-						if (LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfos[LightSceneId], *Scene))
+						if (LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfos[SceneLightId], *Scene))
 						{
 							// Disable this lights forward shading volumetric scattering contribution
 							VolumetricScatteringIntensity = 0;
 						}
 
-						const int32 VirtualShadowMapId = ViewFamily.EngineShowFlags.DynamicShadows ? VisibleLightInfos[LightSceneId].GetVirtualShadowMapId(&View) : INDEX_NONE;
+						const int32 VirtualShadowMapId = ViewFamily.EngineShowFlags.DynamicShadows ? VisibleLightInfos[SceneLightId].GetVirtualShadowMapId(&View) : INDEX_NONE;
 
 						CurrentLightViewData.TranslatedWorldPosition = FVector3f(LightParameters.WorldPosition + View.ViewMatrices.GetPreViewTranslation());
 						CurrentLightViewData.Color = FVector3f(LightParameters.Color) * LightFade * LightParameters.GetLightExposureScale(Exposure);

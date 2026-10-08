@@ -5396,16 +5396,16 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 
 	// Initialize the views' ProjectedShadowVisibilityMaps and remove shadows without subjects.
 	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
-	for (FLightSceneId LightId : Scene->LightSceneData.GetIdView())
+	for (SceneData::FLightId SceneLightId : Scene->LightSceneData.GetIdView())
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneInfosCompact[LightId];
-		FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightId];
+		const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneInfosCompact[SceneLightId];
+		FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[SceneLightId];
 
 		// Allocate the light's projected shadow visibility and view relevance maps for this view.
 		for(int32 ViewIndex = 0; ViewIndex < Views.Num();ViewIndex++)
 		{
 			FViewInfo& View = Views[ViewIndex];
-			FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightId];
+			FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[SceneLightId];
 			VisibleLightViewInfo.ProjectedShadowVisibilityMap.Init(false,VisibleLightInfo.AllProjectedShadows.Num());
 			VisibleLightViewInfo.ProjectedShadowViewRelevanceMap.Empty(VisibleLightInfo.AllProjectedShadows.Num());
 			VisibleLightViewInfo.ProjectedShadowViewRelevanceMap.AddZeroed(VisibleLightInfo.AllProjectedShadows.Num());
@@ -5438,7 +5438,7 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 					}
 				}
 
-				FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightId];
+				FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[SceneLightId];
 
 				if(VisibleLightViewInfo.bInViewFrustum)
 				{
@@ -5517,12 +5517,12 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 			UE_LOGF(LogRenderer, Display, " View  %d/%d", ViewIndex, Views.Num());
 
 			uint32 LightIndex = 0;
-			for (FLightSceneId LightId : Scene->LightSceneData.GetIdView())
+			for (SceneData::FLightId SceneLightId : Scene->LightSceneData.GetIdView())
 			{
-				FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightId];
-				FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightId];
+				FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[SceneLightId];
+				FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[SceneLightId];
 
-				UE_LOGF(LogRenderer, Display, "  Light %d/%d:", LightId.GetIndex(), Scene->LightSceneData.GetMaxId());
+				UE_LOGF(LogRenderer, Display, "  Light %d/%d:", SceneLightId.GetIndex(), Scene->LightSceneData.GetMaxId());
 
 				for( int32 ShadowIndex = 0, ShadowCount = VisibleLightInfo.AllProjectedShadows.Num(); ShadowIndex < ShadowCount; ShadowIndex++ )
 				{
@@ -6518,10 +6518,10 @@ void FSceneRenderer::FinishGatherShadowPrimitives(FDynamicShadowsTaskData* TaskD
 			ScreenMessageWriter.DrawLine(Message);
 			for (FSceneRendererLightBitArray::FIterator It(OnePassShadowUnsupportedLights); It; ++It)
 			{
-				FLightSceneId LightId = It.GetIndex();
-				if (Scene->LightSceneData.IsValidIndex(LightId))
+				SceneData::FLightId SceneLightId = It.GetIndex();
+				if (Scene->LightSceneData.IsValidIndex(SceneLightId))
 				{
-					ScreenMessageWriter.DrawLine(FText::FromString(Scene->LightSceneData.LightSceneInfoCompact[LightId].LightSceneInfo->Proxy->GetOwnerNameOrLabel()), 35);
+					ScreenMessageWriter.DrawLine(FText::FromString(Scene->LightSceneData.LightSceneInfoCompact[SceneLightId].LightSceneInfo->Proxy->GetOwnerNameOrLabel()), 35);
 				}
 			}
 		});
@@ -7612,13 +7612,13 @@ void FSceneRenderer::FilterDynamicShadows(FDynamicShadowsTaskData& TaskData)
 	TArray<FProjectedShadowInfo*, SceneRenderingAllocator> MobileDynamicSpotlightShadows;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	auto MarkUnsupportedOnePassShadow = [&ShadowArrays](FLightSceneId LightId)
+	auto MarkUnsupportedOnePassShadow = [&ShadowArrays](SceneData::FLightId SceneLightId)
 	{
-		ShadowArrays.OnePassShadowUnsupportedLights.PadToId(LightId, false);
-		ShadowArrays.OnePassShadowUnsupportedLights[LightId] = true;
+		ShadowArrays.OnePassShadowUnsupportedLights.PadToId(SceneLightId, false);
+		ShadowArrays.OnePassShadowUnsupportedLights[SceneLightId] = true;
 	};
 #else 
-	auto MarkUnsupportedOnePassShadow = [](FLightSceneId LightId) {};
+	auto MarkUnsupportedOnePassShadow = [](SceneData::FLightId SceneLightId) {};
 #endif
 
 	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();

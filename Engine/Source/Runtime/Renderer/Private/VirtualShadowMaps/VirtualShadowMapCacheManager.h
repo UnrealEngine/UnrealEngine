@@ -229,15 +229,15 @@ struct FVirtualShadowMapArrayFrameData
 struct FVirtualShadowMapCacheKey
 {
 	uint32 ViewUniqueID;
-	FLightSceneId LightSceneId;
+	SceneData::FLightId SceneLightId;
 	uint32 ShadowTypeId;
 
-	inline bool operator==(const FVirtualShadowMapCacheKey& Other) const { return ViewUniqueID == Other.ViewUniqueID && Other.LightSceneId == LightSceneId && Other.ShadowTypeId == ShadowTypeId; }
+	inline bool operator==(const FVirtualShadowMapCacheKey& Other) const { return ViewUniqueID == Other.ViewUniqueID && Other.SceneLightId == SceneLightId && Other.ShadowTypeId == ShadowTypeId; }
 };
 
 inline uint32 GetTypeHash(FVirtualShadowMapCacheKey Key)
 {
-	return HashCombineFast(GetTypeHash(Key.LightSceneId), HashCombineFast(GetTypeHash(Key.ViewUniqueID), GetTypeHash(Key.ShadowTypeId)));
+	return HashCombineFast(GetTypeHash(Key.SceneLightId), HashCombineFast(GetTypeHash(Key.ViewUniqueID), GetTypeHash(Key.ShadowTypeId)));
 } 
 
 class FVirtualShadowMapArrayCacheManager : public ISceneExtension
@@ -300,7 +300,7 @@ public:
 	 * Finds an existing cache entry and moves to the active set or creates a fresh one.
 	 * TypeIdTag is an arbitrary type ID to make it possible to have more than one shadow map for the same light & view, it is up to the user to make sure there are no collisions.
 	 */
-	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FindCreateLightCacheEntry(FLightSceneId LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag = 0u);
+	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FindCreateLightCacheEntry(SceneData::FLightId SceneLightId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag = 0u);
 
 	bool IsCacheEnabled();
 	bool IsCacheDataAvailable();

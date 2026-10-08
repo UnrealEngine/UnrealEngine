@@ -257,7 +257,7 @@ struct FHairStrandsDeepShadowData
 	uint32 AtlasSlotIndex = 0;
 
 	FIntPoint AtlasResolution = FIntPoint::ZeroValue;
-	FLightSceneId LightId;
+	SceneData::FLightId SceneLightId;
 	bool bIsLightDirectional = false;
 	FVector3f LightDirection;
 	FVector3f TranslatedLightPosition;

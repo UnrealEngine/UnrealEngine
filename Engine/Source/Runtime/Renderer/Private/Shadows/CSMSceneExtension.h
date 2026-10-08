@@ -214,25 +214,25 @@ public:
 	/**
 	 * Cached shadow map accessors. All const-qualified since the underlying data is mutable cache state.
 	 */
-	TArray<FCachedShadowMapData>* GetCachedShadowMapDatas(FLightSceneId LightId) const;
-	FCachedShadowMapData& GetCachedShadowMapDataRef(FLightSceneId LightId, int32 ShadowMapIndex = 0) const;
-	const FCachedShadowMapData* GetCachedShadowMapData(FLightSceneId LightId, int32 ShadowMapIndex = 0) const;
-	TMap<FLightSceneId, TArray<FCachedShadowMapData>>& GetAllCachedShadowMaps() const { return CachedShadowMaps; }
+	TArray<FCachedShadowMapData>* GetCachedShadowMapDatas(SceneData::FLightId SceneLightId) const;
+	FCachedShadowMapData& GetCachedShadowMapDataRef(SceneData::FLightId SceneLightId, int32 ShadowMapIndex = 0) const;
+	const FCachedShadowMapData* GetCachedShadowMapData(SceneData::FLightId SceneLightId, int32 ShadowMapIndex = 0) const;
+	TMap<SceneData::FLightId, TArray<FCachedShadowMapData>>& GetAllCachedShadowMaps() const { return CachedShadowMaps; }
 
 	/**
 	 * CSM depth reuse accessors. All const-qualified since the underlying data is mutable cache state.
 	 */
-	TArray<FCSMDepthReuse>* GetCSMDepthReuseData(FLightSceneId LightId) const;
-	FCSMDepthReuse& GetCSMDepthReuseRef(FLightSceneId LightId, int32 ShadowMapIndex = 0) const;
-	const FCSMDepthReuse* GetCSMDepthReuse(FLightSceneId LightId, int32 ShadowMapIndex = 0) const;
-	TMap<FLightSceneId, TArray<FCSMDepthReuse>>& GetAllCSMDepthReuseData() const { return CSMDepthReuseData; }
+	TArray<FCSMDepthReuse>* GetCSMDepthReuseData(SceneData::FLightId SceneLightId) const;
+	FCSMDepthReuse& GetCSMDepthReuseRef(SceneData::FLightId SceneLightId, int32 ShadowMapIndex = 0) const;
+	const FCSMDepthReuse* GetCSMDepthReuse(SceneData::FLightId SceneLightId, int32 ShadowMapIndex = 0) const;
+	TMap<SceneData::FLightId, TArray<FCSMDepthReuse>>& GetAllCSMDepthReuseData() const { return CSMDepthReuseData; }
 
 
-	const FShadowDepthCaptureView* GetCapturedView(FLightSceneId LightId) const;
-	bool IsShadowDepthFrozen(FLightSceneId LightId) const;
-	void SetCapturedView(FLightSceneId LightId, const FShadowDepthCaptureView& View) const;
-	void ClearCapturedView(FLightSceneId LightId) const;
-	void NotifyCSMDepthRendered(FLightSceneId LightId) const;
+	const FShadowDepthCaptureView* GetCapturedView(SceneData::FLightId SceneLightId) const;
+	bool IsShadowDepthFrozen(SceneData::FLightId SceneLightId) const;
+	void SetCapturedView(SceneData::FLightId SceneLightId, const FShadowDepthCaptureView& View) const;
+	void ClearCapturedView(SceneData::FLightId SceneLightId) const;
+	void NotifyCSMDepthRendered(SceneData::FLightId SceneLightId) const;
 
 private:
 	class FUpdater : public ISceneExtensionUpdater
@@ -252,13 +252,13 @@ private:
 	friend class FUpdater;
 
 	/** Map from light id to the cached shadowmap data for that light. Mutable as this is cache state modified during rendering. */
-	mutable TMap<FLightSceneId, TArray<FCachedShadowMapData>> CachedShadowMaps;
+	mutable TMap<SceneData::FLightId, TArray<FCachedShadowMapData>> CachedShadowMaps;
 
 	/** Map from light id to per-cascade depth reuse data. Mutable as this is cache state modified during rendering. */
-	mutable TMap<FLightSceneId, TArray<FCSMDepthReuse>> CSMDepthReuseData;
+	mutable TMap<SceneData::FLightId, TArray<FCSMDepthReuse>> CSMDepthReuseData;
 
 	/** Mutable: render-thread accessors mutate cache state through const member functions. */
-	mutable TMap<FLightSceneId, FShadowDepthCaptureState> CapturedViewStatePerLight;
+	mutable TMap<SceneData::FLightId, FShadowDepthCaptureState> CapturedViewStatePerLight;
 
 	/** StateIndex seen at the last sweep, so a layout-cvar change can drop cached maps once rather than per light. */
 	mutable int32 LastSweptStateIndex = 0;

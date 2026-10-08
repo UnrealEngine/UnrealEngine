@@ -7,7 +7,7 @@
 /**
  *	Captured view for the CSM shadow-depth freeze flow. Gameplay-side code constructs one of these
  *	on the game thread and pushes it via FSceneInterface::SetShadowDepthCaptureView; the renderer
- *	stores it on FCSMSceneExtension keyed by FLightSceneId, and the directional-cascade math threads
+ *	stores it on FCSMSceneExtension keyed by SceneData::FLightId, and the directional-cascade math threads
  *	it through as an optional override when fitting cascades / setting up scissor / gating the freeze.
  *
  *	POD. Lives in the Renderer module so this feature's implementation detail does not leak into the

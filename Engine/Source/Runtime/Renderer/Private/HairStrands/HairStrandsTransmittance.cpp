@@ -75,7 +75,7 @@ static bool HasDeepShadowData(const FLightSceneInfo* LightSceneInfo, const FHair
 	{
 		for (const FHairStrandsDeepShadowData& DomData : MacroGroupData.DeepShadowDatas)
 		{
-			if (DomData.LightId == LightSceneInfo->Id)
+			if (DomData.SceneLightId == LightSceneInfo->Id)
 				return true;
 		}
 	}
@@ -892,7 +892,7 @@ static FHairStrandsTransmittanceMaskData InternalRenderHairStrandsTransmittanceM
 			uint32 AtlasSlotIndex = 0;
 			for (const FHairStrandsDeepShadowData& DeepShadowData : MacroGroupData.DeepShadowDatas)
 			{
-				if (DeepShadowData.LightId == LightSceneInfo->Id)
+				if (DeepShadowData.SceneLightId == LightSceneInfo->Id)
 				{
 					bHasFoundLight = true;
 					Params.TranslatedLightPosition_LightDirection = GetLightTranslatedWorldPositionAndDirection(View, LightSceneInfo);
@@ -1071,7 +1071,7 @@ static void InternalRenderHairStrandsShadowMask(
 			uint32 AtlasSlotIndex = 0;
 			for (const FHairStrandsDeepShadowData& DomData : MacroGroupData.DeepShadowDatas)
 			{
-				if (DomData.LightId == LightSceneInfo->Id)
+				if (DomData.SceneLightId == LightSceneInfo->Id)
 				{
 					bHasDeepShadow = true;
 					LayerDistribution = DomData.LayerDistribution;

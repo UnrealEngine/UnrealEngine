@@ -755,22 +755,22 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 
 			ChangeSet.SceneLightInfoUpdates.ForEachCommand(ESceneUpdateCommandFilter::AddedUpdated, [&](const FUpdateLightCommand& UpdateLightCommand)
 				{
-					FLightSceneId Index = UpdateLightCommand.GetSceneInfo()->Id;
+					SceneData::FLightId SceneLightId = UpdateLightCommand.GetSceneInfo()->Id;
 
-					if (!ensureMsgf(Index.GetIndex() < NumGPULights, TEXT("Index is out-of-range. Either Light Id = %d is incorrect or MAX_LIGHT_ID was exceeded."), Index.GetIndex()))
+					if (!ensureMsgf(SceneLightId.GetIndex() < NumGPULights, TEXT("Index is out-of-range. Either Light Id = %d is incorrect or MAX_LIGHT_ID was exceeded."), SceneLightId.GetIndex()))
 					{
 						return;
 					}
 
-					const FLightSceneInfoCompact& LightInfoCompact = LightSceneInfoCompact[Index];
+					const FLightSceneInfoCompact& LightInfoCompact = LightSceneInfoCompact[SceneLightId];
 
 					FLightSceneData LightData;
 					InitLightData(LightInfoCompact, bAllowStaticLighting, Flags, LightData);
 
-					LightDataUploader->Add(LightData, Index.GetIndex());
+					LightDataUploader->Add(LightData, SceneLightId.GetIndex());
 
 #if DO_CHECK
-					LightDataArray[Index.GetIndex()] = LightData;
+					LightDataArray[SceneLightId.GetIndex()] = LightData;
 #endif
 				});
 
@@ -779,10 +779,10 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 			{
 				FLightSceneData LightData;
 
-				FLightSceneId LightId { Index };
-				if (Scene.LightSceneData.IsValidIndex(LightId))
+				SceneData::FLightId SceneLightId { Index };
+				if (Scene.LightSceneData.IsValidIndex(SceneLightId))
 				{
-					const FLightSceneInfoCompact& LightInfoCompact = LightSceneInfoCompact[LightId];
+					const FLightSceneInfoCompact& LightInfoCompact = LightSceneInfoCompact[SceneLightId];
 
 					InitLightData(LightInfoCompact, bAllowStaticLighting, Flags, LightData);
 

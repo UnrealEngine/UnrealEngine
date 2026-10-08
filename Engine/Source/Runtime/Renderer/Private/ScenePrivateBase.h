@@ -302,35 +302,35 @@ using TPrimitiveIdBasedArray = TIdBasedArray<SceneData::FPrimitiveId, ItemType, 
 template<typename ItemType>
 using TSceneRendererPrimitiveArray = TPrimitiveIdBasedArray<ItemType, SceneRenderingAllocator>;
 
-// Specializations for Scene / Renderer data arrays using FLightSceneId
+// Specializations for Scene / Renderer data arrays using SceneData::FLightId
 
 template<typename ItemType, typename Allocator = FDefaultAllocator>
-using TScenePeristentLightArray = TIdBasedArray<FLightSceneId, ItemType, Allocator>;
+using TScenePeristentLightArray = TIdBasedArray<SceneData::FLightId, ItemType, Allocator>;
 
 template<typename ItemType, typename Allocator = FDefaultSparseArrayAllocator>
-using TLightSparseArray = TIdBasedSparseArray<FLightSceneId, ItemType, Allocator>;
+using TLightSparseArray = TIdBasedSparseArray<SceneData::FLightId, ItemType, Allocator>;
 
 /**
- * Template Array type for data indexed by FLightSceneId for use in the SceneRenderer - note uses SceneRenderingAllocator.
+ * Template Array type for data indexed by SceneData::FLightId for use in the SceneRenderer - note uses SceneRenderingAllocator.
  */
 template<typename ItemType>
-using TSceneRendererLightArray = TIdBasedArray<FLightSceneId, ItemType, SceneRenderingAllocator>;
+using TSceneRendererLightArray = TIdBasedArray<SceneData::FLightId, ItemType, SceneRenderingAllocator>;
 
 /**
- * BitArray indexed by FLightSceneId for use in the SceneRenderer - note uses SceneRenderingAllocator.
+ * BitArray indexed by SceneData::FLightId for use in the SceneRenderer - note uses SceneRenderingAllocator.
  */
-using FSceneRendererLightBitArray = TIdBasedBitArray<FLightSceneId, SceneRenderingAllocator>;
+using FSceneRendererLightBitArray = TIdBasedBitArray<SceneData::FLightId, SceneRenderingAllocator>;
 
 /**
- * BitArray indexed by FLightSceneId for use in the Scene - uses persistent allocation FDefaultBitArrayAllocator.
+ * BitArray indexed by SceneData::FLightId for use in the Scene - uses persistent allocation FDefaultBitArrayAllocator.
  */
-using FSceneLightBitArray = TIdBasedBitArray<FLightSceneId, FDefaultBitArrayAllocator>;
+using FSceneLightBitArray = TIdBasedBitArray<SceneData::FLightId, FDefaultBitArrayAllocator>;
 
 /**
  * Stand-alone dirty-flag arrays with summary-accelerated iteration over the marked ids.
  */
 using FScenePrimitiveDirtyArray = TIdBasedDirtyArray<SceneData::FPrimitiveId>;
-using FSceneLightDirtyArray = TIdBasedDirtyArray<FLightSceneId>;
+using FSceneLightDirtyArray = TIdBasedDirtyArray<SceneData::FLightId>;
 
 class FVisibleLightInfo;
 /**

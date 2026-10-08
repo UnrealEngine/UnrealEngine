@@ -156,7 +156,7 @@ FLightPrimitiveInteraction::FLightPrimitiveInteraction(
 	) :
 	LightSceneInfo(InLightSceneInfo),
 	PrimitiveSceneInfo(InPrimitiveSceneInfo),
-	LightId(InLightSceneInfo->Id),
+	SceneLightId(InLightSceneInfo->Id),
 	bLightMapped(bInLightMapped),
 	bIsDynamic(bInIsDynamic),
 	bIsShadowMapped(bInIsShadowMapped),

@@ -1763,7 +1763,7 @@ namespace HeterogeneousVolumes
 			View.BeerShadowCameraMapUniformBufferParameters = nullptr;
 			DestroyBeerShadowMapUniformBuffer(View.BeerShadowCameraMapUniformBuffer);
 
-			for (TPair<FLightSceneId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>>& Pair : View.AdaptiveVolumetricShadowMapUniformBufferMap)
+			for (TPair<SceneData::FLightId, TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>>& Pair : View.AdaptiveVolumetricShadowMapUniformBufferMap)
 			{
 				DestroyAdaptiveVolumetricShadowMapUniformBuffer(Pair.Value);
 			}

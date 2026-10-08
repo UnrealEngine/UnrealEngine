@@ -1680,7 +1680,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 					ScissorRect = View.ViewRect;
 				}
 
-				FLightSceneId LightId = SelectedForwardDirectionalLightProxy->GetLightSceneInfo()->Id;
+				SceneData::FLightId SceneLightId = SelectedForwardDirectionalLightProxy->GetLightSceneInfo()->Id;
 				const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[SelectedForwardDirectionalLightProxy->GetLightSceneInfo()->Id];
 
 				if (VisibleLightInfo.VirtualShadowMapClipmaps.Num() > 0)
@@ -1697,7 +1697,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 					GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>().RenderVirtualShadowMapProjection(
 						GraphBuilder,
 						SceneTextures,
-						LightId,
+						SceneLightId,
 						View, ViewIndex,
 						ScissorRect,
 						EVirtualShadowMapProjectionInputType::GBuffer,

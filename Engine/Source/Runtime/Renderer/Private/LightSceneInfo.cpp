@@ -325,8 +325,8 @@ bool FLightSceneInfo::IsAValidShadowPointLight(const FViewInfo& View, const FVis
 
 	bool bShouldCastPointShadow = View.Family->EngineShowFlags.DynamicShadows
 		&& GetShadowQuality() > 0
-		&& VisibleLightInfos[GetPersistentIndex()].AllProjectedShadows.Num() > 0
-		&& VisibleLightInfos[GetPersistentIndex()].AllProjectedShadows.Last()->bAllocated;
+		&& VisibleLightInfos[GetSceneDataId()].AllProjectedShadows.Num() > 0
+		&& VisibleLightInfos[GetSceneDataId()].AllProjectedShadows.Last()->bAllocated;
 
 	return bShouldCastPointShadow;
 }

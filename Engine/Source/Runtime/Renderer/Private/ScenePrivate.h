@@ -372,9 +372,9 @@ struct FUpdateLightColorParameters: public FSceneLightInfoUpdates::TPayloadBase<
 struct FLightSceneChangeSet
 {
 	// IDs of all lights before they were removed, IDs in this array may not be valid at all times when the change-set is used (depends on whether the callback site is before or after the given lights are removed from the scene).
-	TConstArrayView<FLightSceneId> RemovedLightIds;
+	TConstArrayView<SceneData::FLightId> RemovedLightIds;
 	// IDs of all lights added to the scene, only available after all lights are added to the scene, may contain the same ID's as removed, as they may be reused.
-	TConstArrayView<FLightSceneId> AddedLightIds;
+	TConstArrayView<SceneData::FLightId> AddedLightIds;
 	FSceneLightInfoUpdates& SceneLightInfoUpdates;
 	// Bit-array of at least size PreUpdateMaxIndex, with a bit set for each removed light
 	const FSceneRendererLightBitArray& RemovedLightsMask;
@@ -758,7 +758,7 @@ public:
 	/** An octree containing the shadow-casting local lights in the scene. */
 	FSceneLightOctree LocalShadowCastingLightOctree;
 	/** An array containing IDs of shadow-casting directional lights in the scene. */
-	TArray<FLightSceneId> DirectionalShadowCastingLightIDs;
+	TArray<SceneData::FLightId> DirectionalShadowCastingLightIDs;
 
 	/** Indicates whether this scene requires hit proxy rendering. */
 	bool bRequiresHitProxies;
@@ -1412,7 +1412,7 @@ private:
 	 */
 	void RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo);
 
-	void UpdateLightTransform_RenderThread(FLightSceneId LightId, FLightSceneInfo* LightSceneInfo, const struct FUpdateLightTransformParameters& Parameters);
+	void UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId, FLightSceneInfo* LightSceneInfo, const struct FUpdateLightTransformParameters& Parameters);
 
 	/**
 	 * Shifts scene data by provided delta

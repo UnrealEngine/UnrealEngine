@@ -326,7 +326,7 @@ void RenderHairStrandsDeepShadows(
 				DomData.LightLuminance = LightProxy->GetColor();
 				DomData.LayerDistribution = LightProxy->GetDeepShadowLayerDistribution();
 				DomData.bIsLightDirectional = bIsDirectional;
-				DomData.LightId = LightInfo->Id;
+				DomData.SceneLightId = LightInfo->Id;
 				DomData.AtlasResolution = AtlasResolution;
 				DomData.Bounds = MacroGroupBounds;
 				DomData.MacroGroupId = MacroGroup.MacroGroupId;

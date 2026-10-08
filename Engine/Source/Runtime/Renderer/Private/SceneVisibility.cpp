@@ -6140,9 +6140,9 @@ void FSceneRenderer::ComputeLightVisibility()
 
 	auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
 	// determine visibility of each light
-	for (FLightSceneId LightId : Scene->LightSceneData.GetIdView())
+	for (SceneData::FLightId SceneLightId : Scene->LightSceneData.GetIdView())
 	{
-		const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneInfosCompact[LightId];
+		const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneInfosCompact[SceneLightId];
 		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 		// view frustum cull lights in each view
@@ -6150,7 +6150,7 @@ void FSceneRenderer::ComputeLightVisibility()
 		{		
 			const FLightSceneProxy* Proxy = LightSceneInfo->Proxy;
 			FViewInfo& View = Views[ViewIndex];
-			FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightId];
+			FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[SceneLightId];
 			// dir lights are always visible, and point/spot only if in the frustum
 			if( Proxy->GetLightType() == LightType_Point ||
 				Proxy->GetLightType() == LightType_Spot ||

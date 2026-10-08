@@ -61,17 +61,17 @@ void FShadowScene::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FL
 		{
 			auto LightSceneInfosCompact = LightSceneData.LightSceneInfoCompact.GetReadView();
 			// Oust all removed Ids.
-			for (FLightSceneId Id : LightSceneData.GetIdView(LightSceneData.MakeFilter().OnlyDeleted()))
+			for (SceneData::FLightId SceneLightId : LightSceneData.GetIdView(LightSceneData.MakeFilter().OnlyDeleted()))
 			{
-				ShadowScene.ActiveLights[Id] = false;
-				if (ShadowScene.LightsCommonData.IsValidIndex(Id))
+				ShadowScene.ActiveLights[SceneLightId] = false;
+				if (ShadowScene.LightsCommonData.IsValidIndex(SceneLightId))
 				{
-					ShadowScene.LightsCommonData.RemoveAt(Id);
+					ShadowScene.LightsCommonData.RemoveAt(SceneLightId);
 				}
 
-				if (LightSceneInfosCompact[Id].LightType == LightType_Directional)
+				if (LightSceneInfosCompact[SceneLightId].LightType == LightType_Directional)
 				{
-					int32 DirLightIndex = ShadowScene.DirectionalLights.IndexOfByPredicate([Id](const FDirectionalLightData& DirectionalLightData) { return DirectionalLightData.LightId == Id; });
+					int32 DirLightIndex = ShadowScene.DirectionalLights.IndexOfByPredicate([SceneLightId](const FDirectionalLightData& DirectionalLightData) { return DirectionalLightData.SceneLightId == SceneLightId; });
 					if (DirLightIndex != INDEX_NONE)
 					{
 						ShadowScene.DirectionalLights.RemoveAtSwap(DirLightIndex);
@@ -107,35 +107,35 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 			ShadowScene.ActiveLights.SetNum(FMath::Max(LightSceneChangeSet.PreUpdateMaxIndex, LightSceneChangeSet.PostUpdateMaxIndex), false);
 			auto SceneLightSceneInfoCompact = LightSceneData.LightSceneInfoCompact.GetReadView();
 
-			auto UpdateLight = [&](FLightSceneId Id)
+			auto UpdateLight = [&](SceneData::FLightId SceneLightId)
 			{
-				const FLightSceneInfoCompact& LightSceneInfoCompact = SceneLightSceneInfoCompact[Id];
-				FLightCommonData& LightCommonData = ShadowScene.GetOrAddLightCommon(Id);
+				const FLightSceneInfoCompact& LightSceneInfoCompact = SceneLightSceneInfoCompact[SceneLightId];
+				FLightCommonData& LightCommonData = ShadowScene.GetOrAddLightCommon(SceneLightId);
 
 				// Mark as not rendered
 				LightCommonData.FirstActiveFrameNumber = INDEX_NONE;
 				// Only movable lights can become "active" (i.e., having moved recently and thus needing active update)
 				if (LightSceneInfoCompact.bIsMovable)
 				{
-					ShadowScene.ActiveLights[Id] = true;
+					ShadowScene.ActiveLights[SceneLightId] = true;
 					LightCommonData.MobilityFactor = 1.0f;
 				}
 				else
 				{
-					ShadowScene.ActiveLights[Id] = false;
+					ShadowScene.ActiveLights[SceneLightId] = false;
 					LightCommonData.MobilityFactor = 0.0f;
 					// Go straight to not active
 				}	
 			};
 
-			for (FLightSceneId LightId : LightSceneChangeSet.AddedLightIds)
+			for (SceneData::FLightId SceneLightId : LightSceneChangeSet.AddedLightIds)
 			{ 
-				if (SceneLightSceneInfoCompact[LightId].LightType == LightType_Directional)
+				if (SceneLightSceneInfoCompact[SceneLightId].LightType == LightType_Directional)
 				{
-					check(ShadowScene.DirectionalLights.FindByPredicate([LightId](const FDirectionalLightData& DirectionalLightData) { return DirectionalLightData.LightId == LightId; }) == nullptr);
-					ShadowScene.DirectionalLights.Emplace(FDirectionalLightData{LightId});
+					check(ShadowScene.DirectionalLights.FindByPredicate([SceneLightId](const FDirectionalLightData& DirectionalLightData) { return DirectionalLightData.SceneLightId == SceneLightId; }) == nullptr);
+					ShadowScene.DirectionalLights.Emplace(FDirectionalLightData{SceneLightId});
 				}
-				UpdateLight(LightId);
+				UpdateLight(SceneLightId);
 			}
 
 			for (const auto& Item : LightSceneChangeSet.SceneLightInfoUpdates.GetRangeView<FUpdateLightTransformParameters>())
@@ -208,9 +208,9 @@ void FShadowScene::UpdateForRenderedFrame(FRDGBuilder& GraphBuilder)
 	// Iterate the previously active lights and update
 	for (FSceneLightBitArray::FIterator BitIt(ActiveLights); BitIt; ++BitIt)
 	{
-		FLightSceneId Id = BitIt.GetIndex();
+		SceneData::FLightId SceneLightId = BitIt.GetIndex();
 		// No need to process if we already decided it is active (i.e., it was moved again this frame)
-		FLightCommonData& Light = LightsCommonData[Id];
+		FLightCommonData& Light = LightsCommonData[SceneLightId];
 		
 		// If it was not rendered before, we record the current scene frame number
 		if (Light.FirstActiveFrameNumber == INDEX_NONE)
@@ -226,7 +226,7 @@ void FShadowScene::UpdateForRenderedFrame(FRDGBuilder& GraphBuilder)
 		else
 		{
 			// It's not been updated for more than K frames transition to non-active state
-			ActiveLights[Id] = false;
+			ActiveLights[SceneLightId] = false;
 			Light.MobilityFactor = 0.0f;
 		}
 	}
@@ -236,13 +236,13 @@ void FShadowScene::UpdateForRenderedFrame(FRDGBuilder& GraphBuilder)
 
 
 
-float FShadowScene::GetLightMobilityFactor(FLightSceneId LightId) const 
+float FShadowScene::GetLightMobilityFactor(SceneData::FLightId SceneLightId) const 
 { 
 	SceneChangeUpdateTask.Wait();
 
-	if (IsActive(LightId))
+	if (IsActive(SceneLightId))
 	{
-		return LightsCommonData[LightId].MobilityFactor;
+		return LightsCommonData[SceneLightId].MobilityFactor;
 	}
 	return 0.0f;
 }
@@ -263,10 +263,10 @@ void FShadowScene::DebugRender(TArrayView<FViewInfo> Views)
 
 			for (FSceneLightBitArray::FIterator BitIt(ActiveLights); BitIt; ++BitIt)
 			{
-				FLightSceneId Id = BitIt.GetIndex();
-				const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneInfosCompact[Id];
+				SceneData::FLightId SceneLightId = BitIt.GetIndex();
+				const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneInfosCompact[SceneLightId];
 				FLightSceneProxy* Proxy = LightSceneInfoCompact.LightSceneInfo->Proxy;
-				FLinearColor Color = FMath::Lerp(FLinearColor(FColor::Yellow), FLinearColor(FColor::Blue), GetLightMobilityFactor(Id));
+				FLinearColor Color = FMath::Lerp(FLinearColor(FColor::Yellow), FLinearColor(FColor::Blue), GetLightMobilityFactor(SceneLightId));
 				switch (LightSceneInfoCompact.LightType)
 				{
 				case LightType_Directional:
