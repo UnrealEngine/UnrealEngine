@@ -72,12 +72,14 @@ public:
 	/** Returns false if no precompile targets are reported (no D3D12 adapter / no installer). */
 	ASDCORE_API bool GetLocalAdapter(const FApplicationDesc& Desc, FLocalAdapterInfo& Out);
 
-	/** Remove all registrations whose AppName matches. Returns the number removed. Used by
-	 *  boot paths to clean up prior installs at different exe paths. */
-	ASDCORE_API int32 UnregisterAllByAppName(const FString& AppName);
+	/** Remove this installer's registrations of AppName. Other installers' entries are never touched
+	 *  (the installer name is checked per entry; the SDK does not document the enumeration scope).
+	 *  Returns false if any entry could not be queried, described or removed; zero matches is success.
+	 *  OutNumRemoved counts successful removals either way. */
+	ASDCORE_API bool TryUnregisterAllByAppName(const FString& AppName, int32& OutNumRemoved);
 
-	/** Boot-path entry point. Unregisters prior entries with this AppName, then registers Desc
-	 *  + a "default" component covering every *.psdb in PSDBDir (defaults to GetDefaultPSDBDirectory()).
+	/** Boot-path entry point. Unregisters this installer's prior entries for AppName, then registers
+	 *  Desc + a "default" component covering every *.psdb in PSDBDir (defaults to GetDefaultPSDBDirectory()).
 	 *  Every PSDB is tagged with the local adapter family.
 	 *
 	 *  CONTRACT: PSDBDir is a flat directory of <name>.psdb files. The caller (installer:
@@ -107,6 +109,9 @@ private:
 	ID3DShaderCacheInstaller*        Installer       = nullptr;
 	ID3DShaderCacheApplication*      Application     = nullptr;
 	bool                             bCOMInitialized = false;
+
+	// Name passed to Initialize. Unregistration only removes applications owned by it.
+	FString                          InstallerName;
 
 	// Built internally during Initialize. Destroyed in Shutdown() AFTER Installer is released,
 	// since the installer holds a raw pointer to the client.

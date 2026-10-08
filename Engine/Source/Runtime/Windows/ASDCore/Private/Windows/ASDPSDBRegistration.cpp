@@ -112,7 +112,7 @@ bool FShaderCacheRegistration::IsInitialized() const
 	return Installer != nullptr;
 }
 
-bool FShaderCacheRegistration::Initialize(const FString& InstallerName)
+bool FShaderCacheRegistration::Initialize(const FString& InInstallerName)
 {
 	if (IsInitialized())
 	{
@@ -140,7 +140,8 @@ bool FShaderCacheRegistration::Initialize(const FString& InstallerName)
 	}
 
 	// Default installer client (always); routes driver-update -> OnDriverUpdate multicast.
-	OwnedClient = MakeUnique<FShaderCacheInstallerClient>(InstallerName, this);
+	OwnedClient = MakeUnique<FShaderCacheInstallerClient>(InInstallerName, this);
+	InstallerName = InInstallerName;
 
 	// Resolve D3D12GetInterface dynamically from the loaded d3d12.dll.The AgilitySDK runtime
 	// is loaded behind d3d12.dll via D3D12SDKVersion/D3D12SDKPath redirection, so this entry
@@ -191,6 +192,7 @@ void FShaderCacheRegistration::Shutdown()
 	if (Factory)     { Factory->Release();     Factory     = nullptr; }
 	// See HandleDriverUpdate for the worker-thread race window we accept here.
 	OwnedClient.Reset();
+	InstallerName.Reset();
 	if (bCOMInitialized)
 	{
 		CoUninitialize();
@@ -205,8 +207,14 @@ bool FShaderCacheRegistration::RegisterApplication(const FApplicationDesc& Desc)
 		return false;
 	}
 
-	// Clean up any prior registrations for this AppName before re-registering.
-	UnregisterAllByAppName(Desc.AppName);
+	// Clean up this installer's prior registrations for this AppName (e.g. an install at another
+	// exe path) before re-registering. Not fatal: a stale entry that could not be removed only
+	// coexists with the new one.
+	int32 NumRemoved = 0;
+	if (!TryUnregisterAllByAppName(Desc.AppName, NumRemoved))
+	{
+		UE_LOGF(LogASDCore, Warning, "Could not remove every prior registration of '%ls' (%d removed); registering anyway", *Desc.AppName, NumRemoved);
+	}
 
 	// Release the previous Application ref on this instance
 	if (Application) { Application->Release(); Application = nullptr; }
@@ -463,14 +471,19 @@ bool FShaderCacheRegistration::ClearAll()
 	return true;
 }
 
-int32 FShaderCacheRegistration::UnregisterAllByAppName(const FString& AppName)
+bool FShaderCacheRegistration::TryUnregisterAllByAppName(const FString& AppName, int32& OutNumRemoved)
 {
+	OutNumRemoved = 0;
 	if (!Installer || AppName.IsEmpty())
 	{
-		return 0;
+		return false;
 	}
 
+	bool bAllSucceeded = true;
+
 	// Collect first, remove second: RemoveApplication may invalidate the iteration order.
+	// An entry that cannot be inspected is kept and reported as a failure: removing it could
+	// delete another installer's registration.
 	TArray<ID3DShaderCacheApplication*> ToRemove;
 
 	const uint32 AppCount = Installer->GetApplicationCount();
@@ -480,13 +493,41 @@ int32 FShaderCacheRegistration::UnregisterAllByAppName(const FString& AppName)
 		HRESULT hr = Installer->GetApplication(i, IID_PPV_ARGS(&App));
 		if (FAILED(hr) || !App)
 		{
+			UE_LOGF(LogASDCore, Warning, "Failed to query registration %u while unregistering '%ls': 0x%08X", i, *AppName, hr);
+			bAllSucceeded = false;
 			continue;
 		}
 
+		// Both strings are owned by App, so compare before releasing it. AppName is checked first,
+		// so an unrelated entry with an unreadable installer name does not fail the call.
 		D3D_SHADER_CACHE_APPLICATION_DESC Desc = {};
-		App->GetDesc(&Desc);
+		const HRESULT DescResult = App->GetDesc(&Desc);
+		if (FAILED(DescResult))
+		{
+			UE_LOGF(LogASDCore, Warning, "Failed to describe registration %u while unregistering '%ls': 0x%08X",
+				i, *AppName, DescResult);
+			bAllSucceeded = false;
+			App->Release();
+			continue;
+		}
+		if (!Desc.pName || AppName != Desc.pName)
+		{
+			App->Release();
+			continue;
+		}
 
-		if (Desc.pName && AppName == Desc.pName)
+		const wchar_t* AppInstallerName = nullptr;
+		const HRESULT InstallerResult = App->GetInstallerName(&AppInstallerName);
+		if (FAILED(InstallerResult) || !AppInstallerName)
+		{
+			UE_LOGF(LogASDCore, Warning, "Failed to get the installer of registration %u while unregistering '%ls': 0x%08X",
+				i, *AppName, InstallerResult);
+			bAllSucceeded = false;
+			App->Release();
+			continue;
+		}
+
+		if (InstallerName == AppInstallerName)
 		{
 			ToRemove.Add(App); // hold the ref for the removal pass below
 		}
@@ -496,26 +537,26 @@ int32 FShaderCacheRegistration::UnregisterAllByAppName(const FString& AppName)
 		}
 	}
 
-	int32 NumRemoved = 0;
 	for (ID3DShaderCacheApplication* App : ToRemove)
 	{
 		HRESULT hr = Installer->RemoveApplication(App);
 		App->Release();
 		if (SUCCEEDED(hr))
 		{
-			++NumRemoved;
+			++OutNumRemoved;
 		}
 		else
 		{
 			UE_LOGF(LogASDCore, Warning, "Failed to remove registration for '%ls': 0x%08X", *AppName, hr);
+			bAllSucceeded = false;
 		}
 	}
 
-	if (NumRemoved > 0)
+	if (OutNumRemoved > 0)
 	{
-		UE_LOGF(LogASDCore, Display, "Removed %d prior registration(s) for AppName '%ls'", NumRemoved, *AppName);
+		UE_LOGF(LogASDCore, Display, "Removed %d prior registration(s) for AppName '%ls'", OutNumRemoved, *AppName);
 	}
-	return NumRemoved;
+	return bAllSucceeded;
 }
 
 bool FShaderCacheRegistration::RegisterApplicationForBoot(const FApplicationDesc& Desc,
@@ -572,7 +613,7 @@ bool FShaderCacheRegistration::RegisterApplicationForBoot(const FApplicationDesc
 		Entries.Add(MoveTemp(Entry));
 	}
 
-	// RegisterApplication below handles UnregisterAllByAppName for stale entries.
+	// RegisterApplication below removes stale entries of this installer first.
 	if (!RegisterApplication(Desc))
 	{
 		return false;
