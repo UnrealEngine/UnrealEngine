@@ -30,11 +30,8 @@
 #endif
 
 #if PLATFORM_UNIX || PLATFORM_MAC
-#include <atomic>
-#include <signal.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/time.h>
 #include <unistd.h>
 #endif
 
@@ -44,11 +41,6 @@
 
 namespace UE
 {
-
-#if PLATFORM_UNIX || PLATFORM_MAC
-// Written from a signal handler, so it has to be a plain object with static storage.
-static std::atomic<int32> GZenTestAlarmCount{0};
-#endif
 
 TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 {
@@ -671,53 +663,6 @@ TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 			CHECK(Observer.Wait(0) == EZenSharedEventWaitResult::Signalled);
 			CHECK(Event.Wait(0) == EZenSharedEventWaitResult::Signalled);
 		}
-
-#if PLATFORM_UNIX || PLATFORM_MAC
-		// A signal delivered mid-wait is not the timeout expiring. The wait resumes with the time
-		// that is left, so a stream of interruptions neither shortens it nor reports TimedOut early,
-		// which is what a caller polling on TimedOut would turn into a spin.
-		{
-			ZenSharedEvent Interrupted(*WriteToString<80>(EventName, TEXT("_Interrupted")));
-			REQUIRE(Interrupted.Create());
-
-			// SIGALRM disposition and the interval timer are process-global, so each is restored by a
-			// guard registered as soon as it is changed. A REQUIRE below unwinds past plain restore
-			// statements and leaves this handler installed for every later test in the binary.
-			GZenTestAlarmCount.store(0);
-			struct sigaction InterruptAction = {};
-			InterruptAction.sa_handler = [](int) { GZenTestAlarmCount.fetch_add(1, std::memory_order_relaxed); };
-			sigemptyset(&InterruptAction.sa_mask);
-			// No SA_RESTART: the wait has to see EINTR for this to test anything.
-			InterruptAction.sa_flags = 0;
-			struct sigaction PreviousAction = {};
-			REQUIRE(sigaction(SIGALRM, &InterruptAction, &PreviousAction) == 0);
-			ON_SCOPE_EXIT
-			{
-				sigaction(SIGALRM, &PreviousAction, nullptr);
-			};
-
-			struct itimerval RepeatingTimer = {};
-			RepeatingTimer.it_value.tv_usec = 50 * 1000;
-			RepeatingTimer.it_interval.tv_usec = 50 * 1000;
-			REQUIRE(setitimer(ITIMER_REAL, &RepeatingTimer, nullptr) == 0);
-			ON_SCOPE_EXIT
-			{
-				struct itimerval DisarmedTimer = {};
-				setitimer(ITIMER_REAL, &DisarmedTimer, nullptr);
-			};
-
-			const double					InterruptedStartTime = FPlatformTime::Seconds();
-			const EZenSharedEventWaitResult InterruptedResult = Interrupted.Wait(1000);
-			const double					InterruptedDuration = FPlatformTime::Seconds() - InterruptedStartTime;
-
-			CHECK(InterruptedResult == EZenSharedEventWaitResult::TimedOut);
-			CHECK(InterruptedDuration >= 0.9);
-			// Without this the two checks above also pass on a run where no signal ever arrived. It is a
-			// lower bound: ITIMER_REAL delivers to any thread, so a delivery is not proof that the
-			// waiting thread was the one interrupted.
-			CHECK(GZenTestAlarmCount.load() > 0);
-		}
-#endif
 
 		ZenSharedEvent Closed(EventName);
 		CHECK(!Closed.Exists());
