@@ -84,6 +84,12 @@ namespace Metasound
 
 			METASOUNDGRAPHCORE_API TArrayView<const float> GetView() const;
 
+			// Always returns a full block: the buffer's own samples, or zeros when it has none. Only for DSP
+			// whose state has to keep running through silence (filters, delays, oscillators, ramps) and that
+			// indexes its input by block length. Everything else should call GetView() and treat an empty view
+			// as the silence it is, which lets it skip the work entirely.
+			UE_INTERNAL METASOUNDGRAPHCORE_API TArrayView<const float> GetViewOrSilence() const;
+
 			/** The write path. Separate from GetView() so that intent, rather than the constness of the
 			 *  object, decides whether a caller is treated as a writer. */
 			METASOUNDGRAPHCORE_API TArrayView<float> GetOrCreateView();

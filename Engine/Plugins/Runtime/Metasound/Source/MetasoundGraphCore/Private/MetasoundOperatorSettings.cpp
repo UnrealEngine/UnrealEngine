@@ -17,7 +17,7 @@ namespace Metasound
 		static constexpr int32 FloatAlignment = AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER;
 
 		static constexpr int32 MinimumNumFramesPerBlock = FloatAlignment;
-		static constexpr int32 MaximumNumFramesPerBlock = 16384;
+		static constexpr int32 MaximumNumFramesPerBlock = FOperatorSettings::MaxNumFramesPerBlock;
 	}
 
 	FOperatorSettings::FOperatorSettings(FSampleRate InSampleRate, float InTargetBlockRate)

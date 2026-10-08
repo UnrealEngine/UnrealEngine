@@ -47,6 +47,9 @@ namespace Metasound
 	class FOperatorSettings
 	{
 		public:
+			// Every block is clamped to this.
+			static constexpr int32 MaxNumFramesPerBlock = 16384;
+
 			/** FOperatorSettings constructor.
 			 *
 			 * @param InSampleRate      - Audio sample rate in Hz. 

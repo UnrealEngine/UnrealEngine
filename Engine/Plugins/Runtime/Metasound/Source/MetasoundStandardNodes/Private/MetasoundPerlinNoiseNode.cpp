@@ -12,6 +12,7 @@
 #include "MetasoundTime.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundVertex.h"
+#include "DSP/FloatArrayMath.h"
 #include "DSP/PerlinNoise.h"
 #include "Math/UnrealMathUtility.h"
 
@@ -320,13 +321,19 @@ namespace Metasound
 		
 			int32 OctavesClamped = FMath::Clamp(*Pins.Octaves,1,MaxOctaves);
 
-			Audio::PerlinValueNoise1DBuffer(
-				XBuffer->GetView(),
-				Pins.Offset, 
-				OctavesClamped, 
-				OutputNormalized->GetOrCreateView()
-			);
-			
+			const TArrayView<const float> XView = XBuffer->GetView();
+			const TArrayView<float> NormalizedView = OutputNormalized->GetOrCreateView();
+
+			if (XView.IsEmpty())
+			{
+				// An absent X is zero across the block, so every frame lands on the same point of the noise.
+				Audio::ArraySetToConstantInplace(NormalizedView, Audio::PerlinValueNoise1D(Pins.Offset, OctavesClamped));
+			}
+			else
+			{
+				Audio::PerlinValueNoise1DBuffer(XView, Pins.Offset, OctavesClamped, NormalizedView);
+			}
+
 			GenerateScaledOutput();
 			AccumulateTime();
 		}

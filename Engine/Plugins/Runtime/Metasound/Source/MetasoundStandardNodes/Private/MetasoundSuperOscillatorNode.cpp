@@ -293,7 +293,7 @@ namespace Metasound
 					DetuneChannelGain,
 					GetStereoWidth(),
 					MakeArrayView(ScratchBuffer.GetData(), NumFrames),
-					MakeArrayView(Fm->GetView().GetData(), NumFrames)
+					Fm->GetViewOrSilence()
 				};
 
 				const auto GenerateFunc = [&Args](auto& Osc) -> float

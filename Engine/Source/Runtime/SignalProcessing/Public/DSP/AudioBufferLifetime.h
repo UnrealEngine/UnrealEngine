@@ -216,7 +216,7 @@ namespace Audio
 	};
 
 	// Number of on stack channels we can return without hitting the heap.
-	inline constexpr int32 MaxStackAudioBufferChannels = 8;
+	inline constexpr int32 MaxStackAudioBufferChannels = 16;
 
 	// Stack container for returning const (read) handles.
 	template<int32 MaxInlineChannels = MaxStackAudioBufferChannels>

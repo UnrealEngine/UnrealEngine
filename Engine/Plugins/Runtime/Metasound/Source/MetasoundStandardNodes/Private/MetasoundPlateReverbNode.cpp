@@ -196,21 +196,22 @@ namespace Metasound
 
 			const TArrayView<const float> LeftInput = Inputs.AudioLeft->GetView();
 			const TArrayView<const float> RightInput = Inputs.AudioRight->GetView();
-			const TArrayView<float> LeftOutput = Outputs.AudioLeft->GetOrCreateView();
-			const TArrayView<float> RightOutput = Outputs.AudioRight->GetOrCreateView();
 
 			// Pass through audio if bypassed
 			if (*Inputs.Bypass)
 			{
-				FMemory::Memcpy(LeftOutput.GetData(), LeftInput.GetData(), LeftInput.Num() * sizeof(float));
-				FMemory::Memcpy(RightOutput.GetData(), RightInput.GetData(), RightInput.Num() * sizeof(float));
+				CopyToOutput(LeftInput, Outputs.AudioLeft);
+				CopyToOutput(RightInput, Outputs.AudioRight);
 				return;
 			}
 
+			const TArrayView<float> LeftOutput = Outputs.AudioLeft->GetOrCreateView();
+			const TArrayView<float> RightOutput = Outputs.AudioRight->GetOrCreateView();
+
 			// Sum to mono. This happens in the late reflections code when you pass in interleaved, stereo audio.
 			// Doing it here and scaling below avoids the extra interleave memory and time.
-			Audio::ArraySum(LeftInput, RightInput, WorkBuffer);
-			
+			SumInputsToWorkBuffer(LeftInput, RightInput);
+
 			const float CurrentWetLevel = FMath::Clamp(*Inputs.WetLevel, 0.0f, 1.0f);
 
 			// Apply the wet gain to the input to preserve the reverb tail.
@@ -236,11 +237,48 @@ namespace Metasound
 
 			// Mix in the dry signal
 			const float DryLevel = FMath::Clamp(*Inputs.DryLevel, 0.0f, 1.0f);
-			Audio::ArrayMixIn(LeftInput, LeftOutput, DryLevel);
-			Audio::ArrayMixIn(RightInput, RightOutput, DryLevel);
+			if (!LeftInput.IsEmpty())
+			{
+				Audio::ArrayMixIn(LeftInput, LeftOutput, DryLevel);
+			}
+
+			if (!RightInput.IsEmpty())
+			{
+				Audio::ArrayMixIn(RightInput, RightOutput, DryLevel);
+			}
 		}
 
 	private:
+		static void CopyToOutput(TArrayView<const float> InInput, const FAudioBufferWriteRef& OutAudio)
+		{
+			if (InInput.IsEmpty())
+			{
+				OutAudio->Zero();
+				return;
+			}
+
+			FMemory::Memcpy(OutAudio->GetOrCreateView().GetData(), InInput.GetData(), InInput.Num() * sizeof(float));
+		}
+
+		void SumInputsToWorkBuffer(TArrayView<const float> InLeft, TArrayView<const float> InRight)
+		{
+			const int32 NumFrames = WorkBuffer.Num();
+
+			if (!InLeft.IsEmpty() && !InRight.IsEmpty())
+			{
+				Audio::ArraySum(InLeft, InRight, WorkBuffer);
+			}
+			else if (InLeft.IsEmpty() && InRight.IsEmpty())
+			{
+				FMemory::Memzero(WorkBuffer.GetData(), NumFrames * sizeof(float));
+			}
+			else
+			{
+				const TArrayView<const float> Present = InLeft.IsEmpty() ? InRight : InLeft;
+				FMemory::Memcpy(WorkBuffer.GetData(), Present.GetData(), NumFrames * sizeof(float));
+			}
+		}
+
 		void UpdateSettingsIfChanged()
 		{
 			bool SettingsChanged = false;

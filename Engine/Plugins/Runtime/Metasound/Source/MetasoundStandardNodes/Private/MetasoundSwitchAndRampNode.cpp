@@ -100,7 +100,6 @@ namespace Metasound
 		{
 		}
 
-
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
 		{
 			using namespace SwitchAndRampVertexNames;
@@ -119,11 +118,15 @@ namespace Metasound
 
 		void Execute()
 		{
+			const TArrayView<float> OutputView = AudioOut->GetOrCreateView();
+
+			const TArrayView<const float> InputView = AudioIn->GetViewOrSilence();
+
 			// Lambda is used for both pre and post trigger frames
-			auto RunRampLambda = [this](int32 StartFrame, int32 EndFrame)
+			auto RunRampLambda = [this, InputView, OutputView](int32 StartFrame, int32 EndFrame)
 			{
-				const float* InputAudio = AudioIn->GetView().GetData();
-				float* OutputAudio = AudioOut->GetOrCreateView().GetData();
+				const float* InputAudio = InputView.GetData();
+				float* OutputAudio = OutputView.GetData();
 
 				//apply the ramp offset, if it's still running
 				int32 RampSamplesLeft = NumRampSamples - RampSampleIndex;
@@ -153,7 +156,7 @@ namespace Metasound
 			TriggerIn->ExecuteBlock(
 				RunRampLambda,
 				// OnTrigger
-				[this, &RunRampLambda](int32 StartFrame, int32 EndFrame)
+				[this, &RunRampLambda, InputView](int32 StartFrame, int32 EndFrame)
 				{
 					// Only run ramp if there are samples to render out. Multiple triggers
 					// on a single frame result empty frame ranges (e.g. StartFrame == EndFrame)
@@ -161,7 +164,7 @@ namespace Metasound
 					if (EndFrame > StartFrame)
 					{
 						float RampFromValue = MostRecentOutputValue;
-						float RampToValue = AudioIn->GetView()[StartFrame];
+						float RampToValue = InputView[StartFrame];
 						DiscontinuityAmount = RampFromValue - RampToValue;
 
 						float SmoothTimeSeconds = SmoothTime->GetSeconds();

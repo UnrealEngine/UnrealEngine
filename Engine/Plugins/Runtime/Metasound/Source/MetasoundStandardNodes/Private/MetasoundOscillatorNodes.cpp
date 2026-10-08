@@ -98,7 +98,6 @@ namespace Metasound
 		{
 		}
 
-
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
 		{
 			using namespace OscillatorCommonVertexNames;
@@ -221,7 +220,6 @@ namespace Metasound
 			, GeneratorType(InGeneratorType)
 		{}
 
-
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
 		{
 			using namespace OscillatorCommonVertexNames;
@@ -243,10 +241,10 @@ namespace Metasound
 					0.f,
 					*this->BiPolar,
 					MakeArrayView(this->AudioBuffer->GetOrCreateView().GetData() + InStartFrame, NumFrames), // Not aligned.
-					MakeArrayView(this->Fm->GetView().GetData() + InStartFrame, NumFrames) // Not aligned.
+					this->Fm->GetViewOrSilence().Slice(InStartFrame, NumFrames) // Not aligned.
 				});
 			}
-		}		
+		}
 
 	private:
 		FAudioBufferReadRef Fm;
@@ -639,7 +637,7 @@ namespace Metasound
 					ClampedPulseWidth,
 					*this->BiPolar,
 					MakeArrayView(this->AudioBuffer->GetOrCreateView().GetData() + InStartFrame, NumFrames), // Not aligned.
-					MakeArrayView(this->FM->GetView().GetData() + InStartFrame, NumFrames), // Not aligned.
+					this->FM->GetViewOrSilence().Slice(InStartFrame, NumFrames), // Not aligned.
 				});
 			}
 		}
@@ -660,7 +658,6 @@ namespace Metasound
 		FAudioBufferReadRef FM;
 		FSquareGenerationTypeReadRef GeneratorType;
 	};
-
 
 	class FSquareOscilatorNode::FFactory : public FOscilatorFactoryBase
 	{

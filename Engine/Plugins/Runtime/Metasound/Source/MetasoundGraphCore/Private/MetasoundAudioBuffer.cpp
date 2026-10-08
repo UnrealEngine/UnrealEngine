@@ -14,6 +14,19 @@ DEFINE_METASOUND_DATA_TYPE(Metasound::FAudioBuffer, "Audio");
 
 namespace MetasoundAudioBufferPrivate
 {
+	// 64KB of zeros covering the largest block any graph can run, allocated on first use. Never resized, so
+	// graphs at different block sizes all read a prefix of it.
+	static TArrayView<const float> GetSilence()
+	{
+		static const Audio::FAlignedFloatBuffer Silence = []()
+		{
+			Audio::FAlignedFloatBuffer Zeros;
+			Zeros.SetNumZeroed(Metasound::FOperatorSettings::MaxNumFramesPerBlock);
+			return Zeros;
+		}();
+		return Silence;
+	}
+
 	static int32 GBufferLifetimeTableEnabled = 0;
 	static FAutoConsoleVariableRef CVarBufferLifetimeTableEnabled(
 		TEXT("au.AudioBuffer.UseTable"),
@@ -128,6 +141,19 @@ namespace Metasound
 
 		// Once a handle exists the row is the truth; inline storage is for buffers that never joined one.
 		return Handle.IsBound() ? TArrayView<const float>() : TArrayView<const float>(Buffer);
+	}
+
+	TArrayView<const float> FAudioBuffer::GetViewOrSilence() const
+	{
+		const TArrayView<const float> View = GetView();
+		if (!View.IsEmpty())
+		{
+			return View;
+		}
+
+		// Graph blocks are clamped to the silence's length. Only a hand-sized buffer can be longer.
+		ensureMsgf(NumSamples <= FOperatorSettings::MaxNumFramesPerBlock, TEXT("%d samples is longer than the silence block."), NumSamples);
+		return MetasoundAudioBufferPrivate::GetSilence().Left(FMath::Min(NumSamples, FOperatorSettings::MaxNumFramesPerBlock));
 	}
 
 	TArrayView<float> FAudioBuffer::GetOrCreateView()
@@ -265,6 +291,13 @@ namespace Metasound
 		{
 			Table->Release(Handle);
 			return;
+		}
+
+		// Inline zeros once the table is withdrawn. No new handle: Reset runs before consumer counts are set.
+		if (DeliveredTable == nullptr)
+		{
+			Handle = Audio::FAudioBufferHandle();
+			Buffer.SetNumUninitialized(NumSamples, EAllowShrinking::No);
 		}
 
 		if (!Buffer.IsEmpty())

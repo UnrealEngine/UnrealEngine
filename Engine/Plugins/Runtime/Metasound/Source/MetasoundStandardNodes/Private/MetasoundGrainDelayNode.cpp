@@ -280,7 +280,7 @@ namespace Metasound
 		const int32 LastAudioFrame = OperatorSettings.GetNumFramesPerBlock() - 1;
 		const int32 NoTrigger = OperatorSettings.GetNumFramesPerBlock() << 1;
 
-		const TArrayView<const float> InputBuffer = AudioInput->GetView();
+		const TArrayView<const float> InputBuffer = AudioInput->GetViewOrSilence();
 		const TArrayView<float> OutputBuffer = AudioOutput->GetOrCreateView();
 
 		GrainDelayProcessor.SetMaxGrains(*GrainMaxCount);

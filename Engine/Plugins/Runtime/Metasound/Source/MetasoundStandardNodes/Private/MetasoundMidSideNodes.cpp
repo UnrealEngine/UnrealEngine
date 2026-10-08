@@ -152,11 +152,21 @@ namespace Metasound
 
 			/* Generate Mid-Side Output */
 
+			// Stateless, so with both inputs absent there is nothing to write.
+			if (AudioInputLeft->GetView().IsEmpty() && AudioInputRight->GetView().IsEmpty())
+			{
+				AudioOutputMid->Zero();
+				AudioOutputSide->Zero();
+				PrevMidScale = MidScale;
+				PrevSideScale = SideScale;
+				return;
+			}
+
 			const TArrayView<float> MidOutput = AudioOutputMid->GetOrCreateView();
 			const TArrayView<float> SideOutput = AudioOutputSide->GetOrCreateView();
 
 			// Encode the signal to to MS
-			Audio::EncodeMidSide(AudioInputLeft->GetView(), AudioInputRight->GetView(), MidOutput, SideOutput);
+			Audio::EncodeMidSide(AudioInputLeft->GetViewOrSilence(), AudioInputRight->GetViewOrSilence(), MidOutput, SideOutput);
 
 			// We should now be in MS mode, now we can apply our gain scalars
 
@@ -189,7 +199,7 @@ namespace Metasound
 			const TArrayView<float> SideOutput = AudioOutputSide->GetOrCreateView();
 
 			// Encode the signal to to MS
-			Audio::EncodeMidSide(AudioInputLeft->GetView(), AudioInputRight->GetView(), MidOutput, SideOutput);
+			Audio::EncodeMidSide(AudioInputLeft->GetViewOrSilence(), AudioInputRight->GetViewOrSilence(), MidOutput, SideOutput);
 			Audio::ArrayMultiplyByConstantInPlace(MidOutput, MidScale);
 			Audio::ArrayMultiplyByConstantInPlace(SideOutput, SideScale);
 		}
@@ -251,7 +261,6 @@ namespace Metasound
 
 	// Register node
 	METASOUND_REGISTER_NODE(FMidSideEncodeNode)
-
 
 	/* Mid-Side Decoder */
 
@@ -395,29 +404,43 @@ namespace Metasound
 
 			/* Generate Mid-Side Output */
 
+			// Stateless, so with both inputs absent there is nothing to write.
+			if (AudioInputMid->GetView().IsEmpty() && AudioInputSide->GetView().IsEmpty())
+			{
+				AudioOutputLeft->Zero();
+				AudioOutputRight->Zero();
+				PrevMidScale = MidScale;
+				PrevSideScale = SideScale;
+				return;
+			}
+
+			const TArrayView<float> OutputLeftView = AudioOutputLeft->GetOrCreateView();
+			const TArrayView<float> OutputRightView = AudioOutputRight->GetOrCreateView();
+
 			// SideScale never changes quickly without MidScale also changing quickly
+			const TArrayView<const float> MidView = AudioInputMid->GetViewOrSilence();
+			const TArrayView<const float> SideView = AudioInputSide->GetViewOrSilence();
+
 			if (FMath::IsNearlyEqual(PrevMidScale, MidScale))
 			{
-				Audio::ArrayMultiplyByConstant(AudioInputMid->GetView(), MidScale, MidInBuffer);
-				Audio::ArrayMultiplyByConstant(AudioInputSide->GetView(), SideScale, SideInBuffer);
+				Audio::ArrayMultiplyByConstant(MidView, MidScale, MidInBuffer);
+				Audio::ArrayMultiplyByConstant(SideView, SideScale, SideInBuffer);
 			}
 			else
 			{
 				MidInBuffer.Reset();
-				const TArrayView<const float> AudioInputMidView = AudioInputMid->GetView();
-				MidInBuffer.Append(AudioInputMidView.GetData(), AudioInputMidView.Num());
+				MidInBuffer.Append(MidView.GetData(), MidView.Num());
 				Audio::ArrayFade(MidInBuffer, PrevMidScale, MidScale);
 				PrevMidScale = MidScale;
 
 				SideInBuffer.Reset();
-				const TArrayView<const float> AudioInputSideView = AudioInputSide->GetView();
-				SideInBuffer.Append(AudioInputSideView.GetData(), AudioInputSideView.Num());
+				SideInBuffer.Append(SideView.GetData(), SideView.Num());
 				Audio::ArrayFade(SideInBuffer, PrevSideScale, SideScale);
 				PrevSideScale = SideScale;
 			}
 
 			// Convert to L/R Signal
-			Audio::DecodeMidSide(MidInBuffer, SideInBuffer, AudioOutputLeft->GetOrCreateView(), AudioOutputRight->GetOrCreateView());
+			Audio::DecodeMidSide(MidInBuffer, SideInBuffer, OutputLeftView, OutputRightView);
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)

@@ -22,7 +22,7 @@ namespace Audio
 	* @param InXBuffer: Buffer to compute value noise on.
 	* @param InOffset: Offset each value is offset by. This is normally used to give different results when using multiple calls with the same input.
 	* @param InNumOctaves: The number of octaves (layers) to compute. Each octave has higher frequency and less amplitude.
-	* @param OutNoiseBuffer: Buffer to write the noise too. Should be as big as the input buffer.
+	* @param OutNoiseBuffer: Buffer to write the noise to. One X is read per output frame, so InXBuffer must be at least this long.
 	*/
 	SIGNALPROCESSING_API void PerlinValueNoise1DBuffer(TArrayView<const float> InXBuffer, const float InOffset, const int32 InNumOctaves, TArrayView<float> OutNoiseBuffer);
 }

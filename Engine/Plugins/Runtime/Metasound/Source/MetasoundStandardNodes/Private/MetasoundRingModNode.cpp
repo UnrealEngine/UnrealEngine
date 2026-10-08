@@ -84,7 +84,6 @@ namespace Metasound
 			return Interface;
 		}
 
-
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
 		{
 			using namespace RingModVertexNames;
@@ -113,7 +112,17 @@ namespace Metasound
 
 		void Execute()
 		{
-			Audio::ArrayMultiply(AudioInputCarrier->GetView(), AudioInputModulator->GetView(), AudioOutput->GetOrCreateView());
+			const TArrayView<const float> CarrierView = AudioInputCarrier->GetView();
+			const TArrayView<const float> ModulatorView = AudioInputModulator->GetView();
+
+			// Either operand absent is silence. Zero releases a row, or clears inline storage.
+			if (CarrierView.IsEmpty() || ModulatorView.IsEmpty())
+			{
+				AudioOutput->Zero();
+				return;
+			}
+
+			Audio::ArrayMultiply(CarrierView, ModulatorView, AudioOutput->GetOrCreateView());
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)

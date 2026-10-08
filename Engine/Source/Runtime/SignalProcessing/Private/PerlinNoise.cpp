@@ -30,7 +30,8 @@ namespace Audio
 		const float* XPtr = InXBuffer.GetData();
 		int32 Size = OutNoiseBuffer.Num();
 		
-		check(InXBuffer.Num() <= Size)
+		// The loop below reads one X per output frame, so a short input is the overrun, not a long one.
+		check(InXBuffer.Num() >= Size);
 
 		for (int32 i = 0; i < Size; ++i)
 		{
