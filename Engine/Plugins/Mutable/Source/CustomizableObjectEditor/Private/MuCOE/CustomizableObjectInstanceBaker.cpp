@@ -2,10 +2,12 @@
 
 #include "MuCOE/CustomizableObjectInstanceBaker.h"
 
+#include "Containers/Ticker.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCOE/CustomizableObjectInstanceBakingUtils.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstanceBaker)
 
@@ -106,7 +108,16 @@ void UCustomizableObjectInstanceBaker::OnInstanceUpdated(const FUpdateContext& R
 	
 	if (ensure(InstanceToBake) && InstanceToBake->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Success)
 	{
-		Bake();
+		// Update callbacks run inside a Mutable Game Thread task. Baking saves packages, and saving flushes all
+		// streaming managers, which would tick Mutable again from inside its own task. ExecuteOnGameThread runs
+		// from the engine loop, outside of Mutable.
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = MakeWeakObjectPtr(this)]()
+		{
+			if (const UCustomizableObjectInstanceBaker* Baker = WeakThis.Get())
+			{
+				Baker->Bake();
+			}
+		});
 	}
 	else
 	{

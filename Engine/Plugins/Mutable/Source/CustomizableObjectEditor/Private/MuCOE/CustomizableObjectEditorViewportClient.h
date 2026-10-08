@@ -151,7 +151,10 @@ private:
 	 * Callback executed after the instance in the editor gets updated for baking its contents.
 	 */
 	void OnInstanceForBakingUpdate(const FUpdateContext& Result);
-	
+
+	/** Asks the user for the baking configuration and bakes the already updated BakeTempInstance. */
+	void BakeUpdatedInstance();
+
 public:
 	// Callback to show / hide instance geometry data
 	void StateChangeShowGeometryData();

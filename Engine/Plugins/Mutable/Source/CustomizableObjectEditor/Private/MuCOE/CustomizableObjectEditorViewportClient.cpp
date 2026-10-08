@@ -8,6 +8,7 @@
 #include "Animation/AnimSingleNodeInstance.h"
 #include "AssetViewerSettings.h"
 #include "CanvasTypes.h"
+#include "Containers/Ticker.h"
 #include "Components/SphereReflectionCaptureComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -2066,7 +2067,20 @@ void FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate(const FU
 		BakeTempInstance = nullptr;
 		return;
 	}
-	
+
+	// See UCustomizableObjectInstanceBaker::OnInstanceUpdated.
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak()]()
+	{
+		if (const TSharedPtr<FCustomizableObjectEditorViewportClient> This = WeakThis.Pin())
+		{
+			This->BakeUpdatedInstance();
+		}
+	});
+}
+
+
+void FCustomizableObjectEditorViewportClient::BakeUpdatedInstance()
+{
 	// Let the user set some configurations at the editor level
 	if (ensure(BakeTempInstance))
 	{
@@ -2089,7 +2103,6 @@ void FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate(const FU
 	
 		BakeTempInstance = nullptr;
 	}
-
 }
 
 
