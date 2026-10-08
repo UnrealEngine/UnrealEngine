@@ -1593,6 +1593,7 @@ static bool IsJobPublishable(const FJobState& S)
 static void LogRunSummary(
 	const TArray<TUniquePtr<FJobState>>& States,
 	int32                                NumEmptyPSDBFailures,
+	int32                                NumBptPackageFailures,
 	bool                                 bDDCEnabled,
 	bool                                 bDDCFetchOnly,
 	double                               PutWaitSeconds,
@@ -1699,6 +1700,11 @@ static void LogRunSummary(
 	{
 		UE_LOGF(LogASDTool, Display,
 			"  empty.psdb: %d (AdapterFamily, ABI) pair(s) failed to produce one", NumEmptyPSDBFailures);
+	}
+	if (NumBptPackageFailures > 0)
+	{
+		UE_LOGF(LogASDTool, Display,
+			"  BPT: %d (AdapterFamily, ABI) group(s) withheld after a packaging failure", NumBptPackageFailures);
 	}
 	if (bDDCEnabled && (TotalPutRequested > 0 || TotalPutSucceeded > 0 || TotalPutFailed > 0 || TotalPutSkipped > 0) && PutWaitSeconds > 0.05)
 	{
@@ -1975,6 +1981,150 @@ static UE::Tasks::FTaskEvent ScheduleCompileJobs(
 	return JobsComplete;
 }
 
+// ================================================================================================
+// Clean-run cleanup
+// ================================================================================================
+
+// Only strictly under OutputRoot, and never the publish root, its PSDBData/, or anything containing them.
+static bool IsRemovableIntermediate(const FString& Directory, const FCompileCleanupRequest& Request)
+{
+	const FString PublishedData = Request.PublishRoot / PublishedDataDirectoryName;
+	return FPaths::IsUnderDirectory(Directory, Request.OutputRoot) && !FPaths::IsSamePath(Directory, Request.OutputRoot)
+		&& !FPaths::IsSamePath(Directory, Request.PublishRoot) && !FPaths::IsUnderDirectory(Request.PublishRoot, Directory)
+		&& !FPaths::IsUnderDirectory(Directory, PublishedData);
+}
+
+// Removes Directory and its subdirectories bottom-up, each only once empty. Returns true when Directory is gone.
+static bool RemoveEmptyDirectoryTree(const FString& Directory, bool bExpectLeftovers, FCompileCleanupResult& InOutResult)
+{
+	IFileManager& FileManager = IFileManager::Get();
+	TArray<FString> Subdirectories;
+	FileManager.FindFiles(Subdirectories, *(Directory / TEXT("*")), /*Files=*/false, /*Directories=*/true);
+	bool bChildrenRemoved = true;
+	for (const FString& Subdirectory : Subdirectories)
+	{
+		bChildrenRemoved &= RemoveEmptyDirectoryTree(Directory / Subdirectory, bExpectLeftovers, InOutResult);
+	}
+
+	FileManager.DeleteDirectory(*Directory, /*RequireExists=*/false, /*Tree=*/false);
+	if (!FileManager.DirectoryExists(*Directory))
+	{
+		++InOutResult.NumRemovedDirectories;
+		return true;
+	}
+	// A parent kept only because a child was kept is neither counted nor reported again.
+	if (bChildrenRemoved)
+	{
+		++InOutResult.NumKeptDirectories;
+		if (bExpectLeftovers)
+		{
+			UE_LOGF(LogASDTool, Verbose, "Cleanup: kept '%ls'", *Directory);
+		}
+		else
+		{
+			UE_LOGF(LogASDTool, Warning, "Cleanup: '%ls' is not empty; left in place", *Directory);
+		}
+	}
+	return false;
+}
+
+FCompileCleanupResult RemoveCompileIntermediates(const FCompileCleanupRequest& Request)
+{
+	FCompileCleanupResult Result;
+	IFileManager& FileManager = IFileManager::Get();
+
+	TArray<FString> JobDirectories;
+	TArray<FString> FamilyDirectories;
+	for (const FString& OutputPath : Request.JobOutputPaths)
+	{
+		const FString JobDirectory = FPaths::GetPath(OutputPath);
+		if (!IsRemovableIntermediate(JobDirectory, Request))
+		{
+			UE_LOGF(LogASDTool, Warning, "Cleanup: skipping '%ls' (outside the output root or inside published data)", *JobDirectory);
+			continue;
+		}
+		JobDirectories.AddUnique(JobDirectory);
+		const FString FamilyDirectory = FPaths::GetPath(JobDirectory);
+		if (IsRemovableIntermediate(FamilyDirectory, Request))
+		{
+			FamilyDirectories.AddUnique(FamilyDirectory);
+		}
+
+		if (!Request.bKeepReports)
+		{
+			// <name>.report.json plus per-pass <name>.<pass>.report.json.
+			TArray<FString> Reports;
+			FileManager.FindFiles(Reports, *(JobDirectory / (FPaths::GetCleanFilename(OutputPath) + TEXT("*.report.json"))),
+				/*Files=*/true, /*Directories=*/false);
+			for (const FString& Report : Reports)
+			{
+				if (FileManager.Delete(*(JobDirectory / Report), /*RequireExists=*/false))
+				{
+					++Result.NumRemovedReports;
+				}
+				else
+				{
+					UE_LOGF(LogASDTool, Warning, "Cleanup: could not delete '%ls'", *(JobDirectory / Report));
+				}
+			}
+		}
+	}
+
+	for (const FString& JobDirectory : JobDirectories)
+	{
+		RemoveEmptyDirectoryTree(JobDirectory, Request.bKeepReports, Result);
+	}
+	for (const FString& FamilyDirectory : FamilyDirectories)
+	{
+		// Non-tree: removed only when every ABI folder below it is gone.
+		if (FileManager.DirectoryExists(*FamilyDirectory))
+		{
+			FileManager.DeleteDirectory(*FamilyDirectory, /*RequireExists=*/false, /*Tree=*/false);
+			if (!FileManager.DirectoryExists(*FamilyDirectory))
+			{
+				++Result.NumRemovedDirectories;
+				continue;
+			}
+			// Counted only when kept for its own files; a kept ABI folder below it was counted already, so a
+			// family folder that keeps both its own files and an ABI folder counts once, through the latter.
+			TArray<FString> RemainingSubdirectories;
+			FileManager.FindFiles(RemainingSubdirectories, *(FamilyDirectory / TEXT("*")), /*Files=*/false, /*Directories=*/true);
+			if (RemainingSubdirectories.IsEmpty())
+			{
+				++Result.NumKeptDirectories;
+			}
+		}
+	}
+	// A caller-supplied temp root outside the output root is not ours to remove.
+	if (!Request.TempRoot.IsEmpty() && IsRemovableIntermediate(Request.TempRoot, Request) && FileManager.DirectoryExists(*Request.TempRoot))
+	{
+		RemoveEmptyDirectoryTree(Request.TempRoot, /*bExpectLeftovers=*/false, Result);
+	}
+
+	UE_LOGF(LogASDTool, Display, "Cleanup: removed %d folder(s) and %d report(s), kept %d folder(s) (reports kept: %ls)",
+		Result.NumRemovedDirectories, Result.NumRemovedReports, Result.NumKeptDirectories,
+		Request.bKeepReports ? TEXT("yes") : TEXT("no"));
+	return Result;
+}
+
+bool ShouldRemoveCompileIntermediates(const FCompileRunOutcome& Outcome, FString& OutSkipReason)
+{
+	if (!Outcome.bHasManifestPath)
+	{
+		OutSkipReason = TEXT("no manifest path, so there is no publish root to protect");
+	}
+	else if (Outcome.NumManifestFailures > 0)
+	{
+		OutSkipReason = TEXT("publication failed");
+	}
+	else
+	{
+		OutSkipReason.Reset();
+		return true;
+	}
+	return false;
+}
+
 /** Requires caller-prepared clean output directories; the manifest describes only this run.
  *  Baseline filtering and manifest merging are handled outside this pipeline. */
 int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipelineConfig Config)
@@ -2118,7 +2268,9 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	PutOwner.Wait();
 	const double PutWaitSeconds = FPlatformTime::Seconds() - PutWaitStart;
 	int32 NumEmptyPSDBFailures = 0;
+	int32 NumBptPackageFailures = 0;
 	int32 NumManifestFailures = 0;
+	TArray<FString> PublishedOutputPaths;
 	if (HasProfileVersionMismatch())
 	{
 		// A run that cannot publish must not leave a fresh empty.psdb behind.
@@ -2150,19 +2302,68 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 
 		FPSDBPublishConfig PublishConfig;
 		PublishConfig.ManifestPath = Config.ManifestPath;
-		PublishConfig.OutputDir = Config.OutputDir;
+		// Job inputs live under <OutputRoot>/<family>/<abi>/, so scratch in the run's temp root never overlaps one.
+		PublishConfig.ScratchRoot = Config.TempRoot / TEXT("bpt_scratch");
 		PublishConfig.SourceBuild = Config.SourceBuild;
 		PublishConfig.Identity = JobList.AppDesc;
 		PublishConfig.bWriteEmptyPSDB = Config.bWriteEmptyPSDB;
+		PublishConfig.Delivery = Config.Delivery;
 
 		const FPSDBPublishResult PublishResult = PublishCompletedJobs(PublishJobs, PublishConfig);
 		NumEmptyPSDBFailures = PublishResult.NumEmptyPSDBFailures;
+		NumBptPackageFailures = PublishResult.NumBptPackageFailures;
 		NumManifestFailures = PublishResult.bSucceeded ? 0 : 1;
+		PublishedOutputPaths = PublishResult.PublishedOutputPaths;
 	}
 
 	CleanupHostTemps(SharedSplits, States);
-	LogRunSummary(States, NumEmptyPSDBFailures, Config.bUseDDCCache, Config.bDDCFetchOnly, PutWaitSeconds,
+	LogRunSummary(States, NumEmptyPSDBFailures, NumBptPackageFailures, Config.bUseDDCCache, Config.bDDCFetchOnly, PutWaitSeconds,
 		FPlatformTime::Seconds() - RunStart);
+
+	// Published groups lose their job folders; failed and withheld groups keep their reports for -FailFile
+	// repros. Empty temp folders are pruned either way: repros use the reports, not Temp.
+	FCompileRunOutcome Outcome;
+	Outcome.NumManifestFailures = NumManifestFailures;
+	Outcome.bHasManifestPath = !Config.ManifestPath.IsEmpty();
+	FString KeepReason;
+	const bool bRemovePublished = ShouldRemoveCompileIntermediates(Outcome, KeepReason);
+	if (!Outcome.bHasManifestPath)
+	{
+		UE_LOGF(LogASDTool, Display, "Cleanup: skipped (%ls); intermediates are kept", *KeepReason);
+		return NumManifestFailures;
+	}
+
+	FCompileCleanupRequest Cleanup;
+	Cleanup.PublishRoot = FPaths::ConvertRelativePathToFull(FPaths::GetPath(Config.ManifestPath));
+	Cleanup.OutputRoot = Config.OutputDir.IsEmpty() ? Cleanup.PublishRoot : FPaths::ConvertRelativePathToFull(Config.OutputDir);
+	if (!Config.TempRoot.IsEmpty())
+	{
+		Cleanup.TempRoot = FPaths::ConvertRelativePathToFull(Config.TempRoot);
+	}
+	Cleanup.bKeepReports = Config.bKeepReports;
+	if (bRemovePublished)
+	{
+		for (const FString& OutputPath : PublishedOutputPaths)
+		{
+			Cleanup.JobOutputPaths.Add(FPaths::ConvertRelativePathToFull(OutputPath));
+		}
+	}
+	TArray<FString> KeptGroups;
+	for (const TUniquePtr<FJobState>& State : States)
+	{
+		if (!Cleanup.JobOutputPaths.Contains(FPaths::ConvertRelativePathToFull(State->Job->OutputPath)))
+		{
+			KeptGroups.AddUnique(FString::Printf(TEXT("%s/%llu"), *State->Job->AdapterFamily,
+				static_cast<unsigned long long>(State->Job->ABI)));
+		}
+	}
+	if (!KeptGroups.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Display, "Cleanup: kept the folders of %d group(s) for diagnosis (%ls): %ls",
+			KeptGroups.Num(), bRemovePublished ? TEXT("failed or withheld") : *KeepReason,
+			*FString::Join(KeptGroups, TEXT(", ")));
+	}
+	RemoveCompileIntermediates(Cleanup);
 	return NumManifestFailures;
 }
 

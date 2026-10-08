@@ -3,6 +3,7 @@
 #include "CompileInputs.h"
 
 #include "Utils/ASDHashUtils.h"
+#include "Utils/ASDToolUtil.h"
 
 #include "Hash/Blake3.h"
 
@@ -83,7 +84,8 @@ FIoHash ComputePublishFolderId(const FIoHash& CompileInputsId, const FIoHash& Ar
 
 FString MakePublishedPSDBPath(const FIoHash& CompileInputsId, const FIoHash& ArtifactId, const FString& Name)
 {
-	return FString::Printf(TEXT("PSDBData/%s/%s"), *LexToString(ComputePublishFolderId(CompileInputsId, ArtifactId)), *Name);
+	return FString::Printf(TEXT("%s/%s/%s"), PublishedDataDirectoryName,
+		*LexToString(ComputePublishFolderId(CompileInputsId, ArtifactId)), *Name);
 }
 
 } // namespace ASDTool

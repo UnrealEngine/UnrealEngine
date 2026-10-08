@@ -9,6 +9,7 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Publish/PSDBChunking.h"
 #include "S3/S3Client.h"
 #include "Setup/ASDPublishPlan.h"
 #include "Ssl.h"
@@ -62,10 +63,7 @@ static bool MakeUploadItem(const FPSDBUploadConfig& Args, const FString& FilePat
 	return true;
 }
 
-static bool LoadManifestFile(
-	const FString& FilePath,
-	TArray<uint8>& OutData,
-	ASDCore::FASDPSDBManifest& OutManifest)
+static bool LoadManifestFile(const FString& FilePath, TArray<uint8>& OutData, ASDCore::FASDPSDBManifest& OutManifest)
 {
 	FString Error;
 	if (!FFileHelper::LoadFileToArray(OutData, *FilePath))
@@ -124,7 +122,7 @@ bool SelectCompleteGroups(
 				*Entry.Path, *Entry.AdapterFamily, Entry.ABI);
 			return false;
 		}
-		const FString Name = FPaths::GetCleanFilename(Entry.Path);
+		const FString Name = ASDCore::GetASDPSDBLogicalFilename(Entry);
 		if (!(*Group)->ExpectedOutputs.Contains(Name) || Entry.CompileInputsId != (*Group)->CompileInputsId
 			|| !Entry.CompilerVersion.Equals((*Group)->CompilerVersion, ESearchCase::CaseSensitive))
 		{
@@ -269,23 +267,51 @@ bool BuildPSDBUploadPlan(const FPSDBUploadConfig& Args, FPSDBUploadPlan& OutPlan
 	}
 
 	// Never infer "already remote" from a missing local file: every new final entry must be local.
-	TSet<TTuple<FString, FIoHash>> BaselineArtifacts;
+	// A reused bpt entry implies its chunks: the remote manifest.json, uploaded last, only lists
+	// entries whose upload completed.
+	TSet<TTuple<ASDCore::EASDPSDBArtifactKind, FString, FIoHash>> BaselineArtifacts;
 	for (const ASDCore::FASDPSDBManifestEntry& Entry : Baseline.Files)
 	{
-		BaselineArtifacts.Add(MakeTuple(Entry.Path, Entry.ArtifactId));
+		BaselineArtifacts.Add(MakeTuple(Entry.Kind, Entry.Path, Entry.ArtifactId));
 	}
 	for (const ASDCore::FASDPSDBManifestEntry& Entry : FinalManifest.Files)
 	{
-		if (BaselineArtifacts.Contains(MakeTuple(Entry.Path, Entry.ArtifactId)))
+		if (BaselineArtifacts.Contains(MakeTuple(Entry.Kind, Entry.Path, Entry.ArtifactId)))
 		{
 			continue;
 		}
-		FPSDBUploadItem& Item = OutPlan.PSDBs.AddDefaulted_GetRef();
+		FPSDBUploadItem Item;
 		if (!MakeUploadItem(Args, Args.InputDir / Entry.Path, Item) || !VerifyArtifactIdentity(Item, Entry))
 		{
 			return false;
 		}
+		if (Entry.Kind != ASDCore::EASDPSDBArtifactKind::Bpt)
+		{
+			OutPlan.PSDBs.Add(MoveTemp(Item));
+			++OutPlan.NumWholeFiles;
+			continue;
+		}
+
+		// Chunk keys mirror the local package layout under the .manifest's directory, which is where the
+		// client's BuildPatchServices installer fetches them from.
+		TArray<FString> ChunkPaths;
+		if (!ListPSDBPackageChunks(Item.LocalPath, ASDCore::GetASDPSDBLogicalFilename(Entry), ChunkPaths))
+		{
+			return false;
+		}
+		OutPlan.PSDBs.Add(MoveTemp(Item));
+		++OutPlan.NumBptManifests;
+		for (const FString& ChunkPath : ChunkPaths)
+		{
+			if (!MakeUploadItem(Args, ChunkPath, OutPlan.PSDBs.AddDefaulted_GetRef()))
+			{
+				return false;
+			}
+			++OutPlan.NumBptChunks;
+		}
 	}
+	UE_LOGF(LogASDTool, Display, "uploadpsdbs: %d whole-file PSDB(s), %d bpt package(s) with %d chunk(s) to upload",
+		OutPlan.NumWholeFiles, OutPlan.NumBptManifests, OutPlan.NumBptChunks);
 	return true;
 }
 
@@ -508,8 +534,9 @@ int32 RunPSDBUpload(const FPSDBUploadConfig& Args)
 		return 1;
 	}
 
-	UE_LOGF(LogASDTool, Display, "uploadpsdbs: uploaded %d PSDB file(s) and manifest.json to s3://%ls/%ls",
-		Plan.PSDBs.Num(), *Args.Bucket, *Args.UploadPath);
+	UE_LOGF(LogASDTool, Display,
+		"uploadpsdbs: uploaded %d object(s) (%d whole-file PSDB(s), %d bpt package(s), %d chunk(s)) and manifest.json to s3://%ls/%ls",
+		Plan.PSDBs.Num(), Plan.NumWholeFiles, Plan.NumBptManifests, Plan.NumBptChunks, *Args.Bucket, *Args.UploadPath);
 
 	return 0;
 }

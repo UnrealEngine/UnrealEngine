@@ -27,6 +27,29 @@
 namespace ASDTool
 {	
 
+/** Reads -PSDBDelivery= into InOutDelivery when given. False (logged) for an unknown value. */
+static bool ParseDeliveryArg(const TCHAR* CmdLine, const TCHAR* CommandLabel, ASDCore::EPSDBDelivery& InOutDelivery, bool& bOutGiven)
+{
+	FString DeliveryText;
+	bOutGiven = FParse::Value(CmdLine, TEXT("-PSDBDelivery="), DeliveryText);
+	if (bOutGiven && !ASDCore::ParsePSDBDelivery(DeliveryText, InOutDelivery))
+	{
+		UE_LOGF(LogASDTool, Error, "%ls: unknown -PSDBDelivery=%ls (expected File or BPT)", CommandLabel, *DeliveryText);
+		return false;
+	}
+	return true;
+}
+
+bool ValidateBptManifestPathArg(bool bBptDelivery, bool bHasManifestPathArg, FString& OutError)
+{
+	if (bBptDelivery && !bHasManifestPathArg)
+	{
+		OutError = TEXT("BPT delivery requires an explicit -ManifestPath=");
+		return false;
+	}
+	return true;
+}
+
 //--------------------------------------------------------------------------------------------------
 // Shared helper: parse command-line args into FBuildCompileJobListParams.
 // Returns false on missing required fields (SODBPath, OutputDir, PluginDir) and logs an error
@@ -49,6 +72,12 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 	OutParams.bWriteEmptyPSDB = FParse::Param(CmdLine, TEXT("WriteEmptyPSDB"));
 	OutParams.bRequireSameSODB = FParse::Param(CmdLine, TEXT("RequireSameSODB"));
 	OutParams.bAllowCoverageLoss = FParse::Param(CmdLine, TEXT("AllowCoverageLoss"));
+
+	bool bDeliveryGiven = false;
+	if (!ParseDeliveryArg(CmdLine, CommandLabel, OutParams.Delivery, bDeliveryGiven))
+	{
+		return false;
+	}
 
 	if (OutParams.SODBPath.IsEmpty() || OutParams.OutputDir.IsEmpty() || OutParams.PluginDir.IsEmpty())
 	{
@@ -187,6 +216,7 @@ int32 DownloadManifest()
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
 //          [-ExistingManifest=<path>] [-WriteEmptyPSDB] [-RequireSameSODB] [-AllowCoverageLoss]
+//          [-PSDBDelivery=File|BPT]  (default File; must match a same-SODB baseline, a new SODB may switch)
 // ================================================================================================
 static bool WritePublishPlanToOutputDir(const FString& OutputDir, const FASDPublishPlan& Plan, const TCHAR* CommandLabel)
 {
@@ -251,13 +281,17 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
 //          [-ExistingManifest=<path>] [-RequireSameSODB] [-AllowCoverageLoss] [-WriteEmptyPSDB] (job-list input)
+//          [-PSDBDelivery=File|BPT] (job-list input)
 //          [-DDCCache] [-DDCFetchOnly] [-CompressChunkSize=<MB>] [-CompressLevel=Normal|Optimal2] [-NoCompress]
 //          (also writes publish_plan.json to -OutputDir)
 //          -DDCFetchOnly implies -DDCCache: cached PSOs are fetched, nothing is put.
-// Usage (JSON mode): ASDTool compilepsdbs -JobListFile=<path>
+// Usage (JSON mode): ASDTool compilepsdbs -JobListFile=<path> [-PSDBDelivery=File|BPT] (must match the job list)
 // Shared: [-CompileBackend=InProcess|Exe] [-Sequential] [-SerialMergeAndCompression]
 //         [-ParallelDiskWrite] [-NoCompress] [-UBA] [-UBABatchSize=<n>]
-//         [-ManifestPath=<path>] [-SourceBuild=<id>]
+//         [-ManifestPath=<path>] [-SourceBuild=<id>] [-KeepReports]
+//         Published groups' report folders are deleted (-KeepReports keeps the reports); failed or
+//         withheld groups keep theirs. Empty Temp/ folders are removed. A failed publish keeps every
+//         report folder.
 // ================================================================================================
 int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 {
@@ -282,6 +316,18 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 		if (FParse::Param(CmdLine, TEXT("WriteEmptyPSDB")) && !JobList.bWriteEmptyPSDB)
 		{
 			UE_LOGF(LogASDTool, Error, "compilepsdbs: -WriteEmptyPSDB conflicts with the job list; rerun setupcompilejobs with -WriteEmptyPSDB.");
+			return 1;
+		}
+		ASDCore::EPSDBDelivery RequestedDelivery = JobList.Delivery;
+		bool bDeliveryGiven = false;
+		if (!ParseDeliveryArg(CmdLine, TEXT("compilepsdbs"), RequestedDelivery, bDeliveryGiven))
+		{
+			return 1;
+		}
+		if (bDeliveryGiven && RequestedDelivery != JobList.Delivery)
+		{
+			UE_LOGF(LogASDTool, Error, "compilepsdbs: -PSDBDelivery=%ls conflicts with the job list (%ls); rerun setupcompilejobs.",
+				ASDCore::GetPSDBDeliveryName(RequestedDelivery), ASDCore::GetPSDBDeliveryName(JobList.Delivery));
 			return 1;
 		}
 		UE_LOGF(LogASDTool, Display, "compilepsdbs: loaded %d job(s) from %ls", JobList.Jobs.Num(), *JobListFile);
@@ -345,9 +391,19 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 	}
 	Config.bDDCFetchOnly = FParse::Param(CmdLine, TEXT("DDCFetchOnly"));
 	Config.bUseDDCCache = Config.bDDCFetchOnly || FParse::Param(CmdLine, TEXT("DDCCache"));
-	// This output-set choice is defined when the job list is created.
+	// These output-set choices are defined when the job list is created.
 	Config.bWriteEmptyPSDB = JobList.bWriteEmptyPSDB;
-	FParse::Value(CmdLine, TEXT("-ManifestPath="), Config.ManifestPath);
+	Config.Delivery = JobList.Delivery;
+	Config.bKeepReports = FParse::Param(CmdLine, TEXT("KeepReports"));
+	// An empty -ManifestPath= counts as absent: it would fall back to the derived path below.
+	const bool bHasManifestPathArg = FParse::Value(CmdLine, TEXT("-ManifestPath="), Config.ManifestPath)
+		&& !Config.ManifestPath.IsEmpty();
+	FString ArgError;
+	if (!ValidateBptManifestPathArg(Config.Delivery == ASDCore::EPSDBDelivery::Bpt, bHasManifestPathArg, ArgError))
+	{
+		UE_LOGF(LogASDTool, Error, "compilepsdbs: %ls", *ArgError);
+		return 1;
+	}
 	FParse::Value(CmdLine, TEXT("-OutputDir="), Config.OutputDir);
 	FParse::Value(CmdLine, TEXT("-SourceBuild="), Config.SourceBuild);
 	if (Config.ManifestPath.IsEmpty() && !JobList.Jobs.IsEmpty())

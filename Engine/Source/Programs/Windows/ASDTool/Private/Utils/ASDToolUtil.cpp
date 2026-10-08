@@ -75,6 +75,11 @@ FString MakeCompileJobTempDirectory(const FString& TempRoot, const FString& Adap
 		/ BackendName;
 }
 
+FString MakePSDBGroupKey(const FString& AdapterFamily, uint64 ABI)
+{
+	return AdapterFamily + TEXT("|") + LexToString(ABI);
+}
+
 bool LoadS3Credentials(const FString& CredentialsFile, const FString& CredentialsProfile, const TCHAR* CommandLabel,
 	UE::FS3ClientCredentials& OutCredentials)
 {

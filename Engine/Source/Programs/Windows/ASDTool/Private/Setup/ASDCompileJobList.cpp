@@ -23,6 +23,7 @@ namespace JsonFields
 	static const TCHAR* Common  = TEXT("Common");
 	static const TCHAR* Jobs    = TEXT("Jobs");
 	static const TCHAR* WriteEmptyPSDB = TEXT("WriteEmptyPSDB");
+	static const TCHAR* PSDBDelivery   = TEXT("PSDBDelivery");
 
 	// Common (application identity -- ASDCore::FApplicationDesc)
 	static const TCHAR* AppName       = TEXT("AppName");
@@ -48,6 +49,33 @@ namespace JsonFields
 	static const TCHAR* CompileInputsId   = TEXT("CompileInputsId");
 }
 
+bool ParsePSDBDelivery(const FString& Text, EPSDBDelivery& OutDelivery)
+{
+	if (Text.Equals(TEXT("File"), ESearchCase::IgnoreCase))
+	{
+		OutDelivery = EPSDBDelivery::File;
+		return true;
+	}
+	if (Text.Equals(TEXT("BPT"), ESearchCase::IgnoreCase))
+	{
+		OutDelivery = EPSDBDelivery::Bpt;
+		return true;
+	}
+	return false;
+}
+
+const TCHAR* GetPSDBDeliveryName(EPSDBDelivery Delivery)
+{
+	switch (Delivery)
+	{
+	case EPSDBDelivery::File:
+		return TEXT("File");
+	case EPSDBDelivery::Bpt:
+		return TEXT("BPT");
+	}
+	return TEXT("Unknown");
+}
+
 //--------------------------------------------------------------------------------------------------
 // Write
 //--------------------------------------------------------------------------------------------------
@@ -67,6 +95,7 @@ bool WriteASDCompileJobList(const FString& FilePath, const FASDCompileJobList& L
 	CommonObj->SetStringField(JsonFields::EngineVersion, FString::Printf(TEXT("%llu"), List.AppDesc.EngineVersion));
 	Root->SetObjectField(JsonFields::Common, CommonObj);
 	Root->SetBoolField(JsonFields::WriteEmptyPSDB, List.bWriteEmptyPSDB);
+	Root->SetStringField(JsonFields::PSDBDelivery, GetPSDBDeliveryName(List.Delivery));
 
 	TArray<TSharedPtr<FJsonValue>> JobsArray;
 	JobsArray.Reserve(List.Jobs.Num());
@@ -157,6 +186,14 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 	{
 		OutError = FString::Printf(TEXT("Compile job list '%s' is missing the '%s' field"),
 			*FilePath, JsonFields::WriteEmptyPSDB);
+		return false;
+	}
+
+	FString DeliveryText;
+	if (!Root->TryGetStringField(JsonFields::PSDBDelivery, DeliveryText) || !ParsePSDBDelivery(DeliveryText, OutList.Delivery))
+	{
+		OutError = FString::Printf(TEXT("Compile job list '%s' has a missing or unknown '%s' field (expected File or BPT)"),
+			*FilePath, JsonFields::PSDBDelivery);
 		return false;
 	}
 

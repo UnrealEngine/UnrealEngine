@@ -10,6 +10,63 @@
 namespace ASDCore
 {
 
+static const TCHAR* const BptManifestSuffix = TEXT(".manifest");
+static const TCHAR* const BptPathSuffix = TEXT(".psdb.manifest");
+
+/** JSON value for a kind. Not named LexToString: an overload in this namespace would hide the global ones. */
+static const TCHAR* GetArtifactKindName(EASDPSDBArtifactKind Kind)
+{
+	return Kind == EASDPSDBArtifactKind::Bpt ? TEXT("bpt") : TEXT("psdb");
+}
+
+static bool TryParseArtifactKind(const FString& Value, EASDPSDBArtifactKind& OutKind)
+{
+	if (Value.Equals(TEXT("psdb"), ESearchCase::CaseSensitive))
+	{
+		OutKind = EASDPSDBArtifactKind::Psdb;
+		return true;
+	}
+	if (Value.Equals(TEXT("bpt"), ESearchCase::CaseSensitive))
+	{
+		OutKind = EASDPSDBArtifactKind::Bpt;
+		return true;
+	}
+	return false;
+}
+
+/** A bpt entry's path must name '<name>.psdb.manifest'. Shared by the writer and the parser so the
+ *  rule cannot drift between them. */
+static bool HasValidKindPath(const FASDPSDBManifestEntry& Entry, FString& OutError)
+{
+	if (Entry.Kind == EASDPSDBArtifactKind::Bpt && !Entry.Path.EndsWith(BptPathSuffix, ESearchCase::IgnoreCase))
+	{
+		OutError = FString::Printf(TEXT("Manifest entry '%s' of kind bpt must end in '%s'"), *Entry.Path, BptPathSuffix);
+		return false;
+	}
+	return true;
+}
+
+/** Sizes feed disk-space checks, so a negative one is rejected. Shared by the writer and the parser. */
+static bool HasValidSizes(const FASDPSDBManifestEntry& Entry, FString& OutError)
+{
+	if (Entry.ArtifactSize < 0 || Entry.PSDBSize < 0)
+	{
+		OutError = FString::Printf(TEXT("Manifest entry '%s' has a negative artifactSize or psdbSize"), *Entry.Path);
+		return false;
+	}
+	return true;
+}
+
+FString GetASDPSDBLogicalFilename(const FASDPSDBManifestEntry& Entry)
+{
+	FString Filename = FPaths::GetCleanFilename(Entry.Path);
+	if (Entry.Kind == EASDPSDBArtifactKind::Bpt)
+	{
+		Filename.RemoveFromEnd(BptManifestSuffix, ESearchCase::IgnoreCase);
+	}
+	return Filename;
+}
+
 bool IsSafePSDBManifestPath(const FString& Path)
 {
 	// ':' covers URL schemes, drive letters, drive-relative paths and NTFS alternate data streams.
@@ -56,11 +113,16 @@ bool WriteASDPSDBManifest(const FString& FilePath, const FASDPSDBManifest& Manif
 			OutError = FString::Printf(TEXT("Manifest entry has an unsafe path: '%s'"), *Entry.Path);
 			return false;
 		}
+		if (!HasValidKindPath(Entry, OutError) || !HasValidSizes(Entry, OutError))
+		{
+			return false;
+		}
 
 		Writer->WriteObjectStart();
 		Writer->WriteValue(TEXT("adapterFamily"), Entry.AdapterFamily);
 		Writer->WriteValue(TEXT("abi"), LexToString(Entry.ABI));
 		Writer->WriteValue(TEXT("path"), Entry.Path);
+		Writer->WriteValue(TEXT("kind"), GetArtifactKindName(Entry.Kind));
 		Writer->WriteValue(TEXT("artifactSize"), Entry.ArtifactSize);
 		WriteHashField(Writer, TEXT("artifactId"), Entry.ArtifactId);
 		Writer->WriteValue(TEXT("psdbSize"), Entry.PSDBSize);
@@ -83,27 +145,9 @@ bool WriteASDPSDBManifest(const FString& FilePath, const FASDPSDBManifest& Manif
 	return SaveJsonToFile(FilePath, Json, OutError);
 }
 
-bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& OutManifest, FString& OutError)
+/** Parse everything below schemaVersion. */
+static bool ParseManifestBody(const TSharedPtr<FJsonObject>& RootObject, FASDPSDBManifest& OutManifest, FString& OutError)
 {
-	OutManifest = FASDPSDBManifest();
-
-	FMemoryReaderView Reader(MakeMemoryView(Utf8Json));
-	TSharedRef<TJsonReader<UTF8CHAR>> JsonReader = TJsonReaderFactory<UTF8CHAR>::Create(&Reader);
-
-	TSharedPtr<FJsonObject> RootObject;
-	if (!FJsonSerializer::Deserialize(JsonReader, RootObject) || !RootObject.IsValid())
-	{
-		OutError = TEXT("Could not parse manifest JSON");
-		return false;
-	}
-
-	int32 SchemaVersion = 0;
-	if (!RootObject->TryGetNumberField(TEXT("schemaVersion"), SchemaVersion) || SchemaVersion != ASDPSDBManifestVersion)
-	{
-		OutError = FString::Printf(TEXT("Manifest schema version %d, expected %d"), SchemaVersion, ASDPSDBManifestVersion);
-		return false;
-	}
-
 	if (!RootObject->TryGetStringField(TEXT("sourceBuild"), OutManifest.SourceBuild))
 	{
 		OutError = TEXT("Manifest is missing sourceBuild");
@@ -140,10 +184,25 @@ bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& Out
 
 		FASDPSDBManifestEntry& Entry = OutManifest.Files.AddDefaulted_GetRef();
 		if (!(*FileObject)->TryGetStringField(TEXT("adapterFamily"), Entry.AdapterFamily) ||
-			!(*FileObject)->TryGetStringField(TEXT("path"), Entry.Path) ||
-			!IsSafePSDBManifestPath(Entry.Path))
+			!(*FileObject)->TryGetStringField(TEXT("path"), Entry.Path))
 		{
 			OutError = TEXT("Manifest file entry is missing adapterFamily or path");
+			return false;
+		}
+		if (!IsSafePSDBManifestPath(Entry.Path))
+		{
+			OutError = FString::Printf(TEXT("Manifest entry has an unsafe path: '%s'"), *Entry.Path);
+			return false;
+		}
+
+		FString KindString;
+		if (!(*FileObject)->TryGetStringField(TEXT("kind"), KindString) || !TryParseArtifactKind(KindString, Entry.Kind))
+		{
+			OutError = FString::Printf(TEXT("Manifest entry '%s' has a missing or unknown kind"), *Entry.Path);
+			return false;
+		}
+		if (!HasValidKindPath(Entry, OutError))
+		{
 			return false;
 		}
 
@@ -157,6 +216,10 @@ bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& Out
 			!(*FileObject)->TryGetNumberField(TEXT("psdbSize"), Entry.PSDBSize))
 		{
 			OutError = FString::Printf(TEXT("Manifest entry '%s' is missing artifactSize or psdbSize"), *Entry.Path);
+			return false;
+		}
+		if (!HasValidSizes(Entry, OutError))
+		{
 			return false;
 		}
 
@@ -178,6 +241,45 @@ bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& Out
 		return false;
 	}
 
+	return true;
+}
+
+bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& OutManifest, FString& OutError)
+{
+	OutManifest = FASDPSDBManifest();
+	OutError.Reset();
+
+	FMemoryReaderView Reader(MakeMemoryView(Utf8Json));
+	TSharedRef<TJsonReader<UTF8CHAR>> JsonReader = TJsonReaderFactory<UTF8CHAR>::Create(&Reader);
+
+	TSharedPtr<FJsonObject> RootObject;
+	if (!FJsonSerializer::Deserialize(JsonReader, RootObject) || !RootObject.IsValid())
+	{
+		OutError = TEXT("Could not parse manifest JSON");
+		return false;
+	}
+
+	// A typed check keeps "3" (string) or 3.5 from passing as a version.
+	double SchemaVersionValue = 0.0;
+	if (!RootObject->HasTypedField<EJson::Number>(TEXT("schemaVersion"))
+		|| !RootObject->TryGetNumberField(TEXT("schemaVersion"), SchemaVersionValue))
+	{
+		OutError = TEXT("Manifest has a missing or invalid schemaVersion");
+		return false;
+	}
+	// Older and newer manifests are not read: builds are published by a single tool version.
+	if (SchemaVersionValue != double(ASDPSDBManifestVersion))
+	{
+		OutError = FString::Printf(TEXT("Unsupported manifest schemaVersion %g (expected %d)"),
+			SchemaVersionValue, ASDPSDBManifestVersion);
+		return false;
+	}
+
+	if (!ParseManifestBody(RootObject, OutManifest, OutError))
+	{
+		OutManifest = FASDPSDBManifest();
+		return false;
+	}
 	return true;
 }
 
@@ -222,7 +324,8 @@ bool ApplyASDPSDBManifestDelta(
 		Final = Delta;
 	}
 
-	// Distinguish seed and payload by filename; FString keys also reject case-only collisions.
+	// Distinguish seed and payload by installed filename, so a psdb and a bpt entry for the same file
+	// collide; FString keys also reject case-only collisions.
 	TSet<TTuple<FString, uint64, FString>> CoveredArtifacts;
 	TSet<FString> Paths;
 	for (const FASDPSDBManifestEntry& Entry : Final.Files)
@@ -234,11 +337,12 @@ bool ApplyASDPSDBManifestDelta(
 		}
 
 		bool bAlreadyCovered = false;
-		CoveredArtifacts.Add(MakeTuple(Entry.AdapterFamily, Entry.ABI, FPaths::GetCleanFilename(Entry.Path)), &bAlreadyCovered);
+		const FString LogicalFilename = GetASDPSDBLogicalFilename(Entry);
+		CoveredArtifacts.Add(MakeTuple(Entry.AdapterFamily, Entry.ABI, LogicalFilename), &bAlreadyCovered);
 		if (bAlreadyCovered)
 		{
 			OutError = FString::Printf(TEXT("Duplicate adapter-family/ABI/filename in final manifest: '%s' / %llu / '%s'"),
-				*Entry.AdapterFamily, Entry.ABI, *FPaths::GetCleanFilename(Entry.Path));
+				*Entry.AdapterFamily, Entry.ABI, *LogicalFilename);
 			return false;
 		}
 

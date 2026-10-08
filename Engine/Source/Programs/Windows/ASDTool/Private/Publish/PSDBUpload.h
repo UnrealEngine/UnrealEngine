@@ -38,6 +38,9 @@ struct FPSDBUploadPlan
 {
 	TArray<FPSDBUploadItem> PSDBs;
 	FPSDBUploadItem         Manifest;
+	int32                   NumWholeFiles = 0;          // kind=psdb artifacts in PSDBs
+	int32                   NumBptManifests = 0;        // kind=bpt .manifest files in PSDBs
+	int32                   NumBptChunks = 0;           // Chunks of those packages in PSDBs
 	bool                    bNothingToPublish = false;  // NoOp plan
 	bool                    bHasBaseline = false;       // Publish conditionally on the verified baseline ETag
 };

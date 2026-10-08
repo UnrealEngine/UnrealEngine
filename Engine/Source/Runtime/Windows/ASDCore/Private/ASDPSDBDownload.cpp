@@ -485,7 +485,7 @@ bool ResolvePSDBDownloadPlan(
 		{
 			continue;
 		}
-		const FString Filename = FPaths::GetCleanFilename(Entry.Path);
+		const FString Filename = GetASDPSDBLogicalFilename(Entry);
 		int32* ExistingIndex = BestEntryByFilename.Find(Filename);
 		if (ExistingIndex == nullptr || Entry.ABI > OutPlan.Manifest.Files[*ExistingIndex].ABI)
 		{
@@ -519,7 +519,7 @@ bool ResolvePSDBDownloadPlan(
 		const FASDPSDBManifestEntry& Entry = OutPlan.Manifest.Files[BestEntryByFilename[Filename]];
 		FASDPSDBDownloadArtifact& Artifact = OutPlan.Artifacts.AddDefaulted_GetRef();
 		Artifact.Entry = Entry;
-		Artifact.InstalledPath = DestinationDirectory / FPaths::GetCleanFilename(Entry.Path);
+		Artifact.InstalledPath = DestinationDirectory / Filename;
 		const FString SidecarPath = Artifact.InstalledPath + TEXT(".json");
 		FASDInstalledPSDB InstalledRecord;
 		FString SidecarError;
@@ -547,22 +547,33 @@ FASDPSDBFinalizeResult FinalizePSDBDownload(
 	{
 		return { EASDPSDBFinalizeStatus::AlreadyCurrent, FString() };
 	}
-
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-	FIoHash ArtifactId;
-	int64 ArtifactSize = 0;
-	if (!HashFileContents(DownloadedArtifactPath, ArtifactId, ArtifactSize))
+	switch (Artifact.Entry.Kind)
 	{
-		FString Error = FString::Printf(TEXT("Could not read downloaded artifact '%s' for hashing"), *DownloadedArtifactPath);
-		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *Error);
-		return { EASDPSDBFinalizeStatus::ArtifactReadFailed, MoveTemp(Error) };
+	case EASDPSDBArtifactKind::Psdb:
+	{
+		FIoHash ArtifactId;
+		int64 ArtifactSize = 0;
+		if (!HashFileContents(DownloadedArtifactPath, ArtifactId, ArtifactSize))
+		{
+			FString Error = FString::Printf(TEXT("Could not read downloaded artifact '%s' for hashing"), *DownloadedArtifactPath);
+			UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *Error);
+			return { EASDPSDBFinalizeStatus::ArtifactReadFailed, MoveTemp(Error) };
+		}
+		if ((Artifact.Entry.ArtifactSize >= 0 && ArtifactSize != Artifact.Entry.ArtifactSize) ||
+			(!Artifact.Entry.ArtifactId.IsZero() && ArtifactId != Artifact.Entry.ArtifactId))
+		{
+			FString Error = FString::Printf(TEXT("Artifact '%s' size or hash does not match the manifest"), *Artifact.Entry.Path);
+			UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *Error);
+			return { EASDPSDBFinalizeStatus::ArtifactIntegrityFailed, MoveTemp(Error) };
+		}
+		break;
 	}
-	if ((Artifact.Entry.ArtifactSize >= 0 && ArtifactSize != Artifact.Entry.ArtifactSize) ||
-		(!Artifact.Entry.ArtifactId.IsZero() && ArtifactId != Artifact.Entry.ArtifactId))
-	{
-		FString Error = FString::Printf(TEXT("Artifact '%s' size or hash does not match the manifest"), *Artifact.Entry.Path);
-		UE_LOGF(LogASDCore, Warning, "ASD download: %ls", *Error);
-		return { EASDPSDBFinalizeStatus::ArtifactIntegrityFailed, MoveTemp(Error) };
+	case EASDPSDBArtifactKind::Bpt:
+		// ArtifactId/ArtifactSize describe the .manifest, verified by the caller before BuildPatchServices
+		// used it; BPS hash-checked each chunk. The input is the reconstructed PSDB file, so the PSDBId
+		// check below closes the chain.
+		break;
 	}
 
 	if (!DecompressFileInPlace(DownloadedArtifactPath, PSDBCompressedMagic))
@@ -594,7 +605,7 @@ FASDPSDBFinalizeResult FinalizePSDBDownload(
 		UE_LOGF(LogASDCore, Warning, "ASD download: could not install artifact '%ls': %ls", *Artifact.Entry.Path, *InstallError);
 		return { EASDPSDBFinalizeStatus::InstallFailed, MoveTemp(InstallError) };
 	}
-	const FString InstalledFilename = FPaths::GetCleanFilename(Artifact.Entry.Path);
+	const FString InstalledFilename = GetASDPSDBLogicalFilename(Artifact.Entry);
 	const FString SidecarPath = Artifact.InstalledPath + TEXT(".json");
 	PlatformFile.DeleteFile(*(Plan.DestinationDirectory / TEXT("installed.json")));
 	PlatformFile.DeleteFile(*SidecarPath);
@@ -642,6 +653,13 @@ bool DownloadPSDBForLocalAdapter(
 	{
 		if (!Artifact.bUpdateRequired)
 		{
+			continue;
+		}
+		// Reconstructing a bpt package needs BuildPatchServices, which only PSDBDownloader links.
+		if (Artifact.Entry.Kind == EASDPSDBArtifactKind::Bpt)
+		{
+			UE_LOGF(LogASDCore, Warning, "ASD download: skipping '%ls': bpt payloads need PSDBDownloader", *Artifact.Entry.Path);
+			bAllArtifactsSucceeded = false;
 			continue;
 		}
 

@@ -370,6 +370,7 @@ namespace AutomationTool
 		/// <param name="compileProfileFileOverride">Compile profile file, when not the conventional one.</param>
 		/// <param name="existingManifest">Baseline used by setup to select groups and write the publication plan.</param>
 		/// <param name="ddcFetchOnly">Fetch cached PSOs from DDC but never put compiled ones.</param>
+		/// <param name="psdbDelivery">PSDB payload delivery (File or BPT), or null for ASDTool's default.</param>
 		public static DirectoryReference CompilePsdbs(
 			FileReference projectFile,
 			string cookPlatform,
@@ -383,7 +384,8 @@ namespace AutomationTool
 			DirectoryReference outputDirOverride = null,
 			FileReference compileProfileFileOverride = null,
 			FileReference existingManifest = null,
-			bool ddcFetchOnly = false)
+			bool ddcFetchOnly = false,
+			string psdbDelivery = null)
 		{
 			if (projectFile == null)
 			{
@@ -424,6 +426,10 @@ namespace AutomationTool
 			if (writeEmptyPsdb)
 			{
 				setupArgs.Add("-WriteEmptyPSDB");
+			}
+			if (!string.IsNullOrEmpty(psdbDelivery))
+			{
+				setupArgs.Add($"-PSDBDelivery={psdbDelivery}");
 			}
 
 			RunAsdTool(setupArgs);

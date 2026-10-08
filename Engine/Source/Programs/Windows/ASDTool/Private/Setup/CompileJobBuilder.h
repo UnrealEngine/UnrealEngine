@@ -34,6 +34,8 @@ struct FBuildCompileJobListParams
 	bool    bWriteEmptyPSDB = false;    // Every group also outputs empty.psdb
 	bool    bRequireSameSODB = false;   // A baseline with a different SODB is an error instead of a Replace
 	bool    bAllowCoverageLoss = false; // Allow setup to omit baseline groups when planning Replace
+	// Must match a same-SODB baseline's delivery; a new SODB (Replace) may switch.
+	ASDCore::EPSDBDelivery Delivery = ASDCore::EPSDBDelivery::File;
 };
 
 /** Discover and filter jobs, stamp compile identities, and plan publication.
@@ -61,6 +63,15 @@ bool DecidePublishPlan(
 	bool bRequireSameSODB,
 	bool bAllowCoverageLoss,
 	FASDPublishPlan& OutPlan,
+	FString& OutError);
+
+/** Fails when Action keeps baseline payloads (Update, NoOp) and one of them has another kind than
+ *  Delivery maps to (File -> "psdb", Bpt -> "bpt"), including mixed baselines. Replace keeps none, so
+ *  it passes. Seeds are "psdb" under either delivery and are ignored. */
+bool ValidateBaselineDelivery(
+	const ASDCore::FASDPSDBManifest& Baseline,
+	ASDCore::EPSDBDelivery Delivery,
+	EASDPublishAction Action,
 	FString& OutError);
 
 bool DeduplicateCompileJobs(

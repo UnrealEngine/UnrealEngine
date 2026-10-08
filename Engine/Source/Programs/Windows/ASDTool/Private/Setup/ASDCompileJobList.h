@@ -11,7 +11,21 @@ namespace ASDCore
 
 // Setup-to-compile contract; only the current schema is accepted.
 // Compile verifies SODB/DLL hashes and profile version. Upload checks CompileInputsId against the plan.
-inline constexpr int32 ASDCompileJobListVersion = 3;
+inline constexpr int32 ASDCompileJobListVersion = 4;
+
+/** How a run publishes its payloads; one value per job list. Unlike the manifest's per-entry
+ *  ASDCore::EASDPSDBArtifactKind it does not cover seeds: empty.psdb is a "psdb" entry under either. */
+enum class EPSDBDelivery : uint8
+{
+	File,  // Whole .psdb file per payload (manifest kind "psdb")
+	Bpt    // BuildPatchServices package per payload (manifest kind "bpt")
+};
+
+/** Parses "File" or "BPT" (case-insensitive). Returns false for anything else. */
+bool ParsePSDBDelivery(const FString& Text, EPSDBDelivery& OutDelivery);
+
+/** "File" or "BPT"; the job list and the -PSDBDelivery= flag use the same spelling. */
+const TCHAR* GetPSDBDeliveryName(EPSDBDelivery Delivery);
 
 /** A single PSDB compile job. OutputPath is the absolute path where the worker writes its PSDB. */
 struct FASDCompileJobItem
@@ -37,6 +51,7 @@ struct FASDCompileJobList
 {
 	FApplicationDesc           AppDesc;
 	bool                       bWriteEmptyPSDB = false;  // Adds empty.psdb to every group's output set
+	EPSDBDelivery              Delivery = EPSDBDelivery::File;
 	TArray<FASDCompileJobItem> Jobs;
 };
 

@@ -16,19 +16,30 @@ namespace ASDCore
 // Optional fields may use defaults; incompatible changes require a manifest-version bump.
 //--------------------------------------------------------------------------------------------------
 
-inline constexpr int32 ASDPSDBManifestVersion = 2;
+inline constexpr int32 ASDPSDBManifestVersion = 3;
 
-/** One published PSDB. Two identities because published and installed bytes differ under
- *  compression: ArtifactId verifies the download, PSDBId is the installed file. Equal when
- *  compression is off. */
+/** How one entry's PSDB is fetched. Serialized as "psdb" or "bpt". Set per entry, so a manifest can
+ *  mix kinds: the producer's run-level delivery setting only applies to payloads, seeds stay "psdb". */
+enum class EASDPSDBArtifactKind : uint8
+{
+	// Path is the (optionally compressed) PSDB file itself.
+	Psdb,
+	// Path is a BuildPatchServices manifest ('<name>.psdb.manifest') whose single file is the
+	// published PSDB file (optionally compressed, as for Psdb); its chunks live next to it.
+	Bpt,
+};
+
+/** One published PSDB. Two identities because published and installed bytes can differ: ArtifactId
+ *  verifies the fetched object (the PSDB file or the BPT manifest), PSDBId is the installed file. */
 struct FASDPSDBManifestEntry
 {
 	FString AdapterFamily;      // Raw runtime form, e.g. "AMD_NAVI31:gfx1100"
 	uint64  ABI = 0;            // Serialized as a decimal string -- exceeds JSON number precision
 	FString Path;               // Relative to the manifest's own directory, forward slashes
+	EASDPSDBArtifactKind Kind = EASDPSDBArtifactKind::Psdb;
 
-	int64   ArtifactSize = 0;   // Published byte count (compressed when compression is enabled)
-	FIoHash ArtifactId;         // Hash of the published bytes
+	int64   ArtifactSize = 0;   // Byte count of the fetched object at Path
+	FIoHash ArtifactId;         // Hash of the fetched object at Path
 
 	int64   PSDBSize = 0;       // Byte count after decompression; lets the client check free space
 	FIoHash PSDBId;             // Hash after decompression -- the installed identity
@@ -50,8 +61,13 @@ struct FASDPSDBManifest
 /** Return true only for a normalized relative artifact path. */
 ASDCORE_API bool IsSafePSDBManifestPath(const FString& Path);
 
+/** Installed PSDB filename for an entry, e.g. "default.psdb" for both "x/default.psdb" and
+ *  "x/default.psdb.manifest". Selection and duplicate checks key on this, not on Path. */
+ASDCORE_API FString GetASDPSDBLogicalFilename(const FASDPSDBManifestEntry& Entry);
+
 /** All of the below return true on success and populate OutError on failure. */
 ASDCORE_API bool WriteASDPSDBManifest(const FString& FilePath, const FASDPSDBManifest& Manifest, FString& OutError);
+/** Accepts only the current version. */
 ASDCORE_API bool ParseASDPSDBManifest(TConstArrayView<uint8> Utf8Json, FASDPSDBManifest& OutManifest, FString& OutError);
 
 /** (AdapterFamily, ABI) group key; FString comparison is case-insensitive. */
@@ -62,7 +78,7 @@ using FASDPSDBGroupKey = TTuple<FString, uint64>;
  *  - Baseline: same SODB required; final = baseline minus every entry in ReplacedGroups, plus the
  *    delta, keeping the baseline's identity and source build. Every delta entry must belong to
  *    ReplacedGroups.
- *  The final set is checked for unsafe paths and adapter-family/ABI/filename or full-path
+ *  The final set is checked for unsafe paths and adapter-family/ABI/logical-filename or full-path
  *  duplicates (case-insensitive), then sorted by family, ABI and path. */
 ASDCORE_API bool ApplyASDPSDBManifestDelta(
 	const FASDPSDBManifest* Baseline,

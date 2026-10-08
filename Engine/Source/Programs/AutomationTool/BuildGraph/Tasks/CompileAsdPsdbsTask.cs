@@ -61,6 +61,12 @@ namespace AutomationTool.Tasks
 		public bool DdcFetchOnly { get; set; } = false;
 
 		/// <summary>
+		/// PSDB payload delivery: File or BPT. Uses ASDTool's default (File) when empty.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string PsdbDelivery { get; set; }
+
+		/// <summary>
 		/// Write an Insights trace of the compile.
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -112,7 +118,8 @@ namespace AutomationTool.Tasks
 				_parameters.WriteEmptyPsdb,
 				traceFile,
 				string.IsNullOrEmpty(_parameters.PluginDir) ? null : ResolveDirectory(_parameters.PluginDir),
-				ddcFetchOnly: _parameters.DdcFetchOnly);
+				ddcFetchOnly: _parameters.DdcFetchOnly,
+				psdbDelivery: _parameters.PsdbDelivery);
 
 			return Task.CompletedTask;
 		}

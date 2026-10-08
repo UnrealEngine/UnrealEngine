@@ -519,12 +519,6 @@ static bool ResolveSetupAndDiscover(
 	return true;
 }
 
-// Groups and baseline coverage use the raw (family, ABI) pair.
-static FString MakeGroupKey(const FString& Family, uint64 ABI)
-{
-	return Family + TEXT("|") + LexToString(ABI);
-}
-
 /** Read and validate a baseline manifest. OutDigest hashes the exact bytes read so upload can
  *  verify it publishes against the same baseline. */
 static bool LoadBaselineManifest(
@@ -541,9 +535,11 @@ static bool LoadBaselineManifest(
 	}
 	OutDigest = FIoHash::HashBuffer(ManifestData.GetData(), ManifestData.Num());
 
+	// A schema mismatch means an older tool wrote this manifest; it needs a clean full compile.
 	if (!ASDCore::ParseASDPSDBManifest(ManifestData, OutManifest, OutError))
 	{
-		OutError = FString::Printf(TEXT("Existing manifest is invalid: %s"), *OutError);
+		OutError = FString::Printf(TEXT("Existing manifest '%s' is not a usable baseline: %s. If an older tool published it, run a clean full compile."),
+			*ManifestPath, *OutError);
 		return false;
 	}
 
@@ -624,7 +620,7 @@ static bool BuildCompileGroups(
 			PluginDllHashes.Add(Job.PluginDLL, Job.PluginDllHash);
 		}
 
-		const FString ProfileKey = Job.PluginDLL + TEXT("|") + MakeGroupKey(Job.AdapterFamily, Job.ABI);
+		const FString ProfileKey = Job.PluginDLL + TEXT("|") + MakePSDBGroupKey(Job.AdapterFamily, Job.ABI);
 		if (const uint64* CachedVersion = ProfileVersions.Find(ProfileKey))
 		{
 			Job.AppProfileVersion = *CachedVersion;
@@ -641,7 +637,7 @@ static bool BuildCompileGroups(
 			ProfileVersions.Add(ProfileKey, Job.AppProfileVersion);
 		}
 
-		GroupJobIndices.FindOrAdd(MakeGroupKey(Job.AdapterFamily, Job.ABI)).Add(JobIndex);
+		GroupJobIndices.FindOrAdd(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI)).Add(JobIndex);
 	}
 
 	for (const TPair<FString, TArray<int32>>& GroupPair : GroupJobIndices)
@@ -723,7 +719,7 @@ static bool HasSameOutputNames(const TArray<const ASDCore::FASDPSDBManifestEntry
 	TSet<FString> BaselineNames;
 	for (const ASDCore::FASDPSDBManifestEntry* Entry : Entries)
 	{
-		BaselineNames.Add(FPaths::GetCleanFilename(Entry->Path).ToLower());
+		BaselineNames.Add(ASDCore::GetASDPSDBLogicalFilename(*Entry).ToLower());
 	}
 	TSet<FString> ExpectedNames;
 	for (const FString& Name : ExpectedOutputs)
@@ -732,6 +728,44 @@ static bool HasSameOutputNames(const TArray<const ASDCore::FASDPSDBManifestEntry
 	}
 	return BaselineNames.Num() == Entries.Num() && BaselineNames.Num() == ExpectedNames.Num()
 		&& BaselineNames.Includes(ExpectedNames);
+}
+
+bool ValidateBaselineDelivery(
+	const ASDCore::FASDPSDBManifest& Baseline,
+	ASDCore::EPSDBDelivery Delivery,
+	EASDPublishAction Action,
+	FString& OutError)
+{
+	if (Action != EASDPublishAction::Update && Action != EASDPublishAction::NoOp)
+	{
+		return true;
+	}
+	const ASDCore::EASDPSDBArtifactKind RequestedKind = Delivery == ASDCore::EPSDBDelivery::Bpt
+		? ASDCore::EASDPSDBArtifactKind::Bpt
+		: ASDCore::EASDPSDBArtifactKind::Psdb;
+	int32 NumMatching = 0;
+	int32 NumOther = 0;
+	for (const ASDCore::FASDPSDBManifestEntry& Entry : Baseline.Files)
+	{
+		// Seeds are whole-file "psdb" entries under either delivery.
+		if (ASDCore::GetASDPSDBLogicalFilename(Entry).Equals(TEXT("empty.psdb"), ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+		++(Entry.Kind == RequestedKind ? NumMatching : NumOther);
+	}
+	if (NumOther == 0)
+	{
+		return true;
+	}
+	const TCHAR* DeliveryName = ASDCore::GetPSDBDeliveryName(Delivery);
+	OutError = NumMatching > 0
+		? FString::Printf(TEXT("Baseline manifest mixes PSDB deliveries (%d of %d payload(s) not %s)."),
+			NumOther, NumOther + NumMatching, DeliveryName)
+		: FString::Printf(TEXT("Baseline manifest payloads were not published with %s delivery, which this run uses."),
+			DeliveryName);
+	OutError += TEXT(" Changing the PSDB delivery needs a clean full compile or a new SODB.");
+	return false;
 }
 
 bool DecidePublishPlan(
@@ -765,12 +799,12 @@ bool DecidePublishPlan(
 		TSet<FString> NewPairs;
 		for (const FASDPublishPlanGroup& Group : Groups)
 		{
-			NewPairs.Add(MakeGroupKey(Group.AdapterFamily, Group.ABI));
+			NewPairs.Add(MakePSDBGroupKey(Group.AdapterFamily, Group.ABI));
 		}
 		TSet<FString> LostPairs;
 		for (const ASDCore::FASDPSDBManifestEntry& Entry : Baseline->Files)
 		{
-			const FString Key = MakeGroupKey(Entry.AdapterFamily, Entry.ABI);
+			const FString Key = MakePSDBGroupKey(Entry.AdapterFamily, Entry.ABI);
 			if (!NewPairs.Contains(Key))
 			{
 				LostPairs.Add(Key);
@@ -799,12 +833,12 @@ bool DecidePublishPlan(
 	TMap<FString, TArray<const ASDCore::FASDPSDBManifestEntry*>> BaselineGroups;
 	for (const ASDCore::FASDPSDBManifestEntry& Entry : Baseline->Files)
 	{
-		BaselineGroups.FindOrAdd(MakeGroupKey(Entry.AdapterFamily, Entry.ABI)).Add(&Entry);
+		BaselineGroups.FindOrAdd(MakePSDBGroupKey(Entry.AdapterFamily, Entry.ABI)).Add(&Entry);
 	}
 
 	for (const FASDPublishPlanGroup& Group : Groups)
 	{
-		const TArray<const ASDCore::FASDPSDBManifestEntry*>* Entries = BaselineGroups.Find(MakeGroupKey(Group.AdapterFamily, Group.ABI));
+		const TArray<const ASDCore::FASDPSDBManifestEntry*>* Entries = BaselineGroups.Find(MakePSDBGroupKey(Group.AdapterFamily, Group.ABI));
 		if (Entries == nullptr)
 		{
 			UE_LOGF(LogASDTool, Display, "  %ls abi %llu: compile (not in baseline)", *Group.AdapterFamily, Group.ABI);
@@ -941,17 +975,21 @@ bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJo
 	{
 		return false;
 	}
+	if (Baseline.IsSet() && !ValidateBaselineDelivery(*Baseline, EffectiveSetup.Delivery, OutPlan.Action, OutError))
+	{
+		return false;
+	}
 	OutPlan.BaselineDigest = BaselineDigest;
 
 	TSet<FString> PlannedGroupKeys;
 	for (const FASDPublishPlanGroup& Group : OutPlan.Groups)
 	{
-		PlannedGroupKeys.Add(MakeGroupKey(Group.AdapterFamily, Group.ABI));
+		PlannedGroupKeys.Add(MakePSDBGroupKey(Group.AdapterFamily, Group.ABI));
 	}
 	const int32 JobsBeforePlan = Jobs.Num();
 	Jobs.RemoveAll([&PlannedGroupKeys](const FASDCompileJobItem& Job)
 	{
-		return !PlannedGroupKeys.Contains(MakeGroupKey(Job.AdapterFamily, Job.ABI));
+		return !PlannedGroupKeys.Contains(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI));
 	});
 
 	UE_LOGF(LogASDTool, Display,
@@ -961,6 +999,7 @@ bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJo
 
 	OutJobList.AppDesc = AppDesc;
 	OutJobList.bWriteEmptyPSDB = EffectiveSetup.bWriteEmptyPSDB;
+	OutJobList.Delivery = EffectiveSetup.Delivery;
 	OutJobList.Jobs = MoveTemp(Jobs);
 	return true;
 }

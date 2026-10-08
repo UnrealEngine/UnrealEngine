@@ -5,11 +5,15 @@
 #include "Commands/ASDToolCommands.h"
 #include "Compile/CompilerContext.h"
 #include "Compile/CompileProtocol.h"
+#include "Publish/PSDBChunking.h"
 #include "Setup/CompileInputs.h"
+#include "Utils/ASDToolUtil.h"
 #include "ASDPSDBManifest.h"
 
 #include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 
 namespace ASDTool
 {
@@ -57,11 +61,6 @@ bool IsPartialResult(const FPSDBJobCounts& Counts, int32 NumWritten)
 // Groups
 //--------------------------------------------------------------------------------------------------
 
-static FString MakeGroupKey(const FPSDBPublishJob& Job)
-{
-	return Job.AdapterFamily + TEXT("|") + LexToString(Job.ABI);
-}
-
 // A (family, ABI) group publishes only when every job in it is publishable, so the manifest never
 // replaces a baseline group with an incomplete set. Returns false when one group carries different
 // CompileInputsIds, which means the job list broke the setup invariant.
@@ -71,7 +70,7 @@ static bool CollectPublishableGroups(TConstArrayView<FPSDBPublishJob> Jobs, TSet
 	TSet<FString> BlockedGroups;
 	for (const FPSDBPublishJob& Job : Jobs)
 	{
-		const FString GroupKey = MakeGroupKey(Job);
+		const FString GroupKey = MakePSDBGroupKey(Job.AdapterFamily, Job.ABI);
 		if (const FIoHash* ExistingInputsId = GroupInputs.Find(GroupKey))
 		{
 			if (*ExistingInputsId != Job.CompileInputsId)
@@ -105,170 +104,304 @@ static bool CollectPublishableGroups(TConstArrayView<FPSDBPublishJob> Jobs, TSet
 }
 
 //--------------------------------------------------------------------------------------------------
+// Publish set
+//--------------------------------------------------------------------------------------------------
+
+/** The groups still publishable and the manifest entries they publish. Entry paths are absolute until
+ *  the manifest is written, and point into the job folder (whole files, seeds) or the scratch package
+ *  (Bpt) until staging moves them. */
+struct FPublishSet
+{
+	TSet<FString> Groups;
+	TArray<ASDCore::FASDPSDBManifestEntry> Entries;
+
+	/** Drop the group and every entry it contributed (payloads and seed), so the manifest never
+	 *  publishes part of a group. */
+	void WithholdGroup(const FString& GroupKey)
+	{
+		Groups.Remove(GroupKey);
+		Entries.RemoveAll([&GroupKey](const ASDCore::FASDPSDBManifestEntry& Entry)
+		{
+			return MakePSDBGroupKey(Entry.AdapterFamily, Entry.ABI) == GroupKey;
+		});
+	}
+};
+
+static ASDCore::FASDPSDBManifestEntry MakeGroupEntry(const FPSDBPublishJob& Job)
+{
+	ASDCore::FASDPSDBManifestEntry Entry;
+	Entry.AdapterFamily = Job.AdapterFamily;
+	Entry.ABI = Job.ABI;
+	Entry.CompileInputsId = Job.CompileInputsId;
+	Entry.CompilerVersion = Job.CompilerVersion;
+	return Entry;
+}
+
+//--------------------------------------------------------------------------------------------------
 // Seeds
 //--------------------------------------------------------------------------------------------------
 
-/** Write one content-free empty.psdb per (AdapterFamily, ABI) pair, reusing a publishable job's
+/** Write one content-free empty.psdb per publishable (AdapterFamily, ABI) pair, reusing a job's
  *  metadata so the empty database shares its identity. Never compressed, so PSDBId/PSDBSize serve
- *  as both artifact and installed identity. Entries carry absolute paths; the caller makes them
- *  manifest-relative. Returns the number of pairs that failed. */
-// A group whose empty.psdb cannot be written is removed from InOutPublishableGroups so the
-// manifest never publishes a group without its seed.
-static int32 WriteEmptyPSDBs(
-	TConstArrayView<FPSDBPublishJob> Jobs,
-	TSet<FString>& InOutPublishableGroups,
-	TArray<ASDCore::FASDPSDBManifestEntry>& OutEntries)
+ *  as both artifact and installed identity. A group whose seed cannot be written is withheld.
+ *  Returns the number of pairs that failed. */
+static int32 WriteSeeds(TConstArrayView<FPSDBPublishJob> Jobs, FPublishSet& InOutSet)
 {
 	int32 NumFailed = 0;
-	TSet<FString> SeenPairs;
+	TSet<FString> SeenGroups;
 	for (const FPSDBPublishJob& Job : Jobs)
 	{
-		const FString GroupKey = MakeGroupKey(Job);
-		if (!InOutPublishableGroups.Contains(GroupKey))
-		{
-			continue;
-		}
-
+		const FString GroupKey = MakePSDBGroupKey(Job.AdapterFamily, Job.ABI);
 		bool bAlreadySeen = false;
-		SeenPairs.Add(GroupKey, &bAlreadySeen);
-		if (bAlreadySeen)
+		SeenGroups.Add(GroupKey, &bAlreadySeen);
+		if (bAlreadySeen || !InOutSet.Groups.Contains(GroupKey))
 		{
 			continue;
 		}
 
-		const FString Path = FPaths::GetPath(Job.OutputPath) / TEXT("empty.psdb");
+		const FString Path = FPaths::ConvertRelativePathToFull(FPaths::GetPath(Job.OutputPath) / TEXT("empty.psdb"));
 		FIoHash PSDBId;
 		int64   PSDBSize = 0;
-		if (!WritePSDBEntries(Path, EPSDBBackend::Sql, Job.Metadata, TConstArrayView<FPSDBEntry>()) ||
-			!ASDCore::HashFileContents(Path, PSDBId, PSDBSize))
+		if (!WritePSDBEntries(Path, EPSDBBackend::Sql, Job.Metadata, TConstArrayView<FPSDBEntry>())
+			|| !ASDCore::HashFileContents(Path, PSDBId, PSDBSize))
 		{
 			UE_LOGF(LogASDTool, Error, "  Failed to write or hash empty PSDB: %ls", *Path);
 			++NumFailed;
-			InOutPublishableGroups.Remove(GroupKey);
+			InOutSet.WithholdGroup(GroupKey);
 			continue;
 		}
+		UE_LOGF(LogASDTool, Display, "  Wrote empty PSDB: %ls (%lld bytes)", *Path, static_cast<long long>(PSDBSize));
 
-		UE_LOGF(LogASDTool, Display, "  Wrote empty PSDB: %ls (%lld bytes)",
-			*Path, static_cast<long long>(PSDBSize));
-
-		ASDCore::FASDPSDBManifestEntry& Entry = OutEntries.AddDefaulted_GetRef();
-		Entry.AdapterFamily = Job.AdapterFamily;
-		Entry.ABI          = Job.ABI;
+		ASDCore::FASDPSDBManifestEntry& Entry = InOutSet.Entries.Add_GetRef(MakeGroupEntry(Job));
+		Entry.Kind         = ASDCore::EASDPSDBArtifactKind::Psdb;
 		Entry.Path         = Path;
 		Entry.ArtifactSize = PSDBSize;
 		Entry.ArtifactId   = PSDBId;
 		Entry.PSDBSize     = PSDBSize;
 		Entry.PSDBId       = PSDBId;
-		Entry.CompileInputsId = Job.CompileInputsId;
-		Entry.CompilerVersion = Job.CompilerVersion;
 	}
 	return NumFailed;
 }
 
 //--------------------------------------------------------------------------------------------------
-// Staging
+// Payloads
 //--------------------------------------------------------------------------------------------------
 
-static FString MakeStagingPathKey(const FString& Path)
+/** File delivery: each payload is published as the file the compile wrote; staging moves it. */
+static void AddWholeFilePayloads(TConstArrayView<FPSDBPublishJob> Jobs, FPublishSet& InOutSet)
 {
-	FString Key = FPaths::ConvertRelativePathToFull(Path);
-	FPaths::NormalizeDirectoryName(Key);
-	return Key.ToLower();
-}
-
-// Moves every publishable output to its immutable PSDBData/<PublishFolderId>/<Name> location next
-// to the manifest. All destinations are checked before the first move because moves cannot be
-// rolled back. Identical artifacts from an earlier attempt are reused; differing content fails.
-// Moved-from family/ABI directories are removed once empty, without leaving the output root.
-static bool StagePublishedOutputs(
-	const FPSDBPublishConfig& Config,
-	TConstArrayView<FPSDBPublishJob> Jobs,
-	const TSet<FString>& PublishableGroups,
-	TArray<FString>& OutPublishedPaths,
-	TArray<ASDCore::FASDPSDBManifestEntry>& EmptyEntries)
-{
-	struct FStagedMove
+	for (const FPSDBPublishJob& Job : Jobs)
 	{
-		FString Source;
-		FString Destination;
-		FString* PathToUpdate = nullptr;
-		FIoHash ArtifactId;
-		int64 ArtifactSize = 0;
-		bool bReuseDestination = false;
-	};
-
-	const FString PublishRoot = FPaths::GetPath(Config.ManifestPath);
-	OutPublishedPaths.SetNum(Jobs.Num());
-	TArray<FStagedMove> Moves;
-	for (int32 JobIndex = 0; JobIndex < Jobs.Num(); ++JobIndex)
-	{
-		const FPSDBPublishJob& Job = Jobs[JobIndex];
-		if (!PublishableGroups.Contains(MakeGroupKey(Job)))
+		if (!InOutSet.Groups.Contains(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI)))
 		{
 			continue;
 		}
-		FStagedMove& Move = Moves.AddDefaulted_GetRef();
-		Move.Source = Job.OutputPath;
-		Move.Destination = PublishRoot / MakePublishedPSDBPath(
-			Job.CompileInputsId, Job.ArtifactId, FPaths::GetCleanFilename(Job.OutputPath));
-		Move.PathToUpdate = &OutPublishedPaths[JobIndex];
-		Move.ArtifactId = Job.ArtifactId;
-		Move.ArtifactSize = Job.ArtifactSize;
+		ASDCore::FASDPSDBManifestEntry& Entry = InOutSet.Entries.Add_GetRef(MakeGroupEntry(Job));
+		Entry.Kind         = ASDCore::EASDPSDBArtifactKind::Psdb;
+		Entry.Path         = FPaths::ConvertRelativePathToFull(Job.OutputPath);
+		Entry.ArtifactSize = Job.ArtifactSize;
+		Entry.ArtifactId   = Job.ArtifactId;
+		Entry.PSDBSize     = Job.PSDBSize;
+		Entry.PSDBId       = Job.PSDBId;
 	}
-	for (ASDCore::FASDPSDBManifestEntry& Entry : EmptyEntries)
+}
+
+/** Root/PSDBData/<PublishFolderId>/: the folder of a BPT package, in scratch and once published. */
+static FString MakePackageFolder(const FString& Root, const FIoHash& CompileInputsId, const FIoHash& ManifestId, const FString& ManifestName)
+{
+	return Root / FPaths::GetPath(MakePublishedPSDBPath(CompileInputsId, ManifestId, ManifestName));
+}
+
+/** BPT delivery: package each payload into PackagesRoot/<PublishFolderId>/, the folder id derived from
+ *  CompileInputsId and the .manifest hash (the entry's artifactId). A packaging failure withholds its
+ *  group. Inputs stay until DeletePackagedInputs runs after the manifest write. */
+static bool PackagePayloadsForBpt(
+	TConstArrayView<FPSDBPublishJob> Jobs,
+	const FString& ScratchRoot,
+	const FString& PackagesRoot,
+	FPublishSet& InOutSet,
+	int32& OutNumFailedGroups)
+{
+	const double StartSeconds = FPlatformTime::Seconds();
+	int32 NumPackaged = 0;
+	TSet<FString> FailedGroups;
+	for (const FPSDBPublishJob& Job : Jobs)
 	{
-		FStagedMove& Move = Moves.AddDefaulted_GetRef();
-		Move.Source = Entry.Path;
-		Move.Destination = PublishRoot / MakePublishedPSDBPath(
-			Entry.CompileInputsId, Entry.ArtifactId, FPaths::GetCleanFilename(Entry.Path));
-		Move.PathToUpdate = &Entry.Path;
-		Move.ArtifactId = Entry.ArtifactId;
-		Move.ArtifactSize = Entry.ArtifactSize;
+		const FString GroupKey = MakePSDBGroupKey(Job.AdapterFamily, Job.ABI);
+		if (!InOutSet.Groups.Contains(GroupKey) || FailedGroups.Contains(GroupKey))
+		{
+			continue;
+		}
+
+		FPSDBChunkRequest Request;
+		Request.InputFile = FPaths::ConvertRelativePathToFull(Job.OutputPath);
+		Request.InputSize = Job.ArtifactSize;
+		Request.InputId = Job.ArtifactId;
+		Request.ScratchRoot = ScratchRoot;
+		const FString ManifestName = FPaths::GetCleanFilename(Job.OutputPath) + TEXT(".manifest");
+		Request.MakePackageDirectory = [PackagesRoot, CompileInputsId = Job.CompileInputsId, ManifestName](const FIoHash& ManifestId)
+		{
+			return MakePackageFolder(PackagesRoot, CompileInputsId, ManifestId, ManifestName);
+		};
+		FPSDBChunkResult ChunkResult;
+		if (!ChunkPSDBForBpt(Request, ChunkResult))
+		{
+			UE_LOGF(LogASDTool, Error, "Group %ls: BPT packaging failed for %ls; withholding the group.", *GroupKey, *Job.OutputPath);
+			FailedGroups.Add(GroupKey);
+			continue;
+		}
+
+		ASDCore::FASDPSDBManifestEntry& Entry = InOutSet.Entries.Add_GetRef(MakeGroupEntry(Job));
+		Entry.Kind         = ASDCore::EASDPSDBArtifactKind::Bpt;
+		Entry.Path         = ChunkResult.ManifestPath;
+		Entry.ArtifactSize = ChunkResult.ManifestSize;
+		Entry.ArtifactId   = ChunkResult.ManifestId;
+		// psdbId/psdbSize stay the installed PSDB, as for whole files.
+		Entry.PSDBSize     = Job.PSDBSize;
+		Entry.PSDBId       = Job.PSDBId;
+		++NumPackaged;
 	}
 
+	for (const FString& GroupKey : FailedGroups)
+	{
+		InOutSet.WithholdGroup(GroupKey);
+	}
+	OutNumFailedGroups = FailedGroups.Num();
+	UE_LOGF(LogASDTool, Display, "BPT: packaged %d payload(s) in %.2fs (%d group(s) withheld)",
+		NumPackaged, FPlatformTime::Seconds() - StartSeconds, FailedGroups.Num());
+	if (InOutSet.Groups.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "No (family, ABI) group remains publishable after BPT packaging.");
+		return false;
+	}
+	return true;
+}
+
+/** Remove the packaged payload files. Runs after the manifest write, so a leftover only costs disk;
+ *  the end-of-run cleanup reports its folder as not empty. */
+static void DeletePackagedInputs(TConstArrayView<FPSDBPublishJob> Jobs, const TSet<FString>& Groups)
+{
+	for (const FPSDBPublishJob& Job : Jobs)
+	{
+		if (Groups.Contains(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI)) && !IFileManager::Get().Delete(*Job.OutputPath, /*RequireExists=*/true))
+		{
+			UE_LOGF(LogASDTool, Warning, "Failed to remove packaged PSDB input: %ls", *Job.OutputPath);
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------------------------
+// Staging
+//
+// Whole files (File payloads and seeds) are written next to their job in <family>/abi_N/ and moved to
+// PSDBData/<PublishFolderId>/<name> only here, because:
+//  - the folder id is derived from CompileInputsId and ArtifactId, known only once the file is written;
+//  - content-addressed paths keep uploads immutable (objects are put with IfNoneMatch), so different
+//    bytes from the same inputs get a new key instead of colliding;
+//  - only publishable groups reach PSDBData; a withheld group's compile outputs stay where they were
+//    written, its packages are discarded with the scratch.
+// BPT packages are built in scratch and moved the same way, as directories; their ArtifactId is the
+// .manifest hash. Moves are renames on one volume; a scratch on another volume (-OutputDir
+// elsewhere) is copied, never leaving a partial destination.
+// An existing whole file with the expected hash is reused, so a rerun after a failed publish
+// recovers; the compile output is then deleted, since PSDBData already holds the same bytes. An existing package directory stays an error: chunk GUIDs are random, so a rerun never
+// produces the same package, and only a stale or foreign directory can be there.
+//--------------------------------------------------------------------------------------------------
+
+struct FStagedMove
+{
+	int32   EntryIndex = INDEX_NONE;
+	FString Source;               // File (whole files) or package directory (Bpt)
+	FString Destination;
+	FIoHash ExpectedId;           // ArtifactId; an existing whole file must match it to be reused
+	int64   ExpectedSize = 0;
+	bool    bDirectory = false;
+	bool    bReuseDestination = false;
+};
+
+static TArray<FStagedMove> PlanMoves(const FString& PublishRoot, const FPublishSet& Set)
+{
+	TArray<FStagedMove> Moves;
+	for (int32 EntryIndex = 0; EntryIndex < Set.Entries.Num(); ++EntryIndex)
+	{
+		const ASDCore::FASDPSDBManifestEntry& Entry = Set.Entries[EntryIndex];
+		const FString Filename = FPaths::GetCleanFilename(Entry.Path);
+		FStagedMove& Move = Moves.AddDefaulted_GetRef();
+		Move.EntryIndex = EntryIndex;
+		Move.ExpectedId = Entry.ArtifactId;
+		Move.ExpectedSize = Entry.ArtifactSize;
+		Move.bDirectory = Entry.Kind == ASDCore::EASDPSDBArtifactKind::Bpt;
+		Move.Source = Move.bDirectory ? FPaths::GetPath(Entry.Path) : Entry.Path;
+		Move.Destination = Move.bDirectory
+			? MakePackageFolder(PublishRoot, Entry.CompileInputsId, Entry.ArtifactId, Filename)
+			: PublishRoot / MakePublishedPSDBPath(Entry.CompileInputsId, Entry.ArtifactId, Filename);
+	}
+	return Moves;
+}
+
+// Moves cannot be rolled back, so every move is checked before the first one runs.
+static bool PreflightMoves(TArrayView<FStagedMove> Moves)
+{
 	TSet<FString> Destinations;
 	for (FStagedMove& Move : Moves)
 	{
+		const FString& Source = Move.Source;
 		bool bDuplicate = false;
-		Destinations.Add(MakeStagingPathKey(Move.Destination), &bDuplicate);
+		Destinations.Add(Move.Destination.ToLower(), &bDuplicate);
 		if (bDuplicate)
 		{
-			UE_LOGF(LogASDTool, Error, "Staged PSDB destination already taken: %ls (from %ls)", *Move.Destination, *Move.Source);
+			UE_LOGF(LogASDTool, Error, "Staged PSDB destination already taken: %ls (from %ls)", *Move.Destination, *Source);
 			return false;
 		}
-		if (!FPaths::FileExists(Move.Source))
+		if (Move.bDirectory ? !FPaths::DirectoryExists(Source) : !FPaths::FileExists(Source))
 		{
-			UE_LOGF(LogASDTool, Error, "PSDB output to stage is missing: %ls", *Move.Source);
+			UE_LOGF(LogASDTool, Error, "PSDB output to stage is missing: %ls", *Source);
 			return false;
 		}
-		if (FPaths::FileExists(Move.Destination))
+		if (!Move.bDirectory && FPaths::FileExists(Move.Destination))
 		{
-			FIoHash SourceHash;
-			FIoHash DestinationHash;
-			int64 SourceSize = 0;
-			int64 DestinationSize = 0;
-			if (!ASDCore::HashFileContents(Move.Source, SourceHash, SourceSize)
-				|| !ASDCore::HashFileContents(Move.Destination, DestinationHash, DestinationSize)
-				|| SourceHash != Move.ArtifactId || SourceSize != Move.ArtifactSize
-				|| DestinationHash != Move.ArtifactId || DestinationSize != Move.ArtifactSize)
+			FIoHash ExistingId;
+			int64 ExistingSize = 0;
+			if (!ASDCore::HashFileContents(Move.Destination, ExistingId, ExistingSize)
+				|| ExistingId != Move.ExpectedId || ExistingSize != Move.ExpectedSize)
 			{
-				UE_LOGF(LogASDTool, Error, "Existing staged PSDB does not match the expected artifact: %ls (from %ls)", *Move.Destination, *Move.Source);
+				UE_LOGF(LogASDTool, Error, "Staged PSDB already exists with different content: %ls", *Move.Destination);
 				return false;
 			}
 			Move.bReuseDestination = true;
+			continue;
+		}
+		// A package directory, or a directory where a file belongs, is never reused; see above.
+		if (FPaths::DirectoryExists(Move.Destination) || (Move.bDirectory && FPaths::FileExists(Move.Destination)))
+		{
+			UE_LOGF(LogASDTool, Error, "Staged PSDB already exists (output directory not clean): %ls", *Move.Destination);
+			return false;
 		}
 	}
+	return true;
+}
 
-	TSet<FString> SourceDirectories;
-	for (FStagedMove& Move : Moves)
+static bool ApplyMoves(TConstArrayView<FStagedMove> Moves, FPublishSet& InOutSet)
+{
+	for (const FStagedMove& Move : Moves)
 	{
+		FString& Path = InOutSet.Entries[Move.EntryIndex].Path;
+		if (Move.bDirectory)
+		{
+			if (!MovePSDBPackageDirectory(Move.Destination, Move.Source))
+			{
+				return false;
+			}
+			Path = Move.Destination / FPaths::GetCleanFilename(Path);
+			continue;
+		}
 		if (Move.bReuseDestination)
 		{
-			if (MakeStagingPathKey(Move.Source) != MakeStagingPathKey(Move.Destination)
-				&& !IFileManager::Get().Delete(*Move.Source, /*RequireExists=*/true))
+			UE_LOGF(LogASDTool, Display, "Reusing staged PSDB with identical content: %ls", *Move.Destination);
+			// A job list may name the published location itself as the output; never delete that.
+			if (!FPaths::IsSamePath(Move.Source, Move.Destination) && !IFileManager::Get().Delete(*Move.Source, /*RequireExists=*/true))
 			{
-				UE_LOGF(LogASDTool, Error, "Failed to remove redundant PSDB source: %ls", *Move.Source);
-				return false;
+				UE_LOGF(LogASDTool, Warning, "Failed to remove PSDB output already staged: %ls", *Move.Source);
 			}
 		}
 		else if (!IFileManager::Get().Move(*Move.Destination, *Move.Source, /*Replace=*/false))
@@ -276,24 +409,8 @@ static bool StagePublishedOutputs(
 			UE_LOGF(LogASDTool, Error, "Failed to stage PSDB %ls -> %ls", *Move.Source, *Move.Destination);
 			return false;
 		}
-		*Move.PathToUpdate = Move.Destination;
-		SourceDirectories.Add(FPaths::GetPath(Move.Source));
+		Path = Move.Destination;
 	}
-
-	const FString OutputRoot = FPaths::ConvertRelativePathToFull(Config.OutputDir.IsEmpty() ? PublishRoot : Config.OutputDir);
-	const FString OutputRootKey = MakeStagingPathKey(OutputRoot);
-	for (const FString& SourceDirectory : SourceDirectories)
-	{
-		// Non-tree deletes fail on non-empty directories, which keeps failed outputs and reports.
-		FString Directory = FPaths::ConvertRelativePathToFull(SourceDirectory);
-		while (MakeStagingPathKey(Directory) != OutputRootKey && FPaths::IsUnderDirectory(Directory, OutputRoot)
-			&& IFileManager::Get().DeleteDirectory(*Directory, /*RequireExists=*/false, /*Tree=*/false))
-		{
-			Directory = FPaths::GetPath(Directory);
-		}
-	}
-
-	UE_LOGF(LogASDTool, Display, "Staged %d PSDB file(s) under %ls", Moves.Num(), *(PublishRoot / TEXT("PSDBData")));
 	return true;
 }
 
@@ -301,32 +418,13 @@ static bool StagePublishedOutputs(
 // Delta manifest
 //--------------------------------------------------------------------------------------------------
 
-static bool MakeManifestPathRelative(FString& Path, const FString& ManifestPath)
+/** The one source SODB of the published groups. */
+static bool ResolveManifestSODBId(TConstArrayView<FPSDBPublishJob> Jobs, const TSet<FString>& Groups, FIoHash& OutSODBId)
 {
-	if (!FPaths::MakePathRelativeTo(Path, *ManifestPath))
+	OutSODBId = FIoHash();
+	for (const FPSDBPublishJob& Job : Jobs)
 	{
-		UE_LOGF(LogASDTool, Error, "Could not make PSDB path '%ls' relative to manifest '%ls'", *Path, *ManifestPath);
-		return false;
-	}
-	Path.ReplaceInline(TEXT("\\"), TEXT("/"));
-	return true;
-}
-
-static bool WriteDeltaManifest(
-	const FPSDBPublishConfig& Config,
-	TConstArrayView<FPSDBPublishJob> Jobs,
-	TConstArrayView<FString> PublishedPaths,
-	const TSet<FString>& PublishableGroups,
-	TArray<ASDCore::FASDPSDBManifestEntry>& EmptyEntries)
-{
-	ASDCore::FASDPSDBManifest Manifest;
-	Manifest.SourceBuild = Config.SourceBuild;
-	Manifest.Identity = Config.Identity;
-	bool bManifestSODBIdSet = false;
-	for (int32 JobIndex = 0; JobIndex < Jobs.Num(); ++JobIndex)
-	{
-		const FPSDBPublishJob& Job = Jobs[JobIndex];
-		if (!PublishableGroups.Contains(MakeGroupKey(Job)))
+		if (!Groups.Contains(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI)))
 		{
 			continue;
 		}
@@ -335,41 +433,38 @@ static bool WriteDeltaManifest(
 			UE_LOGF(LogASDTool, Error, "PSDB manifest entry has no valid SODB ID: %ls", *Job.OutputPath);
 			return false;
 		}
-		ASDCore::FASDPSDBManifestEntry& Entry = Manifest.Files.AddDefaulted_GetRef();
-		Entry.AdapterFamily = Job.AdapterFamily;
-		Entry.ABI = Job.ABI;
-		// The base is the manifest FILE path: MakePathRelativeTo strips its last component.
-		Entry.Path = PublishedPaths[JobIndex];
-		if (!MakeManifestPathRelative(Entry.Path, Config.ManifestPath))
+		if (OutSODBId.IsZero())
 		{
-			return false;
+			OutSODBId = Job.SODBId;
 		}
-		Entry.ArtifactSize = Job.ArtifactSize;
-		Entry.ArtifactId = Job.ArtifactId;
-		Entry.PSDBSize = Job.PSDBSize;
-		Entry.PSDBId = Job.PSDBId;
-		Entry.CompileInputsId = Job.CompileInputsId;
-		Entry.CompilerVersion = Job.CompilerVersion;
-		if (!bManifestSODBIdSet)
-		{
-			Manifest.SODBId = Job.SODBId;
-			bManifestSODBIdSet = true;
-		}
-		else if (Manifest.SODBId != Job.SODBId)
+		else if (OutSODBId != Job.SODBId)
 		{
 			UE_LOGF(LogASDTool, Error, "PSDB manifest contains multiple source SODB IDs");
 			return false;
 		}
 	}
-	for (ASDCore::FASDPSDBManifestEntry& EmptyEntry : EmptyEntries)
+	return true;
+}
+
+static bool WriteDeltaManifest(const FPSDBPublishConfig& Config, const FIoHash& SODBId, FPublishSet& InOutSet)
+{
+	// The base is the manifest FILE path: MakePathRelativeTo strips its last component.
+	const FString ManifestPath = FPaths::ConvertRelativePathToFull(Config.ManifestPath);
+	ASDCore::FASDPSDBManifest Manifest;
+	Manifest.SourceBuild = Config.SourceBuild;
+	Manifest.Identity = Config.Identity;
+	Manifest.SODBId = SODBId;
+	for (ASDCore::FASDPSDBManifestEntry& Entry : InOutSet.Entries)
 	{
-		if (!MakeManifestPathRelative(EmptyEntry.Path, Config.ManifestPath))
+		if (!FPaths::MakePathRelativeTo(Entry.Path, *ManifestPath))
 		{
+			UE_LOGF(LogASDTool, Error, "Could not make PSDB path '%ls' relative to manifest '%ls'", *Entry.Path, *ManifestPath);
 			return false;
 		}
-		Manifest.Files.Add(MoveTemp(EmptyEntry));
+		Entry.Path.ReplaceInline(TEXT("\\"), TEXT("/"));
+		Manifest.Files.Add(Entry);
 	}
-	if (Manifest.Files.IsEmpty() || !bManifestSODBIdSet)
+	if (Manifest.Files.IsEmpty())
 	{
 		UE_LOGF(LogASDTool, Error, "No PSDBs available to publish; not writing manifest: %ls", *Config.ManifestPath);
 		return false;
@@ -392,37 +487,115 @@ FPSDBPublishResult PublishCompletedJobs(TConstArrayView<FPSDBPublishJob> Jobs, c
 {
 	FPSDBPublishResult Result;
 
-	TSet<FString> PublishableGroups;
-	if (!CollectPublishableGroups(Jobs, PublishableGroups))
+	if (Config.Delivery == ASDCore::EPSDBDelivery::Bpt && (Config.ManifestPath.IsEmpty() || Config.ScratchRoot.IsEmpty()))
+	{
+		UE_LOGF(LogASDTool, Error, "BPT delivery needs a manifest path and a scratch root; nothing is packaged without them.");
+		return Result;
+	}
+
+	FPublishSet Set;
+	if (!CollectPublishableGroups(Jobs, Set.Groups))
 	{
 		return Result;
 	}
-	if (!Jobs.IsEmpty() && PublishableGroups.IsEmpty())
+	if (Jobs.IsEmpty())
+	{
+		Result.bSucceeded = true;
+		return Result;
+	}
+	if (Set.Groups.IsEmpty())
 	{
 		UE_LOGF(LogASDTool, Error, "No (family, ABI) group is publishable; skipping empty-PSDB and manifest writes.");
 		return Result;
 	}
 
-	TArray<ASDCore::FASDPSDBManifestEntry> EmptyEntries;
 	if (Config.bWriteEmptyPSDB)
 	{
-		Result.NumEmptyPSDBFailures = WriteEmptyPSDBs(Jobs, PublishableGroups, EmptyEntries);
-		if (PublishableGroups.IsEmpty())
+		Result.NumEmptyPSDBFailures = WriteSeeds(Jobs, Set);
+		if (Set.Groups.IsEmpty())
 		{
 			UE_LOGF(LogASDTool, Error, "No (family, ABI) group remains publishable after empty-PSDB generation.");
 			return Result;
 		}
 	}
-
-	if (Jobs.IsEmpty() || Config.ManifestPath.IsEmpty())
+	if (Config.ManifestPath.IsEmpty())
 	{
 		Result.bSucceeded = true;
 		return Result;
 	}
 
-	TArray<FString> PublishedPaths;
-	Result.bSucceeded = StagePublishedOutputs(Config, Jobs, PublishableGroups, PublishedPaths, EmptyEntries)
-		&& WriteDeltaManifest(Config, Jobs, PublishedPaths, PublishableGroups, EmptyEntries);
+	const FString PublishRoot = FPaths::ConvertRelativePathToFull(FPaths::GetPath(Config.ManifestPath));
+	const bool bBpt = Config.Delivery == ASDCore::EPSDBDelivery::Bpt;
+	FString ScratchRoot;
+	FString PackagesRoot;
+	if (bBpt)
+	{
+		ScratchRoot = FPaths::ConvertRelativePathToFull(Config.ScratchRoot);
+		PackagesRoot = ScratchRoot / TEXT("packages");
+		// The scratch is tree-deleted below, so it must not hold the publish root or sit in PSDBData.
+		if (FPaths::IsUnderDirectory(PublishRoot, ScratchRoot) || FPaths::IsUnderDirectory(ScratchRoot, PublishRoot / PublishedDataDirectoryName))
+		{
+			UE_LOGF(LogASDTool, Error, "BPT scratch '%ls' overlaps the publish root '%ls'", *ScratchRoot, *PublishRoot);
+			return Result;
+		}
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bBpt)
+		{
+			// Packages left here belong to withheld groups or a failed publish; a rerun rebuilds them. Each
+			// chunk run removes its own scratch, so the root is removed only if nothing unexpected is left.
+			IFileManager::Get().DeleteDirectory(*PackagesRoot, /*RequireExists=*/false, /*Tree=*/true);
+			IFileManager::Get().DeleteDirectory(*ScratchRoot, /*RequireExists=*/false, /*Tree=*/false);
+		}
+	};
+
+	if (bBpt)
+	{
+		if (!PackagePayloadsForBpt(Jobs, ScratchRoot, PackagesRoot, Set, Result.NumBptPackageFailures))
+		{
+			return Result;
+		}
+	}
+	else
+	{
+		AddWholeFilePayloads(Jobs, Set);
+	}
+
+	// Resolved after the last withhold, so only published groups count.
+	FIoHash SODBId;
+	if (!ResolveManifestSODBId(Jobs, Set.Groups, SODBId))
+	{
+		return Result;
+	}
+
+	// A preflight failure leaves PSDBData untouched. A failed move leaves the earlier moves in PSDBData
+	// with their sources gone; a rerun reuses those whole files (see Staging). Moved packages are left
+	// orphaned: a rerun rechunks into new folder ids.
+	TArray<FStagedMove> Moves = PlanMoves(PublishRoot, Set);
+	if (!PreflightMoves(Moves) || !ApplyMoves(Moves, Set))
+	{
+		return Result;
+	}
+	UE_LOGF(LogASDTool, Display, "Staged %d PSDB artifact(s) under %ls", Moves.Num(), *(PublishRoot / PublishedDataDirectoryName));
+
+	Result.bSucceeded = WriteDeltaManifest(Config, SODBId, Set);
+	if (!Result.bSucceeded)
+	{
+		// Staged artifacts stay in PSDBData; only BPT inputs are still in their job folders.
+		return Result;
+	}
+	for (const FPSDBPublishJob& Job : Jobs)
+	{
+		if (Set.Groups.Contains(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI)))
+		{
+			Result.PublishedOutputPaths.Add(Job.OutputPath);
+		}
+	}
+	if (bBpt)
+	{
+		DeletePackagedInputs(Jobs, Set.Groups);
+	}
 	return Result;
 }
 

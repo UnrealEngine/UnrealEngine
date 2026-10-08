@@ -22,9 +22,13 @@ bool TryReadJsonHash(const TSharedPtr<FJsonObject>& Object, const TCHAR* FieldNa
 bool TryReadJsonUInt64(const TSharedPtr<FJsonObject>& Object, const TCHAR* FieldName, uint64& OutValue);
 
 inline constexpr TCHAR CompileTempDirectoryName[] = TEXT("Temp");
+// Published artifacts live in <publish root>/PSDBData/; cleanup never removes it.
+inline constexpr TCHAR PublishedDataDirectoryName[] = TEXT("PSDBData");
 
 FString SanitizeCompileTempComponent(const FString& Component);
 FString MakeCompileJobTempDirectory(const FString& TempRoot, const FString& AdapterFamily, uint64 ABI, int32 JobIndex, const TCHAR* BackendName);
+/** Key of a (family, ABI) publish group. Uses the raw family name, unlike the sanitized temp paths. */
+FString MakePSDBGroupKey(const FString& AdapterFamily, uint64 ABI);
 
 /** Load a profile from an AWS shared-credentials file. Logs an error prefixed with CommandLabel on failure. */
 bool LoadS3Credentials(const FString& CredentialsFile, const FString& CredentialsProfile, const TCHAR* CommandLabel,

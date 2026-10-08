@@ -54,7 +54,7 @@ ASDCORE_API bool DownloadPSDBManifest(
 struct FASDPSDBDownloadArtifact
 {
 	FASDPSDBManifestEntry Entry;
-	FString InstalledPath;      // DestinationDirectory / filename from Entry.Path
+	FString InstalledPath;      // DestinationDirectory / GetASDPSDBLogicalFilename(Entry)
 	bool bUpdateRequired = false;
 };
 
@@ -74,7 +74,8 @@ ASDCORE_API FString GetArtifactUrl(const FASDPSDBDownloadPlan& Plan, const FASDP
 
 /** Create DestinationDirectory if needed and resolve the artifacts compatible with the local adapter.
  *  RemoteManifest must come from DownloadPSDBManifest: its entries are trusted as already validated,
- *  and artifact URLs are built by appending entry paths to its BaseUrl. */
+ *  and artifact URLs are built by appending entry paths to its BaseUrl.
+ *  Psdb and Bpt entries compete alike: the highest ABI per logical filename wins. */
 ASDCORE_API bool ResolvePSDBDownloadPlan(
 	const FASDPSDBRemoteManifest& RemoteManifest,
 	const FApplicationDesc& ExpectedIdentity,
@@ -111,6 +112,11 @@ struct FASDPSDBFinalizeResult
 };
 
 /** Validate, install, and record one downloaded artifact, distinguishing failure stages.
+ *  Psdb: DownloadedArtifactPath is the fetched object and is checked against ArtifactId/ArtifactSize.
+ *  Bpt: ArtifactId/ArtifactSize describe the package .manifest, so the caller must have verified it
+ *  before installing; DownloadedArtifactPath is the PSDB file BuildPatchServices reconstructed.
+ *  Both kinds are then decompressed if compressed (an uncompressed file is left as is) and checked
+ *  against PSDBId/PSDBSize.
  *  Decompression modifies the input in place. Installation moves it and may delete it on failure.
  *  The caller owns cleanup of any remaining input file. */
 ASDCORE_API FASDPSDBFinalizeResult FinalizePSDBDownload(
@@ -136,7 +142,9 @@ ASDCORE_API bool ReplaceFileWithBackup(
 	const FString& SourcePath,
 	FString& OutError);
 
-/** Download and install all required artifacts. Continues after artifact failures and returns false if any fail. */
+/** Download and install all required artifacts. Continues after artifact failures and returns false if any fail.
+ *  Whole-file (psdb) entries only: a bpt entry needs BuildPatchServices, so it is skipped with a Warning and
+ *  counts as a failure. A BPT-published manifest therefore needs the PSDBDownloader plugin. */
 ASDCORE_API bool DownloadPSDBForLocalAdapter(
 	const FString& ManifestPath,
 	const FApplicationDesc& ExpectedIdentity,

@@ -7,6 +7,7 @@
 #include "ASDFiles/PSDBFile.h"
 #include "ASDCompression.h"
 #include "Compile/CompileProtocol.h"
+#include "Setup/ASDCompileJobList.h"
 #include "Tasks/Task.h"
 
 class IDistributedBuildController;
@@ -56,10 +57,13 @@ struct FCompilePSDBPipelineConfig
 	bool  bUseDDCCache = false;
 	bool  bDDCFetchOnly = false;
 	bool  bWriteEmptyPSDB = false;
+	ASDCore::EPSDBDelivery Delivery = ASDCore::EPSDBDelivery::File;
 	FString ManifestPath;
 	FString OutputDir;
 	FString SourceBuild;
 	FString TempRoot;
+	// A clean run deletes its intermediates; this keeps the per-group compile reports.
+	bool  bKeepReports = false;
 
 	bool  bSequential = false;
 	// Serialize merge and compression separately. This does not bound queued result memory.
@@ -89,6 +93,40 @@ void MarkCompileReportFatal(FCompileReport& Report, const FString& Stage, const 
 int32 RunCompilePSDBPipeline(
 	const ASDCore::FASDCompileJobList& JobList,
 	FCompilePSDBPipelineConfig Config);
+
+/** Inputs for removing a run's intermediates. All paths are absolute. */
+struct FCompileCleanupRequest
+{
+	TArray<FString> JobOutputPaths; // Jobs whose folders may go (published groups); reports sit next to it in <family>/<abi>/
+	FString OutputRoot;             // Nothing outside it is touched
+	FString TempRoot;               // Run temp root; ignored unless under OutputRoot
+	FString PublishRoot;            // Directory of manifest.json; never removed, nor is its PSDBData/
+	bool    bKeepReports = false;
+};
+
+struct FCompileCleanupResult
+{
+	int32 NumRemovedDirectories = 0;
+	int32 NumRemovedReports = 0;
+	int32 NumKeptDirectories = 0;   // Kept for their own files (reports or unexpected files); ancestors not counted
+};
+
+/** Delete the listed jobs' compile reports (unless kept), then remove their folders and the temp tree
+ *  bottom-up, a folder only once it is empty, so an unexpected file stops removal instead of being
+ *  lost. Folders of unlisted jobs are not touched. Never fails: problems are logged. */
+FCompileCleanupResult RemoveCompileIntermediates(const FCompileCleanupRequest& Request);
+
+/** End-of-run state that decides whether published groups' job folders may be removed. Failed and
+ *  withheld groups always keep theirs. */
+struct FCompileRunOutcome
+{
+	int32 NumManifestFailures = 0;   // Includes staging conflicts and missing outputs (publish fails as a whole)
+	bool  bHasManifestPath = false;  // False keeps everything: no publish root to protect
+};
+
+/** True when published groups' job folders may be removed; otherwise OutSkipReason says why every job
+ *  folder is kept. */
+bool ShouldRemoveCompileIntermediates(const FCompileRunOutcome& Outcome, FString& OutSkipReason);
 
 // Acquire (load module + find + initialize) the UBA distributed-build controller
 IDistributedBuildController* AcquireUbaController(FString& OutError);

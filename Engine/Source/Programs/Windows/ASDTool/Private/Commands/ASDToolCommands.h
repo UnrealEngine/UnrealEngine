@@ -23,4 +23,7 @@ int32 DownloadPSDBs();   // Detect local adapter, download matching PSDB from a 
 int32 DownloadManifest(); // Download and validate a public PSDB manifest
 int32 UploadPSDBs();     // Upload manifest and PSDB files to S3
 
+/** compilepsdbs: BPT needs an explicit -ManifestPath=, not the one derived from the job outputs. */
+bool ValidateBptManifestPathArg(bool bBptDelivery, bool bHasManifestPathArg, FString& OutError);
+
 } // namespace ASDTool

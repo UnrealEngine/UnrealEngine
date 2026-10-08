@@ -32,7 +32,8 @@ public class ASDTool : ModuleRules
 			"DistributedBuildInterface",
 			"UbaController",
 			"S3Client",
-			"SSL"
+			"SSL",
+			"BuildPatchServices"
 		});
 
 		bEnableExceptions = true;

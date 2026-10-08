@@ -26,6 +26,9 @@ public class ASDToolTarget : TargetRules
 
 		bCompileAgainstEngine = false;
 		bCompileAgainstCoreUObject = false;
+		// BuildPatchServices otherwise creates a UObject during module startup. ASDTool uses only binary
+		// BPS manifests, so disable the legacy UObject manifest path.
+		GlobalDefinitions.Add("BUILDPATCHSERVICES_NOUOBJECT=1");
 		bCompileAgainstApplicationCore = true;
 		bCompileICU = false;
 

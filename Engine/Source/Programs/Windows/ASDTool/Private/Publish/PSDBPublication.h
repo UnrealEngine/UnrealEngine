@@ -6,6 +6,7 @@
 #include "IO/IoHash.h"
 #include "ASDUtils.h"   // ASDCore::FApplicationDesc
 #include "ASDFiles/PSDBFile.h"
+#include "Setup/ASDCompileJobList.h"
 
 namespace ASDTool
 {
@@ -72,21 +73,31 @@ struct FPSDBPublishJob
 struct FPSDBPublishConfig
 {
 	FString ManifestPath;      // Delta manifest; its directory is the publish root
-	FString OutputDir;         // Upper bound when removing emptied family/ABI directories
+	FString ScratchRoot;       // Bpt only: run-owned, removed after publishing; must not contain the publish root or sit in PSDBData/
 	FString SourceBuild;
 	ASDCore::FApplicationDesc Identity;
 	bool    bWriteEmptyPSDB = false;
+	// Bpt: each payload becomes a package in PSDBData/<PublishFolderId>/; seeds stay whole files.
+	ASDCore::EPSDBDelivery Delivery = ASDCore::EPSDBDelivery::File;
 };
 
 struct FPSDBPublishResult
 {
 	int32 NumEmptyPSDBFailures = 0;
+	// Groups withheld because a payload could not be packaged; like seed failures, the run only fails
+	// when no group is left.
+	int32 NumBptPackageFailures = 0;
+	// OutputPath of every job in a group the manifest publishes; empty unless the manifest was written.
+	TArray<FString> PublishedOutputPaths;
 	bool  bSucceeded = false;
 };
 
-/** Publishes every group whose jobs are all publishable: writes seeds, stages outputs into
- *  PSDBData and writes the delta manifest. Fails on mixed CompileInputsIds within a group, when no
- *  group is publishable, or when staging or the manifest write fails. */
+/** Publishes every group whose jobs are all publishable: writes seeds, packages BPT payloads in
+ *  scratch, moves whole files and packages into PSDBData and writes the delta manifest. A group whose
+ *  seed or package fails is withheld entirely. An existing whole file with the expected hash is
+ *  reused; any other existing destination fails before anything moves. Fails on mixed
+ *  CompileInputsIds within a group, when no group is publishable, when Bpt lacks a manifest path or
+ *  scratch root, or when staging or the manifest write fails. */
 FPSDBPublishResult PublishCompletedJobs(TConstArrayView<FPSDBPublishJob> Jobs, const FPSDBPublishConfig& Config);
 
 } // namespace ASDTool
