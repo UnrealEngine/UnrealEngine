@@ -121,6 +121,13 @@ public:
 	/** Queries the status of the runtime generation scheduler. */
 	PCG_API EPCGRuntimeGenerationStatus GetStatus() const;
 
+	/** Whether this source has queued generation or a deferred refresh. Returns false when runtime generation is paused or disabled.
+	 * Call on the game thread. Does not predict future eligibility. */
+	PCG_API bool IsGenerationPending(IPCGGraphExecutionSource* InExecutionSource) const;
+
+	/** Returns the registered componentless runtime source, or nullptr if the component has no replacement. Call on the game thread. */
+	PCG_API UPCGRuntimeGenExecutionSource* GetOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent) const;
+
 #if WITH_EDITOR
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
 #endif
@@ -300,7 +307,6 @@ private:
 
 	void RegisterOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent);
 	void UnregisterOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent);
-	UPCGRuntimeGenExecutionSource* GetOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent);
 
 #if WITH_EDITOR
 	void RegisterGraphParameterChangedEvent(const UPCGComponent* InOriginalComponent);

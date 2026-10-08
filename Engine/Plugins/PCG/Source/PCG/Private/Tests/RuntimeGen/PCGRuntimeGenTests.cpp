@@ -13,6 +13,7 @@
 #include "Elements/PCGHiGenGridSize.h"
 #include "RuntimeGen/PCGGenSourceManager.h"
 #include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
+#include "RuntimeGen/PCGRuntimeGenScheduler.h"
 #include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreatePoints.h"
@@ -23,6 +24,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Grid/PCGGridDescriptor.h"
+#include "Misc/ScopedCVar.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
@@ -179,6 +181,68 @@ bool FPCGRuntimeGenSourceDestructionTest::RunTest(const FString&)
 		CollectGarbage(RF_NoFlags, true);
 	}
 
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGRuntimeGenPendingCellsTest, FPCGTestBaseClass, "Plugins.PCG.RuntimeGeneration.PendingCells", PCGTestsCommon::TestFlags)
+
+bool FPCGRuntimeGenPendingCellsTest::RunTest(const FString&)
+{
+	FScopedCVar<int32> GenerationLimit(TEXT("pcg.RuntimeGeneration.NumGeneratingComponents"), 1);
+	PCGTestsCommon::FRuntimeGenTestWorld Fixture;
+	ConfigurePointGraph(Fixture, FVector::ZeroVector);
+	Fixture.Start();
+
+	UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(Fixture.World.Get());
+	TestNotNull("Subsystem", Subsystem);
+	if (Subsystem == nullptr)
+	{
+		return false;
+	}
+
+	FPCGRuntimeGenScheduler* Scheduler = Subsystem->GetRuntimeGenScheduler();
+	TestNotNull("Scheduler", Scheduler);
+	if (Scheduler == nullptr)
+	{
+		return false;
+	}
+
+	Fixture.Tick();
+	TestFalse("No pending cells after registration refresh drains without a generation source", Scheduler->IsGenerationPending(Fixture.Component.Get()));
+	Fixture.SetGenerationSourceLocation(FVector::ZeroVector);
+	if (!Fixture.TickUntil(*this, TEXT("first scheduled cell"), [&Fixture]() { return !Fixture.GetLocalComponents().IsEmpty(); }))
+	{
+		return false;
+	}
+
+	TestEqual("Only one cell has been scheduled", Fixture.GetLocalComponents().Num(), 1);
+	TestTrue("Original source reports remaining queued cells without unbounded work", Scheduler->IsGenerationPending(Fixture.Component.Get()));
+	if (!Fixture.TickUntil(*this, TEXT("all cells generated"), [&Fixture]() { return HasGeneratedFourCells(Fixture); }))
+	{
+		return false;
+	}
+
+	TestFalse("Original source stops reporting pending after its queue drains", Scheduler->IsGenerationPending(Fixture.Component.Get()));
+	const TArray<UPCGComponent*> Cells = Fixture.GetLocalComponents();
+	if (Cells.Num() != 4)
+	{
+		AddError(TEXT("Expected four generated cells"));
+		return false;
+	}
+
+	UPCGComponent* RefreshedCell = Cells[0];
+	UPCGComponent* OtherCell = Cells[1];
+	TestNotNull("Refreshed cell", RefreshedCell);
+	TestNotNull("Other cell", OtherCell);
+	if (RefreshedCell == nullptr || OtherCell == nullptr)
+	{
+		return false;
+	}
+
+	Subsystem->RefreshRuntimeGenExecutionSource(RefreshedCell, EPCGChangeType::Node);
+	TestTrue("Original source includes a deferred cell refresh", Scheduler->IsGenerationPending(Fixture.Component.Get()));
+	TestTrue("Refreshed cell reports pending", Scheduler->IsGenerationPending(RefreshedCell));
+	TestFalse("Another cell does not inherit pending state", Scheduler->IsGenerationPending(OtherCell));
 	return true;
 }
 

@@ -4,22 +4,32 @@
 
 #include "PCGToolsetLibraryCore.h"
 #include "PCGComponent.h"
+#include "PCGData.h"
 #include "PCGGraph.h"
 #include "PCGGraphExecutionInspection.h"
+#include "PCGGraphExecutionRegistry.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGModule.h"
+#include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "PCGSubgraph.h"
 #include "PCGVolume.h"
 #include "PCGVolumeLite.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/DataView/PCGDataView.h"
 #include "Data/DataView/PCGDataViewData.h"
 #include "Data/DataView/PCGDataViewNativeJsonConverters.h"
+#include "Data/PCGTexture2DBaseData.h"
 #include "Elements/PCGFilterByType.h"
+#include "Graph/PCGStackContext.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSubgraphHelpers.h"
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
+#include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
+#include "RuntimeGen/PCGRuntimeGenScheduler.h"
+#include "Subsystems/PCGSubsystem.h"
 
 #include "AssetToolsModule.h"
 #include "Editor.h"
@@ -31,9 +41,13 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Builders/CubeBuilder.h"
 #include "Components/BrushComponent.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/App.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
+#include "StructUtils/InstancedStruct.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 
 namespace PCGToolset
@@ -1020,21 +1034,60 @@ bool UPCGToolset::DisconnectNodePins(UPCGNode* FromNode, const FString& FromPinL
 	return true;
 }
 
+FString UPCGToolset::GetExecutionSources(UObject* ExecutionSource)
+{
+	using namespace PCGToolsetLibrary;
+
+	const IPCGGraphExecutionSource* Source = Cast<IPCGGraphExecutionSource>(ExecutionSource);
+	if (ExecutionSource && !Source)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: ExecutionSource must implement PCGGraphExecutionSource"));
+		return {};
+	}
+
+	const IPCGGraphExecutionSource* OriginalSource = Source ? Source->GetExecutionState().GetOriginalSource() : nullptr;
+	if (Source && !OriginalSource)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: ExecutionSource has no original source"));
+		return {};
+	}
+
+	TArray<TSharedPtr<FJsonValue>> Sources;
+	for (const FPCGGraphExecutionSourceDescriptor& Descriptor : FPCGModule::GetConstGraphExecutionRegistry().GatherExecutionSources())
+	{
+		IPCGGraphExecutionSource* Candidate = Descriptor.ExecutionSource;
+		const IPCGGraphExecutionSource* CandidateOriginal = Candidate ? Candidate->GetExecutionState().GetOriginalSource() : nullptr;
+		if (!CandidateOriginal)
+		{
+			continue;
+		}
+
+		if (OriginalSource && (CandidateOriginal->GetExecutionState().GetWorld() != OriginalSource->GetExecutionState().GetWorld()
+			|| CandidateOriginal->GetExecutionState().GetGraphInstance() != OriginalSource->GetExecutionState().GetGraphInstance()))
+		{
+			continue;
+		}
+
+		TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+		Entry->SetStringField(TEXT("executionSource"), GetPathNameSafe(Cast<UObject>(Candidate)));
+		Entry->SetNumberField(TEXT("gridSize"), Candidate->GetExecutionState().GetGenerationGridSize());
+		Entry->SetStringField(TEXT("gridCoordinates"), Candidate->GetExecutionState().GetGenerationGridCoords().ToString());
+		Sources.Add(MakeShared<FJsonValueObject>(Entry));
+	}
+
+	return Json::ToJsonString(Sources);
+}
+
 FString UPCGToolset::GetNodeDataView(
-	const APCGVolume* PCGVolume,
+	UObject* ExecutionSource,
 	const UPCGNode* Node,
 	const FString& PinLabel,
 	const FString& AttributeName,
 	const int32 StartIndex,
-	const int32 EndIndex)
+	const int32 EndIndex,
+	const FString& ExecutionStack)
 {
 	using namespace PCGToolsetLibrary;
-
-	if (!PCGVolume)
-	{
-		UKismetSystemLibrary::RaiseScriptError("Error: PCGVolume not found");
-		return {};
-	}
 
 	if (!Node)
 	{
@@ -1042,17 +1095,37 @@ FString UPCGToolset::GetNodeDataView(
 		return {};
 	}
 
-	UPCGComponentBase* Component = PCGVolume->GetPCGComponentBase();
-	if (!Component)
+	IPCGGraphExecutionSource* Source = Cast<IPCGGraphExecutionSource>(ExecutionSource);
+	if (!Source)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: No PCG Component found");
+		UKismetSystemLibrary::RaiseScriptError("Error: ExecutionSource must implement PCGGraphExecutionSource");
 		return {};
 	}
 
-	const UPCGGraph* Graph = Cast<UPCGGraph>(Node->GetOuter());
+	if (UPCGComponent* Component = Cast<UPCGComponent>(Source))
+	{
+		const UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(Component->GetExecutionState().GetSubsystem());
+		const FPCGRuntimeGenScheduler* Scheduler = Subsystem ? Subsystem->GetRuntimeGenScheduler() : nullptr;
+		if (UPCGRuntimeGenExecutionSource* RuntimeSource = Scheduler ? Scheduler->GetOriginalRuntimeGenExecutionSource(Component) : nullptr)
+		{
+			Source = RuntimeSource;
+		}
+	}
+
+	const auto MakeStatus = [Source](const FString& Status, const FString& Reason)
+	{
+		TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+		Result->SetStringField(TEXT("status"), Status);
+		Result->SetStringField(TEXT("reason"), Reason);
+		Result->SetStringField(TEXT("executionSource"), GetPathNameSafe(Cast<UObject>(Source)));
+		return Result;
+	};
+
+	IPCGGraphExecutionState& ExecutionState = Source->GetExecutionState();
+	const UPCGGraph* Graph = ExecutionState.GetGraph();
 	if (!Graph)
 	{
-		UKismetSystemLibrary::RaiseScriptError("Error: No graph found on the PCG Component");
+		UKismetSystemLibrary::RaiseScriptError("Error: No graph found on the execution source");
 		return {};
 	}
 
@@ -1062,7 +1135,7 @@ FString UPCGToolset::GetNodeDataView(
 	bool bFoundInGraph = false;
 	if (!bIsInputOutputNode)
 	{
-		Graph->ForEachNodeRecursively([&](UPCGNode* GraphNode)
+		Graph->ForEachNodeRecursively([Node, &bFoundInGraph](UPCGNode* GraphNode)
 		{
 			if (GraphNode == Node)
 			{
@@ -1080,9 +1153,9 @@ FString UPCGToolset::GetNodeDataView(
 		return {};
 	}
 
-	if (EndIndex < -1)
+	if (StartIndex < 0 || EndIndex < -1 || (EndIndex != -1 && EndIndex < StartIndex))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Error: EndIndex (%d) is invalid. Use -1 for all elements or a non-negative value."), EndIndex));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Use 0 <= StartIndex <= EndIndex, or EndIndex = -1 for all remaining elements."));
 		return {};
 	}
 
@@ -1100,11 +1173,83 @@ FString UPCGToolset::GetNodeDataView(
 		return {};
 	}
 
-	// Enable inspection and get inspection data
-	FPCGGraphExecutionInspection& Inspection = Component->GetExecutionState().GetInspection();
-	if (!Inspection.IsInspecting())
+	// Do not change capture requirements midway through an execution that was compiled without them.
+	if (ExecutionState.IsGenerating() || ExecutionState.IsRefreshInProgress())
+	{
+		return Json::ToJsonString(MakeStatus(TEXT("pending"), TEXT("execution")));
+	}
+
+	UPCGSettings* Settings = Node->GetSettings();
+	if (!Settings)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Node has no settings"));
+		return {};
+	}
+
+	FPCGGraphExecutionInspection& Inspection = ExecutionState.GetInspection();
+	const bool bEnableSourceInspection = !Inspection.IsInspecting();
+	const bool bWasNodeInspecting = Settings->bIsInspecting;
+	const bool bEnableGPUInspection = Settings->ShouldExecuteOnGPU() && !bWasNodeInspecting;
+	if (bEnableSourceInspection)
 	{
 		Inspection.EnableInspection();
+	}
+
+	Settings->bIsInspecting = true;
+	if (bEnableSourceInspection || bEnableGPUInspection)
+	{
+		const auto RestoreInspectionState = [&Inspection, Settings, bEnableSourceInspection, bWasNodeInspecting]()
+		{
+			if (bEnableSourceInspection)
+			{
+				Inspection.DisableInspection();
+			}
+
+			Settings->bIsInspecting = bWasNodeInspecting;
+		};
+
+		// Match the graph editor's inspection refresh, preserving runtime scheduling and local sources.
+		if (ExecutionState.IsManagedByRuntimeGenSystem())
+		{
+			UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
+			if (!Subsystem)
+			{
+				RestoreInspectionState();
+				UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Runtime execution source has no PCG world subsystem"));
+				return {};
+			}
+
+			Subsystem->RefreshRuntimeGenExecutionSource(Source, EPCGChangeType::Node);
+		}
+		else
+		{
+			IPCGGraphExecutionState::FGenerateParams GenerateParams;
+			GenerateParams.bEvenIfAlreadyGenerated = true;
+			GenerateParams.bGenerateLocalSources = false;
+			if (ExecutionState.Generate(GenerateParams) == InvalidPCGTaskId)
+			{
+				RestoreInspectionState();
+				UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Execution source could not schedule generation for inspection"));
+				return {};
+			}
+		}
+
+		return Json::ToJsonString(MakeStatus(TEXT("pending"), TEXT("capture")));
+	}
+
+	if (ExecutionState.IsManagedByRuntimeGenSystem())
+	{
+		const UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
+		const FPCGRuntimeGenScheduler* Scheduler = Subsystem ? Subsystem->GetRuntimeGenScheduler() : nullptr;
+		if (Scheduler && Scheduler->IsGenerationPending(Source))
+		{
+			return Json::ToJsonString(MakeStatus(TEXT("pending"), TEXT("capture")));
+		}
+
+		if (!ExecutionState.IsGenerated())
+		{
+			return Json::ToJsonString(MakeStatus(TEXT("unavailable"), TEXT("Runtime capture is unavailable. Generation may be paused, disabled or not queued. Check generation range and scheduling policy.")));
+		}
 	}
 
 	using FNodeExecData = FPCGGraphExecutionInspection::FNodeExecutedNotificationData;
@@ -1113,24 +1258,36 @@ FString UPCGToolset::GetNodeDataView(
 
 	if (NodeStacks.IsEmpty())
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("No execution data for node '%s'. Inspection is now enabled - execute the graph instance via ExecuteGraphInstance and call this tool again."), 
-			*Node->GetFName().ToString()));
-		return {};
+		return Json::ToJsonString(MakeStatus(TEXT("unavailable"), TEXT("No captured execution for this node. Check execution, branching and source selection.")));
 	}
 
-	// Multiple stacks indicates node is part of a loop. Retrieving data for individual iterations is not yet supported.
-	// @todo_pcg: Support selecting a specific loop iteration via a LoopIterationIndex parameter.
-	if (NodeStacks.Num() > 1)
+	TArray<TSharedPtr<FJsonValue>> StackPaths;
+	const FNodeExecData* SelectedStack = nullptr;
+	for (const FNodeExecData& NodeStack : NodeStacks)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Node '%s' was executed %d times (inside a loop or instantiated multiple times). Per-iteration data retrieval is not yet supported."),
-			*Node->GetFName().ToString(), NodeStacks.Num()));
+		FString StackPath;
+		NodeStack.Stack.CreateStackFramePath(StackPath);
+		StackPaths.Add(MakeShared<FJsonValueString>(StackPath));
+		if (ExecutionStack == StackPath || (ExecutionStack.IsEmpty() && NodeStacks.Num() == 1))
+		{
+			SelectedStack = &NodeStack;
+		}
+	}
+
+	if (!SelectedStack && ExecutionStack.IsEmpty())
+	{
+		TSharedRef<FJsonObject> Result = MakeStatus(TEXT("selection_required"), TEXT("Select ExecutionStack for the desired node invocation."));
+		Result->SetArrayField(TEXT("executionStacks"), StackPaths);
+		return Json::ToJsonString(Result);
+	}
+
+	if (!SelectedStack)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: ExecutionStack is not present in the captured execution. Query without it to list current stacks."));
 		return {};
 	}
 
-	// Get the first stack and add the node and pin.
-	FPCGStack QueryStack = NodeStacks.CreateConstIterator()->Stack;
+	FPCGStack QueryStack = SelectedStack->Stack;
 	TArray<FPCGStackFrame>& StackFrames = QueryStack.GetStackFramesMutable();
 	StackFrames.Reserve(StackFrames.Num() + 2);
 	StackFrames.Emplace(Node);
@@ -1139,17 +1296,59 @@ FString UPCGToolset::GetNodeDataView(
 	TSharedPtr<FPCGInspectionData> InspectionData = Inspection.GetInspectionDataPtr(QueryStack);
 	if (!InspectionData || !InspectionData->Data)
 	{
-		FString ErrorMessage = FString::Printf(TEXT("Node '%s' was executed but produced no data on pin '%s'."), *Node->GetFName().ToString(), *PinLabel);
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-		return {};
+		return Json::ToJsonString(MakeStatus(TEXT("unavailable"),
+			TEXT("No inspection-cache entry for this pin. This does not establish that the output was empty.")));
 	}
 
 	const FPCGDataCollection& DataCollection = *InspectionData->Data;
 	if (DataCollection.TaggedData.IsEmpty())
 	{
-		FString ErrorMessage = FString::Printf(TEXT("Node '%s' was executed but produced no data on pin '%s'."), *Node->GetFName().ToString(), *PinLabel);
-		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
-		return {};
+		return TEXT("[]");
+	}
+
+	TArray<const UPCGData*> ReadbackData;
+	const bool bRenderingAvailable = FApp::CanEverRender();
+	const auto MakeRenderingUnavailable = [&MakeStatus]()
+	{
+		return Json::ToJsonString(MakeStatus(TEXT("unavailable"), TEXT("GPU proxy or unread texture inspection is unavailable because rendering is unavailable.")));
+	};
+
+	bool bReadbacksComplete = true;
+	for (const FPCGTaggedData& TaggedData : DataCollection.TaggedData)
+	{
+		const UPCGData* Data = TaggedData.Data.Get();
+		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data))
+		{
+			if (!bRenderingAvailable)
+			{
+				return MakeRenderingUnavailable();
+			}
+
+			const UPCGProxyForGPUData::FReadbackResult Readback = Proxy->GetCPUData(nullptr);
+			bReadbacksComplete &= Readback.bComplete;
+			Data = Readback.TaggedData.Data;
+			if (Readback.bComplete && !Data)
+			{
+				UKismetSystemLibrary::RaiseScriptError(TEXT("Error: GPU readback completed without CPU data"));
+				return {};
+			}
+		}
+		else if (const UPCGTexture2DBaseData* TextureData = Cast<UPCGTexture2DBaseData>(Data))
+		{
+			if (!bRenderingAvailable && !TextureData->IsReadbackComplete())
+			{
+				return MakeRenderingUnavailable();
+			}
+
+			bReadbacksComplete &= TextureData->RequestCPUReadback();
+		}
+
+		ReadbackData.Add(Data);
+	}
+
+	if (!bReadbacksComplete)
+	{
+		return Json::ToJsonString(MakeStatus(TEXT("pending"), TEXT("readback")));
 	}
 
 	// Serialize each data item with UPCGDataViewJsonConverter
@@ -1162,9 +1361,8 @@ FString UPCGToolset::GetNodeDataView(
 	const UPCGDataViewJsonConverter* Converter = GetDefault<UPCGDataViewJsonConverter>();
 
 	TArray<FString> SerializedItems;
-	for (const FPCGTaggedData& TaggedData : DataCollection.TaggedData)
+	for (const UPCGData* Data : ReadbackData)
 	{
-		const UPCGData* Data = TaggedData.Data.Get();
 		if (!Data)
 		{
 			continue;

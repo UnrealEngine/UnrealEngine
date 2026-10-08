@@ -302,32 +302,40 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Nodes")
 	static bool DisconnectNodePins(UPCGNode* FromNode, const FString& FromPinLabel, UPCGNode* ToNode, const FString& ToPinLabel);
 
+	/** Returns registered execution sources as JSON entries with executionSource, gridSize and gridCoordinates.
+	 * Pass a PCG component or execution source to restrict the list to its world and graph instance; omit it to list all registered sources.
+	 * Does not generate sources or load cells. Pass a returned source to GetNodeDataView.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|Data")
+	static FString GetExecutionSources(UObject* ExecutionSource = nullptr);
+
 	/**
-	 * Returns a JSON Data View of a specific node's output data from the last graph execution.
-	 * On first call, enables inspection so future ExecuteGraphInstance calls store per-node data.
-	 * If no inspection data exists, returns an error prompting re-execution.
+	 * Returns a JSON Data View of a specific node's output data from the supplied execution source.
+	 * Enables source and node inspection and requests generation when inspection is first enabled.
+	 * Runtime sources refresh through the runtime scheduler. Allow editor ticks and query again while pending;
+	 * polling does not repeatedly regenerate. GPU output is read back before serialization.
 	 *
-	 * IMPORTANT: Inspection state is shared at the graph asset level. If multiple actors use the
-	 * same graph, you MUST call this tool (and ExecuteGraphInstance) on only one actor at a time.
-	 * Wait for each call to fully complete before calling on the next actor. Concurrent calls on
-	 * actors sharing the same graph will cause a freeze.
-	 *
-	 * @param PCGVolume - The PCG Volume whose graph was executed.
+	 * @param ExecutionSource - Required object implementing PCGGraphExecutionSource, such as a PCG component or a local cell/runtime source from GetExecutionSources.
 	 * @param Node - The node whose output to inspect.
 	 * @param PinLabel - Output pin label to read. Defaults to "Out".
 	 * @param AttributeName - Filter to a single attribute/property (e.g. "$Position", "$Density", "MyCustomAttr"). Empty = all attributes.
 	 * @param StartIndex - Element range start, inclusive, 0-based. Default 0.
 	 * @param EndIndex - Element range end, exclusive. -1 means all elements (Python slice convention). Default -1.
-	 * @return JSON string with the data view contents
+	 * @param ExecutionStack - Optional stack path from a selection_required response. Selects a subgraph invocation or loop iteration.
+	 * @return JSON text: a data-view object (element_N records) or array of data views when ready; an empty array means a captured empty collection.
+	 * Otherwise an object with status, reason and executionSource: pending (capture, execution or readback), selection_required
+	 * (executionStacks list), or unavailable (no captured data; does not establish empty output).
+	 * Invalid arguments and serialization/readback failures raise script errors. Surface data need not contain point-table elements.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|Data")
+	UFUNCTION(meta = (AICallable, NonTransactableToolCall, AIAccessMode = "Write"), Category = "PCG|Data")
 	static FString GetNodeDataView(
-		const APCGVolume* PCGVolume,
+		UObject* ExecutionSource,
 		const UPCGNode* Node,
 		const FString& PinLabel = TEXT("Out"),
 		const FString& AttributeName = FString(),
 		const int32 StartIndex = 0,
-		const int32 EndIndex = -1);
+		const int32 EndIndex = -1,
+		const FString& ExecutionStack = FString());
 
 	/* --------------------------------------------------------------------------------------------------------------- */
 

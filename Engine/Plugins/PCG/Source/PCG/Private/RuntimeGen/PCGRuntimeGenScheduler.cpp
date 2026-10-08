@@ -514,6 +514,51 @@ bool FPCGRuntimeGenScheduler::IsGenerationPaused() const
 	return GenerationPauseCount > 0;
 }
 
+bool FPCGRuntimeGenScheduler::IsGenerationPending(IPCGGraphExecutionSource* InExecutionSource) const
+{
+	check(IsInGameThread());
+	if (!InExecutionSource || IsGenerationPaused() || !bRuntimeGenerationWasEnabledLastFrame)
+	{
+		return false;
+	}
+
+	const IPCGGraphExecutionState& ExecutionState = InExecutionSource->GetExecutionState();
+	IPCGGraphExecutionSource* OriginalSource = ExecutionState.GetOriginalSource();
+	if (const TObjectPtr<UPCGRuntimeGenExecutionSource>* RuntimeSource = OriginalExecutionSources.Find(Cast<UPCGComponent>(OriginalSource)))
+	{
+		OriginalSource = RuntimeSource->Get();
+	}
+
+	if (!OriginalSource)
+	{
+		return false;
+	}
+
+	if (ExecutionState.IsLocalSource())
+	{
+		const FGridGenerationKey Key(ExecutionState.GetGenerationGridSize(), ExecutionState.GetGenerationGridCoords(), OriginalSource, InExecutionSource);
+		return SourcesToGenerate.Contains(Key) || GeneratedSourcesToRemove.Contains(Key);
+	}
+
+	for (const TPair<FGridGenerationKey, double>& Entry : SourcesToGenerate)
+	{
+		if (Entry.Key.GetOriginalSource() == OriginalSource)
+		{
+			return true;
+		}
+	}
+
+	for (const FGridGenerationKey& Key : GeneratedSourcesToRemove)
+	{
+		if (Key.GetOriginalSource() == OriginalSource)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 EPCGRuntimeGenerationStatus FPCGRuntimeGenScheduler::GetStatus() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::GetStatus);
@@ -2790,9 +2835,10 @@ void FPCGRuntimeGenScheduler::UnregisterOriginalRuntimeGenExecutionSource(UPCGCo
 	}
 }
 
-UPCGRuntimeGenExecutionSource* FPCGRuntimeGenScheduler::GetOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent)
+UPCGRuntimeGenExecutionSource* FPCGRuntimeGenScheduler::GetOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent) const
 {
-	if (TObjectPtr<UPCGRuntimeGenExecutionSource>* FoundOriginalSource = OriginalExecutionSources.Find(InOriginalComponent); FoundOriginalSource)
+	check(IsInGameThread());
+	if (const TObjectPtr<UPCGRuntimeGenExecutionSource>* FoundOriginalSource = OriginalExecutionSources.Find(InOriginalComponent); FoundOriginalSource)
 	{
 		return *FoundOriginalSource;
 	}
