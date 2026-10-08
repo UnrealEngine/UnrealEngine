@@ -52,6 +52,7 @@ struct FCompileReport
 };
 
 bool WriteCompileReport(const FString& Path, const FCompileReport& Report);
+bool ParseCompileReport(TConstArrayView<uint8> Utf8, FCompileReport& OutReport, FString& OutError);
 bool ReadCompileReport(const FString& Path, FCompileReport& OutReport, FString& OutError);
 // Validate data even for a fatal worker so genuine per-PSO diagnostics can be preserved.
 bool ValidateCompileReportData(const FCompileReport& Report, const FString& ExpectedRequestId,

@@ -29,6 +29,8 @@ public:
 	virtual FString CreateUniqueFilePath() override final;
 	virtual bool SupportsVirtualFiles() const override final;
 	virtual FString GetSharedInputVirtualFileRoot() const override final;
+	virtual void SaveDiagnosticSnapshot() override final;
+	virtual const FLogCategoryBase* GetLogCategory() const override final;
 	virtual bool IsJobBatchingEnabled() const override final;
 	virtual TSharedPtr<void> CreateSharedInputReleaseHandle(const FString& VirtualPath) override final;
 	virtual TFuture<FDistributedBuildTaskResult> EnqueueTask(const FTaskCommandData& CommandData) override final;
@@ -41,8 +43,12 @@ public:
 	const FString& GetDebugInfoPath() const { return DebugInfoPath; }
 
 	// Queue of tasks submitted by the engine, but not yet dispatched to the controller.
-	TQueue<FDistributedBuildTask*, EQueueMode::Spsc> PendingRequestedCompilationTasks;
+	// Mpsc to allow feeding tasks from multiple unrelated sources.
+	TQueue<FDistributedBuildTask*, EQueueMode::Mpsc> PendingRequestedCompilationTasks;
 	std::atomic<uint32> PendingRequestedCompilationCount;
+
+	// Consumer-facing trace snapshot request, serviced by the job processor on its own thread.
+	std::atomic<bool> bTraceSnapshotRequested = false;
 
 	// Event used to wake the FUbaJobProcessor instance when new tasks are available or a shutdown is requested (the instance will block on this event when out of work)
 	FEventRef ProcessorWakeEvent;

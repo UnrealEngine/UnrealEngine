@@ -360,66 +360,103 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 	FString InputFileName = FPaths::GetCleanFilename(Data.InputFileName);
 	FString AppDir = FPaths::GetPath(Data.Command);
 	FStringToUbaStringConversion UbaInputFileNameStr(*InputFileName);
-	const float TimeToLive = UbaJobProcessorOptions::bAllowProcessReuse ? UbaJobProcessorOptions::ProcessIdleTime : 0.0f;
-	// UBA appends its own process-reuse flag. Workers that don't care about -TimeToLive should ignore it.
-	const FString Parameters = FString::Printf(TEXT("%s -TimeToLive=%.1f"), *Data.ExtraCommandArgs, TimeToLive);
+	FString Parameters = Data.ExtraCommandArgs;
+	if (!Data.ProcessReuseKey.IsEmpty())
+	{
+		const float TimeToLive = UbaJobProcessorOptions::bAllowProcessReuse ? UbaJobProcessorOptions::ProcessIdleTime : 0.0f;
+		Parameters += FString::Printf(TEXT(" -TimeToLive=%.1f"), TimeToLive);
+	}
 
 	uba::Config* Config = Config_Create();
 	uba::ConfigTable* RootTable = Config_RootTable(*Config);
+	if (!Data.ProcessReuseKey.IsEmpty())
+	{
+		uint64 ProcessReuseKey = FXxHash64::HashBuffer(*Data.ProcessReuseKey, Data.ProcessReuseKey.Len() * sizeof(TCHAR)).Hash;
+		if (ProcessReuseKey == 0)
+		{
+			ProcessReuseKey = 1;
+		}
+		ConfigTable_AddValueU64(*RootTable, TC("ProcessReuseKey"), ProcessReuseKey);
+	}
 	ConfigTable_AddValueString(*RootTable, TC("Application"), FStringToUbaStringConversion(*Data.Command).Get());
 	ConfigTable_AddValueString(*RootTable, TC("Arguments"), FStringToUbaStringConversion(*Parameters).Get());
-	// The description travels through fixed buffers in UBA trace serialization; truncate to fit with a log message
-	FString Description = Data.Description;
-	if (Description.Len() > 510)
-	{
-		UE_LOGF(LogUbaController, Log, "Task description is %d characters long and was truncated: %ls", Description.Len(), *Description.Left(256));
-		Description.LeftInline(510);
-	}
 
 	// With job batching disabled every task is a single job, so its description is used directly as the process
 	// display name instead of the input file name, and passing it again as breadcrumbs would be redundant.
 	const bool bJobBatchingEnabled = UbaJobProcessorOptions::bJobBatching || !UbaJobProcessorOptions::bUseVirtualFiles;
-	const bool bUseDescriptionAsDisplayName = !bJobBatchingEnabled && !Description.IsEmpty();
-	FStringToUbaStringConversion UbaDescriptionStr(*Description);
-	ConfigTable_AddValueString(*RootTable, TC("Description"), bUseDescriptionAsDisplayName ? UbaDescriptionStr.Get() : UbaInputFileNameStr.Get());
-	ConfigTable_AddValueString(*RootTable, TC("WorkingDir"), FStringToUbaStringConversion(*AppDir).Get());
-	if (!bUseDescriptionAsDisplayName)
+	const bool bUseDescriptionAsDisplayName = (!bJobBatchingEnabled || InputFileName.IsEmpty()) && !Data.Description.IsEmpty();
+	FString Description = Data.Description;
+	if (bUseDescriptionAsDisplayName)
 	{
-		ConfigTable_AddValueString(*RootTable, TC("Breadcrumbs"), UbaDescriptionStr.Get());
+		// The description travels through fixed buffers in UBA trace serialization; truncate to fit with a log message
+		if (Description.Len() > 510)
+		{
+			UE_LOGF(LogUbaController, Log, "Task description is %d characters long and was truncated: %ls", Description.Len(), *Description.Left(256));
+			Description.LeftInline(510);
+		}
+		ConfigTable_AddValueString(*RootTable, TC("Description"), FStringToUbaStringConversion(*Description).Get());
 	}
+	else
+	{
+		// Batch details go in the breadcrumbs, which the trace stores without a length limit
+		ConfigTable_AddValueString(*RootTable, TC("Description"), UbaInputFileNameStr.Get());
+		ConfigTable_AddValueString(*RootTable, TC("Breadcrumbs"), FStringToUbaStringConversion(*Description).Get());
+	}
+	ConfigTable_AddValueString(*RootTable, TC("WorkingDir"), FStringToUbaStringConversion(*AppDir).Get());
 	ConfigTable_AddValueBool(*RootTable,   TC("WriteOutputFilesOnFail"), true);
 
 	if (UbaJobProcessorOptions::bProcessLogEnabled)
 	{
-		ConfigTable_AddValueString(*RootTable, TC("LogFile"), UbaInputFileNameStr.Get());
+		// A filesystem-safe form of the description names the log when there is no input file, truncated
+		// to keep the log path well under MAX_PATH and suffixed with the task id to ensure uniqueness.
+		// Sized for the truncated description plus the longest possible task id suffix.
+		TStringBuilder<160> LogName;
+		if (!InputFileName.IsEmpty())
+		{
+			LogName << InputFileName;
+		}
+		else
+		{
+			for (int32 Index = 0, Count = FMath::Min(Description.Len(), 128); Index < Count; ++Index)
+			{
+				const TCHAR Char = Description[Index];
+				LogName << (FChar::IsAlnum(Char) || Char == TEXT('_') || Char == TEXT('-') || Char == TEXT('.') ? Char : TEXT('_'));
+			}
+			if (LogName.Len() > 0)
+			{
+				LogName << TEXT('_');
+			}
+			LogName << TEXT("Task") << Task->ID;
+		}
+		ConfigTable_AddValueString(*RootTable, TC("LogFile"), FStringToUbaStringConversion(LogName.ToString()).Get());
 	}
 
-	uint32 SourceVirtualFileCount = 0;
 	if (UbaJobProcessorOptions::bUseVirtualFiles)
 	{
 		// create a map of "overlay" files for the process; doing so prevents dir/file table bloat by ensuring these temp files don't get stored in these tables indefinitely, only for the lifetime of the process
 		// note that this is only done if we're using virtual files since it requires shared memory to be enabled (and we keep this off when using the file-based path)
 		TStringBuilder<512> OverlayFiles;
-		OverlayFiles << Data.InputFileName;
-
-		// register the main input file as a virtual file
-		if (!SessionServer_CreateVirtualFile(UbaSessionServer, TCHAR_TO_UBASTRING(*Data.InputFileName), Data.InputFileData.GetData(), (uint64)Data.InputFileData.NumBytes(), true, false))
+		if (!Data.InputFileName.IsEmpty())
 		{
-			UE_LOGF(LogUbaController, Warning, "SessionServer_CreateVirtualFile failed (%ls)", *Data.InputFileName);
+			OverlayFiles << Data.InputFileName;
+
+			if (!SessionServer_CreateVirtualFile(UbaSessionServer, TCHAR_TO_UBASTRING(*Data.InputFileName), Data.InputFileData.GetData(), Data.InputFileData.GetSize(), true, false))
+			{
+				UE_LOGF(LogUbaController, Warning, "SessionServer_CreateVirtualFile failed (%ls)", *Data.InputFileName);
+			}
 		}
 
-		// register each source file required for the batch of tasks as an individual virtual file, using the same base filename as the input file with a sourcefile index appended
-		TStringBuilder<512> SourceVirtualFileName;
-		for (const FMemoryView& Source : Data.SourceData)
+		for (const FTaskVirtualSourceFile& Source : Data.VirtualSourceFiles)
 		{
-			SourceVirtualFileName.Reset();
-			SourceVirtualFileName << Data.InputFileName << SourceVirtualFileCount++;
-
-			OverlayFiles << ';' << SourceVirtualFileName;
-
-			if (!SessionServer_CreateVirtualFile(UbaSessionServer, TCHAR_TO_UBASTRING(SourceVirtualFileName.ToString()), Source.GetData(), Source.GetSize(), true, false))
+			if (OverlayFiles.Len() > 0)
 			{
-				UE_LOGF(LogUbaController, Warning, "SessionServer_CreateVirtualFile failed (%ls)", *SourceVirtualFileName);
+				OverlayFiles << ';';
+			}
+			OverlayFiles << Source.VirtualPath;
+
+			if (!SessionServer_CreateVirtualFile(UbaSessionServer, TCHAR_TO_UBASTRING(*Source.VirtualPath), Source.Contents.GetData(), Source.Contents.GetSize(), true, false))
+			{
+				UE_LOGF(LogUbaController, Warning, "SessionServer_CreateVirtualFile failed (%ls)", *Source.VirtualPath);
 			}
 		}
 
@@ -427,7 +464,7 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 
 		ConfigTable_AddValueString(*RootTable, TC("OverlayFiles"), FStringToUbaStringConversion(*OverlayFiles).Get());
 	}
-	else
+	else if (!Data.InputFileName.IsEmpty())
 	{
 		SessionServer_RegisterNewFile(UbaSessionServer, TCHAR_TO_UBASTRING(*Data.InputFileName));
 	}
@@ -467,23 +504,22 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 	{
 		FUbaJobProcessor* Processor;
 		FString InputFile;
-		FString OutputFile;
 		FDistributedBuildTask* Task;
-		uint32 SourceVirtualFileCount;
 	};
 
 	auto ProcessData = new FUbaProcessData;
 	ProcessData->Processor = this;
 	ProcessData->InputFile = Data.InputFileName;
-	ProcessData->OutputFile = Data.OutputFileName;
-	ProcessData->SourceVirtualFileCount = SourceVirtualFileCount;
 	ProcessData->Task = Task;
 
 	static auto ExitedFunc = [](void* UserData, const uba::ProcessHandle& Process)
 		{
-			for (uint32 LogLineIndex = 0; const uba::tchar* LogLine = ProcessHandle_GetLogLine(&Process, LogLineIndex); ++LogLineIndex)
+			if (UbaJobProcessorOptions::UbaLogVerbosity >= UbaJobProcessorOptions::UbaLogVerbosity_High)
 			{
-				UE_LOGF(LogUbaController, Display, "%ls", UBASTRING_TO_TCHAR(LogLine));
+				for (uint32 LogLineIndex = 0; const uba::tchar* LogLine = ProcessHandle_GetLogLine(&Process, LogLineIndex); ++LogLineIndex)
+				{
+					UE_LOGF(LogUbaController, Display, "%ls", UBASTRING_TO_TCHAR(LogLine));
+				}
 			}
 
 			if (FUbaProcessData* ProcessData = static_cast<FUbaProcessData*>(UserData)) // It can be null if custom message has already handled all of them
@@ -491,40 +527,65 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 				struct FProcessOutputData
 				{
 					FUbaProcessData* ProcessData;
-					TArray<uint8> OutputFileBytes;
+					FTaskOutputDataArray Outputs;
+					uint32 ReportedOutputCount = 0;
 				};
 				FProcessOutputData OutputData{ ProcessData };
+				for (const FTaskOutputDescriptor& Descriptor : ProcessData->Task->CommandData.Outputs)
+				{
+					FTaskOutputData& Output = OutputData.Outputs.AddDefaulted_GetRef();
+					Output.Path = Descriptor.Path;
+				}
 
 				if (UbaJobProcessorOptions::bUseVirtualFiles)
 				{
-					SessionServer_DeleteVirtualFile(ProcessData->Processor->UbaSessionServer, TCHAR_TO_UBASTRING(*ProcessData->InputFile), false);
-
-					TStringBuilder<512> SourceVirtualFileName;
-					for (uint32 SourceIndex = 0; SourceIndex < ProcessData->SourceVirtualFileCount; ++SourceIndex)
+					if (!ProcessData->InputFile.IsEmpty())
 					{
-						SourceVirtualFileName.Reset();
-						SourceVirtualFileName << ProcessData->InputFile << SourceIndex;
-
-						SessionServer_DeleteVirtualFile(ProcessData->Processor->UbaSessionServer, TCHAR_TO_UBASTRING(SourceVirtualFileName.ToString()), false);
+						SessionServer_DeleteVirtualFile(ProcessData->Processor->UbaSessionServer, TCHAR_TO_UBASTRING(*ProcessData->InputFile), false);
 					}
 
-					// since we set ShouldWriteToDisk to false in the configuration, we need to manually process the output files from the job batch
-					// the main output file never needs to be written to disk; we process the data directly in-memory. all other outputs are debug
-					// artifacts, so those should be written out to disk if they exist in the process data
+					for (const FTaskVirtualSourceFile& Source : ProcessData->Task->CommandData.VirtualSourceFiles)
+					{
+						SessionServer_DeleteVirtualFile(ProcessData->Processor->UbaSessionServer, TCHAR_TO_UBASTRING(*Source.VirtualPath), false);
+					}
+
+					// Declared outputs are returned in memory. Undeclared outputs remain debug artifacts and are written to disk.
 					auto OutputFileCallback = [](void* InUserData, const uba::tchar* OutputFileName)
 						{
 							FProcessOutputData* UserData = static_cast<FProcessOutputData*>(InUserData);
+							++UserData->ReportedOutputCount;
 							FUbaProcessData* ProcessData = UserData->ProcessData;
-							FString OutputFileNameStr = UBASTRING_TO_TCHAR(OutputFileName);
-							FStringView BaseOutputFileName = FPathViews::GetCleanFilename(ProcessData->OutputFile);
-							if (OutputFileNameStr.EndsWith(BaseOutputFileName))
+							const FString OutputFileNameStr = UBASTRING_TO_TCHAR(OutputFileName);
+							FTaskOutputData* DeclaredOutput = UserData->Outputs.FindByPredicate(
+								[&OutputFileNameStr](const FTaskOutputData& Output)
+								{
+									// Cheap suffix test first; IsSamePath normalises both paths and allocates.
+									return OutputFileNameStr.EndsWith(FPathViews::GetCleanFilename(Output.Path))
+										&& FPaths::IsSamePath(Output.Path, OutputFileNameStr);
+								});
+							if (DeclaredOutput)
 							{
 								uint64 OutputFileSize = 0;
-								SessionServer_GetOutputFileSize(ProcessData->Processor->UbaSessionServer, OutputFileSize, OutputFileName);
-								checkf(OutputFileSize < INT_MAX, TEXT("SCW output file size too large for a 32-bit indexed TArray (%llu)"), OutputFileSize);
-								UserData->OutputFileBytes.SetNumUninitialized(OutputFileSize);
-
-								SessionServer_GetOutputFileData(ProcessData->Processor->UbaSessionServer, UserData->OutputFileBytes.GetData(), OutputFileName, true);
+								const bool bFoundOutput = SessionServer_GetOutputFileSize(
+									ProcessData->Processor->UbaSessionServer, OutputFileSize, OutputFileName);
+								bool bReadOutput = false;
+								if (bFoundOutput)
+								{
+									checkf(OutputFileSize < INT_MAX, TEXT("Task output file size too large for a 32-bit indexed TArray (%llu)"), OutputFileSize);
+									DeclaredOutput->Data.SetNumUninitialized(OutputFileSize);
+									bReadOutput = SessionServer_GetOutputFileData(
+										ProcessData->Processor->UbaSessionServer, DeclaredOutput->Data.GetData(), OutputFileName, true);
+								}
+								// An empty capture is never a valid output, so it is not produced
+								DeclaredOutput->bProduced = bReadOutput && OutputFileSize > 0;
+								if (!DeclaredOutput->bProduced)
+								{
+									// Drop the uninitialized buffer left by the failed read
+									DeclaredOutput->Data.Empty();
+									UE_LOGF(LogUbaController, Warning,
+										"Failed to capture declared output '%ls' reported as '%ls' (size lookup: %d, data read: %d, size: %llu)",
+										*DeclaredOutput->Path, *OutputFileNameStr, bFoundOutput, bReadOutput, OutputFileSize);
+								}
 							}
 							else
 							{
@@ -532,19 +593,34 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 							}
 						};
 					ProcessHandle_TraverseOutputFiles(const_cast<uba::ProcessHandle*>(&Process), OutputFileCallback, &OutputData);
+					if (!OutputData.Outputs.IsEmpty() && !OutputData.Outputs.ContainsByPredicate([](const FTaskOutputData& Output) { return Output.bProduced; }))
+					{
+						UE_LOGF(LogUbaController, Warning, "Task '%ls' captured no declared outputs (%u reported, %d declared)",
+							*ProcessData->Task->CommandData.Description, OutputData.ReportedOutputCount, OutputData.Outputs.Num());
+					}
 				}
 				else
 				{
-					IFileManager::Get().Delete(*ProcessData->InputFile);
-					FStringToUbaStringConversion InputFileUba(*ProcessData->InputFile);
-					SessionServer_RegisterDeleteFile(ProcessData->Processor->UbaSessionServer, InputFileUba.Get());
-					StorageServer_DeleteFile(ProcessData->Processor->UbaStorageServer, InputFileUba.Get());
-					
-					FFileHelper::LoadFileToArray(OutputData.OutputFileBytes, *ProcessData->OutputFile);
-					StorageServer_DeleteFile(ProcessData->Processor->UbaStorageServer, TCHAR_TO_UBASTRING(*ProcessData->OutputFile));
+					if (!ProcessData->InputFile.IsEmpty())
+					{
+						IFileManager::Get().Delete(*ProcessData->InputFile);
+						FStringToUbaStringConversion InputFileUba(*ProcessData->InputFile);
+						SessionServer_RegisterDeleteFile(ProcessData->Processor->UbaSessionServer, InputFileUba.Get());
+						StorageServer_DeleteFile(ProcessData->Processor->UbaStorageServer, InputFileUba.Get());
+					}
+
+					for (FTaskOutputData& Output : OutputData.Outputs)
+					{
+						Output.bProduced = FFileHelper::LoadFileToArray(Output.Data, *Output.Path) && !Output.Data.IsEmpty();
+						if (!Output.bProduced)
+						{
+							Output.Data.Empty();
+						}
+						StorageServer_DeleteFile(ProcessData->Processor->UbaStorageServer, TCHAR_TO_UBASTRING(*Output.Path));
+					}
 
 				}
-				ProcessData->Processor->HandleUbaJobFinished(ProcessData->Task, MoveTemp(OutputData.OutputFileBytes), ProcessHandle_GetExitCode(&Process));
+				ProcessData->Processor->HandleUbaJobFinished(ProcessData->Task, MoveTemp(OutputData.Outputs), ProcessHandle_GetExitCode(&Process));
 				delete ProcessData->Task;
 				delete ProcessData;
 			}
@@ -554,7 +630,7 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 	uba::ProcessStartInfo* StartInfo = ProcessStartInfo_Create3(*Config);
 	ProcessStartInfo_SetExitedCallback(*StartInfo, ExitedFunc, ProcessData);
 
-	Scheduler_EnqueueProcess(UbaScheduler, *StartInfo, 1.0f, KnownInputsBuffer.GetData(), KnownInputsBuffer.Num()*sizeof(uba::tchar), KnownInputsCount);
+	Scheduler_EnqueueProcess2(UbaScheduler, *StartInfo, 1.0f, true, !Data.bRequestLocalExecution, nullptr, 0, KnownInputsBuffer.GetData(), KnownInputsBuffer.Num()*sizeof(uba::tchar), KnownInputsCount, 0);
 
 	ProcessStartInfo_Destroy(StartInfo);
 	Config_Destroy(Config);
@@ -616,7 +692,11 @@ void FUbaJobProcessor::RegisterTaskSharedInputs(const TArray<FSharedInputDescrip
 
 		if (!Registered->bSessionPersistent)
 		{
-			OverlayFiles << ';' << SharedInput.VirtualPath;
+			if (OverlayFiles.Len() > 0)
+			{
+				OverlayFiles << ';';
+			}
+			OverlayFiles << SharedInput.VirtualPath;
 		}
 	}
 }
@@ -688,6 +768,9 @@ FString GetUbaBinariesPath();
 
 void FUbaJobProcessor::StartUba()
 {
+	// A request from a previous session must not produce a snapshot of the new one
+	ControllerModule.bTraceSnapshotRequested = false;
+
 	static uint32 UbaSessionCounter = 0;
 	const uint32 ThisSession = UbaSessionCounter++;
 	const uint32 MultiprocessId = UE::GetMultiprocessId();
@@ -928,6 +1011,12 @@ uint32 FUbaJobProcessor::Run()
 		}
 		const uint32 NumActiveJobs = NumActiveLocalJobs + NumActiveRemoteJobs;
 
+		// Snapshot requests are serviced here so the session cannot be torn down mid-save.
+		if (ControllerModule.bTraceSnapshotRequested.exchange(false) && UbaScheduler)
+		{
+			SaveSnapshotOfTrace();
+		}
+
 		// We don't want to hog up Horde resources.
 		if (UbaScheduler && bIsEmpty && ElapsedSeconds > UbaJobProcessorOptions::MaxTimeWithoutTasks)
 		{
@@ -1145,62 +1234,11 @@ void FUbaJobProcessor::StartThread()
 	Thread = FRunnableThread::Create(this, TEXT("UbaJobProcessor"), 0, TPri_SlightlyBelowNormal, FPlatformAffinity::GetPoolThreadMask());
 }
 
-void FUbaJobProcessor::HandleUbaJobFinished(FDistributedBuildTask* CompileTask, TArray<uint8>&& OutputFileData, uint32 ExitCode)
+void FUbaJobProcessor::HandleUbaJobFinished(FDistributedBuildTask* CompileTask, FTaskOutputDataArray&& Outputs, uint32 ExitCode)
 {
 	checkf(CompileTask, TEXT("Invalid FDistributedBuildTask processing finished UBA job"));
 
-	const FOutputDataValidator& CustomValidator = CompileTask->CommandData.OutputValidator;
-	bool bValidOutput = false;
-	int64 FileSize = 0;
-
-	if (CustomValidator)
-	{
-		// Custom per-task output validation (e.g. PSDB SQLite/compressed format check).
-		const FOutputDataValidationContext ValidationContext(
-			OutputFileData,
-			CompileTask->CommandData.OutputFileName,
-			ExitCode);
-		bValidOutput = CustomValidator(ValidationContext);
-	}
-	else
-	{
-		// Default: validate as SCW output format (version uint32 + data-size uint64 header).
-		constexpr uint64 VersionAndFileSizeSize = sizeof(uint32) + sizeof(uint64);
-		if (OutputFileData.Num() > VersionAndFileSizeSize)
-		{
-			FMemoryReader OutputFile(OutputFileData);
-			int32 OutputVersion;
-			OutputFile << OutputVersion; // NOTE (SB): Do not care right now about the version.
-			OutputFile << FileSize;
-			if ((FileSize > 0) && (OutputFile.TotalSize() >= FileSize))
-			{
-				bValidOutput = true;
-			}
-		}
-	}
-
-	if (!bValidOutput)
-	{
-		TStringBuilder<64> ExpectedFileSizeStr;
-		if (FileSize > 0)
-		{
-			ExpectedFileSizeStr << FileSize;
-		}
-		else
-		{
-			ExpectedFileSizeStr << TEXT("Unknown");
-		}
-		UE_LOGF(LogUbaController, Display, "Output virtual file [%ls] size is not correct (task %ls, exit code %d) (Expected Size : [%ls], Actual Size : [%d]); job will retry locally", *CompileTask->CommandData.OutputFileName, *CompileTask->CommandData.Command, ExitCode, ExpectedFileSizeStr.ToString(), OutputFileData.Num());
-
-		// Save current snapshot of UBA trace in case this failure crashes the cook later on
-		SaveSnapshotOfTrace();
-
-		// explicitly empty the contents of the output file in the case that we got something non-empty but somehow corrupted.
-		// an empty output file contents array (along with the file not existing on disk) will signal the distributed compile thread to retry the job locally.
-		OutputFileData.Empty();
-	}
-
-	CompileTask->Finalize(0, MoveTemp(OutputFileData));
+	CompileTask->Finalize(ExitCode, MoveTemp(Outputs), &ControllerModule);
 }
 
 bool FUbaJobProcessor::HasJobsInFlight() const

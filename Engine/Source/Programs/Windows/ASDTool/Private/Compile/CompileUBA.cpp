@@ -9,15 +9,12 @@
 #include "Modules/ModuleManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
-#include "HAL/CriticalSection.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
-#include "Misc/ScopeLock.h"
 #include "Async/Future.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Tasks/Task.h"
-#include <atomic>
 
 namespace ASDTool
 {
@@ -58,16 +55,19 @@ static bool IsSqliteOutput(TConstArrayView<uint8> Data)
 	return Data.Num() >= UE_ARRAY_COUNT(Magic) && FMemory::Memcmp(Data.GetData(), Magic, sizeof(Magic)) == 0;
 }
 
-static bool FileLooksLikeSqlite(const FString& Path)
+// Outputs come back in declaration order, but a path lookup keeps that order from being load-bearing.
+static TArray<uint8>* FindProducedOutput(FDistributedBuildTaskResult& Result, const FString& Path)
 {
-	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Path));
-	uint8 Header[16];
-	if (!Reader || Reader->TotalSize() < sizeof(Header) || Reader->TotalSize() > MAX_int32)
+	FTaskOutputData* Output = Result.Outputs.FindByPredicate(
+		[&Path](const FTaskOutputData& Candidate)
+		{
+			return Candidate.Path == Path;
+		});
+	if (Output && Output->bProduced && !Output->Data.IsEmpty())
 	{
-		return false;
+		return &Output->Data;
 	}
-	Reader->Serialize(Header, sizeof(Header));
-	return !Reader->IsError() && IsSqliteOutput(MakeArrayView(Header));
+	return nullptr;
 }
 
 // Slots are allocated before enqueue and never moved. Each callback writes exactly one slot.
@@ -77,11 +77,10 @@ struct FUbaBatch
 	FString RequestId;
 	FString BatchId;
 	FString OutputPath;
+	FString ReportPath;
 	TArray<FString> ExpectedKeys;
 	FTaskCommandData Command;
 	FDistributedBuildTaskResult Result{0, false, {}};
-	// -1 means the controller never invoked our validator; fail closed in that case.
-	std::atomic<int32> ValidationStatus{-1};
 	UE::Tasks::FTaskEvent Complete{TEXT("ASD UBA batch complete")};
 
 	~FUbaBatch()
@@ -91,6 +90,7 @@ struct FUbaBatch
 };
 struct FUbaDispatchState
 {
+	IDistributedBuildController* Controller = nullptr;
 	FString TempDir;
 	FString ReportPath;
 	FString RequestId;
@@ -174,11 +174,23 @@ static bool PrepareBatches(FUbaDispatchState& State, const TArray<FSODBEntry>& E
 		Batch->RequestId = State.RequestId;
 		Batch->BatchId = FString::FromInt(BatchIndex);
 		Batch->OutputPath = State.TempDir / FString::Printf(TEXT("batch_%d.psdb"), BatchIndex);
+		Batch->ReportPath = Batch->OutputPath + TEXT(".report.json");
 		FTaskCommandData& Command = Batch->Command;
 		Command.Command = FPlatformProcess::ExecutablePath();
 		Command.WorkingDirectory = FPaths::GetPath(Command.Command);
 		Command.DispatcherPID = FPlatformProcess::GetCurrentProcessId();
-		Command.OutputFileName = Batch->OutputPath;
+		FTaskOutputDescriptor& ShardOutput = Command.Outputs.AddDefaulted_GetRef();
+		ShardOutput.Path = Batch->OutputPath;
+		// A failing worker still reports per-key outcomes without a shard; the collect pass judges the shard itself.
+		ShardOutput.bRequired = false;
+		ShardOutput.Validator = [](const FOutputDataValidationContext& Context)
+		{
+			return Context.ExitCode == 0 && IsSqliteOutput(Context.Output.Data);
+		};
+		// The report has no validator so that a failed worker's per-key outcomes still reach the host.
+		FTaskOutputDescriptor& ReportOutput = Command.Outputs.AddDefaulted_GetRef();
+		ReportOutput.Path = Batch->ReportPath;
+		// Undeclared outputs such as the worker's .err sentinel are still written here.
 		Command.AdditionalOutputFolders.Add(State.TempDir);
 		// Never register the shared SODB as a task's primary virtual input.
 		Command.InputFileName = State.TempDir / FString::Printf(TEXT("batch_%d.request.json"), BatchIndex);
@@ -186,15 +198,18 @@ static bool PrepareBatches(FUbaDispatchState& State, const TArray<FSODBEntry>& E
 		if (bSubset)
 		{
 			FCompileRequest Request{Batch->RequestId, Batch->BatchId, Batch->ExpectedKeys};
-			if (!SerializeCompileRequest(Request, Command.InputFileData, State.Error))
+			TArray<uint8> RequestBytes;
+			if (!SerializeCompileRequest(Request, RequestBytes, State.Error))
 			{
 				return false;
 			}
+			Command.InputFileData = MakeSharedBufferFromArray(MoveTemp(RequestBytes));
 		}
 		else
 		{
 			// Full batch: no selection option; the unique dummy input remains virtual.
-			Command.InputFileData.Add(0);
+			const uint8 Dummy = 0;
+			Command.InputFileData = FSharedBuffer::Clone(MakeMemoryView(&Dummy, 1));
 		}
 		const FString SODBPath = Split.Dir / FString::Printf(TEXT("batch_%d.sodb"), BatchIndex);
 		if (!FPaths::FileExists(SODBPath))
@@ -204,15 +219,6 @@ static bool PrepareBatches(FUbaDispatchState& State, const TArray<FSODBEntry>& E
 		}
 		Command.ExtraCommandArgs = BuildCompileArgs(SODBPath, *Batch, Job, Common, bSubset);
 		Command.Description = FString::Printf(TEXT("ASD UBA %s batch %d"), *Job.AdapterFamily, BatchIndex);
-		FUbaBatch* StableBatch = Batch.Get();
-		Command.OutputValidator = [StableBatch](const FOutputDataValidationContext& Context)
-		{
-			// The controller masks some exit statuses; test the real status before disk fallback.
-			const bool bValid = Context.ExitCode == 0
-				&& (Context.OutputData.IsEmpty() ? FileLooksLikeSqlite(Context.OutputFileName) : IsSqliteOutput(Context.OutputData));
-			StableBatch->ValidationStatus.store(bValid ? 1 : 0, std::memory_order_release);
-			return bValid;
-		};
 		State.Batches.Add(MoveTemp(Batch));
 	}
 	return true;
@@ -241,7 +247,19 @@ static FCompileDispatchResult CollectUbaResults(FUbaDispatchState& State)
 		FUbaBatch& Batch = *BatchPtr;
 		FCompileReport Report;
 		FString Error;
-		if (!ReadCompileReport(Batch.OutputPath + TEXT(".report.json"), Report, Error)
+		// A cancelled batch returns no outputs; completion is checked before interpreting a missing report.
+		if (!Batch.Result.bCompleted)
+		{
+			MarkFatal(Result, TEXT("dispatch"), FString::Printf(TEXT("Batch %d was cancelled before completing"), Batch.BatchIndex));
+			continue;
+		}
+		const TArray<uint8>* ReportBytes = FindProducedOutput(Batch.Result, Batch.ReportPath);
+		if (!ReportBytes)
+		{
+			MarkFatal(Result, TEXT("report"), FString::Printf(TEXT("Required compile report is missing: %s"), *Batch.ReportPath));
+			continue;
+		}
+		if (!ParseCompileReport(*ReportBytes, Report, Error)
 			|| !ValidateCompileReportData(Report, Batch.RequestId, Batch.BatchId, Batch.ExpectedKeys, Error))
 		{
 			MarkFatal(Result, TEXT("report"), Error);
@@ -256,10 +274,16 @@ static FCompileDispatchResult CollectUbaResults(FUbaDispatchState& State)
 			MarkFatal(Result, Report.FatalStage, Report.Error);
 			continue;
 		}
-		if (!Batch.Result.bCompleted || Batch.Result.ReturnCode != 0
-			|| Batch.ValidationStatus.load(std::memory_order_acquire) != 1)
+		if (Batch.Result.ReturnCode != 0)
 		{
-			MarkFatal(Result, TEXT("dispatch"), FString::Printf(TEXT("Batch %d did not complete successfully"), Batch.BatchIndex));
+			MarkFatal(Result, TEXT("dispatch"), FString::Printf(TEXT("Batch %d did not complete successfully (exit code %d)"), Batch.BatchIndex, Batch.Result.ReturnCode));
+			continue;
+		}
+		// The shard validator rejects anything that is not SQLite, so a missing output also covers an invalid one.
+		TArray<uint8>* ShardBytes = FindProducedOutput(Batch.Result, Batch.OutputPath);
+		if (!ShardBytes)
+		{
+			MarkFatal(Result, TEXT("capture"), TEXT("Missing or invalid finalized PSDB shard"));
 			continue;
 		}
 		if (Report.NumSucceeded == 0)
@@ -268,32 +292,13 @@ static FCompileDispatchResult CollectUbaResults(FUbaDispatchState& State)
 		}
 		if (State.bShardsInMemory)
 		{
-			if (IsSqliteOutput(Batch.Result.OutputData))
-			{
-				Result.ShardPSDBBytes.Add(MoveTemp(Batch.Result.OutputData));
-			}
-			else
-			{
-				TArray<uint8> Bytes;
-				if (!FileLooksLikeSqlite(Batch.OutputPath) || !FFileHelper::LoadFileToArray(Bytes, *Batch.OutputPath) || !IsSqliteOutput(Bytes))
-				{
-					MarkFatal(Result, TEXT("capture"), TEXT("Missing or invalid finalized PSDB shard"));
-					continue;
-				}
-				Result.ShardPSDBBytes.Add(MoveTemp(Bytes));
-			}
+			Result.ShardPSDBBytes.Add(MoveTemp(*ShardBytes));
 		}
 		else
 		{
-			if (!Batch.Result.OutputData.IsEmpty()
-				&& (!IsSqliteOutput(Batch.Result.OutputData) || !FFileHelper::SaveArrayToFile(Batch.Result.OutputData, *Batch.OutputPath)))
+			if (!FFileHelper::SaveArrayToFile(*ShardBytes, *Batch.OutputPath))
 			{
 				MarkFatal(Result, TEXT("capture"), TEXT("Could not save finalized PSDB shard"));
-				continue;
-			}
-			if (!FileLooksLikeSqlite(Batch.OutputPath))
-			{
-				MarkFatal(Result, TEXT("capture"), TEXT("Missing or invalid finalized PSDB shard"));
 				continue;
 			}
 			Result.ShardPSDBPaths.Add(Batch.OutputPath);
@@ -304,6 +309,10 @@ static FCompileDispatchResult CollectUbaResults(FUbaDispatchState& State)
 	{
 		Result.ShardPSDBBytes.Reset();
 		Result.ShardPSDBPaths.Reset();
+		if (State.Controller)
+		{
+			State.Controller->SaveDiagnosticSnapshot();
+		}
 	}
 	if (!WriteCompileReport(State.ReportPath, Result.Report))
 	{
@@ -323,6 +332,7 @@ UE::Tasks::TTask<FCompileDispatchResult> CompileUBA(IDistributedBuildController&
 	// remotely and is accounted for under CompileUBA_Collect, which waits on the batch results.
 	TRACE_CPUPROFILER_EVENT_SCOPE(CompileUBA_Submit);
 	TSharedRef<FUbaDispatchState, ESPMode::ThreadSafe> State = MakeShared<FUbaDispatchState, ESPMode::ThreadSafe>();
+	State->Controller = &Controller;
 	State->RequestId = FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	State->ReportPath = MakeCompileReportPath(Job.OutputPath, Options.PassName);
 	State->NumRequested = IndicesToCompile.Num();
@@ -357,12 +367,7 @@ UE::Tasks::TTask<FCompileDispatchResult> CompileUBA(IDistributedBuildController&
 			Batch.Complete.Trigger();
 			continue;
 		}
-		TFuture<FDistributedBuildTaskResult> Future;
-		{
-			static FCriticalSection EnqueueLock; // UbaController pending queue is SPSC.
-			FScopeLock Lock(&EnqueueLock);
-			Future = Controller.EnqueueTask(Batch.Command);
-		}
+		TFuture<FDistributedBuildTaskResult> Future = Controller.EnqueueTask(Batch.Command);
 		if (!Future.IsValid())
 		{
 			State->Error = TEXT("UBA rejected a batch enqueue");

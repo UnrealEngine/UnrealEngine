@@ -571,7 +571,14 @@ void FXGEControllerModule::ReadBackThreadProc()
 				Task = DispatchedTasks.FindAndRemoveChecked(CompletedTaskResponse.ID);
 			}
 
-			Task->Finalize(CompletedTaskResponse.ReturnCode);
+			FTaskOutputDataArray Outputs;
+			for (const FTaskOutputDescriptor& Descriptor : Task->CommandData.Outputs)
+			{
+				FTaskOutputData& Output = Outputs.AddDefaulted_GetRef();
+				Output.Path = Descriptor.Path;
+				Output.bProduced = IFileManager::Get().FileExists(*Descriptor.Path);
+			}
+			Task->Finalize(CompletedTaskResponse.ReturnCode, MoveTemp(Outputs), this);
 			delete Task;
 		}
 
@@ -585,6 +592,11 @@ FString FXGEControllerModule::CreateUniqueFilePath()
 {
 	check(bSupported);
 	return FString::Printf(TEXT("%s/%d-xge"), *WorkingDirectory, NextFileID.Increment());
+}
+
+const FLogCategoryBase* FXGEControllerModule::GetLogCategory() const
+{
+	return &LogXGEController;
 }
 
 TFuture<FDistributedBuildTaskResult> FXGEControllerModule::EnqueueTask(const FTaskCommandData& CommandData)

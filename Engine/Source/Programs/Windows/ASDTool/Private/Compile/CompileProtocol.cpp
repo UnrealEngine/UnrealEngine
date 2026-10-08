@@ -280,16 +280,10 @@ bool WriteCompileReport(const FString& Path, const FCompileReport& Report)
 		&& FFileHelper::SaveStringToFile(Json, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
-bool ReadCompileReport(const FString& Path, FCompileReport& OutReport, FString& OutError)
+static bool ParseCompileReportJson(const FString& Json, FCompileReport& OutReport, FString& OutError)
 {
 	OutReport = {};
-	FString Json;
 	TSharedPtr<FJsonObject> Object;
-	if (!FFileHelper::LoadFileToString(Json, *Path))
-	{
-		OutError = FString::Printf(TEXT("Required compile report is missing: %s"), *Path);
-		return false;
-	}
 	if (!ReadEnvelope(Json, Object, OutError) || !ReadIdentity(*Object, OutReport.RequestId, OutReport.BatchId, OutError))
 	{
 		return false;
@@ -343,6 +337,24 @@ bool ReadCompileReport(const FString& Path, FCompileReport& OutReport, FString& 
 		OutReport.Outcomes.Add(MoveTemp(Record));
 	}
 	return ValidateAccounting(OutReport, OutError);
+}
+
+bool ParseCompileReport(TConstArrayView<uint8> Utf8, FCompileReport& OutReport, FString& OutError)
+{
+	FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(Utf8.GetData()), Utf8.Num());
+	return ParseCompileReportJson(FString::ConstructFromPtrSize(Converter.Get(), Converter.Length()), OutReport, OutError);
+}
+
+bool ReadCompileReport(const FString& Path, FCompileReport& OutReport, FString& OutError)
+{
+	FString Json;
+	if (!FFileHelper::LoadFileToString(Json, *Path))
+	{
+		OutReport = {};
+		OutError = FString::Printf(TEXT("Required compile report is missing: %s"), *Path);
+		return false;
+	}
+	return ParseCompileReportJson(Json, OutReport, OutError);
 }
 
 bool ValidateCompileReportData(const FCompileReport& Report, const FString& ExpectedRequestId,

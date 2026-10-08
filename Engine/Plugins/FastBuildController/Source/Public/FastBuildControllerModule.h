@@ -59,6 +59,7 @@ public:
 	virtual bool IsSupported() override final;
 
 	virtual FString CreateUniqueFilePath() override final;
+	virtual const FLogCategoryBase* GetLogCategory() const override final;
 	virtual TFuture<FDistributedBuildTaskResult> EnqueueTask(const FTaskCommandData& CommandData) override final;
 
 	void EnqueueTask(FDistributedBuildTask* Task);

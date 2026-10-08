@@ -168,7 +168,12 @@ bool FFastBuildControllerModule::IsSupported()
 FString FFastBuildControllerModule::CreateUniqueFilePath()
 {
 	check(bSupported);
-	return FString::Printf(TEXT("%s/%d-fbuild"), *WorkingDirectory, NextFileID.Increment()); 
+	return FString::Printf(TEXT("%s/%d-fbuild"), *WorkingDirectory, NextFileID.Increment());
+}
+
+const FLogCategoryBase* FFastBuildControllerModule::GetLogCategory() const
+{
+	return &LogFastBuildController;
 }
 
 void FFastBuildControllerModule::StartupModule()
@@ -189,7 +194,9 @@ void FFastBuildControllerModule::ShutdownModule()
 	// Stop the jobs thread
 	if (JobDispatcherThread)
 	{
-		JobDispatcherThread->Stop();	
+		JobDispatcherThread->Stop();
+		// Wait until the thread is done
+		FPlatformProcess::ConditionalSleep([&](){ return JobDispatcherThread && JobDispatcherThread->IsWorkDone(); }, 0.1f);
 	}
 
 	// Cancel any remaining tasks
@@ -287,6 +294,12 @@ void FFastBuildControllerModule::CleanWorkingDirectory()
 TFuture<FDistributedBuildTaskResult> FFastBuildControllerModule::EnqueueTask(const FTaskCommandData& CommandData)
 {
 	check(bSupported);
+	// Result gathering expects exactly one output per task, so reject anything else at enqueue.
+	if (CommandData.Outputs.Num() != 1)
+	{
+		UE_LOGF(LogFastBuildController, Error, "Rejecting task '%ls': %d outputs declared, this controller supports exactly one", *CommandData.Description, CommandData.Outputs.Num());
+		return MakeRejectedTaskFuture();
+	}
 
 	TPromise<FDistributedBuildTaskResult> Promise;
 	TFuture<FDistributedBuildTaskResult> Future = Promise.GetFuture();
@@ -356,7 +369,14 @@ void FFastBuildControllerModule::DeRegisterDispatchedTasks(const TArray<uint32>&
 
 void FFastBuildControllerModule::ReportJobProcessed(FDistributedBuildTask* CompletedTask, const FTaskResponse& InTaskResponse)
 {
-	CompletedTask->Finalize(InTaskResponse.ReturnCode);
+	FTaskOutputDataArray Outputs;
+	for (const FTaskOutputDescriptor& Descriptor : CompletedTask->CommandData.Outputs)
+	{
+		FTaskOutputData& Output = Outputs.AddDefaulted_GetRef();
+		Output.Path = Descriptor.Path;
+		Output.bProduced = FPlatformFileManager::Get().GetPlatformFile().FileExists(*Descriptor.Path);
+	}
+	CompletedTask->Finalize(InTaskResponse.ReturnCode, MoveTemp(Outputs), this);
 	delete CompletedTask;
 }
 

@@ -50,6 +50,7 @@ public:
 
 	FString CreateUniqueFilePath() final;
 	bool PollStats(FDistributedBuildStats& OutStats) final;
+	const FLogCategoryBase* GetLogCategory() const final { return &LogDerivedDataBuildController; }
 	TFuture<FDistributedBuildTaskResult> EnqueueTask(const FTaskCommandData& CommandData) final;
 
 	static const UE::FUtf8SharedString& GetFunctionName()
@@ -146,7 +147,12 @@ TFuture<FDistributedBuildTaskResult> FDerivedDataBuildControllerModule::EnqueueT
 	using namespace UE::DerivedData;
 
 	check(bSupported);
-
+	// One build action produces one output value.
+	if (CommandData.Outputs.Num() != 1)
+	{
+		UE_LOGF(LogDerivedDataBuildController, Error, "Rejecting task '%ls': %d outputs declared, this controller supports exactly one", *CommandData.Description, CommandData.Outputs.Num());
+		return MakeRejectedTaskFuture();
+	}
 	const FSharedString Name(CommandData.Description);
 
 	IBuild& Build = GetBuild();
@@ -154,14 +160,14 @@ TFuture<FDistributedBuildTaskResult> FDerivedDataBuildControllerModule::EnqueueT
 	FBuildInputsBuilder InputsBuilder = Build.CreateInputs(Name);
 
 	{
-		const FCompressedBuffer Input = FCompressedBuffer::Compress(FSharedBuffer::MakeView(CommandData.InputFileData));
+		const FCompressedBuffer Input = FCompressedBuffer::Compress(CommandData.InputFileData);
 		ActionBuilder.AddInput(ANSITEXTVIEW("Input"), Input.GetRawHash(), Input.GetRawSize());
 		InputsBuilder.AddInput(ANSITEXTVIEW("Input"), Input);
 	}
 
-	for (int32 ViewIndex = 0, ViewCount = CommandData.SourceData.Num(); ViewIndex < ViewCount; ++ViewIndex)
+	for (int32 ViewIndex = 0, ViewCount = CommandData.VirtualSourceFiles.Num(); ViewIndex < ViewCount; ++ViewIndex)
 	{
-		const FCompressedBuffer Input = FCompressedBuffer::Compress(FSharedBuffer::MakeView(CommandData.SourceData[ViewIndex]),
+		const FCompressedBuffer Input = FCompressedBuffer::Compress(FSharedBuffer::MakeView(CommandData.VirtualSourceFiles[ViewIndex].Contents),
 			ECompressedBufferCompressor::NotSet, ECompressedBufferCompressionLevel::None);
 		TAnsiStringBuilder<32> InputName(InPlace, ANSITEXTVIEW("Virtual"), ViewIndex);
 		ActionBuilder.AddInput(InputName, Input.GetRawHash(), Input.GetRawSize());
@@ -170,14 +176,21 @@ TFuture<FDistributedBuildTaskResult> FDerivedDataBuildControllerModule::EnqueueT
 
 	TPromise<FDistributedBuildTaskResult> Promise;
 	TFuture<FDistributedBuildTaskResult> Future = Promise.GetFuture();
+	TSharedRef<FDistributedBuildTask> Task = MakeShared<FDistributedBuildTask>(0, CommandData, MoveTemp(Promise));
 
 	FRequestOwner Owner(EPriority::Normal);
 	Owner.KeepAlive();
 	Session.Get().Build(ActionBuilder.Build(), InputsBuilder.Build(), EBuildPolicy::Build, Owner,
-		[Promise = MoveTemp(Promise)](FBuildCompleteParams&& Params) mutable
+		[Task](FBuildCompleteParams&& Params)
 		{
-			FDistributedBuildTaskResult Result;
-			Result.bCompleted = Params.Status != EStatus::Canceled;
+			if (Params.Status == EStatus::Canceled)
+			{
+				Task->Cancel();
+				return;
+			}
+			FTaskOutputDataArray Outputs;
+			FTaskOutputData& Output = Outputs.AddDefaulted_GetRef();
+			Output.Path = Task->CommandData.Outputs[0].Path;
 
 			static const FValueId OutputId = FValueId::FromName(ANSITEXTVIEW("Output"));
 			if (const FValueWithId& Value = Params.Output.GetValue(OutputId))
@@ -186,19 +199,23 @@ TFuture<FDistributedBuildTaskResult> FDerivedDataBuildControllerModule::EnqueueT
 				if (const FCompressedBuffer& CompressedData = Value.GetData())
 				{
 					const uint64 RawSize = CompressedData.GetRawSize();
-					if (RawSize <= MAX_int32)
+					// An empty value is never a valid output.
+					if (RawSize > 0 && RawSize <= MAX_int32)
 					{
 						OutputData.SetNumUninitialized((int32)RawSize);
 						if (CompressedData.TryDecompressTo(OutputData))
 						{
-							Result.OutputData = MoveTemp(OutputData);
+							Output.Data = MoveTemp(OutputData);
+							Output.bProduced = true;
 						}
 					}
 				}
 			}
-
-			Result.ReturnCode = Result.OutputData.IsEmpty() ? 1 : 0;
-			Promise.SetValue(MoveTemp(Result));
+			// This completion can outlive the module, so it reports through the static category instead of the controller
+			if (!Task->Finalize(Output.bProduced ? 0 : 1, MoveTemp(Outputs)))
+			{
+				UE_LOGF(LogDerivedDataBuildController, Warning, "Required task output was not produced: %ls (task '%ls')", *Task->CommandData.Outputs[0].Path, *Task->CommandData.Description);
+			}
 		});
 
 	return MoveTemp(Future);

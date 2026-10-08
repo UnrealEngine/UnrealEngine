@@ -99,6 +99,11 @@ uint32 FFastBuildJobProcessor::Run()
 void FFastBuildJobProcessor::StartThread()
 {
 	Thread = FRunnableThread::Create(this, TEXT("FastBuildJobProcessor"), 0, TPri_Normal, FPlatformAffinity::GetPoolThreadMask());
+	// Run() is what clears this; without a thread nothing would, and shutdown waits on it
+	if (!Thread)
+	{
+		bIsWorkDone = true;
+	}
 }
 
 void FFastBuildJobProcessor::MonitorFastBuildProcess()
@@ -292,12 +297,14 @@ void FFastBuildJobProcessor::GatherBuildResults() const
 	for (const TPair<uint32, FDistributedBuildTask*>& DispatchedTaskEntry : ControllerModule.GetDispatchedTasks())
 	{
 		FDistributedBuildTask* CompileTask = DispatchedTaskEntry.Value;
+		check(CompileTask->CommandData.Outputs.Num() == 1);
+		const FString& OutputPath = CompileTask->CommandData.Outputs[0].Path;
 
 		constexpr uint64 VersionAndFileSizeSize = sizeof(uint32) + sizeof(uint64);	
-		if (PlatformFile.FileExists(*CompileTask->CommandData.OutputFileName) &&
-			FileManager.FileSize(*CompileTask->CommandData.OutputFileName) > VersionAndFileSizeSize)
+		if (PlatformFile.FileExists(*OutputPath) &&
+			FileManager.FileSize(*OutputPath) > VersionAndFileSizeSize)
 		{
-			TUniquePtr<FArchive> OutputFilePtr(FileManager.CreateFileReader(*CompileTask->CommandData.OutputFileName, FILEREAD_Silent));
+			TUniquePtr<FArchive> OutputFilePtr(FileManager.CreateFileReader(*OutputPath, FILEREAD_Silent));
 			if (OutputFilePtr)
 			{
 				FArchive& OutputFile = *OutputFilePtr;

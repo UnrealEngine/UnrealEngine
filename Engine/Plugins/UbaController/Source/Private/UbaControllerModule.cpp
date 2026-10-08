@@ -399,6 +399,17 @@ bool FUbaControllerModule::PollStats(FDistributedBuildStats& OutStats)
 	return JobDispatcherThread != nullptr && JobDispatcherThread->PollStats(OutStats);
 }
 
+void FUbaControllerModule::SaveDiagnosticSnapshot()
+{
+	bTraceSnapshotRequested = true;
+	ProcessorWakeEvent->Trigger();
+}
+
+const FLogCategoryBase* FUbaControllerModule::GetLogCategory() const
+{
+	return &LogUbaController;
+}
+
 UBACONTROLLER_API FUbaControllerModule& FUbaControllerModule::Get()
 {
 	return FModuleManager::LoadModuleChecked<FUbaControllerModule>(TEXT("UbaController"));

@@ -37,7 +37,7 @@ public:
 
 	/** Creates the threads and starts the main loop */
 	void StartThread();
-	void HandleUbaJobFinished(FDistributedBuildTask* CompileTask, TArray<uint8>&& OutputFileData, uint32 ExitCode);
+	void HandleUbaJobFinished(FDistributedBuildTask* CompileTask, FTaskOutputDataArray&& Outputs, uint32 ExitCode);
 
 	/** Used to know when this thread has finished the main loop */
 	bool IsWorkDone() const { return bIsWorkDone;};
@@ -86,7 +86,7 @@ private:
 
 	/** The runnable thread */
 	FRunnableThread* Thread = nullptr;
-	
+
 	FUbaControllerModule& ControllerModule;
 
 	int32 MaxLocalParallelJobs = 0;

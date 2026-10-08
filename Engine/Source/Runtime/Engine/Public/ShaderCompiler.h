@@ -1345,6 +1345,12 @@ public:
 		return bCompilingDuringGame ? NumShaderCompilingThreadsDuringGame : NumShaderCompilingThreads;
 	}
 
+	/** Returns the initialized controller used by distributed shader compilation, or null. */
+	IDistributedBuildController* GetBuildDistributionController() const
+	{
+		return BuildDistributionController;
+	}
+
 	void SetExternalJobs(int32 NumJobs)
 	{
 		NumExternalJobs = NumJobs;

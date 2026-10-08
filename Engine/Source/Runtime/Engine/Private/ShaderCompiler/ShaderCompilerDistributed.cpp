@@ -231,11 +231,28 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 	GShaderCompilerStats->RegisterJobBatch(JobsToSerialize.Num(), FShaderCompilerStats::EExecutionType::Distributed);
 
 	FTaskCommandData TaskCommandData;
+	TaskCommandData.ProcessReuseKey = TEXT("ShaderCompileWorker");
 	TaskCommandData.Command = Manager->ShaderCompileWorkerName;
 	TaskCommandData.WorkingDirectory = WorkingDirectory;
 	TaskCommandData.DispatcherPID = Manager->ProcessId;
 	TaskCommandData.InputFileName = InputFilePath;
-	TaskCommandData.OutputFileName = OutputFilePath;
+	FTaskOutputDescriptor& Output = TaskCommandData.Outputs.AddDefaulted_GetRef();
+	Output.Path = OutputFilePath;
+	Output.Validator = [](const FOutputDataValidationContext& Context)
+	{
+		constexpr uint64 VersionAndFileSizeSize = sizeof(uint32) + sizeof(uint64);
+		if (Context.Output.Data.Num() <= VersionAndFileSizeSize)
+		{
+			return false;
+		}
+
+		FMemoryReader OutputFile(Context.Output.Data);
+		int32 OutputVersion;
+		int64 FileSize = 0;
+		OutputFile << OutputVersion; // NOTE (SB): Do not care right now about the version.
+		OutputFile << FileSize;
+		return FileSize > 0 && OutputFile.TotalSize() >= FileSize;
+	};
 	TStringBuilder<64> SubprocessCommandLine;
 	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::ProgramContext, false /*bOnlyInherited*/, SubprocessCommandLine);
 
@@ -249,13 +266,14 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 		*SubprocessCommandLine,
 		GIsBuildMachine ? TEXT(" -buildmachine") : TEXT(""));
 
+	TArray<uint8> InputFileBytes;
 	{
 		TUniquePtr<FArchive> InputFileAr;
 		TArray<FExternalizedSharedInput> SharedInputs;
 		FShaderCompileWorkerUtil::EWriteTasksFlags Flags = FShaderCompileWorkerUtil::EWriteTasksFlags::None;
 		if (CachedController.SupportsVirtualFiles())
 		{
-			InputFileAr = TUniquePtr<FArchive>(new FShaderTaskFileMemoryWriter(TaskCommandData.InputFileData));
+			InputFileAr = TUniquePtr<FArchive>(new FShaderTaskFileMemoryWriter(InputFileBytes));
 			// when using virtual files, we create additional virtual files for all shader sources pointing to the copy owned by the job,
 			// rather than duplicating them in memory
 			Flags |= FShaderCompileWorkerUtil::EWriteTasksFlags::SkipSource;
@@ -272,7 +290,15 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 		{
 			InputFileAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*InputFilePath, FILEWRITE_EvenIfReadOnly | FILEWRITE_NoFail));
 		}
-		FShaderCompileWorkerUtil::WriteTasks(JobsToSerialize, *InputFileAr, Flags, CachedController.SupportsVirtualFiles() ? &TaskCommandData.SourceData : nullptr, SharedInputCache.Get(), SharedInputCache.IsValid() ? &SharedInputs : nullptr);
+		TArray<FMemoryView> CompressedSource;
+		FShaderCompileWorkerUtil::WriteTasks(JobsToSerialize, *InputFileAr, Flags, CachedController.SupportsVirtualFiles() ? &CompressedSource : nullptr, SharedInputCache.Get(), SharedInputCache.IsValid() ? &SharedInputs : nullptr);
+
+		// The worker opens each source file at its own input file path with the source index appended.
+		TaskCommandData.VirtualSourceFiles.Reserve(CompressedSource.Num());
+		for (int32 SourceIndex = 0; SourceIndex < CompressedSource.Num(); ++SourceIndex)
+		{
+			TaskCommandData.VirtualSourceFiles.Add({FString::Printf(TEXT("%s%d"), *InputFilePath, SourceIndex), CompressedSource[SourceIndex]});
+		}
 
 		TaskCommandData.SharedInputs.Reserve(SharedInputs.Num());
 		for (FExternalizedSharedInput& SharedInput : SharedInputs)
@@ -280,13 +306,17 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 			TaskCommandData.SharedInputs.Add({ MoveTemp(SharedInput.VirtualPath), MoveTemp(SharedInput.Bytes), SharedInput.bSessionPersistent });
 		}
 	}
-
-	if (!TaskCommandData.SourceData.IsEmpty())
+	if (!InputFileBytes.IsEmpty())
 	{
-		// SourceData contains non-owning FMemoryViews into compressed source buffers owned by the compile jobs.
+		TaskCommandData.InputFileData = MakeSharedBufferFromArray(MoveTemp(InputFileBytes));
+	}
+
+	if (!TaskCommandData.VirtualSourceFiles.IsEmpty())
+	{
+		// The source files hold non-owning FMemoryViews into compressed source buffers owned by the compile jobs.
 		// Keep the jobs alive via a refcounted job pointer so the views remain valid for the lifetime of the task.
 		// (handle edge case where distributed build impl is spawning tasks while the owning jobs are being cancelled)
-		TaskCommandData.SourceDataOwner = MakeShared<TArray<FShaderCommonCompileJobPtr>, ESPMode::ThreadSafe>(JobsToSerialize.GetData(), JobsToSerialize.Num());
+		TaskCommandData.VirtualSourceFilesOwner = MakeShared<TArray<FShaderCommonCompileJobPtr>, ESPMode::ThreadSafe>(JobsToSerialize.GetData(), JobsToSerialize.Num());
 	}
 
 	// Kick off the job
@@ -402,6 +432,22 @@ static void TransferJobsToLocalWorker(TSparseArray<TUniquePtr<FDistributedShader
 	}
 
 	GShaderCompilingManager->TransferJobsToLocalWorker(ShaderJobs);
+}
+
+// Deletes a task transfer file, retrying briefly since a remote agent or scanner can still hold it.
+static void DeleteTaskFileWithRetries(const TCHAR* FilePath)
+{
+	constexpr int32 MaxDeleteAttempts = 100;
+	int32 DeleteAttempts = 0;
+	while (!IFileManager::Get().Delete(FilePath, false, true, true))
+	{
+		if (++DeleteAttempts == MaxDeleteAttempts)
+		{
+			UE_LOGF(LogShaderCompilers, Error, "Failed to delete distributed task file after %d attempts: %ls", MaxDeleteAttempts, FilePath);
+			break;
+		}
+		FPlatformProcess::Sleep(0.01f);
+	}
 }
 
 int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
@@ -548,8 +594,6 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 
 	for (auto Iter = DispatchedTasks.CreateIterator(); Iter; ++Iter)
 	{
-		bool bOutputFileReadFailed = true;
-
 		FDistributedShaderCompilerTask* Task = Iter->Get();
 
 		bHasAnyJobs = bHasAnyJobs || !Task->ShaderJobs.IsEmpty();
@@ -567,33 +611,22 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 			continue;
 		}
 
-		FDistributedBuildTaskResult Result = Task->Future.Get();
+		FDistributedBuildTaskResult Result = Task->Future.Consume();
 		NumDispatchedJobs -= Task->ShaderJobs.Num();
-
-		if (Result.ReturnCode != 0)
-		{
-			UE_LOGF(LogShaderCompilers, Error, "Shader compiler returned a non-zero error code (%d).", Result.ReturnCode);
-		}
-
 
 		if (Result.bCompleted)
 		{
-			// Check the output file exists. If it does, attempt to open it and serialize in the completed jobs.
+			// Serialize in the completed jobs from the produced output.
 			bool bCompileJobsSucceeded = false;
 
 			TUniquePtr<FArchive> OutputFileAr;
-			if (!Result.OutputData.IsEmpty())
+			if (Result.Outputs.Num() == 1 && Result.Outputs[0].bProduced)
 			{
-				OutputFileAr = TUniquePtr<FArchive>(new FShaderTaskFileMemoryReader(Result.OutputData));
-			}
-			else if (IFileManager::Get().FileExists(*Task->OutputFilePath))
-			{
-				OutputFileAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*Task->OutputFilePath, FILEREAD_Silent));
+				OutputFileAr = TUniquePtr<FArchive>(new FShaderTaskFileMemoryReader(Result.Outputs[0].Data));
 			}
 
 			if (OutputFileAr.IsValid())
 			{
-				bOutputFileReadFailed = false;
 				FShaderCompileWorkerDiagnostics WorkerDiagnostics;
 				if (FShaderCompileWorkerUtil::ReadTasks(
 					Task->ShaderJobs,
@@ -614,8 +647,9 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 			
 			if (!bCompileJobsSucceeded)
 			{
+				CachedController.SaveDiagnosticSnapshot();
 				// Reading result from distributed job failed, so recompile shaders in current job batch locally
-				UE_LOGF(LogShaderCompilers, Display, "Rescheduling shader compilation to run locally after distributed job failed: %ls", *Task->OutputFilePath);
+				UE_LOGF(LogShaderCompilers, Display, "Rescheduling shader compilation to run locally after distributed job failed (exit code %d): %ls", Result.ReturnCode, *Task->OutputFilePath);
 
 				FString JobDiagnostics;
 				for (int32 JobIndex = 0; JobIndex < Task->ShaderJobs.Num(); ++JobIndex)
@@ -661,18 +695,8 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 		if (!CachedController.SupportsVirtualFiles())
 		{
 			// Delete input and output files, if they exist.
-			while (!IFileManager::Get().Delete(*Task->InputFilePath, false, true, true))
-			{
-				FPlatformProcess::Sleep(0.01f);
-			}
-
-			if (!bOutputFileReadFailed)
-			{
-				while (!IFileManager::Get().Delete(*Task->OutputFilePath, false, true, true))
-				{
-					FPlatformProcess::Sleep(0.01f);
-				}
-			}
+			DeleteTaskFileWithRetries(*Task->InputFilePath);
+			DeleteTaskFileWithRetries(*Task->OutputFilePath);
 		}
 
 		{

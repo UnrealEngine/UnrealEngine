@@ -5,32 +5,86 @@
 #include "Containers/ArrayView.h"
 #include "Memory/MemoryView.h"
 #include "Memory/SharedBuffer.h"
+#include "Logging/LogCategory.h"
+#include "Logging/LogMacros.h"
+#include "Logging/LogVerbosity.h"
+#include "Misc/FileHelper.h"
 #include "Modules/ModuleInterface.h"
 #include "Features/IModularFeatures.h"
 #include "Async/Async.h"
 #include "Templates/Function.h"
 
-// Context passed to an optional custom output validator. OutputData may be empty when the
-// controller writes the result directly to OutputFileName instead of returning virtual file data.
-// Holds references to caller-owned data, so it must not outlive the validator call.
+// One declared output of a finished task. A controller can either capture the contents into Data or
+// leave the file on disk with Data empty for Finalize to load; a produced output always reaches the
+// consumer with its contents in Data.
+struct FTaskOutputData
+{
+	FString Path;
+	TArray<uint8> Data;
+	bool bProduced = false;
+};
+
+// Context passed to an output's validator. Holds references to caller-owned data, so it must not
+// outlive the validator call.
 struct FOutputDataValidationContext
 {
-	FOutputDataValidationContext(TArrayView<const uint8> InOutputData, const FString& InOutputFileName, uint32 InExitCode)
-		: OutputData(InOutputData)
-		, OutputFileName(InOutputFileName)
+	FOutputDataValidationContext(const FTaskOutputData& InOutput, uint32 InExitCode)
+		: Output(InOutput)
 		, ExitCode(InExitCode)
 	{
 	}
 
-	TArrayView<const uint8> OutputData;
-	const FString& OutputFileName;
+	const FTaskOutputData& Output;
 	uint32 ExitCode;
 };
 
-// Optional custom output data validator. When set on FTaskCommandData, this callback is
-// invoked by HandleUbaJobFinished instead of the default format and size check. Return true
-// if the output is semantically valid for the producing task type.
+// Returns true if a produced output is semantically valid for the producing task type. Runs on every
+// produced output when the task result is finalized; a rejected output is returned as not produced.
 using FOutputDataValidator = TFunction<bool(const FOutputDataValidationContext& Context)>;
+
+// A file the task is expected to write. Declared outputs come back in a completed task's result in
+// declaration order; a cancelled or rejected task returns none.
+struct FTaskOutputDescriptor
+{
+	FString Path;
+	bool bRequired = true;				// Diagnostic only: a missing or rejected required output is logged when the result is finalized; consumers judge success from the returned outputs.
+	FOutputDataValidator Validator;		// Optional; run on the produced contents when the result is finalized.
+
+	// Called by FDistributedBuildTask::Finalize: loads the contents from Path when the controller
+	// left the output on disk, then runs the optional Validator. A missing, unreadable, empty, or
+	// rejected output becomes not produced with Data empty. Returns bProduced.
+	bool LoadAndValidate(FTaskOutputData& Output, uint32 ExitCode) const
+	{
+		if (!Output.bProduced)
+		{
+			return false;
+		}
+		if (Output.Data.IsEmpty())
+		{
+			Output.bProduced = FFileHelper::LoadFileToArray(Output.Data, *Path) && !Output.Data.IsEmpty();
+		}
+		if (Output.bProduced && Validator && !Validator(FOutputDataValidationContext(Output, ExitCode)))
+		{
+			Output.bProduced = false;
+		}
+		if (!Output.bProduced)
+		{
+			Output.Data.Empty();
+		}
+		return Output.bProduced;
+	}
+};
+
+using FTaskOutputDescriptors = TArray<FTaskOutputDescriptor, TInlineAllocator<1>>;
+using FTaskOutputDataArray = TArray<FTaskOutputData, TInlineAllocator<1>>;
+
+// An in-memory file the task opens by name at runtime. The producer must name it where the task
+// expects to find it, uniquely across concurrent tasks.
+struct FTaskVirtualSourceFile
+{
+	FString VirtualPath;
+	FMemoryView Contents;
+};
 
 // Handler invoked on the host when a running task sends a message back through the controller's transport. The
 // contents are opaque to the controller. Returns the number of bytes written into Response, or 0 when the message
@@ -41,8 +95,7 @@ struct FDistributedBuildTaskResult
 {
 	int32 ReturnCode;
 	bool bCompleted;
-	// If the distributed controller supports virtual files, the output file data will be populated here instead of being written to a file on disk
-	TArray<uint8> OutputData;
+	FTaskOutputDataArray Outputs;
 };
 
 struct FDistributedBuildStats
@@ -74,20 +127,23 @@ struct FTaskCommandData
 	FString Command;
 	FString WorkingDirectory;
 	FString InputFileName;
-	FString OutputFileName;
+	FTaskOutputDescriptors Outputs;
 	// Command-line arguments for the remote task. Positional args first (consumed
 	// by index), flags after. Controllers must APPEND their own flags, never
 	// prepend, to keep the positional prefix intact.
 	FString ExtraCommandArgs;
 	FString Description; 									// Optional string describing the task; can be used by the controller implementation for debug purposes (i.e. UBA breadcrumbs, or the display name when a single line)
 	uint32 DispatcherPID = 0;
-	TArray<uint8> InputFileData; 							// Optional byte array containing the contents of the input file; only used if the controller supports virtual files
-	TArray <FMemoryView> SourceData; 						// Optional array of memory views containing the compressed source files; only used if the controller supports virtual files
-	TSharedPtr<void, ESPMode::ThreadSafe> SourceDataOwner;	// Optional shared pointer to opaque data keeping the memory referenced by SourceData alive
+	FSharedBuffer InputFileData; 							// Optional contents of the input file, shared so task copies stay lightweight; only used if the controller supports virtual files
+	TArray<FTaskVirtualSourceFile> VirtualSourceFiles;					// Optional in-memory files registered for the task; only used if the controller supports virtual files
+	TSharedPtr<void, ESPMode::ThreadSafe> VirtualSourceFilesOwner;	// Optional shared pointer to opaque data keeping the memory referenced by VirtualSourceFiles alive
 	TArray<FSharedInputDescriptor> SharedInputs;			// Optional externalized shared inputs referenced by this task; only used if the controller provides a shared input virtual file root
 	TArray<FString> AdditionalOutputFolders; 				// Optional additional folder(s) which task may write artifacts to
-	FOutputDataValidator OutputValidator;					// Optional custom output data validator. If set, HandleUbaJobFinished calls this instead of the default format and size check.
+	FString ProcessReuseKey;								// Non-empty key shared by tasks that use the same process-reuse protocol.
+	bool bRequestLocalExecution = false;					// Request that the task run on the local machine (still through the controller). Advisory: controllers without placement control ignore it.
 };
+
+class IDistributedBuildController;
 
 struct FDistributedBuildTask
 {
@@ -108,18 +164,16 @@ struct FDistributedBuildTask
 		FDistributedBuildTaskResult Result;
 		Result.ReturnCode = 0;
 		Result.bCompleted = false;
-		Promise.SetValue(Result);
+		Promise.SetValue(MoveTemp(Result));
 	}
 
-	/** Sets the promised task result to being completed with the specified return code. */
-	void Finalize(int32 InReturnCode, TArray<uint8>&& OutputData = {})
-	{
-		FDistributedBuildTaskResult Result;
-		Result.ReturnCode = InReturnCode;
-		Result.bCompleted = true;
-		Result.OutputData = MoveTemp(OutputData);
-		Promise.SetValue(Result);
-	}
+	/**
+	 * Sets the promised task result to being completed with the specified return code, after validating the
+	 * outputs. Returns false if a required output was not produced. DiagnosticsController, when given, logs and
+	 * records diagnostics for that case and must outlive the call: a controller passes itself from its own
+	 * completion path, while a completion that can outlive its controller passes null and reports on its own.
+	 */
+	bool Finalize(int32 InReturnCode, FTaskOutputDataArray&& Outputs, IDistributedBuildController* DiagnosticsController = nullptr);
 };
 
 struct FTaskResponse
@@ -128,9 +182,22 @@ struct FTaskResponse
 	int32 ReturnCode;
 };
 
+// A completed-but-failed task result, for tasks a controller rejects at enqueue. Distinct from
+// Cancel() so consumers treat the rejection as a failure rather than retrying the dispatch.
+inline TFuture<FDistributedBuildTaskResult> MakeRejectedTaskFuture()
+{
+	TPromise<FDistributedBuildTaskResult> Promise;
+	FDistributedBuildTaskResult Result;
+	Result.ReturnCode = 1;
+	Result.bCompleted = true;
+	Promise.SetValue(MoveTemp(Result));
+	return Promise.GetFuture();
+}
+
 class IDistributedBuildController : public IModuleInterface, public IModularFeature
 {
 public:
+
 	virtual bool SupportsDynamicReloading() override { return false; }
 
 	// Returns true if this distributed controller also supports local workers alongside remote workers. By default false.
@@ -139,7 +206,7 @@ public:
 	virtual bool RequiresRelativePaths() { return false; }
 
 	// Override to return true if this distributed controller supports file virtualization; by doing so the distributed compilation thread will skip writing input files to disk
-	// and instead populate FTaskCommandData::InputFileData and FTaskCommandData::SourceData, as well as reading results from memory instead of a file on disk
+	// and instead populate FTaskCommandData::InputFileData and FTaskCommandData::VirtualSourceFiles, as well as reading results from memory instead of a file on disk
 	virtual bool SupportsVirtualFiles() const { return false; }
 
 	// Override to return the root directory under which session-stable shared input virtual files are created. A non-empty
@@ -190,6 +257,13 @@ public:
 	// Returns the distributed build statistics since the last call and resets its internal values. Returns false if there are no statistics provided.
 	virtual bool PollStats(FDistributedBuildStats& OutStats) { return false; }
 
+	// Called by a consumer when a task result could not be used, so the controller can record
+	// implementation-specific diagnostics.
+	virtual void SaveDiagnosticSnapshot() {}
+
+	// The log category the controller's diagnostics are logged under.
+	virtual const FLogCategoryBase* GetLogCategory() const { return nullptr; }
+
 	// Launches a task. Returns a future which can be waited on for the results.
 	virtual TFuture<FDistributedBuildTaskResult> EnqueueTask(const FTaskCommandData& CommandData) = 0;
 	
@@ -199,3 +273,34 @@ public:
 		return FeatureTypeName;
 	}
 };
+
+inline bool FDistributedBuildTask::Finalize(int32 InReturnCode, FTaskOutputDataArray&& Outputs, IDistributedBuildController* DiagnosticsController)
+{
+	checkf(Outputs.Num() == CommandData.Outputs.Num(), TEXT("Task outputs must mirror the declared outputs (%d vs %d)"), Outputs.Num(), CommandData.Outputs.Num());
+	bool bMissingRequiredOutput = false;
+	// A produced output always reaches the consumer validated.
+	for (int32 Index = 0; Index < Outputs.Num() && Index < CommandData.Outputs.Num(); ++Index)
+	{
+		if (!CommandData.Outputs[Index].LoadAndValidate(Outputs[Index], InReturnCode) && CommandData.Outputs[Index].bRequired)
+		{
+			if (DiagnosticsController)
+			{
+				if (const FLogCategoryBase* LogCategory = DiagnosticsController->GetLogCategory(); LogCategory && !LogCategory->IsSuppressed(ELogVerbosity::Warning))
+				{
+					UE::Logging::DynamicLog(__FILE__, __LINE__, *LogCategory, ELogVerbosity::Warning, /*ProgramCounter*/ nullptr, "Required task output was not produced: %ls (task '%ls', exit code %u)", *CommandData.Outputs[Index].Path, *CommandData.Description, (uint32)InReturnCode);
+				}
+			}
+			bMissingRequiredOutput = true;
+		}
+	}
+	if (bMissingRequiredOutput && DiagnosticsController)
+	{
+		DiagnosticsController->SaveDiagnosticSnapshot();
+	}
+	FDistributedBuildTaskResult Result;
+	Result.ReturnCode = InReturnCode;
+	Result.bCompleted = true;
+	Result.Outputs = MoveTemp(Outputs);
+	Promise.SetValue(MoveTemp(Result));
+	return !bMissingRequiredOutput;
+}
