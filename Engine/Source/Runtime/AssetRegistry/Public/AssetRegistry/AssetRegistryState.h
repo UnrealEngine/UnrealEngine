@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetDataMap.h"
 #include "AssetRegistry/AssetRegistryStateSerialization.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Async/Mutex.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -21,6 +22,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
+
+#include <atomic>
 
 /**
  * UE_ASSETREGISTRY_CACHEDASSETSBYTAG: If non-zero, the CachedAssetsByTag field is defined and used. If zero,
@@ -186,6 +189,124 @@ struct FAssetRegistryAppendResult
 	TArray<const FAssetData*> AddedAssets;
 	TArray<const FAssetData*> UpdatedAssets;
 };
+
+#if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
+namespace UE::AssetRegistry::Private
+{
+
+/**
+ * The map of asset tag to the assets that have the tag, used by FAssetRegistryState.
+ *
+ * Adding each asset to the set of each of its tags one at a time dominates the cost of adding millions of assets during
+ * a gather, so added assets are queued and their tags are added in parallel batches the next time the map is accessed.
+ * The map is only accessible through the functions below, which add the queued assets first, so it contains the same
+ * assets as if each asset had been added when it was queued. The order of the tags and of the assets in each set is
+ * not guaranteed to be the same.
+ *
+ * The map stores the asset elements (pointers, or indices into the owning state's asset list) both while they are
+ * queued and after they are added. The caller must Remove an asset before it is freed.
+ *
+ * Threading: like the rest of FAssetRegistryState, this is not thread-safe for writers. Add, Remove, ChangeTags,
+ * GetMutable and Empty require exclusive access to the owning state. Get may be called concurrently by readers that
+ * share access to the owning state; the internal lock only serializes those readers adding the queued assets.
+ *
+ * Lifetime: a queued asset is read when the queue is processed, so the owning state must keep it alive and must not
+ * change the keys of its tags other than through Remove or ChangeTags, which process the queue first.
+ */
+class FAssetsByTagMap
+{
+public:
+#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+	using FElement = FAssetData*;
+#else
+	using FElement = FAssetDataPtrIndex;
+#endif
+	using FMap = TMap<FName, TSet<FElement>>;
+
+	FAssetsByTagMap() = default;
+	ASSETREGISTRY_API FAssetsByTagMap(FAssetsByTagMap&& Other);
+	ASSETREGISTRY_API FAssetsByTagMap& operator=(FAssetsByTagMap&& Other);
+	FAssetsByTagMap(const FAssetsByTagMap&) = delete;
+	FAssetsByTagMap& operator=(const FAssetsByTagMap&) = delete;
+
+	/**
+	 * Queue the asset to be added to the set of each of its tags. The element is stored until the asset is removed, so
+	 * the caller must call Remove before the asset is freed. See the class comment for the lifetime requirements.
+	 */
+	void Add(FElement Element, const FAssetData& AssetData);
+
+	/**
+	 * Remove the asset from the set of each of its tags. Must be called before the asset is freed, because the map
+	 * stores the element until then.
+	 */
+	void Remove(FElement Element, const FAssetData& AssetData);
+
+	/**
+	 * Remove the asset from the sets of the tags it does not have in NewTags and add it to the sets of the tags it gains.
+	 * Must be called before NewTags is assigned to the asset.
+	 */
+	template <typename NewTagsType>
+	void ChangeTags(FElement Element, const FAssetData& AssetData, const NewTagsType& NewTags);
+
+	/**
+	 * Return the map with all queued assets added. Can be called concurrently by readers that share the owning state
+	 * (e.g. under a read lock), because assets are only queued by writers that have exclusive access.
+	 */
+	const FMap& Get() const
+	{
+		if (bHasPendingAssets.load(std::memory_order_acquire))
+		{
+			AddPendingAssets();
+		}
+		return Map;
+	}
+
+	/** Return the map with all queued assets added, for rebuilding it from all of the owning state's assets or shrinking it. */
+	FMap& GetMutable()
+	{
+		Get();
+		return Map;
+	}
+
+	/** Remove all assets and tags, including the queued assets. */
+	void Empty();
+
+	/** Shrink the map without adding the queued assets. The queue is freed when the queued assets are added. */
+	void Shrink();
+
+	/** Size of the map and the queue, not including the sets. Does not add the queued assets. */
+	SIZE_T GetAllocatedSize() const;
+
+	/** Size of the sets of all tags. Does not add the queued assets, so it is an estimate while assets are queued. */
+	SIZE_T GetAllocatedSizeOfElements() const;
+
+private:
+	struct FPendingAsset
+	{
+		FElement Element;
+#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+		/**
+		 * With INDIRECT_ASSETDATA_POINTERS, element is an index into an external list, to save memory in persistent
+		 * storage. For the temporary period where we have some queued assets, keep the full-size FAssetData* for easy
+		 * and performant access.
+		 */
+		const FAssetData* AssetData;
+		const FAssetData& GetAssetData() const { return *AssetData; }
+#else
+		const FAssetData& GetAssetData() const { return *Element; }
+#endif
+	};
+
+	ASSETREGISTRY_API void AddPendingAssets() const;
+
+	mutable FMap Map;
+	mutable TArray<FPendingAsset> PendingAssets;
+	mutable std::atomic<bool> bHasPendingAssets{ false };
+	mutable UE::FMutex PendingAssetsLock;
+};
+
+} // namespace UE::AssetRegistry::Private
+#endif
 
 /**
  * The state of an asset registry, this is used internally by IAssetRegistry to represent the disk cache,
@@ -782,15 +903,10 @@ private:
 #endif
 
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
 	/** The map of asset tag to asset data for assets saved to disk */
-	TMap<FName, TSet<FAssetData*> > CachedAssetsByTag;
+	UE::AssetRegistry::Private::FAssetsByTagMap CachedAssetsByTag;
 #else
-	/** The map of asset tag to asset data for assets saved to disk */
-	TMap<FName, TSet<FAssetDataPtrIndex> > CachedAssetsByTag;
-#endif
-#else
-	/** The map of asset tag to asset data for assets saved to disk */
+	/** The map of asset tag to classes that have any assets that contain that tag, for classes used by the assets saved to disk.*/
 	TMap<FName, TSet<FTopLevelAssetPath> > CachedClassesByTag;
 #endif
 
@@ -1040,7 +1156,7 @@ inline void FAssetRegistryState::EnumerateAssetsByClassPathName(
 inline void FAssetRegistryState::EnumerateTags(TFunctionRef<bool(FName TagName)> Callback) const
 {
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-	for (const auto& Pair : CachedAssetsByTag)
+	for (const auto& Pair : CachedAssetsByTag.Get())
 #else
 	for (const TPair<FName, TSet<FTopLevelAssetPath>>& Pair : CachedClassesByTag)
 #endif
@@ -1055,7 +1171,7 @@ inline void FAssetRegistryState::EnumerateTags(TFunctionRef<bool(FName TagName)>
 inline bool FAssetRegistryState::ContainsTag(FName TagName) const
 {
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-	return CachedAssetsByTag.Contains(TagName);
+	return CachedAssetsByTag.Get().Contains(TagName);
 #else
 	return CachedClassesByTag.Contains(TagName);
 #endif

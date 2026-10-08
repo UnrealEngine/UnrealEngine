@@ -12,6 +12,7 @@
 #include "AssetRegistryImpl.h"
 #include "AssetRegistryPrivate.h"
 #include "Async/ParallelFor.h"
+#include "Async/UniqueLock.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Containers/MpscQueue.h"
 #include "DependsNode.h"
@@ -20,6 +21,7 @@
 #include "Memory/LinearAllocator.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -43,6 +45,219 @@
 // Update your <project>.Target.cs build scripts to define as needed.
 #ifndef ASSET_REGISTRY_ALLOW_DEPENDENCY_SERIALIZATION
 #define ASSET_REGISTRY_ALLOW_DEPENDENCY_SERIALIZATION 1
+#endif
+
+#if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
+namespace UE::AssetRegistry::Private
+{
+
+FAssetsByTagMap::FAssetsByTagMap(FAssetsByTagMap&& Other)
+{
+	*this = MoveTemp(Other);
+}
+
+FAssetsByTagMap& FAssetsByTagMap::operator=(FAssetsByTagMap&& Other)
+{
+	// Taking PendingAssetsLock on either map is unnecessary because moving is a write: the caller guarantees that it
+	// has unique access to both owning FAssetRegistryStates whenever it calls this function.
+	Map = MoveTemp(Other.Map);
+	PendingAssets = MoveTemp(Other.PendingAssets);
+	bHasPendingAssets.store(Other.bHasPendingAssets.exchange(false, std::memory_order_relaxed), std::memory_order_relaxed);
+	return *this;
+}
+
+void FAssetsByTagMap::Add(FElement Element, const FAssetData& AssetData)
+{
+	// Taking PendingAssetsLock is unnecessary because caller guarantees that it has unique access to the FAssetRegistryState whenever
+	// it calls this function.
+	if (AssetData.TagsAndValues.Num() == 0)
+	{
+		return;
+	}
+#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+	PendingAssets.Add(FPendingAsset{ Element, &AssetData });
+#else
+	PendingAssets.Add(FPendingAsset{ Element });
+#endif
+	bHasPendingAssets.store(true, std::memory_order_relaxed);
+}
+
+void FAssetsByTagMap::Empty()
+{
+	// Taking PendingAssetsLock is unnecessary because caller guarantees that it has unique access to the FAssetRegistryState whenever
+	// it calls this function.
+	Map.Empty();
+	PendingAssets.Empty();
+	bHasPendingAssets.store(false, std::memory_order_relaxed);
+}
+
+void FAssetsByTagMap::Remove(FElement Element, const FAssetData& AssetData)
+{
+	// Taking PendingAssetsLock is unnecessary because caller guarantees that it has unique access to the FAssetRegistryState whenever
+	// it calls this function.
+	FMap& LocalMap = GetMutable();
+	for (auto TagIt = AssetData.TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
+	{
+		LocalMap.Find(TagIt.Key())->Remove(Element);
+	}
+}
+
+template <typename NewTagsType>
+void FAssetsByTagMap::ChangeTags(FElement Element, const FAssetData& AssetData, const NewTagsType& NewTags)
+{
+	FMap& LocalMap = GetMutable();
+	for (auto TagIt = AssetData.TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
+	{
+		if (!NewTags.Contains(TagIt.Key()))
+		{
+			if (TSet<FElement>* TagAssets = LocalMap.Find(TagIt.Key()))
+			{
+				TagAssets->Remove(Element);
+			}
+		}
+	}
+	for (auto TagIt = NewTags.CreateConstIterator(); TagIt; ++TagIt)
+	{
+		if (!AssetData.TagsAndValues.Contains(TagIt.Key()))
+		{
+			LocalMap.FindOrAdd(TagIt.Key()).Add(Element);
+		}
+	}
+}
+
+void FAssetsByTagMap::Shrink()
+{
+	Map.Shrink();
+}
+
+SIZE_T FAssetsByTagMap::GetAllocatedSize() const
+{
+	return Map.GetAllocatedSize() + PendingAssets.GetAllocatedSize();
+}
+
+SIZE_T FAssetsByTagMap::GetAllocatedSizeOfElements() const
+{
+	// Readers that share access to the owning state can be adding the queued assets in AddPendingAssets, which
+	// reallocates the map and the sets, so iterating them requires the lock even though the result is an estimate.
+	UE::TUniqueLock PendingLock(PendingAssetsLock);
+	SIZE_T Size = 0;
+	for (const TPair<FName, TSet<FElement>>& Pair : Map)
+	{
+		Size += Pair.Value.GetAllocatedSize();
+	}
+	return Size;
+}
+
+void FAssetsByTagMap::AddPendingAssets() const
+{
+	UE::TUniqueLock PendingLock(PendingAssetsLock);
+	if (PendingAssets.IsEmpty())
+	{
+		return;
+	}
+
+	constexpr int32 MinNumForParallel = 16 * 1024;
+	if (PendingAssets.Num() < MinNumForParallel || !FApp::ShouldUseThreadingForPerformance())
+	{
+		for (const FPendingAsset& PendingAsset : PendingAssets)
+		{
+			for (auto TagIt = PendingAsset.GetAssetData().TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
+			{
+				Map.FindOrAdd(TagIt.Key()).Add(PendingAsset.Element);
+			}
+		}
+	}
+	else
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAssetsByTagMap::AddPendingAssets);
+		// Bound the temporary memory by processing the pending assets in batches.
+		constexpr int32 BatchSize = 256 * 1024;
+		constexpr int32 ChunkSize = 4 * 1024;
+		struct FTagWork
+		{
+			FName Tag;
+			TSet<FElement>* Set = nullptr;
+			TArray<const TArray<FElement>*, TInlineAllocator<64>> ElementLists;
+			int32 NumElements = 0;
+		};
+		TArray<TMap<FName, TArray<FElement>>> ChunkBuckets;
+		ChunkBuckets.SetNum(FMath::DivideAndRoundUp(FMath::Min(BatchSize, PendingAssets.Num()), ChunkSize));
+		for (int32 BatchStart = 0; BatchStart < PendingAssets.Num(); BatchStart += BatchSize)
+		{
+			const TConstArrayView<FPendingAsset> Batch = TConstArrayView<FPendingAsset>(PendingAssets).Slice(
+				BatchStart, FMath::Min(BatchSize, PendingAssets.Num() - BatchStart));
+			const int32 NumChunks = FMath::DivideAndRoundUp(Batch.Num(), ChunkSize);
+
+			// Bucket each chunk's elements by tag. Empty instead of Reset the previous batch's buckets because the
+			// cost of TMap iteration is proportional to the allocation size rather than to the current population.
+			for (TMap<FName, TArray<FElement>>& Buckets : ChunkBuckets)
+			{
+				Buckets.Empty();
+			}
+			ParallelFor(TEXT("FAssetsByTagMap::AddPendingAssets.Bucket"), NumChunks, 1, [&ChunkBuckets, &Batch](int32 ChunkIndex)
+				{
+					TMap<FName, TArray<FElement>>& Buckets = ChunkBuckets[ChunkIndex];
+					const int32 Start = ChunkIndex * ChunkSize;
+					const int32 End = FMath::Min(Start + ChunkSize, Batch.Num());
+					for (int32 Index = Start; Index < End; ++Index)
+					{
+						const FPendingAsset& PendingAsset = Batch[Index];
+						for (auto TagIt = PendingAsset.GetAssetData().TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
+						{
+							Buckets.FindOrAdd(TagIt.Key()).Add(PendingAsset.Element);
+						}
+					}
+				});
+
+			// Add missing tags and gather each tag's buckets in chunk order.
+			TArray<FTagWork> Works;
+			TMap<FName, int32> TagToWorkIndex;
+			for (const TMap<FName, TArray<FElement>>& Buckets : ChunkBuckets)
+			{
+				for (const TPair<FName, TArray<FElement>>& Pair : Buckets)
+				{
+					int32& WorkIndex = TagToWorkIndex.FindOrAdd(Pair.Key, INDEX_NONE);
+					if (WorkIndex == INDEX_NONE)
+					{
+						Map.FindOrAdd(Pair.Key);
+						WorkIndex = Works.Num();
+						Works.AddDefaulted_GetRef().Tag = Pair.Key;
+					}
+					// ChunkBuckets and Buckets do not modify elements for the rest of the per-batch loop, so pointers to Bucket's values are stable
+					FTagWork& Work = Works[WorkIndex];
+					Work.ElementLists.Add(&Pair.Value);
+					Work.NumElements += Pair.Value.Num();
+				}
+			}
+			// this->Map no longer changes size for the rest of the per-batch loop, so pointers to its values are stable
+			for (FTagWork& Work : Works)
+			{
+				Work.Set = Map.Find(Work.Tag);
+			}
+			// Each tag's set is only written by one task; do the biggest first to balance the load.
+			Works.Sort([](const FTagWork& A, const FTagWork& B)
+				{
+					return A.NumElements > B.NumElements;
+				});
+			ParallelFor(TEXT("FAssetsByTagMap::AddPendingAssets.Add"), Works.Num(), 1, [&Works](int32 WorkIndex)
+				{
+					FTagWork& Work = Works[WorkIndex];
+					Work.Set->Reserve(Work.Set->Num() + Work.NumElements);
+					for (const TArray<FElement>* Elements : Work.ElementLists)
+					{
+						for (FElement Element : *Elements)
+						{
+							Work.Set->Add(Element);
+						}
+					}
+				});
+		}
+	}
+	PendingAssets.Empty();
+	bHasPendingAssets.store(false, std::memory_order_release);
+}
+
+} // namespace UE::AssetRegistry::Private
 #endif
 
 FAssetRegistryState& FAssetRegistryState::operator=(FAssetRegistryState&& Rhs)
@@ -1932,7 +2147,7 @@ bool FAssetRegistryState::EnumerateAssets(const FARCompiledFilter& Filter, const
 	if (Filter.TagsAndValues.Num() > 0)
 	{
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-		FilterAssets(AccumulatedResults, CachedAssetsByTag,
+		FilterAssets(AccumulatedResults, CachedAssetsByTag.Get(),
 #else
 		FilterAssetsByCachedClassesByTag(AccumulatedResults, CachedClassesByTag, CachedAssetsByClass,
 #endif
@@ -3076,7 +3291,7 @@ SIZE_T FAssetRegistryState::GetAllocatedSize(bool bLogDetailed) const
 	}
 
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-	SubArray(CachedAssetsByTag);
+	MapArrayMemory += CachedAssetsByTag.GetAllocatedSizeOfElements();
 #else
 	SubArray(CachedClassesByTag);
 #endif
@@ -3370,6 +3585,7 @@ void FAssetRegistryState::SetAssetDatas(TConstArrayView<FAssetData*> AssetDatas,
 
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
 		CachedAssetsByTag.Empty();
+		UE::AssetRegistry::Private::FAssetsByTagMap::FMap& AssetsByTag = CachedAssetsByTag.GetMutable();
 #if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
 		for (FAssetData* AssetData : AssetDatas)
 		{
@@ -3377,22 +3593,22 @@ void FAssetRegistryState::SetAssetDatas(TConstArrayView<FAssetData*> AssetDatas,
 			{
 				for (const TPair<FName, FAssetTagValueRef>& Pair : AssetData->TagsAndValues)
 				{
-					CachedAssetsByTag.FindOrAdd(Pair.Key).Add(AssetData);
+					AssetsByTag.FindOrAdd(Pair.Key).Add(AssetData);
 				}
 			}
 		}
 #else
-		CachedAssets.Enumerate([this](FAssetData& AssetData, FAssetDataPtrIndex AssetIndex)
+		CachedAssets.Enumerate([&AssetsByTag](FAssetData& AssetData, FAssetDataPtrIndex AssetIndex)
 			{
 				for (const TPair<FName, FAssetTagValueRef>& Pair : AssetData.TagsAndValues)
 				{
-					CachedAssetsByTag.FindOrAdd(Pair.Key).Add(AssetIndex);
+					AssetsByTag.FindOrAdd(Pair.Key).Add(AssetIndex);
 				}
 				return true;
 			});
 #endif
-		CachedAssetsByTag.Shrink();
-		for (auto& Pair : CachedAssetsByTag)
+		AssetsByTag.Shrink();
+		for (auto& Pair : AssetsByTag)
 		{
 			Pair.Value.Shrink();
 		}
@@ -3493,16 +3709,14 @@ void FAssetRegistryState::AddAssetData(FAssetData* AssetData)
 	CachedAssetsByPath.FindOrAdd(AssetData->PackagePath).Add(MapElement);
 	CachedAssetsByClass.FindOrAdd(AssetData->AssetClassPath).Add(MapElement);
 
+#if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
+	CachedAssetsByTag.Add(MapElement, *AssetData);
+#else
 	for (auto TagIt = AssetData->TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
 	{
-		FName Key = TagIt.Key();
-
-#if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-		CachedAssetsByTag.FindOrAdd(Key).Add(MapElement);
-#else
-		CachedClassesByTag.FindOrAdd(Key).Add(AssetData->AssetClassPath);
-#endif
+		CachedClassesByTag.FindOrAdd(TagIt.Key()).Add(AssetData->AssetClassPath);
 	}
+#endif
 }
 
 void FAssetRegistryState::AddTagsToAssetData(const FSoftObjectPath& InObjectPath, FAssetDataTagMap&& InTagsAndValues)
@@ -3543,7 +3757,8 @@ void FAssetRegistryState::FilterTags(const FAssetRegistrySerializationOptions& O
 	// than trying to update its elements for each Asset change. For that reason we (currently) always recreate
 	// CachedAssetsByTag/CachedClassesByTag.
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-	for (auto& Pair : CachedAssetsByTag)
+	UE::AssetRegistry::Private::FAssetsByTagMap::FMap& AssetsByTag = CachedAssetsByTag.GetMutable();
+	for (auto& Pair : AssetsByTag)
 	{
 		Pair.Value.Reset();
 	}
@@ -3560,7 +3775,11 @@ void FAssetRegistryState::FilterTags(const FAssetRegistrySerializationOptions& O
 		FAssetData& AssetData = *AssetDataPtr;
 		FAssetData* AssetIndex = AssetDataPtr;
 #else
+#if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
+	CachedAssets.Enumerate([this, &Options, &AssetsByTag](FAssetData& AssetData, FAssetDataPtrIndex AssetIndex)
+#else
 	CachedAssets.Enumerate([this, &Options](FAssetData& AssetData, FAssetDataPtrIndex AssetIndex)
+#endif
 	{
 #endif
 		FilterTags(AssetData, Options);
@@ -3569,7 +3788,7 @@ void FAssetRegistryState::FilterTags(const FAssetRegistrySerializationOptions& O
 		for (auto TagIt = AssetData.TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
 		{
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-			CachedAssetsByTag.FindOrAdd(TagIt.Key()).Add(AssetIndex);
+			AssetsByTag.FindOrAdd(TagIt.Key()).Add(AssetIndex);
 #else
 			CachedClassesByTag.FindOrAdd(TagIt.Key()).Add(AssetData.AssetClassPath);
 #endif
@@ -3603,24 +3822,11 @@ void FAssetRegistryState::SetTagsOnExistingAsset(FAssetData* AssetData, FAssetDa
 #else
 	FAssetDataPtrIndex AssetIndex = CachedAssets.FindId(FCachedAssetKey(AssetData));
 #endif
-	for (auto TagIt = AssetData->TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
-	{
-		const FName FNameKey = TagIt.Key();
-
-		if (!NewTags.Contains(FNameKey))
-		{
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-			auto* OldTagAssets = CachedAssetsByTag.Find(FNameKey);
-			if (OldTagAssets)
-			{
-				OldTagAssets->Remove(AssetIndex);
-			}
+	CachedAssetsByTag.ChangeTags(AssetIndex, *AssetData, NewTags);
 #else
-			// For CachedClassesByTag, we do not need to remove the asset's class from the entries
-			// for the old tags. The class is not changed and still has the possibility of containing the tags.
-#endif
-		}
-	}
+	// For CachedClassesByTag, we do not need to remove the asset's class from the entries
+	// for the old tags. The class is not changed and still has the possibility of containing the tags.
 	// Update the tag cache map to add added tags
 	for (auto TagIt = NewTags.CreateConstIterator(); TagIt; ++TagIt)
 	{
@@ -3628,13 +3834,10 @@ void FAssetRegistryState::SetTagsOnExistingAsset(FAssetData* AssetData, FAssetDa
 
 		if (!AssetData->TagsAndValues.Contains(FNameKey))
 		{
-#if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-			CachedAssetsByTag.FindOrAdd(FNameKey).Add(AssetIndex);
-#else
 			CachedClassesByTag.FindOrAdd(FNameKey).Add(AssetData->AssetClassPath);
-#endif
 		}
 	}
+#endif
 	AssetData->TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(NewTags));
 }
 
@@ -3755,34 +3958,21 @@ void FAssetRegistryState::UpdateAssetData(FAssetData* AssetData, FAssetData&& Ne
 	if (AssetData->TagsAndValues != NewAssetData.TagsAndValues)
 	{ 
 		bKeyFieldIsModified = true;
-		for (auto TagIt = AssetData->TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
-		{
-			const FName FNameKey = TagIt.Key();
-
-			if (!NewAssetData.TagsAndValues.Contains(FNameKey))
-			{
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-				CachedAssetsByTag.Find(FNameKey)->Remove(AssetIndex);
+		CachedAssetsByTag.ChangeTags(AssetIndex, *AssetData, NewAssetData.TagsAndValues);
 #else
-				// For CachedClassesByTag, we do not need to remove the asset's class from the entries
-				// for the old tags. The class is not changed and still has the possibility of containing the tags.
-#endif
-			}
-		}
-
+		// For CachedClassesByTag, we do not need to remove the asset's class from the entries
+		// for the old tags. The class is not changed and still has the possibility of containing the tags.
 		for (auto TagIt = NewAssetData.TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
 		{
 			const FName FNameKey = TagIt.Key();
 
 			if (!AssetData->TagsAndValues.Contains(FNameKey))
 			{
-#if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-				CachedAssetsByTag.FindOrAdd(FNameKey).Add(AssetIndex);
-#else
 				CachedClassesByTag.FindOrAdd(FNameKey).Add(AssetData->AssetClassPath);
-#endif
 			}
 		}
+#endif
 	}
 
 	// TaggedAssetBundles is not a keyfield; compared below
@@ -4052,10 +4242,7 @@ void FAssetRegistryState::RemoveAssetDatasImpl(TArrayView<FAssetData*> AssetData
 				ArrayOfAssetIndex.Add(AssetIndex);
 
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-				for (auto TagIt = AssetData->TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
-				{
-					CachedAssetsByTag.Find(TagIt.Key())->Remove(AssetIndex);
-				}
+				CachedAssetsByTag.Remove(AssetIndex, *AssetData);
 #else
 				// For CachedClassesByTag, we do not need to remove the asset's class from the entries
 				// for the old tags. The class is not changed and still has the possibility of containing the tags.
@@ -4478,7 +4665,7 @@ void FAssetRegistryState::EnumerateAssetsByTagName(const FName TagName,
 
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
 #if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-	const TSet<FAssetData*>* FoundAssets = CachedAssetsByTag.Find(TagName);
+	const TSet<FAssetData*>* FoundAssets = CachedAssetsByTag.Get().Find(TagName);
 	if (FoundAssets)
 	{
 		for (const FAssetData* AssetData : *FoundAssets)
@@ -4490,7 +4677,7 @@ void FAssetRegistryState::EnumerateAssetsByTagName(const FName TagName,
 		}
 	}
 #else
-	const TSet<FAssetDataPtrIndex>* FoundAssets = CachedAssetsByTag.Find(TagName);
+	const TSet<FAssetDataPtrIndex>* FoundAssets = CachedAssetsByTag.Get().Find(TagName);
 	if (FoundAssets)
 	{
 		for (FAssetDataPtrIndex AssetIndex : *FoundAssets)
@@ -4553,10 +4740,10 @@ void FAssetRegistryState::EnumerateTagToAssetDatas(
 {
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
 #if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-	for (const TPair<FName, TSet<FAssetData*>>& Pair : CachedAssetsByTag)
+	for (const TPair<FName, TSet<FAssetData*>>& Pair : CachedAssetsByTag.Get())
 	{
 #else
-	for (const TPair<FName, TSet<FAssetDataPtrIndex>>& Pair : CachedAssetsByTag)
+	for (const TPair<FName, TSet<FAssetDataPtrIndex>>& Pair : CachedAssetsByTag.Get())
 	{
 #endif
 		const bool bKeepEnumerating = Callback(Pair.Key,
@@ -5062,7 +5249,7 @@ void FAssetRegistryState::Dump(const TArray<FString>& Arguments, TArray<FString>
 	{
 		AddPageBreak();
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-		PrintAssetDataMap(TEXT("CachedAssetsByTag"), CachedAssetsByTag, PageBuffer, AddLine, CachedAssets,
+		PrintAssetDataMap(TEXT("CachedAssetsByTag"), CachedAssetsByTag.Get(), PageBuffer, AddLine, CachedAssets,
 			[&PageBuffer, &AddLine](const FName& TagName, const FAssetData& Data)
 			{
 				PageBuffer << TEXT(", ") << Data.TagsAndValues.FindTag(TagName).ToLoose();
