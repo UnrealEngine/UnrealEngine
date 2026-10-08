@@ -20,6 +20,7 @@ namespace EpicGames.UHT.Parsers
 	/// then a single property type is parsed without a name.
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum UhtPropertyParseOptions
 	{
 
@@ -68,48 +69,6 @@ namespace EpicGames.UHT.Parsers
 		/// Used when parsing function type declarations
 		/// </summary>
 		OptionalName = 1 << 7,
-	}
-
-	/// <summary>
-	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
-	/// the GC and stalls.
-	/// </summary>
-	public static class UhtParsePropertyOptionsExtensions
-	{
-
-		/// <summary>
-		/// Test to see if any of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if any of the flags are set</returns>
-		public static bool HasAnyFlags(this UhtPropertyParseOptions inFlags, UhtPropertyParseOptions testFlags)
-		{
-			return (inFlags & testFlags) != 0;
-		}
-
-		/// <summary>
-		/// Test to see if all of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if all the flags are set</returns>
-		public static bool HasAllFlags(this UhtPropertyParseOptions inFlags, UhtPropertyParseOptions testFlags)
-		{
-			return (inFlags & testFlags) == testFlags;
-		}
-
-		/// <summary>
-		/// Test to see if a specific set of flags have a specific value.
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <param name="matchFlags">Expected value of the tested flags</param>
-		/// <returns>True if the given flags have a specific value.</returns>
-		public static bool HasExactFlags(this UhtPropertyParseOptions inFlags, UhtPropertyParseOptions testFlags, UhtPropertyParseOptions matchFlags)
-		{
-			return (inFlags & testFlags) == matchFlags;
-		}
 	}
 
 	/// <summary>

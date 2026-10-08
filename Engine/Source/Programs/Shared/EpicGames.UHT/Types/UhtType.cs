@@ -241,6 +241,7 @@ namespace EpicGames.UHT.Types
 	/// Options to customize how symbols are found
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum UhtFindOptions
 	{
 		/// <summary>
@@ -325,51 +326,10 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
-	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
-	/// the GC and stalls.
-	/// </summary>
-	public static class UhtFindOptionsExtensions
-	{
-
-		/// <summary>
-		/// Test to see if any of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if any of the flags are set</returns>
-		public static bool HasAnyFlags(this UhtFindOptions inFlags, UhtFindOptions testFlags)
-		{
-			return (inFlags & testFlags) != 0;
-		}
-
-		/// <summary>
-		/// Test to see if all of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if all the flags are set</returns>
-		public static bool HasAllFlags(this UhtFindOptions inFlags, UhtFindOptions testFlags)
-		{
-			return (inFlags & testFlags) == testFlags;
-		}
-
-		/// <summary>
-		/// Test to see if a specific set of flags have a specific value.
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <param name="matchFlags">Expected value of the tested flags</param>
-		/// <returns>True if the given flags have a specific value.</returns>
-		public static bool HasExactFlags(this UhtFindOptions inFlags, UhtFindOptions testFlags, UhtFindOptions matchFlags)
-		{
-			return (inFlags & testFlags) == matchFlags;
-		}
-	}
-
-	/// <summary>
 	/// Options during validation checks
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum UhtValidationOptions
 	{
 
@@ -406,52 +366,11 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
-	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
-	/// the GC and stalls.
-	/// </summary>
-	public static class UhtValidationOptionsExtensions
-	{
-
-		/// <summary>
-		/// Test to see if any of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if any of the flags are set</returns>
-		public static bool HasAnyFlags(this UhtValidationOptions inFlags, UhtValidationOptions testFlags)
-		{
-			return (inFlags & testFlags) != 0;
-		}
-
-		/// <summary>
-		/// Test to see if all of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if all the flags are set</returns>
-		public static bool HasAllFlags(this UhtValidationOptions inFlags, UhtValidationOptions testFlags)
-		{
-			return (inFlags & testFlags) == testFlags;
-		}
-
-		/// <summary>
-		/// Test to see if a specific set of flags have a specific value.
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <param name="matchFlags">Expected value of the tested flags</param>
-		/// <returns>True if the given flags have a specific value.</returns>
-		public static bool HasExactFlags(this UhtValidationOptions inFlags, UhtValidationOptions testFlags, UhtValidationOptions matchFlags)
-		{
-			return (inFlags & testFlags) == matchFlags;
-		}
-	}
-
-	/// <summary>
 	/// #define scope where the type was defined.  This only includes macros such as WITH_EDITOR, WITH_EDITORONLY_DATA, and WITH_VERSE_VM.
 	/// Not all types support the given options.
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	[SuppressMessage("Usage", "CA2217:Do not mark enums with FlagsAttribute")]
 	public enum UhtDefineScope
 	{
@@ -501,43 +420,8 @@ namespace EpicGames.UHT.Types
 	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
 	/// the GC and stalls.
 	/// </summary>
-	public static class UhtDefineScopeExtensions
+	public static partial class UhtDefineScopeExtensions
 	{
-
-		/// <summary>
-		/// Test to see if any of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if any of the flags are set</returns>
-		public static bool HasAnyFlags(this UhtDefineScope inFlags, UhtDefineScope testFlags)
-		{
-			return (inFlags & testFlags) != 0;
-		}
-
-		/// <summary>
-		/// Test to see if all of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if all the flags are set</returns>
-		public static bool HasAllFlags(this UhtDefineScope inFlags, UhtDefineScope testFlags)
-		{
-			return (inFlags & testFlags) == testFlags;
-		}
-
-		/// <summary>
-		/// Test to see if a specific set of flags have a specific value.
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <param name="matchFlags">Expected value of the tested flags</param>
-		/// <returns>True if the given flags have a specific value.</returns>
-		public static bool HasExactFlags(this UhtDefineScope inFlags, UhtDefineScope testFlags, UhtDefineScope matchFlags)
-		{
-			return (inFlags & testFlags) == matchFlags;
-		}
-
 		/// <summary>
 		/// Return the compiler directive the matches the given scope
 		/// </summary>
@@ -693,6 +577,7 @@ namespace EpicGames.UHT.Types
 	/// NOTE: The modes seem to be very incomplete...
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum UhtPropertyHeaderMode
 	{
 
@@ -715,48 +600,6 @@ namespace EpicGames.UHT.Types
 		/// Add any references to classes in object properties which require GC as a function argument
 		/// </summary>
 		ObjectPropertyClassGCArgReferences = 1 << 2,
-	}
-
-	/// <summary>
-	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
-	/// the GC and stalls.
-	/// </summary>
-	public static class UhtPropertyHeaderModeExtensions
-	{
-
-		/// <summary>
-		/// Test to see if any of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if any of the flags are set</returns>
-		public static bool HasAnyFlags(this UhtPropertyHeaderMode inFlags, UhtPropertyHeaderMode testFlags)
-		{
-			return (inFlags & testFlags) != 0;
-		}
-
-		/// <summary>
-		/// Test to see if all of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if all the flags are set</returns>
-		public static bool HasAllFlags(this UhtPropertyHeaderMode inFlags, UhtPropertyHeaderMode testFlags)
-		{
-			return (inFlags & testFlags) == testFlags;
-		}
-
-		/// <summary>
-		/// Test to see if a specific set of flags have a specific value.
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <param name="matchFlags">Expected value of the tested flags</param>
-		/// <returns>True if the given flags have a specific value.</returns>
-		public static bool HasExactFlags(this UhtPropertyHeaderMode inFlags, UhtPropertyHeaderMode testFlags, UhtPropertyHeaderMode matchFlags)
-		{
-			return (inFlags & testFlags) == matchFlags;
-		}
 	}
 
 	/// <summary>

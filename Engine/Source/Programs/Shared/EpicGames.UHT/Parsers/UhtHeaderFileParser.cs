@@ -39,6 +39,7 @@ namespace EpicGames.UHT.Parsers
 	/// Compiler directives
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	[SuppressMessage("Usage", "CA2217:Do not mark enums with FlagsAttribute")]
 	public enum UhtCompilerDirective
 	{
@@ -132,7 +133,7 @@ namespace EpicGames.UHT.Parsers
 	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
 	/// the GC and stalls.
 	/// </summary>
-	public static class UhtCompilerDirectiveExtensions
+	public static partial class UhtCompilerDirectiveExtensions
 	{
 		private static readonly Lazy<List<string>> s_names = new(() =>
 		{
@@ -242,40 +243,6 @@ namespace EpicGames.UHT.Parsers
 				}
 			}
 			return outList;
-		}
-
-		/// <summary>
-		/// Test to see if any of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if any of the flags are set</returns>
-		public static bool HasAnyFlags(this UhtCompilerDirective inFlags, UhtCompilerDirective testFlags)
-		{
-			return (inFlags & testFlags) != 0;
-		}
-
-		/// <summary>
-		/// Test to see if all of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if all the flags are set</returns>
-		public static bool HasAllFlags(this UhtCompilerDirective inFlags, UhtCompilerDirective testFlags)
-		{
-			return (inFlags & testFlags) == testFlags;
-		}
-
-		/// <summary>
-		/// Test to see if a specific set of flags have a specific value.
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <param name="matchFlags">Expected value of the tested flags</param>
-		/// <returns>True if the given flags have a specific value.</returns>
-		public static bool HasExactFlags(this UhtCompilerDirective inFlags, UhtCompilerDirective testFlags, UhtCompilerDirective matchFlags)
-		{
-			return (inFlags & testFlags) == matchFlags;
 		}
 	}
 

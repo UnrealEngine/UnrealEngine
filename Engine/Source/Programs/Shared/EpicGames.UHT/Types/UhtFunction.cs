@@ -17,6 +17,7 @@ namespace EpicGames.UHT.Types
 	/// Series of flags not part of the engine's function flags that affect code generation or verification
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum UhtFunctionExportFlags : int
 	{
 
@@ -171,48 +172,6 @@ namespace EpicGames.UHT.Types
 		/// The function is a verse operator but not an extension method
 		/// </summary>
 		VerseOperator = 1 << 28,
-	}
-
-	/// <summary>
-	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
-	/// the GC and stalls.
-	/// </summary>
-	public static class UhtFunctionExportFlagsExtensions
-	{
-
-		/// <summary>
-		/// Test to see if any of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if any of the flags are set</returns>
-		public static bool HasAnyFlags(this UhtFunctionExportFlags inFlags, UhtFunctionExportFlags testFlags)
-		{
-			return (inFlags & testFlags) != 0;
-		}
-
-		/// <summary>
-		/// Test to see if all of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if all the flags are set</returns>
-		public static bool HasAllFlags(this UhtFunctionExportFlags inFlags, UhtFunctionExportFlags testFlags)
-		{
-			return (inFlags & testFlags) == testFlags;
-		}
-
-		/// <summary>
-		/// Test to see if a specific set of flags have a specific value.
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <param name="matchFlags">Expected value of the tested flags</param>
-		/// <returns>True if the given flags have a specific value.</returns>
-		public static bool HasExactFlags(this UhtFunctionExportFlags inFlags, UhtFunctionExportFlags testFlags, UhtFunctionExportFlags matchFlags)
-		{
-			return (inFlags & testFlags) == matchFlags;
-		}
 	}
 
 	/// <summary>

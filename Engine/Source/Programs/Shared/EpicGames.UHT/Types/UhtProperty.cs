@@ -21,6 +21,7 @@ namespace EpicGames.UHT.Types
 	/// Collection of UHT only flags associated with properties
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum UhtPropertyExportFlags
 	{
 		/// <summary>
@@ -140,48 +141,6 @@ namespace EpicGames.UHT.Types
 	};
 
 	/// <summary>
-	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
-	/// the GC and stalls.
-	/// </summary>
-	public static class UhtPropertyExportFlagsExtensions
-	{
-
-		/// <summary>
-		/// Test to see if any of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if any of the flags are set</returns>
-		public static bool HasAnyFlags(this UhtPropertyExportFlags inFlags, UhtPropertyExportFlags testFlags)
-		{
-			return (inFlags & testFlags) != 0;
-		}
-
-		/// <summary>
-		/// Test to see if all of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if all the flags are set</returns>
-		public static bool HasAllFlags(this UhtPropertyExportFlags inFlags, UhtPropertyExportFlags testFlags)
-		{
-			return (inFlags & testFlags) == testFlags;
-		}
-
-		/// <summary>
-		/// Test to see if a specific set of flags have a specific value.
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <param name="matchFlags">Expected value of the tested flags</param>
-		/// <returns>True if the given flags have a specific value.</returns>
-		public static bool HasExactFlags(this UhtPropertyExportFlags inFlags, UhtPropertyExportFlags testFlags, UhtPropertyExportFlags matchFlags)
-		{
-			return (inFlags & testFlags) == matchFlags;
-		}
-	}
-
-	/// <summary>
 	/// The context of the property.
 	/// </summary>
 	public enum UhtPropertyCategory
@@ -298,6 +257,7 @@ namespace EpicGames.UHT.Types
 	/// Options that customize the properties.
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum UhtPropertyOptions
 	{
 
@@ -313,51 +273,10 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
-	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
-	/// the GC and stalls.
-	/// </summary>
-	public static class UhtPropertyOptionsExtensions
-	{
-
-		/// <summary>
-		/// Test to see if any of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if any of the flags are set</returns>
-		public static bool HasAnyFlags(this UhtPropertyOptions inFlags, UhtPropertyOptions testFlags)
-		{
-			return (inFlags & testFlags) != 0;
-		}
-
-		/// <summary>
-		/// Test to see if all of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if all the flags are set</returns>
-		public static bool HasAllFlags(this UhtPropertyOptions inFlags, UhtPropertyOptions testFlags)
-		{
-			return (inFlags & testFlags) == testFlags;
-		}
-
-		/// <summary>
-		/// Test to see if a specific set of flags have a specific value.
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <param name="matchFlags">Expected value of the tested flags</param>
-		/// <returns>True if the given flags have a specific value.</returns>
-		public static bool HasExactFlags(this UhtPropertyOptions inFlags, UhtPropertyOptions testFlags, UhtPropertyOptions matchFlags)
-		{
-			return (inFlags & testFlags) == matchFlags;
-		}
-	}
-
-	/// <summary>
 	/// Property capabilities.  Use the caps system instead of patterns such as "Property is UhtObjectProperty"
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum UhtPropertyCaps
 	{
 		/// <summary>
@@ -454,48 +373,6 @@ namespace EpicGames.UHT.Types
 		/// If true, the property type can be used in conjunction with verse
 		/// </summary>
 		SupportsVerse = 1 << 17,
-	}
-
-	/// <summary>
-	/// Helper methods for testing flags.  These methods perform better than the generic HasFlag which hits
-	/// the GC and stalls.
-	/// </summary>
-	public static class UhtPropertyCapsExtensions
-	{
-
-		/// <summary>
-		/// Test to see if any of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if any of the flags are set</returns>
-		public static bool HasAnyFlags(this UhtPropertyCaps inFlags, UhtPropertyCaps testFlags)
-		{
-			return (inFlags & testFlags) != 0;
-		}
-
-		/// <summary>
-		/// Test to see if all of the specified flags are set
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <returns>True if all the flags are set</returns>
-		public static bool HasAllFlags(this UhtPropertyCaps inFlags, UhtPropertyCaps testFlags)
-		{
-			return (inFlags & testFlags) == testFlags;
-		}
-
-		/// <summary>
-		/// Test to see if a specific set of flags have a specific value.
-		/// </summary>
-		/// <param name="inFlags">Current flags</param>
-		/// <param name="testFlags">Flags to test for</param>
-		/// <param name="matchFlags">Expected value of the tested flags</param>
-		/// <returns>True if the given flags have a specific value.</returns>
-		public static bool HasExactFlags(this UhtPropertyCaps inFlags, UhtPropertyCaps testFlags, UhtPropertyCaps matchFlags)
-		{
-			return (inFlags & testFlags) == matchFlags;
-		}
 	}
 
 	/// <summary>

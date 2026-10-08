@@ -9,5 +9,7 @@
     <PackageReference Include="Microsoft.Extensions.Http.Polly" />
     <PackageReference Include="Microsoft.Extensions.Logging.Console" />
     <PackageReference Include="Microsoft.Extensions.ObjectPool" />
+    <ProjectReference Include="..\EpicGames.SourceGenerators.Annotations\EpicGames.SourceGenerators.Annotations.csproj" />
+    <ProjectReference Include="..\EpicGames.SourceGenerators\EpicGames.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

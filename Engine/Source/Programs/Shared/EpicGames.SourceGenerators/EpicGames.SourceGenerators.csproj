@@ -18,6 +18,7 @@
          the attributes via nameof (no drift) while keeping it free of any runtime dependency, so
          consumers only reference EpicGames.SourceGenerators.Annotations and add this purely as an
          analyzer (no OutputItemType="Analyzer" gymnastics required for the annotations). -->
+    <Compile Include="..\EpicGames.SourceGenerators.Annotations\EpicFlagsAttribute.cs" Link="Annotations\EpicFlagsAttribute.cs" />
     <Compile Include="..\EpicGames.SourceGenerators.Annotations\ReadOnlyWrapperAttribute.cs" Link="Annotations\ReadOnlyWrapperAttribute.cs" />
     <Compile Include="..\EpicGames.SourceGenerators.Annotations\ReadOnlyWrapperIgnoreAttribute.cs" Link="Annotations\ReadOnlyWrapperIgnoreAttribute.cs" />
     <Compile Include="..\EpicGames.SourceGenerators.Annotations\UhtAttributes.cs" Link="Annotations\UhtAttributes.cs" />

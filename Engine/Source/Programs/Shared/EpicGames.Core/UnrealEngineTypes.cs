@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using EpicGames.SourceGenerators.Annotations;
 
 #pragma warning disable IDE1006 // Naming Styles
 #pragma warning disable CS1591 // Missing documentation
@@ -111,6 +112,7 @@ namespace EpicGames.Core
 	/// Engine\Source\Runtime\CoreUObject\Public\UObject\ObjectMacros.h
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum EClassFlags : uint
 	{
 		/// <summary>
@@ -308,33 +310,13 @@ namespace EpicGames.Core
 	};
 
 	/// <summary>
-	/// Extension message for EClassFlags
-	/// </summary>
-	public static class EClassFlagsExtensions
-	{
-		public static bool HasAnyFlags(this EClassFlags InFlags, EClassFlags TestFlags)
-		{
-			return (InFlags & TestFlags) != 0;
-		}
-
-		public static bool HasAllFlags(this EClassFlags InFlags, EClassFlags TestFlags)
-		{
-			return (InFlags & TestFlags) == TestFlags;
-		}
-
-		public static bool HasExactFlags(this EClassFlags InFlags, EClassFlags TestFlags, EClassFlags MatchFlags)
-		{
-			return (InFlags & TestFlags) == MatchFlags;
-		}
-	}
-
-	/// <summary>
 	/// Flags used for quickly casting classes of certain types; all class cast flags are inherited
 	///
 	/// This MUST be kept in sync with EClassCastFlags defined in 
 	/// Engine\Source\Runtime\CoreUObject\Public\UObject\ObjectMacros.h
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum EClassCastFlags : ulong
 	{
 		None = 0x0000000000000000,
@@ -407,59 +389,18 @@ namespace EpicGames.Core
 	};
 
 	/// <summary>
-	/// Helper extensions for EClassCastFlags
-	/// </summary>
-	public static class EClassCastFlagsExtensions
-	{
-		public static bool HasAnyFlags(this EClassCastFlags InFlags, EClassCastFlags TestFlags)
-		{
-			return (InFlags & TestFlags) != 0;
-		}
-
-		public static bool HasAllFlags(this EClassCastFlags InFlags, EClassCastFlags TestFlags)
-		{
-			return (InFlags & TestFlags) == TestFlags;
-		}
-
-		public static bool HasExactFlags(this EClassCastFlags InFlags, EClassCastFlags TestFlags, EClassCastFlags MatchFlags)
-		{
-			return (InFlags & TestFlags) == MatchFlags;
-		}
-	}
-
-	/// <summary>
 	/// Flags describing a UEnum
 	///
 	/// This MUST be kept in sync with EEnumFlags defined in 
 	/// Engine\Source\Runtime\CoreUObject\Public\UObject\ObjectMacros.h
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum EEnumFlags : uint
 	{
 		None,
 		Flags = 1 << 0,
 		NewerVersionExists = 1 << 1,
-	}
-
-	/// <summary>
-	/// Helper extensions for EEnumFlags
-	/// </summary>
-	public static class EEnumFlagsExtensions
-	{
-		public static bool HasAnyFlags(this EEnumFlags InFlags, EEnumFlags TestFlags)
-		{
-			return (InFlags & TestFlags) != 0;
-		}
-
-		public static bool HasAllFlags(this EEnumFlags InFlags, EEnumFlags TestFlags)
-		{
-			return (InFlags & TestFlags) == TestFlags;
-		}
-
-		public static bool HasExactFlags(this EEnumFlags InFlags, EEnumFlags TestFlags, EEnumFlags MatchFlags)
-		{
-			return (InFlags & TestFlags) == MatchFlags;
-		}
 	}
 
 	/// <summary>
@@ -469,6 +410,7 @@ namespace EpicGames.Core
 	/// Engine\Source\Runtime\CoreUObject\Public\UObject\Script.h
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum EFunctionFlags : uint
 	{
 		None = 0x00000000,
@@ -636,33 +578,13 @@ namespace EpicGames.Core
 	}
 
 	/// <summary>
-	/// Helper extensions for EFunctionFlags
-	/// </summary>
-	public static class EFunctionFlagsExtensions
-	{
-		public static bool HasAnyFlags(this EFunctionFlags InFlags, EFunctionFlags TestFlags)
-		{
-			return (InFlags & TestFlags) != 0;
-		}
-
-		public static bool HasAllFlags(this EFunctionFlags InFlags, EFunctionFlags TestFlags)
-		{
-			return (InFlags & TestFlags) == TestFlags;
-		}
-
-		public static bool HasExactFlags(this EFunctionFlags InFlags, EFunctionFlags TestFlags, EFunctionFlags MatchFlags)
-		{
-			return (InFlags & TestFlags) == MatchFlags;
-		}
-	}
-
-	/// <summary>
 	/// Objects flags for internal use(GC, low level UObject code)
 	/// 
 	/// This MUST be kept in sync with EInternalObjectFlags defined in 
 	/// Engine\Source\Runtime\CoreUObject\Public\UObject\ObjectMacros.h
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum EInternalObjectFlags : int
 	{
 		None = 0,
@@ -750,33 +672,13 @@ namespace EpicGames.Core
 	};
 
 	/// <summary>
-	/// Helper extensions for EInternalObjectFlags
-	/// </summary>
-	public static class EInternalObjectFlagsExtensions
-	{
-		public static bool HasAnyFlags(this EInternalObjectFlags InFlags, EInternalObjectFlags TestFlags)
-		{
-			return (InFlags & TestFlags) != 0;
-		}
-
-		public static bool HasAllFlags(this EInternalObjectFlags InFlags, EInternalObjectFlags TestFlags)
-		{
-			return (InFlags & TestFlags) == TestFlags;
-		}
-
-		public static bool HasExactFlags(this EInternalObjectFlags InFlags, EInternalObjectFlags TestFlags, EInternalObjectFlags MatchFlags)
-		{
-			return (InFlags & TestFlags) == MatchFlags;
-		}
-	}
-
-	/// <summary>
 	/// Package flags, passed into UPackage::SetPackageFlags and related functions
 	/// 
 	/// This MUST be kept in sync with EPackageFlags defined in 
 	/// Engine\Source\Runtime\CoreUObject\Public\UObject\ObjectMacros.h
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum EPackageFlags : ulong
 	{
 		/// <summary>
@@ -928,27 +830,6 @@ namespace EpicGames.Core
 	}
 
 	/// <summary>
-	/// Helper extensions for EPackageFlags
-	/// </summary>
-	public static class EPackageFlagsExtensions
-	{
-		public static bool HasAnyFlags(this EPackageFlags InFlags, EPackageFlags TestFlags)
-		{
-			return (InFlags & TestFlags) != 0;
-		}
-
-		public static bool HasAllFlags(this EPackageFlags InFlags, EPackageFlags TestFlags)
-		{
-			return (InFlags & TestFlags) == TestFlags;
-		}
-
-		public static bool HasExactFlags(this EPackageFlags InFlags, EPackageFlags TestFlags, EPackageFlags MatchFlags)
-		{
-			return (InFlags & TestFlags) == MatchFlags;
-		}
-	}
-
-	/// <summary>
 	/// Flags associated with each property in a class, overriding the
 	/// property's default behavior.
 	/// 
@@ -956,6 +837,7 @@ namespace EpicGames.Core
 	/// Engine\Source\Runtime\CoreUObject\Public\UObject\ObjectMacros.h
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum EPropertyFlags : ulong
 	{
 		None = 0,
@@ -1336,7 +1218,7 @@ namespace EpicGames.Core
 	/// <summary>
 	/// Helper extensions for EPropertyFlags
 	/// </summary>
-	public static class EPropertyFlagsExtensions
+	public static partial class EPropertyFlagsExtensions
 	{
 		private static readonly Lazy<List<string>> BitNames = new(() =>
 		{
@@ -1370,21 +1252,6 @@ namespace EpicGames.Core
 			}
 			return Out;
 		});
-
-		public static bool HasAnyFlags(this EPropertyFlags InFlags, EPropertyFlags TestFlags)
-		{
-			return (InFlags & TestFlags) != 0;
-		}
-
-		public static bool HasAllFlags(this EPropertyFlags InFlags, EPropertyFlags TestFlags)
-		{
-			return (InFlags & TestFlags) == TestFlags;
-		}
-
-		public static bool HasExactFlags(this EPropertyFlags InFlags, EPropertyFlags TestFlags, EPropertyFlags MatchFlags)
-		{
-			return (InFlags & TestFlags) == MatchFlags;
-		}
 
 		public static List<string> ToStringList(this EPropertyFlags InFlags, bool bIncludePrefix = true)
 		{
@@ -1421,6 +1288,7 @@ namespace EpicGames.Core
 	/// Engine\Source\Runtime\CoreUObject\Public\UObject\Class.h
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum EStructFlags
 	{
 		NoFlags = 0x00000000,
@@ -1549,32 +1417,12 @@ namespace EpicGames.Core
 	}
 
 	/// <summary>
-	/// Helper extensions for EStructFlags
-	/// </summary>
-	public static class EStructFlagsExtensions
-	{
-		public static bool HasAnyFlags(this EStructFlags InFlags, EStructFlags TestFlags)
-		{
-			return (InFlags & TestFlags) != 0;
-		}
-
-		public static bool HasAllFlags(this EStructFlags InFlags, EStructFlags TestFlags)
-		{
-			return (InFlags & TestFlags) == TestFlags;
-		}
-
-		public static bool HasExactFlags(this EStructFlags InFlags, EStructFlags TestFlags, EStructFlags MatchFlags)
-		{
-			return (InFlags & TestFlags) == MatchFlags;
-		}
-	}
-
-	/// <summary>
 	/// Extra flags for verse classes and structures
 	/// 
 	/// Keep these flags in sync with VVMVerseClassFlags.h
 	/// </summary>
 	[Flags]
+	[EpicFlags]
 	public enum EVerseClassFlags : uint
 	{
 		None = 0x00000000,
