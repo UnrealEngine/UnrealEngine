@@ -416,7 +416,6 @@ TArray<FString> UControlRigBlueprint::GeneratePythonContextCommands(const FStrin
 	
 	InternalCommands.Add(TEXT("library = asset.get_local_function_library()"));
 	InternalCommands.Add(TEXT("library_controller = asset.get_controller(library)"));
-	InternalCommands.Add(TEXT("asset.set_auto_vm_recompile(False)"));
 
 	return InternalCommands;
 }

@@ -7,6 +7,7 @@
 #include "Math/Color.h"
 #include "Math/Transform.h"
 #include "Math/Vector2D.h"
+#include "Misc/CoreMiscDefines.h"
 #include "RigVMDeveloperModule.h"
 #include "UObject/Class.h"
 #include "UObject/ReflectedTypeAccessors.h"
@@ -43,6 +44,7 @@ namespace RigVMPythonUtils
 #if WITH_EDITOR
 	RIGVMDEVELOPER_API void Print(const FString& BlueprintTitle, const FString& InMessage);
 
+	UE_DEPRECATED(5.9, "Print each line of GeneratePythonContextCommands(AssetPath, false) on the URigVMEditorAsset or URigVMBlueprint with RigVMPythonUtils::Print instead.")
 	RIGVMDEVELOPER_API void PrintPythonContext(const FString& InBlueprintName);
 
 #endif

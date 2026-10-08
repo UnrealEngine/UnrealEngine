@@ -445,8 +445,21 @@ void FRigVMEditorBase::InitRigVMEditor(const EToolkitMode::Type Mode, const TSha
 	InRigVMBlueprint->ClearPinWatches();
 
 #if WITH_EDITOR
-	FString BlueprintName = InRigVMBlueprint->GetObject()->GetPathName();
-	RigVMPythonUtils::PrintPythonContext(BlueprintName);
+	const UObject* AssetObject = InRigVMBlueprint->GetAssetObjectForEditor();
+	const URigVMController* DefaultController = InRigVMBlueprint->GetController();
+	if (AssetObject && DefaultController)
+	{
+		// Use the page title the controller prints each edit to, so the context and the edits share one page.
+		const FString PythonLogPageTitle = DefaultController->GetSchema()->GetGraphOuterName(DefaultController->GetGraph());
+
+		constexpr bool bCreateAsset = false;
+		const TArray<FString> PythonContextCommands = InRigVMBlueprint->GeneratePythonContextCommands(AssetObject->GetPathName(), bCreateAsset);
+
+		for (const FString& Command : PythonContextCommands)
+		{
+			RigVMPythonUtils::Print(PythonLogPageTitle, Command);
+		}
+	}
 #endif
 
 	TArray<UScriptStruct*> StructsToCustomize = {

@@ -60,7 +60,11 @@ FReply SRigVMPythonLogDetails::OnCopyPythonScriptClicked() const
 		}
 		
 		TArray<FString> Commands = BlueprintBeingCustomized->GeneratePythonContextCommands(NewName, true);
+		Commands.Add(TEXT("auto_vm_recompile = asset.get_auto_vm_recompile()"));
+		Commands.Add(TEXT("asset.set_auto_vm_recompile(False)"));
 		Commands.Append(BlueprintBeingCustomized->GeneratePythonCommands());
+		Commands.Add(TEXT("asset.recompile_vm_if_required()"));
+		Commands.Add(TEXT("asset.set_auto_vm_recompile(auto_vm_recompile)"));
 		FString FullScript = FString::Join(Commands, TEXT("\n"));
 		FPlatformApplicationMisc::ClipboardCopy(*FullScript);
 	}
