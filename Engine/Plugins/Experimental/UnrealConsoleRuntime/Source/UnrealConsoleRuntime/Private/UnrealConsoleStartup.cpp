@@ -56,6 +56,8 @@
 #include "UCMinimalEngine.h"
 #include "UCNullEngineLoop.h"
 #include "Serialization/DerivedData.h"
+#include "ShaderCompilerCore.h"
+#include "ShaderCore.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "Virtualization/VirtualizationSystem.h"
@@ -494,6 +496,16 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	// (Earlier ruled out as the OnPostEngineInit broadcast crash, so restored.)
 	GCardRepresentationAsyncQueue = new FCardRepresentationAsyncQueue();
 	LOG_TIME("card repr");
+
+	// FEngineLoop::PreInit initializes this in the block that allocates GShaderCompilingManager, which
+	// this boot skips. Without it the first shader path fixup inside InitializeShaderTypes fails
+	// checkf(bInitialized) in FShaderHashCache::GetPlatformIncludeDirectory, so any later render
+	// bring-up in this process would assert.
+	if (AllowShaderCompiling())
+	{
+		InitializeShaderHashCache();
+	}
+	LOG_TIME("shader hash cache");
 
 	// Opt-in engine object, for the code that dereferences GEngine unconditionally. It goes here
 	// because both paths that build an engine - FEngineLoop::Init and HandleCommandletExecution -
