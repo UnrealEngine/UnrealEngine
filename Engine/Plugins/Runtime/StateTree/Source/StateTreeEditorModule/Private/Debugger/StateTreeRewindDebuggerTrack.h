@@ -4,6 +4,7 @@
 #include "Debugger/StateTreeDebugger.h"
 #include "Debugger/StateTreeDebuggerTypes.h"
 #include "IRewindDebuggerTrackCreator.h"
+#include "RewindDebuggerRebuildGate.h"
 #include "RewindDebuggerTrack.h"
 #include "StateTreeDebuggerTrack.h"
 
@@ -77,6 +78,9 @@ private:
 
 	/** Provider resolve generation the event collection was read with. */
 	uint32 LastResolveGeneration = 0;
+
+	/** Skips the trace read and the event rebuild while neither the scrub time nor the recording moved. */
+	RewindDebugger::FRewindDebuggerRebuildGate TraceReadGate{ ERewindDebuggerInputs::ScrubTime | ERewindDebuggerInputs::RecordingData };
 };
 
 } // UE::StateTreeDebugger

@@ -173,6 +173,12 @@ bool FRewindDebuggerTrack::UpdateInternal()
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* Session = RewindDebugger ? RewindDebugger->GetAnalysisSession() : nullptr)
 	{
+		// New events and asset resolves both advance the recording data input, see FRewindDebuggerPlaybackExtension::LoadUnresolvedStateTreeAssets.
+		if (!TraceReadGate.ShouldRebuild(*RewindDebugger))
+		{
+			return bChildrenChanged;
+		}
+
 		const UStateTree* StateTree = Descriptor->StateTree.Get();
 
 		if (const IStateTreeTraceProvider* Provider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
