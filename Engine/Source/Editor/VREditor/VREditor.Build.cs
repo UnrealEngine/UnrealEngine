@@ -7,6 +7,8 @@ namespace UnrealBuildTool.Rules
 	{
         public VREditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
             PrivateDependencyModuleNames.AddRange(
                 new string[] {
                     "AppFramework",
