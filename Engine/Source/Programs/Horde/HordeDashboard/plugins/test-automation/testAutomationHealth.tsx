@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DetailsList, FontIcon, IColumn, IconButton, Label, Modal, SelectionMode, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, DetailsListLayoutMode, Spinner, SpinnerSize, Toggle, DatePicker, ComboBox, IComboBoxOption, FocusZone, FocusZoneTabbableElements, FocusTrapCallout, PrimaryButton, DefaultButton, TooltipHost, TooltipOverflowMode, TooltipDelay, Link, IRenderFunction, IDetailsHeaderProps, Sticky, StickyPositionType, ScrollablePane, IContextualMenuProps, Pivot, PivotItem, mergeStyles } from "@fluentui/react";
+import { DetailsList, FontIcon, IColumn, IconButton, Label, Modal, SelectionMode, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, DetailsListLayoutMode, Spinner, SpinnerSize, Toggle, DatePicker, ComboBox, IComboBoxOption, FocusZone, FocusZoneTabbableElements, FocusTrapCallout, PrimaryButton, DefaultButton, TooltipHost, TooltipOverflowMode, TooltipDelay, Link, IRenderFunction, IDetailsHeaderProps, Sticky, StickyPositionType, ScrollablePane, IContextualMenuProps, Pivot, PivotItem, IPivotItemProps, mergeStyles } from "@fluentui/react";
 import { MetadataRef, TestDataHandler, TestNameRef, TestSessionResult } from "./testData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
@@ -90,7 +90,7 @@ const onRenderIssuesExplainCard = (item: TestHealthItem): JSX.Element => {
             </Stack>
 }
 
-const renderIssuesBadge = (item: TestHealthItem): JSX.Element => {
+const renderIssuesBadge = (item: TestHealthItem, withCard: boolean = true): JSX.Element => {
     const newCount = item.unacknowledgedIssues.length;
     const knownCount = item.knownIssues.length;
     const StatusCardProps: IPlainCardProps | undefined = (newCount + knownCount) > 0? {
@@ -104,11 +104,16 @@ const renderIssuesBadge = (item: TestHealthItem): JSX.Element => {
         <Stack horizontalAlign="center" verticalAlign="center" style={{ height: 12, backgroundColor: count > 0 ? color : healthBadgeBackground() }}>
             <Text style={{ fontSize: 10, lineHeight: 12, fontWeight: 600, color: count > 0 ? badgeLightTextColor() : undefined, opacity: count > 0 ? 1 : 0.5 }}>{count}</Text>
         </Stack>;
-    return <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false} styles={{host: {width: '100%'}}}>
-                <Stack style={{ borderRadius: 4, overflow: 'hidden', height: 24, width: '100%', cursor: 'inherit' }}>
+    const chip = <Stack style={{ borderRadius: 4, overflow: 'hidden', height: 24, width: '100%', cursor: 'inherit' }}>
                     {renderHalf(newCount, testIssueColor(true))}
                     {renderHalf(knownCount, testIssueColor(false))}
-                </Stack>
+                </Stack>;
+    // no hover card when nested in another interactive control
+    if (!withCard) {
+        return chip;
+    }
+    return <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false} styles={{host: {width: '100%'}}}>
+                {chip}
             </HoverCard>
 }
 
@@ -768,7 +773,16 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
     const tags = useMemo(() => test.nameRef?.tagRefs?.keys().map(t => t.name).toArray().sort(), [test]);
 
     const totalIssues = useMemo(() => test.knownIssues.length + test.unacknowledgedIssues.length, [test, test.updated]);
-    const issuesTextHeader = useMemo(() => totalIssues? `Latest Issues [${totalIssues}${test.unacknowledgedIssues.length > 0 ? '*' : ''}]` : 'No Issue', [test, totalIssues, test.unacknowledgedIssues.length]);
+    const issuesTextHeader = totalIssues? 'Latest Issues' : 'No Issue';
+    const renderTabLinkContent = (props?: IPivotItemProps, withBadge?: boolean): JSX.Element => {
+        return <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 6 }} style={{ height: 30, paddingBottom: 6, boxSizing: 'border-box' }}>
+            {!!props?.itemIcon && <FontIcon iconName={props.itemIcon as string} />}
+            <Text>{props?.headerText}</Text>
+            {withBadge && totalIssues > 0 && <Stack style={{ width: 28 }}>{renderIssuesBadge(test, false)}</Stack>}
+        </Stack>;
+    };
+    const renderTabLink = (props?: IPivotItemProps) => renderTabLinkContent(props);
+    const renderIssuesTabLink = (props?: IPivotItemProps) => renderTabLinkContent(props, true);
 
     return <Stack style={{height: '100%', minHeight: 0}}>
                 {userPicker.target &&
@@ -802,7 +816,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                             link: { height: 26, lineHeight: 26 }, linkIsSelected: { height: 26, lineHeight: 26 }
                         }}
                     >
-                    <PivotItem headerText="Info & Trends" itemKey={TestHealthDetailsType.Trends} itemIcon={testHealthDetailsIcons.get(TestHealthDetailsType.Trends)}>
+                    <PivotItem headerText="Info & Trends" itemKey={TestHealthDetailsType.Trends} itemIcon={testHealthDetailsIcons.get(TestHealthDetailsType.Trends)} onRenderItemLink={renderTabLink}>
 
                 <Stack style={{position: 'relative', height: '100%', minHeight: 0}} horizontalAlign="center">
                     <Stack tokens={{childrenGap: 16}} style={{padding: '14px 14px 0px 14px', maxWidth: 1042}}>
@@ -1060,6 +1074,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
 
                     </PivotItem>
                     <PivotItem headerText={issuesTextHeader} itemKey={TestHealthDetailsType.Issues} itemIcon={testHealthDetailsIcons.get(TestHealthDetailsType.Issues)}
+                        onRenderItemLink={renderIssuesTabLink} ariaLabel={totalIssues ? `${issuesTextHeader}, ${test.unacknowledgedIssues.length} new, ${test.knownIssues.length} known` : issuesTextHeader}
                         style={{ display: 'flex', flexDirection: 'column', flexGrow: 1, minHeight: 0 }}>
 
                 <Stack grow style={{width: '100%', minHeight: 0}}>
