@@ -4787,6 +4787,69 @@ void USelfTest_TestConfig_Spec::Define()
 			}
 		});
 
+		It(TEXT("FindUnhostedPrerequisiteEdges keys a refused verse-path prerequisite on the path exactly as authored"), [this]()
+		{
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+
+			const FString PrerequisiteVersePath = TEXT("/user@domain.com/PrereqTests");
+
+			// The resolver records refusals under the ref as submitted, so a verse path must round-trip unnormalized.
+			UE::MTF::RecordCompanionSkipReason(PrerequisiteVersePath, TEXT("does not resolve to a plugin name in this process"));
+
+			const FString Json = TEXT(R"json(
+				[
+					{ "TestPlugin": "/user@domain.com/PrereqTests", "Then": [ { "TestPlugin": "DependentTests" } ] }
+				]
+			)json");
+
+			FModularTestConfig ParsedConfig;
+			TEST_REQUIRE_TRUE(TEXT("A verse-path Then parent parses"), ParseEntriesArrayJsonForTest(Json, TEXT("fixture://verse-then"), ParsedConfig));
+			TEST_REQUIRE_EQUAL_INT(TEXT("The Then flattens to two entries"), ParsedConfig.Entries.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The dependent's edge names the verse path verbatim"), ParsedConfig.Entries[1].DependsOnCompanion.ToString(), PrerequisiteVersePath);
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")) = ParsedConfig;
+
+			FModularTestResolvedNameCache ResolvedNameCache;
+			ResolvedNameCache.AddResolvedName(FModularTestUnresolvedPluginRef(TEXT("DependentTests")), TEXT("DependentTests"));
+
+			const TArray<FModularTestUnhostedPrerequisite> Unhosted = FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, ResolvedNameCache);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The refused verse path produces one edge"), Unhosted.Num(), 1);
+
+			if (Unhosted.Num() == 1)
+			{
+				TEST_ASSERT_EQUAL_STRING(TEXT("Keyed on the dependent's resolved name"), Unhosted[0].Dependent, TEXT("DependentTests"));
+				TEST_ASSERT_EQUAL_STRING(TEXT("And on the verse path, not a plugin name"), Unhosted[0].PrerequisiteRef, PrerequisiteVersePath);
+			}
+		});
+
+		It(TEXT("FindUnhostedPrerequisiteEdges leaves a verse-path prerequisite that resolved ungated"), [this]()
+		{
+			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
+			UE::MTF::ResetCompanionSkipReasons();
+			UE::MTF::ResetCompanionFailureReasons();
+
+			const FModularTestUnresolvedPluginRef PrerequisiteRef(TEXT("/user@domain.com/PrereqTests"));
+			UE::MTF::RecordCompanionSkipReason(PrerequisiteRef.ToString(), TEXT("does not resolve to a plugin name in this process"));
+
+			FModularTestConfigEntry Entry;
+			Entry.TestPlugin = FModularTestUnresolvedPluginRef(TEXT("DependentTests"));
+			Entry.DependsOnCompanion = PrerequisiteRef;
+
+			TMap<FString, FModularTestConfig> Configs;
+			Configs.Add(TEXT("DependentHarness")).Entries.Add(Entry);
+
+			// A verse path that mounted resolves to its plugin NAME, which must still beat the stale refusal.
+			FModularTestResolvedNameCache MountedCache;
+			MountedCache.AddResolvedName(Entry.TestPlugin, TEXT("DependentTests"));
+			MountedCache.AddResolvedName(PrerequisiteRef, TEXT("PrereqTests"));
+
+			TEST_ASSERT_TRUE(TEXT("A mounted verse-path prerequisite gates nothing"), FModularTestRunner::FindUnhostedPrerequisiteEdges(Configs, MountedCache).IsEmpty());
+		});
+
 		It(TEXT("FindUnhostedPrerequisiteEdges produces no edge when the dependent itself never mounted"), [this]()
 		{
 			ON_SCOPE_EXIT{ UE::MTF::ResetCompanionSkipReasons(); UE::MTF::ResetCompanionFailureReasons(); };
