@@ -614,7 +614,12 @@ public:
 	bool GenerateProjectFiles();
 	uLang::CUTF8String GenerateProjectFilePath();
 
-	void BindRebuildDelegate() { RebuildDelegate = SolBuildNotifications::FRebuildDelegate::CreateRaw(&ISolarisLoadCompilerModule::Get(), &ISolarisLoadCompilerModule::RequestRebuild); }
+	void BindRebuildDelegate()
+	{
+		RebuildDelegate = SolBuildNotifications::FRebuildDelegate::CreateStatic([] {
+			return ISolarisLoadCompilerModule::Get().RequestRebuild({});
+		});
+	}
 
 	void InvalidateCachedAllVersePackages();
 	void BuildScripts(const ISolarisEditorModule::EBuildScriptsInstigator BuildInstigator = ISolarisEditorModule::EBuildScriptsInstigator::Unspecified);
@@ -2023,7 +2028,6 @@ private:
 	virtual bool BuildScripts(const EBuildScriptsInstigator BuildInstigator = EBuildScriptsInstigator::Unspecified) override;
 	virtual EBuildScriptsInstigator GetLastBuildScriptsInstigator() const override { return LastBuildScriptsInstigator; }
 	virtual bool BuildAssetsDigest() override;
-	virtual bool WaitForRebuildResultWithTimeoutPrompt(const TFuture<TSharedRef<FSolBuildResults>>& Future, const float Timeout) const override;
 	virtual void SuspendVerseClassContentBrowserAliasRebuilds() override;
 	virtual void ResumeVerseClassContentBrowserAliasRebuilds() override;
 	virtual FPreBuildScriptsEvent& OnPreBuildScripts() override { return OnPreBuildScriptsEvent; }
@@ -3203,14 +3207,14 @@ bool FSolarisEditorModule::BuildScripts(const EBuildScriptsInstigator BuildInsti
 		{
 			BuildParams.BuildMode = ISolarisLoadCompilerModule::EBuildMode::All;
 		}
-		const TFuture<TSharedRef<FSolBuildResults>> FutureBuildResults = CompilerModule.RequestRebuild(BuildParams);
+		const TSharedPtr<FSolBuildResults> BuildResults = CompilerModule.RequestRebuild(BuildParams);
 		OnBuildScriptsButtonPressed().Broadcast();
-		constexpr float MaximumWaitDurationInSeconds = 10.0f;
-		if (!WaitForRebuildResultWithTimeoutPrompt(FutureBuildResults, MaximumWaitDurationInSeconds))
+		if (!BuildResults)
 		{
+			SolarisEditor->CurrentBuildScriptsIcon = &SolarisEditor->BuildScriptsErrorIcon;
 			return false;
 		}
-		bBuildSucceeded = !FutureBuildResults.Get()->HasBuildFailures();
+		bBuildSucceeded = !BuildResults->HasBuildFailures();
 	} while (bBuildSucceeded && DoReferencesToOutdatedClassesExist());
 	return bBuildSucceeded;
 }
@@ -3220,13 +3224,13 @@ bool FSolarisEditorModule::BuildAssetsDigest()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisEditorModule::BuildAssetsDigest);
 
 	ISolarisLoadCompilerModule& CompilerModule = ISolarisLoadCompilerModule::Get();
-	const TFuture<TSharedRef<FSolBuildResults>> FutureBuildResults = CompilerModule.RequestRebuildAssetDigest();
-	constexpr float MaximumWaitDurationInSeconds = 10.0f;
-	if (!WaitForRebuildResultWithTimeoutPrompt(FutureBuildResults, MaximumWaitDurationInSeconds))
+	const TSharedPtr<FSolBuildResults> BuildResults = CompilerModule.RequestRebuildAssetDigest();
+	if (!BuildResults)
 	{
+		SolarisEditor->CurrentBuildScriptsIcon = &SolarisEditor->BuildScriptsErrorIcon;
 		return false;
 	}
-	return FutureBuildResults.Get()->BuildDiagnostics.Num() == 0;
+	return BuildResults->BuildDiagnostics.Num() == 0;
 }
 
 void FSolarisEditorModule::SuspendVerseClassContentBrowserAliasRebuilds()
@@ -3243,29 +3247,6 @@ void FSolarisEditorModule::ResumeVerseClassContentBrowserAliasRebuilds()
 	{
 		VerseAliasManager->ResumeRebuildAliases();
 	}
-}
-
-bool FSolarisEditorModule::WaitForRebuildResultWithTimeoutPrompt(const TFuture<TSharedRef<FSolBuildResults>>& Future, const float Timeout) const
-{
-	while (!Future.WaitFor(FTimespan::FromSeconds(Timeout)))
-	{
-		const FText ErrorTitle = LOCTEXT("WaitForRebuildResultWithTimeoutPrompt.Error.Title", "Timed-Out while Compiling Project!");
-		const FText ErrorMsg = LOCTEXT("WaitForRebuildResultWithTimeoutPrompt.Error.Message", "Could not compile project within timeout limit. Continue waiting for compile?");
-		const EAppReturnType::Type Choice = FMessageDialog::Open(EAppMsgType::YesNo, ErrorMsg, ErrorTitle);
-		if (Choice == EAppReturnType::No)
-		{
-			if (!ensure(SolarisEditor))
-			{
-				return false;
-			}
-
-			SolarisEditor->CurrentBuildScriptsIcon = &SolarisEditor->BuildScriptsErrorIcon;
-			return false;
-		} 
-		
-	}
-
-	return true; // RebuildResult is ready
 }
 
 const uLang::TArray<uLang::FSolLocalizationInfo>* FSolarisEditorModule::GetLocalizationInfo(const uLang::CUTF8String& Name)

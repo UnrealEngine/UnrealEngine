@@ -658,23 +658,21 @@ bool SolBuildNotifications::ShowBuildErrorModalDialog(
 	bool bReopen = false;
 	if (RebuildRequest.IsBound())
 	{
-		auto OnWaitForRebuild = [&bReopen, &bContinueOk, &bIsLinkErrors, &CustomDialog, &DiagnosticsText, &ThrobberVisibility, &DiagnosticsVisibility](double InCurrentTime, float InDeltaTime, TSharedFuture<TSharedRef<FSolBuildResults>> BuildFuture)
+		auto OnWaitForRebuild = [&bReopen, &bContinueOk, &bIsLinkErrors, &CustomDialog, &DiagnosticsText, &ThrobberVisibility, &DiagnosticsVisibility](double InCurrentTime, float InDeltaTime, TSharedPtr<FSolBuildResults> BuildResults)
 		{
-			if (BuildFuture.IsReady())
+			if (BuildResults)
 			{
-				const FSolBuildResults& NewBuildResults = *BuildFuture.Get();
-
-				bReopen = SolBuildNotifications_Impl::DiagnosticsToRichText(NewBuildResults.BuildDiagnostics, DiagnosticsText);
+				bReopen = SolBuildNotifications_Impl::DiagnosticsToRichText(BuildResults->BuildDiagnostics, DiagnosticsText);
 				if (bReopen)
 				{
 					bIsLinkErrors = false;
 				}
-				else if (NewBuildResults.Runtime && NewBuildResults.Runtime->IsFullyLinked() && !USolEditorUserSettings::GetIgnorePendingLinkTasksOnPIE())
+				else if (BuildResults->Runtime && BuildResults->Runtime->IsFullyLinked() && !USolEditorUserSettings::GetIgnorePendingLinkTasksOnPIE())
 				{
 					bIsLinkErrors = true;
 
 					TArray<FSolDiagnostic> LinkDiagnostics;
-					NewBuildResults.Runtime->GetLinkStatus(LinkDiagnostics);
+					BuildResults->Runtime->GetLinkStatus(LinkDiagnostics);
 
 					bReopen = SolBuildNotifications_Impl::DiagnosticsToRichText(LinkDiagnostics, DiagnosticsText);
 				}
@@ -696,8 +694,8 @@ bool SolBuildNotifications::ShowBuildErrorModalDialog(
 				ThrobberVisibility = EVisibility::Visible;
 				DiagnosticsVisibility = EVisibility::Collapsed;
 
-				TFuture<TSharedRef<FSolBuildResults>> BuildFuture = RebuildRequest.Execute();
-				CustomDialog->SetOnTickDelegate(FWidgetActiveTimerDelegate::CreateLambda(OnWaitForRebuild, BuildFuture.Share()));
+				TSharedPtr<FSolBuildResults> BuildResults = RebuildRequest.Execute();
+				CustomDialog->SetOnTickDelegate(FWidgetActiveTimerDelegate::CreateLambda(OnWaitForRebuild, BuildResults));
 
 				return FReply::Handled();
 			}

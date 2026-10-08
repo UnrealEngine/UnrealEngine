@@ -8,7 +8,6 @@
 #include "ISolarisModule.h"
 #include "SolBuildResults.h"
 #include "VerseDeprecatedDefinitionUsage.h"
-#include "Async/Future.h"
 #include "UObject/TopLevelAssetPath.h"
 
 struct FSolBuildResults;
@@ -73,14 +72,11 @@ public:
 	};
 
 	/** Requests that we rebuild all known Verse code in this project. */
-	/** NOTE: This methods are not currently async */
-	[[nodiscard]] TFuture<TSharedRef<FSolBuildResults>> RequestRebuild() { return RequestRebuild(FBuildParams{}); } // Separate overload so it can be bound to a no-param delegate
-	[[nodiscard]] TFuture<TSharedRef<FSolBuildResults>> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalPackages) { return RequestRebuildWithAdditionalPackages(AdditionalPackages, FBuildParams{}); }
-	AUTORTFM_OVERRIDE_MAY_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuild(FBuildParams Params) = 0;
-	AUTORTFM_OVERRIDE_MAY_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalPackages, FBuildParams Params) = 0;
-	AUTORTFM_OVERRIDE_MAY_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildAssetDigest() = 0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuild(FBuildParams Params) = 0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalPackages, FBuildParams Params) = 0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuildAssetDigest() = 0;
 
-	/** Schedules a Verse build that will execute after the Asset Registry is done with all current queued gathering operations and all module loading phases have completed. */
+	/** Schedules a Verse build that will execute after the current batch of plugins is mounted. */
 	virtual void ScheduleBuild(TFunction<void(const TSharedRef<FSolBuildResults>&)> CallbackToExecuteAfterBuild = {}) = 0;
 
 	/** Returns the last compilation results.  Try to avoid using this method and instead utilize the supplied argument in the delegates. */

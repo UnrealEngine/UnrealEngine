@@ -132,9 +132,9 @@ private:
 	virtual FOnExportedMetadataReady& OnExportedMetadataReady() override { return ExportedMetadataReady_Delegate; }
 	virtual FOnDeprecatedDefinitionUsageReady& OnDeprecatedDefinitionUsageReady() override { return DeprecatedDefinitionUsageReady_Delegate; }
 	virtual const TSharedPtr<ISolIdeSourceProject>& GetSourceProject() const override { return SourceProject; }
-	AUTORTFM_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuild(FBuildParams Params) override;
-	AUTORTFM_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalProjectPackages, FBuildParams Params) override;
-	AUTORTFM_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildAssetDigest() override;
+	AUTORTFM_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuild(FBuildParams Params) override;
+	AUTORTFM_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalProjectPackages, FBuildParams Params) override;
+	AUTORTFM_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuildAssetDigest() override;
 	virtual void ScheduleBuild(TFunction<void(const TSharedRef<FSolBuildResults>&)> CallbackToExecuteAfterBuild = {}) override;
 	virtual TSharedRef<FSolBuildResults> GetLastResults() const override;
 	virtual TSharedPtr<ISolarisRuntime> GetWorkingRuntime() const override;
@@ -298,11 +298,6 @@ private:
 	FSolarisLoadCompilerModule& Compiler;
 	TSharedRef<FSolBuildResults> BuildResults;
 };
-
-TFuture<TSharedRef<FSolBuildResults>> MakeFuture(TSharedRef<FSolBuildResults> BuildResults)
-{
-	return MakeFulfilledPromise<TSharedRef<FSolBuildResults>>(BuildResults).GetFuture();
-}
 }
 
 FSolarisLoadCompilerModule::FSolarisLoadCompilerModule()
@@ -424,12 +419,16 @@ void FSolarisLoadCompilerModule::SetCurrentProject(const FString& ProjectName)
 	}
 }
 
-TFuture<TSharedRef<FSolBuildResults>> FSolarisLoadCompilerModule::RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalPackages, FBuildParams Params)
+TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RequestRebuild(FBuildParams Params)
 {
-	// Return stateless future if there is nothing to do
+	return RequestRebuildWithAdditionalPackages(nullptr, Params);
+}
+
+TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalPackages, FBuildParams Params)
+{
 	if (NumOfBuildBarriers > 0)
 	{
-		return TFuture<TSharedRef<FSolBuildResults>>();
+		return TSharedPtr<FSolBuildResults>();
 	}
 
 	if (ISolarisModule::Get().IsVerseBuildCurrentlyDeferred())
@@ -441,25 +440,19 @@ TFuture<TSharedRef<FSolBuildResults>> FSolarisLoadCompilerModule::RequestRebuild
 
 	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build, ESolBuildRequestSync::Async);
 	BuildAllPackages(Factory.Get(), Params, AdditionalPackages);
-	return Private::MakeFuture(Factory.Get());
+	return Factory.Get();
 }
 
-TFuture<TSharedRef<FSolBuildResults>> FSolarisLoadCompilerModule::RequestRebuild(FBuildParams Params)
+TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RequestRebuildAssetDigest()
 {
-	return RequestRebuildWithAdditionalPackages(nullptr, Params);
-}
-
-TFuture<TSharedRef<FSolBuildResults>> FSolarisLoadCompilerModule::RequestRebuildAssetDigest()
-{
-	// Return stateless future if there is nothing to do
 	if (NumOfBuildBarriers > 0)
 	{
-		return TFuture<TSharedRef<FSolBuildResults>>();
+		return TSharedPtr<FSolBuildResults>();
 	}
 
 	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::BuildAssetDigest, ESolBuildRequestSync::Async);
 	BuildAssetDigestInternal(Factory.Get());
-	return Private::MakeFuture(Factory.Get());
+	return Factory.Get();
 }
 
 void FSolarisLoadCompilerModule::ScheduleBuild(TFunction<void(const TSharedRef<FSolBuildResults>&)> CallbackToExecuteAfterBuild)
@@ -1794,17 +1787,17 @@ private:
 	{
 		return SourceProject;
 	}
-	virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuild(FBuildParams Params) override
+	virtual TSharedPtr<FSolBuildResults> RequestRebuild(FBuildParams Params) override
 	{
-		return TFuture<TSharedRef<FSolBuildResults>>();
+		return TSharedPtr<FSolBuildResults>();
 	}
-	virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalProjectPackages, FBuildParams Params) override
+	virtual TSharedPtr<FSolBuildResults> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalProjectPackages, FBuildParams Params) override
 	{
-		return TFuture<TSharedRef<FSolBuildResults>>();
+		return TSharedPtr<FSolBuildResults>();
 	}
-	virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildAssetDigest() override
+	virtual TSharedPtr<FSolBuildResults> RequestRebuildAssetDigest() override
 	{
-		return TFuture<TSharedRef<FSolBuildResults>>();
+		return TSharedPtr<FSolBuildResults>();
 	}
 	virtual void ScheduleBuild(TFunction<void(const TSharedRef<FSolBuildResults>&)> CallbackToExecuteAfterBuild = {}) override
 	{

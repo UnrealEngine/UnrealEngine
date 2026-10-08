@@ -7,7 +7,6 @@
 #include "SolBuildResults.h"
 #include "IVersaTilesIde.h"
 #include "uLang/VerseLocalizationGen.h"
-#include "Async/Future.h"
 #include "VerseEditorOpenResult.h"
 
 class IPlugin;
@@ -169,7 +168,7 @@ public:
 	/**
 	 * Builds Verse scripts.  References to outdated classes are also removed.
 	 * 
-	 * @return true if the build succeeded before a timeout was reached.
+	 * @return true if the build succeeded.
 	 */
 	virtual bool BuildScripts(const EBuildScriptsInstigator BuildInstigator = EBuildScriptsInstigator::Unspecified) = 0;
 
@@ -181,12 +180,9 @@ public:
 	/**
 	 * Builds Assets digest.
 	 *
-	 * @return true if the build succeeded before a timeout was reached.
+	 * @return true if the build succeeded.
 	 */
 	virtual bool BuildAssetsDigest() = 0;
-
-	/** Waits for a requested rebuild's result for a set amount of time. Upon timeout displays a FMessageDialogue asking whether to wait again. Returns false if result is not ready. */
-	virtual bool WaitForRebuildResultWithTimeoutPrompt(const TFuture<TSharedRef<FSolBuildResults>>& Future, const float Timeout) const = 0;
 
 	/**
 	 * Defers content browser Verse class alias rebuilds (e.g. while unloading many plugins at once) until the matching

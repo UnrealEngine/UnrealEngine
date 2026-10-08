@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h" // for TArray<>
-#include "Async/Future.h"
 #include "Templates/SharedPointer.h"
 #include "Logging/TokenizedMessage.h" // for EMessageSeverity
 
@@ -19,7 +18,7 @@ using FSolDiagnostic = Verse::FDiagnostic;
 
 namespace SolBuildNotifications
 {
-	DECLARE_DELEGATE_RetVal(TFuture<TSharedRef<FSolBuildResults>>, FRebuildDelegate);
+	DECLARE_DELEGATE_RetVal(TSharedPtr<FSolBuildResults>, FRebuildDelegate);
 	DECLARE_DELEGATE_RetVal(TArray<FSolDiagnostic>, FForceLinkDelegate);
 
 	/** Centralized method for logging diagnostics to the editor message log (provides richer logging for the user). */
