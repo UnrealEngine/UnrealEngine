@@ -5,6 +5,7 @@
 ==============================================================================*/
 
 #include "SimpleElementShaders.h"
+#include "BatchedElements.h"
 #include "Engine/EngineTypes.h"
 #include "ShaderParameterUtils.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -95,18 +96,54 @@ FSimpleElementGammaBasePS::FSimpleElementGammaBasePS(const ShaderMetaType::Compi
 	FSimpleElementPS(Initializer)
 {
 	Gamma.Bind(Initializer.ParameterMap,TEXT("Gamma"));
+	OutputEncoding.Bind(Initializer.ParameterMap,TEXT("OutputEncoding"));
+	UILuminance.Bind(Initializer.ParameterMap,TEXT("UILuminance"));
+	OutputGamut.Bind(Initializer.ParameterMap,TEXT("OutputGamut"));
 }
 
-void FSimpleElementGammaBasePS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* Texture, float GammaValue, ESimpleElementBlendMode BlendMode)
+// Must match the SIMPLE_ELEMENT_OUTPUT_* values in SimpleElementPixelShader.usf.
+enum class ESimpleElementOutputEncoding : uint32
+{
+	SDR = 0,
+	ScRGB = 1,
+	ST2084 = 2,
+	LinearFactor = 3,
+	ST2084Premultiplied = 4,
+	ST2084Factor = 5,
+};
+
+static ESimpleElementOutputEncoding GetSimpleElementOutputEncoding(const FBatchedElementsHDROutput& HDROutput, ESimpleElementBlendMode BlendMode)
+{
+	if (!HDROutput.IsHDR())
+	{
+		return ESimpleElementOutputEncoding::SDR;
+	}
+	// Modulation factors are dimensionless: white must leave the scene unchanged.
+	if (BlendMode == SE_BLEND_Modulate)
+	{
+		return HDROutput.IsScRGB() ? ESimpleElementOutputEncoding::LinearFactor : ESimpleElementOutputEncoding::ST2084Factor;
+	}
+	if (HDROutput.IsScRGB())
+	{
+		return ESimpleElementOutputEncoding::ScRGB;
+	}
+	// PQ is nonlinear; encode straight RGB before restoring premultiplication.
+	return (BlendMode == SE_BLEND_AlphaComposite) ? ESimpleElementOutputEncoding::ST2084Premultiplied : ESimpleElementOutputEncoding::ST2084;
+}
+
+void FSimpleElementGammaBasePS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* Texture, float GammaValue, const FBatchedElementsHDROutput& HDROutput, ESimpleElementBlendMode BlendMode)
 {
 	FSimpleElementPS::SetParameters(BatchedParameters, Texture);
 	SetShaderValue(BatchedParameters, Gamma, GammaValue);
+	SetShaderValue(BatchedParameters, OutputEncoding, static_cast<uint32>(GetSimpleElementOutputEncoding(HDROutput, BlendMode)));
+	SetShaderValue(BatchedParameters, UILuminance, HDROutput.UILuminance);
+	SetShaderValue(BatchedParameters, OutputGamut, static_cast<uint32>(HDROutput.DisplayColorGamut));
 }
 
-void FSimpleElementGammaBasePS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView* View, const FTexture* Texture, float GammaValue, ESimpleElementBlendMode BlendMode)
+void FSimpleElementGammaBasePS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView* View, const FTexture* Texture, float GammaValue, const FBatchedElementsHDROutput& HDROutput, ESimpleElementBlendMode BlendMode)
 {
 	SetEditorCompositingParameters(BatchedParameters, View);
-	SetParameters(BatchedParameters, Texture, GammaValue, BlendMode);
+	SetParameters(BatchedParameters, Texture, GammaValue, HDROutput, BlendMode);
 }
 
 FSimpleElementMaskedGammaBasePS::FSimpleElementMaskedGammaBasePS(const ShaderMetaType::CompiledShaderInitializerType& Initializer) :
@@ -115,16 +152,16 @@ FSimpleElementMaskedGammaBasePS::FSimpleElementMaskedGammaBasePS(const ShaderMet
 	ClipRef.Bind(Initializer.ParameterMap,TEXT("ClipRef"), SPF_Mandatory);
 }
 
-void FSimpleElementMaskedGammaBasePS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* Texture, float InGamma, float ClipRefValue, ESimpleElementBlendMode BlendMode)
+void FSimpleElementMaskedGammaBasePS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* Texture, float InGamma, const FBatchedElementsHDROutput& HDROutput, float ClipRefValue, ESimpleElementBlendMode BlendMode)
 {
-	FSimpleElementGammaBasePS::SetParameters(BatchedParameters, Texture, InGamma, BlendMode);
+	FSimpleElementGammaBasePS::SetParameters(BatchedParameters, Texture, InGamma, HDROutput, BlendMode);
 	SetShaderValue(BatchedParameters, ClipRef, ClipRefValue);
 }
 
-void FSimpleElementMaskedGammaBasePS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView* View, const FTexture* Texture, float InGamma, float ClipRefValue, ESimpleElementBlendMode BlendMode)
+void FSimpleElementMaskedGammaBasePS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView* View, const FTexture* Texture, float InGamma, const FBatchedElementsHDROutput& HDROutput, float ClipRefValue, ESimpleElementBlendMode BlendMode)
 {
 	SetEditorCompositingParameters(BatchedParameters, View);
-	SetParameters(BatchedParameters, Texture, InGamma, ClipRefValue, BlendMode);
+	SetParameters(BatchedParameters, Texture, InGamma, HDROutput, ClipRefValue, BlendMode);
 }
 
 /**
@@ -150,6 +187,7 @@ void FSimpleElementDistanceFieldGammaPS::SetParameters(
 	FRHIBatchedShaderParameters& BatchedParameters,
 	const FTexture* Texture,
 	float InGamma,
+	const FBatchedElementsHDROutput& HDROutput,
 	float InClipRef,
 	float SmoothWidthValue,
 	bool bEnableShadowValue,
@@ -163,7 +201,7 @@ void FSimpleElementDistanceFieldGammaPS::SetParameters(
 	// This shader does not use editor compositing
 	SetEditorCompositingParameters(BatchedParameters, nullptr);
 
-	FSimpleElementMaskedGammaBasePS::SetParameters(BatchedParameters, Texture, InGamma, InClipRef, BlendMode);
+	FSimpleElementMaskedGammaBasePS::SetParameters(BatchedParameters, Texture, InGamma, HDROutput, InClipRef, BlendMode);
 	SetShaderValue(BatchedParameters, SmoothWidth, SmoothWidthValue);
 	const uint32 bEnableShadowValueUInt = (bEnableShadowValue ? 1 : 0);
 	SetShaderValue(BatchedParameters, EnableShadow, bEnableShadowValueUInt);

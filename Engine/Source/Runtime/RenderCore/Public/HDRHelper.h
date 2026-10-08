@@ -43,6 +43,12 @@ RENDERCORE_API void HDRConfigureCVars(bool bIsHDREnabled, uint32 DisplayNits, bo
  * peak, where the inverse saturates; levels above the cap re-target by the cap's factor.
  */
 RENDERCORE_API float HDRRetargetLuminance(float LuminanceInNits, float FromPeakInNits, float ToPeakInNits);
+
+/**
+ * Returns UI white in nits using the HDR UI settings.
+ * MaxLuminanceInNits is the tonemapping peak; 0 means unknown.
+ */
+RENDERCORE_API float HDRGetUILuminance(float HDRPaperWhiteInNits, float MaxLuminanceInNits);
 RENDERCORE_API EDisplayOutputFormat HDRGetDefaultDisplayOutputFormat();
 RENDERCORE_API EDisplayColorGamut HDRGetDefaultDisplayColorGamut();
 RENDERCORE_API float HDRGetDisplayMaximumLuminance();

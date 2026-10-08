@@ -329,6 +329,13 @@ FColorSpace GetColorSpace(uint OutputGamut)
 	return OutColorSpace;
 }
 
+// Linear sRGB (D65) to the output gamut, adapting to D60 for the ACES gamuts.
+float3x3 sRGBToOutputGamutMatrix(uint OutputGamut)
+{
+	const float3x3 D65_2_OutputWhite = (GetWhiteStandard(OutputGamut) == WhiteStandard_D60) ? D65_2_D60_CAT : float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1);
+	return mul(XYZtoRGBMatrix(OutputGamut), mul(D65_2_OutputWhite, sRGB_2_XYZ_MAT));
+}
+
 static const int UE_ACES_EOTF = 4;          // 0: ST-2084 (PQ)
 											// 1: BT.1886 (Rec.709/2020 settings) 
 											// 2: sRGB (mon_curve w/ presets)

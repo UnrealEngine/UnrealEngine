@@ -6,6 +6,7 @@
 #include "Engine/Canvas.h"
 #include "CanvasBatchedElementRenderItem.h"
 #include "GlobalRenderResources.h"
+#include "HDRHelper.h"
 #include "Internationalization/IBreakIterator.h"
 #include "LocalVertexFactory.h"
 #include "SceneView.h"
@@ -471,6 +472,23 @@ FMatrix FCanvas::CalcProjectionMatrix(uint32 ViewSizeX, uint32 ViewSizeY, float 
 		);
 }
 
+static FBatchedElementsHDROutput GetCanvasHDROutput(const FRenderTarget& RenderTarget)
+{
+	FBatchedElementsHDROutput HDROutput;
+	HDROutput.DisplayOutputFormat = RenderTarget.GetDisplayOutputFormat();
+	HDROutput.DisplayColorGamut = RenderTarget.GetDisplayColorGamut();
+	if (HDROutput.IsHDR())
+	{
+		// Match the peak used by GetTonemapperOutputDeviceParameters().
+		static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+		const float MaxLuminance = (CVarHDRDisplayOverrideOSMaxLuminance && CVarHDRDisplayOverrideOSMaxLuminance->GetBool())
+			? (RenderTarget.GetSceneHDREnabled() ? HDRGetDisplayMaximumLuminance() : 100.f)
+			: RenderTarget.GetMaximumLuminanceInNits();
+		HDROutput.UILuminance = HDRGetUILuminance(RenderTarget.GetHDRPaperWhiteInNits(), MaxLuminance);
+	}
+	return HDROutput;
+}
+
 bool FCanvasBatchedElementRenderItem::Render_RenderThread(FCanvasRenderContext& RenderContext, FMeshPassProcessorRenderState& DrawRenderState, const FCanvas* Canvas)
 {
 	checkSlow(Data);
@@ -484,10 +502,11 @@ bool FCanvasBatchedElementRenderItem::Render_RenderThread(FCanvasRenderContext& 
 		const FRenderTarget* CanvasRenderTarget = Canvas->GetRenderTarget();
 		const EShaderPlatform ShaderPlatform = Canvas->GetShaderPlatform();
 		const bool bHitTesting = Canvas->IsHitTesting();
+		const FBatchedElementsHDROutput HDROutput = GetCanvasHDROutput(*CanvasRenderTarget);
 
 		RenderContext.AddPass(
 			RDG_EVENT_NAME("CanvasBatchedElements"),
-			[LocalData = Data, DrawRenderState, CanvasRenderTarget, ShaderPlatform, bHitTesting](FRHICommandList& RHICmdList)
+			[LocalData = Data, DrawRenderState, CanvasRenderTarget, ShaderPlatform, bHitTesting, HDROutput](FRHICommandList& RHICmdList)
 		{
 			const float Gamma = 1.0f / CanvasRenderTarget->GetDisplayGamma();
 
@@ -498,7 +517,10 @@ bool FCanvasBatchedElementRenderItem::Render_RenderThread(FCanvasRenderContext& 
 				DrawRenderState,
 				ProxyView,
 				bHitTesting,
-				Gamma
+				Gamma,
+				EBlendModeFilter::All,
+				1,
+				HDROutput
 			);
 		});
 	}
@@ -536,6 +558,7 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 			float DisplayGamma;
 			bool bAllowDeleteOnRender;
 			EShaderPlatform ShaderPlatform;
+			FBatchedElementsHDROutput HDROutput;
 		};
 		// all the parameters needed for rendering
 		FBatchedDrawParameters DrawParameters =
@@ -546,7 +569,8 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 			(uint32)CanvasRenderTarget->GetSizeXY().Y,
 			Gamma,
 			bAllowDeleteOnRender,
-			Canvas->GetShaderPlatform()
+			Canvas->GetShaderPlatform(),
+			GetCanvasHDROutput(*CanvasRenderTarget)
 		};
 
 		RenderScope.AddPass(
@@ -567,7 +591,10 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 				DrawRenderState,
 				ProxyView,
 				DrawParameters.bHitTesting,
-				DrawParameters.DisplayGamma);
+				DrawParameters.DisplayGamma,
+				EBlendModeFilter::All,
+				1,
+				DrawParameters.HDROutput);
 
 			if (DrawParameters.bAllowDeleteOnRender)
 			{

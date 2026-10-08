@@ -23,53 +23,17 @@ FAutoConsoleVariableRef CVarSlatePostBlurStrengthOverride(
 	SlatePostBlurStrengthOverride,
 	TEXT("Globally overrides the blur strength for all Slate post process blurs (0 = no override)"));
 
-// These read the render-thread shadow so pass setup agrees with direct GetValueOnRenderThread reads of the
-// same cvars in the frame a change is applied.
+// Reads the render-thread shadow so pass setup agrees with direct GetValueOnRenderThread reads of the
+// same cvar in the frame a change is applied.
 float GetSlateHDRUILevel()
 {
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.HDR.UI.Level"));
 	return CVar ? CVar->GetValueOnRenderThread() : 1.0f;
 }
 
-float GetSlateHDRUILuminance()
-{
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.HDR.UI.Luminance"));
-	return CVar ? CVar->GetValueOnRenderThread() : UE_HDR_REFERENCE_WHITE_NITS;
-}
-
-int32 GetSlateHDRUILuminanceMode()
-{
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.UI.Luminance.Mode"));
-	return CVar ? CVar->GetValueOnRenderThread() : 0;
-}
-
-int32 GetSlateHDRUILuminanceRetarget()
-{
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.UI.Luminance.Retarget"));
-	return CVar ? CVar->GetValueOnRenderThread() : 1;
-}
-
 float GetSlateHDRCompositeUILuminance(float HDRPaperWhiteInNits, float MaxLuminance)
 {
-	// The UI luminance class and BT.2408's graphics white are defined against displays up to this peak.
-	constexpr float UIReferencePeakInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
-	float UILuminance = GetSlateHDRUILuminanceMode() ? GetSlateHDRUILuminance() : HDRPaperWhiteInNits;
-	if (GetSlateHDRUILuminanceRetarget() && MaxLuminance > UIReferencePeakInNits)
-	{
-		// Render-thread memo: the composite passes run once per blur or tint region, while the inputs change
-		// only with display metadata or the UI luminance settings.
-		static float MemoUILuminance = -1.f;
-		static float MemoMaxLuminance = -1.f;
-		static float MemoResult = 0.f;
-		if (UILuminance != MemoUILuminance || MaxLuminance != MemoMaxLuminance)
-		{
-			MemoUILuminance = UILuminance;
-			MemoMaxLuminance = MaxLuminance;
-			MemoResult = HDRRetargetLuminance(UILuminance, UIReferencePeakInNits, MaxLuminance);
-		}
-		UILuminance = MemoResult;
-	}
-	return FMath::Min(UILuminance * GetSlateHDRUILevel(), MaxLuminance);
+	return HDRGetUILuminance(HDRPaperWhiteInNits, MaxLuminance);
 }
 
 int32 GetSlateHDRUICompositeEOTF()

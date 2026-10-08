@@ -15,6 +15,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 
 class FSceneView;
+struct FBatchedElementsHDROutput;
 struct FDFRelativeViewMatrices;
 
 /**
@@ -90,11 +91,14 @@ public:
 	FSimpleElementGammaBasePS(const ShaderMetaType::CompiledShaderInitializerType& Initializer);
 	FSimpleElementGammaBasePS() {}
 
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* Texture, float GammaValue, ESimpleElementBlendMode BlendMode);
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView* View, const FTexture* Texture, float GammaValue, ESimpleElementBlendMode BlendMode);
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* Texture, float GammaValue, const FBatchedElementsHDROutput& HDROutput, ESimpleElementBlendMode BlendMode);
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView* View, const FTexture* Texture, float GammaValue, const FBatchedElementsHDROutput& HDROutput, ESimpleElementBlendMode BlendMode);
 
 private:
 	LAYOUT_FIELD(FShaderParameter, Gamma)
+	LAYOUT_FIELD(FShaderParameter, OutputEncoding)
+	LAYOUT_FIELD(FShaderParameter, UILuminance)
+	LAYOUT_FIELD(FShaderParameter, OutputGamut)
 };
 
 template <bool bSRGBTexture>
@@ -134,8 +138,8 @@ public:
 	FSimpleElementMaskedGammaBasePS(const ShaderMetaType::CompiledShaderInitializerType& Initializer);
 	FSimpleElementMaskedGammaBasePS() {}
 
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* Texture,float Gamma,float ClipRefValue,ESimpleElementBlendMode BlendMode);
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView* View, const FTexture* Texture,float Gamma,float ClipRefValue,ESimpleElementBlendMode BlendMode);
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* Texture, float Gamma, const FBatchedElementsHDROutput& HDROutput, float ClipRefValue, ESimpleElementBlendMode BlendMode);
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView* View, const FTexture* Texture, float Gamma, const FBatchedElementsHDROutput& HDROutput, float ClipRefValue, ESimpleElementBlendMode BlendMode);
 
 private:
 	LAYOUT_FIELD(FShaderParameter, ClipRef)
@@ -170,6 +174,7 @@ public:
 	*
 	* @param Texture - 2d tile texture
 	* @param Gamma - if gamma != 1.0 then a pow(color,Gamma) is applied
+	* @param HDROutput - encoding for a display-encoded HDR target; overrides Gamma on HDR formats
 	* @param ClipRef - reference value to compare with alpha for killing pixels
 	* @param SmoothWidth - The width to smooth the edge the texture
 	* @param EnableShadow - Toggles drop shadow rendering
@@ -182,6 +187,7 @@ public:
 		FRHIBatchedShaderParameters& BatchedParameters,
 		const FTexture* Texture,
 		float Gamma,
+		const FBatchedElementsHDROutput& HDROutput,
 		float ClipRef,
 		float SmoothWidthValue,
 		bool EnableShadowValue,

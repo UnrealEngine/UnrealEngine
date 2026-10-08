@@ -447,6 +447,21 @@ void FBatchedElements::AddSprite(
 	Sprite.BlendMode = BlendMode;
 }
 
+bool FBatchedElementsHDROutput::IsHDR() const
+{
+	return IsScRGB() || IsST2084();
+}
+
+bool FBatchedElementsHDROutput::IsScRGB() const
+{
+	return DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB || DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB;
+}
+
+bool FBatchedElementsHDROutput::IsST2084() const
+{
+	return DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 || DisplayOutputFormat == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084;
+}
+
 /** Translates a ESimpleElementBlendMode into a RHI state change for rendering a mesh with the blend mode normally. */
 static void SetBlendState(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, ESimpleElementBlendMode BlendMode)
 {
@@ -571,6 +586,7 @@ void FBatchedElements::PrepareShaders(
 	const FTexture* Texture,
 	bool bHitTesting,
 	float Gamma,
+	const FBatchedElementsHDROutput& HDROutput,
 	const FDepthFieldGlowInfo* GlowInfo,
 	const FSceneView& View,
 	float OpacityMaskRefVal
@@ -690,7 +706,7 @@ void FBatchedElements::PrepareShaders(
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 
 
-					SetShaderParametersLegacyPS(RHICmdList, MaskedPixelShader, &View, Texture, Gamma, OpacityMaskRefVal, BlendMode);
+					SetShaderParametersLegacyPS(RHICmdList, MaskedPixelShader, &View, Texture, Gamma, HDROutput, OpacityMaskRefVal, BlendMode);
 				}
 				else
 				{
@@ -699,7 +715,7 @@ void FBatchedElements::PrepareShaders(
 
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 
-					SetShaderParametersLegacyPS(RHICmdList, MaskedPixelShader, &View, Texture, Gamma, OpacityMaskRefVal, BlendMode);
+					SetShaderParametersLegacyPS(RHICmdList, MaskedPixelShader, &View, Texture, Gamma, HDROutput, OpacityMaskRefVal, BlendMode);
 				}
 			}
 			// render distance field elements
@@ -743,6 +759,7 @@ void FBatchedElements::PrepareShaders(
 					DistanceFieldPixelShader,
 					Texture,
 					Gamma,
+					HDROutput,
 					AlphaRefVal,
 					GBatchedElementSmoothWidth,
 					EnableShadow,
@@ -757,7 +774,7 @@ void FBatchedElements::PrepareShaders(
 			{
 				SetBlendState(RHICmdList, GraphicsPSOInit, BlendMode);
 
-				if (FMath::Abs(Gamma - 1.0f) < UE_KINDA_SMALL_NUMBER)
+				if (FMath::Abs(Gamma - 1.0f) < UE_KINDA_SMALL_NUMBER && !HDROutput.IsHDR())
 				{
 					auto AlphaOnlyPixelShader = GetPixelShader<FSimpleElementAlphaOnlyPS>(BlendMode, ShaderPlatform);
 					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = AlphaOnlyPixelShader.GetPixelShader();
@@ -773,7 +790,7 @@ void FBatchedElements::PrepareShaders(
 
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 
-					SetShaderParametersLegacyPS(RHICmdList, GammaAlphaOnlyPixelShader, &View, Texture, Gamma, BlendMode);
+					SetShaderParametersLegacyPS(RHICmdList, GammaAlphaOnlyPixelShader, &View, Texture, Gamma, HDROutput, BlendMode);
 				}
 			}
 			else if(BlendMode >= SE_BLEND_RGBA_MASK_START && BlendMode <= SE_BLEND_RGBA_MASK_END)
@@ -789,7 +806,7 @@ void FBatchedElements::PrepareShaders(
 			{
 				SetBlendState(RHICmdList, GraphicsPSOInit, BlendMode);
 	
-				if (FMath::Abs(Gamma - 1.0f) < UE_KINDA_SMALL_NUMBER)
+				if (FMath::Abs(Gamma - 1.0f) < UE_KINDA_SMALL_NUMBER && !HDROutput.IsHDR())
 				{
 					// runs "Main"
 					TShaderMapRef<FSimpleElementPS> PixelShader(GetGlobalShaderMap(ShaderPlatform));
@@ -820,7 +837,7 @@ void FBatchedElements::PrepareShaders(
 					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = BasePixelShader.GetPixelShader();
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 
-					SetShaderParametersLegacyPS(RHICmdList, BasePixelShader, &View, Texture, Gamma, BlendMode);
+					SetShaderParametersLegacyPS(RHICmdList, BasePixelShader, &View, Texture, Gamma, HDROutput, BlendMode);
 				}
 			}
 		}
@@ -906,6 +923,11 @@ FSceneView FBatchedElements::CreateProxySceneView(const FMatrix& ProjectionMatri
 
 bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma /* = 1.0f */, EBlendModeFilter::Type Filter /* = EBlendModeFilter::All */, uint32 NumInstances /* = 1 */) const
 {
+	return Draw(RHICmdList, DrawRenderState, View, bHitTesting, Gamma, Filter, NumInstances, FBatchedElementsHDROutput());
+}
+
+bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma, EBlendModeFilter::Type Filter, uint32 NumInstances, const FBatchedElementsHDROutput& HDROutput) const
+{
 	const FViewMatrices& ViewMatrices = View.ViewMatrices;
 	const FIntRect& UnscaledViewRect = View.UnscaledViewRect;
 	const float NearClippingDistance = View.NearClippingDistance;
@@ -956,7 +978,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 				GraphicsPSOInit.PrimitiveType = PT_LineList;
 
 				// Set the appropriate pixel shader parameters & shader state for the non-textured elements.
-				PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, /*GlowInfo=*/ nullptr, View);
+				PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View);
 
 				FBufferRHIRef VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("Lines"), BUF_Volatile, MakeConstArrayView(LineVertices));
 
@@ -983,7 +1005,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 
 			// Set the appropriate pixel shader parameters & shader state for the non-textured elements.
-			PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, /*GlowInfo=*/ nullptr, View);
+			PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View);
 
 			// Draw points
 			DrawPointElements(RHICmdList, WorldToClip, ViewportSizeX, ViewportSizeY, CameraX, CameraY, NumInstances);
@@ -1030,7 +1052,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 					FRasterizerStateInitializerRHI Initializer(FM_Solid, CM_None, 0, DepthBiasThisBatch, ERasterizerDepthClipMode::DepthClip, bEnableMSAA);
 					auto RasterState = RHICreateRasterizerState(Initializer);
 					GraphicsPSOInit.RasterizerState = RasterState.GetReference();
-					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_AlphaBlend, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, /*GlowInfo=*/ nullptr, View);
+					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_AlphaBlend, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View);
 
 					const FRHIBufferCreateDesc Desc =
 						FRHIBufferCreateDesc::CreateVertex<FSimpleElementVertex>(TEXT("ThickLines"), VertPerLine * NumLinesThisBatch)
@@ -1304,7 +1326,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 					Initializer.DepthBias = DepthBias;
 					auto RasterState = RHICreateRasterizerState(Initializer);
 					GraphicsPSOInit.RasterizerState = RasterState.GetReference();
-					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, /*GlowInfo=*/ nullptr, View);
+					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View);
 
 					int32 NumTris = MaxTri - MinTri;
 					RHICmdList.DrawPrimitive(MinTri * 3, NumTris, NumInstances);
@@ -1415,7 +1437,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 						const int32 SpriteNum = SpriteIndex - BatchStartIndex;
 						const int32 BaseVertex = BatchStartIndex * 6;
 						const int32 PrimCount = SpriteNum * 2;
-						PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, CurrentBlendMode, RelativeMatrices, BatchedElementParameters, CurrentTexture, bHitTesting, Gamma, /*GlowInfo=*/ nullptr, View, CurrentOpacityMask);
+						PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, CurrentBlendMode, RelativeMatrices, BatchedElementParameters, CurrentTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View, CurrentOpacityMask);
 						RHICmdList.SetStreamSource(0, VertexBufferRHI, 0);
 						RHICmdList.DrawPrimitive(BaseVertex, PrimCount, NumInstances);
 
@@ -1462,7 +1484,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 						MeshElement.Texture ? *MeshElement.Texture->GetFriendlyName() : TEXT(""));
 
 					// Set the appropriate pixel shader for the mesh.
-					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, MeshElement.BlendMode, RelativeMatrices, MeshElement.BatchedElementParameters, MeshElement.Texture, bHitTesting, Gamma, &MeshElement.GlowInfo, View);
+					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, MeshElement.BlendMode, RelativeMatrices, MeshElement.BatchedElementParameters, MeshElement.Texture, bHitTesting, Gamma, HDROutput, &MeshElement.GlowInfo, View);
 
 					FBufferRHIRef IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("MeshElements"), EBufferUsageFlags::Volatile, MakeConstArrayView(MeshElement.Indices));
 

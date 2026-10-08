@@ -8,6 +8,7 @@
 #include "ColorUtils.ush"
 #include "GammaCorrectionCommon.ush"
 #include "IESLightProfilesCommon.ush"
+#include "TonemapCommon.ush"
 
 #define ENABLE_EDITOR_COMPOSITING (FEATURE_LEVEL >= FEATURE_LEVEL_SM4 || MOBILE_EMULATION)
 #define WRITE_TO_SHADING_MODEL (FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && !FORWARD_SHADING)
@@ -120,6 +121,65 @@ void AlphaOnlyMain(
 
 half Gamma;
 
+// Must match GetSimpleElementOutputEncoding() in SimpleElementShaders.cpp.
+#define SIMPLE_ELEMENT_OUTPUT_SDR 0
+#define SIMPLE_ELEMENT_OUTPUT_SCRGB 1
+#define SIMPLE_ELEMENT_OUTPUT_ST2084 2
+#define SIMPLE_ELEMENT_OUTPUT_LINEAR_FACTOR 3
+#define SIMPLE_ELEMENT_OUTPUT_ST2084_PREMULTIPLIED 4
+#define SIMPLE_ELEMENT_OUTPUT_ST2084_FACTOR 5
+
+uint OutputEncoding;
+float UILuminance;
+uint OutputGamut;
+
+float3 EncodeST2084(float3 StraightColor)
+{
+	return LinearToST2084(clamp(mul(sRGBToOutputGamutMatrix(OutputGamut), StraightColor) * UILuminance, 0.0f, UE_PQ_WHITE_NITS));
+}
+
+// Map white to UILuminance nits, keeping headroom above white; PQ uses the output gamut.
+float3 EncodeOutputColor(float3 LinearColor, float Alpha)
+{
+	BRANCH
+	if (OutputEncoding == SIMPLE_ELEMENT_OUTPUT_SCRGB)
+	{
+		return max(LinearColor, 0) * (UILuminance / UE_SCRGB_WHITE_NITS);
+	}
+	else if (OutputEncoding == SIMPLE_ELEMENT_OUTPUT_ST2084)
+	{
+		return EncodeST2084(LinearColor);
+	}
+	else if (OutputEncoding == SIMPLE_ELEMENT_OUTPUT_ST2084_PREMULTIPLIED)
+	{
+		// Split color up to white into covered color and additive excess, each bounded by its weight; headroom above white raises both. Zero alpha stays additive.
+		const float A = saturate(Alpha);
+		const float3 Bounded = min(LinearColor, 1);
+		const float3 Headroom = max(LinearColor - 1, 0);
+		const float3 Coverage = ((A > 0) ? saturate(Bounded / A) : (float3)0) + Headroom;
+		const float3 Excess = ((A < 1) ? saturate((Bounded - A) / (1 - A)) : (float3)0) + Headroom;
+		return A * EncodeST2084(Coverage) + (1 - A) * EncodeST2084(Excess);
+	}
+	else if (OutputEncoding == SIMPLE_ELEMENT_OUTPUT_ST2084_FACTOR && UILuminance > 0)
+	{
+		// Approximate PQ modulation around UI white; exact scaling requires destination luminance.
+		const float3 Factor = saturate(LinearColor);
+		const float3 Black = LinearToST2084((float3)0);
+		const float3 White = LinearToST2084((float3)UILuminance);
+		const float3 Shaped = (LinearToST2084(Factor * UILuminance) - Black) / (White - Black);
+		return select(Factor < 1, saturate(Shaped), (float3)1);
+	}
+	else if (OutputEncoding == SIMPLE_ELEMENT_OUTPUT_LINEAR_FACTOR || OutputEncoding == SIMPLE_ELEMENT_OUTPUT_ST2084_FACTOR)
+	{
+		return saturate(LinearColor);
+	}
+	else if (Gamma != 1.0)
+	{
+		return ApplyGammaCorrection(saturate(LinearColor), 2.2 * Gamma);
+	}
+	return LinearColor;
+}
+
 void GammaMain(
 	in float2 TextureCoordinate : TEXCOORD0,
 	in float4 Color : TEXCOORD1,
@@ -136,11 +196,7 @@ void GammaMain(
 	float4 BaseColor = ColourTexture2DSample(InTexture, InTextureSampler,TextureCoordinate);
 	ReplicateChannelSimpleElementShader(BaseColor);
 	OutColor = BaseColor * Color;
-	if( Gamma != 1.0 )
-	{
-		// Gamma correct the output color.
-		OutColor.rgb = ApplyGammaCorrection(saturate(OutColor.rgb), 2.2 * Gamma);
-	}
+	OutColor.rgb = EncodeOutputColor(OutColor.rgb, OutColor.a);
 	OutColor = RETURN_COLOR(OutColor);
 
 #if WRITE_TO_SHADING_MODEL
@@ -166,11 +222,7 @@ void GammaAlphaOnlyMain(
 {
 	float4 TmpColor = Color;
 	TmpColor.a *= Texture2DSample_A8(InTexture, InTextureSampler, TextureCoordinate);
-	if( Gamma != 1.0 )
-	{
-		// Gamma correct the output color.
-		TmpColor.rgb = ApplyGammaCorrection(saturate(TmpColor.rgb), 2.2 * Gamma);
-	}
+	TmpColor.rgb = EncodeOutputColor(TmpColor.rgb, TmpColor.a);
 	OutColor = RETURN_COLOR(TmpColor);
 
 #if WRITE_TO_SHADING_MODEL
@@ -199,11 +251,7 @@ void GammaMaskedMain(
 	ReplicateChannelSimpleElementShader(BaseColor);
 	clip(BaseColor.a - ClipRef);
 	OutColor.rgba = BaseColor * Color;
-	if( Gamma != 1.0 )
-	{
-		// Gamma correct the output color.
-		OutColor.rgb = ApplyGammaCorrection(saturate(OutColor.rgb), 2.2 * Gamma);
-	}
+	OutColor.rgb = EncodeOutputColor(OutColor.rgb, OutColor.a);
 	OutColor = RETURN_COLOR(OutColor);
 
 #if WRITE_TO_SHADING_MODEL
@@ -298,11 +346,7 @@ void GammaDistanceFieldMain(
 	clip(BaseColor.a - ClipRef);
 	OutColor = BaseColor;
 	OutColor.a *= Color.a;
-	if( Gamma != 1.0 )
-	{
-		// Gamma correct the output color.
-		OutColor.rgb = ApplyGammaCorrection(saturate(OutColor.rgb), 2.2 * Gamma);
-	}
+	OutColor.rgb = EncodeOutputColor(OutColor.rgb, OutColor.a);
 
 	OutColor = SimpleElementEncodeFor32BPPHDR(OutColor);
 }
@@ -382,7 +426,7 @@ void CubemapTextureProperties(
 
 	float4 FinalColor;
 
-	// Seperate the Color weights and use against the Base colour to detrmine the actual colour from our filter
+	// Separate the Color weights and use against the Base colour to detrmine the actual colour from our filter
 	FinalColor.r = dot(BaseColor, ColorWeights[0]);
 	FinalColor.g = dot(BaseColor, ColorWeights[1]);
 	FinalColor.b = dot(BaseColor, ColorWeights[2]);

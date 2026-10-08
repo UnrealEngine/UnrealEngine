@@ -80,35 +80,6 @@ DECLARE_GPU_DRAWCALL_STAT_NAMED(SlateUI, TEXT("Slate UI"));
 #define MIN_VIEWPORT_SIZE 8
 #define MAX_VIEWPORT_SIZE 16384
 
-static TAutoConsoleVariable<float> CVarUILevel(
-	TEXT("r.HDR.UI.Level"),
-	1.0f,
-	TEXT("Luminance level for UI elements when compositing into HDR framebuffer (default: 1.0)."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<float> CVarHDRUILuminance(
-	TEXT("r.HDR.UI.Luminance"),
-	UE_HDR_REFERENCE_WHITE_NITS,
-	TEXT("Base Luminance in nits for UI elements when compositing into HDR framebuffer. Gets multiplied by r.HDR.UI.Level"),
-	ECVF_RenderThreadSafe);
-
-TAutoConsoleVariable<int32> CVarHDRUILuminanceMode(
-	TEXT("r.HDR.UI.Luminance.Mode"),
-	0,
-	TEXT("Specifies how UI content incorporates paper white values.\n")
-	TEXT("0: Use the paper white value according to r.HDR.PaperWhite.Mode (default)\n")
-	TEXT("1: Use r.HDR.UI.Luminance"),
-	ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarHDRUILuminanceRetarget(
-	TEXT("r.HDR.UI.Luminance.Retarget"),
-	1,
-	TEXT("Re-targets the UI composite luminance through the ACES tone scale on displays brighter than\n")
-	TEXT("1000 nits, where the tone scale places scene content of the UI's luminance class higher.\n")
-	TEXT("No effect at or below 1000 nits. (default: 1)"),
-	ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<int32> CVarHDRUICompositeEOTF(
 	TEXT("r.HDR.UI.CompositeEOTF"),
 	0,
@@ -1286,7 +1257,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		const float MaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool()
 				? HDRGetDisplayMaximumLuminance()
 				: Inputs.HDRMetaData.MaximumLuminanceInNits;
-		CommonParameters.UILevel = CVarUILevel.GetValueOnRenderThread();
+		CommonParameters.UILevel = GetSlateHDRUILevel();
 		CommonParameters.UILuminance = GetSlateHDRCompositeUILuminance(Inputs.HDRMetaData.HDRPaperWhiteInNits, MaxLuminance);
 		CommonParameters.MaxLuminance = MaxLuminance;
 		CommonParameters.UICompositeEOTF = CVarHDRUICompositeEOTF.GetValueOnRenderThread();

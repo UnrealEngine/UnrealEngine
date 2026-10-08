@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "RenderCore.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 #include "DynamicRHI.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
@@ -434,6 +436,35 @@ TAutoConsoleVariable<int32> CVarHDRPaperWhiteMode(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarUILevel(
+	TEXT("r.HDR.UI.Level"),
+	1.0f,
+	TEXT("Luminance level for UI elements when compositing into HDR framebuffer (default: 1.0)."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarHDRUILuminance(
+	TEXT("r.HDR.UI.Luminance"),
+	UE_HDR_REFERENCE_WHITE_NITS,
+	TEXT("Base Luminance in nits for UI elements when compositing into HDR framebuffer. Gets multiplied by r.HDR.UI.Level"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarHDRUILuminanceMode(
+	TEXT("r.HDR.UI.Luminance.Mode"),
+	0,
+	TEXT("Specifies how UI content incorporates paper white values.\n")
+	TEXT("0: Use the paper white value according to r.HDR.PaperWhite.Mode (default)\n")
+	TEXT("1: Use r.HDR.UI.Luminance"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarHDRUILuminanceRetarget(
+	TEXT("r.HDR.UI.Luminance.Retarget"),
+	1,
+	TEXT("Re-targets the UI composite luminance through the ACES tone scale on displays brighter than\n")
+	TEXT("1000 nits, where the tone scale places scene content of the UI's luminance class higher.\n")
+	TEXT("No effect at or below 1000 nits. (default: 1)"),
+	ECVF_RenderThreadSafe);
+
 RENDERCORE_API bool IsHDREnabled()
 {
 	return GRHISupportsHDROutput && CVarHDROutputEnabled.GetValueOnAnyThread() != 0;
@@ -726,6 +757,32 @@ RENDERCORE_API float HDRRetargetLuminance(float LuminanceInNits, float FromPeakI
 	const FACESToneScale ToToneScale(ToPeakInNits);
 	const float SceneLevel = FromToneScale.Inverse(EvalLuminance);
 	return LuminanceInNits * (ToToneScale.Forward(SceneLevel) / EvalLuminance);
+}
+
+RENDERCORE_API float HDRGetUILuminance(float HDRPaperWhiteInNits, float MaxLuminanceInNits)
+{
+	// The UI luminance class and BT.2408's graphics white are defined against displays up to this peak.
+	constexpr float UIReferencePeakInNits = UE_HDR_DEFAULT_MAX_LUMINANCE_NITS;
+	float UILuminance = CVarHDRUILuminanceMode.GetValueOnAnyThread() != 0 ? CVarHDRUILuminance.GetValueOnAnyThread() : HDRPaperWhiteInNits;
+	if (CVarHDRUILuminanceRetarget.GetValueOnAnyThread() != 0 && MaxLuminanceInNits > UIReferencePeakInNits)
+	{
+		// Shared by game and render threads; cache the last display's luminance inputs.
+		static UE::FMutex MemoMutex;
+		static float MemoUILuminance = -1.f;
+		static float MemoMaxLuminance = -1.f;
+		static float MemoResult = 0.f;
+		UE::TUniqueLock Lock(MemoMutex);
+		if (UILuminance != MemoUILuminance || MaxLuminanceInNits != MemoMaxLuminance)
+		{
+			MemoUILuminance = UILuminance;
+			MemoMaxLuminance = MaxLuminanceInNits;
+			MemoResult = HDRRetargetLuminance(UILuminance, UIReferencePeakInNits, MaxLuminanceInNits);
+		}
+		UILuminance = MemoResult;
+	}
+	UILuminance *= CVarUILevel.GetValueOnAnyThread();
+	// An unknown peak (0) must not clamp UI white to black.
+	return (MaxLuminanceInNits > 0.f) ? FMath::Min(UILuminance, MaxLuminanceInNits) : UILuminance;
 }
 
 static FACESTonemapParams GACESTonemapParams;

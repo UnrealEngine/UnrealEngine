@@ -7,6 +7,8 @@
 #pragma once
 
 #include "Engine/EngineTypes.h"
+#include "GenericPlatform/GenericPlatformMisc.h"
+#include "HDRHelper.h"
 #include "Templates/RefCounting.h"
 #include "RenderResource.h"
 #include "Containers/DynamicRHIResourceArray.h"
@@ -99,6 +101,26 @@ public:
 };
 
 
+
+/**
+ * Output encoding for batched elements drawn directly into a display-encoded HDR target. Honored by the built-in
+ * element shaders; channel-mask elements, custom FBatchedElementParameters shaders, and hit testing keep Gamma.
+ */
+struct FBatchedElementsHDROutput
+{
+	/** Output format of the render target. SDR formats keep the gamma path. */
+	EDisplayOutputFormat DisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
+
+	/** Primaries of the render target on PQ formats. */
+	EDisplayColorGamut DisplayColorGamut = EDisplayColorGamut::Rec2020_D65;
+
+	/** Luminance in nits that element white maps to on HDR formats. */
+	float UILuminance = UE_HDR_REFERENCE_WHITE_NITS;
+
+	ENGINE_API bool IsHDR() const;
+	ENGINE_API bool IsScRGB() const;
+	ENGINE_API bool IsST2084() const;
+};
 
 /** Batched elements for later rendering. */
 class FBatchedElements
@@ -202,6 +224,9 @@ public:
 	 * @param DepthTexture	DepthTexture for manual depth testing with editor compositing in the pixel shader
 	 */
 	ENGINE_API bool Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma = 1.0f, EBlendModeFilter::Type Filter = EBlendModeFilter::All, uint32 NumInstances = 1) const;
+
+	/** Draws the batch; HDROutput is the encoding for a display-encoded HDR target and overrides Gamma on HDR formats for the built-in element shaders. */
+	ENGINE_API bool Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma, EBlendModeFilter::Type Filter, uint32 NumInstances, const FBatchedElementsHDROutput& HDROutput) const;
 	
 	UE_DEPRECATED(5.9, "Use the Draw overload without FeatureLevel - View now carries both ShaderPlatform and FeatureLevel.")
 	ENGINE_API bool Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, ERHIFeatureLevel::Type FeatureLevel, const FSceneView& View, bool bHitTesting, float Gamma = 1.0f, EBlendModeFilter::Type Filter = EBlendModeFilter::All, uint32 NumInstances = 1) const;
@@ -366,6 +391,7 @@ private:
 		const FTexture* Texture,
 		bool bHitTesting,
 		float Gamma,
+		const FBatchedElementsHDROutput& HDROutput,
 		const FDepthFieldGlowInfo* GlowInfo,
 		const FSceneView& View,
 		float OpacityMaskRefVal = .5f

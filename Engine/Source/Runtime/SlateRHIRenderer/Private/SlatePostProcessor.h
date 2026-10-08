@@ -146,11 +146,10 @@ struct FSlateSceneTintWriteBackInputs
  */
 void AddSlateSceneTintWriteBackPass(FRDGBuilder& GraphBuilder, const FSlateSceneTintWriteBackInputs& Inputs);
 
-/**
- * The composite UI luminance shared by every pass supplying it: the base level (explicit luminance or paper
- * white), re-targeted to displays brighter than the UI's 1000-nit reference, scaled by the UI level, and
- * clamped to the display.
- */
+/** r.HDR.UI.Level, read from the render-thread shadow so pass setup matches render-thread reads in the frame it changes. */
+float GetSlateHDRUILevel();
+
+/** The composite UI luminance shared by every pass supplying it; see HDRGetUILuminance(). */
 float GetSlateHDRCompositeUILuminance(float HDRPaperWhiteInNits, float MaxLuminance);
 
 struct FSlatePostProcessColorDeficiencyPassInputs
