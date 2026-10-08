@@ -220,26 +220,4 @@ bool UMeshPartitionToolsetSubsystem::IsModifierPreviewBuildPending(UModifierComp
 	return false;
 }
 
-TArray<FPreviewSectionBuildPerfStats> UMeshPartitionToolsetSubsystem::GetBuildStats(AMeshPartition* InMeshPartition) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UMeshPartitionToolsetSubsystem::GetBuildStats);
-
-	TArray<FPreviewSectionBuildPerfStats> Results;
-
-	const UMeshPartitionEditorComponent* EditorComponent = MeshPartitionToolsetSubsystemLocals::GetEditorComponent(TEXT("GetBuildStats"), InMeshPartition);
-	if (!EditorComponent)
-	{
-		return Results;
-	}
-
-	EditorComponent->ForAllPreviewSections([&Results](APreviewSection* PreviewSection)
-	{
-		FPreviewSectionBuildPerfStats& Entry = Results.AddDefaulted_GetRef();
-		Entry.PreviewSection = PreviewSection;
-		Entry.BuildPerfStats = PreviewSection->GetBuildPerfStats();
-		return true;
-	});
-
-	return Results;
-}
 } // namespace UE::MeshPartition

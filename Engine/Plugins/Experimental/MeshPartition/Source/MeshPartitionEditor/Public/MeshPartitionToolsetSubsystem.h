@@ -18,21 +18,6 @@ class AMeshPartition;
 class APreviewSection;
 class UModifierComponent;
 
-/** Recorded modifier-processing statistics of a single preview section. */
-USTRUCT()
-struct FPreviewSectionBuildPerfStats
-{
-	GENERATED_BODY()
-public:
-	/** The preview section the statistics were recorded for. */
-	UPROPERTY(VisibleAnywhere, Category = "MeshPartitionToolset")
-	TObjectPtr<APreviewSection> PreviewSection = nullptr;
-
-	/** The statistics recorded for the preview section's last build. */
-	UPROPERTY(VisibleAnywhere, Category = "MeshPartitionToolset")
-	FBuildPerfStats BuildPerfStats;
-};
-
 UCLASS(MinimalAPI)
 class UMeshPartitionToolsetSubsystem : public UEditorSubsystem, public IToolsetProvider
 {
@@ -94,14 +79,6 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "MeshPartitionToolset")
 	UE_API bool IsModifierPreviewBuildPending(UModifierComponent* InModifier) const;
-
-	/**
-	 * Returns the recorded modifier-processing statistics of every current preview section of the Mesh Partition.
-	 * @param MeshPartition The Mesh Partition to query. Must have an editor component.
-	 * @return One entry per preview section, pairing the section actor with its statistics, in no particular order. An invalid MeshPartition raises a script error and returns an empty array.
-	 */
-	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "MeshPartitionToolset")
-	UE_API TArray<FPreviewSectionBuildPerfStats> GetBuildStats(AMeshPartition* InMeshPartition) const;
 
 private:
 	/** Keeps this class registered as a toolset while the subsystem is initialized. */
