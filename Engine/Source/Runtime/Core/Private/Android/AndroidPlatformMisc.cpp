@@ -3875,6 +3875,16 @@ float FAndroidMisc::GetVirtualKeyboardInputHeight()
 #endif	
 }
 
+FString FAndroidMisc::GetTimeZoneId()
+{
+#if USE_ANDROID_JNI
+	extern FString AndroidThunkCpp_GetTimeZoneId();
+	return AndroidThunkCpp_GetTimeZoneId();
+#else
+	return FString();
+#endif
+}
+
 #if !UE_BUILD_SHIPPING
 bool FAndroidMisc::IsConsoleOpen()
 {

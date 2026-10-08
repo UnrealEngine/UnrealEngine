@@ -266,6 +266,8 @@ struct FIOSPlatformMisc : public FApplePlatformMisc
 	}
 
 	static CORE_API float GetVirtualKeyboardInputHeight();
+	
+	static CORE_API FString GetTimeZoneId();
 
 	static CORE_API int32 GetMaxRefreshRate();
 

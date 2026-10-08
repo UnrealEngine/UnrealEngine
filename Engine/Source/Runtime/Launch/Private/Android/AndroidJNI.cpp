@@ -146,6 +146,7 @@ void FJavaWrapper::FindClassesAndMethods(JNIEnv* Env)
 	AndroidThunkJava_DeleteSharedPreference = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_DeleteSharedPreference", "(Ljava/lang/String;Ljava/lang/String;)V", bIsOptional);
 	AndroidThunkJava_DeleteSharedPreferenceGroup = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_DeleteSharedPreferenceGroup", "(Ljava/lang/String;)V", bIsOptional);
 	AndroidThunkJava_GetCacheDir = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_GetCacheDir", "()Ljava/lang/String;", bIsOptional);
+	AndroidThunkJava_GetTimeZoneId = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_GetTimeZoneId", "()Ljava/lang/String;", bIsOptional);
 
 	// Screen capture/recording permission
 	AndroidThunkJava_IsScreenCaptureDisabled = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_IsScreenCaptureDisabled", "()Z", bIsOptional);
@@ -581,6 +582,7 @@ jmethodID FJavaWrapper::AndroidThunkJava_GetSharedPreferenceString;
 jmethodID FJavaWrapper::AndroidThunkJava_DeleteSharedPreference;
 jmethodID FJavaWrapper::AndroidThunkJava_DeleteSharedPreferenceGroup;
 jmethodID FJavaWrapper::AndroidThunkJava_GetCacheDir;
+jmethodID FJavaWrapper::AndroidThunkJava_GetTimeZoneId;
 
 jclass FJavaWrapper::InputDeviceInfoClass;
 jfieldID FJavaWrapper::InputDeviceInfo_VendorId;
@@ -1445,6 +1447,17 @@ FString AndroidThunkCpp_GetAndroidId()
 		androidIdResult = FJavaHelper::FStringFromLocalRef(Env, (jstring)FJavaWrapper::CallObjectMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_GetAndroidId));
 	}
 	return androidIdResult;
+}
+
+FString AndroidThunkCpp_GetTimeZoneId()
+{
+	FString TimeZoneIdResult = FString();
+
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		TimeZoneIdResult = FJavaHelper::FStringFromLocalRef(Env, (jstring)FJavaWrapper::CallObjectMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_GetTimeZoneId));
+	}
+	return TimeZoneIdResult;
 }
 
 void AndroidThunkCpp_ShareURL(const FString& URL, const FText& Description, const FText& SharePrompt, int32 LocationHintX, int32 LocationHintY)

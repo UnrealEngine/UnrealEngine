@@ -85,6 +85,7 @@ public:
 	static jmethodID AndroidThunkJava_DeleteSharedPreference;
 	static jmethodID AndroidThunkJava_DeleteSharedPreferenceGroup;
 	static jmethodID AndroidThunkJava_GetCacheDir;
+	static jmethodID AndroidThunkJava_GetTimeZoneId;
 
 
 	// Screen capture/recording permission

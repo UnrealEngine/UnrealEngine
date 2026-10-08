@@ -9772,4 +9772,15 @@ Trace.endSection();
 
 		return testPackageName.equals(GameApplication.getAppContext().getPackageName());
 	}
+	
+	public String AndroidThunkJava_GetTimeZoneId()
+	{
+		try {
+			String timeZoneId = TimeZone.getDefault().getID();
+			return timeZoneId;
+		} catch (Exception e) {
+			Log.debug("GetTimeZoneId failed: " + e.getMessage());
+		}
+		return "";
+	}
 }

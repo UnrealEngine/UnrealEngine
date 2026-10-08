@@ -233,6 +233,7 @@ public:
 	static CORE_API const FString GetDeviceBuildNumber();
 	static CORE_API const FString GetProjectVersion();
 	static CORE_API FString GetDefaultLocale();
+	static CORE_API FString GetTimeZoneId();
 	static CORE_API FString GetGPUFamily();
 	static CORE_API FString GetGLVersion();
 	static CORE_API bool SupportsFloatingPointRenderTargets();

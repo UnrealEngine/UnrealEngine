@@ -2493,3 +2493,8 @@ float FIOSPlatformMisc::GetVirtualKeyboardInputHeight()
 {
 	return GIOSVirtualKeyboardInputFieldHeight.load(std::memory_order_relaxed);
 }
+
+FString FIOSPlatformMisc::GetTimeZoneId()
+{
+	return FString([[NSTimeZone localTimeZone] name]);
+}
