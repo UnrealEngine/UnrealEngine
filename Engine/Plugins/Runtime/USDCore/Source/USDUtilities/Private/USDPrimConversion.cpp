@@ -3861,6 +3861,22 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 
 	if (const UGeometryCache* GeometryCache = Cast<const UGeometryCache>(MeshAsset))
 	{
+		// const_cast as there's no const access to asset user data on IInterface_AssetUserData, but we won't
+		// modify anything
+		const UUsdMeshAssetUserData* UserData = bCheckAssetUserData
+			? const_cast<UGeometryCache*>(GeometryCache)->GetAssetUserData<UUsdMeshAssetUserData>()
+			: nullptr;
+
+		// Geometry caches have no LODs, but when they have more than one material slot our exporters author an
+		// UsdGeomSubset for each mesh section and put the material binding in there, exactly like they do for the
+		// static and skeletal mesh sections (c.f. UnrealToUsd::ConvertGeometryCache)
+		std::vector<pxr::UsdGeomSubset> GeomSubsets;
+		if (!UserData)
+		{
+			GeomSubsets = pxr::UsdShadeMaterialBindingAPI(UsdPrim).GetMaterialBindSubsets();
+		}
+		const bool bHasSubsets = GeomSubsets.size() > 1;
+
 		for (int32 MatIndex = 0; MatIndex < MaterialOverrides.Num(); ++MatIndex)
 		{
 			UMaterialInterface* Override = MaterialOverrides[MatIndex];
@@ -3869,15 +3885,8 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 				continue;
 			}
 
-			const UUsdMeshAssetUserData* UserData = bCheckAssetUserData
-				? const_cast<UGeometryCache*>(GeometryCache)->GetAssetUserData<UUsdMeshAssetUserData>()
-				: nullptr;
-
 			// If we have user data this is one of our meshes, so we know exactly the prim that corresponds to each
 			// material slot. Let's use that.
-			//
-			// const_cast as there's no const access to asset user data on IInterface_AssetUserData, but we won't
-			// modify anything
 			if (UserData)
 			{
 				AuthorOverrideViaUserData(UserData, MatIndex, {MeshPrimPath}, Override->GetPathName());
@@ -3888,6 +3897,25 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 			else
 			{
 				pxr::SdfPath OverridePrimPath = UsdPrim.GetPath();
+
+				if (bHasSubsets)
+				{
+					// Assume the UE sections are in the same order as the USD ones, and that each section uses
+					// its own material slot. Note that unlike the static and skeletal mesh cases below we have no
+					// cheap way of retrieving the section to material slot mapping from a geometry cache asset, as
+					// that would mean decoding a frame of mesh data
+					if (MatIndex < static_cast<int32>(GeomSubsets.size()))
+					{
+						OverridePrimPath = OverridePrimPath.AppendChild(GeomSubsets[MatIndex].GetPrim().GetName());
+					}
+					else
+					{
+						OverridePrimPath = OverridePrimPath.AppendPath(
+							UnrealToUsd::ConvertPath(*FString::Printf(TEXT("Section%d"), MatIndex)).Get()
+						);
+					}
+				}
+
 				pxr::UsdPrim MeshPrim = Stage->OverridePrim(OverridePrimPath);
 				UsdUtils::AuthorUnrealMaterialBinding(MeshPrim, Override->GetPathName());
 			}

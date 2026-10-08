@@ -5068,9 +5068,12 @@ namespace UE::UsdGeometryCacheConversion::Private
 
 	struct FGeometryCacheExportContext
 	{
+		// Used by the exporters that write out a single mesh at a time (e.g. skeletal meshes baked into animated
+		// meshes), which drive the timeCodes themselves and so don't need the frame range or frame rate
+		FGeometryCacheExportContext() = default;
+
 		FGeometryCacheExportContext(const UGeometryCache& GeometryCache, bool bInSkipConstantValues)
-			: SlotNames(GeometryCache.MaterialSlotNames)
-			, bSkipConstantValues(bInSkipConstantValues)
+			: bSkipConstantValues(bInSkipConstantValues)
 		{
 			// The GeometryCache's EndFrame is inclusive: Its frame count is (EndFrame - StartFrame + 1),
 			// c.f. UGeometryCacheComponent::GetNumberOfFrames
@@ -5083,13 +5086,11 @@ namespace UE::UsdGeometryCacheConversion::Private
 			FrameRate = NumIntervals > 0 && Duration > 0.0f ? FMath::RoundToFloat(NumIntervals / Duration) : 0.0f;
 		}
 
-		FGeometryCacheExportContext(const TArray<FName>& InSlotNames, bool bInSkipConstantValues = true)
-			: SlotNames(InSlotNames)
-			, bSkipConstantValues(bInSkipConstantValues)
+		FGeometryCacheExportContext(bool bInSkipConstantValues)
+			: bSkipConstantValues(bInSkipConstantValues)
 		{
 		}
 
-		TArray<FName> SlotNames;
 		int32 InclusiveEndFrame;
 		float FrameRate;
 
@@ -5574,27 +5575,12 @@ namespace UE::UsdGeometryCacheConversion::Private
 			// Multiple material assignments to the same mesh. Need to create a GeomSubset for each UE mesh section
 			else if (MaterialAssignments.Num() > 1)
 			{
-				TSet<FString> UsedSectionNames;
 				// Need to fetch all triangles of a section, and add their indices
 				for (int32 SectionIndex = 0; SectionIndex < MeshData.GetNumSections(); ++SectionIndex)
 				{
 					// Note that we will continue authoring the GeomSubsets on even if we later find out we have no material assignment (just
 					// "") for this section, so as to satisfy the "partition" family condition (below)
-					FString SectionName;
-					if (ExportContext.SlotNames.IsValidIndex(SectionIndex))
-					{
-						SectionName = ExportContext.SlotNames[SectionIndex].ToString();
-						// Make sure the SectionName contains no invalid characters for a prim identifier, otherwise the prim creation will fail
-						SectionName = UsdUtils::SanitizeUsdIdentifier(*SectionName);
-						SectionName = UsdUnreal::ObjectUtils::GetUniqueName(SectionName, UsedSectionNames);
-						UsedSectionNames.Add(SectionName);
-					}
-					else
-					{
-						SectionName = FString::Printf(TEXT("Section%d"), SectionIndex);
-					}
-
-					FSdfPath PrimPath(*SectionName);
+					FSdfPath PrimPath(*FString::Printf(TEXT("Section%d"), SectionIndex));
 					pxr::UsdPrim GeomSubsetPrim = Stage->DefinePrim(
 						MeshPrim.GetPath().AppendPath(PrimPath),
 						UnrealToUsd::ConvertToken(TEXT("GeomSubset")).Get()
@@ -5786,14 +5772,12 @@ bool UnrealToUsd::ConvertSkeletalMeshToStaticMesh(
 	// Collect all material assignments, referenced by the sections' material indices
 	bool bHasMaterialAssignments = false;
 	TArray<FString> MaterialAssignments;
-	TArray<FName> SlotNames;
 	for (const FSkeletalMaterial& Material : SkeletalMesh->GetMaterials())
 	{
 		FString AssignedMaterialPathName;
 		if (Material.MaterialInterface->GetOutermost() != GetTransientPackage())
 		{
 			AssignedMaterialPathName = Material.MaterialInterface->GetPathName();
-			SlotNames.Add(Material.MaterialSlotName);
 			bHasMaterialAssignments = true;
 		}
 
@@ -5821,7 +5805,7 @@ bool UnrealToUsd::ConvertSkeletalMeshToStaticMesh(
 	const int32 LODLevel = 0;
 	const FSkeletalMeshLODRenderData& LODData = SkelMeshRenderData.LODRenderData[LODLevel];
 
-	FGeometryCacheExportContext ExportContext(SlotNames);
+	FGeometryCacheExportContext ExportContext;
 	pxr::UsdPrim MaterialPrim = MaterialStage->OverridePrim(UsdPrim.GetPath());
 	ConvertMeshData(
 		FSkeletalMeshDataWrapper(LODData, SkeletalMesh->GetHasVertexColors()),
@@ -5875,14 +5859,12 @@ bool UnrealToUsd::ConvertAnimSequenceToAnimatedMesh(
 	// Collect all material assignments, referenced by the sections' material indices
 	bool bHasMaterialAssignments = false;
 	TArray<FString> MaterialAssignments;
-	TArray<FName> SlotNames;
 	for (const FSkeletalMaterial& Material : SkeletalMesh->GetMaterials())
 	{
 		FString AssignedMaterialPathName;
 		if (Material.MaterialInterface->GetOutermost() != GetTransientPackage())
 		{
 			AssignedMaterialPathName = Material.MaterialInterface->GetPathName();
-			SlotNames.Add(Material.MaterialSlotName);
 			bHasMaterialAssignments = true;
 		}
 
@@ -5928,7 +5910,7 @@ bool UnrealToUsd::ConvertAnimSequenceToAnimatedMesh(
 	const int32 EndFrame = AnimSequence->GetNumberOfSampledKeys() - 1;
 	const double FPS = AnimSequence->GetSamplingFrameRate().AsDecimal();
 	const bool bHasVertexColors = SkeletalMesh->GetHasVertexColors();
-	FGeometryCacheExportContext ExportContext(SlotNames);
+	FGeometryCacheExportContext ExportContext;
 	for (int32 FrameIndex = StartFrame; FrameIndex <= EndFrame; ++FrameIndex)
 	{
 		double Time = FrameIndex / FPS;
@@ -5994,14 +5976,12 @@ bool UnrealToUsd::CreateSkeletalAnimationToMeshBaker(
 	// Collect all material assignments, referenced by the sections' material indices
 	bool bHasMaterialAssignments = false;
 	TArray<FString> MaterialAssignments;
-	TArray<FName> SlotNames;
 	for (const FSkeletalMaterial& Material : SkeletalMesh->GetMaterials())
 	{
 		FString AssignedMaterialPathName;
 		if (Material.MaterialInterface->GetOutermost() != GetTransientPackage())
 		{
 			AssignedMaterialPathName = Material.MaterialInterface->GetPathName();
-			SlotNames.Add(Material.MaterialSlotName);
 			bHasMaterialAssignments = true;
 		}
 
@@ -6030,7 +6010,7 @@ bool UnrealToUsd::CreateSkeletalAnimationToMeshBaker(
 							  MaterialAssignments,
 							  UsdPrim,
 							  bHasVertexColors,
-							  ExportContext = FGeometryCacheExportContext(SlotNames, bSkipConstantValues),
+							  ExportContext = FGeometryCacheExportContext(bSkipConstantValues),
 							  LastValue = TOptional<TArray<FFinalSkinVertex>>(),
 							  LastTimeCode = -DBL_MAX,
 							  bSkipConstantValues](double UsdTimeCode) mutable
