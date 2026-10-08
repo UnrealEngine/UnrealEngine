@@ -49,7 +49,7 @@ namespace Lumen
 
 bool LumenRadianceCache::UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
 {
-	if (LumenHardwareRayTracing::IsRayGenSupported())
+	if (LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform()))
 	{
 		return LumenHardwareRayTracing::GetHitLightingMode(View, DiffuseIndirectMethod) == LumenHardwareRayTracing::EHitLightingMode::HitLighting;
 	}

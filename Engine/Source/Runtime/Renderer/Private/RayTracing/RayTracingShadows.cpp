@@ -397,7 +397,9 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 	FLightSceneProxy* LightSceneProxy = LightSceneInfo.Proxy;
 	check(LightSceneProxy);
 
-	const bool bInlineRayTracing = !GRHISupportsRayTracingShaders && GRHISupportsInlineRayTracing;
+	const bool bInlineRayTracing = !ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline, View);
+	checkf(!bInlineRayTracing || ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::Inline, View),
+		TEXT("RenderRayTracingShadows(...) must only be called when ShouldRenderRayTracingShadows(...) returns true."));
 
 	FIntRect ScissorRect = View.ViewRect;
 	FIntPoint PixelOffset = { 0, 0 };

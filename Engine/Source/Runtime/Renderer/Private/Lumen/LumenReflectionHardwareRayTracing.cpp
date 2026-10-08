@@ -80,7 +80,7 @@ bool LumenReflections::IsHitLightingForceEnabled(const FViewInfo& View, EDiffuse
 
 bool LumenReflections::UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
 {
-	if (LumenHardwareRayTracing::IsRayGenSupported())
+	if (LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform()))
 	{
 		return IsHitLightingForceEnabled(View, DiffuseIndirectMethod)
 			|| (CVarLumenReflectionsHardwareRayTracingHitLighting.GetValueOnRenderThread() != 0);

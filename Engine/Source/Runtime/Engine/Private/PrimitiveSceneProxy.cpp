@@ -792,8 +792,10 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 	FBoxSphereBounds PreSkinnedLocalBounds;
 	GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
 
+	const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
+
 #if RHI_RAYTRACING
-	const bool bHasRayTracingRepresentation = IsRayTracingEnabled()
+	const bool bHasRayTracingRepresentation = IsRayTracingEnabled(ShaderPlatform)
 		? HasRayTracingRepresentation() && IsVisibleInRayTracing()
 		: HasDistanceFieldRepresentation();
 #else
@@ -1676,8 +1678,15 @@ void FPrimitiveSceneProxy::UpdateVisibleInLumenScene()
 	static const auto LumenUseHardwareRayTracingCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Lumen.HardwareRayTracing"));
 	static const auto LumenUseFarFieldCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.LumenScene.FarField"));
 	static const auto LumenUseFarFieldOcclusionOnlyCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.LumenScene.FarField.OcclusionOnly"));
-	bLumenUsesHardwareRayTracing = IsRayTracingEnabled()
-		&& (GRHISupportsRayTracingShaders || GRHISupportsInlineRayTracing)
+
+	// Must match the conditions of Lumen::UseHardwareRayTracing().
+	// Uses the scene's shader platform so previewed platforms with ray tracing disabled in project settings get software ray tracing scene rules.
+	const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
+	const bool bLumenHardwareRayTracingSupported = CanUseInlineRayTracing(ShaderPlatform)
+		|| (CanUseRayTracingShaders(ShaderPlatform) && GRHISupportsRayTracingDispatchIndirect);
+
+	bLumenUsesHardwareRayTracing = IsRayTracingEnabled(ShaderPlatform)
+		&& bLumenHardwareRayTracingSupported
 		&& LumenUseHardwareRayTracingCVar->GetValueOnAnyThread() != 0;
 #endif
 

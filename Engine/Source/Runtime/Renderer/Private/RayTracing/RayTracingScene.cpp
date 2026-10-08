@@ -7,6 +7,7 @@
 #include "RayTracingInstanceBufferUtil.h"
 #include "RayTracingInstanceBuffer.h"
 #include "RenderCore.h"
+#include "RenderUtils.h"
 #include "RayTracingDefinitions.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -80,7 +81,7 @@ static FAutoConsoleCommand RayTracingSerializeSceneCmd(
 bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily)
 {
 	// TODO: For now Feedback is limited to inline passes
-	return !HasRayTracedOverlay(ViewFamily) && CVarRayTracingSceneUseTracingFeedback.GetValueOnRenderThread() && GRHISupportsInlineRayTracing;
+	return !HasRayTracedOverlay(ViewFamily) && CVarRayTracingSceneUseTracingFeedback.GetValueOnRenderThread() && CanUseInlineRayTracing(ViewFamily.GetShaderPlatform());
 }
 
 bool IsRayTracingSceneCompactInstancesEnabled()

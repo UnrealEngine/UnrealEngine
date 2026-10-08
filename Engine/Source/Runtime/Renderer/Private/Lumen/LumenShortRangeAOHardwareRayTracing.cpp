@@ -43,8 +43,8 @@ namespace Lumen
 	bool UseHardwareRayTracedShortRangeAO(const FSceneViewFamily& ViewFamily)
 	{
 #if RHI_RAYTRACING
-		return IsRayTracingEnabled()
-			&& Lumen::UseHardwareRayTracing(ViewFamily)
+		return Lumen::UseHardwareRayTracing(ViewFamily)
+			&& CanUseRayTracingShaders(ViewFamily.GetShaderPlatform())
 			&& (CVarLumenShortRangeAOHardwareRayTracing.GetValueOnAnyThread() != 0)
 			&& (!Lumen::SupportsMultipleClosureEvaluation(ViewFamily.GetShaderPlatform()) || GRHISupportsRayTracingDispatchIndirect);
 #else

@@ -337,7 +337,7 @@ bool RayTracedTranslucency::IsEnabled(const FViewInfo& View)
 	return bTranslucencyEnabled
 		&& View.Family->EngineShowFlags.Translucency
 		&& View.AntiAliasingMethod != AAM_MSAA
-		&& LumenHardwareRayTracing::IsRayGenSupported()
+		&& LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform())
 		&& Lumen::UseHardwareRayTracing(*View.Family);
 }
 

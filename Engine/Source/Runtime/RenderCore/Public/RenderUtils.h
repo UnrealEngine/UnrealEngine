@@ -626,6 +626,14 @@ extern RENDERCORE_API bool IsRayTracingEnabled();
 // This function may only be called at runtime, never during cooking.
 RENDERCORE_API bool IsRayTracingEnabled(EShaderPlatform ShaderPlatform);
 
+// Whether ray tracing shaders (RayGen/hit/miss) can be used at runtime for ShaderPlatform.
+// This function may only be called at runtime, never during cooking.
+RENDERCORE_API bool CanUseRayTracingShaders(EShaderPlatform ShaderPlatform);
+
+// Whether inline ray tracing can be used at runtime for ShaderPlatform.
+// This function may only be called at runtime, never during cooking.
+RENDERCORE_API bool CanUseInlineRayTracing(EShaderPlatform ShaderPlatform);
+
 // Returns 'true' when running on RT-capable machine, RT support is enabled for the project and by game graphics options
 // This function may only be called at runtime, never during cooking.
 extern RENDERCORE_API bool IsRayTracingAllowed();

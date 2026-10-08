@@ -38,8 +38,8 @@ namespace LumenHardwareRayTracing
 		MAX
 	};
 
-	bool IsInlineSupported();
-	bool IsRayGenSupported();
+	bool IsInlineSupported(EShaderPlatform ShaderPlatform);
+	bool IsRayGenSupported(EShaderPlatform ShaderPlatform);
 	float GetFarFieldBias();
 	EAvoidSelfIntersectionsMode GetAvoidSelfIntersectionsMode();
 

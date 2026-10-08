@@ -1929,7 +1929,7 @@ bool FBasePassMeshProcessor::Process(
 		if (PrimitiveSceneProxy != nullptr)
 		{
 #if RHI_RAYTRACING
-			bHasRayTracingRepresentation = IsRayTracingEnabled()
+			bHasRayTracingRepresentation = IsRayTracingEnabled(GetShaderPlatform())
 				? PrimitiveSceneProxy->HasRayTracingRepresentation() && PrimitiveSceneProxy->IsVisibleInRayTracing()
 				: PrimitiveSceneProxy->HasDistanceFieldRepresentation();
 #else

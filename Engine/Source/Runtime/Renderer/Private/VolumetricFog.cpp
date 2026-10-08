@@ -510,6 +510,17 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FInjectShadowedLocalLightPS, "/Engine/Private/VolumetricFog.usf", "InjectShadowedLocalLightPS", SF_Pixel);
 
+static bool ShouldInjectRayTracedLights(EShaderPlatform ShaderPlatform)
+{
+	// All ray traced fog injection paths are RayGen-only.
+	return GVolumetricFogInjectRaytracedLights && CanUseRayTracingShaders(ShaderPlatform);
+}
+
+static bool LightHasRayTracedShadows(const FLightSceneInfo* LightSceneInfo, const FSceneViewFamily& ViewFamily)
+{
+	return ShouldInjectRayTracedLights(ViewFamily.GetShaderPlatform()) && GetLightOcclusionType(*LightSceneInfo->Proxy, ViewFamily) == ELightOcclusionType::Raytraced;
+}
+
 #if RHI_RAYTRACING
 
 class FInjectShadowedLocalLightRGS : public FGlobalShader
@@ -607,8 +618,6 @@ class FRayTraceDirectionalLightVolumeShadowMapRGS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FRayTraceDirectionalLightVolumeShadowMapRGS, "/Engine/Private/VolumetricFog.usf", "InjectShadowedDirectionalLightRGS", SF_RayGen);
 
-bool LightHasRayTracedShadows(const FLightSceneInfo* LightSceneInfo, const FSceneViewFamily& ViewFamily);
-
 static void RenderRaytracedDirectionalShadowVolume(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
@@ -616,11 +625,9 @@ static void RenderRaytracedDirectionalShadowVolume(
 	const FVolumetricFogIntegrationParameterData& IntegrationData,
 	FRDGTextureRef& OutRaytracedShadowsVolume)
 {	
-	const bool bUseRaytracedShadows = IsRayTracingEnabled(Scene.GetShaderPlatform())
+	const bool bUseRaytracedShadows = IsRayTracingEnabled(View.GetShaderPlatform())
 		&& View.IsRayTracingAllowedForView()
-		&& GRHISupportsRayTracing
-		&& GRHISupportsRayTracingShaders
-		&& GVolumetricFogInjectRaytracedLights;
+		&& ShouldInjectRayTracedLights(View.GetShaderPlatform());
 
 	if (!bUseRaytracedShadows)
 	{
@@ -694,7 +701,7 @@ static void RenderRaytracedDirectionalShadowVolume(
 
 void FDeferredShadingSceneRenderer::PrepareRayTracingVolumetricFogShadows(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const bool bEnabled = View.bHasRayTracingShadows && View.IsRayTracingAllowedForView() && ::ShouldRenderVolumetricFog(&Scene, *View.Family) && GVolumetricFogInjectRaytracedLights;
+	const bool bEnabled = View.bHasRayTracingShadows && View.IsRayTracingAllowedForView() && ::ShouldRenderVolumetricFog(&Scene, *View.Family) && ShouldInjectRayTracedLights(View.GetShaderPlatform());
 	if (!bEnabled)
 	{
 		return;
@@ -739,11 +746,6 @@ const FProjectedShadowInfo* GetShadowForInjectionIntoVolumetricFog(const FVisibl
 		}
 	}
 	return nullptr;
-}
-
-bool LightHasRayTracedShadows(const FLightSceneInfo* LightSceneInfo, const FSceneViewFamily& ViewFamily)
-{
-	return GetLightOcclusionType(*LightSceneInfo->Proxy, ViewFamily) == ELightOcclusionType::Raytraced && GVolumetricFogInjectRaytracedLights;
 }
 
 bool LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(const FViewInfo& View, const FLightSceneInfo* LightSceneInfo, const FVisibleLightInfo& VisibleLightInfo, const FScene& InScene)

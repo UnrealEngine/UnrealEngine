@@ -1871,14 +1871,6 @@ bool ShouldCompileRayTracingCallableShadersForProject(EShaderPlatform ShaderPlat
 	return RHISupportsRayTracingCallableShaders(ShaderPlatform) && ShouldCompileRayTracingShadersForProject(ShaderPlatform);
 }
 
-bool IsRayTracingEnabled()
-{
-	static const auto RayTracingEnableCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Raytracing.Enable"));
-	const bool bRayTracingEnabled = RayTracingEnableCVar && RayTracingEnableCVar->GetValueOnAnyThread() != 0;
-
-	return IsRayTracingAllowed() && bRayTracingEnabled;
-}
-
 bool IsRayTracingAllowed()
 {
 	checkf(GIsRHIInitialized, TEXT("IsRayTracingAllowed() may only be called once RHI is initialized."));
@@ -1901,9 +1893,29 @@ bool AreOpacityMicromapsEnabled()
 	return GRHIGlobals.RayTracing.SupportsOpacityMicromaps && GRayTracingOpacityMicromapsProjectEnabled;
 }
 
+bool IsRayTracingEnabled()
+{
+	static const auto RayTracingEnableCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Raytracing.Enable"));
+	const bool bRayTracingEnabled = RayTracingEnableCVar && RayTracingEnableCVar->GetValueOnAnyThread() != 0;
+
+	return IsRayTracingAllowed() && bRayTracingEnabled;
+}
+
 bool IsRayTracingEnabled(EShaderPlatform ShaderPlatform)
 {
-	return IsRayTracingEnabled() && RHISupportsRayTracing(ShaderPlatform) && (IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6) || IsVulkanMobileSM5Platform(ShaderPlatform));
+	return IsRayTracingEnabled() && IsRayTracingEnabledForProject(ShaderPlatform) && (IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6) || IsVulkanMobileSM5Platform(ShaderPlatform));
+}
+
+bool CanUseRayTracingShaders(EShaderPlatform ShaderPlatform)
+{
+	return GRHISupportsRayTracingShaders && ShouldCompileRayTracingShadersForProject(ShaderPlatform);
+}
+
+bool CanUseInlineRayTracing(EShaderPlatform ShaderPlatform)
+{
+	return GRHISupportsInlineRayTracing
+		&& RHISupportsInlineRayTracing(ShaderPlatform)
+		&& IsRayTracingEnabledForProject(ShaderPlatform);
 }
 
 ERayTracingMode GetRayTracingMode()

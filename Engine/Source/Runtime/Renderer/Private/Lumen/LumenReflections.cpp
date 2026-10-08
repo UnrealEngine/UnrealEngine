@@ -778,7 +778,7 @@ bool ShouldRenderLumenReflections(const FSceneView& View, bool bSkipTracingDataC
 			&& !View.Family->EngineShowFlags.RayTracingDebug
 			&& (ShouldRenderLumenDiffuseGI(Scene, View, bSkipTracingDataCheck, bSkipProjectCheck)
 				// Hit Lighting is required for standalone Lumen Reflections, Lumen::LumenHardwareRayTracing::GetHitLightingMode forces hit lighting
-				|| (bIncludeStandalone && Lumen::UseHardwareRayTracedReflections(*View.Family) && Lumen::IsHardwareRayTracedHitLightingSupported()))
+				|| (bIncludeStandalone && Lumen::UseHardwareRayTracedReflections(*View.Family) && Lumen::IsHardwareRayTracedHitLightingSupported(View.GetShaderPlatform())))
 			&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracedReflections(*View.Family) || Lumen::IsSoftwareRayTracingSupported(View.GetShaderPlatform()));
 	}
 

@@ -234,7 +234,7 @@ IMPLEMENT_GLOBAL_SHADER(FMegaLightsVisualizeHardwareRayTracingCS, "/Engine/Priva
 
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingVisualize(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode();
+	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(*View.Family);
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
 	{
@@ -253,7 +253,7 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingVisualize
 
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingVisualizeMaterial(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode();
+	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(*View.Family);
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && !MegaLights::UseInlineHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
 	{
@@ -295,7 +295,7 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 		&& (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SHADOW_CASTERS || VisualizeMode == MEGA_LIGHTS_VISUALIZE_SHADOW_CASTER_QUALITY))
 	{
 #if RHI_RAYTRACING
-		bEvaluateMaterials = MegaLights::GetMaterialMode() != MegaLights::EMaterialMode::Disabled;
+		bEvaluateMaterials = MegaLights::GetMaterialMode(*View.Family) != MegaLights::EMaterialMode::Disabled;
 		bUseFarField = MegaLights::UseFarField(*View.Family);
 		bHairVoxelTraces = MegaLights::UseHairVoxelTraces(View);
 

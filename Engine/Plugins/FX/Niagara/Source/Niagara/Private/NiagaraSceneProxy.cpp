@@ -241,8 +241,10 @@ TUniformBuffer<FPrimitiveUniformShaderParameters>* FNiagaraSceneProxy::GetCustom
 	TUniformBuffer<FPrimitiveUniformShaderParameters>*& CustomUBRef = CustomUniformBuffers.FindOrAdd(KeyHash);
 	if (CustomUBRef == nullptr)
 	{
+		const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
+
 #if RHI_RAYTRACING
-		const bool bHasRayTracingRepresentation = IsRayTracingEnabled()
+		const bool bHasRayTracingRepresentation = IsRayTracingEnabled(ShaderPlatform)
 			? HasRayTracingRepresentation() && IsVisibleInRayTracing()  
 			: HasDistanceFieldRepresentation();
 #else

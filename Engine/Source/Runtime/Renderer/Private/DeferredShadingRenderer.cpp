@@ -4561,14 +4561,13 @@ static bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View,
 
 static bool ShouldRenderRayTracingEffectInternal(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, EShaderPlatform ShaderPlatform)
 {
-	const bool bAllowPipeline = GRHISupportsRayTracingShaders &&
-								ShouldCompileRayTracingShadersForProject(ShaderPlatform) && 
-								CVarRayTracingAllowPipeline.GetValueOnRenderThread() &&
-								EnumHasAnyFlags(CompatibilityFlags, ERayTracingPipelineCompatibilityFlags::FullPipeline);
+	const bool bAllowPipeline = CanUseRayTracingShaders(ShaderPlatform)
+		&& CVarRayTracingAllowPipeline.GetValueOnRenderThread()
+		&& EnumHasAnyFlags(CompatibilityFlags, ERayTracingPipelineCompatibilityFlags::FullPipeline);
 
-	const bool bAllowInline = GRHISupportsInlineRayTracing && 
-							  CVarRayTracingAllowInline.GetValueOnRenderThread() &&
-							  EnumHasAnyFlags(CompatibilityFlags, ERayTracingPipelineCompatibilityFlags::Inline);
+	const bool bAllowInline = CanUseInlineRayTracing(ShaderPlatform)
+		&& CVarRayTracingAllowInline.GetValueOnRenderThread()
+		&& EnumHasAnyFlags(CompatibilityFlags, ERayTracingPipelineCompatibilityFlags::Inline);
 
 	// Disable the effect if current machine does not support the full ray tracing pipeline and the effect can't fall back to inline mode or vice versa.
 	if (!bAllowPipeline && !bAllowInline)
