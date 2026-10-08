@@ -2,16 +2,36 @@
 
 #include "NDIMediaCapture.h"
 
+#include "Containers/StringConv.h"
 #include "Engine/Engine.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "MediaIOCoreSubsystem.h"
 #include "MediaTexture.h"
+#include "Misc/ScopeTryLock.h"
 #include "NDIMediaAPI.h"
 #include "NDIMediaLog.h"
 #include "NDIMediaModule.h"
 #include "NDIMediaOutput.h"
+#include "NDIMediaSubsystem.h"
 #include "NDITimecode.h"
 #include "Slate/SceneViewport.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+namespace UE::NDIMediaCapture::Private
+{
+	/** Most metadata frames waiting to be sent; more are refused, so a capture that sends no video cannot pile them up. */
+	constexpr int32 MaxPendingMetadata = 64;
+
+	/** Most metadata frames taken from the receivers in one exchange, so receivers cannot hold the capture lock. */
+	constexpr int32 MaxReceivedPerExchange = 64;
+
+	/** The frame metadata to send with one captured frame, as the NUL-terminated UTF-8 NDI takes. */
+	class FFrameUserData : public FMediaCaptureUserData
+	{
+	public:
+		TArray<ANSICHAR> Metadata;
+	};
+}
 
 class UNDIMediaCapture::FNDICaptureInstance
 {
@@ -116,6 +136,9 @@ public:
 		int32 Height;
 		int32 BytesPerRow;
 		TArray<uint8> Data;
+
+		/** The user data holding the frame metadata sent with Data, which must also stay valid until the next send. */
+		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData;
 
 		FVideoFrameBuffer(int32 InHeight, int32 InBytesPerRow)
 			: Height(InHeight)
@@ -255,6 +278,177 @@ public:
 		NDILib->send_send_audio_v2(Sender, &NDI_audio_frame);
 	}
 
+	/**
+	 * Sends a captured frame, with the frame metadata of InUserData if any, then exchanges metadata. Called on the
+	 * capture thread with the capture's CaptureInstanceCriticalSection held.
+	 */
+	void SendVideoFrame(const FCaptureBaseData& InBaseData, const TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe>& InUserData, void* InBuffer, int32 Width, int32 Height, int32 BytesPerRow)
+	{
+		if (!Sender)
+		{
+			return;
+		}
+
+		NDIlib_video_frame_v2_t NDI_video_frame;
+
+		// The logic for now is that if we have a Fill and Key, the format is RGBA because we don't support
+		// the conversion to the semi planar format YUVA for now.
+		const bool bIsRGBA = OutputType == EMediaIOOutputType::FillAndKey ? true : false;
+
+		// HACK fix bug until media capture is fixed.
+		if (BytesPerRow == 0)
+		{
+			BytesPerRow = Width * 4;
+		}
+
+		// Note: for YUV format (422), width has been divided by 2.
+		NDI_video_frame.xres = bIsRGBA ? Width : Width * 2;
+		NDI_video_frame.yres = Height;
+		NDI_video_frame.FourCC = bIsRGBA ? NDIlib_FourCC_type_BGRA : NDIlib_FourCC_type_UYVY;
+		NDI_video_frame.p_data = static_cast<uint8_t*>(InBuffer);
+		NDI_video_frame.line_stride_in_bytes = BytesPerRow;
+		NDI_video_frame.frame_rate_D = FrameRate.Denominator;
+		NDI_video_frame.frame_rate_N = FrameRate.Numerator;
+		NDI_video_frame.timecode = UE::NDIMedia::ToNDITimecode(InBaseData.SourceFrameTimecode, InBaseData.SourceFrameTimecodeFramerate);
+
+		OutputAudio(NDI_video_frame.timecode);
+
+		// GetCaptureFrameUserData_GameThread is the only source of this capture's user data.
+		const UE::NDIMediaCapture::Private::FFrameUserData* FrameUserData = static_cast<const UE::NDIMediaCapture::Private::FFrameUserData*>(InUserData.Get());
+
+		if (bAsyncSend)
+		{
+			// For async send, the memory buffer needs to remain valid until the next call.
+			// 
+			// Since the incoming buffer (InBuffer) is a mapped memory region from a texture that gets unmapped
+			// right after this call returns, we need to make a copy.
+			//
+			FVideoFrameBuffer* VideoFrameBuffer = GetNextVideoFrameBuffer(Height, BytesPerRow);
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(UNDIMediaCapture::CopyVideoFrameBuffer);
+				FMemory::Memcpy(VideoFrameBuffer->GetData(), InBuffer, Height * BytesPerRow);
+			}
+			VideoFrameBuffer->UserData = InUserData;
+			NDI_video_frame.p_metadata = FrameUserData ? FrameUserData->Metadata.GetData() : nullptr;
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(NDIlib_send_send_video_async_v2);
+				NDI_video_frame.p_data = VideoFrameBuffer->GetData();
+				NDILib->send_send_video_async_v2(Sender, &NDI_video_frame);
+			}
+		}
+		else
+		{
+			// send the video synchroneously.
+			TRACE_CPUPROFILER_EVENT_SCOPE(NDIlib_send_send_video_v2);
+			NDI_video_frame.p_data = static_cast<uint8_t*>(InBuffer);
+			NDI_video_frame.p_metadata = FrameUserData ? FrameUserData->Metadata.GetData() : nullptr;
+			NDILib->send_send_video_v2(Sender, &NDI_video_frame);
+		}
+
+		ExchangeMetadata();
+	}
+
+	/**
+	 * Returns the user data carrying InFrameMetadata, or null if there is none. Frames share the converted metadata until
+	 * it changes; it is never modified once made. Game thread.
+	 */
+	TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> GetFrameUserData(const FString* InFrameMetadata)
+	{
+		if (!InFrameMetadata)
+		{
+			return nullptr;
+		}
+
+		if (!CachedFrameUserData.IsValid() || !CachedFrameMetadata.Equals(*InFrameMetadata, ESearchCase::CaseSensitive))
+		{
+			const TSharedRef<UE::NDIMediaCapture::Private::FFrameUserData, ESPMode::ThreadSafe> UserData = MakeShared<UE::NDIMediaCapture::Private::FFrameUserData, ESPMode::ThreadSafe>();
+			const FTCHARToUTF8 Utf8Metadata(**InFrameMetadata);
+			UserData->Metadata.Append(Utf8Metadata.Get(), Utf8Metadata.Length() + 1);
+			CachedFrameMetadata = *InFrameMetadata;
+			CachedFrameUserData = UserData;
+		}
+		return CachedFrameUserData;
+	}
+
+	/** Copies a metadata frame to send at the next exchange. Game thread. Returns false if too many already wait. */
+	bool QueueMetadata(const FString& InData, int64 InNDITimecode)
+	{
+		const FTCHARToUTF8 Utf8Data(*InData);
+		TArray<ANSICHAR> Data;
+		Data.Append(Utf8Data.Get(), Utf8Data.Length() + 1);
+
+		FScopeLock ExchangeLock(&ExchangeCriticalSection);
+		if (PendingMetadata.Num() >= UE::NDIMediaCapture::Private::MaxPendingMetadata)
+		{
+			return false;
+		}
+		PendingMetadata.Emplace(MoveTemp(Data), InNDITimecode);
+		return true;
+	}
+
+	/**
+	 * Sends the queued metadata frames and reads what the receivers sent, with the capture's CaptureInstanceCriticalSection
+	 * held. Called on the capture thread after each video frame, so the game thread never waits for a video send, and on
+	 * the game thread when no frame holds the lock.
+	 */
+	void ExchangeMetadata()
+	{
+		TArray<TPair<TArray<ANSICHAR>, int64>> MetadataToSend;
+		{
+			FScopeLock ExchangeLock(&ExchangeCriticalSection);
+			MetadataToSend = MoveTemp(PendingMetadata);
+			PendingMetadata.Reset();
+		}
+
+		for (TPair<TArray<ANSICHAR>, int64>& Metadata : MetadataToSend)
+		{
+			NDIlib_metadata_frame_t MetadataFrame;
+			MetadataFrame.length = Metadata.Key.Num();
+			MetadataFrame.timecode = Metadata.Value;
+			MetadataFrame.p_data = Metadata.Key.GetData();
+			NDILib->send_send_metadata(Sender, &MetadataFrame);
+		}
+
+		TArray<TPair<FString, int64>> Received;
+		for (int32 NumFrames = 0; NumFrames < UE::NDIMediaCapture::Private::MaxReceivedPerExchange; ++NumFrames)
+		{
+			NDIlib_metadata_frame_t MetadataFrame;
+			const NDIlib_frame_type_e FrameType = NDILib->send_capture(Sender, &MetadataFrame, 0);
+
+			if (FrameType == NDIlib_frame_type_metadata)
+			{
+				// Read up to the terminator the runtime always adds, since length can be 0, and may or may not count it.
+				Received.Emplace(FString(UTF8_TO_TCHAR(MetadataFrame.p_data)), MetadataFrame.timecode);
+				NDILib->send_free_metadata(Sender, &MetadataFrame);
+			}
+			else if (FrameType != NDIlib_frame_type_status_change)
+			{
+				break;
+			}
+		}
+
+		NDIlib_tally_t Tally;
+		NDILib->send_get_tally(Sender, &Tally, 0);
+		const int32 Connections = FMath::Max(0, NDILib->send_get_no_connections(Sender, 0));
+
+		FScopeLock ExchangeLock(&ExchangeCriticalSection);
+		ReceivedMetadata.Append(MoveTemp(Received));
+		bReceivedOnProgram = Tally.on_program;
+		bReceivedOnPreview = Tally.on_preview;
+		ReceivedNumConnections = Connections;
+	}
+
+	/** Takes what the receivers sent, and updates the tally and connection count. Game thread. */
+	void TakeReceived(TArray<TPair<FString, int64>>& OutMetadata)
+	{
+		FScopeLock ExchangeLock(&ExchangeCriticalSection);
+		OutMetadata.Append(MoveTemp(ReceivedMetadata));
+		ReceivedMetadata.Reset();
+		bOnProgram = bReceivedOnProgram;
+		bOnPreview = bReceivedOnPreview;
+		NumConnections = ReceivedNumConnections;
+	}
+
 public:
 	TSharedPtr<FNDIMediaRuntimeLibrary> NDILibHandle;
 	const NDIlib_v5* NDILib = nullptr;
@@ -281,80 +475,56 @@ public:
 	TSharedPtr<FMediaIOAudioOutput> AudioOutput;
 
 	bool bSendAudioOnlyIfReceiversConnected = true;
+
+	/** The output the capture started with, kept even if the capture's MediaOutput changes. Game thread only. */
+	TWeakObjectPtr<UNDIMediaOutput> CapturedMediaOutput;
+
+	/** The frame metadata last converted for GetCaptureFrameUserData_GameThread, and its conversion. Game thread only. */
+	FString CachedFrameMetadata;
+	TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> CachedFrameUserData;
+
+	/** Tally and connection count as of the last TakeReceived. Game thread only. */
+	bool bOnProgram = false;
+	bool bOnPreview = false;
+	int32 NumConnections = 0;
+
+	/** Guards the members below, which the game thread and the capture thread exchange. Never held while sending video. */
+	FCriticalSection ExchangeCriticalSection;
+
+	/** UTF-8 metadata frames, with their terminator, and their NDI timecodes, waiting for the next exchange. */
+	TArray<TPair<TArray<ANSICHAR>, int64>> PendingMetadata;
+
+	/** What the last exchanges read from the receivers, waiting for TakeReceived. */
+	TArray<TPair<FString, int64>> ReceivedMetadata;
+	bool bReceivedOnProgram = false;
+	bool bReceivedOnPreview = false;
+	int32 ReceivedNumConnections = 0;
 };
 
 UNDIMediaCapture::~UNDIMediaCapture()
 {
+	FScopeLock ScopeLock(&CaptureInstanceCriticalSection);
 	delete CaptureInstance;
+	CaptureInstance = nullptr;
 }
 
 void UNDIMediaCapture::OnFrameCaptured_RenderingThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, void* InBuffer, int32 Width, int32 Height, int32 BytesPerRow)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UNDIMediaCapture::OnFrameCaptured_RenderingThread);
-	OnFrameCapturedImpl(InBaseData, InBuffer, Width, Height, BytesPerRow);
+	FScopeLock ScopeLock(&CaptureInstanceCriticalSection);
+	if (CaptureInstance)
+	{
+		CaptureInstance->SendVideoFrame(InBaseData, InUserData, InBuffer, Width, Height, BytesPerRow);
+	}
 }
 
 void UNDIMediaCapture::OnFrameCaptured_AnyThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData,  const FMediaCaptureResourceData& InResourceData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UNDIMediaCapture::OnFrameCaptured_AnyThread);
-	OnFrameCapturedImpl(InBaseData, InResourceData.Buffer, InResourceData.Width, InResourceData.Height, InResourceData.BytesPerRow);
-}
-
-void UNDIMediaCapture::OnFrameCapturedImpl(const FCaptureBaseData& InBaseData, void* InBuffer, int32 Width, int32 Height, int32 BytesPerRow)
-{
 	FScopeLock ScopeLock(&CaptureInstanceCriticalSection);
-
-	if (CaptureInstance && CaptureInstance->Sender)
+	if (CaptureInstance)
 	{
-		NDIlib_video_frame_v2_t NDI_video_frame;
-
-		// The logic for now is that if we have a Fill and Key, the format is RGBA because we don't support
-		// the conversion to the semi planar format YUVA for now.
-		const bool bIsRGBA = CaptureInstance->OutputType == EMediaIOOutputType::FillAndKey ? true : false;
-
-		// HACK fix bug until media capture is fixed.
-		if (BytesPerRow == 0)
-		{
-			BytesPerRow = Width * 4;
-		}
-
-		// Note: for YUV format (422), width has been divided by 2.
-		NDI_video_frame.xres = bIsRGBA ? Width : Width * 2;
-		NDI_video_frame.yres = Height;
-		NDI_video_frame.FourCC = bIsRGBA ? NDIlib_FourCC_type_BGRA : NDIlib_FourCC_type_UYVY;
-		NDI_video_frame.p_data = static_cast<uint8_t*>(InBuffer);
-		NDI_video_frame.line_stride_in_bytes = BytesPerRow;
-		NDI_video_frame.frame_rate_D = CaptureInstance->FrameRate.Denominator;
-		NDI_video_frame.frame_rate_N = CaptureInstance->FrameRate.Numerator;
-		NDI_video_frame.timecode = UE::NDIMedia::ToNDITimecode(InBaseData.SourceFrameTimecode, InBaseData.SourceFrameTimecodeFramerate);
-
-		CaptureInstance->OutputAudio(NDI_video_frame.timecode);
-
-		if (CaptureInstance->bAsyncSend)
-		{
-			// For async send, the memory buffer needs to remain valid until the next call.
-			// 
-			// Since the incoming buffer (InBuffer) is a mapped memory region from a texture that gets unmapped
-			// right after this call returns, we need to make a copy.
-			//
-			FNDICaptureInstance::FVideoFrameBuffer* VideoFrameBuffer = CaptureInstance->GetNextVideoFrameBuffer(Height, BytesPerRow);
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(UNDIMediaCapture::CopyVideoFrameBuffer);
-				FMemory::Memcpy(VideoFrameBuffer->GetData(), InBuffer, Height * BytesPerRow);
-			}
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(NDIlib_send_send_video_async_v2);
-				NDI_video_frame.p_data = VideoFrameBuffer->GetData();
-				CaptureInstance->NDILib->send_send_video_async_v2(CaptureInstance->Sender, &NDI_video_frame);
-			}
-		}
-		else
-		{
-			// send the video synchroneously.
-			TRACE_CPUPROFILER_EVENT_SCOPE(NDIlib_send_send_video_v2);
-			NDI_video_frame.p_data = static_cast<uint8_t*>(InBuffer);
-			CaptureInstance->NDILib->send_send_video_v2(CaptureInstance->Sender, &NDI_video_frame);
-		}
+		CaptureInstance->SendVideoFrame(InBaseData, InUserData, InResourceData.Buffer, InResourceData.Width, InResourceData.Height, InResourceData.BytesPerRow);
 	}
 }
 
@@ -424,10 +594,37 @@ void UNDIMediaCapture::StopCaptureImpl(bool /*bAllowPendingFrameToBeProcess*/)
 {
 	TRACE_BOOKMARK(TEXT("NDIMediaCapture::StopCapture"));
 
-	FScopeLock ScopeLock(&CaptureInstanceCriticalSection);
+	UNDIMediaSubsystem* Subsystem = GEngine ? GEngine->GetEngineSubsystem<UNDIMediaSubsystem>() : nullptr;
+	if (Subsystem)
+	{
+		Subsystem->RemoveCapture(this);
+	}
 
-	delete CaptureInstance;
-	CaptureInstance = nullptr;
+	TArray<TPair<FString, int64>> Received;
+	UNDIMediaOutput* NDIMediaOutput = nullptr;
+	{
+		FScopeLock ScopeLock(&CaptureInstanceCriticalSection);
+
+		if (CaptureInstance)
+		{
+			// Metadata SendMetadata accepted goes out before the sender is destroyed, and metadata the receivers sent is
+			// still broadcast, also when the capture restarts after a size change.
+			if (CaptureInstance->Sender)
+			{
+				CaptureInstance->ExchangeMetadata();
+			}
+			CaptureInstance->TakeReceived(Received);
+			NDIMediaOutput = CaptureInstance->CapturedMediaOutput.Get();
+		}
+
+		delete CaptureInstance;
+		CaptureInstance = nullptr;
+	}
+
+	if (Subsystem && NDIMediaOutput && !Received.IsEmpty())
+	{
+		Subsystem->AddReceivedMetadata(NDIMediaOutput, MoveTemp(Received));
+	}
 }
 
 bool UNDIMediaCapture::SupportsAnyThreadCapture() const
@@ -442,6 +639,66 @@ bool UNDIMediaCapture::SupportsAnyThreadCapture() const
 #endif // PLATFORM_MAC
 }
 
+
+TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UNDIMediaCapture::GetCaptureFrameUserData_GameThread()
+{
+	const UNDIMediaSubsystem* Subsystem = GEngine ? GEngine->GetEngineSubsystem<UNDIMediaSubsystem>() : nullptr;
+	if (!CaptureInstance || !Subsystem)
+	{
+		return nullptr;
+	}
+
+	// Taken on the game thread with each frame, so the metadata goes out with the frame it was set for.
+	return CaptureInstance->GetFrameUserData(Subsystem->FindFrameMetadata(CaptureInstance->CapturedMediaOutput.Get()));
+}
+
+UNDIMediaOutput* UNDIMediaCapture::GetCapturedMediaOutput() const
+{
+	return CaptureInstance ? CaptureInstance->CapturedMediaOutput.Get() : nullptr;
+}
+
+bool UNDIMediaCapture::SendMetadata(const FString& InData, int64 InNDITimecode)
+{
+	if (GetState() != EMediaCaptureState::Capturing || !CaptureInstance)
+	{
+		return false;
+	}
+	return CaptureInstance->QueueMetadata(InData, InNDITimecode);
+}
+
+void UNDIMediaCapture::PollReceivers(TArray<TPair<FString, int64>>& OutMetadata)
+{
+	if (!CaptureInstance)
+	{
+		return;
+	}
+
+	{
+		FScopeTryLock ScopeLock(&CaptureInstanceCriticalSection);
+		if (ScopeLock.IsLocked() && CaptureInstance->Sender)
+		{
+			CaptureInstance->ExchangeMetadata();
+		}
+	}
+
+	CaptureInstance->TakeReceived(OutMetadata);
+}
+
+bool UNDIMediaCapture::GetTally(bool& bOutOnProgram, bool& bOutOnPreview) const
+{
+	if (GetState() != EMediaCaptureState::Capturing || !CaptureInstance)
+	{
+		return false;
+	}
+	bOutOnProgram = CaptureInstance->bOnProgram;
+	bOutOnPreview = CaptureInstance->bOnPreview;
+	return true;
+}
+
+int32 UNDIMediaCapture::GetNumConnections() const
+{
+	return GetState() == EMediaCaptureState::Capturing && CaptureInstance ? CaptureInstance->NumConnections : 0;
+}
 
 #if WITH_EDITOR
 bool UNDIMediaCapture::ShouldAutoRecordCaptureStartedEvent() const
@@ -465,7 +722,7 @@ bool UNDIMediaCapture::StartNewCapture()
 		delete CaptureInstance;
 		CaptureInstance = nullptr;
 
-		if (const UNDIMediaOutput* NDIMediaOutput = Cast<UNDIMediaOutput>(MediaOutput))
+		if (UNDIMediaOutput* NDIMediaOutput = Cast<UNDIMediaOutput>(MediaOutput))
 		{
 			CaptureInstance = new FNDICaptureInstance(FNDIMediaModule::GetNDIRuntimeLibrary(), *NDIMediaOutput);
 
@@ -473,6 +730,13 @@ bool UNDIMediaCapture::StartNewCapture()
 			if (CaptureInstance->Sender)
 			{
 				CaptureInstance->UpdateAudioOutput(AudioDeviceHandle, *NDIMediaOutput);
+
+				// Before Capturing is broadcast, so its listeners can already reach this capture through the subsystem.
+				CaptureInstance->CapturedMediaOutput = NDIMediaOutput;
+				if (UNDIMediaSubsystem* Subsystem = GEngine ? GEngine->GetEngineSubsystem<UNDIMediaSubsystem>() : nullptr)
+				{
+					Subsystem->AddCapture(this);
+				}
 				SetState(EMediaCaptureState::Capturing);
 
 #if WITH_EDITOR
