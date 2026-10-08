@@ -92,11 +92,10 @@ void UK2Node_GetChooserContextParameters::ChooserSignatureChanged()
 
 void UK2Node_GetChooserContextParameters::PreloadRequiredAssets()
 {
-	if (ChooserSignature)
-	{
-		ChooserSignature->ConditionalPreload();
-	}
-    		
+	// AllocateDefaultPins builds its pins from GetContextData(), which follows the Signature chain, so the
+	// whole chain has to be serialized - preloading this asset alone is not enough.
+	UE::Chooser::PreloadSignatureChain(ChooserSignature);
+
 	Super::PreloadRequiredAssets();
 }
 
@@ -118,7 +117,7 @@ void UK2Node_GetChooserContextParameters::AllocateDefaultPins()
 		FCreatePinParams StructContextPinCreationParams;
 		StructContextPinCreationParams.bIsReference = true;
 		
-		for (FInstancedStruct& ContextDataEntry : ChooserSignature->ContextData)
+		for (const FInstancedStruct& ContextDataEntry : ChooserSignature->GetContextData())
 		{
 			if (ContextDataEntry.IsValid())
 			{
@@ -169,7 +168,9 @@ FText UK2Node_GetChooserContextParameters::GetPinDisplayName(const UEdGraphPin* 
 
 void UK2Node_GetChooserContextParameters::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (PropertyChangedEvent.Property->GetName() == "ChooserSignature")
+	// Property can be null (eg on a category-wide reset, or some undo paths), in which case
+	// we can't tell what changed, so refresh to be safe.
+	if (PropertyChangedEvent.Property == nullptr || PropertyChangedEvent.Property->GetName() == "ChooserSignature")
 	{
 		ChooserSignatureChanged();
 	}
@@ -224,10 +225,10 @@ void UK2Node_GetChooserContextParameters::ExpandNode(class FKismetCompilerContex
 	
 	if (ChooserSignature)
 	{
-		int ContextDataCount = ChooserSignature->ContextData.Num();
+		int ContextDataCount = ChooserSignature->GetContextData().Num();
 		for(int ContextDataIndex = 0; ContextDataIndex < ContextDataCount; ContextDataIndex++)
 		{
-				FInstancedStruct& ContextDataEntry = ChooserSignature->ContextData[ContextDataIndex];
+				const FInstancedStruct& ContextDataEntry = ChooserSignature->GetContextData()[ContextDataIndex];
 				if (ContextDataEntry.IsValid())
 				{
 					const UScriptStruct* EntryType = ContextDataEntry.GetScriptStruct();

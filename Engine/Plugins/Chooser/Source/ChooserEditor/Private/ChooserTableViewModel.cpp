@@ -468,7 +468,7 @@ void FChooserTableViewModel::RefreshRowSelectionDetails()
 			Selection->Row = SelectedRowIndex;
 			Selection->Properties.Reset();
 		
-			if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+			if (Chooser->GetResultType() != EObjectChooserResultType::NoPrimaryResult)
 			{
 				FInstancedStruct& Result = SelectedRowIndex == ColumnWidget_SpecialIndex_Fallback? Chooser->FallbackResult : Chooser->ResultsStructs[SelectedRowIndex];
 				Selection->Properties.AddProperties({ResultPropertyDesc});
@@ -1006,10 +1006,14 @@ UChooserTable* FChooserTableViewModel::CopyRowsInternal(TConstArrayView<int32> R
 
 	UChooserTable* Chooser = GetChooser();
 
-	// copy context data from root table
-	CopyData->OutputObjectType = RootChooser->OutputObjectType;
-	CopyData->ResultType = RootChooser->ResultType;
-	CopyData->ContextData = RootChooser->ContextData;
+	// Snapshot the *resolved* signature from the root table onto the clipboard object, so that the
+	// copied columns' ContextIndex values are interpreted exactly as they were at copy time - even if
+	// the source table's Signature asset is later edited, or isn't available where this gets pasted.
+	// Deliberately not copying the Signature reference itself: the clipboard must be self-contained.
+	CopyData->OutputObjectType = RootChooser->GetOutputObjectType();
+	CopyData->ResultType = RootChooser->GetResultType();
+	CopyData->ContextData.Reset();
+	CopyData->ContextData.Append(RootChooser->GetContextData());
 
 	TArray<int32> RowIndicesCopy;
 	RowIndicesCopy = RowIndices;
@@ -1089,10 +1093,14 @@ UChooserTable* FChooserTableViewModel::CopyColumnInternal(int32 ColumnIndex)
 
 	UChooserTable* Chooser = GetChooser();
 
-	// copy context data from root table
-	CopyData->OutputObjectType = RootChooser->OutputObjectType;
-	CopyData->ResultType = RootChooser->ResultType;
-	CopyData->ContextData = RootChooser->ContextData;
+	// Snapshot the *resolved* signature from the root table onto the clipboard object, so that the
+	// copied columns' ContextIndex values are interpreted exactly as they were at copy time - even if
+	// the source table's Signature asset is later edited, or isn't available where this gets pasted.
+	// Deliberately not copying the Signature reference itself: the clipboard must be self-contained.
+	CopyData->OutputObjectType = RootChooser->GetOutputObjectType();
+	CopyData->ResultType = RootChooser->GetResultType();
+	CopyData->ContextData.Reset();
+	CopyData->ContextData.Append(RootChooser->GetContextData());
 
 	// add selected column including all the cell data, using CopyRow to properly transfer
 	// per-row references (e.g. database pointers) into CopyData's NestedObjects so they

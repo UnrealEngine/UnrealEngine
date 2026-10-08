@@ -140,7 +140,7 @@ TSharedRef<SWidget> SProxyTableRow::GenerateValueColumnWidget()
 	UClass* ObjectType = nullptr;
 	if (PT->Entries[Row->RowIndex].Proxy)
 	{
-		ObjectType = PT->Entries[Row->RowIndex].Proxy->Type;
+		ObjectType = PT->Entries[Row->RowIndex].Proxy->GetOutputObjectType();
 	}
 	// Value is editable on LocalAddition and InheritedOverridden — read-only only when
 	// the row is a pure inherited slot.
@@ -166,7 +166,7 @@ TSharedRef<SWidget> SProxyTableRow::GenerateValueColumnWidget()
 			ChooserEditor::FObjectChooserWidgetFactories::CreateWidget(false, InnerPT, FObjectChooserBase::StaticStruct(),
 					InnerPT->Entries[Row->RowIndex].ValueStruct.GetMutableMemory(),
 					InnerPT->Entries[Row->RowIndex].ValueStruct.GetScriptStruct(),
-					InnerPT->Entries[Row->RowIndex].Proxy ? InnerPT->Entries[Row->RowIndex].Proxy->Type.Get() : UObject::StaticClass(),
+					InnerPT->Entries[Row->RowIndex].Proxy ? InnerPT->Entries[Row->RowIndex].Proxy->GetOutputObjectType() : UObject::StaticClass(),
 					FOnStructPicked(), &CacheBorder);
 		}),
 		&CacheBorder

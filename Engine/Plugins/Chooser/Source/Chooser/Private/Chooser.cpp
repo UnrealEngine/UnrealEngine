@@ -46,8 +46,7 @@ void UChooserTable::PostLoad()
 	}
 
 #if WITH_EDITORONLY_DATA
-	CachedPreviousOutputObjectType = OutputObjectType;
-	CachedPreviousResultType = ResultType;
+	// Note: UChooserSignature::PostLoad has already seeded the cached resolved Result Class / Result Type.
 
 	if (Version < 1)
 	{
@@ -484,53 +483,11 @@ EDataValidationResult UChooserTable::IsDataValid(FDataValidationContext& Context
 	return Super::IsDataValid(Context);
 }
 
-void UChooserTable::PostEditUndo()
+void UChooserTable::CompileForSignatureChange()
 {
-	UObject::PostEditUndo();
-
-	if (CachedPreviousOutputObjectType != OutputObjectType || CachedPreviousResultType != ResultType)
-	{
-		OnOutputObjectTypeChanged.Broadcast(OutputObjectType);
-		CachedPreviousOutputObjectType = OutputObjectType;
-		CachedPreviousResultType = ResultType;
-	}
-	OnContextClassChanged.Broadcast();
-}
-
-void UChooserTable::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	UObject::PostEditChangeProperty(PropertyChangedEvent);
-
-	if (PropertyChangedEvent.Property)
-	{
-		static FName OutputObjectTypeName = "OutputObjectType";
-		static FName ResultTypeName = "ResultType";
-		if (PropertyChangedEvent.Property->GetName() == OutputObjectTypeName)
-		{
-			if (CachedPreviousOutputObjectType != OutputObjectType)
-			{
-				OnOutputObjectTypeChanged.Broadcast(OutputObjectType);
-				CachedPreviousOutputObjectType = OutputObjectType;
-			}
-		}
-		else if (PropertyChangedEvent.Property->GetName() == ResultTypeName)
-		{
-			if (CachedPreviousResultType != ResultType)
-			{
-				OnOutputObjectTypeChanged.Broadcast(OutputObjectType);
-				CachedPreviousResultType = ResultType;
-			}
-		}
-		else
-		{
-			OnContextClassChanged.Broadcast();
-		}
-	}
-	else
-	{
-		OnOutputObjectTypeChanged.Broadcast(OutputObjectType);
-		OnContextClassChanged.Broadcast();
-	}
+	// Compile() only handles this table's own columns and results, so nested choosers - which share this
+	// table's signature - need compiling too.
+	CompileAll(true);
 }
 
 void UChooserTable::AddRecentContextObject(const FString& ObjectName) const
@@ -599,7 +556,8 @@ void UChooserTable::UpdateDebugging(FChooserEvaluationContext& Context) const
 
 bool UChooserTable::ResultAssetFilter(const FAssetData& AssetData)
 {
-	return !AssetData.IsInstanceOf(OutputObjectType);
+	// Resolve through the root chooser: a nested chooser has no signature of its own.
+	return !AssetData.IsInstanceOf(GetOutputObjectType());
 }
 
 FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback)
@@ -622,7 +580,7 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 	
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Chooser->GetName());
 
-	VALIDATE_CHOOSER_CONTEXT(Chooser, Chooser->ContextData, Context);
+	VALIDATE_CHOOSER_CONTEXT(Chooser, Chooser->GetContextData(), Context);
 
 #if WITH_EDITOR
 	{

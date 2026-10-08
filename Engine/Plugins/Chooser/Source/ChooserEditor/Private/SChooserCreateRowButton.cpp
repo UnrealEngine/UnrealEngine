@@ -112,7 +112,7 @@ namespace UE::ChooserEditor
 		UChooserTable* Chooser = ChooserViewModel->GetChooser();
 		if (!Chooser->FallbackResult.IsValid())
 		{
-			if (Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult)
+			if (Chooser->GetResultType() == EObjectChooserResultType::NoPrimaryResult)
 			{
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("Add Fallback Output", "Add Fallback Output"),
@@ -142,7 +142,7 @@ namespace UE::ChooserEditor
 						FNewMenuDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
 						{
 							UChooserTable* Chooser = ChooserViewModel->GetChooser();
-							MakeCreateResultMenu(MenuBuilder, Chooser->GetContextOwner()->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
+							MakeCreateResultMenu(MenuBuilder, Chooser->GetResultType(), FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
 							{
 								UChooserTable* Chooser = ChooserViewModel->GetChooser();
 								const FScopedTransaction Transaction(LOCTEXT("Add Fallback Row Transaction", "Add Fallback Row"));
@@ -158,7 +158,7 @@ namespace UE::ChooserEditor
 			}
 		}
 		
-		if (Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult)
+		if (Chooser->GetResultType() == EObjectChooserResultType::NoPrimaryResult)
 		{
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("Add Output Row", "Add Output Row"),
@@ -183,7 +183,7 @@ namespace UE::ChooserEditor
 		}
 		else
 		{
-			MakeCreateResultMenu(MenuBuilder, Chooser->GetContextOwner()->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
+			MakeCreateResultMenu(MenuBuilder, Chooser->GetResultType(), FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
 			{
 				UChooserTable* Chooser = ChooserViewModel->GetChooser();
 				const FScopedTransaction Transaction(LOCTEXT("Add Row Transaction", "Add Row"));

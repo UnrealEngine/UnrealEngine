@@ -131,7 +131,7 @@ namespace UE::ChooserEditor
 					FObjectChooserBase::StaticStruct(),
 					Chooser->ResultsStructs[RowIndex->RowIndex].GetMutableMemory(),
 					Chooser->ResultsStructs[RowIndex->RowIndex].GetScriptStruct(),
-					ContextOwner->OutputObjectType,
+					ContextOwner->GetOutputObjectType(),
 
 					FOnStructPicked::CreateLambda([this, InRowIndex = RowIndex->RowIndex, ChooserWidgetValueChanged](const UScriptStruct* ChosenStruct)
 				{
@@ -146,7 +146,7 @@ namespace UE::ChooserEditor
 								FObjectChooserBase::StaticStruct(),
 								Chooser->ResultsStructs[InRowIndex].GetMutableMemory(),
 								ChosenStruct,
-								ContextOwner->OutputObjectType,
+								ContextOwner->GetOutputObjectType(),
 								FOnStructPicked(),
 								&CacheBorder,
 								ChooserWidgetValueChanged);
@@ -319,7 +319,7 @@ namespace UE::ChooserEditor
 					Chooser,
 					FObjectChooserBase::StaticStruct(),
 					Chooser->FallbackResult.GetMutableMemory(),
-					Chooser->FallbackResult.GetScriptStruct(), ContextOwner->OutputObjectType,
+					Chooser->FallbackResult.GetScriptStruct(), ContextOwner->GetOutputObjectType(),
 					FOnStructPicked::CreateLambda([this, InRowIndex = RowIndex->RowIndex, ChooserWidgetValueChanged](const UScriptStruct* ChosenStruct)
 						{
 							UChooserTable* ContextOwner = Chooser->GetRootChooser();
@@ -333,7 +333,7 @@ namespace UE::ChooserEditor
 								FObjectChooserBase::StaticStruct(),
 								Chooser->FallbackResult.GetMutableMemory(),
 								ChosenStruct,
-								ContextOwner->OutputObjectType,
+								ContextOwner->GetOutputObjectType(),
 								FOnStructPicked(),
 								&CacheBorder,
 								ChooserWidgetValueChanged,
@@ -397,7 +397,7 @@ namespace UE::ChooserEditor
 		{
 			// on the row past the end, show an Add button in the first column available
 			bool bIsLeftmostColumn;
-			if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+			if (Chooser->GetResultType() != EObjectChooserResultType::NoPrimaryResult)
 			{
 				bIsLeftmostColumn = ColumnName == Result;
 			}
@@ -432,7 +432,7 @@ namespace UE::ChooserEditor
 		}
 		else if (TSharedPtr<FAssetDragDropOp> ContentDragDropOp = DragDropEvent.GetOperationAs<FAssetDragDropOp>())
 		{
-			if (Chooser->ResultType == EObjectChooserResultType::ObjectResult)
+			if (Chooser->GetResultType() == EObjectChooserResultType::ObjectResult)
 			{
 				bDropSupported = true;
 				FAssetReferenceFilterContext AssetReferenceFilterContext;
@@ -452,7 +452,7 @@ namespace UE::ChooserEditor
 						}
 					}
 					
-					if (ContextOwner->OutputObjectType) // if OutputObjectType is null, then any kind of object is supported, don't need to check all of them
+					if (ContextOwner->GetOutputObjectType()) // if OutputObjectType is null, then any kind of object is supported, don't need to check all of them
 					{
 						const UClass* AssetClass = Asset.GetClass();
 
@@ -461,15 +461,15 @@ namespace UE::ChooserEditor
 							const UChooserTable* DraggedChooserTable = Cast<UChooserTable>(Asset.GetAsset());
 
 							// verify dragged chooser result type matches this chooser result type
-							if (DraggedChooserTable->ResultType == EObjectChooserResultType::ClassResult
-							    || DraggedChooserTable->OutputObjectType == nullptr
-							    || !DraggedChooserTable->OutputObjectType->IsChildOf(ContextOwner->OutputObjectType))
+							if (DraggedChooserTable->GetResultType() == EObjectChooserResultType::ClassResult
+							    || DraggedChooserTable->GetOutputObjectType() == nullptr
+							    || !DraggedChooserTable->GetOutputObjectType()->IsChildOf(ContextOwner->GetOutputObjectType()))
 							{
 								bDropSupported = false;
 								break;
 							}
 						}
-						else if(!AssetClass->IsChildOf(ContextOwner->OutputObjectType))
+						else if(!AssetClass->IsChildOf(ContextOwner->GetOutputObjectType()))
                         {
 							bDropSupported = false;
 							break;
@@ -530,7 +530,7 @@ namespace UE::ChooserEditor
 			FScopedTransaction ScopedTransaction(LOCTEXT("DragDropAssets","Drag and Drop Assets into Chooser"));
 			Chooser->Modify(true);
 			
-			if (Chooser->ResultType == EObjectChooserResultType::ObjectResult)
+			if (Chooser->GetResultType() == EObjectChooserResultType::ObjectResult)
 			{
 				int InsertRowIndex = RowIndex->RowIndex;
 				if (!Chooser->ResultsStructs.IsValidIndex(RowIndex->RowIndex))
@@ -564,7 +564,7 @@ namespace UE::ChooserEditor
 						else
 						{
 							UChooserTable* ContextOwner = Chooser->GetRootChooser();
-							if (ContextOwner->OutputObjectType == nullptr || ensure(AssetClass->IsChildOf(ContextOwner->OutputObjectType)))
+							if (ContextOwner->GetOutputObjectType() == nullptr || ensure(AssetClass->IsChildOf(ContextOwner->GetOutputObjectType())))
 							{
 								NewResult.InitializeAs(FAssetChooser::StaticStruct());
 								NewResult.GetMutable<FAssetChooser>().Asset = Asset.GetAsset();

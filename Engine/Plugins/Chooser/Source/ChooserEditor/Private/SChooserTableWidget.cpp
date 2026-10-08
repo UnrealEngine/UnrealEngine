@@ -64,7 +64,7 @@ namespace UE::ChooserEditor
 							.DefaultLabel(FText())
 							.ManualWidth(30));
 
-			if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+			if (Chooser->GetResultType() != EObjectChooserResultType::NoPrimaryResult)
 			{
 				HeaderRow->AddColumn(SHeaderRow::Column("Result")
 								.ManualWidth_Lambda([Chooser]() { return Chooser->EditorResultsColumnWidth; } )

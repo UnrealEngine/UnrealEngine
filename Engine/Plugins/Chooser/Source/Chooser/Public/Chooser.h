@@ -51,12 +51,11 @@ public:
 	void OnDependentStructChanged(UUserDefinedStruct* Blueprint) { Compile(true); }
 	void OnDependencyCompiled(UBlueprint* Blueprint) { Compile(true); }
 	CHOOSER_API virtual void AddCompileDependency(const UStruct* Struct) override;
-	FChooserOutputObjectTypeChanged OnOutputObjectTypeChanged;
-	
-	CHOOSER_API virtual void PostEditUndo() override;
-	CHOOSER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	
+	// OnOutputObjectTypeChanged, PostEditUndo and PostEditChangeProperty all live on UChooserSignature now,
+	// so that standalone Chooser Signature assets broadcast their changes too.
+
+
 	void SetDebugSelectedRow(int32 Index) const { DebugSelectedRows = { Index }; }
 	void SetDebugSelectedRows(const TArray<int32>& Indices) const { DebugSelectedRows = Indices; }
 	const TArray<int32>& GetDebugSelectedRows() const { return DebugSelectedRows; }
@@ -104,10 +103,6 @@ private:
 	bool bEnableDebugTesting = false;
 	mutable bool bDebugTestValuesValid = false;
 	
-	// caching the OutputObjectType and ContextObjectType so that on Undo, we can tell if we should fire the changed delegate
-	UClass* CachedPreviousOutputObjectType = nullptr;
-	EObjectChooserResultType CachedPreviousResultType = EObjectChooserResultType::ObjectResult;
-	
 	// objects this chooser has been recently evaluated on
 	mutable TArray<FString> RecentContextObjects;
 	mutable FCriticalSection DebugLock;
@@ -150,9 +145,19 @@ public:
 	UPROPERTY()
 	FInstancedStruct FallbackResult;
 	
-	// IHasContextClass implementation
-	virtual TConstArrayView<FInstancedStruct> GetContextData() const override { return GetRootChooser()->ContextData; }
-	
+protected:
+	// Nested choosers always share the root chooser's signature (ResultType, OutputObjectType, ContextData).
+	// This supersedes the old GetContextData() override, and additionally makes GetResultType() and
+	// GetOutputObjectType() resolve to the root for nested choosers.
+	virtual const UChooserSignature* GetSignatureOwner() const override { return GetRootChooser(); }
+
+#if WITH_EDITOR
+	// Compile nested choosers as well: Compile() only handles this table's own columns and results.
+	CHOOSER_API virtual void CompileForSignatureChange() override;
+#endif
+
+public:
+
 #if WITH_EDITORONLY_DATA
 	// Each possible Result (Rows of chooser table)
 	UPROPERTY()
