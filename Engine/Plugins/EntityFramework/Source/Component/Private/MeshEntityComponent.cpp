@@ -750,7 +750,8 @@ namespace verse {
 		// render thread (use-after-free).
 		if (Impl->IsAddedToWorld())
 		{
-			const bool bHasRenderProxy = Impl->GetPrimitiveComponentInterface() != nullptr;
+			// Asks the registered resolvers rather than the impl type: an impl from another module can own primitives without being an FMeshEntityComponentImpl.
+			const bool bHasRenderProxy = TComponentInterfaceProvider<IPrimitiveComponent>::Provides(this) != nullptr;
 			Impl->RemoveFromWorld();
 			if (bHasRenderProxy)
 			{
@@ -1093,19 +1094,14 @@ namespace verse {
 		OnVisualPropertyChanged();
 	}
 
-	IPrimitiveComponent* mesh_component::GetPrimitiveComponentInterface()
+	FMeshEntityComponentBaseImpl* mesh_component::GetImplementationOfType(FName InTypeId)
 	{
-		return Impl ? Impl->GetPrimitiveComponentInterface() : nullptr;
+		return Impl && Impl->IsOfType(InTypeId) ? Impl.Get() : nullptr;
 	}
 
-	IStaticMeshComponent* mesh_component::GetStaticMeshComponentInterface()
+	const FMeshEntityComponentBaseImpl* mesh_component::GetImplementationOfType(FName InTypeId) const
 	{
-		return Impl ? Impl->GetStaticMeshComponentInterface() : nullptr;
-	}
-
-	ISkinnedMeshComponent* mesh_component::GetSkinnedMeshComponentInterface()
-	{
-		return Impl ? Impl->GetSkinnedMeshComponentInterface() : nullptr;
+		return Impl && Impl->IsOfType(InTypeId) ? Impl.Get() : nullptr;
 	}
 
 #if MESH_DRAW_COMMAND_STATS

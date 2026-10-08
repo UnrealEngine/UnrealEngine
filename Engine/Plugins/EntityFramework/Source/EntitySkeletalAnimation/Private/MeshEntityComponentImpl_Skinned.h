@@ -87,6 +87,8 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 {
 	using Super = FMeshEntityComponentImpl;
 
+	UE_MESH_ENTITY_COMPONENT_IMPL_TYPE(FMeshEntityComponentImpl_Skinned, FMeshEntityComponentImpl)
+
 	explicit FMeshEntityComponentImpl_Skinned(verse::mesh_component& InOwner)
 		: FMeshEntityComponentImpl(InOwner)
 	{
@@ -147,7 +149,6 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 #endif
 	virtual USkinnedAsset* GetSkinnedAsset() const override;
 	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override;
-	virtual ISkinnedMeshComponent* GetSkinnedMeshComponentInterface() override { return this; }
 
 	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const;
 	FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;

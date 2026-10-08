@@ -29,8 +29,6 @@ class IInterface_AsyncCompilation;
 class FPrimitiveSceneProxy;
 class FStaticMeshEntityComponentInterface;
 class HHitProxy;
-class IStaticMeshComponent;
-class ISkinnedMeshComponent;
 class UMeshComponent;
 class UBodySetup;
 class UMaterialInterface;
@@ -285,9 +283,24 @@ namespace verse {
 		// Unregister a default implementation factory, previously registered via RegisterDefaultImplementation
 		UE_API static void UnregisterDefaultImplementation(FName InAssetClassName);
 
-		UE_API IPrimitiveComponent* GetPrimitiveComponentInterface();
-		IStaticMeshComponent* GetStaticMeshComponentInterface();
-		UE_API ISkinnedMeshComponent* GetSkinnedMeshComponentInterface();
+		// Return the implementation when it is, or derives from, a T declared with UE_MESH_ENTITY_COMPONENT_IMPL_TYPE, nullptr otherwise
+		template<typename T>
+		T* GetImplementationAs()
+		{
+			static_assert(std::is_same_v<typename T::FTypeIdOwner, T>, "GetImplementationAs<T>: T must declare UE_MESH_ENTITY_COMPONENT_IMPL_TYPE, otherwise it matches every implementation of its base");
+			return static_cast<T*>(GetImplementationOfType(T::GetTypeId()));
+		}
+
+		template<typename T>
+		const T* GetImplementationAs() const
+		{
+			static_assert(std::is_same_v<typename T::FTypeIdOwner, T>, "GetImplementationAs<T>: T must declare UE_MESH_ENTITY_COMPONENT_IMPL_TYPE, otherwise it matches every implementation of its base");
+			return static_cast<const T*>(GetImplementationOfType(T::GetTypeId()));
+		}
+
+		// Return the implementation when it is, or derives from, the implementation type with the given id, nullptr otherwise
+		UE_API FMeshEntityComponentBaseImpl* GetImplementationOfType(FName InTypeId);
+		UE_API const FMeshEntityComponentBaseImpl* GetImplementationOfType(FName InTypeId) const;
 
 #if MESH_DRAW_COMMAND_STATS
 		UE_API void SetMeshDrawCommandStatsCategory(FName InCategory);

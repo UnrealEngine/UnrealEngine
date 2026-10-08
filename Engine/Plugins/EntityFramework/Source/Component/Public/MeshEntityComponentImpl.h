@@ -31,6 +31,8 @@ enum class EPSOPrecachePriority : uint8;
 
 struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IPrimitiveComponent
 {
+	UE_MESH_ENTITY_COMPONENT_IMPL_TYPE(FMeshEntityComponentImpl, FMeshEntityComponentBaseImpl)
+
 	using FMeshEntityComponentBaseImpl::FMeshEntityComponentBaseImpl;
 
 	UE_API virtual void AddToWorld() override;
@@ -107,7 +109,6 @@ protected:
 	UE_API virtual void OnOwnerFinishDestroy() override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
-	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override { return this; }
 
 	// IPrimitiveComponent support
 	UE_API virtual bool IsRenderStateCreated() const override;

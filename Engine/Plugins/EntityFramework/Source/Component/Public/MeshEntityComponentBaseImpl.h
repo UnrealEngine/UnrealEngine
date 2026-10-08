@@ -24,15 +24,31 @@ class UMaterialInterface;
 class FProperty;
 class FReferenceCollector;
 struct FCustomPrimitiveData;
-class IPrimitiveComponent;
-class IStaticMeshComponent;
-class ISkinnedMeshComponent;
+
+/**
+ * Declares the type id of an implementation that callers reach through mesh_component::GetImplementationAs<T>().
+ * Only the types used as a cast target need it, and GetImplementationAs<T>() does not compile for a T without it.
+ * A subclass without it matches its closest declared base.
+ */
+#define UE_MESH_ENTITY_COMPONENT_IMPL_TYPE(TYPE, BASE) \
+	using FTypeIdOwner = TYPE; \
+	static const FName& GetTypeId() { static const FName TypeId(#TYPE); return TypeId; } \
+	virtual bool IsOfType(FName InTypeId) const override { return InTypeId == GetTypeId() || BASE::IsOfType(InTypeId); }
 
 // Base implementation for a mesh_component
 struct FMeshEntityComponentBaseImpl
 {
 	UE_API explicit FMeshEntityComponentBaseImpl(verse::mesh_component& InOwner);
 	UE_API virtual ~FMeshEntityComponentBaseImpl();
+
+	/** The type that declared GetTypeId(). A subclass that does not redeclare it inherits its base's, so GetImplementationAs<T>() requires it to be T. */
+	using FTypeIdOwner = FMeshEntityComponentBaseImpl;
+
+	/** Type id matched by mesh_component::GetImplementationAs<T>(). The implementations used as a cast target redeclare it with UE_MESH_ENTITY_COMPONENT_IMPL_TYPE. */
+	static const FName& GetTypeId() { static const FName TypeId("FMeshEntityComponentBaseImpl"); return TypeId; }
+
+	/** True when this implementation is, or derives from, the implementation type with the given id. */
+	virtual bool IsOfType(FName InTypeId) const { return InTypeId == GetTypeId(); }
 
 	virtual void OnConstructInternal() {}
 	virtual void InitializeMass(TNotNull<verse::entity*> Entity) {}
@@ -70,10 +86,6 @@ struct FMeshEntityComponentBaseImpl
 	virtual void OnOwnerBeginDestroy() {}
 	virtual bool IsReadyForOwnerFinishDestroy() const { return true; }
 	virtual void OnOwnerFinishDestroy() {}
-
-	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() { return nullptr; }
-	virtual IStaticMeshComponent* GetStaticMeshComponentInterface() { return nullptr; }
-	virtual ISkinnedMeshComponent* GetSkinnedMeshComponentInterface() { return nullptr; }
 
 	/** Called after Collidable, Queryable or CanAffectNavigation changed on the owning component. */
 	virtual void OnCollisionSettingsChanged() {}

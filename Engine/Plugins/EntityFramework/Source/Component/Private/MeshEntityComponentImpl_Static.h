@@ -35,6 +35,8 @@ struct FMeshEntityComponentImpl_Static : public FMeshEntityComponentImpl, public
 {
 	using Super = FMeshEntityComponentImpl;
 
+	UE_MESH_ENTITY_COMPONENT_IMPL_TYPE(FMeshEntityComponentImpl_Static, FMeshEntityComponentImpl)
+
 	explicit FMeshEntityComponentImpl_Static(verse::mesh_component& InOwner)
 		: FMeshEntityComponentImpl(InOwner)
 	{
@@ -86,7 +88,6 @@ struct FMeshEntityComponentImpl_Static : public FMeshEntityComponentImpl, public
 #endif
 	UStaticMesh* GetStaticMesh() const;
 	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override { return this; }
-	virtual IStaticMeshComponent* GetStaticMeshComponentInterface() override { return this; }
 
 	const Nanite::FResources* GetNaniteResources() const;
 	FPrimitiveSceneProxy* CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite);

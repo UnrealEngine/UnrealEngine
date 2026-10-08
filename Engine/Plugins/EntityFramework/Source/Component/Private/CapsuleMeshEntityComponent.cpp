@@ -207,7 +207,7 @@ namespace verse
 		AppliedOffset = FVector3f::ZeroVector;
 		ApplyCapsuleDimensions();
 
-		if (FMeshEntityComponentImpl* MeshImpl = static_cast<FMeshEntityComponentImpl*>(GetPrimitiveComponentInterface()))
+		if (FMeshEntityComponentImpl* MeshImpl = GetImplementationAs<FMeshEntityComponentImpl>())
 		{
 			MeshImpl->RecreateRenderState();
 		}
@@ -411,7 +411,7 @@ namespace verse
 		});
 
 		// Pushes the new bounds through FScene::UpdatePrimitiveTransform rather than rebuilding the proxy.
-		if (FMeshEntityComponentImpl* MeshImpl = static_cast<FMeshEntityComponentImpl*>(GetPrimitiveComponentInterface()))
+		if (FMeshEntityComponentImpl* MeshImpl = GetImplementationAs<FMeshEntityComponentImpl>())
 		{
 			MeshImpl->UpdateRenderProxyTransform(0.0f);
 		}

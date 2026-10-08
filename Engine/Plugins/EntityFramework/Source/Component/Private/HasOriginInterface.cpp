@@ -43,8 +43,7 @@ namespace verse
 		}
 
 		// Validate the socket actually exists on the mesh so GetOrigin() reports false for stale/removed sockets.
-		IPrimitiveComponent* Prim = MeshComp->GetPrimitiveComponentInterface();
-		FMeshEntityComponentImpl* Impl = static_cast<FMeshEntityComponentImpl*>(Prim);
+		FMeshEntityComponentImpl* Impl = MeshComp->GetImplementationAs<FMeshEntityComponentImpl>();
 		if (!Impl || !Impl->HasSocket(SocketName))
 		{
 			return nullptr;

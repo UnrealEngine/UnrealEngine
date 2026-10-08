@@ -78,7 +78,18 @@ struct TComponentInterfaceProvider
 
 	static ENGINE_API T* Provides(UObject* SourceObject);
 	static ENGINE_API void Provides(UObject* SourceObject, TArray<T*>& OutResults);
-	static void Provides(UObject* SourceObject, TFunctionRef<EIteration (T*)>);
+	static ENGINE_API void Provides(UObject* SourceObject, TFunctionRef<EIteration (T*)>);
+};
+
+// Identifies one AddImplementer registration, so it can be removed alone when several registrations share an implementer class
+struct FComponentInterfaceImplementerHandle
+{
+	uint32 Id = 0;
+
+	bool IsValid() const
+	{
+		return Id != 0;
+	}
 };
 
 // A ComponentInterface Implementation is used to enumerate the various existing ComponentInterfaces, only one Implementation per interface instance is allowed
@@ -98,6 +109,9 @@ struct TComponentInterfaceImplementation
 	UClass*	Class = nullptr;
 	TFunction<T*(UObject*)> Resolver;
 	TFunction<TArray<T*> (UObject*)> CollectionResolver;
+
+	// Assigned by AddImplementer
+	uint32 HandleId = 0;
 };
 typedef TComponentInterfaceImplementation<void> FComponentInterfaceImplementation;
 
@@ -109,8 +123,10 @@ template<class T>
 class TComponentInterfaceBase
 {
 public:
-	static ENGINE_API void AddImplementer(const TComponentInterfaceImplementation<T>& Implementer);
+	static ENGINE_API FComponentInterfaceImplementerHandle AddImplementer(const TComponentInterfaceImplementation<T>& Implementer);
 	static ENGINE_API void RemoveImplementer(const UClass* ImplementerClass);
+	// Removes the registration AddImplementer returned Handle for, and leaves the other implementers of its class
+	static ENGINE_API void RemoveImplementer(FComponentInterfaceImplementerHandle Handle);
 	static ENGINE_API void AddProvider(const TComponentInterfaceProvider<T>& Provider);
 	static ENGINE_API void RemoveProvider(const UClass* ProviderClass);
 

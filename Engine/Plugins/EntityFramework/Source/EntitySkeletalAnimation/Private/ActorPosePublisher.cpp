@@ -26,7 +26,7 @@ namespace
 
 FMeshEntityComponentImpl_Skinned* GetSkinnedImpl(verse::mesh_component* InMesh)
 {
-	return InMesh != nullptr ? static_cast<FMeshEntityComponentImpl_Skinned*>(InMesh->GetSkinnedMeshComponentInterface()) : nullptr;
+	return InMesh != nullptr ? InMesh->GetImplementationAs<FMeshEntityComponentImpl_Skinned>() : nullptr;
 }
 
 }

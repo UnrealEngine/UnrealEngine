@@ -14,6 +14,7 @@
 #include "ISolarisModule.h"
 #include "Components/ComponentInterfaces.h"
 #include "MeshEntityComponent.h"
+#include "MeshEntityComponentImpl.h"
 #include "VerseModifierStack.h"
 #include "Assets/AssetTypes.h"
 #include "Factory/AnimGraphFactory.h"
@@ -45,7 +46,7 @@ void UEntitySkeletalAnimationBase::SetAnimContextMeshComponent(verse::mesh_compo
 const FTransform& UEntitySkeletalAnimationBase::GetAnimContextTransform() const
 {
 	verse::mesh_component* MeshComponent = AnimContextMeshComponent.Get();
-	if (const IPrimitiveComponent* PrimitiveComponent = MeshComponent != nullptr ? MeshComponent->GetPrimitiveComponentInterface() : nullptr)
+	if (const IPrimitiveComponent* PrimitiveComponent = MeshComponent != nullptr ? MeshComponent->GetImplementationAs<FMeshEntityComponentImpl>() : nullptr)
 	{
 		CachedAnimContextTransform = PrimitiveComponent->GetTransform();
 	}

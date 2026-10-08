@@ -3,6 +3,7 @@
 #include "EntityTypedElementInterfaces.h"
 
 #include "Components/ActorComponent.h"
+#include "Components/ComponentInterfaces.h"
 #include "ComponentVisualizers/EntityComponentVisualizer.h" // FindEntityComponentBridgeVisualizer
 #include "DataStorage/Features.h"
 #include "Editor/EditorPerProjectUserSettings.h"
@@ -1156,19 +1157,25 @@ bool UEntityElementWorldInterface::GetPrimitiveIdsToIgnore(const FTypedElementHa
 
 	bool bModifiedOutput = false;
 
+	auto AddPrimitiveIdsToIgnore = [&OutPrimitiveIds, &bModifiedOutput](verse::mesh_component& MeshComponent)
+	{
+		TComponentInterfaceProvider<IPrimitiveComponent>::Provides(&MeshComponent, [&OutPrimitiveIds, &bModifiedOutput](IPrimitiveComponent* Primitive)
+		{
+			if (FPrimitiveSceneProxy* Proxy = Primitive->GetSceneProxy())
+			{
+				OutPrimitiveIds.Add(Proxy->GetPrimitiveComponentId());
+				bModifiedOutput = true;
+			}
+			return EIteration::Continue;
+		});
+	};
+
 	if (bAlsoIgnoreSubElements)
 	{
 		UE::SceneGraphUtil::ForEachComponentInSubtreeOfType<verse::mesh_component>(Entity,
-			[&OutPrimitiveIds, &bModifiedOutput](TNotNull<verse::mesh_component*> Component)
+			[&AddPrimitiveIdsToIgnore](TNotNull<verse::mesh_component*> Component)
 		{
-			if (IPrimitiveComponent* PrimitiveComponentInterface = Component->GetPrimitiveComponentInterface())
-			{
-				if (FPrimitiveSceneProxy* Proxy = PrimitiveComponentInterface->GetSceneProxy())
-				{
-					OutPrimitiveIds.Add(Proxy->GetPrimitiveComponentId());
-					bModifiedOutput = true;
-				}
-			}
+			AddPrimitiveIdsToIgnore(*Component);
 			return true; // continue iterating
 		});
 	}
@@ -1176,14 +1183,7 @@ bool UEntityElementWorldInterface::GetPrimitiveIdsToIgnore(const FTypedElementHa
 	{
 		if (verse::mesh_component* MeshComponent = Entity->GetComponentByType<verse::mesh_component>())
 		{
-			if (IPrimitiveComponent* PrimitiveComponentInterface = MeshComponent->GetPrimitiveComponentInterface())
-			{
-				if (FPrimitiveSceneProxy* Proxy = PrimitiveComponentInterface->GetSceneProxy())
-				{
-					OutPrimitiveIds.Add(Proxy->GetPrimitiveComponentId());
-					bModifiedOutput = true;
-				}
-			}
+			AddPrimitiveIdsToIgnore(*MeshComponent);
 		}
 	}
 

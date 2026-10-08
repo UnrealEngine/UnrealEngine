@@ -6,6 +6,9 @@
 #include "UnrealEngine.h"
 
 
+// Shared by every interface, so a handle given to another interface's RemoveImplementer matches no registration
+static uint32 LastImplementerHandleId = 0;
+
 template<class T> 
 struct TComponentInterfaceBaseData
 {
@@ -14,9 +17,11 @@ struct TComponentInterfaceBaseData
 };
 
 template<class T>
-void TComponentInterfaceBase<T>::AddImplementer(const TComponentInterfaceImplementation<T>& Implementer)
-{	
-	TComponentInterfaceBaseData<T>::Implementers.Add(Implementer);
+FComponentInterfaceImplementerHandle TComponentInterfaceBase<T>::AddImplementer(const TComponentInterfaceImplementation<T>& Implementer)
+{
+	TComponentInterfaceImplementation<T>& Added = TComponentInterfaceBaseData<T>::Implementers.Add_GetRef(Implementer);
+	Added.HandleId = ++LastImplementerHandleId;
+	return FComponentInterfaceImplementerHandle{ Added.HandleId };
 }
 
 template<class T>
@@ -28,6 +33,18 @@ void TComponentInterfaceBase<T>::RemoveImplementer(const UClass* ImplementerClas
 		{
 			ImplementerIt.RemoveCurrent();
 		}
+	}
+}
+
+template<class T>
+void TComponentInterfaceBase<T>::RemoveImplementer(FComponentInterfaceImplementerHandle Handle)
+{
+	if (Handle.IsValid())
+	{
+		TComponentInterfaceBaseData<T>::Implementers.RemoveAll([Handle](const TComponentInterfaceImplementation<T>& Implementation)
+		{
+			return Implementation.HandleId == Handle.Id;
+		});
 	}
 }
 

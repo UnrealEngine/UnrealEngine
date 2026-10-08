@@ -14,15 +14,12 @@ public:
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override
 	{
-		// Cache the UClass now: at shutdown the Verse script binding is gone, so calling StaticClass() there
-		// would trip the "Missing script class binding for mesh_component" ensure.
-		MeshComponentClass = verse::mesh_component::StaticClass();
-		ISkinnedMeshComponent::AddImplementer({MeshComponentClass, [](UObject* Obj) -> TArray<ISkinnedMeshComponent*>
+		SkinnedMeshComponentImplementer = ISkinnedMeshComponent::AddImplementer({verse::mesh_component::StaticClass(), [](UObject* Obj) -> TArray<ISkinnedMeshComponent*>
 		{
-			verse::mesh_component* component = Cast<verse::mesh_component>(Obj);
-			if (ISkinnedMeshComponent* Interface = component ? component->GetSkinnedMeshComponentInterface() : nullptr)
+			verse::mesh_component* Component = Cast<verse::mesh_component>(Obj);
+			if (FMeshEntityComponentImpl_Skinned* SkinnedImpl = Component ? Component->GetImplementationAs<FMeshEntityComponentImpl_Skinned>() : nullptr)
 			{
-				return { Interface };
+				return { SkinnedImpl };
 			}
 			return {};
 		}});
@@ -35,14 +32,13 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		// Use the cached UClass (don't call mesh_component::StaticClass() during shutdown — see StartupModule).
-		ISkinnedMeshComponent::RemoveImplementer(MeshComponentClass);
+		// Removed by handle: the Verse script binding is gone at shutdown, so calling mesh_component::StaticClass() here
+		// would trip the "Missing script class binding for mesh_component" ensure.
+		ISkinnedMeshComponent::RemoveImplementer(SkinnedMeshComponentImplementer);
 		verse::mesh_component::UnregisterDefaultImplementation("SkeletalMesh");
 	}
 
-	// Cached verse::mesh_component UClass, captured at StartupModule so ShutdownModule never has to call
-	// StaticClass() once the Verse script bindings are gone.
-	UClass* MeshComponentClass = nullptr;
+	FComponentInterfaceImplementerHandle SkinnedMeshComponentImplementer;
 };
 
 IMPLEMENT_MODULE(FEntitySkeletalAnimationModule, EntitySkeletalAnimation);

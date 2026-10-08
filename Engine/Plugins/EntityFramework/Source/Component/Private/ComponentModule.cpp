@@ -5,6 +5,7 @@
 #include "Collision/CollisionMaterial.h"
 #include "Components/ComponentInterfaces.h"
 #include "MeshEntityComponent.h"
+#include "MeshEntityComponentImpl.h"
 #include "MeshEntityComponentImpl_Static.h"
 #include "MeshEntityComponentImpl_Mass.h"
 #include "Engine/StaticMesh.h"
@@ -69,28 +70,30 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	UClass* MeshComponentClass = nullptr;
 	UClass* PresentationOriginClass = nullptr;
+	FComponentInterfaceImplementerHandle PrimitiveComponentImplementer;
+	FComponentInterfaceImplementerHandle StaticMeshComponentImplementer;
 };
 
 void FComponentModule::StartupModule()
 {
-	MeshComponentClass = verse::mesh_component::StaticClass();
-	IPrimitiveComponent::AddImplementer({MeshComponentClass, [](UObject* Obj) -> TArray<IPrimitiveComponent*>
+	UClass* MeshComponentClass = verse::mesh_component::StaticClass();
+	// Other modules register the interfaces of their own implementation types on the same class.
+	PrimitiveComponentImplementer = IPrimitiveComponent::AddImplementer({MeshComponentClass, [](UObject* Obj) -> TArray<IPrimitiveComponent*>
 	{
-		verse::mesh_component* component = Cast<verse::mesh_component>(Obj);
-		if (IPrimitiveComponent* Interface = component ? component->GetPrimitiveComponentInterface() : nullptr)
+		verse::mesh_component* Component = Cast<verse::mesh_component>(Obj);
+		if (FMeshEntityComponentImpl* MeshImpl = Component ? Component->GetImplementationAs<FMeshEntityComponentImpl>() : nullptr)
 		{
-			return { Interface };
+			return { MeshImpl };
 		}
 		return {};
 	}});
-	IStaticMeshComponent::AddImplementer({MeshComponentClass, [](UObject* Obj) -> TArray<IStaticMeshComponent*>
+	StaticMeshComponentImplementer = IStaticMeshComponent::AddImplementer({MeshComponentClass, [](UObject* Obj) -> TArray<IStaticMeshComponent*>
 	{
-		verse::mesh_component* component = Cast<verse::mesh_component>(Obj);
-		if (IStaticMeshComponent* Interface = component ? component->GetStaticMeshComponentInterface() : nullptr)
+		verse::mesh_component* Component = Cast<verse::mesh_component>(Obj);
+		if (FMeshEntityComponentImpl_Static* StaticImpl = Component ? Component->GetImplementationAs<FMeshEntityComponentImpl_Static>() : nullptr)
 		{
-			return { Interface };
+			return { StaticImpl };
 		}
 		return {};
 	}});
@@ -111,8 +114,8 @@ void FComponentModule::StartupModule()
 
 void FComponentModule::ShutdownModule()
 {
-	IPrimitiveComponent::RemoveImplementer(MeshComponentClass);
-	IStaticMeshComponent::RemoveImplementer(MeshComponentClass);
+	IPrimitiveComponent::RemoveImplementer(PrimitiveComponentImplementer);
+	IStaticMeshComponent::RemoveImplementer(StaticMeshComponentImplementer);
 	verse::mesh_component::UnregisterDefaultImplementation("StaticMesh");
 
 	FOriginConnectorRegistry::Unregister(PresentationOriginClass);

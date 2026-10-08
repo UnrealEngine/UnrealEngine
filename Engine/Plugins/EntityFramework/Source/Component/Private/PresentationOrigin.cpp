@@ -27,8 +27,7 @@ namespace
 	// mesh_component -> its render impl, or nullptr.
 	FMeshEntityComponentImpl* MeshImplFromComponent(mesh_component* Mesh)
 	{
-		IPrimitiveComponent* Prim = Mesh ? Mesh->GetPrimitiveComponentInterface() : nullptr;
-		return static_cast<FMeshEntityComponentImpl*>(Prim);
+		return Mesh ? Mesh->GetImplementationAs<FMeshEntityComponentImpl>() : nullptr;
 	}
 }
 

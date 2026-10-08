@@ -43,7 +43,7 @@ FEntitySkinnedAssetImplFragment::FEntitySkinnedAssetImplFragment(TNotNull<verse:
 FMeshEntityComponentImpl_Skinned* FEntitySkinnedAssetImplFragment::GetImplementation() const
 {
 	verse::mesh_component* Owner = OwnerComponent.Get();
-	return Owner ? static_cast<FMeshEntityComponentImpl_Skinned*>(Owner->GetSkinnedMeshComponentInterface()) : nullptr;
+	return Owner ? Owner->GetImplementationAs<FMeshEntityComponentImpl_Skinned>() : nullptr;
 }
 
 FEntitySkinnedAssetFragment::FEntitySkinnedAssetFragment(TNotNull<const USkinnedAsset*> InAsset)
@@ -599,10 +599,9 @@ void FMeshEntityComponentImpl_Skinned::SignalOutputFinalized(const UE::UAF::FMod
 			// Resolve the current render impl from the owner; never touch a stale impl pointer (the impl can
 			// be reset/replaced while the owner stays alive).
 			verse::mesh_component* Owner = WeakOwner.Get();
-			IPrimitiveComponent* Prim = Owner ? Owner->GetPrimitiveComponentInterface() : nullptr;
-			if (Prim)
+			if (FMeshEntityComponentImpl* MeshImpl = Owner ? Owner->GetImplementationAs<FMeshEntityComponentImpl>() : nullptr)
 			{
-				static_cast<FMeshEntityComponentImpl*>(Prim)->SignalRenderProxyUpdate();
+				MeshImpl->SignalRenderProxyUpdate();
 			}
 		})
 	);

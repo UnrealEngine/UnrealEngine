@@ -17,7 +17,7 @@ void FEntityWorldTransformModuleComponent::SetMeshImpl(FMeshEntityComponentImpl_
 void FEntityWorldTransformModuleComponent::OnBeginExecution(float InDeltaTime)
 {
 	verse::mesh_component* Owner = OwnerComponent.Get();
-	const IPrimitiveComponent* Prim = Owner ? Owner->GetPrimitiveComponentInterface() : nullptr;
+	const IPrimitiveComponent* Prim = Owner ? Owner->GetImplementationAs<FMeshEntityComponentImpl>() : nullptr;
 	if (Prim)
 	{
 		GetModuleInstance().GetOrAddComponent<FUAFMeshTransformComponent>().SetMeshTransform(Prim->GetTransform());
