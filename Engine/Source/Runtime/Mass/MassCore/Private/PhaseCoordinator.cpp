@@ -13,6 +13,7 @@
 #include "Mass/TestableEnsures.h"
 #include "MassLogging.h"
 #include "Misc/StringOutputDevice.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Templates/UnrealTemplate.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/IConsoleManager.h"
@@ -1599,6 +1600,7 @@ void FPhaseCoordinator::ExecutePhaseInternal(const FPhaseHandle Phase, const flo
 		DriverQueue = CurrentThread;
 	}
 
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Mass);
 	SCOPE_CYCLE_COUNTER(STAT_Mass_PhaseExecute);
 	SCOPE_CYCLE_COUNTER(STAT_Mass_Total);
 
