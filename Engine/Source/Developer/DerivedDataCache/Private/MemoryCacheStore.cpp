@@ -38,23 +38,23 @@ public:
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete) final;
+		FOnCacheStorePutComplete&& OnComplete) final;
 	void Get(
 		TConstArrayView<FCacheGetRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete) final;
+		FOnCacheStoreGetComplete&& OnComplete) final;
 	void PutValue(
 		TConstArrayView<FCachePutValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete) final;
+		FOnCacheStorePutValueComplete&& OnComplete) final;
 	void GetValue(
 		TConstArrayView<FCacheGetValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete) final;
+		FOnCacheStoreGetValueComplete&& OnComplete) final;
 	void GetChunks(
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete) final;
+		FOnCacheStoreGetChunkComplete&& OnComplete) final;
 
 	ICacheStoreOwner& GetOwner() const final { return StoreOwner; }
 	FCacheStoreIndex GetIndex() const final { return StoreIndex; }
@@ -77,7 +77,6 @@ private:
 	FSharedString Name;
 
 	ICacheStoreOwner& StoreOwner;
-	ICacheStoreStats* StoreStats = nullptr;
 	FCacheStoreIndex StoreIndex;
 
 	/** Set of records in this cache. */
@@ -155,21 +154,13 @@ FMemoryCacheStore::FMemoryCacheStore(
 		Flags |= ECacheStoreFlags::StopGetStore;
 	}
 	StoreIndex = StoreOwner.Add(Name, this, Flags);
-
-	if (!Config::HasFlag(InConfig, TEXTVIEW("NoStats")))
-	{
-		StoreStats = StoreOwner.CreateStats(StoreIndex, Flags, TEXTVIEW("Memory"), Name);
-	}
+	StoreOwner.GetStoreStats(StoreIndex).SetType(TEXTVIEW("Memory"));
 }
 
 FMemoryCacheStore::~FMemoryCacheStore()
 {
 	bShuttingDown = true;
 	Disable();
-	if (StoreStats)
-	{
-		StoreOwner.DestroyStats(StoreIndex, StoreStats);
-	}
 }
 
 void FMemoryCacheStore::Disable()
@@ -185,7 +176,7 @@ void FMemoryCacheStore::Disable()
 void FMemoryCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutComplete&& OnComplete)
+	FOnCacheStorePutComplete&& OnComplete)
 {
 	if (bDisabled)
 	{
@@ -196,29 +187,15 @@ void FMemoryCacheStore::Put(
 	{
 		FCacheRecord ResponseRecord = Request.Record;
 		EStatus Status = EStatus::Error;
+		FRequestStats RequestStats;
 		ON_SCOPE_EXIT
 		{
-			OnComplete({Request.Name, ApplySkipPolicy(ResponseRecord, Request.Policy), Request.UserData, Status});
+			OnComplete({Request.Name, ApplySkipPolicy(ResponseRecord, Request.Policy), Request.UserData, Status}, MoveTemp(RequestStats));
 		};
 
 		const FCacheRecord& Record = Request.Record;
 		const FCacheKey& Key = Record.GetKey();
 		const TConstArrayView<FValueWithId> Values = Record.GetValues();
-
-		FRequestStats RequestStats;
-		RequestStats.Name = Request.Name;
-		RequestStats.Bucket = Key.Bucket;
-		RequestStats.Type = ERequestType::Record;
-		RequestStats.Op = ERequestOp::Put;
-		ON_SCOPE_EXIT
-		{
-			RequestStats.Latency = RequestStats.EndTime - RequestStats.StartTime;
-			RequestStats.Status = Status;
-			if (StoreStats)
-			{
-				StoreStats->AddRequest(RequestStats);
-			}
-		};
 
 		FRequestTimer RequestTimer(RequestStats);
 
@@ -383,7 +360,7 @@ void FMemoryCacheStore::Put(
 void FMemoryCacheStore::Get(
 	const TConstArrayView<FCacheGetRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetComplete&& OnComplete)
+	FOnCacheStoreGetComplete&& OnComplete)
 {
 	if (bDisabled)
 	{
@@ -398,20 +375,6 @@ void FMemoryCacheStore::Get(
 		EStatus Status = EStatus::Error;
 
 		FRequestStats RequestStats;
-		RequestStats.Name = Request.Name;
-		RequestStats.Bucket = Key.Bucket;
-		RequestStats.Type = ERequestType::Record;
-		RequestStats.Op = ERequestOp::Get;
-		ON_SCOPE_EXIT
-		{
-			RequestStats.Latency = RequestStats.EndTime - RequestStats.StartTime;
-			RequestStats.Status = Status;
-			if (StoreStats)
-			{
-				StoreStats->AddRequest(RequestStats);
-			}
-		};
-
 		FRequestTimer RequestTimer(RequestStats);
 
 		if (FReadScopeLock ScopeLock(SynchronizationObject); const FCacheRecordComponents* FoundComponents = CacheRecords.Find(Key))
@@ -466,7 +429,8 @@ void FMemoryCacheStore::Get(
 			}
 		}
 
-		OnComplete({Request.Name, Builder.Build(), Request.UserData, Status});
+		RequestTimer.Stop();
+		OnComplete({Request.Name, Builder.Build(), Request.UserData, Status}, MoveTemp(RequestStats));
 	}
 }
 
@@ -485,7 +449,7 @@ void FMemoryCacheStore::Delete(const FCacheKey& Key, const FSharedString& DebugN
 void FMemoryCacheStore::PutValue(
 	const TConstArrayView<FCachePutValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutValueComplete&& OnComplete)
+	FOnCacheStorePutValueComplete&& OnComplete)
 {
 	if (bDisabled)
 	{
@@ -496,28 +460,14 @@ void FMemoryCacheStore::PutValue(
 	{
 		FValue ResponseValue = Request.Value;
 		EStatus Status = EStatus::Error;
+		FRequestStats RequestStats;
 		ON_SCOPE_EXIT
 		{
-			OnComplete({Request.Name, Request.Key, ApplySkipPolicy(ResponseValue, Request.Policy), Request.UserData, Status});
+			OnComplete({Request.Name, Request.Key, ApplySkipPolicy(ResponseValue, Request.Policy), Request.UserData, Status}, MoveTemp(RequestStats));
 		};
 
 		const FCacheKey& Key = Request.Key;
 		const FValue& Value = Request.Value;
-
-		FRequestStats RequestStats;
-		RequestStats.Name = Request.Name;
-		RequestStats.Bucket = Key.Bucket;
-		RequestStats.Type = ERequestType::Value;
-		RequestStats.Op = ERequestOp::Put;
-		ON_SCOPE_EXIT
-		{
-			RequestStats.Latency = RequestStats.EndTime - RequestStats.StartTime;
-			RequestStats.Status = Status;
-			if (StoreStats)
-			{
-				StoreStats->AddRequest(RequestStats);
-			}
-		};
 
 		FRequestTimer RequestTimer(RequestStats);
 
@@ -572,7 +522,7 @@ void FMemoryCacheStore::PutValue(
 void FMemoryCacheStore::GetValue(
 	const TConstArrayView<FCacheGetValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetValueComplete&& OnComplete)
+	FOnCacheStoreGetValueComplete&& OnComplete)
 {
 	if (bDisabled)
 	{
@@ -588,20 +538,6 @@ void FMemoryCacheStore::GetValue(
 		EStatus Status = EStatus::Error;
 
 		FRequestStats RequestStats;
-		RequestStats.Name = Request.Name;
-		RequestStats.Bucket = Key.Bucket;
-		RequestStats.Type = ERequestType::Value;
-		RequestStats.Op = ERequestOp::Get;
-		ON_SCOPE_EXIT
-		{
-			RequestStats.Latency = RequestStats.EndTime - RequestStats.StartTime;
-			RequestStats.Status = Status;
-			if (StoreStats)
-			{
-				StoreStats->AddRequest(RequestStats);
-			}
-		};
-
 		FRequestTimer RequestTimer(RequestStats);
 
 		if (bExistsOnly && bCanBeDisabled)
@@ -616,7 +552,8 @@ void FMemoryCacheStore::GetValue(
 		RequestStats.AddLogicalRead(Value);
 		RequestStats.Sizes.PhysicalRead += Value.GetData().GetCompressedSize();
 
-		OnComplete({Request.Name, Request.Key, MoveTemp(Value), Request.UserData, Status});
+		RequestTimer.Stop();
+		OnComplete({Request.Name, Request.Key, MoveTemp(Value), Request.UserData, Status}, MoveTemp(RequestStats));
 	}
 }
 
@@ -634,7 +571,7 @@ void FMemoryCacheStore::DeleteValue(const FCacheKey& Key, const FSharedString& D
 void FMemoryCacheStore::GetChunks(
 	const TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetChunkComplete&& OnComplete)
+	FOnCacheStoreGetChunkComplete&& OnComplete)
 {
 	if (bDisabled)
 	{
@@ -649,19 +586,6 @@ void FMemoryCacheStore::GetChunks(
 	for (const FCacheGetChunkRequest& Request : Requests)
 	{
 		FRequestStats RequestStats;
-		RequestStats.Name = Request.Name;
-		RequestStats.Bucket = Request.Key.Bucket;
-		RequestStats.Type = Request.Id.IsNull() ? ERequestType::Value : ERequestType::Record;
-		RequestStats.Op = ERequestOp::GetChunk;
-		ON_SCOPE_EXIT
-		{
-			RequestStats.Latency = RequestStats.EndTime - RequestStats.StartTime;
-			if (StoreStats)
-			{
-				StoreStats->AddRequest(RequestStats);
-			}
-		};
-
 		FRequestTimer RequestTimer(RequestStats);
 
 		bool bProcessHit = false;
@@ -719,14 +643,14 @@ void FMemoryCacheStore::GetChunks(
 				RequestStats.Sizes.LogicalRead += Buffer.GetSize();
 			}
 			const EStatus Status = bExistsOnly || Buffer ? EStatus::Ok : EStatus::Error;
-			RequestStats.Status = Status;
+			RequestTimer.Stop();
 			OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset,
-				RawSize, Value.GetRawHash(), MoveTemp(Buffer), Request.UserData, Status});
+				RawSize, Value.GetRawHash(), MoveTemp(Buffer), Request.UserData, Status}, MoveTemp(RequestStats));
 		}
 		else
 		{
-			RequestStats.Status = EStatus::Error;
-			OnComplete(Request.MakeResponse(EStatus::Error));
+			RequestTimer.Stop();
+			OnComplete(Request.MakeResponse(EStatus::Error), MoveTemp(RequestStats));
 		}
 	}
 }

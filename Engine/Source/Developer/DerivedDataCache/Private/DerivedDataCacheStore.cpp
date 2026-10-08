@@ -198,13 +198,6 @@ FCacheStoreRequestTimer::FCacheStoreRequestTimer(FCacheStoreRequestStats& OutSta
 {
 }
 
-FCacheStoreRequestTimer::FCacheStoreRequestTimer(FCacheStoreFullRequestStats& OutStats)
-	: Stats(OutStats)
-	, FullStats(&OutStats)
-	, StartTime(FMonotonicTimePoint::Now())
-{
-}
-
 void FCacheStoreRequestTimer::Stop()
 {
 	if (StartTime.IsInfinity())
@@ -215,11 +208,6 @@ void FCacheStoreRequestTimer::Stop()
 	const bool bIsInGameThread = IsInGameThread();
 	TUniqueLock Lock(Stats.Mutex.Get());
 	(bIsInGameThread ? Stats.MainThreadTime : Stats.OtherThreadTime) += EndTime - StartTime;
-	if (FullStats)
-	{
-		FullStats->StartTime = FMath::Min(FullStats->StartTime, StartTime);
-		FullStats->EndTime = FMath::Max(FullStats->EndTime, EndTime);
-	}
 	StartTime = FMonotonicTimePoint::Infinity();
 }
 
@@ -229,6 +217,14 @@ void FCacheStoreRequestStats::AddLatency(const FMonotonicTimeSpan InLatency)
 	{
 		Latency = InLatency;
 	}
+}
+
+void FCacheStoreRequestStats::Append(const FCacheStoreRequestStats& Other)
+{
+	Sizes += Other.Sizes;
+	AddLatency(Other.Latency);
+	MainThreadTime += Other.MainThreadTime;
+	OtherThreadTime += Other.OtherThreadTime;
 }
 
 void FCacheStoreRequestStats::AddLogicalRead(const FCacheRecord& Record)

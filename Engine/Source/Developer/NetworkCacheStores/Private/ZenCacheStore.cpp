@@ -178,27 +178,27 @@ public:
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete = FOnCachePutComplete()) final;
+		FOnCacheStorePutComplete&& OnComplete = FOnCacheStorePutComplete()) final;
 
 	void Get(
 		TConstArrayView<FCacheGetRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete) final;
+		FOnCacheStoreGetComplete&& OnComplete) final;
 
 	void PutValue(
 		TConstArrayView<FCachePutValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete = FOnCachePutValueComplete()) final;
+		FOnCacheStorePutValueComplete&& OnComplete = FOnCacheStorePutValueComplete()) final;
 
 	void GetValue(
 		TConstArrayView<FCacheGetValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete = FOnCacheGetValueComplete()) final;
+		FOnCacheStoreGetValueComplete&& OnComplete = FOnCacheStoreGetValueComplete()) final;
 
 	void GetChunks(
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete) final;
+		FOnCacheStoreGetChunkComplete&& OnComplete) final;
 
 	ICacheStoreOwner& GetOwner() const final { return StoreOwner; }
 	FCacheStoreIndex GetIndex() const final { return StoreIndex; }
@@ -240,13 +240,8 @@ private:
 	template <typename RequestType>
 	struct TRequestWithStats;
 
-	template <typename OutContainerType, typename InContainerType, typename BucketAccessorType, typename RequestTypeAccessorType>
-	static void StartRequests(
-		OutContainerType& Out,
-		const InContainerType& In,
-		BucketAccessorType BucketAccessor,
-		RequestTypeAccessorType TypeAccessor,
-		const ERequestOp Op);
+	template <typename OutContainerType, typename InContainerType>
+	static void StartRequests(OutContainerType& Out, const InContainerType& In);
 
 	[[nodiscard]] bool ValidateAndPrepareReceivedValue(
 		FStringView Name,
@@ -311,36 +306,21 @@ struct FZenCacheStore::TRequestWithStats
 	{
 	}
 
-	void EndRequest(FZenCacheStore& Outer, const EStatus Status) const
+	/** Ends the request and returns its stats to report with its response. */
+	[[nodiscard]] FRequestStats EndRequest(FZenCacheStore& Outer) const
 	{
-		{
-			TUniqueLock Lock(Stats.Mutex.Get());
-			Stats.EndTime = FMonotonicTimePoint::Now();
-			Stats.Status = Status;
-		}
-		Outer.StoreStats->AddRequest(Stats);
 		Outer.PerformanceEvaluationTracker.AddLatency(Stats.Latency);
+		return MoveTemp(Stats);
 	}
 };
 
-template <typename OutContainerType, typename InContainerType, typename BucketAccessorType, typename RequestTypeAccessorType>
-void FZenCacheStore::StartRequests(
-	OutContainerType& Out,
-	const InContainerType& In,
-	BucketAccessorType BucketAccessor,
-	RequestTypeAccessorType TypeAccessor,
-	const ERequestOp Op)
+template <typename OutContainerType, typename InContainerType>
+void FZenCacheStore::StartRequests(OutContainerType& Out, const InContainerType& In)
 {
-	const FMonotonicTimePoint Now = FMonotonicTimePoint::Now();
 	Out.Reserve(In.Num());
 	for (const auto& Request : In)
 	{
-		auto& RequestWithStats = Out[Out.Emplace(Request)];
-		RequestWithStats.Stats.Name = Request.Name;
-		RequestWithStats.Stats.Bucket = BucketAccessor(Request);
-		RequestWithStats.Stats.Type = TypeAccessor(Request);
-		RequestWithStats.Stats.Op = Op;
-		RequestWithStats.Stats.StartTime = Now;
+		Out.Emplace(Request);
 	}
 }
 
@@ -429,13 +409,12 @@ public:
 	FPutOp(FZenCacheStore& InCacheStore,
 		IRequestOwner& InOwner,
 		const TConstArrayView<FCachePutRequest> InRequests,
-		FOnCachePutComplete&& InOnComplete)
+		FOnCacheStorePutComplete&& InOnComplete)
 		: CacheStore(InCacheStore)
 		, Owner(InOwner)
 		, OnComplete(MoveTemp(InOnComplete))
 	{
-		StartRequests(Requests, InRequests, [](const FCachePutRequest& Request) { return Request.Record.GetKey().Bucket; },
-			[](auto&) { return ERequestType::Record; }, ERequestOp::Put);
+		StartRequests(Requests, InRequests);
 		Batches = TBatchView<const TRequestWithStats<FCachePutRequest>>(Requests,
 			[this](const TRequestWithStats<FCachePutRequest>& NextRequest) { return BatchGroupingFilter(NextRequest.Request); });
 		TRACE_COUNTER_ADD(ZenDDC_Put, int64(Requests.Num()));
@@ -642,8 +621,7 @@ private:
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Ok);
-		OnComplete(MoveTemp(Response));
+		OnComplete(MoveTemp(Response), RequestWithStats.EndRequest(CacheStore));
 	}
 
 	void OnMiss(const TRequestWithStats<FCachePutRequest>& RequestWithStats, FCbObject&& DetailsObject)
@@ -662,8 +640,7 @@ private:
 		}
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Error);
-		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error));
+		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error), RequestWithStats.EndRequest(CacheStore));
 	}
 
 	void OnCanceled(const TRequestWithStats<FCachePutRequest>& RequestWithStats)
@@ -673,8 +650,7 @@ private:
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Canceled);
-		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Canceled));
+		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Canceled), RequestWithStats.EndRequest(CacheStore));
 	}
 
 	void ForwardAsGet(const TRequestWithStats<FCachePutRequest>& RequestWithStats);
@@ -684,7 +660,7 @@ private:
 	TArray<TRequestWithStats<FCachePutRequest>, TInlineAllocator<1>> Requests;
 	uint64 BatchSize = 0;
 	TBatchView<const TRequestWithStats<FCachePutRequest>> Batches;
-	FOnCachePutComplete OnComplete;
+	FOnCacheStorePutComplete OnComplete;
 };
 
 class FZenCacheStore::FGetOp final : public FRefCountedObject
@@ -693,13 +669,12 @@ public:
 	FGetOp(FZenCacheStore& InCacheStore,
 		IRequestOwner& InOwner,
 		const TConstArrayView<FCacheGetRequest> InRequests,
-		FOnCacheGetComplete&& InOnComplete)
+		FOnCacheStoreGetComplete&& InOnComplete)
 		: CacheStore(InCacheStore)
 		, Owner(InOwner)
 		, OnComplete(MoveTemp(InOnComplete))
 	{
-		StartRequests(Requests, InRequests, [](const FCacheGetRequest& Request) { return Request.Key.Bucket; },
-			[](auto&) { return ERequestType::Record; }, ERequestOp::Get);
+		StartRequests(Requests, InRequests);
 		TRACE_COUNTER_ADD(ZenDDC_Get, int64(Requests.Num()));
 		TRACE_COUNTER_ADD(ZenDDC_CacheRecordRequestCountInFlight, int64(Requests.Num()));
 	}
@@ -871,8 +846,7 @@ private:
 			{
 				// End immediately with error and no record
 				RequestTimer.Stop();
-				RequestWithStats.EndRequest(CacheStore, EStatus::Error);
-				OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error));
+				OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error), RequestWithStats.EndRequest(CacheStore));
 				return;
 			}
 		}
@@ -884,11 +858,11 @@ private:
 		}
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, Status);
 
 		TRACE_COUNTER_INCREMENT(ZenDDC_GetHit);
 		TRACE_COUNTER_ADD(ZenDDC_BytesReceived, int64(RequestWithStats.Stats.Sizes.PhysicalRead));
-		OnComplete({RequestWithStats.Request.Name, RecordBuilder.Build(), RequestWithStats.Request.UserData, Status});
+		OnComplete({RequestWithStats.Request.Name, RecordBuilder.Build(), RequestWithStats.Request.UserData, Status},
+			RequestWithStats.EndRequest(CacheStore));
 	}
 
 	void OnMiss(const TRequestWithStats<FCacheGetRequest>& RequestWithStats)
@@ -898,8 +872,7 @@ private:
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Error);
-		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error));
+		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error), RequestWithStats.EndRequest(CacheStore));
 	}
 
 	void OnCanceled(const TRequestWithStats<FCacheGetRequest>& RequestWithStats)
@@ -909,14 +882,13 @@ private:
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Canceled);
-		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Canceled));
+		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Canceled), RequestWithStats.EndRequest(CacheStore));
 	}
 
 	FZenCacheStore& CacheStore;
 	IRequestOwner& Owner;
 	TArray<TRequestWithStats<FCacheGetRequest>, TInlineAllocator<1>> Requests;
-	FOnCacheGetComplete OnComplete;
+	FOnCacheStoreGetComplete OnComplete;
 };
 
 class FZenCacheStore::FPutValueOp final : public FRefCountedObject
@@ -925,13 +897,12 @@ public:
 	FPutValueOp(FZenCacheStore& InCacheStore,
 		IRequestOwner& InOwner,
 		const TConstArrayView<FCachePutValueRequest> InRequests,
-		FOnCachePutValueComplete&& InOnComplete)
+		FOnCacheStorePutValueComplete&& InOnComplete)
 		: CacheStore(InCacheStore)
 		, Owner(InOwner)
 		, OnComplete(MoveTemp(InOnComplete))
 	{
-		StartRequests(Requests, InRequests, [](const FCachePutValueRequest& Request) { return Request.Key.Bucket; },
-			[](auto&) { return ERequestType::Value; }, ERequestOp::Put);
+		StartRequests(Requests, InRequests);
 		TRACE_COUNTER_ADD(ZenDDC_Put, int64(Requests.Num()));
 		Batches = TBatchView<const TRequestWithStats<FCachePutValueRequest>>(Requests,
 			[this](const TRequestWithStats<FCachePutValueRequest>& NextRequest) { return BatchGroupingFilter(NextRequest.Request); });
@@ -1097,8 +1068,7 @@ private:
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Ok);
-		OnComplete(MoveTemp(Response));
+		OnComplete(MoveTemp(Response), RequestWithStats.EndRequest(CacheStore));
 	}
 
 	void OnMiss(const TRequestWithStats<FCachePutValueRequest>& RequestWithStats, FCbObjectView DetailsObjectView)
@@ -1117,8 +1087,7 @@ private:
 		}
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Error);
-		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error));
+		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error), RequestWithStats.EndRequest(CacheStore));
 	}
 
 	void OnCanceled(const TRequestWithStats<FCachePutValueRequest>& RequestWithStats)
@@ -1128,8 +1097,7 @@ private:
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Canceled);
-		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Canceled));
+		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Canceled), RequestWithStats.EndRequest(CacheStore));
 	}
 
 	void ForwardAsGet(const TRequestWithStats<FCachePutValueRequest>& RequestWithStats);
@@ -1139,7 +1107,7 @@ private:
 	TArray<TRequestWithStats<FCachePutValueRequest>, TInlineAllocator<1>> Requests;
 	uint64 BatchSize = 0;
 	TBatchView<const TRequestWithStats<FCachePutValueRequest>> Batches;
-	FOnCachePutValueComplete OnComplete;
+	FOnCacheStorePutValueComplete OnComplete;
 };
 
 class FZenCacheStore::FGetValueOp final : public FRefCountedObject
@@ -1148,13 +1116,12 @@ public:
 	FGetValueOp(FZenCacheStore& InCacheStore,
 		IRequestOwner& InOwner,
 		const TConstArrayView<FCacheGetValueRequest> InRequests,
-		FOnCacheGetValueComplete&& InOnComplete)
+		FOnCacheStoreGetValueComplete&& InOnComplete)
 		: CacheStore(InCacheStore)
 		, Owner(InOwner)
 		, OnComplete(MoveTemp(InOnComplete))
 	{
-		StartRequests(Requests, InRequests, [](const FCacheGetValueRequest& Request) { return Request.Key.Bucket; },
-			[](auto&) { return ERequestType::Value; }, ERequestOp::Get);
+		StartRequests(Requests, InRequests);
 		TRACE_COUNTER_ADD(ZenDDC_Get, (int64)Requests.Num());
 		TRACE_COUNTER_ADD(ZenDDC_CacheRecordRequestCountInFlight, int64(Requests.Num()));
 	}
@@ -1303,8 +1270,7 @@ private:
 		{
 			// End immediately with error and no value
 			RequestTimer.Stop();
-			RequestWithStats.EndRequest(CacheStore, EStatus::Error);
-			OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error));
+			OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error), RequestWithStats.EndRequest(CacheStore));
 			return;
 		}
 
@@ -1312,11 +1278,11 @@ private:
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Ok);
 
 		TRACE_COUNTER_INCREMENT(ZenDDC_GetHit);
 		TRACE_COUNTER_ADD(ZenDDC_BytesReceived, int64(RequestWithStats.Stats.Sizes.PhysicalRead));
-		OnComplete({RequestWithStats.Request.Name, RequestWithStats.Request.Key, MoveTemp(Value), RequestWithStats.Request.UserData, EStatus::Ok});
+		OnComplete({RequestWithStats.Request.Name, RequestWithStats.Request.Key, MoveTemp(Value), RequestWithStats.Request.UserData, EStatus::Ok},
+			RequestWithStats.EndRequest(CacheStore));
 	};
 
 	void OnMiss(const TRequestWithStats<FCacheGetValueRequest>& RequestWithStats)
@@ -1326,8 +1292,7 @@ private:
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Error);
-		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error));
+		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Error), RequestWithStats.EndRequest(CacheStore));
 	};
 
 	void OnCanceled(const TRequestWithStats<FCacheGetValueRequest>& RequestWithStats)
@@ -1337,14 +1302,13 @@ private:
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Canceled);
-		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Canceled));
+		OnComplete(RequestWithStats.Request.MakeResponse(EStatus::Canceled), RequestWithStats.EndRequest(CacheStore));
 	};
 
 	FZenCacheStore& CacheStore;
 	IRequestOwner& Owner;
 	TArray<TRequestWithStats<FCacheGetValueRequest>, TInlineAllocator<1>> Requests;
-	FOnCacheGetValueComplete OnComplete;
+	FOnCacheStoreGetValueComplete OnComplete;
 };
 
 class FZenCacheStore::FGetChunksOp final : public FRefCountedObject
@@ -1353,14 +1317,12 @@ public:
 	FGetChunksOp(FZenCacheStore& InCacheStore,
 		IRequestOwner& InOwner,
 		const TConstArrayView<FCacheGetChunkRequest> InRequests,
-		FOnCacheGetChunkComplete&& InOnComplete)
+		FOnCacheStoreGetChunkComplete&& InOnComplete)
 		: CacheStore(InCacheStore)
 		, Owner(InOwner)
 		, OnComplete(MoveTemp(InOnComplete))
 	{
-		StartRequests(Requests, InRequests, [](const FCacheGetChunkRequest& Request) { return Request.Key.Bucket; },
-			[](const FCacheGetChunkRequest& Request) { return Request.Id.IsNull() ? ERequestType::Value : ERequestType::Record; },
-			ERequestOp::GetChunk);
+		StartRequests(Requests, InRequests);
 		Algo::StableSortBy(Requests, &TRequestWithStats<FCacheGetChunkRequest>::Request, TChunkLess());
 		TRACE_COUNTER_ADD(ZenDDC_Get, int64(Requests.Num()));
 		TRACE_COUNTER_ADD(ZenDDC_ChunkRequestCountInFlight, int64(Requests.Num()));
@@ -1537,12 +1499,11 @@ private:
 		RequestWithStats.Stats.Sizes.PhysicalRead += RequestedBytes.GetSize();
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Ok);
 
 		TRACE_COUNTER_INCREMENT(ZenDDC_GetHit);
 		TRACE_COUNTER_ADD(ZenDDC_BytesReceived, int64(RequestWithStats.Stats.Sizes.PhysicalRead));
 		OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset,
-			RawSize, MoveTemp(RawHash), MoveTemp(RequestedBytes), Request.UserData, EStatus::Ok});
+			RawSize, MoveTemp(RawHash), MoveTemp(RequestedBytes), Request.UserData, EStatus::Ok}, RequestWithStats.EndRequest(CacheStore));
 	};
 
 	void OnMiss(const TRequestWithStats<FCacheGetChunkRequest>& RequestWithStats)
@@ -1553,8 +1514,7 @@ private:
 			*CacheStore.GetName(), *WriteToString<16>(Request.Id), *WriteToString<96>(Request.Key), *Request.Name);
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Error);
-		OnComplete(Request.MakeResponse(EStatus::Error));
+		OnComplete(Request.MakeResponse(EStatus::Error), RequestWithStats.EndRequest(CacheStore));
 	};
 
 	void OnCanceled(const TRequestWithStats<FCacheGetChunkRequest>& RequestWithStats)
@@ -1565,14 +1525,13 @@ private:
 			*CacheStore.GetName(), *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 
 		RequestTimer.Stop();
-		RequestWithStats.EndRequest(CacheStore, EStatus::Canceled);
-		OnComplete(Request.MakeResponse(EStatus::Canceled));
+		OnComplete(Request.MakeResponse(EStatus::Canceled), RequestWithStats.EndRequest(CacheStore));
 	};
 
 	FZenCacheStore& CacheStore;
 	IRequestOwner& Owner;
 	TArray<TRequestWithStats<FCacheGetChunkRequest>, TInlineAllocator<1>> Requests;
-	FOnCacheGetChunkComplete OnComplete;
+	FOnCacheStoreGetChunkComplete OnComplete;
 };
 
 void FZenCacheStore::FPutOp::ForwardAsGet(const TRequestWithStats<FCachePutRequest>& RequestWithStats)
@@ -1580,7 +1539,7 @@ void FZenCacheStore::FPutOp::ForwardAsGet(const TRequestWithStats<FCachePutReque
 	const FCacheRecordPolicy Policy = RequestWithStats.Request.Policy.Transform([](ECachePolicy P) { return P | ECachePolicy::Query; });
 	const FCacheGetRequest Request[]{{RequestWithStats.Request.Name, RequestWithStats.Request.Record.GetKey(), Policy, RequestWithStats.Request.UserData}};
 	TRefCountPtr<FGetOp> GetOp = CacheStore.MakeAsyncOp<FGetOp>(CacheStore, Owner, MakeArrayView(Request),
-		[this, OpRef = TRefCountPtr<FPutOp>(this), &RequestWithStats](FCacheGetResponse&& Response)
+		[this, OpRef = TRefCountPtr<FPutOp>(this), &RequestWithStats](FCacheGetResponse&& Response, FRequestStats&& GetStats)
 		{
 			// A put of a partial record will lead to Error if the returned record is partial.
 			// Convert Error to Ok if this was a put of a partial record.
@@ -1594,8 +1553,9 @@ void FZenCacheStore::FPutOp::ForwardAsGet(const TRequestWithStats<FCachePutReque
 				Response.Status == EStatus::Canceled ? TEXT("failed with canceled request") : TEXT("failed"),
 				*WriteToString<96>(Response.Record.GetKey()), *Response.Name);
 
-			RequestWithStats.EndRequest(CacheStore, Response.Status);
-			OnComplete({Response.Name, Response.Record, Response.UserData, Response.Status});
+			FRequestStats Stats = RequestWithStats.EndRequest(CacheStore);
+			Stats.Append(GetStats);
+			OnComplete({Response.Name, Response.Record, Response.UserData, Response.Status}, MoveTemp(Stats));
 		});
 	GetOp->IssueRequests();
 }
@@ -1604,15 +1564,16 @@ void FZenCacheStore::FPutValueOp::ForwardAsGet(const TRequestWithStats<FCachePut
 {
 	const FCacheGetValueRequest Request[]{{RequestWithStats.Request.Name, RequestWithStats.Request.Key, RequestWithStats.Request.Policy | ECachePolicy::Query, RequestWithStats.Request.UserData}};
 	TRefCountPtr<FGetValueOp> GetValueOp = CacheStore.MakeAsyncOp<FGetValueOp>(CacheStore, Owner, MakeArrayView(Request),
-		[this, OpRef = TRefCountPtr<FPutValueOp>(this), &RequestWithStats](FCacheGetValueResponse&& Response)
+		[this, OpRef = TRefCountPtr<FPutValueOp>(this), &RequestWithStats](FCacheGetValueResponse&& Response, FRequestStats&& GetStats)
 		{
 			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put %ls for %ls from '%ls'", *CacheStore.GetName(),
 				Response.Status == EStatus::Ok ? TEXT("complete") :
 				Response.Status == EStatus::Canceled ? TEXT("failed with canceled request") : TEXT("failed"),
 				*WriteToString<96>(Response.Key), *Response.Name);
 
-			RequestWithStats.EndRequest(CacheStore, Response.Status);
-			OnComplete({Response.Name, Response.Key, Response.Value, Response.UserData, Response.Status});
+			FRequestStats Stats = RequestWithStats.EndRequest(CacheStore);
+			Stats.Append(GetStats);
+			OnComplete({Response.Name, Response.Key, Response.Value, Response.UserData, Response.Status}, MoveTemp(Stats));
 		});
 	GetValueOp->IssueRequests();
 }
@@ -1854,8 +1815,6 @@ FZenCacheStore::~FZenCacheStore()
 		Delay->Trigger();
 	}
 	PerformanceEvaluationRequestOwner.Cancel();
-
-	StoreOwner.DestroyStats(StoreIndex, StoreStats);
 }
 
 bool FZenCacheStore::ReadyWait(const FZenCacheStoreParams& Params)
@@ -2039,8 +1998,9 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 	}
 
 	StoreIndex = StoreOwner.Add(NodeName, this, Flags);
-	TStringBuilder<256> Path(InPlace, ZenService.GetInstance().GetPath(), TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
-	StoreStats = StoreOwner.CreateStats(StoreIndex, Flags, TEXT("Zen"), *Params.Name, Path);
+	StoreStats = &StoreOwner.GetStoreStats(StoreIndex);
+	StoreStats->SetType(TEXTVIEW("Zen"));
+	StoreStats->SetPath(WriteToString<256>(ZenService.GetInstance().GetPath(), TEXTVIEW(" ("), Namespace, TEXTVIEW(")")).ToView());
 	bTryEvaluatePerformance = !GIsBuildMachine && (DeactivateAtMs > 0.0f);
 
 	StoreStats->SetAttribute(TEXTVIEW("Namespace"), Namespace);
@@ -2299,7 +2259,7 @@ void FZenCacheStore::UpdateStatus()
 void FZenCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutComplete&& OnComplete)
+	FOnCacheStorePutComplete&& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ZenDDC::PutCachedRecord);
 	TRefCountPtr<FPutOp> PutOp = MakeAsyncOp<FPutOp>(*this, Owner, Requests, MoveTemp(OnComplete));
@@ -2309,7 +2269,7 @@ void FZenCacheStore::Put(
 void FZenCacheStore::Get(
 	const TConstArrayView<FCacheGetRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetComplete&& OnComplete)
+	FOnCacheStoreGetComplete&& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ZenDDC::GetCacheRecord);
 	TRefCountPtr<FGetOp> GetOp = MakeAsyncOp<FGetOp>(*this, Owner, Requests, MoveTemp(OnComplete));
@@ -2319,7 +2279,7 @@ void FZenCacheStore::Get(
 void FZenCacheStore::PutValue(
 	TConstArrayView<FCachePutValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutValueComplete&& OnComplete)
+	FOnCacheStorePutValueComplete&& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ZenDDC::PutValue);
 	TRefCountPtr<FPutValueOp> PutValueOp = MakeAsyncOp<FPutValueOp>(*this, Owner, Requests, MoveTemp(OnComplete));
@@ -2329,7 +2289,7 @@ void FZenCacheStore::PutValue(
 void FZenCacheStore::GetValue(
 	TConstArrayView<FCacheGetValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetValueComplete&& OnComplete)
+	FOnCacheStoreGetValueComplete&& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ZenDDC::GetValue);
 	TRefCountPtr<FGetValueOp> GetValueOp = MakeAsyncOp<FGetValueOp>(*this, Owner, Requests, MoveTemp(OnComplete));
@@ -2339,7 +2299,7 @@ void FZenCacheStore::GetValue(
 void FZenCacheStore::GetChunks(
 	TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetChunkComplete&& OnComplete)
+	FOnCacheStoreGetChunkComplete&& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ZenDDC::GetChunks);
 	TRefCountPtr<FGetChunksOp> GetChunksOp = MakeAsyncOp<FGetChunksOp>(*this, Owner, Requests, MoveTemp(OnComplete));

@@ -5,6 +5,7 @@
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
+#include "Containers/SharedString.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCacheStore.h"
 #include "Internationalization/Text.h"
@@ -133,14 +134,39 @@ public:
 #endif
 };
 
+/** Stats for one request processed by a cache store, framed by the owner around the stats that the cache store reported. */
+struct FCacheStoreFullRequestStats final : FCacheStoreRequestStats
+{
+	/** A name to identify this request for logging and profiling. An object path is typically sufficient. */
+	FSharedString Name;
+	/** Bucket that contains the data being accessed by this request. */
+	FCacheBucket Bucket;
+	/** Wall time at which the owner sent this request to the cache store. */
+	FMonotonicTimePoint StartTime;
+	/** Wall time at which the owner received the response to this request from the cache store. */
+	FMonotonicTimePoint EndTime;
+	/** The type of data that was accessed by this request. */
+	ECacheStoreRequestType Type = ECacheStoreRequestType::None;
+	/** The operation that was performed by this request. */
+	ECacheStoreRequestOp Op = ECacheStoreRequestOp::None;
+	/** The status with which this request completed. */
+	EStatus Status = EStatus::Ok;
+};
+
 class FCacheStoreStats final : public ICacheStoreStats
 {
 public:
-	FCacheStoreStats(FCacheStats& CacheStats, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path);
+	FCacheStoreStats(FCacheStats& CacheStats, ECacheStoreFlags Flags, const FSharedString& Name);
 
-	FString Type;
-	FString Name;
-	FString Path;
+	/** Sets the flags of the associated cache store. */
+	void SetFlags(ECacheStoreFlags Flags);
+
+	/** Adds stats for a single request that was processed by the associated cache store. */
+	void AddRequest(const FCacheStoreFullRequestStats& Stats);
+
+	FSharedString Type;
+	FSharedString Name;
+	FSharedString Path;
 	FText Status;
 	ECacheStoreFlags Flags = ECacheStoreFlags::None;
 	ECacheStoreStatusCode StatusCode = ECacheStoreStatusCode::None;
@@ -177,13 +203,10 @@ public:
 #endif
 
 private:
-	FStringView GetType() const final { return Type; }
-	FStringView GetName() const final { return Name; }
-	FStringView GetPath() const final { return Path; }
-	void SetFlags(ECacheStoreFlags Flags) final;
+	void SetType(const FSharedString& Type) final;
+	void SetPath(const FSharedString& Path) final;
 	void SetStatus(ECacheStoreStatusCode StatusCode, const FText& Status) final;
 	void SetAttribute(FStringView Key, FStringView Value) final;
-	void AddRequest(const FCacheStoreFullRequestStats& Stats) final;
 	void AddLatency(FMonotonicTimePoint StartTime, FMonotonicTimePoint EndTime, FMonotonicTimeSpan Latency) final;
 	double GetAverageLatency() final;
 	void SetTotalPhysicalSize(uint64 TotalPhysicalSize) final;

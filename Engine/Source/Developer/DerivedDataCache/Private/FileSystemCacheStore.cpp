@@ -863,23 +863,23 @@ private:
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete) final;
+		FOnCacheStorePutComplete&& OnComplete) final;
 	void Get(
 		TConstArrayView<FCacheGetRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete) final;
+		FOnCacheStoreGetComplete&& OnComplete) final;
 	void PutValue(
 		TConstArrayView<FCachePutValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete) final;
+		FOnCacheStorePutValueComplete&& OnComplete) final;
 	void GetValue(
 		TConstArrayView<FCacheGetValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete) final;
+		FOnCacheStoreGetValueComplete&& OnComplete) final;
 	void GetChunks(
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete) final;
+		FOnCacheStoreGetChunkComplete&& OnComplete) final;
 
 	ICacheStoreOwner& GetOwner() const final { return StoreOwner; }
 	FCacheStoreIndex GetIndex() const final { return StoreIndex; }
@@ -887,23 +887,23 @@ private:
 	void PutInternal(
 		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete);
+		FOnCacheStorePutComplete&& OnComplete);
 	void GetInternal(
 		TConstArrayView<FCacheGetRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete);
+		FOnCacheStoreGetComplete&& OnComplete);
 	void PutValueInternal(
 		TConstArrayView<FCachePutValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete);
+		FOnCacheStorePutValueComplete&& OnComplete);
 	void GetValueInternal(
 		TConstArrayView<FCacheGetValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete);
+		FOnCacheStoreGetValueComplete&& OnComplete);
 	void GetChunksInternal(
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete);
+		FOnCacheStoreGetChunkComplete&& OnComplete);
 
 private:
 	[[nodiscard]] FOptionalCacheRecord PutCacheRecord(FStringView Name, const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FRequestStats& Stats);
@@ -1262,10 +1262,9 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 	Flags |= bRemote ? ECacheStoreFlags::Remote : ECacheStoreFlags::Local;
 
 	StoreIndex = StoreOwner.Add({Params.CacheName}, this, Flags);
-	if (!Params.bDeleteOnly)
-	{
-		StoreStats = StoreOwner.CreateStats(StoreIndex, Flags, TEXTVIEW("File System"), Params.CacheName, CachePath);
-	}
+	StoreStats = &StoreOwner.GetStoreStats(StoreIndex);
+	StoreStats->SetType(TEXTVIEW("File System"));
+	StoreStats->SetPath({CachePath});
 
 	UpdateStatus();
 
@@ -1276,11 +1275,6 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 
 FFileSystemCacheStore::~FFileSystemCacheStore()
 {
-	if (StoreStats)
-	{
-		StoreOwner.DestroyStats(StoreIndex, StoreStats);
-	}
-
 	TUniqueLock Lock(ActiveStoresMutex);
 	ActiveStores.Remove(this);
 }
@@ -1529,10 +1523,10 @@ bool FFileSystemCacheStore::RunSpeedTest(
 void FFileSystemCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutComplete&& OnComplete)
+	FOnCacheStorePutComplete&& OnComplete)
 {
 	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
-		[this](TConstArrayView<FCachePutRequest> Requests, IRequestOwner& Owner, FOnCachePutComplete&& OnComplete)
+		[this](TConstArrayView<FCachePutRequest> Requests, IRequestOwner& Owner, FOnCacheStorePutComplete&& OnComplete)
 		{
 			PutInternal(Requests, Owner, MoveTemp(OnComplete));
 		});
@@ -1541,16 +1535,12 @@ void FFileSystemCacheStore::Put(
 void FFileSystemCacheStore::PutInternal(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutComplete&& OnComplete)
+	FOnCacheStorePutComplete&& OnComplete)
 {
 	for (const FCachePutRequest& Request : Requests)
 	{
 		FOptionalCacheRecord Record;
 		FRequestStats RequestStats;
-		RequestStats.Name = Request.Name;
-		RequestStats.Bucket = Request.Record.GetKey().Bucket;
-		RequestStats.Type = ERequestType::Record;
-		RequestStats.Op = ERequestOp::Put;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FileSystemDDC_Put);
 			TRACE_COUNTER_INCREMENT(FileSystemDDC_Put);
@@ -1567,23 +1557,21 @@ void FFileSystemCacheStore::PutInternal(
 			}
 		}
 		const EStatus Status = Record ? EStatus::Ok : EStatus::Error;
-		RequestStats.Status = Status;
-		StoreStats->AddRequest(RequestStats);
 		if (!Record)
 		{
 			Record = FCacheRecord(Request.Record.GetKey());
 		}
-		OnComplete({Request.Name, Record.Get(), Request.UserData, Status});
+		OnComplete({Request.Name, Record.Get(), Request.UserData, Status}, MoveTemp(RequestStats));
 	}
 }
 
 void FFileSystemCacheStore::Get(
 	const TConstArrayView<FCacheGetRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetComplete&& OnComplete)
+	FOnCacheStoreGetComplete&& OnComplete)
 {
 	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
-		[this](TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheGetComplete&& OnComplete)
+		[this](TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheStoreGetComplete&& OnComplete)
 		{
 			GetInternal(Requests, Owner, MoveTemp(OnComplete));
 		});
@@ -1592,17 +1580,13 @@ void FFileSystemCacheStore::Get(
 void FFileSystemCacheStore::GetInternal(
 	const TConstArrayView<FCacheGetRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetComplete&& OnComplete)
+	FOnCacheStoreGetComplete&& OnComplete)
 {
 	for (const FCacheGetRequest& Request : Requests)
 	{
 		EStatus Status = EStatus::Error;
 		FOptionalCacheRecord Record;
 		FRequestStats RequestStats;
-		RequestStats.Name = Request.Name;
-		RequestStats.Bucket = Request.Key.Bucket;
-		RequestStats.Type = ERequestType::Record;
-		RequestStats.Op = ERequestOp::Get;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FileSystemDDC_Get);
 			TRACE_COUNTER_INCREMENT(FileSystemDDC_Get);
@@ -1621,19 +1605,17 @@ void FFileSystemCacheStore::GetInternal(
 			}
 		}
 		RequestStats.AddLogicalRead(Record.Get());
-		RequestStats.Status = Status;
-		StoreStats->AddRequest(RequestStats);
-		OnComplete({Request.Name, MoveTemp(Record).Get(), Request.UserData, Status});
+		OnComplete({Request.Name, MoveTemp(Record).Get(), Request.UserData, Status}, MoveTemp(RequestStats));
 	}
 }
 
 void FFileSystemCacheStore::PutValue(
 	const TConstArrayView<FCachePutValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutValueComplete&& OnComplete)
+	FOnCacheStorePutValueComplete&& OnComplete)
 {
 	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
-		[this](TConstArrayView<FCachePutValueRequest> Requests, IRequestOwner& Owner, FOnCachePutValueComplete&& OnComplete)
+		[this](TConstArrayView<FCachePutValueRequest> Requests, IRequestOwner& Owner, FOnCacheStorePutValueComplete&& OnComplete)
 		{
 			PutValueInternal(Requests, Owner, MoveTemp(OnComplete));
 		});
@@ -1642,16 +1624,12 @@ void FFileSystemCacheStore::PutValue(
 void FFileSystemCacheStore::PutValueInternal(
 	const TConstArrayView<FCachePutValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutValueComplete&& OnComplete)
+	FOnCacheStorePutValueComplete&& OnComplete)
 {
 	for (const FCachePutValueRequest& Request : Requests)
 	{
 		TOptional<FValue> Value;
 		FRequestStats RequestStats;
-		RequestStats.Name = Request.Name;
-		RequestStats.Bucket = Request.Key.Bucket;
-		RequestStats.Type = ERequestType::Value;
-		RequestStats.Op = ERequestOp::Put;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FileSystemDDC_PutValue);
 			TRACE_COUNTER_INCREMENT(FileSystemDDC_Put);
@@ -1668,19 +1646,17 @@ void FFileSystemCacheStore::PutValueInternal(
 			}
 		}
 		const EStatus Status = Value ? EStatus::Ok : EStatus::Error;
-		RequestStats.Status = Status;
-		StoreStats->AddRequest(RequestStats);
-		OnComplete({Request.Name, Request.Key, Value.Get({}), Request.UserData, Status});
+		OnComplete({Request.Name, Request.Key, Value.Get({}), Request.UserData, Status}, MoveTemp(RequestStats));
 	}
 }
 
 void FFileSystemCacheStore::GetValue(
 	const TConstArrayView<FCacheGetValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetValueComplete&& OnComplete)
+	FOnCacheStoreGetValueComplete&& OnComplete)
 {
 	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
-		[this](TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheGetValueComplete&& OnComplete)
+		[this](TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheStoreGetValueComplete&& OnComplete)
 		{
 			GetValueInternal(Requests, Owner, MoveTemp(OnComplete));
 		});
@@ -1689,17 +1665,13 @@ void FFileSystemCacheStore::GetValue(
 void FFileSystemCacheStore::GetValueInternal(
 	const TConstArrayView<FCacheGetValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetValueComplete&& OnComplete)
+	FOnCacheStoreGetValueComplete&& OnComplete)
 {
 	for (const FCacheGetValueRequest& Request : Requests)
 	{
 		bool bOk;
 		FValue Value;
 		FRequestStats RequestStats;
-		RequestStats.Name = Request.Name;
-		RequestStats.Bucket = Request.Key.Bucket;
-		RequestStats.Type = ERequestType::Value;
-		RequestStats.Op = ERequestOp::Get;
 		{
 			FRequestTimer RequestTimer(RequestStats);
 			TRACE_CPUPROFILER_EVENT_SCOPE(FileSystemDDC_GetValue);
@@ -1715,19 +1687,17 @@ void FFileSystemCacheStore::GetValueInternal(
 			}
 		}
 		RequestStats.AddLogicalRead(Value);
-		RequestStats.Status = bOk ? EStatus::Ok : EStatus::Error;
-		StoreStats->AddRequest(RequestStats);
-		OnComplete({Request.Name, Request.Key, Value, Request.UserData, bOk ? EStatus::Ok : EStatus::Error});
+		OnComplete({Request.Name, Request.Key, Value, Request.UserData, bOk ? EStatus::Ok : EStatus::Error}, MoveTemp(RequestStats));
 	}
 }
 
 void FFileSystemCacheStore::GetChunks(
 	const TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetChunkComplete&& OnComplete)
+	FOnCacheStoreGetChunkComplete&& OnComplete)
 {
 	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
-		[this](TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheGetChunkComplete&& OnComplete)
+		[this](TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheStoreGetChunkComplete&& OnComplete)
 		{
 			GetChunksInternal(Requests, Owner, MoveTemp(OnComplete));
 		});
@@ -1736,7 +1706,7 @@ void FFileSystemCacheStore::GetChunks(
 void FFileSystemCacheStore::GetChunksInternal(
 	const TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetChunkComplete&& OnComplete)
+	FOnCacheStoreGetChunkComplete&& OnComplete)
 {
 	TArray<FCacheGetChunkRequest, TInlineAllocator<16>> SortedRequests(Requests);
 	SortedRequests.StableSort(TChunkLess());
@@ -1754,10 +1724,6 @@ void FFileSystemCacheStore::GetChunksInternal(
 		FSharedBuffer Buffer;
 		uint64 RawSize = 0;
 		FRequestStats RequestStats;
-		RequestStats.Name = Request.Name;
-		RequestStats.Bucket = Request.Key.Bucket;
-		RequestStats.Type = Request.Id.IsNull() ? ERequestType::Value : ERequestType::Record;
-		RequestStats.Op = ERequestOp::GetChunk;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FileSystemDDC_GetChunks);
 			TRACE_COUNTER_INCREMENT(FileSystemDDC_Get);
@@ -1827,12 +1793,10 @@ void FFileSystemCacheStore::GetChunksInternal(
 					CachePath, Request.Id, Value.GetRawHash(), Request.RawHash, Request.Key, Request.Name);
 			}
 		}
-		RequestStats.Status = Status;
-		StoreStats->AddRequest(RequestStats);
 		UE_CLOGF(Status == EStatus::Ok, LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 			*CachePath, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 		OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset,
-			RawSize, Value.GetRawHash(), MoveTemp(Buffer), Request.UserData, Status});
+			RawSize, Value.GetRawHash(), MoveTemp(Buffer), Request.UserData, Status}, MoveTemp(RequestStats));
 	}
 }
 

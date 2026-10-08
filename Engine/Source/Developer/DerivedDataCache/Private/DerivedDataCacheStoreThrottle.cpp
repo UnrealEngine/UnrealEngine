@@ -39,7 +39,7 @@ public:
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete) final
+		FOnCacheStorePutComplete&& OnComplete) final
 	{
 		struct FRecordSize
 		{
@@ -54,31 +54,32 @@ public:
 		});
 
 		GetInnerStore()->Put(Requests, Owner,
-			[this, RecordSizes = MoveTemp(RecordSizes), State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCachePutResponse&& Response)
+			[this, RecordSizes = MoveTemp(RecordSizes), State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)]
+			(FCachePutResponse&& Response, FCacheStoreRequestStats&& Stats)
 			{
 				const FRecordSize* Size = Algo::FindBy(RecordSizes, Response.Record.GetKey(), &FRecordSize::Key);
 				CloseThrottlingScope(State, FThrottlingState(this, Size ? Size->Size : 0));
-				OnComplete(MoveTemp(Response));
+				OnComplete(MoveTemp(Response), MoveTemp(Stats));
 			});
 	}
 
 	void Get(
 		TConstArrayView<FCacheGetRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete) final
+		FOnCacheStoreGetComplete&& OnComplete) final
 	{
 		GetInnerStore()->Get(Requests, Owner,
-			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetResponse&& Response)
+			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetResponse&& Response, FCacheStoreRequestStats&& Stats)
 			{
 				CloseThrottlingScope(State, FThrottlingState(this, MeasureCompressedRecordSize(Response.Record)));
-				OnComplete(MoveTemp(Response));
+				OnComplete(MoveTemp(Response), MoveTemp(Stats));
 			});
 	}
 
 	void PutValue(
 		TConstArrayView<FCachePutValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete) final
+		FOnCacheStorePutValueComplete&& OnComplete) final
 	{
 		struct FValueSize
 		{
@@ -93,37 +94,38 @@ public:
 		});
 
 		GetInnerStore()->PutValue(Requests, Owner,
-			[this, ValueSizes = MoveTemp(ValueSizes), State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCachePutValueResponse&& Response)
+			[this, ValueSizes = MoveTemp(ValueSizes), State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)]
+			(FCachePutValueResponse&& Response, FCacheStoreRequestStats&& Stats)
 			{
 				const FValueSize* Size = Algo::FindBy(ValueSizes, Response.Key, &FValueSize::Key);
 				CloseThrottlingScope(State, FThrottlingState(this, Size ? Size->Size : 0));
-				OnComplete(MoveTemp(Response));
+				OnComplete(MoveTemp(Response), MoveTemp(Stats));
 			});
 	}
 
 	void GetValue(
 		TConstArrayView<FCacheGetValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete) final
+		FOnCacheStoreGetValueComplete&& OnComplete) final
 	{
 		GetInnerStore()->GetValue(Requests, Owner,
-			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetValueResponse&& Response)
+			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetValueResponse&& Response, FCacheStoreRequestStats&& Stats)
 			{
 				CloseThrottlingScope(State, FThrottlingState(this, Response.Value.GetData().GetCompressedSize()));
-				OnComplete(MoveTemp(Response));
+				OnComplete(MoveTemp(Response), MoveTemp(Stats));
 			});
 	}
 
 	void GetChunks(
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete) final
+		FOnCacheStoreGetChunkComplete&& OnComplete) final
 	{
 		GetInnerStore()->GetChunks(Requests, Owner,
-			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetChunkResponse&& Response)
+			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetChunkResponse&& Response, FCacheStoreRequestStats&& Stats)
 			{
 				CloseThrottlingScope(State, FThrottlingState(this, Response.RawData.GetSize()));
-				OnComplete(MoveTemp(Response));
+				OnComplete(MoveTemp(Response), MoveTemp(Stats));
 			});
 	}
 

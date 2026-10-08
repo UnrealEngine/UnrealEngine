@@ -52,23 +52,23 @@ private:
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete) final;
+		FOnCacheStorePutComplete&& OnComplete) final;
 	void Get(
 		TConstArrayView<FCacheGetRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete) final;
+		FOnCacheStoreGetComplete&& OnComplete) final;
 	void PutValue(
 		TConstArrayView<FCachePutValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete) final;
+		FOnCacheStorePutValueComplete&& OnComplete) final;
 	void GetValue(
 		TConstArrayView<FCacheGetValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete) final;
+		FOnCacheStoreGetValueComplete&& OnComplete) final;
 	void GetChunks(
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete) final;
+		FOnCacheStoreGetChunkComplete&& OnComplete) final;
 
 	void Start(FCacheRequestIndex Index) final;
 	void Cancel(FCacheRequestIndex Index) final;
@@ -279,7 +279,7 @@ FCompressedBuffer FTestCacheStore::FindContent(const FIoHash& RawHash, uint64 Ra
 void FTestCacheStore::Put(
 	TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutComplete&& OnComplete)
+	FOnCacheStorePutComplete&& OnComplete)
 {
 	const int32 StartedIndex = StartedRequests.Num();
 	for (const FCachePutRequest& Request : Requests)
@@ -391,7 +391,7 @@ void FTestCacheStore::Put(
 				}
 			}
 
-			OnComplete({Request.Name, ApplySkipPolicy(ResponseRecord, Request.Policy), Request.UserData, Status});
+			OnComplete({Request.Name, ApplySkipPolicy(ResponseRecord, Request.Policy), Request.UserData, Status}, {});
 		}
 	});
 }
@@ -399,7 +399,7 @@ void FTestCacheStore::Put(
 void FTestCacheStore::Get(
 	TConstArrayView<FCacheGetRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetComplete&& OnComplete)
+	FOnCacheStoreGetComplete&& OnComplete)
 {
 	const int32 StartedIndex = StartedRequests.Num();
 	for (const FCacheGetRequest& Request : Requests)
@@ -455,7 +455,7 @@ void FTestCacheStore::Get(
 				}
 			}
 
-			OnComplete({Request.Name, RecordBuilder.Build(), Request.UserData, Status});
+			OnComplete({Request.Name, RecordBuilder.Build(), Request.UserData, Status}, {});
 		}
 	});
 }
@@ -463,7 +463,7 @@ void FTestCacheStore::Get(
 void FTestCacheStore::PutValue(
 	TConstArrayView<FCachePutValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutValueComplete&& OnComplete)
+	FOnCacheStorePutValueComplete&& OnComplete)
 {
 	const int32 StartedIndex = StartedRequests.Num();
 	for (const FCachePutValueRequest& Request : Requests)
@@ -504,7 +504,7 @@ void FTestCacheStore::PutValue(
 				}
 			}
 
-			OnComplete({Request.Name, Request.Key, ApplySkipPolicy(ResponseValue, Request.Policy), Request.UserData, Status});
+			OnComplete({Request.Name, Request.Key, ApplySkipPolicy(ResponseValue, Request.Policy), Request.UserData, Status}, {});
 		}
 	});
 }
@@ -512,7 +512,7 @@ void FTestCacheStore::PutValue(
 void FTestCacheStore::GetValue(
 	TConstArrayView<FCacheGetValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetValueComplete&& OnComplete)
+	FOnCacheStoreGetValueComplete&& OnComplete)
 {
 	const int32 StartedIndex = StartedRequests.Num();
 	for (const FCacheGetValueRequest& Request : Requests)
@@ -545,7 +545,7 @@ void FTestCacheStore::GetValue(
 					}
 				}
 			}
-			OnComplete({Request.Name, Request.Key, MoveTemp(Value), Request.UserData, bOk ? EStatus::Ok : EStatus::Error});
+			OnComplete({Request.Name, Request.Key, MoveTemp(Value), Request.UserData, bOk ? EStatus::Ok : EStatus::Error}, {});
 		}
 	});
 }
@@ -553,7 +553,7 @@ void FTestCacheStore::GetValue(
 void FTestCacheStore::GetChunks(
 	TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetChunkComplete&& OnComplete)
+	FOnCacheStoreGetChunkComplete&& OnComplete)
 {
 	TotalRequestCount += Requests.Num();
 
@@ -607,11 +607,11 @@ void FTestCacheStore::GetChunks(
 				}
 				const EStatus Status = bExistsOnly || RawData.GetSize() == RawSize ? EStatus::Ok : EStatus::Error;
 				OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset,
-					RawSize, Value.GetRawHash(), MoveTemp(RawData), Request.UserData, Status});
+					RawSize, Value.GetRawHash(), MoveTemp(RawData), Request.UserData, Status}, {});
 			}
 			else
 			{
-				OnComplete(Request.MakeResponse(EStatus::Error));
+				OnComplete(Request.MakeResponse(EStatus::Error), {});
 			}
 		}
 	});

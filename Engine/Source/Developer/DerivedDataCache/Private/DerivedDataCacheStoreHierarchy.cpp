@@ -50,8 +50,10 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/Archive.h"
 #include "Serialization/CompactBinary.h"
+#include "Templates/Identity.h"
 #include "Templates/Invoke.h"
 #include "Templates/RefCounting.h"
+#include "Templates/Projection.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 #include <atomic>
@@ -99,8 +101,7 @@ public:
 
 	int32 AddToAsyncTaskCounter(int32 Value) final;
 
-	ICacheStoreStats* CreateStats(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final;
-	void DestroyStats(FCacheStoreIndex StoreIndex, ICacheStoreStats* Stats) final;
+	ICacheStoreStats& GetStoreStats(FCacheStoreIndex StoreIndex) final;
 
 	const FCacheStats& GetCacheStats() const final { return CacheStats; }
 
@@ -162,13 +163,24 @@ public:
 private:
 	using ERequestOp = ECacheStoreRequestOp;
 	using ERequestType = ECacheStoreRequestType;
-	using FRequestStats = FCacheStoreFullRequestStats;
-	using FRequestTimer = FCacheStoreRequestTimer;
+
+	struct FCacheStoreNode;
 
 	// Caller must hold a write lock on CacheStoresLock.
 	void UpdateNodeFlags();
 
 	void RecordStats(FCacheBucket Bucket, ERequestType Type, ERequestOp Op, EStatus Status, uint64 LogicalReadSize, uint64 LogicalWriteSize);
+
+	template <typename RequestType>
+	void SendToStore(
+		void (ICacheStore::*Function)(TConstArrayView<RequestType>, IRequestOwner&, TCacheStoreOnCompleteFor<RequestType>&&),
+		const FCacheStoreNode& Node,
+		TIdentity_T<TConstArrayView<RequestType>> Requests,
+		IRequestOwner& Owner,
+		TCacheOnCompleteFor<RequestType>&& OnComplete) const;
+
+	template <typename ResponseType>
+	static void RecordStoreStats(FCacheStoreStats& StoreStats, FMonotonicTimePoint StartTime, const ResponseType& Response, FCacheStoreRequestStats&& Stats);
 
 	template <typename StateType>
 	void WriteReplayBatch(uint32 CapturedReplayEpoch, TConstArrayView<StateType> States, EPriority Priority);
@@ -217,17 +229,18 @@ private:
 		}
 
 		FSharedString Name;
-		ICacheStore* Cache{};
+		TUniquePtr<ICacheStore> Cache;
 		ECacheStoreFlags CacheFlags{};
 		ECacheStoreNodeFlags NodeFlags{};
-		TArray<FCacheStoreStats*> CacheStats;
+		FCacheStoreStats* Stats = nullptr;
 		mutable std::atomic<int32> AsyncTaskCounter = 0;
 	};
 
 	mutable FSharedRecursiveMutex NodesMutex;
 	std::atomic<ECacheStoreNodeFlags> CombinedNodeFlags{};
 	TArray<FCacheStoreNode, TInlineAllocator<8>> Nodes;
-	IMemoryCacheStore* MemoryCache;
+	IMemoryCacheStore* MemoryCache = nullptr;
+	TUniquePtr<FCacheStoreStats> MemoryCacheStats;
 	FCacheStats CacheStats;
 	std::atomic<int32> AsyncTaskCounter = 0;
 	std::atomic<bool> bShuttingDown = false;
@@ -333,8 +346,8 @@ struct FCacheStoreHierarchy::TBatchParams
 	using FGetResponse = decltype(DeclVal<FGetRequest>().MakeResponse(EStatus::Ok));
 	using FOnPutComplete = TUniqueFunction<void (FPutResponse&& Response)>;
 	using FOnGetComplete = TUniqueFunction<void (FGetResponse&& Response)>;
-	using PutFunctionType = void (ICacheStore::*)(TConstArrayView<FPutRequest>, IRequestOwner&, FOnPutComplete&&);
-	using GetFunctionType = void (ICacheStore::*)(TConstArrayView<FGetRequest>, IRequestOwner&, FOnGetComplete&&);
+	using PutFunctionType = void (ICacheStore::*)(TConstArrayView<FPutRequest>, IRequestOwner&, TCacheStoreOnCompleteFor<FPutRequest>&&);
+	using GetFunctionType = void (ICacheStore::*)(TConstArrayView<FGetRequest>, IRequestOwner&, TCacheStoreOnCompleteFor<FGetRequest>&&);
 	static PutFunctionType Put();
 	static GetFunctionType Get();
 	static bool HasResponseData(const FGetResponse& Response);
@@ -443,7 +456,7 @@ FCacheStoreHierarchy::FCacheStoreHierarchy(IMemoryCacheStore** OutMemoryCache)
 	// Create a memory cache used to track in-flight puts. It is the first node added to the hierarchy to ensure
 	// gets query it before any persistent cache stores. This ensures concurrent callers have read-after-write
 	// visibility on puts that have not finished storing to the rest of the hierarchy.
-	CreateMemoryCacheStore(MemoryCache, TEXT("Memory"), TEXT("(LocalOrRemote, ReadOnly, StopGetStore, NoStats)"), *this);
+	CreateMemoryCacheStore(MemoryCache, TEXT("Memory"), TEXT("(LocalOrRemote, ReadOnly, StopGetStore)"), *this);
 	if (OutMemoryCache)
 	{
 		*OutMemoryCache = MemoryCache;
@@ -455,31 +468,32 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 	SetShuttingDown();
 	WaitForIdle();
 
-	// Delete nodes separately before Nodes is destroyed because destroying stats depends on it.
-	for (FCacheStoreNode& Node : ReverseIterate(Nodes))
-	{
-		delete Node.Cache;
-
-		if (UNLIKELY(!Node.CacheStats.IsEmpty()))
-		{
-			FCacheStoreStats* Stats = Node.CacheStats[0];
-			UE_LOGFMT(LogDerivedDataCache, Fatal,
-				"Leaked stats for {Type} cache store '{Name}' with path '{Path}'.",
-				Stats->Type, Stats->Name, Stats->Path);
-		}
-	}
+	// Delete stores first because they call back into members such as RemoveMaintainer when they are destroyed.
+	Nodes.Empty();
 }
 
 FCacheStoreIndex FCacheStoreHierarchy::Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags)
 {
 	TUniqueLock Lock(NodesMutex);
-	checkf(!Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache),
+	checkf(!Algo::FindBy(Nodes, CacheStore, Projection(&FCacheStoreNode::Cache, &TUniquePtr<ICacheStore>::Get)),
 		TEXT("Attempting to add a cache store that was previously registered to the hierarchy."));
 	UE_CLOGFMT(uint32(Nodes.Num()) == FCacheStoreMask::MaxStores, LogDerivedDataCache, Fatal,
 		"The hierarchy is limited to {MaxStores} cache stores by the size of its store masks. "
 		"Failed to add cache store '{Name}'.", FCacheStoreMask::MaxStores, Name);
+
+	FCacheStoreStats* Stats = new FCacheStoreStats(CacheStats, Flags, Name);
+	if (CacheStore == MemoryCache)
+	{
+		MemoryCacheStats.Reset(Stats);
+	}
+	else
+	{
+		TUniqueLock StatsLock(CacheStats.Mutex);
+		CacheStats.StoreStats.Emplace(Stats);
+	}
+
 	ON_SCOPE_EXIT { UpdateNodeFlags(); };
-	return {(uint32)Nodes.Emplace(Name, CacheStore, Flags, ECacheStoreNodeFlags::None, TArray<FCacheStoreStats*>{})};
+	return {(uint32)Nodes.Emplace(Name, TUniquePtr<ICacheStore>(CacheStore), Flags, ECacheStoreNodeFlags::None, Stats)};
 }
 
 void FCacheStoreHierarchy::SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags)
@@ -488,8 +502,17 @@ void FCacheStoreHierarchy::SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlag
 	// to prevent a partial read/write from two concurrent executions.
 	TSharedLock Lock(NodesMutex);
 	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to set flags on a cache store that is not registered to the hierarchy."));
-	Nodes[StoreIndex.Index].SetCacheFlags(Flags);
+	FCacheStoreNode& Node = Nodes[StoreIndex.Index];
+	Node.SetCacheFlags(Flags);
+	Node.Stats->SetFlags(Flags);
 	UpdateNodeFlags();
+}
+
+ICacheStoreStats& FCacheStoreHierarchy::GetStoreStats(FCacheStoreIndex StoreIndex)
+{
+	TSharedLock Lock(NodesMutex);
+	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to get stats for a cache store that is not registered to the hierarchy."));
+	return *Nodes[StoreIndex.Index].Stats;
 }
 
 FCacheStoreFlagMasks FCacheStoreHierarchy::GetFlags() const
@@ -498,7 +521,7 @@ FCacheStoreFlagMasks FCacheStoreHierarchy::GetFlags() const
 	FCacheStoreFlagMasks Masks;
 	for (const FCacheStoreIndex StoreIndex : FCacheStoreMask::EarlierThan({uint32(Nodes.Num())}))
 	{
-		if (const FCacheStoreNode& Node = Nodes[StoreIndex.Index]; Node.Cache != MemoryCache)
+		if (const FCacheStoreNode& Node = Nodes[StoreIndex.Index]; Node.Cache.Get() != MemoryCache)
 		{
 			Masks.Add(StoreIndex, Node.GetCacheFlags());
 		}
@@ -578,39 +601,6 @@ void FCacheStoreHierarchy::UpdateNodeFlags()
 	{
 		UpdateNodeFlags();
 	}
-}
-
-ICacheStoreStats* FCacheStoreHierarchy::CreateStats(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path)
-{
-	TUniqueLock Lock(NodesMutex);
-	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to create stats for a cache store that is not registered to the hierarchy."));
-	FCacheStoreNode& Node = Nodes[StoreIndex.Index];
-	TUniquePtr<FCacheStoreStats> StoreStats(new FCacheStoreStats(CacheStats, Flags, Type, Name, Path));
-	Node.CacheStats.Emplace(StoreStats.Get());
-
-	TUniqueLock StatsLock(CacheStats.Mutex);
-	CacheStats.StoreStats.Emplace(MoveTemp(StoreStats));
-
-	return Node.CacheStats.Last();
-}
-
-void FCacheStoreHierarchy::DestroyStats(FCacheStoreIndex StoreIndex, ICacheStoreStats* Stats)
-{
-	TUniqueLock Lock(NodesMutex);
-	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to destroy stats for a cache store that is not registered to the hierarchy."));
-	FCacheStoreNode& Node = Nodes[StoreIndex.Index];
-	if (Node.CacheStats.RemoveSingle((FCacheStoreStats*)Stats))
-	{
-		TUniqueLock StatsLock(CacheStats.Mutex);
-		CacheStats.StoreStats.RemoveAll([Stats](TUniquePtr<FCacheStoreStats>& Match)
-		{
-			return Match.Get() == (FCacheStoreStats*)Stats;
-		});
-		return;
-	}
-	UE_LOGFMT(LogDerivedDataCache, Fatal,
-		"Failed to find {Type} cache store '{Name}' with path '{Path}' when destroying stats.",
-		Stats->GetType(), Stats->GetName(), Stats->GetPath());
 }
 
 void FCacheStoreHierarchy::WaitForIdle()
@@ -715,6 +705,54 @@ bool FCacheStoreHierarchy::CanQueryIfError(const ECachePolicy Policy, const ECac
 		(EnumHasAnyFlags(Policy, ECachePolicy::QueryLocal) ? ECacheStoreNodeFlags::HasQueryLocalNode : ECacheStoreNodeFlags::None) |
 		(EnumHasAnyFlags(Policy, ECachePolicy::QueryRemote) ? ECacheStoreNodeFlags::HasQueryRemoteNode : ECacheStoreNodeFlags::None);
 	return EnumHasAnyFlags(Flags, LocationFlags);
+}
+
+template <typename RequestType>
+void FCacheStoreHierarchy::SendToStore(
+	void (ICacheStore::*Function)(TConstArrayView<RequestType>, IRequestOwner&, TCacheStoreOnCompleteFor<RequestType>&&),
+	const FCacheStoreNode& Node,
+	const TIdentity_T<TConstArrayView<RequestType>> Requests,
+	IRequestOwner& Owner,
+	TCacheOnCompleteFor<RequestType>&& OnComplete) const
+{
+	FCacheStoreStats* StoreStats = Node.Cache.Get() != MemoryCache ? Node.Stats : nullptr;
+	Invoke(Function, Node.Cache.Get(), Requests, Owner,
+		[StoreStats, StartTime = FMonotonicTimePoint::Now(), OnComplete = MoveTemp(OnComplete)]
+		(TCacheResponseFor<RequestType>&& Response, FCacheStoreRequestStats&& Stats)
+		{
+			if (StoreStats)
+			{
+				RecordStoreStats(*StoreStats, StartTime, Response, MoveTemp(Stats));
+			}
+			OnComplete(MoveTemp(Response));
+		});
+}
+
+template <typename ResponseType>
+void FCacheStoreHierarchy::RecordStoreStats(
+	FCacheStoreStats& StoreStats,
+	const FMonotonicTimePoint StartTime,
+	const ResponseType& Response,
+	FCacheStoreRequestStats&& Stats)
+{
+	constexpr ECacheMethod Method = CacheMethodFor<ResponseType>;
+	FCacheStoreFullRequestStats FullStats{MoveTemp(Stats)};
+	FullStats.Name = Response.Name;
+	FullStats.Bucket = GetCacheKey(Response).Bucket;
+	FullStats.StartTime = StartTime;
+	FullStats.EndTime = FMonotonicTimePoint::Now();
+	if constexpr (Method == ECacheMethod::GetChunks)
+	{
+		FullStats.Type = Response.Id.IsNull() ? ERequestType::Value : ERequestType::Record;
+		FullStats.Op = ERequestOp::GetChunk;
+	}
+	else
+	{
+		FullStats.Type = Method == ECacheMethod::Put || Method == ECacheMethod::Get ? ERequestType::Record : ERequestType::Value;
+		FullStats.Op = Method == ECacheMethod::Put || Method == ECacheMethod::PutValue ? ERequestOp::Put : ERequestOp::Get;
+	}
+	FullStats.Status = Response.Status;
+	StoreStats.AddRequest(FullStats);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -957,7 +995,7 @@ bool FCacheStoreHierarchy::TPutBatch<Params>::DispatchGetRequests()
 	{
 		Node.AsyncTaskCounter.fetch_add(NodeRequestsCount, std::memory_order_relaxed);
 		RemainingRequestCount.Reset(NodeRequestsCount + 1);
-		Invoke(Get(), Node.Cache, NodeRequests, BatchOwner,
+		Hierarchy.SendToStore(Get(), Node, NodeRequests, BatchOwner,
 			[State = TRefCountPtr(this), NodeIndex = NodeGetIndex](FGetResponse&& Response)
 			{
 				State->CompleteGetRequest(MoveTemp(Response));
@@ -1021,7 +1059,7 @@ bool FCacheStoreHierarchy::TPutBatch<Params>::DispatchPutRequests()
 	{
 		FRequestBarrier Barrier(AsyncOwner);
 		Node.AsyncTaskCounter.fetch_add(AsyncNodeRequestsCount, std::memory_order_relaxed);
-		Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [State = TRefCountPtr(this), NodeIndex = NodePutIndex](auto&&)
+		Hierarchy.SendToStore(Put(), Node, AsyncNodeRequests, AsyncOwner, [State = TRefCountPtr(this), NodeIndex = NodePutIndex](auto&&)
 		{
 			State->Hierarchy.Nodes[NodeIndex].AsyncTaskCounter.fetch_sub(1, std::memory_order_relaxed);
 		});
@@ -1031,7 +1069,7 @@ bool FCacheStoreHierarchy::TPutBatch<Params>::DispatchPutRequests()
 	{
 		Node.AsyncTaskCounter.fetch_add(NodeRequestsCount, std::memory_order_relaxed);
 		RemainingRequestCount.Reset(NodeRequestsCount + 1);
-		Invoke(Put(), Node.Cache, NodeRequests, BatchOwner,
+		Hierarchy.SendToStore(Put(), Node, NodeRequests, BatchOwner,
 			[State = TRefCountPtr(this), NodeIndex = NodePutIndex](FPutResponse&& Response)
 			{
 				State->CompletePutRequest(MoveTemp(Response));
@@ -1535,7 +1573,7 @@ void FCacheStoreHierarchy::TGetBatch<Params>::DispatchRequests()
 		{
 			FRequestBarrier AsyncBarrier(AsyncOwner);
 			Node.AsyncTaskCounter.fetch_add(AsyncNodeRequestsCount, std::memory_order_relaxed);
-			Invoke(Put(), Node.Cache, AsyncNodeRequests, AsyncOwner, [State = TRefCountPtr(this), NodeIndex](auto&&)
+			Hierarchy.SendToStore(Put(), Node, AsyncNodeRequests, AsyncOwner, [State = TRefCountPtr(this), NodeIndex](auto&&)
 			{
 				State->Hierarchy.Nodes[NodeIndex].AsyncTaskCounter.fetch_sub(1, std::memory_order_relaxed);
 			});
@@ -1546,7 +1584,7 @@ void FCacheStoreHierarchy::TGetBatch<Params>::DispatchRequests()
 		{
 			Node.AsyncTaskCounter.fetch_add(NodeRequestsCount, std::memory_order_relaxed);
 			RemainingRequestCount.Reset(NodeRequestsCount + 1);
-			Invoke(Get(), Node.Cache, NodeRequests, Owner,
+			Hierarchy.SendToStore(Get(), Node, NodeRequests, Owner,
 				[State = TRefCountPtr(this), NodeIndex](FGetResponse&& Response)
 				{
 					State->CompleteRequest(MoveTemp(Response));
@@ -1610,7 +1648,7 @@ void FCacheStoreHierarchy::TGetBatch<Params>::CompleteRequest(FGetResponse&& Res
 			if (CanStore(GetCombinedPolicy(State.Policy), PutNode.GetCacheFlags()))
 			{
 				FRequestBarrier AsyncBarrier(AsyncOwner);
-				Invoke(Put(), PutNode.Cache, MakeArrayView(&PutRequest, 1), AsyncOwner, [](auto&&) {});
+				Hierarchy.SendToStore(Put(), PutNode, MakeArrayView(&PutRequest, 1), AsyncOwner, [](auto&&) {});
 			}
 		}
 	}
@@ -1997,7 +2035,7 @@ void FCacheStoreHierarchy::Put(
 		return CompleteWithStatus(Requests, OnComplete, EStatus::Canceled);
 	}
 
-	MemoryCache->Put(Requests, Owner, [](auto&&) {});
+	MemoryCache->Put(Requests, Owner, [](auto&&, auto&&) {});
 	TPutBatch<FCacheRecordBatchParams>::Begin(*this, Requests, Owner, /*StartNodeIndex*/ 0, ECacheReplayMode::Record,
 		[this, OnComplete = MoveTemp(OnComplete)](FCachePutResponse&& Response)
 		{
@@ -2173,7 +2211,7 @@ void FCacheStoreHierarchy::PutValue(
 		return CompleteWithStatus(Requests, OnComplete, EStatus::Canceled);
 	}
 
-	MemoryCache->PutValue(Requests, Owner, [](auto&&) {});
+	MemoryCache->PutValue(Requests, Owner, [](auto&&, auto&&) {});
 	TPutBatch<FCacheValueBatchParams>::Begin(*this, Requests, Owner, /*StartNodeIndex*/ 0, ECacheReplayMode::Record,
 		[this, OnComplete = MoveTemp(OnComplete)](FCachePutValueResponse&& Response)
 		{
@@ -2346,7 +2384,7 @@ void FCacheStoreHierarchy::FGetChunksBatch::DispatchRequests()
 		{
 			Node.AsyncTaskCounter.fetch_add(NodeRequestsCount, std::memory_order_relaxed);
 			RemainingRequestCount.Reset(NodeRequestsCount + 1);
-			Node.Cache->GetChunks(NodeRequests, Owner,
+			Hierarchy.SendToStore(&ICacheStore::GetChunks, Node, NodeRequests, Owner,
 				[State = TRefCountPtr(this), NodeIndex = NodeIndex](FCacheGetChunkResponse&& Response)
 				{
 					State->CompleteRequest(MoveTemp(Response));

@@ -15,6 +15,7 @@
 #include "String/StringLiteral.h"
 #include "Templates/DontCopy.h"
 #include "Templates/TypeHash.h"
+#include <type_traits>
 
 #define UE_API DERIVEDDATACACHE_API
 
@@ -30,7 +31,7 @@ namespace UE::DerivedData { class ICacheStoreMaintainer; }
 namespace UE::DerivedData { class ICacheStoreStats; }
 namespace UE::DerivedData { struct FCacheBatchRequest; }
 namespace UE::DerivedData { struct FCacheStoreFlagMasks; }
-namespace UE::DerivedData { struct FCacheStoreFullRequestStats; }
+namespace UE::DerivedData { struct FCacheStoreRequestStats; }
 namespace UE::DerivedData { enum class ECacheStoreRequestOp : uint8; }
 namespace UE::DerivedData { enum class ECacheStoreRequestType : uint8; }
 namespace UE::DerivedData { enum class EStatus : uint8; }
@@ -62,6 +63,15 @@ struct FCacheRequestIndex
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+using FOnCacheStorePutComplete = TUniqueFunction<void (FCachePutResponse&& Response, FCacheStoreRequestStats&& Stats)>;
+using FOnCacheStoreGetComplete = TUniqueFunction<void (FCacheGetResponse&& Response, FCacheStoreRequestStats&& Stats)>;
+using FOnCacheStorePutValueComplete = TUniqueFunction<void (FCachePutValueResponse&& Response, FCacheStoreRequestStats&& Stats)>;
+using FOnCacheStoreGetValueComplete = TUniqueFunction<void (FCacheGetValueResponse&& Response, FCacheStoreRequestStats&& Stats)>;
+using FOnCacheStoreGetChunkComplete = TUniqueFunction<void (FCacheGetChunkResponse&& Response, FCacheStoreRequestStats&& Stats)>;
+
+template <typename RequestOrResponseType>
+using TCacheStoreOnCompleteFor = TUniqueFunction<void (TCacheResponseFor<RequestOrResponseType>&& Response, FCacheStoreRequestStats&& Stats)>;
+
 /**
  * Interface to a store of cache records and cache values.
  *
@@ -87,7 +97,7 @@ public:
 	virtual void Put(
 		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete) = 0;
+		FOnCacheStorePutComplete&& OnComplete) = 0;
 
 	/**
 	 * Asynchronous request to get records from the cache.
@@ -105,7 +115,7 @@ public:
 	virtual void Get(
 		TConstArrayView<FCacheGetRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete) = 0;
+		FOnCacheStoreGetComplete&& OnComplete) = 0;
 
 	/**
 	 * Asynchronous request to put values in the cache.
@@ -117,7 +127,7 @@ public:
 	virtual void PutValue(
 		TConstArrayView<FCachePutValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete) = 0;
+		FOnCacheStorePutValueComplete&& OnComplete) = 0;
 
 	/**
 	 * Asynchronous request to get values from the cache.
@@ -129,7 +139,7 @@ public:
 	virtual void GetValue(
 		TConstArrayView<FCacheGetValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete) = 0;
+		FOnCacheStoreGetValueComplete&& OnComplete) = 0;
 
 	/**
 	 * Asynchronous request to get chunks, which are subsets of values, from records or values.
@@ -141,7 +151,7 @@ public:
 	virtual void GetChunks(
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete) = 0;
+		FOnCacheStoreGetChunkComplete&& OnComplete) = 0;
 
 	/**
 	 * Start async processing of the request.
@@ -177,7 +187,7 @@ public:
 
 	using ERequestOp = ECacheStoreRequestOp;
 	using ERequestType = ECacheStoreRequestType;
-	using FRequestStats = FCacheStoreFullRequestStats;
+	using FRequestStats = FCacheStoreRequestStats;
 	using FRequestTimer = FCacheStoreRequestTimer;
 
 	/** TEMP: Returns the owner that holds the requests that this store processes. */
@@ -282,8 +292,7 @@ public:
 
 	virtual int32 AddToAsyncTaskCounter(int32 Value) = 0;
 
-	virtual ICacheStoreStats* CreateStats(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path = {}) = 0;
-	virtual void DestroyStats(FCacheStoreIndex StoreIndex, ICacheStoreStats* Stats) = 0;
+	[[nodiscard]] virtual ICacheStoreStats& GetStoreStats(FCacheStoreIndex StoreIndex) = 0;
 
 	virtual const FCacheStats& GetCacheStats() const = 0;
 
@@ -625,6 +634,15 @@ struct FCacheStatsSizes
 	uint64 PhysicalRead = 0;
 	/** Size of the compressed data and anything else that was written to the cache store. */
 	uint64 PhysicalWrite = 0;
+
+	inline FCacheStatsSizes& operator+=(const FCacheStatsSizes& Other)
+	{
+		LogicalRead += Other.LogicalRead;
+		LogicalWrite += Other.LogicalWrite;
+		PhysicalRead += Other.PhysicalRead;
+		PhysicalWrite += Other.PhysicalWrite;
+		return *this;
+	}
 };
 
 /** Stats reported by a cache store for one visit of one request. */
@@ -643,6 +661,9 @@ struct FCacheStoreRequestStats
 
 	UE_API void AddLatency(FMonotonicTimeSpan Latency);
 
+	/** Add the stats of another request that was needed to satisfy this request. */
+	UE_API void Append(const FCacheStoreRequestStats& Other);
+
 	/** Record a logical read of the metadata and values in the record. */
 	UE_API void AddLogicalRead(const FCacheRecord& Record);
 	/** Record a logical read of the value. Recorded as 0 if the value has no data. */
@@ -651,35 +672,11 @@ struct FCacheStoreRequestStats
 	UE_API void AddLogicalWrite(const FValue& Value);
 };
 
-/** Stats reported by a cache store for processing of one request. */
-struct FCacheStoreFullRequestStats final : FCacheStoreRequestStats
-{
-	/** A name to identify this request for logging and profiling. An object path is typically sufficient. */
-	FSharedString Name;
-	/** Bucket that contains the data being accessed by this request. */
-	FCacheBucket Bucket;
-	/** Wall time at which this the cache store started processing of this request. */
-	FMonotonicTimePoint StartTime = FMonotonicTimePoint::Infinity();
-	/** Wall time at which this the cache store ended processing of this request. */
-	FMonotonicTimePoint EndTime = FMonotonicTimePoint() - FMonotonicTimeSpan::Infinity();
-	/** The type of data that was accessed by this request. */
-	ECacheStoreRequestType Type = ECacheStoreRequestType::None;
-	/** The operation that was performed by this request. */
-	ECacheStoreRequestOp Op = ECacheStoreRequestOp::None;
-	/** The status with which this request completed. */
-	EStatus Status = EStatus::Ok;
-};
-
-/**
- * Updates MainThreadTime and OtherThreadTime based on its lifetime.
- *
- * Updates StartTime and EndTime when constructed with full request stats.
- */
+/** Updates MainThreadTime and OtherThreadTime based on its lifetime. */
 class FCacheStoreRequestTimer final
 {
 public:
 	UE_API explicit FCacheStoreRequestTimer(FCacheStoreRequestStats& Stats);
-	UE_API explicit FCacheStoreRequestTimer(FCacheStoreFullRequestStats& Stats);
 	inline ~FCacheStoreRequestTimer() { Stop(); }
 
 	UE_API void Stop();
@@ -689,34 +686,24 @@ public:
 
 private:
 	FCacheStoreRequestStats& Stats;
-	FCacheStoreFullRequestStats* FullStats = nullptr;
 	FMonotonicTimePoint StartTime;
 };
 
-/**
- * Interface to report the status of a cache store and stats for each request that it processes.
- */
+/** Interface to report the status of a cache store. */
 class ICacheStoreStats
 {
 public:
 	virtual ~ICacheStoreStats() = default;
 
-	/** Returns the type name of the associated cache store. */
-	virtual FStringView GetType() const = 0;
-	/** Returns the name of the associated cache store in the hierarchy. */
-	virtual FStringView GetName() const = 0;
-	/** Returns the path to the associated cache store where applicable. */
-	virtual FStringView GetPath() const = 0;
+	/** Sets the type of the associated cache store. */
+	virtual void SetType(const FSharedString& Type) = 0;
+	/** Sets the path to the associated cache store where applicable. */
+	virtual void SetPath(const FSharedString& Path) = 0;
 
-	/** Sets the flags detailing how the associated cache store operates. */
-	virtual void SetFlags(ECacheStoreFlags Flags) = 0;
 	/** Sets the status of the associated cache store. Persists until the next call. */
 	virtual void SetStatus(ECacheStoreStatusCode StatusCode, const FText& Status) = 0;
 	/** Sets a named attribute on the associated cache store. Persists until the next call. */
 	virtual void SetAttribute(FStringView Key, FStringView Value) = 0;
-
-	/** Adds stats for a single request that was processed by the associated cache store. */
-	virtual void AddRequest(const FCacheStoreFullRequestStats& Stats) = 0;
 
 	/** Adds stats for latency for a measurement that was done for the associated cache store. */
 	virtual void AddLatency(FMonotonicTimePoint StartTime, FMonotonicTimePoint EndTime, FMonotonicTimeSpan Latency) = 0;
@@ -727,12 +714,20 @@ public:
 	virtual void SetTotalPhysicalSize(uint64 TotalPhysicalSize) = 0;
 };
 
+/** Completes every request with the status, and with empty stats when OnComplete takes stats. */
 template <typename RequestRangeType, typename OnCompleteType>
 inline void CompleteWithStatus(RequestRangeType&& Requests, OnCompleteType&& OnComplete, EStatus Status)
 {
 	for (const auto& Request : Requests)
 	{
-		OnComplete(Request.MakeResponse(Status));
+		if constexpr (std::is_invocable_v<OnCompleteType&, decltype(Request.MakeResponse(Status)), FCacheStoreRequestStats>)
+		{
+			OnComplete(Request.MakeResponse(Status), FCacheStoreRequestStats());
+		}
+		else
+		{
+			OnComplete(Request.MakeResponse(Status));
+		}
 	}
 }
 

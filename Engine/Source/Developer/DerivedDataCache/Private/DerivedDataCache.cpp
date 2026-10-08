@@ -21,6 +21,7 @@
 #include "HAL/PlatformTime.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/ReverseIterate.h"
+#include "Templates/Projection.h"
 
 #include <atomic>
 
@@ -81,8 +82,7 @@ public:
 
 	int32 AddToAsyncTaskCounter(int32 Value) final { return AsyncTaskCounter.fetch_add(Value); }
 
-	ICacheStoreStats* CreateStats(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final;
-	void DestroyStats(FCacheStoreIndex StoreIndex, ICacheStoreStats* Stats) final;
+	ICacheStoreStats& GetStoreStats(FCacheStoreIndex StoreIndex) final;
 
 	const FCacheStats& GetCacheStats() const final { return CacheStats; }
 
@@ -101,10 +101,9 @@ private:
 	struct FCacheStoreNode
 	{
 		FSharedString Name;
-		ICacheStore* Store = nullptr;
+		TUniquePtr<ICacheStore> Store;
 		std::atomic<ECacheStoreFlags> Flags = ECacheStoreFlags::None;
-		mutable FSharedMutex StatsMutex;
-		TArray<FCacheStoreStats*> Stats;
+		FCacheStoreStats* Stats = nullptr;
 	};
 
 	/** Populated by Add before the first request is created and then constant. */
@@ -146,14 +145,8 @@ FCache::~FCache()
 	SetShuttingDown();
 	WaitForIdle();
 
-	// Delete nodes separately before Nodes is destroyed because destroying stats depends on it.
-	for (FCacheStoreNode& Node : ReverseIterate(Nodes))
-	{
-		delete Node.Store;
-		UE_CLOGFMT(!Node.Stats.IsEmpty(), LogDerivedDataCache, Fatal,
-			"Leaked stats for {Type} cache store '{Name}' with path '{Path}'.",
-			Node.Stats[0]->Type, Node.Stats[0]->Name, Node.Stats[0]->Path);
-	}
+	// Delete stores first because they call back into members such as RemoveMaintainer when they are destroyed.
+	Nodes.Empty();
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -191,13 +184,19 @@ void FCache::GetChunks(TConstArrayView<FCacheGetChunkRequest> Requests, IRequest
 
 FCacheStoreIndex FCache::Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags)
 {
-	UE_CLOGFMT(Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Store), LogDerivedDataCache, Fatal,
+	UE_CLOGFMT(Algo::FindBy(Nodes, CacheStore, Projection(&FCacheStoreNode::Store, &TUniquePtr<ICacheStore>::Get)),
+		LogDerivedDataCache, Fatal,
 		"Attempting to add cache store '{Name}' that was previously registered to the cache.", Name);
 	UE_CLOGFMT(uint32(Nodes.Num()) == FCacheStoreMask::MaxStores, LogDerivedDataCache, Fatal,
 		"The cache graph is limited to {MaxStores} cache stores by the size of its store masks. "
 		"Failed to add cache store '{Name}'.", FCacheStoreMask::MaxStores, Name);
+	FCacheStoreStats* Stats = new FCacheStoreStats(CacheStats, Flags, Name);
+	{
+		TUniqueLock CacheStatsLock(CacheStats.Mutex);
+		CacheStats.StoreStats.Emplace(Stats);
+	}
 	TUniqueLock Lock(FlagMasksMutex);
-	const FCacheStoreIndex Index{uint32(Nodes.Emplace(Name, CacheStore, Flags))};
+	const FCacheStoreIndex Index{uint32(Nodes.Emplace(Name, TUniquePtr<ICacheStore>(CacheStore), Flags, Stats))};
 	UpdateStoreFlags();
 	return Index;
 }
@@ -205,8 +204,10 @@ FCacheStoreIndex FCache::Add(const FSharedString& Name, ICacheStore* CacheStore,
 void FCache::SetFlags(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags)
 {
 	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to set flags on a cache store that is not registered to the cache."));
+	FCacheStoreNode& Node = Nodes[StoreIndex.Index];
+	Node.Stats->SetFlags(Flags);
 	TUniqueLock Lock(FlagMasksMutex);
-	Nodes[StoreIndex.Index].Flags.store(Flags, std::memory_order_relaxed);
+	Node.Flags.store(Flags, std::memory_order_relaxed);
 	UpdateStoreFlags();
 }
 
@@ -313,35 +314,10 @@ void FCache::GatherVerifyStats(FDerivedDataCacheVerificationStats& OutStats) con
 // Stats API
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ICacheStoreStats* FCache::CreateStats(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path)
+ICacheStoreStats& FCache::GetStoreStats(FCacheStoreIndex StoreIndex)
 {
-	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to create stats for a cache store that is not registered to the cache."));
-	FCacheStoreNode& Node = Nodes[StoreIndex.Index];
-	FCacheStoreStats* StoreStats = new FCacheStoreStats(CacheStats, Flags, Type, Name, Path);
-	TUniqueLock NodeStatsLock(Node.StatsMutex);
-	Node.Stats.Emplace(StoreStats);
-	TUniqueLock CacheStatsLock(CacheStats.Mutex);
-	CacheStats.StoreStats.Emplace(StoreStats);
-	return StoreStats;
-}
-
-void FCache::DestroyStats(FCacheStoreIndex StoreIndex, ICacheStoreStats* Stats)
-{
-	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to destroy stats for a cache store that is not registered to the cache."));
-	FCacheStoreNode& Node = Nodes[StoreIndex.Index];
-	TUniqueLock NodeStatsLock(Node.StatsMutex);
-	if (Node.Stats.RemoveSingle((FCacheStoreStats*)Stats))
-	{
-		TUniqueLock CacheStatsLock(CacheStats.Mutex);
-		CacheStats.StoreStats.RemoveAll([Stats](TUniquePtr<FCacheStoreStats>& Match)
-		{
-			return Match.Get() == (FCacheStoreStats*)Stats;
-		});
-		return;
-	}
-	UE_LOGFMT(LogDerivedDataCache, Fatal,
-		"Failed to find {Type} cache store '{Name}' with path '{Path}' when destroying stats.",
-		Stats->GetType(), Stats->GetName(), Stats->GetPath());
+	checkf(Nodes.IsValidIndex(StoreIndex.Index), TEXT("Attempting to get stats for a cache store that is not registered to the cache."));
+	return *Nodes[StoreIndex.Index].Stats;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

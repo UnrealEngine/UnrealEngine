@@ -261,23 +261,23 @@ public:
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete) final;
+		FOnCacheStorePutComplete&& OnComplete) final;
 	void Get(
 		TConstArrayView<FCacheGetRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete) final;
+		FOnCacheStoreGetComplete&& OnComplete) final;
 	void PutValue(
 		TConstArrayView<FCachePutValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete) final;
+		FOnCacheStorePutValueComplete&& OnComplete) final;
 	void GetValue(
 		TConstArrayView<FCacheGetValueRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete) final;
+		FOnCacheStoreGetValueComplete&& OnComplete) final;
 	void GetChunks(
 		TConstArrayView<FCacheGetChunkRequest> Requests,
 		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete) final;
+		FOnCacheStoreGetChunkComplete&& OnComplete) final;
 
 	ICacheStoreOwner& GetOwner() const final { return StoreOwner; }
 	FCacheStoreIndex GetIndex() const final { return StoreIndex; }
@@ -366,8 +366,8 @@ private:
 	/** Invokes the callback when a request is available, or with null if canceled. */
 	void WaitForHttpRequestAsync(IRequestOwner& Owner, EOperationCategory Category, TUniqueFunction<void (THttpUniquePtr<IHttpRequest>&&)>&& OnRequest);
 
-	void PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutRequest& Request, FOnCachePutComplete&& OnComplete);
-	void PutCacheValueAsync(IRequestOwner& Owner, const FCachePutValueRequest& Request, FOnCachePutValueComplete&& OnComplete);
+	void PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutRequest& Request, FOnCacheStorePutComplete&& OnComplete);
+	void PutCacheValueAsync(IRequestOwner& Owner, const FCachePutValueRequest& Request, FOnCacheStorePutValueComplete&& OnComplete);
 
 	void GetCacheRecordAsync(
 		IRequestOwner& Owner,
@@ -375,29 +375,29 @@ private:
 		const FCacheKey& Key,
 		const FCacheRecordPolicy& Policy,
 		uint64 UserData,
-		FOnCacheGetComplete&& OnComplete);
+		FOnCacheStoreGetComplete&& OnComplete);
 
 	void GetCacheValueAsync(
 		IRequestOwner& Owner,
 		FSharedString Name,
 		const FCacheKey& Key,
 		ECachePolicy Policy,
-		ERequestOp RequestOp,
 		uint64 UserData,
-		FOnCacheGetValueComplete&& OnComplete);
+		FOnCacheStoreGetValueComplete&& OnComplete);
 
 	void FinishChunkRequest(
 		const FCacheGetChunkRequest& Request,
 		EStatus Status,
 		const FValue& Value,
 		FCompressedBufferReader& ValueReader,
-		const TSharedRef<FOnCacheGetChunkComplete>& SharedOnComplete);
+		FRequestStats&& Stats,
+		const TSharedRef<FOnCacheStoreGetChunkComplete>& SharedOnComplete);
 
 	void GetChunkGroupAsync(
 		IRequestOwner& Owner,
 		const FCacheGetChunkRequest* StartRequest,
 		const FCacheGetChunkRequest* EndRequest,
-		TSharedRef<FOnCacheGetChunkComplete>& SharedOnComplete);
+		TSharedRef<FOnCacheStoreGetChunkComplete>& SharedOnComplete);
 
 	class FHealthCheckOp;
 	class FPutPackageOp;
@@ -835,7 +835,6 @@ FCloudCacheStore::FPutPackageOp::FPutPackageOp(FCloudCacheStore& InCacheStore, I
 	, Owner(InOwner)
 	, Name(InName)
 {
-	RequestStats.Name = Name;
 }
 
 void FCloudCacheStore::FPutPackageOp::Put(const FCacheKey& InKey, const FCacheRecordPolicy& Policy, FCbPackage&& Package, FOnPackageComplete&& OnComplete)
@@ -1144,15 +1143,9 @@ void FCloudCacheStore::FPutPackageOp::EndPutRefFinalize(FCachePutRefResponse&& R
 
 void FCloudCacheStore::FPutPackageOp::EndPut(EStatus Status)
 {
-	RequestStats.EndTime = FMonotonicTimePoint::Now();
-	RequestStats.Status = Status;
 	// Ensuring that the OnPackageComplete method is destroyed by the time we exit this method by moving it to a local scope variable
 	FOnPackageComplete LocalOnComplete = MoveTemp(OnPackageComplete);
 	LocalOnComplete({Status, MoveTemp(ExistingObject)});
-	if (CacheStore.StoreStats)
-	{
-		CacheStore.StoreStats->AddRequest(RequestStats);
-	}
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -1187,7 +1180,6 @@ public:
 
 	const FRequestStats& ReadStats() const { return RequestStats; }
 	FRequestStats& EditStats() { return RequestStats; }
-	void RecordStats(EStatus Status);
 
 	int32 GetFailedValues() const { return FailedValues; }
 	void PrepareForPendingValues(int32 InPendingValues) { PendingValues = InPendingValues; }
@@ -1224,7 +1216,6 @@ FCloudCacheStore::FGetRecordOp::FGetRecordOp(FCloudCacheStore& InCacheStore, IRe
 	, Owner(InOwner)
 	, Name(InName)
 {
-	RequestStats.Name = Name;
 }
 
 void FCloudCacheStore::FGetRecordOp::GetRecordOnly(const FCacheKey& InKey, const ECachePolicy RecordPolicy, FOnRecordComplete&& InOnComplete)
@@ -1250,7 +1241,6 @@ void FCloudCacheStore::FGetRecordOp::GetRecordOnly(const FCacheKey& InKey, const
 	}
 
 	OnRecordComplete = MoveTemp(InOnComplete);
-	RequestStats.Bucket = Key.Bucket;
 
 	RequestTimer.Stop();
 	CacheStore.WaitForHttpOperationAsync(Owner, EOperationCategory::GetRef, [Self = TRefCountPtr(this)](TUniquePtr<FHttpOperation>&& Operation)
@@ -1637,16 +1627,6 @@ void FCloudCacheStore::FGetRecordOp::EndGetValue(FHttpOperation& Operation, cons
 	}
 }
 
-void FCloudCacheStore::FGetRecordOp::RecordStats(EStatus Status)
-{
-	RequestStats.EndTime = FMonotonicTimePoint::Now();
-	RequestStats.Status = Status;
-	if (CacheStore.StoreStats)
-	{
-		CacheStore.StoreStats->AddRequest(RequestStats);
-	}
-}
-
 //----------------------------------------------------------------------------------------------------------
 // FCloudCacheStore::FGetValueOp
 //----------------------------------------------------------------------------------------------------------
@@ -1693,7 +1673,6 @@ FCloudCacheStore::FGetValueOp::FGetValueOp(FCloudCacheStore& InCacheStore, IRequ
 	, Owner(InOwner)
 	, Name(InName)
 {
-	RequestStats.Name = Name;
 }
 
 void FCloudCacheStore::FGetValueOp::Get(const FCacheKey& InKey, ECachePolicy InPolicy, FOnComplete&& InOnComplete)
@@ -1855,15 +1834,9 @@ void FCloudCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
 void FCloudCacheStore::FGetValueOp::EndGet(FResponse&& Response)
 {
 	RequestStats.Sizes.LogicalRead += Response.Value.GetRawSize();
-	RequestStats.EndTime = FMonotonicTimePoint::Now();
-	RequestStats.Status = Response.Status;
 	// Ensuring that the OnComplete method is destroyed by the time we exit this method by moving it to a local scope variable
 	FOnComplete LocalOnComplete = MoveTemp(OnComplete);
 	LocalOnComplete(MoveTemp(Response));
-	if (CacheStore.StoreStats)
-	{
-		CacheStore.StoreStats->AddRequest(RequestStats);
-	}
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -1873,7 +1846,7 @@ template <typename RequestType>
 class FCloudCacheStore::TExistsBatchOp final : public FRefCountedObject
 {
 public:
-	using FOnComplete = TCacheOnCompleteFor<RequestType>;
+	using FOnComplete = TCacheStoreOnCompleteFor<RequestType>;
 
 	static TRefCountPtr<TExistsBatchOp> New(FCloudCacheStore& CacheStore, IRequestOwner& Owner)
 	{
@@ -1929,7 +1902,7 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::Exists(TConstArrayView<Reque
 			UE_LOGF(LogDerivedDataCache, VeryVerbose,
 				"%ls: Skipped exists check of %ls from '%ls' because this cache store is not available",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
-			OnComplete(Request.MakeResponse(EStatus::Error));
+			OnComplete(Request.MakeResponse(EStatus::Error), {});
 			continue;
 		}
 
@@ -1937,7 +1910,7 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::Exists(TConstArrayView<Reque
 		{
 			UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped exists check of %ls from '%ls' due to cache policy",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
-			OnComplete(Request.MakeResponse(EStatus::Error));
+			OnComplete(Request.MakeResponse(EStatus::Error), {});
 			continue;
 		}
 
@@ -1990,7 +1963,6 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::BeginExists(TUniquePtr<FHttp
 		{
 			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with canceled request for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
-			RequestStats.Bucket = Request.Key.Bucket;
 			EndRequest(Request, {}, EStatus::Canceled);
 		}
 		return;
@@ -2041,8 +2013,6 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Op
 	RequestStats.Sizes.PhysicalWrite /= Requests.Num();
 	RequestStats.MainThreadTime = FMonotonicTimeSpan::FromSeconds(RequestStats.MainThreadTime.ToSeconds() / Requests.Num());
 	RequestStats.OtherThreadTime = FMonotonicTimeSpan::FromSeconds(RequestStats.OtherThreadTime.ToSeconds() / Requests.Num());
-	RequestStats.EndTime = FMonotonicTimePoint::Now();
-	RequestStats.Op = ERequestOp::Get;
 
 	if (const EHttpErrorCode ErrorCode = Operation.GetErrorCode(); ErrorCode != EHttpErrorCode::None)
 	{
@@ -2054,7 +2024,6 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Op
 				UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with failed HTTP request due to error or retry exhaustion on record for %ls from '%ls'",
 					*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 			}
-			RequestStats.Bucket = Request.Key.Bucket;
 			EndRequest(Request, {}, EStatus::Error);
 		}
 		return;
@@ -2068,7 +2037,6 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Op
 		{
 			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with failed non-success status code for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
-			RequestStats.Bucket = Request.Key.Bucket;
 			EndRequest(Request, {}, EStatus::Error);
 		}
 		return;
@@ -2082,7 +2050,6 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Op
 		{
 			UE_LOGF(LogDerivedDataCache, Log, "%ls: Cache miss with corrupt response for %ls from '%ls'.",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
-			RequestStats.Bucket = Request.Key.Bucket;
 			EndRequest(Request, {}, EStatus::Error);
 		}
 		return;
@@ -2102,7 +2069,6 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Op
 		{
 			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid response for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
-			RequestStats.Bucket = Request.Key.Bucket;
 			EndRequest(Request, {}, EStatus::Error);
 		}
 		return;
@@ -2123,7 +2089,6 @@ void FCloudCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Op
 		}
 
 		const RequestType& Request = Requests[int32(OpId)];
-		RequestStats.Bucket = Request.Key.Bucket;
 
 		if (StatusCode < 200 || StatusCode > 204)
 		{
@@ -2148,18 +2113,11 @@ void FCloudCacheStore::FExistsRecordBatchOp::EndRequest(const FCacheGetRequest& 
 		Status = EStatus::Error;
 	}
 
-	RequestStats.Type = ERequestType::Record;
-	RequestStats.EndTime = FMonotonicTimePoint::Now();
-	RequestStats.Status = Status;
 	if (Record.IsNull())
 	{
 		Record = FCacheRecord(Request.Key);
 	}
-	OnComplete({Request.Name, MoveTemp(Record).Get(), Request.UserData, Status});
-	if (CacheStore.StoreStats)
-	{
-		CacheStore.StoreStats->AddRequest(RequestStats);
-	}
+	OnComplete({Request.Name, MoveTemp(Record).Get(), Request.UserData, Status}, CopyTemp(RequestStats));
 }
 
 template <>
@@ -2182,14 +2140,7 @@ void FCloudCacheStore::FExistsValueBatchOp::EndRequest(const FCacheGetValueReque
 		}
 	}
 
-	RequestStats.Type = ERequestType::Value;
-	RequestStats.EndTime = FMonotonicTimePoint::Now();
-	RequestStats.Status = Status;
-	OnComplete({Request.Name, Request.Key, Value, Request.UserData, Status});
-	if (CacheStore.StoreStats)
-	{
-		CacheStore.StoreStats->AddRequest(RequestStats);
-	}
+	OnComplete({Request.Name, Request.Key, Value, Request.UserData, Status}, CopyTemp(RequestStats));
 }
 
 template <>
@@ -2226,14 +2177,8 @@ void FCloudCacheStore::FExistsChunkBatchOp::EndRequest(const FCacheGetChunkReque
 		const uint64 LogicalRawOffset = FMath::Min(Value.GetRawSize(), Request.RawOffset);
 		const uint64 ResponseRawSize = FMath::Min(Value.GetRawSize() - LogicalRawOffset, Request.RawSize);
 
-		RequestStats.Type = ERequestType::Record;
-		RequestStats.EndTime = FMonotonicTimePoint::Now();
-		RequestStats.Status = Status;
-		OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset, ResponseRawSize, Value.GetRawHash(), {}, Request.UserData, Status});
-		if (CacheStore.StoreStats)
-		{
-			CacheStore.StoreStats->AddRequest(RequestStats);
-		}
+		OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset, ResponseRawSize, Value.GetRawHash(), {}, Request.UserData, Status},
+			CopyTemp(RequestStats));
 	}
 	else
 	{
@@ -2263,14 +2208,8 @@ void FCloudCacheStore::FExistsChunkBatchOp::EndRequest(const FCacheGetChunkReque
 		const uint64 LogicalRawOffset = FMath::Min(Value.GetRawSize(), Request.RawOffset);
 		const uint64 ResponseRawSize = FMath::Min(Value.GetRawSize() - LogicalRawOffset, Request.RawSize);
 
-		RequestStats.Type = ERequestType::Value;
-		RequestStats.EndTime = FMonotonicTimePoint::Now();
-		RequestStats.Status = Status;
-		OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset, ResponseRawSize, Value.GetRawHash(), {}, Request.UserData, Status});
-		if (CacheStore.StoreStats)
-		{
-			CacheStore.StoreStats->AddRequest(RequestStats);
-		}
+		OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset, ResponseRawSize, Value.GetRawHash(), {}, Request.UserData, Status},
+			CopyTemp(RequestStats));
 	}
 }
 
@@ -2390,9 +2329,10 @@ FCloudCacheStore::FCloudCacheStore(const FCloudCacheStoreParams& Params, ICacheS
 		ECacheStoreFlags Flags = ECacheStoreFlags::Remote;
 		Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
 		Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
-		TStringBuilder<256> Path(InPlace, ResolvedHost, TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
 		StoreIndex = StoreOwner.Add(NodeName, this, Flags);
-		StoreStats = StoreOwner.CreateStats(StoreIndex, Flags, TEXTVIEW("Unreal Cloud DDC"), Params.Name, Path);
+		StoreStats = &StoreOwner.GetStoreStats(StoreIndex);
+		StoreStats->SetType(TEXTVIEW("Unreal Cloud DDC"));
+		StoreStats->SetPath(WriteToString<256>(ResolvedHost, TEXTVIEW(" ("), Namespace, TEXTVIEW(")")).ToView());
 
 		StoreStats->SetAttribute(TEXTVIEW("Domain"), Domain);
 		StoreStats->SetAttribute(TEXTVIEW("ResolvedDomain"), WriteToString<128>(ResolvedHost));
@@ -2419,11 +2359,6 @@ FCloudCacheStore::~FCloudCacheStore()
 		Delay->Trigger();
 	}
 	RefreshAccessTokenOwner.Cancel();
-
-	if (StoreStats)
-	{
-		StoreOwner.DestroyStats(StoreIndex, StoreStats);
-	}
 
 	if (AnyInstance == this)
 	{
@@ -2727,7 +2662,7 @@ void FCloudCacheStore::WaitForHttpRequestAsync(IRequestOwner& Owner, EOperationC
 	RequestQueue.CreateRequestAsync(Owner, Params, MoveTemp(OnRequest));
 }
 
-void FCloudCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutRequest& Request, FOnCachePutComplete&& OnComplete)
+void FCloudCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutRequest& Request, FOnCacheStorePutComplete&& OnComplete)
 {
 	const FCacheKey& Key = Request.Record.GetKey();
 
@@ -2736,7 +2671,7 @@ void FCloudCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePut
 		UE_LOGF(LogDerivedDataCache, VeryVerbose,
 			"%ls: Skipped put of %ls from '%ls' because this cache store is read-only",
 			*NodeName, *WriteToString<96>(Key), *Request.Name);
-		return OnComplete(Request.MakeResponse(EStatus::Error));
+		return OnComplete(Request.MakeResponse(EStatus::Error), {});
 	}
 
 	// Skip the request if storing to the cache is disabled.
@@ -2745,19 +2680,14 @@ void FCloudCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePut
 	{
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped put of %ls from '%ls' due to cache policy",
 			*NodeName, *WriteToString<96>(Key), *Request.Name);
-		return OnComplete(Request.MakeResponse(EStatus::Error));
+		return OnComplete(Request.MakeResponse(EStatus::Error), {});
 	}
 
 	TRefCountPtr<FPutPackageOp> Op = FPutPackageOp::New(*this, Owner, Request.Name);
 
 	FCbPackage Package;
 	{
-		FRequestStats& RequestStats = Op->EditStats();
-		RequestStats.Bucket = Key.Bucket;
-		RequestStats.Type = ERequestType::Record;
-		RequestStats.Op = ERequestOp::Put;
-
-		FRequestTimer RequestTimer(RequestStats);
+		FRequestTimer RequestTimer(Op->EditStats());
 		Package = Request.Record.Save();
 	}
 
@@ -2818,28 +2748,29 @@ void FCloudCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePut
 				return Value.HasData() || EnumHasAnyFlags(Request.Policy.GetValuePolicy(Value.GetId()), ECachePolicy::SkipData);
 			}))
 		{
-			return OnComplete(MoveTemp(Response));
+			return OnComplete(MoveTemp(Response), MoveTemp(Op->EditStats()));
 		}
 
 		IRequestOwner& Owner = Op->GetOwner();
 		FRequestBarrier Barrier(Owner);
 		const FCacheRecordPolicy Policy = Request.Policy.Transform([](ECachePolicy P) { return P | ECachePolicy::Query; });
 		GetCacheRecordAsync(Owner, Request.Name, Request.Record.GetKey(), Policy, Request.UserData,
-			[OnComplete = MoveTemp(OnComplete)](FCacheGetResponse&& Response)
+			[OnComplete = MoveTemp(OnComplete), PutStats = MoveTemp(Op->EditStats())](FCacheGetResponse&& Response, FRequestStats&& GetStats) mutable
 			{
-				OnComplete({Response.Name, Response.Record, Response.UserData, Response.Status});
+				PutStats.Append(GetStats);
+				OnComplete({Response.Name, Response.Record, Response.UserData, Response.Status}, MoveTemp(PutStats));
 			});
 	});
 }
 
-void FCloudCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutValueRequest& Request, FOnCachePutValueComplete&& OnComplete)
+void FCloudCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutValueRequest& Request, FOnCacheStorePutValueComplete&& OnComplete)
 {
 	if (bReadOnly)
 	{
 		UE_LOGF(LogDerivedDataCache, VeryVerbose,
 			"%ls: Skipped put of %ls from '%ls' because this cache store is read-only",
 			*NodeName, *WriteToString<96>(Request.Key), *Request.Name);
-		return OnComplete(Request.MakeResponse(EStatus::Error));
+		return OnComplete(Request.MakeResponse(EStatus::Error), {});
 	}
 
 	// Skip the request if storing to the cache is disabled.
@@ -2847,19 +2778,14 @@ void FCloudCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutV
 	{
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped put of %ls from '%ls' due to cache policy",
 			*NodeName, *WriteToString<96>(Request.Key), *Request.Name);
-		return OnComplete(Request.MakeResponse(EStatus::Error));
+		return OnComplete(Request.MakeResponse(EStatus::Error), {});
 	}
 
 	TRefCountPtr<FPutPackageOp> Op = FPutPackageOp::New(*this, Owner, Request.Name);
 
 	FCbPackage Package;
 	{
-		FRequestStats& RequestStats = Op->EditStats();
-		RequestStats.Bucket = Request.Key.Bucket;
-		RequestStats.Type = ERequestType::Value;
-		RequestStats.Op = ERequestOp::Put;
-
-		FRequestTimer RequestTimer(RequestStats);
+		FRequestTimer RequestTimer(Op->EditStats());
 
 		FCbWriter Writer;
 		SaveToCompactBinary(Writer, Request.Value, [&Package](FCbAttachment&& Attachment) { Package.AddAttachment(MoveTemp(Attachment)); });
@@ -2890,15 +2816,16 @@ void FCloudCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutV
 
 		if (EnumHasAnyFlags(Request.Policy, ECachePolicy::SkipData) || Response.Value.HasData())
 		{
-			return OnComplete(MoveTemp(Response));
+			return OnComplete(MoveTemp(Response), MoveTemp(Op->EditStats()));
 		}
 
 		IRequestOwner& Owner = Op->GetOwner();
 		FRequestBarrier Barrier(Owner);
-		GetCacheValueAsync(Owner, Request.Name, Request.Key, Request.Policy | ECachePolicy::Query, ERequestOp::Put, Request.UserData,
-			[OnComplete = MoveTemp(OnComplete)](FCacheGetValueResponse&& Response)
+		GetCacheValueAsync(Owner, Request.Name, Request.Key, Request.Policy | ECachePolicy::Query, Request.UserData,
+			[OnComplete = MoveTemp(OnComplete), PutStats = MoveTemp(Op->EditStats())](FCacheGetValueResponse&& Response, FRequestStats&& GetStats) mutable
 			{
-				OnComplete({Response.Name, Response.Key, Response.Value, Response.UserData, Response.Status});
+				PutStats.Append(GetStats);
+				OnComplete({Response.Name, Response.Key, Response.Value, Response.UserData, Response.Status}, MoveTemp(PutStats));
 			});
 	});
 }
@@ -2908,16 +2835,15 @@ void FCloudCacheStore::GetCacheValueAsync(
 	FSharedString Name,
 	const FCacheKey& Key,
 	ECachePolicy Policy,
-	ERequestOp RequestOp,
 	uint64 UserData,
-	FOnCacheGetValueComplete&& OnComplete)
+	FOnCacheStoreGetValueComplete&& OnComplete)
 {
 	if (!IsUsable())
 	{
 		UE_LOGF(LogDerivedDataCache, VeryVerbose,
 			"%ls: Skipped get of %ls from '%ls' because this cache store is not available",
 			*NodeName, *WriteToString<96>(Key), *Name);
-		OnComplete({Name, Key, {}, UserData, EStatus::Error});
+		OnComplete({Name, Key, {}, UserData, EStatus::Error}, {});
 		return;
 	}
 
@@ -2926,22 +2852,16 @@ void FCloudCacheStore::GetCacheValueAsync(
 	{
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped get of %ls from '%ls' due to cache policy",
 			*NodeName, *WriteToString<96>(Key), *Name);
-		OnComplete({Name, Key, {}, UserData, EStatus::Error});
+		OnComplete({Name, Key, {}, UserData, EStatus::Error}, {});
 		return;
 	}
 
 	TRefCountPtr<FGetValueOp> Op = FGetValueOp::New(*this, Owner, Name);
-
-	FRequestStats& RequestStats = Op->EditStats();
-	RequestStats.Bucket = Key.Bucket;
-	RequestStats.Type = ERequestType::Value;
-	RequestStats.Op = RequestOp;
-
 	Op->Get(Key, Policy, [Op, UserData, OnComplete = MoveTemp(OnComplete)](FGetValueOp::FResponse&& Response)
 	{
 		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().Sizes.PhysicalRead);
 		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().Sizes.PhysicalWrite);
-		OnComplete({Response.Name, Response.Key, MoveTemp(Response.Value), UserData, Response.Status});
+		OnComplete({Response.Name, Response.Key, MoveTemp(Response.Value), UserData, Response.Status}, MoveTemp(Op->EditStats()));
 	});
 }
 
@@ -2951,15 +2871,9 @@ void FCloudCacheStore::GetCacheRecordAsync(
 	const FCacheKey& Key,
 	const FCacheRecordPolicy& Policy,
 	uint64 UserData,
-	FOnCacheGetComplete&& OnComplete)
+	FOnCacheStoreGetComplete&& OnComplete)
 {
 	TRefCountPtr<FGetRecordOp> Op = FGetRecordOp::New(*this, Owner, Name);
-
-	FRequestStats& RequestStats = Op->EditStats();
-	RequestStats.Bucket = Key.Bucket;
-	RequestStats.Type = ERequestType::Record;
-	RequestStats.Op = ERequestOp::Get;
-
 	Op->GetRecord(Key, Policy, [Op, Name, UserData, OnComplete = MoveTemp(OnComplete)](FGetRecordOp::FRecordResponse&& Response)
 	{
 		if (Response.Status == EStatus::Ok)
@@ -2969,10 +2883,9 @@ void FCloudCacheStore::GetCacheRecordAsync(
 				Op->EditStats().Sizes.LogicalRead += Meta.GetSize();
 			}
 		}
-		Op->RecordStats(Response.Status);
 		TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op->ReadStats().Sizes.PhysicalRead);
 		TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op->ReadStats().Sizes.PhysicalWrite);
-		OnComplete({Name, MoveTemp(Response.Record), UserData, Response.Status});
+		OnComplete({Name, MoveTemp(Response.Record), UserData, Response.Status}, MoveTemp(Op->EditStats()));
 	});
 }
 
@@ -2981,7 +2894,8 @@ void FCloudCacheStore::FinishChunkRequest(
 	EStatus Status,
 	const FValue& Value,
 	FCompressedBufferReader& ValueReader,
-	const TSharedRef<FOnCacheGetChunkComplete>& SharedOnComplete)
+	FRequestStats&& Stats,
+	const TSharedRef<FOnCacheStoreGetChunkComplete>& SharedOnComplete)
 {
 	if (Status == EStatus::Ok)
 	{
@@ -3003,21 +2917,21 @@ void FCloudCacheStore::FinishChunkRequest(
 				TRACE_COUNTER_INCREMENT(HttpDDC_GetHit);
 			}
 			SharedOnComplete.Get()({Request.Name, Request.Key, Request.Id, Request.RawOffset,
-				RawSize, Value.GetRawHash(), MoveTemp(Buffer), Request.UserData, ChunkStatus});
+				RawSize, Value.GetRawHash(), MoveTemp(Buffer), Request.UserData, ChunkStatus}, MoveTemp(Stats));
 		}
 		else
 		{
 			UE_LOGFMT(LogDerivedDataCache, Verbose,
 				"{Cache}: Cache miss with mismatched value {Id} received hash {ReceivedHash} when expected hash {RawHash} for {Key} from '{Name}'",
 				NodeName, Request.Id, Value.GetRawHash(), Request.RawHash, Request.Key, Request.Name);
-			SharedOnComplete.Get()(Request.MakeResponse(EStatus::Error));
+			SharedOnComplete.Get()(Request.MakeResponse(EStatus::Error), MoveTemp(Stats));
 		}
 	}
 	else
 	{
 		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss for %ls from '%ls'",
 			*NodeName, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
-		SharedOnComplete.Get()(Request.MakeResponse(Status));
+		SharedOnComplete.Get()(Request.MakeResponse(Status), MoveTemp(Stats));
 	}
 }
 
@@ -3025,7 +2939,7 @@ void FCloudCacheStore::GetChunkGroupAsync(
 	IRequestOwner& Owner,
 	const FCacheGetChunkRequest* StartRequest,
 	const FCacheGetChunkRequest* EndRequest,
-	TSharedRef<FOnCacheGetChunkComplete>& SharedOnComplete)
+	TSharedRef<FOnCacheStoreGetChunkComplete>& SharedOnComplete)
 {
 	if ((StartRequest == nullptr) || (StartRequest >= EndRequest))
 	{
@@ -3048,15 +2962,12 @@ void FCloudCacheStore::GetChunkGroupAsync(
 
 		Op->GetRecordOnly(StartRequest->Key, GroupPolicy, [this, Op = TRefCountPtr(Op), RequestGroup = MoveTemp(RequestGroup), SharedOnComplete](FGetRecordOp::FRecordResponse&& Response) mutable
 		{
-			auto RecordStats = [](FGetRecordOp& Op, FCacheBucket Bucket, EStatus Status)
+			// The stats for the whole group are reported with the response to the last request in the group to finish.
+			auto TakeStats = [](FGetRecordOp& Op) -> FRequestStats
 			{
-				FRequestStats& RequestStats = Op.EditStats();
-				RequestStats.Type = ERequestType::Record;
-				RequestStats.Bucket = Bucket;
-				RequestStats.Op = ERequestOp::GetChunk;
-				Op.RecordStats(Status);
 				TRACE_COUNTER_ADD(HttpDDC_BytesReceived, Op.ReadStats().Sizes.PhysicalRead);
 				TRACE_COUNTER_ADD(HttpDDC_BytesSent, Op.ReadStats().Sizes.PhysicalWrite);
+				return MoveTemp(Op.EditStats());
 			};
 
 			if (Response.Status == EStatus::Ok)
@@ -3066,14 +2977,13 @@ void FCloudCacheStore::GetChunkGroupAsync(
 
 				TArray<FValueWithId> RequiredGets;
 				TArray<TArray<FCacheGetChunkRequest>> RequiredGetRequests;
-				FCompressedBufferReader NullReader;
+				TArray<const FCacheGetChunkRequest*, TInlineAllocator<16>> FinishedRequests;
 				for (const FCacheGetChunkRequest& Request : RequestGroup)
 				{
 					const FValueWithId& Value = Response.Record.GetValue(Request.Id);
 					if (!Value || !EnumHasAnyFlags(Request.Policy, ECachePolicy::Query) || EnumHasAnyFlags(Request.Policy, ECachePolicy::SkipData))
 					{
-						const EStatus Status = Value ? Response.Status : EStatus::Error;
-						FinishChunkRequest(Request, Status, Value, NullReader, SharedOnComplete);
+						FinishedRequests.Add(&Request);
 					}
 					else
 					{
@@ -3094,13 +3004,21 @@ void FCloudCacheStore::GetChunkGroupAsync(
 
 				RequestTimer.Stop();
 
+				FCompressedBufferReader NullReader;
+				for (const FCacheGetChunkRequest* Request : FinishedRequests)
+				{
+					const FValueWithId& Value = Response.Record.GetValue(Request->Id);
+					const EStatus Status = Value ? Response.Status : EStatus::Error;
+					const bool bLast = PendingValues == 0 && Request == FinishedRequests.Last();
+					FinishChunkRequest(*Request, Status, Value, NullReader, bLast ? TakeStats(*Op) : FRequestStats(), SharedOnComplete);
+				}
+
 				if (PendingValues == 0)
 				{
-					RecordStats(*Op, RequestGroup[0].Key.Bucket, Response.Status);
 					return;
 				}
 
-				Op->GetValues(RequiredGets, [this, RecordStats, Op = TRefCountPtr(Op), ChunkRequestsForValues = MoveTemp(RequiredGetRequests), SharedOnComplete](FGetRecordOp::FValueResponse&& Response)
+				Op->GetValues(RequiredGets, [this, TakeStats, Op = TRefCountPtr(Op), ChunkRequestsForValues = MoveTemp(RequiredGetRequests), SharedOnComplete](FGetRecordOp::FValueResponse&& Response)
 				{
 					int FoundRequestsIndex = Algo::BinarySearchBy(ChunkRequestsForValues, Response.Value.GetId(), [](const TArray<FCacheGetChunkRequest>& ChunkRequests)
 					{
@@ -3112,14 +3030,11 @@ void FCloudCacheStore::GetChunkGroupAsync(
 					const TArray<FCacheGetChunkRequest>& ChunkRequests = ChunkRequestsForValues[FoundRequestsIndex];
 					FCompressedBufferReader ValueReader(Response.Value.GetData());
 
-					if (Op->FinishPendingValueFetch(Response.Value, false))
-					{
-						RecordStats(*Op, ChunkRequests[0].Key.Bucket, Op->GetFailedValues() > 0 ? EStatus::Error : EStatus::Ok);
-					}
-
+					const bool bLastValue = Op->FinishPendingValueFetch(Response.Value, false);
 					for (const FCacheGetChunkRequest& ChunkRequest : ChunkRequests)
 					{
-						FinishChunkRequest(ChunkRequest, Response.Status, Response.Value, ValueReader, SharedOnComplete);
+						const bool bLast = bLastValue && &ChunkRequest == &ChunkRequests.Last();
+						FinishChunkRequest(ChunkRequest, Response.Status, Response.Value, ValueReader, bLast ? TakeStats(*Op) : FRequestStats(), SharedOnComplete);
 					}
 				});
 			}
@@ -3129,22 +3044,23 @@ void FCloudCacheStore::GetChunkGroupAsync(
 				FValue DummyValue;
 				for (const FCacheGetChunkRequest& Request : RequestGroup)
 				{
-					FinishChunkRequest(Request, Response.Status, DummyValue, NullReader, SharedOnComplete);
+					const bool bLast = &Request == &RequestGroup.Last();
+					FinishChunkRequest(Request, Response.Status, DummyValue, NullReader, bLast ? TakeStats(*Op) : FRequestStats(), SharedOnComplete);
 				}
-
-				RecordStats(*Op, RequestGroup[0].Key.Bucket, Response.Status);
 			}
 		});
 	}
 	else
 	{
 		// Get Value for the request group
-		GetCacheValueAsync(Owner, StartRequest->Name, StartRequest->Key, GroupPolicy, ERequestOp::GetChunk, 0, [this, RequestGroup = MoveTemp(RequestGroup), SharedOnComplete](FCacheGetValueResponse&& Response)
+		GetCacheValueAsync(Owner, StartRequest->Name, StartRequest->Key, GroupPolicy, 0,
+			[this, RequestGroup = MoveTemp(RequestGroup), SharedOnComplete](FCacheGetValueResponse&& Response, FRequestStats&& Stats)
 		{
 			FCompressedBufferReader ValueReader(Response.Value.GetData());
 			for (const FCacheGetChunkRequest& Request : RequestGroup)
 			{
-				FinishChunkRequest(Request, Response.Status, Response.Value, ValueReader, SharedOnComplete);
+				const bool bLast = &Request == &RequestGroup.Last();
+				FinishChunkRequest(Request, Response.Status, Response.Value, ValueReader, bLast ? MoveTemp(Stats) : FRequestStats(), SharedOnComplete);
 			}
 		});
 	}
@@ -3153,22 +3069,22 @@ void FCloudCacheStore::GetChunkGroupAsync(
 void FCloudCacheStore::Put(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutComplete&& OnComplete)
+	FOnCacheStorePutComplete&& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(HttpDDC_Put);
 	TRACE_COUNTER_ADD(HttpDDC_Put, Requests.Num());
 
 	FRequestBarrier Barrier(Owner);
-	TSharedRef<FOnCachePutComplete> SharedOnComplete = MakeShared<FOnCachePutComplete>(MoveTemp(OnComplete));
+	TSharedRef<FOnCacheStorePutComplete> SharedOnComplete = MakeShared<FOnCacheStorePutComplete>(MoveTemp(OnComplete));
 	for (const FCachePutRequest& Request : Requests)
 	{
-		PutCacheRecordAsync(Owner, Request, [SharedOnComplete](FCachePutResponse&& Response)
+		PutCacheRecordAsync(Owner, Request, [SharedOnComplete](FCachePutResponse&& Response, FRequestStats&& Stats)
 		{
 			if (Response.Status == EStatus::Ok)
 			{
 				TRACE_COUNTER_INCREMENT(HttpDDC_PutHit);
 			}
-			SharedOnComplete.Get()(MoveTemp(Response));
+			SharedOnComplete.Get()(MoveTemp(Response), MoveTemp(Stats));
 		});
 	}
 }
@@ -3176,7 +3092,7 @@ void FCloudCacheStore::Put(
 void FCloudCacheStore::Get(
 	const TConstArrayView<FCacheGetRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetComplete&& OnComplete)
+	FOnCacheStoreGetComplete&& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(HttpDDC_Get);
 	TRACE_COUNTER_ADD(HttpDDC_Get, Requests.Num());
@@ -3193,11 +3109,11 @@ void FCloudCacheStore::Get(
 	}
 
 	FRequestBarrier Barrier(Owner);
-	TSharedRef<FOnCacheGetComplete> SharedOnComplete = MakeShared<FOnCacheGetComplete>(MoveTemp(OnComplete));
+	TSharedRef<FOnCacheStoreGetComplete> SharedOnComplete = MakeShared<FOnCacheStoreGetComplete>(MoveTemp(OnComplete));
 	if (!ExistRequests.IsEmpty())
 	{
 		TRefCountPtr<FExistsRecordBatchOp> Op = FExistsRecordBatchOp::New(*this, Owner);
-		Op->Exists(ExistRequests, [this, SharedOnComplete](FCacheGetResponse&& Response)
+		Op->Exists(ExistRequests, [this, SharedOnComplete](FCacheGetResponse&& Response, FRequestStats&& Stats)
 		{
 			if (Response.Status == EStatus::Ok)
 			{
@@ -3205,7 +3121,7 @@ void FCloudCacheStore::Get(
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*NodeName, *WriteToString<96>(Response.Record.GetKey()), *Response.Name);
 			}
-			SharedOnComplete.Get()(MoveTemp(Response));
+			SharedOnComplete.Get()(MoveTemp(Response), MoveTemp(Stats));
 		});
 	}
 
@@ -3214,7 +3130,7 @@ void FCloudCacheStore::Get(
 		if (!HasSkipData(Request))
 		{
 			GetCacheRecordAsync(Owner, Request.Name, Request.Key, Request.Policy, Request.UserData,
-				[this, SharedOnComplete](FCacheGetResponse&& Response)
+				[this, SharedOnComplete](FCacheGetResponse&& Response, FRequestStats&& Stats)
 			{
 				if (Response.Status == EStatus::Ok)
 				{
@@ -3222,7 +3138,7 @@ void FCloudCacheStore::Get(
 					UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 						*NodeName, *WriteToString<96>(Response.Record.GetKey()), *Response.Name);
 				}
-				SharedOnComplete.Get()(MoveTemp(Response));
+				SharedOnComplete.Get()(MoveTemp(Response), MoveTemp(Stats));
 			});
 		}
 	}
@@ -3231,22 +3147,22 @@ void FCloudCacheStore::Get(
 void FCloudCacheStore::PutValue(
 	const TConstArrayView<FCachePutValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCachePutValueComplete&& OnComplete)
+	FOnCacheStorePutValueComplete&& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(HttpDDC_PutValue);
 	TRACE_COUNTER_ADD(HttpDDC_Put, Requests.Num());
 
 	FRequestBarrier Barrier(Owner);
-	TSharedRef<FOnCachePutValueComplete> SharedOnComplete = MakeShared<FOnCachePutValueComplete>(MoveTemp(OnComplete));
+	TSharedRef<FOnCacheStorePutValueComplete> SharedOnComplete = MakeShared<FOnCacheStorePutValueComplete>(MoveTemp(OnComplete));
 	for (const FCachePutValueRequest& Request : Requests)
 	{
-		PutCacheValueAsync(Owner, Request, [SharedOnComplete](FCachePutValueResponse&& Response)
+		PutCacheValueAsync(Owner, Request, [SharedOnComplete](FCachePutValueResponse&& Response, FRequestStats&& Stats)
 		{
 			if (Response.Status == EStatus::Ok)
 			{
 				TRACE_COUNTER_INCREMENT(HttpDDC_PutHit);
 			}
-			SharedOnComplete.Get()(MoveTemp(Response));
+			SharedOnComplete.Get()(MoveTemp(Response), MoveTemp(Stats));
 		});
 	}
 }
@@ -3254,7 +3170,7 @@ void FCloudCacheStore::PutValue(
 void FCloudCacheStore::GetValue(
 	const TConstArrayView<FCacheGetValueRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetValueComplete&& OnComplete)
+	FOnCacheStoreGetValueComplete&& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(HttpDDC_GetValue);
 	TRACE_COUNTER_ADD(HttpDDC_Get, Requests.Num());
@@ -3271,11 +3187,11 @@ void FCloudCacheStore::GetValue(
 	}
 
 	FRequestBarrier Barrier(Owner);
-	TSharedRef<FOnCacheGetValueComplete> SharedOnComplete = MakeShared<FOnCacheGetValueComplete>(MoveTemp(OnComplete));
+	TSharedRef<FOnCacheStoreGetValueComplete> SharedOnComplete = MakeShared<FOnCacheStoreGetValueComplete>(MoveTemp(OnComplete));
 	if (!ExistRequests.IsEmpty())
 	{
 		TRefCountPtr<FExistsValueBatchOp> Op = FExistsValueBatchOp::New(*this, Owner);
-		Op->Exists(ExistRequests, [this, SharedOnComplete](FCacheGetValueResponse&& Response)
+		Op->Exists(ExistRequests, [this, SharedOnComplete](FCacheGetValueResponse&& Response, FRequestStats&& Stats)
 		{
 			if (Response.Status == EStatus::Ok)
 			{
@@ -3283,7 +3199,7 @@ void FCloudCacheStore::GetValue(
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*NodeName, *WriteToString<96>(Response.Key), *Response.Name);
 			}
-			SharedOnComplete.Get()(MoveTemp(Response));
+			SharedOnComplete.Get()(MoveTemp(Response), MoveTemp(Stats));
 		});
 	}
 
@@ -3291,8 +3207,8 @@ void FCloudCacheStore::GetValue(
 	{
 		if (!HasSkipData(Request))
 		{
-			GetCacheValueAsync(Owner, Request.Name, Request.Key, Request.Policy, ERequestOp::Get, Request.UserData,
-			[this, Policy = Request.Policy, SharedOnComplete](FCacheGetValueResponse&& Response)
+			GetCacheValueAsync(Owner, Request.Name, Request.Key, Request.Policy, Request.UserData,
+			[this, Policy = Request.Policy, SharedOnComplete](FCacheGetValueResponse&& Response, FRequestStats&& Stats)
 			{
 				if (Response.Status == EStatus::Ok &&
 					EnumHasAnyFlags(Policy, ECachePolicy::Query) &&
@@ -3313,7 +3229,7 @@ void FCloudCacheStore::GetValue(
 						*NodeName, *WriteToString<96>(Response.Key), *Response.Name);
 				}
 
-				SharedOnComplete.Get()(MoveTemp(Response));
+				SharedOnComplete.Get()(MoveTemp(Response), MoveTemp(Stats));
 			});
 		}
 	}
@@ -3322,7 +3238,7 @@ void FCloudCacheStore::GetValue(
 void FCloudCacheStore::GetChunks(
 	const TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
-	FOnCacheGetChunkComplete&& OnComplete)
+	FOnCacheStoreGetChunkComplete&& OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(HttpDDC_GetChunks);
 	TRACE_COUNTER_ADD(HttpDDC_Get, Requests.Num());
@@ -3344,11 +3260,11 @@ void FCloudCacheStore::GetChunks(
 	}
 
 	FRequestBarrier Barrier(Owner);
-	TSharedRef<FOnCacheGetChunkComplete> SharedOnComplete = MakeShared<FOnCacheGetChunkComplete>(MoveTemp(OnComplete));
+	TSharedRef<FOnCacheStoreGetChunkComplete> SharedOnComplete = MakeShared<FOnCacheStoreGetChunkComplete>(MoveTemp(OnComplete));
 	if (!ExistRequests.IsEmpty())
 	{
 		TRefCountPtr<FExistsChunkBatchOp> Op = FExistsChunkBatchOp::New(*this, Owner);
-		Op->Exists(ExistRequests, [this, SharedOnComplete](FCacheGetChunkResponse&& Response)
+		Op->Exists(ExistRequests, [this, SharedOnComplete](FCacheGetChunkResponse&& Response, FRequestStats&& Stats)
 		{
 			if (Response.Status == EStatus::Ok)
 			{
@@ -3356,7 +3272,7 @@ void FCloudCacheStore::GetChunks(
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*NodeName, *WriteToString<96>(Response.Key), *Response.Name);
 			}
-			SharedOnComplete.Get()(MoveTemp(Response));
+			SharedOnComplete.Get()(MoveTemp(Response), MoveTemp(Stats));
 		});
 	}
 

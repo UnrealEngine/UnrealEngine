@@ -45,7 +45,7 @@ static bool MemoryCacheHasValue(IMemoryCacheStore& MemoryCache, const FCacheKey&
 	bool bFound = false;
 	FRequestOwner Owner(EPriority::Blocking);
 	MemoryCache.GetValue({{{TEXTVIEW("VerifyMemoryCache")}, Key, ECachePolicy::Default}}, Owner,
-		[&bFound](FCacheGetValueResponse&& Response)
+		[&bFound](FCacheGetValueResponse&& Response, FCacheStoreRequestStats&& Stats)
 		{
 			bFound = (Response.Status == EStatus::Ok && Response.Value.HasData());
 		});
@@ -58,7 +58,7 @@ static bool MemoryCacheHasRecord(IMemoryCacheStore& MemoryCache, const FCacheKey
 	bool bFound = false;
 	FRequestOwner Owner(EPriority::Blocking);
 	MemoryCache.Get({{{TEXTVIEW("VerifyMemoryCache")}, Key, FCacheRecordPolicy(ECachePolicy::Default)}}, Owner,
-		[&bFound](FCacheGetResponse&& Response)
+		[&bFound](FCacheGetResponse&& Response, FCacheStoreRequestStats&& Stats)
 		{
 			bFound = (Response.Status == EStatus::Ok && !Response.Record.GetValues().IsEmpty()
 				&& Algo::AllOf(Response.Record.GetValues(), &FValue::HasData));

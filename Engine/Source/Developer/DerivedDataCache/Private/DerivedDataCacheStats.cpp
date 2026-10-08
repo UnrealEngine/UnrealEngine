@@ -206,10 +206,8 @@ void FTimeAveragedStat::Update(FMonotonicTimePoint Time)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FCacheStoreStats::FCacheStoreStats(FCacheStats& InCacheStats, ECacheStoreFlags InFlags, FStringView InType, FStringView InName, FStringView InPath)
-	: Type(InType)
-	, Name(InName)
-	, Path(InPath)
+FCacheStoreStats::FCacheStoreStats(FCacheStats& InCacheStats, ECacheStoreFlags InFlags, const FSharedString& InName)
+	: Name(InName)
 	, Flags(InFlags)
 	, CacheStats(InCacheStats)
 {
@@ -223,6 +221,18 @@ void FCacheStoreStats::SetFlags(ECacheStoreFlags InFlags)
 {
 	TUniqueLock Lock(Mutex);
 	Flags = InFlags;
+}
+
+void FCacheStoreStats::SetType(const FSharedString& InType)
+{
+	TUniqueLock Lock(Mutex);
+	Type = InType;
+}
+
+void FCacheStoreStats::SetPath(const FSharedString& InPath)
+{
+	TUniqueLock Lock(Mutex);
+	Path = InPath;
 }
 
 void FCacheStoreStats::SetStatus(ECacheStoreStatusCode InStatusCode, const FText& InStatus)

@@ -517,7 +517,8 @@ static void ConvertToLegacyStats(FDerivedDataCacheStatsNode& OutNode, FCacheStor
 	}
 
 	TUniqueLock StatsLock(Stats.Mutex);
-	OutNode = FDerivedDataCacheStatsNode(Stats.Type, Stats.Path, EnumHasAnyFlags(Stats.Flags, ECacheStoreFlags::Local), StatusCode, *Stats.Status.ToString());
+	OutNode = FDerivedDataCacheStatsNode(FString(Stats.Type), FString(Stats.Path),
+		EnumHasAnyFlags(Stats.Flags, ECacheStoreFlags::Local), StatusCode, *Stats.Status.ToString());
 
 #if ENABLE_COOK_STATS
 	FDerivedDataCacheUsageStats& UsageStats = OutNode.UsageStats.FindOrAdd({});

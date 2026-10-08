@@ -55,14 +55,9 @@ public:
 		return OuterOwner.AddToAsyncTaskCounter(Value);
 	}
 
-	ICacheStoreStats* CreateStats(FCacheStoreIndex StoreIndex, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) override
+	ICacheStoreStats& GetStoreStats(FCacheStoreIndex StoreIndex) override
 	{
-		return OuterOwner.CreateStats(StoreIndex, Flags, Type, Name, Path);
-	}
-
-	void DestroyStats(FCacheStoreIndex StoreIndex, ICacheStoreStats* Stats) override
-	{
-		OuterOwner.DestroyStats(StoreIndex, Stats);
+		return OuterOwner.GetStoreStats(StoreIndex);
 	}
 
 	const FCacheStats& GetCacheStats() const override
