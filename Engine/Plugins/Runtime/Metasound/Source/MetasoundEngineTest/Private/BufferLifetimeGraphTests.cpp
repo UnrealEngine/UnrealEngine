@@ -14,6 +14,7 @@
 #include "Sound/SoundWave.h"
 
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopedCVar.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -77,6 +78,8 @@ namespace Metasound::Test::BufferLifetimeGraphs
 
 		// Before the generator is built: the lever is read once at graph build.
 		const EngineTest::FScopedBufferTableLever Lever(1);
+		// No audio wall clock here, so a cold DDC leaves the players silent for longer than any block budget.
+		const FScopedCVar<int32> BlockingChunkLoads(TEXT("au.streamcaching.ForceBlockForLoad"), 1);
 
 		USoundWave* Wave = LoadObject<USoundWave>(nullptr, TestWavePath);
 		UTEST_NOT_NULL(FString::Printf(TEXT("Loaded '%s'"), TestWavePath), Wave);
