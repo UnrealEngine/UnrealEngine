@@ -495,17 +495,29 @@ namespace ModularTestRunnerUICore
 
 			if (const FModularTestConfig* Config = ConfigsByParent.Find(Plugin.GetPluginName()))
 			{
+				TSet<FString> LoggedCompanions;
+
 				for (const FModularTestConfigEntry& Entry : Config->Entries)
 				{
+					const FString CompanionRef = Entry.TestPlugin.ToString();
+
+					// Sibling slices name one companion repeatedly and all share its one reason, so state it once.
+					if (LoggedCompanions.Contains(CompanionRef))
+					{
+						continue;
+					}
+
 					// A real failure outranks a skip note: a companion that was later found to have genuinely
 					// failed is more actionable than an earlier, now-superseded "intentionally skipped" record.
-					if (const FString* FailureReason = CompanionFailureReasons.Find(Entry.TestPlugin.ToString()))
+					if (const FString* FailureReason = CompanionFailureReasons.Find(CompanionRef))
 					{
-						Plugin.AddMessageLog(FTestLogMessage{ FString::Printf(TEXT("Companion '%s' failed: %s"), *Entry.TestPlugin.ToString(), **FailureReason), EAutomationEventType::Error });
+						Plugin.AddMessageLog(FTestLogMessage{ FString::Printf(TEXT("Companion '%s' failed: %s"), *CompanionRef, **FailureReason), EAutomationEventType::Error });
+						LoggedCompanions.Add(CompanionRef);
 					}
-					else if (const FString* Reason = bIncludeSkipReasons ? CompanionSkipReasons.Find(Entry.TestPlugin.ToString()) : nullptr)
+					else if (const FString* Reason = bIncludeSkipReasons ? CompanionSkipReasons.Find(CompanionRef) : nullptr)
 					{
-						Plugin.AddMessageLog(FTestLogMessage{ FString::Printf(TEXT("Companion '%s' skipped: %s."), *Entry.TestPlugin.ToString(), **Reason), EAutomationEventType::Warning });
+						Plugin.AddMessageLog(FTestLogMessage{ FString::Printf(TEXT("Companion '%s' skipped: %s."), *CompanionRef, **Reason), EAutomationEventType::Warning });
+						LoggedCompanions.Add(CompanionRef);
 					}
 				}
 			}

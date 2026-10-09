@@ -232,6 +232,115 @@ void UModularTestRunnerUIClassificationSpec::Define()
 
 	Describe(TEXT("BuildParentLogMessages"), [this]()
 	{
+		It(TEXT("Messages_SiblingSlicesOfOneCompanionLogItOnce"), [this]()
+		{
+			const FModularTestUnresolvedPluginRef ParentRef(TEXT("MountedParent"));
+
+			TSharedPtr<FTestItemBase> Root = MakeShared<FPluginItem>(TEXT("MountedParent"), EPluginMountState::Mounted, ParentRef, true);
+			const TArray<TSharedPtr<FTestItemBase>> RootItems = { Root };
+
+			const TSet<FModularTestUnresolvedPluginRef> MountedRefSet = { ParentRef };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			ConfigsByParent.Add(TEXT("MountedParent"), MakeConfigWithCompanions({ TEXT("CompanionA"), TEXT("CompanionA"), TEXT("CompanionA") }));
+
+			TMap<FString, FString> CompanionSkipReasons;
+			CompanionSkipReasons.Add(TEXT("CompanionA"), TEXT("no tests discovered"));
+
+			const TMap<FString, FString> NoFailureReasons;
+
+			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, CompanionSkipReasons, NoFailureReasons);
+
+			const TArray<TSharedRef<FTestLogMessage>> Messages = Root->GetMessageLogs();
+			TEST_REQUIRE_EQUAL_INT(TEXT("Three slices of one companion still log one message"), Messages.Num(), 1);
+
+			TEST_ASSERT_TRUE(TEXT("The surviving row is the skip Warning"), Messages[0]->Type == EAutomationEventType::Warning);
+			TEST_ASSERT_TRUE(TEXT("And it names the companion and its reason"), Messages[0]->Text.Contains(TEXT("CompanionA")) && Messages[0]->Text.Contains(TEXT("no tests discovered")));
+		});
+
+		It(TEXT("Messages_SiblingSlicesOfOneFailedCompanionLogItOnce"), [this]()
+		{
+			const FModularTestUnresolvedPluginRef ParentRef(TEXT("MountedParent"));
+
+			TSharedPtr<FTestItemBase> Root = MakeShared<FPluginItem>(TEXT("MountedParent"), EPluginMountState::Mounted, ParentRef, true);
+			const TArray<TSharedPtr<FTestItemBase>> RootItems = { Root };
+
+			const TSet<FModularTestUnresolvedPluginRef> MountedRefSet = { ParentRef };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			ConfigsByParent.Add(TEXT("MountedParent"), MakeConfigWithCompanions({ TEXT("CompanionA"), TEXT("CompanionA") }));
+
+			TMap<FString, FString> CompanionFailureReasons;
+			CompanionFailureReasons.Add(TEXT("CompanionA"), TEXT("module never loaded"));
+
+			const TMap<FString, FString> NoSkipReasons;
+
+			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, NoSkipReasons, CompanionFailureReasons);
+
+			const TArray<TSharedRef<FTestLogMessage>> Messages = Root->GetMessageLogs();
+			TEST_REQUIRE_EQUAL_INT(TEXT("Two slices of one failed companion still log one message"), Messages.Num(), 1);
+
+			TEST_ASSERT_TRUE(TEXT("The surviving row is the failure Error, not a skip Warning"), Messages[0]->Type == EAutomationEventType::Error);
+			TEST_ASSERT_TRUE(TEXT("And it names the companion and its reason"), Messages[0]->Text.Contains(TEXT("CompanionA")) && Messages[0]->Text.Contains(TEXT("module never loaded")));
+		});
+
+		It(TEXT("Messages_DistinctCompanionsStillLogSeparately"), [this]()
+		{
+			const FModularTestUnresolvedPluginRef ParentRef(TEXT("MountedParent"));
+
+			TSharedPtr<FTestItemBase> Root = MakeShared<FPluginItem>(TEXT("MountedParent"), EPluginMountState::Mounted, ParentRef, true);
+			const TArray<TSharedPtr<FTestItemBase>> RootItems = { Root };
+
+			const TSet<FModularTestUnresolvedPluginRef> MountedRefSet = { ParentRef };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			ConfigsByParent.Add(TEXT("MountedParent"), MakeConfigWithCompanions({ TEXT("CompanionA"), TEXT("CompanionB") }));
+
+			// One reason text shared by both, so a dedupe keyed on the message rather than the companion also fails here.
+			TMap<FString, FString> CompanionSkipReasons;
+			CompanionSkipReasons.Add(TEXT("CompanionA"), TEXT("no tests discovered"));
+			CompanionSkipReasons.Add(TEXT("CompanionB"), TEXT("no tests discovered"));
+
+			const TMap<FString, FString> NoFailureReasons;
+
+			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, CompanionSkipReasons, NoFailureReasons);
+
+			const TArray<TSharedRef<FTestLogMessage>> Messages = Root->GetMessageLogs();
+			TEST_REQUIRE_EQUAL_INT(TEXT("Deduplication is per companion, not across the whole parent"), Messages.Num(), 2);
+
+			const bool bNamesBoth = (Messages[0]->Text.Contains(TEXT("CompanionA")) && Messages[1]->Text.Contains(TEXT("CompanionB")))
+				|| (Messages[0]->Text.Contains(TEXT("CompanionB")) && Messages[1]->Text.Contains(TEXT("CompanionA")));
+
+			TEST_ASSERT_TRUE(TEXT("The two rows name the two different companions"), bNamesBoth);
+		});
+
+		It(TEXT("Messages_TwoParentsSharingACompanionEachLogItOnce"), [this]()
+		{
+			const FModularTestUnresolvedPluginRef ParentARef(TEXT("ParentA"));
+			const FModularTestUnresolvedPluginRef ParentBRef(TEXT("ParentB"));
+
+			TSharedPtr<FTestItemBase> RootA = MakeShared<FPluginItem>(TEXT("ParentA"), EPluginMountState::Mounted, ParentARef, true);
+			TSharedPtr<FTestItemBase> RootB = MakeShared<FPluginItem>(TEXT("ParentB"), EPluginMountState::Mounted, ParentBRef, true);
+			const TArray<TSharedPtr<FTestItemBase>> RootItems = { RootA, RootB };
+
+			const TSet<FModularTestUnresolvedPluginRef> MountedRefSet = { ParentARef, ParentBRef };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			ConfigsByParent.Add(TEXT("ParentA"), MakeConfigWithCompanions({ TEXT("CompanionA"), TEXT("CompanionA") }));
+			ConfigsByParent.Add(TEXT("ParentB"), MakeConfigWithCompanions({ TEXT("CompanionA"), TEXT("CompanionA") }));
+
+			TMap<FString, FString> CompanionSkipReasons;
+			CompanionSkipReasons.Add(TEXT("CompanionA"), TEXT("no tests discovered"));
+
+			const TMap<FString, FString> NoFailureReasons;
+
+			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, CompanionSkipReasons, NoFailureReasons);
+
+			// Dedupe state is per parent: hoisting it out of the per-parent block would silence the second parent.
+			TEST_ASSERT_EQUAL_INT(TEXT("The first parent states the reason once"), RootA->GetMessageLogs().Num(), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("And the second parent still states it too"), RootB->GetMessageLogs().Num(), 1);
+		});
+
 		It(TEXT("Messages_SkipReasonsJoinPerParentEntry"), [this]()
 		{
 			const FModularTestUnresolvedPluginRef ParentRef(TEXT("MountedParent"));
