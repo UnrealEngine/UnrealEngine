@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "Misc/SecureHash.h"
+#include "Hash/ShaderHash.h"
 
 namespace FNiagaraShaderFileHash
 {
-	NIAGARACORE_API FSHAHash GetShaderFileHash(const TCHAR* ShaderFilePath);
+	NIAGARACORE_API FShaderHash GetShaderFileHash(const TCHAR* ShaderFilePath);
 }

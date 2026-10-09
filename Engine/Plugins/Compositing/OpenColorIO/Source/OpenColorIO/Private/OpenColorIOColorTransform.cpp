@@ -850,10 +850,10 @@ void UOpenColorIOColorTransform::AppendToClassSchema(FAppendToClassSchemaContext
 	// Include the shader source and its static includes, as well as the engine-wide shader version.
 	if (AllowShaderCompiling())
 	{
-		const FSHAHash ShaderSourceHash = GetShaderFileHashPlatformInvariant(TEXT("/Plugin/OpenColorIO/Private/OpenColorIOShader.usf"));
+		const FShaderHash ShaderSourceHash = GetShaderFileHashPlatformInvariant(TEXT("/Plugin/OpenColorIO/Private/OpenColorIOShader.usf"));
 		Context.Update(&ShaderSourceHash, sizeof(ShaderSourceHash));
 
-		const FSHAHash ShaderVersionHash = GetShaderFileHashPlatformInvariant(TEXT("/Engine/Public/ShaderVersion.ush"));
+		const FShaderHash ShaderVersionHash = GetShaderFileHashPlatformInvariant(TEXT("/Engine/Public/ShaderVersion.ush"));
 		Context.Update(&ShaderVersionHash, sizeof(ShaderVersionHash));
 	}
 

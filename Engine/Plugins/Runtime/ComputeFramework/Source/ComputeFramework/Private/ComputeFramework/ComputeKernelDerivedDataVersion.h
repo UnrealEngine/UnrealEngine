@@ -5,4 +5,4 @@
 #include "CoreMinimal.h"
 
 // In case of merge conflicts with DDC versions, you MUST generate a new GUID and set this new guid as version
-#define COMPUTEKERNEL_DERIVEDDATA_VER	TEXT("F910ADEF-0E22-4443-93D4-97C0EC8A4638")
+#define COMPUTEKERNEL_DERIVEDDATA_VER	TEXT("404A1D31-4470-4AF2-8A8B-74F8ADDAF33C")

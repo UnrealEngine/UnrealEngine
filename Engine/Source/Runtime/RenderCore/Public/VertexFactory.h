@@ -15,11 +15,11 @@
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformCrt.h"
+#include "Hash/ShaderHash.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CString.h"
 #include "Misc/EnumClassFlags.h"
-#include "Misc/SecureHash.h"
 #include "RHI.h"
 #include "RHIDefinitions.h"
 #include "RenderResource.h"
@@ -448,7 +448,7 @@ public:
 	}
 
 	/** Calculates a Hash based on this vertex factory type's source code and includes */
-	RENDERCORE_API const FSHAHash& GetSourceHash(EShaderPlatform ShaderPlatform) const;
+	RENDERCORE_API const FShaderHash& GetSourceHash(EShaderPlatform ShaderPlatform) const;
 
 	/**
 	 * Should we cache the material's shadertype on this platform with this vertex factory? 
@@ -607,7 +607,7 @@ public:
 	FHashedName VertexFactoryTypeName;
 
 	/** Used to detect changes to the vertex factory source files. */
-	FSHAHash VFSourceHash;
+	FShaderHash VFSourceHash;
 
 	friend FArchive& operator<<(FArchive& Ar,class FVertexFactoryTypeDependency& Ref)
 	{

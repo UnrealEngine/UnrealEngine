@@ -17,6 +17,7 @@
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "HAL/UnrealMemory.h"
+#include "Hash/ShaderHash.h"
 #include "Logging/LogMacros.h"
 #include "Memory/CompositeBuffer.h"
 #include "Memory/SharedBuffer.h"
@@ -1686,10 +1687,10 @@ extern RENDERCORE_API void GetShaderIncludes(const TCHAR* EntryPointVirtualFileP
  * Calculates a Hash for the given filename if it does not already exist in the Hash cache.
  * @param Filename - shader file to Hash
  * @param ShaderPlatform - shader platform to Hash
- * @return Reference to the Hash created and stored for the file, or to an empty FSHAHash if not found.
+ * @return Reference to the Hash created and stored for the file, or to an empty FShaderHash if not found.
  * Logs an error if the file is not loadable.
  */
-extern RENDERCORE_API const class FSHAHash& GetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatform ShaderPlatform);
+extern RENDERCORE_API const FShaderHash& GetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatform ShaderPlatform);
 /**
  * Calculates a Hash for the given filename if it does not already exist in the Hash cache.
  * @param Filename - shader file to Hash
@@ -1697,13 +1698,13 @@ extern RENDERCORE_API const class FSHAHash& GetShaderFileHash(const TCHAR* Virtu
  * @param OutErrorMessage - If non-null, receives the errormessage if nullptr is returned.
  * @return Pointer to the Hash created and stored for the file, or nullptr if not found.
  */
-extern RENDERCORE_API const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualFilePath,
+extern RENDERCORE_API const FShaderHash* TryGetShaderFileHash(const TCHAR* VirtualFilePath,
 	EShaderPlatform ShaderPlatform, FString* OutErrorMessage = nullptr);
 
 /**
  * Calculates a Hash for the list of filenames if it does not already exist in the Hash cache.
  */
-extern RENDERCORE_API const class FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, EShaderPlatform ShaderPlatform);
+extern RENDERCORE_API const FShaderHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, EShaderPlatform ShaderPlatform);
 
 /**
  * Platform-invariant content hash of a shader virtual path plus its transitive #include closure.
@@ -1711,7 +1712,7 @@ extern RENDERCORE_API const class FSHAHash& GetShaderFilesHash(const TArray<FStr
  * GetShaderFileHash applies. Use when the caller has no meaningful target shader platform, e.g.
  * when hashing a .ush template used for string substitution rather than direct compilation.
  */
-extern RENDERCORE_API FSHAHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath);
+extern RENDERCORE_API FShaderHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath);
 
 /**
  * Primes the shader file hash cache for a batch of virtual file paths, acquiring each lock only

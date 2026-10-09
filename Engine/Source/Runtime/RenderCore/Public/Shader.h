@@ -23,12 +23,12 @@
 #include "HAL/PlatformCrt.h"
 #include "HAL/ThreadSafeBool.h"
 #include "HAL/UnrealMemory.h"
+#include "Hash/ShaderHash.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CString.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/ScopeLock.h"
-#include "Misc/SecureHash.h"
 #include "RHI.h"
 #include "RHIDefinitions.h"
 #include "RHIMemoryLayout.h"
@@ -1042,9 +1042,9 @@ public:
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId) { return static_cast<ERayTracingPayloadType>(0); }
 
 	/** Returns the hash of the shader file that this shader was compiled with. */
-	RENDERCORE_API const FSHAHash& GetHash() const;
+	RENDERCORE_API const FShaderHash& GetHash() const;
 
-	RENDERCORE_API const FSHAHash& GetVertexFactoryHash() const;
+	RENDERCORE_API const FShaderHash& GetVertexFactoryHash() const;
 	
 	RENDERCORE_API const FShaderHash& GetOutputHash() const;
 
@@ -1156,10 +1156,10 @@ protected:
 	LAYOUT_FIELD_EDITORONLY(FShaderHash, OutputHash);
 
 	/** Vertex factory source hash, stored so that an FShaderId can be constructed from this shader. */
-	LAYOUT_FIELD_EDITORONLY(FSHAHash, VFSourceHash);
+	LAYOUT_FIELD_EDITORONLY(FShaderHash, VFSourceHash);
 
 	/** Hash of this shader's source files generated at compile time, and stored to allow creating an FShaderId. */
-	LAYOUT_FIELD_EDITORONLY(FSHAHash, SourceHash);
+	LAYOUT_FIELD_EDITORONLY(FShaderHash, SourceHash);
 
 private:
 	LAYOUT_FIELD(TIndexedPtr<FShaderType>, Type);
@@ -1606,7 +1606,7 @@ public:
 #endif // WITH_EDITOR
 
 	/** Calculates a Hash based on this shader type's source code and includes */
-	RENDERCORE_API const FSHAHash& GetSourceHash(EShaderPlatform ShaderPlatform) const;
+	RENDERCORE_API const FShaderHash& GetSourceHash(EShaderPlatform ShaderPlatform) const;
 
 	/** Serializes a shader type reference by name. */
 	RENDERCORE_API friend FArchive& operator<<(FArchive& Ar,FShaderType*& Ref);
@@ -2222,7 +2222,7 @@ public:
 	RENDERCORE_API bool ShouldOptimizeUnusedOutputs(EShaderPlatform Platform) const;
 
 	/** Calculates a Hash based on this shader pipeline type stages' source code and includes */
-	RENDERCORE_API const FSHAHash& GetSourceHash(EShaderPlatform ShaderPlatform) const;
+	RENDERCORE_API const FShaderHash& GetSourceHash(EShaderPlatform ShaderPlatform) const;
 
 	RENDERCORE_API bool ShouldCompilePermutation(const FShaderPermutationParameters& Parameters) const;
 
@@ -2324,7 +2324,7 @@ public:
 	LAYOUT_FIELD(int32, PermutationId);
 
 	/** Used to detect changes to the shader source files. This is always present, as this type is sometimes frozen. */
-	LAYOUT_FIELD(FSHAHash, SourceHash);
+	LAYOUT_FIELD(FShaderHash, SourceHash);
 
 private:
 #if WITH_EDITOR
@@ -2358,7 +2358,7 @@ public:
 	FHashedName ShaderPipelineTypeName;
 
 	/** Used to detect changes to the shader source files. */
-	FSHAHash StagesSourceHash;
+	FShaderHash StagesSourceHash;
 
 	friend FArchive& operator<<(FArchive& Ar, class FShaderPipelineTypeDependency& Ref)
 	{

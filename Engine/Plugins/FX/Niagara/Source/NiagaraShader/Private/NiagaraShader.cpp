@@ -178,7 +178,7 @@ uint64 FNiagaraShaderMapId::GetScriptHash() const
 
 	for (const FShaderTypeDependency& Dependency : ShaderTypeDependencies)
 	{
-		HashState.Update(Dependency.SourceHash.Hash, sizeof(Dependency.SourceHash));
+		HashState.Update(&Dependency.SourceHash, sizeof(Dependency.SourceHash));
 	}
 	
 	return HashState.Finalize().Hash;
@@ -1203,13 +1203,13 @@ void FNiagaraShader::BuildClassSchema(FAppendToClassSchemaContext& Context)
 	// Add in any referenced HLSL files.
 	if (AllowShaderCompiling())
 	{
-		const FSHAHash InstanceShaderHash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf"));
+		const FShaderHash InstanceShaderHash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf"));
 		Context.Update(&InstanceShaderHash, sizeof(InstanceShaderHash));
 
-		const FSHAHash NiagaraShaderVersionHash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush"));
+		const FShaderHash NiagaraShaderVersionHash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush"));
 		Context.Update(&NiagaraShaderVersionHash, sizeof(NiagaraShaderVersionHash));
 
-		const FSHAHash ShaderVersionHash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Engine/Public/ShaderVersion.ush"));
+		const FShaderHash ShaderVersionHash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Engine/Public/ShaderVersion.ush"));
 		Context.Update(&ShaderVersionHash, sizeof(ShaderVersionHash));
 	}
 

@@ -132,7 +132,7 @@ static TAutoConsoleVariable<int32> CVarShadersForceDXC(
 static TLinkedList<FShaderType*>*			GShaderTypeList = nullptr;
 static TLinkedList<FShaderPipelineType*>*	GShaderPipelineList = nullptr;
 
-static FSHAHash ShaderSourceDefaultHash; //will only be read (never written) for the cooking case
+static FShaderHash ShaderSourceDefaultHash; //will only be read (never written) for the cooking case
 
 /**
  * Find the shader pipeline type with the given name.
@@ -592,7 +592,7 @@ FString FShaderType::GetPermutationIdString(int32 PermutationId, bool bFullNames
 }
 #endif // WITH_EDITOR
 
-const FSHAHash& FShaderType::GetSourceHash(EShaderPlatform ShaderPlatform) const
+const FShaderHash& FShaderType::GetSourceHash(EShaderPlatform ShaderPlatform) const
 {
 	return GetShaderFileHash(GetShaderFilename(), ShaderPlatform);
 }
@@ -967,7 +967,7 @@ const FShaderHash& FShader::GetOutputHash() const
 #endif
 }
 
-const FSHAHash& FShader::GetHash() const 
+const FShaderHash& FShader::GetHash() const 
 {
 #if WITH_EDITORONLY_DATA
 	return SourceHash;
@@ -976,7 +976,7 @@ const FSHAHash& FShader::GetHash() const
 #endif
 }
 
-const FSHAHash& FShader::GetVertexFactoryHash() const
+const FShaderHash& FShader::GetVertexFactoryHash() const
 {
 #if WITH_EDITORONLY_DATA
 	return VFSourceHash;
@@ -1256,7 +1256,7 @@ bool FShaderPipelineType::ShouldOptimizeUnusedOutputs(EShaderPlatform Platform) 
 	return bShouldOptimizeUnusedOutputs && RHISupportsShaderPipelines(Platform);
 }
 
-const FSHAHash& FShaderPipelineType::GetSourceHash(EShaderPlatform ShaderPlatform) const
+const FShaderHash& FShaderPipelineType::GetSourceHash(EShaderPlatform ShaderPlatform) const
 {
 	TArray<FString> Filenames;
 	for (const FShaderType* ShaderType : Stages)
@@ -1302,7 +1302,7 @@ void FShaderTypeDependency::RefreshCachedSourceHash(EShaderPlatform ShaderPlatfo
 	const FShaderType* ShaderType = ShaderTypePtr ? *ShaderTypePtr : nullptr;
 	if (!ShaderType)
 	{
-		SourceHash = FSHAHash();
+		SourceHash = FShaderHash();
 		return;
 	}
 	SourceHash = ShaderType->GetSourceHash(ShaderPlatform);
@@ -1314,7 +1314,7 @@ void FShaderPipelineTypeDependency::RefreshCachedSourceHash(EShaderPlatform Shad
 		FShaderPipelineType::GetShaderPipelineTypeByName(ShaderPipelineTypeName);
 	if (!ShaderPipelineType)
 	{
-		StagesSourceHash = FSHAHash();
+		StagesSourceHash = FShaderHash();
 		return;
 	}
 	StagesSourceHash = ShaderPipelineType->GetSourceHash(ShaderPlatform);

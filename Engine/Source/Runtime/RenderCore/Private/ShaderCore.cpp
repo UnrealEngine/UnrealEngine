@@ -459,7 +459,7 @@ public:
 		Platforms[PreviewShaderPlatform].IncludeDirectory = Platforms[ParentShaderPlatform].IncludeDirectory;
 	}
 
-	const FSHAHash* FindHash(EShaderPlatform ShaderPlatform, const FString& VirtualFilePath) const
+	const FShaderHash* FindHash(EShaderPlatform ShaderPlatform, const FString& VirtualFilePath) const
 	{
 		check(ShaderPlatform < UE_ARRAY_COUNT(Platforms));
 		checkf(bInitialized, TEXT("GShaderHashCache::Initialize needs to be called before GShaderHashCache::FindHash."));
@@ -467,12 +467,12 @@ public:
 		return Platforms[ShaderPlatform].ShaderHashCache.Find(VirtualFilePath);
 	}
 
-	FSHAHash& AddHash(EShaderPlatform ShaderPlatform, const FString& VirtualFilePath)
+	FShaderHash& AddHash(EShaderPlatform ShaderPlatform, const FString& VirtualFilePath)
 	{
 		check(ShaderPlatform < UE_ARRAY_COUNT(Platforms));
 		checkf(bInitialized, TEXT("GShaderHashCache::Initialize needs to be called before GShaderHashCache::AddHash."));
 
-		return Platforms[ShaderPlatform].ShaderHashCache.Add(VirtualFilePath, FSHAHash());
+		return Platforms[ShaderPlatform].ShaderHashCache.Add(VirtualFilePath, FShaderHash());
 	}
 
 	void RemoveHash(EShaderPlatform ShaderPlatform, const FString& VirtualFilePath)
@@ -534,7 +534,7 @@ private:
 		/** The shader file hash cache, used to minimize loading and hashing shader files; it includes also hashes for multiple filenames
 		by making the key the concatenated list of filenames.
 		*/
-		TMap<FString, FSHAHash> ShaderHashCache;
+		TMap<FString, FShaderHash> ShaderHashCache;
 	};
 
 	FPlatform Platforms[EShaderPlatform::SP_NumPlatforms];
@@ -3378,7 +3378,7 @@ void HashShaderFileWithIncludes(FArchive& HashingArchive, const TCHAR* VirtualFi
 	// deprecated
 }
 
-static bool TryUpdateSingleShaderFilehash(FSHA1& InOutHashState, const TCHAR* VirtualFilePath,
+static bool TryUpdateSingleShaderFilehash(FShaderHashBuilder& InOutHashState, const TCHAR* VirtualFilePath,
 	EShaderPlatform ShaderPlatform, FString* OutErrorMessage)
 {
 	// Get the list of includes this file contains
@@ -3402,14 +3402,13 @@ static bool TryUpdateSingleShaderFilehash(FSHA1& InOutHashState, const TCHAR* Vi
 			}
 			return false;
 		}
-		InOutHashState.UpdateWithString(GetData(*IncludeFileContents), GetNum(*IncludeFileContents));
+		InOutHashState.Update(GetData(*IncludeFileContents), GetNum(*IncludeFileContents) * sizeof(TCHAR));
 #if WITH_EDITOR &&  !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (UE_LOG_ACTIVE(LogShaders, Verbose))
 		{
-			FSHA1 HashStateCopy = InOutHashState;
-			FSHAHash IncrementalHash = HashStateCopy.Finalize();
+			FShaderHash IncrementalHash = InOutHashState.Finalize();
 			
-			UE_LOGF(LogShaders, Verbose, "Processing include file for %ls, %ls, %ls", VirtualFilePath, *IncludeVirtualFilePaths[IncludeIndex], *BytesToHex(IncrementalHash.Hash, 20));
+			UE_LOGF(LogShaders, Verbose, "Processing include file for %ls, %ls, %ls", VirtualFilePath, *IncludeVirtualFilePaths[IncludeIndex], *IncrementalHash.ToString());
 		}
 #endif
 	}
@@ -3425,7 +3424,7 @@ static bool TryUpdateSingleShaderFilehash(FSHA1& InOutHashState, const TCHAR* Vi
 		return false;
 	}
 	checkf(FileContents.IsValid(), TEXT("LoadCachedShaderSourceFile(\"%s\") returned true but did not provide a valid shared pointer for the shader content"), VirtualFilePath);
-	InOutHashState.UpdateWithString(GetData(*FileContents), GetNum(*FileContents));
+	InOutHashState.Update(GetData(*FileContents), GetNum(*FileContents) * sizeof(TCHAR));
 	if (OutErrorMessage)
 	{
 		OutErrorMessage->Reset();
@@ -3439,20 +3438,20 @@ static bool TryUpdateSingleShaderFilehash(FSHA1& InOutHashState, const TCHAR* Vi
 */
 static FCriticalSection GShaderFileHashCalculationGuard;
 
-const FSHAHash& GetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatform ShaderPlatform)
+const FShaderHash& GetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatform ShaderPlatform)
 {
 	FString ErrorMessage;
-	const FSHAHash* Hash = TryGetShaderFileHash(VirtualFilePath, ShaderPlatform, &ErrorMessage);
+	const FShaderHash* Hash = TryGetShaderFileHash(VirtualFilePath, ShaderPlatform, &ErrorMessage);
 	if (!Hash)
 	{
 		UE_LOGF(LogShaders, Fatal, "%ls", *ErrorMessage);
-		static FSHAHash EmptyHash;
+		static FShaderHash EmptyHash;
 		return EmptyHash;
 	}
 	return *Hash;
 }
 
-const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatform ShaderPlatform,
+const FShaderHash* TryGetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatform ShaderPlatform,
 	FString* OutErrorMessage)
 {
 	// Make sure we are only accessing GShaderHashCache from one thread
@@ -3463,7 +3462,7 @@ const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatfo
 
 		{
 			FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_ReadOnly);
-			const FSHAHash* CachedHash = GShaderHashCache.FindHash(ShaderPlatform, VirtualFilePath);
+			const FShaderHash* CachedHash = GShaderHashCache.FindHash(ShaderPlatform, VirtualFilePath);
 			// If a hash for this filename has been cached, use that
 			if (CachedHash)
 			{
@@ -3479,28 +3478,27 @@ const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatfo
 		FScopeLock FileHashCalculationAccessLock(&GShaderFileHashCalculationGuard);
 
 		// Double-check the cache while holding exclusive lock as another thread may have added the item we're looking for
-		const FSHAHash* CachedHash = GShaderHashCache.FindHash(ShaderPlatform, VirtualFilePath);
+		const FShaderHash* CachedHash = GShaderHashCache.FindHash(ShaderPlatform, VirtualFilePath);
 		if (CachedHash)
 		{
 			if (OutErrorMessage) OutErrorMessage->Reset();
 			return CachedHash;
 		}
 
-		FSHA1 HashState;
-		bool bSucceeded = TryUpdateSingleShaderFilehash(HashState, VirtualFilePath, ShaderPlatform, OutErrorMessage);
+		FShaderHashBuilder HashBuilder;
+		bool bSucceeded = TryUpdateSingleShaderFilehash(HashBuilder, VirtualFilePath, ShaderPlatform, OutErrorMessage);
 		if (!bSucceeded)
 		{
 			return nullptr;
 		}
-		HashState.Final();
 
 		// Update the hash cache
 		FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_Write);
-		FSHAHash& NewHash = GShaderHashCache.AddHash(ShaderPlatform, VirtualFilePath);
-		HashState.GetHash(&NewHash.Hash[0]);
+		FShaderHash& NewHash = GShaderHashCache.AddHash(ShaderPlatform, VirtualFilePath);
+		NewHash = HashBuilder.Finalize();
 
 #if WITH_EDITOR &&  !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		UE_LOGF(LogShaders, Verbose, "Final hash for file %ls, %ls", VirtualFilePath,*BytesToHex(&NewHash.Hash[0], 20));
+		UE_LOGF(LogShaders, Verbose, "Final hash for file %ls, %ls", VirtualFilePath, *NewHash.ToString());
 #endif
 		INC_FLOAT_STAT_BY(STAT_ShaderCompiling_HashingShaderFiles, (float)HashTime);
 		return &NewHash;
@@ -3512,7 +3510,7 @@ const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatfo
  * @param Filename - shader file to Hash
  * @param ShaderPlatform - shader platform to Hash
  */
-const FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, EShaderPlatform ShaderPlatform)
+const FShaderHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, EShaderPlatform ShaderPlatform)
 {
 	// Make sure we are only accessing GShaderHashCache from one thread
 	//check(IsInGameThread() || IsAsyncLoading());
@@ -3529,7 +3527,7 @@ const FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, ESha
 
 		{
 			FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_ReadOnly);
-			const FSHAHash* CachedHash = GShaderHashCache.FindHash(ShaderPlatform, Key);
+			const FShaderHash* CachedHash = GShaderHashCache.FindHash(ShaderPlatform, Key);
 
 			// If a hash for this filename has been cached, use that
 			if (CachedHash)
@@ -3545,27 +3543,26 @@ const FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, ESha
 		FScopeLock FileHashCalculationAccessLock(&GShaderFileHashCalculationGuard);
 
 		// Double-check the cache while holding exclusive lock as another thread may have added the item we're looking for
-		const FSHAHash* CachedHash = GShaderHashCache.FindHash(ShaderPlatform, Key);
+		const FShaderHash* CachedHash = GShaderHashCache.FindHash(ShaderPlatform, Key);
 		if (CachedHash)
 		{
 			return *CachedHash;
 		}
 
-		FSHA1 HashState;
+		FShaderHashBuilder HashBuilder;
 		for (const FString& VirtualFilePath : VirtualFilePaths)
 		{
 			FString ErrorMessage;
-			if (!TryUpdateSingleShaderFilehash(HashState, *VirtualFilePath, ShaderPlatform, &ErrorMessage))
+			if (!TryUpdateSingleShaderFilehash(HashBuilder, *VirtualFilePath, ShaderPlatform, &ErrorMessage))
 			{
 				UE_LOGF(LogShaders, Fatal, "%ls", *ErrorMessage);
 			}
 		}
-		HashState.Final();
 
 		// Update the hash cache
 		FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_Write);
-		FSHAHash& NewHash = GShaderHashCache.AddHash(ShaderPlatform, Key);
-		HashState.GetHash(&NewHash.Hash[0]);
+		FShaderHash& NewHash = GShaderHashCache.AddHash(ShaderPlatform, Key);
+		NewHash = HashBuilder.Finalize();
 
 		INC_FLOAT_STAT_BY(STAT_ShaderCompiling_HashingShaderFiles, (float)HashTime);
 		return NewHash;
@@ -3577,16 +3574,16 @@ namespace PlatformInvariantShaderFileHash
 	// Shader source files are treated as immutable after startup (matches GShaderHashCache), so
 	// no invalidation path is provided.
 	static FTransactionallySafeRWLock GCacheLock;
-	static TMap<FString, FSHAHash> GCache;
+	static TMap<FString, FShaderHash> GCache;
 } // namespace PlatformInvariantShaderFileHash
 
-FSHAHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath)
+FShaderHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath)
 {
 	using namespace PlatformInvariantShaderFileHash;
 
 	{
 		UE::TReadScopeLock ReadLock(GCacheLock);
-		if (const FSHAHash* Cached = GCache.Find(VirtualFilePath))
+		if (const FShaderHash* Cached = GCache.Find(VirtualFilePath))
 		{
 			return *Cached;
 		}
@@ -3595,7 +3592,7 @@ FSHAHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath)
 	UE::TWriteScopeLock WriteLock(GCacheLock);
 
 	// Another thread may have populated the entry while we waited for the write lock.
-	if (const FSHAHash* Cached = GCache.Find(VirtualFilePath))
+	if (const FShaderHash* Cached = GCache.Find(VirtualFilePath))
 	{
 		return *Cached;
 	}
@@ -3613,7 +3610,7 @@ FSHAHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath)
 			/*ShaderPlatformName=*/nullptr, /*OutDependencies=*/nullptr);
 	}
 
-	FSHA1 HashState;
+	FShaderHashBuilder HashBuilder;
 	for (const FString& FilePath : AllFiles)
 	{
 		FShaderSharedStringPtr FileContents;
@@ -3621,14 +3618,11 @@ FSHAHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath)
 			&& FileContents.IsValid())
 		{
 			const FString& Source = *FileContents;
-			HashState.UpdateWithString(*Source, Source.Len());
+			HashBuilder.Update(*Source, Source.Len() * sizeof(TCHAR));
 		}
 	}
-	HashState.Final();
 
-	FSHAHash Result;
-	HashState.GetHash(Result.Hash);
-
+	const FShaderHash Result = HashBuilder.Finalize();
 	GCache.Emplace(VirtualFilePath, Result);
 	return Result;
 }
@@ -3667,7 +3661,7 @@ void PrimeShaderFileHashCache(TArrayView<const FString> VirtualFilePaths, EShade
 		struct FComputedHash
 		{
 			const FString* FilePath = nullptr;
-			FSHAHash Hash;
+			FShaderHash Hash;
 		};
 		TArray<FComputedHash> ComputedHashes;
 		ComputedHashes.SetNum(UncachedPaths.Num());
@@ -3685,13 +3679,12 @@ void PrimeShaderFileHashCache(TArrayView<const FString> VirtualFilePaths, EShade
 				return;
 			}
 
-			FSHA1 HashState;
+			FShaderHashBuilder HashState;
 			FString ErrorMessage;
 			if (TryUpdateSingleShaderFilehash(HashState, **VirtualFilePath, ShaderPlatform, &ErrorMessage))
 			{
-				HashState.Final();
+				ComputedHashes[Index].Hash = HashState.Finalize();
 				ComputedHashes[Index].FilePath = VirtualFilePath;
-				HashState.GetHash(&ComputedHashes[Index].Hash.Hash[0]);
 			}
 			else
 			{
@@ -3705,10 +3698,10 @@ void PrimeShaderFileHashCache(TArrayView<const FString> VirtualFilePaths, EShade
 		{
 			if (Entry.FilePath)
 			{
-				FSHAHash& NewHash = GShaderHashCache.AddHash(ShaderPlatform, *Entry.FilePath);
+				FShaderHash& NewHash = GShaderHashCache.AddHash(ShaderPlatform, *Entry.FilePath);
 				NewHash = Entry.Hash;
 #if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-				UE_LOGF(LogShaders, Verbose, "Final hash for file %ls, %ls", *(*Entry.FilePath), *BytesToHex(&NewHash.Hash[0], 20));
+				UE_LOGF(LogShaders, Verbose, "Final hash for file %ls, %ls", *(*Entry.FilePath), *NewHash.ToString());
 #endif
 			}
 		}

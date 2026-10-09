@@ -535,7 +535,7 @@ void HashMaterialDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookD
 		RecordOrEmitMaterialShaderMapKey(KeyGenContext, Resource.ShaderMapId, Resource.ShaderParameters);
 		for (const FString& FileName : Resource.ExpressionIncludes)
 		{
-			const FSHAHash* Hash = TryGetShaderFileHash(*FileName, Resource.ShaderPlatform);
+			const FShaderHash* Hash = TryGetShaderFileHash(*FileName, Resource.ShaderPlatform);
 			if (!Hash)
 			{
 				Context.LogError(FString::Printf(TEXT("Could not find file %s for hashing."), *FileName));
@@ -1278,6 +1278,15 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked, uint64 I
 		{
 			TArray<FGuid> Deprecated;
 			Ar << Deprecated;
+		}
+
+		if (bIsLegacyPackage && Ar.IsLoading())
+		{
+			// Legacy packages stored these dependencies as shader type references with SHA1 source hashes; neither matches
+			// the current FHashedName + FShaderHash layout, so reading on would desync the rest of the archive.
+			UE_LOGF(LogMaterial, Error, "Material shader map id in %ls predates VER_UE4_PURGED_FMATERIAL_COMPILE_OUTPUTS and can no longer be loaded.", *Ar.GetArchiveName());
+			Ar.SetError();
+			return;
 		}
 
 		Ar << ShaderTypeDependencies;
@@ -3368,7 +3377,7 @@ private:
 					Hasher.Update((uint8*)&TypeNameHash, sizeof(TypeNameHash));
 					Hasher.Update((uint8*)&PermutationId, sizeof(PermutationId));
 #if WITH_EDITOR
-					const FSHAHash& Hash = ShaderType->GetSourceHash(Platform);
+					const FShaderHash& Hash = ShaderType->GetSourceHash(Platform);
 					ShaderCompileHasher.Update((uint8*)&Hash, sizeof(Hash));
 #endif
 				}
@@ -3387,7 +3396,7 @@ private:
 					const uint64 TypeNameHash = ShaderPipelineType->GetHashedName().GetHash();
 					Hasher.Update((uint8*)&TypeNameHash, sizeof(TypeNameHash));
 #if WITH_EDITOR
-					const FSHAHash& Hash = ShaderPipelineType->GetSourceHash(Platform);
+					const FShaderHash& Hash = ShaderPipelineType->GetSourceHash(Platform);
 					ShaderCompileHasher.Update((uint8*)&Hash, sizeof(Hash));
 #endif
 				}
@@ -3407,7 +3416,7 @@ private:
 				}
 
 #if WITH_EDITOR
-				const FSHAHash& VertexFactorySourceHash = VertexFactoryType->GetSourceHash(Platform);
+				const FShaderHash& VertexFactorySourceHash = VertexFactoryType->GetSourceHash(Platform);
 				ShaderCompileHasher.Update((uint8*)&VertexFactorySourceHash, sizeof(VertexFactorySourceHash));
 #endif
 
@@ -3426,7 +3435,7 @@ private:
 						Hasher.Update((uint8*)&TypeNameHash, sizeof(TypeNameHash));
 						Hasher.Update((uint8*)&PermutationId, sizeof(PermutationId));
 #if WITH_EDITOR
-						const FSHAHash& Hash = ShaderType->GetSourceHash(Platform);
+						const FShaderHash& Hash = ShaderType->GetSourceHash(Platform);
 						ShaderCompileHasher.Update((uint8*)&Hash, sizeof(Hash));
 #endif
 					}
@@ -3454,7 +3463,7 @@ private:
 						const uint64 TypeNameHash = ShaderPipelineType->GetHashedName().GetHash();
 						Hasher.Update((uint8*)&TypeNameHash, sizeof(TypeNameHash));
 #if WITH_EDITOR
-						const FSHAHash& Hash = ShaderPipelineType->GetSourceHash(Platform);
+						const FShaderHash& Hash = ShaderPipelineType->GetSourceHash(Platform);
 						ShaderCompileHasher.Update((uint8*)&Hash, sizeof(Hash));
 #endif
 					}

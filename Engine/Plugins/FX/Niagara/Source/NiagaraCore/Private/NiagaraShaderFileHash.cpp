@@ -5,7 +5,7 @@
 
 namespace FNiagaraShaderFileHash
 {
-	FSHAHash GetShaderFileHash(const TCHAR* VirtualFilePath)
+	FShaderHash GetShaderFileHash(const TCHAR* VirtualFilePath)
 	{
 		return ::GetShaderFileHashPlatformInvariant(VirtualFilePath);
 	}

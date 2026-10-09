@@ -184,7 +184,7 @@ bool FVertexFactoryType::CheckManualVertexFetchSupport(ERHIFeatureLevel::Type In
 }
 
 /** Calculates a Hash based on this vertex factory type's source code and includes */
-const FSHAHash& FVertexFactoryType::GetSourceHash(EShaderPlatform ShaderPlatform) const
+const FShaderHash& FVertexFactoryType::GetSourceHash(EShaderPlatform ShaderPlatform) const
 {
 	return GetShaderFileHash(GetShaderFilename(), ShaderPlatform);
 }
@@ -215,7 +215,7 @@ void FVertexFactoryTypeDependency::RefreshCachedSourceHash(EShaderPlatform Shade
 	const FVertexFactoryType* VertexFactory = FindVertexFactoryType(VertexFactoryTypeName);
 	if (!VertexFactory)
 	{
-		VFSourceHash = FSHAHash();
+		VFSourceHash = FShaderHash();
 		return;
 	}
 	VFSourceHash = VertexFactory->GetSourceHash(ShaderPlatform);

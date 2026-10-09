@@ -4835,8 +4835,8 @@ uint64 FMaterial::GetExpressionIncludesHash() const
 	{
 		checkf(!ExpressionIncludeFilePath.IsEmpty(), TEXT("Expression include path is empty but it should have been previously validated."));
 
-		const FSHAHash& FileHash = GetShaderFileHash(*ExpressionIncludeFilePath, GetShaderPlatform());
-		HashState.Update(FileHash.Hash, UE_ARRAY_COUNT(FileHash.Hash));
+		const FShaderHash& FileHash = GetShaderFileHash(*ExpressionIncludeFilePath, GetShaderPlatform());
+		HashState.Update(&FileHash.Hash, sizeof(FileHash.Hash));
 	}
 
 	return HashState.Finalize().Hash;

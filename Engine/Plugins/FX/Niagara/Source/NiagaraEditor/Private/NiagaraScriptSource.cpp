@@ -31,6 +31,20 @@
 DECLARE_CYCLE_STAT(TEXT("Niagara - ScriptSource - Compile"), STAT_NiagaraEditor_ScriptSource_Compile, STATGROUP_NiagaraEditor);
 DECLARE_CYCLE_STAT(TEXT("Niagara - ScriptSource - InitializeNewRapidIterationParameters"), STAT_NiagaraEditor_ScriptSource_InitializeNewRapidIterationParameters, STATGROUP_NiagaraEditor);
 
+namespace NiagaraScriptSourceLocal
+{
+	static FNiagaraCompileHash MakeShaderFileCompileHash(const TCHAR* VirtualFilePath)
+	{
+		// FNiagaraCompileHash has a fixed SHA1-sized payload; zero-extend the 64-bit shader file hash into it.
+		uint8 ShaderFileHashBytes[sizeof(uint64)];
+		FNiagaraShaderFileHash::GetShaderFileHash(VirtualFilePath).ToByteArray(ShaderFileHashBytes);
+
+		uint8 CompileHashBytes[FNiagaraCompileHash::HashSize] = {};
+		FMemory::Memcpy(CompileHashBytes, ShaderFileHashBytes, sizeof(ShaderFileHashBytes));
+		return FNiagaraCompileHash(CompileHashBytes, FNiagaraCompileHash::HashSize);
+	}
+}
+
 void UNiagaraScriptSource::RegisterVMCompilationIdDependencies(FNiagaraScriptHashCollector& Collector, ENiagaraScriptUsage InUsage, const FGuid& InUsageId) const
 {
 	if (!AllowShaderCompiling())
@@ -82,12 +96,9 @@ void UNiagaraScriptSource::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id
 	}
 
 	// Add in any referenced HLSL files.
-	FSHAHash Hash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf"));
-	HashCollector.AddHash(FNiagaraCompileHash(Hash.Hash, sizeof(Hash.Hash) / sizeof(uint8)), TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf"));
-	Hash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush"));
-	HashCollector.AddHash(FNiagaraCompileHash(Hash.Hash, sizeof(Hash.Hash) / sizeof(uint8)), TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush"));
-	Hash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Engine/Public/ShaderVersion.ush"));
-	HashCollector.AddHash(FNiagaraCompileHash(Hash.Hash, sizeof(Hash.Hash) / sizeof(uint8)), TEXT("/Engine/Public/ShaderVersion.ush"));
+	HashCollector.AddHash(NiagaraScriptSourceLocal::MakeShaderFileCompileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf")), TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf"));
+	HashCollector.AddHash(NiagaraScriptSourceLocal::MakeShaderFileCompileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush")), TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush"));
+	HashCollector.AddHash(NiagaraScriptSourceLocal::MakeShaderFileCompileHash(TEXT("/Engine/Public/ShaderVersion.ush")), TEXT("/Engine/Public/ShaderVersion.ush"));
 
 	// Incorporate the cbuffer definitions used by the script
 	FSHAHash StructHash = FNiagaraGlobalParameters::GetStructHash();

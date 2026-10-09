@@ -9,7 +9,7 @@
 
 bool FNiagaraCompileHashVisitor::UpdateShaderFile(const TCHAR* ShaderFilePath)
 {
-	const FSHAHash Hash = FNiagaraShaderFileHash::GetShaderFileHash(ShaderFilePath);
+	const FShaderHash Hash = FNiagaraShaderFileHash::GetShaderFileHash(ShaderFilePath);
 	FString SanitizedShaderName(ShaderFilePath);
 	SanitizedShaderName.ReplaceCharInline('/', '_');
 	SanitizedShaderName.ReplaceCharInline('.', '_');

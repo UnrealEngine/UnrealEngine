@@ -172,7 +172,7 @@ namespace ComputeFramework::Private
 
 			for (FString const& ShaderVirtualPath : ShaderVirtualPaths)
 			{
-				const FSHAHash Hash = GetShaderFileHash(*ShaderVirtualPath, ShaderPlatform);
+				const FShaderHash Hash = GetShaderFileHash(*ShaderVirtualPath, ShaderPlatform);
 				Context.Update(&Hash.Hash, sizeof(Hash.Hash));
 			}
 		}
