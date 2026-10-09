@@ -3486,10 +3486,17 @@ template <typename KeyType, typename ValueType>
 void ShrinkMultimap(TMap<KeyType, TArray<ValueType>>& Map)
 {
 	Map.Shrink();
+	// Large registries have hundreds of thousands of value arrays; each Shrink is an independent reallocation
+	TArray<TArray<ValueType>*> ValueArrays;
+	ValueArrays.Reserve(Map.Num());
 	for (auto& Pair : Map)
 	{
-		Pair.Value.Shrink();
+		ValueArrays.Add(&Pair.Value);
 	}
+	ParallelFor(TEXT("ShrinkMultimap"), ValueArrays.Num(), 1024, [&ValueArrays](int32 Index)
+		{
+			ValueArrays[Index]->Shrink();
+		});
 };
 
 void FAssetRegistryState::SetAssetDatas(TConstArrayView<FAssetData*> AssetDatas, const FAssetRegistryLoadOptions& Options)
@@ -3843,15 +3850,27 @@ void FAssetRegistryState::SetTagsOnExistingAsset(FAssetData* AssetData, FAssetDa
 
 void FAssetRegistryState::SetDependencyNodeSorting(bool bSortDependencies, bool bSortReferencers)
 {
+	auto SetNodeSorting = [bSortDependencies, bSortReferencers](FDependsNode* DependsNode)
+		{
+			const bool bOldAllowShrinking = DependsNode->GetAllowShrinking();
+			DependsNode->SetAllowShrinking(true);
+			DependsNode->SetIsDependencyListSorted(UE::AssetRegistry::EDependencyCategory::All, bSortDependencies);
+			DependsNode->SetIsReferencersSorted(bSortReferencers);
+			DependsNode->SetAllowShrinking(bOldAllowShrinking);
+		};
+	// Each node only sorts its own lists (by pointer value), so the millions of nodes can be sorted in parallel;
+	// the caller has exclusive access to the state.
+	TArray<FDependsNode*> DependsNodes;
+	DependsNodes.Reserve(CachedDependsNodes.Num());
 	for (TPair<FAssetIdentifier, FDependsNode*>& Pair : CachedDependsNodes)
 	{
-		FDependsNode* DependsNode = Pair.Value;
-		const bool bOldAllowShrinking = DependsNode->GetAllowShrinking();
-		DependsNode->SetAllowShrinking(true);
-		DependsNode->SetIsDependencyListSorted(UE::AssetRegistry::EDependencyCategory::All, bSortDependencies);
-		DependsNode->SetIsReferencersSorted(bSortReferencers);
-		DependsNode->SetAllowShrinking(bOldAllowShrinking);
+		DependsNodes.Add(Pair.Value);
 	}
+	ParallelFor(TEXT("FAssetRegistryState::SetDependencyNodeSorting"), DependsNodes.Num(), 1024,
+		[&DependsNodes, &SetNodeSorting](int32 Index)
+		{
+			SetNodeSorting(DependsNodes[Index]);
+		});
 }
 
 void FAssetRegistryState::UpdateAssetData(const FAssetData& NewAssetData, bool bCreateIfNotExists)
@@ -4323,24 +4342,26 @@ void FAssetRegistryState::RemoveAssetDatasImpl(TArrayView<FAssetData*> AssetData
 
 void FAssetRegistryState::Shrink()
 {
-	CachedAssets.Shrink();
-
+	// The containers are independent, so shrink them concurrently; the caller has exclusive access to the state.
+	TArray<TFunction<void()>, TInlineAllocator<10>> ShrinkWork;
+	ShrinkWork.Add([this]() { CachedAssets.Shrink(); });
 #if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-	IndirectAssetDataArrays.Shrink();
+	ShrinkWork.Add([this]() { IndirectAssetDataArrays.Shrink(); });
 #endif
-
-	CachedAssetsByPackageName.Shrink();
-	ShrinkMultimap(CachedAssetsByPath);
-	ShrinkMultimap(CachedAssetsByClass);
-
+	ShrinkWork.Add([this]() { CachedAssetsByPackageName.Shrink(); });
+	ShrinkWork.Add([this]() { ShrinkMultimap(CachedAssetsByPath); });
+	ShrinkWork.Add([this]() { ShrinkMultimap(CachedAssetsByClass); });
 #if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-	CachedAssetsByTag.Shrink();
+	ShrinkWork.Add([this]() { CachedAssetsByTag.Shrink(); });
 #else
-	CachedClassesByTag.Shrink();
+	ShrinkWork.Add([this]() { CachedClassesByTag.Shrink(); });
 #endif
-
-	CachedDependsNodes.Shrink();
-	CachedPackageData.Shrink();
+	ShrinkWork.Add([this]() { CachedDependsNodes.Shrink(); });
+	ShrinkWork.Add([this]() { CachedPackageData.Shrink(); });
+	ParallelFor(TEXT("FAssetRegistryState::Shrink"), ShrinkWork.Num(), 1, [&ShrinkWork](int32 Index)
+		{
+			ShrinkWork[Index]();
+		});
 }
 
 FDependsNode* FAssetRegistryState::FindDependsNode(const FAssetIdentifier& Identifier) const
