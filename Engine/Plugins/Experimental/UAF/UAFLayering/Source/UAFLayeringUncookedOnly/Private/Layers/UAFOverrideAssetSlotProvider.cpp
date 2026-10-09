@@ -2,6 +2,7 @@
 
 #include "Layers/UAFOverrideAssetSlotProvider.h"
 
+#include "Layers/UAFBaseLayer.h"
 #include "Layers/UAFLayer.h"
 #include "UAF/AnimNodes/UAFOverrideAssetSlotNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
@@ -42,6 +43,14 @@ bool FUAFOverrideAssetSlotProvider::CreateContentAnimNodeDescWithInput(const UE:
 	switch (OverrideSlotBehavior)
 	{
 	case Layering::EUAFOverrideSlotBehavior::LayerDriven:
+		// The base layer has no layer blend to fade the slot in and out
+		if (LayerCreationContext.Layer != nullptr && LayerCreationContext.Layer->IsA<UUAFBaseLayer>())
+		{
+			LayerCreationContext.CompileSettings.ReportErrorf(
+				TEXT("Layer [%s] is the base layer, which does not support the Layer Driven override slot behavior. Use Slot Driven instead."),
+				*LayerName);
+			return false;
+		}
 		// A cache only layer applies no layer weight to hide the empty slot, so its cache would get the reference pose while idle
 		if (LayerCreationContext.Layer != nullptr && LayerCreationContext.Layer->IsCacheOnly())
 		{
@@ -93,12 +102,6 @@ TSharedRef<SWidget> FUAFOverrideAssetSlotProvider::CreateContentBodyWidget(UUAFL
 bool FUAFOverrideAssetSlotProvider::UsesInputPose() const
 {
 	return OverrideSlotBehavior == UE::UAF::Layering::EUAFOverrideSlotBehavior::SlotDriven;
-}
-
-UE::UAF::Layering::ESupportedLayers FUAFOverrideAssetSlotProvider::GetSupportedLayers() const
-{
-	// The base layer has no layer blend to drive
-	return UE::UAF::Layering::ESupportedLayers::AllLayersExceptBase;
 }
 
 #if WITH_EDITOR

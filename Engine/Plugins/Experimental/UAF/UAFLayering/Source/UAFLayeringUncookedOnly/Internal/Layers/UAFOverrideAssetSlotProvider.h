@@ -24,7 +24,7 @@ namespace UE::UAF::Layering
 		// Blends use the layer's blend times unless the request overrides them.
 		// Only the duration of a request's blend is used. Until transitions are integrated into layers, the layer
 		// fades with its own blend options, so e.g. blend profiles or inertial blends become a plain weight fade.
-		// Not supported on cache only layers, which have no layer weight to fade.
+		// Not supported on cache only layers or the base layer, which have no layer weight to fade.
 		LayerDriven	UMETA(DisplayName = "Layer Driven"),
 
 		// The slot blends between the layer input and its requests with DefaultBlendIn and DefaultBlendOut.
@@ -41,8 +41,6 @@ struct FUAFOverrideAssetSlotProvider : public FUAFLayerContentProviderWithInput
 	GENERATED_BODY()
 public:
 	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) override;
-
-	virtual UE::UAF::Layering::ESupportedLayers GetSupportedLayers() const override;
 
 #if WITH_EDITOR
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const override;
