@@ -454,6 +454,11 @@ struct TPyWrapperElementEditorTraits<FPyWrapperMap>
 		return InInstance->MapProp;
 	}
 
+	static void* GetContainerPtr(FPyWrapperMap* InInstance)
+	{
+		return InInstance->MapInstance;
+	}
+
 
 	static bool ParseElementKey(FPyWrapperMap* InInstance, PyObject* InPyKeyObj, FElementKey& OutKey)
 	{

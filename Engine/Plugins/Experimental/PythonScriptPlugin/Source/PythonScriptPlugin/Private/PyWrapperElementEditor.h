@@ -26,6 +26,7 @@
  *	static constexpr bool bElementIsKey - whether the element is also its key (eg, a set), so the write back must not duplicate another element and must rehash the container.
  *	static PyTypeObject* GetEditorType() - the Python type of the element editor for the container.
  *	static const FProperty* GetContainerProp(ContainerType* InInstance) - the property describing the container (may return a derived property type).
+ *	static void* GetContainerPtr(ContainerType* InInstance) - the memory of the container (the value described by the property of its OwnerContext, when it's a reference).
  *	static PyObject* CopyElement(ContainerType* InInstance, const FElementKey& InKey) - copy the element (which has been validated against the Snapshot of the key) with the container as its owner (returns new reference, will set an error state on failure).
  *	static void* LocateElementPtr(ContainerType* InInstance, const FElementKey& InKey) - locate the element the key refers to, or null if there isn't one (eg, its index is out-of-bounds or its key was removed); the element is validated against the Snapshot of the key separately.
  *	static int32 GetElementNotifyIndex(ContainerType* InInstance, const FElementKey& InKey) - the index of the element to use in change notifications.
@@ -179,7 +180,7 @@ struct TPyWrapperElementSnapshot
 
 /**
  * Base for the traits of containers whose elements are identified by index (eg, arrays and fixed-arrays), which implements everything other than the following.
- * The container type must provide static Len(InSelf) and GetItem(InSelf, InIndex, bInSetOwner) functions, and the derived traits (DerivedTraitsType) must provide:
+ * The container type must provide an ArrayInstance, and static Len(InSelf) and GetItem(InSelf, InIndex, bInSetOwner) functions, and the derived traits (DerivedTraitsType) must provide:
  *	static PyTypeObject* GetEditorType() and static PyTypeObject* GetEditIteratorType() - the Python types of the element editor and element edit iterator for the container.
  *	static const FProperty* GetContainerProp(ContainerType* InInstance) - the property describing the container (may return a derived property type).
  *	static int32 GetMaxIndex(ContainerType* InInstance) - the number of elements in the container.
@@ -210,6 +211,11 @@ struct TPyWrapperIndexedElementEditorTraits
 		return ElementCount >= 0
 			&& PyWrapperElementEditorUtil::ParseElementIndex((PyObject*)InInstance, DerivedTraitsType::GetContainerProp(InInstance), ElementCount, InPyKeyObj, Index)
 			&& MakeElementKey(InInstance, Index, OutKey);
+	}
+
+	static void* GetContainerPtr(ContainerType* InInstance)
+	{
+		return InInstance->ArrayInstance;
 	}
 
 	static PyObject* CopyElement(ContainerType* InInstance, const FElementKey& InKey)
@@ -603,7 +609,10 @@ private:
 		return CreateEditor(InInstance, MoveTemp(EditKey), bEditNotify);
 	}
 
-	/** Write the given value back to the element that was copied (optionally emitting change notifications for the owner of the container), provided the container hasn't changed such that the key no longer refers to it */
+	/**
+	 * Write the given value back to the element that was copied (optionally emitting change notifications for the owner of the container), provided the container hasn't changed such that the key no longer refers to it.
+	 * If the owner is a template, the change is also propagated to archetype instances whose container is identical to this container (as for set_editor_property).
+	 */
 	static int WriteBackElement(ContainerType* InInstance, const typename FTraits::FElementKey& InKey, PyObject* InValue, const bool bInNotify)
 	{
 		// Convert into a temporary rather than directly into the element, as the change notifications may run code that modifies the container
@@ -672,11 +681,22 @@ private:
 			}
 			else
 			{
+				// Gathered after the pre-change notification, as inheriting the value is decided by comparing against the container before it's written
+				TArray<void*> ArchetypeInstContainerPtrs;
+				PyUtil::GetArchetypeInstancesInheritingOwnerPropertyValue(InInstance->OwnerContext, FTraits::GetContainerPtr(InInstance), ArchetypeInstContainerPtrs);
+
 				ElementProp->CopyCompleteValue(ElementPtrToWrite, NewElementValue.GetValue());
 				WriteResult = EWriteResult::Written;
 				if constexpr (FTraits::bElementIsKey)
 				{
 					FTraits::RehashElements(InInstance, InKey, NewElementValue.GetValue());
+				}
+
+				// Each inheriting container was identical to this container before the write, so copying the whole container is equivalent to writing the element
+				// It avoids locating the element in each container, as sets and maps are identical regardless of their order, so the element may have a different index
+				for (void* ArchetypeInstContainerPtr : ArchetypeInstContainerPtrs)
+				{
+					InInstance->OwnerContext.GetOwnerProperty()->CopyCompleteValue(ArchetypeInstContainerPtr, FTraits::GetContainerPtr(InInstance));
 				}
 			}
 		}

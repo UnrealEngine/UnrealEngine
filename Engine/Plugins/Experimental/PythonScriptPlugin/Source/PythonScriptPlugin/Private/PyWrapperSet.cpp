@@ -169,6 +169,11 @@ struct TPyWrapperElementEditorTraits<FPyWrapperSet>
 		return InInstance->SetProp;
 	}
 
+	static void* GetContainerPtr(FPyWrapperSet* InInstance)
+	{
+		return InInstance->SetInstance;
+	}
+
 
 	static int32 GetMaxIndex(FPyWrapperSet* InInstance)
 	{

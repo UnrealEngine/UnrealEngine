@@ -1560,6 +1560,47 @@ bool ValidateCanEditOwnerProperty(const FPyWrapperOwnerContext& InOwnerContext, 
 	return true;
 }
 
+void GetArchetypeInstancesInheritingOwnerPropertyValue(const FPyWrapperOwnerContext& InOwnerContext, const void* InOwnerValue, TArray<void*>& OutArchetypeInstValues)
+{
+	OutArchetypeInstValues.Reset();
+
+	// Only properties directly on an object are propagated, as for set_editor_property (FPyWrapperStruct::SetPropertyValue doesn't propagate)
+	PyObject* OwnerPyObj = InOwnerContext.GetOwnerObject();
+	const FProperty* OwnerProp = InOwnerContext.GetOwnerProperty();
+	if (!OwnerPyObj || !OwnerProp || !PyObject_TypeCheck(OwnerPyObj, &PyWrapperObjectType))
+	{
+		return;
+	}
+
+	UObject* OwnerObjectInstance = ((FPyWrapperObject*)OwnerPyObj)->ObjectInstance;
+	if (!OwnerObjectInstance || !PropertyAccessUtil::IsObjectTemplate(OwnerObjectInstance))
+	{
+		return;
+	}
+
+	// If the owner class isn't set then this property is from the sparse class data
+	const void* OwnerContainerData = OwnerObjectInstance;
+	if (!OwnerProp->GetOwnerClass())
+	{
+		OwnerContainerData = OwnerObjectInstance->GetClass()->GetSparseClassData(EGetSparseClassDataMethod::ReturnIfNull);
+	}
+
+	// A value that doesn't belong to the owner (eg, sparse class data read from the archetype as the class doesn't have its own yet) must not be propagated from
+	if (!OwnerContainerData || OwnerProp->ContainerPtrToValuePtr<void>(OwnerContainerData) != InOwnerValue)
+	{
+		return;
+	}
+
+	TArray<void*> ArchetypeInstContainers;
+	PropertyAccessUtil::GetArchetypeInstancesInheritingPropertyValue_AsContainerData(OwnerProp, OwnerObjectInstance, ArchetypeInstContainers);
+
+	OutArchetypeInstValues.Reserve(ArchetypeInstContainers.Num());
+	for (void* ArchetypeInstContainer : ArchetypeInstContainers)
+	{
+		OutArchetypeInstValues.Add(OwnerProp->ContainerPtrToValuePtr<void>(ArchetypeInstContainer));
+	}
+}
+
 bool HasLength(PyObject* InObj)
 {
 	return HasLength(Py_TYPE(InObj)) && PyObject_Length(InObj) != -1;

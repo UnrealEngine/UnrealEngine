@@ -541,6 +541,13 @@ namespace PyUtil
 	bool ValidateCanEditOwnerProperty(const FPyWrapperOwnerContext& InOwnerContext, const TCHAR* InErrorCtxt);
 
 	/**
+	 * Get the values of the property described by the given owner context on the archetype instances (including subclass CDOs) that inherit its value from the owner, when the owner is a wrapped template object.
+	 * Like set_editor_property, an instance only inherits the value if its complete value is identical to the value on the owner (and on every archetype in between), so this must be called before the value on the owner is changed.
+	 * @param InOwnerValue The value of the property on the owner, which is used to validate that it's the value described by the owner context (nothing is returned if it's not).
+	 */
+	void GetArchetypeInstancesInheritingOwnerPropertyValue(const FPyWrapperOwnerContext& InOwnerContext, const void* InOwnerValue, TArray<void*>& OutArchetypeInstValues);
+
+	/**
 	 * Check to see if the given object implements a length function.
 	 * @return true if it does, false otherwise.
 	 */
