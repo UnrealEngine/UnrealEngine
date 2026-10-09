@@ -178,7 +178,8 @@ void FDataflowSnapshotSetListViewBuilder::Initialize(
 	FGetSnapshotSet InGetSnapshotSet,
 	FIsEditable     InIsEditable,
 	FNotifyChange   InOnPreChange,
-	FNotifyChange   InOnPostChange)
+	FNotifyChange   InOnPostChange,
+	FNotifyChange   InOnActiveSnapshotChanged)
 {
 	Unsubscribe();
 
@@ -187,6 +188,7 @@ void FDataflowSnapshotSetListViewBuilder::Initialize(
 	IsEditableFn     = MoveTemp(InIsEditable);
 	OnPreChangeFn    = MoveTemp(InOnPreChange);
 	OnPostChangeFn   = MoveTemp(InOnPostChange);
+	OnActiveSnapshotChangedFn = MoveTemp(InOnActiveSnapshotChanged);
 
 	SubscribeIfNeeded();
 	RefreshListItems();
@@ -243,6 +245,14 @@ void FDataflowSnapshotSetListViewBuilder::OnExternalSetChanged(FDataflowToolNode
 bool FDataflowSnapshotSetListViewBuilder::IsEditable() const
 {
 	return IsEditableFn ? IsEditableFn() : true;
+}
+
+void FDataflowSnapshotSetListViewBuilder::NotifyActiveSnapshotChanged()
+{
+	if (OnActiveSnapshotChangedFn)
+	{
+		OnActiveSnapshotChangedFn();
+	}
 }
 
 TSharedRef<SWidget> FDataflowSnapshotSetListViewBuilder::BuildListViewWidget()
@@ -323,6 +333,7 @@ TSharedPtr<SWidget> FDataflowSnapshotSetListViewBuilder::OnContextMenuOpening()
 						OnPreChangeFn();
 						Set->SetActiveSnapshot(SnapshotIndex, /*bNotify*/true);
 						OnPostChangeFn();
+						NotifyActiveSnapshotChanged();
 						RefreshView();
 					}
 				}),
@@ -346,8 +357,13 @@ TSharedPtr<SWidget> FDataflowSnapshotSetListViewBuilder::OnContextMenuOpening()
 					if (FDataflowToolNodeSnapshotSet* Set = GetSnapshotSetFn())
 					{
 						OnPreChangeFn();
+						const bool bActiveSnapshotBeingDeleted = Set->IsActiveSnapshot(SnapshotIndex);
 						Set->RemoveSnapshot(SnapshotIndex, /*bNotify*/true);
 						OnPostChangeFn();
+						if (bActiveSnapshotBeingDeleted)
+						{
+							NotifyActiveSnapshotChanged();
+						}
 						RefreshView();
 					}
 				}))
@@ -471,6 +487,10 @@ void FDataflowToolNodeSnapshotSetCustomization::CustomizeHeader(
 	auto OnPreChange  = [PropertyHandle]() { PropertyHandle->NotifyPreChange(); };
 	auto OnPostChange = [PropertyHandle]() { PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet); };
 
+	// NotifyPostChange only reaches the notify hook; OnFinishedChangingProperties, which the Dataflow editor listens
+	// on to relaunch a tool against the newly resolved snapshot, is broadcast from here instead.
+	auto OnActiveSnapshotChanged = [PropertyHandle]() { PropertyHandle->NotifyFinishedChangingProperties(); };
+
 	const TWeakPtr<IPropertyTypeCustomization> WeakThis = AsWeak();
 	auto IsOwnerAlive = [WeakThis]() { return WeakThis.IsValid(); };
 
@@ -479,7 +499,8 @@ void FDataflowToolNodeSnapshotSetCustomization::CustomizeHeader(
 		MoveTemp(GetSnapshotSet),
 		MoveTemp(IsEditable),
 		MoveTemp(OnPreChange),
-		MoveTemp(OnPostChange));
+		MoveTemp(OnPostChange),
+		MoveTemp(OnActiveSnapshotChanged));
 
 	// Place the list directly in the property row (WholeRowContent) so SDetailSingleItemRow
 	// propagates the property's IsPropertyEditingEnabled attribute down to the list widget.

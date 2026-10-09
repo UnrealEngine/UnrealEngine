@@ -168,6 +168,11 @@ void FDataflowToolNodeSnapshotSet::SetActiveSnapshot(int32 ActiveIndex, bool bNo
 	}
 }
 
+bool FDataflowToolNodeSnapshotSet::IsActiveSnapshot(int32 SnapshotIndex) const
+{
+	return (ActiveSnapshot != INDEX_NONE && ActiveSnapshot == SnapshotIndex);
+}
+
 FDataflowToolNodeSnapshot& FDataflowToolNodeSnapshotSet::AddSnapshot(bool bNotify)
 {
 	// if all snapshots are lock we will exceed this number 

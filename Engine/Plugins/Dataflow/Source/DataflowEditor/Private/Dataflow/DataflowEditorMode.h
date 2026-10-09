@@ -106,6 +106,12 @@ public:
 	UE_API void StartToolForSelectedNode(const UObject* SelectedNode);
 	UE_API void ShutdownActiveToolIfNeeded(EToolShutdownType ShutdownType);
 
+	/** Shut the running tool down and relaunch it for the selected node once the construction scene has been rebuilt.
+	*  Call this when something outside the tool has rewritten the node's data while the tool is active
+	*  Does nothing when no tool is active. 
+	*/
+	UE_API void RequestActiveToolRestart(EToolShutdownType ShutdownType);
+
 	UE_API void SetInputFocusOnConstructionViewport();
 
 	/** Each node has a set of view modes it can use. For each distinct set of available view modes, we store the last mode that the user has chosen.
@@ -199,6 +205,9 @@ private:
 
 	UE_API void InitializeContextObject();
 	UE_API void DeleteContextObject();
+
+	/** Record whether exactly one construction scene mesh component is selected, so that selection can be restored once the scene has been rebuilt and the tool relaunched (see bHadSingleSelectionBeforeToolShutdown). */
+	void CacheSingleComponentSelectionForToolRestart();
 
 	void SetPendingNodeSelectionChanged(bool bIsPending)
 	{

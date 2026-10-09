@@ -63,6 +63,7 @@ struct FDataflowToolNodeSnapshotSet
 public:
 	UE_API TConstArrayView<FDataflowToolNodeSnapshot> GetSnapshots() const;
 	UE_API const FDataflowToolNodeSnapshot* GetActiveSnapshot() const;
+	UE_API bool IsActiveSnapshot(int32 SnapshotIndex) const;
 
 	UE_API FDataflowToolNodeSnapshot& AddSnapshot(bool bNotify = false);
 	UE_API void SetActiveSnapshot(int32 ActiveIndex, bool bNotify = false);

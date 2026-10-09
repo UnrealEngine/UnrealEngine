@@ -1031,19 +1031,7 @@ void UDataflowEditorMode::SetConstructionViewMode(const FName& NewViewModeName)
 
 	if (UInteractiveTool* const ActiveTool = ToolManager->GetActiveTool(EToolSide::Left))
 	{
-		if (const USelection* const SelectedComponents = ConstructionScenePtr ? ConstructionScenePtr->GetSelectedComponents() : nullptr)
-		{
-			if (SelectedComponents->Num() == 1)			// TODO: Extend this to handle multiple selected components
-			{
-				if (const UDynamicMeshComponent* const SelectedDynamicMeshComponent = Cast<UDynamicMeshComponent>(SelectedComponents->GetSelectedObject(0)))
-				{
-					if (ConstructionScenePtr->GetDynamicMeshComponents().Contains(SelectedDynamicMeshComponent))
-					{
-						bHadSingleSelectionBeforeToolShutdown = true;
-					}
-				}
-			}
-		}
+		CacheSingleComponentSelectionForToolRestart();
 
 		const UInteractiveToolBuilder* const ActiveToolBuilder = ToolManager->GetActiveToolBuilder(EToolSide::Left);
 		checkf(ActiveToolBuilder, TEXT("Found active tool with no active tool builder"));
@@ -1394,6 +1382,51 @@ void UDataflowEditorMode::ShutdownActiveToolIfNeeded(EToolShutdownType ShutdownT
 			ShutdownType = EToolShutdownType::Completed;
 		}
 		ToolManager->PostActiveToolShutdownRequest(ActiveTool, ShutdownType);
+	}
+}
+
+void UDataflowEditorMode::RequestActiveToolRestart(EToolShutdownType ShutdownType)
+{
+	UEditorInteractiveToolsContext* const ToolsContext = GetInteractiveToolsContext();
+	checkf(ToolsContext, TEXT("No valid ToolsContext found for UDataflowEditorMode"));
+
+	UInteractiveToolManager* const ToolManager = ToolsContext->ToolManager;
+	checkf(ToolManager, TEXT("ToolsContext doesn't have a valid ToolManager"));
+
+	if (UInteractiveTool* const ActiveTool = ToolManager->GetActiveTool(EToolSide::Left))
+	{
+		CacheSingleComponentSelectionForToolRestart();
+
+		const bool bCanCancel = ToolsContext->CanCancelActiveTool();
+		if (ShutdownType == EToolShutdownType::Cancel && !bCanCancel)
+		{
+			ShutdownType = EToolShutdownType::Completed;
+		}
+		ToolManager->PostActiveToolShutdownRequest(ActiveTool, ShutdownType);
+
+		// Shutting the tool down dirties the construction scene, so ModeTick has to wait for the rebuild to finish
+		// before it can restore the component selection the relaunched tool needs.
+		bShouldRestartToolNextTick = true;
+	}
+}
+
+void UDataflowEditorMode::CacheSingleComponentSelectionForToolRestart()
+{
+	bHadSingleSelectionBeforeToolShutdown = false;
+
+	const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin();
+	if (const USelection* const SelectedComponents = ConstructionScenePtr ? ConstructionScenePtr->GetSelectedComponents() : nullptr)
+	{
+		if (SelectedComponents->Num() == 1) // TODO: Extend this to handle multiple selected components
+		{
+			if (const UDynamicMeshComponent* const SelectedDynamicMeshComponent = Cast<UDynamicMeshComponent>(SelectedComponents->GetSelectedObject(0)))
+			{
+				if (ConstructionScenePtr->GetDynamicMeshComponents().Contains(SelectedDynamicMeshComponent))
+				{
+					bHadSingleSelectionBeforeToolShutdown = true;
+				}
+			}
+		}
 	}
 }
 

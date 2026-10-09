@@ -42,6 +42,7 @@ void SDataflowSnapshotPanel::Construct(const FArguments& InArgs)
 	IsGraphEditableFn = InArgs._IsGraphEditable;
 	IsBoundAssetDerivedFromReferenceFn = InArgs._IsBoundAssetDerivedFromReference;
 	OnPreOverrideChangeFn = InArgs._OnPreOverrideChange;
+	OnSnapshotSetModifiedFn = InArgs._OnSnapshotSetModified;
 
 	// The panel itself is hidden whenever the current selection is not a tool node.
 	SetVisibility(MakeAttributeLambda([this]() -> EVisibility
@@ -256,6 +257,18 @@ void SDataflowSnapshotPanel::RebuildFromSelection()
 		}
 	};
 
+	// Invalidation alone does not reach a running tool: it holds the snapshot it read when it started, so the owner has to relaunch it.
+	auto OnActiveSnapshotChanged = [WeakThis]()
+	{
+		if (const TSharedPtr<SDataflowSnapshotPanel> ShareThis = WeakThis.Pin())
+		{
+			if (ShareThis->OnSnapshotSetModifiedFn)
+			{
+				ShareThis->OnSnapshotSetModifiedFn();
+			}
+		}
+	};
+
 	auto IsOwnerAlive = [WeakThis]() { return WeakThis.IsValid(); };
 
 	Builder->Initialize(
@@ -263,7 +276,8 @@ void SDataflowSnapshotPanel::RebuildFromSelection()
 		MoveTemp(GetSnapshotSet),
 		MoveTemp(IsEditable),
 		MoveTemp(OnPreChange),
-		MoveTemp(OnPostChange));
+		MoveTemp(OnPostChange),
+		MoveTemp(OnActiveSnapshotChanged));
 
 	ListContainer->SetContent(Builder->BuildListViewWidget());
 

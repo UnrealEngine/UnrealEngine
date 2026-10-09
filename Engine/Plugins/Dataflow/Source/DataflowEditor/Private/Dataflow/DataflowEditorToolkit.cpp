@@ -31,6 +31,7 @@
 #include "Dataflow/DataflowConstructionViewport.h"
 #include "Dataflow/DataflowEditorOptions.h"
 #include "Dataflow/DataflowEdNode.h"
+#include "Dataflow/DataflowFunctionProperty.h"
 #include "Dataflow/DataflowGraphEditor.h"
 #include "Dataflow/DataflowNodeDetailExtension.h"
 #include "Dataflow/DataflowInstance.h"
@@ -75,6 +76,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "UObject/PackageReload.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Framework/Docking/SDockingTabStack.h"
@@ -288,6 +290,39 @@ namespace UE::Dataflow::Private
 			}
 		}
 		return nullptr;
+	}
+
+	/**
+	 * Whether a node details edit rewrote the tool-facing data of the node: either the snapshot set or a Dataflow function property button.
+	 * Deliberately narrow: ordinary property edits must not tear a running tool down.
+	 * The snapshot customization narrows this further on its side, notifying only when the resolved snapshot actually changes rather than on cosmetic edits such as rename or lock.
+	 */
+	static bool IsToolNodeDataProperty(const FPropertyChangedEvent& PropertyChangedEvent)
+	{
+		auto IsToolDataStruct = [](const FProperty* const Property) -> bool
+		{
+			const FStructProperty* const StructProperty = CastField<FStructProperty>(Property);
+			const UScriptStruct* const Struct = StructProperty ? StructProperty->Struct : nullptr;
+			return Struct
+				&& (Struct->IsChildOf(FDataflowToolNodeSnapshotSet::StaticStruct())
+					|| Struct->IsChildOf(FDataflowToolNodeSnapshot::StaticStruct())
+					|| Struct->IsChildOf(FDataflowFunctionProperty::StaticStruct()));
+		};
+
+		return IsToolDataStruct(PropertyChangedEvent.Property) || IsToolDataStruct(PropertyChangedEvent.MemberProperty);
+	}
+
+	static void RequestActiveToolRestart(const TSharedPtr<FEditorModeTools>& EditorModeManager)
+	{
+		if (!EditorModeManager)
+		{
+			return;
+		}
+
+		if (UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
+		{
+			DataflowMode->RequestActiveToolRestart(EToolShutdownType::Cancel);
+		}
 	}
 
 	//////////////////////////////////////////////////////////////
@@ -1945,6 +1980,11 @@ void FDataflowEditorToolkit::OnPropertyValueChanged(const FPropertyChangedEvent&
 	{
 		UpdateGizmos();
 	}
+
+	if (UE::Dataflow::Private::IsToolNodeDataProperty(PropertyChangedEvent))
+	{
+		UE::Dataflow::Private::RequestActiveToolRestart(EditorModeManager);
+	}
 }
 
 void FDataflowEditorToolkit::OnDataflowAssetChanged()
@@ -3012,6 +3052,14 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_NodeDetails(const FSpawnTa
 				{
 					DataflowMode->ShutdownActiveToolIfNeeded(EToolShutdownType::Cancel);
 				}
+			}
+		})
+		.OnSnapshotSetModified([WeakThis]()
+		{
+			// The panel edits the very snapshot set a running tool read when it started.
+			if (TSharedPtr<FDataflowEditorToolkit> ToolkitPtr = WeakThis.Pin())
+			{
+				UE::Dataflow::Private::RequestActiveToolRestart(ToolkitPtr->EditorModeManager);
 			}
 		});
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())

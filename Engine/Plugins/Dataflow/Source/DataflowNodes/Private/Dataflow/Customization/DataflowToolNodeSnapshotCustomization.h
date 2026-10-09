@@ -50,13 +50,11 @@ public:
 /**
  * Shared list-view widget builder for FDataflowToolNodeSnapshotSet.
  *
- * The builder is data-source agnostic: it takes lambdas for set access, editability, and
- * change notification, so it can render a node-owned set (driven by an outer details view's
- * read-only state) or an asset-side override set (which stays editable independently of the
- * outer view).
+ * The builder is data-source agnostic: it takes lambdas for set access, editability, and change notification,
+ * so it can render a node-owned set (driven by an outer details view's read-only state) or an asset-side override set 
+ * (which stays editable independently of the outer view).
  *
- * Subscribes to FDataflowToolNodeSnapshotSet::OnSnapshotSetChanged so external mutations
- * are reflected without an explicit RequestForceRefresh.
+ * Subscribes to FDataflowToolNodeSnapshotSet::OnSnapshotSetChanged so external mutations are reflected without an explicit RequestForceRefresh.
  */
 class FDataflowSnapshotSetListViewBuilder
 {
@@ -69,24 +67,25 @@ public:
 	~FDataflowSnapshotSetListViewBuilder();
 
 	/**
-	 * InIsOwnerAlive gates the change-notification callback. Wraps the caller's own
-	 * TWeakPtr<Owner>::IsValid so the builder stays owner-type agnostic.
+	 * InIsOwnerAlive gates the change-notification callback. Wraps the caller's own TWeakPtr<Owner>::IsValid so the builder stays owner-type agnostic.
 	 *
-	 * The builder must be destroyed no later than its owner: the callback checks owner
-	 * liveness, not builder liveness, and would UAF if the builder were reset while the
-	 * owner outlived it.
+	 * InOnActiveSnapshotChanged fires only for edits that change which snapshot the node resolves to (activate, delete) - not for display-only edits such as rename or lock.
+	 * Owners use it for work that must not happen on every keystroke, such as relaunching a tool bound to this node.
+	 *
+	 * The builder must be destroyed no later than its owner: the callback checks owner liveness, not builder liveness, and would UAF if the builder were reset while the owner outlived it.
 	 */
 	void Initialize(
 		FIsOwnerAlive    InIsOwnerAlive,
 		FGetSnapshotSet  InGetSnapshotSet,
 		FIsEditable      InIsEditable,
 		FNotifyChange    InOnPreChange,
-		FNotifyChange    InOnPostChange);
+		FNotifyChange    InOnPostChange,
+		FNotifyChange    InOnActiveSnapshotChanged);
 
-	/** Detach the change-notification subscription. Call this BEFORE mutating storage that may
-	 *  destroy the currently-subscribed FDataflowToolNodeSnapshotSet (e.g. removing the property
-	 *  bag entry that holds it). After the mutation, Initialize()/SubscribeIfNeeded() will
-	 *  re-attach to whatever the data source now returns. */
+	/** Detach the change-notification subscription. Call this BEFORE mutating storage that may destroy the currently-subscribed FDataflowToolNodeSnapshotSet (e.g. removing the property bag entry that holds it).
+	 * After the mutation, Initialize()/SubscribeIfNeeded() will
+	 *  re-attach to whatever the data source now returns.
+	 */
 	void Unsubscribe();
 
 	TSharedRef<SWidget> BuildListViewWidget();
@@ -105,6 +104,7 @@ private:
 	FIsEditable     IsEditableFn;
 	FNotifyChange   OnPreChangeFn;
 	FNotifyChange   OnPostChangeFn;
+	FNotifyChange   OnActiveSnapshotChangedFn;
 	FIsOwnerAlive   IsOwnerAliveFn;
 
 	TArray<FSnapshotItem>                ListItems;
@@ -120,6 +120,7 @@ private:
 	void  OnExternalSetChanged(FDataflowToolNodeSnapshotSet& Set);
 
 	bool  IsEditable() const;
+	void  NotifyActiveSnapshotChanged();
 	TSharedPtr<SWidget> OnContextMenuOpening();
 	void  RefreshView();
 	void  RefreshListItems();
