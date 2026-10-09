@@ -4,9 +4,6 @@
 
 #include "CoreTypes.h"
 
-/**
- * Removes one dimension of extents from an array type.
- */
-template <typename T>           struct TRemoveExtent       { typedef T Type; };
-template <typename T>           struct TRemoveExtent<T[]>  { typedef T Type; };
-template <typename T, uint32 N> struct TRemoveExtent<T[N]> { typedef T Type; };
+UE_DEPRECATED_HEADER(6.0, "Templates/RemoveExtent.h has been deprecated, please include <type_traits> and use std::remove_extent instead.")
+
+#include "Templates/RemoveExtent_DeprecatedIncludeOrder.h"

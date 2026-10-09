@@ -172,7 +172,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Internationalization/CulturePointer.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Internationalization/ITextData.h"
-#include "Templates/RemoveExtent.h"
 #include "Templates/UniquePtr.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/TextLocalizationManagerGlobals.h"
@@ -313,5 +312,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
 #include "Templates/IsSigned_DeprecatedIncludeOrder.h"
+#include "Templates/RemoveExtent_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

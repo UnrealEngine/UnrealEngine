@@ -98,7 +98,6 @@
 #include "UObject/ScriptDelegates.h"
 #include "Misc/Optional.h"
 #include "Templates/UniquePtr.h"
-#include "Templates/RemoveExtent.h"
 #include "Internationalization/Internationalization.h"
 #include "Templates/UniqueObj.h"
 #include "Math/IntVector.h"

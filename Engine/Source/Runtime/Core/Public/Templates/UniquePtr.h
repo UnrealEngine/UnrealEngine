@@ -6,11 +6,10 @@
 #include "Concepts/ConvertibleTo.h"
 #include "Concepts/PointerConvertibleTo.h"
 #include "Concepts/UnboundedArray.h"
-#include "Templates/RemoveExtent.h"
+#include "Serialization/MemoryLayoutDecl.h"
 #include "Templates/Requires.h"
 #include "Templates/UniquePtrFwd.h"
 #include "Templates/UnrealTemplate.h"
-#include "Serialization/MemoryLayoutDecl.h"
 #include <type_traits>
 
 // Single-ownership smart pointer in the vein of std::unique_ptr.
@@ -903,4 +902,5 @@ template <UE::CUnboundedArray T>
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Serialization/MemoryLayout.h"
+#include "Templates/RemoveExtent_DeprecatedIncludeOrder.h"
 #endif

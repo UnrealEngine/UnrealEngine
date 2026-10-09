@@ -104,7 +104,6 @@
 #include "Delegates/Delegate.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Misc/Optional.h"
-#include "Templates/RemoveExtent.h"
 #include "Templates/UniquePtr.h"
 #include "Internationalization/Text.h"
 #include "Templates/UniqueObj.h"
@@ -153,5 +152,6 @@
 #include "Templates/IsClass_DeprecatedIncludeOrder.h"
 #include "Templates/IsEnumClass_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
+#include "Templates/RemoveExtent_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif
