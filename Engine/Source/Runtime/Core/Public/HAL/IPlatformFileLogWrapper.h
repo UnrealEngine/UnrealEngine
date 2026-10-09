@@ -104,6 +104,15 @@ public:
 		FILE_LOGF(LogPlatformFile, VeryVerbose, "ReadAt return %d [%fms]", int32(Result), ThisTime);
 		return Result;
 	}
+	virtual bool		WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override
+	{
+		FILE_LOGF(LogPlatformFile, VeryVerbose, "WriteAt %ls %lld %lld", *Filename, BytesToWrite, Offset);
+		double StartTime = FPlatformTime::Seconds();
+		bool Result = FileHandle->WriteAt(Source, BytesToWrite, Offset);
+		double ThisTime = (FPlatformTime::Seconds() - StartTime) / 1000.0;
+		FILE_LOGF(LogPlatformFile, VeryVerbose, "WriteAt return %d [%fms]", int32(Result), ThisTime);
+		return Result;
+	}
 	virtual bool		Write(const uint8* Source, int64 BytesToWrite) override
 	{
 		FILE_LOGF(LogPlatformFile, VeryVerbose, "Write %ls %lld", *Filename, BytesToWrite);

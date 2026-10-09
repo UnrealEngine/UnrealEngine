@@ -18,7 +18,9 @@
 #include "Templates/Tuple.h"
 #include "Tests/TestHarnessAdapter.h"
 #if WITH_LOW_LEVEL_TESTS
+#include "Containers/StringConv.h"
 #include "TestCommon/Expectations.h"
+#include "TestRunner.h"
 #endif
 
 // Root directory for the file tests' scratch files. Defaults to ProjectIntermediateDir; override with
@@ -28,7 +30,61 @@
 static FString GetUEFileTestRoot()
 {
 	const FString Override = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_FILETEST_ROOT"));
-	return Override.IsEmpty() ? FPaths::ProjectIntermediateDir() : Override;
+#if WITH_LOW_LEVEL_TESTS
+	// The standalone test runner has no project to resolve ProjectIntermediateDir against; use the
+	// runner's per-platform scratch directory instead.
+#if PLATFORM_WINDOWS
+	// GetTempPathA returns the ANSI code page, not UTF-8.
+	const FString CacheDirectory(ANSI_TO_TCHAR(GetCacheDirectory()));
+#else
+	const FString CacheDirectory(UTF8_TO_TCHAR(GetCacheDirectory()));
+#endif
+	const FString Root = Override.IsEmpty() ? CacheDirectory : Override;
+#else
+	const FString Root = Override.IsEmpty() ? FPaths::ProjectIntermediateDir() : Override;
+#endif
+	// Neither CreateTempFilename nor OpenWrite creates missing parent directories.
+	IFileManager::Get().MakeDirectory(*Root, /*Tree*/true);
+	return Root;
+}
+
+// When a file test fails to open its scratch file, the path alone can't tell whether the OS
+// refused the operation or a platform-file layer swapped in by the test harness failed it without
+// ever reaching the OS. Capture the OS error first (before any allocation can clobber errno),
+// then name the active platform-file chain.
+static FString GetPlatformFileChainDescription()
+{
+	FString Chain;
+	for (IPlatformFile* Layer = &FPlatformFileManager::Get().GetPlatformFile(); Layer != nullptr; Layer = Layer->GetLowerLevel())
+	{
+		if (!Chain.IsEmpty())
+		{
+			Chain += TEXT(" -> ");
+		}
+		Chain += Layer->GetName();
+	}
+	return Chain;
+}
+
+static FString GetFileTestFailureContext()
+{
+	TCHAR SystemError[512] = { 0 };
+	FPlatformMisc::GetSystemErrorMessage(SystemError, UE_ARRAY_COUNT(SystemError), 0);
+
+	return FString::Printf(TEXT("platform file chain: %s, last OS error: %s"), *GetPlatformFileChainDescription(), SystemError);
+}
+
+// The case-resolution tests below require mismatched-case paths to resolve: natively on
+// case-insensitive filesystems, or through a case-correction layer (FUnixFileMapper) on
+// case-sensitive ones. Android is case-sensitive with no such layer -- FAndroidPlatformFile passes
+// paths straight to the OS -- so mismatched-case lookups are unresolvable there by design.
+static bool CanPlatformResolveMismatchedCasePaths()
+{
+#if PLATFORM_ANDROID
+	return false;
+#else
+	return true;
+#endif
 }
 
 // These file tests are designed to ensure expected file writing behavior, as well as cross-platform consistency
@@ -90,7 +146,7 @@ TEST_CASE_NAMED(FFileTruncateTest, "System::Core::Misc::FileTruncate", "[.][Edit
 	}
 	else
 	{
-		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open: %s"), *TempFilename), false);
+		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open: %s (%s)"), *TempFilename, *GetFileTestFailureContext()), false);
 	}
 }
 
@@ -117,7 +173,7 @@ TEST_CASE_NAMED(FFileAppendTest, "System::Core::Misc::FileAppend", "[.][EditorCo
 	}
 	else
 	{
-		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open when new: %s"), *TempFilename), false);
+		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open when new: %s (%s)"), *TempFilename, *GetFileTestFailureContext()), false);
 	}
 
 	// Confirm same data
@@ -147,7 +203,7 @@ TEST_CASE_NAMED(FFileAppendTest, "System::Core::Misc::FileAppend", "[.][EditorCo
 	}
 	else
 	{
-		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open when appending: %s"), *TempFilename), false);
+		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open when appending: %s (%s)"), *TempFilename, *GetFileTestFailureContext()), false);
 	}
 
 	// Confirm same data
@@ -167,7 +223,7 @@ TEST_CASE_NAMED(FFileAppendTest, "System::Core::Misc::FileAppend", "[.][EditorCo
 	}
 	else
 	{
-		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open when clobbering: %s"), *TempFilename), false);
+		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open when clobbering: %s (%s)"), *TempFilename, *GetFileTestFailureContext()), false);
 	}
 
 	// Confirm same data
@@ -204,7 +260,7 @@ TEST_CASE_NAMED(FFileShrinkBuffersTest, "System::Core::Misc::FileShrinkBuffers",
 	}
 	else
 	{
-		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open when new: %s"), *TempFilename), false);
+		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open when new: %s (%s)"), *TempFilename, *GetFileTestFailureContext()), false);
 	}
 
 	// Confirm same data
@@ -245,7 +301,7 @@ TEST_CASE_NAMED(FFileShrinkBuffersTest, "System::Core::Misc::FileShrinkBuffers",
 	}
 	else
 	{
-		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open file for reading: %s"), *TempFilename), false);
+		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open file for reading: %s (%s)"), *TempFilename, *GetFileTestFailureContext()), false);
 	}
 }
 
@@ -255,13 +311,19 @@ TEST_CASE_NAMED(FFileShrinkBuffersTest, "System::Core::Misc::FileShrinkBuffers",
 // filesystems (Linux), relies on UE's platform-file case-correction layer.
 TEST_CASE_NAMED(FFileCaseInsensitiveOpenTest, "System::Core::Misc::FileCaseInsensitiveOpen", "[.][EditorContext][CriticalPriority][EngineFilter]")
 {
+	if (!CanPlatformResolveMismatchedCasePaths())
+	{
+		WARN("Platform file layer cannot resolve mismatched-case paths. Skipping.");
+		return;
+	}
+
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	IFileManager& FileManager = IFileManager::Get();
 
 	// Unique root so repeated/parallel runs don't collide. Created implicitly with its exact case by
 	// the MakeDirectory call below, so we only mismatch the case of the components we deliberately create.
-	const FString TestRoot = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(GetUEFileTestRoot(), FString::Printf(TEXT("FileCaseTest_%s"), *FGuid::NewGuid().ToString())));
+	// No ConvertRelativePathToFull: it treats a "name:/" mount root as relative (see FileDeleteDirectoryNonRecursive).
+	const FString TestRoot = FPaths::Combine(GetUEFileTestRoot(), FString::Printf(TEXT("FileCaseTest_%s"), *FGuid::NewGuid().ToString()));
 
 	// The casing we create on disk.
 	const FString CreatedDir  = FPaths::Combine(TestRoot, TEXT("MixedCaseDir"), TEXT("SubDir"));
@@ -324,11 +386,17 @@ TEST_CASE_NAMED(FFileCaseInsensitiveOpenTest, "System::Core::Misc::FileCaseInsen
 // (readdir is not case-mapped) and skips when they collapse to one.
 TEST_CASE_NAMED(FFileCompetingCaseDirectoriesTest, "System::Core::Misc::FileCompetingCaseDirectories", "[.][EditorContext][CriticalPriority][EngineFilter]")
 {
+	if (!CanPlatformResolveMismatchedCasePaths())
+	{
+		WARN("Platform file layer cannot resolve mismatched-case paths. Skipping.");
+		return;
+	}
+
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	IFileManager& FileManager = IFileManager::Get();
 
-	const FString TestRoot = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(GetUEFileTestRoot(), FString::Printf(TEXT("FileCompetingCaseTest_%s"), *FGuid::NewGuid().ToString())));
+	// No ConvertRelativePathToFull: it treats a "name:/" mount root as relative (see FileDeleteDirectoryNonRecursive).
+	const FString TestRoot = FPaths::Combine(GetUEFileTestRoot(), FString::Printf(TEXT("FileCompetingCaseTest_%s"), *FGuid::NewGuid().ToString()));
 
 	ON_SCOPE_EXIT
 	{
@@ -403,6 +471,218 @@ TEST_CASE_NAMED(FFileCompetingCaseDirectoriesTest, "System::Core::Misc::FileComp
 	// of which of the two case-sibling directories gets cached as "canonical" first.
 	RunScenario(TEXT("QueryUpperFirst"), /*bQueryUpperDirFirst*/true);
 	RunScenario(TEXT("QueryMixedFirst"), /*bQueryUpperDirFirst*/false);
+}
+
+TEST_CASE_NAMED(FFileWriteAtTest, "System::Core::Misc::FileWriteAt", "[.][EditorContext][CriticalPriority][EngineFilter]")
+{
+	const FString TempFilename = FPaths::CreateTempFilename(*GetUEFileTestRoot());
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	ON_SCOPE_EXIT
+	{
+		PlatformFile.DeleteFile(*TempFilename);
+	};
+
+	// Use sizes that exercise the chunked I/O paths (READWRITE_SIZE is 1MB on most platforms)
+	constexpr int64 OneMB = 1024 * 1024;
+	constexpr int64 InitialFileSize = 4 * OneMB;   // 4MB initial file
+	constexpr int64 LargeWriteSize = 3 * OneMB;    // 3MB write-at (spans multiple 1MB chunks)
+	constexpr int64 SmallWriteSize = 16;           // Small sub-chunk write
+	constexpr int64 GapSize = 2 * OneMB;           // Unwritten hole left between the initial file and the extending write
+	constexpr int64 ExtendOffset = InitialFileSize + GapSize;
+	constexpr int64 ExtendSize = 2 * OneMB;
+	constexpr int64 ExtendedFileSize = ExtendOffset + ExtendSize;
+	constexpr int64 AppendSize = 4 * 1024;         // Write placed exactly at the end of the extended file
+
+	// Helper: fill a buffer with a repeating byte pattern based on a seed
+	auto FillBuffer = [](TArray<uint8>& Buffer, int64 Size, uint8 Seed)
+	{
+		const int32 Num = static_cast<int32>(Size);
+		Buffer.SetNumUninitialized(Num);
+		for (int32 i = 0; i < Num; ++i)
+		{
+			Buffer[i] = static_cast<uint8>((Seed + i) & 0xFF);
+		}
+	};
+
+	// Helper: verify a buffer matches the expected pattern
+	auto VerifyBuffer = [](const TArray<uint8>& Buffer, int64 Size, uint8 Seed) -> bool
+	{
+		const int32 Num = static_cast<int32>(Size);
+		for (int32 i = 0; i < Num; ++i)
+		{
+			if (Buffer[i] != static_cast<uint8>((Seed + i) & 0xFF))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+
+	TArray<uint8> WriteBuffer;
+	TArray<uint8> ReadBuffer;
+
+	// Phase 1: Create initial file with a known pattern (seed 0xAA)
+	if (TUniquePtr<IFileHandle> TestFile = TUniquePtr<IFileHandle>(PlatformFile.OpenWrite(*TempFilename, /*bAppend*/false, /*bAllowRead*/true)))
+	{
+		FillBuffer(WriteBuffer, InitialFileSize, 0xAA);
+		REQUIRE_MESSAGE(TEXT("Initial 4MB write failed"), TestFile->Write(WriteBuffer.GetData(), InitialFileSize));
+
+		const int64 PosAfterWrite = TestFile->Tell();
+		REQUIRE_MESSAGE(FString::Printf(TEXT("Tell after initial write should be %" INT64_FMT " (got %" INT64_FMT ")"), InitialFileSize, PosAfterWrite), PosAfterWrite == InitialFileSize);
+
+		// Phase 2: WriteAt 3MB at offset 512KB (crosses multiple 1MB chunk boundaries, seed 0xBB)
+		{
+			const int64 WriteOffset = OneMB / 2; // 512KB
+			FillBuffer(WriteBuffer, LargeWriteSize, 0xBB);
+			REQUIRE_MESSAGE(TEXT("WriteAt 3MB at 512KB failed"), TestFile->WriteAt(WriteBuffer.GetData(), LargeWriteSize, WriteOffset));
+
+			const int64 PosAfterWriteAt = TestFile->Tell();
+			REQUIRE_MESSAGE(FString::Printf(TEXT("Tell should be unchanged after 3MB WriteAt (got %" INT64_FMT ")"), PosAfterWriteAt), PosAfterWriteAt == PosAfterWrite);
+		}
+
+		// Phase 3: WriteAt 16 bytes at offset 0 (small overwrite at beginning, seed 0xCC)
+		{
+			FillBuffer(WriteBuffer, SmallWriteSize, 0xCC);
+			REQUIRE_MESSAGE(TEXT("WriteAt 16B at offset 0 failed"), TestFile->WriteAt(WriteBuffer.GetData(), SmallWriteSize, 0));
+
+			REQUIRE_MESSAGE(TEXT("Tell unchanged after small WriteAt"), TestFile->Tell() == PosAfterWrite);
+		}
+
+		// Phase 4: WriteAt 2MB starting 2MB past the end (extends file from 4MB to 8MB, seed 0xDD). The 4MB..6MB gap is
+		// never written; Phase 8 warns if it does not read back as zeros.
+		{
+			FillBuffer(WriteBuffer, ExtendSize, 0xDD);
+			REQUIRE_MESSAGE(TEXT("WriteAt 2MB past end failed"), TestFile->WriteAt(WriteBuffer.GetData(), ExtendSize, ExtendOffset));
+
+			const int64 ActualSize = TestFile->Size();
+			REQUIRE_MESSAGE(FString::Printf(TEXT("Size should be %" INT64_FMT " after extending WriteAt (got %" INT64_FMT ")"), ExtendedFileSize, ActualSize), ActualSize == ExtendedFileSize);
+			REQUIRE_MESSAGE(TEXT("Tell unchanged after extending WriteAt"), TestFile->Tell() == PosAfterWrite);
+		}
+
+		// Phase 5: Zero-length WriteAt
+		{
+			REQUIRE_MESSAGE(TEXT("Zero-length WriteAt should succeed"), TestFile->WriteAt(WriteBuffer.GetData(), 0, 0));
+			REQUIRE_MESSAGE(TEXT("Tell unchanged after zero-length WriteAt"), TestFile->Tell() == PosAfterWrite);
+		}
+
+		// Phase 6: Rejected arguments fail without touching the file
+		{
+			REQUIRE_MESSAGE(TEXT("WriteAt with a negative offset should fail"), !TestFile->WriteAt(WriteBuffer.GetData(), SmallWriteSize, -1));
+			REQUIRE_MESSAGE(TEXT("WriteAt with a null source should fail"), !TestFile->WriteAt(nullptr, SmallWriteSize, 0));
+			REQUIRE_MESSAGE(TEXT("Zero-length WriteAt with a null source should fail"), !TestFile->WriteAt(nullptr, 0, 0));
+			REQUIRE_MESSAGE(TEXT("Size unchanged after rejected WriteAt calls"), TestFile->Size() == ExtendedFileSize);
+			REQUIRE_MESSAGE(TEXT("Tell unchanged after rejected WriteAt calls"), TestFile->Tell() == PosAfterWrite);
+		}
+
+		// Phase 7: WriteAt exactly at the end of the file appends (seed 0xEE)
+		{
+			FillBuffer(WriteBuffer, AppendSize, 0xEE);
+			REQUIRE_MESSAGE(TEXT("WriteAt at end of file failed"), TestFile->WriteAt(WriteBuffer.GetData(), AppendSize, ExtendedFileSize));
+
+			const int64 ActualSize = TestFile->Size();
+			REQUIRE_MESSAGE(FString::Printf(TEXT("Size should be %" INT64_FMT " after WriteAt at end of file (got %" INT64_FMT ")"), ExtendedFileSize + AppendSize, ActualSize), ActualSize == ExtendedFileSize + AppendSize);
+			REQUIRE_MESSAGE(TEXT("Tell unchanged after WriteAt at end of file"), TestFile->Tell() == PosAfterWrite);
+		}
+	}
+	else
+	{
+		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open for write: %s (%s)"), *TempFilename, *GetFileTestFailureContext()), false);
+	}
+
+	// Phase 8: Reopen and verify all regions via ReadAt
+	if (TUniquePtr<IFileHandle> ReadFile = TUniquePtr<IFileHandle>(PlatformFile.OpenRead(*TempFilename)))
+	{
+		// Region A: offset 0, 16 bytes should be seed 0xCC
+		{
+			ReadBuffer.SetNumUninitialized(static_cast<int32>(SmallWriteSize));
+			REQUIRE_MESSAGE(TEXT("ReadAt region A failed"), ReadFile->ReadAt(ReadBuffer.GetData(), SmallWriteSize, 0));
+			REQUIRE_MESSAGE(TEXT("Region A (offset 0, 16B) should be seed 0xCC"), VerifyBuffer(ReadBuffer, SmallWriteSize, 0xCC));
+		}
+
+		// Region B: offset 16 to 512KB-1 should be original seed 0xAA (offset 16..524287)
+		{
+			const int64 RegionStart = SmallWriteSize;
+			const int32 RegionSize = static_cast<int32>((OneMB / 2) - SmallWriteSize);
+			ReadBuffer.SetNumUninitialized(RegionSize);
+			REQUIRE_MESSAGE(TEXT("ReadAt region B failed"), ReadFile->ReadAt(ReadBuffer.GetData(), RegionSize, RegionStart));
+			// Verify against original pattern at that file offset
+			bool bMatch = true;
+			for (int32 i = 0; i < RegionSize; ++i)
+			{
+				if (ReadBuffer[i] != static_cast<uint8>((0xAA + RegionStart + i) & 0xFF))
+				{
+					bMatch = false;
+					break;
+				}
+			}
+			REQUIRE_MESSAGE(TEXT("Region B (16..512KB) should be original seed 0xAA"), bMatch);
+		}
+
+		// Region C: offset 512KB, 3MB should be seed 0xBB
+		{
+			const int64 RegionStart = OneMB / 2;
+			ReadBuffer.SetNumUninitialized(static_cast<int32>(LargeWriteSize));
+			REQUIRE_MESSAGE(TEXT("ReadAt region C failed"), ReadFile->ReadAt(ReadBuffer.GetData(), LargeWriteSize, RegionStart));
+			REQUIRE_MESSAGE(TEXT("Region C (512KB, 3MB) should be seed 0xBB"), VerifyBuffer(ReadBuffer, LargeWriteSize, 0xBB));
+		}
+
+		// Region D: offset 3.5MB to 4MB should be original seed 0xAA
+		{
+			const int64 RegionStart = (OneMB / 2) + LargeWriteSize; // 512KB + 3MB = 3.5MB
+			const int32 RegionSize = static_cast<int32>(InitialFileSize - RegionStart);  // 4MB - 3.5MB = 512KB
+			ReadBuffer.SetNumUninitialized(RegionSize);
+			REQUIRE_MESSAGE(TEXT("ReadAt region D failed"), ReadFile->ReadAt(ReadBuffer.GetData(), RegionSize, RegionStart));
+			bool bMatch = true;
+			for (int32 i = 0; i < RegionSize; ++i)
+			{
+				if (ReadBuffer[i] != static_cast<uint8>((0xAA + RegionStart + i) & 0xFF))
+				{
+					bMatch = false;
+					break;
+				}
+			}
+			REQUIRE_MESSAGE(TEXT("Region D (3.5MB..4MB) should be original seed 0xAA"), bMatch);
+		}
+
+		// Region E: offset 6MB, 2MB should be seed 0xDD
+		{
+			ReadBuffer.SetNumUninitialized(static_cast<int32>(ExtendSize));
+			REQUIRE_MESSAGE(TEXT("ReadAt region E failed"), ReadFile->ReadAt(ReadBuffer.GetData(), ExtendSize, ExtendOffset));
+			REQUIRE_MESSAGE(TEXT("Region E (6MB, 2MB) should be seed 0xDD"), VerifyBuffer(ReadBuffer, ExtendSize, 0xDD));
+		}
+
+		// Region F: the contract leaves the 4MB..6MB gap skipped by Phase 4 undefined, but every platform that documents
+		// the behaviour zero-fills it. Warn rather than fail when it is not zero, to spot platforms that differ.
+		{
+			const int32 RegionSize = static_cast<int32>(GapSize);
+			ReadBuffer.SetNumUninitialized(RegionSize);
+			REQUIRE_MESSAGE(TEXT("ReadAt region F failed"), ReadFile->ReadAt(ReadBuffer.GetData(), RegionSize, InitialFileSize));
+			int32 FirstNonZeroIndex = INDEX_NONE;
+			for (int32 i = 0; i < RegionSize; ++i)
+			{
+				if (ReadBuffer[i] != 0)
+				{
+					FirstNonZeroIndex = i;
+					break;
+				}
+			}
+			if (FirstNonZeroIndex != INDEX_NONE)
+			{
+				WARN(FString::Printf(TEXT("Region F (4MB..6MB gap) is not zero-filled: first non-zero byte at gap offset %d (platform file chain: %s)"), FirstNonZeroIndex, *GetPlatformFileChainDescription()));
+			}
+		}
+
+		// Region G: offset 8MB, 4KB should be seed 0xEE
+		{
+			ReadBuffer.SetNumUninitialized(static_cast<int32>(AppendSize));
+			REQUIRE_MESSAGE(TEXT("ReadAt region G failed"), ReadFile->ReadAt(ReadBuffer.GetData(), AppendSize, ExtendedFileSize));
+			REQUIRE_MESSAGE(TEXT("Region G (8MB, 4KB) should be seed 0xEE"), VerifyBuffer(ReadBuffer, AppendSize, 0xEE));
+		}
+	}
+	else
+	{
+		REQUIRE_MESSAGE(FString::Printf(TEXT("File failed to open for read: %s (%s)"), *TempFilename, *GetFileTestFailureContext()), false);
+	}
 }
 
 // Android low level tests never set GFilePathBase, so no FPaths location is writable there

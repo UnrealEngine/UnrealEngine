@@ -371,6 +371,14 @@ public:
 
 	virtual bool Write(const uint8* Source, int64 BytesToWrite) override
 	{
+#if MANAGE_FILE_HANDLES_IOS
+		// Managed handles are read-only (see WriteAt()).
+		if (IsManaged())
+		{
+			return false;
+		}
+#endif
+
 		while (BytesToWrite > 0)
 		{
 			const int64 ThisSize = FMath::Min<int64>(READWRITE_SIZE, BytesToWrite);
@@ -390,6 +398,60 @@ public:
 			Source += Written;
 			BytesToWrite -= Written;
 		}
+		return true;
+	}
+
+	virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override
+	{
+#if MANAGE_FILE_HANDLES_IOS
+		// Only read handles are managed and ActivateSlot() reopens them O_RDONLY, so fail before touching a slot that
+		// another file may have reused since this handle was last active (as Flush() and Truncate() do).
+		if (IsManaged())
+		{
+			return false;
+		}
+#endif
+
+		if (Source == nullptr || BytesToWrite < 0 || Offset < 0)
+		{
+			return false;
+		}
+
+		if (BytesToWrite == 0)
+		{
+			return true;
+		}
+
+		int64 TotalBytesWritten = 0;
+		TRACE_PLATFORMFILE_BEGIN_WRITE(this, FileHandle, Offset, BytesToWrite);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_WRITE(this, TotalBytesWritten);
+		};
+
+		do
+		{
+			size_t BytesToWriteSingleCall = static_cast<size_t>(FMath::Min<int64>(READWRITE_SIZE, BytesToWrite));
+			// pwrite() is specified by POSIX to write at Offset without moving the file offset. Writing at or beyond the end of
+			// a regular file extends it to the last byte written plus one, and a gap left between the old end of file and Offset
+			// reads back as zero bytes (XSH write() and lseek()).
+			ssize_t BytesWritten = pwrite(FileHandle, Source, BytesToWriteSingleCall, Offset);
+
+			if (BytesWritten == -1 && errno == EINTR)
+			{
+				continue;
+			}
+			if (BytesWritten <= 0)
+			{
+				return false;
+			}
+
+			TotalBytesWritten += BytesWritten;
+			Offset += BytesWritten;
+			BytesToWrite -= BytesWritten;
+			Source += BytesWritten;
+		} while (BytesToWrite > 0);
+
 		return true;
 	}
 

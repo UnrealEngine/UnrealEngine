@@ -889,6 +889,51 @@ public:
 		return FileHandle->ReadAt(Destination, BytesToRead, Offset);
 	}
 
+	virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override
+	{
+		// The last condition rejects an Offset + BytesToWrite that would overflow the quota size below
+		if (Source == nullptr || BytesToWrite < 0 || Offset < 0 || Offset > MAX_int64 - BytesToWrite)
+		{
+			return false;
+		}
+
+		if (BytesToWrite == 0)
+		{
+			return true;
+		}
+
+		if (!TryManageFile())
+		{
+			return FileHandle->WriteAt(Source, BytesToWrite, Offset);
+		}
+
+		FPersistentStorageManager& Manager = FPersistentStorageManager::Get();
+
+		FManagedStorageScopeFileLock ScopeFileLock(File);
+
+		int64 NewSize = FMath::Max(Offset + BytesToWrite, FileHandle->Size());
+
+		EPersistentStorageManagerFileSizeFlags Result = Manager.AddOrUpdateFile(File, NewSize, EPersistentStorageManagerFileSizeFlags::RespectQuota);
+		bool bIsFileCategoryFull = Result != EPersistentStorageManagerFileSizeFlags::None;
+		if (bIsFileCategoryFull)
+		{
+			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to write to file %ls.  The category of the file has reach quota limit in persistent storage.", *File.FullFilename);
+			return false;
+		}
+
+		bool bSuccess = FileHandle->WriteAt(Source, BytesToWrite, Offset);
+		if (!bSuccess)
+		{
+			int64 FileSize = FileHandle->Size();
+			if (ensureAlways(FileSize >= 0))
+			{
+				verify(Manager.AddOrUpdateFile(File, FileSize) == EPersistentStorageManagerFileSizeFlags::None);
+			}
+		}
+
+		return bSuccess;
+	}
+
 	virtual bool Write(const uint8* Source, int64 BytesToWrite) override
 	{
 		if (!TryManageFile())

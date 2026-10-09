@@ -365,6 +365,11 @@ public:
 		}
 		return Result;
 	}
+	virtual bool		ReadAt(uint8* Destination, int64 BytesToRead, int64 Offset) override
+	{
+		// Network file handles do not support positional read
+		return false;
+	}
 	virtual bool		Write(const uint8* Source, int64 BytesToWrite) override
 	{
 		bool Result = false;
@@ -385,6 +390,11 @@ public:
 			}
 		}
 		return Result;
+	}
+	virtual bool		WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override
+	{
+		// Network file handles do not support positional write
+		return false;
 	}
 	virtual bool		Flush(const bool bFullFlush = false) override
 	{

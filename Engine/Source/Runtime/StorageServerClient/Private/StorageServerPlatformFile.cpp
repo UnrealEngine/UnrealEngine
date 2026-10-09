@@ -903,6 +903,12 @@ public:
 		return false;
 	}
 
+	virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override
+	{
+		check(false);
+		return false;
+	}
+
 	virtual bool Flush(const bool bFullFlush = false) override
 	{
 		return false;

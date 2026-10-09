@@ -57,6 +57,11 @@ namespace Chaos::VisualDebugger::CombinedTraceFile
 		return ensureMsgf(false, TEXT("Not Supported"));
 	}
 
+	bool FInnerFileHandle::WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset)
+	{
+		return ensureMsgf(false, TEXT("Not Supported"));
+	}
+
 	bool FInnerFileHandle::Flush(const bool bFullFlush)
 	{
 		return ensureMsgf(false, TEXT("Not Supported"));

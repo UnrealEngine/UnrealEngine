@@ -64,6 +64,7 @@ namespace UE::CoreUObject::Private::Tests
 
 		virtual int64 Tell() { return Pos; }
 		virtual bool Write(const uint8* Source, int64 BytesToWrite) { return false; }
+		virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override { return false; }
 		virtual bool Flush(const bool bFullFlush = false){ return false; }
 		virtual bool Truncate(int64 NewSize) { return false; }
 

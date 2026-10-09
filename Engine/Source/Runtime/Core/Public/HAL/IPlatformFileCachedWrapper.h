@@ -140,6 +140,27 @@ public:
 		return FileHandle->ReadAt(Destination, BytesToRead, Offset);
 	}
 
+	virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override
+	{
+		if (!bWritable || Source == nullptr || BytesToWrite < 0 || Offset < 0)
+		{
+			return false;
+		}
+
+		if (BytesToWrite == 0)
+		{
+			return true;
+		}
+
+		bool Result = FileHandle->WriteAt(Source, BytesToWrite, Offset);
+		if (Result)
+		{
+			FileSize = FMath::Max<int64>(Offset + BytesToWrite, FileSize);
+		}
+		FlushCache();
+		return Result;
+	}
+
 	virtual bool		Write(const uint8* Source, int64 BytesToWrite) override
 	{
 		if (!bWritable || BytesToWrite < 0)

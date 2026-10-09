@@ -280,15 +280,67 @@ public:
 		TRACE_PLATFORMFILE_END_WRITE(this, TotalBytesWritten);
 		return true;
 	}
-	virtual bool Flush(const bool bFullFlush = false) override
+	virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override
 	{
 		check(IsValid());
-		
+
 		if (bReadOnly)
 		{
 			return false;
 		}
-		
+
+		if (Source == nullptr || BytesToWrite < 0 || Offset < 0)
+		{
+			return false;
+		}
+
+		if (BytesToWrite == 0)
+		{
+			return true;
+		}
+
+		int64 TotalBytesWritten = 0;
+		TRACE_PLATFORMFILE_BEGIN_WRITE(this, FileHandle, Offset, BytesToWrite);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_WRITE(this, TotalBytesWritten);
+		};
+
+		do
+		{
+			size_t BytesToWriteSingleCall = static_cast<size_t>(FMath::Min<int64>(READWRITE_SIZE, BytesToWrite));
+			// pwrite() is specified by POSIX to write at Offset without moving the file offset. Writing at or beyond the end of
+			// a regular file extends it to the last byte written plus one, and a gap left between the old end of file and Offset
+			// reads back as zero bytes (XSH write() and lseek()).
+			ssize_t BytesWritten = pwrite(FileHandle, Source, BytesToWriteSingleCall, Offset);
+
+			if (BytesWritten == -1 && errno == EINTR)
+			{
+				continue;
+			}
+			if (BytesWritten <= 0)
+			{
+				return false;
+			}
+
+			TotalBytesWritten += BytesWritten;
+			Offset += BytesWritten;
+			BytesToWrite -= BytesWritten;
+			Source += BytesWritten;
+		} while (BytesToWrite > 0);
+
+		return true;
+	}
+
+	virtual bool Flush(const bool bFullFlush = false) override
+	{
+		check(IsValid());
+
+		if (bReadOnly)
+		{
+			return false;
+		}
+
 		if (bFullFlush)
 		{
 			// OS X needs fcntl with F_FULLFSYNC to guarantee a full flush,
@@ -296,7 +348,7 @@ public:
 			if (fcntl(FileHandle, F_FULLFSYNC) == 0)
 			{
 				return true;
-			}	
+			}
 		}
 		// HFS+ apparently doesn't always write the updated file size when using fdatasync, so use fsync to be safe
 		return fsync(FileHandle) == 0;

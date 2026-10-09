@@ -1624,12 +1624,13 @@ namespace {
 class FakeFileHandle : public IFileHandle
 {
 public:
-	bool SeekFromEnd(int64 NewPositionRelativeToEnd = 0) override				{ unimplemented(); return false; }
-	bool ReadAt(uint8* Destination, int64 BytesToRead, int64 Offset) override	{ unimplemented(); return false; }
-	bool Write(const uint8* Source, int64 BytesToWrite) override				{ unimplemented(); return false; }
-	bool Truncate(int64 NewSize) override										{ unimplemented(); return false; }
-	bool Flush(const bool bFullFlush = false) override							{ return true; }
-	void ShrinkBuffers() override												{}
+	bool SeekFromEnd(int64 NewPositionRelativeToEnd = 0) override					{ unimplemented(); return false; }
+	bool ReadAt(uint8* Destination, int64 BytesToRead, int64 Offset) override		{ unimplemented(); return false; }
+	bool Write(const uint8* Source, int64 BytesToWrite) override					{ unimplemented(); return false; }
+	bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override	{ unimplemented(); return false; }
+	bool Truncate(int64 NewSize) override											{ unimplemented(); return false; }
+	bool Flush(const bool bFullFlush = false) override								{ return true; }
+	void ShrinkBuffers() override													{}
 
 	int64 Tell() override
 	{

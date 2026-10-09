@@ -2025,6 +2025,11 @@ public:
 		// Writing in pak files is not allowed.
 		return false;
 	}
+	virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override
+	{
+		// Writing in pak files is not allowed.
+		return false;
+	}
 	virtual int64 Size() override
 	{
 		return Reader.FileSize();

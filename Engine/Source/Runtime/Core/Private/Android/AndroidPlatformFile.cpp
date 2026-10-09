@@ -593,14 +593,66 @@ public:
 			BytesToWrite -= Result;
 		}
 		
-		// Update the cached file length
-		Length = FMath::Max(Length, CurrentOffset);
+		// Update the cached file length if we extended the file. Length is relative to Start, like Tell() and WriteAt();
+		// writable handles always cover a whole local file (Start == 0), so this only differs for consistency.
+		Length = FMath::Max(Length, CurrentOffset - Start);
 #if LOG_ANDROID_FILE
 		FPlatformMisc::LowLevelOutputDebugStringf(
 			TEXT("(%d/%d) FFileHandleAndroid:Write => Path = %s, final size %d"),
 			FAndroidTLS::GetCurrentThreadId(), File->Handle.Get(),
 			*(File->Path), Length);
 #endif
+		return bSuccess;
+	}
+
+	virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override
+	{
+		CheckValid();
+		if (nullptr != File->Asset)
+		{
+			// Can't write to assets.
+			return false;
+		}
+
+		if (Source == nullptr || BytesToWrite < 0 || Offset < 0)
+		{
+			return false;
+		}
+
+		if (BytesToWrite == 0)
+		{
+			return true;
+		}
+
+		int64 TrueOffset = Start + Offset;
+		bool bSuccess = true;
+		while (BytesToWrite > 0)
+		{
+			int64 ThisSize = FMath::Min<int64>(READWRITE_SIZE, BytesToWrite);
+			check(Source);
+			errno = EINTR;
+			// __pwrite is pwrite64, which POSIX specifies to write at the given offset without moving the file offset. Writing
+			// at or beyond the end of the file extends it to the last byte written plus one, and a gap left between the old
+			// end of file and the offset reads back as zero bytes (XSH write() and lseek()).
+			int64 Result = __pwrite(File->Handle.Get(), Source, ThisSize, TrueOffset);
+			if (Result < 0 && errno == EINTR)
+			{
+				// interrupted by signal, no error
+				continue;
+			}
+			if (Result <= 0)
+			{
+				// a zero-byte write leaves errno untouched (still EINTR from above), so it must not be retried
+				bSuccess = false;
+				break;
+			}
+			TrueOffset += Result;
+			Source += Result;
+			BytesToWrite -= Result;
+		}
+
+		// Update the cached file length if we extended the file
+		Length = FMath::Max(Length, TrueOffset - Start);
 		return bSuccess;
 	}
 
@@ -1860,7 +1912,7 @@ public:
 		{
 			FileInfo.st_size = ZipResource.GetEntryLength(AssetPath);
 		}
-		else if (bAllowAssets)
+		else if (bAllowAssets && AssetMgr != nullptr)
 		{
 			AAsset * file = AAssetManager_open(AssetMgr, TCHAR_TO_UTF8(*AssetPath), AASSET_MODE_UNKNOWN);
 			if (nullptr != file)
@@ -2190,7 +2242,7 @@ public:
 				true									// bIsReadOnly
 				);
 		}
-		else if (bAllowAssets)
+		else if (bAllowAssets && AssetMgr != nullptr)
 		{
 			AAsset * file = AAssetManager_open(AssetMgr, TCHAR_TO_UTF8(*AssetPath), AASSET_MODE_UNKNOWN);
 			bool isDirectory = false;
@@ -2263,7 +2315,7 @@ public:
 				*ZipResource.GetEntry(AssetPath).File,
 				0, ZipResource.GetEntry(AssetPath).File->Size());
 		}
-		else
+		else if (AssetMgr != nullptr)
 		{
 			AAsset * asset = AAssetManager_open(AssetMgr, TCHAR_TO_UTF8(*AssetPath), AASSET_MODE_RANDOM);
 			if (nullptr != asset)
@@ -2366,7 +2418,7 @@ public:
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FAndroidPlatformFile::DirectoryExists('%s') => Found as resource: '%s'"), Directory, *(AssetPath + "/"));
 #endif
 		}
-		else if (bAllowAssets)
+		else if (bAllowAssets && AssetMgr != nullptr)
 		{
 			Found = OpenExistingAssetManagerDirectory(AssetMgr, TCHAR_TO_UTF8(*AssetPath)) != nullptr;
 #if LOG_ANDROID_FILE
@@ -2623,7 +2675,7 @@ public:
 			}
 			return Result;
 		}
-		else if (bAllowAssets)
+		else if (bAllowAssets && AssetMgr != nullptr)
 		{
 			AAssetDir * dir = AAssetManager_openDir(AssetMgr, TCHAR_TO_UTF8(*AssetPath));
 			if (LIKELY(nullptr != dir))
@@ -2816,6 +2868,10 @@ private:
 
 	bool IsAsset(const FString & AssetPath)
 	{
+		if (AssetMgr == nullptr)
+		{
+			return false;
+		}
 		AAsset * file = AAssetManager_open(AssetMgr, TCHAR_TO_UTF8(*AssetPath), AASSET_MODE_UNKNOWN);
 		if (nullptr != file)
 		{

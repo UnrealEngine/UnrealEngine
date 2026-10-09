@@ -6,8 +6,22 @@
 #include <jni.h>
 #include <string>
 #include <vector>
+#include <android/asset_manager.h>
+#include <android/asset_manager_jni.h>
 
 const char* AndroidPath;
+
+// AndroidThunkCpp_GetAssetManager is defined in Launch (AndroidJNI.cpp) and called by FAndroidPlatformFile.
+// In a normal game, it lazily initializes from JNI. Here we pre-initialize the asset manager
+// in runTests and provide it via this function. The weak attribute ensures that if Launch is
+// also linked, its definition takes precedence.
+static AAssetManager* LowLevelTestsAssetManager = nullptr;
+static jobject LowLevelTestsAssetManagerJavaRef = nullptr;
+
+__attribute__((weak)) AAssetManager* AndroidThunkCpp_GetAssetManager()
+{
+	return LowLevelTestsAssetManager;
+}
 
 extern "C" int LowLevelTestsMain(int argc, const char* argv[])
 {
@@ -30,8 +44,19 @@ extern "C"
 	JNIEXPORT jint JNICALL
 		Java_com_epicgames_unreal_tests_TestActivity_runTests(
 			JNIEnv* env,
-			jobject jobj, jstring jpath, jobjectArray jargs)
+			jclass jclazz, jstring jpath, jobjectArray jargs, jobject jassetManager)
 	{
+		// Initialize the asset manager so FAndroidPlatformFile can access APK assets.
+		// The AssetManager is passed from Java since this is a static native method
+		// and we don't have an Activity instance to call getAssets() on.
+		if (jassetManager != nullptr && LowLevelTestsAssetManagerJavaRef == nullptr)
+		{
+			// Initialised once and held for the life of the process: FAndroidPlatformFile caches the native pointer, which
+			// AAssetManager_fromJava only keeps valid while this global reference to the Java object is alive.
+			LowLevelTestsAssetManagerJavaRef = env->NewGlobalRef(jassetManager);
+			LowLevelTestsAssetManager = AAssetManager_fromJava(env, LowLevelTestsAssetManagerJavaRef);
+		}
+
 		jboolean isCopy;
 		const char* Path = env->GetStringUTFChars(jpath, &isCopy);
 
@@ -47,13 +72,13 @@ extern "C"
 			jboolean isArgCopy;
 			jstring jarg = (jstring)env->GetObjectArrayElement(jargs, i);
 			const char* Arg = env->GetStringUTFChars(jarg, &isArgCopy);
-			char* ArgCpy = new char[strlen(Arg)];
 			if (Arg != nullptr)
 			{
+				char* ArgCpy = new char[strlen(Arg) + 1];
 				strcpy(ArgCpy, Arg);
 				Args[i + 1] = ArgCpy;
+				env->ReleaseStringUTFChars(jarg, Arg);
 			}
-			env->ReleaseStringUTFChars(jarg, Arg);
 		}
 
 		int MainReturn = LowLevelTestsMain(jargsCount + 1, Args.Get());

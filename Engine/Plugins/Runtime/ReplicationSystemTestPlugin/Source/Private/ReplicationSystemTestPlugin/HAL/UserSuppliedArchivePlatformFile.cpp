@@ -56,6 +56,7 @@ public:
 	}
 
 	virtual bool Write(const uint8* Source, int64 BytesToWrite) override { return false; }
+	virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override { return false; }
 	virtual bool Flush(const bool bFullFlush = false) override { return true; }
 	virtual bool Truncate(int64 NewSize) override { return false; }
 

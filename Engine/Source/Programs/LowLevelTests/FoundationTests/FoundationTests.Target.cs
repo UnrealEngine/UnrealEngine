@@ -23,6 +23,10 @@ public class FoundationTestsTarget : TestTargetRules
 		{
 			bCompileICU = true;
 		}
+		
+		// TestTargetRules force-enables the platform file stub on Android, but FoundationTests runs
+		// real file I/O tests (System::Core::Misc::File*) that must reach the physical platform file.
+		bUsePlatformFileStub = false;
 
 		bool bIsEditorPlatform = UnrealBuildTool.Utils.GetPlatformsInClass(UnrealPlatformClass.Editor).Contains(Target.Platform);
 		bBuildWithEditorOnlyData = bIsEditorPlatform

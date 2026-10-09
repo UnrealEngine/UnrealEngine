@@ -598,6 +598,12 @@ public:
 		return false;
 	}
 
+	virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override
+	{
+		check(0 && "This is an async reader only and doesn't support writing");
+		return false;
+	}
+
 	virtual bool Flush(const bool bFullFlush = false) override
 	{
 		// Reader only, so don't need to support flushing
@@ -921,6 +927,78 @@ public:
 				// false when NumWritten is 0 rather than continuing to try.
 				// Pick an error we can use to report to the caller why we failed. We arbitrarily use
 				// ERROR_CAN_NOT_COMPLETE, since it seems like one that WriteFile does not normally return.
+				SetLastError(ERROR_CAN_NOT_COMPLETE);
+				TRACE_PLATFORMFILE_END_WRITE(this, TotalNumWritten);
+				return false;
+			}
+		} while (BytesToWrite > 0);
+
+		TRACE_PLATFORMFILE_END_WRITE(this, TotalNumWritten);
+		return true;
+	}
+	virtual bool WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override
+	{
+		check(IsValid());
+
+		if (Source == nullptr)
+		{
+			return false;
+		}
+
+		if (BytesToWrite < 0 || Offset < 0)
+		{
+			return false;
+		}
+
+		if (BytesToWrite == 0)
+		{
+			return true;
+		}
+
+		OVERLAPPED LocalOverlappedIO;
+		FMemory::Memzero(&LocalOverlappedIO, sizeof(OVERLAPPED));
+
+		// Write handles are opened without FILE_FLAG_OVERLAPPED, so WriteFile completes before returning; it still takes the
+		// write position from the OVERLAPPED Offset/OffsetHigh, and the member OverlappedIO/FilePos used by Write() stay
+		// untouched because every write in this class passes an explicit offset. Writing past the end of file grows it to
+		// Offset + bytes written; the SetFilePointer remarks say this "results in the intervening bytes being zero
+		// initialized" and ZwWriteFile says unwritten bytes between the old and new end of file "are defined to be zero".
+		// https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile
+		// https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfilepointer
+		// https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-zwwritefile
+		TRACE_PLATFORMFILE_BEGIN_WRITE(this, FileHandle, Offset, BytesToWrite);
+		int64 TotalNumWritten = 0;
+		do
+		{
+			uint32 BytesToWrite32 = (uint32)FMath::Min<int64>(BytesToWrite, FWindowsPlatformMisc::IsWine() ? int64(0x7ffff000) : int64(UINT32_MAX));
+			uint32 NumWritten = 0;
+
+			UE::WindowsPlatformFile::Private::UpdateOverlappedPos(LocalOverlappedIO, Offset);
+
+			if (!WriteFile(FileHandle, Source, BytesToWrite32, (::DWORD*)&NumWritten, &LocalOverlappedIO))
+			{
+				uint32 ErrorCode = GetLastError();
+				if (ErrorCode != ERROR_IO_PENDING)
+				{
+					TRACE_PLATFORMFILE_END_WRITE(this, TotalNumWritten);
+					return false;
+				}
+				NumWritten = 0;
+				if (!GetOverlappedResult(FileHandle, &LocalOverlappedIO, (::DWORD*)&NumWritten, true))
+				{
+					TRACE_PLATFORMFILE_END_WRITE(this, TotalNumWritten);
+					return false;
+				}
+			}
+
+			BytesToWrite -= NumWritten;
+			TotalNumWritten += NumWritten;
+			Source += NumWritten;
+			Offset += NumWritten;
+			FileSize = FMath::Max(Offset, FileSize);
+
+			if (NumWritten == 0 && BytesToWrite32 != 0)
+			{
 				SetLastError(ERROR_CAN_NOT_COMPLETE);
 				TRACE_PLATFORMFILE_END_WRITE(this, TotalNumWritten);
 				return false;

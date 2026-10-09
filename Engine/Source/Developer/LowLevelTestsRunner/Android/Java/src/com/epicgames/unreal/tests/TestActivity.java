@@ -69,7 +69,7 @@ public class TestActivity extends Activity {
 
 			Log.d("UE", "Command line is " + TestCommandLine);
 
-			testsReturnCode = runTests(AbsolutePath, AllArgs);
+			testsReturnCode = runTests(AbsolutePath, AllArgs, getAssets());
 		}
 
 		// Required for test status until we can generate reports on Android
@@ -94,5 +94,5 @@ public class TestActivity extends Activity {
 
 	}
 
-	public static native int runTests(String path, String[] args);
+	public static native int runTests(String path, String[] args, android.content.res.AssetManager assetManager);
 }

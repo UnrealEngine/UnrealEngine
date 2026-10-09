@@ -148,6 +148,19 @@ public:
 	**/
 	virtual bool		Read(uint8* Destination, int64 BytesToRead) = 0;
 
+	/** 
+	 * Read bytes from the file at the given offset.
+	 * @param Destination	Buffer to hold the results, should be at least BytesToRead in size.
+	 * @param BytesToRead	Number of bytes to read into the destination.
+	 * @param Offset		Position in the file to read from, independent of the position reported by Tell(). Must not be
+	 *						negative.
+	 * @return				true if all BytesToRead bytes were read. Returns false if Offset is negative or if
+	 *						Offset + BytesToRead extends past the end of the file. A zero-length read within the file succeeds.
+	 * @remark				Unlike Read(), a request that extends past the end of the file is a failure, not a short read;
+	 *						callers must clamp BytesToRead to Size() - Offset themselves. The contents of Destination
+	 *						are unspecified when ReadAt() returns false.
+	 * @remark				The current position reported by Tell() is not changed by ReadAt().
+	**/
 	virtual bool		ReadAt(uint8* Destination, int64 BytesToRead, int64 Offset) = 0;
 
 	/** 
@@ -157,6 +170,26 @@ public:
 	 * @return				true if the operation completed successfully.
 	**/
 	virtual bool		Write(const uint8* Source, int64 BytesToWrite) = 0;
+
+	/**
+	 * Write bytes to the file at the given offset.
+	 * @param Source		Buffer to write, should be at least BytesToWrite in size. Must not be null.
+	 * @param BytesToWrite	Number of bytes to write.
+	 * @param Offset		Write position in the file. Must not be negative.
+	 * @return				true if the operation completed successfully. Returns false if Source is null (even for a
+	 *						zero-length write) or if Offset or BytesToWrite is negative; a zero-length write with a valid
+	 *						Source succeeds without touching the file.
+	 * @remark				The current position reported by Tell() is not changed by WriteAt().
+	 * @remark				Writing at an offset past the end of the file extends the file. The bytes between the old end of the
+	 *						file and Offset are undefined: zero on every platform that documents the behaviour, but do not rely on it.
+	 * @remark				Not supported on handles that were not opened for writing: the call fails, and may assert
+	 *						in checked builds.
+	 * @remark				Handles whose transport has no positional write (the network file handles) return false; callers
+	 *						can fall back to Seek() and Write().
+	 * @remark				Like the rest of this interface, WriteAt() does not make the handle safe for concurrent use;
+	 *						callers must serialize calls on the same handle.
+	**/
+	virtual bool		WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) = 0;
 
 	/**
 	 * Flushes file handle to disk.
@@ -170,6 +203,7 @@ public:
 	 * Truncate the file to the given size (in bytes).
 	 * @param NewSize		Truncated file size (in bytes).
 	 * @return				true if the operation completed successfully.
+	 * @remark				A NewSize larger than the current size extends the file; the contents of the new bytes are undefined.
 	**/
 	virtual bool		Truncate(int64 NewSize) = 0;
 
