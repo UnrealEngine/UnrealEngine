@@ -228,24 +228,19 @@ bool FBinkMovieStreamer::OpenNextMovie()
 	{
 		FString FullMoviePath = BINKMOVIEPATH + MoviePathTbl[i];
 #if PLATFORM_ANDROID
-		if (!IAndroidPlatformFile::GetPlatformPhysical().FileExists(*FullMoviePath)) {
+		if (!IAndroidPlatformFile::GetPlatformPhysical().FileExists(*FullMoviePath, /*bAllowAssets*/ true)) {
 			continue;
 		}
 
-		int64 FileOffset     = IAndroidPlatformFile::GetPlatformPhysical().FileStartOffset(*FullMoviePath);
-		FString FileRootPath = IAndroidPlatformFile::GetPlatformPhysical().FileRootPath(*FullMoviePath);
-
-		if (IAndroidPlatformFile::GetPlatformPhysical().IsAsset(*FullMoviePath))
+		FString MovieFilePath;
+		int64 MovieFileOffset = 0;
+		if (BinkGetAndroidMovieFile(FullMoviePath, MovieFilePath, MovieFileOffset))
 		{
-			FString APKPath = BinkGetAndroidAPKPath();
-			if (!APKPath.IsEmpty())
+			bnk = BinkHLOpen(TCHAR_TO_UTF8(*MovieFilePath), soundTrack, soundStart, bufferMode, (U64)MovieFileOffset);
+			if (!bnk)
 			{
-				bnk = BinkHLOpen(TCHAR_TO_UTF8(*APKPath), soundTrack, soundStart, bufferMode, (U64)FileOffset);
+				UE_LOGF(LogBinkMoviePlayer, Warning, "FBinkMovieStreamer::OpenNextMovie: BinkHLOpen failed for %ls (%ls at offset %lld): %s", *FullMoviePath, *MovieFilePath, MovieFileOffset, BinkGetError());
 			}
-		}
-		else
-		{
-			bnk = BinkHLOpen(TCHAR_TO_UTF8(*FileRootPath), soundTrack, soundStart, bufferMode, (U64)FileOffset);
 		}
 #else
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*FullMoviePath)) 

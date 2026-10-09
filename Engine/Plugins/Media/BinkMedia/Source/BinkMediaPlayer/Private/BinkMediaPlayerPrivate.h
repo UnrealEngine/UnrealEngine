@@ -83,6 +83,7 @@ BINKMEDIAPLAYER_API void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct 
 extern BINKMEDIAPLAYER_API FCriticalSection GBinkHLProcessLock;
 
 #if PLATFORM_ANDROID
-// Retrieves the APK code path via JNI. Returns empty string on failure.
-BINKMEDIAPLAYER_API FString BinkGetAndroidAPKPath();
+// Resolves the file and offset BinkHLOpen should use, including an APK asset in a split APK. Callers must check
+// FileExists with bAllowAssets first, since without it an APK asset reads as missing. False if it cannot be read in place.
+bool BinkGetAndroidMovieFile(const FString& MoviePath, FString& OutFilePath, int64& OutOffset);
 #endif

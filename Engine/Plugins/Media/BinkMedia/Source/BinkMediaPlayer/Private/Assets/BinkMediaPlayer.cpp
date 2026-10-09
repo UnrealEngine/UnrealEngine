@@ -327,27 +327,20 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 		FString MoviePath = Url;
 		FPaths::NormalizeFilename(MoviePath);
 
-		if (!IAndroidPlatformFile::GetPlatformPhysical().FileExists(*MoviePath))
+		if (!IAndroidPlatformFile::GetPlatformPhysical().FileExists(*MoviePath, /*bAllowAssets*/ true))
 		{
 			UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed! File doesn't exist. URL :%ls File :%ls", *Url, *MoviePath);
 			return false;
 		}
 
-		int64 FileOffset      = IAndroidPlatformFile::GetPlatformPhysical().FileStartOffset(*MoviePath);
-		FString FileRootPath  = IAndroidPlatformFile::GetPlatformPhysical().FileRootPath(*MoviePath);
-
-		if (IAndroidPlatformFile::GetPlatformPhysical().IsAsset(*MoviePath)) 
+		FString MovieFilePath;
+		int64 MovieFileOffset = 0;
+		if (!BinkGetAndroidMovieFile(MoviePath, MovieFilePath, MovieFileOffset))
 		{
-			FString APKPath = BinkGetAndroidAPKPath();
-			if (!APKPath.IsEmpty())
-			{
-				bnk = BinkHLOpen(TCHAR_TO_UTF8(*APKPath), (U32)BinkSoundTrack, (U32)BinkSoundTrackStart, (U32)BinkBufferMode, (U64)FileOffset);
-			}
+			UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed! Could not resolve a readable file for %ls.", *MoviePath);
+			return false;
 		}
-		else 
-		{
-			bnk = BinkHLOpen(TCHAR_TO_UTF8(*FileRootPath), (U32)BinkSoundTrack, (U32)BinkSoundTrackStart, (U32)BinkBufferMode, (U64)FileOffset);
-		}
+		bnk = BinkHLOpen(TCHAR_TO_UTF8(*MovieFilePath), (U32)BinkSoundTrack, (U32)BinkSoundTrackStart, (U32)BinkBufferMode, (U64)MovieFileOffset);
 #else
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*Url)) 
 		{

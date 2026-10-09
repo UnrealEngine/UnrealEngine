@@ -14,6 +14,14 @@
 #include "BinkUE.h"
 #include "HDRHelper.h"
 
+#if PLATFORM_ANDROID
+#include <android/asset_manager.h>
+#include <limits.h>
+#include <unistd.h>
+
+extern AAssetManager* AndroidThunkCpp_GetAssetManager();
+#endif
+
 DEFINE_LOG_CATEGORY(LogBink);
 
 TSharedPtr<FBinkMovieStreamer, ESPMode::ThreadSafe> GBinkMovieStreamer;
@@ -100,21 +108,56 @@ void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct FBinkTextures*& InOu
 }
 
 #if PLATFORM_ANDROID
-FString BinkGetAndroidAPKPath()
+bool BinkGetAndroidMovieFile(const FString& MoviePath, FString& OutFilePath, int64& OutOffset)
 {
-	if (JNIEnv* env = FAndroidApplication::GetJavaEnv())
+	IAndroidPlatformFile& PlatformFile = IAndroidPlatformFile::GetPlatformPhysical();
+	OutFilePath = PlatformFile.FileRootPath(*MoviePath);
+	OutOffset = PlatformFile.FileStartOffset(*MoviePath);
+	if (OutFilePath.IsEmpty() || OutOffset < 0)
 	{
-		extern struct android_app* GNativeAndroidApp;
-		jclass clazz         = env->GetObjectClass(GNativeAndroidApp->activity->clazz);
-		jmethodID methodID   = env->GetMethodID(clazz, "getPackageCodePath", "()Ljava/lang/String;");
-		jobject result       = env->CallObjectMethod(GNativeAndroidApp->activity->clazz, methodID);
-		jboolean isCopy;
-		const char* apkPath  = env->GetStringUTFChars((jstring)result, &isCopy);
-		FString Path         = FString(UTF8_TO_TCHAR(apkPath));
-		env->ReleaseStringUTFChars((jstring)result, apkPath);
-		return Path;
+		UE_LOGF(LogBinkMoviePlayer, Warning, "BinkGetAndroidMovieFile: Skipping %ls, it has no readable file and offset (compressed in the APK?).", *MoviePath);
+		return false;
 	}
-	return FString();
+	if (!PlatformFile.IsAsset(*MoviePath))
+	{
+		return true;
+	}
+
+	// readlink the asset's fd to find the APK that holds it, base or an install-time asset pack split.
+	// FileStartOffset is kept because it is the movie's offset even inside an asset-backed OBB.
+	AAssetManager* AssetManager = AndroidThunkCpp_GetAssetManager();
+	AAsset* Asset = AssetManager ? AAssetManager_open(AssetManager, TCHAR_TO_UTF8(*OutFilePath), AASSET_MODE_UNKNOWN) : nullptr;
+	if (!Asset)
+	{
+		UE_LOGF(LogBinkMoviePlayer, Warning, "BinkGetAndroidMovieFile: Could not open %ls through the asset manager.", *MoviePath);
+		return false;
+	}
+
+	off64_t Start = 0;
+	off64_t Length = 0;
+	const int32 Fd = AAsset_openFileDescriptor64(Asset, &Start, &Length);
+	AAsset_close(Asset);
+	if (Fd < 0)
+	{
+		UE_LOGF(LogBinkMoviePlayer, Warning, "BinkGetAndroidMovieFile: Skipping %ls, it cannot be opened as a file descriptor, usually because it is compressed in the APK.", *MoviePath);
+		return false;
+	}
+
+	ANSICHAR FdLink[32];
+	FCStringAnsi::Snprintf(FdLink, sizeof(FdLink), "/proc/self/fd/%d", Fd);
+	ANSICHAR ApkPath[PATH_MAX];
+	const ssize_t ApkPathLength = readlink(FdLink, ApkPath, sizeof(ApkPath));
+	close(Fd);
+	if (ApkPathLength <= 0 || ApkPathLength >= (ssize_t)sizeof(ApkPath) || ApkPath[0] != '/')
+	{
+		UE_LOGF(LogBinkMoviePlayer, Warning, "BinkGetAndroidMovieFile: Could not resolve the APK holding %ls.", *MoviePath);
+		return false;
+	}
+	ApkPath[ApkPathLength] = '\0';
+
+	OutFilePath = UTF8_TO_TCHAR(ApkPath);
+	UE_LOGF(LogBinkMoviePlayer, Verbose, "BinkGetAndroidMovieFile: %ls resolved to %ls at offset %lld.", *MoviePath, *OutFilePath, OutOffset);
+	return true;
 }
 #endif
 
