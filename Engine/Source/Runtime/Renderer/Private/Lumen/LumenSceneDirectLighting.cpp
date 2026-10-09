@@ -23,6 +23,7 @@
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenSceneLighting.h"
 #include "Lumen/LumenSparseSpanArray.h"
+#include "Lumen/LumenWorldCache.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShader.h"
@@ -1949,7 +1950,7 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 		bAnyLumenActive |= ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 	}
 
-	if (!bAnyLumenActive || CVarLumenLumenSceneDirectLighting.GetValueOnRenderThread() == 0)
+	if (!bAnyLumenActive || CVarLumenLumenSceneDirectLighting.GetValueOnRenderThread() == 0 || LumenWorldCache::IsEnabled(ViewFamily))
 	{
 		return;
 	}

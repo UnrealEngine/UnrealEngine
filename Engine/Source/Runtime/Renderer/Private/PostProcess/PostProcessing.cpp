@@ -1776,7 +1776,7 @@ void AddPostProcessingPasses(
 			PassInputs.SceneDepth = SceneDepth;
 			PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
 
-			SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
+			SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, ViewIndex, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
 		}
 
 		if (PassSequence.IsEnabled(EPass::VisualizeMegaLights))
@@ -2175,7 +2175,7 @@ void AddPostProcessingPasses(
 		PassInputs.SceneDepth = SceneDepth;
 		PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
 
-		SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
+		SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, ViewIndex, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeMegaLightsOverview))

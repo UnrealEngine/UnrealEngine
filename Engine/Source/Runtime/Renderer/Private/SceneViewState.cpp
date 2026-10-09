@@ -308,7 +308,16 @@ uint64 FLumenViewState::GetGPUSizeBytes(bool bLogSizes) const
 		GetRenderTargetGPUSizeBytes(TranslucencyVolume0, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(TranslucencyVolume1, bLogSizes) +
 		RadianceCacheState.GetGPUSizeBytes(bLogSizes) +
-		TranslucencyVolumeRadianceCacheState.GetGPUSizeBytes(bLogSizes);
+		TranslucencyVolumeRadianceCacheState.GetGPUSizeBytes(bLogSizes) +
+		WorldCache.GetGPUSizeBytes(bLogSizes);
+}
+
+uint64 FLumenWorldCacheState::GetGPUSizeBytes(bool bLogSizes) const
+{
+	return
+		GetBufferGPUSizeBytes(HashTable, bLogSizes) +
+		GetBufferGPUSizeBytes(Header, bLogSizes) +
+		GetBufferGPUSizeBytes(Lighting, bLogSizes);
 }
 
 /** FLumenSceneData GPU size queries */

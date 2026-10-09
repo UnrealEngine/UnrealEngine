@@ -72,6 +72,7 @@
 #include "Lumen/LumenHardwareRayTracingCommon.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenScreenProbeGather.h"
+#include "Lumen/LumenWorldCache.h"
 #include "MaterialCache/MaterialCacheFieldProvider.h"
 #include "MaterialCache/MaterialCacheFieldVisualize.h"
 #include "MaterialCache/MaterialCacheGlobalFieldVisualize.h"
@@ -811,6 +812,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 							PrepareLumenHardwareRayTracingReflections(View, RayGenShaders);
 							PrepareLumenHardwareRayTracingReSTIR(View, RayGenShaders);
 							PrepareLumenHardwareRayTracingVisualize(View, RayGenShaders);
+							LumenWorldCache::PrepareHardwareRayTracing(View, RayGenShaders);
 						}
 
 						PrepareHardwareRayTracingTranslucency(View, RayGenShaders);
@@ -1142,7 +1144,8 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		if (Lumen::AnyLumenHardwareInlineRayTracingPassEnabled(Scene, View)
 			|| MegaLights::UseInlineHardwareRayTracing(ViewFamily)
 			|| RayTracingDebug::UseInlineHardwareRayTracing(ViewFamily)
-			|| LumenPT::IsEnabled(ViewFamily))
+			|| LumenPT::IsEnabled(ViewFamily)
+			|| LumenWorldCache::IsEnabled(ViewFamily))
 		{
 			bAnyInlineHardwareRayTracingPassEnabled = true;
 		}
@@ -1345,6 +1348,7 @@ bool FDeferredShadingSceneRenderer::ShouldBuildWorldLightGrid(const FViewInfo& V
 
 	return Lumen::IsUsingRayTracingLightingGrid(ViewFamily, View, GetViewPipelineState(View).DiffuseIndirectMethod)
 		|| LumenPT::IsUsingRayTracingLightingGrid(View)
+		|| LumenWorldCache::IsEnabled(ViewFamily)
 		|| GetRayTracingTranslucencyOptions(View).bEnabled
 		|| ViewFamily.EngineShowFlags.RayTracingDebug;
 #else
@@ -3262,11 +3266,13 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 #if RHI_RAYTRACING
 			// When Lumen HWRT is running async we need to wait for ray tracing scene before dispatching the work
-			if (bNeedToSetupRayTracingRenderingData && Lumen::UseAsyncCompute(ViewFamily))
+			if (bNeedToSetupRayTracingRenderingData && (LumenWorldCache::IsEnabled(ViewFamily) || Lumen::UseAsyncCompute(ViewFamily)))
 			{
 				SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
 				bNeedToSetupRayTracingRenderingData = false;
 			}
+
+			RenderLumenWorldCache(GraphBuilder, SceneTextures, LumenFrameTemporaries);
 #endif // RHI_RAYTRACING
 
 			DispatchAsyncLumenIndirectLightingWork(

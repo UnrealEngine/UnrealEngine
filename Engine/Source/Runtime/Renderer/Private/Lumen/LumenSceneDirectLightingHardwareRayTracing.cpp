@@ -103,7 +103,8 @@ class FLumenSceneDebugHardwareRayTracing : public FLumenHardwareRayTracingShader
 {
 	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenSceneDebugHardwareRayTracing)
 
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>;
+	class FLumenWorldCache : SHADER_PERMUTATION_BOOL("LUMEN_WORLD_CACHE");
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FLumenWorldCache>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
@@ -114,6 +115,12 @@ class FLumenSceneDebugHardwareRayTracing : public FLumenHardwareRayTracingShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FLumenWorldCache>() && !LumenWorldCache::ShouldCompileShaders(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform)
 			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
@@ -282,6 +289,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingDirectLighting
 
 		{
 			FLumenSceneDebugHardwareRayTracingRGS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FLumenSceneDebugHardwareRayTracingRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
 			TShaderRef<FLumenSceneDebugHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenSceneDebugHardwareRayTracingRGS>(PermutationVector);
 			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 		}
@@ -391,7 +399,7 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 	}
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 	FLumenDirectLightingHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenDirectLightingHardwareRayTracing::FParameters>();
 	SetLumenHardwareRayTracedDirectLightingShadowsParameters(
@@ -474,7 +482,7 @@ FRDGBufferSRVRef TraceLumenHardwareRayTracedDebug(
 	const bool bUseMinimalPayload = true;
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 	FLumenSceneDebugHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenSceneDebugHardwareRayTracing::FParameters>();
 	SetLumenHardwareRayTracingSharedParameters(
 		GraphBuilder,
@@ -487,6 +495,7 @@ FRDGBufferSRVRef TraceLumenHardwareRayTracedDebug(
 	PassParameters->RWDebugData = GraphBuilder.CreateUAV(OutDebugBuffer);
 
 	FLumenSceneDebugHardwareRayTracing::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FLumenSceneDebugHardwareRayTracing::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
 	if (bInlineRayTracing)
 	{
 		FLumenSceneDebugHardwareRayTracingCS::AddLumenRayTracingDispatch(

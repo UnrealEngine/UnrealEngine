@@ -703,7 +703,8 @@ void TraceVoxelsTranslucencyVolume(
 
 LumenRadianceCache::FUpdateInputs FDeferredShadingSceneRenderer::GetLumenTranslucencyGIVolumeRadianceCacheInputs(
 	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View, 
+	const FViewInfo& View,
+	int32 ViewIndex,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	ERDGPassFlags ComputePassFlags)
 {
@@ -736,6 +737,7 @@ LumenRadianceCache::FUpdateInputs FDeferredShadingSceneRenderer::GetLumenTranslu
 		RadianceCacheInputs,
 		Configuration,
 		View,
+		ViewIndex,
 		nullptr,
 		nullptr,
 		FMarkUsedRadianceCacheProbes(),
@@ -746,7 +748,8 @@ LumenRadianceCache::FUpdateInputs FDeferredShadingSceneRenderer::GetLumenTranslu
 
 void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 	FRDGBuilder& GraphBuilder,
-	FViewInfo& View, 
+	FViewInfo& View,
+	int32 ViewIndex,
 	const FSceneTextures& SceneTextures,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
@@ -766,7 +769,8 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 
 			LumenRadianceCache::FUpdateInputs TranslucencyVolumeRadianceCacheUpdateInputs = GetLumenTranslucencyGIVolumeRadianceCacheInputs(
 				GraphBuilder,
-				View, 
+				View,
+				ViewIndex,
 				FrameTemporaries,
 				ComputePassFlags);
 
@@ -792,7 +796,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 
 		{
 			FLumenCardTracingParameters TracingParameters;
-			GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+			GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 			const FLumenTranslucencyLightingVolumeParameters VolumeParameters = GetTranslucencyLightingVolumeParameters(GraphBuilder, View);
 			const FIntVector TranslucencyGridSize = VolumeParameters.TranslucencyGIGridSize;

@@ -22,7 +22,6 @@ uint2 ReflectionTracingBufferSize;
 // Downsample factor from full res to tracing res
 uint2 ReflectionDownsampleFactorXY;
 float MaxRayIntensity;
-float ReflectionSmoothBias;
 
 // 0: Opaque, 1: SingleLayerWater, 2: FrontLayerTranslucency
 uint ReflectionPass;
@@ -232,14 +231,7 @@ FTraceMaterialId UnpackTraceMaterialId(uint PackedMaterialId)
 
 float ApplySmoothBias(float Roughness)
 {
-	float NewRoughness = Roughness;
-
-	if (ReflectionSmoothBias > 0)
-	{
-		// SmoothStep-like function up to SmoothBias, original value above
-		float X = saturate(Roughness / ReflectionSmoothBias);
-		NewRoughness = Roughness * X * X * (3.0 - 2.0 * X);
-	}
+	float NewRoughness = ApplyLumenReflectionsSmoothBias(Roughness);
 
 	// Only opaque and translucent reflections get the denoiser, otherwise force to mirror
 	return ReflectionPass == 0 || ReflectionPass == 2 ? NewRoughness : 0.0f;

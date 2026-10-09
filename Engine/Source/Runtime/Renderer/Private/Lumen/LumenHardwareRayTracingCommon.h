@@ -5,6 +5,7 @@
 #include "RHIDefinitions.h"
 #include "GlobalShader.h"
 #include "Lumen/LumenTracingUtils.h"
+#include "Lumen/LumenWorldCache.h"
 #include "RayTracing/RayTracingLighting.h"
 #include "RayTracing/RayTracing.h"
 #include "RayTracingPayloadType.h"
@@ -317,7 +318,7 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 	AddRayTracingShaderBindingTableDependency(GraphBuilder, View, RayTracingPass, ComputePassFlags);
 }
 
-#define DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, bUseHitObject) \
+#define DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, bNaniteRayTracing) \
 		DECLARE_GLOBAL_SHADER(ShaderClass##RGS) \
 		SHADER_USE_ROOT_PARAMETER_STRUCT(ShaderClass##RGS, ShaderClass) \
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) \
@@ -327,7 +328,7 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 			{ \
 				return false; /*Only relevant for compute shaders*/ \
 			} \
-			if (PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FUseTracingFeedback>() || (!(bUseHitObject) && PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FNaniteRayTracing>())) \
+			if (PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FUseTracingFeedback>() || (!(bNaniteRayTracing) && PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FNaniteRayTracing>())) \
 			{ \
 				return false; /*Only relevant for inline ray tracing*/ \
 			} \
@@ -341,7 +342,7 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 		static FPermutationDomain MakePermutationVector(ShaderClass::FPermutationDomain PermutationVector, const FViewInfo& View) \
 		{ \
 			FLumenHardwareRayTracingShaderBase::FBasePermutationDomain Base; \
-			if (bUseHitObject) \
+			if (bNaniteRayTracing) \
 			{ \
 				Base.Set<FNaniteRayTracing>(Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback); \
 			} \
@@ -357,7 +358,7 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 #define IMPLEMENT_LUMEN_RAYGEN_RAYTRACING_SHADER(ShaderClass) \
 	class ShaderClass##RGS : public ShaderClass \
 	{ \
-		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, /*bUseHitObject*/ false) \
+		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, /*bNaniteRayTracing*/ false) \
 		static void AddLumenRayTracingDispatchIndirect(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
 			ShaderClass::FParameters* PassParameters, FRDGBufferRef IndirectArgsBuffer, uint32 IndirectArgsOffset, bool bUseMinimalPayload, ERDGPassFlags ComputePassFlags) \
 		{ \
@@ -375,7 +376,7 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 #define IMPLEMENT_MEGALIGHT_RAYGEN_RAYTRACING_SHADER(ShaderClass) \
 	class ShaderClass##RGS : public ShaderClass \
 	{ \
-		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, /*bUseHitObject*/ false) \
+		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, /*bNaniteRayTracing*/ false) \
 		static void AddMegaLightRayTracingDispatchIndirect(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
 			ShaderClass::FParameters* PassParameters, FRDGBufferRef IndirectArgsBuffer, uint32 IndirectArgsOffset, bool bUseMinimalPayload, ERDGPassFlags ComputePassFlags) \
 		{ \
@@ -411,7 +412,7 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 #define IMPLEMENT_LUMEN_PT_RAYGEN_RAYTRACING_SHADER(ShaderClass) \
 	class ShaderClass##RGS : public ShaderClass \
 	{ \
-		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, /*bUseHitObject*/ true) \
+		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, /*bNaniteRayTracing*/ true) \
 		static void AddLumenPTRayTracingDispatchIndirect(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
 			ShaderClass::FParameters* PassParameters, FRDGBufferRef IndirectArgsBuffer, uint32 IndirectArgsOffset, bool bUseMinimalPayload, ERDGPassFlags ComputePassFlags) \
 		{ \

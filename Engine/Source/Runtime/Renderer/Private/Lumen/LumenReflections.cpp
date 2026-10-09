@@ -1979,6 +1979,7 @@ DECLARE_GPU_STAT(RayTracedTranslucency);
 void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
+	int32 ViewIndex,
 	FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
@@ -2148,6 +2149,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		GraphBuilder,
 		Scene,
 		View,
+		ViewIndex,
 		FrameTemporaries,
 		SceneTextures,
 		ReflectionTracingParameters,
@@ -2540,6 +2542,7 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 		RenderRayTracedTranslucencyView(
 			GraphBuilder,
 			View,
+			ViewIndex,
 			SceneTextures,
 			FrameTemporaries,
 			FrontLayerTranslucencyData,

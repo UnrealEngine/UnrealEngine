@@ -9,6 +9,7 @@
 #include "LumenRadiosity.h"
 #include "LumenReflections.h"
 #include "LumenVisualize.h"
+#include "LumenWorldCache.h"
 #include "ScenePrivate.h"
 #include "LumenSceneExtension.h"
 
@@ -406,7 +407,7 @@ void FDeferredShadingSceneRenderer::BeginGatheringLumenSurfaceCacheFeedback(FRDG
 	const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
 	const bool bLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
 
-	if (bLumenActive && GLumenSurfaceCacheFeedback != 0)
+	if (bLumenActive && GLumenSurfaceCacheFeedback != 0 && !LumenWorldCache::IsEnabled(ViewFamily))
 	{
 		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
 

@@ -20,6 +20,7 @@
 #include "LumenReflections.h"
 #include "InstanceDataSceneProxy.h"
 #include "LumenHardwareRayTracingCommon.h"
+#include "LumenWorldCache.h"
 #include "SceneViewState.h"
 #include "DeferredShadingRenderer.h"
 #include "DynamicPrimitiveDrawing.h"
@@ -834,6 +835,7 @@ void VisualizeLumenScene(
 	FRDGBuilder& GraphBuilder,
 	const FEngineShowFlags& ShowFlags,
 	const FViewInfo& View,
+	int32 ViewIndex,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	FScreenPassTexture Output,
 	FSceneTextureShaderParameters SceneTextures,
@@ -849,7 +851,7 @@ void VisualizeLumenScene(
 	SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, VisualizeMode, VisualizeTileIndex, NumOverviewTilesPerRow, VisualizeParameters);
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ShowFlags), TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ShowFlags), TracingParameters);
 
 	const FRadianceCacheState& RadianceCacheState = View.ViewState->Lumen.RadianceCacheState;
 	const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = GetFinalGatherRadianceCacheInputsForVisualize(View);
@@ -995,7 +997,14 @@ void VisualizeLumenScene(
 				break;
 
 			case VISUALIZE_MODE_SURFACE_CACHE:
-				LabelText = TEXT("Lumen Scene, Pink - missing Surface Cache coverage, Yellow - culled Surface Cache");
+				if (Lumen::ShouldVisualizeHardwareRayTracing(*View.Family) && LumenWorldCache::IsEnabled(*View.Family))
+				{
+					LabelText = TEXT("Lumen World Cache, Pink - hash collision, Yellow - missing entry");
+				}
+				else
+				{
+					LabelText = TEXT("Lumen Scene, Pink - missing Surface Cache coverage, Yellow - culled Surface Cache");
+				}
 				break;
 
 			case VISUALIZE_MODE_ALBEDO:
@@ -1053,7 +1062,7 @@ int32 GetLumenVisualizeMode(const FViewInfo& View)
 	return VisualizeMode;
 }
 
-FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod, const FVisualizeLumenSceneInputs& Inputs, const FLumenSceneFrameTemporaries& FrameTemporaries)
+FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod, const FVisualizeLumenSceneInputs& Inputs, const FLumenSceneFrameTemporaries& FrameTemporaries)
 {
 	check(Inputs.SceneColor.IsValid());
 
@@ -1101,6 +1110,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 						GraphBuilder,
 						ViewFamily.EngineShowFlags,
 						View,
+						ViewIndex,
 						FrameTemporaries,
 						Output,
 						Inputs.SceneTextures,
@@ -1125,6 +1135,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 						GraphBuilder,
 						ViewFamily.EngineShowFlags,
 						View,
+						ViewIndex,
 						FrameTemporaries,
 						Output,
 						Inputs.SceneTextures,
@@ -1173,6 +1184,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 					GraphBuilder,
 					ViewFamily.EngineShowFlags,
 					View,
+					ViewIndex,
 					FrameTemporaries,
 					Output,
 					Inputs.SceneTextures,
@@ -1211,7 +1223,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 		SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, 0, 0, /*NumOverviewTilesPerRow*/ 1, VisualizeParameters);
 
 		FLumenCardTracingParameters TracingParameters;
-		GetLumenCardTracingParameters(GraphBuilder, View, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ViewFamily.EngineShowFlags), TracingParameters);
+		GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ViewFamily.EngineShowFlags), TracingParameters);
 
 		FVisualizeLumenSceneCursorDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeLumenSceneCursorDataCS::FParameters>();
 		PassParameters->DebugData = FrameTemporaries.DebugData;

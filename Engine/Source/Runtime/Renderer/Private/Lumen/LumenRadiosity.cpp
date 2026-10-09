@@ -887,7 +887,7 @@ void LumenRadiosity::AddRadiosityPass(
 	}
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, FirstView, Lumen::GetLumenSceneData(*Scene, FirstView), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, FirstView, /*ViewIndex*/ 0, Lumen::GetLumenSceneData(*Scene, FirstView), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 	// Evaluate the ambient lighting volume tint once per probe, so the trace passes below can multiply by a
 	// cached value instead of walking the volume list once per sky miss ray.

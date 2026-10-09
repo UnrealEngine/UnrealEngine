@@ -44,7 +44,8 @@ static TAutoConsoleVariable<int32> CVarLumenSampleHeightFogOnGI(
 
 void GetLumenCardTracingParameters(
 	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View, 
+	const FViewInfo& View,
+	int32 ViewIndex,
 	const FLumenSceneData& LumenSceneData,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	bool bSurfaceCacheFeedback,
@@ -125,6 +126,8 @@ void GetLumenCardTracingParameters(
 	TracingParameters.NormalAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.NormalAtlas);
 	TracingParameters.EmissiveAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.EmissiveAtlas);
 	TracingParameters.DepthAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.DepthAtlas);
+
+	LumenWorldCache::SetSamplingParameters(GraphBuilder, View, ViewIndex, FrameTemporaries, TracingParameters.WorldCache);
 
 	if (View.GlobalDistanceFieldInfo.PageObjectGridBuffer)
 	{

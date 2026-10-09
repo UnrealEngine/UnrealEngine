@@ -569,13 +569,15 @@ private:
 
 	LumenRadianceCache::FUpdateInputs GetLumenTranslucencyGIVolumeRadianceCacheInputs(
 		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View, 
+		const FViewInfo& View,
+		int32 ViewIndex,
 		const FLumenSceneFrameTemporaries& FrameTemporaries,
 		ERDGPassFlags ComputePassFlags);
 
 	void ComputeLumenTranslucencyGIVolume(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
+		int32 ViewIndex,
 		const FSceneTextures& SceneTextures,
 		const FLumenSceneFrameTemporaries& FrameTemporaries,
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
@@ -710,6 +712,11 @@ private:
 		const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
 		ERDGPassFlags ComputePassFlags);
 
+	void RenderLumenWorldCache(
+		FRDGBuilder& GraphBuilder,
+		const FSceneTextures& SceneTextures,
+		FLumenSceneFrameTemporaries& LumenFrameTemporaries);
+
 	void RenderLumenPTDirectLighting(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
@@ -740,6 +747,7 @@ private:
 		FLumenSceneFrameTemporaries& FrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
 		FViewInfo& View,
+		int32 ViewIndex,
 		FPreviousViewInfo* PreviousViewInfos,
 		ERDGPassFlags ComputePassFlags,
 		FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters);
@@ -757,6 +765,7 @@ private:
 		const FLumenSceneFrameTemporaries& FrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
 		FViewInfo& View,
+		int32 ViewIndex,
 		FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 		class FLumenUpsampleParameters& UpsampleParameters,
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& TranslucencyVolumeRadianceCacheParameters,
@@ -777,6 +786,7 @@ private:
 	void RenderRayTracedTranslucencyView(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
+		int32 ViewIndex,
 		FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& FrameTemporaries,
 		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,

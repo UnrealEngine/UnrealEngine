@@ -679,7 +679,8 @@ FCompactedTraceParameters LumenScreenProbeGather::CompactTraces(
 void TraceScreenProbes(
 	FRDGBuilder& GraphBuilder, 
 	const FScene* Scene,
-	const FViewInfo& View, 
+	const FViewInfo& View,
+	int32 ViewIndex,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	bool bTraceMeshObjects,
 	const FSceneTextures& SceneTextures,
@@ -710,7 +711,7 @@ void TraceScreenProbes(
 	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, LumenSceneData, FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, LumenSceneData, FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 	// Disable skylight prefiltering for reference mode
 	if (LumenScreenProbeGather::UseReferenceMode())

@@ -11,6 +11,7 @@
 #include "Lumen/LumenSparseSpanArray.h"
 #include "Lumen/LumenSurfaceCacheFeedback.h"
 #include "Lumen/LumenUniqueList.h"
+#include "Lumen/LumenWorldCache.h"
 #include "StochasticLighting/StochasticLighting.h"
 #include "LumenDefinitions.h"
 #include "MeshCardRepresentation.h"
@@ -1029,6 +1030,8 @@ struct FLumenSceneFrameTemporaries
 	FRDGBufferSRV* CardPageHighResLastUsedBufferSRV = nullptr;
 
 	TArray<FRDGTextureRef, TInlineAllocator<LUMEN_MAX_VIEWS>> ScreenProbeGatherRadianceCacheIndirectionTextures;
+
+	TArray<FLumenWorldCacheViewContext, TInlineAllocator<LUMEN_MAX_VIEWS>> WorldCacheViewContexts;
 
 	TRDGUniformBufferRef<FLumenCardScene> LumenCardSceneUniformBuffer = nullptr;
 

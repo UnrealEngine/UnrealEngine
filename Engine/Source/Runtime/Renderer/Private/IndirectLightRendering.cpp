@@ -35,6 +35,7 @@
 #include "Lumen/LumenShortRangeAO.h"
 #include "Lumen/LumenTracingUtils.h"
 #include "Lumen/LumenViewState.h"
+#include "Lumen/LumenWorldCache.h"
 #include "Math/Color.h"
 #include "MegaLights/MegaLights.h"
 #include "MegaLights/MegaLightsViewState.h"
@@ -1159,6 +1160,10 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			if (!bLumen)
 			{
 				View.ViewState->Lumen.SafeRelease();
+			}
+			else if (!LumenWorldCache::IsEnabled(ViewFamily))
+			{
+				View.ViewState->Lumen.WorldCache.SafeRelease();
 			}
 
 			if (!LumenPT::IsEnabledForIndirectLighting(ViewFamily))

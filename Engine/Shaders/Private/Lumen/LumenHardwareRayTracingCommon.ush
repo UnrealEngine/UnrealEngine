@@ -12,6 +12,10 @@
 	#define FAR_FIELD_OCCLUSION_ONLY 0
 #endif
 
+#ifndef LUMEN_WORLD_CACHE
+	#define LUMEN_WORLD_CACHE 0
+#endif
+
 #if NANITE_RAY_TRACING
 	#include "../Nanite/NaniteRayTrace.ush"
 #endif
@@ -46,6 +50,10 @@
 
 #include "LumenTracingCommon.ush"
 #include "SurfaceCache/LumenSurfaceCacheSampling.ush"
+
+#if LUMEN_WORLD_CACHE
+	#include "LumenWorldCache.ush"
+#endif
 
 float3 CalcPrevTranslatedWorldPositionFromGPUSceneInstanceIndex(float3 TranslatedWorldPosition, uint GPUSceneInstanceIndex)
 {
@@ -605,6 +613,31 @@ FSurfaceCacheSample CalculateSurfaceCacheLighting(
 	uint SceneInstanceIndex
 )
 {
+#if LUMEN_WORLD_CACHE
+	// World cache replaces the surface cache: outgoing radiance is stored per world space cell instead of per card
+	const FWorldCacheSample WorldCacheSample = SampleWorldCache(RayHitTranslatedWorldPosition, RayHitWorldNormal);
+
+	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
+	SurfaceCacheSample.bValid = WorldCacheSample.bValid;
+	SurfaceCacheSample.Radiance = WorldCacheSample.Lighting;
+
+	#if ENABLE_VISUALIZE_MODE == 1
+	{
+		if ((VisualizeMode == VISUALIZE_MODE_LUMEN_SCENE || VisualizeMode == VISUALIZE_MODE_SURFACE_CACHE) && !SurfaceCacheSample.bValid)
+		{
+			// Pink - hash collision, yellow - missing entry
+			SurfaceCacheSample.Radiance = (WorldCacheSample.bCollision ? float3(1, 0, 1) : float3(1, 1, 0)) * View.OneOverPreExposure;
+			SurfaceCacheSample.bValid = true;
+		}
+
+		if (VisualizeMode == VISUALIZE_MODE_GEOMETRY_NORMALS)
+		{
+			SurfaceCacheSample.Radiance = (RayHitWorldNormal * 0.5f + 0.5f) * View.OneOverPreExposure;
+			SurfaceCacheSample.bValid = true;
+		}
+	}
+	#endif
+#else
 	float InterpolateRadius = tan(Context.RayCone.SpreadAngle) * HitDistance;
 	float SurfaceCacheDepthBias = Context.bIsFarFieldRay ? 1000.0f : SurfaceCacheSamplingDepthBias;
 	const uint MeshCardsIndex = GetMeshCardsIndexFromSceneInstanceIndex(SceneInstanceIndex);
@@ -618,6 +651,7 @@ FSurfaceCacheSample CalculateSurfaceCacheLighting(
 		SurfaceCacheDepthBias,
 		Context.bHiResSurface
 	);
+#endif
 
 	// Surface cache has limited resolution. Make sure we don't self-intersect and cause leaking or GI feedback loop
 	if (HitDistance < Context.MinTraceDistanceToSampleSurfaceCache)
@@ -898,6 +932,13 @@ float3 CalculateLightingAtHit(
 			Payload.HitT,
 			Payload.GetSceneInstanceIndex());
 
+	#if LUMEN_WORLD_CACHE
+		// #lumen_todo: Store separately indirect lighting in WorldCache so that it can be mixed with hit-lighting
+		if (!Context.bHitLightingDirectLighting && !Context.bHitLightingSkylight)
+		{
+			Radiance += SurfaceCacheSample.Radiance;
+		}
+	#else
 		if (!Context.bHitLightingDirectLighting && !Context.bHitLightingSkylight)
 		{
 			Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughDiffuseColor) * (SurfaceCacheSample.DirectLighting + SurfaceCacheSample.IndirectLighting);
@@ -910,6 +951,7 @@ float3 CalculateLightingAtHit(
 			// Add rough specular part
 			Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughSpecularColor) * (1.0f - NextReflectionRayAlpha) * SurfaceCacheSample.IndirectLighting;
 		}
+	#endif
 	}
 
 	return Radiance;

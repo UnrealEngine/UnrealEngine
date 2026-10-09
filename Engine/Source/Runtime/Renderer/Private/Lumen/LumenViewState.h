@@ -330,6 +330,22 @@ public:
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 };
 
+class FLumenWorldCacheState
+{
+public:
+	TRefCountPtr<FRDGPooledBuffer> HashTable;
+	TRefCountPtr<FRDGPooledBuffer> Header;
+	TRefCountPtr<FRDGPooledBuffer> Lighting;
+
+	uint32 MaxEntries = 0;
+	EPixelFormat LightingFormat = PF_Unknown;
+	float CellSize = 0.0f;
+	FVector LastUpdateCacheOrigin = FVector::ZeroVector;
+
+	void SafeRelease();
+	uint64 GetGPUSizeBytes(bool bLogSizes) const;
+};
+
 class FLumenViewState
 {
 public:
@@ -349,6 +365,8 @@ public:
 	FRadianceCacheState RadianceCacheState;
 	FRadianceCacheState TranslucencyVolumeRadianceCacheState;
 
+	FLumenWorldCacheState WorldCache;
+
 	void SafeRelease()
 	{
 		ScreenProbeGatherState.SafeRelease();
@@ -363,6 +381,8 @@ public:
 		RadianceCacheState.ReleaseTextures();
 		TranslucencyVolumeRadianceCacheState.ReleaseTextures();
 		PrevTranslucencyGridSize = FIntVector::ZeroValue;
+
+		WorldCache.SafeRelease();
 	}
 
 #if WITH_MGPU
