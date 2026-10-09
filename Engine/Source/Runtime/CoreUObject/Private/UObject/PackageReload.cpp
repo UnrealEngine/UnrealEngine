@@ -867,6 +867,12 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 			PackageReferencersHelper.ForEachObject(
 				[&PotentialReferencers] (UObject* PotentialReferencer)
 				{
+					// Objects already replaced by an earlier batch are being purged, so there's no point fixing them up.
+					if (PotentialReferencer->HasAnyFlags(RF_NewerVersionExists))
+					{
+						return;
+					}
+
 					// Mutating the old versions of classes can result in us replacing the SuperStruct pointer, which results
 					// in class layout change and subsequently crashes because instances will not match this new class layout:
 					UClass* AsClass = Cast<UClass>(PotentialReferencer);
