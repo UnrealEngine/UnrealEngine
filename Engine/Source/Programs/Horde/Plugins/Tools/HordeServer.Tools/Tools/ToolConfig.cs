@@ -87,9 +87,18 @@ namespace HordeServer.Tools
 		public NamespaceId NamespaceId { get; set; } = DefaultNamespaceId;
 
 		/// <summary>
-		/// Maximum number of deployments to retain for this tool. When exceeded, the oldest deployments are removed.
+		/// Maximum number of ready deployments to retain for this tool. When exceeded, the oldest deployments are removed
+		/// once they are no longer needed to serve any client.
 		/// </summary>
 		public int MaxDeployments { get; set; } = 5;
+
+		/// <summary>
+		/// Maximum number of deployments which may be waiting to be prepared (or have failed to be) at once. These
+		/// are not counted against <see cref="MaxDeployments"/>, so that uploading a new deployment never removes one
+		/// which clients are still using. Further uploads are rejected until a staged deployment becomes ready or
+		/// is cancelled.
+		/// </summary>
+		public int MaxStagedDeployments { get; set; } = 2;
 
 		/// <summary>
 		/// Permissions for the tool

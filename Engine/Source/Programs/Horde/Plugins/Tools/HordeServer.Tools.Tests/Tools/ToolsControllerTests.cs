@@ -2,7 +2,10 @@
 
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
+using EpicGames.Horde;
 using EpicGames.Horde.Server;
 using EpicGames.Horde.Tools;
 using HordeServer.Acls;
@@ -21,6 +24,15 @@ namespace HordeServer.Tests.Tools;
 [TestClass]
 public class ToolsControllerTests
 {
+	static readonly JsonSerializerOptions s_jsonOptions = CreateJsonOptions();
+
+	static JsonSerializerOptions CreateJsonOptions()
+	{
+		JsonSerializerOptions options = new JsonSerializerOptions();
+		HordeHttpClient.ConfigureJsonSerializer(options);
+		return options;
+	}
+
 	[TestMethod]
 	public async Task DownloadToolWithAclAsync()
 	{
@@ -66,6 +78,7 @@ public class ToolsControllerTests
 		ITool? tool = await tools.GetAsync(toolId);
 		Assert.IsNotNull(tool);
 		tool = await tool.CreateDeploymentAsync(new ToolDeploymentConfig() { Version = "1" }, ms);
+		await app.ServiceProvider.GetRequiredService<ToolService>().TickAsync(CancellationToken.None);
 
 		HttpClient client = app.CreateHttpClient();
 		using HttpRequestMessage req = new(HttpMethod.Get, $"/api/v1/tools/{toolId.Id}?action=download");
@@ -172,23 +185,65 @@ public class ToolsControllerTests
 	}
 
 	[TestMethod]
-	public async Task DownloadTarZstdBeforeArchiveIsBuiltAsync()
+	public async Task DownloadBeforeDeploymentIsReadyAsync()
 	{
 		ToolId toolId = new("foo");
-		await using FakeHordeWebApp app = await CreatePublicToolAppAsync(toolId, await ToolTests.CreateZipFileDataAsync([("one.txt", "first", false), ("two.txt", "second", false)]), buildArchive: false);
+		await using FakeHordeWebApp app = await CreatePublicToolAppAsync(toolId, await ToolTests.CreateZipFileDataAsync("one.txt", "first"), buildArchive: false);
+
+		ITool? tool = await app.ServiceProvider.GetRequiredService<IToolCollection>().GetAsync(toolId);
+		Assert.IsNotNull(tool);
+		ToolDeploymentId deploymentId = tool.Deployments[^1].Id;
+
+		// Nothing is published yet, whichever way the deployment is selected, and no archive is built for the request
+		HttpClient client = app.CreateHttpClient();
+		foreach (string url in new[] { $"/api/v1/tools/{toolId.Id}?action=download&format=tar.zst", $"/api/v1/tools/{toolId.Id}/deployments?action=download", $"/api/v1/tools/{toolId.Id}/deployments/{deploymentId}?action=zip" })
+		{
+			HttpResponseMessage res = await client.GetAsync(new Uri(url, UriKind.Relative));
+			Assert.AreEqual(HttpStatusCode.ServiceUnavailable, res.StatusCode);
+			Assert.IsNotNull(res.Headers.RetryAfter);
+		}
+
+		await app.ServiceProvider.GetRequiredService<ToolService>().TickAsync(CancellationToken.None);
+
+		HttpResponseMessage readyRes = await client.GetAsync(new Uri($"/api/v1/tools/{toolId.Id}?action=download&format=tar.zst", UriKind.Relative));
+		Assert.AreEqual(HttpStatusCode.OK, readyRes.StatusCode);
+	}
+
+	[TestMethod]
+	public async Task PendingDeploymentIsHiddenFromClientsAsync()
+	{
+		ToolId toolId = new("foo");
+		await using FakeHordeWebApp app = await CreatePublicToolAppAsync(toolId, await ToolTests.CreateZipFileDataAsync("one.txt", "first"));
+
+		ITool? tool = await app.ServiceProvider.GetRequiredService<IToolCollection>().GetAsync(toolId);
+		Assert.IsNotNull(tool);
+		using (MemoryStream stream = new(await ToolTests.CreateZipFileDataAsync("one.txt", "second")))
+		{
+			tool = await tool.CreateDeploymentAsync(new ToolDeploymentConfig() { Version = "2" }, stream);
+			Assert.IsNotNull(tool);
+		}
 
 		HttpClient client = app.CreateHttpClient();
-		HttpResponseMessage res = await client.GetAsync(new Uri($"/api/v1/tools/{toolId.Id}?action=download&format=tar.zst", UriKind.Relative));
+		foreach (string url in new[] { $"/api/v1/tools/{toolId.Id}?action=download&format=tar.zst", $"/api/v1/tools/{toolId.Id}/deployments?phase=0&action=download&format=tar.zst" })
+		{
+			HttpResponseMessage res = await client.GetAsync(new Uri(url, UriKind.Relative));
+			List<ToolTests.TarEntryInfo> entries = await ToolTests.ReadArchiveAsync(await res.Content.ReadAsByteArrayAsync());
+			Assert.AreEqual("first", Encoding.UTF8.GetString(entries.Single().Data));
+		}
 
-		// Archives are built out of band, so a download which arrives first is served an archive assembled for
-		// the request instead of waiting for the precomputed one
-		Assert.AreEqual(HttpStatusCode.OK, res.StatusCode);
-		Assert.AreEqual("application/zstd", res.Content.Headers.ContentType?.MediaType);
+		GetToolsSummaryResponse? summary = await client.GetFromJsonAsync<GetToolsSummaryResponse>(new Uri("/api/v1/tools", UriKind.Relative), s_jsonOptions);
+		Assert.AreEqual("1", summary?.Tools.Single(x => x.Id == toolId).Version);
 
-		List<ToolTests.TarEntryInfo> entries = await ToolTests.ReadArchiveAsync(await res.Content.ReadAsByteArrayAsync());
-		Assert.AreEqual(2, entries.Count);
-		Assert.AreEqual("first", Encoding.UTF8.GetString(entries.First(x => x.Name == "one.txt").Data));
-		Assert.AreEqual("second", Encoding.UTF8.GetString(entries.First(x => x.Name == "two.txt").Data));
+		// Clients which predate preparation download the last listed deployment, so only management clients see it
+		GetToolResponse? info = await client.GetFromJsonAsync<GetToolResponse>(new Uri($"/api/v1/tools/{toolId.Id}", UriKind.Relative), s_jsonOptions);
+		Assert.AreEqual("1", info?.Deployments.Single().Version);
+
+		info = await client.GetFromJsonAsync<GetToolResponse>(new Uri($"/api/v1/tools/{toolId.Id}?includeUnready=true", UriKind.Relative), s_jsonOptions);
+		Assert.AreEqual(ToolDeploymentPreparation.Pending, info?.Deployments[^1].Preparation);
+
+		// Naming the pending deployment is never answered with a different one
+		HttpResponseMessage pendingRes = await client.GetAsync(new Uri($"/api/v1/tools/{toolId.Id}/deployments/{tool.Deployments[^1].Id}?action=download&format=tar.zst", UriKind.Relative));
+		Assert.AreEqual(HttpStatusCode.ServiceUnavailable, pendingRes.StatusCode);
 	}
 
 	static async Task<FakeHordeWebApp> CreatePublicToolAppAsync(ToolId toolId, byte[] zipData, bool buildArchive = true)

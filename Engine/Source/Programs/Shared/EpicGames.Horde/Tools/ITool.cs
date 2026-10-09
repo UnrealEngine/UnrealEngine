@@ -93,7 +93,7 @@ namespace EpicGames.Horde.Tools
 		bool Authorize(AclAction action, ClaimsPrincipal principal);
 
 		/// <summary>
-		/// Adds a new deployment to the given tool. The new deployment will replace the current active deployment.
+		/// Adds a new deployment to the given tool. The deployment is accepted immediately, but only replaces the current deployment once it has finished preparing.
 		/// </summary>
 		/// <param name="options">Options for the new deployment</param>
 		/// <param name="stream">Stream containing the tool data</param>
@@ -102,7 +102,7 @@ namespace EpicGames.Horde.Tools
 		Task<ITool?> CreateDeploymentAsync(ToolDeploymentConfig options, Stream stream, CancellationToken cancellationToken = default);
 
 		/// <summary>
-		/// Adds a new deployment to the given tool. The new deployment will replace the current active deployment.
+		/// Adds a new deployment to the given tool. The deployment is accepted immediately, but only replaces the current deployment once it has finished preparing.
 		/// </summary>
 		/// <param name="options">Options for the new deployment</param>
 		/// <param name="target">Path to the root node containing the tool data</param>
@@ -155,6 +155,12 @@ namespace EpicGames.Horde.Tools
 		/// Length of time over which to make the deployment
 		/// </summary>
 		TimeSpan Duration { get; }
+
+		/// <summary>
+		/// Whether the deployment has finished preparing. Deployments which are not ready are never selected for
+		/// download, whatever their rollout state.
+		/// </summary>
+		ToolDeploymentPreparation Preparation => ToolDeploymentPreparation.Ready;
 
 		/// <summary>
 		/// Namespace containing the tool
@@ -210,23 +216,59 @@ namespace EpicGames.Horde.Tools
 	public static class ToolExtensions
 	{
 		/// <summary>
-		/// Gets the current deployment
+		/// Whether a deployment has finished preparing, and may be published to clients
+		/// </summary>
+		/// <param name="deployment">Deployment to query</param>
+		public static bool IsReady(this IToolDeployment deployment)
+			=> deployment.Preparation == ToolDeploymentPreparation.Ready;
+
+		/// <summary>
+		/// Gets the newest deployment which has finished preparing, regardless of its rollout state
 		/// </summary>
 		/// <param name="tool">Tool to query</param>
-		/// <param name="phase">Adoption phase for the caller. 0 which the </param>
-		/// <param name="utcNow">Current time</param>
-		/// <returns></returns>
-		public static IToolDeployment? GetCurrentDeployment(this ITool tool, double phase, DateTime utcNow)
+		/// <returns>The newest ready deployment, or null if there is none</returns>
+		public static IToolDeployment? GetLatestReadyDeployment(this ITool tool)
 		{
-			int idx = tool.Deployments.Count - 1;
-			for (; idx >= 0; idx--)
+			for (int idx = tool.Deployments.Count - 1; idx >= 0; idx--)
 			{
-				if (phase <= tool.Deployments[idx].GetProgressValue(utcNow) || idx == 0)
+				if (tool.Deployments[idx].IsReady())
 				{
 					return tool.Deployments[idx];
 				}
 			}
 			return null;
+		}
+
+		/// <summary>
+		/// Gets the current deployment
+		/// </summary>
+		/// <param name="tool">Tool to query</param>
+		/// <param name="phase">Adoption phase for the caller. 0 which the </param>
+		/// <param name="utcNow">Current time</param>
+		/// <returns>The newest ready deployment whose rollout has reached the given phase, falling back to the oldest ready deployment. Null if no deployment is ready.</returns>
+		public static IToolDeployment? GetCurrentDeployment(this ITool tool, double phase, DateTime utcNow)
+		{
+			// Deployments are in creation order, so walking backwards means a newer deployment always takes
+			// precedence over an older one - even one which finished preparing and started its rollout later.
+			// A deployment which has made no progress at all, such as one created paused, serves no phase; not
+			// even zero. Only the fallback below can select it.
+			IToolDeployment? oldestReady = null;
+			for (int idx = tool.Deployments.Count - 1; idx >= 0; idx--)
+			{
+				IToolDeployment deployment = tool.Deployments[idx];
+				if (!deployment.IsReady())
+				{
+					continue;
+				}
+
+				double progress = deployment.GetProgressValue(utcNow);
+				if (progress > 0.0 && phase <= progress)
+				{
+					return deployment;
+				}
+				oldestReady = deployment;
+			}
+			return oldestReady;
 		}
 
 		/// <summary>

@@ -1699,7 +1699,7 @@ export class Backend {
 
     getTool(toolId: string): Promise<GetToolResponse> {
         return new Promise<GetToolResponse>((resolve, reject) => {
-            this._fetch.get(`/api/v1/tools/${toolId}`).then((value) => {
+            this._fetch.get(`/api/v1/tools/${toolId}?includeUnready=true`).then((value) => {
                 resolve(value.data as GetToolResponse);
             }).catch(reason => {
                 reject(reason);

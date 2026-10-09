@@ -25,6 +25,12 @@ using OpenTelemetry.Trace;
 namespace HordeServer.Tools
 {
 	/// <summary>
+	/// Thrown when a change to a tool deployment conflicts with its current state; for example, when starting the
+	/// rollout of a deployment which is still being prepared, or uploading a deployment while too many others are.
+	/// </summary>
+	public sealed class ToolDeploymentConflictException(string message) : Exception(message);
+
+	/// <summary>
 	/// Collection of tool documents
 	/// </summary>
 	public class ToolCollection : IToolCollection
@@ -79,6 +85,20 @@ namespace HordeServer.Tools
 
 			[BsonElement("tzh")]
 			public IoHash? ArchiveHash { get; set; }
+
+			// Whether the deployment has been prepared for publication. Absent on deployments created before
+			// preparation was introduced, which were published as soon as they were created and are treated as
+			// ready; only their precomputed archive may still be missing.
+			[BsonElement("prep"), BsonIgnoreIfNull]
+			public ToolDeploymentPreparation? Preparation { get; set; }
+
+			// Whether to start the rollout as soon as preparation completes, rather than leaving the deployment
+			// paused. Captures the intent of the upload, and of any pause requested while it was being prepared.
+			[BsonElement("sor"), BsonIgnoreIfDefault]
+			public bool StartOnReady { get; set; }
+
+			[BsonIgnore]
+			public bool IsReady => Preparation == null || Preparation == ToolDeploymentPreparation.Ready;
 
 			[BsonConstructor]
 			public ToolDeploymentDocument(ToolDeploymentId id)
@@ -163,6 +183,7 @@ namespace HordeServer.Tools
 			public double Progress { get; }
 			public DateTime? StartedAt => _document.StartedAt;
 			public TimeSpan Duration => _document.Duration;
+			public ToolDeploymentPreparation Preparation => _document.Preparation ?? ToolDeploymentPreparation.Ready;
 			public NamespaceId NamespaceId => _document.NamespaceId;
 			public RefName RefName => _document.RefName;
 
@@ -180,26 +201,7 @@ namespace HordeServer.Tools
 				_collection = collection;
 				_document = document;
 
-				if (document.BaseProgress >= 1.0)
-				{
-					State = ToolDeploymentState.Complete;
-					Progress = 1.0;
-				}
-				else if (StartedAt == null)
-				{
-					State = ToolDeploymentState.Paused;
-					Progress = document.BaseProgress;
-				}
-				else if (Duration > TimeSpan.Zero)
-				{
-					State = ToolDeploymentState.Active;
-					Progress = Math.Clamp((utcNow - StartedAt.Value) / Duration, 0.0, 1.0);
-				}
-				else
-				{
-					State = ToolDeploymentState.Complete;
-					Progress = 1.0;
-				}
+				(State, Progress) = GetRolloutState(document, utcNow);
 			}
 
 			public Task<Stream> OpenZipStreamAsync(CancellationToken cancellationToken = default)
@@ -207,7 +209,7 @@ namespace HordeServer.Tools
 
 			public async Task<IToolDeployment?> UpdateAsync(ToolDeploymentState action, CancellationToken cancellationToken = default)
 			{
-				ToolDocument? newDocument = await _collection.UpdateDeploymentAsync(_tool.Document, Id, action, Progress, cancellationToken);
+				ToolDocument? newDocument = await _collection.UpdateDeploymentAsync(_tool.Document, Id, action, cancellationToken);
 				Tool? newTool = _collection.CreateToolObject(newDocument);
 				return newTool?.Deployments.FirstOrDefault(x => x.Id == Id);
 			}
@@ -357,6 +359,9 @@ namespace HordeServer.Tools
 
 		async Task<ToolDocument?> CreateDeploymentAsync(ToolDocument tool, ToolConfig toolConfig, ToolDeploymentConfig options, Stream stream, CancellationToken cancellationToken)
 		{
+			// Fail before spending time copying the content if the deployment is going to be rejected anyway
+			CheckCanAddDeployment(tool, toolConfig);
+
 			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryIdUtils.CreateNew());
 
 			IStorageNamespace client = _storageService.GetNamespace(toolConfig.NamespaceId);
@@ -378,6 +383,8 @@ namespace HordeServer.Tools
 
 		async Task<ToolDocument?> CreateDeploymentAsync(ToolDocument tool, ToolConfig toolConfig, ToolDeploymentConfig options, HashedBlobRefValue target, CancellationToken cancellationToken)
 		{
+			CheckCanAddDeployment(tool, toolConfig);
+
 			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryIdUtils.CreateNew());
 
 			IStorageNamespace client = _storageService.GetNamespace(toolConfig.NamespaceId);
@@ -398,42 +405,67 @@ namespace HordeServer.Tools
 			// Create the new deployment object. The precomputed archive is deliberately not built here: it is by
 			// far the slowest part of publishing a deployment - minutes for a large tool - and doing it inline
 			// pushed this request past the client's timeout, which cancelled the request and left no deployment
-			// at all. ToolService picks the deployment up and fills in the archive fields afterwards; until then
-			// downloads assemble the archive on demand, exactly as they do for deployments which never get one.
+			// at all. Instead the deployment is recorded as pending, and is invisible to clients selecting a
+			// deployment to download until ToolService has built and committed its archive. The rollout, if one
+			// was requested, starts at that point rather than now.
 			ToolDeploymentDocument deployment = new ToolDeploymentDocument(deploymentId, options, toolConfig.NamespaceId, refName);
-
-			// Start the deployment
-			DateTime utcNow = _clock.UtcNow;
-			if (!options.CreatePaused)
-			{
-				deployment.StartedAt = utcNow;
-			}
+			deployment.Preparation = ToolDeploymentPreparation.Pending;
+			deployment.StartOnReady = !options.CreatePaused;
 
 			// Create the deployment
-			ToolDocument? newTool = (ToolDocument)tool;
-			for (; ; )
+			try
 			{
-				newTool = await TryAddDeploymentAsync(newTool, deployment, toolConfig.MaxDeployments, cancellationToken);
-				if (newTool != null)
+				ToolDocument? newTool = tool;
+				for (; ; )
 				{
-					return newTool;
-				}
+					newTool = await TryAddDeploymentAsync(newTool, toolConfig, deployment, cancellationToken);
+					if (newTool != null)
+					{
+						return newTool;
+					}
 
-				newTool = await FindOrAddDocumentAsync(toolConfig, cancellationToken);
-				if (newTool == null)
-				{
-					return null;
+					newTool = await FindOrAddDocumentAsync(toolConfig, cancellationToken);
+					if (newTool == null)
+					{
+						return null;
+					}
 				}
+			}
+			catch (ToolDeploymentConflictException)
+			{
+				// Nothing will ever reference the content, so let it be garbage collected
+				await storageNamespace.RemoveRefAsync(refName, cancellationToken);
+				throw;
 			}
 		}
 
 		/// <summary>
-		/// Finds every deployment which does not yet have a precomputed archive.
+		/// Checks whether a new deployment may be added to a tool, throwing if it may not
+		/// </summary>
+		void CheckCanAddDeployment(ToolDocument tool, ToolConfig toolConfig)
+		{
+			// Deployments only become ready once their archive has been built, so accepting one which will never
+			// get an archive would leave it pending forever. Refuse it outright instead.
+			if (!_toolsServerConfig.Value.EnablePrecomputedToolBlobs)
+			{
+				throw new ToolDeploymentConflictException($"Cannot create a deployment of tool {toolConfig.Id} while precomputed tool archives are disabled on the server.");
+			}
+
+			int maxStagedDeployments = Math.Max(1, toolConfig.MaxStagedDeployments);
+			if (tool.Deployments.Count(x => !x.IsReady) >= maxStagedDeployments)
+			{
+				throw new ToolDeploymentConflictException($"Tool {toolConfig.Id} already has {maxStagedDeployments} deployment(s) waiting to be prepared. Wait for them to become ready, or cancel them, before uploading another.");
+			}
+		}
+
+		/// <summary>
+		/// Finds every deployment which does not yet have a precomputed archive, and is due an attempt to build one.
 		/// </summary>
 		/// <remarks>
 		/// This covers deployments which were only just created, deployments whose archive could not be built
 		/// last time around, and deployments which predate precomputed archives entirely - all of them are simply
-		/// deployments with no archive recorded, so no extra bookkeeping is needed to tell them apart.
+		/// deployments with no archive recorded. Deployments whose last attempt failed are left out until their
+		/// persisted retry time has passed.
 		/// </remarks>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>References to the deployments needing an archive, most valuable first</returns>
@@ -447,9 +479,11 @@ namespace HordeServer.Tools
 			// querying for each configured tool in turn.
 			List<ToolDocument> documents = await _tools.Find(Builders<ToolDocument>.Filter.Empty).ToListAsync(cancellationToken);
 
-			// Every tool's newest deployment comes ahead of every older one. Backfilling a tool with several
-			// archive-less deployments must not delay the deployment clients are actually about to download,
-			// which matters most the first time this runs against a server with a backlog of them.
+			// Deployments waiting to be published come first, since nothing can use them until they have an
+			// archive. After that, every tool's newest deployment comes ahead of every older one: backfilling a
+			// tool with several archive-less deployments must not delay the deployment clients are actually
+			// downloading, which matters most the first time this runs against a server with a backlog of them.
+			List<ToolDeploymentRef> stagedDeployments = new List<ToolDeploymentRef>();
 			List<ToolDeploymentRef> newestDeployments = new List<ToolDeploymentRef>();
 			List<ToolDeploymentRef> olderDeployments = new List<ToolDeploymentRef>();
 
@@ -465,27 +499,30 @@ namespace HordeServer.Tools
 					ToolDeploymentDocument deployment = document.Deployments[idx];
 					if (deployment.ArchiveLocator == null)
 					{
-						List<ToolDeploymentRef> target = (idx == document.Deployments.Count - 1) ? newestDeployments : olderDeployments;
+						List<ToolDeploymentRef> target = !deployment.IsReady ? stagedDeployments : (idx == document.Deployments.Count - 1) ? newestDeployments : olderDeployments;
 						target.Add(new ToolDeploymentRef(document.Id, deployment.Id));
 					}
 				}
 			}
 
-			newestDeployments.AddRange(olderDeployments);
-			span.SetAttribute("horde.tool.archive.num_pending", newestDeployments.Count);
-			return newestDeployments;
+			stagedDeployments.AddRange(newestDeployments);
+			stagedDeployments.AddRange(olderDeployments);
+			span.SetAttribute("horde.tool.archive.num_pending", stagedDeployments.Count);
+			return stagedDeployments;
 		}
 
 		/// <summary>
-		/// Builds the precomputed archive for a single deployment and records it on the deployment document.
+		/// Builds the precomputed archive for a single deployment and records it on the deployment document. For
+		/// a deployment which is waiting to be published, this also marks it as ready and starts its rollout.
 		/// </summary>
 		/// <remarks>
 		/// Everything is re-resolved from the deployment id rather than passed in, because this may run long
 		/// after the deployment was created: the tool may have been reconfigured, and the deployment may have
-		/// been cancelled or pruned in the meantime.
+		/// been cancelled or pruned in the meantime. A deployment whose archive cannot be built stays unpublished.
 		/// </remarks>
 		/// <param name="deploymentRef">Deployment to build an archive for</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Outcome of the attempt</returns>
 		internal async Task<ToolArchiveOutcome> TryCreateDeploymentArchiveAsync(ToolDeploymentRef deploymentRef, CancellationToken cancellationToken)
 		{
 			// Wraps the whole job so the compress, upload, anchor and commit spans below hang off one span per
@@ -550,14 +587,16 @@ namespace HordeServer.Tools
 		}
 
 		/// <summary>
-		/// Records a newly anchored archive on its deployment.
+		/// Records a newly anchored archive on its deployment, and publishes the deployment if it was waiting for it.
 		/// </summary>
 		/// <remarks>
 		/// This goes through the same optimistic concurrency check as every other update to the tool document.
 		/// A blind positional update would race with cancellation and pruning, both of which rewrite the whole
 		/// deployment array, and could leave an anchored archive ref behind for a deployment which no longer
 		/// exists - which nothing would ever clean up. Committing atomically means either this update wins and
-		/// any later removal sees the locator, or it loses and this method removes the ref itself.
+		/// any later removal sees the locator, or it loses and this method removes the ref itself. It also means
+		/// the decision to start the rollout is taken against the operator's latest intent: a pause or
+		/// cancellation which lands first is re-read, and one which lands afterwards applies to a ready deployment.
 		/// </remarks>
 		async Task<ToolArchiveOutcome> TryCommitArchiveAsync(ToolDocument document, ToolConfig toolConfig, ToolDeploymentId deploymentId, PrecomputedToolBlob archive, CancellationToken cancellationToken)
 		{
@@ -577,7 +616,9 @@ namespace HordeServer.Tools
 					await RemoveArchiveRefAsync(toolConfig, deploymentId, cancellationToken);
 					return ToolArchiveOutcome.Abandoned;
 				}
-				if (newDocument.Deployments[idx].ArchiveLocator != null)
+
+				ToolDeploymentDocument deployment = newDocument.Deployments[idx];
+				if (deployment.ArchiveLocator != null)
 				{
 					// Another server committed an archive first. Archives are deterministic and are written to a
 					// locator derived from the deployment id, so the committed archive is this one; the ref which
@@ -590,14 +631,33 @@ namespace HordeServer.Tools
 					return ToolArchiveOutcome.Failed;
 				}
 
+				DateTime utcNow = _clock.UtcNow;
+
 				UpdateDefinition<ToolDocument> update = Builders<ToolDocument>.Update
 					.Set(x => x.Deployments[idx].ArchiveLocator, archive.Locator)
 					.Set(x => x.Deployments[idx].ArchiveLength, archive.Length)
 					.Set(x => x.Deployments[idx].ArchiveHash, archive.Hash);
 
+				// The archive, readiness and start of the rollout are committed together, so no reader can ever
+				// observe a published deployment without an archive. The rollout clock starts now rather than when
+				// the deployment was uploaded, so that it still takes as long as was requested.
+				bool publish = !deployment.IsReady;
+				if (publish)
+				{
+					update = update.Set(x => x.Deployments[idx].Preparation, ToolDeploymentPreparation.Ready);
+					if (deployment.StartOnReady)
+					{
+						update = update.Set(x => x.Deployments[idx].StartedAt, utcNow);
+					}
+				}
+
 				ToolDocument? updatedDocument = await UpdateAsync(newDocument, update, cancellationToken);
 				if (updatedDocument != null)
 				{
+					if (publish)
+					{
+						_logger.LogInformation("Tool {ToolId} deployment {DeploymentId} ({Version}) is ready; {Action}", toolConfig.Id, deploymentId, deployment.Version, deployment.StartOnReady ? "starting rollout" : "leaving paused");
+					}
 					return ToolArchiveOutcome.Created;
 				}
 
@@ -638,8 +698,8 @@ namespace HordeServer.Tools
 		/// downloads can be served directly from the storage backend instead of being rebuilt for every request.
 		/// </summary>
 		/// <remarks>
-		/// Failures here are deliberately not fatal, and return null. Downloads fall back to assembling the
-		/// archive on demand, so a deployment with no archive is slower to serve but perfectly correct.
+		/// Failures here are not thrown, and return null. The caller records the failure on the deployment, which
+		/// stays unpublished until a later attempt succeeds.
 		/// </remarks>
 		async Task<PrecomputedToolBlob?> TryCreateArchiveAsync(ToolId toolId, ToolConfig toolConfig, ToolDeploymentId deploymentId, IHashedBlobRef content, CancellationToken cancellationToken)
 		{
@@ -710,7 +770,7 @@ namespace HordeServer.Tools
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
-				_logger.LogWarning(ex, "Unable to create archive for tool {ToolId} deployment {DeploymentId}; downloads will be assembled on demand", toolId, deploymentId);
+				_logger.LogWarning(ex, "Unable to create archive for tool {ToolId} deployment {DeploymentId}", toolId, deploymentId);
 				return null;
 			}
 		}
@@ -742,86 +802,259 @@ namespace HordeServer.Tools
 				HashedBlobRefValue? target = await storageBackend.TryReadRefAsync(refName, cancellationToken: cancellationToken);
 				if (target == null || target.Locator != archive.Locator || target.Hash != archive.Hash)
 				{
-					_logger.LogWarning("Storage backend did not persist archive ref for tool {ToolId} deployment {DeploymentId}; downloads will be assembled on demand", toolId, deploymentId);
+					_logger.LogWarning("Storage backend did not persist archive ref for tool {ToolId} deployment {DeploymentId}", toolId, deploymentId);
 					return false;
 				}
 				return true;
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
-				_logger.LogWarning(ex, "Unable to anchor archive for tool {ToolId} deployment {DeploymentId}; downloads will be assembled on demand", toolId, deploymentId);
+				_logger.LogWarning(ex, "Unable to anchor archive for tool {ToolId} deployment {DeploymentId}", toolId, deploymentId);
 				return false;
 			}
 		}
 
-		async ValueTask<ToolDocument?> TryAddDeploymentAsync(ToolDocument tool, ToolDeploymentDocument deployment, int maxDeploymentCount, CancellationToken cancellationToken)
+		async ValueTask<ToolDocument?> TryAddDeploymentAsync(ToolDocument tool, ToolConfig toolConfig, ToolDeploymentDocument deployment, CancellationToken cancellationToken)
 		{
-			maxDeploymentCount = Math.Max(1, maxDeploymentCount);
+			// Nothing is pruned here. The new deployment is not ready, so every existing deployment is still
+			// needed to serve clients until it is; with MaxDeployments = 1, pruning at this point would leave
+			// the tool with nothing to download. Retention is enforced once deployments are ready instead - see
+			// PruneDeploymentsAsync. This update is conditional on the document being unchanged, so the check
+			// below is authoritative.
+			CheckCanAddDeployment(tool, toolConfig);
+			return await UpdateAsync(tool, Builders<ToolDocument>.Update.Push(x => x.Deployments, deployment), cancellationToken);
+		}
 
-			ToolDocument? newTool = tool;
-
-			// If there are already a maximum number of deployments, remove the oldest one
-			while (newTool.Deployments.Count >= maxDeploymentCount)
+		/// <summary>
+		/// Removes ready deployments of a tool which exceed its configured limit and are no longer needed to serve any client
+		/// </summary>
+		/// <param name="toolId">Tool to prune</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		internal async Task PruneDeploymentsAsync(ToolId toolId, CancellationToken cancellationToken)
+		{
+			if (!_toolsConfig.CurrentValue.TryGetTool(toolId, out ToolConfig? toolConfig) || toolConfig is BundledToolConfig)
 			{
-				ToolDeploymentDocument removeDeployment = newTool.Deployments[0];
-				newTool = await UpdateAsync(newTool, Builders<ToolDocument>.Update.PopFirst(x => x.Deployments), cancellationToken);
-				if (newTool == null)
+				return;
+			}
+
+			for (int attempt = 1; attempt <= MaxCommitAttempts; attempt++)
+			{
+				ToolDocument? document = await _tools.Find(x => x.Id == toolId).FirstOrDefaultAsync(cancellationToken);
+				if (document == null)
+				{
+					return;
+				}
+
+				List<ToolDeploymentDocument> removeDeployments = GetDeploymentsToPrune(document.Deployments, toolConfig.MaxDeployments, _clock.UtcNow);
+				if (removeDeployments.Count == 0)
+				{
+					return;
+				}
+
+				List<ToolDeploymentDocument> newDeployments = document.Deployments.Except(removeDeployments).ToList();
+				if (await UpdateAsync(document, Builders<ToolDocument>.Update.Set(x => x.Deployments, newDeployments), cancellationToken) != null)
+				{
+					foreach (ToolDeploymentDocument removeDeployment in removeDeployments)
+					{
+						_logger.LogInformation("Removing tool {ToolId} deployment {DeploymentId} ({Version}); tool has more than {MaxDeployments} deployment(s)", toolId, removeDeployment.Id, removeDeployment.Version, toolConfig.MaxDeployments);
+						await RemoveDeploymentRefsAsync(toolId, removeDeployment, cancellationToken);
+					}
+					return;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Prunes the deployments of every configured tool
+		/// </summary>
+		internal async Task PruneAllDeploymentsAsync(CancellationToken cancellationToken)
+		{
+			foreach (ToolConfig toolConfig in _toolsConfig.CurrentValue.Tools)
+			{
+				await PruneDeploymentsAsync(toolConfig.Id, cancellationToken);
+			}
+		}
+
+		/// <summary>
+		/// Determines which deployments can be removed to bring a tool back within its deployment limit.
+		/// </summary>
+		/// <remarks>
+		/// Only ready deployments count towards the limit; staged deployments have their own separate limit.
+		/// A deployment is only removed if it is older than the newest deployment currently serving clients, and
+		/// is not itself serving any rollout phase. That keeps the previous deployment available for as long as a
+		/// replacement is still rolling out, and never removes a newer ready deployment which is waiting to be
+		/// activated. The tool may therefore exceed its limit for a while; it is brought back within it at the
+		/// next opportunity.
+		/// </remarks>
+		static List<ToolDeploymentDocument> GetDeploymentsToPrune(List<ToolDeploymentDocument> deployments, int maxDeployments, DateTime utcNow)
+		{
+			maxDeployments = Math.Max(1, maxDeployments);
+
+			int numReady = deployments.Count(x => x.IsReady);
+			if (numReady <= maxDeployments)
+			{
+				return new List<ToolDeploymentDocument>();
+			}
+
+			// Mirrors ToolExtensions.GetCurrentDeployment: walking from newest to oldest, a deployment serves any
+			// phase above the progress of every newer deployment and up to its own progress. The oldest ready
+			// deployment also serves whatever is left over if no deployment has fully rolled out.
+			HashSet<ToolDeploymentId> serving = new HashSet<ToolDeploymentId>();
+			int newestServingIdx = -1;
+			int oldestReadyIdx = -1;
+			double coveredProgress = 0.0;
+			for (int idx = deployments.Count - 1; idx >= 0 && coveredProgress < 1.0; idx--)
+			{
+				ToolDeploymentDocument deployment = deployments[idx];
+				if (deployment.IsReady)
+				{
+					oldestReadyIdx = idx;
+
+					double progress = GetRolloutState(deployment, utcNow).Progress;
+					if (progress > coveredProgress)
+					{
+						serving.Add(deployment.Id);
+						newestServingIdx = Math.Max(newestServingIdx, idx);
+						coveredProgress = progress;
+					}
+				}
+			}
+			if (coveredProgress < 1.0 && oldestReadyIdx != -1)
+			{
+				serving.Add(deployments[oldestReadyIdx].Id);
+				newestServingIdx = Math.Max(newestServingIdx, oldestReadyIdx);
+			}
+
+			List<ToolDeploymentDocument> removeDeployments = new List<ToolDeploymentDocument>();
+			for (int idx = 0; idx < newestServingIdx && numReady > maxDeployments; idx++)
+			{
+				ToolDeploymentDocument deployment = deployments[idx];
+				if (deployment.IsReady && !serving.Contains(deployment.Id))
+				{
+					removeDeployments.Add(deployment);
+					numReady--;
+				}
+			}
+			return removeDeployments;
+		}
+
+		/// <summary>
+		/// Gets the rollout state and progress of a deployment at a particular time
+		/// </summary>
+		static (ToolDeploymentState State, double Progress) GetRolloutState(ToolDeploymentDocument deployment, DateTime utcNow)
+		{
+			if (deployment.BaseProgress >= 1.0)
+			{
+				return (ToolDeploymentState.Complete, 1.0);
+			}
+			else if (deployment.StartedAt == null)
+			{
+				return (ToolDeploymentState.Paused, deployment.BaseProgress);
+			}
+			else if (deployment.Duration > TimeSpan.Zero)
+			{
+				return (ToolDeploymentState.Active, Math.Clamp((utcNow - deployment.StartedAt.Value) / deployment.Duration, 0.0, 1.0));
+			}
+			else
+			{
+				return (ToolDeploymentState.Complete, 1.0);
+			}
+		}
+
+		async Task<ToolDocument?> UpdateDeploymentAsync(ToolDocument tool, ToolDeploymentId deploymentId, ToolDeploymentState action, CancellationToken cancellationToken)
+		{
+			// The background service updates the same document while it prepares and prunes deployments, so an
+			// operator's request is retried against the latest document rather than failing on a lost race
+			ToolDocument? currentTool = tool;
+			for (int attempt = 1; ; attempt++)
+			{
+				int idx = currentTool.Deployments.FindIndex(x => x.Id == deploymentId);
+				if (idx == -1)
 				{
 					return null;
 				}
 
-				await RemoveDeploymentRefsAsync(tool.Id, removeDeployment, cancellationToken);
-			}
+				ToolDeploymentDocument deployment = currentTool.Deployments[idx];
 
-			// Add the new deployment
-			return await UpdateAsync(newTool, Builders<ToolDocument>.Update.Push(x => x.Deployments, deployment), cancellationToken);
-		}
+				UpdateDefinition<ToolDocument> update;
+				switch (action)
+				{
+					case ToolDeploymentState.Complete:
+						CheckReadyForRollout(currentTool.Id, deployment, action);
+						update = Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].BaseProgress, 1.0).Unset(x => x.Deployments[idx].StartedAt);
+						break;
 
-		async Task<ToolDocument?> UpdateDeploymentAsync(ToolDocument tool, ToolDeploymentId deploymentId, ToolDeploymentState action, double currentProgress, CancellationToken cancellationToken)
-		{
-			int idx = tool.Deployments.FindIndex(x => x.Id == deploymentId);
-			if (idx == -1)
-			{
-				return null;
-			}
+					case ToolDeploymentState.Cancelled:
+						List<ToolDeploymentDocument> newDeployments = currentTool.Deployments.Where(x => x != deployment).ToList();
+						update = Builders<ToolDocument>.Update.Set(x => x.Deployments, newDeployments);
+						break;
 
-			ToolDeploymentDocument deployment = tool.Deployments[idx];
-			switch (action)
-			{
-				case ToolDeploymentState.Complete:
-					return await UpdateAsync(tool, Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].BaseProgress, 1.0).Unset(x => x.Deployments[idx].StartedAt), cancellationToken);
+					case ToolDeploymentState.Paused:
+						if (!deployment.IsReady)
+						{
+							// Nothing is rolling out yet; record that it should stay paused once it is ready
+							if (!deployment.StartOnReady)
+							{
+								return currentTool;
+							}
+							update = Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].StartOnReady, false);
+						}
+						else if (deployment.StartedAt == null)
+						{
+							return currentTool;
+						}
+						else
+						{
+							double currentProgress = GetRolloutState(deployment, _clock.UtcNow).Progress;
+							update = Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].BaseProgress, currentProgress).Set(x => x.Deployments[idx].StartedAt, null);
+						}
+						break;
 
-				case ToolDeploymentState.Cancelled:
-					List<ToolDeploymentDocument> newDeployments = tool.Deployments.Where(x => x != deployment).ToList();
-					ToolDocument? newTool = await UpdateAsync(tool, Builders<ToolDocument>.Update.Set(x => x.Deployments, newDeployments), cancellationToken);
-					if (newTool != null)
+					case ToolDeploymentState.Active:
+						CheckReadyForRollout(currentTool.Id, deployment, action);
+						if (deployment.StartedAt != null)
+						{
+							return currentTool;
+						}
+						update = Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].StartedAt, _clock.UtcNow);
+						break;
+
+					default:
+						throw new ArgumentException("Invalid action for deployment", nameof(action));
+				}
+
+				ToolDocument? newTool = await UpdateAsync(currentTool, update, cancellationToken);
+				if (newTool != null)
+				{
+					if (action == ToolDeploymentState.Cancelled)
 					{
-						await RemoveDeploymentRefsAsync(tool.Id, deployment, cancellationToken);
+						await RemoveDeploymentRefsAsync(currentTool.Id, deployment, cancellationToken);
 					}
 					return newTool;
+				}
 
-				case ToolDeploymentState.Paused:
-					if (deployment.StartedAt == null)
-					{
-						return tool;
-					}
-					else
-					{
-						return await UpdateAsync(tool, Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].BaseProgress, currentProgress).Set(x => x.Deployments[idx].StartedAt, null), cancellationToken);
-					}
+				if (attempt >= MaxCommitAttempts)
+				{
+					return null;
+				}
 
-				case ToolDeploymentState.Active:
-					if (deployment.StartedAt != null)
-					{
-						return tool;
-					}
-					else
-					{
-						return await UpdateAsync(tool, Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].StartedAt, _clock.UtcNow), cancellationToken);
-					}
+				currentTool = await _tools.Find(x => x.Id == currentTool.Id).FirstOrDefaultAsync(cancellationToken);
+				if (currentTool == null)
+				{
+					return null;
+				}
+			}
+		}
 
-				default:
-					throw new ArgumentException("Invalid action for deployment", nameof(action));
+		/// <summary>
+		/// Checks that a deployment has been prepared before allowing its rollout to be started or completed.
+		/// Anything else would publish a deployment whose archive does not exist yet.
+		/// </summary>
+		static void CheckReadyForRollout(ToolId toolId, ToolDeploymentDocument deployment, ToolDeploymentState action)
+		{
+			if (!deployment.IsReady)
+			{
+				throw new ToolDeploymentConflictException($"Cannot change tool {toolId} deployment {deployment.Id} to {action}; it is still being prepared ({deployment.Preparation}).");
 			}
 		}
 
@@ -893,7 +1126,7 @@ namespace HordeServer.Tools
 #pragma warning restore CA2000
 		}
 
-		async Task<ToolDocument> UpdateAsync(ToolDocument tool, UpdateDefinition<ToolDocument> update, CancellationToken cancellationToken)
+		async Task<ToolDocument?> UpdateAsync(ToolDocument tool, UpdateDefinition<ToolDocument> update, CancellationToken cancellationToken)
 		{
 			update = update.Set(x => x.LastUpdateTime, new DateTime(Math.Max(tool.LastUpdateTime.Ticks + 1, DateTime.UtcNow.Ticks)));
 

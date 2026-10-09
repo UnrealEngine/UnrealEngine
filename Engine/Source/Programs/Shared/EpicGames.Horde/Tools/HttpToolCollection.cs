@@ -74,6 +74,7 @@ namespace EpicGames.Horde.Tools
 			double IToolDeployment.Progress => _response.Progress;
 			DateTime? IToolDeployment.StartedAt => _response.StartedAt;
 			TimeSpan IToolDeployment.Duration => _response.Duration;
+			ToolDeploymentPreparation IToolDeployment.Preparation => _response.Preparation ?? ToolDeploymentPreparation.Ready;
 			NamespaceId IToolDeployment.NamespaceId => throw new NotImplementedException();
 			RefName IToolDeployment.RefName => _response.RefName;
 

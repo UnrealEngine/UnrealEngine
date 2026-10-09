@@ -22,7 +22,8 @@ namespace HordeServer
 		/// <summary>
 		/// Whether to precompute a compressed tar archive blob for each tool deployment. Doing so lets downloads
 		/// be served straight from the storage backend rather than being rebuilt for every request. Archives are
-		/// built by a background service rather than as part of creating the deployment.
+		/// built by a background service rather than as part of creating the deployment, and a new deployment is
+		/// not published until its archive exists. New deployments are rejected while this is disabled.
 		/// </summary>
 		public bool EnablePrecomputedToolBlobs { get; set; } = true;
 

@@ -20,9 +20,19 @@ namespace HordeServer.Tools
 		Streamed,
 
 		/// <summary>
-		/// No precomputed archive was available, so one was built for this request
+		/// The archive was assembled from storage for this request. Only zip downloads are served this way.
 		/// </summary>
 		Assembled,
+
+		/// <summary>
+		/// The requested deployment or archive was not available yet, and the client was told to retry later
+		/// </summary>
+		Unavailable,
+
+		/// <summary>
+		/// The requested format can never be produced for the deployment
+		/// </summary>
+		Unsupported,
 	}
 
 	/// <summary>
@@ -41,8 +51,8 @@ namespace HordeServer.Tools
 		Skipped,
 
 		/// <summary>
-		/// The archive could not be built or recorded. Downloads keep using the on-demand fallback until the
-		/// next attempt succeeds.
+		/// The archive could not be built or recorded. The deployment stays unpublished, and tar.zst downloads
+		/// unavailable, until a later attempt succeeds.
 		/// </summary>
 		Failed,
 

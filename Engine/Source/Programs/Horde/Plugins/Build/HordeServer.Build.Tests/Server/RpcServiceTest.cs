@@ -90,6 +90,8 @@ namespace HordeServer.Tests.Server
 		
 		[TestMethod]
 		[DataRow(DedicatedAgentTool, "999", DedicatedAgentRole, StatusCode.NotFound)] // Invalid version
+		[DataRow(DedicatedAgentTool, "3", DedicatedAgentRole, StatusCode.Unavailable)] // Version still being prepared
+		[DataRow(DedicatedAgentTool, "2", DedicatedAgentRole, StatusCode.OK)] // Version uploaded again, with the new upload still being prepared
 		[DataRow("not-valid", "1", DedicatedAgentRole, StatusCode.NotFound)] // Invalid tool ID
 		[DataRow(DedicatedAgentTool, "1", DedicatedAgentRole, StatusCode.OK)] // All valid
 		[DataRow(DedicatedAgentTool, "1", WorkstationAgentRole, StatusCode.PermissionDenied)] // Workstation role cannot access dedicated agent
@@ -303,6 +305,11 @@ namespace HordeServer.Tests.Server
 			await CreateAgentToolDeploymentAsync(collection, _dedicatedAgentToolId, "1", cancellationToken);
 			await CreateAgentToolDeploymentAsync(collection, _dedicatedAgentToolId, "2", cancellationToken);
 			await CreateAgentToolDeploymentAsync(collection, _workstationAgentToolId, "1", cancellationToken);
+
+			// Publish everything so far, then upload more which are left waiting to be prepared
+			await ServiceProvider.GetRequiredService<ToolService>().TickAsync(cancellationToken);
+			await CreateAgentToolDeploymentAsync(collection, _dedicatedAgentToolId, "3", cancellationToken);
+			await CreateAgentToolDeploymentAsync(collection, _dedicatedAgentToolId, "2", cancellationToken);
 		}
 		
 		private static async Task<ITool?> CreateAgentToolDeploymentAsync(IToolCollection collection, ToolId toolId, string version, CancellationToken cancellationToken)

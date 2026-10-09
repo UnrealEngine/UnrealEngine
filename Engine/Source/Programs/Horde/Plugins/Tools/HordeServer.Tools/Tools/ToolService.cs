@@ -13,19 +13,24 @@ namespace HordeServer.Tools
 	/// Background service for tool work which is too slow to run while a client is waiting for a response.
 	/// </summary>
 	/// <remarks>
-	/// Currently this only builds the precomputed tar.zst archives used to serve downloads straight from the
-	/// storage backend. Building one takes minutes for a large tool, so it cannot happen on the request which
-	/// creates the deployment; instead deployments are published immediately and picked up here on the next pass.
+	/// This prepares new deployments for publication by building the precomputed tar.zst archives used to serve
+	/// downloads straight from the storage backend. Building one takes minutes for a large tool, so it cannot
+	/// happen on the request which creates the deployment; instead deployments are accepted in a pending state,
+	/// and are published here once their archive has been committed.
 	///
-	/// Nothing is queued in memory, which means the same pass also backfills deployments whose archive was lost
-	/// to a restart mid-build, and deployments which predate precomputed archives altogether. Any deployment with
-	/// no archive recorded is simply a deployment to build one for, whatever the reason.
+	/// Nothing is queued in memory, which means the same pass also picks up deployments whose archive was lost
+	/// to a restart mid-build, and backfills deployments which predate precomputed archives altogether. Any
+	/// deployment with no archive recorded is simply a deployment to build one for, whatever the reason.
+	///
+	/// Each pass also enforces the retention limit of every tool, since a deployment finishing its rollout is
+	/// what allows the one before it to be removed, and that happens with the passage of time rather than as
+	/// the result of any request.
 	/// </remarks>
 	public sealed class ToolService : IHostedService, IAsyncDisposable
 	{
 		/// <summary>
-		/// How often to look for deployments without an archive. Downloads fall back to assembling the archive on
-		/// demand until one lands, so this only needs to be short relative to a deployment's rollout window.
+		/// How often to look for deployments without an archive. New deployments are not published until they
+		/// have one, so this bounds how long an upload waits before its archive starts building.
 		/// </summary>
 		static TimeSpan ArchiveInterval { get; } = TimeSpan.FromMinutes(1.0);
 
@@ -100,7 +105,7 @@ namespace HordeServer.Tools
 		public ValueTask DisposeAsync() => _ticker.DisposeAsync();
 
 		/// <summary>
-		/// Runs a single pass, building archives for any deployments which do not have one.
+		/// Runs a single pass, building archives for any deployments which do not have one and then pruning old deployments.
 		/// </summary>
 		/// <remarks>
 		/// Passes never overlap in normal operation: a ticker awaits each callback before scheduling the next,
@@ -108,17 +113,32 @@ namespace HordeServer.Tools
 		/// racing would still be safe rather than wasteful - archives are deterministic and keyed by deployment
 		/// id, so both would write identical bytes and only the first commit would take effect.
 		/// </remarks>
-		internal async ValueTask TickAsync(CancellationToken cancellationToken)
+		public async ValueTask TickAsync(CancellationToken cancellationToken)
+		{
+			// Parents every archive built by this pass, so a single trace shows where a multi-minute pass spent
+			// its time and how much of the backlog it got through
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolService)}.{nameof(TickAsync)}");
+
+			await CreateArchivesAsync(span, cancellationToken);
+
+			// Pruning comes last, so that a deployment published by this pass can retire the one it replaces
+			try
+			{
+				await _toolCollection.PruneAllDeploymentsAsync(cancellationToken);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				_logger.LogWarning(ex, "Unable to prune tool deployments");
+			}
+		}
+
+		async Task CreateArchivesAsync(TelemetrySpan span, CancellationToken cancellationToken)
 		{
 			ToolsServerConfig serverConfig = _toolsServerConfig.Value;
 			if (!serverConfig.EnablePrecomputedToolBlobs)
 			{
 				return;
 			}
-
-			// Parents every archive built by this pass, so a single trace shows where a multi-minute pass spent
-			// its time and how much of the backlog it got through
-			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolService)}.{nameof(TickAsync)}");
 
 			IReadOnlyList<ToolDeploymentRef> pending = await _toolCollection.FindDeploymentsWithoutArchivesAsync(cancellationToken);
 
@@ -177,8 +197,9 @@ namespace HordeServer.Tools
 
 		async Task<ToolArchiveOutcome> CreateArchiveAsync(ToolDeploymentRef deploymentRef, CancellationToken cancellationToken)
 		{
-			// Building an archive is best effort, and one deployment which cannot produce one - a broken content
-			// ref, a storage backend refusing writes - must not stop the rest of the pass from making progress.
+			// One deployment which cannot produce an archive - a broken content ref, a storage backend refusing
+			// writes - must not stop the rest of the pass from making progress. It stays unpublished, and is
+			// retried with a backoff.
 			try
 			{
 				return await _toolCollection.TryCreateDeploymentArchiveAsync(deploymentRef, cancellationToken);
@@ -189,7 +210,7 @@ namespace HordeServer.Tools
 			}
 			catch (Exception ex)
 			{
-				_logger.LogWarning(ex, "Unable to create archive for tool {ToolId} deployment {DeploymentId}; downloads will be assembled on demand", deploymentRef.ToolId, deploymentRef.DeploymentId);
+				_logger.LogWarning(ex, "Unable to prepare tool {ToolId} deployment {DeploymentId}", deploymentRef.ToolId, deploymentRef.DeploymentId);
 				return ToolArchiveOutcome.Failed;
 			}
 		}

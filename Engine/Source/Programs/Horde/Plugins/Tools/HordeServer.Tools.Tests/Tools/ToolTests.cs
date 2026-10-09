@@ -92,8 +92,14 @@ namespace HordeServer.Tests.Tools
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0", Duration = TimeSpan.FromMinutes(5.0), CreatePaused = true }, stream, CancellationToken.None));
 				Assert.AreEqual(1, tool.Deployments.Count);
 				Assert.IsNull(tool.Deployments[0].StartedAt);
+				Assert.AreEqual(ToolDeploymentPreparation.Pending, tool.Deployments[0].Preparation);
 				deploymentId = tool.Deployments[^1].Id;
 			}
+
+			// A deployment created paused stays paused once it has been prepared
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(ToolDeploymentPreparation.Ready, tool.Deployments[0].Preparation);
+			Assert.AreEqual(ToolDeploymentState.Paused, tool.Deployments[0].State);
 
 			// Check that the deployment doesn't do anything until started
 			FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
@@ -178,6 +184,9 @@ namespace HordeServer.Tests.Tools
 				byte[] zipData = await CreateZipFileDataAsync($"file-{version}.txt", $"content-{version}");
 				using MemoryStream stream = new MemoryStream(zipData);
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = version }, stream, CancellationToken.None));
+
+				// Deployments only count towards the limit once they are ready
+				tool = await BuildArchivesAsync();
 			}
 
 			// Verify only MaxDeployments remain and they are the most recent ones
@@ -207,12 +216,15 @@ namespace HordeServer.Tests.Tools
 
 			// Creating the deployment must not wait for the archive to be built
 			Assert.IsNull(((IToolDeploymentInternal)tool.Deployments[^1]).PrecomputedBlob);
+			Assert.AreEqual(ToolDeploymentPreparation.Pending, tool.Deployments[^1].Preparation);
 
 			tool = await BuildArchivesAsync();
 
 			IToolDeployment deployment = tool.Deployments[^1];
 			PrecomputedToolBlob? archive = ((IToolDeploymentInternal)deployment).PrecomputedBlob;
 			Assert.IsNotNull(archive);
+			Assert.AreEqual(ToolDeploymentPreparation.Ready, deployment.Preparation);
+			Assert.AreEqual(ToolDeploymentState.Complete, deployment.State);
 			Assert.IsTrue(archive.Value.Length > 0);
 
 			// The recorded hash and length must describe exactly the bytes that were stored
@@ -582,6 +594,212 @@ namespace HordeServer.Tests.Tools
 			Assert.AreEqual(1, entries.First(x => x.Name == "nonempty.txt").Data.Length);
 		}
 
+		[TestMethod]
+		public async Task PendingDeploymentIsNotSelectedAsync()
+		{
+			await CreateDeploymentAsync("1.0");
+			ITool tool = await BuildArchivesAsync();
+			ToolDeploymentId firstId = tool.Deployments[^1].Id;
+
+			tool = await CreateDeploymentAsync("2.0");
+			ToolDeploymentId secondId = tool.Deployments[^1].Id;
+			Assert.AreEqual(ToolDeploymentPreparation.Pending, tool.Deployments[^1].Preparation);
+			Assert.AreEqual(ToolDeploymentState.Paused, tool.Deployments[^1].State);
+
+			// Every selector keeps returning the previous deployment, including phase zero
+			DateTime utcNow = ServiceProvider.GetRequiredService<FakeClock>().UtcNow;
+			Assert.AreEqual(firstId, tool.GetCurrentDeployment(0.0, utcNow)!.Id);
+			Assert.AreEqual(firstId, tool.GetCurrentDeployment(0.5, utcNow)!.Id);
+			Assert.AreEqual(firstId, tool.GetCurrentDeployment(1.0, utcNow)!.Id);
+			Assert.AreEqual(firstId, tool.GetLatestReadyDeployment()!.Id);
+
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(secondId, tool.GetCurrentDeployment(0.0, utcNow)!.Id);
+			Assert.AreEqual(secondId, tool.GetCurrentDeployment(1.0, utcNow)!.Id);
+			Assert.AreEqual(secondId, tool.GetLatestReadyDeployment()!.Id);
+		}
+
+		[TestMethod]
+		public async Task FirstDeploymentIsNotSelectedUntilReadyAsync()
+		{
+			ITool tool = await CreateDeploymentAsync("1.0");
+
+			DateTime utcNow = ServiceProvider.GetRequiredService<FakeClock>().UtcNow;
+			Assert.IsNull(tool.GetCurrentDeployment(0.0, utcNow));
+			Assert.IsNull(tool.GetCurrentDeployment(1.0, utcNow));
+			Assert.IsNull(tool.GetLatestReadyDeployment());
+
+			tool = await BuildArchivesAsync();
+			Assert.IsNotNull(tool.GetCurrentDeployment(0.0, utcNow));
+		}
+
+		[TestMethod]
+		public async Task RolloutStartsWhenReadyAsync()
+		{
+			FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
+
+			ITool tool = await CreateDeploymentAsync("1.0", duration: TimeSpan.FromMinutes(10.0));
+			Assert.IsNull(tool.Deployments[^1].StartedAt);
+
+			// Time spent waiting to be prepared does not count towards the rollout
+			await clock.AdvanceAsync(TimeSpan.FromMinutes(7.0));
+			tool = await BuildArchivesAsync();
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			Assert.IsNotNull(deployment.StartedAt);
+			Assert.IsTrue(Math.Abs((deployment.StartedAt.Value - clock.UtcNow).TotalSeconds) < 1.0);
+			Assert.AreEqual(ToolDeploymentState.Active, deployment.State);
+			Assert.AreEqual(0.0, deployment.GetProgressValue(clock.UtcNow), 0.01);
+
+			await clock.AdvanceAsync(TimeSpan.FromMinutes(5.0));
+			Assert.AreEqual(0.5, deployment.GetProgressValue(clock.UtcNow), 0.001);
+		}
+
+		[TestMethod]
+		public async Task PauseDuringPreparationKeepsDeploymentPausedAsync()
+		{
+			await CreateDeploymentAsync("1.0");
+			ITool tool = await BuildArchivesAsync();
+			ToolDeploymentId firstId = tool.Deployments[^1].Id;
+
+			tool = await CreateDeploymentAsync("2.0");
+			IToolDeployment deployment = Deref(await tool.Deployments[^1].UpdateAsync(ToolDeploymentState.Paused));
+			Assert.AreEqual(ToolDeploymentPreparation.Pending, deployment.Preparation);
+
+			tool = await BuildArchivesAsync();
+			deployment = tool.Deployments[^1];
+			Assert.AreEqual(ToolDeploymentPreparation.Ready, deployment.Preparation);
+			Assert.AreEqual(ToolDeploymentState.Paused, deployment.State);
+			Assert.IsNull(deployment.StartedAt);
+
+			// A ready deployment which has not started rolling out serves no phase, not even zero
+			DateTime utcNow = ServiceProvider.GetRequiredService<FakeClock>().UtcNow;
+			Assert.AreEqual(firstId, tool.GetCurrentDeployment(0.0, utcNow)!.Id);
+
+			deployment = Deref(await deployment.UpdateAsync(ToolDeploymentState.Active));
+			tool = Deref(await ServiceProvider.GetRequiredService<IToolCollection>().GetAsync(_toolId));
+			Assert.AreEqual(deployment.Id, tool.GetCurrentDeployment(1.0, utcNow)!.Id);
+		}
+
+		[TestMethod]
+		public async Task ActivatingBeforeReadyConflictsAsync()
+		{
+			ITool tool = await CreateDeploymentAsync("1.0", createPaused: true);
+			IToolDeployment deployment = tool.Deployments[^1];
+
+			await Assert.ThrowsExactlyAsync<ToolDeploymentConflictException>(() => deployment.UpdateAsync(ToolDeploymentState.Active));
+			await Assert.ThrowsExactlyAsync<ToolDeploymentConflictException>(() => deployment.UpdateAsync(ToolDeploymentState.Complete));
+
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(ToolDeploymentState.Paused, tool.Deployments[^1].State);
+		}
+
+		[TestMethod]
+		public async Task OlderDeploymentReadyLaterDoesNotDisplaceNewerAsync()
+		{
+			await CreateDeploymentAsync("1.0");
+			ITool tool = await CreateDeploymentAsync("2.0");
+			ToolDeploymentId newerId = tool.Deployments[^1].Id;
+
+			// Both are prepared in one pass, and the older deployment is committed last
+			FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
+			tool = await BuildArchivesAsync();
+			Assert.IsTrue(tool.Deployments.All(x => x.IsReady()));
+
+			await clock.AdvanceAsync(TimeSpan.FromMinutes(1.0));
+			Assert.AreEqual(newerId, tool.GetCurrentDeployment(0.5, clock.UtcNow)!.Id);
+			Assert.AreEqual(newerId, tool.GetLatestReadyDeployment()!.Id);
+		}
+
+		[TestMethod]
+		public async Task MaxDeploymentsOneKeepsServingDeploymentAsync()
+		{
+			await SetToolConfigAsync(new ToolConfig(_toolId) { Name = "UnrealGameSync", MaxDeployments = 1 });
+
+			await CreateDeploymentAsync("1.0");
+			ITool tool = await BuildArchivesAsync();
+			ToolDeploymentId firstId = tool.Deployments[^1].Id;
+
+			// Uploading a replacement must not remove the only deployment clients can download
+			tool = await CreateDeploymentAsync("2.0", duration: TimeSpan.FromMinutes(10.0));
+			ToolDeploymentId secondId = tool.Deployments[^1].Id;
+			Assert.AreEqual(2, tool.Deployments.Count);
+
+			// Once ready, the replacement rolls out gradually, so the previous deployment is still serving
+			FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(2, tool.Deployments.Count);
+			await clock.AdvanceAsync(TimeSpan.FromMinutes(5.0));
+			Assert.AreEqual(firstId, tool.GetCurrentDeployment(0.9, clock.UtcNow)!.Id);
+			Assert.AreEqual(secondId, tool.GetCurrentDeployment(0.1, clock.UtcNow)!.Id);
+
+			// After the rollout completes the previous deployment is pruned by the next pass
+			await clock.AdvanceAsync(TimeSpan.FromMinutes(10.0));
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(1, tool.Deployments.Count);
+			Assert.AreEqual(secondId, tool.Deployments[0].Id);
+			Assert.IsNull(await tool.GetStorageBackend().TryReadRefAsync(GetArchiveRefName(tool.Id, firstId)));
+		}
+
+		[TestMethod]
+		public async Task StagedDeploymentWaitingForActivationIsNotPrunedAsync()
+		{
+			await SetToolConfigAsync(new ToolConfig(_toolId) { Name = "UnrealGameSync", MaxDeployments = 1 });
+
+			await CreateDeploymentAsync("1.0");
+			await BuildArchivesAsync();
+
+			ITool tool = await CreateDeploymentAsync("2.0", createPaused: true);
+			ToolDeploymentId stagedId = tool.Deployments[^1].Id;
+
+			await BuildArchivesAsync();
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(2, tool.Deployments.Count);
+			Assert.AreEqual(stagedId, tool.Deployments[^1].Id);
+		}
+
+		[TestMethod]
+		public async Task StagedDeploymentLimitRejectsUploadsAsync()
+		{
+			await SetToolConfigAsync(new ToolConfig(_toolId) { Name = "UnrealGameSync", MaxStagedDeployments = 2 });
+
+			await CreateDeploymentAsync("1.0");
+			ITool tool = await CreateDeploymentAsync("2.0");
+
+			using (MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync("test.txt", "3.0")))
+			{
+				await Assert.ThrowsExactlyAsync<ToolDeploymentConflictException>(() => tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "3.0" }, stream, CancellationToken.None));
+			}
+
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(2, tool.Deployments.Count);
+			await CreateDeploymentAsync("3.0");
+		}
+
+		async Task<ITool> CreateDeploymentAsync(string version, TimeSpan duration = default, bool createPaused = false)
+		{
+			ITool tool = Deref(await ServiceProvider.GetRequiredService<IToolCollection>().GetAsync(_toolId));
+			using MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync($"file-{version}.txt", $"content-{version}"));
+			return Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = version, Duration = duration, CreatePaused = createPaused }, stream, CancellationToken.None));
+		}
+
+		async Task SetToolConfigAsync(ToolConfig toolConfig)
+		{
+			StorageConfig storageConfig = new StorageConfig();
+			storageConfig.Backends.Clear();
+			storageConfig.Backends.Add(new BackendConfig { Id = new BackendId("tools-backend"), Type = StorageBackendType.Memory });
+			storageConfig.Namespaces.Clear();
+			storageConfig.Namespaces.Add(new NamespaceConfig { Id = ToolConfig.DefaultNamespaceId, Backend = new BackendId("tools-backend") });
+
+			ToolsConfig toolsConfig = new ToolsConfig();
+			toolsConfig.Tools.Add(toolConfig);
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddStorageConfig(storageConfig);
+			globalConfig.Plugins.AddToolsConfig(toolsConfig);
+			await SetConfigAsync(globalConfig);
+		}
+
 		/// <summary>
 		/// Runs the background service which builds precomputed archives, then re-reads the tool. Archives are
 		/// no longer created as part of publishing a deployment, and a tool object is a snapshot of the document
@@ -649,7 +867,7 @@ namespace HordeServer.Tests.Tools
 	}
 
 	/// <summary>
-	/// Verifies the fallback used when no archive was created up front
+	/// Verifies that deployments are refused when they could never be prepared
 	/// </summary>
 	[TestClass]
 	public class ToolArchiveDisabledTests : ServerTestSetup
@@ -684,27 +902,23 @@ namespace HordeServer.Tests.Tools
 		}
 
 		[TestMethod]
-		public async Task NoArchiveIsCreatedAsync()
+		public async Task DeploymentIsRejectedAsync()
 		{
 			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
 			ITool tool = Deref(await collection.GetAsync(_toolId));
 
 			using (MemoryStream stream = new MemoryStream(await ToolTests.CreateZipFileDataAsync("test.txt", "hello world")))
 			{
-				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+				await Assert.ThrowsExactlyAsync<ToolDeploymentConflictException>(() => tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
 			}
 
-			await ServiceProvider.GetRequiredService<ToolService>().TickAsync(CancellationToken.None);
 			tool = Deref(await collection.GetAsync(_toolId));
-
-			IToolDeployment deployment = tool.Deployments[^1];
-			Assert.IsNull(((IToolDeploymentInternal)deployment).PrecomputedBlob);
-			Assert.IsNull(await tool.GetStorageBackend().TryReadRefAsync(new RefName($"{tool.Id}/{deployment.Id}/tar.zst")));
+			Assert.AreEqual(0, tool.Deployments.Count);
 		}
 	}
 
 	/// <summary>
-	/// Verifies that a deployment still succeeds when its archive cannot be built
+	/// Verifies that a deployment whose archive cannot be built is never published
 	/// </summary>
 	[TestClass]
 	public class ToolArchiveFailureTests : ServerTestSetup
@@ -741,7 +955,7 @@ namespace HordeServer.Tests.Tools
 		}
 
 		[TestMethod]
-		public async Task DeploymentSucceedsWithoutArchiveAsync()
+		public async Task DeploymentIsNotPublishedWithoutArchiveAsync()
 		{
 			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
 			ITool tool = Deref(await collection.GetAsync(_toolId));
@@ -751,15 +965,18 @@ namespace HordeServer.Tests.Tools
 				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
 			}
 
+			FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
 			await ServiceProvider.GetRequiredService<ToolService>().TickAsync(CancellationToken.None);
 			tool = Deref(await collection.GetAsync(_toolId));
 
-			// The archive is an optimisation, so failing to build one must not fail the deployment
 			Assert.AreEqual(1, tool.Deployments.Count);
 			IToolDeployment deployment = tool.Deployments[^1];
 			Assert.IsNull(((IToolDeploymentInternal)deployment).PrecomputedBlob);
+			Assert.AreEqual(ToolDeploymentPreparation.Pending, deployment.Preparation);
+			Assert.IsNull(deployment.StartedAt);
+			Assert.IsNull(tool.GetCurrentDeployment(0.0, clock.UtcNow));
 
-			// The deployment content itself must still be intact and downloadable
+			// The deployment content itself must still be intact, ready for a later attempt
 			using Stream dataStream = await deployment.OpenZipStreamAsync(CancellationToken.None);
 			using ZipArchive archive = new ZipArchive(dataStream, ZipArchiveMode.Read);
 			Assert.AreEqual("test.txt", archive.Entries.First().Name);

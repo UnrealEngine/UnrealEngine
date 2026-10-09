@@ -428,10 +428,18 @@ namespace HordeServer.Server
 				throw new StructuredRpcException(StatusCode.PermissionDenied, $"User does not have DownloadTool entitlement for {toolId}");
 			}
 
-			IToolDeployment? deployment = tool.Deployments.LastOrDefault(x => x.Version.Equals(version, StringComparison.Ordinal));
+			// The same version may have been uploaded again, so prefer a ready deployment of it over a newer pending one
+			IToolDeployment? deployment = tool.Deployments.LastOrDefault(x => x.Version.Equals(version, StringComparison.Ordinal) && x.IsReady())
+				?? tool.Deployments.LastOrDefault(x => x.Version.Equals(version, StringComparison.Ordinal));
 			if (deployment == null)
 			{
 				throw new StructuredRpcException(StatusCode.NotFound, $"Missing tool version {version}");
+			}
+
+			// Requesting a version must not bypass publication, and must not quietly be given some other deployment
+			if (!deployment.IsReady())
+			{
+				throw new StructuredRpcException(StatusCode.Unavailable, $"Tool {toolId} version {version} is still being prepared");
 			}
 
 			try

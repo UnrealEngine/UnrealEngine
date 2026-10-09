@@ -5354,6 +5354,15 @@ export enum ToolDeploymentState {
 	Cancelled = "Cancelled"
 }
 
+/** Whether a tool deployment has finished the work needed before it can be published */
+export enum ToolDeploymentPreparation {
+	/** Waiting for its archive to be built; not visible to clients yet */
+	Pending = "Pending",
+
+	/** Prepared, and may be published */
+	Ready = "Ready"
+}
+
 /** Summary for a particular tool */
 export type GetToolSummaryResponse = {
 
@@ -5406,6 +5415,9 @@ export type GetToolDeploymentResponse = {
 	duration: any;
 	refName: string;
 	locator: any;
+
+	/** Preparation state. Absent from servers which predate preparation, whose deployments are always ready. */
+	preparation?: ToolDeploymentPreparation;
 }
 
 export type GetToolResponse = {

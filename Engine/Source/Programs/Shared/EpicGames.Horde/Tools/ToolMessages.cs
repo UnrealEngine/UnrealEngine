@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.Text.Json.Serialization;
 using EpicGames.Horde.Storage;
 
 namespace EpicGames.Horde.Tools
@@ -64,7 +65,15 @@ namespace EpicGames.Horde.Tools
 	/// <param name="Duration">Length of time over which to make the deployment</param>
 	/// <param name="RefName">Reference to the deployment data</param>
 	/// <param name="Locator">Reference to this tool in Horde Storage</param>
-	public record GetToolDeploymentResponse(ToolDeploymentId Id, string Version, ToolDeploymentState State, double Progress, DateTime? StartedAt, TimeSpan Duration, RefName RefName, BlobLocator Locator);
+	/// <param name="Preparation">Whether the deployment has finished preparing and can be published. Null from servers which predate preparation, whose deployments are always ready.</param>
+	public record GetToolDeploymentResponse(ToolDeploymentId Id, string Version, ToolDeploymentState State, double Progress, DateTime? StartedAt, TimeSpan Duration, RefName RefName, BlobLocator Locator, ToolDeploymentPreparation? Preparation = null)
+	{
+		/// <summary>
+		/// Whether this deployment has finished preparing, and may be published to clients
+		/// </summary>
+		[JsonIgnore]
+		public bool IsReady => (Preparation ?? ToolDeploymentPreparation.Ready) == ToolDeploymentPreparation.Ready;
+	}
 
 	/// <summary>
 	/// Request for creating a new deployment
@@ -105,6 +114,24 @@ namespace EpicGames.Horde.Tools
 		/// The deployment has been cancelled.
 		/// </summary>
 		Cancelled,
+	}
+
+	/// <summary>
+	/// Whether a deployment has finished the work needed before it can be published. This is separate from
+	/// <see cref="ToolDeploymentState"/>, which describes the rollout of a deployment once it is ready.
+	/// </summary>
+	public enum ToolDeploymentPreparation
+	{
+		/// <summary>
+		/// The deployment was accepted, and is waiting for its archive to be built. It is not visible to clients
+		/// selecting a deployment to download. Failed attempts are retried with a backoff.
+		/// </summary>
+		Pending,
+
+		/// <summary>
+		/// The deployment is prepared and may be published
+		/// </summary>
+		Ready,
 	}
 
 	/// <summary>
@@ -151,7 +178,7 @@ namespace EpicGames.Horde.Tools
 		Zip = 0,
 
 		/// <summary>
-		/// Zstd-compressed tar archive. Assembled once when the deployment is created, so it can be served
+		/// Zstd-compressed tar archive. Assembled once before the deployment is published, so it can be served
 		/// directly from the storage backend. Extracts with a standard 'tar --zstd -xf' and can be streamed
 		/// straight into an extractor while it downloads.
 		/// </summary>

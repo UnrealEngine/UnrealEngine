@@ -7,7 +7,7 @@ import { observer } from "mobx-react-lite";
 import moment from "moment";
 import { useState } from "react";
 import backend from "../../backend";
-import { GetToolDeploymentResponse, GetToolResponse, GetToolSummaryResponse, ToolDeploymentState, UpdateDeploymentRequest } from "../../backend/Api";
+import { GetToolDeploymentResponse, GetToolResponse, GetToolSummaryResponse, ToolDeploymentPreparation, ToolDeploymentState, UpdateDeploymentRequest } from "../../backend/Api";
 import dashboard from "../../backend/Dashboard";
 import { PollBase } from "../../backend/PollBase";
 import { getHordeStyling } from "../../styles/Styles";
@@ -52,6 +52,8 @@ class ToolHandler extends PollBase {
 type DeploymentItem = {
    deploy: GetToolDeploymentResponse;
 }
+
+const isReady = (deploy: GetToolDeploymentResponse) => (deploy.preparation ?? ToolDeploymentPreparation.Ready) === ToolDeploymentPreparation.Ready;
 
 const ActionConfirmation: React.FC<{ handler: ToolHandler, request: UpdateDeploymentRequest, text: string, actionName: string, deployment: GetToolDeploymentResponse, onClose: () => void }> = observer(({ handler, request, text, actionName, deployment, onClose }) => {
 
@@ -174,7 +176,7 @@ const ToolManagementInner: React.FC<{ handler: ToolHandler }> = observer(({ hand
    const renderProgress = (item: DeploymentItem) => {
 
       const active = item.deploy.state === ToolDeploymentState.Active;
-      if (active || item.deploy.progress >= 1) {
+      if (active || item.deploy.progress >= 1 || !isReady(item.deploy)) {
          return null;
       }
 
@@ -188,6 +190,7 @@ const ToolManagementInner: React.FC<{ handler: ToolHandler }> = observer(({ hand
 
       const current = item.deploy.id === handler.currentDeployment?.id;
       const active = item.deploy.state === ToolDeploymentState.Active;
+      const ready = isReady(item.deploy);
       const disabled = !dashboard.development;
 
       const actionProps: IContextualMenuProps = {
@@ -195,7 +198,7 @@ const ToolManagementInner: React.FC<{ handler: ToolHandler }> = observer(({ hand
             {
                key: 'manage_current',
                text: 'Set Current',
-               disabled: current || active || disabled,
+               disabled: current || active || !ready || disabled,
                onClick: () => {
                   setActionState({ update: { state: ToolDeploymentState.Active }, text: `Set **${item.deploy.version}** Current?`, actionName: "Set Current", deployment: item.deploy })
                }
@@ -236,6 +239,10 @@ const ToolManagementInner: React.FC<{ handler: ToolHandler }> = observer(({ hand
 
       if (item.deploy.progress < 1.0) {
          state = "Deploying"
+      }
+
+      if (item.deploy.preparation === ToolDeploymentPreparation.Pending) {
+         state = "Preparing";
       }
 
       return <Stack style={{ width: 96 }} horizontalAlign="center"><Text style={{ fontWeight: state === "Current" ? 600 : undefined }}>{state}</Text></Stack>
