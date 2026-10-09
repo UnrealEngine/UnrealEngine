@@ -4218,13 +4218,18 @@ void UMovieSceneControlRigParameterSection::FixRotationWinding(const FName& Cont
 				int32 NumKeys = FloatChannels[RealIndex]->GetNumKeys();
 				bool bDidFrame = false;
 				float PrevVal = 0.0f;
+				FFrameNumber PrevFrame;
+				// 1-tick pairs are only skipped when a tick is shorter than a display frame.
+				const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+				const bool bSkipOneTickPairs = MovieScene && MovieScene->GetTickResolution().AsDecimal() > MovieScene->GetDisplayRate().AsDecimal();
 				for (int32 KeyIndex = 0; KeyIndex < NumKeys; ++KeyIndex)
 				{
 					const FFrameNumber Frame = FloatChannels[RealIndex]->GetData().GetTimes()[KeyIndex];
 					if (Frame >= StartFrame && Frame <= EndFrame)
 					{
 						FMovieSceneFloatValue Val = FloatChannels[RealIndex]->GetData().GetValues()[KeyIndex];
-						if (bDidFrame == true)
+						// Wind against the previous key, unless it is only 1 tick away (start fresh there).
+						if (bDidFrame == true && (!bSkipOneTickPairs || (Frame - PrevFrame).Value > 1))
 						{
 							FMath::WindRelativeAnglesDegrees(PrevVal, Val.Value);
 							FloatChannels[RealIndex]->GetData().GetValues()[KeyIndex].Value = Val.Value;
@@ -4234,6 +4239,7 @@ void UMovieSceneControlRigParameterSection::FixRotationWinding(const FName& Cont
 							bDidFrame = true;
 						}
 						PrevVal = Val.Value;
+						PrevFrame = Frame;
 					}
 					
 				}

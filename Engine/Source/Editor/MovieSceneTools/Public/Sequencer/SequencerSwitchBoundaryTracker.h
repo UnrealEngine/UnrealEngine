@@ -84,6 +84,19 @@ MOVIESCENETOOLS_API void RelocateSweptSwitchBoundaryPair(
 	const FSwitchBoundaryPairValues& InCarriedPair,
 	TFunctionRef<void(const TArray<FFrameNumber>& InFlipFrames)> InReexpressFlippedFrames);
 
+/** True when the section's tick resolution is finer than its display rate (a 1-tick gap is sub-frame). */
+MOVIESCENETOOLS_API bool IsSwitchBoundaryTickShorterThanFrame(const UMovieSceneSection* InSection);
+
+/**
+ * Winds the rotation keys in [InLo, InHi] against the key before them, then applies the shift given to the last key in range
+ * to the following stretch. A key 1 sub-frame tick after the previous one starts fresh. Returns true if any value changed.
+ */
+MOVIESCENETOOLS_API bool WindSwitchBoundaryRotation(
+	const UMovieSceneSection* InSection,
+	const TArray<FMovieSceneFloatChannel*>& InFloatRotationChannels,
+	const TArray<FMovieSceneDoubleChannel*>& InDoubleRotationChannels,
+	FFrameNumber InLo, FFrameNumber InHi);
+
 /**
  * Per-subsystem adapter that teaches the generic tracker how to discover boundaries and react to edits. One
  * concrete adapter exists per switch subsystem: constraints (MovieSceneTools) and Control Rig spaces (ControlRigEditor).

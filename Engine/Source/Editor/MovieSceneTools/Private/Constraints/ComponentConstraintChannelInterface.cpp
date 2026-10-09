@@ -313,6 +313,7 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 						const TRange<FFrameNumber> WindRange(FMath::Min(FramesToCompensate[0], *Time - 1), FramesToCompensate.Last());
 						TArray<FFrameNumber> KeyTimes;
 						TArray<FKeyHandle> KeyHandles;
+						const bool bSkipOneTickPairs = IsSwitchBoundaryTickShorterThanFrame(TransformSection);
 						for (int32 RotChannel = ChannelIndex + 3; RotChannel <= ChannelIndex + 5; ++RotChannel)
 						{
 							if (!DoubleChannels.IsValidIndex(RotChannel) || DoubleChannels[RotChannel] == nullptr)
@@ -326,6 +327,11 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 							TArrayView<FMovieSceneDoubleValue> Values = ChannelData.GetValues();
 							for (int32 KeyIndex = 0; KeyIndex + 1 < KeyTimes.Num(); ++KeyIndex)
 							{
+								// Skip winding a key that is only 1 tick after the previous one (start fresh there).
+								if (bSkipOneTickPairs && (KeyTimes[KeyIndex + 1] - KeyTimes[KeyIndex]).Value <= 1)
+								{
+									continue;
+								}
 								const int32 ValueIndex     = ChannelData.GetIndex(KeyHandles[KeyIndex]);
 								const int32 NextValueIndex = ChannelData.GetIndex(KeyHandles[KeyIndex + 1]);
 								if (!Values.IsValidIndex(ValueIndex) || !Values.IsValidIndex(NextValueIndex))

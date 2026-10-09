@@ -2,6 +2,7 @@
 
 #include "Sequencer/SequencerSwitchBoundaryTracker.h"
 
+#include "Algo/BinarySearch.h"
 #include "Channels/MovieSceneChannel.h"
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneChannelEditorData.h"
@@ -17,6 +18,7 @@
 #include "CurveModel.h"
 #include "Editor.h"
 #include "ISequencer.h"
+#include "MovieScene.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSignedObject.h"
 #include "MVVM/CurveEditorExtension.h"
@@ -288,6 +290,72 @@ namespace UE::MovieSceneTools::SwitchBoundaryTrackerPrivate
 		}
 	}
 
+	// Wind one rotation channel's keys in [InLo, InHi] against their predecessor, then carry the shift applied to the last
+	// key in range onto the following stretch (up to the next 1-tick pair) so it meets the range without a jump.
+	template<typename ChannelType>
+	bool WindRotationChannel(ChannelType* InChannel, FFrameNumber InLo, FFrameNumber InHi, bool bSkipOneTickPairs)
+	{
+		if (!InChannel)
+		{
+			return false;
+		}
+		auto Data = InChannel->GetData();
+		const TArrayView<const FFrameNumber> Times = Data.GetTimes();
+		auto Values = Data.GetValues();
+		auto IsOneTickPair = [&Times, bSkipOneTickPairs](int32 Index)
+		{
+			return bSkipOneTickPairs && (Times[Index] - Times[Index - 1]).Value <= 1;
+		};
+
+		bool bChanged = false;
+		decltype(Values[0].Value) LastShift = 0;
+		int32 Index = FMath::Max(Algo::LowerBound(Times, InLo), 1);
+		for (; Index < Times.Num() && Times[Index] <= InHi; ++Index)
+		{
+			LastShift = 0;
+			// A key 1 tick after the previous one starts fresh.
+			if (IsOneTickPair(Index))
+			{
+				continue;
+			}
+			auto Wound = Values[Index].Value;
+			FMath::WindRelativeAnglesDegrees(Values[Index - 1].Value, Wound);
+			LastShift = Wound - Values[Index].Value;
+			bChanged |= LastShift != 0;
+			Values[Index].Value = Wound;
+		}
+
+		// Shift the stretch after the range by the same amount (keeps its authored deltas).
+		if (LastShift != 0)
+		{
+			for (int32 Shift = Index; Shift < Times.Num() && !IsOneTickPair(Shift); ++Shift)
+			{
+				Values[Shift].Value += LastShift;
+			}
+		}
+		return bChanged;
+	}
+}
+
+bool IsSwitchBoundaryTickShorterThanFrame(const UMovieSceneSection* InSection)
+{
+	const UMovieScene* MovieScene = InSection ? InSection->GetTypedOuter<UMovieScene>() : nullptr;
+	return MovieScene && MovieScene->GetTickResolution().AsDecimal() > MovieScene->GetDisplayRate().AsDecimal();
+}
+
+bool WindSwitchBoundaryRotation(
+	const UMovieSceneSection* InSection,
+	const TArray<FMovieSceneFloatChannel*>& InFloatRotationChannels,
+	const TArray<FMovieSceneDoubleChannel*>& InDoubleRotationChannels,
+	FFrameNumber InLo, FFrameNumber InHi)
+{
+	using namespace UE::MovieSceneTools::SwitchBoundaryTrackerPrivate;
+
+	const bool bSkipOneTickPairs = IsSwitchBoundaryTickShorterThanFrame(InSection);
+	bool bChanged = false;
+	for (FMovieSceneFloatChannel* Channel : InFloatRotationChannels) { bChanged |= WindRotationChannel(Channel, InLo, InHi, bSkipOneTickPairs); }
+	for (FMovieSceneDoubleChannel* Channel : InDoubleRotationChannels) { bChanged |= WindRotationChannel(Channel, InLo, InHi, bSkipOneTickPairs); }
+	return bChanged;
 }
 
 void RelocateSweptSwitchBoundaryPair(

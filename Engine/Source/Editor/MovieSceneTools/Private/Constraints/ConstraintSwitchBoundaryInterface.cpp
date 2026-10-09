@@ -3,6 +3,8 @@
 #include "Constraints/ConstraintSwitchBoundaryInterface.h"
 
 #include "Channels/MovieSceneChannelData.h"
+#include "Channels/MovieSceneChannelEditorData.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "ConstraintChannel.h"
@@ -19,6 +21,32 @@ namespace
 	FMovieSceneConstraintChannel* AsActiveChannel(const FSwitchBoundaryChannel& InBoundary)
 	{
 		return static_cast<FMovieSceneConstraintChannel*>(InBoundary.SwitchChannel);
+	}
+
+	// Pick the rotation channels by metadata name: "Rotation.X" (actors) or "<Control>.Rotation.X/Roll" (Control Rig).
+	template<typename ChannelType>
+	TArray<ChannelType*> FilterRotationChannels(const UMovieSceneSection* InSection, const TArray<ChannelType*>& InChannels)
+	{
+		TArray<ChannelType*> Rotation;
+		const FMovieSceneChannelProxy& Proxy = InSection->GetChannelProxy();
+		const TArrayView<const FMovieSceneChannelMetaData> MetaData = Proxy.GetMetaData<ChannelType>();
+		const FName ChannelTypeName = ChannelType::StaticStruct()->GetFName();
+		for (ChannelType* Channel : InChannels)
+		{
+			const int32 Index = Channel ? Proxy.FindIndex(ChannelTypeName, Channel) : INDEX_NONE;
+			if (!MetaData.IsValidIndex(Index))
+			{
+				continue;
+			}
+			// The segment before the axis name must be "Rotation".
+			TArray<FString> Segments;
+			MetaData[Index].Name.ToString().ParseIntoArray(Segments, TEXT("."));
+			if (Segments.Num() >= 2 && Segments[Segments.Num() - 2] == TEXT("Rotation"))
+			{
+				Rotation.Add(Channel);
+			}
+		}
+		return Rotation;
 	}
 
 	UTickableTransformConstraint* ResolveConstraint(const FSwitchBoundaryChannel& InBoundary)
@@ -610,8 +638,18 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 		}
 	}
 
+	// Wind the rotation channels over the touched range.
+	bool bWound = false;
+	{
+		const TArray<FMovieSceneFloatChannel*> FloatRotation = FilterRotationChannels(Section, FloatChannels);
+		const TArray<FMovieSceneDoubleChannel*> DoubleRotation = FilterRotationChannels(Section, DoubleChannels);
+		const FFrameNumber Lo = FMath::Min3(InDragStartFrame, InOldFrame, InNewFrame) - 1;
+		const FFrameNumber Hi = FMath::Max3(InDragStartFrame, InOldFrame, InNewFrame);
+		bWound = WindSwitchBoundaryRotation(Section, FloatRotation, DoubleRotation, Lo, Hi);
+	}
+
 	// Re-solve tangents on every channel we rewrote.
-	if (DeferredFrames.Num() > 0 || HoldMode == 2 || HoldMode == 3)
+	if (DeferredFrames.Num() > 0 || HoldMode == 2 || HoldMode == 3 || bWound)
 	{
 		for (FMovieSceneFloatChannel* Channel : FloatChannels) { if (Channel) { Channel->AutoSetTangents(); } }
 		for (FMovieSceneDoubleChannel* Channel : DoubleChannels) { if (Channel) { Channel->AutoSetTangents(); } }
