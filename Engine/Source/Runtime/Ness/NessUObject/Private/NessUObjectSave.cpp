@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessBuildSchema.h"
+#include "NessDeclareMember.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessUeCoreBindings.h"
+#include "NessVisitDeclaration.h"
 #include "NessWrite.h"
 #include "Serialization/BufferWriter.h"
 #include "StructUtils/PropertyBag.h"
@@ -81,6 +83,68 @@ void FInstancedStructTypeHandleBinding::SaveCustom(FMemberBuilder& Dst, const vo
 bool FInstancedStructTypeHandleBinding::DiffCustom(const void* A, const void* B, const FBindContext&) const
 {
 	return *static_cast<const UScriptStruct* const*>(A) != *static_cast<const UScriptStruct* const*>(B);
+}
+
+const TSet<FBindId>& FUnsupportedStructCache::GetUnsupportedStructs(FBindId Id)
+{
+	if (const TSet<FBindId>* Found = Unsupported.Find(Id))
+	{
+		return *Found;
+	}
+
+	TSet<FBindId> Out;
+	TSet<FBindId> Visited;
+	Collect(Id, Out, Visited);
+	return Unsupported.Add(Id, MoveTemp(Out));
+}
+
+void FUnsupportedStructCache::Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBindId>& Visited)
+{
+	bool bAlreadyVisited = false;
+	Visited.Add(Id, &bAlreadyVisited);
+	if (bAlreadyVisited)
+	{
+		return;
+	}
+
+	if (const TSet<FBindId>* Found = Unsupported.Find(Id))
+	{
+		Out.Append(*Found);
+		return;
+	}
+
+	if (UnsupportedStructs.Contains(Id))
+	{
+		Out.Add(Id);
+	}
+
+	TConstArrayView<FInnerStruct> LoweredInners;
+	const FStructDeclaration* Declaration = Customs.FindStruct(Id, /* out */ LoweredInners)
+		? Customs.FindDeclaration(Id)
+		: Schemas.FindDeclaration(Id);
+	if (!Declaration)
+	{
+		return;
+	}
+
+	// Declared struct ids are bound under the same index, except lowered ids that custom bindings list in LoweredInners
+	FDeclarationVisitor It(*Declaration);
+	if (FOptionalDeclId Super = It.GetSuper())
+	{
+		Collect(UpCast(Super.Get()), Out, Visited);
+	}
+	while (It.HasMore())
+	{
+		const FMemberDeclaration Member = It.GrabMember();
+		if (Member.InnermostId && Member.GetInnermostType().IsStruct())
+		{
+			Collect(Member.InnermostId.Get().AsStructBindId(), Out, Visited);
+		}
+	}
+	for (const FInnerStruct& Inner : LoweredInners)
+	{
+		Collect(Inner.Id, Out, Visited);
+	}
 }
 
 FBatchSaver::~FBatchSaver() = default;

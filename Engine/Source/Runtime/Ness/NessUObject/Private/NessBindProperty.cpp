@@ -66,8 +66,6 @@ public:
 	// Only true for noexport UScriptStruct with STRUCT_Immutable | STRUCT_Atomic flags
 	bool											IsDense() { return Occupancy == EMemberPresence::RequireAll; }
 
-	const TSet<FBindId>&							GetDirectStructDependencies() const { return DirectStructDependencies; }
-
 private:
 	const FBindId									Owner;
 	FOptionalDeclId									Super;
@@ -77,7 +75,6 @@ private:
 	TArray<FMemberBinding, TInlineAllocator<64>>	Members;
 	TArray<FMemberSpec, TInlineAllocator<64>>		Specs;
 	TArray<EPropertyFlags, TInlineAllocator<64>>	MemberFlags;
-	TSet<FBindId>									DirectStructDependencies;
 
 	// BPVM only?
 	const FName										VerseFunctionProperty{"VerseFunctionProperty"};
@@ -129,7 +126,6 @@ private:
 	{
 		const FType Type = IndexType(GetEffectiveStruct(Struct));
 		const FBindId BindId = GUE.Names.IndexBindId(Type);
-		DirectStructDependencies.Add(BindId);
 		return BindAsStruct(Property, BindId);
 	}
 
@@ -352,8 +348,6 @@ void FPropertyBinder::BindSuper(FDeclId SuperId)
 	Member.InnermostType = SuperStructBindType;
 	Member.InnermostId = FInnerId(SuperId);
 	Members.Emplace(Member);
-
-	DirectStructDependencies.Add(UpCast(SuperId));
 }
 
 void FPropertyBinder::BindMember(FProperty* Property)
@@ -382,7 +376,7 @@ inline void BindMembers(FPropertyBinder& Out, const UStruct* Struct)
 	}
 }
 
-TSet<FBindId> BindStructMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperId, TConstArrayView<const UStruct*> StructsToWalk)
+void BindMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperId, TConstArrayView<const UStruct*> StructsToWalk)
 {
 	FPropertyBinder Binder(Id, Occupancy);
 	if (SuperId)
@@ -396,8 +390,6 @@ TSet<FBindId> BindStructMembers(FBindId Id, EMemberPresence Occupancy, FOptional
 
 	GUE.Schemas.BindStruct(Id, Binder.GetMembers(), Binder.Declare());
 	GUE.Metadatas.BindMetadata(Id, Binder.GetMembersFlags());
-
-	return Binder.GetDirectStructDependencies();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

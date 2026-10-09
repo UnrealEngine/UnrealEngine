@@ -18,26 +18,6 @@ namespace UE::Ness
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-using FReverseDependencies = TMap<FBindId, TSet<FBindId>>;
-
-struct FStructSupport
-{
-	void					ClassifyBoundStruct(FBindId Id, const UStruct* Struct, const TSet<FBindId>& Dependencies, FReverseDependencies* ReverseDependencies);
-	void					ComputeUnsupportedStructs(const FReverseDependencies& ReverseDependencies);
-
-	bool					IsUnsupported(FBindId Id) const		{ return UnsupportedStructs.Contains(Id); }
-	const TSet<FBindId>*	FindUnsupported(FBindId Id) const	{ return UnsupportedStructs.Find(Id); }
-
-private:
-	bool					IsSupportedStruct(const UStruct* Struct) const;
-	void					ComputeUnsupportedStruct(FBindId Id, const TSet<FBindId>& DirectDependencies);
-
-	// Struct bind id -> set of unsupported struct bind ids it transitively contains.
-	TMap<FBindId, TSet<FBindId>>	UnsupportedStructs;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
 FGlobals::FGlobals()
 : Scopes(Names)
 , EnumIds(Scopes, Names)
@@ -53,7 +33,6 @@ FGlobals::FGlobals()
 , Metadatas(FDebugIds(Names))
 , Customs(FDebugIds(Names))
 , Factories(MakeUnique<FPropertyBindingFactories>())
-, StructSupport(MakeUnique<FStructSupport>())
 {}
 
 FGlobals::~FGlobals() = default;
@@ -275,98 +254,18 @@ static bool ShouldBindStructSchema(const UStruct* Struct)
 	return true;
 }
 
-bool FStructSupport::IsSupportedStruct(const UStruct* Struct) const
+static bool IsUnsupported(const UStruct* Struct)
 {
 	if (!Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
 	{
 		// todo: eventually we need something for UClass with custom serializer
-		return true;
+		return false;
 	}
 
 	const UScriptStruct* ScriptStruct = static_cast<const UScriptStruct*>(Struct);
 	const UScriptStruct::ICppStructOps* CppStructOps = ScriptStruct->GetCppStructOps();
 
-	return !CppStructOps || CppStructOps->IsNessCompatible();
-}
-
-void FStructSupport::ComputeUnsupportedStruct(FBindId Id, const TSet<FBindId>& DirectDependencies)
-{
-	TSet<FBindId> ComputedUnsupportedDependencies;
-	for (FBindId Dependency : DirectDependencies)
-	{
-		if (const TSet<FBindId>* UnsupportedDependencies = UnsupportedStructs.Find(Dependency))
-		{
-			ComputedUnsupportedDependencies.Append(*UnsupportedDependencies);
-		}
-	}
-
-	if (!ComputedUnsupportedDependencies.IsEmpty())
-	{
-		UnsupportedStructs.Add(Id, MoveTemp(ComputedUnsupportedDependencies));
-	}
-}
-
-void FStructSupport::ClassifyBoundStruct(FBindId Id, const UStruct* Struct, const TSet<FBindId>& Dependencies, FReverseDependencies* ReverseDependencies)
-{
-	if (!IsSupportedStruct(Struct))
-	{
-		UnsupportedStructs.Add(Id, TSet<FBindId>{ Id });
-		return;
-	}
-
-	if (ReverseDependencies)
-	{
-		for (FBindId Dependency : Dependencies)
-		{
-			ReverseDependencies->FindOrAdd(Dependency).Add(Id);
-		}
-	}
-	else
-	{
-		ComputeUnsupportedStruct(Id, Dependencies);
-	}
-}
-
-void FStructSupport::ComputeUnsupportedStructs(const FReverseDependencies& ReverseDependencies)
-{
-	TArray<FBindId> UnsupportedStructsToProcess;
-	UnsupportedStructs.GetKeys(UnsupportedStructsToProcess);
-
-	while (!UnsupportedStructsToProcess.IsEmpty())
-	{
-		const FBindId UnsupportedStruct = UnsupportedStructsToProcess.Pop(EAllowShrinking::No);
-		// Copy before touching the map below - FindOrAdd may rehash and invalidate a held reference.
-		const TSet<FBindId> UnsupportedDependencies = *UnsupportedStructs.Find(UnsupportedStruct);
-		const TSet<FBindId>* DependentIds = ReverseDependencies.Find(UnsupportedStruct);
-
-		if (!DependentIds)
-		{
-			continue;
-		}
-
-		for (FBindId Dependent : *DependentIds)
-		{
-			TSet<FBindId>& ComputedUnsupportedDependencies = UnsupportedStructs.FindOrAdd(Dependent);
-			const int32 PreviousNum = ComputedUnsupportedDependencies.Num();
-			ComputedUnsupportedDependencies.Append(UnsupportedDependencies);
-
-			if (ComputedUnsupportedDependencies.Num() != PreviousNum)
-			{
-				UnsupportedStructsToProcess.Add(Dependent);
-			}
-		}
-	}
-}
-
-// FStructSupport accessors for other translation units (the type is only complete in this file).
-bool IsUnsupportedStruct(FBindId Id)
-{
-	return GUE.StructSupport->IsUnsupported(Id);
-}
-
-const TSet<FBindId>* FindUnsupportedStructs(FBindId Id)
-{
-	return GUE.StructSupport->FindUnsupported(Id);
+	return CppStructOps && !CppStructOps->IsNessCompatible();
 }
 
 bool ShouldSavePartialExports()
@@ -378,7 +277,7 @@ bool ShouldSavePartialExports()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-static bool BindStructSchema(FBindId Id, const UStruct* Struct, FReverseDependencies* ReverseDependencies)
+bool BindStructSchema(FBindId Id, const UStruct* Struct)
 {
 #if DO_CHECK
 	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
@@ -417,24 +316,20 @@ static bool BindStructSchema(FBindId Id, const UStruct* Struct, FReverseDependen
 	}
 	StructsToWalk.Add(Struct);
 
-	TSet<FBindId> DirectStructDependencies = BindStructMembers(Id, Occupancy, SuperId, StructsToWalk);
+	BindMembers(Id, Occupancy, SuperId, StructsToWalk);
 
 	GUE.DynamicIds.AddStruct(Struct, Id);
 
-	GUE.StructSupport->ClassifyBoundStruct(Id, Struct, DirectStructDependencies, ReverseDependencies);
+	if (IsUnsupported(Struct))
+	{
+		GUE.UnsupportedStructs.Add(Id);
+	}
 
 	return true;
 }
 
-bool BindStructSchema(FBindId Id, const UStruct* Struct)
-{
-	return BindStructSchema(Id, Struct, nullptr);
-}
-
 void BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const UStruct*>& OutBoundStructs)
 {
-	FReverseDependencies ReverseDependencies;
-
 	for (const UStruct* Struct : NewStructs)
 	{
 		FType Type = IndexType(Struct);
@@ -447,17 +342,12 @@ void BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const USt
 			DropStruct(BindId, Struct);
 		}
 
-		if (BindStructSchema(BindId, Struct, &ReverseDependencies))
+		if (BindStructSchema(BindId, Struct))
 		{
 			OutBoundStructs.Add(Struct);
 		}
 
 		GUE.Factories->BindScratch.Reset();
-	}
-
-	if (ReverseDependencies.Num())
-	{
-		GUE.StructSupport->ComputeUnsupportedStructs(ReverseDependencies);
 	}
 
 	GUE.Factories->BindScratch.Empty();

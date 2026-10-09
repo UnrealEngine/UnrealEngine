@@ -940,9 +940,7 @@ static UPackage* UnpinPackage(UPackage* Package)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool					IsUnsupportedStruct(FBindId Id);
-bool					ShouldSavePartialExports();
-const TSet<FBindId>*	FindUnsupportedStructs(FBindId Id);
+bool	ShouldSavePartialExports();
 
 // Report of the exports the Ness save skips: objects of classes with no schema binding
 // (chain has no bindable content), and also objects whose effective class
@@ -961,27 +959,26 @@ struct FSaveSkipReport
 	int32								NumPropertyLessObjects = 0;
 };
 
-static void ReportUnsupportedStructSkip(FBindId Id, const UObject* Object, FSaveSkipReport& Report)
+static void ReportUnsupportedStructSkip(const TSet<FBindId>& UnsupportedStructs, const UObject* Object, FSaveSkipReport& Report)
 {
 	++Report.NumSkippedObjects;
 
-	if (const TSet<FBindId>* UnsupportedStructs = FindUnsupportedStructs(Id))
+	for (FBindId Struct : UnsupportedStructs)
 	{
-		for (FBindId Struct : *UnsupportedStructs)
+		int32& Count = Report.StructObjectCounts.FindOrAdd(Struct);
+		if (Count == 0)
 		{
-			int32& Count = Report.StructObjectCounts.FindOrAdd(Struct);
-			if (Count == 0)
-			{
-				Report.StructExampleOwners.Add(Struct, Object->GetPathName());
-			}
-			++Count;
+			Report.StructExampleOwners.Add(Struct, Object->GetPathName());
 		}
+		++Count;
 	}
 }
 
 // Mirrors the CreateUObjectPacket export loop, but only records which exports the save will skip.
 static void ReportSaveSkips(const FLinkerSave& LinkerSave, FSaveSkipReport& Report)
 {
+	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, GUE.Customs, GUE.Schemas);
+
 	SchemaBindPendingDataDefinedTypes();
 
 	for (const FObjectExport& Export : LinkerSave.ExportMap)
@@ -1001,10 +998,10 @@ static void ReportSaveSkips(const FLinkerSave& LinkerSave, FSaveSkipReport& Repo
 
 		if (!ShouldSavePartialExports())
 		{
-			FBindId Id = GUE.Names.IndexBindId(IndexType(Class));
-			if (IsUnsupportedStruct(Id))
+			const TSet<FBindId>& UnsupportedStructs = Cache.GetUnsupportedStructs(GUE.Names.IndexBindId(IndexType(Class)));
+			if (!UnsupportedStructs.IsEmpty())
 			{
-				ReportUnsupportedStructSkip(Id, Export.Object, Report);
+				ReportUnsupportedStructSkip(UnsupportedStructs, Export.Object, Report);
 			}
 		}
 	}

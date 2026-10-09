@@ -84,7 +84,7 @@ inline ELeafWidth WidthOfEnum(const UEnum* Enum)
 
 bool			ShouldBind(const FProperty* Property);
 
-TSet<FBindId>	BindStructMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperId, TConstArrayView<const UStruct*> StructsToWalk);
+void			BindMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperId, TConstArrayView<const UStruct*> StructsToWalk);
 
 void			UnbindMembers(const FSchemaBinding& Schema, const FStructDeclaration& Decl, const UStruct* Struct);
 

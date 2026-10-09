@@ -268,6 +268,15 @@ private:
 	TMap<const UStruct*, FDualStructId> Structs;
 };
 
+struct FUnsupportedStructIds
+{
+	void			Add(FBindId Id)					{ Ids.Add(Id); }
+	bool			Contains(FBindId Id) const		{ return Ids.Contains(Id); }
+
+private:
+	TSet<FBindId>	Ids;
+};
+
 struct FMemberMetadata
 {
 	bool IsValid() const { return !Flags.IsEmpty(); }
@@ -291,7 +300,6 @@ private:
 };
 
 struct FPropertyBindingFactories;
-struct FStructSupport;
 
 struct FGlobals
 {
@@ -316,10 +324,10 @@ struct FGlobals
 	FCustomBindingsBottom		Customs;
 	FDefaultStructs				Defaults;
 	FDynamicIds					DynamicIds;
+	FUnsupportedStructIds		UnsupportedStructs;
 	//Upgrade::FHistory			Upgrades;
 
 	TUniquePtr<FPropertyBindingFactories>	Factories;
-	TUniquePtr<FStructSupport>				StructSupport;
 };
 UE_API extern FGlobals GUE;
 

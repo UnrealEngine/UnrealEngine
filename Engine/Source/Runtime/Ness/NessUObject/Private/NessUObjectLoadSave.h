@@ -23,6 +23,7 @@ namespace UE::Ness
 {
 
 class FSensitiveName;
+struct FUnsupportedStructIds;
 class FUObjectPacket;
 class FUObjectPacketBuilder;
 class FWriter;
@@ -83,6 +84,28 @@ struct FInstancedStructTypeHandleBinding : ICustomBinding
 	void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline, const FSaveContext& Ctx) override;
 	void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override;
 	bool DiffCustom(const void* A, const void* B, const FBindContext&) const override;
+};
+
+
+////////////////////////////////////////////////////////////////////////////////
+// Finds the unsupported structs each struct transitively reaches through its static declaration members, caching each queried struct
+class FUnsupportedStructCache
+{
+public:
+	FUnsupportedStructCache(const FUnsupportedStructIds& InUnsupportedStructs, const FCustomBindings& InCustoms, const FSchemaBindings& InSchemas)
+	: UnsupportedStructs(InUnsupportedStructs), Customs(InCustoms), Schemas(InSchemas)
+	{}
+
+	bool							IsUnsupported(FBindId Id)	{ return !GetUnsupportedStructs(Id).IsEmpty(); }
+	const TSet<FBindId>&			GetUnsupportedStructs(FBindId Id);
+
+private:
+	void							Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBindId>& Visited);
+
+	const FUnsupportedStructIds&	UnsupportedStructs;
+	const FCustomBindings&			Customs;
+	const FSchemaBindings&			Schemas;
+	TMap<FBindId, TSet<FBindId>>	Unsupported;
 };
 
 
