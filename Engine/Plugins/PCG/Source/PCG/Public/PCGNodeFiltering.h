@@ -11,6 +11,7 @@
 class UPCGGraph;
 class UPCGNode;
 class UPCGSettings;
+struct FPCGGraphEditorCustomization;
 
 /**
 * Facade for PCG node filtering & validation queries. Both the editor (palette, paste, node badges) and the graph
@@ -20,7 +21,7 @@ class UPCGSettings;
 * - IsNodeAllowed: may this node exist and execute in the given graph? Intersection of the host environment
 *   restrictions and the graph context restriction profiles (both on FPCGNodeRestrictions).
 * - IsNodeVisible: should this node appear in the palette/context menus? IsNodeAllowed further intersected with the
-*   user-facing graph customization, which is a preference and never invalidates content. Editor-Only.
+*   global class visibility filter and user-facing graph customization. These never invalidate content. Editor-Only.
 */
 namespace PCGNodeFiltering
 {
@@ -69,7 +70,17 @@ namespace PCGNodeFiltering
 	PCG_API bool AreGraphNodesAllowed(const UPCGGraph* InGraph, TArray<FPCGGraphNodeDenial>* OutDenials = nullptr);
 
 #if WITH_EDITOR
-	/** Should a node with these settings appear in the palette/context menus of the given graph? */
-	PCG_API bool IsNodeVisible(TSubclassOf<UPCGSettings> InSettingsClass, const UPCGGraph* InGraph);
+	/** Should a node appear in the palette/context menus? InCustomization overrides the graph's customization when provided. */
+	PCG_API bool IsNodeVisible(TSubclassOf<UPCGSettings> InSettingsClass, const UPCGGraph* InGraph, const FPCGGraphEditorCustomization* InCustomization = nullptr);
+
+	/**
+	* Batch equivalent of IsNodeVisible. Entries already false are left untouched. InOutVisible must have the same size
+	* as InSettingsClasses. InCustomization overrides the graph's customization when provided.
+	*/
+	PCG_API void FilterVisibleNodeClasses(
+		TConstArrayView<UClass*> InSettingsClasses,
+		const UPCGGraph* InGraph,
+		TArrayView<bool> InOutVisible,
+		const FPCGGraphEditorCustomization* InCustomization = nullptr);
 #endif
 }

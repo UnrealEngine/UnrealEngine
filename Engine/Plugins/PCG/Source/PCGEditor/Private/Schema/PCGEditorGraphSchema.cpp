@@ -152,42 +152,27 @@ bool FPCGActionsFilter::Accepts(TSubclassOf<UPCGSettings> InSettingsClass) const
 		return true;
 	}
 
-	// User level: schema-provided customization (which can differ from the graph's own customization in derived editors).
-	if (Customization.FiltersSettings() && Customization.FilterSettings(InSettingsClass))
-	{
-		return false;
-	}
-
-	// Context + hard restriction levels filtered through the node restrictions 
 	const UPCGGraph* PCGGraph = Graph ? Graph->GetPCGGraph() : nullptr;
-	return PCGNodeFiltering::IsNodeAllowed(InSettingsClass, PCGGraph);
+	return PCGNodeFiltering::IsNodeVisible(InSettingsClass, PCGGraph, &Customization);
 }
 
 void FPCGActionsFilter::FilterAcceptedClasses(TArray<UClass*>& InOutSettingsClasses) const
 {
-	// User level: schema-provided customization (which can differ from the graph's own customization in derived editors).
-	if (Customization.FiltersSettings())
-	{
-		InOutSettingsClasses.RemoveAll([this](UClass* InSettingsClass) { return Customization.FilterSettings(InSettingsClass); });
-	}
-
 	if (InOutSettingsClasses.IsEmpty())
 	{
 		return;
 	}
 
-	// // Context + hard restriction levels filtered through the node restrictions, batched so host filter delegates run once for the whole palette.
-	const TArray<const UClass*> ConstSettingsClasses(InOutSettingsClasses.GetData(), InOutSettingsClasses.Num());
-	TArray<bool> AllowedMask;
-	AllowedMask.Init(true, InOutSettingsClasses.Num());
+	TArray<bool> VisibleMask;
+	VisibleMask.Init(true, InOutSettingsClasses.Num());
 
 	const UPCGGraph* PCGGraph = Graph ? Graph->GetPCGGraph() : nullptr;
-	PCGNodeFiltering::FilterAllowedNodeClasses(ConstSettingsClasses, PCGGraph, AllowedMask);
+	PCGNodeFiltering::FilterVisibleNodeClasses(InOutSettingsClasses, PCGGraph, VisibleMask, &Customization);
 
 	int32 WriteIndex = 0;
 	for (int32 ReadIndex = 0; ReadIndex < InOutSettingsClasses.Num(); ++ReadIndex)
 	{
-		if (AllowedMask[ReadIndex])
+		if (VisibleMask[ReadIndex])
 		{
 			InOutSettingsClasses[WriteIndex++] = InOutSettingsClasses[ReadIndex];
 		}

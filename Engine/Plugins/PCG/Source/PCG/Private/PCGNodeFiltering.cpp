@@ -9,6 +9,15 @@
 
 #include "Algo/AllOf.h"
 
+#if WITH_EDITOR
+#include "Editor/PCGGraphCustomization.h"
+
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
+#include "Modules/ModuleManager.h"
+#include "Templates/SharedPointer.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "PCGNodeFiltering"
 
 namespace PCGNodeFiltering
@@ -227,24 +236,71 @@ bool AreGraphNodesAllowed(const UPCGGraph* InGraph, TArray<FPCGGraphNodeDenial>*
 }
 
 #if WITH_EDITOR
-bool IsNodeVisible(TSubclassOf<UPCGSettings> InSettingsClass, const UPCGGraph* InGraph)
+bool IsNodeVisible(TSubclassOf<UPCGSettings> InSettingsClass, const UPCGGraph* InGraph, const FPCGGraphEditorCustomization* InCustomization)
 {
 	if (!IsNodeAllowed(InSettingsClass, InGraph))
 	{
 		return false;
 	}
 
-	// User level: the graph customization is a preference and only affects visibility, never content validity.
-	if (InGraph && InSettingsClass)
+	if (!InSettingsClass)
 	{
-		const FPCGGraphEditorCustomization& Customization = InGraph->GraphCustomization;
-		if (Customization.FiltersSettings() && Customization.FilterSettings(InSettingsClass))
+		return true;
+	}
+
+	const FPCGGraphEditorCustomization* Customization = InCustomization ? InCustomization : (InGraph ? &InGraph->GraphCustomization : nullptr);
+	if (Customization && Customization->FiltersSettings() && Customization->FilterSettings(InSettingsClass))
+	{
+		return false;
+	}
+
+	if (FClassViewerModule* ClassViewerModule = FModuleManager::GetModulePtr<FClassViewerModule>("ClassViewer"))
+	{
+		if (const TSharedPtr<IClassViewerFilter>& GlobalClassFilter = ClassViewerModule->GetGlobalClassViewerFilter())
 		{
-			return false;
+			return GlobalClassFilter->IsClassAllowed(FClassViewerInitializationOptions(), InSettingsClass.Get(), ClassViewerModule->CreateFilterFuncs());
 		}
 	}
 
 	return true;
+}
+
+void FilterVisibleNodeClasses(
+	TConstArrayView<UClass*> InSettingsClasses,
+	const UPCGGraph* InGraph,
+	TArrayView<bool> InOutVisible,
+	const FPCGGraphEditorCustomization* InCustomization)
+{
+	const TArray<const UClass*> ConstSettingsClasses(InSettingsClasses.GetData(), InSettingsClasses.Num());
+	FilterAllowedNodeClasses(ConstSettingsClasses, InGraph, InOutVisible);
+
+	const FPCGGraphEditorCustomization* Customization = InCustomization ? InCustomization : (InGraph ? &InGraph->GraphCustomization : nullptr);
+	if (Customization && Customization->FiltersSettings())
+	{
+		for (int32 Index = 0; Index < InSettingsClasses.Num(); ++Index)
+		{
+			if (InOutVisible[Index] && InSettingsClasses[Index] && Customization->FilterSettings(InSettingsClasses[Index]))
+			{
+				InOutVisible[Index] = false;
+			}
+		}
+	}
+
+	if (FClassViewerModule* ClassViewerModule = FModuleManager::GetModulePtr<FClassViewerModule>("ClassViewer"))
+	{
+		if (const TSharedPtr<IClassViewerFilter>& GlobalClassFilter = ClassViewerModule->GetGlobalClassViewerFilter())
+		{
+			const TSharedRef<FClassViewerFilterFuncs> ClassFilterFuncs = ClassViewerModule->CreateFilterFuncs();
+			const FClassViewerInitializationOptions ClassViewerOptions;
+			for (int32 Index = 0; Index < InSettingsClasses.Num(); ++Index)
+			{
+				if (InOutVisible[Index] && InSettingsClasses[Index] && !GlobalClassFilter->IsClassAllowed(ClassViewerOptions, InSettingsClasses[Index], ClassFilterFuncs))
+				{
+					InOutVisible[Index] = false;
+				}
+			}
+		}
+	}
 }
 #endif // WITH_EDITOR
 }
