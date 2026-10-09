@@ -62,6 +62,54 @@
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+namespace NiagaraTypeCustomizationsPrivate
+{
+	// Groups an override toggle with the settings it controls, the settings are only shown while the override is enabled
+	void AddScalabilityOverrideGroup(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, FName OverridePropertyName, TConstArrayView<FName> OverriddenPropertyNames)
+	{
+		TSharedPtr<IPropertyHandle> OverrideProperty = PropertyHandle->GetChildHandle(OverridePropertyName);
+		if (!OverrideProperty.IsValid())
+		{
+			return;
+		}
+
+		// The toggle can't be read with mixed values, so show everything ungrouped rather than dropping the settings
+		bool bOverride = false;
+		if (OverrideProperty->GetValue(bOverride) != FPropertyAccess::Success)
+		{
+			ChildBuilder.AddProperty(OverrideProperty.ToSharedRef());
+			for (FName OverriddenPropertyName : OverriddenPropertyNames)
+			{
+				if (TSharedPtr<IPropertyHandle> OverriddenProperty = PropertyHandle->GetChildHandle(OverriddenPropertyName))
+				{
+					ChildBuilder.AddProperty(OverriddenProperty.ToSharedRef());
+				}
+			}
+			return;
+		}
+
+		TAttribute<EVisibility> OverriddenVisibility = TAttribute<EVisibility>::CreateLambda(
+			[OverrideProperty]()
+			{
+				bool bOverrideEnabled = false;
+				return OverrideProperty->GetValue(bOverrideEnabled) == FPropertyAccess::Success && bOverrideEnabled ? EVisibility::Visible : EVisibility::Collapsed;
+			}
+		);
+
+		IDetailGroup& OverrideGroup = ChildBuilder.AddGroup(OverridePropertyName, OverrideProperty->GetPropertyDisplayName());
+		OverrideGroup.HeaderProperty(OverrideProperty.ToSharedRef());
+		for (FName OverriddenPropertyName : OverriddenPropertyNames)
+		{
+			if (TSharedPtr<IPropertyHandle> OverriddenProperty = PropertyHandle->GetChildHandle(OverriddenPropertyName))
+			{
+				OverrideGroup.AddPropertyRow(OverriddenProperty.ToSharedRef()).Visibility(OverriddenVisibility);
+			}
+		}
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 struct FNiagaraMaterialParameterValueHelper : public TSharedFromThis<FNiagaraMaterialParameterValueHelper>
 {
 	FNiagaraMaterialParameterValueHelper(TSharedPtr<IPropertyHandle> InNamePropertyHandle, TSharedPtr<IPropertyHandle> InValuePropertyHandle, TWeakObjectPtr<UNiagaraRendererProperties> InWeakRenderProperties)
@@ -2680,51 +2728,54 @@ void FNiagaraSystemScalabilityOverrideCustomization::CustomizeHeader(TSharedRef<
 
 void FNiagaraSystemScalabilityOverrideCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
-	auto AddOverrideProperties = [&](FName MainPropertyName, TArray<FName> OverrideProperties)
-	{
-		if (TSharedPtr<IPropertyHandle> MainProperty = PropertyHandle->GetChildHandle(MainPropertyName))
-		{
-			TAttribute<EVisibility> VisibilityAttribute = TAttribute<EVisibility>::CreateLambda([MainProperty]
-			{
-				bool bMainProp = false;
-				if(MainProperty->GetValue(bMainProp) == FPropertyAccess::Success && bMainProp)
-				{
-					return EVisibility::Visible;
-				}
+	using namespace NiagaraTypeCustomizationsPrivate;
 
-				return EVisibility::Collapsed;
-			});
-			
-			bool bMainProp;
-			if (MainProperty->GetValue(bMainProp) == FPropertyAccess::Success)
-			{
-				IDetailGroup& PropGroup = ChildBuilder.AddGroup(MainPropertyName, MainProperty->GetPropertyDisplayName());
-				PropGroup.HeaderProperty(MainProperty.ToSharedRef());
-				for (FName OverridePropName : OverrideProperties)
-				{
-					if (TSharedPtr<IPropertyHandle> OverrideProp = PropertyHandle->GetChildHandle(OverridePropName))
-					{
-						PropGroup.AddPropertyRow(OverrideProp.ToSharedRef())
-						.Visibility(VisibilityAttribute);
-					}
-				}
-			}
-			else
-			{
-				ChildBuilder.AddProperty(MainProperty.ToSharedRef());
-			}
-		}
-	}; 
-	
 	TSharedPtr<IPropertyHandle> PlatformsProperty = PropertyHandle->GetChildHandle(TEXT("Platforms"));
 	ChildBuilder.AddProperty(PlatformsProperty.ToSharedRef());
 
-	AddOverrideProperties(TEXT("bOverrideDistanceSettings"), { TEXT("bCullByDistance"), TEXT("MaxDistance") });
-	AddOverrideProperties(TEXT("bOverrideInstanceCountSettings"), { TEXT("bCullMaxInstanceCount"), TEXT("MaxInstances") });
-	AddOverrideProperties(TEXT("bOverridePerSystemInstanceCountSettings"), { TEXT("bCullPerSystemMaxInstanceCount"), TEXT("MaxSystemInstances") });
-	AddOverrideProperties(TEXT("bOverrideVisibilitySettings"), { TEXT("VisibilityCulling") });
-	AddOverrideProperties(TEXT("bOverrideGlobalBudgetScalingSettings"), { TEXT("BudgetScaling") });
-	AddOverrideProperties(TEXT("bOverrideCullProxySettings"), { TEXT("CullProxyMode"), TEXT("MaxSystemProxies") });
+	AddScalabilityOverrideGroup(PropertyHandle, ChildBuilder, TEXT("bOverrideDistanceSettings"), { TEXT("bCullByDistance"), TEXT("MaxDistance") });
+	AddScalabilityOverrideGroup(PropertyHandle, ChildBuilder, TEXT("bOverrideInstanceCountSettings"), { TEXT("bCullMaxInstanceCount"), TEXT("MaxInstances") });
+	AddScalabilityOverrideGroup(PropertyHandle, ChildBuilder, TEXT("bOverridePerSystemInstanceCountSettings"), { TEXT("bCullPerSystemMaxInstanceCount"), TEXT("MaxSystemInstances") });
+	AddScalabilityOverrideGroup(PropertyHandle, ChildBuilder, TEXT("bOverrideVisibilitySettings"), { TEXT("VisibilityCulling") });
+	AddScalabilityOverrideGroup(PropertyHandle, ChildBuilder, TEXT("bOverrideGlobalBudgetScalingSettings"), { TEXT("BudgetScaling") });
+	AddScalabilityOverrideGroup(PropertyHandle, ChildBuilder, TEXT("bOverrideCullProxySettings"), { TEXT("CullProxyMode"), TEXT("MaxSystemProxies") });
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+void FNiagaraEmitterScalabilityOverrideCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	HeaderRow.NameContent()
+	[
+		InPropertyHandle->CreatePropertyNameWidget()
+	];
+	HeaderRow.ValueContent()
+	[
+		InPropertyHandle->CreatePropertyValueWidget()
+	];
+}
+
+void FNiagaraEmitterScalabilityOverrideCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	using namespace NiagaraTypeCustomizationsPrivate;
+
+	AddScalabilityOverrideGroup(PropertyHandle, ChildBuilder, TEXT("bOverrideSpawnCountScale"), { TEXT("Platforms"), TEXT("bScaleSpawnCount"), TEXT("SpawnCountScale") });
+
+	// Platform set conflicts only consider applied overrides, so rebuild to refresh every override's conflict warnings
+	TSharedPtr<IPropertyHandle> ApplyOverrideProperty = PropertyHandle->GetChildHandle(TEXT("bOverrideSpawnCountScale"));
+	TWeakPtr<IPropertyUtilities> WeakPropertyUtilities = CustomizationUtils.GetPropertyUtilities();
+	if (ApplyOverrideProperty.IsValid())
+	{
+		ApplyOverrideProperty->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda(
+			[WeakPropertyUtilities]()
+			{
+				if (TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
+				{
+					PropertyUtilities->RequestForceRefresh();
+				}
+			}
+		));
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////

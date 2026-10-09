@@ -1399,6 +1399,9 @@ void FNiagaraEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		FNiagaraSystemScalabilityOverride::StaticStruct()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraSystemScalabilityOverrideCustomization::MakeInstance));
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		FNiagaraEmitterScalabilityOverride::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraEmitterScalabilityOverrideCustomization::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout(
 		UNiagaraSimulationStageGeneric::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraSimulationStageGenericCustomization::MakeInstance));

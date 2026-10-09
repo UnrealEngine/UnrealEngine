@@ -327,7 +327,8 @@ void FNiagaraPlatformSetCustomization::UpdateCachedConflicts()
 	{
 		for (FNiagaraEmitterScalabilityOverride& Override : EmitterScalabilityOverrides->Overrides)
 		{
-			PlatformSets.Add(&Override.Platforms);
+			// Overrides that aren't applied are ignored at runtime, null keeps the conflict indices matching the array
+			PlatformSets.Add(Override.bOverrideSpawnCountScale ? &Override.Platforms : nullptr);
 		}
 	}
 	else if (SystemScalabilitySettings != nullptr)

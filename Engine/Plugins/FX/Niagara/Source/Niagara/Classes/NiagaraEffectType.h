@@ -333,8 +333,8 @@ struct FNiagaraEmitterScalabilityOverride : public FNiagaraEmitterScalabilitySet
 
 	NIAGARA_API FNiagaraEmitterScalabilityOverride();
 
-	//Controls whether spawn count scale should be overridden.
-	UPROPERTY(EditAnywhere, Category = "Override")
+	/** When enabled, this override's settings replace the effect type's emitter scalability settings on the selected platforms. */
+	UPROPERTY(EditAnywhere, Category = "Override", DisplayName = "Override Scalability Settings")
 	uint32 bOverrideSpawnCountScale : 1;
 };
 
