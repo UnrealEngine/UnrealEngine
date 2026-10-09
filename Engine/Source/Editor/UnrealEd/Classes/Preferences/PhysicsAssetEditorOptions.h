@@ -203,6 +203,10 @@ class UPhysicsAssetEditorOptions : public UObject
 	UPROPERTY(config)
 	bool bCreateConstraintsWhenCreatingBodiesFromSkeletonTree;
 
+	/** When set, primitive centers are displayed in the details panel as the offset from the bone in the frame of the primitive, rather than in the frame of the bone. */
+	UPROPERTY(config)
+	bool bDisplayPrimitiveCenterInPrimitiveSpace;
+
 	/** When set, cloth will reset each time simulation is toggled */
 	UPROPERTY(EditAnywhere, config, Category=Clothing)
 	bool bResetClothWhenSimulating;

@@ -10,10 +10,16 @@
 #include "PhysicsAssetEditor.h"
 #include "PhysicsAssetEditorSelection.h"
 #include "PhysicsAssetEditorSharedData.h"
+#include "PhysicsAssetEditorShapeElemDetailsCustomization.h"
 #include "PhysicsAssetEditorSkeletalMeshComponent.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/BoxElem.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
+#include "PhysicsEngine/SphereElem.h"
+#include "PhysicsEngine/SphylElem.h"
+#include "PhysicsEngine/TaperedCapsuleElem.h"
+#include "PropertyEditorDelegates.h"
 #include "PropertyHandle.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Input/SButton.h"
@@ -83,6 +89,15 @@ void FPhysicsAssetEditorBodySetupDetailsCustomization::CustomizeDetails(IDetailL
 			SharedData = Itr->SharedData;
 			break;
 		}
+	}
+
+	if (SharedData)
+	{
+		const FOnGetPropertyTypeCustomizationInstance ShapeElemCustomization = FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPhysicsAssetEditorShapeElemDetailsCustomization::MakeInstance, MakeWeakObjectPtr(SharedData->EditorOptions.Get()));
+		DetailLayout.RegisterInstancedCustomPropertyTypeLayout(FKSphereElem::StaticStruct()->GetFName(), ShapeElemCustomization);
+		DetailLayout.RegisterInstancedCustomPropertyTypeLayout(FKBoxElem::StaticStruct()->GetFName(), ShapeElemCustomization);
+		DetailLayout.RegisterInstancedCustomPropertyTypeLayout(FKSphylElem::StaticStruct()->GetFName(), ShapeElemCustomization);
+		DetailLayout.RegisterInstancedCustomPropertyTypeLayout(FKTaperedCapsuleElem::StaticStruct()->GetFName(), ShapeElemCustomization);
 	}
 
 	FBodySetupDetails::CustomizeDetails(DetailLayout);
