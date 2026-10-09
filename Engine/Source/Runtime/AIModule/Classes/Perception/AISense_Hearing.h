@@ -84,8 +84,16 @@ protected:
 	};
 	TMap<FPerceptionListenerID, FDigestedHearingProperties> DigestedProperties;
 
-public:	
-	AIMODULE_API void RegisterEvent(const FAINoiseEvent& Event);	
+public:
+	/**
+	 * Broadcast as each noise is registered, before any listener matching, so a system that is not an AI
+	 * sense can observe the same sounds. Static, and so carries the world: the event's Instigator is
+	 * optional. Only fires while a hearing sense exists, since UAIPerceptionSystem drops the rest.
+	 */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNoiseEventRegistered, const FAINoiseEvent& /*Event*/, UWorld* /*World*/);
+	static AIMODULE_API FOnNoiseEventRegistered& OnNoiseEventRegistered();
+
+	AIMODULE_API void RegisterEvent(const FAINoiseEvent& Event);
 	AIMODULE_API void RegisterEventsBatch(const TArray<FAINoiseEvent>& Events);
 
 	AIMODULE_API virtual void PostInitProperties() override;

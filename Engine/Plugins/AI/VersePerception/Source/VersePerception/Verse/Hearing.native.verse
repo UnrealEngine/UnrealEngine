@@ -1,0 +1,395 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /Verse.org/Native }
+using { /Verse.org/SceneGraph }
+using { /Verse.org/SpatialMath }
+using { /Verse.org/Simulation }
+using { /Verse.org/Simulation/Tags }
+
+@doc("Hearing perception data.")
+@experimental
+@available{MinUploadedAtFNVersion := 4310}
+hearing_data<public> := class<castable>:
+    @doc("Loudness at the source, in decibels.")
+    Loudness<public>:float
+    @doc("Global position the sound came from, at observation time.")
+    Position<public>:vector3 = vector3{}
+    @doc("Tags classifying this sound.")
+    SoundTags<public>:[]tag = array{}
+
+@doc("Perception event for Hearing.")
+@experimental
+@available{MinUploadedAtFNVersion := 4310}
+hearing_detection_event<public> := class(sense_detection_event):
+    @doc("The `hearing_emitter_component` that produced this detection.")
+    Emitter<public>:hearing_emitter_component
+    @doc("The `hearing_detector_component` that observed this detection.")
+    Detector<public>:hearing_detector_component
+    @doc("Active or Inactive for passive audible sources.\n{
+        }Instant for one-shot pulses fired via Emit.")
+    DetectionState<override>:sense_detection_state
+    @doc("Snapshot of the hearing_data at event time.")
+    HearingData<public>:hearing_data
+
+@doc("Predicate invoked per `hearing_detection_event`.\n{
+    }The event is delivered to the subscriber only when the filter succeeds.")
+@experimental
+@available{MinUploadedAtFNVersion := 4310}
+hearing_filter<public> := type{_(:hearing_detection_event)<decides><reads>:void}
+
+# One receiver's subscription to hearing events, plus a record of which emitters it has already been told about.
+@experimental
+@available{MinUploadedAtFNVersion := 4310}
+hearing_subscription<internal> := class(sense_subscription(hearing_filter)):
+    # Emitters this subscription has received an Active for but not yet an Inactive.
+    # Tracked per subscription because each subscriber's filter can accept different emitters.
+    var Delivered<internal>:[hearing_emitter_component]logic = map{}
+
+@doc("Marks an entity as something that can be heard.")
+@experimental
+@available{MinUploadedAtFNVersion := 4310}
+hearing_emitter_component<native><public> := class<final_super>(component, spatial_sense_emitter):
+
+    @doc("Whether passive emission is active.\n{
+        }When true, this emitter is discoverable by hearing detectors via its passive channel.\n{
+        }Emit pulses are unaffected.")
+    var PassiveEmissionEnabled<public><getter(GetPassiveEmissionEnabled)><setter(SetPassiveEmissionEnabled)>:logic = external{}
+
+    # Stores the value of PassiveEmissionEnabled. Only the getter and setter below should touch it.
+    var PassiveEmissionEnabledInternal<private>:logic = false
+
+    # Getter for PassiveEmissionEnabled.
+    GetPassiveEmissionEnabled<private>(:accessor)<transacts>:logic =
+        PassiveEmissionEnabledInternal
+
+    # Setter for PassiveEmissionEnabled.
+    # The emitter stays registered with the broadphase whatever the flag says, because registration only
+    # tracks overlap geometry. Whether the emitter is audible is decided by each flag transition instead.
+    SetPassiveEmissionEnabled<private>(:accessor, NewValue:logic)<transacts>:void =
+        WasEnabled := PassiveEmissionEnabledInternal
+        set PassiveEmissionEnabledInternal = NewValue
+        if (Simulating?):
+            # Both transitions are written out separately because `?` on a logic fails when the value is false.
+            if (NewValue?, not WasEnabled?):
+                NotifyPassiveEmissionChanged(NewValue)
+            if (not NewValue?, WasEnabled?):
+                NotifyPassiveEmissionChanged(NewValue)
+
+    # Tells every overlapping detector that the flag changed.
+    # The on-demand overlap query uses the same test as the broadphase, so any detector that already has
+    # an open detection for this emitter is guaranteed to be included.
+    NotifyPassiveEmissionChanged<private>(NewValue:logic)<transacts>:void =
+        for (Comp : QueryDetectorOverlaps(Self), Detector := hearing_detector_component[Comp]):
+            Detector.OnPassiveEmissionChanged(Self, NewValue)
+
+    @doc("Passive Loudness at the source, in decibels.")
+    @editable
+    var PassiveEmissionLoudness<public>:float
+
+    @doc("Passive emission Tags applied to this emitter's sound.")
+    @editable
+    var PassiveEmissionSoundTags<public>:[]tag = array{}
+
+    # Handle that removes this emitter from the broadphase. Only set while the emitter is registered.
+    var Registration<private>:?cancelable = false
+
+    # True between OnBeginSimulation and OnEndSimulation. The setter only registers the emitter while this is true.
+    var Simulating<private>:logic = false
+
+    # Whether this emitter registers with the broadphase so detectors can discover it.
+    # Emitters that only exist to attribute a pulse override this to return false.
+    ParticipatesInBroadphase<protected>()<transacts>:logic = true
+
+    OnBeginSimulation<override>():void =
+        (super:)OnBeginSimulation()
+        set Simulating = true
+        EnsureRegistered()
+
+    # The component instance is reused if its entity re-enters the scene, so remove the registration here.
+    OnEndSimulation<override>():void =
+        set Simulating = false
+        ReleaseRegistration()
+        (super:)OnEndSimulation()
+
+    # Registers with the broadphase if not already registered, so it is safe to call repeatedly.
+    # The handle is stored only when registration succeeds, so a refused attempt can be retried later.
+    EnsureRegistered<private>()<transacts>:void =
+        if (not Registration?, ParticipatesInBroadphase()?, Reg := RegisterEmitter[]):
+            set Registration = option{Reg}
+
+    # Removes this emitter from the broadphase.
+    # The registry then sends an Inactive for every detection of this emitter that is still open.
+    ReleaseRegistration<private>()<transacts>:void =
+        if (Reg := Registration?):
+            Reg.Cancel()
+        set Registration = false
+
+    @doc("Returns the entity this emitter attributes perceptions to.\n{
+        }Override for dynamic attribution.\n{
+        }Defaults to the emitter's own entity.")
+    GetRepresentedEntity<public>()<transacts>:entity = Entity
+
+    @doc("Returns this emitter's passive hearing_data.")
+    GetPassiveHearingData<public>()<transacts>:hearing_data =
+        hearing_data:
+            Loudness  := PassiveEmissionLoudness
+            # An entity without its own transform_component takes its parent's transform, because this walks up the scene hierarchy.
+            Position  := GetRepresentedEntity().GetGlobalTransform().Translation
+            SoundTags := PassiveEmissionSoundTags
+
+    @doc("Fires a one-shot hearing_detection_event with DetectionState = Instant to overlapping detectors, carrying the given SenseData.\n{
+        }Fires regardless of PassiveEmissionEnabled.")
+    Emit<public>(SenseData:hearing_data):void =
+        # Overlaps are queried on demand, so a pulse is delivered immediately and works even if this emitter is not registered.
+        for (Comp : QueryDetectorOverlaps(Self), Detector := hearing_detector_component[Comp]):
+            Detector.PulseInstant(Self, SenseData)
+
+@doc("Stands in for an actor that made a noise, so an engine-side sound can be attributed in Verse.\n{
+    }Subscribers see a `hearing_emitter_component`, because it is one - the actor behind it is never\n{
+    }surfaced. Attached to the actor's interop entity, so `GetRepresentedEntity` already resolves to the\n{
+    }right subject and `Position` already tracks the actor.")
+@experimental
+@available{MinUploadedAtFNVersion := 4310}
+actor_hearing_emitter_component<epic_internal><native> := class<final_super>(hearing_emitter_component):
+
+    # Stored natively because it is written by the engine-side bridge, which runs outside any Verse call.
+    var ActorLoudness<private><native>:float = 0.0
+
+    # Where the noise was made, which is not necessarily where the actor is standing.
+    var ActorNoisePosition<private><native>:vector3 = vector3{}
+
+    # This emitter only attributes a noise to an actor, so it does not register with the broadphase.
+    # The bridge finds listeners by querying with the noise's own radius.
+    ParticipatesInBroadphase<override>()<transacts>:logic = false
+
+    # Returns the loudness and position the bridge stored. The inherited version describes a Verse-authored
+    # emitter, which does not fit a noise raised from the engine.
+    GetPassiveHearingData<override>()<transacts>:hearing_data =
+        hearing_data:
+            Loudness  := ActorLoudness
+            Position  := ActorNoisePosition
+            SoundTags := PassiveEmissionSoundTags
+
+@doc("Marks an entity as something that can hear.")
+@experimental
+@available{MinUploadedAtFNVersion := 4310}
+hearing_detector_component<native><public> := class<final_super>(component, spatial_sense_detector, sense_subscription_host):
+
+    @doc("The emitter type this detector pairs with.")
+    EmitterType<override>:castable_subtype(spatial_sense_emitter) = hearing_emitter_component
+
+    # Receivers of this detector's events, each with its own filter and delivery record.
+    var Subscriptions<private>:[]hearing_subscription = array{}
+    # Counter used to give each subscription a unique sense_subscription.Id.
+    var NextSubscriptionId<private>:int = 0
+    # The hearing_data captured when each detection opened.
+    # Keyed by emitter rather than by entity, because several emitters can represent the same entity.
+    var CurrentHeard<private>:[hearing_emitter_component]hearing_data = map{}
+    # Emitters the broadphase reports as overlapping this detector. CurrentHeard holds only the subset of
+    # these that are currently audible.
+    var SpatialOverlap<private>:[hearing_emitter_component]logic = map{}
+    # Handle that removes this detector from the broadphase. Only set while it has at least one subscriber.
+    var Registration<private>:?cancelable = false
+    # True once registered, so repeated calls to EnsureRegistered (one per Subscribe) do nothing.
+    var Registered<private>:logic = false
+    # True between OnBeginSimulation and OnEndSimulation. Subscribe only registers the detector while this is true.
+    var Simulating<private>:logic = false
+    # Delivery is deferred. OnSpatialChange runs inside a transaction so it can only queue events,
+    # and OnSimulate delivers them from outside the transaction.
+    Queue<private>:sense_dispatch_queue = sense_dispatch_queue{}
+
+    OnSimulate<override>()<suspends>:void =
+        loop:
+            Queue.WaitForWork()
+            Queue.Drain()
+
+    # The component instance is reused if its entity re-enters the scene, so clear all registration state and queued work here.
+    OnEndSimulation<override>():void =
+        set Simulating = false
+        if (Reg := Registration?):
+            Reg.Cancel()
+        set Registration = false
+        set Registered = false
+
+        set CurrentHeard = map{}
+        set SpatialOverlap = map{}
+        # Queued events are discarded rather than delivered, so subscribers cannot rely on getting a final Inactive at teardown.
+        Queue.Clear()
+        # Rebuild each subscription with an empty Delivered record, since the queue it described has just been cleared.
+        var Reset:[]hearing_subscription = array{}
+        for (S : Subscriptions):
+            set Reset = Reset + array{hearing_subscription{Id := S.Id, Receiver := S.Receiver, Filter := S.Filter}}
+        set Subscriptions = Reset
+        (super:)OnEndSimulation()
+
+    OnBeginSimulation<override>():void =
+        (super:)OnBeginSimulation()
+        set Simulating = true
+        # If subscribers were added while this detector was out of the scene, register now that it has entered.
+        if (Subscriptions.Length > 0):
+            EnsureRegistered()
+
+    @doc("Subscribes Receiver to hearing events.\n{
+        }When a `hearing_detection_event` from this detector passes Filter, it is sent down to Receiver.\n{
+        }Cancel the returned cancelable to unsubscribe.")
+    Subscribe<public>(Receiver:entity, Filter:hearing_filter)<transacts>:cancelable =
+        Sub := hearing_subscription{Id := NextSubscriptionId, Receiver := Receiver, Filter := Filter}
+        set NextSubscriptionId = NextSubscriptionId + 1
+        set Subscriptions = Subscriptions + array{Sub}
+        # The first subscriber registers this detector with the broadphase, but only while it is in the scene.
+        if (Simulating?):
+            EnsureRegistered()
+        # Replay the open detections so a subscriber that joins mid-detection still receives the Active.
+        # This does nothing for the first subscriber, as nothing is open yet.
+        for (HeardEmitter -> Data : CurrentHeard):
+            EnqueueEventTo(Sub, HeardEmitter, sense_detection_state.Active, Data)
+        sense_cancelable{Host := Self, Id := Sub.Id}
+
+    # Registers with the broadphase if not already registered, so it is safe to call repeatedly.
+    # The registered flag is set only when registration succeeds, so a refused attempt can be retried later.
+    EnsureRegistered<private>()<transacts>:void =
+        if (not Registered?, Reg := RegisterDetector[]):
+            set Registration = option{Reg}
+            set Registered = true
+
+    # Unregisters from the broadphase once the last subscription is gone, and discards the cached detections.
+    ReleaseRegistrationIfUnused<private>()<transacts>:void =
+        if (Subscriptions.Length = 0):
+            if (Reg := Registration?):
+                Reg.Cancel()
+            set Registration = false
+            set Registered = false
+            set CurrentHeard = map{}
+            set SpatialOverlap = map{}
+
+    # Called by the broadphase from inside its transaction, so this can only queue events. OnSimulate delivers them.
+    OnSpatialChange<override>(Emitter:spatial_sense_emitter, State:sense_detection_state)<transacts>:void =
+        if (HearingEmitter := hearing_emitter_component[Emitter]):
+            case (State):
+                sense_detection_state.Active =>
+                    set SpatialOverlap = ConcatenateMaps(SpatialOverlap, map{HearingEmitter => true})
+                    # Audibility is checked at the moment of overlap. If the flag changes later, OnPassiveEmissionChanged handles it.
+                    if (HearingEmitter.PassiveEmissionEnabled?):
+                        OpenPassive(HearingEmitter)
+                sense_detection_state.Inactive =>
+                    DropSpatialOverlap(HearingEmitter)
+                    ClosePassive(HearingEmitter)
+                # sense_detection_state is an open enum, so a default case is required.
+                _ => {}
+
+    # Starts a passive detection for an overlapping emitter and snapshots its data for the lifetime of that detection.
+    OpenPassive<private>(HearingEmitter:hearing_emitter_component)<transacts>:void =
+        if (not CurrentHeard[HearingEmitter]):
+            Data := HearingEmitter.GetPassiveHearingData()
+            set CurrentHeard = ConcatenateMaps(CurrentHeard, map{HearingEmitter => Data})
+            EnqueueEvent(HearingEmitter, sense_detection_state.Active, Data)
+
+    # Ends a passive detection. This checks the cached entry rather than the flag, because an Active that
+    # was already delivered must still be followed by an Inactive.
+    ClosePassive<private>(HearingEmitter:hearing_emitter_component)<transacts>:void =
+        if (Data := CurrentHeard[HearingEmitter]):
+            var Remaining:[hearing_emitter_component]hearing_data = map{}
+            for (K -> V : CurrentHeard):
+                if (not (K = HearingEmitter)):
+                    set Remaining = ConcatenateMaps(Remaining, map{K => V})
+            set CurrentHeard = Remaining
+            EnqueueEvent(HearingEmitter, sense_detection_state.Inactive, Data)
+
+    # Handles the flag changing while the emitter is already overlapping, after the overlap transition has passed.
+    OnPassiveEmissionChanged<internal>(HearingEmitter:hearing_emitter_component, bEnabled:logic)<transacts>:void =
+        if (bEnabled?):
+            # Only open a detection for an overlap the broadphase has reported. The on-demand query can find
+            # overlapping pairs that the broadphase has not reported yet.
+            if (SpatialOverlap[HearingEmitter]?):
+                OpenPassive(HearingEmitter)
+        else:
+            ClosePassive(HearingEmitter)
+
+    # Removes one emitter from the set of overlaps reported by the broadphase.
+    DropSpatialOverlap<private>(HearingEmitter:hearing_emitter_component)<transacts>:void =
+        var Remaining:[hearing_emitter_component]logic = map{}
+        for (K -> V : SpatialOverlap):
+            if (not (K = HearingEmitter)):
+                set Remaining = ConcatenateMaps(Remaining, map{K => V})
+        set SpatialOverlap = Remaining
+
+    @doc("Deliver a one-shot Instant hearing_detection_event carrying Data to this detector's accepting subscribers.\n{
+        }Called by hearing_emitter_component.Emit for each detector its active emission reaches.")
+    PulseInstant<internal>(Emitter:hearing_emitter_component, Data:hearing_data)<transacts>:void =
+        EnqueueEvent(Emitter, sense_detection_state.Instant, Data)
+
+    @doc("Deliver a one-shot Instant event for a noise raised outside Verse, so one sound reaches both\n{
+        }engine listeners and hearing detectors.\n{
+        }Reads its data from Emitter, which for an `actor_hearing_emitter_component` reports the loudness\n{
+        }the caller stored on it and the position of the entity it stands on.")
+    OnNoiseHeard<epic_internal><native_callable>(Emitter:hearing_emitter_component)<transacts>:void =
+        EnqueueEvent(Emitter, sense_detection_state.Instant, Emitter.GetPassiveHearingData())
+
+    @doc("Returns the current hearing_data for the given emitter as heard by this detector.\n{
+        }Fails if the detector is not currently detecting the given emitter.")
+    GetCurrentHearingData<public>(Emitter:hearing_emitter_component)<decides><transacts>:hearing_data =
+        CurrentHeard[Emitter]
+
+    @doc("Drop the subscription with this id.\n{
+        }Dropping one that is already gone is a no-op.")
+    RemoveSubscriptionById<override>(Id:int)<transacts>:void =
+        var Remaining:[]hearing_subscription = array{}
+        var Removed:[]entity = array{}
+        for (S : Subscriptions):
+            if (not (S.Id = Id)):
+                set Remaining = Remaining + array{S}
+            else:
+                set Removed = Removed + array{S.Receiver}
+        set Subscriptions = Remaining
+        # Discard queued events for any receiver that no longer has a subscription.
+        # A receiver that still holds another subscription keeps its queue.
+        for (R : Removed):
+            var StillSubscribed:logic = false
+            for (S : Remaining):
+                if (S.Receiver = R):
+                    set StillSubscribed = true
+            if (not StillSubscribed?):
+                Queue.RemoveFor(R)
+        # When the last subscriber is removed, the detector unregisters from the broadphase.
+        ReleaseRegistrationIfUnused()
+
+    # --- Event construction --------------------------------------------------------------
+    # Creates the event that is delivered to a subscriber.
+    BuildEvent<private>(HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data)<transacts>:hearing_detection_event =
+        hearing_detection_event:
+            Emitter        := HearingEmitter
+            Detector       := Self
+            DetectedEntity := HearingEmitter.GetRepresentedEntity()
+            DetectionState := State
+            HearingData    := Data
+
+    # Creates a hearing_detection_event for a state change and offers it to every subscriber.
+    EnqueueEvent<private>(HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data)<transacts>:void =
+        for (Sub : Subscriptions):
+            EnqueueEventTo(Sub, HearingEmitter, State, Data)
+
+    # Offers one event to one subscription. How each state is handled:
+    #   Active:   delivered if the filter accepts it and the subscriber has not already been told Active.
+    #   Inactive: delivered whenever the subscriber was told Active, without checking the filter.
+    #   Instant:  delivered if the filter accepts it, and never recorded as delivered.
+    EnqueueEventTo<private>(Sub:hearing_subscription, HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data)<transacts>:void =
+        Event := BuildEvent(HearingEmitter, State, Data)
+        Holding := if (Sub.Delivered[HearingEmitter]?) then true else false
+        case (State):
+            sense_detection_state.Active =>
+                if (not Holding?, Sub.Filter[Event]):
+                    set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{HearingEmitter => true})
+                    Queue.Enqueue(Sub.Receiver, Event)
+            sense_detection_state.Inactive =>
+                if (Holding?):
+                    var Remaining:[hearing_emitter_component]logic = map{}
+                    for (K -> V : Sub.Delivered):
+                        if (not (K = HearingEmitter)):
+                            set Remaining = ConcatenateMaps(Remaining, map{K => V})
+                    set Sub.Delivered = Remaining
+                    Queue.Enqueue(Sub.Receiver, Event)
+            sense_detection_state.Instant =>
+                if (Sub.Filter[Event]):
+                    Queue.Enqueue(Sub.Receiver, Event)
+            # Ignore any other state.
+            _ => {}

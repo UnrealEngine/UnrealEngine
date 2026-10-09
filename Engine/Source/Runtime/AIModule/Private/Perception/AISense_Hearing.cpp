@@ -173,9 +173,18 @@ float UAISense_Hearing::Update()
 	return SuspendNextUpdate;
 }
 
+UAISense_Hearing::FOnNoiseEventRegistered& UAISense_Hearing::OnNoiseEventRegistered()
+{
+	static FOnNoiseEventRegistered Delegate;
+	return Delegate;
+}
+
 void UAISense_Hearing::RegisterEvent(const FAINoiseEvent& Event)
 {
 	NoiseEvents.Add(Event);
+
+	// This sense's own world: the event's Instigator is optional and may already be gone.
+	OnNoiseEventRegistered().Broadcast(Event, GetWorld());
 
 	RequestImmediateUpdate();
 }
@@ -183,6 +192,12 @@ void UAISense_Hearing::RegisterEvent(const FAINoiseEvent& Event)
 void UAISense_Hearing::RegisterEventsBatch(const TArray<FAINoiseEvent>& Events)
 {
 	NoiseEvents.Append(Events);
+
+	UWorld* SenseWorld = GetWorld();
+	for (const FAINoiseEvent& Event : Events)
+	{
+		OnNoiseEventRegistered().Broadcast(Event, SenseWorld);
+	}
 
 	RequestImmediateUpdate();
 }
