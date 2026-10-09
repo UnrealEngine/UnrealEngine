@@ -5,6 +5,8 @@
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "SequencerDirectorToolset.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "IPythonScriptPlugin.h"
 #include "Modules/ModuleManager.h"
 
