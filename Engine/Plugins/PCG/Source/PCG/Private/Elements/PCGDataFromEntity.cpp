@@ -3,6 +3,7 @@
 #include "Elements/PCGDataFromEntity.h"
 
 #include "Helpers/PCGEntityHelpers.h"
+#include "Elements/PCGActorSelector.h"
 #include "PCGGraphExecutionStateInterface.h"
 
 #include "PCGContext.h"
@@ -49,6 +50,17 @@ namespace PCGDataFromEntity
 	const FLazyName ComponentReferenceAttribute = "ComponentReference";
 }
 
+#if WITH_EDITOR
+void UPCGDataFromEntitySettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
+{
+	if (DataSource == EPCGDataFromEntityDataSource::All)
+	{
+		// Track the class even for empty selections, so new entities and tag changes invalidate the query.
+		OutKeysToSettings.FindOrAdd(FPCGSelectionKey(verse::entity::StaticClass())).Emplace(this, false);
+	}
+}
+#endif
+
 TArray<FPCGPinProperties> UPCGDataFromEntitySettings::InputPinProperties() const
 {
 	return {};
@@ -92,6 +104,22 @@ bool PCGDataFromEntity::FElement::ExecuteInternal(FPCGContext* Context) const
 
 	const UPCGDataFromEntitySettings* Settings = Context->GetInputSettings<UPCGDataFromEntitySettings>();
 	check(Settings);
+
+#if WITH_EDITOR
+	if (const UPCGSettings* OriginalSettings = Context->GetOriginalSettings<UPCGSettings>())
+	{
+		TArray<TPair<FPCGSelectionKey, bool>> TrackingKeys;
+		if (Settings->DataSource == EPCGDataFromEntityDataSource::Self)
+		{
+			if (const verse::entity* Entity = PCGEntityHelpers::GetEntity(ExecutionSource))
+			{
+				TrackingKeys.Emplace(FPCGSelectionKey::CreateFromObjectPtr(Entity), true);
+			}
+		}
+	
+		ExecutionSource->GetExecutionState().RegisterDynamicTracking(OriginalSettings, TrackingKeys);
+	}
+#endif
 
 	TArray<TNonNullPtr<verse::entity>> Entities;
 
@@ -173,6 +201,10 @@ void PCGDataFromEntity::FElement::ForEachEntity(FPCGContext* Context, TFunctionR
 		{
 			Func(entity);
 		}
+		else
+		{
+			PCGLog::LogWarningOnGraph(NSLOCTEXT("PCGDataFromEntitySettings", "MissingSelfEntity", "Self requires an entity execution target. Use All to query entities from an actor-based PCG source."), Context);
+		}
 	}
 	else
 	{
@@ -189,6 +221,10 @@ void PCGDataFromEntity::FElement::ForEachEntity(FPCGContext* Context, TFunctionR
 		else
 		{
 			verse::simulation_entity* SimulationEntity = PCGEntityHelpers::GetSimulationEntity(Context->ExecutionSource.Get());
+			if (!SimulationEntity)
+			{
+				return;
+			}
 			FForEachEntityHelper::ForEachEntityAndDescendants(SimulationEntity, [&Func](TNotNull<verse::entity*> Entity)
 			{
 				Func(Entity);

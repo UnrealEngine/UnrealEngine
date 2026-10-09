@@ -3,6 +3,7 @@
 #include "Elements/PCGCreateVerseEntity.h"
 
 #include "PCGEntityManagedResource.h"
+#include "Helpers/PCGEntityChangeOrigin.h"
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
@@ -63,6 +64,10 @@ bool FPCGCreateVerseEntityElement::ExecuteInternal(FPCGContext* Context) const
 	UWorld* World = Context->ExecutionSource->GetExecutionState().GetWorld();
 	ULevel* Level = World ? World->GetCurrentLevel() : nullptr;
 	UObject* ExecutionSourceObject = Context->ExecutionSource.GetWeakObjectPtr().Get();
+
+#if WITH_EDITOR
+	FPCGEntityChangeOriginScope ChangeOrigin(ExecutionSourceObject);
+#endif
 
 	if (!Level || !ExecutionSourceObject)
 	{

@@ -19,6 +19,7 @@ public:
 	virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
 	virtual bool MoveResource(const FPCGMoveResourceParams& Params) override;
 	virtual void MarkAsUsed() override;
+	virtual bool IsManaging(const UObject* InObject) const override;
 
 #if WITH_EDITOR
 	virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;

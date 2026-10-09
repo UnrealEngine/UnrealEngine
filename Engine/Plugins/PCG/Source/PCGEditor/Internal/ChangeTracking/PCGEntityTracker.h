@@ -5,39 +5,57 @@
 #if WITH_EDITOR
 
 #include "ChangeTracking/PCGChangeTrackingRegistry.h"
-
 #include "UObject/ObjectKey.h"
 
-class FPCGTrackingManager;
-class UObject;
+class FTransactionObjectEvent;
 
 namespace verse
 {
 	class entity;
 }
 
-namespace PCGEntityTracker
-{
-	static const FPCGTrackingChangeID EntityChanged(0x53338C8B, 0xE53A4C8A, 0x9AA800BC, 0xE5B669E4);
-}
-
+/** Translates SceneGraph authoring changes into PCG selection dependency changes. */
 class FPCGEntityTracker : public IPCGChangeTracker
 {
 public:
-	virtual ~FPCGEntityTracker();
+	virtual ~FPCGEntityTracker() override;
 
 	static TUniquePtr<IPCGChangeTracker> MakeInstance(FPCGTrackingManager* InOwner);
 	static FName GetName();
 
-	virtual void Tick();
+	virtual void Tick() override;
 	virtual bool OnObjectPropertyChanged(const UObject* InObject, FPropertyChangedEvent& InEvent) override;
 
 private:
-	FPCGEntityTracker(FPCGTrackingManager* InOwner);
+	explicit FPCGEntityTracker(FPCGTrackingManager* InOwner);
+	
+	struct FPendingEntityChangeKey
+	{
+		TObjectKey<verse::entity> Entity;
+		TObjectKey<UObject> OriginatingObject;
+		
+		bool operator==(const FPendingEntityChangeKey& Other) const
+		{
+			return Entity == Other.Entity && OriginatingObject == Other.OriginatingObject;
+		}
+		
+		friend uint32 GetTypeHash(const FPendingEntityChangeKey& Value)
+		{
+			return HashCombine(GetTypeHash(Value.Entity), GetTypeHash(Value.OriginatingObject));
+		}
+	};
+	
+	struct FPendingEntityChangeValue
+	{
+		TObjectKey<verse::entity> Parent;
+	};
 
-	void OnEntityChanged(const verse::entity* InEntity, const FPCGTrackingChangeID& InChangeID, const UObject* InOriginatingChangeObject);
+	void QueueObjectChange(const UObject* InObject);
+	void OnObjectModified(UObject* InObject);
+	void OnObjectTransacted(UObject* InObject, const FTransactionObjectEvent& InEvent);
 
-	TMap<TObjectKey<verse::entity>, TTuple<FObjectKey, FPCGTrackingChangeID>> DelayedChangedEntities;
+	using FPendingEntityChangeMap = TMap<FPendingEntityChangeKey, FPendingEntityChangeValue>;
+	FPendingEntityChangeMap PendingChanges;
 };
 
 #endif // WITH_EDITOR

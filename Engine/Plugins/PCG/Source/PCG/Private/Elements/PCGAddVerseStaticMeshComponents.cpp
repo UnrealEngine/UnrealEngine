@@ -3,6 +3,7 @@
 #include "Elements/PCGAddVerseStaticMeshComponents.h"
 
 #include "PCGEntityManagedResource.h"
+#include "Helpers/PCGEntityChangeOrigin.h"
 
 #include "PCGCommon.h"
 #include "PCGComponent.h"
@@ -92,6 +93,8 @@ bool FPCGAddVerseStaticMeshComponentElement::ExecuteInternal(FPCGContext* Contex
 	UWorld* World = Context->ExecutionSource->GetExecutionState().GetWorld();
 	ULevel* Level = World ? World->GetCurrentLevel() : nullptr;
 	UObject* ExecutionSourceObject = Context->ExecutionSource.GetWeakObjectPtr().Get();
+	
+	FPCGEntityChangeOriginScope ChangeOrigin(ExecutionSourceObject);
 
 	if (!Level || !ExecutionSourceObject)
 	{

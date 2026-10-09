@@ -4,30 +4,29 @@
 
 #include "ChangeTracking/PCGEntityTracker.h"
 
+#include "PCGContext.h"
 #include "PCGTrackingManager.h"
+#include "Helpers/PCGEntityChangeOrigin.h"
 
-#include "Entity.h"
 #include "Component.h"
+#include "Editor.h"
+#include "Entity.h"
 #include "SceneGraphUtil.h"
-
-namespace PCGEntityTracker
-{
-	bool ShouldDelayEntity(const verse::entity* InEntity)
-	{
-		// Entity currently not added to scene...
-		return !InEntity->IsInScene();
-	}
-
-	constexpr FLazyName Name("EntityTracker");
-}
+#include "Misc/TransactionObjectEvent.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
 
 FPCGEntityTracker::FPCGEntityTracker(FPCGTrackingManager* InOwner)
 	: IPCGChangeTracker(InOwner)
 {
+	FCoreUObjectDelegates::OnObjectModified.AddRaw(this, &FPCGEntityTracker::OnObjectModified);
+	FCoreUObjectDelegates::OnObjectTransacted.AddRaw(this, &FPCGEntityTracker::OnObjectTransacted);
 }
 
 FPCGEntityTracker::~FPCGEntityTracker()
 {
+	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
 }
 
 TUniquePtr<IPCGChangeTracker> FPCGEntityTracker::MakeInstance(FPCGTrackingManager* InOwner)
@@ -37,85 +36,125 @@ TUniquePtr<IPCGChangeTracker> FPCGEntityTracker::MakeInstance(FPCGTrackingManage
 
 FName FPCGEntityTracker::GetName()
 {
-	return PCGEntityTracker::Name.Resolve();
+	return FName("EntityTracker");
 }
 
-void FPCGEntityTracker::Tick()
+void FPCGEntityTracker::QueueObjectChange(const UObject* InObject)
 {
-	auto LocalDelayedChangedEntities = MoveTemp(DelayedChangedEntities);
-	DelayedChangedEntities.Empty();
-
-	for (const auto& EntityToObject : LocalDelayedChangedEntities)
+	if (!Owner->IsTracking() || !InObject || InObject->IsTemplate())
 	{
-		const verse::entity* Entity = EntityToObject.Key.ResolveObjectPtr();
-		const UObject* Object = EntityToObject.Value.Get<0>().ResolveObjectPtr();
-		const FPCGTrackingChangeID& ChangeID = EntityToObject.Value.Get<1>();
+		return;
+	}
 
-		if (!Entity)
+	const verse::entity* Entity = Cast<verse::entity>(InObject);
+	if (!Entity)
+	{
+		if (const verse::component* Component = Cast<verse::component>(InObject))
 		{
-			continue;
+			Entity = Component->GetEntity();
 		}
+	}
 
-		OnEntityChanged(Entity, ChangeID, Object);
+	if (!Entity || Entity->GetWorld() != Owner->GetWorld())
+	{
+		return;
+	}
+
+	const UObject* OriginatingObject = FPCGEntityChangeOriginScope::GetCurrentOrigin();
+	if (!OriginatingObject)
+	{
+		OriginatingObject = InObject;
+		if (const FPCGContext* Context = FPCGContext::GetContextForThread(); Context && Context->ExecutionSource.IsValid())
+		{
+			OriginatingObject = Context->ExecutionSource.GetWeakObjectPtr().Get();
+		}
+	}
+
+	FPendingEntityChangeKey Key
+	{
+		.Entity = Entity,
+		.OriginatingObject = OriginatingObject
+	};
+
+	if (!PendingChanges.Contains(Key))
+	{
+		PendingChanges.Add(MoveTemp(Key), FPendingEntityChangeValue{Entity->GetParentNative()});
+	}
+}
+
+void FPCGEntityTracker::OnObjectModified(UObject* InObject)
+{
+	// Capture the parent before deletion or reparenting can detach the entity.
+	QueueObjectChange(InObject);
+}
+
+void FPCGEntityTracker::OnObjectTransacted(UObject* InObject, const FTransactionObjectEvent& InEvent)
+{
+	if (InEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		QueueObjectChange(InObject);
 	}
 }
 
 bool FPCGEntityTracker::OnObjectPropertyChanged(const UObject* InObject, FPropertyChangedEvent& InEvent)
 {
-	check(Owner->IsTracking());
-	
-	bool bHandled = false;
-	const verse::entity* Entity = Cast<verse::entity>(InObject);
-	if (!Entity)
+	if (!InObject || (!InObject->IsA<verse::entity>() && !InObject->IsA<verse::component>()))
 	{
-		const verse::component* Component = Cast<verse::component>(InObject);
-		if (Component)
-		{
-			Entity = Component->GetEntity();
-			bHandled = true;
-		}
-	}
-	else
-	{
-		bHandled = true;
+		return false;
 	}
 
-	if (Entity && InEvent.ChangeType != EPropertyChangeType::Interactive)
-	{
-		OnEntityChanged(Entity, PCGEntityTracker::EntityChanged, InObject);
-	}
-	return bHandled;
+	// Unattached entities and entities temporarily detached by PreEditChange have no world.
+	// Consume their notifications so the generic fallback cannot refresh graphs without the PCG origin.
+	QueueObjectChange(InObject);
+	return true;
 }
 
-void FPCGEntityTracker::OnEntityChanged(const verse::entity* InEntity, const FPCGTrackingChangeID& InChangeID, const UObject* InOriginatingChangeObject)
+void FPCGEntityTracker::Tick()
 {
-	if (!InEntity)
+	if (!Owner->IsTracking())
+	{
+		PendingChanges.Reset();
+		return;
+	}
+
+	// Modify precedes property notifications, so retain the original parent through interactive transactions.
+	if (GEditor && GEditor->IsTransactionActive())
 	{
 		return;
 	}
 
-	if (PCGEntityTracker::ShouldDelayEntity(InEntity))
+	FPendingEntityChangeMap Changes = MoveTemp(PendingChanges);
+	PendingChanges.Reset();
+
+	for (const auto& [Key, Value] : Changes)
 	{
-		if (!DelayedChangedEntities.Contains(InEntity))
+		const verse::entity* Entity = Key.Entity.ResolveObjectPtr();
+		if (!Entity || !Entity->IsInScene())
 		{
-			DelayedChangedEntities.Emplace(InEntity, { InOriginatingChangeObject, InChangeID });
+			Entity = Value.Parent.ResolveObjectPtr();
 		}
 
-		return;
+		if (!Entity || Entity->GetWorld() != Owner->GetWorld())
+		{
+			continue;
+		}
+
+		const UObject* OriginatingObject = Key.OriginatingObject.ResolveObjectPtr();
+		if (!OriginatingObject)
+		{
+			OriginatingObject = Entity;
+		}
+
+		TArray<FBox> Bounds;
+		FBoxSphereBounds EntityBounds;
+		const TNotNull<const verse::entity*> EntityPtr(Entity);
+		if (UE::SceneGraphUtil::GetEntityBounds(EntityPtr, EntityBounds, {.bIncludeOwnedEntities = false}))
+		{
+			Bounds.Add(EntityBounds.GetBox());
+		}
+
+		Owner->OnSelectionKeyChanged(FPCGSelectionKey::CreateFromObjectPtr(Entity), OriginatingObject, Bounds);
 	}
-
-	FPCGSelectionKey SelectionKey = FPCGSelectionKey::CreateFromObjectPtr(InEntity);
-
-	TArray<FBox> Bounds;
-	FBoxSphereBounds EntityBounds;
-	
-	TNotNull<const verse::entity*> EntityPtr(InEntity);
-	if (UE::SceneGraphUtil::GetEntityBounds(EntityPtr, EntityBounds, { .bIncludeOwnedEntities = false }))
-	{
-		Bounds.Add(EntityBounds.GetBox());
-	}
-
-	Owner->OnSelectionKeyChanged(SelectionKey, InOriginatingChangeObject, Bounds);
 }
 
 #endif // WITH_EDITOR

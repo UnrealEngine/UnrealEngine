@@ -41,6 +41,8 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GetEntityData")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGDataFromEntitySettings", "NodeTitle", "Get Entity Data"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
+	virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
+	virtual bool CanDynamicallyTrackKeys() const override { return true; }
 #endif
 
 	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::AccessesEntities; }
