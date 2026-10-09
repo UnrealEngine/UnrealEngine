@@ -98,7 +98,7 @@ namespace
 
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMutableDeterministicFixupIdsTest,
-	"Mutable.Determinism.FixupIdsRepeatAcrossLoads", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	"System.Plugins.Mutable.Determinism.FixupIdsRepeatAcrossLoads", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMutableDeterministicFixupIdsTest::RunTest(const FString& Parameters)
 {

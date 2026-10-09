@@ -184,7 +184,7 @@ namespace
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeterministicRequestsRunInRequestOrderTest,
-	"Mutable.DeterministicRequests.RequestsOfAKeyRunInRequestOrder", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	"System.Plugins.Mutable.DeterministicRequests.RequestsOfAKeyRunInRequestOrder", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FDeterministicRequestsRunInRequestOrderTest::RunTest(const FString& Parameters)
 {
@@ -230,7 +230,7 @@ bool FDeterministicRequestsRunInRequestOrderTest::RunTest(const FString& Paramet
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeterministicRequestsNestedRequestTest,
-	"Mutable.DeterministicRequests.NestedRequestDoesNotWaitOnOpenRequest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	"System.Plugins.Mutable.DeterministicRequests.NestedRequestDoesNotWaitOnOpenRequest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FDeterministicRequestsNestedRequestTest::RunTest(const FString& Parameters)
 {
@@ -306,7 +306,7 @@ bool FDeterministicRequestsNestedRequestTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMutableDeterminismCacheTest,
-	"Mutable.Determinism.CacheSharesFirstValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	"System.Plugins.Mutable.Determinism.CacheSharesFirstValue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMutableDeterminismCacheTest::RunTest(const FString& Parameters)
 {
@@ -354,7 +354,7 @@ bool FMutableDeterminismCacheTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMutableDeterminismPassthroughKeyTest,
-	"Mutable.Determinism.PassthroughKeyHashMatchesEquality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	"System.Plugins.Mutable.Determinism.PassthroughKeyHashMatchesEquality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMutableDeterminismPassthroughKeyTest::RunTest(const FString& Parameters)
 {
@@ -390,7 +390,7 @@ bool FMutableDeterminismPassthroughKeyTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMutableDeterminismLinkedArgsPaddingTest,
-	"Mutable.Determinism.LinkedArgsIgnorePadding", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	"System.Plugins.Mutable.Determinism.LinkedArgsIgnorePadding", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMutableDeterminismLinkedArgsPaddingTest::RunTest(const FString& Parameters)
 {
@@ -426,7 +426,7 @@ bool FMutableDeterminismLinkedArgsPaddingTest::RunTest(const FString& Parameters
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMutableDeterminismCurveKeysPaddingTest,
-	"Mutable.Determinism.SerialisedCurveKeysIgnorePadding", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	"System.Plugins.Mutable.Determinism.SerialisedCurveKeysIgnorePadding", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMutableDeterminismCurveKeysPaddingTest::RunTest(const FString& Parameters)
 {
@@ -464,7 +464,7 @@ bool FMutableDeterminismCurveKeysPaddingTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMutableDeterminismUniqueMeshIdsTest,
-	"Mutable.Determinism.UniqueMeshIdsVerifyContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	"System.Plugins.Mutable.Determinism.UniqueMeshIdsVerifyContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMutableDeterminismUniqueMeshIdsTest::RunTest(const FString& Parameters)
 {
