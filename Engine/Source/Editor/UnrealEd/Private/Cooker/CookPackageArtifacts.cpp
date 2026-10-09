@@ -303,7 +303,14 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 				UE::EditorDomain::FPackageDigest PackageDigest = EditorDomain->GetPackageDigest(DependencyPackageName);
 				if (!PackageDigest.IsSuccessful() && GenerationHelper)
 				{
-					PackageDigest = GenerationHelper->GetPackageDigest(DependencyPackageName, TargetPlatform);
+					// Keep the EditorDomain's answer (e.g. DoesNotExistInAssetRegistry, which is hashed as zero below)
+					// unless the GenerationHelper knows the package; its failure digest carries no status of its own.
+					UE::EditorDomain::FPackageDigest GeneratedPackageDigest =
+						GenerationHelper->GetPackageDigest(DependencyPackageName, TargetPlatform);
+					if (GeneratedPackageDigest.IsSuccessful())
+					{
+						PackageDigest = MoveTemp(GeneratedPackageDigest);
+					}
 				}
 				if (PackageDigest.IsSuccessful())
 				{
@@ -455,7 +462,12 @@ bool FBuildDependencySet::TryGetModifiedDependencies(FName PackageName, const IT
 			UE::EditorDomain::FPackageDigest PackageDigest = EditorDomain->GetPackageDigest(DependencyPackageName);
 			if (!PackageDigest.IsSuccessful() && GenerationHelper)
 			{
-				PackageDigest = GenerationHelper->GetPackageDigest(DependencyPackageName, TargetPlatform);
+				UE::EditorDomain::FPackageDigest GeneratedPackageDigest =
+					GenerationHelper->GetPackageDigest(DependencyPackageName, TargetPlatform);
+				if (GeneratedPackageDigest.IsSuccessful())
+				{
+					PackageDigest = MoveTemp(GeneratedPackageDigest);
+				}
 			}
 			if (!PackageDigest.IsSuccessful())
 			{
@@ -2029,8 +2041,9 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 		MoveTemp(RuntimeDependencies), bOnlyReportedRuntimeDependencies, &Messages);
 	if (!Result.Artifacts.IsValid())
 	{
+		const FName LoggedPackageName = Package ? Package->GetFName() : FName(NAME_None);
 		TStringBuilder<256> LogText;
-		LogText << TEXT("Could not collect PackageArtifacts for package '") << Package->GetFName() << TEXT("'");
+		LogText << TEXT("Could not collect PackageArtifacts for package '") << LoggedPackageName << TEXT("'");
 		JoinMessagesIntoErrorReason(LogText, Messages);
 
 		// INCREMENTALCOOK_TODO: This error occurs due to dependencies on _Verse.
