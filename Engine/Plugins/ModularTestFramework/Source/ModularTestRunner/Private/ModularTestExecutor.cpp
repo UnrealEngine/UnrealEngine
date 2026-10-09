@@ -907,7 +907,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		// A tally here means a dispatch bypassed the runner and is backing out the prior run's deferred close, knob release included.
 		if (bTallyEmitted && !bRunAbandoned)
 		{
-			UE::MTF::ReleaseAppliedRunOverrides();
+			ReleaseOwnedRunOverrides();
 		}
 
 		bRunStarted = true;
@@ -1396,7 +1396,7 @@ void FModularTestExecutor::Cleanup()
 	// Cleanup runs after the deferred teardown report on every ending - completion, cancel, destruction - so the run's knobs cover all its work.
 	if (!bRunAbandoned)
 	{
-		UE::MTF::ReleaseAppliedRunOverrides();
+		ReleaseOwnedRunOverrides();
 	}
 
 	UnbindOnTestsComplete();
@@ -2421,7 +2421,7 @@ void FModularTestExecutor::EmitFinalReportAndExit()
 	}
 
 	// The deferred suite teardown above ran under the run's knobs, and the executor outlives the run for re-dispatch.
-	UE::MTF::ReleaseAppliedRunOverrides();
+	ReleaseOwnedRunOverrides();
 
 	FTSTicker::RemoveTicker(LiveTickerHandle);
 	LiveTickerHandle.Reset();
@@ -2540,8 +2540,26 @@ void FModularTestExecutor::AbandonRun()
 	bRunDispatchQueued = false;
 	bRunAbandoned = true;
 
+	// The replacing registration releases a replaced run's leftovers itself, so the hold is no longer this executor's to release.
+	bOwnsRunOverrides = false;
+
 	FTSTicker::RemoveTicker(LiveTickerHandle);
 	LiveTickerHandle.Reset();
+}
+
+void FModularTestExecutor::AdoptRunOverrides()
+{
+	bOwnsRunOverrides = true;
+}
+
+void FModularTestExecutor::ReleaseOwnedRunOverrides()
+{
+	if (bOwnsRunOverrides)
+	{
+		// Cleared before the call: releasing may synchronously run Python that re-enters the executor.
+		bOwnsRunOverrides = false;
+		UE::MTF::ReleaseAppliedRunOverrides();
+	}
 }
 
 bool FModularTestExecutor::IsRunStarted() const

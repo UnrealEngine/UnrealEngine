@@ -98,6 +98,9 @@ public:
 	 *  Cleanup and deferred final report leave the process-wide overrides and exit request to the replacing registration. */
 	void AbandonRun();
 
+	/** Hands this executor the run-override hold its registration applied, to be released once at the run boundary. */
+	void AdoptRunOverrides();
+
 	/** Seeds RunStartTime so the end-of-run elapsed-time print is bounded even if
 	 *  OnTestsComplete fires before any ExecuteTest dispatch. Does not flip bRunStarted -
 	 *  IsRunActive() must stay false until a real dispatch. Idempotent. */
@@ -311,6 +314,11 @@ private:
 	// Set by AbandonRun: the run is settled, and the process-wide overrides and exit request now belong to the registration
 	// that replaced this one, so the deferred final report and Cleanup must not act on them.
 	bool bRunAbandoned = false;
+
+	// Set by AdoptRunOverrides and cleared by the first release or AbandonRun: the run-wide holds are ref-counted, so a second
+	// release would drop a hold owned by someone else. Executors never handed a hold (eg, the self-tests') never release.
+	bool bOwnsRunOverrides = false;
+	void ReleaseOwnedRunOverrides();
 
 	FTSTicker::FDelegateHandle LiveTickerHandle;
 	double LiveHeartbeatPhaseStartSeconds = 0.0;

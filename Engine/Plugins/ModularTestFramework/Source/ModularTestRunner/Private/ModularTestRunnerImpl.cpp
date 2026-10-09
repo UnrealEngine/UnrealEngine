@@ -1582,6 +1582,8 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	FlushAsyncLoading();
 
+	// Adopted only once registration can no longer bail: an executor dropped on the empty-set path would release on destruction, and the caller releases there too.
+	UE::MTF::Private::GRegisteredExecutor->AdoptRunOverrides();
 	FAutomationTestFramework::Get().RegisterExecutor(UE::MTF::Private::GRegisteredExecutor.ToSharedRef());
 	UE::MTF::Private::GRegisteredExecutor->BindOnTestsComplete();
 
