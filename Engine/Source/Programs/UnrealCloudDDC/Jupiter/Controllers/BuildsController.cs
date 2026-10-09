@@ -900,11 +900,25 @@ namespace Jupiter.Controllers
 							// copy missing blobs and try to finalize again
 							foreach (ContentHash missingHash in missingHashes)
 							{
+								bool blobCopied = false;
 								if (contentIdToBlobs.TryGetValue(missingHash, out List<BlobId>? blobs))
 								{
 									foreach (BlobId blobId in blobs)
 									{
-										await _blobStore.CopyBlobAsync(ns, targetNamespace, blobId, bucket);
+										try
+										{
+											await _blobStore.CopyBlobAsync(ns, targetNamespace, blobId, bucket);
+											blobCopied = true;
+										}
+										catch (BlobNotFoundException)
+										{
+											// blob is missing, lets try one of the other blobs that match the cid
+										}
+									}
+
+									if (!blobCopied)
+									{
+										throw new Exception($"Unable to copy content id {missingHash} as all representations of it are missing");
 									}
 								}
 							}
