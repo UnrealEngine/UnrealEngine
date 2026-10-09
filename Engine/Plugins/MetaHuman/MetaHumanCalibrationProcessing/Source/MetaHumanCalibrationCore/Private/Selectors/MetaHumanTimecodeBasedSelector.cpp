@@ -62,7 +62,7 @@ TArray<UCameraCalibration*> UMetaHumanTimecodeBasedSelector::OrderCalibrations_I
 		}
 
 		/* 
-		 * Calibrations with a high reprojection RMS error(>1.0 pixel) indicate poor checkerboard detection or lens model fit.
+		 * Calibrations with a high reprojection RMS error(>1.0 pixel) indicate poor chessboard detection or lens model fit.
 		 * A zero value means the calibration tool failed to compute the metric at all. Either case produces unreliable intrinsics/distortion, so we are skipping it.
 		 */
 		static constexpr double MaxReprojectionRMSError = 1.0;

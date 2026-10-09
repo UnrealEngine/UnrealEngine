@@ -603,7 +603,7 @@ TValueOrError<void, FDepthGenerationError> ValidateRequest(const UFootageCapture
 
 	if (!IModularFeatures::Get().IsModularFeatureAvailable(IFaceTrackerNodeImplFactory::GetModularFeatureName()))
 	{
-		return MakeError(FDepthGenerationError{ EDepthGenerationErrorCode::DepthProcessingUnavailable, TEXT("Depth Processing is unavailable. Enable the Depth Processing plugin.") });
+		return MakeError(FDepthGenerationError{ EDepthGenerationErrorCode::DepthProcessingUnavailable, TEXT("Depth Processing is unavailable. Enable the MetaHuman Animator Depth Processing plugin.") });
 	}
 
 	if (InParameters.ImageSequenceRootPath.IsEmpty() || InParameters.PackagePath.IsEmpty() || InParameters.DepthAssetName.IsEmpty())
