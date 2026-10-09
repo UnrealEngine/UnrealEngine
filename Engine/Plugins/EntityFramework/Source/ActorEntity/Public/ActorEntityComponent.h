@@ -116,9 +116,9 @@ private:
 	};
 
 	TNotNull<verse::entity*> CreateInteropEntity(UObject* Outer, FName Name, bool bEnableEntityReplication) const;
-	TNotNull<verse::entity*> InitInteropForRootEntity(TNotNull<AActor*> Actor, TNotNull<UObject*> Outer, bool bEnableEntityReplication, bool bRestrictComponents, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents);
-	TNotNull<verse::entity*> InitInteropForSubEntity(TNotNull<USceneComponent*> Component, TNotNull<verse::entity*> ParentEntity, bool bEnableEntityReplication, bool bRestrictComponents, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents);
-	TArray<TSharedRef<FActorEntityBridge>> CreateBridgesForEntity(TNotNull<verse::entity*> Entity, TNotNull<UObject*> Object, ECreateBridgesBehavior CreateBehavior, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents, ENetMode LoggingNetMode);
+	TNotNull<verse::entity*> InitInteropForRootEntity(TNotNull<AActor*> Actor, TNotNull<UObject*> Outer, bool bEnableEntityReplication, bool bRestrictComponents, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents, const TArray<TSoftClassPtr<UObject>>& RestrictedEntityComponents);
+	TNotNull<verse::entity*> InitInteropForSubEntity(TNotNull<USceneComponent*> Component, TNotNull<verse::entity*> ParentEntity, bool bEnableEntityReplication, bool bRestrictComponents, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents, const TArray<TSoftClassPtr<UObject>>& RestrictedEntityComponents);
+	TArray<TSharedRef<FActorEntityBridge>> CreateBridgesForEntity(TNotNull<verse::entity*> Entity, TNotNull<UObject*> Object, ECreateBridgesBehavior CreateBehavior, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents, const TArray<TSoftClassPtr<UObject>>& RestrictedEntityComponents, ENetMode LoggingNetMode);
 
 	bool HasAuthority() const;
 	void OnEntityReplicatedAdd(TNotNull<verse::entity*> Entity, TNotNull<UObject*> Object);

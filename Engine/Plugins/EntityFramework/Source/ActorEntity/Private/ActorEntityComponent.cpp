@@ -29,6 +29,38 @@ namespace ActorEntityInteropCVars
 	);
 };
 
+namespace ActorEntityInteropPrivate
+{
+	// A bridge is allowed if a listed class is its entity component class or a subclass of it.
+	// This lets bridges for a base class (e.g. verse::component) be created when any subclass is allowed.
+	static bool IsInAllowedEntityComponents(const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents, const TSoftClassPtr<verse::component>& EntityComponentClass)
+	{
+		return AllowedEntityComponents.ContainsByPredicate([&EntityComponentClass](const TSoftClassPtr<UObject>& AllowedClass)
+		{
+			return AllowedClass == EntityComponentClass ||
+				(AllowedClass.IsLoaded() && AllowedClass->IsChildOf(EntityComponentClass.Get()));
+		});
+	}
+
+	// A bridge is restricted if its entity component class is a listed class or a subclass of it.
+	// Restricting a class must not restrict bridges for its base classes.
+	static bool IsInRestrictedEntityComponents(const TArray<TSoftClassPtr<UObject>>& RestrictedEntityComponents, const TSoftClassPtr<verse::component>& EntityComponentClass)
+	{
+		return RestrictedEntityComponents.ContainsByPredicate([&EntityComponentClass](const TSoftClassPtr<UObject>& RestrictedClass)
+		{
+			return RestrictedClass == EntityComponentClass ||
+				(EntityComponentClass.IsLoaded() && RestrictedClass.IsLoaded() && EntityComponentClass->IsChildOf(RestrictedClass.Get()));
+		});
+	}
+
+	// An empty allow list allows everything that is not restricted.
+	static bool IsEntityComponentAllowed(const TSoftClassPtr<verse::component>& EntityComponentClass, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents, const TArray<TSoftClassPtr<UObject>>& RestrictedEntityComponents)
+	{
+		const bool bAllowed = AllowedEntityComponents.IsEmpty() || IsInAllowedEntityComponents(AllowedEntityComponents, EntityComponentClass);
+		return bAllowed && !IsInRestrictedEntityComponents(RestrictedEntityComponents, EntityComponentClass);
+	}
+}
+
 FActorEntityMappingArrayItem::FActorEntityMappingArrayItem(TNotNull<verse::entity*> InEntity, TNotNull<UObject*> InObject)
 	: Entity(InEntity)
 	, Object(InObject)
@@ -110,7 +142,7 @@ void UActorEntityComponent::OnComponentCreated()
 		return;
 	}
 
-	TNotNull<verse::entity*> ActorEntity = InitInteropForRootEntity(OwnerActor, SimEntity, InteropRules->bEnableEntityReplication, InteropRules->ActorEntityConsidered == EConsideredForActorEntityInterop::Partial, InteropRules->AllowedEntityComponents);
+	TNotNull<verse::entity*> ActorEntity = InitInteropForRootEntity(OwnerActor, SimEntity, InteropRules->bEnableEntityReplication, InteropRules->ActorEntityConsidered == EConsideredForActorEntityInterop::Partial, InteropRules->AllowedEntityComponents, InteropRules->RestrictedEntityComponents);
 
 	if (InteropRules->ClientActorComponents.Num() > 0)
 	{
@@ -131,7 +163,7 @@ void UActorEntityComponent::OnComponentCreated()
 		{
 			if (Component && !Component->bIsEditorOnly)
 			{
-				InitInteropForSubEntity(Component, ActorEntity, InteropRules->bEnableEntityReplication, false, TArray<TSoftClassPtr<UObject>>());
+				InitInteropForSubEntity(Component, ActorEntity, InteropRules->bEnableEntityReplication, false, TArray<TSoftClassPtr<UObject>>(), TArray<TSoftClassPtr<UObject>>());
 			}
 		}
 	}
@@ -146,7 +178,7 @@ void UActorEntityComponent::OnComponentCreated()
 				USceneComponent* Component = Cast<USceneComponent>(Object);
 				if (Component && !Component->bIsEditorOnly)
 				{
-					InitInteropForSubEntity(Component, ActorEntity, InteropRules->bEnableEntityReplication,  SubEntityRule.Considered == EConsideredForActorEntityInterop::Partial, SubEntityRule.AllowedEntityComponents);
+					InitInteropForSubEntity(Component, ActorEntity, InteropRules->bEnableEntityReplication,  SubEntityRule.Considered == EConsideredForActorEntityInterop::Partial, SubEntityRule.AllowedEntityComponents, SubEntityRule.RestrictedEntityComponents);
 				}
 			}
 		}
@@ -304,12 +336,12 @@ TNotNull<verse::entity*> UActorEntityComponent::CreateInteropEntity(UObject* Out
 	return Entity;
 }
 
-TNotNull<verse::entity*> UActorEntityComponent::InitInteropForRootEntity(TNotNull<AActor*> Actor, TNotNull<UObject*> Outer, bool bEnableEntityReplication, bool bRestrictComponents, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents)
+TNotNull<verse::entity*> UActorEntityComponent::InitInteropForRootEntity(TNotNull<AActor*> Actor, TNotNull<UObject*> Outer, bool bEnableEntityReplication, bool bRestrictComponents, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents, const TArray<TSoftClassPtr<UObject>>& RestrictedEntityComponents)
 {
 	TNotNull<verse::entity*> ActorEntity = RootEntity.IsValid() ? TNotNull<verse::entity*>(RootEntity.Get()) : CreateInteropEntity(Outer, *Actor->GetActorNameOrLabel(), bEnableEntityReplication);
 	constexpr ENetMode LoggingNetMode = NM_DedicatedServer;
 	ECreateBridgesBehavior CreateBridgeBehavior = (bRestrictComponents ? ECreateBridgesBehavior::ForAllowedComponents : ECreateBridgesBehavior::All);
-	TArray<TSharedRef<FActorEntityBridge>> NewBridges = CreateBridgesForEntity(ActorEntity, Actor, CreateBridgeBehavior, AllowedEntityComponents, LoggingNetMode);
+	TArray<TSharedRef<FActorEntityBridge>> NewBridges = CreateBridgesForEntity(ActorEntity, Actor, CreateBridgeBehavior, AllowedEntityComponents, RestrictedEntityComponents, LoggingNetMode);
 	ActorEntityBridges.Append(MoveTemp(NewBridges));
 
 	EntityMappingArray.Add(ActorEntity, Actor);
@@ -320,14 +352,14 @@ TNotNull<verse::entity*> UActorEntityComponent::InitInteropForRootEntity(TNotNul
 	return ActorEntity;
 }
 
-TNotNull<verse::entity*> UActorEntityComponent::InitInteropForSubEntity(TNotNull<USceneComponent*> Component, TNotNull<verse::entity*> ParentEntity, bool bEnableEntityReplication, bool bRestrictComponents, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents)
+TNotNull<verse::entity*> UActorEntityComponent::InitInteropForSubEntity(TNotNull<USceneComponent*> Component, TNotNull<verse::entity*> ParentEntity, bool bEnableEntityReplication, bool bRestrictComponents, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents, const TArray<TSoftClassPtr<UObject>>& RestrictedEntityComponents)
 {
 	TNotNull<verse::entity*> ComponentEntity = CreateInteropEntity(ParentEntity, *Component->GetName(), bEnableEntityReplication);
 	ParentEntity->AddEntitiesNative({ComponentEntity});
 
 	constexpr ENetMode LoggingNetMode = NM_DedicatedServer;
 	ECreateBridgesBehavior CreateBridgeBehavior = (bRestrictComponents ? ECreateBridgesBehavior::ForAllowedComponents : ECreateBridgesBehavior::All);
-	TArray<TSharedRef<FActorEntityBridge>> NewBridges = CreateBridgesForEntity(ComponentEntity, Component, CreateBridgeBehavior, AllowedEntityComponents, LoggingNetMode);
+	TArray<TSharedRef<FActorEntityBridge>> NewBridges = CreateBridgesForEntity(ComponentEntity, Component, CreateBridgeBehavior, AllowedEntityComponents, RestrictedEntityComponents, LoggingNetMode);
 	ActorEntityBridges.Append(MoveTemp(NewBridges));
 
 	EntityMappingArray.Add(ComponentEntity, Component);
@@ -338,7 +370,7 @@ TNotNull<verse::entity*> UActorEntityComponent::InitInteropForSubEntity(TNotNull
 	return ComponentEntity;
 }
 
-TArray<TSharedRef<FActorEntityBridge>> UActorEntityComponent::CreateBridgesForEntity(TNotNull<verse::entity*> Entity, TNotNull<UObject*> Object, ECreateBridgesBehavior CreateBehavior, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents, ENetMode LoggingNetMode)
+TArray<TSharedRef<FActorEntityBridge>> UActorEntityComponent::CreateBridgesForEntity(TNotNull<verse::entity*> Entity, TNotNull<UObject*> Object, ECreateBridgesBehavior CreateBehavior, const TArray<TSoftClassPtr<UObject>>& AllowedEntityComponents, const TArray<TSoftClassPtr<UObject>>& RestrictedEntityComponents, ENetMode LoggingNetMode)
 {
 	TArray<TSharedRef<FActorEntityBridge>> NewBridges;
 
@@ -355,17 +387,11 @@ TArray<TSharedRef<FActorEntityBridge>> UActorEntityComponent::CreateBridgesForEn
 				}
 				else if (CreateBehavior == ECreateBridgesBehavior::ForAllowedComponents)
 				{
-					for (const TSoftClassPtr<UObject>& AllowedEntityComponent : AllowedEntityComponents)
+					if (ActorEntityInteropPrivate::IsEntityComponentAllowed(BridgeInfo.EntityComponentClass, AllowedEntityComponents, RestrictedEntityComponents))
 					{
-						if (AllowedEntityComponent == BridgeInfo.EntityComponentClass || 
-							(AllowedEntityComponent.IsLoaded() && AllowedEntityComponent->IsChildOf(BridgeInfo.EntityComponentClass.Get())))
-						{
-							bCreateBridge = true;
-							UE_LOGF(LogActorEntityComponent, Verbose, "%s: Creating entitycomponent of type %ls for object %ls (type: %ls)",
-								(LoggingNetMode == NM_Client ? "CLIENT" : "SERVER"), *BridgeInfo.EntityComponentClass.ToString(), *Object->GetName(), *Object->GetClass()->GetName());
-
-							break;
-						}
+						bCreateBridge = true;
+						UE_LOGF(LogActorEntityComponent, Verbose, "%s: Creating entitycomponent of type %ls for object %ls (type: %ls)",
+							(LoggingNetMode == NM_Client ? "CLIENT" : "SERVER"), *BridgeInfo.EntityComponentClass.ToString(), *Object->GetName(), *Object->GetClass()->GetName());
 					}
 				}
 				else if (CreateBehavior == ECreateBridgesBehavior::ForExistingComponents)
@@ -465,7 +491,8 @@ void UActorEntityComponent::OnEntityReplicatedAdd(TNotNull<verse::entity*> Entit
 			// Only create the transform component if it was created on the server and not replicated.
 			const bool bServerCreatesRootTransform =
 				(InteropRules->ActorEntityConsidered == EConsideredForActorEntityInterop::Yes) ||
-				InteropRules->AllowedEntityComponents.Contains(verse::transform_component::StaticClass());
+				(InteropRules->ActorEntityConsidered == EConsideredForActorEntityInterop::Partial &&
+					ActorEntityInteropPrivate::IsEntityComponentAllowed(verse::transform_component::StaticClass(), InteropRules->AllowedEntityComponents, InteropRules->RestrictedEntityComponents));
 			if (InteropRules->bDisableRootEntityTransformReplication && bServerCreatesRootTransform)
 			{
 				Entity->GetOrCreateComponentByType<verse::transform_component>();
@@ -493,12 +520,12 @@ void UActorEntityComponent::OnEntityReplicatedAdd(TNotNull<verse::entity*> Entit
 				if (InteropRules->ActorEntityConsidered != EConsideredForActorEntityInterop::No)
 				{
 					const ECreateBridgesBehavior CreateBehavior = (InteropRules->ActorEntityConsidered == EConsideredForActorEntityInterop::Yes ? ECreateBridgesBehavior::All : ECreateBridgesBehavior::ForAllowedComponents);
-					NewBridges = CreateBridgesForEntity(Entity, Object, CreateBehavior, InteropRules->AllowedEntityComponents, NM_Client);
+					NewBridges = CreateBridgesForEntity(Entity, Object, CreateBehavior, InteropRules->AllowedEntityComponents, InteropRules->RestrictedEntityComponents, NM_Client);
 				}
 			}
 			else
 			{
-				NewBridges = CreateBridgesForEntity(Entity, Object, ECreateBridgesBehavior::ForExistingComponents, {}, NM_Client);
+				NewBridges = CreateBridgesForEntity(Entity, Object, ECreateBridgesBehavior::ForExistingComponents, {}, {}, NM_Client);
 			}
 		}
 	}

@@ -42,8 +42,13 @@ struct FSubEntityInteropRules
 	UPROPERTY()
 	EConsideredForActorEntityInterop Considered = EConsideredForActorEntityInterop::No;
 
+	// For Partial: if not empty, only these entity components are created.
 	UPROPERTY()
 	TArray<TSoftClassPtr<UObject>> AllowedEntityComponents;
+
+	// For Partial: these entity components are never created, even if allowed.
+	UPROPERTY()
+	TArray<TSoftClassPtr<UObject>> RestrictedEntityComponents;
 };
 
 USTRUCT()
@@ -57,8 +62,13 @@ struct FActorEntityInteropRules
 	UPROPERTY()
 	EConsideredForActorEntityInterop ActorEntityConsidered = EConsideredForActorEntityInterop::No;
 
+	// For Partial: if not empty, only these entity components are created.
 	UPROPERTY()
 	TArray<TSoftClassPtr<UObject>> AllowedEntityComponents;
+
+	// For Partial: these entity components are never created, even if allowed.
+	UPROPERTY()
+	TArray<TSoftClassPtr<UObject>> RestrictedEntityComponents;
 
 	UPROPERTY()
 	EConsideredForActorEntityInterop SubEntitiesConsidered = EConsideredForActorEntityInterop::No;
