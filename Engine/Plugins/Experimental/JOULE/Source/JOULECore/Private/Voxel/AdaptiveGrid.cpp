@@ -10,6 +10,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "JOULECore/Internal/JOULE/Voxel/LatticeDiag.h"
 #include "JOULECore/Internal/JOULE/Voxel/CutCollar.h"
+#include "JOULECore/Internal/JOULE/Voxel/LeafQuadrature.h"
 #include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
 
@@ -25,6 +26,9 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+
+static constexpr int32 GWeldPositionChunk = 256;
+static constexpr int32 GLeafSurfaceTriChunk = 512;
 
 static bool ConeTooWide(const JOULE::FRefineContext& Ctx, const std::vector<JOULE::FFrag>& Frags)
 {
@@ -1143,6 +1147,93 @@ static std::vector<std::vector<int32>> BuildLeafTris(int32 FaceCount, int32 Leaf
 	return LeafTris;
 }
 
+struct FLeafTriHit
+{
+	/** Leaf the triangle overlaps */
+	int32 Leaf = -1;
+
+	/** Overlapping triangle */
+	int32 Tri = -1;
+};
+
+static void CollectLeafSurfaceHits(const JOULE::MatX& VRest, const JOULE::MatXi& F, int32 Tri,
+	const std::vector<JOULE::FLeaf>& Leaves, const std::unordered_map<uint64, int32>& CellLeaf,
+	const JOULE::Vec3& PMin, double RootWidth, double FineWidth, int32 FineDepth,
+	std::vector<JOULE::Vec3>& Clip, std::vector<FLeafTriHit>& OutHits)
+{
+	const int32 FineCells = 1 << FineDepth;
+	const JOULE::Vec3 A = VRest.row(F(Tri, 0)).transpose();
+	const JOULE::Vec3 B = VRest.row(F(Tri, 1)).transpose();
+	const JOULE::Vec3 C = VRest.row(F(Tri, 2)).transpose();
+	const JOULE::Vec3 TriLo = A.cwiseMin(B).cwiseMin(C);
+	const JOULE::Vec3 TriHi = A.cwiseMax(B).cwiseMax(C);
+
+	int32 CellLo[3];
+	int32 CellHi[3];
+	for (int32 k = 0; k < 3; ++k)
+	{
+		CellLo[k] = std::min(FineCells - 1, std::max(0, static_cast<int32>(std::floor((TriLo(k) - PMin(k)) / FineWidth))));
+		CellHi[k] = std::min(FineCells - 1, std::max(0, static_cast<int32>(std::floor((TriHi(k) - PMin(k)) / FineWidth))));
+	}
+
+	std::set<int32> Seen;
+	for (int32 X = CellLo[0]; X <= CellHi[0]; ++X)
+	{
+		for (int32 Y = CellLo[1]; Y <= CellHi[1]; ++Y)
+		{
+			for (int32 Z = CellLo[2]; Z <= CellHi[2]; ++Z)
+			{
+				const int32 Leaf = JOULE::FFieldLattice::LeafAtFineCell(CellLeaf, FineDepth, X, Y, Z);
+				if (Leaf < 0 || !Seen.insert(Leaf).second)
+				{
+					continue;
+				}
+
+				JOULE::Vec3 Lo;
+				JOULE::Vec3 Hi;
+				JOULE::CellBox(PMin, RootWidth, Leaves[Leaf].Depth, Leaves[Leaf].I, Lo, Hi);
+				Clip.clear();
+				JOULE::Geometry::ClipTriangleToVoxel(A, B, C, Lo, Hi, Clip);
+				if (Clip.size() >= 3)
+				{
+					OutHits.push_back({Leaf, Tri});
+				}
+			}
+		}
+	}
+}
+
+static std::vector<std::vector<int32>> BuildLeafSurfaceTris(const JOULE::MatX& VRest, const JOULE::MatXi& F, int32 FaceCount,
+	const std::vector<JOULE::FLeaf>& Leaves, const std::unordered_map<uint64, int32>& CellLeaf,
+	const JOULE::Vec3& PMin, double RootWidth, double FineWidth, int32 FineDepth)
+{
+	// Every leaf a triangle overlaps: the fine cells of its bounding box name the candidates, the clip confirms them
+	const int32 ChunkCount = (FaceCount + GLeafSurfaceTriChunk - 1) / GLeafSurfaceTriChunk;
+	std::vector<std::vector<FLeafTriHit>> ChunkHits(ChunkCount);
+
+	ParallelFor(ChunkCount, [&VRest, &F, &Leaves, &CellLeaf, &PMin, RootWidth, FineWidth, FineDepth, FaceCount, &ChunkHits](int32 Chunk)
+	{
+		std::vector<JOULE::Vec3> Clip;
+		const int32 End = std::min(FaceCount, (Chunk + 1) * GLeafSurfaceTriChunk);
+		for (int32 Tri = Chunk * GLeafSurfaceTriChunk; Tri < End; ++Tri)
+		{
+			CollectLeafSurfaceHits(VRest, F, Tri, Leaves, CellLeaf, PMin, RootWidth, FineWidth, FineDepth, Clip, ChunkHits[Chunk]);
+		}
+	});
+
+	// Leaf lists in triangle order, as the serial sweep produced them
+	std::vector<std::vector<int32>> LeafTris(Leaves.size());
+	for (const std::vector<FLeafTriHit>& Hits : ChunkHits)
+	{
+		for (const FLeafTriHit& Hit : Hits)
+		{
+			LeafTris[Hit.Leaf].push_back(Hit.Tri);
+		}
+	}
+
+	return LeafTris;
+}
+
 // TODO: Remove
 struct FWeldContext
 {
@@ -1152,6 +1243,7 @@ struct FWeldContext
 	const std::unordered_map<uint64, int32>& CellLeaf;
 	const JOULE::FCutSet& CutSet;
 	const std::vector<std::vector<int32>>& LeafTris;
+	const std::vector<std::vector<int32>>& LeafSurfaceTris;
 	const JOULE::Vec3& PMin;
 	double FineWidth;
 	int32 FineDepth;
@@ -1245,8 +1337,170 @@ static void ApplyRimCompletion(const FWeldContext& Weld, const int32 P[3], bool 
 	}
 }
 
+struct FVertUnionFind
+{
+	/** Parent per mesh vertex, -1 while untouched */
+	std::vector<int32> Parent;
+
+	/** Vertices touched since the last reset */
+	std::vector<int32> Touched;
+};
+
+static void ResetVertUnionFind(FVertUnionFind& Verts)
+{
+	for (int32 Vert : Verts.Touched)
+	{
+		Verts.Parent[Vert] = -1;
+	}
+	Verts.Touched.clear();
+}
+
+static int32 FindVertRoot(FVertUnionFind& Verts, int32 Vert)
+{
+	if (Verts.Parent[Vert] < 0)
+	{
+		Verts.Parent[Vert] = Vert;
+		Verts.Touched.push_back(Vert);
+
+		return Vert;
+	}
+
+	int32 Root = Verts.Parent[Vert];
+	while (Verts.Parent[Root] != Root)
+	{
+		Root = Verts.Parent[Root];
+	}
+	Verts.Parent[Vert] = Root;
+
+	return Root;
+}
+
+static bool GroupOctantsByConnectivity(const FWeldContext& Weld, FVertUnionFind& Verts, const int32 OctantLeaf[8], int32 OutGroup[8])
+{
+	// Surface pieces within the block: vertices joined through the triangles the eight cells hold
+	ResetVertUnionFind(Verts);
+	for (int32 Octant = 0; Octant < 8; ++Octant)
+	{
+		if (OctantLeaf[Octant] < 0)
+		{
+			continue;
+		}
+
+		for (int32 Tri : Weld.LeafSurfaceTris[OctantLeaf[Octant]])
+		{
+			for (int32 k = 0; k < 2; ++k)
+			{
+				const int32 RootA = FindVertRoot(Verts, Weld.F(Tri, k));
+				const int32 RootB = FindVertRoot(Verts, Weld.F(Tri, k + 1));
+				if (RootA != RootB)
+				{
+					Verts.Parent[RootA] = RootB;
+				}
+			}
+		}
+	}
+
+	std::set<int32> Pieces[8];
+	int32 Occupied = 0;
+	for (int32 Octant = 0; Octant < 8; ++Octant)
+	{
+		if (OctantLeaf[Octant] < 0)
+		{
+			continue;
+		}
+
+		for (int32 Tri : Weld.LeafSurfaceTris[OctantLeaf[Octant]])
+		{
+			Pieces[Octant].insert(FindVertRoot(Verts, Weld.F(Tri, 0)));
+		}
+		Occupied += Pieces[Octant].empty() ? 0 : 1;
+	}
+	if (Occupied == 0)
+	{
+		return false;
+	}
+
+	// Octants sharing a piece are one group
+	int32 Parents[8];
+	for (int32 Octant = 0; Octant < 8; ++Octant)
+	{
+		Parents[Octant] = Octant;
+	}
+	for (int32 Octant = 0; Octant < 8; ++Octant)
+	{
+		for (int32 Other = Octant + 1; Other < 8; ++Other)
+		{
+			bool bShared = false;
+			for (int32 Piece : Pieces[Octant])
+			{
+				bShared = bShared || Pieces[Other].count(Piece) > 0;
+			}
+
+			const int32 RootA = JOULE::FindOctantRoot(Parents, Octant);
+			const int32 RootB = JOULE::FindOctantRoot(Parents, Other);
+			if (bShared && RootA != RootB)
+			{
+				Parents[RootA] = RootB;
+			}
+		}
+	}
+
+	// An octant without surface follows the nearest octant that has some: face, then edge, then diagonal neighbour
+	for (int32 Octant = 0; Octant < 8; ++Octant)
+	{
+		if (!Pieces[Octant].empty())
+		{
+			continue;
+		}
+
+		int32 Nearest = -1;
+		for (int32 Other = 0; Other < 8 && Nearest < 0; ++Other)
+		{
+			const int32 Delta = Octant ^ Other;
+			if (!Pieces[Other].empty() && (Delta == 1 || Delta == 2 || Delta == 4))
+			{
+				Nearest = Other;
+			}
+		}
+		for (int32 Other = 0; Other < 8 && Nearest < 0; ++Other)
+		{
+			const int32 Delta = Octant ^ Other;
+			if (!Pieces[Other].empty() && (Delta == 3 || Delta == 5 || Delta == 6))
+			{
+				Nearest = Other;
+			}
+		}
+		for (int32 Other = 0; Other < 8 && Nearest < 0; ++Other)
+		{
+			if (!Pieces[Other].empty())
+			{
+				Nearest = Other;
+			}
+		}
+
+		const int32 RootA = JOULE::FindOctantRoot(Parents, Octant);
+		const int32 RootB = JOULE::FindOctantRoot(Parents, Nearest);
+		if (RootA != RootB)
+		{
+			Parents[RootA] = RootB;
+		}
+	}
+
+	std::set<int32> Groups;
+	for (int32 Octant = 0; Octant < 8; ++Octant)
+	{
+		OutGroup[Octant] = JOULE::FindOctantRoot(Parents, Octant);
+		if (OctantLeaf[Octant] >= 0)
+		{
+			Groups.insert(OutGroup[Octant]);
+		}
+	}
+
+	return Groups.size() > 1;
+}
+
 static bool UnionFaceAdjacentOctants(const FWeldContext& Weld, const int32 P[3], const int32 OctantLeaf[8],
-	const bool bAxisRimSevered[3], int32 Parents[8])
+	const bool bAxisRimSevered[3], const int32* Group, int32 Parents[8])
 {
 	bool bCutIncident = false;
 	for (int32 Octant = 0; Octant < 8; ++Octant)
@@ -1280,6 +1534,13 @@ static bool UnionFaceAdjacentOctants(const FWeldContext& Weld, const int32 P[3],
 				continue;
 			}
 
+			// Unconnected surface on the two sides of the face
+			if (Group && Group[Octant] != Group[HiOctant])
+			{
+				bCutIncident = true;
+				continue;
+			}
+
 			const int32 RootLo = JOULE::FindOctantRoot(Parents, Octant);
 			const int32 RootHi = JOULE::FindOctantRoot(Parents, HiOctant);
 			if (RootLo != RootHi)
@@ -1292,7 +1553,7 @@ static bool UnionFaceAdjacentOctants(const FWeldContext& Weld, const int32 P[3],
 	return bCutIncident;
 }
 
-static void UnionDiagonalProvenance(const FWeldContext& Weld, const int32 P[3], const int32 OctantLeaf[8], int32 Parents[8])
+static void UnionDiagonalProvenance(const FWeldContext& Weld, const int32 P[3], const int32 OctantLeaf[8], const int32* Group, int32 Parents[8])
 {
 	JOULE::Vec3 CornerWorld;
 	for (int32 k = 0; k < 3; ++k)
@@ -1317,6 +1578,11 @@ static void UnionDiagonalProvenance(const FWeldContext& Weld, const int32 P[3], 
 			if (LeafB < 0 || Delta == 1 || Delta == 2 || Delta == 4)
 			{
 				// Absent, or face-adjacent (handled above).
+				continue;
+			}
+
+			if (Group && Group[Octant] != Group[Other])
+			{
 				continue;
 			}
 
@@ -1411,43 +1677,85 @@ static void AssignComponentSlots(const FWeldContext& Weld, const int32 P[3], con
 	}
 }
 
+struct FWeldCorner
+{
+	/** Leaf in each of the eight cells around the position */
+	int32 OctantLeaf[8];
+
+	/** Octant union-find after the face, rim and provenance unions */
+	int32 Parents[8];
+
+	/** Unconnected surface pieces kept the octants on separate slots */
+	bool bGrouped = false;
+};
+
+static void ResolveWeldCorner(const FWeldContext& Weld, FVertUnionFind& Verts, bool bConnectivity,
+	const std::array<int32, 3>& Position, FWeldCorner& Out)
+{
+	const int32 P[3] = {Position[0], Position[1], Position[2]};
+
+	// Octant o: bit (4>>axis) clear = the cell BELOW the position on that axis, set = above.
+	for (int32 Octant = 0; Octant < 8; ++Octant)
+	{
+		Out.OctantLeaf[Octant] = JOULE::FFieldLattice::LeafAtFineCell(Weld.CellLeaf, Weld.FineDepth,
+		                                                       P[0] + ((Octant & 4) ? 0 : -1),
+		                                                       P[1] + ((Octant & 2) ? 0 : -1),
+		                                                       P[2] + ((Octant & 1) ? 0 : -1));
+	}
+
+	for (int32 Octant = 0; Octant < 8; ++Octant)
+	{
+		Out.Parents[Octant] = Octant;
+	}
+
+	bool bAxisRimSevered[3] = {false, false, false};
+	ApplyRimCompletion(Weld, P, bAxisRimSevered);
+
+	// Unconnected surface pieces around the corner keep their cells on separate slots
+	int32 Group[8];
+	Out.bGrouped = bConnectivity && GroupOctantsByConnectivity(Weld, Verts, Out.OctantLeaf, Group);
+
+	const bool bCutIncident = UnionFaceAdjacentOctants(Weld, P, Out.OctantLeaf, bAxisRimSevered, Out.bGrouped ? Group : nullptr, Out.Parents);
+
+	if (!bCutIncident)
+	{
+		UnionDiagonalProvenance(Weld, P, Out.OctantLeaf, Out.bGrouped ? Group : nullptr, Out.Parents);
+	}
+}
+
 static void WeldCornerSlots(const FWeldContext& Weld, int32 LeafCount, std::vector<JOULE::FLeaf>& Leaves,
-	std::vector<std::array<int32, 3>>& NodeCoords, std::vector<std::vector<int32>>& NodeLeaves)
+	std::vector<std::array<int32, 3>>& NodeCoords, std::vector<std::vector<int32>>& NodeLeaves, int32& OutConnectivitySplits)
 {
 	std::vector<std::array<int32, 3>> PositionCoords;
 	CollectCornerPositions(Weld, LeafCount, Leaves, PositionCoords);
 
-	for (const std::array<int32, 3>& Position : PositionCoords)
+	const bool bConnectivity = JOULE::BuildConfig(Weld.Mesh).Lattice.bWeldConnectivity;
+	const int32 PositionCount = static_cast<int32>(PositionCoords.size());
+	const int32 VertCount = static_cast<int32>(Weld.VRest.rows());
+	const int32 ChunkCount = (PositionCount + GWeldPositionChunk - 1) / GWeldPositionChunk;
+
+	// Every corner resolves its octant components on its own
+	std::vector<FWeldCorner> Corners(PositionCount);
+	ParallelFor(ChunkCount, [&Weld, &PositionCoords, &Corners, bConnectivity, PositionCount, VertCount](int32 Chunk)
 	{
-		const int32 P[3] = {Position[0], Position[1], Position[2]};
+		FVertUnionFind Verts;
+		Verts.Parent.assign(VertCount, -1);
 
-		// Octant o: bit (4>>axis) clear = the cell BELOW the position on that axis, set = above.
-		int32 OctantLeaf[8];
-		for (int32 Octant = 0; Octant < 8; ++Octant)
+		const int32 End = std::min(PositionCount, (Chunk + 1) * GWeldPositionChunk);
+		for (int32 Position = Chunk * GWeldPositionChunk; Position < End; ++Position)
 		{
-			OctantLeaf[Octant] = JOULE::FFieldLattice::LeafAtFineCell(Weld.CellLeaf, Weld.FineDepth,
-			                                                   P[0] + ((Octant & 4) ? 0 : -1),
-			                                                   P[1] + ((Octant & 2) ? 0 : -1),
-			                                                   P[2] + ((Octant & 1) ? 0 : -1));
+			ResolveWeldCorner(Weld, Verts, bConnectivity, PositionCoords[Position], Corners[Position]);
 		}
+	});
 
-		int32 Parents[8];
-		for (int32 Octant = 0; Octant < 8; ++Octant)
-		{
-			Parents[Octant] = Octant;
-		}
-
-		bool bAxisRimSevered[3] = {false, false, false};
-		ApplyRimCompletion(Weld, P, bAxisRimSevered);
-
-		const bool bCutIncident = UnionFaceAdjacentOctants(Weld, P, OctantLeaf, bAxisRimSevered, Parents);
-
-		if (!bCutIncident)
-		{
-			UnionDiagonalProvenance(Weld, P, OctantLeaf, Parents);
-		}
-
-		AssignComponentSlots(Weld, P, OctantLeaf, Parents, Leaves, NodeCoords, NodeLeaves);
+	// Slot ids follow in position order
+	OutConnectivitySplits = 0;
+	for (int32 Position = 0; Position < PositionCount; ++Position)
+	{
+		const int32 P[3] = {PositionCoords[Position][0], PositionCoords[Position][1], PositionCoords[Position][2]};
+		FWeldCorner& Corner = Corners[Position];
+		OutConnectivitySplits += Corner.bGrouped ? 1 : 0;
+		AssignComponentSlots(Weld, P, Corner.OctantLeaf, Corner.Parents, Leaves, NodeCoords, NodeLeaves);
 	}
 }
 
@@ -1697,6 +2005,8 @@ static void AllocateElementOperators(JOULE::FAdaptiveGrid& Out, int32 ElemCount,
 	Out.ElemTri = JOULE::VecXi::Zero(ElemCount);
 	Out.ElemPos = JOULE::MatX::Zero(ElemCount, 3);
 	Out.CornerIdx = JOULE::MatXi::Zero(ElemCount, 8);
+	Out.ElemFrac = JOULE::MatX::Zero(ElemCount, 3);
+	Out.ElemBary = JOULE::MatX::Zero(ElemCount, 3);
 	Out.GMat.resize(ElemCount);
 	Out.Nu = JOULE::MatX::Zero(ElemCount, 3);
 	Out.Area = JOULE::VecX::Zero(ElemCount);
@@ -1838,8 +2148,8 @@ JOULE::FAdaptiveGrid JOULE::BuildAdaptiveGrid(FMesh& Mesh)
 
 	const std::vector<int32> VertIncidentTri = BuildVertIncidentTri(F, VertCount, FaceCount);
 
-	const std::vector<FFieldSample> Samples = BuildQuadratureSamples(VRest, F, Settings.Lattice.FieldSamplesTotal);
-	const int32 ElemCount = static_cast<int32>(Samples.size());
+	std::vector<FFieldSample> Samples = BuildQuadratureSamples(VRest, F, Settings.Lattice.FieldSamplesTotal);
+	int32 ElemCount = static_cast<int32>(Samples.size());
 
 	std::vector<Vec3> ElemPoints(ElemCount);
 	std::vector<int32> ElemLeaf(ElemCount);
@@ -1853,6 +2163,28 @@ JOULE::FAdaptiveGrid JOULE::BuildAdaptiveGrid(FMesh& Mesh)
 
 	ResolveElementLeaves(Samples, ElemCount, FaceCount, CellLeaf, FineDepth, PMin, Scale, Res, TriCentroids,
 		ElemPoints, ElemLeaf, StrandedCount, UnrescuedCount);
+
+	FLeafSurface LeafSurface;
+	int32 SurfaceElemCount = ElemCount;
+	if (Settings.Lattice.FieldSamplesTotal > 0 && Settings.Lattice.FieldSamplesLeafFloor > 0)
+	{
+		LeafSurface = ClipSurfaceToLeaves(VRest, F, Leaves, CellLeaf, DeepestLeaf, PMin, RootWidth);
+		const FLeafQuadratureStats LeafQuadrature = TopUpLeafQuadrature(VRest, F, Leaves, LeafSurface,
+			Settings.Lattice.FieldSamplesLeafFloor, GLeafQuadratureSeed, Samples, ElemLeaf, ElemPoints);
+		ElemCount = static_cast<int32>(Samples.size());
+		SurfaceElemCount = ElemCount;
+		JOULE_LOG(Display, Adaptive, "Leaf quadrature: floor %d over %d surface leaf(s), %d below the floor, +%d sample(s) -> %d, clipped area %.6g",
+			Settings.Lattice.FieldSamplesLeafFloor, LeafQuadrature.SurfaceLeaves, LeafQuadrature.LeavesBelowFloor, LeafQuadrature.Added, ElemCount, LeafQuadrature.ClippedArea);
+
+		if (Settings.Lattice.FieldVolumeWeight > 0.0)
+		{
+			const FVolumeQuadratureStats Volume = AddVolumeQuadrature(VRest, F, Leaves, LeafSurface, PMin, RootWidth,
+				Settings.Lattice.FieldVolumeWeight, Settings.Lattice.FieldVolumeCornerWeight, Settings.Lattice.FieldVolumeInset, Samples, ElemLeaf, ElemPoints);
+			ElemCount = static_cast<int32>(Samples.size());
+			JOULE_LOG(Display, Adaptive, "Volume quadrature: %d corner(s) in %d leaf(s) below weight %.3g at the surface samples, +%d sample(s) at weight %.2f -> %d",
+				Volume.Corners, Volume.Leaves, Settings.Lattice.FieldVolumeCornerWeight, Volume.Added, Settings.Lattice.FieldVolumeWeight, ElemCount);
+		}
+	}
 
 	FCutSet CollarCuts = Mesh.Field.Cuts;
 	GrowCutCollar(Mesh, PMin, RootWidth, CollarCuts, nullptr);
@@ -1928,7 +2260,11 @@ JOULE::FAdaptiveGrid JOULE::BuildAdaptiveGrid(FMesh& Mesh)
 	const std::vector<std::vector<int32>> LeafTris = BuildLeafTris(FaceCount, LeafCount, TriCentroids, CellLeaf,
 		PMin, FineWidth, FineDepth);
 
-	const FWeldContext Weld{Mesh, VRest, F, CellLeaf, CutSet, LeafTris, PMin, FineWidth, FineDepth};
+	const std::vector<std::vector<int32>> LeafSurfaceTris = Settings.Lattice.bWeldConnectivity
+		? BuildLeafSurfaceTris(VRest, F, FaceCount, Leaves, CellLeaf, PMin, RootWidth, FineWidth, FineDepth)
+		: std::vector<std::vector<int32>>(LeafCount);
+
+	const FWeldContext Weld{Mesh, VRest, F, CellLeaf, CutSet, LeafTris, LeafSurfaceTris, PMin, FineWidth, FineDepth};
 
 	// Finest-grid integer coords per node.
 	std::vector<std::array<int32, 3>> NodeCoords;
@@ -1936,7 +2272,12 @@ JOULE::FAdaptiveGrid JOULE::BuildAdaptiveGrid(FMesh& Mesh)
 	// Leaves incident to each node's component.
 	std::vector<std::vector<int32>> NodeLeaves;
 
-	WeldCornerSlots(Weld, LeafCount, Leaves, NodeCoords, NodeLeaves);
+	int32 ConnectivitySplits = 0;
+	WeldCornerSlots(Weld, LeafCount, Leaves, NodeCoords, NodeLeaves, ConnectivitySplits);
+	if (Settings.Lattice.bWeldConnectivity)
+	{
+		JOULE_LOG(Display, Adaptive, "Connectivity weld: %d corner(s) meet unconnected surface pieces and keep them on separate slots", ConnectivitySplits);
+	}
 
 	const int32 SlotCount = static_cast<int32>(NodeCoords.size());
 	TimeWeld = FClock::now();
@@ -1962,8 +2303,6 @@ JOULE::FAdaptiveGrid JOULE::BuildAdaptiveGrid(FMesh& Mesh)
 	Out.Scale = Scale;
 	Out.NumSlots = SlotCount;
 	Out.NumMasters = MasterCount;
-	Out.NumLeaves = LeafCount;
-	Out.MaxDepth = DeepestLeaf;
 	Out.Prolong = std::move(Prolong);
 
 	FillSlotPositions(Out, PMin, RootWidth, FineDepth, SlotCount, MasterCount, NodeCoords, MasterIds);
@@ -1995,6 +2334,7 @@ JOULE::FAdaptiveGrid JOULE::BuildAdaptiveGrid(FMesh& Mesh)
 	}
 
 	AllocateElementOperators(Out, ElemCount, Scale);
+	Out.SurfaceElemCount = SurfaceElemCount;
 
 	for (int32 Elem = 0; Elem < ElemCount; ++Elem)
 	{
@@ -2019,6 +2359,9 @@ JOULE::FAdaptiveGrid JOULE::BuildAdaptiveGrid(FMesh& Mesh)
 		{
 			Frac(k) = std::min(1.0, std::max(0.0, (P(k) - LeafLo(k)) / Width(k)));
 		}
+
+		Out.ElemFrac.row(Elem) = Frac.transpose();
+		Out.ElemBary.row(Elem) = Sample.Bary.transpose();
 
 		Mat38 G;
 		GmatUnit(Frac(0), Frac(1), Frac(2), G);
@@ -2070,4 +2413,3 @@ JOULE::FAdaptiveGrid JOULE::BuildAdaptiveGrid(FMesh& Mesh)
 }
 
 #include "JOULECore/Internal/JOULE/Voxel/MapResidual.h"
-

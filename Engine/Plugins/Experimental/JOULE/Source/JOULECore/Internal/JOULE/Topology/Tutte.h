@@ -7,7 +7,6 @@
 #include "JOULECore/Internal/JOULE/Core/Mesh.h"
 #include "JOULECore/Internal/JOULE/Topology/Edge.h"
 #include "JOULECore/Internal/JOULE/Topology/Area.h"
-#include "JOULECore/Internal/JOULE/Core/Obj.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "HAL/Platform.h"
 
@@ -48,12 +47,6 @@ namespace JOULE
 		std::vector<FBoundaryLoop> Loops = BoundaryLoops(Mesh);
 		if (Loops.empty())
 		{
-			// Closed mesh, dump it
-			if (IsJOULEDumpEnabled())
-			{
-				WriteObjDump(Mesh, "tutte_no_boundary.obj");
-			}
-
 			JOULE_LOG(Error, Tutte, "Failed to initialize mesh with %u faces", Mesh.NumFaces());
 			return false;
 		}

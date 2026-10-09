@@ -31,7 +31,7 @@ namespace JOULE
 			const Vec3 A = Mesh.VRest.row(Mesh.F(Tri, 0)).transpose();
 			const Vec3 B = Mesh.VRest.row(Mesh.F(Tri, 1)).transpose();
 			const Vec3 C = Mesh.VRest.row(Mesh.F(Tri, 2)).transpose();
-			Area += Geometry::TriArea3(A, B, C);
+			Area += JOULE::Geometry::TriArea3(A, B, C);
 		}
 
 		return Area;

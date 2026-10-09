@@ -2,13 +2,9 @@
 
 #pragma once
 
-#include "JOULECore/Internal/JOULE/Core/Grid.h"
-#include "JOULECore/Internal/JOULE/Core/Geometry.h"
-#include "JOULECore/Internal/JOULE/Reduce/Envelope.h"
 #include "JOULECore/Internal/JOULE/Reduce/Quadric.h"
 #include "JOULECore/Internal/JOULE/Reduce/WorkMesh.h"
 #include "JOULECore/Internal/JOULE/Topology/Area.h"
-#include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>
@@ -18,7 +14,6 @@ namespace JOULE
 {
 	static constexpr double GSolveLocalityScale = 3.0;
 	static constexpr double GSolveLocalityEpsilon = 1e-12;
-	static constexpr int32  GCertParallelMin = 1024;
 
 	static int32 QuadricCandidates(const FQuadric& Q, const Vec3& PosA, const Vec3& PosB, Vec3 Out[4])
 	{
@@ -73,72 +68,8 @@ namespace JOULE
 		return std::max(0.0, Q.Eval(Cand[0]));
 	}
 
-	struct FVoxelDelta
-	{
-		/** Flat voxel id */
-		int64 Voxel = 0;
-
-		/** Centroids gained minus centroids lost */
-		int32 Delta = 0;
-	};
-
-	struct FEnvelope
-	{
-		/** Grid over the ORIGINAL welded triangles, answering "is p within Eps of the source" */
-		FEnvelopeGrid Grid;
-
-		/** Envelope radius in the normalized frame; 0 disables both directions */
-		double Eps = 0.0;
-
-		/** The original vertex positions the certificates cover; FEnvelopeGrid holds these BY POINTER */
-		std::vector<Vec3> SourcePos;
-
-		/** The original triangles, likewise retained for the grid's lifetime */
-		std::vector<int32> SourceTri;
-
-		/** Face -> first certified original vertex */
-		std::vector<int32> FaceHead;
-
-		/** Original vertex -> next in its face's chain */
-		std::vector<int32> PointNext;
-
-		/** Per-face generation stamp for the widened search */
-		std::vector<int32> FaceMark;
-	};
-
-	struct FVoxelGuard
-	{
-		/** The lattice the field will later be fitted on */
-		FVoxelGrid Grid;
-
-		/** Voxel cross-section area in world units; 0 disables the guard */
-		double CrossSection = 0.0;
-
-		/** Max triangle area / cross-section for a triangle crossing a voxel boundary */
-		double AreaCap = 0.0;
-
-		/** Live triangle centroids per voxel */
-		std::vector<int32> Count;
-
-		/** Voxels the repaired surface occupied before decimation */
-		std::vector<uint8> Occupied0;
-
-		/** Face -> the voxel holding its centroid */
-		std::vector<int64> FaceVoxel;
-
-		/** Normalized -> world: w = p * Diag + Center */
-		Vec3 Center = Vec3::Zero();
-		double Diag = 1.0;
-	};
-
 	struct FCollapseRules
 	{
-		/** Two-sided envelope, or null to let the merged vertex go anywhere */
-		FEnvelope* Envelope = nullptr;
-
-		/** Voxel occupancy + area cap, or null */
-		FVoxelGuard* Voxel = nullptr;
-
 		/** Place the merged vertex at the quadric minimizer instead of snapping to the keeper */
 		bool bQuadricPlacement = false;
 
@@ -164,7 +95,6 @@ namespace JOULE
 			: Mesh(InMesh)
 			, Rules(InRules)
 			, CompFaces(&InMesh.ComponentFaces)
-			, VoxCount(InRules.Voxel ? &InRules.Voxel->Count : nullptr)
 			, CurGen(GenBase)
 		{
 		}
@@ -243,156 +173,8 @@ namespace JOULE
 			return true;
 		}
 
-		bool WithinEnvelope(const Vec3& NewPos, int32 Keep, int32 Gone)
-		{
-			const FEnvelope& Env = *Rules.Envelope;
-			if (!Env.Grid.Within(NewPos, Env.Eps, EnvLastHit))
-			{
-				return false;
-			}
-
-			ProbedVerts.clear();
-			for (int32 Face : SurvF)
-			{
-				Vec3 Opposite[2];
-				int32 NumOpposite = 0;
-				for (int32 k = 0; k < 3; k++)
-				{
-					const int32 Vert = Mesh.Corner(Face, k);
-					if (Vert != Keep && Vert != Gone && NumOpposite < 2)
-					{
-						Opposite[NumOpposite++] = Mesh.Pos[Vert];
-						if (std::find(ProbedVerts.begin(), ProbedVerts.end(), Vert) == ProbedVerts.end())
-						{
-							ProbedVerts.push_back(Vert);
-							if (!Env.Grid.Within((NewPos + Mesh.Pos[Vert]) * 0.5, Env.Eps, EnvLastHit))
-							{
-								return false;
-							}
-						}
-					}
-				}
-
-				if (!Env.Grid.Within((NewPos + Opposite[0] + Opposite[1]) * (1.0 / 3.0), Env.Eps, EnvLastHit))
-				{
-					return false;
-				}
-			}
-
-			return true;
-		}
-
-		void HoistCandidates(const std::vector<int32>& Faces, const Vec3& NewPos, int32 Keep, int32 Gone)
-		{
-			const double Eps = Rules.Envelope->Eps;
-			CandPos.resize(3 * Faces.size());
-			CandLo.resize(Faces.size());
-			CandHi.resize(Faces.size());
-
-			for (size_t i = 0; i < Faces.size(); i++)
-			{
-				Vec3* Corners = &CandPos[3 * i];
-				for (int32 k = 0; k < 3; k++)
-				{
-					const int32 Vert = Mesh.Corner(Faces[i], k);
-					Corners[k] = (Vert == Keep || Vert == Gone) ? NewPos : Mesh.Pos[Vert];
-				}
-
-				CandLo[i] = Corners[0].cwiseMin(Corners[1]).cwiseMin(Corners[2]) - Vec3::Constant(Eps);
-				CandHi[i] = Corners[0].cwiseMax(Corners[1]).cwiseMax(Corners[2]) + Vec3::Constant(Eps);
-			}
-		}
-
-		int32 CertifyingFace(const Vec3& Point, const std::vector<int32>& Faces) const
-		{
-			for (size_t i = 0; i < Faces.size(); i++)
-			{
-				if ((Point.array() < CandLo[i].array()).any() || (Point.array() > CandHi[i].array()).any())
-				{
-					continue;
-				}
-
-				if (DistPointTri(Point, CandPos[3 * i], CandPos[3 * i + 1], CandPos[3 * i + 2]) <= Rules.Envelope->Eps)
-				{
-					return Faces[i];
-				}
-			}
-
-			return -1;
-		}
-
-		bool HasEnvelope() const
-		{
-			return Rules.Envelope && Rules.Envelope->Eps > 0.0;
-		}
-
-		bool CanDropFace(int32 Face)
-		{
-			if (!HasEnvelope())
-			{
-				return true;
-			}
-
-			FEnvelope& Env = *Rules.Envelope;
-
-			AffPts.clear();
-			for (int32 Point = Env.FaceHead[Face]; Point >= 0; Point = Env.PointNext[Point])
-			{
-				AffPts.push_back(Point);
-			}
-
-			if (AffPts.empty())
-			{
-				return true;
-			}
-
-			// Everything still standing around the victim is a candidate cover
-			WideF.clear();
-			CurGen++;
-			Env.FaceMark[Face] = CurGen;
-
-			for (int32 k = 0; k < 3; k++)
-			{
-				for (int32 Other : Mesh.VF[Mesh.Corner(Face, k)].Faces)
-				{
-					if (!Mesh.Alive(Other) || Env.FaceMark[Other] == CurGen)
-					{
-						continue;
-					}
-
-					Env.FaceMark[Other] = CurGen;
-					WideF.push_back(Other);
-				}
-			}
-
-			HoistCandidates(WideF, Vec3::Zero(), -1, -1);
-			AffCert.assign(AffPts.size(), -1);
-
-			for (size_t i = 0; i < AffPts.size(); i++)
-			{
-				AffCert[i] = CertifyingFace(Env.SourcePos[AffPts[i]], WideF);
-				if (AffCert[i] < 0)
-				{
-					return false;
-				}
-			}
-
-			return true;
-		}
-
 		void DropFace(int32 Face)
 		{
-			if (HasEnvelope())
-			{
-				FEnvelope& Env = *Rules.Envelope;
-				Env.FaceHead[Face] = -1;
-				for (size_t i = 0; i < AffPts.size(); i++)
-				{
-					Env.PointNext[AffPts[i]] = Env.FaceHead[AffCert[i]];
-					Env.FaceHead[AffCert[i]] = AffPts[i];
-				}
-			}
-
 			(*CompFaces)[Mesh.Component[Mesh.Corner(Face, 0)]]--;
 
 			// Losing a face can only ever open boundary at its corners
@@ -402,187 +184,6 @@ namespace JOULE
 			}
 
 			Mesh.FDead[Face] = 1;
-		}
-
-		bool CertificatesHold(const Vec3& NewPos, int32 Keep, int32 Gone)
-		{
-			FEnvelope& Env = *Rules.Envelope;
-
-			AffPts.clear();
-			for (int32 Pass = 0; Pass < 2; Pass++)
-			{
-				for (int32 Face : (Pass ? FacesAB : SurvF))
-				{
-					for (int32 Point = Env.FaceHead[Face]; Point >= 0; Point = Env.PointNext[Point])
-					{
-						AffPts.push_back(Point);
-					}
-				}
-			}
-
-			const auto Hoist = [&](const std::vector<int32>& Faces) { HoistCandidates(Faces, NewPos, Keep, Gone); };
-			const auto Certify = [&](const Vec3& Point, const std::vector<int32>& Faces)
-			{
-				return CertifyingFace(Point, Faces);
-			};
-
-			Hoist(SurvF);
-			AffCert.assign(AffPts.size(), -1);
-			bool bNeedWide = false;
-
-			if (static_cast<int32>(AffPts.size()) >= GCertParallelMin)
-			{
-				ParallelFor(static_cast<int32>(AffPts.size()), [&](int32 i)
-				{
-					AffCert[i] = Certify(Env.SourcePos[AffPts[i]], SurvF);
-				});
-			}
-			else
-			{
-				for (size_t i = 0; i < AffPts.size(); i++)
-				{
-					AffCert[i] = Certify(Env.SourcePos[AffPts[i]], SurvF);
-				}
-			}
-
-			for (size_t i = 0; i < AffPts.size() && !bNeedWide; i++)
-			{
-				bNeedWide = AffCert[i] < 0;
-			}
-
-			if (!bNeedWide)
-			{
-				return true;
-			}
-
-			// Widen to the whole one-ring before giving up: an uncovered point is often held by a face
-			// this collapse never touched
-			WideF.clear();
-			CurGen++;
-			for (int32 Pass = 0; Pass < 2; Pass++)
-			{
-				for (int32 Face : (Pass ? FacesAB : SurvF))
-				{
-					Env.FaceMark[Face] = CurGen;
-				}
-			}
-
-			for (int32 Nbr : Ring)
-			{
-				if (Nbr == Keep || Nbr == Gone || !Mesh.VAlive[Nbr])
-				{
-					continue;
-				}
-
-				for (int32 Face : Mesh.VF[Nbr].Faces)
-				{
-					if (!Mesh.Alive(Face) || Env.FaceMark[Face] == CurGen)
-					{
-						continue;
-					}
-
-					Env.FaceMark[Face] = CurGen;
-					WideF.push_back(Face);
-				}
-			}
-
-			Hoist(WideF);
-
-			if (static_cast<int32>(AffPts.size()) >= GCertParallelMin)
-			{
-				ParallelFor(static_cast<int32>(AffPts.size()), [&](int32 i)
-				{
-					if (AffCert[i] < 0)
-					{
-						AffCert[i] = Certify(Env.SourcePos[AffPts[i]], WideF);
-					}
-				});
-			}
-			else
-			{
-				for (size_t i = 0; i < AffPts.size(); i++)
-				{
-					if (AffCert[i] < 0)
-					{
-						AffCert[i] = Certify(Env.SourcePos[AffPts[i]], WideF);
-					}
-				}
-			}
-
-			for (size_t i = 0; i < AffPts.size(); i++)
-			{
-				if (AffCert[i] < 0)
-				{
-					return false;
-				}
-			}
-
-			return true;
-		}
-
-		bool VoxelsOk(const Vec3& NewPos, int32 Keep, int32 Gone)
-		{
-			FVoxelGuard& Vox = *Rules.Voxel;
-
-			// A collapse rewrites a couple of dozen faces at most, so a linear scan over the touched
-			// voxels beats rehashing a map on every candidate position
-			const auto DeltaFor = [this](int64 Voxel) -> int32&
-			{
-				for (FVoxelDelta& Entry : VoxDelta)
-				{
-					if (Entry.Voxel == Voxel)
-					{
-						return Entry.Delta;
-					}
-				}
-
-				VoxDelta.push_back({Voxel, 0});
-
-				return VoxDelta.back().Delta;
-			};
-
-			VoxDelta.clear();
-			for (int32 Face : FacesAB)
-			{
-				DeltaFor(Vox.FaceVoxel[Face]) -= 1;
-			}
-
-			const Vec3 WorldPos = NewPos * Vox.Diag + Vox.Center;
-			NewVoxel.assign(SurvF.size(), -1);
-
-			for (size_t i = 0; i < SurvF.size(); i++)
-			{
-				const int32 Face = SurvF[i];
-				Vec3 World[3];
-				for (int32 k = 0; k < 3; k++)
-				{
-					const int32 Vert = Mesh.Corner(Face, k);
-					World[k] = (Vert == Keep || Vert == Gone) ? WorldPos : Vec3(Mesh.Pos[Vert] * Vox.Diag + Vox.Center);
-				}
-
-				const int64 Va = Vox.Grid.Flat(World[0]);
-				const int64 Vb = Vox.Grid.Flat(World[1]);
-				const int64 Vc = Vox.Grid.Flat(World[2]);
-				if (Vox.AreaCap > 0.0 && !(Va == Vb && Vb == Vc)
-					&& Geometry::TriArea3(World[0], World[1], World[2]) / Vox.CrossSection > Vox.AreaCap)
-				{
-					return false;
-				}
-
-				NewVoxel[i] = Vox.Grid.Flat(Vec3((World[0] + World[1] + World[2]) / 3.0));
-				DeltaFor(NewVoxel[i]) += 1;
-				DeltaFor(Vox.FaceVoxel[Face]) -= 1;
-			}
-
-			for (const FVoxelDelta& Entry : VoxDelta)
-			{
-				if (Entry.Delta < 0 && Vox.Occupied0[Entry.Voxel] && (*VoxCount)[Entry.Voxel] + Entry.Delta <= 0)
-				{
-					return false;
-				}
-			}
-
-			return true;
 		}
 
 		int32 TryCollapse(int32 Keep, int32 Gone)
@@ -833,17 +434,6 @@ namespace JOULE
 					continue;
 				}
 
-				if (Rules.Voxel && Rules.Voxel->CrossSection > 0.0 && !VoxelsOk(NewPos, Keep, Gone))
-				{
-					continue;
-				}
-
-				if (Rules.Envelope && Rules.Envelope->Eps > 0.0
-					&& (!WithinEnvelope(NewPos, Keep, Gone) || !CertificatesHold(NewPos, Keep, Gone)))
-				{
-					continue;
-				}
-
 				Commit(NewPos, Keep, Gone);
 
 				return static_cast<int32>(FacesAB.size());
@@ -884,38 +474,6 @@ namespace JOULE
 			Mesh.VAlive[Gone] = 0;
 			Mesh.VBnd[Keep] = static_cast<uint8>(Mesh.VBnd[Keep] | Mesh.VBnd[Gone]);
 
-			if (Rules.Envelope && Rules.Envelope->Eps > 0.0)
-			{
-				// Every rewritten face's chain is re-homed wholesale, so no stale entries survive
-				FEnvelope& Env = *Rules.Envelope;
-				for (int32 Pass = 0; Pass < 2; Pass++)
-				{
-					for (int32 Face : (Pass ? FacesAB : SurvF))
-					{
-						Env.FaceHead[Face] = -1;
-					}
-				}
-
-				for (size_t i = 0; i < AffPts.size(); i++)
-				{
-					Env.PointNext[AffPts[i]] = Env.FaceHead[AffCert[i]];
-					Env.FaceHead[AffCert[i]] = AffPts[i];
-				}
-			}
-
-			if (Rules.Voxel && Rules.Voxel->CrossSection > 0.0)
-			{
-				for (const FVoxelDelta& Entry : VoxDelta)
-				{
-					(*VoxCount)[Entry.Voxel] += Entry.Delta;
-				}
-
-				for (size_t i = 0; i < SurvF.size(); i++)
-				{
-					Rules.Voxel->FaceVoxel[SurvF[i]] = NewVoxel[i];
-				}
-			}
-
 			if (!Mesh.Quadrics.empty())
 			{
 				Mesh.Quadrics[Keep].Add(Mesh.Quadrics[Gone]);
@@ -942,31 +500,16 @@ namespace JOULE
 		/** The component face ledger this worker checks and commits against */
 		std::vector<int32>* CompFaces = nullptr;
 
-		/** The voxel centroid ledger this worker checks and commits against */
-		std::vector<int32>* VoxCount = nullptr;
-
 		/** Generation counter for the ring stamps, seeded from this worker's disjoint base */
 		int32 CurGen = 0;
 
 		/** This attempt's ring */
 		std::vector<int32> Ring;
 
-		/** Opposite vertices whose midpoint probe this attempt has already queried */
-		std::vector<int32> ProbedVerts;
-
 		/** Per-attempt face scratch: the two stars, the faces on the edge, and the survivors */
-		std::vector<int32> FA, FB, FacesAB, SurvF, WideF;
+		std::vector<int32> FA, FB, FacesAB, SurvF;
 
 		/** Duplicate-face detection keys */
 		std::vector<uint64> PairKeys;
-
-		/** Certificate scratch: affected source points, their new certifying faces, hoisted candidates */
-		std::vector<int32> AffPts, AffCert;
-		std::vector<Vec3> CandPos, CandLo, CandHi;
-		int32 EnvLastHit = -1;
-
-		/** Voxel scratch: the per-voxel centroid delta and the new voxel of each surviving face */
-		std::vector<FVoxelDelta> VoxDelta;
-		std::vector<int64> NewVoxel;
 	};
 }

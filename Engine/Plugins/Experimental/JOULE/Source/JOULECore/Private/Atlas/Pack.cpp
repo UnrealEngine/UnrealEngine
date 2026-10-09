@@ -509,12 +509,7 @@ void JOULE::PackCharts(const std::vector<MatX>& Vs, const std::vector<MatX>& Res
 
 	for (double Frac = GBinFracMin; Frac <= GBinFracMax; Frac += GBinFracStep)
 	{
-		const double BinW = std::sqrt(std::max(TotalArea, GTinyArea)) * Frac;
-		if (BinW < MinW)
-		{
-			continue;
-		}
-
+		const double BinW = std::max(std::sqrt(std::max(TotalArea, GTinyArea)) * Frac, MinW);
 		std::vector<Vec2> Place;
 		const double H = SkylinePack(CellW, CellH, Order, BinW, Pad, true, Place);
 
@@ -526,9 +521,11 @@ void JOULE::PackCharts(const std::vector<MatX>& Vs, const std::vector<MatX>& Res
 		}
 	}
 
-	if (BestPlace.empty())
+	if (BestPlace.empty() && N > 0)
 	{
+		BestW = std::max(MinW, GMinBinWidth);
 		BestPlace.assign(N, Vec2(0, 0));
+		SkylinePack(CellW, CellH, Order, BestW, Pad, true, BestPlace);
 	}
 
 	int32 NumV = 0;

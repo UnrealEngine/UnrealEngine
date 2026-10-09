@@ -21,11 +21,33 @@ namespace JOULE
 		float Weights[3]  = { 1.0f, 0.0f, 0.0f };
 	};
 
+	struct FJOULEFieldMoments
+	{
+		/** Summed triangle area reaching the leaf, in the unit root box */
+		double Area = 0.0;
+
+		/** Area-weighted position sum, in the unit root box */
+		double Sum[3] = { 0.0, 0.0, 0.0 };
+
+		/** Area-weighted second moment about the root box origin: xx, xy, xz, yy, yz, zz */
+		double Scatter[6] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+
+		/** Summed open boundary edge length reaching the leaf, in the unit root box */
+		double EdgeLength = 0.0;
+
+		/** Length-weighted position sum along the open boundary, in the unit root box */
+		double EdgeSum[3] = { 0.0, 0.0, 0.0 };
+
+		/** Length-weighted second moment of the open boundary about the root box origin: xx, xy, xz, yy, yz, zz */
+		double EdgeScatter[6] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+	};
+
 	struct FJOULEFieldLeaf
 	{
 		int32 Depth = 0;
 		int32 Cell[3] = { 0, 0, 0 };
 		int32 Corners[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+		FJOULEFieldMoments Moments;
 	};
 
 	struct FJOULEField
@@ -82,12 +104,19 @@ namespace JOULE
 			/** Per final chart */
 			TArray<FChartStat> Charts;
 
+			/** Transfer-side gap between the piece fields and the fine surface's uv after the displacement, cm p50 / p90 / p99 */
+			double TransferFieldGapCm[3] = { 0.0, 0.0, 0.0 };
+
+			/** Gap between the exported field and the fine surface's uv, cm p50 / p90 / p99 */
+			double ExportFieldGapCm[3] = { 0.0, 0.0, 0.0 };
+
 			/** Stage timings, in milliseconds */
-			double ReduceMs     = 0.0;
-			double SolveMs      = 0.0;
-			double ProjectionMs = 0.0;
-			double TransferMs   = 0.0;
-			double TotalMs      = 0.0;
+			double ReduceMs      = 0.0;
+			double SolveMs       = 0.0;
+			double ProjectionMs  = 0.0;
+			double TransferMs    = 0.0;
+			double FieldExportMs = 0.0;
+			double TotalMs       = 0.0;
 		};
 
 		struct FTransfer
@@ -133,6 +162,9 @@ namespace JOULE
 
 			/** U_new solved UVs, indexed to Positions */
 			TArray<FVector2f> UVs;
+
+			/** Per-face chart id */
+			TArray<int32> FaceChartIndices;
 		};
 
 		FSummary Summary;
@@ -143,7 +175,7 @@ namespace JOULE
 		
 		FSource Source;
 
-		TArray<FJOULEField> Fields;
+		FJOULEField Field;
 	};
 
 	JOULECORE_API FJOULEResult JOULEOptimize(const FJOULEMesh& InputMesh, const FJOULEConfig& Config);

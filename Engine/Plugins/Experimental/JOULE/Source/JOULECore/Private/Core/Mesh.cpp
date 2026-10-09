@@ -406,6 +406,17 @@ JOULE::FMesh JOULE::ExtractSubmesh(const FMesh& Mesh, const std::vector<int32>& 
 	Sub.Field.bGridFrozen = true;
 	Sub.Field.Build = Mesh.Field.Build;
 	Sub.Field.SourceBoundaryEdges = Mesh.Field.SourceBoundaryEdges;
+	Sub.Field.Cuts = Mesh.Field.Cuts;
+	Sub.Field.OffGridCutSegments = Mesh.Field.OffGridCutSegments;
+
+	// Carry the side overrides of the vertices the piece keeps
+	for (const auto& [Vert, Cell] : Mesh.Field.VoxOverride)
+	{
+		if (Remap[Vert] >= 0)
+		{
+			Sub.Field.VoxOverride[Remap[Vert]] = Cell;
+		}
+	}
 
 	if (Mesh.Field.Lattice)
 	{

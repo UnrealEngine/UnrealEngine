@@ -6,7 +6,7 @@ import {boundaryEdges} from "../core/metrics.js";
 import {resizeAndClear} from "../core/gl.js";
 import {drawVoxels, drawDepthLegend, depthHistogram} from "../components/voxelview.js";
 import {createMeshPanel, drawHealthOverlays} from "../components/meshview.js";
-import {centerLabel} from "../core/draw2d.js";
+import {centerLabel, hairline} from "../core/draw2d.js";
 
 const NUM=new Intl.NumberFormat("en-US");
 
@@ -209,7 +209,7 @@ export const mode={
     let stats=null;
     if(showLattice&&fld){
       const cutsOn=!!(document.querySelector("#cutplanes")||{}).checked;   // shared display-menu toggle
-      stats=drawVoxels(v,cam,fld,{ox,oy,s,k,topo,alpha:0.62,lineWidth:0.7,cuts:cutsOn,
+      stats=drawVoxels(v,cam,fld,{ox,oy,s,k,topo,alpha:0.62,lineWidth:hairline(0.7,1,v.dpr),cuts:cutsOn,
         sig,cache:(fld._dvc=fld._dvc||{})});}
 
     // ---- the OTHER components, ghosted for context (capped: they are orientation, not the subject) ----
@@ -223,13 +223,15 @@ export const mode={
           const nT=gf.length/3;
           if(gtris+nT>200000){gtris=-1;break;}                 // wire past this is solid noise
           gtris+=nT;
+          // lineTo back to the start, not closePath: Chrome's Path2D.closePath is O(path length) (quadratic build)
           for(let t=0;t<gf.length;t+=3){
             const a=3*gf[t],b=3*gf[t+1],c=3*gf[t+2];
             const pa=pr(gr[a],gr[a+1],gr[a+2]),pb=pr(gr[b],gr[b+1],gr[b+2]),pc=pr(gr[c],gr[c+1],gr[c+2]);
-            G.moveTo(ox+s*pa[0],oy-s*pa[1]);G.lineTo(ox+s*pb[0],oy-s*pb[1]);
-            G.lineTo(ox+s*pc[0],oy-s*pc[1]);G.closePath();}}
+            const xa=ox+s*pa[0],ya=oy-s*pa[1];
+            G.moveTo(xa,ya);G.lineTo(ox+s*pb[0],oy-s*pb[1]);
+            G.lineTo(ox+s*pc[0],oy-s*pc[1]);G.lineTo(xa,ya);}}
         gc=PC.ghost={P:gtris>=0?G:null};}
-      if(gc.P){mctx.strokeStyle="rgba(107,120,134,.20)";mctx.lineWidth=0.5/k;mctx.stroke(gc.P);}
+      if(gc.P){mctx.strokeStyle="rgba(107,120,134,.20)";mctx.lineWidth=hairline(0.5,k,v.dpr);mctx.stroke(gc.P);}
       else{ // too heavy for full wire: at least mark each ghost's bounds so the components are visible
         for(const e of es){if(String(e.id)===String(id))continue;
           const gb=fitBall(e.topo,e.fld,false),p0=pr(gb.c[0],gb.c[1],gb.c[2]);
@@ -247,8 +249,8 @@ export const mode={
             const a=3*F[t],b=3*F[t+1],c=3*F[t+2];
             const pa=pr(rest[a],rest[a+1],rest[a+2]),pb=pr(rest[b],rest[b+1],rest[b+2]),pc=pr(rest[c],rest[c+1],rest[c+2]);
             const xa=ox+s*pa[0],ya=oy-s*pa[1],xb=ox+s*pb[0],yb=oy-s*pb[1],xc=ox+s*pc[0],yc=oy-s*pc[1];
-            P.moveTo(xa,ya);P.lineTo(xb,yb);P.lineTo(xc,yc);P.closePath();}}
-        mctx.strokeStyle="rgba(201,211,222,.34)";mctx.lineWidth=0.6/k;mctx.stroke(P);}
+            P.moveTo(xa,ya);P.lineTo(xb,yb);P.lineTo(xc,yc);P.lineTo(xa,ya);}}   // lineTo, not closePath (see ghost)
+        mctx.strokeStyle="rgba(201,211,222,.34)";mctx.lineWidth=hairline(0.6,k,v.dpr);mctx.stroke(P);}
       const be=boundaryEdges(F);
       if(be.length){
         let B=PC.bnd;

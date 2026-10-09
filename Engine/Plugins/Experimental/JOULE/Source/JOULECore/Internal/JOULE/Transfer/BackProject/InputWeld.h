@@ -3,7 +3,6 @@
 #pragma once
 
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
-#include "JOULECore/Internal/JOULE/Core/Mesh.h"
 #include "JOULECore/Internal/JOULE/Transfer/BackProject/ComponentMatch.h"
 #include "HAL/Platform.h"
 

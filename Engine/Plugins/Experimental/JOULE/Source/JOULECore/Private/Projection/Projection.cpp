@@ -51,7 +51,7 @@ static JOULE::Vec3 TriRestNormal(const JOULE::FMesh& Mesh, int32 Tri)
 
 static double SignedDistanceAt(const JOULE::FMesh& Mesh, const JOULE::Vec3& P)
 {
-	const JOULE::FClosestHit Hit = JOULE::ClosestPointUv(Mesh.VRest, Mesh.F, Mesh.V, P);
+	const JOULE::FClosestHit Hit = JOULE::ClosestPointUv(Mesh.VRest, Mesh.F, P);
 	const double Sign = (P - Hit.Foot).dot(TriRestNormal(Mesh, Hit.Tri)) >= 0 ? 1.0 : -1.0;
 	return Sign * Hit.Dist;
 }
@@ -482,7 +482,7 @@ static void SelectCellMethod(const JOULE::FMesh& Mesh, JOULE::FProjectionAssets&
 				const JOULE::Vec3 Q(Assets.CellPMin(0) + (Ix + (mi + 0.5) / K) * CellWidth,
 				             Assets.CellPMin(1) + (Iy + (mj + 0.5) / K) * CellWidth,
 				             Assets.CellPMin(2) + (Iz + (mk + 0.5) / K) * CellWidth);
-				const JOULE::FClosestHit Hit = JOULE::ClosestPointUv(Mesh.VRest, Mesh.F, Mesh.V, Q);
+				const JOULE::FClosestHit Hit = JOULE::ClosestPointUv(Mesh.VRest, Mesh.F, Q);
 				Samples.push_back({Q, Hit.Foot});
 				FootPts.row(NumFoot) = Hit.Foot.transpose();
 				FootNrm.row(NumFoot) = TriRestNormal(Mesh, Hit.Tri).transpose();

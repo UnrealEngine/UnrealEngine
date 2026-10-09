@@ -111,6 +111,8 @@ namespace JOULE
 			bool bLoopOk = PruneArcToRegular(Arc);
 			if (!bLoopOk)
 			{
+				JOULE_LOG(Warning, GenusArr, "Invalid arc, cutting in mesh space instead, may result in bad volumetric coupling");
+				
 				// It failed, so let's cut in mesh space instead
 				// This is less than ideal, but better than failing completely
 				std::set<FUEdge> Loop = BridgeArcToLoopOnMesh(Trial, Collected);
@@ -141,7 +143,6 @@ namespace JOULE
 				JOULE_LOG(Display, GenusArr, "Ledger gen len %.1f: realized arc not a clean loop union (%d path faces, %d collected -> %d pruned) -> next",
 				          Gen.Len, static_cast<int32>(PathFaces.size()), CollectedCount,
 				          static_cast<int32>(Arc.size()));
-				DumpSeamReject("genus_arc_not_loop", Trial, PathFaces, Collected, Arc, /*CompBefore*/ -1, /*CompAfter*/ -1, /*AcceptedLegs*/ Tried);
 				continue;
 			}
 
@@ -192,6 +193,8 @@ namespace JOULE
 			}
 
 			Mesh.Field.Invalidate(EFieldInvalidate::CutsWithRefine);
+			DumpGenusPostCut(Mesh, PathFaces, Arc, "genus", GenusBefore, GenusAfter);
+
 			return true;
 		}
 

@@ -1,5 +1,5 @@
 "use strict";
-import {M} from "../model.js";
+import {M, curField} from "../model.js";
 import {settings, turboRGB, errColorRGB, turbo} from "./ramps.js";
 import {_cr,_sub,_dot,_sq,_scl,_nz} from "./math.js";
 
@@ -24,7 +24,7 @@ function deadTriMask(fd,nT){
   return fd._deadt;}
 
 export function fieldUVof(tid,U){
-  const fd=tid!=null?M.field[tid]:null; if(!fd||!U||!fd.vdof||!fd.vw)return null;
+  const fd=curField(tid); if(!fd||!U||!fd.vdof||!fd.vw)return null;   // U is sized by THIS frame's snapshot
   const vdof=fd.vdof,vw=fd.vw,nV=vdof.length/8,out=new Float64Array(2*nV);
   const dead=deadVertMask(fd,nV);
   for(let v=0;v<nV;v++){
@@ -62,36 +62,55 @@ export function residualTri(fld,U,t,term){
   if(term==="r9b")return _sq(R9b)/r2;
   return (_sq(R9a)+_sq(R9b))/r2;}                            // r9ab
 
+// Robust max = 98th percentile. Exact k-th smallest by in-place quickselect over a reused scratch: the same
+// value the old boxed Array sort picked, at O(n) instead of O(n log n) with boxing (28 ms -> ~1 ms per frame @150k tris).
+let _pctScratch=null;
+export function pctScratch(n){if(!_pctScratch||_pctScratch.length<n)_pctScratch=new Float64Array(n);return _pctScratch;}
+export function nthSmallest(a,n,k){
+  let lo=0,hi=n-1;
+  while(hi>lo){const p=a[(lo+hi)>>1];let i=lo,j=hi;
+    while(i<=j){while(a[i]<p)i++;while(a[j]>p)j--;if(i<=j){const t=a[i];a[i]=a[j];a[j]=t;i++;j--;}}
+    if(k<=j)hi=j;else if(k>=i)lo=i;else break;}
+  return a[k];}
+export function pct98(a,n){return n?nthSmallest(a,n,Math.min(n-1,Math.floor(n*0.98))):undefined;}
+
 let _rfMemo=null;   // {tid,U,term,res}
 export function residualField(tid,U,term){
-  const fld=tid!=null?M.field[tid]:null;
+  const fld=curField(tid);
   if(!fld||!fld.cidx||!fld.gmat||!U)return null;
   if(_rfMemo&&_rfMemo.tid===tid&&_rfMemo.U===U&&_rfMemo.term===term)return _rfMemo.res;
   const nF=fld.rr.length,out=new Float64Array(nF);
   const dead=deadTriMask(fld,nF);   // insulated: zero energy contribution by construction
   for(let t=0;t<nF;t++)out[t]=(dead&&dead[t])?0:residualTri(fld,U,t,term);
-  const sorted=Array.prototype.slice.call(out).sort((a,b)=>a-b);
-  const scale=sorted[Math.min(nF-1,Math.floor(nF*0.98))]||1e-12;   // robust max (98th pct)
+  const s=pctScratch(nF);s.set(out);
+  const scale=pct98(s,nF)||1e-12;   // robust max (98th pct)
   const res={val:out,scale};_rfMemo={tid,U,term,res};return res;}
 
+let _uvgTopo=null;   // {tid,fvox,F,groups:[{vox,ids,d3}]} -- the voxel->vertex membership + 3D diameters depend on topology only
 let _uvgMemo=null;   // {tid,uv,val,scale98}
 export function uvgradField(tid,uv,mode){
-  const fld=tid!=null?M.field[tid]:null, topo=tid!=null?M.topo[tid]:null;
+  const fld=curField(tid), topo=tid!=null?M.topo[tid]:null;
   if(!fld||!fld.fvox||!topo||!uv)return null;
-  if(!(_uvgMemo&&_uvgMemo.tid===tid&&_uvgMemo.uv===uv)){
-    const F=topo.F,rest=topo.rest,fvox=fld.fvox,nT=F.length/3;
+  const F=topo.F,rest=topo.rest,fvox=fld.fvox,nT=F.length/3;
+  if(!(_uvgTopo&&_uvgTopo.tid===tid&&_uvgTopo.fvox===fvox&&_uvgTopo.F===F)){
     const vmap=new Map();
     for(let i=0;i<nT;i++){let s=vmap.get(fvox[i]);if(!s){s=new Set();vmap.set(fvox[i],s);}
       s.add(F[3*i]);s.add(F[3*i+1]);s.add(F[3*i+2]);}
-    const vg=new Map();
-    for(const kv of vmap){const ids=Array.from(kv[1]);let d3=0,d2=0;
+    const groups=[];
+    for(const kv of vmap){const ids=Int32Array.from(kv[1]);let d3=0;
       for(let a=0;a<ids.length;a++)for(let b=a+1;b<ids.length;b++){const i=ids[a],j=ids[b];
-        const q3=Math.hypot(rest[3*i]-rest[3*j],rest[3*i+1]-rest[3*j+1],rest[3*i+2]-rest[3*j+2]);if(q3>d3)d3=q3;
+        const q3=Math.hypot(rest[3*i]-rest[3*j],rest[3*i+1]-rest[3*j+1],rest[3*i+2]-rest[3*j+2]);if(q3>d3)d3=q3;}
+      groups.push({vox:kv[0],ids,d3});}
+    _uvgTopo={tid,fvox,F,groups};_uvgMemo=null;
+  }
+  if(!(_uvgMemo&&_uvgMemo.tid===tid&&_uvgMemo.uv===uv)){
+    const groups=_uvgTopo.groups,vg=new Map(),s=pctScratch(groups.length);
+    for(let g=0;g<groups.length;g++){const ids=groups[g].ids;let d2=0;
+      for(let a=0;a<ids.length;a++)for(let b=a+1;b<ids.length;b++){const i=ids[a],j=ids[b];
         const q2=Math.hypot(uv[2*i]-uv[2*j],uv[2*i+1]-uv[2*j+1]);if(q2>d2)d2=q2;}
-      vg.set(kv[0],d2/Math.max(d3,1e-12));}
+      const r=d2/Math.max(groups[g].d3,1e-12);vg.set(groups[g].vox,r);s[g]=r;}
     const out=new Float64Array(nT);for(let i=0;i<nT;i++)out[i]=vg.get(fvox[i]);
-    const sorted=Array.from(vg.values()).sort((a,b)=>a-b);
-    const scale98=sorted[Math.min(sorted.length-1,Math.floor(sorted.length*0.98))]||2;
+    const scale98=pct98(s,groups.length)||2;
     _uvgMemo={tid,uv,val:out,scale98};
   }
   return {val:_uvgMemo.val, scale: mode==="wzero"?settings.uvgradThr:_uvgMemo.scale98, kind:mode};
@@ -118,10 +137,9 @@ export function densityField(tid,uv){
     ra[t]=0.5*Math.hypot(cx,cy,cz);
     ua[t]=0.5*Math.abs((uv[2*b]-uv[2*a])*(uv[2*c+1]-uv[2*a+1])-(uv[2*b+1]-uv[2*a+1])*(uv[2*c]-uv[2*a]));
     sumR+=ra[t];sumU+=ua[t];}
-  const mean=sumR>1e-20?sumU/sumR:1,val=new Float64Array(nT);
-  for(let t=0;t<nT;t++)val[t]=(ra[t]>1e-20&&mean>0)?(ua[t]/ra[t])/mean:0;
-  const logs=Array.from(val).filter(v=>v>1e-9).map(v=>Math.abs(Math.log2(v))).sort((a,b)=>a-b);
-  const L=logs.length?logs[Math.min(logs.length-1,Math.floor(logs.length*0.98))]:1;
+  const mean=sumR>1e-20?sumU/sumR:1,val=new Float64Array(nT),logs=pctScratch(nT);let m=0;
+  for(let t=0;t<nT;t++){const v=(ra[t]>1e-20&&mean>0)?(ua[t]/ra[t])/mean:0;val[t]=v;if(v>1e-9)logs[m++]=Math.abs(Math.log2(v));}
+  const L=m?pct98(logs,m):1;
   const res={val,scale:Math.max(L,0.25),kind:"density"};_densMemo={tid,uv,res};return res;
 }
 
@@ -165,14 +183,13 @@ let _bfMemo=null;   // {uv,vpe,K,res}
 export function blendField(F,rest,uv,vpe,K){
   if(!vpe)return null;
   if(_bfMemo&&_bfMemo.uv===uv&&_bfMemo.vpe===vpe&&_bfMemo.K===K)return _bfMemo.res;
-  const nF=F.length/3,out=new Float64Array(nF),tmp=[];
+  const nF=F.length/3,out=new Float64Array(nF),tmp=pctScratch(nF);let m=0;
   for(let i=0;i<nF;i++){const t=3*i,a=F[t],b=F[t+1],c=F[t+2];
     const sd=sdTri([rest[3*a],rest[3*a+1],rest[3*a+2]],[rest[3*b],rest[3*b+1],rest[3*b+2]],[rest[3*c],rest[3*c+1],rest[3*c+2]],
                    [uv[2*a],uv[2*a+1]],[uv[2*b],uv[2*b+1]],[uv[2*c],uv[2*c+1]]);
     if(sd>=998){out[i]=-1;continue;}                       // flipped -> black
-    const v=(1-K)*vpe[i]+K*Math.max(0,(sd-4)/4); out[i]=v; tmp.push(v);}
-  tmp.sort((a,b)=>a-b);
-  const scale=tmp.length?(tmp[Math.min(tmp.length-1,Math.floor(tmp.length*0.98))]||1e-12):1e-12;
+    const v=(1-K)*vpe[i]+K*Math.max(0,(sd-4)/4); out[i]=v; tmp[m++]=v;}
+  const scale=m?(pct98(tmp,m)||1e-12):1e-12;
   const res={val:out,scale};_bfMemo={uv,vpe,K,res};return res;}
 
 let _realMemo=null;   // {kind,vpe,sdpe,comb,res}
@@ -180,12 +197,11 @@ export function realField(kind,vpe,sdpe,comb){
   const src = kind==="vol"?vpe : kind==="sd"?sdpe : kind==="blend"?comb : null;
   if(!src) return null;
   if(_realMemo&&_realMemo.kind===kind&&_realMemo.vpe===vpe&&_realMemo.sdpe===sdpe&&_realMemo.comb===comb)return _realMemo.res;
-  const nF=src.length,out=new Float64Array(nF),tmp=[];
+  const nF=src.length,out=new Float64Array(nF),tmp=pctScratch(nF);let m=0;
   for(let i=0;i<nF;i++){
     const v = kind==="sd" ? (src[i]>4?(src[i]-4)/4:0) : src[i];
-    out[i]=v; if(isFinite(v))tmp.push(v);}
-  tmp.sort((a,b)=>a-b);
-  const scale=tmp.length?(tmp[Math.min(tmp.length-1,Math.floor(tmp.length*0.98))]||1e-12):1e-12;
+    out[i]=v; if(isFinite(v))tmp[m++]=v;}
+  const scale=m?(pct98(tmp,m)||1e-12):1e-12;
   const res={val:out,scale,kind:"real"};_realMemo={kind,vpe,sdpe,comb,res};return res;}
 
 const _beCache=new WeakMap();

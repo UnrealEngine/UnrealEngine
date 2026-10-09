@@ -344,7 +344,6 @@ namespace JOULE
 			if (Arc.empty())
 			{
 				JOULE_LOG(Display, SeamArr, "REJECT: realize collected no edge (%d path faces) -> leg not realized", static_cast<int32>(PathFaces.size()));
-				DumpSeamReject("realize_empty", Trial, PathFaces, Arc, Arc, CompCount, -1, AcceptedLegs);
 				break;
 			}
 
@@ -359,7 +358,6 @@ namespace JOULE
 			if (Arc.empty())
 			{
 				JOULE_LOG(Display, SeamArr, "REJECT: no leg path across the realized arc (%d path faces, %d collected)", static_cast<int32>(PathFaces.size()), static_cast<int32>(Collected.size()));
-				DumpSeamReject("arc_no_leg_path", Trial, PathFaces, Collected, Arc, CompCount, -1, AcceptedLegs);
 				break;
 			}
 
@@ -385,7 +383,6 @@ namespace JOULE
 				JOULE_LOG(Display, SeamArr, "REJECT: leg gates failed (manifold %d -> %d, genus %d -> %d, comps %d -> %d, boundary comps %d -> %d wanted %d)",
 				         bManifoldBefore ? 1 : 0, bManifoldAfter ? 1 : 0, GenusBefore, GenusAfter, NumComponents(Mesh), NumComponents(Trial),
 				         CompCount, CompsAfter, CompsExpected);
-				DumpSeamReject("gates_failed", Trial, PathFaces, Collected, Arc, CompCount, CompsAfter, AcceptedLegs);
 				break;
 			}
 
@@ -423,6 +420,7 @@ namespace JOULE
 			         AcceptedLegs, !MeshLegArc.empty() ? "mesh-fallback" : (CompCount == 0 ? "opener" : "loop-connect"),
 			         static_cast<int32>(PathFaces.size()), static_cast<int32>(Arc.size()),
 			         static_cast<int32>(CopyOf.size()), CompCount, CompsAfter);
+			DumpGenusPostCut(Mesh, PathFaces, Arc, "seam", GenusBefore, GenusAfter);
 		}
 
 		// Validate it's actually open

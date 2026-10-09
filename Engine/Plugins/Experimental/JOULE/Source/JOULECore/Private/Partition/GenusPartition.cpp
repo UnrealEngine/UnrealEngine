@@ -5,7 +5,6 @@
 #include "JOULECore/Internal/JOULE/Core/Repair.h"
 #include "JOULECore/Internal/JOULE/Cuts/GenusCut.h"
 #include "JOULECore/Internal/JOULE/Cuts/SeamOpen.h"
-#include "JOULECore/Internal/JOULE/Cuts/Topology.h"
 #include "JOULECore/Internal/JOULE/Topology/Disk.h"
 #include "JOULECore/Internal/JOULE/Topology/Edge.h"
 #include "JOULECore/Internal/JOULE/Topology/Homology.h"

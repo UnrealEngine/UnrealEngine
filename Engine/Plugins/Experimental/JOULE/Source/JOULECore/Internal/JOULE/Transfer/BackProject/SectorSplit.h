@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "JOULECore/Internal/JOULE/Core/Mesh.h"
 #include "JOULECore/Internal/JOULE/Cuts/Topology.h"
 #include "JOULECore/Internal/JOULE/Transfer/BackProject/CutRetriangulate.h"
 #include "HAL/Platform.h"

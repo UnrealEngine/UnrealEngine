@@ -4,8 +4,6 @@
 
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
 #include "JOULECore/Internal/JOULE/Core/Mesh.h"
-#include "JOULECore/Internal/JOULE/Voxel/FieldSamples.h"
-#include "JOULECore/Internal/JOULE/Voxel/JouleField.h"
 #include "JOULECore/Internal/JOULE/Voxel/Prolongation.h"
 #include "JOULE/Core/JouleConfig.h"
 
@@ -111,10 +109,6 @@ namespace JOULE
 		/** Real master DOFs (the field U dimension). */
 		int32 NumMasters = 0;
 
-		/** Leaf count and deepest leaf depth of the skeleton these operators were assembled on. */
-		int32 NumLeaves = 0;
-		int32 MaxDepth  = 0;
-
 		/** NumSlots -> NumMasters (identity iff the tree is fully conforming). */
 		FProlongation Prolong;
 
@@ -173,6 +167,15 @@ namespace JOULE
 
 		/** NumElems x 3 WORLD position of each quadrature point (viz: actual samples). */
 		MatX ElemPos;
+
+		/** Elements before this index sit on the surface, the rest are volume samples */
+		int32 SurfaceElemCount = 0;
+
+		/** NumElems x 3 fractional position of the element in its leaf */
+		MatX ElemFrac;
+
+		/** NumElems x 3 barycentrics of the element on its triangle */
+		MatX ElemBary;
 
 		/** Max depth*/
 		int32 LatticeDepth = 0;

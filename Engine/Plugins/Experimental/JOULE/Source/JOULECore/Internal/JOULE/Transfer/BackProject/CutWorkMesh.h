@@ -88,7 +88,7 @@ namespace JOULE
 
 		FVertexSource Out;
 		double Total = 0.0;
-		for (int32 Slot = 0; Slot < 3; ++Slot)
+		for (int32 Slot = 0; Slot < 3 && Slot < NumIds; ++Slot)
 		{
 			int32 Best = -1;
 			for (int32 i = 0; i < NumIds; ++i)

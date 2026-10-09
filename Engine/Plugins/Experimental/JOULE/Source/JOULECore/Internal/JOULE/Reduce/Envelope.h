@@ -14,9 +14,7 @@ namespace JOULE
 {
 	inline constexpr int32  GCellKeyBits           = 21;
 	inline constexpr int64  GCellKeyBias           = 1 << 20;
-	inline constexpr double GEnvelopeLevel1Scale   = 16.0;
 	inline constexpr double GEnvelopeCellEdgeScale = 1.5;
-	inline constexpr int64  GMaxCellSpan           = 64;
 	inline constexpr size_t GBucketSortParallelMin = 1u << 16;
 	inline constexpr int32  GBucketSortNumBuckets  = 256;
 	inline constexpr double GEnvelopeBoxSlack      = 1e-9;
@@ -81,23 +79,6 @@ namespace JOULE
 		return static_cast<int32>(std::min<uint64>(Bucket, GBucketSortNumBuckets - 1));
 	}
 
-	static void SortCellItems(std::vector<FCellItem>& Items)
-	{
-		uint64 ZLo = ~0ull;
-		uint64 ZHi = 0;
-		for (const FCellItem& Item : Items)
-		{
-			ZLo = std::min(ZLo, Item.Cell >> (2 * GCellKeyBits));
-			ZHi = std::max(ZHi, Item.Cell >> (2 * GCellKeyBits));
-		}
-
-		const uint64 ZSpan = Items.empty() ? 1 : ZHi - ZLo + 1;
-		SortBucketed(Items, [ZLo, ZSpan](const FCellItem& Item)
-		{
-			return static_cast<int32>(((Item.Cell >> (2 * GCellKeyBits)) - ZLo) * static_cast<uint64>(GBucketSortNumBuckets) / ZSpan);
-		});
-	}
-
 	inline uint64 Mix64(uint64 Z)
 	{
 		Z += 0x9E3779B97F4A7C15ull;
@@ -146,15 +127,6 @@ namespace JOULE
 			const uint64 Idx = Slot(Key);
 			Keys[Idx] = Key;
 			Vals[Idx] = Value;
-		}
-
-		int32 Bump(uint64 Key, int32 Delta)
-		{
-			const uint64 Idx = Slot(Key);
-			const int32 Value = (Keys[Idx] == Key && Vals[Idx] > 0 ? Vals[Idx] : 0) + Delta;
-			Keys[Idx] = Key;
-			Vals[Idx] = Value;
-			return Value;
 		}
 	};
 
@@ -216,186 +188,5 @@ namespace JOULE
 			return (uint64)(Ix + GCellKeyBias) | ((uint64)(Iy + GCellKeyBias) << GCellKeyBits)
 				| ((uint64)(Iz + GCellKeyBias) << (2 * GCellKeyBits));
 		}
-
-		void Build(const std::vector<Vec3>& Verts, const std::vector<int32>& TriIdx, const Vec3& BLo, double Cell0)
-		{
-			VP = &Verts;
-			TP = &TriIdx;
-			C0 = Cell0;
-			C1 = Cell0 * GEnvelopeLevel1Scale;
-			Lo = BLo - Vec3(C0, C0, C0);
-			const size_t NumTris = TriIdx.size() / 3;
-			std::vector<FCellItem> Ins0, Ins1;
-			Ins0.reserve(NumTris * 2);
-			BoxLo.resize(NumTris);
-			BoxHi.resize(NumTris);
-
-			for (size_t Tri = 0; Tri < NumTris; Tri++)
-			{
-				const Vec3 A = Verts[TriIdx[3 * Tri]], B = Verts[TriIdx[3 * Tri + 1]], C = Verts[TriIdx[3 * Tri + 2]];
-				const Vec3 TriLo = A.cwiseMin(B).cwiseMin(C);
-				const Vec3 TriHi = A.cwiseMax(B).cwiseMax(C);
-				BoxLo[Tri] = TriLo;
-				BoxHi[Tri] = TriHi;
-
-				for (int32 Level = 0; Level < 2; Level++)
-				{
-					const double Cell = Level ? C1 : C0;
-					const int64 x0 = (int64)std::floor((TriLo.x() - Lo.x()) / Cell);
-					const int64 x1 = (int64)std::floor((TriHi.x() - Lo.x()) / Cell);
-					const int64 y0 = (int64)std::floor((TriLo.y() - Lo.y()) / Cell);
-					const int64 y1 = (int64)std::floor((TriHi.y() - Lo.y()) / Cell);
-					const int64 z0 = (int64)std::floor((TriLo.z() - Lo.z()) / Cell);
-					const int64 z1 = (int64)std::floor((TriHi.z() - Lo.z()) / Cell);
-
-					if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > GMaxCellSpan)
-					{
-						if (Level == 1)
-						{
-							Always.push_back((int32)Tri);
-						}
-						continue;
-					}
-
-					std::vector<FCellItem>& Ins = Level ? Ins1 : Ins0;
-					for (int64 z = z0; z <= z1; z++)
-					{
-						for (int64 y = y0; y <= y1; y++)
-						{
-							for (int64 x = x0; x <= x1; x++)
-							{
-								Ins.push_back({CellKey(x, y, z), (int32)Tri});
-							}
-						}
-					}
-
-					break;
-				}
-			}
-
-			const auto Finish = [](std::vector<FCellItem>& Ins, FLinearMap& Start,
-				std::vector<uint64>& CellKeys, std::vector<int32>& Items)
-			{
-				SortCellItems(Ins);
-				CellKeys.resize(Ins.size());
-				Items.resize(Ins.size());
-
-				for (size_t i = 0; i < Ins.size(); i++)
-				{
-					CellKeys[i] = Ins[i].Cell;
-					Items[i] = Ins[i].Item;
-				}
-
-				size_t NumOccupied = 0;
-				for (size_t i = 0; i < CellKeys.size(); i++)
-				{
-					if (!i || CellKeys[i] != CellKeys[i - 1])
-					{
-						NumOccupied++;
-					}
-				}
-
-				Start.Init(NumOccupied + 8);
-				for (size_t i = 0; i < CellKeys.size(); i++)
-				{
-					if (!i || CellKeys[i] != CellKeys[i - 1])
-					{
-						Start.Set(CellKeys[i], (int32)i);
-					}
-				}
-
-				Ins.clear();
-				Ins.shrink_to_fit();
-			};
-
-			Finish(Ins0, Start0, Key0, It0);
-			Finish(Ins1, Start1, Key1, It1);
-		}
-
-		bool Within(const Vec3& Point, double Eps, int32& LastHit) const
-		{
-			const std::vector<Vec3>& Verts = *VP;
-			const std::vector<int32>& TriIdx = *TP;
-			const double Pad = Eps * (1.0 + GEnvelopeBoxSlack);
-
-			const auto Hit = [&Point, &Verts, &TriIdx, Eps, Pad, this](int32 Tri)
-			{
-				return !OutsideBox(Point, BoxLo[Tri], BoxHi[Tri], Pad)
-					&& DistPointTri(Point, Verts[TriIdx[3 * Tri]], Verts[TriIdx[3 * Tri + 1]], Verts[TriIdx[3 * Tri + 2]]) <= Eps;
-			};
-
-			if (LastHit >= 0 && Hit(LastHit))
-			{
-				return true;
-			}
-
-			for (int32 Tri : Always)
-			{
-				if (Hit(Tri))
-				{
-					LastHit = Tri;
-					return true;
-				}
-			}
-
-			for (int32 Level = 0; Level < 2; Level++)
-			{
-				const std::vector<uint64>& CellKeys = Level ? Key1 : Key0;
-				if (CellKeys.empty())
-				{
-					continue;
-				}
-
-				const double Cell = Level ? C1 : C0;
-				const FLinearMap& Start = Level ? Start1 : Start0;
-				const std::vector<int32>& Items = Level ? It1 : It0;
-
-				const int64 x0 = (int64)std::floor((Point.x() - Eps - Lo.x()) / Cell);
-				const int64 x1 = (int64)std::floor((Point.x() + Eps - Lo.x()) / Cell);
-				const int64 y0 = (int64)std::floor((Point.y() - Eps - Lo.y()) / Cell);
-				const int64 y1 = (int64)std::floor((Point.y() + Eps - Lo.y()) / Cell);
-				const int64 z0 = (int64)std::floor((Point.z() - Eps - Lo.z()) / Cell);
-				const int64 z1 = (int64)std::floor((Point.z() + Eps - Lo.z()) / Cell);
-
-				for (int64 z = z0; z <= z1; z++)
-				{
-					for (int64 y = y0; y <= y1; y++)
-					{
-						for (int64 x = x0; x <= x1; x++)
-						{
-							const uint64 Key = CellKey(x, y, z);
-							const int32 First = Start.Get(Key);
-							if (First < 0)
-							{
-								continue;
-							}
-
-							for (size_t i = (size_t)First; i < CellKeys.size() && CellKeys[i] == Key; i++)
-							{
-								const int32 Tri = Items[i];
-								if (Hit(Tri))
-								{
-									LastHit = Tri;
-									return true;
-								}
-							}
-						}
-					}
-				}
-			}
-
-			return false;
-		}
-		
-		Vec3 Lo = Vec3::Zero();
-		double C0 = 1.0, C1 = 1.0;
-		FLinearMap Start0, Start1;
-		std::vector<uint64> Key0, Key1;
-		std::vector<int32> It0, It1, Always;
-		const std::vector<Vec3>* VP = nullptr;
-		const std::vector<int32>* TP = nullptr;
-
-		/** Per-triangle bounding box, the pre-reject of Within */
-		std::vector<Vec3> BoxLo, BoxHi;
 	};
 }

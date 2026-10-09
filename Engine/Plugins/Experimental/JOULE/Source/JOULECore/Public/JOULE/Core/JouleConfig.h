@@ -46,6 +46,10 @@ struct FJOULERunConfig
 	UPROPERTY(EditAnywhere, Category = "Run")
 	bool bValidateTransfer = false;
 
+	/** Displace hosted fine vertices onto the solved field's uv */
+	UPROPERTY(EditAnywhere, Category = "Run")
+	bool bFieldConsistentTransfer = true;
+
 	/**
 	 * Per-half size cap, in MiB, on the back-transfer geometry streamed to the viewer ("xfer" events). The fine
 	 * half is the whole output mesh -- 24 B/vert + 16 B/tri, so ~50 MiB at 1M verts -- and it lives for the
@@ -54,29 +58,10 @@ struct FJOULERunConfig
 	 */
 	UPROPERTY(EditAnywhere, Category = "Run")
 	int32 VizTransferMaxMB = 256;
-};
 
-/** Repair (applied before partition; no-ops on clean input) */
-USTRUCT()
-struct FJOULERepairConfig
-{
-	GENERATED_BODY()
-
-	/** Enable vertex welding on source geometry */
-	UPROPERTY(EditAnywhere, Category = "Repair")
-	bool bWeld = true;
-
-	/** Weld tolerance */
-	UPROPERTY(EditAnywhere, Category = "Repair")
-	double WeldTolRel = 1e-6;
-
-	/** Enable face reorientation for consistency */
-	UPROPERTY(EditAnywhere, Category = "Repair")
-	bool bOrient = true;
-
-	/** Enable non-(2)manifold repair, the genus partitioning is sensitive to this */
-	UPROPERTY(EditAnywhere, Category = "Repair")
-	bool bNonManifold = true;
+	/** Charts solved at once in a partitioned solve */
+	UPROPERTY(EditAnywhere, Category = "Run")
+	int32 MaxConcurrentCharts = 4;
 };
 
 USTRUCT()
@@ -87,10 +72,6 @@ struct FJOULEReduceConfig
 	/** Enables QEM-based mesh reduction, if true, a post-solve pass transfers the solution */
 	UPROPERTY(EditAnywhere, Category = "Reduce")
 	bool bEnabled = true;
-
-	/** TODO: REMOVE! */
-	UPROPERTY(EditAnywhere, Category = "Reduce")
-	double AreaCap = 0.25;
 
 	/** Max error on edge collapse */
 	UPROPERTY(EditAnywhere, Category = "Reduce")
@@ -103,6 +84,14 @@ struct FJOULEReduceConfig
 	/** Enables parallel reduction, region based with global merge */
 	UPROPERTY(EditAnywhere, Category = "Reduce")
 	bool bParallel = true;
+
+	/** Max p95 normal deviation per region in degrees */
+	UPROPERTY(EditAnywhere, Category = "Reduce")
+	double FeatureSpreadDeg = 30.0;
+
+	/** Fine faces per target region before the spread cap */
+	UPROPERTY(EditAnywhere, Category = "Reduce")
+	double FeatureFacesPerRegion = 169.7275;
 };
 
 USTRUCT()
@@ -220,14 +209,24 @@ struct FJOULEHoistConfig
 	/** TODO: REMOVE */
 	UPROPERTY(EditAnywhere, Category = "Hoist")
 	double WeldUvEps = 1e-4;
+};
 
-	/** Clip threshold for source triangle areas */
-	UPROPERTY(EditAnywhere, Category = "Hoist")
-	double ClipMinAreaFrac = 1e-6;
+USTRUCT()
+struct FJOULESpringConfig
+{
+	GENERATED_BODY()
 
-	/** Diagnostic, on failed hoists dump the data */
-	UPROPERTY(EditAnywhere, Category = "Hoist")
-	bool bDumpRejects = true;
+	/** Spring coefficient between geometric and volumetric fields */
+	UPROPERTY(EditAnywhere, Category = "Spring")
+	double StatefulMu = 1000.0;
+
+	/** A saturating spring force (over quadratic) to be more forgiving to field irrepresentability */
+	UPROPERTY(EditAnywhere, Category = "Spring")
+	bool bRobustSpring = true;
+
+	/** Coupling factor for robust spring */
+	UPROPERTY(EditAnywhere, Category = "Spring")
+	double RobustSigmaK = 2.0;
 };
 
 /** JOULE<->SD blend continuation (K = target blend) and the geometric<->volumetric coupling spring */
@@ -235,6 +234,15 @@ USTRUCT()
 struct FJOULEBlendConfig
 {
 	GENERATED_BODY()
+
+	FJOULEBlendConfig()
+	{
+		// Surface projection requires near-exact trilinear reconstruction,
+		// therefore we disable the robust spring on late, and let it converge as best it can.
+		// The downside is that this can explode.
+		LateSpring.StatefulMu    = 10000;
+		LateSpring.bRobustSpring = false;
+	}
 
 	/** Scheduled blend target between SD / Volumetric */
 	UPROPERTY(EditAnywhere, Category = "Blend")
@@ -256,17 +264,33 @@ struct FJOULEBlendConfig
 	UPROPERTY(EditAnywhere, Category = "Blend")
 	bool bDimensionless = true;
 
-	/** Spring coefficient between geometric and volumetric fields */
+	/** Spring while the map and the field still explore their own basins */
 	UPROPERTY(EditAnywhere, Category = "Blend")
-	double StatefulMu = 100.0;
+	FJOULESpringConfig EarlySpring;
 
-	/** A saturating spring force (over quadratic) to be more forgiving to field irrepresentability */
+	/** Spring for the final rounds, once the early phase has stopped */
 	UPROPERTY(EditAnywhere, Category = "Blend")
-	bool bRobustSpring = true;
+	FJOULESpringConfig LateSpring;
 
-	/** Coupling factor for robust spring */
+	/** In the late rounds the volumetric terms target the map's own tangential frame instead of a conformal one, with no change along the normal */
 	UPROPERTY(EditAnywhere, Category = "Blend")
-	double RobustSigmaK = 2.0;
+	bool bLateExtension = true;
+
+	/** Extension target interpolated from area-weighted per-vertex gradients instead of the host triangle's constant */
+	UPROPERTY(EditAnywhere, Category = "Blend")
+	bool bLateExtensionSmooth = false;
+
+	/** Volumetric terms target the map's frame from the first round, not only in the late rounds */
+	UPROPERTY(EditAnywhere, Category = "Blend")
+	bool bExtensionFromStart = false;
+
+	/** Run every late round, ignoring convergence, stall and plateau stops */
+	UPROPERTY(EditAnywhere, Category = "Blend")
+	bool bLateFullRounds = false;
+
+	/** Rounds to run with the late spring after the early phase stops, 0 disables the late phase */
+	UPROPERTY(EditAnywhere, Category = "Blend")
+	int32 LateSpringRounds = 3;
 };
 
 USTRUCT()
@@ -305,6 +329,10 @@ struct FJOULERoundConfig
 	/** Number of iterations before we refactor (the vsymblock solver host) */
 	UPROPERTY(EditAnywhere, Category = "Round")
 	int32 RefactorEvery = 12;
+
+	/** Lagged co-evolution, number of iterations before recomputing it */
+	UPROPERTY(EditAnywhere, Category = "Round")
+	int32 CoevEvery = 4;
 };
 
 USTRUCT()
@@ -363,13 +391,25 @@ struct FJOULERefineConfig
 	UPROPERTY(EditAnywhere, Category = "Refine")
 	bool bOnMapResidual = true;
 
-	/** Absolute (eh) UV tolerance before subdivision is evaluated */
+	/** Trilinear fit rms over cell size times map gradient above which a leaf is under-resolved */
 	UPROPERTY(EditAnywhere, Category = "Refine")
-	double MapTol = 0.005;
+	double MapBetaTol = 0.03;
+
+	/** Chart-normalized per-triangle SD growth since the field went live above which a leaf counts as harmed */
+	UPROPERTY(EditAnywhere, Category = "Refine")
+	double SDHarmTol = 1.0;
+
+	/** Over-tolerance test for map-residual refinement is the SD harm signal instead of beta */
+	UPROPERTY(EditAnywhere, Category = "Refine")
+	bool bMapGateSDHarm = true;
 
 	/** Maximum number of passes for refinement */
 	UPROPERTY(EditAnywhere, Category = "Refine")
-	int32 MaxRounds = 3;
+	int32 MaxRounds = 8;
+
+	/** Leaves at or past this depth are never marked for map-residual refinement, regardless of tolerance */
+	UPROPERTY(EditAnywhere, Category = "Refine")
+	int32 MapMaxDepth = 10;
 };
 
 /** Air scaffold (Ruppert/Chew refinement) */
@@ -410,7 +450,7 @@ struct FJOULELatticeConfig
 
 	/** Subdivision energy floor before we stop subdividing */
 	UPROPERTY(EditAnywhere, Category = "Grid")
-	double ErrFloor = 0;
+	double ErrFloor = 1e-6f;
 
 	/** Occasionally a leaf may only exhibit positive development if its allow to subdivide more than once, so, have a patience level */
 	UPROPERTY(EditAnywhere, Category = "Grid")
@@ -418,7 +458,7 @@ struct FJOULELatticeConfig
 
 	/** Maximum depth of the field octree */
 	UPROPERTY(EditAnywhere, Category = "Grid")
-	int32 MaxDepth = 6;
+	int32 MaxDepth = 8;
 
 	/** TODO: REMOVE  */
 	UPROPERTY(EditAnywhere, Category = "Grid")
@@ -430,7 +470,7 @@ struct FJOULELatticeConfig
 
 	/** Max cone degrees before subdivision */
 	UPROPERTY(EditAnywhere, Category = "Grid")
-	double MaxNormalDeg = 45.0;
+	double MaxNormalDeg = 120.0;
 
 	/** Enforce a 2:1 balance so that neighbouring leafs can't have more than one level of subdivision between them */
 	UPROPERTY(EditAnywhere, Category = "Grid")
@@ -444,9 +484,29 @@ struct FJOULELatticeConfig
 	UPROPERTY(EditAnywhere, Category = "Grid")
 	bool bWeldRimComplete = true;
 
+	/** Weld corner slots only between cells whose surface is one connected piece within the corner's 2x2x2 block */
+	UPROPERTY(EditAnywhere, Category = "Grid")
+	bool bWeldConnectivity = true;
+
 	/** Block the connector from re-traversing a cut vertex */
 	UPROPERTY(EditAnywhere, Category = "Grid")
 	bool bConnectorBlockArc = true;
+
+	/** Minimum quadrature samples per surface leaf, topped up and per-leaf renormalized; 0 keeps the plain area draw */
+	UPROPERTY(EditAnywhere, Category = "Grid")
+	int32 FieldSamplesLeafFloor = 8;
+
+	/** Weight of a volume sample against a surface sample of its leaf; 0 places none */
+	UPROPERTY(EditAnywhere, Category = "Grid")
+	double FieldVolumeWeight = 0.5;
+
+	/** A leaf corner whose largest trilinear weight over the leaf's surface samples falls below this gets a volume sample */
+	UPROPERTY(EditAnywhere, Category = "Grid")
+	double FieldVolumeCornerWeight = 0.05;
+
+	/** Where along the leaf a corner's volume sample sits, as a fraction of the side in from that corner */
+	UPROPERTY(EditAnywhere, Category = "Grid")
+	double FieldVolumeInset = 0.25;
 };
 
 USTRUCT()
@@ -485,11 +545,35 @@ struct FJOULEFieldConfig
 
 	/** Radius to grow the lattice by */
 	UPROPERTY(EditAnywhere, Category = "Field")
-	double DilateDistance = 100.0;
+	double DilateDistance = 256.0;
 
 	/** UV-wise weld tolerance before DOFs are considered the connected */
 	UPROPERTY(EditAnywhere, Category = "Field")
 	double DilateUVWeldTolerance = 0.01;
+
+	/** Fill the source corners the solver left undetermined from the surface even when nothing is grown; off exports the solver's field as it stands */
+	UPROPERTY(EditAnywhere, Category = "Field")
+	bool bDilateFillUndetermined = false;
+
+	/** Before the dilation, pull every source leaf's off-surface samples onto the surface's uv, giving the leaves that cannot be held there corners of their own */
+	UPROPERTY(EditAnywhere, Category = "Field")
+	bool bPostProcess = true;
+
+	/** Atlas distance inside the surface's uv a pulled sample is placed */
+	UPROPERTY(EditAnywhere, Category = "Field")
+	double PostProcessInset = 0.001;
+
+	/** Atlas distance off the surface's uv a sample may sit and still count as on it */
+	UPROPERTY(EditAnywhere, Category = "Field")
+	double PostProcessTolerance = 0.0001;
+
+	/** Samples per axis across every source leaf, corners included */
+	UPROPERTY(EditAnywhere, Category = "Field")
+	int32 PostProcessSamples = 8;
+
+	/** Weight of a pull row against a vertex uv row */
+	UPROPERTY(EditAnywhere, Category = "Field")
+	double PostProcessWeight = 10.0;
 };
 
 USTRUCT()
@@ -498,6 +582,11 @@ struct FJOULEConfig
 	GENERATED_BODY()
 
 	static JOULECORE_API FJOULEConfig Default;
+
+	FJOULEConfig()
+	{
+		
+	}
 
 	/** Set preview configuration */
 	FJOULEConfig Preview() const
@@ -512,10 +601,6 @@ struct FJOULEConfig
 	/** Run-level budget and toggles */
 	UPROPERTY(EditAnywhere, Category = "Config")
 	FJOULERunConfig Run;
-
-	/** Source geometry repair */
-	UPROPERTY(EditAnywhere, Category = "Config")
-	FJOULERepairConfig Repair;
 
 	/** QEM mesh reduction */
 	UPROPERTY(EditAnywhere, Category = "Config")
@@ -583,4 +668,8 @@ namespace JOULE
 	};
 
 	JOULECORE_API const FJOULEConfig& GetSettings();
+
+	JOULECORE_API FString ConfigToText(const FJOULEConfig& Config);
+
+	JOULECORE_API bool ConfigFromText(const FString& Text, FJOULEConfig& OutConfig);
 }

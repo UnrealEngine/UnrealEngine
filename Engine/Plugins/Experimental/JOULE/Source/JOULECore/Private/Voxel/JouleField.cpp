@@ -8,11 +8,16 @@
 #include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
 #include "JOULECore/Internal/JOULE/Voxel/FieldCache.h"
+#include "JOULECore/Internal/JOULE/Voxel/LatticeCore.h"
 #include "JOULE/Core/JouleConfig.h"
 #include "JOULECore/Internal/JOULE/Voxel/CutCollar.h"
 #include "HAL/Platform.h"
+#include "Async/ParallelFor.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include <Eigen/Dense>
+
+#include <array>
 
 #include <algorithm>
 #include <memory>
@@ -33,18 +38,18 @@ static void GradsFromU(JOULE::FJouleCache& Cache, const JOULE::MatX& U, JOULE::M
 	JOULE::MatX USlot;
 	USlot.setZero(P.NumSlots, 2);
 
-	for (int32 Slot = 0; Slot < P.NumSlots; ++Slot)
+	ParallelFor(P.NumSlots, [&](int32 Slot)
 	{
 		for (int32 k = P.RowPtr[Slot]; k < P.RowPtr[Slot + 1]; ++k)
 		{
 			USlot.row(Slot) += P.Weight[k] * U.row(P.Master[k]);
 		}
-	}
+	});
 
 	GradU.resize(Cache.Binding.NumElems, 3);
 	GradV.resize(Cache.Binding.NumElems, 3);
 
-	for (int32 Elem = 0; Elem < Cache.Binding.NumElems; ++Elem)
+	ParallelFor(Cache.Binding.NumElems, [&](int32 Elem)
 	{
 		JOULE::Vec8 CornerU;
 		JOULE::Vec8 CornerV;
@@ -56,7 +61,7 @@ static void GradsFromU(JOULE::FJouleCache& Cache, const JOULE::MatX& U, JOULE::M
 
 		GradU.row(Elem) = (Cache.Binding.GMat[Elem] * CornerU).transpose();
 		GradV.row(Elem) = (Cache.Binding.GMat[Elem] * CornerV).transpose();
-	}
+	});
 }
 
 static double SpringMuEff(const JOULE::FBuildContext& Ctx, JOULE::FMesh& Mesh, JOULE::FJouleCache& Cache)
@@ -65,7 +70,9 @@ static double SpringMuEff(const JOULE::FBuildContext& Ctx, JOULE::FMesh& Mesh, J
 	double SdScale;
 	JOULE::BlendScales(Ctx, Mesh, JouleScale, SdScale);
 
-	return JouleScale * Ctx.Config.Blend.StatefulMu / std::max(1, Cache.NumVerts);
+	const double Mu = Mesh.Field.SpringMu >= 0.0 ? Mesh.Field.SpringMu : Ctx.Config.Blend.EarlySpring.StatefulMu;
+
+	return JouleScale * Mu / std::max(1, Cache.NumVerts);
 }
 
 static void R9Frame(const JOULE::Vec3& Normal, const JOULE::Vec3& GradU, const JOULE::Vec3& GradV, double R, JOULE::Vec3& OutU, JOULE::Vec3& OutV)
@@ -96,9 +103,28 @@ static bool R9Valid(const JOULE::Vec3& GradU, const JOULE::Vec3& GradV)
 }
 
 static void JouleResiduals(const JOULE::FBuildContext& Ctx, const JOULE::Vec3& Normal, const JOULE::Vec3& GradU,
-                           const JOULE::Vec3& GradV, double R,
+                           const JOULE::Vec3& GradV, double R, bool bExtension, const JOULE::Vec3& TargetU, const JOULE::Vec3& TargetV,
                            JOULE::Vec3& RA, JOULE::Vec3& RB, JOULE::Vec3& R9A, JOULE::Vec3& R9B, JOULE::Vec3& OutU, JOULE::Vec3& OutV)
 {
+	// Extension: the field's gradients are the map's tangential frame, nothing along the normal, no scale term
+	if (bExtension)
+	{
+		RA = GradU - TargetU;
+		RB = GradV - TargetV;
+		R9A.setZero();
+		R9B.setZero();
+		OutU = TargetU;
+		OutV = TargetV;
+		if (Ctx.Config.Blend.bDimensionless)
+		{
+			const double InvSqrtR = 1.0 / std::sqrt(R);
+			RA *= InvSqrtR;
+			RB *= InvSqrtR;
+		}
+
+		return;
+	}
+
 	RA = Normal.cross(GradU) - GradV;
 	RB = GradV.cross(Normal) - GradU;
 
@@ -141,12 +167,25 @@ static JOULE::FJouleCache& AnchoredCache(JOULE::FMesh& Mesh, const JOULE::MatX& 
 	return Cache;
 }
 
-static double ElemResidualSq(const JOULE::FBuildContext& Ctx, JOULE::FJouleCache& Cache, const JOULE::MatX& GradU,
-                             const JOULE::MatX& GradV, int32 Elem)
+static double ElemResidualSq(const JOULE::FBuildContext& Ctx, const JOULE::FMesh& Mesh, const JOULE::MatX& V, JOULE::FJouleCache& Cache,
+                             const JOULE::MatX& GradU, const JOULE::MatX& GradV, int32 Elem)
 {
 	const JOULE::Vec3 Normal    = Cache.Binding.Nu.row(Elem);
 	const JOULE::Vec3 ElemGradU = GradU.row(Elem);
 	const JOULE::Vec3 ElemGradV = GradV.row(Elem);
+
+	JOULE::Vec3 TargetU = JOULE::Vec3::Zero();
+	JOULE::Vec3 TargetV = JOULE::Vec3::Zero();
+	if (Mesh.Field.bExtension)
+	{
+		const int32 Tri = Cache.Binding.ElemTri(Elem);
+		for (int32 k = 0; k < 3; ++k)
+		{
+			const JOULE::Vec3 Shape = Cache.Binding.ElemShapeGrad.row(Elem).segment<3>(3 * k).transpose();
+			TargetU += Shape * V(Mesh.F(Tri, k), 0);
+			TargetV += Shape * V(Mesh.F(Tri, k), 1);
+		}
+	}
 
 	JOULE::Vec3 RA;
 	JOULE::Vec3 RB;
@@ -154,23 +193,35 @@ static double ElemResidualSq(const JOULE::FBuildContext& Ctx, JOULE::FJouleCache
 	JOULE::Vec3 R9B;
 	JOULE::Vec3 FrameU;
 	JOULE::Vec3 FrameV;
-	JouleResiduals(Ctx, Normal, ElemGradU, ElemGradV, Cache.Binding.R(Elem), RA, RB, R9A, R9B, FrameU, FrameV);
+	JouleResiduals(Ctx, Normal, ElemGradU, ElemGradV, Cache.Binding.R(Elem), Mesh.Field.bExtension, TargetU, TargetV, RA, RB, R9A, R9B, FrameU, FrameV);
 
 	return RA.squaredNorm() + RB.squaredNorm() + R9A.squaredNorm() + R9B.squaredNorm();
 }
 
 double JOULE::EnergyValue(const FBuildContext& Ctx, FMesh& Mesh, const MatX& V)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::EnergyValue);
+
 	FJouleCache& Cache = AnchoredCache(Mesh, V);
 
 	MatX GradU;
 	MatX GradV;
 	GradsFromU(Cache, Mesh.Field.UState, GradU, GradV);
 
+	VecX ElemResidual(Cache.Binding.NumElems);
+	ParallelFor(Cache.Binding.NumElems, [&](int32 Elem)
+	{
+		ElemResidual(Elem) = ElemResidualSq(Ctx, Mesh, V, Cache, GradU, GradV, Elem);
+	});
+
+	// Serial in-order fold keeps the summation rounding independent of the worker count
 	double JouleEnergy = 0.0;
+#if !PLATFORM_COMPILER_CLANG
+#pragma loop(no_vector)
+#endif
 	for (int32 Elem = 0; Elem < Cache.Binding.NumElems; ++Elem)
 	{
-		JouleEnergy += Cache.Binding.Area(Elem) * ElemResidualSq(Ctx, Cache, GradU, GradV, Elem);
+		JouleEnergy += Cache.Binding.Area(Elem) * ElemResidual(Elem);
 	}
 
 	const double Spring = (V - Cache.Fit.Wsp * Mesh.Field.UState).squaredNorm();
@@ -203,7 +254,7 @@ double JOULE::Distortion(const FBuildContext& Ctx, FMesh& Mesh, const MatX& V)
 	double TotalArea = 0.0;
 	for (int32 Elem = 0; Elem < Cache.Binding.NumElems; ++Elem)
 	{
-		Energy += Cache.Binding.Area(Elem) * ElemResidualSq(Ctx, Cache, GradU, GradV, Elem);
+		Energy += Cache.Binding.Area(Elem) * ElemResidualSq(Ctx, Mesh, V, Cache, GradU, GradV, Elem);
 		TotalArea += Cache.Binding.Area(Elem);
 	}
 
@@ -223,7 +274,7 @@ JOULE::VecX JOULE::JouleResidualPerElem(const FBuildContext& Ctx, FMesh& Mesh,
 	for (int32 Elem = 0; Elem < Cache.Binding.NumElems; ++Elem)
 	{
 		const int32 Tri = (Cache.Binding.ElemTri.size() == Cache.Binding.NumElems) ? Cache.Binding.ElemTri(Elem) : Elem;
-		Out(Tri) += ElemResidualSq(Ctx, Cache, GradU, GradV, Elem);
+		Out(Tri) += ElemResidualSq(Ctx, Mesh, V, Cache, GradU, GradV, Elem);
 	}
 
 	return Out;
@@ -575,7 +626,6 @@ JOULE::FJouleOperator JOULE::JouleOperator(FMesh& Mesh)
 
 	FJouleOperator Op;
 	Op.NumDof = Cache.Coupling.NumMasters;
-	Op.NumVerts = Cache.NumVerts;
 	Op.NumSlots = Cache.Coupling.NumDof;
 	const int32 ElemCount = Cache.Binding.NumElems;
 	Op.NumElems = ElemCount;
@@ -631,6 +681,25 @@ JOULE::FJouleOperator JOULE::JouleOperator(FMesh& Mesh)
 		Op.R[Elem] = Cache.Binding.R(Elem);
 	}
 
+	Op.ElemVerts.resize(static_cast<size_t>(ElemCount) * 3);
+	Op.ElemShapeGrad.resize(static_cast<size_t>(ElemCount) * 9);
+	Op.ElemTri.resize(ElemCount);
+	Op.ElemBary.resize(static_cast<size_t>(ElemCount) * 3);
+	for (int32 Elem = 0; Elem < ElemCount; ++Elem)
+	{
+		const int32 Tri = Cache.Binding.ElemTri(Elem);
+		Op.ElemTri[Elem] = Tri;
+		for (int32 k = 0; k < 3; ++k)
+		{
+			Op.ElemVerts[static_cast<size_t>(Elem) * 3 + k] = Mesh.F(Tri, k);
+			Op.ElemBary[static_cast<size_t>(Elem) * 3 + k] = Cache.Binding.ElemBary(Elem, k);
+		}
+		for (int32 k = 0; k < 9; ++k)
+		{
+			Op.ElemShapeGrad[static_cast<size_t>(Elem) * 9 + k] = Cache.Binding.ElemShapeGrad(Elem, k);
+		}
+	}
+
 	return Op;
 }
 
@@ -650,4 +719,182 @@ void JOULE::AnchorUstate(FMesh& Mesh, const MatX& V)
 	Mesh.Field.UState.resize(Cache.Coupling.NumMasters, 2);
 	Mesh.Field.UState.col(0) = Cache.Fit.AChol->solve(WtV.col(0));
 	Mesh.Field.UState.col(1) = Cache.Fit.AChol->solve(WtV.col(1));
+}
+
+static int32 LeafAtOrAbove(const JOULE::FFieldLattice& Lattice, int32 Depth, const int32 I[3])
+{
+	for (int32 Ancestor = Depth; Ancestor >= 0; --Ancestor)
+	{
+		const int32 Shift = Depth - Ancestor;
+		const auto Found = Lattice.CellLeaf.find(JOULE::FFieldLattice::CellKey(Ancestor, I[0] >> Shift, I[1] >> Shift, I[2] >> Shift));
+		if (Found != Lattice.CellLeaf.end())
+		{
+			return Found->second;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
+static bool OldFieldAtCorner(const JOULE::FFieldCoupling& Old, const JOULE::MatX& USlot, int32 OldLeaf, const std::array<int32, 3>& Coord,
+                             int32 LatticeDepth, JOULE::Vec2& OutValue)
+{
+	const int32 Shift = LatticeDepth - Old.LeafDepth(OldLeaf);
+	const int32 Width = 1 << Shift;
+	double Frac[3];
+	for (int32 k = 0; k < 3; ++k)
+	{
+		const int32 Local = Coord[k] - (Old.LeafI(OldLeaf, k) << Shift);
+		Frac[k] = static_cast<double>(Local) / static_cast<double>(Width);
+	}
+
+	OutValue = JOULE::Vec2::Zero();
+	for (int32 Corner = 0; Corner < 8; ++Corner)
+	{
+		const int32 OldSlot = Old.LeafCorner(OldLeaf, Corner);
+		if (OldSlot == INDEX_NONE)
+		{
+			return false;
+		}
+
+		const double Weight = (JOULE::GCornerOffsets[Corner][0] ? Frac[0] : 1.0 - Frac[0])
+		                    * (JOULE::GCornerOffsets[Corner][1] ? Frac[1] : 1.0 - Frac[1])
+		                    * (JOULE::GCornerOffsets[Corner][2] ? Frac[2] : 1.0 - Frac[2]);
+		OutValue += Weight * USlot.row(OldSlot).transpose();
+	}
+
+	return true;
+}
+
+JOULE::FFieldCarry JOULE::SnapshotFieldCarry(const FMesh& Mesh)
+{
+	FFieldCarry Carry;
+	const std::shared_ptr<FJouleCache>& Cache = Mesh.Field.Cache;
+	if (!Cache || !Cache->Lattice || Cache->Coupling.NumMasters == 0 || Mesh.Field.UState.rows() != Cache->Coupling.NumMasters)
+	{
+		return Carry;
+	}
+
+	const FProlongation& P = Cache->Coupling.Prolong;
+	Carry.Cache = Cache;
+	Carry.UMaster = Mesh.Field.UState;
+	Carry.USlot = MatX::Zero(P.NumSlots, 2);
+	for (int32 Slot = 0; Slot < P.NumSlots; ++Slot)
+	{
+		for (int32 k = P.RowPtr[Slot]; k < P.RowPtr[Slot + 1]; ++k)
+		{
+			Carry.USlot.row(Slot) += P.Weight[k] * Carry.UMaster.row(P.Master[k]);
+		}
+	}
+
+	return Carry;
+}
+
+int32 JOULE::ProlongFieldState(FMesh& Mesh, const FFieldCarry& Carry, bool bAcceptPartial)
+{
+	FJouleCache& Cache = GetCache(Mesh);
+	EnsureFieldStateful(Mesh, Cache);
+
+	const FFieldCoupling& New = Cache.Coupling;
+	const int32 NumMasters = New.NumMasters;
+	if (!Carry.Cache || !Carry.Cache->Lattice)
+	{
+		return NumMasters;
+	}
+
+	// Same frame, refined only, and both sides know their leaf corners?
+	const FFieldCoupling& Old = Carry.Cache->Coupling;
+	const int32 OldLeafCount = static_cast<int32>(Old.LeafDepth.size());
+	const int32 NewLeafCount = static_cast<int32>(New.LeafDepth.size());
+	if (Carry.USlot.rows() != Old.NumDof || New.LatticeDepth < Old.LatticeDepth || Old.PMin != New.PMin || Old.Scale != New.Scale
+		|| Old.LeafCorner.rows() != OldLeafCount || New.LeafCorner.rows() != NewLeafCount)
+	{
+		return NumMasters;
+	}
+
+	const FProlongation& P = New.Prolong;
+	std::vector<int32> MasterSlot(NumMasters, INDEX_NONE);
+	for (int32 Slot = 0; Slot < P.NumSlots; ++Slot)
+	{
+		const int32 First = P.RowPtr[Slot];
+		if (P.RowPtr[Slot + 1] - First == 1 && P.Weight[First] == 1.0)
+		{
+			MasterSlot[P.Master[First]] = Slot;
+		}
+	}
+
+	// Slot -> the coarsest old leaf under a new leaf owning it, and its corner on the new fine lattice
+	std::vector<int32> SlotOldLeaf(P.NumSlots, INDEX_NONE);
+	std::vector<std::array<int32, 3>> SlotCoord(P.NumSlots);
+	for (int32 Leaf = 0; Leaf < NewLeafCount; ++Leaf)
+	{
+		const int32 Depth = New.LeafDepth(Leaf);
+		const int32 I[3] = {New.LeafI(Leaf, 0), New.LeafI(Leaf, 1), New.LeafI(Leaf, 2)};
+		const int32 OldLeaf = LeafAtOrAbove(*Carry.Cache->Lattice, Depth, I);
+		if (OldLeaf == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const int32 Shift = New.LatticeDepth - Depth;
+		for (int32 Corner = 0; Corner < 8; ++Corner)
+		{
+			const int32 Slot = New.LeafCorner(Leaf, Corner);
+			if (Slot == INDEX_NONE)
+			{
+				continue;
+			}
+
+			if (SlotOldLeaf[Slot] == INDEX_NONE || Old.LeafDepth(OldLeaf) < Old.LeafDepth(SlotOldLeaf[Slot]))
+			{
+				SlotOldLeaf[Slot] = OldLeaf;
+			}
+
+			for (int32 k = 0; k < 3; ++k)
+			{
+				SlotCoord[Slot][k] = (I[k] + GCornerOffsets[Corner][k]) << Shift;
+			}
+		}
+	}
+
+	// Every master reads the old leaf's trilinear at its corner; a corner of that leaf copies exactly
+	int32 Unsourced = 0;
+	int32 NoOldLeaf = 0;
+	MatX UState = MatX::Zero(NumMasters, 2);
+	for (int32 Master = 0; Master < NumMasters; ++Master)
+	{
+		const int32 Slot = MasterSlot[Master];
+		const int32 OldLeaf = Slot == INDEX_NONE ? INDEX_NONE : SlotOldLeaf[Slot];
+		if (OldLeaf == INDEX_NONE)
+		{
+			++Unsourced;
+			NoOldLeaf += Slot != INDEX_NONE ? 1 : 0;
+			continue;
+		}
+
+		Vec2 Value;
+		if (!OldFieldAtCorner(Old, Carry.USlot, OldLeaf, SlotCoord[Slot], New.LatticeDepth, Value))
+		{
+			++Unsourced;
+			continue;
+		}
+
+		UState.row(Master) = Value.transpose();
+	}
+
+	// A partial carry is no seed for the solve; the export keeps it, its unsourced masters undetermined
+	if (Unsourced > 0)
+	{
+		JOULE_LOG(Display, Field, "Field state prolongation: %d of %d masters have no source on the old lattice (%d in cells it had no leaf for, %d at unassigned old corners; %d leaves depth %d -> %d leaves depth %d), %hs",
+			Unsourced, NumMasters, NoOldLeaf, Unsourced - NoOldLeaf, OldLeafCount, Old.LatticeDepth, NewLeafCount, New.LatticeDepth,
+			bAcceptPartial ? "left undetermined" : "anchoring instead");
+		if (!bAcceptPartial)
+		{
+			return Unsourced;
+		}
+	}
+
+	Mesh.Field.UState = std::move(UState);
+
+	return Unsourced;
 }

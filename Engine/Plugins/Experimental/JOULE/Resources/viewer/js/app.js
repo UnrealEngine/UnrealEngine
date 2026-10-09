@@ -1,8 +1,9 @@
 "use strict";
-import {M, connect, schedule, curFrames} from "./model.js";
+import {M, connect, schedule, curFrames, curField} from "./model.js";
 import {settings} from "./core/ramps.js";
 import {initGL} from "./core/gl.js";
 import {fitCanvas} from "./core/math.js";
+import {lanesVisible} from "./components/lanes.js";
 
 import {mode as fieldMode} from "./modes/field.js";
 import {mode as genusMode} from "./modes/genus.js";
@@ -16,6 +17,7 @@ const $ = s => document.querySelector(s);
 const MODES=[];            // registration order = rail order
 const byId={};
 let active=null;
+let userPicked=false;      // a mode chosen by the user is never auto-switched away from
 export function registerMode(m){
   if(byId[m.id]){console.warn("mode already registered:",m.id);return byId[m.id];}
   const reg=Object.assign({chrome:{},avail:()=>true,enter(){},exit(){},draw(){},
@@ -53,7 +55,7 @@ function buildRail(){
     b.title=m.label;b.setAttribute("role","radio");b.setAttribute("aria-label",m.label);
     b.innerHTML=m.icon||"";
     b.disabled=true;
-    b.onclick=()=>setMode(m.id);
+    b.onclick=()=>{userPicked=true;setMode(m.id);};
     rail.appendChild(b);
   }
 }
@@ -72,15 +74,21 @@ function syncRail(){
     const pref=(byId.solve&&byId.solve.avail(M))?byId.solve:firstAvail;
     setMode(pref.id);
   }
+  // an auto-picked stand-in (genus/field events stream before the first frame) yields to the solve loop once it is up
+  else if(active&&!userPicked&&byId.solve&&active!==byId.solve&&byId.solve.avail(M)){
+    setMode("solve");
+  }
 }
 const CHROME=[
-  ["ribbon","#ribbon"],["transport",".transport"],["right","#log"],
+  ["lanes","#lanes"],["ribbon","#ribbon"],["transport",".transport"],["right","#log"],
   ["inset","#insetbox"],["legend",".legend"],["badge",".badge"],
   ["zoom","#zoomL"],["zoom","#zoomR"]        // per-pane zoom buttons share one key (both or neither)
 ];
 function applyChrome(){
   const c=(active&&active.chrome)||{};
-  for(const [key,sel] of CHROME){const el=document.querySelector(sel);if(el)el.style.display=c[key]?"":"none";}
+  for(const [key,sel] of CHROME){const el=document.querySelector(sel);if(!el)continue;
+    const on=key==="lanes"?(c[key]&&lanesVisible()):c[key];      // the lane strip only exists for multi-job solves
+    el.style.display=on?"":"none";}
   for(const sel of ["#projpanel","#finepanel"]){const el=$(sel);if(el)el.style.display=(c.panel===sel)?"block":"none";}
   document.querySelector(".main").style.gridTemplateColumns=c.right?"1fr 360px":"1fr";
 }
@@ -107,7 +115,9 @@ function updateResProbe(){
   const src=M.meshres.src, red=M.meshres.reduced;
   put("#rp_fv",src?src.V:null); put("#rp_ff",src?src.F:null);
   put("#rp_cv",red?red.V:null); put("#rp_cf",red?red.F:null);
-  const fd=M.lastField, unit=$("#rp_vu");
+  // voxel readout follows the playhead: the lattice the frame on screen was solved on, else the latest streamed
+  const fr=curFrames()[M.playhead];
+  const fd=(fr&&fr.topo!=null&&curField(fr.topo))||M.lastField, unit=$("#rp_vu");
   if(!fd){put("#rp_vl",null);put("#rp_vd",null);return;}
   if(fd.leaves&&fd.leaves.length){
     if(unit&&unit.textContent!=="leaves")unit.textContent="leaves";
@@ -141,7 +151,7 @@ addEventListener("keydown",e=>{
   if(/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;   // never steal a field's keystrokes
   // digits 1..5 pick a mode directly; everything else belongs to the mode
   const n=parseInt(e.key,10);
-  if(n>=1&&n<=MODES.length&&!e.ctrlKey&&!e.metaKey){setMode(MODES[n-1].id);e.preventDefault();return;}
+  if(n>=1&&n<=MODES.length&&!e.ctrlKey&&!e.metaKey){userPicked=true;setMode(MODES[n-1].id);e.preventDefault();return;}
   if(!active)return;
   try{active.onKey(e);}catch(err){console.error("onKey",active.id,err);}});
 addEventListener("resize",schedule);

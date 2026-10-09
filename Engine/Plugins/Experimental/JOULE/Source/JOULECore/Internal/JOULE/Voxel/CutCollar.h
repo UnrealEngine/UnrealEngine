@@ -6,7 +6,6 @@
 #include "JOULECore/Internal/JOULE/Core/Mesh.h"
 #include "JOULECore/Internal/JOULE/Core/Grid.h"
 #include "JOULECore/Internal/JOULE/Voxel/LatticeCore.h"
-#include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
 #include "HAL/Platform.h"
 
 #include <set>

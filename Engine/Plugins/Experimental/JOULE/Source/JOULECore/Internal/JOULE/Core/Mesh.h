@@ -87,6 +87,12 @@ namespace JOULE
 		/** Active blend-schedule K */
 		double SchedBlend = -1.0;
 
+		/** Active spring coefficient, negative until a solve installs one */
+		double SpringMu = -1.0;
+
+		/** Volumetric terms currently target the map's own frame rather than a conformal one */
+		bool bExtension = false;
+
 		/** If true, inherits parent grid */
 		bool bGridFrozen = false;
 		
@@ -118,6 +124,9 @@ namespace JOULE
 
 		/** Refinement attempts consumed this solve (capped by RefineMaxRounds) */
 		int32 RefineRounds = 0;
+
+		/** Per-triangle symmetric Dirichlet the moment the field went live */
+		VecX RefSD;
 
 		/** The structural lattice, without bindings */
 		std::shared_ptr<const FFieldLattice> Lattice;

@@ -51,6 +51,9 @@ body{background:var(--ink);color:var(--text);font-family:var(--mono);font-size:1
 .resprobe{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px;white-space:nowrap}
 .resprobe b{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
 
+#lanes{height:36px;border-bottom:1px solid var(--line);position:relative;background:var(--panel);cursor:pointer}
+#lanes canvas{display:block;width:100%;height:100%}
+
 #ribbon{height:104px;border-bottom:1px solid var(--line);position:relative;background:var(--panel)}
 #ribbon canvas{display:block;width:100%;height:100%}
 #ribbon .lbl{position:absolute;top:6px;left:12px;color:var(--muted);pointer-events:none;

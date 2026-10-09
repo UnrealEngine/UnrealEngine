@@ -133,6 +133,18 @@ namespace JOULE
 			return DistSq;
 		}
 
+		static double AabbAabbDistSq(const Vec3& AMin, const Vec3& AMax, const Vec3& BMin, const Vec3& BMax)
+		{
+			double DistSq = 0.0;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				const double Delta = std::max(0.0, std::max(BMin[Axis] - AMax[Axis], AMin[Axis] - BMax[Axis]));
+				DistSq += Delta * Delta;
+			}
+
+			return DistSq;
+		}
+
 		bool Closest(const Vec3& P, int32& OutFace, Vec3& OutBary, double& OutDistSq) const
 		{
 			if (Nodes.empty())
@@ -273,6 +285,53 @@ namespace JOULE
 		bool ClosestNear(const Vec3& P, int32& OutFace, Vec3& OutBary, double& OutDistSq) const
 		{
 			return ClosestWhere(P, [](int32) { return true; }, OutFace, OutBary, OutDistSq);
+		}
+
+		bool BoxWithin(const Vec3& Min, const Vec3& Max, double Limit) const
+		{
+			if (Nodes.empty())
+			{
+				return false;
+			}
+
+			// Any point of the box within the limit of any face: nodes farther than the limit from the box are
+			// skipped, the first face within it answers
+			const double LimitSq = Limit * Limit;
+			int32 Stack[GBvhStackMax];
+			int32 StackTop = 0;
+			Stack[StackTop++] = 0;
+
+			while (StackTop > 0)
+			{
+				--StackTop;
+				const FNode& Node = Nodes[Stack[StackTop]];
+				if (AabbAabbDistSq(Min, Max, Node.BoxMin, Node.BoxMax) > LimitSq)
+				{
+					continue;
+				}
+
+				if (Node.Count > 0)
+				{
+					for (int32 i = Node.Start; i < Node.Start + Node.Count; ++i)
+					{
+						const int32 Tri = Tris[i];
+						const Vec3 A = Pts->row((*Faces)(Tri, 0)).transpose();
+						const Vec3 B = Pts->row((*Faces)(Tri, 1)).transpose();
+						const Vec3 C = Pts->row((*Faces)(Tri, 2)).transpose();
+						if (TriangleBoxDistance2(Min, Max, A, B, C) <= LimitSq)
+						{
+							return true;
+						}
+					}
+				}
+				else if (StackTop + 2 <= GBvhStackMax)
+				{
+					Stack[StackTop++] = Node.Left;
+					Stack[StackTop++] = Node.Right;
+				}
+			}
+
+			return false;
 		}
 
 		struct FNode

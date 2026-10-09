@@ -24,16 +24,18 @@ export function drawEnergy(){
   let mn=1e30,mx=-1e30;for(const fr of FR){const v=fr.joule;if(Number.isFinite(v)){if(v<mn)mn=v;if(v>mx)mx=v;}}
   if(mx<=mn)mx=mn+1;const pad=14,W=f.w,H=f.h;
   const X=i=>pad+(W-2*pad)*(n<2?0:i/(n-1)), Y=v=>H-22-(H-34)*((v-mn)/(mx-mn));
-  if(!candMode){   // boundaries: mesh changes (solid) and phase changes (dashed), main timeline only
+  if(!candMode){   // boundaries: mesh changes (solid), phase changes (dashed), round changes (dotted), subdivisions (gold dash) and field-live (green dash), main timeline only
     let lastLabelX=-1e9;
     ectx.lineWidth=1;
     FR.forEach((fr,i)=>{
       if(!i)return;
       const meshChanged=fr.topo!==FR[i-1].topo, phaseChanged=fr.track!==FR[i-1].track;
-      if(!meshChanged&&!phaseChanged)return;
+      const roundChanged=fr.round!=null&&fr.round!==FR[i-1].round, subdivided=roundChanged&&!!fr.refined;
+      const liveChanged=!!fr.live&&!FR[i-1].live;
+      if(!meshChanged&&!phaseChanged&&!roundChanged&&!liveChanged)return;
       const x=X(i);
-      ectx.strokeStyle=meshChanged?"rgba(255,90,60,.55)":"rgba(150,170,200,.35)";
-      ectx.setLineDash(meshChanged?[]:[3,3]);
+      ectx.strokeStyle=meshChanged?"rgba(255,90,60,.55)":subdivided?"rgba(255,210,60,.7)":liveChanged?"rgba(110,220,160,.65)":phaseChanged?"rgba(150,170,200,.35)":"rgba(120,190,255,.3)";
+      ectx.setLineDash(meshChanged?[]:subdivided?[2,2]:liveChanged?[5,2]:phaseChanged?[3,3]:[1,3]);
       ectx.beginPath();ectx.moveTo(x,14);ectx.lineTo(x,H-22);ectx.stroke();
       ectx.setLineDash([]);
       if(phaseChanged&&x-lastLabelX>42){          // labels only on phase changes, and only when they fit
@@ -57,7 +59,7 @@ export function drawEnergy(){
 // Boundary frame indices, same rule the bars are drawn from -- so shift-scrub lands exactly on a bar.
 export function frameBoundaries(FR){
   const b=[0];
-  for(let i=1;i<FR.length;i++){ if(FR[i].topo!==FR[i-1].topo||FR[i].track!==FR[i-1].track) b.push(i); }
+  for(let i=1;i<FR.length;i++){ if(FR[i].topo!==FR[i-1].topo||FR[i].track!==FR[i-1].track||(FR[i].round!=null&&FR[i].round!==FR[i-1].round)) b.push(i); }
   return b;
 }
 function inCand(){return !!(M.inspect&&M.inspect.cand!=null);}

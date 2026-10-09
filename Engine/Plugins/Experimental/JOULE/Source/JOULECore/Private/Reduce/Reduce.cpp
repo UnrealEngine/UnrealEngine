@@ -2,10 +2,9 @@
 
 #include "JOULECore/Internal/JOULE/Reduce/Reduce.h"
 #include "JOULECore/Internal/JOULE/Core/Geometry.h"
-#include "JOULECore/Internal/JOULE/Core/Grid.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
 #include "JOULECore/Internal/JOULE/Reduce/Envelope.h"
-#include "JOULECore/Internal/JOULE/Reduce/Quadric.h"
+#include "JOULECore/Internal/JOULE/Reduce/FeatureReduce.h"
 #include "JOULECore/Internal/JOULE/Reduce/WorkMesh.h"
 #include "JOULECore/Internal/JOULE/Reduce/CollapseEngine.h"
 #include "Async/ParallelFor.h"
@@ -28,27 +27,10 @@ static constexpr double GRepairAreaFloorRel = 1e-6;
 static constexpr int32 GFillMaxEdges = 64;
 static constexpr double GFillExtentFrac = 0.02;
 static constexpr double GFillFlatMax = 0.15;
-static constexpr double GSigmaN = 0.05;
-static constexpr double GSigmaPRel = 0.1;
-static constexpr double GBoundaryQuadricWeight = 1e3;
-static constexpr double GAreaFloorRel = 1e-7;
-static constexpr double GMinEdgeFloor = 1e-7;
-static constexpr double GQualFloor = 0.01;
-static constexpr double GFlipDot = 0.2;
-static constexpr uint32 GMaxRetry = 2;
-static constexpr double GRetryCostScale = 8.0;
-static constexpr double GRetryCostEpsilon = 1e-18;
-static constexpr int32 GMaxSweeps = 12;
 static constexpr double GSliverStiffFactor = 1e4;
 static constexpr int32 GSliverMaxPasses = 64;
 static constexpr int32 GSliverCapMaxDeletes = 512;
 static constexpr double GSliverDegenerateArea = 1e-16;
-static constexpr int32 GCostParallelMin = 4096;
-static constexpr int32 GFacesPerRegion = 50000;
-static constexpr int32 GMaxRegions = 32;
-static constexpr int32 GMortonBits = 10;
-static constexpr double GMortonMax = 1023.0;
-static constexpr int32 GWorkerGenShift = 24;
 static constexpr double GBigCoord = 1e300;
 static constexpr double GTinyExtent = 1e-30;
 
@@ -1099,501 +1081,6 @@ static int32 FillSmallLoops(JOULE::FWorkMesh& Mesh, double Diag, int32& OutFaces
 	return NumFilled;
 }
 
-static void BuildQuadrics(const JOULE::FWorkMesh& Mesh, double MeanEdge, std::vector<JOULE::FQuadric>& Out)
-{
-	const int32 NumFaces = Mesh.NumFaceSlots();
-	const double Sn2 = GSigmaN * GSigmaN;
-	const double Sp2 = (GSigmaPRel * MeanEdge) * (GSigmaPRel * MeanEdge);
-
-	Out.assign(Mesh.NumVertSlots(), JOULE::FQuadric());
-
-	for (int32 Face = 0; Face < NumFaces; Face++)
-	{
-		if (!Mesh.Alive(Face) || Mesh.FaceArea(Face) <= 0.0)
-		{
-			continue;
-		}
-
-		const JOULE::Vec3 Centroid = (Mesh.CornerPos(Face, 0) + Mesh.CornerPos(Face, 1) + Mesh.CornerPos(Face, 2)) / 3.0;
-		const JOULE::FQuadric Q = JOULE::ProbPlaneQuadric(JOULE::SafeNormal(Mesh.FaceNormal(Face)), Centroid, Sn2, Sp2,
-			Mesh.FaceArea(Face));
-
-		for (int32 k = 0; k < 3; k++)
-		{
-			Out[Mesh.Corner(Face, k)].Add(Q);
-		}
-	}
-
-	// A heavy plane through each boundary edge, perpendicular to its face, pins chart outlines in the
-	// cost ORDER; what actually bounds their simplification is the envelope
-	const std::vector<int32>& Partner = Mesh.EdgePartners();
-
-	for (int32 Face = 0; Face < NumFaces; Face++)
-	{
-		if (!Mesh.Alive(Face))
-		{
-			continue;
-		}
-
-		for (int32 k = 0; k < 3; k++)
-		{
-			if (Partner[3 * Face + k] != JOULE::GBoundarySlot)
-			{
-				continue;
-			}
-
-			const int32 Va = std::min(Mesh.Corner(Face, k), Mesh.Corner(Face, (k + 1) % 3));
-			const int32 Vb = std::max(Mesh.Corner(Face, k), Mesh.Corner(Face, (k + 1) % 3));
-			const JOULE::Vec3 Edge = Mesh.Pos[Vb] - Mesh.Pos[Va];
-			const double Length = Edge.norm();
-			const JOULE::Vec3 Perp = JOULE::SafeNormal(Edge.cross(JOULE::SafeNormal(Mesh.FaceNormal(Face))));
-
-			if (Length > 0.0 && Perp.squaredNorm() > 0.5)
-			{
-				const JOULE::Vec3 Mid = (Mesh.Pos[Va] + Mesh.Pos[Vb]) * 0.5;
-				const JOULE::FQuadric Q = JOULE::ProbPlaneQuadric(Perp, Mid, Sn2, Sp2,
-					GBoundaryQuadricWeight * Length * Length);
-				Out[Va].Add(Q);
-				Out[Vb].Add(Q);
-			}
-		}
-	}
-}
-
-static int64 DrainHeap(JOULE::FCollapseEngine& Engine, std::vector<JOULE::FHeapEntry>& Heap, std::vector<int32>* Dirty, int32 Stamp)
-{
-	const JOULE::FHeapCompare Compare;
-	JOULE::FWorkMesh& Mesh = Engine.Mesh;
-	int64 NumCollapses = 0;
-
-	while (!Heap.empty())
-	{
-		std::pop_heap(Heap.begin(), Heap.end(), Compare);
-		JOULE::FHeapEntry Entry = Heap.back();
-		Heap.pop_back();
-
-		if (!Mesh.VAlive[Entry.A] || !Mesh.VAlive[Entry.B]
-			|| Mesh.Version[Entry.A] != Entry.VerA || Mesh.Version[Entry.B] != Entry.VerB)
-		{
-			continue;
-		}
-
-		const bool bFutileRetry = Entry.Retry > 0 && Entry.CollapsesAtPush == static_cast<uint32>(NumCollapses);
-
-		const int32 Result = bFutileRetry ? -1 : Engine.TryCollapse(Entry.A, Entry.B);
-
-		if (Result < 0)
-		{
-			// A refused edge gets a couple of penalized retries: its neighbourhood may free up later
-			if (Entry.Retry < GMaxRetry && Mesh.VAlive[Entry.A] && Mesh.VAlive[Entry.B])
-			{
-				Entry.Cost = Entry.Cost * GRetryCostScale + GRetryCostEpsilon;
-				Entry.Retry++;
-				Entry.VerA = Mesh.Version[Entry.A];
-				Entry.VerB = Mesh.Version[Entry.B];
-				Entry.CollapsesAtPush = static_cast<uint32>(NumCollapses);
-				Heap.push_back(Entry);
-				std::push_heap(Heap.begin(), Heap.end(), Compare);
-			}
-
-			continue;
-		}
-
-		NumCollapses++;
-
-		const int32 Keep = Entry.A;
-		Engine.CurGen++;
-		Engine.Ring.clear();
-
-		for (int32 Face : Mesh.VF[Keep].Faces)
-		{
-			for (int32 k = 0; k < 3; k++)
-			{
-				if (Mesh.Corner(Face, k) != Keep)
-				{
-					Engine.Touch(Mesh.Corner(Face, k));
-				}
-			}
-		}
-
-		for (int32 Nbr : Engine.Ring)
-		{
-			if (!Mesh.VAlive[Nbr])
-			{
-				continue;
-			}
-
-			JOULE::FHeapEntry Fresh;
-			Fresh.Cost = Engine.EdgeCost(Keep, Nbr);
-			Fresh.A = Keep;
-			Fresh.B = Nbr;
-			Fresh.VerA = Mesh.Version[Keep];
-			Fresh.VerB = Mesh.Version[Nbr];
-			Fresh.Retry = 0;
-			Fresh.CollapsesAtPush = 0;
-
-			Heap.push_back(Fresh);
-			std::push_heap(Heap.begin(), Heap.end(), Compare);
-		}
-
-		if (Dirty)
-		{
-			(*Dirty)[Keep] = Stamp;
-			for (int32 Nbr : Engine.Ring)
-			{
-				(*Dirty)[Nbr] = Stamp;
-			}
-		}
-	}
-
-	return NumCollapses;
-}
-
-struct FMortonFace
-{
-	uint64 Code = 0;
-	int32 Face = 0;
-
-	bool operator<(const FMortonFace& Rhs) const
-	{
-		return Code < Rhs.Code || (!(Rhs.Code < Code) && Face < Rhs.Face);
-	}
-};
-
-struct FDecimateRegion
-{
-	/** The faces this region owns */
-	std::vector<int32> Faces;
-
-	/**
-	 * This region's SHARE of the global voxel centroid counts, seeded from its own faces. The
-	 * occupancy guard never lets a share reach zero where it started positive, and the global count
-	 * is the sum of the shares, so no originally-occupied voxel can lose its last centroid either.
-	 */
-	std::vector<int32> VoxShare;
-
-	/** This region's share of the per-component live-face budget, checked the same way */
-	std::vector<int32> CompBudget;
-
-	/** Collapses this region committed */
-	int64 Collapses = 0;
-};
-
-static uint64 MortonCode(uint32 X, uint32 Y, uint32 Z)
-{
-	uint64 Code = 0;
-	for (int32 Bit = 0; Bit < GMortonBits; Bit++)
-	{
-		Code |= static_cast<uint64>((X >> Bit) & 1u) << (3 * Bit);
-		Code |= static_cast<uint64>((Y >> Bit) & 1u) << (3 * Bit + 1);
-		Code |= static_cast<uint64>((Z >> Bit) & 1u) << (3 * Bit + 2);
-	}
-
-	return Code;
-}
-
-static int64 DecimateRegions(JOULE::FWorkMesh& Mesh, const JOULE::FCollapseRules& Rules, int32 NumRegions, bool bVerbose, double RunStart)
-{
-	const int32 NumFaceSlots = Mesh.NumFaceSlots();
-	const bool bVoxel = Rules.Voxel && Rules.Voxel->CrossSection > 0.0;
-
-	JOULE::Vec3 Lo = JOULE::Vec3::Constant(GBigCoord);
-	JOULE::Vec3 Hi = JOULE::Vec3::Constant(-GBigCoord);
-	for (int32 Face = 0; Face < NumFaceSlots; Face++)
-	{
-		if (!Mesh.Alive(Face))
-		{
-			continue;
-		}
-
-		const JOULE::Vec3 Centroid = (Mesh.CornerPos(Face, 0) + Mesh.CornerPos(Face, 1) + Mesh.CornerPos(Face, 2)) / 3.0;
-		Lo = Lo.cwiseMin(Centroid);
-		Hi = Hi.cwiseMax(Centroid);
-	}
-
-	const JOULE::Vec3 Extent = (Hi - Lo).cwiseMax(JOULE::Vec3::Constant(GTinyExtent));
-	std::vector<FMortonFace> Ordered;
-	Ordered.reserve(NumFaceSlots);
-
-	for (int32 Face = 0; Face < NumFaceSlots; Face++)
-	{
-		if (!Mesh.Alive(Face))
-		{
-			continue;
-		}
-
-		const JOULE::Vec3 Centroid = (Mesh.CornerPos(Face, 0) + Mesh.CornerPos(Face, 1) + Mesh.CornerPos(Face, 2)) / 3.0;
-		const JOULE::Vec3 Unit = (Centroid - Lo).cwiseQuotient(Extent) * GMortonMax;
-		Ordered.push_back({MortonCode(static_cast<uint32>(Unit.x()), static_cast<uint32>(Unit.y()),
-			static_cast<uint32>(Unit.z())), Face});
-	}
-
-	std::sort(Ordered.begin(), Ordered.end());
-
-	std::vector<FDecimateRegion> Regions(NumRegions);
-	for (size_t i = 0; i < Ordered.size(); i++)
-	{
-		Regions[std::min<size_t>(NumRegions - 1, i * NumRegions / Ordered.size())].Faces.push_back(Ordered[i].Face);
-	}
-
-	// A vertex two regions can both reach is frontier: neither may touch its neighbourhood
-	std::vector<int32> Owner(Mesh.NumVertSlots(), -1);
-	std::vector<uint8> Frontier(Mesh.NumVertSlots(), 0);
-
-	for (int32 Region = 0; Region < NumRegions; Region++)
-	{
-		for (int32 Face : Regions[Region].Faces)
-		{
-			for (int32 k = 0; k < 3; k++)
-			{
-				const int32 Vert = Mesh.Corner(Face, k);
-				if (Owner[Vert] < 0)
-				{
-					Owner[Vert] = Region;
-				}
-				else if (Owner[Vert] != Region)
-				{
-					Frontier[Vert] = 1;
-				}
-			}
-		}
-	}
-
-	for (int32 Region = 0; Region < NumRegions; Region++)
-	{
-		FDecimateRegion& Share = Regions[Region];
-		Share.CompBudget.assign(Mesh.ComponentFaces.size(), 0);
-		if (bVoxel)
-		{
-			Share.VoxShare.assign(Rules.Voxel->Count.size(), 0);
-		}
-
-		for (int32 Face : Share.Faces)
-		{
-			Share.CompBudget[Mesh.Component[Mesh.Corner(Face, 0)]]++;
-			if (bVoxel)
-			{
-				Share.VoxShare[Rules.Voxel->FaceVoxel[Face]]++;
-			}
-		}
-	}
-
-	ParallelFor(NumRegions, [&](int32 Region)
-	{
-		FDecimateRegion& Share = Regions[Region];
-		JOULE::FCollapseEngine Engine(Mesh, Rules, (Region + 1) << GWorkerGenShift);
-		Engine.Region = Region;
-		Engine.FrontierVert = &Frontier;
-		Engine.CompFaces = &Share.CompBudget;
-		if (bVoxel)
-		{
-			Engine.VoxCount = &Share.VoxShare;
-		}
-
-		std::vector<uint64> EdgeKeys;
-		for (int32 Face : Share.Faces)
-		{
-			for (int32 k = 0; k < 3; k++)
-			{
-				const int32 A = Mesh.Corner(Face, k);
-				const int32 B = Mesh.Corner(Face, (k + 1) % 3);
-				if (!Frontier[A] && !Frontier[B])
-				{
-					EdgeKeys.push_back(JOULE::PackUndirectedEdge(A, B));
-				}
-			}
-		}
-
-		std::sort(EdgeKeys.begin(), EdgeKeys.end());
-		EdgeKeys.erase(std::unique(EdgeKeys.begin(), EdgeKeys.end()), EdgeKeys.end());
-
-		std::vector<JOULE::FHeapEntry> Heap(EdgeKeys.size());
-		for (size_t i = 0; i < EdgeKeys.size(); i++)
-		{
-			JOULE::FHeapEntry& Entry = Heap[i];
-			Entry.A = JOULE::UnpackEdgeLo(EdgeKeys[i]);
-			Entry.B = JOULE::UnpackEdgeHi(EdgeKeys[i]);
-			Entry.VerA = Mesh.Version[Entry.A];
-			Entry.VerB = Mesh.Version[Entry.B];
-			Entry.Retry = 0;
-			Entry.CollapsesAtPush = 0;
-			Entry.Cost = Engine.EdgeCost(Entry.A, Entry.B);
-		}
-
-		std::make_heap(Heap.begin(), Heap.end(), JOULE::FHeapCompare());
-		Share.Collapses = DrainHeap(Engine, Heap, nullptr, 0);
-	});
-
-	// Rebuild the global ledgers from the surviving faces: they are the sum of the shares, but the
-	// shares were only ever decremented locally
-	std::fill(Mesh.ComponentFaces.begin(), Mesh.ComponentFaces.end(), 0);
-	if (bVoxel)
-	{
-		std::fill(Rules.Voxel->Count.begin(), Rules.Voxel->Count.end(), 0);
-	}
-
-	int64 NumCollapses = 0;
-	for (const FDecimateRegion& Share : Regions)
-	{
-		NumCollapses += Share.Collapses;
-	}
-
-	int32 LiveFaces = 0;
-	for (int32 Face = 0; Face < NumFaceSlots; Face++)
-	{
-		if (!Mesh.Alive(Face))
-		{
-			continue;
-		}
-
-		Mesh.ComponentFaces[Mesh.Component[Mesh.Corner(Face, 0)]]++;
-		if (bVoxel)
-		{
-			Rules.Voxel->Count[Rules.Voxel->FaceVoxel[Face]]++;
-		}
-
-		LiveFaces++;
-	}
-
-	if (bVerbose)
-	{
-		JOULE_LOG(Display, Reduce, "Regions: %d x %zu faces, +%lld collapses -> %d faces (%.2fs)",
-			NumRegions, Ordered.size() / NumRegions, static_cast<long long>(NumCollapses), LiveFaces,
-			ElapsedSeconds() - RunStart);
-	}
-
-	return NumCollapses;
-}
-
-static int64 Decimate(JOULE::FCollapseEngine& Engine, bool bVerbose, double RunStart)
-{
-	JOULE::FWorkMesh& Mesh = Engine.Mesh;
-	std::vector<int32> Dirty(Mesh.NumVertSlots(), 0);
-	std::vector<uint8> Near;
-	std::vector<JOULE::FHeapEntry> Heap;
-	std::vector<uint64> EdgeKeys;
-	int64 NumCollapses = 0;
-
-	// Region-parallel first: on a large input this is where nearly every collapse happens, and the
-	// serial sweeps below only have the region seams left to do
-	int32 LiveFaces = 0;
-	for (int32 Face = 0; Face < Mesh.NumFaceSlots(); Face++)
-	{
-		LiveFaces += Mesh.Alive(Face) ? 1 : 0;
-	}
-
-	const int32 NumRegions = std::min(GMaxRegions, LiveFaces / GFacesPerRegion);
-	if (NumRegions >= 2)
-	{
-		NumCollapses += DecimateRegions(Mesh, Engine.Rules, NumRegions, bVerbose, RunStart);
-	}
-
-	for (int32 Sweep = 0; Sweep < GMaxSweeps; Sweep++)
-	{
-		const bool bGated = Sweep > 0;
-		if (bGated)
-		{
-			// Eligible for a re-test: everything the previous sweep stamped, plus one ring around it
-			Near.assign(Mesh.NumVertSlots(), 0);
-			for (int32 Vert = 0; Vert < Mesh.NumVertSlots(); Vert++)
-			{
-				if (Dirty[Vert] != Sweep)
-				{
-					continue;
-				}
-
-				Near[Vert] = 1;
-				for (int32 Face : Mesh.VF[Vert].Faces)
-				{
-					if (!Mesh.Alive(Face))
-					{
-						continue;
-					}
-
-					for (int32 k = 0; k < 3; k++)
-					{
-						Near[Mesh.Corner(Face, k)] = 1;
-					}
-				}
-			}
-		}
-
-		EdgeKeys.clear();
-		for (int32 Face = 0; Face < Mesh.NumFaceSlots(); Face++)
-		{
-			if (!Mesh.Alive(Face))
-			{
-				continue;
-			}
-
-			for (int32 k = 0; k < 3; k++)
-			{
-				const int32 A = Mesh.Corner(Face, k);
-				const int32 B = Mesh.Corner(Face, (k + 1) % 3);
-				if (!bGated || Near[A] || Near[B])
-				{
-					EdgeKeys.push_back(JOULE::PackUndirectedEdge(A, B));
-				}
-			}
-		}
-
-		const int32 NumVerts = Mesh.NumVertSlots();
-		JOULE::SortBucketed(EdgeKeys, [NumVerts](uint64 Key) { return JOULE::EdgeKeyBucket(Key, NumVerts); });
-		EdgeKeys.erase(std::unique(EdgeKeys.begin(), EdgeKeys.end()), EdgeKeys.end());
-
-		// Pricing is a read-only quadric solve per edge, so the fill is per-slot and order-free
-		Heap.resize(EdgeKeys.size());
-		const auto PriceEdge = [&](int32 i)
-		{
-			JOULE::FHeapEntry& Entry = Heap[i];
-			Entry.A = JOULE::UnpackEdgeLo(EdgeKeys[i]);
-			Entry.B = JOULE::UnpackEdgeHi(EdgeKeys[i]);
-			Entry.VerA = Mesh.Version[Entry.A];
-			Entry.VerB = Mesh.Version[Entry.B];
-			Entry.Retry = 0;
-			Entry.CollapsesAtPush = 0;
-		};
-
-		for (int32 i = 0; i < static_cast<int32>(EdgeKeys.size()); i++)
-		{
-			PriceEdge(i);
-		}
-
-		if (static_cast<int32>(EdgeKeys.size()) >= GCostParallelMin)
-		{
-			ParallelFor(static_cast<int32>(EdgeKeys.size()), [&](int32 i)
-			{
-				Heap[i].Cost = Engine.EdgeCost(Heap[i].A, Heap[i].B);
-			});
-		}
-		else
-		{
-			for (int32 i = 0; i < static_cast<int32>(EdgeKeys.size()); i++)
-			{
-				Heap[i].Cost = Engine.EdgeCost(Heap[i].A, Heap[i].B);
-			}
-		}
-
-		std::make_heap(Heap.begin(), Heap.end(), JOULE::FHeapCompare());
-
-		const int64 Before = NumCollapses;
-		NumCollapses += DrainHeap(Engine, Heap, &Dirty, Sweep + 1);
-
-		if (bVerbose)
-		{
-			JOULE_LOG(Display, Reduce, "Sweep %d: +%lld collapses (%.2fs)",
-				Sweep, static_cast<long long>(NumCollapses - Before), ElapsedSeconds() - RunStart);
-		}
-
-		if (NumCollapses == Before)
-		{
-			break;
-		}
-	}
-
-	return NumCollapses;
-}
-
 static double TupleStiffness(const JOULE::FWorkMesh& Mesh, int32 A, int32 B, int32 C)
 {
 	const JOULE::Vec3& Pa = Mesh.Pos[A];
@@ -1871,9 +1358,8 @@ static int32 ConditionSlivers(JOULE::FCollapseEngine& Engine)
 	}
 
 	// What is left on a border is a boundary cap: deleting it recedes the boundary around its
-	// opposite vertex, which folds nothing and cannot go non-manifold. It does drop surface, so under
-	// an envelope it earns the same certificate a collapse does. Geometry is fixed from here, so count
-	// the ill faces' edges once and decrement in place.
+	// opposite vertex, which folds nothing and cannot go non-manifold. Geometry is fixed from here, so
+	// count the ill faces' edges once and decrement in place.
 	Ill.clear();
 	for (int32 Face = 0; Face < Mesh.NumFaceSlots(); Face++)
 	{
@@ -1916,18 +1402,14 @@ static int32 ConditionSlivers(JOULE::FCollapseEngine& Engine)
 		}
 	}
 
-	std::vector<uint8> Refused(Ill.size(), 0);
-
 	for (int32 Iter = 0; Iter < GSliverCapMaxDeletes; Iter++)
 	{
 		int32 Victim = -1;
-		int32 VictimSlot = -1;
 		double Worst = Cap;
 
-		for (size_t Slot = 0; Slot < Ill.size(); Slot++)
+		for (int32 Face : Ill)
 		{
-			const int32 Face = Ill[Slot];
-			if (Refused[Slot] || !Mesh.Alive(Face) || Mesh.FaceStiffness(Face) <= Worst)
+			if (!Mesh.Alive(Face) || Mesh.FaceStiffness(Face) <= Worst)
 			{
 				continue;
 			}
@@ -1943,19 +1425,12 @@ static int32 ConditionSlivers(JOULE::FCollapseEngine& Engine)
 			{
 				Worst = Mesh.FaceStiffness(Face);
 				Victim = Face;
-				VictimSlot = static_cast<int32>(Slot);
 			}
 		}
 
 		if (Victim < 0 || Mesh.ComponentFaces[Mesh.Component[Mesh.Corner(Victim, 0)]] <= 1)
 		{
 			break;
-		}
-
-		if (!Engine.CanDropFace(Victim))
-		{
-			Refused[VictimSlot] = 1;
-			continue;
 		}
 
 		for (int32 k = 0; k < 3; k++)
@@ -1970,114 +1445,26 @@ static int32 ConditionSlivers(JOULE::FCollapseEngine& Engine)
 	return NumOps;
 }
 
-static void BuildVoxelGuard(const JOULE::FWorkMesh& Mesh, int32 Res, double AreaCap, JOULE::FVoxelGuard& Out)
-{
-	JOULE::MatX WorldPos(Mesh.NumVertSlots(), 3);
-	for (int32 Vert = 0; Vert < Mesh.NumVertSlots(); Vert++)
-	{
-		WorldPos.row(Vert) = Mesh.Pos[Vert].transpose();
-	}
-
-	Out.Grid = JOULE::FitVoxelGrid(WorldPos, Res);
-	Out.CrossSection = 1.0 / (Out.Grid.Scale * Out.Grid.Scale);
-	Out.AreaCap = AreaCap;
-	Out.Count.assign(static_cast<size_t>(Res) * Res * Res, 0);
-	Out.FaceVoxel.assign(Mesh.NumFaceSlots(), 0);
-
-	for (int32 Face = 0; Face < Mesh.NumFaceSlots(); Face++)
-	{
-		if (!Mesh.Alive(Face))
-		{
-			continue;
-		}
-
-		const JOULE::Vec3 Centroid = (Mesh.CornerPos(Face, 0) + Mesh.CornerPos(Face, 1) + Mesh.CornerPos(Face, 2)) / 3.0;
-		Out.FaceVoxel[Face] = Out.Grid.Flat(Centroid);
-		Out.Count[Out.FaceVoxel[Face]]++;
-	}
-
-	Out.Occupied0.assign(Out.Count.size(), 0);
-	for (size_t Voxel = 0; Voxel < Out.Count.size(); Voxel++)
-	{
-		Out.Occupied0[Voxel] = Out.Count[Voxel] > 0 ? 1 : 0;
-	}
-}
-
-static void BuildEnvelope(const JOULE::FWorkMesh& Mesh, double Eps, double MeanEdge, JOULE::FEnvelope& Out)
-{
-	Out.Eps = Eps;
-	Out.SourcePos = Mesh.Pos;
-
-	Out.SourceTri.reserve(Mesh.Tri.size());
-	for (int32 Face = 0; Face < Mesh.NumFaceSlots(); Face++)
-	{
-		if (!Mesh.Alive(Face))
-		{
-			continue;
-		}
-
-		for (int32 k = 0; k < 3; k++)
-		{
-			Out.SourceTri.push_back(Mesh.Corner(Face, k));
-		}
-	}
-
-	JOULE::Vec3 Lo = JOULE::Vec3::Constant(GBigCoord);
-	for (const JOULE::Vec3& Point : Out.SourcePos)
-	{
-		Lo = Lo.cwiseMin(Point);
-	}
-
-	Out.Grid.Build(Out.SourcePos, Out.SourceTri, Lo, std::max(Eps, JOULE::GEnvelopeCellEdgeScale * MeanEdge));
-
-	Out.FaceHead.assign(Mesh.NumFaceSlots(), -1);
-	Out.PointNext.assign(Mesh.NumVertSlots(), -1);
-	Out.FaceMark.assign(Mesh.NumFaceSlots(), -1);
-
-	std::vector<uint8> Seeded(Mesh.NumVertSlots(), 0);
-	for (int32 Face = 0; Face < Mesh.NumFaceSlots(); Face++)
-	{
-		if (!Mesh.Alive(Face))
-		{
-			continue;
-		}
-
-		for (int32 k = 0; k < 3; k++)
-		{
-			const int32 Vert = Mesh.Corner(Face, k);
-			if (Seeded[Vert])
-			{
-				continue;
-			}
-
-			Seeded[Vert] = 1;
-			Out.PointNext[Vert] = Out.FaceHead[Face];
-			Out.FaceHead[Face] = Vert;
-		}
-	}
-}
-
-JOULE::FReduceStats JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options)
+void JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options)
 {
 	const double RunStart = ElapsedSeconds();
-	FReduceStats Stats;
-	Stats.NumVerts0 = Mesh.NumVerts();
-	Stats.NumFaces0 = Mesh.NumFaces();
+	const int32 NumVerts0 = Mesh.NumVerts();
+	const int32 NumFaces0 = Mesh.NumFaces();
 
-	if (Stats.NumVerts0 == 0 || Stats.NumFaces0 == 0)
+	if (NumVerts0 == 0 || NumFaces0 == 0)
 	{
-		return Stats;
+		return;
 	}
 
 	FWorkMesh Work;
-	Work.Pos.resize(Stats.NumVerts0);
-	for (int32 Vert = 0; Vert < Stats.NumVerts0; Vert++)
+	Work.Pos.resize(NumVerts0);
+	for (int32 Vert = 0; Vert < NumVerts0; Vert++)
 	{
 		Work.Pos[Vert] = Mesh.VRest.row(Vert).transpose();
 	}
 
-	Work.Tri.resize(static_cast<size_t>(Stats.NumFaces0) * 3);
-	for (int32 Face = 0; Face < Stats.NumFaces0; Face++)
+	Work.Tri.resize(static_cast<size_t>(NumFaces0) * 3);
+	for (int32 Face = 0; Face < NumFaces0; Face++)
 	{
 		for (int32 k = 0; k < 3; k++)
 		{
@@ -2085,7 +1472,7 @@ JOULE::FReduceStats JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options
 		}
 	}
 
-	Work.FDead.assign(Stats.NumFaces0, 0);
+	Work.FDead.assign(NumFaces0, 0);
 
 	const Vec3 BoxLo = Mesh.VRest.colwise().minCoeff().transpose();
 	const Vec3 BoxHi = Mesh.VRest.colwise().maxCoeff().transpose();
@@ -2095,27 +1482,30 @@ JOULE::FReduceStats JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options
 	// Repair in the order each stage's input is ready: fuse what is coincident (manifold-gated),
 	// separate what the source fused, agree on a winding, close the sub-tolerance cracks, split the
 	// zero-area slits
+	int32 Welded = 0;
+	int32 FacesDropped = 0;
 	int32 WeldRefused = 0;
-	WeldVertices(Work, Stats.Welded, Stats.FacesDropped, WeldRefused);
-	SplitNonManifoldFans(Work, Stats.FanSplits);
-	OrientFaces(Work, Stats.Flipped);
+	int32 FanSplits = 0;
+	int32 Flipped = 0;
+	WeldVertices(Work, Welded, FacesDropped, WeldRefused);
+	SplitNonManifoldFans(Work, FanSplits);
+	OrientFaces(Work, Flipped);
 
 	for (int32 Pass = 0; Pass < GCrackPasses; Pass++)
 	{
 		const int32 Merged = CloseHairlineCracks(Work, GCrackTolRel * Diag);
-		Stats.CrackMerged += Merged;
 		if (Merged == 0)
 		{
 			break;
 		}
 	}
 
+	int32 FillFaces = 0;
 	for (int32 Round = 0; Round < GTJuncRounds; Round++)
 	{
 		int32 NewFaces = 0;
 		const int32 Split = SplitTJunctions(Work, GTJuncTolRel * Diag, NewFaces);
-		Stats.TJunctionSplits += Split;
-		Stats.LoopsFilled += FillSmallLoops(Work, Diag, Stats.FillFaces);
+		FillSmallLoops(Work, Diag, FillFaces);
 		if (Split == 0)
 		{
 			break;
@@ -2125,24 +1515,17 @@ JOULE::FReduceStats JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options
 	Work.BuildIncidence();
 	Work.BuildComponents();
 
-	if (Options.bVerbose)
-	{
-		JOULE_LOG(Display, Reduce, "Repair: welded %d (%d gate-refused), dropped %d faces, %d fan splits, %d flips, %d crack merges, %d T-junction splits (%.2fs)",
-			Stats.Welded, WeldRefused, Stats.FacesDropped, Stats.FanSplits, Stats.Flipped, Stats.CrackMerged,
-			Stats.TJunctionSplits, ElapsedSeconds() - RunStart);
-		JOULE_LOG(Display, Reduce, "Repair: filled %d pinhole loop(s) (+%d tris)", Stats.LoopsFilled, Stats.FillFaces);
-	}
-
 	FCollapseRules ConditionRules;
 	ConditionRules.BorderEps = std::numeric_limits<double>::max();
 	ConditionRules.AreaFloor = GSliverDegenerateArea;
 
+	int32 ConditionedPre = 0;
 	{
 		FCollapseEngine Engine(Work, ConditionRules);
-		Stats.ConditionedPre = ConditionSlivers(Engine);
+		ConditionedPre = ConditionSlivers(Engine);
 	}
 
-	if (Stats.ConditionedPre > 0)
+	if (ConditionedPre > 0)
 	{
 		Work.InvalidateEdgePartners();
 		Work.BuildIncidence();
@@ -2151,16 +1534,6 @@ JOULE::FReduceStats JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options
 
 	std::fill(Work.Mark.begin(), Work.Mark.end(), -1);
 
-	FVoxelGuard Voxel;
-	BuildVoxelGuard(Work, Options.CoverageRes, Options.AreaCap, Voxel);
-	Voxel.Center = Center;
-	Voxel.Diag = Diag;
-
-	for (size_t Cell = 0; Cell < Voxel.Occupied0.size(); Cell++)
-	{
-		Stats.OccupiedVoxels += Voxel.Occupied0[Cell];
-	}
-
 	// Normalized frame from here: coordinates near +-0.5 keep the quadric accumulation, which squares
 	// positions, well away from cancellation
 	for (Vec3& Point : Work.Pos)
@@ -2168,70 +1541,25 @@ JOULE::FReduceStats JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options
 		Point = (Point - Center) * (1.0 / Diag);
 	}
 
-	double SumEdge = 0.0;
 	int32 NumLive = 0;
-	std::vector<double> Areas;
-	Areas.reserve(Work.NumFaceSlots());
-
 	for (int32 Face = 0; Face < Work.NumFaceSlots(); Face++)
 	{
-		if (!Work.Alive(Face))
-		{
-			continue;
-		}
-
-		for (int32 k = 0; k < 3; k++)
-		{
-			SumEdge += (Work.CornerPos(Face, k) - Work.CornerPos(Face, (k + 1) % 3)).norm();
-		}
-
-		Areas.push_back(Work.FaceArea(Face));
-		NumLive++;
+		NumLive += Work.Alive(Face) ? 1 : 0;
 	}
 
 	if (NumLive == 0)
 	{
-		return Stats;
+		return;
 	}
 
-	const double MeanEdge = SumEdge / (3.0 * NumLive);
-	std::nth_element(Areas.begin(), Areas.begin() + Areas.size() / 2, Areas.end());
-	const double MedianArea = Areas[Areas.size() / 2];
-
-	FEnvelope Envelope;
-	if (Options.MaxError > 0.0)
-	{
-		BuildEnvelope(Work, Options.MaxError, MeanEdge, Envelope);
-	}
-
-	FCollapseRules DecimateRules;
-	DecimateRules.Envelope = &Envelope;
-	DecimateRules.Voxel = &Voxel;
-	DecimateRules.bQuadricPlacement = true;
-	DecimateRules.BorderEps = Envelope.Eps;
-	DecimateRules.AreaFloor = GAreaFloorRel * MedianArea;
-	DecimateRules.MinEdge = GMinEdgeFloor;
-	DecimateRules.FlipDot = GFlipDot;
-	DecimateRules.QualityFloor = GQualFloor;
-
-	{
-		FCollapseEngine Engine(Work, DecimateRules);
-		BuildQuadrics(Work, MeanEdge, Work.Quadrics);
-		Stats.Collapses = static_cast<int32>(Decimate(Engine, Options.bVerbose, RunStart));
-	}
+	// Partition by normal variation and decimate within the regions under their own envelope
+	FFeatureReduceStats FeatureStats;
+	FeatureReduce(Work, Options, FeatureStats);
+	const int32 Collapses = static_cast<int32>(FeatureStats.Collapses);
 
 	Work.InvalidateEdgePartners();
 	Work.BuildIncidence();
 	Work.BuildComponents();
-
-	FCollapseRules PostConditionRules = ConditionRules;
-	PostConditionRules.Envelope = &Envelope;
-	PostConditionRules.BorderEps = Envelope.Eps;
-
-	{
-		FCollapseEngine Engine(Work, PostConditionRules);
-		Stats.ConditionedPost = ConditionSlivers(Engine);
-	}
 
 	// Compact to output, back in world coordinates
 	std::vector<Vec3> OutPos;
@@ -2258,24 +1586,24 @@ JOULE::FReduceStats JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options
 		}
 	}
 
-	Stats.NumVerts1 = static_cast<int32>(OutPos.size());
-	Stats.NumFaces1 = static_cast<int32>(OutTri.size() / 3);
+	const int32 NumVerts1 = static_cast<int32>(OutPos.size());
+	const int32 NumFaces1 = static_cast<int32>(OutTri.size() / 3);
 
-	Mesh.VRest.resize(Stats.NumVerts1, 3);
-	for (int32 Vert = 0; Vert < Stats.NumVerts1; Vert++)
+	Mesh.VRest.resize(NumVerts1, 3);
+	for (int32 Vert = 0; Vert < NumVerts1; Vert++)
 	{
 		Mesh.VRest.row(Vert) = OutPos[Vert].transpose();
 	}
 
-	Mesh.F.resize(Stats.NumFaces1, 3);
-	for (int32 Face = 0; Face < Stats.NumFaces1; Face++)
+	Mesh.F.resize(NumFaces1, 3);
+	for (int32 Face = 0; Face < NumFaces1; Face++)
 	{
 		Mesh.F.row(Face) << OutTri[3 * Face], OutTri[3 * Face + 1], OutTri[3 * Face + 2];
 	}
 
-	Mesh.V = MatX::Zero(Stats.NumVerts1, 2);
-	Mesh.Origin = VecXi(Stats.NumVerts1);
-	for (int32 Vert = 0; Vert < Stats.NumVerts1; Vert++)
+	Mesh.V = MatX::Zero(NumVerts1, 2);
+	Mesh.Origin = VecXi(NumVerts1);
+	for (int32 Vert = 0; Vert < NumVerts1; Vert++)
 	{
 		Mesh.Origin(Vert) = Vert;
 	}
@@ -2284,10 +1612,8 @@ JOULE::FReduceStats JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options
 	Mesh.Field.Invalidate(EFieldInvalidate::TopologyChanged);
 	Mesh.ComputeFeatures();
 
-	JOULE_LOG(Display, Reduce, "Res=%d cap=%g eps=%g : nV %d->%d  nF %d->%d (%dx)  collapses=%d  condition %d/%d  voxels %d (%.2fs)",
-		Options.CoverageRes, Options.AreaCap, Options.MaxError, Stats.NumVerts0, Stats.NumVerts1,
-		Stats.NumFaces0, Stats.NumFaces1, Stats.NumFaces0 / std::max(1, Stats.NumFaces1), Stats.Collapses,
-		Stats.ConditionedPre, Stats.ConditionedPost, Stats.OccupiedVoxels, ElapsedSeconds() - RunStart);
-
-	return Stats;
+	JOULE_LOG(Display, Reduce, "eps=%g : nV %d->%d  nF %d->%d (%dx)  collapses=%d  conditioned %d (%.2fs)",
+		Options.MaxError, NumVerts0, NumVerts1,
+		NumFaces0, NumFaces1, NumFaces0 / std::max(1, NumFaces1), Collapses,
+		ConditionedPre, ElapsedSeconds() - RunStart);
 }

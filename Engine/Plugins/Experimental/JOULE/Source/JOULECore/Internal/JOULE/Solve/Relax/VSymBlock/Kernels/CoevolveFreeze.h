@@ -13,6 +13,7 @@ namespace JOULE
 	 * v_cg slots) and the frozen 6x6 GN Hessian Q (36/tri). AreaW = 2*area; Dimless is the uniform scaling flag.
 	 */
 	static void CoevolveFreezeTri(const FSimd4 GMat[24], const FSimd4 Nrm[3], FSimd4 RVal, const FSimd4 Uu[8], const FSimd4 Uv[8], FSimd4 AreaW, int32 Dimless,
+	                              int32 Extension, const FSimd4 Tu[3], const FSimd4 Tv[3],
 	                              FSimd4 OutCu[8], FSimd4 OutCvv[8], FSimd4 OutQ[36])
 	{
 		FSimd4 gu[3];
@@ -26,7 +27,7 @@ namespace JOULE
 		FSimd4 JB[3][6];
 		FSimd4 JRa[3][6];
 		FSimd4 JRb[3][6];
-		JouleTriJacT(Nrm, RVal, gu, gv, Dimless, rA, rB, R9a, R9b, JA, JB, JRa, JRb);
+		JouleTriJacT(Nrm, RVal, gu, gv, Dimless, Extension, Tu, Tv, rA, rB, R9a, R9b, JA, JB, JRa, JRb);
 		FSimd4 D6[6];
 		for (int32 k = 0; k < 6; ++k)
 		{
@@ -68,6 +69,7 @@ namespace JOULE
 	 * Grad-only freeze, one triangle per lane: CoevolveFreezeTri with the Q half removed.
 	 */
 	static void CoevolveFreezeTriGradOnly(const FSimd4 GMat[24], const FSimd4 Nrm[3], FSimd4 RVal, const FSimd4 Uu[8], const FSimd4 Uv[8], FSimd4 AreaW, int32 Dimless,
+	                                      int32 Extension, const FSimd4 Tu[3], const FSimd4 Tv[3],
 	                                      FSimd4 OutCu[8], FSimd4 OutCvv[8])
 	{
 		FSimd4 gu[3];
@@ -81,7 +83,7 @@ namespace JOULE
 		FSimd4 JB[3][6];
 		FSimd4 JRa[3][6];
 		FSimd4 JRb[3][6];
-		JouleTriJacT(Nrm, RVal, gu, gv, Dimless, rA, rB, R9a, R9b, JA, JB, JRa, JRb);
+		JouleTriJacT(Nrm, RVal, gu, gv, Dimless, Extension, Tu, Tv, rA, rB, R9a, R9b, JA, JB, JRa, JRb);
 		FSimd4 D6[6];
 		for (int32 k = 0; k < 6; ++k)
 		{

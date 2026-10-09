@@ -5,7 +5,7 @@ import {makeCamera, makeView, applyWheelZoom, fitView, pickMeshAt, radiusFrom} f
 import {resizeAndClear} from "../core/gl.js";
 import {drawVoxels} from "../components/voxelview.js";
 import {createMeshPanel, drawHealthOverlays} from "../components/meshview.js";
-import {centerLabel} from "../core/draw2d.js";
+import {centerLabel, hairline} from "../core/draw2d.js";
 import {buildDofMap, gridRoot, cutRects, cutQuads, leafCutDist, dijkstraCSR, bfsFlood, routeAll} from "../components/dofmap.js";
 import {PAL, hexA} from "../core/ramps.js";
 
@@ -455,7 +455,7 @@ function drawStatic(v,S){
 
   // ---- lattice leaves (off by default: at depth 8 they bury everything else) ----
   if(showLeaves&&G.fld&&G.fld.leaves)
-    drawVoxels(v,cam,G.fld,{ctx:mctx,ox,oy,s,k,alpha:0.34,lineWidth:0.6,
+    drawVoxels(v,cam,G.fld,{ctx:mctx,ox,oy,s,k,alpha:0.34,lineWidth:hairline(0.6,1,v.dpr),
       sig:_pcSig,cache:(G._dvcLeaves=G._dvcLeaves||{})});
 
   // ---- cut halo: leaves within N cells of the selected event's membrane ----
@@ -475,12 +475,15 @@ function drawStatic(v,S){
         const gF=g.F,gr=g.rest,nT=gF.length/3;
         if(gt+nT>200000){over=true;break;}
         gt+=nT;
+        // explicit lineTo back to the start, not closePath: Chrome's Path2D.closePath is O(path length),
+        // so 26k of them on one path cost ~2.4 s per orbit frame (quadratic); same segments either way
         for(let t=0;t<gF.length;t+=3){
           const a=3*gF[t],b=3*gF[t+1],c=3*gF[t+2];
           const pa=pr(gr[a],gr[a+1],gr[a+2]),pb=pr(gr[b],gr[b+1],gr[b+2]),pc=pr(gr[c],gr[c+1],gr[c+2]);
-          P.moveTo(SX(pa),SY(pa));P.lineTo(SX(pb),SY(pb));P.lineTo(SX(pc),SY(pc));P.closePath();}}
+          const x0=SX(pa),y0=SY(pa);
+          P.moveTo(x0,y0);P.lineTo(SX(pb),SY(pb));P.lineTo(SX(pc),SY(pc));P.lineTo(x0,y0);}}
       gc=PC.ghost={P:over?null:P};}
-    if(gc.P){mctx.strokeStyle="rgba(107,120,134,.16)";mctx.lineWidth=0.5/k;mctx.stroke(gc.P);}
+    if(gc.P){mctx.strokeStyle="rgba(107,120,134,.16)";mctx.lineWidth=hairline(0.5,k,v.dpr);mctx.stroke(gc.P);}
     else{ // too heavy for full wire: mark each ghost's bounds so the components at least register
       for(const g of ghosts){const b=meshBounds(g.holder,g.rest);
         const p0=pr((b.mn[0]+b.mx[0])/2,(b.mn[1]+b.mx[1])/2,(b.mn[2]+b.mx[2])/2);
@@ -497,8 +500,9 @@ function drawStatic(v,S){
       for(let t=0;t<F.length;t+=3){
         const a=3*F[t],b=3*F[t+1],c=3*F[t+2];
         const pa=pr(rest[a],rest[a+1],rest[a+2]),pb=pr(rest[b],rest[b+1],rest[b+2]),pc=pr(rest[c],rest[c+1],rest[c+2]);
-        P.moveTo(SX(pa),SY(pa));P.lineTo(SX(pb),SY(pb));P.lineTo(SX(pc),SY(pc));P.closePath();}}
-    mctx.strokeStyle=C_WIRE;mctx.lineWidth=0.6/k;mctx.stroke(P);}
+        const x0=SX(pa),y0=SY(pa);
+        P.moveTo(x0,y0);P.lineTo(SX(pb),SY(pb));P.lineTo(SX(pc),SY(pc));P.lineTo(x0,y0);}}   // lineTo, not closePath (see ghost)
+    mctx.strokeStyle=C_WIRE;mctx.lineWidth=hairline(0.6,k,v.dpr);mctx.stroke(P);}
 
   if(showAllCuts&&G.allQuads&&G.allQuads.length)
     drawVoxels(v,cam,G.allFld,{ctx:mctx,ox,oy,s,k,cells:false,cuts:true,
@@ -549,8 +553,8 @@ function drawStatic(v,S){
       cx=PC.cx={segs:CX.segs.length?pairsPath(CX.segs):null,
                 arcs:CX.arcs.length?pairsPath(CX.arcs):null,gens};
       PC.cxFor=CX;}
-    if(cx.segs){mctx.strokeStyle="rgba(95,205,255,.40)";mctx.lineWidth=0.7/k;mctx.stroke(cx.segs);}
-    if(cx.arcs){mctx.strokeStyle="rgba(120,220,140,.55)";mctx.lineWidth=0.9/k;mctx.stroke(cx.arcs);}
+    if(cx.segs){mctx.strokeStyle="rgba(95,205,255,.40)";mctx.lineWidth=hairline(0.7,k,v.dpr);mctx.stroke(cx.segs);}
+    if(cx.arcs){mctx.strokeStyle="rgba(120,220,140,.55)";mctx.lineWidth=hairline(0.9,k,v.dpr);mctx.stroke(cx.arcs);}
     if(showGens)for(const g of cx.gens){
       mctx.strokeStyle="rgba(0,0,0,.6)";mctx.lineWidth=3.6/k;mctx.stroke(g.P);
       if(!g.cuttable)mctx.setLineDash([5/k,3/k]);
@@ -567,7 +571,7 @@ function drawStatic(v,S){
         for(let i=0;i<n;i++){
           if(map.isSplit[i]||map.groupOf[i]<0)continue;
           const p=pr(R[3*i],R[3*i+1],R[3*i+2]);
-          P.rect(SX(p)-r,SY(p)-r,2*r,2*r);}
+          quad(P,SX(p)-r,SY(p)-r,2*r);}
         cc=PC.coupled={k,P};}
       mctx.fillStyle=C_COUPLED;mctx.fill(cc.P);}
     if(showSplit){
@@ -588,7 +592,7 @@ function drawStatic(v,S){
         for(let i=0;i<n;i++){
           if(!map.isSplit[i])continue;
           const p=pr(R[3*i],R[3*i+1],R[3*i+2]);
-          P.rect(SX(p)-r,SY(p)-r,2*r,2*r);}
+          quad(P,SX(p)-r,SY(p)-r,2*r);}
         sc=PC.split={k,P};}
       mctx.fillStyle=C_SPLIT;mctx.fill(sc.P);}
 
@@ -872,8 +876,11 @@ function drawEdgeDots(ctx,pr,SX,SY,R,ea,eb,phase,k,dotCss){
     const s=(animT*0.45+phase[i])%1;                    // authority -> consumer, ~0.45 cycles/s
     const x=R[3*a]+s*(R[3*b]-R[3*a]), y=R[3*a+1]+s*(R[3*b+1]-R[3*a+1]), z=R[3*a+2]+s*(R[3*b+2]-R[3*a+2]);
     const p=pr(x,y,z);
-    dots.rect(SX(p)-r,SY(p)-r,2*r,2*r);}
+    quad(dots,SX(p)-r,SY(p)-r,2*r);}
   ctx.fillStyle=dotCss;ctx.fill(dots);}
+// Filled square as an explicit 4-line subpath. Path2D.rect (like closePath) is O(path length) per call in
+// Chrome -- 11k rects 32 ms, 40k rects 2.4 s -- while lineTo is O(1); fill closes the subpath, same pixels.
+function quad(P,x,y,w){P.moveTo(x,y);P.lineTo(x+w,y);P.lineTo(x+w,y+w);P.lineTo(x,y+w);P.lineTo(x,y);}
 
 function rgb(r,g,b,a){
   return "rgba("+Math.round(255*Math.max(0,Math.min(1,r)))+","+Math.round(255*Math.max(0,Math.min(1,g)))+

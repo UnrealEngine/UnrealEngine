@@ -355,7 +355,7 @@ namespace JOULE
 		const Vec3 B = VRest.row(F(Tri, 1)).transpose();
 		const Vec3 C = VRest.row(F(Tri, 2)).transpose();
 
-		return Geometry::TriArea3(A, B, C);
+		return JOULE::Geometry::TriArea3(A, B, C);
 	}
 
 	std::shared_ptr<const FFieldLattice> BuildFieldLattice(FMesh& Mesh);

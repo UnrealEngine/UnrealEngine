@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/Kernels/RayCoef.h"
+#include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/VSymBlockSimd.h"
 #include "HAL/Platform.h"
 
 namespace JOULE

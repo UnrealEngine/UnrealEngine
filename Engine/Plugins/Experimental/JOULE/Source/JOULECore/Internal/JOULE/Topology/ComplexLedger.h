@@ -12,11 +12,13 @@
 #include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULE/Core/JouleConfig.h"
 
+#include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
@@ -211,12 +213,9 @@ namespace JOULE
 	{
 		int32 ChiFine   = 0;
 		int32 ChiMesh   = 0;
-		int32 ChiCoarse = 0;
-		int32 Regions   = 0;
 		int32 NonDisk   = 0;
 		int32 Defect    = 0;
 		int32 MeshGenus = 0;
-		int32 MeshLoops = 0;
 	};
 
 	inline int32 FindRootOf(std::vector<int32>& Parents, int32 X)
@@ -240,18 +239,17 @@ namespace JOULE
 			return;
 		}
 
-		static int32 GComplexSeq = 0;
+		static std::atomic<int32> GComplexSeq{0};
 		const double FineW = static_cast<double>(Res) / (Scale * static_cast<double>(1 << LatDepth));
 
 		std::ostringstream Ev;
 		Ev << std::setprecision(9);
-		Ev << "{\"t\":\"complex\",\"tag\":\"" << Tag << "\",\"seq\":" << GComplexSeq++
+		Ev << "{\"t\":\"complex\",\"tag\":\"" << Tag << "\",\"seq\":" << GComplexSeq.fetch_add(1)
 		   << ",\"pmin\":[" << PMin(0) << ',' << PMin(1) << ',' << PMin(2) << "],\"finew\":" << FineW
 		   << ",\"audit1\":" << (Audit.ChiFine == Audit.ChiMesh ? "true" : "false")
 		   << ",\"chi_fine\":" << Audit.ChiFine << ",\"chi_mesh\":" << Audit.ChiMesh
-		   << ",\"chi_coarse\":" << Audit.ChiCoarse << ",\"regions\":" << Audit.Regions
 		   << ",\"nondisk\":" << Audit.NonDisk << ",\"defect\":" << Audit.Defect
-		   << ",\"genus\":" << Audit.MeshGenus << ",\"loops\":" << Audit.MeshLoops << ",\"nodes\":[";
+		   << ",\"genus\":" << Audit.MeshGenus << ",\"nodes\":[";
 
 		for (size_t i = 0; i < G.NodePos.size(); ++i)
 		{
@@ -1554,8 +1552,7 @@ namespace JOULE
 		          Tag, S.ChiFine, S.MeshChi, S.ChiFine == S.MeshChi ? "OK" : "CONSTRUCTION DEFECT",
 		          static_cast<int32>(UsedNodes.size()), Ec, S.RCount, ChiCoarse, NonDisk, TotalDefect);
 
-		S.Audit = FComplexAuditCounts{S.ChiFine, S.MeshChi, ChiCoarse, S.RCount, NonDisk, TotalDefect,
-		                              S.MeshGenus, S.MeshB};
+		S.Audit = FComplexAuditCounts{S.ChiFine, S.MeshChi, NonDisk, TotalDefect, S.MeshGenus};
 
 		Ledger.bAuditOk = S.ChiFine == S.MeshChi;
 
@@ -1720,10 +1717,121 @@ namespace JOULE
 		return true;
 	}
 
+	struct FTightenTree
+	{
+		/** Shortest distance from the root per node */
+		std::vector<double> Dist;
+
+		/** Previous node on the shortest path per node */
+		std::vector<int32> PrevNode;
+
+		/** C-edge into each node on its shortest path */
+		std::vector<int32> PrevEdge;
+
+		/** Class annotation xor along the shortest path per node */
+		std::vector<uint64> Pot;
+	};
+
+	struct FTightenClassBest
+	{
+		/** Loop length through the source */
+		double Len = 0.0;
+
+		/** Source node of the tree that found it */
+		int32 Source = -1;
+
+		/** Closing C-edge of the loop */
+		int32 Edge = -1;
+	};
+
+	inline FCEdgeEnds TightenCEdgeEnds(const FSurfaceFaceGraph& G, const FComplexBuildScratch& S, int32 Ei)
+	{
+		return Ei < S.SegCount ? FCEdgeEnds{G.Edges[Ei].A, G.Edges[Ei].B}
+		                       : FCEdgeEnds{S.Arcs[Ei - S.SegCount].U, S.Arcs[Ei - S.SegCount].V};
+	}
+
+	inline void BuildTightenTree(const std::vector<std::vector<FNodeStep>>& NodeAdj, const std::vector<double>& CEdgeLen,
+	                             const std::vector<uint64>& Ann, int32 NodeCount, int32 Root, FTightenTree& Tree)
+	{
+		Tree.Dist.assign(NodeCount, std::numeric_limits<double>::infinity());
+		Tree.PrevNode.assign(NodeCount, -1);
+		Tree.PrevEdge.assign(NodeCount, -1);
+		Tree.Pot.assign(NodeCount, 0);
+
+		std::priority_queue<FDistNode, std::vector<FDistNode>, std::greater<FDistNode>> PQ;
+		Tree.Dist[Root] = 0.0;
+		PQ.push({0.0, Root});
+
+		while (!PQ.empty())
+		{
+			const double D = PQ.top().Dist;
+			const int32 U = PQ.top().Node;
+			PQ.pop();
+
+			if (D > Tree.Dist[U])
+			{
+				continue;
+			}
+
+			for (const FNodeStep& Step : NodeAdj[U])
+			{
+				const double Nd = D + CEdgeLen[Step.Edge];
+				if (Nd < Tree.Dist[Step.Node])
+				{
+					Tree.Dist[Step.Node] = Nd;
+					Tree.PrevNode[Step.Node] = U;
+					Tree.PrevEdge[Step.Node] = Step.Edge;
+					Tree.Pot[Step.Node] = Tree.Pot[U] ^ Ann[Step.Edge];
+					PQ.push({Nd, Step.Node});
+				}
+			}
+		}
+	}
+
+	inline std::map<uint64, FTightenClassBest> TightenBestFromSource(const FSurfaceFaceGraph& G, const FComplexBuildScratch& S,
+	                                                                  const std::vector<std::vector<FNodeStep>>& NodeAdj,
+	                                                                  const std::vector<uint64>& Ann, int32 Root)
+	{
+		FTightenTree Tree;
+		BuildTightenTree(NodeAdj, S.CEdgeLen, Ann, S.NodeCount, Root, Tree);
+
+		std::map<uint64, FTightenClassBest> Best;
+		for (int32 Ei = 0; Ei < S.CEdgeCount; ++Ei)
+		{
+			const FCEdgeEnds E = TightenCEdgeEnds(G, S, Ei);
+
+			if (std::isinf(Tree.Dist[E.A]) || std::isinf(Tree.Dist[E.B]))
+			{
+				continue;
+			}
+			if (Tree.PrevEdge[E.A] == Ei || Tree.PrevEdge[E.B] == Ei)
+			{
+				continue;
+			}
+
+			const uint64 Cls = Tree.Pot[E.A] ^ Tree.Pot[E.B] ^ Ann[Ei];
+			if (!Cls)
+			{
+				continue;
+			}
+
+			const double L = Tree.Dist[E.A] + Tree.Dist[E.B] + S.CEdgeLen[Ei];
+			const auto Cur = Best.find(Cls);
+			if (Cur == Best.end() || L < Cur->second.Len)
+			{
+				Best[Cls] = {L, Root, Ei};
+			}
+		}
+
+		return Best;
+	}
+
 	inline void TightenGenerators(const FSurfaceFaceGraph& G, FComplexBuildScratch& S,
 	                              FComplexLedger& Ledger, const Vec3& PMin, double Scale,
 	                              int32 Res, int32 LatDepth, const char* Tag)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::TightenGenerators);
+
 		const auto CEdgeEnds = [&G, &Arcs = S.Arcs, SegCount = S.SegCount](int32 Ei) -> FCEdgeEnds
 		{
 			return Ei < SegCount ? FCEdgeEnds{G.Edges[Ei].A, G.Edges[Ei].B}
@@ -1749,10 +1857,20 @@ namespace JOULE
 				}
 			}
 
-			std::set<int32> Unknown(S.Cotree.begin(), S.Cotree.end());
+			std::vector<char> Unknown(S.CEdgeCount, 0);
+			int32 UnknownCount = 0;
+			for (int32 Ei : S.Cotree)
+			{
+				if (!Unknown[Ei])
+				{
+					Unknown[Ei] = 1;
+					++UnknownCount;
+				}
+			}
+
 			bool bChanged = true;
 
-			while (bChanged && !Unknown.empty())
+			while (bChanged && UnknownCount > 0)
 			{
 				bChanged = false;
 
@@ -1763,7 +1881,7 @@ namespace JOULE
 
 					for (int32 Ei : FaceEdges[DualFace])
 					{
-						if (Unknown.count(Ei))
+						if (Unknown[Ei])
 						{
 							UnkEdge = Ei;
 							if (++UnkCount > 1)
@@ -1785,7 +1903,8 @@ namespace JOULE
 						}
 
 						Ann[UnkEdge] = X;
-						Unknown.erase(UnkEdge);
+						Unknown[UnkEdge] = 0;
+						--UnknownCount;
 						bChanged = true;
 					}
 				}
@@ -1799,48 +1918,6 @@ namespace JOULE
 			NodeAdj[E.A].push_back({E.B, Ei});
 			NodeAdj[E.B].push_back({E.A, Ei});
 		}
-
-		std::vector<double> Dist;
-		std::vector<int32> PrevNode;
-		std::vector<int32> PrevEdge;
-		std::vector<uint64> Pot;
-
-		const auto SpTree = [&](int32 Root)
-		{
-			Dist.assign(S.NodeCount, std::numeric_limits<double>::infinity());
-			PrevNode.assign(S.NodeCount, -1);
-			PrevEdge.assign(S.NodeCount, -1);
-			Pot.assign(S.NodeCount, 0);
-
-			std::priority_queue<FDistNode, std::vector<FDistNode>, std::greater<FDistNode>> PQ;
-			Dist[Root] = 0.0;
-			PQ.push({0.0, Root});
-
-			while (!PQ.empty())
-			{
-				const double D = PQ.top().Dist;
-				const int32 U = PQ.top().Node;
-				PQ.pop();
-
-				if (D > Dist[U])
-				{
-					continue;
-				}
-
-				for (const FNodeStep& Step : NodeAdj[U])
-				{
-					const double Nd = D + S.CEdgeLen[Step.Edge];
-					if (Nd < Dist[Step.Node])
-					{
-						Dist[Step.Node] = Nd;
-						PrevNode[Step.Node] = U;
-						PrevEdge[Step.Node] = Step.Edge;
-						Pot[Step.Node] = Pot[U] ^ Ann[Step.Edge];
-						PQ.push({Nd, Step.Node});
-					}
-				}
-			}
-		};
 
 		std::vector<int32> LiveNodes;
 		for (int32 n = 0; n < S.NodeCount; ++n)
@@ -1866,42 +1943,25 @@ namespace JOULE
 			Sources.insert(CEdgeEnds(Ei).B);
 		}
 
-		struct FClassBest
-		{
-			double Len = 0.0;
-			int32 Source = -1;
-			int32 Edge   = -1;
-		};
-		std::map<uint64, FClassBest> BestByClass;
+		// One shortest-path tree per source, independent work
+		const std::vector<int32> SourceList(Sources.begin(), Sources.end());
+		std::vector<std::map<uint64, FTightenClassBest>> BestBySource(SourceList.size());
 
-		for (int32 Root : Sources)
+		ParallelFor(static_cast<int32>(SourceList.size()), [&G, &S, &NodeAdj, &Ann, &SourceList, &BestBySource](int32 SourceIndex)
 		{
-			SpTree(Root);
+			BestBySource[SourceIndex] = TightenBestFromSource(G, S, NodeAdj, Ann, SourceList[SourceIndex]);
+		});
 
-			for (int32 Ei = 0; Ei < S.CEdgeCount; ++Ei)
+		// Merge in source order so ties resolve as the serial sweep did
+		std::map<uint64, FTightenClassBest> BestByClass;
+		for (const std::map<uint64, FTightenClassBest>& Best : BestBySource)
+		{
+			for (const auto& [Cls, Cand] : Best)
 			{
-				const FCEdgeEnds E = CEdgeEnds(Ei);
-
-				if (std::isinf(Dist[E.A]) || std::isinf(Dist[E.B]))
-				{
-					continue;
-				}
-				if (PrevEdge[E.A] == Ei || PrevEdge[E.B] == Ei)
-				{
-					continue;
-				}
-
-				const uint64 Cls = Pot[E.A] ^ Pot[E.B] ^ Ann[Ei];
-				if (!Cls)
-				{
-					continue;
-				}
-
-				const double L = Dist[E.A] + Dist[E.B] + S.CEdgeLen[Ei];
 				const auto Cur = BestByClass.find(Cls);
-				if (Cur == BestByClass.end() || L < Cur->second.Len)
+				if (Cur == BestByClass.end() || Cand.Len < Cur->second.Len)
 				{
-					BestByClass[Cls] = {L, Root, Ei};
+					BestByClass[Cls] = Cand;
 				}
 			}
 		}
@@ -1913,13 +1973,14 @@ namespace JOULE
 			std::vector<int32> Edges;
 		};
 		std::vector<FTightCand> Cands;
+		FTightenTree Tree;
 		int32 LastRoot = -1;
 
 		for (const auto& [ClassBits, Best] : BestByClass)
 		{
 			if (Best.Source != LastRoot)
 			{
-				SpTree(Best.Source);
+				BuildTightenTree(NodeAdj, S.CEdgeLen, Ann, S.NodeCount, Best.Source, Tree);
 				LastRoot = Best.Source;
 			}
 
@@ -1931,24 +1992,24 @@ namespace JOULE
 
 			for (int32 X = E.A; X != Best.Source;)
 			{
-				if (PrevNode[X] < 0)
+				if (Tree.PrevNode[X] < 0)
 				{
 					bBroken = true;
 					break;
 				}
-				Pa.push_back(PrevEdge[X]);
-				X = PrevNode[X];
+				Pa.push_back(Tree.PrevEdge[X]);
+				X = Tree.PrevNode[X];
 			}
 
 			for (int32 X = E.B; !bBroken && X != Best.Source;)
 			{
-				if (PrevNode[X] < 0)
+				if (Tree.PrevNode[X] < 0)
 				{
 					bBroken = true;
 					break;
 				}
-				Pb.push_back(PrevEdge[X]);
-				X = PrevNode[X];
+				Pb.push_back(Tree.PrevEdge[X]);
+				X = Tree.PrevNode[X];
 			}
 
 			if (bBroken)

@@ -75,9 +75,6 @@ namespace JOULE
 		/** The crossing point */
 		Vec3 Point = Vec3::Zero();
 
-		/** Triangle the walk was inside when it drew the chord ending here */
-		int32 Tri = -1;
-
 		/** Coarse segment being realized */
 		int32 Segment = -1;
 	};
@@ -369,7 +366,6 @@ namespace JOULE
 					return R;
 				}
 				Crossing.Point = Point;
-				Crossing.Tri = Tri;
 				const double AlongUV = Bt(CornerV) / (Bt(CornerU) + Bt(CornerV));
 				Crossing.Param = U < V ? AlongUV : 1.0 - AlongUV;
 

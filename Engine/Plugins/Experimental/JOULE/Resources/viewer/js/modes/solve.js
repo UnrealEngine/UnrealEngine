@@ -5,11 +5,12 @@ import {bbox2, fitView, makeView, applyWheelZoom} from "../core/math.js";
 import {boundaryEdges} from "../core/metrics.js";
 import {plateText} from "../core/draw2d.js";
 import {resetProgramState2, resetProgramState3, resizeAndClear,
-        buildGLFills, buildGLWire, uploadFills, drawFillsAndWire} from "../core/gl.js";
+        buildGLFills, buildGLWire, uploadFills, ensureWireIndex, drawFillsAndWire} from "../core/gl.js";
 import {readDisplay, triColorSource, UI} from "../components/colorsrc.js";
 import {drawInset} from "../components/inset.js";
 import {drawEnergy, renderReadout, syncPlayBtn, clampPlayhead, onKey as transportKey} from "../components/transport.js";
 import {syncLog, drawTris, hoistColor, atlasColor} from "../components/timeline.js";
+import {syncLanesChrome, drawLanes} from "../components/lanes.js";
 
 const $=s=>document.querySelector(s);
 let view=makeView();          // UV-pane zoom (k) + pan (x,y) in CSS px
@@ -82,6 +83,7 @@ function setBigChrome(big,atlas){
 
 function draw(v){
   clampPlayhead();
+  syncLanesChrome();drawLanes();           // job lanes strip (multi-chart solves only)
   const FR=curFrames();
   loadFrameBin(FR[M.playhead]);          // lazily fetch the displayed frame's binary geometry
   const atlasView=!!(M.bigView&&M.bigView.kind==='atlas'&&M.atlas&&M.topo.atlas);
@@ -136,8 +138,8 @@ function draw(v){
       o.autoScale!==k.autoScale||o.errThresh!==k.errThresh||o.rs!==k.rs||o.bs!==k.bs||o.rk!==k.rk;
     if(changed){
       const nv=buildGLFills(F,rest,uv,fvox,resid,blendF,src.vpe,p.Kb,colorBy);
-      const wn=buildGLWire(F,uv);
-      uploadFills(ctx,nv,wn);
+      if(ensureWireIndex(ctx,F.length/3))uploadFills(ctx,nv,null);   // wire = static edge index over the fill verts
+      else uploadFills(ctx,nv,buildGLWire(F,uv));
       ctx.key=k;
     }
     const L=ctx.loc2;
@@ -190,11 +192,11 @@ export const mode={
   id:"solve", label:"solve loop",
   icon:`<svg viewBox="0 0 24 24"><path d="M4 17c3-9 6-9 8-4.5S17 20 20 11"/><circle cx="4" cy="17" r="1.6"/>
         <circle cx="20" cy="11" r="1.6"/></svg>`,
-  chrome:{ribbon:1,transport:1,right:1,inset:1,legend:1,badge:1,panel:null},
-  // the first topology or iter frame is enough to draw something
-  avail:m=>m.frames.length>0||m.steps.length>0,
+  chrome:{lanes:1,ribbon:1,transport:1,right:1,inset:1,legend:1,badge:1,panel:null},
+  // the first iter frame on any lane, or the first step, is enough to draw something
+  avail:m=>m.lanes.some(l=>l.frames.length>0)||m.steps.length>0,
   enter(){schedule();},
-  exit(){M.playing=false;syncPlayBtn();setBigChrome(false);},
+  exit(){M.playing=false;syncPlayBtn();setBigChrome(false);syncLanesChrome(false);},
   draw,
   onPointer(type,e,v){
     if(type==="down"){mpan=[e.clientX,e.clientY];v.mesh.setPointerCapture(e.pointerId);v.mesh.style.cursor="grabbing";return;}

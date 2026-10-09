@@ -5,12 +5,9 @@
 
 #include <array>
 #include <fstream>
-#include <iomanip>
 #include <istream>
 #include <sstream>
 #include <stdexcept>
-
-static constexpr int32 GObjPrecision = 9;
 
 JOULE::FMesh JOULE::LoadObj(const std::string& Path)
 {
@@ -88,66 +85,4 @@ JOULE::FMesh JOULE::LoadObj(const std::string& Path)
 	}
 
 	return Mesh;
-}
-
-static void WriteOne(std::ofstream& Obj, const JOULE::FMesh& Mesh, int32 Index, int32& VertOffset, bool bUseUV)
-{
-	if (Mesh.NumVerts() == 0)
-	{
-		return;
-	}
-
-	const bool bUv = bUseUV && Mesh.V.rows() == Mesh.NumVerts() && Mesh.V.cols() == 2;
-
-	Obj << "o object_" << Index << "\n";
-
-	for (int32 Vert = 0; Vert < Mesh.NumVerts(); ++Vert)
-	{
-		if (bUv)
-		{
-			Obj << "v " << Mesh.V(Vert, 0) << ' ' << Mesh.V(Vert, 1) << " 0\n";
-		}
-		else
-		{
-			Obj << "v " << Mesh.VRest(Vert, 0) << ' ' << Mesh.VRest(Vert, 1) << ' ' << Mesh.VRest(Vert, 2) << "\n";
-		}
-	}
-
-	for (int32 Tri = 0; Tri < Mesh.NumFaces(); ++Tri)
-	{
-		Obj << "f " << (Mesh.F(Tri, 0) + 1 + VertOffset) << ' ' << (Mesh.F(Tri, 1) + 1 + VertOffset) << ' '
-		    << (Mesh.F(Tri, 2) + 1 + VertOffset) << "\n";
-	}
-
-	VertOffset += Mesh.NumVerts();
-}
-
-void JOULE::WriteObjDump(const FMesh& Mesh, const char* Path, bool bUseUV)
-{
-	std::ofstream Obj(Path);
-	if (!Obj)
-	{
-		return;
-	}
-
-	Obj << std::setprecision(GObjPrecision);
-	int32 VertOffset = 0;
-	WriteOne(Obj, Mesh, 0, VertOffset, bUseUV);
-}
-
-void JOULE::WriteObjDump(const std::vector<FMesh>& Meshes, const char* Path, bool bUseUV)
-{
-	std::ofstream Obj(Path);
-	if (!Obj)
-	{
-		return;
-	}
-
-	Obj << std::setprecision(GObjPrecision);
-	int32 VertOffset = 0;
-
-	for (size_t i = 0; i < Meshes.size(); ++i)
-	{
-		WriteOne(Obj, Meshes[i], static_cast<int32>(i), VertOffset, bUseUV);
-	}
 }

@@ -10,28 +10,60 @@ namespace JOULE
 {
 	/** Width-4 per-tri JOULE residuals (rA/rB, R9a/R9b) and their 6-column Jacobians; Dimless applies the R normalization */
 	static void JouleTriJacT(const FSimd4 Nrm[3], FSimd4 RVal, const FSimd4 gu[3], const FSimd4 gv[3], int32 Dimless,
+	                         int32 Extension, const FSimd4 Tu[3], const FSimd4 Tv[3],
 	                         FSimd4 rA[3], FSimd4 rB[3], FSimd4 R9a[3], FSimd4 R9b[3], FSimd4 JA[3][6], FSimd4 JB[3][6], FSimd4 JRa[3][6], FSimd4 JRb[3][6])
 	{
+		// Extension: the field's gradients are the map's tangential frame, nothing along the normal, no scale term
+		if (Extension)
+		{
+			FSimd4 ScaleR = 1.0;
+			if (Dimless)
+			{
+				ScaleR = 1.0 / VSqrt(RVal);
+			}
+
+			for (int32 k = 0; k < 3; ++k)
+			{
+				rA[k] = (gu[k] - Tu[k]) * ScaleR;
+				rB[k] = (gv[k] - Tv[k]) * ScaleR;
+				R9a[k] = 0.0;
+				R9b[k] = 0.0;
+			}
+
+			for (int32 i = 0; i < 3; ++i)
+			{
+				for (int32 j = 0; j < 6; ++j)
+				{
+					JA[i][j] = (j == i) ? ScaleR : FSimd4(0.0);
+					JB[i][j] = (j == 3 + i) ? ScaleR : FSimd4(0.0);
+					JRa[i][j] = 0.0;
+					JRb[i][j] = 0.0;
+				}
+			}
+
+			return;
+		}
+
 		FSimd4 ngu[3];
 		VCrossT(Nrm, gu, ngu);
-		
+
 		for (int32 k = 0; k < 3; ++k)
 		{
 			rA[k] = ngu[k] - gv[k];
 		}
-		
+
 		FSimd4 gvn[3];
 		VCrossT(gv, Nrm, gvn);
-		
+
 		for (int32 k = 0; k < 3; ++k)
 		{
 			rB[k] = gvn[k] - gu[k];
 		}
-		
+
 		FSimd4 Uf[3];
 		FSimd4 Vf[3];
 		Vr9FrameT(Nrm, gu, gv, RVal, Uf, Vf);
-		
+
 		const auto MaskValid = MaskAnd(VNrmT(gu) > GFrameGradEps, VNrmT(gv) > GFrameGradEps);
 		{
 			FSimd4 CrossA[3];

@@ -53,9 +53,6 @@ namespace JOULE
 		/** Uniform cells per world unit */
 		double Scale = 0.0;
 
-		/** Uniform lattice resolution */
-		int Res = 0;
-
 		/** Uniform cell key -> leaf rows */
 		std::unordered_map<int64, std::vector<int>> Bucket;
 
@@ -78,7 +75,6 @@ namespace JOULE
 			Box = &Cache.Coupling.LeafBox;
 			PMin = GridPMin(Mesh);
 			Scale = GridScale(Mesh);
-			Res = GridRes(Mesh);
 
 			for (int Leaf = 0; Leaf < NumLeaves(); ++Leaf)
 			{

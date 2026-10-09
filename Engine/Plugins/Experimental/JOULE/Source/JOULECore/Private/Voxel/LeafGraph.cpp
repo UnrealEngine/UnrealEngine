@@ -45,8 +45,7 @@ void JOULE::FLeafGraph::LeafRange(int32 Leaf, int32 OutLo[3], int32 OutHi[3]) co
 	}
 }
 
-JOULE::FLeafGraph JOULE::BuildLeafGraph(const MatXi& LeafI, const VecXi& LeafDepth, int32 LatticeDepth,
-                          const std::unordered_set<uint64>* OccupiedFine, int64 OccCost)
+JOULE::FLeafGraph JOULE::BuildLeafGraph(const MatXi& LeafI, const VecXi& LeafDepth, int32 LatticeDepth)
 {
 	FLeafGraph Graph;
 	Graph.NumLeaves = static_cast<int32>(LeafI.rows());
@@ -111,7 +110,6 @@ JOULE::FLeafGraph JOULE::BuildLeafGraph(const MatXi& LeafI, const VecXi& LeafDep
 				FLeafContact Contact;
 				Contact.A = Leaf;
 				Contact.B = Neighbor;
-				Contact.Axis = Axis;
 
 				const int32 DepthA = LeafDepth(Leaf);
 				const int32 DepthB = LeafDepth(Neighbor);
@@ -136,46 +134,6 @@ JOULE::FLeafGraph JOULE::BuildLeafGraph(const MatXi& LeafI, const VecXi& LeafDep
 				}
 
 				Contact.Face.Axis = Axis;
-
-				const int32 DepthShift = LatticeDepth - std::max(DepthA, DepthB);
-				if (OccupiedFine)
-				{
-					int32 NeighborLo[3];
-					int32 NeighborHi[3];
-					Graph.LeafRange(Neighbor, NeighborLo, NeighborHi);
-
-					const int32 U0 = std::max(Lo[TransverseU], NeighborLo[TransverseU]);
-					const int32 U1 = std::min(Hi[TransverseU], NeighborHi[TransverseU]);
-					const int32 V0 = std::max(Lo[TransverseV], NeighborLo[TransverseV]);
-					const int32 V1 = std::min(Hi[TransverseV], NeighborHi[TransverseV]);
-
-					int64 Capacity = 0;
-					for (int32 U = U0; U < U1; ++U)
-					{
-						for (int32 V = V0; V < V1; ++V)
-						{
-							int32 CellHi[3] = {};
-							int32 CellLo[3] = {};
-							CellHi[Axis] = PlaneCell;
-							CellHi[TransverseU] = U;
-							CellHi[TransverseV] = V;
-							CellLo[Axis] = PlaneCell - 1;
-							CellLo[TransverseU] = U;
-							CellLo[TransverseV] = V;
-
-							const bool bOccupiedBothSides =
-							    OccupiedFine->count(FineCellKey(CellLo[0], CellLo[1], CellLo[2])) > 0 &&
-							    OccupiedFine->count(FineCellKey(CellHi[0], CellHi[1], CellHi[2])) > 0;
-							Capacity += bOccupiedBothSides ? OccCost : 1;
-						}
-					}
-
-					Contact.Area = std::max<int64>(1, Capacity);
-				}
-				else
-				{
-					Contact.Area = static_cast<int64>(1) << (2 * DepthShift);
-				}
 
 				Graph.Incident[Leaf].Contacts.push_back(static_cast<int32>(Graph.Contacts.size()));
 				Graph.Incident[Neighbor].Contacts.push_back(static_cast<int32>(Graph.Contacts.size()));

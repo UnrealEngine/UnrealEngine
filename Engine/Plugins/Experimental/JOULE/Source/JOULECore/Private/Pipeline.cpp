@@ -3,7 +3,6 @@
 #include "JOULECore/Internal/JOULE/Pipeline.h"
 #include "JOULECore/Internal/JOULE/Atlas/Pack.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
-#include "JOULECore/Internal/JOULE/Core/Obj.h"
 #include "JOULECore/Internal/JOULE/Core/Repair.h"
 #include "JOULECore/Internal/JOULE/Partition/ComponentPartition.h"
 #include "JOULECore/Internal/JOULE/Partition/GenusPartition.h"
@@ -13,10 +12,14 @@
 #include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
 #include "JOULE/Core/JouleConfig.h"
+#include "Async/ParallelFor.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformTime.h"
 
+#include <algorithm>
+#include <exception>
+#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
@@ -44,9 +47,9 @@ static JOULE::FCutPipelineResult RunChart(const JOULE::FBuildContext& Ctx, JOULE
                                    JOULE::FVizSink* Rec = nullptr, JOULE::FSolveScope Scope = {})
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::RunChart);
-	
+
 	JOULE::FCutPipelineResult Out;
-	
+
 	Mesh.Field.Build = &Ctx;
 	Mesh.bConditionFeatures = true;
 	InitTutte(Mesh);
@@ -138,7 +141,134 @@ static JOULE::FCutPipelineResult RunChart(const JOULE::FBuildContext& Ctx, JOULE
 		}
 	}
 
+	if (Rec && Scope.Id > 0)
+	{
+		Rec->Emit(JOULE::Events::ScopeEnd(Scope.Id));
+	}
+
 	return Out;
+}
+
+static JOULE::FCutPipelineResult RunChartJob(const JOULE::FBuildContext& Ctx, std::vector<JOULE::FMesh>& Charts, size_t Index,
+                                             const JOULE::FCutPipelineParams& Params, int32 Root, JOULE::FVizSink* Rec)
+{
+	JOULE::FMesh& Chart = Charts[Index];
+	Chart.Field.Res = Params.Res;
+	JOULE_LOG(Display, Partition, "Chart %zu/%zu (V=%d F=%d)", Index + 1, Charts.size(), Chart.NumVerts(), Chart.NumFaces());
+
+	JOULE::FSolveScope ChartScope{JOULE::AllocScope(), Root, 1, "partition " + std::to_string(Index + 1) + "/" + std::to_string(Charts.size())};
+	ChartScope.Chart = static_cast<int32>(Index);
+
+	return RunChart(Ctx, Chart, Params, 0, Rec, ChartScope);
+}
+
+struct FChartWorker
+{
+};
+
+struct FMoreFaces
+{
+	bool operator()(int32 A, int32 B) const
+	{
+		const int32 FacesA = Charts[A].NumFaces();
+		const int32 FacesB = Charts[B].NumFaces();
+
+		return FacesA > FacesB || (FacesA == FacesB && A < B);
+	}
+
+	/** Charts ranked by descending face count */
+	const std::vector<JOULE::FMesh>& Charts;
+};
+
+static void RunChartJobsParallel(const JOULE::FBuildContext& Ctx, std::vector<JOULE::FMesh>& Charts, const JOULE::FCutPipelineParams& Params,
+                                 int32 Root, JOULE::FVizSink* Rec, int32 NumWorkers, std::vector<JOULE::FCutPipelineResult>& Results)
+{
+	const int32 NumCharts = static_cast<int32>(Charts.size());
+	JOULE_LOG(Display, Partition, "Dispatch: %d charts on %d workers", NumCharts, NumWorkers);
+
+	// Longest charts first
+	std::vector<int32> Order(NumCharts);
+	std::iota(Order.begin(), Order.end(), 0);
+	std::sort(Order.begin(), Order.end(), FMoreFaces{Charts});
+
+	std::vector<std::exception_ptr> Errors(NumCharts);
+	TArray<FChartWorker> Workers;
+	Workers.SetNum(NumWorkers);
+
+	ParallelForWithExistingTaskContext(TEXT("JOULE.Charts"), MakeArrayView(Workers), NumCharts, 1, [&](FChartWorker&, int32 Slot)
+	{
+		const int32 Index = Order[Slot];
+		JOULE::FScopeIdLane Lane(Index);
+		JOULE::FAmbientVizScope Ambient(Rec);
+
+		try
+		{
+			Results[Index] = RunChartJob(Ctx, Charts, Index, Params, Root, Rec);
+		}
+		catch (...)
+		{
+			Errors[Index] = std::current_exception();
+		}
+	}, EParallelForFlags::Unbalanced);
+
+	// Rethrow on the caller, first chart first
+	for (int32 i = 0; i < NumCharts; ++i)
+	{
+		if (Errors[i])
+		{
+			std::rethrow_exception(Errors[i]);
+		}
+	}
+}
+
+static void MergeChartResults(std::vector<JOULE::FMesh>& Charts, std::vector<JOULE::FCutPipelineResult>& Results,
+                              JOULE::FCutPipelineResult& Out, int32& TotalSlits)
+{
+	std::vector<JOULE::MatX> AtlasVs;
+	std::vector<JOULE::MatX> AtlasRests;
+	std::vector<JOULE::MatXi> AtlasFs;
+	std::vector<JOULE::VecXi> AtlasCharts;
+
+	for (size_t i = 0; i < Charts.size(); ++i)
+	{
+		JOULE::FCutPipelineResult& ChartResult = Results[i];
+		TotalSlits += static_cast<int32>(ChartResult.Trace.Slits.size());
+
+		if (i == 0)
+		{
+			Out.Trace = ChartResult.Trace;
+		}
+
+		for (JOULE::FHoistIsland& Island : ChartResult.Islands)
+		{
+			Out.Islands.push_back(std::move(Island));
+		}
+
+		if (ChartResult.AtlasV.rows() > 0)
+		{
+			AtlasVs.push_back(std::move(ChartResult.AtlasV));
+			AtlasRests.push_back(std::move(ChartResult.AtlasRest));
+			AtlasFs.push_back(std::move(ChartResult.AtlasF));
+			AtlasCharts.push_back(std::move(ChartResult.AtlasChart));
+		}
+
+		if (!ChartResult.ChartMeshes.empty())
+		{
+			for (JOULE::FMesh& ChartMesh : ChartResult.ChartMeshes)
+			{
+				Out.ChartMeshes.push_back(std::move(ChartMesh));
+			}
+		}
+		else
+		{
+			Out.ChartMeshes.push_back(std::move(Charts[i]));
+		}
+	}
+
+	if (!AtlasVs.empty())
+	{
+		JOULE::PackCharts(AtlasVs, AtlasRests, AtlasFs, AtlasCharts, Out.AtlasV, Out.AtlasRest, Out.AtlasF, Out.AtlasChart);
+	}
 }
 
 void JOULE::RepairAndReduce(const FBuildContext& Ctx, FMesh& Mesh, int32 Res)
@@ -161,9 +291,9 @@ void JOULE::RepairAndReduce(const FBuildContext& Ctx, FMesh& Mesh, int32 Res)
 	Mesh.Field.Res = Res;
 
 	FReduceOptions Options;
-	Options.CoverageRes = Res;
-	Options.AreaCap = Settings.Reduce.AreaCap;
 	Options.MaxError = Settings.Reduce.MaxError;
+	Options.FeatureSpreadDeg = Settings.Reduce.FeatureSpreadDeg;
+	Options.FeatureFacesPerRegion = Settings.Reduce.FeatureFacesPerRegion;
 
 	ReduceMesh(Mesh, Options);
 	
@@ -225,21 +355,6 @@ JOULE::FCutPipelineResult JOULE::RunCutPipeline(const FBuildContext& Ctx, FMesh&
 		}
 	}
 
-	if (IsJOULEDumpEnabled())
-	{
-		if (Charts.empty())
-		{
-			WriteObjDump(Mesh, "genus_partition.obj");
-		}
-		else
-		{
-			WriteObjDump(Charts, "genus_partition.obj");
-		}
-
-		JOULE_LOG(Display, Dump, "Genus partition -> genus_partition.obj (%d chart(s))",
-		          static_cast<int32>(Charts.empty() ? 1 : Charts.size()));
-	}
-
 	for (int32 c = 0; c < static_cast<int32>(Charts.size()); ++c)
 	{
 		const std::string Label = "pipeline: chart " + std::to_string(c) + " post-partition";
@@ -271,10 +386,6 @@ JOULE::FCutPipelineResult JOULE::RunCutPipeline(const FBuildContext& Ctx, FMesh&
 
 	FCutPipelineResult Out;
 	Out.ReduceSeconds = ReduceSeconds;
-	std::vector<MatX> AtlasVs;
-	std::vector<MatX> AtlasRests;
-	std::vector<MatXi> AtlasFs;
-	std::vector<VecXi> AtlasCharts;
 	int32 TotalSlits = 0;
 
 	const int32 Root = AllocScope();
@@ -286,50 +397,22 @@ JOULE::FCutPipelineResult JOULE::RunCutPipeline(const FBuildContext& Ctx, FMesh&
 	FDropDoneSink ChartFilter(Rec);
 	FVizSink* ChartRec = Rec ? &ChartFilter : nullptr;
 
-	for (size_t i = 0; i < Charts.size(); ++i)
+	std::vector<FCutPipelineResult> Results(Charts.size());
+	const int32 NumWorkers = std::clamp(Ctx.Config.Run.MaxConcurrentCharts, 1, static_cast<int32>(Charts.size()));
+
+	if (NumWorkers <= 1)
 	{
-		Charts[i].Field.Res = Params.Res;
-		JOULE_LOG(Display, Partition, "Chart %zu/%zu (V=%d F=%d)", i + 1, Charts.size(), Charts[i].NumVerts(), Charts[i].NumFaces());
-
-		FCutPipelineResult ChartResult = RunChart(Ctx, Charts[i], Params, 0, ChartRec,
-			FSolveScope{AllocScope(), Root, 1, "partition " + std::to_string(i + 1) + "/" + std::to_string(Charts.size())});
-		TotalSlits += static_cast<int32>(ChartResult.Trace.Slits.size());
-
-		if (i == 0)
+		for (size_t i = 0; i < Charts.size(); ++i)
 		{
-			Out.Trace = ChartResult.Trace;
-		}
-
-		for (FHoistIsland& Island : ChartResult.Islands)
-		{
-			Out.Islands.push_back(std::move(Island));
-		}
-
-		if (ChartResult.AtlasV.rows() > 0)
-		{
-			AtlasVs.push_back(std::move(ChartResult.AtlasV));
-			AtlasRests.push_back(std::move(ChartResult.AtlasRest));
-			AtlasFs.push_back(std::move(ChartResult.AtlasF));
-			AtlasCharts.push_back(std::move(ChartResult.AtlasChart));
-		}
-
-		if (!ChartResult.ChartMeshes.empty())
-		{
-			for (FMesh& ChartMesh : ChartResult.ChartMeshes)
-			{
-				Out.ChartMeshes.push_back(std::move(ChartMesh));
-			}
-		}
-		else
-		{
-			Out.ChartMeshes.push_back(std::move(Charts[i]));
+			Results[i] = RunChartJob(Ctx, Charts, i, Params, Root, ChartRec);
 		}
 	}
-
-	if (!AtlasVs.empty())
+	else
 	{
-		PackCharts(AtlasVs, AtlasRests, AtlasFs, AtlasCharts, Out.AtlasV, Out.AtlasRest, Out.AtlasF, Out.AtlasChart);
+		RunChartJobsParallel(Ctx, Charts, Params, Root, ChartRec, NumWorkers, Results);
 	}
+
+	MergeChartResults(Charts, Results, Out, TotalSlits);
 
 	EmitFlatAtlas(Rec, Out.AtlasV, Out.AtlasRest, Out.AtlasF, Out.AtlasChart);
 

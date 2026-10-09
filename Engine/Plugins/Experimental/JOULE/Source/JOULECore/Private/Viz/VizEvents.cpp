@@ -259,10 +259,16 @@ std::string JOULE::Events::Done(int Slits, double JouleFinal, double Seconds)
 	       ",\"joule_final\":" + std::to_string(JouleFinal) + ",\"seconds\":" + std::to_string(Seconds) + "}";
 }
 
-std::string JOULE::Events::Scope(int Id, int Parent, int Depth, const std::string& Label)
+std::string JOULE::Events::Scope(int Id, int Parent, int Depth, const std::string& Label, int Chart)
 {
 	return "{\"t\":\"scope\",\"id\":" + std::to_string(Id) + ",\"parent\":" + std::to_string(Parent) +
-	       ",\"depth\":" + std::to_string(Depth) + ",\"label\":\"" + Label + "\"}";
+	       ",\"depth\":" + std::to_string(Depth) + (Chart >= 0 ? ",\"chart\":" + std::to_string(Chart) : std::string()) +
+	       ",\"label\":\"" + Label + "\"}";
+}
+
+std::string JOULE::Events::ScopeEnd(int Id)
+{
+	return "{\"t\":\"scope_end\",\"id\":" + std::to_string(Id) + "}";
 }
 
 std::string JOULE::Events::HoistDone(int Slits, int Islands)
@@ -455,7 +461,10 @@ std::string JOULE::Events::Iter(const FIterStats& Stats)
 		",\"joule\":" + FiniteOrNull(Stats.Joule) +
 		",\"sd\":" + FiniteOrNull(Stats.Sd) +
 		",\"K\":" + FiniteOrNull(Stats.K) +
-		",\"atopo\":" + std::to_string(Stats.AirTopo);
+		",\"atopo\":" + std::to_string(Stats.AirTopo) +
+		",\"round\":" + std::to_string(Stats.Round) +
+		",\"refined\":" + (Stats.bRefined ? "true" : "false") +
+		",\"live\":" + (Stats.bLive ? "true" : "false");
 
 	if (Stats.Phase)
 	{

@@ -6,7 +6,6 @@
 #include "JOULECore/Internal/JOULE/Core/Mesh.h"
 #include "JOULECore/Internal/JOULE/Cuts/Candidates.h"
 #include "JOULECore/Internal/JOULE/Cuts/ChartCut.h"
-#include "JOULECore/Internal/JOULE/Cuts/CutDump.h"
 #include "JOULECore/Internal/JOULE/Cuts/Topology.h"
 #include "JOULECore/Internal/JOULE/Solve/Energy/SymmetricDirichlet.h"
 #include "JOULECore/Internal/JOULE/Solve/Relax/AirMesh.h"
@@ -629,7 +628,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 	{
 		JOULE_LOG(Display, Solve, "No admissible candidate");
 		EmitVerdict(Rec, Step, false, "no admissible candidate", V0, V0);
-		return {false, {}, 0.0};
+		return {false, {}};
 	}
 
 	if (Rec)
@@ -645,7 +644,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 		// STOP: no candidate beats no-cut by Thres.
 		JOULE_LOG(Display, Solve, "Below threshold -> stop%hs", PackW > 0.0 ? " (packing-penalized: cut's gain doesn't justify its UV empty-space)" : "");
 		EmitVerdict(Rec, Step, false, "below threshold (probe didn't beat no-cut)", V0, BestScore);
-		return {false, BestSlit, BestScore - V0};
+		return {false, BestSlit};
 	}
 
 	if (bAllowSever && BestIndex < static_cast<int32>(CandSevered.size()) && CandSevered[BestIndex])
@@ -654,7 +653,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 		{
 			JOULE_LOG(Display, Solve, "Sever winner but depth cap (%d>=%d) -> stop", SeverDepth, Ctx.Config.Sever.DepthCap);
 			EmitVerdict(Rec, Step, false, "sever winner past depth cap", V0, BestScore);
-			return {false, BestSlit, BestScore - V0};
+			return {false, BestSlit};
 		}
 
 		FMesh Snapshot = CopyMesh(Mesh);
@@ -672,7 +671,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 			JOULE_LOG(Display, Solve, "Committed (SEVER -> %d charts, E=%g)", static_cast<int32>(Charts.size()), BestScore);
 			EmitVerdict(Rec, Step, true, "committed (sever)", V0, BestScore);
 
-			FStepResult Result{true, BestSlit, BestScore - V0};
+			FStepResult Result{true, BestSlit};
 			Result.bSevered = true;
 			Result.Charts = std::move(Charts);
 			return Result;
@@ -702,7 +701,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 
 			EmitCommitFrame(Ctx, Rec, Mesh, Air ? &*Air : nullptr, Step, VNew);
 			EmitVerdict(Rec, Step, true, "committed", V0, VNew);
-			return {true, BestSlit, VNew - V0};
+			return {true, BestSlit};
 		}
 
 		JOULE_LOG(Display, Solve, "Reverted (adopt; valid=%d, E=%g)", static_cast<int32>(bValid), VNew);
@@ -710,7 +709,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 		                                     : "reverted: invalid (air/inversion/topology)", V0, VNew);
 		Mesh = std::move(Snapshot);
 		Mesh.Field.Invalidate(EFieldInvalidate::SnapshotRestored);
-		return {false, BestSlit, VNew - V0};
+		return {false, BestSlit};
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::CutCommit);
@@ -725,7 +724,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 		EmitVerdict(Rec, Step, false, "reverted: non-disk boundary", V0, V0);
 		Mesh = Snapshot;
 		Mesh.Field.Invalidate(EFieldInvalidate::SnapshotRestored);
-		return {false, BestSlit, BestScore - V0};
+		return {false, BestSlit};
 	}
 
 	ColdReinit(Mesh);
@@ -752,7 +751,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 
 		JOULE_LOG(Display, Solve, "Committed: E=%g", VNew);
 		EmitVerdict(Rec, Step, true, "committed", V0, VNew);
-		return {true, BestSlit, VNew - V0};
+		return {true, BestSlit};
 	}
 
 	JOULE_LOG(Display, Solve, "Reverted (valid=%d, E=%g)", static_cast<int32>(bValid), VNew);
@@ -761,7 +760,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 	
 	Mesh = Snapshot;
 	Mesh.Field.Invalidate(EFieldInvalidate::SnapshotRestored);
-	return {false, BestSlit, VNew - V0};
+	return {false, BestSlit};
 }
 
 JOULE::FCutTrace JOULE::OptimizeWithSlits(const FBuildContext& Ctx, FMesh& Mesh, int32 MaxCuts,
@@ -843,7 +842,7 @@ JOULE::FCutTrace JOULE::OptimizeWithSlits(const FBuildContext& Ctx, FMesh& Mesh,
 			const Vec3 A = Mesh.VRest.row(Mesh.F(Tri, 0)).transpose();
 			const Vec3 B = Mesh.VRest.row(Mesh.F(Tri, 1)).transpose();
 			const Vec3 C = Mesh.VRest.row(Mesh.F(Tri, 2)).transpose();
-			const double Area = Geometry::TriArea3(A, B, C);
+			const double Area = JOULE::Geometry::TriArea3(A, B, C);
 
 			TotalArea += Area;
 			MaxResidual = std::max(MaxResidual, Residual(Tri));

@@ -3,7 +3,6 @@
 #include "JOULEDebugPanel.h"
 #include "JOULE/Viz/JouleVizCapture.h"
 #include "JOULE/Core/JouleConfig.h"
-#include "JOULE/Core/Mesh.h"
 #include "JOULE/Core/JOULE.h"
 #include "IStructureDetailsView.h"
 #include "PropertyEditorModule.h"
@@ -25,9 +24,16 @@
 #include "UObject/StructOnScope.h"
 #include "JOULE/Optimizer.h"
 #include "IDesktopPlatform.h"
+#include "DesktopPlatformModule.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Async/Async.h"
 
 #define LOCTEXT_NAMESPACE "JOULEEditor"
+
+static constexpr const TCHAR* GConfigDialogDir = TEXT("JOULE/Input");
+static constexpr const TCHAR* GConfigFileFilter = TEXT("JOULE config (*.cfg)|*.cfg");
 
 void SJOULEDebugPanel::Construct(const FArguments&)
 {
@@ -49,9 +55,23 @@ void SJOULEDebugPanel::Construct(const FArguments&)
 			SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(SelectedLabel); })
 		];
 
-	TSharedRef<SWidget> SettingsDrawer = SNew(SScrollBox)
-		+ SScrollBox::Slot()
-		[ ConfigView->GetWidget().ToSharedRef() ];
+	TSharedRef<SWidget> SettingsDrawer = SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)
+			[ SNew(SButton).Text(LOCTEXT("LoadConfig", "Load config...")).OnClicked(this, &SJOULEDebugPanel::OnLoadConfigClicked) ]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[ SNew(SButton).Text(LOCTEXT("SaveConfig", "Save config...")).OnClicked(this, &SJOULEDebugPanel::OnSaveConfigClicked) ]
+		]
+
+		+ SVerticalBox::Slot().FillHeight(1.0f)
+		[
+			SNew(SScrollBox)
+			+ SScrollBox::Slot()
+			[ ConfigView->GetWidget().ToSharedRef() ]
+		];
 
 	ChildSlot
 	[
@@ -297,6 +317,97 @@ FReply SJOULEDebugPanel::OnPlayClicked()
 	});
 
 	return FReply::Handled();
+}
+
+FReply SJOULEDebugPanel::OnLoadConfigClicked()
+{
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	if (!DesktopPlatform)
+	{
+		return FReply::Handled();
+	}
+
+	TArray<FString> OutFiles;
+	const bool bPicked = DesktopPlatform->OpenFileDialog(
+		FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+		LOCTEXT("LoadConfigTitle", "Load JOULE config").ToString(),
+		GetConfigDialogDefaultPath(),
+		FString(),
+		GConfigFileFilter,
+		EFileDialogFlags::None,
+		OutFiles);
+
+	if (!bPicked || OutFiles.Num() == 0)
+	{
+		return FReply::Handled();
+	}
+
+	const FString& Path = OutFiles[0];
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *Path))
+	{
+		JOULE_LOG(Warning, Panel, "Load config FAILED: could not read %ls", *Path);
+		return FReply::Handled();
+	}
+
+	const bool bAllApplied = JOULE::ConfigFromText(Text, FJOULEConfig::Default);
+	if (ConfigView.IsValid())
+	{
+		ConfigView->SetStructureData(ConfigStruct);
+	}
+
+	if (!bAllApplied)
+	{
+		JOULE_LOG(Warning, Panel, "Load config: some knobs did not apply from %ls (see log)", *Path);
+		return FReply::Handled();
+	}
+
+	JOULE_LOG(Display, Panel, "Loaded config <- %ls", *Path);
+
+	return FReply::Handled();
+}
+
+FReply SJOULEDebugPanel::OnSaveConfigClicked()
+{
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	if (!DesktopPlatform)
+	{
+		return FReply::Handled();
+	}
+
+	TArray<FString> OutFiles;
+	const bool bPicked = DesktopPlatform->SaveFileDialog(
+		FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+		LOCTEXT("SaveConfigTitle", "Save JOULE config").ToString(),
+		GetConfigDialogDefaultPath(),
+		FString(),
+		GConfigFileFilter,
+		EFileDialogFlags::None,
+		OutFiles);
+
+	if (!bPicked || OutFiles.Num() == 0)
+	{
+		return FReply::Handled();
+	}
+
+	const FString& Path = OutFiles[0];
+	const FString Text = JOULE::ConfigToText(FJOULEConfig::Default);
+	if (!FFileHelper::SaveStringToFile(Text, *Path))
+	{
+		JOULE_LOG(Warning, Panel, "Save config FAILED: could not write %ls", *Path);
+		return FReply::Handled();
+	}
+
+	JOULE_LOG(Display, Panel, "Saved config -> %ls", *Path);
+
+	return FReply::Handled();
+}
+
+FString SJOULEDebugPanel::GetConfigDialogDefaultPath() const
+{
+	const FString Dir = FPaths::Combine(FPaths::ProjectSavedDir(), GConfigDialogDir);
+
+	return FPaths::DirectoryExists(Dir) ? Dir : FString();
 }
 
 #undef LOCTEXT_NAMESPACE

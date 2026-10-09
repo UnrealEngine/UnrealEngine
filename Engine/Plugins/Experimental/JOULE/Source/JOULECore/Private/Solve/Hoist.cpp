@@ -3,7 +3,6 @@
 #include "JOULECore/Internal/JOULE/Solve/Hoist.h"
 
 #include "JOULECore/Internal/JOULE/Atlas/Pack.h"
-#include "JOULECore/Internal/JOULE/Core/CutFace.h"
 #include "JOULECore/Internal/JOULE/Core/Geometry.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
 #include "JOULECore/Internal/JOULE/Core/Mesh.h"
@@ -19,7 +18,6 @@
 #include "JOULE/Core/JouleConfig.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "JOULECore/Internal/JOULE/Solve/HoistCover.h"
-#include "JOULECore/Internal/JOULE/Solve/HoistDump.h"
 #include "JOULECore/Internal/JOULE/Solve/LeafClip.h"
 #include "JOULECore/Internal/JOULE/Topology/Tear.h"
 #include "Misc/Paths.h"
@@ -34,17 +32,37 @@
 #include <vector>
 
 static std::atomic<int> GScopeSeq{1};
+static thread_local int32 GScopeLaneBase = -1;
+static thread_local int32 GScopeLaneNext = 0;
 
 int32 JOULE::AllocScope()
 {
+	// Inside a chart lane the ids are lane-local and deterministic
+	if (GScopeLaneBase >= 0)
+	{
+		return GScopeLaneBase + GScopeLaneNext++;
+	}
+
 	return GScopeSeq.fetch_add(1);
 }
 
-static void EmitScopeEvent(JOULE::FVizSink* Inner, int Id, int Parent, int Depth, const std::string& Label)
+JOULE::FScopeIdLane::FScopeIdLane(int32 Lane) : PrevBase(GScopeLaneBase), PrevNext(GScopeLaneNext)
+{
+	GScopeLaneBase = (Lane + 1) << GScopeLaneShift;
+	GScopeLaneNext = 0;
+}
+
+JOULE::FScopeIdLane::~FScopeIdLane()
+{
+	GScopeLaneBase = PrevBase;
+	GScopeLaneNext = PrevNext;
+}
+
+static void EmitScopeEvent(JOULE::FVizSink* Inner, int Id, int Parent, int Depth, const std::string& Label, int Chart = -1)
 {
 	if (Inner)
 	{
-		Inner->Emit(JOULE::Events::Scope(Id, Parent, Depth, Label));
+		Inner->Emit(JOULE::Events::Scope(Id, Parent, Depth, Label, Chart));
 	}
 }
 
@@ -57,6 +75,52 @@ static void EmitHoistOverlay(JOULE::FVizSink* Inner, int Scope, const JOULE::FMe
 	}
 }
 
+static void PackAndEmitAtlas(JOULE::FMesh& Mesh, JOULE::FHoistResult& Res, JOULE::FVizSink* Rec, const JOULE::FSolveScope& Sc)
+{
+	std::vector<JOULE::FAtlasCell> Cells;
+
+	const bool bEmitAtlas = Rec && Sc.Parent < 0;
+	JOULE::PackAtlas(Mesh, Res.Islands, Res.AtlasV, Res.AtlasRest, Res.AtlasF, Res.AtlasChart, bEmitAtlas ? &Cells : nullptr);
+
+	if (!bEmitAtlas)
+	{
+		return;
+	}
+
+	for (size_t Ci = 0; Ci < Cells.size(); ++Ci)
+	{
+		const JOULE::FAtlasCell& Cell = Cells[Ci];
+		JOULE::FMesh& Chart = (Cell.Src < 0) ? Mesh : Res.Islands[Cell.Src].Mesh;
+
+		const int Topo = Rec->NewTopo(Chart.VRest, Chart.F);
+		JOULE::EmitFieldConn(Rec, Topo, Chart);
+
+		std::vector<float> CornerU = JOULE::MatToF32(JOULE::FieldCornerUvSlots(Chart, Chart.V));
+
+		const int Bin = Rec->NextBinId();
+		if (Bin >= 0)
+		{
+			Rec->PutBin(Bin, std::string((const char*)CornerU.data(), 4 * CornerU.size()));
+		}
+
+		const JOULE::Vec3 PMin = JOULE::GridPMin(Chart);
+		const double Scale = JOULE::GridScale(Chart);
+
+		Rec->Emit(JOULE::Events::AtlasChart(static_cast<int32>(Ci), Topo, Cell.S, Cell.Mnx, Cell.Mny, Cell.Offx, Cell.Offy,
+		                                    PMin, Scale, Bin));
+
+		Res.AtlasCharts.push_back(JOULE::FAtlasChartRef{Cell.Src, Topo});
+	}
+
+	std::vector<int32> ChartOfFace(Res.AtlasChart.size());
+	for (int32 i = 0; i < Res.AtlasChart.size(); ++i)
+	{
+		ChartOfFace[i] = Res.AtlasChart(i);
+	}
+
+	Rec->Emit(JOULE::Events::Atlas(Res.AtlasV, Res.AtlasRest, Res.AtlasF, ChartOfFace));
+}
+
 JOULE::FHoistResult JOULE::OptimizeWithHoist(
 	const FBuildContext& Ctx, FMesh& Mesh, int32 MaxCuts,
 	int32 GeomIter, int32 ProbeIters, double Thres,
@@ -66,21 +130,34 @@ JOULE::FHoistResult JOULE::OptimizeWithHoist(
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::Hoist);
 	FHoistResult Res;
 
+	// Every event of this scope carries its id; the ambient readers see the same tagged sink
+	FDropDoneSink Filt(Rec);
+	FScopeTagSink Tag(Ctx.Config.Hoist.bEnabled ? static_cast<FVizSink*>(&Filt) : Rec, Sc.Id);
+	FVizSink* Inner = Rec ? &Tag : nullptr;
+	FAmbientVizScope Ambient(Inner);
+
 	// If disabled, just pass to slits
 	if (!Ctx.Config.Hoist.bEnabled)
 	{
 		if (Rec && Sc.Id > 0)
 		{
-			Rec->Emit(Events::Scope(Sc.Id, Sc.Parent, Sc.Depth, Sc.Label));
+			Inner->Emit(Events::Scope(Sc.Id, Sc.Parent, Sc.Depth, Sc.Label, Sc.Chart));
 		}
 
-		Res.Main = OptimizeWithSlits(Ctx, Mesh, MaxCuts, GeomIter, ProbeIters, Thres, WScaf, FSolveMode{}, SeverOut, SeverDepth, Rec);
+		Res.Main = OptimizeWithSlits(Ctx, Mesh, MaxCuts, GeomIter, ProbeIters, Thres, WScaf, FSolveMode{}, SeverOut, SeverDepth, Inner);
+
+		// Severed? Upstream packs the sub-charts
+		if (SeverOut && !SeverOut->empty())
+		{
+			return Res;
+		}
+
+		PackAndEmitAtlas(Mesh, Res, Rec, Sc);
+
 		return Res;
 	}
 
-	FDropDoneSink Filt(Rec);
-	FVizSink* Inner = Rec ? &Filt : nullptr;
-	EmitScopeEvent(Inner, Sc.Id, Sc.Parent, Sc.Depth, Sc.Label);
+	EmitScopeEvent(Inner, Sc.Id, Sc.Parent, Sc.Depth, Sc.Label, Sc.Chart);
 
 	// Optimize with slits
 	Res.Main = OptimizeWithSlits(
@@ -306,8 +383,6 @@ JOULE::FHoistResult JOULE::OptimizeWithHoist(
 
 				JOULE_LOG(Display, Hoist, "Cluster rejected (%hs) after %d band(s): %d tris, %d leaf/leaves",
 					Why, Band, LeafIsland.Mesh.NumFaces(), static_cast<int>(Region.size()));
-				DumpRejectedCluster(Ctx, Cur.Sub, LeafIsland.Mesh, Cells, LeafIsland.NumWhole, LeafIsland.NumClipped,
-					LeafIsland.NumDropped, Why, Cur.Depth, GRejectSeq.fetch_add(1), &LeafIdx, &Region);
 				continue;
 			}
 
@@ -364,6 +439,10 @@ JOULE::FHoistResult JOULE::OptimizeWithHoist(
 			const int IslandScope = AllocScope();
 			EmitScopeEvent(Inner, IslandScope, Cur.Scope, Sc.Depth + Cur.Depth + 1,
 			               "island " + std::to_string(Res.Islands.size()));
+
+			FScopeTagSink IslandTag(Inner, IslandScope);
+			FVizSink* IslandRec = Inner ? &IslandTag : nullptr;
+			FAmbientVizScope IslandAmbient(IslandRec);
 
 			// If this is closed, for whatever reason, open it
 			if (BoundaryLoops(IslandMesh).empty())
@@ -428,7 +507,7 @@ JOULE::FHoistResult JOULE::OptimizeWithHoist(
 			// Optimize with cuts, recursive hoisting through work loop
 			FCutTrace Trace = OptimizeWithSlits(
 				Ctx, IslandMesh, MaxCuts, GeomIter, ProbeIters, Thres, WScaf,
-			    FSolveMode{/*PackOverride*/ 0.0}, nullptr, 0, Inner
+			    FSolveMode{/*PackOverride*/ 0.0}, nullptr, 0, IslandRec
 			);
 			
 			VecX SdAfter = SD::EnergyPerElem(IslandMesh, IslandMesh.V);
@@ -448,7 +527,6 @@ JOULE::FHoistResult JOULE::OptimizeWithHoist(
 
 			// Add island
 			FHoistIsland Island;
-			Island.Depth = Cur.Depth;
 			Island.Mesh = CopyMesh(IslandMesh);
 			Island.ParentChart = Cur.Chart;
 			Island.ParentFaces.clear();
@@ -500,46 +578,7 @@ JOULE::FHoistResult JOULE::OptimizeWithHoist(
 
 	JOULE_LOG(Display, Hoist, "Done: %zu islands", Res.Islands.size());
 
-	std::vector<FAtlasCell> Cells;
-
-	const bool bEmitAtlas = Rec && Sc.Parent < 0;
-	PackAtlas(Mesh, Res.Islands, Res.AtlasV, Res.AtlasRest, Res.AtlasF, Res.AtlasChart, bEmitAtlas ? &Cells : nullptr);
-
-	if (bEmitAtlas)
-	{
-		for (size_t Ci = 0; Ci < Cells.size(); ++Ci)
-		{
-			const FAtlasCell& Cell = Cells[Ci];
-			FMesh& Chart = (Cell.Src < 0) ? Mesh : Res.Islands[Cell.Src].Mesh;
-
-			const int Topo = Rec->NewTopo(Chart.VRest, Chart.F);
-			EmitFieldConn(Rec, Topo, Chart);
-
-			std::vector<float> CornerU = MatToF32(FieldCornerUvSlots(Chart, Chart.V));
-
-			const int Bin = Rec->NextBinId();
-			if (Bin >= 0)
-			{
-				Rec->PutBin(Bin, std::string((const char*)CornerU.data(), 4 * CornerU.size()));
-			}
-
-			const Vec3 PMin = GridPMin(Chart);
-			const double Scale = GridScale(Chart);
-
-			Rec->Emit(Events::AtlasChart(static_cast<int32>(Ci), Topo, Cell.S, Cell.Mnx, Cell.Mny, Cell.Offx, Cell.Offy,
-			                             PMin, Scale, Bin));
-
-			Res.AtlasCharts.push_back(FAtlasChartRef{Cell.Src, Topo});
-		}
-
-		std::vector<int32> ChartOfFace(Res.AtlasChart.size());
-		for (int32 i = 0; i < Res.AtlasChart.size(); ++i)
-		{
-			ChartOfFace[i] = Res.AtlasChart(i);
-		}
-
-		Rec->Emit(Events::Atlas(Res.AtlasV, Res.AtlasRest, Res.AtlasF, ChartOfFace));
-	}
+	PackAndEmitAtlas(Mesh, Res, Rec, Sc);
 
 	if (Rec && Sc.Parent < 0)
 	{

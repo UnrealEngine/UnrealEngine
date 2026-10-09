@@ -47,6 +47,9 @@ namespace JOULE
 
 		/** NumLeaves x 3 integer octree cell coords at LeafDepth. */
 		MatXi LeafI;
+
+		/** NumLeaves x 8 corner slot ids, local order a*4+b*2+c */
+		MatXi LeafCorner;
 	};
 
 	struct FFieldBinding
@@ -80,6 +83,18 @@ namespace JOULE
 		/** Volumetric-energy ELEMENT count + back-map */
 		int32 NumElems = 0;
 		VecXi ElemTri;
+
+		/** NumElems x 9 gradients of the element's triangle's three shape functions, in the surface's space */
+		MatX ElemShapeGrad;
+
+		/** Elements before this index sit on the surface, the rest are volume samples */
+		int32 SurfaceElemCount = 0;
+
+		/** NumElems x 3 fractional position of the element in its leaf */
+		MatX ElemFrac;
+
+		/** NumElems x 3 barycentrics of the element on its triangle */
+		MatX ElemBary;
 	};
 
 	struct FFieldFit
@@ -108,9 +123,6 @@ namespace JOULE
 		/** NumFaces flat sample-voxel id. */
 		VecXi VfSample;
 
-		/** NumLeaves x 8 corner SLOT ids (cut-decoupling dump) */
-		MatXi LeafCorner;
-
 		/** NumSlots x 3 world position of each slot (cut-decoupling dump). */
 		MatX SlotPos;
 
@@ -137,13 +149,22 @@ namespace JOULE
 		FFieldVizPayload Viz;
 	};
 
+	struct FFieldCarry
+	{
+		/** Cache the carried field was solved on */
+		std::shared_ptr<const FJouleCache> Cache;
+
+		/** Master-space field on that cache */
+		MatX UMaster;
+
+		/** Slot-space field on that cache */
+		MatX USlot;
+	};
+
 	struct FJouleOperator
 	{
 		/** MASTER-DOF count = the carried field U / W / Wt / A dimension (== NumSlots uniform). */
 		int32 NumDof = 0;
-
-		/** Vertex count = the W row count. */
-		int32 NumVerts = 0;
 
 		/** Corner-slot count = CornerIdx range (the JOULE corner ops run in slot space). */
 		int32 NumSlots = 0;
@@ -187,6 +208,18 @@ namespace JOULE
 
 		/** NumDof: 1/diag(A) (Jacobi scratch). */
 		std::vector<double> ADiagInv;
+
+		/** NumElems x 3 vertices of the element's triangle */
+		std::vector<int32> ElemVerts;
+
+		/** NumElems x 9 shape function gradients of that triangle */
+		std::vector<double> ElemShapeGrad;
+
+		/** NumElems triangle of the element */
+		std::vector<int32> ElemTri;
+
+		/** NumElems x 3 barycentrics of the element on its triangle */
+		std::vector<double> ElemBary;
 	};
 
 	double EnergyValue(const FBuildContext& Ctx, FMesh& Mesh, const MatX& V);
@@ -200,6 +233,11 @@ namespace JOULE
 	MatX FieldCornerUvSlots(FMesh& Mesh, const MatX& V);
 
 	void AnchorUstate(FMesh& Mesh, const MatX& V);
+
+	FFieldCarry SnapshotFieldCarry(const FMesh& Mesh);
+
+	/** Seeds UState on the refined lattice from the carried field; returns the masters it could not source, which a partial carry leaves at zero */
+	int32 ProlongFieldState(FMesh& Mesh, const FFieldCarry& Carry, bool bAcceptPartial = false);
 
 	void FieldStencil(FMesh& Mesh, std::vector<int32>& OutDof, std::vector<float>& OutW, int32& OutNumDof);
 

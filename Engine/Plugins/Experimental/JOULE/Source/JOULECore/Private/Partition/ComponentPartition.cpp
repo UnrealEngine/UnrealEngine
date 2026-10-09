@@ -2,7 +2,6 @@
 
 #include "JOULECore/Internal/JOULE/Core/CutFace.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
-#include "JOULECore/Internal/JOULE/Cuts/Topology.h"
 #include "JOULECore/Internal/JOULE/Partition/ComponentPartition.h"
 #include "JOULECore/Internal/JOULE/Topology/Edge.h"
 #include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"

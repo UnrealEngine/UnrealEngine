@@ -62,6 +62,8 @@
     <label class="toggle" title="uvgrad cutoff for the w=0 overlay &mdash; voxels at/above this are the ones the badfilter zeroes (matches JOULE_BADFILTER_UVGRAD; 1.0 = isometric)">uvgrad&ge;<input type="number" id="uvgthr" class="num-in" value="1.25" min="1" step="0.05"></label>
     <div class="chip"><span class="dot" id="dot"></span><span id="status">connecting&hellip;</span></div>
   </div>
+  <!-- JOB LANES: one row per concurrently-solved chart (Y = job, X = wall-clock); hidden for a single-job solve -->
+  <div id="lanes" style="display:none" title="job lanes &middot; click a row to focus that chart &middot; drag to scrub its timeline by wall-clock"><canvas id="lc"></canvas></div>
   <div id="ribbon"><span class="lbl">JOULE distortion &middot; global iteration</span><canvas id="ec"></canvas></div>
   <div class="main">
     <div class="stage">
@@ -130,6 +132,8 @@
           <select id="finecolor" class="cbx"><option value="uvcheck" selected>UV checker + seams</option><option value="density">UV density</option><option value="sd">SD distortion</option><option value="chart">chart id</option><option value="seam">UV boundary / seam</option><option value="flat">flat</option></select></label>
         <label title="wireframe is auto-suppressed above ~300k triangles, where it just fills solid">draw
           <select id="finedraw" class="cbx"><option value="both" selected>fill + wire</option><option value="fill">fill only</option><option value="wire">wire only</option></select></label>
+        <label title="which island (packed chart / connected component) to show: all of them, or one on its own, framed to fit">island
+          <select id="fineisland" class="cbx"><option value="-1" selected>all</option></select></label>
         <div id="finestats" style="margin-top:5px;padding:5px 7px;background:rgba(12,16,22,.72);border:1px solid #2a333e;border-radius:4px;font:11px/1.6 monospace;color:#c9d3de"></div>
         <div class="plegend" id="finelegend"></div>
       </div>

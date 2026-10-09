@@ -8,7 +8,6 @@
 #include "JOULECore/Internal/JOULE/Cuts/Topology.h"
 #include "JOULECore/Internal/JOULE/Topology/Dijkstra.h"
 #include "JOULECore/Internal/JOULE/Topology/PlaneSplit.h"
-#include "JOULECore/Internal/JOULE/Topology/Tear.h"
 #include "JOULECore/Internal/JOULE/Voxel/LeafGraph.h"
 #include "HAL/Platform.h"
 
@@ -22,7 +21,6 @@
 
 namespace JOULE
 {
-	inline constexpr int64 GOccupiedFaceCost = 1000;
 	inline constexpr int32 GFineCellKeyBits = 20;
 	
 	inline const int32 GLocalCornerOffsets[8][3] = {
@@ -33,11 +31,6 @@ namespace JOULE
 	{
 		const int32 Res = Mesh.Field.Res;
 		return Mesh.Field.bGridFrozen ? FVoxelGrid{Mesh.Field.GridPMin, Mesh.Field.GridScale, Res} : FitVoxelGrid(Mesh.VRest, Res);
-	}
-
-	inline uint64 PackEdgeKey(int32 A, int32 B)
-	{
-		return PackUndirectedEdge(A, B);
 	}
 
 	inline MatXi SampleVoxels(const FMesh& Mesh, const Vec3& PMin, double Scale, int32 Res)

@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "JOULECore/Internal/JOULE/Cuts/Candidates.h"
+#include "JOULECore/Internal/JOULE/Core/Mesh.h"
+#include "JOULECore/Internal/JOULE/Cuts/Topology.h"
 #include "JOULE/Core/JouleConfig.h"
 
 #include <vector>
@@ -24,9 +25,6 @@ namespace JOULE
 
 		/** The slit that won the tournament */
 		FSlit Slit;
-
-		/** Change in the blended objective vs no-cut */
-		double DVeuv = 0.0;
 
 		/** The committed cut severed the mesh */
 		bool bSevered = false;

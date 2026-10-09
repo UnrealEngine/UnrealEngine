@@ -27,25 +27,6 @@ namespace JOULE
 		}
 	};
 
-	struct FUniformFace
-	{
-		/** Flat Res^3 voxel id of the LO-side cell */
-		int64 Cell = 0;
-
-		/** 0/1/2 */
-		int32 Axis = 0;
-
-		friend bool operator<(const FUniformFace& A, const FUniformFace& B)
-		{
-			return A.Cell != B.Cell ? A.Cell < B.Cell : A.Axis < B.Axis;
-		}
-
-		friend bool operator==(const FUniformFace& A, const FUniformFace& B)
-		{
-			return A.Cell == B.Cell && A.Axis == B.Axis;
-		}
-	};
-
 	inline int32 DepthOfRes(int32 Res)
 	{
 		int32 Depth = 0;
@@ -76,12 +57,6 @@ namespace JOULE
 			{
 				Faces.push_back(Face);
 			}
-		}
-
-		void Clear()
-		{
-			Keys.clear();
-			Faces.clear();
 		}
 
 		bool IsEmpty() const
@@ -152,75 +127,6 @@ namespace JOULE
 			return Keys != Other.Keys;
 		}
 
-		std::set<FUniformFace> ToUniformSet(int32 Res) const
-		{
-			const int32 UniformDepth = DepthOfRes(Res);
-			std::set<FUniformFace> Out;
-
-			for (const FCutFace& Face : Faces)
-			{
-				const int32 Axis = Face.Axis;
-
-				// The face plane, in depth-UniformDepth units
-				int32 Plane;
-
-				// Uniform cells the face covers (half-open)
-				int32 Lo[3];
-				int32 Hi[3];
-
-				if (Face.Depth <= UniformDepth)
-				{
-					const int32 Shift = UniformDepth - Face.Depth;
-					Plane = Face.I[Axis] << Shift;
-
-					for (int32 k = 0; k < 3; ++k)
-					{
-						Lo[k] = Face.I[k] << Shift;
-						Hi[k] = (Face.I[k] + 1) << Shift;
-					}
-				}
-				else
-				{
-					const int32 Shift = Face.Depth - UniformDepth;
-					if ((Face.I[Axis] & ((1 << Shift) - 1)) != 0)
-					{
-						// The plane falls strictly inside a uniform cell: not representable
-						continue;
-					}
-
-					Plane = Face.I[Axis] >> Shift;
-
-					for (int32 k = 0; k < 3; ++k)
-					{
-						Lo[k] = Face.I[k] >> Shift;
-						Hi[k] = Lo[k] + 1;
-					}
-				}
-
-				if (Plane <= 0 || Plane > Res)
-				{
-					// Outer grid plane: no internal face
-					continue;
-				}
-
-				Lo[Axis] = Plane - 1;
-				Hi[Axis] = Plane;
-
-				for (int32 i = std::max(0, Lo[0]); i < std::min(Res, Hi[0]); ++i)
-				{
-					for (int32 j = std::max(0, Lo[1]); j < std::min(Res, Hi[1]); ++j)
-					{
-						for (int32 k = std::max(0, Lo[2]); k < std::min(Res, Hi[2]); ++k)
-						{
-							Out.insert({(static_cast<int64>(i) * Res + j) * Res + k, Axis});
-						}
-					}
-				}
-			}
-
-			return Out;
-		}
-
 	private:
 		/** Dedup + deterministic order + equality */
 		std::set<uint64> Keys;
@@ -228,25 +134,4 @@ namespace JOULE
 		/** Insertion order, for enumeration */
 		std::vector<FCutFace> Faces;
 	};
-
-	/** The uniform voxel face (flat cell id Vf at resolution Res, +Axis side) as an FCutFace */
-	inline FCutFace MakeUniformCutFace(int64 Vf, int32 Axis, int32 Res)
-	{
-		FCutFace Face;
-		Face.Depth = DepthOfRes(Res);
-		Face.Axis = Axis;
-
-		const int64 CellZ = Vf % Res;
-		const int64 CellY = (Vf / Res) % Res;
-		const int64 CellX = Vf / (static_cast<int64>(Res) * Res);
-		Face.I[0] = static_cast<int32>(CellX);
-		Face.I[1] = static_cast<int32>(CellY);
-		Face.I[2] = static_cast<int32>(CellZ);
-
-		// SlotDofs' (Vf, Axis) names the face BETWEEN cell Vf and its +Axis neighbour, i.e. the
-		// neighbour's LO face; shift so the octree convention (lo-side face of cell I) agrees.
-		Face.I[Axis] += 1;
-
-		return Face;
-	}
 }

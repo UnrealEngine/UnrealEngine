@@ -61,6 +61,15 @@ private:
 	/** Recompute the selected capture's source mesh under the current global settings */
 	FReply OnPlayClicked();
 
+	/** Prompt for a .cfg file, parse it into the global config, and refresh the details view */
+	FReply OnLoadConfigClicked();
+
+	/** Prompt for a .cfg destination and write the current global config to it */
+	FReply OnSaveConfigClicked();
+
+	/** Saved/JOULE/Input if it exists, else empty */
+	FString GetConfigDialogDefaultPath() const;
+
 	/** The retained captures, as the combo's options source */
 	TArray<TSharedPtr<JOULE::FJouleVizCapture>> Items;
 
@@ -90,7 +99,4 @@ private:
 
 	/** Which drawer is floating over the viewer */
 	EJoulePanelDrawer ActiveDrawer = EJoulePanelDrawer::None;
-
-	/** Set while a Build-tab run is in flight, to block re-entry */
-	bool bRunning = false;
 };

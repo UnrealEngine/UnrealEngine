@@ -1,5 +1,5 @@
 "use strict";
-import {M, enterCandidate, schedule} from "../model.js";
+import {M, enterCandidate, schedule, jobLanes, focusedLane} from "../model.js";
 import {PAL} from "../core/ramps.js";
 
 const $=s=>document.querySelector(s);
@@ -101,7 +101,8 @@ export function buildLog(){
     (kids[id]||[]).sort((a,b)=>a-b).forEach(c=>renderScope(c,indent+1));
   }
   const roots=Object.keys(M.scopes).map(Number).filter(id=>!(M.scopes[id].parent in M.scopes)).sort((a,b)=>a-b);
-  const drawRoots=roots.filter(id=>id!==0||roots.length===1||(byScope[0]&&byScope[0].length));
+  let drawRoots=roots.filter(id=>id!==0||roots.length===1||(byScope[0]&&byScope[0].length));
+  if(jobLanes().length>1)drawRoots=[focusedLane().scope];   // multi-job solve: the log is the focused lane's tree
   drawRoots.forEach(r=>renderScope(r,0));
   // FINAL view: the packed atlas (after the whole hierarchy). Kept-vs-hoisted is per-scope (above, in the tree).
   if(M.atlas){

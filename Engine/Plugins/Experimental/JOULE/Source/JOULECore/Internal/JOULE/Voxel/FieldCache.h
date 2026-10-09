@@ -6,16 +6,11 @@
 #include "JOULECore/Internal/JOULE/Voxel/JouleField.h"
 #include "HAL/Platform.h"
 
-#include <set>
-#include <vector>
-
 namespace JOULE
 {
 	FJouleCache& GetCache(FMesh& Mesh);
 
 	void EnsureFieldStateful(FMesh& Mesh, FJouleCache& Cache);
-
-	int32 SlotDofs(int32 Res, const std::set<FUniformFace>& Cuts, const std::vector<const VecXi*>& VfPts, std::vector<MatXi>& DofOut);
 
 	int32 GridRes(FMesh& Mesh);
 

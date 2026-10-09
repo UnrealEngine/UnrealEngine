@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "JOULECore/Internal/JOULE/Core/JOULE.h"
-#include "JOULECore/Internal/JOULE/Voxel/LatticeCore.h"
 #include "HAL/Platform.h"
 
 #include <map>

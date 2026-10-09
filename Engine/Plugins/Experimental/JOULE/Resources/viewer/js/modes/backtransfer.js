@@ -13,6 +13,7 @@ const $=s=>document.querySelector(s);
 let fineLevel="fine";      // which half: coarse | fine | overlay (coarse wire over fine fill)
 let fineColor="uvcheck";   // per-tri coloring: uvcheck | density | sd | chart | seam | flat
 let fineDraw="both";       // both | fill | wire  (wire auto-suppressed above FINE_WIRE_CAP tris)
+let fineIsland=-1;         // packed chart id to show on its own; -1 = all islands (the default, and the only option when there is one)
 const cam=makeCamera(.5,.6);            // the 3D pane's camera -- replaces fineRot + fineRotMat
 let fview=[makeView(),makeView()];      // per-pane zoom+pan: [0]=3D left, [1]=UV right
 let fdrag=null;                         // live pointer drag {pi, x, y, rot}
@@ -54,6 +55,41 @@ function seamFaces(F){
     const key=a<b?a*1e7+b:b*1e7+a;if(cnt.get(key)===1){out[t]=1;break;}}
   _seamCache.set(F,out);return out;}
 
+// ---------- island selection ----------
+// The per-face chart id streamed with each half is the packed atlas cell: one final chart or one hoisted island.
+// A half without the array (nchart == 1, or a capture that predates it on the coarse half) always shows whole.
+function fineIslands(x){
+  if(x._islands)return x._islands;
+  const out=[];
+  if(x.chart){const cnt=new Map();
+    for(let t=0;t<x.chart.length;t++){const c=x.chart[t];cnt.set(c,(cnt.get(c)||0)+1);}
+    for(const [id,nt] of cnt)out.push({id,nt});
+    out.sort((a,b)=>a.id-b.id);}
+  x._islands=out;return out;}
+// the faces of x to draw: the whole half, or the selected island with a map back to the full-mesh tri index
+function fineSel(x){
+  if(fineIsland<0||!x.chart)return {F:x.F,tri:null,all:true,n:x.F.length/3};
+  if(x._sel&&x._sel.island===fineIsland)return x._sel;
+  const ch=x.chart,nT=ch.length;let n=0;
+  for(let t=0;t<nT;t++)if(ch[t]===fineIsland)n++;
+  const F=new Int32Array(3*n),tri=new Int32Array(n);let k=0;
+  for(let t=0;t<nT;t++){if(ch[t]!==fineIsland)continue;
+    tri[k]=t;F[3*k]=x.F[3*t];F[3*k+1]=x.F[3*t+1];F[3*k+2]=x.F[3*t+2];k++;}
+  x._sel={F,tri,all:false,island:fineIsland,n};
+  return x._sel;}
+let _islSel=null;
+function syncIslandSelect(x){
+  const el=$("#fineisland"); if(!el)return;
+  const isl=fineIslands(x);
+  if(_islSel&&_islSel.x===x&&_islSel.n===isl.length)return;   // rebuilt only when the half or its chart list changes
+  _islSel={x,n:isl.length};
+  const multi=isl.length>1;
+  let html=`<option value="-1">${multi?`all · ${isl.length} islands`:"all"}</option>`;
+  if(multi)for(const s of isl)html+=`<option value="${s.id}">island ${s.id} · ${s.nt.toLocaleString()} tris</option>`;
+  el.innerHTML=html;el.disabled=!multi;
+  if(fineIsland>=0&&!isl.some(s=>s.id===fineIsland))fineIsland=-1;
+  el.value=String(fineIsland);}
+
 const UV_FIT_LO=-0.5, UV_FIT_HI=1.5;
 function fineUVFit(x){
   if(x._fit)return x._fit;
@@ -66,30 +102,43 @@ function fineUVFit(x){
   if(bogus||clipped===n){mnx=raw[0];mny=raw[1];mxx=raw[2];mxy=raw[3];}
   x._fit={mnx,mny,mxx,mxy,clipped,raw,bogus};
   return x._fit;}
-let _fuvCache=null;
-function fineFrameUV(){
-  const halves=["coarse","fine"].map(p=>M.xfer[p]).filter(x=>x&&x._bs===2&&x.uv);
-  if(_fuvCache&&_fuvCache.key===halves.length&&_fuvCache.a===halves[0]&&_fuvCache.b===halves[1])return _fuvCache;
+// halves that take part in a frame: all loaded ones, or -- with an island picked -- only those that carry chart ids
+function frameHalves(field,isl){
+  const halves=["coarse","fine"].map(p=>M.xfer[p]).filter(x=>x&&x._bs===2&&x[field]);
+  const tagged=isl<0?halves:halves.filter(x=>x.chart);
+  return tagged.length?tagged:halves;}
+const _fuvCache={};                     // one slot per island id: the checker (whole atlas) and the pane (selection) alternate
+function fineFrameUV(bAll){
+  const isl=bAll?-1:fineIsland;
+  const halves=frameHalves("uv",isl),c=_fuvCache[isl];
+  if(c&&c.key===halves.length&&c.a===halves[0]&&c.b===halves[1])return c;
   let mnx=1e30,mny=1e30,mxx=-1e30,mxy=-1e30;
-  for(const x of halves){const f=fineUVFit(x);
-    if(f.mnx<mnx)mnx=f.mnx; if(f.mny<mny)mny=f.mny; if(f.mxx>mxx)mxx=f.mxx; if(f.mxy>mxy)mxy=f.mxy;}
-  _fuvCache={key:halves.length,a:halves[0],b:halves[1],mnx,mny,mxx,mxy};
-  return _fuvCache;}
+  for(const x of halves){
+    if(isl<0||!x.chart){const f=fineUVFit(x);
+      if(f.mnx<mnx)mnx=f.mnx; if(f.mny<mny)mny=f.mny; if(f.mxx>mxx)mxx=f.mxx; if(f.mxy>mxy)mxy=f.mxy;continue;}
+    const F=fineSel(x).F,uv=x.uv;
+    for(let i=0;i<F.length;i++){const u=uv[2*F[i]],v=uv[2*F[i]+1];
+      if(u<mnx)mnx=u; if(u>mxx)mxx=u; if(v<mny)mny=v; if(v>mxy)mxy=v;}}
+  if(mnx>mxx){mnx=0;mny=0;mxx=1;mxy=1;}           // nothing to frame (empty selection)
+  _fuvCache[isl]={key:halves.length,a:halves[0],b:halves[1],mnx,mny,mxx,mxy};
+  return _fuvCache[isl];}
 function fineCheckerN(x){
-  const f=fineFrameUV();
+  const f=fineFrameUV(true);                     // texel density is a property of the whole atlas, not the pick
   return 26/(Math.hypot(f.mxx-f.mnx,f.mxy-f.mny)||1);}
 let _f3Cache=null;
 function fineFrame3(){
-  const halves=["coarse","fine"].map(p=>M.xfer[p]).filter(x=>x&&x._bs===2&&x.rest);
-  if(_f3Cache&&_f3Cache.key===halves.length&&_f3Cache.a===halves[0]&&_f3Cache.b===halves[1])return _f3Cache;
+  const halves=frameHalves("rest",fineIsland),c=_f3Cache;
+  if(c&&c.island===fineIsland&&c.key===halves.length&&c.a===halves[0]&&c.b===halves[1])return c;
   const mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];
-  for(const x of halves){const r=x.rest;
-    for(let i=0;i<r.length;i+=3)for(let k=0;k<3;k++){const v=r[i+k];if(v<mn[k])mn[k]=v;if(v>mx[k])mx[k]=v;}}
+  const each=(x,fn)=>{const r=x.rest;
+    if(fineIsland<0||!x.chart){for(let i=0;i<r.length;i+=3)fn(r,i);return;}
+    const F=fineSel(x).F;for(let i=0;i<F.length;i++)fn(r,3*F[i]);};
+  for(const x of halves)each(x,(r,i)=>{for(let k=0;k<3;k++){const v=r[i+k];if(v<mn[k])mn[k]=v;if(v>mx[k])mx[k]=v;}});
+  if(mn[0]>mx[0]){mn[0]=mn[1]=mn[2]=0;mx[0]=mx[1]=mx[2]=0;}
   const piv=[(mn[0]+mx[0])/2,(mn[1]+mx[1])/2,(mn[2]+mx[2])/2];
   let rad=0;
-  for(const x of halves){const r=x.rest;
-    for(let i=0;i<r.length;i+=3){const d=Math.hypot(r[i]-piv[0],r[i+1]-piv[1],r[i+2]-piv[2]);if(d>rad)rad=d;}}
-  _f3Cache={key:halves.length,a:halves[0],b:halves[1],piv,rad:Math.max(rad,1e-9)};
+  for(const x of halves)each(x,(r,i)=>{const d=Math.hypot(r[i]-piv[0],r[i+1]-piv[1],r[i+2]-piv[2]);if(d>rad)rad=d;});
+  _f3Cache={key:halves.length,a:halves[0],b:halves[1],island:fineIsland,piv,rad:Math.max(rad,1e-9)};
   return _f3Cache;}
 
 function fineNormals(x){
@@ -159,19 +208,19 @@ function fineTriColors(x){
 
 const _fineGL={};
 function fineGL(gl,x,part){
-  const key=part+"|"+fineColor;
+  const key=part+"|"+fineColor+"|"+fineIsland;
   let g=_fineGL[part];
   if(g&&g.key===key&&g.x===x)return g;              // x identity too: a re-captured half must not serve stale VBOs
-  const F=x.F,rest=x.rest,uv=x.uv,nT=F.length/3;
+  const sel=fineSel(x),F=sel.F,rest=x.rest,uv=x.uv,nT=F.length/3;
   if(nT>FINE_TRI_CAP){console.warn("fine: "+nT+" tris exceeds FINE_TRI_CAP");return null;}
-  const tc=fineTriColors(x);
+  const tc=fineTriColors(x);                        // per full-mesh tri; sel.tri maps a drawn tri back to it
   const p3=new Float32Array(9*nT),puv=new Float32Array(6*nT),cv=new Uint8Array(9*nT),sh=new Uint8Array(3*nT);
   const N=fineNormals(x);
   const ll=Math.hypot(.38,.55,.74),L=[.38/ll,.55/ll,.74/ll];   // fixed world light direction (unit)
-  for(let t=0;t<nT;t++){
+  for(let t=0;t<nT;t++){const ot=sel.tri?sel.tri[t]:t;
     for(let k=0;k<3;k++){const v=F[3*t+k],o=9*t+3*k;
       p3[o]=rest[3*v];p3[o+1]=rest[3*v+1];p3[o+2]=rest[3*v+2];
-      cv[o]=tc.col[3*t];cv[o+1]=tc.col[3*t+1];cv[o+2]=tc.col[3*t+2];
+      cv[o]=tc.col[3*ot];cv[o+1]=tc.col[3*ot+1];cv[o+2]=tc.col[3*ot+2];
       // two-sided, so a back-facing patch reads instead of going black
       sh[3*t+k]=Math.abs(N[3*v]*L[0]+N[3*v+1]*L[1]+N[3*v+2]*L[2])*255;
       puv[6*t+2*k]=uv[2*v];puv[6*t+2*k+1]=uv[2*v+1];}}
@@ -187,7 +236,8 @@ function fineGL(gl,x,part){
   const up=(buf,data)=>{gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);};
   up(g.b.p3,p3);up(g.b.puv,puv);up(g.b.col,cv);up(g.b.sh,sh);
   if(bWire){up(g.b.w3,w3);up(g.b.wuv,wuv);}
-  g.key=key;g.x=x;g.n=3*nT;g.nw=bWire?6*nT:0;g.legend=tc.legend;
+  g.key=key;g.x=x;g.n=3*nT;g.nw=bWire?6*nT:0;
+  g.legend=tc.legend+(sel.all?"":` · island ${fineIsland} · ${nT.toLocaleString()} of ${(x.F.length/3).toLocaleString()} tris`);
   return g;}
 
 function fineDrawPane(ctx,g,x,pane,rect,dpr,wireOnly,wireRGB){
@@ -301,16 +351,21 @@ function drawFine(v){
                    : `loading ${prim} mesh… ${fmtB(px.bytes)}`);
     if(leg)leg.innerHTML="";return;}
   if(!ctx){msg("WebGL unavailable — fine mode needs it (the meshes are far too heavy for canvas2d)");return;}
+  syncIslandSelect(px);                                 // the list follows the half on screen; a stale pick resets to all
+  const sel=fineSel(px);
+  if(!sel.all)renderFineStats(sel.n);                   // wire cap applies to what is drawn, not the whole half
+  if(sel.n===0){msg(`island ${fineIsland} has no faces on the ${prim} half`);if(leg)leg.innerHTML="";return;}
   const g=fineGL(ctx.gl,px,prim);
-  if(!g){msg(`${px.nt.toLocaleString()} triangles exceeds the viewer's cap`);return;}
+  if(!g){msg(`${sel.n.toLocaleString()} triangles exceeds the viewer's cap`);return;}
   const gOv=(ovl&&ovReady)?fineGL(ctx.gl,M.xfer[ovl],ovl):null;
+  const tag=sel.all?"":`  · island ${fineIsland}`;
   const panes=[{x:0,w:midX,h:H},{x:midX,w:W-midX,h:H}],scr=[];
   for(let p=0;p<2;p++){
     scr[p]=fineDrawPane(ctx,g,px,p,panes[p],dpr,false,[0.71,0.78,0.86]);
     if(gOv)fineDrawPane(ctx,gOv,M.xfer[ovl],p,panes[p],dpr,true,[0.29,1.0,0.54]);}
   ctx.gl.viewport(0,0,ctx.canvas.width,ctx.canvas.height);
   if(fineColor==="uvcheck"){
-    const be=boundaryEdges(px.F);
+    const be=boundaryEdges(sel.F);
     if(be.length/2>SEAM_DRAW_CAP){mctx.fillStyle=UI.warn;mctx.font="12px monospace";
       mctx.fillText(`${be.length/2} seam edges — too many to overlay`,12,38);}
     else for(let p=0;p<2;p++){const sc=scr[p]; if(!sc)continue;
@@ -323,8 +378,8 @@ function drawFine(v){
   // labels + divider on the 2d overlay
   mctx.strokeStyle="#232b35";mctx.lineWidth=1;mctx.beginPath();mctx.moveTo(midX,0);mctx.lineTo(midX,H);mctx.stroke();
   mctx.font="12px monospace";mctx.fillStyle="#8b97a5";
-  mctx.fillText(`${prim} · rest surface${gOv?"  (+ coarse wire)":""}`,12,20);
-  mctx.fillText(`${prim} · atlas UVs${gOv?"  (+ coarse wire)":""}`,midX+12,20);
+  mctx.fillText(`${prim} · rest surface${tag}${gOv?"  (+ coarse wire)":""}`,12,20);
+  mctx.fillText(`${prim} · atlas UVs${tag}${gOv?"  (+ coarse wire)":""}`,midX+12,20);
   mctx.fillStyle=UI.muted;
   mctx.fillText("3D: drag rotate · shift-drag pan · scroll zoom  |  dbl-click reset",12,H-12);
   if(ovl&&!ovReady)mctx.fillText("coarse overlay unavailable",midX+12,H-12);
@@ -347,6 +402,8 @@ function wirePanel(){
   sel("#finelevel",v=>{fineLevel=v;});
   sel("#finecolor",v=>{fineColor=v;});
   sel("#finedraw",v=>{fineDraw=v;});
+  sel("#fineisland",v=>{const id=parseInt(v,10);fineIsland=id>=0?id:-1;
+    fview=[makeView(),makeView()];});                  // the frame moves to the pick; a stale pan/zoom would hide it
   const btn=(id,p,d)=>{const el=$(id);if(el)el.addEventListener("click",()=>{if(active)zoomPane(p,d);});};
   btn("#zLp",0,1); btn("#zLm",0,-1);
   btn("#zRp",1,1); btn("#zRm",1,-1);

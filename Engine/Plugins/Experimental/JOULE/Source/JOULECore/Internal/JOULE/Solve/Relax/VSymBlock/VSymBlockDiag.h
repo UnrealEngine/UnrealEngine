@@ -5,16 +5,13 @@
 #include "JOULECore/Internal/JOULE/Core/Geometry.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
 #include "JOULECore/Internal/JOULE/Core/Mesh.h"
-#include "JOULECore/Internal/JOULE/Core/Obj.h"
 #include "JOULECore/Internal/JOULE/Topology/Edge.h"
 #include "JOULECore/Internal/JOULE/Topology/Health.h"
 
 #include "HAL/Platform.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
-#include <cstdio>
 #include <limits>
 
 namespace JOULE
@@ -57,7 +54,7 @@ namespace JOULE
 			const Vec3 A = Mesh.VRest.row(Mesh.F(Tri, 0));
 			const Vec3 B = Mesh.VRest.row(Mesh.F(Tri, 1));
 			const Vec3 C = Mesh.VRest.row(Mesh.F(Tri, 2));
-			return Geometry::TriArea3(A, B, C);
+			return JOULE::Geometry::TriArea3(A, B, C);
 		};
 
 		const auto MaxEdge2 = [&](int32 Tri) -> double
@@ -180,27 +177,7 @@ namespace JOULE
 		}
 		else
 		{
-			JOULE_LOG(Display, Solve, "VERDICT: unclear -- no fold, moderate conditioning, clean topology; inspect factor_failed_uv.obj.");
+			JOULE_LOG(Display, Solve, "VERDICT: unclear -- no fold, moderate conditioning, clean topology.");
 		}
-	}
-
-	inline void DumpFactorFailureObjs(const FMesh& Mesh, const char* Tag)
-	{
-		if (!IsJOULEDumpEnabled())
-		{
-			return;
-		}
-
-		static std::atomic<int32> FailSeq{0};
-		const int32 Seq = FailSeq.fetch_add(1);
-
-		char RestName[64];
-		char UvName[64];
-		std::snprintf(RestName, sizeof(RestName), "factor_failed_%03d.obj", Seq);
-		std::snprintf(UvName, sizeof(UvName), "factor_failed_%03d_uv.obj", Seq);
-
-		JOULE_LOG(Display, Solve, "[%hs] -> %hs (rest) + %hs", Tag, RestName, UvName);
-		WriteObjDump(Mesh, RestName, /*bUseUV*/ false);
-		WriteObjDump(Mesh, UvName, /*bUseUV*/ true);
 	}
 }

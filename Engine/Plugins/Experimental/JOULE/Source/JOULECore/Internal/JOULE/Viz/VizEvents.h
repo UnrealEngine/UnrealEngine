@@ -151,6 +151,63 @@ namespace JOULE
 		std::string HeldDone;
 	};
 
+	struct FScopeTagSink : public FVizSink
+	{
+		FScopeTagSink(FVizSink* P, int InScope) : Parent(P), Prefix("{\"scope\":" + std::to_string(InScope) + ",")
+		{
+		}
+
+		void Emit(std::string E) override
+		{
+			if (!Parent)
+			{
+				return;
+			}
+
+			// Object event without its own scope field? Splice ours in front
+			if (E.size() > 1 && E[0] == '{' && E[1] != '}' && E.find("\"scope\":") == std::string::npos)
+			{
+				E.replace(0, 1, Prefix);
+			}
+
+			Parent->Emit(std::move(E));
+		}
+
+		int NewTopo(const MatX& R, const MatXi& F) override;
+
+		int NextTopoId() override
+		{
+			return Parent ? Parent->NextTopoId() : -1;
+		}
+
+		void PutBlob(const std::string& K, std::string J) override
+		{
+			if (Parent)
+			{
+				Parent->PutBlob(K, std::move(J));
+			}
+		}
+
+		int NextBinId() override
+		{
+			return Parent ? Parent->NextBinId() : -1;
+		}
+
+		void PutBin(int Id, std::string B) override
+		{
+			if (Parent)
+			{
+				Parent->PutBin(Id, std::move(B));
+			}
+		}
+
+		/** The sink every tagged event is forwarded to */
+		FVizSink* Parent;
+
+		/** Opening brace plus the scope field spliced in front of each event */
+		std::string Prefix;
+	};
+
 	JOULECORE_API FVizSink*& AmbientVizSink();
 
 	struct FAmbientVizScope
@@ -190,7 +247,8 @@ namespace JOULE
 		std::string Selected(int Step, int Index);
 		std::string Meta(int Res, int V, int F, int MaxCuts, bool bDimensionless, double K);
 		std::string Done(int Slits, double JouleFinal, double Seconds);
-		std::string Scope(int Id, int Parent, int Depth, const std::string& Label);
+		std::string Scope(int Id, int Parent, int Depth, const std::string& Label, int Chart = -1);
+		std::string ScopeEnd(int Id);
 		std::string HoistDone(int Slits, int Islands);
 
 		struct FTransferStats
@@ -238,6 +296,15 @@ namespace JOULE
 			double Sd = 0.0;
 			double K = 0.0;
 			int32 AirTopo = -1;
+
+			/** Round index within this track's round loop */
+			int32 Round = -1;
+
+			/** True if this round refined the field lattice */
+			bool bRefined = false;
+
+			/** True once the field operator is anchored and co-evolving */
+			bool bLive = false;
 
 			/** Optional phase/reason tail (the non-disk relax timeline frames) */
 			const char* Phase = nullptr;
@@ -353,4 +420,18 @@ namespace JOULE
 
 		std::vector<std::string> EventJson;
 	};
+
+	// The topology event goes through Emit so it carries the tag too
+	inline int FScopeTagSink::NewTopo(const MatX& R, const MatXi& F)
+	{
+		if (!Parent)
+		{
+			return -1;
+		}
+
+		const int Id = Parent->NextTopoId();
+		Emit(Events::Topology(Id, R, F));
+
+		return Id;
+	}
 }

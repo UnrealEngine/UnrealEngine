@@ -1,5 +1,5 @@
 "use strict";
-import {M} from "../model.js";
+import {M, curField} from "../model.js";
 import {makeCamera, centroid3} from "../core/math.js";
 import {initGL, initGL3} from "../core/gl.js";
 import {voxColorRGB, errColorRGB} from "../core/ramps.js";
@@ -204,12 +204,15 @@ export function drawInset(){
     ictx.strokeStyle="rgba(0,0,0,.55)";ictx.lineWidth=3.2;path();ictx.stroke();
     ictx.strokeStyle="rgba(255,170,30,.98)";ictx.lineWidth=1.7;path();ictx.stroke();}
 
-  if(d.voxgrid){const segs=voxGridSegs(tid!=null?M.field[tid]:null, topo, M.meta?M.meta.res:null);
+  // lattice + cut planes come from the field snapshot in force at the playhead, so scrubbing across a refine
+  // shows the grid that iteration was actually solved on
+  const fldAt=curField(tid);
+  if(d.voxgrid){const segs=voxGridSegs(fldAt, topo, M.meta?M.meta.res:null);
     if(segs){ictx.strokeStyle="rgba(90,170,225,.28)";ictx.lineWidth=.5;ictx.beginPath();
       for(let i=0;i<segs.length;i+=6){const p0=pr(segs[i],segs[i+1],segs[i+2]),p1=pr(segs[i+3],segs[i+4],segs[i+5]);
         ictx.moveTo(p0[0],p0[1]);ictx.lineTo(p1[0],p1[1]);}ictx.stroke();}}
 
-  if(d.cutplanes){const fldc=tid!=null?M.field[tid]:null;
+  if(d.cutplanes){const fldc=fldAt;
     if(fldc&&fldc.cuts&&fldc.cuts.length){const cu=fldc.cuts,cg=fldc.cutg||null;
       ictx.lineWidth=1;
       let ng=0,ni=0;

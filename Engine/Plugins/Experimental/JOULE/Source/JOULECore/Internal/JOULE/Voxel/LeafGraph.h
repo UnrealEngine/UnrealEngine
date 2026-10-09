@@ -8,7 +8,6 @@
 #include "HAL/Platform.h"
 
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace JOULE
@@ -26,14 +25,8 @@ namespace JOULE
 		/** Leaf on the HI side along Axis. */
 		int32 B = -1;
 
-		/** Axis the two leaves are stacked along */
-		int32 Axis = 0;
-
 		/** The shared face, recorded at the FINER of the two leaves' depths. */
 		FCutFace Face;
-
-		/** Max-flow capacity across this contact (see the header note). */
-		int64 Area = 0;
 	};
 
 	struct FLeafIncidence
@@ -71,7 +64,5 @@ namespace JOULE
 		VecXi Depth;
 	};
 
-	FLeafGraph BuildLeafGraph(const MatXi& LeafI, const VecXi& LeafDepth, int32 LatticeDepth,
-	                          const std::unordered_set<uint64>* OccupiedFine = nullptr,
-	                          int64 OccCost = 1);
+	FLeafGraph BuildLeafGraph(const MatXi& LeafI, const VecXi& LeafDepth, int32 LatticeDepth);
 }

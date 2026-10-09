@@ -12,12 +12,29 @@ namespace JOULE
 {
 	struct FVizSink;
 
+	inline constexpr int32 GScopeLaneShift = 20;
+
+	struct FScopeIdLane
+	{
+		explicit FScopeIdLane(int32 Lane);
+		~FScopeIdLane();
+
+		/** Lane base restored on exit */
+		int32 PrevBase = -1;
+
+		/** Lane counter restored on exit */
+		int32 PrevNext = 0;
+	};
+
 	struct FSolveScope
 	{
 		int Id     = 0;
 		int Parent = -1;
 		int Depth  = 0;
 		std::string Label = "main";
+
+		/** Partition chart index this scope solves */
+		int Chart = -1;
 	};
 
 	int AllocScope();
@@ -26,9 +43,6 @@ namespace JOULE
 	{
 		/** Solved sub-chart (own VRest/V/F) */
 		FMesh Mesh;
-
-		/** Recursion depth of this island (0 = hoisted from the main chart) */
-		int Depth = 0;
 
 		/** Atlas ownership: chart hoisted FROM (-1 = main, else island idx) */
 		int ParentChart = -1;

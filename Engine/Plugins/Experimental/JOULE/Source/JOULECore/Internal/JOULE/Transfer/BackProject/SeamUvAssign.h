@@ -4,13 +4,14 @@
 
 #include "JOULECore/Internal/JOULE/Core/ClosestPoint.h"
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
-#include "JOULECore/Internal/JOULE/Core/Mesh.h"
 #include "JOULECore/Internal/JOULE/Cuts/Topology.h"
 #include "JOULECore/Internal/JOULE/Transfer/BackProject/CoarseSeamGraph.h"
 #include "JOULECore/Internal/JOULE/Transfer/BackProject/ComponentMatch.h"
 #include "JOULECore/Internal/JOULE/Transfer/BackProject/CutRetriangulate.h"
 #include "JOULECore/Internal/JOULE/Transfer/BackProject/SectorSplit.h"
 #include "JOULECore/Internal/JOULE/Transfer/TriBVH.h"
+#include "JOULECore/Internal/JOULE/Voxel/FieldEvaluate.h"
+#include "JOULECore/Internal/JOULE/Voxel/LeafQuadrature.h"
 #include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
 
@@ -31,6 +32,91 @@ namespace JOULE
 	inline constexpr double GSeamUvWeakAgreementPenalty = 10.0;
 	inline constexpr double GSeamUvCascadeFrac = 0.5;
 	inline constexpr int32 GSeamUvIncidentVoteWeight = 8;
+	inline constexpr double GFieldTransferMaxDisplacement = 0.5;
+	inline constexpr int32 GFieldTransferFaceSlots = 24;
+	inline constexpr double GFieldTransferSheetBoxSlack = 0.5;
+
+	enum class EFieldTransferGuard : uint8
+	{
+		Untouched,
+		Displaced,
+		NoPiece,
+		NoLeaf,
+		Undetermined,
+		Sheet,
+		Magnitude,
+		Untangled
+	};
+
+	struct FFieldTransferSource
+	{
+		static bool HoldsSlot(const std::array<int32, GFieldTransferFaceSlots>& Slots, int32 Slot)
+		{
+			return Slot != INDEX_NONE && std::find(Slots.begin(), Slots.end(), Slot) != Slots.end();
+		}
+
+		bool SharesSheet(int32 Piece, int32 Leaf, int32 Face, const Vec3& HostA, const Vec3& HostB, const Vec3& HostC) const
+		{
+			const MatXi& LeafCorner = Pieces[Piece].Cache->Coupling.LeafCorner;
+			const std::array<int32, GFieldTransferFaceSlots>& Slots = FaceSlots[Face];
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				if (HoldsSlot(Slots, LeafCorner(Leaf, Corner)))
+				{
+					return true;
+				}
+			}
+
+			// The host face passes through the leaf: its field rows came from this face
+			const MatX& LeafBox = Pieces[Piece].Cache->Coupling.LeafBox;
+			const Vec3 Lo = LeafBox.row(Leaf).head<3>().transpose();
+			const Vec3 Hi = LeafBox.row(Leaf).tail<3>().transpose();
+			const Vec3 Slack = (Hi - Lo) * GFieldTransferSheetBoxSlack;
+			std::vector<Vec3> Clipped;
+			if (ClipTriangleToBox(HostA, HostB, HostC, Lo - Slack, Hi + Slack, Clipped) > 0.0)
+			{
+				return true;
+			}
+
+			// A leaf one slot away from one the face's vertices read
+			const std::vector<std::vector<int32>>& Leaves = SlotLeaves[Piece];
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				const int32 Slot = LeafCorner(Leaf, Corner);
+				if (Slot == INDEX_NONE || Slot >= static_cast<int32>(Leaves.size()))
+				{
+					continue;
+				}
+				for (int32 Other : Leaves[Slot])
+				{
+					for (int32 OtherCorner = 0; OtherCorner < 8; ++OtherCorner)
+					{
+						if (HoldsSlot(Slots, LeafCorner(Other, OtherCorner)))
+						{
+							return true;
+						}
+					}
+				}
+			}
+
+			return false;
+		}
+
+		/** Chart pieces with a solved field, placed into the coarse atlas */
+		std::vector<FCarriedPiece> Pieces;
+
+		/** Per piece, per corner slot: the leaves reading it */
+		std::vector<std::vector<std::vector<int32>>> SlotLeaves;
+
+		/** Per coarse face: the piece holding its three vertices */
+		std::vector<int32> PieceOfFace;
+
+		/** Per coarse face: the corner slots its three vertices read */
+		std::vector<std::array<int32, GFieldTransferFaceSlots>> FaceSlots;
+
+		/** Per coarse face: its longest uv edge */
+		std::vector<double> FaceUvSize;
+	};
 
 	struct FCoarseSource
 	{
@@ -502,7 +588,79 @@ namespace JOULE
 				Uv[Vert] = BestUv;
 				Host[Vert] = BestFace;
 				bResolved[Vert] = 1;
+				EvaluateDisplacement(Vert);
 			}
+		}
+
+		void EvaluateDisplacement(int32 Vert)
+		{
+			if (Field == nullptr)
+			{
+				return;
+			}
+
+			const int32 Face = Host[Vert];
+			const int32 Piece = Face >= 0 && Face < static_cast<int32>(Field->PieceOfFace.size()) ? Field->PieceOfFace[Face] : INDEX_NONE;
+			if (Piece == INDEX_NONE)
+			{
+				Guard[Vert] = EFieldTransferGuard::NoPiece;
+				return;
+			}
+
+			const FCarriedPiece& Carried = Field->Pieces[Piece];
+			int32 Leaf = LocatePieceLeaf(Carried, Cut.Pos[Vert]);
+			if (Leaf == INDEX_NONE)
+			{
+				Guard[Vert] = EFieldTransferGuard::NoLeaf;
+				return;
+			}
+
+			// Other sheet? Read through the leaf of an incident face's centroid instead
+			const Vec3 HostA = Coarse.Corner(Face, 0);
+			const Vec3 HostB = Coarse.Corner(Face, 1);
+			const Vec3 HostC = Coarse.Corner(Face, 2);
+			if (!Field->SharesSheet(Piece, Leaf, Face, HostA, HostB, HostC))
+			{
+				Leaf = INDEX_NONE;
+				for (int32 i = VertFaceStart[Vert]; i < VertFaceStart[Vert + 1] && Leaf == INDEX_NONE; ++i)
+				{
+					const std::array<int32, 3>& F = Cut.Faces[VertFaceData[i]];
+					const Vec3 Centroid = (Cut.Pos[F[0]] + Cut.Pos[F[1]] + Cut.Pos[F[2]]) / 3.0;
+					const int32 Candidate = LocatePieceLeaf(Carried, Centroid);
+					if (Candidate != INDEX_NONE && Field->SharesSheet(Piece, Candidate, Face, HostA, HostB, HostC))
+					{
+						Leaf = Candidate;
+					}
+				}
+				if (Leaf == INDEX_NONE)
+				{
+					Guard[Vert] = EFieldTransferGuard::Sheet;
+					return;
+				}
+			}
+
+			Vec2 FieldUv = Vec2::Zero();
+			bool bDetermined = false;
+			if (!EvaluatePieceField(Carried, Leaf, Cut.Pos[Vert], FieldUv, bDetermined))
+			{
+				Guard[Vert] = EFieldTransferGuard::NoLeaf;
+				return;
+			}
+			if (!bDetermined)
+			{
+				Guard[Vert] = EFieldTransferGuard::Undetermined;
+				return;
+			}
+
+			const Vec2 D = FieldUv - Uv[Vert];
+			if (D.norm() > GFieldTransferMaxDisplacement * Field->FaceUvSize[Face])
+			{
+				Guard[Vert] = EFieldTransferGuard::Magnitude;
+				return;
+			}
+
+			Displacement[Vert] = D;
+			Guard[Vert] = EFieldTransferGuard::Displaced;
 		}
 
 		void AssignOriginals(const FTriBVH& CoarseBvh)
@@ -548,6 +706,7 @@ namespace JOULE
 						Uv[NextUnvisited] = Coarse.UvAt(Face, Bary);
 						Host[NextUnvisited] = Face;
 						bResolved[NextUnvisited] = 1;
+						EvaluateDisplacement(NextUnvisited);
 					}
 					Layer[NextUnvisited] = CurrentLayer;
 					Frontier.push_back(NextUnvisited);
@@ -589,6 +748,8 @@ namespace JOULE
 			Uv.assign(NumVerts, Vec2::Zero());
 			Host.assign(NumVerts, -1);
 			bResolved.assign(NumVerts, 0);
+			Displacement.assign(NumVerts, Vec2::Zero());
+			Guard.assign(NumVerts, EFieldTransferGuard::Untouched);
 			CoarseBvh = &InCoarseBvh;
 
 			BuildAdjacency();
@@ -623,6 +784,12 @@ namespace JOULE
 
 		/** Per cut vertex: whether it has a UV */
 		std::vector<char> bResolved;
+
+		/** Per cut vertex: the solved field's uv minus its linear uv */
+		std::vector<Vec2> Displacement;
+
+		/** Per cut vertex: what its displacement is */
+		std::vector<EFieldTransferGuard> Guard;
 
 		/** Vertex -> start of its neighbours in NeighborData */
 		std::vector<int32> NeighborStart;
@@ -659,5 +826,8 @@ namespace JOULE
 
 		/** When set, global queries for a vertex use the coarse faces of its own fine component's match */
 		const FComponentMatch* Components = nullptr;
+
+		/** When set, hosted originals take the solved field's uv */
+		const FFieldTransferSource* Field = nullptr;
 	};
 }

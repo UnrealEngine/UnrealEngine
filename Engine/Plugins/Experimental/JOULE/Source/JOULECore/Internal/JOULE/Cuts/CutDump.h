@@ -3,10 +3,10 @@
 #pragma once
 
 #include "JOULECore/Internal/JOULE/Core/CutFace.h"
-#include "JOULECore/Internal/JOULE/Core/JOULE.h"
 #include "JOULECore/Internal/JOULE/Core/Mesh.h"
 #include "JOULECore/Internal/JOULE/Cuts/Topology.h"
 #include "JOULECore/Internal/JOULE/Topology/ComplexLedger.h"
+#include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
 #include "JOULECore/Internal/JOULE/Voxel/FieldCache.h"
 #include "JOULECore/Internal/JOULE/Voxel/JouleField.h"
@@ -14,7 +14,7 @@
 #include "HAL/Platform.h"
 
 #include <array>
-#include <fstream>
+#include <atomic>
 #include <set>
 #include <sstream>
 #include <string>
@@ -175,9 +175,11 @@ namespace JOULE
 			return Out.str();
 		}
 
-		inline std::string Grid(FMesh& Mesh)
+		inline std::string Grid(const FMesh& Mesh)
 		{
-			FJouleCache& Cache = GetCache(Mesh);
+			// Bind on a scratch copy so the pipeline mesh keeps its lattice state
+			FMesh Scratch = Mesh;
+			FJouleCache& Cache = GetCache(Scratch);
 			std::ostringstream Out;
 			Out << "{\"adaptive\":true"
 			    << ",\"numSlots\":" << Cache.Coupling.NumDof << ",\"numMasters\":" << Cache.Coupling.NumMasters
@@ -188,12 +190,12 @@ namespace JOULE
 			    << ",\"leafBox\":" << Mat(Cache.Coupling.LeafBox)
 			    << ",\"leafDepth\":" << VecInt(Cache.Coupling.LeafDepth)
 			    << ",\"leafI\":" << Mat(Cache.Coupling.LeafI)
-			    << ",\"leafCorner\":" << Mat(Cache.Viz.LeafCorner)
+			    << ",\"leafCorner\":" << Mat(Cache.Coupling.LeafCorner)
 			    << ",\"slotPos\":" << Mat(Cache.Viz.SlotPos)
 			    << ",\"vdof\":" << Mat(Cache.Binding.VDof)
 			    << ",\"prolong\":" << Prolong(Cache.Coupling.Prolong)
 			    << ",\"masterToSlot\":" << MasterToSlot(Cache.Coupling.Prolong)
-			    << ",\"cuts\":" << Cuts(Cache.Cuts, GrownCollarFaces(Mesh))
+			    << ",\"cuts\":" << Cuts(Cache.Cuts, GrownCollarFaces(Scratch))
 			    << '}';
 
 			return Out.str();
@@ -265,43 +267,24 @@ namespace JOULE
 		return Json;
 	}
 
-	inline std::string PadSeq(int32 Seq)
+	inline void DumpGenusPostCut(FMesh& Mesh, const std::vector<FCutFace>& PathFaces, const std::set<FUEdge>& Arc,
+	                             const char* Tag, int32 GenusBefore, int32 GenusAfter)
 	{
-		return std::string(Seq < 10 ? "00" : Seq < 100 ? "0" : "") + std::to_string(Seq);
-	}
-
-	inline void WriteDumpFile(const std::string& Path, const std::string& Contents)
-	{
-		std::ofstream File(Path, std::ios::binary | std::ios::trunc);
-		File << Contents;
-		File.flush();
-	}
-
-	inline void DumpSeamReject(const char* Reason, const FMesh& Trial, const std::vector<FCutFace>& PathFaces,
-	                           const std::set<FUEdge>& Collected, const std::set<FUEdge>& Arc,
-	                           int32 CompBefore, int32 CompAfter, int32 AcceptedLegs)
-	{
-		if (!IsJOULEDumpEnabled())
+		FVizSink* Snk = AmbientVizSink();
+		if (!Snk)
 		{
 			return;
 		}
 
-		static int32 GSeamRejectSeq = 0;
-		const int32 Seq = GSeamRejectSeq++;
+		static std::atomic<int32> GGenusCutSeq{0};
 
-		std::ostringstream Out;
-		Out << "{\n\"event\":\"seam-reject\",\n\"reason\":\"" << Reason << "\",\n\"seq\":" << Seq
-		    << ",\n\"boundary_components_before\":" << CompBefore
-		    << ",\"boundary_components_after\":" << CompAfter
-		    << ",\"accepted_legs\":" << AcceptedLegs
-		    << ",\n\"path_faces\":" << CutDumpDetail::Faces(PathFaces)
-		    << ",\n\"collected\":" << EdgeSetJson(Collected)
-		    << ",\n\"arc\":" << EdgeSetJson(Arc)
-		    << ",\n\"mesh\":" << CutDumpDetail::MeshJson(Trial) << "\n}\n";
-
-		const std::string Path = "seamreject_" + PadSeq(Seq) + ".json";
-		WriteDumpFile(Path, Out.str());
-
-		JOULE_LOG(Display, SeamArr, "Reject dump -> %hs", Path.c_str());
+		std::ostringstream Ev;
+		Ev << "{\"t\":\"genuscut\",\"tag\":\"" << Tag << "\",\"seq\":" << GGenusCutSeq.fetch_add(1)
+		   << ",\"genus_before\":" << GenusBefore << ",\"genus_after\":" << GenusAfter
+		   << ",\"grid\":" << CutDumpDetail::Grid(Mesh)
+		   << ",\"mesh\":" << CutDumpDetail::MeshJson(Mesh)
+		   << ",\"arc\":" << EdgeSetJson(Arc)
+		   << ",\"membrane\":" << CutDumpDetail::Faces(PathFaces) << '}';
+		Snk->Emit(Ev.str());
 	}
 }

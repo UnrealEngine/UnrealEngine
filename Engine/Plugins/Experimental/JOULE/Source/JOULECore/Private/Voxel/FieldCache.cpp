@@ -1,148 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JOULECore/Internal/JOULE/Voxel/FieldCache.h"
-#include "JOULECore/Internal/JOULE/Core/ClosestPoint.h"
+#include "JOULECore/Internal/JOULE/Core/JOULE.h"
 #include "JOULECore/Internal/JOULE/Core/Grid.h"
 #include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
-#include "JOULE/Core/JouleConfig.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>
 #include <map>
 #include <memory>
-#include <set>
 #include <utility>
 #include <vector>
-
-static int64 FindSlotRoot(std::vector<int64>& Parent, int64 Slot)
-{
-	int64 Root = Slot;
-	while (Parent[Root] != Root)
-	{
-		Root = Parent[Root];
-	}
-
-	while (Parent[Slot] != Root)
-	{
-		const int64 Next = Parent[Slot];
-		Parent[Slot] = Root;
-		Slot = Next;
-	}
-
-	return Root;
-}
-
-static void UnionSlots(std::vector<int64>& Parent, int64 SlotA, int64 SlotB)
-{
-	const int64 RootA = FindSlotRoot(Parent, SlotA);
-	const int64 RootB = FindSlotRoot(Parent, SlotB);
-
-	if (RootA != RootB)
-	{
-		Parent[RootA] = RootB;
-	}
-}
-
-static int64 FlatVoxel(int32 i, int32 j, int32 k, int32 Res)
-{
-	return (static_cast<int64>(i) * Res + j) * Res + k;
-}
-
-int32 JOULE::SlotDofs(int32 Res, const std::set<FUniformFace>& Cuts,
-               const std::vector<const VecXi*>& VfPts, std::vector<MatXi>& DofOut)
-{
-	const int64 SlotCount = static_cast<int64>(Res) * Res * Res * 8;
-	std::vector<int64> Parent(SlotCount);
-	for (int64 i = 0; i < SlotCount; ++i)
-	{
-		Parent[i] = i;
-	}
-
-	for (int32 i = 0; i < Res; ++i)
-	{
-		for (int32 j = 0; j < Res; ++j)
-		{
-			for (int32 k = 0; k < Res; ++k)
-			{
-				const int64 Vf = FlatVoxel(i, j, k, Res);
-
-				if (i + 1 < Res && Cuts.count({Vf, 0}) == 0)
-				{
-					// +x: a=1 corners weld to the neighbour's a=0.
-					const int64 Neighbor = FlatVoxel(i + 1, j, k, Res);
-					for (int32 b = 0; b < 2; ++b)
-					{
-						for (int32 c = 0; c < 2; ++c)
-						{
-							UnionSlots(Parent, Vf * 8 + 4 + b * 2 + c, Neighbor * 8 + b * 2 + c);
-						}
-					}
-				}
-
-				if (j + 1 < Res && Cuts.count({Vf, 1}) == 0)
-				{
-					// +y: b=1 corners weld to the neighbour's b=0.
-					const int64 Neighbor = FlatVoxel(i, j + 1, k, Res);
-					for (int32 a = 0; a < 2; ++a)
-					{
-						for (int32 c = 0; c < 2; ++c)
-						{
-							UnionSlots(Parent, Vf * 8 + a * 4 + 2 + c, Neighbor * 8 + a * 4 + c);
-						}
-					}
-				}
-
-				if (k + 1 < Res && Cuts.count({Vf, 2}) == 0)
-				{
-					// +z: c=1 corners weld to the neighbour's c=0.
-					const int64 Neighbor = FlatVoxel(i, j, k + 1, Res);
-					for (int32 a = 0; a < 2; ++a)
-					{
-						for (int32 b = 0; b < 2; ++b)
-						{
-							UnionSlots(Parent, Vf * 8 + a * 4 + b * 2 + 1, Neighbor * 8 + a * 4 + b * 2);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	std::vector<int64> DofMap(SlotCount, -1);
-	int64 DofCount = 0;
-	DofOut.clear();
-
-	for (const VecXi* PointSet : VfPts)
-	{
-		for (int32 Point = 0; Point < PointSet->size(); ++Point)
-		{
-			for (int32 Corner = 0; Corner < 8; ++Corner)
-			{
-				const int64 Root = FindSlotRoot(Parent, static_cast<int64>((*PointSet)(Point)) * 8 + Corner);
-				if (DofMap[Root] < 0)
-				{
-					DofMap[Root] = DofCount++;
-				}
-			}
-		}
-	}
-
-	for (const VecXi* PointSet : VfPts)
-	{
-		MatXi Dof(PointSet->size(), 8);
-		for (int32 Point = 0; Point < PointSet->size(); ++Point)
-		{
-			for (int32 Corner = 0; Corner < 8; ++Corner)
-			{
-				Dof(Point, Corner) = static_cast<int32>(DofMap[FindSlotRoot(Parent, static_cast<int64>((*PointSet)(Point)) * 8 + Corner)]);
-			}
-		}
-
-		DofOut.push_back(std::move(Dof));
-	}
-
-	return static_cast<int32>(DofCount);
-}
 
 static std::shared_ptr<JOULE::FJouleCache> BuildCache(JOULE::FMesh& Mesh)
 {
@@ -185,9 +53,9 @@ static std::shared_ptr<JOULE::FJouleCache> BuildCache(JOULE::FMesh& Mesh)
 	Cache->Coupling.LeafBox = std::move(Adaptive.LeafBox);
 	Cache->Coupling.LeafDepth = std::move(Adaptive.LeafDepth);
 	Cache->Coupling.LeafI = std::move(Adaptive.LeafI);
+	Cache->Coupling.LeafCorner = std::move(Adaptive.LeafCorner);
 	Cache->Coupling.LatticeDepth = Adaptive.LatticeDepth;
 
-	Cache->Viz.LeafCorner = std::move(Adaptive.LeafCorner);
 	Cache->Viz.SlotPos = std::move(Adaptive.SlotPos);
 	Cache->Viz.InsulatedLeaves = std::move(Adaptive.InsulatedLeaves);
 
@@ -206,6 +74,32 @@ static std::shared_ptr<JOULE::FJouleCache> BuildCache(JOULE::FMesh& Mesh)
 	Cache->Binding.Area = std::move(Adaptive.Area);
 	Cache->Binding.R = std::move(Adaptive.R);
 	Cache->Binding.Vc = std::move(SampleCell);
+	Cache->Binding.SurfaceElemCount = Adaptive.SurfaceElemCount;
+	Cache->Binding.ElemFrac = std::move(Adaptive.ElemFrac);
+	Cache->Binding.ElemBary = std::move(Adaptive.ElemBary);
+
+	// The map's gradient on an element's triangle is a fixed combination of its three vertex values
+	Cache->Binding.ElemShapeGrad = JOULE::MatX::Zero(Adaptive.NumElems, 9);
+	for (int32 Elem = 0; Elem < Adaptive.NumElems; ++Elem)
+	{
+		const int32 Tri = Cache->Binding.ElemTri(Elem);
+		const JOULE::Vec3 P0 = VRest.row(F(Tri, 0)).transpose();
+		const JOULE::Vec3 P1 = VRest.row(F(Tri, 1)).transpose();
+		const JOULE::Vec3 P2 = VRest.row(F(Tri, 2)).transpose();
+		const JOULE::Vec3 Cross = (P1 - P0).cross(P2 - P0);
+		const double TwiceArea = Cross.norm();
+		if (TwiceArea <= 0.0)
+		{
+			continue;
+		}
+
+		// In the field's gradient units, which the element operator takes per world length over the grid scale
+		const JOULE::Vec3 Normal = Cross / TwiceArea;
+		const JOULE::Vec3 G0 = Normal.cross(P2 - P1) / (TwiceArea * Scale);
+		const JOULE::Vec3 G1 = Normal.cross(P0 - P2) / (TwiceArea * Scale);
+		const JOULE::Vec3 G2 = Normal.cross(P1 - P0) / (TwiceArea * Scale);
+		Cache->Binding.ElemShapeGrad.row(Elem) << G0.x(), G0.y(), G0.z(), G1.x(), G1.y(), G1.z(), G2.x(), G2.y(), G2.z();
+	}
 	Cache->Viz.VfSample = std::move(SampleFlat);
 
 	return Cache;
@@ -213,6 +107,11 @@ static std::shared_ptr<JOULE::FJouleCache> BuildCache(JOULE::FMesh& Mesh)
 
 void JOULE::FFieldState::Invalidate(EFieldInvalidate Reason)
 {
+	if (UState.rows() > 0)
+	{
+		JOULE_LOG(Display, Field, "Field state dropped: %d master(s), reason %d", static_cast<int32>(UState.rows()), static_cast<int32>(Reason));
+	}
+
 	Cache.reset();
 
 	UState = MatX();
@@ -369,5 +268,5 @@ const JOULE::VecXi& JOULE::LeafDepths(FMesh& Mesh)
 
 int32 JOULE::LatticeDepth(FMesh& Mesh)
 {
-	return GetCache(Mesh).Coupling.LatticeDepth;
+	return std::max(GetOrBuildLattice(Mesh).DeepestLeaf, Mesh.Field.Cuts.MaxDepth());
 }

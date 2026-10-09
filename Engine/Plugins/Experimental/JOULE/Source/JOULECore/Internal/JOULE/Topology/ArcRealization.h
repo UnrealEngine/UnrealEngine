@@ -21,12 +21,6 @@ namespace JOULE
 {
 	inline constexpr int32 GArcBridgeMaxEdges = 32;
 
-	struct FArcStep
-	{
-		int32 From = -1;
-		int32 To   = -1;
-	};
-
 	struct FRealizeMiss
 	{
 		FUEdge Edge{-1, -1};
@@ -46,9 +40,6 @@ namespace JOULE
 	{
 		int32 NodeA = -1;
 		int32 NodeB = -1;
-
-		/** Source mesh triangle the segment crosses */
-		int32 Tri = -1;
 
 		/** The voxel face the segment lies on: the authoritative unit of both cut and decoupling */
 		FCutFace Face;
@@ -577,7 +568,7 @@ namespace JOULE
 		for (int32 EdgeIdx : EdgePath)
 		{
 			const FArrEdge& ArrEdge = Arr.Edges[EdgeIdx];
-			Segments.push_back({ArrEdge.A, ArrEdge.B, ArrEdge.Tri, ArrEdge.Face});
+			Segments.push_back({ArrEdge.A, ArrEdge.B, ArrEdge.Face});
 		}
 
 		return Segments;

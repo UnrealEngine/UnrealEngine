@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <deque>
 #include <map>
 #include <set>
 #include <vector>
@@ -38,61 +37,6 @@ namespace JOULE
 		OutK = static_cast<int32>(Key % GCellKeyRadix);
 		OutJ = static_cast<int32>((Key / GCellKeyRadix) % GCellKeyRadix);
 		OutI = static_cast<int32>(Key / (GCellKeyRadix * GCellKeyRadix));
-	}
-
-	static std::vector<int> HoistLargestCC(const FMesh& Mesh, const std::vector<int>& Tris)
-	{
-		std::map<uint64, std::vector<int>> Edge2Tri;
-		std::set<int> InSet(Tris.begin(), Tris.end());
-
-		for (int Tri : Tris)
-		{
-			for (int Corner = 0; Corner < 3; ++Corner)
-			{
-				Edge2Tri[PackUndirectedEdge(Mesh.F(Tri, Corner), Mesh.F(Tri, (Corner + 1) % 3))].push_back(Tri);
-			}
-		}
-
-		std::set<int> Seen;
-		std::vector<int> Best;
-
-		for (int Seed : Tris)
-		{
-			if (Seen.count(Seed))
-			{
-				continue;
-			}
-
-			std::vector<int> Comp;
-			std::deque<int> Queue{Seed};
-			Seen.insert(Seed);
-
-			while (!Queue.empty())
-			{
-				int Tri = Queue.front();
-				Queue.pop_front();
-				Comp.push_back(Tri);
-
-				for (int Corner = 0; Corner < 3; ++Corner)
-				{
-					for (int Neighbor : Edge2Tri[PackUndirectedEdge(Mesh.F(Tri, Corner), Mesh.F(Tri, (Corner + 1) % 3))])
-					{
-						if (InSet.count(Neighbor) && !Seen.count(Neighbor))
-						{
-							Seen.insert(Neighbor);
-							Queue.push_back(Neighbor);
-						}
-					}
-				}
-			}
-
-			if (Comp.size() > Best.size())
-			{
-				Best = Comp;
-			}
-		}
-
-		return Best;
 	}
 
 	static std::vector<FCoverCluster> RadialCover(FMesh& Mesh, const VecX& Sd, double GapK, double ThrMult)

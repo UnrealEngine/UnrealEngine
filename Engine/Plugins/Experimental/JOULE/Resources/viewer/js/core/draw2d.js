@@ -48,6 +48,12 @@ export function drawGizmo(ctx,Q,p3,X,Y,k,L){ const qs=p3(Q[0],Q[1],Q[2]),col=["#
     ctx.strokeStyle=col[ax];ctx.lineWidth=2.2/k;ctx.beginPath();ctx.moveTo(X(qs),Y(qs));ctx.lineTo(X(es),Y(es));ctx.stroke();
     ctx.fillStyle=col[ax];ctx.beginPath();ctx.arc(X(es),Y(es),3.4/k,0,6.29);ctx.fill();} }
 
+// Stroke width for the MASS line layers (wire, ghosts, lattice, 1-complex): the requested CSS width, capped at
+// one device pixel. Skia rasters a stroke as a hairline only when it is <= 1 device px; above that the full
+// stroker runs, and at dpr 2 (the embedded CEF viewer) a 0.6 css px wire is 1.2 device px -> ~360 ms per
+// redraw for 200k segments vs ~60 ms as a hairline. At dpr 1 this returns w/k unchanged.
+export function hairline(w,k,dpr){return Math.min(w,1/(dpr||1))/k;}
+
 // short status text in a dark plate, top-left of a pane (the candidate/reason banner)
 export function plateText(ctx,text,x,y,col){
   ctx.font="12px monospace";const tw=ctx.measureText(text).width;

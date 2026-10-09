@@ -3,7 +3,6 @@
 #pragma once
 
 #include "JOULECore/Internal/JOULE/Core/Mesh.h"
-#include "JOULECore/Internal/JOULE/Cuts/Topology.h"
 
 #include "HAL/Platform.h"
 

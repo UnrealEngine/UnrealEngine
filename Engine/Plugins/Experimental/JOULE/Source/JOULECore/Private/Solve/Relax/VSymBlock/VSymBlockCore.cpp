@@ -25,10 +25,6 @@
 #include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/Kernels/SdGradTri.h"
 #include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/Kernels/RayCoef.h"
 #include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/Kernels/ApplyHsysTri.h"
-#include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/Kernels/SimdTriMath.h"
-#include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/Kernels/Vr9Frame.h"
-#include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/Kernels/JouleTriJac.h"
-#include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/Kernels/TriGrads.h"
 #include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/Kernels/CoevolveFreeze.h"
 #include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/Kernels/SdHess6.h"
 #include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/Kernels/LadderEnergy.h"
@@ -36,6 +32,7 @@
 #include <Eigen/SparseCholesky>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <memory>
@@ -55,6 +52,28 @@ static constexpr int32 GFillHdBatch = 8;
 static constexpr int32 GTileBlockBatch = 8;
 static constexpr int32 GFreezeBatch = 128;
 static constexpr int32 GSpringWuHitBatch = 4096;
+static constexpr double GExtensionSmoothMaxDihedralDeg = 60.0;
+static constexpr double GExtensionSmoothNormalEps = 1e-12;
+
+static void RotateBetweenNormals(const double From[3], const double To[3], double InOut[3])
+{
+	const double Axis[3] = {From[1] * To[2] - From[2] * To[1], From[2] * To[0] - From[0] * To[2], From[0] * To[1] - From[1] * To[0]};
+	const double SinSq = Axis[0] * Axis[0] + Axis[1] * Axis[1] + Axis[2] * Axis[2];
+	if (SinSq < GExtensionSmoothNormalEps)
+	{
+		return;
+	}
+
+	// Rodrigues for the minimal rotation taking From onto To
+	const double Cos = From[0] * To[0] + From[1] * To[1] + From[2] * To[2];
+	const double Dot = Axis[0] * InOut[0] + Axis[1] * InOut[1] + Axis[2] * InOut[2];
+	const double Cross[3] = {Axis[1] * InOut[2] - Axis[2] * InOut[1], Axis[2] * InOut[0] - Axis[0] * InOut[2], Axis[0] * InOut[1] - Axis[1] * InOut[0]};
+	const double Scale = (1.0 - Cos) / SinSq;
+	for (int32 Axis3 = 0; Axis3 < 3; ++Axis3)
+	{
+		InOut[Axis3] = InOut[Axis3] * Cos + Cross[Axis3] + Axis[Axis3] * Dot * Scale;
+	}
+}
 
 
 struct FVSymBlockDevHost
@@ -182,6 +201,39 @@ struct FVSymBlockDevHost
 
 		/** spring: mu_eff = FieldCv * FieldMuOverNumVerts */
 		double FieldMuOverNumVerts = 0.0;
+
+		/** Geman-McClure gate on the spring residual */
+		bool bSpringRobust = true;
+
+		/** Robust scale, in medians of the primal residual */
+		double SpringSigmaK = 2.0;
+
+		/** Extension mode: the volumetric terms target the map's tangential frame, built per pass from the resident map */
+		int32 FieldExtension = 0;
+		std::vector<int32> FieldElemVerts;
+		std::vector<double> FieldElemShapeGrad;
+		std::vector<double> FieldTarget;
+
+		/** Extension target interpolated from per-vertex gradients */
+		int32 FieldExtensionSmooth = 0;
+
+		/** Element -> triangle */
+		std::vector<int32> FieldElemTri;
+
+		/** Element barycentrics on its triangle */
+		std::vector<double> FieldElemBary;
+
+		/** Representative element per triangle */
+		std::vector<int32> FieldTriElem;
+
+		/** Area-weighted vertex normals */
+		std::vector<double> FieldVertNormal;
+
+		/** Per-vertex gradient accumulators, Tu then Tv */
+		std::vector<double> FieldVertTarget;
+
+		/** Per-vertex accumulated area */
+		std::vector<double> FieldVertWeight;
 
 		/** W (nV rows), Wt (ndof rows), A (ndof rows) CSR */
 		std::vector<int32> FieldWRowPtr;
@@ -313,6 +365,11 @@ struct FVSymBlockDevHost
 		++SolveGen;
 	}
 
+	void ForgetJouleUpload()
+	{
+		FieldUploadGen = -1;
+	}
+
 	// TODO: Rework
 	void SetRound(int32 InNumVerts, int32 InNumMeshTris, int32 InNumWhole, int32 InNumAirVerts, int32 InNumAirTris, int32 InBlockSize,
 	              const int32* InMeshFaces, const double* InMeshTriAreaSq, const double* InMeshE0, const double* InMeshE1, const double* InMeshEDot, const double* InMeshTriWeight,
@@ -427,6 +484,13 @@ struct FVSymBlockDevHost
 			std::memcpy(OutAirVx, AirVx.data(), static_cast<size_t>(NumAirVerts) * sizeof(double));
 			std::memcpy(OutAirVy, AirVy.data(), static_cast<size_t>(NumAirVerts) * sizeof(double));
 		}
+	}
+
+	void SetSpring(double InMuOverNumVerts, bool bInRobust, double InSigmaK)
+	{
+		FieldMuOverNumVerts = InMuOverNumVerts;
+		bSpringRobust = bInRobust;
+		SpringSigmaK = InSigmaK;
 	}
 
 	void SetJouleStateful(const JOULE::FJouleOperator& Op, double InCv, int32 InDimless, double InMuOverNumVerts,
@@ -575,8 +639,14 @@ struct FVSymBlockDevHost
 		FieldACol.assign(ACol, ACol + ANnz);
 		FieldAVal.assign(AVal, AVal + ANnz);
 		FieldADiagInv.assign(ADiagInv, ADiagInv + InNumDof);
+		FieldElemVerts = Op.ElemVerts;
+		FieldElemShapeGrad = Op.ElemShapeGrad;
+		FieldTarget.assign(static_cast<size_t>(FieldNumBlocks) * 24, 0.0);
+		FieldElemTri = Op.ElemTri;
+		FieldElemBary = Op.ElemBary;
+		BuildExtensionSmoothTables();
 
-		// FieldU WRITER (1 of 3): zeroed by the upload -> new U generation, W*U cache dead.
+		// FieldU WRITER (1 of 4): zeroed by the upload -> new U generation, W*U cache dead.
 		FieldU.assign(static_cast<size_t>(2) * InNumDof, 0);
 		++FieldUGen;
 
@@ -814,7 +884,7 @@ struct FVSymBlockDevHost
 		OutPrecond.resize(NumDofs2);
 		for (int32 Row = 0; Row < NumDofs2; ++Row)
 		{
-			OutPrecond(Row) = Residual(Row) / PrecondDiag[Row];
+			OutPrecond(Row) = PrecondDiag[Row] > 0.0 ? Residual(Row) / PrecondDiag[Row] : 0.0;
 		}
 	}
 
@@ -893,7 +963,7 @@ struct FVSymBlockDevHost
 			return;
 		}
 
-		// FieldU WRITER (3 of 3): the co-evolve step itself.
+		// FieldU WRITER (3 of 4): the co-evolve step itself.
 		for (int32 i = 0; i < NumDof; ++i)
 		{
 			FieldU[2 * i] += Delta(i);
@@ -1033,9 +1103,242 @@ struct FVSymBlockDevHost
 		SolveAndCommitCoevolve(GradU, GradV, WtVx, WtVy, Cv, TwoMuEff);
 	}
 
+	void SetExtension(int32 On)
+	{
+		if (FieldExtension != On)
+		{
+			FieldExtension = On;
+			bQFreezeValid = false;
+		}
+	}
+
+	void SetExtensionSmooth(int32 On)
+	{
+		if (FieldExtensionSmooth != On)
+		{
+			FieldExtensionSmooth = On;
+			bQFreezeValid = false;
+		}
+	}
+
+	void ElemTriangleGradient(int32 Elem, double OutTu[3], double OutTv[3]) const
+	{
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			OutTu[Axis] = 0.0;
+			OutTv[Axis] = 0.0;
+		}
+		for (int32 k = 0; k < 3; ++k)
+		{
+			const int32 Vert = FieldElemVerts[static_cast<size_t>(Elem) * 3 + k];
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				const double Shape = FieldElemShapeGrad[static_cast<size_t>(Elem) * 9 + 3 * k + Axis];
+				OutTu[Axis] += Shape * Vx[Vert];
+				OutTv[Axis] += Shape * Vy[Vert];
+			}
+		}
+	}
+
+	void ElemTriangleFrame(int32 Elem, double OutNormal[3], double& OutArea) const
+	{
+		const double* G0 = FieldElemShapeGrad.data() + static_cast<size_t>(Elem) * 9;
+		const double* G1 = G0 + 3;
+		const double Cross[3] = {G0[1] * G1[2] - G0[2] * G1[1], G0[2] * G1[0] - G0[0] * G1[2], G0[0] * G1[1] - G0[1] * G1[0]};
+		const double Len = std::sqrt(Cross[0] * Cross[0] + Cross[1] * Cross[1] + Cross[2] * Cross[2]);
+		const double Inv = Len > GExtensionSmoothNormalEps ? 1.0 / Len : 0.0;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			OutNormal[Axis] = Cross[Axis] * Inv;
+		}
+
+		// Shape gradients scale as edge / (2 area), so their cross product is 1 / (2 area)
+		OutArea = Len > GExtensionSmoothNormalEps ? 0.5 / Len : 0.0;
+	}
+
+	void BuildExtensionSmoothTables()
+	{
+		int32 NumTris = 0;
+		for (const int32 Tri : FieldElemTri)
+		{
+			NumTris = std::max(NumTris, Tri + 1);
+		}
+		FieldTriElem.assign(NumTris, -1);
+		for (int32 Elem = 0; Elem < FieldNumElems; ++Elem)
+		{
+			if (FieldTriElem[FieldElemTri[Elem]] < 0)
+			{
+				FieldTriElem[FieldElemTri[Elem]] = Elem;
+			}
+		}
+
+		FieldVertNormal.assign(static_cast<size_t>(NumVerts) * 3, 0.0);
+		FieldVertTarget.assign(static_cast<size_t>(NumVerts) * 6, 0.0);
+		FieldVertWeight.assign(NumVerts, 0.0);
+		for (const int32 Elem : FieldTriElem)
+		{
+			if (Elem < 0)
+			{
+				continue;
+			}
+			double Normal[3];
+			double Area;
+			ElemTriangleFrame(Elem, Normal, Area);
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const int32 Vert = FieldElemVerts[static_cast<size_t>(Elem) * 3 + k];
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					FieldVertNormal[static_cast<size_t>(Vert) * 3 + Axis] += Area * Normal[Axis];
+				}
+			}
+		}
+		for (int32 Vert = 0; Vert < NumVerts; ++Vert)
+		{
+			double* N = FieldVertNormal.data() + static_cast<size_t>(Vert) * 3;
+			const double Len = std::sqrt(N[0] * N[0] + N[1] * N[1] + N[2] * N[2]);
+			const double Inv = Len > GExtensionSmoothNormalEps ? 1.0 / Len : 0.0;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				N[Axis] *= Inv;
+			}
+		}
+	}
+
+	bool WithinSmoothDihedral(const double A[3], const double B[3]) const
+	{
+		const double Cos = A[0] * B[0] + A[1] * B[1] + A[2] * B[2];
+
+		return Cos >= std::cos(GExtensionSmoothMaxDihedralDeg * UE_DOUBLE_PI / 180.0);
+	}
+
+	void AccumulateVertexGradients()
+	{
+		std::fill(FieldVertTarget.begin(), FieldVertTarget.end(), 0.0);
+		std::fill(FieldVertWeight.begin(), FieldVertWeight.end(), 0.0);
+		for (const int32 Elem : FieldTriElem)
+		{
+			if (Elem < 0)
+			{
+				continue;
+			}
+			double Tu[3];
+			double Tv[3];
+			double Normal[3];
+			double Area;
+			ElemTriangleGradient(Elem, Tu, Tv);
+			ElemTriangleFrame(Elem, Normal, Area);
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const int32 Vert = FieldElemVerts[static_cast<size_t>(Elem) * 3 + k];
+				const double* VertNormal = FieldVertNormal.data() + static_cast<size_t>(Vert) * 3;
+				if (!WithinSmoothDihedral(Normal, VertNormal))
+				{
+					continue;
+				}
+
+				// Carry the triangle's gradient into the vertex's tangent plane before averaging
+				double RotU[3] = {Tu[0], Tu[1], Tu[2]};
+				double RotV[3] = {Tv[0], Tv[1], Tv[2]};
+				RotateBetweenNormals(Normal, VertNormal, RotU);
+				RotateBetweenNormals(Normal, VertNormal, RotV);
+				double* Target = FieldVertTarget.data() + static_cast<size_t>(Vert) * 6;
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					Target[Axis] += Area * RotU[Axis];
+					Target[3 + Axis] += Area * RotV[Axis];
+				}
+				FieldVertWeight[Vert] += Area;
+			}
+		}
+	}
+
+	void ElemSmoothGradient(int32 Elem, double OutTu[3], double OutTv[3]) const
+	{
+		double OwnU[3];
+		double OwnV[3];
+		double Normal[3];
+		double Area;
+		ElemTriangleGradient(Elem, OwnU, OwnV);
+		ElemTriangleFrame(Elem, Normal, Area);
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			OutTu[Axis] = 0.0;
+			OutTv[Axis] = 0.0;
+		}
+		for (int32 k = 0; k < 3; ++k)
+		{
+			const int32 Vert = FieldElemVerts[static_cast<size_t>(Elem) * 3 + k];
+			const double Bary = FieldElemBary[static_cast<size_t>(Elem) * 3 + k];
+			const double* VertNormal = FieldVertNormal.data() + static_cast<size_t>(Vert) * 3;
+			const double Weight = FieldVertWeight[Vert];
+
+			// Across a crease, or with nothing accumulated, the triangle keeps its own gradient
+			if (Weight <= 0.0 || !WithinSmoothDihedral(Normal, VertNormal))
+			{
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					OutTu[Axis] += Bary * OwnU[Axis];
+					OutTv[Axis] += Bary * OwnV[Axis];
+				}
+				continue;
+			}
+
+			const double* Target = FieldVertTarget.data() + static_cast<size_t>(Vert) * 6;
+			double RotU[3] = {Target[0] / Weight, Target[1] / Weight, Target[2] / Weight};
+			double RotV[3] = {Target[3] / Weight, Target[4] / Weight, Target[5] / Weight};
+			RotateBetweenNormals(VertNormal, Normal, RotU);
+			RotateBetweenNormals(VertNormal, Normal, RotV);
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				OutTu[Axis] += Bary * RotU[Axis];
+				OutTv[Axis] += Bary * RotV[Axis];
+			}
+		}
+	}
+
+	void RefreshExtensionTargets()
+	{
+		if (!FieldExtension || FieldNumElems == 0)
+		{
+			return;
+		}
+
+		if (FieldExtensionSmooth)
+		{
+			AccumulateVertexGradients();
+		}
+
+		// The map's gradient on each element's triangle from the resident map, laid out by block and lane like the tile
+		const int32 NumElems = FieldNumElems;
+		JOULE::SolverParallelFor(FieldNumBlocks, [&](int32 Block)
+		{
+			for (int32 Lane = 0; Lane < 4; ++Lane)
+			{
+				const int32 Elem = std::min(4 * Block + Lane, NumElems - 1);
+				double Tu[3];
+				double Tv[3];
+				if (FieldExtensionSmooth)
+				{
+					ElemSmoothGradient(Elem, Tu, Tv);
+				}
+				else
+				{
+					ElemTriangleGradient(Elem, Tu, Tv);
+				}
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					FieldTarget[static_cast<size_t>(Block) * 24 + Axis * 4 + Lane] = Tu[Axis];
+					FieldTarget[static_cast<size_t>(Block) * 24 + (3 + Axis) * 4 + Lane] = Tv[Axis];
+				}
+			}
+		});
+	}
+
 	void CoevolveFreezePass(const double* USrc)
 	{
 		const int32 NumElems = FieldNumElems;
+		RefreshExtensionTargets();
 		JOULE::SolverParallelFor(FieldNumBlocks, [&](int32 Block)
 		{
 			const int32 Base = 4 * Block;
@@ -1056,6 +1359,9 @@ struct FVSymBlockDevHost
 			};
 			const JOULE::FSimd4 RVal = VectorLoad(Tile->R);
 			const JOULE::FSimd4 AreaW = JOULE::FSimd4(2.0) * VectorLoad(Tile->Area);
+			const double* Target = FieldTarget.data() + static_cast<size_t>(Block) * 24;
+			const JOULE::FSimd4 Tu[3] = { VectorLoad(Target), VectorLoad(Target + 4), VectorLoad(Target + 8) };
+			const JOULE::FSimd4 Tv[3] = { VectorLoad(Target + 12), VectorLoad(Target + 16), VectorLoad(Target + 20) };
 			JOULE::FSimd4 Uu[8];
 			JOULE::FSimd4 Uv[8];
 			for (int32 Corner = 0; Corner < 8; ++Corner)
@@ -1070,7 +1376,7 @@ struct FVSymBlockDevHost
 			JOULE::FSimd4 CornerU[8];
 			JOULE::FSimd4 CornerV[8];
 			JOULE::FSimd4 Q[36];
-			JOULE::CoevolveFreezeTri(GMat, Nrm, RVal, Uu, Uv, AreaW, FieldDimless, CornerU, CornerV, Q);
+			JOULE::CoevolveFreezeTri(GMat, Nrm, RVal, Uu, Uv, AreaW, FieldDimless, FieldExtension, Tu, Tv, CornerU, CornerV, Q);
 			const int32 Count = std::min(4, NumElems - Base);
 			if (Count == 4)
 			{
@@ -1106,6 +1412,7 @@ struct FVSymBlockDevHost
 	void CoevolveFreezePassGradOnly(const double* USrc)
 	{
 		const int32 NumElems = FieldNumElems;
+		RefreshExtensionTargets();
 		JOULE::SolverParallelFor(FieldNumBlocks, [&](int32 Block)
 		{
 			const int32 Base = 4 * Block;
@@ -1126,6 +1433,9 @@ struct FVSymBlockDevHost
 			};
 			const JOULE::FSimd4 RVal = VectorLoad(Tile->R);
 			const JOULE::FSimd4 AreaW = JOULE::FSimd4(2.0) * VectorLoad(Tile->Area);
+			const double* Target = FieldTarget.data() + static_cast<size_t>(Block) * 24;
+			const JOULE::FSimd4 Tu[3] = { VectorLoad(Target), VectorLoad(Target + 4), VectorLoad(Target + 8) };
+			const JOULE::FSimd4 Tv[3] = { VectorLoad(Target + 12), VectorLoad(Target + 16), VectorLoad(Target + 20) };
 			JOULE::FSimd4 Uu[8];
 			JOULE::FSimd4 Uv[8];
 			for (int32 Corner = 0; Corner < 8; ++Corner)
@@ -1139,7 +1449,7 @@ struct FVSymBlockDevHost
 			}
 			JOULE::FSimd4 CornerU[8];
 			JOULE::FSimd4 CornerV[8];
-			JOULE::CoevolveFreezeTriGradOnly(GMat, Nrm, RVal, Uu, Uv, AreaW, FieldDimless, CornerU, CornerV);
+			JOULE::CoevolveFreezeTriGradOnly(GMat, Nrm, RVal, Uu, Uv, AreaW, FieldDimless, FieldExtension, Tu, Tv, CornerU, CornerV);
 			const int32 Count = std::min(4, NumElems - Base);
 			if (Count == 4)
 			{
@@ -1274,7 +1584,7 @@ struct FVSymBlockDevHost
 			Eigen::VectorXd Ux = AChol.solve(BxVec);
 			Eigen::VectorXd Uy = AChol.solve(ByVec);
 
-			// FieldU WRITER (2 of 3): the anchor fit seed.
+			// FieldU WRITER (2 of 4): the anchor fit seed.
 			for (int32 i = 0; i < NumDof; ++i)
 			{
 				FieldU[2 * i] = Ux(i);
@@ -1343,6 +1653,28 @@ struct FVSymBlockDevHost
 		}
 
 		std::memcpy(OutU, FieldU.data(), static_cast<size_t>(2) * InNumDof * sizeof(double));
+	}
+
+	void SeedU(const double* InU)
+	{
+		if (!bFieldStateful || FieldNumDof <= 0)
+		{
+			return;
+		}
+
+		// FieldU WRITER (4 of 4): the carried field prolonged onto the refined lattice.
+		std::memcpy(FieldU.data(), InU, static_cast<size_t>(2) * FieldNumDof * sizeof(double));
+		++FieldUGen;
+
+		// Seeded without a commit, as the anchor is: Vp, the spring cache and the frozen Q restart from here
+		for (int32 Vert = 0; Vert < NumVerts; ++Vert)
+		{
+			VpX[Vert] = Vx[Vert] + DualU[2 * Vert];
+			VpY[Vert] = Vy[Vert] + DualU[2 * Vert + 1];
+		}
+
+		bSpringCacheValid = false;
+		bQFreezeValid = false;
 	}
 
 	void SetHdPattern(int32 InNnz, const double* InBaseValues, const int32* InGroupPtr, const int32* InRefs, int32 InRefCount)
@@ -1519,11 +1851,11 @@ struct FVSymBlockDevHost
 		}
 
 		double SigmaSq = 0.0;
-		if (BuildCtx->Config.Blend.bRobustSpring)
+		if (bSpringRobust)
 		{
 			std::vector<double> Sorted(SpringPrimSq);
 			std::nth_element(Sorted.begin(), Sorted.begin() + NumVerts / 2, Sorted.end());
-			const double K = BuildCtx->Config.Blend.RobustSigmaK;
+			const double K = SpringSigmaK;
 			SigmaSq = K * K * Sorted[NumVerts / 2];
 		}
 
@@ -2029,6 +2361,69 @@ static void SyncSolveStateToHost(FVSymBlockDevHost& Dev, JOULE::FMesh& Mesh, JOU
 	}
 }
 
+static bool SameValues(const JOULE::MatX& A, const JOULE::MatX& B)
+{
+	return A.rows() == B.rows() && A.cols() == B.cols() && A == B;
+}
+
+struct FMeshEnergyMemo
+{
+	bool Matches(const JOULE::FMesh& Mesh) const
+	{
+		const std::shared_ptr<JOULE::FJouleCache> LiveCache = Cache.lock();
+		const std::shared_ptr<const JOULE::FFieldLattice> LiveLattice = Lattice.lock();
+
+		return LiveCache && LiveCache == Mesh.Field.Cache
+			&& LiveLattice && LiveLattice == Mesh.Field.Lattice
+			&& RefineCount == static_cast<int32>(Mesh.Field.RefineCells.size())
+			&& SchedBlend == Mesh.Field.SchedBlend
+			&& SpringMu == Mesh.Field.SpringMu
+			&& bExtension == Mesh.Field.bExtension
+			&& SameValues(UState, Mesh.Field.UState)
+			&& SameValues(V, Mesh.V);
+	}
+
+	void Record(const JOULE::FMesh& Mesh, double InValue)
+	{
+		Cache = Mesh.Field.Cache;
+		Lattice = Mesh.Field.Lattice;
+		RefineCount = static_cast<int32>(Mesh.Field.RefineCells.size());
+		SchedBlend = Mesh.Field.SchedBlend;
+		SpringMu = Mesh.Field.SpringMu;
+		bExtension = Mesh.Field.bExtension;
+		UState = Mesh.Field.UState;
+		V = Mesh.V;
+		Value = InValue;
+	}
+
+	/** Fit the energy was evaluated on */
+	std::weak_ptr<JOULE::FJouleCache> Cache;
+
+	/** Lattice the energy was evaluated on */
+	std::weak_ptr<const JOULE::FFieldLattice> Lattice;
+
+	/** Map-residual refinement cells */
+	int32 RefineCount = -1;
+
+	/** Blend-schedule K */
+	double SchedBlend = -1.0;
+
+	/** Spring coefficient */
+	double SpringMu = -1.0;
+
+	/** Extension flag */
+	bool bExtension = false;
+
+	/** Master-space field */
+	JOULE::MatX UState;
+
+	/** Map uv */
+	JOULE::MatX V;
+
+	/** Mesh energy */
+	double Value = 0.0;
+};
+
 struct FVizFrameContext
 {
 	const char* Track = nullptr;
@@ -2043,6 +2438,12 @@ struct FVizFrameContext
 	double MinGradSq = 0.0;
 	double KSched = 0.0;
 	bool bFieldAnchored = false;
+
+	/** Round index within the round loop */
+	int32 Round = -1;
+
+	/** True if this round refined the field lattice */
+	bool bRefined = false;
 };
 
 static void EmitBlockVizFrame(JOULE::FVizSink& Rec, FVSymBlockDevHost& Dev, JOULE::FMesh& Mesh, JOULE::FMesh& Air, const FVizFrameContext& Ctx)
@@ -2089,6 +2490,9 @@ static void EmitBlockVizFrame(JOULE::FVizSink& Rec, FVSymBlockDevHost& Dev, JOUL
 	IterStats.Sd = JOULE::SD::Distortion(Mesh, Mesh.V);
 	IterStats.K = Ctx.KSched;
 	IterStats.AirTopo = Ctx.AirTopo;
+	IterStats.Round = Ctx.Round;
+	IterStats.bRefined = Ctx.bRefined;
+	IterStats.bLive = Ctx.bFieldAnchored;
 
 	std::vector<float> Sdpe;
 	std::vector<float> Comb;
@@ -2128,12 +2532,17 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 	const double PlateauRel    = (bProbe ? Settings.Probe.PlateauRel : Settings.Round.PlateauRel);
 	const double RoundRel      = (bProbe ? Settings.Probe.RoundRel : Settings.Round.Rel);
 	const int32 HdEvery        = (bProbe ? std::max(1, Settings.Probe.HdEvery) : 1);
-	const int32 CoevEvery      = (bProbe ? std::max(1, Settings.Probe.CoevEvery) : 1);
+	const int32 CoevEvery      = (bProbe ? std::max(1, Settings.Probe.CoevEvery) : std::max(1, Settings.Round.CoevEvery));
 	const double KStep         = Settings.Blend.KStep;
 	const int32 LevelPatience  = Settings.Blend.LevelPatience;
 	const int32 JouleDimless = Settings.Blend.bDimensionless;
 	const double KTarget = Settings.Blend.SDBlend;
-	const double StatefulMu = Settings.Blend.StatefulMu;
+	const FJOULESpringConfig* Spring = &Settings.Blend.EarlySpring;
+	const int32 LateSpringRounds = bProbe ? 0 : Settings.Blend.LateSpringRounds;
+	int32 RoundLimit = MaxRounds;
+	bool bLateSpring = false;
+	Mesh.Field.SpringMu = Spring->StatefulMu;
+	Mesh.Field.bExtension = Settings.Blend.bExtensionFromStart;
 	const double EStopTol = Settings.Round.EStopTol;
 	const int32 EStopWin  = Settings.Round.EStopWin;
 
@@ -2146,8 +2555,11 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 	double JouleCvCoef = 0.0;
 	BlendScales(Ctx, Mesh, JouleCvCoef, SvBlend);
 
-	// Uploaded once per solve
+	// The device operator has been uploaded at least once this solve
 	bool bJouleUploaded = false;
+
+	// The device operator does not describe Mesh.Field: first round, or a refine invalidated the lattice under it
+	bool bOperatorStale = true;
 
 	// Create host
 	FVSymBlockDevHost Dev;
@@ -2162,6 +2574,9 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 
 	// The carried field has been seeded (A^-1 W^T V)
 	bool bUAnchored = false;
+
+	// Per-triangle SD taken once, the moment the field goes live
+	bool bRefSDCaptured = false;
 
 	// Refactor windows this solve (diag)
 	int32 NumBlocks = 0;
@@ -2186,9 +2601,10 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 	}
 
 	std::vector<double> ObjHist;
+	FMeshEnergyMemo EnergyMemo;
 
 	// Compute all rounds
-	for (int32 Round = 0; Round < MaxRounds; ++Round)
+	for (int32 Round = 0; Round < RoundLimit; ++Round)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::SolveRound);
 
@@ -2388,18 +2804,26 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 			Dev.SetV(Vx.data(), Vy.data(), AirVx.data(), AirVy.data());
 		}
 
-		bool bRefineDeferredRound = false;
-		
-		// In a refine round?
-		if (!bJouleUploaded && Settings.Refine.bOnMapResidual && Mesh.Field.RefineRounds < Settings.Refine.MaxRounds)
+		// This round's viz frames carry it, for the round/subdiv markers on the viewer timeline
+		bool bRoundRefined = false;
+
+		// The co-evolved field on the lattice a refine replaces
+		FFieldCarry Carry;
+
+		// Refine on the live map: only after a full round with the field anchored and co-evolving
+		if (bUAnchored && Settings.Refine.bOnMapResidual && Mesh.Field.RefineRounds < Settings.Refine.MaxRounds)
 		{
 			++Mesh.Field.RefineRounds;
-			
+
 			// Mark leaf cells for refinement on volumetric fit
 			if (RefineOnMapResidual(Ctx, Mesh, Mesh.V) > 0)
 			{
+				Carry = SnapshotFieldCarry(Mesh);
 				Mesh.Field.Invalidate(EFieldInvalidate::GridRefined);
-				bRefineDeferredRound = true;
+				Dev.ForgetJouleUpload();
+				bOperatorStale = true;
+				bUAnchored = false;
+				bRoundRefined = true;
 			}
 			else
 			{
@@ -2407,8 +2831,8 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 			}
 		}
 
-		// JOULE field operator residency (mesh-only, topology-fixed -> upload ONCE per solve).
-		if (!bJouleUploaded && !bRefineDeferredRound)
+		// JOULE field operator residency: rebuilt and re-uploaded whenever the lattice changed under it
+		if (bOperatorStale)
 		{
 			// Actually evaluate the operator
 			FJouleOperator Op = JouleOperator(Mesh);
@@ -2440,32 +2864,57 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 			}
 
 			// Assign it and the CSRs
-			Dev.SetJouleStateful(Op, JouleCvCoef, JouleDimless, StatefulMu / std::max(1, NumVerts),
+			Dev.SetJouleStateful(Op, JouleCvCoef, JouleDimless, Spring->StatefulMu / std::max(1, NumVerts),
 				SlotGatherPtr.data(), SlotGatherRef.data(), static_cast<int32>(SlotGatherRef.size()));
+			Dev.SetSpring(Spring->StatefulMu / std::max(1, NumVerts), Spring->bRobustSpring, Spring->RobustSigmaK);
 
 			bJouleUploaded = true;
+			bOperatorStale = false;
 			if (bVerbose)
 			{
-				JOULE_LOG(Display, Solve, "[%hs] JOULE resident (joint stateful-U): NumDof=%d cv=%g sv=%g dimless=%d", Tag, Op.NumDof, JouleCvCoef, SvBlend, JouleDimless);
+				JOULE_LOG(Display, Solve, "[%hs] JOULE resident (joint stateful-U): NumDof=%d cv=%g sv=%g dimless=%d (round %d)", Tag, Op.NumDof, JouleCvCoef, SvBlend, JouleDimless, Round);
+			}
+
+			// Carry the co-evolved field onto the refined lattice; the anchor below stays the fallback
+			if (Carry.Cache && JouleCvCoef > 0.0 && ProlongFieldState(Mesh, Carry) == 0)
+			{
+				std::vector<double> Seed(static_cast<size_t>(2) * Op.NumDof);
+				for (int32 i = 0; i < Op.NumDof; ++i)
+				{
+					Seed[2 * i] = Mesh.Field.UState(i, 0);
+					Seed[2 * i + 1] = Mesh.Field.UState(i, 1);
+				}
+
+				Dev.SeedU(Seed.data());
+				bUAnchored = true;
 			}
 		}
 
 		// Sync this round's K to the resident kernels
 		Dev.SetBlend(SvBlend, JouleCvCoef);
+		Dev.SetExtension(Mesh.Field.bExtension ? 1 : 0);
+		Dev.SetExtensionSmooth(Settings.Blend.bLateExtensionSmooth ? 1 : 0);
 
 		// Co-evolution of U, only evaluate if scheduled in
 		if (bJouleUploaded && !bUAnchored && JouleCvCoef > 0.0)
 		{
 			Dev.CoevolveU(true);
 			bUAnchored = true;
+
+			if (!bRefSDCaptured)
+			{
+				Mesh.Field.RefSD = SD::EnergyPerElem(Mesh, Mesh.V);
+				bRefSDCaptured = true;
+			}
 		}
 
 		// Build hd pattern
-		const double StatefulHdiag = 2.0 * JouleCvCoef * StatefulMu / std::max(1, NumVerts);
+		const double StatefulHdiag = 2.0 * JouleCvCoef * Spring->StatefulMu / std::max(1, NumVerts);
 		const FUpperCsr HdPattern = BuildHdPattern(Mesh, Air, LocalToGlobal, IsFixed, Whole, StatefulHdiag, Reg, Dev, MeshPattern);
 
 		// Combined round-stop objective: blended mesh energy + SD air barrier.
-		const double Obj0 = EnergyValue(Ctx, Mesh, Mesh.V) + SD::EnergyValue(Air, Air.V, false);
+		const double MeshObj0 = EnergyMemo.Matches(Mesh) ? EnergyMemo.Value : EnergyValue(Ctx, Mesh, Mesh.V);
+		const double Obj0 = MeshObj0 + SD::EnergyValue(Air, Air.V, false);
 		double ObjPrev = Obj0;
 		
 		const double Thresh = GConvergeGradFrac * (Whole - NumFixed) / static_cast<double>(Whole);
@@ -2502,11 +2951,7 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 					{
 						JOULE_LOG(Display, Solve, "[%hs] factor failed (round %d)", Tag, Round);
 						DiagnoseFactorFailure(Mesh, Tag);
-						if (bVerbose)
-						{
-							DumpFactorFailureObjs(Mesh, Tag);
-						}
-						
+
 						break;
 					}
 				}
@@ -2571,6 +3016,8 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 					VizCtx.MinGradSq = MinGradSq;
 					VizCtx.KSched = KSched;
 					VizCtx.bFieldAnchored = bUAnchored;
+					VizCtx.Round = Round;
+					VizCtx.bRefined = bRoundRefined;
 					EmitBlockVizFrame(*Rec, Dev, Mesh, Air, VizCtx);
 				}
 
@@ -2601,7 +3048,9 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 
 		// TODO: Again, old CUDA work
 		SyncSolveStateToHost(Dev, Mesh, Air, bUAnchored);
-		const double ObjEnd = EnergyValue(Ctx, Mesh, Mesh.V) + SD::EnergyValue(Air, Air.V, false);
+		const double MeshObjEnd = EnergyValue(Ctx, Mesh, Mesh.V);
+		EnergyMemo.Record(Mesh, MeshObjEnd);
+		const double ObjEnd = MeshObjEnd + SD::EnergyValue(Air, Air.V, false);
 
 		if (bVerbose)
 		{
@@ -2660,10 +3109,35 @@ std::optional<JOULE::FMesh> JOULE::BijectiveSolveVSymBlockCore(
 			}
 		}
 
-		// Any reason to stop?
-		if (bConverged || RoundStall >= RoundPatience || bEStop)
+		// Any reason to stop? A late phase asked to run in full only ends at its round limit
+		const bool bLateHold = bLateSpring && Settings.Blend.bLateFullRounds && Round + 1 < RoundLimit;
+		if (bLateHold || !(bConverged || RoundStall >= RoundPatience || bEStop || Round + 1 >= RoundLimit))
+		{
+			continue;
+		}
+
+		if (bLateSpring || LateSpringRounds <= 0 || !bJouleUploaded)
 		{
 			break;
+		}
+
+		// The map has settled: the last rounds pull the field onto it
+		bLateSpring = true;
+		Spring = &Settings.Blend.LateSpring;
+		RoundLimit = Round + 1 + LateSpringRounds;
+		RoundStall = 0;
+		ObjHist.clear();
+		Mesh.Field.SpringMu = Spring->StatefulMu;
+		Dev.SetSpring(Spring->StatefulMu / std::max(1, NumVerts), Spring->bRobustSpring, Spring->RobustSigmaK);
+		if (Settings.Blend.bLateExtension)
+		{
+			Mesh.Field.bExtension = true;
+			Dev.SetExtension(1);
+			Dev.SetExtensionSmooth(Settings.Blend.bLateExtensionSmooth ? 1 : 0);
+		}
+		if (bVerbose)
+		{
+			JOULE_LOG(Display, Solve, "[%hs] late spring: mu %g robust %d for %d round(s), extension %d smooth %d", Tag, Spring->StatefulMu, Spring->bRobustSpring ? 1 : 0, LateSpringRounds, Settings.Blend.bLateExtension ? 1 : 0, Settings.Blend.bLateExtensionSmooth ? 1 : 0);
 		}
 	}
 
