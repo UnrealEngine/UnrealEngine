@@ -1572,21 +1572,22 @@ namespace uba
 
 				if (u32 index = pop(m_readyToRunLocal, anyEntry); index != ~0u) // Check local only first
 					return index;
+				// The cross queues need the same escape hatch as the remote queue below, since each helper kind only polls the queues it can run
+				bool forceRemoteBlocks = m_forceRemote && (m_hadMatchingSystemRequest || m_hadCrossSystemRequest);
+				auto crossEligible = [&](ProcessEntry& entry) { return !forceRemoteBlocks || !IsReachableByHelper(entry); };
+				// Tools the host only runs under emulation (x64 ISPC on arm64) often generate headers other compiles wait on, and no helper of the host's kind can take them
+				if (u32 index = pop(m_readyToRunHostExcluded, crossEligible); index != ~0u)
+					return index;
 				// Force remote must still yield an entry no requesting helper kind can cover, or nothing ever runs it
 				// If force remote but we've had cross system requests we let local machine pop non-cross system queue
 				auto remoteEligible = [&](ProcessEntry& entry) { return !m_forceRemote || (!m_hadMatchingSystemRequest && m_hadCrossSystemRequest) || !IsReachableByHelper(entry); };
 				if (u32 index = pop(m_readyToRunRemote, remoteEligible); index != ~0u)
 					return index;
-				// The cross queues need the same escape hatch, and a helper only ever polls the one matching its own kind
-				bool forceRemoteBlocks = m_forceRemote && (m_hadMatchingSystemRequest || m_hadCrossSystemRequest);
-				auto crossEligible = [&](ProcessEntry& entry) { return !forceRemoteBlocks || !IsReachableByHelper(entry); };
 				if (u32 index = pop(m_readyToRunCrossArchitecture, crossEligible); index != ~0u)
 					return index;
 				if (u32 index = pop(m_readyToRunCrossPlatform, crossEligible); index != ~0u)
 					return index;
 				if (u32 index = pop(m_readyToRunCrossArchAndPlatform, crossEligible); index != ~0u)
-					return index;
-				if (u32 index = pop(m_readyToRunHostExcluded, crossEligible); index != ~0u)
 					return index;
 				return ~0u;
 			};
