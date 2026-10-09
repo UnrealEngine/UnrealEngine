@@ -4,6 +4,8 @@
 #include "TestHarness.h"
 #include "Containers/Ticker.h"
 
+static const FTimespan TICK_DURATION = FTimespan::FromMilliseconds(1);
+
 FString FTestPipeline::InfoString() const
 {
 	double CurrentTime = FPlatformTime::Seconds();

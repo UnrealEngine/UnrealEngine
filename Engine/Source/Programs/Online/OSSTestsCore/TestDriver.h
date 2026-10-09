@@ -15,8 +15,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogOSSTests, Log, Log);
 	UE_LOGF(LogOSSTests, Verbosity, "OSSTests: %ls", *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
-static const FTimespan TICK_DURATION = FTimespan::FromMilliseconds(1);
-
 class FTestDriver;
 
 struct FPipelineTestContextInitOptions

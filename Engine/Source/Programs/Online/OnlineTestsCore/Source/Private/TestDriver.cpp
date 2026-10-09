@@ -8,6 +8,8 @@
 #include "Online/OnlineExecHandler.h"
 #include "Online/OnlineServicesRegistry.h"
 
+static const FTimespan TICK_DURATION = FTimespan::FromMilliseconds(1);
+
 FString FTestPipeline::InfoString() const
 {
 	const double CurrentTime = FPlatformTime::Seconds();
