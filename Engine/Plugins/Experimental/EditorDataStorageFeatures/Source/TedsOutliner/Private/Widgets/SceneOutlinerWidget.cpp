@@ -1049,7 +1049,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE::Editor::Ou
 					return Storage->HasColumns<FExpandedInUITag>(Row);
 				}
 				// Actor have to check their default expansion state in the AActor class
-				else if (Storage->IsInTable(Row, ActorCompatibility::StandardActorTableName))
+				else if (Storage->IsDerivedFromTable(Row, ActorCompatibility::StandardActorTableName))
 				{
 					if (FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
 					{
@@ -1758,7 +1758,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnRegisterInteractiveFilters(UE::Ed
 						return true;
 					}
 
-					if (DataStorage->IsInTable(InRow, ActorCompatibility::StandardActorTableName))
+					if (DataStorage->IsDerivedFromTable(InRow, ActorCompatibility::StandardActorTableName))
 					{
 						if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(InRow))
 						{

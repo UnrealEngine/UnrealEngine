@@ -40,7 +40,7 @@ namespace ActorUtilities_Private
 	
 AActor* GetActorFromRow(const ICoreProvider& Storage, RowHandle Row)
 {
-	if (!Storage.IsInTable(Row, ActorCompatibility::StandardActorTableName))
+	if (!Storage.IsDerivedFromTable(Row, ActorCompatibility::StandardActorTableName))
 	{
 		return nullptr;
 	}

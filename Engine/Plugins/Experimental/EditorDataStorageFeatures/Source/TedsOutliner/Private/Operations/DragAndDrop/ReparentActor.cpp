@@ -23,7 +23,7 @@ static bool Probe(const ICoreProvider& Storage, RowHandle InputRow)
 {
 	// Just test that the source is an actor.
 	RowHandle SourceRow = Utilities::GetSourceRow(Storage, InputRow);
-	return Storage.IsInTable(SourceRow, ActorCompatibility::StandardActorTableName);
+	return Storage.IsDerivedFromTable(SourceRow, ActorCompatibility::StandardActorTableName);
 }
 
 static TOptional<FResult> ReparentActorToFolder(RowHandle SourceRow, AActor* SourceActor,

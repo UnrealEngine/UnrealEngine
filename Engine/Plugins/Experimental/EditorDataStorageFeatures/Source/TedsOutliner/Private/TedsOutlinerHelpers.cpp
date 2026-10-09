@@ -164,7 +164,7 @@ namespace UE::Editor::Outliner::Helpers
 			Private::ForEachDescendant(Outliner, Root, bSelectImmediateChildrenOnly, bKeepRootSelected,
 				[&ActorsToSelect, &FoldersToSelect, &ElementsToSelect](const ICoreProvider& Storage, RowHandle Row)
 			{
-				if (Storage.IsInTable(Row, ActorCompatibility::StandardActorTableName))
+				if (Storage.IsDerivedFromTable(Row, ActorCompatibility::StandardActorTableName))
 				{
 					if (const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(Row))
 					{
@@ -535,7 +535,7 @@ namespace UE::Editor::Outliner::Helpers
     	DataStorage::RowHandle WidgetRow)
     {
 		TOptional<FLinearColor> ColorOverride;
-		if (DataStorage->IsInTable(DataRow, DataStorage::ActorCompatibility::StandardActorTableName)
+		if (DataStorage->IsDerivedFromTable(DataRow, DataStorage::ActorCompatibility::StandardActorTableName)
 			&& DataStorage->HasColumns<DataStorage::FPieObjectTag>(DataRow))
 		{
 			if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(DataRow))

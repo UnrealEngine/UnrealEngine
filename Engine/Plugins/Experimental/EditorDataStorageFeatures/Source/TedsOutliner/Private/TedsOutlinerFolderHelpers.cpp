@@ -34,7 +34,7 @@ namespace UE::Editor::Outliner::Helpers
 				if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 				{
 					if (const RowHandle Row = TedsItem->GetRowHandle();
-						Storage->IsInTable(Row, ActorCompatibility::StandardActorTableName))
+						Storage->IsDerivedFromTable(Row, ActorCompatibility::StandardActorTableName))
 					{
 						if (const FTypedElementUObjectColumn* Obj = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
 						{
