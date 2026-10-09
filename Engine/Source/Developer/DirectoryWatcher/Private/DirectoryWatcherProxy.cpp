@@ -3,6 +3,8 @@
 #include "DirectoryWatcherProxy.h"
 #include "DirectoryWatcherPrivate.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Tasks/Task.h"
 
 namespace DirectoryWatcherProxyUtil
@@ -18,9 +20,17 @@ FString GetAbsolutePath(const FString& InDirectory)
 }
 
 FDirectoryWatcherProxy::FDirectoryWatcherProxy()
-	: Inner(new FDirectoryWatcher())
+	: Inner(nullptr)
 	, bWatchMapPendingSort(false)
 {
+	if (FParse::Param(FCommandLine::Get(), TEXT("NoDirectoryWatcher")))
+	{
+		UE_LOGF(LogDirectoryWatcher, Display, "OS directory watching is disabled by -NoDirectoryWatcher; only engine-reported changes will be delivered.");
+	}
+	else
+	{
+		Inner = new FDirectoryWatcher();
+	}
 }
 
 FDirectoryWatcherProxy::~FDirectoryWatcherProxy()
@@ -30,7 +40,12 @@ FDirectoryWatcherProxy::~FDirectoryWatcherProxy()
 
 bool FDirectoryWatcherProxy::RegisterDirectoryChangedCallback_Handle(const FString& Directory, const FDirectoryChanged& InDelegate, FDelegateHandle& Handle, uint32 Flags)
 {
-	if (Inner->RegisterDirectoryChangedCallback_Handle(Directory, InDelegate, Handle, Flags))
+	if (!Inner)
+	{
+		Handle = FDelegateHandle(FDelegateHandle::GenerateNewHandle);
+	}
+
+	if (!Inner || Inner->RegisterDirectoryChangedCallback_Handle(Directory, InDelegate, Handle, Flags))
 	{
 		TArray<FWatchCallback>& WatchCallbacks = WatchMap.FindOrAdd(DirectoryWatcherProxyUtil::GetAbsolutePath(Directory));
 		WatchCallbacks.Add(FWatchCallback{ InDelegate, Handle, Flags });
@@ -43,7 +58,7 @@ bool FDirectoryWatcherProxy::RegisterDirectoryChangedCallback_Handle(const FStri
 
 bool FDirectoryWatcherProxy::UnregisterDirectoryChangedCallback_Handle(const FString& Directory, FDelegateHandle InHandle)
 {
-	const bool bSuccess = Inner->UnregisterDirectoryChangedCallback_Handle(Directory, InHandle);
+	const bool bSuccess = !Inner || Inner->UnregisterDirectoryChangedCallback_Handle(Directory, InHandle);
 
 	const FString WatchPath = DirectoryWatcherProxyUtil::GetAbsolutePath(Directory);
 	if (TArray<FWatchCallback>* WatchCallbacks = WatchMap.Find(WatchPath))
@@ -63,13 +78,16 @@ bool FDirectoryWatcherProxy::UnregisterDirectoryChangedCallback_Handle(const FSt
 
 void FDirectoryWatcherProxy::Tick(float DeltaSeconds)
 {
-	Inner->Tick(DeltaSeconds);
+	if (Inner)
+	{
+		Inner->Tick(DeltaSeconds);
+	}
 	ProcessPendingChanges();
 }
 
 bool FDirectoryWatcherProxy::DumpStats()
 {
-	return Inner->DumpStats();
+	return Inner && Inner->DumpStats();
 }
 
 void FDirectoryWatcherProxy::RegisterExternalChanges(TArrayView<const FFileChangeData> FileChanges)

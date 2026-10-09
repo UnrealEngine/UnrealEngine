@@ -12,6 +12,7 @@
 /**
  * Proxy around the real directory watcher.
  * Allows this proxy to process external file-system changes that aren't OS specific.
+ * With -NoDirectoryWatcher no OS watcher is created: registrations still succeed, but only changes passed to RegisterExternalChanges are delivered.
  */
 class FDirectoryWatcherProxy : public IDirectoryWatcher
 {
@@ -47,7 +48,7 @@ private:
 		uint32 WatchFlags;
 	};
 
-	/** Internal directory watcher we act as a proxy for */
+	/** Internal directory watcher we act as a proxy for, null when OS directory watching is disabled */
 	IDirectoryWatcher* Inner;
 
 	/** Array of pending file changes to notify on Tick */
