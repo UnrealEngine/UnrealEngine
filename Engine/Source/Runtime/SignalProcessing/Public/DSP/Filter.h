@@ -2,10 +2,15 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "CoreTypes.h"
+#include "DSP/BlockIIRFilterTraits.h"
 #include "DSP/ModulationMatrix.h"
 #include "DSP/Dsp.h"
+#include "Math/UnrealMathUtility.h"
 
+#define UE_API SIGNALPROCESSING_API
 
 namespace Audio
 {
@@ -31,6 +36,8 @@ namespace Audio
 	// Handles multi-channel audio to avoid calculating filter coefficients for multiple channels of audio.
 	class FBiquadFilter
 	{
+		friend struct TBlockIIRFilterTraits<FBiquadFilter>;
+
 	public:
 		// Constructor
 		SIGNALPROCESSING_API FBiquadFilter();
@@ -108,6 +115,18 @@ namespace Audio
 
 		// Whether or not this filter is enabled (will bypass otherwise)
 		bool bEnabled;
+	};
+
+	template<>
+	struct TBlockIIRFilterTraits<FBiquadFilter>
+	{
+		UE_API static int32 GetNumChannels(const FBiquadFilter& Filter);
+		UE_API static bool IsEnabled(const FBiquadFilter& Filter);
+		UE_API static FBlockIIRFilterDesign GetFilterDesign(const FBiquadFilter& Filter);
+		UE_API static double ProcessOneSample(const FBiquadFilter& Filter, double& S1, double& S2, double X);
+		UE_API static FBlockIIRState GetState(const FBiquadFilter& Filter, int32 Channel);
+		UE_API static void SetState(FBiquadFilter& Filter, int32 Channel, const FBlockIIRState& State, const FBlockIIRHistory& History);
+		UE_API static void ProcessUnoptimized(FBiquadFilter& Filter, int32 Channel, const float* In, float* Out, int32 NumFrames, int32 Stride);
 	};
 
 	namespace EFilter
@@ -348,3 +367,5 @@ namespace Audio
 	};
 
 }
+
+#undef UE_API

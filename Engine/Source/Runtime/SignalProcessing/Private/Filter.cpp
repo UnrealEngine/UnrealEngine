@@ -3,6 +3,7 @@
 #include "DSP/Filter.h"
 
 #include <complex>
+#include "DSP/BlockIIRFilter.h"
 #include "DSP/Dsp.h"
 
 namespace Audio
@@ -458,6 +459,72 @@ namespace Audio
 			Biquad[Channel].A2 = a2;
 			Biquad[Channel].B1 = b1;
 			Biquad[Channel].B2 = b2;
+		}
+	}
+
+	namespace BiquadFilterPrivate
+	{
+		// FBiquadCoeff names its feedforward coefficients A0-A2 and its feedback coefficients B1-B2, which is the
+		// reverse of BlockIIR::FCoefficients.
+		template<typename BiquadCoeffType>
+		BlockIIR::FCoefficients GetTransposedCoefficients(const BiquadCoeffType& Biquad)
+		{
+			BlockIIR::FCoefficients Coefficients;
+			Coefficients.B0 = Biquad.A0;
+			Coefficients.B1 = Biquad.A1;
+			Coefficients.B2 = Biquad.A2;
+			Coefficients.A1 = Biquad.B1;
+			Coefficients.A2 = Biquad.B2;
+			return Coefficients;
+		}
+	}
+
+	// The block path uses Transposed Direct Form II as the two-value state; the filter's Direct Form I history is
+	// converted to it before processing and restored exactly from the processed samples afterwards.
+	int32 TBlockIIRFilterTraits<FBiquadFilter>::GetNumChannels(const FBiquadFilter& Filter)
+	{
+		return Filter.NumChannels;
+	}
+
+	bool TBlockIIRFilterTraits<FBiquadFilter>::IsEnabled(const FBiquadFilter& Filter)
+	{
+		return Filter.bEnabled;
+	}
+
+	FBlockIIRFilterDesign TBlockIIRFilterTraits<FBiquadFilter>::GetFilterDesign(const FBiquadFilter& Filter)
+	{
+		const FBiquadFilter::FBiquadCoeff& Biquad = Filter.Biquad[0];
+		return FBlockIIRFilterDesign{ Biquad.A0, Biquad.A1, Biquad.A2, Biquad.B1, Biquad.B2 };
+	}
+
+	double TBlockIIRFilterTraits<FBiquadFilter>::ProcessOneSample(const FBiquadFilter& Filter, double& S1, double& S2, double X)
+	{
+		return BlockIIR::ProcessOneSampleTransposed(BiquadFilterPrivate::GetTransposedCoefficients(Filter.Biquad[0]), S1, S2, X);
+	}
+
+	FBlockIIRState TBlockIIRFilterTraits<FBiquadFilter>::GetState(const FBiquadFilter& Filter, int32 Channel)
+	{
+		const FBiquadFilter::FBiquadCoeff& Biquad = Filter.Biquad[Channel];
+		return BlockIIR::DirectForm1ToTransposedState(BiquadFilterPrivate::GetTransposedCoefficients(Biquad), Biquad.X_Z1, Biquad.X_Z2, Biquad.Y_Z1, Biquad.Y_Z2);
+	}
+
+	void TBlockIIRFilterTraits<FBiquadFilter>::SetState(FBiquadFilter& Filter, int32 Channel, const FBlockIIRState& State, const FBlockIIRHistory& History)
+	{
+		// Direct Form I state is exactly the recent input/output history, so the TDF-II state isn't needed.
+		FBiquadFilter::FBiquadCoeff& Biquad = Filter.Biquad[Channel];
+		Biquad.X_Z1 = History.X1;
+		Biquad.X_Z2 = History.X2;
+		Biquad.Y_Z1 = History.Y1;
+		Biquad.Y_Z2 = History.Y2;
+	}
+
+	void TBlockIIRFilterTraits<FBiquadFilter>::ProcessUnoptimized(FBiquadFilter& Filter, int32 Channel, const float* In, float* Out, int32 NumFrames, int32 Stride)
+	{
+		FBiquadFilter::FBiquadCoeff& Biquad = Filter.Biquad[Channel];
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+		{
+			const int32 Index = Frame * Stride;
+			Out[Index] = Biquad.ProcessAudio(In[Index]);
 		}
 	}
 

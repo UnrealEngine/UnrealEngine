@@ -11,6 +11,7 @@
 #include "AudioRenderScheduler.h"
 #include "Containers/MpscQueue.h"
 #include "DSP/BufferVectorOperations.h"
+#include "DSP/BlockIIRFilter.h"
 #include "DSP/EnvelopeFollower.h"
 #include "DSP/InterpolatedOnePole.h"
 #include "DSP/ParamInterpolator.h"
@@ -537,6 +538,12 @@ namespace Audio
 			// One-Pole LPFs and HPFs per source
 			Audio::FInterpolatedLPF LowPassFilter;
 			Audio::FInterpolatedHPF HighPassFilter;
+			Audio::TBlockIIRFilter<Audio::FInterpolatedLPF> BlockLowPassFilter;
+			Audio::TBlockIIRFilter<Audio::FInterpolatedHPF> BlockHighPassFilter;
+
+			// Targets at the end of the previous callback, before any queued setters or modulation updates.
+			float PreviousLowPassFilterFrequency = -1.0f;
+			float PreviousHighPassFilterFrequency = -1.0f;
 
 			// Source effect instances
 			uint32 SourceEffectChainId;

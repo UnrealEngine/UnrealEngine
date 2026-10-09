@@ -62,6 +62,14 @@ FAutoConsoleVariableRef CVarDisableHPFiltering(
 	TEXT("0: Not Disabled, 1: Disabled"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<float> CVarSourceFilterBlockIIRMaxCutoffChange(
+	TEXT("au.SourceFilter.BlockIIRMaxCutoffChange"),
+	0.01f,
+	TEXT("Maximum fractional cutoff change per callback for per-source LPF/HPF block IIR processing.\n")
+	TEXT("The new/previous cutoff ratio must be within [1-threshold, 1+threshold] (default 0.01: [0.99, 1.01]).\n")
+	TEXT("Eligible filters snap to the new cutoff instead of interpolating. 0: unchanged cutoffs only; negative: disabled."),
+	ECVF_Default);
+
 static int32 DisableEnvelopeFollowingCvar = 0;
 FAutoConsoleVariableRef CVarDisableEnvelopeFollowing(
 	TEXT("au.DisableEnvelopeFollowing"),
@@ -1420,6 +1428,8 @@ namespace Audio
 			// Initialize the number of per-source LPF filters based on input channels
 			SourceInfo.LowPassFilter.Init(MixerDevice->SampleRate, InitParams.NumInputChannels);
 			SourceInfo.HighPassFilter.Init(MixerDevice->SampleRate, InitParams.NumInputChannels);
+			SourceInfo.PreviousLowPassFilterFrequency = -1.0f;
+			SourceInfo.PreviousHighPassFilterFrequency = -1.0f;
 
 			Audio::FInlineEnvelopeFollowerInitParams EnvelopeFollowerInitParams;
 			EnvelopeFollowerInitParams.SampleRate = MixerDevice->SampleRate / NumOutputFrames;
@@ -3534,6 +3544,20 @@ namespace Audio
 			const bool bBypassLPF = DisableFilteringCvar || (SourceInfo.LowPassFilter.GetCutoffFrequency() >= (MAX_FILTER_FREQUENCY - KINDA_SMALL_NUMBER));
 			const bool bBypassHPF = DisableFilteringCvar || DisableHPFilteringCvar || (SourceInfo.HighPassFilter.GetCutoffFrequency() <= (MIN_FILTER_FREQUENCY + KINDA_SMALL_NUMBER));
 
+			// Compare against the previous callback, not the previous StartFrequencyInterpolation call: queued
+			// setters and modulation may both update a filter before this buffer is processed.
+			const float MaxCutoffChange = CVarSourceFilterBlockIIRMaxCutoffChange.GetValueOnAnyThread();
+			const float MinCutoffRatio = 1.0f - MaxCutoffChange;
+			const float MaxCutoffRatio = 1.0f + MaxCutoffChange;
+			// Multiply the ratio bounds by the previous cutoff to avoid division by zero. A zero previous
+			// cutoff only accepts another zero; the explicit threshold check also disables that case.
+			const bool bBlockLPF = MaxCutoffChange >= 0.0f && SourceInfo.PreviousLowPassFilterFrequency >= 0.0f
+				&& SourceInfo.LowPassFilter.GetCutoffFrequency() >= SourceInfo.PreviousLowPassFilterFrequency * MinCutoffRatio
+				&& SourceInfo.LowPassFilter.GetCutoffFrequency() <= SourceInfo.PreviousLowPassFilterFrequency * MaxCutoffRatio;
+			const bool bBlockHPF = MaxCutoffChange >= 0.0f && SourceInfo.PreviousHighPassFilterFrequency >= 0.0f
+				&& SourceInfo.HighPassFilter.GetCutoffFrequency() >= SourceInfo.PreviousHighPassFilterFrequency * MinCutoffRatio
+				&& SourceInfo.HighPassFilter.GetCutoffFrequency() <= SourceInfo.PreviousHighPassFilterFrequency * MaxCutoffRatio;
+
 			float* SourceBuffer = SourceInfo.SourceBuffer.GetData();
 			float* HpfInputBuffer = PreDistanceAttenBufferPtr; // assume bypassing LPF (HPF uses input buffer as input)
 
@@ -3543,13 +3567,29 @@ namespace Audio
 				HpfInputBuffer = SourceBuffer;
 
 				// process LPF audio block
-				SourceInfo.LowPassFilter.ProcessAudioBuffer(PreDistanceAttenBufferPtr, SourceBuffer, NumOutputSamplesThisSource);
+				if (bBlockLPF)
+				{
+					SourceInfo.LowPassFilter.StopFrequencyInterpolation();
+					SourceInfo.BlockLowPassFilter.ProcessAudio(SourceInfo.LowPassFilter, PreDistanceAttenBufferPtr, NumOutputSamplesThisSource, SourceBuffer);
+				}
+				else
+				{
+					SourceInfo.LowPassFilter.ProcessAudioBuffer(PreDistanceAttenBufferPtr, SourceBuffer, NumOutputSamplesThisSource);
+				}
 			}
 
 			if (!bBypassHPF)
 			{
 				// process HPF audio block
-				SourceInfo.HighPassFilter.ProcessAudioBuffer(HpfInputBuffer, SourceBuffer, NumOutputSamplesThisSource);
+				if (bBlockHPF)
+				{
+					SourceInfo.HighPassFilter.StopFrequencyInterpolation();
+					SourceInfo.BlockHighPassFilter.ProcessAudio(SourceInfo.HighPassFilter, HpfInputBuffer, NumOutputSamplesThisSource, SourceBuffer);
+				}
+				else
+				{
+					SourceInfo.HighPassFilter.ProcessAudioBuffer(HpfInputBuffer, SourceBuffer, NumOutputSamplesThisSource);
+				}
 			}
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
@@ -3587,6 +3627,8 @@ namespace Audio
 			// We manually reset interpolation to avoid branches in filter code
 			SourceInfo.LowPassFilter.StopFrequencyInterpolation();
 			SourceInfo.HighPassFilter.StopFrequencyInterpolation();
+			SourceInfo.PreviousLowPassFilterFrequency = SourceInfo.LowPassFilter.GetCutoffFrequency();
+			SourceInfo.PreviousHighPassFilterFrequency = SourceInfo.HighPassFilter.GetCutoffFrequency();
 
 			if (bBypassLPF && bBypassHPF)
 			{

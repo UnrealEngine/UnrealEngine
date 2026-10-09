@@ -630,4 +630,98 @@ namespace Audio
 		}
 	}
 
+	int32 TBlockIIRFilterTraits<FInterpolatedLPF>::GetNumChannels(const FInterpolatedLPF& Filter)
+	{
+		return Filter.NumChannels;
+	}
+
+	bool TBlockIIRFilterTraits<FInterpolatedLPF>::IsEnabled(const FInterpolatedLPF& Filter)
+	{
+		checkf(Filter.B1Delta == 0.0f, TEXT("Block IIR processing requires a non-interpolating LPF"));
+		return true;
+	}
+
+	FBlockIIRFilterDesign TBlockIIRFilterTraits<FInterpolatedLPF>::GetFilterDesign(const FInterpolatedLPF& Filter)
+	{
+		return { Filter.B1Curr };
+	}
+
+	double TBlockIIRFilterTraits<FInterpolatedLPF>::ProcessOneSample(const FInterpolatedLPF& Filter, double& S1, double& S2, double X)
+	{
+		const double Y = X + double(Filter.B1Curr) * (S1 - X);
+		S1 = Y;
+		S2 = 0.0;
+		return Y;
+	}
+
+	FBlockIIRState TBlockIIRFilterTraits<FInterpolatedLPF>::GetState(const FInterpolatedLPF& Filter, int32 Channel)
+	{
+		return { Filter.Z1[Channel], 0.0f };
+	}
+
+	void TBlockIIRFilterTraits<FInterpolatedLPF>::SetState(FInterpolatedLPF& Filter, int32 Channel, const FBlockIIRState& State, const FBlockIIRHistory& History)
+	{
+		Filter.Z1[Channel] = State.S1;
+	}
+
+	void TBlockIIRFilterTraits<FInterpolatedLPF>::ProcessUnoptimized(FInterpolatedLPF& Filter, int32 Channel, const float* In, float* Out, int32 NumFrames, int32 Stride)
+	{
+		float& Z1 = Filter.Z1[Channel];
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+		{
+			const float X = In[Frame * Stride];
+			const float Y = X + Filter.B1Curr * (Z1 - X);
+			Z1 = Y;
+			Out[Frame * Stride] = Y;
+		}
+	}
+
+	int32 TBlockIIRFilterTraits<FInterpolatedHPF>::GetNumChannels(const FInterpolatedHPF& Filter)
+	{
+		return Filter.NumChannels;
+	}
+
+	bool TBlockIIRFilterTraits<FInterpolatedHPF>::IsEnabled(const FInterpolatedHPF& Filter)
+	{
+		checkf(Filter.A0Delta == 0.0f, TEXT("Block IIR processing requires a non-interpolating HPF"));
+		return true;
+	}
+
+	FBlockIIRFilterDesign TBlockIIRFilterTraits<FInterpolatedHPF>::GetFilterDesign(const FInterpolatedHPF& Filter)
+	{
+		return { Filter.A0Curr };
+	}
+
+	double TBlockIIRFilterTraits<FInterpolatedHPF>::ProcessOneSample(const FInterpolatedHPF& Filter, double& S1, double& S2, double X)
+	{
+		const double V = (X - S1) * double(Filter.A0Curr);
+		const double LowPass = V + S1;
+		S1 = V + LowPass;
+		S2 = 0.0;
+		return X - LowPass;
+	}
+
+	FBlockIIRState TBlockIIRFilterTraits<FInterpolatedHPF>::GetState(const FInterpolatedHPF& Filter, int32 Channel)
+	{
+		return { Filter.Z1[Channel], 0.0f };
+	}
+
+	void TBlockIIRFilterTraits<FInterpolatedHPF>::SetState(FInterpolatedHPF& Filter, int32 Channel, const FBlockIIRState& State, const FBlockIIRHistory& History)
+	{
+		Filter.Z1[Channel] = State.S1;
+	}
+
+	void TBlockIIRFilterTraits<FInterpolatedHPF>::ProcessUnoptimized(FInterpolatedHPF& Filter, int32 Channel, const float* In, float* Out, int32 NumFrames, int32 Stride)
+	{
+		float& Z1 = Filter.Z1[Channel];
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+		{
+			const float X = In[Frame * Stride];
+			const float V = (X - Z1) * Filter.A0Curr;
+			const float LowPass = V + Z1;
+			Z1 = V + LowPass;
+			Out[Frame * Stride] = X - LowPass;
+		}
+	}
+
 } // namespace Audio

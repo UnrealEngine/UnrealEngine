@@ -2,8 +2,17 @@
 
 #include "DSP/DynamicsProcessor.h"
 #include "DSP/FloatArrayMath.h"
+#include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SignalProcessingModule.h"
+
+static bool bDynamicsProcessorBlockIIRFiltersCVar = true;
+static FAutoConsoleVariableRef CVarDynamicsProcessorBlockIIRFilters(
+	TEXT("au.DSP.DynamicsProcessor.BlockIIRFilters"),
+	bDynamicsProcessorBlockIIRFiltersCVar,
+	TEXT("Whether FDynamicsProcessor uses TBlockIIRFilter to process its key shelf filters in buffered processing.\n")
+	TEXT("0: Disabled, 1: Enabled (default)"),
+	ECVF_Default);
 
 namespace Audio
 {
@@ -406,15 +415,30 @@ namespace Audio
 		float* const* KeyWorkBuffers = OutBuffers;
 
 		// Process Key
+		const bool bUseBlockIIRFilters = bDynamicsProcessorBlockIIRFiltersCVar;
 		if (bKeyLowshelfEnabled)
 		{
-			InputLowshelfFilter.ProcessAudio(KeySources, InNumFrames, KeyWorkBuffers);
+			if (bUseBlockIIRFilters)
+			{
+				InputLowshelfBlockFilter.ProcessAudio(InputLowshelfFilter, KeySources, InNumFrames, KeyWorkBuffers);
+			}
+			else
+			{
+				InputLowshelfFilter.ProcessAudio(KeySources, InNumFrames, KeyWorkBuffers);
+			}
 			KeySources = KeyWorkBuffers;
 		}
 
 		if (bKeyHighshelfEnabled)
 		{
-			InputHighshelfFilter.ProcessAudio(KeySources, InNumFrames, KeyWorkBuffers);
+			if (bUseBlockIIRFilters)
+			{
+				InputHighshelfBlockFilter.ProcessAudio(InputHighshelfFilter, KeySources, InNumFrames, KeyWorkBuffers);
+			}
+			else
+			{
+				InputHighshelfFilter.ProcessAudio(KeySources, InNumFrames, KeyWorkBuffers);
+			}
 			KeySources = KeyWorkBuffers;
 		}
 

@@ -2,7 +2,9 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Containers/Array.h"
+#include "CoreTypes.h"
+#include "DSP/BlockIIRFilter.h"
 #include "DSP/EnvelopeFollower.h"
 #include "DSP/IntegerDelay.h"
 #include "Filter.h"
@@ -90,6 +92,10 @@ namespace Audio
 
 		// (Optional) High-pass filter for input signal
 		FBiquadFilter InputHighshelfFilter;
+
+		// Optimized buffer processing for the filters above
+		TBlockIIRFilter<FBiquadFilter> InputLowshelfBlockFilter;
+		TBlockIIRFilter<FBiquadFilter> InputHighshelfBlockFilter;
 
 		EDynamicsProcessingMode::Type ProcessingMode;
 

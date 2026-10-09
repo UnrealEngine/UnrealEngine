@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "CoreMinimal.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "CoreTypes.h"
+#include "DSP/BlockIIRFilterTraits.h"
 #include "DSP/Dsp.h"
 
+#define UE_API SIGNALPROCESSING_API
 
 namespace Audio
 {
@@ -62,6 +66,8 @@ namespace Audio
 		SIGNALPROCESSING_API void ArrayCalculateResponseInPlace(TArrayView<float> InOutComplexValues) const;
 
 	private:
+		friend struct TBlockIIRFilterTraits<FInterpolatedLPF>;
+
 		float CutoffFrequency{ -1.0f };
 		float B1Curr{ 0.0f }; // coefficient
 		float B1Delta{ 0.0f }; // coefficient step size 
@@ -75,7 +81,19 @@ namespace Audio
 
 	}; // class Interpolated Low pass filter
 
-
+	// Uses the native Z1 as S1; S2 is unused. Call StopFrequencyInterpolation before using these traits:
+	// block processing requires constant coefficients for the entire buffer.
+	template<>
+	struct TBlockIIRFilterTraits<FInterpolatedLPF>
+	{
+		UE_API static int32 GetNumChannels(const FInterpolatedLPF& Filter);
+		UE_API static bool IsEnabled(const FInterpolatedLPF& Filter);
+		UE_API static FBlockIIRFilterDesign GetFilterDesign(const FInterpolatedLPF& Filter);
+		UE_API static double ProcessOneSample(const FInterpolatedLPF& Filter, double& S1, double& S2, double X);
+		UE_API static FBlockIIRState GetState(const FInterpolatedLPF& Filter, int32 Channel);
+		UE_API static void SetState(FInterpolatedLPF& Filter, int32 Channel, const FBlockIIRState& State, const FBlockIIRHistory& History);
+		UE_API static void ProcessUnoptimized(FInterpolatedLPF& Filter, int32 Channel, const float* In, float* Out, int32 NumFrames, int32 Stride);
+	};
 
 	class FInterpolatedHPF
 	{
@@ -132,6 +150,8 @@ namespace Audio
 		SIGNALPROCESSING_API void ArrayCalculateResponseInPlace(TArrayView<float> InOutComplexValues) const;
 		
 	private:
+		friend struct TBlockIIRFilterTraits<FInterpolatedHPF>;
+
 		float CutoffFrequency{ -1.0f };
 		float A0Curr{ 0.0f }; // coefficient
 		float A0Delta{ 0.0f }; // coefficient step size
@@ -145,4 +165,20 @@ namespace Audio
 		bool bIsFirstFrequencyChange{ true };
 	
 	}; // class Interpolated High pass filter
+
+	// Uses the native Z1 as S1; S2 is unused. Call StopFrequencyInterpolation before using these traits:
+	// block processing requires constant coefficients for the entire buffer.
+	template<>
+	struct TBlockIIRFilterTraits<FInterpolatedHPF>
+	{
+		UE_API static int32 GetNumChannels(const FInterpolatedHPF& Filter);
+		UE_API static bool IsEnabled(const FInterpolatedHPF& Filter);
+		UE_API static FBlockIIRFilterDesign GetFilterDesign(const FInterpolatedHPF& Filter);
+		UE_API static double ProcessOneSample(const FInterpolatedHPF& Filter, double& S1, double& S2, double X);
+		UE_API static FBlockIIRState GetState(const FInterpolatedHPF& Filter, int32 Channel);
+		UE_API static void SetState(FInterpolatedHPF& Filter, int32 Channel, const FBlockIIRState& State, const FBlockIIRHistory& History);
+		UE_API static void ProcessUnoptimized(FInterpolatedHPF& Filter, int32 Channel, const float* In, float* Out, int32 NumFrames, int32 Stride);
+	};
 } // namespace Audio
+
+#undef UE_API
