@@ -280,6 +280,39 @@ public:
 
 	/** Brings the HLOD partitions in sync after a change to a main partition. Does nothing for other partitions. */
 	ENGINE_API void OnRuntimePartitionChanged(const URuntimePartition* InRuntimePartition);
+
+	/** Returns whether the runtime partition exists, with the reason when it doesn't. */
+	ENGINE_API bool HasRuntimePartition(FName InPartitionName, FText& OutReason) const;
+
+	/** Returns whether the runtime partition has this HLOD setup, with the reason when it doesn't. */
+	ENGINE_API bool HasHLODSetup(FName InPartitionName, FName InSetupName, FText& OutReason) const;
+
+	/** Returns the HLOD setup names of a runtime partition, in hierarchy order. The non-spatially loaded setup, when present, is last and named None. */
+	ENGINE_API TArray<FName> GetHLODSetupNames(FName InPartitionName) const;
+
+	/** Returns the partition of an HLOD setup, or nullptr if there's none. */
+	ENGINE_API URuntimePartition* GetHLODSetupPartition(FName InPartitionName, FName InSetupName) const;
+
+	/** Returns the HLOD layers assigned to an HLOD setup. */
+	ENGINE_API TArray<const UHLODLayer*> GetHLODSetupLayers(FName InPartitionName, FName InSetupName) const;
+
+	/**
+	 * Returns whether an HLOD setup can be added: the runtime partition must exist and support HLODs, the name must be valid and unused in it,
+	 * and the setup it's added after must have a partition, which the new setup's partition is created from.
+	 */
+	ENGINE_API bool CanAddHLODSetup(FName InPartitionName, FName InSetupName, FText& OutReason) const;
+
+	/** Adds a spatially loaded HLOD setup after the existing spatially loaded ones. Returns false when CanAddHLODSetup refuses. Undoable. */
+	ENGINE_API bool AddHLODSetup(FName InPartitionName, FName InSetupName);
+
+	/** Returns whether the HLOD setup exists and is spatially loaded; the non-spatially loaded setup can't be removed. */
+	ENGINE_API bool CanRemoveHLODSetup(FName InPartitionName, FName InSetupName, FText& OutReason) const;
+
+	/** Removes a spatially loaded HLOD setup. Returns false when CanRemoveHLODSetup refuses. Undoable. */
+	ENGINE_API bool RemoveHLODSetup(FName InPartitionName, FName InSetupName);
+
+	/** Assigns HLOD layers to an HLOD setup, removing them from the other setups of the partition. Returns false when HasHLODSetup refuses. Undoable. */
+	ENGINE_API bool SetHLODSetupLayers(FName InPartitionName, FName InSetupName, const TArray<const UHLODLayer*>& InHLODLayers);
 #endif
 
 private:
@@ -291,6 +324,10 @@ private:
 
 	int32 FindRuntimePartitionIndex(FName InName) const;
 	void UpdateHLODPartitionsFromMainLayer(FRuntimePartitionDesc& RuntimePartitionDesc);
+	static int32 FindHLODSetupIndex(const FRuntimePartitionDesc& RuntimePartitionDesc, FName InSetupName);
+	static int32 GetNewHLODSetupIndex(const FRuntimePartitionDesc& RuntimePartitionDesc);
+	void InitializeHLODSetup(FRuntimePartitionDesc& RuntimePartitionDesc, int32 InHLODSetupIndex);
+	static void RemoveHLODLayerFromOtherSetups(FRuntimePartitionDesc& RuntimePartitionDesc, int32 InHLODSetupIndex, int32 InHLODLayerIndex);
 #endif
 
 	void RemoveIrrelevantCells(FRuntimePartitionStreamingData& StreamingData);

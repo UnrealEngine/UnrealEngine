@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Containers/Set.h"
 #include "Editor.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
@@ -326,6 +327,46 @@ bool FWorldPartitionRuntimeHashSetGridPreviewTest::RunTest(const FString& Parame
 	TestTrue(TEXT("Show the grid preview"), ShowGridPreviewHandle->SetValue(true) == FPropertyAccess::Success);
 	TestFalse(TEXT("The map is dirty after showing the grid preview"), MapPackage->IsDirty());
 	ShowGridPreviewHandle->SetValue(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldPartitionRuntimeHashSetNewHLODSetupNameTest, TEST_NAME_ROOT ".NewHLODSetupGetsAnUnusedName", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FWorldPartitionRuntimeHashSetNewHLODSetupNameTest::RunTest(const FString& Parameters)
+{
+	ON_SCOPE_EXIT
+	{
+		NewBlankMap();
+	};
+
+	UWorldPartitionRuntimeHashSet* RuntimeHashSet = NewPartitionedMap();
+	if (!TestNotNull(TEXT("Runtime hash set of a new partitioned map"), RuntimeHashSet))
+	{
+		return false;
+	}
+
+	// The first setup change appends the non-spatially loaded setup, which moves where the details panel adds its next setup
+	TestTrue(TEXT("Add an HLOD setup as a script does"), RuntimeHashSet->AddHLODSetup(MainPartitionName, FName("HLOD_Custom")));
+
+	// A script can take the name the details panel gives its next new setup, HLOD_<index of the element appended after the others>
+	const FName ScriptSetupName(*FString::Printf(TEXT("HLOD_%d"), GetRuntimePartitions(RuntimeHashSet)[0].HLODSetups.Num() + 1));
+	TestTrue(TEXT("Add an HLOD setup named like the details panel's next one"), RuntimeHashSet->AddHLODSetup(MainPartitionName, ScriptSetupName));
+
+	TSharedRef<IPropertyRowGenerator> RowGenerator = MakeRowGenerator(RuntimeHashSet);
+	TSharedPtr<IPropertyHandle> RuntimePartitionHandle = GetFirstRuntimePartitionHandle(RowGenerator);
+	TSharedPtr<IPropertyHandle> HLODSetupsHandle = RuntimePartitionHandle.IsValid() ? RuntimePartitionHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FRuntimePartitionDesc, HLODSetups), false) : nullptr;
+	TSharedPtr<IPropertyHandleArray> HLODSetupsArrayHandle = HLODSetupsHandle.IsValid() ? HLODSetupsHandle->AsArray() : nullptr;
+	if (!TestTrue(TEXT("HLOD setups array handle"), HLODSetupsArrayHandle.IsValid()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Add an HLOD setup as the details panel does"), HLODSetupsArrayHandle->AddItem() == FPropertyAccess::Success);
+
+	TSet<FName> HLODSetupNames;
+	for (const FRuntimePartitionHLODSetup& HLODSetup : GetRuntimePartitions(RuntimeHashSet)[0].HLODSetups)
+	{
+		TestFalse(FString::Printf(TEXT("HLOD setup name %s is used twice"), *HLODSetup.Name.ToString()), HLODSetupNames.Contains(HLODSetup.Name));
+		HLODSetupNames.Add(HLODSetup.Name);
+	}
 	return true;
 }
 

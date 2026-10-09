@@ -7,6 +7,7 @@
 #include "WorldPartition/Filter/WorldPartitionActorFilter.h"
 #include "WorldPartition/WorldPartitionActorContainerID.h"
 #include "WorldPartition/WorldPartitionHandle.h"
+#include "WorldPartition/HLOD/HLODStats.h"
 #include "Streaming/StreamingWorldSubsystemInterface.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -21,6 +22,8 @@ class UWorldPartition;
 class UWorldPartitionRuntimeHash;
 class UWorldPartitionRuntimeHashSet;
 class URuntimePartition;
+class UHLODLayer;
+class AWorldPartitionHLOD;
 class UActorDescContainer;
 class UWorldPartitionLevelStreamingDynamic;
 class FWorldPartitionActorDesc;
@@ -107,9 +110,10 @@ public:
 	/**
 	 * Enables or disables streaming for the world of this subsystem, which must be an editor world, outside Play In Editor.
 	 * When disabled, every actor of the world is always loaded.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
 	 */
 	UFUNCTION(BlueprintCallable, Category = Streaming, meta = (DevelopmentOnly))
-	ENGINE_API void SetStreamingEnabled(bool bEnabled);
+	ENGINE_API bool SetStreamingEnabled(bool bEnabled);
 #endif
 
 	/*
@@ -160,9 +164,10 @@ public:
 	/**
 	 * Converts the runtime hash of the world of this subsystem to another class, such as WorldPartitionRuntimeHashSet or WorldPartitionRuntimeSpatialHash, keeping what the conversion supports.
 	 * The world must be an editor world, outside Play In Editor. Undoable.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
-	ENGINE_API void SetRuntimeHashClass(TSubclassOf<UWorldPartitionRuntimeHash> RuntimeHashClass);
+	ENGINE_API bool SetRuntimeHashClass(TSubclassOf<UWorldPartitionRuntimeHash> RuntimeHashClass);
 
 	/** Returns the runtime partition names of the world of this subsystem, in declaration order. The runtime hash must be a WorldPartitionRuntimeHashSet. */
 	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
@@ -186,17 +191,103 @@ public:
 	 * Removes a runtime partition from the world of this subsystem; the last one can't be removed.
 	 * Actors still assigned to it are reported as invalid runtime grid errors, and stream with the default (first) partition until reassigned.
 	 * The world must be an editor world, outside Play In Editor, and its runtime hash a WorldPartitionRuntimeHashSet. Undoable.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
-	ENGINE_API void RemoveRuntimePartition(FName Name);
+	ENGINE_API bool RemoveRuntimePartition(FName Name);
 
 	/**
 	 * Renames a runtime partition of the world of this subsystem. HLODs must be rebuilt.
 	 * Actors still assigned to the old name are reported as invalid runtime grid errors, and stream with the default (first) partition until reassigned.
 	 * The world must be an editor world, outside Play In Editor, and its runtime hash a WorldPartitionRuntimeHashSet. Undoable.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
-	ENGINE_API void RenameRuntimePartition(FName Name, FName NewName);
+	ENGINE_API bool RenameRuntimePartition(FName Name, FName NewName);
+
+	/**
+	 * Returns the HLOD setup names of a runtime partition of the world of this subsystem, in hierarchy order.
+	 * The non-spatially loaded setup, when present, is last and named None. The runtime hash must be a WorldPartitionRuntimeHashSet, and the runtime partition must exist.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API TArray<FName> GetHLODSetupNames(FName PartitionName) const;
+
+	/**
+	 * Returns the partition of an HLOD setup of a runtime partition of the world of this subsystem, or None when that setup has none.
+	 * Its settings, such as cell size and loading range, can be changed through editor properties.
+	 * The runtime hash must be a WorldPartitionRuntimeHashSet, and the HLOD setup must exist.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API URuntimePartition* GetHLODSetupPartition(FName PartitionName, FName SetupName) const;
+
+	/** Returns the HLOD layers assigned to an HLOD setup of a runtime partition of the world of this subsystem. The runtime hash must be a WorldPartitionRuntimeHashSet, and the HLOD setup must exist. */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API TArray<UHLODLayer*> GetHLODSetupLayers(FName PartitionName, FName SetupName) const;
+
+	/**
+	 * Adds a spatially loaded HLOD setup without HLOD layers to a runtime partition of the world of this subsystem, after its existing spatially loaded setups.
+	 * Its partition is derived from the previous level, such as twice its cell size. The runtime partition must support HLODs.
+	 * The world must be an editor world, outside Play In Editor, and its runtime hash a WorldPartitionRuntimeHashSet. Undoable.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API bool AddHLODSetup(FName PartitionName, FName SetupName);
+
+	/**
+	 * Removes a spatially loaded HLOD setup from a runtime partition of the world of this subsystem, which leaves its HLOD layers unassigned; the non-spatially loaded setup (None) can't be removed.
+	 * The world must be an editor world, outside Play In Editor, and its runtime hash a WorldPartitionRuntimeHashSet. Undoable.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API bool RemoveHLODSetup(FName PartitionName, FName SetupName);
+
+	/**
+	 * Assigns HLOD layers to an HLOD setup of a runtime partition of the world of this subsystem, removing them from the other setups of that partition.
+	 * None entries and duplicates are ignored, and an empty array leaves the setup without layers.
+	 * The world must be an editor world, outside Play In Editor, and its runtime hash a WorldPartitionRuntimeHashSet. Undoable.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Hash", meta = (DevelopmentOnly))
+	ENGINE_API bool SetHLODSetupLayers(FName PartitionName, FName SetupName, const TArray<UHLODLayer*>& HLODLayers);
+
+	/**
+	 * Builds HLOD actors of the world of this subsystem, as the Build HLOD button of their details panel does, with a cancelable progress dialog.
+	 * Doesn't save them. Returns how many were updated; up to date actors aren't rebuilt unless forced, and canceling stops early.
+	 * Like the button, it requires every actor to have source actors, which the HLOD actors created by an HLOD build have.
+	 * The world must be an editor world, not a Play In Editor world, but it can be built while Play In Editor runs.
+	 * Returns -1 when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "HLOD", meta = (DevelopmentOnly))
+	ENGINE_API int32 BuildHLODActors(const TArray<AWorldPartitionHLOD*>& HLODActors, bool bForceBuild = false);
+
+	/**
+	 * Sets up and builds the HLODs of a world in an external process, as the Build HLODs menu does.
+	 * The world is unloaded and reopened, so references to it, its actors and its subsystems become invalid, which is why this function is static and not exposed to Blueprints.
+	 * Every modified package must be saved first.
+	 * When a layer is given, only the HLODs of the layers with its asset name are built, but every layer is still set up; a new world uses its own copies of the default layers, named after it.
+	 * Forcing rebuilds up to date HLODs.
+	 * The world must be a partitioned editor world, outside Play In Editor.
+	 * Returns false when refused or when the build fails, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "BuildHlods"), Category = "HLOD")
+	static ENGINE_API bool BuildHLODs(UWorld* World, UHLODLayer* HLODLayer = nullptr, bool bForceBuild = false);
+
+	/**
+	 * Deletes every HLOD of a world in an external process, as the Delete HLODs option of the Build HLODs menu does.
+	 * The world is unloaded and reopened, so references to it, its actors and its subsystems become invalid, which is why this function is static and not exposed to Blueprints.
+	 * Every modified package must be saved first.
+	 * The world must be a partitioned editor world, outside Play In Editor.
+	 * Returns false when refused or when the deletion fails, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "DeleteHlods"), Category = "HLOD")
+	static ENGINE_API bool DeleteHLODs(UWorld* World);
+
+	/**
+	 * Returns the build statistics of every HLOD actor of the world of this subsystem, from their descriptors, without loading them.
+	 * Descriptors come from saved actors, so HLOD actors created since the last save aren't listed yet. The world must be partitioned.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "HLOD", meta = (DevelopmentOnly))
+	ENGINE_API TArray<FWorldPartitionHLODStatsEntry> GetHLODStats() const;
 
 	// When enabled, returns a linear loading range scaling ramp to boost initial PIE availability, at the cost of popping. When disabled, the values are 1.f
 	const FDynamicLoadingRangeScales& GetDynamicLoadingRangeScales() const { return LoadingRangeScales; }
@@ -211,6 +302,12 @@ private:
 
 	/** Returns the runtime hash of the world of this subsystem as a runtime hash set, or nullptr with the reason when it isn't one. */
 	UWorldPartitionRuntimeHashSet* GetRuntimeHashSetWithReason(FText& OutReason) const;
+
+	/** Returns whether the HLODs of a world can be built or deleted: a partitioned editor world, outside Play In Editor, with the reason when they can't. */
+	static bool CanBuildHLODs(const UWorld* InWorld, FText& OutReason);
+
+	/** Runs the HLODs builder commandlet on a world without dialogs, which unloads and reopens it. Reports failures to the calling script and returns false. */
+	static bool RunHLODsBuilder(UWorld* InWorld, const FString& InExtraArgs, const FText& InOperationDescription);
 #endif
 
 protected:

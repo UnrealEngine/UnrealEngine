@@ -29,3 +29,36 @@ const FName FWorldPartitionHLODStats::MemoryDiskSizeBytes(TEXT("MemoryDiskSizeBy
 const FName FWorldPartitionHLODStats::BuildTimeLoadMilliseconds(TEXT("BuildTimeLoadMilliseconds"));
 const FName FWorldPartitionHLODStats::BuildTimeBuildMilliseconds(TEXT("BuildTimeBuildMilliseconds"));
 const FName FWorldPartitionHLODStats::BuildTimeTotalMilliseconds(TEXT("BuildTimeTotalMilliseconds"));
+
+TConstArrayView<FName> FWorldPartitionHLODStats::GetStatNames()
+{
+	static const FName StatNames[] =
+	{
+		InputActorCount,
+		InputTriangleCount,
+		InputVertexCount,
+
+		MeshInstanceCount,
+		MeshNaniteTriangleCount,
+		MeshNaniteVertexCount,
+		MeshTriangleCount,
+		MeshVertexCount,
+		MeshUVChannelCount,
+
+		MaterialBaseColorTextureSize,
+		MaterialNormalTextureSize,
+		MaterialEmissiveTextureSize,
+		MaterialMetallicTextureSize,
+		MaterialRoughnessTextureSize,
+		MaterialSpecularTextureSize,
+
+		MemoryMeshResourceSizeBytes,
+		MemoryTexturesResourceSizeBytes,
+		MemoryDiskSizeBytes,
+
+		BuildTimeLoadMilliseconds,
+		BuildTimeBuildMilliseconds,
+		BuildTimeTotalMilliseconds
+	};
+	return StatNames;
+}

@@ -167,7 +167,7 @@ private:
 	bool Build(const FRunBuilderParams& InParams);
 	bool BuildMinimap(const FRunBuilderParams& InParams);
 	bool BuildHLODs(const FRunBuilderParams& InParams);
-	bool BuildLandscapeSplineMeshes(UWorld* InWorld);
+	bool BuildLandscapeSplineMeshes(const FRunBuilderParams& InParams);
 
 private:
 	void RunCommandletAsExternalProcess(const FString& InCommandletArgs, const FText& InOperationDescription, int32& OutResult, bool& bOutCancelled);

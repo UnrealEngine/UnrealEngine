@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HLODStats.generated.h"
 
 
 struct FWorldPartitionHLODStats
@@ -37,4 +38,40 @@ struct FWorldPartitionHLODStats
 	static ENGINE_API const FName BuildTimeLoadMilliseconds;
 	static ENGINE_API const FName BuildTimeBuildMilliseconds;
 	static ENGINE_API const FName BuildTimeTotalMilliseconds;
+
+	/** Returns every stat above, in the order wp.Editor.HLOD.DumpStats writes them. */
+	static ENGINE_API TConstArrayView<FName> GetStatNames();
+};
+
+/** Build statistics of an HLOD actor, as written by wp.Editor.HLOD.DumpStats. */
+USTRUCT(BlueprintType)
+struct FWorldPartitionHLODStatsEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "HLOD")
+	FGuid ActorGuid;
+
+	/** Actor label */
+	UPROPERTY(BlueprintReadOnly, Category = "HLOD")
+	FString Name;
+
+	/** Asset name of the HLOD layer the actor was built from */
+	UPROPERTY(BlueprintReadOnly, Category = "HLOD")
+	FString HLODLayer;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HLOD")
+	bool bIsSpatiallyLoaded = false;
+
+	/** Short names of the actor's data layers */
+	UPROPERTY(BlueprintReadOnly, Category = "HLOD")
+	TArray<FString> DataLayers;
+
+	/**
+	 * Statistics by name (InputActorCount, MeshTriangleCount, MemoryDiskSizeBytes, BuildTimeTotalMilliseconds...), see FWorldPartitionHLODStats.
+	 * Sizes are in bytes and times in milliseconds. Stats a build didn't record are 0, except MemoryDiskSizeBytes, which isn't recorded:
+	 * it's the current size of the actor's package on disk, or -1 when that package is missing.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "HLOD")
+	TMap<FName, int64> Stats;
 };

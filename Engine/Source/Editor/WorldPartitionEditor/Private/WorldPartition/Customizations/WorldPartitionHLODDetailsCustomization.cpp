@@ -4,10 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/Copy.h"
-#include "Algo/ForEach.h"
 #include "Algo/Transform.h"
-#include "ComponentRecreateRenderStateContext.h"
-#include "Components/StaticMeshComponent.h"
 #include "ContentBrowserModule.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -20,17 +17,15 @@
 #include "IContentBrowserSingleton.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "IStructureDetailsView.h"
-#include "Materials/MaterialInterface.h"
-#include "MaterialShared.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ScopedSlowTask.h"
 #include "PropertyHandle.h"
-#include "UObject/StrongObjectPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionSubsystem.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/SHLODCompareWindow.h"
 #include "Framework/Application/SlateApplication.h"
@@ -113,17 +108,8 @@ bool FWorldPartitionHLODDetailsCustomization::CanBuildHLOD() const
 
 	for (AWorldPartitionHLOD* HLODActor : SelectedHLODActors)
 	{
-		if (HLODActor == nullptr)
-		{
-			return false;
-		}
-
-		if (HLODActor->IsTemplate())
-		{
-			return false;
-		}
-
-		if (HLODActor->GetSourceActors() == nullptr)
+		FText Reason;
+		if ((HLODActor == nullptr) || !HLODActor->CanBuildHLOD(Reason))
 		{
 			return false;
 		}
@@ -145,58 +131,8 @@ FReply FWorldPartitionHLODDetailsCustomization::OnForceBuildHLOD()
 FReply FWorldPartitionHLODDetailsCustomization::OnBuildHLODInternal(bool bForceBuild)
 {
 	TArray<AWorldPartitionHLOD*> SelectedHLODActors = GetSelectedHLODActors();
-
-	// Gather all components
-	TArray<UActorComponent*> ActorComponents;
-	Algo::ForEach(SelectedHLODActors, [&ActorComponents](AWorldPartitionHLOD* HLODActor) { ActorComponents.Append(HLODActor->GetComponents().Array()); });
-
-	// BuildHLOD() destroys these and GCs before returning; keep them alive until the render state and material contexts below are destroyed.
-	TArray<TStrongObjectPtr<UObject>> KeepAlive;
-	Algo::Transform(ActorComponents, KeepAlive, [](UActorComponent* ActorComponent) { return TStrongObjectPtr<UObject>(ActorComponent); });
-
-	// Recreate render states for all the components we're about to process
-	FGlobalComponentRecreateRenderStateContext RecreateRenderStateContext(ActorComponents);
-
-	// Use a material update context to signal any change made to materials to the render thread... Exclude the recreate render state flag as this step is already performed
-	// by the FGlobalComponentRecreateRenderStateContext above.
-	FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default & ~FMaterialUpdateContext::EOptions::RecreateRenderStates);
-	for (UActorComponent* ActorComponent : ActorComponents)
-	{
-		if (UStaticMeshComponent* SMComponent = Cast<UStaticMeshComponent>(ActorComponent))
-		{
-			TArray<UMaterialInterface*> UsedMaterials;
-			SMComponent->GetUsedMaterials(UsedMaterials);
-
-			// Add all used materials to the material update context.
-			for (UMaterialInterface* UsedMaterial : UsedMaterials)
-			{
-				if (UsedMaterial)
-				{
-					MaterialUpdateContext.AddMaterialInterface(UsedMaterial);
-					KeepAlive.Emplace(UsedMaterial);
-				}
-			}
-		}
-	}
-
-	FScopedSlowTask Progress(SelectedHLODActors.Num(), LOCTEXT("BuildingHLODsforActors", "Building HLODs for actors..."));
-	Progress.MakeDialog(true);
-
-	int32 NumHLODActorsUpdated = 0;
-
-	// Build HLODs
-	for (int32 Index = 0; Index < SelectedHLODActors.Num(); ++Index)
-	{
-		Progress.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("BuildingHLODsforActorProgress", "Building HLODs ({0}/{1})"), Index + 1, SelectedHLODActors.Num()));
-		if (Progress.ShouldCancel())
-		{
-			break;
-		}
-
-		AWorldPartitionHLOD* HLODActor = SelectedHLODActors[Index];
-		bool bUpdated = HLODActor->BuildHLOD(bForceBuild);
-		NumHLODActorsUpdated += bUpdated ? 1 : 0;
-	};
+	UWorldPartitionSubsystem* WorldPartitionSubsystem = !SelectedHLODActors.IsEmpty() ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(SelectedHLODActors[0]->GetWorld()) : nullptr;
+	const int32 NumHLODActorsUpdated = WorldPartitionSubsystem ? WorldPartitionSubsystem->BuildHLODActors(SelectedHLODActors, bForceBuild) : 0;
 
 	// Toast
 	FNotificationInfo Notification(LOCTEXT("HLODBuildCompleted", "HLOD Build Completed"));
