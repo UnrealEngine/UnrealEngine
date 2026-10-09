@@ -18,7 +18,7 @@ class UMetaHumanPerformanceGenerationAsyncResult;
  * Exposes InspectFootageForPerformance (read-only) and three write verbs:
  * GenerateAnimationFromFootage, GenerateAnimationFromAudio, and ProcessPerformance.
  * Each write verb returns an FMetaHumanPerformanceGenerationResult or a terminal classified error.
- * Always inspect Value.Diagnostics for quality warnings on success.
+ * Solved animation stays in the Performance; ExportPerformanceAnimationSequence creates a standalone UAnimSequence.
  */
 UCLASS(BlueprintType, Hidden)
 class UMetaHumanAnimatorPerformanceTools : public UToolsetDefinition
@@ -45,8 +45,13 @@ public:
 	static FMetaHumanPerformanceFootageInspection InspectFootageForPerformance(UFootageCaptureData* Footage);
 
 	/**
-	 * Create, configure, process, and return the complete Performance animation result for the
-	 * supplied footage.
+	 * Create, configure, and process a UMetaHumanPerformance from the supplied footage. Solved animation stays
+	 * in the Performance; no UAnimSequence is created.
+	 * After terminal async completion, check Value.AnimationDataStatus and Value.Diagnostics; bSucceeded is not
+	 * enough. Produced means solved data exists, not that every requested channel succeeded or a sequence exists.
+	 * Report PartiallyProduced as partial, with its quality warnings. If a sequence is the approved deliverable,
+	 * export suitable data with ExportPerformanceAnimationSequence, which validates readiness; never after Failed
+	 * or NoValidAnimationData.
 	 * WORKFLOW: call InspectFootageForPerformance(Footage) first, unless the user already gave
 	 * you everything you need. Select InputType from those facts:
 	 *   DepthSequenceCount >= 1 && bDepthSolveAvailable -> DepthFootage. Params.Identity REQUIRED.
@@ -73,8 +78,13 @@ public:
 	static UMetaHumanPerformanceGenerationAsyncResult* GenerateAnimationFromFootage(UFootageCaptureData* Footage, FMetaHumanPerformanceParams Params, FMetaHumanPerformanceOutputLocation OutputLocation);
 
 	/**
-	 * Create, configure, process, and return the complete Performance animation result for the
-	 * supplied sound wave asset using the offline audio solver.
+	 * Create, configure, and process a UMetaHumanPerformance from the supplied sound wave with the offline audio
+	 * solver. Solved animation stays in the Performance; no UAnimSequence is created.
+	 * After terminal async completion, check Value.AnimationDataStatus and Value.Diagnostics; bSucceeded is not
+	 * enough. Produced means solved data exists, not that every requested channel succeeded or a sequence exists.
+	 * Report PartiallyProduced as partial, with its quality warnings. If a sequence is the approved deliverable,
+	 * export suitable data with ExportPerformanceAnimationSequence, which validates readiness; never after Failed
+	 * or NoValidAnimationData.
 	 * WORKFLOW: Pass the sound wave asset directly. On success, Value.PerformanceAssetPath
 	 * contains the created asset path.
 	 * Not blindly retry-safe after success: reuse the created Performance asset rather than re-running;
@@ -99,8 +109,12 @@ public:
 	 * CameraIndex INDEX_NONE, an omitted processing range, and empty option lists all preserve the asset's existing
 	 * configuration. When processing an Audio-input Performance, FootageCaptureData is not required if the asset has
 	 * valid Audio configured.
-	 * This verb does not create or register a new Performance asset; it returns the complete asynchronous result
-	 * for the same asset.
+	 * Returns the processing result for the same asset; creates no new Performance and no UAnimSequence.
+	 * After terminal async completion, check Value.AnimationDataStatus and Value.Diagnostics; bSucceeded is not
+	 * enough. Produced means solved data exists, not that every requested channel succeeded or a sequence exists.
+	 * Report PartiallyProduced as partial, with its quality warnings. If a sequence is the approved deliverable,
+	 * export suitable data with ExportPerformanceAnimationSequence, which validates readiness; never after Failed
+	 * or NoValidAnimationData.
 	 *
 	 * @param Performance REQUIRED. The existing UMetaHumanPerformance asset to configure and process. It may be newly
 	 *                    authored and never previously processed. It must have valid source data configured (either

@@ -145,10 +145,15 @@ class UMetaHumanAnimatorExportTools : public UToolsetDefinition
 public:
 
 	/**
-	 * Creates a new Animation Sequence from a processed Performance. Face curves export by default; set
-	 * Options.bExportFace false for a body-only bake, with Options.bExportBody true. At least one flag must be
-	 * on. Options.TargetSkeletonOrSkeletalMesh optionally selects the binding and body retarget target. The
-	 * export is saved before return; requested face or body content never silently degrades.
+	 * Creates and saves a new standalone UAnimSequence from a processed Performance. Use it when a sequence is the
+	 * requested deliverable, after processing reached terminal completion and Value.AnimationDataStatus and
+	 * Value.Diagnostics were checked; never after Failed or NoValidAnimationData. PartiallyProduced data may be
+	 * exported if it suits the approved deliverable; report it as partial.
+	 * Face curves export by default; set Options.bExportFace false with Options.bExportBody true for body-only; at
+	 * least one must be on. With no target, face-only binds Face_Archetype_Skeleton (no rig needed); body needs
+	 * processed body data, defaults to the performer skeleton, and a supplied body target must be a Skeletal Mesh.
+	 * Saved before return; Result.AnimationSequencePath names it. Requested face or body content never silently
+	 * degrades.
 	 *
 	 * @param Performance REQUIRED. The processed MetaHuman Performance to bake. Must be a valid, loaded asset.
 	 * @param Options Destination, content, and optional target-skeleton options. Pass {} for the
