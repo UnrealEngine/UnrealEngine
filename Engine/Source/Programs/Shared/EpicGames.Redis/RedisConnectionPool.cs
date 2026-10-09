@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 
@@ -18,9 +19,9 @@ namespace EpicGames.Redis
 	{
 		private readonly Lazy<IConnectionMultiplexer>[] _connections;
 		private readonly int _defaultDatabaseIndex;
-		private readonly object _lockObject = new();
-		private readonly List<IConnectionMultiplexer> _createdConnections = new();
-		private readonly List<Action<IConnectionMultiplexer>> _connectionCallbacks = new();
+		private readonly Lock _lockObject = new();
+		private readonly List<IConnectionMultiplexer> _createdConnections = [];
+		private readonly List<Action<IConnectionMultiplexer>> _connectionCallbacks = [];
 		private readonly ILogger? _logger;
 
 		/// <summary>
