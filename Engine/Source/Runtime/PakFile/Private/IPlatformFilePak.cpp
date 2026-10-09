@@ -6105,6 +6105,15 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 	FIoStatus IoStoreSuccess = FIoStatus::Unknown;
 	if (LowerLevel->FileExists(InPakFilename))
 	{
+		if (FIoStatus ContainerPatchStatus; MountContainerPatch(MountArgs, ContainerPatchStatus, OutPakListEntry))
+		{
+			if (OutIoMountStatus)
+			{
+				*OutIoMountStatus = ContainerPatchStatus;
+			}
+			return ContainerPatchStatus.IsOk();
+		}
+
 		TRefCountPtr<FPakFile> Pak = MakeRefCount<FPakFile>(LowerLevel, InPakFilename, bSigned, bLoadIndex);
 		if (Pak.GetReference()->IsValid())
 		{
@@ -6363,6 +6372,144 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 	}
 
 	return bPakSuccess && IoStoreSuccess.IsOk();
+}
+
+bool FPakPlatformFile::MountContainerPatch(const FPakMountArgs& MountArgs, FIoStatus& OutStatus, FPakListEntry* OutPakListEntry)
+{
+	const TCHAR* FilePath = MountArgs.PakFilename;
+	if (!IoDispatcherFileBackend.IsValid() || !FStringView(FilePath).EndsWith(TEXTVIEW("_P.utoc"), ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+
+	if (LowerLevel->FileExists(*FPaths::ChangeExtension(FilePath, TEXT(".pak"))))
+	{
+		return false;
+	}
+
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
+
+	uint32 ChunkVersionNumber = 1;
+	{
+		const FString Filename(FilePath);
+		const int32 VersionEndIndex = Filename.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+		if (VersionEndIndex > 0)
+		{
+			const int32 VersionStartIndex = Filename.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromEnd, VersionEndIndex - 1);
+			if (VersionStartIndex != INDEX_NONE)
+			{
+				const FString VersionString = Filename.Mid(VersionStartIndex + 1, VersionEndIndex - VersionStartIndex - 1);
+				if (VersionString.IsNumeric() && FCString::Atoi(*VersionString) >= 1)
+				{
+					ChunkVersionNumber = uint32(FCString::Atoi(*VersionString)) + 1;
+				}
+			}
+		}
+	}
+	const uint32 PakOrder = MountArgs.PakOrder + 100 * ChunkVersionNumber;
+
+	auto MountFailed = [FilePath, &OutStatus](const FIoStatus& Status)
+	{
+		UE_LOGF(LogPakFile, Warning, "Failed to mount IoStore container TOC patch \"%ls\" [%ls]", FilePath, *Status.ToString());
+		FCoreDelegates::PakFileMountFailedDelegate.Broadcast(FilePath);
+		OutStatus = Status;
+		return true;
+	};
+
+	TIoStatusOr<FIoStoreTocHeader> MaybeHeader = UE::IoStore::TryReadIoContainerTocHeader(FilePath);
+	if (MaybeHeader.IsOk() == false)
+	{
+		return MountFailed(MaybeHeader.Status());
+	}
+
+	const FIoStoreTocHeader& Header = MaybeHeader.ValueOrDie();
+	if (EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Patch) == false)
+	{
+		return MountFailed(FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("'") << FilePath << TEXT("' is not a patch container"));
+	}
+
+	FAES::FAESKey EncryptionKey;
+	if (EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Encrypted)
+		&& UE::FEncryptionKeyManager::Get().TryGetKey(Header.EncryptionKeyGuid, EncryptionKey) == false)
+	{
+		if (Header.EncryptionKeyGuid.IsValid() == false)
+		{
+			if (FCoreDelegates::GetPakEncryptionKeyDelegate().IsBound())
+			{
+				FCoreDelegates::GetPakEncryptionKeyDelegate().Execute(EncryptionKey.Key);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogPakFile, Display, "Deferring mount of IoStore container TOC patch \"%ls\" until encryption key '%ls' becomes available",
+				FilePath, *Header.EncryptionKeyGuid.ToString());
+
+			FPakListDeferredEntry& Entry = PendingEncryptedPakFiles.AddDefaulted_GetRef();
+			Entry.Filename				= FilePath;
+			Entry.Path					= MountArgs.Path;
+			Entry.ReadOrder				= MountArgs.PakOrder;
+			Entry.EncryptionKeyGuid		= Header.EncryptionKeyGuid;
+			Entry.PakchunkIndex			= GetPakchunkIndexFromPakFile(FilePath);
+			Entry.MountOptions			= MountArgs.MountOptions;
+			Entry.bLoadIndex			= MountArgs.bLoadIndex;
+
+			OutStatus = FIoStatus(EIoErrorCode::PendingEncryptionKey, TEXT("Encryption key not available"));
+			return true;
+		}
+	}
+
+	UE::IoStore::ETocMountOptions TocMountOptions = UE::IoStore::ETocMountOptions::None;
+	if (EnumHasAnyFlags(MountArgs.MountOptions.MountFlags, FPakMountOptions::EMountFlags::WithSoftReferences))
+	{
+		TocMountOptions |= UE::IoStore::ETocMountOptions::WithSoftReferences;
+	}
+
+	FIoDispatcherInternal::MountContainerMeta(FilePath);
+
+	TIoStatusOr<FIoContainerHeader> MaybeContainerHeader = IoDispatcherFileBackend->Mount(
+		FilePath, PakOrder, Header.EncryptionKeyGuid, EncryptionKey, TocMountOptions);
+
+	if (MaybeContainerHeader.IsOk() == false)
+	{
+		return MountFailed(MaybeContainerHeader.Status());
+	}
+
+	TRefCountPtr<FPakFile> PakFile = MakeRefCount<FPakFile>(FilePath, MakeUnique<FIoContainerHeader>(MaybeContainerHeader.ConsumeValueOrDie()));
+	if (MountArgs.Path != nullptr)
+	{
+		PakFile->SetMountPoint(MountArgs.Path);
+	}
+	PackageStoreBackend->Mount(PakFile->IoContainerHeader.Get(), PakOrder);
+
+	{
+		UE::TScopeLock ScopedLock(PakListCritical);
+		FPakListEntry Entry;
+		Entry.ReadOrder	= PakOrder;
+		Entry.PakFile	= PakFile;
+
+		PakFile->SetIsMounted(true);
+		PakFiles.Add(Entry);
+#if !UE_BUILD_SHIPPING
+		bProcessHasEverMountedAPakFile.store(true, std::memory_order_relaxed);
+#endif
+		PakFiles.StableSort();
+
+		if (OutPakListEntry)
+		{
+			*OutPakListEntry = MoveTemp(Entry);
+		}
+	}
+
+	if (FCoreInternalDelegates::GetOnPakMountOperation().IsBound())
+	{
+		FCoreInternalDelegates::GetOnPakMountOperation().Broadcast(EMountOperation::Mount, FilePath, PakOrder);
+	}
+	FCoreDelegates::GetOnPakFileMounted2().Broadcast(*PakFile);
+
+	UE_LOGF(LogPakFile, Display, "Mounted IoStore container TOC patch \"%ls\"", FilePath);
+	OutStatus = FIoStatus::Ok;
+
+	return true;
 }
 
 bool FPakPlatformFile::Unmount(const TCHAR* InPakFilename)

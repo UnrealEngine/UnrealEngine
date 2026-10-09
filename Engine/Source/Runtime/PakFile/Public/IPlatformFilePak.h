@@ -1113,6 +1113,15 @@ public:
 	PAKFILE_API FPakFile(IPlatformFile* LowerLevel, const TCHAR* Filename, bool bIsSigned, bool bLoadIndex = true);
 
 	/**
+	 * Creates a pak file without a backing .pak file for an I/O store container that is mounted on its own,
+	 * i.e. a container TOC patch. The pak file holds no entries.
+	 *
+	 * @param Filename				Pak filename the container is mounted for.
+	 * @param InIoContainerHeader	Header of the mounted container.
+	 */
+	PAKFILE_API FPakFile(const TCHAR* Filename, TUniquePtr<FIoContainerHeader> InIoContainerHeader);
+
+	/**
 	 * Creates a pak file using the supplied archive.
 	 *
 	 * @param Archive	Pointer to the archive which contains the pak file data.
@@ -2245,6 +2254,16 @@ class FPakPlatformFile : public IPlatformFile
 	 * @return whether the pak file is installed
 	 */
 	PAKFILE_API static bool IsPakFileInstalled(const FString& InFilename);
+
+	/**
+	 * Mounts an I/O store container TOC patch (_P.utoc) on its own, without a .pak file.
+	 *
+	 * @param MountArgs			mount arguments, where PakFilename is the path to the container TOC patch
+	 * @param OutStatus			Status of the iostore mount, only set when the file is a container TOC patch
+	 * @param OutPakListEntry	for internal use
+	 * @return true if the file is a container TOC patch and was handled, false if it should be mounted as a regular pak file
+	 */
+	bool MountContainerPatch(const FPakMountArgs& MountArgs, FIoStatus& OutStatus, FPakListEntry* OutPakListEntry);
 
 public:
 

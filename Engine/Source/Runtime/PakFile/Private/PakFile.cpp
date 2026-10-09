@@ -174,6 +174,35 @@ FPakFile::FPakFile(IPlatformFile* LowerLevel, const TCHAR* Filename, bool bIsSig
 	}
 }
 
+FPakFile::FPakFile(const TCHAR* Filename, TUniquePtr<FIoContainerHeader> InIoContainerHeader)
+	: PakFilename(Filename)
+	, PakFilenameName(Filename)
+	, PathHashSeed(0)
+	, NumEntries(0)
+	, CachedTotalSize(0)
+	, bSigned(false)
+	, bIsValid(true)
+	, bHasPathHashIndex(false)
+	, bHasFullDirectoryIndex(false)
+#if ENABLE_PAKFILE_RUNTIME_PRUNING
+	, bWillPruneDirectoryIndex(false)
+	, bNeedsLegacyPruning(false)
+#endif
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	, bUseDirectoryTree(false)
+#endif
+	, PakchunkIndex(GetPakchunkIndexFromPakFile(Filename))
+	, MappedFileHandle(nullptr)
+	, CacheType(FPakFile::ECacheType::Shared)
+	, CacheIndex(-1)
+	, UnderlyingCacheTrimDisabled(false)
+	, bIsMounted(false)
+	, IoContainerHeader(MoveTemp(InIoContainerHeader))
+{
+	MountPoint = FPaths::GetPath(PakFilename);
+	MakeDirectoryFromPath(MountPoint);
+}
+
 #if WITH_EDITOR
 FPakFile::FPakFile(FArchive* Archive)
 	: PathHashSeed(0)
