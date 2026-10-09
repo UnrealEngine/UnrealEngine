@@ -129,6 +129,14 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 #if WITH_EDITOR
 		if (Ar.IsSaving() && Ar.IsCooking() && Ar.CookingTarget() != nullptr && RuntimeDataStruct.IsValid())
 		{
+			// Remove splat data for platforms that don't render (eg: servers)
+			if (!Ar.CookingTarget()->AllowAudioVisualData())
+			{
+				FSharedStruct EmptyData = FSharedStruct::Make(RuntimeStructType, nullptr);
+				EmptyData.Get<FGaussianSplatFormat>().Serialize(Ar, 0, GetSHDimension());
+				return;
+			}
+
 			const int32 PlatformMinLOD = FMath::Max(MinLOD.GetValueForPlatform(FName(*Ar.CookingTarget()->IniPlatformName())), 0);
 			if (PlatformMinLOD > 0)
 			{

@@ -97,10 +97,10 @@ struct FGaussianSplatFormatQuantized : public FGaussianSplatFormat
 	void Build(const FGaussianSplatFormatFloat& FloatData, int32 NumSplats, int32 SHDimension);
 #endif
 
-	FVector3f PositionScaleBias[2];
-	FVector3f ScaleScaleBias[2];
-	FVector4f ColorScaleBias[2];
-	FVector3f SHScaleBias[2];
+	FVector3f PositionScaleBias[2] = { FVector3f::ZeroVector, FVector3f::ZeroVector };
+	FVector3f ScaleScaleBias[2] = { FVector3f::ZeroVector, FVector3f::ZeroVector };
+	FVector4f ColorScaleBias[2] = { FVector4f::Zero(), FVector4f::Zero() };
+	FVector3f SHScaleBias[2] = { FVector3f::ZeroVector, FVector3f::ZeroVector };
 	TArray<uint32> Data;
 };
 
