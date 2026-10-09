@@ -2,7 +2,12 @@
 
 #include "LiveCodingToolset.h"
 
+#include "Editor.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
+#include "Subsystems/SubsystemCollection.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #if WITH_LIVE_CODING
 #include "Async/Async.h"
@@ -17,6 +22,28 @@
 #endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveCodingToolset, Log, All);
+
+static bool bEnableLiveCodingToolset = true;
+
+static void OnEnableLiveCodingToolsetChanged(IConsoleVariable* Variable)
+{
+	if (GEditor == nullptr)
+	{
+		return;
+	}
+
+	if (ULiveCodingToolset* Toolset = GEditor->GetEditorSubsystem<ULiveCodingToolset>())
+	{
+		Toolset->SetToolsetEnabled(Variable->GetBool());
+	}
+}
+
+static FAutoConsoleVariableRef CVarEnableLiveCodingToolset(
+	TEXT("LiveCodingToolset.Enable"),
+	bEnableLiveCodingToolset,
+	TEXT("Enable or disable LiveCodingToolset registration. When disabled, its tools will not appear in the MCP tool list."),
+	FConsoleVariableDelegate::CreateStatic(&OnEnableLiveCodingToolsetChanged),
+	ECVF_Default);
 
 #if WITH_LIVE_CODING
 namespace
@@ -103,6 +130,37 @@ namespace
 	constexpr float CompileTimeoutSeconds = 1800.0f;
 }
 #endif // WITH_LIVE_CODING
+
+void ULiveCodingToolset::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	// Ensure UToolsetRegistrySubsystem is initialized before we call RegisterToolsetClass.
+	// RegisterToolsetClass silently no-ops if the registry subsystem is not yet ready.
+	Collection.InitializeDependency<UToolsetRegistrySubsystem>();
+	SetToolsetEnabled(bEnableLiveCodingToolset);
+}
+
+void ULiveCodingToolset::Deinitialize()
+{
+	SetToolsetEnabled(false);
+	Super::Deinitialize();
+}
+
+void ULiveCodingToolset::SetToolsetEnabled(bool bEnabled)
+{
+	// RegisterToolsetClass returns void and can bail without registering, so assuming success
+	// here would latch the flag on and stop the guard below ever retrying.
+	if (bEnabled && !bToolsetRegistered)
+	{
+		UToolsetRegistry::RegisterToolsetClass(ULiveCodingToolset::StaticClass());
+		bToolsetRegistered = UToolsetRegistry::IsToolsetClassRegistered(ULiveCodingToolset::StaticClass());
+	}
+	else if (!bEnabled && bToolsetRegistered)
+	{
+		UToolsetRegistry::UnregisterToolsetClass(ULiveCodingToolset::StaticClass());
+		bToolsetRegistered = UToolsetRegistry::IsToolsetClassRegistered(ULiveCodingToolset::StaticClass());
+	}
+}
 
 bool ULiveCodingToolset::IsLiveCodingReady()
 {

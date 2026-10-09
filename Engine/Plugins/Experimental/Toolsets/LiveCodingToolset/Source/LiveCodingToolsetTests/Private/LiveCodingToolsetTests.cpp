@@ -4,7 +4,6 @@
 
 #include "Editor.h"
 #include "LiveCodingToolset.h"
-#include "LiveCodingToolsetSubsystem.h"
 #include "AsyncFunctionResult/AsyncFunctionResultString.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "UObject/StrongObjectPtr.h"
@@ -13,13 +12,13 @@ TEST_CLASS(LiveCodingToolsetTest, "AIAssistant.Toolsets.LiveCodingToolset")
 {
 	TEST_METHOD(Subsystem_IsAvailable)
 	{
-		ULiveCodingToolsetSubsystem* Subsystem = GEditor->GetEditorSubsystem<ULiveCodingToolsetSubsystem>();
+		ULiveCodingToolset* Subsystem = GEditor->GetEditorSubsystem<ULiveCodingToolset>();
 		ASSERT_THAT(IsNotNull(Subsystem));
 	}
 
 	TEST_METHOD(Subsystem_RegistersToolsetByDefault)
 	{
-		// The subsystem registers ULiveCodingToolset in Initialize when the
+		// The subsystem registers itself in Initialize when the
 		// LiveCodingToolset.Enable CVar is true (the default).
 		ASSERT_THAT(IsTrue(UToolsetRegistry::IsToolsetClassRegistered(ULiveCodingToolset::StaticClass())));
 	}
