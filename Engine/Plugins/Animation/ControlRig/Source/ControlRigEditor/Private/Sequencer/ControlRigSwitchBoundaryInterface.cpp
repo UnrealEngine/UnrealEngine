@@ -418,8 +418,22 @@ void FSpaceSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwitchBou
 		}
 	}
 
+	// Wind the control's rotation channels over the touched range.
+	bool bWound = false;
+	if (FRigControlElement* ControlElement = Section->GetControlRig()->FindControl(InBoundary.ControlName))
+	{
+		const int32 RotationOffset = FControlRigSpaceChannelHelpers::GetRotationChannelOffset(Section->GetControlRig()->GetHierarchy()->GetControlType(ControlElement));
+		if (RotationOffset != INDEX_NONE && FloatChannels.Num() >= RotationOffset + 3)
+		{
+			const TArray<FMovieSceneFloatChannel*> FloatRotation = { FloatChannels[RotationOffset], FloatChannels[RotationOffset + 1], FloatChannels[RotationOffset + 2] };
+			const FFrameNumber Lo = FMath::Min3(InDragStartFrame, InOldFrame, InNewFrame) - 1;
+			const FFrameNumber Hi = FMath::Max3(InDragStartFrame, InOldFrame, InNewFrame);
+			bWound = WindSwitchBoundaryRotation(Section, FloatRotation, TArray<FMovieSceneDoubleChannel*>(), Lo, Hi);
+		}
+	}
+
 	// Re-solve tangents on every channel we rewrote (deferred/boundary re-keys in modes 1/2/3, and the mode 2/3 hold key).
-	if (DeferredSweptFrames.Num() > 0 || Scratch)
+	if (DeferredSweptFrames.Num() > 0 || Scratch || bWound)
 	{
 		for (FMovieSceneFloatChannel* Channel : FloatChannels) { if (Channel) { Channel->AutoSetTangents(); } }
 		for (FMovieSceneDoubleChannel* Channel : DoubleChannels) { if (Channel) { Channel->AutoSetTangents(); } }

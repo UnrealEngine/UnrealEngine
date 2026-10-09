@@ -5,6 +5,7 @@
 #include "Animation/AnimationSettings.h"
 #include "MovieSceneToolsModule.h"
 #include "MovieScene.h"
+#include "Sequencer/SequencerSwitchBoundaryTracker.h"
 #include "Layout/Margin.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
@@ -6776,6 +6777,7 @@ bool MovieSceneToolHelpers::AddTransformKeys(
 		WithinRange.SetUpperBoundValue(EndTime);
 		TArray<FFrameNumber> KeyTimes;
 		TArray<FKeyHandle> KeyHandles;
+		const bool bSkipOneTickPairs = IsSwitchBoundaryTickShorterThanFrame(InTransformSection);
 		for (int32 ChannelIndex  =  3; ChannelIndex <=5;  ++ChannelIndex)
 		{
 			KeyTimes.SetNum(0);
@@ -6786,6 +6788,11 @@ bool MovieSceneToolHelpers::AddTransformKeys(
 				ChannelData.GetKeys(WithinRange, &KeyTimes, &KeyHandles);
 				for (int32 KeyIndex = 0; KeyIndex < KeyTimes.Num() - 1; ++KeyIndex)
 				{
+					// Skip winding a key that is only 1 tick after the previous one (start fresh there).
+					if (bSkipOneTickPairs && (KeyTimes[KeyIndex + 1] - KeyTimes[KeyIndex]).Value <= 1)
+					{
+						continue;
+					}
 					const int32 ValueIndex = ChannelData.GetIndex(KeyHandles[KeyIndex]);
 					const int32 NextValueIndex = ChannelData.GetIndex(KeyHandles[KeyIndex + 1]);
 

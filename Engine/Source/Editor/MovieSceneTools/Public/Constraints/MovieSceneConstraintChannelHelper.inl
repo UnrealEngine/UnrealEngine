@@ -10,6 +10,7 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "MovieSceneFwd.h"
 #include "MovieSceneSection.h"
+#include "Sequencer/SequencerSwitchBoundaryTracker.h"
 #include "Algo/Unique.h"
 #include "Containers/SortedMap.h"
 #include "KeyParams.h"
@@ -882,6 +883,7 @@ namespace UE::MovieScene::TangentCompensation
 		{
 			return false;
 		}
+		const bool bSkipOneTickPairs = IsSwitchBoundaryTickShorterThanFrame(Section);
 
 		const TArrayView<ChannelType*> Channels = Section->GetChannelProxy().template GetChannels<ChannelType>();
 		if (!Channels.IsValidIndex(RotationChannelIndex) || !Channels.IsValidIndex(RotationChannelIndex + 2))
@@ -984,7 +986,8 @@ namespace UE::MovieScene::TangentCompensation
 						ChannelValueType& Value = Values[KeyIdx];
 						const TArrayView<const FFrameNumber> ChannelTimes = ChannelData.GetTimes();
 						const int32 PredKeyIdx = Algo::LowerBound(ChannelTimes, Time) - 1;
-						if (ChannelTimes.IsValidIndex(PredKeyIdx))
+						// Skip a predecessor only 1 tick away (start fresh there).
+						if (ChannelTimes.IsValidIndex(PredKeyIdx) && (!bSkipOneTickPairs || (Time - ChannelTimes[PredKeyIdx]).Value > 1))
 						{
 							FMath::WindRelativeAnglesDegrees(Values[PredKeyIdx].Value, Value.Value);
 						}
@@ -1065,7 +1068,8 @@ namespace UE::MovieScene::TangentCompensation
 				{
 					const TArrayView<const FFrameNumber> ChannelTimes = ChannelData.GetTimes();
 					const int32 PredKeyIdx = Algo::LowerBound(ChannelTimes, Time) - 1;
-					if (ChannelTimes.IsValidIndex(PredKeyIdx))
+					// Skip a predecessor only 1 tick away (start fresh there).
+					if (ChannelTimes.IsValidIndex(PredKeyIdx) && (!bSkipOneTickPairs || (Time - ChannelTimes[PredKeyIdx]).Value > 1))
 					{
 						FMath::WindRelativeAnglesDegrees(Values[PredKeyIdx].Value, Value.Value);
 					}

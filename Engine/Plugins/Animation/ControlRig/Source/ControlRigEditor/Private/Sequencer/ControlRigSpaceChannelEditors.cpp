@@ -2,6 +2,7 @@
 
 #include "ControlRigSpaceChannelEditors.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.inl"
+#include "Sequencer/SequencerSwitchBoundaryTracker.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneSequenceEditor.h"
 #include "MovieSceneEventUtils.h"
@@ -204,6 +205,36 @@ static TTuple<FRigControlElement*, FChannelMapInfo*, int32, int32> GetControlAnd
 	}
 
 	return TTuple<FRigControlElement*, FChannelMapInfo*, int32, int32>(ControlElement, pChannelIndex, NumChannels,ChannelIndex);
+}
+
+// Wind the control's rotation channels over [InLo, InHi] and re-solve auto tangents if any value changed.
+static void WindControlRotation(UControlRig* ControlRig, UMovieSceneControlRigParameterSection* ControlRigSection, FName ControlName, FFrameNumber InLo, FFrameNumber InHi)
+{
+	FChannelMapInfo* pChannelIndex = nullptr;
+	FRigControlElement* ControlElement = nullptr;
+	int32 NumChannels = 0;
+	int32 ChannelIndex = 0;
+	Tie(ControlElement, pChannelIndex, NumChannels, ChannelIndex) = GetControlAndChannelInfos(ControlRig, ControlRigSection, ControlName);
+	if (!ControlElement || NumChannels == 0)
+	{
+		return;
+	}
+
+	const int32 RotationOffset = FControlRigSpaceChannelHelpers::GetRotationChannelOffset(ControlRig->GetHierarchy()->GetControlType(ControlElement));
+	const TArrayView<FMovieSceneFloatChannel*> FloatChannels = ControlRigSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+	if (RotationOffset == INDEX_NONE || !FloatChannels.IsValidIndex(ChannelIndex + RotationOffset + 2))
+	{
+		return;
+	}
+
+	const TArray<FMovieSceneFloatChannel*> Rotation = { FloatChannels[ChannelIndex + RotationOffset], FloatChannels[ChannelIndex + RotationOffset + 1], FloatChannels[ChannelIndex + RotationOffset + 2] };
+	if (WindSwitchBoundaryRotation(ControlRigSection, Rotation, TArray<FMovieSceneDoubleChannel*>(), InLo, InHi))
+	{
+		for (FMovieSceneFloatChannel* Channel : Rotation)
+		{
+			Channel->AutoSetTangents();
+		}
+	}
 }
 
 /*
@@ -545,6 +576,10 @@ FKeyHandle FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(
 				FramesIndex++;
 			}
 		}
+
+		// Wind rotation over the new-space frames.
+		WindControlRotation(ControlRig, ControlRigSection, ControlKey.Name, Time, Frames.Last());
+
 		Channel->FindSpaceIntervals();
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 
@@ -822,6 +857,16 @@ void FControlRigSpaceChannelHelpers::RecompensateFramesIntoSpace(
 			UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(WorldTransform, ControlRig, ControlElement, Context);
 		}
 	}
+
+	// Wind the re-keyed frames' rotation against their neighbours.
+	FFrameNumber Lo = Frames[0];
+	FFrameNumber Hi = Frames[0];
+	for (const FFrameNumber& Frame : Frames)
+	{
+		Lo = FMath::Min(Lo, Frame);
+		Hi = FMath::Max(Hi, Frame);
+	}
+	WindControlRotation(ControlRig, Section, ControlName, Lo, Hi);
 }
 
 void FControlRigSpaceChannelHelpers::DeleteTransformKeysAtThisTime(UControlRig* ControlRig, UMovieSceneControlRigParameterSection* Section, FName ControlName, FFrameNumber Time)
