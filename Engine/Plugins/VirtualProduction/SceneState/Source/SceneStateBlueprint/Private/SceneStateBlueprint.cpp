@@ -10,8 +10,10 @@
 #include "Nodes/SceneStateMachineStateNode.h"
 #include "Nodes/SceneStateMachineTaskNode.h"
 #include "PropertyBindingDataView.h"
+#include "SceneStateBinding.h"
 #include "SceneStateBindingDesc.h"
 #include "SceneStateBindingFunction.h"
+#include "SceneStateBindingReference.h"
 #include "SceneStateBindingUtils.h"
 #include "SceneStateBlueprintBindingUtils.h"
 #include "SceneStateBlueprintDelegates.h"
@@ -22,6 +24,8 @@
 #include "SceneStateVersion.h"
 #include "Tasks/SceneStateTaskMetadata.h"
 #include "UObject/UObjectIterator.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SceneStateBlueprint)
 
 #define LOCTEXT_NAMESPACE "SceneStateBlueprint"
 

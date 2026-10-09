@@ -3,12 +3,15 @@
 #include "Item/MetaHumanDefaultGroomPipeline.h"
 
 #include "MetaHumanDefaultPipelineLog.h"
+#include "MetaHumanGeneratedAssetMetadata.h"
 
 #include "Engine/Texture.h"
 #include "Logging/StructuredLog.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "StructUtils/PropertyBag.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDefaultGroomPipeline)
 
 namespace UE::MetaHuman::DefaultGroomPipeline::Private
 {

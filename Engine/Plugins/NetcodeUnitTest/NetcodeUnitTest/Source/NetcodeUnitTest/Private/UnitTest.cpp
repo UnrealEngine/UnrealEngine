@@ -16,6 +16,7 @@
 #include "UI/SLogWidget.h"
 #include "UI/SLogWindow.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UnitTest)
 
 FUnitTestEnvironment* UUnitTest::UnitEnv = nullptr;
 FUnitTestEnvironment* UUnitTest::NullUnitEnv = nullptr;
@@ -666,4 +667,3 @@ void UUnitTest::LogComplete()
 		UNIT_ASSERT(false);
 	}
 }
-

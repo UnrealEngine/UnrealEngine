@@ -3,6 +3,9 @@
 #include "MetaHumanDefaultPipelineUEFN.h"
 
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanGeneratedAssetMetadata.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDefaultPipelineUEFN)
 
 #if WITH_EDITOR
 

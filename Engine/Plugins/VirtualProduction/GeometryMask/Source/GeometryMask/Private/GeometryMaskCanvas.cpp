@@ -11,6 +11,9 @@
 #include "GeometryMaskModule.h"
 #include "GeometryMaskWriter.h"
 #include "IGeometryMaskWriteInterface.h"
+#include "UObject/WeakInterfacePtr.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryMaskCanvas)
 
 const FName UGeometryMaskCanvas::ApplyBlurPropertyName = GET_MEMBER_NAME_CHECKED(UGeometryMaskCanvas, bApplyBlur);
 const FName UGeometryMaskCanvas::BlurStrengthPropertyName = GET_MEMBER_NAME_CHECKED(UGeometryMaskCanvas, BlurStrength);

@@ -5,6 +5,7 @@
 #include "MetaHumanCrowdMaterialEditorUtils.h"
 #include "MetaHumanCrowdSkeletonPickerDialog.h"
 #include "MetaHumanCrowdTypes.h"
+#include "MetaHumanGeneratedAssetMetadata.h"
 #include "MetaHumanPipelineBuiltDataCollection.h"
 
 #include "Item/MetaHumanCrowdCharacterEditorPipeline.h"
@@ -50,6 +51,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameters.h"
 #include "AnimationUtils.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCrowdEditorPipelineLocals)
 
 namespace UE::MetaHuman::CrowdEditorPipelinePrivate
 {

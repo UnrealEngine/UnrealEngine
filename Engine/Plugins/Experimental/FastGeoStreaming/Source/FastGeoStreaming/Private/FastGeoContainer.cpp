@@ -41,6 +41,8 @@
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartition.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FastGeoContainer)
+
 namespace FastGeo::Private
 {
 	static int32 GAsyncRenderStateTaskParallelWorkerCount = 1;

@@ -15,6 +15,7 @@
 #include "Playable/AvaPlayableGroupAssetUserData.h"
 #include "Playable/AvaPlayableGroupManager.h"
 #include "Playable/AvaPlayableSettings.h"
+#include "Playable/IAvaPlayableVisibilityConstraint.h"
 #include "Playable/PlayableGroups/AvaGameInstancePlayableGroup.h"
 #include "Playable/PlayableGroups/AvaGameViewportPlayableGroup.h"
 #include "Playable/PlayableGroups/AvaRemoteProxyPlayableGroup.h"
@@ -24,6 +25,9 @@
 #include "Playback/IAvaPlaybackServer.h"
 #include "SceneView.h"
 #include "UObject/Package.h"
+#include "UObject/WeakInterfacePtr.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AvaPlayableGroup)
 
 #define LOCTEXT_NAMESPACE "AvaPlayableGroup"
 

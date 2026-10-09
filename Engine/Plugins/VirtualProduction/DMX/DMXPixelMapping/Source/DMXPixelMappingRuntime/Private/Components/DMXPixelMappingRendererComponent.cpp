@@ -31,6 +31,8 @@
 #include "LevelEditor.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMXPixelMappingRendererComponent)
+
 DECLARE_CYCLE_STAT(TEXT("PixelMapping Render"), STAT_DMXPixelMappingRender, STATGROUP_DMX);
 DECLARE_CYCLE_STAT(TEXT("PixelMapping SendDMX"), STAT_DMXPixelMappingSendDMX, STATGROUP_DMX);
 DECLARE_CYCLE_STAT(TEXT("PixelMapping RenderInputTexture"), STAT_DMXPixelMappingRenderInputTexture, STATGROUP_DMX);

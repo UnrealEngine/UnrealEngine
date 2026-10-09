@@ -8,7 +8,12 @@
 #include "Features/IModularFeatures.h"
 #include "ILiveLinkClient.h"
 #include "PixelStreamingVCamLog.h"
+#include "LiveLink/LiveLinkManager.h"
 #include "LiveLink/VCamPixelStreamingLiveLink.h"
+#include "Networking/SignalingServerLifecycle.h"
+#include "Notifications/MissingSignallingServerNotifier.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VCamPixelStreamingSubsystem)
 
 UVCamPixelStreamingSubsystem* UVCamPixelStreamingSubsystem::Get()
 {

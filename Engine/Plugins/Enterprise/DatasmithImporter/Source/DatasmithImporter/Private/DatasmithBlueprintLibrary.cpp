@@ -4,6 +4,7 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "DatasmithImporterHelper.h"
+#include "DatasmithImportContext.h"
 #include "DatasmithImportFactory.h"
 #include "DatasmithImportOptions.h"
 #include "DatasmithSceneActor.h"
@@ -48,6 +49,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithBlueprintLibrary)
 
 #define LOCTEXT_NAMESPACE "DatasmithBlueprintLibrary"
 

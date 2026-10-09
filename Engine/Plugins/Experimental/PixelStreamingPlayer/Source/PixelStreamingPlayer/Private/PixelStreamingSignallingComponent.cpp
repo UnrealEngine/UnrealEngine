@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PixelStreamingSignallingComponent.h"
+#include "IPixelStreamingSignallingConnection.h"
 #include "PixelStreamingSignallingConnection.h"
 #include "WebSocketsModule.h"
 #include "PixelStreamingPlayerPrivate.h"
@@ -167,3 +168,5 @@ void UPixelStreamingSignallingComponent::AsyncRequestStreamerList(const TFunctio
 	OnStreamerListCallback = Callback;
 	SignallingConnection->RequestStreamerList();
 }
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreamingSignallingComponent)

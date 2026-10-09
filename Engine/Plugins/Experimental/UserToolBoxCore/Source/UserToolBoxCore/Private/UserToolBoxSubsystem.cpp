@@ -2,6 +2,7 @@
 
 
 #include "UserToolBoxSubsystem.h"
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "UTBBaseTab.h"
 #include "ToolMenus.h"
@@ -35,6 +36,9 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "HAL/FileManager.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UserToolBoxSubsystem)
+
 class IMainFrameModule;
 EAssetTypeCategories::Type UUserToolboxSubsystem::AssetCategory=EAssetTypeCategories::Basic;
 

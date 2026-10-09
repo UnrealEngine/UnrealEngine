@@ -21,6 +21,8 @@
 #include "AsyncFunctionResult/AsyncFunctionResultJsonConverter.h"
 #include "AsyncFunctionResultLog.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncFunctionResult)
+
 DEFINE_LOG_CATEGORY(LogAsyncFunctionResult);
 
 FString UAsyncFunctionResult::ValuePropertyName = TEXT("Value");

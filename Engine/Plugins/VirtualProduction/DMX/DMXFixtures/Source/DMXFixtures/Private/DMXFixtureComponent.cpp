@@ -10,6 +10,8 @@
 #include "Engine/Texture2D.h"
 #include "Rendering/Texture2DResource.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMXFixtureComponent)
+
 
 UDMXFixtureComponent::UDMXFixtureComponent()
 {

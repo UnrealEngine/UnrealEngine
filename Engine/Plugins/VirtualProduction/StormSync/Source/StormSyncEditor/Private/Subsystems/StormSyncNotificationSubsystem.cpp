@@ -4,12 +4,15 @@
 
 #include "Async/Async.h"
 #include "Editor.h"
+#include "Logging/MessageLog.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 #include "Slate/SStormSyncProgressBarNotification.h"
 #include "StormSyncCoreDelegates.h"
 #include "StormSyncEditorLog.h"
 #include "StormSyncTransportMessages.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(StormSyncNotificationSubsystem)
 
 #define LOCTEXT_NAMESPACE "StormSyncNotificationSubsystem"
 

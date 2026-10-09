@@ -13,6 +13,7 @@
 #include "Engine/StaticMesh.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "HairCardGenStrandFilter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
@@ -23,6 +24,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(HairCardGeneratorPluginSettings)
 
 #define LOCTEXT_NAMESPACE "HairCardPluginSettings"
 

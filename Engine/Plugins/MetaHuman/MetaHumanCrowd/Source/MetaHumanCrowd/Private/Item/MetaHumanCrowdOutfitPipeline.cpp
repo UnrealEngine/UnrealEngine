@@ -11,6 +11,9 @@
 #include "MetaHumanWardrobeItem.h"
 
 #include "Logging/StructuredLog.h"
+#include "MeshDescription.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCrowdOutfitPipeline)
 
 UMetaHumanCrowdOutfitPipeline::UMetaHumanCrowdOutfitPipeline()
 {

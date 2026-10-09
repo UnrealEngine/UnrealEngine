@@ -13,6 +13,9 @@
 #include "UObject/ObjectSaveContext.h"
 #include "MetaHumanCharacterPalette.h"
 #include "MetaHumanItemEditorPipeline.h"
+#include "MeshDescription.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCrowdGroomPipeline)
 
 UMetaHumanCrowdGroomPipeline::UMetaHumanCrowdGroomPipeline()
 {

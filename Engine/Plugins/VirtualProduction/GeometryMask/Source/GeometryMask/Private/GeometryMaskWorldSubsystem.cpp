@@ -11,6 +11,9 @@
 #include "GeometryMaskSVE.h"
 #include "IGeometryMaskClient.h"
 #include "SceneViewExtension.h"
+#include "UObject/WeakInterfacePtr.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryMaskWorldSubsystem)
 
 void UGeometryMaskWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {

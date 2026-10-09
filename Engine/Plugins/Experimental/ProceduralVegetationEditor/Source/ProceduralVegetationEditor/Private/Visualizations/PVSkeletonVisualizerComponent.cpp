@@ -11,6 +11,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 
 #include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
 #include "Engine/StaticMesh.h"
@@ -20,6 +21,7 @@
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVTreeFacade.h"
 
+#include "Helpers/PVSkeletonVisualizerHelpers.h"
 #include "Helpers/PVUtilities.h"
 
 #include "UObject/ConstructorHelpers.h"
@@ -341,3 +343,5 @@ TArray<FLinearColor> UPVSkeletonVisualizerComponent::GetVisualizationColors() co
 
 	return PointColors;
 }
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PVSkeletonVisualizerComponent)

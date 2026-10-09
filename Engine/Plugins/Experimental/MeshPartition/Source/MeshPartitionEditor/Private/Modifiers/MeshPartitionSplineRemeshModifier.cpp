@@ -2,6 +2,7 @@
 
 #include "Modifiers/MeshPartitionSplineRemeshModifier.h"
 #include "Modifiers/MeshPartitionSplineCachedData.h"
+#include "Modifiers/MeshPartitionSplineDelegateHelper.h"
 #include "Components/SplineComponent.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "CompGeom/PolygonTriangulation.h"
@@ -16,6 +17,8 @@
 #include "Ops/MeshPartitionRemeshOp.h"
 #include "Ops/MeshPartitionTessellateOp.h"
 #include "DynamicMesh/MeshNormals.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPartitionSplineRemeshModifier)
 
 namespace UE::MeshPartition
 {

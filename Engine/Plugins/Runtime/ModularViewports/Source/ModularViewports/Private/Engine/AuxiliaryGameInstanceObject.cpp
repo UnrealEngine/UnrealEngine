@@ -2,7 +2,10 @@
 
 #include "Engine/AuxiliaryGameInstanceObject.h"
 
+#include "Engine/AuxiliaryGameInstance.h"
 #include "UObject/Package.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AuxiliaryGameInstanceObject)
 
 UAuxiliaryGameInstance* UAuxiliaryGameInstance::Make(const TSoftObjectPtr<UWorld>& Asset)
 {

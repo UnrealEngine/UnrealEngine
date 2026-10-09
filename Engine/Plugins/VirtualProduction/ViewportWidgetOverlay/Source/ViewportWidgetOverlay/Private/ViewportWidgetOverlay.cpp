@@ -11,6 +11,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Materials/MaterialInterface.h"
 #include "RHI.h"
+#include "SceneViewExtensionContext.h"
 #include "Slate/SceneViewport.h"
 #include "Slate/WidgetRenderer.h"
 #include "UObject/ConstructorHelpers.h"
@@ -22,6 +23,8 @@
 #include "Modules/ModuleManager.h"
 #include "SLevelViewport.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ViewportWidgetOverlay)
 
 #define LOCTEXT_NAMESPACE "VPFullScreenUserWidget"
 

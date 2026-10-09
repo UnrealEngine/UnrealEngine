@@ -4,11 +4,14 @@
 
 #include "Item/MetaHumanGroomPipeline.h"
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
+#include "MetaHumanGeneratedAssetMetadata.h"
 #include "MetaHumanInstance.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
 
 #include "Algo/Transform.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDefaultPipelineBase)
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineBase"
 

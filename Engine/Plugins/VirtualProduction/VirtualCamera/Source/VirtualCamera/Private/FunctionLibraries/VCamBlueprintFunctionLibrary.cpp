@@ -14,6 +14,8 @@
 #include "GameFramework/PlayerController.h"
 #include "LevelSequence.h"
 #include "Misc/ExpressionParserTypes.h"
+#include "Misc/FrameRate.h"
+#include "Misc/Timecode.h"
 #include "MovieScene.h"
 #include "MovieSceneSequencePlayer.h"
 #include "Slate/SceneViewport.h"
@@ -40,6 +42,8 @@
 #include "TakePreset.h"
 #include "VPUtilitiesEditorBlueprintLibrary.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VCamBlueprintFunctionLibrary)
 
 bool UVCamBlueprintFunctionLibrary::IsGameRunning()
 {

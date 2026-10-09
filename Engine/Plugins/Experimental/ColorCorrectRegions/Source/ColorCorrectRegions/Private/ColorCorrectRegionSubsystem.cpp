@@ -16,7 +16,10 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "MultiUser/ColorCorrectRegionsMultiUserManager.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ColorCorrectRegionsSubsystem)
 
 #define LOCTEXT_NAMESPACE "CCR"
 

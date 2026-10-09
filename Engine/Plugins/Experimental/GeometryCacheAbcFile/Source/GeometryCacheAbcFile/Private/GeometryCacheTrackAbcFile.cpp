@@ -21,6 +21,8 @@
 #include <Alembic/Abc/Base.h>
 #include <Alembic/Abc/ErrorHandler.h>
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCacheTrackAbcFile)
+
 DEFINE_LOG_CATEGORY_STATIC(LogGeometryCacheAbcFile, Log, All);
 
 #define LOCTEXT_NAMESPACE "GeometryCacheTrackAbcFile"

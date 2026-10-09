@@ -2,6 +2,7 @@
 
 #include "DisplayClusterNetDriver.h"
 
+#include "Cluster/DisplayClusterNetDriverHelper.h"
 #include "Config/IDisplayClusterConfigManager.h"
 
 #include "DisplayClusterNetDriver.h"
@@ -22,6 +23,7 @@
 #include "GameFramework/GameNetworkManager.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
 
 #include "IDisplayCluster.h"
 #include "IDisplayClusterCallbacks.h"
@@ -39,6 +41,8 @@
 #include "UObject/Package.h"
 
 #include "Math/NumericLimits.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DisplayClusterNetDriver)
 
 UDisplayClusterNetDriver::UDisplayClusterNetDriver(const FObjectInitializer& ObjectInitializer) :
 	Super(ObjectInitializer),

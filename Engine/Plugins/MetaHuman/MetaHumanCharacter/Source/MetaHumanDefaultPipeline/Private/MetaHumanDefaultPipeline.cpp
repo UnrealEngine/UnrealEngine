@@ -3,6 +3,9 @@
 #include "MetaHumanDefaultPipeline.h"
 
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanGeneratedAssetMetadata.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDefaultPipeline)
 
 #if WITH_EDITOR
 void UMetaHumanDefaultPipeline::SetDefaultEditorPipeline()

@@ -3,6 +3,9 @@
 #include "AnimSubsystem_SequencerMixer.h"
 
 #include "Animation/AnimSubsystem.h"
+#include "MovieSceneAnimMixerNotifyTypes.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimSubsystem_SequencerMixer)
 
 void FAnimSubsystem_SequencerMixer::Initialize_WorkerThread()
 {

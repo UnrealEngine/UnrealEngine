@@ -18,6 +18,8 @@
 #include "RenderingThread.h"
 #include "ProceduralMeshComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DMXFixtureActorMatrix)
+
 DECLARE_CYCLE_STAT(TEXT("Fixture Actor Matrix Push Fixture Matrix Cell Data"), STAT_FixtureActorMatrixPushFixtureMatrixCellData, STATGROUP_DMX);
 
 namespace

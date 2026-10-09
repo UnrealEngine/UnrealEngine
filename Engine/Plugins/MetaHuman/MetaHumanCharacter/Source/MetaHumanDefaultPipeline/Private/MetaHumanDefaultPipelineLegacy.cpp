@@ -3,8 +3,11 @@
 #include "MetaHumanDefaultPipelineLegacy.h"
 
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanGeneratedAssetMetadata.h"
 
 #include "GameFramework/Actor.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDefaultPipelineLegacy)
 
 #if WITH_EDITOR
 void UMetaHumanDefaultPipelineLegacy::SetDefaultEditorPipeline()

@@ -2,6 +2,8 @@
 
 #include "SceneStateTemplateData.h"
 #include "Misc/EnumerateRange.h"
+#include "SceneStateBinding.h"
+#include "SceneStateBindingDesc.h"
 #include "SceneStateBindingUtils.h"
 #include "SceneStateExecutionContext.h"
 #include "SceneStateExecutionContextRegistry.h"
@@ -10,6 +12,8 @@
 #include "Tasks/SceneStateTask.h"
 #include "Tasks/SceneStateTaskBindingExtension.h"
 #include "Tasks/SceneStateTaskInstance.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SceneStateTemplateData)
 
 const FSceneState* USceneStateTemplateData::GetRootState() const
 {

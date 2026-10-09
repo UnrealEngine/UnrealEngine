@@ -4,6 +4,7 @@
 #include "VertexDeltaModel.h"
 #include "MLDeformerAsset.h"
 #include "RenderGraphBuilder.h"
+#include "RenderGraphResources.h"
 #include "Components/SkeletalMeshComponent.h"
 
 UVertexDeltaModel* UVertexDeltaModelInstance::GetVertexDeltaModel() const
@@ -240,4 +241,6 @@ bool UVertexDeltaModelInstance::SetupInputs()
 	check(NumFloatsWritten == NumNeuralNetInputs);
 	return true;
 }
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VertexDeltaModelInstance)
 

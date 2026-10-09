@@ -14,7 +14,10 @@
 #include "Text3DComponent.h"
 #include "Text3DEngineSubsystem.h"
 #include "Text3DSceneViewExtension.h"
+#include "Text3DBuilder.h"
 #include "Utilities/Text3DScopedLog.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(Text3DBuildSystem)
 
 namespace UE::Text3D::Private
 {

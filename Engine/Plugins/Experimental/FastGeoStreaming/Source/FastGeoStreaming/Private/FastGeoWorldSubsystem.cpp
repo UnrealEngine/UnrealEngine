@@ -2,6 +2,8 @@
 
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoContainer.h"
+#include "FastGeoAsyncRenderStateJobQueue.h"
+#include "FastGeoRegisteredComponent.h"
 #include "FastGeoLog.h"
 #include "FastGeoPrimitiveComponent.h"
 #include "FastGeoStreamingModule.h"
@@ -31,6 +33,8 @@
 #include "GameFramework/PlayerController.h"
 #include "DrawDebugHelpers.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(FastGeoWorldSubsystem)
 
 #define LOCTEXT_NAMESPACE "FastGeoWorldSubsystem"
 

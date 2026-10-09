@@ -6,6 +6,8 @@
 // #include "RTCStatsCollector.h"
 #include "Async/Async.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreamingPeerComponent)
+
 UPixelStreamingPeerComponent::UPixelStreamingPeerComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

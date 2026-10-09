@@ -3,9 +3,12 @@
 #include "NiagaraUIComponent.h"
 #include "NiagaraUIRendererProperties.h"
 
+#include "NiagaraDataSet.h"
 #include "NiagaraSystemInstanceController.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraEmitterInstance.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraUIComponent)
 
 UNiagaraUIComponent::UNiagaraUIComponent()
 {

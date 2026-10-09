@@ -32,6 +32,7 @@
 #include "PhysicsEngine/AggregateGeom.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "UObject/Package.h"
+#include "Viewport/Interaction/AvaSnapPoint.h"
 
 #if WITH_EDITOR
 #include "DMObjectMaterialProperty.h"
@@ -42,6 +43,8 @@
 #include "Material/DynamicMaterialInstanceFactory.h"
 #include "PropertyEditorModule.h"
 #endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AvaShapeDynMeshBase)
 
 DEFINE_LOG_CATEGORY_STATIC(LogAvaDynamicMesh, Log, All);
 
