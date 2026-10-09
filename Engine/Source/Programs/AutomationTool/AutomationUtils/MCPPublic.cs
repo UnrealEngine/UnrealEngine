@@ -1699,6 +1699,18 @@ namespace EpicGames.MCP.Automation
 			public int MinCompressionPct = 0;
 		}
 
+		public class InstallManifestOptions
+		{
+			/// <summary>
+			/// The path or http(s) URL of the manifest to install.
+			/// </summary>
+			public string Manifest;
+			/// <summary>
+			/// The directory the manifest's files will be written to.
+			/// </summary>
+			public string OutputDir;
+		}
+
 		public class ManifestMetadataOptions
 		{
 			public string SourceManifestFilename;
@@ -1862,6 +1874,13 @@ namespace EpicGames.MCP.Automation
 		/// <param name="Opts">Parameters which will be passed to the Build Patch Tool chunk delta optimise process.</param>
 		/// <param name="Version">Which version of BuildPatchTool is desired.</param>
 		public abstract void Execute(ChunkDeltaOptimiseOptions Opts, ToolVersion Version = ToolVersion.Live);
+
+		/// <summary>
+		/// Runs the Build Patch Tool executable to install the files described by a manifest into a directory.
+		/// </summary>
+		/// <param name="Opts">Parameters which will be passed to the Build Patch Tool install manifest process.</param>
+		/// <param name="Version">Which version of BuildPatchTool is desired.</param>
+		public abstract void Execute(InstallManifestOptions Opts, ToolVersion Version = ToolVersion.Live);
 	}
 
 
