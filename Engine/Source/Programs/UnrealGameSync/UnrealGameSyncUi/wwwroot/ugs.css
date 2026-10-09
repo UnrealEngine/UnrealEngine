@@ -375,11 +375,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 html.dark .badge.uefn, html.dark .badge.unknown { color: #000; }
 
 /* Build badge states, from GetBuildBadgeColor in WorkspaceControl.cs */
-.badge.success  { background: var(--build-success); }
-.badge.failure  { background: var(--build-failure); }
+.badge.success  { background: var(--build-success); color: #000; }
+.badge.failure  { background: var(--build-failure); color: #000; }
 .badge.warning  { background: var(--build-warning); color: #000; }
 .badge.skipped  { background: var(--build-skipped); color: #000; }
-.badge.starting { background: var(--build-starting); }
+.badge.starting { background: var(--build-starting); color: #000; }
 /* Badges in one +BadgeGroups run sit flush together; a new group gets a small gap, like the merged
    runs the WinForms client draws. */
 .badge.groupstart { margin-left: 6px; }
