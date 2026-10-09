@@ -21,13 +21,6 @@
 #include "RayTracing/RayTracingLighting.h"
 #endif // RHI_RAYTRACING
 
-static TAutoConsoleVariable<int32> CVarLumenReflectionsHardwareRayTracing(
-	TEXT("r.Lumen.Reflections.HardwareRayTracing"),
-	1,
-	TEXT("Enables hardware ray tracing for Lumen reflections (Default = 1)"),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<float> CVarLumenReflectionsHardwareRayTracingBias(
 	TEXT("r.Lumen.Reflections.HardwareRayTracing.Bias"),
 	0.1f,
@@ -62,16 +55,6 @@ static TAutoConsoleVariable<int32> CVarLumenReflectionsHardwareRayTracingFarFiel
 	TEXT("Determines whether a second trace will be fired for far-field contribution."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
-
-namespace Lumen
-{
-	bool UseHardwareRayTracedReflections(const FSceneViewFamily& ViewFamily)
-	{
-		return IsRayTracingEnabled() 
-			&& Lumen::UseHardwareRayTracing(ViewFamily) 
-			&& (CVarLumenReflectionsHardwareRayTracing.GetValueOnAnyThread() != 0);
-	}
-}
 
 bool LumenReflections::IsHitLightingForceEnabled(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
 {
@@ -363,7 +346,7 @@ IMPLEMENT_GLOBAL_SHADER(FLumenReflectionHardwareRayTracingIndirectArgsCS, "/Engi
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReflections(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::UseHardwareRayTracedReflections(*View.Family) && LumenReflections::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod))
+	if (Lumen::UseHardwareRayTracing(*View.Family) && LumenReflections::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod))
 	{
 		const bool bFarFieldOcclusionOnly = Lumen::UseFarFieldOcclusionOnly();
 
@@ -395,7 +378,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReflections(co
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReflectionsLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::UseHardwareRayTracedReflections(*View.Family))
+	if (Lumen::UseHardwareRayTracing(*View.Family))
 	{
 		const bool bUseHitLighting = LumenReflections::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
 		const bool bUseInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family);

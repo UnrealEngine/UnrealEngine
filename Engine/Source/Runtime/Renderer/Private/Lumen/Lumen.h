@@ -72,7 +72,6 @@ namespace Lumen
 	float GetMaxTraceDistance(const FViewInfo& View);
 	bool IsLumenFeatureAllowedForView(const FScene* Scene, const FSceneView& View, bool bSkipTracingDataCheck = false, bool bSkipProjectCheck = false);
 	bool ShouldVisualizeScene(const FEngineShowFlags& ShowFlags);
-	bool ShouldVisualizeHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 	bool ShouldHandleSkyLight(const FScene* Scene, const FSceneViewFamily& ViewFamily);
 
 	bool ShouldUpdateLumenSceneViewOrigin();
@@ -111,19 +110,9 @@ namespace Lumen
 	bool AnyLumenHardwareRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View);
 	bool AnyLumenHardwareInlineRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View);
 	bool UseHardwareRayTracing(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedSceneLighting(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedDirectLighting(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedReflections(const FSceneViewFamily& ViewFamily);
 	bool UseReSTIRGather(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform);
-	bool UseHardwareRayTracedScreenProbeGather(const FSceneViewFamily& ViewFamily);
 	bool UseHardwareRayTracedShortRangeAO(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedRadianceCache(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedRadiosity(const FSceneViewFamily& ViewFamily);
-	bool UseHardwareRayTracedVisualize(const FSceneViewFamily& ViewFamily);
 	bool IsUsingRayTracingLightingGrid(const FSceneViewFamily& ViewFamily, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
-
-	bool ShouldRenderRadiosityHardwareRayTracing(const FSceneViewFamily& ViewFamily);
-	bool ShouldVisualizeHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 
 	bool ShouldPrecachePSOs(EShaderPlatform Platform);
 	

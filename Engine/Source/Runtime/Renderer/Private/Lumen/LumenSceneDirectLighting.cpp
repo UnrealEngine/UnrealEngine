@@ -1968,7 +1968,7 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 	{
 		SCOPED_NAMED_EVENT_TEXT("GatherLumenLights", FColor::Green);
 
-		const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracedDirectLighting(ViewFamily);
+		const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracing(ViewFamily);
 		const bool bUseBatchedShadows = CVarLumenDirectLightingBatchShadows.GetValueOnAnyThread() != 0;
 		const bool bUseLightTilesPerLightType = LumenSceneDirectLighting::UseLightTilesPerLightType();
 		constexpr int32 NumLightTypes = (int32)ELumenLightType::MAX;
@@ -2231,7 +2231,7 @@ static void AddLumenSceneDirectLightingStatsPass(
 	PassParameters->UpdateAtlasSize = CardUpdateContext.UpdateAtlasSize;
 	PassParameters->MaxUpdateTiles = CardUpdateContext.MaxUpdateTiles;
 	PassParameters->UpdateFactor = CardUpdateContext.UpdateFactor;
-	PassParameters->bHWRT = Lumen::UseHardwareRayTracedDirectLighting(*View.Family) ? 1u : 0u;
+	PassParameters->bHWRT = Lumen::UseHardwareRayTracing(*View.Family) ? 1u : 0u;
 
 	PassParameters->NumBatchedLights = LightingTaskData->GatheredLights.Num() - LightingTaskData->StandaloneLightIndices.Num();
 	PassParameters->NumStandaloneLights = LightingTaskData->StandaloneLightIndices.Num();
@@ -2301,7 +2301,7 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 		LumenLightData.LumenPackedLights = GraphBuilder.CreateSRV(LumenPackedLights);
 		LumenLightData.LumenLightInfluenceSpheres = GraphBuilder.CreateSRV(LumenLightInfluenceSpheres);
 
-		const bool bUseHardwareRayTracedDirectLighting = Lumen::UseHardwareRayTracedDirectLighting(ViewFamily);
+		const bool bUseHardwareRayTracedDirectLighting = Lumen::UseHardwareRayTracing(ViewFamily);
 
 		FRDGBufferRef ShadowTraceAllocator = nullptr;
 		if (bUseHardwareRayTracedDirectLighting)

@@ -179,7 +179,7 @@ namespace LumenIrradianceFieldGather
 	float GetSceneRadius(const FViewInfo& View, const FSceneViewFamily& ViewFamily)
 	{
 		float SceneRadius = 2000000.0f;
-		const bool bHWRT = Lumen::UseHardwareRayTracedRadianceCache(ViewFamily);
+		const bool bHWRT = Lumen::UseHardwareRayTracing(ViewFamily);
 
 		if (bHWRT)
 		{

@@ -20,29 +20,7 @@
 #include "RayTracing/RayTracingLighting.h"
 #include "LumenHardwareRayTracingCommon.h"
 
-// Console variables
-static TAutoConsoleVariable<int32> CVarLumenTranslucencyVolumeHardwareRayTracing(
-	TEXT("r.Lumen.TranslucencyVolume.HardwareRayTracing"),
-	1,
-	TEXT("Enables hardware ray tracing for Lumen translucency volume (Default = 1)"),
-	ECVF_RenderThreadSafe
-);
-
 #endif // RHI_RAYTRACING
-
-namespace Lumen
-{
-	bool UseHardwareRayTracedTranslucencyVolume(const FSceneViewFamily& ViewFamily)
-	{
-#if RHI_RAYTRACING
-		return IsRayTracingEnabled()
-			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& (CVarLumenTranslucencyVolumeHardwareRayTracing.GetValueOnRenderThread() != 0);
-#else
-		return false;
-#endif
-	}
-}
 
 #if RHI_RAYTRACING
 
@@ -101,7 +79,7 @@ IMPLEMENT_GLOBAL_SHADER(FLumenTranslucencyVolumeHardwareRayTracingCS, "/Engine/P
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingTranslucencyVolumeLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::UseHardwareRayTracedTranslucencyVolume(*View.Family) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
+	if (Lumen::UseHardwareRayTracing(*View.Family) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
 	{
 		for (int32 VolumeRadianceCache = 0; VolumeRadianceCache < 2; ++VolumeRadianceCache)
 		{

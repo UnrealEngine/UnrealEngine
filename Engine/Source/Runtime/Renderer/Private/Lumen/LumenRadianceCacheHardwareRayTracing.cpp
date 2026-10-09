@@ -19,33 +19,12 @@
 #include "DeferredShadingRenderer.h"
 #include "Rendering/NaniteResources.h"
 
-static TAutoConsoleVariable<int32> CVarLumenRadianceCacheHardwareRayTracing(
-	TEXT("r.Lumen.RadianceCache.HardwareRayTracing"),
-	1,
-	TEXT("Enables hardware ray tracing for Lumen radiance cache (Default = 1)"),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarLumenRadianceCacheHardwareRayTracingFarField(
 	TEXT("r.Lumen.RadianceCache.HardwareRayTracing.FarField"),
 	1,
 	TEXT("Determines whether a second trace will be fired for far-field contribution (Default = 1)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
-
-namespace Lumen
-{
-	bool UseHardwareRayTracedRadianceCache(const FSceneViewFamily& ViewFamily)
-	{
-#if RHI_RAYTRACING
-		return IsRayTracingEnabled()
-			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& (CVarLumenRadianceCacheHardwareRayTracing.GetValueOnRenderThread() != 0 || Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily) || Lumen::UseHardwareRayTracedTranslucencyVolume(ViewFamily));
-#else
-		return false;
-#endif
-	}
-}
 
 bool LumenRadianceCache::UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
 {
@@ -343,7 +322,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCache(
 {
 	const bool bUseHitLighting = LumenRadianceCache::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
 
-	if (Lumen::UseHardwareRayTracedRadianceCache(*View.Family) && bUseHitLighting)
+	if (Lumen::UseHardwareRayTracing(*View.Family) && bUseHitLighting)
 	{
 		for (int32 BatchSize = 1; BatchSize <= LumenRadianceCache::MaxBatchSize; ++BatchSize)
 		{
@@ -367,7 +346,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCacheL
 	const bool bUseHitLighting = LumenRadianceCache::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
 	const bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family) && !bUseHitLighting;
 
-	if (Lumen::UseHardwareRayTracedRadianceCache(*View.Family) && !bInlineRayTracing)
+	if (Lumen::UseHardwareRayTracing(*View.Family) && !bInlineRayTracing)
 	{
 		for (int32 BatchSize = 1; BatchSize <= LumenRadianceCache::MaxBatchSize; ++BatchSize)
 		{

@@ -856,7 +856,7 @@ void VisualizeLumenScene(
 	const FRadianceCacheState& RadianceCacheState = View.ViewState->Lumen.RadianceCacheState;
 	const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = GetFinalGatherRadianceCacheInputsForVisualize(View);
 
-	if (Lumen::ShouldVisualizeHardwareRayTracing(*View.Family))
+	if (Lumen::UseHardwareRayTracing(*View.Family))
 	{
 		FLumenIndirectTracingParameters IndirectTracingParameters;
 		IndirectTracingParameters.CardInterpolateInfluenceRadius = VisualizeParameters.CardInterpolateInfluenceRadius;
@@ -997,7 +997,7 @@ void VisualizeLumenScene(
 				break;
 
 			case VISUALIZE_MODE_SURFACE_CACHE:
-				if (Lumen::ShouldVisualizeHardwareRayTracing(*View.Family) && LumenWorldCache::IsEnabled(*View.Family))
+				if (Lumen::UseHardwareRayTracing(*View.Family) && LumenWorldCache::IsEnabled(*View.Family))
 				{
 					LabelText = TEXT("Lumen World Cache, Pink - hash collision, Yellow - missing entry");
 				}
@@ -1076,7 +1076,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 	{
 		const bool bVisualizeScene = Lumen::ShouldVisualizeScene(ViewFamily.EngineShowFlags);
 
-		if (bVisualizeScene && (Lumen::ShouldVisualizeHardwareRayTracing(ViewFamily) || Lumen::IsSoftwareRayTracingSupported(View.GetShaderPlatform())))
+		if (bVisualizeScene && (Lumen::UseHardwareRayTracing(ViewFamily) || Lumen::IsSoftwareRayTracingSupported(View.GetShaderPlatform())))
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "VisualizeLumenScene");
 

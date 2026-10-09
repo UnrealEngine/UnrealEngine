@@ -83,11 +83,6 @@ namespace LumenSceneLighting
 	}
 }
 
-bool Lumen::UseHardwareRayTracedSceneLighting(const FSceneViewFamily& ViewFamily)
-{
-	return Lumen::UseHardwareRayTracedDirectLighting(ViewFamily) || Lumen::UseHardwareRayTracedRadiosity(ViewFamily);
-}
-
 namespace LumenCardUpdateContext
 {
 	// Must match LumenSceneLighting.usf

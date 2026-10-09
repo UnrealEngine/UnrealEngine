@@ -800,7 +800,7 @@ void TraceScreenProbes(
 	}
 
 	bool bNeedTraceHairVoxel = HairStrands::HasViewHairStrandsVoxelData(View) && GLumenScreenProbeGatherHairStrands_VoxelTrace > 0;
-	const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family);
+	const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracing(*View.Family);
 
 	if (bUseHardwareRayTracing)
 	{

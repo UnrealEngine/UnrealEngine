@@ -2521,7 +2521,7 @@ void UpdateRadianceCaches(
 			}
 		}
 
-		const bool bHWRT = Lumen::UseHardwareRayTracedRadianceCache(ViewFamily);
+		const bool bHWRT = Lumen::UseHardwareRayTracing(ViewFamily);
 		const bool bSortTraceTiles = CVarRadianceCacheSortTraceTiles.GetValueOnRenderThread();
 
 		TInlineArray<FRDGBufferRef> TraceProbesIndirectArgs(InputArray.Num());

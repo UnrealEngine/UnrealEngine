@@ -1347,7 +1347,7 @@ void TraceReflections(
 	
 	bool bNeedTraceHairVoxel = HairStrands::HasViewHairStrandsVoxelData(View) && GLumenReflectionHairStrands_VoxelTrace > 0;
 
-	if (Lumen::UseHardwareRayTracedReflections(*View.Family))
+	if (Lumen::UseHardwareRayTracing(*View.Family))
 	{
 		RenderLumenHardwareRayTracingReflections(
 			GraphBuilder,
