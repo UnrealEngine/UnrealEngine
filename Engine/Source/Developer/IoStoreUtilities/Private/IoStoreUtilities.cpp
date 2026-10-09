@@ -3913,6 +3913,7 @@ static void UpdatePluginMetadataAndWriteJsons(
 		uint64 InlineShaderSize = 0;
 		uint64 GlobalShaderSize = 0;
 		uint64 OrphanShaderSize = 0;
+		TMap<FString, TPair<int32, uint64>> MissingPluginShaderSizes;
 		for (TPair<FShaderAssociationInfo::FShaderChunkInfoKey, FShaderAssociationInfo::FShaderChunkInfo>& ShaderChunkInfo : InShaderAssociationInfo->ShaderChunkInfos)
 		{
 			if (ShaderChunkInfo.Value.Type == FShaderAssociationInfo::FShaderChunkInfo::Orphan)
@@ -3959,13 +3960,9 @@ static void UpdatePluginMetadataAndWriteJsons(
 			}
 			else
 			{
-				FString AllocatedPluginName(PackageName.ToString());
-				bool bAlreadyLogged = false;
-				LoggedPluginNames.Add(AllocatedPluginName, &bAlreadyLogged);
-				if (bAlreadyLogged == false)
-				{
-					UE_LOGF(LogIoStore, Warning, "Plugin for shader not found: %ls", *AllocatedPluginName);
-				}
+				TPair<int32, uint64>& MissingPlugin = MissingPluginShaderSizes.FindOrAdd(PackageName.ToString());
+				MissingPlugin.Key++;
+				MissingPlugin.Value += ShaderChunkInfo.Value.CompressedSize;
 			}
 
 
@@ -3987,6 +3984,11 @@ static void UpdatePluginMetadataAndWriteJsons(
 				TArray<int32>& PackageDependencies = PackageDependencyMap.FindOrAdd(ReferencingPackage);
 				PackageDependencies.Add(ShaderPseudoAssets.Num() - 1);
 			}
+		}
+
+		for (const TPair<FString, TPair<int32, uint64>>& MissingPlugin : MissingPluginShaderSizes)
+		{
+			UE_LOGF(LogIoStore, Display, "Plugin for shader not found: %ls, size for this plugin will not include %d shaders totalling %llu compressed bytes", *MissingPlugin.Key, MissingPlugin.Value.Key, MissingPlugin.Value.Value);
 		}
 
 		TMap<FName, TPair<int32, int32>> FinalizedDependencyMap;
