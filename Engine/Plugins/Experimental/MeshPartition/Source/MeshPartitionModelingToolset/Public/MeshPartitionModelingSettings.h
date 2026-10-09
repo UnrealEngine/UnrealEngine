@@ -22,7 +22,6 @@ class UMeshPartitionModelingSettings : public UObject
 
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnShowEditingRegionOnlyChanged, bool /*bNewValue*/);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnHighlightEditingRegionChanged, bool /*bNewValue*/);
 
 	static UE_API UMeshPartitionModelingSettings* Get();
 
@@ -38,29 +37,12 @@ public:
 		return ShowEditingRegionOnlyChangedEvent;
 	}
 
-	bool GetHighlightEditingRegion() const
-	{
-		return bHighlightEditingRegion;
-	}
-
-	UE_API void SetHighlightEditingRegion(const bool bInHighlightEditingRegion);
-
-	FOnHighlightEditingRegionChanged& OnHighlightEditingRegionChanged()
-	{
-		return HighlightEditingRegionChangedEvent;
-	}
-
 private:
 	// While a tool is editing a modifier, hide the rest of the partition's preview geometry so it's not in the way.
 	UPROPERTY(config)
 	bool bShowEditingRegionOnly = false;
 
-	// While a tool is editing a modifier, gray out everything but the tool's preview of the edited mesh.
-	UPROPERTY(config)
-	bool bHighlightEditingRegion = true;
-
 	FOnShowEditingRegionOnlyChanged ShowEditingRegionOnlyChangedEvent;
-	FOnHighlightEditingRegionChanged HighlightEditingRegionChangedEvent;
 };
 
 } // namespace UE::MeshPartition

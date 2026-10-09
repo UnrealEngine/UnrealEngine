@@ -17,8 +17,6 @@
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionEditorSubsystem.h"
 #include "MeshPartitionModifierComponent.h"
-#include "MeshPartitionIsolationShading.h"
-#include "MeshPartitionPreviewSection.h"
 #include "Modifiers/MeshPartitionEditableModifierBase.h"
 
 #include "Editor.h"
@@ -423,9 +421,6 @@ void USelectModifiersTool::Setup()
 
 	InitializeDefaultTarget();
 
-	IsolationShading = MakeUnique<FIsolationShading>();
-	UpdateIsolationShading();
-
 	GetToolManager()->DisplayMessage(LOCTEXT("ToolMessage", "Move the cursor to position the selection shape, then click to select the modifiers of the chosen layer or cluster inside it. Shift + Mouse Wheel resizes the volume."),
 									 EToolMessageLevel::UserNotification);
 }
@@ -438,55 +433,7 @@ void USelectModifiersTool::Shutdown(EToolShutdownType InShutdownType)
 		Properties->SaveProperties(this);
 	}
 
-	IsolationShading.Reset();
-
 	USingleClickTool::Shutdown(InShutdownType);
-}
-
-void USelectModifiersTool::OnTick(float InDeltaTime)
-{
-	USingleClickTool::OnTick(InDeltaTime);
-
-	// Every tick: rebuilds respawn the preview sections, and the target can be changed in the details panel.
-	UpdateIsolationShading();
-}
-
-void USelectModifiersTool::UpdateIsolationShading()
-{
-	if (!IsolationShading || !Properties)
-	{
-		return;
-	}
-
-	const AMeshPartition* const TargetMeshPartition = Properties->TargetMeshPartition;
-
-	if (!TargetMeshPartition)
-	{
-		IsolationShading->Reset();
-		return;
-	}
-
-	// A target without preview sections leaves everything grayed out: nothing in it can be selected.
-	const UMeshPartitionEditorComponent* const EditorComponent = Cast<UMeshPartitionEditorComponent>(TargetMeshPartition->GetMeshPartitionComponent());
-
-	if (EditorComponent)
-	{
-		EditorComponent->ForAllPreviewSections([this](APreviewSection* InPreviewSection)
-		{
-			InPreviewSection->ForAllPrimitiveComponents([this](UPrimitiveComponent* InComponent)
-			{
-				IsolatedComponents.Add(InComponent);
-				return true;
-			});
-
-			return true;
-		});
-	}
-
-	IsolationShading->Update(World, IsolatedComponents);
-
-	// Emptied so no pointers outlive this call, but kept allocated for the next tick.
-	IsolatedComponents.Reset();
 }
 
 void USelectModifiersTool::InitializeDefaultTarget()

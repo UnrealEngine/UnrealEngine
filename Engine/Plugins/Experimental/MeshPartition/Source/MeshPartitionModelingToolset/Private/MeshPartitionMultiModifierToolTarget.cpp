@@ -1455,8 +1455,6 @@ void UMultiModifierToolTarget::SetOwnerVisibility(bool bVisible) const
 	{
 		SettingsChangedHandle = Settings->OnShowEditingRegionOnlyChanged().AddUObject(this, &UMultiModifierToolTarget::HandleShowEditingRegionOnlyChanged);
 	}
-
-	EditRegionHighlight.Begin(*this);
 }
 
 // Hide a preview section and spawn (or respawn, on reassignment) a cut-out preview of the surrounding region with
@@ -1532,8 +1530,9 @@ void UMultiModifierToolTarget::HandlePreviewSectionReassigned(MeshPartition::UMe
 	BuilderSettings.ModifiersToProcess = MoveTemp(Modifiers);
 	BuilderSettings.Transform = PreviewEditorComponent->GetOwner()->GetTransform();
 	BuilderSettings.ModifierFilter = UE::MeshPartition::FilterHelpers::FilterModifiersByLastModifierToBuild(ActiveEditLastModifierDesc.GetValue(), /*bInclusive*/ true);
-	// Exclude the edit region so the cut-out leaves a hole for the tool's live preview (no Z-fighting).
-	BuilderSettings.FilterBounds = ActiveEditFilterBounds;
+	// Exclude the edit region so the cut-out leaves a hole for the tool's live preview (no Z-fighting), slightly
+	//  wider than the region itself so a thin gap delimits it.
+	BuilderSettings.FilterBounds = ExpandBoundsForPreviewCutout(ActiveEditFilterBounds);
 	BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::Exclusive;
 	BuilderSettings.MaxSectionComplexity = FMathd::MaxReal;
 	BuilderSettings.TypePriorities = PreviewDefinition->GetModifierTypePriorities();
@@ -1604,7 +1603,6 @@ void UMultiModifierToolTarget::HandleShowEditingRegionOnlyChanged(const bool bIn
 void UMultiModifierToolTarget::RestoreHiddenPreviewSections() const
 {
 	UnbindShowEditingRegionOnlyChanged(SettingsChangedHandle);
-	EditRegionHighlight.End();
 
 	ActiveEditLastModifierDesc.Reset();
 	ActiveEditFilterBounds.Reset();
@@ -1625,7 +1623,6 @@ FTransform UMultiModifierToolTarget::GetWorldTransform() const
 void UMultiModifierToolTarget::ConfigurePreviewForRendering(UPrimitiveComponent* InPrimitiveComponent) const
 {
 	ChannelPreview.ConfigurePreviewForRendering(InPrimitiveComponent);
-	EditRegionHighlight.SetPreviewComponent(InPrimitiveComponent);
 }
 
 void UMultiModifierToolTarget::UpdateChannelPreviewTexture(const Geometry::FDynamicMesh3& InPreviewMesh)
