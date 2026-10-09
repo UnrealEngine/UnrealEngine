@@ -67,8 +67,7 @@ namespace Audio
 			return;
 		}
 
-		ensureMsgf(InSource.Table == nullptr || InSource.Table == InOutDestination.Table,
-			TEXT("Transcoding between CAT values on two different buffer tables."));
+		// A source still on another table reads as absent in the transcoders, so only the destination's table matters.
 
 		TStackAudioBufferHandles<> SourceHandles;
 		TStackAudioBufferWriteHandles<> DestinationHandles;

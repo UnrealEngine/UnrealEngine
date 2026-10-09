@@ -1,13 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Algo/AllOf.h"
+#include "BufferTableLeverScope.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "DSP/AudioBufferLifetime.h"
 #include "EngineTestMetaSoundAutomatedNodeTest.h"
 #include "Misc/AutomationTest.h"
+#include "MetasoundAudioBuffer.h"
 #include "MetasoundBuilderInterface.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
+#include "MetasoundGraph.h"
+#include "MetasoundOperatorBuilder.h"
+#include "MetasoundOperatorBuilderSettings.h"
+#include "MetasoundPolymorphic.h"
 #include "MetasoundOperatorInterface.h"
 #include "MetasoundLog.h"
 #include "MetasoundFrontendRegistryKey.h"
@@ -19,6 +25,118 @@
 
 #if WITH_EDITORONLY_DATA
 
+namespace Metasound::EngineTest
+{
+	// An escape hatch for a node that can't take it yet; the check is the only cover central delivery has.
+	static TAutoConsoleVariable<bool> CVarEnforceResetDelivery(
+		TEXT("au.AudioBuffer.EnforceResetDelivery"),
+		true,
+		TEXT("Check that a graph's Reset delivers the audio buffer table to every node's audio, in Audio.Metasound.AutomatedNodeTest.Reset."),
+		ECVF_Default);
+
+	// Delivery lives on the graph operator, so resetting a node operator directly never exercises it.
+	static void CheckGraphDeliversTableAtReset(FAutomationTestBase& InTest, const Frontend::FNodeRegistryKey& InRegistryKey, const INode& InNode, const FOperatorSettings& InSettings, const FMetasoundEnvironment& InEnvironment)
+	{
+		// A graph of one boundary node is malformed and the builder asserts on it. Real graphs cover these.
+		static const FName InputNodeNamespace = "Input";
+		static const FName OutputNodeNamespace = "Output";
+		if (InRegistryKey.ClassName.Namespace == InputNodeNamespace || InRegistryKey.ClassName.Namespace == OutputNodeNamespace)
+		{
+			return;
+		}
+
+		// A CAT vertex reports its channel format, and only the poly registry knows those descend from this.
+		static const FName CatRootTypeName = "Cat";
+
+		TArray<FVertexName> AudioOutputNames;
+		for (const FOutputDataVertex& Vertex : InNode.GetVertexInterface().GetOutputInterface())
+		{
+			if (Vertex.DataTypeName == GetMetasoundDataTypeName<FAudioBuffer>() || IsChildOfByName(Vertex.DataTypeName, CatRootTypeName))
+			{
+				AudioOutputNames.Add(Vertex.VertexName);
+			}
+		}
+
+		if (AudioOutputNames.IsEmpty())
+		{
+			return;
+		}
+
+		// Read as each FAudioBuffer is constructed, so it has to come before the graph is built.
+		const FScopedBufferTableLever TableLever{1};
+
+		const Audio::FAudioBufferTableRef BuiltTable = Audio::FAudioBufferTableRef::Acquire(64, InSettings.GetNumFramesPerBlock());
+		const Audio::FAudioBufferTableRef RevivedTable = Audio::FAudioBufferTableRef::Acquire(64, InSettings.GetNumFramesPerBlock());
+
+		FOperatorSettings BuiltSettings = InSettings;
+		BuiltSettings.SetAudioBufferTable(BuiltTable.Get());
+
+		// Exposed as graph outputs so the builder does not prune the node as unreachable.
+		FGraph Graph{FName("AutomatedNodeTest.Reset.Delivery"), FGuid::NewGuid()};
+		for (const FVertexName& VertexName : AudioOutputNames)
+		{
+			Graph.AddOutputDataSource(InNode, VertexName);
+		}
+
+		FInputVertexInterfaceData GraphInputData;
+		const FBuildGraphOperatorParams GraphParams{Graph, BuiltSettings, GraphInputData, InEnvironment};
+		FBuildResults GraphBuildResults;
+		FOperatorBuilder Builder{FOperatorBuilderSettings::GetDefaultSettings()};
+		TUniquePtr<IOperator> GraphOperator = Builder.BuildGraphOperator(GraphParams, GraphBuildResults);
+
+		// A node that will not build in a graph is the other arms' business.
+		if (!GraphOperator.IsValid())
+		{
+			return;
+		}
+
+		const IOperator::FExecuteFunction GraphExecute = GraphOperator->GetExecuteFunction();
+		const IOperator::FResetFunction GraphReset = GraphOperator->GetResetFunction();
+		if (GraphExecute == nullptr || GraphReset == nullptr)
+		{
+			return;
+		}
+
+		constexpr int32 NumBlocks = 4;
+		auto RenderBlocks = [&GraphExecute, &GraphOperator](Audio::FAudioBufferTable& InTable)
+		{
+			for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
+			{
+				InTable.RecycleAllRows();
+				GraphExecute(GraphOperator.Get());
+			}
+		};
+
+		const int32 BuiltRowsBefore = BuiltTable->GetNumRowsMaterialized();
+		RenderBlocks(*BuiltTable.Get());
+
+		// Silence by omission is legitimate and leaves nothing to observe.
+		if (BuiltTable->GetNumRowsMaterialized() == BuiltRowsBefore)
+		{
+			return;
+		}
+
+		FOperatorSettings RevivedSettings = InSettings;
+		RevivedSettings.SetAudioBufferTable(RevivedTable.Get());
+		GraphReset(GraphOperator.Get(), IOperator::FResetParams{RevivedSettings, InEnvironment});
+
+		const int32 BuiltRowsAtReset = BuiltTable->GetNumRowsMaterialized();
+		const int32 RevivedRowsAtReset = RevivedTable->GetNumRowsMaterialized();
+		RenderBlocks(*RevivedTable.Get());
+
+		if (RevivedTable->GetNumRowsMaterialized() == RevivedRowsAtReset)
+		{
+			InTest.AddError(FString::Printf(TEXT("Graph Reset(...) did not deliver the audio buffer table to node %s - %s. Its audio drew rows before the reset and none from the table the reset supplied."),
+				*InRegistryKey.ToString(), *GetPrettyName(InRegistryKey)));
+		}
+
+		if (BuiltTable->GetNumRowsMaterialized() != BuiltRowsAtReset)
+		{
+			InTest.AddError(FString::Printf(TEXT("Node %s - %s kept drawing from the table its graph was built with after Reset(...) supplied a different one."),
+				*InRegistryKey.ToString(), *GetPrettyName(InRegistryKey)));
+		}
+	}
+}
 
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FMetasoundAutomatedNodeTest_Reset, "Audio.Metasound.AutomatedNodeTest.Reset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 void FMetasoundAutomatedNodeTest_Reset::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
@@ -185,6 +303,11 @@ bool FMetasoundAutomatedNodeTest_Reset::RunTest(const FString& InBatchTestComman
 			BufferTable.Get()->RecycleAllRows();
 			InputTester.SetMutableInputsToRandom();
 			RunTestIteration();
+		}
+
+		if (CVarEnforceResetDelivery.GetValueOnAnyThread())
+		{
+			CheckGraphDeliversTableAtReset(*this, RegistryKey, InNode, DefaultOperatorSettings, SourceEnvironment);
 		}
 	};
 
