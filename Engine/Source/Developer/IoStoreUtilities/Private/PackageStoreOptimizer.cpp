@@ -7,6 +7,7 @@
 #include "Serialization/MemoryReader.h"
 #include "UObject/NameBatchSerialization.h"
 #include "Containers/Map.h"
+#include "Experimental/Graph/GraphConvert.h"
 #include "UObject/UObjectHash.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "UObject/Object.h"
@@ -912,7 +913,70 @@ TArray<FPackageStorePackage::FExportGraphNode*> FPackageStoreOptimizer::SortExpo
 			}
 		}
 	}
-	check(LoadOrder.Num() == NodeCount);
+	if (LoadOrder.Num() != NodeCount)
+	{
+		// Unsorted nodes include downstream dependents of a cycle; condensation isolates the actual cycle members
+		TArray<FPackageStorePackage::FExportGraphNode*> UnsortedNodes;
+		TMap<FPackageStorePackage::FExportGraphNode*, UE::Graph::FVertex> VertexOfNode;
+		for (FPackageStorePackage::FExportGraphNode& Node : Package->ExportGraphNodes)
+		{
+			if (Node.IncomingEdgeCount > 0)
+			{
+				VertexOfNode.Add(&Node, UnsortedNodes.Num());
+				UnsortedNodes.Add(&Node);
+			}
+		}
+		TArray<TArray<UE::Graph::FVertex>> EdgeLists;
+		EdgeLists.SetNum(UnsortedNodes.Num());
+		for (int32 FromVertex = 0; FromVertex < UnsortedNodes.Num(); ++FromVertex)
+		{
+			for (auto EdgeIt = Edges.CreateConstKeyIterator(UnsortedNodes[FromVertex]); EdgeIt; ++EdgeIt)
+			{
+				if (const UE::Graph::FVertex* ToVertex = VertexOfNode.Find(EdgeIt.Value()))
+				{
+					EdgeLists[FromVertex].Add(*ToVertex);
+				}
+			}
+		}
+		UE::Graph::FGraph UnsortedGraph = UE::Graph::ConvertToSingleBufferGraph(MoveTemp(EdgeLists));
+		UE::Graph::FGraph CondensedGraph;
+		UE::Graph::FMappingOneToMany CondensedVertexToUnsortedVertex;
+		UE::Graph::TryConstructCondensationGraph(UnsortedGraph.EdgeLists, CondensedGraph, &CondensedVertexToUnsortedVertex, nullptr);
+
+		TStringBuilder<512> CyclicNodes;
+		auto AppendNode = [Package, &CyclicNodes](const FPackageStorePackage::FExportGraphNode& Node)
+		{
+			const int32 LocalExportIndex = static_cast<int32>(Node.BundleEntry.LocalExportIndex);
+			CyclicNodes << TEXT(" ");
+			if (Package->Exports.IsValidIndex(LocalExportIndex))
+			{
+				CyclicNodes << Package->Exports[LocalExportIndex].ObjectName;
+			}
+			else
+			{
+				CyclicNodes << TEXT("CellExport") << (LocalExportIndex - Package->Exports.Num());
+			}
+			CyclicNodes << (Node.BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Create ? TEXT("(Create)") : TEXT("(Serialize)"));
+		};
+		for (TConstArrayView<UE::Graph::FVertex> UnsortedVertices : CondensedVertexToUnsortedVertex.Mapping)
+		{
+			if (UnsortedVertices.Num() > 1 || (UnsortedVertices.Num() == 1 && UnsortedGraph.EdgeLists[UnsortedVertices[0]].Contains(UnsortedVertices[0])))
+			{
+				for (UE::Graph::FVertex UnsortedVertex : UnsortedVertices)
+				{
+					AppendNode(*UnsortedNodes[UnsortedVertex]);
+				}
+			}
+		}
+		if (CyclicNodes.Len() == 0)
+		{
+			for (const FPackageStorePackage::FExportGraphNode* Node : UnsortedNodes)
+			{
+				AppendNode(*Node);
+			}
+		}
+		UE_LOGF(LogPackageStoreOptimizer, Fatal, "Cyclic export preload dependencies in package \"%ls\", exports in cycle:%ls", *Package->Name.ToString(), CyclicNodes.ToString());
+	}
 	return LoadOrder;
 }
 
