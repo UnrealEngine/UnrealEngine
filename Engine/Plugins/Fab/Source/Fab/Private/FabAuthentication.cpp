@@ -148,6 +148,28 @@ namespace FabAuthentication
 
 		bool StartExchangeCodeLogin(FString ExchangeCode, void* ClientData);
 		bool StartPersistLogin(void* ClientData);
+
+		/** Starts the silent login, or joins the one already running. */
+		bool StartOrJoinSilentLogin()
+		{
+			const bool bIsJoinable = SilentLogin.bIsInFlight
+				&& FPlatformTime::Seconds() - SilentLogin.StartedAtSeconds < SilentLoginAbandonSeconds;
+			if (bIsJoinable)
+			{
+				return true;
+			}
+
+			SilentLogin.bIsInFlight = true;
+			SilentLogin.Ticket = IssueLoginTicket();
+			SilentLogin.StartedAtSeconds = FPlatformTime::Seconds();
+			if (!StartPersistLogin(SilentLogin.Ticket))
+			{
+				FinishSilentLogin(false);
+				return false;
+			}
+
+			return true;
+		}
 	}
 
 	void Init()
@@ -427,7 +449,9 @@ namespace FabAuthentication
 
 	bool LoginUsingPersist()
 	{
-		return StartPersistLogin(IssueLoginTicket());
+		// Shared with EnsureLoggedIn, so that a Fab tab opening while a tool call signs in does not
+		// start a second chain that spends the same single-use exchange code.
+		return StartOrJoinSilentLogin();
 	}
 
 	namespace
@@ -591,22 +615,7 @@ namespace FabAuthentication
 			LoginTimeoutSeconds);
 
 		SilentLogin.Waiters.Add(Waiter);
-
-		// A caller that arrives while the silent login runs waits on it rather than starting another.
-		const bool bIsJoinable = SilentLogin.bIsInFlight
-			&& FPlatformTime::Seconds() - SilentLogin.StartedAtSeconds < SilentLoginAbandonSeconds;
-		if (bIsJoinable)
-		{
-			return;
-		}
-
-		SilentLogin.bIsInFlight = true;
-		SilentLogin.Ticket = IssueLoginTicket();
-		SilentLogin.StartedAtSeconds = FPlatformTime::Seconds();
-		if (!StartPersistLogin(SilentLogin.Ticket))
-		{
-			FinishSilentLogin(false);
-		}
+		StartOrJoinSilentLogin();
 	}
 
 	namespace
