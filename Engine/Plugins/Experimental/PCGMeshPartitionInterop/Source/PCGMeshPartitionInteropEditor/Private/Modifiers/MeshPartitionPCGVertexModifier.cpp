@@ -41,7 +41,7 @@ namespace MegaMeshPCGVertexModifierLocals
 		bUpdateOnGraphChanges,
 		TEXT("When true, reruns the modifier whenever the contained pcg graph changes."));
 
-	float TimeoutSeconds = 300.f;
+	float TimeoutSeconds = 20.f;
 	static FAutoConsoleVariableRef CVarTimeoutSeconds(
 		TEXT("MegaMesh.PCGVertexModifier.TimeoutSeconds"),
 		TimeoutSeconds,
