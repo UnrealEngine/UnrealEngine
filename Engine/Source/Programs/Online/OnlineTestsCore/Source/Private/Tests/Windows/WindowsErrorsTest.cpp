@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "CoreMinimal.h"
-#include <catch2/catch_test_macros.hpp>
+#include "TestHarness.h"
 
 #include "Online/OnlineError.h"
 #include "Online/Windows/WindowsOnlineErrorDefinitions.h"

@@ -4,9 +4,7 @@
 #include "TestDriver.h"
 #include "Online/OnlineServicesCommon.h"
 
-THIRD_PARTY_INCLUDES_START
-#include <catch2/catch_test_macros.hpp>
-THIRD_PARTY_INCLUDES_END
+#include "TestHarness.h"
 
 /*
 * Class to protect unfilled promises made due to a test exiting early

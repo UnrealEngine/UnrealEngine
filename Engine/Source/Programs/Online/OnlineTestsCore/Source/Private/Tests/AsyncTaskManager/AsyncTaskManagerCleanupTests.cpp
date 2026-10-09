@@ -2,7 +2,7 @@
 
 #include "OnlineAsyncTaskManager.h"
 
-#include <catch2/catch_test_macros.hpp>
+#include "TestHarness.h"
 
 #define ASYNCTASKMANAGER_TAG "[AsyncTaskManager]"
 #define ASYNCTASKMANAGER_TEST_CASE(x, ...) TEST_CASE(x, ASYNCTASKMANAGER_TAG __VA_ARGS__)

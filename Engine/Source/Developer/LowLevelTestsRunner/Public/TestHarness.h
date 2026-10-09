@@ -86,6 +86,21 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #endif // defined(THIRD_PARTY_INCLUDES_START) && defined(THIRD_PARTY_INCLUDES_END)
 
+// Catch2 expands CHECK(A == B) to Catch::Decomposer() <= A == B. PVS-Studio treats a non-member operator<= as returning bool
+// even though Decomposer's returns ExprLhs<T>, so every comparison against a constant other than 0 or 1 is reported as V562.
+// These apply to every line in the translation unit containing the macro name, so they are scoped to code that includes the test harness.
+//-V:CHECK(:562
+//-V:CHECK_FALSE(:562
+//-V:CHECKED_IF(:562
+//-V:CHECKED_ELSE(:562
+//-V:CHECK_NOFAIL(:562
+//-V:REQUIRE(:562
+//-V:REQUIRE_FALSE(:562
+//-V:CHECK_EQUAL(:562
+//-V:CHECK_NOT_EQUAL(:562
+//-V:REQUIRE_EQUAL(:562
+//-V:REQUIRE_NOT_EQUAL(:562
+
 #define LLT_CONCAT_(x, y) x##y
 #define LLT_CONCAT(x, y) LLT_CONCAT_(x,y)
 

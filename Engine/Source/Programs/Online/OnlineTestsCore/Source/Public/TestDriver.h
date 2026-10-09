@@ -7,9 +7,7 @@
 #include "Online/OnlineServices.h"
 #include "Templates/SharedPointer.h"
 
-THIRD_PARTY_INCLUDES_START
-#include <catch2/catch_test_macros.hpp>
-THIRD_PARTY_INCLUDES_END
+#include "TestHarness.h"
 
 #ifndef UE_BUILD_DEBUG
 #define UE_BUILD_DEBUG 0
