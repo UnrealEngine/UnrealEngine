@@ -48,7 +48,7 @@ namespace UE::UAF
 		UE_API FValueBundle& operator=(const FValueBundle& Other);
 		UE_API FValueBundle& operator=(FValueBundle&& Other);
 
-		// Returns whether or not we are empty
+		// Returns whether or not we are empty, if searching for empty poses use !FPoseValueBundle::HasBoneTransforms() instead.
 		[[nodiscard]] bool IsEmpty() const;
 
 		// Returns the named set this collection maps to
@@ -61,18 +61,13 @@ namespace UE::UAF
 		// Note that care must be taken when changing the value space as all values within the collection must be migrated accordingly
 		void SetValueSpace(FValueSpace ValueSpace);
 
-		// Sets the space our values line in and default initializes this collection
-		// For local/component space, we initialize with the reference pose
-		// For additive space, we initialize with the additive identity
-		// Other spaces initialize to their identity
-		// For bone transforms, the specified format is used
-		// Note that only bound values are default initialized
-		UE_API void InitWithValueSpace(FValueSpace ValueSpace, EBoneTransformType TransformType = DEFAULT_BONE_TRANSFORM_TYPE);
-
 		// Returns whether or not the space our values live in is additive
 		[[nodiscard]] bool IsAdditive() const;
 
-		// Drops every value we hold and rebases the bundle onto the specified named set
+		// Drops every bound value we hold and rebases the bundle onto the specified named set
+		void ResetBoundMaps(const FNamedSetSchema& NamedSet);
+
+		// Same as ResetBoundMaps, but also resets unbound (Ex: curves).
 		void Reset(const FNamedSetSchema& NamedSet);
 
 		// Drops every value we hold, retaining our named set
@@ -274,13 +269,17 @@ namespace UE::UAF
 		return ValueSpace.IsAdditive();
 	}
 
-	inline void FValueBundle::Reset(const FNamedSetSchema& InNamedSet)
+	inline void FValueBundle::ResetBoundMaps(const FNamedSetSchema& InNamedSet)
 	{
 		BoundMaps.Reset(InNamedSet);
-		UnboundMaps.Reset();
-
 		NamedSet = &InNamedSet;
 		ValueSpace = FValueSpace();
+	}
+
+	inline void FValueBundle::Reset(const FNamedSetSchema& InNamedSet)
+	{
+		ResetBoundMaps(InNamedSet);
+		UnboundMaps.Reset();
 	}
 
 	inline void FValueBundle::Empty()

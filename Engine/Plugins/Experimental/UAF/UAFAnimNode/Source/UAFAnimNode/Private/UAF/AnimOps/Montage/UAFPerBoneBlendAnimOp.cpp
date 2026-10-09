@@ -64,12 +64,12 @@ namespace UE::UAF
 			}
 
 			// A is empty, initialize it with the same space as B
-			InputRefA.GetMutable().InitWithValueSpace(InputRefB.Get().GetValueSpace());
+			InputRefA.GetMutable().InitPoseWithValueSpace(InputRefB.Get().GetValueSpace());
 		}
 		else if (InputRefB.Get().IsEmpty())
 		{
 			// B is empty, initialize it with the same space as A
-			InputRefB.GetMutable().InitWithValueSpace(InputRefA.Get().GetValueSpace());
+			InputRefB.GetMutable().InitPoseWithValueSpace(InputRefA.Get().GetValueSpace());
 		}
 
 		FValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());

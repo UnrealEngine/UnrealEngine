@@ -82,7 +82,7 @@ namespace UE::UAF
 		}
 
 		FPoseValueBundleStack Output(TargetNamedSet);
-		Output.InitWithValueSpace(FValueSpace(EValueSpaceType::Local, SourcePose->LODPose.IsAdditive()));
+		Output.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local, SourcePose->LODPose.IsAdditive()));
 		if (FPoseValueBundleRetargetingTools::RetargetTranslation(RetargetData, *SourcePose, *EffectiveTargetRefPose, Output))
 		{
 			const FPoseValueBundle& Input = InputRef->Get();

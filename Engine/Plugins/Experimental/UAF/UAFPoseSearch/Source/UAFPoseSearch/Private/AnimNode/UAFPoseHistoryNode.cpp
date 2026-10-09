@@ -163,10 +163,10 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 	FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
 	FPoseValueBundle& Input = InputRef->GetMutable();
 
-	if (Input.IsEmpty())
+	if (!Input.HasBoneTransforms())
 	{
-		// Our input is empty, fill it with the local space bind pose
-		Input.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+		// Our input pose is empty, fill it with the local space bind pose
+		Input.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 	}
 
 	bool bNeedsReset = false;

@@ -107,7 +107,7 @@ namespace UE::UAF::Tests
 	static void PushIdentityPose(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		FPoseValueBundleStack Bundle(Evaluator.GetActiveNamedSet());
-		Bundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+		Bundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 		Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Bundle)));
 	}
 }

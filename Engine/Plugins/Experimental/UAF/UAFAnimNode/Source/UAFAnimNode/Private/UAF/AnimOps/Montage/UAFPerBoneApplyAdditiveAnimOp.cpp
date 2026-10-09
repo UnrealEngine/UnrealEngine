@@ -64,7 +64,7 @@ namespace UE::UAF
 		// If the base is empty init it with default values
 		if (Base.IsEmpty())
 		{
-			Base.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			Base.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			UE_LOGF(LogAnimation, Warning, "FUAFPerBoneApplyAdditiveAnimOp::EvaluateValues - The base input is empty. Will use a ref pose instead.");
 		}

@@ -5,6 +5,8 @@
 #include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAF/Attributes/UAFTranslationRetargetMode.h"
 
+#define UE_API UAF_API
+
 namespace UE::UAF
 {
 	/**
@@ -38,6 +40,23 @@ namespace UE::UAF
 		{
 			return FValueBundle::operator==(Tag);
 		}
+
+		// Struct for various pose init options.
+		struct FInitParams
+		{
+			EBoneTransformType TransformType = DEFAULT_BONE_TRANSFORM_TYPE;
+
+			// Support designated initializers while also compiling on unix via named constructor
+			static FInitParams Default() { return FInitParams(); }
+		};
+
+		// Sets the space our values live in and default initializes this pose
+		// For local/component space, we initialize with the reference pose
+		// For additive space, we initialize with the additive identity
+		// Other spaces initialize to their identity
+		// For bone transforms, the specified format is used
+		// Note that only bound values are default initialized, unbound values are left unchanged
+		UE_API void InitPoseWithValueSpace(FValueSpace ValueSpace, FInitParams InitParams = FInitParams::Default());
 
 		// -------------------------------------------------------------------
 		//  Typed accessors for common pose data
@@ -331,3 +350,5 @@ namespace UE::UAF
 	static_assert(sizeof(TOptional<FPoseValueBundleHeap>) == sizeof(FPoseValueBundleHeap));
 	static_assert(sizeof(TOptional<FPoseValueBundleStack>) == sizeof(FPoseValueBundleStack));
 } // namespace UE::UAF
+
+#undef UE_API

@@ -346,7 +346,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 	}
 
 	FPoseValueBundleStack ComponentSpaceCollection(Evaluator.GetActiveNamedSet());
-	ComponentSpaceCollection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+	ComponentSpaceCollection.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 	// @todo: add a LocalToComponent evaluating transforms in a lazy way to avoid having to compute the entire pose in component space!
 	FBoneSpace::LocalToComponent(ValueBundle, ComponentSpaceCollection);
