@@ -8,11 +8,10 @@
 #if WITH_EDITOR
 
 #include "CoreGlobals.h"
-#include "DerivedDataCache.h"
-#include "DerivedDataRequestOwner.h"
 #include "MaterialShader.h"
 #include "MaterialShaderType.h"
 #include "MaterialSourceTemplate.h"
+#include "MaterialTranslatorDDC.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/MaterialInterface.h"
@@ -25,10 +24,8 @@
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MaterialToMIRVirtualTexture.h"
 #include "Materials/SubstrateTranslatorCommon.h"
+#include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
-#include "Serialization/BufferArchive.h"
-#include "Serialization/MemoryReader.h"
-#include "Serialization/ShaderKeyGenerator.h"
 #include "ShaderCompiler.h"
 
 #endif
@@ -87,30 +84,12 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 
 #if WITH_EDITOR
 
-// MIR translator DDC versioning.
-//
-// The base shader-map key string already encodes:
-//   - The template hash (FMaterialSourceTemplate::GetTemplateHashString)
-//   - The legacy FDevSystemGuids::MaterialTranslationDDCVersion
-// both via FHLSLMaterialTranslator::AppendVersion()
-//
-// This local FGuid is an MIR-specific cache invalidation lever, independent of the legacy bump path.
-// Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
-//
-// When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0x319ECB56, 0x402B4C3B, 0x975332E1, 0x24EFF72F);
-
 static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
 	TEXT("r.Material.Translator.EnableDumpIRGraph"),
 	false,
 	TEXT("If true, the material IR translator emits a self-contained interactive HTML use-graph ")
 	TEXT("visualization to '{SavedDir}/Materials/IRDumpUseGraph.html' every time a material is built."),
 	ECVF_RenderThreadSafe);
-
-static UE::DerivedData::FCacheBucket const GMaterialIRTranslationDDCBucket = UE::DerivedData::FCacheBucket(TEXT("MaterialIRTranslation"));
-static UE::DerivedData::FValueId const GMaterialIRCompilationOutputId      = UE::DerivedData::FValueId::FromName("FMaterialIR_CompilationOutput");
-static UE::DerivedData::FValueId const GMaterialIRShaderParamsId           = UE::DerivedData::FValueId::FromName("FMaterialIR_ShaderParams");
-static UE::DerivedData::FValueId const GMaterialIREnvironmentId            = UE::DerivedData::FValueId::FromName("FMaterialIR_Environment");
 
 // Appends a block comment to the generated HLSL encoding uniform buffer slot assignments, so they are visible when inspecting shaders in a debugger.
 static void EmitDebugInfoComment(const FMaterialInsights& Insights, FString& ShaderCode)
@@ -454,8 +433,6 @@ static bool TranslateMaterialToHLSL_Legacy(const FTranslateMaterialParams& Param
 // resolves them into the material template, and registers the result for shader compilation.
 static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment, bool& bOutWasCacheHit)
 {
-	using namespace UE::DerivedData;
-
 	bOutWasCacheHit = false;
 
 	FMaterial* const Material = Params.Material;
@@ -466,22 +443,13 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 	STAT(double TranslationOnlyTime = 0.0);
 	STAT(double DDCRequestSerializeTime = 0.0);
 
-	// DDC is disabled for preview and transient materials, same policy as the legacy translator (HLSLMaterialTranslator.cpp:1200-1208). Also disabled by force disable, commandline, and validation mode.
-	static bool const bNoMaterialTranslationDDC = FParse::Param(FCommandLine::Get(), TEXT("nomaterialtranslationddc"));
-	bool const bDisableDDC = bNoMaterialTranslationDDC || Params.bForceDisableTranslationDDC || Params.bValidationMode || Material->IsPreview() || !Material->IsPersistent();
+	// Validation mode output differs from a normal translation under the same key.
+	bool const bDisableDDC = Params.bForceDisableTranslationDDC || Params.bValidationMode || !IsMIRTranslationDDCAllowed(*Material);
 
 	// Diagnostic translation logging, gated by the same flag as the legacy translator (HLSLMaterialTranslator.cpp:1188).
 	static bool const bVerbose = FParse::Param(FCommandLine::Get(), TEXT("verbosematerialtranslation"));
 
-	// Build the DDC key from the shader map key string plus a MIR-specific suffix.
- 	// Bumping the local GMaterialIRTranslationDDCVersion invalidates only MIR entries.
-	// Bumping the legacy MaterialTranslationDDCVersion invalidates both.
-	TUtf8StringBuilder<2048> MirKeyBuilder;
-	MirKeyBuilder << GetMaterialShaderMapKeyString(*Params.ShaderMapId, FConservativeShaderParameters(Material), ShaderPlatform, false);
-	MirKeyBuilder << UTF8TEXTVIEW("_MIR_");
-	GMaterialIRTranslationDDCVersion.AppendString(MirKeyBuilder, EGuidFormats::Digits);
-	FIoHash const DDCKeyHash = FIoHash::HashBuffer(MakeMemoryView(MirKeyBuilder));
-	FCacheKey const DDCCacheKey{ GMaterialIRTranslationDDCBucket, DDCKeyHash };
+	FIoHash const DDCKeyHash = ComputeMIRTranslationDDCKeyHash(*Material, *Params.ShaderMapId);
 
 	if (bVerbose)
 	{
@@ -511,57 +479,13 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 	// ----- DDC GET -----
 	if (!bDisableDDC)
 	{
-		bool bDDCHit = false;
 		FMaterialCompilationOutput DDCCompilationOutput;
 		TMap<FString, FString> DDCShaderStringParameters;
 		FShaderCompilerEnvironment DDCEnvironment;
+		double DeserializeSeconds = 0.0;
 
-		FRequestOwner DDCRequestOwner{ EPriority::Highest };
-		FCacheGetRequest Request;
-		Request.Name = MaterialInterface->GetName();
-		Request.Key = DDCCacheKey;
-		Request.Policy = ECachePolicy::Default;
-
-		GetCache().Get(
-			{ Request },
-			DDCRequestOwner,
-			[&](FCacheGetResponse&& Response)
-			{
-				if (Response.Status != EStatus::Ok)
-				{
-					return;
-				}
-
-				FSharedBuffer const CompOutputBuf   = Response.Record.GetValue(GMaterialIRCompilationOutputId).GetData().Decompress();
-				FSharedBuffer const ShaderParamsBuf = Response.Record.GetValue(GMaterialIRShaderParamsId).GetData().Decompress();
-				FSharedBuffer const EnvBuf          = Response.Record.GetValue(GMaterialIREnvironmentId).GetData().Decompress();
-
-				if (CompOutputBuf.IsNull() || ShaderParamsBuf.IsNull() || EnvBuf.IsNull())
-				{
-					return;
-				}
-
-				STAT(double const SerializeStart = FPlatformTime::Seconds());
-
-				// FMaterialCompilationOutput uses memory-image serialization (matches legacy HLSLMaterialTranslator.cpp:15032-15040).
-				FShaderMapPointerTable PointerTable;
-				FPlatformTypeLayoutParameters LayoutParams;
-				LayoutParams.InitializeForPlatform(Params.TargetPlatform);
-				FMemoryReaderView CompOutputReader{ TArrayView<uint8 const>{ (uint8 const*)CompOutputBuf.GetData(), (int32)CompOutputBuf.GetSize() } };
-				FMemoryImageObject LoadedContent = FMemoryImageResult::LoadFromArchive(CompOutputReader, StaticGetTypeLayoutDesc<FMaterialCompilationOutput>(), &PointerTable, LayoutParams);
-				DDCCompilationOutput = *(FMaterialCompilationOutput*)LoadedContent.Object;
-
-				FMemoryReaderView ShaderParamsReader{ TArrayView<uint8 const>{ (uint8 const*)ShaderParamsBuf.GetData(), (int32)ShaderParamsBuf.GetSize() } };
-				ShaderParamsReader << DDCShaderStringParameters;
-
-				FMemoryReaderView EnvReader{ TArrayView<uint8 const>{ (uint8 const*)EnvBuf.GetData(), (int32)EnvBuf.GetSize() } };
-				EnvReader << DDCEnvironment;
-
-				STAT(DDCRequestSerializeTime = FPlatformTime::Seconds() - SerializeStart);
-				bDDCHit = true;
-			});
-
-		DDCRequestOwner.Wait();
+		const bool bDDCHit = GetMIRTranslationFromDDC(DDCKeyHash, *Material, Params.TargetPlatform, DDCCompilationOutput, DDCShaderStringParameters, DDCEnvironment, DeserializeSeconds);
+		STAT(DDCRequestSerializeTime = DeserializeSeconds);
 
 		if (bVerbose)
 		{
@@ -619,38 +543,7 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 	// ----- DDC PUT -----
 	if (!bDisableDDC)
 	{
-		FCacheRecordBuilder RecordBuilder{ DDCCacheKey };
-
-		// CompilationOutput: memory-image (matches legacy PushResultsToDDC, HLSLMaterialTranslator.cpp:15059-15074).
-		FBufferArchive CompOutputArchive;
-		{
-			FShaderMapPointerTable PointerTable;
-			FMemoryImage MemoryImage;
-			MemoryImage.PrevPointerTable = &PointerTable;
-			MemoryImage.PointerTable = &PointerTable;
-			MemoryImage.TargetLayoutParameters.InitializeForArchive(CompOutputArchive);
-
-			FMemoryImageWriter Writer(MemoryImage);
-			Writer.WriteRootObject(&OutCompilationOutput, StaticGetTypeLayoutDesc<FMaterialCompilationOutput>());
-
-			FMemoryImageResult MemoryImageResult;
-			MemoryImage.Flatten(MemoryImageResult, true);
-			MemoryImageResult.SaveToArchive(CompOutputArchive);
-		}
-		RecordBuilder.AddValue(GMaterialIRCompilationOutputId, FSharedBuffer::MakeView(CompOutputArchive.GetData(), CompOutputArchive.Num()));
-
-		FBufferArchive ShaderParamsArchive;
-		ShaderParamsArchive << ShaderStringParameters;
-		RecordBuilder.AddValue(GMaterialIRShaderParamsId, FSharedBuffer::MakeView(ShaderParamsArchive.GetData(), ShaderParamsArchive.Num()));
-
-		FBufferArchive EnvArchive;
-		EnvArchive << static_cast<FShaderCompilerEnvironment&>(*OutMaterialEnvironment);
-		RecordBuilder.AddValue(GMaterialIREnvironmentId, FSharedBuffer::MakeView(EnvArchive.GetData(), EnvArchive.Num()));
-
-		FRequestOwner PushOwner{ EPriority::Normal };
-		FCachePutRequest PutRequest{ { MaterialInterface->GetName() }, RecordBuilder.Build(), ECachePolicy::Default };
-		GetCache().Put({ PutRequest }, PushOwner);
-		PushOwner.KeepAlive();
+		PutMIRTranslationToDDC(DDCKeyHash, *Material, OutCompilationOutput, ShaderStringParameters, *OutMaterialEnvironment);
 	}
 
 	// LineNumber is where material code starts in the template, needed to remap shader compiler error line numbers back to the source.
@@ -663,13 +556,6 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 #endif
 
 	return true;
-}
-
-void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen)
-{
-	KeyGen.AppendDebugText(TEXT("_MIRVer_"));
-	KeyGen.Append(GMaterialIRTranslationDDCVersion);
-	KeyGen.AppendSeparator();
 }
 
 #endif // WITH_EDITOR
