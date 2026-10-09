@@ -38,14 +38,18 @@ with a camera-aligned froxel volume:
      particle overdraw; the merged add is bit-identical to per-fragment atomics.
 3. **Integration** - a compute pass walks each froxel column front to back, merging scalar +
    RGB extinction, and writes a 3D **transmittance integral LUT** (RGBA8: rgb = per-channel
-   transmittance). It also emits the slice at which transmittance reaches ~zero.
+   transmittance). Each entry is the integral to the *near side* of its slice, excluding that
+   slice's own extinction, so a surface sampling its own slice is not occluded by itself. It
+   also emits the slice at which transmittance reaches ~zero.
 4. **Zero-transmittance early-out** - a compute pass conservatively reduces the
    zero-transmittance slice per 16x16 screen tile and emits one quad per tile; the quads are
    drawn (depth-write) into scene depth right before translucency (after everything else has
    sampled depth), so HiZ kills every translucent pixel behind fully opaque smoke.
 5. **Translucent base pass** - translucent draws render in *any* order at full resolution.
-   Each pixel samples the LUT at its depth (with a -2 slice bias in warped space to avoid
-   self-occlusion) and outputs to three additive MRTs:
+   Each pixel samples the LUT at its depth and outputs to three additive MRTs. The paper
+   biases the sample -2 slices to clear the surface's own splat, which also skips the occluders
+   a slice or two in front; here the LUT already excludes the sampled slice, so no bias is
+   needed and no real occluder is skipped:
    - MRT0: C_i * w_i (premultiplied color, weighted by sampled transmittance w_i = T(z_i))
    - MRT1: a_i * w_i (normalization denominator)
    - MRT2: -log(1 - a_i) (full-resolution accumulated extinction, RGB for colored glass)
@@ -109,6 +113,9 @@ Both paths share the froxel volume, the LUT, the base-pass MRT layout and the re
 
 - **Non-Nanite splats**: a registered mesh pass (`EMeshPass::AVBOITExtinction`) with a slim
   VS/PS pair (`AVBOITExtinctionPass.usf`) modeled on the FrontLayerTranslucency GBuffer pass.
+  The splat must derive the same transmittance the base pass writes, or the volume attenuates
+  something the shading never agreed to - thin translucent shares `ThinTranslucentTransmittance.ush`
+  with the base pass for exactly that reason.
 - **Nanite splats**: `Nanite::RenderTranslucencyExtinction` replays the translucency raster
   bins (built by the main Nanite cull/raster pass) at the reduced viewport with the same slim
   PS compiled against `FNaniteTranslucencyFactory` (vertex-shader cluster path).
@@ -168,15 +175,16 @@ pure-AVBOIT path unchanged.
 | `r.AVBOIT.ChromaSkew` | 0 | Memory-constrained colored transmittance (Drobot 2025 p.132): drop the RGB volume, recover hue at resolve from accumulated RGB extinction. Overrides `r.AVBOIT.RGB` |
 | `r.AVBOIT.MaxDistance` | 20000 | Far plane clamp for the depth curve (cm) |
 | `r.AVBOIT.DepthDistributionScale` | 32 | Log curve linearization factor |
-| `r.AVBOIT.SampleBias` | -2.0 | Slice bias at LUT sample (self-occlusion avoidance) |
+| `r.AVBOIT.SampleBias` | 0.0 | Slice bias at LUT sample. The LUT excludes the sampled slice, so 0 is self-occlusion free; negative values skip real occluders |
+| `r.AVBOIT.SamplePointZ` | 0 | LUT depth filtering: 0 = linear (keeps occluders sharing the slice), 1 = point (no own-slice contribution, steps at slice boundaries) |
 | `r.AVBOIT.EarlyOut` | 1 | Zero-transmittance tile-quad depth population |
 | `r.AVBOIT.AsyncCompute` | 1 | Volume clears + integration on the async queue (overlaps deferred lighting) |
 | `r.AVBOIT.WaveMergeSplat` | 1 | Wave-merge same-word splat contributions before the atomic (SM6 wave ops) |
 | `r.AVBOIT.GPUOccupancy` | 1 | Occupancy + warp LUT built on GPU from per-instance GPUScene bounds; 0 = CPU primitive bounds (A/B) |
 | `r.AVBOIT.EarlyOutThreshold` | 0.004 | Transmittance considered "zero" |
 | `r.AVBOIT.HighPrecisionLUT` | 0 | FP16 transmittance LUT instead of RGBA8 (banding comparisons) |
-| `r.AVBOIT.Visualize` | 0 | Debug overlays (see below), `.Slice` selects the viewed slice |
-| `r.AVBOIT.DebugWeightOutput` | 0 | Raw accumulation term output: 1 weight, 2 EventAdd, 3 EventMul, 4 slice heat |
+| `r.AVBOIT.Visualize` | 0 | Debug overlays (see below). `.Slice` selects the viewed slice; `.ProbeX` / `.ProbeY` pin the curve/readout pixel (-1 = follow the mouse) |
+| `r.AVBOIT.DebugWeightOutput` | 0 | Accumulation term output, as the mean over the layers at each pixel: 1 weight, 2 EventAdd, 3 EventMul, 4 slice heat |
 
 ## Debug visualization (`r.AVBOIT.Visualize`)
 
@@ -185,14 +193,24 @@ pure-AVBOIT path unchanged.
 2. Extinction slice viewer (interactive slice slider, scalar + RGB).
 3. Transmittance LUT slice viewer (interactive slice slider).
 4. Zero-transmittance depth heatmap + early-out tile overlay.
-5. Transmittance curve at cursor: T(z) graph along the hovered pixel's froxel column with
-   virtual/physical slice markers - the paper's inspection harness.
+5. Transmittance curve at the probe pixel: T(z) graph along its froxel column with
+   virtual/physical slice markers, plus the numeric resolve inputs (AccumColor / AccumNorm /
+   AccumExt / T / Scale / Resolved) - the paper's inspection harness. Follows the mouse unless
+   `.ProbeX` / `.ProbeY` pin it; the header prints the sampled pixel either way.
 6. Depth-warp LUT: virtual->physical mapping curve and occupied ranges.
 7. Base pass weight probe: the LUT sampled at scene depth, full resolution.
 8. Accumulation targets side by side (color | normalization | transmittance).
+9. Resolve recomputed from the accumulation targets, bypassing the composite blend - isolates
+   accumulate/resolve errors from composite errors.
+10. Extinction raster mode: software splat vs hardware replay per froxel column.
 
-All overlays composite onto scene color after translucency; they are unavailable in
-Test/Shipping.
+All overlays composite onto scene color after translucency (before post processing, so they
+tonemap like the frame); they are unavailable in Test/Shipping.
+
+`AccumNorm` should equal `1 - T` per channel: the weighted sum telescopes,
+`sum_i (1 - a_i) * W_i = sum_i (P_{i-1} - P_i) = 1 - T`, whenever the sampled weights match
+the true prefix products. `Scale` therefore reads ~1 on a healthy frame, and `Norm > 1 - T`
+means the froxel weights are under-attenuating.
 
 ## Content constraints
 
@@ -211,7 +229,13 @@ visible inside the lit color term, the material self-composites.
 ## Known approximations / future work
 
 - Events overlapping inside one slice degenerate to weighted blending with linear-splat
-  weights (paper fail case; mitigated by the adaptive warp maximizing slice density).
+  weights, and their depth order within the slice is lost (paper fail case; mitigated by the
+  adaptive warp maximizing slice density). The linear z filter gives such occluders partial
+  credit at the cost of picking up at most `frac*(1-frac)` of the sampling surface's own splat
+  (0.25 at worst, and it only darkens); `r.AVBOIT.SamplePointZ 1` drops both in exchange for a
+  weight that steps at slice boundaries. Dividing the surface's own share back out would need
+  the exact value the splat deposited, which the base pass cannot reconstruct: the splat sees
+  no fog and collapses to luminance when the RGB volume is off.
 - Occupancy is derived from bounds (instances on the GPU path, primitives on the CPU path)
   rather than a conservative rasterization of the actual geometry, so a large diagonal
   instance still marks its whole depth range.

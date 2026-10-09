@@ -3,9 +3,12 @@
 /*
 	AVBOIT transmittance integration and zero-transmittance early-out quad generation.
 
-	IntegrateCS walks each froxel column front to back, merging the scalar and RGB extinction volumes into 
-	a per-channel transmittance integral LUT. The LUT texel at slice p stores the transmittance from the 
-	camera to the END of physical slice p (see AVBOITCommon.ush for the matching sample convention).
+	IntegrateCS walks each froxel column front to back, merging the scalar and RGB extinction volumes into
+	a per-channel transmittance integral LUT. The LUT texel at slice p stores the transmittance from the
+	camera to the NEAR side of physical slice p, i.e. through slices 0..p-1, excluding p's own extinction -
+	texel 0 is always 1 and the integral through the last slice is never stored. A surface splats into the
+	slice it sits in, so this lets it sample its own slice without occluding itself, and the sample needs no
+	bias to step clear of itself (see AVBOITCommon.ush for the matching sample convention).
 
 	EarlyOutSpawnCS conservatively reduces the zero-transmittance slice over 16x16 pixel screen tiles and 
 	emits one quad per fully-extinct tile. EarlyOutDepthVS expands them so the quads write scene depth at the
@@ -56,9 +59,16 @@ void IntegrateCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	uint ScalarWord = 0;
 
+	// Transmittance reaching the near side of the current slice, i.e. the integral over every slice before it.
+	float3 TransmittanceBeforeSlice = 1.0f;
+
 	LOOP
 	for (uint Slice = 0; Slice < PhysicalSliceCount; ++Slice)
 	{
+		// Integral to the NEAR side of the slice, not through it: a surface splats into the slice it sits in, so
+		// this excludes it from its own visibility. A sample bias large enough to do that also skips real occluders.
+		RWTransmittanceLUT[uint3(GridCoord, Slice)] = float4(TransmittanceBeforeSlice, Luminance(TransmittanceBeforeSlice));
+
 		if ((Slice & 3) == 0)
 		{
 			ScalarWord = ScalarExtinction[uint3(GridCoord, Slice >> 2)];
@@ -97,9 +107,9 @@ void IntegrateCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			ZeroSlice = Slice;
 		}
 
-		// Alpha carries the engine working-space luminance of the transmittance
-		// (Luminance() in Common.ush) for consumers that want a scalar weight.
-		RWTransmittanceLUT[uint3(GridCoord, Slice)] = float4(Transmittance, Luminance(Transmittance));
+		// Next slice's LUT entry. Clamped rather than genuine, so an overflowed slice stays opaque behind it.
+		// Alpha carries the working-space luminance for consumers that want a scalar weight.
+		TransmittanceBeforeSlice = Transmittance;
 	}
 
 	RWZeroTransmittanceSlice[GridCoord] = ZeroSlice;

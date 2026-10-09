@@ -48,6 +48,7 @@ enum class EAVBOITFlags : uint32
 	DebugSlice	= AVBOIT_FLAG_DEBUG_SLICE,
 	WaveMerge	= AVBOIT_FLAG_WAVE_MERGE,
 	ChromaSkew	= AVBOIT_FLAG_CHROMA_SKEW,
+	SamplePointZ	= AVBOIT_FLAG_SAMPLE_POINT_Z,
 };
 ENUM_CLASS_FLAGS(EAVBOITFlags);
 
@@ -65,7 +66,7 @@ struct FAVBOITViewResources
 	FVector4f DepthCurve = FVector4f(0, 0, 0, 0);
 	FVector4f SVPositionToGridUV = FVector4f(0, 0, 0, 0);
 	EAVBOITFlags Flags = EAVBOITFlags::None;
-	float SampleBias = -2.0f;
+	float SampleBias = 0.0f;
 
 	// Debug statistics for the visualization HUD.
 	int32 OccupiedVirtualSlices = 0;

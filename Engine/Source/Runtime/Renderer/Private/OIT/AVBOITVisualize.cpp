@@ -9,8 +9,12 @@
 	  2 = Extinction slice viewer (r.AVBOIT.Visualize.Slice, scalar + RGB)
 	  3 = Transmittance LUT slice viewer (r.AVBOIT.Visualize.Slice)
 	  4 = Zero-transmittance depth heatmap (early-out coverage)
-	  5 = Transmittance curve T(z) of the froxel column under the mouse cursor
+	  5 = Transmittance curve T(z) of the froxel column under the cursor (or r.AVBOIT.Visualize.Probe[XY])
 	  6 = Depth-warp LUT (virtual -> physical mapping and occupied ranges)
+	  7 = Base pass weight probe: W(Z) sampled at scene depth, full screen
+	  8 = Accumulation targets side by side: color | normalization | transmittance
+	  9 = Resolve recomputed from the accumulation targets, bypassing the composite blend
+	 10 = Extinction raster mode (software splat vs hardware replay per froxel column)
 
 	The overlay composites onto scene color right after translucency; all text and line drawing 
 	goes through ShaderPrint and therefore renders crisply at the end of the frame.
@@ -50,6 +54,21 @@ static TAutoConsoleVariable<int32> CVarAVBOITVisualizeSlice(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarAVBOITVisualizeProbeX(
+	TEXT("r.AVBOIT.Visualize.ProbeX"),
+	-1,
+	TEXT("Pixel the transmittance curve / resolve readout samples. -1 follows the mouse. Pins a specific pixel\n")
+	TEXT("for a reproducible capture."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarAVBOITVisualizeProbeY(
+	TEXT("r.AVBOIT.Visualize.ProbeY"),
+	-1,
+	TEXT("See r.AVBOIT.Visualize.ProbeX. Both must be >= 0 for the override to apply."),
+	ECVF_RenderThreadSafe
+);
+
 class FAVBOITVisualizePS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FAVBOITVisualizePS);
@@ -69,6 +88,9 @@ class FAVBOITVisualizePS : public FGlobalShader
 		SHADER_PARAMETER(uint32, AccumMemoryBytes)			// one screen-sized accumulation MRT; the resolve uses three
 		SHADER_PARAMETER(FVector2f, DepthRange)				// near / far of the froxel curve
 		SHADER_PARAMETER(FIntPoint, ViewRectMin)
+		SHADER_PARAMETER(FIntPoint, ProbePixel)				// probe in scene texture space, for the grid / texture loads
+		SHADER_PARAMETER(FIntPoint, ProbePixelUnscaled)		// same probe in window space, for the ShaderPrint crosshair
+		SHADER_PARAMETER(uint32, ProbePinned)				// Probe[XY] set, rather than following the mouse
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, ScalarExtinction)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, RGBExtinction)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, OverflowSlice)
@@ -181,6 +203,23 @@ void AddVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, co
 	PassParameters->AccumMemoryBytes = uint32(TextureBytes(Resources.DebugAccumColor));
 	PassParameters->DepthRange = FVector2f(Resources.NearPlane, Resources.FarPlane);
 	PassParameters->ViewRectMin = View.ViewRect.Min;
+
+	// The probe is authored and drawn in unscaled (window) pixels, but the froxel grid and the accumulation
+	// textures are indexed in scene texture space at the current screen percentage. Carry both so the crosshair
+	// and the numbers it labels come from the same place.
+	const int32 ProbeX = CVarAVBOITVisualizeProbeX.GetValueOnRenderThread();
+	const int32 ProbeY = CVarAVBOITVisualizeProbeY.GetValueOnRenderThread();
+	const FIntPoint ProbeUnscaled = (ProbeX >= 0 && ProbeY >= 0) ? FIntPoint(ProbeX, ProbeY) : View.CursorPos;
+	const FIntPoint UnscaledSize(FMath::Max(View.UnscaledViewRect.Width(), 1), FMath::Max(View.UnscaledViewRect.Height(), 1));
+	const FIntPoint ProbeInViewport = ProbeUnscaled - View.UnscaledViewRect.Min;
+
+	PassParameters->ProbePinned = (ProbeX >= 0 && ProbeY >= 0) ? 1u : 0u;
+	PassParameters->ProbePixelUnscaled = ProbeUnscaled;
+	PassParameters->ProbePixel = (ProbeUnscaled.X >= 0 && ProbeUnscaled.Y >= 0)
+		? View.ViewRect.Min + FIntPoint(
+			(ProbeInViewport.X * View.ViewRect.Width()) / UnscaledSize.X,
+			(ProbeInViewport.Y * View.ViewRect.Height()) / UnscaledSize.Y)
+		: FIntPoint(-1, -1);
 	PassParameters->ScalarExtinction = Resources.ScalarExtinction;
 	PassParameters->RGBExtinction = Resources.RGBExtinction ? Resources.RGBExtinction : SystemTextures.VolumetricBlackUint;
 	PassParameters->OverflowSlice = Resources.OverflowSlice;
