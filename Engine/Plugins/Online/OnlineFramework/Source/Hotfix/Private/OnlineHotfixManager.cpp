@@ -144,6 +144,13 @@ namespace OnlineHotfixManagerCVars
 		TEXT("If true, [AssetHotfix] entries whose package is served by InstallOnDemand and is not already in memory are downloaded and loaded asynchronously ")
 		TEXT("instead of blocking the game thread in StaticLoadObject. Only affects the legacy patch path (hotfix.UseHotfixOnLoad=0)."),
 		ECVF_Default);
+
+	static bool bReplacePendingDynamicHotfixContents = true;
+	static FAutoConsoleVariableRef ReplacePendingDynamicHotfixContentsCVar(
+		TEXT("hotfix.ReplacePendingDynamicHotfixContents"),
+		bReplacePendingDynamicHotfixContents,
+		TEXT("If true, a changed or removed plugin ini replaces or drops the copy already pending for its plugin, instead of a changed copy being stored next to the old one and a removed one staying pending."),
+		ECVF_Default);
 }
 
 namespace
@@ -701,16 +708,7 @@ void UOnlineHotfixManager::OnEnumerateFilesComplete(bool bWasSuccessful, const F
 						this,
 						[this]()
 						{
-							// No changes, just reverts
-							// Perform any undo operations needed
-							RestoreBackupIniFiles();
-							UnmountHotfixFiles();
-
-							for (const FCloudFileHeader& FileHeader : RemovedHotfixFileList)
-							{
-								TriggerOnHotfixRemovedFileDelegates(FileHeader.FileName);
-							}
-							
+							RevertRemovedHotfixFiles();
 							FinalizeHotfixProcess(EHotfixResult::SuccessNoChange);
 						}));
 			}
@@ -981,6 +979,26 @@ void UOnlineHotfixManager::UpdateProgress(uint32 FileCount, uint64 UpdateSize)
 	TriggerOnHotfixProgressDelegates(NumDownloaded, TotalFiles, NumBytes, TotalBytes);
 }
 
+void UOnlineHotfixManager::RevertRemovedHotfixFiles()
+{
+	// No changes, just reverts
+	// Perform any undo operations needed
+	RestoreBackupIniFiles();
+	UnmountHotfixFiles();
+
+	for (const FCloudFileHeader& FileHeader : RemovedHotfixFileList)
+	{
+		TriggerOnHotfixRemovedFileDelegates(FileHeader.FileName);
+
+		if (OnlineHotfixManagerCVars::bReplacePendingDynamicHotfixContents)
+		{
+			const FString HotfixTag = GetStrippedConfigFileName(FileHeader.FileName).Replace(TEXT(".ini"), TEXT(""));
+			UE_LOGF(LogHotfixManager, Log, "[DynamicHotfixContents] Removing ini data for pending hotfix %ls (%ls)", *FileHeader.FileName, *HotfixTag);
+			DynamicHotfixContents.Remove(FName(HotfixTag));
+		}
+	}
+}
+
 EHotfixResult UOnlineHotfixManager::ApplyHotfix()
 {
 	// Check the CVar value before unmounting any previous hotfixes in case the value was changed by the previous hotfix.
@@ -1005,6 +1023,27 @@ EHotfixResult UOnlineHotfixManager::ApplyHotfix()
 			const FString HotfixTag = GetStrippedConfigFileName(FileHeader.FileName).Replace(TEXT(".ini"), TEXT(""));
 			UE_LOGF(LogHotfixManager, Log, "[DynamicHotfixContents] Removing ini data for pending hotfix %ls (%ls)", *FileHeader.FileName, *HotfixTag);
 			DynamicHotfixContents.Remove(FName(HotfixTag));
+		}
+	}
+
+	// HotfixIniFile appends to the pending contents, so drop the previous copies of changed files before they are stashed again.
+	// Clearing the whole tag is safe because BuildHotfixFileListDeltas re-adds every ini in a dirty category to the changed list.
+	// This is intentionally not transactional: if processing fails below, the cleared tags stay empty until the next pass, which
+	// re-delivers every file because FinalizeHotfixProcess empties HotfixFileList on failure. RestoreBackupIniFiles has already
+	// removed the layers these files applied under their own cache-key tags with the same all-or-nothing behavior, and keeping
+	// the old copies would only leave the stale contents this clear exists to remove.
+	if (!bEmptyDynamicHotfixContentsOnNewHotfix && OnlineHotfixManagerCVars::bReplacePendingDynamicHotfixContents)
+	{
+		for (const FCloudFileHeader& FileHeader : ChangedHotfixFileList)
+		{
+			if (FileHeader.FileName.EndsWith(TEXT(".INI"), ESearchCase::IgnoreCase))
+			{
+				const FString HotfixTag = GetStrippedConfigFileName(FileHeader.FileName).Replace(TEXT(".ini"), TEXT(""));
+				if (DynamicHotfixContents.Remove(FName(HotfixTag)) > 0)
+				{
+					UE_LOGF(LogHotfixManager, Log, "[DynamicHotfixContents] Replacing ini data for pending hotfix %ls (%ls)", *FileHeader.FileName, *HotfixTag);
+				}
+			}
 		}
 	}
 

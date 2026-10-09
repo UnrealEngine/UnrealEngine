@@ -236,6 +236,8 @@ protected:
 	UE_API virtual void Cleanup();
 	/** Looks at each file returned via the hotfix and processes them */
 	UE_API EHotfixResult ApplyHotfix();
+	/** Undoes files that disappeared from the hotfix when nothing else changed, so ApplyHotfix does not run */
+	UE_API void RevertRemovedHotfixFiles();
 	/** Cleans up and fires the delegate indicating it's done */
 	UE_DEPRECATED(5.8, "Renamed to FinalizeHotfixProcess")
 	void TriggerHotfixComplete(EHotfixResult HotfixResult) { FinalizeHotfixProcess(HotfixResult); }
@@ -599,6 +601,7 @@ private:
 	friend class FHotfixPatchAssetsInMemoryTest;
 	friend class FHotfixPatchAssetsAsyncDeferredTest;
 	friend class FHotfixPatchAssetsMalformedTest;
+	friend class FHotfixDynamicContentsTestAccess;
 #endif
 
 	FAssetHotfixRegistry AssetHotfixRegistry;
