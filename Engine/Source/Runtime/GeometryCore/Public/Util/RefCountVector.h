@@ -581,11 +581,11 @@ public:
 			// Serialize ref counts.
 			if (bUseCompression)
 			{
-				RefCounts.Serialize<true, true>(Ar);
+				RefCounts.template Serialize<true, true>(Ar);
 			}
 			else
 			{
-				RefCounts.Serialize<true, false>(Ar);
+				RefCounts.template Serialize<true, false>(Ar);
 			}
 
 			if (UsedCount == RefCounts.Num())
@@ -621,7 +621,7 @@ public:
 				}
 				else
 				{
-					FreeIndices.Serialize<true, false>(Ar);
+					FreeIndices.template Serialize<true, false>(Ar);
 				}
 			}
 		}
