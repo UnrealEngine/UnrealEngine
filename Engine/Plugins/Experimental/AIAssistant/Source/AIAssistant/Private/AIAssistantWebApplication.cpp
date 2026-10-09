@@ -56,17 +56,16 @@ namespace UE::AIAssistant
 	namespace
 	{
 		/**
-		 * Read the tool call blocking window from the dev options JSON.
+		 * Parse the dev options JSON, warning once when a non-empty string is not valid JSON.
 		 *
-		 * @return The configured window in seconds, or the default when absent,
-		 *         unparseable, negative or not finite. Zero is honored.
+		 * @param DevOptionsRawJson The raw dev options string; may be empty.
+		 * @return The parsed object, or null when the JSON is empty or invalid.
 		 */
-		float ReadToolCallBlockingWindowSeconds(const FString& DevOptionsRawJson)
+		TSharedPtr<FJsonObject> ParseDevOptions(const FString& DevOptionsRawJson)
 		{
-			const float Default = FWebApplication::DefaultToolCallBlockingWindowSeconds;
 			if (DevOptionsRawJson.IsEmpty())
 			{
-				return Default;
+				return nullptr;
 			}
 
 			TSharedPtr<FJsonObject> DevOptions;
@@ -75,9 +74,24 @@ namespace UE::AIAssistant
 			if (!FJsonSerializer::Deserialize(Reader, DevOptions) || !DevOptions.IsValid())
 			{
 				UE_LOGF(LogAIAssistant, Warning,
-					"Dev options are not valid JSON; using the default tool call blocking "
-					"window of %.1fs",
-					Default);
+					"Dev options are not valid JSON; using the default for every dev option");
+				return nullptr;
+			}
+			return DevOptions;
+		}
+
+		/**
+		 * Read the tool call blocking window from the parsed dev options.
+		 *
+		 * @param DevOptions The parsed dev options; may be null.
+		 * @return The configured window in seconds, or the default when absent,
+		 *         unparseable, negative or not finite. Zero is honored.
+		 */
+		float ReadToolCallBlockingWindowSeconds(const TSharedPtr<FJsonObject>& DevOptions)
+		{
+			const float Default = FWebApplication::DefaultToolCallBlockingWindowSeconds;
+			if (!DevOptions.IsValid())
+			{
 				return Default;
 			}
 
@@ -113,25 +127,17 @@ namespace UE::AIAssistant
 		}
 
 		/**
-		 * Read whether tool call backgrounding is enabled from the dev options JSON.
+		 * Read whether tool call backgrounding is enabled from the parsed dev options.
 		 *
+		 * @param DevOptions The parsed dev options; may be null.
 		 * @return The configured value, or DefaultEnableToolCallBackgrounding when absent
 		 *         or not a boolean.
 		 */
-		bool ReadEnableToolCallBackgrounding(const FString& DevOptionsRawJson)
+		bool ReadEnableToolCallBackgrounding(const TSharedPtr<FJsonObject>& DevOptions)
 		{
 			const bool Default = FWebApplication::DefaultEnableToolCallBackgrounding;
-			if (DevOptionsRawJson.IsEmpty())
+			if (!DevOptions.IsValid())
 			{
-				return Default;
-			}
-
-			TSharedPtr<FJsonObject> DevOptions;
-			const TSharedRef<TJsonReader<>> Reader =
-				TJsonReaderFactory<>::Create(DevOptionsRawJson);
-			if (!FJsonSerializer::Deserialize(Reader, DevOptions) || !DevOptions.IsValid())
-			{
-				// ReadToolCallBlockingWindowSeconds already warned about the same JSON.
 				return Default;
 			}
 
@@ -156,6 +162,54 @@ namespace UE::AIAssistant
 				"Tool call backgrounding %ls by dev options",
 				bConfigured ? TEXT("enabled") : TEXT("disabled"));
 			return bConfigured;
+		}
+
+		/**
+		 * Read the maximum number of concurrently running tool calls from the parsed dev
+		 * options.
+		 *
+		 * @param DevOptions The parsed dev options; may be null.
+		 * @return The configured limit, or FToolCallScheduler::DefaultMaxConcurrentCalls
+		 *         when absent or unusable.
+		 */
+		int32 ReadMaxConcurrentToolCalls(const TSharedPtr<FJsonObject>& DevOptions)
+		{
+			const int32 Default = FToolCallScheduler::DefaultMaxConcurrentCalls;
+			if (!DevOptions.IsValid())
+			{
+				return Default;
+			}
+
+			// Absent is the ordinary case; only a present-but-unusable option warrants a warning.
+			if (!DevOptions->HasField(TEXT("MaxConcurrentToolCalls")))
+			{
+				return Default;
+			}
+
+			double Configured = 0.0;
+			if (!DevOptions->TryGetNumberField(TEXT("MaxConcurrentToolCalls"), Configured))
+			{
+				UE_LOGF(LogAIAssistant, Warning,
+					"Dev option MaxConcurrentToolCalls is not a number; using the "
+					"default %d",
+					Default);
+				return Default;
+			}
+
+			if (Configured < 1.0 || Configured > static_cast<double>(MAX_int32)
+				|| Configured != FMath::FloorToDouble(Configured))
+			{
+				UE_LOGF(LogAIAssistant, Warning,
+					"Dev option MaxConcurrentToolCalls is not a usable limit (%.2f); "
+					"using the default %d",
+					Configured, Default);
+				return Default;
+			}
+
+			UE_LOGF(LogAIAssistant, Verbose,
+				"Maximum concurrent tool calls set to %d by dev options",
+				static_cast<int32>(Configured));
+			return static_cast<int32>(Configured);
 		}
 
 		/**
@@ -212,12 +266,12 @@ namespace UE::AIAssistant
 			})),
 		CreateWebApi(MoveTemp(WebApiFactory)),
 		DevOptionsRawJson(InDevOptionsRawJson),
-		bEnableToolCallBackgrounding(
-			ReadEnableToolCallBackgrounding(InDevOptionsRawJson)),
-		ToolCallBlockingWindowSeconds(
-			ReadToolCallBlockingWindowSeconds(InDevOptionsRawJson)),
 		HostServices(MoveTemp(InHostServices))
 	{
+		const TSharedPtr<FJsonObject> DevOptions = ParseDevOptions(InDevOptionsRawJson);
+		bEnableToolCallBackgrounding = ReadEnableToolCallBackgrounding(DevOptions);
+		ToolCallBlockingWindowSeconds = ReadToolCallBlockingWindowSeconds(DevOptions);
+		ToolCallScheduler.SetMaxConcurrentCalls(ReadMaxConcurrentToolCalls(DevOptions));
 	}
 
 	TSharedPtr<FWebApplication> FWebApplication::Create(TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory, const FString& DevOptionsRawJson, FWebHostServices HostServices)

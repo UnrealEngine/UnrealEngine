@@ -2195,7 +2195,23 @@ namespace UE::AIAssistant
 			RegisteredToolCalls;
 
 		// Build the application under test. Rebuilding is how a test changes dev options.
-		void BuildApplication(const FString& DevOptionsRawJson);
+		// ExtraToolNames are added to the toolset before it is registered, because the
+		// registry reads the tool list once and never sees a tool added afterwards.
+		void BuildApplication(
+			const FString& DevOptionsRawJson, const TArray<FString>& ExtraToolNames = {});
+
+		// How many of the conversation's active tool calls are in State.
+		int32 CountActiveCallsInState(const FString& ConversationId, EToolCallState State) const;
+
+		// Send one agent message holding the first CallCount of SpreadPeanutButter,
+		// SpreadJelly and SpreadHoney as sibling calls.
+		void ProcessSiblingToolCalls(int32 CallCount = 2);
+
+		// Assert that exactly one sibling call runs while the other waits its turn.
+		void TestOneToolCallRunningAndOneWaiting();
+
+		// Expect the one warning an unusable MaxConcurrentToolCalls produces.
+		void ExpectMaxConcurrentToolCallsWarning();
 
 		// Tear the application down in the order its parts depend on each other. A
 		// rebuild must do this first: the application holds bare references into the
@@ -2249,14 +2265,63 @@ namespace UE::AIAssistant
 		SandwichToolset.Reset();
 	}
 
+	int32 FAIAssistantWebApplicationStagingScopeSpec::CountActiveCallsInState(
+		const FString& ConversationId, EToolCallState State) const
+	{
+		int32 Count = 0;
+		for (const FToolCallScheduler::FActiveToolCall& Call :
+			WebApplication->GetActiveToolCalls(ConversationId))
+		{
+			if (Call.State == State)
+			{
+				++Count;
+			}
+		}
+		return Count;
+	}
+
+	void FAIAssistantWebApplicationStagingScopeSpec::ProcessSiblingToolCalls(int32 CallCount)
+	{
+		const TCHAR* ToolNames[] = {
+			TEXT("Sandwich.SpreadPeanutButter"),
+			TEXT("Sandwich.SpreadJelly"),
+			TEXT("Sandwich.SpreadHoney")};
+		TArray<FToolCallContent> ToolCalls;
+		for (int32 Index = 0; Index < CallCount; ++Index)
+		{
+			ToolCalls.Add(MakeToolCallContent(
+				ToolNames[Index], TEXT("{}"), MakeTuple(1, Index + 1)));
+		}
+		WebApplication->ProcessMessage(MakeAgentToolCallMessage(1, ToolCalls), TEXT("conv-1"));
+	}
+
+	void FAIAssistantWebApplicationStagingScopeSpec::TestOneToolCallRunningAndOneWaiting()
+	{
+		TestEqual(TEXT("OneRunning"),
+			CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Running), 1);
+		TestEqual(TEXT("OneWaiting"),
+			CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Pending), 1);
+	}
+
+	void FAIAssistantWebApplicationStagingScopeSpec::ExpectMaxConcurrentToolCallsWarning()
+	{
+		AddExpectedMessage(
+			TEXT("MaxConcurrentToolCalls"),
+			EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+	}
+
 	void FAIAssistantWebApplicationStagingScopeSpec::BuildApplication(
-		const FString& DevOptionsRawJson)
+		const FString& DevOptionsRawJson, const TArray<FString>& ExtraToolNames)
 	{
 		TearDownApplication();
 
 		Registry = UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
 		SandwichToolset = MakeShared<FFakeToolset>(TEXT("Sandwich"));
 		ToolCallPromise = AddToolCall(ToolName);
+		for (const FString& ExtraToolName : ExtraToolNames)
+		{
+			AddToolCall(ExtraToolName);
+		}
 		Registry->RegisterToolset(SandwichToolset);
 
 		Tracker.Emplace(*this, DevOptionsRawJson);
@@ -3156,6 +3221,70 @@ namespace UE::AIAssistant
 				WebApplication->AddUserMessageToConversationCalls.Num(), 0);
 
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("runs sibling tool calls side by side but no more than MaxConcurrentToolCalls"),
+			[this]
+		{
+			BuildApplication(
+				TEXT(R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": 2})"),
+				{TEXT("SpreadJelly"), TEXT("SpreadHoney")});
+
+			ProcessSiblingToolCalls(3);
+
+			TestEqual(TEXT("TwoRunning"),
+				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Running), 2);
+			TestEqual(TEXT("OneWaiting"),
+				CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Pending), 1);
+		});
+
+		It(TEXT("runs one tool call at a time when MaxConcurrentToolCalls is absent"), [this]
+		{
+			BuildApplication(
+				TEXT(R"({"EnableToolCallBackgrounding": true})"), {TEXT("SpreadJelly")});
+
+			ProcessSiblingToolCalls();
+
+			TestOneToolCallRunningAndOneWaiting();
+		});
+
+		It(TEXT("falls back to one tool call at a time when MaxConcurrentToolCalls is "
+			"not a number"), [this]
+		{
+			ExpectMaxConcurrentToolCallsWarning();
+			BuildApplication(
+				TEXT(R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": "two"})"),
+				{TEXT("SpreadJelly")});
+
+			ProcessSiblingToolCalls();
+
+			TestOneToolCallRunningAndOneWaiting();
+		});
+
+		It(TEXT("falls back to one tool call at a time when MaxConcurrentToolCalls is "
+			"below one"), [this]
+		{
+			ExpectMaxConcurrentToolCallsWarning();
+			BuildApplication(
+				TEXT(R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": 0})"),
+				{TEXT("SpreadJelly")});
+
+			ProcessSiblingToolCalls();
+
+			TestOneToolCallRunningAndOneWaiting();
+		});
+
+		It(TEXT("falls back to one tool call at a time when MaxConcurrentToolCalls is "
+			"fractional"), [this]
+		{
+			ExpectMaxConcurrentToolCallsWarning();
+			BuildApplication(
+				TEXT(R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": 2.9})"),
+				{TEXT("SpreadJelly")});
+
+			ProcessSiblingToolCalls();
+
+			TestOneToolCallRunningAndOneWaiting();
 		});
 
 		It(TEXT("treats a backgrounded call as answered, so it is not run again"), [this]

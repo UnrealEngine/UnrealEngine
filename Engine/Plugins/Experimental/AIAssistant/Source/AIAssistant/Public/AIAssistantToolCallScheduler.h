@@ -117,6 +117,9 @@ namespace UE::AIAssistant
 	class FToolCallScheduler
 	{
 	public:
+		/** How many calls may be Running at once until SetMaxConcurrentCalls says otherwise. */
+		static constexpr int32 DefaultMaxConcurrentCalls = 1;
+
 		/**
 		 * @param InSink The owner, which must outlive this scheduler. Borrowed, not owned:
 		 *        a shared pointer would close a cycle back onto its own owner.
@@ -191,7 +194,7 @@ namespace UE::AIAssistant
 		/** This conversation's calls that have not reached a terminal state, in dispatch order. */
 		TArray<FActiveToolCall> GetActiveCalls(FName ConversationId) const;
 
-		/** How many calls may be Running at once. Defaults to one. */
+		/** How many calls may be Running at once. Defaults to DefaultMaxConcurrentCalls. */
 		void SetMaxConcurrentCalls(int32 InMaxConcurrentCalls);
 
 	private:
@@ -234,6 +237,6 @@ namespace UE::AIAssistant
 		TMap<FName, FToolCallRecord> Records;
 		/** Tool call ids in dispatch order. Rebuilt as rounds are evicted. */
 		TArray<FName> DispatchOrder;
-		int32 MaxConcurrentCalls = 1;
+		int32 MaxConcurrentCalls = DefaultMaxConcurrentCalls;
 	};
 }
