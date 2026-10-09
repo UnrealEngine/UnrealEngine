@@ -31,6 +31,26 @@ uLang::Matcher::FMatcherFinder& uLang::Matcher::FMatcherFinder::Run(const FASTMa
     return *this;
 }
 
+uLang::Matcher::FMatcherFinder& uLang::Matcher::FMatcherFinder::MatchNode(const FASTMatcher2& Matcher, CAstNode* NodeToMatch)
+{
+	Matches.Empty();
+	if (NodeToMatch)
+	{
+		CurrentMatcher = &Matcher;
+		if (FMatches Result = CurrentMatcher->CheckMatch(*NodeToMatch, *this, StartMatch); !Result.IsEmpty())
+		{
+			for (FMatch& Match : Result)
+			{
+				Match.Add(GetBaseMatchName(), NodeToMatch);
+			}
+			Matches.Append(MoveTemp(Result));
+
+		}
+		CurrentMatcher = nullptr;
+	}
+	return *this;
+}
+
 const FString& uLang::Matcher::FMatcherFinder::GetBaseMatchName() const
 {
     static const FString BaseMatchName{"__Base__"};
@@ -108,7 +128,7 @@ uLang::Matcher::FASTMatcher2 uLang::Matcher::FASTMatcher2::Bind(const FString& B
     return Res;
 }
 
-uLang::TOptional<FString> uLang::Matcher::GetNodeName(CAstNode& AstNode)
+uLang::TOptional<FString> uLang::Matcher::GetNodeName(const FMatcherFinder& Finder, CAstNode& AstNode)
 {
     if (CExpressionBase* ExprNode = AstNode.AsExpression())
     {
@@ -138,7 +158,14 @@ uLang::TOptional<FString> uLang::Matcher::GetNodeName(CAstNode& AstNode)
         }
         if (const CExprIdentifierData* DataIdent = CastNode<CExprIdentifierData>(ExprNode))
         {
-            return {DataIdent->_DataDefinition.GetName().AsCString()};
+	        return {DataIdent->_DataDefinition.GetName().AsCString()};
+        }
+        if (const CExprIdentifierClass* ClassIdent = CastNode<CExprIdentifierClass>(ExprNode))
+        {
+        	if (const CClass* ClassDef = ClassIdent->GetClass(Finder.GetProgram()))
+        	{
+        		return {ClassDef->GetName().AsCString()};
+        	}
         }
     }
     return {};
@@ -187,9 +214,25 @@ uLang::Matcher::FASTMatcher2 uLang::Matcher::HasName(const FString& Name)
 {
     return FASTMatcher2([Name](CAstNode& AstNode, FMatcherFinder& Finder, const FMatch& CurMatch) -> FMatches
         {
-            if (TOptional<FString> NodeName = GetNodeName(AstNode); NodeName && *NodeName == Name)
+            if (TOptional<FString> NodeName = GetNodeName(Finder, AstNode); NodeName && *NodeName == Name)
             {
                 return {CurMatch};
+            }
+            return FMatches{};
+        });
+}
+
+uLang::Matcher::FASTMatcher2 uLang::Matcher::IsFinal()
+{
+    return FASTMatcher2([](CAstNode& AstNode, FMatcherFinder& Finder, const FMatch& CurMatch) -> FMatches
+        {
+            if (const CExprClassDefinition* ClassDef = CastNode<CExprClassDefinition>(&AstNode))
+            {
+				const uLang::CAstPackage* Package = ClassDef->_Class._EnclosingScope.GetPackage();
+                if (ClassDef->_Class.GetEffectAttributable().HasAttributeClass(Finder.GetProgram()._finalClass, Finder.GetProgram()))
+                {
+                    return {CurMatch};
+                }
             }
             return FMatches{};
         });

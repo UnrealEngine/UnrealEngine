@@ -64,6 +64,28 @@ AUTORTFM_DISABLE inline CExprDefinition* CastNode<CExprDefinition>(CAstNode* Nod
     return nullptr;
 }
 
+template<>
+AUTORTFM_DISABLE inline CExprIdentifierBase* CastNode<CExprIdentifierBase>(CAstNode* Node)
+{
+	if (Node && Node->AsIdentifierBase())
+	{
+		// AsIdentifierBase() returns a const ptr, we need the non-const.
+        return static_cast<CExprIdentifierBase*>(Node);
+	}
+	return nullptr;
+}
+
+template<>
+AUTORTFM_DISABLE inline CExpressionBase* CastNode<CExpressionBase>(CAstNode* Node)
+{
+	return Node ? Node->AsExpression() : nullptr;
+}
+
+template<>
+AUTORTFM_DISABLE inline CAstNode* CastNode<CAstNode>(CAstNode* Node)
+{
+	return Node;
+}
 
 class AST_MATCHER_EXPERIMENTAL AUTORTFM_DISABLE FMatcherFinder : public SAstVisitor
 {
@@ -73,7 +95,8 @@ public:
     VERSEREFACTORINGTOOLS_API FMatcherFinder(const FMatcherFinder& Finder, const FMatch& InStartMatch = EmptyMatch);
     virtual ~FMatcherFinder() = default;
     
-    VERSEREFACTORINGTOOLS_API FMatcherFinder& Run(const FASTMatcher2& M, CAstNode* RootNode = nullptr);
+	VERSEREFACTORINGTOOLS_API FMatcherFinder& Run(const FASTMatcher2& M, CAstNode* RootNode = nullptr);
+	VERSEREFACTORINGTOOLS_API FMatcherFinder& MatchNode(const FASTMatcher2& Matcher, CAstNode* NodeToMatch);
 
     // Get raw matches. Should prefer typed getter (GetBaseMatchesAs, ...) for better readability.
     const FMatches& GetMatches() const {return Matches;}
@@ -321,6 +344,11 @@ AUTORTFM_DISABLE FASTMatcher2 DelegateMatcher(TFunction<::TArray<CAstNode*>(CAst
 
 }
 
+// Matcher that is always true, useful to get a binding on the node rather than on its parent.
+AUTORTFM_DISABLE inline FASTMatcher2 Binder()
+{
+	return FASTMatcher2();
+}
 // Will match if the current node as a child that matches the matcher implementation
 template <typename... ArgTypes>
 AUTORTFM_DISABLE FASTMatcher2 Contains(ArgTypes&&... InArgs)
@@ -353,6 +381,27 @@ AUTORTFM_DISABLE FASTMatcher2 MemberDefinitions(ArgTypes&&... InArgs)
         },
     std::forward<ArgTypes>(InArgs)...);
 }
+
+// Will match if one of the super type of this class matches the arguments.
+template <typename... ArgTypes>
+AUTORTFM_DISABLE FASTMatcher2 SuperTypes(ArgTypes&&... InArgs)
+{
+    return Private::DelegateMatcher([](CAstNode& AstNode, FMatcherFinder& Finder) -> ::TArray<CAstNode*>
+        {
+            if (const CExprClassDefinition* ClassDef = CastNode<CExprClassDefinition>(&AstNode))
+            {
+                ::TArray<CAstNode*> Result;
+                for (CExpressionBase* CurSuperType : ClassDef->SuperTypes())
+                {
+                    Result.Emplace(CurSuperType);
+                }
+                return Result;
+            }
+            return {};
+        },
+    std::forward<ArgTypes>(InArgs)...);
+}
+
 
 // Will match if the current node as an attribute that matches the matcher implementation
 template <typename... ArgTypes>
@@ -415,8 +464,11 @@ AUTORTFM_DISABLE FASTMatcher2 AnyOf(ArgTypes&&... InArgs)
         });
 }
 
-AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API TOptional<FString> GetNodeName(CAstNode& AstNode);
+AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API TOptional<FString> GetNodeName(const FMatcherFinder& Finder, CAstNode& AstNode);
 AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 HasName(const FString& Name);
+
+AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 IsFinal();
+
 
 AUTORTFM_DISABLE VERSEREFACTORINGTOOLS_API FASTMatcher2 HasVersePath(const FString& Path);
 
@@ -449,6 +501,24 @@ AUTORTFM_DISABLE FASTMatcher2 Equal(NodeType* NodeToFind)
         {
             return NodeToFind==&AstNode ? FMatches{CurMatch} : FMatches{};
         });
+}
+
+template<typename NodeType>
+AUTORTFM_DISABLE FASTMatcher2 IsIn(const ::TArray<NodeType*>& NodesToFind)
+{
+	return FASTMatcher2([NodesToFind](CAstNode& AstNode, FMatcherFinder& Finder, const FMatch& CurMatch) -> FMatches
+		{
+			return NodesToFind.IndexOfByPredicate([&AstNode](NodeType* NodeToFind)
+				{
+					return NodeToFind == &AstNode;
+				}) != INDEX_NONE ? FMatches{CurMatch} : FMatches{};
+		});
+}
+
+
+AUTORTFM_DISABLE inline FASTMatcher2 HasSuperClassIncl(CExprClassDefinition* SuperClassDefinition)
+{
+	return AnyOf(HasSuperClass(SuperClassDefinition), Equal(SuperClassDefinition));
 }
 
 template <typename... ArgTypes>
@@ -489,6 +559,33 @@ AUTORTFM_DISABLE FASTMatcher2 Definition(ArgTypes&&... InArgs)
         }, std::forward<ArgTypes>(InArgs)...);
 }
 
+template <typename... ArgTypes>
+AUTORTFM_DISABLE FASTMatcher2 InvokeArgument(ArgTypes&&... InArgs)
+{
+	return Private::DelegateMatcher([](CAstNode& AstNode, FMatcherFinder& Finder) -> CAstNode*
+		{
+			if (const CExprInvokeType* ThisInvoke = CastNode<CExprInvokeType>(&AstNode))
+			{
+				return ThisInvoke->_Argument;
+			}
+			return nullptr;
+		}, 
+	std::forward<ArgTypes>(InArgs)...);
+}
+
+template <typename... ArgTypes>
+AUTORTFM_DISABLE FASTMatcher2 InvokeTypeType(ArgTypes&&... InArgs)
+{
+	return Private::DelegateMatcher([](CAstNode& AstNode, FMatcherFinder& Finder) -> CAstNode*
+		{
+			if (const CExprInvokeType* ThisInvoke = CastNode<CExprInvokeType>(&AstNode))
+			{
+				return ThisInvoke->_TypeAst;
+			}
+			return nullptr;
+		}, 
+	std::forward<ArgTypes>(InArgs)...);
+}
 
 template <typename... ArgTypes>
 AUTORTFM_DISABLE FASTMatcher2 Body(ArgTypes&&... InArgs)
@@ -615,6 +712,26 @@ AUTORTFM_DISABLE FASTMatcher2 ReturnType(ArgTypes&&... InArgs)
 }
 
 template <typename... ArgTypes>
+AUTORTFM_DISABLE FASTMatcher2 ResultType(ArgTypes&&... InArgs)
+{
+	return Private::DelegateMatcher([](CAstNode& AstNode, FMatcherFinder& Finder) -> CAstNode*
+			{
+				if (const CExpressionBase* ThisExpression = CastNode<CExpressionBase>(&AstNode))
+				{
+					if (const CTypeBase* CurResultType = ThisExpression->GetResultType(Finder.GetProgram()))
+					{
+						if (const CClass* DataClass = CurResultType->GetNormalType().AsNullable<CClass>())
+						{
+							return DataClass->GetAstNode();
+						}
+					}
+				}
+				return nullptr;
+			},
+		std::forward<ArgTypes>(InArgs)...);
+}
+
+template <typename... ArgTypes>
 AUTORTFM_DISABLE FASTMatcher2 Callee(ArgTypes&&... InArgs)
 {
     return Private::DelegateMatcher([](CAstNode& AstNode, FMatcherFinder& Finder) -> CAstNode*
@@ -694,7 +811,7 @@ template <StringLikeType StringType>
     {
         if (CAstNode* const* Node = Match.Find(BoundName); Node && *Node)
         {
-            if (auto NodeName = Matcher::GetNodeName(**Node))
+            if (auto NodeName = Matcher::GetNodeName(*this, **Node))
             {
                 Res.AddUnique(*NodeName);
             }
