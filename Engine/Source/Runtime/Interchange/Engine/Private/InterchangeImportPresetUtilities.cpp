@@ -344,6 +344,9 @@ namespace UE::Interchange
 
 		TSet<FSoftObjectPath> ProjectPresetSet;
 		FAssetData SelectedPresetAsset;
+		// A preset made for the input translator (or a child of it) must win over any generic UInterchangeTranslatorBase preset,
+		// even one tagged with an asset type the translator supports
+		bool bSelectedPresetMatchesTranslatorClass = false;
 
 		auto IterateFunc = [&](const FAssetData& AssetData, bool bIsUserGroupProfile) -> void
 			{
@@ -370,12 +373,18 @@ namespace UE::Interchange
 					if (!SelectedPresetAsset.IsValid())
 					{
 						SelectedPresetAsset = AssetData;
+						bSelectedPresetMatchesTranslatorClass = bIsChildClass;
 					}
 					// The preset asset's translator class is a child of the input translator's class, replace the last selected one
 					else if (bIsChildClass)
 					{
 						DefaultPresets.Add(SelectedPresetAsset);
 						SelectedPresetAsset = AssetData;
+						bSelectedPresetMatchesTranslatorClass = true;
+					}
+					else if (bSelectedPresetMatchesTranslatorClass)
+					{
+						DefaultPresets.Add(AssetData);
 					}
 					else
 					{
