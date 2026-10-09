@@ -25,6 +25,7 @@ namespace Chaos
 		extern bool bChaos_PBDCollisionSolver_Use1DFriction;
 		extern bool bChaos_PBDCollisionSolver_Velocity_FrictionAfterNormals;
 		extern bool bChaos_PBDCollisionSolver_SplitImpulse_RetractPushOut;
+		extern bool bChaos_PBDCollisionSolver_Velocity_SkipFrictionAtZeroNormalImpulse;
 	}
 
 	namespace Private
@@ -752,7 +753,13 @@ namespace Chaos
 				const FSolverReal NetImpulseTangentU = ManifoldPoint.NetImpulseTangentU + ManifoldPoint.NetPushOutTangentU / Dt;
 				const FSolverReal NetImpulseTangentV = ManifoldPoint.NetImpulseTangentV + ManifoldPoint.NetPushOutTangentV / Dt;
 				const FSolverReal NetImpulseTangentSq = FMath::Square(NetImpulseTangentU + ImpulseTangentU) + FMath::Square(NetImpulseTangentV + ImpulseTangentV);
-				if (NetImpulseTangentSq > (MaxImpulseTangentSq + UE_SMALL_NUMBER))
+				if (CVars::bChaos_PBDCollisionSolver_Velocity_SkipFrictionAtZeroNormalImpulse && (MaxImpulseTangent <= FSolverReal(0)))
+				{
+					// Zero friction bound: apply nothing this iteration, leaving the point's accumulated friction impulse and pushout as they are.
+					ImpulseTangentU = FSolverReal(0);
+					ImpulseTangentV = FSolverReal(0);
+				}
+				else if (NetImpulseTangentSq > (MaxImpulseTangentSq + UE_SMALL_NUMBER))
 				{
 					const FSolverReal ImpulseTangentScale = MaxImpulseTangent * FMath::InvSqrt(NetImpulseTangentSq);
 					ImpulseTangentU = (NetImpulseTangentU + ImpulseTangentU) * ImpulseTangentScale - NetImpulseTangentU;

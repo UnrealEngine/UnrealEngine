@@ -67,6 +67,11 @@ namespace Chaos
 		// per-point corrections made in the order the points were visited.
 		bool bChaos_PBDCollisionSolver_SplitImpulse_RetractPushOut = false;
 		FAutoConsoleVariableRef CVarChaos_PBDCollisionSolver_SplitImpulse_RetractPushOut(TEXT("p.Chaos.PBDCollisionSolver.SplitImpulse.RetractPushOut"), bChaos_PBDCollisionSolver_SplitImpulse_RetractPushOut, TEXT("Split impulse mode: track each manifold point's accumulated pushout and let later iterations retract an over-correction after other points have resolved the penetration. Default false."));
+
+		// A point with no net normal impulse has a zero friction bound. Default: the clamp applies -(net velocity impulse + pushout / Dt),
+		// undoing the friction already applied this step. Enabled: the iteration applies nothing and that friction stays.
+		bool bChaos_PBDCollisionSolver_Velocity_SkipFrictionAtZeroNormalImpulse = false;
+		FAutoConsoleVariableRef CVarChaos_PBDCollisionSolver_Velocity_SkipFrictionAtZeroNormalImpulse(TEXT("p.Chaos.PBDCollisionSolver.Velocity.SkipFrictionAtZeroNormalImpulse"), bChaos_PBDCollisionSolver_Velocity_SkipFrictionAtZeroNormalImpulse, TEXT("When a manifold point's friction bound is zero (no net normal impulse), apply no friction impulse to it this iteration and leave its accumulated friction as it is, instead of undoing it. Default false."));
 	}
 	using namespace CVars;
 
