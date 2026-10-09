@@ -5207,7 +5207,7 @@ UNiagaraDataInterface* FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEdi
 		TArray<const UNiagaraScript*> CompiledScripts;
 		
 		FNiagaraStackGraphUtilities::GetEmitterHandleAndCompiledScriptsForStackNode(OwningSystem, *OuterInputNode, EmitterHandle, CompiledScripts);
-		if (ensureMsgf(CompiledScripts.Num() > 0, TEXT("Could not find compiled scripts for data interface input node.")))
+		if (ensureMsgf(CompiledScripts.Num() > 0, TEXT("Could not find compiled scripts for data interface input node. System(%s) Interface(%s)"), *OwningSystem.GetName(), *EditorDataInterfaceInstance.GetFullName()))
 		{
 			for (const UNiagaraScript* CompiledScript : CompiledScripts)
 			{
