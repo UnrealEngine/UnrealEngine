@@ -1648,17 +1648,24 @@ bool FProjectedShadowInfo::SetupPerObjectProjection(
 	return false;
 }
 
-void FProjectedShadowInfo::SetupWholeSceneProjection(
+struct FWholeSceneProjectionMatrices
+{
+	FMatrix BorderScaleMatrix;
+	FMatrix InnerScaleMatrix;
+	FMatrix OuterScaleMatrix;
+	FMatrix WorldToViewScaledInner;
+};
+
+void FProjectedShadowInfo::BeginWholeSceneProjection(
 	FLightSceneInfo* InLightSceneInfo,
 	FViewInfo* InDependentView,
 	const FWholeSceneProjectedShadowInitializer& Initializer,
 	uint32 InResolutionX,
 	uint32 InResolutionY,
-	uint32 InSnapResolutionX,
-	uint32 InSnapResolutionY,
-	uint32 InBorderSize, 
-	int32 InSelectedViewIndex)
-{	
+	uint32 InBorderSize,
+	int32 InSelectedViewIndex,
+	FWholeSceneProjectionMatrices& OutMatrices)
+{
 	LightSceneInfo = InLightSceneInfo;
 	LightSceneInfoCompact = InLightSceneInfo;
 	DependentView = InDependentView;
@@ -1667,12 +1674,6 @@ void FProjectedShadowInfo::SetupWholeSceneProjection(
 	ResolutionX = InResolutionX;
 	ResolutionY = InResolutionY;
 	bDirectionalLight = InLightSceneInfo->Proxy->GetLightType() == LightType_Directional;
-
-	// Validity reuse compares Needed (unexpanded) against a frozen Rendered (expanded), so the guard band is the margin. Recomputed from
-	// CascadeSettings, not carried on the initializer; directional-only since ShadowSplitIndex means a cube face for point lights.
-	const float FootprintExpansion = bDirectionalLight ? GetCSMReuseFootprintExpansion(CascadeSettings.ShadowSplitIndex, CascadeSettings.bFarShadowCascade) : 1.0f;
-	CSMReuseRenderedRadius = Initializer.SubjectBounds.SphereRadius;
-	CSMReuseNeededRadius = CSMReuseRenderedRadius / FootprintExpansion;
 	bOnePassPointLightShadow = Initializer.bOnePassPointLightShadow;
 	bRayTracedDistanceField = Initializer.bRayTracedDistanceField;
 	bWholeSceneShadow = true;
@@ -1683,10 +1684,10 @@ void FProjectedShadowInfo::SetupWholeSceneProjection(
 	SelectedViewIndex = InSelectedViewIndex;
 
 	// Scale matrix to also include the border
-	FMatrix BorderScaleMatrix = FScaleMatrix(FVector(ResolutionX / float(ResolutionX + 2 * BorderSize), ResolutionY / float(ResolutionY + 2 * BorderSize), 1.0f));
+	OutMatrices.BorderScaleMatrix = FScaleMatrix(FVector(ResolutionX / float(ResolutionX + 2 * BorderSize), ResolutionY / float(ResolutionY + 2 * BorderSize), 1.0f));
 
-	FMatrix InnerScaleMatrix = FScaleMatrix(FVector(Initializer.Scales.X, Initializer.Scales.Y, 1.0f));
-	FMatrix OuterScaleMatrix = BorderScaleMatrix * InnerScaleMatrix;
+	OutMatrices.InnerScaleMatrix = FScaleMatrix(FVector(Initializer.Scales.X, Initializer.Scales.Y, 1.0f));
+	OutMatrices.OuterScaleMatrix = OutMatrices.BorderScaleMatrix * OutMatrices.InnerScaleMatrix;
 
 	checkf(
 		Initializer.WorldToLight.M[3][0] == 0.0f &&
@@ -1699,42 +1700,60 @@ void FProjectedShadowInfo::SetupWholeSceneProjection(
 		FPlane( 0, 1, 0, 0 ),
 		FPlane(-1, 0, 0, 0 ),
 		FPlane( 0, 0, 0, 1 ) );
-	
+
 	TranslatedWorldToView = Initializer.WorldToLight * FaceMatrix;
 
 	MaxSubjectZ = TranslatedWorldToView.TransformPosition(Initializer.SubjectBounds.Origin).Z + Initializer.SubjectBounds.SphereRadius;
 	MinSubjectZ = FMath::Max(MaxSubjectZ - Initializer.SubjectBounds.SphereRadius * 2,Initializer.MinLightW);
 	MaxSubjectZ = FMath::Min(MaxSubjectZ, Initializer.MaxDistanceToCastInLightW);
 
-	FMatrix WorldToViewScaledInner = TranslatedWorldToView * InnerScaleMatrix;
+	OutMatrices.WorldToViewScaledInner = TranslatedWorldToView * OutMatrices.InnerScaleMatrix;
+}
 
-	if(bDirectionalLight)
-	{
-		// Limit how small the depth range can be for smaller cascades
-		// This is needed for shadow modes like subsurface shadows which need depth information outside of the smaller cascade depth range
-		//@todo - expose this value to the ini
-		const float DepthRangeClamp = 5000;
-		MaxSubjectZ = FMath::Max(MaxSubjectZ, DepthRangeClamp);
-		MinSubjectZ = FMath::Min(MinSubjectZ, -DepthRangeClamp);
+void FProjectedShadowInfo::SetupDirectionalWholeSceneProjection(
+	FLightSceneInfo* InLightSceneInfo,
+	FViewInfo* InDependentView,
+	const FWholeSceneProjectedShadowInitializer& Initializer,
+	uint32 InResolutionX,
+	uint32 InResolutionY,
+	uint32 InBorderSize)
+{
+	check(InLightSceneInfo->Proxy->GetLightType() == LightType_Directional);
+	checkSlow(!Initializer.bOnePassPointLightShadow);
 
-		// Transform the shadow's position into shadowmap space
-		const FVector TransformedPosition = WorldToViewScaledInner.TransformPosition(-PreShadowTranslation);
+	FWholeSceneProjectionMatrices Matrices;
+	BeginWholeSceneProjection(InLightSceneInfo, InDependentView, Initializer, InResolutionX, InResolutionY, InBorderSize, INDEX_NONE, Matrices);
 
-		// Largest amount that the shadowmap will be downsampled to during sampling
-		// We need to take this into account when snapping to get a stable result
-		// This corresponds to the maximum kernel filter size used by subsurface shadows in ShadowProjectionPixelShader.usf
-		const int32 MaxDownsampleFactor = 4;
-		// Determine the distance necessary to snap the shadow's position to the nearest texel
-		const float SnapX = FMath::Fmod(TransformedPosition.X, (FVector::FReal)2.0f * MaxDownsampleFactor / InSnapResolutionX);
-		const float SnapY = FMath::Fmod(TransformedPosition.Y, (FVector::FReal)2.0f * MaxDownsampleFactor / InSnapResolutionY);
-		// Snap the shadow's position and transform it back into world space
-		// This snapping prevents sub-texel camera movements which removes view dependent aliasing from the final shadow result
-		// This only maintains stable shadows under camera translation and rotation
-		const FVector SnappedWorldPosition = WorldToViewScaledInner.InverseFast().TransformPosition(TransformedPosition - FVector(SnapX, SnapY, 0.0f));
-		PreShadowTranslation = -SnappedWorldPosition;
-	}
+	// Validity reuse compares Needed (unexpanded) against a frozen Rendered (expanded), so the guard band is the margin. Recomputed from
+	// CascadeSettings, not carried on the initializer; directional-only since ShadowSplitIndex means a cube face for point lights.
+	const float FootprintExpansion = GetCSMReuseFootprintExpansion(CascadeSettings.ShadowSplitIndex, CascadeSettings.bFarShadowCascade);
+	CSMReuseRenderedRadius = Initializer.SubjectBounds.SphereRadius;
+	CSMReuseNeededRadius = CSMReuseRenderedRadius / FootprintExpansion;
 
-	if (CascadeSettings.ShadowSplitIndex >= 0 && bDirectionalLight)
+	// Limit how small the depth range can be for smaller cascades
+	// This is needed for shadow modes like subsurface shadows which need depth information outside of the smaller cascade depth range
+	//@todo - expose this value to the ini
+	const float DepthRangeClamp = 5000;
+	MaxSubjectZ = FMath::Max(MaxSubjectZ, DepthRangeClamp);
+	MinSubjectZ = FMath::Min(MinSubjectZ, -DepthRangeClamp);
+
+	// Transform the shadow's position into shadowmap space
+	const FVector TransformedPosition = Matrices.WorldToViewScaledInner.TransformPosition(-PreShadowTranslation);
+
+	// Largest amount that the shadowmap will be downsampled to during sampling
+	// We need to take this into account when snapping to get a stable result
+	// This corresponds to the maximum kernel filter size used by subsurface shadows in ShadowProjectionPixelShader.usf
+	const int32 MaxDownsampleFactor = 4;
+	// Determine the distance necessary to snap the shadow's position to the nearest texel
+	const float SnapX = FMath::Fmod(TransformedPosition.X, (FVector::FReal)2.0f * MaxDownsampleFactor / ResolutionX);
+	const float SnapY = FMath::Fmod(TransformedPosition.Y, (FVector::FReal)2.0f * MaxDownsampleFactor / ResolutionY);
+	// Snap the shadow's position and transform it back into world space
+	// This snapping prevents sub-texel camera movements which removes view dependent aliasing from the final shadow result
+	// This only maintains stable shadows under camera translation and rotation
+	const FVector SnappedWorldPosition = Matrices.WorldToViewScaledInner.InverseFast().TransformPosition(TransformedPosition - FVector(SnapX, SnapY, 0.0f));
+	PreShadowTranslation = -SnappedWorldPosition;
+
+	if (CascadeSettings.ShadowSplitIndex >= 0)
 	{
 		checkSlow(InDependentView);
 
@@ -1753,31 +1772,59 @@ void FProjectedShadowInfo::SetupWholeSceneProjection(
 		ShadowBounds = FSphere(-PreShadowTranslation, Initializer.SubjectBounds.SphereRadius);
 	}
 
+	FinishWholeSceneProjection(Initializer, Matrices, 1.0f);
+
+	if (ShouldUseCSMScissorOptim())
+	{
+		ComputeScissorRectOptim();
+	}
+}
+
+
+void FProjectedShadowInfo::FinishWholeSceneProjection(const FWholeSceneProjectedShadowInitializer& Initializer, const FWholeSceneProjectionMatrices& Matrices, float MaxSubjectDepth)
+{
 	checkf(MaxSubjectZ > MinSubjectZ, TEXT("MaxSubjectZ %f MinSubjectZ %f SubjectBounds.SphereRadius %f"), MaxSubjectZ, MinSubjectZ, Initializer.SubjectBounds.SphereRadius);
 
 	// TODO: That does this clamp achieve?
 	const float ClampedMaxLightW = FMath::Min(MinSubjectZ + Initializer.MaxDistanceToCastInLightW, (float)HALF_WORLD_MAX);
 	MinPreSubjectZ = Initializer.MinLightW;
 
-	ViewToClipInner = InnerScaleMatrix * FShadowProjectionMatrix(MinSubjectZ, MaxSubjectZ, Initializer.WAxis);
-	ViewToClipOuter = OuterScaleMatrix * FShadowProjectionMatrix(MinSubjectZ, MaxSubjectZ, Initializer.WAxis);
+	ViewToClipInner = Matrices.InnerScaleMatrix * FShadowProjectionMatrix(MinSubjectZ, MaxSubjectZ, Initializer.WAxis);
+	ViewToClipOuter = Matrices.OuterScaleMatrix * FShadowProjectionMatrix(MinSubjectZ, MaxSubjectZ, Initializer.WAxis);
 	TranslatedWorldToClipInnerMatrix = FMatrix44f(TranslatedWorldToView * ViewToClipInner);		// LWC_TODO: Precision loss
 	TranslatedWorldToClipOuterMatrix = FMatrix44f(TranslatedWorldToView * ViewToClipOuter);
-	
-	// Nothing to do with subject depth. Just a scale factor to map z to 0-1.
-	float MaxSubjectDepth = bDirectionalLight ? 1.0f : MinSubjectZ;
 
+	// Nothing to do with subject depth. Just a scale factor to map z to 0-1.
 	InvMaxSubjectDepth = 1.0f / MaxSubjectDepth;
 
 	// Any meshes between the light and the subject can cast shadows, also any meshes inside the subject region
-	const FMatrix CasterOuterMatrix = WorldToViewScaledInner * BorderScaleMatrix * FShadowProjectionMatrix(Initializer.MinLightW, MaxSubjectZ, Initializer.WAxis);
-	const FMatrix ReceiverInnerMatrix = WorldToViewScaledInner * FShadowProjectionMatrix(MinSubjectZ, ClampedMaxLightW, Initializer.WAxis);
+	const FMatrix CasterOuterMatrix = Matrices.WorldToViewScaledInner * Matrices.BorderScaleMatrix * FShadowProjectionMatrix(Initializer.MinLightW, MaxSubjectZ, Initializer.WAxis);
+	const FMatrix ReceiverInnerMatrix = Matrices.WorldToViewScaledInner * FShadowProjectionMatrix(MinSubjectZ, ClampedMaxLightW, Initializer.WAxis);
 	GetViewFrustumBounds(CasterOuterFrustum, CasterOuterMatrix, true);
 	GetViewFrustumBounds(ReceiverInnerFrustum, ReceiverInnerMatrix, true);
-	
+
 	InvReceiverInnerMatrix = FMatrix44f(ReceiverInnerMatrix.Inverse());
 
 	UpdateShaderDepthBias();
+}
+
+
+void FProjectedShadowInfo::SetupLocalWholeSceneProjection(
+	FLightSceneInfo* InLightSceneInfo,
+	const FWholeSceneProjectedShadowInitializer& Initializer,
+	uint32 InResolutionX,
+	uint32 InResolutionY,
+	uint32 InBorderSize,
+	int32 InSelectedViewIndex)
+{
+	check(InLightSceneInfo->Proxy->GetLightType() != LightType_Directional);
+
+	FWholeSceneProjectionMatrices Matrices;
+	BeginWholeSceneProjection(InLightSceneInfo, nullptr, Initializer, InResolutionX, InResolutionY, InBorderSize, InSelectedViewIndex, Matrices);
+
+	ShadowBounds = FSphere(-PreShadowTranslation, Initializer.SubjectBounds.SphereRadius);
+
+	FinishWholeSceneProjection(Initializer, Matrices, MinSubjectZ);
 
 	if (Initializer.bOnePassPointLightShadow)
 	{
@@ -1826,11 +1873,6 @@ void FProjectedShadowInfo::SetupWholeSceneProjection(
 			CasterOuterFrustum.Planes.Add(FPlane(CubeDirections[FaceIndex], LightProxy.GetRadius()));
 		}
 		CasterOuterFrustum.Init();
-	}
-
-	if (ShouldUseCSMScissorOptim())
-	{
-		ComputeScissorRectOptim();
 	}
 }
 
@@ -5234,12 +5276,9 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 						int32 VirtualSizeX = FVirtualShadowMap::VirtualMaxResolutionXY;
 						int32 VirtualSizeY = FVirtualShadowMap::VirtualMaxResolutionXY;						
 					
-						ProjectedShadowInfo->SetupWholeSceneProjection(
+						ProjectedShadowInfo->SetupLocalWholeSceneProjection(
 							LightSceneInfo,
-							NULL,
 							ProjectedShadowInitializer,
-							VirtualSizeX,
-							VirtualSizeY,
 							VirtualSizeX,
 							VirtualSizeY,
 							0, // no border
@@ -5319,12 +5358,9 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 						// Create the projected shadow info.
 						FProjectedShadowInfo* ProjectedShadowInfo = Allocator.Create<FProjectedShadowInfo>();
 
-						ProjectedShadowInfo->SetupWholeSceneProjection(
+						ProjectedShadowInfo->SetupLocalWholeSceneProjection(
 							LightSceneInfo,
-							NULL,
 							ProjectedShadowInitializer,
-							SizeX,
-							SizeY,
 							SizeX,
 							SizeY,
 							ShadowBorder,
@@ -6708,12 +6744,10 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 
 								// Create the projected shadow info.
 								FProjectedShadowInfo* ProjectedShadowInfo = Allocator.Create<FProjectedShadowInfo>();
-								ProjectedShadowInfo->SetupWholeSceneProjection(
+								ProjectedShadowInfo->SetupDirectionalWholeSceneProjection(
 									&LightSceneInfo,
 									&View,
 									ProjectedShadowInitializer,
-									PassResolution.X,
-									PassResolution.Y,
 									PassResolution.X,
 									PassResolution.Y,
 									ShadowBorder

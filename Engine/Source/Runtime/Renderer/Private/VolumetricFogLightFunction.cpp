@@ -185,12 +185,10 @@ void FSceneRenderer::RenderLightFunctionForVolumetricFog(
 		ShadowInitializer.bRayTracedDistanceField = false;
 		ShadowInitializer.CascadeSettings.bFarShadowCascade = false;
 
-		ProjectedShadowInfo.SetupWholeSceneProjection(
+		ProjectedShadowInfo.SetupDirectionalWholeSceneProjection(
 			DirectionalLightSceneInfo,
 			&View,
 			ShadowInitializer,
-			LightFunctionResolution.X,
-			LightFunctionResolution.Y,
 			LightFunctionResolution.X,
 			LightFunctionResolution.Y,
 			0

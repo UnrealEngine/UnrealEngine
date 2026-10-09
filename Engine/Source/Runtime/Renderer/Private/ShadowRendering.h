@@ -75,6 +75,7 @@ class FShadowMapRenderTargetsRefCounted;
 class FVirtualShadowMapClipmap;
 class FPerObjectProjectedShadowInitializer;
 class FWholeSceneProjectedShadowInitializer;
+struct FWholeSceneProjectionMatrices;
 class FMeshElementCollector;
 class FStaticMeshBatch;
 class FStaticMeshBatchRelevance;
@@ -559,17 +560,24 @@ public:
 		bool bInTranslucentShadow
 		);
 
-	/** for a whole-scene shadow. */
-	void SetupWholeSceneProjection(
+	/** For a whole-scene directional light shadow (a CSM cascade or a single whole-scene projection). */
+	void SetupDirectionalWholeSceneProjection(
 		FLightSceneInfo* InLightSceneInfo,
 		FViewInfo* InDependentView,
 		const FWholeSceneProjectedShadowInitializer& Initializer,
 		uint32 InResolutionX,
 		uint32 InResolutionY,
-		uint32 InSnapResolutionX,
-		uint32 InSnapResolutionY,
+		uint32 InBorderSize
+		);
+
+	/** For a whole-scene point, spot or rect light shadow. */
+	void SetupLocalWholeSceneProjection(
+		FLightSceneInfo* InLightSceneInfo,
+		const FWholeSceneProjectedShadowInitializer& Initializer,
+		uint32 InResolutionX,
+		uint32 InResolutionY,
 		uint32 InBorderSize,
-		int32 InSelectedViewIndex = INDEX_NONE
+		int32 InSelectedViewIndex
 		);
 
 	/** for a clipmap shadow. */
@@ -1010,6 +1018,18 @@ private:
 		FDistanceFieldCulledObjectBufferParameters*	HeightFieldCulledObjectBufferParameters = nullptr;
 	};
 	TMap<const FViewInfo*, DistanceFieldShadowViewGPUData> CachedDistanceFieldShadowViewGPUData;
+
+	/** Shared parts of the directional and local whole-scene projection setup; the light-type specific work runs between the two. */
+	void BeginWholeSceneProjection(
+		FLightSceneInfo* InLightSceneInfo,
+		FViewInfo* InDependentView,
+		const FWholeSceneProjectedShadowInitializer& Initializer,
+		uint32 InResolutionX,
+		uint32 InResolutionY,
+		uint32 InBorderSize,
+		int32 InSelectedViewIndex,
+		FWholeSceneProjectionMatrices& OutMatrices);
+	void FinishWholeSceneProjection(const FWholeSceneProjectedShadowInitializer& Initializer, const FWholeSceneProjectionMatrices& Matrices, float MaxSubjectDepth);
 
 	void CopyCachedShadowMap(
 		FRDGBuilder& GraphBuilder,

@@ -430,18 +430,16 @@ static bool BuildSingleCascadeShadowInfo(FViewInfo &View, FVisibleLightInfoArray
 	Cascade.bFarShadowCascade = false;
 
 	const FProjectedShadowInfo* Existing = VisibleLightInfo.AllProjectedShadows[0];
-	OUTSingleCascadeInfo.SetupWholeSceneProjection(
+	OUTSingleCascadeInfo.SetupDirectionalWholeSceneProjection(
 		LightSceneInfo,
 		&View,
 		WholeSceneInitializer,
 		Existing->ResolutionX,
 		Existing->ResolutionY,
-		Existing->ResolutionX,
-		Existing->ResolutionY,
 		Existing->BorderSize
 	);
 
-	// SetupWholeSceneProjection re-queries ShadowBounds from the proxy using cascade 0,
+	// SetupDirectionalWholeSceneProjection re-queries ShadowBounds from the proxy using cascade 0,
 	// which loses the full near+far CSM range. Restore the sphere we actually built from.
 	OUTSingleCascadeInfo.ShadowBounds = FSphere(Bounds.Center, Bounds.W);
 	return true;
