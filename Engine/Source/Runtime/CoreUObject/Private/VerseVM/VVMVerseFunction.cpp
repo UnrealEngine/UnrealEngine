@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseVM/VVMVerseFunction.h"
+#include "HAL/IConsoleManager.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/VVMUHTNativeLoader.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -10,9 +11,22 @@
 #include "VerseVM/VVMPackageName.h"
 #endif
 
+#if WITH_EDITOR
+#include "Interfaces/ITargetPlatform.h"
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VVMVerseFunction)
 
 const FTopLevelAssetPath UVerseFunction::VerseFunctionTopLevelAssetPath(FName("/Script/CoreUObject"), FName("VerseFunction"));
+
+#if WITH_EDITOR
+static int32 GStripInitCDOFromClientCooks = 1;
+static FAutoConsoleVariableRef CVarStripInitCDOFromClientCooks(
+	TEXT("Verse.StripInitCDOFromClientCooks"),
+	GStripInitCDOFromClientCooks,
+	TEXT("Exclude $InitCDO functions from client cooks. 0: off, 1: non-Windows clients, 2: all clients (Windows client cooks are shared with the editor)."));
+#endif
 
 #if WITH_VERSE_BPVM
 // Walks the thread-local tracking chain (which, unlike PreviousFrame, crosses C++<->VM boundaries during `ProcessEvent()`)
@@ -61,6 +75,24 @@ UVerseFunction::UVerseFunction(const FObjectInitializer& ObjectInitializer)
 UVerseFunction::UVerseFunction(const FObjectInitializer& ObjectInitializer, UFunction* InSuperFunction, EFunctionFlags InFunctionFlags, SIZE_T ParamsSize)
 	: Super(ObjectInitializer, InSuperFunction, InFunctionFlags, ParamsSize)
 {
+}
+
+bool UVerseFunction::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const
+{
+#if WITH_EDITOR
+	// $InitCDO only runs while the Verse compiler builds the CDO, and clients never compile Verse.
+	// Servers and editors compile against loaded classes, which requires $InitCDO to exist on them.
+	static const FName WindowsPlatformName(TEXT("Windows"));
+	if (GStripInitCDOFromClientCooks > 0
+		&& GetFName() == UVerseClass::InitCDOFunctionName
+		&& !TargetPlatform->IsServerOnly()
+		&& !TargetPlatform->AllowsEditorObjects()
+		&& (GStripInitCDOFromClientCooks > 1 || TargetPlatform->GetPlatformInfo().IniPlatformName != WindowsPlatformName))
+	{
+		return false;
+	}
+#endif
+	return Super::NeedsLoadForTargetPlatform(TargetPlatform);
 }
 
 void UVerseFunction::Serialize(FArchive& Ar)

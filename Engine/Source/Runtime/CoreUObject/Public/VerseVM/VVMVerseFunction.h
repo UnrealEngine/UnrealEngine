@@ -27,7 +27,7 @@ enum class EVerseFunctionFlags : uint32
 ENUM_CLASS_FLAGS(EVerseFunctionFlags)
 
 // A UFunction wrapper for a VerseVM callee
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, NeedsCookRequiresInstanceData)
 class UVerseFunction : public UFunction
 {
 	GENERATED_BODY()
@@ -65,6 +65,7 @@ public:
 	};
 
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
+	COREUOBJECT_API virtual bool NeedsLoadForTargetPlatform(const class ITargetPlatform* TargetPlatform) const override;
 
 	EVerseFunctionFlags VerseFunctionFlags = EVerseFunctionFlags::None;
 
