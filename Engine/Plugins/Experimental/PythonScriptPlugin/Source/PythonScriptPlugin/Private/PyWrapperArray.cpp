@@ -345,7 +345,7 @@ bool FPyWrapperArray::ValidateInternalState(FPyWrapperArray* InSelf)
 
 FPyWrapperArray* FPyWrapperArray::CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult)
 {
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperArrayType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperArrayType))
 	{
 		Py_INCREF(InPyObject);
 		return (FPyWrapperArray*)InPyObject;
@@ -358,7 +358,7 @@ FPyWrapperArray* FPyWrapperArray::CastPyObject(PyObject* InPyObject, PyTypeObjec
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperArrayType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperArrayType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperArrayType || PyObject_TypeCheck(InPyObject, &PyWrapperArrayType)))
 	{
 		FPyWrapperArray* Self = (FPyWrapperArray*)InPyObject;
 
@@ -1596,7 +1596,7 @@ PyTypeObject InitializePyWrapperArrayIteratorType()
 				return -1;
 			}
 
-			if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperArrayType) != 1)
+			if (!PyObject_TypeCheck(PyObj, &PyWrapperArrayType))
 			{
 				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot initialize '%s' with an instance of '%s'"), *PyUtil::GetFriendlyTypename(InSelf), *PyUtil::GetFriendlyTypename(PyObj)));
 				return -1;

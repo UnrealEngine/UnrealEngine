@@ -222,7 +222,7 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, FPyConver
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperStructType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperStructType))
 	{
 		if (!ValidateInternalState((FPyWrapperStruct*)InPyObject))
 		{
@@ -242,7 +242,7 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperStructType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperStructType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperStructType || PyObject_TypeCheck(InPyObject, &PyWrapperStructType)))
 	{
 		if (!ValidateInternalState((FPyWrapperStruct*)InPyObject))
 		{
@@ -1805,14 +1805,14 @@ UPythonGeneratedStruct* UPythonGeneratedStruct::GenerateStruct(PyTypeObject* InP
 		{
 			const FString FieldName = PyUtil::PyObjectToUEString(FieldKey);
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyUValueDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyUValueDefType))
 			{
 				// Values are not supported on structs
 				PyUtil::SetPythonError(PyExc_Exception, InPyType, TEXT("Structs do not support values"));
 				return nullptr;
 			}
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyFPropertyDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyFPropertyDefType))
 			{
 				FPyFPropertyDef* PyPropDef = (FPyFPropertyDef*)FieldValue;
 				if (!PythonStructBuilder.CreatePropertyFromDefinition(FieldName, PyPropDef))
@@ -1821,7 +1821,7 @@ UPythonGeneratedStruct* UPythonGeneratedStruct::GenerateStruct(PyTypeObject* InP
 				}
 			}
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyUFunctionDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyUFunctionDefType))
 			{
 				// Functions are not supported on structs
 				PyUtil::SetPythonError(PyExc_Exception, InPyType, TEXT("Structs do not support methods"));

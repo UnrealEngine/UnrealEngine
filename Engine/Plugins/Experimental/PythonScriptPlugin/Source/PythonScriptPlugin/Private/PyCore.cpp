@@ -443,7 +443,7 @@ FPyDelegateHandle* FPyDelegateHandle::CreateInstance(const FDelegateHandle& InVa
 
 FPyDelegateHandle* FPyDelegateHandle::CastPyObject(PyObject* InPyObject)
 {
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyDelegateHandleType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyDelegateHandleType))
 	{
 		Py_INCREF(InPyObject);
 		return (FPyDelegateHandle*)InPyObject;
@@ -469,7 +469,7 @@ FPyTickerDelegateHandle* FPyTickerDelegateHandle::CreateInstance(const FTSTicker
 
 FPyTickerDelegateHandle* FPyTickerDelegateHandle::CastPyObject(PyObject* InPyObject)
 {
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyTickerDelegateHandleType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyTickerDelegateHandleType))
 	{
 		Py_INCREF(InPyObject);
 		return (FPyTickerDelegateHandle*)InPyObject;

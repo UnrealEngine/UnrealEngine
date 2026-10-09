@@ -420,7 +420,7 @@ PyTypeObject InitializePyCFunctionWithClosureType()
 				return Py_NotImplemented;
 			}
 
-			if (PyObject_IsInstance(InOther, (PyObject*)&PyCFunctionWithClosureType) != 1)
+			if (!PyObject_TypeCheck(InOther, &PyCFunctionWithClosureType))
 			{
 				Py_INCREF(Py_NotImplemented);
 				return Py_NotImplemented;
@@ -602,7 +602,7 @@ PyTypeObject InitializePyMethodWithClosureDescrType()
 			}
 
 			PyObject* Self = PyTuple_GET_ITEM(InArgs, 0);
-			if (PyObject_IsSubclass((PyObject*)Py_TYPE(Self), (PyObject*)InSelf->OwnerType) != 1)
+			if (!PyType_IsSubtype(Py_TYPE(Self), InSelf->OwnerType))
 			{
 				PyErr_Format(PyExc_TypeError, "descriptor '%s' requires a '%s' object but received a '%s'", TCHAR_TO_UTF8(*FPyMethodWithClosureDescrObject::GetMethodName(InSelf)), InSelf->OwnerType->tp_name, Self->ob_type->tp_name);
 				return nullptr;

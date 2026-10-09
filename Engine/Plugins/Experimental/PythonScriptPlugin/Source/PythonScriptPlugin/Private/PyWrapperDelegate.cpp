@@ -453,7 +453,7 @@ FPyWrapperDelegate* FPyWrapperDelegate::CastPyObject(PyObject* InPyObject, FPyCo
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperDelegateType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperDelegateType))
 	{
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
@@ -468,7 +468,7 @@ FPyWrapperDelegate* FPyWrapperDelegate::CastPyObject(PyObject* InPyObject, PyTyp
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperDelegateType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperDelegateType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperDelegateType || PyObject_TypeCheck(InPyObject, &PyWrapperDelegateType)))
 	{
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 
@@ -522,7 +522,7 @@ FPyWrapperMulticastDelegate* FPyWrapperMulticastDelegate::CastPyObject(PyObject*
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperMulticastDelegateType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperMulticastDelegateType))
 	{
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
@@ -537,7 +537,7 @@ FPyWrapperMulticastDelegate* FPyWrapperMulticastDelegate::CastPyObject(PyObject*
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperMulticastDelegateType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperMulticastDelegateType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperMulticastDelegateType || PyObject_TypeCheck(InPyObject, &PyWrapperMulticastDelegateType)))
 	{
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 

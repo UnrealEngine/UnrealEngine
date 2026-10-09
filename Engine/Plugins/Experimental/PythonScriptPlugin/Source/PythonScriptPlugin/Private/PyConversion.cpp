@@ -334,7 +334,7 @@ FPyConversionResult Nativize(PyObject* PyObj, FString& OutVal, const ESetErrorSt
 		}
 	}
 
-	if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperNameType) == 1)
+	if (PyObject_TypeCheck(PyObj, &PyWrapperNameType))
 	{
 		FPyWrapperName* PyWrappedName = (FPyWrapperName*)PyObj;
 		OutVal = PyWrappedName->Value.ToString();
@@ -352,7 +352,7 @@ FPyConversionResult Pythonize(const FString& Val, PyObject*& OutPyObj, const ESe
 
 FPyConversionResult Nativize(PyObject* PyObj, FName& OutVal, const ESetErrorState SetErrorState)
 {
-	if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperNameType) == 1)
+	if (PyObject_TypeCheck(PyObj, &PyWrapperNameType))
 	{
 		FPyWrapperName* PyWrappedName = (FPyWrapperName*)PyObj;
 		OutVal = PyWrappedName->Value;
@@ -382,7 +382,7 @@ FPyConversionResult Pythonize(const FName& Val, PyObject*& OutPyObj, const ESetE
 
 FPyConversionResult Nativize(PyObject* PyObj, FText& OutVal, const ESetErrorState SetErrorState)
 {
-	if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperTextType) == 1)
+	if (PyObject_TypeCheck(PyObj, &PyWrapperTextType))
 	{
 		FPyWrapperText* PyWrappedText = (FPyWrapperText*)PyObj;
 		OutVal = PyWrappedText->Value;
@@ -407,7 +407,7 @@ FPyConversionResult Pythonize(const FText& Val, PyObject*& OutPyObj, const ESetE
 
 FPyConversionResult Nativize(PyObject* PyObj, FFieldPath& OutVal, const ESetErrorState SetErrorState)
 {
-	if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperFieldPathType) == 1)
+	if (PyObject_TypeCheck(PyObj, &PyWrapperFieldPathType))
 	{
 		FPyWrapperFieldPath* PyWrappedFieldPath = (FPyWrapperFieldPath*)PyObj;
 		OutVal = PyWrappedFieldPath->Value;
@@ -506,7 +506,7 @@ FPyConversionResult NativizeObject(PyObject* PyObj, UObject*& OutVal, UClass* Ex
 			: ObjectInstance->IsA(ExpectedType);
 	};
 
-	if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperObjectType) == 1)
+	if (PyObject_TypeCheck(PyObj, &PyWrapperObjectType))
 	{
 		FPyWrapperObject* PyWrappedObj = (FPyWrapperObject*)PyObj;
 		if (FPyWrapperObject::ValidateInternalState(PyWrappedObj) && IsObjectExpectedType(PyWrappedObj->ObjectInstance))

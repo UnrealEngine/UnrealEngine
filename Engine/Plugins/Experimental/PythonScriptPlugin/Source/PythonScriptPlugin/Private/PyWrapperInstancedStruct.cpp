@@ -25,7 +25,7 @@ namespace Private
 			return true;
 		}
 
-		if (PyObject_IsInstance(InPyValue, (PyObject*)&PyWrapperStructType) == 1)
+		if (PyObject_TypeCheck(InPyValue, &PyWrapperStructType))
 		{
 			FPyWrapperStruct* PyStruct = (FPyWrapperStruct*)InPyValue;
 			if (!FPyWrapperStruct::ValidateInternalState(PyStruct))
@@ -168,7 +168,7 @@ bool IsInstancedStructType(const UScriptStruct* InStruct)
 
 FPyWrapperStruct* WrapValue(PyObject* InPyValue, PyTypeObject* InType)
 {
-	if (InPyValue != Py_None && PyObject_IsInstance(InPyValue, (PyObject*)&PyWrapperStructType) != 1)
+	if (InPyValue != Py_None && !PyObject_TypeCheck(InPyValue, &PyWrapperStructType))
 	{
 		return nullptr;
 	}

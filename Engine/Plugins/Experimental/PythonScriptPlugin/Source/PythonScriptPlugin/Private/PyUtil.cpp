@@ -595,40 +595,40 @@ bool CalculatePropertyDef(PyTypeObject* InPyType, FPropertyDef& OutPropertyDef)
 	// eg) To pass "unreal.Map" rather than "unreal.Map(int, str)"
 	// This tests for that case and emits a suitable error
 	{
-		if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperArrayType) == 1)
+		if (PyType_IsSubtype(InPyType, &PyWrapperArrayType))
 		{
 			SetPythonError(PyExc_TypeError, InPyType, TEXT("Cannot create a property definition from 'Array' directly! It must be an instance specifying the element type, eg) 'Array(int)'."));
 			return false;
 		}
 
-		if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperSetType) == 1)
+		if (PyType_IsSubtype(InPyType, &PyWrapperSetType))
 		{
 			SetPythonError(PyExc_TypeError, InPyType, TEXT("Cannot create a property definition from 'Set' directly! It must be an instance specifying the element type, eg) 'Set(int)'."));
 			return false;
 		}
 
-		if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperMapType) == 1)
+		if (PyType_IsSubtype(InPyType, &PyWrapperMapType))
 		{
 			SetPythonError(PyExc_TypeError, InPyType, TEXT("Cannot create a property definition from 'Map' directly! It must be an instance specifying the key and value types, eg) 'Map(int, str)'."));
 			return false;
 		}
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperObjectType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperObjectType))
 	{
 		OutPropertyDef.PropertyClass = FObjectProperty::StaticClass();
 		OutPropertyDef.PropertySubType = (UObject*)FPyWrapperObjectMetaData::GetClass(InPyType);
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperStructType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperStructType))
 	{
 		OutPropertyDef.PropertyClass = FStructProperty::StaticClass();
 		OutPropertyDef.PropertySubType = (UObject*)FPyWrapperStructMetaData::GetStruct(InPyType);
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperEnumType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperEnumType))
 	{
 		UEnum* EnumType = FPyWrapperEnumMetaData::GetEnum(InPyType);
 		if (EnumType && EnumType->GetCppForm() == UEnum::ECppForm::EnumClass)
@@ -643,57 +643,57 @@ bool CalculatePropertyDef(PyTypeObject* InPyType, FPropertyDef& OutPropertyDef)
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperDelegateType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperDelegateType))
 	{
 		OutPropertyDef.PropertyClass = FDelegateProperty::StaticClass();
 		OutPropertyDef.PropertySubType = ConstCast(FPyWrapperDelegateMetaData::GetDelegateSignature(InPyType).Func);
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperMulticastDelegateType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperMulticastDelegateType))
 	{
 		OutPropertyDef.PropertyClass = FMulticastDelegateProperty::StaticClass();
 		OutPropertyDef.PropertySubType = ConstCast(FPyWrapperMulticastDelegateMetaData::GetDelegateSignature(InPyType).Func);
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperNameType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperNameType))
 	{
 		OutPropertyDef.PropertyClass = FNameProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperTextType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperTextType))
 	{
 		OutPropertyDef.PropertyClass = FTextProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperFieldPathType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperFieldPathType))
 	{
 		OutPropertyDef.PropertyClass = FFieldPathProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyUnicode_Type) == 1)
+	if (PyType_IsSubtype(InPyType, &PyUnicode_Type))
 	{
 		OutPropertyDef.PropertyClass = FStrProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyBool_Type) == 1)
+	if (PyType_IsSubtype(InPyType, &PyBool_Type))
 	{
 		OutPropertyDef.PropertyClass = FBoolProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyLong_Type) == 1)
+	if (PyType_IsSubtype(InPyType, &PyLong_Type))
 	{
 		OutPropertyDef.PropertyClass = FIntProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyFloat_Type) == 1)
+	if (PyType_IsSubtype(InPyType, &PyFloat_Type))
 	{
 		OutPropertyDef.PropertyClass = FFloatProperty::StaticClass();
 		return true;
@@ -716,17 +716,17 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 	// The wrapped type must be concrete, not another def: PropType is null until __init__ runs
 	// (see FPyFPropertyDef::New), and allowing it to reference a def (including itself, via a
 	// second __init__ call from Python) would let a def cycle recurse forever.
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyFPropertyDefType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyFPropertyDefType))
 	{
 		PyObject* PropType = ((FPyFPropertyDef*)InPyObj)->PropType;
-		if (!PropType || PyObject_IsInstance(PropType, (PyObject*)&PyFPropertyDefType) == 1)
+		if (!PropType || PyObject_TypeCheck(PropType, &PyFPropertyDefType))
 		{
 			return false;
 		}
 		return CalculatePropertyDef(PropType, OutPropertyDef);
 	}
 
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperArrayType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
 	{
 		FPyWrapperArray* PyArray = (FPyWrapperArray*)InPyObj;
 		OutPropertyDef.PropertyClass = PyArray->ArrayProp->GetClass();
@@ -734,7 +734,7 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 		return true;
 	}
 
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperSetType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
 	{
 		FPyWrapperSet* PySet = (FPyWrapperSet*)InPyObj;
 		OutPropertyDef.PropertyClass = PySet->SetProp->GetClass();
@@ -742,7 +742,7 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 		return true;
 	}
 
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperMapType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
 	{
 		FPyWrapperMap* PyMap = (FPyWrapperMap*)InPyObj;
 		OutPropertyDef.PropertyClass = PyMap->MapProp->GetClass();
@@ -1101,9 +1101,9 @@ bool InspectFunctionArgs(PyObject* InFunc, TArray<FString>& OutArgNames, TArray<
 
 int ValidateContainerTypeParam(PyObject* InPyObj, FPropertyDef& OutPropDef, const char* InPythonArgName, const TCHAR* InErrorCtxt)
 {
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperArrayType) == 1 ||
-		PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperSetType) == 1 ||
-		PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperMapType) == 1
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType) ||
+		PyObject_TypeCheck(InPyObj, &PyWrapperSetType) ||
+		PyObject_TypeCheck(InPyObj, &PyWrapperMapType)
 		)
 	{
 		SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("'%s' (%s) cannot be a container element type (directly nested containers are not supported - consider using an intermediary struct instead)"), UTF8_TO_TCHAR(InPythonArgName), *GetFriendlyTypename(InPyObj)));
@@ -2408,28 +2408,28 @@ FString GetFriendlyTypename(PyTypeObject* InPyType)
 
 FString GetFriendlyTypename(PyObject* InPyObj)
 {
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperArrayType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
 	{
 		FPyWrapperArray* PyArray = (FPyWrapperArray*)InPyObj;
 		const FString PropTypeName = PyArray->ArrayProp->Inner ? PyArray->ArrayProp->Inner->GetClass()->GetName() : FString();
 		return FString::Printf(TEXT("%s (%s)"), UTF8_TO_TCHAR(Py_TYPE(InPyObj)->tp_name), *PropTypeName);
 	}
 
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperFixedArrayType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperFixedArrayType))
 	{
 		FPyWrapperFixedArray* PyFixedArray = (FPyWrapperFixedArray*)InPyObj;
 		const FString PropTypeName = PyFixedArray->ArrayProp ? PyFixedArray->ArrayProp->GetClass()->GetName() : FString();
 		return FString::Printf(TEXT("%s (%s)"), UTF8_TO_TCHAR(Py_TYPE(InPyObj)->tp_name), *PropTypeName);
 	}
 
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperSetType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
 	{
 		FPyWrapperSet* PySet = (FPyWrapperSet*)InPyObj;
 		const FString PropTypeName = PySet->SetProp ? PySet->SetProp->ElementProp->GetClass()->GetName() : FString();
 		return FString::Printf(TEXT("%s (%s)"), UTF8_TO_TCHAR(Py_TYPE(InPyObj)->tp_name), *PropTypeName);
 	}
 
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperMapType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
 	{
 		FPyWrapperMap* PyMap = (FPyWrapperMap*)InPyObj;
 		const FString PropKeyName = PyMap->MapProp ? PyMap->MapProp->KeyProp->GetClass()->GetName() : FString();
@@ -2759,7 +2759,7 @@ bool FetchPythonError(FString& OutError)
 			OutError = FString::Printf(TEXT("%s: %s"), PyExceptionTypeName ? *PyObjectToUEString(PyExceptionTypeName) : *PyObjectToUEString(PyExceptionType), *PyObjectToUEString(PyExceptionValue));
 
 			// Syntax errors require special handling to get the extended error information out of them (their str() only returns the error message and not the context info)
-			if (PyObject_IsInstance(PyExceptionValue, PyExc_SyntaxError))
+			if (PyObject_TypeCheck(PyExceptionValue, (PyTypeObject*)PyExc_SyntaxError))
 			{
 				FPyObjectPtr PySyntaxErrorText = FPyObjectPtr::StealReference(PyObject_GetAttrString(PyExceptionValue, "text"));
 				FPyObjectPtr PySyntaxErrorOffset = FPyObjectPtr::StealReference(PyObject_GetAttrString(PyExceptionValue, "offset"));

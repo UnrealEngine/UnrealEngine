@@ -160,7 +160,7 @@ FPyWrapperText* FPyWrapperText::CastPyObject(PyObject* InPyObject, FPyConversion
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperTextType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperTextType))
 	{
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
@@ -175,7 +175,7 @@ FPyWrapperText* FPyWrapperText::CastPyObject(PyObject* InPyObject, PyTypeObject*
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperTextType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperTextType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperTextType || PyObject_TypeCheck(InPyObject, &PyWrapperTextType)))
 	{
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 

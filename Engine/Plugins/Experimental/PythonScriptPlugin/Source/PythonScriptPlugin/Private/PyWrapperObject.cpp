@@ -126,7 +126,7 @@ FPyWrapperObject* FPyWrapperObject::CastPyObject(PyObject* InPyObject, FPyConver
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperObjectType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperObjectType))
 	{
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
@@ -141,7 +141,7 @@ FPyWrapperObject* FPyWrapperObject::CastPyObject(PyObject* InPyObject, PyTypeObj
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperObjectType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperObjectType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperObjectType || PyObject_TypeCheck(InPyObject, &PyWrapperObjectType)))
 	{
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 
@@ -1624,7 +1624,7 @@ public:
 	// Also checks the non-None side of an Optional (T, None) tuple, since PyUtil::CalculatePropertyDef resolves through both wrappers.
 	static FPyFPropertyDef* FindPropertyDefMetaData(PyObject* InTypeObj)
 	{
-		if (PyObject_IsInstance(InTypeObj, (PyObject*)&PyFPropertyDefType) == 1)
+		if (PyObject_TypeCheck(InTypeObj, &PyFPropertyDefType))
 		{
 			return (FPyFPropertyDef*)InTypeObj;
 		}
@@ -1793,7 +1793,7 @@ public:
 			{
 				// A def can't wrap the whole packed-return tuple: there's no single property to attach
 				// its meta-data to, since each tuple element becomes its own output property below.
-				if (PyObject_IsInstance(InPyFuncDef->FuncRetType, (PyObject*)&PyFPropertyDefType) == 1)
+				if (PyObject_TypeCheck(InPyFuncDef->FuncRetType, &PyFPropertyDefType))
 				{
 					PyObject* RetPropType = ((FPyFPropertyDef*)InPyFuncDef->FuncRetType)->PropType;
 					if (RetPropType && PyTuple_Check(RetPropType) && !PyUtil::IsOptionalPropertyDef(RetPropType))
@@ -2209,14 +2209,14 @@ UPythonGeneratedClass* UPythonGeneratedClass::GenerateClass(PyTypeObject* InPyTy
 		{
 			const FString FieldName = PyUtil::PyObjectToUEString(FieldKey);
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyUValueDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyUValueDefType))
 			{
 				// Values are not supported on classes
 				PyUtil::SetPythonError(PyExc_Exception, InPyType, TEXT("Classes do not support values"));
 				return nullptr;
 			}
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyUFunctionDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyUFunctionDefType))
 			{
 				FPyUFunctionDef* PyFuncDef = (FPyUFunctionDef*)FieldValue;
 				if (!PythonClassBuilder.CreateFunctionFromDefinition(FieldName, PyFuncDef))
@@ -2236,7 +2236,7 @@ UPythonGeneratedClass* UPythonGeneratedClass::GenerateClass(PyTypeObject* InPyTy
 		{
 			const FString FieldName = PyUtil::PyObjectToUEString(FieldKey);
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyFPropertyDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyFPropertyDefType))
 			{
 				FPyFPropertyDef* PyPropDef = (FPyFPropertyDef*)FieldValue;
 				if (!PythonClassBuilder.CreatePropertyFromDefinition(FieldName, PyPropDef))

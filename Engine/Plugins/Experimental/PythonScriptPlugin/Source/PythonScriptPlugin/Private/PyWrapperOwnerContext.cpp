@@ -63,7 +63,7 @@ TUniquePtr<FPropertyAccessChangeNotify> FPyWrapperOwnerContext::BuildChangeNotif
 		auto AppendOwnerPropertyToChain = [&ChangeNotify](const FPyWrapperOwnerContext& InOwnerContext) -> bool
 		{
 			const FProperty* LeafProp = nullptr;
-			if (PyObject_IsInstance(InOwnerContext.GetOwnerObject(), (PyObject*)&PyWrapperObjectType) == 1 || PyObject_IsInstance(InOwnerContext.GetOwnerObject(), (PyObject*)&PyWrapperStructType) == 1)
+			if (PyObject_TypeCheck(InOwnerContext.GetOwnerObject(), &PyWrapperObjectType) || PyObject_TypeCheck(InOwnerContext.GetOwnerObject(), &PyWrapperStructType))
 			{
 				LeafProp = InOwnerContext.GetOwnerProperty();
 			}
@@ -89,7 +89,7 @@ TUniquePtr<FPropertyAccessChangeNotify> FPyWrapperOwnerContext::BuildChangeNotif
 				ChangeNotify->ChangedPropertyChain.SetActivePropertyNode(ChangeNotify->ChangedPropertyChain.GetHead()->GetValue());
 			}
 
-			if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperObjectType) == 1)
+			if (PyObject_TypeCheck(PyObj, &PyWrapperObjectType))
 			{
 				// Found an object, this is the end of the chain
 				ChangeNotify->ChangedObject = ((FPyWrapperObject*)PyObj)->ObjectInstance;
@@ -97,7 +97,7 @@ TUniquePtr<FPropertyAccessChangeNotify> FPyWrapperOwnerContext::BuildChangeNotif
 				break;
 			}
 
-			if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperStructType) == 1)
+			if (PyObject_TypeCheck(PyObj, &PyWrapperStructType))
 			{
 				// Found a struct, recurse up the chain
 				OwnerContext = ((FPyWrapperStruct*)PyObj)->OwnerContext;
@@ -127,13 +127,13 @@ UObject* FPyWrapperOwnerContext::FindChangeNotifyObject() const
 	{
 		PyObject* PyObj = OwnerContext.GetOwnerObject();
 
-		if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperObjectType) == 1)
+		if (PyObject_TypeCheck(PyObj, &PyWrapperObjectType))
 		{
 			// Found an object, this is the end of the chain
 			return ((FPyWrapperObject*)PyObj)->ObjectInstance;
 		}
 
-		if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperStructType) == 1)
+		if (PyObject_TypeCheck(PyObj, &PyWrapperStructType))
 		{
 			// Found a struct, recurse up the chain
 			OwnerContext = ((FPyWrapperStruct*)PyObj)->OwnerContext;

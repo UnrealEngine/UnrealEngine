@@ -835,7 +835,7 @@ FPyWrapperMap* FPyWrapperMap::CastPyObject(PyObject* InPyObject, FPyConversionRe
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperMapType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperMapType))
 	{
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
@@ -850,7 +850,7 @@ FPyWrapperMap* FPyWrapperMap::CastPyObject(PyObject* InPyObject, PyTypeObject* I
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperMapType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperMapType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperMapType || PyObject_TypeCheck(InPyObject, &PyWrapperMapType)))
 	{
 		FPyWrapperMap* Self = (FPyWrapperMap*)InPyObject;
 
@@ -1764,7 +1764,7 @@ PyTypeObject InitializePyWrapperMapIteratorType(const char* InName)
 				return -1;
 			}
 
-			if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperMapType) != 1)
+			if (!PyObject_TypeCheck(PyObj, &PyWrapperMapType))
 			{
 				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot initialize '%s' with an instance of '%s'"), *PyUtil::GetFriendlyTypename(InSelf), *PyUtil::GetFriendlyTypename(PyObj)));
 				return -1;
@@ -1825,7 +1825,7 @@ PyTypeObject InitializePyWrapperMapViewType(const char* InName)
 				return -1;
 			}
 
-			if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperMapType) != 1)
+			if (!PyObject_TypeCheck(PyObj, &PyWrapperMapType))
 			{
 				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot initialize '%s' with an instance of '%s'"), *PyUtil::GetFriendlyTypename(InSelf), *PyUtil::GetFriendlyTypename(PyObj)));
 				return -1;
