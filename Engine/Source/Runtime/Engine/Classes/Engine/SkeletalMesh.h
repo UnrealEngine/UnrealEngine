@@ -3175,7 +3175,7 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	/** Releases all allocated Skin Weight Profile resources, assumes none are currently in use */
+	/** Releases all allocated Skin Weight Profile resources; components using them drop their references first and request their active profiles again afterwards */
 	ENGINE_API void ReleaseSkinWeightProfileResources();
 
 	/**

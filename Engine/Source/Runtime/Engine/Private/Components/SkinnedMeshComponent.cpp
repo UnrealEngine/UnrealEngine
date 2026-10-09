@@ -4276,6 +4276,7 @@ FSkinWeightVertexBuffer* USkinnedMeshComponent::GetSkinWeightBuffer(int32 LODInd
 		}
 		else if (LODInfo.IsValidIndex(LODIndex) &&
 			LODInfo[LODIndex].OverrideProfileSkinWeights &&
+			LODData.SkinWeightProfilesData.IsCurrentOverrideBuffer(LODInfo[LODIndex].OverrideProfileSkinWeightsStack, LODInfo[LODIndex].OverrideProfileSkinWeights) &&
 			LODInfo[LODIndex].OverrideProfileSkinWeights->GetNumVertices() == LODData.GetNumVertices())
 		{
 			WeightBuffer = LODInfo[LODIndex].OverrideProfileSkinWeights;
@@ -5656,6 +5657,45 @@ void USkinnedMeshComponent::ClearAllSkinWeightProfiles()
 	SetSkinWeightProfileStack(FSkinWeightProfileStack());
 }
 
+FSkinWeightProfileStack USkinnedMeshComponent::PrepareForSkinWeightProfileBufferRelease()
+{
+	FSkinWeightProfileStack ActiveProfileStack;
+	if (bSkinWeightProfileSet || bSkinWeightProfilePending || bSkinWeightProfileBufferOverridePending)
+	{
+		ActiveProfileStack = FSkinWeightProfileStack{CurrentSkinWeightProfileLayers};
+		ClearAllSkinWeightProfiles();
+	}
+
+	// ClearAllSkinWeightProfiles skips LODInfo when the render data is unavailable or no profile is flagged as set.
+	bool bCleared = false;
+	for (FSkelMeshComponentLODInfo& Info : LODInfo)
+	{
+		bCleared |= (Info.OverrideProfileSkinWeights != nullptr);
+		Info.OverrideProfileSkinWeights = nullptr;
+	}
+
+	if (bCleared)
+	{
+		UpdateSkinWeightOverrideBuffer();
+	}
+
+	return ActiveProfileStack;
+}
+
+void USkinnedMeshComponent::RestoreSkinWeightProfileStack(const FSkinWeightProfileStack& InProfileStack)
+{
+	if (!InProfileStack.IsEmpty())
+	{
+		SetSkinWeightProfileStack(InProfileStack);
+
+		// The layers are recorded even when no request could be made, which would skip the next identical request as unchanged.
+		if (!bSkinWeightProfileSet && !bSkinWeightProfilePending && !bSkinWeightProfileBufferOverridePending)
+		{
+			FSkinWeightProfileStack().CopyIntoArray(CurrentSkinWeightProfileLayers);
+		}
+	}
+}
+
 
 void USkinnedMeshComponent::UnloadSkinWeightProfile(FName InProfileName)
 {
@@ -5896,6 +5936,7 @@ bool USkinnedMeshComponent::SetSkinWeightProfileStack(const FSkinWeightProfileSt
 
 							FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
 							Info.OverrideProfileSkinWeights = Buffer;
+							Info.OverrideProfileSkinWeightsStack = NormalizedProfileStack;
 
 							bHaveExistingBuffer = (Buffer != nullptr);
 						}
@@ -5944,6 +5985,7 @@ bool USkinnedMeshComponent::SetSkinWeightProfileStack(const FSkinWeightProfileSt
 												FSkinWeightVertexBuffer* Buffer = SkinweightData.GetOverrideBuffer(ProfileStack);
 												FSkelMeshComponentLODInfo& Info = Component->LODInfo[Index];
 												Info.OverrideProfileSkinWeights = Buffer;
+												Info.OverrideProfileSkinWeightsStack = ProfileStack;
 											}
 										}
 

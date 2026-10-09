@@ -382,7 +382,9 @@ FSkinWeightVertexBuffer* FSkeletalMeshObject::GetSkinWeightVertexBuffer(FSkeleta
 			}
 		}
 		
+		// The component only holds a raw pointer, which outlives the buffer once the profile data releases it.
 		if (!bRenderSideProfiles && CompLODInfo->OverrideProfileSkinWeights &&
+				LODData.SkinWeightProfilesData.IsCurrentOverrideBuffer(CompLODInfo->OverrideProfileSkinWeightsStack, CompLODInfo->OverrideProfileSkinWeights) &&
 				CompLODInfo->OverrideProfileSkinWeights->GetNumVertices() == LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices())
 		{
 			check(LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences() == CompLODInfo->OverrideProfileSkinWeights->GetMaxBoneInfluences());

@@ -269,6 +269,9 @@ struct FSkinWeightProfilesData
 	// Buffer lookup for layered profiles.
 	ENGINE_API FSkinWeightVertexBuffer* GetOverrideBuffer(const FSkinWeightProfileStack& InProfileStack) const;
 	bool ContainsOverrideBuffer(const FSkinWeightProfileStack& InProfileStack) const;
+
+	/** Whether InBuffer is the buffer currently held for InProfileStack, a pointer comparison only valid at the time of the call. */
+	ENGINE_API bool IsCurrentOverrideBuffer(const FSkinWeightProfileStack& InProfileStack, const FSkinWeightVertexBuffer* InBuffer) const;
 	
 	// Lookups for individual profiles.
 	ENGINE_API bool ContainsProfile(const FName& ProfileName) const;

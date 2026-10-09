@@ -607,6 +607,18 @@ bool FSkinWeightProfilesData::ContainsOverrideBuffer(const FSkinWeightProfileSta
 	return ProfileStackToBuffer.Contains(InProfileStack.Normalized());
 }
 
+bool FSkinWeightProfilesData::IsCurrentOverrideBuffer(const FSkinWeightProfileStack& InProfileStack, const FSkinWeightVertexBuffer* InBuffer) const
+{
+	if (!InBuffer)
+	{
+		return false;
+	}
+
+	UE::TReadScopeLock Lock(ProfileBufferMapLock);
+	FSkinWeightVertexBuffer* const* BufferPtr = ProfileStackToBuffer.Find(InProfileStack.Normalized());
+	return BufferPtr && *BufferPtr == InBuffer;
+}
+
 
 const FRuntimeSkinWeightProfileData* FSkinWeightProfilesData::GetOverrideData(const FName& ProfileName) const
 {

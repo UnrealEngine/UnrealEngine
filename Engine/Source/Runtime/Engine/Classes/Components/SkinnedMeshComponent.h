@@ -198,6 +198,9 @@ struct FSkelMeshComponentLODInfo
 
 	/** Vertex buffer used to override skin weights from one of the profiles */
 	FSkinWeightVertexBuffer* OverrideProfileSkinWeights = nullptr;
+
+	/** Profile stack OverrideProfileSkinWeights was retrieved for, to validate that raw pointer against the profile data before use */
+	FSkinWeightProfileStack OverrideProfileSkinWeightsStack;
 	
 	ENGINE_API FSkelMeshComponentLODInfo();
 	ENGINE_API ~FSkelMeshComponentLODInfo();
@@ -1593,6 +1596,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|SkinnedMesh")
 	ENGINE_API void ClearAllSkinWeightProfiles();
 	
+	/** Called before the skinned asset releases its skin weight profile buffers: clears this component's active profiles and references to those buffers, and returns the cleared stack to pass to RestoreSkinWeightProfileStack once they are released. */
+	ENGINE_API FSkinWeightProfileStack PrepareForSkinWeightProfileBufferRelease();
+
+	/** Requests InProfileStack again after PrepareForSkinWeightProfileBufferRelease, does nothing for an empty stack. */
+	ENGINE_API void RestoreSkinWeightProfileStack(const FSkinWeightProfileStack& InProfileStack);
+
 	/** Unload a Skin Weight Profile's skin weight buffer (if created) */
 	UFUNCTION(BlueprintCallable, Category = "Components|SkinnedMesh")
 	ENGINE_API void UnloadSkinWeightProfile(FName InProfileName);

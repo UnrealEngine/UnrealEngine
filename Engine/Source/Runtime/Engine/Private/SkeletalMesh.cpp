@@ -20,7 +20,10 @@
 #include "MaterialDomain.h"
 #include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "ComponentReregisterContext.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Math/ScaleRotationTranslationMatrix.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/FrameworkObjectVersion.h"
@@ -6986,12 +6989,29 @@ void USkeletalMesh::ReleaseSkinWeightProfileResources()
 	// recreated, dropping cached pointers into the profile buffers
 	// (FSkeletalMeshObjectLOD::MeshObjectWeightBuffer, FVertexFactory::Streams,
 	// cached FMeshDrawCommands) before we release them.
+	// The recreate re-reads FSkelMeshComponentLODInfo::OverrideProfileSkinWeights, so those
+	// references are dropped too and the active profiles requested again once released.
+	TArray<TPair<TWeakObjectPtr<USkinnedMeshComponent>, FSkinWeightProfileStack>> ProfileStacksToRestore;
 	{
 		FObjectCacheContextScope ObjectCacheScope;
 		for (ISkinnedMeshComponent* Component :
 			 ObjectCacheScope.GetContext().GetSkinnedMeshComponents(this))
 		{
 			IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
+			if (USkinnedMeshComponent* SkinnedMeshComponent = PrimitiveComponent->GetUObject<USkinnedMeshComponent>())
+			{
+				const FSkinWeightProfileStack ProfileStack = SkinnedMeshComponent->PrepareForSkinWeightProfileBufferRelease();
+				// Components being destroyed or whose world is tearing down don't need their profiles back.
+				const UWorld* World = SkinnedMeshComponent->GetWorld();
+				const AActor* Owner = SkinnedMeshComponent->GetOwner();
+				const bool bLeavingWorld = SkinnedMeshComponent->IsBeingDestroyed() || (World && World->bIsTearingDown)
+					|| (Owner && Owner->IsActorBeingDestroyed());
+				if (!ProfileStack.IsEmpty() && !bLeavingWorld)
+				{
+					ProfileStacksToRestore.Emplace(SkinnedMeshComponent, ProfileStack);
+				}
+			}
+
 			if (PrimitiveComponent->IsRenderStateCreated())
 			{
 				PrimitiveComponent->MarkRenderStateDirty();
@@ -7004,6 +7024,14 @@ void USkeletalMesh::ReleaseSkinWeightProfileResources()
 		for (FSkeletalMeshLODRenderData& LODData : RenderData->LODRenderData)
 		{
 			LODData.SkinWeightProfilesData.ReleaseResources();
+		}
+	}
+
+	for (const TPair<TWeakObjectPtr<USkinnedMeshComponent>, FSkinWeightProfileStack>& ProfileStackToRestore : ProfileStacksToRestore)
+	{
+		if (USkinnedMeshComponent* SkinnedMeshComponent = ProfileStackToRestore.Key.Get())
+		{
+			SkinnedMeshComponent->RestoreSkinWeightProfileStack(ProfileStackToRestore.Value);
 		}
 	}
 }
