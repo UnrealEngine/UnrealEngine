@@ -847,6 +847,8 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 	// Validate External Export Rules
 	if (SaveContext.HasExternalExportValidations())
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UPackage::ExternalExportValidation);
+
 		TSet<UObject*> Exports;
 		Exports.Reserve(SaveContext.GetExports().Num());
 		for (const TPair<TObjectPtr<UObject>, FExportData>& ExportPair : SaveContext.GetExports())
