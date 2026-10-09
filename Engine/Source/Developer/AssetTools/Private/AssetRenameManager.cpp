@@ -95,6 +95,39 @@ namespace AssetRenameManagerImpl
 			return SubPathLen > CheckSubPathLen && (*SubPath)[CheckSubPathLen] == TEXT('.') && SubPath.StartsWith(CheckSubPath);
 		}
 	}
+
+	static void FillAssetRenameData(FAssetRenameData& Data)
+	{
+		if (Data.Asset.IsValid() && !Data.OldObjectPath.IsValid())
+		{
+			Data.OldObjectPath = FSoftObjectPath(Data.Asset.Get());
+		}
+		else if (Data.OldObjectPath.IsValid() && !Data.Asset.IsValid())
+		{
+			Data.Asset = Data.OldObjectPath.ResolveObject();
+		}
+
+		if (!Data.NewName.IsEmpty() && !Data.NewObjectPath.IsValid())
+		{
+			Data.NewObjectPath = FSoftObjectPath(FString::Printf(TEXT("%s/%s.%s"), *Data.NewPackagePath, *Data.NewName, *Data.NewName));
+		}
+		else if (Data.NewObjectPath.IsValid() && Data.NewName.IsEmpty())
+		{
+			Data.NewName = Data.NewObjectPath.GetAssetName();
+			Data.NewPackagePath = FPackageName::GetLongPackagePath(Data.NewObjectPath.GetLongPackageName());
+		}		
+	}
+
+	static TArray<FAssetRenameData> GetFilledAssetsAndNamesCopy(const TArray<FAssetRenameData>& AssetsAndNames)
+	{
+		TArray<FAssetRenameData> FilledAssetsAndNames;
+		FilledAssetsAndNames.Reserve(AssetsAndNames.Num());
+		for (const FAssetRenameData& Data : AssetsAndNames)
+		{
+			FillAssetRenameData(FilledAssetsAndNames.Emplace_GetRef(Data));		
+		}
+		return FilledAssetsAndNames;
+	}
 }
 
 struct FAssetRenameDataWithReferencers : public FAssetRenameData
@@ -106,30 +139,13 @@ struct FAssetRenameDataWithReferencers : public FAssetRenameData
 	bool bMakePublic;
 	bool bRenameFailed;
 
-	FAssetRenameDataWithReferencers(const FAssetRenameData& InRenameData)
+	FAssetRenameDataWithReferencers(const FAssetRenameData& InRenameData, bool bInCreateRedirector = false)
 		: FAssetRenameData(InRenameData)
-		, bCreateRedirector(false)
+		, bCreateRedirector(bInCreateRedirector)
 		, bMakePublic(false)
 		, bRenameFailed(false)
 	{
-		if (Asset.IsValid() && !OldObjectPath.IsValid())
-		{
-			OldObjectPath = FSoftObjectPath(Asset.Get());
-		}
-		else if (OldObjectPath.IsValid() && !Asset.IsValid())
-		{
-			Asset = OldObjectPath.ResolveObject();
-		}
-
-		if (!NewName.IsEmpty() && !NewObjectPath.IsValid())
-		{
-			NewObjectPath = FSoftObjectPath(FString::Printf(TEXT("%s/%s.%s"), *NewPackagePath, *NewName, *NewName));
-		}
-		else if (NewObjectPath.IsValid() && NewName.IsEmpty())
-		{
-			NewName = NewObjectPath.GetAssetName();
-			NewPackagePath = FPackageName::GetLongPackagePath(NewObjectPath.GetLongPackageName());
-		}
+		AssetRenameManagerImpl::FillAssetRenameData(*this);
 	}
 };
 
@@ -389,6 +405,20 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 {
 	RenamingSlowTask.EnterProgressFrame(0.9f, LOCTEXT("FixingReferencesSlowTask", "Finding references..."));
 
+	// When we send out signals, we want the data generally to be filled.
+	const TArray<FAssetRenameData> FilledAssetsAndNames = AssetRenameManagerImpl::GetFilledAssetsAndNamesCopy(AssetsAndNames);
+	
+	// Send out Pre-Rename signals, in case another system wants to add redirectors or cancel the operation.
+	TArray<bool> NeedsRedirector;
+	NeedsRedirector.Init(false, FilledAssetsAndNames.Num());
+	for (const TPair<FName, FAssetPreRenameEvent>& Pair : AssetPreRenameEvents)
+	{
+		if (Pair.Value.IsBound() && !Pair.Value.Execute(FilledAssetsAndNames, NeedsRedirector))
+		{
+			return false;
+		}
+	}
+	
 	bool bSoftReferencesOnly = true;
 	// Prep a list of assets to rename with an extra boolean to determine if they should leave a redirector or not
 	TArray<FAssetRenameDataWithReferencers> AssetsToRename;
@@ -399,8 +429,9 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 	{
 		AssetsToRenameLookup.Add(AssetRenameData.Asset.Get());
 	}
-	for (const FAssetRenameData& AssetRenameData : AssetsAndNames)
+	for (int32 Index = 0; Index < AssetsAndNames.Num(); ++Index)
 	{
+		const FAssetRenameData& AssetRenameData = AssetsAndNames[Index];
 		if (!AssetRenameData.OldObjectPath.IsValid() && !AssetRenameData.NewObjectPath.IsValid())
 		{
 			// Rename MapBuildData when renaming world
@@ -427,7 +458,7 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 		}
 		else
 		{
-			AssetsToRename.Emplace(FAssetRenameDataWithReferencers(AssetRenameData));
+			AssetsToRename.Emplace(FAssetRenameDataWithReferencers(AssetRenameData, NeedsRedirector[Index]));
 		}
 
 		if (!AssetRenameData.bOnlyFixSoftReferences)
@@ -546,7 +577,7 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 				PerformAssetRename(AssetsToRename, ReferencingPackagesToSave, RenamingSlowTask);
 
 				// Issue post rename event
-				AssetPostRenameEvent.Broadcast(AssetsAndNames);
+				AssetPostRenameEvent.Broadcast(FilledAssetsAndNames);
 			}
 		}
 	}
@@ -1734,6 +1765,16 @@ bool FAssetRenameManager::CheckPackageForSoftObjectReferences(UPackage* Package,
 	}
 
 	return bFoundReference;
+}
+
+void FAssetRenameManager::RegisterOnAssetPreRenameDelegate(FName OwnerName, FAssetPreRenameEvent Delegate)
+{
+	AssetPreRenameEvents.Add(OwnerName, MoveTemp(Delegate));
+}
+
+void FAssetRenameManager::UnregisterOnAssetPreRenameDelegate(FName OwnerName)
+{
+	AssetPreRenameEvents.Remove(OwnerName);
 }
 
 void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferencers>& AssetsToRename, FScopedSlowTask& RenamingSlowTask) const
