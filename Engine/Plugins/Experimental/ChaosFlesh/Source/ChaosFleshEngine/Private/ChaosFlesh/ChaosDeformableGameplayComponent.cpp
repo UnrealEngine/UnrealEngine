@@ -96,7 +96,7 @@ void UDeformableGameplayComponent::DetectEnvironmentCollisions(const int32 MaxNu
 	// Get bone weights for skinning vertices of the tetrahedron mesh.
 	GeometryCollection::Facades::FVertexBoneWeightsFacade BoneWeightsFacade(
 		*GetRestCollection()->GetFleshCollection());
-	if (!BoneWeightsFacade.IsValid())
+	if (!BoneWeightsFacade.HasValidBoneIndicesAndWeights())
 	{
 		return;
 	}
@@ -234,7 +234,7 @@ void UDeformableGameplayComponent::DetectEnvironmentCollisions(const int32 MaxNu
 			WorldBoneLocations.Add(TTuple<int32, FVector>(OriginBoneIndex, WorldOrigin));
 		}
 
-#if WITH_EDITOR
+#if CHAOS_DEBUG_DRAW
 		if (CVarParams2.IsDebugDrawingEnabled() && CVarParams2.bDoDrawCandidateRaycasts)
 		{
 			Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(WorldOrigin, WorldSkinnedPos, 2.0f, FColor::Blue, false, -1.0f, 0, 0.75f);
@@ -326,7 +326,7 @@ void UDeformableGameplayComponent::DetectEnvironmentCollisions(const int32 MaxNu
 
 			EnvCollisionsPreviousHits.Add(TetVertexIndex);
 
-#if WITH_EDITOR
+#if CHAOS_DEBUG_DRAW
 			if (CVarParams2.IsDebugDrawingEnabled() && CVarParams2.bDoDrawSceneRaycasts)
 			{
 				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(WorldOrigin, WorldSkinnedPos, 2.0f, FColor::Red, false, -1.0f, 0, 0.75f);
@@ -336,7 +336,7 @@ void UDeformableGameplayComponent::DetectEnvironmentCollisions(const int32 MaxNu
 		}
 		else
 		{
-#if WITH_EDITOR
+#if CHAOS_DEBUG_DRAW
 			if (CVarParams2.IsDebugDrawingEnabled() && CVarParams2.bDoDrawSceneRaycasts)
 			{
 				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(WorldOrigin, WorldSkinnedPos, 2.0f, FColor::Green, false, -1.0f, 0, 0.5f);

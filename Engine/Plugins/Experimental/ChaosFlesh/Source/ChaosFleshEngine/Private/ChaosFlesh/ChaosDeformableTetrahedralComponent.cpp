@@ -390,7 +390,7 @@ void UDeformableTetrahedralComponent::UpdateFromSimulation(const FDataMapValue* 
 
 			// p.Chaos.DebugDraw.Enabled 1
 			// p.Chaos.DebugDraw.Deformable.SkeletalMeshBindingPositions 1
-			if (CVarParams.bDoDrawSkeletalMeshBindingPositions)
+			if (CVarParams.IsDebugDrawingEnabled() && CVarParams.bDoDrawSkeletalMeshBindingPositions)
 			{
 				DebugDrawSkeletalMeshBindingPositions();
 			}
@@ -660,7 +660,7 @@ void UDeformableTetrahedralComponent::RenderProceduralMesh()
 
 void UDeformableTetrahedralComponent::DebugDrawSkeletalMeshBindingPositions() const
 {
-#if WITH_EDITOR
+#if CHAOS_DEBUG_DRAW
 	auto UEVertd = [](FVector3f V) { return FVector3d(V.X, V.Y, V.Z); };
 	float SimulationBlendWeight = CVarParams.DrawSkeletalMeshBindingPositionsSimulationBlendWeight;
 
@@ -681,7 +681,7 @@ void UDeformableTetrahedralComponent::DebugDrawSkeletalMeshBindingPositions() co
 				if (Influenced[i])
 				{
 					Chaos::FDebugDrawQueue::GetInstance().DrawDebugPoint(
-						GetComponentTransform().TransformPosition(Pos), FColor::Yellow, true, 2.0f, SDPG_Foreground, 10);
+						GetComponentTransform().TransformPosition(Pos), FColor::Yellow, false, -1.0f, SDPG_Foreground, 10);
 				}
 			}
 		}

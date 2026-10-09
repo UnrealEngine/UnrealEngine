@@ -40,7 +40,7 @@ struct FChaosEngineDeformableCVarParams
 
 	bool IsDebugDrawingEnabled()
 	{
-#if WITH_EDITOR
+#if CHAOS_DEBUG_DRAW
 		// p.Chaos.DebugDraw.Enabled 1
 		return Chaos::FDebugDrawQueue::GetInstance().IsDebugDrawingEnabled();
 #else

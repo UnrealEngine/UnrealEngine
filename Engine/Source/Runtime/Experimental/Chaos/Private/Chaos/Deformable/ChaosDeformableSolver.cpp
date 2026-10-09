@@ -330,7 +330,7 @@ namespace Chaos::Softs
 								Evolution->Particles().PAndInvM(ParticleIndex).P =
 									Evolution->Particles().GetX(ParticleIndex);
 							}
-#if WITH_EDITOR
+#if CHAOS_DEBUG_DRAW
 							if (GDeformableDebugParams.IsDebugDrawingEnabled() && GDeformableDebugParams.bDoDrawTransientKinematicParticles)
 							{
 								auto DoubleVert = [](FVector3f V) { return FVector3d(V.X, V.Y, V.Z); };
@@ -921,7 +921,7 @@ namespace Chaos::Softs
 
 	void FDeformableSolver::DebugDrawTetrahedralParticles(FFleshThreadingProxy& Proxy)
 	{
-#if WITH_EDITOR
+#if CHAOS_DEBUG_DRAW
 		auto ChaosTet = [](FIntVector4 V, int32 dp) { return Chaos::TVec4<int32>(dp + V.X, dp + V.Y, dp + V.Z, dp + V.W); };
 		auto ChaosVert = [](FVector3d V) { return Chaos::FVec3(V.X, V.Y, V.Z); };
 		auto DoubleVert = [](FVector3f V) { return FVector3d(V.X, V.Y, V.Z); };
@@ -1439,7 +1439,7 @@ namespace Chaos::Softs
 							}
 						}
 
-#if WITH_EDITOR
+#if CHAOS_DEBUG_DRAW
 						//debug draw
 						//p.Chaos.DebugDraw.Enabled 1
 						//p.Chaos.DebugDraw.Deformable.KinematicParticle 1
@@ -2195,7 +2195,7 @@ namespace Chaos::Softs
 		}
 
 		{
-#if WITH_EDITOR
+#if CHAOS_DEBUG_DRAW
 			// debug draw
 	
 			//p.Chaos.DebugDraw.Enabled 1
@@ -2401,7 +2401,7 @@ namespace Chaos::Softs
 
 	void FDeformableSolver::DebugDrawSimulationData()
 	{
-#if WITH_EDITOR
+#if CHAOS_DEBUG_DRAW
 		auto ToFVec3 = [](FVector3d V) { return Chaos::FVec3(V.X, V.Y, V.Z); };
 		auto ToFVector = [](Chaos::FVec3 V) { return FVector(V.X, V.Y, V.Z); };
 		auto ToFQuat = [](const TRotation<FSolverReal, 3>& R) { return FQuat(R.X, R.Y, R.Z, R.W); };
