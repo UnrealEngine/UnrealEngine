@@ -9,7 +9,9 @@
 #include "VisualizeTexture.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Async/ParallelFor.h"
+#include "Containers/Map.h"
 #include "RenderTracing.h"
+#include "HAL/IConsoleManager.h"
 
 struct FParallelPassSet : public FRHICommandListImmediate::FQueuedCommandList
 {
@@ -1439,6 +1441,8 @@ void FRDGBuilder::Compile()
 
 		check(CullPassStack.IsEmpty());
 
+		TMap<FRDGBuffer*, FRDGBufferReservedCommitHandle, FRDGSetAllocator> CulledBufferCommits;
+
 		for (FRDGPassHandle PassHandle = ProloguePassHandle + 1; PassHandle < EpiloguePassHandle; ++PassHandle)
 		{
 			FRDGPass* Pass = Passes[PassHandle];
@@ -1459,11 +1463,36 @@ void FRDGBuilder::Compile()
 				for (auto& PassState : Pass->BufferStates)
 				{
 					PassState.Buffer->ReferenceCount -= PassState.ReferenceCount;
+					if (PassState.State.ReservedCommitHandle.IsValid())
+					{
+						CulledBufferCommits.Add(PassState.Buffer, PassState.State.ReservedCommitHandle);
+					}
 				}
 			}
 			else
 			{
+				if (!CulledBufferCommits.IsEmpty())
+				{
+					for (FRDGPass::FBufferState& PassState : Pass->BufferStates)
+					{
+						FRDGBufferReservedCommitHandle CulledCommitHandle;
+						if (CulledBufferCommits.RemoveAndCopyValue(PassState.Buffer, CulledCommitHandle) && !PassState.State.ReservedCommitHandle.IsValid())
+						{
+							PassState.State.ReservedCommitHandle = CulledCommitHandle;
+						}
+					}
+				}
 				CompilePassOps(Pass);
+			}
+		}
+
+		// Restore pending commits before parallel resource collection checks whether external buffers are culled.
+		for (const TPair<FRDGBuffer*, FRDGBufferReservedCommitHandle>& Entry : CulledBufferCommits)
+		{
+			// A newer request queued after the final pass must take precedence over a recovered commit.
+			if (Entry.Key->bExternal && Entry.Key->HasRHI() && Entry.Key->PendingCommitSize == 0)
+			{
+				Entry.Key->PendingCommitSize = GetReservedCommitSize(Entry.Value);
 			}
 		}
 	}

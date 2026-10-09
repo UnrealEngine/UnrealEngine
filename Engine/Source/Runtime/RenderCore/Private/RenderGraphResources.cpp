@@ -134,10 +134,15 @@ bool FRDGSubresourceState::IsMergeAllowed(ERDGViewableResourceType ResourceType,
 
 bool FRDGSubresourceState::IsTransitionRequired(const FRDGSubresourceState& Previous, const FRDGSubresourceState& Next)
 {
-	// This function only needs to filter out identical states and handle UAV barriers.
 	check(Next.Access != ERHIAccess::Unknown);
 
 	if (Previous.Access != Next.Access || Previous.GetPipelines() != Next.GetPipelines() || Previous.Flags != Next.Flags)
+	{
+		return true;
+	}
+
+	// A new commit needs a transition even when access is unchanged. Shared merged states already carry the same request.
+	if (Next.ReservedCommitHandle.IsValid() && Previous.ReservedCommitHandle != Next.ReservedCommitHandle)
 	{
 		return true;
 	}
