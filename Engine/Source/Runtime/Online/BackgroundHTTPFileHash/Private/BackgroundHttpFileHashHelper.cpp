@@ -259,14 +259,17 @@ const FString* FBackgroundHttpFileHashHelper::FindMappedURLForTempFilename(const
 
 const FURLTempFileMapping* FBackgroundHttpFileHashHelper::FindMappingForURLNoLock(const FString& URL, const FString& RequestID) const
 {
-	FString Hash = FindValidFilenameHashForURLNoLock(URL, RequestID);
+	const FStringView Identity = GetURLIdentityForTempFile(URL, RequestID);
+	FString Hash = FindValidFilenameHashForIdentityNoLock(Identity, RequestID);
 	const FURLTempFileMapping* FoundMapping = URLFileMappings.Find(Hash);
 
 	// We found an already existing entry for the given Hash, so return that temp file mapping
 	if (nullptr != FoundMapping)
 	{
-		//Sanity check that these things match, shouldn't be required as we should always find a valid hash from FindValidFilenameHashForURL
-		if (ensureAlwaysMsgf(URL.Equals(FoundMapping->URL, ESearchCase::IgnoreCase), TEXT("Unexpected result from FindValidFilenameHashForURL! Did not match the existing URL! Found:%s , Expected:%s!"), *URL, *(FoundMapping->URL)))
+		//Sanity check that these things match, shouldn't be required as we should always find a valid hash from FindValidFilenameHashForIdentity.
+		//Compared by temp-file identity (host stripped when a RequestID names the resource): a mapping made for the same content on
+		//another CDN root is this URL's mapping. View comparison - no allocation under the lock.
+		if (ensureAlwaysMsgf(GetURLIdentityForTempFile(FoundMapping->URL, RequestID).Equals(Identity, ESearchCase::IgnoreCase), TEXT("Unexpected result from FindValidFilenameHashForIdentity! Did not match the existing URL! Found:%s , Expected:%s!"), *URL, *(FoundMapping->URL)))
 		{
 			return FoundMapping;
 		}
@@ -276,6 +279,11 @@ const FURLTempFileMapping* FBackgroundHttpFileHashHelper::FindMappingForURLNoLoc
 }
 
 FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const FString& URL, const FString& RequestID) const
+{
+	return FindValidFilenameHashForIdentityNoLock(GetURLIdentityForTempFile(URL, RequestID), RequestID);
+}
+
+FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForIdentityNoLock(FStringView URLIdentity, const FString& RequestID) const
 {
 	FString HashToReturn;
 
@@ -288,17 +296,18 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 	// in case there is a serious logic error here
 	while (CollisionCount < MaxCollisionsToTry)
 	{
-		const FString Hash = GenerateHashedFilenameForURLNoLock(URL, RequestID, CollisionCount);
+		const FString Hash = GenerateHashedFilenameForURLNoLock(URLIdentity, RequestID, CollisionCount);
 		const FURLTempFileMapping* FoundMapping = URLFileMappings.Find(Hash);
 		const bool bFoundValidMapping = (nullptr != FoundMapping);
 
 		// Data already in our mapping
 		if (bFoundValidMapping)
 		{
-			// Existing entry was ours so use it
-			if (FoundMapping->URL.Equals(URL, ESearchCase::IgnoreCase))
+			// Existing entry was ours so use it (same identity - the host may differ, see GetURLIdentityForTempFile). View comparison: one
+			// scan of the stored URL, no allocation - this loop runs under URLFileMappingsLock.
+			if (GetURLIdentityForTempFile(FoundMapping->URL, RequestID).Equals(URLIdentity, ESearchCase::IgnoreCase))
 			{
-				UE_LOGF(LogBackgroundHttpFileHash, VeryVerbose, "Found valid existing URL Temp File Mapping for %ls and %ls at %ls", *URL, *RequestID, *Hash);
+				UE_LOGF(LogBackgroundHttpFileHash, VeryVerbose, "Found valid existing URL Temp File Mapping for %.*ls and %ls at %ls", URLIdentity.Len(), URLIdentity.GetData(), *RequestID, *Hash);
 				
 				HashToReturn = Hash;
 				break;
@@ -306,13 +315,13 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 			// The existing entry was not ours, we have a collision and need to move on
 			else
 			{
-				UE_LOGF(LogBackgroundHttpFileHash, Log, "Collision for URL Mapping for %ls and %ls with %ls with hash %ls", *URL, *RequestID, *(FoundMapping->URL), *Hash);
+				UE_LOGF(LogBackgroundHttpFileHash, Log, "Collision for URL Mapping for %.*ls and %ls with %ls with hash %ls", URLIdentity.Len(), URLIdentity.GetData(), *RequestID, *(FoundMapping->URL), *Hash);
 			}
 		}
 		// Data not in our mapping, so its definitely safe to use for this URL
 		else
 		{
-			UE_LOGF(LogBackgroundHttpFileHash, Verbose, "Found valid unused URL Temp File Mapping for %ls and %ls at %ls", *URL, *RequestID, *Hash);
+			UE_LOGF(LogBackgroundHttpFileHash, Verbose, "Found valid unused URL Temp File Mapping for %.*ls and %ls at %ls", URLIdentity.Len(), URLIdentity.GetData(), *RequestID, *Hash);
 			HashToReturn = Hash;
 
 			// No need to keep searching as we found a valid result
@@ -325,8 +334,8 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 	// If we didn't manage to find a valid hash above, fallback to our sanitized URL
 	if (HashToReturn.IsEmpty())
 	{
-		const FString TempFilename = FPaths::MakeValidFileName(URL + RequestID);
-		UE_LOGF(LogBackgroundHttpFileHash, Error, "Unable to find valid temp filename after max collisions for %ls and %ls! Falling back to using sanitized URL %ls. This shouldn't ever be required!", *URL, *RequestID, *TempFilename);
+		const FString TempFilename = FPaths::MakeValidFileName(FString(URLIdentity) + RequestID);
+		UE_LOGF(LogBackgroundHttpFileHash, Error, "Unable to find valid temp filename after max collisions for %.*ls and %ls! Falling back to using sanitized URL %ls. This shouldn't ever be required!", URLIdentity.Len(), URLIdentity.GetData(), *RequestID, *TempFilename);
 		
 		HashToReturn = TempFilename;
 	}
@@ -334,9 +343,39 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 	return MoveTemp(HashToReturn);
 }
 
-FString FBackgroundHttpFileHashHelper::GenerateHashedFilenameForURLNoLock(const FString& URL, const FString& RequestID, uint32 CollisionCount)
+FStringView FBackgroundHttpFileHashHelper::GetURLIdentityForTempFile(FStringView URL, FStringView RequestID)
 {
-	const FString CompleteString = FString::Printf(TEXT("%s|%s"), *URL, *RequestID);
+	// No RequestID: the URL is all that names the download, so the whole URL stays the identity (two unrelated services can
+	// share a path). With an id: "scheme://host[:port]/path?query#fragment" -> "/path?query#fragment". The authority ends at
+	// the FIRST of '/', '?' or '#' (RFC 3986): a query-only URL such as "https://host?file=a/b" has an empty path and must
+	// keep its whole query ("?file=a/b") - searching for the first '/' alone would return "/b" and collapse different
+	// query-only URLs onto one temp file. A bare host yields the empty identity. Returned as a view - nothing allocates.
+	if (RequestID.IsEmpty())
+	{
+		return URL;
+	}
+	const int32 SchemeEnd = URL.Find(TEXTVIEW("://"));
+	if (SchemeEnd == INDEX_NONE)
+	{
+		return URL;
+	}
+	for (int32 Index = SchemeEnd + 3; Index < URL.Len(); ++Index)
+	{
+		const TCHAR Char = URL[Index];
+		if (Char == TEXT('/') || Char == TEXT('?') || Char == TEXT('#'))
+		{
+			return URL.Mid(Index);
+		}
+	}
+	return URL.Mid(URL.Len());
+}
+
+FString FBackgroundHttpFileHashHelper::GenerateHashedFilenameForURLNoLock(FStringView URLIdentity, const FString& RequestID, uint32 CollisionCount)
+{
+	// Hash the identity (host-less when a RequestID names the resource - see GetURLIdentityForTempFile): the same file fetched
+	// from another CDN root (fail-over, or a root list that differs between Wi-Fi and cellular) must map to the same temp file
+	// so its partial bytes resume instead of being orphaned.
+	const FString CompleteString = FString::Printf(TEXT("%.*s|%s"), URLIdentity.Len(), URLIdentity.GetData(), *RequestID);
 	const TArray<TCHAR, FString::AllocatorType>& UnderlyingCharData = CompleteString.GetCharArray();
 	const uint32 Hash = CityHash32(reinterpret_cast<const char*>(UnderlyingCharData.GetData()), (UnderlyingCharData.Num() * sizeof(TCHAR)));
 	return FPaths::MakeValidFileName(FString::Printf(TEXT("%d%d"), Hash, CollisionCount));

@@ -99,6 +99,20 @@ public:
 	// Helper function that returns a full path representation of the given TempFilename
 	static BACKGROUNDHTTPFILEHASH_API FString GetFullPathOfTempFilename(const FString& TempFilename);
 
+	// The part of a URL that identifies a download for temp-file purposes. A view into URL - never allocates.
+	//  - With a non-empty RequestID: the URL with its scheme and authority removed ("/path?query#fragment"; a query-only URL
+	//    keeps its whole query, so "https://host?file=a/b" -> "?file=a/b"). The same content is served from several CDN roots
+	//    (fail-over lists, roots that differ between networks - an internal cache on Wi-Fi, a public CDN on cellular), so keying
+	//    a temp file on the full URL made a partial download unresumable as soon as the first root changed between sessions.
+	//    The RequestID is part of the hash and of the ownership check, so a request only ever meets temp files that another
+	//    request with the SAME id created for the same path - callers that supply ids (the install bundle sources) name the
+	//    resource with them.
+	//  - With an empty RequestID (the deprecated URL-only overloads, callers that identify a download by URL alone): the full
+	//    URL, as before. Two unrelated services can share a path ("/manifest.json"); without an id nothing else tells them
+	//    apart, so they must not share a temp file.
+	// URLs without "://" are returned whole. Case is preserved; comparisons are case-insensitive like the rest of this class.
+	static BACKGROUNDHTTPFILEHASH_API FStringView GetURLIdentityForTempFile(FStringView URL, FStringView RequestID);
+
 private:
 	// Same as ToString but doesn't take a lock 
 	BACKGROUNDHTTPFILEHASH_API FString ToStringNoLock() const;
@@ -115,9 +129,12 @@ private:
 	// Finds the hash that should be used to refer to this URL+RequestID. Either finds the hash used in the map to reference the
 	// URLFileMappings entry for this URL+RequestID or returns the hash we should use (the next valid hash entry) without inserting it into the map.
 	BACKGROUNDHTTPFILEHASH_API FString FindValidFilenameHashForURLNoLock(const FString& URL, const FString& RequestID) const;
+	// Same, for an identity the caller already derived with GetURLIdentityForTempFile (derived once per lookup; the collision
+	// loop and the ownership checks run under URLFileMappingsLock and must not re-derive or allocate per iteration).
+	BACKGROUNDHTTPFILEHASH_API FString FindValidFilenameHashForIdentityNoLock(FStringView URLIdentity, const FString& RequestID) const;
 
 	// Creates a hashed Filename with a modifier for the given collision count.
-	static BACKGROUNDHTTPFILEHASH_API FString GenerateHashedFilenameForURLNoLock(const FString& URL, const FString& RequestID, uint32 CollisionCount);
+	static BACKGROUNDHTTPFILEHASH_API FString GenerateHashedFilenameForURLNoLock(FStringView URLIdentity, const FString& RequestID, uint32 CollisionCount);
 
 	// Used to make sure that we have called LoadData before any operations that depend on it
 	std::atomic<bool> bHasLoadedURLData;
