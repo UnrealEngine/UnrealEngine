@@ -3683,6 +3683,36 @@ void UMovieSceneControlRigParameterSection::UnbindEditorDelegates()
 }
 #endif
 
+namespace
+{
+/** Returns true if InSection has a parameter named InParameterName that RenameParameterName would rename for InControlType. */
+bool HasParameterForControlType(const UMovieSceneControlRigParameterSection& InSection, FName InParameterName, ERigControlType InControlType)
+{
+	switch (InControlType)
+	{
+	case ERigControlType::Float:
+	case ERigControlType::ScaleFloat:
+		return InSection.HasScalarParameter(InParameterName);
+	case ERigControlType::Bool:
+		return InSection.HasBoolParameter(InParameterName);
+	case ERigControlType::Integer:
+		return InSection.HasIntegerParameter(InParameterName) || InSection.HasEnumParameter(InParameterName);
+	case ERigControlType::Vector2D:
+		return InSection.HasVector2DParameter(InParameterName);
+	case ERigControlType::Position:
+	case ERigControlType::Rotator:
+	case ERigControlType::Scale:
+		return InSection.HasVectorParameter(InParameterName);
+	case ERigControlType::Transform:
+	case ERigControlType::EulerTransform:
+	case ERigControlType::TransformNoScale:
+		return InSection.HasTransformParameter(InParameterName);
+	default:
+		return false;
+	}
+}
+}
+
 void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlRig* InControlRig, bool bSetDefault)
 {
 	bool bSameControlRig = (ControlRig == InControlRig);
@@ -3817,6 +3847,8 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 		}
 	}
 
+	// Remap all renamed controls before any curves are added below. Otherwise a control that reuses an old name could
+	// claim the old curves first, and the renamed control would then take them away in the same pass.
 	for (FRigControlElement* ControlElement : SortedControls)
 	{
 		if (!Hierarchy->IsAnimatable(ControlElement))
@@ -3826,8 +3858,14 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 
 		const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
 
+		// The rig keeps the previous name after the rename, so only remap while the old name has curves for this control
+		// and the current name has none. Otherwise the old name's curves belong to a control that has since reused or
+		// deleted the old name, or there is nothing to remap and RenameParameterName would only move the space and
+		// constraint data of whichever control has the old name now.
 		FName PreviousName = Hierarchy->GetPreviousName(ControlElement->GetKey());
-		if (PreviousName != NAME_None && PreviousName != ControlElement->GetKey().Name)
+		if (PreviousName != NAME_None && PreviousName != ControlElement->GetKey().Name &&
+			HasParameterForControlType(*this, PreviousName, TopologyControlSettings.ControlType) &&
+			!HasParameterForControlType(*this, ControlElement->GetKey().Name, TopologyControlSettings.ControlType))
 		{
 			TOptional<ERigControlType> ControlType = TopologyControlSettings.ControlType;
 			RenameParameterName(PreviousName, ControlElement->GetKey().Name, ControlType);
@@ -3841,7 +3879,16 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 				RenameParameterName(*OldCurveControlName, ControlElement->GetKey().Name, ControlType);
 			}
 		}
+	}
 
+	for (FRigControlElement* ControlElement : SortedControls)
+	{
+		if (!Hierarchy->IsAnimatable(ControlElement))
+		{
+			continue;
+		}
+
+		const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
 		const FName& ControlName = ControlElement->GetFName();
 
 		switch (TopologyControlSettings.ControlType)
