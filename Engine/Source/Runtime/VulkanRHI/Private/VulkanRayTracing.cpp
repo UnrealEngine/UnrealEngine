@@ -605,7 +605,7 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 
 	FVulkanBuffer* IndexBuffer = ResourceCast(Initializer.IndexBuffer.GetReference());
 	const uint32 IndexStride = IndexBuffer ? Initializer.GetIndexBufferStride() : 0;
-	HitGroupSystemIndexView = GetBindlessHandle(IndexBuffer, 0);
+	HitGroupSystemIndexView = GetBindlessHandle(IndexBuffer, Initializer.IndexBufferOffset);
 
 	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
 	{
@@ -621,7 +621,7 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 		if (bIsTriangles && (IndexBuffer != nullptr))
 		{
 			SystemParameters.BindlessHitGroupSystemIndexBuffer = HitGroupSystemIndexView.GetIndex();
-			SystemParameters.RootConstants.IndexBufferOffsetInBytes = Initializer.IndexBufferOffset + IndexStride * Segment.FirstPrimitive * FVulkanRayTracingGeometry::IndicesPerPrimitive;
+			SystemParameters.RootConstants.IndexBufferOffsetInBytes = IndexStride * Segment.FirstPrimitive * FVulkanRayTracingGeometry::IndicesPerPrimitive;
 			SystemParameters.RootConstants.FirstPrimitive = Segment.FirstPrimitive;
 		}
 	}
@@ -661,7 +661,7 @@ void FVulkanRayTracingGeometry::ResourceRenamed(const FVulkanContextArray& Conte
 	const FVulkanBuffer* IndexBuffer = ResourceCast(Initializer.IndexBuffer.GetReference());
 	if (IndexBuffer == RenamedResource && HitGroupSystemIndexView.IsValid())
 	{
-		UpdateHitGroupSystemBufferDescriptor(Contexts, HitGroupSystemIndexView, *IndexBuffer, 0);
+		UpdateHitGroupSystemBufferDescriptor(Contexts, HitGroupSystemIndexView, *IndexBuffer, Initializer.IndexBufferOffset);
 	}
 
 	for (int32 SegmentIndex = 0; SegmentIndex < HitGroupSystemVertexViews.Num(); ++SegmentIndex)
@@ -694,8 +694,8 @@ void FVulkanRayTracingGeometry::SetupInlineGeometryParameters(uint32 GeometrySeg
 	Parameters.Config.VertexStride = Segment.VertexBufferStride;
 	if (IndexStride)
 	{
-		Parameters.IndexBufferOffsetInBytes = IndexOffsetInBytes + IndexStride * Segment.FirstPrimitive * 3;
-		Parameters.IndexBuffer = static_cast<uint64>(IndexBufferAddress);
+		Parameters.IndexBufferOffsetInBytes = IndexStride * Segment.FirstPrimitive * 3;
+		Parameters.IndexBuffer = static_cast<uint64>(IndexBufferAddress) + IndexOffsetInBytes;
 	}
 	else
 	{

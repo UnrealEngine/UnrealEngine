@@ -972,6 +972,23 @@ public:
 #if RHI_RAYTRACING
 	virtual FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Initializer) override final
 	{
+		// RHIs bind index and vertex data as raw views starting at these offsets
+		if (Initializer.IndexBuffer)
+		{
+			RHI_VALIDATION_CHECK(IsAligned(Initializer.IndexBufferOffset, RHI_RAW_VIEW_ALIGNMENT),
+				*FString::Printf(TEXT("Ray tracing geometry '%s': IndexBufferOffset (%u) must be a multiple of %d."), *Initializer.DebugName.ToString(), Initializer.IndexBufferOffset, RHI_RAW_VIEW_ALIGNMENT));
+		}
+
+		for (int32 SegmentIndex = 0; SegmentIndex < Initializer.Segments.Num(); ++SegmentIndex)
+		{
+			const FRayTracingGeometrySegment& Segment = Initializer.Segments[SegmentIndex];
+			if (Segment.VertexBuffer)
+			{
+				RHI_VALIDATION_CHECK(IsAligned(Segment.VertexBufferOffset, RHI_RAW_VIEW_ALIGNMENT),
+					*FString::Printf(TEXT("Ray tracing geometry '%s': segment %d VertexBufferOffset (%u) must be a multiple of %d."), *Initializer.DebugName.ToString(), SegmentIndex, Segment.VertexBufferOffset, RHI_RAW_VIEW_ALIGNMENT));
+			}
+		}
+
 		FRayTracingGeometryRHIRef Result = RHI->RHICreateRayTracingGeometry(RHICmdList, Initializer);
 		Result->InitBarrierTracking(ERHIAccess::BVHWrite, *Initializer.DebugName.ToString()); // BVHs are always created in BVHWrite state
 		return Result;

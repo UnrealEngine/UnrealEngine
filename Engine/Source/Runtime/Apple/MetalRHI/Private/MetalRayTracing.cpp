@@ -2540,7 +2540,7 @@ void FMetalRayTracingGeometry::SetupHitGroupSystemParameters()
 	
 	if(IndexBuffer)
 	{
-		HitGroupSystemIndexView = GetBindlessHandle(IndexBuffer, 0);
+		HitGroupSystemIndexView = GetBindlessHandle(IndexBuffer, Initializer.IndexBufferOffset);
 		check(HitGroupSystemIndexView.GetIndex());
 	}
 	
@@ -2559,7 +2559,7 @@ void FMetalRayTracingGeometry::SetupHitGroupSystemParameters()
 		if (bIsTriangles && (IndexBuffer != nullptr))
 		{
 			SystemParameters.BindlessHitGroupSystemIndexBuffer = HitGroupSystemIndexView.GetIndex();
-			SystemParameters.RootConstants.IndexBufferOffsetInBytes = Initializer.IndexBufferOffset + IndexStride * Segment.FirstPrimitive * FMetalRayTracingGeometry::IndicesPerPrimitive;
+			SystemParameters.RootConstants.IndexBufferOffsetInBytes = IndexStride * Segment.FirstPrimitive * FMetalRayTracingGeometry::IndicesPerPrimitive;
 			SystemParameters.RootConstants.FirstPrimitive = Segment.FirstPrimitive;
 		}
 	}
