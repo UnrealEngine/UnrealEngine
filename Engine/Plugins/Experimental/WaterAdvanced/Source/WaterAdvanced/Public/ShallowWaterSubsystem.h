@@ -287,6 +287,9 @@ private:
 
 	FVector2D SimCenterToPublish = FVector2D::ZeroVector;
 
+	// Whole-cell grid shift for this tick, written to the sim once from Tick. Zero unless UpdateGridMovement moved the grid.
+	FIntPoint CellOffsetToPublish = FIntPoint::ZeroValue;
+
 	TSet<TWeakObjectPtr<UWaterBodyComponent>> WaterBodyComponentsWithProperMIDParameters;
 	TArray<TWeakObjectPtr<AWaterBody>> PendingWaterBodiesToSetMIDOnInitialize;
 
