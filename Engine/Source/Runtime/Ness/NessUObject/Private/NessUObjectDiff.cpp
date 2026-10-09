@@ -4,6 +4,7 @@
 #include "NessInternalPrivateMemberPtr.h"
 #include "NessRoundtripTest.h"
 #include "NessSaveOverridableInternal.h"
+#include "NessUObjectBindingsInternal.h"
 #include "Algo/Transform.h"
 #include "Containers/StringFwd.h"
 #include "StructUtils/InstancedStruct.h"
@@ -1084,7 +1085,7 @@ static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverridde
 				return true;
 			}
 		}
-		// Don't consider semantically identical overridden state betwen 'all overridden modified' and 'replaced'
+		// Don't consider semantically identical overridden state between 'all overridden modified' and 'replaced'
 		// TPS doesn't reconstruct the state on load and hence needs to mark struct only modified in all overridden state
 		// to handle schema changes
 		else if (OpA == EOverriddenPropertyOperation::Modified && 
@@ -1092,7 +1093,7 @@ static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverridde
 		{
 			EOverriddenState State = FOverridableManager::Get().GetOverriddenState(
 				const_cast<UObject*>(Ctx.ObjectA),
-				{},												// consider all properties
+				[](TNotNull<const FProperty*> Property) { return ShouldBind(Property); }, // ignore skipped properties (e.g., deprecated)
 				Ctx.VisitorPath,
 				nullptr,
 				true, 											// ignore added
