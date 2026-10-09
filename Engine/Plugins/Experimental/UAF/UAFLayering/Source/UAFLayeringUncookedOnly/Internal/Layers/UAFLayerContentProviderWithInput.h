@@ -41,7 +41,7 @@ private:
 protected:
 	// Where the content node of this layer reads its input pose from.
 	UPROPERTY(EditAnywhere, Category = "Layer|Content")
-	EUAFLayerContentInputSource InputSource = EUAFLayerContentInputSource::PreviousLayerOutput;
+	EUAFLayerContentInputSource InputSource = EUAFLayerContentInputSource::NestedInput;
 
 	// The name of the cached pose to feed into the content node.
 	UPROPERTY(EditAnywhere, Category = "Layer|Content", meta = (EditCondition = "InputSource == EUAFLayerContentInputSource::CachedPose", EditConditionHides))

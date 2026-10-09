@@ -30,9 +30,9 @@ bool FUAFLayerContentProviderWithInput::CreateInputPoseAnimNodeDesc(const UE::UA
 {
 	switch (InputSource)
 	{
-	case EUAFLayerContentInputSource::PreviousLayerOutput:
+	case EUAFLayerContentInputSource::NestedInput:
 		{
-			// Pushes a copy of the pose already on the evaluation stack, which leaves the previous layer's output in place for this layer's blend to consume as its own input.
+			// Pushes a copy of the pose already on the evaluation stack, which leaves it in place for this layer's blend to consume as its own input.
 			OutInputPoseNodeDesc = UE::UAF::FUAFAnimNodeDescEx::Make(TInstancedStruct<UE::UAF::Layering::FUAFNestedLayerInputNodeDesc>::Make(), {});
 			return true;
 		}
