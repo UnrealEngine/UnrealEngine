@@ -32,6 +32,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/IToolTip.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/SWindow.h"
@@ -189,24 +190,11 @@ TSharedPtr<SWidget> FModularTestRunnerWindowTestAccessor::OnContextMenuOpening(c
 	return Window.OnContextMenuOpening();
 }
 
-void FModularTestRunnerWindowTestAccessor::SetLogSelection(SModularTestRunnerWindow& Window, const TSharedRef<FTestLogMessage>& Message)
+FString FModularTestRunnerWindowTestAccessor::GetLogText(const SModularTestRunnerWindow& Window)
 {
-	Window.LogListView->SetItemSelection(Message, true, ESelectInfo::Direct);
-}
-
-TSharedPtr<SWidget> FModularTestRunnerWindowTestAccessor::OnLogContextMenuOpening(const SModularTestRunnerWindow& Window)
-{
-	return Window.OnLogContextMenuOpening();
-}
-
-void FModularTestRunnerWindowTestAccessor::CopySelectedLogMessages(const SModularTestRunnerWindow& Window)
-{
-	Window.CopySelectedLogMessages();
-}
-
-FReply FModularTestRunnerWindowTestAccessor::OnLogListKeyDown(const SModularTestRunnerWindow& Window, const FKeyEvent& KeyEvent)
-{
-	return Window.OnLogListKeyDown(FGeometry(), KeyEvent);
+	// The bound text is rich-text markup, so read the plain text back through a select-all.
+	Window.LogTextBox->SelectAllText();
+	return Window.LogTextBox->GetSelectedText().ToString();
 }
 
 void FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(SModularTestRunnerWindow& Window)
@@ -1125,48 +1113,6 @@ namespace
 		FModularTestRunnerWindowTestAccessor::SetTreeSelection(Window, Item);
 
 		return CollectMenuEntryLabels(FModularTestRunnerWindowTestAccessor::OnContextMenuOpening(Window));
-	}
-
-	TArray<FString> CollectLogContextMenuEntryLabels(SModularTestRunnerWindow& Window, const TSharedRef<FTestLogMessage>& Message)
-	{
-		FModularTestRunnerWindowTestAccessor::SetLogSelection(Window, Message);
-
-		return CollectMenuEntryLabels(FModularTestRunnerWindowTestAccessor::OnLogContextMenuOpening(Window));
-	}
-
-	// The clipboard is machine-global, so another process can hold or clear it between the write and the read-back.
-	bool TryWriteClipboardMarker(const FString& Marker)
-	{
-		for (int32 AttemptIndex = 0; AttemptIndex < 2; ++AttemptIndex)
-		{
-			FPlatformApplicationMisc::ClipboardCopy(*Marker);
-
-			FString Readback;
-			FPlatformApplicationMisc::ClipboardPaste(Readback);
-
-			if (Readback == Marker)
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	// The clipboard is machine-global, so a grab by another process between this window's copy and the paste reads empty.
-	bool TryReadClipboardText(FString& OutText)
-	{
-		for (int32 AttemptIndex = 0; AttemptIndex < 2; ++AttemptIndex)
-		{
-			FPlatformApplicationMisc::ClipboardPaste(OutText);
-
-			if (!OutText.IsEmpty())
-			{
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	// The row reads the wall clock every paint, so phase ages are staged relative to now rather than as fixed stamps.
@@ -2217,146 +2163,25 @@ void UModularTestRunnerUIWidgetSpec::Define()
 		});
 	});
 
-	Describe(TEXT("OnLogContextMenuOpening"), [this]()
+	Describe(TEXT("LogTextBox"), [this]()
 	{
-		It(TEXT("Widget_SelectedLogRowsOfferCopy"), [this]()
+		It(TEXT("Widget_SelectionFillsReadOnlyLogText"), [this]()
 		{
 			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
 			Leaf->AddMessageLog(FTestLogMessage{ TEXT("first result line"), EAutomationEventType::Info });
-			Leaf->AddMessageLog(FTestLogMessage{ TEXT("second result line"), EAutomationEventType::Info });
+			Leaf->AddMessageLog(FTestLogMessage{ TEXT("second result line"), EAutomationEventType::Error });
 
 			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
 			FRunnerWindowHost Host(Runner);
 
 			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
 
-			const TArray<TSharedRef<FTestLogMessage>>& Logs = FModularTestRunnerWindowTestAccessor::GetMessageLogs(*Runner);
-			TEST_REQUIRE_EQUAL_INT(TEXT("Selection populates the log list with the item's messages"), Logs.Num(), 2);
-
-			const TArray<FString> Labels = CollectLogContextMenuEntryLabels(*Runner, Logs[0]);
-			TEST_ASSERT_TRUE(TEXT("A selected log row offers Copy"), Labels.Num() == 1 && Labels.Contains(TEXT("Copy")));
-		});
-	});
-
-	Describe(TEXT("CopySelectedLogMessages"), [this]()
-	{
-		It(TEXT("Widget_CopySelectedLogRows_RoundTripsClipboard"), [this]()
-		{
-			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
-
-			// Snapshot and restore the user's real clipboard; the round-trip below overwrites it.
-			FString SavedClipboard;
-			FPlatformApplicationMisc::ClipboardPaste(SavedClipboard);
-			ON_SCOPE_EXIT
-			{
-				FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
-			};
-
-			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
-			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
-			Leaf->AddMessageLog(FTestLogMessage{ TEXT("first result line"), EAutomationEventType::Info });
-			Leaf->AddMessageLog(FTestLogMessage{ TEXT("second result line"), EAutomationEventType::Info });
-			Leaf->AddMessageLog(FTestLogMessage{ TEXT("third result line"), EAutomationEventType::Info });
-			Leaf->AddMessageLog(FTestLogMessage{ TEXT("fourth result line"), EAutomationEventType::Info });
-
-			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			FRunnerWindowHost Host(Runner);
-
-			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
-
-			const TArray<TSharedRef<FTestLogMessage>>& Logs = FModularTestRunnerWindowTestAccessor::GetMessageLogs(*Runner);
-			TEST_REQUIRE_EQUAL_INT(TEXT("Selection populates the log list with the item's messages"), Logs.Num(), 4);
-
-			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[3]);
-			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[2]);
-			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[0]);
-
-			if (!TryWriteClipboardMarker(FGuid::NewGuid().ToString()))
-			{
-				AddWarning(TEXT("the clipboard could not be reserved: another process holds or clears it"));
-				return;
-			}
-
-			FModularTestRunnerWindowTestAccessor::CopySelectedLogMessages(*Runner);
-
-			FString Pasted;
-			if (!TryReadClipboardText(Pasted))
-			{
-				AddWarning(TEXT("the clipboard could not be read back: another process holds or clears it"));
-				return;
-			}
-
-			const FString Expected = Logs[0]->Text + LINE_TERMINATOR + Logs[2]->Text + LINE_TERMINATOR + Logs[3]->Text;
-			TEST_ASSERT_EQUAL_STRING(TEXT("Bottom-up subset selection copies in on-screen order, not click order"), Pasted, Expected);
-		});
-	});
-
-	Describe(TEXT("OnLogListKeyDown"), [this]()
-	{
-		It(TEXT("Widget_LogListCtrlC_RoutesToCopy"), [this]()
-		{
-			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
-
-			// Snapshot and restore the user's real clipboard; the Ctrl+C path below overwrites it.
-			FString SavedClipboard;
-			FPlatformApplicationMisc::ClipboardPaste(SavedClipboard);
-			ON_SCOPE_EXIT
-			{
-				FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
-			};
-
-			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
-			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
-			Leaf->AddMessageLog(FTestLogMessage{ TEXT("ctrl-c result line"), EAutomationEventType::Info });
-
-			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
-			FRunnerWindowHost Host(Runner);
-
-			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
-
-			const TArray<TSharedRef<FTestLogMessage>>& Logs = FModularTestRunnerWindowTestAccessor::GetMessageLogs(*Runner);
-			TEST_REQUIRE_EQUAL_INT(TEXT("Selection populates the log list with the item's message"), Logs.Num(), 1);
-			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[0]);
-
-			if (!TryWriteClipboardMarker(FGuid::NewGuid().ToString()))
-			{
-				AddWarning(TEXT("the clipboard could not be reserved: another process holds or clears it"));
-				return;
-			}
-
-			const FKeyEvent CtrlC(EKeys::C, FModifierKeysState(false, false, true, false, false, false, false, false, false), 0, false, 0, 0);
-			const FReply CtrlCReply = FModularTestRunnerWindowTestAccessor::OnLogListKeyDown(*Runner, CtrlC);
-			TEST_ASSERT_TRUE(TEXT("Ctrl+C over the log list is handled"), CtrlCReply.IsEventHandled());
-
-			FString PastedAfterCtrlC;
-			if (!TryReadClipboardText(PastedAfterCtrlC))
-			{
-				AddWarning(TEXT("the clipboard could not be read back: another process holds or clears it"));
-				return;
-			}
-			TEST_ASSERT_EQUAL_STRING(TEXT("Ctrl+C routes to copy and writes the selected row"), PastedAfterCtrlC, Logs[0]->Text);
-
-			const FString Sentinel = FGuid::NewGuid().ToString();
-			if (!TryWriteClipboardMarker(Sentinel))
-			{
-				AddWarning(TEXT("the clipboard could not be reserved: another process holds or clears it"));
-				return;
-			}
-
-			const FKeyEvent PlainC(EKeys::C, FModifierKeysState(), 0, false, 0, 0);
-			const FReply PlainCReply = FModularTestRunnerWindowTestAccessor::OnLogListKeyDown(*Runner, PlainC);
-			TEST_ASSERT_FALSE(TEXT("Plain C without control is not handled"), PlainCReply.IsEventHandled());
-
-			FString PastedAfterPlainC;
-			if (!TryReadClipboardText(PastedAfterPlainC))
-			{
-				AddWarning(TEXT("the clipboard could not be read back: another process holds or clears it"));
-				return;
-			}
-			TEST_ASSERT_EQUAL_STRING(TEXT("Plain C leaves the clipboard unchanged"), PastedAfterPlainC, Sentinel);
+			const FString Expected = FString(TEXT("first result line")) + LINE_TERMINATOR + TEXT("second result line");
+			const FString Normalized = FModularTestRunnerWindowTestAccessor::GetLogText(*Runner).Replace(TEXT("\r\n"), TEXT("\n"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Selection joins the item's messages into the log text box"), Normalized, Expected.Replace(TEXT("\r\n"), TEXT("\n")));
 		});
 	});
 

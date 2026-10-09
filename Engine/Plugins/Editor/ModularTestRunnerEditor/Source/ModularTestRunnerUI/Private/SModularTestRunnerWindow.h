@@ -6,11 +6,13 @@
 
 #if WITH_MODULAR_TEST_RUNNER
 
+#include "Framework/Text/TextLayout.h"
 #include "Misc/FilterCollection.h"
 #include "Misc/TextFilter.h"
 #include "ModularTestLiveStatus.h"
 #include "MTFResolutionPreference.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Styling/SlateTypes.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -23,6 +25,8 @@ class SDockTab;
 class SFilterSearchBox;
 class SHeaderRow;
 class SModularTestRunTabs;
+class SMultiLineEditableTextBox;
+class SScrollBar;
 struct FModularTestRunTabConfig;
 
 namespace ModularTestRunnerUICore
@@ -49,7 +53,6 @@ private:
 	friend class FModularTestRunnerWindowTestAccessor;
 
 	MODULARTESTRUNNERUI_API TSharedRef<ITableRow> OnGenerateRow(FTestItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
-	TSharedRef<ITableRow> OnGenerateRow(TSharedRef<FTestLogMessage> Message, const TSharedRef<STableViewBase>& OwnerTable) const;
 	void OnGetChildren(FTestItemPtr Item, TArray<FTestItemPtr>& OutChildren);
 	MODULARTESTRUNNERUI_API void OnSelectionChanged(FTestItemPtr Item, ESelectInfo::Type);
 	MODULARTESTRUNNERUI_API void OnItemDoubleClicked(FTestItemPtr Item);
@@ -88,9 +91,6 @@ private:
 	MODULARTESTRUNNERUI_API bool IsRunButtonEnabled() const;
 	FText OnGetLogMessageTitle() const;
 	MODULARTESTRUNNERUI_API TSharedPtr<SWidget> OnContextMenuOpening() const;
-	MODULARTESTRUNNERUI_API TSharedPtr<SWidget> OnLogContextMenuOpening() const;
-	MODULARTESTRUNNERUI_API void CopySelectedLogMessages() const;
-	MODULARTESTRUNNERUI_API FReply OnLogListKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) const;
 
 	MODULARTESTRUNNERUI_API ECheckBoxState GetCheckState(FTestItemPtr Item) const;
 	void SetCheckState(const FTestItemPtr& Item, bool bChecked, bool bIsCascade = false, bool bRespectFilters = true) const;
@@ -114,7 +114,7 @@ private:
 	TSharedRef<SWidget> BuildResolutionPreferenceComboBox();
 	TSharedRef<SWidget> BuildTagsInsertDropdown();
 	TSharedRef<SWidget> BuildLiveStatusRow() const;
-	void UpdateMessageLogs();
+	void UpdateMessageLogs(bool bIgnoreFocus = false);
 	MODULARTESTRUNNERUI_API bool DoesItemPassesFilters(const FTestItemPtr& Item) const;
 	bool IsItemVisibleForScope(const TSharedPtr<FTestItemBase>& Item) const;
 
@@ -135,7 +135,13 @@ private:
 	TSharedPtr<STreeView<FTestItemPtr>> TreeView;
 	TSharedPtr<SHeaderRow> TreeHeaderRow;
 	TSharedPtr<SModularTestRunTabs> RunTabs;
-	TSharedPtr<SListView<TSharedRef<FTestLogMessage>>> LogListView;
+	TSharedPtr<SMultiLineEditableTextBox> LogTextBox;
+	TSharedPtr<SScrollBar> LogScrollBar;
+	FEditableTextBoxStyle LogTextBoxStyle;
+	FTextLocation LastLogLine;
+	bool bLogTextStale = false;
+	bool bLogScrollToEndPending = false;
+	bool bReselectingRebuiltItem = false;
 	FTestItemPtr SelectedItem;
 	TArray<TSharedRef<FTestLogMessage>> MessageLogs;
 	TSharedPtr<IDetailsView> DetailsView;

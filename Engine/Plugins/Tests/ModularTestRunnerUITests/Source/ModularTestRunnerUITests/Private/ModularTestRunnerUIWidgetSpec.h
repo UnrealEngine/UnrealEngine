@@ -61,10 +61,7 @@ public:
 	static TSharedPtr<SWidget> GetTreeHeaderRow(const SModularTestRunnerWindow& Window);
 	static void SetTreeSelection(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static TSharedPtr<SWidget> OnContextMenuOpening(const SModularTestRunnerWindow& Window);
-	static void SetLogSelection(SModularTestRunnerWindow& Window, const TSharedRef<FTestLogMessage>& Message);
-	static TSharedPtr<SWidget> OnLogContextMenuOpening(const SModularTestRunnerWindow& Window);
-	static void CopySelectedLogMessages(const SModularTestRunnerWindow& Window);
-	static FReply OnLogListKeyDown(const SModularTestRunnerWindow& Window, const FKeyEvent& KeyEvent);
+	static FString GetLogText(const SModularTestRunnerWindow& Window);
 
 	static void PauseLiveStatusPolling(SModularTestRunnerWindow& Window);
 	static void SetLiveStatusSnapshot(SModularTestRunnerWindow& Window, const FModularTestLiveStatus& Snapshot);

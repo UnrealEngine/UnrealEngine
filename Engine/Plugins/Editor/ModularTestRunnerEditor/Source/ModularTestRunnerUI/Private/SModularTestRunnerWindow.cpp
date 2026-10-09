@@ -10,6 +10,7 @@
 #include "Filters/SBasicFilterBar.h"
 #include "Filters/SFilterSearchBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Text/RichTextLayoutMarshaller.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "InputCoreTypes.h"
 #include "Misc/ConfigCacheIni.h"
@@ -34,6 +35,8 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Images/SImage.h"
@@ -195,6 +198,10 @@ namespace ModularTestRunnerWindow::Private
 
 void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 {
+	// The default selection blue clashes with the red error text, so the log gets a muted selection that keeps the text legible.
+	LogTextBoxStyle = FAppStyle::GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
+	LogTextBoxStyle.TextStyle.SetSelectedBackgroundColor(FLinearColor(FColor(45, 65, 100)));
+
 	const TArray<TSharedRef<FFilterBase<FTestItemPtr>>> ContextFilters = ModularTestRunnerWindow::Private::CreateContextFilters();
 
 	TSharedPtr<SFilterSearchBox> SearchBox;
@@ -497,12 +504,13 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 					.Visibility(this, &SModularTestRunnerWindow::GetLogContentVisibility)
 					.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 					[
-						SAssignNew(LogListView, SListView<TSharedRef<FTestLogMessage>>)
-						.ListItemsSource(&MessageLogs)
-						.SelectionMode(ESelectionMode::Multi)
-						.OnGenerateRow(this, &SModularTestRunnerWindow::OnGenerateRow)
-						.OnContextMenuOpening(this, &SModularTestRunnerWindow::OnLogContextMenuOpening)
-						.OnKeyDownHandler(this, &SModularTestRunnerWindow::OnLogListKeyDown)
+						SAssignNew(LogTextBox, SMultiLineEditableTextBox)
+						.Style(&LogTextBoxStyle)
+						.Marshaller(FRichTextLayoutMarshaller::Create({}, &FModularTestRunnerStyle::Get()))
+						.IsReadOnly(true)
+						.AutoWrapText(true)
+						.AlwaysShowScrollbars(false)
+						.VScrollBar(SAssignNew(LogScrollBar, SScrollBar))
 					]
 				]
 			]
@@ -693,27 +701,6 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 	.NameContent(NameBox)
 	.ToolTipText_Lambda([Item]() { return ModularTestRunnerUICore::GetItemAvailabilityToolTip(Item); })
 	.IsEnabled_Lambda([this, Item]() { return Item->IsValid() && !ViewModel->IsMountInFlight(); });
-}
-
-TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(TSharedRef<FTestLogMessage> Message, const TSharedRef<STableViewBase>& OwnerTable) const
-{
-	FSlateColor Color = FSlateColor::UseForeground();
-	if (Message->Type == EAutomationEventType::Error)
-	{
-		Color = FStyleColors::Error;
-	}
-	else if (Message->Type == EAutomationEventType::Warning)
-	{
-		Color = FStyleColors::Warning;
-	}
-
-	return SNew(STableRow<TSharedRef<FTestLogMessage>>, OwnerTable)
-	[
-		SNew(STextBlock)
-		.Text(FText::FromString(Message->Text))
-		.ColorAndOpacity(Color)
-		.AutoWrapText(true)
-	];
 }
 
 TSharedRef<SWidget> SModularTestRunnerWindow::BuildRunButton()
@@ -937,6 +924,12 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildLiveStatusRow() const
 EActiveTimerReturnType SModularTestRunnerWindow::RefreshLiveStatus(double InCurrentTime, float InDeltaTime)
 {
 	ApplyLiveStatusSnapshot(FModularTestRunner::GetLiveRunStatus());
+
+	// Catches up a log refresh that was held back while the user had the log box focused.
+	if (bLogTextStale && LogTextBox.IsValid() && !LogTextBox->HasKeyboardFocus())
+	{
+		UpdateMessageLogs();
+	}
 
 	return EActiveTimerReturnType::Continue;
 }
@@ -1162,9 +1155,75 @@ void SModularTestRunnerWindow::ToggleDetailsPanel()
 	ModularTestRunnerWindow::Private::SaveDetailsPanelVisibleToConfig(bDetailsPanelVisible);
 }
 
-void SModularTestRunnerWindow::UpdateMessageLogs()
+void SModularTestRunnerWindow::UpdateMessageLogs(bool bIgnoreFocus)
 {
 	MessageLogs = SelectedItem.IsValid() ? SelectedItem->GetMessageLogs() : TArray<TSharedRef<FTestLogMessage>>();
+
+	if (LogTextBox.IsValid())
+	{
+		// Setting text on a focused box clears the user's selection and jumps the caret to the end, so hold the refresh until focus leaves.
+		// A new selection replaces the content outright, so it cannot wait: the focus is about to leave the box anyway.
+		bLogTextStale = !bIgnoreFocus && LogTextBox->HasKeyboardFocus();
+		if (bLogTextStale)
+		{
+			return;
+		}
+
+		// Each line is its own run: the rich text parser does not match a tag across a newline, and message text is escaped so tracebacks like "<module>" stay literal.
+		FString LogMarkup;
+		int32 LineIndex = 0;
+		LastLogLine = FTextLocation(0, 0);
+		for (const TSharedRef<FTestLogMessage>& Message : MessageLogs)
+		{
+			const FStringView StyleName = Message->Type == EAutomationEventType::Error ? TEXTVIEW("ModularTestRunner.LogError")
+				: Message->Type == EAutomationEventType::Warning ? TEXTVIEW("ModularTestRunner.LogWarning") : FStringView();
+
+			TArray<FString> Lines;
+			Message->Text.ParseIntoArrayLines(Lines, /*bCullEmpty*/ false);
+			for (FString& Line : Lines)
+			{
+				if (!LogMarkup.IsEmpty())
+				{
+					LogMarkup += LINE_TERMINATOR;
+				}
+
+				// Scrolling to the last line's end, not its start, brings the final wrapped row into view.
+				LastLogLine = FTextLocation(LineIndex++, Line.Len());
+
+				// The ampersand goes first so the entities added below are not escaped again.
+				Line.ReplaceInline(TEXT("&"), TEXT("&amp;"));
+				Line.ReplaceInline(TEXT("<"), TEXT("&lt;"));
+				Line.ReplaceInline(TEXT(">"), TEXT("&gt;"));
+				Line.ReplaceInline(TEXT("\""), TEXT("&quot;"));
+
+				if (!StyleName.IsEmpty() && !Line.IsEmpty())
+				{
+					LogMarkup += TEXT("<");
+					LogMarkup += StyleName;
+					LogMarkup += TEXT(">");
+					LogMarkup += Line;
+					LogMarkup += TEXT("</>");
+				}
+				else
+				{
+					LogMarkup += Line;
+				}
+			}
+		}
+
+		// Re-setting identical text would reset the user's selection and caret on every data refresh.
+		if (!LogTextBox->GetText().ToString().Equals(LogMarkup, ESearchCase::CaseSensitive))
+		{
+			LogTextBox->SetText(FText::FromString(MoveTemp(LogMarkup)));
+		}
+
+		// Held with the refresh, so a scroll requested while the box was focused still lands once the text catches up.
+		if (bLogScrollToEndPending)
+		{
+			bLogScrollToEndPending = false;
+			LogTextBox->ScrollTo(LastLogLine);
+		}
+	}
 }
 
 bool SModularTestRunnerWindow::DoesItemPassesFilters(const FTestItemPtr& Item) const
@@ -1200,15 +1259,20 @@ void SModularTestRunnerWindow::OnGetChildren(FTestItemPtr Item, TArray<FTestItem
 void SModularTestRunnerWindow::OnSelectionChanged(FTestItemPtr Item, ESelectInfo::Type)
 {
 	SelectedItem = Item;
-	if (LogListView)
+
+	// ReselectRebuiltItem swaps the selection under the same logical item; OnDataChanged refreshes the log itself, honouring focus and the tail position.
+	if (bReselectingRebuiltItem)
 	{
-		UpdateMessageLogs();
+		return;
+	}
+
+	if (LogTextBox)
+	{
+		bLogScrollToEndPending = true;
+		UpdateMessageLogs(/*bIgnoreFocus*/ true);
 
 		// A new selection replaces what the panel is about, so its open state tracks this item's own content.
 		bLogPanelExpanded = ModularTestRunnerUICore::ShouldAutoExpandLogPanel(MessageLogs);
-
-		LogListView->RequestListRefresh();
-		LogListView->ScrollToBottom();
 	}
 	if (Item && DetailsView)
 	{
@@ -1287,23 +1351,17 @@ void SModularTestRunnerWindow::OnDataChanged()
 
 	ReselectRebuiltItem();
 
-	if (LogListView.IsValid())
+	if (LogTextBox.IsValid())
 	{
 		// Tail the log while the user is at the end; never yank them away from history they scrolled up to read.
-		const bool bWasAtEnd = LogListView->GetScrollDistanceRemaining().Y <= UE_KINDA_SMALL_NUMBER;
+		const bool bWasAtEnd = LogScrollBar->DistanceFromBottom() <= UE_KINDA_SMALL_NUMBER;
 
+		bLogScrollToEndPending |= bWasAtEnd;
 		UpdateMessageLogs();
 
 		if (!bLogPanelExpanded && ModularTestRunnerUICore::ShouldAutoExpandLogPanel(MessageLogs))
 		{
 			bLogPanelExpanded = true;
-		}
-
-		LogListView->RequestListRefresh();
-
-		if (bWasAtEnd)
-		{
-			LogListView->ScrollToBottom();
 		}
 	}
 
@@ -1330,6 +1388,7 @@ void SModularTestRunnerWindow::ReselectRebuiltItem()
 
 		if (TreeView.IsValid())
 		{
+			TGuardValue<bool> ReselectGuard(bReselectingRebuiltItem, true);
 			TreeView->ClearSelection();
 		}
 
@@ -1344,6 +1403,7 @@ void SModularTestRunnerWindow::ReselectRebuiltItem()
 	// Selection callbacks fired by ClearSelection/SetItemSelection rewrite SelectedItem; assign after them.
 	if (TreeView.IsValid())
 	{
+		TGuardValue<bool> ReselectGuard(bReselectingRebuiltItem, true);
 		TreeView->ClearSelection();
 		TreeView->SetItemSelection(Replacement, true, ESelectInfo::Direct);
 	}
@@ -1688,66 +1748,6 @@ TSharedPtr<SWidget> SModularTestRunnerWindow::OnContextMenuOpening() const
 		FModularTestRunnerMenu::FOnMountPlugins::CreateSP(this, &SModularTestRunnerWindow::OnMountRequested),
 		UnmountableSelection,
 		FModularTestRunnerMenu::FOnUnmountPlugins::CreateSP(this, &SModularTestRunnerWindow::OnUnmountRequested));
-}
-
-void SModularTestRunnerWindow::CopySelectedLogMessages() const
-{
-	if (!LogListView.IsValid())
-	{
-		return;
-	}
-
-	FString SelectedText;
-
-	// Walk the source list, not GetSelectedItems, so copied lines keep on-screen order rather than selection order.
-	for (const TSharedRef<FTestLogMessage>& Message : MessageLogs)
-	{
-		if (LogListView->IsItemSelected(Message))
-		{
-			if (!SelectedText.IsEmpty())
-			{
-				SelectedText += LINE_TERMINATOR;
-			}
-
-			SelectedText += Message->Text;
-		}
-	}
-
-	if (!SelectedText.IsEmpty())
-	{
-		FPlatformApplicationMisc::ClipboardCopy(*SelectedText);
-	}
-}
-
-TSharedPtr<SWidget> SModularTestRunnerWindow::OnLogContextMenuOpening() const
-{
-	if (!LogListView.IsValid() || LogListView->GetNumItemsSelected() <= 0)
-	{
-		return nullptr;
-	}
-
-	FMenuBuilder MenuBuilder(/*bShouldCloseAfterMenuSelection*/ true, nullptr);
-
-	MenuBuilder.BeginSection("ModularTestRunnerLogContextMenu", LOCTEXT("LogContextMenuHeading", "Results"));
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("CopyLog", "Copy"),
-		LOCTEXT("CopyLogTooltip", "Copy the selected result lines to the clipboard."),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSP(this, &SModularTestRunnerWindow::CopySelectedLogMessages)));
-	MenuBuilder.EndSection();
-
-	return MenuBuilder.MakeWidget();
-}
-
-FReply SModularTestRunnerWindow::OnLogListKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) const
-{
-	if (InKeyEvent.GetKey() == EKeys::C && InKeyEvent.IsControlDown())
-	{
-		CopySelectedLogMessages();
-		return FReply::Handled();
-	}
-
-	return FReply::Unhandled();
 }
 
 #undef LOCTEXT_NAMESPACE

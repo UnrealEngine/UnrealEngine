@@ -67,6 +67,10 @@ void FModularTestRunnerStyle::Init()
 
 	Set("ModularTestRunner.TagChip", new FSlateColorBrush(FStyleColors::Recessed));
 	Set("ModularTestRunner.TagChipText", FTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText")).SetColorAndOpacity(FSlateColor::UseSubduedForeground()));
+
+	const FTextBlockStyle& LogText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
+	Set("ModularTestRunner.LogError", FTextBlockStyle(LogText).SetColorAndOpacity(FStyleColors::Error));
+	Set("ModularTestRunner.LogWarning", FTextBlockStyle(LogText).SetColorAndOpacity(FStyleColors::Warning));
 }
 
 const FModularTestRunnerStyle& FModularTestRunnerStyle::Get()
