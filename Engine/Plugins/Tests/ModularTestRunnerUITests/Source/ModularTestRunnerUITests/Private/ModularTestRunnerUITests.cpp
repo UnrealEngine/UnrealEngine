@@ -157,6 +157,27 @@ void UModularTestRunnerUIClassificationSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("List-absent parent with a mounted companion classifies as Mounted"), State != nullptr && *State == EPluginMountState::Mounted);
 		});
 
+		It(TEXT("Classify_AbsentMountedUnderResolvedRef_Mounted"), [this]()
+		{
+			// Mounting records the row's resolved ref (a Verse path when the plugin has one), not the bare plugin name.
+			const TArray<FString> RegisteredParents;
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			ConfigsByParent.Add(TEXT("AbsentParent"), MakeConfigWithCompanions({ TEXT("AbsentCompanion") }));
+
+			const FModularTestUnresolvedPluginRef ResolvedRef(TEXT("/Studio/AbsentParent"));
+			const TSet<FModularTestUnresolvedPluginRef> MountedRefSet = { ResolvedRef };
+
+			const TFunction<bool(const FModularTestConfig&)> AlwaysHasCompanion = [](const FModularTestConfig&) { return true; };
+			const TFunction<bool(const FModularTestConfig&)> NeverHasFailedCompanion = [](const FModularTestConfig&) { return false; };
+			const TFunction<FModularTestUnresolvedPluginRef(const FString&)> ResolveParentRef = [&ResolvedRef](const FString&) { return ResolvedRef; };
+
+			const TMap<FString, EPluginMountState> States = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, MountedRefSet, AlwaysHasCompanion, NeverHasFailedCompanion, ResolveParentRef);
+
+			const EPluginMountState* State = States.Find(TEXT("AbsentParent"));
+			TEST_ASSERT_TRUE(TEXT("A no-tests parent mounted under its resolved ref classifies as Mounted"), State != nullptr && *State == EPluginMountState::Mounted);
+		});
+
 		It(TEXT("Classify_AbsentNoCompanion_MountFailed"), [this]()
 		{
 			const TArray<FString> RegisteredParents;
@@ -988,6 +1009,28 @@ void UModularTestRunnerUIFilterSpec::Define()
 			MissBuilder.Build(Roots);
 
 			TEST_ASSERT_FALSE(TEXT("With no matching child the mounted parent is hidden"), IsItemVisible(MissBuilder, Parent));
+		});
+
+		It(TEXT("Filter_MountedParentStaysVisibleWhenSearchedByName"), [this]()
+		{
+			const TSharedRef<TFilterCollection<FTestItemPtr>> CustomFilters = MakeShared<TFilterCollection<FTestItemPtr>>();
+			const TSharedRef<TTextFilter<FTestItemPtr>> TextFilter = MakePluginNameTextFilter();
+
+			const FTestItemPtr Parent = MakeShared<FPluginItem>(TEXT("SearchedPlugin"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("SearchedPlugin")), true);
+			const FTestItemPtr Suite = MakeShared<FSuiteItem>(TEXT("SearchedPlugin"), nullptr);
+			const FTestItemPtr Child = MakeShared<FTestCaseItem>(TEXT("UnrelatedToken"), nullptr, nullptr);
+
+			Suite->AddChild(Child);
+			Parent->AddChild(Suite);
+
+			const TArray<FTestItemPtr> Roots = { Parent };
+
+			TextFilter->SetRawFilterText(FText::FromString(TEXT("SearchedPlugin")));
+			ModularTestRunnerUICore::FFilteredItemsBuilder Builder(CustomFilters, TextFilter);
+			Builder.Build(Roots);
+
+			TEST_ASSERT_TRUE(TEXT("Mounting does not drop a plugin the filter matches by name"), IsItemVisible(Builder, Parent));
+			TEST_ASSERT_TRUE(TEXT("The matched plugin's tests are shown even though their names differ"), IsItemVisible(Builder, Child));
 		});
 
 		It(TEXT("Filter_SuiteNeverIndependentlyVisible"), [this]()

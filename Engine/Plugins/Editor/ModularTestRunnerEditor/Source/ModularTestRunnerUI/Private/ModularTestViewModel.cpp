@@ -1127,7 +1127,7 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 		return false;
 	};
 
-	const TMap<FString, EPluginMountState> ParentMountStates = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, MountedRefSet, HasMountedCompanion, HasFailedCompanion);
+	const TMap<FString, EPluginMountState> ParentMountStates = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, MountedRefSet, HasMountedCompanion, HasFailedCompanion, ResolveParentRef);
 
 	for (const TPair<FString, FModularTestConfig>& Pair : ConfigsByParent)
 	{

@@ -333,7 +333,7 @@ namespace ModularTestRunnerUICore
 		return true;
 	}
 
-	TMap<FString, EPluginMountState> ClassifyParentMountStates(const TArray<FString>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TFunction<bool(const FModularTestConfig&)>& HasMountedCompanion, const TFunction<bool(const FModularTestConfig&)>& HasFailedCompanion)
+	TMap<FString, EPluginMountState> ClassifyParentMountStates(const TArray<FString>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TFunction<bool(const FModularTestConfig&)>& HasMountedCompanion, const TFunction<bool(const FModularTestConfig&)>& HasFailedCompanion, const TFunction<FModularTestUnresolvedPluginRef(const FString&)>& ResolveParentRef)
 	{
 		TSet<FString> RegisteredParentSet;
 		for (const FString& RegisteredParent : RegisteredParents)
@@ -355,7 +355,8 @@ namespace ModularTestRunnerUICore
 				continue;
 			}
 
-			const FModularTestUnresolvedPluginRef ParentRef(Pair.Key);
+			// MountedRefSet holds the refs the rows were mounted under, which are Verse paths for plugins that have one, not bare names.
+			const FModularTestUnresolvedPluginRef ParentRef = ResolveParentRef ? ResolveParentRef(Pair.Key) : FModularTestUnresolvedPluginRef(Pair.Key);
 
 			EPluginMountState State = EPluginMountState::Unmounted;
 			if (HasFailedCompanion(Pair.Value))
@@ -1203,12 +1204,21 @@ namespace ModularTestRunnerUICore
 		return Result;
 	}
 
+	// Only an active search counts: with an empty text filter every plugin would "match", and the child-driven visibility rule must stay in charge.
+	static bool DoesPluginMatchSearchedName(const FFilteredItemsBuilder& Builder, const FTestItemPtr& Item)
+	{
+		return Item->GetType() == FTestItemBase::Plugin
+			&& Builder.TextFilter.IsValid()
+			&& !Builder.TextFilter->GetRawFilterText().IsEmpty()
+			&& Builder.TextFilter->PassesFilter(Item);
+	}
+
 	FFilteredItemsBuilder::FFilteredItemsBuilder(const TSharedPtr<TFilterCollection<FTestItemPtr>>& CustomFilters, const TSharedPtr<TTextFilter<FTestItemPtr>>& TextFilter, const TSharedPtr<TTextFilter<FTestItemPtr>>& TagsTextFilter)
 		: CustomFilters(CustomFilters), TextFilter(TextFilter), TagsTextFilter(TagsTextFilter)
 	{
 	}
 
-	bool FFilteredItemsBuilder::DoesItemPassesFilter(const FTestItemPtr& Item) const
+	bool FFilteredItemsBuilder::DoesItemPassesFilter(const FTestItemPtr& Item, bool bAncestorMatchedText) const
 	{
 		// Childless plugin rows (unmounted, failed, no-tests) have no visible children to show through.
 		if (Item->GetType() == FTestItemBase::Plugin && Item->GetChildren().IsEmpty())
@@ -1216,12 +1226,18 @@ namespace ModularTestRunnerUICore
 			return !TextFilter.IsValid() || TextFilter->PassesFilter(Item);
 		}
 
+		// A plugin the user searched for by name stays put when its mount fills in tests that do not repeat that name.
+		if (Item->GetType() == FTestItemBase::Plugin)
+		{
+			return DoesPluginMatchSearchedName(*this, Item);
+		}
+
 		if (Item->GetType() != FTestItemBase::Test)
 		{
 			return false;
 		}
 
-		if (TextFilter && !TextFilter->PassesFilter(Item))
+		if (TextFilter && !bAncestorMatchedText && !TextFilter->PassesFilter(Item))
 		{
 			return false;
 		}
@@ -1247,16 +1263,16 @@ namespace ModularTestRunnerUICore
 		return false;
 	}
 
-	void FFilteredItemsBuilder::Build(const TArray<FTestItemPtr>& Items)
+	void FFilteredItemsBuilder::Build(const TArray<FTestItemPtr>& Items, bool bAncestorMatchedText)
 	{
 		for (const FTestItemPtr& Item : Items)
 		{
 			if (!FilteredItems.Contains(Item))
 			{
-				Build(Item->GetChildren());
+				Build(Item->GetChildren(), bAncestorMatchedText || DoesPluginMatchSearchedName(*this, Item));
 
 				bool IsVisible = false;
-				if (DoesItemPassesFilter(Item))
+				if (DoesItemPassesFilter(Item, bAncestorMatchedText))
 				{
 					IsVisible = true;
 				}

@@ -147,7 +147,7 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API bool AreAllEntryRefsLocal(const FModularTestConfig& Config, const TMap<UE::Core::FVersePath, FString>& VersePathToName, const TFunction<bool(const FString&)>& IsPluginValid);
 
-	MODULARTESTRUNNERUI_API TMap<FString, EPluginMountState> ClassifyParentMountStates(const TArray<FString>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TFunction<bool(const FModularTestConfig&)>& HasMountedCompanion, const TFunction<bool(const FModularTestConfig&)>& HasFailedCompanion);
+	MODULARTESTRUNNERUI_API TMap<FString, EPluginMountState> ClassifyParentMountStates(const TArray<FString>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TFunction<bool(const FModularTestConfig&)>& HasMountedCompanion, const TFunction<bool(const FModularTestConfig&)>& HasFailedCompanion, const TFunction<FModularTestUnresolvedPluginRef(const FString&)>& ResolveParentRef = nullptr);
 
 	MODULARTESTRUNNERUI_API void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons, const TMap<FString, FString>& CompanionFailureReasons);
 
@@ -236,8 +236,9 @@ namespace ModularTestRunnerUICore
 		const TSharedPtr<TTextFilter<FTestItemPtr>> TagsTextFilter;
 		TMap<FTestItemPtr, bool> FilteredItems;
 
-		MODULARTESTRUNNERUI_API bool DoesItemPassesFilter(const FTestItemPtr& Item) const;
-		MODULARTESTRUNNERUI_API void Build(const TArray<FTestItemPtr>& Items);
+		// A plugin whose name matches the text filter keeps its tests visible too, so bAncestorMatchedText waives their own text match.
+		MODULARTESTRUNNERUI_API bool DoesItemPassesFilter(const FTestItemPtr& Item, bool bAncestorMatchedText = false) const;
+		MODULARTESTRUNNERUI_API void Build(const TArray<FTestItemPtr>& Items, bool bAncestorMatchedText = false);
 	};
 
 	// True when the subtree rooted at Item contains at least one run-by-default test; false for an empty,
