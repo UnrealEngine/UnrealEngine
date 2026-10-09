@@ -23,17 +23,31 @@ void FUAFLayeringModule::StartupModule()
 	FRigVMRegistry::Get().RegisterStructTypes(AllowedStructTypes);
 
 	LayerStackClassPath = UE::UAF::FUAFAnimNodeFactory::RegisterAsset(UUAFLayerStack::StaticClass(),
-		[](UObject* Object, UE::UAF::FUAFAnimGraphUpdateContext& Context)
+		[](UObject* Object, UE::UAF::FUAFAnimGraphUpdateContext& Context) -> UE::UAF::FUAFAnimNodePtr
 			{
+				UUAFLayerStack* LayerStack = CastChecked<UUAFLayerStack>(Object);
+
+				// A stack compiled for traits only carries no node config. Declining it lets the caller fall back
+				// as it did before this registration existed, rather than reaching the descriptor, which logs an
+				// error for it on every instantiation.
+				if (!LayerStack->AnimNodeLayerConfig.BaseNodeDesc.IsValid())
+				{
+					return UE::UAF::FUAFAnimNodePtr();
+				}
+
 				UE::UAF::Layering::FUAFLayerStackNodeDesc Desc;
-				Desc.LayerStack = CastChecked<UUAFLayerStack>(Object);
+				Desc.LayerStack = LayerStack;
+
 				return UE::UAF::MakeAnimNodeWithDesc<UE::UAF::Layering::FUAFLayerStackNode>(Context, Desc);
 			});
 }
 
 void FUAFLayeringModule::ShutdownModule()
 {
-	UE::UAF::FUAFAnimNodeFactory::UnregisterAsset(LayerStackClassPath);
+	if (LayerStackClassPath.IsValid())
+	{
+		UE::UAF::FUAFAnimNodeFactory::UnregisterAsset(LayerStackClassPath);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
