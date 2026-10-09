@@ -654,7 +654,7 @@ void BuildActorFootprints(FWorldExclusionCache& Cache, const TWeakObjectPtr<cons
 			continue;
 		}
 		const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Mesh);
-		UStaticMesh* StaticMesh = StaticMeshComponent ? StaticMeshComponent->GetStaticMesh() : nullptr;
+		UStaticMesh* StaticMesh = StaticMeshComponent ? StaticMeshComponent->GetStaticMesh().Get() : nullptr;
 		if (InOutStaticMeshes && StaticMesh)
 		{
 			InOutStaticMeshes->Add(StaticMesh);
