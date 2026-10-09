@@ -302,7 +302,7 @@ namespace UE::Dataflow::Private
 		auto IsToolDataStruct = [](const FProperty* const Property) -> bool
 		{
 			const FStructProperty* const StructProperty = CastField<FStructProperty>(Property);
-			const UScriptStruct* const Struct = StructProperty ? StructProperty->Struct : nullptr;
+			const UScriptStruct* const Struct = StructProperty ? StructProperty->Struct.Get() : nullptr;
 			return Struct
 				&& (Struct->IsChildOf(FDataflowToolNodeSnapshotSet::StaticStruct())
 					|| Struct->IsChildOf(FDataflowToolNodeSnapshot::StaticStruct())
