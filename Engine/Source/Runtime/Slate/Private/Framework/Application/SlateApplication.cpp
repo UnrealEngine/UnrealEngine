@@ -4172,6 +4172,37 @@ FSlateApplication::FScopedPreventDebuggingMode::~FScopedPreventDebuggingMode()
 }
 #endif
 
+FSlateApplication::FScopedCommitPendingEdits::FScopedCommitPendingEdits()
+{
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication& SlateApp = FSlateApplication::Get();
+		if (TSharedPtr<SWidget> FocusedWidget = SlateApp.GetKeyboardFocusedWidget())
+		{
+			PreviouslyFocusedWidget = FocusedWidget;
+			PreviousFocusCause = FocusedWidget->HasUserFocus(SlateApp.GetUserIndexForKeyboard()).Get(EFocusCause::SetDirectly);
+		}
+		SlateApp.ClearKeyboardFocus(EFocusCause::SetDirectly);
+	}
+}
+
+FSlateApplication::FScopedCommitPendingEdits::~FScopedCommitPendingEdits()
+{
+	if (FSlateApplication::IsInitialized() && !FSlateApplication::Get().GetKeyboardFocusedWidget().IsValid())
+	{
+		if (TSharedPtr<SWidget> Widget = PreviouslyFocusedWidget.Pin())
+		{
+			FSlateApplication& SlateApp = FSlateApplication::Get();
+			FWidgetPath PathToWidget;
+			// Skip widgets that are no longer in the tree (e.g. rebuilt by the undo) or that are outside the active modal window
+			if (SlateApp.FindPathToWidget(Widget.ToSharedRef(), PathToWidget))
+			{
+				SlateApp.SetKeyboardFocus(PathToWidget, PreviousFocusCause);
+			}
+		}
+	}
+}
+
 bool FSlateApplication::IsWindowInDestroyQueue(TSharedRef<SWindow> Window) const
 {
 	return WindowDestroyQueue.Contains(Window);

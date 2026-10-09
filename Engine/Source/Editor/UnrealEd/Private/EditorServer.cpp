@@ -1312,6 +1312,17 @@ bool UEditorEngine::UndoTransaction(bool bCanRedo, const FString& DebugSource)
 	{
 		return false;
 	}
+
+	// If a text box has the focus and an undo triggers without losing focus (e.g. via the Edit/Undo menu), then while the transaction restores the value, it's possible
+	//  the focus is lost (e.g. because a FSlowTask is shown), which will try to commit the current text box change, which will trigger a new transaction while transacting.
+	//  Prevent this from happening by committing the current edits right before undo-ing. If that leads to a new value being updated, then it's this change that will get 
+	//  transacted (just like in the typical case, e.g. Ctrl-Z, which commits before executing the key bind). This also attempts to restore the focus at the end of the transaction.
+	//  Skipped when !bCanRedo: those are programmatic rollbacks of the caller's own transaction, which must remain at the top of the undo stack.
+	TOptional<FSlateApplication::FScopedCommitPendingEdits> CommitPendingEdits;
+	if (bCanRedo)
+	{
+		CommitPendingEdits.Emplace();
+	}
 	bool Result = Trans && Trans->Undo(bCanRedo);
 	if (FEngineAnalytics::IsAvailable())
 	{
@@ -1331,6 +1342,8 @@ bool UEditorEngine::RedoTransaction(const FString& DebugSource)
 		return false;
 	}
 
+	// Commit any pending edit, just like in the UndoTransaction case
+	FSlateApplication::FScopedCommitPendingEdits CommitPendingEdits;
 	bool Result = Trans && Trans->Redo();
 	if (FEngineAnalytics::IsAvailable())
 	{

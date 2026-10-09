@@ -1007,6 +1007,21 @@ public:
 		int32 Id;
 	};
 #endif
+
+	/**
+	 * Clears keyboard focus on construction so the focused widget handles focus loss (e.g. a text box commits its pending text),
+	 * then restores focus to that widget with its original focus cause on destruction, unless something else took focus in the meantime.
+	 */
+	struct FScopedCommitPendingEdits
+	{
+		UE_NODISCARD_CTOR SLATE_API FScopedCommitPendingEdits();
+		SLATE_API ~FScopedCommitPendingEdits();
+		UE_NONCOPYABLE(FScopedCommitPendingEdits);
+
+	private:
+		TWeakPtr<SWidget> PreviouslyFocusedWidget;
+		EFocusCause PreviousFocusCause = EFocusCause::SetDirectly;
+	};
 	
 	/**
 	 * Calculates the popup window position from the passed in window position and size. 
