@@ -7,6 +7,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Entity.h"
+#include "Origin.h"
 #include "VerseVM/VVMVerseClass.h"
 
 void UVersePropertyNodeQueries::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
@@ -14,7 +15,8 @@ void UVersePropertyNodeQueries::RegisterQueries(UE::Editor::DataStorage::ICorePr
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
-	// Runs while the property row is being added, so the tags are in place before its widgets are matched.
+	// The observers below run while the property row is being added, so the tags are in place before its widgets are matched.
+	// They stage their changes, so the tags from all of them are added to the row in a single change.
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Tag verse object property rows"),
@@ -24,13 +26,38 @@ void UVersePropertyNodeQueries::RegisterQueries(UE::Editor::DataStorage::ICorePr
 				const UVerseClass* VerseClass = VerseClassColumn.VerseClass.Get();
 				if (VerseClass && VerseClass->IsChildOf(verse::entity::StaticClass()))
 				{
-					Context.AddColumns<FVerseEntityPropertyTag>(PropertyRow);
+					FBuilderScope StagedScope = Context.CreateStagedBuilderScope(PropertyRow);
+					Context.ChangeColumns(StagedScope).AddZeroed<FVerseEntityPropertyTag>().Commit();
 				}
 				// Only the base itself: component subtypes that hold an asset keep the Verse asset widgets.
 				else if (VerseClass == verse::component::StaticClass())
 				{
-					Context.AddColumns<FVerseComponentBasePropertyTag>(PropertyRow);
+					FBuilderScope StagedScope = Context.CreateStagedBuilderScope(PropertyRow);
+					Context.ChangeColumns(StagedScope).AddZeroed<FVerseComponentBasePropertyTag>().Commit();
 				}
 			})
+		.Compile());
+
+	// Separate from the query above so the asset filter only applies to interfaces.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Tag verse interface property rows"),
+			FObserver::OnAdd<FPropertyVerseClassColumn>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle PropertyRow, const FPropertyVerseClassColumn& VerseClassColumn)
+			{
+				const UVerseClass* VerseClass = VerseClassColumn.VerseClass.Get();
+				if (VerseClass == verse::origin::StaticClass())
+				{
+					FBuilderScope StagedScope = Context.CreateStagedBuilderScope(PropertyRow);
+					Context.ChangeColumns(StagedScope).AddZeroed<FVerseInterfacePropertyTag, FVerseOriginPropertyTag>().Commit();
+				}
+				else if (VerseClass && VerseClass->HasAnyClassFlags(CLASS_Interface))
+				{
+					FBuilderScope StagedScope = Context.CreateStagedBuilderScope(PropertyRow);
+					Context.ChangeColumns(StagedScope).AddZeroed<FVerseInterfacePropertyTag>().Commit();
+				}
+			})
+		.Where()
+			.None<FPropertyVerseAssetColumn>()
 		.Compile());
 }

@@ -93,15 +93,19 @@ UE::Editor::DataStorage::RowHandle UTedsPropertyEditorFactory::AddRowForProperty
 			DataStorage.GetColumn<FPropertyNameColumn>(PropertyRow)->PropertyName = Property.GetFName();
 		});
 
-	// Requires one archetype move for now, can avoid with builder in the future
-	if (UVerseClass* VerseClass = GetPropertyVerseClass(Property))
+	// Batch the optional columns into a single change, so the row moves once and the observers of these columns all run on the final composition
 	{
-		DataStorage.AddColumn(PropertyRow, FPropertyVerseClassColumn{.VerseClass = VerseClass});
-	}
-	
-	if (const UClass* DeclaredClass = GetPropertyDeclaredClass(Property); DeclaredClass && HasVerseAssetType(DataStorage, *DeclaredClass))
-	{
-		DataStorage.AddColumn(PropertyRow, FPropertyVerseAssetColumn{.BaseClass = DeclaredClass});
+		Queries::FBuilderScope Scope = DataStorage.CreateBuilderScope(PropertyRow);
+
+		if (UVerseClass* VerseClass = GetPropertyVerseClass(Property))
+		{
+			DataStorage.ChangeColumns(Scope).AddData(FPropertyVerseClassColumn{.VerseClass = VerseClass}).Commit();
+		}
+
+		if (const UClass* DeclaredClass = GetPropertyDeclaredClass(Property); DeclaredClass && HasVerseAssetType(DataStorage, *DeclaredClass))
+		{
+			DataStorage.ChangeColumns(Scope).AddData(FPropertyVerseAssetColumn{.BaseClass = DeclaredClass}).Commit();
+		}
 	}
 
 	return PropertyRow;

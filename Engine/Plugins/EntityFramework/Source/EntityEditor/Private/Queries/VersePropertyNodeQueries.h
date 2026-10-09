@@ -22,6 +22,21 @@ struct FVerseComponentBasePropertyTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+// Tag on property rows whose verse class is an interface that no Verse asset type implements. 
+// Interfaces that assets implement keep the Verse asset widgets instead.
+USTRUCT(meta = (DisplayName = "Verse Interface Property"))
+struct FVerseInterfacePropertyTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+// Tag on property rows whose verse class is the origin interface.
+USTRUCT(meta = (DisplayName = "Verse Origin Property"))
+struct FVerseOriginPropertyTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 // Queries that add Verse-specific data to property editor rows.
 UCLASS()
 class UVersePropertyNodeQueries : public UEditorDataStorageFactory
