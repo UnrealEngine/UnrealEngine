@@ -9,9 +9,9 @@
 #include "StateTreeNodeBase.h"
 #include "StateTreeNodeRef.h"
 #include "StateTreeReference.h"
+#include "Concepts/Invocable.h"
 #include "Debugger/StateTreeTrace.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
-#include "Templates/IsInvocable.h"
 
 #include <type_traits>
 
@@ -599,8 +599,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Iterates over all events.
 	 * @param Function a lambda which takes const FStateTreeSharedEvent& Event, and returns EStateTreeLoopEvents.
 	 */
-	template<typename TFunc>
-	typename TEnableIf<TIsInvocable<TFunc, FStateTreeSharedEvent>::Value, void>::Type ForEachEvent(TFunc&& Function) const
+	template<UE::CInvocable<FStateTreeSharedEvent> TFunc>
+	void ForEachEvent(TFunc&& Function) const
 	{
 		if (!EventQueue)
 		{
@@ -614,8 +614,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param Function a lambda which takes const FStateTreeEvent& Event, and returns EStateTreeLoopEvents.
 	 * Less preferable than FStateTreeSharedEvent version.
 	 */
-	template<typename TFunc>
-	typename TEnableIf<TIsInvocable<TFunc, FStateTreeEvent>::Value, void>::Type ForEachEvent(TFunc&& Function) const
+	template<UE::CInvocable<FStateTreeEvent> TFunc>
+	void ForEachEvent(TFunc&& Function) const
 	{
 		if (!EventQueue)
 		{
@@ -1927,3 +1927,7 @@ private:
 };
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsInvocable_DeprecatedIncludeOrder.h"
+#endif

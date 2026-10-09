@@ -2,8 +2,8 @@
 
 #pragma once
 #include "AutoRTFM/Defines.h"
+#include "Concepts/Invocable.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
-#include "Templates/IsInvocable.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Launder.h"
 #include <type_traits>
@@ -137,8 +137,8 @@ namespace LowLevelTasks
 			template<typename CallableT>
 			inline TTaskDelegateImpl(CallableT&& Callable, void* InlineData)
 			{
-				static_assert(::TIsInvocable<TCallableType, ParamTypes...>::Value, "TCallableType is not invocable");
-				static_assert(std::is_same_v<ReturnType, decltype(Callable(UE::Core::Private::IsInvocable::DeclVal<ParamTypes>()...))>, "TCallableType return type does not match");
+				static_assert(UE::CInvocable<TCallableType, ParamTypes...>, "TCallableType is not invocable");
+				static_assert(std::is_same_v<ReturnType, decltype(Callable(std::declval<ParamTypes>()...))>, "TCallableType return type does not match");
 				static_assert(sizeof(TTaskDelegateImpl<TCallableType, false>) == sizeof(TTaskDelegateBase), "Size must match the Baseclass");
 				new (InlineData) TCallableType(Forward<CallableT>(Callable));
 			}
@@ -207,8 +207,8 @@ namespace LowLevelTasks
 			template<typename CallableT>
 			inline TTaskDelegateImpl(CallableT&& Callable, void* InlineData)
 			{
-				static_assert(::TIsInvocable<TCallableType, ParamTypes...>::Value, "TCallableType is not invocable");
-				static_assert(std::is_same_v<ReturnType, decltype(Callable(UE::Core::Private::IsInvocable::DeclVal<ParamTypes>()...))>, "TCallableType return type does not match");
+				static_assert(UE::CInvocable<TCallableType, ParamTypes...>, "TCallableType is not invocable");
+				static_assert(std::is_same_v<ReturnType, decltype(Callable(std::declval<ParamTypes>()...))>, "TCallableType return type does not match");
 				static_assert(sizeof(TTaskDelegateImpl<TCallableType, true>) == sizeof(TTaskDelegateBase), "Size must match the Baseclass");
 				static_assert(alignof(TCallableType) <= FLowLevelTasksBlockAllocationTag::Allocator::MaxAlignment);
 				TCallableType** HeapPtr = reinterpret_cast<TCallableType**>(InlineData);
@@ -374,3 +374,7 @@ namespace LowLevelTasks
 		}
 	};
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsInvocable_DeprecatedIncludeOrder.h"
+#endif

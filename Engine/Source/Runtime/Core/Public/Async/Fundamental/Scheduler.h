@@ -21,7 +21,6 @@
 #include "LocalQueue.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Function.h"
-#include "Templates/IsInvocable.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -223,3 +222,7 @@ namespace LowLevelTasks
 		StopWorkers();
 	}
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/IsInvocable_DeprecatedIncludeOrder.h"
+#endif

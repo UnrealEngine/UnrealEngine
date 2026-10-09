@@ -16,6 +16,7 @@
  */
 
 #include "Concepts/Class.h"
+#include "Concepts/Invocable.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Ticker.h"
 #include "Delegates/Delegate.h"
@@ -23,7 +24,6 @@
 #include "Misc/CoreMisc.h"
 #include "Misc/DateTime.h"
 #include "StateGraphFwd.h"
-#include "Templates/IsInvocable.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 
@@ -334,7 +334,7 @@ public:
 
 	/** Create a new function node for member functions. */
 	template<UE::CClass ObjectType, typename FunctionType, typename... ArgsTypes>
-		requires (!!TIsInvocable<FunctionType, ObjectType, FStateGraph&, FStateGraphNodeFunctionComplete, ArgsTypes...>::Value)
+		requires UE::CInvocable<FunctionType, ObjectType, FStateGraph&, FStateGraphNodeFunctionComplete, ArgsTypes...>
 	FStateGraphNodeFunctionRef CreateNode(FName NodeName, ObjectType* Object, FunctionType Function, ArgsTypes&&... Args)
 	{
 		if constexpr (IsDerivedFromSharedFromThis<ObjectType>())
@@ -353,7 +353,7 @@ public:
 
 	/** Create a new function node for lambdas tied to objects. */
 	template<UE::CClass ObjectType, typename FunctionType, typename... ArgsTypes>
-		requires (!!TIsInvocable<FunctionType, FStateGraph&, FStateGraphNodeFunctionComplete, ArgsTypes...>::Value)
+		requires UE::CInvocable<FunctionType, FStateGraph&, FStateGraphNodeFunctionComplete, ArgsTypes...>
 	FStateGraphNodeFunctionRef CreateNode(FName NodeName, ObjectType* Object, FunctionType Function, ArgsTypes&&... Args)
 	{
 		if constexpr (IsDerivedFromSharedFromThis<ObjectType>())
@@ -368,8 +368,8 @@ public:
 
 	/** Create a new function node for lambas and static methods. */
 	template<typename FunctionType, typename... ArgsTypes>
-	typename TEnableIf<TIsInvocable<FunctionType, FStateGraph&, FStateGraphNodeFunctionComplete, ArgsTypes...>::Value, FStateGraphNodeFunctionRef>::Type
-		CreateNode(FName NodeName, FunctionType Function, ArgsTypes&&... Args)
+		requires UE::CInvocable<FunctionType, FStateGraph&, FStateGraphNodeFunctionComplete, ArgsTypes...>
+	FStateGraphNodeFunctionRef CreateNode(FName NodeName, FunctionType Function, ArgsTypes&&... Args)
 	{
 		return CreateNode<FStateGraphNodeFunction>(NodeName, FStateGraphNodeFunctionStart::CreateLambda(Function, Forward<ArgsTypes>(Args)...));
 	}
@@ -478,4 +478,5 @@ FStateGraphNodeFunctionPtr FStateGraphNode::Next(ArgsTypes&&... Args) const
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Templates/IsClass_DeprecatedIncludeOrder.h"
+#include "Templates/IsInvocable_DeprecatedIncludeOrder.h"
 #endif

@@ -8,6 +8,7 @@
 #include "HAL/Event.h"
 #include "CoreTypes.h"
 #include <atomic>
+#include <type_traits>
 
 #define LOWLEVEL_TASK_SIZE PLATFORM_CACHE_LINE_SIZE
 
@@ -474,7 +475,7 @@ namespace LowLevelTasks
 		checkSlow(!Runnable.IsSet());
 		
 		//if the Runnable returns an FTask* than enable symetric switching
-		if constexpr (std::is_same_v<FTask*, decltype(UE::Core::Private::IsInvocable::DeclVal<TRunnable>()())>)
+		if constexpr (std::is_same_v<FTask*, decltype(std::declval<TRunnable>()())>)
 		{
 			Runnable = [LocalRunnable = Forward<TRunnable>(InRunnable)](const bool bNotCanceled) mutable -> FTask*
 			{

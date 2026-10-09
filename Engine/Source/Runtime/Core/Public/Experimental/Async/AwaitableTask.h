@@ -5,6 +5,7 @@
 #include "Async/Fundamental/Scheduler.h"
 #include "Async/ManualResetEvent.h"
 #include "AutoRTFM/Defines.h"
+#include "Concepts/Invocable.h"
 #include "Misc/Launder.h"
 
 template<typename>
@@ -438,7 +439,7 @@ public:
 	{
 		Reset();
 		using CallableType = std::decay_t<CallableT>;
-		static_assert(TIsInvocable<CallableType>::Value, "Callable is not invocable");
+		static_assert(UE::CInvocable<CallableType>, "Callable is not invocable");
 		static_assert(std::is_convertible<ReturnType, decltype(Callable())>::value,  "Callable has no matching Return Type");
 		using PromiseType = TPromise<ReturnType, CallableType>;
 		new (&PromiseVTable) TPromiseVTable<PromiseType>(new PromiseType(DebugName, Priority, Forward<CallableT>(Callable)));
