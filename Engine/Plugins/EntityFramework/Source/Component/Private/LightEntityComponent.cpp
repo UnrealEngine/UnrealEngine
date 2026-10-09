@@ -54,7 +54,29 @@ namespace UE::SceneGraphConfig
 
 namespace UE::SceneGraphLights
 {
+
 #if WITH_EDITOR
+
+	// Read only: lights read it on creation.
+	static bool bUseEditorLightIcon = true;
+	static FAutoConsoleVariableRef CVarUseEditorLightIcon(
+		TEXT("Editor.ITFVisualizer.EnableLightPersistentVisualizers"),
+		bUseEditorLightIcon,
+		TEXT("If true, verse light components show an editor icon instead of a sprite.\n"),
+		ECVF_ReadOnly);
+
+	bool UsesEditorLightIcon(const ULightComponentBase& LightComponent)
+	{
+		if (!bUseEditorLightIcon || LightComponent.GetEditorSprite() == nullptr)
+		{
+			return false;
+		}
+
+		// Defined in UnrealEd, which this runtime module cannot link.
+		const IConsoleVariable* EnableITFVisualizerCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.EnableITFVisualizer"));
+		return EnableITFVisualizerCVar != nullptr && EnableITFVisualizerCVar->GetBool();
+	}
+
 	/**
 	 * The category the editor's per-view sprite visibility toggles use for lights,
 	 * matching ULightComponentBase::OnRegister.
@@ -82,8 +104,11 @@ namespace UE::SceneGraphLights
 			return nullptr;
 		}
 	}
+
 #endif // WITH_EDITOR
+
 } // UE::SceneGraphLights
+
 
 namespace verse
 {

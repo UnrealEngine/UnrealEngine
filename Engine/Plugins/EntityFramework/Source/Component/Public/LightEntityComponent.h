@@ -23,6 +23,7 @@
 class AActor;
 class ALightProxyActor;
 class ULightComponent;
+class ULightComponentBase;
 class UMaterialInterface;
 class UTextureLightProfile;
 struct FMassLightAssetsFragment;
@@ -41,6 +42,14 @@ enum class ESceneGraphLightType : uint8
 	// Iteration sentinel, never a light.
 	Num,
 };
+
+#if WITH_EDITOR
+namespace UE::SceneGraphLights
+{
+	/** True when the editor draws its own light icon instead of LightComponent's sprite. */
+	UE_API bool UsesEditorLightIcon(const ULightComponentBase& LightComponent);
+}
+#endif // WITH_EDITOR
 
 namespace verse
 {

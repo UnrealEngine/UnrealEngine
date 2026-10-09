@@ -32,7 +32,7 @@ private:
 
 /**
  * Registry of IComponentVisualizerProviders. The component visualizer factory consults it at
- * runtime. Can be registered from any module at any time.
+ * runtime. Can be registered from any module, on the game thread.
  */
 class FComponentVisualizerProviderRegistry
 {

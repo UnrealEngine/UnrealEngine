@@ -13,6 +13,11 @@ FComponentVisualizerProviderRegistry& FComponentVisualizerProviderRegistry::Get(
 
 FComponentVisualizerProviderHandle FComponentVisualizerProviderRegistry::Register(TSharedRef<IComponentVisualizerProvider> Provider)
 {
+	if (!ensure(IsInGameThread()))
+	{
+		return FComponentVisualizerProviderHandle();
+	}
+
 	FComponentVisualizerProviderHandle Handle;
 	Handle.InternalId = NextHandleId++;
 
@@ -23,6 +28,11 @@ FComponentVisualizerProviderHandle FComponentVisualizerProviderRegistry::Registe
 
 void FComponentVisualizerProviderRegistry::Unregister(FComponentVisualizerProviderHandle Handle)
 {
+	if (!ensure(IsInGameThread()))
+	{
+		return;
+	}
+
 	Providers.RemoveAll([Handle](const FEntry& Entry) { return Entry.Handle == Handle; });
 }
 

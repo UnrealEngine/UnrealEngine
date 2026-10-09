@@ -55,6 +55,17 @@ ULightComponent* ALightProxyActor::GetLightComponent() const
 
 #if WITH_EDITOR
 
+void ALightProxyActor::PreRegisterAllComponents()
+{
+	Super::PreRegisterAllComponents();
+
+	// Before OnRegister creates the sprite. Transient actor: the flag is never saved.
+	if (LightComponent != nullptr && UE::SceneGraphLights::UsesEditorLightIcon(*LightComponent))
+	{
+		LightComponent->bVisualizeComponent = false;
+	}
+}
+
 bool ALightProxyActor::IsSelectedInEditor() const
 {
 	return bRenderSelected;

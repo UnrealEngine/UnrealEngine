@@ -4,18 +4,47 @@
 
 #include "CapsuleLightEntityComponent.h"
 #include "ComponentVisualizerProviderRegistry.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/RectLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "ComponentVisualizers/ComponentIconVisualizer.h"
 #include "ComponentVisualizers/DecalComponentVisualizer.h"
 #include "ComponentVisualizers/LightComponentVisualizer.h"
 #include "ComponentVisualizers/VerseComponentVisualizerProvider.h"
 #include "DecalEntityComponent.h"
 #include "DirectionalLightEntityComponent.h"
+#include "Engine/Texture2D.h"
 #include "LightEntityComponent.h"
 #include "RectLightEntityComponent.h"
 #include "SphereLightEntityComponent.h"
 #include "SpotLightEntityComponent.h"
+#include "TextureCompiler.h"
 
 namespace UE::InteractiveVisualizers::Entity
 {
+	namespace EntityComponentVisualizerProvidersLocals
+	{
+		// The proxy actor's light component per type, so the icon matches its sprite.
+		const ULightComponentBase* GetProxyLightComponentDefaults(ESceneGraphLightType LightType)
+		{
+			switch (LightType)
+			{
+			case ESceneGraphLightType::Directional:
+				return GetDefault<UDirectionalLightComponent>();
+			case ESceneGraphLightType::Sphere:
+			case ESceneGraphLightType::Capsule:
+				return GetDefault<UPointLightComponent>();
+			case ESceneGraphLightType::Spot:
+				return GetDefault<USpotLightComponent>();
+			case ESceneGraphLightType::Rect:
+				return GetDefault<URectLightComponent>();
+			default:
+				return nullptr;
+			}
+		}
+	}
+
 	// Provider for the dedicated light-component visualizers
 	class FLightVisualizerProvider final : public TVerseComponentVisualizerProvider<verse::light_component>
 	{
@@ -44,6 +73,29 @@ namespace UE::InteractiveVisualizers::Entity
 				return MakeShared<FDirectionalLightComponentVisualizer>(Row);
 			}
 			return nullptr;
+		}
+
+		virtual TSharedPtr<UE::InteractiveVisualizers::IVisualizer> MakePersistentVisualizer(
+			UE::Editor::DataStorage::RowHandle Row, verse::component& Component) const override
+		{
+			using namespace EntityComponentVisualizerProvidersLocals;
+
+			// Same predicate as the proxy actor sprite.
+			const verse::light_component* Light = Cast<verse::light_component>(&Component);
+			const ULightComponentBase* LightDefaults = Light ? GetProxyLightComponentDefaults(Light->GetLightType()) : nullptr;
+			if (LightDefaults == nullptr || !UE::SceneGraphLights::UsesEditorLightIcon(*LightDefaults))
+			{
+				return nullptr;
+			}
+
+			UTexture2D* Sprite = LightDefaults->GetEditorSprite();
+
+			// A compiling texture reports its placeholder's size.
+			FTextureCompilingManager::Get().FinishCompilation({ Sprite });
+
+			// Matches FSpriteSceneProxy: half extents are 0.25 * scale * texture size.
+			const float WorldSize = 0.5f * LightDefaults->GetEditorSpriteScale() * FMath::Max(Sprite->GetSizeX(), Sprite->GetSizeY());
+			return MakeComponentIconVisualizer(Row, { .IconPath = FSoftObjectPath(Sprite), .WorldSize = WorldSize });
 		}
 	};
 

@@ -38,6 +38,7 @@ public:
 	ULightComponent* GetLightComponent() const;
 
 #if WITH_EDITOR
+	virtual void PreRegisterAllComponents() override;
 	virtual bool IsSelectedInEditor() const override;
 
 	// IForwardsSelectionToTypedElement
