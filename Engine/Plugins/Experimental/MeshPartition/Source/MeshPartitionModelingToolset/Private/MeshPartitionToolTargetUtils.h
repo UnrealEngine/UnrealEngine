@@ -5,7 +5,6 @@
 #include "BoxTypes.h"
 #include "Containers/Map.h"
 #include "DynamicMesh/DynamicMesh3.h"
-#include "OrientedBoxTypes.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class AActor;
@@ -48,14 +47,6 @@ TArray<int32> AssignMeshTrisToClosestBounds(
 	const UE::Geometry::FDynamicMesh3& Mesh,
 	const TArray<UE::Geometry::FAxisAlignedBox3d>& Bounds,
 	int32 DefaultAssignment = 0);
-
-/**
- * Grows the bounds used to cut the tool preview's hole, so a thin gap delimits the editable region.
- * 
- * @param InBounds The bounds to grow.
- * @return Expanded bounds.
- */
-TArray<UE::Geometry::FOrientedBox3d> ExpandBoundsForPreviewCutout(TConstArrayView<UE::Geometry::FOrientedBox3d> InBounds);
 
 /** Map of hidden preview sections to their spawned surrounding-context cut-out preview actors. */
 using FPreviewCutoutActorMap = TMap<TWeakObjectPtr<APreviewSection>, TWeakObjectPtr<AActor>, FDefaultSetAllocator,

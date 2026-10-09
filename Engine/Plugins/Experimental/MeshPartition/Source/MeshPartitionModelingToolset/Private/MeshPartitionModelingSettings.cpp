@@ -24,4 +24,16 @@ void UMeshPartitionModelingSettings::SetShowEditingRegionOnly(const bool bInShow
 	ShowEditingRegionOnlyChangedEvent.Broadcast(bShowEditingRegionOnly);
 }
 
+void UMeshPartitionModelingSettings::SetHighlightEditingRegion(const bool bInHighlightEditingRegion)
+{
+	if (bHighlightEditingRegion == bInHighlightEditingRegion)
+	{
+		return;
+	}
+
+	bHighlightEditingRegion = bInHighlightEditingRegion;
+	SaveConfig();
+	HighlightEditingRegionChangedEvent.Broadcast(bHighlightEditingRegion);
+}
+
 } // namespace UE::MeshPartition

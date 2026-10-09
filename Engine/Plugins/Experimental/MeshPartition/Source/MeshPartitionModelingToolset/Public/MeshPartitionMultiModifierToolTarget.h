@@ -8,6 +8,7 @@
 #include "TargetInterfaces/MaterialProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "MeshPartitionChannelPreview.h"
+#include "MeshPartitionEditRegionHighlight.h"
 #include "MeshPartitionModifierDescriptors.h"
 #include "MeshPartitionSavedPreviewSectionsVisibility.h"
 #include "OrientedBoxTypes.h"
@@ -44,6 +45,9 @@ class UMultiModifierToolTarget : public UToolTarget
 
 public:
 	void Initialize(const TArray<TObjectPtr<MeshPartition::UEditableModifierBase>>& InEditableModifiers);
+
+	// UObject
+	UE_API virtual void BeginDestroy() override;
 
 	// UToolTarget
 	UE_API virtual bool IsValid() const override;
@@ -265,6 +269,9 @@ private:
 
 	// Bound to the settings change delegate while an edit session is active.
 	mutable FDelegateHandle SettingsChangedHandle;
+
+	// Grays out everything but the tool's preview while an edit session is active and the setting is on.
+	mutable FEditRegionHighlight EditRegionHighlight;
 };
 
 UCLASS(Transient, MinimalAPI)

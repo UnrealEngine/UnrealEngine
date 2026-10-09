@@ -14,6 +14,7 @@
 #include "MeshPartitionChannel.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionChannelPreview.h"
+#include "MeshPartitionEditRegionHighlight.h"
 #include "MeshPartitionSavedPreviewSectionsVisibility.h"
 #include "OrientedBoxTypes.h"
 
@@ -53,7 +54,10 @@ class UModifierToolTarget :
 	
 public:
 	UE_API void Initialize(MeshPartition::UModifierComponent* ModifierComponent);
-	
+
+	// UObject
+	UE_API virtual void BeginDestroy() override;
+
 	// IDynamicMeshProvider implementation
 	UE_API virtual Geometry::FDynamicMesh3 GetDynamicMesh() override;
 
@@ -115,6 +119,9 @@ private:
 
 	// Bound to the settings change delegate while this target has hidden its sections.
 	mutable FDelegateHandle SettingsChangedHandle;
+
+	// Grays out everything but the tool's preview while this target has hidden its sections and the setting is on.
+	mutable FEditRegionHighlight EditRegionHighlight;
 };
 
 /**

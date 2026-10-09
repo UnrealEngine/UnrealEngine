@@ -1335,6 +1335,22 @@ void UMeshTerrainMode::Enter()
 		}),
 		EUIActionRepeatMode::RepeatDisabled);
 
+	Toolkit->GetToolkitCommands()->MapAction(FMeshTerrainModeManagerCommands::Get().HighlightEditingRegion,
+		FExecuteAction::CreateLambda([]()
+		{
+			UE::MeshPartition::UMeshPartitionModelingSettings* const Settings = UE::MeshPartition::UMeshPartitionModelingSettings::Get();
+			Settings->SetHighlightEditingRegion(!Settings->GetHighlightEditingRegion());
+		}),
+		FCanExecuteAction::CreateLambda([this]()
+		{
+			return GetInteractiveToolsContext() != nullptr;
+		}),
+		FIsActionChecked::CreateLambda([]()
+		{
+			return UE::MeshPartition::UMeshPartitionModelingSettings::Get()->GetHighlightEditingRegion();
+		}),
+		EUIActionRepeatMode::RepeatDisabled);
+
 	PopulateMeshTerrainFlagsViewportToolbar("LevelEditor.ViewportToolbar", Toolkit->GetToolkitCommands());
 
 	InitializeGeometrySelection();
@@ -2111,6 +2127,9 @@ void UMeshTerrainMode::PopulateMeshTerrainFlagsViewportToolbar(const FName InMen
 				EditingPreviewSection.AddEntry(
 					FToolMenuEntry::InitMenuEntryWithCommandList(
 						FMeshTerrainModeManagerCommands::Get().ShowEditingRegionOnly, CommandList));
+				EditingPreviewSection.AddEntry(
+					FToolMenuEntry::InitMenuEntryWithCommandList(
+						FMeshTerrainModeManagerCommands::Get().HighlightEditingRegion, CommandList));
 			}
 		})
 	);
