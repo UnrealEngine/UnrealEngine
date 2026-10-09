@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 
 namespace EpicGames.Redis
@@ -16,6 +18,10 @@ namespace EpicGames.Redis
 	{
 		private readonly Lazy<IConnectionMultiplexer>[] _connections;
 		private readonly int _defaultDatabaseIndex;
+		private readonly object _lockObject = new object();
+		private readonly List<IConnectionMultiplexer> _createdConnections = new List<IConnectionMultiplexer>();
+		private readonly List<Action<IConnectionMultiplexer>> _connectionCallbacks = new List<Action<IConnectionMultiplexer>>();
+		private readonly ILogger? _logger;
 
 		/// <summary>
 		/// Constructor
@@ -23,9 +29,11 @@ namespace EpicGames.Redis
 		/// <param name="poolSize">Size of the pool (i.e max number of connections)</param>
 		/// <param name="redisConfString">Configuration string for Redis</param>
 		/// <param name="defaultDatabaseIndex">The Redis database index to use. Use -1 for the default one</param>
-		public RedisConnectionPool(int poolSize, string redisConfString, int defaultDatabaseIndex = -1)
+		/// <param name="logger">Logger for exceptions thrown by connection callbacks. If null, they are written to <see cref="Trace"/>.</param>
+		public RedisConnectionPool(int poolSize, string redisConfString, int defaultDatabaseIndex = -1, ILogger? logger = null)
 		{
 			_defaultDatabaseIndex = defaultDatabaseIndex;
+			_logger = logger;
 			_connections = new Lazy<IConnectionMultiplexer>[poolSize];
 			for (int i = 0; i < poolSize; i++)
 			{
@@ -37,7 +45,64 @@ namespace EpicGames.Redis
 					}
 				}
 
-				_connections[i] = new Lazy<IConnectionMultiplexer>(() => ConnectionMultiplexer.Connect(redisConfString, ConfigureOptions));
+				_connections[i] = new Lazy<IConnectionMultiplexer>(() => OnConnectionCreated(ConnectionMultiplexer.Connect(redisConfString, ConfigureOptions)));
+			}
+		}
+
+		IConnectionMultiplexer OnConnectionCreated(IConnectionMultiplexer connection)
+		{
+			lock (_lockObject)
+			{
+				_createdConnections.Add(connection);
+
+				// Iterate over a copy: the lock is reentrant, so a callback may call AddConnectionCallback, and modifying the
+				// list mid-enumeration would throw outside InvokeCallback's handler. A callback added that way has already
+				// been invoked for this connection by AddConnectionCallback, so skipping it here keeps each pair invoked once.
+				foreach (Action<IConnectionMultiplexer> callback in _connectionCallbacks.ToArray())
+				{
+					InvokeCallback(callback, connection);
+				}
+			}
+			return connection;
+		}
+
+		// Callbacks run inside the Lazy factory for a pool slot. An exception escaping from here would be cached by the
+		// Lazy, failing that slot on every later access and leaking the connection, so failures are logged and ignored.
+		void InvokeCallback(Action<IConnectionMultiplexer> callback, IConnectionMultiplexer connection)
+		{
+			try
+			{
+				callback(connection);
+			}
+			catch (Exception ex)
+			{
+				if (_logger != null)
+				{
+					_logger.LogError(ex, "Exception in Redis connection callback: {Message}", ex.Message);
+				}
+				else
+				{
+					// Without a logger, still leave a trace so a broken callback (eg. instrumentation that never attaches) can be diagnosed
+					Trace.TraceError("Exception in Redis connection callback: {0}", ex);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Registers a callback which is invoked once for every connection in the pool, including connections which have already been created
+		/// </summary>
+		/// <param name="callback">Callback to invoke</param>
+		public void AddConnectionCallback(Action<IConnectionMultiplexer> callback)
+		{
+			lock (_lockObject)
+			{
+				_connectionCallbacks.Add(callback);
+
+				// Iterate over a copy, for the same reentrancy reason as in OnConnectionCreated
+				foreach (IConnectionMultiplexer connection in _createdConnections.ToArray())
+				{
+					InvokeCallback(callback, connection);
+				}
 			}
 		}
 

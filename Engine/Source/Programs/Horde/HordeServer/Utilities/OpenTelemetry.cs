@@ -8,6 +8,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
 using EpicGames.Horde.Utilities;
+using HordeServer.Server;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -153,7 +154,13 @@ public static class OpenTelemetryHelper
 					options.EnrichWithHttpRequestMessage = DatadogHttpRequestEnricher;
 				}
 			})
-			//.AddRedisInstrumentation()
+			.AddRedisInstrumentation()
+			.ConfigureRedisInstrumentation((sp, instrumentation) =>
+			{
+				// Connections are created lazily by the pool, so attach each one as it is created
+				RedisService redisService = sp.GetRequiredService<RedisService>();
+				redisService.ConnectionPool.AddConnectionCallback(connection => instrumentation.AddConnection(connection));
+			})
 			.SetResourceBuilder(GetResourceBuilder(settings));
 
 		if (settings.EnableConsoleExporter)
@@ -171,11 +178,33 @@ public static class OpenTelemetryHelper
 		}
 	}
 
+	/// <summary>
+	/// Bucket boundaries for Horde histograms recorded in seconds, from 1ms to 6 hours. The SDK's default buckets are
+	/// designed for milliseconds (0, 5, 10, ... 10000), which put almost every sub-second duration in the first bucket.
+	/// </summary>
+	internal static readonly double[] SecondsHistogramBuckets = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0, 7200.0, 21600.0];
+
+	/// <summary>
+	/// Selects the metric stream configuration for an instrument: histograms on the Horde meter with a unit of seconds
+	/// use <see cref="SecondsHistogramBuckets"/>. Other instruments (including the built-in ASP.NET Core and HttpClient
+	/// histograms, which specify their own buckets) keep their default configuration.
+	/// </summary>
+	internal static MetricStreamConfiguration? GetMetricStreamConfiguration(Instrument instrument)
+	{
+		bool isHistogram = instrument.GetType().IsGenericType && instrument.GetType().GetGenericTypeDefinition() == typeof(Histogram<>);
+		if (isHistogram && instrument.Meter.Name == OpenTelemetryMeters.HordeName && instrument.Unit == "s")
+		{
+			return new ExplicitBucketHistogramConfiguration { Boundaries = SecondsHistogramBuckets };
+		}
+		return null;
+	}
+
 	private static void ConfigureMetrics(MeterProviderBuilder builder, OpenTelemetrySettings settings)
 	{
 		builder.AddMeter(OpenTelemetryMeters.MeterNames);
 		builder.AddAspNetCoreInstrumentation();
 		builder.AddHttpClientInstrumentation();
+		builder.AddView(GetMetricStreamConfiguration);
 		builder.SetResourceBuilder(GetResourceBuilder(settings));
 
 		if (settings.EnableConsoleExporter)
