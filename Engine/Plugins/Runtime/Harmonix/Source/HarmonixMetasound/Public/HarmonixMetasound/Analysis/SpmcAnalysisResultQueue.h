@@ -8,6 +8,23 @@
 
 namespace HarmonixMetasound::Analysis
 {
+	// A slot's position in an FSpmcAnalysisResultQueue: ring index plus the serial number that was stamped on the entry at capture time.
+	// We can then detect when the ring wraps and a stored value has been overwritten.
+	struct FBufferPosition
+	{
+		int32 Index{ -1 };
+		int32 Serial{ -1 };
+
+		bool IsValid() const { return Index >= 0; }
+		void Invalidate() { Index = -1; Serial = -1; }
+
+		// True when the slot holds a different serial than this position expects, meaning the writer has lapped it.
+		bool IsDiscontinuity(int32 FoundSerial) const
+		{
+			return Serial != -1 && FoundSerial != Serial;
+		}
+	};
+
 	template <typename T>
 	class FSpmcAnalysisResultQueue
 	{
@@ -32,25 +49,22 @@ namespace HarmonixMetasound::Analysis
 		public:
 			FReadCursor()
 				: Queue(nullptr)
-				, NextReadIndex(0)
 			{
-
 			}
 
 			FReadCursor(FSpmcAnalysisResultQueue& InQueue)
 				: Queue(&InQueue)
-				, NextReadIndex(InQueue.GetNextWriteIndex())
 			{
-
+				NextRead.Index = InQueue.GetNextWriteIndex();
 			}
 
 			FScopedItemConsumeRef ConsumeNext()
 			{
 				if (DataAvailable())
 				{
-					return FScopedItemConsumeRef(Queue->GetEntry(NextReadIndex), this);
+					return FScopedItemConsumeRef(Queue->GetEntry(NextRead.Index), this);
 				}
-				return FScopedItemConsumeRef();
+				return {};
 			}
 
 			FScopedItemPeekRef PeekNext()
@@ -58,7 +72,7 @@ namespace HarmonixMetasound::Analysis
 				const FEntry* TheEntry = nullptr;
 				if (DataAvailable())
 				{
-					TheEntry = Queue->GetEntry(NextReadIndex);
+					TheEntry = Queue->GetEntry(NextRead.Index);
 				}
 				return FScopedItemPeekRef(TheEntry, this);
 			}
@@ -68,7 +82,7 @@ namespace HarmonixMetasound::Analysis
 				const FEntry* TheEntry = nullptr;
 				if (NumDataAvailable() >= (1 + NumberAhead))
 				{
-					int32 Index = NextReadIndex;
+					int32 Index = NextRead.Index;
 					Queue->IncrementIndex(Index, NumberAhead);
 					TheEntry = Queue->GetEntry(Index);
 				}
@@ -83,34 +97,33 @@ namespace HarmonixMetasound::Analysis
 					return;
 				}
 
-				int32 Index = NextReadIndex;
+				int32 Index = NextRead.Index;
 				Queue->IncrementIndex(Index, NumberAhead);
 				Target.ConnectTo(Queue->GetEntry(Index), this);
 			}
 
 			bool DataAvailable() const 
 			{
-				return Queue && NextReadIndex != Queue->NextWritePos;
+				return Queue && NextRead.Index != Queue->NextWritePos;
 			}
 
 			int32 NumDataAvailable() const
 			{
-				if (!Queue || NextReadIndex == Queue->NextWritePos)
+				if (!Queue || NextRead.Index == Queue->NextWritePos)
 				{
 					return 0;
 				}
 
-				if (NextReadIndex > Queue->NextWritePos)
+				if (NextRead.Index > Queue->NextWritePos)
 				{
-					return Queue->NextWritePos + (Queue->Items.Num() - NextReadIndex);
+					return Queue->NextWritePos + (Queue->Items.Num() - NextRead.Index);
 				}
 
-				return Queue->NextWritePos - NextReadIndex;
+				return Queue->NextWritePos - NextRead.Index;
 			}
 
 			const FSpmcAnalysisResultQueue* Queue;
-			int32 NextReadIndex{ 0 };
-			int32 NextExpectedSerialNumber{ -1 };
+			FBufferPosition NextRead;
 		};
 
 		class FScopedItemConsumeRef
@@ -134,20 +147,14 @@ namespace HarmonixMetasound::Analysis
 				while (Entry->Locked.test_and_set())
 				{}
 
-				if (Entry->SerialNumber != InReadCursor->NextExpectedSerialNumber && InReadCursor->NextExpectedSerialNumber != -1)
+				DiscontinuityDetectedInLastRead = InReadCursor->NextRead.IsDiscontinuity(Entry->SerialNumber);
+
+				InReadCursor->NextRead.Serial = Entry->SerialNumber + 1;
+				if (InReadCursor->NextRead.Serial < 0)
 				{
-					DiscontinuityDetectedInLastRead = true;
+					InReadCursor->NextRead.Serial = 0;
 				}
-				else
-				{
-					DiscontinuityDetectedInLastRead = false;
-				}
-				InReadCursor->NextExpectedSerialNumber = Entry->SerialNumber + 1;
-				if (InReadCursor->NextExpectedSerialNumber < 0)
-				{
-					InReadCursor->NextExpectedSerialNumber = 0;
-				}
-				InReadCursor->Queue->IncrementIndex(ReadCursor->NextReadIndex);
+				InReadCursor->Queue->IncrementIndex(InReadCursor->NextRead.Index);
 			}
 
 			FScopedItemConsumeRef(const FScopedItemConsumeRef& Other) = delete;
@@ -211,14 +218,7 @@ namespace HarmonixMetasound::Analysis
 				{
 				}
 
-				if (Entry->SerialNumber != InReadCursor->NextExpectedSerialNumber && InReadCursor->NextExpectedSerialNumber != -1)
-				{
-					DiscontinuityDetectedInLastRead = true;
-				}
-				else
-				{
-					DiscontinuityDetectedInLastRead = false;
-				}
+				DiscontinuityDetectedInLastRead = InReadCursor->NextRead.IsDiscontinuity(Entry->SerialNumber);
 			}
 			FScopedItemPeekRef(const FScopedItemConsumeRef& Other) = delete;
 			FScopedItemPeekRef(FScopedItemPeekRef&& Other)
@@ -258,14 +258,7 @@ namespace HarmonixMetasound::Analysis
 				{
 				}
 
-				if (Entry->SerialNumber != InReadCursor->NextExpectedSerialNumber && InReadCursor->NextExpectedSerialNumber != -1)
-				{
-					DiscontinuityDetectedInLastRead = true;
-				}
-				else
-				{
-					DiscontinuityDetectedInLastRead = false;
-				}
+				DiscontinuityDetectedInLastRead = InReadCursor->NextRead.IsDiscontinuity(Entry->SerialNumber);
 			}
 
 			~FScopedItemPeekRef()
