@@ -7,7 +7,9 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "StructUtils/StructTypeBitSet.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
@@ -655,23 +657,83 @@ IMPLEMENT_INSTANT_TEST_WITH_FIXTURE(FStructTrackerAvailabilityTestBase, "System.
 	ON_SCOPE_EXIT { EnsuresAreErrors->Set(EnsureVerbosityRestore, ECVF_SetByCode); };
 	GetTestRunner().AddExpectedMessagePlain(TEXT("Ensure condition failed"), EAutomationExpectedMessageFlags::Contains, -1);
 
-	// Rooted for the process: the purge's destroy loop asserts its objects are not already FinishDestroyed, so the
-	// manually destroyed struct below must never become collectable.
-	UScriptStruct* DyingStruct = CreatePermanentTestStruct();
+	// The purge routes FinishDestroy, and with it the delete notifications, in ascending object index order, and frees
+	// memory only once every notification is out. The probe can't watch the dying struct's own notification, since
+	// listeners are notified newest first and the probe would run before the death watch, so it watches a sentinel
+	// with a higher index instead: by then the struct is past FinishDestroy, quarantined, and not yet freed.
+	UScriptStruct* DyingStruct = CreateTestStruct(FName(), /*bRootedUntilTearDown=*/false);
+	UScriptStruct* Sentinel = CreateTestStruct(FName(), /*bRootedUntilTearDown=*/false);
+	if (GUObjectArray.ObjectToIndex(Sentinel) < GUObjectArray.ObjectToIndex(DyingStruct))
+	{
+		Swap(DyingStruct, Sentinel);
+	}
+
 	const int32 Index = Tracker.FindOrAddStructTypeIndex(DyingStruct);
 	AITEST_TRUE("The type is expected to register while alive", Index != INDEX_NONE);
 
-	// the same path the purge takes, without freeing the memory: the watch quarantines the index and releases the
-	// ownership, and the object keeps its name and outer
-	DyingStruct->ConditionalBeginDestroy();
-	DyingStruct->ConditionalFinishDestroy();
+	/** Probes the tracker from the sentinel's delete notification, when the dying struct is destroyed but not freed. */
+	struct FFinishDestroyedProbe final : FUObjectArray::FUObjectDeleteListener
+	{
+		FTestStructTracker& Tracker;
+		const UStruct* const DyingStruct;
+		const UObject* const Sentinel;
+		const int32 Index;
+		bool bFired = false;
+		bool bDyingStructFinishDestroyed = false;
+		bool bQuarantinedAfterDestruction = false;
+		int32 FoundIndex = INDEX_NONE;
+		int32 RegisteredIndex = INDEX_NONE;
+		bool bQuarantinedAfterRegistration = false;
 
-	AITEST_FALSE("The destruction is expected to quarantine the index", Tracker.IsStructTypeAvailable(Index));
-	AITEST_EQUAL("The dying pointer is expected to no longer resolve", Tracker.FindStructTypeIndex(DyingStruct), (int32)INDEX_NONE);
+		FFinishDestroyedProbe(FTestStructTracker& InTracker, const UStruct* InDyingStruct, const UObject* InSentinel, const int32 InIndex)
+			: Tracker(InTracker)
+			, DyingStruct(InDyingStruct)
+			, Sentinel(InSentinel)
+			, Index(InIndex)
+		{
+		}
 
-	AITEST_EQUAL("Registering the dying pointer is expected to refuse rather than revive"
-		, Tracker.FindOrAddStructTypeIndex(DyingStruct), (int32)INDEX_NONE);
-	AITEST_FALSE("The quarantine is expected to stand", Tracker.IsStructTypeAvailable(Index));
+		virtual void NotifyUObjectDeleted(const UObjectBase* Object, int32 /*ObjectIndex*/) override
+		{
+			if (Object != Sentinel || bFired)
+			{
+				return;
+			}
+			bFired = true;
+			bDyingStructFinishDestroyed = DyingStruct->HasAnyFlags(RF_FinishDestroyed);
+			if (!bDyingStructFinishDestroyed)
+			{
+				return;
+			}
+			bQuarantinedAfterDestruction = !Tracker.IsStructTypeAvailable(Index);
+			FoundIndex = Tracker.FindStructTypeIndex(DyingStruct);
+			RegisteredIndex = Tracker.FindOrAddStructTypeIndex(DyingStruct);
+			bQuarantinedAfterRegistration = !Tracker.IsStructTypeAvailable(Index);
+		}
+
+		virtual void OnUObjectArrayShutdown() override
+		{
+			GUObjectArray.RemoveUObjectDeleteListener(this);
+		}
+	};
+
+	FFinishDestroyedProbe Probe(Tracker, DyingStruct, Sentinel, Index);
+	GUObjectArray.AddUObjectDeleteListener(&Probe);
+	{
+		ON_SCOPE_EXIT { GUObjectArray.RemoveUObjectDeleteListener(&Probe); };
+		// the probe keeps the only copies, and they dangle once the purge frees the memory
+		DyingStruct = nullptr;
+		Sentinel = nullptr;
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+
+	AITEST_TRUE("The purge is expected to notify the sentinel's destruction", Probe.bFired);
+	AITEST_TRUE("The dying struct is expected to be past FinishDestroy before the sentinel, which has a higher object index", Probe.bDyingStructFinishDestroyed);
+	AITEST_TRUE("The destruction is expected to quarantine the index", Probe.bQuarantinedAfterDestruction);
+	AITEST_EQUAL("The dying pointer is expected to no longer resolve", Probe.FoundIndex, (int32)INDEX_NONE);
+	AITEST_EQUAL("Registering the dying pointer is expected to refuse rather than revive", Probe.RegisteredIndex, (int32)INDEX_NONE);
+	AITEST_TRUE("The quarantine is expected to stand", Probe.bQuarantinedAfterRegistration);
+	AITEST_FALSE("The quarantine is expected to outlast the purge", Tracker.IsStructTypeAvailable(Index));
 
 	return true;
 }
