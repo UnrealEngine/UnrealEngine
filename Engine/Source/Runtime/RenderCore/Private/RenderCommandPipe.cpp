@@ -3,6 +3,7 @@
 #include "RenderingThread.h"
 #include "Async/TaskTrace.h"
 #include "ProfilingDebugging/MiscTrace.h"
+#include "StateStreamDebugRenderer.h"
 
 #define UE_RENDER_COMMAND_PIPE_RECORD_REGION TEXT("Render Command Pipe Recording")
 #define UE_RENDER_COMMAND_PIPE_SYNC_REGION TEXT("Render Command Pipe Synced")
@@ -119,6 +120,11 @@ void FRenderThreadCommandPipe::EnqueueAndLaunch(FRenderCommandList* CommandList)
 
 void FRenderThreadCommandPipe::EnqueueAndLaunch(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function, const FRenderCommandTag& Tag)
 {
+	if (IsInGameThread() || IsInParallelGameThread())
+	{
+		UE::StateStream::DebugElementCount(Tag.GetName(), 1);
+	}
+	
 	UE::TScopeLock Lock(Mutex);
 	const bool bWasEmpty = Context->CommandList.Enqueue(FRenderCommandFunctionVariant(TInPlaceType<TUniqueFunction<void(FRHICommandListImmediate&)>>(), MoveTemp(Function)), Tag);
 

@@ -1,0 +1,188 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Engine/World.h"
+#include "StateStreamSubsystem.h"
+#include "EntityStateStream.h"
+#include "StateStream/StateStreamTypes.h"
+#include "Templates/UnrealTemplate.h"
+#include "RenderingThread.h"
+#include "RHICommandList.h"
+
+namespace UE::StateStream
+{
+	namespace Private
+	{
+		/** Extract the scene pointer from a range element. Two forms:
+		 *   - the element IS a scene pointer (TArray<FSceneInterface*>, TSet<FScene*>, initializer_list): return as-is;
+		 *   - the element is a key/value pair (TMap<FScene*, V> yields TPair<FScene*, V>): return Element.Key.
+		 *  Selected by overload resolution on the element type. */
+		template<typename ElementType>
+		FORCEINLINE auto GetSceneFromRangeElement(ElementType&& Element) -> decltype(Element->GetWorld(), Element)
+		{
+			return Element; // element is already a scene pointer
+		}
+
+		template<typename PairType>
+		FORCEINLINE auto GetSceneFromRangeElement(PairType&& Element) -> decltype(Element.Key->GetWorld(), Element.Key)
+		{
+			return Element.Key; // element is a TMap pair keyed by the scene pointer
+		}
+
+		/** ENQUEUE_SCENE_UPDATE single-scene overload, since a braced-init-list cannot deduce the range type.
+		 *  Templated so this header only needs a forward declaration of FSceneInterface. */
+		template<typename SceneType, typename = decltype(std::declval<SceneType*>()->GetWorld())>
+		inline void CloseScenesTicks(SceneType* Scene)
+		{
+			if (UWorld* World = Scene ? Scene->GetWorld() : nullptr)
+			{
+				if (UStateStreamSubsystem* Subsystem = World->GetSubsystem<UStateStreamSubsystem>())
+				{
+					Subsystem->SubmitProducerTicks();
+				}
+			}
+		}
+
+		/** ENQUEUE_SCENE_UPDATE implementation: submit the current tick once per distinct world in Scenes, a
+		 *  range of scene pointers or of pairs keyed by one. The dedup is per call; several calls per frame are expected. */
+		template<typename SceneRangeType>
+		inline void CloseScenesTicks(const SceneRangeType& Scenes)
+		{
+			TSet<UWorld*> SeenWorlds;
+			for (auto&& Element : Scenes)
+			{
+				auto* Scene = GetSceneFromRangeElement(Element);
+				if (!Scene)
+				{
+					continue;
+				}
+				if (UWorld* World = Scene->GetWorld())
+				{
+					bool bAlreadySeen = false;
+					SeenWorlds.Add(World, &bAlreadySeen);
+					if (!bAlreadySeen)
+					{
+						if (UStateStreamSubsystem* Subsystem = World->GetSubsystem<UStateStreamSubsystem>())
+						{
+							Subsystem->SubmitProducerTicks();
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/** This world's game-lane producer, or null when the world has no state stream subsystem (or it is
+	 *  not initialized yet). The single entry point from world-scoped code into state stream: entity
+	 *  creation and tick boundaries hang off the producer, so lane ownership and thread affinity can be
+	 *  asserted at the point of use rather than assumed. */
+	inline FStateStreamProducer* GetGameProducer(UWorld* World)
+	{
+		if (World)
+		{
+			if (UStateStreamSubsystem* Subsystem = World->GetSubsystem<UStateStreamSubsystem>())
+			{
+				return Subsystem->GetGameProducer();
+			}
+
+			// Only warn for world types that are expected to have the subsystem at all.
+			const EWorldType::Type WorldType = World->WorldType.GetValue();
+			const bool bExpectsSubsystem = (WorldType == EWorldType::Editor
+				|| WorldType == EWorldType::Game
+				|| WorldType == EWorldType::PIE);
+			if (bExpectsSubsystem && CanDebugStateStream())
+			{
+				UE_LOGF(LogStateStream, Warning, "[GT]-State stream subsystem missing for world=[%p|%ls] with type=%d and initialized=%d - producer unavailable",
+					World, *GetNameSafe(World), static_cast<int32>(WorldType), World->bIsWorldInitialized ? 1 : 0);
+			}
+		}
+		return nullptr;
+	}
+
+	namespace Private
+	{
+		/** Switch in between state stream dispatch and standard enqueue render command */
+		template<TFixedString Name, int32 NumArgs, typename EntityType, typename TagType, typename TupleType, uint32... CapturedIndices>
+		void EnqueueQueryDispatch(const TStateStreamHandle<EntityType>& Handle, TupleType&& ArgsTuple, TIntegerSequence<uint32, CapturedIndices...>)
+		{
+			auto&& Op = ArgsTuple.template Get<NumArgs - 1>();
+			static_assert(std::is_empty_v<std::decay_t<decltype(Op)>>,
+				"Lambda must not capture any variables. Pass all data as preceding arguments.");
+
+			if (IsStateStreamEnabled())
+			{
+				// Wrap user lambda to skip EntityData: EnqueueQuerySystem provides it but user doesn't need it
+				Handle.template EnqueueQuerySystem<Name, FRenderConsumerType>(
+					Forward<decltype(ArgsTuple.template Get<CapturedIndices>())>(
+						ArgsTuple.template Get<CapturedIndices>())...,
+					[Op = Forward<decltype(Op)>(Op)](const EntityType&, auto&&... InArgs)
+					{
+						Op(Forward<decltype(InArgs)>(InArgs)...);
+					});
+			}
+			else
+			{
+				// Wrap user lambda to capture args and ignore FRHICommandListBase
+				FRenderCommandDispatcher::Enqueue<TagType>(
+					[Op = Forward<decltype(Op)>(Op),
+					 ...CapturedArgs = Forward<decltype(ArgsTuple.template Get<CapturedIndices>())>(
+						 ArgsTuple.template Get<CapturedIndices>())](FRHICommandListBase&)
+					{
+						Op(CapturedArgs...);
+					});
+			}
+		}
+
+		/** ENQUEUE_RENDER_STATE implementation: enqueue a query update that will be executed on RT */
+		template<TFixedString Name, typename TagType, typename EntityType, typename... AllArgs>
+		void EnqueueQueryUpdate(const TStateStreamHandle<EntityType>& Handle, AllArgs&&... Args)
+		{
+			constexpr int32 NumArgs = sizeof...(AllArgs);
+			static_assert(NumArgs > 0, "Requires at least a lambda argument.");
+
+			EnqueueQueryDispatch<Name, NumArgs, EntityType, TagType>(
+				Handle,
+				ForwardAsTuple(Forward<AllArgs>(Args)...),
+				TMakeIntegerSequence<uint32, NumArgs - 1>{});
+		}
+	}
+}
+
+#define ENQUEUE_RENDER_STATE(Name, Handle, ...) \
+DECLARE_RENDER_COMMAND_TAG(UE_JOIN(FRenderCommandTag_, Name, __LINE__), Name) \
+UE::StateStream::Private::EnqueueQueryUpdate<#Name, UE_JOIN(FRenderCommandTag_, Name, __LINE__)>(Handle, __VA_ARGS__)
+
+/**
+ * Enqueue a render command whose render-thread body will (directly or transitively) run FScene::Update.
+ *
+ * Same call shape as ENQUEUE_RENDER_COMMAND: the macro takes the name and the scenes, and the caller
+ * appends the render-thread lambda as the trailing call, e.g.
+ *
+ *   ENQUEUE_SCENE_UPDATE(FApplyWorldOffset, { Scene })(
+ *       [Scene](FRHICommandListImmediate& RHICmdList)
+ *       {
+ *           Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
+ *       });
+ *
+ * Before the command is enqueued, this seals the state-stream game tick on the game thread for every
+ * distinct world referenced by Scenes: the currently open game tick is closed and a new one opened, so
+ * all game-thread writes that preceded this enqueue are published before the render thread consumes
+ * them in FScene::Update. The exception is a stream at its retained-tick cap: the tick stays open
+ * (fused) and those writes are published by a later seal, once the consumer catches up.
+ *
+ *   Name   - render command name (as for ENQUEUE_RENDER_COMMAND).
+ *   Scenes - a forward-iterable range of pointers convertible to FSceneInterface* (e.g. { Scene } for a
+ *            single scene, a TArray<FSceneInterface*>, or the TSet used by UpdateAllPrimitiveSceneInfosForScenes).
+ *            FSceneInterface must be a complete type at the call site (include SceneInterface.h).
+ *
+ * Like ENQUEUE_RENDER_COMMAND / ENQUEUE_RENDER_STATE this expands to more than one statement and is not
+ * wrapped in do/while(0); use it as a standalone statement (or inside braces), never as the unbraced body
+ * of an if/for/while.
+ */
+#define ENQUEUE_SCENE_UPDATE(Name, Scenes) \
+DECLARE_RENDER_COMMAND_TAG(UE_JOIN(FRenderCommandTag_, Name, __LINE__), Name) \
+UE::StateStream::Private::CloseScenesTicks(Scenes); \
+FRenderCommandDispatcher::Enqueue<UE_JOIN(FRenderCommandTag_, Name, __LINE__)>
+
+

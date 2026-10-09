@@ -1,0 +1,202 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "StateStream/StateStreamTypes.h"
+#include "StateStreamConsumer.h"
+#include "StateStreamTypeId.h"
+
+#include <type_traits>
+
+namespace UE::StateStream
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////
+
+	namespace Private
+	{
+		/** True when the renderer allocates scene data per entity of this type, which it declares by
+		 *  naming the id type that data is keyed by. The gate below and GetSceneDataId() key off this SAME
+		 *  trait, so they cannot disagree: an entity type that can be asked for its id is gated on
+		 *  having one, and one that cannot is visited unconditionally. */
+		template<typename EntityType, typename = void>
+		struct TBindsSceneData : std::false_type {};
+
+		template<typename EntityType>
+		struct TBindsSceneData<EntityType, std::void_t<typename EntityType::SceneDataIdType>> : std::true_type {};
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////
+
+	/** Consumer that reads its lanes on the render thread, and owns the binding between an entity and
+	 *  the scene-side data allocated for it.
+	 *
+	 *  Batches are carried over through the render command queue rather than a plain hand-off queue, so
+	 *  render work enqueued alongside a tick sees exactly that tick. The binding map (entity index <->
+	 *  persistent scene data index, both directions) lives here because the entities it keys off are
+	 *  reachable only through the lanes this consumer subscribed to. */
+	class FRenderStateStreamConsumer
+	:	public FStateStreamConsumer
+	,	public TEntityConsumerQueries<FRenderStateStreamConsumer>
+	{
+	public:
+		explicit FRenderStateStreamConsumer(TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> InManager)
+		:	FStateStreamConsumer(MoveTemp(InManager), UE::StateStream::GetConsumerTypeId<FRenderConsumerType>())
+		{
+		}
+		virtual ~FRenderStateStreamConsumer() override { Shutdown(); }
+
+		/** What the render side allocated for one entity. */
+		struct FEntityRenderData
+		{
+			/** Persistent index of the render data, or INDEX_NONE while the entity has none. */
+			int32 PersistentIndex = INDEX_NONE;
+		};
+
+		//~ Begin FStateStreamConsumer interface
+		virtual void PublishProducerTicks(uint32 LaneId, TArray<FPublishedProducerTick>&& Batch) override;
+		//~ End FStateStreamConsumer interface
+
+		/** Bind an entity to the render data allocated for it. PersistentIndex may be INDEX_NONE, which
+		 *  records the entity as seen but still unbound. */
+		template<typename EntityType>
+		void AddRenderData(const uint32 EntityIndex, const int32 PersistentIndex = INDEX_NONE);
+
+		/** Unbind an entity, clearing both directions of the mapping. */
+		template<typename EntityType>
+		void RemoveRenderData(const uint32 EntityIndex);
+
+		/** Render index bound to an entity, or INDEX_NONE. */
+		template<typename EntityType>
+		int32 GetRenderIndex(const uint32 EntityIndex) const;
+
+		/** The entity a render index belongs to, or INDEX_NONE. */
+		template<typename EntityType>
+		int32 GetEntityIndex(const uint32 PersistentIndex) const;
+
+		/** Component data for the entity bound to a piece of scene data, or false when nothing is bound
+		 *  to it. For code that walks scene data rather than entities and needs to reach back. */
+		template<typename EntityType, typename ComponentType>
+		bool ExtractRenderComponent(const uint32 PersistentIndex, ComponentType& OutComponentData) const
+		{
+			return ExtractComponentData<EntityType, ComponentType>(GetEntityIndex<EntityType>(PersistentIndex), OutComponentData);
+		}
+
+		/** The scene data bound to the entity a walk is visiting, typed as that entity declares it.
+		 *  Always valid inside a walk, because the gate below admits only entities that have it - except
+		 *  in a created walk, where it is INDEX_NONE by definition. */
+		template<typename EntityType>
+		typename EntityType::SceneDataIdType GetSceneDataId(const TEntityConsumerContext<EntityType>& Context) const
+		{
+			return typename EntityType::SceneDataIdType(GetRenderIndex<EntityType>(Context.EntityIndex));
+		}
+
+		/** The gate TEntityConsumerQueries asks per entity: created walks visit only unbound entities, every
+		 *  other walk only bound ones. Entity types without scene data are not gated. */
+		template<typename EntityType>
+		bool IsQueryValid(const TEntityConsumerContext<EntityType>& Context, const EFilterDataState DataState) const
+		{
+			if constexpr (Private::TBindsSceneData<EntityType>::value)
+			{
+				const bool bWantsBound = DataState != EFilterDataState::Created;
+				return (GetRenderIndex<EntityType>(Context.EntityIndex) != INDEX_NONE) == bWantsBound;
+			}
+			else
+			{
+				return true;
+			}
+		}
+
+	private:
+		/** Render-side data per entity type, indexed by entity index. */
+		TArray<TArray<FEntityRenderData>> RenderData;
+
+		/** The inverse mapping, per entity type: persistent index -> entity index. */
+		TArray<TArray<int32>> EntityMapping;
+	};
+
+
+	////////////////////////////////////////////////////////////////////////////////////////////////
+
+	template<typename EntityType>
+	void FRenderStateStreamConsumer::AddRenderData(const uint32 EntityIndex, const int32 PersistentIndex)
+	{
+		static const int32 TypeId = GetEntityTypeId<EntityType>();
+		if (TypeId < 0)
+		{
+			return;
+		}
+
+		RenderData.PadToNumDefaulted(TypeId + 1);
+		EntityMapping.PadToNumDefaulted(TypeId + 1);
+
+		RenderData[TypeId].PadToNum(EntityIndex + 1, {INDEX_NONE});
+
+		// Rebinding must drop the old reverse entry, or the old index would keep resolving to this entity. Only
+		// while it is still ours: the old index may already belong to another entity.
+		const int32 PreviousPersistentIndex = RenderData[TypeId][EntityIndex].PersistentIndex;
+		if (PreviousPersistentIndex != PersistentIndex && EntityMapping[TypeId].IsValidIndex(PreviousPersistentIndex)
+			&& EntityMapping[TypeId][PreviousPersistentIndex] == static_cast<int32>(EntityIndex))
+		{
+			EntityMapping[TypeId][PreviousPersistentIndex] = INDEX_NONE;
+		}
+		RenderData[TypeId][EntityIndex] = {PersistentIndex};
+
+		if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
+		{
+			UE_LOGF(LogStateStream, Log, "[RT][%ls][Entity=%d]-Setting render data | Index=%d | Time=[%f]",
+				EntityType::DebugName, EntityIndex, PersistentIndex, static_cast<double>(GetInterpolationTime()));
+		}
+
+		if (PersistentIndex != INDEX_NONE)
+		{
+			EntityMapping[TypeId].PadToNum(PersistentIndex + 1, INDEX_NONE);
+			EntityMapping[TypeId][PersistentIndex] = EntityIndex;
+		}
+	}
+
+	template<typename EntityType>
+	void FRenderStateStreamConsumer::RemoveRenderData(const uint32 EntityIndex)
+	{
+		static const int32 TypeId = GetEntityTypeId<EntityType>();
+		if (TypeId < 0 || !RenderData.IsValidIndex(TypeId) || !RenderData[TypeId].IsValidIndex(EntityIndex))
+		{
+			return;
+		}
+
+		const int32 PersistentIndex = RenderData[TypeId][EntityIndex].PersistentIndex;
+		if (EntityMapping.IsValidIndex(TypeId) && EntityMapping[TypeId].IsValidIndex(PersistentIndex))
+		{
+			EntityMapping[TypeId][PersistentIndex] = INDEX_NONE;
+		}
+
+		if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
+		{
+			UE_LOGF(LogStateStream, Log, "[RT][%ls][Entity=%d]-Clearing render data | Time=[%f]",
+				EntityType::DebugName, EntityIndex, static_cast<double>(GetInterpolationTime()));
+		}
+
+		RenderData[TypeId][EntityIndex].PersistentIndex = INDEX_NONE;
+	}
+
+	template<typename EntityType>
+	int32 FRenderStateStreamConsumer::GetRenderIndex(const uint32 EntityIndex) const
+	{
+		static const int32 TypeId = GetEntityTypeId<EntityType>();
+		if (TypeId >= 0 && RenderData.IsValidIndex(TypeId) && RenderData[TypeId].IsValidIndex(EntityIndex))
+		{
+			return RenderData[TypeId][EntityIndex].PersistentIndex;
+		}
+		return INDEX_NONE;
+	}
+
+	template<typename EntityType>
+	int32 FRenderStateStreamConsumer::GetEntityIndex(const uint32 PersistentIndex) const
+	{
+		static const int32 TypeId = GetEntityTypeId<EntityType>();
+		if (TypeId >= 0 && EntityMapping.IsValidIndex(TypeId) && EntityMapping[TypeId].IsValidIndex(PersistentIndex))
+		{
+			return EntityMapping[TypeId][PersistentIndex];
+		}
+		return INDEX_NONE;
+	}
+}

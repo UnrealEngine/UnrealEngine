@@ -1,0 +1,104 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "StateStreamSceneExtension.h"
+#include "ScenePrivate.h"
+#include "ViewData.h"
+#include "RenderingThread.h"
+#include "StateStream/StateStreamSubsystem.h"
+
+IMPLEMENT_SCENE_EXTENSION(FStateStreamSceneExtension);
+
+FStateStreamSceneExtension::FStateStreamSceneExtension(FScene& InScene) : ISceneExtension(InScene)
+{
+	// Here rather than in InitExtension, so other extensions can subscribe from theirs whatever order they init in.
+	if (UWorld* World = InScene.GetWorld())
+	{
+		if (UStateStreamSubsystem* Subsystem = World->GetSubsystem<UStateStreamSubsystem>())
+		{
+			StateStreamManager = Subsystem->GetStreamManager();
+		}
+	}
+
+	if (StateStreamManager)
+	{
+		StateStreamConsumer = MakeUnique<UE::StateStream::FRenderStateStreamConsumer>(StateStreamManager);
+	}
+}
+
+bool FStateStreamSceneExtension::ShouldCreateExtension(FScene& Scene)
+{
+	return true;
+}
+
+ISceneExtensionRenderer* FStateStreamSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	return new FRenderer(InSceneRenderer, *this);
+}
+
+void FStateStreamSceneExtension::InitExtension(FScene& InScene)
+{
+	// No stream is subscribed here: each reader subscribes its own through AddStateStreams.
+	if (!StateStreamConsumer)
+	{
+		// Expected for worlds without the subsystem (Inactive, None): they never produce state stream data.
+		UE_LOGF(LogStateStream, Log,
+			"[Scene=%p]-No state stream manager at scene extension init; this scene will not consume state streams",
+			&InScene);
+	}
+}
+
+void FStateStreamSceneExtension::AddStateStreams(TConstArrayView<uint32> StreamIds)
+{
+	if (!StateStreamConsumer)
+	{
+		return;
+	}
+
+	// Reserved here, on the game thread, so ticks closed before the claim runs are queued behind it
+	// rather than delivered ahead of the render commands already in flight.
+	StateStreamConsumer->ReserveStateStreams(StreamIds);
+
+	// Claimed on the render thread: a recreated scene's predecessor releases its streams there, when it is deleted.
+	// The scene is deleted through the same queue, so the consumer outlives this command.
+	ENQUEUE_RENDER_COMMAND(ClaimStateStreams)(
+		[Consumer = StateStreamConsumer.Get(), ClaimedIds = TArray<uint32>(StreamIds), ScenePtr = &Scene](FRHICommandListImmediate&)
+		{
+			Consumer->AddStateStreams(ClaimedIds);
+
+			if (UE::StateStream::CanDebugStateStream())
+			{
+				UE_LOGF(LogStateStream, Log, "[Scene=%p]-State stream consumer subscribed to %d streams", ScenePtr, ClaimedIds.Num());
+			}
+		});
+}
+
+ISceneExtensionUpdater* FStateStreamSceneExtension::CreateUpdater()
+{
+	return new FUpdater(*this);
+}
+
+void FStateStreamSceneExtension::InterpolateStateStreamData() const
+{
+	if (StateStreamConsumer)
+	{
+		// The target is the newest published tick, or the render loop's sub-frame, never the view family's time:
+		// preview viewports, locked views and captures can render with times no tick was stamped at.
+		StateStreamConsumer->BeginConsumerFrame();
+	}
+}
+
+void FStateStreamSceneExtension::GarbageCollectStateStreamData() const
+{
+	if (StateStreamConsumer)
+	{
+		StateStreamConsumer->EndConsumerFrame();
+	}
+}
+
+void FStateStreamSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
+{
+	if (StateStreamSceneExtension.StateStreamConsumer)
+	{
+		StateStreamSceneExtension.StateStreamConsumer->ExecuteRegisteredSystems();
+	}
+}
