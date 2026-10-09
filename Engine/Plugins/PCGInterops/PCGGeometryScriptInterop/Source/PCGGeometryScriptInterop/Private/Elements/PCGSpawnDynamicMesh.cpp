@@ -53,7 +53,7 @@ bool FPCGSpawnDynamicMeshElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 	
-	UPCGComponent* SourcePCGComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
+	UPCGComponentBase* SourcePCGComponent = Cast<UPCGComponentBase>(InContext->ExecutionSource.Get());
 	if (!SourcePCGComponent)
 	{
 		return true;

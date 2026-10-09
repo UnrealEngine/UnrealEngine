@@ -412,7 +412,7 @@ namespace Private::ConversionHelper
 			if (LODType == EMeshLODType::SourceModel)
 			{
 				LODIndex = FMath::Clamp(LODIndex, 0, FromStaticMeshAsset->GetNumSourceModels() - 1);
-				if (!FromStaticMeshAsset->GetSourceModel(LODIndex).IsSourceModelInitialized())
+				if (!FromStaticMeshAsset->IsSourceModelValid(LODIndex) || !FromStaticMeshAsset->GetSourceModel(LODIndex).IsSourceModelInitialized())
 				{
 					LODType = EMeshLODType::RenderData;
 				}

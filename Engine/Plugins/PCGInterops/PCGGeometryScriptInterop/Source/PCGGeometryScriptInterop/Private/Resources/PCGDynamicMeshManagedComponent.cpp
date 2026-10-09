@@ -55,7 +55,7 @@ UPCGDynamicMeshManagedComponent* PCGDynamicMeshManagedComponent::GetOrCreateDyna
 		return nullptr;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	UPCGComponentBase* SourceComponent = Cast<UPCGComponentBase>(Context->ExecutionSource.Get());
 	if (!SourceComponent || !SettingsInterface)
 	{
 		return nullptr;
