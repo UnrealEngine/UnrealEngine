@@ -155,6 +155,11 @@ namespace EpicGames.UHT.Utils
 				// We need to specialize StaticClass/StaticStruct/StaticEnum template 
 				includesToAdd.Add("UObject/ReflectedTypeAccessors.h");
 			}
+			if (ScriptStructCount > 0)
+			{
+				// TBaseStructure must always be usable alongside a USTRUCT's definition
+				includesToAdd.Add("UObject/BaseStructure.h");
+			}
 			if (EnumCount > 0)
 			{
 				// We need to specialize TIsUEnumClass

@@ -29,7 +29,6 @@
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Logging/LogVerbosity.h"
-#include "Math/InterpCurvePoint.h"
 #include "Math/MathFwd.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CString.h"
@@ -50,6 +49,7 @@
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
+#include "UObject/BaseStructure.h"
 #include "UObject/CoreNative.h"
 #include "UObject/Field.h"
 #include "UObject/FieldPath.h"
@@ -95,30 +95,11 @@ struct CGetTypeHashable;
 struct FArchiveFieldName;
 struct FAssetData;
 struct FBlake3Hash;
-struct FColor;
 struct FCustomPropertyListNode;
-struct FDoubleInterval;
-struct FDoubleRange;
-struct FDoubleRangeBound;
-struct FFallbackStruct;
-struct FFloatInterval;
-struct FFloatRange;
-struct FFloatRangeBound;
 struct FFrame;
-struct FInt32Interval;
-struct FInt32Range;
-struct FInt32RangeBound;
-struct FInterpCurveFloat;
-struct FInterpCurveLinearColor;
-struct FInterpCurveQuat;
-struct FInterpCurveTwoVectors;
-struct FInterpCurveVector2D;
-struct FInterpCurveVector;
-struct FLinearColor;
 struct FNetDeltaSerializeInfo;
 struct FObjectInstancingGraph;
 struct FPropertyTag;
-struct FRandomStream;
 struct FUObjectSerializeContext;
 template <typename FuncType> class TFunctionRef;
 enum class EPropertyObjectReferenceType : uint32;
@@ -5495,234 +5476,14 @@ struct FStructUtils
 #endif // !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
 };
 
-/*-----------------------------------------------------------------------------
-	Mirrors of mirror structures in Object.h. These are used by generated code 
-	to facilitate correct offsets and alignments for structures containing these
-	odd types.
------------------------------------------------------------------------------*/
-
-template <typename T, bool bHasStaticStruct = TModels_V<CStaticStructProvider, T>>
-struct TBaseStructureBase
-{
-	static UScriptStruct* Get()
-	{
-		return T::StaticStruct();
-	}
-};
-
-template <typename T>
-struct TBaseStructureBase<T, false>
-{
-};
-
-template <typename T>
-struct TBaseStructure : TBaseStructureBase<T>
-{
-};
-
-template <typename T>
-struct TBaseStructure<const T> : TBaseStructure<T>
-{
-};
-
-template<> struct TBaseStructure<FIntPoint> 
-{
-	static COREUOBJECT_API UScriptStruct* Get(); 
-};
-
-template<> struct TBaseStructure<FIntVector> 
-{ 
-	static COREUOBJECT_API UScriptStruct* Get(); 
-};
-
-template<> struct TBaseStructure<FInt64Vector2>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FIntVector4>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FLinearColor>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FColor>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FRandomStream>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FGuid>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FFallbackStruct>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurveFloat>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurveVector2D>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurveVector>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurveQuat>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurveTwoVectors>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurveLinearColor>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurvePointFloat>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurvePointVector2D>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurvePointVector>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurvePointQuat>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurvePointTwoVectors>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInterpCurvePointLinearColor>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FFloatRangeBound>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FFloatRange>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FDoubleRangeBound>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FDoubleRange>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInt32RangeBound>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInt32Range>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FFloatInterval>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FDoubleInterval>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FInt32Interval>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-struct FFrameNumber;
-
-template<> struct TBaseStructure<FFrameNumber>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-struct FFrameTime;
-
-template<> struct TBaseStructure<FFrameTime>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-struct FFrameRate;
-
-template<> struct TBaseStructure<FFrameRate>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
 struct FSoftObjectPath;
 struct FSoftClassPath;
 
 struct FPrimaryAssetType;
 struct FPrimaryAssetId;
 
-struct FDateTime;
-
-template<> struct TBaseStructure<FDateTime>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-struct FPolyglotTextData;
-
-template<> struct TBaseStructure<FPolyglotTextData>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
 struct FAssetBundleData;
 struct FTopLevelAssetPath;
-
-template<> struct TBaseStructure<FRemoteObjectId>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
 
 template<>
 struct TStructOpsTypeTraits<FRemoteObjectId> : public TStructOpsTypeTraitsBase2<FRemoteObjectId>
@@ -5732,47 +5493,6 @@ struct TStructOpsTypeTraits<FRemoteObjectId> : public TStructOpsTypeTraitsBase2<
 		WithNetSerializer = true,
 		WithSerializer = true,
 	};
-};
-
-struct FRemoteObjectTables;
-template<> struct TBaseStructure<FRemoteObjectTables>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-struct FRemoteObjectPathName;
-template<> struct TBaseStructure<FRemoteObjectPathName>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-struct FPackedRemoteObjectPathName;
-template<> struct TBaseStructure<FPackedRemoteObjectPathName>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-struct FRemoteObjectBytes;
-template<> struct TBaseStructure<FRemoteObjectBytes>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-struct FPackedRemoteObjectHeader;
-template<> struct TBaseStructure<FPackedRemoteObjectHeader>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-struct FRemoteObjectData;
-template<> struct TBaseStructure<FRemoteObjectData>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
-template<> struct TBaseStructure<FRemoteServerId>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
 };
 
 template<>
@@ -5785,34 +5505,27 @@ struct TStructOpsTypeTraits<FRemoteServerId> : public TStructOpsTypeTraitsBase2<
 	};
 };
 
-struct FRemoteObjectReference;
-template<> struct TBaseStructure<FRemoteObjectReference>
-{
-	static COREUOBJECT_API UScriptStruct* Get();
-};
-
 // TBaseStructure for explicit core variant types only. e.g. FVector3d returns "Vector3d" struct. 
 template< class T > struct TVariantStructure
 {
 	static_assert(sizeof(T) == 0, "Unsupported for this type. Did you mean to use TBaseStructure?");
 };
 
-#define UE_DECLARE_CORE_VARIANT_TYPE(VARIANT, CORE)														\
-template<> struct TBaseStructure<::F##CORE> { COREUOBJECT_API static UScriptStruct* Get(); };			\
+#define UE_DECLARE_CORE_VARIANT_TYPE(VARIANT)														\
 template<> struct TVariantStructure<::F##VARIANT##f> { COREUOBJECT_API static UScriptStruct* Get(); };	\
 template<> struct TVariantStructure<::F##VARIANT##d> { COREUOBJECT_API static UScriptStruct* Get(); };
 
-UE_DECLARE_CORE_VARIANT_TYPE(Vector2,	Vector2D);
-UE_DECLARE_CORE_VARIANT_TYPE(Vector3,	Vector);
-UE_DECLARE_CORE_VARIANT_TYPE(Vector4,	Vector4);
-UE_DECLARE_CORE_VARIANT_TYPE(Plane4,	Plane);
-UE_DECLARE_CORE_VARIANT_TYPE(Quat4,		Quat);
-UE_DECLARE_CORE_VARIANT_TYPE(Rotator3,	Rotator);
-UE_DECLARE_CORE_VARIANT_TYPE(Transform3,Transform);
-UE_DECLARE_CORE_VARIANT_TYPE(Matrix44,	Matrix);
-UE_DECLARE_CORE_VARIANT_TYPE(Box2,		Box2D);
-UE_DECLARE_CORE_VARIANT_TYPE(Ray3,		Ray);
-UE_DECLARE_CORE_VARIANT_TYPE(Sphere3, Sphere);
+UE_DECLARE_CORE_VARIANT_TYPE(Vector2);
+UE_DECLARE_CORE_VARIANT_TYPE(Vector3);
+UE_DECLARE_CORE_VARIANT_TYPE(Vector4);
+UE_DECLARE_CORE_VARIANT_TYPE(Plane4);
+UE_DECLARE_CORE_VARIANT_TYPE(Quat4);
+UE_DECLARE_CORE_VARIANT_TYPE(Rotator3);
+UE_DECLARE_CORE_VARIANT_TYPE(Transform3);
+UE_DECLARE_CORE_VARIANT_TYPE(Matrix44);
+UE_DECLARE_CORE_VARIANT_TYPE(Box2);
+UE_DECLARE_CORE_VARIANT_TYPE(Ray3);
+UE_DECLARE_CORE_VARIANT_TYPE(Sphere3);
 
 #undef UE_DECLARE_CORE_VARIANT_TYPE
 
@@ -5841,6 +5554,7 @@ UE_DECLARE_CORE_VARIANT_TYPE(Sphere3, Sphere);
 #endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Math/InterpCurvePoint.h"
 #include "Templates/IsAbstract_DeprecatedIncludeOrder.h"
 #include "Templates/IsEnum_DeprecatedIncludeOrder.h"
 #endif
