@@ -3,6 +3,7 @@
 
 #include "AudioWidgetsStyle.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "SWaveformLane.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
@@ -99,6 +100,8 @@ namespace UE::Subsonic::Editor
 			// square where the two meet.
 			{
 				Set("SubsonicEventCollection.Card.Body", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x15, 0x15, 0x15)), FVector4(0.0f, 0.0f, 6.0f, 6.0f), FLinearColor(FColor(0x33, 0x33, 0x33)), 1.0f));
+
+				Set("SubsonicEditor.WaveformLane", FWaveformLaneStyle());
 			}
 
 			FSlateStyleRegistry::RegisterSlateStyle(*this);

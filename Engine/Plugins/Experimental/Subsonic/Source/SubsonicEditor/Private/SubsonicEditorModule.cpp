@@ -7,6 +7,7 @@
 #include "K2Node_SetSubsonicExecutorParametersCustomization.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "SoundWaveLaneDataCache.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionViews.h"
 #include "SubsonicGeneratorSourceContextCustomization.h"
@@ -101,6 +102,7 @@ namespace UE::Subsonic::Editor
 			FEdGraphUtilities::RegisterVisualPinFactory(PinFactory);
 
 			StyleSet = MakeShared<FSlateStyle>();
+			WaveformLaneDataCache = MakeUnique<FSoundWaveLaneDataCache>();
 		}
 
 		virtual void ShutdownModule() override
@@ -132,6 +134,7 @@ namespace UE::Subsonic::Editor
 			}
 
 			CollectionViewEntries.Reset();
+			WaveformLaneDataCache.Reset();
 			StyleSet.Reset();
 		}
 
@@ -177,6 +180,7 @@ namespace UE::Subsonic::Editor
 
 		TArray<FName> ModifierActionCustomizationTypes;
 		TSharedPtr<FSlateStyleSet> StyleSet;
+		TUniquePtr<FSoundWaveLaneDataCache> WaveformLaneDataCache;
 		TSharedPtr<FGraphPanelPinFactory> PinFactory;
 	};
 } // namespace UE::Subsonic::Editor

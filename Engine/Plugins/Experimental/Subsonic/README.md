@@ -271,7 +271,7 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 |---|---|---|
 | `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
 | `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
-| `Audio.Subsonic.Editor` | `SubsonicEditor` | Event view registry lookup and scoped action edit transactions |
+| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions |
 
 No test needs an audio device, world, or rendering context, so they run in any editor target that
 enables the plugin. Filter on `Audio.Subsonic` to run everything.
@@ -339,3 +339,4 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | The audition preview world and its dedicated audio device | `SubsonicEditor/Private/SubsonicPreviewScene.h` |
 | The editor collection registry, action-type scan, and per-user event favorites | `SubsonicEditor/Private/SubsonicEditorSubsystem.h` |
 | Blueprint K2 nodes: layouts, pin lifecycle, expansion | `SubsonicEditor/Private/K2Node_SubsonicParameterNodeBase.h` |
+| The waveform lane widget, envelope outline, its handle drags (window bars, fade ramps, level), peak binning, and reimport-aware cache | `SubsonicEditor/Private/SWaveformLane.h`, `WaveformLaneData.h`, `SoundWaveLaneDataCache.h` |
