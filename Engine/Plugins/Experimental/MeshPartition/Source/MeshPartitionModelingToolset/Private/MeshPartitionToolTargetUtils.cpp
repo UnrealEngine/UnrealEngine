@@ -19,9 +19,6 @@ namespace UE::MeshPartition
 
 namespace MeshPartitionToolTargetUtilsLocals
 {
-	constexpr double PreviewCutoutMarginFraction = 0.02;
-	constexpr double MinPreviewCutoutMargin = 10.0;
-
 	bool bAllowForSingleObject = false;
 	static FAutoConsoleVariableRef CVarAllowForSingleObject(
 		TEXT("MeshPartition.MultiSectionToolTarget.AllowSingleObject"),
@@ -186,22 +183,6 @@ TArray<int32> AssignMeshTrisToClosestBounds(
 	});
 
 	return SectionIDs;
-}
-
-TArray<UE::Geometry::FOrientedBox3d> ExpandBoundsForPreviewCutout(TConstArrayView<UE::Geometry::FOrientedBox3d> InBounds)
-{
-	using namespace MeshPartitionToolTargetUtilsLocals;
-
-	TArray<UE::Geometry::FOrientedBox3d> ExpandedBounds;
-	ExpandedBounds.Reserve(InBounds.Num());
-
-	for (const UE::Geometry::FOrientedBox3d& Bounds : InBounds)
-	{
-		UE::Geometry::FOrientedBox3d& ExpandedBox = ExpandedBounds.Add_GetRef(Bounds);
-		ExpandedBox.Extents += FVector3d(MinPreviewCutoutMargin).ComponentMax(ExpandedBox.Extents * PreviewCutoutMarginFraction);
-	}
-
-	return ExpandedBounds;
 }
 
 void DestroyPreviewActors(FPreviewCutoutActorMap& InOutPreviewActors)

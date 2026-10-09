@@ -13,7 +13,7 @@
 #include "MeshPartitionModelingSettings.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionPreviewSection.h"
-#include "MeshPartitionToolTargetUtils.h" // ExpandBoundsForPreviewCutout
+#include "MeshPartitionToolTargetUtils.h"
 #include "Modifiers/MeshPartitionEditableModifierBase.h"
 #include "Modifiers/MeshPartitionMeshProvider.h"
 #include "Components/DynamicMeshComponent.h"
@@ -147,8 +147,8 @@ void UModifierToolTarget::HandlePreviewSectionReassigned(MeshPartition::UMeshPro
 				BuilderSettings.ModifiersToProcess = MoveTemp(Modifiers);
 				BuilderSettings.Transform = EditorComponent->GetOwner()->GetTransform();
 				BuilderSettings.ModifierFilter = UE::MeshPartition::FilterHelpers::FilterModifiersByLastModifierToBuild(UE::MeshPartition::FModifierDesc(*TargetModifier), true);
-				// Cut the hole slightly wider than the edit region so a thin gap delimits it.
-				BuilderSettings.FilterBounds = MeshPartition::ExpandBoundsForPreviewCutout(GetBounds());
+				// Cut the edit region out so the tool's live preview fills the hole.
+				BuilderSettings.FilterBounds = GetBounds();
 				BuilderSettings.FilterBoundsMode = MeshPartition::EFilterBoundsMode::Exclusive;
 				// Note: Large max section complexity to get a single contiguous/combined mesh
 				BuilderSettings.MaxSectionComplexity = FMathd::MaxReal;
@@ -250,10 +250,13 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 		{
 			SettingsChangedHandle = Settings->OnShowEditingRegionOnlyChanged().AddUObject(this, &UModifierToolTarget::HandleShowEditingRegionOnlyChanged);
 		}
+
+		EditRegionHighlight.Begin(*this);
 	}
 	else // if we're unhiding
 	{
 		UnbindShowEditingRegionOnlyChanged(SettingsChangedHandle);
+		EditRegionHighlight.End();
 		RestoreHiddenBaseSections(HiddenBaseSections, *this);
 		DestroyPreviewActors(PreviewActors);
 		SavedPreviewSectionsVisibility.Restore();
@@ -263,6 +266,7 @@ void UModifierToolTarget::SetOwnerVisibility(bool bInVisible) const
 void UModifierToolTarget::ConfigurePreviewForRendering(UPrimitiveComponent* PrimitiveComponent) const
 {
 	ChannelPreview.ConfigurePreviewForRendering(PrimitiveComponent);
+	EditRegionHighlight.SetPreviewComponent(PrimitiveComponent);
 }
 
 void UModifierToolTarget::UpdateRenderTextureForPreview(const FDynamicMesh3& InPreviewMesh)

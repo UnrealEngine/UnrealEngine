@@ -14,6 +14,7 @@
 #include "MeshPartitionChannel.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionChannelPreview.h"
+#include "MeshPartitionEditRegionHighlight.h"
 #include "MeshPartitionSavedPreviewSectionsVisibility.h"
 #include "OrientedBoxTypes.h"
 
@@ -115,6 +116,9 @@ private:
 
 	// Bound to the settings change delegate while this target has hidden its sections.
 	mutable FDelegateHandle SettingsChangedHandle;
+
+	// Grays out everything but the tool's preview while this target has hidden its sections and the setting is on.
+	mutable FEditRegionHighlight EditRegionHighlight;
 };
 
 /**

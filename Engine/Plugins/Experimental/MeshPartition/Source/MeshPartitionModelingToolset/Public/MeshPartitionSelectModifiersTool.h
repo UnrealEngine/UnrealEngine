@@ -14,10 +14,12 @@
 
 class IToolsContextRenderAPI;
 class UMaterialInterface;
+class UPrimitiveComponent;
 
 namespace UE::MeshPartition
 {
 class AMeshPartition;
+class FIsolationShading;
 
 // -------------------------------------------------------------------------------------------------------------------------
 
@@ -160,6 +162,7 @@ public:
 	// UInteractiveTool
 	UE_API virtual void Setup() override;
 	UE_API virtual void Shutdown(EToolShutdownType InShutdownType) override;
+	UE_API virtual void OnTick(float InDeltaTime) override;
 	UE_API virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
 	UE_API virtual void OnPropertyModified(UObject* InPropertySet, FProperty* InProperty) override;
 	virtual bool HasCancel() const override { return false; }
@@ -194,6 +197,9 @@ protected:
 	/** Perform the selection for the current shape + selection target. */
 	UE_API void SelectModifiersInShape();
 
+	/** Gray out everything but the target Mesh Partition's preview sections (everything while it has none); nothing without a target. */
+	UE_API void UpdateIsolationShading();
+
 	/** Pick the first AMeshPartition in the world and seed Properties (target + selection entry). */
 	UE_API void InitializeDefaultTarget();
 
@@ -219,6 +225,12 @@ private:
 
 	// Non-empty in the mode-driven "select-then-edit" flow; see SetNextToolIdentifier.
 	FString NextToolIdentifier;
+
+	// Grays out everything but the target Mesh Partition's preview sections while the tool is active.
+	TUniquePtr<FIsolationShading> IsolationShading;
+
+	// Scratch for UpdateIsolationShading, empty outside it but kept allocated to avoid reallocating every tick.
+	TArray<UPrimitiveComponent*> IsolatedComponents;
 };
 
 } // namespace UE::MeshPartition
