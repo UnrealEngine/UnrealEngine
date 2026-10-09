@@ -183,6 +183,29 @@ public:
 	}
 
 public:
+	/**
+	 * Callback to be called when a package has been reloaded, with its mapping of old to new objects, so that the new objects are tracked for the rest of
+	 * the reload (OnObjectConstructed doesn't report all of them, eg, class default objects, which are created through StaticAllocateObject).
+	 */
+	void OnObjectsReloaded(const TMap<UObject*, UObject*>& InOldToNewObjects)
+	{
+#if WITH_EDITOR
+		if (bUseFastPath)
+		{
+			FScopeLock PotentialReferencerObjectsLock(&PotentialReferencerObjectsCS);
+
+			PotentialReferencerObjects.Reserve(PotentialReferencerObjects.Num() + InOldToNewObjects.Num());
+			for (const TPair<UObject*, UObject*>& OldToNewObject : InOldToNewObjects)
+			{
+				if (OldToNewObject.Value)
+				{
+					PotentialReferencerObjects.Emplace(MakeWeakObjectPtr(OldToNewObject.Value));
+				}
+			}
+		}
+#endif
+	}
+
 	void ForEachObject(TFunctionRef<void(UObject*)> Operation)
 	{
 #if WITH_EDITOR
@@ -850,6 +873,9 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 							PotentialReferencers.Add(ObjectMappingPair.Value);
 						}
 					}
+
+					// The PotentialReferencers only covers this batch, but the fast path needs to also track them for later batches to not miss them.
+					PackageReferencersHelper.OnObjectsReloaded(NewPackageData.EventData->GetRepointedObjects());
 				}
 			}
 
