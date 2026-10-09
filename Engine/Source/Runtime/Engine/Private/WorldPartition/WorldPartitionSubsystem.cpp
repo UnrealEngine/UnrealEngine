@@ -54,6 +54,12 @@
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODStats.h"
 #include "WorldPartition/RuntimeHashSet/RuntimePartition.h"
+#include "WorldPartition/WorldPartitionMiniMap.h"
+#include "WorldPartition/WorldPartitionMiniMapHelper.h"
+#include "Engine/Engine.h"
+#include "Modules/ModuleManager.h"
+#include "ScopedTransaction.h"
+#include "UObject/UObjectGlobals.h"
 #include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "Editor/IEditorViewportProvider.h"
@@ -912,6 +918,196 @@ TArray<FWorldPartitionHLODStatsEntry> UWorldPartitionSubsystem::GetHLODStats() c
 		}
 	}
 	return Entries;
+}
+
+bool UWorldPartitionSubsystem::IsMiniMapWorld(const UWorld* World, FText& OutReason)
+{
+	if (!World)
+	{
+		OutReason = LOCTEXT("MiniMapNoWorld", "A world is required.");
+		return false;
+	}
+
+	if (!World->GetWorldPartition())
+	{
+		OutReason = FText::Format(LOCTEXT("MiniMapNotPartitioned", "World '{0}' is not partitioned."), FText::FromString(World->GetName()));
+		return false;
+	}
+
+	// The minimap is editor data of the persistent level, which a game, Play In Editor or inactive world doesn't carry; a build on such a world would also unload the open map to reopen that one
+	if (World->WorldType != EWorldType::Editor)
+	{
+		OutReason = FText::Format(LOCTEXT("MiniMapNotEditorWorld", "World '{0}' isn't an editor world; the World Partition minimap is editor-only."), FText::FromString(World->GetName()));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartitionSubsystem::IsOpenEditorWorld(const UWorld* World, FText& OutReason)
+{
+	// The build unloads the open world and reopens the given one, so any other editor-type world, such as one created by tooling, would replace the open one
+	const FWorldContext* WorldContext = GEngine ? GEngine->GetWorldContextFromWorld(World) : nullptr;
+	if (!WorldContext || WorldContext->WorldType != EWorldType::Editor)
+	{
+		OutReason = FText::Format(LOCTEXT("MiniMapWorldNotOpen", "World '{0}' isn't the world open in the editor; only the open world's minimap can be built."), FText::FromString(GetNameSafe(World)));
+		return false;
+	}
+
+	return true;
+}
+
+AWorldPartitionMiniMap* UWorldPartitionSubsystem::FindMiniMapWithReason(FText& OutReason) const
+{
+	UWorld* World = GetWorld();
+	if (!IsMiniMapWorld(World, OutReason))
+	{
+		return nullptr;
+	}
+
+	return FWorldPartitionMiniMapHelper::GetWorldPartitionMiniMap(World, /*bCreateNewMiniMap=*/false);
+}
+
+AWorldPartitionMiniMap* UWorldPartitionSubsystem::GetMiniMap(bool bCreateIfMissing)
+{
+	FText Reason;
+	AWorldPartitionMiniMap* MiniMap = FindMiniMapWithReason(Reason);
+	if (!MiniMap && Reason.IsEmpty() && bCreateIfMissing && GetWorldPartition()->CanChangeSetup(Reason))
+	{
+		UWorld* World = GetWorld();
+		const FScopedTransaction Transaction(LOCTEXT("CreateMiniMap", "Create World Partition Minimap"));
+		World->PersistentLevel->Modify();
+		MiniMap = FWorldPartitionMiniMapHelper::GetWorldPartitionMiniMap(World, /*bCreateNewMiniMap=*/true);
+		if (!MiniMap)
+		{
+			Reason = FText::Format(LOCTEXT("MiniMapSpawnFailed", "Failed to spawn a WorldPartitionMiniMap actor in the persistent level of world '{0}'."), FText::FromString(World->GetName()));
+		}
+	}
+
+	if (!Reason.IsEmpty())
+	{
+		FWorldPartitionHelpers::ReportScriptError(Reason);
+	}
+
+	return MiniMap;
+}
+
+FBox UWorldPartitionSubsystem::GetMiniMapWorldBounds() const
+{
+	FText Reason;
+	if (const AWorldPartitionMiniMap* MiniMap = FindMiniMapWithReason(Reason))
+	{
+		return MiniMap->GetMiniMapWorldBounds();
+	}
+
+	if (Reason.IsEmpty())
+	{
+		Reason = FText::Format(LOCTEXT("NoMiniMapForBounds", "World '{0}' has no WorldPartitionMiniMap actor; call GetMiniMap with bCreateIfMissing first."), FText::FromString(GetWorld()->GetName()));
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return FBox(ForceInit);
+}
+
+bool UWorldPartitionSubsystem::TryGetMiniMapResolution(const AWorldPartitionMiniMap& MiniMap, FWorldPartitionMiniMapResolution& OutResolution, FText& OutReason)
+{
+	OutResolution = FWorldPartitionMiniMapResolution();
+
+	// The property only has a UI minimum, so a script can set any value
+	if (MiniMap.WorldUnitsPerPixel <= 0)
+	{
+		OutReason = FText::Format(LOCTEXT("MiniMapWorldUnitsPerPixelNotPositive", "The world units per pixel of the minimap actor must be positive, not {0}."), MiniMap.WorldUnitsPerPixel);
+		return false;
+	}
+
+	// The formula divides the bounds by the world units per pixel, rounds the image size down, rounds the world units per pixel back up to cover the bounds and divides again:
+	// an axis has to hold a pixel before the first division, and can still lose its only pixel to the second
+	const FBox Bounds = MiniMap.GetMiniMapWorldBounds();
+	if (Bounds.IsValid && Bounds.GetSize().X >= MiniMap.WorldUnitsPerPixel && Bounds.GetSize().Y >= MiniMap.WorldUnitsPerPixel)
+	{
+		MiniMap.GetMiniMapResolution(OutResolution.ImageSizeX, OutResolution.ImageSizeY, OutResolution.WorldUnitsPerPixel);
+	}
+
+	if (OutResolution.ImageSizeX <= 0 || OutResolution.ImageSizeY <= 0)
+	{
+		OutResolution = FWorldPartitionMiniMapResolution();
+		OutReason = FText::Format(LOCTEXT("MiniMapBoundsSmallerThanPixel", "The minimap bounds {0} are smaller than one pixel of {1} world units; add content or a WorldPartitionMiniMapVolume, or lower the world units per pixel of the minimap actor."), FText::FromString(Bounds.ToString()), MiniMap.WorldUnitsPerPixel);
+		return false;
+	}
+
+	return true;
+}
+
+FWorldPartitionMiniMapResolution UWorldPartitionSubsystem::GetMiniMapResolution() const
+{
+	FWorldPartitionMiniMapResolution Resolution;
+
+	FText Reason;
+	if (const AWorldPartitionMiniMap* MiniMap = FindMiniMapWithReason(Reason))
+	{
+		if (TryGetMiniMapResolution(*MiniMap, Resolution, Reason))
+		{
+			return Resolution;
+		}
+	}
+
+	if (Reason.IsEmpty())
+	{
+		Reason = FText::Format(LOCTEXT("NoMiniMapForResolution", "World '{0}' has no WorldPartitionMiniMap actor; call GetMiniMap with bCreateIfMissing first."), FText::FromString(GetWorld()->GetName()));
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return Resolution;
+}
+
+bool UWorldPartitionSubsystem::BuildMiniMap(UWorld* World)
+{
+	FText Reason;
+	if (IsMiniMapWorld(World, Reason) && IsOpenEditorWorld(World, Reason) && World->GetWorldPartition()->CanChangeSetup(Reason))
+	{
+		// The settings live on the actor and the external process divides by the resolution and the cell size they give; checking here reports the reason instead of a failed commandlet
+		const AWorldPartitionMiniMap* MiniMap = FWorldPartitionMiniMapHelper::GetWorldPartitionMiniMap(World, /*bCreateNewMiniMap=*/false);
+		FWorldPartitionMiniMapResolution Resolution;
+		if (!MiniMap)
+		{
+			Reason = FText::Format(LOCTEXT("NoMiniMapForBuild", "World '{0}' has no WorldPartitionMiniMap actor; call GetMiniMap with bCreateIfMissing and save before building."), FText::FromString(World->GetName()));
+		}
+		else if (MiniMap->BuilderCellSize <= 0)
+		{
+			// The builder iterates the bounds in cells of this size; the property only has a UI minimum
+			Reason = FText::Format(LOCTEXT("MiniMapBuilderCellSizeNotPositive", "The builder cell size of the minimap actor must be positive, not {0}."), MiniMap->BuilderCellSize);
+		}
+		else if (TryGetMiniMapResolution(*MiniMap, Resolution, Reason))
+		{
+			// The builder and the module that runs it live in editor modules this one can't depend on, so both are reached by name, as the editor's Build menu does
+			IWorldPartitionEditorModule* WorldPartitionEditorModule = FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
+			UClass* MiniMapBuilderClass = FindObject<UClass>(nullptr, TEXT("/Script/UnrealEd.WorldPartitionMiniMapBuilder"), EFindObjectFlags::ExactClass);
+			if (!WorldPartitionEditorModule || !MiniMapBuilderClass)
+			{
+				FWorldPartitionHelpers::ReportScriptError(LOCTEXT("MiniMapBuilderUnavailable", "The World Partition editor isn't loaded; the minimap can only be built from the editor."));
+				return false;
+			}
+
+			IWorldPartitionEditorModule::FRunBuilderParams Params;
+			Params.BuilderClass = MiniMapBuilderClass;
+			Params.World = World;
+			Params.OperationDescription = LOCTEXT("MiniMapBuildProgress", "Building minimap...");
+			Params.bUnattended = true;
+			Params.OutFailureReason = &Reason;
+			if (WorldPartitionEditorModule->RunBuilder(Params))
+			{
+				return true;
+			}
+
+			if (Reason.IsEmpty())
+			{
+				Reason = LOCTEXT("MiniMapBuildFailedNoReason", "The minimap build didn't complete. See log for details.");
+			}
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
 }
 
 #endif

@@ -11,10 +11,12 @@
 #include "Streaming/StreamingWorldSubsystemInterface.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Math/Box.h"
 #include "Misc/Guid.h"
 #include "Templates/SubclassOf.h"
 #include "WorldPartitionSubsystem.generated.h"
 
+class AWorldPartitionMiniMap;
 class UGameInstance;
 class ULevel;
 class ULevelStreaming;
@@ -32,6 +34,29 @@ class FWorldPartitionDraw2DContext;
 enum class EWorldPartitionRuntimeCellState : uint8;
 enum class ELevelStreamingState : uint8;
 enum class ELevelStreamingTargetState : uint8;
+
+/**
+ * Texture resolution a minimap build produces, from UWorldPartitionSubsystem::GetMiniMapResolution.
+ * The build maps the whole minimap bounds onto the image, so a pixel spans Bounds.GetSize() / ImageSize world units on each axis, which is at least WorldUnitsPerPixel since the image size is rounded down.
+ * Convert a location with (Location - Bounds.Min) * ImageSize / Bounds.GetSize(), not with WorldUnitsPerPixel, which overshoots by up to a pixel at the far edge.
+ */
+USTRUCT(BlueprintType)
+struct FWorldPartitionMiniMapResolution
+{
+	GENERATED_BODY()
+
+	/** Minimap texture width, in pixels. */
+	UPROPERTY(BlueprintReadOnly, Category = MiniMap)
+	int32 ImageSizeX = 0;
+
+	/** Minimap texture height, in pixels. */
+	UPROPERTY(BlueprintReadOnly, Category = MiniMap)
+	int32 ImageSizeY = 0;
+
+	/** Whole number of world units per pixel the build sizes the image with: the value set on the minimap actor, raised when the bounds don't divide evenly or the texture would exceed the maximum supported size. The image size is the bounds divided by it, rounded down; the texture then stretches over the whole bounds. */
+	UPROPERTY(BlueprintReadOnly, Category = MiniMap)
+	int32 WorldUnitsPerPixel = 0;
+};
 
 /**
  * Helper to compute streaming source velocity based on position history.
@@ -289,6 +314,42 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "HLOD", meta = (DevelopmentOnly))
 	ENGINE_API TArray<FWorldPartitionHLODStatsEntry> GetHLODStats() const;
 
+
+	/**
+	 * Returns the minimap actor of the persistent level of the world of this subsystem, which must be a partitioned editor world.
+	 * A partitioned world gets one when its World Partition is created, so the actor is only missing when it was deleted.
+	 * Minimap settings (world units per pixel, builder cell size, capture source, data layer filters) are properties of that actor.
+	 * @param bCreateIfMissing	Spawn the minimap actor in the persistent level when the world has none, which dirties that level. Undoable, and refused during Play In Editor like every other setup change.
+	 * @return The minimap actor, or None when the world has no minimap actor and none was requested.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MiniMap", meta = (DevelopmentOnly))
+	ENGINE_API AWorldPartitionMiniMap* GetMiniMap(bool bCreateIfMissing = false);
+
+	/**
+	 * Returns the world bounds the minimap build would capture: the union of the WorldPartitionMiniMapVolume actors, or the runtime world bounds when the world has no minimap volume.
+	 * The world of this subsystem must have a minimap actor.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MiniMap", meta = (DevelopmentOnly))
+	ENGINE_API FBox GetMiniMapWorldBounds() const;
+
+	/**
+	 * Returns the texture resolution the minimap build would produce from the minimap settings and bounds of the world of this subsystem, which must have a minimap actor.
+	 * Raises when the minimap actor's world units per pixel isn't positive, or when the bounds are smaller than one pixel.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MiniMap", meta = (DevelopmentOnly))
+	ENGINE_API FWorldPartitionMiniMapResolution GetMiniMapResolution() const;
+
+	/**
+	 * Builds the minimap of a world in an external process, as the Build World Partition Editor Minimap menu does, without its prompts:
+	 * the map is unloaded, WorldPartitionMiniMapBuilder runs and saves the minimap, then the map is reopened. Blocks until the build completes.
+	 * The world is unloaded and reopened, so references to it, its actors and its subsystems become invalid, which is why this function is static and not exposed to Blueprints.
+	 * Every modified package must be saved first; nothing is saved on the caller's behalf.
+	 * The world must be the partitioned world open in the editor, outside Play In Editor, with a minimap actor whose settings and bounds give a texture (see GetMiniMapResolution) and whose builder cell size is positive.
+	 * Returns false when refused or when the build fails, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "MiniMap")
+	static ENGINE_API bool BuildMiniMap(UWorld* World);
+
 	// When enabled, returns a linear loading range scaling ramp to boost initial PIE availability, at the cost of popping. When disabled, the values are 1.f
 	const FDynamicLoadingRangeScales& GetDynamicLoadingRangeScales() const { return LoadingRangeScales; }
 
@@ -308,6 +369,19 @@ private:
 
 	/** Runs the HLODs builder commandlet on a world without dialogs, which unloads and reopens it. Reports failures to the calling script and returns false. */
 	static bool RunHLODsBuilder(UWorld* InWorld, const FString& InExtraArgs, const FText& InOperationDescription);
+
+
+	/** Returns whether a world carries a World Partition minimap: a partitioned editor world. Null, a game, Play In Editor or inactive world, or an unpartitioned one, fails with the reason. */
+	static bool IsMiniMapWorld(const UWorld* World, FText& OutReason);
+
+	/** Returns whether a world is the one open in the editor, which a build can unload and reopen; any other world fails with the reason. */
+	static bool IsOpenEditorWorld(const UWorld* World, FText& OutReason);
+
+	/** Returns the minimap actor of the world of this subsystem, or nullptr: with the reason when the world isn't a minimap world, without one when the actor is merely missing. */
+	AWorldPartitionMiniMap* FindMiniMapWithReason(FText& OutReason) const;
+
+	/** Computes the resolution of a minimap actor, or fails with the reason when its settings and bounds leave an axis without a pixel, which the resolution formula and the build divide by. */
+	static bool TryGetMiniMapResolution(const AWorldPartitionMiniMap& MiniMap, FWorldPartitionMiniMapResolution& OutResolution, FText& OutReason);
 #endif
 
 protected:
