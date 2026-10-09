@@ -71,6 +71,11 @@
 			"Enabled": true
 		},
 		{
+			"Name": "FabToolset",
+			"Enabled": true,
+			"Optional": true
+		},
+		{
 			"Name": "FileSystemToolset",
 			"Enabled": true
 		},

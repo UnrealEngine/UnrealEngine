@@ -96,18 +96,6 @@ class UFabBrowserApi : public UObject
 
 private:
 	FOnSignedUrlGenerated OnSignedUrlGeneratedDelegate;
-	void CompleteWorkflow(const FString& Id);
-
-	/**
-	 * Bind a workflow's completion/cancel delegates to CompleteWorkflow using a weak
-	 * capture of this object. The delegates are dispatched via AsyncTask on a later
-	 * game-thread tick (see IFabWorkflow::CompleteWorkflow), which can run during editor
-	 * shutdown after this UObject has been destroyed - a weak capture makes that a safe
-	 * no-op instead of a use-after-free.
-	 */
-	void BindWorkflowCallbacks(const TSharedPtr<IFabWorkflow>& Workflow, const FString& AssetId);
-
-	TArray<TSharedPtr<IFabWorkflow>> ActiveWorkflows;
 
 	FOnLogout OnLogoutDelegate;
 	FOnLogin OnLoginDelegate;

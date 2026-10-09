@@ -93826,6 +93826,7 @@
     <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/editor_toolset/toolsets/programmatic.py" Hash="f54fb1f9300ae4a48b66c083b8439b50752fa27e" />
     <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/editor_toolset/toolsets/python_scripting.py" Hash="7585ef7c91e635f5e9e59c3a1a6de2e6105724c4" />
     <File Name="Engine/Plugins/Experimental/Toolsets/EditorToolset/Content/Python/init_unreal.py" Hash="33c2d5cfc76d9625aa7a2a3ad944d3331024363b" />
+    <File Name="Engine/Plugins/Experimental/Toolsets/FabToolset/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/Toolsets/GeometryToolset/Content/Python/geometry_toolset/__init__.py" Hash="63d9a95a310df5dd477b33c4b8b4a9e256c5fe39" />
     <File Name="Engine/Plugins/Experimental/Toolsets/GeometryToolset/Content/Python/geometry_toolset/geometry_ops.py" Hash="64ff3d8d524f866b03d0696c7b26d907519d8da3" />
     <File Name="Engine/Plugins/Experimental/Toolsets/GeometryToolset/Content/Python/geometry_toolset/tests/__init__.py" Hash="ea5b3fbe3b910350514fa9f68f3343826c738810" />

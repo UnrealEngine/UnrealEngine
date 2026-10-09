@@ -44,6 +44,7 @@ void FGenericDragDropWorkflow::Execute()
 	UFabBrowserApi* FabBrowserApi = WeakApi.Get();
 	if (!FabBrowserApi)
 	{
+		CancelWorkflow();
 		return;
 	}
 

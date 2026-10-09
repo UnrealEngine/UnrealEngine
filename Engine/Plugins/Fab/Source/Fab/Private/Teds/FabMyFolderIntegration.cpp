@@ -42,46 +42,46 @@ void FFabTedsMyFolderIntegration::QueueSyncRequest(uint32 BatchSize)
 
 void FFabTedsMyFolderIntegration::QueueSyncRequest(const FString& Cursor, uint32 BatchSize)
 {
-	if (EOS_Auth_GetLoggedInAccountsCount(FabAuthentication::AuthHandle) > 0)
-	{
-		const UFabSettings* Settings = GetDefault<UFabSettings>();
-
-		EOS_Auth_Token* UserAuthToken = nullptr;
-
-		EOS_Auth_CopyUserAuthTokenOptions CopyTokenOptions = { 0 };
-		CopyTokenOptions.ApiVersion = EOS_AUTH_COPYUSERAUTHTOKEN_API_LATEST;
-
-		if (EOS_Auth_CopyUserAuthToken(FabAuthentication::AuthHandle,
-			&CopyTokenOptions, FabAuthentication::EpicAccountId, &UserAuthToken) == EOS_EResult::EOS_Success)
-		{
-			FString CursorString;
-			if (!Cursor.IsEmpty())
-			{
-				CursorString = "&cursor=\"";
-				CursorString += Cursor;
-				CursorString += '"';
-			}
-
-			TSharedRef<IHttpRequest> HttpRequest = FHttpModule::Get().CreateRequest();
-			HttpRequest->SetVerb("GET");
-			HttpRequest->SetHeader("accept", "application/json");
-			HttpRequest->SetHeader("Authorization", FString::Printf(TEXT("Bearer %s"), *FString(UserAuthToken->AccessToken)));
-			HttpRequest->SetURL(FString::Printf(TEXT("%s/e/accounts/%s/ue/library?count=%u%s"),
-				*Settings->GetUrlFromEnvironment(),
-				*LexToString(FabAuthentication::EpicAccountId), BatchSize, *CursorString));
-			HttpRequest->OnProcessRequestComplete().BindLambda([BatchSize](HttpRequestPtr Request, HttpResponsePtr Response, bool bWasSuccessful)
-				{
-					ProcessSyncResults(BatchSize, Request, Response, bWasSuccessful);
-				});
-			HttpRequest->ProcessRequest();
-
-			EOS_Auth_Token_Release(UserAuthToken);
-		}
-	}
-	else
+	const EOS_EpicAccountId AccountId = FabAuthentication::GetLoggedInAccountId();
+	if (AccountId == nullptr)
 	{
 		FAB_LOG("Unable to retrieve My Folder data due to user not being logged into Fab.");
+		return;
 	}
+
+	FString CursorString;
+	if (!Cursor.IsEmpty())
+	{
+		CursorString = "&cursor=\"";
+		CursorString += Cursor;
+		CursorString += '"';
+	}
+
+	// The API host, not the browser origin: Prod routes the /e/ paths on the www host only.
+	const FString Url = FString::Printf(TEXT("%s/e/accounts/%s/ue/library?count=%u%s"),
+		*GetDefault<UFabSettings>()->GetApiUrlFromEnvironment(),
+		*LexToString(AccountId), BatchSize, *CursorString);
+
+	// The EOS token, never a CustomAuthToken: the path names the EOS account, and a custom token may
+	// belong to another identity. Over https only, because it is the user's own Epic credential and
+	// a CustomUrl can be plain http.
+	const FString Token = Url.StartsWith(TEXT("https://")) ? FabAuthentication::GetAuthToken() : FString();
+	if (Token.IsEmpty())
+	{
+		FAB_LOG("Unable to retrieve My Folder data: the EOS token cannot be sent to the configured Fab host.");
+		return;
+	}
+
+	TSharedRef<IHttpRequest> HttpRequest = FHttpModule::Get().CreateRequest();
+	HttpRequest->SetVerb("GET");
+	HttpRequest->SetHeader("accept", "application/json");
+	HttpRequest->SetHeader("Authorization", FString::Printf(TEXT("Bearer %s"), *Token));
+	HttpRequest->SetURL(Url);
+	HttpRequest->OnProcessRequestComplete().BindLambda([BatchSize](HttpRequestPtr Request, HttpResponsePtr Response, bool bWasSuccessful)
+		{
+			ProcessSyncResults(BatchSize, Request, Response, bWasSuccessful);
+		});
+	HttpRequest->ProcessRequest();
 }
 
 void FFabTedsMyFolderIntegration::ProcessSyncResults(uint32 BatchSize, HttpRequestPtr Request, HttpResponsePtr Response, bool bWasSuccessful)

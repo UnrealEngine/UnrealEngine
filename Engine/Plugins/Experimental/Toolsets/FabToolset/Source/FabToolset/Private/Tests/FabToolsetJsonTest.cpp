@@ -1,0 +1,1083 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#include "FabToolset.h"
+#include "FabToolsetJson.h"
+
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	const auto FabToolsetTestFlags =
+		EAutomationTestFlags::EditorContext |
+		EAutomationTestFlags::ProductFilter |
+		EAutomationTestFlags::CriticalPriority;
+
+#if WITH_FAB
+	// Inside the guard with its callers: every test that reads serialized JSON is a WITH_FAB test,
+	// so leaving this outside would produce an unreferenced internal-linkage function in a build
+	// without Fab, and a -Wunused-function that Horde treats as an error.
+	TSharedPtr<FJsonObject> ParseObject(const FString& Json)
+	{
+		TSharedPtr<FJsonObject> Root;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+		FJsonSerializer::Deserialize(Reader, Root);
+		return Root;
+	}
+
+	FFabEngineVersion MakeEngine(int32 Major, int32 Minor)
+	{
+		FFabEngineVersion Engine;
+		Engine.Major = Major;
+		Engine.Minor = Minor;
+		return Engine;
+	}
+
+	/** An asset pack with builds for 5.5 and 5.6, owned and downloadable. */
+	FFabOwnedListing MakeInstallableOwned()
+	{
+		FFabCatalogAssetFormat UnrealFormat;
+		UnrealFormat.Code = TEXT("unreal-engine");
+		UnrealFormat.EngineVersions = {TEXT("UE_5.5"), TEXT("UE_5.6")};
+		UnrealFormat.DistributionMethod = TEXT("asset_pack");
+
+		FFabOwnedListing Owned;
+		Owned.ListingUid = TEXT("ac91908b-5c8b-4073-b4e0-d60c18798125");
+		Owned.Title = TEXT("Norway Maple");
+		Owned.SellerName = TEXT("Quixel Megascans");
+		Owned.bCanRequestDownloadUrl = true;
+		Owned.AssetFormats.Add(UnrealFormat);
+
+		return Owned;
+	}
+
+	/** The same asset with its Unreal format's distribution method replaced. */
+	FFabOwnedListing MakeOwnedWithDistributionMethod(const FString& DistributionMethod)
+	{
+		FFabOwnedListing Owned = MakeInstallableOwned();
+		Owned.AssetFormats[0].DistributionMethod = DistributionMethod;
+		return Owned;
+	}
+
+	/** A Unity-only asset: owned, listable, and nothing install_fab_listing can fetch. */
+	FFabOwnedListing MakeUnityOnlyOwned()
+	{
+		FFabCatalogAssetFormat UnityFormat;
+		UnityFormat.Code = TEXT("unity");
+
+		FFabOwnedListing Owned;
+		Owned.ListingUid = TEXT("77ee88ff-9900-4122-8334-455667788990");
+		Owned.Title = TEXT("Unity Only Shader Set");
+		Owned.bCanRequestDownloadUrl = true;
+		Owned.AssetFormats.Add(UnityFormat);
+
+		return Owned;
+	}
+#endif // WITH_FAB
+}
+
+BEGIN_DEFINE_SPEC(FFabToolsetJsonSpec, "FabToolset.Json", FabToolsetTestFlags)
+#if WITH_FAB
+	/** The first result of a serialized page, or null with the test already failed. */
+	TSharedPtr<FJsonObject> FirstResultOf(const FString& Serialized);
+#endif
+END_DEFINE_SPEC(FFabToolsetJsonSpec)
+
+#if WITH_FAB
+TSharedPtr<FJsonObject> FFabToolsetJsonSpec::FirstResultOf(const FString& Serialized)
+{
+	const TSharedPtr<FJsonObject> Root = ParseObject(Serialized);
+	if (!Root)
+	{
+		AddError(TEXT("The serialized page was not readable JSON."));
+		return nullptr;
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* Results = nullptr;
+	if (!Root->TryGetArrayField(TEXT("results"), Results) || Results->IsEmpty())
+	{
+		AddError(TEXT("The serialized page carried no results."));
+		return nullptr;
+	}
+
+	const TSharedPtr<FJsonObject>* First = nullptr;
+	if (!(*Results)[0]->TryGetObject(First))
+	{
+		AddError(TEXT("The first result was not an object."));
+		return nullptr;
+	}
+
+	return *First;
+}
+#endif // WITH_FAB
+
+void FFabToolsetJsonSpec::Define()
+{
+	Describe("Identifier validation", [this]()
+	{
+		It("accepts the identifiers Fab issues", [this]()
+		{
+			// A listing uid, a hex item id, and an engine version with a dot.
+			TestTrue(TEXT("listing id"), FabToolsetJson::IsSafeIdentifier(TEXT("ac91908b-5c8b-4073-b4e0-d60c18798125")));
+			TestTrue(TEXT("item id"), FabToolsetJson::IsSafeIdentifier(TEXT("fd7dd72feb27420a84e96757bb6b1d2d")));
+			TestTrue(TEXT("dotted engine version"), FabToolsetJson::IsSafeIdentifier(TEXT("UE_5.7")));
+		});
+
+		It("rejects an empty identifier", [this]()
+		{
+			TestFalse(TEXT("empty"), FabToolsetJson::IsSafeIdentifier(FString()));
+		});
+
+		It("rejects path separators", [this]()
+		{
+			// The item id becomes the installed asset's name, which the install workflow turns
+			// into a directory.
+			TestFalse(TEXT("forward slash"), FabToolsetJson::IsSafeIdentifier(TEXT("assets/evil")));
+			TestFalse(TEXT("backslash"), FabToolsetJson::IsSafeIdentifier(TEXT("assets\\evil")));
+			TestFalse(TEXT("drive letter"), FabToolsetJson::IsSafeIdentifier(TEXT("C:temp")));
+		});
+
+		It("rejects a parent directory reference", [this]()
+		{
+			TestFalse(TEXT("bare"), FabToolsetJson::IsSafeIdentifier(TEXT("..")));
+			TestFalse(TEXT("embedded"), FabToolsetJson::IsSafeIdentifier(TEXT("a..b")));
+		});
+
+		It("rejects an id that starts or ends with a dot", [this]()
+		{
+			// "." names the current directory, so an item id of "." would make the download cache
+			// itself the install directory, and a url would drop it from the path.
+			TestFalse(TEXT("lone dot"), FabToolsetJson::IsSafeIdentifier(TEXT(".")));
+			TestFalse(TEXT("leading dot"), FabToolsetJson::IsSafeIdentifier(TEXT(".x")));
+			TestFalse(TEXT("trailing dot"), FabToolsetJson::IsSafeIdentifier(TEXT("x.")));
+		});
+
+		It("rejects characters that would change a url", [this]()
+		{
+			// The listing id is a path segment of the download-info request.
+			TestFalse(TEXT("query"), FabToolsetJson::IsSafeIdentifier(TEXT("id?count=1")));
+			TestFalse(TEXT("fragment"), FabToolsetJson::IsSafeIdentifier(TEXT("id#frag")));
+			TestFalse(TEXT("percent"), FabToolsetJson::IsSafeIdentifier(TEXT("id%2Fevil")));
+			TestFalse(TEXT("space"), FabToolsetJson::IsSafeIdentifier(TEXT("two words")));
+		});
+
+		It("rejects letters from other scripts", [this]()
+		{
+			// U+0430 reads as "a" and is not one. The allowlist is written as ASCII ranges rather
+			// than handed to a character classifier for exactly this reason. Built from the code
+			// point so the source file stays ASCII and the check does not depend on how a
+			// compiler reads this file's encoding.
+			const FString CyrillicA = FString::Chr(static_cast<TCHAR>(0x0430)) + TEXT("sset");
+			TestFalse(TEXT("cyrillic a"), FabToolsetJson::IsSafeIdentifier(CyrillicA));
+		});
+	});
+
+	Describe("Install kind", [this]()
+	{
+		It("routes the two content methods to a content install", [this]()
+		{
+			TestTrue(TEXT("asset pack"),
+				FabToolsetJson::GetInstallKind(TEXT("asset_pack")) == FabToolsetJson::EFabInstallKind::Content);
+			TestTrue(TEXT("complete project"),
+				FabToolsetJson::GetInstallKind(TEXT("complete_project")) == FabToolsetJson::EFabInstallKind::Content);
+		});
+
+		It("routes a code plugin to a plugin install", [this]()
+		{
+			// The distinction the whole parameter exists for: same resolved download, different
+			// destination, and only this field says which.
+			TestTrue(TEXT("code plugin"),
+				FabToolsetJson::GetInstallKind(TEXT("code_plugin")) == FabToolsetJson::EFabInstallKind::Plugin);
+		});
+
+		It("reads the method regardless of case", [this]()
+		{
+			// Fab has spelled these in both cases across its APIs. The word selects the install.
+			TestTrue(TEXT("upper case"),
+				FabToolsetJson::GetInstallKind(TEXT("CODE_PLUGIN")) == FabToolsetJson::EFabInstallKind::Plugin);
+			TestTrue(TEXT("mixed case"),
+				FabToolsetJson::GetInstallKind(TEXT("Asset_Pack")) == FabToolsetJson::EFabInstallKind::Content);
+		});
+
+		It("refuses a method it does not know", [this]()
+		{
+			// Empty, a real but uninstallable method, and something invented. All three are the
+			// caller not passing the field through, and all three have one remedy.
+			TestTrue(TEXT("empty"),
+				FabToolsetJson::GetInstallKind(FString()) == FabToolsetJson::EFabInstallKind::Unsupported);
+			TestTrue(TEXT("engine"),
+				FabToolsetJson::GetInstallKind(TEXT("engine")) == FabToolsetJson::EFabInstallKind::Unsupported);
+			TestTrue(TEXT("invented"),
+				FabToolsetJson::GetInstallKind(TEXT("plugin")) == FabToolsetJson::EFabInstallKind::Unsupported);
+		});
+	});
+
+	Describe("Display title", [this]()
+	{
+		It("keeps a title as the user would read it", [this]()
+		{
+			// Spaces, punctuation and non-ASCII letters all pass: this is the name of something
+			// somebody bought, not an identifier.
+			TestEqual(TEXT("spaces and punctuation"),
+				FabToolsetJson::SanitizeDisplayTitle(TEXT("Dark Ruins - Vol. 2"), TEXT("fallback")),
+				TEXT("Dark Ruins - Vol. 2"));
+
+			const FString Accented = FString::Chr(static_cast<TCHAR>(0x00E9)) + TEXT("cole");
+			TestEqual(TEXT("non-ascii letter"),
+				FabToolsetJson::SanitizeDisplayTitle(Accented, TEXT("fallback")), Accented);
+		});
+
+		It("falls back when nothing usable was supplied", [this]()
+		{
+			// The default for the parameter, and the two ways a supplied title can still amount to
+			// nothing.
+			TestEqual(TEXT("empty"),
+				FabToolsetJson::SanitizeDisplayTitle(FString(), TEXT("abc123")), TEXT("abc123"));
+			TestEqual(TEXT("whitespace"),
+				FabToolsetJson::SanitizeDisplayTitle(TEXT("   "), TEXT("abc123")), TEXT("abc123"));
+			TestEqual(TEXT("control characters only"),
+				FabToolsetJson::SanitizeDisplayTitle(TEXT("\n\t"), TEXT("abc123")), TEXT("abc123"));
+		});
+
+		It("collapses a title broken across lines onto one line", [this]()
+		{
+			// The notification is a single line, so a newline in it renders as a box or ends the
+			// line early.
+			TestEqual(TEXT("newline becomes a space"),
+				FabToolsetJson::SanitizeDisplayTitle(TEXT("Norway\nMaple"), TEXT("fallback")),
+				TEXT("Norway Maple"));
+			TestEqual(TEXT("run collapses"),
+				FabToolsetJson::SanitizeDisplayTitle(TEXT("Norway \n\t Maple"), TEXT("fallback")),
+				TEXT("Norway Maple"));
+		});
+
+		It("breaks no line on the Unicode line separators either", [this]()
+		{
+			// Slate starts a new line at these as it does at a newline. Built from the code points so
+			// the source file stays ASCII.
+			const FString LineSeparator = TEXT("Norway") + FString::Chr(static_cast<TCHAR>(0x2028)) + TEXT("Maple");
+			TestEqual(TEXT("line separator"),
+				FabToolsetJson::SanitizeDisplayTitle(LineSeparator, TEXT("fallback")), TEXT("Norway Maple"));
+
+			const FString NextLine = TEXT("Norway") + FString::Chr(static_cast<TCHAR>(0x0085)) + TEXT("Maple");
+			TestEqual(TEXT("next line"),
+				FabToolsetJson::SanitizeDisplayTitle(NextLine, TEXT("fallback")), TEXT("Norway Maple"));
+		});
+
+		It("keeps a surrogate pair whole at the length limit", [this]()
+		{
+			// The first half of a pair alone is not a character, and would reach the notification as a
+			// box. The limit is read back from the function rather than repeated here.
+			const int32 Limit = FabToolsetJson::SanitizeDisplayTitle(FString::ChrN(400, TEXT('a')), TEXT("fallback")).Len();
+
+			FString Pair;
+			Pair.AppendChar(static_cast<TCHAR>(0xD83D));
+			Pair.AppendChar(static_cast<TCHAR>(0xDE00));
+
+			TestEqual(TEXT("pair dropped when only half fits"),
+				FabToolsetJson::SanitizeDisplayTitle(FString::ChrN(Limit - 1, TEXT('a')) + Pair, TEXT("fallback")),
+				FString::ChrN(Limit - 1, TEXT('a')));
+			TestEqual(TEXT("pair kept when it fits"),
+				FabToolsetJson::SanitizeDisplayTitle(FString::ChrN(Limit - 2, TEXT('a')) + Pair, TEXT("fallback")),
+				FString::ChrN(Limit - 2, TEXT('a')) + Pair);
+		});
+
+		It("bounds the length", [this]()
+		{
+			// Whatever this returns is echoed in the result as the name of the download, so it has
+			// to be the part that fits rather than everything the caller sent.
+			const FString TooLong = FString::ChrN(400, TEXT('a'));
+			const FString Clamped = FabToolsetJson::SanitizeDisplayTitle(TooLong, TEXT("fallback"));
+
+			TestTrue(TEXT("shortened"), Clamped.Len() < TooLong.Len());
+			TestFalse(TEXT("not the fallback"), Clamped.Equals(TEXT("fallback")));
+		});
+	});
+
+#if WITH_FAB
+	Describe("Install argument validation", [this]()
+	{
+		// Guarded, because there is no argument validation to reach without Fab: the !WITH_FAB
+		// branch answers with the missing-plugin message before any of these checks. The runtime
+		// case is different and these do cover it - they run ahead of the module lookup, so an
+		// editor built with Fab but running without it still reaches them, and none starts a
+		// request. No test here passes a complete set of valid arguments, because that one would.
+		auto ErrorFor = [](
+			const FString& ListingId,
+			const FString& AssetFormat,
+			const FString& EngineVersion = FString(),
+			const FString& DistributionMethod = FString(),
+			const FString& FileId = FString())
+		{
+			const TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				UFabToolset::InstallFabListing(ListingId, AssetFormat, EngineVersion, DistributionMethod, FString(), FileId));
+
+			return Result.IsValid() ? Result->Error : FString();
+		};
+
+		const FString ListingId = TEXT("ac91908b-5c8b-4073-b4e0-d60c18798125");
+
+		// The running engine's own version, which is never newer than itself. A fixed one would trip
+		// the newer-engine check first on an older editor, and the check a test aims at would never
+		// be reached.
+		const FFabEngineVersion RunningEngine = FFabEngineVersion::Running();
+		const FString RunningVersion = FString::Printf(TEXT("UE_%d.%d"), RunningEngine.Major, RunningEngine.Minor);
+
+		It("rejects a missing listing id and says where to get one", [this, ErrorFor, RunningVersion]()
+		{
+			// Matched against the message rather than merely against emptiness: an editor with no
+			// Fab plugin also answers with an error, and these checks are only worth anything if
+			// they still run ahead of that one.
+			const FString Error = ErrorFor(FString(), TEXT("unreal-engine"), RunningVersion, TEXT("asset_pack"));
+			TestTrue(TEXT("names the argument"), Error.Contains(TEXT("listingId is required")));
+			TestTrue(TEXT("names the tool to call"), Error.Contains(TEXT("search_fab_my_library")));
+		});
+
+		It("rejects a listing id that was not copied unchanged", [this, ErrorFor]()
+		{
+			TestTrue(TEXT("path"), ErrorFor(TEXT("../../etc"), TEXT("glb")).Contains(TEXT("copied unchanged")));
+			TestTrue(TEXT("query"), ErrorFor(TEXT("id?x=1"), TEXT("glb")).Contains(TEXT("copied unchanged")));
+		});
+
+		It("rejects a format this editor does not install", [this, ErrorFor, ListingId]()
+		{
+			TestTrue(TEXT("missing"), ErrorFor(ListingId, FString()).Contains(TEXT("assetFormat must be")));
+			TestTrue(TEXT("unity"), ErrorFor(ListingId, TEXT("unity")).Contains(TEXT("assetFormat must be")));
+			TestTrue(TEXT("usd"), ErrorFor(ListingId, TEXT("usd")).Contains(TEXT("assetFormat must be")));
+		});
+
+		It("requires an engine version for the Unreal format", [this, ErrorFor, ListingId]()
+		{
+			// The Unreal format builds per engine version, so there is nothing to resolve without
+			// one - and the remedy has to name where it comes from.
+			const FString Error = ErrorFor(ListingId, TEXT("unreal-engine"), FString(), TEXT("asset_pack"));
+			TestTrue(TEXT("names the argument"), Error.Contains(TEXT("engineVersion is required")));
+			TestTrue(TEXT("names the tool to call"), Error.Contains(TEXT("search_fab_my_library")));
+		});
+
+		It("rejects an engine version in another spelling", [this, ErrorFor, ListingId]()
+		{
+			TestTrue(TEXT("no prefix"),
+				ErrorFor(ListingId, TEXT("unreal-engine"), TEXT("5.6"), TEXT("asset_pack")).Contains(TEXT("copied unchanged")));
+			TestTrue(TEXT("metahuman too"),
+				ErrorFor(ListingId, TEXT("metahuman"), TEXT("latest")).Contains(TEXT("copied unchanged")));
+		});
+
+		It("rejects a build for a newer engine than the one running", [this, ErrorFor, ListingId]()
+		{
+			// Picked out of engineVersions by hand rather than copied from an option. Content built
+			// for a newer engine would download and then fail to load.
+			TestTrue(TEXT("names the reason"),
+				ErrorFor(ListingId, TEXT("unreal-engine"), TEXT("UE_99.0"), TEXT("asset_pack")).Contains(TEXT("newer than this editor")));
+		});
+
+		It("rejects a missing distribution method for the Unreal format rather than guessing one", [this, ErrorFor, ListingId, RunningVersion]()
+		{
+			// The check that matters most here. A default would install a code plugin as content:
+			// source and binaries unpacked under the project's Content directory, nothing mounted,
+			// and a result claiming the install started.
+			const FString Error = ErrorFor(ListingId, TEXT("unreal-engine"), RunningVersion, FString());
+			TestTrue(TEXT("names the accepted values"), Error.Contains(TEXT("code_plugin")));
+			TestTrue(TEXT("names the tool to call"), Error.Contains(TEXT("search_fab_my_library")));
+		});
+
+		It("rejects a distribution method this editor cannot install", [this, ErrorFor, ListingId, RunningVersion]()
+		{
+			// Matched on the message, as above: any error at all would also pass for the missing-plugin
+			// one an editor built with Fab but running without it returns.
+			TestTrue(TEXT("engine"),
+				ErrorFor(ListingId, TEXT("unreal-engine"), RunningVersion, TEXT("engine")).Contains(TEXT("distributionMethod must be")));
+			TestTrue(TEXT("invented"),
+				ErrorFor(ListingId, TEXT("unreal-engine"), RunningVersion, TEXT("plugin")).Contains(TEXT("distributionMethod must be")));
+		});
+
+		It("rejects a file id that was not copied unchanged", [this, ErrorFor, ListingId]()
+		{
+			TestTrue(TEXT("names the argument"),
+				ErrorFor(ListingId, TEXT("glb"), FString(), FString(), TEXT("../x")).Contains(TEXT("fileId must be")));
+		});
+
+		It("rejects a file id for the Unreal format, which never offers a choice", [this, ErrorFor, ListingId, RunningVersion]()
+		{
+			// The id is well formed, so only the format makes it wrong. Ignoring it would report a
+			// started install of something other than the file the user picked.
+			TestTrue(TEXT("names the argument"),
+				ErrorFor(ListingId, TEXT("unreal-engine"), RunningVersion, TEXT("asset_pack"), TEXT("3b1f0c9e2a8d4f6b9c7e1a2b3c4d5e6f"))
+					.Contains(TEXT("fileId does not apply to unreal-engine")));
+		});
+	});
+#else
+	Describe("Install without the Fab plugin", [this]()
+	{
+		It("reports the missing plugin rather than an argument error", [this]()
+		{
+			// The configuration this plugin exists to survive. With no Fab at build time there is
+			// nothing to validate arguments against, so the tool answers with the remedy the user
+			// has to act on - and does so for any arguments at all, including none.
+			const TStrongObjectPtr<UAsyncFunctionResultString> Result(
+				UFabToolset::InstallFabListing(FString(), FString()));
+
+			TestTrue(TEXT("names the plugin"),
+				Result.IsValid() && Result->Error.Contains(TEXT("Fab plugin")));
+		});
+	});
+#endif // WITH_FAB
+
+	Describe("Format routing", [this]()
+	{
+		It("installs the formats FabAssetInstaller has a workflow for", [this]()
+		{
+			for (const TCHAR* Format : { TEXT("unreal-engine"), TEXT("glb"), TEXT("gltf"), TEXT("fbx"), TEXT("converted-files"), TEXT("metahuman") })
+			{
+				TestTrue(Format, FabToolsetJson::IsInstallableFormat(Format));
+			}
+
+			TestFalse(TEXT("unity"), FabToolsetJson::IsInstallableFormat(TEXT("unity")));
+			TestFalse(TEXT("usd"), FabToolsetJson::IsInstallableFormat(TEXT("usd")));
+			TestFalse(TEXT("uefn"), FabToolsetJson::IsInstallableFormat(TEXT("uefn")));
+		});
+
+		It("routes Interchange files by their extension, including archives", [this]()
+		{
+			TestEqual(TEXT("glb"), FabToolsetJson::GetImportAssetType(TEXT("glb"), TEXT("Rock.glb")), TEXT("glb"));
+			TestEqual(TEXT("upper case"), FabToolsetJson::GetImportAssetType(TEXT("fbx"), TEXT("Rock.FBX")), TEXT("fbx"));
+			TestEqual(TEXT("archive keeps its format"), FabToolsetJson::GetImportAssetType(TEXT("fbx"), TEXT("Rock.zip")), TEXT("fbx"));
+			TestTrue(TEXT("rar is not taken"), FabToolsetJson::GetImportAssetType(TEXT("gltf"), TEXT("Rock.rar")).IsEmpty());
+		});
+
+		It("routes each converted file by what it is, and leaves out what the editor cannot read", [this]()
+		{
+			// converted-files has no workflow of its own; its files are whatever Fab converted to.
+			TestEqual(TEXT("glb"), FabToolsetJson::GetImportAssetType(TEXT("converted-files"), TEXT("x.glb")), TEXT("glb"));
+			TestEqual(TEXT("archive"), FabToolsetJson::GetImportAssetType(TEXT("converted-files"), TEXT("x.zip")), TEXT("gltf"));
+			TestTrue(TEXT("usdz"), FabToolsetJson::GetImportAssetType(TEXT("converted-files"), TEXT("x.usdz")).IsEmpty());
+			TestTrue(TEXT("obj"), FabToolsetJson::GetImportAssetType(TEXT("converted-files"), TEXT("x.obj")).IsEmpty());
+		});
+
+		It("routes a MetaHuman file to the MetaHuman import", [this]()
+		{
+			TestEqual(TEXT("metahuman"), FabToolsetJson::GetImportAssetType(TEXT("metahuman"), TEXT("Groom.mhpkg")), TEXT("metahuman"));
+		});
+
+		It("routes nothing for the Unreal format, which installs from a manifest", [this]()
+		{
+			TestTrue(TEXT("unreal"), FabToolsetJson::GetImportAssetType(TEXT("unreal-engine"), TEXT("Pack.manifest")).IsEmpty());
+		});
+	});
+
+#if WITH_FAB
+	Describe("Installability", [this]()
+	{
+		It("offers the Unreal format with the newest build the running engine can load", [this]()
+		{
+			const FabToolsetJson::FInstallability Latest =
+				FabToolsetJson::GetInstallability(MakeInstallableOwned(), MakeEngine(6, 0));
+			if (!TestEqual(TEXT("one option"), Latest.Options.Num(), 1))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("format"), Latest.Options[0].AssetFormat, TEXT("unreal-engine"));
+			TestEqual(TEXT("newest build"), Latest.Options[0].EngineVersion, TEXT("UE_5.6"));
+			TestEqual(TEXT("method"), Latest.Options[0].DistributionMethod, TEXT("asset_pack"));
+
+			// An editor between the two builds takes the one it can load, not the newest.
+			const FabToolsetJson::FInstallability Between =
+				FabToolsetJson::GetInstallability(MakeInstallableOwned(), MakeEngine(5, 5));
+			if (TestEqual(TEXT("one option"), Between.Options.Num(), 1))
+			{
+				TestEqual(TEXT("the build this editor can load"), Between.Options[0].EngineVersion, TEXT("UE_5.5"));
+			}
+		});
+
+		It("offers every installable format, and only those", [this]()
+		{
+			FFabOwnedListing Owned = MakeInstallableOwned();
+
+			FFabCatalogAssetFormat Gltf;
+			Gltf.Code = TEXT("gltf");
+			Owned.AssetFormats.Add(Gltf);
+
+			FFabCatalogAssetFormat MetaHuman;
+			MetaHuman.Code = TEXT("metahuman");
+			MetaHuman.EngineVersions = {TEXT("UE_5.6")};
+			Owned.AssetFormats.Add(MetaHuman);
+
+			FFabCatalogAssetFormat Unity;
+			Unity.Code = TEXT("unity");
+			Owned.AssetFormats.Add(Unity);
+
+			const FabToolsetJson::FInstallability Result = FabToolsetJson::GetInstallability(Owned, MakeEngine(6, 0));
+			if (!TestEqual(TEXT("three options"), Result.Options.Num(), 3))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("gltf"), Result.Options[1].AssetFormat, TEXT("gltf"));
+			TestTrue(TEXT("gltf needs no version"), Result.Options[1].EngineVersion.IsEmpty());
+			TestTrue(TEXT("gltf needs no method"), Result.Options[1].DistributionMethod.IsEmpty());
+			TestEqual(TEXT("metahuman"), Result.Options[2].AssetFormat, TEXT("metahuman"));
+			TestEqual(TEXT("metahuman build"), Result.Options[2].EngineVersion, TEXT("UE_5.6"));
+		});
+
+		It("offers MetaHuman without a version when Fab lists none", [this]()
+		{
+			FFabCatalogAssetFormat MetaHuman;
+			MetaHuman.Code = TEXT("metahuman");
+
+			FFabOwnedListing Owned = MakeUnityOnlyOwned();
+			Owned.AssetFormats = {MetaHuman};
+
+			const FabToolsetJson::FInstallability Result = FabToolsetJson::GetInstallability(Owned, MakeEngine(6, 0));
+			if (TestEqual(TEXT("one option"), Result.Options.Num(), 1))
+			{
+				TestTrue(TEXT("no version"), Result.Options[0].EngineVersion.IsEmpty());
+			}
+		});
+
+		It("still offers the other formats when every Unreal build is for a newer engine", [this]()
+		{
+			FFabOwnedListing Owned = MakeInstallableOwned();
+
+			FFabCatalogAssetFormat Glb;
+			Glb.Code = TEXT("glb");
+			Owned.AssetFormats.Add(Glb);
+
+			const FabToolsetJson::FInstallability Result = FabToolsetJson::GetInstallability(Owned, MakeEngine(5, 4));
+			if (TestEqual(TEXT("one option"), Result.Options.Num(), 1))
+			{
+				TestEqual(TEXT("glb only"), Result.Options[0].AssetFormat, TEXT("glb"));
+			}
+		});
+
+		It("offers a code plugin only with a build for the running engine", [this]()
+		{
+			// Compiled modules built for 5.6 do not load in 5.7, unlike content.
+			const FabToolsetJson::FInstallability Newer =
+				FabToolsetJson::GetInstallability(MakeOwnedWithDistributionMethod(TEXT("code_plugin")), MakeEngine(5, 7));
+			TestFalse(TEXT("not installable on a newer engine"), Newer.IsInstallable());
+			TestTrue(TEXT("says why"), Newer.Reason.Contains(TEXT("no build for this editor")));
+
+			const FabToolsetJson::FInstallability Exact =
+				FabToolsetJson::GetInstallability(MakeOwnedWithDistributionMethod(TEXT("code_plugin")), MakeEngine(5, 6));
+			if (TestEqual(TEXT("one option"), Exact.Options.Num(), 1))
+			{
+				TestEqual(TEXT("the matching build"), Exact.Options[0].EngineVersion, TEXT("UE_5.6"));
+			}
+		});
+
+		It("gives the Unreal reason when that was the only format", [this]()
+		{
+			const FabToolsetJson::FInstallability Newer =
+				FabToolsetJson::GetInstallability(MakeInstallableOwned(), MakeEngine(5, 4));
+			TestFalse(TEXT("not installable"), Newer.IsInstallable());
+			TestTrue(TEXT("says why"), Newer.Reason.Contains(TEXT("newer")));
+
+			const FabToolsetJson::FInstallability Engine =
+				FabToolsetJson::GetInstallability(MakeOwnedWithDistributionMethod(TEXT("engine")), MakeEngine(6, 0));
+			TestTrue(TEXT("engine installation"), Engine.Reason.Contains(TEXT("installation")));
+		});
+
+		It("says no version is readable rather than calling every build newer", [this]()
+		{
+			// The selection skips spellings it cannot read as well as builds that are too new. For a
+			// list it cannot read at all, "every build is newer" would be the opposite of the truth.
+			FFabOwnedListing Unreal = MakeInstallableOwned();
+			Unreal.AssetFormats[0].EngineVersions = {TEXT("UE_5.0EA")};
+
+			const FabToolsetJson::FInstallability UnrealResult = FabToolsetJson::GetInstallability(Unreal, MakeEngine(6, 0));
+			TestFalse(TEXT("not installable"), UnrealResult.IsInstallable());
+			TestTrue(TEXT("says none is readable"), UnrealResult.Reason.Contains(TEXT("no engine version this editor can read")));
+			TestFalse(TEXT("does not say newer"), UnrealResult.Reason.Contains(TEXT("newer")));
+
+			// MetaHuman can be requested without a version, so an unreadable list rules nothing out
+			// and the format is offered the way it is when Fab lists none.
+			FFabCatalogAssetFormat MetaHuman;
+			MetaHuman.Code = TEXT("metahuman");
+			MetaHuman.EngineVersions = {TEXT("UE_5.0EA")};
+
+			FFabOwnedListing MetaHumanOwned = MakeUnityOnlyOwned();
+			MetaHumanOwned.AssetFormats = {MetaHuman};
+
+			const FabToolsetJson::FInstallability MetaHumanResult = FabToolsetJson::GetInstallability(MetaHumanOwned, MakeEngine(6, 0));
+			if (TestEqual(TEXT("one option"), MetaHumanResult.Options.Num(), 1))
+			{
+				TestTrue(TEXT("no version"), MetaHumanResult.Options[0].EngineVersion.IsEmpty());
+			}
+		});
+
+		It("gives the MetaHuman reason when that was the only installable format", [this]()
+		{
+			// Skipped for its engine just as the Unreal format can be. Saying the listing has none of
+			// the installable formats would send the user looking for a format it does have.
+			FFabCatalogAssetFormat MetaHuman;
+			MetaHuman.Code = TEXT("metahuman");
+			MetaHuman.EngineVersions = {TEXT("UE_5.7")};
+
+			FFabOwnedListing Owned = MakeUnityOnlyOwned();
+			Owned.AssetFormats.Add(MetaHuman);
+
+			const FabToolsetJson::FInstallability Result = FabToolsetJson::GetInstallability(Owned, MakeEngine(5, 6));
+			TestFalse(TEXT("not installable"), Result.IsInstallable());
+			TestTrue(TEXT("names MetaHuman"), Result.Reason.Contains(TEXT("MetaHuman")));
+			TestTrue(TEXT("says why"), Result.Reason.Contains(TEXT("newer")));
+
+			// Listed first on purpose: the Unreal format's reason is kept whichever order they arrive in.
+			FFabOwnedListing Both = MakeInstallableOwned();
+			Both.AssetFormats.Insert(MetaHuman, 0);
+
+			const FabToolsetJson::FInstallability BothResult = FabToolsetJson::GetInstallability(Both, MakeEngine(5, 4));
+			TestTrue(TEXT("unreal reason kept"), BothResult.Reason.Contains(TEXT("Unreal Engine")));
+		});
+
+		It("gives a reason when none of the formats installs", [this]()
+		{
+			const FabToolsetJson::FInstallability Result =
+				FabToolsetJson::GetInstallability(MakeUnityOnlyOwned(), MakeEngine(6, 0));
+			TestFalse(TEXT("not installable"), Result.IsInstallable());
+			TestTrue(TEXT("names the formats that do"), Result.Reason.Contains(TEXT("metahuman")));
+		});
+
+		It("says a listing is no longer live rather than blaming its formats", [this]()
+		{
+			// Live responses carry exactly this: an owned entry whose listing is withdrawn, with no
+			// formats and no thumbnails.
+			FFabOwnedListing Owned = MakeUnityOnlyOwned();
+			Owned.AssetFormats.Reset();
+			Owned.bIsActiveInLive = false;
+
+			const FabToolsetJson::FInstallability Result = FabToolsetJson::GetInstallability(Owned, MakeEngine(6, 0));
+			TestTrue(TEXT("says why"), Result.Reason.Contains(TEXT("no longer live")));
+		});
+
+		It("gives a reason when Fab offers no download", [this]()
+		{
+			FFabOwnedListing Owned = MakeInstallableOwned();
+			Owned.bCanRequestDownloadUrl = false;
+
+			const FabToolsetJson::FInstallability Result = FabToolsetJson::GetInstallability(Owned, MakeEngine(6, 0));
+			TestFalse(TEXT("not installable"), Result.IsInstallable());
+			TestTrue(TEXT("says why"), Result.Reason.Contains(TEXT("download")));
+		});
+	});
+
+	Describe("Library results", [this]()
+	{
+		It("carries each option's arguments beside the listing id and title", [this]()
+		{
+			// The model cannot construct or guess these, so a result that drops one strands the
+			// asset: there is no other way back to it.
+			FFabOwnedListingPage Page;
+			Page.Listings.Add(MakeInstallableOwned());
+
+			const TSharedPtr<FJsonObject> Result =
+				FirstResultOf(FabToolsetJson::SerializeOwnedListingPage(TEXT("maple"), Page, MakeEngine(6, 0)));
+			if (!Result)
+			{
+				return;
+			}
+
+			TestEqual(TEXT("listingId"), Result->GetStringField(TEXT("listingId")), TEXT("ac91908b-5c8b-4073-b4e0-d60c18798125"));
+			TestEqual(TEXT("title"), Result->GetStringField(TEXT("title")), TEXT("Norway Maple"));
+			TestTrue(TEXT("installable"), Result->GetBoolField(TEXT("installable")));
+			TestTrue(TEXT("owned"), Result->GetBoolField(TEXT("owned")));
+
+			const TArray<TSharedPtr<FJsonValue>>* Options = nullptr;
+			if (!Result->TryGetArrayField(TEXT("installOptions"), Options))
+			{
+				AddError(TEXT("installOptions missing."));
+				return;
+			}
+
+			// TestEqual has already reported a wrong count, so the array is not called missing too.
+			if (!TestEqual(TEXT("one option"), Options->Num(), 1))
+			{
+				return;
+			}
+
+			const TSharedPtr<FJsonObject> Option = (*Options)[0]->AsObject();
+			TestEqual(TEXT("assetFormat"), Option->GetStringField(TEXT("assetFormat")), TEXT("unreal-engine"));
+			TestEqual(TEXT("engineVersion"), Option->GetStringField(TEXT("engineVersion")), TEXT("UE_5.6"));
+			TestEqual(TEXT("distributionMethod"), Option->GetStringField(TEXT("distributionMethod")), TEXT("asset_pack"));
+			TestFalse(TEXT("no reason beside options"), Result->HasField(TEXT("notInstallableReason")));
+		});
+
+		It("leaves out the fields a format does not take", [this]()
+		{
+			// An empty engineVersion on a glb option would be passed straight back.
+			FFabCatalogAssetFormat Glb;
+			Glb.Code = TEXT("glb");
+
+			FFabOwnedListing Owned = MakeUnityOnlyOwned();
+			Owned.AssetFormats = {Glb};
+
+			FFabOwnedListingPage Page;
+			Page.Listings.Add(Owned);
+
+			const TSharedPtr<FJsonObject> Result =
+				FirstResultOf(FabToolsetJson::SerializeOwnedListingPage(FString(), Page, MakeEngine(6, 0)));
+			if (!Result)
+			{
+				// FirstResultOf has already reported why.
+				return;
+			}
+
+			const TArray<TSharedPtr<FJsonValue>>* Options = nullptr;
+			if (!Result->TryGetArrayField(TEXT("installOptions"), Options) || Options->IsEmpty())
+			{
+				AddError(TEXT("installOptions missing."));
+				return;
+			}
+
+			const TSharedPtr<FJsonObject> Option = (*Options)[0]->AsObject();
+			TestFalse(TEXT("no engineVersion"), Option->HasField(TEXT("engineVersion")));
+			TestFalse(TEXT("no distributionMethod"), Option->HasField(TEXT("distributionMethod")));
+		});
+
+		It("gives a reason and no options when a result does not install", [this]()
+		{
+			FFabOwnedListingPage Page;
+			Page.Listings.Add(MakeUnityOnlyOwned());
+
+			const TSharedPtr<FJsonObject> Result =
+				FirstResultOf(FabToolsetJson::SerializeOwnedListingPage(FString(), Page, MakeEngine(6, 0)));
+			if (!Result)
+			{
+				return;
+			}
+
+			TestFalse(TEXT("not installable"), Result->GetBoolField(TEXT("installable")));
+			TestFalse(TEXT("reason given"), Result->GetStringField(TEXT("notInstallableReason")).IsEmpty());
+			TestFalse(TEXT("no installOptions"), Result->HasField(TEXT("installOptions")));
+		});
+
+		It("carries no total, and routes the caller to install", [this]()
+		{
+			// The endpoint reports no count, so any number in the payload would be one a caller
+			// could repeat to the user as the size of their library.
+			FFabOwnedListingPage Page;
+			Page.Listings.Add(MakeInstallableOwned());
+			Page.Listings.Add(MakeUnityOnlyOwned());
+
+			const TSharedPtr<FJsonObject> Root =
+				ParseObject(FabToolsetJson::SerializeOwnedListingPage(TEXT("maple"), Page, MakeEngine(6, 0)));
+			if (!Root)
+			{
+				AddError(TEXT("The serialized page was not readable JSON."));
+				return;
+			}
+
+			TestEqual(TEXT("query and results only"), Root->Values.Num(), 2);
+			TestEqual(TEXT("results"), Root->GetArrayField(TEXT("results")).Num(), 2);
+		});
+	});
+
+	Describe("Catalog results", [this]()
+	{
+		It("says which of a listing's formats this editor can install", [this]()
+		{
+			FFabCatalogAssetFormat Unreal;
+			Unreal.Code = TEXT("unreal-engine");
+			Unreal.EngineVersions = {TEXT("UE_5.6")};
+			Unreal.DistributionMethod = TEXT("asset_pack");
+
+			FFabCatalogAssetFormat Unity;
+			Unity.Code = TEXT("unity");
+
+			FFabCatalogAssetFormat Fbx;
+			Fbx.Code = TEXT("fbx");
+
+			FFabCatalogListing Listing;
+			Listing.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+			Listing.Title = TEXT("Medieval Village Pack");
+			Listing.AssetFormats = {Unreal, Unity, Fbx};
+
+			FFabCatalogPage Page;
+			Page.Listings.Add(Listing);
+
+			const TSharedPtr<FJsonObject> Result =
+				FirstResultOf(FabToolsetJson::SerializeCatalogPage(FString(), Page, MakeEngine(6, 0)));
+			const TArray<TSharedPtr<FJsonValue>>* Installable = nullptr;
+			if (!Result || !Result->TryGetArrayField(TEXT("installableFormats"), Installable))
+			{
+				AddError(TEXT("installableFormats missing."));
+				return;
+			}
+
+			TArray<FString> Codes;
+			for (const TSharedPtr<FJsonValue>& Value : *Installable)
+			{
+				Codes.Add(Value->AsString());
+			}
+
+			TestEqual(TEXT("two of three"), Codes.Num(), 2);
+			TestTrue(TEXT("unreal"), Codes.Contains(TEXT("unreal-engine")));
+			TestTrue(TEXT("fbx"), Codes.Contains(TEXT("fbx")));
+		});
+
+		It("states an empty list rather than leaving the field out", [this]()
+		{
+			// "None of these installs" is the answer a caller is looking for.
+			FFabCatalogAssetFormat Unity;
+			Unity.Code = TEXT("unity");
+
+			FFabCatalogListing Listing;
+			Listing.Uid = TEXT("77ee88ff-9900-4122-8334-455667788990");
+			Listing.AssetFormats = {Unity};
+
+			FFabCatalogPage Page;
+			Page.Listings.Add(Listing);
+
+			const TSharedPtr<FJsonObject> Result =
+				FirstResultOf(FabToolsetJson::SerializeCatalogPage(FString(), Page, MakeEngine(6, 0)));
+			const TArray<TSharedPtr<FJsonValue>>* Installable = nullptr;
+			TestTrue(TEXT("present"), Result && Result->TryGetArrayField(TEXT("installableFormats"), Installable));
+			TestTrue(TEXT("empty"), Installable && Installable->IsEmpty());
+		});
+	});
+
+	Describe("Install results", [this]()
+	{
+		It("reports a started download rather than a finished install", [this]()
+		{
+			// The workflow reports nothing back once the download is handed over. A status of
+			// "installed" would be relayed to the user as fact minutes before it is true.
+			const TSharedPtr<FJsonObject> Root = ParseObject(
+				FabToolsetJson::SerializeInstallStarted(
+					TEXT("ac91908b-5c8b-4073-b4e0-d60c18798125"), TEXT("unreal-engine"), TEXT("UE_5.6"), TEXT("Norway Maple"),
+					FabToolsetJson::EFabInstallKind::Content));
+			if (!Root)
+			{
+				AddError(TEXT("The install result was not readable JSON."));
+				return;
+			}
+
+			TestEqual(TEXT("status"), Root->GetStringField(TEXT("status")), TEXT("handed-to-editor"));
+			TestEqual(TEXT("listingId"), Root->GetStringField(TEXT("listingId")), TEXT("ac91908b-5c8b-4073-b4e0-d60c18798125"));
+			TestEqual(TEXT("assetFormat"), Root->GetStringField(TEXT("assetFormat")), TEXT("unreal-engine"));
+			TestEqual(TEXT("engineVersion"), Root->GetStringField(TEXT("engineVersion")), TEXT("UE_5.6"));
+			TestEqual(TEXT("title"), Root->GetStringField(TEXT("title")), TEXT("Norway Maple"));
+			TestEqual(TEXT("kind"), Root->GetStringField(TEXT("kind")), TEXT("content"));
+			TestFalse(TEXT("no url field"), Root->HasField(TEXT("downloadUrl")));
+		});
+
+		It("omits the engine version for a format that has none", [this]()
+		{
+			const TSharedPtr<FJsonObject> Root = ParseObject(
+				FabToolsetJson::SerializeInstallStarted(
+					TEXT("ac91908b-5c8b-4073-b4e0-d60c18798125"), TEXT("glb"), FString(), TEXT("Norway Maple"),
+					FabToolsetJson::EFabInstallKind::Content));
+			if (!Root)
+			{
+				AddError(TEXT("The install result was not readable JSON."));
+				return;
+			}
+
+			TestEqual(TEXT("assetFormat"), Root->GetStringField(TEXT("assetFormat")), TEXT("glb"));
+			TestFalse(TEXT("no engineVersion"), Root->HasField(TEXT("engineVersion")));
+		});
+
+		It("says a plugin install needs a restart", [this]()
+		{
+			// A plugin download finishes and then stops. Reported the same way as content, the
+			// caller would tell the user to wait for something that never arrives.
+			const TSharedPtr<FJsonObject> Root = ParseObject(
+				FabToolsetJson::SerializeInstallStarted(
+					TEXT("ac91908b-5c8b-4073-b4e0-d60c18798125"), TEXT("unreal-engine"), TEXT("UE_5.6"), TEXT("Voxel Plugin"),
+					FabToolsetJson::EFabInstallKind::Plugin));
+			if (!Root)
+			{
+				AddError(TEXT("The install result was not readable JSON."));
+				return;
+			}
+
+			TestEqual(TEXT("kind"), Root->GetStringField(TEXT("kind")), TEXT("plugin"));
+			TestTrue(TEXT("message names the restart"),
+				Root->GetStringField(TEXT("message")).Contains(TEXT("restart")));
+			TestTrue(TEXT("message says it is not usable yet"),
+				Root->GetStringField(TEXT("message")).Contains(TEXT("not usable yet")));
+		});
+
+		It("distinguishes an install that was already running", [this]()
+		{
+			// InstallAsset drops a duplicate with only a log line, so this case has to be visible
+			// in the result. "The download has started" would describe a call that did nothing.
+			const TSharedPtr<FJsonObject> Root = ParseObject(
+				FabToolsetJson::SerializeInstallAlreadyRunning(
+					TEXT("ac91908b-5c8b-4073-b4e0-d60c18798125"), TEXT("gltf"), TEXT("Norway Maple")));
+			if (!Root)
+			{
+				AddError(TEXT("The install result was not readable JSON."));
+				return;
+			}
+
+			TestEqual(TEXT("status"), Root->GetStringField(TEXT("status")), TEXT("already-in-progress"));
+			TestEqual(TEXT("assetFormat"), Root->GetStringField(TEXT("assetFormat")), TEXT("gltf"));
+			TestTrue(TEXT("message says nothing was started"),
+				Root->GetStringField(TEXT("message")).Contains(TEXT("Nothing new was started")));
+		});
+
+		It("hands a choice of files back without starting anything", [this]()
+		{
+			FFabResolvedDownload Low;
+			Low.Kind = EFabDownloadKind::File;
+			Low.ArtifactId = TEXT("3b1f0c9e2a8d4f6b9c7e1a2b3c4d5e6f");
+			Low.FileName = TEXT("Rock_Low.glb");
+			Low.DownloadUrl = TEXT("https://cdn.example/files/Rock_Low.glb?sig=1");
+
+			FFabResolvedDownload High = Low;
+			High.ArtifactId = TEXT("9a7e5d3c1b0f4e2d8c6a4b2e0f1d3c5a");
+			High.FileName = TEXT("Rock_High.glb");
+			High.DownloadUrl = TEXT("https://cdn.example/files/Rock_High.glb?sig=2");
+
+			const FString Serialized = FabToolsetJson::SerializeChooseFile(
+				TEXT("ac91908b-5c8b-4073-b4e0-d60c18798125"), TEXT("glb"), TEXT("Rock"), {Low, High});
+			const TSharedPtr<FJsonObject> Root = ParseObject(Serialized);
+			if (!Root)
+			{
+				AddError(TEXT("The choose-file result was not readable JSON."));
+				return;
+			}
+
+			TestEqual(TEXT("status"), Root->GetStringField(TEXT("status")), TEXT("choose-file"));
+			TestTrue(TEXT("message names the argument to pass back"),
+				Root->GetStringField(TEXT("message")).Contains(TEXT("fileId")));
+
+			const TArray<TSharedPtr<FJsonValue>>& Files = Root->GetArrayField(TEXT("files"));
+			if (TestEqual(TEXT("both files"), Files.Num(), 2))
+			{
+				TestEqual(TEXT("fileId"), Files[1]->AsObject()->GetStringField(TEXT("fileId")), TEXT("9a7e5d3c1b0f4e2d8c6a4b2e0f1d3c5a"));
+				TestEqual(TEXT("fileName"), Files[1]->AsObject()->GetStringField(TEXT("fileName")), TEXT("Rock_High.glb"));
+			}
+
+			// The urls are signed and expire in minutes; in a tool result they would outlive their use.
+			TestFalse(TEXT("no signed url anywhere"), Serialized.Contains(TEXT("sig=")));
+		});
+
+		It("refuses a choice of files whose ids cannot be passed back", [this]()
+		{
+			// The choice is answered with a fileId. A file without one, with one install_fab_listing
+			// rejects, or with the same one as another leaves the caller no answer that works.
+			FFabResolvedDownload Low;
+			Low.Kind = EFabDownloadKind::File;
+			Low.ArtifactId = TEXT("3b1f0c9e2a8d4f6b9c7e1a2b3c4d5e6f");
+			Low.FileName = TEXT("Rock_Low.glb");
+
+			FFabResolvedDownload High = Low;
+			High.ArtifactId = TEXT("9a7e5d3c1b0f4e2d8c6a4b2e0f1d3c5a");
+			High.FileName = TEXT("Rock_High.glb");
+
+			TestTrue(TEXT("distinct ids"), FabToolsetJson::HasDistinctFileIds({Low, High}));
+
+			FFabResolvedDownload Unnamed = High;
+			Unnamed.ArtifactId.Reset();
+			TestFalse(TEXT("missing id"), FabToolsetJson::HasDistinctFileIds({Low, Unnamed}));
+
+			FFabResolvedDownload Unsafe = High;
+			Unsafe.ArtifactId = TEXT("files/high");
+			TestFalse(TEXT("unsafe id"), FabToolsetJson::HasDistinctFileIds({Low, Unsafe}));
+
+			// install_fab_listing matches a fileId without case, so these two are the same answer.
+			FFabResolvedDownload Repeated = High;
+			Repeated.ArtifactId = Low.ArtifactId.ToUpper();
+			TestFalse(TEXT("same id in another case"), FabToolsetJson::HasDistinctFileIds({Low, Repeated}));
+		});
+	});
+
+	Describe("Listing detail", [this]()
+	{
+		It("keeps a surrogate pair whole where a description is cut without a space", [this]()
+		{
+			// Text with no space near the limit keeps the hard cut, and the first half of a pair alone
+			// is not a character. The limit is read back from a description that has to be cut rather
+			// than repeated here.
+			FFabListingDetail Probe;
+			Probe.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+			Probe.Description = FString::ChrN(4000, TEXT('a'));
+			const TSharedPtr<FJsonObject> ProbeRoot = ParseObject(FabToolsetJson::SerializeListingDetail(Probe));
+			if (!ProbeRoot)
+			{
+				AddError(TEXT("The listing detail was not readable JSON."));
+				return;
+			}
+			const int32 Limit = ProbeRoot->GetStringField(TEXT("description")).Len();
+
+			FString Pair;
+			Pair.AppendChar(static_cast<TCHAR>(0xD83D));
+			Pair.AppendChar(static_cast<TCHAR>(0xDE00));
+
+			FFabListingDetail Detail = Probe;
+			Detail.Description = FString::ChrN(Limit - 1, TEXT('a')) + Pair + FString::ChrN(100, TEXT('a'));
+
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+			if (!Root)
+			{
+				AddError(TEXT("The listing detail was not readable JSON."));
+				return;
+			}
+
+			TestEqual(TEXT("pair dropped when only half fits"),
+				Root->GetStringField(TEXT("description")), FString::ChrN(Limit - 1, TEXT('a')));
+			TestTrue(TEXT("marked as cut"), Root->GetBoolField(TEXT("descriptionTruncated")));
+		});
+
+		It("quotes a price only with its currency", [this]()
+		{
+			// Listing detail localises and names the currency only when it knows it. A number without
+			// one cannot be quoted correctly, so neither field goes out.
+			FFabListingDetail Detail;
+			Detail.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+			Detail.StartingPrice = 4.99;
+
+			const TSharedPtr<FJsonObject> Unstated = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+			if (!Unstated)
+			{
+				AddError(TEXT("The listing detail was not readable JSON."));
+				return;
+			}
+
+			TestFalse(TEXT("no price without a currency"), Unstated->HasField(TEXT("startingPrice")));
+			TestFalse(TEXT("no currency either"), Unstated->HasField(TEXT("priceCurrency")));
+
+			Detail.PriceCurrency = TEXT("EUR");
+			const TSharedPtr<FJsonObject> Stated = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+			if (!Stated)
+			{
+				AddError(TEXT("The listing detail was not readable JSON."));
+				return;
+			}
+
+			TestTrue(TEXT("price"), Stated->HasField(TEXT("startingPrice")));
+			TestEqual(TEXT("currency"), Stated->GetStringField(TEXT("priceCurrency")), TEXT("EUR"));
+		});
+	});
+
+	Describe("Sign-in results", [this]()
+	{
+		It("reports an opened browser rather than a signed-in user", [this]()
+		{
+			// Sign-in finishes outside the editor and cannot be confirmed from here.
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeSignInStarted());
+			if (!Root)
+			{
+				AddError(TEXT("The sign-in result was not readable JSON."));
+				return;
+			}
+
+			TestEqual(TEXT("status"), Root->GetStringField(TEXT("status")), TEXT("browser-opened"));
+			TestTrue(TEXT("message names the follow-up call"),
+				Root->GetStringField(TEXT("message")).Contains(TEXT("search_fab_my_library")));
+		});
+	});
+#endif // WITH_FAB
+}
+
+#endif  // WITH_DEV_AUTOMATION_TESTS

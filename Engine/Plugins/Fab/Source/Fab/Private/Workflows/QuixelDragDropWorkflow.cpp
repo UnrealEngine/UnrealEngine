@@ -50,6 +50,7 @@ void FQuixelDragDropWorkflow::Execute()
 	else
 	{
 		FAB_LOG_ERROR("Listing type not supported: %ls", *ListingType);
+		CancelWorkflow();
 		return;
 	}
 
@@ -97,6 +98,7 @@ void FQuixelDragDropWorkflow::Execute()
 	UFabBrowserApi* FabBrowserApi = WeakApi.Get();
 	if (!FabBrowserApi)
 	{
+		CancelWorkflow();
 		return;
 	}
 

@@ -108,29 +108,113 @@ using IEOSPlatformHandlePtr = TSharedPtr<class IEOSPlatformHandle>;
 namespace FabAuthentication
 {
 	inline IEOSPlatformHandlePtr PlatformHandle;
-	inline EOS_HAuth AuthHandle;
-	inline EOS_EpicAccountId EpicAccountId;
 
 	void Init();
 	void Shutdown();
 
 	bool LoginUsingExchangeCode(FString ExchangeCode);
-	bool LoginUsingRefreshToken(FString RefreshToken);
 	bool LoginUsingAccountPortal();
 	bool LoginUsingPersist();
+
+	/**
+	* Whether an Epic account is signed in through EOS.
+	*
+	* Says nothing about whether a Fab API request can be authenticated: a CustomAuthToken needs no
+	* EOS session. To decide that, call GetApiAuthTokenForUrl() with the request's url and check for
+	* an empty result.
+	*/
+	bool IsLoggedIn();
+
+	/** The platform's first signed-in Epic account, or null when nothing is signed in. */
+	EOS_EpicAccountId GetLoggedInAccountId();
+
+	/** The current EOS platform's auth interface, or null when there is no platform. */
+	EOS_HAuth GetAuthInterface();
+
+	/**
+	* Whether the EOS platform exists, which every way of signing in needs.
+	*
+	* False when the module skipped EOS at startup - Emporium editors and commandlets - or the
+	* platform could not be created. No sign-in can succeed then, so a caller should report Fab
+	* sign-in as unavailable rather than ask the user to sign in.
+	*/
+	bool IsInitialized();
+
+	/**
+	* Whether this editor signs in to Fab at all: Init() has run and Shutdown() has not.
+	*
+	* Unlike IsInitialized(), true when Init() ran but could not create the platform. That tells a
+	* failed platform, which another Init() may fix, from an editor that skips EOS on purpose -
+	* Emporium editors and commandlets.
+	*/
+	bool IsSignInEnabled();
+
+	/**
+	* Whether a CustomAuthToken is configured in Fab settings.
+	*
+	* When one is, GetApiAuthToken() sends it in place of the EOS token, so a Fab API request needs
+	* no EOS session at all.
+	*/
+	bool HasCustomAuthToken();
+
+	/**
+	* Ensures a session exists, then invokes OnReady with the outcome.
+	*
+	* Nothing logs in at editor startup: the sign-in is attempted here, on first use, so that
+	* editor sessions which never touch Fab never authenticate. Already signed in means OnReady
+	* runs immediately; otherwise a silent persistent-credential login is attempted first, and
+	* OnReady runs when that settles.
+	*
+	* OnReady is invoked exactly once, on the game thread, including on timeout - a caller waiting on
+	* it is never left hanging while the module runs. Overlapping callers share one silent login rather than
+	* starting one each, and only that login's own outcome, a success from any login, the caller's
+	* own timeout or a platform change (Init()) settles them. Shutdown() drops them without a call.
+	*
+	* A false outcome means no session could be set up silently. It has three causes, with different
+	* remedies: no EOS platform (check IsInitialized() - no sign-in can succeed then), a silent login
+	* that is still running when the timeout fires (a retry may succeed), or no stored credential
+	* (only LoginUsingAccountPortal() can recover, through a browser the user must complete).
+	*/
+	void EnsureLoggedIn(TFunction<void(bool /*bSuccess*/)> OnReady);
 
 	FString GetAuthToken();
 	FString GetRefreshToken();
 
 	/**
-	* Deletes any locally stored persistent auth credentials for the currently logged in user of the local device.
+	* The bearer to send on a Fab API request: the configured CustomAuthToken when one is set,
+	* otherwise the EOS token.
+	*
+	* Use this rather than GetAuthToken() for anything issuing HTTP to Fab. CustomAuthToken exists to
+	* bypass EOS against a local or dev Fab, where the EOS identity is not one that backend
+	* recognises; a client that reads GetAuthToken() directly sends an EOS token there instead and
+	* falls back to anonymous, which is survivable for catalog reads and fatal for anything scoped to
+	* the signed-in user.
 	*/
-	void DeletePersistentAuth();
+	FString GetApiAuthToken();
 
 	/**
-	* Utility for printing auth token info
+	* Whether GetApiAuthTokenForUrl() would give a token for this url: always with a CustomAuthToken,
+	* and only for https otherwise, because the EOS token is the user's own Epic credential.
 	*/
-	void PrintAuthToken(const EOS_Auth_Token* InAuthToken);
+	bool CanSendAuthTokenTo(const FString& Url);
+
+	/**
+	* The bearer for a Fab API request to this url, or empty when none may be sent there.
+	*
+	* Use this rather than GetApiAuthToken() for a request this module issues itself. A CustomUrl can
+	* be plain http, and only a CustomAuthToken - never the EOS token - is sent to one.
+	*/
+	FString GetApiAuthTokenForUrl(const FString& Url);
+
+	/**
+	* Signs out, then deletes any locally stored persistent auth credentials on this device.
+	*
+	* Both steps are asynchronous and run on the current platform, which this keeps alive until they
+	* have finished. Init() may therefore replace the platform straight after this call. The
+	* credential is deleted even when nobody is signed in or the logout fails, because it is what
+	* outlives the session.
+	*/
+	void DeletePersistentAuth();
 
 	/** Called when successfully logged in */
 	void LoggedIn();

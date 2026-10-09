@@ -50,27 +50,45 @@ static FAutoConsoleCommand ConsoleCmd_FabSetEnvironment(
 			return;
 		}
 		
-		const FString Environment = Args[0];
-		UFabSettings* FabSettings = GetMutableDefault<UFabSettings>();
-		if (Environment == "prod")
+		const FString& Environment = Args[0];
+		EFabEnvironment NewEnvironment = EFabEnvironment::Prod;
+		if (Environment.Equals(TEXT("prod"), ESearchCase::IgnoreCase))
 		{
-			FabSettings->Environment = EFabEnvironment::Prod;
+			NewEnvironment = EFabEnvironment::Prod;
 		}
-		else if (Environment == "gamedev")
+		else if (Environment.Equals(TEXT("gamedev"), ESearchCase::IgnoreCase))
 		{
-			FabSettings->Environment = EFabEnvironment::Gamedev;
+			NewEnvironment = EFabEnvironment::Gamedev;
 		}
-		else if (Environment == "test")
+		else if (Environment.Equals(TEXT("test"), ESearchCase::IgnoreCase))
 		{
-			FabSettings->Environment = EFabEnvironment::Test;
+			NewEnvironment = EFabEnvironment::Test;
 		}
-		else if (Environment == "custom-url")
+		else if (Environment.Equals(TEXT("custom-url"), ESearchCase::IgnoreCase))
 		{
-			FabSettings->Environment = EFabEnvironment::CustomUrl;
+			NewEnvironment = EFabEnvironment::CustomUrl;
+		}
+		else
+		{
+			// Rejected before anything changes: switching signs the user out, which a typo must not do.
+			FAB_LOG_ERROR("Unknown Fab environment '%ls'. Use prod, gamedev, test or custom-url.", *Environment);
+			return;
 		}
 
-		FabAuthentication::DeletePersistentAuth();
-		FabSettings->SaveConfig();
+		if (!GetMutableDefault<UFabSettings>()->SetEnvironment(NewEnvironment))
+		{
+			FAB_LOG("Fab is already using the %ls environment.", *Environment);
+			return;
+		}
+
+		// Without an EOS platform there is nothing to sign in to, so asking for a sign-in would mislead.
+		if (!FabAuthentication::IsInitialized())
+		{
+			FAB_LOG("Fab environment set to %ls. Requests now go to it, but sign-in is not available in this editor.", *Environment);
+			return;
+		}
+
+		FAB_LOG("Fab environment switched to %ls. Sign in again to use it.", *Environment);
 	})
 );
 

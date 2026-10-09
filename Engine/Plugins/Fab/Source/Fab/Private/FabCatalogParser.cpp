@@ -1,0 +1,743 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "FabCatalogParser.h"
+
+#include "Dom/JsonObject.h"
+#include "GenericPlatform/GenericPlatformHttp.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+#include <initializer_list>
+
+namespace
+{
+	FString GetStringField(const TSharedRef<FJsonObject>& Json, const FString& Field)
+	{
+		FString Value;
+		Json->TryGetStringField(Field, Value);
+		return Value;
+	}
+
+	bool GetBoolField(const TSharedRef<FJsonObject>& Json, const FString& Field)
+	{
+		bool bValue = false;
+		Json->TryGetBoolField(Field, bValue);
+		return bValue;
+	}
+
+	double GetNumberField(const TSharedRef<FJsonObject>& Json, const FString& Field)
+	{
+		double Value = 0.0;
+		Json->TryGetNumberField(Field, Value);
+		return Value;
+	}
+
+	/**
+	 * A count or a pixel size, which no response reports as negative or fractional.
+	 *
+	 * Clamped before the cast, because converting a double outside the range of int32 is undefined
+	 * and the value comes from a body this client does not control. NaN fails the first comparison
+	 * and lands on 0 with the negatives.
+	 */
+	int32 GetCountField(const TSharedRef<FJsonObject>& Json, const FString& Field)
+	{
+		const double Value = GetNumberField(Json, Field);
+		if (!(Value > 0.0))
+		{
+			return 0;
+		}
+
+		return Value >= static_cast<double>(MAX_int32) ? MAX_int32 : static_cast<int32>(Value);
+	}
+
+	/** The named object field, or null when it is absent or is not an object. */
+	TSharedPtr<FJsonObject> GetObjectField(const TSharedRef<FJsonObject>& Json, const FString& Field)
+	{
+		const TSharedPtr<FJsonObject>* Object = nullptr;
+		if (Json->TryGetObjectField(Field, Object) && Object != nullptr)
+		{
+			return *Object;
+		}
+
+		return nullptr;
+	}
+
+	/** The first of several field names that is present and non-empty, or empty when none is. */
+	FString GetFirstStringField(const TSharedPtr<FJsonObject>& Json, std::initializer_list<const TCHAR*> Fields)
+	{
+		if (!Json.IsValid())
+		{
+			return FString();
+		}
+
+		for (const TCHAR* Field : Fields)
+		{
+			FString Value;
+			if (Json->TryGetStringField(Field, Value) && !Value.IsEmpty())
+			{
+				return Value;
+			}
+		}
+
+		return FString();
+	}
+
+	/** Every string in the named array field, skipping entries that are not strings. */
+	TArray<FString> GetStringArrayField(const TSharedRef<FJsonObject>& Json, const FString& Field)
+	{
+		TArray<FString> Values;
+
+		const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
+		if (!Json->TryGetArrayField(Field, Array) || Array == nullptr)
+		{
+			return Values;
+		}
+
+		for (const TSharedPtr<FJsonValue>& Element : *Array)
+		{
+			if (!Element.IsValid())
+			{
+				continue;
+			}
+
+			// Taxonomy arrays carry {name, slug, uid} objects, and version arrays bare strings. Both
+			// read as a list of names to a caller, so both are accepted here.
+			FString Value;
+			if (Element->TryGetString(Value))
+			{
+				Values.Add(Value);
+				continue;
+			}
+
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			if (Element->TryGetObject(Object) && Object != nullptr)
+			{
+				const FString Name = GetFirstStringField(*Object, { TEXT("name"), TEXT("slug"), TEXT("path") });
+				if (!Name.IsEmpty())
+				{
+					Values.Add(Name);
+				}
+			}
+		}
+
+		return Values;
+	}
+
+	/**
+	 * Flattens a thumbnails array into urls with dimensions.
+	 *
+	 * Each entry is a media object wrapping an images array of sizes. An entry with no images array
+	 * is read for a url of its own instead, because a thumbnail that silently fails to parse leaves a
+	 * result looking complete while showing nothing.
+	 */
+	TArray<FFabCatalogThumbnail> ParseThumbnails(const TSharedRef<FJsonObject>& Json)
+	{
+		TArray<FFabCatalogThumbnail> Thumbnails;
+
+		const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
+		if (!Json->TryGetArrayField(TEXT("thumbnails"), Array) || Array == nullptr)
+		{
+			return Thumbnails;
+		}
+
+		auto AddThumbnail = [&Thumbnails](const TSharedPtr<FJsonObject>& Entry)
+		{
+			const FString Url = GetFirstStringField(Entry, { TEXT("url"), TEXT("mediaUrl") });
+			if (Url.IsEmpty())
+			{
+				return;
+			}
+
+			FFabCatalogThumbnail Thumbnail;
+			Thumbnail.Url = Url;
+			Thumbnail.Width = GetCountField(Entry.ToSharedRef(), TEXT("width"));
+			Thumbnail.Height = GetCountField(Entry.ToSharedRef(), TEXT("height"));
+			Thumbnails.Add(MoveTemp(Thumbnail));
+		};
+
+		for (const TSharedPtr<FJsonValue>& Element : *Array)
+		{
+			const TSharedPtr<FJsonObject>* Entry = nullptr;
+			if (!Element.IsValid() || !Element->TryGetObject(Entry) || Entry == nullptr)
+			{
+				continue;
+			}
+
+			const TArray<TSharedPtr<FJsonValue>>* Images = nullptr;
+			if ((*Entry)->TryGetArrayField(TEXT("images"), Images) && Images != nullptr)
+			{
+				for (const TSharedPtr<FJsonValue>& Image : *Images)
+				{
+					const TSharedPtr<FJsonObject>* ImageObject = nullptr;
+					if (Image.IsValid() && Image->TryGetObject(ImageObject) && ImageObject != nullptr)
+					{
+						AddThumbnail(*ImageObject);
+					}
+				}
+
+				continue;
+			}
+
+			AddThumbnail(*Entry);
+		}
+
+		return Thumbnails;
+	}
+
+	/** Reads a ratings object into its average and count. */
+	void ParseRatings(const TSharedRef<FJsonObject>& Json, double& OutAverage, int32& OutCount)
+	{
+		const TSharedPtr<FJsonObject> Ratings = GetObjectField(Json, TEXT("ratings"));
+		if (!Ratings.IsValid())
+		{
+			return;
+		}
+
+		OutAverage = GetNumberField(Ratings.ToSharedRef(), TEXT("averageRating"));
+		OutCount = GetCountField(Ratings.ToSharedRef(), TEXT("total"));
+	}
+
+	/**
+	 * Reads a startingPrice object into its amount and currency.
+	 *
+	 * The amount is in whole units of the currency, as reported - 4.99, not 499. Search quotes USD
+	 * for everyone and states no currency, while listing detail localises and names it, so the
+	 * currency is read when the response states one and defaulted by the caller when it does not.
+	 */
+	void ParsePrice(const TSharedRef<FJsonObject>& Json, double& OutPrice, FString& OutCurrency)
+	{
+		const TSharedPtr<FJsonObject> Price = GetObjectField(Json, TEXT("startingPrice"));
+		if (!Price.IsValid())
+		{
+			return;
+		}
+
+		OutPrice = GetNumberField(Price.ToSharedRef(), TEXT("price"));
+
+		const FString Currency = GetStringField(Price.ToSharedRef(), TEXT("currencyCode"));
+		if (!Currency.IsEmpty())
+		{
+			OutCurrency = Currency;
+		}
+	}
+
+	/** The seller's display name. A listing nests it under user, a library entry's listing under publisher. */
+	FString ParseSellerName(const TSharedRef<FJsonObject>& Json)
+	{
+		static const TCHAR* const Containers[] = { TEXT("user"), TEXT("publisher") };
+
+		for (const TCHAR* Container : Containers)
+		{
+			const FString Name = GetFirstStringField(GetObjectField(Json, Container), { TEXT("sellerName") });
+			if (!Name.IsEmpty())
+			{
+				return Name;
+			}
+		}
+
+		return FString();
+	}
+
+	FString ParseCategoryName(const TSharedRef<FJsonObject>& Json)
+	{
+		return GetFirstStringField(GetObjectField(Json, TEXT("category")), { TEXT("name"), TEXT("path"), TEXT("slug") });
+	}
+
+	/** Parses the results array of a shared envelope, or reports why it could not be read. */
+	bool ParseEnvelope(
+		const FString& ResponseJson,
+		TSharedPtr<FJsonObject>& OutEnvelope,
+		const TArray<TSharedPtr<FJsonValue>>*& OutResults,
+		FString& OutError)
+	{
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseJson);
+		if (!FJsonSerializer::Deserialize(Reader, OutEnvelope) || !OutEnvelope.IsValid())
+		{
+			OutError = TEXT("Fab returned a response that could not be read as JSON.");
+			return false;
+		}
+
+		if (!OutEnvelope->TryGetArrayField(TEXT("results"), OutResults) || OutResults == nullptr)
+		{
+			OutError = TEXT("Fab's response did not contain a results list.");
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether a download location is one this editor will fetch from.
+	 *
+	 * These urls come from the response body and are handed to the download layer, which resolves
+	 * more schemes than Fab ever serves - FabAssetInstaller's NormalizeDownloadUrl turns an internal
+	 * share path into file:// on the same path. Checking the scheme here keeps the response from
+	 * choosing where the editor reads bytes from.
+	 */
+	bool IsHttpsUrl(const FString& Url)
+	{
+		return Url.StartsWith(TEXT("https://"));
+	}
+
+	/** Whether Sources lets the editor fetch from this location: https always, the internal share only when allowed. */
+	bool IsAllowedSource(const FString& Url, EFabDownloadSources Sources)
+	{
+		return IsHttpsUrl(Url)
+			|| (Sources == EFabDownloadSources::HttpsAndInternalShare && FabCatalogParser::IsInternalShareUrl(Url));
+	}
+
+	/**
+	 * The last segment of a url's path, decoded, with the query and fragment dropped: ".../Rock%20High.zip?sig=1" is "Rock High.zip".
+	 *
+	 * Decoded only after the path is cut from the rest, so an encoded '?' or '#' in the name stays
+	 * part of it. Decoded before the segment is taken, so an encoded separator (%2F, %5C) splits the
+	 * path like a real one and never reaches the file name.
+	 */
+	FString GetFileNameFromUrl(const FString& Url)
+	{
+		int32 PathEnd = 0;
+		while (PathEnd < Url.Len() && Url[PathEnd] != TEXT('?') && Url[PathEnd] != TEXT('#'))
+		{
+			++PathEnd;
+		}
+
+		return FPaths::GetCleanFilename(FGenericPlatformHttp::UrlDecode(Url.Left(PathEnd)));
+	}
+
+	/** Parses one downloadInfo entry, or reports why the editor will not fetch it. */
+	bool ParseDownloadEntry(
+		const TSharedRef<FJsonObject>& EntryJson,
+		EFabDownloadSources Sources,
+		FFabResolvedDownload& OutDownload,
+		FString& OutError)
+	{
+		// Branched on the type rather than on the format. They agree today only because unreal-engine
+		// is the sole manifest format; the type is the actual contract.
+		const FString Type = GetStringField(EntryJson, TEXT("type"));
+		if (Type == TEXT("manifest"))
+		{
+			OutDownload.Kind = EFabDownloadKind::Manifest;
+		}
+		else if (Type == TEXT("binary"))
+		{
+			OutDownload.Kind = EFabDownloadKind::File;
+		}
+		else
+		{
+			OutError = FString::Printf(TEXT("Unrecognised download type '%ls' from Fab."), *Type);
+			return false;
+		}
+
+		OutDownload.ArtifactId = GetStringField(EntryJson, TEXT("artifactId"));
+		OutDownload.AssetFormat = GetStringField(EntryJson, TEXT("assetFormat"));
+		OutDownload.ExpiresAt = GetStringField(EntryJson, TEXT("expires"));
+
+		// Held to https for both kinds. A file url is signed and fetched directly, so plaintext would
+		// put the signature on the wire; a manifest url decides where the chunk list comes from. The
+		// internal share is the one exception, and only when the caller allows it.
+		FString DownloadUrl = GetStringField(EntryJson, TEXT("downloadUrl"));
+		if (!IsAllowedSource(DownloadUrl, Sources))
+		{
+			OutError = DownloadUrl.IsEmpty()
+				? TEXT("Fab returned a download with no url.")
+				: TEXT("Fab returned a download location this editor will not fetch from.");
+			return false;
+		}
+
+		OutDownload.FileName = GetFileNameFromUrl(DownloadUrl);
+		OutDownload.DownloadUrl = MoveTemp(DownloadUrl);
+
+		if (!OutDownload.IsManifest())
+		{
+			return true;
+		}
+
+		// The same rule as the manifest url, so that a Gamedev manifest whose chunks sit on the internal
+		// share still has somewhere to fetch them from.
+		TArray<FString> BaseUrls;
+		EntryJson->TryGetStringArrayField(TEXT("distributionPointBaseUrls"), BaseUrls);
+		for (FString& BaseUrl : BaseUrls)
+		{
+			if (IsAllowedSource(BaseUrl, Sources))
+			{
+				OutDownload.DistributionPointBaseUrls.Add(MoveTemp(BaseUrl));
+			}
+		}
+
+		if (OutDownload.DistributionPointBaseUrls.IsEmpty())
+		{
+			// Checked apart from the manifest url, because the scheme filter above can empty this list
+			// while leaving an acceptable manifest url. The install path joins these as the chunk
+			// download roots, so without one the download fails inside BuildPatchServices rather than
+			// here, with nothing to tell the user.
+			OutError = TEXT("Fab returned a manifest download with no usable content source.");
+			return false;
+		}
+
+		return true;
+	}
+}
+
+bool FabCatalogParser::IsInternalShareUrl(const FString& Url)
+{
+	return Url.StartsWith(TEXT("\\\\epicgames.net\\"));
+}
+
+FString FabCatalogParser::ParseNextCursor(const TSharedRef<FJsonObject>& Envelope)
+{
+	if (const TSharedPtr<FJsonObject> Cursors = GetObjectField(Envelope, TEXT("cursors")))
+	{
+		FString Next;
+		if (Cursors->TryGetStringField(TEXT("next"), Next) && !Next.IsEmpty())
+		{
+			return Next;
+		}
+	}
+
+	FString NextUrl;
+	if (!Envelope->TryGetStringField(TEXT("next"), NextUrl) || NextUrl.IsEmpty())
+	{
+		return FString();
+	}
+
+	// Lifted from the url the server built rather than composed here, so the value is still the
+	// server's own token - this only reaches past a host that may not be the one that was called.
+	// Matched on the whole parameter name, so a prev_cursor in the same url is never taken for it.
+	return FGenericPlatformHttp::GetUrlParameter(NextUrl, TEXT("cursor")).Get(FString());
+}
+
+FFabCatalogAssetFormat FabCatalogParser::ParseAssetFormat(const TSharedRef<FJsonObject>& FormatJson)
+{
+	FFabCatalogAssetFormat Format;
+
+	if (const TSharedPtr<FJsonObject> FormatType = GetObjectField(FormatJson, TEXT("assetFormatType")))
+	{
+		Format.Code = GetStringField(FormatType.ToSharedRef(), TEXT("code"));
+		Format.Name = GetStringField(FormatType.ToSharedRef(), TEXT("name"));
+	}
+
+	// Absent on listing detail, which reports which formats exist but not what they support. An
+	// empty engine-version list here is therefore ordinary and does not mean the format is
+	// incompatible with anything.
+	if (const TSharedPtr<FJsonObject> Specs = GetObjectField(FormatJson, TEXT("technicalSpecs")))
+	{
+		const TSharedRef<FJsonObject> SpecsRef = Specs.ToSharedRef();
+
+		// Only the two formats that build per engine version have a list, each under its own key.
+		// Read for any other format, an Unreal key in its specs would make an exchange file look
+		// tied to an engine version when it is not.
+		if (Format.IsUnrealEngine())
+		{
+			Format.EngineVersions = GetStringArrayField(SpecsRef, TEXT("unrealEngineEngineVersions"));
+		}
+		else if (Format.Code == TEXT("metahuman"))
+		{
+			Format.EngineVersions = GetStringArrayField(SpecsRef, TEXT("metahumanEngineVersions"));
+		}
+
+		Format.DistributionMethod = GetStringField(SpecsRef, TEXT("unrealEngineDistributionMethod"));
+	}
+
+	return Format;
+}
+
+namespace
+{
+	/** Every object in a listing's "assetFormats" array, parsed. */
+	TArray<FFabCatalogAssetFormat> ParseAssetFormats(const TSharedRef<FJsonObject>& ListingJson)
+	{
+		TArray<FFabCatalogAssetFormat> Formats;
+
+		const TArray<TSharedPtr<FJsonValue>>* Elements = nullptr;
+		if (ListingJson->TryGetArrayField(TEXT("assetFormats"), Elements) && Elements != nullptr)
+		{
+			for (const TSharedPtr<FJsonValue>& Element : *Elements)
+			{
+				const TSharedPtr<FJsonObject>* FormatJson = nullptr;
+				if (Element.IsValid() && Element->TryGetObject(FormatJson) && FormatJson != nullptr)
+				{
+					Formats.Add(FabCatalogParser::ParseAssetFormat((*FormatJson).ToSharedRef()));
+				}
+			}
+		}
+
+		return Formats;
+	}
+}
+
+FFabCatalogListing FabCatalogParser::ParseListing(const TSharedRef<FJsonObject>& ListingJson)
+{
+	FFabCatalogListing Listing;
+
+	Listing.Uid = GetStringField(ListingJson, TEXT("uid"));
+	Listing.Title = GetStringField(ListingJson, TEXT("title"));
+	Listing.ListingType = GetStringField(ListingJson, TEXT("listingType"));
+	Listing.SellerName = ParseSellerName(ListingJson);
+	Listing.CategoryName = ParseCategoryName(ListingJson);
+
+	Listing.bIsFree = GetBoolField(ListingJson, TEXT("isFree"));
+	Listing.bIsMature = GetBoolField(ListingJson, TEXT("isMature"));
+	Listing.bIsDiscounted = GetBoolField(ListingJson, TEXT("isDiscounted"));
+
+	// Search quotes USD regardless of who is asking, so that is the default when the response
+	// states no currency of its own.
+	Listing.PriceCurrency = TEXT("USD");
+	ParsePrice(ListingJson, Listing.StartingPrice, Listing.PriceCurrency);
+
+	ParseRatings(ListingJson, Listing.AverageRating, Listing.RatingCount);
+	Listing.Thumbnails = ParseThumbnails(ListingJson);
+	Listing.AssetFormats = ParseAssetFormats(ListingJson);
+
+	return Listing;
+}
+
+bool FabCatalogParser::ParseSearchPage(const FString& ResponseJson, FFabCatalogPage& OutPage, FString& OutError)
+{
+	TSharedPtr<FJsonObject> Envelope;
+	const TArray<TSharedPtr<FJsonValue>>* Results = nullptr;
+	if (!ParseEnvelope(ResponseJson, Envelope, Results, OutError))
+	{
+		return false;
+	}
+
+	for (const TSharedPtr<FJsonValue>& Element : *Results)
+	{
+		const TSharedPtr<FJsonObject>* ListingJson = nullptr;
+		if (!Element.IsValid() || !Element->TryGetObject(ListingJson) || ListingJson == nullptr)
+		{
+			continue;
+		}
+
+		FFabCatalogListing Listing = ParseListing((*ListingJson).ToSharedRef());
+
+		// A listing with no uid cannot be looked up or installed later, so it is dropped rather
+		// than offered as a result the caller cannot act on.
+		if (!Listing.Uid.IsEmpty())
+		{
+			OutPage.Listings.Add(MoveTemp(Listing));
+		}
+	}
+
+	OutPage.NextCursor = ParseNextCursor(Envelope.ToSharedRef());
+	return true;
+}
+
+bool FabCatalogParser::ParseListingDetail(const FString& ResponseJson, FFabListingDetail& OutDetail, FString& OutError)
+{
+	TSharedPtr<FJsonObject> Json;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseJson);
+	if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
+	{
+		OutError = TEXT("Fab returned a response that could not be read as JSON.");
+		return false;
+	}
+
+	const TSharedRef<FJsonObject> JsonRef = Json.ToSharedRef();
+
+	OutDetail.Uid = GetStringField(JsonRef, TEXT("uid"));
+	if (OutDetail.Uid.IsEmpty())
+	{
+		OutError = TEXT("Fab's response did not describe a listing.");
+		return false;
+	}
+
+	OutDetail.Title = GetStringField(JsonRef, TEXT("title"));
+	OutDetail.Description = GetStringField(JsonRef, TEXT("description"));
+	OutDetail.ListingType = GetStringField(JsonRef, TEXT("listingType"));
+	OutDetail.SellerName = ParseSellerName(JsonRef);
+	OutDetail.CategoryName = ParseCategoryName(JsonRef);
+
+	OutDetail.Tags = GetStringArrayField(JsonRef, TEXT("tags"));
+	OutDetail.Licenses = GetStringArrayField(JsonRef, TEXT("licenses"));
+
+	OutDetail.bIsFree = GetBoolField(JsonRef, TEXT("isFree"));
+	OutDetail.bIsMature = GetBoolField(JsonRef, TEXT("isMature"));
+	OutDetail.bIsAiForbidden = GetBoolField(JsonRef, TEXT("isAiForbidden"));
+	OutDetail.bIsAiGenerated = GetBoolField(JsonRef, TEXT("isAiGenerated"));
+
+	// Localised on this route, unlike search, so no currency is assumed - an unstated one is left
+	// empty rather than labelled USD, which would misreport every non-US account.
+	ParsePrice(JsonRef, OutDetail.StartingPrice, OutDetail.PriceCurrency);
+
+	ParseRatings(JsonRef, OutDetail.AverageRating, OutDetail.RatingCount);
+	OutDetail.PublishedAt = GetStringField(JsonRef, TEXT("publishedAt"));
+	OutDetail.ExternalUrl = GetStringField(JsonRef, TEXT("externalUrl"));
+	OutDetail.Thumbnails = ParseThumbnails(JsonRef);
+
+	for (const FFabCatalogAssetFormat& Format : ParseAssetFormats(JsonRef))
+	{
+		if (!Format.Code.IsEmpty())
+		{
+			OutDetail.AssetFormatCodes.Add(Format.Code);
+		}
+	}
+
+	return true;
+}
+
+bool FabCatalogParser::ParseOwnedListingPage(const FString& ResponseJson, FFabOwnedListingPage& OutPage, FString& OutError)
+{
+	TSharedPtr<FJsonObject> Envelope;
+	const TArray<TSharedPtr<FJsonValue>>* Results = nullptr;
+	if (!ParseEnvelope(ResponseJson, Envelope, Results, OutError))
+	{
+		return false;
+	}
+
+	for (const TSharedPtr<FJsonValue>& Element : *Results)
+	{
+		const TSharedPtr<FJsonObject>* EntryJson = nullptr;
+		if (!Element.IsValid() || !Element->TryGetObject(EntryJson) || EntryJson == nullptr)
+		{
+			continue;
+		}
+
+		const TSharedRef<FJsonObject> EntryRef = (*EntryJson).ToSharedRef();
+
+		FFabOwnedListing Owned;
+		Owned.Source = GetStringField(EntryRef, TEXT("source"));
+		Owned.CreatedAt = GetStringField(EntryRef, TEXT("createdAt"));
+		Owned.bCanRequestDownloadUrl = GetBoolField(EntryRef, TEXT("canRequestDownloadUrl"));
+
+		// Everything describing the thing itself lives on the nested listing; the outer object is
+		// the entitlement. An entry with no listing describes ownership of something this client
+		// cannot name, which is not a result worth returning.
+		const TSharedPtr<FJsonObject> ListingJson = GetObjectField(EntryRef, TEXT("listing"));
+		if (!ListingJson.IsValid())
+		{
+			continue;
+		}
+
+		ListingJson->TryGetBoolField(TEXT("isActiveInLive"), Owned.bIsActiveInLive);
+
+		FFabCatalogListing Listing = ParseListing(ListingJson.ToSharedRef());
+
+		Owned.ListingUid = MoveTemp(Listing.Uid);
+		Owned.Title = MoveTemp(Listing.Title);
+		Owned.ListingType = MoveTemp(Listing.ListingType);
+		Owned.SellerName = MoveTemp(Listing.SellerName);
+		Owned.Thumbnails = MoveTemp(Listing.Thumbnails);
+		Owned.AssetFormats = MoveTemp(Listing.AssetFormats);
+
+		if (!Owned.ListingUid.IsEmpty())
+		{
+			OutPage.Listings.Add(MoveTemp(Owned));
+		}
+	}
+
+	OutPage.NextCursor = ParseNextCursor(Envelope.ToSharedRef());
+	return true;
+}
+
+bool FabCatalogParser::ParseDownloadInfo(
+	const FString& ResponseJson,
+	FFabDownloadInfo& OutInfo,
+	FString& OutError,
+	const EFabDownloadSources Sources)
+{
+	TSharedPtr<FJsonObject> Json;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseJson);
+	if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
+	{
+		OutError = TEXT("Fab returned a response that could not be read as JSON.");
+		return false;
+	}
+
+	const TSharedRef<FJsonObject> JsonRef = Json.ToSharedRef();
+
+	// Built apart from OutInfo and moved in only once every entry has passed, so that a failure
+	// never leaves the caller holding the acceptable part of a download.
+	FFabDownloadInfo Info;
+
+	// Required because the install is keyed on it: the item id names the in-flight entry and the
+	// install directory, so a download without one cannot be installed even when its url is fine.
+	Info.ItemId = GetStringField(JsonRef, TEXT("itemId"));
+	if (Info.ItemId.IsEmpty())
+	{
+		OutError = TEXT("Fab's download response did not name the item it belongs to.");
+		return false;
+	}
+
+	Info.Namespace = GetStringField(JsonRef, TEXT("namespace"));
+
+	const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+	if (!JsonRef->TryGetArrayField(TEXT("downloadInfo"), Entries) || Entries == nullptr || Entries->IsEmpty())
+	{
+		OutError = TEXT("Fab returned no download for this format.");
+		return false;
+	}
+
+	for (const TSharedPtr<FJsonValue>& Element : *Entries)
+	{
+		const TSharedPtr<FJsonObject>* EntryJson = nullptr;
+		if (!Element.IsValid() || !Element->TryGetObject(EntryJson) || EntryJson == nullptr)
+		{
+			OutError = TEXT("Fab returned a download entry that could not be read.");
+			return false;
+		}
+
+		FFabResolvedDownload Download;
+		if (!ParseDownloadEntry((*EntryJson).ToSharedRef(), Sources, Download, OutError))
+		{
+			return false;
+		}
+
+		Info.Downloads.Add(MoveTemp(Download));
+	}
+
+	OutInfo = MoveTemp(Info);
+	return true;
+}
+
+FString FabCatalogParser::ParseErrorDetail(const FString& ResponseJson)
+{
+	if (ResponseJson.IsEmpty())
+	{
+		return FString();
+	}
+
+	TSharedPtr<FJsonObject> Json;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseJson);
+	if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
+	{
+		// Not JSON at all, which for these routes usually means a proxy page rather than Fab. The
+		// body is not returned in that case: it is HTML, and putting a page of markup into a
+		// user-facing error says less than saying nothing.
+		return FString();
+	}
+
+	// A validation failure nests its messages under the rejected parameter -
+	// {"detail":{"minUnrealEngineVersion":["UE_9.9 is not a valid Unreal Engine version"]}} - and
+	// the parameter name is the half a caller needs to correct the request.
+	if (const TSharedPtr<FJsonObject> FieldErrors = GetObjectField(Json.ToSharedRef(), TEXT("detail")))
+	{
+		TArray<FString> Parts;
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& FieldError : FieldErrors->Values)
+		{
+			TArray<FString> Messages;
+			if (!FieldErrors->TryGetStringArrayField(FieldError.Key, Messages))
+			{
+				FString Message;
+				if (FieldError.Value.IsValid() && FieldError.Value->TryGetString(Message))
+				{
+					Messages.Add(MoveTemp(Message));
+				}
+			}
+
+			if (!Messages.IsEmpty())
+			{
+				Parts.Add(FString::Printf(TEXT("%ls: %ls"), *FieldError.Key, *FString::Join(Messages, TEXT(" "))));
+			}
+		}
+
+		// A detail object with no message in it falls through to the other fields rather than
+		// ending the search, since the explanation may still be there.
+		if (!Parts.IsEmpty())
+		{
+			return FString::Join(Parts, TEXT("; "));
+		}
+	}
+
+	return GetFirstStringField(Json, { TEXT("detail"), TEXT("message"), TEXT("error") });
+}

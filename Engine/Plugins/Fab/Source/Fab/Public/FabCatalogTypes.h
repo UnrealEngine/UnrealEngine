@@ -1,0 +1,457 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Algo/AllOf.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
+#include "Misc/Char.h"
+#include "Misc/CString.h"
+#include "Misc/EngineVersion.h"
+
+/**
+ * Types for the /p/agents API - catalog search, listing detail, library search and download-info.
+ *
+ * Everything is keyed on listing uids. A listing becomes an install through download-info, which
+ * resolves one format of it - for the Unreal Engine format, one engine version and platform - to a
+ * download, and reports the catalog item id and namespace the install needs alongside it.
+ *
+ * Everything is header-only. FabToolset reaches these types through the include path without
+ * linking against Fab, because the Fab plugin is optional and can be absent at runtime.
+ */
+
+/**
+ * An engine version as Fab spells it - "UE_5.6" - parsed so that two can be compared.
+ *
+ * Fab reports versions as unordered strings, and the string is also what download-info takes back,
+ * so callers keep the original spelling and compare through this.
+ */
+struct FFabEngineVersion
+{
+	int32 Major = -1;
+	int32 Minor = -1;
+
+	bool IsValid() const { return Major >= 0 && Minor >= 0; }
+
+	bool IsNewerThan(const FFabEngineVersion& Other) const
+	{
+		return Major > Other.Major || (Major == Other.Major && Minor > Other.Minor);
+	}
+
+	/**
+	 * Parses "UE_major.minor". Invalid for anything else.
+	 *
+	 * Early-access spellings such as "UE_5.0EA" parse as invalid. They predate every engine this
+	 * code runs in, so nothing selects them anyway.
+	 */
+	static FFabEngineVersion Parse(const FString& FabSpelling)
+	{
+		FFabEngineVersion Version;
+
+		// Plain digits with no leading zero, and few enough that Atoi cannot overflow. Fab writes each
+		// version one way, and a caller that checks a version was copied unchanged relies on every
+		// other spelling being invalid: IsNumeric would also accept a sign and a decimal point, which
+		// let "UE_5.6.1" through as 5.6, and "UE_05.6" names the same version as "UE_5.6".
+		auto IsVersionPart = [](const FString& Text)
+		{
+			return !Text.IsEmpty()
+				&& Text.Len() <= 4
+				&& (Text.Len() == 1 || Text[0] != TEXT('0'))
+				&& Algo::AllOf(Text, [](TCHAR Char) { return FChar::IsDigit(Char); });
+		};
+
+		FString MajorText;
+		FString MinorText;
+		if (!FabSpelling.StartsWith(TEXT("UE_"), ESearchCase::CaseSensitive)
+			|| !FabSpelling.RightChop(3).Split(TEXT("."), &MajorText, &MinorText)
+			|| !IsVersionPart(MajorText)
+			|| !IsVersionPart(MinorText))
+		{
+			return Version;
+		}
+
+		Version.Major = FCString::Atoi(*MajorText);
+		Version.Minor = FCString::Atoi(*MinorText);
+		return Version;
+	}
+
+	static FFabEngineVersion Running()
+	{
+		const FEngineVersion& Current = FEngineVersion::Current();
+
+		FFabEngineVersion Version;
+		Version.Major = Current.GetMajor();
+		Version.Minor = Current.GetMinor();
+		return Version;
+	}
+};
+
+/** A listing's thumbnail, as a caller would show it. */
+struct FFabCatalogThumbnail
+{
+	FString Url;
+	int32 Width = 0;
+	int32 Height = 0;
+};
+
+/**
+ * What one asset format of a listing offers.
+ *
+ * The engine versions matter well beyond display: download-info takes one for the Unreal format,
+ * and listing detail does not report them. Search and library search do. So a caller that intends to
+ * install has to carry them forward from one of those, because a detail-only path cannot recover
+ * them.
+ */
+struct FFabCatalogAssetFormat
+{
+	/** Format code: "unreal-engine", "unity", "fbx", "glb", "metahuman". */
+	FString Code;
+
+	/** Human-readable name of the format. */
+	FString Name;
+
+	/**
+	 * Engine versions this format supports, as reported: "UE_5.6".
+	 *
+	 * The Unreal Engine and MetaHuman formats only. Both build per engine version, and Fab reports
+	 * them under a key of their own for each; this holds whichever belongs to the format.
+	 */
+	TArray<FString> EngineVersions;
+
+	/** asset_pack, complete_project, code_plugin or engine, as reported. Empty for non-Unreal formats. */
+	FString DistributionMethod;
+
+	bool IsUnrealEngine() const { return Code == TEXT("unreal-engine"); }
+
+	/**
+	 * The engine version to install this format for, as Fab spells it, or empty when none fits.
+	 *
+	 * The newest listed version that is not newer than RunningEngine. Content saved by a newer engine
+	 * does not load in an older one, so a newer version is never chosen; a pack whose newest version
+	 * is several below the editor is the ordinary case rather than a mismatch.
+	 *
+	 * RunningEngine is a parameter rather than read here, so that the rule can be exercised against a
+	 * fixed engine rather than whichever editor runs the test.
+	 */
+	FString SelectInstallEngineVersion(const FFabEngineVersion& RunningEngine) const
+	{
+		FString Selected;
+		FFabEngineVersion SelectedVersion;
+
+		for (const FString& Candidate : EngineVersions)
+		{
+			const FFabEngineVersion CandidateVersion = FFabEngineVersion::Parse(Candidate);
+			if (!CandidateVersion.IsValid() || CandidateVersion.IsNewerThan(RunningEngine))
+			{
+				continue;
+			}
+
+			if (Selected.IsEmpty() || CandidateVersion.IsNewerThan(SelectedVersion))
+			{
+				Selected = Candidate;
+				SelectedVersion = CandidateVersion;
+			}
+		}
+
+		return Selected;
+	}
+
+	/** The Unreal Engine format among Formats, or null when there is none. */
+	static const FFabCatalogAssetFormat* FindUnrealEngine(const TArray<FFabCatalogAssetFormat>& Formats)
+	{
+		return Formats.FindByPredicate([](const FFabCatalogAssetFormat& Format) { return Format.IsUnrealEngine(); });
+	}
+};
+
+/** A listing in the Fab catalog, as search returns it. */
+struct FFabCatalogListing
+{
+	/** The listing's own id. Keys listing detail and download-info. */
+	FString Uid;
+
+	FString Title;
+
+	/** The kind of listing, as reported. */
+	FString ListingType;
+
+	FString SellerName;
+	FString CategoryName;
+
+	bool bIsFree = false;
+	bool bIsMature = false;
+	bool bIsDiscounted = false;
+
+	/**
+	 * Starting price, and the currency it is quoted in.
+	 *
+	 * Search quotes USD regardless of who is asking - only listing detail localises - so the
+	 * currency travels with the number rather than being assumed by whoever renders it.
+	 */
+	double StartingPrice = 0.0;
+	FString PriceCurrency;
+
+	double AverageRating = 0.0;
+	int32 RatingCount = 0;
+
+	TArray<FFabCatalogThumbnail> Thumbnails;
+	TArray<FFabCatalogAssetFormat> AssetFormats;
+};
+
+/**
+ * One page of results, and the cursor that follows it.
+ *
+ * NextCursor is opaque and must be echoed back untouched. The server mints it from one of two
+ * paginators depending on a feature flag on the calling user, and the two mint incompatible tokens,
+ * so a cursor that is parsed or reconstructed is a cursor that works until the flag flips.
+ */
+struct FFabCatalogPage
+{
+	TArray<FFabCatalogListing> Listings;
+	FString NextCursor;
+
+	bool HasMore() const { return !NextCursor.IsEmpty(); }
+};
+
+/**
+ * Filters for a catalog search.
+ *
+ * Only the subset a caller in the editor has any use for. The endpoint accepts a great many more -
+ * polygon counts, file sizes, bundle membership, aggregations - which nothing here asks for.
+ */
+struct FFabCatalogSearchFilter
+{
+	/** Free text. The endpoint caps this at 500 characters. */
+	FString Query;
+
+	/**
+	 * Format codes to restrict to. Defaults to the Unreal format when left empty.
+	 *
+	 * Defaulted rather than left open because an editor-side caller wants Unreal content, and an
+	 * unrestricted search ranks every format together. The endpoint ignores a code it does not
+	 * know rather than rejecting it, so an invalid one here widens the search instead of failing it.
+	 */
+	TArray<FString> AssetFormats;
+
+	/** Sort order, as the endpoint names them. Empty uses the endpoint's own default. */
+	FString SortBy;
+
+	bool bFreeOnly = false;
+
+	/** Results to return. The endpoint caps this at 24. 0 means the client's default. */
+	int32 MaxResults = 0;
+
+	/** Opaque cursor from a previous page. */
+	FString Cursor;
+};
+
+/** Full detail for one listing. */
+struct FFabListingDetail
+{
+	FString Uid;
+	FString Title;
+	FString Description;
+	FString ListingType;
+
+	FString SellerName;
+	FString CategoryName;
+
+	TArray<FString> Tags;
+	TArray<FString> Licenses;
+
+	bool bIsFree = false;
+	bool bIsMature = false;
+
+	/** Whether the seller forbids AI training on this listing, and whether it was AI-generated. */
+	bool bIsAiForbidden = false;
+	bool bIsAiGenerated = false;
+
+	/** Localised here, unlike search. The currency is whatever the caller's account resolves to. */
+	double StartingPrice = 0.0;
+	FString PriceCurrency;
+
+	double AverageRating = 0.0;
+	int32 RatingCount = 0;
+
+	FString PublishedAt;
+
+	/** The listing's page on Fab, for a caller that wants to send the user there. */
+	FString ExternalUrl;
+
+	TArray<FFabCatalogThumbnail> Thumbnails;
+
+	/**
+	 * Format codes only.
+	 *
+	 * Detail reports which formats exist but not what they support - no engine versions, no
+	 * platforms, no distribution method. Search reports all three. A caller that needs them must
+	 * keep them from the search hit rather than expect to read them back here.
+	 */
+	TArray<FString> AssetFormatCodes;
+};
+
+/**
+ * One entry in the signed-in user's Fab library.
+ *
+ * Carries everything an install needs: ListingUid keys download-info, and the Unreal format's engine
+ * versions and distribution method say which build to ask for and which install to start.
+ */
+struct FFabOwnedListing
+{
+	/** The listing this entitlement is for. Keys listing detail and download-info. */
+	FString ListingUid;
+
+	FString Title;
+	FString ListingType;
+	FString SellerName;
+
+	/** How it was acquired, as reported. */
+	FString Source;
+
+	FString CreatedAt;
+
+	/**
+	 * Whether Fab will issue a download url for this entitlement.
+	 *
+	 * False for things that are owned but not downloadable. Reported rather than filtered on, so a
+	 * caller can say which of the user's own assets it cannot fetch.
+	 */
+	bool bCanRequestDownloadUrl = false;
+
+	/**
+	 * Whether the listing is still live on Fab.
+	 *
+	 * An entitlement outlives its listing, and a listing that is no longer live reports no formats
+	 * and no thumbnails - so this is what explains an owned entry that offers nothing. True when the
+	 * response does not say, so that a missing field never reads as a withdrawn listing.
+	 */
+	bool bIsActiveInLive = true;
+
+	TArray<FFabCatalogThumbnail> Thumbnails;
+	TArray<FFabCatalogAssetFormat> AssetFormats;
+};
+
+/** A page of owned listings. */
+struct FFabOwnedListingPage
+{
+	TArray<FFabOwnedListing> Listings;
+	FString NextCursor;
+
+	bool HasMore() const { return !NextCursor.IsEmpty(); }
+};
+
+/** Filters for a library search, applied by the endpoint. */
+struct FFabOwnedListingFilter
+{
+	FString Query;
+
+	/** Format codes. Empty means every format the user owns, which is the useful default here. */
+	TArray<FString> AssetFormats;
+
+	/** Sort order, as the endpoint names them. Empty uses the endpoint's own default. */
+	FString SortBy;
+
+	/** Results to return. The endpoint caps this at 24. 0 means the client's default. */
+	int32 MaxResults = 0;
+
+	FString Cursor;
+};
+
+/**
+ * What Fab resolved one file of a format to, which decides how it reaches the editor.
+ *
+ * Taken from the response's type rather than from the format, so route on IsManifest(), never on
+ * the format code.
+ */
+enum class EFabDownloadKind : uint8
+{
+	/**
+	 * A BuildPatchServices manifest plus CDN roots, which FabAssetInstaller's pack and plugin
+	 * workflows take. The Unreal Engine format resolves to this.
+	 */
+	Manifest,
+
+	/**
+	 * A single signed file. DownloadUrl is the file itself and there are no CDN roots, so this does
+	 * not go to BuildPatchServices. fbx, glb, gltf and usd resolve to this; metahuman usually does.
+	 */
+	File,
+};
+
+/** One resolved download, ready to hand to the route its kind selects. */
+struct FFabResolvedDownload
+{
+	EFabDownloadKind Kind = EFabDownloadKind::Manifest;
+
+	/**
+	 * Manifest url for a Manifest download, the file itself for a File one.
+	 *
+	 * Signed and short-lived either way - see ExpiresAt - so it is fetched rather than stored, and
+	 * never surfaced to a caller that only needs to know a download was located.
+	 */
+	FString DownloadUrl;
+
+	/** CDN roots. Manifest only: a File download is served whole from DownloadUrl. */
+	TArray<FString> DistributionPointBaseUrls;
+
+	/** Fab's own format code for the file, as reported: "unreal-engine", "asset-format/metahuman". */
+	FString AssetFormat;
+
+	/**
+	 * The file's name, from the last segment of DownloadUrl's path: "Rock_High.zip", "Groom.mhpkg".
+	 *
+	 * The response names no file, and a format can resolve to several. This is what tells them apart
+	 * to a person choosing one, and its extension is what says which import workflow can take it.
+	 */
+	FString FileName;
+
+	/**
+	 * Identifies one file of a format. Unlike DownloadUrl it carries no signature and does not
+	 * expire, so it is what a caller passes back to choose among several files.
+	 */
+	FString ArtifactId;
+
+	/** When the signed url stops working, ISO-8601. Fab issues these with minutes of life. */
+	FString ExpiresAt;
+
+	bool IsManifest() const { return Kind == EFabDownloadKind::Manifest; }
+};
+
+/**
+ * What download-info resolved one format of a listing to.
+ *
+ * ItemId and Namespace name the catalog item behind the listing. An install passes ItemId as the
+ * asset id, which keys the module-wide in-flight table and the install directory.
+ */
+struct FFabDownloadInfo
+{
+	FString ItemId;
+	FString Namespace;
+
+	/**
+	 * One manifest for the Unreal Engine format - the build for the requested engine version and
+	 * platform - and one file per entry for every other format. Never empty on success.
+	 */
+	TArray<FFabResolvedDownload> Downloads;
+};
+
+/** Which format of which listing to resolve with download-info. */
+struct FFabDownloadInfoRequest
+{
+	/** The listing's uid, from a search or library result. */
+	FString ListingUid;
+
+	/** Format code, e.g. "unreal-engine" or "glb". Required. */
+	FString AssetFormat;
+
+	/**
+	 * Engine version as Fab spells it, "UE_5.6". Required for the Unreal Engine format, which builds
+	 * separately per engine version - see FFabCatalogAssetFormat::SelectInstallEngineVersion.
+	 */
+	FString EngineVersion;
+};
+
+DECLARE_DELEGATE_ThreeParams(FFabCatalogSearchDelegate, bool /*bOk*/, const FFabCatalogPage& /*Page*/, const FString& /*Error*/);
+DECLARE_DELEGATE_ThreeParams(FFabListingDetailDelegate, bool /*bOk*/, const FFabListingDetail& /*Detail*/, const FString& /*Error*/);
+DECLARE_DELEGATE_ThreeParams(FFabOwnedListingDelegate, bool /*bOk*/, const FFabOwnedListingPage& /*Page*/, const FString& /*Error*/);
+DECLARE_DELEGATE_ThreeParams(FFabDownloadInfoDelegate, bool /*bOk*/, const FFabDownloadInfo& /*Info*/, const FString& /*Error*/);

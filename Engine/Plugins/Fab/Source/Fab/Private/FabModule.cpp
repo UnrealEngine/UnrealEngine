@@ -4,11 +4,14 @@
 
 #include "Engine.h"
 
+#include "FabAssetInstaller.h"
 #include "FabAuthentication.h"
+#include "FabCatalogClient.h"
 #include "FabBrowser.h"
 #include "FabDownloader.h"
 #include "FabLog.h"
 #include "FabSettingsCustomization.h"
+#include "FabWorkflowTracker.h"
 #include "InterchangeManager.h"
 
 #include "PropertyEditorModule.h"
@@ -97,24 +100,115 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		// First, and unconditional. A workflow can hold the last reference to a BuildPatchServices
+		// installer, which must be released before ShutdownBpsModule below. Workflows may also be in
+		// flight in configurations that skipped the editor-only startup, and their completion
+		// delegates hold a weak reference to the tracker.
+		WorkflowTracker.Reset();
+		CatalogClient.Reset();
+
+		// Unconditional for the same reason: IFabModule can start a BuildPatchServices download in
+		// an Emporium editor too, and its ticker and module must go before Core's statics do. Does
+		// nothing when no download ever loaded BuildPatchServices.
+		FFabDownloadRequest::ShutdownBpsModule();
+
+		// Unconditional as well: it drops sign-in waits that would otherwise keep a timeout on Core's
+		// ticker past this module's end. Releases nothing where EOS was never set up.
+		FabAuthentication::Shutdown();
+
 		if (GIsEditor && !IsRunningCommandlet())
 		{
+			// Emporium (UEFN) skips the editor-only startup, so it has nothing registered to tear
+			// down. This skips those registrations only: an Emporium editor can still have started
+			// a native install through IFabModule, which is why the teardown above sits outside it.
 			const TSharedPtr<IPlugin> EmporiumPlugin = IPluginManager::Get().FindPlugin(TEXT("Emporium"));
-			if (EmporiumPlugin.IsValid() && EmporiumPlugin->IsEnabled())
+			const bool bEmporiumEnabled = EmporiumPlugin.IsValid() && EmporiumPlugin->IsEnabled();
+			if (!bEmporiumEnabled)
 			{
-				return;
+				if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+				{
+					FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+					PropertyModule.UnregisterCustomClassLayout("FabSettings");
+				}
+				FFabBrowser::Shutdown();
 			}
-
-			if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
-			{
-				FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-				PropertyModule.UnregisterCustomClassLayout("FabSettings");
-			}
-			FabAuthentication::Shutdown();
-			FFabBrowser::Shutdown();
-			FFabDownloadRequest::ShutdownBpsModule();
 		}
 	}
+
+	virtual void InstallAsset(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata) override
+	{
+		FabAssetInstaller::InstallAsset(GetWorkflowTracker(), DownloadUrl, AssetMetadata);
+	}
+
+	virtual void InstallPlugin(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata, bool bInstallToEngine) override
+	{
+		FabAssetInstaller::InstallPlugin(GetWorkflowTracker(), DownloadUrl, AssetMetadata, bInstallToEngine);
+	}
+
+	virtual bool IsAssetOperationInProgress(const FString& AssetId) const override
+	{
+		return WorkflowTracker.IsValid() && WorkflowTracker->IsProcessing(AssetId);
+	}
+
+	virtual void TrackWorkflow(const TSharedPtr<IFabWorkflow>& Workflow, const FString& AssetId) override
+	{
+		GetWorkflowTracker().Track(Workflow, AssetId);
+	}
+
+	virtual void SearchCatalog(const FFabCatalogSearchFilter& Filter, FFabCatalogSearchDelegate OnComplete) override
+	{
+		GetCatalogClient().SearchCatalog(Filter, OnComplete);
+	}
+
+	virtual void GetListingDetail(const FString& ListingUid, FFabListingDetailDelegate OnComplete) override
+	{
+		GetCatalogClient().GetListingDetail(ListingUid, OnComplete);
+	}
+
+	virtual void SearchLibrary(const FFabOwnedListingFilter& Filter, FFabOwnedListingDelegate OnComplete) override
+	{
+		GetCatalogClient().SearchLibrary(Filter, OnComplete);
+	}
+
+	virtual void GetDownloadInfo(const FFabDownloadInfoRequest& Request, FFabDownloadInfoDelegate OnComplete) override
+	{
+		GetCatalogClient().GetDownloadInfo(Request, OnComplete);
+	}
+
+	virtual bool SignIn() override
+	{
+		return FabAuthentication::LoginUsingAccountPortal();
+	}
+
+private:
+	/**
+	 * Created on first use rather than in StartupModule: the tracker has no startup cost worth
+	 * paying in configurations that never touch Fab, and this keeps it alive independently of the
+	 * editor-only branch above.
+	 */
+	FFabWorkflowTracker& GetWorkflowTracker()
+	{
+		if (!WorkflowTracker.IsValid())
+		{
+			WorkflowTracker = MakeShared<FFabWorkflowTracker>();
+		}
+
+		return *WorkflowTracker;
+	}
+
+	/** Created on first use, for the same reason as the tracker. */
+	FFabCatalogClient& GetCatalogClient()
+	{
+		if (!CatalogClient.IsValid())
+		{
+			CatalogClient = MakeShared<FFabCatalogClient>();
+		}
+
+		return *CatalogClient;
+	}
+
+	TSharedPtr<FFabWorkflowTracker> WorkflowTracker;
+	TSharedPtr<FFabCatalogClient> CatalogClient;
 };
 
 IMPLEMENT_MODULE(FFabModule, Fab);
