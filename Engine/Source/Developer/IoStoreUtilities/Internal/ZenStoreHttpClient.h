@@ -50,6 +50,34 @@ public:
 	UE_API bool TryCreateOplog(FStringView InProjectId, FStringView InOplogId, FStringView InOplogLifetimeMarkerPath);
 	UE_API bool TryDeleteOplog(FStringView InProjectId, FStringView InOplogId);
 
+	/**
+	 * Establish shard InShardOplogId in the oplog group InBaseOplogId. With bAllowCreate a previous shard of the same
+	 * id is dropped and the shard is created as a clone of the group base (bCloneFromBase) or empty. When cloning, a
+	 * missing base is first created empty with InBaseOplogLifetimeMarkerPath as its gc marker. A shard that is itself the selected base
+	 * is reused when cloning, reported through bOutIsGroupBase. Without bAllowCreate (cook worker) the shard must
+	 * already exist. A create whose reply was lost is a failure. Shards carry no gc marker file. Establishing a shard is
+	 * the only time this client deletes one (the previous shard of the same id, selected base included, which makes the
+	 * group fall back to its legacy oplog until this cook selects again); afterwards the caller of the cook abandons it.
+	 */
+	UE_API bool TryCreateOplogShard(FStringView InProjectId, FStringView InBaseOplogId, FStringView InShardOplogId,
+		FStringView InBaseOplogLifetimeMarkerPath, bool bCloneFromBase, bool bAllowCreate, bool* bOutIsGroupBase = nullptr);
+	/** Select InShardOplogId as the base that future clones of the oplog group named InBaseOplogId start from. */
+	UE_API bool TrySetOplogGroupBase(FStringView InProjectId, FStringView InBaseOplogId, FStringView InShardOplogId);
+	/**
+	 * Make the legacy oplog of the group InGroupOplogId its base again, so readers that follow the selection (DLC cooks
+	 * of a child project) see what an unsharded cook writes. Succeeds when nothing is selected or the server has no groups.
+	 */
+	UE_API bool TryClearOplogGroupBase(FStringView InProjectId, FStringView InGroupOplogId);
+	/**
+	 * The oplog a read of the group InGroupOplogId should address: the selected base member when one is selected,
+	 * otherwise the group's legacy oplog (also when the group or the project does not exist, 404 group_not_found or
+	 * project_not_found, or the server has the RPC route but not the group methods, a 400/404/405/501 without a group
+	 * error body). Any other answer (transport
+	 * failure, the routing 404 of a server that is still starting, server error, auth or throttling status) is
+	 * indeterminate: the function returns false, OutBaseOplogId is left at InGroupOplogId and the caller must not trust it.
+	 */
+	UE_API bool TryGetOplogGroupBase(FStringView InProjectId, FStringView InGroupOplogId, FString& OutBaseOplogId);
+
 	UE_API void InitializeReadOnly(FStringView InProjectId, FStringView InOplogId);
 
 	UE_API bool IsConnected() const;
@@ -91,6 +119,27 @@ private:
 	void Rpc(FAnsiStringView Uri, FCbObject RpcRequestObject, FCbPackage& OutResponse);
 	void RpcAsync(FAnsiStringView Uri, FCbObject RpcRequestObject, TUniqueFunction<void(const FCbPackage& Response)>&& ResponseCallback);
 	bool Delete(Zen::FZenHttpRequest& Request, FStringView Uri);
+	/** Reads /prj/<project>/oplog/<oplog> and, on success, points TempDirPath at that oplog's temp directory. */
+	bool TryReadOplogInfo(Zen::FZenHttpRequest& Request, FStringView InProjectId, FStringView InOplogId, bool bLogFailure);
+	enum class EGroupRpcRetry : uint8
+	{
+		/** Also the routing 404 of a starting server: in both cases the request was never applied. */
+		ConnectFailureOnly,
+		AnyTransportError
+	};
+	/**
+	 * Returns the HTTP status, 0 on transport failure. An empty InOplogId omits params.oplog, except for group.setbase,
+	 * where it sends a null target, which selects the group's legacy oplog again.
+	 */
+	int32 OplogGroupRpc(FStringView InProjectId, FStringView InGroupOplogId, FUtf8StringView Method, FStringView InOplogId,
+		FUtf8StringView From, EGroupRpcRetry Retry, FCbObject& OutResponse, FString& OutErrorCode, FString& OutErrorDetail);
+	static bool IsConnectFailure(const Zen::FZenHttpRequest& Request);
+	/** True when a group RPC answer means there is no group (or no group methods), so the legacy oplog is the base. */
+	static bool IsNoGroupAnswer(int32 ResponseCode, const FString& ErrorCode);
+	/** True for the 404 "No suitable route found" a starting zenserver answers before its routes exist. */
+	static bool IsRoutingNotReady(const Zen::FZenHttpRequest& Request);
+	/** True when a DELETE removed the oplog or found it already gone (not the routing 404 of a starting zenserver). */
+	static bool IsDeleted(const Zen::FZenHttpRequest& Request);
 	bool ShouldRetry(Zen::FZenHttpRequest& Request);
 	bool TryRecover();
 	void SetRequestUri(class IHttpRequest& Request, FAnsiStringView Path);

@@ -281,7 +281,10 @@ private:
 	const FName							TargetPlatformFName;
 	FString								ProjectId;
 	FString								ParentProjectId;
+	FString								ParentOplogId;
 	FString								OplogId;
+	FString								BaseOplogId;
+	FString								OplogShardId;
 	FString								OutputPath;
 	FString								MetadataDirectoryPath;
 	TMap<FName, TRefCountPtr<FPackageHashes>> AllPackageHashes;
@@ -316,6 +319,10 @@ private:
 	bool								bInitialized;
 	bool								bInitializedConnection;
 	bool								bProvidePerPackageResults;
+	// Only the cook director establishes and selects the shard; cook workers on the shared sandbox open it.
+	bool								bOwnsCookShard;
+	// Set once the shard is the group base (reused as the base, or selected at EndCook); it is then written in place.
+	bool								bCookShardSelected;
 
 	static void StaticInit();
 	static bool IsReservedOplogKey(FUtf8StringView Key);

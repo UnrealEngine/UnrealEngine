@@ -16,12 +16,14 @@
 #include "HAL/PlatformFileManager.h"
 #include "Http/HttpClient.h"
 #include "IO/IoHash.h"
+#include "Memory/MemoryView.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/BufferArchive.h"
+#include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Tasks/Task.h"
@@ -212,13 +214,9 @@ bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView In
 
 	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
 
-	TArray64<uint8> GetBuffer;
-	FCbObjectView OplogInfo;
-	if (Download(*Request, OplogPath, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
+	if (TryReadOplogInfo(*Request, InProjectId, InOplogId, false /* bLogFailure */))
 	{
 		UE_LOGF(LogZenStore, Display, "Zen oplog '%ls/%ls' already exists", *FString(InProjectId), *FString(InOplogId));
-
-		OplogInfo = FCbObjectView(GetBuffer.GetData());
 	}
 	else
 	{
@@ -229,11 +227,15 @@ bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView In
 
 		FCbFieldIterator OplogCreateInfo = Writer.Save();
 
+		// Address the same oplog the existence probe above addressed.
+		TStringBuilder<256> OplogUri;
+		OplogUri << "/prj/" << InProjectId << "/oplog/" << InOplogId;
+
 		Request->Reset();
 
-		if (!Post(*Request, OplogPath, OplogCreateInfo.AsObjectView()))
+		if (!Post(*Request, OplogUri, OplogCreateInfo.AsObjectView()))
 		{
-			UE_LOGF(LogZenStore, Warning, "Zen oplog '%ls/%ls' creation FAILED: %ls", *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogPath));
+			UE_LOGF(LogZenStore, Warning, "Zen oplog '%ls/%ls' creation FAILED: %ls", *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogUri));
 			// Demote the connection status back to not connected
 			bConnectionSucceeded = false;
 			return false;
@@ -247,11 +249,11 @@ bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView In
 			}
 			else if (200 <= ResponseCode && ResponseCode < 300)
 			{
-				UE_LOGF(LogZenStore, Warning, "Zen oplog '%ls/%ls' creation returned success but unexpected result: %ls", *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogPath));
+				UE_LOGF(LogZenStore, Warning, "Zen oplog '%ls/%ls' creation returned success but unexpected result: %ls", *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogUri));
 			}
 			else
 			{
-				UE_LOGF(LogZenStore, Warning, "Zen oplog '%ls/%ls' creation FAILED: %ls", *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogPath));
+				UE_LOGF(LogZenStore, Warning, "Zen oplog '%ls/%ls' creation FAILED: %ls", *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogUri));
 				// Demote the connection status back to not connected
 				bConnectionSucceeded = false;
 				return false;
@@ -259,23 +261,388 @@ bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView In
 		}
 
 		// Issue another GET to retrieve information
-
-		GetBuffer.Reset();
-		Request->Reset();
-		if (Download(*Request, OplogPath, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
+		if (!TryReadOplogInfo(*Request, InProjectId, InOplogId, true /* bLogFailure */))
 		{
-			OplogInfo = FCbObjectView(GetBuffer.GetData());
-		}
-		else
-		{
-			UE_LOGF(LogZenStore, Warning, "Zen oplog '%ls/%ls' get FAILED: %ls", *FString(InProjectId), *FString(InOplogId), *Request->GetDetailedResultString(OplogPath));
 			bConnectionSucceeded = false;
 			return false;
 		}
 	}
 
-	TempDirPath = FUTF8ToTCHAR(OplogInfo["tempdir"].AsString());
 	return true;
+}
+
+bool FZenStoreHttpClient::TryReadOplogInfo(Zen::FZenHttpRequest& Request, FStringView InProjectId, FStringView InOplogId, bool bLogFailure)
+{
+	// Addressed by the caller's id, not OplogPath, so probe and group RPC agree on the member.
+	TStringBuilder<256> Uri;
+	Uri << "/prj/" << InProjectId << "/oplog/" << InOplogId;
+
+	TArray64<uint8> GetBuffer;
+	Request.Reset();
+	if (Download(Request, Uri, &GetBuffer, Zen::EContentType::CbObject) && Request.GetResponseCode() == 200 &&
+		GetBuffer.Num() > 0 && ValidateCompactBinary(MakeMemoryView(GetBuffer), ECbValidateMode::Default) == ECbValidateError::None &&
+		FCbFieldView(GetBuffer.GetData()).IsObject())
+	{
+		FCbObjectView OplogInfo(GetBuffer.GetData());
+		TempDirPath = FUTF8ToTCHAR(OplogInfo["tempdir"].AsString());
+		return true;
+	}
+
+	if (bLogFailure)
+	{
+		UE_LOGF(LogZenStore, Warning, "Zen oplog '%ls/%ls' get FAILED: %ls", *FString(InProjectId), *FString(InOplogId), *Request.GetDetailedResultString(Uri));
+	}
+	return false;
+}
+
+bool FZenStoreHttpClient::TryCreateOplogShard(FStringView InProjectId, FStringView InBaseOplogId, FStringView InShardOplogId,
+	FStringView InBaseOplogLifetimeMarkerPath, bool bCloneFromBase, bool bAllowCreate, bool* bOutIsGroupBase)
+{
+	if (bOutIsGroupBase)
+	{
+		*bOutIsGroupBase = false;
+	}
+	if (!IsConnected())
+	{
+		return false;
+	}
+
+	FString ErrorCode;
+	FString ErrorDetail;
+	FCbObject Response;
+
+	// group.get answers existence and selection without touching the cached oplog info (TempDirPath).
+	bool bShardExists = false;
+	bool bShardIsSelectedBase = false;
+	int32 ResponseCode = OplogGroupRpc(InProjectId, InBaseOplogId, UTF8TEXTVIEW("group.get"), FStringView(), FUtf8StringView(),
+		EGroupRpcRetry::AnyTransportError, Response, ErrorCode, ErrorDetail);
+	if (ResponseCode >= 200 && ResponseCode < 300 && !Response)
+	{
+		// A success status without a decodable body says nothing about the group, so the state stays unknown.
+		UE_LOGF(LogZenStore, Warning, "Zen oplog group '%ls/%ls' returned no readable state (HTTP %d), so the state of shard '%ls' is unknown",
+			*FString(InProjectId), *FString(InBaseOplogId), ResponseCode, *FString(InShardOplogId));
+		return false;
+	}
+	if (ResponseCode >= 200 && ResponseCode < 300)
+	{
+		TUtf8StringBuilder<128> ShardIdUtf8;
+		ShardIdUtf8 << InShardOplogId;
+		const FUtf8StringView ShardId = ShardIdUtf8.ToView();
+		for (FCbFieldView Member : Response["members"])
+		{
+			if (Member["oplog"].AsString().Equals(ShardId, ESearchCase::CaseSensitive))
+			{
+				bShardExists = true;
+			}
+		}
+		// The base is the group name itself while no member has been selected.
+		bShardIsSelectedBase = bShardExists && Response["base"].AsString().Equals(ShardId, ESearchCase::CaseSensitive);
+	}
+	else if (!(ResponseCode == 404 && ErrorCode == TEXT("group_not_found")))
+	{
+		UE_LOGF(LogZenStore, Warning, "Zen oplog group '%ls/%ls' could not be read, so the state of shard '%ls' is unknown (HTTP %d): %ls",
+			*FString(InProjectId), *FString(InBaseOplogId), *FString(InShardOplogId), ResponseCode, *ErrorDetail);
+		return false;
+	}
+
+	TStringBuilder<256> ShardUri;
+	ShardUri << "/prj/" << InProjectId << "/oplog/" << InShardOplogId;
+
+	if (!bAllowCreate)
+	{
+		if (!bShardExists)
+		{
+			UE_LOGF(LogZenStore, Warning, "Zen oplog shard '%ls/%ls' does not exist and this process is not allowed to create it",
+				*FString(InProjectId), *FString(InShardOplogId));
+			return false;
+		}
+		UE_LOGF(LogZenStore, Display, "Zen oplog shard '%ls/%ls' opened", *FString(InProjectId), *FString(InShardOplogId));
+		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
+		return TryReadOplogInfo(*Request, InProjectId, InShardOplogId, true /* bLogFailure */);
+	}
+
+	if (bShardExists)
+	{
+		if (bCloneFromBase && bShardIsSelectedBase)
+		{
+			// A clone of the base onto itself would be identical, so the shard is kept.
+			UE_LOGF(LogZenStore, Display, "Zen oplog shard '%ls/%ls' is the selected base of group '%ls' and is reused as is",
+				*FString(InProjectId), *FString(InShardOplogId), *FString(InBaseOplogId));
+			UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
+			if (!TryReadOplogInfo(*Request, InProjectId, InShardOplogId, true /* bLogFailure */))
+			{
+				return false;
+			}
+			if (bOutIsGroupBase)
+			{
+				*bOutIsGroupBase = true;
+			}
+			return true;
+		}
+		// The previous shard is dropped so the cook starts from the current base (or from nothing). Dropping the
+		// selected base makes the group fall back to its legacy oplog until this cook selects again.
+		{
+			UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
+			if (!(Delete(*Request, ShardUri) && IsDeleted(*Request)))
+			{
+				UE_LOGF(LogZenStore, Warning, "Zen oplog shard '%ls/%ls' already exists and could not be dropped: %ls",
+					*FString(InProjectId), *FString(InShardOplogId), *Request->GetDetailedResultString(ShardUri));
+				return false;
+			}
+		}
+		UE_LOGF(LogZenStore, Display, "Zen oplog shard '%ls/%ls' already existed and was dropped", *FString(InProjectId), *FString(InShardOplogId));
+	}
+
+	// Resent only on connect failure: a resend after a lost reply would find the member and misattribute it.
+	const FUtf8StringView From = bCloneFromBase ? UTF8TEXTVIEW("base") : UTF8TEXTVIEW("none");
+	ResponseCode = OplogGroupRpc(InProjectId, InBaseOplogId, UTF8TEXTVIEW("oplog.create"), InShardOplogId, From,
+		EGroupRpcRetry::ConnectFailureOnly, Response, ErrorCode, ErrorDetail);
+	if (bCloneFromBase && ResponseCode == 404 && ErrorCode == TEXT("base_not_found"))
+	{
+		// The legacy base is created empty first so this shard, like every later one, is a clone of the base.
+		UE_LOGF(LogZenStore, Display, "Zen oplog group '%ls/%ls' has no base to clone; creating the base oplog empty first",
+			*FString(InProjectId), *FString(InBaseOplogId));
+		if (!TryCreateOplog(InProjectId, InBaseOplogId, InBaseOplogLifetimeMarkerPath))
+		{
+			UE_LOGF(LogZenStore, Warning, "Zen oplog shard '%ls/%ls' could not be established because base oplog '%ls' could not be created",
+				*FString(InProjectId), *FString(InShardOplogId), *FString(InBaseOplogId));
+			return false;
+		}
+		ResponseCode = OplogGroupRpc(InProjectId, InBaseOplogId, UTF8TEXTVIEW("oplog.create"), InShardOplogId, From,
+			EGroupRpcRetry::ConnectFailureOnly, Response, ErrorCode, ErrorDetail);
+		if (ResponseCode == 404 && (ErrorCode == TEXT("base_not_found") || ErrorCode == TEXT("base_unavailable")))
+		{
+			UE_LOGF(LogZenStore, Warning, "Zen oplog shard '%ls/%ls' could not be established: base oplog '%ls' was created but cannot be cloned (%ls)",
+				*FString(InProjectId), *FString(InShardOplogId), *FString(InBaseOplogId), *ErrorDetail);
+			return false;
+		}
+	}
+
+	// 201 = created here. 200 = created by another process since the group read, so this cook does not own it and must not use it.
+	const bool bCreatedNow = ResponseCode == 201;
+	if (ResponseCode <= 0 && ErrorCode == TEXT("connect_failed"))
+	{
+		UE_LOGF(LogZenStore, Warning, "Zen oplog shard '%ls/%ls' was not created because zenserver could not be reached: %ls",
+			*FString(InProjectId), *FString(InShardOplogId), *ErrorDetail);
+		return false;
+	}
+	if (ResponseCode <= 0)
+	{
+		// Ownership is unknown, so the shard is not claimed; if it exists, zenserver retires it when idle.
+		UE_LOGF(LogZenStore, Warning, "Zen oplog shard '%ls/%ls' creation reply was lost (%ls); the shard may exist and is left to zenserver retention",
+			*FString(InProjectId), *FString(InShardOplogId), *ErrorDetail);
+		return false;
+	}
+	if (ResponseCode < 200 || ResponseCode >= 300)
+	{
+		UE_LOGF(LogZenStore, Warning, "Zen oplog shard '%ls/%ls' creation FAILED (HTTP %d): %ls",
+			*FString(InProjectId), *FString(InShardOplogId), ResponseCode, *ErrorDetail);
+		return false;
+	}
+	if (!bCreatedNow)
+	{
+		UE_LOGF(LogZenStore, Warning, "Zen oplog shard '%ls/%ls' was created by another process while this cook was establishing it",
+			*FString(InProjectId), *FString(InShardOplogId));
+		return false;
+	}
+	// The server names the member it actually cloned, which may be a previously selected shard rather than the legacy oplog.
+	const FUtf8StringView ClonedSource = Response["source"].AsString();
+	if (!Response)
+	{
+		UE_LOGF(LogZenStore, Display, "Zen oplog shard '%ls/%ls' created in group '%ls' (%ls requested; the reply body was not readable)",
+			*FString(InProjectId), *FString(InShardOplogId), *FString(InBaseOplogId), bCloneFromBase ? TEXT("clone of base") : TEXT("empty"));
+	}
+	else if (ClonedSource.IsEmpty())
+	{
+		UE_LOGF(LogZenStore, Display, "Zen oplog shard '%ls/%ls' created empty in group '%ls'",
+			*FString(InProjectId), *FString(InShardOplogId), *FString(InBaseOplogId));
+	}
+	else
+	{
+		UE_LOGF(LogZenStore, Display, "Zen oplog shard '%ls/%ls' created as a clone of '%ls' in group '%ls'",
+			*FString(InProjectId), *FString(InShardOplogId), *WriteToString<128>(ClonedSource), *FString(InBaseOplogId));
+	}
+	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
+	return TryReadOplogInfo(*Request, InProjectId, InShardOplogId, true /* bLogFailure */);
+}
+
+bool FZenStoreHttpClient::TrySetOplogGroupBase(FStringView InProjectId, FStringView InBaseOplogId, FStringView InShardOplogId)
+{
+	if (!IsConnected())
+	{
+		return false;
+	}
+
+	FString ErrorCode;
+	FString ErrorDetail;
+	FCbObject Response;
+	const int32 ResponseCode = OplogGroupRpc(InProjectId, InBaseOplogId, UTF8TEXTVIEW("group.setbase"), InShardOplogId,
+		FUtf8StringView(), EGroupRpcRetry::AnyTransportError, Response, ErrorCode, ErrorDetail);
+	if (ResponseCode < 200 || ResponseCode >= 300)
+	{
+		UE_LOGF(LogZenStore, Warning, "Selecting zen oplog shard '%ls/%ls' as the base of group '%ls' FAILED (HTTP %d): %ls",
+			*FString(InProjectId), *FString(InShardOplogId), *FString(InBaseOplogId), ResponseCode, *ErrorDetail);
+		return false;
+	}
+	UE_LOGF(LogZenStore, Display, "Zen oplog shard '%ls/%ls' is now the base of group '%ls'",
+		*FString(InProjectId), *FString(InShardOplogId), *FString(InBaseOplogId));
+	return true;
+}
+
+bool FZenStoreHttpClient::TryClearOplogGroupBase(FStringView InProjectId, FStringView InGroupOplogId)
+{
+	if (!IsConnected())
+	{
+		return false;
+	}
+
+	FString ErrorCode;
+	FString ErrorDetail;
+	FCbObject Response;
+	const int32 ResponseCode = OplogGroupRpc(InProjectId, InGroupOplogId, UTF8TEXTVIEW("group.setbase"), FStringView(),
+		FUtf8StringView(), EGroupRpcRetry::AnyTransportError, Response, ErrorCode, ErrorDetail);
+	if (ResponseCode >= 200 && ResponseCode < 300)
+	{
+		UE_LOGF(LogZenStore, Verbose, "Zen oplog group '%ls/%ls' has its legacy oplog as base again", *FString(InProjectId), *FString(InGroupOplogId));
+		return true;
+	}
+	// Nothing was selected, so nothing needs clearing.
+	if (IsNoGroupAnswer(ResponseCode, ErrorCode))
+	{
+		return true;
+	}
+	UE_LOGF(LogZenStore, Warning, "Selecting the legacy oplog as the base of zen oplog group '%ls/%ls' FAILED (HTTP %d): %ls",
+		*FString(InProjectId), *FString(InGroupOplogId), ResponseCode, *ErrorDetail);
+	return false;
+}
+
+bool FZenStoreHttpClient::TryGetOplogGroupBase(FStringView InProjectId, FStringView InGroupOplogId, FString& OutBaseOplogId)
+{
+	OutBaseOplogId = InGroupOplogId;
+	if (!IsConnected())
+	{
+		return false;
+	}
+
+	FString ErrorCode;
+	FString ErrorDetail;
+	FCbObject Response;
+	const int32 ResponseCode = OplogGroupRpc(InProjectId, InGroupOplogId, UTF8TEXTVIEW("group.get"), FStringView(), FUtf8StringView(),
+		EGroupRpcRetry::AnyTransportError, Response, ErrorCode, ErrorDetail);
+	// The base is the group name itself while no member is selected. A group that does not exist, or a server without
+	// groups (which answers the RPC route with a 404), leaves the legacy oplog as the only thing to read.
+	const FUtf8StringView Base = Response["base"].AsString();
+	if (ResponseCode >= 200 && ResponseCode < 300 && !Base.IsEmpty())
+	{
+		OutBaseOplogId = FString(Base);
+		return true;
+	}
+	if (IsNoGroupAnswer(ResponseCode, ErrorCode))
+	{
+		return true;
+	}
+	UE_LOGF(LogZenStore, Warning, "Zen oplog group '%ls/%ls' could not be read (HTTP %d): %ls",
+		*FString(InProjectId), *FString(InGroupOplogId), ResponseCode, *ErrorDetail);
+	return false;
+}
+
+int32 FZenStoreHttpClient::OplogGroupRpc(FStringView InProjectId, FStringView InGroupOplogId, FUtf8StringView Method, FStringView InOplogId,
+	FUtf8StringView From, EGroupRpcRetry Retry, FCbObject& OutResponse, FString& OutErrorCode, FString& OutErrorDetail)
+{
+	OutResponse = FCbObject();
+	OutErrorCode.Reset();
+	OutErrorDetail.Reset();
+
+	UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
+
+	// The URL names the group, the member goes in params.oplog (omitted for group-wide methods). Parentheses are sent
+	// unencoded because zenserver matches the raw path segment.
+	TStringBuilder<256> RpcUri;
+	RpcUri << "/prj/" << InProjectId << "/oplog/" << InGroupOplogId << "/rpc";
+
+	FCbWriter Writer;
+	Writer.BeginObject();
+	Writer.AddString("method", Method);
+	Writer.BeginObject("params");
+	if (!InOplogId.IsEmpty())
+	{
+		Writer.AddString("oplog", InOplogId);
+	}
+	else if (Method.Equals(UTF8TEXTVIEW("group.setbase"), ESearchCase::CaseSensitive))
+	{
+		// A null target selects the group's legacy oplog again.
+		Writer.AddNull("oplog");
+	}
+	if (!From.IsEmpty())
+	{
+		Writer.AddString("from", From);
+	}
+	Writer.EndObject();
+	Writer.EndObject();
+	FCbFieldIterator RpcRequest = Writer.Save();
+
+	// No Accept header: these RPCs answer with a plain compact-binary object, not the package the helper would ask for.
+	Zen::FZenHttpRequest::Result TransportResult = Request->PerformBlockingPost(RpcUri, RpcRequest.AsObjectView());
+	bool bRetry = false;
+	switch (Retry)
+	{
+	case EGroupRpcRetry::AnyTransportError:
+		bRetry = ShouldRetry(*Request);
+		break;
+	case EGroupRpcRetry::ConnectFailureOnly:
+		// The request was never applied in either case, so a resend cannot double-apply it.
+		bRetry = (IsConnectFailure(*Request) || IsRoutingNotReady(*Request)) && TryRecover();
+		break;
+	}
+	if (bRetry)
+	{
+		Request->Reset();
+		TransportResult = Request->PerformBlockingPost(RpcUri, RpcRequest.AsObjectView());
+	}
+
+	// A transport failure reports 0 even when a status line arrived, so a truncated body never passes for an answer.
+	const int32 ResponseCode = TransportResult == Zen::FZenHttpRequest::Result::Success ? Request->GetResponseCode() : 0;
+	// Bodies are compact-binary objects ({oplog,group,source}, {group,base} or {error,message}); anything else,
+	// including text from a zenserver without oplog groups, falls through to the generic request description.
+	const TArray64<uint8>& ResponseBuffer = Request->GetResponseBuffer();
+	if (ResponseBuffer.Num() > 0 &&
+		ValidateCompactBinary(MakeMemoryView(ResponseBuffer), ECbValidateMode::Default) == ECbValidateError::None)
+	{
+		// Validation only proves the bytes form one well-formed field; a text body can still decode as a non-object field.
+		FCbFieldView ResponseField(ResponseBuffer.GetData());
+		if (ResponseField.IsObject())
+		{
+			OutResponse = FCbObject::Clone(ResponseField.AsObjectView());
+		}
+	}
+	if (ResponseCode < 200 || ResponseCode >= 300)
+	{
+		// A body that decoded despite a transport failure describes nothing about that failure.
+		if (OutResponse && ResponseCode > 0)
+		{
+			TStringBuilder<128> ErrorCodeBuilder;
+			ErrorCodeBuilder << OutResponse["error"].AsString();
+			OutErrorCode = ErrorCodeBuilder.ToString();
+			TStringBuilder<256> ErrorDetailBuilder;
+			ErrorDetailBuilder << OutResponse["error"].AsString() << TEXT(": ") << OutResponse["message"].AsString();
+			OutErrorDetail = ErrorDetailBuilder.ToString();
+		}
+		else
+		{
+			// A connection that never opened is reported apart from a lost reply: the former proves nothing was applied.
+			// A zenserver whose routes are not up yet answers 404 to everything, which proves nothing about the group.
+			if (ResponseCode <= 0 && IsConnectFailure(*Request))
+			{
+				OutErrorCode = TEXT("connect_failed");
+			}
+			else if (IsRoutingNotReady(*Request))
+			{
+				OutErrorCode = TEXT("routing_not_ready");
+			}
+			OutErrorDetail = Request->GetDetailedResultString(RpcUri);
+		}
+	}
+	return ResponseCode;
 }
 
 void FZenStoreHttpClient::InitializeReadOnly(FStringView InProjectId, FStringView InOplogId)
@@ -452,23 +819,55 @@ bool FZenStoreHttpClient::Delete(Zen::FZenHttpRequest& Request, FStringView Uri)
 	return Res == Zen::FZenHttpRequest::Result::Success;
 }
 
-bool FZenStoreHttpClient::ShouldRetry(Zen::FZenHttpRequest& Request)
+bool FZenStoreHttpClient::IsDeleted(const Zen::FZenHttpRequest& Request)
+{
+	const int32 ResponseCode = Request.GetResponseCode();
+	if (ResponseCode >= 200 && ResponseCode < 300)
+	{
+		return true;
+	}
+	// A 404 proves the oplog is gone only when the oplog route answered it.
+	return ResponseCode == 404 && !IsRoutingNotReady(Request);
+}
+
+bool FZenStoreHttpClient::IsRoutingNotReady(const Zen::FZenHttpRequest& Request)
+{
+	// A zenserver that is still starting up answers 404 "No suitable route found" to everything.
+	return Request.GetResponseCode() == 404 && Request.GetResponseAsString().Contains("No suitable route found");
+}
+
+bool FZenStoreHttpClient::IsNoGroupAnswer(int32 ResponseCode, const FString& ErrorCode)
+{
+	// No such group or project (404 group_not_found / project_not_found; a parent project absent from the server has
+	// nothing to read, as before groups), or a server that has the RPC route but not the group methods and so rejects
+	// the request without a group error body. Any other decoded error code is a rejection by a server that does have
+	// groups; the routing 404 of a starting server carries its own code. Anything else says nothing about the group.
+	const bool bNoGroup = ResponseCode == 404 && (ErrorCode == TEXT("group_not_found") || ErrorCode == TEXT("project_not_found"));
+	const bool bNoGroupMethods = ErrorCode.IsEmpty() && (ResponseCode == 400 || ResponseCode == 404 || ResponseCode == 405 || ResponseCode == 501);
+	return bNoGroup || bNoGroupMethods;
+}
+
+bool FZenStoreHttpClient::IsConnectFailure(const Zen::FZenHttpRequest& Request)
 {
 	const int ConnectError = 7;
 	const int SSLConnectError = 35;
+	return Request.GetErrorCode() == ConnectError || Request.GetErrorCode() == SSLConnectError;
+}
+
+bool FZenStoreHttpClient::ShouldRetry(Zen::FZenHttpRequest& Request)
+{
 	const int TimeoutError = 28;
 	const int SendError = 55;
 	const int ReceiveError = 56;
 
-	if ((Request.GetErrorCode() == ConnectError) ||
-		(Request.GetErrorCode() == SSLConnectError) ||
+	if (IsConnectFailure(Request) ||
 		(Request.GetErrorCode() == TimeoutError) ||
 		(Request.GetErrorCode() == SendError) ||
 		(Request.GetErrorCode() == ReceiveError))
 	{
 		return TryRecover();
 	}
-	else if (Request.GetResponseCode() == 404 && Request.GetResponseAsString().Contains("No suitable route found"))
+	else if (IsRoutingNotReady(Request))
 	{
 		// This is a special case if we happen to hit the port while zenserver is starting up - it is worth a retry
 		return TryRecover();
@@ -1216,6 +1615,32 @@ bool FZenStoreHttpClient::TryDeleteOplog(FStringView InProjectId, FStringView In
 }
 
 bool FZenStoreHttpClient::TryCreateOplog(FStringView InProjectId, FStringView InOplogId, FStringView InOplogLifetimeMarkerPath)
+{
+	return false;
+}
+
+bool FZenStoreHttpClient::TryCreateOplogShard(FStringView InProjectId, FStringView InBaseOplogId, FStringView InShardOplogId,
+	FStringView InBaseOplogLifetimeMarkerPath, bool bCloneFromBase, bool bAllowCreate, bool* bOutIsGroupBase)
+{
+	if (bOutIsGroupBase)
+	{
+		*bOutIsGroupBase = false;
+	}
+	return false;
+}
+
+bool FZenStoreHttpClient::TrySetOplogGroupBase(FStringView InProjectId, FStringView InBaseOplogId, FStringView InShardOplogId)
+{
+	return false;
+}
+
+bool FZenStoreHttpClient::TryGetOplogGroupBase(FStringView InProjectId, FStringView InGroupOplogId, FString& OutBaseOplogId)
+{
+	OutBaseOplogId = InGroupOplogId;
+	return false;
+}
+
+bool FZenStoreHttpClient::TryClearOplogGroupBase(FStringView InProjectId, FStringView InGroupOplogId)
 {
 	return false;
 }

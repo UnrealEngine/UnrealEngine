@@ -61,6 +61,14 @@ static FAutoConsoleVariableRef CVar_ZenStoreWriterOplogIdSuffix(
 	TEXT("Adds to the end of the oplog ID otherwise it is the solely target platform. Format: 'TargetPlatform[Suffix]'")
 );
 
+// Also a cvar because prewarmed content workers receive late cook options only as cvars.
+static FString GZenStoreWriterOplogShardId;
+static FAutoConsoleVariableRef CVar_ZenStoreWriterOplogShardId(
+	TEXT("ZenStoreWriter.OplogShardId"),
+	GZenStoreWriterOplogShardId,
+	TEXT("Cooks to a per-shard clone of the target platform's oplog, named 'TargetPlatform[Suffix](ShardId)'. -ZenStoreShardId= on the command line takes precedence.")
+);
+
 static void GetZenStoreProjectId(FString& ProjectId, FString& ParentId)
 {
 	ParentId.Reset();
@@ -108,6 +116,44 @@ static void GetZenStoreOplogId(FString& OplogId, const ITargetPlatform* InTarget
 	{
 		OplogId += GZenStoreWriterOplogIdSuffix;
 	}
+}
+
+static FString GetZenStoreShardId()
+{
+	FString ShardId;
+	// Not stopping on separators so that a malformed id reaches validation whole instead of as a truncated valid prefix.
+	// An empty switch value counts as absent, so a launch template that always passes the switch leaves the cvar in
+	// charge. FParse::Value would skip the whitespace after an empty value and return the next token, so emptiness is
+	// read from the command line itself: nothing, or whitespace, right after '='.
+	const TCHAR* Switch = TEXT("-ZenStoreShardId=");
+	const TCHAR* Found = FCString::Stristr(FCommandLine::Get(), Switch);
+	const TCHAR AfterSwitch = Found ? Found[FCString::Strlen(Switch)] : TEXT('\0');
+	const bool bEmptyValue = Found && (AfterSwitch == TEXT('\0') || FChar::IsWhitespace(AfterSwitch));
+	if (bEmptyValue || !FParse::Value(FCommandLine::Get(), Switch, ShardId, /*bShouldStopOnSeparator*/ false)
+		|| ShardId.TrimStartAndEnd().IsEmpty())
+	{
+		ShardId = GZenStoreWriterOplogShardId;
+	}
+	ShardId.TrimStartAndEndInline();
+	return ShardId;
+}
+
+// zenserver accepts only this character set inside the parentheses of a managed oplog id. A letter or digit is
+// required so that '.' and '..', which cannot stand as a URL path segment, are not ids.
+static bool IsValidZenStoreShardId(FStringView ShardId)
+{
+	bool bHasLetterOrDigit = false;
+	for (TCHAR Ch : ShardId)
+	{
+		const bool bLetterOrDigit = (Ch >= TEXT('a') && Ch <= TEXT('z')) || (Ch >= TEXT('A') && Ch <= TEXT('Z')) ||
+			(Ch >= TEXT('0') && Ch <= TEXT('9'));
+		if (!bLetterOrDigit && Ch != TEXT('_') && Ch != TEXT('.'))
+		{
+			return false;
+		}
+		bHasLetterOrDigit |= bLetterOrDigit;
+	}
+	return bHasLetterOrDigit;
 }
 
 // Note that this is destructive - we yank out the buffer memory from the 
@@ -186,12 +232,28 @@ FZenStoreWriter::FZenStoreWriter(
 	, bInitialized(false)
 	, bInitializedConnection(false)
 	, bProvidePerPackageResults(false)
+	, bOwnsCookShard(false)
+	, bCookShardSelected(false)
 {
 	StaticInit();
 
 	GetZenStoreProjectId(ProjectId, ParentProjectId);
 
-	GetZenStoreOplogId(OplogId, InTargetPlatform);
+	GetZenStoreOplogId(BaseOplogId, InTargetPlatform);
+	OplogShardId = GetZenStoreShardId();
+	if (OplogShardId.IsEmpty())
+	{
+		OplogId = BaseOplogId;
+	}
+	else
+	{
+		UE_CLOGF(!IsValidZenStoreShardId(OplogShardId), LogZenStoreWriter, Fatal,
+			"Invalid ZenStoreShardId '%ls': shard ids may only contain ASCII letters, digits, '_' and '.'", *OplogShardId);
+		OplogId = FString::Printf(TEXT("%s(%s)"), *BaseOplogId, *OplogShardId);
+		// zenserver rejects oplog ids longer than 255 characters.
+		UE_CLOGF(OplogId.Len() > 255, LogZenStoreWriter, Fatal,
+			"Oplog id '%ls' is %d characters; zenserver allows 255, so the shard id must be shorter", *OplogId, OplogId.Len());
+	}
 
 	HttpClient = MakeUnique<UE::FZenStoreHttpClient>();
 
@@ -498,10 +560,32 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 			*ProjectId, *OplogId);
 
 		bool CleanBuild = Info.bFullBuild && !Info.bWorkerOnSharedSandbox;
+		if (!OplogShardId.IsEmpty())
+		{
+			// An incremental cook may create the base below, which takes the project store file as its gc marker, so
+			// the file must exist first. A clean cook creates nothing that needs it and deletes the output directory next.
+			if (!Info.bFullBuild && !IFileManager::Get().FileExists(*GetProjectStorePath()))
+			{
+				WriteProjectStoreFile();
+			}
+
+			// Established before any local output is destroyed: previous shard dropped, then empty (clean) or a clone
+			// of the group base (incremental). Workers only open the shard the director established. The cook never
+			// drops a shard afterwards; the caller abandons it once every consumer of the cooked output has finished.
+			bOwnsCookShard = !Info.bWorkerOnSharedSandbox;
+			const bool bShardEstablished = HttpClient->TryCreateOplogShard(ProjectId, BaseOplogId, OplogId, GetProjectStorePath(),
+				/*bCloneFromBase*/ !Info.bFullBuild, /*bAllowCreate*/ bOwnsCookShard, &bCookShardSelected);
+			UE_CLOGF(!bShardEstablished, LogZenStoreWriter, Fatal, "Failed to establish oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
+		}
+
 		if (CleanBuild)
 		{
-			bool bOplogDeleted = HttpClient->TryDeleteOplog(ProjectId, OplogId);
-			UE_CLOGF(!bOplogDeleted, LogZenStoreWriter, Fatal, "Failed to delete oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
+			// A clean sharded cook already replaced its shard above.
+			if (OplogShardId.IsEmpty())
+			{
+				bool bOplogDeleted = HttpClient->TryDeleteOplog(ProjectId, OplogId);
+				UE_CLOGF(!bOplogDeleted, LogZenStoreWriter, Fatal, "Failed to delete oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
+			}
 
 			UE_LOGF(LogZenStoreWriter, Display, "Deleting %ls...", *OutputPath);
 			const bool bRequireExists = false;
@@ -517,8 +601,17 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 			WriteProjectStoreFile();
 		}
 
-		bool bOplogEstablished = HttpClient->TryCreateOplog(ProjectId, OplogId, GetProjectStorePath());
-		UE_CLOGF(!bOplogEstablished, LogZenStoreWriter, Fatal, "Failed to establish oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
+		if (OplogShardId.IsEmpty())
+		{
+			bool bOplogEstablished = HttpClient->TryCreateOplog(ProjectId, OplogId, GetProjectStorePath());
+			UE_CLOGF(!bOplogEstablished, LogZenStoreWriter, Fatal, "Failed to establish oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
+			// This cook writes the legacy oplog, so a shard an earlier sharded cook selected as the group base would
+			// otherwise stay what DLC cooks of child projects read. Group state is the director's to change.
+			if (!Info.bWorkerOnSharedSandbox && !HttpClient->TryClearOplogGroupBase(ProjectId, OplogId))
+			{
+				UE_LOGF(LogZenStoreWriter, Warning, "Could not make the legacy oplog the base of group '%ls/%ls'; DLC cooks of child projects may read an older shard until a later cook succeeds", *ProjectId, *OplogId);
+			}
+		}
 
 		if (!Info.bFullBuild)
 		{
@@ -643,9 +736,27 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 	}
 	else
 	{
+		// Later sessions keep cooking into the oplog established above; a selected shard stays selected.
 		if (Info.bFullBuild)
 		{
 			RemoveCookedPackages();
+		}
+	}
+
+	// A parent (base game) cooked with sharding keeps its data in the selected base of its platform group, not in the
+	// legacy oplog that BaseOplogId names. Resolved every session: the selection can change between sessions of a
+	// long-lived writer.
+	ParentOplogId = BaseOplogId;
+	if (!ParentProjectId.IsEmpty())
+	{
+		// Reading the wrong parent oplog would silently cook against stale base-game data, so a sharded cook stops on
+		// an indeterminate answer like it does on its other oplog failures. An unsharded cook keeps its previous
+		// behavior of reading the legacy oplog, with a warning.
+		if (!HttpClient->TryGetOplogGroupBase(ParentProjectId, BaseOplogId, ParentOplogId))
+		{
+			UE_CLOGF(!OplogShardId.IsEmpty(), LogZenStoreWriter, Fatal, "Failed to resolve the base oplog of parent project '%ls/%ls' on the ZenServer", *ParentProjectId, *BaseOplogId);
+			UE_CLOGF(OplogShardId.IsEmpty(), LogZenStoreWriter, Warning, "Could not resolve the base oplog of parent project '%ls/%ls'; reading its legacy oplog", *ParentProjectId, *BaseOplogId);
+			ParentOplogId = BaseOplogId;
 		}
 	}
 }
@@ -685,14 +796,43 @@ void FZenStoreWriter::EndCook(const FCookInfo& Info)
 			UE::TUniqueLock LockScope(ZenFileSystemManifestMutex);
 			ZenFileSystemManifest->Generate(MetadataDirectoryPath, Info.ReferencedPlugins);
 		}
+		bool bEndOfCookWritesSucceeded = true;
 		if (FCbPackage ReferencedSetPackage = CreateReferencedSetOpPackage())
 		{
 			TIoStatusOr<uint64> Status = HttpClient->AppendOp(MoveTemp(ReferencedSetPackage));
 			UE_CLOGF(!Status.IsOk(), LogZenStoreWriter, Error, "Failed to append ReferencedSetOp. Reason: %ls", *Status.Status().ToString());
+			bEndOfCookWritesSucceeded &= Status.IsOk();
 		}
 		{
 			TIoStatusOr<uint64> Status = HttpClient->EndBuildPass(CreateProjectMetaDataOpPackage("EndCook"));
 			UE_CLOGF(!Status.IsOk(), LogZenStoreWriter, Error, "Failed to append OpLog and end the build pass. Reason: %ls", *Status.Status().ToString());
+			bEndOfCookWritesSucceeded &= Status.IsOk();
+		}
+		if (bOwnsCookShard)
+		{
+			// Selected on the strength of the end-of-cook writes alone. A package whose op failed to append (an Error above)
+			// is simply absent from the shard, like from a legacy oplog, and the next incremental cook recooks it.
+			if (!bEndOfCookWritesSucceeded)
+			{
+				UE_CLOGF(!bCookShardSelected, LogZenStoreWriter, Warning, "Oplog shard '%ls/%ls' did not complete its end-of-cook writes and was not selected as the group base",
+					*ProjectId, *OplogId);
+				UE_CLOGF(bCookShardSelected, LogZenStoreWriter, Warning, "Oplog shard '%ls/%ls' is the selected group base and did not complete its end-of-cook writes; the next cook into it or a clone of it starts from it as is",
+					*ProjectId, *OplogId);
+			}
+			else if (bCookShardSelected)
+			{
+				// Already the group base (reused as such, or selected by an earlier session); nothing to select.
+			}
+			else if (HttpClient->TrySetOplogGroupBase(ProjectId, BaseOplogId, OplogId))
+			{
+				bCookShardSelected = true;
+			}
+			else
+			{
+				// The shard is kept either way: ue.projectstore already names it and staging reads it from there.
+				UE_LOGF(LogZenStoreWriter, Warning, "Oplog shard '%ls/%ls' could not be selected as the group base; it is kept for this cook's output and the next incremental cook clones the previous base",
+					*ProjectId, *OplogId);
+			}
 		}
 	}
 	UE_LOGF(LogZenStoreWriter, Display, "Output:\t%lld Public runtime script objects", PackageStoreOptimizer->GetTotalScriptObjectCount());
@@ -1461,7 +1601,8 @@ void FZenStoreWriter::GetBaseGameOplogAttachments(TArrayView<FName> PackageNames
 		EntryKeys.Add(PackageName.ToString().ToLower());
 	}
 
-	HttpClient->GetOplogEntries(ParentProjectId, OplogId, MoveTemp(EntryKeys)).Next(
+	// The parent's selected base when it was cooked with sharding, otherwise its platform oplog (resolved in Initialize).
+	HttpClient->GetOplogEntries(ParentProjectId, ParentOplogId.IsEmpty() ? BaseOplogId : ParentOplogId, MoveTemp(EntryKeys)).Next(
 		[HttpClient = this->HttpClient.Get(), AttachmentIds = MoveTemp(AttachmentIds), Callback = MoveTemp(Callback),
 		PackageNames = MoveTemp(PackageNamesBuffer)]
 		(TArray<TIoStatusOr<FCbObject>> Entries) mutable
