@@ -717,7 +717,7 @@ public:
 		return NewIndex;
 	}
 
-	/** Chunks arrive in write order, so SortSourceHashes() orders the table before the TOC is written. */
+	/** Chunks arrive in write order, so SortSourceHashes() orders the table before anything reads it. */
 	void AddSourceHashEntry(const FIoChunkId& ChunkId, const FIoHash& SourceHash)
 	{
 		Toc.SourceHashes.Add(FIoStoreTocSourceHashEntry{ ChunkId, SourceHash });
@@ -2947,6 +2947,10 @@ public:
 
 		const FIoStoreWriterSettings& WriterSettings = WriterContext->GetSettings();
 
+		// Every entry has been written by now, and the patch-in-place layout reads chunk infos, which
+		// binary search the source hashes.
+		TocBuilder.SortSourceHashes();
+
 		if (WriterSettings.bUsePatchInPlaceLayout)
 		{
 			DoPatchInPlaceLayout();
@@ -2995,6 +2999,7 @@ public:
 
 		FIoStoreTocResource& TocResource = TocBuilder.GetTocResource();
 
+		// Already sorted above, sorted again in case the layout or deduplication changed the table.
 		TocBuilder.SortSourceHashes();
 
 		// TODO: Enable marking entries as deleted from container target(s)
