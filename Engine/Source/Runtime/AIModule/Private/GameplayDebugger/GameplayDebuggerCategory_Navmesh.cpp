@@ -448,10 +448,10 @@ void FGameplayDebuggerCategory_Navmesh::DrawMemoryStats(FGameplayDebuggerCanvasC
 	const uint64 TotalBytes = DataPack.NavMeshPoolBytes + DataPack.NavMeshTileDataBytes;
 
 	// No dynamic links, tile cache layers or data chunk copy for now.
-	CanvasContext.Printf(TEXT("\n{summersky}Mesh memory MB"));
+	CanvasContext.Printf(TEXT("\n{summersky}Mesh memory"));
 
 	// Pool is what the tile array and lookup cost as soon as the navmesh exists; tile data grows as tiles get built.
-	CanvasContext.Printf(TEXT("Pool: {summersky}%.2f{white}   Tile data: {summersky}%.2f{white}   Total: {summersky}%.2f"),
+	CanvasContext.Printf(TEXT("Pool: {summersky}%.2f{white}   Tile data: {summersky}%.2f{white}   Total: {summersky}%.2f MB"),
 		static_cast<float>(DataPack.NavMeshPoolBytes) * ToMB,
 		static_cast<float>(DataPack.NavMeshTileDataBytes) * ToMB,
 		static_cast<float>(TotalBytes) * ToMB);
@@ -502,10 +502,12 @@ void FGameplayDebuggerCategory_Navmesh::DrawAdaptiveBuildStats(FGameplayDebugger
 		CanvasContext.Printf(TEXT("Active: {blue}%d{white}   Preserve tiles: OFF (no passive tiles)"), DataPack.AdaptiveActiveCount);
 	}
 
-	// Single stacked coverage bar: built | building | pending | notbuilt.
+	// Single stacked coverage bar: built | building | pending | notbuilt. Color alone separates the segments: the HUD font is the
+	// proportional GEngine->GetSmallFont(), so mixing glyphs would change the bar width as the counts shift.
 	if (TrackedTiles > 0)
 	{
 		static constexpr int32 BarWidth = 40;
+		static constexpr TCHAR BarGlyph = TEXT('o');
 
 		// Generator-queue counts aren't bounded by TrackedTiles, so each segment takes only the space still
 		// remaining: bar stays exactly BarWidth wide and every width non-negative (FString::ChrN asserts on negatives).
@@ -523,10 +525,10 @@ void FGameplayDebuggerCategory_Navmesh::DrawAdaptiveBuildStats(FGameplayDebugger
 		const int32 NotBuiltSeg = Remaining;
 
 		CanvasContext.Printf(TEXT("[{green}%s{red}%s{orange}%s{grey}%s{white}]")
-			, *FString::ChrN(BuiltSeg, TEXT('#'))
-			, *FString::ChrN(BuildingSeg, TEXT('#'))
-			, *FString::ChrN(PendingSeg, TEXT('#'))
-			, *FString::ChrN(NotBuiltSeg, TEXT('.')));
+			, *FString::ChrN(BuiltSeg, BarGlyph)
+			, *FString::ChrN(BuildingSeg, BarGlyph)
+			, *FString::ChrN(PendingSeg, BarGlyph)
+			, *FString::ChrN(NotBuiltSeg, BarGlyph));
 	}
 }
 
