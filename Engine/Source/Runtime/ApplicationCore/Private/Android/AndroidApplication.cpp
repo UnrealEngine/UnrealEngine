@@ -177,18 +177,33 @@ void FDisplayMetrics::RebuildDisplayMetrics( FDisplayMetrics& OutDisplayMetrics 
 	bool bIsPortrait = FAndroidWindow::IsPortraitOrientation();
 	FVector4 SafeZoneRect = FAndroidWindow::GetSafezone(bIsPortrait);
 
-	// ConfigRules values override values from device
-	if (const FString* SafeZoneVar = FPlatformMisc::GetConfigRulesVariable(bIsPortrait ? TEXT("SafeZone_Portrait") : TEXT("SafeZone_Landscape")))
+	auto GetConfigRulesSafeZone = [bIsPortrait](const TCHAR* PortraitVarName, const TCHAR* LandscapeVarName, FVector4& OutSafeZone)
 	{
-		TArray<FString> ZoneVector;
-		ZoneVector.Reserve(4);
-
-		int ZoneParseCount = SafeZoneVar->ParseIntoArray(ZoneVector, TEXT(","), true);
-		ensureMsgf(ZoneParseCount == 4, TEXT("SafeZone variable not properly formatted."));
-
-		if (ZoneParseCount == 4)
+		if (const FString* SafeZoneVar = FPlatformMisc::GetConfigRulesVariable(bIsPortrait ? PortraitVarName : LandscapeVarName))
 		{
-			SafeZoneRect = FVector4(FCString::Atof(*ZoneVector[0]), FCString::Atof(*ZoneVector[1]), FCString::Atof(*ZoneVector[2]), FCString::Atof(*ZoneVector[3]));
+			TArray<FString> ZoneVector;
+			ZoneVector.Reserve(4);
+
+			int ZoneParseCount = SafeZoneVar->ParseIntoArray(ZoneVector, TEXT(","), true);
+			ensureMsgf(ZoneParseCount == 4, TEXT("SafeZone variable not properly formatted."));
+
+			if (ZoneParseCount == 4)
+			{
+				OutSafeZone = FVector4(FCString::Atof(*ZoneVector[0]), FCString::Atof(*ZoneVector[1]), FCString::Atof(*ZoneVector[2]), FCString::Atof(*ZoneVector[3]));
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// ConfigRules values override values from device
+	if (!GetConfigRulesSafeZone(TEXT("SafeZone_Portrait"), TEXT("SafeZone_Landscape"), SafeZoneRect))
+	{
+		// Some devices hide their cutout from DisplayCutout (e.g. Galaxy Z Fold 7 inner display only exposes it as a Samsung UDC cutout)
+		const bool bDeviceReportedSafeZone = SafeZoneRect.X > 0 || SafeZoneRect.Y > 0 || SafeZoneRect.Z > 0 || SafeZoneRect.W > 0;
+		if (!bDeviceReportedSafeZone)
+		{
+			GetConfigRulesSafeZone(TEXT("SafeZoneFallback_Portrait"), TEXT("SafeZoneFallback_Landscape"), SafeZoneRect);
 		}
 	}
 
