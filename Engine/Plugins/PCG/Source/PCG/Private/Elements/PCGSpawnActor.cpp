@@ -414,6 +414,18 @@ void UPCGSpawnActorSettings::RefreshTemplateActor()
 
 		if (bCreateNewTemplateActor)
 		{
+			if (!UPCGActorHelpers::IsClassAllowedToSpawn(TemplateActorClass))
+			{
+				// Drop the stale template so it can't be used as an archetype for a class that no longer matches TemplateActorClass.
+				if (TemplateActor)
+				{
+					TemplateActor->MarkAsGarbage();
+					TemplateActor = nullptr;
+				}
+
+				return;
+			}
+
 			AActor* NewTemplateActor = NewObject<AActor>(GetTransientPackage(), TemplateActorClass, NAME_None, RF_ArchetypeObject | RF_Transactional | RF_Public);
 
 			if (TemplateActor)
@@ -489,6 +501,13 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("InvalidTemplateActorClass", "Invalid template actor class '{0}'"), ClassName));
 			return true;
 		}
+
+#if WITH_EDITOR
+		if (Settings->Option != EPCGSpawnActorOption::CollapseActors && !UPCGActorHelpers::IsClassAllowedToSpawn(Settings->TemplateActorClass, Context))
+		{
+			return true;
+		}
+#endif // WITH_EDITOR
 
 		if (!ensure(!Settings->TemplateActor || Settings->TemplateActor->IsA(Settings->TemplateActorClass)))
 		{
@@ -829,6 +848,13 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, UObject* T
 	{
 		return;
 	}
+
+#if WITH_EDITOR
+	if (!UPCGActorHelpers::IsClassAllowedToSpawn(InTemplateActorClass, Context))
+	{
+		return;
+	}
+#endif // WITH_EDITOR
 
 	// Verify first if the template actor and template class matches. If they are not, the spawn will fail.
 	if (InTemplateActor && !InTemplateActorClass->IsChildOf(InTemplateActor->GetClass()))

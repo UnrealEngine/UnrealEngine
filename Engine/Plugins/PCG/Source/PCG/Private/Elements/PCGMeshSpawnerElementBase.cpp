@@ -556,7 +556,10 @@ void FPCGMeshSpawnerElementBase::SpawnMeshInstances(FPCGMeshSpawnerContextBase* 
 	}
 
 	UPCGManagedInstancedMeshComponent* ManagedResource = GetOrCreateManagedComponent(Context, InstanceListData, InstanceList, *InPackedCustomData);
-	check(ManagedResource);
+	if (!ManagedResource)
+	{
+		return;
+	}
 
 	TrackResource(Context, ManagedResource, InstanceListData.DataCrc);
 	AddMeshInstances(Context, ManagedResource, InstanceList, *InPackedCustomData);
@@ -611,7 +614,10 @@ UPCGManagedInstancedMeshComponent* FPCGMeshSpawnerElementBase::GetOrCreateManage
 		Params.bAllowDescriptorChanges = Settings->bAllowDescriptorChanges;
 
 		UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(InstanceListData.TargetActor, Context->ExecutionSource.Get(), Params, Context);
-		check(MISMC);
+		if (!MISMC)
+		{
+			return nullptr;
+		}
 		ensure(Settings->bAllowMergeDifferentDataInSameInstancedComponents || !MISMC->GetDataCrc().IsValid() && MISMC->GetComponent() && MISMC->GetComponent()->GetNumInstances() == 0);
 		return MISMC;
 	}
@@ -622,7 +628,6 @@ UPCGManagedInstancedMeshComponent* FPCGMeshSpawnerElementBase::GetOrCreateManage
 		InitializeComponentBuilderParams(Context, InstanceListData, InstanceList, PackedCustomData, Params);
 
 		UPCGManagedISKMComponent* MISKMC = UPCGActorHelpers::GetOrCreateManagedABMC(InstanceListData.TargetActor, Context->ExecutionSource.Get(), Params, Context);
-		check(MISKMC);
 		return MISKMC;
 	}
 

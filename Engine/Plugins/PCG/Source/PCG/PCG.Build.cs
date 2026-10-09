@@ -50,6 +50,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"AssetRegistry",
+						"ClassViewer",
 						"EntityEditor",
 						"EditorFramework",
 						"PropertyEditor",

@@ -248,6 +248,18 @@ void UPCGCreateTargetActor::RefreshTemplateActor()
 
 		if (bCreateNewTemplateActor)
 		{
+			if (!UPCGActorHelpers::IsClassAllowedToSpawn(TemplateActorClass))
+			{
+				// Drop the stale template so it doesn't persist with a class that no longer matches TemplateActorClass.
+				if (TemplateActor)
+				{
+					TemplateActor->MarkAsGarbage();
+					TemplateActor = nullptr;
+				}
+
+				return;
+			}
+
 			AActor* NewTemplateActor = NewObject<AActor>(GetTransientPackage(), TemplateActorClass, NAME_None, RF_ArchetypeObject | RF_Transactional | RF_Public);
 
 			if (TemplateActor)
@@ -352,6 +364,13 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 
 	// Early out if the template actor isn't valid
 	const TSubclassOf<AActor> TemplateActorClass = Settings->OverrideTemplateActorClass ? Settings->OverrideTemplateActorClass : Settings->TemplateActorClass;
+
+#if WITH_EDITOR
+	if (TemplateActorClass && !UPCGActorHelpers::IsClassAllowedToSpawn(TemplateActorClass, Context))
+	{
+		return true;
+	}
+#endif // WITH_EDITOR
 
 	if (!TemplateActorClass || TemplateActorClass->HasAnyClassFlags(CLASS_Abstract) || !TemplateActorClass->GetDefaultObject()->IsA<AActor>())
 	{

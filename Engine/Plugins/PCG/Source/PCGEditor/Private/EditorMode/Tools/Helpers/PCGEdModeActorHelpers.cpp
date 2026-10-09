@@ -34,6 +34,11 @@ namespace UE::PCG::EditorMode
 
 		AActor* SpawnWorking(UWorld* World, const FTransform& Transform, TSubclassOf<AActor> ActorClass)
 		{
+			if (!UPCGActorHelpers::IsClassAllowedToSpawn(ActorClass))
+			{
+				return nullptr;
+			}
+
 			FActorSpawnParameters SpawnParams;
 			SpawnParams.Name = DefaultWorkingActorName;
 			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;

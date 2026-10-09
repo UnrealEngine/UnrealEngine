@@ -77,6 +77,11 @@ public:
 	/** Returns whether user properties may be accessed without property permission filtering. */
 	PCG_API static bool IsUserPropertyAccessAllowed();
 
+	/** Sets whether actors and components may be created without class permission filtering. */
+	PCG_API static void SetUserClassCreationAllowed(bool bAllowed);
+	/** Returns whether actors and components may be created without class permission filtering. */
+	PCG_API static bool IsUserClassCreationAllowed();
+
 	/** Selects PCG Volume Lite for editor factory placement. Existing volumes retain their component class. */
 	PCG_API static void SetUsePCGVolumeLite(bool bEnabled);
 	PCG_API static bool ShouldUsePCGVolumeLite();
@@ -169,6 +174,7 @@ private:
 	bool bIsEditorOnlyGeneration = false;
 	bool bUserFunctionExecutionAllowed = true;
 	bool bUserPropertyAccessAllowed = true;
+	bool bUserClassCreationAllowed = true;
 	bool bUsePCGVolumeLite = false;
 #endif // WITH_EDITOR
 };

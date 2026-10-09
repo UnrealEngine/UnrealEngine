@@ -1290,6 +1290,13 @@ AActor* UPCGComponentBase::ClearPCGLink(const FPCGMoveResourceParams& InParams)
 		FActorSpawnParameters ActorSpawnParams;
 		UClass* SpawnClass = Params.GetTemplateClass<AActor>() ? Params.GetTemplateClass<AActor>().Get() : AActor::StaticClass();
 
+#if WITH_EDITOR
+		if (!UPCGActorHelpers::IsClassAllowedToSpawn(SpawnClass))
+		{
+			return nullptr;
+		}
+#endif // WITH_EDITOR
+
 		const FName DefaultName = Params.DefaultName == NAME_None ? TEXT("PCGStamp") : Params.DefaultName;
 
 		ActorSpawnParams.Name = DefaultName;

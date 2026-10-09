@@ -388,6 +388,16 @@ bool FPCGModule::IsUserPropertyAccessAllowed()
 	return FPCGModule::GetPCGModuleChecked().bUserPropertyAccessAllowed;
 }
 
+void FPCGModule::SetUserClassCreationAllowed(bool bAllowed)
+{
+	FPCGModule::GetPCGModuleChecked().bUserClassCreationAllowed = bAllowed;
+}
+
+bool FPCGModule::IsUserClassCreationAllowed()
+{
+	return FPCGModule::GetPCGModuleChecked().bUserClassCreationAllowed;
+}
+
 void FPCGModule::SetUsePCGVolumeLite(bool bEnabled)
 {
 	FPCGModule::GetPCGModuleChecked().bUsePCGVolumeLite = bEnabled;

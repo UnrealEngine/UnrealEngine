@@ -5,6 +5,7 @@
 #include "PCGManagedResource.h"
 #include "PCGManagedResourceContainer.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
+#include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGCustomAccessor.h"
@@ -169,6 +170,18 @@ void UPCGAddComponentSettings::RefreshTemplateComponent()
 
 		if (bCreateNewTemplateComponent)
 		{
+			if (!UPCGActorHelpers::IsClassAllowedToSpawn(TemplateComponentClass))
+			{
+				// Drop the stale template so execution resolves the denied class and reports it, instead of spawning the previous template's class.
+				if (TemplateComponent)
+				{
+					TemplateComponent->MarkAsGarbage();
+					TemplateComponent = nullptr;
+				}
+
+				return;
+			}
+
 			UActorComponent* NewTemplateComponent = NewObject<UActorComponent>(GetTransientPackage(), TemplateComponentClass, NAME_None, RF_ArchetypeObject | RF_Transactional | RF_Public);
 
 			if (TemplateComponent)
@@ -463,6 +476,11 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 	TArray<FSoftObjectPath, TInlineAllocator<ChunkSize>> TargetActors;
 	TArray<FSoftObjectPath, TInlineAllocator<ChunkSize>> ComponentReferences;
 
+#if WITH_EDITOR
+	// Class permissions are checked once per class rather than per point, so a denied class reports a single error.
+	TMap<const UClass*, bool> ClassAllowedCache;
+#endif // WITH_EDITOR
+
 	Transforms.SetNumUninitialized(ChunkSize);
 	ComponentsClassOrTemplate.SetNum(ChunkSize);
 	TargetActors.SetNum(ChunkSize);
@@ -531,6 +549,15 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 			
 			if (TargetActor && ComponentClass)
 			{
+#if WITH_EDITOR
+				const bool* bCachedAllowed = ClassAllowedCache.Find(ComponentClass.Get());
+				const bool bClassAllowed = bCachedAllowed ? *bCachedAllowed : ClassAllowedCache.Add(ComponentClass.Get(), UPCGActorHelpers::IsClassAllowedToSpawn(ComponentClass, Context));
+				if (!bClassAllowed)
+				{
+					continue;
+				}
+#endif // WITH_EDITOR
+
 				UActorComponent* Component = NewObject<UActorComponent>(TargetActor, ComponentClass, NAME_None, ObjectFlags, ComponentTemplate);
 
 				if (!Component)

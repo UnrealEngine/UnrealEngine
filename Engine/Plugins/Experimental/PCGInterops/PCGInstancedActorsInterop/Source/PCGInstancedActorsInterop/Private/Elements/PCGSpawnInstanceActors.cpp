@@ -8,6 +8,7 @@
 #include "PCGInstancedActorsResource.h"
 #include "PCGManagedResourceContainer.h"
 #include "Data/PCGBasePointData.h"
+#include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
@@ -80,6 +81,11 @@ bool FPCGSpawnInstancedActorsElement::ExecuteInternal(FPCGContext* Context) cons
 		return true;
 	}
 
+	if (!Settings->bSpawnByAttribute && !UPCGActorHelpers::IsClassAllowedToSpawn(ActorSubclass, Context))
+	{
+		return true;
+	}
+
 	TArray<FSoftClassPath> ActorClassPaths;
 	TMap<FSoftClassPath, TSubclassOf<AActor>> ActorClassesMap;
 	const bool bUseActorClassesMap = Settings->bSpawnByAttribute;
@@ -112,12 +118,19 @@ bool FPCGSpawnInstancedActorsElement::ExecuteInternal(FPCGContext* Context) cons
 				if (!ActorClassesMap.Contains(ClassPath))
 				{
 					TSubclassOf<AActor> LoadedActorClass = ClassPath.TryLoadClass<AActor>();
-					ActorClassesMap.Add(ClassPath, LoadedActorClass);
 
 					if (!LoadedActorClass && !Settings->bMuteOnEmptyClass)
 					{
 						PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("InvalidLoadedActorClass", "Invalid loaded actor class from path '{0}'."), FText::FromString(ClassPath.ToString())), Context);
 					}
+
+					// Denied classes resolve to null so their points are skipped without re-checking or re-logging per point.
+					if (LoadedActorClass && !UPCGActorHelpers::IsClassAllowedToSpawn(LoadedActorClass, Context))
+					{
+						LoadedActorClass = nullptr;
+					}
+
+					ActorClassesMap.Add(ClassPath, LoadedActorClass);
 				}
 			}
 		}

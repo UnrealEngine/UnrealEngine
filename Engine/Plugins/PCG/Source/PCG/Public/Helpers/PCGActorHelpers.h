@@ -23,6 +23,7 @@ class AActor;
 class APCGIsolatedActor;
 class IPCGGraphExecutionSource;
 class UActorComponent;
+class UClass;
 class UDataLayerInstance;
 class UHLODLayer;
 class UInstancedStaticMeshComponent;
@@ -140,6 +141,11 @@ class UPCGActorHelpers : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
+	/** Checks the global editor class filter to determine if the class is allowed to spawn. */
+	static PCG_API bool IsClassAllowedToSpawn(const UClass* InClass, FPCGContext* OptionalContext = nullptr);
+#endif // WITH_EDITOR
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	static PCG_API UInstancedStaticMeshComponent* GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* SourceComponent, uint64 SettingsUID, const FPCGISMCBuilderParameters& Params);
 	static PCG_API UPCGManagedISMComponent* GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* SourceComponent, uint64 SettingsUID, const FPCGISMCBuilderParameters& Params);

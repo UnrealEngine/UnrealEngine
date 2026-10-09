@@ -12,6 +12,7 @@
 #include "Elements/PCGSplineMeshParams.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGTagHelpers.h"
+#include "Utils/PCGLogErrors.h"
 
 #include "EngineUtils.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -21,6 +22,7 @@
 #include "Engine/SkinnedAsset.h"
 #include "Animation/AnimBank.h"
 #include "Materials/MaterialInterface.h"
+#include "UObject/Class.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGActorHelpers)
 
@@ -28,6 +30,8 @@
 #include "ChangeTracking/PCGChangeTrackingRegistry.h"
 
 #include "Editor.h"
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
 #include "Selection.h"
 #include "UnrealEdGlobals.h"
 #include "ActorFactories/ActorFactory.h"
@@ -56,6 +60,42 @@ namespace UE::PCGActorHelpers::Local
 }
 
 #endif
+
+// @todo_pcg: Enforce class creation restrictions in non-editor builds.
+#if WITH_EDITOR
+bool UPCGActorHelpers::IsClassAllowedToSpawn(const UClass* InClass, FPCGContext* OptionalContext)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::IsClassAllowedToSpawn);
+
+	if (!InClass)
+	{
+		return false;
+	}
+
+	if (FPCGModule::IsUserClassCreationAllowed())
+	{
+		return true;
+	}
+
+	// Native PCG types (e.g. PCGPartitionActor, APCGVolume, etc.) support generation even when their classes are hidden from users.
+	if (InClass->HasAnyClassFlags(CLASS_Native) && InClass->GetPackage() == StaticClass()->GetPackage())
+	{
+		return true;
+	}
+
+	if (FClassViewerModule* ClassViewerModule = FModuleManager::GetModulePtr<FClassViewerModule>("ClassViewer"))
+	{
+		const TSharedPtr<IClassViewerFilter>& GlobalFilter = ClassViewerModule->GetGlobalClassViewerFilter();
+		if (GlobalFilter && !GlobalFilter->IsClassAllowed(FClassViewerInitializationOptions(), InClass, ClassViewerModule->CreateFilterFuncs()))
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(NSLOCTEXT("PCGActorHelpers", "ClassNotAllowedToSpawn", "Creating actors or components of class '{0}' is not permitted by the active editor class permissions."), FText::FromString(InClass->GetPathName())), OptionalContext);
+			return false;
+		}
+	}
+
+	return true;
+}
+#endif // WITH_EDITOR
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGISMCBuilderParameters& InParams)
@@ -159,6 +199,15 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 			}
 		}
 	}
+
+#if WITH_EDITOR
+	// Only user selected component classes are subject to class permissions.
+	const bool bIsDefaultComponentClass = Descriptor.ComponentClass == UInstancedStaticMeshComponent::StaticClass() || Descriptor.ComponentClass == UHierarchicalInstancedStaticMeshComponent::StaticClass();
+	if (!bIsDefaultComponentClass && !IsClassAllowedToSpawn(Descriptor.ComponentClass, OptionalContext))
+	{
+		return nullptr;
+	}
+#endif // WITH_EDITOR
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedISMC::FindMatchingMISMC);
@@ -321,6 +370,14 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 		Descriptor.ComponentClass = UInstancedSkinnedMeshComponent::StaticClass();
 	}
 
+#if WITH_EDITOR
+	// Only user selected component classes are subject to class permissions.
+	if (Descriptor.ComponentClass != UInstancedSkinnedMeshComponent::StaticClass() && !IsClassAllowedToSpawn(Descriptor.ComponentClass, OptionalContext))
+	{
+		return nullptr;
+	}
+#endif // WITH_EDITOR
+
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedABMC::FindMatchingMABMC);
 		UPCGManagedISKMComponent* MatchingResource = nullptr;
@@ -469,6 +526,14 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 	{
 		return nullptr;
 	}
+
+#if WITH_EDITOR
+	// Only user selected component classes are subject to class permissions.
+	if (InParams.Descriptor.ComponentClass != USplineMeshComponent::StaticClass() && !IsClassAllowedToSpawn(InParams.Descriptor.ComponentClass, OptionalContext))
+	{
+		return nullptr;
+	}
+#endif // WITH_EDITOR
 
 	auto AttachToRoot = [InTargetActor, OptionalContext](USceneComponent* Component)
 	{
