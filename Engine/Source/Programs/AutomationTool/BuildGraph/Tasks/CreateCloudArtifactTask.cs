@@ -864,8 +864,12 @@ namespace AutomationTool.Tasks
 				string boostWorkersOption = boostWorkers ? "--boost-workers" : "";
 				// trace file option needs to be passed before other arguments including the verbs
 				string traceOption = traceFile != null ? $"--tracefile={traceFile.FullName} " : "";
+				// zen reuses chunking results for files whose path, size and modification time are unchanged, so per-configuration uploads
+				// of the same staged folder and retries of a failed upload skip rehashing. --chunking-cache-path needs zen 5.7.19 or later;
+				// zenExe is the binary in this branch's Engine/Binaries, which is updated together with this script and only moves forward.
+				DirectoryReference chunkingCacheDir = DirectoryReference.Combine(Unreal.RootDirectory, "Engine/Saved/ZenChunkingCache");
 				// pass the access token via environment variable to avoid showing it on the cli
-				string cmdline = $"{traceOption}builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} --metadata-path \"{metadataJsonPath}\" --manifest-path \"{manifestFile}\" --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} {http2Options} {boostWorkersOption} --clean={forceClean} {verifyOption} {verboseOption} \"{baseDir}\"";
+				string cmdline = $"{traceOption}builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} --metadata-path \"{metadataJsonPath}\" --manifest-path \"{manifestFile}\" --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} --chunking-cache-path \"{chunkingCacheDir}\" {http2Options} {boostWorkersOption} --clean={forceClean} {verifyOption} {verboseOption} \"{baseDir}\"";
 				Log.Logger.LogInformation("Using metadata '{Metadata}'", metadataString);
 
 				try
