@@ -19795,10 +19795,17 @@ bool UEngine::ToggleStatRaw(UWorld* World, FCommonViewportClient* ViewportClient
 		// Force UnitGraph to Active
 		SetEngineStat(World, ViewportClient, TEXT("UnitGraph"), true);
 	}
-	else if (bShowDetailed)
+	else
 	{
-		// Since we're turning this off, we also need to toggle off detailed too
-		ExecEngineStat(World, ViewportClient, TEXT("Detailed -Skip"));
+		if (bShowDetailed)
+		{
+			// Since we're turning this off, we also need to toggle off detailed too
+			ExecEngineStat(World, ViewportClient, TEXT("Detailed -Skip"));
+		}
+
+		// Raw has no display of its own, so undo the stats it forced on or the graph stays visible
+		SetEngineStat(World, ViewportClient, TEXT("UnitGraph"), false);
+		SetEngineStat(World, ViewportClient, TEXT("Unit"), false);
 	}
 	return true;
 }
