@@ -9,6 +9,7 @@
 
 class FColorVertexBuffer;
 class UNiagaraComponent;
+class USkinnedAsset;
 class UStaticMesh;
 
 class FNiagaraSceneComponentSocketUtils;
@@ -34,6 +35,11 @@ public:
 	virtual bool GetStaticMeshTransforms(UObject* Component, FTransform& OutComponentTransform, TArray<FTransform>& OutInstanceTransforms) const = 0;
 	// Get the static mesh override vertex colors, if any
 	virtual FColorVertexBuffer* GetStaticMeshOverrideColors(UObject* Component, int32 LODIndex) const = 0;
+
+	// Resolve the skinned mesh from the interface's owner object, the out parameters are untouched when nothing is found so callers must initialize them
+	virtual void ResolveSkinnedMesh(bool bSearchChildren, bool bRecurseParents, UObject*& OutComponent, USkinnedAsset*& OutMesh) const {}
+	// Get the component to world transform of a component returned by ResolveSkinnedMesh, false if it has none
+	virtual bool GetComponentToWorld(UObject* Component, FTransform& OutTransform) const { return false; }
 
 	// Get the FPrimitiveComponentId for the provided component
 	virtual FPrimitiveComponentId GetPrimitiveSceneId(UObject* Component) const = 0;

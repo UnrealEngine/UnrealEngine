@@ -8,11 +8,14 @@
 #include "NiagaraDataInterfaceMeshCommon.h"
 #include "NiagaraParameterStore.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Templates/UniquePtr.h"
 #include "WeightedRandomSampler.h"
 
 #include "NiagaraDataInterfaceSkeletalMesh.generated.h"
 
 class UNiagaraDataInterfaceSkeletalMesh;
+class FNiagaraSceneComponentSocketUtils;
+struct FNiagaraSocketHandle;
 class USkinnedAsset;
 class USkeletalMesh;
 struct FSkeletalMeshSkinningData;
@@ -563,6 +566,8 @@ private:
 
 struct FNDISkeletalMesh_InstanceData
 {
+	~FNDISkeletalMesh_InstanceData() = default;
+
 	/** Cached ptr to Scene Component we sample from, when found. Otherwise, the scene component to use to transform the PreviewMesh */
 	TWeakObjectPtr<USceneComponent> WeakSceneComponent;
 
@@ -616,14 +621,13 @@ struct FNDISkeletalMesh_InstanceData
 	/** Indices of the bones filtered by the user followed by the unfiltered bones, if this array is empty no filtering is in effect. */
 	TArray<uint16> FilteredAndUnfilteredBones;
 
-	/** Name of all the sockets we use. */
-	struct FCachedSocketInfo
-	{
-		FCachedSocketInfo() : BoneIdx(INDEX_NONE){}
-		FTransform3f Transform;
-		int32 BoneIdx;
-	};
-	TArray<FCachedSocketInfo> FilteredSocketInfo;
+	/** Owner the skinned mesh was resolved from */
+	TWeakObjectPtr<UObject> WeakResolvedOwner;
+
+	/** Resolves and evaluates the filtered sockets against whatever owns the mesh */
+	TUniquePtr<FNiagaraSceneComponentSocketUtils> FilteredSocketUtils;
+	/** One handle per Interface->FilteredSockets entry, unresolved names evaluate to identity. */
+	TArray<FNiagaraSocketHandle> FilteredSocketHandles;
 
 	/** Bone index of the first socket, sockets are appended to the end of the bone array */
 	int32 FilteredSocketBoneOffset = 0;
@@ -645,6 +649,9 @@ struct FNDISkeletalMesh_InstanceData
 	uint32 bIsGpuUniformlyDistributedSampling : 1;
 
 	uint32 bReadDeformedGeometry : 1 = true;
+
+	/** True when there are no socket transforms to re-evaluate per tick */
+	uint32 bFilteredSocketsStatic : 1 = true;
 
 	/** True if the mesh we're using is to be rendered in unlimited bone influences mode. */
 	uint32 bUnlimitedBoneInfluences : 1;
@@ -699,6 +706,8 @@ struct FNDISkeletalMesh_InstanceData
 UCLASS(EditInlineNew, Category = "Meshes", meta = (DisplayName = "Skeletal Mesh Reader"), MinimalAPI)
 class UNiagaraDataInterfaceSkeletalMesh : public UNiagaraDataInterface
 {
+	friend struct FNDISkeletalMesh_InstanceData;
+
 	GENERATED_UCLASS_BODY()
 
 public:
@@ -845,6 +854,12 @@ public:
 	/** Finds the skeletal mesh based on settings of the DI and the hierarchy of the object provided */
 	NIAGARA_API USkinnedAsset* GetSkinnedMesh(UNiagaraComponent* Component);
 
+private:
+	/**
+	 * As the per-instance overload above but also returns the object the mesh was resolved from */
+	USkinnedAsset* GetSkinnedMesh(FNiagaraSystemInstance* SystemInstance, USceneComponent* AttachComponent, TWeakObjectPtr<USceneComponent>& SceneComponent, USkinnedMeshComponent*& FoundSkinnedComponent, UObject*& OutResolvedOwner, FNDISkeletalMesh_InstanceData* InstData);
+
+public:
 	USkinnedMeshComponent* GetSourceComponent() const { return SourceComponent.Get(); }
 	AActor* GetSourceActor() const { return SoftSourceActor.Get(); }
 

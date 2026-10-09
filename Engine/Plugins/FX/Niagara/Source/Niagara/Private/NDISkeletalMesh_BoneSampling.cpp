@@ -696,7 +696,7 @@ void UNiagaraDataInterfaceSkeletalMesh::GetSkinnedBoneData(FVectorVMExternalFunc
 	if (Accessor.AreBonesAccessible())
 	{
 		const int32 BoneCount = SkinningHandler.GetBoneCount(Accessor, bInterpolated::Value);
-		const int32 BoneAndSocketCount = BoneCount + InstData->FilteredSocketInfo.Num();
+		const int32 BoneAndSocketCount = BoneCount + InstData->FilteredSocketHandles.Num();
 		float InvDt = 1.0f / InstData->DeltaSeconds;
 
 		const TArray<FTransform3f>& FilteredSocketCurrTransforms = InstData->GetFilteredSocketsCurrBuffer();
@@ -882,7 +882,7 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFilteredSocketCount(FVectorVMExternal
 
 	FNDIOutputParam<int32> OutCount(Context);
 
-	const int32 Num = InstData->FilteredSocketInfo.Num();
+	const int32 Num = InstData->FilteredSocketHandles.Num();
 	for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 	{
 		OutCount.SetAndAdvance(Num);

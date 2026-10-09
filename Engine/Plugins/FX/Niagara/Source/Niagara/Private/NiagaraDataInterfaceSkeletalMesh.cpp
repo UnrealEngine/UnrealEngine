@@ -10,6 +10,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "NDISkeletalMeshCommon.h"
+#include "NiagaraActorSceneComponentSocketUtils.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceMeshCommon.h"
@@ -21,6 +22,8 @@
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraRenderer.h"
+#include "NiagaraSceneComponentSocketUtils.h"
+#include "NiagaraSceneComponentUtils.h"
 #include "NiagaraScript.h"
 #include "NiagaraShaderParametersBuilder.h"
 #include "NiagaraWorldManager.h"
@@ -64,6 +67,42 @@ struct FNiagaraSkelMeshDIFunctionVersion
 
 namespace NDISkelMeshLocal
 {
+	// Creates a new instance of a SocketUtils if necessary.  Type will be dictated
+	// by the assets and owners provided and will fallback to FNiagaraSystemInstance::GetSceneComponentUtils().
+	static TUniquePtr<FNiagaraSceneComponentSocketUtils> CreateSocketUtils(
+		const UNiagaraDataInterfaceSkeletalMesh* Interface,
+		FNiagaraSystemInstance* SystemInstance,
+		USceneComponent* AttachComponent,
+		UObject* ResolvedOwner,
+		USkinnedAsset* SkinnedMesh)
+	{
+		// A component can resolve without a mesh, there is nothing to sample then
+		if (SkinnedMesh == nullptr || Interface->FilteredSockets.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		UObject* SocketOwner = ResolvedOwner ? ResolvedOwner : SkinnedMesh;
+
+		TUniquePtr<FNiagaraSceneComponentSocketUtils> SocketUtils;
+		if (SocketOwner->IsA<USceneComponent>() || SocketOwner->IsA<USkinnedAsset>())
+		{
+			SocketUtils = MakeUnique<FNiagaraActorSceneComponentSocketUtils>(TWeakObjectPtr<UObject>(AttachComponent));
+		}
+		else
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			SocketUtils.Reset(FNiagaraSystemInstance::GetSceneComponentUtils(SystemInstance).CreateSocketUtils());
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+
+		if (SocketUtils.IsValid())
+		{
+			SocketUtils->SetResolvedObject(SocketOwner);
+		}
+		return SocketUtils;
+	}
+
 	static bool GUseNewResetRequired = true;
 	static FAutoConsoleVariableRef CUseNewResetRequired(
 		TEXT("fx.Niagara.Rollback.SkeletalMeshDI.UseNewResetRequired"),
@@ -938,7 +977,7 @@ void FSkeletalMeshGpuSpawnStaticBuffers::Initialise(FNDISkeletalMesh_InstanceDat
 			FilteredAndUnfilteredBonesArray.Add(v);
 		}
 
-		NumFilteredSockets = InstData->FilteredSocketInfo.Num();
+		NumFilteredSockets = InstData->FilteredSocketHandles.Num();
 		FilteredSocketBoneOffset = InstData->FilteredSocketBoneOffset;
 
 		// Create triangle / vertex region sampling data
@@ -1609,6 +1648,12 @@ void UNiagaraDataInterfaceSkeletalMesh::ProvidePerInstanceDataForRenderThread(vo
 
 USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemInstance* SystemInstance, USceneComponent* AttachComponent, TWeakObjectPtr<USceneComponent>& SceneComponent, USkinnedMeshComponent*& FoundSkinnedComponent, FNDISkeletalMesh_InstanceData* InstData)
 {
+	UObject* ResolvedOwner = nullptr;
+	return GetSkinnedMesh(SystemInstance, AttachComponent, SceneComponent, FoundSkinnedComponent, ResolvedOwner, InstData);
+}
+
+USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemInstance* SystemInstance, USceneComponent* AttachComponent, TWeakObjectPtr<USceneComponent>& SceneComponent, USkinnedMeshComponent*& FoundSkinnedComponent, UObject*& OutResolvedOwner, FNDISkeletalMesh_InstanceData* InstData)
+{
 	UClass* TargetComponentClass = OptionalComponentClass.Get() ? OptionalComponentClass.Get() : USkeletalMeshComponent::StaticClass();
 
 	auto ConvertToValidComponent =
@@ -1674,6 +1719,9 @@ USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemI
 	const bool bTryAttachParent = SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::AttachParent;
 	const bool bTryDefaultMesh = SourceMode == ENDISkeletalMesh_SourceMode::Default || SourceMode == ENDISkeletalMesh_SourceMode::DefaultMeshOnly;
 	const bool bTryChildren = SourceMode == ENDISkeletalMesh_SourceMode::ChildrenOnly;
+
+	USkinnedAsset* ResolvedMesh = nullptr;
+	UObject* ResolvedOwner = nullptr;
 
 	if (MeshUserParameter.Parameter.IsValid() && InstData && SystemInstance != nullptr)
 	{
@@ -1752,20 +1800,36 @@ USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemI
 			{
 				FoundSkinnedComponent = SkinnedComponent;
 				break;
-			}				
+			}
 		}
+	}
+	else if ((bTryAttachParent || bTryChildren) && !AttachComponent && SystemInstance != nullptr)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const INiagaraSceneComponentUtils& SceneComponentUtils = FNiagaraSystemInstance::GetSceneComponentUtils(SystemInstance);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		SceneComponentUtils.ResolveSkinnedMesh(bTryChildren, bTryAttachParent, ResolvedOwner, ResolvedMesh);
 	}
 
 	USkinnedAsset* Mesh = nullptr;
 	SceneComponent = nullptr;
+	OutResolvedOwner = nullptr;
 	if (FoundSkinnedComponent)
 	{
 		Mesh = FoundSkinnedComponent->GetSkinnedAsset();
 		SceneComponent = FoundSkinnedComponent;
+		OutResolvedOwner = FoundSkinnedComponent;
+	}
+	else if (ResolvedMesh)
+	{
+		Mesh = ResolvedMesh;
+		OutResolvedOwner = ResolvedOwner;
 	}
 	else if (bTryDefaultMesh && DefaultMesh)
 	{
 		Mesh = DefaultMesh;
+		OutResolvedOwner = Mesh;
 	}
 #if WITH_EDITORONLY_DATA
 	else if (!SystemInstance || !SystemInstance->GetWorld()->IsGameWorld())
@@ -1784,6 +1848,7 @@ USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemI
 				Mesh->GetResourceForRendering();
 			}
 		}
+		OutResolvedOwner = Mesh;
 	}
 #endif
 
@@ -1827,12 +1892,18 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 	// Get skel mesh and confirm have valid data
 	USkinnedMeshComponent* NewSkinnedComponent = nullptr;
+	UObject* ResolvedOwner = nullptr;
 	USceneComponent* AttachComponent = SystemInstance->GetAttachComponent();
-	USkinnedAsset* SkinnedMesh = Interface->GetSkinnedMesh(SystemInstance, AttachComponent, WeakSceneComponent, NewSkinnedComponent, this);
+	USkinnedAsset* SkinnedMesh = Interface->GetSkinnedMesh(SystemInstance, AttachComponent, WeakSceneComponent, NewSkinnedComponent, ResolvedOwner, this);
 
 	WeakSkinnedMesh = SkinnedMesh;
+	WeakResolvedOwner = ResolvedOwner;
 	bMeshValid = SkinnedMesh != nullptr;
 	bComponentValid = WeakSceneComponent.IsValid();
+
+	FilteredSocketHandles.Reset();
+	bFilteredSocketsStatic = true;
+	FilteredSocketUtils = NDISkelMeshLocal::CreateSocketUtils(Interface, SystemInstance, AttachComponent, ResolvedOwner, SkinnedMesh);
 
 	const FTransform ComponentTransform = CalculateComponentTransform(SystemInstance);
 	Transform = ComponentTransform.ToMatrixWithScale();
@@ -2144,34 +2215,37 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 		// Gather filtered socket information
 		{
-			TArray<FName>& FilteredSockets = Interface->FilteredSockets;
-			FilteredSocketInfo.SetNum(FilteredSockets.Num());
+			const TArray<FName>& FilteredSockets = Interface->FilteredSockets;
 
 			//-TODO: We may need to handle skinning mode changes here
-			if (NewSkinnedComponent != nullptr)
+			if (FilteredSocketUtils.IsValid())
 			{
-				for (int32 i = 0; i < FilteredSocketInfo.Num(); ++i)
-				{
-					FTransform SocketTransform;
-					NewSkinnedComponent->GetSocketInfoByName(FilteredSockets[i], SocketTransform, FilteredSocketInfo[i].BoneIdx);
-					FilteredSocketInfo[i].Transform = (FTransform3f)SocketTransform;
-				}
+				FilteredSocketUtils->ResolveSocketHandles(FilteredSockets, FilteredSocketHandles);
+
+				// Not re-checked per tick, unlike the socket reader: owners here are a skinned component, a bare skinned asset or a skinned
+				// entity mesh, and a skinned entity mesh reports dynamic both before and after its implementation exists
+				bFilteredSocketsStatic = FilteredSocketUtils->AreSocketTransformsStatic();
 			}
 			else
 			{
-				for (int32 i = 0; i < FilteredSocketInfo.Num(); ++i)
-				{
-					FilteredSocketInfo[i].Transform = FTransform3f(FMatrix44f(SkinnedMesh->GetComposedRefPoseMatrix(FilteredSockets[i])));
-					FilteredSocketInfo[i].BoneIdx = INDEX_NONE;
-				}
+				// Defensive: without utils there are normally no filtered sockets, but the GPU buffers and bone sampling size from the handle count
+				// while the transform buffers size from FilteredSockets, so keep the two equal regardless
+				FilteredSocketHandles.SetNum(FilteredSockets.Num());
 			}
 
 			FilteredSocketBoneOffset = SkinnedMesh->GetRefSkeleton().GetNum();
 
+			// Evaluated once here regardless of static-ness so both buffers hold a valid pose before the first tick
 			FilteredSocketTransformsIndex = 0;
 			FilteredSocketTransforms[0].Reset(FilteredSockets.Num());
 			FilteredSocketTransforms[0].AddDefaulted(FilteredSockets.Num());
-			UpdateFilteredSocketTransforms();
+			if (FilteredSocketUtils.IsValid())
+			{
+				FilteredSocketUtils->GetSocketHandleTransforms(FilteredSocketHandles, FilteredSocketTransforms[0]);
+
+				// Both buffers are filled from this read below, so a pose source switch here is not motion
+				FilteredSocketUtils->ConsumePoseSourceChanged();
+			}
 			for (int32 i = 1; i < FilteredSocketTransforms.Num(); ++i)
 			{
 				FilteredSocketTransforms[i].Reset(FilteredSockets.Num());
@@ -2181,15 +2255,15 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			if ( FNiagaraUtilities::LogVerboseWarnings() )
 			{
 				TStringBuilder<512> MissingSockets;
-				for (FName SocketName : FilteredSockets)
+				for (int32 i = 0; i < FilteredSocketHandles.Num(); ++i)
 				{
-					if (SkinnedMesh->FindSocket(SocketName) == nullptr)
+					if (FilteredSocketHandles[i].SocketIndex == INDEX_NONE)
 					{
 						if (MissingSockets.Len() != 0)
 						{
 							MissingSockets.Append(TEXT(", "));
 						}
-						MissingSockets.Append(SocketName.ToString());
+						MissingSockets.Append(FilteredSockets[i].ToString());
 					}
 				}
 
@@ -2252,7 +2326,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			BeginInitResource(MeshGpuSpawnStaticBuffers);
 
 			MeshGpuSpawnDynamicBuffers = new FSkeletalMeshGpuDynamicBufferProxy();
-			MeshGpuSpawnDynamicBuffers->Initialise(RefSkel, *CachedLODData, FilteredSocketInfo.Num());
+			MeshGpuSpawnDynamicBuffers->Initialise(RefSkel, *CachedLODData, FilteredSocketHandles.Num());
 			BeginInitResource(MeshGpuSpawnDynamicBuffers);
 
 			// Trying to track down an invalid mesh that makes it to the GPU
@@ -2279,6 +2353,17 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 bool FNDISkeletalMesh_InstanceData::ResetRequired(UNiagaraDataInterfaceSkeletalMesh* Interface, FNiagaraSystemInstance* SystemInstance) const
 {
+	// Skinning Data is unique per component
+	// Therefore if the component did not change but the SKM did we need to refresh the skinning data to ensure the bones are valid
+	bool bRequiresSkinningDataRefresh = false;
+	ON_SCOPE_EXIT
+	{
+		if (bRequiresSkinningDataRefresh && SkinningData.SkinningData.IsValid())
+		{
+			SkinningData.SkinningData->ForceDataRefresh();
+		}
+	};
+
 	if (NDISkelMeshLocal::GUseNewResetRequired)
 	{
 		// Reset if any parameters changed on the data interface
@@ -2297,9 +2382,16 @@ bool FNDISkeletalMesh_InstanceData::ResetRequired(UNiagaraDataInterfaceSkeletalM
 		// Reset if the skeletal mesh / component we are currently reading has changed
 		TWeakObjectPtr<USceneComponent> WeakFoundSceneComponent;
 		USkinnedMeshComponent* FoundSkinnedMeshComponent = nullptr;
-		USkinnedAsset* FoundSkinnedMesh = Interface->GetSkinnedMesh(SystemInstance, SystemInstance->GetAttachComponent(), WeakFoundSceneComponent, FoundSkinnedMeshComponent, const_cast<FNDISkeletalMesh_InstanceData*>(this));
+		UObject* FoundResolvedOwner = nullptr;
+		USkinnedAsset* FoundSkinnedMesh = Interface->GetSkinnedMesh(SystemInstance, SystemInstance->GetAttachComponent(), WeakFoundSceneComponent, FoundSkinnedMeshComponent, FoundResolvedOwner, const_cast<FNDISkeletalMesh_InstanceData*>(this));
 
 		if (WeakSceneComponent != WeakFoundSceneComponent)
+		{
+			return true;
+		}
+
+		// Covers owners that are not scene components (entity mesh components) as well as the default mesh swapping to a live owner
+		if (WeakResolvedOwner.Get(/*bEvenIfGarbage*/ true) != FoundResolvedOwner)
 		{
 			return true;
 		}
@@ -2307,12 +2399,7 @@ bool FNDISkeletalMesh_InstanceData::ResetRequired(UNiagaraDataInterfaceSkeletalM
 		USkinnedAsset* SkinnedMesh = WeakSkinnedMesh.Get();
 		if (SkinnedMesh != FoundSkinnedMesh)
 		{
-			// Skinning Data is unique per component
-			// Therefore if the component did not change but the SKM did we need to refresh the skinning data to ensure the bones are valid
-			if (SkinningData.SkinningData.IsValid())
-			{
-				SkinningData.SkinningData->ForceDataRefresh();
-			}
+			bRequiresSkinningDataRefresh = true;
 			return true;
 		}
 
@@ -2377,6 +2464,25 @@ bool FNDISkeletalMesh_InstanceData::ResetRequired(UNiagaraDataInterfaceSkeletalM
 				return true;
 			}
 		}
+		else if (const UObject* CachedOwner = WeakResolvedOwner.Get(/*bEvenIfGarbage*/ true); CachedOwner && !CachedOwner->IsA<USceneComponent>() && !CachedOwner->IsA<USkinnedAsset>())
+		{
+			// Only owners resolved without an attach component (entity mesh components) are re-resolved, other attach-less instances keep the
+			// legacy behavior and avoid a full resolve every tick
+			TWeakObjectPtr<USceneComponent> WeakFoundSceneComponent;
+			USkinnedMeshComponent* FoundSkinnedMeshComponent = nullptr;
+			UObject* FoundResolvedOwner = nullptr;
+			USkinnedAsset* FoundSkinnedMesh = Interface->GetSkinnedMesh(SystemInstance, nullptr, WeakFoundSceneComponent, FoundSkinnedMeshComponent, FoundResolvedOwner, const_cast<FNDISkeletalMesh_InstanceData*>(this));
+			if (WeakResolvedOwner.Get(/*bEvenIfGarbage*/ true) != FoundResolvedOwner)
+			{
+				return true;
+			}
+
+			if (FoundSkinnedMesh != SkinnedMesh)
+			{
+				bRequiresSkinningDataRefresh = true;
+				return true;
+			}
+		}
 
 		// Reset if the LOD we relied on was streamed out, or if the LOD we need could now be available.
 		if (SkinnedMesh != nullptr)
@@ -2400,12 +2506,14 @@ bool FNDISkeletalMesh_InstanceData::ResetRequired(UNiagaraDataInterfaceSkeletalM
 		{
 			if (SkinnedComponent->GetSkinnedAsset() != SkinnedMesh)
 			{
-				if (SkinningData.SkinningData.IsValid())
-				{
-					SkinningData.SkinningData.Get()->ForceDataRefresh();
-				}
+				bRequiresSkinningDataRefresh = true;
 				return true;
 			}
+		}
+
+		if (WeakResolvedOwner.IsStale())
+		{
+			return true;
 		}
 
 		// Reset if any parameters changed on the data interface
@@ -2448,28 +2556,60 @@ bool FNDISkeletalMesh_InstanceData::Tick(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 FTransform FNDISkeletalMesh_InstanceData::CalculateComponentTransform(FNiagaraSystemInstance* SystemInstance) const
 {
+	TOptional<FTransform> ComponentTransform;
+
 	if (USceneComponent* SceneComponent = WeakSceneComponent.Get())
 	{
-		FTransform ComponentTransform = SceneComponent->GetComponentToWorld();
-		ComponentTransform.AddToTranslation(FVector(SystemInstance->GetLWCTile()) * -FLargeWorldRenderScalar::GetTileSize());
-		return ComponentTransform;
+		ComponentTransform = SceneComponent->GetComponentToWorld();
 	}
 	else
 	{
-		return SystemInstance->GetTileRelativeTransform();
+		// Check the ResolvedOwner when not using bare assets
+		UObject* ResolvedOwner = WeakResolvedOwner.Get();
+		if (ResolvedOwner && !ResolvedOwner->IsA<USkinnedAsset>())
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			const INiagaraSceneComponentUtils& SceneComponentUtils = FNiagaraSystemInstance::GetSceneComponentUtils(SystemInstance);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			FTransform OwnerTransform;
+			if (SceneComponentUtils.GetComponentToWorld(ResolvedOwner, OwnerTransform))
+			{
+				ComponentTransform.Emplace(OwnerTransform);
+			}
+		}
 	}
+
+	if (ComponentTransform.IsSet())
+	{
+		ComponentTransform->AddToTranslation(FVector(SystemInstance->GetLWCTile()) * -FLargeWorldRenderScalar::GetTileSize());
+		return *ComponentTransform;
+	}
+
+	return SystemInstance->GetTileRelativeTransform();
 }
 
 void FNDISkeletalMesh_InstanceData::UpdateFilteredSocketTransforms()
 {
-	USkinnedMeshComponent* SceneComponent = Cast<USkinnedMeshComponent>(WeakSceneComponent.Get());
-	TArray<FTransform3f>& WriteBuffer = GetFilteredSocketsWriteBuffer();
-
-	for (int32 i = 0; i < FilteredSocketInfo.Num(); ++i)
+	// Static owners were evaluated at Init and both buffers already hold that pose
+	if (bFilteredSocketsStatic || FilteredSocketHandles.IsEmpty() || !FilteredSocketUtils.IsValid())
 	{
-		const FCachedSocketInfo& SocketInfo = FilteredSocketInfo[i];
-		const FTransform& BoneTransform = SocketInfo.BoneIdx != INDEX_NONE ? SceneComponent->GetBoneTransform(SocketInfo.BoneIdx, FTransform::Identity) : FTransform::Identity;
-		WriteBuffer[i] = SocketInfo.Transform * FTransform3f(BoneTransform);
+		return;
+	}
+
+	TArray<FTransform3f>& WriteBuffer = GetFilteredSocketsWriteBuffer();
+	FilteredSocketUtils->GetSocketHandleTransforms(FilteredSocketHandles, WriteBuffer);
+
+	// A switch of pose source (e.g. an entity going from the reference pose to its live pose) is not motion, so sync the other buffers
+	if (FilteredSocketUtils->ConsumePoseSourceChanged())
+	{
+		for (TArray<FTransform3f>& Buffer : FilteredSocketTransforms)
+		{
+			if (&Buffer != &WriteBuffer)
+			{
+				Buffer = WriteBuffer;
+			}
+		}
 	}
 }
 

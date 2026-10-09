@@ -14,6 +14,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "ShaderCompilerCore.h"
 
 #include "RenderGraphBuilder.h"
@@ -62,6 +63,7 @@ namespace NDISocketReaderLocal
 		uint32										bNeedsRenderUpdate : 1 = true;
 		uint32										bReadsFilteredTransforms : 1 = false;
 		uint32										bReadsUnfilteredTransforms : 1 = false;
+		uint32										bSocketsStatic : 1 = false;
 
 		float										DeltaSeconds = 0.0f;
 		float										InvDeltaSeconds = 0.0f;
@@ -228,7 +230,26 @@ namespace NDISocketReaderLocal
 	void UpdateSocketCache(const UNiagaraDataInterfaceSocketReader* SocketDI, FInstanceData_GameThread* InstanceData, FNiagaraSystemInstance* SystemInstance)
 	{
 		const bool bResetPreviousTransform = InstanceData->bNeedsSocketRecache;
-		const bool bNeedsSocketUpdate = SocketDI->bUpdateSocketsPerFrame || InstanceData->bNeedsSocketRecache;
+
+		bool bSocketsStatic = InstanceData->SocketUtils->AreSocketTransformsStatic();
+
+#if WITH_EDITOR
+		// Editing an asset's sockets changes their transforms without changing the socket list, which is all a recache detects, so
+		// editor worlds never treat a source as static. With bUpdateSocketsPerFrame the edits then show up live, without it they
+		// only show up on the next recache, as before.
+		{
+			const UWorld* World = SystemInstance->GetWorld();
+			bSocketsStatic &= (World == nullptr || World->IsGameWorld());
+		}
+#endif
+
+		// Safety net for a source that becomes static without a recache (only an unresolved source does): read it one last time and sync
+		// the previous sockets, otherwise the last moving frame's velocity would stick
+		const bool bBecameStatic = bSocketsStatic && !InstanceData->bSocketsStatic;
+		InstanceData->bSocketsStatic = bSocketsStatic;
+
+		const bool bResetPreviousSocketTransforms = bResetPreviousTransform || bBecameStatic;
+		const bool bNeedsSocketUpdate = (SocketDI->bUpdateSocketsPerFrame && !bSocketsStatic) || bResetPreviousSocketTransforms;
 
 		// Recache the list of sockets
 		if (InstanceData->bNeedsSocketRecache)
@@ -288,6 +309,11 @@ namespace NDISocketReaderLocal
 			}
 			InstanceData->SocketTransforms.SetNum(InstanceData->NumSockets + 1);
 			InstanceData->PreviousSocketTransforms.SetNum(InstanceData->NumSockets + 1);
+
+			// The trailing slot is what missing names and out of range indices read, no socket read writes a real value to it and SetNum keeps whatever
+			// a previous, larger socket list left there
+			InstanceData->SocketTransforms[InstanceData->NumSockets] = FTransform3f::Identity;
+			InstanceData->PreviousSocketTransforms[InstanceData->NumSockets] = FTransform3f::Identity;
 		}
 
 		// Update the socket data
@@ -295,7 +321,7 @@ namespace NDISocketReaderLocal
 		if (bReadsAnyTransformData && bNeedsSocketUpdate && InstanceData->NumSockets > 0)
 		{
 			// If we are not resetting copy the current transform to previous
-			if (!bResetPreviousTransform)
+			if (!bResetPreviousSocketTransforms)
 			{
 				InstanceData->PreviousSocketTransforms = InstanceData->SocketTransforms;
 			}
@@ -310,8 +336,10 @@ namespace NDISocketReaderLocal
 			}
 			InstanceData->bNeedsRenderUpdate = InstanceData->SocketUtils->GetSocketTransforms(InstanceData->SocketTransforms, SocketIndices);
 
-			// Transforms are being reset so copy current -> previous
-			if (bResetPreviousTransform)
+			// Transforms are being reset so copy current -> previous, also when the source switched pose (e.g. reference pose to live pose)
+			// as that jump is not motion. Always consumed, so a switch on a reset frame does not carry over to the next one.
+			const bool bPoseSourceChanged = InstanceData->SocketUtils->ConsumePoseSourceChanged();
+			if (bResetPreviousSocketTransforms || bPoseSourceChanged)
 			{
 				InstanceData->PreviousSocketTransforms = InstanceData->SocketTransforms;
 			}
