@@ -2,6 +2,10 @@
 
 #include "ModularTestSharedCompanionSelfTests.h"
 
+#include "MTFPluginMount.h"
+#include "Features/IModularFeatures.h"
+#include "ModularTestResolverHandles.h"
+#include "IModularTestResolver.h"
 #include "ModularTestConfig.h"
 #include "ModularTestExecutor.h"
 #include "ModularTestRegistry.h"
@@ -14,6 +18,103 @@
 
 namespace UE::MTF::SharedCompanionSelfTests
 {
+
+// Refuses a scripted number of attempts and succeeds after, so a test can drive the mount phase's own paths against
+// a ref of its own. The success names an already-mounted plugin because MountTestCompanions verifies the resolved
+// name with IPluginManager before it treats a handle as loaded.
+class FMTFScriptedMountResolver : public IModularTestResolver
+{
+public:
+	explicit FMTFScriptedMountResolver(int32 InRefusalsBeforeSuccess)
+		: RefusalsBeforeSuccess(InRefusalsBeforeSuccess)
+	{
+	}
+
+	int32 GetPriority() const override
+	{
+		return 0;
+	}
+
+	void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete, TFunction<bool()> IsCancelled, const TOptional<EModularTestResolutionPreference>& ResolutionPreference) override
+	{
+		TArray<FModularTestResolvedPluginResult> Results;
+
+		for (const FModularTestUnresolvedPluginRef& Ref : PluginsToResolve)
+		{
+			if (AttemptCount < RefusalsBeforeSuccess)
+			{
+				Results.Add(FModularTestResolvedPluginResult{ Ref, MakeError(FText::FromString(TEXT("probe refused on the first attempt"))) });
+			}
+			else
+			{
+				TSharedRef<IModularTestResolvedPluginHandle> Handle = MakeShared<FBasicModularTestResolvedPluginHandle>(TEXT("ModularTestFrameworkTests"), AsWeak());
+				Results.Add(FModularTestResolvedPluginResult{ Ref, MakeValue(Handle) });
+			}
+		}
+
+		AttemptCount++;
+		OnComplete(MoveTemp(Results));
+	}
+
+	int32 RefusalsBeforeSuccess = 0;
+	int32 AttemptCount = 0;
+};
+
+// WaitForResolversReady polls every registered resolver, so an ambient one left registered would gate these mounts.
+struct FMTFResolverIsolation
+{
+	FMTFResolverIsolation()
+	{
+		Saved = IModularFeatures::Get().GetModularFeatureImplementations<IModularTestResolver>(IModularTestResolver::FeatureName);
+
+		for (IModularTestResolver* Resolver : Saved)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, Resolver);
+		}
+	}
+
+	~FMTFResolverIsolation()
+	{
+		for (IModularTestResolver* Resolver : Saved)
+		{
+			IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, Resolver);
+		}
+	}
+
+	TArray<IModularTestResolver*> Saved;
+};
+
+// Owns everything a mount-phase spec must undo. Held by every callback in the chain, so the last one released tears
+// down and completes the spec no matter which assertion returned early. The ref is the spec's own, never a plugin the
+// enclosing run is tracking, so teardown is a plain erase rather than a save and restore it cannot do completely:
+// the mount-phase ownership mark is private to the mount layer and no test can put one back.
+struct FMTFScriptedMountProbe
+{
+	FMTFScriptedMountProbe(FString InProbeRef, int32 InRefusalsBeforeSuccess, TFunction<void()> InDone)
+		: ProbeRef(MoveTemp(InProbeRef))
+		, Done(MoveTemp(InDone))
+		, Resolver(MakeShared<FMTFScriptedMountResolver>(InRefusalsBeforeSuccess))
+	{
+		IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+	}
+
+	~FMTFScriptedMountProbe()
+	{
+		IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, &Resolver.Get());
+
+		UE::MTF::RemoveCompanionFailureReason(ProbeRef);
+		UE::MTF::RemoveCompanionSkipReason(ProbeRef);
+
+		Done();
+	}
+
+	FString ProbeRef;
+	TFunction<void()> Done;
+
+	// Declared after Done so teardown order stays obvious: the resolver outlives every callback holding this.
+	FMTFResolverIsolation Isolation;
+	TSharedRef<FMTFScriptedMountResolver> Resolver;
+};
 
 static FModularTestConfigEntry MakeEntry(const TCHAR* Companion, const TArray<FString>& Suites, const TCHAR* TagFilter)
 {
@@ -982,6 +1083,93 @@ void USelfTest_SharedCompanionClaims_Spec::Define()
 			const TSet<FString> Blamed = FModularTestRunner::CollectParentsBlamedForFailedCompanions(Configs, TSet<FString>(), OwnerByCompanion, ResolveRefAsName);
 
 			TEST_ASSERT_EQUAL_INT(TEXT("No parent is blamed"), Blamed.Num(), 0);
+		});
+	});
+
+	Describe(TEXT("Companion failure reason phases"), [this]()
+	{
+		LatentIt(TEXT("a successful mount clears a failure the mount phase itself recorded earlier"), [this](TFunction<void()> Done)
+		{
+			const FString ProbeRef = TEXT("MTFFailThenSucceedProbe");
+
+			// The refusal is the point of the test, and the mount layer reports it at Error.
+			AddExpectedError(TEXT("probe refused on the first attempt"), 1);
+
+			// Cleanup is RAII and captured by BOTH callbacks, so it still runs if an assertion returns early from the
+			// first one: a scope guard in the inner callback alone would leak a dangling resolver and never call Done.
+			TSharedRef<FMTFScriptedMountProbe> Probe = MakeShared<FMTFScriptedMountProbe>(ProbeRef, 1, Done);
+
+			const TArray<FModularTestUnresolvedPluginRef> Companions = { FModularTestUnresolvedPluginRef(ProbeRef) };
+
+			UE::MTF::MountTestCompanions(Companions, [this, ProbeRef, Companions, Probe](TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> FirstLoaded) mutable
+			{
+				FString AfterFailure;
+				TEST_REQUIRE_TRUE(TEXT("The refused mount recorded a failure"), UE::MTF::FindCompanionFailureReason(ProbeRef, AfterFailure));
+
+				// Second attempt succeeds. The removal is gated on this phase having armed the ref, so if the gate
+				// ever stops arming, the stale failure survives and the companion stays misclassified.
+				UE::MTF::MountTestCompanions(Companions, [this, ProbeRef, Probe](TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> SecondLoaded) mutable
+				{
+					TEST_ASSERT_EQUAL_INT(TEXT("The second attempt mounted"), SecondLoaded.Num(), 1);
+
+					FString Surviving;
+					TEST_ASSERT_FALSE(TEXT("The mount-phase failure it recorded is gone"), UE::MTF::FindCompanionFailureReason(ProbeRef, Surviving));
+				});
+			});
+		});
+
+		LatentIt(TEXT("a non-mount write takes ownership back, so a later mount keeps it"), [this](TFunction<void()> Done)
+		{
+			const FString ProbeRef = TEXT("MTFOwnershipProbe");
+			const FString ScopeReason = TEXT("the requested scope selected none of the entries offered");
+
+			AddExpectedError(TEXT("probe refused on the first attempt"), 1);
+
+			TSharedRef<FMTFScriptedMountProbe> Probe = MakeShared<FMTFScriptedMountProbe>(ProbeRef, 1, Done);
+
+			const TArray<FModularTestUnresolvedPluginRef> Companions = { FModularTestUnresolvedPluginRef(ProbeRef) };
+
+			// A real refused mount, so the ref is genuinely mount-owned rather than owned by a stand-in write.
+			UE::MTF::MountTestCompanions(Companions, [this, ProbeRef, ScopeReason, Companions, Probe](TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> FirstLoaded) mutable
+			{
+				FString MountReason;
+				TEST_REQUIRE_TRUE(TEXT("The refused mount owns the reason"), UE::MTF::FindCompanionFailureReason(ProbeRef, MountReason));
+
+				// A non-mount writer overwrites it, which must hand ownership back.
+				UE::MTF::RecordCompanionFailureReason(ProbeRef, ScopeReason);
+
+				UE::MTF::MountTestCompanions(Companions, [this, ProbeRef, ScopeReason, Probe](TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> SecondLoaded) mutable
+				{
+					TEST_ASSERT_EQUAL_INT(TEXT("The second attempt mounted"), SecondLoaded.Num(), 1);
+
+					FString Surviving;
+					TEST_REQUIRE_TRUE(TEXT("The mount no longer owned the reason, so it did not clear it"), UE::MTF::FindCompanionFailureReason(ProbeRef, Surviving));
+					TEST_ASSERT_EQUAL_STRING(TEXT("And the surviving text is the non-mount writer's"), Surviving, ScopeReason);
+				});
+			});
+		});
+
+		LatentIt(TEXT("a successful mount keeps a config-phase failure recorded against the same ref"), [this](TFunction<void()> Done)
+		{
+			const FString ProbeRef = TEXT("MTFConfigPhaseProbe");
+
+			TSharedRef<FMTFScriptedMountProbe> Probe = MakeShared<FMTFScriptedMountProbe>(ProbeRef, 0, Done);
+
+			// Config-phase writers key this map on the requested plugin, mount-phase writers on the companion, so one
+			// ref can carry both. Mounting refutes "could not be hosted", never "the requested scope selected nothing".
+			const FString PlantedReason = TEXT("the requested scope selected none of the entries offered");
+			UE::MTF::RecordCompanionFailureReason(ProbeRef, PlantedReason);
+
+			const TArray<FModularTestUnresolvedPluginRef> Companions = { FModularTestUnresolvedPluginRef(ProbeRef) };
+
+			UE::MTF::MountTestCompanions(Companions, [this, ProbeRef, PlantedReason, Probe](TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> Loaded) mutable
+			{
+				TEST_ASSERT_EQUAL_INT(TEXT("The companion really did mount"), Loaded.Num(), 1);
+
+				FString SurvivingReason;
+				TEST_REQUIRE_TRUE(TEXT("The config-phase failure survives the mount"), UE::MTF::FindCompanionFailureReason(ProbeRef, SurvivingReason));
+				TEST_ASSERT_EQUAL_STRING(TEXT("And survives unaltered, not replaced by a mount-phase reason"), SurvivingReason, PlantedReason);
+			});
 		});
 	});
 

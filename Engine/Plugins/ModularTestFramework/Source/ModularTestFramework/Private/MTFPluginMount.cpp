@@ -614,16 +614,33 @@ namespace UE::MTF
 
 	static TMap<FString, FString> GCompanionFailureReasons;
 
+	// Callers key this map on the requested plugin, on the companion, or on a discovery-failed entry, so several key
+	// spaces share it. Only the refs recorded here were written by a mount and are refuted by a later successful one.
+	static TSet<FString> GMountRecordedFailureRefs;
+
 	void ResetCompanionFailureReasons()
 	{
 		check(IsInGameThread());
 		GCompanionFailureReasons.Reset();
+		GMountRecordedFailureRefs.Reset();
 	}
 
 	void RecordCompanionFailureReason(const FString& UnresolvedRef, const FString& Reason)
 	{
 		check(IsInGameThread());
+
 		GCompanionFailureReasons.Add(UnresolvedRef, Reason);
+
+		// This overwrote whatever was there, so the mount phase no longer owns the stored reason.
+		GMountRecordedFailureRefs.Remove(UnresolvedRef);
+	}
+
+	static void RecordMountPhaseFailureReason(const FString& UnresolvedRef, const FString& Reason)
+	{
+		check(IsInGameThread());
+
+		RecordCompanionFailureReason(UnresolvedRef, Reason);
+		GMountRecordedFailureRefs.Add(UnresolvedRef);
 	}
 
 	bool FindCompanionFailureReason(const FString& UnresolvedRef, FString& OutReason)
@@ -648,7 +665,9 @@ namespace UE::MTF
 	void RemoveCompanionFailureReason(const FString& UnresolvedRef)
 	{
 		check(IsInGameThread());
+
 		GCompanionFailureReasons.Remove(UnresolvedRef);
+		GMountRecordedFailureRefs.Remove(UnresolvedRef);
 	}
 
 	void MountTestCompanions(
@@ -691,7 +710,7 @@ namespace UE::MTF
 						UE_LOGF(LogModularTest, Error, "%ls Resolver returned an error for '%ls': %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *Reason);
 						if (!bStaleRun)
 						{
-							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), Reason);
+							RecordMountPhaseFailureReason(Result.UnresolvedName.ToString(), Reason);
 						}
 
 						continue;
@@ -706,7 +725,7 @@ namespace UE::MTF
 						UE_LOGF(LogModularTest, Error, "%ls Resolver claimed success for '%ls' (as '%ls') but plugin is not mounted.", *LogPrefix, *Result.UnresolvedName.ToString(), *ResolvedName);
 						if (!bStaleRun)
 						{
-							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), FString::Printf(TEXT("resolver claimed success (as '%s') but the plugin is not mounted"), *ResolvedName));
+							RecordMountPhaseFailureReason(Result.UnresolvedName.ToString(), FString::Printf(TEXT("resolver claimed success (as '%s') but the plugin is not mounted"), *ResolvedName));
 						}
 
 						continue;
@@ -720,7 +739,7 @@ namespace UE::MTF
 						UE_LOGF(LogModularTest, Error, "%ls TestCompanion '%ls' dependencies are not ready: %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *BlockingReason);
 						if (!bStaleRun)
 						{
-							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), BlockingReason);
+							RecordMountPhaseFailureReason(Result.UnresolvedName.ToString(), BlockingReason);
 						}
 
 						continue;
@@ -733,7 +752,7 @@ namespace UE::MTF
 						UE_LOGF(LogModularTest, Error, "%ls %ls", *LogPrefix, *Reason);
 						if (!bStaleRun)
 						{
-							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), Reason);
+							RecordMountPhaseFailureReason(Result.UnresolvedName.ToString(), Reason);
 						}
 
 						continue;
@@ -745,7 +764,7 @@ namespace UE::MTF
 						UE_LOGF(LogModularTest, Error, "%ls TestCompanion '%ls' content is not ready: %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *BlockingReason);
 						if (!bStaleRun)
 						{
-							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), BlockingReason);
+							RecordMountPhaseFailureReason(Result.UnresolvedName.ToString(), BlockingReason);
 						}
 
 						continue;
@@ -755,8 +774,13 @@ namespace UE::MTF
 
 					if (!bStaleRun)
 					{
-						// A companion re-mounted in a later dependency batch this run must not stay classified by an earlier batch's failure.
-						RemoveCompanionFailureReason(Result.UnresolvedName.ToString());
+						// A companion re-mounted in a later dependency batch this run must not stay classified by an earlier
+						// batch's failure. Only this phase's own records though: a config-phase failure is about the
+						// request's scope, which mounting does not refute.
+						if (GMountRecordedFailureRefs.Contains(Result.UnresolvedName.ToString()))
+						{
+							RemoveCompanionFailureReason(Result.UnresolvedName.ToString());
+						}
 
 						// The config waterfall runs separately and a resolver need not answer both phases, so a companion
 						// mounted here may carry a skip recorded when it was still undownloaded. It did run; drop it.
@@ -790,7 +814,7 @@ namespace UE::MTF
 					FString ExistingReason;
 					if (!bStaleRun && !FindCompanionFailureReason(Unresolved.ToString(), ExistingReason))
 					{
-						RecordCompanionFailureReason(Unresolved.ToString(), Reason);
+						RecordMountPhaseFailureReason(Unresolved.ToString(), Reason);
 					}
 				}
 
