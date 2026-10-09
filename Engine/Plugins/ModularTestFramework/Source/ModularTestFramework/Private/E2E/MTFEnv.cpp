@@ -16,6 +16,7 @@
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
@@ -1014,6 +1015,18 @@ const FMTFCmdlineDefaults& UMTFEnv::GetCmdlineDefaults()
 
 namespace UE::MTF::E2E
 {
+	bool HostAllowsWorkerRendering()
+	{
+		bool bOverride = false;
+
+		if (FParse::Bool(FCommandLine::Get(), TEXT("MTF.E2E.WorkerRendering="), bOverride))
+		{
+			return bOverride;
+		}
+
+		return FApp::CanEverRender();
+	}
+
 	const TCHAR* GetFrameworkDefaultMap()
 	{
 		return TEXT("/Engine/Maps/Entry");

@@ -31,6 +31,29 @@ namespace UE::MTF::E2E
 
 		return Requirement;
 	}
+
+	bool DoesSuiteRequireRendering(const UModularTestSuite* Suite)
+	{
+		const UE2EModularTestSuite* E2ESuite = Cast<UE2EModularTestSuite>(Suite);
+		if (E2ESuite == nullptr)
+		{
+			return false;
+		}
+
+		// This const_cast is safe only by the pure-builder contract DeclareTopology's declaration carries; a const virtual would put that guarantee in the signature instead.
+		FMTFEnvBuilder Builder;
+		const_cast<UE2EModularTestSuite*>(E2ESuite)->DeclareTopology(Builder);
+
+		for (const FMTFRoleSpec& Role : Builder.GetRoles())
+		{
+			if (Role.UsesRendering())
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 }
 
 UMTFEnv* UE2EModularTestSuite::GetEnv(UModularTestSuite* Suite)
@@ -69,6 +92,16 @@ void UE2EModularTestSuite::SetupTestSuite_Implementation()
 			bSetupComplete = true;
 			return;
 		}
+	}
+
+	// Ahead of InitBackend: a rendering role cannot claim a prewarmed -NullRHI slot, so letting setup proceed cold-spawns the worker this skip exists to avoid.
+	if (UE::MTF::E2E::DoesSuiteRequireRendering(this) && !UE::MTF::E2E::HostAllowsWorkerRendering())
+	{
+		const FString Reason = FString::Printf(TEXT("Suite %ls declares a rendering role; this host has no renderer. Pass -MTF.E2E.WorkerRendering=1 on cmdline to run this suite."), *GetClass()->GetName());
+		UE_LOGF(LogMTFE2ESuite, Display, "%ls", *Reason);
+		SetShouldSkipTests(true, Reason);
+		bSetupComplete = true;
+		return;
 	}
 
 	Env = NewObject<UMTFEnv>(this);

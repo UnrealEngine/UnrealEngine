@@ -141,6 +141,11 @@ namespace UE::MTF::E2E
 
 	// Spec-declared role launch state freezes at spawn; folding it into the claim identity makes a suite with different launch modes respawn instead of re-attaching a mismatched warm worker. Identity is unchanged when every role is in the default state.
 	MODULARTESTFRAMEWORK_API FGuid FoldRoleLaunchStateIntoConfigGuid(const FGuid& ConfigGuid, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients);
+
+	// The spawn arg and the rendering skip must share one answer: a worker given a real RHI dies selecting an adapter on a GPU-less host.
+	MODULARTESTFRAMEWORK_API bool HostAllowsWorkerRendering();
+
+	MODULARTESTFRAMEWORK_API bool DoesSuiteRequireRendering(const UModularTestSuite* Suite);
 }
 
 struct FMTFRoleSetupOp
@@ -272,7 +277,7 @@ public:
 	// Keep the platform online stack up in the worker; suppresses the default -nomcp.
 	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithOnlineServices();
 
-	// Spawn this role's worker with a real RHI drawing off-screen instead of the default -NullRHI. Required for anything that reads the viewport.
+	// Spawn this role's worker with a real RHI drawing off-screen, but only where the controller has one itself. Required for anything that reads the viewport.
 	MODULARTESTFRAMEWORK_API FMTFRoleSpec& WithRendering();
 
 	// Spawn this role from a standalone binary instead of the controller's own executable. BaseDir is optional staged content for it to mount.

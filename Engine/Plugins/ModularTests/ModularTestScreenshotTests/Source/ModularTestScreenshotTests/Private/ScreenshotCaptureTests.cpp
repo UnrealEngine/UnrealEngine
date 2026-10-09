@@ -62,6 +62,12 @@ namespace
 void UMTFShot_Suite::DeclareTopology(FMTFEnvBuilder& Builder)
 {
 	Builder.RequireServer();
+	Builder.RequireClient().WithRendering();
+}
+
+void UMTFShot_ComparisonSuite::DeclareTopology(FMTFEnvBuilder& Builder)
+{
+	Builder.RequireServer();
 	Builder.RequireClient();
 }
 
@@ -152,6 +158,11 @@ void UMTFShot_MissingApprovedIsNotMatch::RunTest_E2E_Implementation(UMTFEnv* Env
 	TEST_ASSERT_TRUE(TEXT("The error names the missing approved image"), Comparison.ErrorText.Contains(AbsentApproved));
 }
 
+TSubclassOf<UModularTestSuite> UMTFShot_DifferentImagesDoNotMatch::GetTestSuite_Implementation() const
+{
+	return UMTFShot_ComparisonSuite::StaticClass();
+}
+
 void UMTFShot_DifferentImagesDoNotMatch::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
 {
 	const FString Approved = TransientPath(*(UniqueBaseName(TEXT("MTFShot_Black")) + TEXT(".png")));
@@ -168,4 +179,25 @@ void UMTFShot_DifferentImagesDoNotMatch::RunTest_E2E_Implementation(UMTFEnv* Env
 	const FMTFScreenshotComparison DifferentComparison = UE::MTF::Screenshot::CompareAgainstApproved(Approved, IncomingDifferent, /*bPublishReport*/ false);
 	TEST_ASSERT_FALSE(TEXT("Black does not match white"), DifferentComparison.bMatched);
 	TEST_ASSERT_TRUE(TEXT("A mismatch says why"), !DifferentComparison.ErrorText.IsEmpty());
+}
+
+void UMTFShot_SuiteRendering_Spec::Define()
+{
+	using namespace UE::MTF::E2E;
+
+	Describe(TEXT("Shot suite rendering"), [this]()
+	{
+		It(TEXT("needs a renderer for the capture suite and none for the comparison suite"), [this]()
+		{
+			TEST_ASSERT_TRUE(TEXT("The capture suite requires a renderer"), DoesSuiteRequireRendering(GetDefault<UMTFShot_Suite>()));
+			TEST_ASSERT_FALSE(TEXT("The comparison suite requires no renderer"), DoesSuiteRequireRendering(GetDefault<UMTFShot_ComparisonSuite>()));
+		});
+
+		It(TEXT("keeps the comparator negative control out of the rendering suite"), [this]()
+		{
+			const TSubclassOf<UModularTestSuite> ResolvedSuite = GetDefault<UMTFShot_DifferentImagesDoNotMatch>()->GetTestSuite();
+
+			TEST_ASSERT_TRUE(TEXT("The comparator negative control runs in the comparison suite"), ResolvedSuite == UMTFShot_ComparisonSuite::StaticClass());
+		});
+	});
 }

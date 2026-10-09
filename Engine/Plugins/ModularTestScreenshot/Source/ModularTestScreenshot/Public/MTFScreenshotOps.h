@@ -33,8 +33,8 @@ struct FMTFScreenshotResult
 /**
  * Not FScreenshotRequest: that is a process-global slot the PIE editor viewport consumes first.
  * Captures the last frame the role rendered, including any on-screen debug messages.
- * A role that cannot render returns an error rather than declaring RequireBackend, because a
- * skipped suite reads as green.
+ * A role that cannot render returns an error; a suite that needs one declares WithRendering and
+ * skips on a host with no renderer rather than reaching here.
  */
 UCLASS(MinimalAPI)
 class UMTFScreenshotClientOps : public UMTFClientOpHandler

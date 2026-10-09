@@ -4,6 +4,7 @@
 #include "IModularTestContentPreparer.h"
 #include "IModularTestDiscoveryProvider.h"
 #include "ModularTestResolverHandles.h"
+#include "E2E/MTFAcc_RenderingWorker.h"
 #include "E2E/MTFAcc_SuiteHooks.h"
 #include "E2E/MTFE2EWarmPool.h"
 #include "E2E/MTFInitReadiness.h"
@@ -6166,6 +6167,26 @@ void USelfTest_BackendRequirement_Spec::Define()
 			TEST_REQUIRE_TRUE(TEXT("Required backend is named"), Requirement.RequiresBackend(RequiredBackend));
 
 			TEST_ASSERT_TRUE(TEXT("Required backend is InProcess"), RequiredBackend == EMTFBackend::InProcess);
+		});
+	});
+
+	Describe(TEXT("Rendering requirement"), [this]()
+	{
+		It(TEXT("classifies a null or non-E2E suite as needing no renderer"), [this]()
+		{
+			TEST_ASSERT_FALSE(TEXT("Null suite needs no renderer"), DoesSuiteRequireRendering(nullptr));
+			TEST_ASSERT_FALSE(TEXT("Non-E2E suite needs no renderer"), DoesSuiteRequireRendering(GetDefault<UDefaultModularTestSuite>()));
+		});
+
+		It(TEXT("classifies an E2E suite whose roles never call WithRendering as needing no renderer"), [this]()
+		{
+			TEST_ASSERT_FALSE(TEXT("Default E2E topology needs no renderer"), DoesSuiteRequireRendering(GetDefault<UE2EModularTestSuite>()));
+			TEST_ASSERT_FALSE(TEXT("A backend-constrained topology still needs no renderer"), DoesSuiteRequireRendering(GetDefault<UMTFAcc_Suite_InProcessOnly>()));
+		});
+
+		It(TEXT("classifies an E2E suite declaring a rendering role as needing a renderer"), [this]()
+		{
+			TEST_ASSERT_TRUE(TEXT("A WithRendering role makes the suite need a renderer"), DoesSuiteRequireRendering(GetDefault<UMTFAcc_RenderingWorkerSuite>()));
 		});
 	});
 }

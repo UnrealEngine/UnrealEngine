@@ -276,7 +276,7 @@ namespace UE::MTF::E2E
 	// A rendering worker still runs headless: -RenderOffScreen keeps a real RHI but draws to a window the OS never shows.
 	static const TCHAR* WorkerRHIArg(bool bRendering)
 	{
-		return bRendering ? TEXT("-RenderOffScreen") : TEXT("-NullRHI");
+		return bRendering && HostAllowsWorkerRendering() ? TEXT("-RenderOffScreen") : TEXT("-NullRHI");
 	}
 
 	static FString CommonWorkerArgs(const FGuid& SessionGuid, const FString& RoleName, bool bOnlineServices, bool bRendering)
