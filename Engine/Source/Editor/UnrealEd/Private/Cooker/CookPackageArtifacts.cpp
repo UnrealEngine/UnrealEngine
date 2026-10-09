@@ -2764,8 +2764,11 @@ bool FCookPackageArtifactsRuleCachePureTest::RunTest(const FString& Parameters)
 	{
 		const FName PackageName(Name);
 		const EPackageMountPoint Expected = GetPackageMountPoint(PackageName);
-		TestTrue(Name, Cache.GetMountPoint(PackageName) == Expected && Cache.GetMountPoint(PackageName) == Expected
-			&& GetPackageMountPoint(PackageName, &Cache) == Expected && GetPackageMountPoint(PackageName, nullptr) == Expected);
+		const EPackageMountPoint FirstLookup = Cache.GetMountPoint(PackageName);
+		TestTrue(*FString::Printf(TEXT("%s: cached mount point matches uncached"), Name), FirstLookup == Expected);
+		TestTrue(*FString::Printf(TEXT("%s: cached mount point is stable"), Name), Cache.GetMountPoint(PackageName) == FirstLookup);
+		TestTrue(*FString::Printf(TEXT("%s: GetPackageMountPoint agrees with and without the cache"), Name),
+			GetPackageMountPoint(PackageName, &Cache) == Expected && GetPackageMountPoint(PackageName, nullptr) == Expected);
 	}
 
 	const FCookDependency Cached = Cache.GetObjectRedirectDependency(Upper);
