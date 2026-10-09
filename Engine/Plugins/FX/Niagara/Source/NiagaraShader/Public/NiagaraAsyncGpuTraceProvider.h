@@ -46,6 +46,15 @@ public:
 	FNiagaraAsyncGpuTraceProvider() = delete;
 	virtual ~FNiagaraAsyncGpuTraceProvider() = default;
 
+	// RHI views of RDG resources declared by the pass issuing the traces, only valid for the duration of IssueTraces.
+	struct FHardwareRayTracingResources
+	{
+#if RHI_RAYTRACING
+		FRHIShaderResourceView* TLAS = nullptr;
+		FRHIShaderResourceView* InlineRayTracingBindingData = nullptr;
+#endif
+	};
+
 	struct FDispatchRequest
 	{
 		FRWBufferStructured* TracesBuffer = nullptr;
@@ -56,6 +65,7 @@ public:
 		uint32 TraceCountsOffset = 0;
 		uint32 MaxTraceCount = 0;
 		uint32 MaxRetraceCount = 0;
+		FHardwareRayTracingResources HardwareRayTracingResources;
 	};
 
 	static NIAGARASHADER_API EProviderType ResolveSupportedType(EProviderType InType, const FProviderPriorityArray& Priorities);

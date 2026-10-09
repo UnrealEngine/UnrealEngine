@@ -18,6 +18,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "RenderGraphBuilder.h"
+#include "RendererUtils.h"
 #include "RenderResource.h"
 #include "RHI.h"
 #include "RHICommandList.h"
@@ -291,17 +292,64 @@ TRDGUniformBufferRef<FSceneUniformParameters> UE::FXRenderingUtils::GetSceneUnif
 	return SceneUniformBuffer.GetBuffer(GraphBuilder);
 }
 
+bool UE::FXRenderingUtils::RayTracing::SetupSceneParameters(FRDGBuilder& GraphBuilder, const FSceneInterface& InScene, const FSceneView& InView, FFXRayTracingSceneParameters& OutParameters)
+{
+	OutParameters = FFXRayTracingSceneParameters();
+
 #if RHI_RAYTRACING
+	const FScene* Scene = InScene.GetRenderScene();
+	if (!Scene || !InView.bIsViewInfo || !Scene->RayTracingScene.IsCreated())
+	{
+		return false;
+	}
+
+	// IsCreated() is scene-wide; another view family may have built the scene this frame without this view
+	const FViewInfo& View = static_cast<const FViewInfo&>(InView);
+	if (!View.bHasAnyRayTracingPass)
+	{
+		return false;
+	}
+
+	OutParameters.NaniteRayTracing = Nanite::GetPublicRayTracingUniformBuffer(GraphBuilder);
+	OutParameters.TLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
+
+	const FRayTracingPersistentShaderBindingTableID InlineSBTID = Scene->RayTracingPersistentSBTState.InlineSBT.ID;
+	if (InlineSBTID != INDEX_NONE)
+	{
+		OutParameters.RayTracingSceneMetadata = GraphBuilder.CreateSRV(Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, InlineSBTID));
+	}
+
+	return true;
+#else
+	return false;
+#endif
+}
 
 bool UE::FXRenderingUtils::RayTracing::HasRayTracingScene(const FSceneInterface& InScene)
 {
+#if RHI_RAYTRACING
 	if (const FScene* Scene = InScene.GetRenderScene())
 	{
 		return Scene->RayTracingScene.IsCreated();
 	}
+#endif // RHI_RAYTRACING
 
 	return false;
 }
+
+bool UE::FXRenderingUtils::RayTracing::HasInlineRayTracingBindingDataBuffer(const FSceneInterface& InScene)
+{
+#if RHI_RAYTRACING
+	if (const FScene* Scene = InScene.GetRenderScene())
+	{
+		return Scene->RayTracingPersistentSBTState.InlineSBT.ID != INDEX_NONE;
+	}
+#endif // RHI_RAYTRACING
+
+	return false;
+}
+
+#if RHI_RAYTRACING
 
 FRHIRayTracingScene* UE::FXRenderingUtils::RayTracing::GetRayTracingScene(const FSceneInterface& InScene, const FSceneView& InView)
 {

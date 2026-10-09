@@ -23,12 +23,23 @@ class FSceneTextureUniformParameters;
 class FSubstratePublicGlobalUniformParameters;
 class FMobileSceneTextureUniformParameters;
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
+DECLARE_UNIFORM_BUFFER_STRUCT(FNaniteRayTracingUniformParameters, RENDERER_API)
 
 #if RHI_RAYTRACING
 class FRHIRayTracingScene;
 class FRayTracingShaderBindingData;
 class FRayTracingMeshCommandStorage;
 #endif
+
+/**
+ * Ray tracing scene resources for external systems that trace against the scene from RDG passes.
+ */
+BEGIN_SHADER_PARAMETER_STRUCT(FFXRayTracingSceneParameters, RENDERER_API)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
+	// Inline ray tracing binding data. Null when the scene has no inline shader binding table.
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FRayTracingSceneMetadataRecord>, RayTracingSceneMetadata)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
+END_SHADER_PARAMETER_STRUCT()
 
 namespace UE::FXRenderingUtils
 {
@@ -75,20 +86,37 @@ namespace UE::FXRenderingUtils
 	 */
 	RENDERER_API TRDGUniformBufferRef<FSceneUniformParameters> GetSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer &SceneUniformBuffer);
 
-#if RHI_RAYTRACING
 	namespace RayTracing
 	{
+		/**
+		 * Fills ray tracing scene resources for the given view, to be declared in RDG pass parameters.
+		 * Returns false and leaves TLAS / RayTracingSceneMetadata null when the view has no ray tracing scene.
+		 */
+		RENDERER_API bool SetupSceneParameters(FRDGBuilder& GraphBuilder, const FSceneInterface& Scene, const FSceneView& View, FFXRayTracingSceneParameters& OutParameters);
+
+		// Availability queries for code that runs outside RDG setup (e.g. provider selection). Resources should come from SetupSceneParameters.
 		RENDERER_API bool HasRayTracingScene(const FSceneInterface& Scene);
-		RENDERER_API FRHIRayTracingScene* GetRayTracingScene(const FSceneInterface& Scene, const FSceneView& View);
-		RENDERER_API FRHIShaderResourceView* GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface& Scene, const FSceneView& View);
+		RENDERER_API bool HasInlineRayTracingBindingDataBuffer(const FSceneInterface& Scene);
+
+#if RHI_RAYTRACING
+		UE_DEPRECATED(6.0, "Use SetupSceneParameters and declare FFXRayTracingSceneParameters in the RDG pass parameters instead.")
 		RENDERER_API FRDGBufferSRVRef GetRayTracingSceneViewRDG(const FSceneInterface& Scene, const FSceneView& View);
 
-		RENDERER_API FRHIShaderResourceView* GetInlineRayTracingBindingDataBuffer(const FSceneInterface& Scene);
+		UE_DEPRECATED(6.0, "Use SetupSceneParameters and declare FFXRayTracingSceneParameters in the RDG pass parameters instead.")
 		RENDERER_API FRDGBufferSRVRef GetInlineRayTracingBindingDataBufferRDG(FRDGBuilder& GraphBuilder, const FSceneInterface& Scene);
+
+		UE_DEPRECATED(6.0, "Bypasses RDG dependency tracking. Use SetupSceneParameters and declare FFXRayTracingSceneParameters in the RDG pass parameters instead.")
+		RENDERER_API FRHIRayTracingScene* GetRayTracingScene(const FSceneInterface& Scene, const FSceneView& View);
+
+		UE_DEPRECATED(6.0, "Bypasses RDG dependency tracking. Use SetupSceneParameters and declare FFXRayTracingSceneParameters in the RDG pass parameters instead.")
+		RENDERER_API FRHIShaderResourceView* GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface& Scene, const FSceneView& View);
+
+		UE_DEPRECATED(6.0, "Bypasses RDG dependency tracking. Use SetupSceneParameters and declare FFXRayTracingSceneParameters in the RDG pass parameters instead, or HasInlineRayTracingBindingDataBuffer to query availability.")
+		RENDERER_API FRHIShaderResourceView* GetInlineRayTracingBindingDataBuffer(const FSceneInterface& Scene);
 
 		RENDERER_API FShaderBindingTableRHIRef CreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FSceneInterface* Scene,  uint32 LocalBindingDataSize);
 		RENDERER_API TConstArrayView<FRayTracingShaderBindingData> GetVisibleRayTracingShaderBindings(const FSceneView& View);
 		RENDERER_API const FRayTracingMeshCommandStorage* GetRayTracingMeshCommands(const FSceneInterface* Scene);
+#endif // RHI_RAYTRACING
 	}
-#endif
 }

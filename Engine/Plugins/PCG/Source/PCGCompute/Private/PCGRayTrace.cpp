@@ -109,7 +109,14 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 		return;
 	}
 
-	if (!InParams.View->GetInlineRayTracingBindingDataBuffer())
+	FFXRayTracingSceneParameters RayTracingSceneParameters;
+	if (!UE::FXRenderingUtils::RayTracing::SetupSceneParameters(GraphBuilder, *InParams.Scene, *InParams.View, RayTracingSceneParameters))
+	{
+		UE_LOGF(LogPCGCompute, Error, "Failed to submit inline raytrace shader. Ray tracing scene is not available.");
+		return;
+	}
+
+	if (!RayTracingSceneParameters.RayTracingSceneMetadata)
 	{
 		UE_LOGF(LogPCGCompute, Error, "Failed to submit inline raytrace shader. Inline ray tracing binding data buffer is not available.");
 		return;
@@ -203,14 +210,14 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 
 	FPCGRayTraceCS::FParameters* ShaderParameters = GraphBuilder.AllocParameters<FPCGRayTraceCS::FParameters>();
 	ShaderParameters->InOutPackedData = InParams.PackedDataUAV;
-	ShaderParameters->InTLAS = UE::FXRenderingUtils::RayTracing::GetRayTracingSceneViewRDG(*InParams.Scene, *InParams.View);
+	ShaderParameters->InTLAS = RayTracingSceneParameters.TLAS;
 	ShaderParameters->InPrimitiveUVCollection = PrimitiveUVCollection;
 	ShaderParameters->InPrimitiveUVOffsets = GraphBuilder.CreateSRV(PrimitiveIndirectionsRDG, PF_R32_UINT);
-	ShaderParameters->InRayTracingSceneMetadata = GraphBuilder.CreateSRV(InParams.View->GetInlineRayTracingBindingDataBuffer());
+	ShaderParameters->InRayTracingSceneMetadata = RayTracingSceneParameters.RayTracingSceneMetadata;
 	ShaderParameters->InPreViewTranslation = FVector3f(InParams.View->ViewMatrices.GetPreViewTranslation());
 	ShaderParameters->InNumRays = InParams.NumRays;
 	ShaderParameters->InTexCoordsChannelIndex = InParams.TexCoordsChannelIndex;
-	ShaderParameters->NaniteRayTracing = Nanite::GetPublicRayTracingUniformBuffer(GraphBuilder);
+	ShaderParameters->NaniteRayTracing = RayTracingSceneParameters.NaniteRayTracing;
 	ShaderParameters->Scene = SceneUniformBufferRDG;
 	ShaderParameters->View = InParams.View->ViewUniformBuffer;
 	ShaderParameters->GPUSceneParameters = RenderScene->GPUScene.GetShaderParameters(GraphBuilder);

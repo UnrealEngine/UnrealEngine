@@ -157,7 +157,7 @@ FNiagaraAsyncGpuTraceProvider* FNiagaraAsyncGpuTraceHelper::GetTraceProvider(END
 	return nullptr;
 }
 
-void FNiagaraAsyncGpuTraceHelper::EndFrame(FRHICommandList& RHICmdList, FNiagaraGpuComputeDispatchInterface* Dispatcher, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI)
+void FNiagaraAsyncGpuTraceHelper::EndFrame(FRHICommandList& RHICmdList, FNiagaraGpuComputeDispatchInterface* Dispatcher, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI, const FNiagaraAsyncGpuTraceProvider::FHardwareRayTracingResources& HardwareRayTracingResources)
 {
 	if (!Dispatches.Num())
 	{
@@ -182,6 +182,7 @@ void FNiagaraAsyncGpuTraceHelper::EndFrame(FRHICommandList& RHICmdList, FNiagara
 			Request.ResultsOffset = DispatchInfo.TraceResults.Offset;
 			Request.TraceCountsOffset = DispatchInfo.TraceCounts.Offset;
 			Request.MaxRetraceCount = DispatchInfo.MaxRetraces;
+			Request.HardwareRayTracingResources = HardwareRayTracingResources;
 
 			FNiagaraAsyncGpuTraceProvider::FCollisionGroupHashMap* CollisionHashMap = GetCollisionGroupHashMap();
 

@@ -369,7 +369,7 @@ bool FNiagaraAsyncGpuTraceProviderHwrt::IsAvailable() const
 	if (PlatformRequiresInlineSBTForAsyncGpuTraceHwrtInline(GMaxRHIShaderPlatform))
 	{
 		FSceneInterface* Scene = Dispatcher->GetSceneInterface();
-		if (UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBuffer(*Scene) == nullptr)
+		if (!UE::FXRenderingUtils::RayTracing::HasInlineRayTracingBindingDataBuffer(*Scene))
 		{
 			return false;
 		}
@@ -388,12 +388,6 @@ void FNiagaraAsyncGpuTraceProviderHwrt::PostRenderOpaque(FRHICommandList& RHICmd
 
 	if (UE::FXRenderingUtils::RayTracing::HasRayTracingScene(*Scene))
 	{
-		// TODO: should get these from the RDG pass parameters in FNiagaraGpuComputeDispatch::PostRenderOpaque (similar to SceneUniformBufferRHI)
-		// instead of directly getting SRVs here.
-		// However that will require a change to the public interface of FNiagaraAsyncGpuTraceProvider.
-		TLASSRV = UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView(RHICmdList, *Scene, ReferenceView);
-		InlineRayTracingBindingDataBufferSRV = UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBuffer(*Scene);
-
 		ViewUniformBuffer = ReferenceView.ViewUniformBuffer;
 
 		if (!SupportsNiagaraAsyncGpuTraceHwrtInline() && GRHISupportsRayTracingShaders)
@@ -444,6 +438,16 @@ void FNiagaraAsyncGpuTraceProviderHwrt::IssueTraces(FRHICommandList& RHICmdList,
 		return;
 	}
 
+	const FHardwareRayTracingResources& HardwareRayTracingResources = Request.HardwareRayTracingResources;
+	const bool bRequiresInlineRayTracingBindingData = SupportsNiagaraAsyncGpuTraceHwrtInline() && PlatformRequiresInlineSBTForAsyncGpuTraceHwrtInline(GMaxRHIShaderPlatform);
+
+	// The issuing pass only provides resources when the views it was given have a ray tracing scene
+	if (!HardwareRayTracingResources.TLAS || (bRequiresInlineRayTracingBindingData && !HardwareRayTracingResources.InlineRayTracingBindingData))
+	{
+		ClearResults(RHICmdList, ShaderPlatform, Request);
+		return;
+	}
+
 	SCOPED_DRAW_EVENT(RHICmdList, NiagaraIssueTracesHwrt);
 
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
@@ -460,8 +464,7 @@ void FNiagaraAsyncGpuTraceProviderHwrt::IssueTraces(FRHICommandList& RHICmdList,
 		Params.HashToCollisionGroups = CollisionGroupHash->HashToCollisionGroups.SRV;
 	}
 
-	FSceneInterface* Scene = Dispatcher->GetSceneInterface();
-	Params.TLAS = TLASSRV;
+	Params.TLAS = HardwareRayTracingResources.TLAS;
 	Params.Rays = Request.TracesBuffer->SRV;
 	Params.RaysOffset = Request.TracesOffset;
 	Params.CollisionOutput = Request.ResultsBuffer->UAV;
@@ -470,13 +473,10 @@ void FNiagaraAsyncGpuTraceProviderHwrt::IssueTraces(FRHICommandList& RHICmdList,
 	Params.RayTraceCountsOffset = Request.TraceCountsOffset;
 
 	FRHIShaderResourceView* NullSRVBinding = GEmptyStructuredBufferWithUAV->ShaderResourceViewRHI.GetReference();
-	bool bValidInlineRaytracingBindingDataBufferFound = InlineRayTracingBindingDataBufferSRV != nullptr;
-	Params.RayTracingSceneMetadata = InlineRayTracingBindingDataBufferSRV ? InlineRayTracingBindingDataBufferSRV : NullSRVBinding;
+	Params.RayTracingSceneMetadata = HardwareRayTracingResources.InlineRayTracingBindingData ? HardwareRayTracingResources.InlineRayTracingBindingData : NullSRVBinding;
 	
 	if (SupportsNiagaraAsyncGpuTraceHwrtInline())
 	{
-		check(bValidInlineRaytracingBindingDataBufferFound || !PlatformRequiresInlineSBTForAsyncGpuTraceHwrtInline(GMaxRHIShaderPlatform));
-
 		FNiagaraCollisionRayTraceCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FNiagaraCollisionRayTraceCS::FSupportsCollisionGroups>(CollisionGroupHash != nullptr);
 		TShaderRef<FNiagaraCollisionRayTraceCS> Shader = ShaderMap->GetShader<FNiagaraCollisionRayTraceCS>(PermutationVector);
@@ -535,9 +535,7 @@ void FNiagaraAsyncGpuTraceProviderHwrt::Reset()
 {
 	RayTracingPipelineState = nullptr;
 	RayTracingSBT = nullptr;
-	TLASSRV = nullptr;
 	ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>();
-	InlineRayTracingBindingDataBufferSRV = nullptr;
 }
 
 #endif // RHI_RAYTRACING
