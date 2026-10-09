@@ -102,10 +102,10 @@ TAutoConsoleVariable<int32> GVulkanAllowDynamicStatesCVar(
 
 TAutoConsoleVariable<int32> GVulkanAllowShaderObjectCVar(
 	TEXT("r.Vulkan.AllowShaderObject"),
-	0,
+	1,
 	TEXT("Enables the use of VK_EXT_shader_object to replace graphic pipelines. \n")
-	TEXT("0: Do not enable support for shader objects (default)\n")
-	TEXT("1: Enable shader objects"),
+	TEXT("0: Do not enable support for shader objects\n")
+	TEXT("1: Enable shader objects (default)"),
 	ECVF_ReadOnly
 );
 
@@ -2984,7 +2984,8 @@ public:
 
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		bRequirementsPassed = (ShaderObjectFeatures.shaderObject == VK_TRUE);
+		// Only enable shader objects when descriptor heaps are available (get around Nvidia driver issue with ShaderObject+DescriptorBuffer)
+		bRequirementsPassed = (ShaderObjectFeatures.shaderObject == VK_TRUE) && ExtensionFlags.HasEXTDescriptorHeap;
 		ExtensionFlags.HasEXTShaderObject = bRequirementsPassed;
 	}
 
@@ -3514,12 +3515,12 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicState2Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicState3Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTVertexInputDynamicStateExtension);
-	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderObjectExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTHostImageCopyExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceGeneratedCommandsExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTRobustness2Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRShaderUntypedPointersExtension);
-	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorHeapExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorHeapExtension);  // must be kept BEFORE ShaderObject
+	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderObjectExtension);    // must be kept AFTER DescriptorHeap
 	ADD_CUSTOM_EXTENSION(FVulkanEXTTextureCompressionASTCHDRExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRPipelineBinaryExtension);  // must be placed AFTER all the requirements for GraphicsPiplineLibraries (see FVulkanDevice::SupportsGraphicPipelineLibraries)
 

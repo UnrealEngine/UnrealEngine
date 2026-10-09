@@ -23,13 +23,13 @@ static FAutoConsoleVariableRef CVarVulkanBindlessMaxResourceDescriptorCount(
 	ECVF_ReadOnly
 );
 
-int32 GVulkanBindlessPreferredExtension = 0;
+int32 GVulkanBindlessPreferredExtension = 1;
 static FAutoConsoleVariableRef CVarVulkanBindlessPreferredExtension(
 	TEXT("r.Vulkan.Bindless.PreferredExtension"),
 	GVulkanBindlessPreferredExtension,
 	TEXT("Preferred extension to use for bindless:\n")
-	TEXT("0: VK_EXT_descriptor_buffer (default)\n")
-	TEXT("1: VK_EXT_descriptor_heap\n"),
+	TEXT("0: VK_EXT_descriptor_buffer\n")
+	TEXT("1: VK_EXT_descriptor_heap (default)\n"),
 	ECVF_ReadOnly
 );
 
@@ -221,12 +221,12 @@ static FVulkanBindlessDescriptorManager::EBindlessType VerifyDescriptorHeapSuppo
 		}
 		else
 		{
-			UE_LOGF(LogRHI, Warning, "Bindless descriptor were requested but NOT enabled because of insufficient property support.");
+			UE_LOGF(LogRHI, Display, "Bindless descriptor were requested but NOT enabled because of insufficient property support.");
 		}
 	}
 	else
 	{
-		UE_LOGF(LogRHI, Warning, "Bindless descriptor were requested but NOT enabled because of missing extension support.");
+		UE_LOGF(LogRHI, Display, "Bindless descriptor were requested but NOT enabled because of missing extension support.");
 	}
 
 	return FVulkanBindlessDescriptorManager::EBindlessType::Disabled;
