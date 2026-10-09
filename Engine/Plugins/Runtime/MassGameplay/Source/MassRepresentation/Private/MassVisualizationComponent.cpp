@@ -1713,7 +1713,7 @@ void UMassVisualizationComponent::RefreshInstancedSkinnedMeshMinimumAllowedLOD()
 			const FInstancedSkinnedMeshComponentSharedDataKey* ComponentKey = MeshDescToInstancedSkinnedMeshComponentMap.Find(GetTypeHash(MeshDesc));
 			FMassInstancedSkinnedMeshComponentSharedData* SharedData = ComponentKey ? InstancedSkinnedMeshComponentSharedData.Find(*ComponentKey) : nullptr;
 			UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent = SharedData ? SharedData->GetMutableInstancedSkinnedMeshComponent() : nullptr;
-			if (!IsValid(InstancedSkinnedMeshComponent))
+			if (InstancedSkinnedMeshComponent == nullptr || !IsValid(InstancedSkinnedMeshComponent))
 			{
 				continue;
 			}
