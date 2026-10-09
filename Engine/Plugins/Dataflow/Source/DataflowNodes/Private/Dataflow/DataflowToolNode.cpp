@@ -181,7 +181,7 @@ FDataflowToolNodeSnapshot& FDataflowToolNodeSnapshotSet::AddSnapshot(bool bNotif
 	{
 		RemoveSnapshot(FindOldestUnlockedSnapShot(), /*bNotify*/false);
 	}
-	FDataflowToolNodeSnapshot& NewSnapshot = Snapshots.AddDefaulted_GetRef();
+	FDataflowToolNodeSnapshot& NewSnapshot = Snapshots.Emplace_GetRef(FDateTime::Now());
 	NewSnapshot.Name = TEXT("Tool Snapshot");
 	ActiveSnapshot = (Snapshots.Num() - 1);
 	if (bNotify)

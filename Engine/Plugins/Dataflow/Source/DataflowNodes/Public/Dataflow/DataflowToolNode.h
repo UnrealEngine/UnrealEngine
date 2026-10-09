@@ -24,6 +24,10 @@ struct FDataflowToolNodeSnapshot
 {
 	GENERATED_BODY()
 public:
+	explicit FDataflowToolNodeSnapshot(const FDateTime& CreationDate = FDateTime())
+		: Date(CreationDate)
+	{}
+
 	/** Returns the approximate amount of memory taken by the snapshot in bytes */
 	uint64 GetAllocatedSize() const;
 
@@ -46,7 +50,7 @@ public:
 private:
 	/** Date time at when the snapshot was created - Read-only */
 	UPROPERTY(VisibleAnywhere, Category = Snapshots)
-	FDateTime Date = FDateTime::Now();
+	FDateTime Date;
 
 	/** When true, this snapshot cannot be dropped if the maximum number of snapshot is reached and room needs to be made for a new one */
 	UPROPERTY(EditAnywhere, Category = Snapshots)
