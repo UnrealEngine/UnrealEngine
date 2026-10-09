@@ -566,8 +566,9 @@ UObject* UFbxFactory::FactoryCreateFile
 							NewStaticMesh = FbxImporter->ImportStaticMeshAsSingle(InParent, LODMeshesArray, Name, Flags, ImportUI->StaticMeshImportData, NULL, 0);
 							bOperationCanceled |= FbxImporter->GetImportOperationCancelled();
 						}
-						//Import all LODs
-						for (int32 LODIndex = 1; LODIndex < FbxMeshesLod.Num() && !bOperationCanceled; ++LODIndex)
+						//Import all LODs. Skip them if LOD 0 failed: there is no base mesh to add them to, and importing them
+						//anyway would create a standalone mesh from each LOD.
+						for (int32 LODIndex = 1; LODIndex < FbxMeshesLod.Num() && !bOperationCanceled && NewStaticMesh; ++LODIndex)
 						{
 							TArray<FbxNode*> &LODMeshesArray = FbxMeshesLod[LODIndex];
 							Args[TEXT("NodeIndex")] = LODIndex + 1;

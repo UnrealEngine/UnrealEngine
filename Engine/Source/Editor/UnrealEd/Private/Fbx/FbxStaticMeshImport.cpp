@@ -1552,6 +1552,13 @@ UStaticMesh* UnFbx::FFbxImporter::ReimportStaticMesh(UStaticMesh* Mesh, UFbxStat
 		//Import all LODs
 		for (int32 LODIndex = 1; LODIndex < FbxMeshesLod.Num(); ++LODIndex)
 		{
+			// If LOD 0 failed there is no base mesh to add the LODs to. Importing them anyway would rebuild a standalone
+			// mesh from each LOD at the asset's path.
+			if (!NewMesh)
+			{
+				break;
+			}
+
 			if (LODIndex >= MAX_STATIC_MESH_LODS)
 			{
 				AddTokenizedErrorMessage(FTokenizedMessage::Create(EMessageSeverity::Warning, FText::Format(
@@ -2121,7 +2128,17 @@ UStaticMesh* UnFbx::FFbxImporter::ImportStaticMeshAsSingle(UObject* InParent, TA
 		{
 			Package->SetDirtyFlag(false);
 			Package->RemoveFromRoot();
-			Package->ConditionalBeginDestroy();
+			// Only discard a mesh this import created. An existing mesh that was rebuilt in place is a loaded asset that other
+			// objects may reference, so it is left alone (reimport restores it through FRestoreReimportData::RestoreMesh).
+			// The package itself is not renamed or destroyed either: callers may still be using it as the parent for the
+			// remaining LODs or sibling meshes of this import, and on reimport it is the asset's own package.
+			if (!ExistingMesh)
+			{
+				// Move the mesh out of the package so its name is free for the next import at this path.
+				StaticMesh->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+				StaticMesh->ClearFlags(RF_Standalone | RF_Public);
+				StaticMesh->MarkAsGarbage();
+			}
 		}
 
 		StaticMesh = NULL;
