@@ -1411,6 +1411,36 @@ static FContainerTargetSpec* FindIADShaderRedirectDestination(TConstArrayView<TU
 	return FindAlwaysInstalledContainer(ContainerTargets);
 }
 
+// Resolves the per-container FContainerTargetSpec::IADShaderRedirectContainer set by the chunk assigner, e.g. so a
+// split pakchunk40iadshared keeps its shaders in the resident pakchunk40 instead of the global redirect container.
+// Returns DefaultDestination when no hint is set, or when the hint doesn't resolve to a non-external container.
+static FContainerTargetSpec* FindIADShaderRedirectDestinationForContainer(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets,
+	const FContainerTargetSpec& IADContainer, FContainerTargetSpec* DefaultDestination)
+{
+	const FString& HintName = IADContainer.IADShaderRedirectContainer;
+	if (HintName.IsEmpty())
+	{
+		return DefaultDestination;
+	}
+
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
+	{
+		if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), HintName))
+		{
+			if (IsExternalContainer(*ContainerTarget))
+			{
+				break;
+			}
+			return ContainerTarget.Get();
+		}
+	}
+
+	UE_LOGF(LogIoStore, Error,
+		"IAD shader redirect container '%ls' for '%ls' does not match any non-external container; falling back to '%ls'.",
+		*HintName, *IADContainer.Name.ToString(), DefaultDestination ? *DefaultDestination->Name.ToString() : TEXT("<none>"));
+	return DefaultDestination;
+}
+
 // Returns true if the target file's basename (filename without directory or extension) matches the canonical proxy name
 // for the given container and format -- that is, "ShaderArchive-<Project>_Chunk<ContainerId>[Suffix]-<Format>" as produced
 // by AddShaderLibraryHeaderToContainerTarget. Used by the override pipeline to distinguish a container's OWN canonical
@@ -2362,7 +2392,20 @@ void FIoStoreShaderLibraryProcessor::BuildShaderAssignmentRedirects(TConstArrayV
 	FContainerTargetSpec* IADDestination = bRedirectIAD ? FindIADShaderRedirectDestination(ContainerTargets) : nullptr;
 	FContainerTargetSpec* NamedDestination = FindAlwaysInstalledContainer(ContainerTargets);
 
-	if (!IADDestination && !NamedDestination)
+	bool bAnyIADRedirectHint = false;
+	if (bRedirectIAD)
+	{
+		for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
+		{
+			if (IsIADContainer(*ContainerTarget) && !ContainerTarget->IADShaderRedirectContainer.IsEmpty())
+			{
+				bAnyIADRedirectHint = true;
+				break;
+			}
+		}
+	}
+
+	if (!IADDestination && !NamedDestination && !bAnyIADRedirectHint)
 	{
 		// Without any destination, redirected containers fall through to normal override processing so no shadermaps are lost.
 		UE_LOGF(LogIoStore, Display,
@@ -2402,7 +2445,9 @@ void FIoStoreShaderLibraryProcessor::BuildShaderAssignmentRedirects(TConstArrayV
 			continue;
 		}
 
-		FContainerTargetSpec* Destination = bIsIADRedirect ? IADDestination : NamedDestination;
+		FContainerTargetSpec* Destination = bIsIADRedirect
+			? FindIADShaderRedirectDestinationForContainer(ContainerTargets, *ContainerTarget, IADDestination)
+			: NamedDestination;
 		if (!Destination)
 		{
 			UE_LOGF(LogIoStore, Display,

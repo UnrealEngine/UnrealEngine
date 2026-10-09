@@ -2386,6 +2386,7 @@ static bool InitializeContainerTargetsAndPackages(
 		}
 
 		ContainerTarget->bIsIAD = ContainerSource.bIsIAD;
+		ContainerTarget->IADShaderRedirectContainer = ContainerSource.IADShaderRedirectContainer;
 
 		if (ContainerSource.bCompress)
 		{
@@ -10808,6 +10809,10 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			ContainerSpec.bUseChunkAssignment		= true;
 			ContainerSpec.bOnDemand					|= ContainerChunk.bOnDemand;
 			ContainerSpec.bIsIAD					|= ContainerChunk.bIsIAD;
+			if (!ContainerChunk.IADShaderRedirectContainer.IsEmpty())
+			{
+				ContainerSpec.IADShaderRedirectContainer = ContainerChunk.IADShaderRedirectContainer;
+			}
 			ContainerSpec.bCompress					|= ContainerChunk.bCompress;
 			ContainerSpec.ContainerChunkId			= ContainerChunk.ContainerChunkId;
 			if (ContainerSpec.EncryptionKeyOverrideGuid.IsEmpty() && !ContainerChunk.EncryptionKeyGuid.IsEmpty())

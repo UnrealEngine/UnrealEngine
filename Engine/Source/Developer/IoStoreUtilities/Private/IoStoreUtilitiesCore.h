@@ -58,6 +58,7 @@ struct FContainerSourceSpec
 	bool							bOnDemand = false;
 	// Chunk assigner flagged this container as Individual Asset Download (IAD) content.
 	bool							bIsIAD = false;
+	FString							IADShaderRedirectContainer;
 	bool							bUseChunkAssignment = false;
 	bool							bCompress = false;
 };
@@ -338,6 +339,8 @@ struct FContainerTargetSpec
 	TArray<FPackageRedirectRequest> OptionalSegmentPackageRedirects;
 	bool bGenerateDiffPatch = false;
 	bool bIsIAD = false;
+	// See FContainerChunk::IADShaderRedirectContainer.
+	FString IADShaderRedirectContainer;
 };
 
 /**

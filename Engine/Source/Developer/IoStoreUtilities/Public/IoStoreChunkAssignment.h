@@ -48,6 +48,10 @@ struct FContainerChunk
 	FString Path;
 	bool	bOnDemand = false;
 	bool	bIsIAD = false;
+	// Installed container that receives this IAD container's shader code instead of
+	// [ShaderCodeLibrary.PakChunkOverride]:PrimaryContainerForIADShaderCodeRedirect. Empty uses the global setting.
+	// Only applies on platforms listed in IADShaderAssignmentDisabledPlatforms; elsewhere IAD shader code stays on demand.
+	FString IADShaderRedirectContainer;
 	bool	bSigned = false;
 	bool	bEncryptIndex = false;
 	// Container-level compression decision resolved by the chunk assigner. Defaults off; the op

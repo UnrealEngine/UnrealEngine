@@ -84,6 +84,14 @@ namespace AutomationScripts.Oplog
 		/// </summary>
 		public bool IsIAD { get; set; }
 
+		/// <summary>
+		/// Name of the installed container (e.g. "pakchunk40") that receives this IAD container's shader code,
+		/// overriding PrimaryContainerForIADShaderCodeRedirect for this container only. Serialized as
+		/// "iadshaderredirect"; ignored unless <see cref="IsIAD"/> is set and the platform is listed in
+		/// [ShaderCodeLibrary.PakChunkOverride]:IADShaderAssignmentDisabledPlatforms.
+		/// </summary>
+		public string? IadShaderRedirectContainer { get; set; }
+
 		public bool IsSigned { get; set; }
 
 		public bool EncryptIndex { get; set; }
@@ -110,6 +118,7 @@ namespace AutomationScripts.Oplog
 				Path = ReadOptionalString(chunkObj, "path"),
 				IsOnDemand = chunkObj.Find("ondemand").AsBool(false),
 				IsIAD = chunkObj.Find("iad").AsBool(false),
+				IadShaderRedirectContainer = ReadOptionalString(chunkObj, "iadshaderredirect"),
 				IsSigned = chunkObj.Find("signed").AsBool(false),
 				EncryptIndex = chunkObj.Find("encrypt_index").AsBool(false),
 				Compress = chunkObj.Find("compressed").AsBool(false),
@@ -208,6 +217,10 @@ namespace AutomationScripts.Oplog
 			if (IsIAD)
 			{
 				Writer.WriteBool("iad", true);
+			}
+			if (IsIAD && !string.IsNullOrEmpty(IadShaderRedirectContainer))
+			{
+				Writer.WriteString("iadshaderredirect", IadShaderRedirectContainer);
 			}
 			if (IsSigned)
 			{
