@@ -10,6 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using UnrealBuildBase;
@@ -166,13 +167,24 @@ namespace EpicGame
 
 		public void ParametersWereApplied(string[] Params)
 		{
-			
+
 			if (string.IsNullOrEmpty(BuildIDOverride))
 			{
-				// Pick a default buildid - use the lower three octets of the machines IP.
-				// Using most of the machine IP allows distinct machines to get distinct ids.
-				byte[] Octets = Dns.GetHostEntry(Dns.GetHostName()).AddressList.Where(o => o.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).First().GetAddressBytes();
-				BuildIDOverride = (((uint)Octets[1] << 16) | ((uint)Octets[2] << 8) | Octets[3]).ToString();
+				// Default buildid: IP plus time. The IP alone can match across agents (e.g. x.0.0.1 on Mac).
+				// Limited to 24 bits so the config index appended below still fits an int.
+				string LocalIP = string.Empty;
+				foreach (IPAddress Address in Dns.GetHostEntry(Dns.GetHostName()).AddressList)
+				{
+					if (Address.AddressFamily == AddressFamily.InterNetwork)
+					{
+						LocalIP = Address.ToString();
+						break;
+					}
+				}
+
+				const uint BuildIdMask = 0xFFFFFF;
+				uint BuildID = (uint)HashCode.Combine(LocalIP, DateTime.UtcNow.Ticks) & BuildIdMask;
+				BuildIDOverride = BuildID.ToString();
 			}
 
 			ServerPort = ServerPortStart;
@@ -214,7 +226,7 @@ namespace EpicGame
 
 				// Default to the first address with a valid prefix
 				var LocalAddress = Dns.GetHostEntry(Dns.GetHostName()).AddressList
-					.Where(o => o.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+					.Where(o => o.AddressFamily == AddressFamily.InterNetwork
 						&& o.GetAddressBytes()[0] != 169)
 					.FirstOrDefault();
 
@@ -229,7 +241,7 @@ namespace EpicGame
 					var PreferredInterface = ActiveInterfaces
 						.Where(I => I.GetIPProperties().DnsSuffix.Equals("epicgames.net", StringComparison.OrdinalIgnoreCase))
 						.SelectMany(I => I.GetIPProperties().UnicastAddresses)
-						.Where(A => A.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+						.Where(A => A.Address.AddressFamily == AddressFamily.InterNetwork)
 						.FirstOrDefault();
 
 					// Off-network (e.g. VPN) machines have no epicgames.net interface. Multihome binds ALL sockets to
@@ -240,10 +252,10 @@ namespace EpicGame
 						PreferredInterface = ActiveInterfaces
 							.Where(I => I.NetworkInterfaceType != NetworkInterfaceType.Tunnel
 								&& I.NetworkInterfaceType != NetworkInterfaceType.Loopback
-								&& I.GetIPProperties().GatewayAddresses.Any(G => G.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+								&& I.GetIPProperties().GatewayAddresses.Any(G => G.Address.AddressFamily == AddressFamily.InterNetwork
 									&& !G.Address.Equals(IPAddress.Any)))
 							.SelectMany(I => I.GetIPProperties().UnicastAddresses)
-							.Where(A => A.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+							.Where(A => A.Address.AddressFamily == AddressFamily.InterNetwork
 								&& A.Address.GetAddressBytes()[0] != 169)
 							.FirstOrDefault();
 					}
@@ -273,12 +285,12 @@ namespace EpicGame
 				IPAddress CgnatTunnelAddress = ActiveInterfaces
 					.SelectMany(I => I.GetIPProperties().UnicastAddresses)
 					.Select(A => A.Address)
-					.Where(A => A.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+					.Where(A => A.AddressFamily == AddressFamily.InterNetwork
 						&& A.GetAddressBytes()[0] == 100
 						&& A.GetAddressBytes()[1] >= 64 && A.GetAddressBytes()[1] <= 127)
 					.FirstOrDefault();
 				bool HasDefaultRouteInterface = ActiveInterfaces
-					.Any(I => I.GetIPProperties().GatewayAddresses.Any(G => G.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+					.Any(I => I.GetIPProperties().GatewayAddresses.Any(G => G.Address.AddressFamily == AddressFamily.InterNetwork
 						&& !G.Address.Equals(IPAddress.Any)));
 				bool SplitTunnel = CgnatTunnelAddress != null && HasDefaultRouteInterface;
 
