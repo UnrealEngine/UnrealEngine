@@ -310,6 +310,15 @@ public:
 	 */
 	PACKETHANDLER_API void BeginHandshaking(FPacketHandlerHandshakeComplete InHandshakeDel=FPacketHandlerHandshakeComplete());
 
+	/**
+	 * Passes the server-selected compression dictionary index to every HandlerComponent (see HandlerComponent::NotifyDictionaryIndex)
+	 * Do not use this in new code. It exists only for compression dictionary selection, and is planned to be deprecated when a general
+	 * protocol negotiation feature replaces it.
+	 *
+	 * @param DictionaryIndex	The dictionary index, from the stateless connection handshake
+	 */
+	PACKETHANDLER_API void NotifyDictionaryIndex(uint8 DictionaryIndex);
+
 
 	PACKETHANDLER_API void Tick(float DeltaTime);
 
@@ -865,6 +874,22 @@ public:
 	 * Notification to this component that it is ready to begin handshaking
 	 */
 	virtual void NotifyHandshakeBegin()
+	{
+	}
+
+	/**
+	 * Notification of the compression dictionary index, which the server selects and the stateless connection handshake carries.
+	 * Clientside it arrives once, before the handshake completes. Serverside it usually arrives before Initialize, but net drivers which create
+	 * the connection before the handshake challenge passes (e.g. SteamSockets, WebSocketNetworking) also send it again after Initialize,
+	 * and the earlier value can be stale. Use the last value received.
+	 * Index 0 is the default, and is also used when either side has an older handshake version.
+	 * Clientside the value comes from the network: check that it is in range before using it.
+	 * Do not use this in new code. It exists only for compression dictionary selection, and is planned to be deprecated when a general
+	 * protocol negotiation feature replaces it.
+	 *
+	 * @param DictionaryIndex	The dictionary index
+	 */
+	virtual void NotifyDictionaryIndex(uint8 DictionaryIndex)
 	{
 	}
 

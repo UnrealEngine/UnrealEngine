@@ -2317,10 +2317,21 @@ void UNetDriver::InitConnectionlessHandler()
 			if (StatelessConnectComponent.IsValid())
 			{
 				StatelessConnectComponent.Pin()->SetDriver(this);
+				StatelessConnectComponent.Pin()->SetDictionaryIndexCallback(DictionaryIndexCallback);
 			}
 
 			ConnectionlessHandler->InitializeComponents();
 		}
+	}
+}
+
+void UNetDriver::SetDictionaryIndexCallback(TFunction<uint8()> InDictionaryIndexFunc)
+{
+	DictionaryIndexCallback = MoveTemp(InDictionaryIndexFunc);
+
+	if (TSharedPtr<StatelessConnectHandlerComponent> StatelessComp = StatelessConnectComponent.Pin())
+	{
+		StatelessComp->SetDictionaryIndexCallback(DictionaryIndexCallback);
 	}
 }
 

@@ -995,6 +995,20 @@ public:
 	/** Reference to the PacketHandler component, for managing stateless connection handshakes */
 	TWeakPtr<StatelessConnectHandlerComponent> StatelessConnectComponent;
 
+	/**
+	 * Sets the callback which chooses the compression dictionary index, sent to clients in the stateless handshake (serverside - see
+	 * StatelessConnectHandlerComponent::SetDictionaryIndexCallback). Takes effect immediately if the connectionless handler exists, and is
+	 * otherwise applied when it is initialized. Call on the game thread, which processes the handshake packets.
+	 * Do not use this in new code. It exists only for compression dictionary selection, and is planned to be deprecated when a general
+	 * protocol negotiation feature replaces it.
+	 */
+	ENGINE_API void SetDictionaryIndexCallback(TFunction<uint8()> InDictionaryIndexFunc);
+
+private:
+	/** The callback which chooses the compression dictionary index, kept for when the connectionless handler is created again */
+	TFunction<uint8()> DictionaryIndexCallback;
+
+public:
 	/** The analytics provider used by the packet handler */
 	TSharedPtr<IAnalyticsProvider> AnalyticsProvider;
 

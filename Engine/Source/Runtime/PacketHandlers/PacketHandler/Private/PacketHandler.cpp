@@ -340,6 +340,17 @@ void PacketHandler::BeginHandshaking(FPacketHandlerHandshakeComplete InHandshake
 	}
 }
 
+void PacketHandler::NotifyDictionaryIndex(uint8 DictionaryIndex)
+{
+	for (const TSharedPtr<HandlerComponent>& CurComponent : HandlerComponents)
+	{
+		if (CurComponent.IsValid())
+		{
+			CurComponent->NotifyDictionaryIndex(DictionaryIndex);
+		}
+	}
+}
+
 void PacketHandler::AddHandler(TSharedPtr<HandlerComponent>& NewHandler, bool bDeferInitialize/*=false*/)
 {
 	// This is never valid. Can end up silently changing maximum allow packet size, which could cause failure to send packets.

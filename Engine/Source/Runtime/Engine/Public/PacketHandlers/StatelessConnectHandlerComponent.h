@@ -36,8 +36,9 @@ namespace UE::Net
 
 		SessionClientId			= 3,	// Added SessionId (index of server game session) and ClientId (clientside index of NetConnection)
 		NetCLUpgradeMessage		= 4,	// Added stateless handshake level NMT_Upgrade message, to allow Network CL checks to be permanently enabled
+		DictionaryIndex			= 5,	// Added a server-selected compression dictionary index, to the final handshake Ack packet
 
-		Latest					= NetCLUpgradeMessage
+		Latest					= DictionaryIndex
 	};
 
 	/** List of EHandshakeVersion's which break net compatibility (sorted from earliest to latest) */
@@ -123,6 +124,7 @@ class StatelessConnectHandlerComponent : public HandlerComponent
 	using FHandshakeFailureFunc = UE::Net::FHandshakeFailureFunc;
 
 	friend struct FStatelessConnectHandlerComponentTestAccess;
+	friend struct FStatelessConnectHandlerComponentDictionaryIndexTestAccess;
 
 private:
 	/** Common parameters for all 'Send*' functions which send packets to clients */
@@ -170,6 +172,18 @@ public:
 	ENGINE_API void SetHandshakeFailureCallback(FHandshakeFailureFunc&& InHandshakeFailureFunc);
 
 	/**
+	 * Set a callback for choosing the compression dictionary index, sent to clients in the final handshake packet (serverside only).
+	 * Called on the game thread, once for each handshake that passes the challenge. That includes restarted handshakes, which keep the
+	 * index the connection started with, so do not count each call as a new connection. Without a callback the index is 0.
+	 * Clients before EHandshakeVersion::DictionaryIndex receive no index, and use 0.
+	 * Do not use this in new code. It exists only for compression dictionary selection, and is planned to be deprecated when a general
+	 * protocol negotiation feature replaces it.
+	 *
+	 * @param InDictionaryIndexFunc		The callback to use.
+	 */
+	ENGINE_API void SetDictionaryIndexCallback(TFunction<uint8()> InDictionaryIndexFunc);
+
+	/**
 	 * Whether or not this HandlerComponent supports running its Outgoing logic on multiple separate connections simultaneously.
 	 * Any accesses on a per-connection basis are safe, but writing to Global/NetDriver properties are not
 	 *
@@ -209,8 +223,10 @@ private:
 	 * @param CommonParams						Common parameters for 'Send*' functions to clients
 	 * @param ClientSentHandshakePacketCount	The number of handshake packets the client has sent (for debugging/packet-analysis)
 	 * @param InCookie							The cookie value to send
+	 * @param InDictionaryIndex					The compression dictionary index to send (EHandshakeVersion::DictionaryIndex and later)
 	 */
-	void SendChallengeAck(FCommonSendToClientParams CommonParams, uint8 ClientSentHandshakePacketCount, uint8 InCookie[COOKIE_BYTE_SIZE]);
+	void SendChallengeAck(FCommonSendToClientParams CommonParams, uint8 ClientSentHandshakePacketCount, uint8 InCookie[COOKIE_BYTE_SIZE],
+							uint8 InDictionaryIndex);
 
 	/**
 	 * Constructs and sends a request to resend the cookie, from the server to the client.
@@ -297,6 +313,16 @@ public:
 	}
 
 	/**
+	 * Used for retrieving the compression dictionary index sent to the client, after a successful challenge.
+	 * Do not use this in new code. It exists only for compression dictionary selection, and is planned to be deprecated when a general
+	 * protocol negotiation feature replaces it.
+	 */
+	inline uint8 GetChallengeDictionaryIndex() const
+	{
+		return LastChallengeDictionaryIndex;
+	}
+
+	/**
 	 * When a restarted handshake is completed, this is used to match it up with the existing NetConnection
 	 *
 	 * @param NetConnComponent	The NetConnection StatelessConnectHandlerComponent, which is being checked for a match
@@ -313,6 +339,7 @@ public:
 	inline void ResetChallengeData()
 	{
 		LastChallengeSuccessAddress = nullptr;
+		LastChallengeDictionaryIndex = 0;
 		bRestartedHandshake = false;
 		LastServerSequence = 0;
 		LastClientSequence = 0;
@@ -385,6 +412,9 @@ private:
 
 		/** If this is a restart handshake challenge response, this is the original handshake's cookie */
 		uint8 OrigCookie[COOKIE_BYTE_SIZE] = {};
+
+		/** The server-selected compression dictionary index, from the final handshake Ack packet (0 before EHandshakeVersion::DictionaryIndex) */
+		uint8 DictionaryIndex = 0;
 
 
 	public:
@@ -471,6 +501,12 @@ private:
 
 	/** The initial client sequence value, from the last successful handshake */
 	int32 LastClientSequence;
+
+	/** The compression dictionary index sent in the final handshake packet, of the last successful handshake (also used for ack resends) */
+	uint8 LastChallengeDictionaryIndex = 0;
+
+	/** Callback for choosing the compression dictionary index, sent to clients */
+	TFunction<uint8()> DictionaryIndexCallback;
 
 	/** The minimum supported client version, for all connections - for setting minimum bounds for the restart handshake (not aware of version) */
 	EHandshakeVersion MinClientHandshakeVersion;

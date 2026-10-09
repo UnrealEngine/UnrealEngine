@@ -191,8 +191,13 @@ void UWebSocketConnection::ReceivedRawPacket(void* Data,int32 Count)
 
 				if (Handler.IsValid())
 				{
+					// This connection's components were initialized before the challenge, so they get the index from the handshake now
+					Handler->NotifyDictionaryIndex(StatelessConnect->GetChallengeDictionaryIndex());
 					Handler->BeginHandshaking();
 				}
+
+				// Reset the challenge data, as IpNetDriver and SteamSockets do, so the next accepted connection does not start with this client's data
+				StatelessConnect->ResetChallengeData();
 
 				bChallengeHandshake = false; // i.e. bPassedChallenge
 				UE_LOGF(LogNet, Warning, "UWebSocketConnection::bChallengeHandshake: %ls", *LowLevelDescribe());
