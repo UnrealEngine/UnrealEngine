@@ -133,7 +133,7 @@ private:
 	virtual FOnDeprecatedDefinitionUsageReady& OnDeprecatedDefinitionUsageReady() override { return DeprecatedDefinitionUsageReady_Delegate; }
 	virtual const TSharedPtr<ISolIdeSourceProject>& GetSourceProject() const override { return SourceProject; }
 	AUTORTFM_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuild(FBuildParams Params) override;
-	AUTORTFM_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalProjectPackages, FBuildParams Params) override;
+	AUTORTFM_DISABLE virtual void FinishLinkingForHotReload() override;
 	AUTORTFM_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuildAssetDigest() override;
 	virtual void ScheduleBuild(TFunction<void(const TSharedRef<FSolBuildResults>&)> CallbackToExecuteAfterBuild = {}) override;
 	virtual TSharedRef<FSolBuildResults> GetLastResults() const override;
@@ -159,7 +159,7 @@ private:
 	//~ End ISolarisLoadCompilerModule interface
 
 	AUTORTFM_DISABLE bool JitVniPackages(TArrayView<const FVniPackageDesc*> PackageDescs, IVerseNativeModule::EVniJitTask Task);
-	AUTORTFM_DISABLE void BuildAllPackages(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params, const FVerseProjectContainer* AdditionalPackages = nullptr);
+	AUTORTFM_DISABLE void BuildAllPackages(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params);
 	void DumpMissingEntitlements(const FSolBuildResults&);
 	void DumpMissingEntitlementsToFile(const FSolBuildResults&, const FString& FilePath);
 	void DumpCompileDiagnostics(const TSharedRef<FSolBuildResults>& BuildResults);
@@ -167,14 +167,13 @@ private:
 	void QueueDeprecatedDefinitionUsageBroadcast(const TSharedRef<FSolBuildResults>& BuildResults);
 	void AccumulateVerseDeprecatedDefinitionUsage(const TSharedRef<FSolBuildResults>& BuildResults);
 	void DumpErrors(const TSharedRef<FSolBuildResults>& BuildResults);
-	AUTORTFM_DISABLE int32 BuildAllPackagesInternal(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params, const FVerseProjectContainer* AdditionalPackages = nullptr);
+	AUTORTFM_DISABLE int32 BuildAllPackagesInternal(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params);
 	AUTORTFM_DISABLE void BuildAssetDigestInternal(const TSharedRef<FSolBuildResults>& BuildResults);
 	bool TryLink(const TSharedRef<FSolBuildResults>& BuildResults, bool bRequireCompleteLink);
 	void OnNewPluginMounted(IPlugin& InPlugin);
 	AUTORTFM_DISABLE void OnVersePluginDismounted(const IPlugin& InPlugin);
 
 	AUTORTFM_DISABLE TSharedPtr<FSolBuildResults> RunRecompileIncremental();
-	AUTORTFM_DISABLE void RunRecompileAll(const TArray<FString>& Args);
 	const TCHAR* GetCurrentProjectName() const;
 	AUTORTFM_DISABLE void IngestDeprecatedVerseTypeUsageMarkers(const FSolBuildResults& BuildResults);
 	AUTORTFM_DISABLE void IngestPersistentWeakMaps(FSolBuildResults& BuildResults);
@@ -189,7 +188,6 @@ private:
 	TSharedPtr<ISolIdeSourceProject> SnapshotSourceProject;
 	
 #if WITH_EDITOR
-	FAutoConsoleCommand CompileCommand;
 	FDelegateHandle CookFinishedHandle;
 	FDelegateHandle ExportedMetadataCookFinishedHandle;
 	FDelegateHandle DeprecatedDefinitionUsageCookFinishedHandle;
@@ -255,9 +253,9 @@ namespace Private
 {
 struct FSolBuildResultsFactory
 {
-	FSolBuildResultsFactory(FSolarisLoadCompilerModule& InCompiler, ESolBuildRequestType InBuildRequestType, ESolBuildRequestSync InBuildRequestSync)
+	FSolBuildResultsFactory(FSolarisLoadCompilerModule& InCompiler, ESolBuildRequestType InBuildRequestType)
 		: Compiler(InCompiler)
-		, BuildResults(MakeShared<FSolBuildResults>(Compiler, ++Compiler.LatestBuildId, InBuildRequestType, InBuildRequestSync))
+		, BuildResults(MakeShared<FSolBuildResults>(Compiler, ++Compiler.LatestBuildId, InBuildRequestType))
 	{
 		ensureMsgf(!InCompiler.ActiveResults, TEXT("Encountered pre-existing active build result! This indicates that multiple compilations are happening concurrently without the prior build result being cleared first!"));
 		Compiler.LastResults = BuildResults;
@@ -302,11 +300,6 @@ private:
 
 FSolarisLoadCompilerModule::FSolarisLoadCompilerModule()
 	: CurrentProjectName()
-#if WITH_EDITOR
-	, CompileCommand(TEXT("sol.CompileAll"),
-		TEXT("Compiles all known script files -- found across the project's content directories."),
-		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FSolarisLoadCompilerModule::RunRecompileAll))
-#endif
 	, LastResults(MakeShared<FSolBuildResults>())
 	, DLCPluginMounted("")
 {
@@ -421,11 +414,6 @@ void FSolarisLoadCompilerModule::SetCurrentProject(const FString& ProjectName)
 
 TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RequestRebuild(FBuildParams Params)
 {
-	return RequestRebuildWithAdditionalPackages(nullptr, Params);
-}
-
-TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalPackages, FBuildParams Params)
-{
 	if (NumOfBuildBarriers > 0)
 	{
 		return TSharedPtr<FSolBuildResults>();
@@ -438,9 +426,20 @@ TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RequestRebuildWithAddit
 			"will be executed. The Versebuild will still execute immediately, but this indicates potential for a race condition to occur!");
 	}
 
-	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build, ESolBuildRequestSync::Async);
-	BuildAllPackages(Factory.Get(), Params, AdditionalPackages);
+	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build);
+	BuildAllPackages(Factory.Get(), Params);
 	return Factory.Get();
+}
+
+void FSolarisLoadCompilerModule::FinishLinkingForHotReload()
+{
+	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build);
+	TSharedRef<FSolBuildResults> BuildResults = Factory.Get();
+	BuildResults->bSuccess = TryLink(BuildResults, true);
+	if (BuildResults->bSuccess && ISolarisModule::Get().HaveAllModuleLoadingPhasesCompleted())
+	{
+		bLinkOnLoadComplete = true;
+	}
 }
 
 TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RequestRebuildAssetDigest()
@@ -450,7 +449,7 @@ TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RequestRebuildAssetDige
 		return TSharedPtr<FSolBuildResults>();
 	}
 
-	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::BuildAssetDigest, ESolBuildRequestSync::Async);
+	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::BuildAssetDigest);
 	BuildAssetDigestInternal(Factory.Get());
 	return Factory.Get();
 }
@@ -557,7 +556,7 @@ bool FSolarisLoadCompilerModule::JitVniPackages(TArrayView<const FVniPackageDesc
 	bool bSuccess = true;
 	if (Task == IVerseNativeModule::EVniJitTask::Build)
 	{
-		Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::JitVniPackage, ESolBuildRequestSync::Sync);
+		Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::JitVniPackage);
 
 		// Make a source project from the package and its dependencies
 		// Force load dependency modules
@@ -591,7 +590,7 @@ bool FSolarisLoadCompilerModule::JitVniPackages(TArrayView<const FVniPackageDesc
 	}
 	else // Task == IVerseNativeModule::EVniJitTask::ReLink
 	{
-		Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::JitVniPackage, ESolBuildRequestSync::Sync);
+		Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::JitVniPackage);
 		bSuccess = TryLink(Factory.Get(), true);
 		ensureAlwaysMsgf(bSuccess, TEXT("Linking of VNI JIT compile failed but must succeed so they are immediately usable."));
 	}
@@ -616,44 +615,41 @@ static TOptional<uint8> GetExitOnVerseFailureReturnCode()
 	return {};
 }
 
-void FSolarisLoadCompilerModule::BuildAllPackages(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params, const FVerseProjectContainer* AdditionalPackages /*= nullptr*/)
+void FSolarisLoadCompilerModule::BuildAllPackages(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params)
 {
-	const uint32 NumPackagesCompiled = BuildAllPackagesInternal(BuildResults, Params, AdditionalPackages);
+	const uint32 NumPackagesCompiled = BuildAllPackagesInternal(BuildResults, Params);
 
-	if (Params.LinkMode != ELinkMode::Finish)
+	DumpMissingEntitlements(*BuildResults);
+	DumpCompileDiagnostics(BuildResults);
+	QueueDeprecatedDefinitionUsageBroadcast(BuildResults);
+	SignalExportedMetadataReady();
+	FString AssetDigestFileName;
+	FString PluginName;
+	if (FParse::Value(FCommandLine::Get(), TEXT("VerseAssetDigestFile="), AssetDigestFileName) &&
+		(FParse::Value(FCommandLine::Get(), TEXT("DLCNAME="), PluginName) || FParse::Value(FCommandLine::Get(), TEXT("FastCookPlugin="), PluginName)))
 	{
-		DumpMissingEntitlements(*BuildResults);
-		DumpCompileDiagnostics(BuildResults);
-		QueueDeprecatedDefinitionUsageBroadcast(BuildResults);
-		SignalExportedMetadataReady();
-		FString AssetDigestFileName;
-		FString PluginName;
-		if (FParse::Value(FCommandLine::Get(), TEXT("VerseAssetDigestFile="), AssetDigestFileName) &&
-			(FParse::Value(FCommandLine::Get(), TEXT("DLCNAME="), PluginName) || FParse::Value(FCommandLine::Get(), TEXT("FastCookPlugin="), PluginName)))
+		ISolarisModule& Module = ISolarisModule::Get();
+		FVerseProjectContainer Project;
+		Module.GetVersePackages(Project, [&PluginName](FVersePackageContainer& Package)
 		{
-			ISolarisModule& Module = ISolarisModule::Get();
-			FVerseProjectContainer Project;
-			Module.GetVersePackages(Project, [&PluginName](FVersePackageContainer& Package)
+			return
+				Package.Name == PluginName &&
+				Package.Settings.VerseScope == EVersePackageScope::PublicUser &&
+				Package.PackageType == EVersePackageType::Content;
+		});
+		const TArray<FVersePackageContainer>& Packages = Project.Packages;
+		if (!Packages.IsEmpty())
+		{
+			ULANG_ASSERT(Packages.Num() == 1);
+			const FVersePackageContainer& UserPackage = Packages[0];
+			FString AssetsPackageName(Verse::FPackageName::GetVersePackageNameForAssets(*UserPackage.Name));
+			TSharedPtr<ISolarisRuntime> Runtime = GetWorkingRuntime();
+			ULANG_ASSERT(Runtime);
+			if (TOptional<FVersionedDigestCode> DigestCode = Runtime->GetPublicAndEpicInternalDigestCodeForPackage(*AssetsPackageName))
 			{
-				return
-					Package.Name == PluginName &&
-					Package.Settings.VerseScope == EVersePackageScope::PublicUser &&
-					Package.PackageType == EVersePackageType::Content;
-			});
-			const TArray<FVersePackageContainer>& Packages = Project.Packages;
-			if (!Packages.IsEmpty())
-			{
-				ULANG_ASSERT(Packages.Num() == 1);
-				const FVersePackageContainer& UserPackage = Packages[0];
-				FString AssetsPackageName(Verse::FPackageName::GetVersePackageNameForAssets(*UserPackage.Name));
-				TSharedPtr<ISolarisRuntime> Runtime = GetWorkingRuntime();
-				ULANG_ASSERT(Runtime);
-				if (TOptional<FVersionedDigestCode> DigestCode = Runtime->GetPublicAndEpicInternalDigestCodeForPackage(*AssetsPackageName))
+				if (!FFileHelper::SaveArrayToFile(DigestCode->Code, *AssetDigestFileName))
 				{
-					if (!FFileHelper::SaveArrayToFile(DigestCode->Code, *AssetDigestFileName))
-					{
-						BuildResults->bSuccess = false;
-					}
+					BuildResults->bSuccess = false;
 				}
 			}
 		}
@@ -1143,7 +1139,7 @@ void FSolarisLoadCompilerModule::DumpErrors(const TSharedRef<FSolBuildResults>& 
 #endif // WITH_EDITOR
 }
 
-int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params, const FVerseProjectContainer* AdditionalPackages /*= nullptr*/)
+int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params)
 {
 	LLM_SCOPE_BYTAG(Verse_Compiler);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisLoadCompilerModule::BuildAllPackages);
@@ -1155,21 +1151,6 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 	}
 
 	ISolarisModule& SolarisModule = ISolarisModule::Get();
-
-	// We're just finishing up a build that we started earlier
-	if (Params.LinkMode == ELinkMode::Finish)
-	{
-		check(SourceProject.IsValid());
-
-		BuildResults->bSuccess = TryLink(BuildResults, true);
-
-		if (BuildResults->bSuccess && SolarisModule.HaveAllModuleLoadingPhasesCompleted())
-		{
-			bLinkOnLoadComplete = true;
-		}
-
-		return 0;
-	}
 
 	// Below we may elide the build if there are no actual packages to compile, but it's still important that we
 	// Do some basic maintenance of the editor state. For example, we still want to update the BuildId since we've
@@ -1194,7 +1175,7 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 		GetCurrentProjectName(),
 		Params.BuildMode,
 		IdeDiagnostics,
-		AdditionalPackages);
+		Params.AdditionalPackagesForHotReload);
 
 	if (!MaybeSourceProject)
 	{
@@ -1563,16 +1544,10 @@ TSharedPtr<FSolBuildResults> FSolarisLoadCompilerModule::RunRecompileIncremental
 	Progress.ForceRefresh();
 
 	// A new Verse plugin has been loaded, incrementally recompile Verse
-	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build, ESolBuildRequestSync::Sync);
+	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build);
 	TSharedRef<FSolBuildResults> BuildResults = Factory.Get();
 	BuildAllPackages(BuildResults, {EBuildMode::Incremental});
 	return BuildResults.ToSharedPtr();
-}
-
-void FSolarisLoadCompilerModule::RunRecompileAll(const TArray<FString>&)
-{
-	Private::FSolBuildResultsFactory Factory(*this, ESolBuildRequestType::Build, ESolBuildRequestSync::Sync);
-	BuildAllPackages(Factory.Get(), {});
 }
 
 const TCHAR* FSolarisLoadCompilerModule::GetCurrentProjectName() const
@@ -1791,9 +1766,9 @@ private:
 	{
 		return TSharedPtr<FSolBuildResults>();
 	}
-	virtual TSharedPtr<FSolBuildResults> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalProjectPackages, FBuildParams Params) override
+	virtual void FinishLinkingForHotReload() override
 	{
-		return TSharedPtr<FSolBuildResults>();
+		return;
 	}
 	virtual TSharedPtr<FSolBuildResults> RequestRebuildAssetDigest() override
 	{

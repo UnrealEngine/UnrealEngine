@@ -9,12 +9,11 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogSolBuildResults, Log, All);
 
-FSolBuildResults::FSolBuildResults(ISolarisLoadCompilerModule& InCompiler, int32 InBuildId, ESolBuildRequestType InBuildRequestType, ESolBuildRequestSync InBuildRequestSync)
+FSolBuildResults::FSolBuildResults(ISolarisLoadCompilerModule& InCompiler, int32 InBuildId, ESolBuildRequestType InBuildRequestType)
 	: Compiler(&InCompiler)
 	, Runtime(InCompiler.GetWorkingRuntime())
 	, BuildId(InBuildId)
 	, BuildRequestType(InBuildRequestType)
-	, BuildRequestSync(InBuildRequestSync)
 {
 }
 
@@ -32,7 +31,7 @@ void FSolBuildResults::HandleBuildDiagnostic(const FSolDiagnostic& Diagnostic)
 	{
 		Compiler->OnBuildDiagnostic().Broadcast(AsShared(), Diagnostic);
 	}
-	else if (BuildRequestSync == ESolBuildRequestSync::Sync)
+	else
 	{
 		LogDefaultDiagnosticMessage(Diagnostic);
 	}
@@ -159,7 +158,7 @@ void FSolBuildResults::HandleBuildAssetsDiagnostic(const FSolDiagnostic& Diagnos
 	{
 		Compiler->OnBuildAssetsDigestDiagnostic().Broadcast(AsShared(), Diagnostic);
 	}
-	else if (!bDuplicateDiagnostic && BuildRequestSync == ESolBuildRequestSync::Sync)
+	else if (!bDuplicateDiagnostic)
 	{
 		LogDefaultDiagnosticMessage(Diagnostic);
 	}
@@ -194,10 +193,7 @@ void FSolBuildResults::HandleBuildDiagnosticLogAsSuccess(const FSolDiagnostic& D
 
 	BuildDiagnostics.Add(Diagnostic);
 
-	if (BuildRequestSync == ESolBuildRequestSync::Sync)
-	{
-		LogDiagnosticMessageAsSuccess(Diagnostic);
-	}
+	LogDiagnosticMessageAsSuccess(Diagnostic);
 }
 
 TSharedRef<ISolarisIdeDiagnostics> FSolBuildResults::MakeBuildDiagnostics()

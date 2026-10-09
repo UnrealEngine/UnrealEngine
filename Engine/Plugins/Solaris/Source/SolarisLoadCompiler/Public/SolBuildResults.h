@@ -18,18 +18,12 @@ enum class ESolBuildRequestType : uint8
 	JitVniPackage,
 };
 
-enum class ESolBuildRequestSync : uint8
-{
-	Sync,
-	Async,
-};
-
 /** Results structure detailing the state of the targeted build. */
 struct FSolBuildResults : TSharedFromThis<FSolBuildResults>
 {
 	FSolBuildResults() = default;
 
-	FSolBuildResults(ISolarisLoadCompilerModule& InCompiler, int32 InBuildId, ESolBuildRequestType InBuildRequestType, ESolBuildRequestSync InBuildRequestSync);
+	FSolBuildResults(ISolarisLoadCompilerModule& InCompiler, int32 InBuildId, ESolBuildRequestType InBuildRequestType);
 
 	bool HasBuildWarnings() const
 	{
@@ -83,7 +77,6 @@ struct FSolBuildResults : TSharedFromThis<FSolBuildResults>
 	const int32 BuildId = VERSE_INVALID_BUILD_ID;
 	uint32 NumPackagesCompiled = 0;
 	const ESolBuildRequestType BuildRequestType = ESolBuildRequestType::Build;
-	const ESolBuildRequestSync BuildRequestSync = ESolBuildRequestSync::Sync;
 
 	// This is an overall success status from the routines handling the builds.  At this time, it may or 
 	// may not reflect the existence of errors in the diagnostics.

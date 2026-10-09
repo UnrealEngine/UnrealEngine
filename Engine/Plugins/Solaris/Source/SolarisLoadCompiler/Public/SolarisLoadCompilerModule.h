@@ -56,24 +56,30 @@ public:
 	/** Gets a handle to the Verse source project */
 	virtual const TSharedPtr<ISolIdeSourceProject>& GetSourceProject() const = 0;
 
+	using EBuildMode = ISolarisModule::EBuildMode;
+
 	enum class ELinkMode : uint8
 	{
-		Complete,  // Require that compilation succeeds and all link tasks complete successfully
-		Start,     // Require that compilation succeeds and no link errors occur, but do not expect all link tasks to complete
-		Finish     // Try linking again (without compilation), and require that all link tasks complete successfully at this time
-	};
+		// Require that compilation succeeds and all link tasks complete successfully.
+		Complete,
 
-	using EBuildMode = ISolarisModule::EBuildMode;
+		// Require that compilation succeeds, but pause when linking needs to load prefabs.
+		// Call FinishLinkingForHotReload after loading prefabs to finish the build.
+		StartLinkingForHotReload,
+	};
 
 	struct FBuildParams
 	{
 		EBuildMode BuildMode = EBuildMode::Incremental;
+
 		ELinkMode LinkMode = ELinkMode::Complete;
+		const FVerseProjectContainer* AdditionalPackagesForHotReload = nullptr;
 	};
 
 	/** Requests that we rebuild all known Verse code in this project. */
 	AUTORTFM_OVERRIDE_MAY_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuild(FBuildParams Params) = 0;
-	AUTORTFM_OVERRIDE_MAY_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalPackages, FBuildParams Params) = 0;
+	AUTORTFM_DISABLE virtual void FinishLinkingForHotReload() = 0;
+
 	AUTORTFM_OVERRIDE_MAY_DISABLE virtual TSharedPtr<FSolBuildResults> RequestRebuildAssetDigest() = 0;
 
 	/** Schedules a Verse build that will execute after the current batch of plugins is mounted. */
