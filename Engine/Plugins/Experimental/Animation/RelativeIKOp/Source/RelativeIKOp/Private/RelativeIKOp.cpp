@@ -338,7 +338,7 @@ void FIKRetargetRelativeIKOp::Run(
 		}
 		
 		// Apply pushout (stores in pose overlay)
-		IntersectPushOut(GraphData, TargetPoseOverlay, InProcessor);
+		IntersectPushOut(GraphData, TargetPoseOverlay, InProcessor, InSourceGlobalPose);
 		
 		if (!Settings.bDryRun || !Settings.bDebugDraw)
 		{
@@ -1168,6 +1168,7 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			NodeFrameData[NodeIdx].Weight = Settings.GroundConstraintWeight;
 		}
 		NodeFrameData[NodeIdx].bIsDamped = false;
+		NodeFrameData[NodeIdx].FloorEdgeIndex = INDEX_NONE;
 		// Use source transforms for props (not retargeted for now)
 		const bool bAttachBone = GraphData.Nodes[NodeIdx].bAttachBone;
 		NodeFrameData[NodeIdx].bAccumulateDelta = bAttachBone;
@@ -1219,6 +1220,11 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 		EdgeFrameData[EdgeIdx].EdgeIdx = EdgeIdx;
 		EdgeFrameData[EdgeIdx].bIsBaked = bUseBakedData;
 		EdgeFrameData[EdgeIdx].ConstraintType = (bFullPlant) ? ERelativeBodyNodeConstraintType::Full : BaseConstraintType;
+		
+		if (bFloor)
+		{
+			NodeFrameData[NodeAIdx].FloorEdgeIndex = EdgeIdx;
+		}
 	}
 	
 	// Add all tracking (non-moving relative to animation volumes)
@@ -1433,7 +1439,7 @@ void FIKRetargetRelativeIKOp::UpdateNodeChainInfo(const FPoseOverlay& OutPoseOve
 }
 
 // Apply single/multibody pushout (pose overlay in/out)
-void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& GraphData, FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor)
+void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& GraphData, FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor, const TArray<FTransform>& InSourceGlobalPose)
 {
 	const FRetargetSkeleton& TargetSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
 	const UPhysicsAsset* TargetIntersectAsset = (Settings.IntersectPhysicsAssetOverride) ? Settings.IntersectPhysicsAssetOverride : TargetPhysicsAsset;
@@ -1535,6 +1541,16 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 	const TArray<FRelativeBodyPairData>& GraphEdges = GraphData.Edges;
 	const TArray<FRelativeBodyEdgeNodeData>& GraphEdgeNodes = GraphData.EdgeNodes;
 	
+	FTransform FloorTfm;
+	bool bApplyPropFloorPushout = Settings.bEnablePropFloorPushout && GraphFloorNodeIndex!=INDEX_NONE && NodeFrameData[GraphFloorNodeIndex].Weight>0.0;
+	if (bApplyPropFloorPushout)
+	{
+		FQuat FloorOrient;
+		FVector FloorOffset;
+		GetFloorData(FloorOrient, FloorOffset);
+		FloorTfm = BuildFloorTransform(FloorOrient, FloorOffset, 1.0);
+	}
+	
 	TArray<FVector> GluedBodyDelta;
 	TArray<FVector> TargetBodyDeltas;
 	GluedBodyDelta.SetNumZeroed(GluedBodies.Num());
@@ -1569,7 +1585,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 				
 				FVector UpdateDelta = FVector::ZeroVector;
 				FVector GoalClosestPoint, TargetClosestPoint;
-				if (Settings.bEnablePropCollision && bAttachBone) // Props
+				if (bAttachBone) // Props
 				{
 					const int32 PinPropIdx = NodePinIndex[TargetNodeIdx];
 					if (PinPropIdx == INDEX_NONE || !PinBoneData[PinPropIdx].bIntersectPin)
@@ -1579,33 +1595,87 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 					
 					// Use whatever we put in the vols array in pin setup (see UpdateAttachPinData)
 					TConstArrayView<FRelativeBodyVolumeShape> PinShapes = PinIntersectVolumes.GetNodeVolumes(PinPropIdx);
-					
 					const FTransform& TargetTfm = NodeFrameData[TargetNodeIdx].TargetOffsetTfm;
 					// TODO: Decide whether to remove scaling here (or when making prop src/tgt tfms)
 					const FTransform AttachTransform = FTransform(TargetTfm.GetRotation(), TargetTfm.GetTranslation()) * CollisionProxyTfm;
-					for (const FRelativeBodyVolumeShape& PinVol : PinShapes)
+					
+					if (Settings.bEnablePropCollision)
 					{
-						// TODO: Possibly run the lookup outside since we could then early-skip bodyidx->skelidx not found?
-						for (int32 BodyIdx = 0; BodyIdx < Settings.IntersectBodies.Num(); ++BodyIdx)
+						for (const FRelativeBodyVolumeShape& PinVol : PinShapes)
 						{
-							int32 BodyPoseIdx = IntersectBodySkelIdx[BodyIdx];
-							if (BodyPoseIdx == INDEX_NONE)
+							// TODO: Possibly run the lookup outside since we could then early-skip bodyidx->skelidx not found?
+							for (int32 BodyIdx = 0; BodyIdx < Settings.IntersectBodies.Num(); ++BodyIdx)
 							{
-								continue;
-							}
-							
-							const FTransform BodyTfm = OutPoseOverlay[BodyPoseIdx];
-							for (const FRelativeBodyVolumeShape& BodyVol : TargetIntersectVolumes.GetNodeVolumes(BodyIdx))
-							{
-								const FTransform ApplyTfm = FTransform(AttachTransform.GetRotation(), AttachTransform.GetTranslation() + UpdateDelta);
-								
-								FVector DeltaDir;
-								const double Dist = FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(GoalClosestPoint, TargetClosestPoint, DeltaDir, ApplyTfm, PinVol, BodyTfm, BodyVol);
-								if (Dist > 0.0)
+								int32 BodyPoseIdx = IntersectBodySkelIdx[BodyIdx];
+								if (BodyPoseIdx == INDEX_NONE)
 								{
-									// TODO: This blend multiple is probably not great if iters>1
-									UpdateDelta += Settings.PropIntersectOffsetBlend * Dist * DeltaDir;
+									continue;
 								}
+							
+								const FTransform BodyTfm = OutPoseOverlay[BodyPoseIdx];
+								for (const FRelativeBodyVolumeShape& BodyVol : TargetIntersectVolumes.GetNodeVolumes(BodyIdx))
+								{
+									const FTransform ApplyTfm = FTransform(AttachTransform.GetRotation(), AttachTransform.GetTranslation() + UpdateDelta);
+								
+									FVector DeltaDir;
+									const double Dist = FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(GoalClosestPoint, TargetClosestPoint, DeltaDir, ApplyTfm, PinVol, BodyTfm, BodyVol);
+									if (Dist > 0.0)
+									{
+										// TODO: This blend multiple is probably not great if iters>1
+										UpdateDelta += Settings.PropIntersectOffsetBlend * Dist * DeltaDir;
+									}
+								}
+							}
+						}
+					}
+					
+					if (bApplyPropFloorPushout) // Prop Floor PushOut
+					{
+						const FTransform ApplyBoneTfm = FTransform(CollisionProxyTfm.GetRotation(), CollisionProxyTfm.GetTranslation() + UpdateDelta);
+						const int32 FloorEdgeIdx = NodeFrameData[TargetNodeIdx].FloorEdgeIndex;
+						if (FloorEdgeIdx == INDEX_NONE || FrameBoneConstraints[2*FloorEdgeIdx+0].Weight == 0.0)
+						{
+							double DistOffset;
+							FVector SurfaceA;
+							FVector PlanePt;
+							const double FloorDist = FRelativeBodyVolumeHelpers::ComputeClosestFloorWeightedVolumes(DistOffset, SurfaceA, PlanePt, ApplyBoneTfm, FloorTfm, PinShapes, Settings.SmoothMinK, 1.0);
+							if (FloorDist > 0.0)
+							{
+								const FQuat FloorOrient = FloorTfm.GetRotation();
+								const FVector FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
+								UpdateDelta += FloorDist * FloorNormal;
+							}
+						}
+						else
+						{
+							const FRelativeBodyFrameData& PairData = (bUseBakedData) ? BakeFrameData : RuntimeFrameData;
+							FVector LocalLowestPoint(PairData.LocalPairPts[2*FloorEdgeIdx]);
+							const double SourceScale = Processor.GetSourceScaleFactor();
+							const int32 SourceBoneIdx = NodeFrameData[TargetNodeIdx].SourceSkelIndex;
+							const FTransform SourceBoneTfm = InSourceGlobalPose.IsValidIndex(SourceBoneIdx) ? InSourceGlobalPose[SourceBoneIdx] : FTransform::Identity;
+							
+							FRelativeBodyTransform SourcePropTfm;
+							FRelativeBodyTransform TargetPropTfm;
+							ComputeBodyTransform(SourcePropTfm, NodeFrameData[TargetNodeIdx].SourceOffsetTfm, SourceBoneTfm, FQuat::Identity, 1.0);
+							ComputeBodyTransform(TargetPropTfm, NodeFrameData[TargetNodeIdx].TargetOffsetTfm, ApplyBoneTfm, NodeFrameData[TargetNodeIdx].TargetDeltaRot);
+							FVector SourceWorldLowestPoint = ApplyBodyTransform(SourcePropTfm, LocalLowestPoint);
+							FVector TargetWorldLowestPoint = ApplyBodyTransform(TargetPropTfm, LocalLowestPoint);
+							
+							const FQuat FloorOrient = FloorTfm.GetRotation();
+							const FVector FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
+							const FVector SourcePlaneVec = FloorTfm.GetTranslation() - SourceWorldLowestPoint;
+							const FVector TargetPlaneVec = FloorTfm.GetTranslation() - TargetWorldLowestPoint;
+							const double SourceFloorDist = FVector::DotProduct(SourcePlaneVec, FloorNormal)*SourceScale;
+							const double TargetFloorDist = FVector::DotProduct(TargetPlaneVec, FloorNormal);
+							
+							
+							if (TargetFloorDist > 0.0) // Floor pushout part
+							{
+								UpdateDelta += TargetFloorDist * FloorNormal;
+							}
+							else if (-SourceFloorDist <= Settings.FloorThreshold*Settings.DistHalfPointLambda) // Keep on ground part
+							{
+								UpdateDelta += (TargetFloorDist-SourceFloorDist)*FloorNormal;
 							}
 						}
 					}

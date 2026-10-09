@@ -233,10 +233,14 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
 	bool bEnableIntersectPushOut = true;
 	
-	// Enable Prop Collsion
+	// Enable Prop Body Collision
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
 	bool bEnablePropCollision = false;
 
+	// Enable Prop Floor Collision
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
+	bool bEnablePropFloorPushout = true;
+	
 	// Whether to automatically adjusts the collision pair when the source already has a collision. It's character Body only for now, not for props
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "1"))
 	double PushOutBlendIfSourceHasCollision = 1.0;
@@ -444,7 +448,7 @@ private:
 	void UpdateNodeChainInfo(const FPoseOverlay& TargetPose, int32 NodeIdx, FName TargetBoneName);
 
 	// Apply single/multibody pushout (pose overlay in/out)
-	void IntersectPushOut(const FRelativeBodyGraphData& GraphData, FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor);
+	void IntersectPushOut(const FRelativeBodyGraphData& GraphData, FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor, const TArray<FTransform>& InSourceGlobalPose);
 
 	// Compute blended goal or attach bone locations for all solve targets
 	void LoadTargetLocations(TArray<FVector>& OutTargetLocs, const TArray<FIKRigGoal>& IKGoals);

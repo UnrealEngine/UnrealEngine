@@ -246,6 +246,9 @@ struct FNodeTargetFrameData
 	uint8 bAccumulateDelta : 1 = false;
 	// Whether to apply damping clamp in the solver for this node
 	uint8 bIsDamped : 1 = false;
+	
+	
+	int32 FloorEdgeIndex = INDEX_NONE;
 };
 
 // Resolved edge data, currently used for user-edited effector edge-weight linkup
