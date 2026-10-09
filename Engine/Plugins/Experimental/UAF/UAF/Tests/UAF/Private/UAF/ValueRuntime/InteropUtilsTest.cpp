@@ -108,7 +108,7 @@ namespace UE::UAF::Tests
 			InputCurves.Add(TEXT("UnboundCurve"), UnboundValue);
 
 			FPoseValueBundleHeap OutputBundle(SetA);
-			OutputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			OutputBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			ConvertCurves(InputCurves, OutputBundle);
 
@@ -151,7 +151,7 @@ namespace UE::UAF::Tests
 			InputCurves.Add(TEXT("UnboundCurve"), UnboundValue);
 
 			FPoseValueBundleStack OutputBundle(SetA);
-			OutputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			OutputBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			ConvertCurves(InputCurves, OutputBundle);
 
@@ -284,7 +284,7 @@ namespace UE::UAF::Tests
 			InputAttributes.Add<FVectorAnimationAttribute>(Anim::FAttributeId(FName(TEXT("UnboundVec")), RootBoneIndex), UnboundAttr);
 
 			FPoseValueBundleStack OutputBundle(SetA);
-			OutputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			OutputBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			ConvertAttributes(InputAttributes, OutputBundle);
 
@@ -327,7 +327,7 @@ namespace UE::UAF::Tests
 			InputAttributes.Add<FVectorAnimationAttribute>(Anim::FAttributeId(FName(TEXT("UnboundVec")), RootBoneIndex), UnboundAttr);
 
 			FPoseValueBundleHeap OutputBundle(SetA);
-			OutputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			OutputBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			ConvertAttributes(InputAttributes, OutputBundle);
 
@@ -370,7 +370,7 @@ namespace UE::UAF::Tests
 			InputAttributes.Add<FVectorAnimationAttribute>(Anim::FAttributeId(FName(TEXT("UnboundVec")), RootBoneIndex), UnboundAttr);
 
 			FPoseValueBundleHeap OutputBundle(SetA);
-			OutputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			OutputBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			ConvertAttributes(InputAttributes, OutputBundle);
 
@@ -557,7 +557,7 @@ namespace UE::UAF::Tests
 			InputPose.LocalTransformsView[2] = ChildBTransform;
 
 			FPoseValueBundleHeap OutputBundle(SetA);
-			OutputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			OutputBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			ConvertBones(InputPose, OutputBundle);
 
@@ -599,7 +599,7 @@ namespace UE::UAF::Tests
 			InputPose.LocalTransformsView[2] = ChildBTransform;
 
 			FPoseValueBundleStack OutputBundle(SetA);
-			OutputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			OutputBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			ConvertBones(InputPose, OutputBundle);
 
@@ -634,7 +634,7 @@ namespace UE::UAF::Tests
 			INFO("FPoseValueBundle -> FLODPoseHeap");
 
 			FPoseValueBundleHeap InputBundle(SetA);
-			InputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			InputBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = InputBundle.FindBoneTransforms();
 			CHECK_MESSAGE("Input bundle has bone transforms", BoneTransforms != nullptr);
@@ -675,7 +675,7 @@ namespace UE::UAF::Tests
 			FMemMark MemMark(FMemStack::Get());
 
 			FPoseValueBundleStack InputBundle(SetA);
-			InputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			InputBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = InputBundle.FindBoneTransforms();
 			CHECK_MESSAGE("Input bundle has bone transforms", BoneTransforms != nullptr);

@@ -133,7 +133,7 @@ namespace UE::UAF
 
 		if (Input.IsEmpty())
 		{
-			Input.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			Input.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 		}
 
 		// Before we start modifying the RigHierarchy, we need to lock the rig to avoid corrupted state

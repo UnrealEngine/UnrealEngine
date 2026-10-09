@@ -254,8 +254,8 @@ namespace UE::UAF
 			{
 				ValueSpace = FValueSpace(EValueSpaceType::Local, bIsAdditive);
 			}
-
-			ValueBundle.InitWithValueSpace(ValueSpace, AnimOpEvaluationContext.GetBoneTransformType());
+			
+			ValueBundle.InitPoseWithValueSpace(ValueSpace, { .TransformType = AnimOpEvaluationContext.GetBoneTransformType() });
 
 			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, AnimOpEvaluationContext.GetSkeleton(), ValueBundle, bUseRawData, bSuppressForceRootLock);
 			FDecompressionTools::GetAnimationCurves(AnimSequencePtr, ExtractionContext, ValueBundle, bUseRawData);

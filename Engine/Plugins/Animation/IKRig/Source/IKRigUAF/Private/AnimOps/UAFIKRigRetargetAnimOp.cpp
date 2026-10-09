@@ -305,7 +305,7 @@ namespace UE::UAF
 		{
 			checkf(!SourcePose->LODPose.IsMeshSpaceAdditive(), TEXT("IK Rig Retarget: Expected local-space source input."));
 			FPoseValueBundleStack SourceValues(InputRef->Get().GetNamedSet());
-			SourceValues.InitWithValueSpace(FValueSpace(EValueSpaceType::Local, SourcePose->LODPose.IsAdditive()));
+			SourceValues.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local, SourcePose->LODPose.IsAdditive()));
 			ConvertBones(SourcePose->LODPose, SourceValues);
 			ConvertCurves(SourcePose->Curves, SourceValues);
 			*InputRef = FPoseValueBundleCoWRef::MakeFrom(MoveTemp(SourceValues));
@@ -435,7 +435,7 @@ namespace UE::UAF
 		// A foreign named set goes through a fresh bundle in the target set: set defaults first,
 		// then input values by name, then the retargeted bones
 		FPoseValueBundleStack OutputBundle(TargetNamedSet);
-		OutputBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+		OutputBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 		FPoseValueBundle& OutputPose = FPoseValueBundle::From(OutputBundle);
 
 		using namespace IKRigRetargetAnimOp::Private;

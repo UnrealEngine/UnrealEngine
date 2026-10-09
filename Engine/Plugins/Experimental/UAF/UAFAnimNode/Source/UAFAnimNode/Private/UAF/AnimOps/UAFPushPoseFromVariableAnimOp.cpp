@@ -50,7 +50,7 @@ namespace UE::UAF
 				*GetNameSafe(SourceRefPose.GetSkeletonAsset()), *GetNameSafe(EvaluationContext.GetSkeleton())))
 			{
 				FPoseValueBundleStack ConvertedBundle(NamedSet);
-				ConvertedBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+				ConvertedBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 				ConvertBones(CachedLODPose->LODPose, ConvertedBundle);
 				ConvertCurves(CachedLODPose->Curves, ConvertedBundle);

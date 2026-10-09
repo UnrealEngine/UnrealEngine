@@ -59,7 +59,7 @@ namespace UE::UAF
 			FPoseValueBundleCoWRef PoseRef = Evaluator.GetEvaluationStack().Pop();
 			FPoseValueBundle& MutablePose = PoseRef.GetMutable();
 			
-			MutablePose.InitWithValueSpace(MutablePose.GetValueSpace());
+			MutablePose.InitPoseWithValueSpace(MutablePose.GetValueSpace());
 			Evaluator.GetEvaluationStack().Push(MoveTemp(PoseRef));
 			
 			return;

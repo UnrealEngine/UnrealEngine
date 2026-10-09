@@ -82,7 +82,7 @@ namespace UE::UAF
 				{
 					// A is empty, initialize it with the same space as B
 					check(InputRefA.IsMutable());
-					InputRefA.GetMutable().InitWithValueSpace(InputB.GetValueSpace());
+					InputRefA.GetMutable().InitPoseWithValueSpace(InputB.GetValueSpace());
 				}
 			}
 			else
@@ -91,7 +91,7 @@ namespace UE::UAF
 				{
 					// B is empty, initialize it with the same space as A
 					check(InputRefB.IsMutable());
-					InputRefB.GetMutable().InitWithValueSpace(InputA.GetValueSpace());
+					InputRefB.GetMutable().InitPoseWithValueSpace(InputA.GetValueSpace());
 				}
 				// Neither inputs are empty, verify both are in the same space otherwise return an empty pose
 				else if (InputA.GetValueSpace() != InputB.GetValueSpace())

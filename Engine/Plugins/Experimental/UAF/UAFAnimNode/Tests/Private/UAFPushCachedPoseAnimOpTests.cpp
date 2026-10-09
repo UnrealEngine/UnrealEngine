@@ -65,7 +65,7 @@ namespace UE::UAF::Tests::PushCachedPose
 		void CachePose(FName PoseName)
 		{
 			FPoseValueBundleStack Bundle(Evaluator->GetActiveNamedSet());
-			Bundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			Bundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 			Evaluator->GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Bundle)));
 
 			FUAFPopAndCachePoseAnimOp CacheOp;

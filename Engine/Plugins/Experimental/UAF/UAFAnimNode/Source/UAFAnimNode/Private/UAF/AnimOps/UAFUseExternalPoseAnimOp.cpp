@@ -39,7 +39,7 @@ void FUAFUseExternalPoseAnimOp::ConvertLODPoseToValueBundle(
 		PoseToConvert = &RemappedPose;
 	}
 
-	OutValueBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local, SourcePose.IsAdditive()));
+	OutValueBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local, SourcePose.IsAdditive()));
 	FPoseValueBundle& Pose = FPoseValueBundle::From(OutValueBundle);
 
 	ConvertBones(*PoseToConvert, Pose);

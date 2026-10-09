@@ -173,7 +173,7 @@ namespace UE::UAF::SteeringNodeTests
 		void PushPoseWithRootMotion()
 		{
 			FPoseValueBundleStack Bundle(Evaluator->GetActiveNamedSet());
-			Bundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			Bundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 			Evaluator->GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Bundle)));
 
 			SetRootMotion(FTransform(FQuat::Identity, FVector(10.0f, 0.0f, 0.0f)));

@@ -1270,7 +1270,7 @@ namespace UE::UAF
 		FPoseValueBundleStack DefaultValueBundle(Evaluator.GetActiveNamedSet());
 		if (BundleToConvert == nullptr)
 		{
-			DefaultValueBundle.InitWithValueSpace(ExpectedValueSpace);
+			DefaultValueBundle.InitPoseWithValueSpace(ExpectedValueSpace);
 			BundleToConvert = &DefaultValueBundle;
 		}
 

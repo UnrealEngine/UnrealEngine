@@ -58,7 +58,7 @@ namespace UE::UAF
 		if (bInvalidSetup)
 		{
 			FPoseValueBundleStack Output(Evaluator.GetActiveNamedSet());
-			Output.InitWithValueSpace(AdditiveSpace);
+			Output.InitPoseWithValueSpace(AdditiveSpace);
 			Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Output)));
 			return;
 		}
@@ -73,7 +73,7 @@ namespace UE::UAF
 		}
 
 		FPoseValueBundleStack Output(Evaluator.GetActiveNamedSet());
-		Output.InitWithValueSpace(AdditiveSpace);
+		Output.InitPoseWithValueSpace(AdditiveSpace);
 
 		Transformers::FMakeAdditiveSpace::Apply(Evaluator.GetTransformerMap(), BaseInput.Get(), SourceInput.Get(), Output);
 

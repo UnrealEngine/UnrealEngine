@@ -29,7 +29,7 @@ namespace UE::UAF
 		{
 			// Default initialize the bound value maps to the local-space reference pose so that every bone in
 			// the named set has a valid value, even those not present in the pose data.
-			ValueBundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local, /*bIsAdditive*/ false));
+			ValueBundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local, /*bIsAdditive*/ false));
 
 			// Output Bone Transforms
 
