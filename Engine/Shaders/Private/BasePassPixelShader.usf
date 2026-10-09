@@ -2654,8 +2654,11 @@ void FPixelShaderInOut_MainPS(
 				);
 			}
 
+			// Norm = 1 per layer makes the resolve divide by the layer count, so the overlay reads as the mean
+			// over the layers here. Summing instead saturates to white once a few surfaces overlap, which reads
+			// exactly like a weight of 1 and is not one.
 			Out.MRT[0] = half4(DebugValue, 0.0f);
-			Out.MRT[1] = half4(0.0f, 0.0f, 0.0f, 0.0f);
+			Out.MRT[1] = half4(1.0f, 1.0f, 1.0f, 0.0f);
 			Out.MRT[2] = half4(10.0f, 10.0f, 10.0f, 0.0f);
 		}
 	#endif // USE_DEVELOPMENT_SHADERS

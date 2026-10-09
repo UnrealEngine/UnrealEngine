@@ -10,9 +10,12 @@
 	- "Physical Slice" W in [0, PhysicalSliceCount): continuous coordinate into the froxel volume after the 1D depth-warp LUT removed 
       empty virtual slices. Cell p covers [P, P+1).
 
-	The integrated transmittance LUT stores, at texel P, the transmittance from the camera to the END of physical slice P. Sampling 
-    with a linear filter at normalized coordinate W / PhysicalSliceCount therefore returns lerp(LUT[P-1], LUT[P], frac(W)), i.e. the 
-    integral interpolated across slice P — which is exactly T at continuous position W.
+	The integrated transmittance LUT stores, at texel P, the transmittance from the camera to the NEAR side of physical slice P, i.e.
+    through slices 0..P-1 and excluding P's own extinction. Texel 0 is always 1 and the integral through the last slice is never
+    stored. Sampling with a linear filter at texel centred coordinate (W + 0.5) / PhysicalSliceCount returns
+    lerp(LUT[P], LUT[P+1], frac(W)): the occluders in front of W, plus frac(W) of those sharing its slice. A surface splats into the
+    slice it sits in, so excluding that slice is what lets it sample its own position without occluding itself, and the sample needs
+    no bias to step clear of itself. See AVBOITIntegrate.usf for the build side.
 */
 
 #pragma once
@@ -111,8 +114,12 @@ float2 AVBOITGridUVFromSVPosition(float4 SvPosition)
 	return SvPosition.xy * AVBOITSVPositionToGridUV.xy + AVBOITSVPositionToGridUV.zw;
 }
 
-// Per-channel transmittance integral from the camera to SceneDepth, with the self-occlusion bias applied in 
-// physical slice units [Paper: -2 slices for linear filtering]. This is the paper's weight W(Z)
+// Per-channel transmittance integral from the camera to SceneDepth: the paper's weight W(Z). The paper biases the
+// sample -2 slices to clear the surface's own splat, which also skips the occluders a slice or two in front; the
+// LUT excludes the sampled slice instead, so no bias is needed. What the linear z filter still picks up of the
+// surface's own splat is left in: it is at most frac*(1-frac) of its extinction and it only darkens. Dividing it
+// back out needs the exact value the splat deposited, which this pass cannot reconstruct - the splat applies no
+// fog and collapses to luminance without the RGB volume.
 float3 AVBOITSampleTransmittance(float4 SvPosition, float SceneDepth)
 {
 	// Neutral weight when the view has no AVBOIT resources this frame.
@@ -121,12 +128,17 @@ float3 AVBOITSampleTransmittance(float4 SvPosition, float SceneDepth)
 		return 1.0f;
 	}
 
-	const float PhysicalSlice = AVBOITPhysicalSliceFromDepth(SceneDepth) + AVBOITSampleBias;
-	const float3 UVW = float3(AVBOITGridUVFromSVPosition(SvPosition), PhysicalSlice / float(AVBOITGridSize.z));
-	if (UVW.z <= 0.0f)
+	const float BiasedSlice = AVBOITPhysicalSliceFromDepth(SceneDepth) + AVBOITSampleBias;
+	if (BiasedSlice <= 0.0f)
 	{
 		return 1.0f;
 	}
+
+	// Point mode snaps to the texel centre, zeroing the z filter weight: no own-cell contribution, but the weight
+	// then steps at cell boundaries. Linear keeps the occluders sharing the cell. XY stays filtered either way.
+	const float SampleSlice = (AVBOITFlags & AVBOIT_FLAG_SAMPLE_POINT_Z) ? floor(BiasedSlice) : BiasedSlice;
+
+	const float3 UVW = float3(AVBOITGridUVFromSVPosition(SvPosition), (SampleSlice + 0.5f) / float(AVBOITGridSize.z));
 
 	return Texture3DSampleLevel(AVBOITTransmittanceLUT, View.SharedBilinearClampedSampler, UVW, 0).rgb;
 }

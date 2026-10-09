@@ -5,7 +5,9 @@
 #include "Common.ush"
 
 #define OIT_ENABLED 1
-#define MAX_SAMPLE_COUNT 8
+// Must cover r.OIT.SortedPixels.MaxSampleCount, which clamps to 16 (floored to a perfect square, so 1/4/9/16).
+// The sort below indexes Samples[] up to SampleCount - 1.
+#define MAX_SAMPLE_COUNT 16
 #define OIT_PASS_REGULAR 1
 #define OIT_PASS_SEPARATE 2
 
@@ -90,8 +92,11 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	#if PERMUTATION_MODULATE
 	if (SampleCount > 0)
 	{
-		OutLightingTexture[PixelCoord] = float4(FinalColor, PassType == OIT_PASS_SEPARATE ? AdjustedAlpha : OutLightingTexture[PixelCoord].a);
-		OutTransmittanceTexture[PixelCoord] = float4(Transmittance, PassType == OIT_PASS_SEPARATE ? AdjustedAlpha : OutTransmittanceTexture[PixelCoord].a);
+		// ComposeSeparateTranslucency multiplies the background by BOTH the color target's alpha and the modulate
+		// rgb, so with a modulate target the attenuation lives there alone and alpha has to pass the background
+		// through. Folding it into alpha as well squares it (and monochromatically), crushing the dominant channel.
+		OutLightingTexture[PixelCoord] = float4(FinalColor, PassType == OIT_PASS_SEPARATE ? 1.0f : OutLightingTexture[PixelCoord].a);
+		OutTransmittanceTexture[PixelCoord] = float4(Transmittance, PassType == OIT_PASS_SEPARATE ? 1.0f : OutTransmittanceTexture[PixelCoord].a);
 	}
 	else
 	{
@@ -187,6 +192,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		}
 		Print(Context, TEXT("Sample Count: "), FontWhite);
 		Print(Context, SampleCount, SampleCountColor);
+		Print(Context, TEXT(" / "), FontWhite);
 		Print(Context, MaxSampleCount, SampleCountColor);
 		Newline(Context);
 

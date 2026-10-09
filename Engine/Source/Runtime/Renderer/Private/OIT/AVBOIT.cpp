@@ -104,8 +104,18 @@ static TAutoConsoleVariable<float> CVarAVBOITDepthDistributionScale(
 
 static TAutoConsoleVariable<float> CVarAVBOITSampleBias(
 	TEXT("r.AVBOIT.SampleBias"),
-	-2.0f,
-	TEXT("Transmittance LUT sample bias in physical slices. -2 avoids self occlusion with linear filtering."),
+	0.0f,
+	TEXT("Transmittance LUT sample bias in physical slices. The LUT already excludes the sampled slice, so 0 is\n")
+	TEXT("self-occlusion free; negative values skip real occluders in front."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarAVBOITSamplePointZ(
+	TEXT("r.AVBOIT.SamplePointZ"),
+	0,
+	TEXT("Transmittance LUT filtering along depth.\n")
+	TEXT(" 0: linear (default). Keeps occluders sharing the sampled slice; loses depth order within it.\n")
+	TEXT(" 1: point. No own-slice contribution, but the weight steps at slice boundaries."),
 	ECVF_RenderThreadSafe
 );
 
@@ -453,6 +463,10 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 	if (bRGB)
 	{
 		Resources.Flags |= EAVBOITFlags::RGB;
+	}
+	if (CVarAVBOITSamplePointZ.GetValueOnRenderThread() != 0)
+	{
+		Resources.Flags |= EAVBOITFlags::SamplePointZ;
 	}
 
 	const int32 PhysicalSliceCount = Resources.PhysicalSliceCount;

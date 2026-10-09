@@ -162,8 +162,17 @@ static void AddOITPixelDebugPass(
 	FOITPixelDebugCS::FParameters* Parameters = GraphBuilder.AllocParameters<FOITPixelDebugCS::FParameters>();
 	Parameters->PassType = OITData.PassType;
 	Parameters->SupportedPass = OITData.SupportedPass;
-	Parameters->Resolution = View.ViewRect.Size();
-	Parameters->CursorCoord = View.CursorPos;
+	// CursorPos is in unscaled (window) pixels; the sample textures are indexed in scene texture space at the
+	// current screen percentage. Using it raw bounds-rejects most of the viewport and samples the wrong texel.
+	const FIntPoint UnscaledSize(FMath::Max(View.UnscaledViewRect.Width(), 1), FMath::Max(View.UnscaledViewRect.Height(), 1));
+	const FIntPoint CursorInViewport = View.CursorPos - View.UnscaledViewRect.Min;
+
+	Parameters->Resolution = View.ViewRect.Max;
+	Parameters->CursorCoord = View.CursorPos.X >= 0 && View.CursorPos.Y >= 0
+		? View.ViewRect.Min + FIntPoint(
+			(CursorInViewport.X * View.ViewRect.Width()) / UnscaledSize.X,
+			(CursorInViewport.Y * View.ViewRect.Height()) / UnscaledSize.Y)
+		: FIntPoint(-1, -1);
 	Parameters->MaxSampleCount = OITData.MaxSamplePerPixel;
 	Parameters->Method = OITData.Method;
 	Parameters->MaxSideSampleCount = OITData.MaxSideSamplePerPixel;

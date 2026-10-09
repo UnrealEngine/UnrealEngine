@@ -27,6 +27,7 @@
 #define AVBOIT_FLAG_DEBUG_SLICE     0x40u
 #define AVBOIT_FLAG_WAVE_MERGE      0x80u
 #define AVBOIT_FLAG_CHROMA_SKEW     0x100u
+#define AVBOIT_FLAG_SAMPLE_POINT_Z  0x200u
 
 // r.AVBOIT.Visualize modes.
 #define AVBOIT_VIS_STATS            1

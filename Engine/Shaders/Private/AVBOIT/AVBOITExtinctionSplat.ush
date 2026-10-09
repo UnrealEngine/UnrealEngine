@@ -26,6 +26,10 @@
 
 #pragma once
 
+// Thin translucent derives its transmittance exactly as the base pass does.
+#include "../ShadingCommon.ush"			// ComputeF0
+#include "../ThinTranslucentTransmittance.ush"
+
 /*
 	Wave-coherent atomic merging
 
@@ -248,10 +252,19 @@ void AVBOITSplatMaterialExtinction(
 	bChromatic = true;
 #elif MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT && !TEMPLATE_USES_SUBSTRATE
 	{
+		// Same derivation as the base pass dual source term, then lerp by surface coverage. Opacity is the top
+		// layer coverage here, not the coverage - the base pass overwrites it with 1 after accumulating.
 		const float3 TransmittanceColor = saturate(GetThinTranslucentMaterialOutput0(MaterialParameters));
-		// Coverage (Opacity) lerps from no filtering (fully transparent) to the material's colored transmittance at full coverage,
-		// matching the dual-source term the full-resolution base pass writes. Opacity must not be applied a second time here.
-		TransmittanceMul = lerp(1.0f.xxx, TransmittanceColor, Opacity);
+		const float SurfaceCoverage = saturate(GetThinTranslucentMaterialOutput1(MaterialParameters));
+		const float NoV = saturate(abs(dot(MaterialParameters.WorldNormal, MaterialParameters.CameraVector)) + 1e-5f);
+		const float3 F0 = ComputeF0(
+			GetMaterialSpecular(PixelMaterialInputs),
+			GetMaterialBaseColor(PixelMaterialInputs),
+			GetMaterialMetallic(PixelMaterialInputs));
+
+		const float3 Transmittance = GetThinTranslucentTransmittance(max(TransmittanceColor, AVBOIT_MIN_TRANSMITTANCE), F0, NoV, Opacity);
+
+		TransmittanceMul = lerp(1.0f.xxx, Transmittance, SurfaceCoverage);
 		bChromatic = true;
 	}
 #endif

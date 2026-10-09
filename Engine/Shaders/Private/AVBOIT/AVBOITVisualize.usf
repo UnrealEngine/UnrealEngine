@@ -26,6 +26,9 @@ uint4 VolumeMemoryBytes;	// X = scalar extinction, Y = RGB extinction, Z = trans
 uint AccumMemoryBytes;		// one screen-sized accumulation MRT; the resolve uses three
 float2 DepthRange;
 int2 ViewRectMin;
+int2 ProbePixel;			// probe in scene texture space, for the grid / texture loads
+int2 ProbePixelUnscaled;	// same probe in window space, for the ShaderPrint crosshair
+uint ProbePinned;			// r.AVBOIT.Visualize.Probe[XY] set, rather than following the mouse
 Texture3D<uint> ScalarExtinction;
 Texture3D<uint> RGBExtinction;
 Texture2DArray<uint> OverflowSlice;
@@ -85,6 +88,20 @@ void AddOutlineSS(inout FShaderPrintContext Ctx, float2 MinPos, float2 MaxPos, f
 	AddFilledQuadSS(Ctx, float2(MaxPos.x - Thickness, MinPos.y + Thickness), float2(MaxPos.x, MaxPos.y - Thickness), Color);
 }
 
+// Pixel the curve and resolve readout sample, in scene texture space. r.AVBOIT.Visualize.Probe[XY] pins it for a
+// reproducible capture; otherwise it follows the mouse. The CPU does the window -> scene texture remap, so this
+// must not fall back to GetCursorPos(), which is in window space.
+int2 GetProbePos()
+{
+	return ProbePixel;
+}
+
+// Same probe in window space, for ShaderPrint screen space drawing.
+int2 GetProbePosUnscaled()
+{
+	return ProbePixelUnscaled;
+}
+
 #define AVBOITFlags AVBOITFlagsValue
 #define AVBOITDepthWarpLUT DepthWarpLUT
 #define AVBOITTransmittanceLUT TransmittanceLUT
@@ -101,14 +118,17 @@ float3 SampleWeightAtDepth(float2 FullResPixel, float SceneDepth)
 	}
 	PhysicalSlice += SampleBias;
 
-	const float3 UVW = float3(
-		FullResPixel * SVPositionToGridUV.xy + SVPositionToGridUV.zw,
-		PhysicalSlice / float(GridSize.z));
-
-	if (UVW.z <= 0.0f)
+	if (PhysicalSlice <= 0.0f)
 	{
 		return 1.0f;
 	}
+
+	// Mirrors the shading-side fetch.
+	const float SampleSlice = (AVBOITFlagsValue & AVBOIT_FLAG_SAMPLE_POINT_Z) ? floor(PhysicalSlice) : PhysicalSlice;
+
+	const float3 UVW = float3(
+		FullResPixel * SVPositionToGridUV.xy + SVPositionToGridUV.zw,
+		(SampleSlice + 0.5f) / float(GridSize.z));
 
 	return Texture3DSampleLevel(TransmittanceLUT, TransmittanceSampler, UVW, 0).rgb;
 }
@@ -171,7 +191,15 @@ void PrintOverlay(uint2 PixelCoord)
 	if (Mode == AVBOIT_VIS_EXTINCTION)  { Print(Context, TEXT("Extinction Slice "), FontEmerald); Print(Context, GetVisualizedSlice(), FontYellow, 3, 0); }
 	if (Mode == AVBOIT_VIS_LUT)         { Print(Context, TEXT("Transmittance LUT Slice "), FontEmerald); Print(Context, GetVisualizedSlice(), FontYellow, 3, 0); }
 	if (Mode == AVBOIT_VIS_ZERODEPTH)   { Print(Context, TEXT("Zero-Transmittance Depth"), FontEmerald); }
-	if (Mode == AVBOIT_VIS_CURVE)       { Print(Context, TEXT("Transmittance Curve At Cursor"), FontEmerald); }
+	if (Mode == AVBOIT_VIS_CURVE)
+	{
+		Print(Context, TEXT("Transmittance Curve At "), FontEmerald);
+		if (ProbePinned != 0) { Print(Context, TEXT("Probe "), FontEmerald); }
+		else                  { Print(Context, TEXT("Cursor "), FontEmerald); }
+		Print(Context, GetProbePosUnscaled().x, FontYellow, 4, 0);
+		Print(Context, TEXT(","), FontWhite);
+		Print(Context, GetProbePosUnscaled().y, FontYellow, 4, 0);
+	}
 	if (Mode == AVBOIT_VIS_WARP)        { Print(Context, TEXT("Depth Warp LUT"), FontEmerald); }
 	if (Mode == AVBOIT_VIS_WEIGHT)      { Print(Context, TEXT("Base Pass Weight Probe (T at scene depth)"), FontEmerald); }
 	if (Mode == AVBOIT_VIS_ACCUM)       { Print(Context, TEXT("Accum: Color | Norm | Transmittance"), FontEmerald); }
@@ -306,7 +334,7 @@ void PrintOverlay(uint2 PixelCoord)
 
 		// Froxel column under the mouse cursor.
 		const uint2 CursorCoord = uint2(clamp(
-			(GetCursorPos() - ViewRectMin) / VisualizeParams.w,
+			(GetProbePos() - ViewRectMin) / VisualizeParams.w,
 			int2(0, 0), int2(AVBOITGridSize.xy) - 1));
 
 		float ScalarSum = 0.0f;
@@ -350,14 +378,14 @@ void PrintOverlay(uint2 PixelCoord)
 		}
 
 		// Cursor crosshair.
-		const float2 Cursor = float2(GetCursorPos());
+		const float2 Cursor = float2(GetProbePosUnscaled());
 		AddLineSS(Context, Cursor - float2(8.0f, 0.0f), Cursor + float2(8.0f, 0.0f), ColorMagenta);
 		AddLineSS(Context, Cursor - float2(0.0f, 8.0f), Cursor + float2(0.0f, 8.0f), ColorMagenta);
 
 		// Numeric resolve-input readout at the cursor pixel: exactly what the resolve pass reads and derives.
 		// This is the ground truth for the weighted blend equation.
 		{
-			const int2 CursorPixel = GetCursorPos();
+			const int2 CursorPixel = GetProbePos();
 			const float3 CursorColor = DebugAccumColor.Load(int3(CursorPixel, 0)).rgb;
 			const float3 CursorNorm = DebugAccumNorm.Load(int3(CursorPixel, 0)).rgb;
 			const float3 CursorExt = DebugAccumExtinction.Load(int3(CursorPixel, 0)).rgb;
