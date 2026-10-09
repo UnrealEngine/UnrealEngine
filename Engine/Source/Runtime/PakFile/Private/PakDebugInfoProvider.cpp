@@ -4,9 +4,10 @@
 
 #if UE_WITH_IODISPATCHER_DEBUG_INFO
 
+#include "Containers/Array.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/CriticalSection.h"
 #include "IPlatformFilePak.h"
-#include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeLock.h"
 #include "Templates/UniquePtr.h"
@@ -84,25 +85,42 @@ private:
 	FPakPlatformFile& PakPlatformFile;
 };
 
-static TUniquePtr<FPakDebugInfoProvider> GProvider;
+static FCriticalSection GProvidersCritical;
+static TArray<TUniquePtr<FPakDebugInfoProvider>> GProviders;
+
+static int32 FindProviderIndex(const FPakPlatformFile& PakPlatformFile)
+{
+	return GProviders.IndexOfByPredicate([&PakPlatformFile](const TUniquePtr<FPakDebugInfoProvider>& Provider)
+		{
+			return &Provider->GetPakPlatformFile() == &PakPlatformFile;
+		});
+}
 
 void RegisterDebugProvider(FPakPlatformFile& PakPlatformFile)
 {
-	if (!ensureMsgf(!GProvider.IsValid(), TEXT("A second FPakPlatformFile was initialized. Only the first one is reported to IoDispatcher debug tools.")))
+	UE::TScopeLock ScopedLock(GProvidersCritical);
+
+	/** FPakPlatformFile::Initialize can be called more than once on the same instance, for example by FFeaturePackContentSource. */
+	if (FindProviderIndex(PakPlatformFile) != INDEX_NONE)
 	{
 		return;
 	}
 
-	GProvider = MakeUnique<FPakDebugInfoProvider>(PakPlatformFile);
-	IModularFeatures::Get().RegisterModularFeature(UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider::FeatureName, GProvider.Get());
+	TUniquePtr<FPakDebugInfoProvider> Provider = MakeUnique<FPakDebugInfoProvider>(PakPlatformFile);
+	IModularFeatures::Get().RegisterModularFeature(UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider::FeatureName, Provider.Get());
+	GProviders.Add(MoveTemp(Provider));
 }
 
 void UnregisterDebugProvider(FPakPlatformFile& PakPlatformFile)
 {
-	if (GProvider.IsValid() && &GProvider->GetPakPlatformFile() == &PakPlatformFile)
+	UE::TScopeLock ScopedLock(GProvidersCritical);
+
+	const int32 ProviderIndex = FindProviderIndex(PakPlatformFile);
+	if (ProviderIndex != INDEX_NONE)
 	{
-		IModularFeatures::Get().UnregisterModularFeature(UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider::FeatureName, GProvider.Get());
-		GProvider.Reset();
+		/** UnregisterModularFeature waits for any gather in progress, so the provider can be destroyed straight after. */
+		IModularFeatures::Get().UnregisterModularFeature(UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider::FeatureName, GProviders[ProviderIndex].Get());
+		GProviders.RemoveAt(ProviderIndex);
 	}
 }
 

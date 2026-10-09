@@ -11,10 +11,7 @@ class FPakPlatformFile;
 namespace UE::PakFile
 {
 
-/**
- * Registers the UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider that reports PakPlatformFile.
- * Only the first FPakPlatformFile to register is reported, and a second one ensures.
- */
+/** Registers a UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider that reports PakPlatformFile. */
 void RegisterDebugProvider(FPakPlatformFile& PakPlatformFile);
 
 void UnregisterDebugProvider(FPakPlatformFile& PakPlatformFile);
