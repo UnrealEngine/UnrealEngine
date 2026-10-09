@@ -2020,8 +2020,12 @@ namespace UnrealBuildTool
 				EngineIntermediateDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, PlatformIntermediateFolder, GetTargetIntermediateFolderName(AppName, IntermediateEnvironment), Configuration.ToString());
 			}
 
-			// Get the receipt path for this target
-			ReceiptFileName = TargetReceipt.GetDefaultPath(OutputRootDirectory, TargetName, Platform, Configuration, Architectures);
+			// Get the receipt path for this target. The plugin manager only looks for a shared editor's receipt in the engine and project binaries
+			// directories, so a target writing its executable to the engine binaries directory writes its receipt there too.
+			DirectoryReference ReceiptRootDirectory = (ProjectFile == null && ShouldOutputExecutableToEngineBinaries(Rules, bCompileMonolithic))
+				? Unreal.EngineDirectory
+				: OutputRootDirectory;
+			ReceiptFileName = TargetReceipt.GetDefaultPath(ReceiptRootDirectory, TargetName, Platform, Configuration, Architectures);
 
 			// Read the project descriptor
 			if (ProjectFile != null)
@@ -3497,10 +3501,10 @@ namespace UnrealBuildTool
 			}
 
 			// Check there are no EULA or restricted folder violations
-			if (!Rules.bDisableLinking)
+			if (!Rules.bDisableLinking && !Rules.bLegalToDistributeBinary)
 			{
 				// Check the distribution level of all binaries based on the dependencies they have
-				if (ProjectFile == null && !Rules.bLegalToDistributeBinary)
+				if (ProjectFile == null)
 				{
 					List<DirectoryReference> RootDirectories = [Unreal.EngineDirectory];
 					DirectoryReference? ProjectDir = DirectoryReference.FromFile(ProjectFile);
@@ -3526,6 +3530,12 @@ namespace UnrealBuildTool
 					{
 						throw new BuildException("Unable to create binaries in less restricted locations than their input files.");
 					}
+				}
+				// Project builds skip the full check, but this executable is output to the engine binaries directory, where restricted code must not go
+				else if (ShouldOutputExecutableToEngineBinaries(Rules, bCompileMonolithic)
+					&& !Binaries[0].CheckRestrictedFolders([Unreal.EngineDirectory], new(), Logger))
+				{
+					throw new BuildException("Unable to create binaries in less restricted locations than their input files.");
 				}
 			}
 
@@ -6192,6 +6202,25 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Whether a target in an engine platform or restricted folder outputs its executable to the engine binaries directory, named after the target.
+		/// A shared modular executable imports the shared engine libraries at load time, so it can only start from the directory that holds them.
+		/// Platforms that load libraries from a load order manifest find them by relative path, and name the manifest after the shared application, so their executables stay where they are.
+		/// </summary>
+		/// <param name="Rules">Rules for the target</param>
+		/// <param name="bCompileMonolithic">Whether the target is compiled monolithically</param>
+		/// <returns>True if the executable is output to the engine binaries directory</returns>
+		public static bool ShouldOutputExecutableToEngineBinaries(
+			ReadOnlyTargetRules Rules,
+			bool bCompileMonolithic)
+		{
+			return Rules.Type != TargetType.Program
+				&& Rules.BuildEnvironment == TargetBuildEnvironment.Shared
+				&& !bCompileMonolithic
+				&& GetOutputDirectoryForExecutable(Unreal.EngineDirectory, Rules.File) != Unreal.EngineDirectory
+				&& !UEBuildPlatform.GetBuildPlatform(Rules.Platform).RequiresLoadOrderManifest(Rules);
+		}
+
+		/// <summary>
 		/// Finds the base output directory for build products of the given module
 		/// </summary>
 		/// <param name="ModuleRules">The rules object created for this module</param>
@@ -7210,6 +7239,8 @@ namespace UnrealBuildTool
 					Rules.File.IsUnderDirectory(Unreal.EngineDirectory) &&
 					ProjectFile != null && !ProjectFile.IsUnderDirectory(Unreal.EngineDirectory);
 
+			bool bOutputExecutableToEngineBinaries = ShouldOutputExecutableToEngineBinaries(Rules, bCompileMonolithic);
+
 			if (bIsUniqueBuildProgramWithExternalProject)
 			{
 				// engine programs generally won't be under the directories searched in GetOutputDirectoryForExecutable, so it will return the EngineDir, even tho unique programs
@@ -7220,7 +7251,10 @@ namespace UnrealBuildTool
 			else if (ProjectFile != null && (bCompileMonolithic || !bUseSharedBuildEnvironment) && (Rules.File.IsUnderDirectory(ProjectDirectory)))
 			{
 				OutputDirectory = GetOutputDirectoryForExecutable(ProjectDirectory, Rules.File);
-
+			}
+			else if (bOutputExecutableToEngineBinaries)
+			{
+				OutputDirectory = Unreal.EngineDirectory;
 			}
 			else
 			{
@@ -7228,7 +7262,8 @@ namespace UnrealBuildTool
 			}
 
 			bool bCompileAsDLL = Rules.bShouldCompileAsDLL && bCompileMonolithic;
-			string BinaryName = bCompileMonolithic ? TargetName : AppName;
+			// The engine binaries directory already holds the base application's executable, so a target writing there takes its own name
+			string BinaryName = (bCompileMonolithic || bOutputExecutableToEngineBinaries) ? TargetName : AppName;
 			if (Platform == UnrealTargetPlatform.Mac && Rules.MacPlatform.bForceTargetNameAsExeName)
 			{
 				BinaryName = TargetName;

@@ -2432,11 +2432,17 @@ namespace UnrealBuildTool
 					// Get the .uproject directory
 					DirectoryReference? UProjectDirectory = DirectoryReference.FromFile(Combination.ProjectTarget.UnrealProjectFilePath);
 
+					bool bOutputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(TargetRulesObject), bShouldCompileMonolithic);
+
 					// Get the output directory
 					DirectoryReference RootOutputDirectory;
 					if (UProjectDirectory != null && (bShouldCompileMonolithic || TargetRulesObject.BuildEnvironment == TargetBuildEnvironment.Unique) && TargetRulesObject.File!.IsUnderDirectory(UProjectDirectory))
 					{
 						RootOutputDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(UProjectDirectory, TargetRulesObject.File!);
+					}
+					else if (bOutputExecutableToEngineBinaries)
+					{
+						RootOutputDirectory = Unreal.EngineDirectory;
 					}
 					else
 					{
@@ -2459,7 +2465,7 @@ namespace UnrealBuildTool
 
 						// Get the executable name (minus any platform or config suffixes)
 						string BaseExeName = TargetRulesObject.Name;
-						if (!bShouldCompileMonolithic && TargetRulesObject.Type != TargetType.Program && TargetRulesObject.BuildEnvironment != TargetBuildEnvironment.Unique)
+						if (!bShouldCompileMonolithic && TargetRulesObject.Type != TargetType.Program && TargetRulesObject.BuildEnvironment != TargetBuildEnvironment.Unique && !bOutputExecutableToEngineBinaries)
 						{
 							BaseExeName = "Unreal" + TargetRulesObject.Type.ToString();
 						}

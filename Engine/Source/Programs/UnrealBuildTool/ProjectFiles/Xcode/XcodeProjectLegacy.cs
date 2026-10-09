@@ -1464,6 +1464,8 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 											// Get the .uproject directory
 											DirectoryReference? UProjectDirectory = DirectoryReference.FromFile(ProjectTarget.UnrealProjectFilePath);
 
+											bool bOutputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(ProjectTarget.TargetRules!), bShouldCompileMonolithic);
+
 											// Get the output directory
 											DirectoryReference RootDirectory;
 											if (UProjectDirectory != null &&
@@ -1472,13 +1474,17 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 											{
 												RootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(UProjectDirectory, ProjectTarget.TargetRules.File!);
 											}
+											else if (bOutputExecutableToEngineBinaries)
+											{
+												RootDirectory = Unreal.EngineDirectory;
+											}
 											else
 											{
 												RootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(Unreal.EngineDirectory, ProjectTarget.TargetRules!.File!);
 											}
 
 											string ExeName = TargetName;
-											if (!bShouldCompileMonolithic && ProjectTarget.TargetRules.Type != TargetType.Program)
+											if (!bShouldCompileMonolithic && ProjectTarget.TargetRules!.Type != TargetType.Program && !bOutputExecutableToEngineBinaries)
 											{
 												// Figure out what the compiled binary will be called so that we can point the IDE to the correct file
 												if (ProjectTarget.TargetRules.Type != TargetType.Game)
@@ -1496,7 +1502,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 											DirectoryReference MacBinaryDir = DirectoryReference.Combine(OutputDirectory, "Mac");
 											DirectoryReference IOSBinaryDir = DirectoryReference.Combine(OutputDirectory, "IOS");
 											DirectoryReference TVOSBinaryDir = DirectoryReference.Combine(OutputDirectory, "TVOS");
-											if (!String.IsNullOrEmpty(ProjectTarget.TargetRules.ExeBinariesSubFolder))
+											if (!String.IsNullOrEmpty(ProjectTarget.TargetRules!.ExeBinariesSubFolder))
 											{
 												MacBinaryDir = DirectoryReference.Combine(MacBinaryDir, ProjectTarget.TargetRules.ExeBinariesSubFolder);
 												IOSBinaryDir = DirectoryReference.Combine(IOSBinaryDir, ProjectTarget.TargetRules.ExeBinariesSubFolder);

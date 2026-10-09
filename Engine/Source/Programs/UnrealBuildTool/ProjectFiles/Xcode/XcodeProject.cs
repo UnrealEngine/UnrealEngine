@@ -737,6 +737,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 											// Get the .uproject directory
 											DirectoryReference? UProjectDirectory = DirectoryReference.FromFile(ProjectTarget.UnrealProjectFilePath);
 
+											bool bOutputExecutableToEngineBinaries = UEBuildTarget.ShouldOutputExecutableToEngineBinaries(new ReadOnlyTargetRules(ProjectTarget.TargetRules!), bShouldCompileMonolithic);
+
 											// Get the output directory
 											DirectoryReference RootDirectory;
 											if (UProjectDirectory != null &&
@@ -745,6 +747,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 											{
 												RootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(UProjectDirectory, ProjectTarget.TargetRules.File!);
 											}
+											else if (bOutputExecutableToEngineBinaries)
+											{
+												RootDirectory = Unreal.EngineDirectory;
+											}
 											else
 											{
 												RootDirectory = UEBuildTarget.GetOutputDirectoryForExecutable(Unreal.EngineDirectory, ProjectTarget.TargetRules!.File!);
@@ -752,8 +758,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 											string ExeName = TargetName;
 											if (!bShouldCompileMonolithic
-												&& ProjectTarget.TargetRules.Type != TargetType.Program
-												&& !bForceRetainTargetNameAsExeName)
+												&& ProjectTarget.TargetRules!.Type != TargetType.Program
+												&& !bForceRetainTargetNameAsExeName
+												&& !bOutputExecutableToEngineBinaries)
 											{
 												// Figure out what the compiled binary will be called so that we can point the IDE to the correct file
 												if (ProjectTarget.TargetRules.Type != TargetType.Game)
