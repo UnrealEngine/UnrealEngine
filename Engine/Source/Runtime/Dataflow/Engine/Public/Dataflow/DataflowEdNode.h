@@ -37,9 +37,7 @@ public:
 #if WITH_EDITOR
 	DATAFLOWENGINE_API virtual void AllocateDefaultPins() override;
 	DATAFLOWENGINE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	DATAFLOWENGINE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
-#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
 	DATAFLOWENGINE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 	DATAFLOWENGINE_API virtual bool ShowPaletteIconOnNode() const override;
 	DATAFLOWENGINE_API virtual FLinearColor GetNodeTitleColor() const override;
@@ -134,7 +132,7 @@ public:
 
 private:
 
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 	UEdGraphPin* CreateEdPin(const UE::Dataflow::FPin& Pin);
 #endif
 

@@ -62,9 +62,9 @@ namespace UE::Dataflow::Private
 UDataflowEdNode::UDataflowEdNode(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 	bCanRenameNode = true;
-#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
+#endif // WITH_EDITOR
 }
 
 void UDataflowEdNode::SetShouldRenderNode(bool bInRender)
@@ -72,7 +72,7 @@ void UDataflowEdNode::SetShouldRenderNode(bool bInRender)
 	bRenderInAssetEditor = bInRender;
 	if (IsBound())
 	{
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 		if (UDataflow* DataflowObject = Cast< UDataflow>(GetGraph()))
 		{
 			if (bRenderInAssetEditor)
@@ -93,7 +93,7 @@ void UDataflowEdNode::SetShouldWireframeRenderNode(bool bInRender)
 	bRenderWireframeInAssetEditor = bInRender;
 	if (IsBound())
 	{
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 		if (UDataflow* const DataflowObject = UDataflow::GetDataflowAssetFromEdGraph(GetGraph()))
 		{
 			if (bRenderWireframeInAssetEditor)
@@ -137,7 +137,7 @@ TSharedPtr<const FDataflowNode> UDataflowEdNode::GetDataflowNode() const
 	return TSharedPtr<FDataflowNode>(nullptr);
 }
 
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 UEdGraphPin* UDataflowEdNode::CreateEdPin(const UE::Dataflow::FPin& Pin)
 {
 	UEdGraphPin* const EdPin = CreatePin(UE::Dataflow::Private::DataflowDirectionToEdPinDirection(Pin.Direction), Pin.Type, Pin.Name);
@@ -157,7 +157,7 @@ void UDataflowEdNode::UpdatePinsFromDataflowNode()
 	UE_LOGF(DATAFLOWNODE_LOG, Verbose, "UDataflowEdNode::UpdatePinsFromDataflowNode()");
 	// called on node creation from UI. 
 
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 	if (DataflowGraph)
 	{
 		if (DataflowNodeGuid.IsValid())
@@ -259,7 +259,7 @@ void UDataflowEdNode::UpdatePinsFromDataflowNode()
 
 	UpdatePinsDefaultValuesFromNode();
 
-#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
+#endif // WITH_EDITOR
 }
 
 void UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()
@@ -267,7 +267,7 @@ void UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()
 	UE_LOGF(DATAFLOWNODE_LOG, Verbose, "UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()");
 	// called on node creation from UI. 
 
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 	if (DataflowGraph && DataflowNodeGuid.IsValid())
 	{
 		if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(DataflowNodeGuid))
@@ -354,7 +354,7 @@ void UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()
 			}
 		}
 	}
-#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
+#endif // WITH_EDITOR
 }
 
 #if WITH_EDITOR
@@ -364,7 +364,6 @@ void UDataflowEdNode::AllocateDefaultPins()
 	UE_LOGF(DATAFLOWNODE_LOG, Verbose, "UDataflowEdNode::AllocateDefaultPins()");
 	// called on node creation from UI. 
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (DataflowGraph)
 	{
 		if (DataflowNodeGuid.IsValid())
@@ -380,7 +379,6 @@ void UDataflowEdNode::AllocateDefaultPins()
 	}
 
 	UpdatePinsDefaultValuesFromNode();
-#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
 }
 
 bool UDataflowEdNode::SupportsEditablePinType(const UEdGraphPin& Pin)
@@ -497,7 +495,7 @@ bool UDataflowEdNode::CanConvertPins(const UEdGraphPin& OutputPin, const UEdGrap
 
 void UDataflowEdNode::UpdatePinsDefaultValuesFromNode()
 {
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 	if (!DataflowGraph || !DataflowNodeGuid.IsValid())
 	{
 		return;
@@ -541,7 +539,7 @@ void UDataflowEdNode::UpdatePinsDefaultValuesFromNode()
 
 void UDataflowEdNode::AddOptionPin()
 {
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 	if (DataflowGraph && DataflowNodeGuid.IsValid())
 	{
 		// Modify();  // TODO: How do we modify a DataflowNode
@@ -570,12 +568,12 @@ void UDataflowEdNode::AddOptionPin()
 			ParentGraph->NotifyGraphChanged();
 		}
 	}
-#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
+#endif // WITH_EDITOR
 }
 
 void UDataflowEdNode::RemoveOptionPin()
 {
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 	if (DataflowGraph && DataflowNodeGuid.IsValid())
 	{
 		// Modify();  // TODO: How do we modify a DataflowNode
@@ -610,7 +608,7 @@ void UDataflowEdNode::RemoveOptionPin()
 			ParentGraph->NotifyGraphChanged();
 		}
 	}
-#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
+#endif // WITH_EDITOR
 }
 
 bool UDataflowEdNode::PinIsCompatibleWithType(const UEdGraphPin& Pin, const FEdGraphPinType& PinType) const
@@ -673,7 +671,7 @@ void UDataflowEdNode::WatchPin(const UEdGraphPin* Pin, bool bWatch)
 
 
 
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
 void UDataflowEdNode::PinConnectionListChanged(UEdGraphPin* Pin)
 {
 	if (ensure(IsBound()))
@@ -784,7 +782,7 @@ void UDataflowEdNode::PinConnectionListChanged(UEdGraphPin* Pin)
 	Super::PinConnectionListChanged(Pin);
 }
 
-#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
+#endif // WITH_EDITOR
 
 void UDataflowEdNode::Serialize(FArchive& Ar)
 {
@@ -1208,10 +1206,11 @@ void UDataflowEdNode::HideAllInputPins()
 					Modify();
 					bAnyHidden = true;
 				}
-				UEdGraphPin* const EdPin = FindPin(Input->GetName(), EEdGraphPinDirection::EGPD_Input);
-				check(EdPin);
-				EdPin->Modify();
-				EdPin->bHidden = true;
+				if (UEdGraphPin* const EdPin = FindPin(Input->GetName(), EEdGraphPinDirection::EGPD_Input))
+				{
+					EdPin->Modify();
+					EdPin->bHidden = true;
+				}
 			}
 		}
 	}
@@ -1238,10 +1237,11 @@ void UDataflowEdNode::ShowAllInputPins()
 					Modify();
 					bAnyUnhidden = true;
 				}
-				UEdGraphPin* const EdPin = FindPin(Input->GetName(), EEdGraphPinDirection::EGPD_Input);
-				check(EdPin);
-				EdPin->Modify();
-				EdPin->bHidden = false;
+				if (UEdGraphPin* const EdPin = FindPin(Input->GetName(), EEdGraphPinDirection::EGPD_Input))
+				{
+					EdPin->Modify();
+					EdPin->bHidden = false;
+				}
 			}
 		}
 	}
@@ -1263,10 +1263,11 @@ void UDataflowEdNode::ToggleHideInputPin(FName PinName)
 				const bool bWasHidden = Input->GetPinIsHidden();
 				Input->SetPinIsHidden(!bWasHidden);
 				Modify();
-				UEdGraphPin* const EdPin = FindPin(Input->GetName(), EEdGraphPinDirection::EGPD_Input);
-				check(EdPin);
-				EdPin->Modify();
-				EdPin->bHidden = !bWasHidden;
+				if (UEdGraphPin* const EdPin = FindPin(Input->GetName(), EEdGraphPinDirection::EGPD_Input))
+				{
+					EdPin->Modify();
+					EdPin->bHidden = !bWasHidden;
+				}
 				GetGraph()->NotifyGraphChanged();
 			}
 		}
