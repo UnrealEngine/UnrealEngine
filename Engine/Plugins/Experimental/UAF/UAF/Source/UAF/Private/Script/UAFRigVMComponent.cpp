@@ -650,7 +650,12 @@ FUAFRigVMEntry* FUAFRigVMComponent::GetOrCreateReferencedAssetEntry(const UObjec
 	}
 	else if (Asset->GetInternalVariableDefaults().GetNumPropertiesInBag() != 0)
 	{
-		UE_LOGF(LogAnimation, Warning, "Cross-VM dispatch into '%ls' rejected: target asset's own variable container not reachable from caller's host chain.", *Asset->GetFName().ToString());
+		UE_LOGF(LogAnimation, Warning,
+			"Cross-VM dispatch into '%ls' rejected: no variable container for the target asset itself is reachable from caller '%ls'. "
+			"Fix: the caller (or its module) must reference '%ls' as a shared-variable source.",
+			*Asset->GetPathName(),
+			*InCallingInstance.GetAssetName().ToString(),
+			*Asset->GetFName().ToString());
 		return nullptr;
 	}
 
@@ -661,7 +666,13 @@ FUAFRigVMEntry* FUAFRigVMComponent::GetOrCreateReferencedAssetEntry(const UObjec
 		TSharedPtr<FUAFInstanceVariableContainer> RefContainer = FindContainerForSource(InReferencedVariableSource);
 		if (!RefContainer.IsValid())
 		{
-			UE_LOGF(LogAnimation, Warning, "Cross-VM dispatch into '%ls' rejected: referenced bundle '%ls' has no container reachable from caller's host chain. Add '%ls' as a shared-variable reference somewhere in the chain.", *Asset->GetFName().ToString(), *InReferencedVariableSource->GetName(), *InReferencedVariableSource->GetName());
+			UE_LOGF(LogAnimation, Warning,
+				"Cross-VM dispatch into '%ls' rejected: referenced bundle '%ls' has no container reachable from caller '%ls'. "
+				"Fix: add '%ls' as a shared-variable reference somewhere in the chain.",
+				*Asset->GetFName().ToString(),
+				*InReferencedVariableSource->GetPathName(),
+				*InCallingInstance.GetAssetName().ToString(),
+				*InReferencedVariableSource->GetName());
 			bAllBundlesResolved = false;
 			return false;
 		}
@@ -680,7 +691,23 @@ FUAFRigVMEntry* FUAFRigVMComponent::GetOrCreateReferencedAssetEntry(const UObjec
 	const int32 NumExternalVariables = Asset->RigVM->GetExternalVariableDefs().Num();
 	if (TotalNumVariables > NumExternalVariables)
 	{
-		UE_LOGF(LogAnimation, Warning, "Cross-VM dispatch into '%ls' rejected: assembled container variable count (%d) exceeds asset's external variable count (%d).", *Asset->GetFName().ToString(), TotalNumVariables, NumExternalVariables);
+		TStringBuilder<1024> Mismatch;
+		Mismatch.Append(TEXT("\n    external variable defs: "));
+		bool bFirst = true;
+		for (const FRigVMExternalVariableDef& Def : Asset->RigVM->GetExternalVariableDefs())
+		{
+			Mismatch.Append(bFirst ? TEXT("") : TEXT(", "));
+			Mismatch.Append(*Def.GetName().ToString());
+			bFirst = false;
+		}
+		for (const TSharedRef<FUAFInstanceVariableContainer>& Container : AllContainers)
+		{
+			Mismatch.Appendf(TEXT("\n    container '%s': %d variables"), *Container->GetFName().ToString(), Container->NumVariables);
+		}
+		UE_LOGF(LogAnimation, Warning,
+			"Cross-VM dispatch into '%ls' rejected: assembled container variable count (%d) exceeds asset's external variable count (%d). "
+			"A container variable is not compiled into the target as an external (stale compile or scope mismatch):%ls",
+			*Asset->GetPathName(), TotalNumVariables, NumExternalVariables, Mismatch.ToString());
 		return nullptr;
 	}
 
@@ -730,7 +757,7 @@ void FUAFRigVMComponent::StaticCallEvent(TStructView<FUAFScriptComponent> InScri
 		UUAFRigVMAsset* TargetAsset = nullptr;
 		if (!This.FindCallTargets(OwnerAsset, TargetAsset, TargetContext))
 		{
-			UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::StaticCallEvent: failed to resolve target for event '%ls'.", *EventName.ToString());
+			UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::StaticCallEvent: failed to resolve target '%ls' for event '%ls' (see preceding cross-VM dispatch warnings for the reason).", *OwnerAsset->GetPathName(), *EventName.ToString());
 			return;
 		}
 
@@ -749,7 +776,7 @@ void FUAFRigVMComponent::StaticCallEvent(TStructView<FUAFScriptComponent> InScri
 
 	if (VM == nullptr || !VM->ContainsEntry(EventName))
 	{
-		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::StaticCallEvent: VM does not contain event '%ls'.", *EventName.ToString());
+		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::StaticCallEvent: VM of '%ls' does not contain event '%ls'.", OwnerAsset != nullptr ? *OwnerAsset->GetPathName() : TEXT("<local instance asset>"), *EventName.ToString());
 		return;
 	}
 	check(TargetContext->VMHash == VM->GetVMHash());
