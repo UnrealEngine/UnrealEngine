@@ -703,9 +703,6 @@ dotnet_diagnostic.CA2100.severity = warning
 # CA2101: Specify marshaling for P/Invoke string arguments
 dotnet_diagnostic.CA2101.severity = none
 
-# CA2109: Review visible event handlers
-dotnet_diagnostic.CA2109.severity = warning
-
 # CA2119: Seal methods that satisfy private interfaces
 dotnet_diagnostic.CA2119.severity = warning
 
@@ -743,14 +740,8 @@ dotnet_diagnostic.CA2216.severity = warning
 # CA2217: Do not mark enums with FlagsAttribute
 dotnet_diagnostic.CA2217.severity = warning
 
-# CA2218: Override GetHashCode on overriding Equals
-dotnet_diagnostic.CA2218.severity = warning
-
 # CA2219: Do not raise exceptions in finally clauses
 dotnet_diagnostic.CA2219.severity = warning
-
-# CA2224: Override Equals on overloading operator equals
-dotnet_diagnostic.CA2224.severity = warning
 
 # CA2225: Operator overloads have named alternates
 dotnet_diagnostic.CA2225.severity = none
@@ -760,9 +751,6 @@ dotnet_diagnostic.CA2226.severity = warning
 
 # CA2227: Collection properties should be read only
 dotnet_diagnostic.CA2227.severity = warning
-
-# CA2229: Implement serialization constructors
-dotnet_diagnostic.CA2229.severity = warning
 
 # CA2231: Overload operator equals on overriding value type Equals
 dotnet_diagnostic.CA2231.severity = warning
