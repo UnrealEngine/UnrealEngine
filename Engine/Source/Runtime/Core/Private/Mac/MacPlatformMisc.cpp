@@ -248,6 +248,11 @@ struct FMacApplicationInfo
 		
 		bIsUnattended = FApp::IsUnattended();
 
+#if !UE_BUILD_SHIPPING
+		// Parsed here because GIsBuildMachine is only set later in PreInit, after the crash handler is installed.
+		bSuppressCrashReportClientForCrashes = FParse::Param(FCommandLine::Get(), TEXT("BUILDMACHINE")) && !FParse::Param(FCommandLine::Get(), TEXT("AllowCrashReportClientOnBuildMachine"));
+#endif
+
 		bIsSandboxed = FPlatformProcess::IsSandboxedApplication();
 		
 		NumCores = FPlatformMisc::NumberOfCores();
@@ -486,6 +491,7 @@ struct FMacApplicationInfo
 	}
 	
 	bool bIsUnattended;
+	bool bSuppressCrashReportClientForCrashes;
 	bool bIsSandboxed;
 	bool RunningOnBattery;
 	int32 PowerSourceNotification;
@@ -2521,17 +2527,25 @@ void FMacCrashContext::GenerateInfoAndLaunchCrashReporter(bool IsCrash /* false 
 		bCanRunCrashReportClient = false;
 	}
 
-	if(bCanRunCrashReportClient)
-	{
-		// create a crash-specific directory
-		FString CrashInfoFolder = FString::Printf(TEXT("%s/%s-UE-%s-pid-%d-%s"), UTF8_TO_TCHAR(GMacAppInfo.CrashReportPath), IsCrash ? TEXT("CrashReport") : TEXT("EnsureReport"), UTF8_TO_TCHAR(GMacAppInfo.AppNameUTF8), (int32)getpid(), *GMacAppInfo.RunUUID.ToString());
+	// Build machines keep the crash report for the farm to collect, but must not leave CrashReportClient running.
+	const bool bIsBuildMachineCrash = IsCrash && GMacAppInfo.bSuppressCrashReportClientForCrashes;
+	const bool bWriteReport = bCanRunCrashReportClient || bIsBuildMachineCrash;
+	bCanRunCrashReportClient = bCanRunCrashReportClient && !bIsBuildMachineCrash;
 
-		// Do not inline this! The lifetime of this object needs to extend over the usage of Argv in posix_spawn() call below.
-		auto CrashInfoFolderUTF8 = TStringConversion<FTCHARToUTF8_Convert>(*CrashInfoFolder);
-		
+	// create a crash-specific directory
+	FString CrashInfoFolder = FString::Printf(TEXT("%s/%s-UE-%s-pid-%d-%s"), UTF8_TO_TCHAR(GMacAppInfo.CrashReportPath), IsCrash ? TEXT("CrashReport") : TEXT("EnsureReport"), UTF8_TO_TCHAR(GMacAppInfo.AppNameUTF8), (int32)getpid(), *GMacAppInfo.RunUUID.ToString());
+
+	// Do not inline this! The lifetime of this object needs to extend over the usage of Argv in posix_spawn() call below.
+	auto CrashInfoFolderUTF8 = TStringConversion<FTCHARToUTF8_Convert>(*CrashInfoFolder);
+
+	if (bWriteReport)
+	{
 		CaptureAllThreadContext(0);
 		GenerateInfoInFolder(CrashInfoFolderUTF8.Get());
+	}
 
+	if(bCanRunCrashReportClient)
+	{
 		CrashInfoFolder += TEXT("/");
 
 		pid_t		CrcPID;

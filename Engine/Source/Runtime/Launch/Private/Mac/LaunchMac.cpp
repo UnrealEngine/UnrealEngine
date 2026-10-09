@@ -51,14 +51,6 @@ void LogCrashCallstack(const FMacCrashContext& Context)
 }
 
 /**
- * Minimal Crash Handler that logs the callstack
- */
-void EngineMinimalCrashHandler(const FGenericCrashContext& GenericContext)
-{
-    LogCrashCallstack(static_cast<const FMacCrashContext&>( GenericContext ));
-}
-
-/**
  * Full crash handler that logs the callstack and calls a project-overridable crash handler client
  */
 void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
@@ -256,14 +248,6 @@ void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
 
 - (void) runGameThread:(id)Arg
 {
-	bool bIsBuildMachine = false;
-#if !UE_BUILD_SHIPPING
-	if (FParse::Param(*GSavedCommandLine, TEXT("BUILDMACHINE")))
-	{
-		bIsBuildMachine = true;
-	}
-#endif
-	
 #if UE_USE_SWIFT_UI_MAIN
 	// wait until swift tells us to go
 	GSwiftTriggerEvent->Wait();
@@ -281,7 +265,8 @@ void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
 	}
 	else
 	{
-		FPlatformMisc::SetCrashHandler(bIsBuildMachine ? EngineMinimalCrashHandler : EngineFullCrashHandler);
+		// Build machines use the full handler as well: the report folder is written there, CrashReportClient is not launched.
+		FPlatformMisc::SetCrashHandler(EngineFullCrashHandler);
 		GIsGuarded = 1;
 		// Run the guarded code.
 		GGuardedMainErrorLevel = GuardedMain( *GSavedCommandLine );
@@ -417,12 +402,15 @@ void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
 			}
 			[AlertPanel release];
 
-			CFRelease(SessionDictionary);
-			
 			if (Result == NSAlertSecondButtonReturn)
 			{
 				_Exit(1);
 			}
+		}
+
+		if (SessionDictionary)
+		{
+			CFRelease(SessionDictionary);
 		}
 
 		fprintf(stderr, "Due to a conflict between certain versions of macOS Ventura and Unreal Editor, it is recommended to update to macOS 13.3 or later. Continuing may cause the editor to crash during load.\n");
@@ -488,7 +476,9 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	SCOPED_AUTORELEASE_POOL;
 	[NSApplication sharedApplication];
-	[NSApp setDelegate:[UEAppDelegate new]];
+	// NSApp doesn't retain its delegate; keep it alive for the life of the process.
+	static UEAppDelegate* GAppDelegate = [UEAppDelegate new];
+	[NSApp setDelegate:GAppDelegate];
 	[NSApp run];
 	return GGuardedMainErrorLevel;
 }
