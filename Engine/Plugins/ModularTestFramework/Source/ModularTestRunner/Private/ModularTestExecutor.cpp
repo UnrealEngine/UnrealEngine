@@ -38,6 +38,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
+#include "IPythonScriptPlugin.h"
 #include "MessageLogModule.h"
 #endif
 
@@ -133,7 +134,12 @@ namespace UE::MTF
 	static bool GRunOverridesApplied = false;
 
 #if WITH_EDITOR
+	// Ref-counted so nested Apply/Release pairs (eg, the run-override self-test inside a run) leave the enclosing run's holds in place.
+	static int32 GRunHoldCount = 0;
+
 	static TOptional<bool> GSavedMessageLogPopupDisabled;
+
+	static const FName GPythonContentAllowAllOwner = "ModularTestFramework";
 #endif
 
 	void ApplyRunOverrides(const FModularTestRunOverrides& Overrides)
@@ -141,16 +147,30 @@ namespace UE::MTF
 		check(IsInGameThread());
 
 #if WITH_EDITOR
-		// A popup mid-run steals focus, and the CVar holds against modules that re-enable the display mid-run; the log still accumulates for inspection afterwards.
-		if (!GSavedMessageLogPopupDisabled.IsSet())
+		// Counted before acquiring: registering the Python override may synchronously run Python that re-enters the run-override lifecycle.
+		if (++GRunHoldCount == 1)
 		{
+			// A popup mid-run steals focus, and the CVar holds against modules that re-enable the display mid-run; the log still accumulates for inspection afterwards.
 			if (IConsoleVariable* DisableMessageLogPopup = IConsoleManager::Get().FindConsoleVariable(TEXT("MessageLog.DisablePopup")))
 			{
 				GSavedMessageLogPopupDisabled = DisableMessageLogPopup->GetBool();
 				DisableMessageLogPopup->Set(true);
 			}
+
+			// Shipping Python (eg, UEFN) denies content Python by default; held until the run boundary so Python tests stay admitted from discovery through the run.
+			if (IPythonScriptPlugin* PythonPlugin = IPythonScriptPlugin::Get())
+			{
+				PythonPlugin->RegisterPythonContentAllowAllOverride(GPythonContentAllowAllOwner);
+			}
 		}
 #endif
+
+		ApplyRunOverrideKnobs(Overrides);
+	}
+
+	void ApplyRunOverrideKnobs(const FModularTestRunOverrides& Overrides)
+	{
+		check(IsInGameThread());
 
 		// All-unset means the run carries no overrides; skipping keeps hosts that push the setters directly untouched.
 		if (!Overrides.SuspendTimeouts.IsSet() && !Overrides.TimeoutScale.IsSet() && !Overrides.RecycleEnv.IsSet())
@@ -171,15 +191,25 @@ namespace UE::MTF
 		check(IsInGameThread());
 
 #if WITH_EDITOR
-		// Restored ahead of the knob gate: the suppression applies even to runs that carry no knob overrides.
-		if (GSavedMessageLogPopupDisabled.IsSet())
+		// Released ahead of the knob gate: the holds apply even to runs that carry no knob overrides.
+		// A release with nothing held is a no-op, so the registration and cancel paths can release a replaced run's leftovers unconditionally.
+		// Counted before releasing: unregistering the Python override may synchronously run Python that re-enters the run-override lifecycle.
+		if (GRunHoldCount > 0 && --GRunHoldCount == 0)
 		{
-			if (IConsoleVariable* DisableMessageLogPopup = IConsoleManager::Get().FindConsoleVariable(TEXT("MessageLog.DisablePopup")))
+			if (GSavedMessageLogPopupDisabled.IsSet())
 			{
-				DisableMessageLogPopup->Set(GSavedMessageLogPopupDisabled.GetValue());
+				if (IConsoleVariable* DisableMessageLogPopup = IConsoleManager::Get().FindConsoleVariable(TEXT("MessageLog.DisablePopup")))
+				{
+					DisableMessageLogPopup->Set(GSavedMessageLogPopupDisabled.GetValue());
+				}
+
+				GSavedMessageLogPopupDisabled.Reset();
 			}
 
-			GSavedMessageLogPopupDisabled.Reset();
+			if (IPythonScriptPlugin* PythonPlugin = IPythonScriptPlugin::Get())
+			{
+				PythonPlugin->UnregisterPythonContentAllowAllOverride(GPythonContentAllowAllOwner);
+			}
 		}
 #endif
 

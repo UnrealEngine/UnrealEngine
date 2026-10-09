@@ -50,8 +50,11 @@ namespace UE::MTF
 	MODULARTESTRUNNER_API bool IsEnvRecycleRequested(const UModularTestSuite& Suite);
 
 	// Run-override lifecycle: registration applies the overrides its params carry and the run boundary releases them. Exported for the framework self-tests.
+	// Apply/Release pairs nest: the run-wide holds (the MessageLog popup suppression and the Python content allow-all override) are ref-counted.
 	MODULARTESTRUNNER_API void ApplyRunOverrides(const FModularTestRunOverrides& Overrides);
 	MODULARTESTRUNNER_API void ReleaseAppliedRunOverrides();
+	// Applies only the knob overrides, without taking a run-wide hold; for restoring an enclosing run's knobs that a nested release cleared.
+	MODULARTESTRUNNER_API void ApplyRunOverrideKnobs(const FModularTestRunOverrides& Overrides);
 	MODULARTESTRUNNER_API bool AreRunOverridesApplied();
 }
 

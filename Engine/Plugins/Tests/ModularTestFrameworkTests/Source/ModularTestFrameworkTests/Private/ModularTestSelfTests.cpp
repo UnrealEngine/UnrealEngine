@@ -2977,7 +2977,8 @@ void USelfTest_RunOverridesLifecycle::RunTest_Implementation(UModularTestSuite* 
 		if (bSavedApplied && !UE::MTF::AreRunOverridesApplied())
 		{
 			// Re-apply first so the enclosing run's release still finds its flag set; the setters below restore the exact values.
-			UE::MTF::ApplyRunOverrides(FModularTestRunOverrides{ SavedSuppressed, SavedScale, SavedRecycle });
+			// Knobs only: the paired calls below nest inside the run's holds, so a full apply here would leak a hold past the run.
+			UE::MTF::ApplyRunOverrideKnobs(FModularTestRunOverrides{ SavedSuppressed, SavedScale, SavedRecycle });
 		}
 
 		UE::MTF::SetTimeoutsSuppressedOverride(SavedSuppressed);
