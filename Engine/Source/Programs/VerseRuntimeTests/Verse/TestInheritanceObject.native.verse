@@ -27,7 +27,7 @@ test_inheritance_object_vni<native> := class:
 #	UPROPERTY()
 #	FVector vec_val;
 
-@import_as("/*.*")
+@import_as("/*.UVModuleTestInheritanceObject")
 TestInheritanceObject := module:
     
     get_int_var<native><public>(solActor:test_inheritance_object):int

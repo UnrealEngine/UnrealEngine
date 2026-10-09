@@ -5,7 +5,7 @@ using { /Verse.org/Native }
 
 @available{MinUploadedAtFNVersion := 4300}
 @doc("A listenable class that proxies to an inner implementation to prevent casting.")
-@cpp_name("verse::proxy_listenable(payload)")
+@cpp_name("verse::proxy_listenable")
 proxy_listenable<native><public>(payload:type) := class<internal>(listenable(payload)):
 
     @doc("The inner listenable object, not exposed to any user of this class to prevent casting.")

@@ -310,7 +310,7 @@ script_unit_test_lib<native> := class<castable>:
     SignatureTest05<native>(:string, :[]subtype(t2), :[]subtype(t) where t2:type, t:type):void
     SignatureTest06<native>(:string, :[]type):void
 
-@import_as("/*.UVInterfaceInterface")
+@import_as("/*.VInterfaceInterface")
 interface_interface<public> := interface:
     
     Method<public>(Value:int):int
