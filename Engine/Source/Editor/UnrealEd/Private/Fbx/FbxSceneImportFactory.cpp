@@ -8,6 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 #include "Misc/PackageName.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWindow.h"
@@ -2372,9 +2373,7 @@ UObject* UFbxSceneImportFactory::ImportANode(void* VoidFbxImporter, TArray<void*
 	}
 	else
 	{
-		Pkg->SetDirtyFlag(false);
-		Pkg->RemoveFromRoot();
-		Pkg->ConditionalBeginDestroy();
+		DiscardFailedImportPackage(Pkg);
 	}
 
 	// Destroy Fbx mesh to save memory.
@@ -2448,6 +2447,26 @@ UPackage *UFbxSceneImportFactory::CreatePackageForNode(FString PackageName, FStr
 
 	StaticMeshName = FPackageName::GetLongPackageAssetName(Pkg->GetOutermost()->GetName());
 	return Pkg;
+}
+
+void UFbxSceneImportFactory::DiscardFailedImportPackage(UPackage* Pkg)
+{
+	if (Pkg == nullptr)
+	{
+		return;
+	}
+	Pkg->SetDirtyFlag(false);
+	Pkg->RemoveFromRoot();
+	ForEachObjectWithPackage(Pkg, [](UObject* Object)
+	{
+		Object->ClearFlags(RF_Standalone | RF_Public);
+		Object->MarkAsGarbage();
+		return true;
+	});
+	//Free the package name right away so the failed package can't be found until the next GC
+	const FName TempPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/FailedFbxImport"));
+	Pkg->Rename(*TempPackageName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+	Pkg->MarkAsGarbage();
 }
 
 #undef LOCTEXT_NAMESPACE

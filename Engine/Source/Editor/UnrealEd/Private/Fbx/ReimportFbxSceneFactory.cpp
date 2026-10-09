@@ -1240,12 +1240,7 @@ EReimportResult::Type UReimportFbxSceneFactory::ImportStaticMesh(void* VoidFbxIm
 	}
 	if (NewObject == nullptr)
 	{
-		if (Pkg != nullptr)
-		{
-			Pkg->SetDirtyFlag(false);
-			Pkg->RemoveFromRoot();
-			Pkg->ConditionalBeginDestroy();
-		}
+		DiscardFailedImportPackage(Pkg);
 		return EReimportResult::Failed;
 	}
 	else

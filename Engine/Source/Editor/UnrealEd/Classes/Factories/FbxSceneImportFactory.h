@@ -438,6 +438,9 @@ protected:
 	/** Create a package for the specified node. Package will be the concatenation of UFbxSceneImportFactory::Path and Node->GetName(). */
 	UNREALED_API UPackage *CreatePackageForNode(FString PackageName, FString &StaticMeshName);
 
+	/** Discard a package created by CreatePackageForNode when the import failed. Its content is marked as garbage and the package is renamed so its name is freed immediately. */
+	static UNREALED_API void DiscardFailedImportPackage(UPackage* Pkg);
+
 	UNREALED_API bool SetStaticMeshComponentOverrideMaterial(class UStaticMeshComponent* StaticMeshComponent, TSharedPtr<FFbxNodeInfo> NodeInfo);
 
 	/** The path of the asset to import */
