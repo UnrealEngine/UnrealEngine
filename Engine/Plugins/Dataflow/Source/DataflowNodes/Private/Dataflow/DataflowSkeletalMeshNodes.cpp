@@ -5,6 +5,7 @@
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowEngine.h"
 #include "Dataflow/DataflowEngineTypes.h"
+#include "Dataflow/DataflowEngineUtil.h"
 #include "Logging/LogMacros.h"
 #include "UObject/UnrealTypePrivate.h"
 #include "Animation/Skeleton.h"
@@ -165,13 +166,15 @@ void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterf
 	{
 		// this method can be called on a different thread than the game thread 
 		// let's make sure the bon change broadcast happens on the game thread
+		// keep the object alive until the broadcast, as rebuilding the debug draw can release it in the meantime
 		Async(EAsyncExecution::TaskGraphMainTick,
-			[this, BoneNames]
+			[This = TRefCountPtr<FDataflowDebugDrawSkeletonObject>(this), BoneNames = MoveTemp(BoneNames)]
 			{
-				OnBoneSelectionChanged.Broadcast(BoneNames);
+				This->OnBoneSelectionChanged.Broadcast(BoneNames);
 			});
 	}
-	if(bBonesVisible)
+	const bool bDrawBones = SharedBonesVisible ? SharedBonesVisible->load(std::memory_order_relaxed) : bBonesVisible;
+	if(bDrawBones)
 	{
 		FSkelDebugDrawConfig DrawConfig;
 		DrawConfig.bUseMultiColorAsDefaultColor = true;
@@ -231,28 +234,6 @@ void FGetSkeletalMeshDataflowNode::SetAssetProperty(UObject* Asset)
 	}
 }
 
-#if WITH_EDITOR
-void FGetSkeletalMeshDataflowNode::DebugDraw(UE::Dataflow::FContext& Context,
-		IDataflowDebugDrawInterface& DataflowRenderingInterface,
-		const FDebugDrawParameters& DebugDrawParameters) const
-{
-	if(SkeletalMesh)
-	{
-		TRefCountPtr<IDataflowDebugDrawObject> SkeletonObject(MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
-			DataflowRenderingInterface.ModifyDataflowElements(), SkeletalMesh->GetRefSkeleton()));
-	
-		DataflowRenderingInterface.DrawObject(SkeletonObject);
-	}
-}
-
-bool FGetSkeletalMeshDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return true;// ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-#endif
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 void FGetSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	typedef TObjectPtr<const USkeleton> DataType;
@@ -286,28 +267,6 @@ void FGetSkeletonDataflowNode::SetAssetProperty(UObject* Asset)
 		Skeleton = SkeletonAsset;
 	}
 }
-
-#if WITH_EDITOR
-
-void FGetSkeletonDataflowNode::DebugDraw(UE::Dataflow::FContext& Context,
-		IDataflowDebugDrawInterface& DataflowRenderingInterface,
-		const FDebugDrawParameters& DebugDrawParameters) const
-{
-	if(Skeleton)
-	{
-		TRefCountPtr<IDataflowDebugDrawObject> SkeletonObject(MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
-			DataflowRenderingInterface.ModifyDataflowElements(), Skeleton->GetReferenceSkeleton()));
-	
-		DataflowRenderingInterface.DrawObject(SkeletonObject);
-	}
-}
-
-bool FGetSkeletonDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return true;//ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-#endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

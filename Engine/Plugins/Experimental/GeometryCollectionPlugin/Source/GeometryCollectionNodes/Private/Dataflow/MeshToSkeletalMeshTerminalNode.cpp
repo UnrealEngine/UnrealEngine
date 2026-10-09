@@ -19,15 +19,11 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "SkeletalMeshTypes.h"
 
-#include "Dataflow/DataflowDebugDrawInterface.h"
-#include "Dataflow/DataflowDebugDraw.h"
 #include "Dataflow/DataflowMesh.h"
 
 #if WITH_EDITOR
 #include "LODUtilities.h"
 #include "StaticToSkeletalMeshConverter.h"
-#include "Dataflow/DataflowRenderingViewMode.h"
-#include "Dataflow/DataflowSkeletalMeshNodes.h"
 #endif
 
 #include "DynamicMeshToSkeleton.h"
@@ -553,29 +549,6 @@ FMeshToSkeletalMeshTerminalNode::FMeshToSkeletalMeshTerminalNode(const UE::Dataf
 	RegisterOutputConnection(&SkeletonAsset);
 }
 
-#if WITH_EDITOR
-void FMeshToSkeletalMeshTerminalNode::DebugDraw(UE::Dataflow::FContext& Context,
-	IDataflowDebugDrawInterface& DataflowRenderingInterface,
-	const FDebugDrawParameters& DebugDrawParameters) const
-{
-	if (const FDataflowOutput* Output = FindOutput(&SkeletalMeshAsset))
-	{
-		if (const TObjectPtr<const USkeletalMesh> InSkeletalMeshAsset = Output->ReadValue(Context, SkeletalMeshAsset))
-		{
-			TRefCountPtr<IDataflowDebugDrawObject> SkeletonObject(MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
-				DataflowRenderingInterface.ModifyDataflowElements(), InSkeletalMeshAsset->GetRefSkeleton()));
-
-			DataflowRenderingInterface.DrawObject(SkeletonObject);
-		}
-	}
-}
-
-bool FMeshToSkeletalMeshTerminalNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-#endif
-
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FSkeletalMeshTerminalNode::FSkeletalMeshTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -902,30 +875,6 @@ void FMeshToSkeletalMeshTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset
 	SetOutputsOnFailure();
 #endif
 }
-
-#if WITH_EDITOR
-void FMeshToSkeletalMeshTerminalNode_v2::DebugDraw(UE::Dataflow::FContext& Context,
-	IDataflowDebugDrawInterface& DataflowRenderingInterface,
-	const FDebugDrawParameters& DebugDrawParameters) const
-{
-	if (const FDataflowOutput* Output = FindOutput(&SkeletalMeshAsset))
-	{
-		if (const TObjectPtr<const USkeletalMesh> InSkeletalMeshAsset = Output->ReadValue(Context, SkeletalMeshAsset))
-		{
-			TRefCountPtr<IDataflowDebugDrawObject> SkeletonObject(MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
-				DataflowRenderingInterface.ModifyDataflowElements(), InSkeletalMeshAsset->GetRefSkeleton()));
-
-			DataflowRenderingInterface.DrawObject(SkeletonObject);
-		}
-	}
-}
-
-bool FMeshToSkeletalMeshTerminalNode_v2::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-#endif
-
 
 #undef LOCTEXT_NAMESPACE
 

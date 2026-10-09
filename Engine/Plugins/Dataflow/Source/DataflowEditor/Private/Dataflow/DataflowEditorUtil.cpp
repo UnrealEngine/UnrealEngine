@@ -12,6 +12,7 @@
 #include "Dataflow/DataflowRenderingFactory.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "DataflowRendering/DataflowRenderableTypeInstance.h"
+#include "DataflowRendering/DataflowSkeletonOutputVisualizer.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
@@ -89,6 +90,12 @@ namespace UE::Dataflow::Private
 	{
 		return UE::Dataflow::InstanceUtils::GetTerminalNodeNameFromObject(InObject).ToString();
 	}
+	
+	bool DoesNodeNeedDebugDraw(FContext& Context, const FDataflowNode& Node, const IDataflowConstructionViewMode& ViewMode, const bool bCheckDebugDraw)
+	{
+		return bCheckDebugDraw &&
+			(Node.CanDebugDrawViewMode(ViewMode.GetName()) || FDataflowSkeletonOutputVisualizer::CanVisualize(Context, Node, ViewMode.GetName()));
+	}
 };
 
 
@@ -142,7 +149,7 @@ namespace UE::Dataflow
 				}
 
 				// check if the node needs debug draw
-				if (bCheckDebugDraw && DataflowNode->CanDebugDrawViewMode(ViewMode.GetName()))
+				if (Private::DoesNodeNeedDebugDraw(*Context, *DataflowNode, ViewMode, bCheckDebugDraw))
 				{
 					return true;
 				}
@@ -175,7 +182,8 @@ namespace UE::Dataflow
 						}
 					}
 				}
-				if (bCheckDebugDraw && NodeTarget->CanDebugDrawViewMode(ViewMode.GetName()))
+				
+				if (Private::DoesNodeNeedDebugDraw(*Context, *NodeTarget, ViewMode, bCheckDebugDraw))
 				{
 					return true;
 				}

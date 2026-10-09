@@ -16,6 +16,7 @@
 #include "Dataflow/DataflowSkeletalMeshAttachment.h"
 #include "Dataflow/DebugDrawText3dVisualization.h"
 #include "Dataflow/MeshStatsConstructionVisualization.h"
+#include "Dataflow/SkeletonConstructionVisualization.h"
 #include "Dataflow/ScalarVertexPropertyGroupCustomization.h"
 #include "Dataflow/DataflowAnyTypeCustomization.h"
 #include "Dataflow/DataflowToolRegistry.h"
@@ -350,6 +351,7 @@ void FDataflowEditorModule::StartupModule()
 	UE::Dataflow::FDataflowConstructionVisualizationRegistry& ConstructionVisualizationRegistry = UE::Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance();
 	ConstructionVisualizationRegistry.RegisterVisualization(MakeUnique<UE::Dataflow::FMeshStatsConstructionVisualization>());
 	ConstructionVisualizationRegistry.RegisterVisualization(MakeUnique<UE::Dataflow::FDebugDrawText3dVisualization>());
+	ConstructionVisualizationRegistry.RegisterVisualization(MakeUnique<UE::Dataflow::FSkeletonConstructionVisualization>());
 
 	FDataflowEditorCommands::Register();
 
@@ -472,6 +474,7 @@ void FDataflowEditorModule::ShutdownModule()
 	UE::Dataflow::FDataflowConstructionVisualizationRegistry& ConstructionVisualizationRegistry = UE::Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance();
 	ConstructionVisualizationRegistry.DeregisterVisualization(UE::Dataflow::FMeshStatsConstructionVisualization::Name);
 	ConstructionVisualizationRegistry.DeregisterVisualization(UE::Dataflow::FDebugDrawText3dVisualization::Name);
+	ConstructionVisualizationRegistry.DeregisterVisualization(UE::Dataflow::FSkeletonConstructionVisualization::Name);
 
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{

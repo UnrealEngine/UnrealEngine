@@ -36,6 +36,7 @@
 #include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "Dataflow/DataflowSceneProfileIndexStorage.h"
+#include "DataflowRendering/DataflowSkeletonOutputVisualizer.h"
 #include "Dataflow/DataflowSimulationScene.h"
 #include "Dataflow/DataflowSimulationVisualization.h"
 #include "Dataflow/DataflowSchema.h"
@@ -64,6 +65,7 @@
 #include "ISkeletonTree.h"
 #include "ISceneOutliner.h"
 #include "IStructureDetailsView.h"
+#include "Misc/EnumClassFlags.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Selection.h"
@@ -152,6 +154,58 @@ namespace UE::Dataflow::Private
 		return MakeUnique<FDataflowDebugDraw>(SceneProxy, DataflowScene->ModifySceneElements());
 	}
 
+	enum class EDebugDrawType
+	{
+		None = 0,
+		NodeDebugDraw = 1 << 0,
+		SkeletonOutputs = 1 << 1
+	};
+	ENUM_CLASS_FLAGS(EDebugDrawType);
+	
+	void DrawNodeDebug(FContext& Context, const FDataflowNode& Node, const FName ViewMode, const bool bNodeIsSelected, const bool bNodeIsPinned,
+		IDataflowDebugDrawInterface& DebugDrawInterface)
+	{
+		const EDebugDrawType DebugDrawType = [&Context, &Node, &ViewMode]()
+		{
+			 EDebugDrawType DebugDraw = EDebugDrawType::None;
+			
+			if (Node.CanDebugDrawViewMode(ViewMode))
+			{
+				EnumAddFlags(DebugDraw, EDebugDrawType::NodeDebugDraw);
+			}
+
+			if (FDataflowSkeletonOutputVisualizer::CanVisualize(Context, Node, ViewMode))
+			{
+				EnumAddFlags(DebugDraw, EDebugDrawType::SkeletonOutputs);
+			}
+
+			return DebugDraw;
+		}();
+		
+		if (DebugDrawType == EDebugDrawType::None)
+		{
+			return;
+		}
+
+		DebugDrawInterface.ResetAllState();
+
+		const FDataflowNode::FDebugDrawParameters DebugDrawParameters({
+			.bNodeIsSelected = bNodeIsSelected,
+			.bNodeIsPinned = bNodeIsPinned,
+			.CurrentViewMode = ViewMode
+		});
+
+		if (EnumHasAnyFlags(DebugDrawType, EDebugDrawType::NodeDebugDraw))
+		{
+			Node.DebugDraw(Context, DebugDrawInterface, DebugDrawParameters);	
+		}
+		
+		if (EnumHasAnyFlags(DebugDrawType, EDebugDrawType::SkeletonOutputs))
+		{
+			FDataflowSkeletonOutputVisualizer::Draw(Context, Node, DebugDrawInterface);	
+		}
+	}
+
 	/** Update the debug draw component from the selected/pinned nodes matching the NodeType */
 	template<typename NodeType>
 	void UpdateDebugDrawComponent(const TObjectPtr<UDataflowBaseContent>& EditorContent,
@@ -189,16 +243,9 @@ namespace UE::Dataflow::Private
 				{
 					if(SelectedDataflowNode->IsA(NodeType::StaticType()))
 					{
-						if (SelectedDataflowNode->CanDebugDrawViewMode(CurrentViewMode))
-						{
-							DebugDrawObject->ResetAllState();
-
-							FDataflowNode::FDebugDrawParameters DebugDrawParameters;
-							DebugDrawParameters.bNodeIsSelected = true;
-							DebugDrawParameters.bNodeIsPinned = false;
-							DebugDrawParameters.CurrentViewMode = CurrentViewMode;
-							SelectedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
-						}
+						constexpr bool bNodeIsSelected = true;
+						constexpr bool bNodeIsPinned = false;
+						DrawNodeDebug(*DataflowContext, *SelectedDataflowNode, CurrentViewMode, bNodeIsSelected, bNodeIsPinned, *DebugDrawObject);
 					}
 				}
 			}
@@ -211,16 +258,9 @@ namespace UE::Dataflow::Private
 					{
 						if (PinnedDataflowNode->IsA(NodeType::StaticType()))
 						{
-							if (PinnedDataflowNode->CanDebugDrawViewMode(CurrentViewMode))
-							{
-								DebugDrawObject->ResetAllState();
-
-								FDataflowNode::FDebugDrawParameters DebugDrawParameters;
-								DebugDrawParameters.bNodeIsSelected = false;
-								DebugDrawParameters.bNodeIsPinned = true;
-								DebugDrawParameters.CurrentViewMode = CurrentViewMode;
-								PinnedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
-							}
+							constexpr bool bNodeIsSelected = false;
+							constexpr bool bNodeIsPinned = true;
+							DrawNodeDebug(*DataflowContext, *PinnedDataflowNode, CurrentViewMode, bNodeIsSelected, bNodeIsPinned, *DebugDrawObject);
 						}
 					}
 				}

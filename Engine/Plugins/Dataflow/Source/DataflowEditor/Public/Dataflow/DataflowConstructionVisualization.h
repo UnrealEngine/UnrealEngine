@@ -10,6 +10,7 @@ class FPrimitiveDrawInterface;
 class FSceneView;
 class FCanvas;
 class FMenuBuilder;
+class FUICommandList;
 class FDataflowConstructionScene;
 class FDataflowConstructionViewportClient;
 
@@ -23,6 +24,7 @@ namespace UE::Dataflow
 
 		virtual FName GetName() const = 0;
 		virtual void ExtendViewportShowMenu(const TSharedPtr<FDataflowConstructionViewportClient>& ViewportClient, FMenuBuilder& MenuBuilder) {};
+		virtual void BindCommands(const TSharedPtr<FDataflowConstructionViewportClient>& ViewportClient, FUICommandList& CommandList) {};
 		virtual void Draw(const FDataflowConstructionScene* ConstructionScene, FPrimitiveDrawInterface* PDI, const FSceneView* View = nullptr) {};
 		virtual void DrawCanvas(const FDataflowConstructionScene* ConstructionScene, FCanvas* Canvas, const FSceneView* SceneView) {};
 	};

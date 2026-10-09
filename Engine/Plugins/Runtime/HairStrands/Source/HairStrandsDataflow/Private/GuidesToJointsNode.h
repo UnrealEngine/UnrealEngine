@@ -81,7 +81,7 @@ private:
 	bool bCopyGeometryFromBaseSkeletalMesh = false;
 
 	/** Created Skeletal Mesh */
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DataflowSkipVisualization))
 	TObjectPtr<USkeletalMesh> SkeletalMeshAsset = nullptr;
 
 	/** Created Skeleton */

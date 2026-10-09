@@ -73,9 +73,18 @@ void SDataflowConstructionViewport::BuildVisualizationMenu(FToolMenuSection& Men
 					{
 						if (const TSharedPtr<FDataflowConstructionViewportClient> DataflowClient = Viewport->GetDataflowClient())
 						{
+							const TSharedPtr<FUICommandList> ViewportCommandList = Viewport->GetCommandList();
+							if (ViewportCommandList)
+							{
+								Menu.PushCommandList(ViewportCommandList.ToSharedRef());
+							}
 							for (const TPair<FName, TUniquePtr<UE::Dataflow::IDataflowConstructionVisualization>>& Visualization : UE::Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance().GetVisualizations())
 							{
 								Visualization.Value->ExtendViewportShowMenu(DataflowClient, Menu);
+							}
+							if (ViewportCommandList)
+							{
+								Menu.PopCommandList();
 							}
 						}
 					}
@@ -230,6 +239,14 @@ UDataflowEditorMode* SDataflowConstructionViewport::GetEdMode() const
 void SDataflowConstructionViewport::BindCommands()
 {
 	SAssetEditorViewport::BindCommands();
+
+	if (DataflowClient)
+	{
+		for (const auto&[Name, Visualization] : UE::Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance().GetVisualizations())
+		{
+			Visualization->BindCommands(DataflowClient, *CommandList);
+		}
+	}
 
 	const FDataflowEditorCommandsImpl& CommandInfos = FDataflowEditorCommands::Get();
 

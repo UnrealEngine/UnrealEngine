@@ -48,17 +48,12 @@ private:
 	TObjectPtr<USkeletalMesh> SkeletalMeshAsset = nullptr;
 
 	/** Created Skeleton */
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DataflowSkipVisualization))
 	TObjectPtr<USkeleton> SkeletonAsset = nullptr;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
 	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
-
-#if WITH_EDITOR
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-#endif 
 
 public:
 	FMeshToSkeletalMeshTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -93,17 +88,12 @@ private:
 	TObjectPtr<USkeletalMesh> SkeletalMeshAsset = nullptr;
 
 	/** Created Skeleton */
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DataflowSkipVisualization))
 	TObjectPtr<USkeleton> SkeletonAsset = nullptr;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
 	virtual UClass* GetAssetClass() const override;
 	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
-
-#if WITH_EDITOR
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-#endif
 
 public:
 	FMeshToSkeletalMeshTerminalNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());

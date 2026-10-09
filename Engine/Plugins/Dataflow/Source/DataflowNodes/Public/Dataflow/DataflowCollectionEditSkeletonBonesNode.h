@@ -23,7 +23,7 @@ public:
 
 	UE_API FDataflowCollectionEditSkeletonBonesNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
-	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
+	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowSkipVisualization))
 	FManagedArrayCollection Collection;
 	
 	/** Target group in which the attributes are stored */
@@ -31,7 +31,7 @@ public:
 	FScalarVertexPropertyGroup VertexGroup;
 
 	/** Skeleton to be edited */
-	UPROPERTY(EditAnywhere, Category = "Skeleton Binding", Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Skeleton"))
+	UPROPERTY(EditAnywhere, Category = "Skeleton Binding", Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Skeleton", DataflowSkipVisualization))
 	TObjectPtr<USkeleton> Skeleton = nullptr;
 
 	/** Skeleton used to store the tool result */

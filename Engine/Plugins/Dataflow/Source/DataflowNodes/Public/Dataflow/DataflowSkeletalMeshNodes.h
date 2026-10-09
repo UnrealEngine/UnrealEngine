@@ -8,6 +8,9 @@
 #include "Dataflow/DataflowDebugDrawComponent.h"
 #include "Dataflow/DataflowDebugDrawObject.h"
 #include "Dataflow/DataflowEngine.h"
+#include "Templates/SharedPointer.h"
+
+#include <atomic>
 
 #include "DataflowSkeletalMeshNodes.generated.h"
 
@@ -26,6 +29,11 @@ struct FDataflowDebugDrawSkeletonObject : public FDataflowDebugDrawBaseObject
 {
 	FDataflowDebugDrawSkeletonObject(IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements, const FReferenceSkeleton& InReferenceSkeleton, const bool bBonesVisible = true) :
 		FDataflowDebugDrawBaseObject(InDataflowElements), ReferenceSkeleton(InReferenceSkeleton), bBonesVisible(bBonesVisible)
+	{}
+
+	/** The bones visibility is read from InBonesVisible when drawing, so it can change without rebuilding the object */
+	FDataflowDebugDrawSkeletonObject(IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements, const FReferenceSkeleton& InReferenceSkeleton, const TSharedRef<const std::atomic<bool>>& InBonesVisible) :
+		FDataflowDebugDrawBaseObject(InDataflowElements), ReferenceSkeleton(InReferenceSkeleton), SharedBonesVisible(InBonesVisible)
 	{}
 
 	/** Populate dataflow elements */
@@ -57,6 +65,9 @@ private :
 
 	/** Boolean to make the bones visible or not */
 	bool bBonesVisible = true;
+
+	/** Bones visibility shared with the editor and read on the render thread, overrides bBonesVisible when set */
+	TSharedPtr<const std::atomic<bool>> SharedBonesVisible;
 };
 
 USTRUCT()
@@ -84,14 +95,6 @@ public:
 private:
 	UE_API virtual bool SupportsAssetProperty(UObject* Asset) const override;
 	UE_API virtual void SetAssetProperty(UObject* Asset) override;
-	
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override { return true; }
-	UE_API virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	UE_API virtual void DebugDraw(UE::Dataflow::FContext& Context,
-		IDataflowDebugDrawInterface& DataflowRenderingInterface,
-		const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 };
 
 USTRUCT()
@@ -119,14 +122,6 @@ public:
 private:
 	UE_API virtual bool SupportsAssetProperty(UObject* Asset) const override;
 	UE_API virtual void SetAssetProperty(UObject* Asset) override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override { return true; }
-	UE_API virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	UE_API virtual void DebugDraw(UE::Dataflow::FContext& Context,
-		IDataflowDebugDrawInterface& DataflowRenderingInterface,
-		const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
 };
 
 

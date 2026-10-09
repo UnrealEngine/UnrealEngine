@@ -76,7 +76,7 @@ struct TStructOpsTypeTraits<FDataflowVertexSkinWeightData> : public TStructOpsTy
 
 /** 
 * Edit skin weights vertex properties.
-* This node will open the Dataflow Edit Skin Weight tool for interactive painting and correction of the skin weights of teh collection
+* This node will open the Dataflow Edit Skin Weight tool for interactive painting and correction of the skin weights of the collection
 */
 USTRUCT(Meta = (Experimental,DataflowCollection))
 struct FDataflowCollectionEditSkinWeightsNode : public FDataflowPrimitiveNode
@@ -88,7 +88,7 @@ public:
 
 	UE_API FDataflowCollectionEditSkinWeightsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
-	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
+	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowSkipVisualization))
 	FManagedArrayCollection Collection;
 
 	/** The full name of the attribute in the VertexGroup to use as bone indices data */

@@ -3,17 +3,11 @@
 #include "Dataflow/GeometryCollectionSkeletalMeshToCollectionNode.h"
 
 #include "Animation/Skeleton.h"
-#include "Dataflow/DataflowDebugDrawInterface.h"
 #include "Dataflow/DataflowElement.h"
-#include "Dataflow/DataflowSkeletalMeshNodes.h"
 #include "Engine/SkeletalMesh.h"
 #include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
 #include "GeometryCollection/GeometryCollectionEngineConversion.h"
 #include "Materials/MaterialInterface.h"
-
-#if WITH_EDITOR
-#include "Dataflow/DataflowRenderingViewMode.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionSkeletalMeshToCollectionNode)
 
@@ -45,7 +39,7 @@ FCollectionToSkeletalMeshDataflowNode::FCollectionToSkeletalMeshDataflowNode(con
 
 void FCollectionToSkeletalMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-if (Out->IsA(&SkeletalMesh) || Out->IsA(&Skeleton))
+	if (Out->IsA(&SkeletalMesh) || Out->IsA(&Skeleton))
 	{
 		USkeletalMesh* OutSkeletalMesh = NewObject<USkeletalMesh>();
 		USkeleton* OutSkeleton = NewObject<USkeleton>();
@@ -70,27 +64,3 @@ if (Out->IsA(&SkeletalMesh) || Out->IsA(&Skeleton))
 	}
 }
 
-#if WITH_EDITOR
-void FCollectionToSkeletalMeshDataflowNode::DebugDraw(UE::Dataflow::FContext& Context,
-	IDataflowDebugDrawInterface& DataflowRenderingInterface,
-	const FDebugDrawParameters& DebugDrawParameters) const
-{
-	if (const FDataflowOutput* Output = FindOutput(&SkeletalMesh))
-	{
-		if (TObjectPtr<const USkeletalMesh> InSkeletalMesh = Output->ReadValue(Context, SkeletalMesh))
-		{
-			TRefCountPtr<IDataflowDebugDrawObject> SkeletonObject(
-				MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
-					DataflowRenderingInterface.ModifyDataflowElements(), InSkeletalMesh->GetRefSkeleton()
-				));
-
-			DataflowRenderingInterface.DrawObject(SkeletonObject);
-		}
-	}
-}
-
-bool FCollectionToSkeletalMeshDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-#endif

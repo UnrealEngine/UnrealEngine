@@ -90,6 +90,7 @@ public:
 	TSharedPtr<FUICommandInfo> ConvertToEmbeddedDataflow;
 	TSharedPtr<FUICommandInfo> ConvertToExternalDataflow;
 	TSharedPtr<FUICommandInfo> ToggleDataflowEditingLock;
+	TSharedPtr<FUICommandInfo> ToggleBonesVisibility;
 
 	TMap<FName, TSharedPtr<FUICommandInfo>> SetConstructionViewModeCommands;
 	TMap<FName, TSharedPtr<FUICommandInfo>> ToolPaletteCommands;

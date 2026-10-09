@@ -59,15 +59,10 @@ private:
 	UPROPERTY(meta = (DataflowOutput))
 	TObjectPtr<const USkeletalMesh> SkeletalMesh = nullptr;
 
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DataflowSkipVisualization))
 	TObjectPtr<const USkeleton> Skeleton = nullptr;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-#endif 
 
 public:
 	FCollectionToSkeletalMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
