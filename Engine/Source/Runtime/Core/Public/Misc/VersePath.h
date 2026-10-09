@@ -101,9 +101,9 @@ struct FWeakVersePath
 	[[nodiscard]]
 	CORE_API FUtf8StringView GetElementID() const;
 
-	static constexpr uint32 InvalidIndex = ~uint32(0);
-	uint32 Index;
-	uint32 Generation;
+	static constexpr uint32 InvalidIndex = 0x00FF'FFFFu;
+	uint32 Index : 24;
+	uint32 Generation : 8;
 };
 
 inline constexpr FWeakVersePath InvalidVersePathHandle { FWeakVersePath::InvalidIndex };
@@ -370,7 +370,7 @@ struct FPathRecord
 	int32 Length = 0;
 	FWeakVersePath Parent = InvalidVersePathHandle;
 	FWeakVersePath Nested = InvalidVersePathHandle;
-	FUtf8StringView TerminalElement {};
+	const FUtf8String* TerminalElement = nullptr;
 };
 
 /**

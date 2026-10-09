@@ -7,6 +7,8 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/PagedArray.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Hash/Fnv.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/Guid.h"
@@ -23,6 +25,16 @@
 #include <type_traits>
 
 DEFINE_LOG_CATEGORY(LogVersePathTable);
+LLM_DEFINE_STATIC_TAG(VersePathTable);
+
+static void DumpVersePathTableStats();
+static FAutoConsoleCommand StaticVersePathTableDumpStats(
+	TEXT("VersePathTable.DumpStats"),
+	TEXT("Dumps stats about paths in the Verse Path Table.\n"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			DumpVersePathTableStats();
+		}));
 
 using namespace UE::Core;
 
@@ -856,11 +868,29 @@ static inline uint32 IncrChecked(std::atomic<uint32>& RefCount)
 	return NewCount;
 }
 
+static inline uint32 MaxUint32(uint32 X, uint32 Y) { return (X < Y) ? Y : X; }
+static inline uint32 MedianUint32(TArrayView<uint32> Sorted)
+{
+	if (Sorted.Num() % 2)
+	{
+		return Sorted[Sorted.Num() / 2];
+	}
+	else if (!Sorted.IsEmpty())
+	{
+		uint32 Lo = Sorted[Sorted.Num() / 2 - 1], Hi = Sorted[Sorted.Num() / 2];
+		return Lo + (Hi - Lo + 1) / 2;
+	}
+	else
+	{
+		return 0;
+	}
+}
+
 class FPathStringTable
 {
 public:
 	[[nodiscard]]
-	FUtf8StringView AddRef(FUtf8StringView String)
+	const FUtf8String& AddRef(FUtf8StringView String)
 	{
 		const auto Hash = FKeyFuncs::GetKeyHash(String);
 		FSetElementId Id = Map.FindIdByHash(Hash, String);
@@ -891,6 +921,67 @@ public:
 				FreeList.Push(Record);
 			}
 		}
+	}
+
+	struct FHeapStats
+	{
+		SIZE_T Map;
+		SIZE_T StringRecords;
+		SIZE_T FreeList;
+		SIZE_T StringData;
+	};
+
+	struct FStats
+	{
+		uint32 NumStrings;
+		uint32 CumulativeStringLength;
+		uint32 MaxStringLength;
+		uint32 MedianStringLength;
+		uint32 CumulativeReferences;
+		uint32 MaxReferences;
+		uint32 MedianReferences;
+	};
+
+	FHeapStats GetHeapStats() const
+	{
+		FHeapStats Heap {};
+		Heap.Map = Map.GetAllocatedSize();
+		Heap.StringRecords = StringData.GetAllocatedSize();
+		Heap.FreeList = FreeList.GetAllocatedSize();
+		for (const FStringDataRecord& Record : StringData)
+		{
+			Heap.StringData += Record.StringStorage.GetAllocatedSize();
+		}
+		return Heap;
+	}
+
+	FStats GetStats() const
+	{
+		FStats Stats {};
+		Stats.NumStrings = Map.Num();
+
+		TArray<uint32> Work;
+		Work.Reserve(Stats.NumStrings);
+		for (const auto& [K, V] : Map)
+		{
+			Stats.CumulativeStringLength += K.Len();
+			Stats.MaxStringLength = MaxUint32(Stats.MaxStringLength, K.Len());
+			Work.Push(K.Len());
+		}
+		Work.Sort();
+		Stats.MedianStringLength = MedianUint32(Work);
+
+		Work.Reset();
+		for (const auto& [K, V] : Map)
+		{
+			Stats.CumulativeReferences += V->RefCount;
+			Stats.MaxReferences = MaxUint32(Stats.MaxReferences, V->RefCount);
+			Work.Push(V->RefCount);
+		}
+		Work.Sort();
+		Stats.MedianReferences = MedianUint32(Work);
+
+		return Stats;
 	}
 
 private:
@@ -941,6 +1032,7 @@ class FVersePathTable
 public:
 	FVersePathTable()
 	{
+		LLM_SCOPE_BYTAG(VersePathTable);
 		FPathRecord& GlobalRootRecord = FindOrAddRecord(InvalidVersePathHandle, InvalidVersePathHandle, u8"");
 		check(GlobalRootRecord.Handle == GlobalVersePathRootHandle);
 		GlobalRootRecord.RefCount.fetch_add(1, std::memory_order_relaxed);
@@ -949,6 +1041,7 @@ public:
 	[[nodiscard]]
 	FWeakVersePath AddRef(FUtf8StringView Path)
 	{
+		LLM_SCOPE_BYTAG(VersePathTable);
 		Parse::FParser Parser;
 		if (Parse::TExpected<Parse::FPath*> Parsed = Parser.ParsePath(Path))
 		{
@@ -973,6 +1066,7 @@ public:
 	[[nodiscard]]
 	FWeakVersePath AddRef(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
 	{
+		LLM_SCOPE_BYTAG(VersePathTable);
 		if (ValidatePathComponents(Parent, Nested, TerminalElement))
 		{
 			FUtf8StringView ElementID = TerminalElement;
@@ -1002,6 +1096,7 @@ public:
 	[[nodiscard]]
 	FWeakVersePath AddRef(FWeakVersePath Handle)
 	{
+		LLM_SCOPE_BYTAG(VersePathTable);
 		if (Handle)
 		{
 			FReadScopeLock ReadLock(Lock);
@@ -1101,7 +1196,7 @@ public:
 			FReadScopeLock ReadLock(Lock);
 			if (const FPathRecord* Record = GetRecord(Handle))
 			{
-				return Record->TerminalElement;
+				return *Record->TerminalElement;
 			}
 		}
 		return {};
@@ -1147,7 +1242,7 @@ public:
 					const int32 ParentIndex = AddPath(Table, PathRecord->Parent);
 					const FWeakVersePath NestedPath = PathRecord->Nested;
 					const int32 NestedIndex = NestedPath ? AddPath(Table, NestedPath) : -1;
-					const FRange ElementID = AddString(PathRecord->TerminalElement);
+					const FRange ElementID = AddString(*PathRecord->TerminalElement);
 					const FMapEntry Entry = { HierarchyMap.Num(), { ParentIndex, NestedIndex, ElementID } };
 					return HierarchyMap.AddByHash(Hash, Path, Entry).Index;
 				}
@@ -1219,6 +1314,8 @@ public:
 		{
 			return Result;
 		}
+
+		LLM_SCOPE_BYTAG(VersePathTable);
 
 		// We could take certain shortcuts for blob data that results from BuildBlob, which I call "conformant data." However, a corrupt, arbitrary,
 		// or even maliciously constructed blob should not crash the engine or, worse, create an inconsitent state in the path table. Some of the
@@ -1302,6 +1399,100 @@ public:
 		return Result;
 	}
 
+	struct FHeapStats
+	{
+		SIZE_T PathTable;
+		SIZE_T FreeList;
+		SIZE_T PathMap;
+		FPathStringTable::FHeapStats StringTable;
+	};
+
+	struct FStats
+	{
+		uint32 NumPaths;
+		uint32 CumulativePathLength;
+		uint32 MaxPathLength;
+		uint32 MedianPathLength;
+		uint32 CumulativePathDepth;
+		uint32 MaxPathDepth;
+		uint32 MedianPathDepth;
+		uint32 CumulativeReferences;
+		uint32 MaxReferences;
+		uint32 MedianReferences;
+		uint32 CumulativeInternalReferences;
+		FPathStringTable::FStats StringTable;
+	};
+
+	FHeapStats GetHeapStats() const
+	{
+		FHeapStats Heap {};
+		const FReadScopeLock ReadLock(Lock);
+		Heap.PathTable = PathTable.GetAllocatedSize();
+		Heap.FreeList = FreeList.GetAllocatedSize();
+		Heap.PathMap = PathMap.GetAllocatedSize();
+		Heap.StringTable = StringTable.GetHeapStats();
+		return Heap;
+	}
+
+	FStats GetStats() const
+	{
+		const auto GetDepth = [this](const FPathRecord* Record)
+			{
+				uint32 Depth = 0;
+				while ((Record = GetRecord(Record->Parent)))
+				{
+					++Depth;
+				}
+				return Depth;
+			};
+
+		FStats Stats {};
+		const FReadScopeLock ReadLock(Lock);
+		Stats.NumPaths = PathMap.Num();
+
+		TArray<uint32> Work;
+		Work.Reserve(Stats.NumPaths);
+		for (const auto& [K, V] : PathMap)
+		{
+			const uint32 Length = GetRecord(V)->Length;
+			Stats.CumulativePathLength += Length;
+			Stats.MaxPathLength = MaxUint32(Stats.MaxPathLength, Length);
+			Work.Push(Length);
+		}
+		Work.Sort();
+		Stats.MedianPathLength = MedianUint32(Work);
+
+		Work.Reset();
+		for (const auto& [K, V] : PathMap)
+		{
+			const uint32 Depth = GetDepth(GetRecord(V));
+			Stats.CumulativePathDepth += Depth;
+			Stats.MaxPathDepth = MaxUint32(Stats.MaxPathDepth, Depth);
+			Work.Push(Depth);
+		}
+		Work.Sort();
+		Stats.MedianPathDepth = MedianUint32(Work);
+
+		Work.Reset();
+		Stats.CumulativeInternalReferences = 1; // hardcoded reference to global root
+		for (const auto& [K, V] : PathMap)
+		{
+			const FPathRecord* const Record = GetRecord(V);
+			const uint32 RefCount = Record->RefCount.load(std::memory_order_relaxed);
+			Stats.CumulativeReferences += RefCount;
+			Stats.MaxReferences = MaxUint32(Stats.MaxReferences, RefCount);
+			Work.Push(RefCount);
+			Stats.CumulativeInternalReferences += !!Record->Parent + !!Record->Nested;
+		}
+		Work.Sort();
+		Stats.MedianReferences = MedianUint32(Work);
+
+		Work.Empty();
+		Stats.StringTable = StringTable.GetStats();
+
+		return Stats;
+	}
+
 private:
 	[[nodiscard]]
 	static bool CheckElementFormat(FWeakVersePath Parent, FUtf8StringView ElementID)
@@ -1368,6 +1559,7 @@ private:
 		FWeakVersePath Handle;
 		if (FreeList.IsEmpty())
 		{
+			check(uint32(PathTable.Num()) < InvalidVersePathHandle.Index);
 			Handle = { uint32(PathTable.Num()), 0 };
 			FPathRecord& Record = PathTable.Emplace_GetRef();
 			Record.Handle = Handle;
@@ -1405,9 +1597,9 @@ private:
 		{
 			if (FPathRecord* Record = GetRecord(Iterator.Value()))
 			{
-				if (Record->Parent == Parent &&
-					Record->Nested == Nested &&
-					Record->TerminalElement.Equals(TerminalElement, ESearchCase::CaseSensitive))
+				if (Parent == Record->Parent &&
+					Nested == Record->Nested &&
+					TerminalElement.Equals(*Record->TerminalElement, ESearchCase::CaseSensitive))
 				{
 					return Record;
 				}
@@ -1442,7 +1634,7 @@ private:
 		Record.Length = TerminalElement.Len() + (Parent ? 0 : 1); // +1 for root elements' terminal "/" (special case)
 		Record.Parent = Parent;
 		Record.Nested = Nested;
-		Record.TerminalElement = StringTable.AddRef(TerminalElement);
+		Record.TerminalElement = &StringTable.AddRef(TerminalElement);
 		if (ParentRecord)
 		{
 			IncrChecked(ParentRecord->RefCount);
@@ -1542,8 +1734,11 @@ private:
 
 				FPathRecord Tmp {};
 				Swap(*Record, Tmp);
-				FreeList.Add({ Tmp.Handle.Index, Tmp.Handle.Generation + 1 });
-				StringTable.Release(Tmp.TerminalElement);
+				FreeList.Add({ Tmp.Handle.Index, Tmp.Handle.Generation + 1u });
+				if (ensure(Tmp.TerminalElement))
+				{
+					StringTable.Release(*Tmp.TerminalElement);
+				}
 				ReleaseInternal(Tmp.Parent);
 				ReleaseInternal(Tmp.Nested);
 			}
@@ -1578,7 +1773,7 @@ private:
 			ToStringInternal(*Nested, Builder);
 			Builder.Append(u8":)");
 		}
-		Builder.Append(Record.TerminalElement);
+		Builder.Append(*Record.TerminalElement);
 		return Builder;
 	}
 
@@ -1653,6 +1848,64 @@ namespace UE::Core::Private
 {
 // Defined out-of-line so that merely constructing FVersePathTableDebugVisualizer in another module (through UE_VISUALIZERS_HELPERS) emits FPathRecord's debug info there.
 FVersePathTableDebugVisualizer::FVersePathTableDebugVisualizer(FClangKeepDebugInfo) {}
+}
+
+static void DumpVersePathTableStats()
+{
+	const auto LogSize = [](FAnsiStringView Desc, SIZE_T Size)
+		{
+			FAnsiStringView Unit = "B";
+			double SizeF = double(Size);
+			if (Size >= (1u << 20))
+			{
+				SizeF /= (1024.0 * 1024.0);
+				Unit = "MiB";
+			}
+			else if (Size >= (1u << 10))
+			{
+				SizeF /= 1024.0;
+				Unit = "KiB";
+			}
+			UE_LOGFMT(LogVersePathTable, Log, "{Desc}{SizeF}{Unit}", Desc, SizeF, Unit);
+		};
+
+	using FVersePathTable = UE::Core::Private::FVersePathTable;
+	const FVersePathTable& PathTable = GetGlobalVersePathTable();
+	const FVersePathTable::FHeapStats HeapStats = PathTable.GetHeapStats();
+	const FVersePathTable::FStats Stats = PathTable.GetStats();
+
+	const double AveragePathLength = Stats.CumulativePathLength * 1.0 / Stats.NumPaths;
+	const double AveragePathDepth = Stats.CumulativePathDepth * 1.0 / Stats.NumPaths;
+	const double AveragePathRefCount = Stats.CumulativeReferences * 1.0 / Stats.NumPaths;
+	const uint32 ExternalPathRefCount = Stats.CumulativeReferences - Stats.CumulativeInternalReferences;
+	const double AverageStringLength = Stats.StringTable.CumulativeStringLength * 1.0 / Stats.StringTable.NumStrings;
+	const double AverageStringRefCount = Stats.StringTable.CumulativeReferences * 1.0 / Stats.StringTable.NumStrings;
+
+	const SIZE_T DataStructureSize = HeapStats.PathTable + HeapStats.PathMap + HeapStats.FreeList
+		+ HeapStats.StringTable.Map + HeapStats.StringTable.StringRecords + HeapStats.StringTable.FreeList;
+	const SIZE_T StringDataSize = HeapStats.StringTable.StringData;
+
+	UE_LOGFMT(LogVersePathTable, Log, "Verse Path Table Stats");
+	UE_LOGFMT(LogVersePathTable, Log, "  Known Paths: {NumPaths}", Stats.NumPaths);
+	UE_LOGFMT(LogVersePathTable, Log, "  Average Path Length: {Length}", AveragePathLength);
+	UE_LOGFMT(LogVersePathTable, Log, "  Maximum Path Length: {Length}", Stats.MaxPathLength);
+	UE_LOGFMT(LogVersePathTable, Log, "  Median Path Length:  {Length}", Stats.MedianPathLength);
+	UE_LOGFMT(LogVersePathTable, Log, "  Average Path Depth: {Depth}", AveragePathDepth);
+	UE_LOGFMT(LogVersePathTable, Log, "  Maximum Path Depth: {Depth}", Stats.MaxPathDepth);
+	UE_LOGFMT(LogVersePathTable, Log, "  Median Path Depth:  {Depth}", Stats.MedianPathDepth);
+	UE_LOGFMT(LogVersePathTable, Log, "  Average Ref Count: {RefCount}", AveragePathRefCount);
+	UE_LOGFMT(LogVersePathTable, Log, "  Maximum Ref Count: {RefCount}", Stats.MaxReferences);
+	UE_LOGFMT(LogVersePathTable, Log, "  Median Ref Count:  {RefCount}", Stats.MedianReferences);
+	UE_LOGFMT(LogVersePathTable, Log, "  External Ref Count: {RefCount}", ExternalPathRefCount);
+	UE_LOGFMT(LogVersePathTable, Log, "  Unique Path Segments: {NumStrings}", Stats.StringTable.NumStrings);
+	UE_LOGFMT(LogVersePathTable, Log, "  Average Path Segment Length: {Length}", AverageStringLength);
+	UE_LOGFMT(LogVersePathTable, Log, "  Maximum Path Segment Length: {Length}", Stats.StringTable.MaxStringLength);
+	UE_LOGFMT(LogVersePathTable, Log, "  Median Path Segment Length:  {Length}", Stats.StringTable.MedianStringLength);
+	UE_LOGFMT(LogVersePathTable, Log, "  Average Path Segment Ref Count: {RefCount}", AverageStringRefCount);
+	UE_LOGFMT(LogVersePathTable, Log, "  Maximum Path Segment Ref Count: {RefCount}", Stats.StringTable.MaxReferences);
+	UE_LOGFMT(LogVersePathTable, Log, "  Median Path Segment Ref Count:  {RefCount}", Stats.StringTable.MedianReferences);
+	LogSize("  Data Structure Size: ", DataStructureSize);
+	LogSize("  String Data Size: ", StringDataSize);
 }
 
 namespace UE::Core
