@@ -772,6 +772,9 @@ struct FBeginCookContextForWorker
 {
 	void Set(const FBeginCookContext& InContext);
 
+	/** True after Set: a cook always has at least one platform. */
+	bool IsInitialized() const { return PlatformContexts.Num() > 0; }
+
 	/** List of the platforms we are building, with startup context data about each one */
 	TArray<FBeginCookContextForWorkerPlatform> PlatformContexts;
 };

@@ -27,7 +27,14 @@ namespace UE::Cook
 
 namespace CookWorkerClient
 {
-constexpr float WaitForConnectReplyTimeout = 60.f;
+/**
+ * Seconds to wait after starting to connect for the director to accept the ConnectMessage and send the
+ * InitialConfigMessage. Must be long enough to cover the runtime of the director's StartCookByTheBook, because with
+ * cook.MPCook.EarlyWorkerLaunch the director launches CookWorkers during StartCookByTheBook and sends the
+ * InitialConfigMessage at its end. A director that crashes or exits closes the socket, which the CookWorker detects
+ * without waiting for this timeout.
+ */
+constexpr float WaitForConnectReplyTimeout = 20.f * 60.f;
 }
 
 FCookWorkerClient::FCookWorkerClient(UCookOnTheFlyServer& InCOTFS)

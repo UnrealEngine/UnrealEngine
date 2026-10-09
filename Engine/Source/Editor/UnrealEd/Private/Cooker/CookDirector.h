@@ -67,6 +67,26 @@ enum class ECookBroadcastTiming : uint8
 	AfterAssignPackages,
 };
 
+/** Points during UCookOnTheFlyServer::StartCookByTheBook at which the CookDirector's StartCook is called. */
+enum class EStartCookByTheBookCheckPoint : uint8
+{
+	/**
+	 * The AssetRegistry scan has completed. CookWorkers are launched here if cook.MPCook.EarlyWorkerLaunch is on and
+	 * the worker commandline and the decision to run multiprocess cannot change before PostComplete.
+	 */
+	PostBlockOnAssetRegistry,
+	/** StartCookByTheBook has completed. CookWorkers are launched if not launched already, and receive their config. */
+	PostComplete,
+};
+
+/**
+ * Value of cook.MPCook.ProactiveRetraction. When true, the director also retracts packages for cook processes that
+ * are about to become idle, a cook process asked to give back packages returns packages it has not loaded, grouped
+ * with their hard dependencies, and the director keeps contiguous runs of the returned packages on the same
+ * receiving process.
+ */
+bool IsProactiveRetractionEnabled();
+
 /**
  * Helper for CookOnTheFlyServer that sends requests to CookWorker processes for load/save and merges
  * their replies into the local process's cook results.
@@ -79,7 +99,12 @@ public:
 	~FCookDirector();
 
 	bool IsMultiprocessAvailable() const;
-	void StartCook(const FBeginCookContext& Context);
+	/**
+	 * Called at each EStartCookByTheBookCheckPoint. CookWorkers launched at PostBlockOnAssetRegistry start their
+	 * engine startup during the rest of the director's startup; they connect, but receive their InitialConfigMessage
+	 * only after PostComplete. Context is read only at PostComplete.
+	 */
+	void StartCook(const FBeginCookContext& Context, EStartCookByTheBookCheckPoint Checkpoint);
 
 	/**
 	 * Assign the given requests out to CookWorkers (or keep on local COTFS), return the list of assignments.
@@ -220,8 +245,10 @@ private:
 	/**
 	 * Construct CookWorkerServers and communication thread if not yet constructed. The CookWorkerServers are
 	 * constructed to Uninitialized; the worker process is created asynchronously during TickCommunication.
+	 * At PostBlockOnAssetRegistry, only constructs the CookWorkerServers and creates their processes, and only if
+	 * early launch is allowed; the communication thread is started at PostComplete.
 	 */
-	void InitializeWorkers();
+	void TryInitializeWorkers(EStartCookByTheBookCheckPoint Checkpoint);
 	/**
 	 * Copy to snapshot variables the data required on the communication thread that can only be read from the
 	 * scheduler thread.
@@ -231,6 +258,15 @@ private:
 	void RecreateWorkers();
 	/** Reduce memory settings, cpusettings, and anything else that needs to be shared with CookWorkers. */
 	void ActivateMachineResourceReduction();
+	/** Number of physical cores each cook process is allowed; passed to CookWorkers as -PhysicalCoreLimit. */
+	int32 CalculateCoreLimit() const;
+	/** Construct the CookWorkerServers for RequestedCookWorkerCount workers. Called inside CommunicationLock. */
+	void CreateRemoteWorkers();
+	/**
+	 * Compare the commandline each early-launched worker was given with the one it would have been given at StartCook.
+	 * Any difference is an error and cancels the cook.
+	 */
+	void VerifyEarlyLaunchCommandLines();
 	/** Restore the settings that were reduced in ActivateMachineResourceReduction. */
 	void DeactivateMachineResourceReduction();
 	/** Start the communication thread if not already started. */
@@ -327,6 +363,11 @@ private:
 	bool bForceNextHeartbeat = false;
 	bool bCookProcessCountSetByCommandLine = false;
 	bool bHasSentActions = false;
+	/**
+	 * Worker commandlines used when launching at PostBlockOnAssetRegistry, indexed by ProfileId. Non-empty only
+	 * from the early launch until they are verified at PostComplete.
+	 */
+	TArray<FString> EarlyLaunchCommandLines;
 
 	// Data that is read-only while the CommunicationThread is active and is readable from any thread
 	FBeginCookContextForWorker BeginCookContext;
@@ -350,6 +391,10 @@ private:
 	TMap<FCookWorkerServer*, TRefCountPtr<FCookWorkerServer>> ShuttingDownWorkers;
 	TArray<FPackageData*> DeferredPackagesToReassign;
 	TUniquePtr<FRetractionHandler> RetractionHandler;
+	/**
+	 * Set when the CookWorkerServers are created, which is at PostBlockOnAssetRegistry if they are launched early.
+	 * Cleared when all of them have shut down.
+	 */
 	bool bWorkersActive = false;
 
 	// FileTransfers (they have their own critical section to synchronize IO from multiple CookWorkers)

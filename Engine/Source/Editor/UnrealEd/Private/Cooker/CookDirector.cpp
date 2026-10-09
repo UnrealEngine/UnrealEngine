@@ -2,6 +2,7 @@
 
 #include "CookDirector.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Fundamental/Scheduler.h"
 #include "CompactBinaryTCP.h"
 #include "Cooker/CookGenerationHelper.h"
@@ -12,6 +13,7 @@
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "CoreGlobals.h"
 #include "GenericPlatform/GenericPlatformOutputDevices.h"
+#include "HAL/IConsoleManager.h"
 #include "LoadBalanceCookBurden.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
@@ -38,6 +40,32 @@ namespace UE::Cook
 
 constexpr int32 RetractionMinimumNumAssignments = 100;
 
+/** A cook process predicted to run out of assigned packages within this many seconds receives retracted packages. */
+constexpr float ProactiveRetractionSeconds = 60.f;
+/** Minimum time after a retraction completes before retracting for a cook process that is not yet idle. */
+constexpr float ProactiveRetractionCooldownSeconds = 15.f;
+
+static bool GCookMPEarlyWorkerLaunch = false;
+static FAutoConsoleVariableRef CVarCookMPEarlyWorkerLaunch(
+	TEXT("cook.MPCook.EarlyWorkerLaunch"),
+	GCookMPEarlyWorkerLaunch,
+	TEXT("Launch CookWorkers when the director's AssetRegistry scan completes, so worker startup overlaps the rest of the ")
+	TEXT("director's startup. False (default): CookWorkers launch at StartCook."),
+	ECVF_Default);
+
+static bool GCookMPProactiveRetraction = false;
+static FAutoConsoleVariableRef CVarCookMPProactiveRetraction(
+	TEXT("cook.MPCook.ProactiveRetraction"),
+	GCookMPProactiveRetraction,
+	TEXT("Also retract packages for cook processes expected to run out of work within 60 seconds, reassigning them in groups ")
+	TEXT("with their hard dependencies. False (default): retract only for idle processes. Affects only which process cooks a package."),
+	ECVF_Default);
+
+bool IsProactiveRetractionEnabled()
+{
+	return GCookMPProactiveRetraction;
+}
+
 /** Profile data for each CookWorker that needs to be collected on the Director. */
 struct FCookWorkerProfileData
 {
@@ -54,7 +82,76 @@ struct FCookWorkerProfileData
 		}
 		bIsIdle = bInIsIdle;
 	}
+
+	/**
+	 * Sample the number of packages still assigned and update the smoothed rate at which they complete. Samples in
+	 * which the count went up (new assignments) restart the sample window without contributing a rate.
+	 */
+	void UpdateCompletionRate(int32 NumAssignments, double CurrentTimeSeconds)
+	{
+		constexpr double SamplePeriodSeconds = 5.0;
+		constexpr float Smoothing = 0.3f;
+		if (RateSampleNumAssignments < 0 || NumAssignments > RateSampleNumAssignments)
+		{
+			RestartCompletionRateSample(NumAssignments, CurrentTimeSeconds);
+			return;
+		}
+		const double ElapsedSeconds = CurrentTimeSeconds - RateSampleTimeSeconds;
+		if (ElapsedSeconds < SamplePeriodSeconds)
+		{
+			return;
+		}
+		const float SampleRate = static_cast<float>((RateSampleNumAssignments - NumAssignments) / ElapsedSeconds);
+		CompletedPerSecond = bHasCompletionRate ? FMath::Lerp(CompletedPerSecond, SampleRate, Smoothing) : SampleRate;
+		bHasCompletionRate = true;
+		RestartCompletionRateSample(NumAssignments, CurrentTimeSeconds);
+	}
+
+	/**
+	 * Start a new sample window without recording a rate. Called when packages are taken away from the worker, so
+	 * the drop in its assignment count is not mistaken for completed work.
+	 */
+	void RestartCompletionRateSample(int32 NumAssignments, double CurrentTimeSeconds)
+	{
+		RateSampleNumAssignments = NumAssignments;
+		RateSampleTimeSeconds = CurrentTimeSeconds;
+	}
+
+	/** MAX_flt if no completion rate has been measured yet or nothing is completing. */
+	float EstimateSecondsUntilIdle(int32 NumAssignments) const
+	{
+		constexpr float MinimumMeaningfulRate = 0.01f;
+		if (!bHasCompletionRate || CompletedPerSecond < MinimumMeaningfulRate)
+		{
+			return MAX_flt;
+		}
+		return static_cast<float>(NumAssignments) / CompletedPerSecond;
+	}
+
+	double RateSampleTimeSeconds = 0.;
+	float CompletedPerSecond = 0.f;
+	int32 RateSampleNumAssignments = -1;
+	bool bHasCompletionRate = false;
 };
+
+/**
+ * Whether a cook process with NumAssignments packages remaining should be given packages retracted from the busiest
+ * cook process: it is idle, or proactive retraction is allowed and it is predicted to become idle soon while the
+ * busiest process has enough extra packages to be worth splitting.
+ */
+static bool NeedsRetractedPackages(const FCookWorkerProfileData& ProfileData, int32 NumAssignments,
+	int32 BusiestNumAssignments, bool bAllowProactive)
+{
+	if (NumAssignments == 0)
+	{
+		return true;
+	}
+	if (!bAllowProactive || BusiestNumAssignments - NumAssignments < 2 * RetractionMinimumNumAssignments)
+	{
+		return false;
+	}
+	return ProfileData.EstimateSecondsUntilIdle(NumAssignments) <= ProactiveRetractionSeconds;
+}
 
 /**
  * A class that has an instance active while we need to handle retraction of assigned results from a CookWorker.
@@ -69,7 +166,10 @@ public:
 	void Initialize();
 	/** Initialize to handle an unexpected RetractionResultsMessage. */
 	void InitializeForResultsMessage(const FWorkerId& FromWorker);
-	void TickFromSchedulerThread(bool bAllWorkersConnected, bool bAnyIdle, int32 BusiestNumAssignments);
+	/** bAnyNeedy is true if any cook process is idle or, with proactive retraction, is about to become idle. */
+	void TickFromSchedulerThread(bool bAllWorkersConnected, bool bAnyNeedy, int32 BusiestNumAssignments);
+	/** Whether retraction may currently be started for cook processes that are not yet idle. */
+	bool IsProactiveRetractionAllowed(double CurrentTimeSeconds) const;
 	/** Hook called by the director when a retraction message comes in. */
 	void HandleRetractionMessage(FMPCollectorServerMessageContext& Context, bool bReadSuccessful,
 		FRetractionResultsMessage&& Message);
@@ -89,7 +189,7 @@ private:
 	};
 private:
 	/** Try to select a worker for retraction */
-	ERetractionState TickWantToRetract(bool& bOutAnyIdle, int32& OutBusiestNumAssignments);
+	ERetractionState TickWantToRetract(bool& bOutAnyNeedy, int32& OutBusiestNumAssignments);
 	/** Tick the asynchronous wait for the message to come in, and synchronously handle it when it does. */
 	ERetractionState TickWaitingForResponse();
 
@@ -113,6 +213,7 @@ private:
 	FWorkerId WorkerWithResults;
 	double MessageSentTimeSeconds = 0.;
 	double LastWarnTimeSeconds = 0.;
+	double LastRetractionEndTimeSeconds = 0.;
 	ERetractionState RetractionState = ERetractionState::Idle;
 };
 
@@ -320,14 +421,76 @@ void FCookDirector::FRunnableShunt::Stop()
 	Director.ShutdownEvent->Trigger();
 }
 
-void FCookDirector::StartCook(const FBeginCookContext& InBeginContext)
+void FCookDirector::StartCook(const FBeginCookContext& InBeginContext, EStartCookByTheBookCheckPoint Checkpoint)
 {
-	BeginCookContext.Set(InBeginContext);
+	if (Checkpoint == EStartCookByTheBookCheckPoint::PostComplete)
+	{
+		BeginCookContext.Set(InBeginContext);
+	}
 
 	// We launch the CookWorkers during StartCook, so that their startup time overlaps with
 	// work the Director has to do during the first tick, for PumpRequests and AssignRequests.
 	FScopeLock CommunicationScopeLock(&CommunicationLock);
-	InitializeWorkers();
+	TryInitializeWorkers(Checkpoint);
+}
+
+/** The tokens of CommandLine that are not tokens of OtherCommandLine, separated by spaces. */
+static FString GetCommandLineTokensNotIn(const FString& CommandLine, const FString& OtherCommandLine)
+{
+	auto Tokenize = [](const FString& InCommandLine)
+	{
+		TArray<FString> Tokens;
+		const TCHAR* Stream = *InCommandLine;
+		FString Token;
+		while (FParse::Token(Stream, Token, false /* bUseEscape */))
+		{
+			Tokens.Add(MoveTemp(Token));
+		}
+		return Tokens;
+	};
+	TArray<FString> OtherTokens = Tokenize(OtherCommandLine);
+	TStringBuilder<256> Result;
+	for (const FString& Token : Tokenize(CommandLine))
+	{
+		if (!OtherTokens.Contains(Token))
+		{
+			Result << (Result.Len() > 0 ? TEXT(" ") : TEXT("")) << Token;
+		}
+	}
+	return FString(Result.ToView());
+}
+
+void FCookDirector::VerifyEarlyLaunchCommandLines()
+{
+	bool bAnyMismatch = false;
+	for (TPair<int32, TRefCountPtr<FCookWorkerServer>>& Pair : RemoteWorkers)
+	{
+		FCookWorkerServer& RemoteWorker = *Pair.Value;
+		const int32 ProfileId = RemoteWorker.GetProfileId();
+		if (!EarlyLaunchCommandLines.IsValidIndex(ProfileId))
+		{
+			continue;
+		}
+		FString CurrentCommandLine = GetWorkerCommandLine(RemoteWorker.GetWorkerId(), ProfileId);
+		const FString& LaunchedCommandLine = EarlyLaunchCommandLines[ProfileId];
+		if (CurrentCommandLine != LaunchedCommandLine)
+		{
+			// The worker reads engine, config, plugin and cvar settings from its commandline, so it would cook with
+			// settings that differ from the director's.
+			UE_LOGF(LogCook, Error,
+				"CookWorker %d was launched early with a commandline that differs from the one the director computes at StartCook. The cook is cancelled because the CookWorker would cook with settings that differ from the CookDirector's. Set cook.MPCook.EarlyWorkerLaunch=0 to launch CookWorkers at StartCook.\n\tOnly in launched: %ls\n\tOnly in current:  %ls\n\tLaunched: %ls\n\tCurrent:  %ls",
+				ProfileId, *GetCommandLineTokensNotIn(LaunchedCommandLine, CurrentCommandLine),
+				*GetCommandLineTokensNotIn(CurrentCommandLine, LaunchedCommandLine), *LaunchedCommandLine,
+				*CurrentCommandLine);
+			bAnyMismatch = true;
+		}
+	}
+	EarlyLaunchCommandLines.Empty();
+
+	if (bAnyMismatch)
+	{
+		COTFS.QueueCancelCookByTheBook();
+	}
 }
 
 void FCookDirector::AssignRequests(TArrayView<FPackageData*> Requests, TArray<FWorkerId>& OutAssignments,
@@ -337,7 +500,7 @@ void FCookDirector::AssignRequests(TArrayView<FPackageData*> Requests, TArray<FW
 	TArray<TRefCountPtr<FCookWorkerServer>> LocalRemoteWorkers;
 	{
 		FScopeLock CommunicationScopeLock(&CommunicationLock);
-		InitializeWorkers();
+		TryInitializeWorkers(EStartCookByTheBookCheckPoint::PostComplete);
 	}
 	LocalRemoteWorkers = CopyRemoteWorkers();;
 
@@ -677,7 +840,7 @@ void FCookDirector::BroadcastMessage(UE::CompactBinaryTCP::FMarshalledMessage&& 
 
 	{
 		FScopeLock CommunicationScopeLock(&CommunicationLock);
-		InitializeWorkers();
+		TryInitializeWorkers(EStartCookByTheBookCheckPoint::PostComplete);
 	}
 	TArray<TRefCountPtr<FCookWorkerServer>> LocalRemoteWorkers = CopyRemoteWorkers();
 	for (TRefCountPtr<FCookWorkerServer>& RemoteWorker : LocalRemoteWorkers)
@@ -754,12 +917,15 @@ void FCookDirector::TickFromSchedulerThread()
 	bool bAnyIdle = false;
 	float DeltaTime = static_cast<float>(CurrentTime - LastTickTimeSeconds);
 	LastTickTimeSeconds = CurrentTime;
+	TArray<TPair<const FCookWorkerProfileData*, int32>, TInlineAllocator<16>> WorkerLoads;
 	if (bAllowLocalCooks)
 	{
 		BusiestNumAssignments = COTFS.NumMultiprocessLocalWorkerAssignments();
 		bLocalWorkerIdle = BusiestNumAssignments == 0;
 		bAnyIdle = bLocalWorkerIdle;
 		LocalWorkerProfileData->UpdateIdle(bLocalWorkerIdle, DeltaTime);
+		LocalWorkerProfileData->UpdateCompletionRate(BusiestNumAssignments, CurrentTime);
+		WorkerLoads.Emplace(LocalWorkerProfileData.Get(), BusiestNumAssignments);
 	}
 	
 	bool bSendHeartbeat;
@@ -783,6 +949,8 @@ void FCookDirector::TickFromSchedulerThread()
 			bool bWorkerIdle = NumAssignments == 0;
 			bAnyIdle |= bWorkerIdle;
 			ProfileData.UpdateIdle(bWorkerIdle, DeltaTime);
+			ProfileData.UpdateCompletionRate(NumAssignments, CurrentTime);
+			WorkerLoads.Emplace(&ProfileData, NumAssignments);
 			if (RemoteWorker->HasMessages())
 			{
 				WorkersWithMessage.Add(RemoteWorker);
@@ -800,7 +968,21 @@ void FCookDirector::TickFromSchedulerThread()
 			}
 		}
 		ReassignAbortedPackages(DeferredPackagesToReassign);
-		RetractionHandler->TickFromSchedulerThread(bAllWorkersConnected, bAnyIdle, BusiestNumAssignments);
+		bool bAnyNeedsRetractedPackages = bAnyIdle;
+		if (!bAnyNeedsRetractedPackages && RetractionHandler->IsProactiveRetractionAllowed(CurrentTime))
+		{
+			for (const TPair<const FCookWorkerProfileData*, int32>& WorkerLoad : WorkerLoads)
+			{
+				if (NeedsRetractedPackages(*WorkerLoad.Key, WorkerLoad.Value, BusiestNumAssignments,
+					true /* bAllowProactive */))
+				{
+					bAnyNeedsRetractedPackages = true;
+					break;
+				}
+			}
+		}
+		RetractionHandler->TickFromSchedulerThread(bAllWorkersConnected, bAnyNeedsRetractedPackages,
+			BusiestNumAssignments);
 	}
 
 	bool bIsStalled = bLocalWorkerIdle && WorkersWithMessage.IsEmpty();
@@ -1106,6 +1288,7 @@ void FCookDirector::ShutdownCookSession()
 
 	// Restore the FCookDirector to its original state so that it is ready for a new session
 	bWorkersInitialized = false;
+	EarlyLaunchCommandLines.Empty();
 	bIsFirstAssignment = true;
 	bCookCompleteSent = false;
 	bWorkersActive = false;
@@ -1358,17 +1541,41 @@ bool FCookDirector::TryCreateWorkerConnectSocket()
 }
 
 
-void FCookDirector::InitializeWorkers()
+void FCookDirector::TryInitializeWorkers(EStartCookByTheBookCheckPoint Checkpoint)
 {
 	if (bWorkersInitialized)
 	{
 		return;
 	}
-	int32 InitialRequestCount = COTFS.InitialRequestCount;
-	bWorkersInitialized = true;
+	const bool bLaunchEarly = Checkpoint == EStartCookByTheBookCheckPoint::PostBlockOnAssetRegistry;
+	if (bLaunchEarly)
+	{
+		if (!GCookMPEarlyWorkerLaunch || !bMultiprocessAvailable || bWorkersActive)
+		{
+			return;
+		}
+		check(IsInGameThread());
+
+		// The single-process decision below depends on InitialRequestCount, which is not known until
+		// GenerateInitialRequests, so launch early only when that decision cannot apply. The worker commandline
+		// depends on the completed full AssetRegistry scan. With a serialized discovery cache the workers are told to
+		// trust it without invalidation (-AssetRegistryCacheSkipInvalidate); keep the normal launch point in that case
+		// so the workers cannot read the cache before the director has finished its AssetRegistry startup.
+		const UE::Cook::FCookByTheBookOptions& Options = *COTFS.CookByTheBookOptions;
+		if (Options.bCookList || Options.bSkipHardReferences
+			|| (!bCookProcessCountSetByCommandLine && Options.bSkipSoftReferences)
+			|| !COTFS.ShouldPopulateFullAssetRegistry()
+			|| IAssetRegistry::GetChecked().HasSerializedDiscoveryCache())
+		{
+			return;
+		}
+	}
+	else
+	{
+		bWorkersInitialized = true;
+	}
 
 	check(!CommunicationThread);
-	check(RemoteWorkers.IsEmpty());
 	bool bSucceeded = false;
 	ON_SCOPE_EXIT
 	{
@@ -1378,34 +1585,83 @@ void FCookDirector::InitializeWorkers()
 		}
 	};
 
-	constexpr int32 MinRequestsForMPCookWithCookSinglePackage = 100;
-	UE::Cook::FCookByTheBookOptions& Options = *COTFS.CookByTheBookOptions;
-	if (!bCookProcessCountSetByCommandLine
-		&& (Options.bSkipHardReferences
-			|| (Options.bSkipSoftReferences && InitialRequestCount < MinRequestsForMPCookWithCookSinglePackage)))
+	// Before PostComplete, bWorkersActive is set only by the early launch. None of these single-process conditions
+	// can apply to an early launch; see the early return above.
+	if (!bWorkersActive)
 	{
-		UE_LOGF(LogCook, Display,
-			"CookDirector initialization skipped: -CookSinglePackage was requested. CookMultiprocess is disabled and the cooker is running as a single process.");
+		int32 InitialRequestCount = COTFS.InitialRequestCount;
+		constexpr int32 MinRequestsForMPCookWithCookSinglePackage = 100;
+		UE::Cook::FCookByTheBookOptions& Options = *COTFS.CookByTheBookOptions;
+		if (!bCookProcessCountSetByCommandLine
+			&& (Options.bSkipHardReferences
+				|| (Options.bSkipSoftReferences && InitialRequestCount < MinRequestsForMPCookWithCookSinglePackage)))
+		{
+			UE_LOGF(LogCook, Display,
+				"CookDirector initialization skipped: -CookSinglePackage was requested. CookMultiprocess is disabled and the cooker is running as a single process.");
+			return;
+		}
+		if (Options.bCookList)
+		{
+			UE_LOGF(LogCook, Display,
+				"CookDirector initialization skipped: -CookList was requested. CookMultiprocess is disabled and the cooker is running as a single process.");
+			return;
+		}
+
+		UE_LOGF(LogCook, Display, "CookProcessCount=%d. CookMultiprocess is enabled with 1 CookDirector and %d %ls.",
+			RequestedCookWorkerCount + 1, RequestedCookWorkerCount,
+			RequestedCookWorkerCount > 1 ? TEXT("CookWorkers") : TEXT("CookWorker"));
+	}
+
+	if (bLaunchEarly)
+	{
+		// The machine resource reduction is applied at PostComplete; launching the workers needs only these now.
+		CoreLimit = CalculateCoreLimit();
+		CommandletExecutablePath = FUnrealEdMisc::Get().GetProjectEditorBinaryPath();
+	}
+	else
+	{
+		ActivateMachineResourceReduction();
+	}
+
+	if (!bWorkersActive)
+	{
+		if (!TryCreateWorkerConnectSocket())
+		{
+			// When launching early, PostComplete tries again.
+			return;
+		}
+		check(RemoteWorkers.IsEmpty());
+		CreateRemoteWorkers();
+	}
+	bWorkersActive = true;
+
+	if (bLaunchEarly)
+	{
+		EarlyLaunchCommandLines.SetNum(RemoteWorkerProfileDatas.Num());
+		for (TRefCountPtr<FCookWorkerServer>& RemoteWorker : CopyRemoteWorkers())
+		{
+			EarlyLaunchCommandLines[RemoteWorker->GetProfileId()] =
+				GetWorkerCommandLine(RemoteWorker->GetWorkerId(), RemoteWorker->GetProfileId());
+			// Creates the process and moves it to WaitForConnect. Its connection waits in the listen socket's
+			// backlog until the CommunicationThread starts at PostComplete and sends the InitialConfigMessage.
+			RemoteWorker->TickCommunication(ECookDirectorThread::SchedulerThread);
+		}
+		bSucceeded = true;
 		return;
 	}
-	if (Options.bCookList)
+
+	ConstructReadonlyThreadVariables();
+	if (!EarlyLaunchCommandLines.IsEmpty())
 	{
-		UE_LOGF(LogCook, Display,
-			"CookDirector initialization skipped: -CookList was requested. CookMultiprocess is disabled and the cooker is running as a single process.");
-		return;
+		VerifyEarlyLaunchCommandLines();
 	}
+	ShutdownEvent->Reset();
+	LaunchCommunicationThread();
+	bSucceeded = true;
+}
 
-	UE_LOGF(LogCook, Display, "CookProcessCount=%d. CookMultiprocess is enabled with 1 CookDirector and %d %ls.",
-		RequestedCookWorkerCount + 1, RequestedCookWorkerCount,
-		RequestedCookWorkerCount > 1 ? TEXT("CookWorkers") : TEXT("CookWorker"));
-
-	ActivateMachineResourceReduction();
-
-	if (!TryCreateWorkerConnectSocket())
-	{
-		return;
-	}
-
+void FCookDirector::CreateRemoteWorkers()
+{
 	RemoteWorkers.Reserve(RequestedCookWorkerCount);
 	for (int32 RemoteIndex = 0; RemoteIndex < RequestedCookWorkerCount; ++RemoteIndex)
 	{
@@ -1414,12 +1670,6 @@ void FCookDirector::InitializeWorkers()
 		RemoteWorkers.Add(RemoteIndex, new FCookWorkerServer(*this, ProfileId,
 			FWorkerId::FromRemoteIndex(RemoteIndex)));
 	}
-	bWorkersActive = true;
-
-	ConstructReadonlyThreadVariables();
-	ShutdownEvent->Reset();
-	LaunchCommunicationThread();
-	bSucceeded = true;
 }
 
 void FCookDirector::RecreateWorkers()
@@ -1495,20 +1745,12 @@ void FCookDirector::ActivateMachineResourceReduction()
 		*COTFS.GetCookSettingsForMemoryLogText());
 
 	// Set CoreLimit for updating workerthreads in this process and passing to the commandline for workers
-	int32 NumProcesses = RequestedCookWorkerCount + 1;
 	int32 NumberOfCores = FPlatformMisc::NumberOfCores();
 	int32 HyperThreadCount = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
 	int32 NumberOfHyperThreadsPerCore = HyperThreadCount / NumberOfCores;
-	CoreLimit = FMath::Max(NumberOfCores / NumProcesses, 1);
+	CoreLimit = CalculateCoreLimit();
 	SavedResources.NumberOfCores = NumberOfCores;
 	SavedResources.HyperThreadCount = HyperThreadCount;
-
-	const TCHAR* CommandLine = FCommandLine::Get();
-	float CoreOversubscription = 1.0f;
-	if (FParse::Value(CommandLine, TEXT("-MPCookCoreSubscription="), CoreOversubscription))
-	{
-		CoreLimit = FMath::Clamp(static_cast<int32>(CoreLimit*CoreOversubscription), 1, NumberOfCores);
-	}
 
 	int32 CoreIncludingHyperthreadsLimit = CoreLimit * NumberOfHyperThreadsPerCore;
 	int32 NumberOfWorkers = FMath::Max(CoreLimit - 1, 1) * NumberOfHyperThreadsPerCore;
@@ -1527,6 +1769,20 @@ void FCookDirector::ActivateMachineResourceReduction()
 		NumberOfCores, CoreLimit);
 	UE_LOGF(LogCook, Display, "CookMultiprocess changed number of hyperthreads from %d to %d.",
 		HyperThreadCount, CoreIncludingHyperthreadsLimit);
+}
+
+int32 FCookDirector::CalculateCoreLimit() const
+{
+	int32 NumProcesses = RequestedCookWorkerCount + 1;
+	int32 NumberOfCores = FPlatformMisc::NumberOfCores();
+	int32 Result = FMath::Max(NumberOfCores / NumProcesses, 1);
+
+	float CoreOversubscription = 1.0f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-MPCookCoreSubscription="), CoreOversubscription))
+	{
+		Result = FMath::Clamp(static_cast<int32>(Result * CoreOversubscription), 1, NumberOfCores);
+	}
+	return Result;
 }
 
 void FCookDirector::DeactivateMachineResourceReduction()
@@ -1933,6 +2189,7 @@ void FCookDirector::ConstructReadonlyThreadVariables()
 	InitialConfigMessage = MakeUnique<FInitialConfigMessage>();
 	FMPCollectorServerTickContext StartupContext(FMPCollectorServerTickContext::EServerEventType::WorkerStartup);
 	StartupContext.Platforms = COTFS.PlatformManager->GetSessionPlatforms();
+	check(BeginCookContext.IsInitialized());
 	InitialConfigMessage->ReadFromLocal(COTFS, StartupContext.Platforms,
 		*COTFS.CookByTheBookOptions, *COTFS.CookOnTheFlyOptions, BeginCookContext);
 
@@ -1992,10 +2249,16 @@ FCookDirector::FRetractionHandler::FRetractionHandler(FCookDirector& InDirector)
 }
 
 FCookDirector::FRetractionHandler::ERetractionState FCookDirector::FRetractionHandler::TickWantToRetract(
-	bool& bOutAnyIdle, int32& OutBusiestNumAssignments)
+	bool& bOutAnyNeedy, int32& OutBusiestNumAssignments)
 {
+	struct FWorkerLoad
+	{
+		FWorkerId WorkerId;
+		const FCookWorkerProfileData* ProfileData;
+		int32 NumAssignments;
+	};
+	TArray<FWorkerLoad, TInlineAllocator<16>> WorkerLoads;
 	FWorkerId BusiestWorker;
-	TArray<FWorkerId> IdleWorkers;
 	int32 BusiestNumAssignments = 0;
 
 	if (Director.bAllowLocalCooks)
@@ -2009,10 +2272,7 @@ FCookDirector::FRetractionHandler::ERetractionState FCookDirector::FRetractionHa
 				BusiestNumAssignments = NumAssignments;
 			}
 		}
-		if (NumAssignments == 0)
-		{
-			IdleWorkers.Add(FWorkerId::Local());
-		}
+		WorkerLoads.Add({ FWorkerId::Local(), Director.LocalWorkerProfileData.Get(), NumAssignments });
 	}
 
 	TArray<TRefCountPtr<FCookWorkerServer>> LocalRemoteWorkers = Director.CopyRemoteWorkers();
@@ -2027,15 +2287,29 @@ FCookDirector::FRetractionHandler::ERetractionState FCookDirector::FRetractionHa
 				BusiestNumAssignments = NumAssignments;
 			}
 		}
-		if (NumAssignments == 0)
+		WorkerLoads.Add({ RemoteWorker->GetWorkerId(),
+			&Director.RemoteWorkerProfileDatas[RemoteWorker->GetProfileId()], NumAssignments });
+	}
+
+	// Needy workers receive the retracted packages: workers with no assignments and, when proactive retraction is
+	// allowed, workers predicted to run out of assignments soon. The busiest worker always has assignments.
+	const bool bAllowProactive = IsProactiveRetractionAllowed(FPlatformTime::Seconds());
+	TArray<FWorkerId, TInlineAllocator<16>> NeedyWorkers;
+	int64 NeedyWorkersNumAssignments = 0;
+	for (const FWorkerLoad& WorkerLoad : WorkerLoads)
+	{
+		if (WorkerLoad.WorkerId != BusiestWorker
+			&& NeedsRetractedPackages(*WorkerLoad.ProfileData, WorkerLoad.NumAssignments, BusiestNumAssignments,
+				bAllowProactive))
 		{
-			IdleWorkers.Add(RemoteWorker->GetWorkerId());
+			NeedyWorkers.Add(WorkerLoad.WorkerId);
+			NeedyWorkersNumAssignments += WorkerLoad.NumAssignments;
 		}
 	}
-	bOutAnyIdle = !IdleWorkers.IsEmpty();
+	bOutAnyNeedy = !NeedyWorkers.IsEmpty();
 	OutBusiestNumAssignments = BusiestNumAssignments;
 
-	if (IdleWorkers.IsEmpty() || BusiestNumAssignments < RetractionMinimumNumAssignments)
+	if (NeedyWorkers.IsEmpty() || BusiestNumAssignments < RetractionMinimumNumAssignments)
 	{
 		// Worker loads changed after the point where we decided to initialize the RetractionHandler,
 		// or all workers with packages assigned are unavailable for retraction, so retraction is not
@@ -2044,18 +2318,32 @@ FCookDirector::FRetractionHandler::ERetractionState FCookDirector::FRetractionHa
 	}
 	check(!BusiestWorker.IsInvalid());
 
-	// Plan to divide the assignments evenly between all idle workers and the one busiest worker. This means
-	// retracting all but 1/(N+1) packages from the busiest worker.
-	int32 NumAssignmentsToRetract = (BusiestNumAssignments * IdleWorkers.Num()) / (IdleWorkers.Num() + 1);
-	TStringBuilder<256> IdleWorkerListText;
-	for (FWorkerId& WorkerId : IdleWorkers)
+	int32 NumAssignmentsToRetract;
+	if (NeedyWorkersNumAssignments == 0)
 	{
-		IdleWorkerListText << Director.GetDisplayName(WorkerId) << TEXT(", ");
+		// No needy worker has assignments. Plan to divide the assignments evenly between all needy workers and the
+		// one busiest worker. This means retracting all but 1/(N+1) packages from the busiest worker.
+		NumAssignmentsToRetract = (BusiestNumAssignments * NeedyWorkers.Num()) / (NeedyWorkers.Num() + 1);
 	}
-	IdleWorkerListText.RemoveSuffix(2);
+	else
+	{
+		// Retract enough to bring the busiest worker down to the average of itself and the needy workers.
+		int64 AverageNumAssignments = (BusiestNumAssignments + NeedyWorkersNumAssignments) / (NeedyWorkers.Num() + 1);
+		NumAssignmentsToRetract = static_cast<int32>(BusiestNumAssignments - AverageNumAssignments);
+		if (NumAssignmentsToRetract < RetractionMinimumNumAssignments)
+		{
+			return ERetractionState::WantToRetract;
+		}
+	}
+	TStringBuilder<256> NeedyWorkerListText;
+	for (FWorkerId& WorkerId : NeedyWorkers)
+	{
+		NeedyWorkerListText << Director.GetDisplayName(WorkerId) << TEXT(", ");
+	}
+	NeedyWorkerListText.RemoveSuffix(2);
 	UE_LOGF(LogCook, Display,
-		"Idle CookWorkers: { %ls }. Retracting %d packages from %ls to distribute to the idle CookWorkers.",
-		*IdleWorkerListText, NumAssignmentsToRetract, *Director.GetDisplayName(BusiestWorker));
+		"Needy CookWorkers: { %ls }. Retracting %d packages from %ls to distribute to the needy CookWorkers.",
+		*NeedyWorkerListText, NumAssignmentsToRetract, *Director.GetDisplayName(BusiestWorker));
 	Director.DisplayRemainingPackages();
 
 	if (BusiestWorker.IsLocal())
@@ -2087,7 +2375,13 @@ void FCookDirector::FRetractionHandler::InitializeForResultsMessage(const FWorke
 	ExpectedWorker = FromWorker;
 }
 
-void FCookDirector::FRetractionHandler::TickFromSchedulerThread(bool bAllWorkersConnected, bool bAnyIdle,
+bool FCookDirector::FRetractionHandler::IsProactiveRetractionAllowed(double CurrentTimeSeconds) const
+{
+	return GCookMPProactiveRetraction
+		&& CurrentTimeSeconds - LastRetractionEndTimeSeconds >= ProactiveRetractionCooldownSeconds;
+}
+
+void FCookDirector::FRetractionHandler::TickFromSchedulerThread(bool bAllWorkersConnected, bool bAnyNeedy,
 	int32 BusiestNumAssignments)
 {
 	bool bHadStateChange;
@@ -2106,7 +2400,7 @@ void FCookDirector::FRetractionHandler::TickFromSchedulerThread(bool bAllWorkers
 		{
 		case ERetractionState::Idle:
 		{
-			if (!bAnyIdle || !bAllWorkersConnected || BusiestNumAssignments <= RetractionMinimumNumAssignments)
+			if (!bAnyNeedy || !bAllWorkersConnected || BusiestNumAssignments <= RetractionMinimumNumAssignments)
 			{
 				break;
 			}
@@ -2115,12 +2409,12 @@ void FCookDirector::FRetractionHandler::TickFromSchedulerThread(bool bAllWorkers
 		}
 		case ERetractionState::WantToRetract:
 		{
-			if (!bAnyIdle || !bAllWorkersConnected || BusiestNumAssignments <= RetractionMinimumNumAssignments)
+			if (!bAnyNeedy || !bAllWorkersConnected || BusiestNumAssignments <= RetractionMinimumNumAssignments)
 			{
 				SetRetractionState(ERetractionState::Idle, bHadStateChange);
 				break;
 			}
-			ERetractionState NewState = TickWantToRetract(bAnyIdle, BusiestNumAssignments);
+			ERetractionState NewState = TickWantToRetract(bAnyNeedy, BusiestNumAssignments);
 			SetRetractionState(NewState, bHadStateChange);
 			break;
 		}
@@ -2274,6 +2568,24 @@ FCookDirector::FRetractionHandler::ERetractionState FCookDirector::FRetractionHa
 
 	// Reassign the packages
 	ERetractionResult Result = ReassignPackages(WorkerWithResults, PackageDatasToReassign);
+
+	// The source's assignment count drops by the retracted packages; keep that out of its completion rate so it is
+	// not predicted to go idle and immediately become a retraction target itself.
+	{
+		const double CurrentTime = FPlatformTime::Seconds();
+		LastRetractionEndTimeSeconds = CurrentTime;
+		if (WorkerWithResults.IsLocal())
+		{
+			Director.LocalWorkerProfileData->RestartCompletionRateSample(
+				Director.COTFS.NumMultiprocessLocalWorkerAssignments(), CurrentTime);
+		}
+		else if (const TRefCountPtr<FCookWorkerServer>* SourceWorker = Director.FindRemoteWorkerInLock(WorkerWithResults))
+		{
+			Director.RemoteWorkerProfileDatas[(*SourceWorker)->GetProfileId()].RestartCompletionRateSample(
+				(*SourceWorker)->NumAssignments(), CurrentTime);
+		}
+	}
+
 	if (Result == ERetractionResult::NoneAvailable)
 	{
 		TOptional<int32> AssignedPackagesFence;
@@ -2450,6 +2762,31 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 		AssignmentPackages.Num(), *Director.GetDisplayName(FromWorker), *WorkerListText);
 
 	TMap<FPackageData*, TArray<FPackageData*>> RequestGraph;
+	if (IsProactiveRetractionEnabled() && WorkersToSplitOver.Num() > 1)
+	{
+		// The source returns related packages next to each other. Without edges the load balancer spreads the
+		// packages over the receivers one at a time; instead make each contiguous block a single-root cluster so
+		// that it stays on one receiver. Several blocks per receiver keep the split even. The last package of each
+		// block is its root, which keeps the leaf-to-root order that AssignRequests requires.
+		constexpr int32 BlocksPerReceiver = 8;
+		const int32 NumPackages = AssignmentPackages.Num();
+		const int32 BlockSize = FMath::Max(1,
+			FMath::DivideAndRoundUp(NumPackages, WorkersToSplitOver.Num() * BlocksPerReceiver));
+		for (int32 BlockStart = 0; BlockStart < NumPackages; BlockStart += BlockSize)
+		{
+			const int32 BlockEnd = FMath::Min(BlockStart + BlockSize, NumPackages);
+			if (BlockEnd - BlockStart < 2)
+			{
+				continue;
+			}
+			TArray<FPackageData*>& BlockEdges = RequestGraph.Add(AssignmentPackages[BlockEnd - 1]);
+			BlockEdges.Reserve(BlockEnd - 1 - BlockStart);
+			for (int32 Index = BlockStart; Index < BlockEnd - 1; ++Index)
+			{
+				BlockEdges.Add(AssignmentPackages[Index]);
+			}
+		}
+	}
 	TArray<FWorkerId> Assignments;
 	Director.AssignRequests(MoveTemp(WorkersToSplitOver), LocalRemoteWorkers, AssignmentPackages, Assignments,
 		MoveTemp(RequestGraph), false /* bInitialAssignment */);

@@ -31,6 +31,7 @@
 #include "Templates/RefCounting.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/GarbageCollectionHistory.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
@@ -606,6 +607,47 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 	return true;
 }
 
+void UCookOnTheFlyServer::ReleaseMemoryAfterGarbageCollect()
+{
+	using namespace UE::Cook;
+
+	if (!IsInSession() || IsCookOnTheFlyMode() || IsCookingInEditor())
+	{
+		return;
+	}
+
+	// Skipped for safety while async loading is reported: an async load in flight may still read through a linker.
+	// IsAsyncLoading is a global that can change right after it is read, so this does not guarantee that a load is
+	// or is not in flight. Buffers skipped here are freed by a later cooker GC.
+	if (IsAsyncLoading())
+	{
+		return;
+	}
+
+	// FlushCache only frees read buffers; a later read through the linker reissues the file read and returns the
+	// same bytes, so this cannot change what is loaded or saved. Packages that are being saved are skipped so
+	// that their remaining BeginCacheForCookedPlatformData and save reads keep their buffers;
+	// ReleaseCookedPlatformData flushes them when their save ends.
+	TArray<UPackage*> PackagesWithLinker;
+	PackagesWithLinker.Reserve(PackageTracker->NumLoadedPackages());
+	PackageTracker->ForEachLoadedPackage([&PackagesWithLinker](UPackage* Package)
+		{
+			if (Package->GetLinker())
+			{
+				PackagesWithLinker.Add(Package);
+			}
+		});
+	for (UPackage* Package : PackagesWithLinker)
+	{
+		const FPackageData* PackageData = PackageDatas->FindPackageDataByPackageName(Package->GetFName());
+		if (PackageData && PackageData->IsInStateProperty(EPackageStateProperty::Saving))
+		{
+			continue;
+		}
+		Package->GetLinker()->FlushCache();
+	}
+}
+
 void UCookOnTheFlyServer::SetGarbageCollectType(uint32 ResultFlagsFromTick)
 {
 	bGarbageCollectTypeSoft = (ResultFlagsFromTick & COSR_RequiresGC_Soft);
@@ -1005,6 +1047,7 @@ void UCookOnTheFlyServer::OnCookerStartCollectGarbage(uint32& ResultFlagsFromTic
 void UCookOnTheFlyServer::OnCookerEndCollectGarbage(uint32& ResultFlagsFromTick)
 {
 	GCDiagnosticContext->OnCookerEndCollectGarbage(*this, ResultFlagsFromTick);
+	ReleaseMemoryAfterGarbageCollect();
 }
 
 int32 UCookOnTheFlyServer::NumLoadedPackages() const

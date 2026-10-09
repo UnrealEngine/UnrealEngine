@@ -1171,6 +1171,12 @@ public:
 	uint32 ReadyRequestsNum() const;
 	bool IsReadyRequestsEmpty() const;
 	FPackageData* PopReadyRequest();
+	/**
+	 * Call Callback(FPackageData*) on each ready request in the order PopReadyRequest would return them, without
+	 * removing them. Callback must not modify the RequestQueue.
+	 */
+	template <typename CallbackType>
+	void EnumerateReadyRequests(CallbackType&& Callback) const;
 	void AddReadyRequest(FPackageData* PackageData, bool bForceUrgent = false);
 	uint32 RemoveRequest(FPackageData* PackageData);
 	uint32 RemoveRequestExceptFromCluster(FPackageData* PackageData, FRequestCluster* ExceptFromCluster);
@@ -2164,6 +2170,19 @@ inline TRingBuffer<FPackageData*>& FRequestQueue::GetBuildDependencyDiscoveryQue
 inline TRingBuffer<TUniquePtr<FRequestCluster>>& FRequestQueue::GetRequestClusters()
 {
 	return RequestClusters;
+}
+
+template <typename CallbackType>
+inline void FRequestQueue::EnumerateReadyRequests(CallbackType&& Callback) const
+{
+	for (FPackageData* PackageData : UrgentRequests)
+	{
+		Callback(PackageData);
+	}
+	for (FPackageData* PackageData : NormalRequests)
+	{
+		Callback(PackageData);
+	}
 }
 
 inline FPackageDataSortedSet& FRequestQueue::GetReadyRequestsUrgent()

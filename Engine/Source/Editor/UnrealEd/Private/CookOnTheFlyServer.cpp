@@ -11,6 +11,7 @@
 #include "Algo/Find.h"
 #include "Algo/RandomShuffle.h"
 #include "Algo/Unique.h"
+#include "Async/EventCount.h"
 #include "Async/InheritedGuardValue.h"
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
@@ -184,6 +185,7 @@
 #include "UObject/Package.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "UObject/SavePackage.h"
+#include "UObject/SavePackageInternal.h"
 #include "UObject/UObjectIterator.h"
 #include "UserGeneratedContentLocalization.h"
 #include "ZenCookArtifactView.h"
@@ -272,6 +274,23 @@ static FAutoConsoleVariableRef CookAllByDefaultCVar(
 	TEXT("Cook.CookAllByDefault"),
 	bCookAllByDefault,
 	TEXT("When FilesInPath is empty. Cook all packages by default."));
+
+/**
+ * Frees the read buffers held by Package's linker. FlushCache only drops buffers; the linker stays attached and a later
+ * read (lazy bulk data, lazily created exports) reissues the file read and gets the same bytes. Skipped while any load
+ * is in progress on this thread so an EndLoad in flight keeps its buffers until it flushes them itself.
+ */
+static void FlushPackageLoaderCache(UPackage* Package)
+{
+	if (!Package || !IsInGameThread() || IsLoading())
+	{
+		return;
+	}
+	if (FLinkerLoad* Linker = Package->GetLinker())
+	{
+		Linker->FlushCache();
+	}
+}
 
 static bool bAllowMultithreadedSave = false;
 static FAutoConsoleVariableRef AllowMultithreadedSaveCVar(
@@ -3338,6 +3357,11 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 	}
 
 	PostLoadPackageFixup(PackageData, LoadedPackage);
+	if (!IsCookOnTheFlyMode() && !IsCookingInEditor())
+	{
+		// EndLoad already flushed the linker; validation and fixup above can read through it again.
+		FlushPackageLoaderCache(LoadedPackage);
+	}
 	PackageData.SetPackage(LoadedPackage);
 	PackageData.CreateLoadDependencies();
 	PackageData.SendToState(EPackageState::SaveActive, ESendFlags::QueueAddAndRemove, EStateChangeReason::Loaded);
@@ -4822,6 +4846,8 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		};
 
 	TArray<FPackageStreamEvent> PackageStream = PackageTracker->GetPackageStream();
+	const bool bFlushLoadedPackageLoaders = !IsCookOnTheFlyMode() && !IsCookingInEditor() && IsInGameThread()
+		&& !IsLoading();
 	for (FPackageStreamEvent& PackageStreamEvent : PackageStream)
 	{
 		FName PackageName = PackageStreamEvent.PackageName;
@@ -4838,6 +4864,13 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 			continue;
 		}
 		FPackageData* PackageData = PackageDatas->TryAddPackageDataByPackageName(PackageName);
+		if (bFlushLoadedPackageLoaders
+			&& (!PackageData || !PackageData->IsInStateProperty(EPackageStateProperty::Saving)))
+		{
+			// EndLoad flushed this package's linker, but reads after it (its referencer's PostLoad, validation or
+			// save) can refill the buffers. A package in a save state keeps its buffers for the rest of its save.
+			FlushPackageLoaderCache(FindObjectFast<UPackage>(nullptr, PackageName));
+		}
 		if (!PackageData)
 		{
 			// Some types of packages are non-cookable, and we ignore the loadevent of them: scriptpackages,
@@ -5106,13 +5139,18 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 	{
 		// Drain the engine-wide async-save pipe until every launched save task is done.
 		UE::Tasks::FTickingPipe& AsyncSavePipe = UPackage::GetAsyncSavePipe();
+		UE::FEventCount& AsyncSavePipeWorkEvent = UE::SavePackageUtilities::GetAsyncSavePipeWorkEvent();
 		for (auto& Task : SaveTasks)
 		{
 			while (!Task.IsCompleted())
 			{
-				if (AsyncSavePipe.PumpUntilIdle() == 0)
+				// GetAsyncSavePipeWorkEvent requires PrepareWait before PumpUntilIdle+WaitFor
+				const UE::FEventCountToken WorkToken = AsyncSavePipeWorkEvent.PrepareWait();
+				if (AsyncSavePipe.PumpUntilIdle() == 0 && !Task.IsCompleted())
 				{
-					FPlatformProcess::SleepNoStats(0.0f);
+					// Wait on the AsyncSavePipeWorkEvent for a tiny amount of time. Once AsyncSavePipe has no work to
+					// do we only have a few instructions remaining before our Task returns IsCompleted==true.
+					AsyncSavePipeWorkEvent.WaitFor(WorkToken, UE::FMonotonicTimeSpan::FromMilliseconds(1.0));
 				}
 			}
 			FinishPackage(*Task.GetResult());
@@ -11740,6 +11778,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	InitializeSession();
 	FBeginCookContext BeginContext = CreateBeginCookByTheBookContext(EffectiveStartupOptions);
 	BlockOnAssetRegistry(BeginContext.StartupOptions->CookMaps);
+	BeginCookDirector(BeginContext, UE::Cook::EStartCookByTheBookCheckPoint::PostBlockOnAssetRegistry);
 	CreateSandboxFile(BeginContext);
 	LoadBeginCookConfigSettings(BeginContext);
 	SelectSessionPlatforms(BeginContext);
@@ -11778,7 +11817,7 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 
 	// Functions in this section can depend on functions before this section but not on each other,
 	// and can be ordered arbitrarily or for async performance.
-	BeginCookDirector(BeginContext);
+	BeginCookDirector(BeginContext, UE::Cook::EStartCookByTheBookCheckPoint::PostComplete);
 
 	// BroadcastCookStarted by contract is sent after all internal CookByTheBookStarted is complete.
 	UE_LOGF(LogCook, Display, "---- Post Content Initialisation: End ----");
@@ -12389,6 +12428,84 @@ void UCookOnTheFlyServer::CookAsCookWorkerFinished()
 	CookWorkerClient->FlushLogs();
 }
 
+namespace UE::Cook
+{
+
+/**
+ * Append up to NumToRetract of the retractable ReadyRequests to OutRetractionPackages, used when
+ * cook.MPCook.ProactiveRetraction is enabled. Packages with no UPackage in memory come first, so the receiver does
+ * not repeat loads this process already did. Each is followed by its hard dependencies that are also unloaded
+ * ReadyRequests, so a package and its dependencies move together and are not loaded in both processes. Seeds are
+ * taken from the end of the queue, the work this process would reach last.
+ */
+template <typename IsRetractableType>
+static void AppendGroupedRetractionCandidates(IAssetRegistry& AssetRegistry, TConstArrayView<FPackageData*> ReadyRequests,
+	const IsRetractableType& IsRetractable, int32 NumToRetract, TArray<FName>& OutRetractionPackages)
+{
+	TMap<FName, int32> UnloadedCandidateIndices;
+	UnloadedCandidateIndices.Reserve(ReadyRequests.Num());
+	TArray<FPackageData*> LoadedCandidates;
+	for (int32 Index = 0; Index < ReadyRequests.Num(); ++Index)
+	{
+		FPackageData* PackageData = ReadyRequests[Index];
+		if (!IsRetractable(PackageData))
+		{
+			continue;
+		}
+		if (FindObjectFast<UPackage>(nullptr, PackageData->GetPackageName()))
+		{
+			LoadedCandidates.Add(PackageData);
+		}
+		else
+		{
+			UnloadedCandidateIndices.Add(PackageData->GetPackageName(), Index);
+		}
+	}
+
+	TBitArray<> Visited(false, ReadyRequests.Num());
+	TArray<FName> Stack;
+	TArray<FName> Dependencies;
+	for (int32 SeedIndex = ReadyRequests.Num() - 1;
+		SeedIndex >= 0 && OutRetractionPackages.Num() < NumToRetract; --SeedIndex)
+	{
+		FName SeedName = ReadyRequests[SeedIndex]->GetPackageName();
+		if (Visited[SeedIndex] || !UnloadedCandidateIndices.Contains(SeedName))
+		{
+			continue;
+		}
+		Visited[SeedIndex] = true;
+		Stack.Reset();
+		Stack.Add(SeedName);
+		while (!Stack.IsEmpty() && OutRetractionPackages.Num() < NumToRetract)
+		{
+			FName PackageName = Stack.Pop(EAllowShrinking::No);
+			OutRetractionPackages.Add(PackageName);
+			Dependencies.Reset();
+			AssetRegistry.GetDependencies(PackageName, Dependencies, UE::AssetRegistry::EDependencyCategory::Package,
+				UE::AssetRegistry::EDependencyQuery::Hard);
+			for (FName Dependency : Dependencies)
+			{
+				if (const int32* DependencyIndex = UnloadedCandidateIndices.Find(Dependency))
+				{
+					if (!Visited[*DependencyIndex])
+					{
+						Visited[*DependencyIndex] = true;
+						Stack.Add(Dependency);
+					}
+				}
+			}
+		}
+	}
+
+	for (int32 Index = LoadedCandidates.Num() - 1;
+		Index >= 0 && OutRetractionPackages.Num() < NumToRetract; --Index)
+	{
+		OutRetractionPackages.Add(LoadedCandidates[Index]->GetPackageName());
+	}
+}
+
+} // namespace UE::Cook
+
 void UCookOnTheFlyServer::GetPackagesToRetract(int32 NumToRetract, TArray<FName>& OutRetractionPackages)
 {
 	using namespace UE::Cook;
@@ -12398,13 +12515,8 @@ void UCookOnTheFlyServer::GetPackagesToRetract(int32 NumToRetract, TArray<FName>
 		return;
 	}
 
-	auto AddPackageIfPossibleAndReportDone = [&OutRetractionPackages, NumToRetract, this](FPackageData* PackageData)
+	auto IsRetractable = [this](FPackageData* PackageData)
 	{
-		if (OutRetractionPackages.Num() >= NumToRetract)
-		{
-			return true;
-		}
-
 		if (PackageData->GetWorkerAssignmentConstraint().IsValid())
 		{
 			// Don't send back Packages that are constrained to this worker. Doing so will just
@@ -12440,24 +12552,40 @@ void UCookOnTheFlyServer::GetPackagesToRetract(int32 NumToRetract, TArray<FName>
 				}
 			}
 		}
-
+		return true;
+	};
+	auto AddPackageIfPossibleAndReportDone = [&OutRetractionPackages, NumToRetract, &IsRetractable](FPackageData* PackageData)
+	{
+		if (OutRetractionPackages.Num() >= NumToRetract)
+		{
+			return true;
+		}
+		if (!IsRetractable(PackageData))
+		{
+			return false;
+		}
 		OutRetractionPackages.Add(PackageData->GetPackageName());
 		return OutRetractionPackages.Num() >= NumToRetract;
 	};
 
 	FRequestQueue& RequestQueue = PackageDatas->GetRequestQueue();
-	TArray<FPackageData*> PoppedPackages;
-	if (!RequestQueue.IsReadyRequestsEmpty())
+	if (IsProactiveRetractionEnabled())
 	{
-		while (!RequestQueue.IsReadyRequestsEmpty())
-		{
-			PoppedPackages.Add(RequestQueue.PopReadyRequest());
-		}
-		for (FPackageData* PackageData : PoppedPackages)
-		{
-			RequestQueue.AddReadyRequest(PackageData);
-			AddPackageIfPossibleAndReportDone(PackageData);
-		}
+		TArray<FPackageData*> ReadyRequests;
+		ReadyRequests.Reserve(RequestQueue.ReadyRequestsNum());
+		RequestQueue.EnumerateReadyRequests([&ReadyRequests](FPackageData* PackageData)
+			{
+				ReadyRequests.Add(PackageData);
+			});
+		AppendGroupedRetractionCandidates(*AssetRegistry, ReadyRequests, IsRetractable, NumToRetract,
+			OutRetractionPackages);
+	}
+	else
+	{
+		RequestQueue.EnumerateReadyRequests([&AddPackageIfPossibleAndReportDone](FPackageData* PackageData)
+			{
+				AddPackageIfPossibleAndReportDone(PackageData);
+			});
 	}
 	if (OutRetractionPackages.Num() >= NumToRetract)
 	{
@@ -12904,12 +13032,13 @@ void UCookOnTheFlyServer::BeginCookEditorSystems()
 	ModifiedAssetFilenames.Empty();
 }
 
-void UCookOnTheFlyServer::BeginCookDirector(FBeginCookContext& BeginContext)
+void UCookOnTheFlyServer::BeginCookDirector(FBeginCookContext& BeginContext,
+	UE::Cook::EStartCookByTheBookCheckPoint Checkpoint)
 {
 	UE_SCOPED_COOKTIMER(BeginCookDirector);
 	if (CookDirector)
 	{
-		CookDirector->StartCook(BeginContext);
+		CookDirector->StartCook(BeginContext, Checkpoint);
 	}
 }
 

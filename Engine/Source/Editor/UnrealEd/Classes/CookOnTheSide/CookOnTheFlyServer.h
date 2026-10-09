@@ -231,6 +231,7 @@ namespace UE::Cook
 	enum class EPackageState : uint8;
 	enum class EPollStatus : uint8;
 	enum class EReachability : uint8;
+	enum class EStartCookByTheBookCheckPoint : uint8;
 	enum class EStateChangeReason : uint8;
 	enum class ESuppressCookReason : uint8;
 	enum class ESendFlags : uint8;
@@ -1031,6 +1032,11 @@ private:
 
 	UE::Cook::FInstigator GetInstigatorAny(FName PackageName, UE::Cook::EReachability Reachability) const;
 	bool PumpHasExceededMaxMemory(uint32& OutResultFlags);
+	/**
+	 * Called after each cooker garbage collection has finished purging. Frees the loader read buffers of packages
+	 * that stayed loaded and are not being saved.
+	 */
+	void ReleaseMemoryAfterGarbageCollect();
 
 	/**
 	 * Is the local CookOnTheFlyServer initialized to run in CookOnTheFly AND using the legacy scheduling method
@@ -1042,7 +1048,7 @@ private:
 	/** Update accumulators of editor data and consume editor changes after last cook when starting cooks in the editor. */
 	void BeginCookEditorSystems();
 	void BeginCookPackageWriters(FBeginCookContext& BeginContext);
-	void BeginCookDirector(FBeginCookContext& BeginContext);
+	void BeginCookDirector(FBeginCookContext& BeginContext, UE::Cook::EStartCookByTheBookCheckPoint Checkpoint);
 	/**
 	 * Initialization for systems that persist across CookSessions but that are not available during Initialize(which
 	 * can occur during EngineStartup if !bDisableCookInEditor). We initialize these as late as possible: at the
