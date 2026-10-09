@@ -17,7 +17,7 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformSplash.h" // IWYU pragma: keep
-#include "Hash/CityHash.h"
+#include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Regex.h"
 #include "Math/UnitConversion.h"
@@ -82,6 +82,11 @@ namespace UE::ShaderLibrary::Private
 {
 	using ESaveToDiskTarget = ShaderCodeArchive::ESaveToDiskTarget;
 	using ESaveToDiskSortOrder = ShaderCodeArchive::ESaveToDiskSortOrder;
+
+	// Suffixed pak chunks (e.g. pakchunk100iad) get a chunk id of <base id> + <suffix bucket> * kChunkIdSuffixOffsetRange with the bucket in [1, kChunkIdSuffixBuckets], so base ids must stay below the range
+	constexpr int32 kChunkIdSuffixOffsetRange = 100000;
+	constexpr uint64 kChunkIdSuffixBuckets = 21467;
+	static_assert(kChunkIdSuffixBuckets * kChunkIdSuffixOffsetRange + (kChunkIdSuffixOffsetRange - 1) <= MAX_int32, "Mangled chunk id must fit int32 for base chunk ids below kChunkIdSuffixOffsetRange");
 
 	static FDelegateHandle OnPakFileMountedDelegateHandle;
 	static FDelegateHandle OnPakFileUnmountingDelegateHandle;
@@ -210,26 +215,43 @@ namespace UE::ShaderLibrary::Private
 			int32 Priority = 0;
 		};
 
+		/** Keyed on the library name since suffix-mangled chunk ids can collide. */
+		bool HasComponent(const FString& ChunkLibraryName)
+		{
+			FRWScopeLock ReadLock(ComponentsMutex, SLT_ReadOnly);
+			for (const FShaderLibraryInstancePriorityPair& Component : Components)
+			{
+				const FShaderLibraryInstance* LibraryInstance = Component.Value.Get();
+				if (LibraryInstance && LibraryInstance->Library->GetName() == ChunkLibraryName)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
 		// Transforms the chunk Id of the pak file for a named shader library component,
 		// e.g. pakchunk100 and pakchunk100iad must not point to the same ID 100, so the latter one will be transformed to a higher number.
 		FShaderLibraryChunkInfo GetLibraryChunkInfo(const FMountedPakFileInfo& MountInfo) const
 		{
-			constexpr int32 kChunkIdSuffixOffsetRange = 100000;
-			constexpr int32 kChunkIdSuffixBitmask = 0xFF;
-
 			FShaderLibraryChunkInfo ChunkInfo;
 			ChunkInfo.ChunkLibraryName = GetShaderLibraryNameForChunk(LogicalName, MountInfo.ChunkId);
 			ChunkInfo.ChunkId = MountInfo.ChunkId;
 
-			// If the pakchunk ID contains a suffix such as "iad", the shader library must have been created as a proxy target file and will also contain that suffix.
+			// A suffixed pakchunk name (e.g. "iad") means the shader library was staged with the same suffix. ChunkId is seeded with the pak chunk index so named pakchunks parse too.
 			FString ChunkIdSuffix;
-			uint64 ChunkIdSuffixHash = 0;
 			if (FShaderLibraryNameInfo::ParsePakChunkId(FPaths::GetBaseFilename(MountInfo.PakFilename), ChunkInfo.ChunkId, ChunkIdSuffix) && !ChunkIdSuffix.IsEmpty())
 			{
-				// Mangle chunk ID used for internal redundancy checks, so that IAD and non-IAD chunks with the same ID don't collide (e.g. pakchunk100 and pakchunk100iad)
 				ChunkInfo.ChunkLibraryName.Append(ChunkIdSuffix);
-				ChunkIdSuffixHash = CityHash64(reinterpret_cast<const char*>(*ChunkIdSuffix), ChunkIdSuffix.Len() * sizeof(TCHAR));
-				ChunkInfo.ChunkId += (ChunkIdSuffixHash & kChunkIdSuffixBitmask) * kChunkIdSuffixOffsetRange;
+
+				// Mangle the chunk ID so suffixed and base chunks don't collide (e.g. pakchunk100 and pakchunk100iad). Never serialized.
+				// A base id at or above the range would overflow; leave it unmangled (reported once per mount in FShaderLibraryPakFileMountedCallback) and let OpenShaderCode flag the collision.
+				if (ChunkInfo.ChunkId < kChunkIdSuffixOffsetRange)
+				{
+					// Bucket is 1-based so a suffixed chunk never keeps the base chunk's id
+					const uint64 ChunkIdSuffixHash = FXxHash64::HashBuffer(*ChunkIdSuffix, ChunkIdSuffix.Len() * sizeof(TCHAR)).Hash;
+					ChunkInfo.ChunkId += (static_cast<int32>(ChunkIdSuffixHash % kChunkIdSuffixBuckets) + 1) * kChunkIdSuffixOffsetRange;
+				}
 
 				// Lower priority of such secondary chunks
 				ChunkInfo.Priority = -1;
@@ -240,8 +262,14 @@ namespace UE::ShaderLibrary::Private
 
 		void OnPakFileMounted(const FMountedPakFileInfo& MountInfo, const FString& Directory)
 		{
+			// A pak without a chunk id maps to the bare library name, i.e. the monolithic component that OpenLibrary already opened if it exists
+			if (MountInfo.ChunkId == INDEX_NONE)
+			{
+				return;
+			}
+
 			FShaderLibraryChunkInfo ChunkInfo = GetLibraryChunkInfo(MountInfo);
-			if (!GetPresentChunks().Contains(ChunkInfo.ChunkId))
+			if (!HasComponent(ChunkInfo.ChunkLibraryName))
 			{
 				// Parts of shader library might be in the UFS (e.g. .metallibs), hence we need to look for them in the appropriate directory.
 				OpenShaderCode(Directory, ChunkInfo.ChunkLibraryName, ChunkInfo.ChunkId, ChunkInfo.Priority);
@@ -250,8 +278,14 @@ namespace UE::ShaderLibrary::Private
 
 		void OnPakFileUnmounting(const FMountedPakFileInfo& MountInfo, const FString& Directory)
 		{
+			// Same as above; closing by the bare name here would release the monolithic component (e.g. Global)
+			if (MountInfo.ChunkId == INDEX_NONE)
+			{
+				return;
+			}
+
 			FShaderLibraryChunkInfo ChunkInfo = GetLibraryChunkInfo(MountInfo);
-			if (GetPresentChunks().Contains(ChunkInfo.ChunkId))
+			if (HasComponent(ChunkInfo.ChunkLibraryName))
 			{
 				CloseShaderCode(Directory, ChunkInfo.ChunkLibraryName, ChunkInfo.ChunkId);
 			}
@@ -286,19 +320,6 @@ FSharedShaderMapResourceExplicitRelease OnSharedShaderMapResourceExplicitRelease
 namespace UE::ShaderLibrary
 {
 	RENDERCORE_API TUniqueFunction<void(TFunctionRef<void()>)> GUnloadShaderLibraryWithRenderStateRecreate;
-}
-
-FORCEINLINE FName ParseFNameCached(const FStringView& Src, TMap<uint32,FName>& NameCache)
-{
-	uint32 SrcHash = CityHash32(reinterpret_cast<const char*>(Src.GetData()), Src.Len() * sizeof(TCHAR));
-	if (FName* Name = NameCache.Find(SrcHash))
-	{
-		return *Name;
-	}
-	else
-	{
-		return NameCache.Emplace(SrcHash, FName(Src.Len(), Src.GetData()));
-	}
 }
 
 static void AppendFNameAsUTF8(FAnsiStringBuilderBase& Out, const FName& InName)
@@ -553,56 +574,6 @@ void FStableShaderKeyAndValue::ParseFromString(const FStringView& Src)
 
 	VFType = FName(Fields[Index++]);
 	PermutationId = FName(Fields[Index++]);
-
-	OutputHash.FromString(Fields[Index++]);
-
-	check(Index == 11);
-
-	if (Fields.Num() == 12)
-	{
-		PipelineHash.FromString(Fields[Index++]);
-	}
-	else
-	{
-		PipelineHash = FShaderHash();
-	}
-
-	ComputeKeyHash();
-}
-
-
-void FStableShaderKeyAndValue::ParseFromStringCached(const FStringView& Src, TMap<uint32, FName>& NameCache)
-{
-	TArray<FStringView, TInlineAllocator<12>> Fields;
-	UE::String::ParseTokens(Src.TrimStartAndEnd(), TEXT(','), [&Fields](FStringView Field) { Fields.Add(Field); });
-
-	/* disabled, should not be happening since 1H 2018
-	if (Fields.Num() > 11)
-	{
-		// hack fix for unsanitized names, should not occur anymore.
-		FixupUnsanitizedNames(Src, Fields);
-	}
-	*/
-
-	// for a while, accept old .scl.csv without pipelinehash
-	check(Fields.Num() == 11 || Fields.Num() == 12);
-
-	int32 Index = 0;
-	ClassNameAndObjectPath.ParseFromString(Fields[Index++]);
-
-	// There is a high level of uniformity on the following FNames, use
-	// the local name cache to accelerate lookup
-	ShaderType = ParseFNameCached(Fields[Index++], NameCache);
-	ShaderClass = ParseFNameCached(Fields[Index++], NameCache);
-	MaterialDomain = ParseFNameCached(Fields[Index++], NameCache);
-	FeatureLevel = ParseFNameCached(Fields[Index++], NameCache);
-
-	QualityLevel = ParseFNameCached(Fields[Index++], NameCache);
-	TargetFrequency = ParseFNameCached(Fields[Index++], NameCache);
-	TargetPlatform = ParseFNameCached(Fields[Index++], NameCache);
-
-	VFType = ParseFNameCached(Fields[Index++], NameCache);
-	PermutationId = ParseFNameCached(Fields[Index++], NameCache);
 
 	OutputHash.FromString(Fields[Index++]);
 
@@ -2275,6 +2246,11 @@ static void FShaderLibraryPakFileMountedCallback(const IPakFile& PakFile)
 	UE_LOGF(LogShaderLibrary, Verbose, "ShaderCodeLibraryPakFileMountedCallback: PakFile '%ls' (chunk index %d, root '%ls') mounted", *PakFile.PakGetPakFilename(), PakFile.PakGetPakchunkIndex(), *PakFile.PakGetMountPoint());
 
 	FMountedPakFileInfo PakFileInfo(PakFile);
+	if (PakFileInfo.ChunkId >= kChunkIdSuffixOffsetRange)
+	{
+		// Ids at or above the range overlap the id space that suffixed chunks are mangled into, whether or not this pak itself has a suffix
+		UE_LOGF(LogShaderLibrary, Error, "Pak chunk id %d of '%ls' is at or above %d and overlaps the id space reserved for suffix-mangled chunks", PakFileInfo.ChunkId, *PakFileInfo.PakFilename, kChunkIdSuffixOffsetRange);
+	}
 	{
 		FScopeLock PakFilesLocker(&FMountedPakFileInfo::KnownPakFilesAccessLock);
 		FMountedPakFileInfo::KnownPakFiles.Add(PakFileInfo);
@@ -2572,6 +2548,10 @@ void FShaderCodeLibrary::AddKnownChunkIDs(const int32* IDs, const int32 NumChunk
 	for (int32 IdxChunkId = 0; IdxChunkId < NumChunkIDs; ++IdxChunkId)
 	{
 		FMountedPakFileInfo PakFileInfo(IDs[IdxChunkId]);
+		if (PakFileInfo.ChunkId >= kChunkIdSuffixOffsetRange)
+		{
+			UE_LOGF(LogShaderLibrary, Error, "Known chunk id %d is at or above %d and overlaps the id space reserved for suffix-mangled chunks", PakFileInfo.ChunkId, kChunkIdSuffixOffsetRange);
+		}
 		{
 			FScopeLock PakFilesLocker(&FMountedPakFileInfo::KnownPakFilesAccessLock);
 			FMountedPakFileInfo::KnownPakFiles.Add(PakFileInfo);
@@ -3237,6 +3217,7 @@ bool UE::ShaderLibrary::Private::FNamedShaderLibrary::OpenShaderCode(const FStri
 
 		// re-check that no one has added the same library while we were creating it. If so, delete ours
 		bool bLostCreationRace = false;
+		const FShaderLibraryInstance* ChunkIdCollision = nullptr;
 		for (const FShaderLibraryInstancePriorityPair& Component : Components)
 		{
 			if (Component.Value->HasContentFrom(ShaderCodeDir, Library))
@@ -3244,10 +3225,24 @@ bool UE::ShaderLibrary::Private::FNamedShaderLibrary::OpenShaderCode(const FStri
 				bLostCreationRace = true;
 				break;
 			}
+
+			// A differently named component already owns this chunk id.
+			// Suffixed libraries get an id mangled from the suffix hash, so two suffixes on the same base chunk can land on the same id, as can base chunk ids at or above kChunkIdSuffixOffsetRange.
+			// Open/close no longer key on the id, but the PSO cache hookup diffs GetPresentChunks() by id, so a colliding component gets no Opened/Closed notification.
+			// Monolithic libraries share INDEX_NONE by design.
+			if (ChunkId != INDEX_NONE && Component.Value->GetChunkId() == ChunkId)
+			{
+				ChunkIdCollision = Component.Value.Get();
+			}
 		}
 
 		if (!bLostCreationRace)
 		{
+			if (ChunkIdCollision)
+			{
+				UE_LOGF(LogShaderLibrary, Error, "Shader library '%ls' collides on chunk id %d with open library '%ls'", *Library, ChunkId, *ChunkIdCollision->Library->GetName());
+			}
+
 			LogShaderLibraryInstanceState(LibraryInstance, *Library, TEXT("Loaded"));
 
 			// Insertion sort of new component by their priority.

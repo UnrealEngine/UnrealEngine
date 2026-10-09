@@ -2008,8 +2008,15 @@ FString FShaderLibraryNameInfo::GetTypeInfoFilename() const
 	return FString::Printf(TEXT("ShaderTypeInfo-%s-%s.stinfo"), *ChunkName, *GetFormatAndPlatformName());
 }
 
-// Parse ID number from pakchunk name, e.g. return 100 and "iad" for "pakchunk100iad-Windows".
-bool FShaderLibraryNameInfo::ParsePakChunkId(const FStringView& PakChunkName, int32& OutChunkId, FString& OutChunkIdSuffix)
+// Grammar after the prefix: <int|name>[ondemand|optional|iad|fatiad]...[-<postfix>]...[-<platform>]. Postfix segments are not part of the suffix.
+// This extends FGenericPlatformMisc::GetPakchunkIndexFromPakFile, which trims only ondemand/optional, so a named iad pakchunk resolves at runtime only if the chunk name mapping or Core knows the iad form.
+// Named pakchunks carry no numeric ID, so the caller seeds InOutChunkId with the resolved ID (pak chunk index at runtime, assigner chunk ID at stage); the parse fails if it is INDEX_NONE.
+// Markers are matched at the end of the name without validation, so a chunk name that itself ends in a marker word (e.g. "pakchunkTriad") parses as a suffixed chunk. The chunk assigner must not emit such names.
+// A chunk name must not start with a digit either: the leading digit run is read as the numeric chunk id here and in Core, so "pakchunk3DAssets" is chunk 3 with suffix "DAssets".
+//     "pakchunk100iad-Windows" -> 100, "iad"
+//     "pakchunkFoo-Windows" (seeded 1000) -> 1000, ""
+//     "pakchunkFooondemand-Windows" (seeded 1000) -> 1000, "ondemand"
+bool FShaderLibraryNameInfo::ParsePakChunkId(const FStringView& PakChunkName, int32& InOutChunkId, FString& OutChunkIdSuffix)
 {
 	const FStringView PakchunkPrefix = TEXTVIEW("pakchunk");
 	if (!PakChunkName.StartsWith(PakchunkPrefix))
@@ -2017,35 +2024,49 @@ bool FShaderLibraryNameInfo::ParsePakChunkId(const FStringView& PakChunkName, in
 		return false;
 	}
 
-	// Parse ID number
-	const int32 ChunkIdStart = PakchunkPrefix.Len();
-	int32 ChunkIdEnd = ChunkIdStart;
-	while (ChunkIdEnd < PakChunkName.Len() && FChar::IsDigit(PakChunkName[ChunkIdEnd]))
-	{
-		++ChunkIdEnd;
-	}
-	if (ChunkIdEnd == ChunkIdStart)
-	{
-		return false;
-	}
-	OutChunkId = FCString::Atoi(*FString(PakChunkName.Mid(ChunkIdStart, ChunkIdEnd - ChunkIdStart)));
+	const FStringView Identifier = PakChunkName.RightChop(PakchunkPrefix.Len());
+	int32 FirstDash = INDEX_NONE;
+	Identifier.FindChar(TEXT('-'), FirstDash);
+	const FStringView Token = FirstDash == INDEX_NONE ? Identifier : Identifier.Left(FirstDash);
 
-	// Parse optional suffix
-	int32 ChunkIdSuffixEnd = ChunkIdEnd;
-	while (ChunkIdSuffixEnd < PakChunkName.Len() && PakChunkName[ChunkIdSuffixEnd] != TEXT('-'))
+	int32 SuffixStart = 0;
+	while (SuffixStart < Token.Len() && FChar::IsDigit(Token[SuffixStart]))
 	{
-		++ChunkIdSuffixEnd;
+		++SuffixStart;
 	}
-
-	if (ChunkIdSuffixEnd == ChunkIdEnd)
+	if (SuffixStart > 0)
 	{
-		OutChunkIdSuffix.Empty();
+		InOutChunkId = FCString::Atoi(*FString(Token.Left(SuffixStart)));
 	}
 	else
 	{
-		OutChunkIdSuffix = PakChunkName.Mid(ChunkIdEnd, ChunkIdSuffixEnd - ChunkIdEnd);
+		if (InOutChunkId == INDEX_NONE)
+		{
+			return false;
+		}
+
+		// Named pakchunk: strip trailing markers to find where the name ends
+		FStringView Name = Token;
+		for (bool bTrimmed = true; bTrimmed;)
+		{
+			bTrimmed = false;
+			for (const FStringView Marker : { TEXTVIEW("optional"), TEXTVIEW("ondemand"), TEXTVIEW("fatiad"), TEXTVIEW("iad") })
+			{
+				if (Name.EndsWith(Marker))
+				{
+					Name.LeftChopInline(Marker.Len());
+					bTrimmed = true;
+				}
+			}
+		}
+		if (Name.IsEmpty())
+		{
+			return false;
+		}
+		SuffixStart = Name.Len();
 	}
 
+	OutChunkIdSuffix = FString(Token.RightChop(SuffixStart));
 	return true;
 }
 

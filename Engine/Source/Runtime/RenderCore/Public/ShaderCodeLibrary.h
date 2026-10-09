@@ -142,7 +142,6 @@ struct FStableShaderKeyAndValue
 
 	RENDERCORE_API void ComputeKeyHash();
 	RENDERCORE_API void ParseFromString(const FStringView& Src);
-	RENDERCORE_API void ParseFromStringCached(const FStringView& Src, class TMap<uint32, FName>& NameCache);
 	RENDERCORE_API FString ToString() const;
 	RENDERCORE_API void ToString(FString& OutResult) const;
 	RENDERCORE_API void AppendString(FAnsiStringBuilderBase& Out) const;

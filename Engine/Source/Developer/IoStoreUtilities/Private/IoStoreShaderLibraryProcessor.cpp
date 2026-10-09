@@ -1203,15 +1203,20 @@ static bool IsTargetFileGlobalShaderLibrary(const FContainerTargetFile& TargetFi
 
 // Generate shader chunk name from pakchunk.
 // This needs to match the shader library name that will be loaded through IoStore when pakchunks are mounted at runtime.
-// Format is "ShaderArchive-<PROJECT>_Chunk<ID>-<SHADERFORMAT>-<SHADERPLATFORM>", e.g. "ShaderArchive_Lyra_Chunk0-SF_VULKAN_SM6-VULKAN_SM6".
-// ResolvedChunkId supplies the ID for named (non-numeric) pakchunks whose name doesn't parse
+// Format is "ShaderArchive-<PROJECT>_Chunk<ID>[<SUFFIX>]-<SHADERFORMAT>-<SHADERPLATFORM>", e.g. "ShaderArchive_Lyra_Chunk0-SF_VULKAN_SM6-VULKAN_SM6".
+// ResolvedChunkId seeds the ID for named (non-numeric) pakchunks; the runtime seeds the same way from the pak chunk index.
 static FString GetShaderChunkNameFromPakChunk(const FStringView& PakChunkName, const TCHAR* ProjectName, const TCHAR* InFormatAndPlatformName, int32 ResolvedChunkId = INDEX_NONE)
 {
-	int32 ChunkId = 0;
+	int32 ChunkId = ResolvedChunkId;
 	FString ChunkIdSuffix;
-	if (!FShaderLibraryNameInfo::ParsePakChunkId(PakChunkName, ChunkId, ChunkIdSuffix) && ResolvedChunkId != INDEX_NONE)
+	if (!FShaderLibraryNameInfo::ParsePakChunkId(PakChunkName, ChunkId, ChunkIdSuffix) && ChunkId == INDEX_NONE)
 	{
-		ChunkId = ResolvedChunkId;
+		ChunkId = 0;
+	}
+	else if (ResolvedChunkId != INDEX_NONE && ChunkId != ResolvedChunkId)
+	{
+		// The number in the name wins so the library name matches the runtime, which derives the pak chunk index from the same digits; the assigner id is still what stage uses elsewhere
+		UE_LOGF(LogIoStore, Warning, "Container '%.*ls' parses to chunk id %d but the chunk assigner stamped %d; the library is named from %d", PakChunkName.Len(), PakChunkName.GetData(), ChunkId, ResolvedChunkId, ChunkId);
 	}
 	return FString::Printf(TEXT("ShaderArchive-%s_Chunk%d%s-%s"), ProjectName, ChunkId, *ChunkIdSuffix, InFormatAndPlatformName);
 }

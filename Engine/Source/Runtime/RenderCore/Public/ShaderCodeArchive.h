@@ -192,8 +192,12 @@ struct FShaderLibraryNameInfo
 		return FString::Printf(TEXT("%s-%s"), *ChunkName, *GetFormatAndPlatformName());
 	}
 
-	/** Helper function to parse the ID and optional suffix from a pakchunk name, e.g. "pakchunk100iad-Windows" -> 100 and "iad" */
-	RENDERCORE_API static bool ParsePakChunkId(const FStringView& PakChunkName, int32& OutChunkId, FString& OutChunkIdSuffix);
+	/**
+	 * Parses the ID and optional suffix from a pakchunk name.
+	 * Numeric name: InOutChunkId is overwritten with the number in the name and the seed is ignored, e.g. "pakchunk100iad-Windows" -> 100 and "iad".
+	 * Named pakchunk: there is no number in the name, so InOutChunkId must be seeded with the resolved ID and is kept, e.g. "pakchunkFooondemand-Windows" with 1000 -> 1000 and "ondemand". Fails if the seed is INDEX_NONE.
+	 */
+	RENDERCORE_API static bool ParsePakChunkId(const FStringView& PakChunkName, int32& InOutChunkId, FString& OutChunkIdSuffix);
 };
 
 /**
