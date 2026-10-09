@@ -12126,6 +12126,14 @@ void FAsyncLoadingThread2::CollectUnreachableObjects(
 void FAsyncLoadingThread2::OnGarbageCollectStarted()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingThread2::OnGarbageCollectStarted);
+	// A fulfilled sync load context still holds a ref on its requested packages until the ALT retires it, which keeps
+	// them out of the cleanup queue (and their exports pinned with LoaderImport) if the ALT hasn't run since the flush returned.
+	// The ALT only touches its context stack under FGCScopeGuard, so it's safe to retire them here while we hold the GC lock.
+	if (AsyncLoadingThreadState
+		&& ensureMsgf(FGCCSyncObject::Get().IsGCLocked(), TEXT("OnGarbageCollectStarted expects the GC lock to be held to safely access the ALT sync load contexts")))
+	{
+		CleanupSyncLoadContext(*AsyncLoadingThreadState);
+	}
 	// Flush the cleanup queue so that we don't prevent packages from being garbage collected if we're done with them
 	ProcessDeferredCleanupPackagesQueue();
 }
