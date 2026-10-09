@@ -360,6 +360,10 @@ bool FLauncherProfileManager::SaveJSONProfile(const ILauncherProfileRef& Profile
 		TSharedRef< TJsonWriter<> > Writer = TJsonWriterFactory<>::Create(&Text);
 		Profile->Save(Writer.Get());
 		Writer->Close();
+
+		// the profile only stores the device group id, so persist the group's device list too
+		SaveDeviceGroups(true);
+
 		return FFileHelper::SaveStringToFile(Text, *Profile->GetFilePath());
 	}
 	return false;
