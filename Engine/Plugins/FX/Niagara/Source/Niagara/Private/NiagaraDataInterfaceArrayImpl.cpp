@@ -2,7 +2,6 @@
 
 #include "NiagaraDataInterfaceArrayImpl.h"
 #include "NiagaraGpuComputeDispatch.h"
-#include "NiagaraRenderer.h"
 #include "NiagaraStats.h"
 
 const TCHAR* FNiagaraDataInterfaceArrayImplInternal::HLSLReadTemplateFile = TEXT("/Plugin/FX/Niagara/Private/NiagaraDataInterfaceArrayTemplate.ush");
@@ -253,19 +252,6 @@ ERHIAccess FNiagaraDataInterfaceArrayImplInternal::GetCountBufferRHIAccess(const
 {
 	const FNiagaraGpuComputeDispatch& ComputeInterface = static_cast<const FNiagaraGpuComputeDispatch&>(InComputeInterface);
 	return ComputeInterface.IsExecutingLastDispatchGroup() ? FNiagaraGPUInstanceCountManager::kCountBufferDefaultState : ERHIAccess::UAVCompute;
-}
-
-FRHIShaderResourceView* FNDIArrayInstanceData_RenderThreadBase::GetDummyReadSRV(EPixelFormat PixelFormat)
-{
-	switch (PixelFormat)
-	{
-		case PF_G32R32F:		return FNiagaraRenderer::GetDummyFloat2Buffer();
-		case PF_A32B32G32R32F:	return FNiagaraRenderer::GetDummyFloat4Buffer();
-		case PF_R32_SINT:		return FNiagaraRenderer::GetDummyIntBuffer();
-		case PF_R8_UINT:		return FNiagaraRenderer::GetDummyUIntBuffer();
-		case PF_R32_FLOAT:		return FNiagaraRenderer::GetDummyFloatBuffer();
-		default:				checkNoEntry(); return nullptr;
-	}
 }
 
 FNDIArrayInstanceData_RenderThreadBase::~FNDIArrayInstanceData_RenderThreadBase()
