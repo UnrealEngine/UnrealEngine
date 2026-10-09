@@ -30,11 +30,11 @@ namespace EpicGames.UBA
 		static readonly ConcurrentBag<DirectoryReference> s_disallowedPaths = [];
 
 		/// <summary>
-		/// Mapping of binary paths for cross architecture host binaries, to allow for using helpers of a different architecture.
+		/// Binary directories that can be used in place of a host architecture directory, to allow for using helpers of a different architecture or operating system.
 		/// </summary>
-		/// <returns>IEnumerable of binary mappings, where the key is the binary for the current host architecture</returns>
-		public static IEnumerable<KeyValuePair<DirectoryReference, DirectoryReference>> CrossArchitecturePaths => s_crossArchitecturePaths.ToArray().OrderBy(x => x.Key);
-		static readonly ConcurrentDictionary<DirectoryReference, DirectoryReference> s_crossArchitecturePaths = [];
+		/// <returns>IEnumerable of alternatives; a host path may appear once per kind of helper</returns>
+		public static IEnumerable<CrossArchitecturePath> CrossArchitecturePaths => [.. s_crossArchitecturePaths.Keys.OrderBy(x => x.Path).ThenBy(x => x.CrossPath)];
+		static readonly ConcurrentDictionary<CrossArchitecturePath, byte> s_crossArchitecturePaths = [];
 
 		/// <summary>
 		/// Mapping of a folder path to a single hash, to allow for hashing an entire folder so each individual file does not need to be processed.
@@ -63,18 +63,61 @@ namespace EpicGames.UBA
 		}
 
 		/// <summary>
-		/// Registers a path mapping for cross architecture binaries
+		/// Registers a binary directory that can be used in place of a host architecture directory
 		/// </summary>
 		/// <param name="path">host architecture path</param>
-		/// <param name="crossPath">cross architecture path</param>
-		public static void RegisterCrossArchitecturePath(DirectoryReference path, DirectoryReference crossPath)
+		/// <param name="crossPath">path to use on a matching helper, or <paramref name="path"/> itself for multi-architecture binaries</param>
+		/// <param name="platform">operating system the helper must be running</param>
+		/// <param name="architecture">architecture the helper must be running</param>
+		public static void RegisterCrossArchitecturePath(DirectoryReference path, DirectoryReference crossPath, OSPlatform platform, Architecture architecture)
 		{
-			DirectoryReference canonicalPath = DirectoryReference.FindCorrectCase(path);
-			DirectoryReference canonicalCrossPath = DirectoryReference.FindCorrectCase(crossPath);
-			if (s_crossArchitecturePaths.TryAdd(canonicalPath, canonicalCrossPath))
+			CrossArchitecturePath entry = new(DirectoryReference.FindCorrectCase(path), DirectoryReference.FindCorrectCase(crossPath), platform, architecture);
+			if (s_crossArchitecturePaths.TryAdd(entry, 0))
 			{
-				CrossArchitecturePathRegistered?.Invoke(CrossArchitecturePaths, new(canonicalPath, canonicalCrossPath));
+				CrossArchitecturePathRegistered?.Invoke(CrossArchitecturePaths, new(entry));
 			}
+		}
+
+		/// <summary>
+		/// Bit identifying a machine kind in a cross capability set. Layout must match MakeCrossCapability in UbaPlatform.h.
+		/// </summary>
+		/// <param name="platform">Operating system of the machine</param>
+		/// <param name="architecture">Architecture of the machine</param>
+		/// <returns>The bit, or zero if the pair is not representable</returns>
+		public static byte MakeCrossCapability(OSPlatform platform, Architecture architecture)
+		{
+			int os = ToNativeOperatingSystem(platform);
+			int arch = ToNativeArchitecture(architecture);
+			if (os == 0 || arch == 0)
+			{
+				return 0;
+			}
+			return (byte)(1u << ((os - 1) * CrossCapabilityArchCount + (arch - 1)));
+		}
+
+		// Must match CrossCapabilityArchCount in UbaPlatform.h
+		const int CrossCapabilityArchCount = 2;
+
+		// Values must match the OperatingSystem and ProcessorArchitecture enums in UbaBase.h, where zero is Any
+		internal static byte ToNativeOperatingSystem(OSPlatform platform)
+		{
+			return platform switch
+			{
+				_ when platform == OSPlatform.Windows => 1,
+				_ when platform == OSPlatform.Linux => 2,
+				_ when platform == OSPlatform.OSX => 3,
+				_ => 0,
+			};
+		}
+
+		internal static byte ToNativeArchitecture(Architecture architecture)
+		{
+			return architecture switch
+			{
+				Architecture.X64 => 1,
+				Architecture.Arm64 => 2,
+				_ => 0,
+			};
 		}
 
 		/// <summary>
@@ -103,7 +146,7 @@ namespace EpicGames.UBA
 		/// </summary>
 		/// <param name="sender">collection that is being changed</param>
 		/// <param name="e">event args containing which path was added</param>
-		public delegate void CrossArchitecturePathRegisteredEventHandler(IEnumerable<KeyValuePair<DirectoryReference, DirectoryReference>> sender, CrossArchitecturePathRegisteredEventArgs e);
+		public delegate void CrossArchitecturePathRegisteredEventHandler(IEnumerable<CrossArchitecturePath> sender, CrossArchitecturePathRegisteredEventArgs e);
 
 		/// <summary>
 		/// Delegate for registering a path hash
@@ -165,19 +208,23 @@ namespace EpicGames.UBA
 	}
 
 	/// <summary>
+	/// A binary directory that can be used in place of a host architecture directory, and the helper it runs on.
+	/// </summary>
+	/// <param name="Path">Host architecture path</param>
+	/// <param name="CrossPath">Path to use on a matching helper, or <paramref name="Path"/> itself for multi-architecture binaries</param>
+	/// <param name="Platform">Operating system the helper must be running</param>
+	/// <param name="Architecture">Architecture the helper must be running</param>
+	public readonly record struct CrossArchitecturePath(DirectoryReference Path, DirectoryReference CrossPath, OSPlatform Platform, Architecture Architecture);
+
+	/// <summary>
 	/// Event args for registering a cross architecture path
 	/// </summary>
-	public sealed class CrossArchitecturePathRegisteredEventArgs(DirectoryReference path, DirectoryReference crossPath) : EventArgs
+	public sealed class CrossArchitecturePathRegisteredEventArgs(CrossArchitecturePath crossArchitecturePath) : EventArgs
 	{
 		/// <summary>
-		/// The host architecture path being registered
+		/// The alternative being registered
 		/// </summary>
-		public DirectoryReference Path { get; } = path;
-
-		/// <summary>
-		/// The cross architecture path being registered
-		/// </summary>
-		public DirectoryReference CrossPath { get; } = crossPath;
+		public CrossArchitecturePath CrossArchitecturePath { get; } = crossArchitecturePath;
 	}
 
 	/// <summary>

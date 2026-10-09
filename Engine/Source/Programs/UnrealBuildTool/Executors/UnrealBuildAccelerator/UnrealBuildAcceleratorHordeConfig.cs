@@ -242,6 +242,13 @@ namespace UnrealBuildTool
 		public string? AgentPlatform { get; set; }
 
 		/// <summary>
+		/// Set which architecture the agents requested should have. If not set, default will be host architecture when AgentPlatform matches the host, otherwise x64
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaAgentArchitecture")]
+		[XmlConfigFile(Category = "Horde", Name = "AgentArchitecture")]
+		public string? AgentArchitecture { get; set; }
+
+		/// <summary>
 		/// When true, enables verbose OIDC auth logging for diagnostics
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "Uba.Provider.Horde", "UbaVerboseAuthLogging")]

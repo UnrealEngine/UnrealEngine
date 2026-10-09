@@ -455,6 +455,14 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Toolchain directories this platform can offer to a UBA helper that cannot run the host's own binaries.
+		/// </summary>
+		public virtual IEnumerable<EpicGames.UBA.CrossArchitecturePath> GetCrossArchitectureToolchainPaths()
+		{
+			return [];
+		}
+
+		/// <summary>
 		/// Gets all the registered platforms
 		/// </summary>
 		/// <returns>Sequence of registered platforms</returns>

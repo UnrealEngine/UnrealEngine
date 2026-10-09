@@ -80,7 +80,6 @@ namespace UnrealBuildTool
 		};
 
 		protected ApplePortableToolChainInfo? PortableToolchain;
-		private static bool CrossArchitecturePathsRegistered;
 
 		// Platform identifier for Apple OSS headers when compiling without the real SDK
 		protected abstract string XnuPlatformDefine { get; }
@@ -132,50 +131,6 @@ namespace UnrealBuildTool
 				new("/usr/bin/"),
 				new("/Applications/Xcode.app/"),
 				new("/Library/Developer/CommandLineTools/"));
-		}
-
-		public static void RegisterCrossArchitecturePathsForUBA(ILogger Logger)
-		{
-			if (CrossArchitecturePathsRegistered)
-			{
-				return;
-			}
-			
-			CrossArchitecturePathsRegistered = true;
-
-			DirectoryReference? SdksRoot = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_SDKS_ROOT"));
-			if (SdksRoot is null)
-			{
-				Logger.LogDebug("[UBA] UE_SDKS_ROOT not set, skipping Apple cross-architecture path registration");
-				return;
-			}
-
-			DirectoryReference MacAppleDirectory = DirectoryReference.Combine(SdksRoot, "HostMac", "Apple");
-			string? Version = ApplePortableToolChainInfo.ResolveVersion(MacAppleDirectory, Logger);
-			if (Version == null)
-			{
-				Logger.LogDebug("[UBA] No Apple toolchain version found in {Path}", MacAppleDirectory);
-				return;
-			}
-
-			DirectoryReference ClangBasePath = DirectoryReference.Combine(SdksRoot, "HostMac", "Apple", Version, "Clang");
-			DirectoryReference MacBinPath = DirectoryReference.Combine(ClangBasePath, "bin");
-			DirectoryReference LinuxBinPath = DirectoryReference.Combine(ClangBasePath, "binlinux");
-			DirectoryReference WindowsBinPath = DirectoryReference.Combine(ClangBasePath, "binwin64");
-
-			if (DirectoryReference.Exists(MacBinPath))
-			{
-				if (DirectoryReference.Exists(LinuxBinPath))
-				{
-					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(MacBinPath, LinuxBinPath);
-					Logger.LogDebug("[UBA] Early registration: {MacPath} -> {LinuxPath}", MacBinPath, LinuxBinPath);
-				}
-				if (DirectoryReference.Exists(WindowsBinPath))
-				{
-					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(MacBinPath, WindowsBinPath);
-					Logger.LogDebug("[UBA] Early registration: {MacPath} -> {WindowsPath}", MacBinPath, WindowsBinPath);
-				}
-			}
 		}
 
 		/// <inheritdoc/>
@@ -295,10 +250,8 @@ namespace UnrealBuildTool
 				Action CompileAction = CompileSwiftFiles(CompileEnvironment, SwiftFiles, OutputDir, ModuleName, Graph, Result);
 				CompileAction.PrerequisiteItems.UnionWith(FrameworkTokenFiles);
 
-				if (bUsePortableToolchain)
-				{
-					CompileAction.bCanExecuteInUBACrossArchitecture = false;
-				}
+				// swiftc always comes from the local Xcode, so no other kind of helper can run it
+				CompileAction.bCanExecuteInUBACrossArchitecture = false;
 			}
 	
 			return Result;

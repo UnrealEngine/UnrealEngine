@@ -158,24 +158,20 @@ namespace UnrealBuildTool
 			throw new PlatformNotSupportedException();
 		}
 
-		public static DirectoryReference GetUbaBinariesDir(OSPlatform platform)
+		public static DirectoryReference GetUbaBinariesDir(OSPlatform platform) => GetUbaBinariesDir(platform, RuntimeInformation.ProcessArchitecture);
+
+		public static DirectoryReference GetUbaBinariesDir(OSPlatform platform, Architecture architecture)
 		{
 			if (platform == OSPlatform.Windows)
 			{
 				#pragma warning disable CA1308 // Normalize strings to uppercase
-				return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator", RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant());
+				return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator", architecture.ToString().ToLowerInvariant());
 				#pragma warning restore CA1308 // Normalize strings to uppercase
 			}
 			else if (platform == OSPlatform.Linux)
 			{
-				//if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
-				{
-					return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Linux", "UnrealBuildAccelerator");
-				}
-				//else if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
-				//{
-				//	return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "LinuxArm64", "UnrealBuildAccelerator");
-				//}
+				string platformDir = architecture == Architecture.Arm64 ? "LinuxArm64" : "Linux";
+				return DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", platformDir, "UnrealBuildAccelerator");
 			}
 			else if (platform == OSPlatform.OSX)
 			{
@@ -363,16 +359,23 @@ namespace UnrealBuildTool
 				_config.AddValue("Session", "AllowMemoryMaps", "false");
 			}
 
-			// Register Apple cross-architecture paths BEFORE creating the session.
-			// SessionServerImpl iterates Utils.CrossArchitecturePaths in its constructor,
-			// so these paths must be registered before CreateSessionServer() is called.
+			// Pre-build targets for the host reuse this executor
+			foreach (UnrealTargetPlatform targetPlatform in _targetDescriptors.Select(x => x.Platform).Append(BuildHostPlatform.Current.Platform).Distinct())
+			{
+				if (UEBuildPlatform.TryGetBuildPlatform(targetPlatform, out UEBuildPlatform? buildPlatform))
+				{
+					foreach (EpicGames.UBA.CrossArchitecturePath toolchain in buildPlatform.GetCrossArchitectureToolchainPaths())
+					{
+						EpicGames.UBA.Utils.RegisterCrossArchitecturePath(toolchain.Path, toolchain.CrossPath, toolchain.Platform, toolchain.Architecture);
+					}
+				}
+			}
+
 			if (OperatingSystem.IsMacOS())
 			{
-				AppleToolChain.RegisterCrossArchitecturePathsForUBA(logger);
-				LinuxToolChain.RegisterCrossArchitecturePathsForUBA(logger);
 				_config.AddValue("Scheduler", "DeferRemoteCapableProcesses", "true");
 			}
-	
+
 			if (UBAConfig.MaxRacingPercent > 0)
 			{
 				_config.AddValue("Scheduler", "MaxRacingPercent", UBAConfig.MaxRacingPercent.ToString());
@@ -755,7 +758,17 @@ namespace UnrealBuildTool
 		static void LaunchVisualizerWin()
 		{
 			FileReference visualizerPath = FileReference.Combine(GetUbaBinariesDir(OSPlatform.Windows), "UbaVisualizer.exe");
-			FileReference tempPath = FileReference.Combine(new DirectoryReference(System.IO.Path.GetTempPath()), visualizerPath.GetFileName());
+			// Non-x64 executables depend on a private side-by-side assembly: a subfolder named after the architecture holding <arch>.manifest and the DLLs it lists.
+			// Their copy gets a folder of its own so the assembly is never shared with the copies the visualizer makes of itself.
+			string architectureName = visualizerPath.Directory.GetDirectoryName();
+			DirectoryReference assemblyDir = DirectoryReference.Combine(visualizerPath.Directory, architectureName);
+			bool bHasAssembly = DirectoryReference.Exists(assemblyDir);
+			DirectoryReference tempDir = new(System.IO.Path.GetTempPath());
+			if (bHasAssembly)
+			{
+				tempDir = DirectoryReference.Combine(tempDir, visualizerPath.GetFileNameWithoutAnyExtensions());
+			}
+			FileReference tempPath = FileReference.Combine(tempDir, visualizerPath.GetFileName());
 			if (!FileReference.Exists(visualizerPath))
 			{
 				return;
@@ -776,7 +789,27 @@ namespace UnrealBuildTool
 				}
 				if (!FileReference.Exists(tempPath) || tempPath.ToFileInfo().LastWriteTime < visualizerPath.ToFileInfo().LastWriteTime)
 				{
+					DirectoryReference.CreateDirectory(tempDir);
 					FileReference.Copy(visualizerPath, tempPath, true);
+				}
+				// Refreshed on every launch since the files are small, so a copy that failed part way is retried
+				if (bHasAssembly)
+				{
+					DirectoryReference tempAssemblyDir = DirectoryReference.Combine(tempDir, architectureName);
+					DirectoryReference.CreateDirectory(tempAssemblyDir);
+					foreach (FileReference assemblyFile in DirectoryReference.EnumerateFiles(assemblyDir))
+					{
+						FileReference tempAssemblyFile = FileReference.Combine(tempAssemblyDir, assemblyFile.GetFileName());
+						try
+						{
+							FileReference.MakeWriteable(tempAssemblyFile);
+							FileReference.Copy(assemblyFile, tempAssemblyFile, true);
+						}
+						catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+						{
+							// A visualizer already running from the temp folder keeps its DLLs locked
+						}
+					}
 				}
 				if (FileReference.Exists(tempPath))
 				{
@@ -900,16 +933,17 @@ namespace UnrealBuildTool
 				}
 			}
 
-			public void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform)
+			public void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform, out double crossArchAndPlatform)
 			{
 				totalWeight = 0;
 				crossArchitecture = 0;
 				crossPlatform = 0;
+				crossArchAndPlatform = 0;
 				lock (_lockObject)
 				{
 					if (_scheduler != null)
 					{
-						_scheduler.GetProcessWeightThatCanRunRemotelyNow(out totalWeight, out crossArchitecture, out crossPlatform);
+						_scheduler.GetProcessWeightThatCanRunRemotelyNow(out totalWeight, out crossArchitecture, out crossPlatform, out crossArchAndPlatform);
 					}
 				}
 			}
@@ -1231,6 +1265,10 @@ namespace UnrealBuildTool
 			};
 			Console.CancelKeyPress += cancelHandler;
 
+			// Snapshot once, the property behind it sorts on every read
+			EpicGames.UBA.CrossArchitecturePath[] crossArchitecturePaths = [.. EpicGames.UBA.Utils.CrossArchitecturePaths];
+			Dictionary<DirectoryReference, byte> crossCapabilitiesByDirectory = [];
+
 			int index = 0;
 			foreach (LinkedAction action in inputActions)
 			{
@@ -1241,8 +1279,7 @@ namespace UnrealBuildTool
 				int[] prereqActionsSortIndex = [.. action.PrerequisiteActions.Select(a => a.SortIndex)];
 				bool enableDetour = !ForceLocalNoDetour(action) && action.bCanExecuteInUBA;
 				bool canRunRemotely = CanRunRemotely(action);
-				bool canCrossArchitecture = action.bCanExecuteInUBACrossArchitecture;
-				bool canCrossPlatform = canCrossArchitecture;
+				byte crossCapabilities = GetCrossCapabilities(action, crossArchitecturePaths, crossCapabilitiesByDirectory);
 				(byte[]? knownInputs, uint knownInputsCount) = BuildKnownInputs(action);
 
 				uint bucket = GetCacheBucket(logger, action);
@@ -1251,7 +1288,7 @@ namespace UnrealBuildTool
 				ulong predictedMemoryUsage = GetPredictedMemoryUsage(action, previousMetrics);
 
 				ProcessUserData userData = new ProcessUserData() { Action = action };
-				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, canCrossArchitecture, canCrossPlatform, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
+				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, crossCapabilities, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
 
 				++totalActions;
 				cacheTotalActions += bucket != 0 ? 0 : 1;
@@ -1532,6 +1569,91 @@ namespace UnrealBuildTool
 			}
 
 			return Math.Max(floor, objectBytes);
+		}
+
+		private static byte GetCrossCapabilities(LinkedAction action, IReadOnlyList<EpicGames.UBA.CrossArchitecturePath> crossArchitecturePaths, Dictionary<DirectoryReference, byte> crossCapabilitiesByDirectory)
+		{
+			// Ahead of the opt-out below, which is about swapping in another binary. Running the same one on a helper of its own architecture swaps nothing.
+			if (IsX64OnWindowsArm64Host(action.CommandPath))
+			{
+				return EpicGames.UBA.Utils.MakeCrossCapability(OSPlatform.Windows, Architecture.X64);
+			}
+
+			if (!action.bCanExecuteInUBACrossArchitecture)
+			{
+				return 0;
+			}
+
+			DirectoryReference commandDir = action.CommandPath.Directory;
+			if (crossCapabilitiesByDirectory.TryGetValue(commandDir, out byte capabilities))
+			{
+				return capabilities;
+			}
+
+			capabilities = EpicGames.UBA.Utils.MakeCrossCapability(GetHostPlatform(), RuntimeInformation.ProcessArchitecture);
+			// Mac helpers of either architecture run the host's universal binaries
+			if (GetHostPlatform() == OSPlatform.OSX)
+			{
+				capabilities |= EpicGames.UBA.Utils.MakeCrossCapability(OSPlatform.OSX, Architecture.X64);
+				capabilities |= EpicGames.UBA.Utils.MakeCrossCapability(OSPlatform.OSX, Architecture.Arm64);
+			}
+			foreach (EpicGames.UBA.CrossArchitecturePath candidate in crossArchitecturePaths)
+			{
+				// IsX64OnWindowsArm64Host already covers the x64 binaries these self-mappings are for, and the prefix match would also catch arm64 tools beneath them
+				if (candidate.Path == candidate.CrossPath && candidate.Architecture != RuntimeInformation.ProcessArchitecture)
+				{
+					continue;
+				}
+				if (commandDir.IsUnderDirectory(candidate.Path))
+				{
+					capabilities |= EpicGames.UBA.Utils.MakeCrossCapability(candidate.Platform, candidate.Architecture);
+				}
+			}
+
+			crossCapabilitiesByDirectory.Add(commandDir, capabilities);
+			return capabilities;
+		}
+
+		static readonly ConcurrentDictionary<FileReference, bool> s_x64OnWindowsArm64Host = [];
+
+		/// <summary>
+		/// Whether the executable is an x64 binary on an arm64 Windows host. The host runs it under emulation, but an arm64
+		/// helper may have none (Wine on arm64), so only x64 helpers can take it. The first time one is seen its directory
+		/// is registered as its own x64 replacement, which is what dispatch to a helper of another kind resolves through.
+		/// </summary>
+		private static bool IsX64OnWindowsArm64Host(FileReference commandPath)
+		{
+			if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.Arm64)
+			{
+				return false;
+			}
+
+			if (s_x64OnWindowsArm64Host.TryGetValue(commandPath, out bool isX64))
+			{
+				return isX64;
+			}
+
+			// Not cached, an earlier pass of a multi-pass build can produce the executable
+			if (!FileReference.Exists(commandPath))
+			{
+				return false;
+			}
+
+			try
+			{
+				isX64 = MicrosoftPlatformSDK.IsX64Executable(commandPath);
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+			{
+				// Still being written by another action, or not a valid image
+				return false;
+			}
+
+			if (s_x64OnWindowsArm64Host.TryAdd(commandPath, isX64) && isX64)
+			{
+				EpicGames.UBA.Utils.RegisterCrossArchitecturePath(commandPath.Directory, commandPath.Directory, OSPlatform.Windows, Architecture.X64);
+			}
+			return isX64;
 		}
 
 		private static ulong GetMemoryGroup(LinkedAction action)

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Runtime.InteropServices;
 using EpicGames.Core;
 using EpicGames.SourceGenerators.Annotations;
 using Microsoft.Extensions.Logging;
@@ -186,6 +187,83 @@ namespace UnrealBuildTool
 			: base(UnrealTarget, InSDK, new LinuxArchitectureConfig(UnrealTarget), Logger)
 		{
 			SDK = InSDK;
+		}
+
+		// Linux and LinuxArm64 resolve to the same host toolchains
+		static readonly Lazy<IEnumerable<EpicGames.UBA.CrossArchitecturePath>> CachedCrossArchitectureToolchains = new(FindCrossArchitectureToolchainPaths);
+
+		// The Linux cross-toolchain may ship a native Linux clang in binlinux next to the host clang in bin
+		public override IEnumerable<EpicGames.UBA.CrossArchitecturePath> GetCrossArchitectureToolchainPaths() => [.. base.GetCrossArchitectureToolchainPaths(), .. CachedCrossArchitectureToolchains.Value];
+
+		static IEnumerable<EpicGames.UBA.CrossArchitecturePath> FindCrossArchitectureToolchainPaths()
+		{
+			List<EpicGames.UBA.CrossArchitecturePath> Toolchains = [];
+
+			AddEpicClangToolchains(Toolchains);
+
+			DirectoryReference? SdksRoot = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_SDKS_ROOT"));
+			if (SdksRoot == null)
+			{
+				return Toolchains;
+			}
+
+			DirectoryReference LinuxRoot = DirectoryReference.Combine(SdksRoot, $"Host{BuildHostPlatform.Current.Platform}", "Linux_x64");
+			if (!DirectoryReference.Exists(LinuxRoot))
+			{
+				return Toolchains;
+			}
+
+			List<DirectoryReference> HostArchPaths = [];
+			foreach (DirectoryReference VersionDir in DirectoryReference.EnumerateDirectories(LinuxRoot))
+			{
+				HostArchPaths.AddRange(DirectoryReference.EnumerateDirectories(VersionDir).Where(x => DirectoryReference.Exists(DirectoryReference.Combine(x, "bin"))));
+			}
+
+			foreach (DirectoryReference ArchPath in HostArchPaths)
+			{
+				DirectoryReference HostBin = DirectoryReference.Combine(ArchPath, "bin");
+				DirectoryReference LinuxBin = DirectoryReference.Combine(ArchPath, "binlinux");
+				if (DirectoryReference.Exists(LinuxBin))
+				{
+					// ArchPath names the target triple, not the arch these binaries run on, which is always x64 here
+					Toolchains.Add(new EpicGames.UBA.CrossArchitecturePath(HostBin, LinuxBin, OSPlatform.Linux, Architecture.X64));
+					Log.Logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} (Linux X64)", HostBin, LinuxBin);
+				}
+			}
+
+			return Toolchains;
+		}
+
+		// AutoRTFM compiles Linux targets with the host's in-tree EpicClang, which is laid out per host arch
+		private static void AddEpicClangToolchains(List<EpicGames.UBA.CrossArchitecturePath> Toolchains)
+		{
+			bool bHostIsX64 = RuntimeInformation.ProcessArchitecture == Architecture.X64;
+			string HostArch = bHostIsX64 ? "x64" : "arm64";
+			string CrossArch = bHostIsX64 ? "arm64" : "x64";
+			Architecture CrossArchitecture = bHostIsX64 ? Architecture.Arm64 : Architecture.X64;
+			OSPlatform HostOs = UBAExecutor.GetHostPlatform();
+
+			DirectoryReference EpicClangBaseDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "EpicClang");
+			if (!DirectoryReference.Exists(EpicClangBaseDir))
+			{
+				return;
+			}
+
+			void Add(DirectoryReference Native, DirectoryReference Cross, OSPlatform Platform, Architecture Arch)
+			{
+				if (!DirectoryReference.Exists(Native) || !DirectoryReference.Exists(Cross))
+				{
+					return;
+				}
+				Toolchains.Add(new EpicGames.UBA.CrossArchitecturePath(Native, Cross, Platform, Arch));
+				Log.Logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} ({Os} {Arch})", Native, Cross, Platform, Arch);
+			}
+
+			foreach (DirectoryReference VersionDir in DirectoryReference.EnumerateDirectories(EpicClangBaseDir))
+			{
+				DirectoryReference HostBin = DirectoryReference.Combine(VersionDir, "bin", HostArch);
+				Add(HostBin, DirectoryReference.Combine(VersionDir, "bin", CrossArch), HostOs, CrossArchitecture);
+			}
 		}
 
 		public override void ResetTarget(TargetRules Target)

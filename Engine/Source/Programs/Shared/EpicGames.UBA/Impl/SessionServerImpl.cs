@@ -6,7 +6,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
-using EpicGames.Core;
 
 namespace EpicGames.UBA.Impl
 {
@@ -73,6 +72,8 @@ namespace EpicGames.UBA.Impl
 		readonly RemoteProcessSlotAvailableCallback _remoteProcessSlotAvailableCallbackDelegate;
 		readonly RemoteProcessReturnedCallback _remoteProcessReturnedCallbackDelegate;
 		readonly ConcurrentDictionary<ulong, IProcess> _remoteProcesses = new();
+		readonly HashSet<CrossArchitecturePath> _registeredCrossArchitecturePaths = [];
+		readonly CrossArchitecturePathSubscription? _crossArchitecturePathSubscription;
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
@@ -127,7 +128,7 @@ namespace EpicGames.UBA.Impl
 		static extern void SessionServer_SetCustomCasKeyFromTrackedInputs(nint server, nint process, string filename, string workingdir);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void SessionServer_RegisterCrossArchitectureMapping(nint server, string from, string to);
+		static extern void SessionServer_RegisterCrossOsArchitectureMapping(nint server, string from, string to, byte os, byte arch);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_PrintSummary(nint server);
@@ -176,9 +177,60 @@ namespace EpicGames.UBA.Impl
 				_trace = new TraceImpl(SessionServer_GetTrace(_handle));
 			}
 
-			foreach (KeyValuePair<DirectoryReference, DirectoryReference> kv in Utils.CrossArchitecturePaths)
+			_crossArchitecturePathSubscription = new CrossArchitecturePathSubscription(this);
+			foreach (CrossArchitecturePath crossArchitecturePath in Utils.CrossArchitecturePaths)
 			{
-				SessionServer_RegisterCrossArchitectureMapping(_handle, kv.Key.FullName, kv.Value.FullName);
+				RegisterCrossArchitecturePath(crossArchitecturePath);
+			}
+		}
+
+		// The event is static, so a handler holding the session itself would root it for the life of the process and its finalizer would never run
+		sealed class CrossArchitecturePathSubscription : IDisposable
+		{
+			readonly WeakReference<SessionServerImpl> _session;
+
+			public CrossArchitecturePathSubscription(SessionServerImpl session)
+			{
+				_session = new WeakReference<SessionServerImpl>(session);
+				Utils.CrossArchitecturePathRegistered += OnCrossArchitecturePathRegistered;
+			}
+
+			public void Dispose()
+			{
+				Utils.CrossArchitecturePathRegistered -= OnCrossArchitecturePathRegistered;
+			}
+
+			void OnCrossArchitecturePathRegistered(IEnumerable<CrossArchitecturePath> sender, CrossArchitecturePathRegisteredEventArgs e)
+			{
+				if (_session.TryGetTarget(out SessionServerImpl? session))
+				{
+					session.RegisterCrossArchitecturePath(e.CrossArchitecturePath);
+				}
+				else
+				{
+					Dispose();
+				}
+			}
+		}
+
+		void RegisterCrossArchitecturePath(CrossArchitecturePath crossArchitecturePath)
+		{
+			// Zero is Any natively, which would match every helper kind
+			byte os = Utils.ToNativeOperatingSystem(crossArchitecturePath.Platform);
+			byte arch = Utils.ToNativeArchitecture(crossArchitecturePath.Architecture);
+			if (os == 0 || arch == 0)
+			{
+				return;
+			}
+
+			lock (_registeredCrossArchitecturePaths)
+			{
+				if (_handle == IntPtr.Zero || !_registeredCrossArchitecturePaths.Add(crossArchitecturePath))
+				{
+					return;
+				}
+
+				SessionServer_RegisterCrossOsArchitectureMapping(_handle, crossArchitecturePath.Path.FullName, crossArchitecturePath.CrossPath.FullName, os, arch);
 			}
 		}
 
@@ -195,6 +247,7 @@ namespace EpicGames.UBA.Impl
 		{
 			if (disposing)
 			{
+				_crossArchitecturePathSubscription?.Dispose();
 			}
 
 			if (ITrace.GlobalTrace == null)
@@ -202,10 +255,13 @@ namespace EpicGames.UBA.Impl
 				_trace.Dispose();
 			}
 
-			if (_handle != IntPtr.Zero)
+			lock (_registeredCrossArchitecturePaths)
 			{
-				SessionServer_Destroy(_handle);
-				_handle = IntPtr.Zero;
+				if (_handle != IntPtr.Zero)
+				{
+					SessionServer_Destroy(_handle);
+					_handle = IntPtr.Zero;
+				}
 			}
 		}
 		#endregion

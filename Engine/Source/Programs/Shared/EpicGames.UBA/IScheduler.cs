@@ -124,7 +124,7 @@ namespace EpicGames.UBA
 		/// <summary>
 		/// Queue process.
 		/// </summary>
-		uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, ulong memoryGroup, ulong predictedMemoryUsage, object userData);
+		uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, byte crossCapabilities, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, ulong memoryGroup, ulong predictedMemoryUsage, object userData);
 
 		/// <summary>
 		/// Cancel all active processes and skip queued ones
@@ -139,7 +139,7 @@ namespace EpicGames.UBA
 		/// <summary>
 		/// Accumulated weight of all processes that are Queued and can run right now (dependencies are done)
 		/// </summary>
-		void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform);
+		void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform, out double crossArchAndPlatform);
 
 		/// <summary>
 		/// Set callback for when process has finished

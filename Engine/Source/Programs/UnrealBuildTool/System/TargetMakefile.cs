@@ -2,6 +2,7 @@
 
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
@@ -204,7 +205,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The version number to write
 		/// </summary>
-		public const int CurrentVersion = 37;
+		public const int CurrentVersion = 38;
 
 		/// <summary>
 		/// The time at which the makefile was created
@@ -408,9 +409,9 @@ namespace UnrealBuildTool
 		public HashSet<DirectoryItem> UbaDisallowedPaths;
 
 		/// <summary>
-		/// Mapping of binary paths for cross architecture host binaries, to allow for using UBA helpers of a different architecture
+		/// Binary directories that can be used in place of a host architecture directory, to allow for using UBA helpers of a different architecture or operating system
 		/// </summary>
-		public Dictionary<DirectoryItem, DirectoryItem> UbaCrossArchitecturePaths;
+		public HashSet<EpicGames.UBA.CrossArchitecturePath> UbaCrossArchitecturePaths;
 
 		/// <summary>
 		/// Set of path hashes that are registered with UBA, to prevent needing to individually hash each file
@@ -496,7 +497,7 @@ namespace UnrealBuildTool
 			PlatformSDKInfo = new Dictionary<string, string>();
 
 			UbaDisallowedPaths = [.. EpicGames.UBA.Utils.DisallowedPaths.Select(DirectoryItem.GetItemByDirectoryReference)];
-			UbaCrossArchitecturePaths = new(EpicGames.UBA.Utils.CrossArchitecturePaths.Select(x => new KeyValuePair<DirectoryItem, DirectoryItem>(DirectoryItem.GetItemByDirectoryReference(x.Key), DirectoryItem.GetItemByDirectoryReference(x.Value))));
+			UbaCrossArchitecturePaths = [.. EpicGames.UBA.Utils.CrossArchitecturePaths];
 			UbaPathHashes = new(EpicGames.UBA.Utils.PathHashes.Select(x => new KeyValuePair<DirectoryItem, string>(DirectoryItem.GetItemByDirectoryReference(x.Key), x.Value)));
 
 			RegisterUBAHandlers();
@@ -550,14 +551,14 @@ namespace UnrealBuildTool
 			PlatformSDKInfo = Reader.ReadDictionary(() => Reader.ReadString()!, () => Reader.ReadString()!)!;
 
 			UbaDisallowedPaths = Reader.ReadHashSet(() => Reader.ReadDirectoryItem())!;
-			UbaCrossArchitecturePaths = Reader.ReadDictionary(() => Reader.ReadDirectoryItem()!, () => Reader.ReadDirectoryItem())!;
+			UbaCrossArchitecturePaths = Reader.ReadHashSet(() => new EpicGames.UBA.CrossArchitecturePath(Reader.ReadCompactDirectoryReference(), Reader.ReadCompactDirectoryReference(), OSPlatform.Create(Reader.ReadString()!), (Architecture)Reader.ReadInt()))!;
 			UbaPathHashes = Reader.ReadDictionary(() => Reader.ReadDirectoryItem()!, () => Reader.ReadString())!;
 			MemoryPerActionGB = Reader.ReadDouble();
 
 			EpicGames.UBA.Utils.RegisterDisallowedPaths([.. UbaDisallowedPaths.Where(x => x.Exists).Select(x => x.Location)]);
-			foreach (KeyValuePair<DirectoryItem, DirectoryItem> item in UbaCrossArchitecturePaths.Where(x => x.Key.Exists && x.Value.Exists))
+			foreach (EpicGames.UBA.CrossArchitecturePath Item in UbaCrossArchitecturePaths.Where(x => DirectoryItem.GetItemByDirectoryReference(x.Path).Exists && DirectoryItem.GetItemByDirectoryReference(x.CrossPath).Exists))
 			{
-				EpicGames.UBA.Utils.RegisterCrossArchitecturePath(item.Key.Location, item.Value.Location);
+				EpicGames.UBA.Utils.RegisterCrossArchitecturePath(Item.Path, Item.CrossPath, Item.Platform, Item.Architecture);
 			}
 			foreach (KeyValuePair<DirectoryItem, string> item in UbaPathHashes.Where(x => x.Key.Exists))
 			{
@@ -581,7 +582,7 @@ namespace UnrealBuildTool
 			{
 				lock (UbaCrossArchitecturePaths)
 				{
-					UbaCrossArchitecturePaths.TryAdd(DirectoryItem.GetItemByDirectoryReference(e.Path), DirectoryItem.GetItemByDirectoryReference(e.CrossPath));
+					UbaCrossArchitecturePaths.Add(e.CrossArchitecturePath);
 				}
 			};
 
@@ -643,9 +644,25 @@ namespace UnrealBuildTool
 			Writer.WriteHashSet(InternalDependencies, x => Writer.WriteFileItem(x));
 			Writer.WriteDictionary(PlatformSDKInfo, k => Writer.WriteString(k), v => Writer.WriteString(v));
 
-			Writer.WriteHashSet(UbaDisallowedPaths, Writer.WriteDirectoryItem);
-			Writer.WriteDictionary(UbaCrossArchitecturePaths, Writer.WriteDirectoryItem, Writer.WriteDirectoryItem);
-			Writer.WriteDictionary(UbaPathHashes, Writer.WriteDirectoryItem, Writer.WriteString);
+			// The registration handlers can still be adding entries while a background save runs
+			lock (UbaDisallowedPaths)
+			{
+				Writer.WriteHashSet(UbaDisallowedPaths, Writer.WriteDirectoryItem);
+			}
+			lock (UbaCrossArchitecturePaths)
+			{
+				Writer.WriteHashSet(UbaCrossArchitecturePaths, x =>
+				{
+					Writer.WriteCompactDirectoryReference(x.Path);
+					Writer.WriteCompactDirectoryReference(x.CrossPath);
+					Writer.WriteString(x.Platform.ToString());
+					Writer.WriteInt((int)x.Architecture);
+				});
+			}
+			lock (UbaPathHashes)
+			{
+				Writer.WriteDictionary(UbaPathHashes, Writer.WriteDirectoryItem, Writer.WriteString);
+			}
 			Writer.WriteDouble(MemoryPerActionGB);
 		}
 
@@ -1029,7 +1046,7 @@ namespace UnrealBuildTool
 						}
 					}
 
-					IEnumerable<DirectoryItem> UbaPaths = [.. Makefile.UbaDisallowedPaths, .. Makefile.UbaPathHashes.Keys, .. Makefile.UbaCrossArchitecturePaths.Keys, .. Makefile.UbaCrossArchitecturePaths.Values];
+					IEnumerable<DirectoryItem> UbaPaths = [.. Makefile.UbaDisallowedPaths, .. Makefile.UbaPathHashes.Keys, .. Makefile.UbaCrossArchitecturePaths.Select(x => DirectoryItem.GetItemByDirectoryReference(x.Path)), .. Makefile.UbaCrossArchitecturePaths.Select(x => DirectoryItem.GetItemByDirectoryReference(x.CrossPath))];
 					foreach (DirectoryItem item in UbaPaths.Distinct())
 					{
 						if (!item.Exists)

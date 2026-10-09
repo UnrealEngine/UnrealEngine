@@ -80,7 +80,7 @@ namespace UnrealBuildTool
 			List<IGrouping<string, UnrealBuildAcceleratorHordeConfig>> configGroups = [.. providers
 				.SelectMany(provider => targetDescriptors.Select(targetDescriptor => CreateHordeConfig(provider, targetDescriptor.AdditionalArguments, targetDescriptor.ProjectFile?.Directory)))
 				.Where(x => !x.bDisableHorde && !String.IsNullOrWhiteSpace(x.HordeServer))
-				.DistinctBy(x => HashCode.Combine(x.HordeServer, x.HordeCondition, x.HordeCluster, x.HordePool, x.HordeConnectionMode, x.AgentPlatform))
+				.DistinctBy(x => HashCode.Combine(x.HordeServer, x.HordeCondition, x.HordeCluster, x.HordePool, x.HordeConnectionMode, x.AgentPlatform, x.AgentArchitecture))
 				.GroupBy(x => String.Join(";", x.HordeServer, x.HordeToken))];
 
 			List<UBAAgentCoordinatorHorde> coordinators = [];
@@ -324,14 +324,26 @@ namespace UnrealBuildTool
 							double totalWeight;
 							double crossArchitecture;
 							double crossPlatform;
-							_scheduler.GetProcessWeightThatCanRunRemotelyNow(out totalWeight, out crossArchitecture, out crossPlatform);
+							double crossArchAndPlatform;
+							_scheduler.GetProcessWeightThatCanRunRemotelyNow(out totalWeight, out crossArchitecture, out crossPlatform, out crossArchAndPlatform);
+
+							// Demand is the work this session's own kind of helper could pick up, not the whole backlog
+							bool isCrossPlatform = hordeSession.WorkerPlatform != UBAExecutor.GetHostPlatform();
+							// Mac helpers of either architecture run the host's universal binaries
+							bool isCrossArchitecture = hordeSession.WorkerArchitecture != RuntimeInformation.ProcessArchitecture && !(hordeSession.WorkerPlatform == OSPlatform.OSX && !isCrossPlatform);
 
 							double queueWeight = totalWeight;
-
-							// Hacky, needs to be fixed up
-							if (UBAExecutor.GetHostPlatform() == OSPlatform.OSX && hordeSession.WorkerPlatform == OSPlatform.Linux)
+							if (isCrossPlatform && isCrossArchitecture)
+							{
+								queueWeight = crossArchAndPlatform;
+							}
+							else if (isCrossPlatform)
 							{
 								queueWeight = crossPlatform;
+							}
+							else if (isCrossArchitecture)
+							{
+								queueWeight = crossArchitecture;
 							}
 
 							int activeCores;

@@ -46,12 +46,6 @@ namespace UnrealBuildTool
 		/** Platform SDK to use */
 		protected LinuxPlatformSDK PlatformSDK;
 
-		// Mac-only: set when cross-compiling Linux on a Mac host whose toolchain has no native Linux clang
-		// (binlinux) to ship, so the compile cannot run on a cross-platform UBA worker.
-		private readonly bool bDisableUBACrossArchitecture;
-
-		private static bool MacCrossArchitecturePathsRegistered = false;
-
 		protected LinuxToolChainInfo LinuxInfo => (Info as LinuxToolChainInfo)!;
 
 		public LinuxToolChain(UnrealArch InArchitecture, LinuxPlatformSDK InSDK, ClangToolChainOptions InOptions, ILogger InLogger)
@@ -60,66 +54,11 @@ namespace UnrealBuildTool
 			Architecture = InArchitecture;
 			PlatformSDK = InSDK;
 
-			bDisableUBACrossArchitecture = OperatingSystem.IsMacOS()
-				&& (LinuxInfo.BaseLinuxPath == null
-					|| !DirectoryReference.Exists(DirectoryReference.Combine(LinuxInfo.BaseLinuxPath, "binlinux")));
-
 			// prevent unknown clangs since the build is likely to fail on too old or too new compilers
 			if ((CompilerVersionLessThan(20, 0, 0) || CompilerVersionGreaterOrEqual(21, 0, 0)) && !Options.HasFlag(ClangToolChainOptions.UseAutoRTFMCompiler))
 			{
 				throw new BuildLogEventException("This version of the Unreal Engine can only be compiled with clang 20.x. clang {Version} may not build it - please use a different version.", Info.ClangVersion);
 			}
-		}
-
-		// Mac-only: the Mac host's Linux cross-toolchain ships a native Linux clang (binlinux) next to the
-		// Mach-O host clang. Map bin -> binlinux so UBA can relocate the compile to a Linux worker. Other
-		// hosts run native binaries (Linux) or register their own cross paths (Windows).
-		public static void RegisterCrossArchitecturePathsForUBA(ILogger Logger)
-		{
-			if (!OperatingSystem.IsMacOS() || MacCrossArchitecturePathsRegistered)
-			{
-				return;
-			}
-			MacCrossArchitecturePathsRegistered = true;
-
-			DirectoryReference? SdksRoot = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_SDKS_ROOT"));
-			if (SdksRoot == null)
-			{
-				return;
-			}
-
-			DirectoryReference LinuxRoot = DirectoryReference.Combine(SdksRoot, $"Host{BuildHostPlatform.Current.Platform}", "Linux_x64");
-			if (!DirectoryReference.Exists(LinuxRoot))
-			{
-				return;
-			}
-
-			foreach (DirectoryReference VersionDir in DirectoryReference.EnumerateDirectories(LinuxRoot))
-			{
-				foreach (DirectoryReference ArchDir in DirectoryReference.EnumerateDirectories(VersionDir))
-				{
-					DirectoryReference HostBin = DirectoryReference.Combine(ArchDir, "bin");
-					DirectoryReference LinuxBin = DirectoryReference.Combine(ArchDir, "binlinux");
-					if (DirectoryReference.Exists(HostBin) && DirectoryReference.Exists(LinuxBin))
-					{
-						EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBin, LinuxBin);
-						Logger.LogDebug("[UBA] Early registration (Linux SDK): {HostPath} -> {LinuxPath}", HostBin, LinuxBin);
-					}
-				}
-			}
-		}
-
-		/// <inheritdoc/>
-		protected override Action CompileCPPFile(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph, IReadOnlyCollection<string> GlobalArguments, CPPOutput Result)
-		{
-			Action CompileAction = base.CompileCPPFile(CompileEnvironment, SourceFile, OutputDir, ModuleName, Graph, GlobalArguments, Result);
-
-			if (bDisableUBACrossArchitecture)
-			{
-				CompileAction.bCanExecuteInUBACrossArchitecture = false;
-			}
-
-			return CompileAction;
 		}
 
 		/// <inheritdoc/>

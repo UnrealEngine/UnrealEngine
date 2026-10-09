@@ -210,14 +210,11 @@ namespace UnrealBuildTool
 			return DirectoryReference.Exists(HostDir) ? HostDir : null;
 		}
 
-		private static JsonObject? CachedConfig;
-		private static bool ConfigLoadAttempted;
+		private static readonly Lazy<JsonObject> CachedConfig = new(LoadConfig);
 
 		private static string? GetConfigValue(string Key)
 		{
-			EnsureConfigLoaded();
-
-			if (CachedConfig != null && CachedConfig.TryGetStringField(Key, out string? Value))
+			if (CachedConfig.Value.TryGetStringField(Key, out string? Value))
 			{
 				return Value;
 			}
@@ -227,9 +224,7 @@ namespace UnrealBuildTool
 
 		private static string[]? GetConfigArray(string Key)
 		{
-			EnsureConfigLoaded();
-
-			if (CachedConfig != null && CachedConfig.TryGetStringArrayField(Key, out string[]? Values))
+			if (CachedConfig.Value.TryGetStringArrayField(Key, out string[]? Values))
 			{
 				return Values;
 			}
@@ -237,22 +232,20 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		private static void EnsureConfigLoaded()
+		private static JsonObject LoadConfig()
 		{
-			if (!ConfigLoadAttempted)
-			{
-				ConfigLoadAttempted = true;
-				FileReference ConfigFile = FileReference.Combine(
-					Unreal.EngineDirectory,
-					"Config",
-					"Apple",
-					"AppleOpenSource_SDK.json");
+			FileReference ConfigFile = FileReference.Combine(
+				Unreal.EngineDirectory,
+				"Config",
+				"Apple",
+				"AppleOpenSource_SDK.json");
 
-				if (FileReference.Exists(ConfigFile))
-				{
-					JsonObject.TryRead(ConfigFile, out CachedConfig);
-				}
+			if (FileReference.Exists(ConfigFile) && JsonObject.TryRead(ConfigFile, out JsonObject? Config))
+			{
+				return Config;
 			}
+
+			return new JsonObject();
 		}
 	}
 }

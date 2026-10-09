@@ -898,23 +898,14 @@ namespace UnrealBuildTool
 
 						if (CrossToolChain != null)
 						{
-							DirectoryReference HostBinDir;
-							DirectoryReference CrossBinDir;
+							DirectoryReference HostBinDir = GetToolChainHostBinDir(Compiler, ToolChain);
+							DirectoryReference CrossBinDir = GetToolChainHostBinDir(Compiler, CrossToolChain);
 
-							if (Compiler.IsMSVC())
+							if (DirectoryReference.Exists(HostBinDir) && DirectoryReference.Exists(CrossBinDir))
 							{
-								HostBinDir = DirectoryReference.Combine(ToolChain.BaseDir, "bin", UnrealArchToMSVCHostDirectoryName(ToolChain.HostArchitecture));
-								CrossBinDir = DirectoryReference.Combine(CrossToolChain.BaseDir, "bin", UnrealArchToMSVCHostDirectoryName(CrossToolChain.HostArchitecture));
-							}
-							else
-							{
-								HostBinDir = DirectoryReference.Combine(ToolChain.BaseDir, MSVCHostUnrealArch.bIsX64 ? "bin" : "bin-woa64");
-								CrossBinDir = DirectoryReference.Combine(CrossToolChain.BaseDir, !MSVCHostUnrealArch.bIsX64 ? "bin" : "bin-woa64");
-							}
-
-							if (FileReference.Exists(HostBinDir) && FileReference.Exists(CrossBinDir))
-							{
-								EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir, CrossBinDir);
+								Architecture CrossArch = MSVCHostUnrealArch.bIsX64 ? Architecture.Arm64 : Architecture.X64;
+								EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir, CrossBinDir, OSPlatform.Windows, CrossArch);
+								Logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} (Windows {Arch})", HostBinDir, CrossBinDir, CrossArch);
 							}
 						}
 					}
@@ -1295,6 +1286,29 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Directory holding the binaries of a toolchain that run on its own host architecture.
+		/// </summary>
+		static DirectoryReference GetToolChainHostBinDir(WindowsCompiler Compiler, ToolChainInstallation ToolChain)
+		{
+			if (Compiler.IsMSVC())
+			{
+				return DirectoryReference.Combine(ToolChain.BaseDir, "bin", UnrealArchToMSVCHostDirectoryName(ToolChain.HostArchitecture));
+			}
+			if (Compiler == WindowsCompiler.EpicClang)
+			{
+				return DirectoryReference.Combine(ToolChain.BaseDir, "bin", ToolChain.HostArchitecture.bIsX64 ? "x64" : "arm64");
+			}
+
+			// A native arm64 LLVM install keeps its arm64 binaries in bin, so bin-woa64 only applies when it is present
+			DirectoryReference Woa64BinDir = DirectoryReference.Combine(ToolChain.BaseDir, "bin-woa64");
+			if (!ToolChain.HostArchitecture.bIsX64 && DirectoryReference.Exists(Woa64BinDir))
+			{
+				return Woa64BinDir;
+			}
+			return DirectoryReference.Combine(ToolChain.BaseDir, "bin");
+		}
+
+		/// <summary>
 		/// The compiler host directory name for the running process architecture.
 		/// </summary>
 		public static UnrealArch MSVCHostUnrealArch => RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? UnrealArch.Arm64 : UnrealArch.X64;
@@ -1355,7 +1369,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="File">Executable to test</param>
 		/// <returns></returns>
-		static bool IsX64Executable(FileReference File)
+		internal static bool IsX64Executable(FileReference File)
 		{
 			const ushort IMAGE_FILE_MACHINE_AMD64 = 0x8664;
 			return IsExecutableMachineType(File, IMAGE_FILE_MACHINE_AMD64);

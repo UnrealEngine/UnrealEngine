@@ -48,6 +48,7 @@ namespace UnrealBuildTool
 		readonly string _crypto;
 
 		OSPlatform _targetWorkerPlatform;
+		Architecture _targetWorkerArchitecture;
 
 		public class Worker
 		{
@@ -84,6 +85,8 @@ namespace UnrealBuildTool
 
 		public OSPlatform WorkerPlatform => _targetWorkerPlatform;
 
+		public Architecture WorkerArchitecture => _targetWorkerArchitecture;
+
 		public async ValueTask DisposeAsync()
 		{
 			if (_workers.Count > 0) // Should handle double-dispose, prevent cancelling twice
@@ -106,18 +109,15 @@ namespace UnrealBuildTool
 			_cancellationTokenSource.Dispose();
 		}
 
-		public async Task InitAsync(bool useSentry, string? hordeCondition, CancellationToken cancellationToken)
+		public async Task InitAsync(bool useSentry, CancellationToken cancellationToken)
 		{
-			if (!String.IsNullOrEmpty(_hordeConfig.AgentPlatform))
-			{
-				_targetWorkerPlatform = GetTargetWorkerPlatform(_hordeConfig.AgentPlatform);
-			}
-			else
-			{
-				_targetWorkerPlatform = GetTargetWorkerPlatform(hordeCondition);
-			}
+			Condition? condition = String.IsNullOrWhiteSpace(_hordeConfig.HordeCondition) ? null : Condition.Parse(_hordeConfig.HordeCondition);
 
-			DirectoryReference ubaDir = UBAExecutor.GetUbaBinariesDir(_targetWorkerPlatform);
+			(_targetWorkerPlatform, _targetWorkerArchitecture) = InferTargetWorkerFromCondition(condition);
+
+			WarnIfConditionExcludesWorker(condition);
+
+			DirectoryReference ubaDir = UBAExecutor.GetUbaBinariesDir(_targetWorkerPlatform, _targetWorkerArchitecture);
 
 			List<string> agentFiles = [];
 
@@ -125,11 +125,17 @@ namespace UnrealBuildTool
 			{
 				agentFiles.Add("UbaAgent.exe");
 				//agentFiles.Add("UbaAgent.pdb");
+				// Non-x64 builds depend on a private side-by-side assembly, without which native Windows fails to start them (14001)
+				DirectoryReference assemblyDir = DirectoryReference.Combine(ubaDir, ubaDir.GetDirectoryName());
+				if (DirectoryReference.Exists(assemblyDir))
+				{
+					agentFiles.AddRange(DirectoryReference.EnumerateFiles(assemblyDir).Select(x => x.MakeRelativeTo(ubaDir)));
+				}
 				if (FileReference.Exists(FileReference.Combine(ubaDir, "UbaWine.dll.so")))
 				{
 					agentFiles.Add("UbaWine.dll.so"); // Not needed but used by linux/wine helpers for more detailed logging or optimizations
 				}
-				if (useSentry)
+				if (useSentry && FileReference.Exists(FileReference.Combine(ubaDir, "crashpad_handler.exe")) && FileReference.Exists(FileReference.Combine(ubaDir, "sentry.dll")))
 				{
 					agentFiles.Add("crashpad_handler.exe");
 					agentFiles.Add("sentry.dll");
@@ -264,50 +270,164 @@ namespace UnrealBuildTool
 				"aws-instance-type",
 			};
 
-		private static Requirements GetRequirements(UnrealBuildAcceleratorHordeConfig config)
+		// Values Horde agents report for OSFamily and OsArch, which differ from UBT's platform names. AgentPlatform and AgentArchitecture use them too.
+		const string OsFamilyWindows = "Windows";
+		const string OsFamilyLinux = "Linux";
+		const string OsFamilyMacOS = "MacOS";
+		const string OsArchX64 = "x64";
+		const string OsArchArm64 = "arm64";
+
+		private static string GetOsFamilyName(OSPlatform platform) => platform == OSPlatform.Windows ? OsFamilyWindows : platform == OSPlatform.OSX ? OsFamilyMacOS : OsFamilyLinux;
+
+		private static string GetArchitectureName(Architecture architecture) => architecture == Architecture.Arm64 ? OsArchArm64 : OsArchX64;
+
+		private bool ConditionNames(string propertyName)
+		{
+			return !String.IsNullOrWhiteSpace(_hordeConfig.HordeCondition) && _hordeConfig.HordeCondition.Contains(propertyName, StringComparison.OrdinalIgnoreCase);
+		}
+
+		private string GetPlatformCondition()
+		{
+			if (_targetWorkerPlatform == OSPlatform.Windows)
+			{
+				return $"({KnownPropertyNames.OsFamily} == '{OsFamilyWindows}' || {KnownPropertyNames.WineEnabled} == 'true')";
+			}
+			return $"{KnownPropertyNames.OsFamily} == '{GetOsFamilyName(_targetWorkerPlatform)}'";
+		}
+
+		// InitAsync uploaded an architecture specific UbaAgent, so the lease has to match it
+		private string GetArchitectureCondition()
+		{
+			// Mach-O binaries are universal, so either Mac architecture can run the agent and the host's tools
+			if (_targetWorkerPlatform == OSPlatform.OSX)
+			{
+				return String.Empty;
+			}
+
+			return $"{KnownPropertyNames.OsArch} == '{GetArchitectureName(_targetWorkerArchitecture)}'";
+		}
+
+		static readonly OSPlatform[] s_knownWorkerPlatforms = [OSPlatform.Windows, OSPlatform.Linux, OSPlatform.OSX];
+
+		private (OSPlatform Platform, Architecture Architecture) InferTargetWorkerFromCondition(Condition? condition)
+		{
+			OSPlatform? agentPlatform = String.IsNullOrEmpty(_hordeConfig.AgentPlatform) ? null : GetTargetWorkerPlatform(_hordeConfig.AgentPlatform);
+			OSPlatform defaultPlatform = agentPlatform ?? UBAExecutor.GetHostPlatform();
+			if (condition == null || (agentPlatform != null && !String.IsNullOrEmpty(_hordeConfig.AgentArchitecture)))
+			{
+				return (defaultPlatform, GetTargetWorkerArchitecture(_hordeConfig.AgentArchitecture, defaultPlatform));
+			}
+
+			IEnumerable<OSPlatform> candidatePlatforms = agentPlatform != null ? [agentPlatform.Value] : s_knownWorkerPlatforms.Prepend(defaultPlatform).Distinct();
+			foreach (OSPlatform platform in candidatePlatforms)
+			{
+				foreach (Architecture architecture in GetCandidateArchitectures(platform))
+				{
+					if (condition.Evaluate(name => ProbeAgentProperty(name, platform, architecture)))
+					{
+						return (platform, architecture);
+					}
+				}
+			}
+
+			// A property the probe cannot answer (Pool, WineEnabled, ...) makes every evaluation false
+			OSPlatform namedPlatform = agentPlatform ?? GetTargetWorkerPlatform(_hordeConfig.HordeCondition);
+			string? namedArchitecture = String.IsNullOrEmpty(_hordeConfig.AgentArchitecture) ? _hordeConfig.HordeCondition : _hordeConfig.AgentArchitecture;
+			Architecture assumedArchitecture = GetTargetWorkerArchitecture(namedArchitecture, namedPlatform);
+			string unsetSettings = agentPlatform == null ? "AgentPlatform and AgentArchitecture" : "AgentArchitecture";
+			_logger.LogWarning("Horde condition '{Condition}' cannot be evaluated from OSFamily and OsArch alone, so {Platform} {Architecture} agents are assumed. Set {Settings} to choose explicitly.", _hordeConfig.HordeCondition, UBAExecutor.GetPlatformName(namedPlatform), GetArchitectureName(assumedArchitecture), unsetSettings);
+			return (namedPlatform, assumedArchitecture);
+		}
+
+		private IEnumerable<Architecture> GetCandidateArchitectures(OSPlatform platform)
+		{
+			Architecture defaultArchitecture = GetTargetWorkerArchitecture(_hordeConfig.AgentArchitecture, platform);
+			yield return defaultArchitecture;
+			if (String.IsNullOrEmpty(_hordeConfig.AgentArchitecture))
+			{
+				yield return defaultArchitecture == Architecture.Arm64 ? Architecture.X64 : Architecture.Arm64;
+			}
+		}
+
+		private void WarnIfConditionExcludesWorker(Condition? condition)
+		{
+			if (condition == null)
+			{
+				return;
+			}
+
+			foreach (OSPlatform platform in s_knownWorkerPlatforms)
+			{
+				if (platform != _targetWorkerPlatform && ConditionPrefers(condition, platform, _targetWorkerArchitecture))
+				{
+					_logger.LogWarning("Horde condition '{Condition}' asks for {ConditionPlatform} agents, but {WorkerPlatform} UbaAgent binaries will be uploaded. Set AgentPlatform to match the condition.", _hordeConfig.HordeCondition, UBAExecutor.GetPlatformName(platform), UBAExecutor.GetPlatformName(_targetWorkerPlatform));
+					return;
+				}
+			}
+
+			// The Mac UbaAgent is universal
+			if (_targetWorkerPlatform == OSPlatform.OSX)
+			{
+				return;
+			}
+
+			Architecture otherArchitecture = _targetWorkerArchitecture == Architecture.Arm64 ? Architecture.X64 : Architecture.Arm64;
+			if (ConditionPrefers(condition, _targetWorkerPlatform, otherArchitecture))
+			{
+				_logger.LogWarning("Horde condition '{Condition}' asks for {ConditionArchitecture} agents, but {WorkerArchitecture} UbaAgent binaries will be uploaded. Set AgentArchitecture to match the condition.", _hordeConfig.HordeCondition, GetArchitectureName(otherArchitecture), GetArchitectureName(_targetWorkerArchitecture));
+			}
+		}
+
+		private bool ConditionPrefers(Condition condition, OSPlatform platform, Architecture architecture)
+		{
+			return !condition.Evaluate(name => ProbeAgentProperty(name, _targetWorkerPlatform, _targetWorkerArchitecture))
+				&& condition.Evaluate(name => ProbeAgentProperty(name, platform, architecture));
+		}
+
+		private static IEnumerable<string> ProbeAgentProperty(string propertyName, OSPlatform platform, Architecture architecture)
+		{
+			if (propertyName.Equals(KnownPropertyNames.OsFamily, StringComparison.OrdinalIgnoreCase))
+			{
+				return [GetOsFamilyName(platform)];
+			}
+			if (propertyName.Equals(KnownPropertyNames.OsArch, StringComparison.OrdinalIgnoreCase))
+			{
+				return [GetArchitectureName(architecture)];
+			}
+			return [];
+		}
+
+		private Requirements GetRequirements()
 		{
 			Requirements requirements = new() { Exclusive = true };
 
-			if (!String.IsNullOrEmpty(config.HordeCluster))
-			{
-				OSPlatform platform = GetTargetWorkerPlatform(config.AgentPlatform);
+			List<string> conditions = [];
 
-				// Apply filtering options when a cluster, either explicit or auto is specified, ensuring the cluster options take precidence.
-				string condition;
-				if (config.HordeCondition != null)
-				{
-					// Use explicitly configured condition, allowing cross-platform distribution (e.g., Mac host to Linux agents)
-					condition = config.HordeCondition;
-				}
-				else if (platform == OSPlatform.Windows)
-				{
-					condition = $"({KnownPropertyNames.OsFamily} == 'Windows' || {KnownPropertyNames.WineEnabled} == 'true')";
-				}
-				else if (platform == OSPlatform.OSX)
-				{
-					condition = $"{KnownPropertyNames.OsFamily} == 'MacOS'";
-				}
-				else if (platform == OSPlatform.Linux)
-				{
-					condition = $"{KnownPropertyNames.OsFamily} == 'Linux'";
-				}
-				else
-				{
-					condition = "";
-				}
-				requirements.Condition = Condition.Parse(condition);
+			if (String.IsNullOrWhiteSpace(_hordeConfig.HordeCluster) && !String.IsNullOrWhiteSpace(_hordeConfig.HordePool))
+			{
+				requirements.Pool = _hordeConfig.HordePool;
 			}
-			else
-			{
-				if (!String.IsNullOrEmpty(config.HordePool))
-				{
-					requirements.Pool = config.HordePool;
-				}
 
-				if (config.HordeCondition != null)
-				{
-					requirements.Condition = Condition.Parse(config.HordeCondition);
-				}
+			if (!String.IsNullOrWhiteSpace(_hordeConfig.HordeCondition))
+			{
+				conditions.Add(_hordeConfig.HordeCondition);
+			}
+
+			// Anding onto a condition that already names the operating system can only contradict it
+			if (!ConditionNames(KnownPropertyNames.OsFamily))
+			{
+				conditions.Add(GetPlatformCondition());
+			}
+			conditions.Add(GetArchitectureCondition());
+
+			conditions.RemoveAll(String.IsNullOrWhiteSpace);
+			if (conditions.Count == 1)
+			{
+				requirements.Condition = Condition.Parse(conditions[0]!);
+			}
+			else if (conditions.Count > 1)
+			{
+				requirements.Condition = Condition.Parse(String.Join(" && ", conditions.Select(x => $"({x})")));
 			}
 
 			return requirements;
@@ -345,7 +465,7 @@ namespace UnrealBuildTool
 					InactivityTimeoutMs = 90000
 				};
 
-				Requirements requirements = GetRequirements(_hordeConfig);
+				Requirements requirements = GetRequirements();
 
 				await ResolveClusterIdAsync(requirements, requestId, cmr, workerLogger, cancellationToken);
 				lease = await _client.TryAssignWorkerAsync(_clusterId, requirements, requestId, cmr, false, workerLogger, cancellationToken);
@@ -527,12 +647,17 @@ namespace UnrealBuildTool
 			{
 				UBAHordeSession session = new(ubaConfig, hordeConfig, client, crypto, bStrictErrors, connectionMode, encryption, logger);
 				hordeCreateTimlineEvent.Dispose();
-				await session.InitAsync(useSentry: !String.IsNullOrEmpty(hordeConfig.UBASentryUrl), hordeConfig.HordeCondition, cancellationToken);
+				await session.InitAsync(useSentry: !String.IsNullOrEmpty(hordeConfig.UBASentryUrl), cancellationToken);
 				return (session, "Ready");
 			}
 			catch (TaskCanceledException)
 			{
 				return (null, "Cancelled");
+			}
+			catch (ConditionException ex)
+			{
+				logger.Log(bStrictErrors ? LogLevel.Error : LogLevel.Warning, "Invalid Horde condition '{Condition}': {Message}", hordeConfig.HordeCondition, ex.Message);
+				return (null, ex.Message);
 			}
 			catch (Exception ex)
 			{
@@ -646,7 +771,7 @@ namespace UnrealBuildTool
 						string executable = _targetWorkerPlatform == OSPlatform.Windows ? "UbaAgent.exe" : "UbaAgent";
 						logger.Log(logLevel, "Executing child process: {Executable} {Arguments}", executable, CommandLineArguments.Join(arguments));
 
-						bool allowWine = _hordeConfig.bHordeAllowWine && GetTargetWorkerPlatform(_hordeConfig.AgentPlatform) == OSPlatform.Windows;
+						bool allowWine = _hordeConfig.bHordeAllowWine && _targetWorkerPlatform == OSPlatform.Windows;
 						ExecuteProcessFlags execFlags = allowWine ? ExecuteProcessFlags.UseWine : ExecuteProcessFlags.None;
 						await using AgentManagedProcess process = await channel.ExecuteAsync(executable, arguments, null, null, execFlags, cancellationToken);
 						bool shouldConnect = !useListen;
@@ -768,25 +893,43 @@ namespace UnrealBuildTool
 			}
 		}
 
-		static OSPlatform GetTargetWorkerPlatform(string? searchString)
+		static OSPlatform GetTargetWorkerPlatform(string? agentPlatform)
 		{
-			if (!String.IsNullOrEmpty(searchString))
+			if (!String.IsNullOrEmpty(agentPlatform))
 			{
-				if (searchString.Contains("Linux", StringComparison.OrdinalIgnoreCase))
+				if (agentPlatform.Contains(OsFamilyLinux, StringComparison.OrdinalIgnoreCase))
 				{
 					return OSPlatform.Linux;
 				}
-				if (searchString.Contains("Windows", StringComparison.OrdinalIgnoreCase))
+				if (agentPlatform.Contains(OsFamilyWindows, StringComparison.OrdinalIgnoreCase))
 				{
 					return OSPlatform.Windows;
 				}
-				if (searchString.Contains("MacOS", StringComparison.OrdinalIgnoreCase))
+				if (agentPlatform.Contains(OsFamilyMacOS, StringComparison.OrdinalIgnoreCase))
 				{
 					return OSPlatform.OSX;
 				}
 			}
 
 			return UBAExecutor.GetHostPlatform();
+		}
+
+		static Architecture GetTargetWorkerArchitecture(string? agentArchitecture, OSPlatform workerPlatform)
+		{
+			if (!String.IsNullOrEmpty(agentArchitecture))
+			{
+				if (agentArchitecture.Contains(OsArchArm64, StringComparison.OrdinalIgnoreCase))
+				{
+					return Architecture.Arm64;
+				}
+				if (agentArchitecture.Contains(OsArchX64, StringComparison.OrdinalIgnoreCase))
+				{
+					return Architecture.X64;
+				}
+			}
+
+			// Every toolchain registered for another operating system is x64
+			return workerPlatform == UBAExecutor.GetHostPlatform() ? RuntimeInformation.ProcessArchitecture : Architecture.X64;
 		}
 	}
 }

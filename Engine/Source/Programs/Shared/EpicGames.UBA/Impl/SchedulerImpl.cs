@@ -167,10 +167,10 @@ namespace EpicGames.UBA.Impl
 		static extern byte Scheduler_IsEmpty(nint scheduler);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern uint Scheduler_EnqueueProcess5(nint scheduler, nint info, float weight, byte canDetour, byte canExecuteRemotely, byte canCrossArchitecture, byte canCrossPlatform, int[]? dependencies, int dependencyCount, byte[]? knownInputs, int knownInputsBytes, uint knownInputsCount, uint cacheBucket, ulong memoryGroup, ulong predictedMemoryUsage);
+		static extern uint Scheduler_EnqueueProcess6(nint scheduler, nint info, float weight, byte canDetour, byte canExecuteRemotely, byte crossCapabilities, int[]? dependencies, int dependencyCount, byte[]? knownInputs, int knownInputsBytes, uint knownInputsCount, uint cacheBucket, ulong memoryGroup, ulong predictedMemoryUsage);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern float Scheduler_GetProcessWeightThatCanRunRemotelyNow2(nint scheduler, out float totalWeight, out float crossArchitecture, out float crossPlatform);
+		static extern float Scheduler_GetProcessWeightThatCanRunRemotelyNow3(nint scheduler, out float totalWeight, out float crossArchitecture, out float crossPlatform, out float crossArchAndPlatform);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern float Scheduler_SetAllowDisableRemoteExecution(nint scheduler, byte allow);
@@ -247,13 +247,10 @@ namespace EpicGames.UBA.Impl
 			Scheduler_Start(_schedulerHandle);
 		}
 
-		public uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, bool canCrossArchitecture, bool canCrossPlatform, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, ulong memoryGroup, ulong predictedMemoryUsage, object userData)
+		public uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, byte crossCapabilities, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, ulong memoryGroup, ulong predictedMemoryUsage, object userData)
 		{
-			byte canExecuteRemotely_ = (byte)(canExecuteRemotely ? 1 : 0);
-			byte canCrossArchitecture_ = (byte)(canCrossArchitecture ? 1 : 0);
-			byte canCrossPlatform_ = (byte)(canCrossPlatform ? 1 : 0);
 			SchedulerProcess process = new(this, info, userData);
-			uint index = Scheduler_EnqueueProcess5(_schedulerHandle, process._startInfoHandle, (float)weight, (byte)(canDetour ? 1 : 0), canExecuteRemotely_, canCrossArchitecture_, canCrossPlatform_, dependencies, dependencies != null ? dependencies.Length : 0, knownInputs, knownInputs != null ? knownInputs.Length : 0, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
+			uint index = Scheduler_EnqueueProcess6(_schedulerHandle, process._startInfoHandle, (float)weight, (byte)(canDetour ? 1 : 0), (byte)(canExecuteRemotely ? 1 : 0), crossCapabilities, dependencies, dependencies != null ? dependencies.Length : 0, knownInputs, knownInputs != null ? knownInputs.Length : 0, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
 			process._index = index;
 			_processes.Add(process);
 			return index;
@@ -302,15 +299,17 @@ namespace EpicGames.UBA.Impl
 
 		public bool IsEmpty => Scheduler_IsEmpty(_schedulerHandle) != 0;
 
-		public void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform)
+		public void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform, out double crossArchAndPlatform)
 		{
 			float totalWeight_;
 			float crossArchitecture_;
 			float crossPlatform_;
-			Scheduler_GetProcessWeightThatCanRunRemotelyNow2(_schedulerHandle, out totalWeight_, out crossArchitecture_, out crossPlatform_);
+			float crossArchAndPlatform_;
+			Scheduler_GetProcessWeightThatCanRunRemotelyNow3(_schedulerHandle, out totalWeight_, out crossArchitecture_, out crossPlatform_, out crossArchAndPlatform_);
 			totalWeight = totalWeight_;
 			crossArchitecture = crossArchitecture_;
 			crossPlatform = crossPlatform_;
+			crossArchAndPlatform = crossArchAndPlatform_;
 		}
 
 		public nint GetHandle() => _schedulerHandle;

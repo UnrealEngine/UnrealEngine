@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Runtime.InteropServices;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.SourceGenerators.Annotations;
@@ -126,6 +127,62 @@ namespace UnrealBuildTool
 		public AppleBuildPlatform(UnrealTargetPlatform Platform, UEBuildPlatformSDK SDK, UnrealArchitectureConfig ArchitectureConfig, ILogger Logger)
 			: base(Platform, SDK, ArchitectureConfig, Logger)
 		{
+		}
+
+		// Mac, IOS and TVOS all resolve to the same Apple toolchains
+		static readonly Lazy<IEnumerable<EpicGames.UBA.CrossArchitecturePath>> CachedCrossArchitectureToolchains = new(FindCrossArchitectureToolchainPaths);
+
+		public override IEnumerable<EpicGames.UBA.CrossArchitecturePath> GetCrossArchitectureToolchainPaths() => [.. base.GetCrossArchitectureToolchainPaths(), .. CachedCrossArchitectureToolchains.Value];
+
+		// Mac helpers run the host's universal binaries as they are, so only the other operating systems need a mapping
+		static IEnumerable<EpicGames.UBA.CrossArchitecturePath> FindCrossArchitectureToolchainPaths()
+		{
+			List<EpicGames.UBA.CrossArchitecturePath> Toolchains = [];
+
+			if (!OperatingSystem.IsMacOS())
+			{
+				return Toolchains;
+			}
+
+			void Add(DirectoryReference Native, DirectoryReference Cross, OSPlatform Platform, Architecture Arch)
+			{
+				Toolchains.Add(new EpicGames.UBA.CrossArchitecturePath(Native, Cross, Platform, Arch));
+				Log.Logger.LogDebug("[UBA] Cross-architecture toolchain: {Path} -> {CrossPath} ({Platform} {Arch})", Native, Cross, Platform, Arch);
+			}
+
+			DirectoryReference? SdksRoot = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UE_SDKS_ROOT"));
+			if (SdksRoot is null)
+			{
+				Log.Logger.LogDebug("[UBA] UE_SDKS_ROOT not set, skipping Apple cross-architecture toolchains");
+				return Toolchains;
+			}
+
+			DirectoryReference MacAppleDirectory = DirectoryReference.Combine(SdksRoot, "HostMac", "Apple");
+			string? Version = ApplePortableToolChainInfo.ResolveVersion(MacAppleDirectory, Log.Logger);
+			if (Version == null)
+			{
+				Log.Logger.LogDebug("[UBA] No Apple toolchain version found in {Path}", MacAppleDirectory);
+				return Toolchains;
+			}
+
+			DirectoryReference ClangBasePath = DirectoryReference.Combine(SdksRoot, "HostMac", "Apple", Version, "Clang");
+			DirectoryReference MacBinPath = DirectoryReference.Combine(ClangBasePath, "bin");
+			DirectoryReference LinuxBinPath = DirectoryReference.Combine(ClangBasePath, "binlinux");
+			DirectoryReference WindowsBinPath = DirectoryReference.Combine(ClangBasePath, "binwin64");
+
+			if (DirectoryReference.Exists(MacBinPath))
+			{
+				if (DirectoryReference.Exists(LinuxBinPath))
+				{
+					Add(MacBinPath, LinuxBinPath, OSPlatform.Linux, Architecture.X64);
+				}
+				if (DirectoryReference.Exists(WindowsBinPath))
+				{
+					Add(MacBinPath, WindowsBinPath, OSPlatform.Windows, Architecture.X64);
+				}
+			}
+
+			return Toolchains;
 		}
 
 		public abstract AppleTargetRules GetAppleTargetRules(TargetRules Target);

@@ -336,13 +336,19 @@ namespace UnrealBuildTool
 				 DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator")
 			];
 
+			bool bHostIsX64 = MicrosoftPlatformSDK.MSVCHostUnrealArch.bIsX64;
+			System.Runtime.InteropServices.Architecture CrossArch = bHostIsX64
+				? System.Runtime.InteropServices.Architecture.Arm64
+				: System.Runtime.InteropServices.Architecture.X64;
+
 			foreach (DirectoryReference ToolPath in ToolPaths)
 			{
-				DirectoryReference HostBinDir = DirectoryReference.Combine(ToolPath, MicrosoftPlatformSDK.MSVCHostUnrealArch.bIsX64 ? "x64" : "arm64");
-				DirectoryReference CrossBinDir = DirectoryReference.Combine(ToolPath, !MicrosoftPlatformSDK.MSVCHostUnrealArch.bIsX64 ? "x64" : "arm64");
+				DirectoryReference HostBinDir = DirectoryReference.Combine(ToolPath, bHostIsX64 ? "x64" : "arm64");
+				DirectoryReference CrossBinDir = DirectoryReference.Combine(ToolPath, !bHostIsX64 ? "x64" : "arm64");
 				if (DirectoryReference.Exists(HostBinDir) && DirectoryReference.Exists(CrossBinDir))
 				{
-					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir, CrossBinDir);
+					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(HostBinDir, CrossBinDir, OSPlatform.Windows, CrossArch);
+					Log.Logger.LogDebug("[UBA] Cross-architecture tool path: {Path} -> {CrossPath} (Windows {Arch})", HostBinDir, CrossBinDir, CrossArch);
 				}
 			}
 		}

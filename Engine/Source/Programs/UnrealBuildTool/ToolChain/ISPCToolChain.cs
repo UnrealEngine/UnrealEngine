@@ -634,7 +634,8 @@ namespace UnrealBuildTool
 				CompileAction.bCanExecuteRemotely = true;
 				CompileAction.bCanExecuteInUBACrossArchitecture = false;
 
-				if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
+				// The Linux ispc is x86-64 only, and an arm64 host's detour library cannot be loaded into it
+				if (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
 				{
 					CompileAction.bCanExecuteInUBA = false;
 				}
@@ -850,7 +851,8 @@ namespace UnrealBuildTool
 				CompileAction.bCanExecuteRemotely = true;
 				CompileAction.bCanExecuteInUBACrossArchitecture = false;
 
-				if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
+				// The Linux ispc is x86-64 only, and an arm64 host's detour library cannot be loaded into it
+				if (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
 				{
 					CompileAction.bCanExecuteInUBA = false;
 				}
