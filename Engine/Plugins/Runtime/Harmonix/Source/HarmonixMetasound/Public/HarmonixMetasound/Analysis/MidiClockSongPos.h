@@ -97,6 +97,12 @@ namespace HarmonixMetasound::Analysis
 			return FReadCursor(Positions);
 		}
 
+		// Locks and returns the newest entry. The ref holds the slot lock for its lifetime, so hold gingerly.
+		FScopedItemPeekRef PeekLastWritten() const
+		{
+			return Positions.PeekLastWritten();
+		}
+
 		TSharedPtr<const FSongMapChain> GetLatestMapsForConsumer()
 		{
 			SongMapChain = SongMapChain->GetLatest();

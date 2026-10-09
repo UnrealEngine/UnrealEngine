@@ -204,9 +204,12 @@ void UMetasoundMusicSource::Update()
 		return;
 	}
 
-	// Read the Metasound's actual transport state from the clock history
-	auto Entry = ClockHistory->Positions.GetEntry(ClockHistory->Positions.GetLastWriteIndex());
-	bool bMetasoundIsPlaying = Entry->Item.CurrentTransportState == HarmonixMetasound::EMusicPlayerTransportState::Playing;
+	// Read the transport state out under the entry lock.
+	bool bMetasoundIsPlaying;
+	{
+		auto Entry = ClockHistory->PeekLastWritten();
+		bMetasoundIsPlaying = Entry->CurrentTransportState == HarmonixMetasound::EMusicPlayerTransportState::Playing;
+	}
 
 	if (bMetasoundIsPlaying)
 	{
@@ -258,13 +261,20 @@ void UMetasoundMusicSource::RefreshFromHistory()
 		}
 	}
 
-	// Read raw position from the history ring
-	auto Entry = ClockHistory->Positions.GetEntry(ClockHistory->Positions.GetLastWriteIndex());
-	Metasound::FSampleCount LastRenderPosSampleCount = Entry->Item.SampleCount;
-	float SpeedAtRawRenderTime = Entry->Item.CurrentSpeed;
-	LastTickSeen = Entry->Item.UpToTick;
-	RawPos.SetByTick(static_cast<float>(Entry->Item.UpToTick), *CurrentMapChain->SongMaps);
-	bool bClockIsStopped = Entry->Item.CurrentTransportState != HarmonixMetasound::EMusicPlayerTransportState::Playing;
+	// Read the raw position under the entry lock.
+	Metasound::FSampleCount LastRenderPosSampleCount;
+	float SpeedAtRawRenderTime;
+	bool bClockIsStopped;
+	{
+		auto Entry = ClockHistory->PeekLastWritten();
+		LastRenderPosSampleCount = Entry->SampleCount;
+		SpeedAtRawRenderTime = Entry->CurrentSpeed;
+		LastTickSeen = Entry->UpToTick;
+		bClockIsStopped = Entry->CurrentTransportState != HarmonixMetasound::EMusicPlayerTransportState::Playing;
+	}
+
+	// Intentionally kept out of the lock.
+	RawPos.SetByTick(LastTickSeen, *CurrentMapChain->SongMaps);
 
 	// Interpolates between the block-quantized render positions in the clock history, so it has to advance
 	// at the renderer's rate (unpaused and undilated) and stay independent of the render position, or the

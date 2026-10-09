@@ -553,12 +553,20 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		}
 	}
 
-	auto Entry = ClockHistory->Positions.GetEntry(ClockHistory->Positions.GetLastWriteIndex());
-	SetCurrentSongPosByTick(ECalibratedMusicTimebase::RawAudioRenderTime, Entry->Item.UpToTick, *(CurrentMapChain->SongMaps));
-	Metasound::FSampleCount LastRenderPosSampleCount = Entry->Item.SampleCount;
-	float SpeedAtRawRenderTime = Entry->Item.CurrentSpeed;
-	LastTickSeen = Entry->Item.UpToTick;
-	bool bClockIsStopped = Entry->Item.CurrentTransportState != HarmonixMetasound::EMusicPlayerTransportState::Playing;
+	// Read the newest entry under its lock.
+	Metasound::FSampleCount LastRenderPosSampleCount;
+	float SpeedAtRawRenderTime;
+	bool bClockIsStopped;
+	{
+		auto Entry = ClockHistory->PeekLastWritten();
+		LastRenderPosSampleCount = Entry->SampleCount;
+		SpeedAtRawRenderTime = Entry->CurrentSpeed;
+		LastTickSeen = Entry->UpToTick;
+		bClockIsStopped = Entry->CurrentTransportState != HarmonixMetasound::EMusicPlayerTransportState::Playing;
+	}
+
+	// Intentionally kept out of the lock.
+	SetCurrentSongPosByTick(ECalibratedMusicTimebase::RawAudioRenderTime, LastTickSeen, *(CurrentMapChain->SongMaps));
 
 	if (RenderStartWallClockTimeSeconds == 0.0)
 	{
