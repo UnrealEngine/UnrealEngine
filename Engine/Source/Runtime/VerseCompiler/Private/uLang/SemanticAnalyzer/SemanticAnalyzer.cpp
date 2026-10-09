@@ -9003,6 +9003,13 @@ private:
                         EDiagnostic::ErrSemantic_IncompatibleReturnValue,
                         "This function returns", "the function body's result"))
                     {
+                        if (const Vst::Node* DefVst = Function.GetAstNode()->GetMappedVstNode();
+                            DefVst && DefVst->IsA<Vst::Definition>())
+                        {
+                            // GetOperandRight is the Clause for block bodies; a bare expression otherwise.
+                            NewBodyAst->SetNonReciprocalMappedVstNode(
+                                DefVst->As<Vst::Definition>().GetOperandRight().Get());
+                        }
                         Function.GetAstNode()->SetValue(Move(NewBodyAst.AsRef()));
                     }
                 }
