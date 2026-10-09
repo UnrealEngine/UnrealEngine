@@ -47,6 +47,12 @@ protected:
 
 	virtual double GetBoundingRadius(verse::light_component& Light) const { return 0.0; }
 
+	/** Local lights follow the Light Radius show flag, as the legacy point, spot and rect light visualizers do. */
+	virtual bool IsHiddenByLightRadiusShowFlag() const { return true; }
+
+	/** Whether the editor viewport receiving input (hovered, else active) draws the light. */
+	bool IsDrawnInActiveViewport() const;
+
 	const UE::Editor::DataStorage::RowHandle Row;
 };
 
@@ -67,7 +73,8 @@ public:
 		: FLightComponentVisualizerBase(InRow)
 		, Handles(*this, [this](FHandleEntries& OutEntries) { DescribeHandles(OutEntries); })
 	{
-		Handles.SetEnabledGate([]() { return AreLightManipulatorsEnabled(); });
+		// Hit tests see no show flags, so handles hidden in every viewport must not stay pickable.
+		Handles.SetEnabledGate([this]() { return AreLightManipulatorsEnabled() && IsDrawnInActiveViewport(); });
 	}
 
 	//~ Begin IVisualizer Interface
@@ -206,6 +213,9 @@ public:
 protected:
 	virtual void DrawLight(FPrimitiveDrawInterface& PDI, IToolsContextRenderAPI& RenderAPI, const FTransform& LightToWorld, verse::light_component& Light) const override;
 	virtual double GetBoundingRadius(verse::light_component& Light) const override;
+
+	/** Has no radius to show, and no legacy visualizer whose show flag it would mirror. */
+	virtual bool IsHiddenByLightRadiusShowFlag() const override { return false; }
 };
 
 } // namespace UE::InteractiveVisualizers::Entity

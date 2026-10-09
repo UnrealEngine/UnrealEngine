@@ -7,12 +7,17 @@
 #include "Components/RectLightComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "DirectionalLightEntityComponent.h"
+#include "Editor.h"
+#include "EditorViewportClient.h"
 #include "LightEntityComponent.h"
 #include "Math/Axis.h"
 #include "Math/Box.h"
 #include "PrimitiveDrawingUtils.h"
 #include "RectLightEntityComponent.h"
 #include "SceneManagement.h"
+#include "SceneView.h"
+#include "SEditorViewport.h"
+#include "ShowFlags.h"
 #include "SphereLightEntityComponent.h"
 #include "SpotLightEntityComponent.h"
 #include "ToolContextInterfaces.h"
@@ -45,6 +50,7 @@ namespace LightComponentVisualizerLocals
 	constexpr FColor OuterConeColor(200, 255, 255);
 	constexpr FColor InnerConeColor(150, 200, 255);
 	constexpr FColor DirectionalArrowColor(200, 255, 255);
+	constexpr FColor CullingBarnDoorColor(255, 0, 0, 255);
 
 	constexpr float DirectionalArrowLength = 200.0f;
 	constexpr float DirectionalArrowSize = 20.0f;
@@ -115,6 +121,62 @@ namespace LightComponentVisualizerLocals
 	double GetDrawnBarnDoorAngleDegrees(verse::rect_light_component& Rect)
 	{
 		return FMath::Clamp<double>(Rect.GetBarnDoorAngleDegrees(Eaccessor{}), MinBarnDoorAngleDegrees, GetRectLightBarnDoorMaxAngle());
+	}
+
+	/** Owned by the legacy rect light visualizer in the ComponentVisualizers module, which does not export it. */
+	bool ShouldVisualizeCullingBarnDoors()
+	{
+		// Looked up again while missing, since the owning module may load after the first draw.
+		static const IConsoleVariable* VisualizeCullingBarnDoorsCVar = nullptr;
+		if (VisualizeCullingBarnDoorsCVar == nullptr)
+		{
+			VisualizeCullingBarnDoorsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RectLight.VisualizeCullingBarnDoors"));
+		}
+
+		return VisualizeCullingBarnDoorsCVar != nullptr && VisualizeCullingBarnDoorsCVar->GetInt() != 0;
+	}
+
+	/** Corners are in light space. */
+	void DrawBarnRect(FPrimitiveDrawInterface& PDI, const FTransform& LightToWorld, const FVector& P0, const FVector& P1, const FVector& P2, const FVector& P3, const FColor& Color)
+	{
+		const FVector TP0 = LightToWorld.TransformPosition(P0);
+		const FVector TP1 = LightToWorld.TransformPosition(P1);
+		const FVector TP2 = LightToWorld.TransformPosition(P2);
+		const FVector TP3 = LightToWorld.TransformPosition(P3);
+		PDI.DrawLine(TP0, TP1, Color, SDPG_World);
+		PDI.DrawLine(TP1, TP2, Color, SDPG_World);
+		PDI.DrawLine(TP2, TP3, Color, SDPG_World);
+		PDI.DrawLine(TP3, TP0, Color, SDPG_World);
+	}
+
+	/** The barn doors the renderer culls the light with; same corners as the legacy FRectLightComponentVisualizer. */
+	void DrawCullingBarnDoors(FPrimitiveDrawInterface& PDI, const FTransform& LightToWorld, verse::rect_light_component& Rect)
+	{
+		const float SourceWidth = static_cast<float>(Rect.GetSourceWidth(Eaccessor{}));
+		const float SourceHeight = static_cast<float>(Rect.GetSourceHeight(Eaccessor{}));
+		const float BarnDoorLength = static_cast<float>(Rect.GetBarnDoorLength(Eaccessor{}));
+		const float AttenuationRadius = static_cast<float>(GetAttenuationRadiusOrDefault(Rect));
+		const float AngleRadians = FMath::DegreesToRadians(static_cast<float>(GetDrawnBarnDoorAngleDegrees(Rect)));
+
+		float HorizontalBarnExtent = 0.0f;
+		float HorizontalBarnDepth = 0.0f;
+		CalculateRectLightCullingBarnExtentAndDepth(SourceWidth, BarnDoorLength, AngleRadians, AttenuationRadius, HorizontalBarnExtent, HorizontalBarnDepth);
+
+		TStaticArray<FVector, 8> HorizontalCorners;
+		CalculateRectLightBarnCorners(SourceWidth, SourceHeight, HorizontalBarnExtent, HorizontalBarnDepth, HorizontalCorners);
+
+		DrawBarnRect(PDI, LightToWorld, HorizontalCorners[0], HorizontalCorners[2], HorizontalCorners[3], HorizontalCorners[1], CullingBarnDoorColor);
+		DrawBarnRect(PDI, LightToWorld, HorizontalCorners[4], HorizontalCorners[6], HorizontalCorners[7], HorizontalCorners[5], CullingBarnDoorColor);
+
+		float VerticalBarnExtent = 0.0f;
+		float VerticalBarnDepth = 0.0f;
+		CalculateRectLightCullingBarnExtentAndDepth(SourceHeight, BarnDoorLength, AngleRadians, AttenuationRadius, VerticalBarnExtent, VerticalBarnDepth);
+
+		TStaticArray<FVector, 8> VerticalCorners;
+		CalculateRectLightBarnCorners(SourceWidth, SourceHeight, VerticalBarnExtent, VerticalBarnDepth, VerticalCorners);
+
+		DrawBarnRect(PDI, LightToWorld, VerticalCorners[0], VerticalCorners[4], VerticalCorners[6], VerticalCorners[2], CullingBarnDoorColor);
+		DrawBarnRect(PDI, LightToWorld, VerticalCorners[5], VerticalCorners[7], VerticalCorners[3], VerticalCorners[1], CullingBarnDoorColor);
 	}
 
 	/** Depth of the frustum's outer rectangle, per unit of flap length. */
@@ -303,7 +365,45 @@ void FLightComponentVisualizerBase::Render(IToolsContextRenderAPI* RenderAPI) co
 		return;
 	}
 
+	const FSceneView* SceneView = RenderAPI->GetSceneView();
+	if (IsHiddenByLightRadiusShowFlag() && SceneView != nullptr && !SceneView->Family->EngineShowFlags.LightRadius)
+	{
+		return;
+	}
+
 	DrawLight(*PDI, *RenderAPI, GetWorldTransformNoScale(*Light), *Light);
+}
+
+bool FLightComponentVisualizerBase::IsDrawnInActiveViewport() const
+{
+	if (!IsHiddenByLightRadiusShowFlag() || GEditor == nullptr)
+	{
+		return true;
+	}
+
+	// Hit tests run in the viewport under the cursor; the active one takes over once a drag leaves it.
+	const FEditorViewportClient* ActiveViewportClient = nullptr;
+	const FViewport* ActiveViewport = GEditor->GetActiveViewport();
+	for (const FEditorViewportClient* ViewportClient : GEditor->GetAllViewportClients())
+	{
+		if (ViewportClient == nullptr)
+		{
+			continue;
+		}
+
+		const TSharedPtr<SEditorViewport> ViewportWidget = ViewportClient->GetEditorViewportWidget();
+		if (ViewportWidget.IsValid() && ViewportWidget->IsHovered())
+		{
+			return ViewportClient->EngineShowFlags.LightRadius;
+		}
+
+		if (ViewportClient->Viewport == ActiveViewport)
+		{
+			ActiveViewportClient = ViewportClient;
+		}
+	}
+
+	return ActiveViewportClient == nullptr || ActiveViewportClient->EngineShowFlags.LightRadius;
 }
 
 FTransform FLightComponentVisualizerBase::GetTargetLocalToWorld() const
@@ -651,37 +751,34 @@ void FRectLightComponentVisualizer::DrawLight(FPrimitiveDrawInterface& PDI, IToo
 	const double BarnDepth = FMath::Cos(AngleRadians) * BarnDoorLength;
 	const double BarnExtent = FMath::Sin(AngleRadians) * BarnDoorLength;
 
-	const auto DrawBarnRect = [&PDI, &LightToWorld](const FVector& P0, const FVector& P1, const FVector& P2, const FVector& P3)
-	{
-		const FVector TP0 = LightToWorld.TransformPosition(P0);
-		const FVector TP1 = LightToWorld.TransformPosition(P1);
-		const FVector TP2 = LightToWorld.TransformPosition(P2);
-		const FVector TP3 = LightToWorld.TransformPosition(P3);
-		PDI.DrawLine(TP0, TP1, SourceColor, SDPG_World);
-		PDI.DrawLine(TP1, TP2, SourceColor, SDPG_World);
-		PDI.DrawLine(TP2, TP3, SourceColor, SDPG_World);
-		PDI.DrawLine(TP3, TP0, SourceColor, SDPG_World);
-	};
-
 	const double HalfW = 0.5 * SourceWidth;
 	const double HalfH = 0.5 * SourceHeight;
 
 	// +Width flap
-	DrawBarnRect(
+	DrawBarnRect(PDI, LightToWorld,
 		FVector(0.0, HalfW, -HalfH), FVector(0.0, HalfW, HalfH),
-		FVector(BarnDepth, HalfW + BarnExtent, HalfH + BarnExtent), FVector(BarnDepth, HalfW + BarnExtent, -HalfH - BarnExtent));
+		FVector(BarnDepth, HalfW + BarnExtent, HalfH + BarnExtent), FVector(BarnDepth, HalfW + BarnExtent, -HalfH - BarnExtent),
+		SourceColor);
 	// +Height flap
-	DrawBarnRect(
+	DrawBarnRect(PDI, LightToWorld,
 		FVector(0.0, -HalfW, HalfH), FVector(0.0, HalfW, HalfH),
-		FVector(BarnDepth, HalfW + BarnExtent, HalfH + BarnExtent), FVector(BarnDepth, -HalfW - BarnExtent, HalfH + BarnExtent));
+		FVector(BarnDepth, HalfW + BarnExtent, HalfH + BarnExtent), FVector(BarnDepth, -HalfW - BarnExtent, HalfH + BarnExtent),
+		SourceColor);
 	// -Width flap
-	DrawBarnRect(
+	DrawBarnRect(PDI, LightToWorld,
 		FVector(0.0, -HalfW, -HalfH), FVector(0.0, -HalfW, HalfH),
-		FVector(BarnDepth, -HalfW - BarnExtent, HalfH + BarnExtent), FVector(BarnDepth, -HalfW - BarnExtent, -HalfH - BarnExtent));
+		FVector(BarnDepth, -HalfW - BarnExtent, HalfH + BarnExtent), FVector(BarnDepth, -HalfW - BarnExtent, -HalfH - BarnExtent),
+		SourceColor);
 	// -Height flap
-	DrawBarnRect(
+	DrawBarnRect(PDI, LightToWorld,
 		FVector(0.0, -HalfW, -HalfH), FVector(0.0, HalfW, -HalfH),
-		FVector(BarnDepth, HalfW + BarnExtent, -HalfH - BarnExtent), FVector(BarnDepth, -HalfW - BarnExtent, -HalfH - BarnExtent));
+		FVector(BarnDepth, HalfW + BarnExtent, -HalfH - BarnExtent), FVector(BarnDepth, -HalfW - BarnExtent, -HalfH - BarnExtent),
+		SourceColor);
+
+	if (ShouldVisualizeCullingBarnDoors())
+	{
+		DrawCullingBarnDoors(PDI, LightToWorld, *Rect);
+	}
 
 	Handles.DrawManipulators(PDI, RenderAPI);
 }
