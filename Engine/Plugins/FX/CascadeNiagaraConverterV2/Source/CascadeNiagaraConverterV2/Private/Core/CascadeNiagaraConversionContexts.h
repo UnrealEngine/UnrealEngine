@@ -269,7 +269,9 @@ public:
 	 * the default stateless template (fixed module set, mostly disabled), one spawn info, and a default sprite renderer;
 	 * the caller reconfigures those. Returns nullptr if the emitter could not be created.
 	 */
-	UNiagaraStatelessEmitter* AddStatelessEmitter(FString NewEmitterNameString);
+	UNiagaraStatelessEmitter* AddStatelessEmitter(FString NewEmitterNameString, bool bEnabled);
+	/** Show a stateless conversion error on its live emitter stack and persist it on the system stack. */
+	void LogStatelessEmitterMessage(const UNiagaraStatelessEmitter* StatelessEmitter, const FString& EmitterName, const FString& Message, ENiagaraMessageSeverity Severity);
 
 	void SetWarmupTime(float InWarmupTime);
 	void SetWarmupTickDelta(float InWarmupTickDelta);

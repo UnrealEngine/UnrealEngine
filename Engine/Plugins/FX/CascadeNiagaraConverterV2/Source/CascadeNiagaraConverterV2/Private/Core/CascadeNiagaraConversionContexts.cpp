@@ -8,6 +8,7 @@
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraGraph.h"
 #include "NiagaraMessages.h"
+#include "NiagaraMessageManager.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
 #include "NiagaraEmitterHandle.h"
@@ -951,7 +952,7 @@ UCascadeConvEmitterContext* UCascadeConvSystemContext::AddTemplateEmitter(FStrin
 	return EmitterConversionContext;
 }
 
-UNiagaraStatelessEmitter* UCascadeConvSystemContext::AddStatelessEmitter(FString NewEmitterNameString)
+UNiagaraStatelessEmitter* UCascadeConvSystemContext::AddStatelessEmitter(FString NewEmitterNameString, bool bEnabled)
 {
 	const TSharedPtr<FNiagaraEmitterHandleViewModel> NewEmitterHandleViewModel = SystemViewModel->AddStatelessEmitter();
 	if (!NewEmitterHandleViewModel.IsValid())
@@ -960,6 +961,7 @@ UNiagaraStatelessEmitter* UCascadeConvSystemContext::AddStatelessEmitter(FString
 	}
 
 	NewEmitterHandleViewModel->SetName(FName(NewEmitterNameString));
+	NewEmitterHandleViewModel->SetIsEnabled(bEnabled, /*bRequestRecompile*/ false);
 
 	FNiagaraEmitterHandle* EmitterHandle = NewEmitterHandleViewModel->GetEmitterHandle();
 	UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle ? EmitterHandle->GetStatelessEmitter() : nullptr;
@@ -969,6 +971,22 @@ UNiagaraStatelessEmitter* UCascadeConvSystemContext::AddStatelessEmitter(FString
 		StatelessEmitter->SetUniqueEmitterName(NewEmitterHandleViewModel->GetName().ToString());
 	}
 	return StatelessEmitter;
+}
+
+void UCascadeConvSystemContext::LogStatelessEmitterMessage(const UNiagaraStatelessEmitter* StatelessEmitter, const FString& EmitterName, const FString& Message, ENiagaraMessageSeverity Severity)
+{
+	const FName TopicName = FCascadeConvMessageTopics::ConversionEventTopicName;
+	UNiagaraMessageDataText* PersistentMessage = NewObject<UNiagaraMessageDataText>(System);
+	PersistentMessage->Init(FText::FromString(FString::Printf(TEXT("Emitter '%s': %s"), *EmitterName, *Message)), Severity, TopicName);
+	SystemViewModel->AddMessage(PersistentMessage);
+
+	const FGuid MessageLogGuid = System->GetAssetGuid();
+	if (MessageLogGuid.IsValid())
+	{
+		FGenerateNiagaraMessageInfo GenerateInfo;
+		GenerateInfo.SetAssociatedObjectKeys({ FObjectKey(StatelessEmitter) });
+		FNiagaraMessageManager::Get()->AddMessage(PersistentMessage->GenerateNiagaraMessage(GenerateInfo), MessageLogGuid);
+	}
 }
 
 void UCascadeConvSystemContext::SetWarmupTime(float InWarmupTime)

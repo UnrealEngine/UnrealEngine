@@ -21,6 +21,7 @@
 #include "FXSystem.h"
 #include "GameFramework/Actor.h"
 #include "ImageUtils.h"
+#include "HAL/PlatformFileManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
@@ -63,6 +64,8 @@ namespace
 		bool bLWEOnly = false; // -LWEOnly: classify each emitter's lightweight (stateless) eligibility; skip conversion/rendering
 		bool bLWE = false;     // -LWE: during conversion, emit Lightweight (stateless) emitters where eligible
 		bool bLWEWorldSpace = false; // -LWEWorldSpace: also convert world-space emitters to Lightweight (motion may differ)
+		ECascadeConvMaterialUsagePolicy MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::CreateCopies;
+		bool bValidMaterialUsagePolicy = true;
 	};
 
 	FBatchArgs ParseArgs(const FString& Params)
@@ -105,6 +108,26 @@ namespace
 		Args.bLWEOnly = FParse::Param(*Params, TEXT("LWEOnly"));
 		Args.bLWE = FParse::Param(*Params, TEXT("LWE"));
 		Args.bLWEWorldSpace = FParse::Param(*Params, TEXT("LWEWorldSpace"));
+		FString MaterialUsagePolicy;
+		if (FParse::Value(*Params, TEXT("MaterialUsagePolicy="), MaterialUsagePolicy))
+		{
+			if (MaterialUsagePolicy.Equals(TEXT("CreateCopies"), ESearchCase::IgnoreCase))
+			{
+				Args.MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::CreateCopies;
+			}
+			else if (MaterialUsagePolicy.Equals(TEXT("UpdateExisting"), ESearchCase::IgnoreCase))
+			{
+				Args.MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::UpdateExisting;
+			}
+			else if (MaterialUsagePolicy.Equals(TEXT("Preserve"), ESearchCase::IgnoreCase))
+			{
+				Args.MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::Preserve;
+			}
+			else
+			{
+				Args.bValidMaterialUsagePolicy = false;
+			}
+		}
 		FParse::Value(*Params, TEXT("WarmupFrames="), Args.WarmupFrames);
 		Args.WarmupFrames = FMath::Max(0, Args.WarmupFrames);
 
@@ -164,6 +187,34 @@ namespace
 			Writer->WriteValue(TEXT("source"), Report.SourceAssetPath);
 			Writer->WriteValue(TEXT("converted"), Report.ConvertedAssetPath);
 			Writer->WriteValue(TEXT("success"), Report.bSuccess);
+			Writer->WriteValue(TEXT("skipReason"), Report.SkipReason);
+			Writer->WriteArrayStart(TEXT("modifiedMaterialPackages"));
+			for (const FString& PackageName : Report.ModifiedMaterialPackages)
+			{
+				Writer->WriteValue(PackageName);
+			}
+			Writer->WriteArrayEnd();
+			Writer->WriteArrayStart(TEXT("materialChanges"));
+			for (const CascadeConvMaterials::FMaterialChange& Change : Report.MaterialChanges)
+			{
+				Writer->WriteObjectStart();
+				Writer->WriteValue(TEXT("material"), Change.MaterialPath);
+				Writer->WriteValue(TEXT("created"), Change.bCreated);
+				Writer->WriteArrayStart(TEXT("addedUsages"));
+				for (const FString& Usage : Change.AddedUsages)
+				{
+					Writer->WriteValue(Usage);
+				}
+				Writer->WriteArrayEnd();
+				Writer->WriteObjectEnd();
+			}
+			Writer->WriteArrayEnd();
+			Writer->WriteArrayStart(TEXT("saveErrors"));
+			for (const FString& SaveError : Report.SaveErrors)
+			{
+				Writer->WriteValue(SaveError);
+			}
+			Writer->WriteArrayEnd();
 			Writer->WriteArrayStart(TEXT("compileErrors"));
 			for (const FString& CompileError : Report.CompileErrors)
 			{
@@ -206,6 +257,23 @@ namespace
 		{
 			Out += FString::Printf(TEXT("## %s\n"), *Report.SourceAssetPath);
 			Out += FString::Printf(TEXT("- Converted: `%s`\n- Success: %s\n"), *Report.ConvertedAssetPath, Report.bSuccess ? TEXT("yes") : TEXT("no"));
+			if (!Report.SkipReason.IsEmpty())
+			{
+				Out += FString::Printf(TEXT("- Skipped: %s\n"), *Report.SkipReason);
+			}
+			for (const FString& PackageName : Report.ModifiedMaterialPackages)
+			{
+				Out += FString::Printf(TEXT("- Material package: `%s`\n"), *PackageName);
+			}
+			for (const CascadeConvMaterials::FMaterialChange& Change : Report.MaterialChanges)
+			{
+				Out += FString::Printf(TEXT("- %s material: `%s`; enabled usages: %s\n"),
+					Change.bCreated ? TEXT("Created") : TEXT("Updated"), *Change.MaterialPath, *FString::Join(Change.AddedUsages, TEXT(", ")));
+			}
+			for (const FString& SaveError : Report.SaveErrors)
+			{
+				Out += FString::Printf(TEXT("- **Save error:** %s\n"), *SaveError);
+			}
 			if (Report.CompileErrors.Num() > 0)
 			{
 				Out += FString::Printf(TEXT("- **Compile errors (%d):**\n"), Report.CompileErrors.Num());
@@ -263,23 +331,126 @@ namespace
 			});
 	}
 
-	void SaveConvertedAsset(UNiagaraSystem* NiagaraSystem)
+	bool SaveConvertedAssets(UNiagaraSystem* NiagaraSystem, FCascadeConvConversionReport& Report,
+		TFunctionRef<bool(UPackage*, UObject*, const FString&)> WritePackage)
 	{
-		if (NiagaraSystem == nullptr)
+		struct FPackageBackup
 		{
-			return;
+			FString PackageName;
+			FString FileName;
+			FString BackupFileName;
+			bool bExisted = false;
+			bool bWasReadOnly = false;
+		};
+
+		auto LogSaveError = [&Report](FString Error)
+		{
+			UE_LOGF(LogFXConverterV2, Error, "%ls", *Error);
+			Report.SaveErrors.Add(MoveTemp(Error));
+		};
+		IFileManager& FileManager = IFileManager::Get();
+		const FString BackupDir = FPaths::ProjectSavedDir() / TEXT("CascadeConvMaterialBackups") / FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		TArray<FPackageBackup> Backups;
+		TArray<FString> PackageNames = Report.ModifiedMaterialPackages;
+		PackageNames.Add(NiagaraSystem->GetOutermost()->GetName());
+		if (!FileManager.MakeDirectory(*BackupDir, true))
+		{
+			LogSaveError(FString::Printf(TEXT("Could not create material save backup directory %s."), *BackupDir));
+			return false;
+		}
+		for (int32 Index = 0; Index < PackageNames.Num(); ++Index)
+		{
+			FPackageBackup& Backup = Backups.AddDefaulted_GetRef();
+			Backup.PackageName = PackageNames[Index];
+			Backup.FileName = FPackageName::LongPackageNameToFilename(Backup.PackageName, FPackageName::GetAssetPackageExtension());
+			Backup.BackupFileName = BackupDir / FString::Printf(TEXT("%d.uasset"), Index);
+			Backup.bExisted = FileManager.FileExists(*Backup.FileName);
+			Backup.bWasReadOnly = Backup.bExisted && FileManager.IsReadOnly(*Backup.FileName);
+			if (Backup.bExisted && FileManager.Copy(*Backup.BackupFileName, *Backup.FileName) != COPY_OK)
+			{
+				LogSaveError(FString::Printf(TEXT("Could not back up package %s before saving; no packages were saved."), *Backup.PackageName));
+				FileManager.DeleteDirectory(*BackupDir, false, true);
+				return false;
+			}
 		}
 
-		UPackage* Package = NiagaraSystem->GetOutermost();
-		Package->MarkPackageDirty();
-
-		const FString FileName = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
-		FSavePackageArgs SaveArgs;
-		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-		if (!UPackage::SavePackage(Package, NiagaraSystem, *FileName, SaveArgs))
+		TSet<FString> AttemptedPackages;
+		auto SavePackage = [&LogSaveError, &WritePackage, &AttemptedPackages](UPackage* Package, UObject* Asset, const FString& PackageName)
 		{
-			UE_LOGF(LogFXConverterV2, Error, "Failed to save converted asset package \"%ls\".", *Package->GetName());
+			if (Package != nullptr)
+			{
+				const FString FileName = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
+				// A failed write may still have changed the file.
+				AttemptedPackages.Add(PackageName);
+				if (WritePackage(Package, Asset, FileName))
+				{
+					return true;
+				}
+			}
+			LogSaveError(FString::Printf(TEXT("Failed to save converted asset package \"%s\"."), *PackageName));
+			return false;
+		};
+
+		// Save changed dependencies before publishing their references; restore attempted writes if any save fails.
+		bool bSaved = true;
+		for (const FString& PackageName : Report.ModifiedMaterialPackages)
+		{
+			if (!SavePackage(FindPackage(nullptr, *PackageName), nullptr, PackageName))
+			{
+				bSaved = false;
+				break;
+			}
 		}
+		if (bSaved)
+		{
+			bSaved = SavePackage(NiagaraSystem->GetOutermost(), NiagaraSystem, NiagaraSystem->GetOutermost()->GetName());
+		}
+		if (!bSaved)
+		{
+			bool bRestored = true;
+			for (const FPackageBackup& Backup : Backups)
+			{
+				if (!AttemptedPackages.Contains(Backup.PackageName))
+				{
+					continue;
+				}
+				const bool bPackageRestored = Backup.bExisted
+					? FileManager.Copy(*Backup.FileName, *Backup.BackupFileName, true, true) == COPY_OK
+					: !FileManager.FileExists(*Backup.FileName) || FileManager.Delete(*Backup.FileName, false, true);
+				if (!bPackageRestored)
+				{
+					bRestored = false;
+					if (Backup.bExisted)
+					{
+						LogSaveError(FString::Printf(TEXT("Failed to restore package %s; backup retained at %s."), *Backup.PackageName, *Backup.BackupFileName));
+					}
+					else
+					{
+						LogSaveError(FString::Printf(TEXT("Failed to delete newly written package %s at %s; no previous file existed to back up."), *Backup.PackageName, *Backup.FileName));
+					}
+				}
+				else if (UPackage* Package = FindPackage(nullptr, *Backup.PackageName))
+				{
+					// The in-memory asset still has this conversion's changes, while disk has the pre-save version.
+					Package->SetDirtyFlag(true);
+				}
+				// Copy clears read-only before writing, even if the restore subsequently fails.
+				if (Backup.bExisted && FileManager.FileExists(*Backup.FileName) &&
+					FileManager.IsReadOnly(*Backup.FileName) != Backup.bWasReadOnly &&
+					!FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*Backup.FileName, Backup.bWasReadOnly))
+				{
+					bRestored = false;
+					LogSaveError(FString::Printf(TEXT("Failed to restore read-only state for package %s at %s; backup retained at %s."),
+						*Backup.PackageName, *Backup.FileName, *Backup.BackupFileName));
+				}
+			}
+			if (!bRestored)
+			{
+				return false;
+			}
+		}
+		FileManager.DeleteDirectory(*BackupDir, false, true);
+		return bSaved;
 	}
 
 	// Create a scene capture (+ its render target) registered in the preview scene.
@@ -462,9 +633,22 @@ namespace
 	}
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+bool UCascadeConvBatchConvertCommandlet::SaveConvertedAssetsForTest(UNiagaraSystem* NiagaraSystem, FCascadeConvConversionReport& Report,
+	TFunctionRef<bool(UPackage*, UObject*, const FString&)> WritePackage)
+{
+	return SaveConvertedAssets(NiagaraSystem, Report, WritePackage);
+}
+#endif
+
 int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 {
 	const FBatchArgs Args = ParseArgs(Params);
+	if (!Args.bValidMaterialUsagePolicy)
+	{
+		UE_LOGF(LogFXConverterV2, Error, "Invalid -MaterialUsagePolicy. Expected CreateCopies, UpdateExisting, or Preserve.");
+		return 1;
+	}
 
 	// -LWEOnly: classify each emitter's lightweight (stateless) eligibility and exit. This only loads + inspects the
 	// Cascade module set, so it needs neither rendering nor a Slate application (skip both).
@@ -556,9 +740,9 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 	}
 
 	TArray<FCascadeConvConversionReport> Reports;
-	for (const FString& AssetPath : AssetPaths)
+	for (int32 AssetIndex = 0; AssetIndex < AssetPaths.Num(); ++AssetIndex)
 	{
-		const FString TrimmedPath = AssetPath.TrimStartAndEnd();
+		const FString TrimmedPath = AssetPaths[AssetIndex].TrimStartAndEnd();
 		UParticleSystem* CascadeSystem = LoadObject<UParticleSystem>(nullptr, *TrimmedPath);
 		if (CascadeSystem == nullptr)
 		{
@@ -572,6 +756,7 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 		FCascadeConvOptions ConvOptions;
 		ConvOptions.bConvertToLightweightEmitters = Args.bLWE;
 		ConvOptions.bConvertWorldSpaceToLightweight = Args.bLWEWorldSpace;
+		ConvOptions.MaterialUsagePolicy = Args.MaterialUsagePolicy;
 		UNiagaraSystem* NiagaraSystem = FCascadeToNiagaraConverterV2::ConvertSystem(CascadeSystem, TEXT("_ConvertedV2"), &Report, ConvOptions);
 
 		if (NiagaraSystem != nullptr)
@@ -579,18 +764,38 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 			// Block on compilation, then record any compile errors (the key "didn't compile" diagnostic).
 			NiagaraSystem->WaitForCompilationComplete(false, false);
 			CollectCompileErrors(NiagaraSystem, Report);
+			Report.bSuccess &= Report.CompileErrors.IsEmpty();
 		}
 
-		if (NiagaraSystem != nullptr && Args.bSave)
+		if (NiagaraSystem != nullptr && Args.bSave && Report.bSuccess)
 		{
-			SaveConvertedAsset(NiagaraSystem);
+			Report.bSuccess = SaveConvertedAssets(NiagaraSystem, Report,
+				[](UPackage* Package, UObject* Asset, const FString& FileName)
+				{
+					FSavePackageArgs SaveArgs;
+					SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+					return UPackage::SavePackage(Package, Asset, *FileName, SaveArgs);
+				});
 		}
 
-		if (PreviewScene.IsValid() && NiagaraSystem != nullptr)
+		if (PreviewScene.IsValid() && NiagaraSystem != nullptr && Report.bSuccess)
 		{
 			const FString AssetOutDir = FPaths::Combine(Args.OutDir, CascadeSystem->GetName());
 			IFileManager::Get().MakeDirectory(*AssetOutDir, true);
 			CaptureComparison(*PreviewScene, CascadeSystem, NiagaraSystem, Args, AssetOutDir);
+		}
+
+		if (Args.bSave && Args.MaterialUsagePolicy == ECascadeConvMaterialUsagePolicy::UpdateExisting &&
+			!Report.bSuccess && !Report.ModifiedMaterialPackages.IsEmpty())
+		{
+			// A later conversion could reuse a shared material changed in memory but not successfully saved.
+			for (int32 SkippedIndex = AssetIndex + 1; SkippedIndex < AssetPaths.Num(); ++SkippedIndex)
+			{
+				FCascadeConvConversionReport& SkippedReport = Reports.AddDefaulted_GetRef();
+				SkippedReport.SourceAssetPath = AssetPaths[SkippedIndex].TrimStartAndEnd();
+				SkippedReport.SkipReason = TEXT("A previous UpdateExisting conversion changed a shared material but did not complete successfully.");
+			}
+			break;
 		}
 	}
 
@@ -599,6 +804,6 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 	WriteJsonReport(Reports, FPaths::Combine(Args.OutDir, TEXT("report.json")));
 	WriteMarkdownReport(Reports, FPaths::Combine(Args.OutDir, TEXT("report.md")));
 
-	UE_LOGF(LogFXConverterV2, Display, "Converted %d asset(s); report written to \"%ls\".", Reports.Num(), *Args.OutDir);
-	return 0;
+	UE_LOGF(LogFXConverterV2, Display, "Reported %d asset(s); report written to \"%ls\".", Reports.Num(), *Args.OutDir);
+	return Reports.ContainsByPredicate([](const FCascadeConvConversionReport& Report) { return !Report.bSuccess; }) ? 1 : 0;
 }

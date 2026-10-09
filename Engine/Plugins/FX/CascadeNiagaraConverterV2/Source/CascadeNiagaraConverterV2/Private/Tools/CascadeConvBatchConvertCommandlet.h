@@ -6,6 +6,9 @@
 #include "Commandlets/Commandlet.h"
 #include "CascadeConvBatchConvertCommandlet.generated.h"
 
+struct FCascadeConvConversionReport;
+class UNiagaraSystem;
+
 /**
  * Batch-converts Cascade particle systems to Niagara, writes a report of everything that was skipped or
  * didn't convert (report.json + report.md), and optionally saves the converted assets and/or renders
@@ -15,8 +18,14 @@
  *   UnrealEditor-Cmd <project> -run=CascadeConvBatchConvert -Assets=/Game/FX/A.A,/Game/FX/B.B [flags]
  *   UnrealEditor-Cmd <project> -run=CascadeConvBatchConvert -AssetDir=/Game/FX [flags]
  *
+ * Returns nonzero if any asset fails to load, convert, compile or save.
+ *
  * Flags:
- *   -Save                     Save the converted Niagara assets to disk (default: in-memory only).
+ *   -Save                     Save materials and Niagara assets only for successful conversions (default: in-memory only).
+ *                             With UpdateExisting, an unsuccessful conversion after changing a shared material stops
+ *                             further conversions; remaining assets are listed as skipped in both reports.
+ *   -MaterialUsagePolicy=P    CreateCopies (default), UpdateExisting (changes shared assets), or Preserve (report missing usage).
+ *                             Preserve and CreateCopies continue reporting subsequent assets after failures.
  *   -Capture                  Render screenshot pairs (REQUIRES -AllowCommandletRendering, no -nullrhi).
  *   -CaptureInterval=N        Capture every N ticks (default 5).
  *   -CaptureFrames=N          Number of ticks to simulate (default 120); or -CaptureSeconds=T.
@@ -30,4 +39,10 @@ class UCascadeConvBatchConvertCommandlet : public UCommandlet
 
 public:
 	virtual int32 Main(const FString& Params) override;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** NiagaraSystem must be a valid converted system. */
+	static bool SaveConvertedAssetsForTest(UNiagaraSystem* NiagaraSystem, FCascadeConvConversionReport& Report,
+		TFunctionRef<bool(UPackage*, UObject*, const FString&)> WritePackage);
+#endif
 };

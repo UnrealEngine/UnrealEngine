@@ -14,6 +14,7 @@ public class CascadeNiagaraConverterV2 : ModuleRules
 				"CascadeRuntime",
 				"InputCore",
 				"MessageLog",
+				"MaterialEditor",
 				"AssetTools",
 				"UnrealEd",
 				"ContentBrowser",

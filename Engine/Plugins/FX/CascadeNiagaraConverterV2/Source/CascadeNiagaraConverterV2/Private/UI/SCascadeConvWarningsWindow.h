@@ -10,7 +10,7 @@
 enum class ENiagaraMessageSeverity : uint8;
 struct FCascadeConvConversionReport;
 
-/** One warning/error row in the conversion summary window. */
+/** One material change or warning/error row in the conversion summary window. */
 struct FCascadeConvWarningRow
 {
 	FString AssetPath;
@@ -20,8 +20,8 @@ struct FCascadeConvWarningRow
 };
 
 /**
- * Modeless summary window listing every non-verbose warning/error produced by a Cascade->Niagara (V2) conversion batch,
- * as a flat list sorted by asset -> emitter -> message. Opened after conversion when the "show warnings" option is set.
+ * Modeless summary window listing material changes and non-verbose warnings/errors from a Cascade->Niagara (V2) batch,
+ * as a flat list sorted by asset -> emitter -> message. Opened after conversion when the summary option is set.
  */
 class SCascadeConvWarningsWindow : public SWindow
 {
@@ -32,7 +32,7 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-	/** Flatten conversion reports into warning/error rows (Info + verbose excluded), sorted asset -> emitter -> message. */
+	/** Flatten material changes and emitter warnings/errors (emitter Info + verbose excluded), sorted asset -> emitter -> message. */
 	static TArray<TSharedPtr<FCascadeConvWarningRow>> BuildRows(const TArray<FCascadeConvConversionReport>& Reports);
 
 	/** Build the rows and open the window modelessly (no-op outside a running Slate application). */

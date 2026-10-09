@@ -9,7 +9,7 @@
 
 /**
  * Modal dialog shown before a Cascade->Niagara (V2) conversion, letting the user pick conversion options
- * (currently: whether to emit Lightweight/stateless emitters where eligible). Mirrors the engine's simple
+ * including material usage and Lightweight/stateless emitters. Mirrors the engine's simple
  * SWindow-based option dialogs (e.g. SBatchExportOptionsDialog). Run via ShowModal(); read GetOptions() after Ok.
  */
 class SCascadeConvertOptionsDialog : public SWindow
@@ -43,5 +43,6 @@ private:
 	void OnBindActorParametersCheckChanged(ECheckBoxState NewState);
 
 	FCascadeConvOptions Options;
+	TArray<TSharedPtr<ECascadeConvMaterialUsagePolicy>> MaterialUsagePolicies;
 	EAppReturnType::Type UserResponse = EAppReturnType::Cancel;
 };

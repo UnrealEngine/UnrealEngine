@@ -7,6 +7,7 @@
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SBoxPanel.h"
@@ -21,10 +22,48 @@ namespace
 	const TCHAR* GConfigWorldSpaceLightweightKey = TEXT("bConvertWorldSpaceToLightweight");
 	const TCHAR* GConfigShowWarningsKey = TEXT("bShowWarningsWindow");
 	const TCHAR* GConfigBindActorParametersKey = TEXT("bBindActorParametersToUserParameters");
+
+	FText GetMaterialUsagePolicyText(ECascadeConvMaterialUsagePolicy Policy)
+	{
+		switch (Policy)
+		{
+		case ECascadeConvMaterialUsagePolicy::CreateCopies:
+			return LOCTEXT("MaterialCopies", "Create compatible material copies");
+		case ECascadeConvMaterialUsagePolicy::UpdateExisting:
+			return LOCTEXT("MaterialUpdate", "Update existing materials");
+		case ECascadeConvMaterialUsagePolicy::Preserve:
+			return LOCTEXT("MaterialPreserve", "Preserve existing materials");
+		default:
+			checkNoEntry();
+			return FText::GetEmpty();
+		}
+	}
+
+	FText GetMaterialUsagePolicyTooltip(ECascadeConvMaterialUsagePolicy Policy)
+	{
+		switch (Policy)
+		{
+		case ECascadeConvMaterialUsagePolicy::CreateCopies:
+			return LOCTEXT("MaterialCopiesTooltip", "Reuse materials that already support the required Niagara renderers. If usage flags are missing, create a compatible material instance beside the converted system and enable the required flags on it.\n\nFor an existing constant material instance, copy its overrides and retain its parent. Unsupported material types or restricted instance permutations report a conversion error. Renderers within one converted system that use the same source material share one copy. Save the new material instances along with the converted system; the converter leaves the original materials and source meshes unchanged.");
+		case ECascadeConvMaterialUsagePolicy::UpdateExisting:
+			return LOCTEXT("MaterialUpdateTooltip", "Keep the existing material assignments and enable missing Niagara usage flags directly on the referenced materials or material instances. Updating an instance leaves its parent unchanged.\n\nThis modifies shared assets used by other effects and may compile additional shaders. Save the changed materials along with the converted system. This option must be selected again for each conversion.");
+		case ECascadeConvMaterialUsagePolicy::Preserve:
+			return LOCTEXT("MaterialPreserveTooltip", "Keep the existing material assignments without creating copies or requesting usage-flag changes. Missing Niagara usage flags are reported as conversion errors, and affected renderers may display the default material.\n\nUse this option to review and fix material compatibility yourself. The batch converter reports failure and does not save an unsuccessful conversion. Any automatic material-usage updates configured in the editor still apply.");
+		default:
+			return FText::GetEmpty();
+		}
+	}
 }
 
 void SCascadeConvertOptionsDialog::Construct(const FArguments& InArgs)
 {
+	// Updating shared assets requires a fresh choice for each conversion.
+	MaterialUsagePolicies = {
+		MakeShared<ECascadeConvMaterialUsagePolicy>(ECascadeConvMaterialUsagePolicy::CreateCopies),
+		MakeShared<ECascadeConvMaterialUsagePolicy>(ECascadeConvMaterialUsagePolicy::UpdateExisting),
+		MakeShared<ECascadeConvMaterialUsagePolicy>(ECascadeConvMaterialUsagePolicy::Preserve),
+	};
+
 	// Restore the last-used choices so the dialog remembers the user's preferences across conversions.
 	bool bLastLightweight = false;
 	GConfig->GetBool(GConfigSection, GConfigLightweightKey, bLastLightweight, GEditorPerProjectIni);
@@ -53,6 +92,33 @@ void SCascadeConvertOptionsDialog::Construct(const FArguments& InArgs)
 			.Padding(12.0f)
 			[
 				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
+				[
+					SNew(STextBlock).Text(LOCTEXT("MaterialUsageLabel", "Material usage"))
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 4.0f)
+				[
+					SNew(SComboBox<TSharedPtr<ECascadeConvMaterialUsagePolicy>>)
+					.OptionsSource(&MaterialUsagePolicies)
+					.InitiallySelectedItem(MaterialUsagePolicies[0])
+					.ToolTipText_Lambda([this]() { return GetMaterialUsagePolicyTooltip(Options.MaterialUsagePolicy); })
+					.OnGenerateWidget_Lambda([](TSharedPtr<ECascadeConvMaterialUsagePolicy> Policy)
+					{
+						return SNew(STextBlock)
+							.Text(GetMaterialUsagePolicyText(*Policy))
+							.ToolTipText(GetMaterialUsagePolicyTooltip(*Policy));
+					})
+					.OnSelectionChanged_Lambda([this](TSharedPtr<ECascadeConvMaterialUsagePolicy> Policy, ESelectInfo::Type)
+					{
+						if (Policy.IsValid())
+						{
+							Options.MaterialUsagePolicy = *Policy;
+						}
+					})
+					[
+						SNew(STextBlock).Text_Lambda([this]() { return GetMaterialUsagePolicyText(Options.MaterialUsagePolicy); })
+					]
+				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
 				[
 					SNew(SCheckBox)
@@ -83,8 +149,8 @@ void SCascadeConvertOptionsDialog::Construct(const FArguments& InArgs)
 					.OnCheckStateChanged(this, &SCascadeConvertOptionsDialog::OnShowWarningsCheckChanged)
 					[
 						SNew(STextBlock)
-						.Text(LOCTEXT("ShowWarnings", "Show conversion warnings in a window afterwards"))
-						.ToolTipText(LOCTEXT("ShowWarningsTooltip", "After the batch finishes, open a window listing every conversion warning and error, sorted by asset, emitter, then message."))
+						.Text(LOCTEXT("ShowWarnings", "Show conversion summary in a window afterwards"))
+						.ToolTipText(LOCTEXT("ShowWarningsTooltip", "After the batch finishes, show created or updated materials and their enabled usage flags, alongside conversion warnings and errors, sorted by asset, emitter, then message."))
 					]
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)

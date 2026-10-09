@@ -39,7 +39,7 @@ namespace SCascadeConvWarningsWindowPrivate
 	}
 }
 
-/** Row widget: one warning/error across the Severity/Asset/Emitter/Message columns. */
+/** Row widget: one material change or warning/error across the Severity/Asset/Emitter/Message columns. */
 class SCascadeConvWarningRowWidget : public SMultiColumnTableRow<TSharedPtr<FCascadeConvWarningRow>>
 {
 public:
@@ -122,11 +122,11 @@ void SCascadeConvWarningsWindow::Construct(const FArguments& InArgs)
 	}
 	else
 	{
-		Content = SNew(STextBlock).Text(LOCTEXT("NoWarnings", "The conversion produced no warnings or errors."));
+		Content = SNew(STextBlock).Text(LOCTEXT("NoWarnings", "The conversion produced no material changes, warnings or errors."));
 	}
 
 	SWindow::Construct(SWindow::FArguments()
-		.Title(LOCTEXT("Title", "Convert To Niagara (V2) - Conversion Warnings"))
+		.Title(LOCTEXT("Title", "Convert To Niagara (V2) - Conversion Summary"))
 		.ClientSize(FVector2D(900.0f, 500.0f))
 		[
 			SNew(SBorder)
@@ -225,6 +225,17 @@ TArray<TSharedPtr<FCascadeConvWarningRow>> SCascadeConvWarningsWindow::BuildRows
 	TArray<TSharedPtr<FCascadeConvWarningRow>> Result;
 	for (const FCascadeConvConversionReport& Report : Reports)
 	{
+		for (const CascadeConvMaterials::FMaterialChange& Change : Report.MaterialChanges)
+		{
+			TSharedPtr<FCascadeConvWarningRow> NewRow = MakeShared<FCascadeConvWarningRow>();
+			NewRow->AssetPath = Report.SourceAssetPath;
+			NewRow->Message = FText::Format(
+				Change.bCreated ? LOCTEXT("CreatedMaterial", "Created material {0}; enabled usages: {1}.")
+					: LOCTEXT("UpdatedMaterial", "Updated material {0}; enabled usages: {1}."),
+				FText::FromString(Change.MaterialPath), FText::FromString(FString::Join(Change.AddedUsages, TEXT(", ")))).ToString();
+			NewRow->Severity = ENiagaraMessageSeverity::Info;
+			Result.Add(NewRow);
+		}
 		for (const FCascadeConvEmitterReport& Emitter : Report.Emitters)
 		{
 			for (const FCascadeConvMessage& Message : Emitter.Messages)

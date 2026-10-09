@@ -6,6 +6,7 @@
 #include "Converters/FFXConverterRegistry.h"
 #include "Converters/IFXConverters.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
+#include "Core/CascadeConvMaterialConversion.h"
 #include "Stateless/CascadeConvStatelessEmitterBuilder.h"
 #include "Tools/CascadeConvConversionReport.h"
 #include "Tools/CascadeConvLWEClassifier.h"
@@ -18,10 +19,13 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/Parse.h"
 #include "ScopedTransactionProvider.h"
+#include "ScopedTransaction.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "NiagaraSystem.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraSystemFactoryNew.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
 
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
@@ -59,7 +63,7 @@ namespace
 				TArray<FCascadeConvMessage> LWEMessages;
 				auto Log = [&LWEMessages](const FString& Message, ENiagaraMessageSeverity Severity) { LWEMessages.Add(FCascadeConvMessage(Message, Severity, false)); };
 
-				UNiagaraStatelessEmitter* StatelessEmitter = SystemCtx->AddStatelessEmitter(CascadeEmitter->GetEmitterName().ToString());
+				UNiagaraStatelessEmitter* StatelessEmitter = SystemCtx->AddStatelessEmitter(CascadeEmitter->GetEmitterName().ToString(), Lod->bEnabled);
 				if (StatelessEmitter != nullptr)
 				{
 					Log(TEXT("Converted as a Lightweight (Stateless) emitter."), ENiagaraMessageSeverity::Info);
@@ -196,7 +200,7 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 	}
 
 #if WITH_EDITOR
-	// Suppress undo/redo transaction recording for the whole conversion.
+	// Suppress undo/redo for generated output; shared-material edits restore recording below.
 	// This avoids filling the history with all the converter operations, and can save several seconds of time in the converter
 	IScopedTransactionProvider* PreviousTransactionProvider = GetScopedTransactionProvider();
 	SetScopedTransactionProvider(nullptr);
@@ -257,6 +261,7 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 
 	bool bKillEmittersOnDeactivate = false;
 	bool bCompleteEmittersOnDeactivate = false;
+	TMap<FName, int32> ReportIndexByHandleName;
 	// Iterate by array index so the SortOrderHint reflects the raw Cascade emitter position (draw order); a skipped or
 	// null emitter then leaves a harmless gap rather than shifting every later emitter's hint.
 	for (int32 EmitterIndex = 0; EmitterIndex < CascadeSystem->Emitters.Num(); ++EmitterIndex)
@@ -268,7 +273,13 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 		}
 
 		EmitterTask.EnterProgressFrame(1.0f, FText::Format(NSLOCTEXT("CascadeConvV2", "ConvertingEmitterFmt", "Converting emitter \"{0}\"..."), FText::FromName(CascadeEmitter->GetEmitterName())));
+		const int32 PreviousHandleCount = NewSystem->GetEmitterHandles().Num();
+		const int32 PreviousReportCount = OutReport != nullptr ? OutReport->Emitters.Num() : 0;
 		ConvertEmitter(CascadeEmitter, SystemCtx, Registry, OutReport, Options, EmitterIndex);
+		if (OutReport != nullptr && NewSystem->GetEmitterHandles().Num() == PreviousHandleCount + 1 && OutReport->Emitters.Num() == PreviousReportCount + 1)
+		{
+			ReportIndexByHandleName.Add(NewSystem->GetEmitterHandles().Last().GetName(), PreviousReportCount);
+		}
 
 		UParticleLODLevel* Lod = CascadeEmitter->GetLODLevel(0);
 		if (Lod && Lod->RequiredModule)
@@ -285,6 +296,73 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 		SystemCtx->SetKillOnDeactivate(true, /*bMixed*/ bCompleteEmittersOnDeactivate);
 	}
 
+	TArray<CascadeConvMaterials::FRendererInput> MaterialRenderers;
+	auto GetReportIndex = [&ReportIndexByHandleName](FName HandleName)
+	{
+		const int32* Index = ReportIndexByHandleName.Find(HandleName);
+		return Index != nullptr ? *Index : INDEX_NONE;
+	};
+	auto MakeMaterialLog = [OutReport, SystemCtx](const FString& EmitterName, UCascadeConvEmitterContext* EmitterCtx, const UNiagaraStatelessEmitter* StatelessEmitter, int32 ReportIndex)
+	{
+		return [OutReport, SystemCtx, EmitterName, EmitterCtx, StatelessEmitter, ReportIndex](const FString& Message, ENiagaraMessageSeverity Severity)
+		{
+			UE_LOGF(LogFXConverterV2, Error, "Material policy in emitter '%ls': %ls", *EmitterName, *Message);
+			if (EmitterCtx != nullptr)
+			{
+				EmitterCtx->Log(Message, Severity);
+			}
+			else if (StatelessEmitter != nullptr)
+			{
+				SystemCtx->LogStatelessEmitterMessage(StatelessEmitter, EmitterName, Message, Severity);
+			}
+			if (OutReport != nullptr && OutReport->Emitters.IsValidIndex(ReportIndex))
+			{
+				OutReport->Emitters[ReportIndex].Messages.Add(FCascadeConvMessage(Message, Severity, false));
+			}
+		};
+	};
+	for (const TPair<FName, TObjectPtr<UCascadeConvEmitterContext>>& Pair : SystemCtx->GetEmitterContexts())
+	{
+		if (!Pair.Value->GetEnabled())
+		{
+			continue;
+		}
+		for (UNiagaraRendererProperties* Renderer : Pair.Value->GetAllRenderers())
+		{
+			MaterialRenderers.Add({ Renderer, MakeMaterialLog(Pair.Key.ToString(), Pair.Value, nullptr, GetReportIndex(Pair.Key)) });
+		}
+	}
+	for (const FNiagaraEmitterHandle& Handle : NewSystem->GetEmitterHandles())
+	{
+		if (!Handle.GetIsEnabled())
+		{
+			continue;
+		}
+		if (const UNiagaraStatelessEmitter* Stateless = Handle.GetStatelessEmitter())
+		{
+			for (UNiagaraRendererProperties* Renderer : Stateless->GetRenderers())
+			{
+				MaterialRenderers.Add({ Renderer, MakeMaterialLog(Handle.GetName().ToString(), nullptr, Stateless, GetReportIndex(Handle.GetName())) });
+			}
+		}
+	}
+	CascadeConvMaterials::FResult MaterialResult;
+	{
+		const bool bUpdateExisting = Options.MaterialUsagePolicy == ECascadeConvMaterialUsagePolicy::UpdateExisting;
+		if (bUpdateExisting)
+		{
+			SetScopedTransactionProvider(PreviousTransactionProvider);
+		}
+		ON_SCOPE_EXIT { SetScopedTransactionProvider(nullptr); };
+		const FScopedTransaction MaterialTransaction(NSLOCTEXT("CascadeConvV2", "UpdateMaterialUsage", "Update Niagara material usage"), bUpdateExisting);
+		MaterialResult = CascadeConvMaterials::Resolve(MaterialRenderers, Options.MaterialUsagePolicy, FPackageName::GetLongPackagePath(OutPackageName));
+	}
+	if (OutReport != nullptr)
+	{
+		OutReport->ModifiedMaterialPackages = MaterialResult.ModifiedMaterialPackages;
+		OutReport->MaterialChanges = MaterialResult.MaterialChanges;
+	}
+
 	EmitterTask.EnterProgressFrame(1.0f, NSLOCTEXT("CascadeConvV2", "FinalizingSystem", "Finalizing (building stacks, compiling)..."));
 	SystemCtx->Finalize();
 	SystemCtx->Cleanup();
@@ -292,7 +370,7 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 	if (OutReport != nullptr)
 	{
 		OutReport->ConvertedAssetPath = NewSystem->GetPathName();
-		OutReport->bSuccess = true;
+		OutReport->bSuccess = MaterialResult.bSuccess;
 	}
 
 	// Force a GC so dangling Niagara view models are released.
