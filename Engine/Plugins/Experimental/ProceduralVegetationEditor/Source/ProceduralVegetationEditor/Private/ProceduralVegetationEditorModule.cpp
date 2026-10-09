@@ -4,6 +4,7 @@
 #include "ContentBrowserMenuContexts.h"
 #include "LevelEditor.h"
 #include "PCGModule.h"
+#include "ProceduralVegetationEditorSubsystem.h"
 #include "ProceduralVegetationLink.h"
 #include "PropertyEditorModule.h"
 #include "PVEditorCommands.h"
@@ -94,12 +95,15 @@ void FProceduralVegetationEditorModule::StartupModule()
 	
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(PVEditor::MessageLogName, LOCTEXT("PVEditorLogLabel", "Procedural Vegetation Editor"));
-
+	
 	PV::PresetBrowser::Register();
+	// Registers whenever a toolset registrar exists, so the PVE plugin doesn't depend on the ToolsetRegistry plugin.
+	ToolsetRegistration = MakeUnique<UE::Toolset::FToolsetRegistration>(UProceduralVegetationEditorSubsystem::StaticClass());
 }
 
 void FProceduralVegetationEditorModule::ShutdownModule()
 {
+	ToolsetRegistration.Reset();
 	PV::PresetBrowser::Unregister();
 
 	UnregisterLevelEditorMenuExtension();
