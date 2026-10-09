@@ -1064,7 +1064,7 @@ MIR::FValueRef EmitVertexTangent(MIR::FEmitter& Em)
 	return Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexTangent);
 }
 
-MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index)
+MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index, const UMaterialExpression* SourceExpression)
 {
 	struct FCustomPrimitiveExtern
 	{
@@ -1100,7 +1100,12 @@ MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index)
 		}
 	};
 
-	if (Em.GetMaterialInterface()->GetMaterial()->MaterialDomain == MD_UI)
+	// Compatibility profile: the legacy translator tests the expression's own Material, which is null for expressions
+	// inside a material function, so custom primitive data used through a function compiles in UI materials.
+	const bool bIsUIDomain = (Em.IsCompatibilityProfile() && SourceExpression)
+		? (SourceExpression->Material && SourceExpression->Material->MaterialDomain == MD_UI)
+		: (Em.GetMaterialInterface()->GetMaterial()->MaterialDomain == MD_UI);
+	if (bIsUIDomain)
 	{
 		return Em.Error(TEXT("Custom Primitive Data cannot be usd in materials with the UI domain."));
 	}
@@ -1109,13 +1114,13 @@ MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index)
 	return Em.Extern<FCustomPrimitiveExtern>({ Index });
 }
 
-MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index)
+MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index, const UMaterialExpression* SourceExpression)
 {
 	return Em.Vector4(
-		EmitCustomPrimitiveDataFloat1(Em, Index + 0),
-		EmitCustomPrimitiveDataFloat1(Em, Index + 1),
-		EmitCustomPrimitiveDataFloat1(Em, Index + 2),
-		EmitCustomPrimitiveDataFloat1(Em, Index + 3));
+		EmitCustomPrimitiveDataFloat1(Em, Index + 0, SourceExpression),
+		EmitCustomPrimitiveDataFloat1(Em, Index + 1, SourceExpression),
+		EmitCustomPrimitiveDataFloat1(Em, Index + 2, SourceExpression),
+		EmitCustomPrimitiveDataFloat1(Em, Index + 3, SourceExpression));
 }
 
 } // MaterialToMIR

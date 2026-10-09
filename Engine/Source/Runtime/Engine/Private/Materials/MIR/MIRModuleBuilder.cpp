@@ -1149,6 +1149,12 @@ struct MIR::Internal::FModuleBuilder
 				{
 					// Otherwise grab the value from the individual attribute pin.
 					PropertyValue = RequestInputValue(InputDesc.Input).Get(nullptr);
+
+					// Compatibility profile: the legacy translator compiles a MaterialAttributes value wired into a property pin as that property's attribute.
+					if (Emitter.IsCompatibilityProfile() && PropertyValue && PropertyValue->Type.AsAggregate() == MaterialAttributesAggregate::Get())
+					{
+						PropertyValue = Emitter.Subscript(PropertyValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
+					}
 				}
 			}
 			

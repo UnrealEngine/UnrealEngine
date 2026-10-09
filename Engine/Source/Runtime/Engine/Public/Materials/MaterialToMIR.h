@@ -266,11 +266,13 @@ UE_API MIR::FValueRef EmitVertexNormal(MIR::FEmitter& Em);
 UE_API MIR::FValueRef EmitVertexTangent(MIR::FEmitter& Em);
 
 // Emits and returns the custom primitive data value with given index (float).
-UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index);
+// SourceExpression is the expression requesting the data, if any. In the compatibility profile it is used to
+// match the legacy UI domain check, which only tests the expression's own material.
+UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index, const UMaterialExpression* SourceExpression = nullptr);
 
 // Emits and returns the custom primitive data value starting from given index (float4).
 // This is equivalent to `Em.Vector(EmitCustomPrimitiveDataFloat1(Em, 10), ..., EmitCustomPrimitiveDataFloat1(Em, 13))`.
-UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index);
+UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index, const UMaterialExpression* SourceExpression = nullptr);
 
 } // MaterialToMIR
 

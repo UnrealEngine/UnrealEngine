@@ -626,9 +626,14 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 			OutputValue = Em.TrySubgraphInput(InputIndex, InputVariant);
 			UE_MIR_CHECK(Em, OutputValue);
 		}
-		else
+		else if (!Em.IsCompatibilityProfile())
 		{
 			UE_MIR_ERROR(Em, TEXT("Function input '%s' not found in call '%s'."), *InputName.ToString(), Call->MaterialFunction ? *Call->MaterialFunction->GetName() : TEXT("<null>"));
+		}
+		else if (!bUsePreviewValueAsDefault && !Preview.GetTracedInput().Expression)
+		{
+			// Compatibility profile: a stale call without this input falls back to the preview, like legacy, which errors only when there is none.
+			UE_MIR_ERROR(Em, TEXT("Missing function input '%s'"), *InputName.ToString());
 		}
 	}
 
@@ -873,10 +878,10 @@ static FValueRef BuildPrimitiveUniformMaterialParameter(MIR::FEmitter& Em, UMate
 		switch (Metadata.Value.Type)
 		{
 			case EMaterialParameterType::Scalar:
-				return MaterialToMIR::EmitCustomPrimitiveDataFloat1(Em, Metadata.PrimitiveDataIndex);
-			
+				return MaterialToMIR::EmitCustomPrimitiveDataFloat1(Em, Metadata.PrimitiveDataIndex, ParameterExpr);
+
 			case EMaterialParameterType::Vector:
-				return MaterialToMIR::EmitCustomPrimitiveDataFloat4(Em, Metadata.PrimitiveDataIndex);
+				return MaterialToMIR::EmitCustomPrimitiveDataFloat4(Em, Metadata.PrimitiveDataIndex, ParameterExpr);
 
 			case EMaterialParameterType::DoubleVector:
 				return Em.Error(TEXT("DoubleVector material parameters do not support custom primitive data."));
@@ -1005,14 +1010,13 @@ void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 		UE_MIR_CHECK(Em, Em.ToConstantBool(ConditionValue, bCondition));
 		FExpressionInput* ActiveInput = bCondition ? &A : &B;
 
-		// Compatibility profile: the legacy translator falls back to default values when the selected case is disconnected.
-		// Strict profile falls through and reports this as an authoring error, consistent with the dynamic path below.
-		if (Em.IsCompatibilityProfile() && !ActiveInput->IsConnected())
+		const FValueRef ActiveValue = Em.IsCompatibilityProfile() ? Em.TryInput(ActiveInput) : Em.Input(ActiveInput);
+		if (!ActiveValue)
 		{
 			return;
 		}
 
-		Em.Output(0, Em.Input(ActiveInput));
+		Em.Output(0, ActiveValue);
 		return;
 	}
 
@@ -1783,6 +1787,18 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	FValueRef AEqualsBValue = Em.TryInput(&AEqualsB);
 	FValueRef ALessThanBValue = Em.InputDefaultFloat(&ALessThanB, 0.f);
 
+	// Compatibility profile: the legacy translator accepts bool A and B, which HLSL promotes to 0/1 in the comparisons below.
+	if (Em.IsCompatibilityProfile())
+	{
+		for (FValueRef* Operand : { &AValue, &BValue })
+		{
+			if (Operand->IsNotPoison() && (*Operand)->Type.IsBoolean())
+			{
+				*Operand = Operand->To(Em.CastToFloatKind(*Operand));
+			}
+		}
+	}
+
 	// The result width comes from the widest result arm input.
 	int32 ResultNumComponents = 0;
 	for (FValueRef const& Result : { AGreaterThanBValue, AEqualsBValue, ALessThanBValue })
@@ -1865,6 +1881,10 @@ struct FScreenTextureExtern
 
 	FName UserSceneTexture;
 
+	// Only used to query the scene texture view size, which doesn't sample the texture. The legacy translator
+	// neither marks the texture as used nor validates the lookup for it.
+	bool bViewSizeOnly = false;
+
 	FScreenTextureExtern(ESceneTextureId InId)
 	: Kind{ EScreenTexture::SceneTexture }
 	, SceneTextureId{ InId }
@@ -1910,12 +1930,17 @@ struct FScreenTextureExtern
 			// Otherwise we just set the inline hint and allow the lowering to control inlining.
 			.Flags = EmitsHLSLExpression() ? MIR::EExternFlags::Inline : MIR::EExternFlags::ForceInline,
 			// Every kind resolves to a screen texture fetch except ForceNeeds, which only turns defines on.
-			.EstimatedTextureSamples = Kind == EScreenTexture::SceneTextureForceNeeds ? 0 : 1,
+			.EstimatedTextureSamples = (Kind == EScreenTexture::SceneTextureForceNeeds || bViewSizeOnly) ? 0 : 1,
 		};
 	}
 
 	void Analyze(MIR::FExternAnalysisContext& Context)
 	{
+		if (bViewSizeOnly)
+		{
+			return;
+		}
+
 		const UMaterial* Material = Context.MaterialInterface->GetMaterial();
 		FMaterialCompilationOutput& CompilationOutput = Context.Module->GetCompilationOutput();
 		const EMaterialDomain MaterialDomain = Material->MaterialDomain;
@@ -2182,6 +2207,7 @@ struct FScreenTextureExtern
 		Other.Kind = Kind;
 		Other.SceneTextureId = SceneTextureId;
 		Other.UserSceneTexture = UserSceneTexture;
+		Other.bViewSizeOnly = bViewSizeOnly;
 	}
 };
 
@@ -2214,12 +2240,12 @@ static FValueRef SceneTextureExpressionTexCoords(MIR::FEmitter& Em, FValueRef Sc
 	return TexCoords;
 }
 
-static void SceneTextureExpressionBuild(MIR::FEmitter& Em, FValueRef SceneTextureInput, const FExpressionInput& Coordinates, const FVector2D* DefaultOffset, bool bClamped, bool bFiltered)
+static void SceneTextureExpressionBuild(MIR::FEmitter& Em, FValueRef SceneTextureInput, const FExpressionInput& Coordinates, const FVector2D* DefaultOffset, bool bClamped, bool bFiltered, FValueRef ViewSizeSceneTextureInput = {})
 {
 	FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, SceneTextureInput, Coordinates, DefaultOffset, bClamped);
 	Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("SceneTextureLookup(Parameters, $0, $1, $2)") }, TexCoords, SceneTextureInput, Em.ConstantBool(bFiltered)));
 
-	FValueRef SceneTextureViewSize = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("GetSceneTextureViewSize($0)") }, SceneTextureInput);
+	FValueRef SceneTextureViewSize = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("GetSceneTextureViewSize($0)") }, ViewSizeSceneTextureInput ? ViewSizeSceneTextureInput : SceneTextureInput);
 	Em.Output(1, Em.Swizzle(SceneTextureViewSize, MIR::FSwizzleMask::XY()));
 	Em.Output(2, Em.Swizzle(SceneTextureViewSize, MIR::FSwizzleMask::ZW()));
 }
@@ -2227,7 +2253,11 @@ static void SceneTextureExpressionBuild(MIR::FEmitter& Em, FValueRef SceneTextur
 void UMaterialExpressionSceneTexture::Build(MIR::FEmitter& Em)
 {
 	const bool bClamped = false;
-	SceneTextureExpressionBuild(Em, Em.Extern<FScreenTextureExtern>({ SceneTextureId.GetValue() }), Coordinates, nullptr, bClamped, bFiltered);
+
+	FScreenTextureExtern ViewSizeExtern{ SceneTextureId.GetValue() };
+	ViewSizeExtern.bViewSizeOnly = true;
+
+	SceneTextureExpressionBuild(Em, Em.Extern<FScreenTextureExtern>({ SceneTextureId.GetValue() }), Coordinates, nullptr, bClamped, bFiltered, Em.Extern<FScreenTextureExtern>(ViewSizeExtern));
 }
 
 void UMaterialExpressionUserSceneTexture::Build(MIR::FEmitter& Em)
@@ -3002,7 +3032,7 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(MIR::FEmitter& Em)
 	// Support for using the Custom Primitive Data to fetch an atlas index if that is chosen
 	if (bUseCustomPrimitiveData)
 	{
-		Slot = MaterialToMIR::EmitCustomPrimitiveDataFloat1(Em, PrimitiveDataIndex);
+		Slot = MaterialToMIR::EmitCustomPrimitiveDataFloat1(Em, PrimitiveDataIndex, this);
 	}
 	else if (Curve && Atlas->GetCurveIndex(Curve, CurveIndex))
 	{
@@ -5651,8 +5681,12 @@ void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 		? FMaterialAttributesSlice::Single(MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Properties[RequestedOutput]))
 		: FMaterialAttributesSlice::Whole();
 
-	FValueRef Input = Em.Input(&MaterialAttributes, InputSlice.ToVariant());
+	FValueRef Input = Em.IsCompatibilityProfile() ? Em.TryInput(&MaterialAttributes, InputSlice.ToVariant()) : Em.Input(&MaterialAttributes, InputSlice.ToVariant());
 	UE_MIR_CHECK(Em, Input);
+	if (!Input)
+	{
+		Input = Input.To(Em.Aggregate(MaterialAttributesAggregate::Get()));
+	}
 
 	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
 	// Allow on compatibility profile, though this is likely never an intentional setup. Error on strict profile.
@@ -5947,6 +5981,21 @@ static bool IsFloatMaterialAttributesSlot(int32 SlotIndex)
 	}
 }
 
+// Broadcasts a primitive value to the float slots of a MaterialAttributes value, leaving non-float slots (e.g. ShadingModel, FrontMaterial)
+// and custom outputs at their defaults. This mirrors the legacy translator, which compiles the graph once per attribute, so a primitive
+// value flowing where MaterialAttributes are expected stands in for every attribute.
+static FValueRef BroadcastPrimitiveToMaterialAttributes(MIR::FEmitter& Em, FValueRef Value)
+{
+	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
+	MIR::TTemporaryArray<FValueRef> SlotValues{ MaterialAttributes->Attributes.Num() };
+	for (int32 i = 0; i < MaterialAttributes->Attributes.Num(); ++i)
+	{
+		const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
+		SlotValues[i] = (IsFloatMaterialAttributesSlot(i) && !bIsCustomOutputSlot) ? Value : FValueRef{};
+	}
+	return Em.Aggregate(MaterialAttributes, {}, SlotValues);
+}
+
 // Utility to input a MaterialAttributes value, or return the default instance (with each attribute set to zero).
 static FValueRef InputDefaultMaterialAttributes(MIR::FEmitter& Em, FExpressionInput* Input)
 {
@@ -5954,17 +6003,9 @@ static FValueRef InputDefaultMaterialAttributes(MIR::FEmitter& Em, FExpressionIn
 	FValueRef Value = Em.TryInput(Input);
 
 	// Compatibility profile: legacy content can pass a non-MaterialAttributes value through a MaterialAttributes function input.
-	// The legacy translator compiles the graph once per attribute, so that value stands in for every attribute. Broadcast it to the float slots,
-	// leaving non-float slots (e.g. ShadingModel, FrontMaterial) and custom outputs at their defaults.
 	if (Em.IsCompatibilityProfile() && Value.IsValid() && Value->Type.IsPrimitive())
 	{
-		MIR::TTemporaryArray<FValueRef> SlotValues{ MaterialAttributes->Attributes.Num() };
-		for (int32 i = 0; i < MaterialAttributes->Attributes.Num(); ++i)
-		{
-			const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
-			SlotValues[i] = (IsFloatMaterialAttributesSlot(i) && !bIsCustomOutputSlot) ? Value : FValueRef{};
-		}
-		return Em.Aggregate(MaterialAttributes, {}, SlotValues);
+		return BroadcastPrimitiveToMaterialAttributes(Em, Value);
 	}
 
 	Value = Em.CheckIsAggregate(Value, MaterialAttributes);
@@ -6701,8 +6742,23 @@ void UMaterialExpressionRotator::Build(MIR::FEmitter& Em)
 	FValueRef CosValue = Em.Cos(TimeValue);
 	FValueRef SinValue = Em.Sin(TimeValue);
 
-	FValueRef Arg1 = Em.Add(Em.Subtract(Em.Multiply(CosValue, Em.Subscript(BaseCoordinate, 0)), Em.Multiply(SinValue, Em.Subscript(BaseCoordinate, 1))), Em.ConstantFloat(CenterX));		// cos*U - sin*V + CenterX
-	FValueRef Arg2 = Em.Add(Em.Add     (Em.Multiply(SinValue, Em.Subscript(BaseCoordinate, 0)), Em.Multiply(CosValue, Em.Subscript(BaseCoordinate, 1))), Em.ConstantFloat(CenterY));		// sin*U + cos*V + CenterY
+	FValueRef Arg1;
+	FValueRef Arg2;
+	TOptional<MIR::FPrimitive> TimeType = TimeValue.IsNotPoison() ? TimeValue->Type.AsPrimitive() : TOptional<MIR::FPrimitive>{};
+	if (Em.IsCompatibilityProfile() && TimeType && TimeType->NumComponents() == 2)
+	{
+		// Compatibility profile: with a float2 time the legacy rows AppendVector(cos, -sin) and AppendVector(sin, cos) are float4,
+		// and the dot product with the zero-extended float2 offset only picks up their cos/sin halves.
+		FValueRef U = Em.Subscript(BaseCoordinate, 0);
+		FValueRef V = Em.Subscript(BaseCoordinate, 1);
+		Arg1 = Em.Add(Em.Add(Em.Multiply(Em.Subscript(CosValue, 0), U), Em.Multiply(Em.Subscript(CosValue, 1), V)), Em.ConstantFloat(CenterX));
+		Arg2 = Em.Add(Em.Add(Em.Multiply(Em.Subscript(SinValue, 0), U), Em.Multiply(Em.Subscript(SinValue, 1), V)), Em.ConstantFloat(CenterY));
+	}
+	else
+	{
+		Arg1 = Em.Add(Em.Subtract(Em.Multiply(CosValue, Em.Subscript(BaseCoordinate, 0)), Em.Multiply(SinValue, Em.Subscript(BaseCoordinate, 1))), Em.ConstantFloat(CenterX));		// cos*U - sin*V + CenterX
+		Arg2 = Em.Add(Em.Add     (Em.Multiply(SinValue, Em.Subscript(BaseCoordinate, 0)), Em.Multiply(CosValue, Em.Subscript(BaseCoordinate, 1))), Em.ConstantFloat(CenterY));		// sin*U + cos*V + CenterY
+	}
 
 	TOptional<MIR::FPrimitive> BaseType = BaseCoordinate->Type.AsPrimitive();
 	if (BaseType && BaseType->NumColumns >= 3)
@@ -7361,6 +7417,33 @@ void UMaterialExpressionSwitch::Build(MIR::FEmitter& Em)
 	{
 		CompiledInputs[i] = Em.Input(&Inputs[i].Input);
 		UE_MIR_CHECK(Em, CompiledInputs[i]);	// Make sure inputs are connected.
+	}
+
+	// Compatibility profile: the legacy translator compiles the switch once per material attribute, so when mixed with
+	// MaterialAttributes inputs a primitive input stands in for every attribute.
+	if (Em.IsCompatibilityProfile())
+	{
+		const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
+		bool bHasMaterialAttributesInput = CompiledDefault->Type.AsAggregate() == MaterialAttributes;
+		for (const FValueRef& CompiledInput : CompiledInputs)
+		{
+			bHasMaterialAttributesInput |= CompiledInput->Type.AsAggregate() == MaterialAttributes;
+		}
+
+		if (bHasMaterialAttributesInput)
+		{
+			if (CompiledDefault->Type.IsPrimitive())
+			{
+				CompiledDefault = BroadcastPrimitiveToMaterialAttributes(Em, CompiledDefault);
+			}
+			for (FValueRef& CompiledInput : CompiledInputs)
+			{
+				if (CompiledInput->Type.IsPrimitive())
+				{
+					CompiledInput = BroadcastPrimitiveToMaterialAttributes(Em, CompiledInput);
+				}
+			}
+		}
 	}
 
 	// Get common type of inputs.  Done as a separate loop, to avoid spurious errors for unconnected inputs, which otherwise also produce "No common type" errors.
@@ -8277,6 +8360,46 @@ static FValueRef TransformNormalFromRequestedBasisToWorld(MIR::FEmitter& Em, FVa
 // But for normals or tangents, Substrate absolutely need a valid code chunk to de-duplicate when stored in memory. 
 // Also, we want all our nodes to have default, as that is needed when creating BSDF, when registering code chunk representing material topology.
 
+// Compatibility profile: when Substrate hidden conversion reads a root node pin carrying a MaterialAttributes value, select the
+// attribute of that pin's property, like the legacy translator which compiles the pin with that property as the current attribute.
+static FValueRef SelectRootPinMaterialAttribute(MIR::FEmitter& Em, FValueRef Value, const FExpressionInput& Input)
+{
+	if (!Em.IsCompatibilityProfile() || !Value.IsValid() || Value->Type.AsAggregate() != MaterialAttributesAggregate::Get())
+	{
+		return Value;
+	}
+
+	const UMaterialEditorOnlyData* EditorOnlyData = Em.GetBaseMaterial()->GetEditorOnlyData();
+	if (!EditorOnlyData)
+	{
+		return Value;
+	}
+
+	const TPair<const FExpressionInput*, EMaterialProperty> RootPins[] =
+	{
+		{ &EditorOnlyData->BaseColor, MP_BaseColor },
+		{ &EditorOnlyData->Metallic, MP_Metallic },
+		{ &EditorOnlyData->Specular, MP_Specular },
+		{ &EditorOnlyData->Roughness, MP_Roughness },
+		{ &EditorOnlyData->Anisotropy, MP_Anisotropy },
+		{ &EditorOnlyData->Normal, MP_Normal },
+		{ &EditorOnlyData->Tangent, MP_Tangent },
+		{ &EditorOnlyData->EmissiveColor, MP_EmissiveColor },
+		{ &EditorOnlyData->Opacity, MP_Opacity },
+		{ &EditorOnlyData->SubsurfaceColor, MP_SubsurfaceColor },
+		{ &EditorOnlyData->ClearCoat, MP_CustomData0 },
+		{ &EditorOnlyData->ClearCoatRoughness, MP_CustomData1 },
+	};
+	for (const TPair<const FExpressionInput*, EMaterialProperty>& RootPin : RootPins)
+	{
+		if (RootPin.Key == &Input)
+		{
+			return Value.To(Em.Subscript(Value, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(RootPin.Value)));
+		}
+	}
+	return Value;
+}
+
 static FValueRef CompileWithDefaultFloat1(MIR::FEmitter& Em, FExpressionInput& Input, float X, const FScalarMaterialInput* RootNodeInput = nullptr)
 {
 	FValueRef DefaultResultArg = Em.ConstantFloat(X);
@@ -8285,6 +8408,7 @@ static FValueRef CompileWithDefaultFloat1(MIR::FEmitter& Em, FExpressionInput& I
 		DefaultResultArg = Em.ConstantFloat(RootNodeInput->Constant);
 	}
 	FValueRef ResultArg = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : DefaultResultArg;
+	ResultArg = SelectRootPinMaterialAttribute(Em, ResultArg, Input);
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
 	ResultArg = Em.CastToFloat(ResultArg, 1);	// Enforce the advertised width so callers always see a float
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
@@ -8298,6 +8422,7 @@ static FValueRef CompileWithDefaultFloat2(MIR::FEmitter& Em, FExpressionInput& I
 		DefaultResultArg = Em.ConstantFloat2(FVector2f(RootNodeInput->Constant.X, RootNodeInput->Constant.Y));
 	}
 	FValueRef ResultArg = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : DefaultResultArg;
+	ResultArg = SelectRootPinMaterialAttribute(Em, ResultArg, Input);
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
 	ResultArg = Em.CastToFloat(ResultArg, 2);	// Enforce the advertised width so callers always see a float2
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
@@ -8311,6 +8436,7 @@ static FValueRef CompileWithDefaultFloat3(MIR::FEmitter& Em, FExpressionInput& I
 		DefaultResultArg = Em.ConstantFloat3(FVector3f(RootNodeInput->Constant.R, RootNodeInput->Constant.G, RootNodeInput->Constant.B));
 	}
 	FValueRef ResultArg = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : DefaultResultArg;
+	ResultArg = SelectRootPinMaterialAttribute(Em, ResultArg, Input);
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
 	ResultArg = Em.CastToFloat(ResultArg, 3);	// Enforce the advertised width so callers always see a float3
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
@@ -8325,6 +8451,7 @@ static FValueRef CompileWithDefaultValue(MIR::FEmitter& Em, FExpressionInput& In
 		DefaultResultArg = Em.ConstantFloat3(FVector3f(RootNodeInput->Constant.R, RootNodeInput->Constant.G, RootNodeInput->Constant.B));
 	}
 	FValueRef ResultArg = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : DefaultResultArg;
+	ResultArg = SelectRootPinMaterialAttribute(Em, ResultArg, Input);
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
 	ResultArg = Em.CastToFloat(ResultArg, 3);	// Enforce the advertised width so callers always see a float3
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
@@ -8355,6 +8482,7 @@ static FValueRef CompileWithDefaultDirectionWS(MIR::FEmitter& Em, FExpressionInp
 	if (DirectionInput.GetTracedInput().Expression != nullptr)
 	{
 		FValueRef DirectionArg = Em.TryInput(&DirectionInput);
+		DirectionArg = SelectRootPinMaterialAttribute(Em, DirectionArg, DirectionInput);
 		if (!DirectionArg)
 		{
 			// Nothing is plug in from the linked input, so specify world space normal the BSDF node expects.
