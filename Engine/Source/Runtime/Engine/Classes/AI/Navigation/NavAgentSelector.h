@@ -81,6 +81,10 @@ struct FNavAgentSelector
 			uint32 bSupportsAgent29 : 1;
 			UPROPERTY(EditAnywhere, Category = Default)
 			uint32 bSupportsAgent30 : 1;
+			// Not editable but reflects the InitializedBit in PackedBits (ness compatibility)
+			// Used to migrate UNavArea and could probably be removed once we resave data
+			UPROPERTY()
+			uint32 bInitialized : 1;
 #if CPP
 		};
 		uint32 PackedBits;
@@ -142,6 +146,7 @@ struct TStructOpsTypeTraits< FNavAgentSelector > : public TStructOpsTypeTraitsBa
 	enum
 	{
 		WithSerializer = true,
+		WithNessCompatibleSerializer = true
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };
