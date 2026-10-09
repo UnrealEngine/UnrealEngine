@@ -50,6 +50,7 @@ namespace UnrealBuildTool.Rules
 					{
 						"UnrealEd",
 						"SourceControl",
+						"AssetTools",
 					}
 				);
 
