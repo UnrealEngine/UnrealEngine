@@ -1469,9 +1469,9 @@ void FPlatformIoDispatcherBase::EnqueueBlockToDecode(FIoEncodedBlockRequest& Enc
 	check(EncodedBlockRequest.EncodedData != nullptr);
 	check(EncodedBlockRequest.DecodedData != nullptr && EncodedBlockRequest.BufferHandle.IsValid());
 
-	auto OnBlockDecoded = [this, &EncodedBlockRequest](FIoChunkBlockDecodeResult&& DecodeResult, FIoChunkBlockDecodeRequest& Next)
+	auto OnBlockDecoded = [this, &EncodedBlockRequest](FIoChunkBlockDecodeResult&& DecodeResult)
 	{
-		ProcessDecodedBlock(EncodedBlockRequest, MoveTemp(DecodeResult), Next);
+		ProcessDecodedBlock(EncodedBlockRequest, MoveTemp(DecodeResult));
 	};
 	FIoChunkBlockDecoder::Get().Enqueue(
 		FIoChunkBlockDecodeRequest
@@ -1490,7 +1490,7 @@ void FPlatformIoDispatcherBase::EnqueueBlockToDecode(FIoEncodedBlockRequest& Enc
 		});
 }
 
-void FPlatformIoDispatcherBase::ProcessDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest, FIoChunkBlockDecodeResult&& Result, FIoChunkBlockDecodeRequest& NextDecodeRequest)
+void FPlatformIoDispatcherBase::ProcessDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest, FIoChunkBlockDecodeResult&& Result)
 {
 	check(Result.ErrorCode == EIoErrorCode::Ok || Result.ErrorCode == EIoErrorCode::SignatureError || Result.ErrorCode == EIoErrorCode::CompressionError);
 	EncodedBlockRequest.DecodedData	= Result.DecodedBlock.GetData();

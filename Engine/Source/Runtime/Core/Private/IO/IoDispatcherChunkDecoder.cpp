@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IO/IoDispatcherChunkDecoder.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Math/UnrealMathUtility.h"
 #include "ProfilingDebugging/CountersTrace.h"
 
 namespace UE
@@ -13,196 +16,191 @@ void FIoDispatcherChunkBlockDecoder::Enqueue(FIoChunkBlockDecodeRequest&& Decode
 {
 	check(DecodeRequest.IsValid());
 
-	FDecodeContext* Ctx = nullptr;
+	bool bLaunchWorker	= false;
+	bool bExecuteInline = false;
 	{
 		UE::TUniqueLock Lock(Mutex);
-		if (NextFreeContext != nullptr)
+		if (bShuttingDown)
 		{
-			Ctx				= NextFreeContext;
-			NextFreeContext	= Ctx->Next;
-			Ctx->Next		= nullptr;
-			TRACE_COUNTER_DECREMENT(AvailableChunkDecoderWorkerCount);
+			bExecuteInline = true;
 		}
 		else
 		{
 			QueueEntries.AddTail(QueueEntryAllocator.Construct(MoveTemp(DecodeRequest)));
 			TRACE_COUNTER_INCREMENT(ChunkDecoderQueueCount);
+
+			if (bLaunchWorker = ActiveWorkerCount < MaxWorkerCount; bLaunchWorker)
+			{
+				++ActiveWorkerCount;
+				TRACE_COUNTER_DECREMENT(AvailableChunkDecoderWorkerCount);
+			}
 		}
 	}
 
-	if (Ctx != nullptr)
+	if (bLaunchWorker)
 	{
-		LaunchDecodeTask(*Ctx, MoveTemp(DecodeRequest));
+		LaunchWorker();
+	}
+	else if (bExecuteInline)
+	{
+		ProcessDecodeRequest(MoveTemp(DecodeRequest));
+	}
+	else if (IsOversubscribed())
+	{
+		ExecuteDecodeRequestsWhileOversubscribed();
 	}
 }
 
-void FIoDispatcherChunkBlockDecoder::Initialize(uint32 InMaxWorkerCount, uint32 InMaxConsecutiveDecodeJobs, UE::Tasks::ETaskPriority InTaskPriority)
+bool FIoDispatcherChunkBlockDecoder::IsOversubscribed() const
 {
-	MaxWorkerCount				= FMath::Clamp(InMaxWorkerCount, 1u, 16u);
-	MaxConsecutiveDecodeJobs	= FMath::Clamp(InMaxConsecutiveDecodeJobs, 1u, 16u);
+	return LowLevelTasks::FScheduler::Get().IsOversubscriptionLimitReached(TaskPriority);
+}
+
+void FIoDispatcherChunkBlockDecoder::Initialize(int32 InMaxWorkerCount, int32 InMaxConsecutiveDecodeJobs, UE::Tasks::ETaskPriority InTaskPriority)
+{
+	MaxWorkerCount				= FMath::Clamp(InMaxWorkerCount, 1, 16);
+	MaxConsecutiveDecodeJobs	= FMath::Clamp(InMaxConsecutiveDecodeJobs, 1, 16);
 	TaskPriority				= InTaskPriority;
 
-	DecodeContexts.Reserve(MaxWorkerCount);
-	DecodeContexts.SetNum(MaxWorkerCount);
+	TRACE_COUNTER_SET(AvailableChunkDecoderWorkerCount, MaxWorkerCount);
+}
 
-	for (FDecodeContext& Ctx : DecodeContexts)
+void FIoDispatcherChunkBlockDecoder::ExecuteDecodeRequestsWhileOversubscribed()
+{
+	while (IsOversubscribed())
 	{
-		Ctx.Next		= NextFreeContext;
-		NextFreeContext	= &Ctx;
-		TRACE_COUNTER_INCREMENT(AvailableChunkDecoderWorkerCount);
+		if (TryExecuteDecodeRequest() == false)
+		{
+			break;
+		}
 	}
 }
 
-bool FIoDispatcherChunkBlockDecoder::TryRetractAndExecuteDecodeTasks()
+bool FIoDispatcherChunkBlockDecoder::WaitForIdle(double TimeoutSeconds)
 {
-	int32 ContextIndex		= 0;
-	bool bOversubscribed	= LowLevelTasks::FScheduler::Get().IsOversubscriptionLimitReached(TaskPriority);
-
-	while (bOversubscribed)
+	const double EndTime = FPlatformTime::Seconds() + FMath::Clamp(TimeoutSeconds, 1.0, 10.0);
 	{
-		UE::Tasks::FTask Task;
-		{
-			if (ContextIndex >= DecodeContexts.Num())
-			{
-				return false; // nothing else to do
-			}
-			UE::TUniqueLock Lock(Mutex);
-			Task = DecodeContexts[ContextIndex].Task;
-			ContextIndex++;
-		}
-		if (Task.IsValid())
-		{
-			Task.TryRetractAndExecute();
-		}
-		bOversubscribed = LowLevelTasks::FScheduler::Get().IsOversubscriptionLimitReached(TaskPriority);
+		UE::TUniqueLock Lock(Mutex);
+		bShuttingDown = true;
 	}
 
-	return bOversubscribed;
+	for (;;)
+	{
+		const bool bExecuted = TryExecuteDecodeRequest();
+		if (bExecuted == false)
+		{
+			bool bHasActiveWorkers = false;
+			{
+				UE::TUniqueLock Lock(Mutex);
+				bHasActiveWorkers = ActiveWorkerCount > 0;
+			}
+
+			if (bHasActiveWorkers == false && RunningTaskCount.load(std::memory_order_acquire) == 0)
+			{
+				return true;
+			}
+		}
+
+		if (FPlatformTime::Seconds() >= EndTime)
+		{
+			return false;
+		}
+
+		if (bExecuted == false)
+		{
+			FPlatformProcess::YieldThread();
+		}
+	}
 }
 
 bool FIoDispatcherChunkBlockDecoder::TryExecuteDecodeRequest()
 {
-	FQueueEntry* QueueEntry = nullptr;
+	FIoChunkBlockDecodeRequest DecodeRequest;
 	{
 		UE::TUniqueLock Lock(Mutex);
-		if (QueueEntry = QueueEntries.PopHead(); QueueEntry != nullptr)
+		if (TryDequeueDecodeRequest(DecodeRequest) == false)
 		{
-			TRACE_COUNTER_DECREMENT(ChunkDecoderQueueCount);
+			return false;
 		}
 	}
 
+	ProcessDecodeRequest(MoveTemp(DecodeRequest));
+
+	return true;
+}
+
+bool FIoDispatcherChunkBlockDecoder::TryDequeueDecodeRequest(FIoChunkBlockDecodeRequest& OutDecodeRequest)
+{
+	FQueueEntry* QueueEntry = QueueEntries.PopHead();
 	if (QueueEntry == nullptr)
 	{
 		return false;
 	}
 
-	FIoChunkBlockDecodeRequest NextDecodeRequest;
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(IoDispatcherDecodeBlock);
-		ProcessDecodeRequest(MoveTemp(QueueEntry->Request), NextDecodeRequest);
-	}
-
-	bool bDequeueAndLaunchDecodeTasks = false;
-	{
-		UE::TUniqueLock Lock(Mutex);
-		if (NextDecodeRequest.IsValid())
-		{
-			QueueEntry->Request = MoveTemp(NextDecodeRequest);
-			QueueEntries.AddTail(QueueEntry);
-			TRACE_COUNTER_INCREMENT(ChunkDecoderQueueCount);
-		}
-		else
-		{
-			QueueEntryAllocator.Destroy(QueueEntry);
-		}
-		bDequeueAndLaunchDecodeTasks = QueueEntries.IsEmpty() == false;
-	}
-
-	if (bDequeueAndLaunchDecodeTasks)
-	{
-		TryDequeueAndLaunchDecodeTasks();
-	}
+	OutDecodeRequest = MoveTemp(QueueEntry->Request);
+	QueueEntryAllocator.Destroy(QueueEntry);
+	TRACE_COUNTER_DECREMENT(ChunkDecoderQueueCount);
+	check(OutDecodeRequest.IsValid());
 
 	return true;
 }
 
-void FIoDispatcherChunkBlockDecoder::TryDequeueAndLaunchDecodeTasks()
+void FIoDispatcherChunkBlockDecoder::ProcessDecodeRequest(FIoChunkBlockDecodeRequest&& DecodeRequest)
 {
-	for(;;)
-	{
-		FIoChunkBlockDecodeRequest DecodeRequest;
-		FDecodeContext* Ctx	= nullptr;
-		{
-			UE::TUniqueLock Lock(Mutex);
-			if (NextFreeContext == nullptr || QueueEntries.PeekHead() == nullptr)
-			{
-				break;
-			}
-
-			Ctx						= NextFreeContext;
-			NextFreeContext			= Ctx->Next;
-			Ctx->Next				= nullptr;
-
-			FQueueEntry* QueueEntry	= QueueEntries.PopHead();
-			DecodeRequest			= MoveTemp(QueueEntry->Request);
-			QueueEntryAllocator.Destroy(QueueEntry);
-			TRACE_COUNTER_DECREMENT(ChunkDecoderQueueCount);
-			TRACE_COUNTER_DECREMENT(AvailableChunkDecoderWorkerCount);
-		}
-
-		check(DecodeRequest.IsValid());
-		LaunchDecodeTask(*Ctx, MoveTemp(DecodeRequest));
-	}
-}
-
-void FIoDispatcherChunkBlockDecoder::LaunchDecodeTask(FDecodeContext& Ctx, FIoChunkBlockDecodeRequest&& DecodeRequest)
-{
-	UE::Tasks::FTask PrevTask = MoveTemp(Ctx.Task);
-	Ctx.Task = UE::Tasks::Launch(
-		TEXT("IoChunkDecodeBlockTask"),
-		[this, &Ctx, DecodeRequest = MoveTemp(DecodeRequest)]() mutable
-		{
-			check(Ctx.Next == nullptr);
-			check(DecodeRequest.IsValid());
-
-			uint32 ConsecutiveJobCount = 0;
-			while (DecodeRequest.IsValid() && ConsecutiveJobCount <= MaxConsecutiveDecodeJobs) 
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(IoDispatcherDecodeBlock);
-				FIoChunkBlockDecodeRequest NextDecodeRequest;
-				ProcessDecodeRequest(MoveTemp(DecodeRequest), NextDecodeRequest);
-				DecodeRequest = MoveTemp(NextDecodeRequest);
-				++ConsecutiveJobCount;
-			}
-
-			bool bDequeueAndLaunchDecodeTasks = false;
-			{
-				UE::TUniqueLock Lock(Mutex);
-				Ctx.Next		= NextFreeContext;
-				NextFreeContext = &Ctx;
-				TRACE_COUNTER_INCREMENT(AvailableChunkDecoderWorkerCount);
-
-				if (DecodeRequest.IsValid())
-				{
-					QueueEntries.AddTail(QueueEntryAllocator.Construct(MoveTemp(DecodeRequest)));
-					TRACE_COUNTER_INCREMENT(ChunkDecoderQueueCount);
-				}
-				bDequeueAndLaunchDecodeTasks = QueueEntries.IsEmpty() == false;
-			}
-
-			if (bDequeueAndLaunchDecodeTasks)
-			{
-				TryDequeueAndLaunchDecodeTasks();
-			}
-		});
-}
-
-void FIoDispatcherChunkBlockDecoder::ProcessDecodeRequest(FIoChunkBlockDecodeRequest&& DecodeRequest, FIoChunkBlockDecodeRequest& OutNext)
-{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IoDispatcherDecodeBlock);
 	FIoChunkBlockDecodeResult DecodeResult = FIoChunkEncoding::DecodeBlock(DecodeRequest.Params, DecodeRequest.EncodedBlock, DecodeRequest.DecodedBlock);
 	FIoBlockDecoded OnDecoded = MoveTemp(DecodeRequest.OnDecoded);
 	check(OnDecoded.IsSet());
-	OnDecoded(MoveTemp(DecodeResult), OutNext);
+	OnDecoded(MoveTemp(DecodeResult));
+}
+
+void FIoDispatcherChunkBlockDecoder::LaunchWorker()
+{
+	RunningTaskCount.fetch_add(1, std::memory_order_relaxed);
+	UE::Tasks::Launch(
+		TEXT("IoChunkDecodeBlockTask"),
+		[this]
+		{
+			RunWorker();
+			RunningTaskCount.fetch_sub(1, std::memory_order_release);
+		},
+		TaskPriority);
+}
+
+void FIoDispatcherChunkBlockDecoder::RunWorker()
+{
+	for (int32 ConsecutiveJobCount = 0; ConsecutiveJobCount < MaxConsecutiveDecodeJobs; ++ConsecutiveJobCount)
+	{
+		FIoChunkBlockDecodeRequest DecodeRequest;
+		{
+			UE::TUniqueLock Lock(Mutex);
+			if (TryDequeueDecodeRequest(DecodeRequest) == false)
+			{
+				ReleaseWorker();
+				return;
+			}
+		}
+		ProcessDecodeRequest(MoveTemp(DecodeRequest));
+	}
+
+	// Re-launch to yield the worker thread while keeping the worker slot, unless there is nothing left to do or we are shutting down
+	{
+		UE::TUniqueLock Lock(Mutex);
+		if (QueueEntries.IsEmpty() || bShuttingDown)
+		{
+			ReleaseWorker();
+			return;
+		}
+	}
+
+	LaunchWorker();
+}
+
+void FIoDispatcherChunkBlockDecoder::ReleaseWorker()
+{
+	check(ActiveWorkerCount > 0);
+	--ActiveWorkerCount;
+	TRACE_COUNTER_INCREMENT(AvailableChunkDecoderWorkerCount);
 }
 
 } // namespace UE

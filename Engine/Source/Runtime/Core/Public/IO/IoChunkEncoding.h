@@ -132,11 +132,8 @@ public:
 	static CORE_API FIoBlockHash HashBlock(FMemoryView Block);
 };
 
-/**
- * Callback used when decoding I/O store chunk blocks asynchronously. The optional out
- * paramater can be used to schedule more decode requests without recursively calling IIoChunkBlockDecoder::Enqueue.
- */
-using FIoBlockDecoded = TUniqueFunction<void(FIoChunkBlockDecodeResult&&, struct FIoChunkBlockDecodeRequest&)>;
+/** Callback used when decoding I/O store chunk blocks asynchronously. */
+using FIoBlockDecoded = TUniqueFunction<void(FIoChunkBlockDecodeResult&&)>;
 
 struct FIoChunkBlockDecodeRequest
 {

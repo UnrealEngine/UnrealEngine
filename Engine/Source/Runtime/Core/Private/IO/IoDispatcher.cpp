@@ -496,7 +496,6 @@ public:
 			LowLevelTasks::FScheduler::Get().GetOversubscriptionLimitReachedEvent().AddLambda(
 				[this]()
 				{
-					bTaskSchedulerOversubscribed.store(true, std::memory_order_relaxed);
 					DispatcherEvent->Trigger();
 				}
 			);
@@ -520,6 +519,7 @@ public:
 
 	~FIoDispatcherImpl()
 	{
+		LowLevelTasks::FScheduler::Get().GetOversubscriptionLimitReachedEvent().Remove(OversubscriptionLimitReached);
 		delete Thread;
 		for (const FBackendAndPriority& Backend : Backends)
 		{
@@ -528,8 +528,12 @@ public:
 		FCoreDelegates::GetMemoryTrimDelegate().Remove(MemoryTrimDelegateHandle);
 		BackendContext->WakeUpDispatcherThreadDelegate.Unbind();
 		RequestAllocator->ReleaseRef();
+		if (ChunkBlockDecoder.WaitForIdle(GIoDispatcherDecoderShutdownTimeoutSeconds) == false)
+		{
+			UE_LOGF(LogIoDispatcher, Warning, "Timed out waiting for chunk block decoder workers to finish");
+		}
+		UE::FPlatformIoDispatcher::Shutdown();
 		FIoChunkBlockDecoder::Release();
-		UE::FPlatformIoDispatcher::Shutdown();	
 	}
 
 	void Initialize()
@@ -1101,10 +1105,7 @@ private:
 			}
 			ProcessIncomingRequests();
 			ProcessCompletedRequests();
-			while(bTaskSchedulerOversubscribed.load(std::memory_order_relaxed))
-			{
-				bTaskSchedulerOversubscribed = ChunkBlockDecoder.TryRetractAndExecuteDecodeTasks();
-			}
+			ChunkBlockDecoder.ExecuteDecodeRequestsWhileOversubscribed();
 		}
 
 		ProcessIncomingRequests();
@@ -1145,7 +1146,6 @@ private:
 	UE::FMutex WaitingMutex;
 	UE::FMutex UpdateMutex;
 	FDelegateHandle OversubscriptionLimitReached;
-	std::atomic_bool bTaskSchedulerOversubscribed{false};
 };
 
 FIoDispatcher::FIoDispatcher()

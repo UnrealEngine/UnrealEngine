@@ -124,6 +124,13 @@ static FAutoConsoleVariableRef CVar_IoDispatcherMaxResolveBatchSize(
 	TEXT("")
 );
 
+float GIoDispatcherDecoderShutdownTimeoutSeconds = 5.0f;
+static FAutoConsoleVariableRef CVar_IoDispatcherDecoderShutdownTimeoutSeconds(
+	TEXT("s.IoDispatcherDecoderShutdownTimeoutSeconds"),
+	GIoDispatcherDecoderShutdownTimeoutSeconds,
+	TEXT("Max time in seconds to wait for pending chunk block decode requests to complete at shutdown. Clamped to [1, 10].")
+);
+
 bool IsPlatformIoDispatcherEnabled()
 {
 	static struct FIoDispatcherConfig

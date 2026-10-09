@@ -499,7 +499,7 @@ protected:
 	void								EnqueueCompletedFileBlock(FIoFileBlockRequest& FileBlockRequest);
 	void								CompleteFileBlock(FIoFileBlockRequest& FileBlockRequest);
 	void								EnqueueBlockToDecode(FIoEncodedBlockRequest& EncodedBlockRequest);
-	void								ProcessDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest, FIoChunkBlockDecodeResult&& DecodeResult, FIoChunkBlockDecodeRequest& NextDecodeRequest);
+	void								ProcessDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest, FIoChunkBlockDecodeResult&& DecodeResult);
 	void								ScatterDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest);
 	void								CompleteDecodedBlock(FIoEncodedBlockRequest& EncodedBlockRequest, FIoPlatformReadRequestList& OutCompletedReadRequests);
 	void								ReadFileBlockFromFile(FIoFileBlockRequest& FileBlockRequest, IPlatformFile& PlatformFile, const FString& Filename, TUniquePtr<IFileHandle>& InOutFileHandle, int64& InOutFileSize, bool bIsWriteable);

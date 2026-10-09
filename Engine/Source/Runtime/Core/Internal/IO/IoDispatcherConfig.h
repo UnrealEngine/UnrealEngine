@@ -20,5 +20,6 @@ CORE_API extern int32 GIoDispatcherForceSynchronousScatter;
 CORE_API extern int32 GIoDispatcherDecompressOnIdle;
 CORE_API extern int32 GIoDispatcherMaxConsecutiveDecompressionJobs;
 CORE_API extern int32 GIoDispatcherMaxResolveBatchSize;
+CORE_API extern float GIoDispatcherDecoderShutdownTimeoutSeconds;
 
 CORE_API bool IsPlatformIoDispatcherEnabled();

@@ -8,18 +8,14 @@
 #include "IO/IoChunkEncoding.h"
 #include "Tasks/Task.h"
 
+#include <atomic>
+
 namespace UE
 {
 
 class FIoDispatcherChunkBlockDecoder
 	: public IIoChunkBlockDecoder
 {
-	struct FDecodeContext
-	{
-		UE::Tasks::FTask	Task;
-		FDecodeContext*		Next = nullptr;
-	};
-
 	struct FQueueEntry
 		: public TIntrusiveListElement<FQueueEntry>
 	{
@@ -41,24 +37,28 @@ public:
 	// IIoChunkBlockDecoder
 	virtual void				Enqueue(FIoChunkBlockDecodeRequest&& DecodeRequest) override;
 
-	void						Initialize(uint32 MaxWorkerCount, uint32 MaxConsecutiveDecodeJobs, UE::Tasks::ETaskPriority TaskPriority);
-	bool						TryRetractAndExecuteDecodeTasks();
-	bool						TryExecuteDecodeRequest();
-	void						TryDequeueAndLaunchDecodeTasks();
+	void						Initialize(int32 MaxWorkerCount, int32 MaxConsecutiveDecodeJobs, UE::Tasks::ETaskPriority TaskPriority);
+	void						ExecuteDecodeRequestsWhileOversubscribed();
+	bool						WaitForIdle(double TimeoutSeconds);
 
 private:
-	void						LaunchDecodeTask(FDecodeContext& Ctx, FIoChunkBlockDecodeRequest&& DecodeRequest);
-	void						ProcessDecodeRequest(FIoChunkBlockDecodeRequest&& DecodeRequest, FIoChunkBlockDecodeRequest& OutNext);
+	bool						IsOversubscribed() const;
+	bool						TryExecuteDecodeRequest();
+	bool						TryDequeueDecodeRequest(FIoChunkBlockDecodeRequest& OutDecodeRequest);
+	static void					ProcessDecodeRequest(FIoChunkBlockDecodeRequest&& DecodeRequest);
+	void						LaunchWorker();
+	void						RunWorker();
+	void						ReleaseWorker();
 
-	
-	TArray<FDecodeContext>		DecodeContexts;	
-	FDecodeContext*				NextFreeContext = nullptr;
 	FQueueEntryAllocator		QueueEntryAllocator;
 	FQueue						QueueEntries;
-	uint32						MaxWorkerCount = 0;
-	uint32						MaxConsecutiveDecodeJobs = 0;
+	int32						ActiveWorkerCount = 0;
+	int32						MaxWorkerCount = 0;
+	int32						MaxConsecutiveDecodeJobs = 0;
+	std::atomic<int32>			RunningTaskCount{0};
 	UE::FMutex					Mutex;
 	UE::Tasks::ETaskPriority	TaskPriority = UE::Tasks::ETaskPriority::BackgroundNormal;
+	bool						bShuttingDown = false;
 };
 
 } // namespace UE
