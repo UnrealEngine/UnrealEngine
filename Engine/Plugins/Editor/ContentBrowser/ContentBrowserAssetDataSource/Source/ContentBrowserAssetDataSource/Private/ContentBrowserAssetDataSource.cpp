@@ -3611,6 +3611,14 @@ void UContentBrowserAssetDataSource::OnPathPopulated(const FAssetData& InAssetDa
 		FolderAttributes |= EContentBrowserFolderAttributes::HasPublicContent;
 	}
 
+	// Most assets are in an already visited folder; check that without the round trip through a string that
+	// the general path below needs to trim and walk the parent folders.
+	if (const EContentBrowserFolderAttributes* RecentlyAddedFolderAttributesPtr = RecentlyPopulatedAssetFolders.Find(InAssetData.PackagePath);
+		RecentlyAddedFolderAttributesPtr && EnumHasAllFlags(*RecentlyAddedFolderAttributesPtr, FolderAttributes))
+	{
+		return;
+	}
+
 	OnPathPopulated(FNameBuilder(InAssetData.PackagePath), FolderAttributes);
 }
 
