@@ -539,7 +539,7 @@ public:
 		{
 			if (Ar.IsLoading() || !bUseVertexCompactMap)
 			{
-				VertexBoneWeights.Serialize<false, false>(Ar);
+				VertexBoneWeights.template Serialize<false, false>(Ar);
 			}
 			else
 			{
@@ -555,7 +555,7 @@ public:
 					}
 				}
 
-				VertexBoneWeightsCompact.Serialize<false, false>(Ar);
+				VertexBoneWeightsCompact.template Serialize<false, false>(Ar);
 			}
 		}
 		else
