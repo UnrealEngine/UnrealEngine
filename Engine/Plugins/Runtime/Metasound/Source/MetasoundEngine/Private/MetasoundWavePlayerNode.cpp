@@ -519,15 +519,21 @@ namespace Metasound
 		void ZeroFrameRange(int32 StartFrame, int32 EndFrame)
 		{
 			const int32 NumFramesToZero = EndFrame - StartFrame;
-			if (NumFramesToZero > 0)
+			if (NumFramesToZero <= 0)
 			{
-				// Views taken fresh, and sliced straight to the subblock - no intermediate array is needed
-				// here at all, because nothing downstream wants them collected together.
-				for (const FAudioBufferWriteRef& OutputBuffer : OutputAudioBuffers)
-				{
-					const TArrayView<float> ChannelSlice = OutputBuffer->GetOrCreateView().Slice(StartFrame, NumFramesToZero);
-					FMemory::Memset(ChannelSlice.GetData(), 0, ChannelSlice.Num() * sizeof(float));
-				}
+				return;
+			}
+
+			// A whole block of nothing on table-backed outputs is just leaving them absent.
+			if (NumFramesToZero == OperatorSettings.GetNumFramesPerBlock() && !OutputAudioBuffers.IsEmpty() && OutputAudioBuffers[0]->IsTableBacked())
+			{
+				return;
+			}
+
+			for (const FAudioBufferWriteRef& OutputBuffer : OutputAudioBuffers)
+			{
+				const TArrayView<float> ChannelSlice = OutputBuffer->GetOrCreateView().Slice(StartFrame, NumFramesToZero);
+				FMemory::Memset(ChannelSlice.GetData(), 0, ChannelSlice.Num() * sizeof(float));
 			}
 		}
 

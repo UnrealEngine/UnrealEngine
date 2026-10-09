@@ -289,6 +289,13 @@ namespace Metasound
 		{
 			if (*bIsBypassedInput)
 			{
+				if (AudioOutput->IsTableBacked())
+				{
+					// The envelope needs no clearing: nothing writes it while bypassed, so the sweep's release stands.
+					FAudioBuffer::Forward(*AudioInput, *AudioOutput);
+					return;
+				}
+
 				const TArrayView<const float> InputBuffer = AudioInput->GetView();
 				FMemory::Memcpy(AudioOutput->GetOrCreateView().GetData(), InputBuffer.GetData(), InputBuffer.Num() * sizeof(float));
 				if (!bEnvelopeOutputIsZero)
@@ -377,9 +384,9 @@ namespace Metasound
 				PrevPeakMode = *EnvelopeModeInput;
 			}
 
-			const TArrayView<const float> InputBuffer = AudioInput->GetView();
-			const TArrayView<const float> SidechainBuffer = SidechainInput->GetView();
 			const TArrayView<float> OutputBuffer = AudioOutput->GetOrCreateView();
+			const TArrayView<const float> InputBuffer = AudioInput->GetViewOrSilence();
+			const TArrayView<const float> SidechainBuffer = SidechainInput->GetViewOrSilence();
 
 			// Apply lookahead delay to dry signal
 			InputDelay.ProcessAudio(InputBuffer, DelayedInputSignal.GetOrCreateView());

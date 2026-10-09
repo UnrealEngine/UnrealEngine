@@ -215,6 +215,12 @@ namespace Metasound
 
 		void Execute()
 		{
+			if (Outputs[0]->IsTableBacked())
+			{
+				ExecuteWithBufferLifetimes();
+				return;
+			}
+
 			// initialize the output using the first set of input channels
 			float NextGain = *Gains[0];
 			float PrevGain = PrevGains[0];
@@ -262,8 +268,82 @@ namespace Metasound
 			}
 		}
 
+		void ExecuteWithBufferLifetimes()
+		{
+			TArray<TArrayView<const float>, TInlineAllocator<NumInputs * NumChannels>> InputViews;
+			for (uint32 InputIndex = 0; InputIndex < NumInputs; ++InputIndex)
+			{
+				for (uint32 ChanIndex = 0; ChanIndex < NumChannels; ++ChanIndex)
+				{
+					const FAudioBufferReadRef* InputPtr = Inputs[InputIndex * NumChannels + ChanIndex].GetPtrOrNull();
+					InputViews.Add(InputPtr ? (*InputPtr)->GetView() : TArrayView<const float>());
+				}
+			}
+
+			float NextGain = *Gains[0];
+			float PrevGain = PrevGains[0];
+
+			// Empty for any channel left absent.
+			TArray<TArrayView<float>, TInlineAllocator<NumChannels>> OutputViews;
+
+			for (uint32 Idx = 0; Idx < NumChannels; ++Idx)
+			{
+				if (!ChannelHasAudio(InputViews, Idx))
+				{
+					OutputViews.Add(TArrayView<float>());
+					continue;
+				}
+
+				TArrayView<float> OutputView = Outputs[Idx]->GetOrCreateView();
+				OutputViews.Add(OutputView);
+
+				const TArrayView<const float> InputView = InputViews[Idx];
+				if (!InputView.IsEmpty())
+				{
+					check(InputView.Num() == OutputView.Num());
+					Audio::ArrayFade(InputView, PrevGain, NextGain, OutputView);
+				}
+				else
+				{
+					FMemory::Memzero(OutputView.GetData(), OutputView.Num() * sizeof(float));
+				}
+			}
+
+			PrevGains[0] = NextGain;
+
+			for (uint32 InputIndex = 1; InputIndex < NumInputs; ++InputIndex)
+			{
+				NextGain = *Gains[InputIndex];
+				PrevGain = PrevGains[InputIndex];
+
+				for (uint32 ChanIndex = 0; ChanIndex < NumChannels; ++ChanIndex)
+				{
+					const TArrayView<const float> InputView = InputViews[InputIndex * NumChannels + ChanIndex];
+					if (!InputView.IsEmpty() && !OutputViews[ChanIndex].IsEmpty())
+					{
+						Audio::ArrayMixIn(InputView, OutputViews[ChanIndex], PrevGain, NextGain);
+					}
+				}
+
+				PrevGains[InputIndex] = NextGain;
+			}
+		}
 
 	private:
+		// Any input carrying audio for this channel?
+		[[nodiscard]] static bool ChannelHasAudio(TArrayView<const TArrayView<const float>> InInputViews, uint32 InChannelIndex)
+		{
+			for (uint32 InputIndex = 0; InputIndex < NumInputs; ++InputIndex)
+			{
+				if (!InInputViews[InputIndex * NumChannels + InChannelIndex].IsEmpty())
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		static TArray<FVertexName> InitializeAudioInputNames()
 		{
 			TStringBuilder<32> InputNameStr;
@@ -347,7 +427,6 @@ namespace Metasound
 			return AudioInputNames[InputIndex * NumChannels + ChannelIndex];
 		}
 
-
 		static inline const TArray<FVertexName> AudioInputNames = InitializeAudioInputNames();
 		static inline const TArray<FVertexName> AudioOutputNames = InitializeAudioOutputNames();
 		static inline const TArray<FVertexName> GainInputNames = InitializeGainInputNames();
@@ -377,7 +456,6 @@ namespace Metasound
 
 			return Metadata;
 		}
-
 
 #if WITH_EDITOR
 		static const FText GetAudioInputDescription(uint32 InputIndex, uint32 ChannelIndex)
@@ -442,14 +520,12 @@ namespace Metasound
 #endif // WITH_EDITOR
 	}; // class TAudioMixerNodeOperator
 
-
 	template<uint32 NumInputs, uint32 NumChannels>
 	using TAudioMixerNode = TNodeFacade<TAudioMixerNodeOperator<NumInputs, NumChannels>>;
 
 	#define REGISTER_AUDIOMIXER_NODE(A, B) \
 		using FAudioMixerNode_##A ## _ ##B = TAudioMixerNode<A, B>; \
 		METASOUND_REGISTER_NODE(FAudioMixerNode_##A ## _ ##B) \
-
 
 	// mono
 	REGISTER_AUDIOMIXER_NODE(2, 1)

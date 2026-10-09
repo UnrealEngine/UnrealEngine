@@ -805,7 +805,7 @@ namespace Metasound
 				return;
 			}
 
-			const TArrayView<const float> PrimaryDataView = InPrimaryOperand->GetView();
+			const TArrayView<const float> PrimaryDataView = InPrimaryOperand->GetViewOrSilence();
 			const TArrayView<float> OutDataView = OutResult->GetOrCreateView();
 			const int32 NumSamples = PrimaryDataView.Num();
 			if (!ensure(NumSamples == OutDataView.Num()))
@@ -819,7 +819,7 @@ namespace Metasound
 
 			for (int32 i = 0; i < InAdditionalOperands.Num(); ++i)
 			{
-				const TArrayView<const float> OperandDataView = InAdditionalOperands[i]->GetView();
+				const TArrayView<const float> OperandDataView = InAdditionalOperands[i]->GetViewOrSilence();
 				if (!ensure(NumSamples == OperandDataView.Num()))
 				{
 					// TODO: Error
@@ -1000,7 +1000,7 @@ namespace Metasound
 				return;
 			}
 
-			const TArrayView<const float> PrimaryDataView = InPrimaryOperand->GetView();
+			const TArrayView<const float> PrimaryDataView = InPrimaryOperand->GetViewOrSilence();
 			const TArrayView<float> OutDataView = OutResult->GetOrCreateView();
 			const int32 NumSamples = PrimaryDataView.Num();
 			if (!ensure(NumSamples == OutDataView.Num()))
@@ -1014,7 +1014,7 @@ namespace Metasound
 
 			for (int32 i = 0; i < InAdditionalOperands.Num(); ++i)
 			{
-				const TArrayView<const float> OperandDataView = InAdditionalOperands[i]->GetView();
+				const TArrayView<const float> OperandDataView = InAdditionalOperands[i]->GetViewOrSilence();
 				if (!ensure(NumSamples == OperandDataView.Num()))
 				{
 					// TODO: Error
@@ -1185,6 +1185,9 @@ namespace Metasound
 	template <>
 	class TMathOpMultiply<FAudioBuffer, float>
 	{
+		static constexpr float MaxGain = TNumericLimits<float>::Max() / 1024.f;
+		static constexpr float MinGain = -MaxGain;
+
 		bool bInit = false;
 		float LastGain = 0.0f;
 
@@ -1220,9 +1223,6 @@ namespace Metasound
 
 		static void Calculate(TMathOpMultiply& InInstanceData, const FAudioBufferReadRef& InPrimaryOperand, const TArray<FFloatReadRef>& InAdditionalOperands, FAudioBufferWriteRef& OutResult)
 		{
-			constexpr float MaxGain = TNumericLimits<float>::Max() / 1024.f;
-			constexpr float MinGain = -MaxGain;
-
 			if (!InInstanceData.bInit)
 			{
 				InInstanceData.bInit = true;
@@ -1234,10 +1234,32 @@ namespace Metasound
 				}
 			}
 
+			if (OutResult->IsTableBacked())
+			{
+				CalculateWithBufferLifetimes(InInstanceData, InPrimaryOperand, InAdditionalOperands, OutResult);
+				return;
+			}
+
+			ApplyGains(InInstanceData, InAdditionalOperands, CopyPrimary(InPrimaryOperand, OutResult));
+		}
+
+		static void Reset(TMathOpMultiply& InInstanceData, const FAudioBufferReadRef& InPrimaryOperand, const TArray<FFloatReadRef>& InAdditionalOperands, FAudioBufferWriteRef& OutResult)
+		{
+			InInstanceData.bInit = false;
+			OutResult->Zero();
+		}
+
+	private:
+		static TArrayView<float> CopyPrimary(const FAudioBufferReadRef& InPrimaryOperand, FAudioBufferWriteRef& OutResult)
+		{
 			const TArrayView<const float> PrimaryView = InPrimaryOperand->GetView();
 			const TArrayView<float> OutResultView = OutResult->GetOrCreateView().Left(PrimaryView.Num());
 			FMemory::Memcpy(OutResultView.GetData(), PrimaryView.GetData(), sizeof(float) * OutResultView.Num());
+			return OutResultView;
+		}
 
+		static void ApplyGains(TMathOpMultiply& InInstanceData, const TArray<FFloatReadRef>& InAdditionalOperands, TArrayView<float> OutResultView)
+		{
 			float NewGain = 1.0f;
 			for (int32 i = 0; i < InAdditionalOperands.Num(); ++i)
 			{
@@ -1251,12 +1273,44 @@ namespace Metasound
 			InInstanceData.LastGain = NewGain;
 		}
 
-		static void Reset(TMathOpMultiply& InInstanceData, const FAudioBufferReadRef& InPrimaryOperand, const TArray<FFloatReadRef>& InAdditionalOperands, FAudioBufferWriteRef& OutResult)
+		static void CalculateWithBufferLifetimes(TMathOpMultiply& InInstanceData, const FAudioBufferReadRef& InPrimaryOperand, const TArray<FFloatReadRef>& InAdditionalOperands, FAudioBufferWriteRef& OutResult)
 		{
-			InInstanceData.bInit = false;
-			OutResult->Zero();
-		}
+			float TargetGain = 1.0f;
+			for (const FFloatReadRef& Operand : InAdditionalOperands)
+			{
+				TargetGain *= FMath::Clamp(*Operand, MinGain, MaxGain);
+			}
 
+			// Nothing in, or silent now and last block: the sweep already left the output absent, and no fade is owed.
+			if (InPrimaryOperand->GetView().IsEmpty() || (TargetGain == 0.0f && InInstanceData.LastGain == 0.0f))
+			{
+				InInstanceData.LastGain = TargetGain;
+				return;
+			}
+
+			// Unity now and last block, or a fade is owed and skipping it clicks.
+			if (TargetGain == 1.0f && InInstanceData.LastGain == 1.0f)
+			{
+				FAudioBuffer::Forward(*InPrimaryOperand, *OutResult);
+				InInstanceData.LastGain = TargetGain;
+				return;
+			}
+
+			// Sole holder with its last read to come, so the row can move here instead of being copied.
+			TArrayView<float> OutResultView;
+			if (FAudioBuffer::CanClaim(*InPrimaryOperand))
+			{
+				FAudioBuffer::Claim(*InPrimaryOperand, *OutResult);
+				OutResultView = OutResult->GetOrCreateView();
+			}
+			else
+			{
+				OutResultView = CopyPrimary(InPrimaryOperand, OutResult);
+			}
+
+			// Shared with Calculate, so the table changes what this costs and never what it sounds like.
+			ApplyGains(InInstanceData, InAdditionalOperands, OutResultView);
+		}
 	};
 
 	template <>

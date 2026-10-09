@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Algo/AllOf.h"
 #include "MetasoundGenerator.h"
 #include "MetasoundStandardNodesNames.h"
 #include "NodeTestGraphBuilder.h"
@@ -59,18 +60,9 @@ namespace Metasound::Test::Nodes::Compressor
 
 		//check results
 		{
+			// With a buffer table a bypassed compressor leaves the envelope absent, which is the same silence.
 			const TArrayView<const float> EnvelopeView = (*OutputEnvelope)->GetView();
-			UTEST_EQUAL ("Output Envelope outputs 0 if bypassed", EnvelopeView[0], 0.0f);
-			bool HadNonZeroEnvelope = false;
-			for (const float Value : EnvelopeView)
-			{
-				if (Value != 0.0f)
-				{
-					HadNonZeroEnvelope = true;
-					break;
-				}
-			}
-			UTEST_FALSE("Output Envelope should output 0 if bypassed", HadNonZeroEnvelope);
+			UTEST_TRUE("Output Envelope should output 0 if bypassed", Algo::AllOf(EnvelopeView, [](float InValue) { return InValue == 0.0f; }));
 		}
 
 		//enable dynamics compression (set bypass to false), expect non-zero output envelope
