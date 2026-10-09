@@ -3355,6 +3355,69 @@ bool FPythonScriptPlugin::RunStartupScript(const FString& InPythonPath, const FP
 	return true;
 }
 
+FPyObjectPtr FPythonScriptPlugin::SelectContentModuleStartupExports(PyObject* InModule)
+{
+	FPyObjectPtr Names = FPyObjectPtr::StealReference(PyObject_GetAttrString(InModule, "__all__"));
+	const bool bHasAll = Names.IsValid();
+
+	if (!Names)
+	{
+		if (!PyErr_ExceptionMatches(PyExc_AttributeError))
+		{
+			return FPyObjectPtr();
+		}
+		PyErr_Clear();
+		Names = FPyObjectPtr::StealReference(PyDict_Keys(PyModule_GetDict(InModule)));
+	}
+
+	FPyObjectPtr Exports = FPyObjectPtr::StealReference(PyDict_New());
+	if (!Names || !Exports)
+	{
+		return FPyObjectPtr();
+	}
+
+	if (!PySequence_Check(Names))
+	{
+		PyErr_Format(PyExc_TypeError, "__all__ must be a sequence, not %.200s", Py_TYPE(Names.Get())->tp_name);
+		return FPyObjectPtr();
+	}
+	FPyObjectPtr NameSequence = FPyObjectPtr::StealReference(PySequence_Fast(Names, "__all__ must be a sequence"));
+	if (!NameSequence)
+	{
+		return FPyObjectPtr();
+	}
+
+	const Py_ssize_t NameCount = PySequence_Fast_GET_SIZE(NameSequence.Get());
+	for (Py_ssize_t Index = 0; Index < NameCount; ++Index)
+	{
+		FPyObjectPtr Name = FPyObjectPtr::StealReference(PySequence_GetItem(NameSequence, Index));
+		if (!Name)
+		{
+			return FPyObjectPtr();
+		}
+		if (!PyUnicode_Check(Name))
+		{
+			if (!bHasAll)
+			{
+				continue;
+			}
+			PyErr_Format(PyExc_TypeError, "__all__ must contain strings, not %.200s", Py_TYPE(Name.Get())->tp_name);
+			return FPyObjectPtr();
+		}
+		if (!bHasAll && PyUnicode_GetLength(Name) > 0 && PyUnicode_ReadChar(Name, 0) == '_')
+		{
+			continue;
+		}
+		FPyObjectPtr Value = FPyObjectPtr::StealReference(PyObject_GetAttr(InModule, Name));
+		if (!Value || PyDict_SetItem(Exports, Name, Value) != 0)
+		{
+			return FPyObjectPtr();
+		}
+	}
+
+	return Exports;
+}
+
 bool FPythonScriptPlugin::RunContentModuleStartupScript(const FString& InFilename, const FString& InContentModuleName, const uint64 InContentModuleGeneration)
 {
 	const FString ModuleName = TEXT("_ue_content_init_") + InContentModuleName;
@@ -3406,9 +3469,9 @@ bool FPythonScriptPlugin::RunContentModuleStartupScript(const FString& InFilenam
 		RunFile(*InFilename, *Command.Command, Command, ModuleGlobals);
 		Py_END_ALLOW_THREADS
 
-		// Preserve partial startup definitions after script errors, but never export the module's import metadata.
-		// Snapshot before touching console bindings: replacing one can run a Python finalizer.
-		FPyObjectPtr Exports = FPyObjectPtr::StealReference(PyDict_Copy(ModuleGlobals));
+		// Export partial startup definitions only if selection succeeds; missing __all__ names prevent all exports.
+		// Snapshot before touching console bindings because replacing them can run finalizers.
+		FPyObjectPtr Exports = SelectContentModuleStartupExports(Module);
 		if (!Exports)
 		{
 			PyUtil::LogPythonError();
@@ -3419,11 +3482,12 @@ bool FPythonScriptPlugin::RunContentModuleStartupScript(const FString& InFilenam
 		PyObject* Value = nullptr;
 		while (PyDict_Next(Exports, &Position, &Name, &Value))
 		{
-			if (!PyUnicode_Check(Name) || PyDict_GetItem(InitialGlobals, Name) == Value)
+			if (PyDict_GetItem(InitialGlobals, Name) == Value)
 			{
 				continue;
 			}
 			const FString ExportName = PyUtil::PyObjectToUEString(Name);
+			// Module metadata must stay isolated even when explicitly selected by __all__.
 			if (ExportName.StartsWith(TEXT("__")) && ExportName.EndsWith(TEXT("__")))
 			{
 				continue;

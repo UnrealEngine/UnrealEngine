@@ -1650,6 +1650,70 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleStartupNamespace(con
 		return true;
 	}
 
+	// Selection edge cases need only Python modules, not additional content-module load/unload cycles.
+	{
+		FPyScopedGIL GIL;
+		struct FExportCase
+		{
+			const TCHAR* Label;
+			const char* Script;
+			const char* Expected;
+			PyObject* ExpectedError;
+		};
+
+		const TArray<FExportCase> Cases =
+		{
+			{ TEXT("Default public names and case"), "", "{'foo': foo, 'Foo': Foo, 'dependency': dependency}", nullptr },
+			{ TEXT("Default exports ignore non-string globals"), "globals()[1] = None\nvars()[(1, 2)] = None\ndef public_function():\n    return foo", "{'foo': foo, 'Foo': Foo, 'dependency': dependency, 'public_function': public_function}", nullptr },
+			{ TEXT("Explicit underscore names and duplicate entries"), "__all__ = ['foo', '_helper', '__internal', 'foo']", "{'foo': foo, '_helper': _helper, '__internal': __internal}", nullptr },
+			{ TEXT("Tuple exports"), "__all__ = ('Foo', 'dependency')", "{'Foo': Foo, 'dependency': dependency}", nullptr },
+			{ TEXT("Sequence exports without a length"), "class Names:\n    def __getitem__(self, index):\n        return ('foo', '_helper')[index]\n__all__ = Names()", "{'foo': foo, '_helper': _helper}", nullptr },
+			{ TEXT("Empty exports"), "__all__ = []", "{}", nullptr },
+			{ TEXT("Missing attribute"), "__all__ = ['foo', 'missing']", nullptr, PyExc_AttributeError },
+			{ TEXT("Non-string entry"), "__all__ = ['foo', 1]", nullptr, PyExc_TypeError },
+			{ TEXT("Invalid export sequence"), "__all__ = None", nullptr, PyExc_TypeError },
+			{ TEXT("Iterator-only exports are not sequences"), "__all__ = (name for name in ('foo',))", nullptr, PyExc_TypeError },
+			{ TEXT("Sequence error"), "class Names:\n    def __getitem__(self, index):\n        raise RuntimeError('selection failed')\n__all__ = Names()", nullptr, PyExc_RuntimeError },
+			{ TEXT("Dynamic attribute"), "__all__ = ['dynamic']\ndef __getattr__(name):\n    return 9", "{'dynamic': 9}", nullptr },
+		};
+
+		for (const FExportCase& Case : Cases)
+		{
+			FPyObjectPtr Module = FPyObjectPtr::StealReference(PyModule_New("_startup_export_test"));
+			if (!Module)
+			{
+				PyUtil::LogPythonError();
+				return false;
+			}
+			PyObject* Globals = PyModule_GetDict(Module);
+			FPyObjectPtr Setup = FPyObjectPtr::StealReference(PyRun_String(
+				"foo = 1\nFoo = 2\n_helper = 3\n__internal = 4\nimport json as dependency\n", Py_file_input, Globals, Globals));
+			FPyObjectPtr Configured = Setup ? FPyObjectPtr::StealReference(PyRun_String(Case.Script, Py_file_input, Globals, Globals)) : FPyObjectPtr();
+			if (!Configured)
+			{
+				PyUtil::LogPythonError();
+				return false;
+			}
+			FPyObjectPtr Exports = FPythonScriptPlugin::SelectContentModuleStartupExports(Module);
+			if (Case.ExpectedError)
+			{
+				TestFalse(Case.Label, bool(Exports));
+				TestTrue(Case.Label, PyErr_ExceptionMatches(Case.ExpectedError) != 0);
+				PyErr_Clear();
+			}
+			else if (TestTrue(Case.Label, bool(Exports)))
+			{
+				FPyObjectPtr Expected = FPyObjectPtr::StealReference(PyRun_String(Case.Expected, Py_eval_input, Globals, Globals));
+				TestTrue(Case.Label, Expected && PyObject_RichCompareBool(Exports, Expected, Py_EQ) == 1);
+			}
+			if (PyErr_Occurred())
+			{
+				PyUtil::LogPythonError();
+				return false;
+			}
+		}
+	}
+
 	FContentModuleFixture Older(TEXT("StartupOlder"));
 	FContentModuleFixture Newer(TEXT("StartupNewer"));
 	const FName OlderPathOwner(*Older.GetTag());
@@ -1674,8 +1738,10 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleStartupNamespace(con
 			"import os as @PREFIX@_os\n"
 			"import json as @PREFIX@_external\n"
 			"import @ORIGIN@ as @PREFIX@_origin\n"
-			"def @PREFIX@_read():\n"
+			"def _@PREFIX@_helper():\n"
 			"    return @PREFIX@_value\n"
+			"def @PREFIX@_read():\n"
+			"    return _@PREFIX@_helper()\n"
 			"@PREFIX@_alias = @PREFIX@_read\n"
 			"@PREFIX@_reassigned = @PREFIX@_read\n"
 			"class @PREFIX@_type:\n"
@@ -1693,6 +1759,10 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleStartupNamespace(con
 			"    @STATE@['shutdown_value'] = @PREFIX@_read()\n"
 			"    @STATE@['shutdown_registered'] = __name__ in __import__('sys').modules\n"
 			"unreal.register_python_shutdown_callback(@PREFIX@_shutdown)\n");
+		if (Fixture.GetTag() != Older.GetTag())
+		{
+			Script += TEXT("__all__ = [name for name in globals() if name.startswith('@PREFIX@')] + ['_@PREFIX@_helper', 'unreal', '__name__', '__file__']\n");
+		}
 		Script.ReplaceInline(TEXT("@PREFIX@"), *Prefix);
 		Script.ReplaceInline(TEXT("@ORIGIN@"), *Older.GetModuleName());
 		Script.ReplaceInline(TEXT("@STATE@"), *Fixture.State());
@@ -1735,6 +1805,7 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleStartupNamespace(con
 	TestEqual(TEXT("Startup does not replace the console filename"), Eval(*this, *Python, TEXT("globals().get('__file__')")), ConsoleFile);
 	TestEqual(TEXT("Last startup exports a bare callable"), EvalInt(*this, *Python, Prefix + TEXT("_read()")), 22);
 	TestTrue(TEXT("Function aliases are exported"), EvalBool(*this, *Python, Prefix + TEXT("_alias is ") + Prefix + TEXT("_read")));
+	TestEqual(TEXT("Explicit __all__ exports an underscore helper"), EvalInt(*this, *Python, TEXT("_") + Prefix + TEXT("_helper()")), 22);
 	TestTrue(TEXT("The function belongs to the generated module"), EvalBool(*this, *Python,
 		FString::Printf(TEXT("%s_read.__module__ == '%s'"), *Prefix, *NewerModuleName)));
 	TestTrue(TEXT("Module metadata preserves the startup file"), EvalBool(*this, *Python,
@@ -1785,6 +1856,8 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleStartupNamespace(con
 	TestTrue(TEXT("Shared standard imports survive either unload order"), EvalBool(*this, *Python,
 		FString::Printf(TEXT("%s_json is __import__('json') and %s_os is __import__('os')"), *Prefix, *Prefix)));
 	Newer.Unmount();
+	TestEqual(TEXT("Unload preserves the console module name"), Eval(*this, *Python, TEXT("globals().get('__name__')")), ConsoleName);
+	TestEqual(TEXT("Unload preserves the console filename"), Eval(*this, *Python, TEXT("globals().get('__file__')")), ConsoleFile);
 	TestTrue(TEXT("Both generated modules were collected"), EvalBool(*this, *Python,
 		Older.StateEntry(TEXT("module_ref")) + TEXT("() is None and ") + Newer.StateEntry(TEXT("module_ref")) + TEXT("() is None")));
 	TestTrue(TEXT("Both functions were collected"), EvalBool(*this, *Python,
@@ -1793,6 +1866,8 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleStartupNamespace(con
 	TestEqual(TEXT("Newer shutdown can still call its isolated function"), EvalInt(*this, *Python, Newer.StateEntry(TEXT("shutdown_value"))), 22);
 	TestTrue(TEXT("Shutdown callbacks run before module removal"), EvalBool(*this, *Python,
 		Older.StateEntry(TEXT("shutdown_registered")) + TEXT(" and ") + Newer.StateEntry(TEXT("shutdown_registered"))));
+	TestTrue(TEXT("Explicit underscore exports are removed on unload"), EvalBool(*this, *Python,
+		FString::Printf(TEXT("'_%s_helper' not in globals()"), *Prefix)));
 	TestTrue(TEXT("All unchanged startup exports were removed"), EvalBool(*this, *Python,
 		FString::Printf(TEXT("not any(key.startswith('%s') and key not in ('%s_value', '%s_reassigned', '%s_external') for key in globals())"), *Prefix, *Prefix, *Prefix, *Prefix)));
 	TestTrue(TEXT("A pre-existing identical console import survives all exporters"), EvalBool(*this, *Python,

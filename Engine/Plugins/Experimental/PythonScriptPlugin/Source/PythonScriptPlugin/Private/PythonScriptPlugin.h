@@ -383,7 +383,10 @@ private:
 	/** Run init_unreal.py, attributed to the given content module (if any). Returns false if its module could not be prepared. */
 	bool RunStartupScript(const FString& InPythonPath, const FPythonContentModuleInfo* InContentModule);
 
-	/** Execute startup in an importable module and export its non-dunder bindings. Returns false on setup failure; script errors count as attempted startup. */
+	/** Snapshot wildcard-import exports. Requires the GIL; returns null with a Python error if the selection fails. */
+	static FPyObjectPtr SelectContentModuleStartupExports(PyObject* InModule);
+
+	/** Execute startup in an importable module and export its selected bindings. Returns false on setup failure; script errors count as attempted startup. */
 	bool RunContentModuleStartupScript(const FString& InFilename, const FString& InContentModuleName, uint64 InContentModuleGeneration);
 
 	/** Remove only this batch's still-owned console bindings. Must run after callbacks and before module purge. */
