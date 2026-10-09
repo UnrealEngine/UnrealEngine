@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessVisitDeclaration.h"
-#include "NessBuild.h"
 #include "NessDeclare.h"
+#include "NessDeclareMember.h"
 #include "NessInternalMemberUtil.h"
 
 namespace UE::Ness

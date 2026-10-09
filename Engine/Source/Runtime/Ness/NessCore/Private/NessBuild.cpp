@@ -49,19 +49,6 @@ void FScratchAllocator::Reset()
 	LastPage = nullptr;
 }
 
-FMemberType& FMemberDeclaration::EditInnermostType(FScratchAllocator& Scratch)
-{
-	if (NumInnerRanges > 1)
-	{
-		FMemberType* Clone = Scratch.AllocateArray<FMemberType>(NumInnerRanges);
-		FMemory::Memcpy(Clone, NestedRangeTypes, NumInnerRanges * sizeof(FMemberType));
-		NestedRangeTypes = Clone;
-		return Clone[NumInnerRanges - 1];
-	}
-
-	return NumInnerRanges == 0 ? Type : InnerRangeType;
-}
-
 //////////////////////////////////////////////////////////////////////////
 
 FBuiltRange* FBuiltRange::Create(FScratchAllocator& Scratch, uint64 NumItems, SIZE_T ItemSize)
@@ -77,19 +64,6 @@ FBuiltRange* FBuiltRange::Create(FScratchAllocator& Scratch, uint64 NumItems, SI
 	FBuiltRange* Out = Create(Scratch, NumItems, ItemSize);
 	FMemory::Memcpy(Out->Data, Items, NumItems * ItemSize);
 	return Out;
-}
-
-//////////////////////////////////////////////////////////////////////////
-
-FMemberDeclaration MakeNestedRangeDeclaration(FScratchAllocator& Scratch, ESizeType SizeType, FMemberDeclaration InnerRangeMember)
-{
-	check(InnerRangeMember.NumInnerRanges > 0);
-	uint16 NumInnerRanges = IntCastChecked<uint16>(1 + InnerRangeMember.NumInnerRanges);
-	FMemberType* InnerRangeTypes = Scratch.AllocateArray<FMemberType>(NumInnerRanges);
-	InnerRangeTypes[0] = InnerRangeMember.Type;
-	FMemory::Memcpy(&InnerRangeTypes[1], InnerRangeMember.GetInnerRangeTypes().GetData(), InnerRangeMember.NumInnerRanges * sizeof(FMemberType));
-
-	return { FMemberType(SizeType), InnerRangeMember.Type, NumInnerRanges, InnerRangeMember.InnermostId, InnerRangeTypes };
 }
 
 //////////////////////////////////////////////////////////////////////////

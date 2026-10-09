@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessPrint.h"
-#include "NessBuild.h"
+#include "NessDeclareMember.h"
 #include "NessDiff.h"
 #include "NessIndex.h"
 #include "NessMount.h"
