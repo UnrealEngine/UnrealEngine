@@ -78,7 +78,7 @@ namespace verse
 			const IPhysicsProxyBase* Proxy = nullptr;
 			TObjectPtr<verse::component> TargetComponent;
 		};
-		using FTrackedCollisionMap = TMap<mesh_part_handle_data, FTrackedCollision, FDefaultSetAllocator, TMeshPartHandleDataIdentityKeyFuncs<FTrackedCollision>>;
+		using FTrackedCollisionMap = TMap<mesh_hit_data, FTrackedCollision, FDefaultSetAllocator, TMeshHitDataIdentityKeyFuncs<FTrackedCollision>>;
 		FTrackedCollisionMap PreviousCollisions;
 	};
 

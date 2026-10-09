@@ -276,7 +276,7 @@ touch_detector_component<public> := class<final_super>(component, sense_subscrip
                     set WasOpen = true
                     set Parts = Contact.Parts
                 # The seam can re-fire begin for a pair with no intervening end; holding it twice would strand residency open once they separate.
-                if (DetectorPart := Hit.SourceMeshPart.GetMeshPart[], EmitterPart := Hit.TargetMeshPart.GetMeshPart[]):
+                if (DetectorPart := Hit.SourceMeshHit.GetMeshPart[], EmitterPart := Hit.TargetMeshHit.GetMeshPart[]):
                     var Known:logic = false
                     for (P : Parts):
                         if (P.DetectorPart = DetectorPart, P.EmitterPart = EmitterPart):
@@ -303,7 +303,7 @@ touch_detector_component<public> := class<final_super>(component, sense_subscrip
             if (TouchEmitter := FindTouchEmitter[OtherEntity[Hit]], Contact := CurrentTouches[TouchEmitter.Entity]):
                 # An unidentifiable pair empties the set and closes the contact: ending early is better than reporting a touch that has ended, and the next begin reopens it.
                 var Parts:[]touch_part_contact = array{}
-                if (DetectorPart := Hit.SourceMeshPart.GetMeshPart[], EmitterPart := Hit.TargetMeshPart.GetMeshPart[]):
+                if (DetectorPart := Hit.SourceMeshHit.GetMeshPart[], EmitterPart := Hit.TargetMeshHit.GetMeshPart[]):
                     for (P : Contact.Parts):
                         var Ending:logic = false
                         if (P.DetectorPart = DetectorPart, P.EmitterPart = EmitterPart):
@@ -377,4 +377,4 @@ touch_detector_component<public> := class<final_super>(component, sense_subscrip
     # The other party is the Target side: the seam always reports the part we subscribed on as Source,
     # so this needs no self-vs-other test. <decides> because a hit end need not name an accessible entity.
     OtherEntity<private>(Hit:collision_hit)<reads><decides>:entity =
-        Hit.TargetMeshPart.GetEntity[]
+        Hit.TargetMeshHit.GetHitEntity[]

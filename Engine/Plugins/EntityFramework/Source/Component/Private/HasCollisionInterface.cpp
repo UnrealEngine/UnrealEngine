@@ -139,7 +139,7 @@ namespace verse
 		//
 		// NOTE: This section is just inside a lambda rather than a scope so that we can "early exit"
 		// with "return", without creating too many embedded scopes.
-		TMap<mesh_part_handle_data, overlap_hit, FDefaultSetAllocator, TMeshPartHandleDataIdentityKeyFuncs<overlap_hit>> NewOverlaps;
+		TMap<mesh_hit_data, overlap_hit, FDefaultSetAllocator, TMeshHitDataIdentityKeyFuncs<overlap_hit>> NewOverlaps;
 		NewOverlaps.Reserve(OldOverlaps.Num());
 		[&]()
 		{
@@ -272,9 +272,12 @@ namespace verse
 
 					for (const FOverlapResult& ShapeHit : ShapeHits)
 					{
-						// Owner is the source mesh_part. Target data comes back per hit to key the enter/exit diff.
-						TArray<mesh_part_handle_data, TInlineAllocator<2>> HitTargetMeshPartHandleData;
-						TArray<overlap_hit, TInlineAllocator<2>> ShapeOverlapHits = FromFOverlapResult(ShapeHit, MeshComponent, Owner, ComponentToQuery, QueryConverter, &HitTargetMeshPartHandleData);
+						// Owner is passed as the source mesh_part: these overlaps are reported through
+						// the mesh_part's own has_collision event, so the hit's SourceMeshHit should
+						// identify that part. The target mesh data comes back alongside the hits so each
+						// one can be given a stable identity for the entered/exited diff below.
+						TArray<mesh_hit_data, TInlineAllocator<2>> HitTargetMeshHitData;
+						TArray<overlap_hit, TInlineAllocator<2>> ShapeOverlapHits = FromFOverlapResult(ShapeHit, MeshComponent, Owner, ComponentToQuery, QueryConverter, &HitTargetMeshHitData);
 
 						for (int32 HitIndex = 0; HitIndex < ShapeOverlapHits.Num(); ++HitIndex)
 						{
@@ -284,13 +287,13 @@ namespace verse
 								continue;
 							}
 
-							mesh_part_handle_data TargetMeshPartHandleData;
-							if (HitTargetMeshPartHandleData.IsValidIndex(HitIndex))
+							mesh_hit_data TargetMeshHitData;
+							if (HitTargetMeshHitData.IsValidIndex(HitIndex))
 							{
-								TargetMeshPartHandleData = HitTargetMeshPartHandleData[HitIndex];
+								TargetMeshHitData = HitTargetMeshHitData[HitIndex];
 							}
 
-							NewOverlaps.Add(TargetMeshPartHandleData, OverlapHit);
+							NewOverlaps.Add(TargetMeshHitData, OverlapHit);
 						}
 					}
 				}
@@ -309,7 +312,7 @@ namespace verse
 		if (OverlapExitedEvent->HasListeners())
 		{
 			TArray<overlap_hit> EndedOverlaps;
-			for (const TPair<mesh_part_handle_data, overlap_hit>& OldOverlap : OldOverlaps)
+			for (const TPair<mesh_hit_data, overlap_hit>& OldOverlap : OldOverlaps)
 			{
 				if (!NewOverlaps.Contains(OldOverlap.Key))
 				{
@@ -325,7 +328,7 @@ namespace verse
 		if (OverlapEnteredEvent->HasListeners())
 		{
 			TArray<overlap_hit> StartedOverlaps;
-			for (const TPair<mesh_part_handle_data, overlap_hit>& NewOverlap : NewOverlaps)
+			for (const TPair<mesh_hit_data, overlap_hit>& NewOverlap : NewOverlaps)
 			{
 				if (!OldOverlaps.Contains(NewOverlap.Key))
 				{
@@ -732,7 +735,9 @@ namespace verse
 		// Put previous where current is
 		Swap(PrevCollisions, CurrCollisions);
 
-		// Drop signalled hits so their handles aren't held unreported to GC; exits are rebuilt from TargetMeshPartHandleData.
+		// Only the target identity is needed next frame. The hits were signalled above, and holding on
+		// to them would keep the mesh_hit objects they carry alive across frames with nothing
+		// referencing them for GC - exits are rebuilt from TargetMeshHitData instead.
 		for (TPair<TObjectPtr<component>, FCollision>& PrevCollision : PrevCollisions)
 		{
 			for (TPair<TObjectPtr<mesh_part>, FPartCollision>& PrevPartHits : PrevCollision.Value.MeshPartHits)
@@ -827,9 +832,12 @@ namespace verse
 						continue;
 					}
 
-					// Owner is the source mesh_part. One hit per target mesh_part; the target need not be a mesh.
-					TArray<mesh_part_handle_data, TInlineAllocator<2>> HitTargetMeshPartHandleData;
-					TArray<collision_hit, TInlineAllocator<2>> CollisionHits = FromFCollidingData(Hit, bSwapOrder, Owner, &HitTargetMeshPartHandleData);
+					// Owner is the source mesh_part: this collision is reported through that part's
+					// own has_collision event, so SourceMeshHit should identify it. One hit comes back
+					// per target mesh_part that was hit. The other end need not be a mesh - see
+					// MakeMeshHitData - so it is tracked as whatever component it is.
+					TArray<mesh_hit_data, TInlineAllocator<2>> HitTargetMeshHitData;
+					TArray<collision_hit, TInlineAllocator<2>> CollisionHits = FromFCollidingData(Hit, bSwapOrder, Owner, &HitTargetMeshHitData);
 
 					// Tracked only once we know the contact produces something reportable. Adding the
 					// entry first would leave an empty one behind for a contact that can never report,
@@ -844,7 +852,7 @@ namespace verse
 
 					for (int32 HitIndex = 0; HitIndex < CollisionHits.Num(); ++HitIndex)
 					{
-						if (!HitTargetMeshPartHandleData.IsValidIndex(HitIndex))
+						if (!HitTargetMeshHitData.IsValidIndex(HitIndex))
 						{
 							continue;
 						}
@@ -854,11 +862,11 @@ namespace verse
 						// File each hit under the target mesh_part it was built for. Hits whose
 						// target part could not be resolved go under the null key, which is
 						// diffed across frames like any other part.
-						const mesh_part_handle_data& TargetMeshPartHandleData = HitTargetMeshPartHandleData[HitIndex];
-						mesh_part* TargetMeshPartKey = TargetMeshPartHandleData.MeshPart.IsSet() ? TargetMeshPartHandleData.MeshPart.GetValue().Get() : nullptr;
+						const mesh_hit_data& TargetMeshHitData = HitTargetMeshHitData[HitIndex];
+						mesh_part* TargetMeshPartKey = TargetMeshHitData.HitMeshPart.IsSet() ? TargetMeshHitData.HitMeshPart.GetValue().Get() : nullptr;
 
 						FPartCollision& PartCollision = CurrCollision.MeshPartHits.FindOrAdd(TargetMeshPartKey);
-						PartCollision.TargetMeshPartHandleData = TargetMeshPartHandleData;
+						PartCollision.TargetMeshHitData = TargetMeshHitData;
 						PartCollision.Hits.Add(CollisionHit);
 					}
 				}
@@ -903,7 +911,7 @@ namespace verse
 
 		for (const TPair<TObjectPtr<mesh_part>, FPartCollision>& PartHits : Collision.MeshPartHits)
 		{
-			TOptional<collision_hit> ExitHit = MakeCollisionExitHit(SourceComponent, Collision.TargetComponent.Get(), PartHits.Value.TargetMeshPartHandleData, Owner);
+			TOptional<collision_hit> ExitHit = MakeCollisionExitHit(SourceComponent, Collision.TargetComponent.Get(), PartHits.Value.TargetMeshHitData, Owner);
 			if (!ExitHit.IsSet())
 			{
 				continue;
@@ -925,28 +933,33 @@ namespace verse
 		TArray<TObjectPtr<UObject>> ReferencedObjects;
 		ReferencedObjects.Reserve((This->OldOverlaps.Num() + This->CurrCollisions.Num() + This->PrevCollisions.Num()) * 4);
 
-		auto AddMeshPartHandleData = [&ReferencedObjects](const mesh_part_handle_data& MeshPartHandleData)
+		auto AddMeshHitData = [&ReferencedObjects](const mesh_hit_data& MeshHitData)
 		{
-			if (MeshPartHandleData.Entity.IsSet())
+			if (MeshHitData.HitEntity.IsSet())
 			{
-				ReferencedObjects.Add(MeshPartHandleData.Entity.GetValue().Get());
+				ReferencedObjects.Add(MeshHitData.HitEntity.GetValue().Get());
 			}
-			if (MeshPartHandleData.MeshComponent.IsSet())
+			if (MeshHitData.HitMeshComponent.IsSet())
 			{
-				ReferencedObjects.Add(MeshPartHandleData.MeshComponent.GetValue().Get());
+				ReferencedObjects.Add(MeshHitData.HitMeshComponent.GetValue().Get());
 			}
-			if (MeshPartHandleData.MeshPart.IsSet())
+			if (MeshHitData.HitMeshPart.IsSet())
 			{
-				ReferencedObjects.Add(MeshPartHandleData.MeshPart.GetValue().Get());
+				ReferencedObjects.Add(MeshHitData.HitMeshPart.GetValue().Get());
 			}
 		};
 
-		// Retained overlap_hits own handles that exits still read; a reflected property walk reaches their
-		// __VerseOnly_ members. Collisions keep no built hits, so need nothing here.
-		for (TPair<mesh_part_handle_data, overlap_hit>& OldOverlap : This->OldOverlaps)
+		// Overlap exits replay the last known hit, so whole overlap_hit values are retained, and each
+		// owns mesh_hit objects Verse dereferences when the exit is signalled. Reported via a reflected
+		// property walk, which reaches the generated __VerseOnly_ members that direct access cannot -
+		// as rigid_body::AddReferencedObjects already does for its own retained overlap_hits.
+		//
+		// Collisions need no equivalent: they retain only the target identity and rebuild exits, so no
+		// built hit outlives its frame.
+		for (TPair<mesh_hit_data, overlap_hit>& OldOverlap : This->OldOverlaps)
 		{
 			// The key's fields are all directly reachable, so it needs no reflection walk.
-			AddMeshPartHandleData(OldOverlap.Key);
+			AddMeshHitData(OldOverlap.Key);
 
 			Collector.AddPropertyReferences(StaticStruct<verse::overlap_hit>(), &OldOverlap.Value, This);
 		}
@@ -965,7 +978,7 @@ namespace verse
 					{
 						ReferencedObjects.Add(PartHits.Key);
 					}
-					AddMeshPartHandleData(PartHits.Value.TargetMeshPartHandleData);
+					AddMeshHitData(PartHits.Value.TargetMeshHitData);
 				}
 			}
 		}

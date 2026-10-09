@@ -51,25 +51,25 @@ namespace verse
 		// is the IsValidProxy check in DispatchCollisions that retires stale entries.
 		TArray<TObjectPtr<UObject>> ReferencedObjects;
 		ReferencedObjects.Reserve(PreviousCollisions.Num() * 4);
-		for (const TPair<mesh_part_handle_data, FTrackedCollision>& PreviousCollision : PreviousCollisions)
+		for (const TPair<mesh_hit_data, FTrackedCollision>& PreviousCollision : PreviousCollisions)
 		{
 			if (PreviousCollision.Value.TargetComponent != nullptr)
 			{
 				ReferencedObjects.Add(PreviousCollision.Value.TargetComponent);
 			}
 
-			const mesh_part_handle_data& TargetMeshPartHandleData = PreviousCollision.Key;
-			if (TargetMeshPartHandleData.Entity.IsSet())
+			const mesh_hit_data& TargetMeshHitData = PreviousCollision.Key;
+			if (TargetMeshHitData.HitEntity.IsSet())
 			{
-				ReferencedObjects.Add(TargetMeshPartHandleData.Entity.GetValue().Get());
+				ReferencedObjects.Add(TargetMeshHitData.HitEntity.GetValue().Get());
 			}
-			if (TargetMeshPartHandleData.MeshComponent.IsSet())
+			if (TargetMeshHitData.HitMeshComponent.IsSet())
 			{
-				ReferencedObjects.Add(TargetMeshPartHandleData.MeshComponent.GetValue().Get());
+				ReferencedObjects.Add(TargetMeshHitData.HitMeshComponent.GetValue().Get());
 			}
-			if (TargetMeshPartHandleData.MeshPart.IsSet())
+			if (TargetMeshHitData.HitMeshPart.IsSet())
 			{
-				ReferencedObjects.Add(TargetMeshPartHandleData.MeshPart.GetValue().Get());
+				ReferencedObjects.Add(TargetMeshHitData.HitMeshPart.GetValue().Get());
 			}
 		}
 		Collector.AddReferencedObjects(ReferencedObjects);
@@ -144,8 +144,8 @@ namespace verse
 
 			// Source mesh_part is deliberately left unset: these are mesh_component-level collision
 			// events, not mesh_part has_collision callbacks.
-			TArray<mesh_part_handle_data, TInlineAllocator<2>> HitTargetMeshPartHandleData;
-			TArray<collision_hit, TInlineAllocator<2>> ContactHits = FromFCollidingData(Hit, bSwapOrder, nullptr, &HitTargetMeshPartHandleData);
+			TArray<mesh_hit_data, TInlineAllocator<2>> HitTargetMeshHitData;
+			TArray<collision_hit, TInlineAllocator<2>> ContactHits = FromFCollidingData(Hit, bSwapOrder, nullptr, &HitTargetMeshHitData);
 
 			for (int32 HitIndex = 0; HitIndex < ContactHits.Num(); ++HitIndex)
 			{
@@ -153,20 +153,20 @@ namespace verse
 
 				// FromFCollidingData already drops any contact whose source has no entity or whose
 				// target resolves to no component, so only the parallel target data is checked here.
-				if (!HitTargetMeshPartHandleData.IsValidIndex(HitIndex) || (HitTargetComponent == nullptr))
+				if (!HitTargetMeshHitData.IsValidIndex(HitIndex) || (HitTargetComponent == nullptr))
 				{
 					continue;
 				}
 
-				const mesh_part_handle_data& TargetMeshPartHandleData = HitTargetMeshPartHandleData[HitIndex];
+				const mesh_hit_data& TargetMeshHitData = HitTargetMeshHitData[HitIndex];
 
 				// Several contacts can land on the same target mesh_part in one frame; only the first
 				// counts as entering it. Each still reports its own continued hit, since they describe
 				// different contact points.
-				const bool bEnteredEarlierThisFrame = CurrentCollisions.Contains(TargetMeshPartHandleData);
-				CurrentCollisions.Add(TargetMeshPartHandleData, FTrackedCollision{ CurrentProxy, HitTargetComponent });
+				const bool bEnteredEarlierThisFrame = CurrentCollisions.Contains(TargetMeshHitData);
+				CurrentCollisions.Add(TargetMeshHitData, FTrackedCollision{ CurrentProxy, HitTargetComponent });
 
-				if (!bEnteredEarlierThisFrame && !PreviousCollisions.Contains(TargetMeshPartHandleData))
+				if (!bEnteredEarlierThisFrame && !PreviousCollisions.Contains(TargetMeshHitData))
 				{
 					CollisionEnterHits.Add(CollisionHit);
 				}
@@ -192,8 +192,8 @@ namespace verse
 		// this frame it might be sleeping or destroyed - and we can't ask it which it is.
 		// Perhaps the Enter/Stay/Exist info should come from the physics event system
 		// since it had all that information available at some point.
-		TArray<TPair<mesh_part_handle_data, FTrackedCollision>> CollisionExitTargets;
-		for (const TPair<mesh_part_handle_data, FTrackedCollision>& PreviousCollision : PreviousCollisions)
+		TArray<TPair<mesh_hit_data, FTrackedCollision>> CollisionExitTargets;
+		for (const TPair<mesh_hit_data, FTrackedCollision>& PreviousCollision : PreviousCollisions)
 		{
 			if (CurrentCollisions.Contains(PreviousCollision.Key))
 			{
@@ -208,7 +208,8 @@ namespace verse
 			}
 			else
 			{
-				// The target may be destroyed, so the exit is rebuilt from the recorded handle data.
+				// Here the target component might already be destroyed, which is why the exit hit is
+				// rebuilt from the recorded mesh_hit_data rather than by re-reading anything off it.
 				CollisionExitTargets.Add(PreviousCollision);
 			}
 		}
@@ -233,7 +234,7 @@ namespace verse
 		// and the mesh_part-level exit event on has_collision_impl. One is reported per target
 		// mesh_part that stopped touching, pairing with the per-part enters above.
 		TArray<collision_hit> CollisionExitHits;
-		for (const TPair<mesh_part_handle_data, FTrackedCollision>& CollisionExitTarget : CollisionExitTargets)
+		for (const TPair<mesh_hit_data, FTrackedCollision>& CollisionExitTarget : CollisionExitTargets)
 		{
 			TOptional<collision_hit> CollisionExitHit = MakeCollisionExitHit(Component.Get(), CollisionExitTarget.Value.TargetComponent.Get(), CollisionExitTarget.Key);
 			if (!CollisionExitHit.IsSet())
