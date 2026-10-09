@@ -18,9 +18,9 @@ namespace EpicGames.Redis
 	{
 		private readonly Lazy<IConnectionMultiplexer>[] _connections;
 		private readonly int _defaultDatabaseIndex;
-		private readonly object _lockObject = new object();
-		private readonly List<IConnectionMultiplexer> _createdConnections = new List<IConnectionMultiplexer>();
-		private readonly List<Action<IConnectionMultiplexer>> _connectionCallbacks = new List<Action<IConnectionMultiplexer>>();
+		private readonly object _lockObject = new();
+		private readonly List<IConnectionMultiplexer> _createdConnections = new();
+		private readonly List<Action<IConnectionMultiplexer>> _connectionCallbacks = new();
 		private readonly ILogger? _logger;
 
 		/// <summary>
