@@ -9,7 +9,11 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/App.h"
 #include "Misc/EngineVersion.h"
+#include "Misc/Parse.h"
+#include "Engine/NetDriver.h"
+#include "Engine/World.h"
 #include "UObject/CoreNet.h"
+#include "UObject/UObjectIterator.h"
 
 #include "OodleNetworkTrainerCommandlet.h"
 #include "OodleNetworkAnalytics.h"
@@ -173,6 +177,14 @@ TAutoConsoleVariable<FString> CVarOodleServerEnableMode(
 TAutoConsoleVariable<FString> CVarOodleClientEnableMode(
 	TEXT("net.OodleClientEnableMode"), "",
 	TEXT("When to enable compression on the client (overrides the 'ClientEnableMode' .ini setting)."));
+
+static int32 GOodleSelectDictionaryPairs = 1;
+
+static FAutoConsoleVariableRef CVarOodleSelectDictionaryPairs(
+	TEXT("net.OodleNetwork.SelectDictionaryPairs"),
+	GOodleSelectDictionaryPairs,
+	TEXT("Serverside: whether new connections use the dictionary pair that game code or config selects. 0 uses the default pair. ")
+	TEXT("Clients always use the pair that the server's handshake sends."));
 
 
 
@@ -513,8 +525,144 @@ void OodleNetworkHandlerComponent::InitFaultRecovery(UE::Net::FNetConnectionFaul
 	OodleNetworkFaultHandler.InitFaultRecovery(InFaultRecovery);
 }
 
+void OodleNetworkHandlerComponent::NotifyDictionaryIndex(uint8 InDictionaryIndex)
+{
+	if (InDictionaryIndex != DictionaryIndex)
+	{
+		DictionaryIndex = InDictionaryIndex;
+		bDictionaryPairUnavailable = false;
+
+		// Load the new pair now if dictionaries are in use, or with AlwaysEnabled. Otherwise the first compressed packet loads it.
+		// bEnableOodle stays false until Initialize reads the config, so before Initialize this loads nothing, and Initialize loads the pair.
+		const EOodleNetworkEnableMode EnableMode = (Handler->Mode == UE::Handler::Mode::Server ? ServerEnableMode : ClientEnableMode);
+
+		if (bEnableOodle && (bInitializedDictionaries || EnableMode == EOodleNetworkEnableMode::AlwaysEnabled))
+		{
+			FreeDictionary(ServerDictionary);
+			FreeDictionary(ClientDictionary);
+
+			InitializeDictionaries();
+		}
+	}
+}
+
+void OodleNetworkHandlerComponent::InitializeDictionaryPair()
+{
+	// InitializeDictionary is fatal for a missing file, and disables Oodle for a bad file. The other end compresses with the selected pair,
+	// so both cases are handled below instead.
+	const bool bWasOodleEnabled = bEnableOodle;
+	FString ServerDictionaryPath;
+	FString ClientDictionaryPath;
+	IFileManager& FileManager = IFileManager::Get();
+
+	if (GetDictionaryPaths(ServerDictionaryPath, ClientDictionaryPath, false, DictionaryIndex) &&
+		FileManager.FileExists(*ServerDictionaryPath) && FileManager.FileExists(*ClientDictionaryPath))
+	{
+		InitializeDictionary(ServerDictionaryPath, ServerDictionary);
+		InitializeDictionary(ClientDictionaryPath, ClientDictionary);
+	}
+
+	bEnableOodle = bWasOodleEnabled;
+	bInitializedDictionaries = ServerDictionary.IsValid() && ClientDictionary.IsValid();
+
+	if (bInitializedDictionaries)
+	{
+		UE_LOGF(OodleNetworkHandlerComponentLog, Log, "Using Oodle dictionary pair %u.", DictionaryIndex);
+	}
+	else if (Handler->Mode == UE::Handler::Mode::Server)
+	{
+		// The server selected this pair, so its files are part of the server build. With AlwaysEnabled this happens as the connection is
+		// created: a server which closed the connection instead would leave the client retrying the handshake, as it is too early in login
+		// for the client to see the close.
+		LowLevelFatalError(TEXT("Failed to load Oodle dictionary pair %u."), DictionaryIndex);
+	}
+	else
+	{
+		FreeDictionary(ServerDictionary);
+		FreeDictionary(ClientDictionary);
+
+		bDictionaryPairUnavailable = true;
+
+		UE_LOGF(OodleNetworkHandlerComponentLog, Error, "Failed to load Oodle dictionary pair %u. The connection closes at the next received packet.",
+				DictionaryIndex);
+	}
+}
+
+FOodleNetworkSelectDictionaryPair& OodleNetworkHandlerComponent::OnSelectDictionaryPair()
+{
+	static FOodleNetworkSelectDictionaryPair SelectDictionaryPairDelegate;
+
+	return SelectDictionaryPairDelegate;
+}
+
+uint8 OodleNetworkHandlerComponent::GetServerDictionaryIndex(const UWorld* World)
+{
+	FName SelectedPairId = NAME_None;
+	uint8 SelectedIndex = 0;
+
+	if (GOodleSelectDictionaryPairs != 0)
+	{
+		FString PairIdStr;
+
+		if (OnSelectDictionaryPair().IsBound())
+		{
+			SelectedPairId = OnSelectDictionaryPair().Execute(World);
+		}
+
+		if (SelectedPairId.IsNone() && GConfig->GetString(OODLE_INI_SECTION, TEXT("ServerDictionaryPair"), PairIdStr, GEngineIni) && PairIdStr.Len() > 0)
+		{
+			SelectedPairId = FName(*PairIdStr);
+		}
+	}
+
+	// The list order is fixed for a build, so the index is looked up (and a missing Id reported) only when the selected Id changes
+	static FName CachedPairId = NAME_None;
+	static uint8 CachedIndex = 0;
+
+	if (SelectedPairId == CachedPairId)
+	{
+		SelectedIndex = CachedIndex;
+	}
+	else if (!SelectedPairId.IsNone())
+	{
+		TArray<FString> PairEntries;
+
+		GConfig->GetArray(OODLE_INI_SECTION, TEXT("DictionaryPairs"), PairEntries, GEngineIni);
+
+		const int32 EntryIdx = PairEntries.IndexOfByPredicate([SelectedPairId](const FString& CurEntry)
+			{
+				FString PairIdStr;
+
+				return FParse::Value(*CurEntry, TEXT("Id="), PairIdStr) && FName(*PairIdStr) == SelectedPairId;
+			});
+
+		// Index 0 is the default pair, so entry 0 of 'DictionaryPairs' is index 1
+		if (EntryIdx != INDEX_NONE && EntryIdx < MAX_uint8)
+		{
+			SelectedIndex = static_cast<uint8>(EntryIdx + 1);
+		}
+		else
+		{
+			UE_LOGF(OodleNetworkHandlerComponentLog, Warning, "Selected dictionary pair '%ls' is not in the first %u 'DictionaryPairs' entries. Using the default pair.",
+					*SelectedPairId.ToString(), MAX_uint8);
+		}
+	}
+
+	CachedPairId = SelectedPairId;
+	CachedIndex = SelectedIndex;
+
+	return SelectedIndex;
+}
+
 void OodleNetworkHandlerComponent::InitializeDictionaries()
 {
+	if (DictionaryIndex != 0)
+	{
+		InitializeDictionaryPair();
+
+		return;
+	}
+
 	FString ServerDictionaryPath;
 	FString ClientDictionaryPath;
 	bool bGotDictionaryPath = false;
@@ -683,15 +831,30 @@ void OodleNetworkHandlerComponent::FreeDictionary(TSharedPtr<FOodleNetworkDictio
 	}
 }
 
-bool OodleNetworkHandlerComponent::GetDictionaryPaths(FString& OutServerDictionary, FString& OutClientDictionary, bool bFailFatal/*=true*/)
+bool OodleNetworkHandlerComponent::GetDictionaryPaths(FString& OutServerDictionary, FString& OutClientDictionary, bool bFailFatal/*=true*/,
+														uint8 InDictionaryIndex/*=0*/)
 {
 	bool bSuccess = false;
 
 	FString ServerDictionaryPath;
 	FString ClientDictionaryPath;
 
-	bSuccess = GConfig->GetString(OODLE_INI_SECTION, TEXT("ServerDictionary"), ServerDictionaryPath, GEngineIni);
-	bSuccess = bSuccess && GConfig->GetString(OODLE_INI_SECTION, TEXT("ClientDictionary"), ClientDictionaryPath, GEngineIni);
+	if (InDictionaryIndex == 0)
+	{
+		bSuccess = GConfig->GetString(OODLE_INI_SECTION, TEXT("ServerDictionary"), ServerDictionaryPath, GEngineIni);
+		bSuccess = bSuccess && GConfig->GetString(OODLE_INI_SECTION, TEXT("ClientDictionary"), ClientDictionaryPath, GEngineIni);
+	}
+	else
+	{
+		TArray<FString> PairEntries;
+
+		GConfig->GetArray(OODLE_INI_SECTION, TEXT("DictionaryPairs"), PairEntries, GEngineIni);
+
+		const int32 EntryIdx = InDictionaryIndex - 1;
+
+		bSuccess = PairEntries.IsValidIndex(EntryIdx) && FParse::Value(*PairEntries[EntryIdx], TEXT("ServerDictionary="), ServerDictionaryPath) &&
+					FParse::Value(*PairEntries[EntryIdx], TEXT("ClientDictionary="), ClientDictionaryPath);
+	}
 
 	if (bSuccess && (ServerDictionaryPath.Len() <= 0 || ClientDictionaryPath.Len() <= 0))
 	{
@@ -955,6 +1118,17 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 
 	if (bEnableOodle)
 	{
+		// The selected pair failed to load: close at the first packet of any kind. Waiting for a compressed packet would let the
+		// connection run uncompressed, as with WhenCompressedPacketReceived the other end may never compress.
+		if (bDictionaryPairUnavailable)
+		{
+			Packet.SetError();
+			AddToChainResultPtr(Traits.ExtendedError, EOodleNetResult::OodleNoDictionary);
+			AddToChainResultPtr(Traits.ExtendedError, ENetCloseResult::NotRecoverable);
+
+			return;
+		}
+
 		const uint8* PacketData = Packet.GetData();
 		uint32 PacketBytes = Packet.GetNumBytes();
 
@@ -967,6 +1141,15 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 			if (!bInitializedDictionaries && (bIsServer ? ServerEnableMode : ClientEnableMode) == EOodleNetworkEnableMode::WhenCompressedPacketReceived)
 			{
 				RemoteInitializeDictionaries();
+
+				if (bDictionaryPairUnavailable)
+				{
+					Packet.SetError();
+					AddToChainResultPtr(Traits.ExtendedError, EOodleNetResult::OodleNoDictionary);
+					AddToChainResultPtr(Traits.ExtendedError, ENetCloseResult::NotRecoverable);
+
+					return;
+				}
 			}
 
 			FOodleNetworkDictionary* CurDict = (bIsServer ? ClientDictionary.Get() : ServerDictionary.Get());
@@ -1790,10 +1973,37 @@ void FOodleComponentModuleInterface::StartupModule()
 	GOodleSaveDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("Oodle")));
 	GOodleContentDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(*FPaths::ProjectContentDir(), TEXT("Oodle")));
 
+	// Only the game net driver selects a pair. The index is chosen for each handshake, as the server can select its pair after the net driver
+	// is created. Other net drivers (e.g. beacons) use the default pair.
+	NetDriverCreatedHandle = FWorldDelegates::OnNetDriverCreated.AddLambda([](UWorld* World, UNetDriver* NetDriver)
+		{
+			if (NetDriver != nullptr && NetDriver->GetNetDriverDefinition() == NAME_GameNetDriver)
+			{
+				NetDriver->SetDictionaryIndexCallback([WeakNetDriver = TWeakObjectPtr<UNetDriver>(NetDriver)]()
+					{
+						const UNetDriver* CurNetDriver = WeakNetDriver.Get();
+
+						return OodleNetworkHandlerComponent::GetServerDictionaryIndex(CurNetDriver != nullptr ? CurNetDriver->GetWorld() : nullptr);
+					});
+			}
+		});
 }
 
 void FOodleComponentModuleInterface::ShutdownModule()
 {
+	FWorldDelegates::OnNetDriverCreated.Remove(NetDriverCreatedHandle);
+
+	// A net driver which outlives this module must not keep a callback into it
+	if (UObjectInitialized())
+	{
+		for (TObjectIterator<UNetDriver> It; It; ++It)
+		{
+			if (It->GetNetDriverDefinition() == NAME_GameNetDriver)
+			{
+				It->SetDictionaryIndexCallback(nullptr);
+			}
+		}
+	}
 }
 
 IMPLEMENT_MODULE( FOodleComponentModuleInterface, OodleNetworkHandlerComponent );

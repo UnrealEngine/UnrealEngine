@@ -4,6 +4,7 @@
 
 // @todo #JohnB: Separate module-based header code, from other class implementations, so that you can setup the PCH.h file correctly
 
+#include "Delegates/Delegate.h"
 #include "Net/Core/Analytics/NetAnalytics.h"
 #include "UObject/CoreNet.h"
 #include "PacketHandler.h"
@@ -18,6 +19,7 @@
 
 struct FBitWriter;
 struct FOodleNetAnalyticsData;
+class UWorld;
 struct FOutPacketTraits;
 
 DECLARE_LOG_CATEGORY_EXTERN(OodleNetworkHandlerComponentLog, Log, All);
@@ -267,9 +269,23 @@ public:
 
 
 /**
+ * Serverside delegate which lets game code choose the dictionary pair of the server, by Id. Return NAME_None to have no preference.
+ * World is the world of the game net driver which runs the handshake, or nullptr if it has none.
+ */
+DECLARE_DELEGATE_RetVal_OneParam(FName, FOodleNetworkSelectDictionaryPair, const UWorld* /*World*/);
+
+
+/**
  * PacketHandler component for implementing Oodle support.
  *
  * Implementation uses trained/dictionary-based UDP compression.
+ *
+ * Besides the default pair ('ServerDictionary'/'ClientDictionary'), the [OodleNetworkHandlerComponent] .ini section can list more pairs:
+ *	+DictionaryPairs=(Id=MyPair,ServerDictionary=Content/Oodle/MyPair/Output.udic,ClientDictionary=Content/Oodle/MyPair/Input.udic)
+ *
+ * The server selects a pair, and the stateless handshake sends its dictionary index to the client: 0 is the default pair, and N is
+ * entry N of 'DictionaryPairs'. Client and server must have the same list, in the same order. A pair that fails to load is fatal on the server,
+ * and closes the connection on the client.
  */
 class OodleNetworkHandlerComponent : public HandlerComponent
 {
@@ -314,14 +330,29 @@ public:
 	UE_API void FreeDictionary(TSharedPtr<FOodleNetworkDictionary>& InDictionary);
 
 	/**
-	 * Resolves and returns the default dictionary file paths.
+	 * Resolves and returns the dictionary file paths.
 	 *
 	 * @param OutServerDictionary	The server dictionary path
 	 * @param OutClientDictionary	The client dictionary path
 	 * @param bFailFatal			Whether or not failure to set the dictionary paths, should be fatal
+	 * @param InDictionaryIndex		0 for the default pair, or N for entry N of 'DictionaryPairs'
 	 * @return						Whether or not the dictionary paths were successfully set
 	 */
-	UE_API bool GetDictionaryPaths(FString& OutServerDictionary, FString& OutClientDictionary, bool bFailFatal=true);
+	UE_API bool GetDictionaryPaths(FString& OutServerDictionary, FString& OutClientDictionary, bool bFailFatal=true, uint8 InDictionaryIndex=0);
+
+	/**
+	 * Serverside delegate for game code to choose the dictionary pair of the server.
+	 * The 'ServerDictionaryPair' .ini value is used if it returns NAME_None.
+	 */
+	static UE_API FOodleNetworkSelectDictionaryPair& OnSelectDictionaryPair();
+
+	/**
+	 * Serverside: returns the dictionary index of the pair the server selects, or 0 for the default pair.
+	 * The game net driver sends it to each client in the stateless handshake (UNetDriver::SetDictionaryIndexCallback).
+	 *
+	 * @param World		The world of the game net driver, passed to OnSelectDictionaryPair
+	 */
+	static UE_API uint8 GetServerDictionaryIndex(const UWorld* World);
 
 #if !UE_BUILD_SHIPPING || OODLE_DEV_SHIPPING
 	/**
@@ -356,6 +387,9 @@ public:
 
 	UE_API virtual void Initialize() override;
 	UE_API virtual void InitFaultRecovery(UE::Net::FNetConnectionFaultRecoveryBase* InFaultRecovery) override;
+
+	/** Selects the dictionary pair which both ends use, and replaces dictionaries which are already loaded */
+	UE_API virtual void NotifyDictionaryIndex(uint8 InDictionaryIndex) override;
 	UE_API virtual bool IsValid() const override;
 	UE_API virtual void Incoming(FIncomingPacketRef PacketRef) override;
 	UE_API virtual void Outgoing(FBitWriter& Packet, FOutPacketTraits& Traits) override;
@@ -411,8 +445,17 @@ public:
 
 
 private:
+	/** Initializes the dictionaries of the selected 'DictionaryPairs' entry. A failure is fatal on the server, and sets bDictionaryPairUnavailable on the client. */
+	void InitializeDictionaryPair();
+
 	/** Fault handler for Oodle-Network-specific errors, that may trigger NetConnection Close */
 	FOodleNetworkFaultHandler OodleNetworkFaultHandler;
+
+	/** The dictionary pair this connection uses: 0 for the default pair, or N for entry N of 'DictionaryPairs' */
+	uint8 DictionaryIndex = 0;
+
+	/** Clientside: the selected pair failed to load. The connection fails closed: Incoming rejects the next packet of any kind. */
+	bool bDictionaryPairUnavailable = false;
 };
 
 
@@ -422,6 +465,8 @@ private:
 class FOodleComponentModuleInterface : public FPacketHandlerComponentModuleInterface
 {
 private:
+	/** Sets the dictionary index callback of each new game net driver */
+	FDelegateHandle NetDriverCreatedHandle;
 
 public:
 	FOodleComponentModuleInterface()
