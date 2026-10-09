@@ -150,11 +150,8 @@ FAsyncCardRepresentationTask* BeginCacheMeshCardRepresentationInternal(
 
 void AppendDistanceFieldConstantsToClassSchema(FAppendToClassSchemaContext& Context)
 {
-	IConsoleManager& CM = IConsoleManager::Get();
-	const int32 PerMeshMax
-		= CM.FindTConsoleVariableDataInt(TEXT("r.DistanceFields.MaxPerMeshResolution"))->GetValueOnAnyThread();
-	const float VoxelDensity
-		= CM.FindTConsoleVariableDataFloat(TEXT("r.DistanceFields.DefaultVoxelDensity"))->GetValueOnAnyThread();
+	const int32 PerMeshMax = CVarDistFieldRes.GetValueOnAnyThread();
+	const float VoxelDensity = CVarDistFieldResScale.GetValueOnAnyThread();
 	FStringView VersionString(DISTANCEFIELD_DERIVEDDATA_VER);
 
 	Context.Update(&PerMeshMax, sizeof(PerMeshMax));
