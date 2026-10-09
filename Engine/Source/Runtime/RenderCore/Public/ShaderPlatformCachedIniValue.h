@@ -7,6 +7,9 @@
 #include "RHIShaderPlatform.h"
 #include "RHIStrings.h"
 
+#include <atomic>
+#include <type_traits>
+
 RENDERCORE_API EShaderPlatform GetEditorShaderPlatform(EShaderPlatform ShaderPlatform);
 
 template<typename Type>
@@ -53,6 +56,23 @@ struct FShaderPlatformCachedIniValue
 		}
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
+		// Read generation before resolving, so a clear racing with this call leaves the slot stale rather than wrongly current.
+		const uint32 Generation = ConsoleVariablePlatformMapping::GetOtherPlatformCVarGeneration();
+		std::atomic<uint64>* CacheSlot = nullptr;
+		if constexpr (bCacheOtherPlatformValues)
+		{
+			if (ActualShaderPlatform < SP_NumPlatforms)
+			{
+				CacheSlot = &OtherPlatformValues[ActualShaderPlatform];
+				// An all-zero entry is empty, which keeps an untouched slot a miss even if the generation ever wraps to zero.
+				const uint64 Packed = CacheSlot->load(std::memory_order_acquire);
+				if (Packed != 0 && uint32(Packed >> 32) == Generation)
+				{
+					return UnpackOtherPlatformValue(Packed);
+				}
+			}
+		}
+
 		// create a dummy cvar if needed
 		if (CVar == nullptr)
 		{
@@ -66,10 +86,16 @@ struct FShaderPlatformCachedIniValue
 		if (OtherPlatformVar.IsValid())
 		{
 			OtherPlatformVar->GetValue(Value);
+
+			if (CacheSlot)
+			{
+				CacheSlot->store(PackOtherPlatformValue(Generation, Value), std::memory_order_release);
+			}
 		}
 		else
 		{
-			// get this platform's value, even tho it could be wrong
+			// Get this platform's value, even tho it could be wrong. 
+			// Not cached because host CVar changes do not bump the generation.
 			CVar->GetValue(Value);
 		}
 #else
@@ -79,6 +105,36 @@ struct FShaderPlatformCachedIniValue
 	}
 
 private:
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	// Generation and value share one atomic word, so a reader never pairs one writer's value with another's generation.
+	static constexpr bool bCacheOtherPlatformValues = std::is_trivially_copyable_v<Type> && sizeof(Type) <= sizeof(uint32);
+
+	static uint64 PackOtherPlatformValue(uint32 Generation, const Type& Value)
+	{
+		uint32 Bits = 0;
+		if constexpr (bCacheOtherPlatformValues)
+		{
+			FMemory::Memcpy(&Bits, &Value, sizeof(Type));
+		}
+		return (uint64(Generation) << 32) | Bits;
+	}
+
+	static Type UnpackOtherPlatformValue(uint64 Packed)
+	{
+		Type Value{};
+		if constexpr (bCacheOtherPlatformValues)
+		{
+			const uint32 Bits = uint32(Packed);
+			FMemory::Memcpy(&Value, &Bits, sizeof(Type));
+		}
+		return Value;
+	}
+
+	// One packed generation and value per shader platform, zero-initialized.Types that cannot be cached carry no storage.
+	struct FNoOtherPlatformValues {};
+	std::conditional_t<bCacheOtherPlatformValues, std::atomic<uint64>[SP_NumPlatforms], FNoOtherPlatformValues> OtherPlatformValues = {};
+#endif
+
 	FString CVarName;
 	IConsoleVariable* CVar;
 };

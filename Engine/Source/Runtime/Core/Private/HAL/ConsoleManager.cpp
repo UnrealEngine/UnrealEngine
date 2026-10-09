@@ -19,6 +19,7 @@ ConsoleManager.cpp: console command handling
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
 
+#include <atomic>
 #include <clocale>
 
 DEFINE_LOG_CATEGORY(LogConsoleResponse);
@@ -1002,6 +1003,17 @@ public:
 };
 
 
+#if ALLOW_OTHER_PLATFORM_CONFIG
+// Starts at 1 so a zero generation can mean "nothing cached". 
+// A wrapped zero is still safe, callers treat an all-zero cache entry as empty.
+static std::atomic<uint32> GOtherPlatformCVarGeneration{ 1 };
+
+static void BumpOtherPlatformCVarGeneration()
+{
+	GOtherPlatformCVarGeneration.fetch_add(1, std::memory_order_acq_rel);
+}
+#endif
+
 // an intermediate class between specific typed CVars and FConsoleVariableBase to handle history and (in some configurations)
 // cached values of the CVar on other platforms/device profiles. It is expected that all CVar classes extend from this (if not
 // you will get abtract class compilation errors). We need the store type T, so we cannot put this up into FConsoleVariableBase
@@ -1466,13 +1478,21 @@ public:
 	{
 		return ParentVariable;
 	}
+
+	// Called by FindOrCreateTypedPlatformCVar on the copies it creates, so changes to them invalidate cached other-platform values.
+	void MarkAsOtherPlatformCopy()
+	{
+		bIsOtherPlatformCopy = true;
+	}
 #endif
 
 private: // ----------------------------------------------------
 
 	TConsoleVariableData<T> Data;
 #if ALLOW_OTHER_PLATFORM_CONFIG
+	// Ranged cvars also have a parent, so ParentVariable alone does not identify a copy.
 	IConsoleVariable* ParentVariable;
+	bool bIsOtherPlatformCopy = false;
 #endif
 
 	const T &Value() const
@@ -1491,6 +1511,15 @@ private: // ----------------------------------------------------
 	{
 		// propagate from main thread to render thread
 		OnCVarChange(Data.ShadowedValue[1], Data.ShadowedValue[0], Flags, SetBy);
+#if ALLOW_OTHER_PLATFORM_CONFIG
+		// Threads other than the game thread read ShadowedValue[1], which OnCVarChange has just written synchronously because copies are not render thread safe. 
+		// The bump's release pairs with the reader's acquire, so a reader that sees the new generation also sees the new value,
+		// and it runs before the broadcast so listeners do too.
+		if (bIsOtherPlatformCopy)
+		{
+			BumpOtherPlatformCVarGeneration();
+		}
+#endif
 		FConsoleVariableBase::OnChanged(SetBy, bForce);
 	}
 };
@@ -1695,7 +1724,9 @@ FConsoleVariable<T>* FindOrCreateTypedPlatformCVar(FConsoleVariableExtendedData<
 	TSharedPtr<IConsoleVariable> PlatformCVar = CVar->PlatformValues.FindRef(PlatformKey);
 	if (!PlatformCVar.IsValid())
 	{
-		FConsoleVariable<T>* NewPlatformCVar = new FConsoleVariable(CVar->GetDefaultTypedValue(), TEXT("Platform CVar copy"), (EConsoleVariableFlags)(CVar->GetFlags() & ~ECVF_SetByMask), CVar);
+		// Not render thread safe, so a change reaches every thread before OnChanged bumps the other-platform generation.
+		FConsoleVariable<T>* NewPlatformCVar = new FConsoleVariable(CVar->GetDefaultTypedValue(), TEXT("Platform CVar copy"), (EConsoleVariableFlags)(CVar->GetFlags() & ~(ECVF_SetByMask | ECVF_RenderThreadSafe)), CVar);
+		NewPlatformCVar->MarkAsOtherPlatformCopy();
 		PlatformCVar = TSharedPtr<IConsoleVariable>(NewPlatformCVar);
 		
 		// cache it
@@ -1797,13 +1828,21 @@ void FConsoleVariableExtendedData<T>::ClearPlatformVariables(FName PlatformName)
 {
 	FRWScopeLock Lock(PlatformValuesLock, SLT_Write);
 
+	int32 NumRemoved = 0;
 	if (PlatformName == NAME_None)
 	{
+		NumRemoved = PlatformValues.Num();
 		PlatformValues.Empty();
 	}
 	else
 	{
-		PlatformValues.Remove(PlatformName);
+		NumRemoved = PlatformValues.Remove(PlatformName);
+	}
+
+	// Cached other-platform values only ever come from a copy, so removing none leaves nothing to invalidate.
+	if (NumRemoved > 0)
+	{
+		BumpOtherPlatformCVarGeneration();
 	}
 }
 
@@ -3856,6 +3895,11 @@ void FConsoleManager::StompPlatformCVars(FName PlatformName, const FString& Devi
 	}
 }
 
+uint32 ConsoleVariablePlatformMapping::GetOtherPlatformCVarGeneration()
+{
+	return GOtherPlatformCVarGeneration.load(std::memory_order_acquire);
+}
+
 void FConsoleManager::ClearAllPlatformCVars(FName PlatformName, const FString& DeviceProfileName)
 {
 	FName PlatformKey = MakePlatformKey(PlatformName, DeviceProfileName);
@@ -5728,6 +5772,9 @@ namespace ConsoleVariablePlatformMapping
 			*ShaderPlatformToPlatformMap.FindRef(ShaderPlatform).ToString(), ShaderPlatform, *PlatformName.ToString());
 
 		ShaderPlatformToPlatformMap.Add(ShaderPlatform, PlatformName);
+#if ALLOW_OTHER_PLATFORM_CONFIG
+		BumpOtherPlatformCVarGeneration();
+#endif
 	}
 
 	void RegisterPlatformToDeviceProfileMapping(FName PlatformName, FName DeviceProfileName)
@@ -5737,6 +5784,9 @@ namespace ConsoleVariablePlatformMapping
 			*PlatformToDeviceProfileMap.FindRef(PlatformName).ToString(), *PlatformName.ToString(), *DeviceProfileName.ToString());
 
 		PlatformToDeviceProfileMap.Add(PlatformName, DeviceProfileName);
+#if ALLOW_OTHER_PLATFORM_CONFIG
+		BumpOtherPlatformCVarGeneration();
+#endif
 	}
 
 	FName GetShaderPlatformToPlatformMapping(int ShaderPlatform)

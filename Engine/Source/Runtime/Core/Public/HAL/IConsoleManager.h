@@ -234,6 +234,12 @@ namespace ConsoleVariablePlatformMapping
 	// Receives the mapping previously set with RegisterPlatformToDeviceProfileMapping
 	// Returns NAME_None if no mapping exists
 	CORE_API FName GetPlatformToDeviceProfileMapping(FName PlatformName);
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	// Changes whenever what IConsoleVariable::GetPlatformValueVariable resolves to can change.
+	// Lets callers cache resolved values without taking the console manager's locks.
+	CORE_API uint32 GetOtherPlatformCVarGeneration();
+#endif
 }
 
 class IConsoleVariable;
