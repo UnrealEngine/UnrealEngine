@@ -79,12 +79,9 @@ class FPackageReferencersHelper
 		{
 			if (Pair.Key && Pair.Value)
 			{
-				TWeakObjectPtr<UObject> OldObject = MakeWeakObjectPtr<UObject>(Pair.Key);
-				TWeakObjectPtr<UObject> NewObject = MakeWeakObjectPtr<UObject>(Pair.Value);
-				if (PotentialReferencerObjects.Contains(OldObject))
+				if (PotentialReferencerObjects.Remove(MakeWeakObjectPtr<UObject>(Pair.Key)) > 0)
 				{
-					PotentialReferencerObjects.Add(NewObject);
-					PotentialReferencerObjects.Remove(OldObject);
+					PotentialReferencerObjects.Add(MakeWeakObjectPtr<UObject>(Pair.Value));
 				}
 			}
 		}
