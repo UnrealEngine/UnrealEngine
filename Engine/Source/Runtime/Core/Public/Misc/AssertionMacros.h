@@ -2,12 +2,15 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
 #include "CoreTypes.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PreprocessorHelpers.h"
 #include "Misc/VarArgs.h"
 #include "String/FormatStringSan.h"
+// IWYU pragma: end_exports
+
 #include "Templates/EnableIf.h"
 #include "Templates/FunctionFwd.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
