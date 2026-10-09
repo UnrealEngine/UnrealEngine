@@ -125,12 +125,12 @@ void FShaderStatsReporter::LogStats()
 	
 	AggregateStats(LocalStats);
 
-	static uint32 PreviousTotalShadersCompiled = 0;
-	const uint32 CurrentTotalShadersCompiled = LocalStats.GetTotalShadersCompiled();
-	if (CurrentTotalShadersCompiled > PreviousTotalShadersCompiled)
+	static uint64 PreviousTotalActivityCount = 0;
+	const uint64 CurrentTotalActivityCount = LocalStats.GetTotalActivityCount();
+	if (CurrentTotalActivityCount > PreviousTotalActivityCount)
 	{
 		LocalStats.WriteStatSummary();
-		PreviousTotalShadersCompiled = CurrentTotalShadersCompiled;
+		PreviousTotalActivityCount = CurrentTotalActivityCount;
 	}
 }
 

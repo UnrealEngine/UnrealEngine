@@ -873,6 +873,9 @@ public:
 	ENGINE_API void WriteStatSummary();
 	ENGINE_API uint32 GetTotalShadersCompiled();
 
+	/** Grows whenever WriteStatSummary has something new to report. */
+	ENGINE_API uint64 GetTotalActivityCount();
+
 	ENGINE_API void Aggregate(FShaderCompilerStats& Other);
 	ENGINE_API void WriteToCompactBinary(FCbWriter& Writer);
 	ENGINE_API void ReadFromCompactBinary(FCbObjectView& Reader);

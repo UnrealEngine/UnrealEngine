@@ -258,12 +258,13 @@ static void DumpShaderWorkerDiagnosticsToCSVFile(const TCHAR* Filename, const TA
 
 void FShaderCompilerStats::WriteStatSummary()
 {
-	const uint32 TotalCompiled = GetTotalShadersCompiled();
-	if (TotalCompiled == 0)
+	if (GetTotalActivityCount() == 0)
 	{
-		// early out if we haven't done anything yet
+		// early out if we haven't done anything yet, a warm cache compiles nothing but still has cache and translation stats
 		return;
 	}
+
+	const uint32 TotalCompiled = GetTotalShadersCompiled();
 
 	UE_LOGF(LogShaderCompilers, Display, "================================================");
 
@@ -447,7 +448,7 @@ void FShaderCompilerStats::WriteStatSummary()
 			const FShaderTimings& Timings = Iter.Value();
 
 			UE_LOGF(LogShaderCompilers, Display, "%60ls - %.2f%% of total time (compiled %4d times, average %4.2f sec, max %4.2f sec, min %4.2f sec)", 
-				*Iter.Key(), 100.0 * Timings.TotalCompileTime / TotalThreadTimeForAllShaders, Timings.NumCompiled, Timings.AverageCompileTime, Timings.MaxCompileTime, Timings.MinCompileTime);
+				*Iter.Key(), TotalThreadTimeForAllShaders > 0.0 ? 100.0 * Timings.TotalCompileTime / TotalThreadTimeForAllShaders : 0.0, Timings.NumCompiled, Timings.AverageCompileTime, Timings.MaxCompileTime, Timings.MinCompileTime);
 			if (++Idx >= MaxShadersToPrint)
 			{
 				break;
@@ -558,6 +559,12 @@ uint32 FShaderCompilerStats::GetTotalShadersCompiled()
 {
 	FScopeLock Lock(&CompileStatsLock.Get());
 	return (uint32)FMath::Max(0ll, Counters.JobsCompleted);
+}
+
+uint64 FShaderCompilerStats::GetTotalActivityCount()
+{
+	FScopeLock Lock(&CompileStatsLock.Get());
+	return (uint64)FMath::Max<int64>(0, Counters.JobsCompleted) + Counters.TotalCacheSearchAttempts + (uint64)FMath::Max<int64>(0, MaterialCounters.MaterialTranslateCalls);
 }
 
 static void AddToInterval(TArray<TInterval<double>>& Accumulator, const TInterval<double>& NewInterval)
