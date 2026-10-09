@@ -5,9 +5,13 @@ using { /Verse.org/SceneGraph }
 using { /Verse.org/SpatialMath }
 using { /Verse.org/Simulation }
 
+# The sight sense is the native subsystem that performs the cone and line-of-sight tests.
+# Emitters (things that can be seen) and detectors (things that can see) register with it.
+# Active means an emitter has come into sight and Inactive means it has gone out of sight.
+
 @doc("Sight perception data.")
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 sight_data<public> := class<castable>:
     @doc("Perceived clarity of the entity from `0.0` (invisible) to `1.0` (fully clear).")
     Clarity<public>:float = 1.0
@@ -18,7 +22,7 @@ sight_data<public> := class<castable>:
 
 @doc("Perception event for Sight.")
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 sight_detection_event<public> := class(sense_detection_event):
     @doc("The `sight_emitter_component` that produced this detection.")
     Emitter<public>:sight_emitter_component
@@ -33,19 +37,20 @@ sight_detection_event<public> := class(sense_detection_event):
 
 @doc("Predicate invoked per sight_detection_event. The event is delivered to the subscriber only when the filter succeeds.")
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 sight_filter<public> := type{_(:sight_detection_event)<decides><reads>:void}
 
-# One receiver's subscription, plus the record of what it has been told.
+# One receiver's subscription to sight events, plus a record of which emitters it has already been told about.
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 sight_subscription<internal> := class(sense_subscription(sight_filter)):
-    # Emitters this subscription has been told Active and not yet Inactive.
+    # Emitters this subscription has been sent an Active event for but not yet an Inactive event,
+    # i.e. the ones it currently believes are in sight.
     var Delivered<internal>:[sight_emitter_component]logic = map{}
 
 @doc("Marks an entity as something that can be seen.")
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 sight_emitter_component<native><public> := class<final_super>(component):
     @doc("Points on the entity whose visibility determines the entity's visibility.\n{
         }The entity is perceived while any of these points are visible and its transform is inside the detector's cone.\n{
@@ -55,56 +60,57 @@ sight_emitter_component<native><public> := class<final_super>(component):
     @doc("Whether this emitter is currently perceivable by sight detectors. Set to false to suppress passive detection.")
     var PassiveEmissionEnabled<public><getter(GetPassiveEmissionEnabled)><setter(SetPassiveEmissionEnabled)>:logic = external{}
 
-    # Backing store for PassiveEmissionEnabled. The accessors above are its only writers.
+    # Stores the value of PassiveEmissionEnabled. Only the getter and setter above should touch it.
     var PassiveEmissionEnabledInternal<private><native>:logic = true
 
-    # Backing read for PassiveEmissionEnabled.
     GetPassiveEmissionEnabled<private>(:accessor)<transacts>:logic =
         PassiveEmissionEnabledInternal
 
-    # Backing write for PassiveEmissionEnabled. Enrolment follows the flag, so a suppressed emitter leaves the sense's target set.
+    # Turning emission off unregisters this emitter so detectors stop seeing it; turning it on registers it again.
     SetPassiveEmissionEnabled<private>(:accessor, NewValue:logic)<transacts>:void =
         set PassiveEmissionEnabledInternal = NewValue
-        # Only while in the scene. OnBeginSimulation reads the stored flag on entry.
+        # Only change registration while in the scene. OnBeginSimulation reads the stored flag when the emitter enters.
         if (Simulating?):
             if (NewValue?):
                 EnsureRegistered()
             else:
                 ReleaseRegistration()
 
-    # Whether this emitter is between begin- and end-simulation. Gates enrolment from the setter.
+    # True between OnBeginSimulation and OnEndSimulation. The setter only registers the emitter while this is true.
     var Simulating<private>:logic = false
 
-    # Unenrols this emitter from the sight sense. Held only while enrolled.
+    # Handle that unregisters this emitter from the sight sense. Only set while the emitter is registered.
     var Registration<private>:?cancelable = false
-    # Guards re-entry into EnsureRegistered, which Subscribe and the passive-emission setter both reach.
+    # True once registered, so repeated calls to EnsureRegistered (from OnBeginSimulation and the setter) do nothing.
     var Registered<private>:logic = false
 
-    # Enrols the emitter unless emission is suppressed.
+    # Registers the emitter with the sight sense, unless passive emission is switched off.
     OnBeginSimulation<override>():void =
         (super:)OnBeginSimulation()
         set Simulating = true
         if (PassiveEmissionEnabledInternal?):
             EnsureRegistered()
 
-    # Leave no registration behind: the instance is reused if its entity re-enters the scene.
+    # The component instance is reused if its entity re-enters the scene, so unregister here to avoid leaving a
+    # stale registration. OnBeginSimulation registers again on re-entry.
     OnEndSimulation<override>():void =
         set Simulating = false
         ReleaseRegistration()
         (super:)OnEndSimulation()
 
-    # Whether this emitter enrols itself as a target. A stand-in for an actor, which the sense already tracks, says no.
+    # Whether this emitter registers itself as a target with the sight sense.
+    # actor_sight_emitter_component returns false, because the sight sense already tracks the actor itself.
     ParticipatesInSense<internal>()<transacts>:logic = true
 
-    # Enrol with the sight sense if not already enrolled. Idempotent.
+    # Registers with the sight sense if not already registered, so it is safe to call repeatedly.
     EnsureRegistered<private>()<transacts>:void =
         if (not Registered?, ParticipatesInSense()?):
-            # Latch only on an enrolment that took; the native side drops the call when this world has no sense.
+            # Only mark as registered if registration succeeded. The native side ignores the call when this world has no sight sense.
             if (Reg := RegisterEmitter()?):
                 set Registration = option{Reg}
                 set Registered = true
 
-    # Withdraw from the sight sense; detectors seeing this emitter are told the detection ended.
+    # Unregisters this emitter from the sight sense. Detectors that can currently see it are told the detection has ended.
     ReleaseRegistration<private>()<transacts>:void =
         if (Reg := Registration?):
             Reg.Cancel()
@@ -123,21 +129,24 @@ sight_emitter_component<native><public> := class<final_super>(component):
             Position         := GetRepresentedEntity().GetGlobalTransform().Translation
             DetectorPosition := DetectorPosition
 
-    # VisibilityPoints, or the documented default when it is empty. Resolved on every read.
+    # Returns VisibilityPoints, or the documented default (one point at the entity's transform) when it is empty.
+    # Evaluated on every call rather than stored.
     ResolvedVisibilityPoints<private>()<transacts>:[]origin =
         if (VisibilityPoints.Length = 0):
             array{entity_origin{Entity := Entity}}
         else:
             VisibilityPoints
 
-    # Resolve every visibility point to world space for the native trace. Never cached: an origin can follow a moving socket.
+    # Converts every visibility point to a world-space position for the native trace.
+    # The result is never cached, because an origin can follow a moving socket.
     GetVisibilityPositions<internal><native_callable>()<transacts>:[]vector3 =
         for (Point : ResolvedVisibilityPoints()):
             Point.GetTransform().Translation
 
-    # Resolve one point for a chained trace. False if Index is out of range, as when points are re-authored mid-query.
+    # Converts one visibility point to a world-space position, for tracing one point at a time.
+    # Returns false if Index is out of range, which can happen if the points are changed in the middle of a query.
     GetVisibilityPositionAt<internal><native_callable>(Index:int)<transacts>:?vector3 =
-        # Indexes the authored list directly, so a chain step does not build the fallback array.
+        # Reads the authored list directly, so each step avoids building the default array.
         if (Point := VisibilityPoints[Index]):
             option{Point.GetTransform().Translation}
         else if (VisibilityPoints.Length = 0, Index = 0):
@@ -145,7 +154,8 @@ sight_emitter_component<native><public> := class<final_super>(component):
         else:
             false
 
-    # Enrols this emitter with the sight sense; cancel the result to unenrol. False if the sense refused.
+    # Registers this emitter with the sight sense. Cancel the returned handle to unregister it.
+    # Returns false if the sense refused the registration.
     RegisterEmitter<internal>()<transacts>:?cancelable =
         if (RegisterSightEmitter(Self)?):
             option{sight_emitter_registration{Emitter := Self}}
@@ -157,16 +167,16 @@ sight_emitter_component<native><public> := class<final_super>(component):
     }surfaced. Attached to the actor's interop entity, so `GetRepresentedEntity` already resolves to the\n{
     }right subject and `Position` already tracks the actor.")
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 actor_sight_emitter_component<epic_internal><native> := class<final_super>(sight_emitter_component):
 
-    # A stand-in is tracked by the sense through its actor, so it does not enrol.
+    # The sight sense already tracks the actor itself, so this emitter does not register.
     ParticipatesInSense<override>()<transacts>:logic = false
 
 @doc("Marks an entity as something that can see.\n{
     }HalfAngle, Range, and NearClipRadius together define the sight cone, aligned along the entity's Forward axis.")
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 sight_detector_component<native><public> := class<final_super>(component, sense_subscription_host):
 
     @doc("Cone half-angle in radians. Clamped between `0.0` and `pi/2`.")
@@ -191,33 +201,35 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
 
     # Receivers of this detector's events, each with its own filter and delivery record.
     var Subscriptions<private>:[]sight_subscription = array{}
-    # Monotonic source for sense_subscription.Id.
+    # Counter used to give each subscription a unique sense_subscription.Id.
     var NextSubscriptionId<private>:int = 0
-    # Sight data for each emitter currently sighted, as of its latest query. Keyed on the emitter, not on what it represents.
+    # The latest sight_data for each emitter currently in sight, as of its most recent query.
+    # Keyed by emitter rather than by the entity it represents.
     var CurrentSightings<private>:[sight_emitter_component]sight_data = map{}
-    # Withdraws this detector from the sight sense. Held only while it has at least one subscriber.
+    # Handle that unregisters this detector from the sight sense. Only set while it has at least one subscriber.
     var Registration<private>:?cancelable = false
-    # Guards re-entry into EnsureRegistered, which every Subscribe reaches.
+    # True once registered, so repeated calls to EnsureRegistered (one per Subscribe) do nothing.
     var Registered<private>:logic = false
-    # Whether this detector is between begin- and end-simulation. Gates enrolment from Subscribe.
+    # True between OnBeginSimulation and OnEndSimulation. Subscribe only registers the detector while this is true.
     var Simulating<private>:logic = false
-    # OnSightChange queues events; OnSimulate delivers them.
+    # Events waiting for delivery. They are added as detections change, and OnSimulate delivers them.
     Queue<private>:sense_dispatch_queue = sense_dispatch_queue{}
 
-    # Enrols again on re-entry if subscriptions survived the scene exit.
+    # If subscriptions survived the entity leaving the scene, register this detector again on re-entry.
     OnBeginSimulation<override>():void =
         (super:)OnBeginSimulation()
         set Simulating = true
         if (Subscriptions.Length > 0):
             EnsureRegistered()
 
-    # Delivers the queued events.
+    # Waits for queued events and delivers them.
     OnSimulate<override>()<suspends>:void =
         loop:
             Queue.WaitForWork()
             Queue.Drain()
 
-    # Leave no registration, pending work or delivery record: the instance is reused if its entity returns.
+    # The component instance is reused if its entity re-enters the scene, so clear the registration,
+    # pending events and delivery records here.
     OnEndSimulation<override>():void =
         set Simulating = false
         if (Reg := Registration?):
@@ -239,23 +251,26 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
         Sub := sight_subscription{Id := NextSubscriptionId, Receiver := Receiver, Filter := Filter}
         set NextSubscriptionId = NextSubscriptionId + 1
         set Subscriptions = Subscriptions + array{Sub}
-        # The first subscriber is what puts this detector in front of the sense, but only while in the scene.
+        # The first subscriber registers this detector with the sight sense, but only while it is in the scene.
         if (Simulating?):
             EnsureRegistered()
-        # Replays live sightings, so a subscriber joining mid-sighting sees the Active. Empty for the first.
+        # Replay the current sightings so a subscriber that joins mid-sighting still receives the Active.
+        # This does nothing for the first subscriber, as nothing is in sight yet.
         for (SightedEmitter -> Data : CurrentSightings):
             EnqueueEventTo(Sub, SightedEmitter, sense_detection_state.Active, Data)
         sense_cancelable{Host := Self, Id := Sub.Id}
 
-    # Enrol with the sight sense if not already enrolled. Idempotent.
+    # Registers with the sight sense if not already registered, so it is safe to call repeatedly.
     EnsureRegistered<private>()<transacts>:void =
         if (not Registered?):
-            # Latch only on an enrolment that took, or a detector that failed to enrol stays deaf; nothing retries.
+            # Only mark as registered if registration succeeded. Otherwise a failed attempt would be treated as
+            # done and the detector would never see anything, because nothing retries.
             if (Reg := RegisterDetector()?):
                 set Registration = option{Reg}
                 set Registered = true
 
-    # Withdraw once the last subscription has gone; the cached sightings go too, as a retained one could never be closed.
+    # Unregisters from the sight sense once the last subscription is gone.
+    # The cached sightings are discarded too, because a sighting kept after this could never be closed.
     ReleaseRegistrationIfUnused<private>()<transacts>:void =
         if (Subscriptions.Length = 0, Reg := Registration?):
             Reg.Cancel()
@@ -268,20 +283,22 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
     GetCurrentSightData<public>(Emitter:sight_emitter_component)<decides><transacts>:sight_data =
         CurrentSightings[Emitter]
 
-    # Native callback: does any subscriber's filter accept Emitter right now?
+    # Called from native code. Returns whether any subscriber's filter currently accepts Emitter.
     AnySubscriberAccepts<internal><native_callable>(Emitter:sight_emitter_component, DetectorPosition:vector3)<transacts>:logic =
         var Accepts:logic = false
         if (SightEmitter := sight_emitter_component[Emitter]):
-            # Asked every query, so this is where a verdict that changed for one subscriber alone is seen.
+            # Called on every query, so each subscriber's filter is re-evaluated every time.
+            # A filter can change its answer without any sight transition.
             set Accepts = RefreshSubscribers(SightEmitter, SightEmitter.GetSightData(DetectorPosition))
         Accepts
 
-    # Bring every subscriber's delivered state into line with its own filter; returns whether any accepts, from one evaluation each.
+    # Updates each subscriber so that what it has been told matches what its own filter now says.
+    # Returns whether any filter accepts, evaluating each filter only once.
     RefreshSubscribers<private>(SightEmitter:sight_emitter_component, Data:sight_data)<transacts>:logic =
         var Sighted:logic = false
         if (CurrentSightings[SightEmitter]):
             set Sighted = true
-        # OnSightChange fires once per detection, so the cached record is refreshed here.
+        # OnSightChange only fires when a detection starts or ends, so refresh the cached data here.
         if (Sighted?):
             set CurrentSightings = ConcatenateMaps(CurrentSightings, map{SightEmitter => Data})
         ActiveEvent := BuildEvent(SightEmitter, sense_detection_state.Active, Data)
@@ -309,7 +326,7 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
                 Queue.Enqueue(Sub.Receiver, BuildEvent(SightEmitter, sense_detection_state.Inactive, Data))
         AnyAccepts
 
-    # Native callback: the sight sense has gained or lost sight of Emitter.
+    # Called from native code when the sight sense gains or loses sight of Emitter.
     OnSightChange<internal><native_callable>(Emitter:sight_emitter_component, State:sense_detection_state, DetectorPosition:vector3)<transacts>:void =
         if (SightEmitter := sight_emitter_component[Emitter]):
             Data := SightEmitter.GetSightData(DetectorPosition)
@@ -326,7 +343,8 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
             EnqueueEvent(SightEmitter, State, Data)
 
     # --- Event construction --------------------------------------------------------------
-    # Assemble the event a subscriber receives, shared by delivery and the filter pre-check so both see the same event.
+    # Creates the event that is delivered to a subscriber.
+    # Both delivery and the filter check use this, so they always see the same event.
     BuildEvent<private>(SightEmitter:sight_emitter_component, State:sense_detection_state, Data:sight_data)<transacts>:sight_detection_event =
         sight_detection_event:
             Emitter        := SightEmitter
@@ -335,12 +353,13 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
             DetectionState := State
             SightData      := Data
 
-    # Build a sight_detection_event for a transition and offer it to every subscriber.
+    # Offers a state change to every subscription, each of which builds and queues its own event.
     EnqueueEvent<private>(SightEmitter:sight_emitter_component, State:sense_detection_state, Data:sight_data)<transacts>:void =
         for (Sub : Subscriptions):
             EnqueueEventTo(Sub, SightEmitter, State, Data)
 
-    # Offer one transition to one subscription. Inactive bypasses the filter: the filter is often why sight was lost.
+    # Offers one event to one subscription.
+    # Inactive skips the filter, because the filter's result is often the reason sight was lost.
     EnqueueEventTo<private>(Sub:sight_subscription, SightEmitter:sight_emitter_component, State:sense_detection_state, Data:sight_data)<transacts>:void =
         Event := BuildEvent(SightEmitter, State, Data)
         Holding := if (Sub.Delivered[SightEmitter]?) then true else false
@@ -371,7 +390,8 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
             else:
                 set Remaining = Remaining + array{S}
         set Subscriptions = Remaining
-        # Dropped once no subscription targets this receiver: several may share one, and the queue is keyed by receiver.
+        # Discard queued events only when no remaining subscription targets this receiver.
+        # Several subscriptions can share a receiver, and the queue is keyed by receiver.
         if (R := CancelledReceiver?):
             var StillSubscribed:logic = false
             for (S : Remaining):
@@ -379,10 +399,11 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
                     set StillSubscribed = true
             if (not StillSubscribed?):
                 Queue.RemoveFor(R)
-        # On the last subscriber the detector leaves the sense.
+        # When the last subscriber is removed, the detector unregisters from the sight sense.
         ReleaseRegistrationIfUnused()
 
-    # Enrols this detector with the sight sense; cancel the result to unenrol. False if the sense refused.
+    # Registers this detector with the sight sense. Cancel the returned handle to unregister it.
+    # Returns false if the sense refused the registration.
     RegisterDetector<internal>()<transacts>:?cancelable =
         if (RegisterSightDetector(Self)?):
             option{sight_detector_registration{Detector := Self}}
@@ -392,11 +413,11 @@ sight_detector_component<native><public> := class<final_super>(component, sense_
 
 # Handle returned from `sight_emitter_component.RegisterEmitter`. Cancelling unregisters the emitter.
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 sight_emitter_registration<internal> := class(cancelable):
     # The emitter this handle unregisters.
     Emitter<internal>:sight_emitter_component
-    # Cleared by the first Cancel so unregistration happens once.
+    # Set to false by the first Cancel, so unregistration only happens once. Unrelated to detection state.
     var Active<private>:logic = true
 
     # Unregisters the emitter.
@@ -407,11 +428,11 @@ sight_emitter_registration<internal> := class(cancelable):
 
 # Handle returned from `sight_detector_component.RegisterDetector`. Cancelling unregisters the detector.
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 sight_detector_registration<internal> := class(cancelable):
     # The detector this handle unregisters.
     Detector<internal>:sight_detector_component
-    # Cleared by the first Cancel so unregistration happens once.
+    # Set to false by the first Cancel, so unregistration only happens once. Unrelated to detection state.
     var Active<private>:logic = true
 
     # Unregisters the detector.
@@ -422,21 +443,21 @@ sight_detector_registration<internal> := class(cancelable):
 
 # Add this emitter to the sight sense as a perceivable target. Called by `sight_emitter_component.RegisterEmitter`.
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 RegisterSightEmitter<native><internal>(Emitter:sight_emitter_component)<transacts>:logic
 
 # Remove this emitter from the sight sense. Called by the emitter's registration handle on Cancel.
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 UnregisterSightEmitter<native><internal>(Emitter:sight_emitter_component)<transacts>:void
 
-# Add this detector to the sight sense as a listener. Called by `sight_detector_component.RegisterDetector`.
+# Add this detector to the sight sense. Called by `sight_detector_component.RegisterDetector`.
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 RegisterSightDetector<native><internal>(Detector:sight_detector_component)<transacts>:logic
 
 # Remove this detector from the sight sense. Called by the detector's registration handle on Cancel.
 @experimental
-@available{MinUploadedAtFNVersion := 4300}
+@available{MinUploadedAtFNVersion := 4310}
 UnregisterSightDetector<native><internal>(Detector:sight_detector_component)<transacts>:void
 
