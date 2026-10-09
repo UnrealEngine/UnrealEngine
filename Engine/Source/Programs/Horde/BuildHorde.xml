@@ -5,6 +5,7 @@
 	<Option Name="PreflightChange" DefaultValue="" Description="Preflight changelist number"/>
 	<Option Name="Configuration" DefaultValue="release" Description="Configuration to build"/>
 	<Option Name="SignOutputs" Restrict="true|false" DefaultValue="false" Description="Whether to sign the agent included with server tools"/>
+	<Option Name="ToolboxDefaultServerUrl" DefaultValue="http://localhost:13340" Description="Default Horde server URL for UnrealToolbox installers"/>
 	<Property Name="DefaultImageTag" Value="Unversioned"/>
 	<Property Name="DefaultImageTag" Value="CL-$(Change)" If="'$(Change)' != ''"/>
 	<Property Name="DefaultImageTag" Value="$(DefaultImageTag)-PF-$(PreflightChange)" If="'$(PreflightChange)' != ''" />
@@ -208,9 +209,9 @@
 			<Spawn Exe="$(WixDir)/candle.exe" Arguments="$(CommonArgs) UnrealToolboxFiles.wxs -dSourceDir=&quot;$(StagingDir)/Toolbox-Bulk&quot; -out &quot;obj/UnrealToolboxFiles.wixobj&quot;" WorkingDir="$(InstallerDir)"/>
 
 			<!-- Main component -->
-			<Spawn Exe="$(WixDir)/candle.exe" Arguments="$(CommonArgs) ToolboxInstaller.wxs -dStagingDir=&quot;$(ServerToolsStagingDir_UnrealToolbox)&quot; -out &quot;obj/UnrealToolbox.wixobj&quot; -ext WixUtilExtension" WorkingDir="$(InstallerDir)"/>
+			<Spawn Exe="$(WixDir)/candle.exe" Arguments="$(CommonArgs) ToolboxInstaller.wxs -dToolboxDefaultServerUrl=&quot;$(ToolboxDefaultServerUrl)&quot; -dStagingDir=&quot;$(ServerToolsStagingDir_UnrealToolbox)&quot; -out &quot;obj/UnrealToolbox.wixobj&quot; -ext WixUtilExtension" WorkingDir="$(InstallerDir)"/>
 			<Spawn Exe="$(WixDir)/light.exe" Arguments="-out &quot;bin/UnrealToolbox.msi&quot; -sw1076 -pdbout &quot;bin/UnrealToolbox.pdb&quot; &quot;obj/UnrealToolbox.wixobj&quot; &quot;obj/UnrealToolboxFiles.wixobj&quot; -ext WixUtilExtension -ext WixUIExtension" WorkingDir="$(InstallerDir)"/>
-			<Spawn Exe="powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -File &quot;$(RootDir)/Engine/Source/Programs/UnrealToolbox/Build/Windows/TestInstallerUpgrade.ps1&quot; -MsiPath &quot;$(InstallerDir)/bin/UnrealToolbox.msi&quot; -Change &quot;$(Change)&quot;"/>
+			<Spawn Exe="powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -File &quot;$(RootDir)/Engine/Source/Programs/UnrealToolbox/Build/Windows/TestInstallerUpgrade.ps1&quot; -MsiPath &quot;$(InstallerDir)/bin/UnrealToolbox.msi&quot; -Change &quot;$(Change)&quot; -ExpectedServerUrl &quot;$(ToolboxDefaultServerUrl)&quot;"/>
 
 			<!-- We need to sign here as will be included in the server msi -->
 			<Sign Files="$(InstallerDir)/bin/UnrealToolbox.msi" Description="Unreal Toolbox" If="'$(SignOutputs)' == 'true'"/>
@@ -230,9 +231,9 @@
 			<Spawn Exe="$(WixDir)/heat.exe" Arguments="dir &quot;$(StagingDir)/ToolboxPreRelease-Bulk&quot; -cg UnrealToolboxFiles -scom -sreg -gg -dr ToolboxInstallDir -srd -var var.SourceDir -out &quot;$(InstallerDir)/UnrealToolboxPreReleaseFiles.wxs&quot;"/>
 			<Spawn Exe="$(WixDir)/candle.exe" Arguments="$(CommonArgs) UnrealToolboxPreReleaseFiles.wxs -dSourceDir=&quot;$(StagingDir)/ToolboxPreRelease-Bulk&quot; -out &quot;obj/UnrealToolboxPreReleaseFiles.wixobj&quot;" WorkingDir="$(InstallerDir)"/>
 
-			<Spawn Exe="$(WixDir)/candle.exe" Arguments="$(CommonArgs) ToolboxInstaller.wxs -dStagingDir=&quot;$(ServerToolsStagingDir_UnrealToolboxPreRelease)&quot; -out &quot;obj/UnrealToolboxPreRelease.wixobj&quot; -ext WixUtilExtension" WorkingDir="$(InstallerDir)"/>
+			<Spawn Exe="$(WixDir)/candle.exe" Arguments="$(CommonArgs) ToolboxInstaller.wxs -dToolboxDefaultServerUrl=&quot;$(ToolboxDefaultServerUrl)&quot; -dStagingDir=&quot;$(ServerToolsStagingDir_UnrealToolboxPreRelease)&quot; -out &quot;obj/UnrealToolboxPreRelease.wixobj&quot; -ext WixUtilExtension" WorkingDir="$(InstallerDir)"/>
 			<Spawn Exe="$(WixDir)/light.exe" Arguments="-out &quot;bin/UnrealToolboxPreRelease.msi&quot; -sw1076 -pdbout &quot;bin/UnrealToolboxPreRelease.pdb&quot; &quot;obj/UnrealToolboxPreRelease.wixobj&quot; &quot;obj/UnrealToolboxPreReleaseFiles.wixobj&quot; -ext WixUtilExtension -ext WixUIExtension" WorkingDir="$(InstallerDir)"/>
-			<Spawn Exe="powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -File &quot;$(RootDir)/Engine/Source/Programs/UnrealToolbox/Build/Windows/TestInstallerUpgrade.ps1&quot; -MsiPath &quot;$(InstallerDir)/bin/UnrealToolboxPreRelease.msi&quot; -Change &quot;$(Change)&quot;"/>
+			<Spawn Exe="powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -File &quot;$(RootDir)/Engine/Source/Programs/UnrealToolbox/Build/Windows/TestInstallerUpgrade.ps1&quot; -MsiPath &quot;$(InstallerDir)/bin/UnrealToolboxPreRelease.msi&quot; -Change &quot;$(Change)&quot; -ExpectedServerUrl &quot;$(ToolboxDefaultServerUrl)&quot;"/>
 
 			<Sign Files="$(InstallerDir)/bin/UnrealToolboxPreRelease.msi" Description="Unreal Toolbox Pre-Release" If="'$(SignOutputs)' == 'true'"/>
 			

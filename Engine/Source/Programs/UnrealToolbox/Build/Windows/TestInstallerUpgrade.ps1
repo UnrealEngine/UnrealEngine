@@ -6,7 +6,8 @@ param(
 	[string] $MsiPath,
 	[Parameter(Mandatory = $true)]
 	[ValidateRange(0, 2147483647)]
-	[int] $Change
+	[int] $Change,
+	[string] $ExpectedServerUrl = 'http://localhost:13340'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -94,6 +95,7 @@ try {
 	$bytes = [BitConverter]::GetBytes($Change)
 	$expectedVersion = '{0}.{1}.{2}' -f (128 + $bytes[3]), $bytes[2], [BitConverter]::ToUInt16($bytes, 0)
 	Assert-True ($properties.ProductVersion -eq $expectedVersion) "MSI ProductVersion must be $expectedVersion"
+	Assert-True ($properties.SERVER_URL -eq $ExpectedServerUrl) "MSI SERVER_URL must be $ExpectedServerUrl"
 	Assert-True ([guid] $properties.ProductCode -ne [guid] '4D59FD3A-A77D-4DD4-87FE-3A55F70F07C3') 'MSI retains the legacy ProductCode'
 	Assert-True ([guid] $properties.UpgradeCode -eq [guid] 'E2A18E8C-C66F-4D6F-89EA-15B063C79F26') 'MSI changed the upgrade family'
 
