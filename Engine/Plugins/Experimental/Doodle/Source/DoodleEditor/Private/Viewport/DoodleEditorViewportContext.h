@@ -21,6 +21,7 @@ public:
 	//~ Begin IEditorContext
 	virtual UObject* GetProviderScope() const override;
 	virtual ESizeMode GetSizeMode() const override;
+	virtual FString GetDescription() const override;
 	//~ End IEditorContext
 
 protected:

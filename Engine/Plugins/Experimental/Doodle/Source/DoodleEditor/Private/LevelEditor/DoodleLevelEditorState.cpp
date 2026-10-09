@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleLevelEditorState.h"
+#include "DoodleEditorAnalytics.h"
 #include "DoodleLog.h"
 #include "LevelEditor.h"
 #include "Modes/DoodleEditorDefaultMode.h"
@@ -129,6 +130,8 @@ void UDoodleLevelEditorState::RestoreCanvasState(TSharedPtr<ILevelEditor> InLeve
 			, /*bTransact*/false);
 
 		DefaultMode->ResetDrawOrder();
+
+		Analytics::RecordLoadWorldBookmark();
 	}
 	else if (Scene.IsSet())
 	{

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleEditorToolboxContext.h"
+#include "Containers/UnrealString.h"
 #include "DoodleEditorToolbox.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Modes/DoodleEditorContext.h"
 #include "Widgets/SDoodleEditorOverlay.h"
 
 namespace UE::Doodle
@@ -28,6 +30,15 @@ UObject* UDoodleEditorToolboxContext::FindOverlayContext(UClass* InContextClass)
 		return EditorOverlay->FindContextObject(InContextClass);	
 	}
 	return nullptr;
+}
+
+FString UDoodleEditorToolboxContext::GetOverlayContextDescription() const
+{
+	if (TSharedPtr<SEditorOverlay> EditorOverlay = GetEditorOverlay())
+	{
+		return EditorOverlay->GetOverlayContext()->GetDescription();
+	}
+	return FString();
 }
 
 TSharedPtr<FUICommandList> UDoodleEditorToolboxContext::GetCommandList() const

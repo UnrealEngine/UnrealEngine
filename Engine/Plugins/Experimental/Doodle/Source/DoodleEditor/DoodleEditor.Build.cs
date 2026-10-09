@@ -23,6 +23,8 @@ public class DoodleEditor : ModuleRules
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
+                "Analytics",
+                "AnalyticsET",
                 "AppFramework",
                 "AssetRegistry",
                 "AssetTools",

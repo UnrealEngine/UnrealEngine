@@ -2,6 +2,8 @@
 
 #include "SDoodleEditorOverlay.h"
 #include "Algo/AnyOf.h"
+#include "Containers/UnrealString.h"
+#include "DoodleEditorAnalytics.h"
 #include "DoodleEditorCommands.h"
 #include "DoodleEditorToolbox.h"
 #include "Framework/Application/SlateApplication.h"
@@ -57,6 +59,10 @@ public:
 	{
 		return ESizeMode::Fit;
 	}
+	virtual FString GetDescription() const override
+	{
+		return FString();
+	}
 	//~ End IEditorContext
 
 protected:
@@ -100,6 +106,8 @@ void SEditorOverlay::Construct(const FArguments& InArgs)
 		OverlayContext = MakeShared<Private::FDefaultContext>();
 	}
 	OnRequestExitDelegate = InArgs._OnRequestExit;
+
+	Analytics::RecordStarted(OverlayContext->GetDescription());
 
 	Toolbox->Initialize(SharedThis(this));
 

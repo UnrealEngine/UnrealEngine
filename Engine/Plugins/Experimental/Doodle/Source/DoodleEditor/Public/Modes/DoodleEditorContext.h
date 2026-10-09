@@ -8,6 +8,7 @@
 #include "Templates/Casts.h"
 #include "Templates/Models.h"
 
+class FString;
 class UClass;
 class UObject;
 
@@ -37,6 +38,9 @@ public:
 
 	/** How drawings are sized to the overlay. Queried every frame. */
 	virtual ESizeMode GetSizeMode() const = 0;
+
+	/** Non-localized description of where the overlay is hosted (e.g. SLevelViewport). Not meant for display. */
+	virtual FString GetDescription() const = 0;
 
 protected:
 	virtual UObject* OnFindContextObject(UClass* InContextObjectClass) const = 0;

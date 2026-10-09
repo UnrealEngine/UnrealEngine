@@ -3,6 +3,7 @@
 #include "DoodleEditorToolbox.h"
 #include "Algo/Find.h"
 #include "Algo/StableSort.h"
+#include "DoodleEditorAnalytics.h"
 #include "DoodleEditorCommands.h"
 #include "DoodleEditorStyle.h"
 #include "DoodleEditorToolboxContext.h"
@@ -37,7 +38,10 @@ FUIAction CreateShareTargetAction(TSharedRef<IShareTarget> InShareTarget, TWeakO
 			{
 				if (const UDoodleEditorToolboxContext* const Context = InContextWeak.Get())
 				{
-					InShareTarget->Share(FShareRequest(Context));
+					if (InShareTarget->Share(FShareRequest(Context)))
+					{
+						Analytics::RecordShared(InShareTarget->GetMetadata().Name, Context->GetOverlayContextDescription());
+					}
 				}
 			})
 		, FCanExecuteAction::CreateLambda(

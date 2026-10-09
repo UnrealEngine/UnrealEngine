@@ -4,6 +4,8 @@
 #include "Color/DoodleEditorColor.h"
 #include "Color/SDoodleEditorColorBar.h"
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "DoodleEditorAnalytics.h"
 #include "DoodleEditorCommands.h"
 #include "DoodleEditorSettings.h"
 #include "DoodleEditorStyle.h"
@@ -476,6 +478,8 @@ void FDefaultMode::ResetScene()
 			return true;
 		}
 		, /*bTransact*/true);
+
+	Analytics::RecordClearAll(OverlayContext.IsValid() ? OverlayContext->GetDescription() : FString());
 }
 
 void FDefaultMode::ActivateTool(EDoodleSlateToolType InToolType)

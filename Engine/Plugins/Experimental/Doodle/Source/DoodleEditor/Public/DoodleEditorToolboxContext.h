@@ -37,6 +37,9 @@ public:
 		return ::Cast<T>(this->FindOverlayContext(T::StaticClass()));
 	}
 
+	/** Describes where the toolbox's overlay is hosted, or empty if unknown. */
+	FString GetOverlayContextDescription() const;
+
 	/** Returns the active mode if it is of the given type */
 	template<typename T> requires CMode<T>
 	TSharedPtr<T> CastActiveMode() const

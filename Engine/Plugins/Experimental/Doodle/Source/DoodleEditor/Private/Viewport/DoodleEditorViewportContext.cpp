@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleEditorViewportContext.h"
+#include "Containers/UnrealString.h"
 #include "EditorViewportClient.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
@@ -82,6 +83,15 @@ ESizeMode FViewportContext::GetSizeMode() const
 
 	ensureMsgf(0, TEXT("Unable to determine the Doodle Canvas size mode. Is there an unhandled AspectRatioAxisConstraint entry?"));
 	return ESizeMode::Fit;
+}
+
+FString FViewportContext::GetDescription() const
+{
+	if (const TSharedPtr<const SEditorViewport> Viewport = ViewportWeak.Pin())
+	{
+		return Viewport->GetTypeAsString();
+	}
+	return FString();
 }
 
 } // UE::Doodle
