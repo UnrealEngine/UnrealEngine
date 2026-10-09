@@ -116,6 +116,28 @@ namespace Audio
 			return Table;
 		}
 
+	public:
+		// Applies to every channel. The handles already exist, so they are updated in place.
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		void SetPredictedConsumers(const int32 InPredictedConsumers)
+		{
+			PredictedConsumers = InPredictedConsumers;
+			for (FAudioBufferHandle& Handle : ChannelHandles)
+			{
+				FAudioBufferTable::SetPredictedConsumers(Handle, InPredictedConsumers);
+			}
+		}
+
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		[[nodiscard]] int32 GetPredictedConsumers() const
+		{
+			return PredictedConsumers;
+		}
+
+		// One consumer has run. Counts off every channel it was handed, read or not.
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_API void NotifyConsumerFinished() const;
+
 	private:
 		friend class FChannelAgnosticUtils;
 
@@ -124,6 +146,8 @@ namespace Audio
 		TArray<FAudioBufferHandle> ChannelHandles;
 
 		FAudioBufferTable* Table = nullptr;
+
+		int32 PredictedConsumers = 0;
 
 		const FChannelTypeFamily* Type = nullptr;	// Keep this as pointer internally for easy of copying.
 		int32 NumFramesPrivate = 0;

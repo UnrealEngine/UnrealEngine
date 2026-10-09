@@ -61,6 +61,7 @@ namespace Metasound
 
 		// Re-exported so central delivery links via MetasoundFrontend, not CAT's own module.
 		UE_API void SetAudioBufferTable(Audio::FAudioBufferTable* InTable);
+		UE_API void NotifyConsumerFinished() const;
 
 		using Super::ForwardChannelFrom;
 

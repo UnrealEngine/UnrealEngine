@@ -140,7 +140,7 @@ namespace Audio
 		uint64 TableId = UnboundTableId;				// [set once]. 
 		int32 RowIndex = INDEX_NONE;					// [transient].   		
 		int32 Generation = 0;							// [transient]
-		int32 PredictedConsumers = 0;					// [set once]
+		int32 PredictedConsumers = 0;					// [set at creation, or by FAudioBufferTable::SetPredictedConsumers]
 		FName OwnerId;									// [set once]
 	};
 	
@@ -251,6 +251,13 @@ namespace Audio
 
 		// Factory create a handle. 
 		[[nodiscard]] SIGNALPROCESSING_API FAudioBufferHandle CreateHandle(const int32 InPredictedConsumers, const FName InOwnerId = NAME_None) const;
+
+		// For holders that mint their handles before the builder has counted their consumers. Takes effect from
+		// the next row allocation: a live row keeps the count it was allocated with until the sweep recycles it.
+		static void SetPredictedConsumers(FAudioBufferHandle& InOutHandle, const int32 InPredictedConsumers)
+		{
+			InOutHandle.PredictedConsumers = InPredictedConsumers;
+		}
 
 		// Get or Create a buffer for WRITING. Empty only when there is nothing to write through: the table
 		// has been given back, or the handle belongs to another one.

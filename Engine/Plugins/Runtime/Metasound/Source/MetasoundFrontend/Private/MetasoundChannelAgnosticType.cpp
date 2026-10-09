@@ -110,6 +110,11 @@ namespace Metasound
 	{
 		Super::SetAudioBufferTable(InTable);
 	}
+
+	void FChannelAgnosticType::NotifyConsumerFinished() const
+	{
+		Super::NotifyConsumerFinished();
+	}
 	
 	static_assert(CHasPolymorphicTypeGetter<FChannelAgnosticType> && TPolymorphicTraits<FChannelAgnosticType>::bIsPolymorphic);
 	static_assert(CHasFactoryFunction<FChannelAgnosticType, const FOperatorSettings&, const FName>);

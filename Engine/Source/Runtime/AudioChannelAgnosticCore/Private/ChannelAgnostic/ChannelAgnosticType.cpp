@@ -36,8 +36,21 @@ namespace Audio
 		{
 			for (int32 Index = 0; Index < NumChannelsPrivate; ++Index)
 			{
-				ChannelHandles[Index] = Table->CreateHandle(0);
+				ChannelHandles[Index] = Table->CreateHandle(PredictedConsumers);
 			}
+		}
+	}
+
+	void FChannelAgnosticType::NotifyConsumerFinished() const
+	{
+		if (Table == nullptr)
+		{
+			return;
+		}
+
+		for (const FAudioBufferHandle& Handle : ChannelHandles)
+		{
+			Table->NotifyConsumerFinished(Handle);
 		}
 	}
 
